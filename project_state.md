@@ -4,7 +4,7 @@
 
 | # | Faz | Durum |
 |---|---|---|
-| 0 | Araştırma + iskelet | bekliyor |
+| 0 | Araştırma + iskelet | araştırma tamam (2026-12-14), iskelet onay bekliyor |
 | 1 | Kurulum + kimlik | bekliyor |
 | 2 | İzleme | bekliyor |
 | 3 | Servisler ve sistem | bekliyor |
@@ -38,3 +38,9 @@
 - 2026-12-14 — Uzak repo: gh ile özel GitHub reposu (Claude oluşturur).
 - 2026-12-14 — Web terminali her zaman root; sudo modu (2FA ile yeniden doğrulama) zorunlu.
 - 2026-12-14 — Arayüz bileşenleri: shadcn-svelte (CLI ile eklenir); elle bileşen yazılmaz, proje sarmalayıcıları shadcn parçalarından oluşur.
+- 2026-12-14 — Araştırma tamam (`docs/research/`, 10 dosya). Sonuçlar: SvelteKit 3 (#lib, TS 6.0.x, Vite 8), Node 26 LTS; WebSocket için özel `server.js` + `ws`, loglar SSE; Caddy admin API yalnız root Unix soketi, `caddy-api.service`, tek `POST /load`, WS için `stream_close_delay`; Docker portları ufw'yu atlar → veritabanlarına yayınlanmış port yok; ajan pm2 daemon'unu başlatmaz, pm2 ≥ 7.1.4; restic resmi ikili 0.20 (apt değil); node-pty arch başına önceden derlenir; SSL uyarısı "yenileme gecikti" olarak.
+
+## Açık sorular (kullanıcı kararı bekliyor)
+- Redis (AGPLv3/RSALv2/SSPLv1) mi, Valkey (BSD) mi, ikisi de mi?
+- CSP istisnası: xterm.js 6 inline `<style>` ekliyor → yalnız terminal sayfasında `style-src 'unsafe-inline'` mı? mode-watcher için nonce mu, temayı sunucu tarafında ayarlamak mı?
+- Global `ui-rules` UI kit envanteri ve dup-check lint'i shadcn-svelte'e göre uyarlanacak: kit = shadcn bileşenleri + proje sarmalayıcıları; lint kuralları korunur.
