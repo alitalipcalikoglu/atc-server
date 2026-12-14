@@ -1,0 +1,243 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+vi.mock('./config.js', async () => {
+	const actual = await vi.importActual<typeof import('./config.js')>('./config.js');
+	return {
+		config: {
+			...actual.config,
+			APP_KEY: Buffer.alloc(32, 7).toString('base64'),
+			DATA_DIR: '/var/lib/atc-test'
+		}
+	};
+});
+
+import { createDb, MIGRATIONS_FOLDER } from './db/index.js';
+import { database } from './db/schema.js';
+import { resetJobs, type Job } from './jobs.js';
+import { stopScheduler, scheduledTasks } from './scheduler.js';
+import { encryptSecret } from './crypto.js';
+import {
+	connectRepo,
+	databaseStdin,
+	describeRepo,
+	filesSelection,
+	getPlan,
+	getRepo,
+	listRuns,
+	registerSchedules,
+	runBackup,
+	setPlan,
+	snapshotPanelDb,
+	type AgentLike
+} from './backups.js';
+
+const repo = { kind: 'local' as const, path: '/srv/backups/restic', password: 'secret-password' };
+const done = (job: Job) =>
+	new Promise<Job>((r) => {
+		const t = setInterval(() => {
+			if (job.status !== 'running') {
+				clearInterval(t);
+				r(job);
+			}
+		}, 5);
+	});
+
+function fakeAgent(
+	calls: { op: string; params: unknown }[],
+	fail: Set<string> = new Set()
+): AgentLike {
+	return {
+		async call(op, params) {
+			await Promise.resolve();
+			calls.push({ op, params });
+			if (fail.has(op)) throw new Error(`${op} boom`);
+			switch (op) {
+				case 'restic.init':
+					return { ok: true, id: 'x', existed: false } as never;
+				case 'restic.backup': {
+					const p = params as { tags: string[] };
+					return {
+						ok: true,
+						snapshotId: `${p.tags.join('-')}snap`.padEnd(16, '0'),
+						filesNew: 1,
+						filesChanged: 0,
+						filesUnmodified: 0,
+						dataAdded: 5,
+						totalBytesProcessed: 100,
+						totalFilesProcessed: 3,
+						durationSec: 1,
+						warnings: p.tags.includes('db') ? ['x'] : []
+					} as never;
+				}
+				case 'restic.forget':
+					return { ok: true, removed: 2, kept: 9 } as never;
+				default:
+					return { ok: true } as never;
+			}
+		}
+	};
+}
+
+describe('backups', () => {
+	let db: ReturnType<typeof createDb>;
+	beforeEach(() => {
+		db = createDb(':memory:');
+		migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+		resetJobs();
+		stopScheduler();
+	});
+	afterEach(() => stopScheduler());
+
+	it('stores the repository encrypted and describes it without secrets', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		expect(getRepo(db)).toBeNull();
+		await connectRepo(repo, { db, agent: fakeAgent(calls) });
+		expect(calls[0]).toEqual({ op: 'restic.init', params: { repo } });
+		expect(getRepo(db)).toEqual(repo);
+		expect(describeRepo(repo)).toEqual({ kind: 'local', target: '/srv/backups/restic' });
+		expect(
+			describeRepo({
+				kind: 's3',
+				endpoint: 'https://s3.example.com',
+				bucket: 'b',
+				prefix: 'p',
+				region: 'us-east-1',
+				accessKey: 'a',
+				secretKey: 's',
+				password: 'secret-password'
+			})
+		).toEqual({ kind: 's3', target: 'https://s3.example.com/b/p' });
+		// the raw setting is not plaintext
+		const raw = db.$client
+			.prepare("select value from setting where key='backup_repo_enc'")
+			.get() as { value: string };
+		expect(raw.value).not.toContain('secret-password');
+		expect(encryptSecret('x')).not.toBe('x');
+	});
+
+	it('selects paths from the plan and builds a docker dump command without secrets on argv', () => {
+		const plan = {
+			...getPlan(db),
+			includeApps: false,
+			extraPaths: ['/home/deploy'],
+			exclude: ['*.log']
+		};
+		const sel = filesSelection(plan);
+		expect(sel.paths).toEqual([
+			'/etc/atc-server',
+			'/etc/caddy',
+			'/var/lib/atc-test',
+			'/srv/sites',
+			'/home/deploy'
+		]);
+		expect(sel.exclude).toContain('/var/lib/atc-test/panel.db');
+		expect(sel.exclude).toContain('*.log');
+		const row = {
+			id: 'db1',
+			name: 'shop',
+			engine: 'postgres' as const,
+			containerName: 'atc-db-db1',
+			dbName: 'shop',
+			dbUser: 'shop',
+			passwordEnc: encryptSecret('pw-shop'),
+			rootPasswordEnc: null
+		};
+		const s = databaseStdin(row as never);
+		expect(s.command).toEqual([
+			'docker',
+			'exec',
+			'--env-file',
+			'{envFile}',
+			'atc-db-db1',
+			'pg_dump',
+			'-U',
+			'shop',
+			'-d',
+			'shop',
+			'-Fc'
+		]);
+		expect(s.env).toEqual({ PGPASSWORD: 'pw-shop' });
+		expect(s.command.join(' ')).not.toContain('pw-shop');
+		expect(s.filename).toBe('db/db1.dump');
+	});
+
+	it('runs files + databases + retention and records every run', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		await connectRepo(repo, { db, agent: fakeAgent(calls) });
+		db.insert(database)
+			.values({
+				id: 'db1',
+				name: 'shop',
+				engine: 'postgres',
+				version: '18',
+				image: 'postgres:18',
+				containerName: 'atc-db-db1',
+				volume: 'atc-db-db1',
+				port: 5001,
+				dbName: 'shop',
+				dbUser: 'shop',
+				passwordEnc: encryptSecret('pw'),
+				rootPasswordEnc: null,
+				status: 'running',
+				createdAt: new Date().toISOString(),
+				updatedAt: new Date().toISOString()
+			} as never)
+			.run();
+		setPlan({ ...getPlan(db), includeData: false }, db);
+		const job = await done(runBackup('manual', { db, agent: fakeAgent(calls) }));
+		expect(job.status).toBe('ok');
+		const ops = calls.map((c) => c.op);
+		expect(ops.filter((o) => o === 'restic.backup')).toHaveLength(2);
+		expect(ops.at(-1)).toBe('restic.forget');
+		const runs = listRuns(10, db);
+		expect(runs.map((r) => [r.kind, r.status, r.trigger])).toEqual([
+			['forget', 'ok', 'manual'],
+			['db:db1', 'warning', 'manual'],
+			['files', 'ok', 'manual']
+		]);
+		expect(runs[2].snapshotId).toMatch(/^filessnap/);
+		expect(runs[2].bytes).toBe(100);
+	});
+
+	it('marks failures, keeps going and fails the job only when everything failed', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		await connectRepo(repo, { db, agent: fakeAgent(calls) });
+		setPlan({ ...getPlan(db), includeData: false, includeDatabases: false }, db);
+		const job = await done(
+			runBackup('schedule', { db, agent: fakeAgent(calls, new Set(['restic.backup'])) })
+		);
+		expect(job.status).toBe('failed');
+		expect(job.error).toContain('files');
+		expect(listRuns(10, db).map((r) => [r.kind, r.status])).toEqual([['files', 'failed']]);
+		expect(calls.some((c) => c.op === 'restic.forget')).toBe(false);
+	});
+
+	it('registers the cron tasks only when enabled and configured', async () => {
+		registerSchedules(db);
+		expect(scheduledTasks()).toEqual([
+			{ name: 'backup', expr: '', valid: false },
+			{ name: 'backup.check', expr: '', valid: false }
+		]);
+		await connectRepo(repo, { db, agent: fakeAgent([]) });
+		setPlan({ ...getPlan(db), enabled: true, cron: '15 2 * * *' }, db);
+		expect(scheduledTasks()).toEqual([
+			{ name: 'backup', expr: '15 2 * * *', valid: true },
+			{ name: 'backup.check', expr: '30 5 * * 0', valid: true }
+		]);
+	});
+
+	it('writes a consistent copy of the panel database', () => {
+		const dir = mkdtempSync(join(tmpdir(), 'atc-bk-'));
+		try {
+			const copy = snapshotPanelDb(db, join(dir, 'sub', 'panel.db'));
+			expect(statSync(copy).size).toBeGreaterThan(0);
+			snapshotPanelDb(db, copy); // overwrites
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});

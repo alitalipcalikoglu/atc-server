@@ -148,6 +148,8 @@ export function findSum(shasums: string, file: string): string | null {
 // ---- runner ------------------------------------------------------------------------------------
 type RunOptions = {
 	repo: ResticRepo;
+	/** Extra secret file written next to the password file; `{envFile}` in args becomes its path. */
+	envFile?: Record<string, string>;
 	timeoutMs: number;
 	signal?: AbortSignal;
 	onJson?: (obj: Record<string, unknown>) => void;
@@ -168,6 +170,17 @@ async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
 	const pwFile = `${dir}/password`;
 	await writeFile(pwFile, o.repo.password, { mode: 0o600 });
 	await mkdir(RESTIC_CACHE, { recursive: true, mode: 0o700 });
+	if (o.envFile) {
+		const envPath = `${dir}/env`;
+		await writeFile(
+			envPath,
+			Object.entries(o.envFile)
+				.map(([k, v]) => `${k}=${v}\n`)
+				.join(''),
+			{ mode: 0o600 }
+		);
+		args = args.map((a) => a.replaceAll('{envFile}', envPath));
+	}
 	try {
 		return await new Promise<RunResult>((resolve, reject) => {
 			const child = spawn(RESTIC_BIN, ['--json', '--retry-lock', '5m', ...repoArgs, ...args], {
@@ -389,6 +402,7 @@ defineOp('restic.backup', async (p, ctx) => {
 	let lastPct = -1;
 	const r = await runRestic(args, {
 		repo: p.repo,
+		envFile: p.stdinEnv,
 		timeoutMs: 24 * 3_600_000,
 		signal: ctx.signal,
 		onJson: (j) => {

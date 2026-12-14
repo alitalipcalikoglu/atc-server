@@ -225,3 +225,23 @@ export const dbDump = sqliteTable(
 	},
 	(t) => [index('db_dump_database_idx').on(t.databaseId, t.id)]
 );
+
+/** restic runs started by the scheduler or by hand (phase 11). */
+export const backupRun = sqliteTable(
+	'backup_run',
+	{
+		id: integer('id').primaryKey({ autoIncrement: true }),
+		/** files | db:<database id> | forget | check | restore */
+		kind: text('kind').notNull(),
+		trigger: text('trigger', { enum: ['schedule', 'manual'] }).notNull(),
+		status: text('status', { enum: ['running', 'ok', 'warning', 'failed'] }).notNull(),
+		startedAt: text('started_at').notNull(),
+		finishedAt: text('finished_at'),
+		snapshotId: text('snapshot_id'),
+		bytes: integer('bytes').notNull().default(0),
+		files: integer('files').notNull().default(0),
+		log: text('log').notNull().default(''),
+		error: text('error')
+	},
+	(t) => [index('backup_run_started_idx').on(t.startedAt)]
+);

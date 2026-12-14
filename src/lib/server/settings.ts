@@ -5,7 +5,42 @@ import { setting } from './db/schema.js';
 
 /** One zod schema per setting key. Unknown keys are rejected at compile time. */
 export const settingSchemas = {
-	app_name: z.string().trim().min(1).max(40)
+	app_name: z.string().trim().min(1).max(40),
+	/** Encrypted JSON of the restic repository spec (see `backups.ts`). */
+	backup_repo_enc: z.string().min(1),
+	backup_plan: z.object({
+		enabled: z.boolean().default(false),
+		/** 5-field cron in the server's local time. */
+		cron: z.string().trim().min(9).max(60).default('30 3 * * *'),
+		includeData: z.boolean().default(true),
+		includeApps: z.boolean().default(true),
+		includeSites: z.boolean().default(true),
+		includeDatabases: z.boolean().default(true),
+		extraPaths: z
+			.array(z.string().regex(/^\/[^\0]*$/))
+			.max(50)
+			.default([]),
+		exclude: z.array(z.string().max(300)).max(100).default([]),
+		policy: z
+			.object({
+				keepLast: z.number().int().min(0).default(3),
+				keepHourly: z.number().int().min(0).default(0),
+				keepDaily: z.number().int().min(0).default(7),
+				keepWeekly: z.number().int().min(0).default(4),
+				keepMonthly: z.number().int().min(0).default(12),
+				keepYearly: z.number().int().min(0).default(3)
+			})
+			.default({
+				keepLast: 3,
+				keepHourly: 0,
+				keepDaily: 7,
+				keepWeekly: 4,
+				keepMonthly: 12,
+				keepYearly: 3
+			}),
+		/** Weekly structure check with a rotating read-data subset; empty = off. */
+		checkCron: z.string().trim().max(60).default('30 5 * * 0')
+	})
 } as const;
 
 export type SettingKey = keyof typeof settingSchemas;
@@ -18,8 +53,9 @@ export function getSetting<K extends SettingKey>(
 	const row = database.select().from(setting).where(eq(setting.key, key)).get();
 	if (!row) return undefined;
 	try {
-		const parsed = settingSchemas[key].safeParse(JSON.parse(row.value));
-		return parsed.success ? parsed.data : undefined;
+		const schema: z.ZodType = settingSchemas[key];
+		const parsed = schema.safeParse(JSON.parse(row.value));
+		return parsed.success ? (parsed.data as SettingValue<K>) : undefined;
 	} catch {
 		return undefined;
 	}
@@ -40,4 +76,8 @@ export function setSetting<K extends SettingKey>(
 			set: { value: row.value, updatedAt: row.updatedAt }
 		})
 		.run();
+}
+
+export function deleteSetting(key: SettingKey, database: Db = getDb()): void {
+	database.delete(setting).where(eq(setting.key, key)).run();
 }

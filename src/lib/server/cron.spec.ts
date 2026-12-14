@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import { cronMatches, isValidCron, minuteKey, nextRun, parseCron } from './cron.js';
+import { schedule, scheduledTasks, stopScheduler, tick } from './scheduler.js';
+
+const at = (s: string) => new Date(s);
+
+describe('cron', () => {
+	it('parses lists, ranges and steps', () => {
+		const c = parseCron('*/15 1-3,22 * * 1-5');
+		expect([...c.minute]).toEqual([0, 15, 30, 45]);
+		expect([...c.hour]).toEqual([1, 2, 3, 22]);
+		expect(c.domAny).toBe(true);
+		expect(c.dowAny).toBe(false);
+		expect(isValidCron('30 3 * * *')).toBe(true);
+		expect(isValidCron('60 3 * * *')).toBe(false);
+		expect(isValidCron('a b c d e')).toBe(false);
+		expect(isValidCron('* * * *')).toBe(false);
+	});
+
+	it('matches wall-clock minutes with vixie day semantics', () => {
+		const daily = parseCron('30 3 * * *');
+		expect(cronMatches(daily, at('2026-12-14T03:30:00'))).toBe(true);
+		expect(cronMatches(daily, at('2026-12-14T03:31:00'))).toBe(false);
+		const sunday = parseCron('30 5 * * 0');
+		expect(cronMatches(sunday, at('2026-12-13T05:30:00'))).toBe(true); // a Sunday
+		expect(cronMatches(sunday, at('2026-12-14T05:30:00'))).toBe(false);
+		const either = parseCron('0 0 1 * 1'); // 1st of month OR Monday
+		expect(cronMatches(either, at('2026-12-14T00:00:00'))).toBe(true); // Monday
+		expect(cronMatches(either, at('2026-12-01T00:00:00'))).toBe(true);
+		expect(cronMatches(either, at('2026-12-02T00:00:00'))).toBe(false);
+		expect(nextRun(daily, at('2026-12-14T03:30:00'))?.toISOString()).toBe(
+			at('2026-12-15T03:30:00').toISOString()
+		);
+		expect(minuteKey(at('2026-12-14T03:05:00'))).toBe('2026-12-14T03:05');
+	});
+
+	it('runs a scheduled task once per matched minute and skips while running', async () => {
+		stopScheduler();
+		let runs = 0;
+		let release: (() => void) | undefined;
+		schedule('t', '30 3 * * *', () => {
+			runs++;
+			return new Promise<void>((r) => (release = r));
+		});
+		schedule('bad', 'nope', () => Promise.resolve());
+		expect(scheduledTasks()).toEqual([
+			{ name: 't', expr: '30 3 * * *', valid: true },
+			{ name: 'bad', expr: 'nope', valid: false }
+		]);
+		expect(tick(at('2026-12-14T03:30:10'))).toEqual(['t']);
+		expect(tick(at('2026-12-14T03:30:40'))).toEqual([]); // same minute
+		expect(tick(at('2026-12-15T03:30:00'))).toEqual([]); // still running → skipped
+		release!();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(tick(at('2026-12-16T03:30:00'))).toEqual(['t']);
+		expect(runs).toBe(2);
+		stopScheduler();
+	});
+});

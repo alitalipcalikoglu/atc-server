@@ -1108,6 +1108,9 @@ export const ops = {
 				exclude: z.array(z.string().max(300)).max(100).default([]),
 				tags: z.array(resticTag).max(10).default([]),
 				stdinCommand: z.array(z.string().max(2000)).min(1).max(50).optional(),
+				/** Secrets for the stdin command: written to a root-only file whose path replaces the
+				 *  `{envFile}` placeholder in `stdinCommand` (e.g. `docker exec --env-file {envFile} …`). */
+				stdinEnv: z.record(z.string().regex(/^[A-Z_][A-Z0-9_]*$/), z.string().max(8192)).optional(),
 				stdinFilename: z.string().max(200).optional(),
 				host: z.string().max(64).optional()
 			})
