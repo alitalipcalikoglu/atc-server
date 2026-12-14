@@ -805,6 +805,50 @@ export const ops = {
 		params: z.object({ delayMs: z.number().int().min(0).max(60_000).default(1500) }).strict(),
 		result: z.object({ ok: z.literal(true) })
 	},
+	'panel.update.start': {
+		// Starts install/update.sh as a transient systemd unit and returns at once; poll `panel.update.status`.
+		params: z
+			.object({
+				source: z.discriminatedUnion('kind', [
+					z.object({ kind: z.literal('dir'), path: absPath }),
+					z.object({
+						kind: z.literal('url'),
+						url: z.url().max(2000),
+						sha256: z
+							.string()
+							.regex(/^[0-9a-f]{64}$/)
+							.optional(),
+						/** Sent as `Authorization: Bearer` from a root-only file, never on argv. */
+						token: z.string().max(500).optional()
+					}),
+					z.object({ kind: z.literal('release'), path: absPath })
+				])
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), id: z.string() })
+	},
+	'panel.update.status': {
+		params: z.object({ id: z.string().regex(/^[0-9a-z-]{1,40}$/) }).strict(),
+		result: z.object({
+			id: z.string(),
+			status: z.enum(['running', 'done', 'failed', 'rolled_back', 'unknown']),
+			phase: z.string(),
+			previous: z.string().nullable(),
+			release: z.string().nullable(),
+			error: z.string().nullable(),
+			at: z.string().nullable(),
+			log: z.array(z.string())
+		})
+	},
+	'panel.releases': {
+		params: z.object({}).strict(),
+		result: z.object({
+			current: z.string().nullable(),
+			releases: z.array(
+				z.object({ path: z.string(), version: z.string(), installedAt: z.string() })
+			)
+		})
+	},
 	// ---- caddy (admin API on the root-only unix socket) ----------------------------------------
 	'caddy.status': {
 		params: z.object({}).strict(),

@@ -1,0 +1,103 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RequestEvent } from '@sveltejs/kit';
+
+const audits: { action: string; target?: string }[] = [];
+vi.mock('#lib/server/auth/guard.js', () => ({ requireSudo: () => undefined }));
+vi.mock('#lib/server/audit.js', () => ({
+	audit: (_actor: string, action: string, target?: string) => audits.push({ action, target })
+}));
+
+import {
+	containerActionAction,
+	FAKE_OFF_COOKIE,
+	installAction,
+	pruneAction,
+	pullAction,
+	removeImageAction,
+	removeVolumeAction,
+	statusFor
+} from './docker-actions.js';
+import { fakeDocker, listContainers, listImages, listVolumes } from './docker.js';
+import { getJob, resetJobs } from './jobs.js';
+
+function event(fields: Record<string, string> = {}, cookies: Record<string, string> = {}) {
+	const body = new URLSearchParams(fields);
+	const jar = new Map(Object.entries(cookies));
+	return {
+		locals: { user: { username: 'admin' } },
+		url: new URL('http://x/docker'),
+		request: new Request('http://x/docker', { method: 'POST', body }),
+		getClientAddress: () => '127.0.0.1',
+		cookies: {
+			get: (k: string) => jar.get(k),
+			delete: (k: string) => jar.delete(k)
+		}
+	} as unknown as RequestEvent;
+}
+
+describe('docker actions', () => {
+	beforeEach(() => {
+		process.env.ATC_E2E_FAKE_STATS = '1';
+		audits.length = 0;
+	});
+	afterEach(() => {
+		delete process.env.ATC_E2E_FAKE_STATS;
+		resetJobs();
+	});
+
+	it('acts on a container and audits it', async () => {
+		const r = await containerActionAction(event({ id: 'e2e-web', action: 'stop' }));
+		expect(r).toMatchObject({ ok: true, kind: 'stop' });
+		expect(audits.map((a) => a.action)).toContain('docker.container.stop');
+		expect((await listContainers()).find((c) => c.name === 'e2e-web')?.state).toBe('exited');
+	});
+
+	it('refuses to delete a managed database container and unknown ids', async () => {
+		const managed = await containerActionAction(event({ id: 'atc-pg', action: 'remove' }));
+		expect(managed).toMatchObject({ ok: false });
+		expect((managed as { error: string }).error).toContain('atc-pg');
+		expect(await containerActionAction(event({ id: 'nope', action: 'remove' }))).toMatchObject({
+			ok: false
+		});
+		expect(await containerActionAction(event({ id: 'e2e-web', action: 'explode' }))).toMatchObject({
+			ok: false
+		});
+		expect((await listContainers()).some((c) => c.name === 'atc-pg')).toBe(true);
+	});
+
+	it('validates the image name before pulling and pulls as a job', async () => {
+		expect(await pullAction(event({ image: 'bad name;rm' }))).toMatchObject({
+			ok: false,
+			fieldErrors: { image: expect.any(String) as string }
+		});
+		const r = await pullAction(event({ image: 'alpine:3.22' }));
+		expect(r).toMatchObject({ ok: true, image: 'alpine:3.22' });
+		await new Promise((res) => setTimeout(res, 10));
+		expect(getJob(String((r as unknown as { jobId: string }).jobId))?.status).toBe('ok');
+		expect((await listImages()).some((i) => i.tags.includes('alpine:3.22'))).toBe(true);
+	});
+
+	it('removes only unused images and volumes', async () => {
+		expect(await removeImageAction(event({ id: 'aaaaaaaaaaaa' }))).toMatchObject({ ok: false });
+		expect(await removeImageAction(event({ id: 'cccccccccccc' }))).toMatchObject({ ok: true });
+		expect(await removeVolumeAction(event({ name: 'atc-pg-data' }))).toMatchObject({ ok: false });
+		expect(await removeVolumeAction(event({ name: 'e2e-unused' }))).toMatchObject({ ok: true });
+		expect((await listVolumes()).some((v) => v.name === 'e2e-unused')).toBe(false);
+	});
+
+	it('prunes with the reclaimed size and rejects unknown kinds', async () => {
+		expect(await pruneAction(event({ what: 'networks' }))).toMatchObject({ ok: false });
+		const r = await pruneAction(event({ what: 'images' }));
+		expect(r).toMatchObject({ ok: true, deleted: 1, reclaimedBytes: 90_000_000 });
+		expect(audits.map((a) => a.action)).toContain('docker.prune');
+	});
+
+	it('hides the engine for the E2E cookie and clears it on install', async () => {
+		fakeDocker().installed = true;
+		expect((await statusFor(event())).installed).toBe(true);
+		const off = event({}, { [FAKE_OFF_COOKIE]: 'off' });
+		expect((await statusFor(off)).installed).toBe(false);
+		expect(installAction(off)).toMatchObject({ ok: true });
+		expect((await statusFor(off)).installed).toBe(true);
+	});
+});

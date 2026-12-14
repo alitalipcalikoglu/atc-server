@@ -1,0 +1,31 @@
+// GET: one dump of a managed database as an attachment, streamed through the agent.
+import { error } from '@sveltejs/kit';
+import type { RequestHandler } from './$types';
+import { requireSudoApi } from '#lib/server/auth/guard.js';
+import { agent } from '#lib/server/agent/client.js';
+import { getDatabase, listDumps } from '#lib/server/databases.js';
+import { contentDisposition, downloadStream } from '#lib/server/files.js';
+
+export const GET: RequestHandler = async (event) => {
+	requireSudoApi(event);
+	const row = getDatabase(event.params.id);
+	const dumpId = Number(event.params.dumpId);
+	const dump =
+		row && Number.isInteger(dumpId)
+			? listDumps(row.id, 10_000).find((d) => d.id === dumpId)
+			: undefined;
+	if (!row || !dump || dump.status !== 'ok') error(404, 'not found');
+	const headers = {
+		'content-type': 'application/octet-stream',
+		'content-disposition': contentDisposition(dump.path, false),
+		'cache-control': 'no-store',
+		'x-content-type-options': 'nosniff'
+	};
+	if (process.env.ATC_E2E_FAKE_STATS === '1')
+		return new Response(`fake dump of ${row.id}\n`, { headers });
+	const st = await agent.call('fs.stat', { path: dump.path }).catch(() => null);
+	if (!st || st.type !== 'file') error(404, 'not found');
+	return new Response(downloadStream(dump.path), {
+		headers: { ...headers, 'content-length': String(st.size) }
+	});
+};

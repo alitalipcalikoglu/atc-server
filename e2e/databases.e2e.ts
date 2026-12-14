@@ -1,0 +1,177 @@
+import type { Page, TestInfo } from '@playwright/test';
+import { auditActions, grantSudoRow, noHorizontalOverflow } from './auth';
+import { expect, ownTest } from './fixtures';
+
+// The databases pages run on the in-process fake engine (ATC_E2E_FAKE_STATS=1): provisioning adds a
+// fake container, dumps and restores are fake jobs. Both Playwright projects share one database, so
+// every database is named after its project. Containers are only restarted, never stopped, because
+// the docker suite prunes stopped containers.
+
+const project = (t: TestInfo) => t.project.name;
+const idOf = (t: TestInfo) => `e2e-${project(t)}`;
+
+async function expectNoOverflow(page: Page): Promise<void> {
+	const o = await noHorizontalOverflow(page);
+	expect(o.scroll, 'no horizontal scroll').toBeLessThanOrEqual(o.client);
+}
+
+ownTest.describe.configure({ mode: 'serial' });
+
+ownTest('the databases pages need sudo mode first', async ({ own }) => {
+	await own.page.goto('/databases');
+	await expect(own.page).toHaveURL(/\/sudo\?next=%2Fdatabases$/);
+});
+
+ownTest('creates a database, shows the password once and lands on its page', async ({ own }, t) => {
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await page.goto('/databases');
+	await expect(page.locator('h1')).toHaveText('Veritabanları');
+	await expect(page.locator('h1')).toHaveCount(1);
+	await expectNoOverflow(page);
+
+	await page.getByRole('button', { name: 'Yeni veritabanı…' }).click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByLabel('Veritabanı adı')).toBeVisible();
+	// the engine decides which fields exist
+	await dialog.getByRole('combobox', { name: 'Motor' }).click();
+	await page.getByRole('option', { name: 'Valkey 9' }).click();
+	await expect(dialog.getByLabel('Veritabanı adı')).toHaveCount(0);
+	await expect(dialog.getByText('valkey/valkey:9 kullanılır')).toBeVisible();
+	await dialog.getByRole('combobox', { name: 'Motor' }).click();
+	await page.getByRole('option', { name: 'PostgreSQL 18' }).click();
+	await expect(dialog.getByLabel('Kullanıcı adı')).toBeVisible();
+
+	await dialog.getByLabel('Ad', { exact: true }).fill(idOf(t));
+	await dialog.getByLabel('Veritabanı adı').fill('Bad Name');
+	await dialog.getByLabel('İmaj', { exact: true }).fill('bad image;');
+	await dialog.getByRole('button', { name: 'Veritabanını oluştur' }).click();
+	await expect(
+		dialog.getByText('Küçük harf, rakam ve alt çizgi kullanın; harfle başlayın.')
+	).toBeVisible();
+	await expect(dialog.getByText('Geçerli bir imaj adı girin.')).toBeVisible();
+	await expect(dialog.getByLabel('Ad', { exact: true })).toHaveValue(idOf(t));
+	await dialog.getByLabel('İmaj', { exact: true }).fill('');
+	await dialog.getByLabel('Veritabanı adı').fill('shop');
+	await dialog.getByRole('button', { name: 'Veritabanını oluştur' }).click();
+
+	const job = page.getByTestId('job-dialog');
+	await expect(job).toContainText(`created atc-db-${idOf(t)}`);
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+
+	// the password is shown in the open exactly once
+	const creds = page.getByTestId('credentials-dialog');
+	await expect(creds).toBeVisible();
+	const password = (await creds.getByTestId('conn-password').textContent())!.trim();
+	expect(password.length).toBeGreaterThan(20);
+	await expect(creds.getByTestId('conn-url-host')).toContainText(`127.0.0.1:5`);
+	await expect(creds.getByTestId('conn-user')).toHaveText(`e2e_${project(t)}`);
+	await creds.getByRole('button', { name: 'Tamam, kaydettim' }).click();
+	await expect(page).toHaveURL(new RegExp(`/databases/${idOf(t)}$`));
+	await expect(page.locator('h1')).toHaveText(idOf(t));
+	expect(auditActions()).toContain('databases.create');
+
+	// later the password is masked until asked for
+	await page.getByRole('tab', { name: 'Bağlantı' }).click();
+	const info = page.getByTestId('connection-info');
+	await expect(info.getByTestId('conn-password')).toHaveText('••••••••');
+	await expect(info.getByTestId('conn-url-docker')).not.toContainText(password);
+	await info.getByRole('button', { name: 'Göster' }).click();
+	await expect(info.getByTestId('conn-password')).toHaveText(password);
+	await expect(info.getByTestId('conn-url-docker')).toContainText(`atc-db-${idOf(t)}:5432`);
+	await expectNoOverflow(page);
+});
+
+ownTest('lists the database and walks its tabs', async ({ own }, t) => {
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await page.goto('/databases');
+	const row = page.locator(`[data-testid="database-row"][data-id="${idOf(t)}"]`);
+	await expect(row).toContainText('PostgreSQL 18');
+	await expect(row.getByTestId('database-state')).toHaveAttribute('data-state', 'running');
+	await expectNoOverflow(page);
+
+	await row.getByRole('link', { name: idOf(t) }).click();
+	await expect(page.getByRole('tab', { name: 'Genel bakış' })).toBeVisible();
+	await expect(page.getByText(`atc-db-${idOf(t)}-data`)).toBeVisible();
+	await expect(page.getByText('postgres:18')).toBeVisible();
+	await expectNoOverflow(page);
+	for (const tab of ['Bağlantı', 'Yedekler', 'Ayarlar']) {
+		await page.getByRole('tab', { name: tab }).click();
+		await expect(page.locator('h1')).toHaveCount(1);
+		await expectNoOverflow(page);
+	}
+});
+
+ownTest('restarts the database after a confirm', async ({ own }, t) => {
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await page.goto(`/databases/${idOf(t)}`);
+	await page.getByRole('button', { name: 'Yeniden başlat…', exact: true }).click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog).toContainText('birkaç saniye bağlanamaz');
+	await dialog.getByRole('button', { name: 'Yeniden başlat', exact: true }).click();
+	await expect(page.getByText(`${idOf(t)} yeniden başlatıldı`)).toBeVisible();
+	await expect(page.getByTestId('database-state')).toHaveAttribute('data-state', 'running');
+});
+
+ownTest('takes a backup, restores it after a confirm and downloads it', async ({ own }, t) => {
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await page.goto(`/databases/${idOf(t)}?tab=dumps`);
+	await expect(page.getByText('Yedek yok')).toBeVisible();
+
+	await page.getByRole('button', { name: 'Yedek al…' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Yedek al', exact: true }).click();
+	const job = page.getByTestId('job-dialog');
+	await expect(job).toContainText('pg_dump');
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+
+	const dump = page.getByTestId('dump-row');
+	await expect(dump).toHaveCount(1);
+	await expect(dump).toHaveAttribute('data-status', 'ok');
+	await expect(dump).toContainText('Tamamlandı');
+	await expectNoOverflow(page);
+
+	await dump.getByRole('button', { name: /için işlemler$/ }).click();
+	const [download] = await Promise.all([
+		page.waitForEvent('download'),
+		page.getByRole('menuitem', { name: 'İndir' }).click()
+	]);
+	expect(download.suggestedFilename()).toMatch(/\.dump$/);
+
+	await dump.getByRole('button', { name: /için işlemler$/ }).click();
+	await page.getByRole('menuitem', { name: 'Geri yükle…' }).click();
+	const confirm = page.getByRole('alertdialog');
+	await expect(confirm).toContainText('üzerine yazılır');
+	await expect(confirm).toContainText('geri alınamaz');
+	await confirm.getByRole('button', { name: 'Geri yükle', exact: true }).click();
+	const restore = page.getByTestId('job-dialog');
+	await expect(restore).toContainText('pg_restore');
+	await expect(restore).toContainText('Tamamlandı');
+	await restore.getByRole('button', { name: 'Kapat' }).click();
+	expect(auditActions()).toEqual(expect.arrayContaining(['databases.dump', 'databases.restore']));
+
+	await dump.getByRole('button', { name: /için işlemler$/ }).click();
+	await page.getByRole('menuitem', { name: 'Sil', exact: true }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Yedeği sil' }).click();
+	await expect(page.getByText('Yedek silindi')).toBeVisible();
+	await expect(page.getByTestId('dump-row')).toHaveCount(0);
+});
+
+ownTest('deletes the database with a confirm that names what disappears', async ({ own }, t) => {
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await page.goto(`/databases/${idOf(t)}?tab=settings`);
+	await page.getByRole('button', { name: 'Veritabanını sil…' }).click();
+	const confirm = page.getByRole('alertdialog');
+	await expect(confirm).toContainText(`atc-db-${idOf(t)}`);
+	await expect(confirm).toContainText('tüm yedekleri');
+	await confirm.getByRole('button', { name: 'Veritabanını sil', exact: true }).click();
+	await expect(page).toHaveURL(/\/databases$/);
+	await expect(page.getByText(`${idOf(t)} silindi`)).toBeVisible();
+	await expect(page.locator(`[data-testid="database-row"][data-id="${idOf(t)}"]`)).toHaveCount(0);
+	expect(auditActions()).toContain('databases.delete');
+});

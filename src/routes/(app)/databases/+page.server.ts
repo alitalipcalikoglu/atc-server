@@ -1,0 +1,27 @@
+import { requireSudo } from '#lib/server/auth/guard.js';
+import { createDatabaseAction } from '#lib/server/database-actions.js';
+import { listDatabases } from '#lib/server/databases.js';
+import { dockerStatus, listContainers } from '#lib/server/docker.js';
+import type { DatabaseSummary } from '#lib/databases.js';
+import type { Actions, PageServerLoad } from './$types';
+
+export const load: PageServerLoad = async (event) => {
+	requireSudo(event);
+	const [status, containers] = await Promise.all([
+		dockerStatus().catch(() => null),
+		listContainers(true).catch(() => [])
+	]);
+	const states = new Map(containers.map((c) => [c.name, c.state]));
+	const databases: DatabaseSummary[] = listDatabases().map((d) => ({
+		id: d.id,
+		name: d.name,
+		engine: d.engine,
+		image: d.image,
+		containerName: d.containerName,
+		port: d.port,
+		state: states.get(d.containerName) ?? null
+	}));
+	return { databases, dockerReady: status?.installed === true && status.running };
+};
+
+export const actions: Actions = { create: createDatabaseAction };

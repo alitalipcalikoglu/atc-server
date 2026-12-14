@@ -12,6 +12,9 @@ import { database, dbDump } from '#lib/server/db/schema.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import { slugify } from '#lib/server/sites.js';
 import type { AgentLike } from '#lib/server/deploy.js';
+import { fakeAddManaged, fakeRemoveManaged } from '#lib/server/docker.js';
+import { IMAGE_REF } from '#lib/docker.js';
+import { ENGINES } from '#lib/databases.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
 
 export type DatabaseRow = typeof database.$inferSelect;
@@ -20,51 +23,7 @@ export type Engine = DatabaseRow['engine'];
 
 const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
-/** Pinned majors (never `latest`: a major jump refuses to start on the old data dir). */
-export const ENGINES: Record<
-	Engine,
-	{
-		label: string;
-		image: string;
-		port: number;
-		dataPath: string;
-		hasUsers: boolean;
-		license: string;
-	}
-> = {
-	postgres: {
-		label: 'PostgreSQL 18',
-		image: 'postgres:18',
-		port: 5432,
-		dataPath: '/var/lib/postgresql',
-		hasUsers: true,
-		license: 'PostgreSQL'
-	},
-	mariadb: {
-		label: 'MariaDB LTS',
-		image: 'mariadb:lts',
-		port: 3306,
-		dataPath: '/var/lib/mysql',
-		hasUsers: true,
-		license: 'GPLv2'
-	},
-	redis: {
-		label: 'Redis 8',
-		image: 'redis:8',
-		port: 6379,
-		dataPath: '/data',
-		hasUsers: false,
-		license: 'AGPLv3 / RSALv2 / SSPLv1'
-	},
-	valkey: {
-		label: 'Valkey 9',
-		image: 'valkey/valkey:9',
-		port: 6379,
-		dataPath: '/data',
-		hasUsers: false,
-		license: 'BSD-3'
-	}
-};
+export { ENGINES };
 
 export const DB_PORT_RANGE = { min: 5000, max: 5999 } as const;
 export const DUMPS_DIR = () => `${config.DATA_DIR}/dumps`;
@@ -78,6 +37,13 @@ export const databaseInput = z.object({
 	engine: z.enum(['postgres', 'mariadb', 'redis', 'valkey']),
 	dbName: ident.optional().or(z.literal('').transform(() => undefined)),
 	dbUser: ident.optional().or(z.literal('').transform(() => undefined)),
+	/** Image reference; empty = the engine's pinned default. */
+	image: z
+		.string()
+		.trim()
+		.regex(IMAGE_REF)
+		.optional()
+		.or(z.literal('').transform(() => undefined)),
 	/** Publish a loopback port for host apps. */
 	expose: z.boolean().default(true)
 });
@@ -300,7 +266,7 @@ export function createDatabase(input: DatabaseInput, db: Db = getDb()): Database
 		id,
 		name: input.name,
 		engine: input.engine,
-		image: engine.image,
+		image: input.image ?? engine.image,
 		containerName: containerNameFor(id),
 		volume: volumeFor(id),
 		port,
@@ -339,6 +305,14 @@ export function provisionDatabase(row: DatabaseRow, deps: { agent?: AgentLike } 
 			if (fake()) {
 				emit(`pulling ${row.image}`);
 				emit(`created ${row.containerName}`);
+				fakeAddManaged({
+					name: row.containerName,
+					image: row.image,
+					volume: row.volume,
+					port: row.port,
+					containerPort: ENGINES[row.engine].port,
+					labels: { 'atc.database': row.id, 'atc.engine': row.engine }
+				});
 				return { ok: true };
 			}
 			await a.call('docker.network.ensure', { name: 'atc' }, { timeoutMs: 60_000 });
@@ -390,7 +364,8 @@ export async function destroyDatabase(
 	db: Db = getDb(),
 	a: AgentLike = agent
 ): Promise<void> {
-	if (!fake()) {
+	if (fake()) fakeRemoveManaged(row.containerName, opts.removeVolume ? row.volume : null);
+	else {
 		await a
 			.call(
 				'docker.container.action',

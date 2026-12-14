@@ -51,6 +51,36 @@ const fakeState = {
 				managed: false,
 				composeProject: null
 			}
+		],
+		[
+			'c0ffee000003',
+			{
+				id: 'c0ffee000003',
+				name: 'e2e-web',
+				image: 'nginx:1.27',
+				state: 'running',
+				status: 'Up 5 minutes',
+				created: '2026-12-14T11:00:00.000Z',
+				labels: {},
+				ports: [{ ip: '127.0.0.1', host: 8080, container: 80, proto: 'tcp' }],
+				managed: false,
+				composeProject: null
+			}
+		],
+		[
+			'c0ffee000004',
+			{
+				id: 'c0ffee000004',
+				name: 'e2e-trash',
+				image: 'nginx:1.27',
+				state: 'exited',
+				status: 'Exited (137) 1 hour ago',
+				created: '2026-12-13T11:00:00.000Z',
+				labels: {},
+				ports: [],
+				managed: false,
+				composeProject: null
+			}
 		]
 	]),
 	images: [
@@ -59,6 +89,20 @@ const fakeState = {
 			tags: ['postgres:18'],
 			size: 420_000_000,
 			created: '2026-12-01T00:00:00.000Z',
+			dangling: false
+		},
+		{
+			id: 'dddddddddddd',
+			tags: ['nginx:1.27'],
+			size: 190_000_000,
+			created: '2026-11-20T00:00:00.000Z',
+			dangling: false
+		},
+		{
+			id: 'cccccccccccc',
+			tags: ['busybox:1.37'],
+			size: 4_000_000,
+			created: '2026-11-10T00:00:00.000Z',
 			dangling: false
 		},
 		{
@@ -79,6 +123,14 @@ const fakeState = {
 			inUse: true
 		},
 		{
+			name: 'e2e-unused',
+			driver: 'local',
+			mountpoint: '/var/lib/docker/volumes/e2e-unused/_data',
+			created: '2026-12-02T00:00:00.000Z',
+			labels: {},
+			inUse: false
+		},
+		{
 			name: 'orphan',
 			driver: 'local',
 			mountpoint: '/var/lib/docker/volumes/orphan/_data',
@@ -92,6 +144,55 @@ const fakeState = {
 /** Test seam. */
 export function fakeDocker(): typeof fakeState {
 	return fakeState;
+}
+
+/** Fake lookup: the engine accepts an id or a container name. */
+function fakeFind(ref: string): DockerContainer | undefined {
+	return (
+		fakeState.containers.get(ref) ?? [...fakeState.containers.values()].find((c) => c.name === ref)
+	);
+}
+
+/** Fake seam for provisioning: a managed container (and its volume) appears like after `create`. */
+export function fakeAddManaged(spec: {
+	name: string;
+	image: string;
+	volume: string;
+	port: number | null;
+	containerPort: number;
+	labels: Record<string, string>;
+}): void {
+	const id = `fake${(fakeState.containers.size + 1).toString(16).padStart(8, '0')}`;
+	fakeState.containers.set(id, {
+		id,
+		name: spec.name,
+		image: spec.image,
+		state: 'running',
+		status: 'Up 1 second',
+		created: new Date().toISOString(),
+		labels: { 'atc.managed': 'true', ...spec.labels },
+		ports: spec.port
+			? [{ ip: '127.0.0.1', host: spec.port, container: spec.containerPort, proto: 'tcp' }]
+			: [],
+		managed: true,
+		composeProject: null
+	});
+	if (!fakeState.volumes.some((v) => v.name === spec.volume))
+		fakeState.volumes.push({
+			name: spec.volume,
+			driver: 'local',
+			mountpoint: `/var/lib/docker/volumes/${spec.volume}/_data`,
+			created: new Date().toISOString(),
+			labels: {},
+			inUse: true
+		});
+}
+
+/** Fake seam for destroying a managed database. */
+export function fakeRemoveManaged(name: string, volume: string | null): void {
+	const c = fakeFind(name);
+	if (c) fakeState.containers.delete(c.id);
+	if (volume) fakeState.volumes = fakeState.volumes.filter((v) => v.name !== volume);
 }
 
 // ---- status / install --------------------------------------------------------------------------
@@ -144,7 +245,7 @@ export async function listContainers(all = true): Promise<DockerContainer[]> {
 
 export async function inspectContainer(id: string): Promise<ContainerDetail> {
 	if (fake()) {
-		const c = fakeState.containers.get(id);
+		const c = fakeFind(id);
 		if (!c) throw new Error('not found');
 		return {
 			id: c.id,
@@ -169,9 +270,9 @@ export async function inspectContainer(id: string): Promise<ContainerDetail> {
 
 export async function containerAction(id: string, action: ContainerAction): Promise<void> {
 	if (fake()) {
-		const c = fakeState.containers.get(id);
+		const c = fakeFind(id);
 		if (!c) throw new Error('not found');
-		if (action === 'remove') fakeState.containers.delete(id);
+		if (action === 'remove') fakeState.containers.delete(c.id);
 		else if (action === 'stop' || action === 'kill')
 			Object.assign(c, { state: 'exited', status: 'Exited (0) just now' });
 		else Object.assign(c, { state: 'running', status: 'Up 1 second' });
@@ -240,6 +341,24 @@ export async function listVolumes(): Promise<DockerVolume[]> {
 	return (await agent.call('docker.volumes', {}, { timeoutMs: 60_000 })).volumes;
 }
 
+export async function removeImage(id: string): Promise<void> {
+	if (fake()) {
+		const img = fakeState.images.find((i) => i.id === id || i.tags.includes(id));
+		if (!img) throw new Error('not found');
+		fakeState.images = fakeState.images.filter((i) => i !== img);
+		return;
+	}
+	await agent.call('docker.image.remove', { id }, { timeoutMs: 120_000 });
+}
+
+export async function removeVolume(name: string): Promise<void> {
+	if (fake()) {
+		fakeState.volumes = fakeState.volumes.filter((v) => v.name !== name);
+		return;
+	}
+	await agent.call('docker.volume.remove', { name }, { timeoutMs: 120_000 });
+}
+
 export async function prune(what: PruneWhat): Promise<{ reclaimedBytes: number; deleted: number }> {
 	if (fake()) {
 		if (what === 'images') {
@@ -272,6 +391,15 @@ export function pullImage(image: string): Job {
 		if (fake()) {
 			emit(`Pulling ${image}`);
 			emit('Status: Downloaded newer image');
+			const tag = image.includes(':') ? image : `${image}:latest`;
+			if (!fakeState.images.some((i) => i.tags.includes(tag)))
+				fakeState.images.push({
+					id: `pull${fakeState.images.length}`.padEnd(12, '0'),
+					tags: [tag],
+					size: 12_000_000,
+					created: new Date().toISOString(),
+					dangling: false
+				});
 			return { ok: true, image };
 		}
 		let last = '';

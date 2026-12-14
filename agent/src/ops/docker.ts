@@ -685,6 +685,16 @@ defineOp('docker.images', async () => {
 	};
 });
 
+defineOp('docker.image.remove', async ({ id }) => {
+	await api(
+		'DELETE',
+		`/images/${encodeURIComponent(id)}?${q({ force: false })}`,
+		undefined,
+		120_000
+	);
+	return { ok: true as const };
+});
+
 defineOp('docker.volumes', async () => {
 	const r = json<{
 		Volumes?:

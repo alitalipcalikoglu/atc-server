@@ -24,12 +24,12 @@ describe('docker adapter fake seam', () => {
 		expect(s).toMatchObject({
 			installed: true,
 			running: true,
-			containers: { total: 2, running: 1 }
+			containers: { total: 4, running: 2 }
 		});
 		await containerAction('c0ffee000001', 'stop');
 		expect((await listContainers()).find((c) => c.id === 'c0ffee000001')?.state).toBe('exited');
-		expect(await prune('containers')).toEqual({ reclaimedBytes: 0, deleted: 2 });
-		expect(await listContainers()).toHaveLength(0);
+		expect(await prune('containers')).toEqual({ reclaimedBytes: 0, deleted: 3 });
+		expect(await listContainers()).toHaveLength(1);
 	});
 
 	it('installs docker as a job', async () => {

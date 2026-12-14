@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageShell from '#lib/components/app/PageShell.svelte';
 	import { resolve } from '$app/paths';
 	import type { ResolvablePath } from '#lib/paths.js';
 	import { page } from '$app/state';
@@ -39,8 +40,8 @@
 		{ label: m.nav_files, icon: FolderIcon, path: '/files' },
 		{ label: m.nav_sites, icon: GlobeIcon, path: '/sites' },
 		{ label: m.nav_apps, icon: BoxesIcon, path: '/apps' },
-		{ label: m.nav_docker, icon: ContainerIcon },
-		{ label: m.nav_databases, icon: DatabaseIcon },
+		{ label: m.nav_docker, icon: ContainerIcon, path: '/docker' },
+		{ label: m.nav_databases, icon: DatabaseIcon, path: '/databases' },
 		{ label: m.nav_security, icon: ShieldIcon },
 		{ label: m.nav_backups, icon: HardDriveIcon },
 		{ label: m.nav_notifications, icon: BellIcon },
@@ -125,9 +126,9 @@
 			<Separator orientation="vertical" class="h-5" />
 			<span class="truncate font-semibold" data-testid="brand">{data.appName}</span>
 		</div>
-		<main class="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-section p-4 md:p-6">
+		<PageShell>
 			{@render children()}
-		</main>
+		</PageShell>
 	</Sidebar.Inset>
 	<Toaster theme={data.theme} />
 </Sidebar.Provider>
