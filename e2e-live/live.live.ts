@@ -39,6 +39,16 @@ async function deleteSiteRow(page: Page, row: Locator) {
 	await expect(row).toHaveCount(0);
 }
 
+async function deleteDatabase(page: Page, id: string) {
+	await page.goto(`/databases/${id}?tab=settings`);
+	await page.getByRole('button', { name: 'Veritabanını sil…' }).click();
+	await page
+		.getByRole('alertdialog')
+		.getByRole('button', { name: 'Veritabanını sil', exact: true })
+		.click();
+	await expect(page).toHaveURL(/\/databases$/, { timeout: 60_000 });
+}
+
 async function shot(page: Page, name: string) {
 	if (!SHOTS) return;
 	mkdirSync(SHOTS, { recursive: true });
@@ -198,6 +208,40 @@ test('live: wizard or sign-in, sudo, root terminal, services and server pages', 
 		expect(html).toContain('<title>');
 		await page.goto('/sites');
 		await deleteSiteRow(page, page.getByRole('row', { name: new RegExp(host) }).first());
+	}
+
+	// Databases (desktop only): a real PostgreSQL container through the Docker engine the agent installed.
+	if (test.info().project.name === 'desktop') {
+		const id = 'smokedb';
+		await page.goto('/databases');
+		await expect(page.locator('h1')).toHaveText('Veritabanları');
+		const leftover = page.locator(`[data-testid="database-row"][data-id="${id}"]`);
+		if (await leftover.count()) await deleteDatabase(page, id);
+		await page.getByRole('button', { name: 'Yeni veritabanı…' }).click();
+		const dialog = page.getByRole('dialog');
+		await dialog.getByRole('combobox', { name: 'Motor' }).click();
+		await page.getByRole('option', { name: 'PostgreSQL 18' }).click();
+		await dialog.getByLabel('Ad', { exact: true }).fill(id);
+		await dialog.getByLabel('Veritabanı adı').fill('smoke');
+		await dialog.getByRole('button', { name: 'Veritabanını oluştur' }).click();
+		const job = page.getByTestId('job-dialog');
+		await expect(job).toContainText('Tamamlandı', { timeout: 300_000 });
+		await shot(page, 'db-provision');
+		await job.getByRole('button', { name: 'Kapat' }).click();
+		const creds = page.getByTestId('credentials-dialog');
+		await expect(creds).toBeVisible();
+		await creds.getByRole('button', { name: 'Tamam, kaydettim' }).click();
+		await page.goto(`/databases/${id}`);
+		await expect(page.getByText('Çalışıyor').first()).toBeVisible({ timeout: 60_000 });
+		await shot(page, 'db-overview');
+		await page.goto(`/databases/${id}?tab=dumps`);
+		await page.getByRole('button', { name: 'Yedek al…' }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Yedek al', exact: true }).click();
+		await expect(job).toContainText('Tamamlandı', { timeout: 120_000 });
+		await job.getByRole('button', { name: 'Kapat' }).click();
+		await expect(page.getByTestId('dump-row').first()).toContainText('Tamamlandı');
+		await shot(page, 'db-dumps');
+		await deleteDatabase(page, id);
 	}
 
 	expect(problems).toEqual([]);
