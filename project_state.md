@@ -12,12 +12,12 @@
 | 5 | Caddy + alan adları | bekliyor |
 | 6 | Node uygulamaları (pm2) | tamam (2026-12-14) |
 | 7 | Statik siteler | tamam (2026-12-14) |
-| 8 | Docker | sırada (servis katmanı hazır, UI yapılıyor) |
-| 9 | Veritabanları | sırada (servis katmanı hazır, UI yapılıyor) |
-| 10 | Güvenlik duvarı ve erişim | ajan op'ları hazır, panel/UI bekliyor |
-| 11 | Yedekler | ajan op'ları + panel servisi hazır, UI bekliyor |
-| 12 | Bildirimler | bekliyor |
-| 13 | Kendini güncelleme + sürüm | bekliyor |
+| 8 | Docker | tamam (2026-12-14) |
+| 9 | Veritabanları | tamam (2026-12-14) |
+| 10 | Güvenlik duvarı ve erişim | sırada (ajan + panel adaptörü hazır, UI ajanı Sonnet çalışıyor) |
+| 11 | Yedekler | servis katmanı hazır, UI bekliyor |
+| 12 | Bildirimler | çekirdek + kanallar + PWA/push altyapısı hazır, UI bekliyor |
+| 13 | Kendini güncelleme + sürüm | update.sh + ajan op'ları + panel modülü hazır, UI ve sürüm bekliyor |
 
 ## Karar kaydı
 
@@ -61,3 +61,8 @@
 - 2026-12-14 — Faz 8/9 ajan+servis katmanı: `agent/src/ops/docker.ts` (Docker Engine API `/var/run/docker.sock`, kurulum işi resmi apt deposu + daemon 127.0.0.1, `atc` köprü ağı, compose), panel `docker.ts` ve `databases.ts` (postgres 18 / mariadb lts / redis 8 / valkey 9, port 5000–5999, dump/restore `docker exec`), tablolar `database`, `db_dump` (`drizzle/0004`). Docker demo VM'de henüz kurulu değil; UI bitince gerçek kurulum denenecek.
 - 2026-12-14 — Faz 10 ajan op'ları: `users.setPassword|setSudo|groups`, `firewall.status|set|rule.add|rule.delete` (ufw; etkinleştirmeden önce SSH portu izinli), `ssh.config|config.set|keys.*` (`sshd -T`, drop-in `/etc/ssh/sshd_config.d/10-atc.conf`, `sshd -t` doğrulaması, anahtarlı sudo kullanıcısı yoksa parola girişi kapatılamaz), `fail2ban.*` (`jail.d/atc.local`, `backend = systemd`). Panel adaptörü ve `/security` UI bekliyor.
 - 2026-12-14 — Faz 11 temel: restic 0.20.0 resmi ikilisi `/opt/atc-server/bin/restic` (SHA256SUMS doğrulamalı `restic.install` işi; apt sürümleri v2 depo formatını okuyamadığı için reddedildi, bkz. `docs/research/restic.md`); ajan `restic.*` op'ları (parola yalnızca 0600 geçici dosyada, `--json`, çıkış kodu 3 = uyarı, SIGTERM ile iptal); panel `backups.ts` (depo spesifikasyonu `backup_repo_enc` ayarında APP_KEY ile şifreli; plan `backup_plan`: cron, kapsam, saklama politikası, haftalık `check --read-data-subset n/12`; `backup_run` tablosu `drizzle/0005`; DB dökümleri `--stdin-from-command docker exec --env-file`); kendi cron ayrıştırıcımız `cron.ts` + dakikalık `scheduler.ts` (boot'ta `hooks.server.ts`). Panel SQLite kopyası `VACUUM INTO` ile alınır; canlı `panel.db` hariç tutulur. UI bekliyor.
+- 2026-12-14 — Faz 8 ve 9 tamam (UI ajanı Sonnet): `/docker` (kurulum kartı, kapsayıcılar/imajlar/birimler/ayarlar, `/docker/[id]` genel bakış + SSE günlük), `/databases` (oluştur + provizyon işi, kimlik bilgileri bir kez gösterilir, `/databases/[id]` genel bakış/bağlantı/yedekler/ayarlar, döküm indirme `/api/databases/[id]/dumps/[dumpId]`); ortak `action-kit.ts` denetimli eylem sarmalayıcısı, `CopyButton`. Yeni ajan op'u `docker.image.remove`. Tam E2E 202 geçti.
+- 2026-12-14 — Kullanıcı kararı: içerik sütunu artık ortalanmıyor; `PageShell` bileşeni tüm sayfalarda menünün yanından sola hizalı tek sütun (max-w-6xl, md:px-8). Onay penceresi açan tüm düğmeler "…" ile biter (db/docker etiketleri düzeltildi).
+- 2026-12-14 — Kullanıcı kuralı: alt ajan başlatırken kullanılan model yanıtta belirtilir (hafıza: subagent-report-model).
+- 2026-12-14 — Faz 12 çekirdek: `docs/research/notifications.md`; `notify/events.ts` (kimlikli olaylar fire/resolve/notify, tekrar aralığı, yükseltme), `notify/outbox.ts` (1m/5m/15m/1h/6h yeniden deneme, >3 satır tek özet, kalıcı hata = dead), `notify/rules.ts` (disk %90 histerezisli, CPU/bellek süreli, ajan düştü/düzeldi, başarısız servis, sertifika yenileme gecikti, giriş denemeleri, güvenlik güncellemeleri, dağıtım/yedek kancaları), kanallar SMTP (nodemailer 10), Telegram (HTML), webhook (`X-ATC-Signature-256` HMAC, `{ts}.{body}`), ntfy (JSON publish), web push (web-push 4, VAPID anahtarı `vapid_keys_enc`, 404/410'da abonelik silinir, push sunucu host izin listesi); `safe-fetch.ts` SSRF (özel aralık engeli + DNS sabitleme + yönlendirme yok + 64 KB). Tablolar `notification_channel|event|outbox`, `push_subscription` (`drizzle/0006`). PWA: dinamik `manifest.webmanifest`, `src/service-worker/` (push + küçük önbellek), ikonlar `static/icons`, `AppHead`; `/api/push` abonelik API'si. UI bekliyor.
+- 2026-12-14 — Faz 13 temel: `install/update.sh` (transient systemd birimi; yedek → indir/sha256 → install.sh ile staging build + takas → sağlık doğrulaması → başarısızlıkta önceki sürüme geri dönüş; `--switch` ile eski sürüme dön), ajan `panel.update.start|status`, `panel.releases`; panel `updates.ts` (GitHub releases API `safeFetch`, şifreli token `update_source`, sürüm karşılaştırma, `update_state`). UI ve v1.0.0 sürümü bekliyor.
