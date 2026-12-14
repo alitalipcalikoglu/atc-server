@@ -13,6 +13,7 @@ vi.mock('#lib/server/system.js', () => ({
 vi.mock('#lib/server/security-view.js', () => ({
 	findingsNow: () => Promise.resolve(['firewall_off', 'ssh_password_on'])
 }));
+vi.mock('#lib/server/backup-view.js', () => ({ backupAttention: () => ['failed'] }));
 vi.mock('#lib/server/config.js', () => ({ config: { AGENT_SOCKET: '/run/atc/agent.sock' } }));
 vi.mock('#lib/server/db/index.js', () => ({ isMigrated: () => true }));
 
@@ -22,6 +23,7 @@ type Data = {
 	cores: number;
 	disk: { total: number; usedPercent: number };
 	securityFindings: number | null;
+	backupIssues: string[];
 	install: { agentUp: boolean; agentSocketPath: string };
 };
 const run = async () => (await load({} as Parameters<typeof load>[0])) as unknown as Data;
@@ -37,6 +39,7 @@ describe('home load', () => {
 		const data = await run();
 		expect(data.install.agentUp).toBe(true);
 		expect(data.securityFindings).toBe(2);
+		expect(data.backupIssues).toEqual(['failed']);
 		expect(data.uptimeSeconds).toBe(stats.uptimeSec);
 		expect(data.cores).toBe(stats.cpu.cores.length);
 		expect(data.disk.total).toBe(fakeDisks[0]?.totalBytes);

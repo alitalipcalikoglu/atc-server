@@ -1,0 +1,389 @@
+<script lang="ts">
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { resolve } from '$app/paths';
+	import { untrack } from 'svelte';
+	import { toast } from 'svelte-sonner';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import CopyButton from '#lib/components/app/CopyButton.svelte';
+	import FormDialog from '#lib/components/app/FormDialog.svelte';
+	import FormError from '#lib/components/app/FormError.svelte';
+	import LogView from '#lib/components/app/LogView.svelte';
+	import SelectField from '#lib/components/app/SelectField.svelte';
+	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
+	import TextField from '#lib/components/app/TextField.svelte';
+	import { actionUrl } from '#lib/action-url.js';
+	import { generatePassword, runTone, type ActiveBackup } from '#lib/backups.js';
+	import {
+		durationLabel,
+		repoKindOptions,
+		runKindLabel,
+		statusLabels,
+		triggerLabels
+	} from '#lib/backup-labels.js';
+	import { formatDateTime } from '#lib/format.js';
+	import type { ResolvablePath } from '#lib/paths.js';
+	import type { BackupData } from '#lib/server/backup-view.js';
+	import * as m from '#lib/paraglide/messages.js';
+	import { localizeHref } from '#lib/paraglide/runtime.js';
+
+	let {
+		active = $bindable(null),
+		data,
+		onjob
+	}: {
+		active: ActiveBackup;
+		data: BackupData;
+		onjob: (jobId: string, title: string) => void;
+	} = $props();
+
+	type Kind = NonNullable<ActiveBackup>['kind'];
+	const shown = (kind: Kind) => ({
+		get open() {
+			return active?.kind === kind;
+		},
+		set open(v: boolean) {
+			if (!v && active?.kind === kind) active = null;
+		}
+	});
+	const dialogs = {
+		install: shown('install'),
+		run: shown('run'),
+		check: shown('check'),
+		connect: shown('connect'),
+		remove: shown('remove'),
+		restore: shown('restore'),
+		pullDump: shown('pullDump'),
+		log: shown('run-log')
+	};
+	const act = (name: string): string => actionUrl(page.url.search, name);
+	const jobOf = (d: Record<string, unknown>): string => String(d.jobId);
+
+	// connect form
+	let kind = $state('local');
+	let path = $state('');
+	let user = $state('');
+	let host = $state('');
+	let port = $state('22');
+	let keyFile = $state('');
+	let knownHostsFile = $state('');
+	let endpoint = $state('');
+	let bucket = $state('');
+	let prefix = $state('');
+	let region = $state('');
+	let accessKey = $state('');
+	let secretKey = $state('');
+	let password = $state('');
+
+	// every opening starts with empty fields
+	$effect(() => {
+		const k = active?.kind;
+		untrack(() => {
+			if (k !== 'connect') return;
+			kind = 'local';
+			path = '/var/backups/atc-restic';
+			user = '';
+			host = '';
+			port = '22';
+			keyFile = '';
+			knownHostsFile = '';
+			endpoint = '';
+			bucket = '';
+			prefix = '';
+			region = '';
+			accessKey = '';
+			secretKey = '';
+			password = '';
+		});
+	});
+
+	const names = $derived(Object.fromEntries(data.databases.map((d) => [d.id, d.name])));
+	const dbCount = $derived(data.plan.includeDatabases ? data.databases.length : 0);
+	const runOf = $derived.by(() => {
+		const a = active;
+		return a?.kind === 'run-log' ? (data.runs.find((r) => r.id === a.runId) ?? null) : null;
+	});
+	const logRows = $derived(
+		(runOf?.log ?? '')
+			.split('\n')
+			.filter((l) => l !== '')
+			.map((text, id) => ({ id, text }))
+	);
+	const filesHref = (p: string) =>
+		resolve(localizeHref(`/files?path=${encodeURIComponent(p)}`) as ResolvablePath);
+	const dumpsHref = (id: string) =>
+		resolve(localizeHref(`/databases/${id}?tab=dumps`) as ResolvablePath);
+</script>
+
+{#if active?.kind === 'install'}
+	<FormDialog
+		bind:open={dialogs.install.open}
+		title={m.backup_install_confirm_title()}
+		description={m.backup_install_confirm_desc()}
+		action={act('install')}
+		submitLabel={m.backup_install_submit()}
+		onsuccess={(d: Record<string, unknown>) => onjob(jobOf(d), m.backup_job_install())}
+	/>
+{:else if active?.kind === 'run'}
+	<FormDialog
+		bind:open={dialogs.run.open}
+		title={m.backup_run_confirm_title()}
+		description={m.backup_run_confirm_desc({
+			paths: data.selection.paths.join(', '),
+			databases: dbCount
+		})}
+		action={act('run')}
+		submitLabel={m.backup_run_submit()}
+		onsuccess={(d: Record<string, unknown>) => onjob(jobOf(d), m.backup_job_run())}
+	/>
+{:else if active?.kind === 'check'}
+	<FormDialog
+		bind:open={dialogs.check.open}
+		title={m.backup_check_confirm_title()}
+		description={m.backup_check_confirm_desc()}
+		action={act('check')}
+		submitLabel={m.backup_check_submit()}
+		onsuccess={(d: Record<string, unknown>) => onjob(jobOf(d), m.backup_job_check())}
+	/>
+{:else if active?.kind === 'connect'}
+	<FormDialog
+		bind:open={dialogs.connect.open}
+		title={m.backup_connect_title()}
+		description={m.backup_connect_desc()}
+		action={act('connect')}
+		submitLabel={m.backup_connect_submit()}
+		onsuccess={(d: Record<string, unknown>) =>
+			toast.success(d.existed ? m.backup_connect_existing() : m.backup_connect_created())}
+	>
+		{#snippet children(errors: Record<string, string>)}
+			<SelectField
+				id="repo-kind"
+				name="kind"
+				label={m.backup_connect_kind()}
+				options={repoKindOptions()}
+				bind:value={kind}
+			/>
+			{#if kind === 'local'}
+				<TextField
+					id="repo-path"
+					name="path"
+					label={m.backup_field_path()}
+					help={m.backup_field_path_help()}
+					error={errors.path}
+					bind:value={path}
+					required
+				/>
+			{:else if kind === 'sftp'}
+				<TextField
+					id="repo-user"
+					name="user"
+					label={m.backup_field_user()}
+					error={errors.user}
+					bind:value={user}
+					required
+				/>
+				<TextField
+					id="repo-host"
+					name="host"
+					label={m.backup_field_host()}
+					error={errors.host}
+					bind:value={host}
+					required
+				/>
+				<TextField
+					id="repo-port"
+					name="port"
+					label={m.backup_field_port()}
+					inputmode="numeric"
+					error={errors.port}
+					bind:value={port}
+				/>
+				<TextField
+					id="repo-path"
+					name="path"
+					label={m.backup_field_remote_path()}
+					error={errors.path}
+					bind:value={path}
+					required
+				/>
+				<TextField
+					id="repo-key-file"
+					name="keyFile"
+					label={m.backup_field_key_file()}
+					help={m.backup_field_key_file_help()}
+					error={errors.keyFile}
+					bind:value={keyFile}
+					required
+				/>
+				<TextField
+					id="repo-known-hosts"
+					name="knownHostsFile"
+					label={m.backup_field_known_hosts()}
+					help={m.backup_field_known_hosts_help()}
+					error={errors.knownHostsFile}
+					bind:value={knownHostsFile}
+				/>
+			{:else}
+				<TextField
+					id="repo-endpoint"
+					name="endpoint"
+					label={m.backup_field_endpoint()}
+					help={m.backup_field_endpoint_help()}
+					error={errors.endpoint}
+					bind:value={endpoint}
+					required
+				/>
+				<TextField
+					id="repo-bucket"
+					name="bucket"
+					label={m.backup_field_bucket()}
+					error={errors.bucket}
+					bind:value={bucket}
+					required
+				/>
+				<TextField
+					id="repo-prefix"
+					name="prefix"
+					label={m.backup_field_prefix()}
+					help={m.backup_field_optional()}
+					error={errors.prefix}
+					bind:value={prefix}
+				/>
+				<TextField
+					id="repo-region"
+					name="region"
+					label={m.backup_field_region()}
+					help={m.backup_field_region_help()}
+					error={errors.region}
+					bind:value={region}
+				/>
+				<TextField
+					id="repo-access-key"
+					name="accessKey"
+					label={m.backup_field_access_key()}
+					autocomplete="off"
+					error={errors.accessKey}
+					bind:value={accessKey}
+					required
+				/>
+				<TextField
+					id="repo-secret-key"
+					name="secretKey"
+					type="password"
+					label={m.backup_field_secret_key()}
+					autocomplete="off"
+					error={errors.secretKey}
+					bind:value={secretKey}
+					required
+				/>
+			{/if}
+			<TextField
+				id="repo-password"
+				name="password"
+				label={m.backup_field_password()}
+				help={m.backup_field_password_help()}
+				autocomplete="off"
+				error={errors.password}
+				bind:value={password}
+				required
+			/>
+			<div class="flex flex-wrap items-center gap-2">
+				<Button
+					type="button"
+					variant="secondary"
+					class="tap"
+					onclick={() => (password = generatePassword())}
+				>
+					{m.backup_password_generate()}
+				</Button>
+				{#if password}
+					<CopyButton value={password} label={m.backup_field_password()} />
+				{/if}
+			</div>
+			<FormError title={m.backup_password_warn_title()} message={m.backup_password_warn()} />
+		{/snippet}
+	</FormDialog>
+{:else if active?.kind === 'remove' && data.repo}
+	<FormDialog
+		bind:open={dialogs.remove.open}
+		danger
+		title={m.backup_remove_title()}
+		description={m.backup_remove_desc({ target: data.repo.target })}
+		action={act('remove')}
+		submitLabel={m.backup_remove_submit()}
+		onsuccess={() => toast.success(m.backup_removed())}
+	/>
+{:else if active?.kind === 'restore'}
+	{@const a = active}
+	<FormDialog
+		bind:open={dialogs.restore.open}
+		title={m.backup_restore_title({ id: a.shortId })}
+		description={m.backup_restore_desc()}
+		action={act('restore')}
+		fields={{ snapshot: a.snapshot }}
+		submitLabel={m.backup_restore_submit()}
+		onsuccess={(d: Record<string, unknown>) => onjob(jobOf(d), m.backup_job_restore())}
+	/>
+{:else if active?.kind === 'pullDump'}
+	{@const a = active}
+	<FormDialog
+		bind:open={dialogs.pullDump.open}
+		title={m.backup_pull_title({ name: a.name })}
+		description={m.backup_pull_desc({ id: a.shortId, name: a.name })}
+		action={act('pullDump')}
+		fields={{ snapshot: a.snapshot, databaseId: a.databaseId }}
+		submitLabel={m.backup_pull_submit()}
+		onsuccess={(d: Record<string, unknown>) => {
+			onjob(jobOf(d), m.backup_job_pull());
+			toast.success(m.backup_pull_started({ name: a.name }), {
+				action: {
+					label: m.backup_pull_open(),
+					onClick: () => void goto(dumpsHref(a.databaseId))
+				}
+			});
+		}}
+	/>
+{/if}
+
+<Dialog.Root bind:open={dialogs.log.open}>
+	<Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto" data-testid="run-dialog">
+		{#if runOf}
+			{@const r = runOf}
+			<Dialog.Header>
+				<Dialog.Title>{runKindLabel(r.kind, names)}</Dialog.Title>
+				<Dialog.Description>
+					{m.backup_run_dialog_desc({
+						time: formatDateTime(r.startedAt),
+						trigger: triggerLabels[r.trigger](),
+						duration: durationLabel(r.seconds)
+					})}
+				</Dialog.Description>
+			</Dialog.Header>
+			<div class="grid min-w-0 gap-4">
+				<div><StatusBadge tone={runTone(r.status)} text={statusLabels[r.status]()} /></div>
+				<FormError message={r.error ?? undefined} />
+				{#if r.kind === 'restore' && r.log}
+					<div class="flex min-w-0 flex-wrap items-center gap-2">
+						<code class="min-w-0 flex-1 text-sm break-all">{r.log}</code>
+						<CopyButton value={r.log} label={m.backup_restore_path_label()} />
+						<Button href={filesHref(r.log)} variant="outline" class="tap">
+							{m.backup_restore_open()}
+						</Button>
+					</div>
+				{:else if logRows.length > 0}
+					<LogView rows={logRows} label={m.backup_run_log()} class="max-h-64" />
+				{:else}
+					<p class="text-sm text-muted-foreground">{m.backup_run_log_empty()}</p>
+				{/if}
+				<div class="flex justify-end">
+					<Dialog.Close>
+						{#snippet child({ props })}
+							<Button {...props} variant="secondary" class="tap">{m.job_close()}</Button>
+						{/snippet}
+					</Dialog.Close>
+				</div>
+			</div>
+		{/if}
+	</Dialog.Content>
+</Dialog.Root>

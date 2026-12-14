@@ -12,6 +12,7 @@
 	import StatTile from '#lib/components/app/StatTile.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import WarnAlert from '#lib/components/app/WarnAlert.svelte';
+	import { issueTitles } from '#lib/backup-labels.js';
 	import { formatBytes, formatDuration } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
@@ -58,17 +59,32 @@
 	/>
 </CardGrid>
 
-{#if data.securityFindings}
+{#if data.securityFindings || data.backupIssues.length > 0}
 	<WarnAlert
-		title={m.home_security_warnings({ count: data.securityFindings })}
+		title={data.securityFindings
+			? m.home_security_warnings({ count: data.securityFindings })
+			: issueTitles[data.backupIssues[0]]()}
 		testid="home-security"
 	>
-		<a
-			class="underline underline-offset-4"
-			href={resolve(localizeHref('/security') as ResolvablePath)}
-		>
-			{m.home_security_link()}
-		</a>
+		{#if data.securityFindings}
+			<a
+				class="underline underline-offset-4"
+				href={resolve(localizeHref('/security') as ResolvablePath)}
+			>
+				{m.home_security_link()}
+			</a>
+		{/if}
+		{#each data.backupIssues as issue (issue)}
+			<div data-testid="home-backup" data-issue={issue}>
+				{#if data.securityFindings}{issueTitles[issue]()}.{/if}
+				<a
+					class="underline underline-offset-4"
+					href={resolve(localizeHref('/backups') as ResolvablePath)}
+				>
+					{m.home_backup_link()}
+				</a>
+			</div>
+		{/each}
 	</WarnAlert>
 {/if}
 

@@ -1,0 +1,43 @@
+import { z } from 'zod';
+import { requireSudo } from '#lib/server/auth/guard.js';
+import {
+	checkAction,
+	connectAction,
+	installAction,
+	planAction,
+	planFlagAction,
+	pullDumpAction,
+	removeAction,
+	restoreAction,
+	runAction,
+	testAction
+} from '#lib/server/backup-actions.js';
+import { loadBackups } from '#lib/server/backup-view.js';
+import { BACKUP_TABS, SNAPSHOT_FILTERS } from '#lib/backups.js';
+import type { Actions, PageServerLoad } from './$types';
+
+export const load: PageServerLoad = async (event) => {
+	requireSudo(event);
+	const tab = z
+		.enum(BACKUP_TABS)
+		.catch('overview')
+		.parse(event.url.searchParams.get('tab') ?? undefined);
+	const tag = z
+		.enum(SNAPSHOT_FILTERS)
+		.catch('all')
+		.parse(event.url.searchParams.get('tag') ?? undefined);
+	return { tab, tag, ...(await loadBackups(tab, tag)) };
+};
+
+export const actions: Actions = {
+	install: installAction,
+	connect: connectAction,
+	test: testAction,
+	remove: removeAction,
+	plan: planAction,
+	planFlag: planFlagAction,
+	run: runAction,
+	check: checkAction,
+	restore: restoreAction,
+	pullDump: pullDumpAction
+};

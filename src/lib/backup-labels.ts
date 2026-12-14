@@ -1,0 +1,98 @@
+import type {
+	BackupIssue,
+	BackupTab,
+	CronPresetId,
+	RepoKind,
+	RunStatus,
+	SnapshotFilter
+} from '#lib/backups.js';
+import { runKind } from '#lib/backups.js';
+import { formatDuration } from '#lib/format.js';
+import * as m from '#lib/paraglide/messages.js';
+
+export const tabLabels: Record<BackupTab, () => string> = {
+	overview: m.backup_tab_overview,
+	snapshots: m.backup_tab_snapshots,
+	plan: m.backup_tab_plan,
+	repository: m.backup_tab_repository
+};
+
+export const filterLabels: Record<SnapshotFilter, () => string> = {
+	all: m.backup_filter_all,
+	files: m.backup_filter_files,
+	db: m.backup_filter_db
+};
+
+export const repoKindLabels: Record<RepoKind, () => string> = {
+	local: m.backup_repo_local,
+	sftp: m.backup_repo_sftp,
+	s3: m.backup_repo_s3
+};
+export const repoKindOptions = (): { value: RepoKind; label: string }[] =>
+	(Object.keys(repoKindLabels) as RepoKind[]).map((value) => ({
+		value,
+		label: repoKindLabels[value]()
+	}));
+
+const presetLabels: Record<CronPresetId, () => string> = {
+	nightly: m.backup_preset_nightly,
+	six_hours: m.backup_preset_six_hours,
+	weekly: m.backup_preset_weekly,
+	custom: m.backup_preset_custom
+};
+export const presetOptions = (): { value: CronPresetId; label: string }[] =>
+	(Object.keys(presetLabels) as CronPresetId[]).map((value) => ({
+		value,
+		label: presetLabels[value]()
+	}));
+
+export const statusLabels: Record<RunStatus, () => string> = {
+	running: m.backup_status_running,
+	ok: m.backup_status_ok,
+	warning: m.backup_status_warning,
+	failed: m.backup_status_failed
+};
+export const triggerLabels: Record<'schedule' | 'manual', () => string> = {
+	schedule: m.backup_trigger_schedule,
+	manual: m.backup_trigger_manual
+};
+
+/** Database id → name map the labels read; an unknown id is shown as it is. */
+export type DbNames = Readonly<Record<string, string>>;
+
+export function runKindLabel(kind: string, names: DbNames): string {
+	const k = runKind(kind);
+	switch (k.kind) {
+		case 'files':
+			return m.backup_kind_files();
+		case 'db':
+			return m.backup_kind_db({ name: names[k.id] ?? k.id });
+		case 'forget':
+			return m.backup_kind_forget();
+		case 'check':
+			return m.backup_kind_check();
+		case 'restore':
+			return m.backup_kind_restore();
+		default:
+			return kind;
+	}
+}
+
+export function tagLabel(tag: string, names: DbNames): string {
+	if (tag === 'files') return m.backup_kind_files();
+	if (tag.startsWith('db:')) return m.backup_kind_db({ name: names[tag.slice(3)] ?? tag.slice(3) });
+	return tag;
+}
+
+export const issueTitles: Record<BackupIssue, () => string> = {
+	failed: m.home_backup_failed,
+	stale: m.home_backup_stale
+};
+
+/** Run length: seconds below a minute, then the shared duration wording. */
+export const durationLabel = (seconds: number | null): string =>
+	seconds === null
+		? m.backup_duration_none()
+		: seconds < 60
+			? m.backup_duration_seconds({ seconds })
+			: formatDuration(seconds);

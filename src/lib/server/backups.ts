@@ -61,9 +61,10 @@ export const backupHooks: { finished: ((run: BackupRunRow) => void)[] } = { fini
 
 // ---- fake --------------------------------------------------------------------------------------
 const fakeState = {
-	installed: true,
+	installed: false,
 	version: '0.20.0',
 	initialized: false,
+	password: null as string | null,
 	snapshots: [] as ResticSnapshot[],
 	failNext: null as string | null
 };
@@ -105,8 +106,12 @@ const fakeAgent: AgentLike = {
 				fakeState.installed = true;
 				return { ok: true, version: fakeState.version } as OpResult<typeof op>;
 			case 'restic.init': {
+				const { repo } = params as OpParams<'restic.init'>;
 				const existed = fakeState.initialized;
+				if (existed && fakeState.password !== repo.password)
+					throw new Error('wrong password or no key found');
 				fakeState.initialized = true;
+				fakeState.password = repo.password;
 				return { ok: true, id: existed ? null : 'fake-repo', existed } as OpResult<typeof op>;
 			}
 			case 'restic.backup': {

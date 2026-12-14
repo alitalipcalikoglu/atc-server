@@ -3,6 +3,7 @@ import { statfs } from 'node:fs/promises';
 import { config } from '#lib/server/config.js';
 import { isMigrated } from '#lib/server/db/index.js';
 import { agentReady, latestStats, loadDisks } from '#lib/server/monitor.js';
+import { backupAttention } from '#lib/server/backup-view.js';
 import { findingsNow } from '#lib/server/security-view.js';
 import { updatesSummary } from '#lib/server/system.js';
 import type { PageServerLoad } from './$types';
@@ -32,6 +33,7 @@ export const load: PageServerLoad = async () => {
 		cores: stats ? stats.cpu.cores.length : os.availableParallelism(),
 		disk,
 		updates: agentUp ? await updatesSummary() : null,
+		backupIssues: backupAttention(),
 		securityFindings: agentUp ? ((await findingsNow())?.length ?? null) : null,
 		install: {
 			dbMigrated: isMigrated(),

@@ -1,0 +1,138 @@
+// Pure helpers for the Backups page: tabs, cron presets, retention summary, the repository
+// password generator, snapshot/run classification and the "needs attention" rule of the home page.
+import type { Tone } from '#lib/components/app/tone.js';
+import * as m from '#lib/paraglide/messages.js';
+
+export const BACKUP_TABS = ['overview', 'snapshots', 'plan', 'repository'] as const;
+export type BackupTab = (typeof BACKUP_TABS)[number];
+
+export const SNAPSHOT_FILTERS = ['all', 'files', 'db'] as const;
+export type SnapshotFilter = (typeof SNAPSHOT_FILTERS)[number];
+
+export const REPO_KINDS = ['local', 'sftp', 's3'] as const;
+export type RepoKind = (typeof REPO_KINDS)[number];
+
+export const CRON_PRESETS = [
+	{ id: 'nightly', cron: '0 3 * * *' },
+	{ id: 'six_hours', cron: '0 */6 * * *' },
+	{ id: 'weekly', cron: '0 4 * * 0' }
+] as const;
+export type CronPresetId = (typeof CRON_PRESETS)[number]['id'] | 'custom';
+
+/** The preset a cron expression equals, `custom` otherwise. */
+export function presetFor(cron: string): CronPresetId {
+	const norm = cron.trim().replace(/\s+/g, ' ');
+	return CRON_PRESETS.find((p) => p.cron === norm)?.id ?? 'custom';
+}
+export const presetCron = (id: string): string | undefined =>
+	CRON_PRESETS.find((p) => p.id === id)?.cron;
+
+export const POLICY_FIELDS = [
+	'keepLast',
+	'keepHourly',
+	'keepDaily',
+	'keepWeekly',
+	'keepMonthly',
+	'keepYearly'
+] as const;
+export type PolicyField = (typeof POLICY_FIELDS)[number];
+export type PolicyValues = Record<PolicyField, number>;
+export const POLICY_MAX = 999;
+
+const keepLabels: Record<PolicyField, (p: { count: number }) => string> = {
+	keepLast: m.backup_keep_last,
+	keepHourly: m.backup_keep_hourly,
+	keepDaily: m.backup_keep_daily,
+	keepWeekly: m.backup_keep_weekly,
+	keepMonthly: m.backup_keep_monthly,
+	keepYearly: m.backup_keep_yearly
+};
+
+/** One sentence: "7 günlük, 4 haftalık, 12 aylık tutulur." */
+export function retentionSummary(policy: PolicyValues): string {
+	const parts = [...POLICY_FIELDS]
+		.reverse()
+		.filter((f) => policy[f] > 0)
+		.map((f) => keepLabels[f]({ count: policy[f] }));
+	return parts.length === 0
+		? m.backup_retention_none()
+		: m.backup_retention_summary({ parts: parts.join(', ') });
+}
+
+const PASSWORD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+/** Random repository password (rejection sampling keeps every character equally likely). */
+export function generatePassword(length = 32): string {
+	const limit = 256 - (256 % PASSWORD_ALPHABET.length);
+	let out = '';
+	while (out.length < length) {
+		const bytes = crypto.getRandomValues(new Uint8Array(length * 2));
+		for (const b of bytes) {
+			if (b < limit && out.length < length) out += PASSWORD_ALPHABET[b % PASSWORD_ALPHABET.length];
+		}
+	}
+	return out;
+}
+
+/** A textarea value as a list: one entry per non-empty line. */
+export const parseLines = (text: string): string[] =>
+	text
+		.split(/\r?\n/)
+		.map((l) => l.trim())
+		.filter((l) => l !== '');
+
+export type SnapshotKind = { kind: 'files' } | { kind: 'db'; id: string } | { kind: 'other' };
+export function snapshotKind(tags: readonly string[]): SnapshotKind {
+	if (tags.includes('files')) return { kind: 'files' };
+	const db = tags.find((t) => t.startsWith('db:'));
+	return db ? { kind: 'db', id: db.slice(3) } : { kind: 'other' };
+}
+
+export type RunKind =
+	| { kind: 'files' | 'forget' | 'check' | 'restore' }
+	| { kind: 'db'; id: string }
+	| { kind: 'other' };
+/** `backup_run.kind`: files | db:<id> | forget | check | restore. */
+export function runKind(kind: string): RunKind {
+	if (kind === 'files' || kind === 'forget' || kind === 'check' || kind === 'restore')
+		return { kind };
+	return kind.startsWith('db:') ? { kind: 'db', id: kind.slice(3) } : { kind: 'other' };
+}
+
+export type RunStatus = 'running' | 'ok' | 'warning' | 'failed';
+export const runTone = (s: RunStatus): Tone =>
+	s === 'ok' ? 'ok' : s === 'warning' ? 'warn' : s === 'failed' ? 'err' : 'info';
+
+/** Seconds between two ISO timestamps; null while the run has no end. */
+export function runSeconds(startedAt: string, finishedAt: string | null): number | null {
+	if (!finishedAt) return null;
+	return Math.max(0, Math.round((Date.parse(finishedAt) - Date.parse(startedAt)) / 1000));
+}
+
+export type BackupIssue = 'failed' | 'stale';
+export const STALE_HOURS = 48;
+/** What the panel home flags: the last file backup failed, or a scheduled plan has not produced one in 48 h. */
+export function backupIssues(input: {
+	enabled: boolean;
+	hasRepo: boolean;
+	last: { status: RunStatus; startedAt: string } | null;
+	now: Date;
+}): BackupIssue[] {
+	if (!input.hasRepo) return [];
+	const { last } = input;
+	if (last?.status === 'failed') return ['failed'];
+	if (!input.enabled) return [];
+	const fresh =
+		last !== null && input.now.getTime() - Date.parse(last.startedAt) < STALE_HOURS * 3_600_000;
+	return fresh ? [] : ['stale'];
+}
+
+export type ActiveBackup =
+	| null
+	| { kind: 'install' }
+	| { kind: 'run' }
+	| { kind: 'check' }
+	| { kind: 'connect' }
+	| { kind: 'remove' }
+	| { kind: 'restore'; snapshot: string; shortId: string }
+	| { kind: 'pullDump'; snapshot: string; shortId: string; databaseId: string; name: string }
+	| { kind: 'run-log'; runId: number };

@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import {
+	backupIssues,
+	generatePassword,
+	parseLines,
+	presetCron,
+	presetFor,
+	retentionSummary,
+	runKind,
+	runSeconds,
+	snapshotKind
+} from './backups.js';
+
+const policy = {
+	keepLast: 0,
+	keepHourly: 0,
+	keepDaily: 7,
+	keepWeekly: 4,
+	keepMonthly: 12,
+	keepYearly: 0
+};
+
+describe('backup helpers', () => {
+	it('maps cron expressions to presets and back', () => {
+		expect(presetFor('0 3 * * *')).toBe('nightly');
+		expect(presetFor(' 0  */6 * * * ')).toBe('six_hours');
+		expect(presetFor('30 3 * * *')).toBe('custom');
+		expect(presetCron('weekly')).toBe('0 4 * * 0');
+		expect(presetCron('custom')).toBeUndefined();
+	});
+
+	it('summarises the retention policy, skipping zero values', () => {
+		expect(retentionSummary(policy)).toBe('12 aylık, 4 haftalık, 7 günlük tutulur.');
+		expect(retentionSummary({ ...policy, keepDaily: 0, keepWeekly: 0, keepMonthly: 0 })).toContain(
+			'en az bir'
+		);
+	});
+
+	it('generates distinct passwords of the asked length from the safe alphabet', () => {
+		const a = generatePassword();
+		expect(a).toHaveLength(32);
+		expect(a).toMatch(/^[A-HJ-NP-Za-km-z2-9]+$/);
+		expect(generatePassword()).not.toBe(a);
+		expect(generatePassword(48)).toHaveLength(48);
+	});
+
+	it('splits textarea values into trimmed non-empty lines', () => {
+		expect(parseLines(' /srv/a \r\n\n/srv/b\n  ')).toEqual(['/srv/a', '/srv/b']);
+	});
+
+	it('classifies snapshot tags and run kinds', () => {
+		expect(snapshotKind(['files'])).toEqual({ kind: 'files' });
+		expect(snapshotKind(['db', 'db:pg1'])).toEqual({ kind: 'db', id: 'pg1' });
+		expect(snapshotKind(['x'])).toEqual({ kind: 'other' });
+		expect(runKind('db:pg1')).toEqual({ kind: 'db', id: 'pg1' });
+		expect(runKind('forget')).toEqual({ kind: 'forget' });
+		expect(runKind('weird')).toEqual({ kind: 'other' });
+	});
+
+	it('measures run durations', () => {
+		expect(runSeconds('2026-12-01T00:00:00Z', '2026-12-01T00:01:30Z')).toBe(90);
+		expect(runSeconds('2026-12-01T00:00:00Z', null)).toBeNull();
+	});
+
+	it('flags a failed last run, or a stale one only while the schedule is on', () => {
+		const now = new Date('2026-12-10T12:00:00Z');
+		const at = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
+		const base = { enabled: true, hasRepo: true, now };
+		expect(backupIssues({ ...base, hasRepo: false, last: null })).toEqual([]);
+		expect(backupIssues({ ...base, last: { status: 'failed', startedAt: at(1) } })).toEqual([
+			'failed'
+		]);
+		expect(backupIssues({ ...base, last: { status: 'ok', startedAt: at(47) } })).toEqual([]);
+		expect(backupIssues({ ...base, last: { status: 'ok', startedAt: at(49) } })).toEqual(['stale']);
+		expect(backupIssues({ ...base, last: null })).toEqual(['stale']);
+		expect(backupIssues({ ...base, enabled: false, last: null })).toEqual([]);
+		expect(
+			backupIssues({ ...base, enabled: false, last: { status: 'failed', startedAt: at(100) } })
+		).toEqual(['failed']);
+	});
+});

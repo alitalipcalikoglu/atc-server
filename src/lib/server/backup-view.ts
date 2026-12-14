@@ -1,0 +1,186 @@
+// Read side of the Backups page: one loader per tab that turns the backup service into the plain
+// view models the components render, plus the attention check the panel home shows.
+import { listDatabases } from '#lib/server/databases.js';
+import {
+	describeRepo,
+	filesSelection,
+	getPlan,
+	getRepo,
+	lastRun,
+	listRuns,
+	listSnapshots,
+	repoStats,
+	resticStatus,
+	type BackupPlan
+} from '#lib/server/backups.js';
+import { nextRun, parseCron } from '#lib/server/cron.js';
+import {
+	backupIssues,
+	runSeconds,
+	type BackupIssue,
+	type BackupTab,
+	type PolicyValues,
+	type RepoKind,
+	type RunStatus,
+	type SnapshotFilter
+} from '#lib/backups.js';
+
+const soft = <T>(work: Promise<T>): Promise<T | null> => work.catch(() => null);
+
+export type PlanView = {
+	enabled: boolean;
+	cron: string;
+	checkCron: string;
+	includeData: boolean;
+	includeApps: boolean;
+	includeSites: boolean;
+	includeDatabases: boolean;
+	extraPaths: string[];
+	exclude: string[];
+	policy: PolicyValues;
+};
+export type RunView = {
+	id: number;
+	kind: string;
+	trigger: 'schedule' | 'manual';
+	status: RunStatus;
+	startedAt: string;
+	seconds: number | null;
+	bytes: number;
+	files: number;
+	snapshotId: string | null;
+	error: string | null;
+	log: string;
+};
+export type SnapshotView = {
+	id: string;
+	shortId: string;
+	time: string;
+	hostname: string;
+	paths: string[];
+	tags: string[];
+	bytes: number | null;
+};
+export type BackupData = {
+	installed: boolean;
+	version: string | null;
+	repo: { kind: RepoKind; target: string } | null;
+	plan: PlanView;
+	databases: { id: string; name: string }[];
+	selection: { paths: string[]; exclude: string[] };
+	nextRuns: string[];
+	nextCheck: string | null;
+	runs: RunView[];
+	stats: { size: number; snapshots: number } | null;
+	snapshots: SnapshotView[] | null;
+	restores: RunView[];
+};
+
+export function planView(plan: BackupPlan): PlanView {
+	return {
+		enabled: plan.enabled,
+		cron: plan.cron,
+		checkCron: plan.checkCron,
+		includeData: plan.includeData,
+		includeApps: plan.includeApps,
+		includeSites: plan.includeSites,
+		includeDatabases: plan.includeDatabases,
+		extraPaths: plan.extraPaths,
+		exclude: plan.exclude,
+		policy: { ...plan.policy }
+	};
+}
+
+/** The next `count` matching minutes of a cron expression; empty when it is invalid or off. */
+export function upcoming(expr: string, count: number, from = new Date()): string[] {
+	if (!expr.trim()) return [];
+	try {
+		const cron = parseCron(expr);
+		const out: string[] = [];
+		let cursor = from;
+		while (out.length < count) {
+			const next = nextRun(cron, cursor);
+			if (!next) break;
+			out.push(next.toISOString());
+			cursor = next;
+		}
+		return out;
+	} catch {
+		return [];
+	}
+}
+
+function runView(row: ReturnType<typeof listRuns>[number]): RunView {
+	return {
+		id: row.id,
+		kind: row.kind,
+		trigger: row.trigger,
+		status: row.status,
+		startedAt: row.startedAt,
+		seconds: runSeconds(row.startedAt, row.finishedAt),
+		bytes: row.bytes,
+		files: row.files,
+		snapshotId: row.snapshotId,
+		error: row.error,
+		log: row.log
+	};
+}
+
+const filterTags: Record<SnapshotFilter, string[]> = { all: [], files: ['files'], db: ['db'] };
+
+/** Loads only what the tab shows. */
+export async function loadBackups(
+	tab: BackupTab,
+	filter: SnapshotFilter = 'all'
+): Promise<BackupData> {
+	const [status] = await Promise.all([soft(resticStatus())]);
+	const repo = getRepo();
+	const plan = getPlan();
+	const ready = status?.installed === true && repo !== null;
+	const databases = listDatabases().map((d) => ({ id: d.id, name: d.name }));
+	const [stats, snapshots] = await Promise.all([
+		tab === 'overview' && ready ? soft(repoStats()) : null,
+		tab === 'snapshots' && ready ? soft(listSnapshots(filterTags[filter])) : null
+	]);
+	const runs = tab === 'overview' || tab === 'snapshots' ? listRuns(30).map(runView) : [];
+	return {
+		installed: status?.installed === true,
+		version: status?.version ?? null,
+		repo: repo && describeRepo(repo),
+		plan: planView(plan),
+		databases,
+		selection: filesSelection(plan),
+		nextRuns: upcoming(plan.cron, tab === 'plan' ? 2 : 1),
+		nextCheck: tab === 'plan' && plan.checkCron ? (upcoming(plan.checkCron, 1)[0] ?? null) : null,
+		runs: tab === 'overview' ? runs : [],
+		stats: stats ? { size: stats.totalSize, snapshots: stats.snapshotsCount } : null,
+		snapshots: snapshots
+			? snapshots
+					.map((s) => ({
+						id: s.id,
+						shortId: s.shortId,
+						time: s.time,
+						hostname: s.hostname,
+						paths: s.paths,
+						tags: s.tags,
+						bytes: s.summary?.totalBytesProcessed ?? null
+					}))
+					.sort((a, b) => b.time.localeCompare(a.time))
+			: null,
+		restores:
+			tab === 'snapshots'
+				? runs.filter((r) => r.kind === 'restore' && r.status === 'ok').slice(0, 3)
+				: []
+	};
+}
+
+/** What the panel home flags about backups; empty when everything is fine or nothing is set up. */
+export function backupAttention(now = new Date()): BackupIssue[] {
+	const last = lastRun('files');
+	return backupIssues({
+		enabled: getPlan().enabled,
+		hasRepo: getRepo() !== null,
+		last: last ? { status: last.status, startedAt: last.startedAt } : null,
+		now
+	});
+}

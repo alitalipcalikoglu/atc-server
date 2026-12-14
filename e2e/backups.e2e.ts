@@ -1,0 +1,335 @@
+import type { Page, TestInfo } from '@playwright/test';
+import { auditActions, grantSudoRow, noHorizontalOverflow } from './auth';
+import { expect, ownTest } from './fixtures';
+
+// The Backups page runs on the in-process fake restic (ATC_E2E_FAKE_STATS=1) that every test file and
+// both Playwright projects share: not installed at first, a repository that remembers its password,
+// instant jobs. The flows change that state, so they run on the desktop project only, in file
+// order; the phone project checks layout on all four tabs.
+
+const isPhone = (t: TestInfo) => t.project.name === 'phone';
+const PASSWORD = 'e2e-restic-password-1';
+const DB_ID = 'bk-desktop';
+
+async function expectNoOverflow(page: Page): Promise<void> {
+	const o = await noHorizontalOverflow(page);
+	expect(o.scroll, 'no horizontal scroll').toBeLessThanOrEqual(o.client);
+}
+
+async function finishJob(page: Page, expected: string): Promise<void> {
+	const job = page.getByTestId('job-dialog');
+	await expect(job).toContainText(expected);
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	await expect(job).toHaveCount(0);
+}
+
+async function connectLocal(page: Page, password: string): Promise<void> {
+	await page.getByRole('button', { name: 'Depo bağla…' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Dizin', { exact: true }).fill('/srv/e2e-restic');
+	await dialog.getByLabel('Depo parolası', { exact: true }).fill(password);
+	await dialog.getByRole('button', { name: 'Bağlan' }).click();
+}
+
+ownTest.describe.configure({ mode: 'serial' });
+
+ownTest('the backups page needs sudo mode first', async ({ own }) => {
+	await own.page.goto('/backups');
+	await expect(own.page).toHaveURL(/\/sudo\?next=%2Fbackups$/);
+});
+
+ownTest('installs restic through a confirm and a job', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake host state');
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await page.goto('/backups');
+	await expect(page.locator('h1')).toHaveText('Yedekler');
+	await expect(page.locator('h1')).toHaveCount(1);
+	await expect(page.getByTestId('restic-missing')).toContainText('restic kurulu değil');
+	await expectNoOverflow(page);
+
+	await page.getByRole('button', { name: "restic'i kur…" }).click();
+	const confirm = page.getByRole('dialog');
+	await expect(confirm).toContainText('Çalışan hizmetler etkilenmez');
+	await confirm.getByRole('button', { name: "restic'i kur", exact: true }).click();
+	await finishJob(page, 'restic 0.20.0 installed');
+	await expect(page.getByTestId('restic-missing')).toHaveCount(0);
+	await expect(page.getByTestId('no-repo')).toContainText('Yedek deposu bağlı değil');
+	expect(auditActions()).toContain('backups.install');
+});
+
+ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake host state');
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await page.goto('/backups?tab=repository');
+	await expect(page.getByTestId('repo-card')).toHaveCount(0);
+
+	await page.getByRole('button', { name: 'Depo bağla…' }).click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByLabel('Dizin', { exact: true })).toBeVisible();
+	await dialog.getByRole('combobox', { name: 'Depo türü' }).click();
+	await page.getByRole('option', { name: 'S3 uyumlu' }).click();
+	await expect(dialog.getByLabel('Kova')).toBeVisible();
+	await expect(dialog.getByLabel('Gizli anahtar')).toHaveAttribute('type', 'password');
+	await expect(dialog.getByLabel('Dizin', { exact: true })).toHaveCount(0);
+	await dialog.getByRole('combobox', { name: 'Depo türü' }).click();
+	await page.getByRole('option', { name: 'Yerel dizin' }).click();
+
+	// the generated password is 32 characters and comes with the red warning and a copy button
+	await expect(dialog).toContainText('Bu parola olmadan yedekler açılamaz');
+	await dialog.getByRole('button', { name: 'Üret' }).click();
+	expect(await dialog.getByLabel('Depo parolası', { exact: true }).inputValue()).toHaveLength(32);
+	await expect(
+		dialog.getByRole('button', { name: 'Depo parolası değerini kopyala' })
+	).toBeVisible();
+
+	await dialog.getByLabel('Depo parolası', { exact: true }).fill('short');
+	await dialog.getByRole('button', { name: 'Bağlan' }).click();
+	await expect(dialog.getByText('Parola en az 8 karakter olmalı.')).toBeVisible();
+	await expect(dialog.getByLabel('Dizin', { exact: true })).toHaveValue('/var/backups/atc-restic');
+
+	await dialog.getByLabel('Dizin', { exact: true }).fill('/srv/e2e-restic');
+	await dialog.getByLabel('Depo parolası', { exact: true }).fill(PASSWORD);
+	await dialog.getByRole('button', { name: 'Bağlan' }).click();
+	await expect(page.getByText('Yeni depo oluşturuldu')).toBeVisible();
+	const card = page.getByTestId('repo-card');
+	await expect(card).toContainText('/srv/e2e-restic');
+	await expect(card).toContainText('Ayarlı');
+	await expect(card).not.toContainText(PASSWORD);
+
+	await page.getByRole('button', { name: 'Bağlantıyı test et' }).click();
+	await expect(page.getByText('Depo açıldı, bağlantı çalışıyor')).toBeVisible();
+
+	await page.getByRole('button', { name: 'Depo bağlantısını kaldır…' }).click();
+	const remove = page.getByRole('alertdialog');
+	await expect(remove).toContainText('Hedefteki anlık görüntüler silinmez');
+	await expect(remove).toContainText('/srv/e2e-restic');
+	await remove.getByRole('button', { name: 'Bağlantıyı kaldır' }).click();
+	await expect(page.getByText('Depo bağlantısı kaldırıldı')).toBeVisible();
+	await expect(page.getByTestId('repo-card')).toHaveCount(0);
+
+	// the repository now exists with PASSWORD: another one is rejected inline, the right one opens it
+	await connectLocal(page, 'another-password-2');
+	const wrong = page.getByRole('dialog');
+	await expect(
+		wrong.getByText('Parola yanlış veya bu depoyu açan bir anahtar bulunamadı.').first()
+	).toBeVisible();
+	await expect(wrong.getByLabel('Depo parolası', { exact: true })).toHaveValue(
+		'another-password-2'
+	);
+	await wrong.getByLabel('Depo parolası', { exact: true }).fill(PASSWORD);
+	await wrong.getByRole('button', { name: 'Bağlan' }).click();
+	await expect(page.getByText('Var olan depo açıldı')).toBeVisible();
+	await expect(page.getByTestId('repo-card')).toContainText('/srv/e2e-restic');
+	expect(auditActions()).toEqual(
+		expect.arrayContaining(['backups.repo.connect', 'backups.repo.test', 'backups.repo.remove'])
+	);
+});
+
+ownTest('edits the plan with validation, switches and a retention summary', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake host state');
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await page.goto('/backups?tab=plan');
+	await expectNoOverflow(page);
+
+	// without a run the home page flags a scheduled plan only after the switch is on
+	await page.getByRole('switch', { name: 'Zamanlanmış yedekleme' }).click();
+	await expect(page.getByText('Zamanlanmış yedekleme açıldı')).toBeVisible();
+	await expect(page.getByRole('switch', { name: 'Zamanlanmış yedekleme' })).toBeChecked();
+	await page.getByRole('switch', { name: 'Siteler' }).click();
+	await expect(page.getByText('Siteler kaynağı güncellendi')).toBeVisible();
+	await expect(page.getByRole('switch', { name: 'Siteler' })).not.toBeChecked();
+	await page.getByRole('switch', { name: 'Siteler' }).click();
+	await expect(page.getByRole('switch', { name: 'Siteler' })).toBeChecked();
+
+	await expect(page.getByText('Sonraki çalışmalar:')).toBeVisible();
+	await page.getByLabel('Yedekleme zamanı (cron)').fill('every day');
+	await page.getByLabel('Ek yollar').fill('relative/path');
+	await page.getByRole('button', { name: 'Kaydet', exact: true }).click();
+	await expect(page.getByText('Geçerli bir 5 alanlı cron girin')).toBeVisible();
+	await expect(page.getByText('Her satır / ile başlayan bir yol olmalı')).toBeVisible();
+	await expect(page.getByLabel('Yedekleme zamanı (cron)')).toHaveValue('every day');
+
+	await page.getByRole('combobox', { name: 'Hazır zamanlama' }).click();
+	await page.getByRole('option', { name: 'Her 6 saatte' }).click();
+	await expect(page.getByLabel('Yedekleme zamanı (cron)')).toHaveValue('0 */6 * * *');
+	await page.getByLabel('Ek yollar').fill('/srv/extra');
+	await page.getByLabel('Günlük').fill('7');
+	await page.getByLabel('Haftalık', { exact: true }).fill('4');
+	await page.getByLabel('Aylık').fill('12');
+	await page.getByLabel('Yıllık').fill('0');
+	await page.getByLabel('Son yedek sayısı').fill('0');
+	await expect(page.getByTestId('retention-summary')).toHaveText(
+		'12 aylık, 4 haftalık, 7 günlük tutulur.'
+	);
+	await page.getByRole('button', { name: 'Kaydet', exact: true }).click();
+	await expect(page.getByText('Yedekleme planı kaydedildi')).toBeVisible();
+	await expect(page.getByText('Sonraki çalışmalar:')).toBeVisible();
+	await expect(page.getByLabel('Ek yollar')).toHaveValue('/srv/extra');
+	await expect(page.getByText('/srv/extra', { exact: false }).last()).toBeVisible();
+
+	await page.goto('/');
+	await expect(page.getByTestId('home-backup')).toHaveAttribute('data-issue', 'stale');
+	await expect(page.getByTestId('home-security')).toContainText('48 saattir');
+	expect(auditActions()).toEqual(
+		expect.arrayContaining(['backups.plan.save', 'backups.plan.flag'])
+	);
+});
+
+ownTest('backs up files and a database, then lists, restores and pulls', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake host state');
+	const { page, session } = own;
+	grantSudoRow(session.id);
+
+	// a managed database so the backup has a database snapshot too
+	await page.goto('/databases');
+	await page.getByRole('button', { name: 'Yeni veritabanı…' }).click();
+	const create = page.getByRole('dialog');
+	await create.getByRole('combobox', { name: 'Motor' }).click();
+	await page.getByRole('option', { name: 'Valkey 9' }).click();
+	await create.getByLabel('Ad', { exact: true }).fill(DB_ID);
+	await create.getByRole('button', { name: 'Veritabanını oluştur' }).click();
+	await finishJob(page, `created atc-db-${DB_ID}`);
+	await page
+		.getByTestId('credentials-dialog')
+		.getByRole('button', { name: 'Tamam, kaydettim' })
+		.click();
+
+	await page.goto('/backups');
+	await expect(page.getByTestId('runs-table')).toHaveCount(0);
+	await page.getByRole('button', { name: 'Şimdi yedekle…' }).click();
+	const confirm = page.getByRole('dialog');
+	await expect(confirm).toContainText('/etc/atc-server');
+	await expect(confirm).toContainText('/srv/extra');
+	await expect(confirm).toContainText('1 veritabanının dökümü');
+	await confirm.getByRole('button', { name: 'Yedeklemeyi başlat' }).click();
+	const job = page.getByTestId('job-dialog');
+	await expect(job).toContainText('retention: kept 2, removed 0');
+	await expect(job).toContainText('Tamamlandı');
+	await expect(job).toContainText(`db ${DB_ID}: snapshot`);
+	await job.getByRole('button', { name: 'Kapat' }).click();
+
+	const rows = page.getByTestId('run-row');
+	await expect(rows.filter({ has: page.getByText('Dosyalar', { exact: true }) })).toHaveCount(1);
+	await expect(page.locator('[data-testid="run-row"][data-kind="files"]')).toHaveAttribute(
+		'data-status',
+		'ok'
+	);
+	await expect(page.locator(`[data-testid="run-row"][data-kind="db:${DB_ID}"]`)).toContainText(
+		`DB: ${DB_ID}`
+	);
+	await expect(page.locator('[data-testid="run-row"][data-kind="forget"]')).toBeVisible();
+	await expect(page.getByText('Başarılı').first()).toBeVisible();
+	await expectNoOverflow(page);
+
+	// the log of a run opens in a dialog
+	await page
+		.locator('[data-testid="run-row"][data-kind="files"]')
+		.getByRole('button', { name: /ayrıntıları/ })
+		.click();
+	await expect(page.getByTestId('run-dialog')).toContainText('unchanged 1188');
+	await page.getByTestId('run-dialog').getByRole('button', { name: 'Kapat' }).click();
+
+	// the home alert is gone once a backup succeeded
+	await page.goto('/');
+	await expect(page.getByTestId('home-backup')).toHaveCount(0);
+
+	await page.goto('/backups?tab=snapshots');
+	await expect(page.getByTestId('snapshot-row')).toHaveCount(2);
+	const fileRow = page.locator('[data-testid="snapshot-row"][data-kind="files"]');
+	const dbRow = page.locator('[data-testid="snapshot-row"][data-kind="db"]');
+	await expect(fileRow).toContainText('Dosyalar');
+	await expect(dbRow).toContainText(`DB: ${DB_ID}`);
+	await expectNoOverflow(page);
+
+	const filter = page.getByRole('navigation', { name: 'Etikete göre süz' });
+	await filter.getByRole('link', { name: 'Dosyalar' }).click();
+	await expect(page).toHaveURL(/tab=snapshots&tag=files$/);
+	await expect(page.getByTestId('snapshot-row')).toHaveCount(1);
+	await filter.getByRole('link', { name: 'Tümü' }).click();
+	await expect(page.getByTestId('snapshot-row')).toHaveCount(2);
+
+	// restore goes to a separate folder; the result shows its path
+	await fileRow.getByRole('button', { name: /anlık görüntüsü için işlemler/ }).click();
+	await page.getByRole('menuitem', { name: 'Geri yükle…' }).click();
+	const restore = page.getByRole('dialog');
+	await expect(restore).toContainText('ayrı bir dizine açılır');
+	await expect(restore).toContainText('üzerine yazılmaz');
+	await restore.getByRole('button', { name: 'Geri yüklemeyi başlat' }).click();
+	await finishJob(page, 'restored 1200 files');
+	const result = page.getByTestId('restore-result').first();
+	await expect(result.getByTestId('restore-path')).toContainText('/restores/');
+	await expect(
+		result.getByRole('button', { name: 'Geri yükleme yolu değerini kopyala' })
+	).toBeVisible();
+	await expect(result.getByRole('link', { name: 'Dosyalarda aç' })).toHaveAttribute(
+		'href',
+		/\/files\?path=.*restores/
+	);
+
+	// the dump of a database snapshot lands in the database's dump list
+	await dbRow.getByRole('button', { name: /anlık görüntüsü için işlemler/ }).click();
+	await page.getByRole('menuitem', { name: 'Dökümü çek…' }).click();
+	const pull = page.getByRole('dialog');
+	await expect(pull).toContainText(DB_ID);
+	await pull.getByRole('button', { name: 'Dökümü çek', exact: true }).click();
+	await expect(page.getByText(`${DB_ID} dökümü çekiliyor`)).toBeVisible();
+	await finishJob(page, 'dump ready');
+	await page.goto(`/databases/${DB_ID}?tab=dumps`);
+	await expect(page.getByTestId('dump-row')).toContainText('restic-');
+
+	await page.goto('/backups');
+	await page.getByRole('button', { name: 'Depoyu doğrula…' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Doğrulamayı başlat' }).click();
+	await finishJob(page, 'no errors were found');
+	await expect(page.locator('[data-testid="run-row"][data-kind="check"]')).toBeVisible();
+	await expect(page.locator('[data-testid="run-row"][data-kind="restore"]')).toBeVisible();
+	expect(auditActions()).toEqual(
+		expect.arrayContaining(['backups.run', 'backups.check', 'backups.restore', 'backups.dump.pull'])
+	);
+});
+
+ownTest('cleans up: schedule off, repository removed, database deleted', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake host state');
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await page.goto('/backups?tab=plan');
+	await page.getByRole('switch', { name: 'Zamanlanmış yedekleme' }).click();
+	await expect(page.getByText('Zamanlanmış yedekleme kapatıldı')).toBeVisible();
+
+	await page.goto('/backups?tab=repository');
+	await page.getByRole('button', { name: 'Depo bağlantısını kaldır…' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Bağlantıyı kaldır' }).click();
+	await expect(page.getByText('Depo bağlantısı kaldırıldı')).toBeVisible();
+	await page.goto('/backups');
+	await expect(page.getByTestId('no-repo')).toBeVisible();
+
+	await page.goto(`/databases/${DB_ID}?tab=settings`);
+	await page.getByRole('button', { name: 'Veritabanını sil…' }).click();
+	await page
+		.getByRole('alertdialog')
+		.getByRole('button', { name: 'Veritabanını sil', exact: true })
+		.click();
+	await expect(page.getByText(`${DB_ID} silindi`)).toBeVisible();
+});
+
+ownTest(
+	'every backups tab and dialog fits the screen without sideways scrolling',
+	async ({ own }) => {
+		const { page, session } = own;
+		grantSudoRow(session.id);
+		for (const tab of ['overview', 'snapshots', 'plan', 'repository']) {
+			await page.goto(`/backups?tab=${tab}`);
+			await expect(page.locator('h1')).toHaveCount(1);
+			await expectNoOverflow(page);
+		}
+		await page.goto('/backups?tab=repository');
+		await page.getByRole('button', { name: 'Depo bağla…' }).click();
+		await page.getByRole('dialog').getByRole('combobox', { name: 'Depo türü' }).click();
+		await page.getByRole('option', { name: 'S3 uyumlu' }).click();
+		await expectNoOverflow(page);
+	}
+);
