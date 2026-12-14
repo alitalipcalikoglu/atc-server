@@ -41,7 +41,7 @@ test('health endpoint reports ok', async ({ request }) => {
 	expect(body.uptime).toBeGreaterThanOrEqual(0);
 });
 
-test('navigation: only Panel, Server, Services, Terminal, Files, Sites, Apps, Docker, Databases, Security, Backups and Settings are links, the rest are disabled with a soon badge', async ({
+test('navigation: only Panel, Server, Services, Terminal, Files, Sites, Apps, Docker, Databases, Security, Backups, Notifications and Settings are links, none is disabled', async ({
 	page
 }) => {
 	await page.goto('/');
@@ -58,14 +58,10 @@ test('navigation: only Panel, Server, Services, Terminal, Files, Sites, Apps, Do
 		'Veritabanları',
 		'Güvenlik',
 		'Yedekler',
+		'Bildirimler',
 		'Ayarlar'
 	]);
-	for (const name of [/Bildirimler/]) {
-		const soon = nav.getByRole('button', { name });
-		await expect(soon).toBeDisabled();
-		await expect(soon).toContainText('Yakında');
-	}
-	await expect(nav.getByRole('button', { disabled: true })).toHaveCount(1);
+	await expect(nav.getByRole('button', { disabled: true })).toHaveCount(0);
 });
 
 test('interactive elements are at least 36 px tall and fields are 16 px on phones', async ({

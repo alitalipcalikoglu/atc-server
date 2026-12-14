@@ -1,0 +1,66 @@
+// Pure helpers of the panel self-update UI: version formatting, run states, polling cadence.
+export const UPDATE_POLL_MS = 2000;
+export const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+export const SOURCE_FLAGS = ['includePrerelease', 'autoCheck'] as const;
+export type SourceFlag = (typeof SOURCE_FLAGS)[number];
+
+export const RUN_STATUSES = ['running', 'done', 'failed', 'rolled_back', 'unknown'] as const;
+export type RunStatus = (typeof RUN_STATUSES)[number];
+
+/** What the page and the progress dialog know about one update run. */
+export type UpdateRunView = {
+	id: string;
+	status: RunStatus;
+	phase: string;
+	/** Version the run was started for ("" when unknown). */
+	version: string;
+	error: string | null;
+	release: string | null;
+	log: string[];
+};
+
+/** "1.2.3" and "v1.2.3" both become "v1.2.3". */
+export const formatVersion = (v: string): string => (v === '' ? '' : `v${v.replace(/^v/i, '')}`);
+
+/** The version of an installed release directory ("/opt/atc-server/releases/0.2.0-2026…" -> "0.2.0"). */
+export function releaseVersion(path: string): string {
+	const base = path.split('/').filter(Boolean).pop() ?? '';
+	return base.split('-')[0] ?? '';
+}
+
+/** A run that will not change any more. */
+export const isFinished = (s: RunStatus): boolean =>
+	s === 'done' || s === 'failed' || s === 'rolled_back';
+
+/** Whether a finished run left the previous release live (everything but a success). */
+export const keptPrevious = (s: RunStatus): boolean => s === 'failed' || s === 'rolled_back';
+
+/** Release notes are plain text; trims the ends and bounds the length the page ships. */
+export const NOTES_MAX = 8000;
+export function cleanNotes(notes: string): string {
+	const t = notes.replace(/\r\n/g, '\n').trim();
+	return t.length > NOTES_MAX ? `${t.slice(0, NOTES_MAX)}…` : t;
+}
+
+/** Where the progress dialog stands after one poll attempt. */
+export type PollOutcome = { kind: 'status'; run: UpdateRunView } | { kind: 'restarting' };
+
+/** Maps a fetch result (or its failure) to a poll outcome; any failure means the panel is restarting. */
+export function pollOutcome(status: number, body: unknown): PollOutcome {
+	if (status !== 200 || typeof body !== 'object' || body === null) return { kind: 'restarting' };
+	const b = body as Partial<UpdateRunView>;
+	if (typeof b.id !== 'string' || !RUN_STATUSES.includes(b.status as RunStatus))
+		return { kind: 'restarting' };
+	return {
+		kind: 'status',
+		run: {
+			id: b.id,
+			status: b.status as RunStatus,
+			phase: b.phase ?? '',
+			version: b.version ?? '',
+			error: b.error ?? null,
+			release: b.release ?? null,
+			log: Array.isArray(b.log) ? b.log.filter((l): l is string => typeof l === 'string') : []
+		}
+	};
+}

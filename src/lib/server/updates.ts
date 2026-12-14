@@ -6,6 +6,11 @@ import { agent } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { safeFetch } from '#lib/server/notify/safe-fetch.js';
+import { notify } from '#lib/server/notify/events.js';
+import { notificationEvent } from '#lib/server/db/schema.js';
+import { log } from '#lib/server/log.js';
+import { schedule } from '#lib/server/scheduler.js';
+import { and, eq } from 'drizzle-orm';
 import {
 	deleteSetting,
 	getSetting,
@@ -83,6 +88,13 @@ export function setSource(
 		autoCheck: input.autoCheck
 	};
 	setSetting('update_source', next, db);
+	// a different repository, token or channel invalidates what was found before
+	if (
+		current.repo !== next.repo ||
+		current.tokenEnc !== next.tokenEnc ||
+		current.includePrerelease !== next.includePrerelease
+	)
+		cache = null;
 	return next;
 }
 const token = (s: UpdateSource) => (s.tokenEnc ? decryptSecret(s.tokenEnc) : null);
@@ -127,18 +139,31 @@ export async function checkForUpdate(
 ): Promise<{ latest: ReleaseInfo | null; updateAvailable: boolean; checkedAt: string }> {
 	const db = opts.db ?? getDb();
 	if (fake()) {
+		// The fake GitHub is steered by the configured repository, so E2E drives it through the UI:
+		// e2e/uptodate has nothing newer, e2e/private answers like a private repository without a token.
+		const repo = getSource(db).repo;
+		if (repo === 'e2e/private') {
+			const message = 'repository not found or private (set a token)';
+			cache = { at: Date.now(), info: null, error: message };
+			throw new Error(message);
+		}
 		const latest: ReleaseInfo = {
-			version: '9.9.9',
-			tag: 'v9.9.9',
+			version: repo === 'e2e/uptodate' ? CURRENT_VERSION : '9.9.9',
+			tag: repo === 'e2e/uptodate' ? `v${CURRENT_VERSION}` : 'v9.9.9',
 			name: 'Fake release',
-			notes: '- fake notes',
+			notes: '- fake notes\n- second fake note',
 			publishedAt: '2026-12-14T00:00:00Z',
 			prerelease: false,
 			downloadUrl: 'https://example.invalid/release.tar.gz',
 			sha256: null,
 			htmlUrl: 'https://example.invalid/releases/v9.9.9'
 		};
-		return { latest, updateAvailable: true, checkedAt: new Date().toISOString() };
+		cache = { at: Date.now(), info: latest, error: null };
+		return {
+			latest,
+			updateAvailable: isNewer(latest.version),
+			checkedAt: new Date(cache.at).toISOString()
+		};
 	}
 	if (!opts.force && cache && Date.now() - cache.at < 30 * 60_000) {
 		if (cache.error) throw new Error(cache.error);
@@ -189,7 +214,7 @@ export async function checkForUpdate(
 		return {
 			latest: info,
 			updateAvailable: info ? isNewer(info.version) : false,
-			checkedAt: new Date().toISOString()
+			checkedAt: new Date(cache.at).toISOString()
 		};
 	} catch (e) {
 		cache = { at: Date.now(), info: null, error: e instanceof Error ? e.message : String(e) };
@@ -197,6 +222,62 @@ export async function checkForUpdate(
 	}
 }
 export const resetUpdateCache = () => (cache = null);
+
+export type UpdatePeek = {
+	latest: ReleaseInfo | null;
+	updateAvailable: boolean;
+	checkedAt: string;
+	error: string | null;
+};
+/** The last check result without any network call (null = never checked since the panel started). */
+export function peekUpdate(): UpdatePeek | null {
+	if (!cache) return null;
+	return {
+		latest: cache.info,
+		updateAvailable: cache.info ? isNewer(cache.info.version) : false,
+		checkedAt: new Date(cache.at).toISOString(),
+		error: cache.error
+	};
+}
+
+// ---- daily check --------------------------------------------------------------------------------
+export const UPDATE_CHECK_CRON = '23 4 * * *';
+/** One scheduled tick: a forced check when auto-check is on; a version found for the first time raises an event. */
+export async function runScheduledCheck(db: Db = getDb()): Promise<void> {
+	if (!getSource(db).autoCheck) return;
+	try {
+		const r = await checkForUpdate({ force: true, db });
+		if (!r.updateAvailable || !r.latest) return;
+		const seen = db
+			.select({ id: notificationEvent.id })
+			.from(notificationEvent)
+			.where(
+				and(
+					eq(notificationEvent.kind, 'update.available'),
+					eq(notificationEvent.key, r.latest.version)
+				)
+			)
+			.get();
+		if (seen) return;
+		notify(
+			'update.available',
+			{
+				key: r.latest.version,
+				severity: 'info',
+				title: `Panel update ${r.latest.tag} is available`,
+				body: r.latest.name,
+				data: { version: r.latest.version, url: r.latest.htmlUrl }
+			},
+			{ db }
+		);
+	} catch (e) {
+		log.warn({ err: e instanceof Error ? e.message : String(e) }, 'scheduled update check failed');
+	}
+}
+export const startUpdateChecks = (): void => {
+	// not under the E2E fake: a tick must not add events behind the tests' back
+	if (!fake()) schedule('updates.check', UPDATE_CHECK_CRON, () => runScheduledCheck());
+};
 
 // ---- fake agent ---------------------------------------------------------------------------------
 const fakeState = {
@@ -227,8 +308,18 @@ const fakeAgent: AgentLike = {
 				log: ['==> downloading', '==> building']
 			};
 			fakeState.updates.set(id, st);
+			const failing = getSource().repo === 'e2e/failing';
 			setTimeout(() => {
 				const p = params as OpParams<'panel.update.start'>;
+				if (failing) {
+					Object.assign(st, {
+						status: 'rolled_back',
+						phase: 'verify',
+						error: 'new release failed the health check; previous release restored',
+						log: [...st.log, '==> new panel unhealthy; rolling back']
+					});
+					return;
+				}
 				const release =
 					p.source.kind === 'release'
 						? p.source.path

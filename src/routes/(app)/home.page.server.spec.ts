@@ -13,6 +13,8 @@ vi.mock('#lib/server/system.js', () => ({
 vi.mock('#lib/server/security-view.js', () => ({
 	findingsNow: () => Promise.resolve(['firewall_off', 'ssh_password_on'])
 }));
+const alerts = vi.hoisted(() => ({ openAlertCount: vi.fn() }));
+vi.mock('#lib/server/notification-view.js', () => alerts);
 vi.mock('#lib/server/backup-view.js', () => ({ backupAttention: () => ['failed'] }));
 vi.mock('#lib/server/config.js', () => ({ config: { AGENT_SOCKET: '/run/atc/agent.sock' } }));
 vi.mock('#lib/server/db/index.js', () => ({ isMigrated: () => true }));
@@ -24,12 +26,16 @@ type Data = {
 	disk: { total: number; usedPercent: number };
 	securityFindings: number | null;
 	backupIssues: string[];
+	openAlerts: number;
 	install: { agentUp: boolean; agentSocketPath: string };
 };
 const run = async () => (await load({} as Parameters<typeof load>[0])) as unknown as Data;
 
 describe('home load', () => {
-	beforeEach(() => vi.resetAllMocks());
+	beforeEach(() => {
+		vi.resetAllMocks();
+		alerts.openAlertCount.mockReturnValue(0);
+	});
 
 	it('agent up: uses agent stats and the root disk', async () => {
 		const stats = fakeNow();
@@ -40,6 +46,7 @@ describe('home load', () => {
 		expect(data.install.agentUp).toBe(true);
 		expect(data.securityFindings).toBe(2);
 		expect(data.backupIssues).toEqual(['failed']);
+		expect(data.openAlerts).toBe(0);
 		expect(data.uptimeSeconds).toBe(stats.uptimeSec);
 		expect(data.cores).toBe(stats.cpu.cores.length);
 		expect(data.disk.total).toBe(fakeDisks[0]?.totalBytes);
@@ -55,5 +62,11 @@ describe('home load', () => {
 		expect(data.disk.total).toBeGreaterThan(0);
 		expect(data.cores).toBeGreaterThan(0);
 		expect(monitor.loadDisks).not.toHaveBeenCalled();
+	});
+
+	it('reports the number of open warning and critical alerts', async () => {
+		monitor.agentReady.mockReturnValue(false);
+		alerts.openAlertCount.mockReturnValue(3);
+		expect((await run()).openAlerts).toBe(3);
 	});
 });

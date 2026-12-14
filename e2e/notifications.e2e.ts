@@ -1,0 +1,288 @@
+import type { Page, TestInfo } from '@playwright/test';
+import { auditActions, grantSudoRow, noHorizontalOverflow, withDb } from './auth';
+import { expect, ownTest } from './fixtures';
+
+// The Notifications page runs on the fake senders (ATC_E2E_FAKE_STATS=1): a test send succeeds
+// without network access and the browser-push subscribe flow (which needs a real permission prompt)
+// is not exercised; subscriptions are added through the API instead. The flows change shared state
+// (channels, events), so they run on the desktop project only, in file order; the phone project
+// checks layout on every tab and dialog.
+
+const isPhone = (t: TestInfo) => t.project.name === 'phone';
+const ENDPOINT = 'https://fcm.googleapis.com/fcm/send/e2e-subscription-endpoint';
+const SECRET = 'e2e-webhook-signing-key';
+
+async function expectNoOverflow(page: Page): Promise<void> {
+	const o = await noHorizontalOverflow(page);
+	expect(o.scroll, 'no horizontal scroll').toBeLessThanOrEqual(o.client);
+}
+
+async function openRowMenu(page: Page, name: string, item: string | RegExp): Promise<void> {
+	await page.getByRole('button', { name: `${name} kanalı işlemleri` }).click();
+	await page.getByRole('menuitem', { name: item }).click();
+}
+
+ownTest.describe.configure({ mode: 'serial' });
+
+ownTest('the notifications page needs sudo mode first', async ({ own }) => {
+	await own.page.goto('/notifications');
+	await expect(own.page).toHaveURL(/\/sudo\?next=%2Fnotifications$/);
+});
+
+ownTest(
+	'adds a webhook channel with validation, tests, edits and disables it',
+	async ({ own }, t) => {
+		ownTest.skip(isPhone(t), 'shared channel state');
+		const { page, session } = own;
+		grantSudoRow(session.id);
+		await page.goto('/notifications');
+		await expect(page.locator('h1')).toHaveText('Bildirimler');
+		await expect(page.locator('h1')).toHaveCount(1);
+		await expect(page.getByTestId('no-channels')).toContainText('Henüz kanal yok');
+		await expectNoOverflow(page);
+
+		await page.getByRole('button', { name: 'Kanal ekle…' }).click();
+		const dialog = page.getByRole('dialog');
+		await dialog.getByRole('combobox', { name: 'Kanal türü' }).click();
+		await page.getByRole('option', { name: 'Telegram' }).click();
+		await expect(dialog.getByTestId('telegram-help')).toContainText('@BotFather');
+		await expect(dialog.getByTestId('telegram-help')).toContainText('@userinfobot');
+		await dialog.getByRole('combobox', { name: 'Kanal türü' }).click();
+		await page.getByRole('option', { name: 'Webhook' }).click();
+		await expect(dialog.getByTestId('webhook-help')).toContainText('X-ATC-Signature-256');
+		await expect(dialog.getByTestId('webhook-help')).toContainText(
+			'HMAC_SHA256(secret, "<ts>.<body>")'
+		);
+		await expect(dialog.getByLabel('İmza anahtarı')).toHaveAttribute('type', 'password');
+		await expect(dialog.getByTestId('kinds-group').getByRole('checkbox').first()).toBeChecked();
+
+		await dialog.getByLabel('Ad', { exact: true }).fill('Hook');
+		await dialog.getByLabel('Adres', { exact: true }).fill('http://hooks.example.com/atc');
+		await dialog.getByLabel('İmza anahtarı').fill(SECRET);
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(
+			dialog.getByText('Yalnızca https:// adresleri kabul edilir.').first()
+		).toBeVisible();
+		await expect(dialog.getByLabel('Adres', { exact: true })).toHaveValue(
+			'http://hooks.example.com/atc'
+		);
+
+		await dialog.getByLabel('Adres', { exact: true }).fill('https://hooks.example.com/atc');
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(page.getByText('Hook kanalı eklendi')).toBeVisible();
+		const row = page.getByTestId('channel-row').filter({ hasText: 'Hook' });
+		await expect(row).toContainText('Webhook');
+		await expect(page.getByRole('switch', { name: 'Hook kanalı etkin' })).toBeChecked();
+		expect(auditActions()).toContain('notify.channel.create');
+
+		// verbs act immediately and the toast names the channel kind
+		await openRowMenu(page, 'Hook', 'Test gönder');
+		await expect(page.getByText('Webhook kanalı testi gönderildi')).toBeVisible();
+		await expect.poll(() => auditActions()).toContain('notify.channel.test');
+
+		// edit: the secret is never echoed, a blank field keeps it, the rest changes
+		await openRowMenu(page, 'Hook', 'Düzenle…');
+		const edit = page.getByRole('dialog');
+		await expect(edit.getByTestId('ch-secret-state')).toHaveText('Ayarlı · Değiştir');
+		await expect(edit.getByLabel('İmza anahtarı')).toHaveValue('');
+		await expect(edit.getByLabel('Adres', { exact: true })).toHaveValue(
+			'https://hooks.example.com/atc'
+		);
+		await edit.getByLabel('Ad', { exact: true }).fill('Hook 2');
+		await edit.getByRole('combobox', { name: 'En düşük önem' }).click();
+		await page.getByRole('option', { name: 'Uyarı' }).click();
+		await edit.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(page.getByText('Hook 2 kanalı güncellendi')).toBeVisible();
+		await expect(page.getByTestId('channel-row').filter({ hasText: 'Hook 2' })).toContainText(
+			'Uyarı'
+		);
+		await openRowMenu(page, 'Hook 2', 'Düzenle…');
+		await expect(page.getByRole('dialog').getByTestId('ch-secret-state')).toHaveText(
+			'Ayarlı · Değiştir'
+		);
+		await expect(page.getByRole('dialog')).not.toContainText(SECRET);
+		await page.getByRole('dialog').getByRole('button', { name: 'Vazgeç' }).click();
+
+		// the enabled switch applies on change
+		const toggle = page.getByRole('switch', { name: 'Hook 2 kanalı etkin' });
+		await toggle.click();
+		await expect(page.getByText('Hook 2 kanalı kapatıldı')).toBeVisible();
+		await expect(toggle).not.toBeChecked();
+		await page.reload();
+		await expect(page.getByRole('switch', { name: 'Hook 2 kanalı etkin' })).not.toBeChecked();
+		await page.getByRole('switch', { name: 'Hook 2 kanalı etkin' }).click();
+		await expect(page.getByText('Hook 2 kanalı açıldı')).toBeVisible();
+		await expect(page.getByRole('switch', { name: 'Hook 2 kanalı etkin' })).toBeChecked();
+		expect(auditActions()).toEqual(
+			expect.arrayContaining(['notify.channel.update', 'notify.channel.flag'])
+		);
+	}
+);
+
+ownTest('saves the alert rules with validation and applies the switches', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared rule state');
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await page.goto('/notifications?tab=rules');
+	await expectNoOverflow(page);
+	await expect(page.getByText('5 puan altına inince')).toBeVisible();
+
+	await page.getByLabel('Disk doluluğu').fill('20');
+	await page.getByRole('button', { name: 'Kaydet', exact: true }).click();
+	await expect(page.getByText('Değer 50–99 arasında olmalı.')).toBeVisible();
+	await expect(page.getByLabel('Disk doluluğu')).toHaveValue('20');
+
+	await page.getByLabel('Disk doluluğu').fill('85');
+	await page.getByLabel('Sertifika uyarısı').fill('14');
+	await page.getByRole('button', { name: 'Kaydet', exact: true }).click();
+	await expect(page.getByText('Kurallar kaydedildi')).toBeVisible();
+	await page.reload();
+	await expect(page.getByLabel('Disk doluluğu')).toHaveValue('85');
+	await expect(page.getByLabel('Sertifika uyarısı')).toHaveValue('14');
+
+	const flag = page.getByRole('switch', { name: 'Yedekleme sonuçları' });
+	await expect(flag).toBeChecked();
+	await flag.click();
+	await expect(page.getByText('Yedekleme sonuçları ayarı kaydedildi')).toBeVisible();
+	await expect(flag).not.toBeChecked();
+	await flag.click();
+	await expect(flag).toBeChecked();
+	expect(auditActions()).toEqual(
+		expect.arrayContaining(['notify.rules.save', 'notify.rules.flag'])
+	);
+});
+
+ownTest('sends a test notification and resolves an open alert', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared event state');
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await page.goto('/notifications?tab=events');
+	await expect(page.getByTestId('no-open-events')).toBeVisible();
+
+	await page.getByRole('button', { name: 'Test bildirimi gönder…' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByRole('combobox', { name: 'Önem derecesi' }).click();
+	await page.getByRole('option', { name: 'Uyarı' }).click();
+	await dialog.getByLabel('Mesaj').fill('e2e test message');
+	await dialog.getByRole('button', { name: 'Gönder' }).click();
+	await expect(page.getByText('Test bildirimi 1 kanala kuyruğa alındı')).toBeVisible();
+	const recent = page.getByTestId('recent-event').filter({ hasText: 'Test bildirimi' }).first();
+	await expect(recent).toContainText('Uyarı');
+	await expect(recent).toContainText('Test');
+	expect(auditActions()).toContain('notify.event.test');
+
+	// an open warning shows on the events tab, the severity filter and the panel home
+	withDb((db) =>
+		db
+			.prepare(
+				`insert into notification_event (kind, key, severity, title, body, data, state, count, fired_at, last_notified_at)
+				 values ('disk.high', '/e2e', 'warning', 'Disk /e2e is 91% full', '2 GiB free', '{}', 'firing', 1, ?, ?)`
+			)
+			.run(new Date().toISOString(), new Date().toISOString())
+	);
+	await page.goto('/notifications?tab=events');
+	const open = page.getByTestId('open-event');
+	await expect(open).toHaveCount(1);
+	await expect(open).toContainText('Disk /e2e is 91% full');
+	await expect(open).toContainText('Uyarı');
+	await page.getByRole('link', { name: 'Kritik' }).click();
+	await expect(page).toHaveURL(/tab=events&severity=critical$/);
+	await expect(page.getByTestId('no-open-events')).toBeVisible();
+	await page.getByRole('link', { name: 'Tümü' }).click();
+	await expect(page.getByTestId('open-event')).toHaveCount(1);
+
+	await page.goto('/');
+	await expect(page.getByTestId('home-alerts')).toContainText('Açık uyarıları göster');
+	await expect(page.getByTestId('home-security')).toContainText('açık uyarı');
+	await page.getByTestId('home-alerts').getByRole('link').click();
+	await expect(page).toHaveURL(/\/notifications\?tab=events$/);
+
+	await page.getByRole('button', { name: 'Çözüldü olarak işaretle' }).click();
+	await expect(
+		page.getByText('Uyarı çözüldü olarak işaretlendi: Disk /e2e is 91% full')
+	).toBeVisible();
+	await expect(page.getByTestId('no-open-events')).toBeVisible();
+	await expect(
+		page.getByTestId('recent-event').filter({ hasText: 'Elle çözüldü' }).first()
+	).toContainText('Çözüldü');
+	expect(auditActions()).toContain('notify.event.resolve');
+});
+
+ownTest('lists and removes browser subscriptions', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared subscription state');
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await page.goto('/notifications?tab=browser');
+	await expect(page.getByTestId('no-subscriptions')).toBeVisible();
+	await expect(page.getByRole('switch', { name: 'Bu tarayıcıda bildirimleri aç' })).toBeVisible();
+	await expect(page.getByTestId('vapid-key')).toBeVisible();
+	await expect(
+		page.getByRole('button', { name: /Genel anahtar \(VAPID\) değerini kopyala/ })
+	).toBeVisible();
+	await expect(page.getByTestId('push-state')).not.toHaveAttribute('data-state', 'checking');
+
+	// a real subscription needs the browser's permission prompt: add one through the API instead
+	const res = await page.request.post('/api/push', {
+		data: { endpoint: ENDPOINT, keys: { p256dh: 'p'.repeat(40), auth: 'a'.repeat(16) } }
+	});
+	if (!res.ok()) {
+		withDb((db) =>
+			db
+				.prepare(
+					`insert into push_subscription (id, endpoint, p256dh, auth, user_agent, created_at)
+					 values ('e2e-sub', ?, ?, ?, 'Mozilla/5.0 (X11; Linux x86_64) Chrome/130.0', ?)`
+				)
+				.run(ENDPOINT, 'p'.repeat(40), 'a'.repeat(16), new Date().toISOString())
+		);
+	}
+	await page.reload();
+	const sub = page.getByTestId('subscription');
+	await expect(sub).toHaveCount(1);
+	await expect(sub).toContainText('fcm.googleapis.com');
+	await expect(sub).not.toContainText('e2e-subscription-endpoint');
+	await expectNoOverflow(page);
+
+	await page.getByRole('button', { name: 'fcm.googleapis.com aboneliğini kaldır' }).click();
+	await expect(page.getByText('fcm.googleapis.com aboneliği kaldırıldı')).toBeVisible();
+	await expect(page.getByTestId('no-subscriptions')).toBeVisible();
+	expect(auditActions()).toContain('notify.push.remove');
+});
+
+ownTest('deletes a channel only after the confirm', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared channel state');
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await page.goto('/notifications');
+	await openRowMenu(page, 'Hook 2', 'Sil…');
+	const confirm = page.getByRole('alertdialog');
+	await expect(confirm).toContainText('bekleyen');
+	await expect(confirm).toContainText('Hook 2');
+	await confirm.getByRole('button', { name: 'Vazgeç' }).click();
+	await expect(page.getByTestId('channel-row')).toHaveCount(1);
+
+	await openRowMenu(page, 'Hook 2', 'Sil…');
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Kanalı sil' }).click();
+	await expect(page.getByText('Hook 2 kanalı silindi')).toBeVisible();
+	await expect(page.getByTestId('no-channels')).toBeVisible();
+	expect(auditActions()).toContain('notify.channel.delete');
+});
+
+ownTest(
+	'every notifications tab and dialog fits the screen without sideways scrolling',
+	async ({ own }) => {
+		const { page, session } = own;
+		grantSudoRow(session.id);
+		for (const tab of ['channels', 'rules', 'events', 'browser']) {
+			await page.goto(`/notifications?tab=${tab}`);
+			await expect(page.locator('h1')).toHaveCount(1);
+			await expectNoOverflow(page);
+		}
+		await page.goto('/notifications?tab=channels');
+		await page.getByRole('button', { name: 'Kanal ekle…' }).click();
+		const dialog = page.getByRole('dialog');
+		await dialog.getByRole('combobox', { name: 'Kanal türü' }).click();
+		await page.getByRole('option', { name: 'Webhook' }).click();
+		await expect(dialog.getByTestId('webhook-help')).toBeVisible();
+		await expectNoOverflow(page);
+	}
+);

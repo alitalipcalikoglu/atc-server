@@ -1,7 +1,7 @@
 // Outbox worker: every minute it takes the due rows, folds several rows for the same channel into
 // one digest, hands them to the channel sender and schedules a retry on failure
 // (1m, 5m, 15m, 1h, 6h; then the row is dead and the channel remembers the error).
-import { and, asc, eq, lte } from 'drizzle-orm';
+import { and, asc, eq, gt, lte, or } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { notificationChannel, notificationOutbox } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
@@ -172,4 +172,54 @@ export function outboxSummary(db: Db = getDb()): { pending: number; dead: number
 		)
 		.get() as { pending: number | null; dead: number | null };
 	return { pending: row.pending ?? 0, dead: row.dead ?? 0 };
+}
+
+export type ChannelDelivery = { pending: number; dead: number };
+
+/** Waiting and dead rows per channel (channels without rows are absent). */
+export function channelDelivery(db: Db = getDb()): Map<string, ChannelDelivery> {
+	const rows = db.$client
+		.prepare(
+			`select channel_id as channelId, sum(status='pending') as pending, sum(status='dead') as dead
+			 from notification_outbox where status != 'sent' group by channel_id`
+		)
+		.all() as { channelId: string; pending: number | null; dead: number | null }[];
+	return new Map(
+		rows.map((r) => [r.channelId, { pending: r.pending ?? 0, dead: r.dead ?? 0 }] as const)
+	);
+}
+
+/** Puts a channel's dead and retrying rows back in the queue, due now; returns how many. */
+export function retryChannel(channelId: string, db: Db = getDb(), now = new Date()): number {
+	const rows = db
+		.update(notificationOutbox)
+		.set({ status: 'pending', attempts: 0, nextAt: now.toISOString() })
+		.where(
+			and(
+				eq(notificationOutbox.channelId, channelId),
+				or(
+					eq(notificationOutbox.status, 'dead'),
+					and(eq(notificationOutbox.status, 'pending'), gt(notificationOutbox.attempts, 0))
+				)
+			)
+		)
+		.returning({ id: notificationOutbox.id })
+		.all();
+	return rows.length;
+}
+
+/** How many outbox rows an event produced, and how many of them were delivered. */
+export function eventDeliveries(
+	eventIds: number[],
+	db: Db = getDb()
+): Map<number, { queued: number; sent: number }> {
+	if (eventIds.length === 0) return new Map();
+	const rows = db.$client
+		.prepare(
+			`select event_id as eventId, count(*) as queued, sum(status='sent') as sent
+			 from notification_outbox where event_id in (${eventIds.map(() => '?').join(',')})
+			 group by event_id`
+		)
+		.all(...eventIds) as { eventId: number; queued: number; sent: number | null }[];
+	return new Map(rows.map((r) => [r.eventId, { queued: r.queued, sent: r.sent ?? 0 }] as const));
 }

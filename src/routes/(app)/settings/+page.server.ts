@@ -18,15 +18,29 @@ import { checkPasswordPolicy, hashPassword, verifyHash } from '#lib/server/secur
 import { secondFactorBySession } from '#lib/server/security/ratelimit.js';
 import { generateRecoveryCodes, hashRecoveryCodes } from '#lib/server/security/recovery.js';
 import { setSetting } from '#lib/server/settings.js';
+import {
+	checkAction,
+	clearAction,
+	saveSourceAction,
+	sourceFlagAction,
+	startAction,
+	switchAction
+} from '#lib/server/update-actions.js';
+import { loadUpdates } from '#lib/server/update-view.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { Actions, PageServerLoad } from './$types';
 
 const NAME_MAX = 40;
 
-export const load: PageServerLoad = ({ locals }) => {
+export const load: PageServerLoad = async (event) => {
+	const { locals } = event;
 	const current = locals.user!;
 	const row = getUserById(current.id)!;
+	// the Updates tab reads the agent and runs under sudo mode; the other tabs stay a single cheap load
+	const onUpdates = event.url.searchParams.get('tab') === 'updates';
+	if (onUpdates) requireSudo(event);
 	return {
+		updates: onUpdates ? await loadUpdates() : null,
 		account: { username: current.username },
 		security: { totpEnabled: row.totpEnabled, recoveryRemaining: recoveryHashes(row).length },
 		sudo: sudoActive(locals.session),
@@ -53,6 +67,13 @@ const revokeSchema = z.object({ id: z.string().regex(/^[0-9a-f]{64}$/) }).strict
 const emptySchema = z.object({}).strict();
 
 export const actions: Actions = {
+	updateCheck: checkAction,
+	updateStart: startAction,
+	updateSwitch: switchAction,
+	updateClear: clearAction,
+	updateSource: saveSourceAction,
+	updateFlag: sourceFlagAction,
+
 	saveName: async ({ request, getClientAddress, locals }) => {
 		const schema = z
 			.object({

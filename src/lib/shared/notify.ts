@@ -13,6 +13,7 @@ export const EVENT_KINDS = [
 	'deploy.finished',
 	'backup.finished',
 	'security.updates',
+	'update.available',
 	'login.failed',
 	'test'
 ] as const;

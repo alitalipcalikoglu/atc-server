@@ -59,11 +59,13 @@
 	/>
 </CardGrid>
 
-{#if data.securityFindings || data.backupIssues.length > 0}
+{#if data.securityFindings || data.backupIssues.length > 0 || data.openAlerts > 0}
 	<WarnAlert
 		title={data.securityFindings
 			? m.home_security_warnings({ count: data.securityFindings })
-			: issueTitles[data.backupIssues[0]]()}
+			: data.backupIssues.length > 0
+				? issueTitles[data.backupIssues[0]]()
+				: m.home_alerts_open({ count: data.openAlerts })}
 		testid="home-security"
 	>
 		{#if data.securityFindings}
@@ -85,6 +87,19 @@
 				</a>
 			</div>
 		{/each}
+		{#if data.openAlerts > 0}
+			<div data-testid="home-alerts">
+				{#if data.securityFindings || data.backupIssues.length > 0}
+					{m.home_alerts_open({ count: data.openAlerts })}.
+				{/if}
+				<a
+					class="underline underline-offset-4"
+					href={resolve(localizeHref('/notifications?tab=events') as ResolvablePath)}
+				>
+					{m.home_alerts_link()}
+				</a>
+			</div>
+		{/if}
 	</WarnAlert>
 {/if}
 

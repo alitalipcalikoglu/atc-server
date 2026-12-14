@@ -44,7 +44,7 @@
 		{ label: m.nav_databases, icon: DatabaseIcon, path: '/databases' },
 		{ label: m.nav_security, icon: ShieldIcon, path: '/security' },
 		{ label: m.nav_backups, icon: HardDriveIcon, path: '/backups' },
-		{ label: m.nav_notifications, icon: BellIcon },
+		{ label: m.nav_notifications, icon: BellIcon, path: '/notifications' },
 		{ label: m.nav_settings, icon: SettingsIcon, path: '/settings' }
 	];
 

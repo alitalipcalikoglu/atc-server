@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import {
+	cleanNotes,
+	formatVersion,
+	isFinished,
+	keptPrevious,
+	NOTES_MAX,
+	pollOutcome,
+	releaseVersion,
+	REPO_RE
+} from './updates.js';
+
+describe('updates helpers', () => {
+	it('formats versions with exactly one v', () => {
+		expect(formatVersion('1.2.3')).toBe('v1.2.3');
+		expect(formatVersion('v1.2.3')).toBe('v1.2.3');
+		expect(formatVersion('')).toBe('');
+	});
+
+	it('reads the version out of a release directory', () => {
+		expect(releaseVersion('/opt/atc-server/releases/0.2.0-20261214100000')).toBe('0.2.0');
+		expect(releaseVersion('/opt/atc-server/releases/1.0.0-rc.1-2026/')).toBe('1.0.0');
+		expect(releaseVersion('')).toBe('');
+	});
+
+	it('classifies run states', () => {
+		expect(isFinished('running')).toBe(false);
+		expect(isFinished('unknown')).toBe(false);
+		expect(isFinished('done')).toBe(true);
+		expect(isFinished('rolled_back')).toBe(true);
+		expect(keptPrevious('failed')).toBe(true);
+		expect(keptPrevious('done')).toBe(false);
+	});
+
+	it('validates the repository shape', () => {
+		expect(REPO_RE.test('owner/name')).toBe(true);
+		expect(REPO_RE.test('owner')).toBe(false);
+		expect(REPO_RE.test('a/b/c')).toBe(false);
+		expect(REPO_RE.test('own er/name')).toBe(false);
+	});
+
+	it('normalises and bounds release notes', () => {
+		expect(cleanNotes('  a\r\nb \n')).toBe('a\nb');
+		expect(cleanNotes('x'.repeat(NOTES_MAX + 10))).toHaveLength(NOTES_MAX + 1);
+	});
+
+	it('treats a failed or malformed poll as a restarting panel', () => {
+		expect(pollOutcome(502, null)).toEqual({ kind: 'restarting' });
+		expect(pollOutcome(200, 'x')).toEqual({ kind: 'restarting' });
+		expect(pollOutcome(200, { id: 'a', status: 'weird' })).toEqual({ kind: 'restarting' });
+		const out = pollOutcome(200, { id: 'a', status: 'running', phase: 'build', log: ['x', 3] });
+		expect(out).toEqual({
+			kind: 'status',
+			run: {
+				id: 'a',
+				status: 'running',
+				phase: 'build',
+				version: '',
+				error: null,
+				release: null,
+				log: ['x']
+			}
+		});
+	});
+});

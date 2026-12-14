@@ -1,0 +1,161 @@
+// Read side of the Notifications page: one loader per tab that turns the notification services into
+// the plain view models the components render, plus the attention count the panel home shows.
+import { and, desc, eq } from 'drizzle-orm';
+import { getDb } from '#lib/server/db/index.js';
+import { notificationEvent } from '#lib/server/db/schema.js';
+import { listChannels, publicConfig, type ChannelRow } from '#lib/server/notify/index.js';
+import {
+	getRules,
+	openEvents,
+	type EventRow,
+	type NotifyRules
+} from '#lib/server/notify/events.js';
+import { channelDelivery, eventDeliveries } from '#lib/server/notify/outbox.js';
+import { listSubscriptions, vapidKeys } from '#lib/server/notify/channels/webpush.js';
+import {
+	channelFields,
+	endpointHost,
+	secretFields,
+	type NotificationTab,
+	type SeverityFilter
+} from '#lib/notifications.js';
+import type { ChannelKind, EventKind, EventState, Severity } from '#lib/shared/notify.js';
+
+export const RECENT_LIMIT = 50;
+
+export type ChannelView = {
+	id: string;
+	name: string;
+	kind: ChannelKind;
+	enabled: boolean;
+	minSeverity: Severity;
+	/** `null` = every kind. */
+	kinds: EventKind[] | null;
+	/** Non-secret config values by field name, as strings; booleans as "true"/"false". */
+	values: Record<string, string>;
+	secretsSet: Record<string, boolean>;
+	pending: number;
+	dead: number;
+	lastError: string | null;
+	lastOkAt: string | null;
+};
+export type EventView = {
+	id: number;
+	kind: EventKind;
+	severity: Severity;
+	state: EventState;
+	title: string;
+	body: string;
+	count: number;
+	firedAt: string;
+	resolvedAt: string | null;
+	/** Delivered / queued outbox rows; null when the event reached no channel. */
+	delivery: { sent: number; queued: number } | null;
+};
+export type PushView = {
+	publicKey: string;
+	subscriptions: { id: string; host: string; userAgent: string; createdAt: string }[];
+};
+export type NotificationData = {
+	channels: ChannelView[] | null;
+	rules: NotifyRules | null;
+	events: { open: EventView[]; recent: EventView[] } | null;
+	push: PushView | null;
+};
+
+export function channelView(
+	row: ChannelRow,
+	delivery: { pending: number; dead: number } | undefined
+): ChannelView {
+	const cfg = publicConfig(row);
+	const values: Record<string, string> = {};
+	const secretsSet: Record<string, boolean> = {};
+	for (const f of channelFields(row.kind)) {
+		if (f.secret) secretsSet[f.name] = cfg[`${f.name}Set`] === true;
+		else values[f.name] = cfg[f.name] === undefined ? '' : String(cfg[f.name]);
+	}
+	for (const f of secretFields(row.kind)) secretsSet[f] ??= false;
+	const stored = JSON.parse(row.events) as string[];
+	return {
+		id: row.id,
+		name: row.name,
+		kind: row.kind,
+		enabled: row.enabled,
+		minSeverity: row.minSeverity,
+		kinds: stored.includes('*') ? null : (stored as EventKind[]),
+		values,
+		secretsSet,
+		pending: delivery?.pending ?? 0,
+		dead: delivery?.dead ?? 0,
+		lastError: row.lastError,
+		lastOkAt: row.lastOkAt
+	};
+}
+
+export function eventViews(
+	rows: EventRow[],
+	deliveries = eventDeliveries(rows.map((r) => r.id))
+): EventView[] {
+	return rows.map((e) => {
+		const d = deliveries.get(e.id);
+		return {
+			id: e.id,
+			kind: e.kind as EventKind,
+			severity: e.severity,
+			state: e.state,
+			title: e.title,
+			body: e.body,
+			count: e.count,
+			firedAt: e.firedAt,
+			resolvedAt: e.resolvedAt,
+			delivery: d ? { sent: d.sent, queued: d.queued } : null
+		};
+	});
+}
+
+function recentRows(severity: SeverityFilter): EventRow[] {
+	return getDb()
+		.select()
+		.from(notificationEvent)
+		.where(severity === 'all' ? undefined : and(eq(notificationEvent.severity, severity)))
+		.orderBy(desc(notificationEvent.firedAt), desc(notificationEvent.id))
+		.limit(RECENT_LIMIT)
+		.all();
+}
+
+export function loadNotifications(
+	tab: NotificationTab,
+	severity: SeverityFilter
+): NotificationData {
+	const out: NotificationData = { channels: null, rules: null, events: null, push: null };
+	if (tab === 'channels') {
+		const delivery = channelDelivery();
+		out.channels = listChannels().map((c) => channelView(c, delivery.get(c.id)));
+	} else if (tab === 'rules') {
+		out.rules = getRules();
+	} else if (tab === 'events') {
+		const open = openEvents().filter((e) => severity === 'all' || e.severity === severity);
+		const recent = recentRows(severity);
+		const all = [...new Set([...open, ...recent].map((e) => e.id))];
+		const deliveries = eventDeliveries(all);
+		out.events = { open: eventViews(open, deliveries), recent: eventViews(recent, deliveries) };
+	} else {
+		out.push = {
+			publicKey: vapidKeys().publicKey,
+			subscriptions: listSubscriptions()
+				.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+				.map((s) => ({
+					id: s.id,
+					host: endpointHost(s.endpoint),
+					userAgent: s.userAgent,
+					createdAt: s.createdAt
+				}))
+		};
+	}
+	return out;
+}
+
+/** Open warning and critical events; what the panel home flags. */
+export function openAlertCount(): number {
+	return openEvents().filter((e) => e.severity !== 'info').length;
+}

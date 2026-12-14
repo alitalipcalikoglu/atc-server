@@ -1,0 +1,75 @@
+import type { ChannelKind, EventKind, Severity } from '#lib/shared/notify.js';
+import { EVENT_KINDS, SEVERITIES } from '#lib/shared/notify.js';
+import type { DeliveryState, NotificationTab, SeverityFilter } from '#lib/notifications.js';
+import * as m from '#lib/paraglide/messages.js';
+
+export const tabLabels: Record<NotificationTab, () => string> = {
+	channels: m.notif_tab_channels,
+	rules: m.notif_tab_rules,
+	events: m.notif_tab_events,
+	browser: m.notif_tab_browser
+};
+
+export const severityLabels: Record<Severity, () => string> = {
+	info: m.notif_severity_info,
+	warning: m.notif_severity_warning,
+	critical: m.notif_severity_critical
+};
+export const severityOptions = (): { value: Severity; label: string }[] =>
+	SEVERITIES.map((value) => ({ value, label: severityLabels[value]() }));
+export const severityFilterLabels: Record<SeverityFilter, () => string> = {
+	all: m.notif_filter_all,
+	...severityLabels
+};
+
+export const channelKindLabels: Record<ChannelKind, () => string> = {
+	smtp: m.notif_kind_smtp,
+	telegram: m.notif_kind_telegram,
+	webhook: m.notif_kind_webhook,
+	ntfy: m.notif_kind_ntfy,
+	webpush: m.notif_kind_webpush
+};
+export const channelKindOptions = (): { value: ChannelKind; label: string }[] =>
+	(Object.keys(channelKindLabels) as ChannelKind[]).map((value) => ({
+		value,
+		label: channelKindLabels[value]()
+	}));
+
+export const eventKindLabels: Record<EventKind, () => string> = {
+	'agent.down': m.notif_event_agent_down,
+	'disk.high': m.notif_event_disk_high,
+	'cpu.high': m.notif_event_cpu_high,
+	'memory.high': m.notif_event_memory_high,
+	'service.failed': m.notif_event_service_failed,
+	'cert.late': m.notif_event_cert_late,
+	'deploy.finished': m.notif_event_deploy_finished,
+	'backup.finished': m.notif_event_backup_finished,
+	'security.updates': m.notif_event_security_updates,
+	'update.available': m.notif_event_update_available,
+	'login.failed': m.notif_event_login_failed,
+	test: m.notif_event_test
+};
+export const eventKindOptions = (): { value: EventKind; label: string }[] =>
+	EVENT_KINDS.map((value) => ({ value, label: eventKindLabels[value]() }));
+
+export const eventStateLabels: Record<'firing' | 'resolved' | 'oneshot', () => string> = {
+	firing: m.notif_state_firing,
+	resolved: m.notif_state_resolved,
+	oneshot: m.notif_state_oneshot
+};
+
+/** "3 bekliyor", "2 başarısız", "Çalışıyor": the delivery state of a channel in words. */
+export function deliveryText(state: DeliveryState, c: { pending: number; dead: number }): string {
+	switch (state) {
+		case 'dead':
+			return m.notif_delivery_dead({ count: c.dead });
+		case 'pending':
+			return m.notif_delivery_pending({ count: c.pending });
+		case 'error':
+			return m.notif_delivery_error();
+		case 'ok':
+			return m.notif_delivery_ok();
+		case 'idle':
+			return m.notif_delivery_idle();
+	}
+}
