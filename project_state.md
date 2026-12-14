@@ -5,8 +5,8 @@
 | # | Faz | Durum |
 |---|---|---|
 | 0 | Araştırma + iskelet | tamam (2026-12-14) |
-| 1 | Kurulum + kimlik | sırada |
-| 2 | İzleme | bekliyor |
+| 1 | Kurulum + kimlik | tamam (2026-12-14) |
+| 2 | İzleme | sırada |
 | 3 | Servisler ve sistem | bekliyor |
 | 4 | Terminal + dosyalar | bekliyor |
 | 5 | Caddy + alan adları | bekliyor |
@@ -44,3 +44,7 @@
 - 2026-12-14 — Faz 0 tamam: SvelteKit 3 + shadcn-svelte (vega, zinc) iskeleti, config/DB/audit/settings servisleri, CSP (hash modu, inline yok), sunucu tarafı tema, TR/EN, root ajan iskeleti (NDJSON Unix soket, zod'lu op kaydı, exec sarmalayıcı), `scripts/dup-check.mjs` lint (15 kural), systemctl sarmalayıcı script'ler, doctor. Kapılar: check 0 hata, lint temiz, unit 31+19, E2E 22 (desktop+phone), build temiz.
 - 2026-12-14 — Sapmalar (panel ajanı raporundan): CSP'ye `style-src-attr 'unsafe-hashes' sha256` (SvelteKit svelte-announcer inline style attribute); shadcn sidebar'da iki dosya yamalandı (inline style → layout.css); form doğrulama hatası 200 döner (400 console error üretiyor); Paraglide dil çerezi istemcide yazılır, SESSION_SECURE'u izlemez (faz 1'de sunucuya taşınacak); tema çerez yoksa açık.
 - 2026-12-14 — Kurulum notları (faz 1): sunucuda `libatomic1` Node 26 için zorunlu; panel env: NODE_ENV, APP_KEY, PORT, HOST=127.0.0.1, ORIGIN; `drizzle/` release içinde, WorkingDirectory uygulama kökü; Paraglide build'i CDN'e ihtiyaç duyar (release tarball CI'da üretilir); `setup|update|backup|restore` script'leri faz 1'de.
+- 2026-12-14 — Faz 1 tamam: `install.sh` (Ubuntu 22.04/24.04, amd64/arm64; apt bağımlılıkları, Caddy resmi depo, `atc-panel` sistem kullanıcısı, Node 26 SHA-256 doğrulamalı `/opt/atc-server/runtime`, sürümler `/opt/atc-server/releases/<ver>-<ts>` + `current` symlink, son 3 sürüm), systemd birimleri (`atc-agent` root + RuntimeDirectory, `atc-panel` sertleştirilmiş), Caddy `--config /etc/caddy/atc.json` drop-in + admin API root-only Unix soket, `scripts/setup.mjs` Türkçe görüşme (`/etc/atc-server/{panel,agent}.env`, APP_KEY bir kez), `backup` (VACUUM INTO + /etc) / `restore --verify`, `doctor`, `update --from`. Kimlik: kurulum sihirbazı (setup-token, 4 adım, zorunlu TOTP, kurtarma kodları), giriş + TOTP, oturumlar (5 sınır, kayan süre), sudo modu (10 dk), hız limiti + kilit, denetim kaydı, hesap/güvenlik/oturumlar sekmeleri. Kapılar: check 0, lint temiz, unit 99+19, E2E 49 (+7 atlanan, gerekçeli), Mac'te gerçek Chromium/WebKit 94 geçti.
+- 2026-12-14 — Demo VM'de kurulu: http://10.211.55.6 (Caddy → 127.0.0.1:3900), sihirbaz bekliyor.
+- 2026-12-14 — Faz 1 sapmaları: şifre değişince diğer oturumlar kapanmaz; 2FA kapatma yok (zorunlu); çıkış onaydan geçer; tema action'ı `/theme`; tarihler UTC sabit biçim; hesap değiştiren E2E'ler yalnız `desktop` projesinde (ortak yönetici), kilit testi yalnız desktop (IP başına limit).
+- 2026-12-14 — Açık iş (sonraki fazlara): panel kendini güncelleme (faz 13), node-pty önceden derleme (faz 4), restic/Docker/pm2 kurulumu install.sh'a ilgili fazda eklenir.

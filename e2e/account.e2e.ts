@@ -13,7 +13,7 @@ import { expect, ownTest } from './fixtures';
 // once, in order, on the desktop project only.
 ownTest.describe.configure({ mode: 'serial' });
 ownTest.skip(
-	({}, testInfo) => testInfo.project.name !== 'desktop',
+	({ browserName, isMobile }) => browserName !== 'chromium' || !!isMobile,
 	'mutates the shared administrator'
 );
 
