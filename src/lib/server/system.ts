@@ -1,0 +1,172 @@
+// One entry point for the services/system pages: the root agent, or (only when
+// ATC_E2E_FAKE_STATS=1, set by the Playwright web server) deterministic in-memory fakes.
+import { agent } from '#lib/server/agent/client.js';
+import { streamOp } from '#lib/server/agent/stream.js';
+import { agentReady } from '#lib/server/monitor.js';
+import {
+	FAKE_CHECKED_AT,
+	fakeFollow,
+	fakeGetService,
+	fakeJournal,
+	fakeKill,
+	fakeListServices,
+	fakePackages,
+	fakeProcesses,
+	fakeServiceAction,
+	fakeUpgrade
+} from '#lib/server/system-fake.js';
+import { isActionAllowed, type ServiceAction } from '#lib/services.js';
+import type { JournalEntry, OpParams, OpResult } from '#lib/shared/agent/ops.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
+
+/** Job kind of the (single) running apt upgrade. */
+export const APT_JOB = 'apt.upgrade';
+
+const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
+
+export { agentReady };
+export type ServiceRow = OpResult<'service.list'>['services'][number];
+export type ServiceDetail = OpResult<'service.get'>;
+export type ProcessRow = OpResult<'system.processes'>['processes'][number];
+export type JournalFilter = {
+	unit?: string;
+	priority?: number;
+	grep?: string;
+	lines: number;
+	boot: boolean;
+};
+export type Updates = OpResult<'apt.updates'>;
+export type UpdatesSummary = { count: number; security: number };
+
+// ---- services ----------------------------------------------------------------------------------
+export async function listServices(): Promise<ServiceRow[]> {
+	if (fake()) return fakeListServices();
+	return (await agent.call('service.list', {}, { timeoutMs: 20_000 })).services;
+}
+
+export async function getService(name: string): Promise<ServiceDetail> {
+	if (fake()) return fakeGetService(name);
+	return agent.call('service.get', { name });
+}
+
+export async function serviceAction(
+	name: string,
+	action: ServiceAction
+): Promise<{ active: string; enabled: string }> {
+	if (!isActionAllowed(name, action)) {
+		throw new AgentError('forbidden', `${name} is protected: ${action} is not allowed`);
+	}
+	if (fake()) return fakeServiceAction(name, action);
+	const r = await agent.call('service.action', { name, action }, { timeoutMs: 60_000 });
+	return { active: r.active, enabled: r.enabled };
+}
+
+// ---- processes ---------------------------------------------------------------------------------
+export async function listProcesses(sort: 'cpu' | 'mem', limit: number): Promise<ProcessRow[]> {
+	if (fake()) return fakeProcesses(sort, limit);
+	return (await agent.call('system.processes', { sort, limit })).processes;
+}
+
+export async function killProcess(pid: number, signal: 'TERM' | 'KILL'): Promise<void> {
+	if (fake()) return fakeKill(pid);
+	await agent.call('process.kill', { pid, signal });
+}
+
+// ---- journal -----------------------------------------------------------------------------------
+export async function queryJournal(
+	f: JournalFilter
+): Promise<{ entries: JournalEntry[]; cursor: string | null }> {
+	if (fake()) return fakeJournal(f);
+	const params: OpParams<'journal.query'> = {
+		lines: f.lines,
+		boot: f.boot,
+		...(f.unit ? { unit: f.unit } : {}),
+		...(f.priority !== undefined ? { priority: f.priority } : {}),
+		...(f.grep ? { grep: f.grep } : {})
+	};
+	return agent.call('journal.query', params, { timeoutMs: 30_000 });
+}
+
+/** Streams new entries to `onEntry`; returns the stop function (closes the agent call). */
+export function followJournal(
+	f: { unit?: string; priority?: number; afterCursor?: string },
+	onEntry: (e: JournalEntry) => void
+): () => void {
+	if (fake()) return fakeFollow(f, onEntry);
+	const stream = streamOp('journal.follow', f, (event, data) => {
+		if (event !== 'log') return;
+		const e = (data ?? {}) as Partial<JournalEntry>;
+		if (typeof e.message === 'string' && typeof e.cursor === 'string') onEntry(e as JournalEntry);
+	});
+	return stream.close;
+}
+
+// ---- apt ---------------------------------------------------------------------------------------
+const UPDATES_TTL_MS = 10 * 60_000;
+let cache: { at: number; value: Updates } | null = null;
+
+const fakeUpdates = (): Updates => ({
+	packages: fakePackages(),
+	checkedAt: FAKE_CHECKED_AT,
+	rebootRequired: true
+});
+
+export async function listUpdates(refresh: boolean): Promise<Updates> {
+	if (fake()) return fakeUpdates();
+	const value = await agent.call('apt.updates', { refresh }, { timeoutMs: 120_000 });
+	cache = { at: Date.now(), value };
+	return value;
+}
+
+export const summarize = (u: Updates): UpdatesSummary => ({
+	count: u.packages.length,
+	security: u.packages.filter((p) => p.security).length
+});
+
+/** Cached for 10 minutes, never refreshes the package index; null when unknown or the agent is down. */
+export async function updatesSummary(): Promise<UpdatesSummary | null> {
+	if (fake()) return summarize(fakeUpdates());
+	if (!agentReady()) return null;
+	if (cache && Date.now() - cache.at < UPDATES_TTL_MS) return summarize(cache.value);
+	try {
+		return summarize(await listUpdates(false));
+	} catch {
+		return null;
+	}
+}
+
+export function invalidateUpdatesCache(): void {
+	cache = null;
+}
+
+export async function runUpgrade(
+	emit: (line: string) => void
+): Promise<{ ok: true; upgraded: number; rebootRequired: boolean }> {
+	if (fake()) return fakeUpgrade(emit);
+	try {
+		return await agent.call(
+			'apt.upgrade',
+			{},
+			{
+				timeoutMs: 60 * 60_000,
+				onEvent: (event, data) => {
+					if (event !== 'log') return;
+					const line = (data as { line?: unknown } | null)?.line;
+					if (typeof line === 'string') emit(line);
+				}
+			}
+		);
+	} finally {
+		invalidateUpdatesCache();
+	}
+}
+
+export async function reboot(): Promise<void> {
+	if (fake()) return;
+	try {
+		await agent.call('system.reboot', {}, { timeoutMs: 10_000 });
+	} catch (err) {
+		// the agent may die with the machine before it answers; only a refusal is an error
+		if (err instanceof AgentError && err.code === 'forbidden') throw err;
+	}
+}

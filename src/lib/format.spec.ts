@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatBytes, formatDuration, formatPercent, formatRate } from './format.js';
+import { formatBytes, formatDuration, formatPercent, formatRate, formatTime } from './format.js';
 
 describe('formatBytes', () => {
 	it('scales binary units', () => {
@@ -33,5 +33,11 @@ describe('formatDuration', () => {
 		expect(formatDuration(90)).toMatch(/1/);
 		expect(formatDuration(3 * 3600 + 120)).toMatch(/3/);
 		expect(formatDuration(2 * 86400 + 3600)).toMatch(/2/);
+	});
+});
+
+describe('formatTime', () => {
+	it('formats the UTC time of day', () => {
+		expect(formatTime('2026-12-14T06:03:09.000Z')).toBe('06:03:09');
 	});
 });

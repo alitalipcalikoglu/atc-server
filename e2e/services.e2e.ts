@@ -1,0 +1,207 @@
+import type { Page } from '@playwright/test';
+import { grantSudoRow, noHorizontalOverflow } from './auth';
+import { expect, openNav, ownTest, test } from './fixtures';
+
+// The web server runs with ATC_E2E_FAKE_STATS=1: services, processes, journal and apt are the
+// deterministic fakes of src/lib/server/system-fake.ts (shared by both projects, so tests that
+// mutate fake state run on the desktop project only and restore what they changed).
+
+const row = (page: Page, unit: string) => page.locator(`[data-unit="${unit}"]`);
+
+async function pick(page: Page, unit: string, item: string): Promise<void> {
+	await row(page, unit)
+		.getByRole('button', { name: `${unit} için işlemler` })
+		.click();
+	await page.getByRole('menuitem', { name: item, exact: true }).click();
+}
+
+test('services table renders and the filter and scope narrow it', async ({ page }) => {
+	await page.goto('/services');
+	await expect(page.locator('h1')).toHaveText('Servisler');
+	await expect(page).toHaveTitle('Servisler · Servisler · ATC Server');
+	const rows = page.getByTestId('service-row');
+	await expect(rows).toHaveCount(7);
+	await expect(row(page, 'caddy.service')).toContainText('Çalışıyor');
+	await expect(row(page, 'backup-nightly.service')).toContainText('Başarısız');
+
+	await page.getByRole('textbox', { name: 'Servis ara' }).fill('caddy');
+	await expect(rows).toHaveCount(1);
+	await page.getByRole('textbox', { name: 'Servis ara' }).fill('');
+	await page.getByRole('radio', { name: 'Yalnızca çalışanlar' }).click();
+	await expect(rows).toHaveCount(5);
+	await expect(row(page, 'rsync.service')).toHaveCount(0);
+
+	const o = await noHorizontalOverflow(page);
+	expect(o.scroll).toBeLessThanOrEqual(o.client);
+});
+
+test('protected units offer no stop or disable action', async ({ page }) => {
+	await page.goto('/services');
+	await row(page, 'atc-agent.service')
+		.getByRole('button', { name: 'atc-agent.service için işlemler' })
+		.click();
+	await expect(page.getByRole('menuitem', { name: 'Yeniden başlat…' })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Durdur…' })).toHaveCount(0);
+	await expect(page.getByRole('menuitem', { name: 'Açılışta başlatma…' })).toHaveCount(0);
+});
+
+ownTest('restart asks for confirmation, then shows a toast', async ({ own }) => {
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await page.goto('/services');
+	await pick(page, 'caddy.service', 'Yeniden başlat…');
+	const dialog = page.getByRole('alertdialog');
+	await expect(dialog).toContainText('caddy.service yeniden başlatılsın mı?');
+	await dialog.getByRole('button', { name: 'Yeniden başlat' }).click();
+	await expect(page.getByText('caddy.service yeniden başlatıldı')).toBeVisible();
+});
+
+ownTest('stop and start flip the service state', async ({ own }, testInfo) => {
+	ownTest.skip(testInfo.project.name !== 'desktop', 'mutates shared fake state');
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await page.goto('/services');
+	await pick(page, 'cron.service', 'Durdur…');
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Durdur' }).click();
+	await expect(row(page, 'cron.service')).toContainText('Durdu');
+	await pick(page, 'cron.service', 'Başlat');
+	await expect(row(page, 'cron.service')).toContainText('Çalışıyor');
+});
+
+test('service detail shows the fields and the unit journal', async ({ page }) => {
+	await page.goto('/services');
+	await page.getByRole('link', { name: 'caddy.service' }).click();
+	await expect(page).toHaveURL(/\/services\/caddy\.service$/);
+	await expect(page.locator('h1')).toHaveText('caddy.service');
+	await expect(page.getByText('Ana süreç (PID)')).toBeVisible();
+	await expect(page.getByText('/etc/systemd/system/caddy.service')).toBeVisible();
+	expect(await page.getByTestId('log-row').count()).toBeGreaterThan(10);
+	await page.getByRole('link', { name: 'Günlükte aç' }).click();
+	await expect(page).toHaveURL(/tab=journal&unit=caddy\.service/);
+	const o = await noHorizontalOverflow(page);
+	expect(o.scroll).toBeLessThanOrEqual(o.client);
+});
+
+test('an unknown unit is a 404', async ({ request }) => {
+	expect((await request.get('/services/nope.service')).status()).toBe(404);
+});
+
+test('processes tab sorts by cpu and memory through the URL', async ({ page }) => {
+	await page.goto('/services?tab=processes');
+	const rows = page.getByTestId('process-row');
+	await expect(rows).toHaveCount(8);
+	await expect(rows.first()).toContainText('ffmpeg');
+	await page.getByRole('radio', { name: 'Bellek' }).click();
+	await expect(page).toHaveURL(/sort=mem/);
+	await expect(rows.first()).toContainText('/srv/apps/shop/server.js');
+	await page.getByRole('button', { name: 'Yenile' }).click();
+	await expect(rows).toHaveCount(8);
+	const o = await noHorizontalOverflow(page);
+	expect(o.scroll).toBeLessThanOrEqual(o.client);
+});
+
+test('terminate opens a confirm dialog that can be cancelled', async ({ page }) => {
+	await page.goto('/services?tab=processes');
+	await page
+		.getByTestId('process-row')
+		.first()
+		.getByRole('button', { name: 'Sonlandır…', exact: true })
+		.click();
+	const dialog = page.getByRole('alertdialog');
+	await expect(dialog).toContainText('ffmpeg (3012) sonlandırılsın mı?');
+	await dialog.getByRole('button', { name: 'Vazgeç' }).click();
+	await expect(dialog).toHaveCount(0);
+	await expect(page.getByTestId('process-row')).toHaveCount(8);
+});
+
+test('journal tab filters by unit and priority and tints errors', async ({ page }) => {
+	await page.goto('/services?tab=journal');
+	const rows = page.getByTestId('log-row');
+	await expect(rows).toHaveCount(100);
+	await page.getByRole('textbox', { name: 'Servis' }).fill('ssh.service');
+	await page.getByRole('button', { name: 'Uygula', exact: true }).click();
+	await expect(page).toHaveURL(/unit=ssh\.service/);
+	await expect(rows).toHaveCount(75);
+
+	await page.goto('/services?tab=journal&priority=3&lines=2000');
+	await expect(rows.first()).toBeVisible();
+	const errors = await rows.count();
+	expect(errors).toBeGreaterThan(0);
+	expect(errors).toBeLessThan(40);
+	await expect(rows.first().locator('strong')).toHaveText('Hata');
+	await expect(rows.first()).toHaveClass(/text-destructive/);
+	const o = await noHorizontalOverflow(page);
+	expect(o.scroll).toBeLessThanOrEqual(o.client);
+});
+
+test('journal live toggle appends new entries', async ({ page }) => {
+	await page.goto('/services?tab=journal&unit=cron.service');
+	const rows = page.getByTestId('log-row');
+	const before = await rows.count();
+	await page.getByRole('switch', { name: 'Canlı akış' }).click();
+	await expect(page.getByText('Canlı', { exact: true })).toBeVisible();
+	await expect.poll(() => rows.count(), { timeout: 10_000 }).toBeGreaterThan(before);
+	await expect(rows.last()).toContainText('live entry');
+	await page.getByRole('switch', { name: 'Canlı akış' }).click();
+	const stopped = await rows.count();
+	await page.waitForTimeout(2200);
+	expect(await rows.count()).toBe(stopped);
+});
+
+test('updates tab lists the packages with the security badge', async ({ page }) => {
+	await page.goto('/services?tab=updates');
+	await expect(page.getByTestId('package-row')).toHaveCount(4);
+	await expect(page.getByTestId('package-row').first()).toContainText('openssl');
+	await expect(page.getByTestId('package-row').first()).toContainText('Güvenlik');
+	await expect(page.getByTestId('package-row').getByText('Güvenlik')).toHaveCount(1);
+	await expect(page.getByTestId('reboot-required')).toBeVisible();
+});
+
+ownTest('upgrade runs as a job and streams its output to completion', async ({ own }, testInfo) => {
+	ownTest.skip(testInfo.project.name !== 'desktop', 'one apt job at a time on shared fake state');
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await page.goto('/services?tab=updates');
+	await page.getByRole('button', { name: 'Tümünü yükselt…' }).click();
+	const dialog = page.getByRole('alertdialog');
+	await expect(dialog).toContainText('4 paket yükseltilir');
+	await dialog.getByRole('button', { name: 'Yükselt' }).click();
+	const job = page.getByTestId('upgrade-job');
+	await expect(job).toBeVisible();
+	await expect(job.getByTestId('log-row').filter({ hasText: 'Setting up openssl' })).toBeVisible();
+	await expect(job.getByText('Tamamlandı', { exact: true })).toBeVisible();
+	await expect(job).toContainText('Yükseltme tamamlandı: 4 paket yükseltildi.');
+	expect(await job.getByTestId('log-row').count()).toBeGreaterThanOrEqual(5);
+});
+
+test('reboot confirm opens and cancels without rebooting', async ({ page }) => {
+	await page.goto('/services?tab=updates');
+	await page.getByRole('button', { name: 'Sunucuyu yeniden başlat…' }).click();
+	const dialog = page.getByRole('alertdialog');
+	await expect(dialog).toContainText('Sunucu yeniden başlatılsın mı?');
+	await dialog.getByRole('button', { name: 'Vazgeç' }).click();
+	await expect(dialog).toHaveCount(0);
+	await expect(page.getByTestId('rebooting')).toHaveCount(0);
+});
+
+test('home shows the pending updates line linking to the updates tab', async ({ page }) => {
+	await page.goto('/');
+	await expect(page.getByTestId('home-updates')).toContainText(
+		'Güncellemeler: 4 paket (1 güvenlik)'
+	);
+	await page.getByRole('link', { name: 'Güncellemeleri aç' }).click();
+	await expect(page).toHaveURL(/\/services\?tab=updates/);
+});
+
+test('sidebar item Servisler opens the page', async ({ page }) => {
+	await page.goto('/');
+	const nav = await openNav(page);
+	await nav.getByRole('link', { name: 'Servisler', exact: true }).click();
+	await expect(page).toHaveURL(/\/services$/);
+});
+
+test('stream endpoints validate their input', async ({ request }) => {
+	expect((await request.get('/api/journal/stream?priority=9')).status()).toBe(400);
+	expect((await request.get('/api/journal/stream?unit=bad%20unit')).status()).toBe(400);
+	expect((await request.get('/api/jobs/not-a-job/stream')).status()).toBe(400);
+});

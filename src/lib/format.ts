@@ -36,3 +36,10 @@ export function formatRate(bytesPerSec: number): string {
 export function formatPercent(value: number): string {
 	return `${Math.abs(value) < 10 ? (Math.round(value * 10) / 10).toFixed(1) : Math.round(value)}%`;
 }
+
+/** Time of day in UTC, "14:03:09". */
+export function formatTime(iso: string): string {
+	const d = new Date(iso);
+	const pad = (n: number) => String(n).padStart(2, '0');
+	return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
+}

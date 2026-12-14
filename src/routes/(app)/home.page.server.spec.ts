@@ -7,6 +7,9 @@ const monitor = vi.hoisted(() => ({
 	loadDisks: vi.fn()
 }));
 vi.mock('#lib/server/monitor.js', () => monitor);
+vi.mock('#lib/server/system.js', () => ({
+	updatesSummary: () => Promise.resolve({ count: 3, security: 1 })
+}));
 vi.mock('#lib/server/config.js', () => ({ config: { AGENT_SOCKET: '/run/atc/agent.sock' } }));
 vi.mock('#lib/server/db/index.js', () => ({ isMigrated: () => true }));
 

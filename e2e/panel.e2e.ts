@@ -41,7 +41,7 @@ test('health endpoint reports ok', async ({ request }) => {
 	expect(body.uptime).toBeGreaterThanOrEqual(0);
 });
 
-test('navigation: only Panel, Server and Settings are links, the rest are disabled with a soon badge', async ({
+test('navigation: only Panel, Server, Services, Terminal and Settings are links, the rest are disabled with a soon badge', async ({
 	page
 }) => {
 	await page.goto('/');
@@ -49,12 +49,14 @@ test('navigation: only Panel, Server and Settings are links, the rest are disabl
 	await expect(nav.locator('[data-sidebar="content"]').getByRole('link')).toHaveText([
 		'Panel',
 		'Sunucu',
+		'Servisler',
+		'Terminal',
 		'Ayarlar'
 	]);
-	const soon = nav.getByRole('button', { name: /Servisler/ });
+	const soon = nav.getByRole('button', { name: /Docker/ });
 	await expect(soon).toBeDisabled();
 	await expect(soon).toContainText('Yakında');
-	await expect(nav.getByRole('button', { disabled: true })).toHaveCount(10);
+	await expect(nav.getByRole('button', { disabled: true })).toHaveCount(8);
 });
 
 test('interactive elements are at least 36 px tall and fields are 16 px on phones', async ({

@@ -1,0 +1,27 @@
+// Server-sent events for one job: replays the retained lines, follows, then sends `end`.
+import { error } from '@sveltejs/kit';
+import type { RequestHandler } from './$types';
+import { observeJob } from '#lib/server/jobs.js';
+import { sseResponse } from '#lib/server/sse.js';
+
+const ID = /^[0-9a-f-]{36}$/;
+
+export const GET: RequestHandler = ({ request, params }) => {
+	if (!ID.test(params.id)) error(400, 'invalid job id');
+	return sseResponse(request, ({ send, close }) => {
+		const stop = observeJob(params.id, (e) => {
+			if (e.type === 'line') send('line', e.line);
+			else {
+				send('end', { status: e.status, result: e.result, error: e.error });
+				// let the client read `end` before the stream closes
+				setTimeout(close, 50);
+			}
+		});
+		if (!stop) {
+			send('end', { status: 'failed', result: null, error: 'not_found' });
+			setTimeout(close, 50);
+			return () => {};
+		}
+		return stop;
+	});
+};

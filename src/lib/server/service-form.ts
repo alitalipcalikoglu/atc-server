@@ -1,0 +1,44 @@
+// The `action` form action shared by /services and /services/[name].
+import type { RequestEvent } from '@sveltejs/kit';
+import { z } from 'zod';
+import { audit } from '#lib/server/audit.js';
+import { requireSudo } from '#lib/server/auth/guard.js';
+import { parseForm } from '#lib/server/forms.js';
+import { serviceAction } from '#lib/server/system.js';
+import { SERVICE_ACTIONS } from '#lib/services.js';
+import { unitName } from '#lib/shared/agent/ops.js';
+import * as m from '#lib/paraglide/messages.js';
+
+const schema = z.object({ unit: unitName, verb: z.enum(SERVICE_ACTIONS) }).strict();
+
+export type ServiceActionResult =
+	| { kind: 'service'; ok: true; name: string; action: (typeof SERVICE_ACTIONS)[number] }
+	| { kind: 'service'; ok: false; error: string };
+
+/** Plain 200 data on failure (not fail()) keeps the browser console free of failed-request errors. */
+export async function serviceActionHandler(event: RequestEvent): Promise<ServiceActionResult> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, schema);
+	if (!parsed.data) {
+		return { kind: 'service', ok: false, error: m.services_error_invalid() };
+	}
+	const { unit: name, verb: action } = parsed.data;
+	try {
+		const result = await serviceAction(name, action);
+		audit(event.locals.user!.username, `service.${action}`, name, result, event.getClientAddress());
+		return { kind: 'service', ok: true, name, action };
+	} catch (err) {
+		audit(
+			event.locals.user!.username,
+			`service.${action}.failed`,
+			name,
+			{ error: err instanceof Error ? err.message : String(err) },
+			event.getClientAddress()
+		);
+		return {
+			kind: 'service',
+			ok: false,
+			error: err instanceof Error ? err.message : m.services_error_invalid()
+		};
+	}
+}

@@ -22,3 +22,21 @@ test('server overview and disks fit the screen in both themes', async ({ page })
 		}
 	}
 });
+
+test('services tabs and detail fit the screen in both themes', async ({ page }) => {
+	for (const theme of ['light', 'dark']) {
+		await page.emulateMedia({ colorScheme: theme as 'light' | 'dark' });
+		for (const path of [
+			'/services',
+			'/services?tab=processes',
+			'/services?tab=journal',
+			'/services?tab=updates',
+			'/services/caddy.service'
+		]) {
+			await page.goto(path);
+			await expect(page.locator('h1')).toHaveCount(1);
+			const o = await noHorizontalOverflow(page);
+			expect(o.scroll, path).toBeLessThanOrEqual(o.client);
+		}
+	}
+});

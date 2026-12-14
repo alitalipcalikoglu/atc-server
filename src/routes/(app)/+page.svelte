@@ -57,6 +57,26 @@
 	/>
 </CardGrid>
 
+{#if data.updates}
+	<div
+		class="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1"
+		data-testid="home-updates"
+	>
+		<span class="text-sm">
+			{data.updates.count === 0
+				? m.home_updates_none()
+				: m.home_updates({ count: data.updates.count, security: data.updates.security })}
+		</span>
+		<Button
+			href={resolve(localizeHref('/services?tab=updates') as Path)}
+			variant="link"
+			class="tap"
+		>
+			{m.home_updates_link()}
+		</Button>
+	</div>
+{/if}
+
 <Card.Root>
 	<Card.Header>
 		<Card.Title><h2>{m.install_title()}</h2></Card.Title>

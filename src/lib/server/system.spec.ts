@@ -1,0 +1,74 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('#lib/server/agent/client.js', () => ({ agent: {} }));
+vi.mock('#lib/server/agent/stream.js', () => ({ streamOp: vi.fn() }));
+vi.mock('#lib/server/monitor.js', () => ({ agentReady: () => true }));
+vi.mock('#lib/server/config.js', () => ({ config: { AGENT_SOCKET: '/nonexistent.sock' } }));
+vi.stubEnv('ATC_E2E_FAKE_STATS', '1');
+
+const system = await import('./system.js');
+const fakeMod = await import('./system-fake.js');
+
+describe('system adapter (fake seam)', () => {
+	beforeEach(() => fakeMod.resetFakeSystem());
+
+	it('refuses stop/disable on protected units and leaves them running', async () => {
+		await expect(system.serviceAction('atc-agent.service', 'stop')).rejects.toThrow(/protected/);
+		await expect(system.serviceAction('atc-panel.service', 'disable')).rejects.toThrow(/protected/);
+		const agent = (await system.listServices()).find((s) => s.name === 'atc-agent.service');
+		expect(agent?.active).toBe('active');
+	});
+
+	it('flips the fake state on stop and start', async () => {
+		await system.serviceAction('ssh.service', 'stop');
+		expect((await system.getService('ssh.service')).active).toBe('inactive');
+		await system.serviceAction('ssh.service', 'start');
+		expect((await system.getService('ssh.service')).active).toBe('active');
+	});
+
+	it('sorts processes and removes a killed one', async () => {
+		const byCpu = await system.listProcesses('cpu', 100);
+		expect(byCpu[0].cpuPct).toBeGreaterThanOrEqual(byCpu[1].cpuPct);
+		const byMem = await system.listProcesses('mem', 100);
+		expect(byMem[0].memPct).toBeGreaterThanOrEqual(byMem[1].memPct);
+		expect(await system.listProcesses('cpu', 3)).toHaveLength(3);
+		await system.killProcess(byCpu[0].pid, 'TERM');
+		expect((await system.listProcesses('cpu', 100)).some((p) => p.pid === byCpu[0].pid)).toBe(
+			false
+		);
+	});
+
+	it('filters the journal by unit, priority and text', async () => {
+		const unit = await system.queryJournal({ unit: 'ssh.service', lines: 2000, boot: false });
+		expect(unit.entries.length).toBeGreaterThan(0);
+		expect(unit.entries.every((e) => e.unit === 'ssh.service')).toBe(true);
+		const errors = await system.queryJournal({ priority: 3, lines: 2000, boot: false });
+		expect(errors.entries.every((e) => e.priority <= 3)).toBe(true);
+		const text = await system.queryJournal({ grep: 'number 7', lines: 2000, boot: false });
+		expect(text.entries.every((e) => e.message.includes('number 7'))).toBe(true);
+		expect((await system.queryJournal({ lines: 100, boot: false })).entries).toHaveLength(100);
+	});
+
+	it('summarizes the updates and reports one security package', async () => {
+		expect(await system.updatesSummary()).toEqual({ count: 4, security: 1 });
+	});
+
+	it('streams the upgrade as lines and counts it', async () => {
+		const lines: string[] = [];
+		const result = await fakeMod.fakeUpgrade((l) => lines.push(l), 0);
+		expect(result.upgraded).toBe(4);
+		expect(lines.length).toBeGreaterThan(4);
+		expect(fakeMod.fakeUpgradeCount()).toBe(1);
+	});
+
+	it('follows the journal until stopped', () => {
+		vi.useFakeTimers();
+		const seen: string[] = [];
+		const stop = system.followJournal({}, (e) => seen.push(e.message));
+		vi.advanceTimersByTime(3000);
+		stop();
+		vi.advanceTimersByTime(3000);
+		vi.useRealTimers();
+		expect(seen).toEqual(['live entry 1', 'live entry 2', 'live entry 3']);
+	});
+});
