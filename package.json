@@ -27,7 +27,8 @@
 		"stop": "node scripts/stop.mjs",
 		"test": "npm run test:unit && npm run test:e2e",
 		"test:e2e": "playwright test",
-		"test:unit": "vitest run && node --test scripts/dup-check.test.mjs"
+		"test:unit": "vitest run && node --test scripts/dup-check.test.mjs",
+		"test:e2e:remote": "PW_HOST=10.211.55.6 PW_WS=${PW_WS:-ws://10.211.55.2:3901/} playwright test"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
@@ -42,6 +43,7 @@
 		"@tailwindcss/vite": "^4.3.5",
 		"@types/better-sqlite3": "^9.6.0",
 		"@types/node": "^26",
+		"@types/qrcode": "^1.5.6",
 		"bits-ui": "^2.24.1",
 		"cn": "^0.5.2",
 		"drizzle-kit": "^0.31.11",
@@ -68,8 +70,11 @@
 		"vitest": "^5.1.0"
 	},
 	"dependencies": {
+		"argon2": "^0.45.3",
 		"better-sqlite3": "^13.2.0",
+		"otpauth": "^9.6.0",
 		"pino": "^10.4.0",
+		"qrcode": "^1.5.4",
 		"zod": "^4.6.7"
 	},
 	"engines": {

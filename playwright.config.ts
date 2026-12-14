@@ -5,6 +5,13 @@ import { defineConfig, devices } from '@playwright/test';
 const PORT = 4173;
 const dataDir = resolve('test-results/e2e-data');
 
+// Remote mode: PW_WS=ws://<mac>:3901/ runs the suite in a Playwright browser server on another machine
+// (real macOS Safari/Chrome). The web server then binds all interfaces and PW_HOST is this VM's address.
+const remoteWs = process.env.PW_WS;
+const publicHost = process.env.PW_HOST ?? '127.0.0.1';
+const bindHost = remoteWs ? '0.0.0.0' : '127.0.0.1';
+const baseURL = `http://${publicHost}:${PORT}`;
+
 // Fresh database per run. Workers re-evaluate this file, so only the main process may wipe it.
 if (process.env.TEST_WORKER_INDEX === undefined) {
 	rmSync(dataDir, { recursive: true, force: true });
@@ -17,7 +24,8 @@ export default defineConfig({
 	outputDir: 'test-results/artifacts',
 	reporter: [['list']],
 	use: {
-		baseURL: `http://127.0.0.1:${PORT}`,
+		baseURL,
+		...(remoteWs ? { connectOptions: { wsEndpoint: remoteWs, timeout: 30_000 } } : {}),
 		actionTimeout: 10_000,
 		navigationTimeout: 15_000,
 		trace: 'retain-on-failure'
@@ -30,8 +38,8 @@ export default defineConfig({
 		env: {
 			NODE_ENV: 'production',
 			PORT: String(PORT),
-			HOST: '127.0.0.1',
-			ORIGIN: `http://127.0.0.1:${PORT}`,
+			HOST: bindHost,
+			ORIGIN: baseURL,
 			DATA_DIR: dataDir,
 			APP_KEY: Buffer.alloc(32, 42).toString('base64'),
 			SESSION_SECURE: 'false',
@@ -48,6 +56,16 @@ export default defineConfig({
 			// Pixel 7 is a Chromium device (390 px wide class); no WebKit needed.
 			name: 'phone',
 			use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } }
-		}
+		},
+		// Real WebKit projects: only meaningful against a remote macOS browser server (PW_WS).
+		...(remoteWs
+			? [
+					{
+						name: 'safari',
+						use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } }
+					},
+					{ name: 'iphone', use: { ...devices['iPhone 14'] } }
+				]
+			: [])
 	]
 });
