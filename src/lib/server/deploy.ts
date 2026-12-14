@@ -253,6 +253,54 @@ export function cloneSteps(source: { url: string; branch: string }, releaseDir: 
 export const gitSshCommand = (dir: string) =>
 	`ssh -i ${dir}/shared/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=${dir}/shared/.ssh/known_hosts`;
 
+/** Parses `git ls-remote` output: the commit of the first ref line. */
+export function parseLsRemote(text: string): string | null {
+	const m = /^([0-9a-f]{40})\s/m.exec(text);
+	return m ? m[1] : null;
+}
+
+/**
+ * The remote branch head, fetched as the deploy user with the deploy key. Used to show
+ * "N commits behind" is impossible without a clone; the panel compares the hash with the last
+ * deployed commit instead ("up to date" / "new commits").
+ */
+export async function remoteHead(
+	agent: AgentLike,
+	ctx: { user: string; dir: string; source: { url: string; branch: string } }
+): Promise<string | null> {
+	let out = '';
+	const r = await agent.call(
+		'job.runSteps',
+		{
+			lockKey: `${ctx.dir}:ls-remote`,
+			user: ctx.user,
+			cwd: ctx.dir,
+			env: { GIT_SSH_COMMAND: gitSshCommand(ctx.dir), GIT_TERMINAL_PROMPT: '0' },
+			path: [],
+			steps: [
+				{
+					name: 'ls-remote',
+					cmd: 'git',
+					args: ['ls-remote', '--heads', '--', ctx.source.url, ctx.source.branch],
+					timeoutMs: 30_000,
+					okCodes: [0]
+				}
+			],
+			stopOnError: true
+		},
+		{
+			timeoutMs: 45_000,
+			onEvent: (event, data) => {
+				if (event !== 'log') return;
+				const l = data as { stream: string; line: string };
+				if (l.stream === 'out') out += l.line + '\n';
+			}
+		}
+	);
+	if (!r.ok) return null;
+	return parseLsRemote(out);
+}
+
 /** Keeps the newest `keep` release directories (run with cwd = the app/site dir). */
 export function pruneStep(keep = KEEP_RELEASES): JobStep {
 	return {
