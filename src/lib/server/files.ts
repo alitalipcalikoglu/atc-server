@@ -121,3 +121,42 @@ export async function uploadFromBody(
 		throw e;
 	}
 }
+
+const LINE_EVENT = (event: string, data: unknown, emit: (line: string) => void): void => {
+	if (event === 'log') {
+		const line = (data as { line?: unknown } | null)?.line;
+		if (typeof line === 'string') emit(line);
+	} else if (event === 'progress') {
+		const p = data as { entries?: unknown; total?: unknown } | null;
+		if (typeof p?.entries === 'number') {
+			emit(typeof p.total === 'number' ? `${p.entries} / ${p.total}` : String(p.entries));
+		}
+	}
+};
+
+/** Job body for kind `files.extract`: runs fs.extract and forwards its log and progress lines. */
+export async function runExtract(
+	emit: (line: string) => void,
+	params: { archive: string; dest: string; stripTop: boolean }
+): Promise<{ ok: true; entries: number; bytes: number }> {
+	emit(`${params.archive} -> ${params.dest}`);
+	return agent.call('fs.extract', params, {
+		timeoutMs: 6 * 3600_000,
+		onEvent: (event, data) => LINE_EVENT(event, data, emit)
+	});
+}
+
+/** Job body for kind `files.compress`. */
+export async function runCompress(
+	emit: (line: string) => void,
+	params: { paths: string[]; archive: string; format: 'zip' | 'tar.gz' }
+): Promise<{ ok: true; size: number }> {
+	emit(`${params.paths.length} -> ${params.archive}`);
+	return agent.call('fs.compress', params, {
+		timeoutMs: 6 * 3600_000,
+		onEvent: (event, data) => LINE_EVENT(event, data, emit)
+	});
+}
+
+export const EXTRACT_JOB = 'files.extract';
+export const COMPRESS_JOB = 'files.compress';

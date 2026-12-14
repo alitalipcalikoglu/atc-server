@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import {
+	archiveBase,
+	archiveKind,
+	breadcrumbs,
+	filesHref,
+	formatMode,
+	joinPath,
+	normalizePath,
+	parentPath,
+	parseOctal,
+	sortEntries,
+	uploadHref
+} from './files.js';
+
+describe('file manager paths', () => {
+	it('joins, splits and normalizes', () => {
+		expect(joinPath('/', 'a')).toBe('/a');
+		expect(joinPath('/srv', 'a b')).toBe('/srv/a b');
+		expect(parentPath('/srv/a')).toBe('/srv');
+		expect(parentPath('/srv')).toBe('/');
+		expect(normalizePath('/srv//a/')).toBe('/srv/a');
+		expect(normalizePath('/')).toBe('/');
+	});
+	it('builds breadcrumbs from the root', () => {
+		expect(breadcrumbs('/srv/www')).toEqual([
+			{ name: '/', path: '/' },
+			{ name: 'srv', path: '/srv' },
+			{ name: 'www', path: '/srv/www' }
+		]);
+		expect(breadcrumbs('/')).toHaveLength(1);
+	});
+	it('leaves defaults out of listing links', () => {
+		expect(filesHref('/')).toBe('/files');
+		expect(filesHref('/srv', { hidden: false, sort: 'size', order: 'desc', page: 2 })).toBe(
+			'/files?path=%2Fsrv&hidden=0&sort=size&order=desc&page=2'
+		);
+		expect(uploadHref('/srv/a b.txt', 5, true)).toBe(
+			'/api/files/upload?path=%2Fsrv%2Fa%20b.txt&size=5&overwrite=1'
+		);
+	});
+});
+
+describe('file manager modes and archives', () => {
+	it('formats permission bits', () => {
+		expect(formatMode(0o755)).toBe('rwxr-xr-x');
+		expect(formatMode(0o644)).toBe('rw-r--r--');
+		expect(formatMode(0o4755)).toBe('rwsr-xr-x');
+		expect(formatMode(0o1777)).toBe('rwxrwxrwt');
+		expect(formatMode(0o1666)).toBe('rw-rw-rwT');
+	});
+	it('parses octal modes strictly', () => {
+		expect(parseOctal('755')).toBe(0o755);
+		expect(parseOctal('0644')).toBe(0o644);
+		expect(parseOctal('789')).toBeNull();
+		expect(parseOctal('75')).toBeNull();
+	});
+	it('recognises archives', () => {
+		expect(archiveKind('a.ZIP')).toBe('zip');
+		expect(archiveKind('a.tar.gz')).toBe('tar.gz');
+		expect(archiveKind('a.tgz')).toBe('tar.gz');
+		expect(archiveKind('a.tar')).toBe('tar');
+		expect(archiveKind('a.txt')).toBeNull();
+		expect(archiveBase('site.tar.gz')).toBe('site');
+	});
+});
+
+describe('file manager sorting', () => {
+	const e = (name: string, type: string, size: number, mtime: string) => ({
+		name,
+		type,
+		size,
+		mtime
+	});
+	const list = [
+		e('b.txt', 'file', 5, '2026-01-02'),
+		e('a.txt', 'file', 9, '2026-01-01'),
+		e('zdir', 'dir', 4096, '2026-01-03')
+	];
+	it('keeps directories first whatever the key', () => {
+		expect(sortEntries(list, 'name', 'asc').map((x) => x.name)).toEqual(['zdir', 'a.txt', 'b.txt']);
+		expect(sortEntries(list, 'name', 'desc').map((x) => x.name)).toEqual([
+			'zdir',
+			'b.txt',
+			'a.txt'
+		]);
+		expect(sortEntries(list, 'size', 'desc').map((x) => x.name)).toEqual([
+			'zdir',
+			'a.txt',
+			'b.txt'
+		]);
+		expect(sortEntries(list, 'mtime', 'asc').map((x) => x.name)).toEqual([
+			'zdir',
+			'a.txt',
+			'b.txt'
+		]);
+	});
+});

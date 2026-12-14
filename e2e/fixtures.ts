@@ -1,13 +1,17 @@
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
 import { deleteSessionRow, injectSession, useSession, type InjectedSession } from './auth';
 
+/** The browser logs every 4xx response of an XHR (e.g. the upload 409 the UI handles) as a console error. */
+const EXPECTED_4XX = /^Failed to load resource: the server responded with a status of 4\d\d/;
+
 /** Every test fails on console errors (CSP violations included) and uncaught page errors. */
 export const test = base.extend<{ page: Page }>({
 	page: async ({ page }, use) => {
 		const problems: string[] = [];
 		page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
 		page.on('console', (msg) => {
-			if (msg.type() === 'error') problems.push(`console.error: ${msg.text()}`);
+			if (msg.type() === 'error' && !EXPECTED_4XX.test(msg.text()))
+				problems.push(`console.error: ${msg.text()}`);
 		});
 		await use(page);
 		expect(problems, 'console errors and page errors').toEqual([]);
@@ -47,7 +51,8 @@ export const ownTest = test.extend<{ own: { page: Page; session: InjectedSession
 		const problems: string[] = [];
 		page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
 		page.on('console', (msg) => {
-			if (msg.type() === 'error') problems.push(`console.error: ${msg.text()}`);
+			if (msg.type() === 'error' && !EXPECTED_4XX.test(msg.text()))
+				problems.push(`console.error: ${msg.text()}`);
 		});
 		await use({ page, session });
 		await context.close();

@@ -1,10 +1,12 @@
 // TEST ONLY: a stand-in for the root agent on the E2E socket. It speaks the NDJSON protocol for the
 // terminal ops (a shell that echoes `echo` lines) so the WebSocket bridge in server/index.mjs can be
-// exercised end to end without a pty. Every other op answers unknown_op.
+// exercised end to end without a pty, and for the fs.* ops over an in-memory tree (e2e/fake-fs.ts).
+// Every other op answers unknown_op.
 import { createServer, type Server, type Socket } from 'node:net';
 import { rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DATA_DIR } from './auth';
+import { FsFail, handleFs } from './fake-fs';
 
 export const SOCKET_PATH = resolve(DATA_DIR, 'agent.sock');
 const PROMPT = 'fake$ ';
@@ -115,6 +117,14 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 				}))
 			});
 		default:
+			if (frame.op.startsWith('fs.')) {
+				try {
+					return ok(handleFs(frame.op, p, (event, data) => send({ id: frame.id, event, data })));
+				} catch (e) {
+					if (e instanceof FsFail) return fail(e.code, e.message);
+					throw e;
+				}
+			}
 			return fail('unknown_op', `unknown op ${frame.op}`);
 	}
 }

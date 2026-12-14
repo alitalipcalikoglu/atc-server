@@ -1,0 +1,434 @@
+import type { Page } from '@playwright/test';
+import { grantSudoRow, noHorizontalOverflow } from './auth';
+import { expect, ownTest } from './fixtures';
+
+// The web server's AGENT_SOCKET is served by e2e/fake-agent.ts, whose fs.* ops run over the
+// in-memory tree of e2e/fake-fs.ts. Both Playwright projects share that tree, so every test works
+// inside its own playground `/srv/e2e-<project>` and creates what it mutates under unique names.
+
+const base = (project: string) => `/srv/e2e-${project}`;
+const dirUrl = (path: string) => `/files?path=${encodeURIComponent(path)}`;
+const fileRow = (page: Page, name: string) =>
+	page.locator(`[data-testid="file-row"][data-name="${name}"]`);
+
+async function put(page: Page, path: string, body: string | Buffer, overwrite = true) {
+	const res = await page.request.put(
+		`/api/files/upload?path=${encodeURIComponent(path)}${overwrite ? '&overwrite=1' : ''}`,
+		{ data: Buffer.from(body), headers: { 'content-type': 'application/octet-stream' } }
+	);
+	expect(res.status()).toBe(200);
+}
+
+async function menu(page: Page, name: string, item: string): Promise<void> {
+	await fileRow(page, name)
+		.getByRole('button', { name: `${name} için işlemler` })
+		.click();
+	await page.getByRole('menuitem', { name: item, exact: true }).click();
+}
+
+async function expectNoOverflow(page: Page): Promise<void> {
+	const o = await noHorizontalOverflow(page);
+	expect(o.scroll, 'no horizontal scroll').toBeLessThanOrEqual(o.client);
+}
+
+ownTest('the file manager needs sudo mode first', async ({ own }) => {
+	await own.page.goto('/files');
+	await expect(own.page).toHaveURL(/\/sudo\?next=%2Ffiles$/);
+	await own.page.goto('/files/edit?path=%2Fetc%2Fhosts');
+	await expect(own.page).toHaveURL(/\/sudo\?next=/);
+});
+
+ownTest('browses folders with breadcrumb, hidden toggle and sorting', async ({ own }, testInfo) => {
+	const { page, session } = own;
+	const root = base(testInfo.project.name);
+	grantSudoRow(session.id);
+	await page.goto(dirUrl(root));
+	await expect(page.locator('h1')).toHaveText('Dosyalar');
+	await expect(page).toHaveTitle(`${root} · Dosyalar · ATC Server`);
+	await expect(page.getByTestId('file-row').first()).toHaveAttribute('data-type', 'dir');
+	await expect(fileRow(page, 'docs')).toBeVisible();
+	await expect(fileRow(page, '.secret')).toBeVisible();
+	await expect(fileRow(page, 'alpha.txt')).toContainText('1 B');
+	await expectNoOverflow(page);
+	await expect(page.locator('h1')).toHaveCount(1);
+
+	// hidden files switch off through the URL
+	await page.getByRole('switch', { name: 'Gizli dosyaları göster' }).click();
+	await expect(page).toHaveURL(/hidden=0/);
+	await expect(fileRow(page, '.secret')).toHaveCount(0);
+	await expect(fileRow(page, 'alpha.txt')).toBeVisible();
+
+	// size sorting, descending: directories stay first, then the bigger file
+	await page.goto(`${dirUrl(root)}&hidden=0&sort=size&order=desc`);
+	await expect(page.getByRole('columnheader', { name: /Boyut/ })).toHaveAttribute(
+		'aria-sort',
+		'descending'
+	);
+	await expect(page.getByTestId('file-row')).toHaveText([/docs/, /zeta\.txt/, /alpha\.txt/]);
+
+	// breadcrumb and folder links navigate
+	await page
+		.getByRole('navigation', { name: 'breadcrumb' })
+		.getByRole('link', { name: 'srv' })
+		.click();
+	await expect(page).toHaveURL(/path=%2Fsrv(&|$)/);
+	await page.getByRole('link', { name: `e2e-${testInfo.project.name}` }).click();
+	await page.getByRole('link', { name: 'docs' }).click();
+	await expect(page).toHaveURL(new RegExp(`path=${encodeURIComponent(`${root}/docs`)}`));
+	await expect(page.getByText('Bu klasör boş')).toBeVisible();
+	await expectNoOverflow(page);
+});
+
+ownTest('a missing folder shows an error and keeps the breadcrumb', async ({ own }) => {
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await page.goto(dirUrl('/srv/does-not-exist'));
+	await expect(page.getByText('Klasör açılamadı')).toBeVisible();
+	await expect(page.getByRole('link', { name: 'srv' })).toBeVisible();
+});
+
+ownTest('creates a folder', async ({ own }, testInfo) => {
+	const { page, session } = own;
+	const root = base(testInfo.project.name);
+	grantSudoRow(session.id);
+	await page.goto(dirUrl(root));
+	await page.getByRole('button', { name: 'Yeni klasör…' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Ad', { exact: true }).fill('yeni-klasor');
+	await dialog.getByRole('button', { name: 'Klasör oluştur' }).click();
+	await expect(fileRow(page, 'yeni-klasor')).toHaveAttribute('data-type', 'dir');
+	await expect(page.getByText('Klasör oluşturuldu: yeni-klasor')).toBeVisible();
+});
+
+ownTest('creates a file, edits it and handles a concurrent change', async ({ own }, testInfo) => {
+	const { page, session } = own;
+	const root = base(testInfo.project.name);
+	const path = `${root}/notlar.txt`;
+	grantSudoRow(session.id);
+	await page.goto(dirUrl(root));
+	await page.getByRole('button', { name: 'Yeni dosya…' }).click();
+	await page.getByRole('dialog').getByLabel('Ad', { exact: true }).fill('notlar.txt');
+	await page.getByRole('dialog').getByRole('button', { name: 'Dosya oluştur' }).click();
+
+	// the new file opens in the editor, its back link returns to the folder
+	await expect(page).toHaveURL(/\/files\/edit\?path=/);
+	await expect(page.locator('h1')).toHaveText('notlar.txt');
+	await expect(page).toHaveTitle('notlar.txt · Dosyalar · ATC Server');
+	const editor = page.getByTestId('editor');
+	await expect(editor).toHaveValue('');
+	await expect(page.getByRole('button', { name: 'Kaydet', exact: true })).toBeDisabled();
+	await editor.fill('birinci\nikinci\nüçüncü');
+	await expect(page.getByText('3 satır')).toBeVisible();
+	await page.getByRole('button', { name: 'Kaydet', exact: true }).click();
+	await expect(page.getByText('notlar.txt kaydedildi')).toBeVisible();
+	await expectNoOverflow(page);
+
+	// someone else changes the file; saving now reports it instead of overwriting silently
+	await put(page, path, 'başkası yazdı');
+	await editor.fill('benim sürümüm');
+	await page.getByRole('button', { name: 'Kaydet', exact: true }).click();
+	await expect(page.getByRole('alert')).toContainText('Dosya diskte değişti');
+	await page.getByRole('button', { name: 'Yine de kaydet…' }).click();
+	await expect(page.getByRole('alertdialog')).toContainText(
+		'Diskteki sürümün üzerine yazılsın mı?'
+	);
+	await page.getByRole('button', { name: 'Yine de kaydet', exact: true }).click();
+	await expect(page.getByText('notlar.txt kaydedildi').last()).toBeVisible();
+	await expect(page.getByTestId('save-conflict')).toHaveCount(0);
+
+	await page.reload();
+	await expect(page.getByTestId('editor')).toHaveValue('benim sürümüm');
+	await page.getByRole('link', { name: 'Geri' }).click();
+	await expect(page).toHaveURL(new RegExp(`path=${encodeURIComponent(root)}`));
+	await expect(fileRow(page, 'notlar.txt')).toBeVisible();
+});
+
+ownTest('binary, image and large files open without the text editor', async ({ own }, testInfo) => {
+	const { page, session } = own;
+	const root = base(testInfo.project.name);
+	grantSudoRow(session.id);
+	await put(page, `${root}/blob.bin`, Buffer.from([0, 1, 2, 3, 0]));
+	await put(page, `${root}/resim.png`, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]));
+	await put(page, `${root}/buyuk.txt`, 'x'.repeat(300 * 1024));
+	await page.goto(`/files/edit?path=${encodeURIComponent(`${root}/blob.bin`)}`);
+	await expect(page.getByText('İkili dosya')).toBeVisible();
+	await expect(page.getByTestId('editor')).toHaveCount(0);
+	await page.goto(`/files/edit?path=${encodeURIComponent(`${root}/buyuk.txt`)}`);
+	await expect(page.getByText('Dosya çok büyük')).toBeVisible();
+	await page.goto(`/files/edit?path=${encodeURIComponent(`${root}/resim.png`)}`);
+	await expect(page.getByRole('img', { name: 'resim.png önizlemesi' })).toBeVisible();
+	await expectNoOverflow(page);
+});
+
+ownTest('renames an item', async ({ own }, testInfo) => {
+	const { page, session } = own;
+	const root = base(testInfo.project.name);
+	grantSudoRow(session.id);
+	await put(page, `${root}/eski-ad.txt`, 'x');
+	await page.goto(dirUrl(root));
+	await menu(page, 'eski-ad.txt', 'Yeniden adlandır…');
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByLabel('Ad', { exact: true })).toHaveValue('eski-ad.txt');
+	await dialog.getByLabel('Ad', { exact: true }).fill('yeni-ad.txt');
+	await dialog.getByRole('button', { name: 'Yeniden adlandır', exact: true }).click();
+	await expect(fileRow(page, 'yeni-ad.txt')).toBeVisible();
+	await expect(fileRow(page, 'eski-ad.txt')).toHaveCount(0);
+
+	// a name that is taken is refused inline and the dialog stays open
+	await put(page, `${root}/dolu.txt`, 'x');
+	await page.reload();
+	await menu(page, 'yeni-ad.txt', 'Yeniden adlandır…');
+	await dialog.getByLabel('Ad', { exact: true }).fill('dolu.txt');
+	await dialog.getByRole('button', { name: 'Yeniden adlandır', exact: true }).click();
+	await expect(dialog.getByRole('alert')).toContainText('already exists');
+	await expect(dialog).toBeVisible();
+});
+
+ownTest('copies and moves an item', async ({ own }, testInfo) => {
+	const { page, session } = own;
+	const root = base(testInfo.project.name);
+	grantSudoRow(session.id);
+	await put(page, `${root}/kopya-kaynak.txt`, 'icerik');
+	await page.goto(dirUrl(root));
+	await menu(page, 'kopya-kaynak.txt', 'Kopyala…');
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByLabel('Hedef yol')).toHaveValue(`${root}/kopya-kaynak.txt-copy`);
+	await dialog.getByLabel('Hedef yol').fill(`${root}/kopya-hedef.txt`);
+	await dialog.getByRole('button', { name: 'Kopyala', exact: true }).click();
+	await expect(fileRow(page, 'kopya-hedef.txt')).toBeVisible();
+
+	await menu(page, 'kopya-hedef.txt', 'Taşı…');
+	await dialog.getByLabel('Hedef klasör').fill(`${root}/docs`);
+	await dialog.getByRole('button', { name: 'Taşı', exact: true }).click();
+	await expect(fileRow(page, 'kopya-hedef.txt')).toHaveCount(0);
+	await page.goto(dirUrl(`${root}/docs`));
+	await expect(fileRow(page, 'kopya-hedef.txt')).toBeVisible();
+});
+
+ownTest(
+	'deleting asks for a confirmation that names what disappears',
+	async ({ own }, testInfo) => {
+		const { page, session } = own;
+		const root = base(testInfo.project.name);
+		grantSudoRow(session.id);
+		await put(page, `${root}/silinecek.txt`, 'x');
+		await page.goto(dirUrl(root));
+		await page.getByRole('button', { name: 'Yeni klasör…' }).click();
+		await page.getByRole('dialog').getByLabel('Ad', { exact: true }).fill('silinecek-klasor');
+		await page.getByRole('dialog').getByRole('button', { name: 'Klasör oluştur' }).click();
+		await expect(fileRow(page, 'silinecek-klasor')).toBeVisible();
+
+		await menu(page, 'silinecek.txt', 'Sil…');
+		const dialog = page.getByRole('alertdialog');
+		await expect(dialog).toContainText('silinecek.txt silinsin mi?');
+		await expect(dialog).toContainText('Dosya kalıcı olarak silinir');
+		await dialog.getByRole('button', { name: 'Vazgeç' }).click();
+		await expect(fileRow(page, 'silinecek.txt')).toBeVisible();
+
+		await menu(page, 'silinecek.txt', 'Sil…');
+		await dialog.getByRole('button', { name: 'Sil', exact: true }).click();
+		await expect(fileRow(page, 'silinecek.txt')).toHaveCount(0);
+		await expect(page.getByText('silinecek.txt silindi')).toBeVisible();
+
+		await menu(page, 'silinecek-klasor', 'Sil…');
+		await expect(dialog).toContainText('içindeki her şey kalıcı olarak silinir');
+		await dialog.getByRole('button', { name: 'Sil', exact: true }).click();
+		await expect(fileRow(page, 'silinecek-klasor')).toHaveCount(0);
+	}
+);
+
+ownTest('uploads files with progress and asks before overwriting', async ({ own }, testInfo) => {
+	const { page, session } = own;
+	const root = base(testInfo.project.name);
+	grantSudoRow(session.id);
+	await page.goto(dirUrl(root));
+	await page.getByRole('button', { name: 'Yükle…' }).click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog).toContainText(`Dosyalar ${root} içine yüklenir.`);
+	await expectNoOverflow(page);
+	const input = dialog.locator('#files-upload-input');
+	await input.setInputFiles({
+		name: 'yuklenen.txt',
+		mimeType: 'text/plain',
+		buffer: Buffer.from('ilk sürüm')
+	});
+	const item = dialog.getByTestId('upload-item').filter({ hasText: 'yuklenen.txt' });
+	await expect(item).toContainText('Yüklendi');
+	await expect(item.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
+	await expect(fileRow(page, 'yuklenen.txt')).toContainText(`${Buffer.byteLength('ilk sürüm')} B`);
+
+	// the same name again: the server answers 409, the user decides
+	await input.setInputFiles({
+		name: 'yuklenen.txt',
+		mimeType: 'text/plain',
+		buffer: Buffer.from('ikinci sürüm!')
+	});
+	const alert = page.getByRole('alertdialog');
+	await expect(alert).toContainText('yuklenen.txt üzerine yazılsın mı?');
+	await alert.getByRole('button', { name: 'Atla' }).click();
+	await expect(dialog.getByTestId('upload-item').last()).toContainText('Atlandı');
+	await input.setInputFiles({
+		name: 'yuklenen.txt',
+		mimeType: 'text/plain',
+		buffer: Buffer.from('ikinci sürüm!')
+	});
+	await alert.getByRole('button', { name: 'Üzerine yaz' }).click();
+	await expect(dialog.getByTestId('upload-item').last()).toContainText('Yüklendi');
+	await expect(fileRow(page, 'yuklenen.txt')).toContainText(
+		`${Buffer.byteLength('ikinci sürüm!')} B`
+	);
+});
+
+ownTest('downloads a file as an attachment', async ({ own }, testInfo) => {
+	const { page, session } = own;
+	const root = base(testInfo.project.name);
+	grantSudoRow(session.id);
+	await put(page, `${root}/indir.txt`, 'indirilen icerik');
+	await page.goto(dirUrl(root));
+	const link = fileRow(page, 'indir.txt').getByRole('link', { name: 'indir.txt dosyasını indir' });
+	const href = await link.getAttribute('href');
+	expect(href).toBe(`/api/files/download?path=${encodeURIComponent(`${root}/indir.txt`)}`);
+	const res = await page.request.get(href!);
+	expect(res.status()).toBe(200);
+	expect(res.headers()['content-disposition']).toContain('attachment; filename="indir.txt"');
+	expect(res.headers()['content-type']).toBe('application/octet-stream');
+	expect(res.headers()['content-length']).toBe('16');
+	expect(await res.text()).toBe('indirilen icerik');
+	// folders offer no download
+	await expect(fileRow(page, 'docs').getByRole('link', { name: /dosyasını indir/ })).toHaveCount(0);
+});
+
+ownTest('changes permissions and owner', async ({ own }, testInfo) => {
+	const { page, session } = own;
+	const root = base(testInfo.project.name);
+	grantSudoRow(session.id);
+	await put(page, `${root}/izin.txt`, 'x');
+	await page.goto(dirUrl(root));
+	await menu(page, 'izin.txt', 'İzinler…');
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByLabel('İzin kipi')).toHaveValue('644');
+	await dialog.getByLabel('İzin kipi').fill('999');
+	await dialog.getByRole('button', { name: 'İzinleri uygula' }).click();
+	await expect(dialog.getByText('Bu değer geçersiz.')).toBeVisible();
+	await dialog.getByLabel('İzin kipi').fill('600');
+	await dialog.getByLabel('Sahip', { exact: true }).fill('www-data');
+	await dialog.getByRole('button', { name: 'İzinleri uygula' }).click();
+	await expect(page.getByText('izin.txt için izinler uygulandı')).toBeVisible();
+	await menu(page, 'izin.txt', 'İzinler…');
+	await expect(dialog.getByLabel('İzin kipi')).toHaveValue('600');
+	await expect(dialog.getByLabel('Sahip', { exact: true })).toHaveValue('www-data');
+	if (testInfo.project.name === 'desktop') {
+		await dialog.getByRole('button', { name: 'Vazgeç' }).click();
+		await expect(fileRow(page, 'izin.txt')).toContainText('rw-------');
+		await expect(fileRow(page, 'izin.txt')).toContainText('www-data:root');
+	}
+});
+
+ownTest('extracts an archive as a job and shows its log', async ({ own }, testInfo) => {
+	const { page, session } = own;
+	const root = base(testInfo.project.name);
+	grantSudoRow(session.id);
+	await put(page, `${root}/site.zip`, 'zip-bytes');
+	await put(page, `${root}/duz.txt`, 'x');
+	await page.goto(dirUrl(root));
+	// only archives offer the action
+	await fileRow(page, 'duz.txt').getByRole('button', { name: 'duz.txt için işlemler' }).click();
+	await expect(page.getByRole('menuitem', { name: 'Çıkart…' })).toHaveCount(0);
+	await page.keyboard.press('Escape');
+
+	await menu(page, 'site.zip', 'Çıkart…');
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByLabel('Hedef klasör')).toHaveValue(`${root}/site`);
+	await dialog.getByRole('button', { name: 'Çıkart', exact: true }).click();
+	const job = page.getByTestId('job-dialog');
+	await expect(job).toContainText('Arşiv çıkartılıyor');
+	await expect(job.getByTestId('log-view')).toContainText('fake: extracted 1 entry');
+	await expect(job).toContainText('Tamamlandı');
+	await expectNoOverflow(page);
+	await job.getByRole('button', { name: 'Kapat', exact: true }).first().click();
+	await page.goto(dirUrl(`${root}/site`));
+	await expect(fileRow(page, 'extracted.txt')).toBeVisible();
+});
+
+ownTest('compresses the ticked items as a job', async ({ own }, testInfo) => {
+	const { page, session } = own;
+	const root = base(testInfo.project.name);
+	grantSudoRow(session.id);
+	await put(page, `${root}/paketlenecek.txt`, 'x');
+	await page.goto(dirUrl(root));
+
+	// nothing ticked yet: the dialog says so and offers no submit that works
+	await page.getByRole('button', { name: 'Diğer işlemler' }).click();
+	await page.getByRole('menuitem', { name: 'Sıkıştır…' }).click();
+	await expect(page.getByRole('dialog')).toContainText(
+		'Önce listeden sıkıştırılacak öğeleri işaretleyin.'
+	);
+	await expect(
+		page.getByRole('dialog').getByRole('button', { name: 'Sıkıştır', exact: true })
+	).toBeDisabled();
+	await page.keyboard.press('Escape');
+
+	await page.getByRole('checkbox', { name: 'paketlenecek.txt öğesini seç' }).click();
+	await page.getByRole('button', { name: 'Diğer işlemler' }).click();
+	await page.getByRole('menuitem', { name: 'Sıkıştır…' }).click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByLabel('Arşiv adı')).toHaveValue('paketlenecek');
+	await dialog.getByRole('radio', { name: 'tar.gz' }).click();
+	await dialog.getByRole('button', { name: 'Sıkıştır', exact: true }).click();
+	const job = page.getByTestId('job-dialog');
+	await expect(job.getByTestId('log-view')).toContainText(
+		`fake: wrote ${root}/paketlenecek.tar.gz`
+	);
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat', exact: true }).first().click();
+	await expect(fileRow(page, 'paketlenecek.tar.gz')).toBeVisible();
+});
+
+ownTest('searches by name under the current folder', async ({ own }, testInfo) => {
+	const { page, session } = own;
+	const root = base(testInfo.project.name);
+	grantSudoRow(session.id);
+	await put(page, `${root}/docs/ozel-arama-hedefi.txt`, 'x');
+	await page.goto(dirUrl(root));
+	await page.getByRole('button', { name: 'Diğer işlemler' }).click();
+	await page.getByRole('menuitem', { name: 'Ara…' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Aranacak ad').fill('ozel-arama');
+	await dialog.getByRole('button', { name: 'Ara', exact: true }).click();
+	await expect(dialog.getByTestId('search-results')).toContainText('1 sonuç');
+	await expectNoOverflow(page);
+	await dialog.getByRole('link', { name: `${root}/docs/ozel-arama-hedefi.txt` }).click();
+	await expect(page).toHaveURL(/\/files\/edit\?path=/);
+	await expect(page.locator('h1')).toHaveText('ozel-arama-hedefi.txt');
+
+	await page.goBack();
+	await page.getByRole('button', { name: 'Diğer işlemler' }).click();
+	await page.getByRole('menuitem', { name: 'Ara…' }).click();
+	await page.getByRole('dialog').getByLabel('Aranacak ad').fill('yok-boyle-bir-sey');
+	await page.getByRole('dialog').getByRole('button', { name: 'Ara', exact: true }).click();
+	await expect(page.getByRole('dialog')).toContainText('Eşleşen öğe yok.');
+});
+
+ownTest('the layout holds at the project width', async ({ own }, testInfo) => {
+	const { page, session } = own;
+	const root = base(testInfo.project.name);
+	grantSudoRow(session.id);
+	await page.goto(dirUrl(root));
+	await expect(page.locator('h1')).toHaveCount(1);
+	await expectNoOverflow(page);
+	if (testInfo.project.name === 'phone') {
+		// owner and mode columns are for wide screens only; the toolbar stays within two lines
+		await expect(page.getByRole('columnheader', { name: 'Sahip' })).toBeHidden();
+		await expect(page.getByRole('columnheader', { name: 'İzinler' })).toBeHidden();
+		const toolbar = await page.getByRole('button', { name: 'Yükle…' }).boundingBox();
+		const more = await page.getByRole('button', { name: 'Diğer işlemler' }).boundingBox();
+		expect(more!.y + more!.height - toolbar!.y).toBeLessThan(2 * 44 + 16);
+		const heights = await page
+			.getByRole('button', { name: /için işlemler$/ })
+			.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+		expect(Math.min(...heights)).toBeGreaterThanOrEqual(36);
+	} else {
+		await expect(page.getByRole('columnheader', { name: 'Sahip' })).toBeVisible();
+		await expect(page.getByRole('columnheader', { name: 'İzinler' })).toBeVisible();
+	}
+});

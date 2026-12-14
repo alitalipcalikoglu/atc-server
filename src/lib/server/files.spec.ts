@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { contentDisposition, mimeFor, uploadQuery } from './files.js';
+import { describe, expect, it, vi } from 'vitest';
+
+const call = vi.hoisted(() => vi.fn());
+vi.mock('#lib/server/agent/client.js', () => ({ agent: { call } }));
+
+import { contentDisposition, mimeFor, runCompress, runExtract, uploadQuery } from './files.js';
 
 describe('file helpers', () => {
 	it('builds a content-disposition with an ascii fallback and utf-8 name', () => {
@@ -18,5 +22,29 @@ describe('file helpers', () => {
 			overwrite: true
 		});
 		expect(uploadQuery.safeParse({ path: 'relative' }).success).toBe(false);
+	});
+});
+
+describe('archive jobs', () => {
+	it('forwards agent log lines and progress as job output', async () => {
+		call.mockImplementationOnce(
+			(_op: string, _p: unknown, o: { onEvent: (e: string, d: unknown) => void }) => {
+				o.onEvent('log', { line: 'reading' });
+				o.onEvent('progress', { entries: 2, total: 5 });
+				o.onEvent('log', { line: 42 });
+				return Promise.resolve({ ok: true, entries: 5, bytes: 9 });
+			}
+		);
+		const lines: string[] = [];
+		const params = { archive: '/a.zip', dest: '/a', stripTop: false };
+		await expect(runExtract((l) => lines.push(l), params)).resolves.toMatchObject({ entries: 5 });
+		expect(lines).toEqual(['/a.zip -> /a', 'reading', '2 / 5']);
+		expect(call).toHaveBeenCalledWith('fs.extract', params, expect.any(Object));
+	});
+	it('lets a failing compress reject so the job ends failed', async () => {
+		call.mockRejectedValueOnce(new Error('disk full'));
+		await expect(
+			runCompress(() => undefined, { paths: ['/a'], archive: '/a.zip', format: 'zip' })
+		).rejects.toThrow('disk full');
 	});
 });
