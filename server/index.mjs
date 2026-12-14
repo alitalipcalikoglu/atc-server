@@ -1,0 +1,131 @@
+// Production entry: SvelteKit's adapter-node handler plus a WebSocket endpoint for the root terminal.
+// SvelteKit has no WebSocket support, so the upgrade is handled here; auth is delegated to the app
+// (GET /api/terminal/auth with the browser's cookies) so session logic lives in one place.
+import http from 'node:http';
+import { WebSocketServer } from 'ws';
+import { handler } from '../build/handler.js';
+import { connectAgent } from './agent.mjs';
+
+const HOST = process.env.HOST ?? '127.0.0.1';
+const PORT = Number(process.env.PORT ?? 3900);
+const AGENT_SOCKET = process.env.AGENT_SOCKET ?? '/run/atc-server/agent.sock';
+const ORIGIN = process.env.ORIGIN;
+const SHUTDOWN_MS = Number(process.env.SHUTDOWN_TIMEOUT ?? 10) * 1000;
+
+const server = http.createServer(handler);
+const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
+
+function originAllowed(req) {
+	const origin = req.headers.origin;
+	if (!origin) return false;
+	if (ORIGIN) return origin === ORIGIN;
+	const proto = req.headers['x-forwarded-proto'] ?? 'http';
+	const host = req.headers['x-forwarded-host'] ?? req.headers.host;
+	return origin === `${proto}://${host}`;
+}
+
+async function authorize(req) {
+	const res = await fetch(`http://127.0.0.1:${PORT}/api/terminal/auth`, {
+		headers: {
+			cookie: req.headers.cookie ?? '',
+			'x-forwarded-for': req.socket.remoteAddress ?? ''
+		},
+		signal: AbortSignal.timeout(5000)
+	});
+	if (!res.ok) return null;
+	return res.json();
+}
+
+server.on('upgrade', (req, socket, head) => {
+	const url = new URL(req.url ?? '/', 'http://localhost');
+	if (url.pathname !== '/ws/terminal') return socket.destroy();
+	if (!originAllowed(req)) {
+		socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+		return socket.destroy();
+	}
+	authorize(req)
+		.then((auth) => {
+			if (!auth) {
+				socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+				return socket.destroy();
+			}
+			wss.handleUpgrade(req, socket, head, (ws) =>
+				bridge(ws, auth, url.searchParams.get('session'))
+			);
+		})
+		.catch(() => socket.destroy());
+});
+
+/** Browser ↔ agent bridge. Messages are JSON; terminal bytes travel base64 in `d`. */
+function bridge(ws, auth, resumeId) {
+	const agent = connectAgent(AGENT_SOCKET);
+	let sessionId = resumeId;
+	const send = (o) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(o));
+	const fail = (m) => {
+		send({ t: 'err', m });
+		ws.close(1011, m.slice(0, 120));
+	};
+	const attach = async () => {
+		send({ t: 'opened', id: sessionId });
+		const { exitCode } = await agent.call('terminal.attach', { id: sessionId }, (ev, data) => {
+			if (ev === 'log') send({ t: 'out', d: data.data });
+		});
+		send({ t: 'exit', code: exitCode });
+		ws.close(1000, 'exit');
+	};
+	agent.ready
+		.then(async () => {
+			if (sessionId) {
+				await attach().catch((e) => {
+					if (e.code === 'not_found') {
+						sessionId = null;
+						send({ t: 'gone' });
+					} else fail(e.message);
+				});
+			}
+		})
+		.catch((e) => fail(`agent unavailable: ${e.message}`));
+	ws.on('message', (raw) => {
+		let m;
+		try {
+			m = JSON.parse(raw.toString());
+		} catch {
+			return;
+		}
+		(async () => {
+			if (m.t === 'open' && !sessionId) {
+				const r = await agent.call('terminal.open', {
+					cols: m.cols,
+					rows: m.rows,
+					...(m.cwd ? { cwd: m.cwd } : {})
+				});
+				sessionId = r.id;
+				void attach().catch((e) => fail(e.message));
+			} else if (m.t === 'in' && sessionId)
+				await agent.call('terminal.input', { id: sessionId, data: m.d });
+			else if (m.t === 'resize' && sessionId)
+				await agent.call('terminal.resize', { id: sessionId, cols: m.cols, rows: m.rows });
+			else if (m.t === 'close' && sessionId) await agent.call('terminal.close', { id: sessionId });
+		})().catch((e) => fail(e.message));
+	});
+	ws.on('close', () => agent.close());
+	ws.on('error', () => agent.close());
+	void auth;
+}
+
+server.listen(PORT, HOST, () => console.log(`Listening on http://${HOST}:${PORT}`));
+
+let stopping = false;
+function shutdown(signal) {
+	if (stopping) return;
+	stopping = true;
+	console.log(`${signal}: shutting down`);
+	for (const ws of wss.clients) ws.close(1001, 'server restart');
+	server.close(() => process.exit(0));
+	setTimeout(() => {
+		server.closeAllConnections();
+		process.exit(0);
+	}, SHUTDOWN_MS).unref();
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
