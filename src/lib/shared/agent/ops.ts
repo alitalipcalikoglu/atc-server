@@ -426,7 +426,44 @@ export const ops = {
 			})
 			.strict(),
 		result: z.object({ matches: z.array(z.string()), truncated: z.boolean() })
-	}
+	},
+	// ---- caddy (admin API on the root-only unix socket) ----------------------------------------
+	'caddy.status': {
+		params: z.object({}).strict(),
+		result: z.object({
+			running: z.boolean(),
+			version: z.string().nullable(),
+			configLoaded: z.boolean()
+		})
+	},
+	'caddy.config.get': { params: z.object({}).strict(), result: z.object({ config: z.unknown() }) },
+	'caddy.config.load': {
+		// Whole-config replace: atomic in Caddy, old config kept on error. Also written to /etc/caddy/atc.json.
+		params: z.object({ config: z.record(z.string(), z.unknown()) }).strict(),
+		result: z.object({ ok: z.literal(true), warnings: z.array(z.string()) })
+	},
+	'caddy.upstreams': {
+		params: z.object({}).strict(),
+		result: z.object({
+			upstreams: z.array(z.object({ address: z.string(), numRequests: nonNeg, fails: nonNeg }))
+		})
+	},
+	'caddy.certs': {
+		params: z.object({}).strict(),
+		result: z.object({
+			certs: z.array(
+				z.object({
+					domain: z.string(),
+					issuer: z.string(),
+					sans: z.array(z.string()),
+					notBefore: z.string(),
+					notAfter: z.string(),
+					path: z.string()
+				})
+			)
+		})
+	},
+	'caddy.reload': { params: z.object({}).strict(), result: z.object({ ok: z.literal(true) }) }
 } as const;
 
 export type OpName = keyof typeof ops;
