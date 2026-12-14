@@ -714,6 +714,11 @@ defineOp('docker.volumes', async () => {
 	};
 });
 
+defineOp('docker.volume.remove', async ({ name }) => {
+	await api('DELETE', `/volumes/${encodeURIComponent(name)}`, undefined, 120_000);
+	return { ok: true as const };
+});
+
 defineOp('docker.prune', async ({ what }) => {
 	const paths = {
 		containers: '/containers/prune',

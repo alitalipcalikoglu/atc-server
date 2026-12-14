@@ -185,3 +185,43 @@ export const deploy = sqliteTable(
 	},
 	(t) => [index('deploy_target_idx').on(t.targetKind, t.targetId, t.startedAt)]
 );
+
+/** Panel-managed database containers (phase 9). Credentials are encrypted with APP_KEY. */
+export const database = sqliteTable('database', {
+	id: text('id').primaryKey(),
+	name: text('name').notNull(),
+	engine: text('engine', { enum: ['postgres', 'mariadb', 'redis', 'valkey'] }).notNull(),
+	/** Pinned image, e.g. postgres:18. */
+	image: text('image').notNull(),
+	containerName: text('container_name').notNull().unique(),
+	volume: text('volume').notNull(),
+	/** Loopback host port for host (pm2) apps; null = reachable only on the docker network. */
+	port: integer('port').unique(),
+	/** Initial database / user (postgres, mariadb); null for key-value engines. */
+	dbName: text('db_name'),
+	dbUser: text('db_user'),
+	/** Encrypted password of dbUser (or the root/requirepass secret for engines without users). */
+	passwordEnc: text('password_enc').notNull(),
+	/** Encrypted root password (mariadb) when it differs from the user password. */
+	rootPasswordEnc: text('root_password_enc'),
+	createdAt: text('created_at').notNull(),
+	updatedAt: text('updated_at').notNull()
+});
+
+/** Dumps taken from a managed database, stored under DATA_DIR/dumps/<database id>/. */
+export const dbDump = sqliteTable(
+	'db_dump',
+	{
+		id: integer('id').primaryKey({ autoIncrement: true }),
+		databaseId: text('database_id')
+			.notNull()
+			.references(() => database.id, { onDelete: 'cascade' }),
+		path: text('path').notNull(),
+		size: integer('size').notNull().default(0),
+		status: text('status', { enum: ['running', 'ok', 'failed'] }).notNull(),
+		error: text('error'),
+		createdAt: text('created_at').notNull(),
+		finishedAt: text('finished_at')
+	},
+	(t) => [index('db_dump_database_idx').on(t.databaseId, t.id)]
+);

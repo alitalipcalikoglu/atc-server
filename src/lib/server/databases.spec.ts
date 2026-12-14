@@ -1,0 +1,125 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createDb, runMigrations } from './db/index.js';
+import {
+	allocateDbPort,
+	connectionInfo,
+	containerSpec,
+	createDatabase,
+	databaseInput,
+	dumpCommand,
+	dumpDatabase,
+	listDumps,
+	provisionDatabase,
+	restoreCommand,
+	secretsOf
+} from './databases.js';
+import { getJob, resetJobs } from './jobs.js';
+
+const settle = () => new Promise((r) => setTimeout(r, 10));
+
+describe('managed databases', () => {
+	afterEach(() => {
+		resetJobs();
+		delete process.env.ATC_E2E_FAKE_STATS;
+	});
+
+	it('creates rows with generated credentials, slugs and loopback ports', () => {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		const pg = createDatabase(databaseInput.parse({ name: 'Shop DB', engine: 'postgres' }), db);
+		expect(pg).toMatchObject({
+			id: 'shop-db',
+			containerName: 'atc-db-shop-db',
+			volume: 'atc-db-shop-db-data',
+			port: 5000,
+			dbName: 'shop_db',
+			dbUser: 'shop_db',
+			image: 'postgres:18'
+		});
+		const s = secretsOf(pg);
+		expect(s.password.length).toBeGreaterThan(20);
+		expect(s.rootPassword).toBeNull();
+		const kv = createDatabase(
+			databaseInput.parse({ name: 'Cache', engine: 'valkey', expose: false }),
+			db
+		);
+		expect(kv).toMatchObject({ port: null, dbName: null, dbUser: null, image: 'valkey/valkey:9' });
+		const again = createDatabase(databaseInput.parse({ name: 'Shop DB', engine: 'mariadb' }), db);
+		expect(again.id).toBe('shop-db-2');
+		expect(again.port).toBe(5001);
+		expect(secretsOf(again).rootPassword).not.toBeNull();
+		expect(allocateDbPort([5000, 5001], { min: 5000, max: 5002 })).toBe(5002);
+		expect(() => allocateDbPort([5000], { min: 5000, max: 5000 })).toThrow();
+	});
+
+	it('builds image env, dump and restore commands per engine', () => {
+		const secrets = { password: 'pw', rootPassword: 'root' };
+		expect(
+			containerSpec({ engine: 'postgres', dbName: 'shop', dbUser: 'shop' }, secrets).env
+		).toMatchObject({ POSTGRES_PASSWORD: 'pw', POSTGRES_USER: 'shop', POSTGRES_DB: 'shop' });
+		expect(
+			containerSpec({ engine: 'mariadb', dbName: 'shop', dbUser: 'shop' }, secrets).env
+				.MARIADB_ROOT_PASSWORD
+		).toBe('root');
+		const redis = containerSpec({ engine: 'redis', dbName: null, dbUser: null }, secrets);
+		expect(redis.cmd).toEqual(['redis-server', '--requirepass', 'pw', '--appendonly', 'yes']);
+		expect(dumpCommand({ engine: 'postgres', dbName: 'shop', dbUser: 'shop' }, secrets)).toEqual({
+			cmd: ['pg_dump', '-U', 'shop', '-d', 'shop', '-Fc'],
+			env: ['PGPASSWORD=pw'],
+			ext: 'dump'
+		});
+		expect(dumpCommand({ engine: 'mariadb', dbName: 'shop', dbUser: 'shop' }, secrets).env).toEqual(
+			['MYSQL_PWD=root']
+		);
+		expect(restoreCommand({ engine: 'valkey', dbName: null, dbUser: null }, secrets)).toBeNull();
+		expect(
+			restoreCommand({ engine: 'postgres', dbName: 'shop', dbUser: 'shop' }, secrets)?.cmd[0]
+		).toBe('pg_restore');
+	});
+
+	it('describes connections for docker and host apps', () => {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		const pg = createDatabase(databaseInput.parse({ name: 'Shop', engine: 'postgres' }), db);
+		const info = connectionInfo(pg, { password: 'p@ss' });
+		expect(info.urlDocker).toBe('postgresql://shop:p%40ss@atc-db-shop:5432/shop');
+		expect(info.urlHost).toBe('postgresql://shop:p%40ss@127.0.0.1:5000/shop');
+		const kv = createDatabase(
+			databaseInput.parse({ name: 'Cache', engine: 'redis', expose: false }),
+			db
+		);
+		expect(connectionInfo(kv, { password: 'x' })).toMatchObject({
+			urlDocker: 'redis://:x@atc-db-cache:6379',
+			urlHost: null
+		});
+	});
+
+	it('provisions through the agent and records dumps', async () => {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		const row = createDatabase(databaseInput.parse({ name: 'Shop', engine: 'postgres' }), db);
+		const calls: string[] = [];
+		const agent = {
+			call: vi.fn((op: string) => {
+				calls.push(op);
+				if (op === 'docker.container.create') return Promise.resolve({ ok: true, id: 'abc' });
+				if (op === 'docker.exec') return Promise.resolve({ ok: true, exitCode: 0, bytes: 777 });
+				return Promise.resolve({ ok: true });
+			})
+		} as never;
+		const job = provisionDatabase(row, { agent });
+		await settle();
+		expect(getJob(job.id)?.status).toBe('ok');
+		expect(calls).toEqual([
+			'docker.network.ensure',
+			'docker.image.pull',
+			'docker.container.create'
+		]);
+		const dump = dumpDatabase(row, { db, agent, now: () => new Date('2026-12-14T18:00:00Z') });
+		await settle();
+		expect(getJob(dump.id)?.status).toBe('ok');
+		const rows = listDumps(row.id, 10, db);
+		expect(rows[0]).toMatchObject({ status: 'ok', size: 777 });
+		expect(rows[0].path).toMatch(/\/dumps\/shop\/20261214T180000Z\.dump$/);
+	});
+});

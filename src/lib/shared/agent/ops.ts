@@ -608,6 +608,10 @@ export const ops = {
 			)
 		})
 	},
+	'docker.volume.remove': {
+		params: z.object({ name: dockerName }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
 	'docker.prune': {
 		params: z
 			.object({ what: z.enum(['containers', 'images', 'volumes', 'buildCache', 'networks']) })
