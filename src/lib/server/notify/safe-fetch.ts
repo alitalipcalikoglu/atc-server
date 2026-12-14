@@ -119,16 +119,35 @@ export async function checkTarget(
 	return { url: u, addresses };
 }
 
+type LookupCallback = (
+	err: NodeJS.ErrnoException | null,
+	address: string | { address: string; family: number }[],
+	family?: number
+) => void;
+
+/**
+ * A `dns.lookup` replacement that only ever answers with the checked addresses, in rotation. undici
+ * asks with `{ all: true }` and expects the array form; the legacy `(address, family)` form is kept
+ * for callers that do not.
+ */
+export function pinnedLookup(
+	addresses: string[]
+): (host: string, opts: { all?: boolean } | number | undefined, cb: LookupCallback) => void {
+	let i = 0;
+	return (_host, opts, cb) => {
+		const address = addresses[i++ % addresses.length];
+		const family = isIP(address);
+		if (typeof opts === 'object' && opts?.all) cb(null, [{ address, family }]);
+		else cb(null, address, family);
+	};
+}
+
 /** An undici agent pinned to the addresses that passed the check. */
 export function pinnedDispatcher(addresses: string[], timeoutMs: number): Dispatcher {
-	let i = 0;
 	return new Agent({
 		connect: {
 			timeout: timeoutMs,
-			lookup: (_host, _opts, cb) => {
-				const address = addresses[i++ % addresses.length];
-				cb(null, address, isIP(address));
-			}
+			lookup: pinnedLookup(addresses) as never
 		},
 		connectTimeout: timeoutMs,
 		headersTimeout: timeoutMs,
@@ -181,6 +200,12 @@ export async function safeFetch(
 		if (res.status >= 300 && res.status < 400)
 			throw new UnsafeTargetError(`redirect to ${res.headers.get('location') ?? '?'} refused`);
 		return { status: res.status, headers: res.headers as unknown as Headers, text };
+	} catch (e) {
+		// undici hides the socket error behind "fetch failed"; surface it so channel errors are useful.
+		const cause = e instanceof Error && e.cause instanceof Error ? e.cause.message : null;
+		if (cause && e instanceof Error && e.message === 'fetch failed')
+			throw new Error(`fetch failed: ${cause}`, { cause: e });
+		throw e;
 	} finally {
 		await dispatcher.close().catch(() => undefined);
 	}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkTarget, isPublicAddress, UnsafeTargetError } from './safe-fetch.js';
+import { checkTarget, isPublicAddress, pinnedLookup, UnsafeTargetError } from './safe-fetch.js';
 import { escapeHtml, mailHtml, plainText, subject, telegramHtml, truncate } from './render.js';
 import { sign, webhookBody } from './channels/webhook.js';
 import { channelConfigs } from './channels/types.js';
@@ -106,5 +106,16 @@ describe('rendering', () => {
 				to: 'me@example.com'
 			}).success
 		).toBe(true);
+	});
+});
+
+describe('pinnedLookup', () => {
+	it('answers undici (all: true) with the array form and legacy callers with address + family', () => {
+		const lookup = pinnedLookup(['159.203.148.75', '2606:4700::1']);
+		const seen: unknown[][] = [];
+		lookup('ntfy.sh', { all: true }, (...a) => seen.push(a));
+		lookup('ntfy.sh', undefined, (...a) => seen.push(a));
+		expect(seen[0]).toEqual([null, [{ address: '159.203.148.75', family: 4 }]]);
+		expect(seen[1]).toEqual([null, '2606:4700::1', 6]);
 	});
 });
