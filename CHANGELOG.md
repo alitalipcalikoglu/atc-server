@@ -8,6 +8,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Doğrulama kodu yalnızca girişte bir kez sorulur; hassas işlemler için 10 dakikalık "yeniden doğrulama" adımı ve uyarı kutusu kaldırıldı.
 
 ### Düzeltmeler
+- Bir iletişim penceresi açılınca arkadaki sayfa yatayda kayıp daralmıyor.
 - Sayfa içeriği artık ekran genişliğini kullanır; önceki sabit genişlik sınırı (1152 px) kaldırıldı, geniş ekranlarda sağ taraf boş kalmaz.
 - Docker, uygulama ve veritabanı sayfalarında sekmelerin altında çıkan kaydırma çubuğu kaldırıldı; tüm sayfalar ortak sekme çubuğunu kullanır.
 - Sayfanın dikey kaydırma çubuğu her zaman yerinde durur, ince ve tema renklerine uyumludur (açık/koyu).

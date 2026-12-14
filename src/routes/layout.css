@@ -167,9 +167,12 @@
 	--normal-border: var(--color-border);
 }
 
-/* Scrollbars: the page always keeps its vertical gutter; every scrollbar is thin and themed. */
+/* Scrollbars: the page always keeps its vertical gutter; every scrollbar is thin and themed.
+   `scrollbar-gutter: stable` also tells the dialog scroll lock that no padding compensation is
+   needed, so the page does not shift sideways while a modal is open. */
 html {
 	overflow-y: scroll;
+	scrollbar-gutter: stable;
 }
 
 @supports selector(::-webkit-scrollbar) {
