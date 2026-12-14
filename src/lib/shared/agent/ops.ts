@@ -63,6 +63,37 @@ export const dockerContainer = z.object({
 	composeProject: z.string().nullable()
 });
 export type DockerContainer = z.infer<typeof dockerContainer>;
+export const ipAddress = z.string().regex(/^[0-9a-fA-F.:]{3,45}(\/\d{1,3})?$/);
+export const firewallRule = z.object({
+	num: nonNeg,
+	to: z.string(),
+	action: z.string(),
+	direction: z.string(),
+	from: z.string(),
+	v6: z.boolean(),
+	comment: z.string().nullable()
+});
+export type FirewallRule = z.infer<typeof firewallRule>;
+export const sshConfig = z.object({
+	port: nonNeg,
+	permitRootLogin: z.string(),
+	passwordAuthentication: z.boolean(),
+	pubkeyAuthentication: z.boolean(),
+	/** Users with sudo rights that have at least one authorized key (lockout guard input). */
+	sudoUsersWithKeys: z.array(z.string())
+});
+export type SshConfig = z.infer<typeof sshConfig>;
+export const sshKey = z.object({
+	type: z.string(),
+	fingerprint: z.string(),
+	bits: nonNeg,
+	comment: z.string()
+});
+export const fail2banConfig = z.object({
+	maxretry: z.number().int().min(1).max(100),
+	findtime: z.string().regex(/^\d+[smhd]?$/),
+	bantime: z.string().regex(/^-?\d+[smhdw]?$/)
+});
 export const pm2Name = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/);
 export const pm2Process = z.object({
 	name: z.string(),
@@ -892,6 +923,117 @@ export const ops = {
 	},
 	'users.delete': {
 		params: z.object({ name: unixName, removeHome: z.boolean().default(false) }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'users.setPassword': {
+		params: z.object({ name: unixName, password: z.string().min(8).max(256) }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'users.setSudo': {
+		params: z.object({ name: unixName, sudo: z.boolean() }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'users.groups': {
+		params: z.object({ name: unixName }).strict(),
+		result: z.object({ groups: z.array(z.string()), sudo: z.boolean() })
+	},
+	// ---- firewall (ufw), ssh, fail2ban -------------------------------------------------------
+	'firewall.status': {
+		params: z.object({}).strict(),
+		result: z.object({
+			installed: z.boolean(),
+			active: z.boolean(),
+			defaultIncoming: z.string().nullable(),
+			defaultOutgoing: z.string().nullable(),
+			rules: z.array(firewallRule),
+			sshPort: nonNeg
+		})
+	},
+	'firewall.set': {
+		// enable adds an allow for the live sshd port first (lockout guard).
+		params: z.object({ active: z.boolean() }).strict(),
+		result: z.object({ ok: z.literal(true), active: z.boolean() })
+	},
+	'firewall.rule.add': {
+		params: z
+			.object({
+				action: z.enum(['allow', 'deny', 'limit']),
+				port: z.string().regex(/^\d{1,5}(:\d{1,5})?(,\d{1,5}(:\d{1,5})?){0,14}$/),
+				proto: z.enum(['tcp', 'udp', 'any']).default('tcp'),
+				from: z.string().max(64).optional(),
+				comment: z.string().max(60).optional()
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'firewall.rule.delete': {
+		// Deletes by rule spec (both address families), read back from `status numbered`.
+		params: z.object({ num: z.number().int().min(1).max(10_000) }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'ssh.config': {
+		params: z.object({}).strict(),
+		result: sshConfig
+	},
+	'ssh.config.set': {
+		// Writes /etc/ssh/sshd_config.d/10-atc.conf, validates with sshd -t, reloads. Refuses to turn
+		// password login off while no sudo-capable user has an authorized key.
+		params: z
+			.object({
+				port: z.number().int().min(1).max(65535).optional(),
+				permitRootLogin: z.enum(['yes', 'prohibit-password', 'no']).optional(),
+				passwordAuthentication: z.boolean().optional()
+			})
+			.strict(),
+		result: sshConfig
+	},
+	'ssh.keys.list': {
+		params: z.object({ user: unixName }).strict(),
+		result: z.object({ keys: z.array(sshKey) })
+	},
+	'ssh.keys.add': {
+		params: z.object({ user: unixName, key: z.string().min(20).max(16_384) }).strict(),
+		result: z.object({ ok: z.literal(true), key: sshKey })
+	},
+	'ssh.keys.remove': {
+		params: z.object({ user: unixName, fingerprint: z.string().min(10).max(200) }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'fail2ban.status': {
+		params: z.object({}).strict(),
+		result: z.object({
+			installed: z.boolean(),
+			active: z.boolean(),
+			config: fail2banConfig.nullable(),
+			jails: z.array(
+				z.object({
+					name: z.string(),
+					currentlyFailed: nonNeg,
+					totalFailed: nonNeg,
+					currentlyBanned: nonNeg,
+					totalBanned: nonNeg,
+					bannedIps: z.array(z.string())
+				})
+			)
+		})
+	},
+	'fail2ban.install': {
+		// Job: apt install + /etc/fail2ban/jail.d/atc.local for sshd on the live port; streams `log`.
+		params: z.object({}).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'fail2ban.config.set': {
+		params: fail2banConfig.strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'fail2ban.ban': {
+		params: z
+			.object({
+				jail: z.string().regex(/^[a-z0-9_-]{1,40}$/),
+				ip: ipAddress,
+				unban: z.boolean().default(false)
+			})
+			.strict(),
 		result: z.object({ ok: z.literal(true) })
 	},
 	// ---- node runtimes for hosted apps (/opt/atc-server/runtimes) ------------------------------
