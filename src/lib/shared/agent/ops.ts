@@ -455,6 +455,31 @@ export const ops = {
 			.strict(),
 		result: z.object({ matches: z.array(z.string()), truncated: z.boolean() })
 	},
+	// ---- panel (its own env file; the panel cannot write /etc/atc-server itself) ----------------
+	'panel.config.get': {
+		params: z.object({}).strict(),
+		result: z.object({ origin: z.string(), domain: z.string().nullable(), tls: z.boolean() })
+	},
+	'panel.config.set': {
+		// Rewrites ORIGIN/DOMAIN/SESSION_SECURE in panel.env (atomic, other keys kept).
+		params: z
+			.object({
+				domain: z
+					.string()
+					.regex(/^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/)
+					.nullable(),
+				tls: z.boolean(),
+				/** Host used in ORIGIN when there is no domain (the primary IP). */
+				fallbackHost: z.string().min(1).max(253).optional()
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), origin: z.string() })
+	},
+	'panel.restart': {
+		// Restarts atc-panel.service after `delayMs` so the caller's response gets out first.
+		params: z.object({ delayMs: z.number().int().min(0).max(60_000).default(1500) }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
 	// ---- caddy (admin API on the root-only unix socket) ----------------------------------------
 	'caddy.status': {
 		params: z.object({}).strict(),

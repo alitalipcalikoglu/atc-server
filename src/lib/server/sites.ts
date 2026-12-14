@@ -246,17 +246,23 @@ export function toCaddySites(
 	return out;
 }
 
-export function buildCaddyConfig(db: Db = getDb()): Record<string, unknown> {
+export function buildCaddyConfig(
+	db: Db = getDb(),
+	panel: PanelSite = panelSite()
+): Record<string, unknown> {
 	const apps = db.select({ id: app.id, port: app.port }).from(app).all();
-	return generateCaddyConfig(panelSite(), toCaddySites(listSites(db), apps));
+	return generateCaddyConfig(panel, toCaddySites(listSites(db), apps));
 }
 
 /** Last config handed to the agent (inspectable by tests; the E2E seam skips the agent). */
 export let lastAppliedCaddyConfig: Record<string, unknown> | null = null;
 
 /** Regenerates and loads the whole Caddy config; throws the agent's message when Caddy rejects it. */
-export async function applyCaddy(db: Db = getDb()): Promise<string[]> {
-	const cfg = buildCaddyConfig(db);
+export async function applyCaddy(
+	db: Db = getDb(),
+	panel: PanelSite = panelSite()
+): Promise<string[]> {
+	const cfg = buildCaddyConfig(db, panel);
 	lastAppliedCaddyConfig = cfg;
 	if (process.env.ATC_E2E_FAKE_STATS === '1') return [];
 	const r = await agent.call('caddy.config.load', { config: cfg }, { timeoutMs: 60_000 });
