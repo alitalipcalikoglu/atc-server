@@ -33,7 +33,7 @@ Tarayıcı ──HTTPS──▶ Caddy ──▶ Panel (SvelteKit, kullanıcı: a
 
 | # | Faz | Çıktı |
 |---|---|---|
-| 0 | Araştırma + iskelet | `docs/research/` (Caddy API, pm2 API, Docker Engine API, restic, node-pty, systemd D-Bus/journal); SvelteKit iskeleti, UI kit, lint (dup-check), test altyapısı, ajan iskeleti + soket protokolü |
+| 0 | Araştırma + iskelet | `docs/research/` (Caddy API, pm2 API, Docker Engine API, restic, node-pty, systemd D-Bus/journal); SvelteKit iskeleti, shadcn-svelte + proje sarmalayıcıları, lint (dup-check), test altyapısı, ajan iskeleti + soket protokolü |
 | 1 | Kurulum + kimlik | `install.sh` (tek komut: bağımlılıklar, kullanıcılar, systemd birimleri, Caddy, izole Node), kurulum sihirbazı, giriş, 2FA, oturumlar, denetim kaydı, sudo modu |
 | 2 | İzleme | CPU/RAM/disk/ağ/yük canlı + geçmiş (SQLite, örnek seyreltme), disk kullanımı, sistem bilgisi, panel ana sayfası (sağlık uyarıları) |
 | 3 | Servisler ve sistem | systemd servisleri (başlat/durdur/yeniden başlat/etkinleştir), süreç listesi + sonlandır, journalctl log görüntüleyici, apt güncellemeleri (iş olarak), yeniden başlatma |

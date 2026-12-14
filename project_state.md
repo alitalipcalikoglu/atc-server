@@ -37,3 +37,4 @@
 - 2026-12-14 — Panel ve ajan systemd servisleri; pm2 yalnız kullanıcı uygulamaları için (global §2'deki pm2 kuralı bu projede geçersiz, CLAUDE.md'de).
 - 2026-12-14 — Uzak repo: gh ile özel GitHub reposu (Claude oluşturur).
 - 2026-12-14 — Web terminali her zaman root; sudo modu (2FA ile yeniden doğrulama) zorunlu.
+- 2026-12-14 — Arayüz bileşenleri: shadcn-svelte (CLI ile eklenir); elle bileşen yazılmaz, proje sarmalayıcıları shadcn parçalarından oluşur.
