@@ -1,8 +1,16 @@
 node_modules/
 .runtime/
 build/
+build-agent/
 .svelte-kit/
+src/lib/paraglide/
+project.inlang/cache/
 test-results/
 playwright-report/
 *.db
 *.db-*
+.env
+.env.*
+!.env.example
+vite.config.ts.timestamp-*
+.DS_Store

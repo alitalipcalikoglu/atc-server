@@ -39,8 +39,5 @@
 - 2026-12-14 — Web terminali her zaman root; sudo modu (2FA ile yeniden doğrulama) zorunlu.
 - 2026-12-14 — Arayüz bileşenleri: shadcn-svelte (CLI ile eklenir); elle bileşen yazılmaz, proje sarmalayıcıları shadcn parçalarından oluşur.
 - 2026-12-14 — Araştırma tamam (`docs/research/`, 10 dosya). Sonuçlar: SvelteKit 3 (#lib, TS 6.0.x, Vite 8), Node 26 LTS; WebSocket için özel `server.js` + `ws`, loglar SSE; Caddy admin API yalnız root Unix soketi, `caddy-api.service`, tek `POST /load`, WS için `stream_close_delay`; Docker portları ufw'yu atlar → veritabanlarına yayınlanmış port yok; ajan pm2 daemon'unu başlatmaz, pm2 ≥ 7.1.4; restic resmi ikili 0.20 (apt değil); node-pty arch başına önceden derlenir; SSL uyarısı "yenileme gecikti" olarak.
-
-## Açık sorular (kullanıcı kararı bekliyor)
-- Redis (AGPLv3/RSALv2/SSPLv1) mi, Valkey (BSD) mi, ikisi de mi?
-- CSP istisnası: xterm.js 6 inline `<style>` ekliyor → yalnız terminal sayfasında `style-src 'unsafe-inline'` mı? mode-watcher için nonce mu, temayı sunucu tarafında ayarlamak mı?
-- Global `ui-rules` UI kit envanteri ve dup-check lint'i shadcn-svelte'e göre uyarlanacak: kit = shadcn bileşenleri + proje sarmalayıcıları; lint kuralları korunur.
+- 2026-12-14 — Açık sorular kullanıcı tarafından Claude'a bırakıldı ("ne gerekiyorsa yap"): Redis + Valkey ikisi de sunulur, varsayılan Valkey; CSP: tema sunucu tarafında (cookie → `<html class>`), inline script yok; `style-src 'unsafe-inline'` yalnız terminal sayfasında; UI kit = shadcn-svelte bileşenleri + proje sarmalayıcıları, ui-rules ve dup-check lint kuralları geçerli (raw-element kontrolleri shadcn bileşenlerine göre).
+- 2026-12-14 — Tarayıcı testleri: rutin Playwright testleri bu sunucuda headless (Chromium/Firefox/WebKit arm64 destekli); gerçek macOS Safari/Chrome kontrolü için MacBook'ta `playwright run-server`, VM'den `wsEndpoint` ile bağlanılır (onay bekliyor).
