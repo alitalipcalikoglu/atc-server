@@ -56,7 +56,7 @@
 			open = false;
 			onjob(job);
 		} else if (reply.status === 409) error = m.sites_deploy_running();
-		else if (reply.status === 403) error = m.sites_archive_sudo();
+		else if (reply.status === 403) error = m.sites_archive_signed_out();
 		else error = m.sites_archive_failed({ error: reply.message || String(reply.status) });
 	}
 

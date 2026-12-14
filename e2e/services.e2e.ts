@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { grantSudoRow, noHorizontalOverflow } from './auth';
+import { noHorizontalOverflow } from './auth';
 import { expect, openNav, ownTest, test } from './fixtures';
 
 // The web server runs with ATC_E2E_FAKE_STATS=1: services, processes, journal and apt are the
@@ -53,8 +53,7 @@ test('protected units offer no stop or disable action', async ({ page }) => {
 });
 
 ownTest('restart asks for confirmation, then shows a toast', async ({ own }) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/services');
 	await pick(page, 'caddy.service', 'Yeniden başlat…');
 	const dialog = page.getByRole('alertdialog');
@@ -65,8 +64,7 @@ ownTest('restart asks for confirmation, then shows a toast', async ({ own }) => 
 
 ownTest('stop and start flip the service state', async ({ own }, testInfo) => {
 	ownTest.skip(testInfo.project.name !== 'desktop', 'mutates shared fake state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/services');
 	await pick(page, 'cron.service', 'Durdur…');
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Durdur' }).click();
@@ -166,8 +164,7 @@ test('updates tab lists the packages with the security badge', async ({ page }) 
 
 ownTest('upgrade runs as a job and streams its output to completion', async ({ own }, testInfo) => {
 	ownTest.skip(testInfo.project.name !== 'desktop', 'one apt job at a time on shared fake state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/services?tab=updates');
 	await page.getByRole('button', { name: 'Tümünü yükselt…' }).click();
 	const dialog = page.getByRole('alertdialog');

@@ -1,5 +1,5 @@
 import type { Page, TestInfo } from '@playwright/test';
-import { auditActions, grantSudoRow, noHorizontalOverflow, withDb } from './auth';
+import { auditActions, noHorizontalOverflow, withDb } from './auth';
 import { expect, ownTest } from './fixtures';
 
 // The Notifications page runs on the fake senders (ATC_E2E_FAKE_STATS=1): a test send succeeds
@@ -24,17 +24,19 @@ async function openRowMenu(page: Page, name: string, item: string | RegExp): Pro
 
 ownTest.describe.configure({ mode: 'serial' });
 
-ownTest('the notifications page needs sudo mode first', async ({ own }) => {
-	await own.page.goto('/notifications');
-	await expect(own.page).toHaveURL(/\/sudo\?next=%2Fnotifications$/);
-});
+ownTest(
+	'the notifications page open right after sign-in without a second code',
+	async ({ own }) => {
+		await own.page.goto('/notifications');
+		await expect(own.page).not.toHaveURL(/\/(sudo|login)/);
+	}
+);
 
 ownTest(
 	'adds a webhook channel with validation, tests, edits and disables it',
 	async ({ own }, t) => {
 		ownTest.skip(isPhone(t), 'shared channel state');
-		const { page, session } = own;
-		grantSudoRow(session.id);
+		const { page } = own;
 		await page.goto('/notifications');
 		await expect(page.locator('h1')).toHaveText('Bildirimler');
 		await expect(page.locator('h1')).toHaveCount(1);
@@ -121,8 +123,7 @@ ownTest(
 
 ownTest('saves the alert rules with validation and applies the switches', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared rule state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/notifications?tab=rules');
 	await expectNoOverflow(page);
 	await expect(page.getByText('5 puan altına inince')).toBeVisible();
@@ -154,8 +155,7 @@ ownTest('saves the alert rules with validation and applies the switches', async 
 
 ownTest('sends a test notification and resolves an open alert', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared event state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/notifications?tab=events');
 	await expect(page.getByTestId('no-open-events')).toBeVisible();
 
@@ -210,8 +210,7 @@ ownTest('sends a test notification and resolves an open alert', async ({ own }, 
 
 ownTest('lists and removes browser subscriptions', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared subscription state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/notifications?tab=browser');
 	await expect(page.getByTestId('no-subscriptions')).toBeVisible();
 	await expect(page.getByRole('switch', { name: 'Bu tarayıcıda bildirimleri aç' })).toBeVisible();
@@ -250,8 +249,7 @@ ownTest('lists and removes browser subscriptions', async ({ own }, t) => {
 
 ownTest('deletes a channel only after the confirm', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared channel state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/notifications');
 	await openRowMenu(page, 'Hook 2', 'Sil…');
 	const confirm = page.getByRole('alertdialog');
@@ -270,8 +268,7 @@ ownTest('deletes a channel only after the confirm', async ({ own }, t) => {
 ownTest(
 	'every notifications tab and dialog fits the screen without sideways scrolling',
 	async ({ own }) => {
-		const { page, session } = own;
-		grantSudoRow(session.id);
+		const { page } = own;
 		for (const tab of ['channels', 'rules', 'events', 'browser']) {
 			await page.goto(`/notifications?tab=${tab}`);
 			await expect(page.locator('h1')).toHaveCount(1);

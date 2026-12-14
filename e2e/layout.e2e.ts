@@ -49,3 +49,11 @@ test('the page keeps its vertical scrollbar gutter and tab bars never scroll', a
 	const overflowY = await page.evaluate(() => getComputedStyle(document.documentElement).overflowY);
 	expect(overflowY).toBe('scroll');
 });
+
+test('the terminal page fits the viewport with the full-width content column', async ({ page }) => {
+	// The content column is a flex child without a width cap; xterm's fitted canvas once pushed it 1 px wide.
+	await page.goto('/terminal');
+	await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
+	const o = await noHorizontalOverflow(page);
+	expect(o.scroll).toBeLessThanOrEqual(o.client);
+});

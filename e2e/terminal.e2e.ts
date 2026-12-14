@@ -1,17 +1,15 @@
 import { expect, openNav, ownTest } from './fixtures';
-import { grantSudoRow, withTotp } from './auth';
 
 // The web server's AGENT_SOCKET is served by e2e/fake-agent.ts (started in global-setup): a shell
 // that prints "fake$ " prompts and echoes `echo` lines, so the WebSocket bridge runs for real.
 
-ownTest('the terminal needs sudo mode first', async ({ own }) => {
+ownTest('the terminal open right after sign-in without a second code', async ({ own }) => {
 	await own.page.goto('/terminal');
-	await expect(own.page).toHaveURL(/\/sudo\?next=%2Fterminal$/);
+	await expect(own.page).not.toHaveURL(/\/(sudo|login)/);
 });
 
 ownTest('opens a root shell, echoes input and closes after a confirm', async ({ own }) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/terminal');
 	await expect(page.locator('h1')).toHaveText('Terminal');
 	await expect(page).toHaveTitle('Terminal · ATC Server');
@@ -37,8 +35,7 @@ ownTest('opens a root shell, echoes input and closes after a confirm', async ({ 
 });
 
 ownTest('a shell left behind is listed and resumed with its scrollback', async ({ own }) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/terminal');
 	const term = page.getByTestId('terminal');
 	await expect(term).toContainText('fake$');
@@ -72,8 +69,7 @@ ownTest('a shell left behind is listed and resumed with its scrollback', async (
 ownTest(
 	'reaching the terminal from the sidebar loads a fresh document with its own CSP',
 	async ({ own }) => {
-		const { page, session } = own;
-		grantSudoRow(session.id);
+		const { page } = own;
 		await page.goto('/server');
 		const nav = await openNav(page);
 		await nav.getByRole('link', { name: 'Terminal' }).click();
@@ -93,18 +89,3 @@ ownTest(
 		await page.getByRole('button', { name: 'Kapat', exact: true }).click();
 	}
 );
-
-ownTest('the sudo prompt returns to the terminal with a full page load', async ({ own }) => {
-	ownTest.setTimeout(150_000);
-	const { page } = own;
-	await page.goto('/terminal');
-	await expect(page).toHaveURL(/\/sudo\?next=%2Fterminal$/);
-	await withTotp(async (code) => {
-		await page.getByLabel('Doğrulama kodu').fill(code);
-		await page.getByRole('button', { name: 'Doğrula ve devam et' }).click();
-		await expect(page).toHaveURL(/\/terminal$/);
-	});
-	await expect(page.getByTestId('terminal')).toContainText('fake$');
-	await page.getByRole('button', { name: 'Oturumu kapat…' }).click();
-	await page.getByRole('button', { name: 'Kapat', exact: true }).click();
-});

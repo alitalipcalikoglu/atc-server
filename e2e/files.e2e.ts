@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { grantSudoRow, noHorizontalOverflow } from './auth';
+import { noHorizontalOverflow } from './auth';
 import { expect, ownTest } from './fixtures';
 
 // The web server's AGENT_SOCKET is served by e2e/fake-agent.ts, whose fs.* ops run over the
@@ -31,17 +31,16 @@ async function expectNoOverflow(page: Page): Promise<void> {
 	expect(o.scroll, 'no horizontal scroll').toBeLessThanOrEqual(o.client);
 }
 
-ownTest('the file manager needs sudo mode first', async ({ own }) => {
+ownTest('the file manager open right after sign-in without a second code', async ({ own }) => {
 	await own.page.goto('/files');
-	await expect(own.page).toHaveURL(/\/sudo\?next=%2Ffiles$/);
+	await expect(own.page).not.toHaveURL(/\/(sudo|login)/);
 	await own.page.goto('/files/edit?path=%2Fetc%2Fhosts');
-	await expect(own.page).toHaveURL(/\/sudo\?next=/);
+	await expect(own.page).not.toHaveURL(/\/(sudo|login)/);
 });
 
 ownTest('browses folders with breadcrumb, hidden toggle and sorting', async ({ own }, testInfo) => {
-	const { page, session } = own;
+	const { page } = own;
 	const root = base(testInfo.project.name);
-	grantSudoRow(session.id);
 	await page.goto(dirUrl(root));
 	await expect(page.locator('h1')).toHaveText('Dosyalar');
 	await expect(page).toHaveTitle(`${root} · Dosyalar · ATC Server`);
@@ -80,17 +79,15 @@ ownTest('browses folders with breadcrumb, hidden toggle and sorting', async ({ o
 });
 
 ownTest('a missing folder shows an error and keeps the breadcrumb', async ({ own }) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto(dirUrl('/srv/does-not-exist'));
 	await expect(page.getByText('Klasör açılamadı')).toBeVisible();
 	await expect(page.getByRole('link', { name: 'srv' })).toBeVisible();
 });
 
 ownTest('creates a folder', async ({ own }, testInfo) => {
-	const { page, session } = own;
+	const { page } = own;
 	const root = base(testInfo.project.name);
-	grantSudoRow(session.id);
 	await page.goto(dirUrl(root));
 	await page.getByRole('button', { name: 'Yeni klasör…' }).click();
 	const dialog = page.getByRole('dialog');
@@ -101,10 +98,9 @@ ownTest('creates a folder', async ({ own }, testInfo) => {
 });
 
 ownTest('creates a file, edits it and handles a concurrent change', async ({ own }, testInfo) => {
-	const { page, session } = own;
+	const { page } = own;
 	const root = base(testInfo.project.name);
 	const path = `${root}/notlar.txt`;
-	grantSudoRow(session.id);
 	await page.goto(dirUrl(root));
 	await page.getByRole('button', { name: 'Yeni dosya…' }).click();
 	await page.getByRole('dialog').getByLabel('Ad', { exact: true }).fill('notlar.txt');
@@ -144,9 +140,8 @@ ownTest('creates a file, edits it and handles a concurrent change', async ({ own
 });
 
 ownTest('binary, image and large files open without the text editor', async ({ own }, testInfo) => {
-	const { page, session } = own;
+	const { page } = own;
 	const root = base(testInfo.project.name);
-	grantSudoRow(session.id);
 	await put(page, `${root}/blob.bin`, Buffer.from([0, 1, 2, 3, 0]));
 	await put(page, `${root}/resim.png`, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]));
 	await put(page, `${root}/buyuk.txt`, 'x'.repeat(300 * 1024));
@@ -161,9 +156,8 @@ ownTest('binary, image and large files open without the text editor', async ({ o
 });
 
 ownTest('renames an item', async ({ own }, testInfo) => {
-	const { page, session } = own;
+	const { page } = own;
 	const root = base(testInfo.project.name);
-	grantSudoRow(session.id);
 	await put(page, `${root}/eski-ad.txt`, 'x');
 	await page.goto(dirUrl(root));
 	await menu(page, 'eski-ad.txt', 'Yeniden adlandır…');
@@ -185,9 +179,8 @@ ownTest('renames an item', async ({ own }, testInfo) => {
 });
 
 ownTest('copies and moves an item', async ({ own }, testInfo) => {
-	const { page, session } = own;
+	const { page } = own;
 	const root = base(testInfo.project.name);
-	grantSudoRow(session.id);
 	await put(page, `${root}/kopya-kaynak.txt`, 'icerik');
 	await page.goto(dirUrl(root));
 	await menu(page, 'kopya-kaynak.txt', 'Kopyala…');
@@ -208,9 +201,8 @@ ownTest('copies and moves an item', async ({ own }, testInfo) => {
 ownTest(
 	'deleting asks for a confirmation that names what disappears',
 	async ({ own }, testInfo) => {
-		const { page, session } = own;
+		const { page } = own;
 		const root = base(testInfo.project.name);
-		grantSudoRow(session.id);
 		await put(page, `${root}/silinecek.txt`, 'x');
 		await page.goto(dirUrl(root));
 		await page.getByRole('button', { name: 'Yeni klasör…' }).click();
@@ -238,9 +230,8 @@ ownTest(
 );
 
 ownTest('uploads files with progress and asks before overwriting', async ({ own }, testInfo) => {
-	const { page, session } = own;
+	const { page } = own;
 	const root = base(testInfo.project.name);
-	grantSudoRow(session.id);
 	await page.goto(dirUrl(root));
 	await page.getByRole('button', { name: 'Yükle…' }).click();
 	const dialog = page.getByRole('dialog');
@@ -280,9 +271,8 @@ ownTest('uploads files with progress and asks before overwriting', async ({ own 
 });
 
 ownTest('downloads a file as an attachment', async ({ own }, testInfo) => {
-	const { page, session } = own;
+	const { page } = own;
 	const root = base(testInfo.project.name);
-	grantSudoRow(session.id);
 	await put(page, `${root}/indir.txt`, 'indirilen icerik');
 	await page.goto(dirUrl(root));
 	const link = fileRow(page, 'indir.txt').getByRole('link', { name: 'indir.txt dosyasını indir' });
@@ -299,9 +289,8 @@ ownTest('downloads a file as an attachment', async ({ own }, testInfo) => {
 });
 
 ownTest('changes permissions and owner', async ({ own }, testInfo) => {
-	const { page, session } = own;
+	const { page } = own;
 	const root = base(testInfo.project.name);
-	grantSudoRow(session.id);
 	await put(page, `${root}/izin.txt`, 'x');
 	await page.goto(dirUrl(root));
 	await menu(page, 'izin.txt', 'İzinler…');
@@ -325,9 +314,8 @@ ownTest('changes permissions and owner', async ({ own }, testInfo) => {
 });
 
 ownTest('extracts an archive as a job and shows its log', async ({ own }, testInfo) => {
-	const { page, session } = own;
+	const { page } = own;
 	const root = base(testInfo.project.name);
-	grantSudoRow(session.id);
 	await put(page, `${root}/site.zip`, 'zip-bytes');
 	await put(page, `${root}/duz.txt`, 'x');
 	await page.goto(dirUrl(root));
@@ -351,9 +339,8 @@ ownTest('extracts an archive as a job and shows its log', async ({ own }, testIn
 });
 
 ownTest('compresses the ticked items as a job', async ({ own }, testInfo) => {
-	const { page, session } = own;
+	const { page } = own;
 	const root = base(testInfo.project.name);
-	grantSudoRow(session.id);
 	await put(page, `${root}/paketlenecek.txt`, 'x');
 	await page.goto(dirUrl(root));
 
@@ -385,9 +372,8 @@ ownTest('compresses the ticked items as a job', async ({ own }, testInfo) => {
 });
 
 ownTest('searches by name under the current folder', async ({ own }, testInfo) => {
-	const { page, session } = own;
+	const { page } = own;
 	const root = base(testInfo.project.name);
-	grantSudoRow(session.id);
 	await put(page, `${root}/docs/ozel-arama-hedefi.txt`, 'x');
 	await page.goto(dirUrl(root));
 	await page.getByRole('button', { name: 'Diğer işlemler' }).click();
@@ -410,9 +396,8 @@ ownTest('searches by name under the current folder', async ({ own }, testInfo) =
 });
 
 ownTest('the layout holds at the project width', async ({ own }, testInfo) => {
-	const { page, session } = own;
+	const { page } = own;
 	const root = base(testInfo.project.name);
-	grantSudoRow(session.id);
 	await page.goto(dirUrl(root));
 	await expect(page.locator('h1')).toHaveCount(1);
 	await expectNoOverflow(page);

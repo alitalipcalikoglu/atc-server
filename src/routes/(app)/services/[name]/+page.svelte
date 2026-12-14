@@ -13,7 +13,6 @@
 	import ServiceActionMenu from '#lib/components/app/ServiceActionMenu.svelte';
 	import ServiceActionRunner from '#lib/components/app/ServiceActionRunner.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import SudoNotice from '#lib/components/app/SudoNotice.svelte';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
 	import { toLogRow } from '#lib/journal.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -96,7 +95,6 @@
 		{#if !data.agentUp}
 			<AgentDownAlert path={data.socketPath} />
 		{:else if data.service}
-			<SudoNotice active={data.sudo} />
 			{#if isProtectedUnit(data.name)}
 				<p class="text-sm text-muted-foreground">{m.services_protected_hint()}</p>
 			{/if}

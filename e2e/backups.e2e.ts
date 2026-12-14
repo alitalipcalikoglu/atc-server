@@ -1,5 +1,5 @@
 import type { Page, TestInfo } from '@playwright/test';
-import { auditActions, grantSudoRow, noHorizontalOverflow } from './auth';
+import { auditActions, noHorizontalOverflow } from './auth';
 import { expect, ownTest } from './fixtures';
 
 // The Backups page runs on the in-process fake restic (ATC_E2E_FAKE_STATS=1) that every test file and
@@ -34,15 +34,14 @@ async function connectLocal(page: Page, password: string): Promise<void> {
 
 ownTest.describe.configure({ mode: 'serial' });
 
-ownTest('the backups page needs sudo mode first', async ({ own }) => {
+ownTest('the backups page open right after sign-in without a second code', async ({ own }) => {
 	await own.page.goto('/backups');
-	await expect(own.page).toHaveURL(/\/sudo\?next=%2Fbackups$/);
+	await expect(own.page).not.toHaveURL(/\/(sudo|login)/);
 });
 
 ownTest('installs restic through a confirm and a job', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake host state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/backups');
 	await expect(page.locator('h1')).toHaveText('Yedekler');
 	await expect(page.locator('h1')).toHaveCount(1);
@@ -61,8 +60,7 @@ ownTest('installs restic through a confirm and a job', async ({ own }, t) => {
 
 ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake host state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/backups?tab=repository');
 	await expect(page.getByTestId('repo-card')).toHaveCount(0);
 
@@ -130,8 +128,7 @@ ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 
 ownTest('edits the plan with validation, switches and a retention summary', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake host state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/backups?tab=plan');
 	await expectNoOverflow(page);
 
@@ -181,8 +178,7 @@ ownTest('edits the plan with validation, switches and a retention summary', asyn
 
 ownTest('backs up files and a database, then lists, restores and pulls', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake host state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 
 	// a managed database so the backup has a database snapshot too
 	await page.goto('/databases');
@@ -294,8 +290,7 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 
 ownTest('cleans up: schedule off, repository removed, database deleted', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake host state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/backups?tab=plan');
 	await page.getByRole('switch', { name: 'Zamanlanmış yedekleme' }).click();
 	await expect(page.getByText('Zamanlanmış yedekleme kapatıldı')).toBeVisible();
@@ -319,8 +314,7 @@ ownTest('cleans up: schedule off, repository removed, database deleted', async (
 ownTest(
 	'every backups tab and dialog fits the screen without sideways scrolling',
 	async ({ own }) => {
-		const { page, session } = own;
-		grantSudoRow(session.id);
+		const { page } = own;
 		for (const tab of ['overview', 'snapshots', 'plan', 'repository']) {
 			await page.goto(`/backups?tab=${tab}`);
 			await expect(page.locator('h1')).toHaveCount(1);

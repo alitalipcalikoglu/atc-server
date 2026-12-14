@@ -125,14 +125,6 @@ export function sessionExists(id: string): boolean {
 	return withDb((db) => !!db.prepare('select 1 from session where id = ?').get(id));
 }
 
-export function grantSudoRow(id: string): void {
-	withDb((db) =>
-		db
-			.prepare('update session set sudo_until = ? where id = ?')
-			.run(new Date(Date.now() + 600_000).toISOString(), id)
-	);
-}
-
 export function auditActions(): string[] {
 	return withDb((db) =>
 		(db.prepare('select action from audit_log order by id').all() as { action: string }[]).map(

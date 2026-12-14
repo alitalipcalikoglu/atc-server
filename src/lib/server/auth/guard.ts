@@ -2,7 +2,7 @@ import { error, redirect, type RequestEvent } from '@sveltejs/kit';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import { sudoActive } from './sessions.js';
 
-/** Redirect to the sudo prompt unless the session re-authenticated in the last 10 minutes. */
+/** Guard for sensitive actions: a live session (password + TOTP at sign-in) passes; otherwise sign in again. */
 export function requireSudo(event: Pick<RequestEvent, 'locals' | 'url'>): void {
 	if (sudoActive(event.locals.session)) return;
 	// Drop the SvelteKit action key (`?/name`) so the page can be opened with GET afterwards.
@@ -11,11 +11,11 @@ export function requireSudo(event: Pick<RequestEvent, 'locals' | 'url'>): void {
 	);
 	const query = params.toString();
 	const next = event.url.pathname + (query ? `?${query}` : '');
-	redirect(303, `${localizeHref('/sudo')}?next=${encodeURIComponent(next)}`);
+	redirect(303, `${localizeHref('/login')}?next=${encodeURIComponent(next)}`);
 }
 
 /** API variant: 403 JSON instead of a redirect, for fetch/XHR callers. */
 export function requireSudoApi(event: Pick<RequestEvent, 'locals'>): void {
 	if (sudoActive(event.locals.session)) return;
-	error(403, { message: 'sudo required' });
+	error(403, { message: 'sign-in required' });
 }

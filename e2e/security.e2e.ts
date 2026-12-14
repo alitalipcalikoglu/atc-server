@@ -1,5 +1,5 @@
 import type { Locator, Page, TestInfo } from '@playwright/test';
-import { auditActions, grantSudoRow, noHorizontalOverflow } from './auth';
+import { auditActions, noHorizontalOverflow } from './auth';
 import { expect, ownTest } from './fixtures';
 
 // The Security page runs on the in-process fake host (ATC_E2E_FAKE_STATS=1) that every test file and
@@ -25,17 +25,16 @@ const ruleRow = (page: Page, to: string): Locator =>
 
 ownTest.describe.configure({ mode: 'serial' });
 
-ownTest('the security page needs sudo mode first', async ({ own }) => {
+ownTest('the security page open right after sign-in without a second code', async ({ own }) => {
 	await own.page.goto('/security');
-	await expect(own.page).toHaveURL(/\/sudo\?next=%2Fsecurity$/);
+	await expect(own.page).not.toHaveURL(/\/(sudo|login)/);
 });
 
 ownTest(
 	'the overview lists the findings, jumps to the fix and warns on the home page',
 	async ({ own }, t) => {
 		ownTest.skip(isPhone(t), 'shared fake host state');
-		const { page, session } = own;
-		grantSudoRow(session.id);
+		const { page } = own;
 
 		await page.goto('/');
 		const warning = page.getByTestId('home-security');
@@ -67,8 +66,7 @@ ownTest(
 
 ownTest('turns the firewall on through a confirm, adds and deletes rules', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake host state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/security?tab=firewall');
 	await expect(page.getByText('Rules are not listed')).toHaveCount(0);
 	await expect(
@@ -135,8 +133,7 @@ ownTest('turns the firewall on through a confirm, adds and deletes rules', async
 
 ownTest('refuses to turn password login off without a key, then allows it', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake host state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 
 	// atc is the only sudo user with a key: remove it through the keys dialog
 	await page.goto('/security?tab=users');
@@ -214,8 +211,7 @@ ownTest('refuses to turn password login off without a key, then allows it', asyn
 
 ownTest('changes the ssh port after a confirm that names the effects', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake host state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/security?tab=ssh');
 	const save = page.getByRole('button', { name: 'Kaydet…' });
 	await expect(save).toBeDisabled();
@@ -239,8 +235,7 @@ ownTest('changes the ssh port after a confirm that names the effects', async ({ 
 
 ownTest('changes a password and a sudo right with confirms', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake host state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/security?tab=users');
 	await expect(page.getByTestId('user-row')).toHaveCount(3);
 	await expect(page.getByTestId('user-row').filter({ hasText: 'deploy' })).toContainText(
@@ -299,8 +294,7 @@ ownTest('changes a password and a sudo right with confirms', async ({ own }, t) 
 
 ownTest('installs fail2ban as a job, saves its settings, bans and unbans', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake host state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/security?tab=fail2ban');
 	const card = page.getByTestId('fail2ban-install');
 	await expect(card).toContainText('fail2ban kurulu değil');
@@ -363,8 +357,7 @@ ownTest('installs fail2ban as a job, saves its settings, bans and unbans', async
 
 ownTest('the overview shows what is left after the fixes', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake host state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/security');
 	const codes = await page
 		.getByTestId('finding')
@@ -375,8 +368,7 @@ ownTest('the overview shows what is left after the fixes', async ({ own }, t) =>
 });
 
 ownTest('every security tab fits the screen without sideways scrolling', async ({ own }) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	for (const tab of ['overview', 'firewall', 'ssh', 'users', 'fail2ban']) {
 		await page.goto(`/security?tab=${tab}`);
 		await expect(page.locator('h1')).toHaveCount(1);

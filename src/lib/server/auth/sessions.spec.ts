@@ -4,14 +4,12 @@ import { session, user } from '../db/schema.js';
 import {
 	createSession,
 	describeUserAgent,
-	grantSudo,
 	hashToken,
 	listSessions,
 	revokeOtherSessions,
 	SESSION_TOUCH_MS,
 	SESSION_TTL_MS,
 	sudoActive,
-	SUDO_TTL_MS,
 	validateSession
 } from './sessions.js';
 
@@ -71,16 +69,12 @@ describe('sessions', () => {
 		expect(db.select().from(session).all()).toHaveLength(0);
 	});
 
-	it('grants sudo for ten minutes', () => {
+	it('treats every live session as verified and asks for no second code', () => {
 		const t0 = Date.now();
 		const { token } = createSession(userId, {}, db, t0);
-		const id = hashToken(token);
-		expect(sudoActive(validateSession(token, db, t0)!.session, t0)).toBe(false);
-		grantSudo(id, db, t0);
-		const s = validateSession(token, db, t0 + 1000)!.session;
-		expect(sudoActive(s, t0 + SUDO_TTL_MS - 1)).toBe(true);
-		expect(sudoActive(s, t0 + SUDO_TTL_MS + 1)).toBe(false);
+		expect(sudoActive(validateSession(token, db, t0)!.session)).toBe(true);
 		expect(sudoActive(null)).toBe(false);
+		expect(sudoActive(undefined)).toBe(false);
 	});
 
 	it('revokes every other session but keeps the current one', () => {

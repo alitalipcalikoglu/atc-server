@@ -1,5 +1,5 @@
 import type { Locator, Page, TestInfo } from '@playwright/test';
-import { auditActions, grantSudoRow, noHorizontalOverflow, tabListOverflow } from './auth';
+import { auditActions, noHorizontalOverflow, tabListOverflow } from './auth';
 import { expect, ownTest } from './fixtures';
 
 // The Docker pages run on the in-process fake engine (ATC_E2E_FAKE_STATS=1) that every test file and
@@ -22,17 +22,16 @@ async function rowMenu(r: Locator, item: string): Promise<void> {
 
 ownTest.describe.configure({ mode: 'serial' });
 
-ownTest('the docker pages need sudo mode first', async ({ own }) => {
+ownTest('the docker pages open right after sign-in without a second code', async ({ own }) => {
 	await own.page.goto('/docker');
-	await expect(own.page).toHaveURL(/\/sudo\?next=%2Fdocker$/);
+	await expect(own.page).not.toHaveURL(/\/(sudo|login)/);
 	await own.page.goto('/docker/anything');
-	await expect(own.page).toHaveURL(/\/sudo\?next=%2Fdocker%2Fanything$/);
+	await expect(own.page).not.toHaveURL(/\/(sudo|login)/);
 });
 
 ownTest('installs docker from the empty state through a job', async ({ own, baseURL }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake engine state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	// the cookie hides the engine for this browser only
 	await page.context().addCookies([{ name: 'atc_e2e_docker', value: 'off', url: baseURL! }]);
 	await page.goto('/docker');
@@ -61,8 +60,7 @@ ownTest('installs docker from the empty state through a job', async ({ own, base
 });
 
 ownTest('lists containers with state, ports and the managed label', async ({ own }) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/docker');
 	await expect(page.locator('h1')).toHaveText('Docker');
 	await expect(page.locator('h1')).toHaveCount(1);
@@ -83,8 +81,7 @@ ownTest('lists containers with state, ports and the managed label', async ({ own
 
 ownTest('stops and starts a container through a confirm', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake engine state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/docker');
 	const web = row(page, 'container-row', 'e2e-web');
 	await expect(web.getByTestId('container-state')).toHaveAttribute('data-state', 'running');
@@ -105,8 +102,7 @@ ownTest('stops and starts a container through a confirm', async ({ own }, t) => 
 });
 
 ownTest('shows a container, its overview and its logs with a live stream', async ({ own }) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/docker');
 	await row(page, 'container-row', 'atc-pg').getByRole('link', { name: 'atc-pg' }).click();
 	await expect(page).toHaveURL(/\/docker\/c0ffee000001$/);
@@ -130,8 +126,7 @@ ownTest('shows a container, its overview and its logs with a live stream', async
 
 ownTest('pulls an image as a job and deletes an unused one', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake engine state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/docker?tab=images');
 	await expect(page.locator('h1')).toHaveText('Docker');
 	await expect(row(page, 'image-row', 'postgres:18')).toContainText('Kullanımda');
@@ -165,8 +160,7 @@ ownTest('pulls an image as a job and deletes an unused one', async ({ own }, t) 
 
 ownTest('deletes an unused volume and a stopped container with a confirm', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake engine state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/docker?tab=volumes');
 	await expect(row(page, 'volume-row', 'atc-pg-data')).toContainText('Kullanımda');
 	await row(page, 'volume-row', 'e2e-unused')
@@ -191,8 +185,7 @@ ownTest(
 	'shows the daemon and cleans up with an impact confirm and a result toast',
 	async ({ own }, t) => {
 		ownTest.skip(isPhone(t), 'shared fake engine state');
-		const { page, session } = own;
-		grantSudoRow(session.id);
+		const { page } = own;
 		await page.goto('/docker?tab=settings');
 		await expect(page.getByTestId('daemon-status')).toContainText('Çalışıyor');
 		await expect(page.getByText('29.10.2')).toBeVisible();
@@ -214,8 +207,7 @@ ownTest(
 );
 
 ownTest('every docker tab fits the screen without sideways scrolling', async ({ own }) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	for (const tab of ['containers', 'images', 'volumes', 'settings']) {
 		await page.goto(`/docker?tab=${tab}`);
 		await expect(page.locator('h1')).toHaveCount(1);

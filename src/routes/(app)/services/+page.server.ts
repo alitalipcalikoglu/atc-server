@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { config } from '#lib/server/config.js';
-import { sudoActive } from '#lib/server/auth/sessions.js';
 import { parseForm } from '#lib/server/forms.js';
 import { JobConflictError, runningJob, startJob } from '#lib/server/jobs.js';
 import { serviceActionHandler } from '#lib/server/service-form.js';
@@ -40,14 +39,13 @@ const filterSchema = z.object({
 
 const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-export const load: PageServerLoad = async ({ url, locals }) => {
+export const load: PageServerLoad = async ({ url }) => {
 	const requested = url.searchParams.get('tab');
 	const tab = TABS.find((t) => t === requested) ?? 'services';
 	const agentUp = agentReady();
 	const base = {
 		tab,
 		agentUp,
-		sudo: sudoActive(locals.session),
 		socketPath: config.AGENT_SOCKET,
 		loadError: null as string | null,
 		services: null as Awaited<ReturnType<typeof listServices>> | null,

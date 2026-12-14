@@ -1,5 +1,5 @@
 import type { Locator, Page, TestInfo } from '@playwright/test';
-import { grantSudoRow, noHorizontalOverflow } from './auth';
+import { noHorizontalOverflow } from './auth';
 import { expect, ownTest } from './fixtures';
 
 // The apps pages run on the fake agent (users.*, fs.*, job.runSteps) and the in-process pm2 fake
@@ -47,16 +47,15 @@ async function rowMenu(row: Locator, item: string): Promise<void> {
 	await row.page().getByRole('menuitem', { name: item, exact: true }).click();
 }
 
-ownTest('the apps pages need sudo mode first', async ({ own }) => {
+ownTest('the apps pages open right after sign-in without a second code', async ({ own }) => {
 	await own.page.goto('/apps');
-	await expect(own.page).toHaveURL(/\/sudo\?next=%2Fapps$/);
+	await expect(own.page).not.toHaveURL(/\/(sudo|login)/);
 	await own.page.goto('/apps/anything');
-	await expect(own.page).toHaveURL(/\/sudo\?next=%2Fapps%2Fanything$/);
+	await expect(own.page).not.toHaveURL(/\/(sudo|login)/);
 });
 
 ownTest('creates an app, validates the git address and lists the port', async ({ own }, t) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	const name = `Shop ${project(t)}`;
 	const dialog = await openCreate(page);
 	await expect(page.locator('h1')).toHaveText('Uygulamalar');
@@ -87,8 +86,7 @@ ownTest('creates an app, validates the git address and lists the port', async ({
 });
 
 ownTest('deploys from git, then shows the process and the release', async ({ own }, t) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	const id = await createApp(page, `Deploy ${project(t)}`);
 
 	// nothing deployed yet: the remote head is compared with no commit
@@ -148,8 +146,7 @@ ownTest('deploys from git, then shows the process and the release', async ({ own
 });
 
 ownTest('environment variables reject reserved keys and offer a restart', async ({ own }, t) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	const id = await createApp(page, `Env ${project(t)}`);
 	await deployFromGit(page);
 	await page.goto(`/apps/${id}?tab=env`);
@@ -182,8 +179,7 @@ ownTest('environment variables reject reserved keys and offer a restart', async 
 });
 
 ownTest('logs show the last lines, follow live and can be cleared', async ({ own }, t) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	const id = await createApp(page, `Logs ${project(t)}`);
 	await deployFromGit(page);
 	await page.goto(`/apps/${id}?tab=logs`);
@@ -210,8 +206,7 @@ ownTest('logs show the last lines, follow live and can be cleared', async ({ own
 });
 
 ownTest('restarts and stops a running app after a confirm', async ({ own }, t) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	const id = await createApp(page, `Ctl ${project(t)}`);
 	await deployFromGit(page);
 	await page.goto(`/apps/${id}`);
@@ -243,8 +238,7 @@ ownTest('restarts and stops a running app after a confirm', async ({ own }, t) =
 });
 
 ownTest('settings save, offer cluster mode and the app can be deleted', async ({ own }, t) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	const id = await createApp(page, `Cfg ${project(t)}`);
 	await page.goto(`/apps/${id}?tab=settings`);
 
@@ -280,8 +274,7 @@ ownTest('settings save, offer cluster mode and the app can be deleted', async ({
 });
 
 ownTest('deletes an app from the list with a confirm', async ({ own }, t) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	const id = await createApp(page, `Gone ${project(t)}`);
 	await page.goto('/apps');
 	const row = appRow(page, id);
@@ -296,8 +289,7 @@ ownTest('deletes an app from the list with a confirm', async ({ own }, t) => {
 });
 
 ownTest('Node versions: find, install as a job and remove', async ({ own }, t) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	// the two projects share one runtime list, so each installs its own major
 	const major = project(t) === 'desktop' ? '22' : '23';
 	const version = `v${major}.11.0`;

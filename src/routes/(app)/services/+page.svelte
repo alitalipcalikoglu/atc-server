@@ -7,7 +7,6 @@
 	import FormError from '#lib/components/app/FormError.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
-	import SudoNotice from '#lib/components/app/SudoNotice.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import JournalTab from './JournalTab.svelte';
 	import ProcessesTab from './ProcessesTab.svelte';
@@ -29,9 +28,6 @@
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- same-page query change
 		void goto(`?${new SvelteURLSearchParams(params).toString()}`, { reset: false });
 	}
-
-	// the sudo notice only matters where there are system-changing actions
-	const needsSudo = $derived(data.tab !== 'journal');
 </script>
 
 <PageTitle section={`${tabLabels[data.tab]()} · ${m.nav_services()}`} />
@@ -44,9 +40,6 @@
 	{:else if data.loadError}
 		<FormError title={m.services_load_failed()} message={data.loadError} />
 	{:else}
-		{#if needsSudo}
-			<SudoNotice active={data.sudo} />
-		{/if}
 		{#if data.tab === 'services' && data.services}
 			<ServicesTab services={data.services} />
 		{:else if data.tab === 'processes' && data.processes}

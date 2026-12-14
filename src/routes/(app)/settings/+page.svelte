@@ -12,7 +12,6 @@
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import SudoNotice from '#lib/components/app/SudoNotice.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import LocaleSwitch from '#lib/components/app/LocaleSwitch.svelte';
@@ -47,7 +46,6 @@
 	let saving = $state(false);
 	let savingUsername = $state(false);
 	let savingPassword = $state(false);
-	const needsSudo = $derived(tab === 'account' || tab === 'security' || tab === 'sessions');
 	const usernameForm = $derived(form?.kind === 'username' ? form : undefined);
 	const passwordForm = $derived(form?.kind === 'password' ? form : undefined);
 	const codesForm = $derived(form?.kind === 'codes' ? form : undefined);
@@ -68,10 +66,6 @@
 <PageTitle section="{m.nav_settings()} · {tabLabels[tab]()}" />
 
 <PageHeader title={m.nav_settings()} />
-
-{#if needsSudo}
-	<SudoNotice active={data.sudo} />
-{/if}
 
 <Tabs.Root value={tab} onValueChange={selectTab}>
 	<TabList>

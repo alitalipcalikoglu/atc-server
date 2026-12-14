@@ -5,6 +5,6 @@
 	let { children }: { children: Snippet } = $props();
 </script>
 
-<main class="flex w-full max-w-6xl min-w-0 flex-col gap-section px-4 py-4 md:px-8 md:py-6">
+<main class="flex w-full min-w-0 flex-col gap-section px-4 py-4 md:px-6 md:py-6 2xl:px-8">
 	{@render children()}
 </main>

@@ -6,8 +6,7 @@ import {
 	describeUserAgent,
 	listSessions,
 	revokeOtherSessions,
-	revokeSession,
-	sudoActive
+	revokeSession
 } from '#lib/server/auth/sessions.js';
 import { getUserById, recoveryHashes, USERNAME_RE } from '#lib/server/auth/users.js';
 import { audit } from '#lib/server/audit.js';
@@ -37,14 +36,13 @@ export const load: PageServerLoad = async (event) => {
 	const { locals } = event;
 	const current = locals.user!;
 	const row = getUserById(current.id)!;
-	// the Updates tab reads the agent and runs under sudo mode; the other tabs stay a single cheap load
+	// the Updates tab reads the agent and runs behind the sensitive-action guard; the other tabs stay a single cheap load
 	const onUpdates = event.url.searchParams.get('tab') === 'updates';
 	if (onUpdates) requireSudo(event);
 	return {
 		updates: onUpdates ? await loadUpdates() : null,
 		account: { username: current.username },
 		security: { totpEnabled: row.totpEnabled, recoveryRemaining: recoveryHashes(row).length },
-		sudo: sudoActive(locals.session),
 		currentSessionId: locals.session!.id,
 		sessions: listSessions(current.id).map((s) => ({
 			id: s.id,

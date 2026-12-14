@@ -1,12 +1,4 @@
-import {
-	grantSudoRow,
-	readAdmin,
-	withTotp,
-	writeAdmin,
-	sessionExists,
-	injectSession,
-	deleteSessionRow
-} from './auth';
+import { readAdmin, writeAdmin, sessionExists, injectSession, deleteSessionRow } from './auth';
 import { expect, ownTest } from './fixtures';
 
 // These tests change the shared administrator (password, username, recovery codes), so they run
@@ -19,18 +11,16 @@ ownTest.skip(
 
 const NOTICE = 'Bu işlem için yeniden doğrulama gerekir';
 
-ownTest('the sudo notice shows until the session re-verified', async ({ own }) => {
-	const { page, session } = own;
-	await page.goto('/settings?tab=account');
-	await expect(page.getByRole('status').filter({ hasText: NOTICE })).toBeVisible();
-	grantSudoRow(session.id);
-	await page.reload();
-	await expect(page.getByText(NOTICE)).toHaveCount(0);
-	await page.goto('/settings?tab=general');
-	await expect(page.getByText(NOTICE)).toHaveCount(0);
+ownTest('settings never show a re-verification notice or prompt after sign-in', async ({ own }) => {
+	const { page } = own;
+	for (const tab of ['account', 'general', 'security', 'sessions']) {
+		await page.goto(`/settings?tab=${tab}`);
+		await expect(page).toHaveURL(new RegExp(`/settings[?]tab=${tab}$`));
+		await expect(page.getByText(NOTICE)).toHaveCount(0);
+	}
 });
 
-ownTest('changing the password asks for a TOTP code first, then applies', async ({ own }) => {
+ownTest('changing the password validates and applies without a second code', async ({ own }) => {
 	ownTest.setTimeout(150_000);
 	const { page } = own;
 	const admin = readAdmin();
@@ -43,21 +33,6 @@ ownTest('changing the password asks for a TOTP code first, then applies', async 
 	};
 
 	await page.goto('/settings?tab=account');
-	await fill(admin.password, next, next);
-	// No sudo yet: the action redirects to the prompt and remembers where to return.
-	await expect(page).toHaveURL(/\/sudo\?next=%2Fsettings%3Ftab%3Daccount$/);
-	await expect(page.locator('h1')).toHaveText('Yeniden doğrulama');
-
-	await page.getByLabel('Doğrulama kodu').fill('123456');
-	await page.getByRole('button', { name: 'Doğrula ve devam et' }).click();
-	await expect(page.getByRole('alert')).toContainText('Kod geçersiz veya süresi dolmuş.');
-
-	await withTotp(async (code) => {
-		await page.getByLabel('Doğrulama kodu').fill(code);
-		await page.getByRole('button', { name: 'Doğrula ve devam et' }).click();
-		await expect(page).toHaveURL(/\/settings\?tab=account$/);
-	});
-	await expect(page.getByText(NOTICE)).toHaveCount(0);
 
 	await fill('wrong-current-password', next, next);
 	await expect(page.getByText('Mevcut parola hatalı.')).toBeVisible();
@@ -98,24 +73,18 @@ ownTest('the username can be changed and is validated', async ({ own }) => {
 });
 
 ownTest(
-	'security tab shows the 2FA badge and regenerating recovery codes needs sudo and a confirm',
+	'security tab shows the 2FA badge and regenerating recovery codes needs a confirm',
 	async ({ own }) => {
-		const { page, session } = own;
+		const { page } = own;
 		await page.goto('/settings?tab=security');
 		await expect(page.getByText('Etkin', { exact: true })).toBeVisible();
 		await expect(page.getByText('10 kullanılmamış kod kaldı.')).toBeVisible();
 
-		// Without sudo the confirmed action bounces to the prompt.
+		// The confirm applies directly: no second code after sign-in.
 		await page.getByRole('button', { name: 'Kurtarma kodlarını yenile…' }).click();
 		const dialog = page.getByRole('alertdialog');
 		await expect(dialog).toContainText('Kalan 10 kod hemen geçersiz olur');
 		await dialog.getByRole('button', { name: 'Kodları yenile' }).click();
-		await expect(page).toHaveURL(/\/sudo\?next=%2Fsettings%3Ftab%3Dsecurity$/);
-
-		grantSudoRow(session.id);
-		await page.goto('/settings?tab=security');
-		await page.getByRole('button', { name: 'Kurtarma kodlarını yenile…' }).click();
-		await page.getByRole('alertdialog').getByRole('button', { name: 'Kodları yenile' }).click();
 		await expect(page.getByTestId('recovery-codes').locator('li')).toHaveCount(10);
 		const codes = await page.getByTestId('recovery-codes').locator('li').allInnerTexts();
 		expect(codes).toHaveLength(10);
@@ -165,7 +134,7 @@ ownTest(
 );
 
 ownTest(
-	'the sessions tab lists sessions, marks this one and revokes another after sudo',
+	'the sessions tab lists sessions, marks this one and revokes another after a confirm',
 	async ({ own }) => {
 		const { page, session } = own;
 		const other = injectSession('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) Safari/605.1.15');
@@ -179,18 +148,8 @@ ownTest(
 				'Bu oturum'
 			);
 
-			// Revoking needs sudo: the first try goes to the prompt.
+			// Revoking is a confirm away: no second code after sign-in.
 			await row.getByRole('button', { name: 'Sonlandır…' }).click();
-			await page
-				.getByRole('alertdialog')
-				.getByRole('button', { name: 'Sonlandır', exact: true })
-				.click();
-			await expect(page).toHaveURL(/\/sudo\?next=%2Fsettings%3Ftab%3Dsessions$/);
-
-			grantSudoRow(session.id);
-			await page.goto('/settings?tab=sessions');
-			const again = page.getByRole('row').filter({ hasText: other.ip });
-			await again.getByRole('button', { name: 'Sonlandır…' }).click();
 			await expect(page.getByRole('alertdialog')).toContainText('Bu oturum etkilenmez.');
 			await page
 				.getByRole('alertdialog')

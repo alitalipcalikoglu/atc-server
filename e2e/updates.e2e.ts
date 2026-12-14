@@ -1,5 +1,5 @@
 import type { Page, TestInfo } from '@playwright/test';
-import { auditActions, grantSudoRow, noHorizontalOverflow, withDb } from './auth';
+import { auditActions, noHorizontalOverflow, withDb } from './auth';
 import { expect, ownTest } from './fixtures';
 import { readFileSync } from 'node:fs';
 
@@ -33,16 +33,15 @@ async function checkNow(page: Page): Promise<void> {
 
 ownTest.describe.configure({ mode: 'serial' });
 
-ownTest('the updates tab needs sudo mode first', async ({ own }) => {
+ownTest('the updates tab open right after sign-in without a second code', async ({ own }) => {
 	await own.page.goto('/settings?tab=updates');
-	await expect(own.page).toHaveURL(/\/sudo\?next=%2Fsettings%3Ftab%3Dupdates$/);
+	await expect(own.page).not.toHaveURL(/\/(sudo|login)/);
 });
 
 ownTest(
 	'shows the status card, finds a release and lays out on every screen',
 	async ({ own }, t) => {
-		const { page, session } = own;
-		grantSudoRow(session.id);
+		const { page } = own;
 		await page.goto('/settings?tab=updates');
 		await expect(page.locator('h1')).toHaveCount(1);
 		await expect(page.locator('h1')).toHaveText('Ayarlar');
@@ -89,8 +88,7 @@ ownTest(
 	'starts the update, follows the dialog to done and shows the result after a reload',
 	async ({ own }, t) => {
 		ownTest.skip(isPhone(t), 'shared update state');
-		const { page, session } = own;
-		grantSudoRow(session.id);
+		const { page } = own;
 		await page.goto('/settings?tab=updates');
 		await checkNow(page);
 		await page.getByRole('button', { name: 'Güncellemeyi başlat…' }).click();
@@ -129,8 +127,7 @@ ownTest(
 
 ownTest('rolls back to an installed release after the confirm', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared update state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/settings?tab=updates');
 	const rows = page.getByTestId('release-row');
 	await expect(rows.filter({ hasText: 'v9.9.9' }).getByRole('button')).toHaveCount(0);
@@ -157,8 +154,7 @@ ownTest(
 	'the dialog says the panel is restarting while it does not answer and recovers',
 	async ({ own }, t) => {
 		ownTest.skip(isPhone(t), 'shared update state');
-		const { page, session } = own;
-		grantSudoRow(session.id);
+		const { page } = own;
 		// The service worker hides requests from page.route, so the restarting panel is simulated in
 		// the page: while the flag is set, the poll's fetch fails the way a refused connection does.
 		await page.addInitScript(() => {
@@ -197,8 +193,7 @@ ownTest(
 	'a run still going after a reload reopens the progress dialog by itself',
 	async ({ own }, t) => {
 		ownTest.skip(isPhone(t), 'shared update state');
-		const { page, session } = own;
-		grantSudoRow(session.id);
+		const { page } = own;
 		await page.goto('/settings?tab=updates');
 		await checkNow(page);
 		await page.getByRole('button', { name: 'Güncellemeyi başlat…' }).click();
@@ -222,8 +217,7 @@ ownTest(
 
 ownTest('a run that rolls back is reported with the previous release live', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared update state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/settings?tab=updates');
 	await saveRepo(page, 'e2e/failing');
 	await checkNow(page);
@@ -251,8 +245,7 @@ ownTest('a run that rolls back is reported with the previous release live', asyn
 
 ownTest('check errors show inline and the up-to-date state is a badge', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared update state');
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/settings?tab=updates');
 	await saveRepo(page, 'e2e/private');
 	await checkNow(page);
@@ -275,8 +268,7 @@ ownTest(
 	'the source form validates, keeps the token write-only and applies toggles',
 	async ({ own }, t) => {
 		ownTest.skip(isPhone(t), 'shared update state');
-		const { page, session } = own;
-		grantSudoRow(session.id);
+		const { page } = own;
 		await page.goto('/settings?tab=updates');
 
 		const repo = page.getByLabel('Depo', { exact: true });

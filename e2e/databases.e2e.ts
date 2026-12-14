@@ -1,5 +1,5 @@
 import type { Page, TestInfo } from '@playwright/test';
-import { auditActions, grantSudoRow, noHorizontalOverflow } from './auth';
+import { auditActions, noHorizontalOverflow } from './auth';
 import { expect, ownTest } from './fixtures';
 
 // The databases pages run on the in-process fake engine (ATC_E2E_FAKE_STATS=1): provisioning adds a
@@ -17,14 +17,13 @@ async function expectNoOverflow(page: Page): Promise<void> {
 
 ownTest.describe.configure({ mode: 'serial' });
 
-ownTest('the databases pages need sudo mode first', async ({ own }) => {
+ownTest('the databases pages open right after sign-in without a second code', async ({ own }) => {
 	await own.page.goto('/databases');
-	await expect(own.page).toHaveURL(/\/sudo\?next=%2Fdatabases$/);
+	await expect(own.page).not.toHaveURL(/\/(sudo|login)/);
 });
 
 ownTest('creates a database, shows the password once and lands on its page', async ({ own }, t) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/databases');
 	await expect(page.locator('h1')).toHaveText('Veritabanları');
 	await expect(page.locator('h1')).toHaveCount(1);
@@ -84,8 +83,7 @@ ownTest('creates a database, shows the password once and lands on its page', asy
 });
 
 ownTest('lists the database and walks its tabs', async ({ own }, t) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto('/databases');
 	const row = page.locator(`[data-testid="database-row"][data-id="${idOf(t)}"]`);
 	await expect(row).toContainText('PostgreSQL 18');
@@ -105,8 +103,7 @@ ownTest('lists the database and walks its tabs', async ({ own }, t) => {
 });
 
 ownTest('restarts the database after a confirm', async ({ own }, t) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto(`/databases/${idOf(t)}`);
 	await page.getByRole('button', { name: 'Yeniden başlat…', exact: true }).click();
 	const dialog = page.getByRole('dialog');
@@ -117,8 +114,7 @@ ownTest('restarts the database after a confirm', async ({ own }, t) => {
 });
 
 ownTest('takes a backup, restores it after a confirm and downloads it', async ({ own }, t) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto(`/databases/${idOf(t)}?tab=dumps`);
 	await expect(page.getByText('Yedek yok')).toBeVisible();
 
@@ -162,8 +158,7 @@ ownTest('takes a backup, restores it after a confirm and downloads it', async ({
 });
 
 ownTest('deletes the database with a confirm that names what disappears', async ({ own }, t) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await page.goto(`/databases/${idOf(t)}?tab=settings`);
 	await page.getByRole('button', { name: 'Veritabanını sil…' }).click();
 	const confirm = page.getByRole('alertdialog');

@@ -24,8 +24,8 @@ describe('route protection matrix', () => {
 		'/settings',
 		'/en',
 		'/en/settings',
-		'/sudo',
-		'/en/sudo',
+		'/terminal',
+		'/en/terminal',
 		'/logout',
 		'/login/other',
 		'/loginx',
@@ -41,7 +41,7 @@ describe('route protection matrix', () => {
 		for (const p of ['/login', '/en/login', '/login/totp', '/setup', '/en/setup/']) {
 			expect(isGuestOnlyPath(p)).toBe(true);
 		}
-		for (const p of ['/', '/settings', '/sudo', '/api/health']) {
+		for (const p of ['/', '/settings', '/terminal', '/api/health']) {
 			expect(isGuestOnlyPath(p)).toBe(false);
 		}
 	});

@@ -26,7 +26,7 @@ Tarayıcı ──HTTPS──▶ Caddy ──▶ Panel (SvelteKit, kullanıcı: a
 ## Güvenlik (internete açık)
 - Tek yönetici, argon2, TOTP 2FA zorunlu, kurtarma kodları, oturum sınırı, giriş hız limiti + geçici kilit.
 - İlk kurulum sihirbazı yalnızca kurulumda konsola basılan tek kullanımlık token ile açılır (kurulum anında paneli başkası sahiplenemez).
-- Hassas işlemler (terminal, dosya yazma, silme, firewall, yedek geri yükleme) için "sudo modu": son 10 dk içinde 2FA ile yeniden doğrulama.
+- ~~Hassas işlemler için "sudo modu"~~ 2026-12-14 kararı: doğrulama kodu yalnızca girişte bir kez sorulur, sonrasında hiç sorulmaz (eski metin: son 10 dk içinde 2FA ile yeniden doğrulama.
 - CSP (inline yok; istisnalar açık soru: xterm.js 6 inline `<style>` ekliyor, mode-watcher inline script — nonce veya tema sunucu tarafında), güvenlik başlıkları, CSRF, SSRF izin listesi, sırlar `APP_KEY` ile şifreli, denetim kaydı.
 - Panel portu yalnızca localhost'ta; dışarı sadece Caddy (80/443) + SSH. ufw varsayılan "reddet". Docker'ın yayınladığı portlar ufw'yu atlar: veritabanlarına yayınlanmış port yok (bridge ağı) ya da yalnız 127.0.0.1; firewall sayfası bunu açıkça söyler.
 

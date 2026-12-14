@@ -1,5 +1,5 @@
 // Live smoke on an installed server: completes the wizard once (or signs in with the saved admin),
-// enters sudo mode, opens the real root terminal, checks the services and server pages and takes
+// opens the real root terminal, checks the services and server pages and takes
 // screenshots into LIVE_SHOTS when set. Credentials are kept in ~/.cache/atc-live-admin.json.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -107,7 +107,7 @@ async function signIn(page: Page, creds: Creds) {
 	await expect(page.locator('h1')).toHaveText('Panel');
 }
 
-test('live: wizard or sign-in, sudo, root terminal, services and server pages', async ({
+test('live: wizard or sign-in, root terminal, services and server pages', async ({
 	page,
 	request
 }) => {
@@ -147,11 +147,8 @@ test('live: wizard or sign-in, sudo, root terminal, services and server pages', 
 	await page.goto('/services?tab=updates');
 	await shot(page, 'updates');
 
-	// Terminal: sudo first, then a real root shell over the WebSocket bridge through Caddy.
+	// Terminal: a real root shell over the WebSocket bridge through Caddy, no second code.
 	await page.goto('/terminal');
-	await expect(page).toHaveURL(/\/sudo\?next=%2Fterminal$/);
-	await page.getByLabel('Doğrulama kodu').fill(await freshCode(creds));
-	await page.getByRole('button', { name: 'Doğrula ve devam et' }).click();
 	await expect(page).toHaveURL(/\/terminal$/);
 	await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
 	const term = page.getByTestId('terminal');

@@ -7,7 +7,6 @@ export const SESSION_COOKIE = 'atc_session';
 export const SESSION_MAX_PER_USER = 5;
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const SESSION_TOUCH_MS = 5 * 60 * 1000;
-export const SUDO_TTL_MS = 10 * 60 * 1000;
 
 export interface SessionInfo {
 	id: string;
@@ -147,17 +146,11 @@ export function pruneExpiredSessions(database: Db = getDb(), now = Date.now()): 
 		.run();
 }
 
-export function grantSudo(id: string, database: Db = getDb(), now = Date.now()): string {
-	const until = new Date(now + SUDO_TTL_MS).toISOString();
-	database.update(session).set({ sudoUntil: until }).where(eq(session.id, id)).run();
-	return until;
-}
-
-export function sudoActive(
-	info: Pick<SessionInfo, 'sudoUntil'> | null | undefined,
-	now = Date.now()
-) {
-	return !!info?.sudoUntil && Date.parse(info.sudoUntil) > now;
+/** Whether the sensitive-action guard is satisfied. Every session is opened with password and
+ * TOTP, so a live session is enough: the panel never asks for a second code after sign-in
+ * (decision 2026-12-14). `sudo_until` stays in the schema unused; migrations are forward-only. */
+export function sudoActive(info: Pick<SessionInfo, 'sudoUntil'> | null | undefined): boolean {
+	return !!info;
 }
 
 /** Short device label from a user agent, e.g. "Chrome · Linux". */

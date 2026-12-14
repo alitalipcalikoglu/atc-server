@@ -1,5 +1,5 @@
 import type { Locator, Page, TestInfo } from '@playwright/test';
-import { grantSudoRow, noHorizontalOverflow } from './auth';
+import { noHorizontalOverflow } from './auth';
 import { expect, ownTest } from './fixtures';
 
 // The sites pages talk to the fake agent (caddy.*, job.runSteps, fs.*, panel.*). Both Playwright
@@ -49,16 +49,15 @@ async function rowMenu(row: Locator, item: string): Promise<void> {
 	await row.page().getByRole('menuitem', { name: item, exact: true }).click();
 }
 
-ownTest('the sites pages need sudo mode first', async ({ own }) => {
+ownTest('the sites pages open right after sign-in without a second code', async ({ own }) => {
 	await own.page.goto('/sites');
-	await expect(own.page).toHaveURL(/\/sudo\?next=%2Fsites$/);
+	await expect(own.page).not.toHaveURL(/\/(sudo|login)/);
 	await own.page.goto('/sites/anything');
-	await expect(own.page).toHaveURL(/\/sudo\?next=%2Fsites%2Fanything$/);
+	await expect(own.page).not.toHaveURL(/\/(sudo|login)/);
 });
 
 ownTest('creates static sites and shows the Caddy and certificate status', async ({ own }, t) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await createStatic(page, `Blog ${project(t)}`, domain('blog', t));
 	await createStatic(
 		page,
@@ -88,8 +87,7 @@ ownTest('creates static sites and shows the Caddy and certificate status', async
 ownTest(
 	'certificate badges: valid with its end date, overdue, none without TLS',
 	async ({ own }, t) => {
-		const { page, session } = own;
-		grantSudoRow(session.id);
+		const { page } = own;
 		await createStatic(page, `Valid ${project(t)}`, domain('secure', t));
 		await createStatic(page, `Late ${project(t)}`, domain('expiring', t));
 		const valid = siteRow(page, `valid-${project(t)}`);
@@ -112,8 +110,7 @@ ownTest(
 );
 
 ownTest('a domain can belong to one site only', async ({ own }, t) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await createStatic(page, `First ${project(t)}`, domain('dup', t));
 	const dialog = await openCreate(page);
 	await fill(dialog, { name: `Second ${project(t)}`, domains: domain('dup', t) });
@@ -130,8 +127,7 @@ ownTest('a domain can belong to one site only', async ({ own }, t) => {
 });
 
 ownTest('creates a proxy site after fixing the upstream', async ({ own }, t) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	const dialog = await openCreate(page);
 	await fill(dialog, {
 		name: `Proxy ${project(t)}`,
@@ -154,8 +150,7 @@ ownTest('creates a proxy site after fixing the upstream', async ({ own }, t) => 
 });
 
 ownTest('takes a site offline and back with a confirm, and edits it', async ({ own }, t) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await createStatic(page, `Toggle ${project(t)}`, domain('toggle', t));
 	const row = siteRow(page, `toggle-${project(t)}`);
 	const sw = row.getByRole('switch');
@@ -193,8 +188,7 @@ ownTest('takes a site offline and back with a confirm, and edits it', async ({ o
 });
 
 ownTest('deploys from git, from an archive, rolls back and deletes', async ({ own }, t) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	const id = `deploy-${project(t)}`;
 	await createStatic(page, `Deploy ${project(t)}`, domain('deploy', t));
 	await siteRow(page, id)
@@ -293,8 +287,7 @@ ownTest('deploys from git, from an archive, rolls back and deletes', async ({ ow
 });
 
 ownTest('deletes a site from the list with a confirm', async ({ own }, t) => {
-	const { page, session } = own;
-	grantSudoRow(session.id);
+	const { page } = own;
 	await createStatic(page, `Remove ${project(t)}`, domain('remove', t));
 	const row = siteRow(page, `remove-${project(t)}`);
 	await rowMenu(row, 'Siteyi sil…');
@@ -314,8 +307,7 @@ ownTest('deletes a site from the list with a confirm', async ({ own }, t) => {
 ownTest(
 	'the panel address tab validates, confirms and shows the restart countdown',
 	async ({ own }, t) => {
-		const { page, session } = own;
-		grantSudoRow(session.id);
+		const { page } = own;
 		await page.goto('/sites');
 		await page.getByRole('tab', { name: 'Panel adresi' }).click();
 		await expect(page).toHaveURL(/tab=panel/);
