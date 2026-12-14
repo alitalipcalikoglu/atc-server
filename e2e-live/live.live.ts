@@ -244,6 +244,32 @@ test('live: wizard or sign-in, sudo, root terminal, services and server pages', 
 		await deleteDatabase(page, id);
 	}
 
+	// Security: read the real ufw / sshd / users state; install fail2ban for real once (desktop only).
+	await page.goto('/security');
+	await expect(page.locator('h1')).toHaveText('Güvenlik');
+	await shot(page, 'security');
+	for (const tab of ['firewall', 'ssh', 'users']) {
+		await page.goto(`/security?tab=${tab}`);
+		await expect(page.getByRole('tabpanel')).toBeVisible();
+		await shot(page, `security-${tab}`);
+	}
+	await page.goto('/security?tab=fail2ban');
+	if (test.info().project.name === 'desktop') {
+		const install = page.getByTestId('fail2ban-install');
+		if (await install.count()) {
+			await page.getByRole('button', { name: "fail2ban'ı kur…" }).click();
+			await page
+				.getByRole('dialog')
+				.getByRole('button', { name: "fail2ban'ı kur", exact: true })
+				.click();
+			const job = page.getByTestId('job-dialog');
+			await expect(job).toContainText('Tamamlandı', { timeout: 300_000 });
+			await job.getByRole('button', { name: 'Kapat' }).click();
+		}
+		await expect(page.getByTestId('fail2ban-install')).toHaveCount(0);
+	}
+	await shot(page, 'security-fail2ban');
+
 	expect(problems).toEqual([]);
 	expect(existsSync(CREDS)).toBe(true);
 });

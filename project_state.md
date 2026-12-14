@@ -14,8 +14,8 @@
 | 7 | Statik siteler | tamam (2026-12-14) |
 | 8 | Docker | tamam (2026-12-14) |
 | 9 | Veritabanları | tamam (2026-12-14) |
-| 10 | Güvenlik duvarı ve erişim | sırada (ajan + panel adaptörü hazır, UI ajanı Sonnet çalışıyor) |
-| 11 | Yedekler | servis katmanı hazır, UI bekliyor |
+| 10 | Güvenlik duvarı ve erişim | tamam (2026-12-14) |
+| 11 | Yedekler | sırada (servis katmanı hazır, UI ajanı Sonnet çalışıyor) |
 | 12 | Bildirimler | çekirdek + kanallar + PWA/push altyapısı hazır, UI bekliyor |
 | 13 | Kendini güncelleme + sürüm | update.sh + ajan op'ları + panel modülü hazır, UI ve sürüm bekliyor |
 
@@ -66,3 +66,4 @@
 - 2026-12-14 — Kullanıcı kuralı: alt ajan başlatırken kullanılan model yanıtta belirtilir (hafıza: subagent-report-model).
 - 2026-12-14 — Faz 12 çekirdek: `docs/research/notifications.md`; `notify/events.ts` (kimlikli olaylar fire/resolve/notify, tekrar aralığı, yükseltme), `notify/outbox.ts` (1m/5m/15m/1h/6h yeniden deneme, >3 satır tek özet, kalıcı hata = dead), `notify/rules.ts` (disk %90 histerezisli, CPU/bellek süreli, ajan düştü/düzeldi, başarısız servis, sertifika yenileme gecikti, giriş denemeleri, güvenlik güncellemeleri, dağıtım/yedek kancaları), kanallar SMTP (nodemailer 10), Telegram (HTML), webhook (`X-ATC-Signature-256` HMAC, `{ts}.{body}`), ntfy (JSON publish), web push (web-push 4, VAPID anahtarı `vapid_keys_enc`, 404/410'da abonelik silinir, push sunucu host izin listesi); `safe-fetch.ts` SSRF (özel aralık engeli + DNS sabitleme + yönlendirme yok + 64 KB). Tablolar `notification_channel|event|outbox`, `push_subscription` (`drizzle/0006`). PWA: dinamik `manifest.webmanifest`, `src/service-worker/` (push + küçük önbellek), ikonlar `static/icons`, `AppHead`; `/api/push` abonelik API'si. UI bekliyor.
 - 2026-12-14 — Faz 13 temel: `install/update.sh` (transient systemd birimi; yedek → indir/sha256 → install.sh ile staging build + takas → sağlık doğrulaması → başarısızlıkta önceki sürüme geri dönüş; `--switch` ile eski sürüme dön), ajan `panel.update.start|status`, `panel.releases`; panel `updates.ts` (GitHub releases API `safeFetch`, şifreli token `update_source`, sürüm karşılaştırma, `update_state`). UI ve v1.0.0 sürümü bekliyor.
+- 2026-12-14 — Faz 10 tamam (UI ajanı Sonnet): `/security` sekmeleri genel bakış (bulgular + durum ızgarası), güvenlik duvarı (ufw aç/kapat onaylı, kural ekle/sil, SSH portu otomatik izin), SSH (port/root girişi formu, parola girişi anahtarsız sudo kullanıcısı yokken reddedilir), kullanıcılar (parola, sudo ver/kaldır kilitlenme korumalı, SSH anahtarları), fail2ban (kurulum işi, ayarlar, yasakla/kaldır). Panel ana sayfası tek amber uyarı "N güvenlik uyarısı". Yeni ortak bileşenler `SelectField`, `WarnAlert`. Demo VM'de Docker 29.10.2 ve restic 0.20.0 ajan üzerinden kuruldu; canlı smoke gerçek PostgreSQL oluşturur/yedekler/siler.
