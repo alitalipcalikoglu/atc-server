@@ -1,7 +1,8 @@
 // Deploys as panel jobs: one running deploy per target, log lines streamed through the job registry
 // (`/api/jobs/[id]/stream`), the deploy row written by the pipeline itself. Archive deploys first
 // receive the upload under <dir>/uploads, then run like any other deploy.
-import { getApp, appDir, type AppRow } from '#lib/server/apps.js';
+import { fakeSetProcess } from '#lib/server/app-runtime.js';
+import { getApp, appDir, pm2Name, type AppRow } from '#lib/server/apps.js';
 import { runDeploy, type DeployKind, type DeployOutcome } from '#lib/server/deploy.js';
 import { uploadFromBody } from '#lib/server/files.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
@@ -48,7 +49,18 @@ type Runners = {
 	site: (row: SiteRow, opts: DeployJobOptions, emit: (l: string) => void) => Promise<DeployOutcome>;
 };
 const defaultRunners: Runners = {
-	app: (row, opts, emit) => runDeploy(row, { ...opts, emit }),
+	app: async (row, opts, emit) => {
+		// E2E: no app listens on the port and no pm2 runs, so the health check answers 200 and the
+		// in-process process table learns about the app the way pm2.start would have told it
+		const fake = process.env.ATC_E2E_FAKE_STATS === '1';
+		const outcome = await runDeploy(
+			row,
+			{ ...opts, emit },
+			fake ? { fetch: () => Promise.resolve(new Response(null, { status: 200 })) } : {}
+		);
+		if (fake && outcome.status === 'ok') fakeSetProcess(pm2Name(row.id), 'online');
+		return outcome;
+	},
 	site: (row, opts, emit) => runSiteDeploy(row, { ...opts, emit })
 };
 

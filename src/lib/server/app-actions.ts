@@ -1,0 +1,509 @@
+// Form-action bodies of /apps and /apps/[id]: parse, mutate the `app` row or its process, audit.
+// Pages re-export the ones they need; each returns an outcome the FormDialog/enhance wrappers show.
+import { redirect, type RequestEvent } from '@sveltejs/kit';
+import { z } from 'zod';
+import { agent } from '#lib/server/agent/client.js';
+import {
+	appAction,
+	fakeSetProcess,
+	flushAppLogs,
+	installRuntime,
+	listRuntimes,
+	removeRuntime,
+	resolveRuntime
+} from '#lib/server/app-runtime.js';
+import {
+	appEnv,
+	appInput,
+	appRecipe,
+	appSource,
+	AppError,
+	branchName,
+	createApp,
+	destroyApp,
+	ensureDeployKey,
+	envSchema,
+	getApp,
+	gitUrl,
+	listApps,
+	listDeploys,
+	parseEnvText,
+	pm2Name,
+	provisionApp,
+	RESERVED_ENV,
+	recipeStep,
+	setAppSource,
+	deleteAppRow,
+	updateApp,
+	type AppInput,
+	type AppRow
+} from '#lib/server/apps.js';
+import { audit } from '#lib/server/audit.js';
+import { requireSudo } from '#lib/server/auth/guard.js';
+import { startDeploy } from '#lib/server/deploy-jobs.js';
+import { remoteHead, splitArgs } from '#lib/server/deploy.js';
+import { parseForm } from '#lib/server/forms.js';
+import { JobConflictError } from '#lib/server/jobs.js';
+import { applyCaddy, listSites } from '#lib/server/sites.js';
+import { localizeHref } from '#lib/paraglide/runtime.js';
+import * as m from '#lib/paraglide/messages.js';
+
+export type AppOutcome =
+	| { kind: string; ok: true; [key: string]: unknown }
+	| { kind: string; ok: false; error: string; fieldErrors?: Record<string, string> };
+
+const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+const invalid = (kind: string, fieldErrors: Record<string, string> = {}): AppOutcome => ({
+	kind,
+	ok: false,
+	error: m.apps_error_invalid(),
+	fieldErrors
+});
+
+const fieldMessage: Record<string, () => string> = {
+	name: m.apps_error_name,
+	url: m.apps_error_url,
+	branch: m.apps_error_branch,
+	script: m.apps_error_script,
+	args: m.apps_error_args,
+	instances: m.apps_error_instances,
+	execMode: m.apps_error_invalid,
+	nodeVersion: m.apps_error_node_version,
+	healthPath: m.apps_error_health_path,
+	healthTimeoutSec: m.apps_error_health_timeout,
+	maxMemoryMb: m.apps_error_max_memory,
+	recipe: m.apps_error_recipe,
+	env: m.apps_error_env
+};
+
+/** Zod issue path of `appInput` -> the form field it belongs to. */
+function formField(path: readonly PropertyKey[]): string {
+	const [head, sub] = path;
+	if (head === 'source') return String(sub ?? 'url');
+	if (head === 'healthTimeoutMs') return 'healthTimeoutSec';
+	if (head === 'maxMemory') return 'maxMemoryMb';
+	return String(head ?? '_form');
+}
+
+function issueErrors(error: z.ZodError): Record<string, string> {
+	const out: Record<string, string> = {};
+	for (const issue of error.issues) {
+		const key = formField(issue.path);
+		out[key] ??= fieldMessage[key]?.() ?? m.apps_error_invalid();
+	}
+	return out;
+}
+
+async function guarded(
+	event: RequestEvent,
+	kind: string,
+	target: string,
+	work: () => Promise<Record<string, unknown> | void> | Record<string, unknown> | void
+): Promise<AppOutcome> {
+	const actor = event.locals.user!.username;
+	try {
+		const extra = (await work()) ?? {};
+		audit(actor, `apps.${kind}`, target, undefined, event.getClientAddress());
+		return { kind, ok: true, ...extra };
+	} catch (err) {
+		audit(
+			actor,
+			`apps.${kind}.failed`,
+			target,
+			{ error: errMessage(err) },
+			event.getClientAddress()
+		);
+		if (err instanceof AppError) {
+			const message = fieldMessage[err.field]?.() ?? err.message;
+			return { kind, ok: false, error: message, fieldErrors: { [err.field]: message } };
+		}
+		return { kind, ok: false, error: errMessage(err) };
+	}
+}
+
+/** The app that a form names; an unknown id sends the user back to the list. */
+export function ownApp(id: string | undefined): AppRow {
+	const row = id ? getApp(id) : undefined;
+	if (!row) redirect(303, localizeHref('/apps'));
+	return row;
+}
+
+const num = (s: string | undefined): number | undefined =>
+	s === undefined || s.trim() === '' ? undefined : Number(s);
+
+const FORM_FIELDS = new Set([
+	'name',
+	'sourceKind',
+	'url',
+	'branch',
+	'script',
+	'args',
+	'nodeVersion',
+	'instances',
+	'execMode',
+	'healthPath',
+	'healthTimeoutSec',
+	'maxMemoryMb',
+	'id'
+]);
+
+async function readRaw(event: RequestEvent): Promise<Record<string, string> | null> {
+	const parsed = await parseForm(event.request, z.record(z.string(), z.string().max(2000)));
+	if (!parsed.data || Object.keys(parsed.data).some((k) => !FORM_FIELDS.has(k))) return null;
+	return parsed.data;
+}
+
+/** The editable part of a row as `appInput` data (env and recipe stay as they are). */
+function inputOf(row: AppRow): Omit<AppInput, 'source'> {
+	return {
+		name: row.name,
+		script: row.script,
+		args: JSON.parse(row.args) as string[],
+		execMode: row.execMode,
+		instances: row.instances,
+		nodeVersion: row.nodeVersion,
+		env: appEnv(row),
+		recipe: appRecipe(row),
+		healthPath: row.healthPath,
+		healthTimeoutMs: row.healthTimeoutMs,
+		maxMemory: row.maxMemory
+	};
+}
+
+function overlay(raw: Record<string, string>, base: Partial<AppInput>): unknown {
+	const instances = num(raw.instances) ?? base.instances ?? 1;
+	const input: Record<string, unknown> = { ...base };
+	if (raw.name !== undefined) input.name = raw.name;
+	if (raw.sourceKind !== undefined)
+		input.source =
+			raw.sourceKind === 'archive'
+				? { kind: 'archive' }
+				: { kind: 'git', url: raw.url ?? '', branch: raw.branch ?? '' };
+	if (raw.script !== undefined) input.script = raw.script;
+	if (raw.args !== undefined) input.args = splitArgs(raw.args);
+	if (raw.instances !== undefined) input.instances = instances;
+	if (raw.execMode !== undefined || raw.instances !== undefined)
+		input.execMode = instances > 1 && raw.execMode === 'cluster' ? 'cluster' : 'fork';
+	if (raw.nodeVersion !== undefined) input.nodeVersion = raw.nodeVersion || null;
+	if (raw.healthPath !== undefined) input.healthPath = raw.healthPath.trim() || null;
+	if (raw.healthTimeoutSec !== undefined) {
+		const s = num(raw.healthTimeoutSec);
+		input.healthTimeoutMs = s === undefined ? undefined : s * 1000;
+	}
+	if (raw.maxMemoryMb !== undefined) {
+		const mb = num(raw.maxMemoryMb);
+		input.maxMemory = mb === undefined ? null : `${mb}M`;
+	}
+	return input;
+}
+
+// ---- create / settings ---------------------------------------------------------------------------
+
+export async function createAppAction(event: RequestEvent): Promise<AppOutcome> {
+	requireSudo(event);
+	const raw = await readRaw(event);
+	if (!raw) return invalid('create');
+	const result = appInput.safeParse(overlay(raw, {}));
+	if (!result.success) return invalid('create', issueErrors(result.error));
+	const input = result.data;
+	let id = '';
+	return guarded(event, 'create', input.name, async () => {
+		const row = createApp(input);
+		id = row.id;
+		try {
+			await provisionApp(row);
+		} catch (err) {
+			deleteAppRow(row.id);
+			throw err;
+		}
+		// the key can be created later from the deploy tab, so a failure here is not fatal
+		if (input.source.kind === 'git') await ensureDeployKey(row).catch(() => undefined);
+		return { id };
+	});
+}
+
+export async function updateAppAction(event: RequestEvent): Promise<AppOutcome> {
+	requireSudo(event);
+	const raw = await readRaw(event);
+	if (!raw) return invalid('update');
+	const row = ownApp(event.params.id ?? raw.id);
+	const result = appInput.omit({ source: true }).safeParse(overlay(raw, inputOf(row)));
+	if (!result.success) return invalid('update', issueErrors(result.error));
+	return guarded(event, 'update', row.id, () => {
+		updateApp(row.id, result.data);
+	});
+}
+
+// ---- environment, recipe, source -----------------------------------------------------------------
+
+export type EnvProblems = { reserved: string[]; badLines: number[] };
+
+/** Lines the editor must refuse: reserved keys (set by the panel) and lines that are no KEY=value. */
+export function envProblems(text: string): EnvProblems {
+	const reserved = new Set<string>();
+	const badLines: number[] = [];
+	text.split('\n').forEach((raw, i) => {
+		const line = raw.trim();
+		if (!line || line.startsWith('#')) return;
+		const eq = line.indexOf('=');
+		const key = eq > 0 ? line.slice(0, eq).trim() : '';
+		if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) badLines.push(i + 1);
+		else if (RESERVED_ENV.has(key)) reserved.add(key);
+	});
+	return { reserved: [...reserved], badLines };
+}
+
+export async function envAction(event: RequestEvent): Promise<AppOutcome> {
+	requireSudo(event);
+	const row = ownApp(event.params.id);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ env: z.string().max(200_000) }).strict()
+	);
+	if (!parsed.data) return invalid('env');
+	const { reserved, badLines } = envProblems(parsed.data.env);
+	if (reserved.length > 0 || badLines.length > 0) {
+		const message =
+			reserved.length > 0
+				? m.apps_env_error_reserved({ keys: reserved.join(', ') })
+				: m.apps_env_error_line({ line: badLines[0] });
+		return { kind: 'env', ok: false, error: message, fieldErrors: { env: message } };
+	}
+	const env = envSchema.safeParse(parseEnvText(parsed.data.env));
+	if (!env.success) return invalid('env', { env: m.apps_error_env() });
+	return guarded(event, 'env', row.id, () => {
+		updateApp(row.id, { ...inputOf(row), env: env.data });
+	});
+}
+
+export async function recipeAction(event: RequestEvent): Promise<AppOutcome> {
+	requireSudo(event);
+	const row = ownApp(event.params.id);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ recipe: z.string().max(60_000) }).strict()
+	);
+	if (!parsed.data) return invalid('recipe');
+	let steps: unknown;
+	try {
+		steps = JSON.parse(parsed.data.recipe);
+	} catch {
+		return invalid('recipe', { recipe: m.apps_error_recipe() });
+	}
+	const recipe = z.array(recipeStep).max(30).safeParse(steps);
+	if (!recipe.success) return invalid('recipe', { recipe: m.apps_error_recipe() });
+	return guarded(event, 'recipe', row.id, () => {
+		updateApp(row.id, { ...inputOf(row), recipe: recipe.data });
+	});
+}
+
+export async function sourceAction(event: RequestEvent): Promise<AppOutcome> {
+	requireSudo(event);
+	const row = ownApp(event.params.id);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ url: gitUrl, branch: branchName }).strict()
+	);
+	if (!parsed.data) {
+		return {
+			kind: 'source',
+			ok: false,
+			error: m.apps_error_invalid(),
+			fieldErrors: Object.fromEntries(
+				Object.keys(parsed.fieldErrors).map((k) => [
+					k,
+					k === 'url' ? m.sites_source_error_url() : m.sites_source_error_branch()
+				])
+			)
+		};
+	}
+	return guarded(event, 'source', row.id, async () => {
+		const before = appSource(row);
+		setAppSource(row.id, {
+			kind: 'git',
+			url: parsed.data.url,
+			branch: parsed.data.branch,
+			publicKey: before.kind === 'git' ? before.publicKey : undefined
+		});
+		await ensureDeployKey(ownApp(row.id));
+	});
+}
+
+/** Remote head of the branch against the last commit that was deployed successfully. */
+export async function checkAction(event: RequestEvent): Promise<AppOutcome> {
+	requireSudo(event);
+	const row = ownApp(event.params.id);
+	const source = appSource(row);
+	if (source.kind !== 'git') return { kind: 'check', ok: false, error: m.apps_deploy_no_source() };
+	const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 20_000));
+	let head: string | null;
+	try {
+		head = await Promise.race([
+			remoteHead(agent, { user: row.user, dir: row.dir, source }),
+			timeout
+		]);
+	} catch {
+		head = null;
+	}
+	const deployed =
+		listDeploys(row.id, 50, undefined, 'app').find((d) => d.status === 'ok' && d.commit)?.commit ??
+		null;
+	audit(event.locals.user!.username, 'apps.check', row.id, undefined, event.getClientAddress());
+	return { kind: 'check', ok: true, head, deployed };
+}
+
+// ---- deploys -------------------------------------------------------------------------------------
+
+function startAppDeploy(
+	event: RequestEvent,
+	row: AppRow,
+	kind: 'git' | 'rollback',
+	releaseDir?: string
+): AppOutcome {
+	const actor = event.locals.user!.username;
+	try {
+		const job = startDeploy('app', row.id, { kind, actor, releaseDir });
+		audit(
+			actor,
+			`apps.deploy.${kind}`,
+			row.id,
+			{ job: job.id, releaseDir },
+			event.getClientAddress()
+		);
+		return { kind, ok: true, jobId: job.id };
+	} catch (err) {
+		if (err instanceof JobConflictError) return { kind, ok: false, error: m.apps_deploy_running() };
+		return { kind, ok: false, error: errMessage(err) };
+	}
+}
+
+export function deployAction(event: RequestEvent): AppOutcome {
+	requireSudo(event);
+	const row = ownApp(event.params.id);
+	if (appSource(row).kind !== 'git')
+		return { kind: 'git', ok: false, error: m.apps_deploy_no_source() };
+	return startAppDeploy(event, row, 'git');
+}
+
+export async function rollbackAction(event: RequestEvent): Promise<AppOutcome> {
+	requireSudo(event);
+	const row = ownApp(event.params.id);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ releaseDir: z.string().max(500) }).strict()
+	);
+	// only a release this app deployed successfully can be switched back to
+	const known = parsed.data
+		? listDeploys(row.id, 50, undefined, 'app').find(
+				(d) =>
+					d.status === 'ok' &&
+					d.releaseDir === parsed.data.releaseDir &&
+					d.releaseDir.startsWith(`${row.dir}/releases/`)
+			)
+		: undefined;
+	if (!known) return invalid('rollback');
+	return startAppDeploy(event, row, 'rollback', known.releaseDir!);
+}
+
+// ---- process, logs, delete -----------------------------------------------------------------------
+
+export async function processAction(event: RequestEvent): Promise<AppOutcome> {
+	requireSudo(event);
+	const parsed = await parseForm(
+		event.request,
+		z
+			.object({ id: z.string().max(64), action: z.enum(['restart', 'reload', 'stop', 'start']) })
+			.strict()
+	);
+	if (!parsed.data) return invalid('process');
+	const row = ownApp(parsed.data.id);
+	const { action } = parsed.data;
+	return guarded(event, action, row.id, async () => {
+		await appAction(row, action === 'start' ? 'restart' : action);
+	});
+}
+
+export async function flushAction(event: RequestEvent): Promise<AppOutcome> {
+	requireSudo(event);
+	const row = ownApp(event.params.id);
+	return guarded(event, 'flush', row.id, async () => {
+		await flushAppLogs(row);
+	});
+}
+
+export async function deleteAppAction(event: RequestEvent): Promise<AppOutcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ id: z.string().max(64) }).strict());
+	if (!parsed.data) return invalid('delete');
+	const row = ownApp(parsed.data.id);
+	const attached = listSites().some((s) => s.appId === row.id);
+	return guarded(event, 'delete', row.id, async () => {
+		await destroyApp(row);
+		fakeSetProcess(pm2Name(row.id), null);
+		// attached sites were disabled by the row delete; Caddy must stop proxying to the dead port
+		if (attached) await applyCaddy().catch(() => undefined);
+	});
+}
+
+// ---- Node runtimes -------------------------------------------------------------------------------
+
+const versionSchema = z.string().regex(/^v\d+\.\d+\.\d+$/);
+const rangeSchema = z
+	.string()
+	.trim()
+	.regex(/^v?\d{1,3}(\.(\d{1,3}|x)){0,2}$/);
+
+export async function resolveRuntimeAction(event: RequestEvent): Promise<AppOutcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ range: rangeSchema }).strict());
+	if (!parsed.data) {
+		const message = m.apps_runtime_error_range();
+		return { kind: 'resolve', ok: false, error: message, fieldErrors: { range: message } };
+	}
+	try {
+		const { version, lts } = await resolveRuntime(parsed.data.range);
+		if (!version) {
+			const message = m.apps_runtime_error_none({ range: parsed.data.range });
+			return { kind: 'resolve', ok: false, error: message, fieldErrors: { range: message } };
+		}
+		const installed = (await listRuntimes()).some((r) => r.version === version);
+		return { kind: 'resolve', ok: true, version, lts, installed };
+	} catch (err) {
+		return { kind: 'resolve', ok: false, error: errMessage(err) };
+	}
+}
+
+export async function installRuntimeAction(event: RequestEvent): Promise<AppOutcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ version: versionSchema }).strict());
+	if (!parsed.data) return invalid('install');
+	const actor = event.locals.user!.username;
+	try {
+		const job = installRuntime(parsed.data.version);
+		audit(
+			actor,
+			'apps.runtime.install',
+			parsed.data.version,
+			{ job: job.id },
+			event.getClientAddress()
+		);
+		return { kind: 'install', ok: true, jobId: job.id };
+	} catch (err) {
+		if (err instanceof JobConflictError)
+			return { kind: 'install', ok: false, error: m.apps_runtime_install_running() };
+		return { kind: 'install', ok: false, error: errMessage(err) };
+	}
+}
+
+export async function removeRuntimeAction(event: RequestEvent): Promise<AppOutcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ version: versionSchema }).strict());
+	if (!parsed.data) return invalid('remove');
+	const { version } = parsed.data;
+	const using = listApps().filter((a) => a.nodeVersion === version);
+	if (using.length > 0)
+		return { kind: 'remove', ok: false, error: m.apps_runtime_in_use({ count: using.length }) };
+	return guarded(event, 'runtime.remove', version, async () => {
+		await removeRuntime(version);
+	});
+}

@@ -36,12 +36,15 @@
 	let {
 		releases,
 		current,
-		siteName,
+		rollbackTitle,
+		rollbackDescription,
 		onjob
 	}: {
 		releases: readonly Release[];
 		current: string | null;
-		siteName: string;
+		rollbackTitle: string;
+		/** Impact text of the rollback confirm; receives the release directory name. */
+		rollbackDescription: (release: string) => string;
 		onjob: (jobId: string) => void;
 	} = $props();
 
@@ -209,8 +212,8 @@
 				if (!v) rollbackTo = null;
 			}
 		}
-		title={m.sites_rollback_title({ name: siteName })}
-		description={m.sites_rollback_desc({ release: releaseLabel(rollbackTo.releaseDir) })}
+		title={rollbackTitle}
+		description={rollbackDescription(releaseLabel(rollbackTo.releaseDir))}
 		action={act('rollback')}
 		fields={{ releaseDir: rollbackTo.releaseDir ?? '' }}
 		submitLabel={m.sites_rollback_submit()}

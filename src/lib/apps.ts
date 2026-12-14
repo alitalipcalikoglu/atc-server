@@ -1,0 +1,152 @@
+// Pure helpers for the apps UI: process status, form values, argument lists and recipe editing.
+import type { Tone } from '#lib/components/app/tone.js';
+
+export type ProcessSummary = {
+	status: string;
+	pid: number | null;
+	uptimeMs: number | null;
+	restarts: number;
+	memoryBytes: number;
+	cpuPct: number;
+	execMode: string;
+	instances: number;
+	/** Absolute path of the Node binary the process runs on. */
+	interpreter: string | null;
+};
+
+/** What the badge says; `none` is an app that was never deployed, `unknown` a failed pm2 query. */
+export type StatusKey =
+	'online' | 'starting' | 'stopping' | 'stopped' | 'errored' | 'none' | 'unknown';
+
+export function statusKey(process: Pick<ProcessSummary, 'status'> | null | undefined): StatusKey {
+	if (process === undefined) return 'unknown';
+	if (process === null) return 'none';
+	switch (process.status) {
+		case 'online':
+			return 'online';
+		case 'launching':
+		case 'waiting restart':
+			return 'starting';
+		case 'stopping':
+			return 'stopping';
+		case 'stopped':
+			return 'stopped';
+		default:
+			return 'errored';
+	}
+}
+
+const tones: Record<StatusKey, Tone> = {
+	online: 'ok',
+	starting: 'info',
+	stopping: 'warn',
+	stopped: 'muted',
+	errored: 'err',
+	none: 'muted',
+	unknown: 'muted'
+};
+export const statusTone = (key: StatusKey): Tone => tones[key];
+
+/** Whether the process can be restarted (it exists); a never-deployed app has nothing to start. */
+export const canControl = (key: StatusKey): boolean => key !== 'none' && key !== 'unknown';
+
+/** Reload (zero downtime) only makes sense with several cluster instances. */
+export const canReload = (app: { execMode: string; instances: number }): boolean =>
+	app.execMode === 'cluster' && app.instances > 1;
+
+/** Argument list shown on one line; words with spaces or quotes are quoted so the line splits back. */
+export function joinArgs(args: readonly string[]): string {
+	return args
+		.map((a) =>
+			a === '' || /[\s"'\\]/.test(a) ? `"${a.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"` : a
+		)
+		.join(' ');
+}
+
+export type CommitState = 'unknown' | 'current' | 'behind' | 'never';
+
+/** Remote head against the commit of the last successful deploy. */
+export function commitState(remote: string | null, deployed: string | null): CommitState {
+	if (!remote) return 'unknown';
+	if (!deployed) return 'never';
+	return remote === deployed ? 'current' : 'behind';
+}
+
+/** Number of apps that run on each installed Node version. */
+export function runtimeUsage(
+	apps: readonly { nodeVersion: string | null }[]
+): Record<string, number> {
+	const out: Record<string, number> = {};
+	for (const a of apps) if (a.nodeVersion) out[a.nodeVersion] = (out[a.nodeVersion] ?? 0) + 1;
+	return out;
+}
+
+export type RecipeDraft = { id: number; name: string; command: string; timeoutMs: number };
+
+/** Moves the step at `index` by `delta` places (clamped); returns a new list. */
+export function moveStep<T>(list: readonly T[], index: number, delta: -1 | 1): T[] {
+	const to = index + delta;
+	if (index < 0 || index >= list.length || to < 0 || to >= list.length) return [...list];
+	const out = [...list];
+	[out[index], out[to]] = [out[to], out[index]];
+	return out;
+}
+
+/** Where an app's or site's files come from, as the deploy cards show it. */
+export type DeploySource =
+	{ kind: 'git'; url: string; branch: string; publicKey: string } | { kind: 'archive' } | null;
+
+export type AppSummary = {
+	id: string;
+	name: string;
+	port: number;
+	user: string;
+	dir: string;
+	nodeVersion: string | null;
+	execMode: string;
+	instances: number;
+	process: ProcessSummary | null | undefined;
+};
+
+export type ActiveApp =
+	| null
+	| { kind: 'create' }
+	| { kind: 'restart' | 'reload' | 'stop' | 'start' | 'delete'; app: AppSummary };
+
+export type AppValues = {
+	name: string;
+	sourceKind: 'git' | 'archive';
+	url: string;
+	branch: string;
+	script: string;
+	args: string;
+	nodeVersion: string;
+	instances: string;
+	execMode: 'fork' | 'cluster';
+	healthPath: string;
+	healthTimeoutSec: string;
+	maxMemoryMb: string;
+};
+
+export const emptyAppValues = (): AppValues => ({
+	name: '',
+	sourceKind: 'git',
+	url: '',
+	branch: 'main',
+	script: 'server.js',
+	args: '',
+	nodeVersion: '',
+	instances: '1',
+	execMode: 'fork',
+	healthPath: '/',
+	healthTimeoutSec: '30',
+	maxMemoryMb: ''
+});
+
+/** `512M` -> `512`; other units are shown in whole megabytes. */
+export function memoryToMb(max: string | null): string {
+	const m = /^(\d+)([KMG])$/.exec(max ?? '');
+	if (!m) return '';
+	const n = Number(m[1]);
+	return String(m[2] === 'G' ? n * 1024 : m[2] === 'K' ? Math.max(1, Math.round(n / 1024)) : n);
+}

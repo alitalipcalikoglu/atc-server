@@ -4,15 +4,15 @@
 	import { goto } from '$app/navigation';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import ArchiveDialog from '#lib/components/app/ArchiveDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
+	import ReleaseHistory from '#lib/components/app/ReleaseHistory.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
-	import ArchiveDialog from './ArchiveDialog.svelte';
 	import DeployTab from './DeployTab.svelte';
-	import ReleasesTab from './ReleasesTab.svelte';
 	import SettingsTab from './SettingsTab.svelte';
 	import type { PageProps } from './$types';
 
@@ -61,10 +61,11 @@
 						onarchive={() => (archiving = true)}
 					/>
 				{:else if t === 'releases'}
-					<ReleasesTab
+					<ReleaseHistory
 						releases={data.releases}
 						current={data.current}
-						siteName={data.site.name}
+						rollbackTitle={m.sites_rollback_title({ name: data.site.name })}
+						rollbackDescription={(release: string) => m.sites_rollback_desc({ release })}
 						onjob={(id: string) => (jobId = id)}
 					/>
 				{:else}
@@ -75,5 +76,10 @@
 	{/each}
 </Tabs.Root>
 
-<ArchiveDialog bind:open={archiving} siteId={data.site.id} onjob={(id: string) => (jobId = id)} />
+<ArchiveDialog
+	bind:open={archiving}
+	url={`/api/sites/${data.site.id}/archive`}
+	description={m.sites_archive_desc()}
+	onjob={(id: string) => (jobId = id)}
+/>
 <JobDialog bind:jobId title={m.sites_job_title({ name: data.site.name })} />

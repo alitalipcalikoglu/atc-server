@@ -9,9 +9,16 @@
 
 	let {
 		open = $bindable(false),
-		siteId,
+		url,
+		description,
 		onjob
-	}: { open?: boolean; siteId: string; onjob: (jobId: string) => void } = $props();
+	}: {
+		open?: boolean;
+		/** Upload endpoint without the query, e.g. `/api/sites/blog/archive`. */
+		url: string;
+		description: string;
+		onjob: (jobId: string) => void;
+	} = $props();
 
 	let picker: HTMLInputElement | null = $state(null);
 	let uploading = $state(false);
@@ -38,7 +45,7 @@
 		size = file.size;
 		loaded = 0;
 		const reply = await putFile(
-			`/api/sites/${siteId}/archive?name=${encodeURIComponent(file.name)}`,
+			`${url}?name=${encodeURIComponent(file.name)}`,
 			file,
 			(n) => (loaded = n)
 		);
@@ -60,7 +67,7 @@
 	<Dialog.Content>
 		<Dialog.Header>
 			<Dialog.Title>{m.sites_archive_title()}</Dialog.Title>
-			<Dialog.Description>{m.sites_archive_desc()}</Dialog.Description>
+			<Dialog.Description>{description}</Dialog.Description>
 		</Dialog.Header>
 		<div class="grid min-w-0 gap-4">
 			<FormError message={error ?? undefined} />

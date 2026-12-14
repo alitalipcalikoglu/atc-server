@@ -1,0 +1,353 @@
+import type { Locator, Page, TestInfo } from '@playwright/test';
+import { grantSudoRow, noHorizontalOverflow } from './auth';
+import { expect, ownTest } from './fixtures';
+
+// The apps pages run on the fake agent (users.*, fs.*, job.runSteps) and the in-process pm2 fake
+// (ATC_E2E_FAKE_STATS=1): a successful deploy makes the process "online". Both Playwright projects
+// share one database, so every test names its app after its project.
+
+const project = (t: TestInfo) => t.project.name;
+const GIT = 'git@github.com:acme/shop.git';
+const appRow = (page: Page, id: string) => page.locator(`[data-testid="app-row"][data-id="${id}"]`);
+
+async function expectNoOverflow(page: Page): Promise<void> {
+	const o = await noHorizontalOverflow(page);
+	expect(o.scroll, 'no horizontal scroll').toBeLessThanOrEqual(o.client);
+}
+
+async function openCreate(page: Page): Promise<Locator> {
+	await page.goto('/apps');
+	await page.getByRole('button', { name: 'Yeni uygulama…' }).click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog).toBeVisible();
+	return dialog;
+}
+
+/** Creates an app with a git source and lands on its deploy tab; returns its id. */
+async function createApp(page: Page, name: string): Promise<string> {
+	const dialog = await openCreate(page);
+	await dialog.getByLabel('Ad', { exact: true }).fill(name);
+	await dialog.getByLabel('Depo adresi').fill(GIT);
+	await dialog.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
+	await expect(page).toHaveURL(/\/apps\/[\w-]+\?tab=deploy$/);
+	return /\/apps\/([\w-]+)\?/.exec(page.url())![1];
+}
+
+async function deployFromGit(page: Page): Promise<void> {
+	await page.getByRole('button', { name: "Git'ten dağıt…" }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Dağıt', exact: true }).click();
+	const job = page.getByTestId('job-dialog');
+	await expect(job).toContainText('deadbeef');
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+}
+
+async function rowMenu(row: Locator, item: string): Promise<void> {
+	await row.getByRole('button', { name: /için işlemler$/ }).click();
+	await row.page().getByRole('menuitem', { name: item, exact: true }).click();
+}
+
+ownTest('the apps pages need sudo mode first', async ({ own }) => {
+	await own.page.goto('/apps');
+	await expect(own.page).toHaveURL(/\/sudo\?next=%2Fapps$/);
+	await own.page.goto('/apps/anything');
+	await expect(own.page).toHaveURL(/\/sudo\?next=%2Fapps%2Fanything$/);
+});
+
+ownTest('creates an app, validates the git address and lists the port', async ({ own }, t) => {
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	const name = `Shop ${project(t)}`;
+	const dialog = await openCreate(page);
+	await expect(page.locator('h1')).toHaveText('Uygulamalar');
+	await expect(page.locator('h1')).toHaveCount(1);
+
+	await dialog.getByLabel('Ad', { exact: true }).fill(name);
+	await dialog.getByLabel('Depo adresi').fill('not a url');
+	await dialog.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
+	await expect(dialog.getByText('Geçerli bir git adresi girin.')).toBeVisible();
+	// the typed values survive the failed submit
+	await expect(dialog.getByLabel('Ad', { exact: true })).toHaveValue(name);
+
+	await dialog.getByLabel('Depo adresi').fill(GIT);
+	await dialog.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
+	await expect(page).toHaveURL(new RegExp(`/apps/shop-${project(t)}\\?tab=deploy$`));
+	await expect(page.locator('h1')).toHaveText(name);
+	// the deploy key was generated at creation
+	await expect(page.getByTestId('deploy-key')).toContainText('ssh-ed25519');
+	await expectNoOverflow(page);
+
+	await page.goto('/apps');
+	const row = appRow(page, `shop-${project(t)}`);
+	await expect(row).toContainText(name);
+	await expect(row.getByTestId('app-port')).toHaveText(/^Port 4\d{3}$/);
+	await expect(row.getByTestId('app-status')).toHaveAttribute('data-status', 'none');
+	await expect(row).toContainText('Dağıtılmadı');
+	await expectNoOverflow(page);
+});
+
+ownTest('deploys from git, then shows the process and the release', async ({ own }, t) => {
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	const id = await createApp(page, `Deploy ${project(t)}`);
+
+	// nothing deployed yet: the remote head is compared with no commit
+	await page.getByRole('button', { name: 'Uzak dalı kontrol et' }).click();
+	await expect(page.getByTestId('check-result')).toContainText('Henüz dağıtım yok');
+	await expect(page.getByTestId('check-result')).toContainText('aaaaaaa');
+
+	// recipe editor: add a step, save, it runs in the deploy
+	await page.getByRole('button', { name: 'Adım ekle' }).click();
+	const steps = page.getByTestId('recipe-step');
+	await expect(steps).toHaveCount(4);
+	await steps.last().getByLabel('Adım adı').fill('test');
+	await steps.last().getByLabel('Komut').fill('npm test');
+	// on phones the creation toast can sit over the button, so click without hit testing
+	await page.getByRole('button', { name: 'Adımları kaydet' }).dispatchEvent('click');
+	await expect(page.getByText('Dağıtım adımları kaydedildi')).toBeVisible();
+	await expectNoOverflow(page);
+
+	await page.getByRole('button', { name: "Git'ten dağıt…" }).click();
+	const confirm = page.getByRole('dialog');
+	await expect(confirm).toContainText('Önceki sürüm geri alma için saklanır');
+	await confirm.getByRole('button', { name: 'Dağıt', exact: true }).click();
+	const job = page.getByTestId('job-dialog');
+	await expect(job).toContainText('deadbeef');
+	await expect(job).toContainText('fake: npm test');
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+
+	// the remote head moved on from the deployed commit
+	await page.getByRole('button', { name: 'Uzak dalı kontrol et' }).click();
+	await expect(page.getByTestId('check-result')).toHaveAttribute('data-state', 'behind');
+	await expect(page.getByTestId('check-result')).toContainText('Yeni commit var: aaaaaaa');
+
+	await page.getByRole('tab', { name: 'Genel bakış' }).click();
+	await expect(page).toHaveURL(/tab=overview/);
+	await expect(page.getByTestId('process-status')).toHaveAttribute('data-status', 'online');
+	await expect(page.getByTestId('process-status')).toContainText('Çalışıyor');
+	await expect(page.getByText('Bellek')).toBeVisible();
+	await expectNoOverflow(page);
+
+	await page.getByRole('tab', { name: 'Sürümler' }).click();
+	const rows = page.getByTestId('release-row');
+	await expect(rows).toHaveCount(1);
+	await expect(rows.first()).toContainText('Başarılı');
+	await expect(rows.first()).toContainText('deadbee');
+	await expect(rows.first().getByTestId('release-current')).toBeVisible();
+	await rowMenu(rows.first(), 'Günlüğü göster…');
+	await expect(page.getByTestId('release-log-dialog')).toContainText('deadbeef');
+	await page.getByTestId('release-log-dialog').getByRole('button', { name: 'Kapat' }).click();
+	await expectNoOverflow(page);
+
+	await page.goto('/apps');
+	const row = appRow(page, id);
+	await expect(row.getByTestId('app-status')).toHaveAttribute('data-status', 'online');
+	await expect(row.getByTestId('app-usage')).toContainText('yeniden başlatma');
+	await expectNoOverflow(page);
+});
+
+ownTest('environment variables reject reserved keys and offer a restart', async ({ own }, t) => {
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	const id = await createApp(page, `Env ${project(t)}`);
+	await deployFromGit(page);
+	await page.goto(`/apps/${id}?tab=env`);
+	await expect(page.locator('h1')).toHaveText(`Env ${project(t)}`);
+
+	const field = page.getByRole('textbox', { name: 'Değişkenler' });
+	await field.fill('PORT=80\nFOO=bar');
+	await page.getByRole('button', { name: 'Kaydet' }).click();
+	await expect(page.getByText('PORT panel tarafından ayarlanır')).toBeVisible();
+	await expect(field).toHaveValue('PORT=80\nFOO=bar');
+
+	await field.fill('FOO=bar\nGREETING="hello world"');
+	await page.getByRole('button', { name: 'Kaydet' }).click();
+	await expect(
+		page.getByText('Değişiklik bir sonraki dağıtımda ya da yeniden başlatmada')
+	).toBeVisible();
+	await expectNoOverflow(page);
+
+	await page.getByRole('button', { name: 'Şimdi yeniden başlat…' }).click();
+	const confirm = page.getByRole('dialog');
+	await expect(confirm).toContainText('Dosyalar, sürümler ve ayarlar korunur');
+	await confirm.getByRole('button', { name: 'Yeniden başlat', exact: true }).click();
+	await expect(page.getByText(`Env ${project(t)} yeniden başlatıldı`)).toBeVisible();
+
+	// stored (encrypted) and shown again after a reload
+	await page.goto(`/apps/${id}?tab=env`);
+	await expect(page.getByRole('textbox', { name: 'Değişkenler' })).toHaveValue(
+		'FOO=bar\nGREETING="hello world"'
+	);
+});
+
+ownTest('logs show the last lines, follow live and can be cleared', async ({ own }, t) => {
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	const id = await createApp(page, `Logs ${project(t)}`);
+	await deployFromGit(page);
+	await page.goto(`/apps/${id}?tab=logs`);
+
+	const rows = page.getByTestId('log-row');
+	await expect(rows.first()).toContainText(`app-${id} listening on port 4000`);
+	await expect(rows.nth(1)).toContainText('GET / 200');
+
+	// the error stream is empty
+	await page.getByRole('radio', { name: 'Hatalar' }).click();
+	await expect(page.getByText('Günlük boş')).toBeVisible();
+	await page.getByRole('radio', { name: 'Çıktı' }).click();
+
+	await page.getByRole('switch', { name: 'Canlı akış' }).click();
+	await expect(rows.filter({ hasText: 'tick 1' }).first()).toBeVisible();
+	await expectNoOverflow(page);
+	await page.getByRole('switch', { name: 'Canlı akış' }).click();
+
+	await page.getByRole('button', { name: 'Günlükleri temizle…' }).click();
+	const confirm = page.getByRole('alertdialog');
+	await expect(confirm).toContainText('yeniden başlamaz');
+	await confirm.getByRole('button', { name: 'Günlükleri temizle', exact: true }).click();
+	await expect(page.getByText(`Logs ${project(t)} günlükleri temizlendi`)).toBeVisible();
+});
+
+ownTest('restarts and stops a running app after a confirm', async ({ own }, t) => {
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	const id = await createApp(page, `Ctl ${project(t)}`);
+	await deployFromGit(page);
+	await page.goto(`/apps/${id}`);
+
+	await page.getByRole('button', { name: 'Yeniden başlat…' }).click();
+	const restart = page.getByRole('dialog');
+	await expect(restart).toContainText('birkaç saniye yanıt veremez');
+	await restart.getByRole('button', { name: 'Vazgeç' }).click();
+	await expect(restart).toBeHidden();
+	await page.getByRole('button', { name: 'Yeniden başlat…' }).click();
+	await restart.getByRole('button', { name: 'Yeniden başlat', exact: true }).click();
+	await expect(page.getByText(`Ctl ${project(t)} yeniden başlatıldı`)).toBeVisible();
+
+	// reload needs cluster mode, so it is not offered here
+	await expect(page.getByRole('button', { name: 'Yeniden yükle…' })).toHaveCount(0);
+
+	await page.getByRole('button', { name: 'Durdur…' }).click();
+	const stop = page.getByRole('alertdialog');
+	await expect(stop).toContainText('yeniden başlatılana kadar');
+	await stop.getByRole('button', { name: 'Durdur', exact: true }).click();
+	await expect(page.getByTestId('process-status')).toHaveAttribute('data-status', 'stopped');
+
+	// from the list: start again through the row menu
+	await page.goto('/apps');
+	const row = appRow(page, id);
+	await rowMenu(row, 'Başlat…');
+	await page.getByRole('dialog').getByRole('button', { name: 'Başlat', exact: true }).click();
+	await expect(row.getByTestId('app-status')).toHaveAttribute('data-status', 'online');
+});
+
+ownTest('settings save, offer cluster mode and the app can be deleted', async ({ own }, t) => {
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	const id = await createApp(page, `Cfg ${project(t)}`);
+	await page.goto(`/apps/${id}?tab=settings`);
+
+	await expect(page.getByLabel('Çalışma kipi')).toHaveCount(0);
+	await page.getByLabel('Örnek sayısı').fill('2');
+	await expect(page.getByRole('combobox', { name: 'Çalışma kipi' })).toBeVisible();
+	await page.getByRole('combobox', { name: 'Çalışma kipi' }).click();
+	await page.getByRole('option', { name: 'Küme (cluster)' }).click();
+	await page.getByLabel('Başlangıç dosyası').fill('build/index.js');
+	await page.getByLabel('Argümanlar').fill('--flag "two words"');
+	await page.getByLabel('Bellek sınırı').fill('512');
+	await page.getByRole('button', { name: 'Kaydet' }).click();
+	await expect(page.getByText(`Cfg ${project(t)} ayarları kaydedildi`)).toBeVisible();
+	await page.reload();
+	await expect(page.getByLabel('Örnek sayısı')).toHaveValue('2');
+	await expect(page.getByLabel('Başlangıç dosyası')).toHaveValue('build/index.js');
+	await expect(page.getByLabel('Argümanlar')).toHaveValue('--flag "two words"');
+	await expect(page.getByLabel('Bellek sınırı')).toHaveValue('512');
+
+	await page.getByLabel('Başlangıç dosyası').fill('/etc/passwd');
+	await page.getByRole('button', { name: 'Kaydet' }).click();
+	await expect(page.getByText('Sürüm dizinine göre bir yol yazın').first()).toBeVisible();
+	await expectNoOverflow(page);
+
+	await page.getByRole('button', { name: 'Uygulamayı sil…' }).click();
+	const del = page.getByRole('alertdialog');
+	await expect(del).toContainText(`app-${id}`);
+	await expect(del).toContainText(`/srv/apps/${id}`);
+	await expect(del).toContainText('devre dışı bırakılır');
+	await del.getByRole('button', { name: 'Uygulamayı sil', exact: true }).click();
+	await expect(page).toHaveURL(/\/apps$/);
+	await expect(appRow(page, id)).toHaveCount(0);
+});
+
+ownTest('deletes an app from the list with a confirm', async ({ own }, t) => {
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	const id = await createApp(page, `Gone ${project(t)}`);
+	await page.goto('/apps');
+	const row = appRow(page, id);
+	await rowMenu(row, 'Uygulamayı sil…');
+	const confirm = page.getByRole('alertdialog');
+	await expect(confirm).toContainText(`/srv/apps/${id}`);
+	await confirm.getByRole('button', { name: 'Vazgeç' }).click();
+	await expect(row).toBeVisible();
+	await rowMenu(row, 'Uygulamayı sil…');
+	await confirm.getByRole('button', { name: 'Uygulamayı sil', exact: true }).click();
+	await expect(row).toHaveCount(0);
+});
+
+ownTest('Node versions: find, install as a job and remove', async ({ own }, t) => {
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	// the two projects share one runtime list, so each installs its own major
+	const major = project(t) === 'desktop' ? '22' : '23';
+	const version = `v${major}.11.0`;
+	await page.goto('/apps');
+	await page.getByRole('tab', { name: 'Node sürümleri' }).click();
+	await expect(page).toHaveURL(/tab=runtimes/);
+	await expect(page.getByRole('button', { name: 'Yeni uygulama…' })).toHaveCount(0);
+	await expect(page.getByTestId('runtimes-table')).toContainText('v26.15.0');
+	await expectNoOverflow(page);
+
+	await page.getByLabel('Sürüm', { exact: true }).fill('lts/*');
+	await page.getByRole('button', { name: 'Sürümü bul' }).click();
+	await expect(page.getByText('v24, 24.x ya da 24.11 gibi').first()).toBeVisible();
+
+	await page.getByLabel('Sürüm', { exact: true }).fill(`v${major}`);
+	await page.getByRole('button', { name: 'Sürümü bul' }).click();
+	await expect(page.getByTestId('runtime-found')).toContainText(`${version} bulundu.`);
+	await page.getByRole('button', { name: `${version} kur…` }).click();
+	const confirm = page.getByRole('dialog');
+	await expect(confirm).toContainText('birkaç dakika sürebilir');
+	await confirm.getByRole('button', { name: 'Kur', exact: true }).click();
+	const job = page.getByTestId('job-dialog');
+	await expect(job).toContainText('verified sha256');
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	const row = page.locator(`[data-testid="runtime-row"][data-version="${version}"]`);
+	await expect(row).toContainText('0 uygulama');
+	await expectNoOverflow(page);
+
+	// a version an app uses cannot be removed
+	const id = await createApp(page, `Pinned ${project(t)}`);
+	await page.goto(`/apps/${id}?tab=settings`);
+	await page.getByRole('combobox', { name: 'Node sürümü' }).click();
+	await page.getByRole('option', { name: version }).click();
+	await page.getByRole('button', { name: 'Kaydet' }).click();
+	await expect(page.getByText(`Pinned ${project(t)} ayarları kaydedildi`)).toBeVisible();
+	await page.goto('/apps?tab=runtimes');
+	await expect(row).toContainText('1 uygulama');
+	await expect(row.getByRole('button', { name: `${version} sürümünü kaldır` })).toBeDisabled();
+
+	// free again: remove it
+	await page.goto(`/apps/${id}?tab=settings`);
+	await page.getByRole('combobox', { name: 'Node sürümü' }).click();
+	await page.getByRole('option', { name: 'Sistem varsayılanı' }).click();
+	await page.getByRole('button', { name: 'Kaydet' }).click();
+	await expect(page.getByText(`Pinned ${project(t)} ayarları kaydedildi`)).toBeVisible();
+	await page.goto('/apps?tab=runtimes');
+	await row.getByRole('button', { name: `${version} sürümünü kaldır` }).click();
+	const remove = page.getByRole('alertdialog');
+	await expect(remove).toContainText(`/opt/atc-server/runtimes/${version}`);
+	await remove.getByRole('button', { name: 'Sürümü kaldır' }).click();
+	await expect(row).toHaveCount(0);
+});

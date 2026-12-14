@@ -38,7 +38,7 @@
 		{ label: m.nav_terminal, icon: SquareTerminalIcon, path: '/terminal' },
 		{ label: m.nav_files, icon: FolderIcon, path: '/files' },
 		{ label: m.nav_sites, icon: GlobeIcon, path: '/sites' },
-		{ label: m.nav_apps, icon: BoxesIcon },
+		{ label: m.nav_apps, icon: BoxesIcon, path: '/apps' },
 		{ label: m.nav_docker, icon: ContainerIcon },
 		{ label: m.nav_databases, icon: DatabaseIcon },
 		{ label: m.nav_security, icon: ShieldIcon },

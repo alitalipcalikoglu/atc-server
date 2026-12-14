@@ -1,0 +1,191 @@
+<script lang="ts">
+	import { Label } from '#lib/components/ui/label/index.js';
+	import * as Select from '#lib/components/ui/select/index.js';
+	import NumberField from '#lib/components/app/NumberField.svelte';
+	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
+	import TextField from '#lib/components/app/TextField.svelte';
+	import * as m from '#lib/paraglide/messages.js';
+	import type { AppValues } from '#lib/apps.js';
+
+	const SYSTEM = 'system';
+
+	let {
+		values = $bindable(),
+		runtimes,
+		errors = {},
+		idPrefix,
+		mode
+	}: {
+		values: AppValues;
+		/** Installed Node versions. */
+		runtimes: readonly string[];
+		errors?: Record<string, string>;
+		/** Distinguishes element ids when two forms can be on screen. */
+		idPrefix: string;
+		/** A new app picks its source; an existing one has more settings and keeps its source. */
+		mode: 'create' | 'edit';
+	} = $props();
+
+	const sourceOptions = [
+		{ value: 'git' as const, label: m.apps_source_git() },
+		{ value: 'archive' as const, label: m.apps_source_archive() }
+	];
+	const execLabels = { fork: m.apps_exec_fork, cluster: m.apps_exec_cluster };
+	const cluster = $derived(Number(values.instances) > 1);
+	// a version the app uses but that was removed from the server still shows in the list
+	const versions = $derived(
+		values.nodeVersion && !runtimes.includes(values.nodeVersion)
+			? [...runtimes, values.nodeVersion]
+			: runtimes
+	);
+</script>
+
+<TextField
+	id="{idPrefix}-name"
+	name="name"
+	label={m.apps_field_name()}
+	error={errors.name}
+	bind:value={values.name}
+	required
+/>
+{#if mode === 'create'}
+	<div class="flex min-w-0 flex-col gap-1.5">
+		<span class="text-sm leading-none font-medium">{m.apps_field_source()}</span>
+		<input type="hidden" name="sourceKind" value={values.sourceKind} />
+		<div>
+			<SegmentedControl
+				value={values.sourceKind}
+				options={sourceOptions}
+				label={m.apps_field_source()}
+				onchange={(v: 'git' | 'archive') => (values.sourceKind = v)}
+			/>
+		</div>
+		{#if values.sourceKind === 'archive'}
+			<p class="text-sm text-muted-foreground">{m.apps_source_archive_help()}</p>
+		{/if}
+	</div>
+	{#if values.sourceKind === 'git'}
+		<TextField
+			id="{idPrefix}-url"
+			name="url"
+			label={m.sites_source_url()}
+			help={m.sites_source_url_help()}
+			error={errors.url}
+			bind:value={values.url}
+			required
+		/>
+		<TextField
+			id="{idPrefix}-branch"
+			name="branch"
+			label={m.sites_source_branch()}
+			error={errors.branch}
+			bind:value={values.branch}
+			required
+		/>
+	{/if}
+{/if}
+<TextField
+	id="{idPrefix}-script"
+	name="script"
+	label={m.apps_field_script()}
+	help={m.apps_field_script_help()}
+	error={errors.script}
+	bind:value={values.script}
+	required
+/>
+{#if mode === 'edit'}
+	<TextField
+		id="{idPrefix}-args"
+		name="args"
+		label={m.apps_field_args()}
+		help={m.apps_field_args_help()}
+		error={errors.args}
+		bind:value={values.args}
+	/>
+{/if}
+<div class="flex min-w-0 flex-col gap-1.5">
+	<Label for="{idPrefix}-node">{m.apps_field_node()}</Label>
+	<input type="hidden" name="nodeVersion" value={values.nodeVersion} />
+	<Select.Root
+		type="single"
+		bind:value={
+			() => values.nodeVersion || SYSTEM, (v) => (values.nodeVersion = v === SYSTEM ? '' : v)
+		}
+	>
+		<Select.Trigger id="{idPrefix}-node" class="tap w-full">
+			{values.nodeVersion || m.apps_node_system()}
+		</Select.Trigger>
+		<Select.Content>
+			<Select.Item value={SYSTEM} label={m.apps_node_system()} />
+			{#each versions as v (v)}
+				<Select.Item value={v} label={v} />
+			{/each}
+		</Select.Content>
+	</Select.Root>
+	{#if errors.nodeVersion}
+		<p class="text-sm text-destructive">{errors.nodeVersion}</p>
+	{:else}
+		<p class="text-sm text-muted-foreground">{m.apps_field_node_help()}</p>
+	{/if}
+</div>
+<NumberField
+	id="{idPrefix}-instances"
+	name="instances"
+	label={m.apps_field_instances()}
+	help={m.apps_field_instances_help()}
+	error={errors.instances}
+	min={1}
+	max={32}
+	bind:value={values.instances}
+	required
+/>
+{#if cluster}
+	<div class="flex min-w-0 flex-col gap-1.5">
+		<Label for="{idPrefix}-exec">{m.apps_field_exec()}</Label>
+		<input type="hidden" name="execMode" value={values.execMode} />
+		<Select.Root type="single" bind:value={() => values.execMode, (v) => (values.execMode = v)}>
+			<Select.Trigger id="{idPrefix}-exec" class="tap w-full">
+				{execLabels[values.execMode]()}
+			</Select.Trigger>
+			<Select.Content>
+				<Select.Item value="fork" label={m.apps_exec_fork()} />
+				<Select.Item value="cluster" label={m.apps_exec_cluster()} />
+			</Select.Content>
+		</Select.Root>
+		<p class="text-sm text-muted-foreground">{m.apps_field_exec_help()}</p>
+	</div>
+{/if}
+<TextField
+	id="{idPrefix}-health"
+	name="healthPath"
+	label={m.apps_field_health_path()}
+	help={m.apps_field_health_path_help()}
+	error={errors.healthPath}
+	bind:value={values.healthPath}
+/>
+{#if mode === 'edit'}
+	<NumberField
+		id="{idPrefix}-health-timeout"
+		name="healthTimeoutSec"
+		label={m.apps_field_health_timeout()}
+		help={m.apps_field_health_timeout_help()}
+		error={errors.healthTimeoutSec}
+		suffix={m.apps_unit_seconds()}
+		min={5}
+		max={600}
+		bind:value={values.healthTimeoutSec}
+		required
+	/>
+	<NumberField
+		id="{idPrefix}-max-memory"
+		name="maxMemoryMb"
+		label={m.apps_field_max_memory()}
+		help={m.apps_field_max_memory_help()}
+		error={errors.maxMemoryMb}
+		suffix="MB"
+		min={16}
+		max={65536}
+		step={16}
+		bind:value={values.maxMemoryMb}
+	/>
+{/if}

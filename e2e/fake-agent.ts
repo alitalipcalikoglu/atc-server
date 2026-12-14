@@ -63,6 +63,34 @@ const fakeCert = (domain: string, days: number) => ({
 	path: `/fake/certs/${domain}.crt`
 });
 
+const fakeUsers = new Map<
+	string,
+	{ name: string; uid: number; gid: number; home: string; shell: string; system: boolean }
+>();
+const fakePm2 = new Map<string, ReturnType<typeof fakePm2Process>>();
+function fakePm2Process(name: string, status: string, script: string) {
+	return {
+		name,
+		pmId: 0,
+		pid: status === 'online' ? 4242 : null,
+		status,
+		restarts: 0,
+		unstableRestarts: 0,
+		uptimeMs: status === 'online' ? 1000 : null,
+		cpuPct: 0,
+		memoryBytes: 1_000_000,
+		execMode: 'fork',
+		instances: 1,
+		cwd: null,
+		script: script || null,
+		user: name,
+		interpreter: null,
+		outLog: null,
+		errLog: null,
+		version: null
+	};
+}
+
 const b64 = (text: string) => Buffer.from(text, 'utf8').toString('base64');
 
 function handle(sock: Socket, frame: { id: string; op: string; params: Record<string, unknown> }) {
@@ -145,6 +173,58 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 			return ok({ ok: true, origin: p.domain ? `https://${str(p.domain)}` : 'http://127.0.0.1' });
 		case 'panel.restart':
 			return ok({ ok: true });
+		case 'users.list':
+			return ok({ users: [...fakeUsers.values()] });
+		case 'users.create': {
+			const name = str(p.name);
+			fakeUsers.set(name, {
+				name,
+				uid: 2000 + fakeUsers.size,
+				gid: 2000 + fakeUsers.size,
+				home: str(p.home),
+				shell: str(p.shell),
+				system: true
+			});
+			return ok({ ok: true, uid: 2000 + fakeUsers.size, gid: 2000 + fakeUsers.size });
+		}
+		case 'users.delete':
+			fakeUsers.delete(str(p.name));
+			return ok({ ok: true });
+		case 'pm2.start': {
+			const name = str(p.name);
+			fakePm2.set(name, fakePm2Process(name, 'online', str(p.script)));
+			return ok({ ok: true, processes: [fakePm2.get(name)] });
+		}
+		case 'pm2.describe':
+			return ok({ processes: [fakePm2.get(str(p.name))].filter(Boolean) });
+		case 'pm2.list':
+			return ok({ processes: [...fakePm2.values()] });
+		case 'pm2.action': {
+			const name = str(p.name);
+			const action = str(p.action);
+			if (action === 'delete') fakePm2.delete(name);
+			else if (fakePm2.has(name))
+				fakePm2.set(name, fakePm2Process(name, action === 'stop' ? 'stopped' : 'online', ''));
+			return ok({ ok: true, processes: [fakePm2.get(name)].filter(Boolean) });
+		}
+		case 'pm2.save':
+			return ok({ ok: true });
+		case 'pm2.logs':
+			return ok({ out: [`${str(p.name)} listening`], err: [] });
+		case 'pm2.flush':
+			return ok({ ok: true });
+		case 'runtime.list':
+			return ok({ runtimes: [] });
+		case 'runtime.resolve':
+			return ok({ version: 'v24.11.0', lts: 'v24.11.0' });
+		case 'runtime.install':
+			return ok({
+				ok: true,
+				path: `/opt/atc-server/runtimes/${str(p.version)}`,
+				bin: `/opt/atc-server/runtimes/${str(p.version)}/bin/node`
+			});
+		case 'runtime.remove':
+			return ok({ ok: true });
 		case 'job.runSteps': {
 			const steps = (p.steps as { name: string; cmd: string; args?: string[] }[]).map((st) => st);
 			const log = (step: string, line: string) =>
@@ -153,7 +233,11 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 				send({ id: frame.id, event: 'progress', data: { step: st.name, status: 'running' } });
 				log(
 					st.name,
-					st.name === 'commit' ? 'deadbeef' : `fake: ${st.cmd} ${(st.args ?? []).join(' ')}`
+					st.name === 'commit'
+						? 'deadbeef'
+						: st.name === 'ls-remote'
+							? `${'a'.repeat(40)}\trefs/heads/main`
+							: `fake: ${st.cmd} ${(st.args ?? []).join(' ')}`
 				);
 				if (st.name === 'keygen') {
 					const key = (st.args ?? [])[(st.args ?? []).indexOf('-f') + 1];
