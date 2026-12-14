@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # ATC Server installer for Ubuntu 22.04 / 24.04 (amd64, arm64). Run as root.
-#   curl -fsSL <url>/install.sh | sudo bash                      # latest release
+#   curl -fsSL <url>/install.sh | sudo bash -s -- [--release vX.Y.Z] [--repo owner/name] [--token-file f]
 #   sudo ./install.sh --from /path/to/checkout [--yes] [--port N] [--domain example.com]
+# The release is a GitHub release asset atc-server-<version>.tar.gz (+ optional .sha256). A private
+# repository needs a token: --token-file <file> or ATC_GITHUB_TOKEN in the environment.
 # Idempotent: re-running updates the app and keeps /etc/atc-server.
 set -euo pipefail
 
@@ -11,6 +13,9 @@ CONF_DIR=/etc/atc-server
 DATA_DIR=/var/lib/atc-server
 PANEL_USER=atc-panel
 RELEASE_URL="${ATC_RELEASE_URL:-}"
+REPO="${ATC_REPO:-alitalipcalikoglu/atc-server}"
+RELEASE="${ATC_RELEASE:-latest}"
+TOKEN="${ATC_GITHUB_TOKEN:-${GITHUB_TOKEN:-}}"
 FROM=""
 SETUP_ARGS=()
 
@@ -21,9 +26,14 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 		--from) FROM="$2"; shift 2 ;;
 		--from=*) FROM="${1#*=}"; shift ;;
+		--release) RELEASE="$2"; shift 2 ;;
+		--release=*) RELEASE="${1#*=}"; shift ;;
+		--repo) REPO="$2"; shift 2 ;;
+		--repo=*) REPO="${1#*=}"; shift ;;
+		--token-file) TOKEN="$(tr -d '\r\n' < "$2")"; shift 2 ;;
 		--yes|--port|--port=*|--domain|--domain=*|--ssl|--no-ssl|--origin|--origin=*)
 			if [[ "$1" == --port || "$1" == --domain || "$1" == --origin ]]; then SETUP_ARGS+=("$1" "$2"); shift 2; else SETUP_ARGS+=("$1"); shift; fi ;;
-		-h|--help) sed -n '2,6p' "$0"; exit 0 ;;
+		-h|--help) sed -n '2,8p' "$0"; exit 0 ;;
 		*) die "bilinmeyen parametre: $1" ;;
 	esac
 done
@@ -82,9 +92,36 @@ if [ -n "$FROM" ]; then
 	rsync -a --exclude node_modules --exclude .runtime --exclude .svelte-kit --exclude build --exclude build-agent \
 		--exclude test-results --exclude playwright-report --exclude .git "$FROM/" "$stage/"
 else
-	[ -n "$RELEASE_URL" ] || die "Sürüm indirme adresi tanımlı değil; şimdilik --from <dizin> kullanın."
+	hdr=$(mktemp); chmod 600 "$hdr"
+	[ -n "$TOKEN" ] && printf 'Authorization: Bearer %s\n' "$TOKEN" > "$hdr"
+	sha_url=""
+	if [ -z "$RELEASE_URL" ]; then
+		if [ "$RELEASE" = latest ]; then api="https://api.github.com/repos/$REPO/releases/latest"
+		else api="https://api.github.com/repos/$REPO/releases/tags/$RELEASE"; fi
+		log "Sürüm aranıyor: $REPO ($RELEASE)"
+		meta=$(curl -fsSL -H "@$hdr" -H "Accept: application/vnd.github+json" "$api") \
+			|| die "sürüm bilgisi alınamadı: $api (özel depo için --token-file verin)."
+		RELEASE_URL=$(printf '%s' "$meta" | node -e '
+			const r = JSON.parse(require("fs").readFileSync(0, "utf8"));
+			const a = (r.assets ?? []).find((x) => /^atc-server-.*\.tar\.gz$/.test(x.name));
+			if (!a) process.exit(2);
+			const s = (r.assets ?? []).find((x) => x.name === a.name + ".sha256");
+			process.stdout.write(a.url + "\n" + (s ? s.url : "") + "\n" + r.tag_name);' ) \
+			|| die "sürümde atc-server-<sürüm>.tar.gz dosyası yok."
+		sha_url=$(printf '%s' "$RELEASE_URL" | sed -n 2p)
+		log "Sürüm: $(printf '%s' "$RELEASE_URL" | sed -n 3p)"
+		RELEASE_URL=$(printf '%s' "$RELEASE_URL" | sed -n 1p)
+	fi
 	log "Sürüm indiriliyor: $RELEASE_URL"
-	curl -fsSL "$RELEASE_URL" | tar -xz -C "$stage" --strip-components=1
+	curl -fL --retry 3 -m 600 -H "@$hdr" -H "Accept: application/octet-stream" -o "$stage/release.tar.gz" "$RELEASE_URL" \
+		|| die "indirme başarısız."
+	if [ -n "$sha_url" ]; then
+		want=$(curl -fsSL -H "@$hdr" -H "Accept: application/octet-stream" "$sha_url" | awk '{print $1}')
+		echo "$want  $stage/release.tar.gz" | sha256sum -c --quiet || die "sha256 uyuşmuyor."
+		log "sha256 doğrulandı"
+	fi
+	rm -f "$hdr"
+	tar -xzf "$stage/release.tar.gz" -C "$stage" --strip-components=1 && rm -f "$stage/release.tar.gz"
 fi
 version=$(node -p "require('$stage/package.json').version")
 release="$APP_DIR/releases/$version-$(date -u +%Y%m%d%H%M%S)"

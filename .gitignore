@@ -14,3 +14,4 @@ playwright-report/
 !.env.example
 vite.config.ts.timestamp-*
 .DS_Store
+dist/
