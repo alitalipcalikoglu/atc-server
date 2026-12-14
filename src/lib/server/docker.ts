@@ -254,8 +254,11 @@ export async function prune(what: PruneWhat): Promise<{ reclaimedBytes: number; 
 		}
 		if (what === 'containers') {
 			let n = 0;
-			for (const [id, c] of fakeState.containers)
-				if (c.state !== 'running') (fakeState.containers.delete(id), n++);
+			for (const [id, c] of fakeState.containers) {
+				if (c.state === 'running') continue;
+				fakeState.containers.delete(id);
+				n++;
+			}
 			return { reclaimedBytes: 0, deleted: n };
 		}
 		return { reclaimedBytes: 0, deleted: 0 };
