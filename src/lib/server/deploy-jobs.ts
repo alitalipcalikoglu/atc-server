@@ -5,6 +5,7 @@ import { fakeSetProcess } from '#lib/server/app-runtime.js';
 import { getApp, appDir, pm2Name, type AppRow } from '#lib/server/apps.js';
 import { runDeploy, type DeployKind, type DeployOutcome } from '#lib/server/deploy.js';
 import { uploadFromBody } from '#lib/server/files.js';
+import { log } from '#lib/server/log.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import { runSiteDeploy, siteDir } from '#lib/server/site-deploy.js';
 import { getSite, type SiteRow } from '#lib/server/sites.js';
@@ -69,6 +70,20 @@ const defaultRunners: Runners = {
  * same target. The job result is the `DeployOutcome`; a failed or rolled-back deploy still ends the
  * job with status `failed` so the UI shows it red.
  */
+/** Hooks other modules (notifications) attach to; called after every finished deploy. */
+export const deployHooks: {
+	finished: ((target: DeployTarget, name: string, outcome: DeployOutcome) => void)[];
+} = { finished: [] };
+function announce(target: DeployTarget, name: string, outcome: DeployOutcome): void {
+	for (const fn of deployHooks.finished) {
+		try {
+			fn(target, name, outcome);
+		} catch (e) {
+			log.error({ err: e }, 'deploy hook failed');
+		}
+	}
+}
+
 export function startDeploy(
 	target: DeployTarget,
 	id: string,
@@ -84,6 +99,7 @@ export function startDeploy(
 				target === 'app'
 					? await runners.app(row as AppRow, opts, emit)
 					: await runners.site(row as SiteRow, opts, emit);
+			announce(target, row.name, outcome);
 			if (outcome.status !== 'ok') throw new DeployFailed(outcome);
 			return outcome;
 		},

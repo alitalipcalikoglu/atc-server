@@ -1,0 +1,172 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { createDb, MIGRATIONS_FOLDER } from '../db/index.js';
+import { loginAttempt, notificationChannel, notificationOutbox } from '../db/schema.js';
+import { DEFAULT_RULES, openEvents } from './events.js';
+import {
+	evaluateCerts,
+	evaluateDisks,
+	evaluateLogins,
+	evaluateServices,
+	evaluateStats,
+	onBackupFinished,
+	onDeployFinished,
+	resetWindows
+} from './rules.js';
+import type { Stats } from '#lib/shared/stats.js';
+
+const t0 = new Date('2026-12-14T10:00:00Z');
+const at = (sec: number) => new Date(t0.getTime() + sec * 1000);
+const stats = (cpuPct: number, memPct = 50): Stats => ({
+	at: t0.toISOString(),
+	cpu: { usagePct: cpuPct, cores: [cpuPct] },
+	memory: {
+		totalBytes: 1000,
+		usedBytes: memPct * 10,
+		availableBytes: 1000 - memPct * 10,
+		swapTotalBytes: 0,
+		swapUsedBytes: 0
+	},
+	loadavg: [1, 1, 1],
+	net: [],
+	diskIo: { readBytesPerSec: 0, writeBytesPerSec: 0 },
+	uptimeSec: 1,
+	processes: 1
+});
+
+describe('notification rules', () => {
+	let db: ReturnType<typeof createDb>;
+	beforeEach(() => {
+		db = createDb(':memory:');
+		migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+		db.insert(notificationChannel)
+			.values({
+				id: 'c',
+				kind: 'webhook',
+				name: 'c',
+				configEnc: 'x',
+				createdAt: t0.toISOString(),
+				updatedAt: t0.toISOString()
+			})
+			.run();
+		resetWindows();
+	});
+	const open = () =>
+		openEvents(db)
+			.map((e) => `${e.kind}:${e.key}:${e.severity}`)
+			.sort();
+
+	it('fires and clears disk alerts with hysteresis and forgets unmounted disks', () => {
+		const G = 2 ** 30;
+		const deps = { db, now: () => t0 };
+		evaluateDisks(
+			[
+				{ mount: '/', usedBytes: 92 * G, totalBytes: 100 * G, availableBytes: 8 * G },
+				{ mount: '/data', usedBytes: 98 * G, totalBytes: 100 * G, availableBytes: 2 * G },
+				{ mount: '/run', usedBytes: 1, totalBytes: 1000, availableBytes: 999 }
+			],
+			DEFAULT_RULES,
+			deps
+		);
+		expect(open()).toEqual(['disk.high:/:warning', 'disk.high:/data:critical']);
+		evaluateDisks(
+			[{ mount: '/', usedBytes: 88 * G, totalBytes: 100 * G, availableBytes: 12 * G }],
+			DEFAULT_RULES,
+			deps
+		); // 88 ≥ 85 → stays open; /data gone → resolved
+		expect(open()).toEqual(['disk.high:/:warning']);
+		evaluateDisks(
+			[{ mount: '/', usedBytes: 80 * G, totalBytes: 100 * G, availableBytes: 20 * G }],
+			DEFAULT_RULES,
+			deps
+		);
+		expect(open()).toEqual([]);
+	});
+
+	it('needs the condition to hold for the sustain window', () => {
+		const rules = { ...DEFAULT_RULES, sustainMinutes: 1 };
+		for (let s = 0; s < 50; s += 5) evaluateStats(stats(99), rules, { db, now: () => at(s) });
+		expect(open()).toEqual([]); // 50 s < 80% of 60 s
+		evaluateStats(stats(99), rules, { db, now: () => at(55) });
+		expect(open()).toEqual(['cpu.high:cpu:warning']);
+		evaluateStats(stats(20), rules, { db, now: () => at(60) });
+		expect(open()).toEqual([]);
+	});
+
+	it('tracks failed services, late certificates and login bursts', () => {
+		const deps = { db, now: () => t0 };
+		evaluateServices(
+			[
+				{ name: 'nginx', active: 'failed', sub: 'failed', load: 'loaded' },
+				{ name: 'ssh', active: 'active', sub: 'running', load: 'loaded' }
+			],
+			deps
+		);
+		expect(open()).toEqual(['service.failed:nginx:critical']);
+		evaluateServices([{ name: 'nginx', active: 'active', sub: 'running', load: 'loaded' }], deps);
+		expect(open()).toEqual([]);
+		evaluateCerts(
+			[
+				{ domain: 'a.test', notAfter: at(3 * 86_400).toISOString() },
+				{ domain: 'b.test', notAfter: at(40 * 86_400).toISOString() },
+				{ domain: 'c.test', notAfter: at(-1).toISOString() }
+			],
+			DEFAULT_RULES,
+			deps
+		);
+		expect(open()).toEqual(['cert.late:a.test:warning', 'cert.late:c.test:critical']);
+		for (let i = 0; i < 12; i++)
+			db.insert(loginAttempt)
+				.values({
+					at: at(-60 * i).toISOString(),
+					ip: i % 2 ? '203.0.113.5' : '198.51.100.7',
+					username: 'admin',
+					ok: false
+				})
+				.run();
+		evaluateLogins(db, DEFAULT_RULES, t0);
+		expect(open()).toContain('login.failed:panel:warning');
+		const ev = openEvents(db).find((e) => e.kind === 'login.failed')!;
+		expect(ev.body).toContain('203.0.113.5: 6');
+	});
+
+	it('announces deploy and backup results as one-shots', () => {
+		const deps = { db, now: () => t0 };
+		onDeployFinished(
+			'app',
+			'shop',
+			{
+				id: 1,
+				status: 'rolled_back',
+				releaseDir: null,
+				commit: 'abcdef1234',
+				error: 'health check failed'
+			},
+			deps
+		);
+		onDeployFinished(
+			'site',
+			'blog',
+			{ id: 2, status: 'ok', releaseDir: '/x', commit: 'abcdef1234', error: null },
+			deps
+		);
+		onBackupFinished(
+			{ kind: 'files', status: 'failed', error: 'repo locked', bytes: 0, snapshotId: null },
+			deps
+		);
+		onBackupFinished(
+			{ kind: 'forget', status: 'ok', error: null, bytes: 0, snapshotId: null },
+			deps
+		);
+		const payloads = db
+			.select()
+			.from(notificationOutbox)
+			.all()
+			.map((o) => JSON.parse(o.payload) as { title: string; severity: string });
+		expect(payloads.map((p) => [p.title, p.severity])).toEqual([
+			['shop deploy failed and was rolled back', 'critical'],
+			['blog deployed (abcdef1)', 'info'],
+			['File backup failed', 'critical']
+		]);
+	});
+});

@@ -40,7 +40,25 @@ export const settingSchemas = {
 			}),
 		/** Weekly structure check with a rotating read-data subset; empty = off. */
 		checkCron: z.string().trim().max(60).default('30 5 * * 0')
-	})
+	}),
+	/** Alert rules: thresholds and pacing. */
+	notify_rules: z.object({
+		diskPercent: z.number().int().min(50).max(99).default(90),
+		cpuPercent: z.number().int().min(50).max(100).default(95),
+		memoryPercent: z.number().int().min(50).max(100).default(95),
+		/** Minutes a CPU/memory condition must hold before it fires. */
+		sustainMinutes: z.number().int().min(1).max(60).default(5),
+		/** Minutes before a still-firing event is announced again (0 = never repeat). */
+		repeatMinutes: z.number().int().min(0).max(1440).default(360),
+		/** Alert when a certificate is this close to expiry and still not renewed. */
+		certDays: z.number().int().min(1).max(30).default(7),
+		failedLogins: z.number().int().min(3).max(100).default(10),
+		notifyDeploys: z.boolean().default(true),
+		notifyBackups: z.boolean().default(true),
+		notifySecurityUpdates: z.boolean().default(true)
+	}),
+	/** Encrypted JSON { publicKey, privateKey } for web push. */
+	vapid_keys_enc: z.string().min(1)
 } as const;
 
 export type SettingKey = keyof typeof settingSchemas;

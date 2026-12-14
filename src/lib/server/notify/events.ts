@@ -1,0 +1,232 @@
+// Alert events with identity. `fire(kind, key)` opens (or repeats) an event, `resolve(kind, key)`
+// closes it and announces the recovery, `notify(kind)` is a one-shot. Every announcement becomes
+// outbox rows for the channels whose filter matches; the outbox worker delivers them.
+import { and, desc, eq } from 'drizzle-orm';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import {
+	notificationChannel,
+	notificationEvent,
+	notificationOutbox
+} from '#lib/server/db/schema.js';
+import { getSetting, settingSchemas, type SettingValue } from '#lib/server/settings.js';
+import { log } from '#lib/server/log.js';
+import { severityRank, type EventKind, type Message, type Severity } from '#lib/shared/notify.js';
+
+export type EventRow = typeof notificationEvent.$inferSelect;
+export type ChannelRow = typeof notificationChannel.$inferSelect;
+export type NotifyRules = SettingValue<'notify_rules'>;
+export const DEFAULT_RULES: NotifyRules = settingSchemas.notify_rules.parse({});
+export const getRules = (db: Db = getDb()): NotifyRules =>
+	getSetting('notify_rules', db) ?? DEFAULT_RULES;
+
+export type EventInput = {
+	severity: Severity;
+	title: string;
+	body?: string;
+	data?: Record<string, unknown>;
+};
+type Clock = () => Date;
+
+/** Channels that want this message, by kind filter and minimum severity. */
+export function matchingChannels(
+	channels: ChannelRow[],
+	m: Pick<Message, 'kind' | 'severity'>
+): ChannelRow[] {
+	return channels.filter((c) => {
+		if (!c.enabled) return false;
+		if (severityRank[m.severity] < severityRank[c.minSeverity]) return false;
+		const kinds = JSON.parse(c.events) as string[];
+		return kinds.includes('*') || kinds.includes(m.kind);
+	});
+}
+
+export function enqueue(
+	db: Db,
+	m: Message,
+	eventId: number | null,
+	now: Date,
+	channels = db.select().from(notificationChannel).all()
+): number {
+	const targets = matchingChannels(channels, m);
+	if (!targets.length) return 0;
+	db.insert(notificationOutbox)
+		.values(
+			targets.map((c) => ({
+				channelId: c.id,
+				eventId,
+				payload: JSON.stringify(m),
+				nextAt: now.toISOString(),
+				createdAt: now.toISOString()
+			}))
+		)
+		.run();
+	return targets.length;
+}
+
+const toMessage = (e: EventRow, state: Message['state'], at: Date): Message => ({
+	kind: e.kind as EventKind,
+	key: e.key,
+	severity: e.severity,
+	state,
+	title: e.title,
+	body: e.body,
+	data: JSON.parse(e.data) as Record<string, unknown>,
+	at: at.toISOString()
+});
+
+const openEvent = (db: Db, kind: EventKind, key: string) =>
+	db
+		.select()
+		.from(notificationEvent)
+		.where(
+			and(
+				eq(notificationEvent.kind, kind),
+				eq(notificationEvent.key, key),
+				eq(notificationEvent.state, 'firing')
+			)
+		)
+		.get();
+
+/** Opens the event, or repeats it when `repeatMinutes` passed since the last announcement. */
+export function fire(
+	kind: EventKind,
+	key: string,
+	input: EventInput,
+	deps: { db?: Db; now?: Clock } = {}
+): { event: EventRow; announced: boolean } {
+	const db = deps.db ?? getDb();
+	const now = (deps.now ?? (() => new Date()))();
+	const rules = getRules(db);
+	const existing = openEvent(db, kind, key);
+	if (existing) {
+		const last = existing.lastNotifiedAt ? Date.parse(existing.lastNotifiedAt) : 0;
+		const repeat = rules.repeatMinutes > 0 && now.getTime() - last >= rules.repeatMinutes * 60_000;
+		const escalated = severityRank[input.severity] > severityRank[existing.severity];
+		const event = db
+			.update(notificationEvent)
+			.set({
+				count: existing.count + 1,
+				severity: input.severity,
+				title: input.title,
+				body: input.body ?? existing.body,
+				data: JSON.stringify(input.data ?? JSON.parse(existing.data)),
+				lastNotifiedAt: repeat || escalated ? now.toISOString() : existing.lastNotifiedAt
+			})
+			.where(eq(notificationEvent.id, existing.id))
+			.returning()
+			.get();
+		if (repeat || escalated) enqueue(db, toMessage(event, 'firing', now), event.id, now);
+		return { event, announced: repeat || escalated };
+	}
+	const event = db
+		.insert(notificationEvent)
+		.values({
+			kind,
+			key,
+			severity: input.severity,
+			title: input.title,
+			body: input.body ?? '',
+			data: JSON.stringify(input.data ?? {}),
+			state: 'firing',
+			firedAt: now.toISOString(),
+			lastNotifiedAt: now.toISOString()
+		})
+		.returning()
+		.get();
+	enqueue(db, toMessage(event, 'firing', now), event.id, now);
+	log.warn({ kind, key, severity: input.severity }, input.title);
+	return { event, announced: true };
+}
+
+/** Closes an open event and announces the recovery; a no-op when nothing is open. */
+export function resolve(
+	kind: EventKind,
+	key: string,
+	input: { title: string; body?: string; data?: Record<string, unknown> },
+	deps: { db?: Db; now?: Clock } = {}
+): EventRow | null {
+	const db = deps.db ?? getDb();
+	const now = (deps.now ?? (() => new Date()))();
+	const existing = openEvent(db, kind, key);
+	if (!existing) return null;
+	const event = db
+		.update(notificationEvent)
+		.set({
+			state: 'resolved',
+			resolvedAt: now.toISOString(),
+			title: input.title,
+			body: input.body ?? '',
+			data: JSON.stringify(input.data ?? {})
+		})
+		.where(eq(notificationEvent.id, existing.id))
+		.returning()
+		.get();
+	enqueue(db, { ...toMessage(event, 'resolved', now), severity: 'info' }, event.id, now);
+	log.info({ kind, key }, input.title);
+	return event;
+}
+
+/** One-shot announcement without identity (deploy finished, backup finished, test). */
+export function notify(
+	kind: EventKind,
+	input: EventInput & { key?: string },
+	deps: { db?: Db; now?: Clock } = {}
+): EventRow {
+	const db = deps.db ?? getDb();
+	const now = (deps.now ?? (() => new Date()))();
+	const event = db
+		.insert(notificationEvent)
+		.values({
+			kind,
+			key: input.key ?? '',
+			severity: input.severity,
+			title: input.title,
+			body: input.body ?? '',
+			data: JSON.stringify(input.data ?? {}),
+			state: 'oneshot',
+			firedAt: now.toISOString(),
+			resolvedAt: now.toISOString(),
+			lastNotifiedAt: now.toISOString()
+		})
+		.returning()
+		.get();
+	enqueue(db, toMessage(event, 'oneshot', now), event.id, now);
+	return event;
+}
+
+export const isOpen = (kind: EventKind, key: string, db: Db = getDb()): boolean =>
+	openEvent(db, kind, key) !== undefined;
+export const openEvents = (db: Db = getDb()): EventRow[] =>
+	db
+		.select()
+		.from(notificationEvent)
+		.where(eq(notificationEvent.state, 'firing'))
+		.orderBy(desc(notificationEvent.firedAt))
+		.all();
+export const recentEvents = (limit = 100, db: Db = getDb()): EventRow[] =>
+	db.select().from(notificationEvent).orderBy(desc(notificationEvent.firedAt)).limit(limit).all();
+/** Closes open events of a kind whose key is not in `liveKeys` (e.g. a disk that was unmounted). */
+export function resolveMissing(
+	kind: EventKind,
+	liveKeys: string[],
+	title: (key: string) => string,
+	deps: { db?: Db; now?: Clock } = {}
+): void {
+	const db = deps.db ?? getDb();
+	const open = db
+		.select()
+		.from(notificationEvent)
+		.where(and(eq(notificationEvent.kind, kind), eq(notificationEvent.state, 'firing')))
+		.all();
+	for (const e of open)
+		if (!liveKeys.includes(e.key)) resolve(kind, e.key, { title: title(e.key) }, deps);
+}
+export function pruneEvents(days = 90, db: Db = getDb(), now = new Date()): void {
+	const cutoff = new Date(now.getTime() - days * 86_400_000).toISOString();
+	db.$client
+		.prepare(`delete from notification_event where state != 'firing' and fired_at < ?`)
+		.run(cutoff);
+	db.$client
+		.prepare(`delete from notification_outbox where status != 'pending' and created_at < ?`)
+		.run(cutoff);
+}

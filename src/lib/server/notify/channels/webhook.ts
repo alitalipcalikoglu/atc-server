@@ -1,0 +1,75 @@
+import { createHmac, randomUUID } from 'node:crypto';
+import { safeFetch, UnsafeTargetError } from '#lib/server/notify/safe-fetch.js';
+import type { ChannelAdapter } from './types.js';
+
+export function webhookBody(
+	m: Parameters<ChannelAdapter<'webhook'>['send']>[1],
+	ctx: Parameters<ChannelAdapter<'webhook'>['send']>[2]
+) {
+	return {
+		event:
+			m.state === 'resolved'
+				? 'alert.resolved'
+				: m.state === 'firing'
+					? 'alert.firing'
+					: m.kind === 'test'
+						? 'test'
+						: 'event',
+		kind: m.kind,
+		key: m.key,
+		severity: m.severity,
+		state: m.state,
+		title: m.title,
+		body: m.body,
+		data: m.data,
+		at: m.at,
+		host: ctx.hostname,
+		app: ctx.appName,
+		url: ctx.panelUrl,
+		digest: m.digest?.map((d) => ({
+			kind: d.kind,
+			key: d.key,
+			severity: d.severity,
+			state: d.state,
+			title: d.title,
+			body: d.body,
+			at: d.at
+		}))
+	};
+}
+
+export const sign = (secret: string, timestamp: string, raw: string) =>
+	`sha256=${createHmac('sha256', secret).update(`${timestamp}.${raw}`).digest('hex')}`;
+
+export const webhook: ChannelAdapter<'webhook'> = {
+	async send(config, m, ctx) {
+		const raw = JSON.stringify(webhookBody(m, ctx));
+		const timestamp = String(Math.floor(Date.now() / 1000));
+		const headers: Record<string, string> = {
+			'content-type': 'application/json; charset=utf-8',
+			'x-atc-event': m.state === 'resolved' ? 'alert.resolved' : 'alert.firing',
+			'x-atc-delivery': randomUUID(),
+			'x-atc-timestamp': timestamp
+		};
+		if (config.secret) headers['x-atc-signature-256'] = sign(config.secret, timestamp, raw);
+		try {
+			const res = await safeFetch(
+				config.url,
+				{ method: 'POST', headers, body: raw },
+				{ allowHttp: config.allowHttp, allowPrivate: config.allowPrivate }
+			);
+			if (res.status >= 200 && res.status < 300) return { ok: true, detail: `HTTP ${res.status}` };
+			if (res.status === 410)
+				return { ok: false, error: 'receiver unsubscribed (410)', permanent: true };
+			const permanent =
+				res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429;
+			return { ok: false, error: `HTTP ${res.status} ${res.text.slice(0, 200)}`.trim(), permanent };
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : String(e),
+				permanent: e instanceof UnsafeTargetError
+			};
+		}
+	}
+};

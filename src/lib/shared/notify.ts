@@ -1,0 +1,38 @@
+// Shared notification vocabulary (server + UI).
+export const SEVERITIES = ['info', 'warning', 'critical'] as const;
+export type Severity = (typeof SEVERITIES)[number];
+export const severityRank: Record<Severity, number> = { info: 0, warning: 1, critical: 2 };
+
+export const EVENT_KINDS = [
+	'agent.down',
+	'disk.high',
+	'cpu.high',
+	'memory.high',
+	'service.failed',
+	'cert.late',
+	'deploy.finished',
+	'backup.finished',
+	'security.updates',
+	'login.failed',
+	'test'
+] as const;
+export type EventKind = (typeof EVENT_KINDS)[number];
+
+export const CHANNEL_KINDS = ['smtp', 'telegram', 'webpush', 'webhook', 'ntfy'] as const;
+export type ChannelKind = (typeof CHANNEL_KINDS)[number];
+
+export type EventState = 'firing' | 'resolved' | 'oneshot';
+
+/** What a channel receives. */
+export type Message = {
+	kind: EventKind;
+	key: string;
+	severity: Severity;
+	state: EventState;
+	title: string;
+	body: string;
+	data: Record<string, unknown>;
+	at: string;
+	/** Set when several messages were folded into one delivery. */
+	digest?: Message[];
+};

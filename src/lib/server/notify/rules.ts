@@ -1,0 +1,343 @@
+// Rule evaluators: pure `evaluate*` functions turn facts into fire/resolve calls, and `startRules()`
+// wires them to the sampler (cpu/memory/agent), the minute scheduler (disks, services, certs,
+// logins, updates) and the deploy/backup hooks. Thresholds live in the `notify_rules` setting.
+import { and, eq, gte } from 'drizzle-orm';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import { loginAttempt } from '#lib/server/db/schema.js';
+import { agentReady, loadDisks, subscribeStats } from '#lib/server/monitor.js';
+import { listServices, updatesSummary } from '#lib/server/system.js';
+import { getCaddyInfo } from '#lib/server/caddy/status.js';
+import { backupHooks } from '#lib/server/backups.js';
+import { deployHooks } from '#lib/server/deploy-jobs.js';
+import { schedule } from '#lib/server/scheduler.js';
+import {
+	fire,
+	getRules,
+	resolve,
+	resolveMissing,
+	notify,
+	type NotifyRules
+} from '#lib/server/notify/events.js';
+import { log } from '#lib/server/log.js';
+import type { Stats } from '#lib/shared/stats.js';
+import type { DeployOutcome } from '#lib/server/deploy.js';
+
+type Deps = { db?: Db; now?: () => Date };
+const pct = (used: number, total: number) => (total > 0 ? Math.round((used / total) * 100) : 0);
+
+// ---- disks -------------------------------------------------------------------------------------
+export function evaluateDisks(
+	disks: { mount: string; usedBytes: number; totalBytes: number; availableBytes: number }[],
+	rules: NotifyRules,
+	deps: Deps = {}
+): void {
+	const live: string[] = [];
+	for (const d of disks) {
+		if (d.totalBytes < 1_000_000_000 && d.mount !== '/') continue; // tmpfs & friends
+		live.push(d.mount);
+		const p = pct(d.usedBytes, d.totalBytes);
+		const data = {
+			mount: d.mount,
+			percent: p,
+			availableBytes: d.availableBytes,
+			totalBytes: d.totalBytes
+		};
+		if (p >= rules.diskPercent) {
+			fire(
+				'disk.high',
+				d.mount,
+				{
+					severity: p >= 97 ? 'critical' : 'warning',
+					title: `Disk ${d.mount} is ${p}% full`,
+					body: `${(d.availableBytes / 2 ** 30).toFixed(1)} GiB free`,
+					data
+				},
+				deps
+			);
+		} else if (p <= rules.diskPercent - 5) {
+			resolve('disk.high', d.mount, { title: `Disk ${d.mount} back to ${p}%`, data }, deps);
+		}
+	}
+	resolveMissing('disk.high', live, (k) => `Disk ${k} no longer mounted`, deps);
+}
+
+// ---- cpu / memory, sustained ---------------------------------------------------------------------
+type Sample = { at: number; v: number };
+const windows: { cpu: Sample[]; mem: Sample[] } = { cpu: [], mem: [] };
+export function resetWindows(): void {
+	windows.cpu = [];
+	windows.mem = [];
+}
+function sustained(
+	win: { at: number; v: number }[],
+	now: number,
+	minutes: number,
+	threshold: number,
+	value: number
+): boolean | null {
+	win.push({ at: now, v: value });
+	const span = minutes * 60_000;
+	while (win.length && win[0].at < now - span) win.shift();
+	if (!win.length || now - win[0].at < span * 0.8) return null; // not enough history yet
+	return win.every((p) => p.v >= threshold);
+}
+export function evaluateStats(s: Stats, rules: NotifyRules, deps: Deps = {}): void {
+	const now = (deps.now ?? (() => new Date()))().getTime();
+	const cpu = sustained(windows.cpu, now, rules.sustainMinutes, rules.cpuPercent, s.cpu.usagePct);
+	if (cpu === true)
+		fire(
+			'cpu.high',
+			'cpu',
+			{
+				severity: 'warning',
+				title: `CPU above ${rules.cpuPercent}% for ${rules.sustainMinutes} min`,
+				data: { percent: Math.round(s.cpu.usagePct) }
+			},
+			deps
+		);
+	else if (cpu === false && s.cpu.usagePct < rules.cpuPercent - 10)
+		resolve('cpu.high', 'cpu', { title: `CPU back to ${Math.round(s.cpu.usagePct)}%` }, deps);
+	const mp = pct(s.memory.usedBytes, s.memory.totalBytes);
+	const mem = sustained(windows.mem, now, rules.sustainMinutes, rules.memoryPercent, mp);
+	if (mem === true)
+		fire(
+			'memory.high',
+			'memory',
+			{
+				severity: 'warning',
+				title: `Memory above ${rules.memoryPercent}% for ${rules.sustainMinutes} min`,
+				data: { percent: mp }
+			},
+			deps
+		);
+	else if (mem === false && mp < rules.memoryPercent - 10)
+		resolve('memory.high', 'memory', { title: `Memory back to ${mp}%` }, deps);
+}
+
+// ---- agent ---------------------------------------------------------------------------------------
+export function evaluateAgent(up: boolean, deps: Deps = {}): void {
+	if (!up)
+		fire(
+			'agent.down',
+			'agent',
+			{
+				severity: 'critical',
+				title: 'The root agent is not responding',
+				body: 'Services, files, terminal and deploys are unavailable until it is back.'
+			},
+			deps
+		);
+	else resolve('agent.down', 'agent', { title: 'The root agent is back' }, deps);
+}
+
+// ---- services ------------------------------------------------------------------------------------
+export function evaluateServices(
+	services: { name: string; active: string; sub: string; load: string }[],
+	deps: Deps = {}
+): void {
+	const failed = services.filter((s) => s.active === 'failed' || s.sub === 'failed');
+	for (const s of failed)
+		fire(
+			'service.failed',
+			s.name,
+			{
+				severity: 'critical',
+				title: `Service ${s.name} failed`,
+				data: { active: s.active, sub: s.sub }
+			},
+			deps
+		);
+	resolveMissing(
+		'service.failed',
+		failed.map((s) => s.name),
+		(k) => `Service ${k} is running again`,
+		deps
+	);
+}
+
+// ---- certificates --------------------------------------------------------------------------------
+/** "Renewal late" = closer to expiry than `certDays`; Caddy renews at 2/3 of lifetime, so this only fires when renewal keeps failing. */
+export function evaluateCerts(
+	certs: { domain: string; notAfter: string }[] | null,
+	rules: NotifyRules,
+	deps: Deps = {}
+): void {
+	if (!certs) return;
+	const now = (deps.now ?? (() => new Date()))().getTime();
+	const late: string[] = [];
+	for (const c of certs) {
+		const days = (Date.parse(c.notAfter) - now) / 86_400_000;
+		if (days <= rules.certDays) {
+			late.push(c.domain);
+			fire(
+				'cert.late',
+				c.domain,
+				{
+					severity: days <= 2 ? 'critical' : 'warning',
+					title:
+						days < 0
+							? `Certificate for ${c.domain} expired`
+							: `Certificate for ${c.domain} expires in ${Math.max(0, Math.floor(days))} days and was not renewed`,
+					data: { notAfter: c.notAfter, days: Math.floor(days) }
+				},
+				deps
+			);
+		}
+	}
+	resolveMissing('cert.late', late, (k) => `Certificate for ${k} renewed`, deps);
+}
+
+// ---- logins --------------------------------------------------------------------------------------
+export function evaluateLogins(db: Db, rules: NotifyRules, now: Date): void {
+	const since = new Date(now.getTime() - 15 * 60_000).toISOString();
+	const rows = db
+		.select({ ip: loginAttempt.ip })
+		.from(loginAttempt)
+		.where(and(eq(loginAttempt.ok, false), gte(loginAttempt.at, since)))
+		.all();
+	const byIp = new Map<string, number>();
+	for (const r of rows) byIp.set(r.ip, (byIp.get(r.ip) ?? 0) + 1);
+	if (rows.length >= rules.failedLogins) {
+		const top = [...byIp.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
+		fire(
+			'login.failed',
+			'panel',
+			{
+				severity: 'warning',
+				title: `${rows.length} failed panel logins in 15 minutes`,
+				body: top.map(([ip, n]) => `${ip}: ${n}`).join(', '),
+				data: { count: rows.length, ips: Object.fromEntries(top) }
+			},
+			{ db, now: () => now }
+		);
+	} else if (rows.length === 0)
+		resolve(
+			'login.failed',
+			'panel',
+			{ title: 'No failed panel logins in the last 15 minutes' },
+			{ db, now: () => now }
+		);
+}
+
+// ---- updates -------------------------------------------------------------------------------------
+export function evaluateUpdates(
+	summary: { count: number; security: number } | null,
+	rules: NotifyRules,
+	deps: Deps = {}
+): void {
+	if (!summary || !rules.notifySecurityUpdates) return;
+	if (summary.security > 0)
+		fire(
+			'security.updates',
+			'apt',
+			{
+				severity: 'warning',
+				title: `${summary.security} security updates are waiting`,
+				data: summary
+			},
+			deps
+		);
+	else resolve('security.updates', 'apt', { title: 'Security updates installed' }, deps);
+}
+
+// ---- deploys / backups ---------------------------------------------------------------------------
+export function onDeployFinished(
+	target: 'app' | 'site',
+	name: string,
+	outcome: DeployOutcome,
+	deps: Deps = {}
+): void {
+	const rules = getRules(deps.db);
+	if (!rules.notifyDeploys) return;
+	const ok = outcome.status === 'ok';
+	notify(
+		'deploy.finished',
+		{
+			key: `${target}:${name}`,
+			severity: ok ? 'info' : 'critical',
+			title: ok
+				? `${name} deployed${outcome.commit ? ` (${outcome.commit.slice(0, 7)})` : ''}`
+				: outcome.status === 'rolled_back'
+					? `${name} deploy failed and was rolled back`
+					: `${name} deploy failed`,
+			body: outcome.error ?? '',
+			data: { target, status: outcome.status, commit: outcome.commit }
+		},
+		deps
+	);
+}
+export function onBackupFinished(
+	run: {
+		kind: string;
+		status: string;
+		error: string | null;
+		bytes: number;
+		snapshotId: string | null;
+	},
+	deps: Deps = {}
+): void {
+	const rules = getRules(deps.db);
+	if (!rules.notifyBackups || run.status === 'running') return;
+	if (run.kind === 'forget' && run.status === 'ok') return;
+	const label =
+		run.kind === 'files'
+			? 'File backup'
+			: run.kind.startsWith('db:')
+				? `Database backup ${run.kind.slice(3)}`
+				: run.kind === 'check'
+					? 'Backup check'
+					: run.kind === 'restore'
+						? 'Restore'
+						: 'Retention';
+	notify(
+		'backup.finished',
+		{
+			key: run.kind,
+			severity: run.status === 'ok' ? 'info' : run.status === 'warning' ? 'warning' : 'critical',
+			title:
+				run.status === 'ok'
+					? `${label} completed`
+					: run.status === 'warning'
+						? `${label} completed with warnings`
+						: `${label} failed`,
+			body: run.error ?? '',
+			data: { kind: run.kind, status: run.status, bytes: run.bytes, snapshotId: run.snapshotId }
+		},
+		deps
+	);
+}
+
+// ---- wiring --------------------------------------------------------------------------------------
+let started = false;
+export function startRules(): void {
+	if (started) return;
+	started = true;
+	let lastAgent: boolean | null = null;
+	subscribeStats((s) => {
+		try {
+			evaluateStats(s, getRules());
+		} catch (e) {
+			log.error({ err: e }, 'stats rule failed');
+		}
+	});
+	schedule('rules.agent', '* * * * *', () => {
+		const up = agentReady();
+		if (lastAgent !== null && up !== lastAgent) evaluateAgent(up);
+		lastAgent = up;
+		return Promise.resolve();
+	});
+	schedule('rules.disks-services', '*/5 * * * *', async () => {
+		const rules = getRules();
+		const disks = await loadDisks();
+		if (disks) evaluateDisks(disks, rules);
+		evaluateServices(await listServices().catch(() => []));
+		evaluateLogins(getDb(), rules, new Date());
+	});
+	schedule('rules.certs-updates', '15 * * * *', async () => {
+		const rules = getRules();
+		evaluateCerts((await getCaddyInfo()).certs, rules);
+		evaluateUpdates(await updatesSummary().catch(() => null), rules);
+	});
+	deployHooks.finished.push((target, name, outcome) => onDeployFinished(target, name, outcome));
+	backupHooks.finished.push((run) => onBackupFinished(run));
+}

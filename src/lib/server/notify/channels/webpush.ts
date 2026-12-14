@@ -1,0 +1,152 @@
+// Web push to the admin's browsers. VAPID keys are generated once and kept encrypted in the
+// `vapid_keys_enc` setting; subscriptions live in `push_subscription` and are dropped on 404/410.
+import webpush, { WebPushError } from 'web-push';
+import { eq } from 'drizzle-orm';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import { pushSubscription } from '#lib/server/db/schema.js';
+import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
+import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';
+import { checkTarget, UnsafeTargetError } from '#lib/server/notify/safe-fetch.js';
+import { plainText } from '#lib/server/notify/render.js';
+import { log } from '#lib/server/log.js';
+import type { ChannelAdapter } from './types.js';
+
+export const PUSH_HOSTS = [
+	'fcm.googleapis.com',
+	'.push.services.mozilla.com',
+	'.push.apple.com',
+	'.notify.windows.com'
+];
+export type VapidKeys = { publicKey: string; privateKey: string };
+
+export function vapidKeys(db: Db = getDb()): VapidKeys {
+	const enc = getSetting('vapid_keys_enc', db);
+	if (enc) {
+		try {
+			return JSON.parse(decryptSecret(enc)) as VapidKeys;
+		} catch (e) {
+			log.error({ err: e }, 'VAPID keys unreadable, regenerating');
+		}
+	}
+	const keys = webpush.generateVAPIDKeys();
+	setSetting('vapid_keys_enc', encryptSecret(JSON.stringify(keys)), db);
+	return keys;
+}
+export function resetVapidKeys(db: Db = getDb()): void {
+	deleteSetting('vapid_keys_enc', db);
+	db.delete(pushSubscription).run();
+}
+
+export type SubscriptionInput = { endpoint: string; keys: { p256dh: string; auth: string } };
+export async function saveSubscription(
+	sub: SubscriptionInput,
+	userAgent: string,
+	db: Db = getDb(),
+	now = new Date()
+): Promise<{ id: string }> {
+	await checkTarget(sub.endpoint, { hostSuffixes: PUSH_HOSTS });
+	const existing = db
+		.select()
+		.from(pushSubscription)
+		.where(eq(pushSubscription.endpoint, sub.endpoint))
+		.get();
+	if (existing) {
+		db.update(pushSubscription)
+			.set({ p256dh: sub.keys.p256dh, auth: sub.keys.auth, userAgent, lastOkAt: now.toISOString() })
+			.where(eq(pushSubscription.id, existing.id))
+			.run();
+		return { id: existing.id };
+	}
+	const id = crypto.randomUUID();
+	db.insert(pushSubscription)
+		.values({
+			id,
+			endpoint: sub.endpoint,
+			p256dh: sub.keys.p256dh,
+			auth: sub.keys.auth,
+			userAgent,
+			createdAt: now.toISOString()
+		})
+		.run();
+	return { id };
+}
+export const removeSubscription = (endpoint: string, db: Db = getDb()) =>
+	db.delete(pushSubscription).where(eq(pushSubscription.endpoint, endpoint)).run();
+export const listSubscriptions = (db: Db = getDb()) => db.select().from(pushSubscription).all();
+
+export function pushPayload(
+	m: Parameters<ChannelAdapter<'webpush'>['send']>[1],
+	ctx: Parameters<ChannelAdapter<'webpush'>['send']>[2]
+): string {
+	const body = m.digest
+		? m.digest.map((d) => d.title).join('\n')
+		: m.body || plainText(m, ctx).split('\n')[0];
+	return JSON.stringify({
+		title: `${m.state === 'resolved' ? '✅ ' : m.severity === 'critical' ? '🔴 ' : m.severity === 'warning' ? '⚠️ ' : ''}${m.title}`,
+		body: body.slice(0, 500),
+		tag: `${m.kind}:${m.key}`,
+		url: ctx.panelUrl ? `${ctx.panelUrl}/notifications` : '/notifications',
+		severity: m.severity,
+		at: m.at
+	});
+}
+
+export const webpushChannel: ChannelAdapter<'webpush'> = {
+	async send(_config, m, ctx) {
+		const db = getDb();
+		const subs = listSubscriptions(db);
+		if (!subs.length) return { ok: false, error: 'no browser is subscribed', permanent: true };
+		const keys = vapidKeys(db);
+		const subject =
+			ctx.panelUrl && ctx.panelUrl.startsWith('https://') ? ctx.panelUrl : 'mailto:admin@localhost';
+		const payload = pushPayload(m, ctx);
+		let delivered = 0;
+		const errors: string[] = [];
+		for (const s of subs) {
+			try {
+				await checkTarget(s.endpoint, { hostSuffixes: PUSH_HOSTS });
+				await webpush.sendNotification(
+					{ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+					payload,
+					{
+						vapidDetails: { subject, publicKey: keys.publicKey, privateKey: keys.privateKey },
+						TTL: m.severity === 'critical' ? 86_400 : 3600,
+						urgency: m.severity === 'critical' ? 'high' : 'normal',
+						topic: `${m.kind}-${m.key}`.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || undefined,
+						timeout: 10_000
+					}
+				);
+				db.update(pushSubscription)
+					.set({ lastOkAt: new Date().toISOString() })
+					.where(eq(pushSubscription.id, s.id))
+					.run();
+				delivered++;
+			} catch (e) {
+				if (e instanceof WebPushError && (e.statusCode === 404 || e.statusCode === 410)) {
+					db.delete(pushSubscription).where(eq(pushSubscription.id, s.id)).run();
+					errors.push(`subscription expired (${e.statusCode}), removed`);
+				} else if (e instanceof UnsafeTargetError) {
+					db.delete(pushSubscription).where(eq(pushSubscription.id, s.id)).run();
+					errors.push(e.message);
+				} else
+					errors.push(
+						e instanceof WebPushError
+							? `HTTP ${e.statusCode}`
+							: e instanceof Error
+								? e.message
+								: String(e)
+					);
+			}
+		}
+		if (delivered)
+			return {
+				ok: true,
+				detail: `${delivered}/${subs.length} browsers${errors.length ? `; ${errors.join('; ')}` : ''}`
+			};
+		return {
+			ok: false,
+			error: errors.join('; ') || 'no delivery',
+			permanent: listSubscriptions(db).length === 0
+		};
+	}
+};

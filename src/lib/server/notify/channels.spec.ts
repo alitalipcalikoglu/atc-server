@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest';
+import { checkTarget, isPublicAddress, UnsafeTargetError } from './safe-fetch.js';
+import { escapeHtml, mailHtml, plainText, subject, telegramHtml, truncate } from './render.js';
+import { sign, webhookBody } from './channels/webhook.js';
+import { channelConfigs } from './channels/types.js';
+import { digest } from './outbox.js';
+import type { Message } from '#lib/shared/notify.js';
+
+const ctx = { appName: 'ATC Server', panelUrl: 'https://panel.example.com', hostname: 'srv1' };
+const msg: Message = {
+	kind: 'disk.high',
+	key: '/',
+	severity: 'critical',
+	state: 'firing',
+	title: 'Disk / is 97% full <b>',
+	body: '1.2 GiB free & shrinking',
+	data: { percent: 97 },
+	at: '2026-12-14T10:00:00.000Z'
+};
+
+describe('safe fetch', () => {
+	it('classifies addresses', () => {
+		for (const a of [
+			'127.0.0.1',
+			'10.1.2.3',
+			'172.16.5.5',
+			'192.168.1.1',
+			'169.254.169.254',
+			'100.64.0.1',
+			'0.0.0.0',
+			'224.0.0.1',
+			'::1',
+			'fe80::1',
+			'fd00::1',
+			'::ffff:10.0.0.1',
+			'::ffff:a00:1',
+			'64:ff9b::a00:1',
+			'2001:db8::1'
+		])
+			expect(isPublicAddress(a), a).toBe(false);
+		for (const a of ['8.8.8.8', '1.1.1.1', '93.184.216.34', '2606:4700::1111', '::ffff:8.8.8.8'])
+			expect(isPublicAddress(a), a).toBe(true);
+	});
+	it('refuses unsafe targets before connecting', async () => {
+		await expect(checkTarget('http://example.com/')).rejects.toThrow(UnsafeTargetError);
+		await expect(checkTarget('https://user:pw@example.com/')).rejects.toThrow(/credentials/);
+		await expect(checkTarget('https://127.0.0.1/')).rejects.toThrow(/non-public/);
+		await expect(checkTarget('https://[::1]/')).rejects.toThrow(/non-public/);
+		await expect(checkTarget('https://localhost/')).rejects.toThrow(UnsafeTargetError);
+		await expect(
+			checkTarget('https://10.0.0.5:8080/hook', { allowPrivate: true })
+		).resolves.toMatchObject({ addresses: ['10.0.0.5'] });
+		await expect(
+			checkTarget('http://192.168.1.10/', { allowHttp: true, allowPrivate: true })
+		).resolves.toBeTruthy();
+		await expect(
+			checkTarget('https://evil.example/', { hostSuffixes: ['.push.apple.com'] })
+		).rejects.toThrow(/push service/);
+	});
+});
+
+describe('rendering', () => {
+	it('escapes and formats', () => {
+		expect(escapeHtml('<a & b>')).toBe('&lt;a &amp; b&gt;');
+		expect(subject(msg, ctx)).toBe('🔴 [srv1] Disk / is 97% full <b>');
+		expect(plainText(msg, ctx)).toContain('1.2 GiB free & shrinking');
+		expect(plainText(msg, ctx)).toContain('https://panel.example.com');
+		const tg = telegramHtml(msg, ctx);
+		expect(tg).toContain('<b>Disk / is 97% full &lt;b&gt;</b>');
+		expect(tg).not.toContain('<b>Disk / is 97% full <b>');
+		expect(mailHtml({ ...msg, state: 'resolved' }, ctx)).toContain('#1a7f37');
+		expect(mailHtml(msg, ctx)).toContain('&amp; shrinking');
+		expect(truncate('a'.repeat(10), 5)).toBe('aaaa…');
+		const d = digest([msg, { ...msg, key: '/data', severity: 'warning', title: 'second' }]);
+		expect(plainText(d, ctx)).toContain('• second');
+		expect(telegramHtml(d, ctx)).toContain('• second');
+	});
+	it('signs webhooks like GitHub and validates configs', () => {
+		const body = webhookBody(msg, ctx);
+		expect(body).toMatchObject({
+			event: 'alert.firing',
+			kind: 'disk.high',
+			host: 'srv1',
+			url: 'https://panel.example.com'
+		});
+		const s = sign('secret', '1700000000', JSON.stringify(body));
+		expect(s).toMatch(/^sha256=[0-9a-f]{64}$/);
+		expect(sign('other', '1700000000', JSON.stringify(body))).not.toBe(s);
+		expect(
+			channelConfigs.telegram.safeParse({
+				botToken: '123456789:ABCdefGHIjklMNOpqrSTUvwxYZ0123456789abc',
+				chatId: '-100123'
+			}).success
+		).toBe(true);
+		expect(channelConfigs.telegram.safeParse({ botToken: 'nope', chatId: 'x' }).success).toBe(
+			false
+		);
+		expect(channelConfigs.ntfy.parse({ topic: 'atc-alerts-x1' })).toMatchObject({
+			baseUrl: 'https://ntfy.sh',
+			token: ''
+		});
+		expect(
+			channelConfigs.smtp.safeParse({
+				host: 'smtp.example.com',
+				from: 'panel@example.com',
+				to: 'me@example.com'
+			}).success
+		).toBe(true);
+	});
+});

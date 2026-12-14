@@ -245,3 +245,79 @@ export const backupRun = sqliteTable(
 	},
 	(t) => [index('backup_run_started_idx').on(t.startedAt)]
 );
+
+/** Notification channels (phase 12). `config_enc` is the encrypted JSON config of the channel. */
+export const notificationChannel = sqliteTable('notification_channel', {
+	id: text('id').primaryKey(),
+	kind: text('kind', { enum: ['smtp', 'telegram', 'webpush', 'webhook', 'ntfy'] }).notNull(),
+	name: text('name').notNull(),
+	enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+	configEnc: text('config_enc').notNull(),
+	/** JSON array of event kinds, or ["*"]. */
+	events: text('events').notNull().default('["*"]'),
+	minSeverity: text('min_severity', { enum: ['info', 'warning', 'critical'] })
+		.notNull()
+		.default('info'),
+	lastOkAt: text('last_ok_at'),
+	lastError: text('last_error'),
+	createdAt: text('created_at').notNull(),
+	updatedAt: text('updated_at').notNull()
+});
+
+/** Alert events with an identity (`kind` + `key`) so "down" and "recovered" pair up. */
+export const notificationEvent = sqliteTable(
+	'notification_event',
+	{
+		id: integer('id').primaryKey({ autoIncrement: true }),
+		kind: text('kind').notNull(),
+		key: text('key').notNull(),
+		severity: text('severity', { enum: ['info', 'warning', 'critical'] }).notNull(),
+		title: text('title').notNull(),
+		body: text('body').notNull().default(''),
+		/** JSON object with the numbers behind the message. */
+		data: text('data').notNull().default('{}'),
+		state: text('state', { enum: ['firing', 'resolved', 'oneshot'] }).notNull(),
+		count: integer('count').notNull().default(1),
+		firedAt: text('fired_at').notNull(),
+		resolvedAt: text('resolved_at'),
+		lastNotifiedAt: text('last_notified_at')
+	},
+	(t) => [
+		index('notification_event_open_idx').on(t.kind, t.key, t.state),
+		index('notification_event_fired_idx').on(t.firedAt)
+	]
+);
+
+/** Deliveries waiting to go out, with retry state. */
+export const notificationOutbox = sqliteTable(
+	'notification_outbox',
+	{
+		id: integer('id').primaryKey({ autoIncrement: true }),
+		channelId: text('channel_id')
+			.notNull()
+			.references(() => notificationChannel.id, { onDelete: 'cascade' }),
+		eventId: integer('event_id').references(() => notificationEvent.id, { onDelete: 'set null' }),
+		/** JSON { kind, key, severity, state, title, body, data, at }. */
+		payload: text('payload').notNull(),
+		status: text('status', { enum: ['pending', 'sent', 'dead'] })
+			.notNull()
+			.default('pending'),
+		attempts: integer('attempts').notNull().default(0),
+		nextAt: text('next_at').notNull(),
+		lastError: text('last_error'),
+		createdAt: text('created_at').notNull(),
+		sentAt: text('sent_at')
+	},
+	(t) => [index('notification_outbox_due_idx').on(t.status, t.nextAt)]
+);
+
+/** Browser push subscriptions of the admin. */
+export const pushSubscription = sqliteTable('push_subscription', {
+	id: text('id').primaryKey(),
+	endpoint: text('endpoint').notNull().unique(),
+	p256dh: text('p256dh').notNull(),
+	auth: text('auth').notNull(),
+	userAgent: text('user_agent').notNull().default(''),
+	createdAt: text('created_at').notNull(),
+	lastOkAt: text('last_ok_at')
+});

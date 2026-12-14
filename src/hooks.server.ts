@@ -20,6 +20,7 @@ import { parseTheme, THEME_COOKIE } from '#lib/server/theme.js';
 import { startSampler } from '#lib/server/metrics.js';
 import { startScheduler } from '#lib/server/scheduler.js';
 import { registerSchedules } from '#lib/server/backups.js';
+import { startNotifications } from '#lib/server/notify/index.js';
 
 if (!building) {
 	migrateOnBoot();
@@ -27,6 +28,7 @@ if (!building) {
 	ensureSetupToken();
 	startSampler();
 	registerSchedules();
+	startNotifications();
 	startScheduler();
 }
 
