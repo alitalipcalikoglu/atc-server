@@ -4,6 +4,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Düzeltmeler
+- Docker, uygulama ve veritabanı sayfalarında sekmelerin altında çıkan kaydırma çubuğu kaldırıldı; tüm sayfalar ortak sekme çubuğunu kullanır.
+- Sayfanın dikey kaydırma çubuğu her zaman yerinde durur, ince ve tema renklerine uyumludur (açık/koyu).
+
 ### Eklenenler
 - Servisler: gösterim süzgecine "Çalışmayanlar" seçeneği eklendi (Tümü / Çalışanlar / Çalışmayanlar).
 - Ayarlar → Güncellemeler: kayıtlı GitHub erişim anahtarı onaylı "Anahtarı kaldır…" düğmesiyle silinebilir; depo ve diğer ayarlar korunur.

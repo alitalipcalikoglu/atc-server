@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import TabList from '#lib/components/app/TabList.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
@@ -35,11 +36,11 @@
 </PageHeader>
 
 <Tabs.Root value={data.tab} onValueChange={selectTab}>
-	<Tabs.List>
+	<TabList>
 		{#each ['sites', 'panel'] as const as t (t)}
 			<Tabs.Trigger value={t} class="tap">{tabLabels[t]()}</Tabs.Trigger>
 		{/each}
-	</Tabs.List>
+	</TabList>
 	<Tabs.Content value="sites" class="flex flex-col gap-section">
 		{#if data.tab === 'sites'}
 			<SitesTab sites={data.sites} caddy={data.caddy} bind:active />

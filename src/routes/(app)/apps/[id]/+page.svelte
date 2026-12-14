@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import TabList from '#lib/components/app/TabList.svelte';
 	import ArchiveDialog from '#lib/components/app/ArchiveDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
@@ -55,11 +56,11 @@
 </PageHeader>
 
 <Tabs.Root value={data.tab} onValueChange={selectTab}>
-	<Tabs.List class="max-w-full justify-start overflow-x-auto">
+	<TabList>
 		{#each tabs as t (t)}
 			<Tabs.Trigger value={t} class="tap">{tabLabels[t]()}</Tabs.Trigger>
 		{/each}
-	</Tabs.List>
+	</TabList>
 	{#each tabs as t (t)}
 		<Tabs.Content value={t} class="flex flex-col gap-section">
 			{#if data.tab === t}

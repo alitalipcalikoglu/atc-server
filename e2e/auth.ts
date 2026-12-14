@@ -159,3 +159,18 @@ export async function noHorizontalOverflow(
 		client: document.documentElement.clientWidth
 	}));
 }
+
+/** The first tab bar: it must fit its width and never be a scroll container that overflows
+ * (a fixed-height list with `overflow-x-auto` once grew a scrollbar under the tabs). */
+export function tabListOverflow(page: Page) {
+	return page
+		.getByRole('tablist')
+		.first()
+		.evaluate((el) => {
+			const cs = getComputedStyle(el);
+			const x = el.scrollWidth - el.clientWidth;
+			const y = el.scrollHeight - el.clientHeight;
+			const scrollContainer = cs.overflowX !== 'visible' || cs.overflowY !== 'visible';
+			return { fits: x <= 0, scrollbar: scrollContainer && (x > 0 || y > 0) };
+		});
+}

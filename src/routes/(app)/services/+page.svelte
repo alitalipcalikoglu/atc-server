@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import TabList from '#lib/components/app/TabList.svelte';
 	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
@@ -68,11 +69,11 @@
 {/snippet}
 
 <Tabs.Root value={data.tab} onValueChange={(v: string) => navigate({ tab: v })}>
-	<Tabs.List>
+	<TabList>
 		{#each ['services', 'processes', 'journal', 'updates'] as const as t (t)}
 			<Tabs.Trigger value={t} class="tap">{tabLabels[t]()}</Tabs.Trigger>
 		{/each}
-	</Tabs.List>
+	</TabList>
 
 	{#each ['services', 'processes', 'journal', 'updates'] as const as t (t)}
 		<Tabs.Content value={t} class="flex flex-col gap-section">

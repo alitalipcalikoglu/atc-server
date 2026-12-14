@@ -1,4 +1,4 @@
-import { noHorizontalOverflow } from './auth';
+import { noHorizontalOverflow, tabListOverflow } from './auth';
 import { expect, test } from './fixtures';
 
 test('settings account, security and sessions fit the screen', async ({ page }) => {
@@ -39,4 +39,13 @@ test('services tabs and detail fit the screen in both themes', async ({ page }) 
 			expect(o.scroll, path).toBeLessThanOrEqual(o.client);
 		}
 	}
+});
+
+test('the page keeps its vertical scrollbar gutter and tab bars never scroll', async ({ page }) => {
+	for (const path of ['/settings?tab=account', '/server', '/services']) {
+		await page.goto(path);
+		expect(await tabListOverflow(page), path).toEqual({ fits: true, scrollbar: false });
+	}
+	const overflowY = await page.evaluate(() => getComputedStyle(document.documentElement).overflowY);
+	expect(overflowY).toBe('scroll');
 });

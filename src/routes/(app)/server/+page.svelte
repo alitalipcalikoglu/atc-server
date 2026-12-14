@@ -7,6 +7,7 @@
 	import * as Progress from '#lib/components/ui/progress/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import TabList from '#lib/components/app/TabList.svelte';
 	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
@@ -146,11 +147,11 @@
 </PageHeader>
 
 <Tabs.Root value={data.tab} onValueChange={(v: string) => navigate('tab', v)}>
-	<Tabs.List>
+	<TabList>
 		{#each ['overview', 'disks'] as const as t (t)}
 			<Tabs.Trigger value={t} class="tap">{tabLabels[t]()}</Tabs.Trigger>
 		{/each}
-	</Tabs.List>
+	</TabList>
 
 	<Tabs.Content value="overview" class="flex flex-col gap-section">
 		{#if !data.agentUp}

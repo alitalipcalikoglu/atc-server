@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import TabList from '#lib/components/app/TabList.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
@@ -55,11 +56,11 @@
 </PageHeader>
 
 <Tabs.Root value={data.tab} onValueChange={selectTab}>
-	<Tabs.List class="max-w-full flex-wrap justify-start gap-1 group-data-horizontal/tabs:h-auto">
+	<TabList>
 		{#each SECURITY_TABS as t (t)}
 			<Tabs.Trigger value={t} class="tap h-9 flex-none">{tabLabels[t]()}</Tabs.Trigger>
 		{/each}
-	</Tabs.List>
+	</TabList>
 	{#each SECURITY_TABS as t (t)}
 		<Tabs.Content value={t} class="flex flex-col gap-section">
 			{#if data.tab === t}

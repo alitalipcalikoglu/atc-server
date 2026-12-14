@@ -167,6 +167,38 @@
 	--normal-border: var(--color-border);
 }
 
+/* Scrollbars: the page always keeps its vertical gutter; every scrollbar is thin and themed. */
+html {
+	overflow-y: scroll;
+}
+
+@supports selector(::-webkit-scrollbar) {
+	::-webkit-scrollbar {
+		width: 10px;
+		height: 10px;
+	}
+	::-webkit-scrollbar-track,
+	::-webkit-scrollbar-corner {
+		background: transparent;
+	}
+	::-webkit-scrollbar-thumb {
+		border: 3px solid transparent;
+		border-radius: 9999px;
+		background-clip: padding-box;
+		background-color: color-mix(in oklch, var(--muted-foreground) 45%, transparent);
+	}
+	::-webkit-scrollbar-thumb:hover {
+		background-color: color-mix(in oklch, var(--muted-foreground) 70%, transparent);
+	}
+}
+
+@supports not selector(::-webkit-scrollbar) {
+	* {
+		scrollbar-width: thin;
+		scrollbar-color: color-mix(in oklch, var(--muted-foreground) 45%, transparent) transparent;
+	}
+}
+
 /* Touch target: every interactive element is at least 36 px tall, 40 px on touch devices. */
 .tap {
 	min-height: 2.25rem;

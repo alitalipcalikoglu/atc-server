@@ -8,6 +8,7 @@
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import TabList from '#lib/components/app/TabList.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -73,11 +74,11 @@
 {/if}
 
 <Tabs.Root value={tab} onValueChange={selectTab}>
-	<Tabs.List class="max-w-full flex-wrap justify-start gap-1 group-data-horizontal/tabs:h-auto">
+	<TabList>
 		{#each TABS as t (t)}
 			<Tabs.Trigger value={t} class="tap h-9 flex-none">{tabLabels[t]()}</Tabs.Trigger>
 		{/each}
-	</Tabs.List>
+	</TabList>
 
 	<Tabs.Content value="general">
 		<Card.Root>

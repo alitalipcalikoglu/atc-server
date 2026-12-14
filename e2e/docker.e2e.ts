@@ -1,5 +1,5 @@
 import type { Locator, Page, TestInfo } from '@playwright/test';
-import { auditActions, grantSudoRow, noHorizontalOverflow } from './auth';
+import { auditActions, grantSudoRow, noHorizontalOverflow, tabListOverflow } from './auth';
 import { expect, ownTest } from './fixtures';
 
 // The Docker pages run on the in-process fake engine (ATC_E2E_FAKE_STATS=1) that every test file and
@@ -55,6 +55,7 @@ ownTest('installs docker from the empty state through a job', async ({ own, base
 
 	// the reload after the job shows the tabs
 	await expect(page.getByRole('tab', { name: 'Kapsayıcılar' })).toBeVisible();
+	expect(await tabListOverflow(page)).toEqual({ fits: true, scrollbar: false });
 	await expect(page.getByTestId('docker-install')).toHaveCount(0);
 	expect(auditActions()).toContain('docker.install');
 });
