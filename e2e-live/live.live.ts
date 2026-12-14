@@ -140,6 +140,15 @@ test('live: wizard or sign-in, sudo, root terminal, services and server pages', 
 	await page.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(page.getByText('Kapandı', { exact: true })).toBeVisible();
 
+	// Files: the real /etc through the agent, and the editor on a tiny root-owned file.
+	await page.goto('/files?path=/etc');
+	await expect(page.getByRole('heading', { name: 'Dosyalar', level: 1 })).toBeVisible();
+	await expect(page.getByRole('row', { name: /hostname/ }).first()).toBeVisible();
+	await shot(page, 'files');
+	await page.goto('/files/edit?path=/etc/hostname');
+	await expect(page.getByRole('textbox')).toHaveValue(/\S/);
+	await shot(page, 'editor');
+
 	expect(problems).toEqual([]);
 	expect(existsSync(CREDS)).toBe(true);
 });
