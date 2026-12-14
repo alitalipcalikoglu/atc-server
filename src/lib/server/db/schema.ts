@@ -95,3 +95,93 @@ export const metricSample = sqliteTable(
 	(t) => [index('metric_sample_bucket_at_idx').on(t.bucket, t.at)]
 );
 export type MetricSample = typeof metricSample.$inferSelect;
+
+/** A Caddy site: domains routed to a static directory, a reverse-proxy upstream or a hosted app. */
+export const site = sqliteTable(
+	'site',
+	{
+		/** Slug, also the Caddy route id (`site-<id>`) and the directory name under /srv/sites. */
+		id: text('id').primaryKey(),
+		name: text('name').notNull(),
+		/** JSON array of lowercase domains. */
+		domains: text('domains').notNull(),
+		kind: text('kind', { enum: ['static', 'proxy', 'app'] }).notNull(),
+		/** static: document root (the `current` release symlink). */
+		root: text('root'),
+		/** proxy: host:port. */
+		upstream: text('upstream'),
+		/** app: the hosted app whose PORT is proxied. */
+		appId: text('app_id').references(() => app.id, { onDelete: 'set null' }),
+		tls: text('tls', { enum: ['auto', 'none'] })
+			.notNull()
+			.default('auto'),
+		spa: integer('spa', { mode: 'boolean' }).notNull().default(false),
+		enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+		/** static: deploy source, JSON { kind: 'git', url, branch } | { kind: 'archive' } | null. */
+		source: text('source'),
+		/** Encrypted deploy key (private, OpenSSH) for git sources. */
+		deployKeyEnc: text('deploy_key_enc'),
+		createdAt: text('created_at').notNull(),
+		updatedAt: text('updated_at').notNull()
+	},
+	(t) => [index('site_app_idx').on(t.appId)]
+);
+
+/** A hosted Node application run by pm2 as its own unix user from /srv/apps/<id>. */
+export const app = sqliteTable('app', {
+	id: text('id').primaryKey(),
+	name: text('name').notNull(),
+	/** Unix user that owns the directory and runs the process (`app-<id>`). */
+	user: text('user').notNull(),
+	dir: text('dir').notNull(),
+	/** Node version in use, e.g. v22.12.0; null = the panel's bundled runtime. */
+	nodeVersion: text('node_version'),
+	/** JSON { kind: 'git', url, branch } | { kind: 'archive' }. */
+	source: text('source').notNull(),
+	deployKeyEnc: text('deploy_key_enc'),
+	/** Entry script relative to the release dir, e.g. build/index.js. */
+	script: text('script').notNull(),
+	/** JSON array of extra argv strings. */
+	args: text('args').notNull().default('[]'),
+	execMode: text('exec_mode', { enum: ['fork', 'cluster'] })
+		.notNull()
+		.default('fork'),
+	instances: integer('instances').notNull().default(1),
+	/** TCP port the app listens on (given as PORT); unique per server. */
+	port: integer('port').notNull().unique(),
+	/** Encrypted JSON object of environment variables. */
+	envEnc: text('env_enc').notNull(),
+	/** JSON array of recipe steps [{ name, cmd, args, timeoutMs }] run on every deploy. */
+	recipe: text('recipe').notNull(),
+	/** HTTP path probed after a deploy; null disables the health check and the automatic rollback. */
+	healthPath: text('health_path'),
+	healthTimeoutMs: integer('health_timeout_ms').notNull().default(30_000),
+	maxMemory: text('max_memory'),
+	/** Release directory currently linked as `current`. */
+	currentRelease: text('current_release'),
+	createdAt: text('created_at').notNull(),
+	updatedAt: text('updated_at').notNull()
+});
+
+/** One deploy (or rollback) of an app or a static site, with its log. */
+export const deploy = sqliteTable(
+	'deploy',
+	{
+		id: integer('id').primaryKey({ autoIncrement: true }),
+		targetKind: text('target_kind', { enum: ['app', 'site'] }).notNull(),
+		targetId: text('target_id').notNull(),
+		kind: text('kind', { enum: ['git', 'archive', 'rollback'] }).notNull(),
+		status: text('status', { enum: ['running', 'ok', 'failed', 'rolled_back'] }).notNull(),
+		actor: text('actor').notNull(),
+		startedAt: text('started_at').notNull(),
+		finishedAt: text('finished_at'),
+		/** Release directory produced by this deploy. */
+		releaseDir: text('release_dir'),
+		commit: text('commit'),
+		ref: text('ref'),
+		/** Plain-text log, capped at 512 KiB. */
+		log: text('log').notNull().default(''),
+		error: text('error')
+	},
+	(t) => [index('deploy_target_idx').on(t.targetKind, t.targetId, t.startedAt)]
+);

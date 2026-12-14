@@ -1,0 +1,266 @@
+// Caddy sites: rows in the `site` table, rendered into one Caddy config and loaded atomically through
+// the agent. The panel's own route comes from ORIGIN. Pure helpers are exported for tests.
+import { asc, eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { agent } from '#lib/server/agent/client.js';
+import {
+	generateCaddyConfig,
+	domainSchema,
+	type PanelSite,
+	type Site as CaddySite
+} from '#lib/server/caddy/config.js';
+import { config } from '#lib/server/config.js';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import { app, site } from '#lib/server/db/schema.js';
+import { log } from '#lib/server/log.js';
+
+export type SiteRow = typeof site.$inferSelect;
+export const SITES_DIR = '/srv/sites';
+
+export const slugSchema = z
+	.string()
+	.trim()
+	.toLowerCase()
+	.regex(/^[a-z0-9][a-z0-9-]{0,62}$/, 'slug');
+
+/** Lower-case ASCII slug from a display name ("Blog Sitesi" -> "blog-sitesi"). */
+export function slugify(name: string): string {
+	const map: Record<string, string> = {
+		ç: 'c',
+		ğ: 'g',
+		ı: 'i',
+		ö: 'o',
+		ş: 's',
+		ü: 'u',
+		â: 'a',
+		î: 'i',
+		û: 'u'
+	};
+	return name
+		.toLowerCase()
+		.replace(/[çğıöşüâîû]/g, (c) => map[c] ?? c)
+		.normalize('NFD')
+		.replace(/[̀-ͯ]/g, '')
+		.replace(/[^a-z0-9]+/g, '-')
+		.replace(/^-+|-+$/g, '')
+		.slice(0, 63);
+}
+
+/** Domains from a textarea: one per line or comma/space separated, deduplicated, lower-case. */
+export const domainsField = z
+	.string()
+	.transform((v) => [
+		...new Set(
+			v
+				.split(/[\s,]+/)
+				.map((d) => d.trim().toLowerCase())
+				.filter(Boolean)
+		)
+	])
+	.pipe(z.array(domainSchema).min(1, 'domains').max(20, 'domains'));
+
+export const siteInput = z
+	.object({
+		name: z.string().trim().min(1).max(80),
+		domains: domainsField,
+		kind: z.enum(['static', 'proxy', 'app']),
+		upstream: z
+			.string()
+			.trim()
+			.regex(/^[a-z0-9.-]+:\d{1,5}$/, 'upstream')
+			.optional()
+			.or(z.literal('').transform(() => undefined)),
+		appId: slugSchema.optional().or(z.literal('').transform(() => undefined)),
+		tls: z.enum(['auto', 'none']).default('auto'),
+		spa: z.boolean().default(false)
+	})
+	.superRefine((v, ctx) => {
+		if (v.kind === 'proxy' && !v.upstream)
+			ctx.addIssue({ code: 'custom', path: ['upstream'], message: 'required' });
+		if (v.kind === 'app' && !v.appId)
+			ctx.addIssue({ code: 'custom', path: ['appId'], message: 'required' });
+	});
+export type SiteInput = z.infer<typeof siteInput>;
+
+export function parseDomains(row: Pick<SiteRow, 'domains'>): string[] {
+	return z.array(z.string()).parse(JSON.parse(row.domains));
+}
+
+export function listSites(db: Db = getDb()): SiteRow[] {
+	return db.select().from(site).orderBy(asc(site.name)).all();
+}
+
+export function getSite(id: string, db: Db = getDb()): SiteRow | undefined {
+	return db.select().from(site).where(eq(site.id, id)).get();
+}
+
+/** The panel's own hostname and TLS mode, from ORIGIN; an IP origin has no domain. */
+export function panelSite(
+	origin: string | undefined = config.ORIGIN,
+	port = config.PORT
+): PanelSite {
+	if (!origin) return { domain: null, port, tls: false };
+	const u = new URL(origin);
+	const isIp = /^[\d.]+$/.test(u.hostname) || u.hostname.includes(':');
+	return {
+		domain: isIp || u.hostname === 'localhost' ? null : u.hostname,
+		port,
+		tls: u.protocol === 'https:'
+	};
+}
+
+/** A domain may belong to one site only, and never to the panel. */
+export function domainConflicts(
+	domains: string[],
+	rows: SiteRow[],
+	exceptId?: string,
+	panel = panelSite()
+): string[] {
+	const taken = new Map<string, string>();
+	if (panel.domain) taken.set(panel.domain, 'panel');
+	for (const r of rows) if (r.id !== exceptId) for (const d of parseDomains(r)) taken.set(d, r.id);
+	return domains.filter((d) => taken.has(d));
+}
+
+export class SiteError extends Error {
+	constructor(
+		public readonly field: string,
+		message: string
+	) {
+		super(message);
+	}
+}
+
+function checkApp(input: SiteInput, db: Db): void {
+	if (input.kind !== 'app') return;
+	const found = db.select({ id: app.id }).from(app).where(eq(app.id, input.appId!)).get();
+	if (!found) throw new SiteError('appId', 'not found');
+}
+
+function uniqueId(base: string, rows: SiteRow[]): string {
+	const ids = new Set(rows.map((r) => r.id));
+	if (!ids.has(base)) return base;
+	for (let i = 2; ; i++) if (!ids.has(`${base}-${i}`)) return `${base}-${i}`;
+}
+
+export function createSite(input: SiteInput, db: Db = getDb()): SiteRow {
+	const rows = listSites(db);
+	const conflicts = domainConflicts(input.domains, rows);
+	if (conflicts.length) throw new SiteError('domains', conflicts.join(', '));
+	checkApp(input, db);
+	const base = slugify(input.name) || 'site';
+	const id = uniqueId(base, rows);
+	const now = new Date().toISOString();
+	const row: typeof site.$inferInsert = {
+		id,
+		name: input.name,
+		domains: JSON.stringify(input.domains),
+		kind: input.kind,
+		root: input.kind === 'static' ? `${SITES_DIR}/${id}/current` : null,
+		upstream: input.kind === 'proxy' ? (input.upstream ?? null) : null,
+		appId: input.kind === 'app' ? (input.appId ?? null) : null,
+		tls: input.tls,
+		spa: input.spa,
+		enabled: true,
+		createdAt: now,
+		updatedAt: now
+	};
+	db.insert(site).values(row).run();
+	return getSite(id, db)!;
+}
+
+export function updateSite(id: string, input: SiteInput, db: Db = getDb()): SiteRow {
+	const existing = getSite(id, db);
+	if (!existing) throw new SiteError('id', 'not found');
+	const conflicts = domainConflicts(input.domains, listSites(db), id);
+	if (conflicts.length) throw new SiteError('domains', conflicts.join(', '));
+	checkApp(input, db);
+	db.update(site)
+		.set({
+			name: input.name,
+			domains: JSON.stringify(input.domains),
+			kind: input.kind,
+			root: input.kind === 'static' ? (existing.root ?? `${SITES_DIR}/${id}/current`) : null,
+			upstream: input.kind === 'proxy' ? (input.upstream ?? null) : null,
+			appId: input.kind === 'app' ? (input.appId ?? null) : null,
+			tls: input.tls,
+			spa: input.spa,
+			updatedAt: new Date().toISOString()
+		})
+		.where(eq(site.id, id))
+		.run();
+	return getSite(id, db)!;
+}
+
+export function setSiteEnabled(id: string, enabled: boolean, db: Db = getDb()): void {
+	db.update(site)
+		.set({ enabled, updatedAt: new Date().toISOString() })
+		.where(eq(site.id, id))
+		.run();
+}
+
+export function deleteSite(id: string, db: Db = getDb()): void {
+	db.delete(site).where(eq(site.id, id)).run();
+}
+
+/** Rows -> generator input; app sites proxy to 127.0.0.1:<app port> and drop out when the app is gone. */
+export function toCaddySites(
+	rows: SiteRow[],
+	apps: Pick<typeof app.$inferSelect, 'id' | 'port'>[]
+): CaddySite[] {
+	const ports = new Map(apps.map((a) => [a.id, a.port]));
+	const out: CaddySite[] = [];
+	for (const r of rows) {
+		const domains = parseDomains(r);
+		if (r.kind === 'static')
+			out.push({
+				id: r.id,
+				domains,
+				kind: 'static',
+				root: r.root ?? `${SITES_DIR}/${r.id}/current`,
+				tls: r.tls,
+				spa: r.spa,
+				enabled: r.enabled
+			});
+		else if (r.kind === 'proxy' && r.upstream)
+			out.push({
+				id: r.id,
+				domains,
+				kind: 'proxy',
+				upstream: r.upstream,
+				tls: r.tls,
+				spa: false,
+				enabled: r.enabled
+			});
+		else if (r.kind === 'app' && r.appId && ports.has(r.appId))
+			out.push({
+				id: r.id,
+				domains,
+				kind: 'proxy',
+				upstream: `127.0.0.1:${ports.get(r.appId)}`,
+				tls: r.tls,
+				spa: false,
+				enabled: r.enabled
+			});
+	}
+	return out;
+}
+
+export function buildCaddyConfig(db: Db = getDb()): Record<string, unknown> {
+	const apps = db.select({ id: app.id, port: app.port }).from(app).all();
+	return generateCaddyConfig(panelSite(), toCaddySites(listSites(db), apps));
+}
+
+/** Last config handed to the agent (inspectable by tests; the E2E seam skips the agent). */
+export let lastAppliedCaddyConfig: Record<string, unknown> | null = null;
+
+/** Regenerates and loads the whole Caddy config; throws the agent's message when Caddy rejects it. */
+export async function applyCaddy(db: Db = getDb()): Promise<string[]> {
+	const cfg = buildCaddyConfig(db);
+	lastAppliedCaddyConfig = cfg;
+	if (process.env.ATC_E2E_FAKE_STATS === '1') return [];
+	const r = await agent.call('caddy.config.load', { config: cfg }, { timeoutMs: 60_000 });
+	if (r.warnings.length)
+		log.warn({ warnings: r.warnings }, 'caddy accepted the config with warnings');
+	return r.warnings;
+}
