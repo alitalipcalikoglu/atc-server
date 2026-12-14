@@ -18,20 +18,23 @@
 
 	let { services }: { services: readonly ServiceRow[] } = $props();
 
-	type Scope = 'all' | 'active';
+	type Scope = 'all' | 'active' | 'inactive';
 	let query = $state('');
 	let scope = $state<Scope>('all');
 
 	const scopeOptions = [
 		{ value: 'all' as Scope, label: m.services_scope_all() },
-		{ value: 'active' as Scope, label: m.services_scope_active() }
+		{ value: 'active' as Scope, label: m.services_scope_active() },
+		{ value: 'inactive' as Scope, label: m.services_scope_inactive() }
 	];
+	const inScope = (s: ServiceRow) =>
+		scope === 'all' || (scope === 'active') === (s.active === 'active');
 
 	const visible = $derived.by(() => {
 		const q = query.trim().toLowerCase();
 		return services.filter(
 			(s) =>
-				(scope === 'all' || s.active === 'active') &&
+				inScope(s) &&
 				(q === '' || s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q))
 		);
 	});

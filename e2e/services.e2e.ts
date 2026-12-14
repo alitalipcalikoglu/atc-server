@@ -27,9 +27,16 @@ test('services table renders and the filter and scope narrow it', async ({ page 
 	await page.getByRole('textbox', { name: 'Servis ara' }).fill('caddy');
 	await expect(rows).toHaveCount(1);
 	await page.getByRole('textbox', { name: 'Servis ara' }).fill('');
-	await page.getByRole('radio', { name: 'Yalnızca çalışanlar' }).click();
+	await page.getByRole('radio', { name: 'Çalışanlar' }).click();
 	await expect(rows).toHaveCount(5);
 	await expect(row(page, 'rsync.service')).toHaveCount(0);
+	await page.getByRole('radio', { name: 'Çalışmayanlar' }).click();
+	await expect(rows).toHaveCount(2);
+	await expect(row(page, 'backup-nightly.service')).toContainText('Başarısız');
+	await expect(row(page, 'rsync.service')).toBeVisible();
+	await expect(row(page, 'caddy.service')).toHaveCount(0);
+	await page.getByRole('radio', { name: 'Tümü' }).click();
+	await expect(rows).toHaveCount(7);
 
 	const o = await noHorizontalOverflow(page);
 	expect(o.scroll).toBeLessThanOrEqual(o.client);

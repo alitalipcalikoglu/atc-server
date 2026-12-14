@@ -5,6 +5,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Eklenenler
+- Servisler: gösterim süzgecine "Çalışmayanlar" seçeneği eklendi (Tümü / Çalışanlar / Çalışmayanlar).
 - Ayarlar → Güncellemeler: kayıtlı GitHub erişim anahtarı onaylı "Anahtarı kaldır…" düğmesiyle silinebilir; depo ve diğer ayarlar korunur.
 
 ## [1.0.0] - 2026-12-14
