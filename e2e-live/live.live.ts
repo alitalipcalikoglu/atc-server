@@ -1,10 +1,11 @@
 // Live smoke on an installed server: completes the wizard once (or signs in with the saved admin),
 // enters sudo mode, opens the real root terminal, checks the services and server pages and takes
 // screenshots into LIVE_SHOTS when set. Credentials are kept in ~/.cache/atc-live-admin.json.
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import * as OTPAuth from 'otpauth';
 
 const CREDS = resolve(homedir(), '.cache', 'atc-live-admin.json');
@@ -28,6 +29,14 @@ async function freshCode(creds: Creds): Promise<string> {
 	creds.lastCounter = target;
 	writeFileSync(CREDS, JSON.stringify(creds));
 	return totp(creds.secret, target);
+}
+
+async function deleteSiteRow(page: Page, row: Locator) {
+	await row.getByRole('button', { name: /için işlemler$/ }).click();
+	await page.getByRole('menuitem', { name: 'Siteyi sil…', exact: true }).click();
+	const confirm = page.getByRole('alertdialog');
+	await confirm.getByRole('button', { name: 'Siteyi sil', exact: true }).click();
+	await expect(row).toHaveCount(0);
 }
 
 async function shot(page: Page, name: string) {
@@ -148,6 +157,48 @@ test('live: wizard or sign-in, sudo, root terminal, services and server pages', 
 	await page.goto('/files/edit?path=/etc/hostname');
 	await expect(page.getByRole('textbox')).toHaveValue(/\S/);
 	await shot(page, 'editor');
+
+	// Sites (desktop only): a real static site from a public git repo, served by Caddy on its host.
+	if (test.info().project.name === 'desktop') {
+		const host = 'smoke.atc.test';
+		await page.goto('/sites');
+		const leftover = page.getByRole('row', { name: new RegExp(host) });
+		if (await leftover.count()) await deleteSiteRow(page, leftover.first());
+		await page.getByRole('button', { name: 'Yeni site…' }).click();
+		const dialog = page.getByRole('dialog');
+		await dialog.getByLabel('Ad', { exact: true }).fill('Smoke site');
+		await dialog.getByLabel('Alan adları').fill(host);
+		await dialog.getByRole('switch', { name: 'Otomatik HTTPS' }).click();
+		await dialog.getByRole('button', { name: 'Siteyi oluştur' }).click();
+		await expect(dialog).toBeHidden();
+		const row = page.getByRole('row', { name: new RegExp(host) }).first();
+		await expect(row).toBeVisible();
+		await shot(page, 'sites');
+		await row.getByRole('link', { name: 'Smoke site' }).click();
+		await expect(page.locator('h1')).toHaveText('Smoke site');
+		await page.getByLabel('Depo adresi').fill('https://github.com/mdn/beginner-html-site.git');
+		await page.getByLabel('Dal').fill('main');
+		await page.getByRole('button', { name: 'Kaynağı kaydet' }).click();
+		await expect(page.getByTestId('deploy-key')).toContainText('ssh-ed25519');
+		await page.getByRole('button', { name: "Git'ten dağıt…" }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Dağıt', exact: true }).click();
+		const job = page.getByTestId('job-dialog');
+		await expect(job).toContainText('Tamamlandı', { timeout: 180_000 });
+		await shot(page, 'site-deploy');
+		await job.getByRole('button', { name: 'Kapat' }).click();
+		await page.getByRole('tab', { name: 'Sürümler' }).click();
+		await expect(page.getByTestId('release-row').first()).toContainText('Başarılı');
+		await shot(page, 'site-releases');
+		// Caddy serves the release on the site's host (plain http, TLS off).
+		const html = execFileSync(
+			'curl',
+			['-s', '-H', `Host: ${host}`, `${process.env.LIVE_URL ?? 'http://127.0.0.1:3900'}/`],
+			{ encoding: 'utf8' }
+		);
+		expect(html).toContain('<title>');
+		await page.goto('/sites');
+		await deleteSiteRow(page, page.getByRole('row', { name: new RegExp(host) }).first());
+	}
 
 	expect(problems).toEqual([]);
 	expect(existsSync(CREDS)).toBe(true);
