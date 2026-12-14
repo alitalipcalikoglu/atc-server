@@ -1,0 +1,593 @@
+// restic through the pinned official binary (/opt/atc-server/bin/restic). Secrets never touch argv:
+// the repository password goes to a root-only tmp file (RESTIC_PASSWORD_FILE) and cloud keys into the
+// child's environment. Output is `--json` NDJSON; exit codes follow restic's table (3 = warning).
+// Research: docs/research/restic.md.
+import { createHash, randomBytes } from 'node:crypto';
+import { createWriteStream } from 'node:fs';
+import { access, chmod, mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { pipeline } from 'node:stream/promises';
+import { Readable } from 'node:stream';
+import { defineOp, type OpContext } from './registry.ts';
+import { exec } from '../exec.ts';
+import { log } from '../log.ts';
+import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import type {
+	OpResult,
+	ResticPolicy,
+	ResticRepo,
+	ResticSnapshot
+} from '../../../src/lib/shared/agent/ops.ts';
+
+export const RESTIC_VERSION = '0.20.0';
+export const RESTIC_BIN = process.env.RESTIC_BIN ?? '/opt/atc-server/bin/restic';
+export const RESTIC_CACHE = '/var/cache/atc-server/restic';
+export const RESTIC_RUN = '/run/atc-server';
+const RELEASES = `https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}`;
+
+// ---- pure helpers (unit-tested) ----------------------------------------------------------------
+/** Repository string, environment and extra flags for a repo spec (password handled separately). */
+export function repoEnv(repo: ResticRepo): {
+	repository: string;
+	env: Record<string, string>;
+	args: string[];
+} {
+	switch (repo.kind) {
+		case 'local':
+			return { repository: repo.path, env: {}, args: [] };
+		case 'sftp': {
+			const sshArgs = [
+				`-i ${repo.keyFile}`,
+				'-o IdentitiesOnly=yes',
+				'-o BatchMode=yes',
+				`-o StrictHostKeyChecking=${repo.knownHostsFile ? 'yes' : 'accept-new'}`,
+				`-o UserKnownHostsFile=${repo.knownHostsFile ?? '/etc/atc-server/known_hosts'}`,
+				'-o ServerAliveInterval=60',
+				'-o ServerAliveCountMax=240'
+			].join(' ');
+			return {
+				// URL form: `//abs/path` is absolute, `/rel/path` is relative to the login home.
+				repository: `sftp://${repo.user}@${repo.host}:${repo.port}/${repo.path}`,
+				env: {},
+				args: ['-o', `sftp.args=${sshArgs}`]
+			};
+		}
+		case 's3': {
+			const endpoint = repo.endpoint.replace(/\/+$/, '');
+			const prefix = repo.prefix.replace(/^\/+|\/+$/g, '');
+			return {
+				repository: `s3:${endpoint}/${repo.bucket}${prefix ? `/${prefix}` : ''}`,
+				env: {
+					AWS_ACCESS_KEY_ID: repo.accessKey,
+					AWS_SECRET_ACCESS_KEY: repo.secretKey,
+					AWS_DEFAULT_REGION: repo.region
+				},
+				args: []
+			};
+		}
+	}
+}
+
+export function forgetArgs(p: ResticPolicy): string[] {
+	const out: string[] = [];
+	const add = (flag: string, n: number) => n > 0 && out.push(flag, String(n));
+	add('--keep-last', p.keepLast);
+	add('--keep-hourly', p.keepHourly);
+	add('--keep-daily', p.keepDaily);
+	add('--keep-weekly', p.keepWeekly);
+	add('--keep-monthly', p.keepMonthly);
+	add('--keep-yearly', p.keepYearly);
+	return out;
+}
+
+export function exitMeaning(
+	code: number
+): 'ok' | 'warning' | 'no_repo' | 'locked' | 'wrong_password' | 'cancelled' | 'failed' {
+	switch (code) {
+		case 0:
+			return 'ok';
+		case 3:
+			return 'warning';
+		case 10:
+			return 'no_repo';
+		case 11:
+			return 'locked';
+		case 12:
+			return 'wrong_password';
+		case 130:
+			return 'cancelled';
+		default:
+			return 'failed';
+	}
+}
+
+type RawSnapshot = {
+	id: string;
+	short_id?: string;
+	time: string;
+	hostname: string;
+	paths?: string[];
+	tags?: string[];
+	summary?: { total_bytes_processed?: number; total_files_processed?: number; data_added?: number };
+};
+
+export function toSnapshot(s: RawSnapshot): ResticSnapshot {
+	return {
+		id: s.id,
+		shortId: s.short_id ?? s.id.slice(0, 8),
+		time: s.time,
+		hostname: s.hostname,
+		paths: s.paths ?? [],
+		tags: s.tags ?? [],
+		summary: s.summary
+			? {
+					totalBytesProcessed: s.summary.total_bytes_processed ?? 0,
+					totalFilesProcessed: s.summary.total_files_processed ?? 0,
+					dataAdded: s.summary.data_added ?? 0
+				}
+			: null
+	};
+}
+
+/** The release asset name and the matching line in SHA256SUMS. */
+export function assetFor(machine: string): string {
+	const arch = machine === 'x86_64' ? 'amd64' : machine === 'aarch64' ? 'arm64' : null;
+	if (!arch) throw new AgentError('exec_failed', `unsupported architecture ${machine}`);
+	return `restic_${RESTIC_VERSION}_linux_${arch}.bz2`;
+}
+
+export function findSum(shasums: string, file: string): string | null {
+	for (const line of shasums.split('\n')) {
+		const m = /^([0-9a-f]{64})\s+\*?(\S+)/.exec(line.trim());
+		if (m && m[2] === file) return m[1]!;
+	}
+	return null;
+}
+
+// ---- runner ------------------------------------------------------------------------------------
+type RunOptions = {
+	repo: ResticRepo;
+	timeoutMs: number;
+	signal?: AbortSignal;
+	onJson?: (obj: Record<string, unknown>) => void;
+	onStderr?: (line: string) => void;
+	okCodes?: number[];
+};
+type RunResult = {
+	code: number;
+	stdout: string;
+	stderr: string;
+	exitError: { code?: number; message?: string } | null;
+};
+
+async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
+	const { repository, env, args: repoArgs } = repoEnv(o.repo);
+	const dir = `${RESTIC_RUN}/restic-${randomBytes(6).toString('hex')}`;
+	await mkdir(dir, { recursive: true, mode: 0o700 });
+	const pwFile = `${dir}/password`;
+	await writeFile(pwFile, o.repo.password, { mode: 0o600 });
+	await mkdir(RESTIC_CACHE, { recursive: true, mode: 0o700 });
+	try {
+		return await new Promise<RunResult>((resolve, reject) => {
+			const child = spawn(RESTIC_BIN, ['--json', '--retry-lock', '5m', ...repoArgs, ...args], {
+				env: {
+					PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+					HOME: '/root',
+					LANG: 'C.UTF-8',
+					RESTIC_REPOSITORY: repository,
+					RESTIC_PASSWORD_FILE: pwFile,
+					RESTIC_CACHE_DIR: RESTIC_CACHE,
+					RESTIC_PROGRESS_FPS: '1',
+					TMPDIR: '/var/tmp',
+					...env
+				},
+				stdio: ['ignore', 'pipe', 'pipe'],
+				detached: true
+			});
+			let stdout = '';
+			let stderr = '';
+			let exitError: RunResult['exitError'] = null;
+			const term = () => {
+				// SIGTERM only: restic shuts down cleanly and removes its lock; SIGKILL leaves a stale lock.
+				if (child.pid) {
+					try {
+						process.kill(-child.pid, 'SIGTERM');
+					} catch {
+						/* gone */
+					}
+				}
+			};
+			const timer = setTimeout(term, o.timeoutMs);
+			o.signal?.addEventListener('abort', term, { once: true });
+			let outBuf = '';
+			child.stdout.setEncoding('utf8');
+			child.stdout.on('data', (c: string) => {
+				outBuf += c;
+				let nl: number;
+				while ((nl = outBuf.indexOf('\n')) >= 0) {
+					const line = outBuf.slice(0, nl).trim();
+					outBuf = outBuf.slice(nl + 1);
+					if (!line) continue;
+					if (stdout.length < 16 * 1024 * 1024) stdout += line + '\n';
+					if (o.onJson && line.startsWith('{')) {
+						try {
+							o.onJson(JSON.parse(line) as Record<string, unknown>);
+						} catch {
+							/* not json */
+						}
+					}
+				}
+			});
+			let errBuf = '';
+			child.stderr.setEncoding('utf8');
+			child.stderr.on('data', (c: string) => {
+				errBuf += c;
+				let nl: number;
+				while ((nl = errBuf.indexOf('\n')) >= 0) {
+					const line = errBuf.slice(0, nl).trim();
+					errBuf = errBuf.slice(nl + 1);
+					if (!line) continue;
+					stderr = (stderr + line + '\n').slice(-64 * 1024);
+					if (line.startsWith('{')) {
+						try {
+							const j = JSON.parse(line) as {
+								message_type?: string;
+								code?: number;
+								message?: string;
+							};
+							if (j.message_type === 'exit_error') exitError = { code: j.code, message: j.message };
+							else if (j.message_type === 'error') o.onStderr?.(j.message ?? line);
+							continue;
+						} catch {
+							/* fall through */
+						}
+					}
+					o.onStderr?.(line);
+				}
+			});
+			child.on('error', (e: NodeJS.ErrnoException) => {
+				clearTimeout(timer);
+				reject(
+					new AgentError(e.code === 'ENOENT' ? 'not_found' : 'exec_failed', `restic: ${e.message}`)
+				);
+			});
+			child.on('close', (code) => {
+				clearTimeout(timer);
+				o.signal?.removeEventListener('abort', term);
+				if (outBuf.trim()) stdout += outBuf;
+				resolve({ code: code ?? 1, stdout, stderr, exitError });
+			});
+		});
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+}
+
+function failFrom(r: RunResult, what: string): AgentError {
+	const meaning = exitMeaning(r.code);
+	const msg =
+		r.exitError?.message ?? r.stderr.trim().split('\n').pop() ?? `${what} exited with ${r.code}`;
+	const code =
+		meaning === 'locked'
+			? 'conflict'
+			: meaning === 'no_repo'
+				? 'not_found'
+				: meaning === 'wrong_password'
+					? 'forbidden'
+					: meaning === 'cancelled'
+						? 'cancelled'
+						: 'exec_failed';
+	return new AgentError(code, `${what}: ${msg}`, { exit: r.code, meaning });
+}
+
+async function installedVersion(): Promise<string | null> {
+	try {
+		await access(RESTIC_BIN, constants.X_OK);
+		const r = await exec(RESTIC_BIN, ['version'], { timeoutMs: 10_000 });
+		return /restic (\S+)/.exec(r.stdout)?.[1] ?? null;
+	} catch {
+		return null;
+	}
+}
+
+// ---- ops ---------------------------------------------------------------------------------------
+defineOp('restic.status', async () => {
+	const version = await installedVersion();
+	return { installed: version !== null, version };
+});
+
+defineOp('restic.install', async (_p, ctx: OpContext) => {
+	const machine = (await exec('uname', ['-m'])).stdout.trim();
+	const file = assetFor(machine);
+	ctx.emit('log', { line: `downloading ${file}` });
+	const sums = await fetch(`${RELEASES}/SHA256SUMS`, { signal: ctx.signal });
+	if (!sums.ok) throw new AgentError('exec_failed', `SHA256SUMS: HTTP ${sums.status}`);
+	const expected = findSum(await sums.text(), file);
+	if (!expected) throw new AgentError('exec_failed', `${file} missing from SHA256SUMS`);
+	const binDir = RESTIC_BIN.slice(0, RESTIC_BIN.lastIndexOf('/'));
+	await mkdir(binDir, { recursive: true, mode: 0o755 });
+	const tmp = `${binDir}/.${file}.part`;
+	const res = await fetch(`${RELEASES}/${file}`, { signal: ctx.signal });
+	if (!res.ok || !res.body) throw new AgentError('exec_failed', `${file}: HTTP ${res.status}`);
+	const hash = createHash('sha256');
+	const total = Number(res.headers.get('content-length') ?? 0);
+	let got = 0;
+	let lastPct = -1;
+	const counter = new (await import('node:stream')).Transform({
+		transform(chunk: Buffer, _enc, cb) {
+			hash.update(chunk);
+			got += chunk.length;
+			const pct = total ? Math.floor((got / total) * 100) : 0;
+			if (pct !== lastPct && pct % 10 === 0) {
+				lastPct = pct;
+				ctx.emit('progress', { phase: 'download', pct });
+			}
+			cb(null, chunk);
+		}
+	});
+	await pipeline(
+		Readable.fromWeb(res.body as never),
+		counter,
+		createWriteStream(tmp, { mode: 0o600 })
+	);
+	const actual = hash.digest('hex');
+	if (actual !== expected) {
+		await rm(tmp, { force: true });
+		throw new AgentError('exec_failed', 'checksum mismatch', { expected, actual });
+	}
+	ctx.emit('log', { line: 'checksum ok' });
+	const unpacked = `${binDir}/.restic.new`;
+	await exec('sh', ['-c', `bzip2 -dc "$1" > "$2"`, 'sh', tmp, unpacked], { timeoutMs: 120_000 });
+	await rm(tmp, { force: true });
+	await chmod(unpacked, 0o755);
+	await rename(unpacked, RESTIC_BIN);
+	const version = (await installedVersion()) ?? RESTIC_VERSION;
+	log.info({ version }, 'restic installed');
+	return { ok: true as const, version };
+});
+
+defineOp('restic.init', async ({ repo }) => {
+	const r = await runRestic(['init'], { repo, timeoutMs: 120_000 });
+	if (r.code === 0) {
+		const line = r.stdout.split('\n').find((l) => l.includes('"initialized"'));
+		const id = line ? ((JSON.parse(line) as { id?: string }).id ?? null) : null;
+		return { ok: true as const, id, existed: false };
+	}
+	if (
+		/already (exists|initialized)|config file already exists/i.test(
+			r.stderr + (r.exitError?.message ?? '')
+		)
+	) {
+		// Make sure the password opens it.
+		const probe = await runRestic(['cat', 'config'], { repo, timeoutMs: 60_000 });
+		if (probe.code !== 0) throw failFrom(probe, 'restic cat config');
+		return { ok: true as const, id: null, existed: true };
+	}
+	throw failFrom(r, 'restic init');
+});
+
+defineOp('restic.backup', async (p, ctx) => {
+	const args = ['backup', '--one-file-system', '--exclude-caches'];
+	for (const t of p.tags) args.push('--tag', t);
+	for (const e of p.exclude) args.push('--exclude', e);
+	if (p.host) args.push('--host', p.host);
+	if (p.stdinCommand) {
+		args.push(
+			'--stdin-from-command',
+			'--stdin-filename',
+			p.stdinFilename ?? 'stdin',
+			'--',
+			...p.stdinCommand
+		);
+	} else {
+		if (!p.paths.length) throw new AgentError('bad_request', 'paths or stdinCommand required');
+		args.push('--', ...p.paths);
+	}
+	const warnings: string[] = [];
+	let summary: Record<string, unknown> | null = null;
+	let lastPct = -1;
+	const r = await runRestic(args, {
+		repo: p.repo,
+		timeoutMs: 24 * 3_600_000,
+		signal: ctx.signal,
+		onJson: (j) => {
+			if (j.message_type === 'status') {
+				const pct = Math.floor(Number(j.percent_done ?? 0) * 100);
+				if (pct !== lastPct) {
+					lastPct = pct;
+					ctx.emit('progress', {
+						percent: pct,
+						filesDone: j.files_done ?? 0,
+						bytesDone: j.bytes_done ?? 0,
+						totalBytes: j.total_bytes ?? 0
+					});
+				}
+			} else if (j.message_type === 'summary') summary = j;
+		},
+		onStderr: (line) => {
+			if (warnings.length < 200) warnings.push(line);
+			ctx.emit('log', { line });
+		}
+	});
+	const meaning = exitMeaning(r.code);
+	if (meaning !== 'ok' && meaning !== 'warning') throw failFrom(r, 'restic backup');
+	const s = (summary ?? {}) as Record<string, number | string | undefined>;
+	return {
+		ok: true as const,
+		snapshotId: typeof s.snapshot_id === 'string' ? s.snapshot_id : null,
+		filesNew: Number(s.files_new ?? 0),
+		filesChanged: Number(s.files_changed ?? 0),
+		filesUnmodified: Number(s.files_unmodified ?? 0),
+		dataAdded: Number(s.data_added ?? 0),
+		totalBytesProcessed: Number(s.total_bytes_processed ?? 0),
+		totalFilesProcessed: Number(s.total_files_processed ?? 0),
+		durationSec: Number(s.total_duration ?? 0),
+		warnings
+	};
+});
+
+defineOp('restic.snapshots', async ({ repo, tags, limit }) => {
+	const args = ['snapshots', '--latest', String(limit)];
+	for (const t of tags) args.push('--tag', t);
+	const r = await runRestic(args, { repo, timeoutMs: 300_000 });
+	if (r.code !== 0) throw failFrom(r, 'restic snapshots');
+	const list = JSON.parse(r.stdout.trim() || '[]') as RawSnapshot[];
+	return { snapshots: list.map(toSnapshot).sort((a, b) => (a.time < b.time ? 1 : -1)) };
+});
+
+defineOp('restic.forget', async ({ repo, policy, tags, prune, dryRun }, ctx) => {
+	const args = ['forget', '--group-by', 'host,tags', ...forgetArgs(policy)];
+	if (!args.some((a) => a.startsWith('--keep')))
+		throw new AgentError('bad_request', 'empty retention policy');
+	for (const t of tags) args.push('--tag', t);
+	if (prune) args.push('--prune');
+	if (dryRun) args.push('--dry-run');
+	let removed = 0;
+	let kept = 0;
+	const r = await runRestic(args, {
+		repo,
+		timeoutMs: 12 * 3_600_000,
+		signal: ctx.signal,
+		onJson: (j) => {
+			if (j.message_type === 'summary' || j.message_type === 'status')
+				ctx.emit('log', { line: JSON.stringify(j).slice(0, 300) });
+		},
+		onStderr: (line) => ctx.emit('log', { line })
+	});
+	const meaning = exitMeaning(r.code);
+	if (meaning !== 'ok' && meaning !== 'warning') throw failFrom(r, 'restic forget');
+	// forget prints the groups as one JSON array (first non-NDJSON document)
+	const first = r.stdout.split('\n').find((l) => l.startsWith('['));
+	if (first) {
+		try {
+			for (const g of JSON.parse(first) as { keep?: unknown[]; remove?: unknown[] }[]) {
+				kept += g.keep?.length ?? 0;
+				removed += g.remove?.length ?? 0;
+			}
+		} catch {
+			/* ignore */
+		}
+	}
+	return { ok: true as const, removed, kept };
+});
+
+defineOp('restic.check', async ({ repo, readDataSubset }, ctx) => {
+	const args = ['check'];
+	if (readDataSubset) args.push(`--read-data-subset=${readDataSubset}`);
+	let summary: { num_errors?: number; suggest_prune?: boolean; suggest_repair_index?: boolean } =
+		{};
+	const r = await runRestic(args, {
+		repo,
+		timeoutMs: 12 * 3_600_000,
+		signal: ctx.signal,
+		onJson: (j) => {
+			if (j.message_type === 'summary') summary = j;
+		},
+		onStderr: (line) => ctx.emit('log', { line })
+	});
+	if (r.code !== 0 && r.code !== 1) throw failFrom(r, 'restic check');
+	return {
+		ok: true as const,
+		errors: summary.num_errors ?? (r.code === 1 ? 1 : 0),
+		suggestPrune: Boolean(summary.suggest_prune),
+		suggestRepairIndex: Boolean(summary.suggest_repair_index)
+	};
+});
+
+defineOp('restic.restore', async ({ repo, snapshot, target, include }, ctx) => {
+	const existing = await stat(target).catch(() => null);
+	if (existing && !existing.isDirectory())
+		throw new AgentError('bad_request', 'target is not a directory');
+	await mkdir(target, { recursive: true, mode: 0o700 });
+	const args = ['restore', snapshot, '--target', target];
+	for (const i of include) args.push('--include', i);
+	let summary: { files_restored?: number; bytes_restored?: number } = {};
+	let lastPct = -1;
+	const r = await runRestic(args, {
+		repo,
+		timeoutMs: 24 * 3_600_000,
+		signal: ctx.signal,
+		onJson: (j) => {
+			if (j.message_type === 'status') {
+				const pct = Math.floor(Number(j.percent_done ?? 0) * 100);
+				if (pct !== lastPct) {
+					lastPct = pct;
+					ctx.emit('progress', {
+						percent: pct,
+						filesDone: j.files_restored ?? 0,
+						bytesDone: j.bytes_restored ?? 0,
+						totalBytes: j.total_bytes ?? 0
+					});
+				}
+			} else if (j.message_type === 'summary') summary = j;
+		},
+		onStderr: (line) => ctx.emit('log', { line })
+	});
+	if (r.code !== 0) throw failFrom(r, 'restic restore');
+	return {
+		ok: true as const,
+		filesRestored: summary.files_restored ?? 0,
+		bytesRestored: summary.bytes_restored ?? 0
+	};
+});
+
+defineOp('restic.dump', async ({ repo, snapshot, path, outFile }) => {
+	// `dump` writes raw bytes to stdout: run it through a shell redirect so nothing is buffered here.
+	const { repository, env, args: repoArgs } = repoEnv(repo);
+	const dir = `${RESTIC_RUN}/restic-${randomBytes(6).toString('hex')}`;
+	await mkdir(dir, { recursive: true, mode: 0o700 });
+	await writeFile(`${dir}/password`, repo.password, { mode: 0o600 });
+	try {
+		await exec(
+			'sh',
+			['-c', 'exec "$0" "$@" > "$OUT"', RESTIC_BIN, ...repoArgs, 'dump', snapshot, path],
+			{
+				timeoutMs: 6 * 3_600_000,
+				env: {
+					RESTIC_REPOSITORY: repository,
+					RESTIC_PASSWORD_FILE: `${dir}/password`,
+					RESTIC_CACHE_DIR: RESTIC_CACHE,
+					OUT: outFile,
+					...env
+				}
+			}
+		);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+	await chmod(outFile, 0o600);
+	return { ok: true as const, bytes: (await stat(outFile)).size };
+});
+
+defineOp('restic.stats', async ({ repo }) => {
+	const r = await runRestic(['stats', '--mode', 'raw-data'], { repo, timeoutMs: 600_000 });
+	if (r.code !== 0) throw failFrom(r, 'restic stats');
+	const j = JSON.parse(r.stdout.split('\n').find((l) => l.startsWith('{')) ?? '{}') as {
+		total_size?: number;
+		total_file_count?: number;
+		snapshots_count?: number;
+	};
+	const files = await runRestic(['stats', '--mode', 'restore-size'], { repo, timeoutMs: 600_000 });
+	const f =
+		files.code === 0
+			? (JSON.parse(files.stdout.split('\n').find((l) => l.startsWith('{')) ?? '{}') as {
+					total_size?: number;
+					total_file_count?: number;
+				})
+			: {};
+	return {
+		totalSize: f.total_size ?? j.total_size ?? 0,
+		totalFileCount: f.total_file_count ?? 0,
+		snapshotsCount: j.snapshots_count ?? 0,
+		rawSize: j.total_size ?? null
+	};
+});
+
+defineOp('restic.unlock', async ({ repo }) => {
+	const r = await runRestic(['unlock'], { repo, timeoutMs: 120_000 });
+	if (r.code !== 0) throw failFrom(r, 'restic unlock');
+	return { ok: true as const };
+});
+
+export type { OpResult };

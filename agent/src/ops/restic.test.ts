@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import { assetFor, exitMeaning, findSum, forgetArgs, repoEnv, toSnapshot } from './restic.ts';
+
+describe('restic helpers', () => {
+	it('builds repository strings and env per backend', () => {
+		expect(
+			repoEnv({ kind: 'local', path: '/srv/backups/restic', password: 'pw-12345678' })
+		).toEqual({ repository: '/srv/backups/restic', env: {}, args: [] });
+		const sftp = repoEnv({
+			kind: 'sftp',
+			user: 'backup',
+			host: 'nas.local',
+			port: 2222,
+			path: '/vol/restic',
+			keyFile: '/etc/atc-server/keys/sftp',
+			password: 'pw-12345678'
+		});
+		expect(sftp.repository).toBe('sftp://backup@nas.local:2222//vol/restic');
+		expect(sftp.args[0]).toBe('-o');
+		expect(sftp.args[1]).toContain('-i /etc/atc-server/keys/sftp');
+		expect(sftp.args[1]).toContain('BatchMode=yes');
+		const s3 = repoEnv({
+			kind: 's3',
+			endpoint: 'https://minio.example.com:9000/',
+			bucket: 'atc',
+			prefix: '/srv1/',
+			region: 'eu-central-1',
+			accessKey: 'AK',
+			secretKey: 'SK',
+			password: 'pw-12345678'
+		});
+		expect(s3.repository).toBe('s3:https://minio.example.com:9000/atc/srv1');
+		expect(s3.env).toEqual({
+			AWS_ACCESS_KEY_ID: 'AK',
+			AWS_SECRET_ACCESS_KEY: 'SK',
+			AWS_DEFAULT_REGION: 'eu-central-1'
+		});
+	});
+
+	it('turns a policy into forget flags and maps exit codes', () => {
+		expect(
+			forgetArgs({
+				keepLast: 3,
+				keepHourly: 0,
+				keepDaily: 7,
+				keepWeekly: 4,
+				keepMonthly: 12,
+				keepYearly: 3
+			})
+		).toEqual([
+			'--keep-last',
+			'3',
+			'--keep-daily',
+			'7',
+			'--keep-weekly',
+			'4',
+			'--keep-monthly',
+			'12',
+			'--keep-yearly',
+			'3'
+		]);
+		expect(exitMeaning(0)).toBe('ok');
+		expect(exitMeaning(3)).toBe('warning');
+		expect(exitMeaning(11)).toBe('locked');
+		expect(exitMeaning(12)).toBe('wrong_password');
+		expect(exitMeaning(7)).toBe('failed');
+	});
+
+	it('maps snapshots and release assets', () => {
+		expect(
+			toSnapshot({
+				id: 'abcdef1234567890',
+				time: '2026-12-14T03:30:00Z',
+				hostname: 'srv',
+				paths: ['/srv'],
+				tags: ['files'],
+				summary: { total_bytes_processed: 10, total_files_processed: 2, data_added: 5 }
+			})
+		).toEqual({
+			id: 'abcdef1234567890',
+			shortId: 'abcdef12',
+			time: '2026-12-14T03:30:00Z',
+			hostname: 'srv',
+			paths: ['/srv'],
+			tags: ['files'],
+			summary: { totalBytesProcessed: 10, totalFilesProcessed: 2, dataAdded: 5 }
+		});
+		expect(assetFor('aarch64')).toBe('restic_0.20.0_linux_arm64.bz2');
+		expect(assetFor('x86_64')).toBe('restic_0.20.0_linux_amd64.bz2');
+		expect(() => assetFor('riscv64')).toThrow();
+		expect(
+			findSum(
+				'deadbeef'.repeat(8) + '  restic_0.20.0_linux_arm64.bz2\n',
+				'restic_0.20.0_linux_arm64.bz2'
+			)
+		).toBe('deadbeef'.repeat(8));
+	});
+});

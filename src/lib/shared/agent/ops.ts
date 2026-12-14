@@ -89,6 +89,54 @@ export const sshKey = z.object({
 	bits: nonNeg,
 	comment: z.string()
 });
+export const resticTag = z.string().regex(/^[a-z0-9][a-z0-9:_.-]{0,60}$/);
+export const resticRepo = z.discriminatedUnion('kind', [
+	z.object({ kind: z.literal('local'), path: absPath, password: z.string().min(8).max(512) }),
+	z.object({
+		kind: z.literal('sftp'),
+		user: z.string().regex(/^[a-z_][a-z0-9_.-]{0,31}$/),
+		host: z.string().min(1).max(253),
+		port: z.number().int().min(1).max(65535).default(22),
+		path: z.string().min(1).max(500),
+		/** Private key file on this server (root-only, 0600). */
+		keyFile: absPath,
+		knownHostsFile: absPath.optional(),
+		password: z.string().min(8).max(512)
+	}),
+	z.object({
+		kind: z.literal('s3'),
+		/** `s3.eu-central-1.amazonaws.com` or `https://minio.example.com:9000`. */
+		endpoint: z.string().min(1).max(253),
+		bucket: z.string().min(1).max(200),
+		prefix: z.string().max(200).default(''),
+		region: z.string().max(64).default('us-east-1'),
+		accessKey: z.string().min(1).max(256),
+		secretKey: z.string().min(1).max(512),
+		password: z.string().min(8).max(512)
+	})
+]);
+export type ResticRepo = z.infer<typeof resticRepo>;
+export const resticPolicy = z.object({
+	keepLast: nonNeg.default(3),
+	keepHourly: nonNeg.default(0),
+	keepDaily: nonNeg.default(7),
+	keepWeekly: nonNeg.default(4),
+	keepMonthly: nonNeg.default(12),
+	keepYearly: nonNeg.default(3)
+});
+export type ResticPolicy = z.infer<typeof resticPolicy>;
+export const resticSnapshot = z.object({
+	id: z.string(),
+	shortId: z.string(),
+	time: z.string(),
+	hostname: z.string(),
+	paths: z.array(z.string()),
+	tags: z.array(z.string()),
+	summary: z
+		.object({ totalBytesProcessed: nonNeg, totalFilesProcessed: nonNeg, dataAdded: nonNeg })
+		.nullable()
+});
+export type ResticSnapshot = z.infer<typeof resticSnapshot>;
 export const fail2banConfig = z.object({
 	maxretry: z.number().int().min(1).max(100),
 	findtime: z.string().regex(/^\d+[smhd]?$/),
@@ -1034,6 +1082,125 @@ export const ops = {
 				unban: z.boolean().default(false)
 			})
 			.strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	// ---- restic backups (official pinned binary in /opt/atc-server/bin) -----------------------
+	'restic.status': {
+		params: z.object({}).strict(),
+		result: z.object({ installed: z.boolean(), version: z.string().nullable() })
+	},
+	'restic.install': {
+		// Job: downloads the pinned release for this arch, verifies SHA256SUMS, installs the binary.
+		params: z.object({}).strict(),
+		result: z.object({ ok: z.literal(true), version: z.string() })
+	},
+	'restic.init': {
+		params: z.object({ repo: resticRepo }).strict(),
+		result: z.object({ ok: z.literal(true), id: z.string().nullable(), existed: z.boolean() })
+	},
+	'restic.backup': {
+		// Job: streams `progress` { percent, filesDone, bytesDone, totalBytes } and `log` lines; the
+		// summary comes back as the result. With `stdinCommand` the data is the command's stdout.
+		params: z
+			.object({
+				repo: resticRepo,
+				paths: z.array(absPath).max(50).default([]),
+				exclude: z.array(z.string().max(300)).max(100).default([]),
+				tags: z.array(resticTag).max(10).default([]),
+				stdinCommand: z.array(z.string().max(2000)).min(1).max(50).optional(),
+				stdinFilename: z.string().max(200).optional(),
+				host: z.string().max(64).optional()
+			})
+			.strict(),
+		result: z.object({
+			ok: z.literal(true),
+			snapshotId: z.string().nullable(),
+			filesNew: nonNeg,
+			filesChanged: nonNeg,
+			filesUnmodified: nonNeg,
+			dataAdded: nonNeg,
+			totalBytesProcessed: nonNeg,
+			totalFilesProcessed: nonNeg,
+			durationSec: z.number(),
+			warnings: z.array(z.string())
+		})
+	},
+	'restic.snapshots': {
+		params: z
+			.object({
+				repo: resticRepo,
+				tags: z.array(resticTag).max(10).default([]),
+				limit: z.number().int().min(1).max(1000).default(200)
+			})
+			.strict(),
+		result: z.object({ snapshots: z.array(resticSnapshot) })
+	},
+	'restic.forget': {
+		// Job (prune can take long): applies the policy per tag group, optionally prunes.
+		params: z
+			.object({
+				repo: resticRepo,
+				policy: resticPolicy,
+				tags: z.array(resticTag).max(10).default([]),
+				prune: z.boolean().default(true),
+				dryRun: z.boolean().default(false)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), removed: nonNeg, kept: nonNeg })
+	},
+	'restic.check': {
+		// Job: structure check plus an optional rotating read-data subset (e.g. "3/12").
+		params: z
+			.object({
+				repo: resticRepo,
+				readDataSubset: z
+					.string()
+					.regex(/^\d+\/\d+$|^\d+%$/)
+					.optional()
+			})
+			.strict(),
+		result: z.object({
+			ok: z.literal(true),
+			errors: nonNeg,
+			suggestPrune: z.boolean(),
+			suggestRepairIndex: z.boolean()
+		})
+	},
+	'restic.restore': {
+		// Job: restores a snapshot (or paths inside it) under `target`, which must be an empty or new dir.
+		params: z
+			.object({
+				repo: resticRepo,
+				snapshot: z.string().regex(/^[0-9a-f]{8,64}$|^latest$/),
+				target: absPath,
+				include: z.array(z.string().max(500)).max(50).default([])
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), filesRestored: nonNeg, bytesRestored: nonNeg })
+	},
+	'restic.dump': {
+		// Writes one file of a snapshot to `outFile` (0600 root): used to pull a DB dump out of the repo.
+		params: z
+			.object({
+				repo: resticRepo,
+				snapshot: z.string().regex(/^[0-9a-f]{8,64}$|^latest$/),
+				path: z.string().min(1).max(500),
+				outFile: absPath
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), bytes: nonNeg })
+	},
+	'restic.stats': {
+		params: z.object({ repo: resticRepo }).strict(),
+		result: z.object({
+			totalSize: nonNeg,
+			totalFileCount: nonNeg,
+			snapshotsCount: nonNeg,
+			rawSize: nonNeg.nullable()
+		})
+	},
+	'restic.unlock': {
+		params: z.object({ repo: resticRepo }).strict(),
 		result: z.object({ ok: z.literal(true) })
 	},
 	// ---- node runtimes for hosted apps (/opt/atc-server/runtimes) ------------------------------
