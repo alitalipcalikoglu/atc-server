@@ -1,0 +1,335 @@
+// Hosted Node apps: one row per app, one unix user, one directory under /srv/apps/<id> with
+// releases/, shared/ and logs/. Secrets (env, deploy key) are encrypted at rest. Pure helpers are
+// exported for tests; everything that touches the server goes through the agent.
+import { asc, eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { agent } from '#lib/server/agent/client.js';
+import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import { app, deploy, site } from '#lib/server/db/schema.js';
+import { slugify } from '#lib/server/sites.js';
+
+export type AppRow = typeof app.$inferSelect;
+export type DeployRow = typeof deploy.$inferSelect;
+export const APPS_DIR = '/srv/apps';
+export const PORT_RANGE = { min: 4000, max: 4999 } as const;
+export const KEEP_RELEASES = 5;
+
+export const gitUrl = z
+	.string()
+	.trim()
+	.max(500)
+	.regex(
+		/^(git@[\w.-]+:[\w./-]+(\.git)?|ssh:\/\/[\w.@-]+(:\d+)?\/[\w./-]+|https:\/\/[\w.-]+\/[\w./-]+(\.git)?)$/,
+		'git url'
+	);
+export const branchName = z
+	.string()
+	.trim()
+	.min(1)
+	.max(100)
+	.regex(/^[\w./-]+$/, 'branch')
+	.refine((b) => !b.startsWith('-') && !b.includes('..'), 'branch');
+
+export const sourceSchema = z.discriminatedUnion('kind', [
+	z.object({
+		kind: z.literal('git'),
+		url: gitUrl,
+		branch: branchName,
+		publicKey: z.string().optional()
+	}),
+	z.object({ kind: z.literal('archive') })
+]);
+export type AppSource = z.infer<typeof sourceSchema>;
+
+export const recipeStep = z.object({
+	name: z.string().trim().min(1).max(64),
+	/** Shell words; run through the app user's shell-free argv split. */
+	command: z.string().trim().min(1).max(500),
+	timeoutMs: z.number().int().min(1000).max(3_600_000).default(600_000)
+});
+export type RecipeStep = z.infer<typeof recipeStep>;
+export const DEFAULT_RECIPE: RecipeStep[] = [
+	{ name: 'install', command: 'npm ci', timeoutMs: 600_000 },
+	{ name: 'build', command: 'npm run build --if-present', timeoutMs: 900_000 },
+	{ name: 'prune', command: 'npm prune --omit=dev', timeoutMs: 300_000 }
+];
+
+/** KEY=value lines (quotes optional, `#` comments) -> object. */
+export function parseEnvText(text: string): Record<string, string> {
+	const out: Record<string, string> = {};
+	for (const raw of text.split('\n')) {
+		const line = raw.trim();
+		if (!line || line.startsWith('#')) continue;
+		const eq = line.indexOf('=');
+		if (eq <= 0) continue;
+		const key = line.slice(0, eq).trim();
+		let value = line.slice(eq + 1).trim();
+		if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+		if (
+			(value.startsWith('"') && value.endsWith('"')) ||
+			(value.startsWith("'") && value.endsWith("'"))
+		)
+			value = value.slice(1, -1);
+		out[key] = value;
+	}
+	return out;
+}
+
+export function envToText(env: Record<string, string>): string {
+	return Object.entries(env)
+		.map(([k, v]) => `${k}=${/[\s#"']/.test(v) ? JSON.stringify(v) : v}`)
+		.join('\n');
+}
+
+/** Keys the panel sets itself; user env may not override them. */
+export const RESERVED_ENV = new Set([
+	'PORT',
+	'NODE_ENV',
+	'HOME',
+	'USER',
+	'LOGNAME',
+	'PATH',
+	'PM2_HOME'
+]);
+
+export const envSchema = z
+	.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().max(8192))
+	.refine((e) => Object.keys(e).length <= 200, 'too many')
+	.transform((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !RESERVED_ENV.has(k))));
+
+export const appInput = z.object({
+	name: z.string().trim().min(1).max(80),
+	source: sourceSchema,
+	script: z
+		.string()
+		.trim()
+		.min(1)
+		.max(200)
+		.refine((s) => !s.startsWith('/') && !s.includes('..'), 'script'),
+	args: z.array(z.string().max(500)).max(50).default([]),
+	execMode: z.enum(['fork', 'cluster']).default('fork'),
+	instances: z.number().int().min(1).max(32).default(1),
+	nodeVersion: z
+		.string()
+		.regex(/^v\d+\.\d+\.\d+$/)
+		.nullable()
+		.default(null),
+	env: envSchema.default({}),
+	recipe: z.array(recipeStep).max(30).default(DEFAULT_RECIPE),
+	healthPath: z
+		.string()
+		.trim()
+		.regex(/^\/[^\s]*$/, 'path')
+		.max(200)
+		.nullable()
+		.default('/'),
+	healthTimeoutMs: z.number().int().min(5000).max(600_000).default(30_000),
+	maxMemory: z
+		.string()
+		.regex(/^\d+[KMG]$/)
+		.nullable()
+		.default(null)
+});
+export type AppInput = z.infer<typeof appInput>;
+
+export class AppError extends Error {
+	constructor(
+		public readonly field: string,
+		message: string
+	) {
+		super(message);
+	}
+}
+
+export const appUser = (id: string) => `app-${id}`.slice(0, 32);
+export const appDir = (id: string) => `${APPS_DIR}/${id}`;
+export const pm2Name = (id: string) => `app-${id}`;
+
+/** Lowest free port in the range. */
+export function allocatePort(used: number[], range = PORT_RANGE): number {
+	const taken = new Set(used);
+	for (let p = range.min; p <= range.max; p++) if (!taken.has(p)) return p;
+	throw new AppError('port', 'no free port');
+}
+
+export function listApps(db: Db = getDb()): AppRow[] {
+	return db.select().from(app).orderBy(asc(app.name)).all();
+}
+export function getApp(id: string, db: Db = getDb()): AppRow | undefined {
+	return db.select().from(app).where(eq(app.id, id)).get();
+}
+export function appEnv(row: Pick<AppRow, 'envEnc'>): Record<string, string> {
+	return envSchema.parse(JSON.parse(decryptSecret(row.envEnc)));
+}
+export function appSource(row: Pick<AppRow, 'source'>): AppSource {
+	return sourceSchema.parse(JSON.parse(row.source));
+}
+export function appRecipe(row: Pick<AppRow, 'recipe'>): RecipeStep[] {
+	return z.array(recipeStep).parse(JSON.parse(row.recipe));
+}
+
+function uniqueId(base: string, rows: AppRow[]): string {
+	const ids = new Set(rows.map((r) => r.id));
+	if (!ids.has(base)) return base;
+	for (let i = 2; ; i++) if (!ids.has(`${base}-${i}`)) return `${base}-${i}`;
+}
+
+/** Inserts the row (port allocated, env encrypted). The directory and user are made by `provisionApp`. */
+export function createApp(input: AppInput, db: Db = getDb()): AppRow {
+	const rows = listApps(db);
+	const id = uniqueId((slugify(input.name) || 'app').slice(0, 28), rows);
+	const now = new Date().toISOString();
+	db.insert(app)
+		.values({
+			id,
+			name: input.name,
+			user: appUser(id),
+			dir: appDir(id),
+			nodeVersion: input.nodeVersion,
+			source: JSON.stringify(input.source),
+			script: input.script,
+			args: JSON.stringify(input.args),
+			execMode: input.execMode,
+			instances: input.instances,
+			port: allocatePort(rows.map((r) => r.port)),
+			envEnc: encryptSecret(JSON.stringify(input.env)),
+			recipe: JSON.stringify(input.recipe),
+			healthPath: input.healthPath,
+			healthTimeoutMs: input.healthTimeoutMs,
+			maxMemory: input.maxMemory,
+			createdAt: now,
+			updatedAt: now
+		})
+		.run();
+	return getApp(id, db)!;
+}
+
+export function updateApp(
+	id: string,
+	input: Omit<AppInput, 'source'> & { source?: AppSource },
+	db: Db = getDb()
+): AppRow {
+	const existing = getApp(id, db);
+	if (!existing) throw new AppError('id', 'not found');
+	db.update(app)
+		.set({
+			name: input.name,
+			nodeVersion: input.nodeVersion,
+			...(input.source ? { source: JSON.stringify(input.source) } : {}),
+			script: input.script,
+			args: JSON.stringify(input.args),
+			execMode: input.execMode,
+			instances: input.instances,
+			envEnc: encryptSecret(JSON.stringify(input.env)),
+			recipe: JSON.stringify(input.recipe),
+			healthPath: input.healthPath,
+			healthTimeoutMs: input.healthTimeoutMs,
+			maxMemory: input.maxMemory,
+			updatedAt: new Date().toISOString()
+		})
+		.where(eq(app.id, id))
+		.run();
+	return getApp(id, db)!;
+}
+
+export function setAppSource(id: string, source: AppSource, db: Db = getDb()): void {
+	db.update(app)
+		.set({ source: JSON.stringify(source), updatedAt: new Date().toISOString() })
+		.where(eq(app.id, id))
+		.run();
+}
+
+export function setCurrentRelease(id: string, releaseDir: string | null, db: Db = getDb()): void {
+	db.update(app)
+		.set({ currentRelease: releaseDir, updatedAt: new Date().toISOString() })
+		.where(eq(app.id, id))
+		.run();
+}
+
+/** Deletes the row and detaches sites that pointed at it (they keep their domains, disabled). */
+export function deleteAppRow(id: string, db: Db = getDb()): void {
+	db.update(site).set({ appId: null, enabled: false }).where(eq(site.appId, id)).run();
+	db.delete(deploy).where(eq(deploy.targetId, id)).run();
+	db.delete(app).where(eq(app.id, id)).run();
+}
+
+export function listDeploys(targetId: string, limit = 20, db: Db = getDb()): DeployRow[] {
+	return db
+		.select()
+		.from(deploy)
+		.where(eq(deploy.targetId, targetId))
+		.orderBy(asc(deploy.id))
+		.all()
+		.slice(-limit)
+		.reverse();
+}
+
+// ---- server-side provisioning -------------------------------------------------------------------
+
+/** Creates the unix user and the directory layout; idempotent. */
+export async function provisionApp(row: AppRow): Promise<void> {
+	const users = (await agent.call('users.list', {})).users;
+	if (!users.some((u) => u.name === row.user)) {
+		await agent.call(
+			'users.create',
+			{ name: row.user, home: row.dir, shell: '/usr/sbin/nologin', system: true },
+			{ timeoutMs: 60_000 }
+		);
+	}
+	for (const sub of ['', '/releases', '/shared', '/shared/.ssh', '/logs', '/uploads']) {
+		await agent.call('fs.mkdir', { path: `${row.dir}${sub}` }).catch(() => undefined);
+	}
+	await agent.call('fs.chown', { path: row.dir, user: row.user, group: row.user, recursive: true });
+	await agent.call('fs.chmod', { path: row.dir, mode: 0o755, recursive: false });
+	await agent.call('fs.chmod', { path: `${row.dir}/shared/.ssh`, mode: 0o700, recursive: false });
+}
+
+/** Generates an ed25519 deploy key as the app user and stores the public half in the source. */
+export async function ensureDeployKey(row: AppRow, db: Db = getDb()): Promise<string> {
+	const source = appSource(row);
+	if (source.kind !== 'git') throw new AppError('source', 'not a git source');
+	if (source.publicKey) return source.publicKey;
+	const keyPath = `${row.dir}/shared/.ssh/deploy_key`;
+	const r = await agent.call(
+		'job.runSteps',
+		{
+			lockKey: `${row.dir}:key`,
+			user: row.user,
+			cwd: row.dir,
+			env: {},
+			path: [],
+			steps: [
+				{
+					name: 'keygen',
+					cmd: 'ssh-keygen',
+					args: ['-q', '-t', 'ed25519', '-N', '', '-C', `${row.user}@atc-server`, '-f', keyPath],
+					okCodes: [0],
+					timeoutMs: 30_000
+				}
+			],
+			stopOnError: true
+		},
+		{ timeoutMs: 60_000 }
+	);
+	if (!r.ok) throw new AppError('source', 'ssh-keygen failed');
+	const pub = (
+		await agent.call('fs.read', { path: `${keyPath}.pub`, maxBytes: 4096 })
+	).content.trim();
+	setAppSource(row.id, { ...source, publicKey: pub }, db);
+	return pub;
+}
+
+/** Removes the process, the directory and the user. */
+export async function destroyApp(row: AppRow, db: Db = getDb()): Promise<void> {
+	await agent
+		.call('pm2.action', { name: pm2Name(row.id), action: 'delete' }, { timeoutMs: 60_000 })
+		.catch(() => undefined);
+	await agent
+		.call('users.delete', { name: row.user, removeHome: false }, { timeoutMs: 60_000 })
+		.catch(() => undefined);
+	await agent
+		.call('fs.delete', { paths: [row.dir], recursive: true }, { timeoutMs: 300_000 })
+		.catch(() => undefined);
+	deleteAppRow(row.id, db);
+}

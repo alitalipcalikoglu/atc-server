@@ -1,0 +1,204 @@
+import { describe, expect, it } from 'vitest';
+import { createDb, runMigrations } from './db/index.js';
+import { appInput, createApp, getApp, listDeploys, setCurrentRelease } from './apps.js';
+import {
+	healthCheck,
+	nodeBinFor,
+	recipeToSteps,
+	releaseName,
+	runDeploy,
+	splitArgs,
+	type AgentLike
+} from './deploy.js';
+
+function freshDb() {
+	const db = createDb(':memory:');
+	runMigrations(db);
+	return db;
+}
+
+/** Records calls; `fail` makes one op throw, `stepFail` makes the named job step fail. */
+function fakeAgent(opts: { stepFail?: string } = {}) {
+	const calls: { op: string; params: unknown }[] = [];
+	const agent: AgentLike = {
+		call: ((
+			op: string,
+			params: Record<string, unknown>,
+			o?: { onEvent?: (e: string, d: unknown) => void }
+		) => {
+			calls.push({ op, params });
+			if (op === 'job.runSteps') {
+				const steps = params.steps as { name: string }[];
+				const results = [];
+				let ok = true;
+				for (const s of steps) {
+					if (!ok) {
+						results.push({ name: s.name, code: null, ms: 0, status: 'skipped' });
+						continue;
+					}
+					o?.onEvent?.('log', {
+						step: s.name,
+						stream: 'out',
+						line: s.name === 'commit' ? 'abc123' : `ran ${s.name}`
+					});
+					const failed = s.name === opts.stepFail;
+					results.push({
+						name: s.name,
+						code: failed ? 1 : 0,
+						ms: 5,
+						status: failed ? 'failed' : 'ok'
+					});
+					if (failed) ok = false;
+				}
+				return Promise.resolve({ ok, steps: results });
+			}
+			if (op === 'pm2.start') return Promise.resolve({ ok: true, processes: [] });
+			if (op === 'fs.extract') return Promise.resolve({ ok: true, entries: 3, bytes: 10 });
+			return Promise.resolve({ ok: true });
+		}) as AgentLike['call']
+	};
+	return { agent, calls };
+}
+
+const okFetch = (() =>
+	Promise.resolve(new Response('ok', { status: 200 }))) as unknown as typeof fetch;
+const downFetch = (() => Promise.reject(new Error('ECONNREFUSED'))) as unknown as typeof fetch;
+
+describe('deploy helpers', () => {
+	it('splits command lines like a shell', () => {
+		expect(splitArgs(`npm run build -- --flag "two words" 'single' esc\\ aped`)).toEqual([
+			'npm',
+			'run',
+			'build',
+			'--',
+			'--flag',
+			'two words',
+			'single',
+			'esc aped'
+		]);
+		expect(splitArgs('  ')).toEqual([]);
+	});
+	it('maps recipe steps and node runtimes', () => {
+		expect(recipeToSteps([{ name: 'i', command: 'npm ci', timeoutMs: 1000 }], '/r')).toEqual([
+			{ name: 'i', cmd: 'npm', args: ['ci'], cwd: '/r', timeoutMs: 1000, okCodes: [0] }
+		]);
+		expect(nodeBinFor({ nodeVersion: 'v22.12.0' }, 'x64')).toBe(
+			'/opt/atc-server/runtimes/node-v22.12.0-linux-x64/bin/node'
+		);
+		expect(nodeBinFor({ nodeVersion: null }, 'x64', '/opt/node')).toBe('/opt/node');
+		expect(releaseName(new Date('2026-12-14T15:04:05.123Z'))).toBe('20261214-150405');
+	});
+	it('health check succeeds on 2xx and gives up after the timeout', async () => {
+		expect((await healthCheck(4000, '/', 2000, okFetch)).ok).toBe(true);
+		const r = await healthCheck(4000, '/', 1500, downFetch);
+		expect(r.ok).toBe(false);
+		expect(r.status).toBeNull();
+	});
+});
+
+describe('runDeploy', () => {
+	const now = () => new Date('2026-12-14T15:00:00Z');
+	it('clones, runs the recipe, switches, starts and records the deploy', async () => {
+		const db = freshDb();
+		const row = createApp(
+			appInput.parse({
+				name: 'Shop',
+				source: { kind: 'git', url: 'git@github.com:acme/shop.git', branch: 'main' },
+				script: 'index.js',
+				env: { A: '1' }
+			}),
+			db
+		);
+		const { agent, calls } = fakeAgent();
+		const lines: string[] = [];
+		const out = await runDeploy(
+			row,
+			{ kind: 'git', actor: 'admin', emit: (l) => lines.push(l) },
+			{ agent, db, fetch: okFetch, now, arch: 'x64', nodeExec: '/opt/node' }
+		);
+		expect(out).toMatchObject({
+			status: 'ok',
+			commit: 'abc123',
+			releaseDir: '/srv/apps/shop/releases/20261214-150000'
+		});
+		const steps = (
+			calls.find((c) => c.op === 'job.runSteps')!.params as { steps: { name: string }[] }
+		).steps.map((s) => s.name);
+		expect(steps).toEqual(['clone', 'commit', 'install', 'build', 'prune']);
+		const start = calls.find((c) => c.op === 'pm2.start')!.params as {
+			env: Record<string, string>;
+			interpreter: string;
+			user: string;
+		};
+		expect(start.env).toEqual({ NODE_ENV: 'production', PORT: '4000', A: '1' });
+		expect(start).toMatchObject({ interpreter: '/opt/node', user: 'app-shop' });
+		expect(getApp('shop', db)!.currentRelease).toBe('/srv/apps/shop/releases/20261214-150000');
+		const [dep] = listDeploys('shop', 5, db);
+		expect(dep).toMatchObject({ status: 'ok', commit: 'abc123', kind: 'git', actor: 'admin' });
+		expect(dep.log).toContain('[install] ran install');
+		expect(lines.at(-1)).toBe('== done');
+	});
+	it(
+		'rolls back to the previous release when the health check fails',
+		{ timeout: 15_000 },
+		async () => {
+			const db = freshDb();
+			createApp(
+				appInput.parse({
+					name: 'Shop',
+					source: { kind: 'archive' },
+					script: 'index.js',
+					healthTimeoutMs: 5000,
+					healthPath: '/health'
+				}),
+				db
+			);
+			setCurrentRelease('shop', '/srv/apps/shop/releases/old', db);
+			const { agent, calls } = fakeAgent();
+			const out = await runDeploy(
+				getApp('shop', db)!,
+				{ kind: 'archive', actor: 'admin', archivePath: '/srv/apps/shop/uploads/a.zip' },
+				{ agent, db, fetch: downFetch, now, arch: 'x64', nodeExec: '/opt/node' }
+			);
+			expect(out.status).toBe('rolled_back');
+			expect(out.error).toContain('health check failed');
+			const links = calls
+				.filter((c) => c.op === 'job.runSteps')
+				.map(
+					(c) =>
+						(c.params as { steps: { name: string; args: string[] }[] }).steps.find(
+							(s) => s.name === 'link'
+						)?.args[1]
+				)
+				.filter(Boolean);
+			expect(links).toEqual([
+				'/srv/apps/shop/releases/20261214-150000',
+				'/srv/apps/shop/releases/old'
+			]);
+			expect(calls.filter((c) => c.op === 'pm2.start')).toHaveLength(2);
+			expect(getApp('shop', db)!.currentRelease).toBe('/srv/apps/shop/releases/old');
+			expect(listDeploys('shop', 5, db)[0]).toMatchObject({ status: 'rolled_back' });
+		}
+	);
+	it('fails without rollback when a recipe step fails on the first deploy', async () => {
+		const db = freshDb();
+		const row = createApp(
+			appInput.parse({
+				name: 'Shop',
+				source: { kind: 'git', url: 'https://github.com/acme/shop', branch: 'main' },
+				script: 'index.js'
+			}),
+			db
+		);
+		const { agent, calls } = fakeAgent({ stepFail: 'build' });
+		const out = await runDeploy(
+			row,
+			{ kind: 'git', actor: 'admin' },
+			{ agent, db, fetch: okFetch, now, arch: 'x64', nodeExec: '/opt/node' }
+		);
+		expect(out.status).toBe('failed');
+		expect(out.error).toBe('step "build" failed');
+		expect(calls.some((c) => c.op === 'pm2.start')).toBe(false);
+		expect(getApp('shop', db)!.currentRelease).toBeNull();
+	});
+});
