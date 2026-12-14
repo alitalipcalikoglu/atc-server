@@ -1,0 +1,117 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+	addFirewallRule,
+	addKey,
+	fakeSecurity,
+	firewallStatus,
+	listShellUsers,
+	portCovers,
+	resetFakeSecurity,
+	securityFindings,
+	setFirewall,
+	setSshConfig,
+	sshAllowed,
+	sshConfig,
+	fail2banStatus,
+	installFail2ban,
+	banIp
+} from './security.js';
+import { resetJobs } from './jobs.js';
+
+describe('security adapter', () => {
+	beforeEach(() => {
+		process.env.ATC_E2E_FAKE_STATS = '1';
+		resetFakeSecurity();
+		resetJobs();
+	});
+	afterEach(() => {
+		delete process.env.ATC_E2E_FAKE_STATS;
+	});
+
+	it('matches ports against ufw rule specs', () => {
+		expect(portCovers('22/tcp', 22)).toBe(true);
+		expect(portCovers('80,443/tcp', 443)).toBe(true);
+		expect(portCovers('6000:6100/tcp', 6050)).toBe(true);
+		expect(portCovers('6000:6100/tcp', 6101)).toBe(false);
+		expect(portCovers('Anywhere', 2222)).toBe(true);
+		expect(
+			sshAllowed(
+				[
+					{
+						num: 1,
+						to: '80/tcp',
+						action: 'ALLOW',
+						direction: 'IN',
+						from: 'Anywhere',
+						v6: false,
+						comment: null
+					}
+				],
+				22
+			)
+		).toBe(false);
+	});
+
+	it('runs the firewall flow against the fake', async () => {
+		expect((await firewallStatus()).active).toBe(false);
+		await addFirewallRule({
+			action: 'allow',
+			port: '8080',
+			proto: 'tcp',
+			from: '10.0.0.0/8',
+			comment: 'metrics'
+		});
+		await setFirewall(true);
+		const st = await firewallStatus();
+		expect(st.active).toBe(true);
+		expect(st.rules.at(-1)).toMatchObject({
+			to: '8080/tcp',
+			from: '10.0.0.0/8',
+			comment: 'metrics'
+		});
+		expect(sshAllowed(st.rules, st.sshPort)).toBe(true);
+	});
+
+	it('refuses to turn password login off without a keyed sudo user', async () => {
+		fakeSecurity().keys = {};
+		await expect(setSshConfig({ passwordAuthentication: false })).rejects.toThrow(/authorized key/);
+		await addKey(
+			'atc',
+			'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKeyForTests000000000000000000000000 atc@mac'
+		);
+		const c = await setSshConfig({ passwordAuthentication: false, port: 2222 });
+		expect(c).toMatchObject({
+			passwordAuthentication: false,
+			port: 2222,
+			sudoUsersWithKeys: ['atc']
+		});
+		expect((await sshConfig()).port).toBe(2222);
+	});
+
+	it('lists shell users with sudo and key counts, installs fail2ban and bans', async () => {
+		const users = await listShellUsers();
+		expect(users.map((u) => [u.name, u.sudo, u.keys])).toEqual([
+			['root', true, 0],
+			['atc', true, 1],
+			['deploy', false, 0]
+		]);
+		const job = installFail2ban();
+		await new Promise<void>((r) => {
+			const t = setInterval(() => {
+				if (job.status !== 'running') {
+					clearInterval(t);
+					r();
+				}
+			}, 5);
+		});
+		expect(job.status).toBe('ok');
+		await banIp('sshd', '203.0.113.9', false);
+		const st = await fail2banStatus();
+		expect(st.active).toBe(true);
+		expect(st.jails[0].bannedIps).toEqual(['203.0.113.9']);
+		expect(securityFindings(await firewallStatus(), await sshConfig(), st)).toEqual([
+			'firewall_off',
+			'ssh_password_on'
+		]);
+	});
+});

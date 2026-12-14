@@ -1,0 +1,375 @@
+// Host access controls for the Security page: ufw firewall, sshd settings and authorized keys,
+// fail2ban and the shell users (password / sudo). Thin, typed wrappers over the agent ops with an
+// in-process fake under ATC_E2E_FAKE_STATS=1 so the UI can be tested without root.
+import { agent } from '#lib/server/agent/client.js';
+import { startJob, type Job } from '#lib/server/jobs.js';
+import type {
+	FirewallRule,
+	OpName,
+	OpParams,
+	OpResult,
+	SshConfig,
+	SshKey
+} from '#lib/shared/agent/ops.js';
+
+export type FirewallStatus = OpResult<'firewall.status'>;
+export type Fail2banStatus = OpResult<'fail2ban.status'>;
+export type Fail2banConfig = OpParams<'fail2ban.config.set'>;
+export type SshConfigPatch = OpParams<'ssh.config.set'>;
+export type FirewallRuleInput = OpParams<'firewall.rule.add'>;
+export type ShellUser = OpResult<'users.list'>['users'][number] & { sudo: boolean; keys: number };
+export type AgentLike = {
+	call<N extends OpName>(
+		op: N,
+		params: OpParams<N>,
+		opts?: { timeoutMs?: number; onEvent?: (event: string, data: unknown) => void }
+	): Promise<OpResult<N>>;
+};
+export const FAIL2BAN_INSTALL_JOB = 'fail2ban.install';
+export const DEFAULT_FAIL2BAN: Fail2banConfig = { maxretry: 5, findtime: '10m', bantime: '1h' };
+
+const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
+
+// ---- fake --------------------------------------------------------------------------------------
+type FakeState = {
+	firewall: { installed: boolean; active: boolean; rules: FirewallRule[] };
+	ssh: Omit<SshConfig, 'sudoUsersWithKeys'>;
+	keys: Record<string, SshKey[]>;
+	users: { name: string; uid: number; sudo: boolean }[];
+	fail2ban: {
+		installed: boolean;
+		active: boolean;
+		config: Fail2banConfig | null;
+		banned: string[];
+		totalBanned: number;
+	};
+};
+const initialFake = (): FakeState => ({
+	firewall: {
+		installed: true,
+		active: false,
+		rules: [
+			{
+				num: 1,
+				to: '22/tcp',
+				action: 'ALLOW',
+				direction: 'IN',
+				from: 'Anywhere',
+				v6: false,
+				comment: 'ssh (atc)'
+			},
+			{
+				num: 2,
+				to: '80,443/tcp',
+				action: 'ALLOW',
+				direction: 'IN',
+				from: 'Anywhere',
+				v6: false,
+				comment: 'web'
+			}
+		]
+	},
+	ssh: {
+		port: 22,
+		permitRootLogin: 'prohibit-password',
+		passwordAuthentication: true,
+		pubkeyAuthentication: true
+	},
+	keys: {
+		atc: [
+			{
+				type: 'ED25519',
+				fingerprint: 'SHA256:fakeFingerprintAtcLaptop000000000000000000000',
+				bits: 256,
+				comment: 'atc@laptop'
+			}
+		]
+	},
+	users: [
+		{ name: 'root', uid: 0, sudo: true },
+		{ name: 'atc', uid: 1000, sudo: true },
+		{ name: 'deploy', uid: 1001, sudo: false }
+	],
+	fail2ban: { installed: false, active: false, config: null, banned: [], totalBanned: 0 }
+});
+let fakeState = initialFake();
+export function fakeSecurity(): FakeState {
+	return fakeState;
+}
+export function resetFakeSecurity(): void {
+	fakeState = initialFake();
+}
+const fakeSudoWithKeys = () =>
+	fakeState.users
+		.filter((u) => u.sudo && (fakeState.keys[u.name]?.length ?? 0) > 0)
+		.map((u) => u.name);
+const fakeAgent: AgentLike = {
+	async call(op, params, opts) {
+		await new Promise((r) => setTimeout(r, 10));
+		const f = fakeState;
+		switch (op) {
+			case 'firewall.status':
+				return {
+					installed: f.firewall.installed,
+					active: f.firewall.active,
+					defaultIncoming: f.firewall.active ? 'deny' : null,
+					defaultOutgoing: f.firewall.active ? 'allow' : null,
+					rules: f.firewall.active ? f.firewall.rules : [],
+					sshPort: f.ssh.port
+				} as OpResult<typeof op>;
+			case 'firewall.set': {
+				const p = params as OpParams<'firewall.set'>;
+				f.firewall.active = p.active;
+				return { ok: true, active: p.active } as OpResult<typeof op>;
+			}
+			case 'firewall.rule.add': {
+				const p = params as OpParams<'firewall.rule.add'>;
+				f.firewall.rules.push({
+					num: f.firewall.rules.length + 1,
+					to: `${p.port}${p.proto === 'any' ? '' : `/${p.proto}`}`,
+					action: p.action.toUpperCase(),
+					direction: 'IN',
+					from: p.from ?? 'Anywhere',
+					v6: false,
+					comment: p.comment ?? null
+				});
+				return { ok: true } as OpResult<typeof op>;
+			}
+			case 'firewall.rule.delete': {
+				const p = params as OpParams<'firewall.rule.delete'>;
+				f.firewall.rules = f.firewall.rules
+					.filter((r) => r.num !== p.num)
+					.map((r, i) => ({ ...r, num: i + 1 }));
+				return { ok: true } as OpResult<typeof op>;
+			}
+			case 'ssh.config':
+				return { ...f.ssh, sudoUsersWithKeys: fakeSudoWithKeys() } as OpResult<typeof op>;
+			case 'ssh.config.set': {
+				const p = params as SshConfigPatch;
+				if (p.passwordAuthentication === false && fakeSudoWithKeys().length === 0)
+					throw new Error('no sudo user has an authorized key; password login stays on');
+				f.ssh = {
+					...f.ssh,
+					...Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined))
+				};
+				return { ...f.ssh, sudoUsersWithKeys: fakeSudoWithKeys() } as OpResult<typeof op>;
+			}
+			case 'ssh.keys.list': {
+				const p = params as OpParams<'ssh.keys.list'>;
+				return { keys: f.keys[p.user] ?? [] } as OpResult<typeof op>;
+			}
+			case 'ssh.keys.add': {
+				const p = params as OpParams<'ssh.keys.add'>;
+				const m = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256)\s+(\S+)(?:\s+(.*))?$/.exec(
+					p.key.trim()
+				);
+				if (!m) throw new Error('not a valid public key');
+				const key: SshKey = {
+					type: m[1] === 'ssh-rsa' ? 'RSA' : m[1] === 'ssh-ed25519' ? 'ED25519' : 'ECDSA',
+					fingerprint: `SHA256:fake${m[2].slice(0, 20)}`,
+					bits: m[1] === 'ssh-rsa' ? 3072 : 256,
+					comment: m[3] ?? ''
+				};
+				(f.keys[p.user] ??= []).push(key);
+				return { ok: true, key } as OpResult<typeof op>;
+			}
+			case 'ssh.keys.remove': {
+				const p = params as OpParams<'ssh.keys.remove'>;
+				f.keys[p.user] = (f.keys[p.user] ?? []).filter((k) => k.fingerprint !== p.fingerprint);
+				return { ok: true } as OpResult<typeof op>;
+			}
+			case 'users.list':
+				return {
+					users: f.users.map((u) => ({
+						name: u.name,
+						uid: u.uid,
+						gid: u.uid,
+						home: u.uid === 0 ? '/root' : `/home/${u.name}`,
+						shell: '/bin/bash',
+						system: false
+					}))
+				} as OpResult<typeof op>;
+			case 'users.groups': {
+				const p = params as OpParams<'users.groups'>;
+				const u = f.users.find((x) => x.name === p.name);
+				return {
+					groups: u?.sudo ? [p.name, 'sudo'] : [p.name],
+					sudo: Boolean(u?.sudo)
+				} as OpResult<typeof op>;
+			}
+			case 'users.setSudo': {
+				const p = params as OpParams<'users.setSudo'>;
+				const u = f.users.find((x) => x.name === p.name);
+				if (u) u.sudo = p.sudo;
+				return { ok: true } as OpResult<typeof op>;
+			}
+			case 'users.setPassword':
+				return { ok: true } as OpResult<typeof op>;
+			case 'fail2ban.status': {
+				const b = f.fail2ban;
+				return {
+					installed: b.installed,
+					active: b.active,
+					config: b.config,
+					jails: b.active
+						? [
+								{
+									name: 'sshd',
+									currentlyFailed: 1,
+									totalFailed: 12,
+									currentlyBanned: b.banned.length,
+									totalBanned: b.totalBanned,
+									bannedIps: b.banned
+								}
+							]
+						: []
+				} as OpResult<typeof op>;
+			}
+			case 'fail2ban.install':
+				opts?.onEvent?.('log', { line: 'Setting up fail2ban ...' });
+				f.fail2ban = {
+					...f.fail2ban,
+					installed: true,
+					active: true,
+					config: f.fail2ban.config ?? DEFAULT_FAIL2BAN
+				};
+				return { ok: true } as OpResult<typeof op>;
+			case 'fail2ban.config.set':
+				f.fail2ban.config = params as Fail2banConfig;
+				return { ok: true } as OpResult<typeof op>;
+			case 'fail2ban.ban': {
+				const p = params as OpParams<'fail2ban.ban'>;
+				if (p.unban) f.fail2ban.banned = f.fail2ban.banned.filter((ip) => ip !== p.ip);
+				else if (!f.fail2ban.banned.includes(p.ip)) {
+					f.fail2ban.banned.push(p.ip);
+					f.fail2ban.totalBanned++;
+				}
+				return { ok: true } as OpResult<typeof op>;
+			}
+			default:
+				return { ok: true } as OpResult<typeof op>;
+		}
+	}
+};
+const agentOf = (deps: { agent?: AgentLike }) => deps.agent ?? (fake() ? fakeAgent : agent);
+type Deps = { agent?: AgentLike };
+
+// ---- firewall ----------------------------------------------------------------------------------
+export const firewallStatus = (d: Deps = {}) => agentOf(d).call('firewall.status', {});
+export const setFirewall = (active: boolean, d: Deps = {}) =>
+	agentOf(d).call('firewall.set', { active }, { timeoutMs: 120_000 });
+export const addFirewallRule = (rule: FirewallRuleInput, d: Deps = {}) =>
+	agentOf(d).call('firewall.rule.add', rule, { timeoutMs: 60_000 });
+export const deleteFirewallRule = (num: number, d: Deps = {}) =>
+	agentOf(d).call('firewall.rule.delete', { num }, { timeoutMs: 60_000 });
+
+/** Whether a rule set still lets SSH in; the UI warns before enabling without it. */
+export function sshAllowed(rules: FirewallRule[], sshPort: number): boolean {
+	return rules.some(
+		(r) => r.action === 'ALLOW' && r.direction === 'IN' && portCovers(r.to, sshPort)
+	);
+}
+export function portCovers(to: string, port: number): boolean {
+	const spec = to.split('/')[0];
+	if (spec === 'Anywhere') return true;
+	return spec.split(',').some((part) => {
+		const [a, b] = part.split(':').map(Number);
+		return b === undefined ? a === port : a <= port && port <= b;
+	});
+}
+
+// ---- ssh ---------------------------------------------------------------------------------------
+export const sshConfig = (d: Deps = {}) => agentOf(d).call('ssh.config', {});
+export const setSshConfig = (patch: SshConfigPatch, d: Deps = {}) =>
+	agentOf(d).call('ssh.config.set', patch, { timeoutMs: 120_000 });
+export const listKeys = (user: string, d: Deps = {}) =>
+	agentOf(d)
+		.call('ssh.keys.list', { user })
+		.then((r) => r.keys);
+export const addKey = (user: string, key: string, d: Deps = {}) =>
+	agentOf(d)
+		.call('ssh.keys.add', { user, key })
+		.then((r) => r.key);
+export const removeKey = (user: string, fingerprint: string, d: Deps = {}) =>
+	agentOf(d).call('ssh.keys.remove', { user, fingerprint });
+
+// ---- users -------------------------------------------------------------------------------------
+/** Human shell users (uid 0 or ≥ 1000 with a login shell) with sudo membership and key count. */
+export async function listShellUsers(d: Deps = {}): Promise<ShellUser[]> {
+	const a = agentOf(d);
+	const { users } = await a.call('users.list', {});
+	const human = users.filter(
+		(u) =>
+			(u.uid === 0 || (u.uid >= 1000 && u.uid < 60000)) &&
+			!u.shell.endsWith('nologin') &&
+			!u.shell.endsWith('/false')
+	);
+	const out: ShellUser[] = [];
+	for (const u of human) {
+		const [g, keys] = await Promise.all([
+			u.uid === 0
+				? Promise.resolve({ groups: ['root'], sudo: true })
+				: a.call('users.groups', { name: u.name }).catch(() => ({ groups: [], sudo: false })),
+			a.call('ssh.keys.list', { user: u.name }).then(
+				(r) => r.keys.length,
+				() => 0
+			)
+		]);
+		out.push({ ...u, sudo: g.sudo, keys });
+	}
+	return out;
+}
+export const setUserPassword = (name: string, password: string, d: Deps = {}) =>
+	agentOf(d).call('users.setPassword', { name, password });
+export const setUserSudo = (name: string, sudo: boolean, d: Deps = {}) =>
+	agentOf(d).call('users.setSudo', { name, sudo });
+
+// ---- fail2ban ----------------------------------------------------------------------------------
+export const fail2banStatus = (d: Deps = {}) =>
+	agentOf(d).call('fail2ban.status', {}, { timeoutMs: 30_000 });
+export const setFail2banConfig = (c: Fail2banConfig, d: Deps = {}) =>
+	agentOf(d).call('fail2ban.config.set', c, { timeoutMs: 120_000 });
+export const banIp = (jail: string, ip: string, unban: boolean, d: Deps = {}) =>
+	agentOf(d).call('fail2ban.ban', { jail, ip, unban });
+export function installFail2ban(d: Deps = {}): Job {
+	const a = agentOf(d);
+	return startJob(
+		FAIL2BAN_INSTALL_JOB,
+		async (emit) => {
+			await a.call(
+				'fail2ban.install',
+				{},
+				{
+					timeoutMs: 900_000,
+					onEvent: (_e, data) => emit(String((data as { line?: string }).line ?? ''))
+				}
+			);
+			emit('fail2ban active');
+			return { ok: true };
+		},
+		{ exclusive: true }
+	);
+}
+
+/** A short list of what is wrong, for the Security overview and the home page warning. */
+export type SecurityFinding =
+	| 'firewall_off'
+	| 'firewall_missing'
+	| 'ssh_password_on'
+	| 'ssh_root_password'
+	| 'fail2ban_missing'
+	| 'fail2ban_inactive';
+export function securityFindings(
+	fw: FirewallStatus,
+	ssh: SshConfig,
+	f2b: Fail2banStatus
+): SecurityFinding[] {
+	const out: SecurityFinding[] = [];
+	if (!fw.installed) out.push('firewall_missing');
+	else if (!fw.active) out.push('firewall_off');
+	if (ssh.passwordAuthentication) out.push('ssh_password_on');
+	if (ssh.permitRootLogin === 'yes') out.push('ssh_root_password');
+	if (!f2b.installed) out.push('fail2ban_missing');
+	else if (!f2b.active) out.push('fail2ban_inactive');
+	return out;
+}

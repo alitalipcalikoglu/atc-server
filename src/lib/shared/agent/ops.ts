@@ -89,6 +89,7 @@ export const sshKey = z.object({
 	bits: nonNeg,
 	comment: z.string()
 });
+export type SshKey = z.infer<typeof sshKey>;
 export const resticTag = z.string().regex(/^[a-z0-9][a-z0-9:_.-]{0,60}$/);
 export const resticRepo = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('local'), path: absPath, password: z.string().min(8).max(512) }),
@@ -671,6 +672,11 @@ export const ops = {
 				})
 			)
 		})
+	},
+	'docker.image.remove': {
+		// Removes one image by (short) id or reference; refuses while a container uses it.
+		params: z.object({ id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,199}$/) }).strict(),
+		result: z.object({ ok: z.literal(true) })
 	},
 	'docker.volumes': {
 		params: z.object({}).strict(),
