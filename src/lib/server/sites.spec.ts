@@ -127,10 +127,12 @@ describe('sites', () => {
 			siteInput.parse({ name: 'Shop', domains: 'shop.test', kind: 'app', appId: 'shop' }),
 			db
 		);
-		createSite(
-			siteInput.parse({ name: 'Ghost', domains: 'ghost.test', kind: 'app', appId: 'missing' }),
-			db
-		);
+		expect(() =>
+			createSite(
+				siteInput.parse({ name: 'Ghost', domains: 'ghost.test', kind: 'app', appId: 'missing' }),
+				db
+			)
+		).toThrow(SiteError);
 		const sites = toCaddySites(listSites(db), [{ id: 'shop', port: 4100 }]);
 		expect(sites).toEqual([
 			{
