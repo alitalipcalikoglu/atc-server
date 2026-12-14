@@ -1,13 +1,12 @@
 <script lang="ts">
 	import './layout.css';
-	import favicon from '#lib/assets/favicon.svg';
+	import AppHead from '#lib/components/app/AppHead.svelte';
+	import { DEFAULT_APP_NAME } from '#lib/brand.js';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
 </script>
 
-<svelte:head>
-	<link rel="icon" href={favicon} />
-</svelte:head>
+<AppHead appName={DEFAULT_APP_NAME} />
 
 {@render children()}

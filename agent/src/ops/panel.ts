@@ -1,7 +1,18 @@
 // The panel's own configuration lives in /etc/atc-server/panel.env, owned by root. Changing the
 // domain or TLS mode from the UI therefore goes through the agent: rewrite the three keys in place
 // (atomic temp + rename, other keys and comments untouched) and restart the panel a moment later.
-import { readFile, writeFile, rename, stat, chown, chmod } from 'node:fs/promises';
+import {
+	readFile,
+	writeFile,
+	rename,
+	stat,
+	chown,
+	chmod,
+	copyFile,
+	mkdir,
+	readdir,
+	realpath
+} from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
@@ -89,4 +100,123 @@ defineOp('panel.restart', async ({ delayMs }) => {
 		);
 	}, delayMs).unref();
 	return Promise.resolve({ ok: true as const });
+});
+
+// ---- self-update ---------------------------------------------------------------------------------
+export const APP_DIR = '/opt/atc-server';
+export const UPDATE_RUN_DIR = '/run/atc-server';
+export const UPDATE_LOG_DIR = '/var/log/atc-server';
+
+defineOp('panel.update.start', async ({ source }) => {
+	const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+	await mkdir(UPDATE_RUN_DIR, { recursive: true });
+	// Copy the runner out of the release tree: bash reads scripts incrementally and the tree is swapped.
+	const script = `${UPDATE_RUN_DIR}/update-${id}.sh`;
+	const current = await realpath(`${APP_DIR}/current`).catch(() => null);
+	const src =
+		source.kind === 'dir'
+			? `${source.path}/install/update.sh`
+			: `${current ?? ''}/install/update.sh`;
+	await copyFile(src, script).catch(async () => {
+		if (!current) throw new AgentError('not_found', 'install/update.sh not found');
+		await copyFile(`${current}/install/update.sh`, script);
+	});
+	await chmod(script, 0o700);
+	const args = ['--id', id];
+	if (source.kind === 'dir') args.push('--from', source.path);
+	else if (source.kind === 'release') args.push('--switch', source.path);
+	else {
+		args.push('--url', source.url);
+		if (source.sha256) args.push('--sha256', source.sha256);
+		if (source.token) {
+			const tokenFile = `${UPDATE_RUN_DIR}/update-${id}.token`;
+			await writeFile(tokenFile, `Authorization: Bearer ${source.token}\n`, { mode: 0o600 });
+			args.push('--token-file', tokenFile);
+		}
+	}
+	await writeFile(
+		`${UPDATE_RUN_DIR}/update-${id}.json`,
+		JSON.stringify({
+			id,
+			status: 'running',
+			phase: 'queued',
+			previous: current,
+			release: null,
+			error: null,
+			at: new Date().toISOString()
+		})
+	);
+	await exec(
+		'systemd-run',
+		[
+			'--unit',
+			`atc-update-${id}`,
+			'--collect',
+			'--property=KillMode=process',
+			'--quiet',
+			'/bin/bash',
+			script,
+			...args
+		],
+		{ timeoutMs: 30_000 }
+	);
+	log.warn({ id, source: source.kind }, 'self-update started');
+	return { ok: true as const, id };
+});
+
+defineOp('panel.update.status', async ({ id }) => {
+	const text = await readFile(`${UPDATE_RUN_DIR}/update-${id}.json`, 'utf8').catch(() => null);
+	const logText = await readFile(`${UPDATE_LOG_DIR}/update-${id}.log`, 'utf8').catch(() => '');
+	const lines = logText.split('\n').filter(Boolean).slice(-80);
+	if (!text)
+		return {
+			id,
+			status: 'unknown' as const,
+			phase: '',
+			previous: null,
+			release: null,
+			error: null,
+			at: null,
+			log: lines
+		};
+	const j = JSON.parse(text) as {
+		status: string;
+		phase: string;
+		previous?: string;
+		release?: string;
+		error: string | null;
+		at: string;
+	};
+	const status =
+		(['running', 'done', 'failed', 'rolled_back'] as const).find((s) => s === j.status) ??
+		'unknown';
+	return {
+		id,
+		status,
+		phase: j.phase,
+		previous: j.previous || null,
+		release: j.release || null,
+		error: j.error,
+		at: j.at,
+		log: lines
+	};
+});
+
+defineOp('panel.releases', async () => {
+	const current = await realpath(`${APP_DIR}/current`).catch(() => null);
+	const names = await readdir(`${APP_DIR}/releases`).catch(() => [] as string[]);
+	const releases = [];
+	for (const n of names) {
+		if (n.startsWith('.')) continue;
+		const path = `${APP_DIR}/releases/${n}`;
+		const pkg = await readFile(`${path}/package.json`, 'utf8').then(
+			(t) => (JSON.parse(t) as { version?: string }).version ?? 'unknown',
+			() => null
+		);
+		if (!pkg) continue;
+		const st = await stat(path);
+		releases.push({ path, version: pkg, installedAt: st.mtime.toISOString() });
+	}
+	releases.sort((a, b) => (a.installedAt < b.installedAt ? 1 : -1));
+	return { current, releases };
 });

@@ -6,9 +6,11 @@ const PUBLIC_EXACT = new Set([
 	'/setup',
 	'/theme',
 	'/api/health',
-	'/robots.txt'
+	'/robots.txt',
+	'/manifest.webmanifest',
+	'/service-worker.js'
 ]);
-const PUBLIC_PREFIX = ['/_app/', '/favicon'];
+const PUBLIC_PREFIX = ['/_app/', '/favicon', '/icons/'];
 
 /** Path without locale prefix and trailing slash. */
 export function normalizePath(pathname: string): string {

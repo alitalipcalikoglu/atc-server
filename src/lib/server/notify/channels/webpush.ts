@@ -1,6 +1,6 @@
 // Web push to the admin's browsers. VAPID keys are generated once and kept encrypted in the
 // `vapid_keys_enc` setting; subscriptions live in `push_subscription` and are dropped on 404/410.
-import webpush, { WebPushError } from 'web-push';
+import { generateVAPIDKeys, sendNotification, WebPushError } from 'web-push';
 import { eq } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { pushSubscription } from '#lib/server/db/schema.js';
@@ -28,7 +28,7 @@ export function vapidKeys(db: Db = getDb()): VapidKeys {
 			log.error({ err: e }, 'VAPID keys unreadable, regenerating');
 		}
 	}
-	const keys = webpush.generateVAPIDKeys();
+	const keys = generateVAPIDKeys();
 	setSetting('vapid_keys_enc', encryptSecret(JSON.stringify(keys)), db);
 	return keys;
 }
@@ -105,7 +105,7 @@ export const webpushChannel: ChannelAdapter<'webpush'> = {
 		for (const s of subs) {
 			try {
 				await checkTarget(s.endpoint, { hostSuffixes: PUSH_HOSTS });
-				await webpush.sendNotification(
+				await sendNotification(
 					{ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
 					payload,
 					{

@@ -20,6 +20,8 @@ export function cspFor(pathname: string, host?: string): string {
 			: ["'unsafe-hashes'", KIT_ANNOUNCER_STYLE_HASH],
 		'img-src': ["'self'", 'data:'],
 		'font-src': ["'self'"],
+		'manifest-src': ["'self'"],
+		'worker-src': ["'self'"],
 		// Older WebKit does not treat 'self' as covering ws:/wss:, so the terminal route names the socket origin.
 		'connect-src': terminal && host ? ["'self'", `ws://${host}`, `wss://${host}`] : ["'self'"],
 		'frame-ancestors': ["'none'"],

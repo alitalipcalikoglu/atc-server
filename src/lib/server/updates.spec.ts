@@ -1,0 +1,163 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+
+vi.mock('./config.js', async () => {
+	const actual = await vi.importActual<typeof import('./config.js')>('./config.js');
+	return { config: { ...actual.config, APP_KEY: Buffer.alloc(32, 3).toString('base64') } };
+});
+
+import { createDb, MIGRATIONS_FOLDER } from './db/index.js';
+import {
+	checkForUpdate,
+	compareVersions,
+	getSource,
+	isNewer,
+	lastUpdate,
+	pickRelease,
+	setSource,
+	startUpdate,
+	switchRelease,
+	toReleaseInfo,
+	updateStatus,
+	listReleases,
+	type AgentLike
+} from './updates.js';
+
+describe('updates', () => {
+	let db: ReturnType<typeof createDb>;
+	beforeEach(() => {
+		db = createDb(':memory:');
+		migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+	});
+	afterEach(() => {
+		delete process.env.ATC_E2E_FAKE_STATS;
+	});
+
+	it('compares versions and picks the newest non-draft release', () => {
+		expect(compareVersions('1.2.3', 'v1.2.3')).toBe(0);
+		expect(compareVersions('1.10.0', '1.9.9')).toBe(1);
+		expect(compareVersions('1.0.0-rc.1', '1.0.0')).toBe(-1);
+		expect(isNewer('0.1.1', '0.1.0')).toBe(true);
+		expect(isNewer('0.1.0', '0.1.0')).toBe(false);
+		const rel = (tag: string, extra: Partial<Parameters<typeof toReleaseInfo>[0]> = {}) => ({
+			tag_name: tag,
+			name: null,
+			body: null,
+			published_at: '2026-12-14T00:00:00Z',
+			prerelease: false,
+			draft: false,
+			html_url: `https://github.com/x/y/releases/${tag}`,
+			tarball_url: `https://api.github.com/repos/x/y/tarball/${tag}`,
+			assets: [],
+			...extra
+		});
+		const list = [
+			rel('v1.0.0'),
+			rel('v1.1.0-beta.1', { prerelease: true }),
+			rel('v1.0.5'),
+			rel('v2.0.0', { draft: true })
+		];
+		expect(pickRelease(list, false)?.tag_name).toBe('v1.0.5');
+		expect(pickRelease(list, true)?.tag_name).toBe('v1.1.0-beta.1');
+		const info = toReleaseInfo(
+			rel('v1.0.5', {
+				assets: [
+					{
+						name: 'atc-server-1.0.5.tar.gz',
+						url: 'https://api.github.com/repos/x/y/releases/assets/1',
+						browser_download_url:
+							'https://github.com/x/y/releases/download/v1.0.5/atc-server-1.0.5.tar.gz',
+						size: 10
+					}
+				]
+			})
+		);
+		expect(info).toMatchObject({
+			version: '1.0.5',
+			downloadUrl: 'https://api.github.com/repos/x/y/releases/assets/1'
+		});
+	});
+
+	it('stores the source with an encrypted token that blank updates keep', () => {
+		expect(getSource(db).repo).toBe('alitalipcalikoglu/atc-server');
+		const s = setSource(
+			{ repo: 'me/panel', token: 'ghp_secret', includePrerelease: true, autoCheck: true },
+			db
+		);
+		expect(s.tokenEnc).not.toContain('ghp_secret');
+		expect(
+			setSource({ repo: 'me/panel', token: '', includePrerelease: false, autoCheck: false }, db)
+				.tokenEnc
+		).toBe(s.tokenEnc);
+		expect(
+			setSource({ repo: 'me/panel', token: null, includePrerelease: false, autoCheck: false }, db)
+				.tokenEnc
+		).toBeNull();
+	});
+
+	it('starts an update through the agent and remembers it', async () => {
+		const calls: unknown[] = [];
+		const a: AgentLike = {
+			async call(op, params) {
+				await Promise.resolve();
+				calls.push({ op, params });
+				if (op === 'panel.update.start') return { ok: true, id: 'u1' } as never;
+				if (op === 'panel.update.status')
+					return {
+						id: 'u1',
+						status: 'done',
+						phase: 'verify',
+						previous: '/p',
+						release: '/r',
+						error: null,
+						at: 'now',
+						log: ['x']
+					} as never;
+				return { current: '/r', releases: [] } as never;
+			}
+		};
+		setSource({ repo: 'me/panel', token: 'tok', includePrerelease: false, autoCheck: true }, db);
+		const r = await startUpdate(
+			{
+				version: '1.2.0',
+				tag: 'v1.2.0',
+				name: '',
+				notes: '',
+				publishedAt: '',
+				prerelease: false,
+				downloadUrl: 'https://api.github.com/repos/me/panel/releases/assets/9',
+				sha256: 'a'.repeat(64),
+				htmlUrl: ''
+			},
+			{ agent: a, db }
+		);
+		expect(r.id).toBe('u1');
+		expect(calls[0]).toEqual({
+			op: 'panel.update.start',
+			params: {
+				source: {
+					kind: 'url',
+					url: 'https://api.github.com/repos/me/panel/releases/assets/9',
+					sha256: 'a'.repeat(64),
+					token: 'tok'
+				}
+			}
+		});
+		expect(lastUpdate(db)).toMatchObject({ id: 'u1', version: '1.2.0' });
+		expect((await updateStatus('u1', { agent: a })).status).toBe('done');
+		await switchRelease('/opt/atc-server/releases/1.1.0-x', { agent: a, db });
+		expect(lastUpdate(db)).toMatchObject({ version: '1.1.0' });
+		expect((await listReleases({ agent: a })).current).toBe('/r');
+	});
+
+	it('fakes the whole flow under the E2E flag', async () => {
+		process.env.ATC_E2E_FAKE_STATS = '1';
+		const c = await checkForUpdate({ db });
+		expect(c.updateAvailable).toBe(true);
+		const { id } = await startUpdate(c.latest!, { db });
+		expect((await updateStatus(id)).status).toBe('running');
+		await new Promise((r) => setTimeout(r, 1700));
+		expect((await updateStatus(id)).status).toBe('done');
+		expect((await listReleases()).current).toContain('9.9.9');
+	});
+});

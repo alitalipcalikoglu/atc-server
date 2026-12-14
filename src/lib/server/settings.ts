@@ -58,7 +58,20 @@ export const settingSchemas = {
 		notifySecurityUpdates: z.boolean().default(true)
 	}),
 	/** Encrypted JSON { publicKey, privateKey } for web push. */
-	vapid_keys_enc: z.string().min(1)
+	vapid_keys_enc: z.string().min(1),
+	/** Where self-updates come from. */
+	update_source: z.object({
+		repo: z
+			.string()
+			.regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)
+			.default('alitalipcalikoglu/atc-server'),
+		/** Encrypted GitHub token for private repositories; null = public access. */
+		tokenEnc: z.string().nullable().default(null),
+		includePrerelease: z.boolean().default(false),
+		autoCheck: z.boolean().default(true)
+	}),
+	/** The last self-update job, so the UI can show it after the panel restarted. */
+	update_state: z.object({ id: z.string(), version: z.string(), startedAt: z.string() })
 } as const;
 
 export type SettingKey = keyof typeof settingSchemas;
