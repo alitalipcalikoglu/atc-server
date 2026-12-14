@@ -16,8 +16,8 @@
 | 9 | Veritabanları | tamam (2026-12-14) |
 | 10 | Güvenlik duvarı ve erişim | tamam (2026-12-14) |
 | 11 | Yedekler | tamam (2026-12-14) |
-| 12 | Bildirimler | sırada (çekirdek hazır, UI ajanı Sonnet çalışıyor) |
-| 13 | Kendini güncelleme + sürüm | update.sh + ajan op'ları + panel modülü hazır, UI ve sürüm bekliyor |
+| 12 | Bildirimler | tamam (2026-12-14) |
+| 13 | Kendini güncelleme + sürüm | sırada (çalıştırıcı doğrulandı, UI ajanı Sonnet çalışıyor; CHANGELOG ve v1.0.0 bekliyor) |
 
 ## Karar kaydı
 
@@ -70,3 +70,4 @@
 - 2026-12-14 — Faz 13 kurulum yolu doğrulandı: `install.sh --release <etiket|latest> [--repo] [--token-file]` GitHub Releases API'sinden `atc-server-<sürüm>.tar.gz` varlığını (özel depo için Bearer token) indirir, `.sha256` varlığıyla doğrular; demo VM'de geçici `v0.1.0-test` ön sürümüyle uçtan uca denendi (sağlık OK), sonra silindi. `scripts/release.sh [--publish]` arşiv + sha256 üretir, etiketi iter ve `gh release create` çalıştırır (notlar CHANGELOG bölümünden). Canlı smoke artık fail2ban'ı gerçekten kurar; bulunan iki hata düzeltildi (sshd `without-password` normalizasyonu, fail2ban soket bekleme).
 - 2026-12-14 — Faz 11 tamam (UI ajanı Sonnet): `/backups` genel bakış (son/sonraki çalıştırma, depo boyutu, çalıştırmalar + günlük penceresi), anlık görüntüler (etiket filtresi, ayrı klasöre geri yükleme, DB dökümü çekme), plan (zamanlama ve kaynak anahtarları anında uygulanır; cron ön ayarları, saklama kuralı özeti, çözümlenen seçim), depo (yerel/SFTP/S3 bağlama penceresi, parola üret/kopyala + kayıp uyarısı, bağlantıyı kaldır). Ana sayfa amber uyarısı son yedek başarısız / 48 saattir yedek yok durumlarını da sayar. Yeni bileşen `TextareaField`. Canlı smoke gerçek restic deposu açar, yedek alır ve kaldırır.
 - 2026-12-14 — Faz 13 kendini güncelleme demo VM'de doğrulandı: ajan `panel.update.start {kind:'dir'}` → `install/update.sh` transient systemd birimi → derleme → servis yeniden başlatma → sağlık doğrulaması (`status: done, phase: verify`, yeni release `current`); `{kind:'release'}` ile önceki sürüme geri dönüş de doğrulandı. `npm audit --omit=dev`: 0 açık. Kalan: Ayarlar → Güncellemeler UI (GitHub'dan denetle, iş durumu sayfası, sürüm listesi + geri dön, kaynak/token), CHANGELOG, v1.0.0 etiketi ve GitHub release.
+- 2026-12-14 — Faz 12 tamam (UI ajanı Sonnet): `/notifications` kanallar (ekle/düzenle penceresi tür bazlı alanlar, gizli alanlar yazma-only `SecretField`, etkin anahtarı, teslim durumu + yeniden dene, test gönder, sil), kurallar (eşikler + bildirim türleri anında uygulanır), olaylar (açık uyarılar çözüldü işaretle, son 50 olay, önem süzgeci, test bildirimi penceresi), tarayıcı (web push aç/kapat, abonelik listesi). Ana sayfa amber uyarısına "N açık uyarı" satırı. E2E fixture'ları artık her gezinmede hidrasyonu bekler (kök layout `data-hydrated`); tam koşudaki iki tekil "yazılan değer ezildi" hatası böylece kapandı. Canlı smoke gerçek ntfy.sh yayını yapar ve geri okur.

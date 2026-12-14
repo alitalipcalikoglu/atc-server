@@ -49,6 +49,13 @@ async function deleteDatabase(page: Page, id: string) {
 	await expect(page).toHaveURL(/\/databases$/, { timeout: 60_000 });
 }
 
+async function deleteChannel(page: Page, name: string) {
+	await page.getByRole('button', { name: `${name} kanalı işlemleri` }).click();
+	await page.getByRole('menuitem', { name: 'Sil…' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Kanalı sil' }).click();
+	await expect(page.getByText(`${name} kanalı silindi`)).toBeVisible();
+}
+
 async function shot(page: Page, name: string) {
 	if (!SHOTS) return;
 	mkdirSync(SHOTS, { recursive: true });
@@ -293,6 +300,36 @@ test('live: wizard or sign-in, sudo, root terminal, services and server pages', 
 		await page.getByRole('button', { name: 'Depo bağlantısını kaldır…' }).click();
 		await page.getByRole('alertdialog').getByRole('button', { name: 'Bağlantıyı kaldır' }).click();
 		await expect(page.getByText('Depo bağlantısı kaldırıldı')).toBeVisible();
+	}
+
+	// Notifications (desktop only): a real ntfy.sh publish, read back through ntfy's poll API.
+	if (test.info().project.name === 'desktop') {
+		const name = 'Live ntfy';
+		const topic = `atc-live-${Date.now().toString(36)}`;
+		await page.goto('/notifications');
+		const leftover = page.getByRole('button', { name: `${name} kanalı işlemleri` });
+		if (await leftover.count()) await deleteChannel(page, name);
+		await page.getByRole('button', { name: 'Kanal ekle…' }).click();
+		const dialog = page.getByRole('dialog');
+		await dialog.getByRole('combobox', { name: 'Kanal türü' }).click();
+		await page.getByRole('option', { name: 'ntfy' }).click();
+		await dialog.getByLabel('Ad', { exact: true }).fill(name);
+		await dialog.getByLabel('ntfy sunucusu').fill('https://ntfy.sh');
+		await dialog.getByLabel('Konu', { exact: true }).fill(topic);
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(page.getByText(`${name} kanalı eklendi`)).toBeVisible();
+		await page.getByRole('button', { name: `${name} kanalı işlemleri` }).click();
+		await page.getByRole('menuitem', { name: 'Test gönder' }).click();
+		await expect(page.getByText('ntfy kanalı testi gönderildi')).toBeVisible({ timeout: 30_000 });
+		await shot(page, 'notifications');
+		await expect
+			.poll(
+				async () =>
+					(await page.request.get(`https://ntfy.sh/${topic}/json?poll=1&since=10m`)).text(),
+				{ timeout: 60_000 }
+			)
+			.toContain(`"topic":"${topic}"`);
+		await deleteChannel(page, name);
 	}
 
 	// Security: read the real ufw / sshd / users state; install fail2ban for real once (desktop only).
