@@ -1,0 +1,62 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeDisks, fakeInfo, fakeNow } from '#lib/server/metrics-fake.js';
+
+const monitor = vi.hoisted(() => ({
+	agentReady: vi.fn(),
+	latestStats: vi.fn(),
+	loadDisks: vi.fn(),
+	loadInfo: vi.fn()
+}));
+vi.mock('#lib/server/monitor.js', () => monitor);
+vi.mock('#lib/server/config.js', () => ({ config: { AGENT_SOCKET: '/run/atc/agent.sock' } }));
+
+const { load } = await import('./+page.server.js');
+type Data = Exclude<Awaited<ReturnType<typeof load>>, void>;
+const run = async (query = '') =>
+	(await load({ url: new URL(`http://x/server${query}`) } as Parameters<typeof load>[0])) as Data;
+
+describe('/server load', () => {
+	beforeEach(() => vi.resetAllMocks());
+
+	it('agent down: no agent calls, socket path for the alert', async () => {
+		monitor.agentReady.mockReturnValue(false);
+		const data = await run();
+		expect(data).toMatchObject({
+			tab: 'overview',
+			agentUp: false,
+			socketPath: '/run/atc/agent.sock',
+			stats: null,
+			info: null,
+			disks: null
+		});
+		expect(monitor.loadInfo).not.toHaveBeenCalled();
+		expect(monitor.loadDisks).not.toHaveBeenCalled();
+		expect(monitor.latestStats).not.toHaveBeenCalled();
+	});
+
+	it('agent up, overview: loads stats and system info only', async () => {
+		monitor.agentReady.mockReturnValue(true);
+		monitor.latestStats.mockReturnValue(fakeNow());
+		monitor.loadInfo.mockResolvedValue(fakeInfo);
+		const data = await run();
+		expect(data.agentUp).toBe(true);
+		expect(data.info).toEqual(fakeInfo);
+		expect(data.disks).toBeNull();
+		expect(monitor.loadDisks).not.toHaveBeenCalled();
+	});
+
+	it('agent up, disks tab: loads the disks only', async () => {
+		monitor.agentReady.mockReturnValue(true);
+		monitor.loadDisks.mockResolvedValue(fakeDisks);
+		const data = await run('?tab=disks');
+		expect(data.tab).toBe('disks');
+		expect(data.disks).toEqual(fakeDisks);
+		expect(data.info).toBeNull();
+		expect(monitor.loadInfo).not.toHaveBeenCalled();
+	});
+
+	it('unknown tab falls back to overview', async () => {
+		monitor.agentReady.mockReturnValue(false);
+		expect((await run('?tab=bogus')).tab).toBe('overview');
+	});
+});

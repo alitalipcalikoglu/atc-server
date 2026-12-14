@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest';
+import { formatBytes, formatDuration, formatPercent, formatRate } from './format.js';
+
+describe('formatBytes', () => {
+	it('scales binary units', () => {
+		expect(formatBytes(0)).toBe('0 B');
+		expect(formatBytes(1023)).toBe('1023 B');
+		expect(formatBytes(1536)).toBe('1.5 KB');
+		expect(formatBytes(10 * 1024 ** 2)).toBe('10 MB');
+		expect(formatBytes(3.5 * 1024 ** 3)).toBe('3.5 GB');
+	});
+});
+
+describe('formatRate', () => {
+	it('appends /s to the byte size', () => {
+		expect(formatRate(0)).toBe('0 B/s');
+		expect(formatRate(2048)).toBe('2.0 KB/s');
+		expect(formatRate(5 * 1024 ** 2)).toBe('5.0 MB/s');
+	});
+});
+
+describe('formatPercent', () => {
+	it('uses one decimal below 10 and whole numbers above', () => {
+		expect(formatPercent(0)).toBe('0.0%');
+		expect(formatPercent(4.26)).toBe('4.3%');
+		expect(formatPercent(45.4)).toBe('45%');
+		expect(formatPercent(100)).toBe('100%');
+	});
+});
+
+describe('formatDuration', () => {
+	it('returns a non-empty string for minutes, hours and days', () => {
+		expect(formatDuration(90)).toMatch(/1/);
+		expect(formatDuration(3 * 3600 + 120)).toMatch(/3/);
+		expect(formatDuration(2 * 86400 + 3600)).toMatch(/2/);
+	});
+});

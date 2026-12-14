@@ -1,0 +1,47 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeDisks, fakeNow } from '#lib/server/metrics-fake.js';
+
+const monitor = vi.hoisted(() => ({
+	agentReady: vi.fn(),
+	latestStats: vi.fn(),
+	loadDisks: vi.fn()
+}));
+vi.mock('#lib/server/monitor.js', () => monitor);
+vi.mock('#lib/server/config.js', () => ({ config: { AGENT_SOCKET: '/run/atc/agent.sock' } }));
+vi.mock('#lib/server/db/index.js', () => ({ isMigrated: () => true }));
+
+const { load } = await import('./+page.server.js');
+type Data = {
+	uptimeSeconds: number;
+	cores: number;
+	disk: { total: number; usedPercent: number };
+	install: { agentUp: boolean; agentSocketPath: string };
+};
+const run = async () => (await load({} as Parameters<typeof load>[0])) as unknown as Data;
+
+describe('home load', () => {
+	beforeEach(() => vi.resetAllMocks());
+
+	it('agent up: uses agent stats and the root disk', async () => {
+		const stats = fakeNow();
+		monitor.agentReady.mockReturnValue(true);
+		monitor.latestStats.mockReturnValue(stats);
+		monitor.loadDisks.mockResolvedValue(fakeDisks);
+		const data = await run();
+		expect(data.install.agentUp).toBe(true);
+		expect(data.uptimeSeconds).toBe(stats.uptimeSec);
+		expect(data.cores).toBe(stats.cpu.cores.length);
+		expect(data.disk.total).toBe(fakeDisks[0]?.totalBytes);
+		expect(data.disk.usedPercent).toBe(30);
+	});
+
+	it('agent down: falls back to local os values and reports the agent as down', async () => {
+		monitor.agentReady.mockReturnValue(false);
+		const data = await run();
+		expect(data.install.agentUp).toBe(false);
+		expect(data.install.agentSocketPath).toBe('/run/atc/agent.sock');
+		expect(data.disk.total).toBeGreaterThan(0);
+		expect(data.cores).toBeGreaterThan(0);
+		expect(monitor.loadDisks).not.toHaveBeenCalled();
+	});
+});

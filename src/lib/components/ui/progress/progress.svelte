@@ -21,7 +21,10 @@
 >
 	<div
 		data-slot="progress-indicator"
-		class="bg-primary size-full flex-1 transition-all"
-		style="transform: translateX(-{100 - (100 * (value ?? 0)) / (max ?? 1)}%)"
+		class="bg-primary h-full w-0 rounded-full transition-all"
+		{@attach (el) => {
+			// patched: set through the CSSOM because the CSP forbids inline style attributes
+			el.style.width = `${(100 * (value ?? 0)) / (max ?? 1)}%`;
+		}}
 	></div>
 </ProgressPrimitive.Root>

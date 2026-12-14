@@ -1,24 +1,48 @@
 // Server-sent events: the latest resource sample every 5 s (session required by the hooks).
 import type { RequestHandler } from './$types';
-import { latest, subscribe, type Stats } from '#lib/server/metrics.js';
+import { latestStats, subscribeStats } from '#lib/server/monitor.js';
+import type { Stats } from '#lib/shared/stats.js';
 
 export const GET: RequestHandler = ({ request }) => {
-	let unsubscribe: (() => void) | undefined;
-	let keepalive: NodeJS.Timeout | undefined;
+	let cleanup = (): void => {};
 	const stream = new ReadableStream<Uint8Array>({
 		start(controller) {
 			const enc = new TextEncoder();
-			const send = (s: Stats) =>
-				controller.enqueue(enc.encode(`event: stats\ndata: ${JSON.stringify(s)}\n\n`));
-			const now = latest();
+			let closed = false;
+			const write = (text: string): void => {
+				if (closed) return;
+				try {
+					controller.enqueue(enc.encode(text));
+				} catch {
+					closed = true;
+				}
+			};
+			const send = (s: Stats) => write(`event: stats\ndata: ${JSON.stringify(s)}\n\n`);
+			const now = latestStats();
 			if (now) send(now);
-			unsubscribe = subscribe(send);
-			keepalive = setInterval(() => controller.enqueue(enc.encode(': keepalive\n\n')), 25_000);
-			request.signal.addEventListener('abort', () => controller.close(), { once: true });
+			const unsubscribe = subscribeStats(send);
+			const keepalive = setInterval(() => write(': keepalive\n\n'), 25_000);
+			cleanup = () => {
+				if (closed) return;
+				closed = true;
+				unsubscribe();
+				clearInterval(keepalive);
+			};
+			request.signal.addEventListener(
+				'abort',
+				() => {
+					cleanup();
+					try {
+						controller.close();
+					} catch {
+						// already closed by the cancel path
+					}
+				},
+				{ once: true }
+			);
 		},
 		cancel() {
-			unsubscribe?.();
-			if (keepalive) clearInterval(keepalive);
+			cleanup();
 		}
 	});
 	return new Response(stream, {

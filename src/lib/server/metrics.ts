@@ -1,38 +1,22 @@
 // Resource sampler: polls the agent every 5 s, keeps raw samples for 2 h, 1-minute averages for 48 h
 // and 15-minute averages for 30 d, and fans the latest sample out to SSE subscribers.
 import { and, asc, eq, gte, lt, sql } from 'drizzle-orm';
-import type { OpResult } from '#lib/shared/agent/ops.js';
+import { RANGE_VALUES, statsToPoint, type RangeValue, type Stats } from '#lib/shared/stats.js';
 import { agent } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { metricSample, type MetricSample } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
 
-export type Stats = OpResult<'system.stats'>;
-export type Range = '1h' | '24h' | '7d' | '30d';
-export const RANGES: readonly Range[] = ['1h', '24h', '7d', '30d'];
+export type { Stats } from '#lib/shared/stats.js';
+export type Range = RangeValue;
+export const RANGES: readonly Range[] = RANGE_VALUES;
 
 export const SAMPLE_MS = 5_000;
 const RETENTION_MS = { raw: 2 * 3600_000, '1m': 48 * 3600_000, '15m': 30 * 86_400_000 } as const;
 const BUCKET_MS = { '1m': 60_000, '15m': 900_000 } as const;
 
 export type Point = Omit<MetricSample, 'id' | 'bucket'>;
-
-export function toPoint(s: Stats): Point {
-	const sum = (k: 'rxBytesPerSec' | 'txBytesPerSec') => s.net.reduce((a, n) => a + n[k], 0);
-	return {
-		at: s.at,
-		cpuPct: s.cpu.usagePct,
-		memUsed: s.memory.usedBytes,
-		memTotal: s.memory.totalBytes,
-		swapUsed: s.memory.swapUsedBytes,
-		load1: s.loadavg[0],
-		netRx: sum('rxBytesPerSec'),
-		netTx: sum('txBytesPerSec'),
-		diskRead: s.diskIo.readBytesPerSec,
-		diskWrite: s.diskIo.writeBytesPerSec,
-		processes: s.processes
-	};
-}
+export const toPoint: (s: Stats) => Point = statsToPoint;
 
 /** Average of points, timestamped at the bucket start. */
 export function average(points: Point[], at: string): Point {

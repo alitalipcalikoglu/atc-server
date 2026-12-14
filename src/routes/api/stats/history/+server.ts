@@ -1,12 +1,13 @@
 import { json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
-import { history, RANGES } from '#lib/server/metrics.js';
+import { historyPoints } from '#lib/server/monitor.js';
+import { RANGE_VALUES } from '#lib/shared/stats.js';
 
-const query = z.object({ range: z.enum(RANGES).default('1h') });
+const query = z.object({ range: z.enum(RANGE_VALUES).default('1h') });
 
 export const GET: RequestHandler = ({ url }) => {
 	const parsed = query.safeParse(Object.fromEntries(url.searchParams));
 	if (!parsed.success) return json({ error: 'invalid range' }, { status: 400 });
-	return json({ range: parsed.data.range, points: history(parsed.data.range) });
+	return json({ range: parsed.data.range, points: historyPoints(parsed.data.range) });
 };

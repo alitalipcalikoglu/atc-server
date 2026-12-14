@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
+	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import Hint from '#lib/components/app/Hint.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
@@ -9,6 +11,9 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { formatBytes, formatDuration } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import { localizeHref } from '#lib/paraglide/runtime.js';
+	import { resolve } from '$app/paths';
+	import type { Path } from '$app/types';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -21,7 +26,17 @@
 
 <PageTitle section={m.nav_panel()} />
 
-<PageHeader title={m.nav_panel()} />
+<PageHeader title={m.nav_panel()}>
+	{#snippet actions()}
+		<Button href={resolve(localizeHref('/server') as Path)} variant="outline" class="tap">
+			{m.server_home_link()}
+		</Button>
+	{/snippet}
+</PageHeader>
+
+{#if !data.install.agentUp}
+	<AgentDownAlert path={data.install.agentSocketPath} />
+{/if}
 
 <CardGrid cols={3}>
 	<StatTile label={m.stat_uptime()} value={formatDuration(data.uptimeSeconds)} />
@@ -63,8 +78,8 @@
 			{#snippet control()}
 				<Hint text={m.hint_agent_socket()} />
 				<StatusBadge
-					tone={data.install.agentSocket ? 'ok' : 'warn'}
-					text={data.install.agentSocket ? m.status_ready() : m.status_missing()}
+					tone={data.install.agentUp ? 'ok' : 'warn'}
+					text={data.install.agentUp ? m.server_agent_connected() : m.status_missing()}
 				/>
 			{/snippet}
 		</SettingRow>

@@ -26,3 +26,13 @@ export function formatDateTime(iso: string): string {
 	const pad = (n: number) => String(n).padStart(2, '0');
 	return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
 }
+
+/** Transfer rate from bytes per second, e.g. "1.5 MB/s". */
+export function formatRate(bytesPerSec: number): string {
+	return `${formatBytes(bytesPerSec)}/s`;
+}
+
+/** Percentage with one decimal below 10, whole numbers above ("4.2%", "45%"). */
+export function formatPercent(value: number): string {
+	return `${Math.abs(value) < 10 ? (Math.round(value * 10) / 10).toFixed(1) : Math.round(value)}%`;
+}

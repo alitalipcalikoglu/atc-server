@@ -33,7 +33,7 @@
 
 	const items: NavItem[] = [
 		{ label: m.nav_panel, icon: LayoutDashboardIcon, path: '/' },
-		{ label: m.nav_server, icon: ServerIcon },
+		{ label: m.nav_server, icon: ServerIcon, path: '/server' },
 		{ label: m.nav_services, icon: WorkflowIcon },
 		{ label: m.nav_terminal, icon: SquareTerminalIcon },
 		{ label: m.nav_files, icon: FolderIcon },

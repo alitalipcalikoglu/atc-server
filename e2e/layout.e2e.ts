@@ -9,3 +9,16 @@ test('settings account, security and sessions fit the screen', async ({ page }) 
 		expect(o.scroll, tab).toBeLessThanOrEqual(o.client);
 	}
 });
+
+test('server overview and disks fit the screen in both themes', async ({ page }) => {
+	for (const theme of ['light', 'dark']) {
+		await page.emulateMedia({ colorScheme: theme as 'light' | 'dark' });
+		for (const q of ['', '?tab=disks', '?range=30d']) {
+			await page.goto(`/server${q}`);
+			await expect(page.locator('h1')).toHaveCount(1);
+			if (!q.includes('disks')) await expect(page.getByTestId('metric-chart')).toHaveCount(4);
+			const o = await noHorizontalOverflow(page);
+			expect(o.scroll, q).toBeLessThanOrEqual(o.client);
+		}
+	}
+});

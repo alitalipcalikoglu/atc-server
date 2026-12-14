@@ -46,7 +46,9 @@ export default defineConfig({
 			APP_KEY: Buffer.alloc(32, 42).toString('base64'),
 			SESSION_SECURE: 'false',
 			LOG_LEVEL: 'warn',
-			AGENT_SOCKET: resolve(dataDir, 'agent.sock')
+			AGENT_SOCKET: resolve(dataDir, 'agent.sock'),
+			// test-only seam: deterministic fake monitoring data (src/lib/server/metrics-fake.ts)
+			ATC_E2E_FAKE_STATS: '1'
 		}
 	},
 	projects: [
