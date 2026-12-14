@@ -12,6 +12,7 @@ import './ops/jobs.ts';
 import './ops/users.ts';
 import './ops/runtime.ts';
 import './ops/panel.ts';
+import './ops/docker.ts';
 
 const socketPath = process.env.AGENT_SOCKET ?? '/run/atc-server/agent.sock';
 const gidRaw = process.env.AGENT_SOCKET_GID;
