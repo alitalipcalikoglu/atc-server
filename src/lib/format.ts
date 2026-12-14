@@ -19,3 +19,10 @@ export function formatBytes(bytes: number): string {
 	}
 	return `${value >= 10 || i === 0 ? Math.round(value) : value.toFixed(1)} ${units[i]}`;
 }
+
+/** Date and time in UTC so server-rendered and client-rendered text agree (no hydration drift). */
+export function formatDateTime(iso: string): string {
+	const d = new Date(iso);
+	const pad = (n: number) => String(n).padStart(2, '0');
+	return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
+}

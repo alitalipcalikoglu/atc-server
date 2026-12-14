@@ -6,7 +6,12 @@
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
+	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import CardGrid from '#lib/components/app/CardGrid.svelte';
+	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
+	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
+	import SudoNotice from '#lib/components/app/SudoNotice.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import LocaleSwitch from '#lib/components/app/LocaleSwitch.svelte';
@@ -15,12 +20,13 @@
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import ThemeToggle from '#lib/components/app/ThemeToggle.svelte';
+	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 
-	const TABS = ['general', 'appearance'] as const;
+	const TABS = ['general', 'account', 'security', 'sessions', 'appearance'] as const;
 	type Tab = (typeof TABS)[number];
 
 	const tab = $derived.by((): Tab => {
@@ -29,13 +35,24 @@
 	});
 	const tabLabels: Record<Tab, () => string> = {
 		general: m.settings_tab_general,
+		account: m.settings_tab_account,
+		security: m.settings_tab_security,
+		sessions: m.settings_tab_sessions,
 		appearance: m.settings_tab_appearance
 	};
 
 	let saving = $state(false);
-	const nameValue = $derived(form?.values?.appName ?? data.appName);
-	const nameError = $derived(form?.fieldErrors?.appName);
-	const formError = $derived(form?.fieldErrors?._form);
+	let savingUsername = $state(false);
+	let savingPassword = $state(false);
+	const needsSudo = $derived(tab === 'account' || tab === 'security' || tab === 'sessions');
+	const usernameForm = $derived(form?.kind === 'username' ? form : undefined);
+	const passwordForm = $derived(form?.kind === 'password' ? form : undefined);
+	const codesForm = $derived(form?.kind === 'codes' ? form : undefined);
+	const sessionsForm = $derived(form?.kind === 'sessions' ? form : undefined);
+	const nameForm = $derived(form?.kind === 'name' ? form : undefined);
+	const nameValue = $derived(nameForm?.values?.appName ?? data.appName);
+	const nameError = $derived(nameForm?.fieldErrors?.appName);
+	const formError = $derived(nameForm?.fieldErrors?._form);
 
 	function selectTab(value: string): void {
 		const params = new SvelteURLSearchParams(page.url.search);
@@ -48,6 +65,10 @@
 <PageTitle section="{m.nav_settings()} · {tabLabels[tab]()}" />
 
 <PageHeader title={m.nav_settings()} />
+
+{#if needsSudo}
+	<SudoNotice active={data.sudo} />
+{/if}
 
 <Tabs.Root value={tab} onValueChange={selectTab}>
 	<Tabs.List>
@@ -76,7 +97,7 @@
 					}}
 				>
 					<FormError message={formError} />
-					{#if form?.saved}
+					{#if nameForm?.saved}
 						<Alert.Root role="status">
 							<CircleCheckIcon />
 							<Alert.Title>{m.settings_app_name_saved()}</Alert.Title>
@@ -97,6 +118,243 @@
 						</LoadingButton>
 					</div>
 				</form>
+			</Card.Content>
+		</Card.Root>
+	</Tabs.Content>
+
+	<Tabs.Content value="account">
+		<CardGrid>
+			<Card.Root>
+				<Card.Header>
+					<Card.Title><h2>{m.settings_username_title()}</h2></Card.Title>
+					<Card.Description>{m.settings_username_description()}</Card.Description>
+				</Card.Header>
+				<Card.Content>
+					<form
+						method="POST"
+						action="?tab=account&/changeUsername"
+						class="flex flex-col gap-4"
+						use:enhance={() => {
+							savingUsername = true;
+							return async ({ update }) => {
+								await update({ reset: false });
+								savingUsername = false;
+							};
+						}}
+					>
+						{#if usernameForm?.saved}
+							<Alert.Root role="status">
+								<CircleCheckIcon />
+								<Alert.Title>{m.settings_username_saved()}</Alert.Title>
+							</Alert.Root>
+						{/if}
+						<TextField
+							id="username"
+							name="username"
+							label={m.auth_username_label()}
+							help={m.account_username_help()}
+							error={usernameForm?.fieldErrors?.username}
+							value={usernameForm?.values?.username ?? data.account.username}
+							autocomplete="username"
+							required
+						/>
+						<div>
+							<LoadingButton type="submit" loading={savingUsername}>
+								{savingUsername ? m.action_saving() : m.action_save()}
+							</LoadingButton>
+						</div>
+					</form>
+				</Card.Content>
+			</Card.Root>
+			<Card.Root>
+				<Card.Header>
+					<Card.Title><h2>{m.settings_password_title()}</h2></Card.Title>
+					<Card.Description>{m.settings_password_description()}</Card.Description>
+				</Card.Header>
+				<Card.Content>
+					<form
+						method="POST"
+						action="?tab=account&/changePassword"
+						class="flex flex-col gap-4"
+						use:enhance={() => {
+							savingPassword = true;
+							return async ({ update }) => {
+								await update();
+								savingPassword = false;
+							};
+						}}
+					>
+						<FormError message={passwordForm?.fieldErrors?._form} />
+						{#if passwordForm?.saved}
+							<Alert.Root role="status">
+								<CircleCheckIcon />
+								<Alert.Title>{m.settings_password_saved()}</Alert.Title>
+							</Alert.Root>
+						{/if}
+						<TextField
+							id="current"
+							name="current"
+							type="password"
+							label={m.account_current_password_label()}
+							error={passwordForm?.fieldErrors?.current}
+							autocomplete="current-password"
+							required
+						/>
+						<TextField
+							id="password"
+							name="password"
+							type="password"
+							label={m.account_new_password_label()}
+							help={m.account_password_help()}
+							error={passwordForm?.fieldErrors?.password}
+							autocomplete="new-password"
+							required
+						/>
+						<TextField
+							id="confirm"
+							name="confirm"
+							type="password"
+							label={m.account_confirm_password_label()}
+							error={passwordForm?.fieldErrors?.confirm}
+							autocomplete="new-password"
+							required
+						/>
+						<div>
+							<LoadingButton type="submit" loading={savingPassword}>
+								{savingPassword ? m.action_saving() : m.settings_password_submit()}
+							</LoadingButton>
+						</div>
+					</form>
+				</Card.Content>
+			</Card.Root>
+		</CardGrid>
+	</Tabs.Content>
+
+	<Tabs.Content value="security">
+		<Card.Root>
+			<Card.Header>
+				<Card.Title><h2>{m.settings_security_title()}</h2></Card.Title>
+				<Card.Description>{m.settings_security_description()}</Card.Description>
+			</Card.Header>
+			<Card.Content class="divide-y">
+				<SettingRow label={m.settings_2fa_label()} description={m.settings_2fa_description()}>
+					{#snippet control()}
+						<StatusBadge
+							tone={data.security.totpEnabled ? 'ok' : 'err'}
+							text={data.security.totpEnabled ? m.status_enabled() : m.status_disabled()}
+						/>
+					{/snippet}
+				</SettingRow>
+				<SettingRow
+					label={m.settings_recovery_label()}
+					description={m.settings_recovery_description({ count: data.security.recoveryRemaining })}
+				>
+					{#snippet control()}
+						<ConfirmForm
+							action="?tab=security&/regenerateCodes"
+							label={m.settings_recovery_action()}
+							title={m.settings_recovery_confirm_title()}
+							description={m.settings_recovery_confirm_description({
+								count: data.security.recoveryRemaining
+							})}
+							confirmLabel={m.settings_recovery_confirm()}
+						/>
+					{/snippet}
+				</SettingRow>
+			</Card.Content>
+		</Card.Root>
+		{#if codesForm?.codes}
+			<Card.Root class="mt-section">
+				<Card.Header>
+					<Card.Title><h2>{m.settings_new_codes_title()}</h2></Card.Title>
+					<Card.Description>{m.settings_new_codes_description()}</Card.Description>
+				</Card.Header>
+				<Card.Content>
+					<ul
+						class="grid grid-cols-2 gap-2 rounded-md border p-3 font-mono text-sm"
+						data-testid="recovery-codes"
+					>
+						{#each codesForm.codes as code (code)}
+							<li>{code}</li>
+						{/each}
+					</ul>
+				</Card.Content>
+			</Card.Root>
+		{/if}
+	</Tabs.Content>
+
+	<Tabs.Content value="sessions">
+		<Card.Root>
+			<Card.Header>
+				<Card.Title><h2>{m.settings_sessions_title()}</h2></Card.Title>
+				<Card.Description>{m.settings_sessions_description()}</Card.Description>
+				<Card.Action>
+					{#if data.sessions.length > 1}
+						<ConfirmForm
+							action="?tab=sessions&/revokeOthers"
+							label={m.sessions_revoke_others()}
+							title={m.sessions_revoke_others_title()}
+							description={m.sessions_revoke_others_description({
+								count: data.sessions.length - 1
+							})}
+							confirmLabel={m.sessions_revoke_confirm()}
+						/>
+					{/if}
+				</Card.Action>
+			</Card.Header>
+			<Card.Content class="flex flex-col gap-4">
+				<FormError message={sessionsForm?.error} />
+				{#if sessionsForm?.revoked !== undefined}
+					<Alert.Root role="status">
+						<CircleCheckIcon />
+						<Alert.Title>{m.sessions_revoked({ count: sessionsForm.revoked })}</Alert.Title>
+					</Alert.Root>
+				{/if}
+				<Table.Root>
+					<Table.Caption class="sr-only">{m.settings_sessions_title()}</Table.Caption>
+					<Table.Header>
+						<Table.Row>
+							<Table.Head>{m.sessions_col_device()}</Table.Head>
+							<Table.Head class="hidden md:table-cell">{m.sessions_col_ip()}</Table.Head>
+							<Table.Head class="hidden lg:table-cell">{m.sessions_col_created()}</Table.Head>
+							<Table.Head>{m.sessions_col_last_seen()}</Table.Head>
+							<Table.Head><span class="sr-only">{m.sessions_col_actions()}</span></Table.Head>
+						</Table.Row>
+					</Table.Header>
+					<Table.Body>
+						{#each data.sessions as s (s.id)}
+							<Table.Row>
+								<Table.Cell>
+									<div class="flex flex-wrap items-center gap-2">
+										<span>
+											{s.device
+												? m.sessions_device({ browser: s.device.browser, os: s.device.os })
+												: m.sessions_device_unknown()}
+										</span>
+										{#if s.id === data.currentSessionId}
+											<StatusBadge tone="info" text={m.sessions_current()} />
+										{/if}
+									</div>
+								</Table.Cell>
+								<Table.Cell class="hidden md:table-cell">{s.ip ?? '—'}</Table.Cell>
+								<Table.Cell class="hidden lg:table-cell">{formatDateTime(s.createdAt)}</Table.Cell>
+								<Table.Cell>{formatDateTime(s.lastSeenAt)}</Table.Cell>
+								<Table.Cell>
+									{#if s.id !== data.currentSessionId}
+										<ConfirmForm
+											action="?tab=sessions&/revokeSession"
+											fields={{ id: s.id }}
+											label={m.sessions_revoke()}
+											title={m.sessions_revoke_title()}
+											description={m.sessions_revoke_description()}
+											confirmLabel={m.sessions_revoke_confirm()}
+										/>
+									{/if}
+								</Table.Cell>
+							</Table.Row>
+						{/each}
+					</Table.Body>
+				</Table.Root>
 			</Card.Content>
 		</Card.Root>
 	</Tabs.Content>

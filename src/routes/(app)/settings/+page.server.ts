@@ -1,14 +1,59 @@
+import { eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { requireSudo } from '#lib/server/auth/guard.js';
+import { passwordProblemMessage } from '#lib/server/auth/messages.js';
+import {
+	describeUserAgent,
+	listSessions,
+	revokeOtherSessions,
+	revokeSession,
+	sudoActive
+} from '#lib/server/auth/sessions.js';
+import { getUserById, recoveryHashes, USERNAME_RE } from '#lib/server/auth/users.js';
 import { audit } from '#lib/server/audit.js';
+import { getDb } from '#lib/server/db/index.js';
+import { user } from '#lib/server/db/schema.js';
 import { parseForm } from '#lib/server/forms.js';
+import { checkPasswordPolicy, hashPassword, verifyHash } from '#lib/server/security/password.js';
+import { secondFactorBySession } from '#lib/server/security/ratelimit.js';
+import { generateRecoveryCodes, hashRecoveryCodes } from '#lib/server/security/recovery.js';
 import { setSetting } from '#lib/server/settings.js';
 import * as m from '#lib/paraglide/messages.js';
-import type { Actions } from './$types';
+import type { Actions, PageServerLoad } from './$types';
 
 const NAME_MAX = 40;
 
+export const load: PageServerLoad = ({ locals }) => {
+	const current = locals.user!;
+	const row = getUserById(current.id)!;
+	return {
+		account: { username: current.username },
+		security: { totpEnabled: row.totpEnabled, recoveryRemaining: recoveryHashes(row).length },
+		sudo: sudoActive(locals.session),
+		currentSessionId: locals.session!.id,
+		sessions: listSessions(current.id).map((s) => ({
+			id: s.id,
+			createdAt: s.createdAt,
+			lastSeenAt: s.lastSeenAt,
+			ip: s.ip,
+			device: describeUserAgent(s.userAgent)
+		}))
+	};
+};
+
+const usernameSchema = z.object({ username: z.string().trim().toLowerCase() }).strict();
+const passwordSchema = z
+	.object({
+		current: z.string().max(1024),
+		password: z.string().max(1024),
+		confirm: z.string().max(1024)
+	})
+	.strict();
+const revokeSchema = z.object({ id: z.string().regex(/^[0-9a-f]{64}$/) }).strict();
+const emptySchema = z.object({}).strict();
+
 export const actions: Actions = {
-	saveName: async ({ request, getClientAddress }) => {
+	saveName: async ({ request, getClientAddress, locals }) => {
 		const schema = z
 			.object({
 				appName: z
@@ -20,15 +65,151 @@ export const actions: Actions = {
 			.strict();
 		const parsed = await parseForm(request, schema);
 		// Plain 200 data (not fail(400)) keeps the browser console free of failed-request errors.
-		if (!parsed.data) return { fieldErrors: parsed.fieldErrors, values: parsed.values };
+		if (!parsed.data) {
+			return { kind: 'name' as const, fieldErrors: parsed.fieldErrors, values: parsed.values };
+		}
 		setSetting('app_name', parsed.data.appName);
 		audit(
-			'admin',
+			locals.user!.username,
 			'settings.app_name.update',
 			'app_name',
 			{ value: parsed.data.appName },
 			getClientAddress()
 		);
-		return { saved: true as const, values: { appName: parsed.data.appName } };
+		return {
+			kind: 'name' as const,
+			saved: true as const,
+			values: { appName: parsed.data.appName }
+		};
+	},
+
+	changeUsername: async ({ request, getClientAddress, locals }) => {
+		const parsed = await parseForm(request, usernameSchema);
+		if (!parsed.data) return { kind: 'username' as const, fieldErrors: parsed.fieldErrors };
+		const username = parsed.data.username;
+		if (!USERNAME_RE.test(username)) {
+			return {
+				kind: 'username' as const,
+				fieldErrors: { username: m.account_username_invalid() },
+				values: { username }
+			};
+		}
+		const before = locals.user!.username;
+		if (username !== before) {
+			getDb()
+				.update(user)
+				.set({ username, updatedAt: new Date().toISOString() })
+				.where(eq(user.id, locals.user!.id))
+				.run();
+			audit(before, 'account.username.update', undefined, { to: username }, getClientAddress());
+		}
+		return { kind: 'username' as const, saved: true as const, values: { username } };
+	},
+
+	changePassword: async (event) => {
+		requireSudo(event);
+		const { request, locals, getClientAddress } = event;
+		const parsed = await parseForm(request, passwordSchema);
+		if (!parsed.data) return { kind: 'password' as const, fieldErrors: parsed.fieldErrors };
+		const { current, password, confirm } = parsed.data;
+		const row = getUserById(locals.user!.id)!;
+		const limitKey = `pw:${locals.session!.id}`;
+		const wait = secondFactorBySession.blockedFor(limitKey);
+		if (wait > 0) {
+			return {
+				kind: 'password' as const,
+				fieldErrors: { _form: m.auth_code_locked({ minutes: Math.ceil(wait / 60) }) }
+			};
+		}
+		if (!(await verifyHash(row.passwordHash, current))) {
+			secondFactorBySession.fail(limitKey);
+			audit(row.username, 'account.password.fail', undefined, undefined, getClientAddress());
+			return {
+				kind: 'password' as const,
+				fieldErrors: { current: m.account_current_password_wrong() }
+			};
+		}
+		const problem = checkPasswordPolicy(password, row.username);
+		if (problem) {
+			return {
+				kind: 'password' as const,
+				fieldErrors: { password: passwordProblemMessage(problem) }
+			};
+		}
+		if (password !== confirm) {
+			return {
+				kind: 'password' as const,
+				fieldErrors: { confirm: m.account_password_mismatch() }
+			};
+		}
+		secondFactorBySession.reset(limitKey);
+		getDb()
+			.update(user)
+			.set({ passwordHash: await hashPassword(password), updatedAt: new Date().toISOString() })
+			.where(eq(user.id, row.id))
+			.run();
+		audit(row.username, 'account.password.update', undefined, undefined, getClientAddress());
+		return { kind: 'password' as const, saved: true as const };
+	},
+
+	regenerateCodes: async (event) => {
+		requireSudo(event);
+		const { request, locals, getClientAddress } = event;
+		const parsed = await parseForm(request, emptySchema);
+		if (!parsed.data) return { kind: 'codes' as const, error: m.error_form_invalid() };
+		const codes = generateRecoveryCodes();
+		getDb()
+			.update(user)
+			.set({
+				recoveryCodes: JSON.stringify(await hashRecoveryCodes(codes)),
+				updatedAt: new Date().toISOString()
+			})
+			.where(eq(user.id, locals.user!.id))
+			.run();
+		audit(
+			locals.user!.username,
+			'account.recovery_codes.regenerate',
+			undefined,
+			undefined,
+			getClientAddress()
+		);
+		return { kind: 'codes' as const, codes };
+	},
+
+	revokeSession: async (event) => {
+		requireSudo(event);
+		const { request, locals, getClientAddress } = event;
+		const parsed = await parseForm(request, revokeSchema);
+		if (!parsed.data) return { kind: 'sessions' as const, error: m.error_form_invalid() };
+		if (parsed.data.id === locals.session!.id) {
+			return { kind: 'sessions' as const, error: m.sessions_cannot_revoke_current() };
+		}
+		const ok = revokeSession(locals.user!.id, parsed.data.id);
+		if (ok) {
+			audit(
+				locals.user!.username,
+				'auth.session.revoke',
+				parsed.data.id.slice(0, 8),
+				undefined,
+				getClientAddress()
+			);
+		}
+		return { kind: 'sessions' as const, revoked: 1 };
+	},
+
+	revokeOthers: async (event) => {
+		requireSudo(event);
+		const { request, locals, getClientAddress } = event;
+		const parsed = await parseForm(request, emptySchema);
+		if (!parsed.data) return { kind: 'sessions' as const, error: m.error_form_invalid() };
+		const count = revokeOtherSessions(locals.user!.id, locals.session!.id);
+		audit(
+			locals.user!.username,
+			'auth.session.revoke_others',
+			undefined,
+			{ count },
+			getClientAddress()
+		);
+		return { kind: 'sessions' as const, revoked: count };
 	}
 };

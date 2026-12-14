@@ -14,7 +14,7 @@
 
 <form
 	method="POST"
-	action="/?/theme"
+	action="/theme"
 	use:enhance={() =>
 		async ({ result }) => {
 			if (result.type === 'redirect' || result.type === 'success') {

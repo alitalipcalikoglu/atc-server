@@ -8,6 +8,7 @@
 		"#lib/*": "./src/lib/*"
 	},
 	"scripts": {
+		"backup": "node scripts/backup.mjs",
 		"build": "vite build && node scripts/build-agent.mjs",
 		"build:agent": "node scripts/build-agent.mjs",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && tsc -p agent/tsconfig.json",
@@ -23,12 +24,15 @@
 		"logs": "node scripts/logs.mjs",
 		"prepare": "svelte-kit sync || echo ''",
 		"preview": "vite preview",
+		"restore": "node scripts/restore.mjs",
+		"setup": "node scripts/setup.mjs",
 		"start": "node scripts/start.mjs",
 		"stop": "node scripts/stop.mjs",
 		"test": "npm run test:unit && npm run test:e2e",
 		"test:e2e": "playwright test",
+		"test:e2e:remote": "PW_HOST=10.211.55.6 PW_WS=${PW_WS:-ws://10.211.55.2:3901/} playwright test",
 		"test:unit": "vitest run && node --test scripts/dup-check.test.mjs",
-		"test:e2e:remote": "PW_HOST=10.211.55.6 PW_WS=${PW_WS:-ws://10.211.55.2:3901/} playwright test"
+		"update": "node scripts/update.mjs"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",

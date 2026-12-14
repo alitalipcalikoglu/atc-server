@@ -1,16 +1,42 @@
 import { building } from '$app/env';
 import { sequence, type Handle } from '@sveltejs/kit/hooks';
-import { getTextDirection } from '#lib/paraglide/runtime.js';
+import {
+	cookieMaxAge,
+	cookieName,
+	getTextDirection,
+	localizeHref
+} from '#lib/paraglide/runtime.js';
 import { paraglideMiddleware } from '#lib/paraglide/server.js';
+import { SESSION_COOKIE, validateSession } from '#lib/server/auth/sessions.js';
+import { clearSessionCookie } from '#lib/server/auth/cookies.js';
+import { pruneLoginAttempts } from '#lib/server/auth/login.js';
+import { ensureSetupToken } from '#lib/server/auth/setup.js';
+import { isSetupDone } from '#lib/server/auth/users.js';
+import { config } from '#lib/server/config.js';
 import { migrateOnBoot } from '#lib/server/db/index.js';
+import { isGuestOnlyPath, isPublicPath, normalizePath } from '#lib/server/security/routes.js';
 import { cspFor, mergeKitScriptSrc } from '#lib/server/security/csp.js';
 import { parseTheme, THEME_COOKIE } from '#lib/server/theme.js';
 
-if (!building) migrateOnBoot();
+if (!building) {
+	migrateOnBoot();
+	pruneLoginAttempts();
+	ensureSetupToken();
+}
 
+// The locale cookie is written here (not by paraglide in the browser) so `secure` follows SESSION_SECURE.
 const handleParaglide: Handle = ({ event, resolve }) =>
-	paraglideMiddleware(event.request, ({ request, locale }) =>
-		resolve(
+	paraglideMiddleware(event.request, ({ request, locale }) => {
+		if (event.cookies.get(cookieName) !== locale) {
+			event.cookies.set(cookieName, locale, {
+				path: '/',
+				httpOnly: false,
+				sameSite: 'lax',
+				secure: config.SESSION_SECURE,
+				maxAge: cookieMaxAge
+			});
+		}
+		return resolve(
 			{ ...event, request },
 			{
 				transformPageChunk: ({ html }) =>
@@ -18,8 +44,8 @@ const handleParaglide: Handle = ({ event, resolve }) =>
 						.replace('%paraglide.lang%', locale)
 						.replace('%paraglide.dir%', getTextDirection(locale))
 			}
-		)
-	);
+		);
+	});
 
 const handleThemeAndHeaders: Handle = async ({ event, resolve }) => {
 	const theme = parseTheme(event.cookies.get(THEME_COOKIE));
@@ -39,4 +65,32 @@ const handleThemeAndHeaders: Handle = async ({ event, resolve }) => {
 	return response;
 };
 
-export const handle: Handle = sequence(handleParaglide, handleThemeAndHeaders);
+function redirectTo(location: string): Response {
+	return new Response(null, { status: 303, headers: { location, 'Cache-Control': 'no-store' } });
+}
+
+const handleAuth: Handle = ({ event, resolve }) => {
+	const token = event.cookies.get(SESSION_COOKIE);
+	const found = building ? null : validateSession(token);
+	event.locals.user = found?.user ?? null;
+	event.locals.session = found?.session ?? null;
+	if (token && !found) clearSessionCookie(event.cookies);
+
+	const pathname = event.url.pathname;
+	if (!found && !isPublicPath(pathname)) {
+		if (normalizePath(pathname).startsWith('/api/')) {
+			return new Response(JSON.stringify({ error: 'unauthorized' }), {
+				status: 401,
+				headers: { 'content-type': 'application/json' }
+			});
+		}
+		// Before the first user exists everything leads to the wizard.
+		const target = isSetupDone() ? localizeHref('/login') : localizeHref('/setup');
+		const next = event.request.method === 'GET' ? pathname + event.url.search : '/';
+		return redirectTo(isSetupDone() ? `${target}?next=${encodeURIComponent(next)}` : target);
+	}
+	if (found && isGuestOnlyPath(pathname)) return redirectTo(localizeHref('/'));
+	return resolve(event);
+};
+
+export const handle: Handle = sequence(handleParaglide, handleThemeAndHeaders, handleAuth);

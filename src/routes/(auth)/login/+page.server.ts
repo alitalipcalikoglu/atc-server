@@ -1,0 +1,55 @@
+import { redirect } from '@sveltejs/kit';
+import { z } from 'zod';
+import { cookieOptions } from '#lib/server/auth/cookies.js';
+import { attemptPassword, LOGIN_COOKIE, LOGIN_TTL_MS } from '#lib/server/auth/login.js';
+import { isSetupDone } from '#lib/server/auth/users.js';
+import { audit } from '#lib/server/audit.js';
+import { parseForm } from '#lib/server/forms.js';
+import { safeNext } from '#lib/server/security/routes.js';
+import { signPayload } from '#lib/server/security/signed-cookie.js';
+import { localizeHref } from '#lib/paraglide/runtime.js';
+import * as m from '#lib/paraglide/messages.js';
+import type { Actions, PageServerLoad } from './$types';
+
+export const load: PageServerLoad = ({ url }) => {
+	if (!isSetupDone()) redirect(303, localizeHref('/setup'));
+	return { next: safeNext(url.searchParams.get('next')) };
+};
+
+const schema = z
+	.object({
+		username: z.string().trim().toLowerCase().min(1).max(64),
+		password: z.string().min(1).max(256),
+		next: z.string().max(2048).optional()
+	})
+	.strict();
+
+export const actions: Actions = {
+	default: async ({ request, cookies, getClientAddress }) => {
+		const ip = getClientAddress();
+		const parsed = await parseForm(request, schema);
+		const generic = {
+			error: m.auth_login_failed(),
+			values: { username: parsed.values?.username ?? '' }
+		};
+		if (!parsed.data) return generic;
+		const { username, password } = parsed.data;
+		const result = await attemptPassword(username, password, ip);
+		if (!result.ok) {
+			audit(username, 'auth.login.fail', undefined, { locked: !!result.lockedFor }, ip);
+			if (result.lockedFor) {
+				return {
+					error: m.auth_login_locked({ minutes: Math.ceil(result.lockedFor / 60) }),
+					values: { username }
+				};
+			}
+			return { error: m.auth_login_failed(), values: { username } };
+		}
+		cookies.set(
+			LOGIN_COOKIE,
+			signPayload('login', { uid: result.user.id, next: safeNext(parsed.data.next) }, LOGIN_TTL_MS),
+			cookieOptions(LOGIN_TTL_MS / 1000)
+		);
+		redirect(303, localizeHref('/login/totp'));
+	}
+};

@@ -1,0 +1,161 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import Database from 'better-sqlite3';
+import * as OTPAuth from 'otpauth';
+import type { BrowserContext, Page } from '@playwright/test';
+
+export const DATA_DIR = resolve('test-results/e2e-data');
+export const STATE_FILE = resolve(DATA_DIR, 'state.json');
+const ADMIN_FILE = resolve(DATA_DIR, 'admin.json');
+const TOTP_FILE = resolve(DATA_DIR, 'totp-last.json');
+const TOTP_LOCK = resolve(DATA_DIR, 'totp.lock');
+
+export interface Admin {
+	username: string;
+	password: string;
+	secret: string;
+	recoveryCodes: string[];
+}
+
+export function readAdmin(): Admin {
+	return JSON.parse(readFileSync(ADMIN_FILE, 'utf8')) as Admin;
+}
+
+export function writeAdmin(admin: Admin): void {
+	mkdirSync(DATA_DIR, { recursive: true });
+	writeFileSync(ADMIN_FILE, JSON.stringify(admin));
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export function totpAt(secret: string, counter: number): string {
+	return new OTPAuth.TOTP({
+		algorithm: 'SHA1',
+		digits: 6,
+		period: 30,
+		secret: OTPAuth.Secret.fromBase32(secret)
+	}).generate({ timestamp: counter * 30_000 });
+}
+
+export const nowCounter = () => Math.floor(Date.now() / 30_000);
+
+export function recordTotpCounter(counter: number): void {
+	writeFileSync(TOTP_FILE, JSON.stringify({ last: counter }));
+}
+
+function lastCounter(): number {
+	return existsSync(TOTP_FILE)
+		? (JSON.parse(readFileSync(TOTP_FILE, 'utf8')) as { last: number }).last
+		: 0;
+}
+
+/**
+ * The server refuses a TOTP counter that is not newer than the last accepted one (replay
+ * protection), so every use must take a strictly newer counter. Holds a lock while `use` runs so
+ * two tests cannot submit codes out of order; waits when the next counter is still in the future.
+ */
+export async function withTotp<T>(use: (code: string) => Promise<T>): Promise<T> {
+	const admin = readAdmin();
+	for (let i = 0; ; i++) {
+		try {
+			mkdirSync(TOTP_LOCK);
+			break;
+		} catch {
+			if (i > 600) throw new Error('totp lock timeout');
+			await sleep(200);
+		}
+	}
+	try {
+		const target = Math.max(lastCounter() + 1, nowCounter());
+		while (target > nowCounter() + 1) await sleep(1000);
+		recordTotpCounter(target);
+		return await use(totpAt(admin.secret, target));
+	} finally {
+		rmSync(TOTP_LOCK, { recursive: true, force: true });
+	}
+}
+
+function openDb(): Database.Database {
+	const db = new Database(resolve(DATA_DIR, 'panel.db'));
+	db.pragma('busy_timeout = 5000');
+	return db;
+}
+
+export function withDb<T>(fn: (db: Database.Database) => T): T {
+	const db = openDb();
+	try {
+		return fn(db);
+	} finally {
+		db.close();
+	}
+}
+
+export interface InjectedSession {
+	token: string;
+	id: string;
+	ip: string;
+}
+
+/** Insert a session row directly (no second factor needed) and return its cookie token. */
+export function injectSession(
+	userAgent = 'Mozilla/5.0 (Windows NT 10.0) Firefox/120.0'
+): InjectedSession {
+	const token = randomBytes(32).toString('base64url');
+	const id = createHash('sha256').update(token).digest('hex');
+	const [a, b, c] = randomBytes(3);
+	const ip = `10.${a}.${b}.${c}`;
+	const now = new Date().toISOString();
+	withDb((db) =>
+		db
+			.prepare(
+				`insert into session (id, user_id, created_at, last_seen_at, expires_at, ip, user_agent)
+				 values (?, (select id from user limit 1), ?, ?, ?, ?, ?)`
+			)
+			.run(id, now, now, new Date(Date.now() + 86_400_000).toISOString(), ip, userAgent)
+	);
+	return { token, id, ip };
+}
+
+export function deleteSessionRow(id: string): void {
+	withDb((db) => db.prepare('delete from session where id = ?').run(id));
+}
+
+export function sessionExists(id: string): boolean {
+	return withDb((db) => !!db.prepare('select 1 from session where id = ?').get(id));
+}
+
+export function grantSudoRow(id: string): void {
+	withDb((db) =>
+		db
+			.prepare('update session set sudo_until = ? where id = ?')
+			.run(new Date(Date.now() + 600_000).toISOString(), id)
+	);
+}
+
+export function auditActions(): string[] {
+	return withDb((db) =>
+		(db.prepare('select action from audit_log order by id').all() as { action: string }[]).map(
+			(r) => r.action
+		)
+	);
+}
+
+export async function useSession(
+	context: BrowserContext,
+	session: InjectedSession,
+	baseURL: string
+) {
+	await context.addCookies([
+		{ name: 'atc_session', value: session.token, url: baseURL, httpOnly: true, sameSite: 'Lax' }
+	]);
+}
+
+export async function noHorizontalOverflow(
+	page: Page
+): Promise<{ scroll: number; client: number }> {
+	return page.evaluate(() => ({
+		scroll: document.documentElement.scrollWidth,
+		client: document.documentElement.clientWidth
+	}));
+}

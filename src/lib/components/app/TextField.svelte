@@ -11,8 +11,18 @@
 		name,
 		value = $bindable(''),
 		required,
-		autocomplete
+		autocomplete,
+		type = 'text',
+		inputmode,
+		maxlength,
+		readonly,
+		autofocus
 	}: {
+		type?: 'text' | 'password';
+		inputmode?: HTMLInputAttributes['inputmode'];
+		maxlength?: number;
+		readonly?: boolean;
+		autofocus?: boolean;
 		id: string;
 		name: string;
 		value?: string;
@@ -34,6 +44,11 @@
 		{name}
 		{required}
 		{autocomplete}
+		{type}
+		{inputmode}
+		{maxlength}
+		{readonly}
+		{autofocus}
 		class="tap"
 	/>
 	{#if error}

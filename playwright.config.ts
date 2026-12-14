@@ -22,9 +22,11 @@ export default defineConfig({
 	testDir: 'e2e',
 	testMatch: '**/*.e2e.ts',
 	outputDir: 'test-results/artifacts',
+	globalSetup: './e2e/global-setup.ts',
 	reporter: [['list']],
 	use: {
 		baseURL,
+		storageState: 'test-results/e2e-data/state.json',
 		...(remoteWs ? { connectOptions: { wsEndpoint: remoteWs, timeout: 30_000 } } : {}),
 		actionTimeout: 10_000,
 		navigationTimeout: 15_000,

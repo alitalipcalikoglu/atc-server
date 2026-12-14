@@ -19,6 +19,7 @@
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
+	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import LocaleSwitch from '#lib/components/app/LocaleSwitch.svelte';
 	import ThemeToggle from '#lib/components/app/ThemeToggle.svelte';
 	import Toaster from '#lib/components/app/Toaster.svelte';
@@ -94,6 +95,18 @@
 			</Sidebar.Group>
 		</Sidebar.Content>
 		<Sidebar.Footer>
+			<div class="flex min-w-0 flex-wrap items-center justify-between gap-2 px-2">
+				<span class="min-w-0 truncate text-sm font-medium" data-testid="current-user">
+					{data.username}
+				</span>
+				<ConfirmForm
+					action="/logout"
+					label={m.auth_logout()}
+					title={m.auth_logout_title()}
+					description={m.auth_logout_description()}
+					confirmLabel={m.auth_logout_confirm()}
+				/>
+			</div>
 			<div class="flex items-center justify-between gap-2">
 				<LocaleSwitch />
 				<ThemeToggle />
