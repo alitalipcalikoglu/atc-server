@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# ATC Server installer for Ubuntu 22.04 / 24.04 (amd64, arm64). Run as root.
+#   curl -fsSL <url>/install.sh | sudo bash                      # latest release
+#   sudo ./install.sh --from /path/to/checkout [--yes] [--port N] [--domain example.com]
+# Idempotent: re-running updates the app and keeps /etc/atc-server.
+set -euo pipefail
+
+NODE_VERSION="${ATC_NODE_VERSION:-v26.15.0}"
+APP_DIR=/opt/atc-server
+CONF_DIR=/etc/atc-server
+DATA_DIR=/var/lib/atc-server
+PANEL_USER=atc-panel
+RELEASE_URL="${ATC_RELEASE_URL:-}"
+FROM=""
+SETUP_ARGS=()
+
+log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
+die() { printf '\033[1;31mHATA:\033[0m %s\n' "$*" >&2; exit 1; }
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--from) FROM="$2"; shift 2 ;;
+		--from=*) FROM="${1#*=}"; shift ;;
+		--yes|--port|--port=*|--domain|--domain=*|--ssl|--no-ssl|--origin|--origin=*)
+			if [[ "$1" == --port || "$1" == --domain || "$1" == --origin ]]; then SETUP_ARGS+=("$1" "$2"); shift 2; else SETUP_ARGS+=("$1"); shift; fi ;;
+		-h|--help) sed -n '2,6p' "$0"; exit 0 ;;
+		*) die "bilinmeyen parametre: $1" ;;
+	esac
+done
+
+[ "$(id -u)" = 0 ] || die "root olarak çalıştırın (sudo)."
+. /etc/os-release
+[ "${ID:-}" = ubuntu ] || die "yalnızca Ubuntu desteklenir (bulunan: ${ID:-?})."
+case "${VERSION_ID:-}" in 22.04|24.04) ;; *) die "Ubuntu 22.04 veya 24.04 gerekir (bulunan: $VERSION_ID)." ;; esac
+case "$(uname -m)" in
+	x86_64) NODE_ARCH=x64 ;;
+	aarch64) NODE_ARCH=arm64 ;;
+	*) die "desteklenmeyen mimari: $(uname -m)" ;;
+esac
+
+log "Paketler"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg libatomic1 rsync xz-utils debian-keyring debian-archive-keyring apt-transport-https >/dev/null
+
+if ! command -v caddy >/dev/null; then
+	log "Caddy (resmi apt deposu)"
+	curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+	curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
+	apt-get update -qq
+	apt-get install -y -qq caddy >/dev/null
+fi
+
+log "Kullanıcı ve dizinler"
+getent group "$PANEL_USER" >/dev/null || groupadd --system "$PANEL_USER"
+id "$PANEL_USER" >/dev/null 2>&1 || useradd --system --gid "$PANEL_USER" --home-dir "$DATA_DIR" --shell /usr/sbin/nologin "$PANEL_USER"
+install -d -m 0755 "$APP_DIR" "$APP_DIR/releases" "$APP_DIR/runtime" "$APP_DIR/bin"
+install -d -m 0750 -o root -g "$PANEL_USER" "$CONF_DIR"
+install -d -m 0750 -o "$PANEL_USER" -g "$PANEL_USER" "$DATA_DIR"
+install -d -m 0750 -o root -g root /var/backups/atc-server
+
+NODE_DIR="$APP_DIR/runtime/node-$NODE_VERSION-linux-$NODE_ARCH"
+if [ ! -x "$NODE_DIR/bin/node" ]; then
+	log "Node $NODE_VERSION ($NODE_ARCH), SHA-256 doğrulamalı"
+	tmp=$(mktemp -d)
+	tarball="node-$NODE_VERSION-linux-$NODE_ARCH.tar.xz"
+	curl -fsSL -o "$tmp/$tarball" "https://nodejs.org/dist/$NODE_VERSION/$tarball"
+	curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/SHASUMS256.txt" | grep " $tarball\$" > "$tmp/sums"
+	(cd "$tmp" && sha256sum -c sums >/dev/null) || die "Node arşivi SHA-256 doğrulaması başarısız."
+	tar -xJf "$tmp/$tarball" -C "$APP_DIR/runtime"
+	rm -rf "$tmp"
+fi
+ln -sfn "$NODE_DIR" "$APP_DIR/runtime/node"
+export PATH="$APP_DIR/runtime/node/bin:$PATH"
+node -v >/dev/null || die "Node çalışmıyor."
+
+# ---- stage the release ------------------------------------------------------------------------
+stage=$(mktemp -d "$APP_DIR/releases/.staging.XXXXXX")
+if [ -n "$FROM" ]; then
+	[ -f "$FROM/package.json" ] || die "--from dizininde package.json yok: $FROM"
+	log "Kaynak kopyalanıyor: $FROM"
+	rsync -a --exclude node_modules --exclude .runtime --exclude .svelte-kit --exclude build --exclude build-agent \
+		--exclude test-results --exclude playwright-report --exclude .git "$FROM/" "$stage/"
+else
+	[ -n "$RELEASE_URL" ] || die "Sürüm indirme adresi tanımlı değil; şimdilik --from <dizin> kullanın."
+	log "Sürüm indiriliyor: $RELEASE_URL"
+	curl -fsSL "$RELEASE_URL" | tar -xz -C "$stage" --strip-components=1
+fi
+version=$(node -p "require('$stage/package.json').version")
+release="$APP_DIR/releases/$version-$(date -u +%Y%m%d%H%M%S)"
+log "Derleme ($version)"
+(cd "$stage" && npm ci --no-audit --no-fund --loglevel=error && npm run build --silent && npm prune --omit=dev --no-audit --no-fund --loglevel=error) \
+	|| die "derleme başarısız."
+mv "$stage" "$release"
+chown -R root:root "$release"
+chmod -R a+rX "$release"
+ln -sfn "$release" "$APP_DIR/current"
+
+# keep the last 3 releases
+ls -1dt "$APP_DIR"/releases/*/ 2>/dev/null | tail -n +4 | xargs -r rm -rf
+
+log "systemd birimleri"
+install -m 0644 "$release/install/atc-agent.service" /etc/systemd/system/atc-agent.service
+install -m 0644 "$release/install/atc-panel.service" /etc/systemd/system/atc-panel.service
+install -d /etc/systemd/system/caddy.service.d
+install -m 0644 "$release/install/caddy-override.conf" /etc/systemd/system/caddy.service.d/atc.conf
+systemctl daemon-reload
+
+log "Yapılandırma"
+(cd "$release" && node scripts/setup.mjs --install "${SETUP_ARGS[@]}")
+
+log "Servisler"
+systemctl enable --now atc-agent atc-panel >/dev/null
+systemctl restart atc-agent atc-panel
+systemctl enable caddy >/dev/null 2>&1 || true
+systemctl restart caddy
+sleep 2
+(cd "$release" && node scripts/doctor.mjs) || true
+(cd "$release" && node scripts/setup.mjs --print-setup-token)

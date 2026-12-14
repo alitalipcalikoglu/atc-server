@@ -1,0 +1,24 @@
+[Unit]
+Description=ATC Server panel
+Documentation=https://github.com/alitalipcalikoglu/atc-server
+After=network.target atc-agent.service
+Wants=atc-agent.service
+
+[Service]
+Type=simple
+User=atc-panel
+Group=atc-panel
+EnvironmentFile=/etc/atc-server/panel.env
+WorkingDirectory=/opt/atc-server/current
+ExecStart=/opt/atc-server/runtime/node/bin/node build/index.js
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/atc-server /run/atc-server
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

@@ -27,7 +27,7 @@ ok(
 );
 ok(
 	`app dir ${APP_DIR}`,
-	existsSync(`${APP_DIR}/build/index.js`) && existsSync(`${APP_DIR}/build-agent/agent.mjs`)
+	existsSync(`${APP_DIR}/current/build/index.js`) && existsSync(`${APP_DIR}/current/build-agent/agent.mjs`)
 );
 ok('atc-agent.service active', unitActive('atc-agent'));
 ok('atc-panel.service active', unitActive('atc-panel'));

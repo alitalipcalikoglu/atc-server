@@ -1,0 +1,23 @@
+[Unit]
+Description=ATC Server root agent
+Documentation=https://github.com/alitalipcalikoglu/atc-server
+After=network.target
+
+[Service]
+Type=simple
+User=root
+EnvironmentFile=/etc/atc-server/agent.env
+WorkingDirectory=/opt/atc-server/current
+ExecStart=/opt/atc-server/runtime/node/bin/node build-agent/agent.mjs
+RuntimeDirectory=atc-server
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+Restart=always
+RestartSec=2
+KillMode=process
+NoNewPrivileges=no
+ProtectHome=no
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
