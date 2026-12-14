@@ -32,7 +32,8 @@
 		"test:e2e": "playwright test",
 		"test:e2e:remote": "PW_HOST=10.211.55.6 PW_WS=${PW_WS:-ws://10.211.55.2:3901/} playwright test",
 		"test:unit": "vitest run && node --test scripts/dup-check.test.mjs",
-		"update": "node scripts/update.mjs"
+		"update": "node scripts/update.mjs",
+		"test:live": "playwright test -c playwright.live.config.ts"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",

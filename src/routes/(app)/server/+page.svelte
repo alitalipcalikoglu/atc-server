@@ -111,7 +111,10 @@
 		data.info
 			? [
 					{ label: m.server_info_hostname(), value: data.info.hostname },
-					{ label: m.server_info_os(), value: data.info.os.name },
+					{
+						label: m.server_info_os(),
+						value: `${data.info.os.name} ${data.info.os.version}`.trim()
+					},
 					{ label: m.server_info_kernel(), value: data.info.kernel },
 					{ label: m.server_info_arch(), value: data.info.arch },
 					{

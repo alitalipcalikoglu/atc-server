@@ -37,12 +37,43 @@ function parseMeminfo(text: string): Record<string, number> {
 	return out;
 }
 
+const ARM_IMPLEMENTERS: Record<string, string> = {
+	'41': 'ARM',
+	'61': 'Apple',
+	'51': 'Qualcomm',
+	'43': 'Cavium',
+	'48': 'HiSilicon',
+	c0: 'Ampere'
+};
+const ARM_PARTS: Record<string, string> = {
+	d03: 'Cortex-A53',
+	d07: 'Cortex-A57',
+	d08: 'Cortex-A72',
+	d09: 'Cortex-A73',
+	d0a: 'Cortex-A75',
+	d0b: 'Cortex-A76',
+	d0c: 'Neoverse-N1',
+	d0d: 'Cortex-A77',
+	d40: 'Neoverse-V1',
+	d41: 'Cortex-A78',
+	d49: 'Neoverse-N2',
+	d4f: 'Neoverse-V2'
+};
+
 // os.cpus() reports an empty model on many arm64 kernels; fall back to /proc/cpuinfo.
 export function cpuModel(fromOs: string | undefined, cpuinfo: string): string {
 	if (fromOs && fromOs.trim()) return fromOs.trim();
 	for (const key of ['model name', 'Model', 'Hardware', 'cpu model']) {
 		const m = new RegExp(`^${key}\\s*:\\s*(.+)$`, 'm').exec(cpuinfo);
-		if (m?.[1]) return m[1].trim();
+		if (m?.[1] && m[1].trim() !== '0') return m[1].trim();
+	}
+	// arm64 kernels expose only implementer/part ids.
+	const impl = /^CPU implementer\s*:\s*0x([0-9a-f]+)/im.exec(cpuinfo)?.[1];
+	const part = /^CPU part\s*:\s*0x([0-9a-f]+)/im.exec(cpuinfo)?.[1];
+	if (impl) {
+		const vendor = ARM_IMPLEMENTERS[impl.toLowerCase()] ?? `ARM 0x${impl}`;
+		const core = part ? ARM_PARTS[part.toLowerCase().padStart(3, '0')] : undefined;
+		return core ? `${vendor} ${core}` : `${vendor} (aarch64)`;
 	}
 	return 'unknown';
 }

@@ -14,7 +14,10 @@ export function cspFor(pathname: string, host?: string): string {
 		'default-src': ["'self'"],
 		'script-src': ["'self'"],
 		'style-src': terminal ? ["'self'", "'unsafe-inline'"] : ["'self'"],
-		'style-src-attr': ["'unsafe-hashes'", KIT_ANNOUNCER_STYLE_HASH],
+		// xterm.js sets style attributes on its rows; only the terminal route allows that.
+		'style-src-attr': terminal
+			? ["'unsafe-inline'"]
+			: ["'unsafe-hashes'", KIT_ANNOUNCER_STYLE_HASH],
 		'img-src': ["'self'", 'data:'],
 		'font-src': ["'self'"],
 		// Older WebKit does not treat 'self' as covering ws:/wss:, so the terminal route names the socket origin.

@@ -48,6 +48,11 @@
 	];
 
 	const pathname = $derived(deLocalizeHref(page.url.pathname));
+	// The terminal page runs under its own Content-Security-Policy, so entering and leaving it must
+	// load a fresh document instead of a client-side navigation.
+	function fullReload(path: string): boolean {
+		return path === '/terminal' || isActive('/terminal');
+	}
 	function isActive(path: string): boolean {
 		return path === '/' ? pathname === '/' : pathname === path || pathname.startsWith(`${path}/`);
 	}
@@ -75,6 +80,7 @@
 												{...props}
 												href={resolve(localizeHref(item.path!) as Path)}
 												aria-current={isActive(item.path!) ? 'page' : undefined}
+												data-sveltekit-reload={fullReload(item.path!) ? '' : undefined}
 											>
 												<item.icon />
 												<span>{item.label()}</span>

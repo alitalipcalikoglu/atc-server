@@ -26,3 +26,13 @@ describe('cpuModel', () => {
 		expect(cpuModel('', '')).toBe('unknown');
 	});
 });
+
+describe('cpuModel on arm64', () => {
+	it('maps implementer and part ids when no model name exists', () => {
+		expect(cpuModel('', 'processor\t: 0\nCPU implementer\t: 0x41\nCPU part\t: 0xd0c\n')).toBe(
+			'ARM Neoverse-N1'
+		);
+		expect(cpuModel('', 'CPU implementer\t: 0x61\nCPU part\t: 0x000\n')).toBe('Apple (aarch64)');
+		expect(cpuModel('', 'Model\t: 0\nCPU implementer\t: 0x41\n')).toBe('ARM (aarch64)');
+	});
+});

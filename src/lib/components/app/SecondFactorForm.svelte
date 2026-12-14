@@ -52,7 +52,14 @@
 	class="flex flex-col gap-4"
 	use:enhance={() => {
 		busy = true;
-		return async ({ update }) => {
+		return async ({ result, update }) => {
+			// A successful verification lands on a fresh document: the target page (the terminal) may
+			// carry a different Content-Security-Policy than this one, and a client-side navigation
+			// would keep ours.
+			if (result.type === 'redirect') {
+				window.location.assign(result.location);
+				return;
+			}
 			await update({ reset: false });
 			busy = false;
 		};

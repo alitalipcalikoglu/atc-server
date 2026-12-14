@@ -147,7 +147,10 @@ export const appDir = (id: string) => `${APPS_DIR}/${id}`;
 export const pm2Name = (id: string) => `app-${id}`;
 
 /** Lowest free port in the range. */
-export function allocatePort(used: number[], range = PORT_RANGE): number {
+export function allocatePort(
+	used: number[],
+	range: { min: number; max: number } = PORT_RANGE
+): number {
 	const taken = new Set(used);
 	for (let p = range.min; p <= range.max; p++) if (!taken.has(p)) return p;
 	throw new AppError('port', 'no free port');

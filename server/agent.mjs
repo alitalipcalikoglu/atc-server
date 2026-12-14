@@ -29,7 +29,17 @@ export function connectAgent(socketPath) {
 			}
 			pending.delete(frame.id);
 			if (frame.ok) p.resolve(frame.result);
-			else p.reject(Object.assign(new Error(frame.error.message), { code: frame.error.code }));
+			else
+				p.reject(
+					Object.assign(
+						new Error(
+							`${p.op}: ${frame.error.message}${frame.error.detail ? ' ' + JSON.stringify(frame.error.detail).slice(0, 300) : ''}`
+						),
+						{
+							code: frame.error.code
+						}
+					)
+				);
 		}
 	});
 	const failAll = (msg) => {
@@ -46,7 +56,7 @@ export function connectAgent(socketPath) {
 		call(op, params = {}, onEvent) {
 			const id = randomUUID();
 			return new Promise((resolve, reject) => {
-				pending.set(id, { resolve, reject, onEvent });
+				pending.set(id, { resolve, reject, onEvent, op });
 				sock.write(JSON.stringify({ id, op, params }) + '\n');
 			});
 		},

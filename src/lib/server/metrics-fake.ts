@@ -89,7 +89,7 @@ export const fakeDisks: DiskInfo[] = [
 
 export const fakeInfo: SystemInfo = {
 	hostname: 'atc-demo',
-	os: { id: 'ubuntu', name: 'Ubuntu 24.04 LTS', version: '24.04' },
+	os: { id: 'ubuntu', name: 'Ubuntu', version: '24.04.1 LTS' },
 	kernel: '6.8.0-45-generic',
 	arch: 'arm64',
 	uptimeSec: 1_000_000,

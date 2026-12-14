@@ -106,7 +106,8 @@ export async function handleLine(
 	} finally {
 		inflight.delete(id);
 		const ms = Number(process.hrtime.bigint() - started) / 1e6;
-		log.info({ op, ms: Math.round(ms) }, 'op');
+		// Routine ops (stats every 5 s) stay out of the journal; slow ones are worth a line.
+		log[ms > 1000 ? 'info' : 'debug']({ op, ms: Math.round(ms) }, 'op');
 	}
 }
 
