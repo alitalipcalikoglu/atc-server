@@ -4,9 +4,30 @@ import { deleteSessionRow, injectSession, useSession, type InjectedSession } fro
 /** The browser logs every 4xx response of an XHR (e.g. the upload 409 the UI handles) as a console error. */
 const EXPECTED_4XX = /^Failed to load resource: the server responded with a status of 4\d\d/;
 
+/**
+ * Navigations resolve only after the app has hydrated (the root layout sets `data-hydrated`), so a
+ * `fill()` right after `goto()` never races the client takeover under load.
+ */
+function awaitHydration(page: Page): void {
+	const hydrated = () => page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+	const goto = page.goto.bind(page);
+	page.goto = async (url, options) => {
+		const response = await goto(url, options);
+		await hydrated();
+		return response;
+	};
+	const reload = page.reload.bind(page);
+	page.reload = async (options) => {
+		const response = await reload(options);
+		await hydrated();
+		return response;
+	};
+}
+
 /** Every test fails on console errors (CSP violations included) and uncaught page errors. */
 export const test = base.extend<{ page: Page }>({
 	page: async ({ page }, use) => {
+		awaitHydration(page);
 		const problems: string[] = [];
 		page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
 		page.on('console', (msg) => {
@@ -48,6 +69,7 @@ export const ownTest = test.extend<{ own: { page: Page; session: InjectedSession
 		const session = injectSession();
 		await useSession(context, session, baseURL!);
 		const page = await context.newPage();
+		awaitHydration(page);
 		const problems: string[] = [];
 		page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
 		page.on('console', (msg) => {
