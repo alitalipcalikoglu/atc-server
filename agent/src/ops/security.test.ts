@@ -54,7 +54,7 @@ describe('security parsers', () => {
 		);
 		expect(c).toEqual({
 			port: 2222,
-			permitRootLogin: 'without-password',
+			permitRootLogin: 'prohibit-password',
 			passwordAuthentication: false,
 			pubkeyAuthentication: true
 		});

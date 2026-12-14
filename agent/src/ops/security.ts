@@ -71,6 +71,12 @@ export function parseUfwVerbose(text: string): {
 }
 
 /** `sshd -T` output: lowercase `key value` lines. */
+/** sshd -T prints the legacy spelling `without-password`; the panel only knows `prohibit-password`. */
+function normalizeRootLogin(value: string | undefined): string {
+	if (!value || value === 'without-password') return 'prohibit-password';
+	return value;
+}
+
 export function parseSshdT(text: string): Omit<SshConfig, 'sudoUsersWithKeys'> {
 	const map = new Map<string, string>();
 	for (const line of text.split('\n')) {
@@ -79,7 +85,7 @@ export function parseSshdT(text: string): Omit<SshConfig, 'sudoUsersWithKeys'> {
 	}
 	return {
 		port: Number(map.get('port') ?? 22),
-		permitRootLogin: map.get('permitrootlogin') ?? 'prohibit-password',
+		permitRootLogin: normalizeRootLogin(map.get('permitrootlogin')),
 		passwordAuthentication: map.get('passwordauthentication') !== 'no',
 		pubkeyAuthentication: map.get('pubkeyauthentication') !== 'no'
 	};
@@ -463,6 +469,17 @@ defineOp('ssh.keys.remove', async ({ user, fingerprint }) => {
 });
 
 // ---- fail2ban ----------------------------------------------------------------------------------
+/** Right after a (re)start fail2ban-client fails until the server socket is up; wait for it. */
+async function waitForFail2ban(maxMs = 15_000): Promise<void> {
+	const until = Date.now() + maxMs;
+	for (;;) {
+		const r = await exec('fail2ban-client', ['ping'], { timeoutMs: 5_000, okCodes: [0, 255] });
+		if (r.code === 0) return;
+		if (Date.now() > until) return;
+		await new Promise((resolve) => setTimeout(resolve, 500));
+	}
+}
+
 defineOp('fail2ban.status', async () => {
 	const installed = await bin('fail2ban-client');
 	const config = parseJailLocal(await readFile(JAIL_FILE, 'utf8').catch(() => ''));
@@ -471,6 +488,7 @@ defineOp('fail2ban.status', async () => {
 		(await exec('systemctl', ['is-active', 'fail2ban'], { okCodes: [0, 3] })).stdout.trim() ===
 		'active';
 	if (!active) return { installed: true, active: false, config, jails: [] };
+	await waitForFail2ban();
 	const jails = parseJailList(
 		(await exec('fail2ban-client', ['status'], { timeoutMs: 15_000 })).stdout
 	);
@@ -503,6 +521,8 @@ defineOp('fail2ban.install', async (_p, ctx) => {
 	}
 	await step('systemctl', ['enable', '--now', 'fail2ban'], 60_000);
 	await step('systemctl', ['restart', 'fail2ban'], 60_000);
+	await waitForFail2ban();
+	ctx.emit('log', { line: 'fail2ban is answering' });
 	return { ok: true as const };
 });
 
@@ -516,6 +536,7 @@ defineOp('fail2ban.config.set', async (c) => {
 	await exec('fail2ban-client', ['reload'], { timeoutMs: 60_000 }).catch(() =>
 		exec('systemctl', ['restart', 'fail2ban'], { timeoutMs: 60_000 })
 	);
+	await waitForFail2ban();
 	return { ok: true as const };
 });
 
