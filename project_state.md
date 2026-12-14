@@ -6,8 +6,8 @@
 |---|---|---|
 | 0 | Araştırma + iskelet | tamam (2026-12-14) |
 | 1 | Kurulum + kimlik | tamam (2026-12-14) |
-| 2 | İzleme | sırada |
-| 3 | Servisler ve sistem | bekliyor |
+| 2 | İzleme | tamam (2026-12-14) |
+| 3 | Servisler ve sistem | sırada |
 | 4 | Terminal + dosyalar | bekliyor |
 | 5 | Caddy + alan adları | bekliyor |
 | 6 | Node uygulamaları (pm2) | bekliyor |
@@ -48,3 +48,5 @@
 - 2026-12-14 — Demo VM'de kurulu: http://10.211.55.6 (Caddy → 127.0.0.1:3900), sihirbaz bekliyor.
 - 2026-12-14 — Faz 1 sapmaları: şifre değişince diğer oturumlar kapanmaz; 2FA kapatma yok (zorunlu); çıkış onaydan geçer; tema action'ı `/theme`; tarihler UTC sabit biçim; hesap değiştiren E2E'ler yalnız `desktop` projesinde (ortak yönetici), kilit testi yalnız desktop (IP başına limit).
 - 2026-12-14 — Açık iş (sonraki fazlara): panel kendini güncelleme (faz 13), node-pty önceden derleme (faz 4), restic/Docker/pm2 kurulumu install.sh'a ilgili fazda eklenir.
+- 2026-12-14 — Faz 2 tamam: örnekleyici (5 sn; ham 2 sa / 1 dk 48 sa / 15 dk 30 g), `/api/stats/stream` (SSE) + `/api/stats/history`, `/server` sayfası (canlı kutucuklar, 4 grafik layerchart `MetricChart`, aralık seçici `?range=`, sistem kartı, `?tab=disks`), ana sayfa ajan verisiyle + `AgentDownAlert`. Test dikişi: `ATC_E2E_FAKE_STATS=1` → `metrics-fake.ts` (tek adaptör `monitor.ts`). Kapılar: check 0, lint temiz, unit 137+19 (+ajan 32), E2E 67 yerel, Mac'te 127 geçti (21 atlanan). Sapmalar: shadcn `progress`/`toggle-group` inline style yamaları (CSP), `--chart-1..5` renkleri layout.css'te yeniden tanımlandı, grafikler mount sonrası çizilir (SSR inline style), `statsToPoint` paylaşımlı modülde (`metrics.ts` onu kullanır).
+- 2026-12-14 — Faz 3–6 ajan tarafı önden hazır: servis/süreç/journal/apt/reboot op'ları (faz 3), pty terminal + dosya op'ları (faz 4), Caddy op'ları + panel tarafı `caddy/config.ts` üreticisi (faz 5), pm2 (tek root daemon, `pm2-root.service`, uygulamalar kendi unix kullanıcısıyla `uid`), `job.runSteps` (kilitli adımlı iş koşucusu, canlı log), `users.*`, `runtime.*` (`/opt/atc-server/runtimes`, SHA-256 doğrulamalı) op'ları (faz 6). Panel özel sunucu `server/index.mjs` (adapter-node handler + `ws`, `/ws/terminal` upgrade: Origin denetimi + `/api/terminal/auth` ile oturum + sudo), `install/atc-panel.service` ve Playwright bu girişi kullanır. Ajan paketi `node-pty` ve `pm2`'yi dışarıda bırakır (node_modules'tan yüklenir). pm2 notu: `start` çocuk süreci döndürür → sonradan `describe`; `dump(true)` boş listeyi kaydeder; uygulamanın env'ine HOME/USER/PATH açıkça yazılır.
