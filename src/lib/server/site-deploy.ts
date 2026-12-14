@@ -1,0 +1,151 @@
+// Static site deploys: /srv/sites/<id>/{releases,shared,uploads} owned by the `caddy` user, a fresh
+// release per deploy (git clone or uploaded archive), an atomic `current` switch and a short history
+// for rollbacks. Caddy's file_server follows the `current` symlink, so no reload is needed.
+import { and, desc, eq } from 'drizzle-orm';
+import { agent as realAgent } from '#lib/server/agent/client.js';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import { deploy, site } from '#lib/server/db/schema.js';
+import { sourceSchema, type AppSource } from '#lib/server/apps.js';
+import {
+	cloneSteps,
+	extractArchive,
+	generateDeployKey,
+	gitSshCommand,
+	makeStepRunner,
+	pruneStep,
+	releaseName,
+	switchSteps,
+	type AgentLike,
+	type DeployKind,
+	type DeployOutcome
+} from '#lib/server/deploy.js';
+import { SITES_DIR, type SiteRow } from '#lib/server/sites.js';
+
+export const SITE_USER = 'caddy';
+const LOG_CAP = 512 * 1024;
+
+export const siteDir = (id: string) => `${SITES_DIR}/${id}`;
+
+export function siteSource(row: Pick<SiteRow, 'source'>): AppSource | null {
+	return row.source ? sourceSchema.parse(JSON.parse(row.source)) : null;
+}
+
+export function setSiteSource(id: string, source: AppSource | null, db: Db = getDb()): void {
+	db.update(site)
+		.set({ source: source ? JSON.stringify(source) : null, updatedAt: new Date().toISOString() })
+		.where(eq(site.id, id))
+		.run();
+}
+
+/** Release directory of the last successful deploy, if any. */
+export function currentSiteRelease(id: string, db: Db = getDb()): string | null {
+	const row = db
+		.select({ releaseDir: deploy.releaseDir })
+		.from(deploy)
+		.where(and(eq(deploy.targetKind, 'site'), eq(deploy.targetId, id), eq(deploy.status, 'ok')))
+		.orderBy(desc(deploy.id))
+		.get();
+	return row?.releaseDir ?? null;
+}
+
+export async function provisionSite(row: SiteRow, agent: AgentLike = realAgent): Promise<void> {
+	const dir = siteDir(row.id);
+	for (const sub of ['', '/releases', '/shared', '/shared/.ssh', '/uploads']) {
+		await agent.call('fs.mkdir', { path: `${dir}${sub}` }).catch(() => undefined);
+	}
+	await agent.call('fs.chown', { path: dir, user: SITE_USER, group: SITE_USER, recursive: true });
+	await agent.call('fs.chmod', { path: `${dir}/shared/.ssh`, mode: 0o700, recursive: false });
+}
+
+export async function ensureSiteDeployKey(
+	row: SiteRow,
+	db: Db = getDb(),
+	agent: AgentLike = realAgent
+): Promise<string> {
+	const source = siteSource(row);
+	if (!source || source.kind !== 'git') throw new Error('not a git source');
+	if (source.publicKey) return source.publicKey;
+	const pub = await generateDeployKey(agent, SITE_USER, siteDir(row.id));
+	setSiteSource(row.id, { ...source, publicKey: pub }, db);
+	return pub;
+}
+
+export type SiteDeployOptions = {
+	kind: DeployKind;
+	actor: string;
+	archivePath?: string;
+	releaseDir?: string;
+	emit?: (line: string) => void;
+	signal?: AbortSignal;
+};
+
+export async function runSiteDeploy(
+	row: SiteRow,
+	opts: SiteDeployOptions,
+	deps: { agent?: AgentLike; db?: Db; now?: () => Date } = {}
+): Promise<DeployOutcome> {
+	const agent = deps.agent ?? realAgent;
+	const db = deps.db ?? getDb();
+	const now = deps.now ?? (() => new Date());
+	const dir = siteDir(row.id);
+	const source = siteSource(row);
+	const log: string[] = [];
+	let logBytes = 0;
+	const emit = (line: string) => {
+		if (logBytes < LOG_CAP) {
+			log.push(line);
+			logBytes += line.length + 1;
+		}
+		opts.emit?.(line);
+	};
+	const releaseDir =
+		opts.kind === 'rollback' ? opts.releaseDir! : `${dir}/releases/${releaseName(now())}`;
+	const [inserted] = db
+		.insert(deploy)
+		.values({
+			targetKind: 'site',
+			targetId: row.id,
+			kind: opts.kind,
+			status: 'running',
+			actor: opts.actor,
+			startedAt: now().toISOString(),
+			releaseDir,
+			ref: source?.kind === 'git' ? source.branch : null
+		})
+		.returning({ id: deploy.id })
+		.all();
+	const id = inserted.id;
+	const runSteps = makeStepRunner({ agent, user: SITE_USER, dir, emit, signal: opts.signal });
+	let status: DeployOutcome['status'] = 'ok';
+	let error: string | null = null;
+	let commit: string | null = null;
+	try {
+		emit(`== deploy ${opts.kind} -> ${releaseDir}`);
+		if (opts.kind === 'git') {
+			if (!source || source.kind !== 'git') throw new Error('site has no git source');
+			commit = await runSteps('deploy', cloneSteps(source, releaseDir), {
+				GIT_SSH_COMMAND: gitSshCommand(dir)
+			});
+		} else if (opts.kind === 'archive') {
+			if (!opts.archivePath) throw new Error('archive path missing');
+			await extractArchive(agent, opts.archivePath, releaseDir, SITE_USER, emit, opts.signal);
+		} else {
+			emit(`-- rollback to ${releaseDir}`);
+		}
+		await runSteps('switch', switchSteps(dir, releaseDir));
+		if (opts.kind !== 'rollback')
+			await runSteps('prune', [pruneStep()]).catch((e: Error) =>
+				emit(`-- prune skipped: ${e.message}`)
+			);
+		emit('== done');
+	} catch (e) {
+		error = e instanceof Error ? e.message : String(e);
+		emit(`!! ${error}`);
+		status = 'failed';
+	}
+	db.update(deploy)
+		.set({ status, finishedAt: now().toISOString(), commit, log: log.join('\n'), error })
+		.where(eq(deploy.id, id))
+		.run();
+	return { id, status, releaseDir: status === 'ok' ? releaseDir : null, commit, error };
+}

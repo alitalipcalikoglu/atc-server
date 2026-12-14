@@ -7,6 +7,7 @@ import { agent } from '#lib/server/agent/client.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { app, deploy, site } from '#lib/server/db/schema.js';
+import { generateDeployKey } from '#lib/server/deploy.js';
 import { slugify } from '#lib/server/sites.js';
 
 export type AppRow = typeof app.$inferSelect;
@@ -288,37 +289,12 @@ export async function provisionApp(row: AppRow): Promise<void> {
 	await agent.call('fs.chmod', { path: `${row.dir}/shared/.ssh`, mode: 0o700, recursive: false });
 }
 
-/** Generates an ed25519 deploy key as the app user and stores the public half in the source. */
+/** Generates the app's deploy key once and stores the public half in the source. */
 export async function ensureDeployKey(row: AppRow, db: Db = getDb()): Promise<string> {
 	const source = appSource(row);
 	if (source.kind !== 'git') throw new AppError('source', 'not a git source');
 	if (source.publicKey) return source.publicKey;
-	const keyPath = `${row.dir}/shared/.ssh/deploy_key`;
-	const r = await agent.call(
-		'job.runSteps',
-		{
-			lockKey: `${row.dir}:key`,
-			user: row.user,
-			cwd: row.dir,
-			env: {},
-			path: [],
-			steps: [
-				{
-					name: 'keygen',
-					cmd: 'ssh-keygen',
-					args: ['-q', '-t', 'ed25519', '-N', '', '-C', `${row.user}@atc-server`, '-f', keyPath],
-					okCodes: [0],
-					timeoutMs: 30_000
-				}
-			],
-			stopOnError: true
-		},
-		{ timeoutMs: 60_000 }
-	);
-	if (!r.ok) throw new AppError('source', 'ssh-keygen failed');
-	const pub = (
-		await agent.call('fs.read', { path: `${keyPath}.pub`, maxBytes: 4096 })
-	).content.trim();
+	const pub = await generateDeployKey(agent, row.user, row.dir);
 	setAppSource(row.id, { ...source, publicKey: pub }, db);
 	return pub;
 }

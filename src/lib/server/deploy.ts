@@ -145,6 +145,185 @@ export async function healthCheck(
 	return { ok: false, status, ms: Date.now() - started };
 }
 
+export type StepRunner = (
+	lockSuffix: string,
+	steps: JobStep[],
+	env?: Record<string, string>
+) => Promise<string | null>;
+
+/** Runs job steps as a unix user, streaming lines to `emit`; resolves with the `commit` step's output. */
+export function makeStepRunner(ctx: {
+	agent: AgentLike;
+	user: string;
+	dir: string;
+	env?: Record<string, string>;
+	path?: string[];
+	emit: (line: string) => void;
+	signal?: AbortSignal;
+}): StepRunner {
+	return async (lockSuffix, steps, env = {}) => {
+		let commitLine: string | null = null;
+		const r = await ctx.agent.call(
+			'job.runSteps',
+			{
+				lockKey: `${ctx.dir}:${lockSuffix}`,
+				user: ctx.user,
+				cwd: ctx.dir,
+				env: { ...(ctx.env ?? {}), ...env },
+				path: ctx.path ?? [],
+				steps,
+				stopOnError: true
+			},
+			{
+				timeoutMs: steps.reduce((a, s) => a + s.timeoutMs, 60_000),
+				signal: ctx.signal,
+				onEvent: (event, data) => {
+					if (event === 'log') {
+						const l = data as { step: string; stream: string; line: string };
+						ctx.emit(l.stream === 'sys' ? l.line : `[${l.step}] ${l.line}`);
+						if (l.step === 'commit' && l.stream === 'out') commitLine = l.line.trim();
+					} else if (event === 'progress') {
+						const p = data as { step: string; status: string; code?: number | null; ms?: number };
+						if (p.status !== 'running')
+							ctx.emit(
+								`-- ${p.step}: ${p.status}${p.code != null ? ` (exit ${p.code}, ${Math.round((p.ms ?? 0) / 1000)} s)` : ''}`
+							);
+					}
+				}
+			}
+		);
+		if (!r.ok) {
+			const failed = r.steps.find((s) => s.status !== 'ok' && s.status !== 'skipped');
+			throw new Error(`step "${failed?.name ?? '?'}" ${failed?.status ?? 'failed'}`);
+		}
+		return commitLine;
+	};
+}
+
+/** Atomic `current` switch: link to a temp name, then rename over the old symlink. */
+export function switchSteps(dir: string, releaseDir: string): JobStep[] {
+	return [
+		{
+			name: 'link',
+			cmd: 'ln',
+			args: ['-sfn', releaseDir, `${dir}/current.new`],
+			timeoutMs: 10_000,
+			okCodes: [0]
+		},
+		{
+			name: 'swap',
+			cmd: 'mv',
+			args: ['-T', `${dir}/current.new`, `${dir}/current`],
+			timeoutMs: 10_000,
+			okCodes: [0]
+		}
+	];
+}
+
+/** Shallow clone of one branch into the release dir, then its commit id (step `commit`). */
+export function cloneSteps(source: { url: string; branch: string }, releaseDir: string): JobStep[] {
+	return [
+		{
+			name: 'clone',
+			cmd: 'git',
+			args: [
+				'clone',
+				'--depth',
+				'50',
+				'--branch',
+				source.branch,
+				'--single-branch',
+				'--',
+				source.url,
+				releaseDir
+			],
+			timeoutMs: 600_000,
+			okCodes: [0]
+		},
+		{
+			name: 'commit',
+			cmd: 'git',
+			args: ['-C', releaseDir, 'rev-parse', 'HEAD'],
+			timeoutMs: 10_000,
+			okCodes: [0]
+		}
+	];
+}
+
+export const gitSshCommand = (dir: string) =>
+	`ssh -i ${dir}/shared/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=${dir}/shared/.ssh/known_hosts`;
+
+/** Keeps the newest `keep` release directories (run with cwd = the app/site dir). */
+export function pruneStep(keep = KEEP_RELEASES): JobStep {
+	return {
+		name: 'prune',
+		cmd: 'bash',
+		args: ['-c', `ls -1d releases/*/ 2>/dev/null | sort | head -n -${keep} | xargs -r rm -rf`],
+		timeoutMs: 120_000,
+		okCodes: [0]
+	};
+}
+
+/** Generates an ed25519 deploy key under <dir>/shared/.ssh as `user`; returns the public key line. */
+export async function generateDeployKey(
+	agent: AgentLike,
+	user: string,
+	dir: string
+): Promise<string> {
+	const keyPath = `${dir}/shared/.ssh/deploy_key`;
+	const r = await agent.call(
+		'job.runSteps',
+		{
+			lockKey: `${dir}:key`,
+			user,
+			cwd: dir,
+			env: {},
+			path: [],
+			steps: [
+				{
+					name: 'keygen',
+					cmd: 'ssh-keygen',
+					args: ['-q', '-t', 'ed25519', '-N', '', '-C', `${user}@atc-server`, '-f', keyPath],
+					okCodes: [0],
+					timeoutMs: 30_000
+				}
+			],
+			stopOnError: true
+		},
+		{ timeoutMs: 60_000 }
+	);
+	if (!r.ok) throw new Error('ssh-keygen failed');
+	return (await agent.call('fs.read', { path: `${keyPath}.pub`, maxBytes: 4096 })).content.trim();
+}
+
+/** Pulls an uploaded archive into the release dir and hands it to `user`. */
+export async function extractArchive(
+	agent: AgentLike,
+	archivePath: string,
+	releaseDir: string,
+	user: string,
+	emit: (l: string) => void,
+	signal?: AbortSignal
+): Promise<void> {
+	emit(`-- extract ${archivePath}`);
+	const r = await agent.call(
+		'fs.extract',
+		{ archive: archivePath, dest: releaseDir, stripTop: true },
+		{
+			timeoutMs: 1_800_000,
+			signal,
+			onEvent: (e, data) => e === 'log' && emit(String((data as { line: string }).line))
+		}
+	);
+	emit(`-- extracted ${r.entries} entries`);
+	await agent.call(
+		'fs.chown',
+		{ path: releaseDir, user, group: user, recursive: true },
+		{ timeoutMs: 300_000 }
+	);
+	await agent.call('fs.delete', { paths: [archivePath], recursive: false }).catch(() => undefined);
+}
+
 export async function runDeploy(
 	row: AppRow,
 	opts: DeployOptions,
@@ -190,64 +369,16 @@ export async function runDeploy(
 	const id = inserted.id;
 	const nodeBin = nodeBinFor(row, d.arch, d.nodeExec);
 	const baseEnv = { NODE_ENV: 'production', PORT: String(row.port) };
-	const runSteps = async (
-		lockSuffix: string,
-		steps: JobStep[],
-		env: Record<string, string> = {}
-	) => {
-		let commitLine: string | null = null;
-		const r = await d.agent.call(
-			'job.runSteps',
-			{
-				lockKey: `${row.dir}:${lockSuffix}`,
-				user: row.user,
-				cwd: row.dir,
-				env: { ...baseEnv, ...env },
-				path: [dirname(nodeBin)],
-				steps,
-				stopOnError: true
-			},
-			{
-				timeoutMs: steps.reduce((a, s) => a + s.timeoutMs, 60_000),
-				signal: opts.signal,
-				onEvent: (event, data) => {
-					if (event === 'log') {
-						const l = data as { step: string; stream: string; line: string };
-						emit(l.stream === 'sys' ? l.line : `[${l.step}] ${l.line}`);
-						if (l.step === 'commit' && l.stream === 'out') commitLine = l.line.trim();
-					} else if (event === 'progress') {
-						const p = data as { step: string; status: string; code?: number | null; ms?: number };
-						if (p.status !== 'running')
-							emit(
-								`-- ${p.step}: ${p.status}${p.code != null ? ` (exit ${p.code}, ${Math.round((p.ms ?? 0) / 1000)} s)` : ''}`
-							);
-					}
-				}
-			}
-		);
-		if (!r.ok) {
-			const failed = r.steps.find((s) => s.status !== 'ok' && s.status !== 'skipped');
-			throw new Error(`step "${failed?.name ?? '?'}" ${failed?.status ?? 'failed'}`);
-		}
-		return commitLine as string | null;
-	};
-	const switchTo = (dir: string) =>
-		runSteps('switch', [
-			{
-				name: 'link',
-				cmd: 'ln',
-				args: ['-sfn', dir, `${row.dir}/current.new`],
-				timeoutMs: 10_000,
-				okCodes: [0]
-			},
-			{
-				name: 'swap',
-				cmd: 'mv',
-				args: ['-T', `${row.dir}/current.new`, `${row.dir}/current`],
-				timeoutMs: 10_000,
-				okCodes: [0]
-			}
-		]);
+	const runSteps = makeStepRunner({
+		agent: d.agent,
+		user: row.user,
+		dir: row.dir,
+		env: baseEnv,
+		path: [dirname(nodeBin)],
+		emit,
+		signal: opts.signal
+	});
+	const switchTo = (dir: string) => runSteps('switch', switchSteps(row.dir, dir));
 	const start = () =>
 		d.agent.call(
 			'pm2.start',
@@ -277,59 +408,14 @@ export async function runDeploy(
 		emit(`== deploy ${opts.kind} -> ${releaseDir}`);
 		if (opts.kind === 'git') {
 			if (source.kind !== 'git') throw new Error('app has no git source');
-			const ssh = `ssh -i ${row.dir}/shared/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=${row.dir}/shared/.ssh/known_hosts`;
 			commit = await runSteps(
 				'deploy',
-				[
-					{
-						name: 'clone',
-						cmd: 'git',
-						args: [
-							'clone',
-							'--depth',
-							'50',
-							'--branch',
-							source.branch,
-							'--single-branch',
-							'--',
-							source.url,
-							releaseDir
-						],
-						timeoutMs: 600_000,
-						okCodes: [0]
-					},
-					{
-						name: 'commit',
-						cmd: 'git',
-						args: ['-C', releaseDir, 'rev-parse', 'HEAD'],
-						timeoutMs: 10_000,
-						okCodes: [0]
-					},
-					...recipeToSteps(appRecipe(row), releaseDir)
-				],
-				{ GIT_SSH_COMMAND: ssh }
+				[...cloneSteps(source, releaseDir), ...recipeToSteps(appRecipe(row), releaseDir)],
+				{ GIT_SSH_COMMAND: gitSshCommand(row.dir) }
 			);
 		} else if (opts.kind === 'archive') {
 			if (!opts.archivePath) throw new Error('archive path missing');
-			emit(`-- extract ${opts.archivePath}`);
-			const r = await d.agent.call(
-				'fs.extract',
-				{ archive: opts.archivePath, dest: releaseDir, stripTop: true },
-				{
-					timeoutMs: 1_800_000,
-					signal: opts.signal,
-					onEvent: (e, data) => e === 'log' && emit(String((data as { line: string }).line))
-				}
-			);
-			emit(`-- extracted ${r.entries} entries`);
-			await d.agent.call(
-				'fs.chown',
-				{ path: releaseDir, user: row.user, group: row.user, recursive: true },
-				{ timeoutMs: 300_000 }
-			);
-			await d.agent
-				.call('fs.delete', { paths: [opts.archivePath], recursive: false })
-				.catch(() => undefined);
+			await extractArchive(d.agent, opts.archivePath, releaseDir, row.user, emit, opts.signal);
 			await runSteps('deploy', recipeToSteps(appRecipe(row), releaseDir));
 		} else {
 			emit(`-- rollback to ${releaseDir}`);
@@ -354,18 +440,9 @@ export async function runDeploy(
 		}
 		setCurrentRelease(row.id, releaseDir, d.db);
 		if (opts.kind !== 'rollback')
-			await runSteps('prune', [
-				{
-					name: 'prune',
-					cmd: 'bash',
-					args: [
-						'-c',
-						`ls -1d releases/*/ 2>/dev/null | sort | head -n -${KEEP_RELEASES} | xargs -r rm -rf`
-					],
-					timeoutMs: 120_000,
-					okCodes: [0]
-				}
-			]).catch((e: Error) => emit(`-- prune skipped: ${e.message}`));
+			await runSteps('prune', [pruneStep()]).catch((e: Error) =>
+				emit(`-- prune skipped: ${e.message}`)
+			);
 		emit('== done');
 	} catch (e) {
 		error = e instanceof Error ? e.message : String(e);
