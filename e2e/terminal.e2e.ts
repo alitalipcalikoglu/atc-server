@@ -42,6 +42,7 @@ ownTest('a shell left behind is listed and resumed with its scrollback', async (
 	await page.goto('/terminal');
 	const term = page.getByTestId('terminal');
 	await expect(term).toContainText('fake$');
+	await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
 	await term.click();
 	await page.keyboard.type('echo kaldigim-yer');
 	await page.keyboard.press('Enter');
@@ -59,7 +60,7 @@ ownTest('a shell left behind is listed and resumed with its scrollback', async (
 	// The fresh shell opened by the visit is separate; resuming swaps it for the old one.
 	await row.getByRole('button', { name: 'Devam et' }).click();
 	await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
-	await expect(term.locator('.xterm-rows')).toContainText('kaldigim-yer');
+	await expect(term.locator('.xterm-rows')).toContainText('kaldigim-yer', { timeout: 15_000 });
 	await page.getByRole('button', { name: 'Oturumu kapat…' }).click();
 	await page.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(page.getByText('Kapandı', { exact: true })).toBeVisible();

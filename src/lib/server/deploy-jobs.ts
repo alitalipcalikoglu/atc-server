@@ -1,0 +1,104 @@
+// Deploys as panel jobs: one running deploy per target, log lines streamed through the job registry
+// (`/api/jobs/[id]/stream`), the deploy row written by the pipeline itself. Archive deploys first
+// receive the upload under <dir>/uploads, then run like any other deploy.
+import { getApp, appDir, type AppRow } from '#lib/server/apps.js';
+import { runDeploy, type DeployKind, type DeployOutcome } from '#lib/server/deploy.js';
+import { uploadFromBody } from '#lib/server/files.js';
+import { startJob, type Job } from '#lib/server/jobs.js';
+import { runSiteDeploy, siteDir } from '#lib/server/site-deploy.js';
+import { getSite, type SiteRow } from '#lib/server/sites.js';
+import { z } from 'zod';
+
+export type DeployTarget = 'app' | 'site';
+export const deployJobKind = (target: DeployTarget, id: string) => `deploy:${target}:${id}`;
+
+export const archiveName = z
+	.string()
+	.trim()
+	.min(1)
+	.max(120)
+	.regex(/^[A-Za-z0-9._-]+\.(zip|tar\.gz|tgz|tar)$/, 'archive name');
+
+export const uploadsDir = (target: DeployTarget, id: string) =>
+	`${target === 'app' ? appDir(id) : siteDir(id)}/uploads`;
+
+/** Unique path for an uploaded archive, keeping the extension the agent sniffs on. */
+export function archivePath(
+	target: DeployTarget,
+	id: string,
+	name: string,
+	now = new Date()
+): string {
+	const stamp = now
+		.toISOString()
+		.replace(/[-:]/g, '')
+		.replace(/\.\d+Z$/, '');
+	return `${uploadsDir(target, id)}/${stamp}-${name}`;
+}
+
+export type DeployJobOptions = {
+	kind: DeployKind;
+	actor: string;
+	archivePath?: string;
+	releaseDir?: string;
+};
+
+type Runners = {
+	app: (row: AppRow, opts: DeployJobOptions, emit: (l: string) => void) => Promise<DeployOutcome>;
+	site: (row: SiteRow, opts: DeployJobOptions, emit: (l: string) => void) => Promise<DeployOutcome>;
+};
+const defaultRunners: Runners = {
+	app: (row, opts, emit) => runDeploy(row, { ...opts, emit }),
+	site: (row, opts, emit) => runSiteDeploy(row, { ...opts, emit })
+};
+
+/**
+ * Starts a deploy job for an app or a site. Throws `JobConflictError` while one is running for the
+ * same target. The job result is the `DeployOutcome`; a failed or rolled-back deploy still ends the
+ * job with status `failed` so the UI shows it red.
+ */
+export function startDeploy(
+	target: DeployTarget,
+	id: string,
+	opts: DeployJobOptions,
+	runners: Runners = defaultRunners
+): Job {
+	const row = target === 'app' ? getApp(id) : getSite(id);
+	if (!row) throw new Error(`${target} not found`);
+	return startJob(
+		deployJobKind(target, id),
+		async (emit) => {
+			const outcome =
+				target === 'app'
+					? await runners.app(row as AppRow, opts, emit)
+					: await runners.site(row as SiteRow, opts, emit);
+			if (outcome.status !== 'ok') throw new DeployFailed(outcome);
+			return outcome;
+		},
+		{ exclusive: true }
+	);
+}
+
+export class DeployFailed extends Error {
+	constructor(public readonly outcome: DeployOutcome) {
+		super(outcome.error ?? outcome.status);
+		this.name = 'DeployFailed';
+	}
+}
+
+/** Streams an uploaded archive to <dir>/uploads and starts the archive deploy. */
+export async function uploadAndDeploy(
+	target: DeployTarget,
+	id: string,
+	body: ReadableStream<Uint8Array>,
+	meta: { name: string; size: number; actor: string },
+	deps: { upload?: typeof uploadFromBody; start?: typeof startDeploy } = {}
+): Promise<Job> {
+	const path = archivePath(target, id, archiveName.parse(meta.name));
+	await (deps.upload ?? uploadFromBody)(body, { path, size: meta.size, overwrite: false });
+	return (deps.start ?? startDeploy)(target, id, {
+		kind: 'archive',
+		actor: meta.actor,
+		archivePath: path
+	});
+}
