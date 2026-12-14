@@ -58,7 +58,10 @@ const handleThemeAndHeaders: Handle = async ({ event, resolve }) => {
 	const headers = response.headers;
 	headers.set(
 		'Content-Security-Policy',
-		mergeKitScriptSrc(cspFor(event.url.pathname), headers.get('Content-Security-Policy'))
+		mergeKitScriptSrc(
+			cspFor(event.url.pathname, event.url.host),
+			headers.get('Content-Security-Policy')
+		)
 	);
 	headers.set('X-Content-Type-Options', 'nosniff');
 	headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');

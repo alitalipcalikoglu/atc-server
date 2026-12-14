@@ -24,6 +24,10 @@ describe('cspFor', () => {
 
 	it('allows inline styles only on the terminal route', () => {
 		expect(cspFor('/terminal')).toContain("style-src 'self' 'unsafe-inline'");
+		expect(cspFor('/terminal', 'panel.test:443')).toContain(
+			"connect-src 'self' ws://panel.test:443 wss://panel.test:443"
+		);
+		expect(cspFor('/', 'panel.test')).toContain("connect-src 'self';");
 		expect(cspFor('/en/terminal/abc')).toContain("style-src 'self' 'unsafe-inline'");
 		expect(cspFor('/settings')).not.toContain('unsafe-inline');
 		expect(cspFor('/terminals')).not.toContain('unsafe-inline');

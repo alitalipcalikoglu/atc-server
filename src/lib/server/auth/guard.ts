@@ -1,4 +1,4 @@
-import { redirect, type RequestEvent } from '@sveltejs/kit';
+import { error, redirect, type RequestEvent } from '@sveltejs/kit';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import { sudoActive } from './sessions.js';
 
@@ -12,4 +12,10 @@ export function requireSudo(event: Pick<RequestEvent, 'locals' | 'url'>): void {
 	const query = params.toString();
 	const next = event.url.pathname + (query ? `?${query}` : '');
 	redirect(303, `${localizeHref('/sudo')}?next=${encodeURIComponent(next)}`);
+}
+
+/** API variant: 403 JSON instead of a redirect, for fetch/XHR callers. */
+export function requireSudoApi(event: Pick<RequestEvent, 'locals'>): void {
+	if (sudoActive(event.locals.session)) return;
+	error(403, { message: 'sudo required' });
 }

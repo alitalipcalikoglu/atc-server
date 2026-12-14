@@ -1,0 +1,123 @@
+// Panel-side helpers for the file manager: path checks, download headers and the streaming bridges
+// between HTTP bodies and the agent's chunked fs.download / fs.upload* ops.
+import { basename, extname } from 'node:path';
+import { z } from 'zod';
+import { agent } from '#lib/server/agent/client.js';
+import { absPath } from '#lib/shared/agent/ops.js';
+
+export const pathParam = absPath;
+
+const MIME: Record<string, string> = {
+	'.txt': 'text/plain; charset=utf-8',
+	'.log': 'text/plain; charset=utf-8',
+	'.md': 'text/markdown; charset=utf-8',
+	'.json': 'application/json',
+	'.html': 'text/html; charset=utf-8',
+	'.css': 'text/css; charset=utf-8',
+	'.js': 'text/javascript; charset=utf-8',
+	'.mjs': 'text/javascript; charset=utf-8',
+	'.ts': 'text/plain; charset=utf-8',
+	'.svg': 'image/svg+xml',
+	'.png': 'image/png',
+	'.jpg': 'image/jpeg',
+	'.jpeg': 'image/jpeg',
+	'.gif': 'image/gif',
+	'.webp': 'image/webp',
+	'.pdf': 'application/pdf',
+	'.zip': 'application/zip',
+	'.gz': 'application/gzip',
+	'.tgz': 'application/gzip',
+	'.tar': 'application/x-tar'
+};
+
+export function mimeFor(path: string): string {
+	return MIME[extname(path).toLowerCase()] ?? 'application/octet-stream';
+}
+
+/** RFC 6266 header with an ASCII fallback and a UTF-8 `filename*`. */
+export function contentDisposition(path: string, inline = false): string {
+	const name = basename(path) || 'download';
+	const ascii = name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+	return `${inline ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+}
+
+export const uploadQuery = z.object({
+	path: absPath,
+	overwrite: z
+		.enum(['0', '1'])
+		.default('0')
+		.transform((v) => v === '1')
+});
+
+/** Wraps the agent's chunked download in a web stream; cancelling stops the agent call. */
+export function downloadStream(path: string): ReadableStream<Uint8Array> {
+	const controller = new AbortController();
+	let cancelled = false;
+	return new ReadableStream<Uint8Array>({
+		start(ctrl) {
+			agent
+				.call(
+					'fs.download',
+					{ path },
+					{
+						timeoutMs: 6 * 3600_000,
+						signal: controller.signal,
+						onEvent: (event, data) => {
+							if (cancelled || event !== 'log') return;
+							ctrl.enqueue(Buffer.from((data as { chunk: string }).chunk, 'base64'));
+						}
+					}
+				)
+				.then(() => !cancelled && ctrl.close())
+				.catch((e: unknown) => !cancelled && ctrl.error(e));
+		},
+		cancel() {
+			cancelled = true;
+			controller.abort();
+		}
+	});
+}
+
+const CHUNK = 1024 * 1024; // 1 MiB raw -> under the 1,400,000-char base64 cap
+
+/** Streams a request body to the agent as an upload; returns the final size. */
+export async function uploadFromBody(
+	body: ReadableStream<Uint8Array>,
+	opts: { path: string; size: number; overwrite: boolean }
+): Promise<number> {
+	const { uploadId } = await agent.call('fs.uploadBegin', {
+		path: opts.path,
+		size: opts.size,
+		overwrite: opts.overwrite
+	});
+	const reader = body.getReader();
+	let pending: Buffer[] = [];
+	let pendingBytes = 0;
+	const flush = async () => {
+		if (!pendingBytes) return;
+		const data = Buffer.concat(pending).toString('base64');
+		pending = [];
+		pendingBytes = 0;
+		await agent.call('fs.uploadChunk', { uploadId, data }, { timeoutMs: 120_000 });
+	};
+	try {
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			let buf = Buffer.from(value);
+			while (buf.length) {
+				const take = Math.min(buf.length, CHUNK - pendingBytes);
+				pending.push(buf.subarray(0, take));
+				pendingBytes += take;
+				buf = buf.subarray(take);
+				if (pendingBytes >= CHUNK) await flush();
+			}
+		}
+		await flush();
+		return (await agent.call('fs.uploadEnd', { uploadId, abort: false }, { timeoutMs: 120_000 }))
+			.size;
+	} catch (e) {
+		await agent.call('fs.uploadEnd', { uploadId, abort: true }).catch(() => undefined);
+		throw e;
+	}
+}

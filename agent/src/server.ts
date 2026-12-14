@@ -48,6 +48,13 @@ export async function handleLine(
 		return;
 	}
 	const { id, op, params } = req.data;
+	if (op === 'agent.cancel') {
+		const target = (params as { id?: unknown } | undefined)?.id;
+		const ac = typeof target === 'string' ? inflight.get(target) : undefined;
+		ac?.abort();
+		send(sock, { id, ok: true, result: { cancelled: !!ac } });
+		return;
+	}
 	if (!isOpName(op)) {
 		send(sock, { id, ok: false, error: { code: 'unknown_op', message: `unknown op ${op}` } });
 		return;

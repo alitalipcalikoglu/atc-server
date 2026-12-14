@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import type { Server } from 'node:net';
 import { chromium, devices, expect, type FullConfig } from '@playwright/test';
+import { startFakeAgent, stopFakeAgent as stopAgent } from './fake-agent';
 import {
 	DATA_DIR,
 	noHorizontalOverflow,
@@ -19,7 +21,14 @@ const PASSWORD = 'Correct-Horse-Battery-42';
  * Runs the first-run wizard once, at phone width, through the real UI (token, account, 2FA, recovery
  * codes) and stores the resulting signed-in state plus the known credentials for later specs.
  */
+let fakeAgent: Server | null = null;
+export function stopFakeAgent(): Promise<void> {
+	return fakeAgent ? stopAgent(fakeAgent) : Promise.resolve();
+}
+
 export default async function globalSetup(config: FullConfig): Promise<void> {
+	// The terminal E2E talks to a fake agent on the socket the web server was given.
+	fakeAgent = await startFakeAgent();
 	const baseURL = config.projects[0].use.baseURL!;
 	const browser = await chromium.launch();
 	const context = await browser.newContext({

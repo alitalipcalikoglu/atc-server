@@ -7,7 +7,7 @@
 const KIT_ANNOUNCER_STYLE_HASH = "'sha256-S8qMpvofolR8Mpjy4kQvEm7m1q8clzU4dfDH0AmvZjo='";
 
 /** Content-Security-Policy directives as a function of the route. */
-export function cspFor(pathname: string): string {
+export function cspFor(pathname: string, host?: string): string {
 	// The terminal route renders xterm.js, which needs inline styles. Added when that route exists.
 	const terminal = /^(\/en)?\/terminal(\/|$)/.test(pathname);
 	const directives: Record<string, string[]> = {
@@ -17,7 +17,8 @@ export function cspFor(pathname: string): string {
 		'style-src-attr': ["'unsafe-hashes'", KIT_ANNOUNCER_STYLE_HASH],
 		'img-src': ["'self'", 'data:'],
 		'font-src': ["'self'"],
-		'connect-src': ["'self'"],
+		// Older WebKit does not treat 'self' as covering ws:/wss:, so the terminal route names the socket origin.
+		'connect-src': terminal && host ? ["'self'", `ws://${host}`, `wss://${host}`] : ["'self'"],
 		'frame-ancestors': ["'none'"],
 		'base-uri': ["'self'"],
 		'form-action': ["'self'"]

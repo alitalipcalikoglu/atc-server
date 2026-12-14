@@ -102,12 +102,28 @@ class AgentClient {
 	async call<N extends OpName>(
 		op: N,
 		params: OpParams<N>,
-		opts: { timeoutMs?: number; onEvent?: (event: string, data: unknown) => void } = {}
+		opts: {
+			timeoutMs?: number;
+			onEvent?: (event: string, data: unknown) => void;
+			/** Aborting sends agent.cancel for this op and rejects with code 'cancelled'. */
+			signal?: AbortSignal;
+		} = {}
 	): Promise<OpResult<N>> {
 		const def = ops[op];
 		def.params.parse(params);
 		const sock = await this.connect();
 		const id = randomUUID();
+		const onAbort = () => {
+			const p = this.pending.get(id);
+			if (!p) return;
+			clearTimeout(p.timer);
+			this.pending.delete(id);
+			p.reject(new AgentError('cancelled', `agent op ${op} cancelled`));
+			if (this.socket === sock && !sock.destroyed)
+				sock.write(JSON.stringify({ id: randomUUID(), op: 'agent.cancel', params: { id } }) + '\n');
+		};
+		if (opts.signal?.aborted) throw new AgentError('cancelled', `agent op ${op} cancelled`);
+		opts.signal?.addEventListener('abort', onAbort, { once: true });
 		const raw = await new Promise<unknown>((resolve, reject) => {
 			const timer = setTimeout(() => {
 				this.pending.delete(id);
@@ -115,7 +131,7 @@ class AgentClient {
 			}, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
 			this.pending.set(id, { resolve, reject, onEvent: opts.onEvent, timer });
 			sock.write(JSON.stringify({ id, op, params }) + '\n');
-		});
+		}).finally(() => opts.signal?.removeEventListener('abort', onAbort));
 		return def.result.parse(raw) as OpResult<N>;
 	}
 

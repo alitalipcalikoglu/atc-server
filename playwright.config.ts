@@ -2,7 +2,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 
-const PORT = 4173;
+const PORT = Number(process.env.PW_PORT ?? 4173);
 const dataDir = resolve('test-results/e2e-data');
 
 // Remote mode: PW_WS=ws://<mac>:3901/ runs the suite in a Playwright browser server on another machine
@@ -23,6 +23,7 @@ export default defineConfig({
 	testMatch: '**/*.e2e.ts',
 	outputDir: 'test-results/artifacts',
 	globalSetup: './e2e/global-setup.ts',
+	globalTeardown: './e2e/global-teardown.ts',
 	reporter: [['list']],
 	use: {
 		baseURL,

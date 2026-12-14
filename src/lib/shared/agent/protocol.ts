@@ -11,6 +11,7 @@ export const agentErrorCode = z.enum([
 	'not_found',
 	'conflict',
 	'timeout',
+	'cancelled', // the caller aborted (agent.cancel or connection loss)
 	'exec_failed', // a child process exited non-zero
 	'internal'
 ]);

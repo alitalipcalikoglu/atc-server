@@ -1,0 +1,110 @@
+// Browser side of the terminal bridge in server/index.mjs: one WebSocket per shell, JSON frames,
+// terminal bytes as base64. Reactive status for the page; raw bytes go straight to xterm.
+export type TerminalStatus = 'idle' | 'connecting' | 'open' | 'closed' | 'error' | 'exit' | 'gone';
+
+type Frame =
+	| { t: 'opened'; id: string }
+	| { t: 'out'; d: string }
+	| { t: 'exit'; code: number }
+	| { t: 'gone' }
+	| { t: 'err'; m: string };
+
+const encoder = new TextEncoder();
+
+export function toBase64(text: string): string {
+	let bin = '';
+	for (const byte of encoder.encode(text)) bin += String.fromCharCode(byte);
+	return btoa(bin);
+}
+
+export function fromBase64(b64: string): Uint8Array {
+	return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+}
+
+export function terminalSocketUrl(location: { protocol: string; host: string }): string {
+	return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/terminal`;
+}
+
+export class TerminalClient {
+	status = $state<TerminalStatus>('idle');
+	sessionId = $state<string | null>(null);
+	exitCode = $state<number | null>(null);
+	error = $state<string | null>(null);
+	#ws: WebSocket | null = null;
+	#onOutput: (bytes: Uint8Array) => void;
+
+	constructor(onOutput: (bytes: Uint8Array) => void) {
+		this.#onOutput = onOutput;
+	}
+
+	/** Opens a new shell, or resumes `resume` when given. */
+	connect(size: { cols: number; rows: number }, resume?: string): void {
+		this.disconnect();
+		this.status = 'connecting';
+		this.error = null;
+		this.exitCode = null;
+		this.sessionId = resume ?? null;
+		const url =
+			terminalSocketUrl(window.location) + (resume ? `?session=${encodeURIComponent(resume)}` : '');
+		const ws = new WebSocket(url);
+		this.#ws = ws;
+		ws.onopen = () => {
+			if (!resume) ws.send(JSON.stringify({ t: 'open', cols: size.cols, rows: size.rows }));
+		};
+		ws.onmessage = (ev) => {
+			const frame = JSON.parse(String(ev.data)) as Frame;
+			if (frame.t === 'out') this.#onOutput(fromBase64(frame.d));
+			else if (frame.t === 'opened') {
+				this.sessionId = frame.id;
+				this.status = 'open';
+				if (resume) this.resize(size.cols, size.rows);
+			} else if (frame.t === 'exit') {
+				this.exitCode = frame.code;
+				this.status = 'exit';
+			} else if (frame.t === 'gone') {
+				this.status = 'gone';
+				this.sessionId = null;
+			} else {
+				this.error = frame.m;
+				this.status = 'error';
+			}
+		};
+		ws.onclose = () => {
+			if (this.status === 'open' || this.status === 'connecting') this.status = 'closed';
+			this.#ws = null;
+		};
+		ws.onerror = () => {
+			if (this.status === 'connecting') {
+				this.status = 'error';
+				this.error = 'websocket';
+			}
+		};
+	}
+
+	input(text: string): void {
+		this.#send({ t: 'in', d: toBase64(text) });
+	}
+
+	resize(cols: number, rows: number): void {
+		this.#send({ t: 'resize', cols, rows });
+	}
+
+	/** Terminates the shell on the server, then drops the socket. */
+	close(): void {
+		this.#send({ t: 'close' });
+		this.status = 'closed';
+		this.sessionId = null;
+		this.disconnect();
+	}
+
+	/** Drops the socket but leaves the shell running for a later resume. */
+	disconnect(): void {
+		const ws = this.#ws;
+		this.#ws = null;
+		if (ws && ws.readyState <= WebSocket.OPEN) ws.close(1000, 'leave');
+	}
+
+	#send(frame: Record<string, unknown>): void {
+		if (this.#ws?.readyState === WebSocket.OPEN) this.#ws.send(JSON.stringify(frame));
+	}
+}

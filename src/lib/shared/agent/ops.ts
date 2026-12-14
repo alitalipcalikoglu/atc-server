@@ -66,6 +66,11 @@ export const pm2Process = z.object({
 export type Pm2Process = z.infer<typeof pm2Process>;
 
 export const ops = {
+	'agent.cancel': {
+		// Aborts an in-flight op on the same connection (its OpContext.signal fires). Handled by the server itself.
+		params: z.object({ id: z.string().min(1).max(64) }).strict(),
+		result: z.object({ cancelled: z.boolean() })
+	},
 	'agent.ping': {
 		params: z.object({}).strict(),
 		result: z.object({
