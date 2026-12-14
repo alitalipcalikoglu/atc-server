@@ -10,12 +10,12 @@
 | 3 | Servisler ve sistem | tamam (2026-12-14) |
 | 4 | Terminal + dosyalar | tamam (2026-12-14) |
 | 5 | Caddy + alan adları | bekliyor |
-| 6 | Node uygulamaları (pm2) | sırada |
+| 6 | Node uygulamaları (pm2) | tamam (2026-12-14) |
 | 7 | Statik siteler | tamam (2026-12-14) |
-| 8 | Docker | bekliyor |
-| 9 | Veritabanları | bekliyor |
-| 10 | Güvenlik duvarı ve erişim | bekliyor |
-| 11 | Yedekler | bekliyor |
+| 8 | Docker | sırada (servis katmanı hazır, UI yapılıyor) |
+| 9 | Veritabanları | sırada (servis katmanı hazır, UI yapılıyor) |
+| 10 | Güvenlik duvarı ve erişim | ajan op'ları hazır, panel/UI bekliyor |
+| 11 | Yedekler | ajan op'ları + panel servisi hazır, UI bekliyor |
 | 12 | Bildirimler | bekliyor |
 | 13 | Kendini güncelleme + sürüm | bekliyor |
 
@@ -57,3 +57,7 @@
 - 2026-12-14 — Faz 4 dosya yöneticisi tamam: `/files` (`?path`, `?hidden`, `?sort`/`?order`, `?page` 200 öğe), `/files/edit` (metin ≤ 256 KB, `expectedMtime` çakışma uyarısı, görsel önizleme, ikili → indir), yükleme XHR ilerlemeli (`PUT /api/files/upload`, 409'da üzerine yazma onayı), form eylemleri mkdir/touch/rename/copy/move/delete/perms(chmod+chown)/extract/compress/search (hepsi denetim kayıtlı), arşiv işleri `startJob` + SSE günlük diyaloğu. Ortak `FormDialog` bileşeni. E2E sahte dosya ağacı `e2e/fake-fs.ts` (16 test, iki proje). Canlı smoke gerçek `/etc` ve `/etc/hostname` düzenleyicisini doğruluyor. Sapmalar: sıkıştırma işaretli satırlar üzerinden; fixtures 4xx konsol satırını yok sayıyor (409 üzerine yazma akışı).
 - 2026-12-14 — Faz 5 ön hazırlık: panel alan adı/SSL değişimi ajan `panel.config.get|set|restart` (panel.env atomik yeniden yazım, gecikmeli yeniden başlatma) + `setPanelDomain` (Caddy → env → restart; site alan adı çakışması reddi). Arşiv yükleme uçları `PUT /api/{apps,sites}/[id]/archive` ve `deploy-jobs.ts` (hedef başına tek iş).
 - 2026-12-14 — Faz 5 ve 7 tamam: `/sites` (Siteler / Panel adresi sekmeleri; Caddy durumu, sertifika rozeti `caddy.certs`'ten: geçerli / yenileme gecikti (< 7 gün) / yok; yayın anahtarı onaylı; oluştur/düzenle/sil her mutasyondan sonra `applyCaddy`, Caddy reddederse önceki satır geri yüklenir ve hata satır içinde), `/sites/[id]` statik siteler için Dağıtım / Sürümler / Ayarlar (git kaynağı + dağıtım anahtarı, git'ten dağıt veya arşiv yükle → iş diyaloğu SSE günlük, sürüm geçmişi, güncel rozeti, geri alma yalnız bu sitenin başarılı sürümlerine), panel alan adı/HTTPS değişimi 5 sn geri sayım + yeni adrese yönlendirme. Ortak: `JobDialog` (`job_*` anahtarları) `components/app`'e taşındı, `src/lib/upload.ts` XHR yükleyici, `ResolvablePath` (route birleşimi büyüyünce `resolve(... as Path)` derlenmedi). Canlı smoke gerçek VM'de public bir git deposundan statik site dağıttı ve Caddy `Host:` ile sundu, sonra sildi. Gate'ler: check 0, lint temiz, unit 219, E2E 159 yerel.
+- 2026-12-14 — Faz 6 tamam: `/apps` (Uygulamalar / Node sürümleri), `/apps/[id]` (genel bakış, dağıtım, sürümler, günlükler SSE `/api/apps/[id]/logs/stream`, ortam değişkenleri, ayarlar); `app-actions.ts` denetimli eylem katmanı; ortak `ArchiveDialog`/`ReleaseHistory`/`GitSourceCard` siteler ile paylaşılıyor; `FormDialog` kaydırılabilir. E2E `apps.e2e.ts` (9×2), tam E2E 177 geçti.
+- 2026-12-14 — Faz 8/9 ajan+servis katmanı: `agent/src/ops/docker.ts` (Docker Engine API `/var/run/docker.sock`, kurulum işi resmi apt deposu + daemon 127.0.0.1, `atc` köprü ağı, compose), panel `docker.ts` ve `databases.ts` (postgres 18 / mariadb lts / redis 8 / valkey 9, port 5000–5999, dump/restore `docker exec`), tablolar `database`, `db_dump` (`drizzle/0004`). Docker demo VM'de henüz kurulu değil; UI bitince gerçek kurulum denenecek.
+- 2026-12-14 — Faz 10 ajan op'ları: `users.setPassword|setSudo|groups`, `firewall.status|set|rule.add|rule.delete` (ufw; etkinleştirmeden önce SSH portu izinli), `ssh.config|config.set|keys.*` (`sshd -T`, drop-in `/etc/ssh/sshd_config.d/10-atc.conf`, `sshd -t` doğrulaması, anahtarlı sudo kullanıcısı yoksa parola girişi kapatılamaz), `fail2ban.*` (`jail.d/atc.local`, `backend = systemd`). Panel adaptörü ve `/security` UI bekliyor.
+- 2026-12-14 — Faz 11 temel: restic 0.20.0 resmi ikilisi `/opt/atc-server/bin/restic` (SHA256SUMS doğrulamalı `restic.install` işi; apt sürümleri v2 depo formatını okuyamadığı için reddedildi, bkz. `docs/research/restic.md`); ajan `restic.*` op'ları (parola yalnızca 0600 geçici dosyada, `--json`, çıkış kodu 3 = uyarı, SIGTERM ile iptal); panel `backups.ts` (depo spesifikasyonu `backup_repo_enc` ayarında APP_KEY ile şifreli; plan `backup_plan`: cron, kapsam, saklama politikası, haftalık `check --read-data-subset n/12`; `backup_run` tablosu `drizzle/0005`; DB dökümleri `--stdin-from-command docker exec --env-file`); kendi cron ayrıştırıcımız `cron.ts` + dakikalık `scheduler.ts` (boot'ta `hooks.server.ts`). Panel SQLite kopyası `VACUUM INTO` ile alınır; canlı `panel.db` hariç tutulur. UI bekliyor.
