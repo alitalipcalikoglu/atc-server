@@ -289,10 +289,9 @@ test('live: wizard or sign-in, sudo, root terminal, services and server pages', 
 		await expect(job).toContainText('Tamamlandı', { timeout: 300_000 });
 		await shot(page, 'backups-run');
 		await job.getByRole('button', { name: 'Kapat' }).click();
-		await expect(page.locator('[data-testid="run-row"][data-kind="files"]')).toHaveAttribute(
-			'data-status',
-			'ok'
-		);
+		await expect(
+			page.locator('[data-testid="run-row"][data-kind="files"]').first()
+		).toHaveAttribute('data-status', 'ok');
 		await page.goto('/backups?tab=snapshots');
 		await expect(page.getByText('Dosyalar', { exact: true }).first()).toBeVisible();
 		await shot(page, 'backups-snapshots');
