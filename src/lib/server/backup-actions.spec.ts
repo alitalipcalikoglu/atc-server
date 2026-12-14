@@ -177,7 +177,7 @@ describe('backup actions', () => {
 		await connectAction(event(local()));
 		const run = await runAction(event());
 		expect(run).toMatchObject({ ok: true });
-		expect(typeof (run as { jobId: unknown }).jobId).toBe('string');
+		expect(run.ok && typeof run.jobId).toBe('string');
 		await settle();
 		expect(fakeRestic().snapshots.some((s) => s.tags.includes('files'))).toBe(true);
 		expect(await checkAction(event())).toMatchObject({ ok: true });
