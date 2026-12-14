@@ -2,6 +2,8 @@ import { startServer } from './server.ts';
 import { log } from './log.ts';
 import { AGENT_VERSION } from './version.ts';
 import './ops/system.ts';
+import './ops/stats.ts';
+import './ops/services.ts';
 
 const socketPath = process.env.AGENT_SOCKET ?? '/run/atc-server/agent.sock';
 const gidRaw = process.env.AGENT_SOCKET_GID;
