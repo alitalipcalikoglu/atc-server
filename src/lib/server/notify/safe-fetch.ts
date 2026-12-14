@@ -147,7 +147,7 @@ export function pinnedDispatcher(addresses: string[], timeoutMs: number): Dispat
 	return new Agent({
 		connect: {
 			timeout: timeoutMs,
-			lookup: pinnedLookup(addresses) as never
+			lookup: pinnedLookup(addresses)
 		},
 		connectTimeout: timeoutMs,
 		headersTimeout: timeoutMs,
