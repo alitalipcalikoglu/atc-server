@@ -33,7 +33,7 @@ export default defineConfig({
 		trace: 'retain-on-failure'
 	},
 	webServer: {
-		command: 'npm run build && node build',
+		command: 'npm run build && node server/index.mjs',
 		url: `http://127.0.0.1:${PORT}/api/health`,
 		timeout: 180_000,
 		reuseExistingServer: false,
