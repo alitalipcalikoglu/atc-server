@@ -15,6 +15,8 @@ vi.mock('#lib/server/security-view.js', () => ({
 }));
 const alerts = vi.hoisted(() => ({ openAlertCount: vi.fn() }));
 vi.mock('#lib/server/notification-view.js', () => alerts);
+const panel = vi.hoisted(() => ({ updateAttention: vi.fn() }));
+vi.mock('#lib/server/update-view.js', () => panel);
 vi.mock('#lib/server/backup-view.js', () => ({ backupAttention: () => ['failed'] }));
 vi.mock('#lib/server/config.js', () => ({ config: { AGENT_SOCKET: '/run/atc/agent.sock' } }));
 vi.mock('#lib/server/db/index.js', () => ({ isMigrated: () => true }));
@@ -27,6 +29,7 @@ type Data = {
 	securityFindings: number | null;
 	backupIssues: string[];
 	openAlerts: number;
+	panelUpdate: { version: string } | null;
 	install: { agentUp: boolean; agentSocketPath: string };
 };
 const run = async () => (await load({} as Parameters<typeof load>[0])) as unknown as Data;
@@ -35,6 +38,7 @@ describe('home load', () => {
 	beforeEach(() => {
 		vi.resetAllMocks();
 		alerts.openAlertCount.mockReturnValue(0);
+		panel.updateAttention.mockReturnValue(null);
 	});
 
 	it('agent up: uses agent stats and the root disk', async () => {
@@ -68,5 +72,12 @@ describe('home load', () => {
 		monitor.agentReady.mockReturnValue(false);
 		alerts.openAlertCount.mockReturnValue(3);
 		expect((await run()).openAlerts).toBe(3);
+	});
+
+	it('reports a newer panel release found by the last check', async () => {
+		monitor.agentReady.mockReturnValue(false);
+		expect((await run()).panelUpdate).toBeNull();
+		panel.updateAttention.mockReturnValue({ version: '9.9.9' });
+		expect((await run()).panelUpdate).toEqual({ version: '9.9.9' });
 	});
 });

@@ -7,12 +7,16 @@ vi.mock('./config.js', async () => {
 });
 
 import { createDb, MIGRATIONS_FOLDER } from './db/index.js';
+import { notificationEvent } from './db/schema.js';
 import {
 	checkForUpdate,
 	compareVersions,
 	getSource,
 	isNewer,
 	lastUpdate,
+	peekUpdate,
+	resetUpdateCache,
+	runScheduledCheck,
 	pickRelease,
 	setSource,
 	startUpdate,
@@ -159,5 +163,51 @@ describe('updates', () => {
 		await new Promise((r) => setTimeout(r, 1700));
 		expect((await updateStatus(id)).status).toBe('done');
 		expect((await listReleases()).current).toContain('9.9.9');
+	});
+
+	it('peeks at the last check without a network call and drops it when the source changes', async () => {
+		process.env.ATC_E2E_FAKE_STATS = '1';
+		resetUpdateCache();
+		expect(peekUpdate()).toBeNull();
+		await checkForUpdate({ db });
+		expect(peekUpdate()).toMatchObject({ updateAvailable: true, error: null });
+		expect(peekUpdate()?.latest?.version).toBe('9.9.9');
+		setSource({ repo: 'e2e/uptodate', includePrerelease: false, autoCheck: true }, db);
+		expect(peekUpdate()).toBeNull();
+		const c = await checkForUpdate({ db });
+		expect(c.updateAvailable).toBe(false);
+		expect(peekUpdate()?.updateAvailable).toBe(false);
+		setSource({ repo: 'e2e/private', includePrerelease: false, autoCheck: true }, db);
+		await expect(checkForUpdate({ db })).rejects.toThrow(/private/);
+		expect(peekUpdate()?.error).toMatch(/private/);
+	});
+
+	it('ends the e2e/failing run rolled back', async () => {
+		process.env.ATC_E2E_FAKE_STATS = '1';
+		setSource({ repo: 'e2e/failing', includePrerelease: false, autoCheck: true }, db);
+		const c = await checkForUpdate({ db });
+		const { id } = await startUpdate(c.latest!, { db });
+		await new Promise((r) => setTimeout(r, 1700));
+		expect(await updateStatus(id)).toMatchObject({ status: 'rolled_back' });
+	});
+
+	it('raises one notification per new version and none when auto-check is off', async () => {
+		process.env.ATC_E2E_FAKE_STATS = '1';
+		const events = () =>
+			db
+				.select()
+				.from(notificationEvent)
+				.all()
+				.filter((e) => e.kind === 'update.available');
+		setSource({ repo: 'me/panel', includePrerelease: false, autoCheck: false }, db);
+		await runScheduledCheck(db);
+		expect(events()).toHaveLength(0);
+		setSource({ repo: 'me/panel', includePrerelease: false, autoCheck: true }, db);
+		await runScheduledCheck(db);
+		await runScheduledCheck(db);
+		expect(events()).toHaveLength(1);
+		expect(events()[0]).toMatchObject({ key: '9.9.9', state: 'oneshot' });
+		setSource({ repo: 'e2e/private', includePrerelease: false, autoCheck: true }, db);
+		await expect(runScheduledCheck(db)).resolves.toBeUndefined();
 	});
 });

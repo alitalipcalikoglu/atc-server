@@ -20,13 +20,14 @@
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import ThemeToggle from '#lib/components/app/ThemeToggle.svelte';
+	import UpdatesTab from './UpdatesTab.svelte';
 	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 
-	const TABS = ['general', 'account', 'security', 'sessions', 'appearance'] as const;
+	const TABS = ['general', 'account', 'security', 'sessions', 'appearance', 'updates'] as const;
 	type Tab = (typeof TABS)[number];
 
 	const tab = $derived.by((): Tab => {
@@ -38,7 +39,8 @@
 		account: m.settings_tab_account,
 		security: m.settings_tab_security,
 		sessions: m.settings_tab_sessions,
-		appearance: m.settings_tab_appearance
+		appearance: m.settings_tab_appearance,
+		updates: m.settings_tab_updates
 	};
 
 	let saving = $state(false);
@@ -71,9 +73,9 @@
 {/if}
 
 <Tabs.Root value={tab} onValueChange={selectTab}>
-	<Tabs.List>
+	<Tabs.List class="max-w-full flex-wrap justify-start gap-1 group-data-horizontal/tabs:h-auto">
 		{#each TABS as t (t)}
-			<Tabs.Trigger value={t} class="tap">{tabLabels[t]()}</Tabs.Trigger>
+			<Tabs.Trigger value={t} class="tap h-9 flex-none">{tabLabels[t]()}</Tabs.Trigger>
 		{/each}
 	</Tabs.List>
 
@@ -374,5 +376,11 @@
 				</SettingRow>
 			</Card.Content>
 		</Card.Root>
+	</Tabs.Content>
+
+	<Tabs.Content value="updates" class="flex flex-col gap-section">
+		{#if data.updates}
+			<UpdatesTab data={data.updates} />
+		{/if}
 	</Tabs.Content>
 </Tabs.Root>

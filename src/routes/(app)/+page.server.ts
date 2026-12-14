@@ -7,6 +7,7 @@ import { backupAttention } from '#lib/server/backup-view.js';
 import { openAlertCount } from '#lib/server/notification-view.js';
 import { findingsNow } from '#lib/server/security-view.js';
 import { updatesSummary } from '#lib/server/system.js';
+import { updateAttention } from '#lib/server/update-view.js';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async () => {
@@ -36,6 +37,7 @@ export const load: PageServerLoad = async () => {
 		updates: agentUp ? await updatesSummary() : null,
 		backupIssues: backupAttention(),
 		openAlerts: openAlertCount(),
+		panelUpdate: updateAttention(),
 		securityFindings: agentUp ? ((await findingsNow())?.length ?? null) : null,
 		install: {
 			dbMigrated: isMigrated(),

@@ -60,7 +60,9 @@ export async function checkAction(event: Event): Promise<Outcome> {
 				found: r.latest !== null
 			};
 		} catch (err) {
-			throw new Error(checkErrorText(err instanceof Error ? err.message : String(err)));
+			throw new Error(checkErrorText(err instanceof Error ? err.message : String(err)), {
+				cause: err
+			});
 		}
 	});
 }

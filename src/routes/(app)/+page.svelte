@@ -14,6 +14,7 @@
 	import WarnAlert from '#lib/components/app/WarnAlert.svelte';
 	import { issueTitles } from '#lib/backup-labels.js';
 	import { formatBytes, formatDuration } from '#lib/format.js';
+	import { formatVersion } from '#lib/updates.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import type { PageProps } from './$types';
@@ -59,13 +60,15 @@
 	/>
 </CardGrid>
 
-{#if data.securityFindings || data.backupIssues.length > 0 || data.openAlerts > 0}
+{#if data.securityFindings || data.backupIssues.length > 0 || data.openAlerts > 0 || data.panelUpdate}
 	<WarnAlert
 		title={data.securityFindings
 			? m.home_security_warnings({ count: data.securityFindings })
 			: data.backupIssues.length > 0
 				? issueTitles[data.backupIssues[0]]()
-				: m.home_alerts_open({ count: data.openAlerts })}
+				: data.openAlerts > 0
+					? m.home_alerts_open({ count: data.openAlerts })
+					: m.home_update_available({ version: formatVersion(data.panelUpdate?.version ?? '') })}
 		testid="home-security"
 	>
 		{#if data.securityFindings}
@@ -97,6 +100,19 @@
 					href={resolve(localizeHref('/notifications?tab=events') as ResolvablePath)}
 				>
 					{m.home_alerts_link()}
+				</a>
+			</div>
+		{/if}
+		{#if data.panelUpdate}
+			<div data-testid="home-update">
+				{#if data.securityFindings || data.backupIssues.length > 0 || data.openAlerts > 0}
+					{m.home_update_available({ version: formatVersion(data.panelUpdate.version) })}.
+				{/if}
+				<a
+					class="underline underline-offset-4"
+					href={resolve(localizeHref('/settings?tab=updates') as ResolvablePath)}
+				>
+					{m.home_update_link()}
 				</a>
 			</div>
 		{/if}

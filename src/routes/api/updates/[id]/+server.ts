@@ -16,6 +16,9 @@ export const GET: RequestHandler = async ({ params }) => {
 		);
 	} catch {
 		// the agent restarts together with the panel: report it as unavailable, not as a server error page
-		return json({ error: 'agent unavailable' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+		return json(
+			{ error: 'agent unavailable' },
+			{ status: 503, headers: { 'Cache-Control': 'no-store' } }
+		);
 	}
 };

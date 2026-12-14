@@ -281,15 +281,17 @@ export const startUpdateChecks = (): void => {
 
 // ---- fake agent ---------------------------------------------------------------------------------
 const fakeState = {
+	/** The next started run ends rolled back (steered by the e2e/failing repository). */
+	failNext: false,
 	updates: new Map<string, UpdateStatus>(),
 	releases: [
 		{
-			path: '/opt/atc-server/releases/0.1.0-20261214100000',
-			version: '0.1.0',
+			path: `/opt/atc-server/releases/${CURRENT_VERSION}-20261214100000`,
+			version: CURRENT_VERSION,
 			installedAt: '2026-12-14T10:00:00Z'
 		}
 	],
-	current: '/opt/atc-server/releases/0.1.0-20261214100000'
+	current: `/opt/atc-server/releases/${CURRENT_VERSION}-20261214100000`
 };
 export const fakeUpdates = () => fakeState;
 const fakeAgent: AgentLike = {
@@ -308,7 +310,8 @@ const fakeAgent: AgentLike = {
 				log: ['==> downloading', '==> building']
 			};
 			fakeState.updates.set(id, st);
-			const failing = getSource().repo === 'e2e/failing';
+			const failing = fakeState.failNext;
+			fakeState.failNext = false;
 			setTimeout(() => {
 				const p = params as OpParams<'panel.update.start'>;
 				if (failing) {
@@ -367,6 +370,7 @@ export async function startUpdate(
 ): Promise<{ id: string }> {
 	const db = deps.db ?? getDb();
 	const source = getSource(db);
+	if (fake() && source.repo === 'e2e/failing') fakeState.failNext = true;
 	const r = await agentOf(deps).call(
 		'panel.update.start',
 		{

@@ -66,13 +66,23 @@ const passwordSchema = z
 const revokeSchema = z.object({ id: z.string().regex(/^[0-9a-f]{64}$/) }).strict();
 const emptySchema = z.object({}).strict();
 
-export const actions: Actions = {
+// The Updates tab reads its outcomes from the action responses itself; typing them as one opaque
+// shape keeps the loose `Outcome` index signature out of the `form` type of the other tabs.
+type UpdateOutcome = () => Promise<{ kind: 'update' }>;
+const updateActions = {
 	updateCheck: checkAction,
 	updateStart: startAction,
 	updateSwitch: switchAction,
 	updateClear: clearAction,
 	updateSource: saveSourceAction,
-	updateFlag: sourceFlagAction,
+	updateFlag: sourceFlagAction
+} as unknown as Record<
+	'updateCheck' | 'updateStart' | 'updateSwitch' | 'updateClear' | 'updateSource' | 'updateFlag',
+	UpdateOutcome
+>;
+
+export const actions: Actions = {
+	...updateActions,
 
 	saveName: async ({ request, getClientAddress, locals }) => {
 		const schema = z
