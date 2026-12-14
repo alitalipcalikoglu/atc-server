@@ -11,7 +11,7 @@ await build({
 	format: 'esm',
 	outfile: 'build-agent/agent.mjs',
 	sourcemap: true,
-	external: ['node-pty'], // native addon; stays in node_modules of the release
+	external: ['node-pty', 'pm2'], // native addon; stays in node_modules of the release
 	banner: {
 		js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);'
 	},

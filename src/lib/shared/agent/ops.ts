@@ -41,6 +41,29 @@ export const fsEntry = z.object({
 	target: z.string().nullable()
 });
 export type FsEntry = z.infer<typeof fsEntry>;
+export const unixName = z.string().regex(/^[a-z_][a-z0-9_-]{0,31}$/);
+export const pm2Name = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/);
+export const pm2Process = z.object({
+	name: z.string(),
+	pmId: nonNeg,
+	pid: nonNeg.nullable(),
+	status: z.string(),
+	restarts: nonNeg,
+	unstableRestarts: nonNeg,
+	uptimeMs: nonNeg.nullable(),
+	cpuPct: z.number(),
+	memoryBytes: nonNeg,
+	execMode: z.string(),
+	instances: nonNeg,
+	cwd: z.string().nullable(),
+	script: z.string().nullable(),
+	user: z.string().nullable(),
+	interpreter: z.string().nullable(),
+	outLog: z.string().nullable(),
+	errLog: z.string().nullable(),
+	version: z.string().nullable()
+});
+export type Pm2Process = z.infer<typeof pm2Process>;
 
 export const ops = {
 	'agent.ping': {
@@ -463,7 +486,165 @@ export const ops = {
 			)
 		})
 	},
-	'caddy.reload': { params: z.object({}).strict(), result: z.object({ ok: z.literal(true) }) }
+	'caddy.reload': { params: z.object({}).strict(), result: z.object({ ok: z.literal(true) }) },
+	// ---- pm2 (single root daemon, apps run as their own unix users) -------------------------------
+	'pm2.status': {
+		params: z.object({}).strict(),
+		result: z.object({
+			daemon: z.boolean(),
+			version: z.string().nullable(),
+			unitActive: z.boolean()
+		})
+	},
+	'pm2.list': {
+		params: z.object({}).strict(),
+		result: z.object({ processes: z.array(pm2Process) })
+	},
+	'pm2.describe': {
+		params: z.object({ name: pm2Name }).strict(),
+		result: z.object({ processes: z.array(pm2Process) })
+	},
+	'pm2.start': {
+		params: z
+			.object({
+				name: pm2Name,
+				script: absPath,
+				cwd: absPath,
+				user: unixName,
+				/** Absolute path of the interpreter, or 'none' for binaries. */
+				interpreter: z.union([absPath, z.literal('none')]).optional(),
+				args: z.array(z.string().max(500)).max(50).default([]),
+				nodeArgs: z.array(z.string().max(200)).max(20).default([]),
+				env: z.record(z.string().max(128), z.string().max(8192)).default({}),
+				instances: z.number().int().min(1).max(64).default(1),
+				execMode: z.enum(['fork', 'cluster']).default('fork'),
+				maxMemoryRestart: z
+					.string()
+					.regex(/^\d+[KMG]$/)
+					.optional(),
+				logDir: absPath,
+				killTimeoutMs: z.number().int().min(1000).max(120_000).default(5000),
+				replace: z.boolean().default(true)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), processes: z.array(pm2Process) })
+	},
+	'pm2.action': {
+		params: z
+			.object({ name: pm2Name, action: z.enum(['stop', 'restart', 'reload', 'delete']) })
+			.strict(),
+		result: z.object({ ok: z.literal(true), processes: z.array(pm2Process) })
+	},
+	'pm2.save': { params: z.object({}).strict(), result: z.object({ ok: z.literal(true) }) },
+	'pm2.logs': {
+		params: z
+			.object({ name: pm2Name, lines: z.number().int().min(1).max(5000).default(200) })
+			.strict(),
+		result: z.object({ out: z.array(z.string()), err: z.array(z.string()) })
+	},
+	'pm2.follow': {
+		// Streams `log` events { stream: 'out'|'err'|'event', line, at } until aborted.
+		params: z.object({ name: pm2Name }).strict(),
+		result: z.object({ ended: z.literal(true) })
+	},
+	'pm2.flush': {
+		params: z.object({ name: pm2Name }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	// ---- jobs: ordered steps as a unix user, one lock per working directory -----------------------
+	'job.runSteps': {
+		// Streams `log` { step, stream: 'out'|'err'|'sys', line } and `progress` { step, status }.
+		params: z
+			.object({
+				lockKey: z.string().min(1).max(512),
+				user: unixName,
+				cwd: absPath,
+				env: z.record(z.string().max(128), z.string().max(8192)).default({}),
+				path: z.array(absPath).max(10).default([]),
+				steps: z
+					.array(
+						z.object({
+							name: z.string().min(1).max(64),
+							cmd: z.string().min(1).max(256),
+							args: z.array(z.string().max(2000)).max(200).default([]),
+							cwd: absPath.optional(),
+							timeoutMs: z.number().int().min(1000).max(3_600_000).default(600_000),
+							okCodes: z.array(z.number().int()).default([0])
+						})
+					)
+					.min(1)
+					.max(30),
+				stopOnError: z.boolean().default(true)
+			})
+			.strict(),
+		result: z.object({
+			ok: z.boolean(),
+			steps: z.array(
+				z.object({
+					name: z.string(),
+					code: z.number().int().nullable(),
+					ms: nonNeg,
+					status: z.enum(['ok', 'failed', 'skipped', 'timeout'])
+				})
+			)
+		})
+	},
+	'job.cancel': {
+		params: z.object({ lockKey: z.string().min(1).max(512) }).strict(),
+		result: z.object({ ok: z.literal(true), cancelled: z.boolean() })
+	},
+	// ---- unix users for hosted apps ------------------------------------------------------------
+	'users.list': {
+		params: z.object({}).strict(),
+		result: z.object({
+			users: z.array(
+				z.object({
+					name: z.string(),
+					uid: nonNeg,
+					gid: nonNeg,
+					home: z.string(),
+					shell: z.string(),
+					system: z.boolean()
+				})
+			)
+		})
+	},
+	'users.create': {
+		params: z
+			.object({
+				name: unixName,
+				home: absPath,
+				shell: z.enum(['/usr/sbin/nologin', '/bin/bash']).default('/usr/sbin/nologin'),
+				system: z.boolean().default(true)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), uid: nonNeg, gid: nonNeg })
+	},
+	'users.delete': {
+		params: z.object({ name: unixName, removeHome: z.boolean().default(false) }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	// ---- node runtimes for hosted apps (/opt/atc-server/runtimes) ------------------------------
+	'runtime.list': {
+		params: z.object({}).strict(),
+		result: z.object({
+			runtimes: z.array(z.object({ version: z.string(), path: z.string(), bin: z.string() }))
+		})
+	},
+	'runtime.install': {
+		// Streams `progress` { phase, pct }. Checksum-verified official tarball.
+		params: z.object({ version: z.string().regex(/^v\d+\.\d+\.\d+$/) }).strict(),
+		result: z.object({ ok: z.literal(true), path: z.string(), bin: z.string() })
+	},
+	'runtime.remove': {
+		params: z.object({ version: z.string().regex(/^v\d+\.\d+\.\d+$/) }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'runtime.resolve': {
+		// Latest release that satisfies a semver range (from nodejs.org/dist/index.json; cached 1 h).
+		params: z.object({ range: z.string().max(64) }).strict(),
+		result: z.object({ version: z.string().nullable(), lts: z.string().nullable() })
+	}
 } as const;
 
 export type OpName = keyof typeof ops;

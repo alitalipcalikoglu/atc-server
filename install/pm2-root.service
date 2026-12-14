@@ -1,0 +1,21 @@
+[Unit]
+Description=PM2 process manager for ATC Server hosted apps
+Documentation=https://pm2.keymetrics.io/
+After=network.target
+
+[Service]
+Type=forking
+User=root
+LimitNOFILE=infinity
+LimitNPROC=infinity
+LimitCORE=infinity
+Environment=PATH=/opt/atc-server/runtime/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=PM2_HOME=/root/.pm2
+PIDFile=/root/.pm2/pm2.pid
+Restart=on-failure
+ExecStart=/opt/atc-server/runtime/node/bin/node /opt/atc-server/current/node_modules/pm2/bin/pm2 resurrect
+ExecReload=/opt/atc-server/runtime/node/bin/node /opt/atc-server/current/node_modules/pm2/bin/pm2 reload all
+ExecStop=/opt/atc-server/runtime/node/bin/node /opt/atc-server/current/node_modules/pm2/bin/pm2 kill
+
+[Install]
+WantedBy=multi-user.target

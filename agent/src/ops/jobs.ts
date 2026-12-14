@@ -1,0 +1,178 @@
+// Ordered command steps run as a unix user with a clean environment; one lock per working directory so
+// two deploys of the same checkout never overlap. Output streams line by line to the caller.
+import { spawn } from 'node:child_process';
+import { defineOp, type OpContext } from './registry.ts';
+import { resolveGroup, resolveUser } from './fs.ts';
+import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+
+type Running = { controller: AbortController; startedAt: number };
+const locks = new Map<string, Running>();
+
+export function lockHeld(key: string): boolean {
+	return locks.has(key);
+}
+
+type Step = {
+	name: string;
+	cmd: string;
+	args: string[];
+	cwd?: string;
+	timeoutMs: number;
+	okCodes: number[];
+};
+type StepResult = {
+	name: string;
+	code: number | null;
+	ms: number;
+	status: 'ok' | 'failed' | 'skipped' | 'timeout';
+};
+
+export function baseEnv(user: string, home: string, extraPath: string[]): Record<string, string> {
+	return {
+		PATH: [...extraPath, '/usr/local/bin', '/usr/bin', '/bin'].join(':'),
+		HOME: home,
+		USER: user,
+		LOGNAME: user,
+		SHELL: '/bin/bash',
+		LANG: 'C.UTF-8',
+		LC_ALL: 'C.UTF-8',
+		TERM: 'dumb',
+		CI: 'true',
+		NODE_ENV: 'production',
+		NPM_CONFIG_FUND: 'false',
+		NPM_CONFIG_AUDIT: 'false',
+		NPM_CONFIG_UPDATE_NOTIFIER: 'false',
+		GIT_TERMINAL_PROMPT: '0'
+	};
+}
+
+function runStep(
+	step: Step,
+	opts: {
+		uid: number;
+		gid: number;
+		cwd: string;
+		env: Record<string, string>;
+		signal: AbortSignal;
+		onLine: (stream: 'out' | 'err', line: string) => void;
+	}
+): Promise<StepResult> {
+	return new Promise((resolve) => {
+		const started = Date.now();
+		let status: StepResult['status'] = 'ok';
+		let child: ReturnType<typeof spawn>;
+		try {
+			child = spawn(step.cmd, step.args, {
+				cwd: step.cwd ?? opts.cwd,
+				env: opts.env,
+				uid: opts.uid,
+				gid: opts.gid,
+				stdio: ['ignore', 'pipe', 'pipe'],
+				detached: true
+			});
+		} catch (e) {
+			opts.onLine('err', `spawn failed: ${(e as Error).message}`);
+			return resolve({ name: step.name, code: null, ms: Date.now() - started, status: 'failed' });
+		}
+		const killGroup = (sig: NodeJS.Signals) => {
+			if (child.pid) {
+				try {
+					process.kill(-child.pid, sig);
+				} catch {
+					/* gone */
+				}
+			}
+		};
+		const timer = setTimeout(() => {
+			status = 'timeout';
+			killGroup('SIGTERM');
+			setTimeout(() => killGroup('SIGKILL'), 5000).unref();
+		}, step.timeoutMs);
+		const onAbort = () => {
+			status = 'failed';
+			opts.onLine('err', 'cancelled');
+			killGroup('SIGTERM');
+			setTimeout(() => killGroup('SIGKILL'), 3000).unref();
+		};
+		opts.signal.addEventListener('abort', onAbort, { once: true });
+		const pipe = (stream: NodeJS.ReadableStream | null, which: 'out' | 'err') => {
+			if (!stream) return;
+			let buf = '';
+			stream.setEncoding('utf8');
+			stream.on('data', (c: string) => {
+				buf += c;
+				let nl: number;
+				while ((nl = buf.indexOf('\n')) >= 0) {
+					opts.onLine(which, buf.slice(0, nl).replace(/\r$/, ''));
+					buf = buf.slice(nl + 1);
+				}
+				if (buf.length > 64 * 1024) {
+					opts.onLine(which, buf);
+					buf = '';
+				}
+			});
+			stream.on('end', () => buf && opts.onLine(which, buf));
+		};
+		pipe(child.stdout, 'out');
+		pipe(child.stderr, 'err');
+		child.on('error', (e) => {
+			opts.onLine('err', `${step.cmd}: ${e.message}`);
+			status = 'failed';
+		});
+		child.on('close', (code) => {
+			clearTimeout(timer);
+			opts.signal.removeEventListener('abort', onAbort);
+			if (status === 'ok' && !step.okCodes.includes(code ?? -1)) status = 'failed';
+			resolve({ name: step.name, code, ms: Date.now() - started, status });
+		});
+	});
+}
+
+defineOp('job.runSteps', async (p, ctx: OpContext) => {
+	if (locks.has(p.lockKey))
+		throw new AgentError('conflict', `a job is already running for ${p.lockKey}`);
+	const uid = await resolveUser(p.user);
+	const gid = await resolveGroup(p.user);
+	const controller = new AbortController();
+	locks.set(p.lockKey, { controller, startedAt: Date.now() });
+	ctx.signal.addEventListener('abort', () => controller.abort(), { once: true });
+	const env = { ...baseEnv(p.user, p.cwd, p.path), ...p.env };
+	const results: StepResult[] = [];
+	let ok = true;
+	try {
+		for (const step of p.steps) {
+			if (!ok && p.stopOnError) {
+				results.push({ name: step.name, code: null, ms: 0, status: 'skipped' });
+				ctx.emit('progress', { step: step.name, status: 'skipped' });
+				continue;
+			}
+			ctx.emit('progress', { step: step.name, status: 'running' });
+			ctx.emit('log', {
+				step: step.name,
+				stream: 'sys',
+				line: `$ ${[step.cmd, ...step.args].join(' ')}`
+			});
+			const r = await runStep(step, {
+				uid,
+				gid,
+				cwd: p.cwd,
+				env,
+				signal: controller.signal,
+				onLine: (stream, line) => ctx.emit('log', { step: step.name, stream, line })
+			});
+			results.push(r);
+			ctx.emit('progress', { step: step.name, status: r.status, code: r.code, ms: r.ms });
+			if (r.status !== 'ok') ok = false;
+			if (controller.signal.aborted) break;
+		}
+	} finally {
+		locks.delete(p.lockKey);
+	}
+	return { ok, steps: results };
+});
+
+defineOp('job.cancel', ({ lockKey }) => {
+	const r = locks.get(lockKey);
+	if (r) r.controller.abort();
+	return Promise.resolve({ ok: true as const, cancelled: !!r });
+});

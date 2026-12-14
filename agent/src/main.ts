@@ -7,6 +7,10 @@ import './ops/services.ts';
 import './ops/terminal.ts';
 import './ops/fs.ts';
 import './ops/caddy.ts';
+import './ops/pm2.ts';
+import './ops/jobs.ts';
+import './ops/users.ts';
+import './ops/runtime.ts';
 
 const socketPath = process.env.AGENT_SOCKET ?? '/run/atc-server/agent.sock';
 const gidRaw = process.env.AGENT_SOCKET_GID;

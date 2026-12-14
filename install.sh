@@ -102,6 +102,8 @@ ls -1dt "$APP_DIR"/releases/*/ 2>/dev/null | tail -n +4 | xargs -r rm -rf
 log "systemd birimleri"
 install -m 0644 "$release/install/atc-agent.service" /etc/systemd/system/atc-agent.service
 install -m 0644 "$release/install/atc-panel.service" /etc/systemd/system/atc-panel.service
+install -m 0644 "$release/install/pm2-root.service" /etc/systemd/system/pm2-root.service
+install -d -m 0755 "$APP_DIR/runtimes" /srv/apps /srv/sites
 install -d /etc/systemd/system/caddy.service.d
 install -m 0644 "$release/install/caddy-override.conf" /etc/systemd/system/caddy.service.d/atc.conf
 systemctl daemon-reload
@@ -111,6 +113,7 @@ log "Yapılandırma"
 
 log "Servisler"
 systemctl enable --now atc-agent atc-panel >/dev/null
+systemctl enable --now pm2-root >/dev/null 2>&1 || systemctl restart pm2-root || true
 systemctl restart atc-agent atc-panel
 systemctl enable caddy >/dev/null 2>&1 || true
 systemctl restart caddy

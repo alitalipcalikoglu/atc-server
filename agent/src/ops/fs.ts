@@ -44,6 +44,10 @@ async function ids() {
 	};
 	return idCache;
 }
+/** Drop the users/groups cache (after useradd/userdel). */
+export function invalidateIds() {
+	idCache = null;
+}
 export async function resolveUser(name: string): Promise<number> {
 	const { users } = await ids();
 	if (/^\d+$/.test(name)) return Number(name);

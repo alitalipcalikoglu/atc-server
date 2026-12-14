@@ -1,0 +1,331 @@
+// pm2 through its programmatic API. The daemon belongs to pm2-root.service; the agent never starts one
+// (pm2.connect would otherwise spawn a daemon inside the agent's cgroup). Every call has a timeout.
+import { readFile } from 'node:fs/promises';
+import { defineOp, type OpContext } from './registry.ts';
+import { exec } from '../exec.ts';
+import { resolveGroup, resolveUser } from './fs.ts';
+import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import type { Pm2Process } from '../../../src/lib/shared/agent/ops.ts';
+import { log } from '../log.ts';
+
+export const PM2_UNIT = 'pm2-root.service';
+export const PM2_HOME = process.env.PM2_HOME ?? '/root/.pm2';
+
+// pm2's types omit uid/gid; declare the subset we use.
+type StartOptions = Record<string, unknown>;
+type Pm2Env = Record<string, unknown> & {
+	status?: string;
+	pm_uptime?: number;
+	restart_time?: number;
+	unstable_restarts?: number;
+	pm_cwd?: string;
+	pm_exec_path?: string;
+	exec_mode?: string;
+	instances?: number;
+	uid?: string | number;
+	username?: string;
+	exec_interpreter?: string;
+	pm_out_log_path?: string;
+	pm_err_log_path?: string;
+	version?: string;
+};
+type Description = {
+	name: string;
+	pm_id: number;
+	pid?: number;
+	monit?: { memory?: number; cpu?: number };
+	pm2_env?: Pm2Env;
+};
+type Bus = { on: (ev: string, cb: (packet: unknown) => void) => void; close: () => void };
+type Api = {
+	connect: (noDaemon: boolean, cb: (err: Error | null) => void) => void;
+	disconnect: () => void;
+	list: (cb: (err: Error | null, list: Description[]) => void) => void;
+	describe: (name: string, cb: (err: Error | null, list: Description[]) => void) => void;
+	start: (opts: StartOptions, cb: (err: Error | null, procs: Description[]) => void) => void;
+	stop: (name: string, cb: (err: Error | null) => void) => void;
+	restart: (name: string, opts: { updateEnv: boolean }, cb: (err: Error | null) => void) => void;
+	reload: (name: string, opts: { updateEnv: boolean }, cb: (err: Error | null) => void) => void;
+	delete: (name: string, cb: (err: Error | null) => void) => void;
+	dump: (force: boolean, cb: (err: Error | null) => void) => void;
+	flush: (name: string, cb: (err: Error | null) => void) => void;
+	launchBus: (cb: (err: Error | null, bus: Bus) => void) => void;
+};
+
+import { createRequire as mkRequire } from 'node:module';
+const agentRequire = mkRequire(import.meta.url);
+let api: Api | null = null;
+function load(): Api {
+	if (!api) {
+		process.env.PM2_HOME = PM2_HOME;
+		api = agentRequire('pm2') as Api;
+	}
+	return api;
+}
+
+const asError = (e: unknown): Error =>
+	e instanceof Error
+		? e
+		: new Error(Array.isArray(e) ? String((e[0] as Error)?.message ?? e[0]) : String(e));
+
+function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+	return new Promise((resolve, reject) => {
+		const t = setTimeout(() => reject(new AgentError('timeout', `pm2 ${what} timed out`)), ms);
+		p.then(
+			(v) => {
+				clearTimeout(t);
+				resolve(v);
+			},
+			(e: unknown) => {
+				clearTimeout(t);
+				reject(asError(e));
+			}
+		);
+	});
+}
+const cb1 = (fn: (cb: (err: Error | null) => void) => void) =>
+	new Promise<void>((res, rej) => fn((e) => (e ? rej(e) : res())));
+const cb2 = <T>(fn: (cb: (err: Error | null, v: T) => void) => void) =>
+	new Promise<T>((res, rej) => fn((e, v) => (e ? rej(e) : res(v))));
+
+async function unitActive(): Promise<boolean> {
+	const r = await exec('systemctl', ['is-active', PM2_UNIT], { okCodes: [0, 3] });
+	return r.stdout.trim() === 'active';
+}
+
+let connected = false;
+async function connect(): Promise<Api> {
+	const a = load();
+	if (connected) return a;
+	if (!(await unitActive())) throw new AgentError('conflict', `${PM2_UNIT} is not running`);
+	// connect(true) = no-daemon mode is NOT what we want; connect(false) with a daemon already up only attaches.
+	await withTimeout(
+		cb1((cb) => a.connect(false, cb)),
+		10_000,
+		'connect'
+	);
+	connected = true;
+	return a;
+}
+export function resetConnection() {
+	if (connected) {
+		try {
+			api?.disconnect();
+		} catch {
+			/* ignore */
+		}
+	}
+	connected = false;
+}
+
+const toError = (e: unknown): AgentError => {
+	if (e instanceof AgentError) return e;
+	const msg =
+		e instanceof Error
+			? e.message
+			: Array.isArray(e)
+				? String((e[0] as Error)?.message ?? e[0])
+				: String(e);
+	if (/not found|doesn't exist|does not exist/i.test(msg)) return new AgentError('not_found', msg);
+	return new AgentError('exec_failed', `pm2: ${msg}`);
+};
+
+export function toProcess(d: Description): Pm2Process {
+	const env = d.pm2_env ?? {};
+	return {
+		name: d.name,
+		pmId: d.pm_id,
+		pid: d.pid && d.pid > 0 ? d.pid : null,
+		status: env.status ?? 'unknown',
+		restarts: env.restart_time ?? 0,
+		unstableRestarts: env.unstable_restarts ?? 0,
+		uptimeMs:
+			env.status === 'online' && env.pm_uptime ? Math.max(0, Date.now() - env.pm_uptime) : null,
+		cpuPct: d.monit?.cpu ?? 0,
+		memoryBytes: d.monit?.memory ?? 0,
+		execMode: (env.exec_mode ?? 'fork_mode').replace('_mode', ''),
+		instances: typeof env.instances === 'number' ? env.instances : 1,
+		cwd: env.pm_cwd ?? null,
+		script: env.pm_exec_path ?? null,
+		user: env.uid !== undefined ? String(env.uid) : (env.username ?? null),
+		interpreter: env.exec_interpreter ?? null,
+		outLog: env.pm_out_log_path ?? null,
+		errLog: env.pm_err_log_path ?? null,
+		version: env.version ?? null
+	};
+}
+
+async function call<T>(what: string, fn: (a: Api) => Promise<T>, ms = 30_000): Promise<T> {
+	const a = await connect();
+	try {
+		return await withTimeout(fn(a), ms, what);
+	} catch (e) {
+		if (e instanceof AgentError && e.code === 'timeout') resetConnection();
+		throw toError(e);
+	}
+}
+
+defineOp('pm2.status', async () => {
+	const active = await unitActive();
+	let version: string | null = null;
+	try {
+		version = (
+			JSON.parse(await readFile(agentRequire.resolve('pm2/package.json'), 'utf8')) as {
+				version: string;
+			}
+		).version;
+	} catch {
+		/* ignore */
+	}
+	let daemon = false;
+	if (active) {
+		try {
+			await call('list', (a) => cb2<Description[]>((cb) => a.list(cb)), 5000);
+			daemon = true;
+		} catch {
+			daemon = false;
+		}
+	}
+	return { daemon, version, unitActive: active };
+});
+
+defineOp('pm2.list', async () => ({
+	processes: (await call('list', (a) => cb2<Description[]>((cb) => a.list(cb)))).map(toProcess)
+}));
+defineOp('pm2.describe', async ({ name }) => ({
+	processes: (await call('describe', (a) => cb2<Description[]>((cb) => a.describe(name, cb)))).map(
+		toProcess
+	)
+}));
+
+defineOp('pm2.start', async (p) => {
+	await resolveUser(p.user); // fail early with not_found
+	const gid = await resolveGroup(p.user).catch(() => undefined);
+	const opts: StartOptions = {
+		name: p.name,
+		script: p.script,
+		cwd: p.cwd,
+		args: p.args,
+		node_args: p.nodeArgs,
+		interpreter: p.interpreter ?? 'node',
+		exec_mode: p.execMode,
+		instances: p.execMode === 'cluster' ? p.instances : 1,
+		// The daemon's own environment is merged first; set the identity vars explicitly so they are not root's.
+		env: {
+			HOME: p.cwd,
+			USER: p.user,
+			LOGNAME: p.user,
+			PATH: '/usr/local/bin:/usr/bin:/bin',
+			...p.env
+		},
+		filter_env: true,
+		uid: p.user,
+		...(gid !== undefined ? { gid } : {}),
+		out_file: `${p.logDir}/out.log`,
+		error_file: `${p.logDir}/err.log`,
+		merge_logs: true,
+		kill_timeout: p.killTimeoutMs,
+		autorestart: true,
+		...(p.maxMemoryRestart ? { max_memory_restart: p.maxMemoryRestart } : {})
+	};
+	if (p.replace) {
+		const existing = await call('describe', (a) =>
+			cb2<Description[]>((cb) => a.describe(p.name, cb))
+		);
+		if (existing.length) await call('delete', (a) => cb1((cb) => a.delete(p.name, cb)));
+	}
+	// `start` resolves with the raw child process, not a description: re-describe for the normalized shape.
+	await call('start', (a) => cb2<Description[]>((cb) => a.start(opts, cb)), 60_000);
+	const procs = await call('describe', (a) => cb2<Description[]>((cb) => a.describe(p.name, cb)));
+	await call('dump', (a) => cb1((cb) => a.dump(true, cb)));
+	log.info({ name: p.name, user: p.user }, 'pm2 app started');
+	return { ok: true as const, processes: procs.map(toProcess) };
+});
+
+defineOp('pm2.action', async ({ name, action }) => {
+	await call(
+		action,
+		(a) => {
+			if (action === 'stop') return cb1((cb) => a.stop(name, cb));
+			if (action === 'restart') return cb1((cb) => a.restart(name, { updateEnv: true }, cb));
+			if (action === 'reload') return cb1((cb) => a.reload(name, { updateEnv: true }, cb));
+			return cb1((cb) => a.delete(name, cb));
+		},
+		120_000
+	);
+	await call('dump', (a) => cb1((cb) => a.dump(true, cb)));
+	const procs =
+		action === 'delete'
+			? []
+			: await call('describe', (a) => cb2<Description[]>((cb) => a.describe(name, cb)));
+	return { ok: true as const, processes: procs.map(toProcess) };
+});
+
+defineOp('pm2.save', async () => {
+	await call('dump', (a) => cb1((cb) => a.dump(true, cb)));
+	return { ok: true as const };
+});
+defineOp('pm2.flush', async ({ name }) => {
+	await call('flush', (a) => cb1((cb) => a.flush(name, cb)));
+	return { ok: true as const };
+});
+
+export async function tailLines(file: string | null, lines: number): Promise<string[]> {
+	if (!file) return [];
+	const r = await exec('tail', ['-n', String(lines), '--', file], {
+		okCodes: [0, 1],
+		maxOutputBytes: 16 * 1024 * 1024
+	}).catch(() => null);
+	return r ? r.stdout.split('\n').filter((l) => l.length > 0) : [];
+}
+
+defineOp('pm2.logs', async ({ name, lines }) => {
+	const [d] = (await call('describe', (a) => cb2<Description[]>((cb) => a.describe(name, cb)))).map(
+		toProcess
+	);
+	if (!d) throw new AgentError('not_found', `pm2 process ${name} not found`);
+	const [out, err] = await Promise.all([tailLines(d.outLog, lines), tailLines(d.errLog, lines)]);
+	return { out, err };
+});
+
+defineOp('pm2.follow', async ({ name }, ctx: OpContext) => {
+	const a = await connect();
+	const bus = await withTimeout(
+		cb2<Bus>((cb) => a.launchBus(cb)),
+		10_000,
+		'launchBus'
+	);
+	return new Promise((resolve) => {
+		const emit = (stream: 'out' | 'err' | 'event', line: string) =>
+			ctx.emit('log', { stream, line, at: new Date().toISOString() });
+		const forName = (packet: unknown) =>
+			(packet as { process?: { name?: string } })?.process?.name === name;
+		bus.on(
+			'log:out',
+			(p) => forName(p) && emit('out', String((p as { data: string }).data).replace(/\n$/, ''))
+		);
+		bus.on(
+			'log:err',
+			(p) => forName(p) && emit('err', String((p as { data: string }).data).replace(/\n$/, ''))
+		);
+		bus.on(
+			'process:event',
+			(p) =>
+				forName(p) &&
+				emit(
+					'event',
+					`${(p as { event: string }).event}${(p as { manually?: boolean }).manually ? ' (manual)' : ''}`
+				)
+		);
+		const stop = () => {
+			try {
+				bus.close();
+			} catch {
+				/* ignore */
+			}
+			resolve({ ended: true as const });
+		};
+		bus.on('pm2:kill', stop);
+		ctx.signal.addEventListener('abort', stop, { once: true });
+	});
+});
