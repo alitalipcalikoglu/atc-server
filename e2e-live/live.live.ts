@@ -244,6 +244,57 @@ test('live: wizard or sign-in, sudo, root terminal, services and server pages', 
 		await deleteDatabase(page, id);
 	}
 
+	// Backups (desktop only): a real restic repository on the local disk, one backup, one snapshot.
+	if (test.info().project.name === 'desktop') {
+		await page.goto('/backups');
+		const installRestic = page.getByRole('button', { name: "restic'i kur…" });
+		if (await installRestic.count()) {
+			await installRestic.click();
+			await page
+				.getByRole('dialog')
+				.getByRole('button', { name: "restic'i kur", exact: true })
+				.click();
+			const job = page.getByTestId('job-dialog');
+			await expect(job).toContainText('Tamamlandı', { timeout: 300_000 });
+			await job.getByRole('button', { name: 'Kapat' }).click();
+		}
+		await page.goto('/backups?tab=repository');
+		const removeRepo = page.getByRole('button', { name: 'Depo bağlantısını kaldır…' });
+		if (await removeRepo.count()) {
+			await removeRepo.click();
+			await page
+				.getByRole('alertdialog')
+				.getByRole('button', { name: 'Bağlantıyı kaldır' })
+				.click();
+			await expect(page.getByText('Depo bağlantısı kaldırıldı')).toBeVisible();
+		}
+		await page.getByRole('button', { name: 'Depo bağla…' }).click();
+		const dialog = page.getByRole('dialog');
+		await dialog.getByLabel('Dizin', { exact: true }).fill('/srv/backups/atc-live-smoke');
+		await dialog.getByLabel('Depo parolası', { exact: true }).fill('live-smoke-password-1');
+		await dialog.getByRole('button', { name: 'Bağlan' }).click();
+		await expect(dialog).toBeHidden({ timeout: 60_000 });
+		await shot(page, 'backups-repository');
+		await page.goto('/backups');
+		await page.getByRole('button', { name: 'Şimdi yedekle…' }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Yedeklemeyi başlat' }).click();
+		const job = page.getByTestId('job-dialog');
+		await expect(job).toContainText('Tamamlandı', { timeout: 300_000 });
+		await shot(page, 'backups-run');
+		await job.getByRole('button', { name: 'Kapat' }).click();
+		await expect(page.locator('[data-testid="run-row"][data-kind="files"]')).toHaveAttribute(
+			'data-status',
+			'ok'
+		);
+		await page.goto('/backups?tab=snapshots');
+		await expect(page.getByText('Dosyalar', { exact: true }).first()).toBeVisible();
+		await shot(page, 'backups-snapshots');
+		await page.goto('/backups?tab=repository');
+		await page.getByRole('button', { name: 'Depo bağlantısını kaldır…' }).click();
+		await page.getByRole('alertdialog').getByRole('button', { name: 'Bağlantıyı kaldır' }).click();
+		await expect(page.getByText('Depo bağlantısı kaldırıldı')).toBeVisible();
+	}
+
 	// Security: read the real ufw / sshd / users state; install fail2ban for real once (desktop only).
 	await page.goto('/security');
 	await expect(page.locator('h1')).toHaveText('Güvenlik');

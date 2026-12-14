@@ -15,8 +15,8 @@
 | 8 | Docker | tamam (2026-12-14) |
 | 9 | Veritabanları | tamam (2026-12-14) |
 | 10 | Güvenlik duvarı ve erişim | tamam (2026-12-14) |
-| 11 | Yedekler | sırada (servis katmanı hazır, UI ajanı Sonnet çalışıyor) |
-| 12 | Bildirimler | çekirdek + kanallar + PWA/push altyapısı hazır, UI bekliyor |
+| 11 | Yedekler | tamam (2026-12-14) |
+| 12 | Bildirimler | sırada (çekirdek hazır, UI ajanı Sonnet çalışıyor) |
 | 13 | Kendini güncelleme + sürüm | update.sh + ajan op'ları + panel modülü hazır, UI ve sürüm bekliyor |
 
 ## Karar kaydı
@@ -68,3 +68,4 @@
 - 2026-12-14 — Faz 13 temel: `install/update.sh` (transient systemd birimi; yedek → indir/sha256 → install.sh ile staging build + takas → sağlık doğrulaması → başarısızlıkta önceki sürüme geri dönüş; `--switch` ile eski sürüme dön), ajan `panel.update.start|status`, `panel.releases`; panel `updates.ts` (GitHub releases API `safeFetch`, şifreli token `update_source`, sürüm karşılaştırma, `update_state`). UI ve v1.0.0 sürümü bekliyor.
 - 2026-12-14 — Faz 10 tamam (UI ajanı Sonnet): `/security` sekmeleri genel bakış (bulgular + durum ızgarası), güvenlik duvarı (ufw aç/kapat onaylı, kural ekle/sil, SSH portu otomatik izin), SSH (port/root girişi formu, parola girişi anahtarsız sudo kullanıcısı yokken reddedilir), kullanıcılar (parola, sudo ver/kaldır kilitlenme korumalı, SSH anahtarları), fail2ban (kurulum işi, ayarlar, yasakla/kaldır). Panel ana sayfası tek amber uyarı "N güvenlik uyarısı". Yeni ortak bileşenler `SelectField`, `WarnAlert`. Demo VM'de Docker 29.10.2 ve restic 0.20.0 ajan üzerinden kuruldu; canlı smoke gerçek PostgreSQL oluşturur/yedekler/siler.
 - 2026-12-14 — Faz 13 kurulum yolu doğrulandı: `install.sh --release <etiket|latest> [--repo] [--token-file]` GitHub Releases API'sinden `atc-server-<sürüm>.tar.gz` varlığını (özel depo için Bearer token) indirir, `.sha256` varlığıyla doğrular; demo VM'de geçici `v0.1.0-test` ön sürümüyle uçtan uca denendi (sağlık OK), sonra silindi. `scripts/release.sh [--publish]` arşiv + sha256 üretir, etiketi iter ve `gh release create` çalıştırır (notlar CHANGELOG bölümünden). Canlı smoke artık fail2ban'ı gerçekten kurar; bulunan iki hata düzeltildi (sshd `without-password` normalizasyonu, fail2ban soket bekleme).
+- 2026-12-14 — Faz 11 tamam (UI ajanı Sonnet): `/backups` genel bakış (son/sonraki çalıştırma, depo boyutu, çalıştırmalar + günlük penceresi), anlık görüntüler (etiket filtresi, ayrı klasöre geri yükleme, DB dökümü çekme), plan (zamanlama ve kaynak anahtarları anında uygulanır; cron ön ayarları, saklama kuralı özeti, çözümlenen seçim), depo (yerel/SFTP/S3 bağlama penceresi, parola üret/kopyala + kayıp uyarısı, bağlantıyı kaldır). Ana sayfa amber uyarısı son yedek başarısız / 48 saattir yedek yok durumlarını da sayar. Yeni bileşen `TextareaField`. Canlı smoke gerçek restic deposu açar, yedek alır ve kaldırır.
