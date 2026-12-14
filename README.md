@@ -58,3 +58,7 @@ npx playwright test  # uçtan uca testler
 ```
 
 Değişiklikler için `CHANGELOG.md`, plan ve kararlar için `plan.md` ve `project_state.md` dosyalarına bakın.
+
+## Lisans
+
+MIT. Ayrıntı için `LICENSE` dosyasına bakın.
