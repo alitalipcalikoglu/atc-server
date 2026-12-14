@@ -17,7 +17,7 @@
 | 10 | Güvenlik duvarı ve erişim | tamam (2026-12-14) |
 | 11 | Yedekler | tamam (2026-12-14) |
 | 12 | Bildirimler | tamam (2026-12-14) |
-| 13 | Kendini güncelleme + sürüm | sırada (çalıştırıcı doğrulandı, UI ajanı Sonnet çalışıyor; CHANGELOG ve v1.0.0 bekliyor) |
+| 13 | Kendini güncelleme + sürüm | tamam (2026-12-14, v1.0.0) |
 
 ## Karar kaydı
 
@@ -71,3 +71,5 @@
 - 2026-12-14 — Faz 11 tamam (UI ajanı Sonnet): `/backups` genel bakış (son/sonraki çalıştırma, depo boyutu, çalıştırmalar + günlük penceresi), anlık görüntüler (etiket filtresi, ayrı klasöre geri yükleme, DB dökümü çekme), plan (zamanlama ve kaynak anahtarları anında uygulanır; cron ön ayarları, saklama kuralı özeti, çözümlenen seçim), depo (yerel/SFTP/S3 bağlama penceresi, parola üret/kopyala + kayıp uyarısı, bağlantıyı kaldır). Ana sayfa amber uyarısı son yedek başarısız / 48 saattir yedek yok durumlarını da sayar. Yeni bileşen `TextareaField`. Canlı smoke gerçek restic deposu açar, yedek alır ve kaldırır.
 - 2026-12-14 — Faz 13 kendini güncelleme demo VM'de doğrulandı: ajan `panel.update.start {kind:'dir'}` → `install/update.sh` transient systemd birimi → derleme → servis yeniden başlatma → sağlık doğrulaması (`status: done, phase: verify`, yeni release `current`); `{kind:'release'}` ile önceki sürüme geri dönüş de doğrulandı. `npm audit --omit=dev`: 0 açık. Kalan: Ayarlar → Güncellemeler UI (GitHub'dan denetle, iş durumu sayfası, sürüm listesi + geri dön, kaynak/token), CHANGELOG, v1.0.0 etiketi ve GitHub release.
 - 2026-12-14 — Faz 12 tamam (UI ajanı Sonnet): `/notifications` kanallar (ekle/düzenle penceresi tür bazlı alanlar, gizli alanlar yazma-only `SecretField`, etkin anahtarı, teslim durumu + yeniden dene, test gönder, sil), kurallar (eşikler + bildirim türleri anında uygulanır), olaylar (açık uyarılar çözüldü işaretle, son 50 olay, önem süzgeci, test bildirimi penceresi), tarayıcı (web push aç/kapat, abonelik listesi). Ana sayfa amber uyarısına "N açık uyarı" satırı. E2E fixture'ları artık her gezinmede hidrasyonu bekler (kök layout `data-hydrated`); tam koşudaki iki tekil "yazılan değer ezildi" hatası böylece kapandı. Canlı smoke gerçek ntfy.sh yayını yapar ve geri okur.
+- 2026-12-14 — Faz 13 tamam (UI ajanı Sonnet): Ayarlar → Güncellemeler sekmesi (sürüm durumu + GitHub denetimi, "Güncellemeyi başlat…" onayı, panel yeniden başlarken de süren ilerleme penceresi `/api/updates/[id]`, kurulu sürümler + "Bu sürüme dön…", kaynak deposu/erişim anahtarı/ön sürüm/günlük denetim). Günlük denetim 04:23 (`startUpdateChecks`), yeni sürümde `update.available` bildirimi, ana sayfa uyarısında "Yeni sürüm vX hazır". Tam regresyon: check 0, lint temiz, vitest 363, Playwright 241 geçti.
+- 2026-12-14 — **v1.0.0 yayınlandı:** `CHANGELOG.md`, `package.json` 1.0.0, etiket `v1.0.0`, GitHub release `atc-server-1.0.0.tar.gz` + `.sha256` (`scripts/release.sh --publish`). Demo sunucu `install.sh` (latest) ile GitHub release'inden kuruldu.
