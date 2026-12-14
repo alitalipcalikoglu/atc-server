@@ -12,7 +12,10 @@ import { expect, ownTest } from './fixtures';
 // These tests change the shared administrator (password, username, recovery codes), so they run
 // once, in order, on the desktop project only.
 ownTest.describe.configure({ mode: 'serial' });
-ownTest.skip(({ isMobile }) => !!isMobile, 'mutates the shared administrator');
+ownTest.skip(
+	({}, testInfo) => testInfo.project.name !== 'desktop',
+	'mutates the shared administrator'
+);
 
 const NOTICE = 'Bu işlem için yeniden doğrulama gerekir';
 
