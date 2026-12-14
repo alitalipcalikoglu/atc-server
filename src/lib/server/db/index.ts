@@ -1,10 +1,54 @@
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import Database from 'better-sqlite3';
-import * as schema from './schema';
-import { DATABASE_URL } from '$app/env/private';
+import * as schema from './schema.js';
+import { config } from '../config.js';
+import { log } from '../log.js';
 
-if (!DATABASE_URL) throw new Error('DATABASE_URL is not set');
+export type Db = ReturnType<typeof createDb>;
 
-const client = new Database(DATABASE_URL);
+/** Open a database with WAL and foreign keys enabled. `:memory:` is supported for tests. */
+export function createDb(url: string) {
+	if (url !== ':memory:') mkdirSync(dirname(url), { recursive: true });
+	const client = new Database(url);
+	client.pragma('journal_mode = WAL');
+	client.pragma('foreign_keys = ON');
+	return drizzle(client, { schema });
+}
 
-export const db = drizzle(client, { schema });
+export const MIGRATIONS_FOLDER = './drizzle';
+
+export function runMigrations(target: Db, folder = MIGRATIONS_FOLDER): void {
+	migrate(target, { migrationsFolder: folder });
+}
+
+let instance: Db | undefined;
+/** Lazily opened so that importing server modules (build analysis, tests) never touches the disk. */
+export function getDb(): Db {
+	instance ??= createDb(config.DATABASE_URL);
+	return instance;
+}
+
+let migrated = false;
+/** Idempotent: migrates once per process and logs once. */
+export function migrateOnBoot(): void {
+	if (migrated) return;
+	runMigrations(getDb());
+	migrated = true;
+	log.info({ database: config.DATABASE_URL }, 'database migrated');
+}
+
+export function isMigrated(): boolean {
+	return migrated;
+}
+
+export function dbHealthy(): boolean {
+	try {
+		getDb().$client.prepare('select 1').get();
+		return true;
+	} catch {
+		return false;
+	}
+}

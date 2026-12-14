@@ -1,0 +1,364 @@
+// UI rule lint for .svelte (and .ts/.js for confirm-native) under src/.
+// Zero dependencies. Usage: node scripts/dup-check.mjs [rootDir]
+// Exit 1 and one line per finding: path:line: rule: message
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+// Third-party shadcn-svelte components and generated paraglide output are exempt.
+const EXEMPT = /(^|\/)src\/lib\/(components\/ui|paraglide)\//;
+
+const norm = (p) => p.split(sep).join('/').replace(/\\/g, '/');
+const isExempt = (p) => EXEMPT.test(norm(p));
+const isComment = (t) => /^(\/\/|\/\*|\*|<!--)/.test(t);
+
+function allowed(lines, i, rule) {
+	const re = new RegExp(`dup-check:\\s*allow\\s+${rule}(?![\\w-])`);
+	return re.test(lines[i]) || (i > 0 && re.test(lines[i - 1]));
+}
+
+// Opening tag text starting at `start`, up to its '>' outside braces.
+function tagAt(s, start) {
+	let depth = 0;
+	let quote = null;
+	for (let k = start; k < s.length; k++) {
+		const c = s[k];
+		if (quote) {
+			if (c === quote) quote = null;
+			continue;
+		}
+		if (c === '"' || c === "'") quote = c;
+		else if (c === '{') depth++;
+		else if (c === '}') depth--;
+		else if (c === '>' && depth <= 0) return s.slice(start, k + 1);
+	}
+	return s.slice(start);
+}
+
+// Line ranges [start, end] (0-based, inclusive) of blocks opened by openRe and closed by closeRe.
+function blockRanges(lines, openRe, closeRe) {
+	const ranges = [];
+	for (let i = 0; i < lines.length; i++) {
+		if (!openRe.test(lines[i])) continue;
+		let end = i;
+		if (!/\/>\s*$/.test(lines[i])) {
+			while (end < lines.length - 1 && !closeRe.test(lines[end])) end++;
+		}
+		ranges.push([i, end]);
+		i = end;
+	}
+	return ranges;
+}
+
+// multi-primary: more than one variant="primary|default" <Button> inside one <form> or <PageHeader>.
+function checkPrimaryBlocks(lines, openRe, closeRe, container, add) {
+	for (const [s, e] of blockRanges(lines, openRe, closeRe)) {
+		const text = lines.slice(s, e + 1).join('\n');
+		let count = 0;
+		for (const m of text.matchAll(/<Button(?=[\s>/])/g)) {
+			if (!/\bvariant="(primary|default)"/.test(tagAt(text, m.index))) continue;
+			count++;
+			if (count === 2) {
+				const lineNo = s + 1 + (text.slice(0, m.index).match(/\n/g) || []).length;
+				add(
+					lineNo - 1,
+					'multi-primary',
+					`more than one primary Button in <${container}>; keep one variant="primary" per ${container}`
+				);
+			}
+		}
+	}
+}
+
+// lonely-form: a <form> whose only control is one Checkbox/Switch/Select, plus a submit Button.
+// Single-boolean settings must be Toggles that apply on change, not a form.
+function checkLonelyForms(lines, add) {
+	for (const [s, e] of blockRanges(lines, /<form(?=[\s>])/, /<\/form\s*>/)) {
+		const text = lines.slice(s, e + 1).join('\n');
+		const controls = [];
+		for (const m of text.matchAll(FORM_CONTROL)) {
+			if (m[1] === 'input' && /\btype="hidden"/.test(tagAt(text, m.index))) continue;
+			controls.push(m[1]);
+		}
+		if (controls.length !== 1 || !['Checkbox', 'Switch', 'Select'].includes(controls[0])) continue;
+		const hasSubmit = [...text.matchAll(/<Button(?=[\s>/])/g)].some(
+			(m) => !/\btype="button"/.test(tagAt(text, m.index))
+		);
+		if (hasSubmit) {
+			add(
+				s,
+				'lonely-form',
+				`form whose only control is a single ${controls[0]} with a submit Button; make it a Toggle that applies on change`
+			);
+		}
+	}
+}
+
+// Removes {...} expressions, including nested braces, so only literal text is left.
+function stripExprs(s) {
+	let prev;
+	do {
+		prev = s;
+		s = s.replace(/\{[^{}]*\}/g, '');
+	} while (s !== prev);
+	return s;
+}
+
+const RAW_TAG = /<(button|input|select|textarea|table)(?=[\s/>])/;
+const CONFIRM_CALL = /(?<![\w.$])(confirm|alert|prompt)\s*\(/;
+const TINY_TEXT = /(?<![\w-])text-\[(?:9|10|11)px\]/;
+const SMALL_CONTROL = /(?<![\w-])h-[67](?![\w.-])/;
+const HINT_TAG = /<Hint(?=[\s/>])/g;
+const HINT_BAD_LINE = /<(Button|button)(?=[\s>/])|<(h1|h2|th)(?=[\s/>])/;
+const LABEL_TAG = /<label(?=[\s>])/;
+const DARK_VARIANT = /dark:(?:bg|text|border)-/;
+const TEXT_WHITE = /(?<![\w-])text-white(?![\w-])/;
+const TAB_OR_CARD =
+	/<(Tabs\.Content|TabPanel)(?=[\s>])|<\/(?:Tabs\.Content|TabPanel)\s*>|<Card(?:\.Root)?(?=[\s/>])/g;
+const RECORD_LIST = /<ul(?=[\s>])/g;
+const CLASS_CONST = /\bconst\s+[\w$]+\s*(?::[^=]+)?=\s*(['"`])([^'"`]*)\1/;
+const CHECKBOX_LABEL = /<label(?=[\s>])/;
+const CHECKBOX_CONTROL = /<input(?=[\s/>])[^>]*\btype="checkbox"|<Checkbox(?=[\s/>])/;
+// Form controls that count toward lonely-form; the single-boolean kinds are Checkbox, Switch, Select.
+const FORM_CONTROL =
+	/<(Input|NumberInput|SecretInput|Textarea|Select|Checkbox|CheckboxGroup|Switch|Toggle|SegmentedControl|CopyField|input|select|textarea)(?=[\s/>])/g;
+const TW_WORDS = new Set([
+	'flex',
+	'grid',
+	'block',
+	'inline',
+	'hidden',
+	'rounded',
+	'border',
+	'shadow',
+	'truncate',
+	'italic',
+	'underline',
+	'relative',
+	'absolute',
+	'sticky',
+	'fixed',
+	'container',
+	'transition',
+	'uppercase',
+	'lowercase',
+	'capitalize'
+]);
+const isTwToken = (tok) => TW_WORDS.has(tok) || /^[a-z]+(?:-[a-z0-9.%[\]/]+)+$/.test(tok);
+
+// Returns findings for one file. `path` is the path relative to the project root.
+export function checkSource(path, text) {
+	const p = norm(path);
+	if (isExempt(p)) return [];
+	const isSvelte = p.endsWith('.svelte');
+	if (!isSvelte && !/\.(ts|js)$/.test(p)) return [];
+
+	const lines = text.split(/\r?\n/);
+	const out = [];
+	const add = (i, rule, message) => out.push({ path, line: i + 1, rule, message });
+
+	if (!isSvelte) {
+		lines.forEach((line, i) => {
+			if (!isComment(line.trim()) && CONFIRM_CALL.test(line)) {
+				add(i, 'confirm-native', 'native confirm/alert/prompt; use the themed confirmDialog');
+			}
+		});
+		return out;
+	}
+
+	let inBlock = false; // inside <script> or <style>
+	let hintTotal = 0;
+	let cards = 0;
+	let tabDepth = 0;
+	const isPage = p.endsWith('/+page.svelte') || p === '+page.svelte';
+
+	lines.forEach((line, i) => {
+		const t = line.trim();
+		const opensBlock = /<(script|style)\b/.test(line);
+		const closesBlock = /<\/(script|style)>/.test(line);
+		const codeLine = inBlock || opensBlock;
+		if (inBlock) {
+			if (closesBlock) inBlock = false;
+		} else if (opensBlock && !closesBlock) {
+			inBlock = true;
+		}
+		const scan = !isComment(t);
+
+		// confirm-native (script and markup)
+		if (scan && CONFIRM_CALL.test(line)) {
+			add(i, 'confirm-native', 'native confirm/alert/prompt; use the themed confirmDialog');
+		}
+		if (!scan) return;
+
+		// raw-element
+		const raw = line.match(RAW_TAG);
+		if (raw) {
+			const hiddenInput =
+				raw[1] === 'input' && /^<input\b[^>]*\btype=["']hidden["']/.test(line.slice(raw.index));
+			if (!hiddenInput && !allowed(lines, i, 'raw-element')) {
+				add(i, 'raw-element', `raw <${raw[1]}> outside ui/; use the shadcn-svelte kit component`);
+			}
+		}
+
+		if (TINY_TEXT.test(line))
+			add(i, 'tiny-text', 'text-[9|10|11px] is too small; use text-xs (12px) minimum');
+		if (SMALL_CONTROL.test(line) && /<(Button|button)(?=[\s>/])/.test(line)) {
+			add(i, 'small-control', 'h-6/h-7 on a button; touch targets are 36px minimum (h-9)');
+		}
+
+		// hint-misuse
+		const hints = line.match(HINT_TAG) || [];
+		if (hints.length) {
+			if (HINT_BAD_LINE.test(line)) {
+				add(
+					i,
+					'hint-misuse',
+					'<Hint> beside a Button or on a heading/table-header line; place it in the field description'
+				);
+			}
+			for (let k = 0; k < hints.length; k++) {
+				hintTotal++;
+				if (hintTotal === 4) add(i, 'hint-misuse', 'more than 3 <Hint> in one file');
+			}
+		}
+
+		// label-wrapper
+		if (LABEL_TAG.test(line) && !allowed(lines, i, 'label-wrapper')) {
+			add(
+				i,
+				'label-wrapper',
+				'raw <label>; use the kit field component (Input/Select/Checkbox with label prop)'
+			);
+		}
+
+		// record-table: hand-built record list (ul with divide-y)
+		for (const m of line.matchAll(RECORD_LIST)) {
+			if (/\bdivide-y\b/.test(tagAt(line, m.index)) && !allowed(lines, i, 'record-table')) {
+				add(
+					i,
+					'record-table',
+					'hand-built record list (ul divide-y); use ListRows/ListRow or DataTable'
+				);
+				break;
+			}
+		}
+
+		// class-const: a local Tailwind class string in <script>
+		if (codeLine) {
+			const cc = line.match(CLASS_CONST);
+			if (cc && cc[2].split(/\s+/).filter(isTwToken).length >= 2) {
+				add(
+					i,
+					'class-const',
+					'local class-string constant; use a kit component or a variant prop instead'
+				);
+			}
+		}
+
+		// checkbox-label: a checkbox wrapped in a raw label
+		if (
+			CHECKBOX_LABEL.test(line) &&
+			CHECKBOX_CONTROL.test(line) &&
+			!allowed(lines, i, 'checkbox-label')
+		) {
+			add(
+				i,
+				'checkbox-label',
+				'checkbox inside a raw <label>; use <Checkbox label=...> from the kit'
+			);
+		}
+
+		// dark-variant and text-white
+		if (DARK_VARIANT.test(line))
+			add(
+				i,
+				'dark-variant',
+				'dark: palette variant; use theme tokens (bg-background, text-foreground)'
+			);
+		if (TEXT_WHITE.test(line)) add(i, 'text-white', 'text-white; use text-primary-foreground');
+
+		// ui-literal: markup text and translatable attributes (not inside <script>/<style>)
+		if (!codeLine && !/<!--/.test(line)) {
+			let hit = false;
+			for (const m of line.matchAll(/>([^<>]*)</g)) {
+				const cleaned = stripExprs(m[1]).replace(/&[#\w]+;/g, '');
+				if (/\p{L}/u.test(cleaned)) {
+					hit = true;
+					break;
+				}
+			}
+			if (!hit) {
+				for (const m of line.matchAll(/\b(placeholder|title|aria-label)="([^"]*)"/g)) {
+					if (/\p{L}/u.test(stripExprs(m[2]))) {
+						hit = true;
+						break;
+					}
+				}
+			}
+			if (hit)
+				add(i, 'ui-literal', 'hard-coded UI text in markup; move it to a message key (m.key())');
+		}
+
+		// page-tabs: count Cards outside Tabs.Content / TabPanel
+		if (isPage) {
+			for (const m of line.matchAll(TAB_OR_CARD)) {
+				if (m[0].startsWith('</')) {
+					tabDepth = Math.max(0, tabDepth - 1);
+				} else if (m[0].startsWith('<Card')) {
+					if (tabDepth === 0) {
+						cards++;
+						if (cards === 3)
+							add(
+								i,
+								'page-tabs',
+								'third Card on a page outside Tabs/TabPanel; group sections with Tabs (§4.1)'
+							);
+					}
+				} else {
+					tabDepth++;
+				}
+			}
+		}
+	});
+
+	checkPrimaryBlocks(lines, /<form(?=[\s>])/, /<\/form\s*>/, 'form', add);
+	checkPrimaryBlocks(lines, /<PageHeader(?=[\s>/])/, /<\/PageHeader\s*>/, 'PageHeader', add);
+	checkLonelyForms(lines, add);
+
+	return out;
+}
+
+function walk(rootDir, dir, files) {
+	let entries;
+	try {
+		entries = readdirSync(dir, { withFileTypes: true });
+	} catch {
+		return;
+	}
+	for (const e of entries) {
+		const full = join(dir, e.name);
+		if (e.isDirectory()) {
+			if (!isExempt(relative(rootDir, full) + '/')) walk(rootDir, full, files);
+		} else if (e.isFile() && /\.(svelte|ts|js)$/.test(e.name)) {
+			files.push(full);
+		}
+	}
+}
+
+// Scans rootDir/src and returns all findings, paths relative to rootDir.
+export function run(rootDir) {
+	const files = [];
+	walk(rootDir, join(rootDir, 'src'), files);
+	const out = [];
+	for (const abs of files.sort()) {
+		const rel = norm(relative(rootDir, abs));
+		out.push(...checkSource(rel, readFileSync(abs, 'utf8')));
+	}
+	return out;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+	const findings = run(process.argv[2] ?? process.cwd());
+	for (const f of findings) console.log(`${f.path}:${f.line}: ${f.rule}: ${f.message}`);
+	process.exitCode = findings.length ? 1 : 0;
+}

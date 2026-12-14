@@ -8,3 +8,14 @@ bun.lockb
 # Miscellaneous
 /static/
 /drizzle/
+
+# Vendored shadcn-svelte sources (re-added with the CLI)
+/src/lib/components/ui/
+/src/lib/hooks/
+/src/lib/utils.ts
+/.env.example
+
+# Prose and tool state
+*.md
+/project.inlang/
+/build-agent/

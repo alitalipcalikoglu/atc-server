@@ -1,0 +1,37 @@
+<script lang="ts">
+	import type { Snippet } from 'svelte';
+	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as m from '#lib/paraglide/messages.js';
+
+	let {
+		back,
+		title,
+		meta,
+		actions
+	}: {
+		back?: string;
+		title: string;
+		meta?: Snippet;
+		actions?: Snippet;
+	} = $props();
+</script>
+
+<header class="flex min-w-0 flex-wrap items-center justify-between gap-3">
+	<div class="flex min-w-0 items-center gap-2">
+		{#if back}
+			<Button href={back} variant="ghost" size="icon" aria-label={m.back_label()}>
+				<ArrowLeftIcon />
+			</Button>
+		{/if}
+		<div class="min-w-0">
+			<h1 class="truncate text-2xl font-semibold tracking-tight">{title}</h1>
+			{#if meta}
+				<div class="text-sm text-muted-foreground">{@render meta()}</div>
+			{/if}
+		</div>
+	</div>
+	{#if actions}
+		<div class="flex flex-wrap items-center gap-2">{@render actions()}</div>
+	{/if}
+</header>

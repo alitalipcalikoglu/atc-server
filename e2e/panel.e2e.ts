@@ -1,0 +1,80 @@
+import { expect, openNav, test } from './fixtures';
+
+test('home renders with one h1, no horizontal overflow and a strict CSP', async ({ page }) => {
+	const response = await page.goto('/');
+	await expect(page.locator('h1')).toHaveCount(1);
+	await expect(page.locator('h1')).toHaveText('Panel');
+	await expect(page).toHaveTitle(/^Panel · .+$/);
+
+	const overflow = await page.evaluate(() => ({
+		scroll: document.documentElement.scrollWidth,
+		client: document.documentElement.clientWidth
+	}));
+	expect(overflow.scroll).toBeLessThanOrEqual(overflow.client);
+
+	const headers = response?.headers() ?? {};
+	expect(headers['content-security-policy']).toContain("default-src 'self'");
+	expect(headers['content-security-policy']).toMatch(/script-src 'self' 'sha256-/);
+	expect(headers['content-security-policy']).not.toContain('unsafe-inline');
+	expect(headers['x-content-type-options']).toBe('nosniff');
+	expect(headers['x-frame-options']).toBe('DENY');
+	expect(headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
+	expect(headers['permissions-policy']).toBe('camera=(), microphone=(), geolocation=()');
+});
+
+test('home shows stat tiles and the setup status card', async ({ page }) => {
+	await page.goto('/');
+	await expect(page.getByText('Çalışma süresi')).toBeVisible();
+	await expect(page.getByText('Yük (1 dk)')).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Kurulum durumu', level: 2 })).toBeVisible();
+	await expect(page.getByText('Veritabanı şeması')).toBeVisible();
+	await expect(page.getByText('Hazır')).toBeVisible();
+});
+
+test('health endpoint reports ok', async ({ request }) => {
+	const res = await request.get('/api/health');
+	expect(res.status()).toBe(200);
+	const body = (await res.json()) as { ok: boolean; version: string; db: string; uptime: number };
+	expect(body.ok).toBe(true);
+	expect(body.db).toBe('ok');
+	expect(body.version).toMatch(/^\d+\.\d+\.\d+/);
+	expect(body.uptime).toBeGreaterThanOrEqual(0);
+});
+
+test('navigation: only Panel and Settings are links, the rest are disabled with a soon badge', async ({
+	page
+}) => {
+	await page.goto('/');
+	const nav = await openNav(page);
+	await expect(nav.locator('[data-sidebar="content"]').getByRole('link')).toHaveText([
+		'Panel',
+		'Ayarlar'
+	]);
+	const soon = nav.getByRole('button', { name: /Sunucu/ });
+	await expect(soon).toBeDisabled();
+	await expect(soon).toContainText('Yakında');
+	await expect(nav.getByRole('button', { disabled: true })).toHaveCount(11);
+});
+
+test('interactive elements are at least 36 px tall and fields are 16 px on phones', async ({
+	page
+}, testInfo) => {
+	await page.goto('/settings');
+	const nav = await openNav(page);
+	const targets = [
+		...(await nav.getByRole('link').all()),
+		...(await nav.getByRole('button').all()),
+		...(await page.getByRole('main').getByRole('tab').all()),
+		...(await page.getByRole('main').getByRole('button').all())
+	];
+	for (const t of targets) {
+		const box = await t.boundingBox();
+		if (box) expect(box.height, await t.innerText()).toBeGreaterThanOrEqual(35.5);
+	}
+	if (testInfo.project.name === 'phone') {
+		const size = await page
+			.getByLabel('Uygulama adı')
+			.evaluate((el) => getComputedStyle(el).fontSize);
+		expect(size).toBe('16px');
+	}
+});

@@ -1,0 +1,149 @@
+// Unix-socket server: NDJSON framing, per-request validation, dispatch to ops.
+import { createServer, type Server, type Socket } from 'node:net';
+import { chmod, chown, mkdir, rm } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { getOp } from './ops/registry.ts';
+import { isOpName } from '../../src/lib/shared/agent/ops.ts';
+import {
+	AgentError,
+	MAX_FRAME_BYTES,
+	requestFrame,
+	type ServerFrame
+} from '../../src/lib/shared/agent/protocol.ts';
+import { log } from './log.ts';
+
+export type ServerOptions = {
+	socketPath: string;
+	/** Numeric gid that may connect (the panel's group); mode becomes 0660. */
+	gid?: number;
+};
+
+function send(sock: Socket, frame: ServerFrame) {
+	if (!sock.destroyed && sock.writable) sock.write(JSON.stringify(frame) + '\n');
+}
+
+function toAgentError(err: unknown): AgentError {
+	if (err instanceof AgentError) return err;
+	log.error({ err }, 'unhandled error in op');
+	return new AgentError('internal', 'internal error');
+}
+
+export async function handleLine(
+	sock: Socket,
+	line: string,
+	inflight: Map<string, AbortController>
+) {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(line);
+	} catch {
+		send(sock, { id: '', ok: false, error: { code: 'bad_request', message: 'invalid JSON' } });
+		return;
+	}
+	const req = requestFrame.safeParse(parsed);
+	if (!req.success) {
+		const id =
+			typeof (parsed as { id?: unknown })?.id === 'string' ? (parsed as { id: string }).id : '';
+		send(sock, { id, ok: false, error: { code: 'bad_request', message: 'invalid request frame' } });
+		return;
+	}
+	const { id, op, params } = req.data;
+	if (!isOpName(op)) {
+		send(sock, { id, ok: false, error: { code: 'unknown_op', message: `unknown op ${op}` } });
+		return;
+	}
+	const def = getOp(op);
+	if (!def) {
+		send(sock, {
+			id,
+			ok: false,
+			error: { code: 'unknown_op', message: `op ${op} not implemented` }
+		});
+		return;
+	}
+	const p = def.params.safeParse(params ?? {});
+	if (!p.success) {
+		send(sock, {
+			id,
+			ok: false,
+			error: { code: 'bad_request', message: 'invalid params', detail: p.error.issues }
+		});
+		return;
+	}
+	const ac = new AbortController();
+	inflight.set(id, ac);
+	const started = process.hrtime.bigint();
+	try {
+		const result: unknown = await (def.handler as (a: unknown, c: unknown) => Promise<unknown>)(
+			p.data,
+			{
+				emit: (event: 'log' | 'progress', data: unknown) => send(sock, { id, event, data }),
+				signal: ac.signal
+			}
+		);
+		const checked = def.result.safeParse(result);
+		if (!checked.success) {
+			log.error({ op, issues: checked.error.issues }, 'op returned a result that fails its schema');
+			send(sock, {
+				id,
+				ok: false,
+				error: { code: 'internal', message: 'result failed validation' }
+			});
+			return;
+		}
+		send(sock, { id, ok: true, result: checked.data });
+	} catch (err) {
+		const e = toAgentError(err);
+		send(sock, { id, ok: false, error: { code: e.code, message: e.message, detail: e.detail } });
+	} finally {
+		inflight.delete(id);
+		const ms = Number(process.hrtime.bigint() - started) / 1e6;
+		log.info({ op, ms: Math.round(ms) }, 'op');
+	}
+}
+
+function attach(sock: Socket) {
+	sock.setEncoding('utf8');
+	let buffer = '';
+	const inflight = new Map<string, AbortController>();
+	sock.on('data', (chunk: string) => {
+		buffer += chunk;
+		if (buffer.length > MAX_FRAME_BYTES) {
+			log.warn('client frame too large, closing');
+			sock.destroy();
+			return;
+		}
+		let nl: number;
+		while ((nl = buffer.indexOf('\n')) >= 0) {
+			const line = buffer.slice(0, nl);
+			buffer = buffer.slice(nl + 1);
+			if (line.trim()) void handleLine(sock, line, inflight);
+		}
+	});
+	sock.on('close', () => {
+		for (const ac of inflight.values()) ac.abort();
+		inflight.clear();
+	});
+	sock.on('error', (err) => log.warn({ err }, 'client socket error'));
+}
+
+export async function startServer(opts: ServerOptions): Promise<Server> {
+	await mkdir(dirname(opts.socketPath), { recursive: true, mode: 0o750 });
+	await rm(opts.socketPath, { force: true });
+	const server = createServer(attach);
+	await new Promise<void>((resolve, reject) => {
+		server.once('error', reject);
+		server.listen(opts.socketPath, () => {
+			server.off('error', reject);
+			resolve();
+		});
+	});
+	if (opts.gid !== undefined) {
+		await chown(opts.socketPath, 0, opts.gid);
+		await chmod(opts.socketPath, 0o660);
+	} else {
+		await chmod(opts.socketPath, 0o600);
+	}
+	log.info({ socket: opts.socketPath, gid: opts.gid }, 'agent listening');
+	return server;
+}

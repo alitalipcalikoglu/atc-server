@@ -1,0 +1,38 @@
+import type { z } from 'zod';
+import {
+	ops,
+	type OpName,
+	type OpParams,
+	type OpResult
+} from '../../../src/lib/shared/agent/ops.ts';
+
+export type OpContext = {
+	/** Emit a streamed event to the caller (long-running ops). */
+	emit: (event: 'log' | 'progress', data: unknown) => void;
+	signal: AbortSignal;
+};
+
+export type OpHandler<N extends OpName> = (
+	params: OpParams<N>,
+	ctx: OpContext
+) => Promise<OpResult<N>>;
+
+// Stored type-erased; defineOp/getOp are the typed boundary.
+const handlers = new Map<OpName, OpHandler<OpName>>();
+
+export function defineOp<N extends OpName>(name: N, handler: OpHandler<N>): void {
+	if (handlers.has(name)) throw new Error(`op ${name} defined twice`);
+	handlers.set(name, handler);
+}
+
+export function getOp<N extends OpName>(
+	name: N
+): { handler: OpHandler<N>; params: z.ZodType; result: z.ZodType } | undefined {
+	const handler = handlers.get(name);
+	if (!handler) return undefined;
+	return { handler, params: ops[name].params, result: ops[name].result };
+}
+
+export function definedOps(): OpName[] {
+	return [...handlers.keys()];
+}

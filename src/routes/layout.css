@@ -1,7 +1,7 @@
 @import 'tailwindcss';
-@import "tw-animate-css";
-@import "shadcn-svelte/tailwind.css";
-@import "@fontsource-variable/inter";
+@import 'tw-animate-css';
+@import 'shadcn-svelte/tailwind.css';
+@import '@fontsource-variable/inter';
 
 @custom-variant dark (&:is(.dark *));
 
@@ -125,5 +125,65 @@
 	}
 	html {
 		@apply font-sans;
+	}
+}
+
+@theme inline {
+	--spacing-section: 1.5rem;
+	--color-success: var(--success);
+	--color-warning: var(--warning);
+	--color-info: var(--info);
+	--color-on-accent: var(--on-accent);
+}
+
+:root {
+	--success: oklch(0.5 0.14 150);
+	--warning: oklch(0.52 0.12 65);
+	--info: oklch(0.5 0.15 255);
+	--on-accent: oklch(1 0 0);
+}
+
+.dark {
+	--success: oklch(0.8 0.16 150);
+	--warning: oklch(0.82 0.14 80);
+	--info: oklch(0.8 0.1 255);
+	--on-accent: oklch(1 0 0);
+}
+
+/* Sidebar dimensions live here, not in inline style attributes, so the CSP can forbid inline styles. */
+[data-slot='sidebar-wrapper'] {
+	--sidebar-width: 16rem;
+	--sidebar-width-icon: 3rem;
+}
+
+[data-slot='sidebar'][data-mobile='true'] {
+	--sidebar-width: 18rem;
+}
+
+/* Sonner theme tokens (kept out of an inline style attribute for the CSP). */
+.toaster {
+	--normal-bg: var(--color-popover);
+	--normal-text: var(--color-popover-foreground);
+	--normal-border: var(--color-border);
+}
+
+/* Touch target: every interactive element is at least 36 px tall, 40 px on touch devices. */
+.tap {
+	min-height: 2.25rem;
+}
+
+@media (pointer: coarse) {
+	.tap {
+		min-height: 2.5rem;
+	}
+}
+
+/* iOS Safari zooms into focused fields below 16 px and does not zoom back. Unlayered on purpose. */
+@media (pointer: coarse), (max-width: 767px) {
+	input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color']),
+	select,
+	textarea,
+	[contenteditable='true'] {
+		font-size: 16px;
 	}
 }

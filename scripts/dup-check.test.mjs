@@ -1,0 +1,414 @@
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { checkSource, run } from './dup-check.mjs';
+
+// Shared 4-line header; every violating fixture puts its violation on line 5.
+const HEADER = [
+	'<script lang="ts">',
+	"  import { Button } from '$lib/components/ui/button';",
+	'</script>',
+	''
+];
+
+// One violation per rule, each file otherwise clean. `at` is the expected 1-based line.
+const CASES = [
+	{
+		rule: 'raw-element',
+		file: 'src/routes/raw/+page.svelte',
+		body: ['<select class="w-full"></select>'],
+		at: 5
+	},
+	{
+		rule: 'confirm-native',
+		file: 'src/routes/confirm/+page.svelte',
+		body: ["<Button onclick={() => confirm('Are you sure?')}>{m.delete_item()}</Button>"],
+		at: 5
+	},
+	{
+		rule: 'tiny-text',
+		file: 'src/routes/tiny/+page.svelte',
+		body: ['<p class="text-[11px]">{m.a()}</p>'],
+		at: 5
+	},
+	{
+		rule: 'small-control',
+		file: 'src/routes/small/+page.svelte',
+		body: ['<Button class="h-7" size="sm">{m.save()}</Button>'],
+		at: 5
+	},
+	{
+		rule: 'multi-primary',
+		file: 'src/routes/form/+page.svelte',
+		body: [
+			'<form method="POST">',
+			'  <Button variant="primary">{m.save()}</Button>',
+			'  <Button variant="primary">{m.save_again()}</Button>',
+			'</form>'
+		],
+		at: 7
+	},
+	{
+		rule: 'hint-misuse',
+		file: 'src/routes/hint/+page.svelte',
+		body: ['<div><Hint>{m.h()}</Hint><Button>{m.b()}</Button></div>'],
+		at: 5
+	},
+	{
+		rule: 'label-wrapper',
+		file: 'src/routes/label/+page.svelte',
+		body: ['<label class="block">{m.name()}</label>'],
+		at: 5
+	},
+	{ rule: 'ui-literal', file: 'src/routes/literal/+page.svelte', body: ['<p>Kaydet</p>'], at: 5 },
+	{
+		rule: 'ui-literal',
+		file: 'src/routes/placeholder/+page.svelte',
+		body: ['<Input placeholder="Adınız" />'],
+		at: 5
+	},
+	{
+		rule: 'dark-variant',
+		file: 'src/routes/dark/+page.svelte',
+		body: ['<div class="dark:bg-black">{m.a()}</div>'],
+		at: 5
+	},
+	{
+		rule: 'text-white',
+		file: 'src/routes/white/+page.svelte',
+		body: ['<span class="text-white">{m.a()}</span>'],
+		at: 5
+	},
+	{
+		rule: 'page-tabs',
+		file: 'src/routes/tabs/+page.svelte',
+		body: [
+			'<Card.Root>{m.a()}</Card.Root>',
+			'<Card.Root>{m.b()}</Card.Root>',
+			'<Card.Root>{m.c()}</Card.Root>'
+		],
+		at: 3,
+		header: false
+	}
+];
+
+// Fixtures that must produce no findings.
+const CLEAN = {
+	'src/routes/clean/+page.svelte': [
+		...HEADER,
+		'<Button>{m.some_key()}</Button>',
+		'<Input bind:value={x} />',
+		'<p>{m.some_key()} {count}</p>'
+	],
+	// shadcn-svelte components are exempt from every rule.
+	'src/lib/components/ui/thing/thing.svelte': [
+		...HEADER,
+		'<button class="x">Kaydet</button>',
+		'<input />',
+		'<table></table>',
+		"<p onclick={() => confirm('x')}>Go</p>"
+	],
+	'src/lib/paraglide/messages.js': ["export const f = () => confirm('x');"],
+	// allow comments, same line and previous line
+	'src/routes/allow/+page.svelte': [
+		...HEADER,
+		'<!-- dup-check: allow raw-element -->',
+		'<button class="x">{m.a()}</button>',
+		'<select class="w-full"></select> <!-- dup-check: allow raw-element -->',
+		'<input type="hidden" name="a" value="1" />',
+		'<!-- dup-check: allow label-wrapper -->',
+		'<label class="block">{m.name()}</label>'
+	],
+	// comments and identifiers that merely contain confirm/alert are not calls
+	'src/lib/clean.ts': [
+		'// confirm(x) in a comment',
+		'export const ok = confirmDialog();',
+		'const el = window.alertBox;',
+		'export const c = ConfirmButton;'
+	],
+	// Tabs.Content groups the cards, so the page has only two outside it
+	'src/routes/tabs-ok/+page.svelte': [
+		...HEADER,
+		'<Card>{m.a()}</Card>',
+		'<Card>{m.b()}</Card>',
+		'<Tabs.Content value="x">',
+		'  <Card>{m.c()}</Card>',
+		'  <Card>{m.d()}</Card>',
+		'</Tabs.Content>'
+	]
+};
+
+// Test case for the wrong allow rule: a raw-element allow does not silence label-wrapper.
+const WRONG_ALLOW = {
+	'src/routes/wrong-allow/+page.svelte': [
+		...HEADER,
+		'<!-- dup-check: allow raw-element -->',
+		'<label class="block">{m.name()}</label>'
+	]
+};
+
+// Fixtures for the second batch of rules. `expect` lists [rule, line] pairs, in order.
+const NEW_CASES = [
+	{
+		file: 'src/routes/records/+page.svelte',
+		lines: [...HEADER, '<ul class="divide-y rounded-md"></ul>'],
+		expect: [['record-table', 5]]
+	},
+	{
+		file: 'src/routes/consts/+page.svelte',
+		lines: [
+			'<script lang="ts">',
+			"  const cardClass = 'px-4 py-2 rounded';",
+			'</script>',
+			'<p>{m.a()}</p>'
+		],
+		expect: [['class-const', 2]]
+	},
+	{
+		file: 'src/routes/checkbox/+page.svelte',
+		lines: [...HEADER, '<label class="flex"><Checkbox bind:checked={notify} /></label>'],
+		expect: [
+			['label-wrapper', 5],
+			['checkbox-label', 5]
+		]
+	},
+	{
+		file: 'src/routes/lonely/+page.svelte',
+		lines: [
+			...HEADER,
+			'<form method="POST">',
+			'  <Checkbox name="notify" bind:checked={notify} />',
+			'  <Button type="submit">{m.save()}</Button>',
+			'</form>'
+		],
+		expect: [['lonely-form', 5]]
+	}
+];
+
+const TS_CONFIRM = {
+	file: 'src/lib/ask.ts',
+	body: [
+		'export function ask(): boolean {',
+		"  if (confirm('Are you sure?')) {",
+		'    return true;',
+		'  }',
+		'  return false;',
+		'}'
+	],
+	at: 2
+};
+
+let root;
+
+function write(rel, lines) {
+	const abs = join(root, rel);
+	mkdirSync(dirname(abs), { recursive: true });
+	writeFileSync(abs, lines.join('\n') + '\n');
+}
+
+before(() => {
+	root = mkdtempSync(join(tmpdir(), 'dup-check-'));
+	for (const c of CASES) {
+		const lines = c.header === false ? c.body : [...HEADER, ...c.body];
+		write(c.file, lines);
+	}
+	for (const [rel, lines] of Object.entries({ ...CLEAN, ...WRONG_ALLOW })) write(rel, lines);
+	write(TS_CONFIRM.file, TS_CONFIRM.body);
+	for (const c of NEW_CASES) write(c.file, c.lines);
+});
+
+after(() => {
+	rmSync(root, { recursive: true, force: true });
+});
+
+describe('run() over a mini src tree', () => {
+	const findings = () => run(root);
+
+	test('each violating fixture fires its rule exactly once, on the right line, and nothing else', () => {
+		for (const c of CASES) {
+			const mine = findings().filter((f) => f.path === c.file);
+			assert.equal(mine.length, 1, `${c.file}: expected 1 finding, got ${JSON.stringify(mine)}`);
+			assert.equal(mine[0].rule, c.rule, `${c.file}: wrong rule`);
+			assert.equal(mine[0].line, c.at, `${c.file}: wrong line`);
+		}
+	});
+
+	test('second batch of rules fires on the expected lines and nothing else', () => {
+		for (const c of NEW_CASES) {
+			const mine = findings()
+				.filter((f) => f.path === c.file)
+				.map((f) => [f.rule, f.line]);
+			assert.deepEqual(mine, c.expect, c.file);
+		}
+	});
+
+	test('ts file fires confirm-native on the right line', () => {
+		const mine = findings().filter((f) => f.path === TS_CONFIRM.file);
+		assert.deepEqual(
+			mine.map((f) => [f.rule, f.line]),
+			[['confirm-native', TS_CONFIRM.at]]
+		);
+	});
+
+	test('clean files produce zero findings', () => {
+		for (const rel of Object.keys(CLEAN)) {
+			assert.deepEqual(
+				findings().filter((f) => f.path === rel),
+				[],
+				rel
+			);
+		}
+	});
+
+	test('a raw-element allow does not silence label-wrapper', () => {
+		const mine = findings().filter((f) => f.path === 'src/routes/wrong-allow/+page.svelte');
+		assert.deepEqual(
+			mine.map((f) => [f.rule, f.line]),
+			[['label-wrapper', 6]]
+		);
+	});
+
+	test('paths are relative to the root and findings are sorted by file', () => {
+		const all = findings();
+		assert.ok(all.every((f) => !f.path.startsWith('/')));
+		assert.ok(all.length > 0);
+	});
+
+	test('a missing src directory yields no findings', () => {
+		assert.deepEqual(run(join(root, 'does-not-exist')), []);
+	});
+});
+
+describe('checkSource() unit cases', () => {
+	test('hidden input is allowed, visible input is not', () => {
+		assert.deepEqual(checkSource('src/a.svelte', '<input type="hidden" name="x" />'), []);
+		const r = checkSource('src/a.svelte', '<input name="x" />');
+		assert.deepEqual(
+			r.map((f) => f.rule),
+			['raw-element']
+		);
+	});
+
+	test('exempt paths return nothing', () => {
+		assert.deepEqual(
+			checkSource('src/lib/components/ui/button/button.svelte', '<button>Go</button>'),
+			[]
+		);
+		assert.deepEqual(checkSource('src/lib/paraglide/messages.js', "confirm('x')"), []);
+	});
+
+	test('non-src/non-scanned extensions are ignored', () => {
+		assert.deepEqual(checkSource('src/a.css', 'text-white'), []);
+	});
+
+	test('h-6 without a button is not flagged; with a Button it is', () => {
+		assert.deepEqual(checkSource('src/a.svelte', '<div class="h-6">{m.a()}</div>'), []);
+		assert.deepEqual(
+			checkSource('src/a.svelte', '<Button class="h-6">{m.a()}</Button>').map((f) => f.rule),
+			['small-control']
+		);
+	});
+
+	test('more than 3 Hint elements in a file fires once, on the fourth', () => {
+		const lines = [
+			'<Hint>{m.a()}</Hint>',
+			'<Hint>{m.b()}</Hint>',
+			'<Hint>{m.c()}</Hint>',
+			'<Hint>{m.d()}</Hint>'
+		];
+		assert.deepEqual(
+			checkSource('src/a.svelte', lines.join('\n')).map((f) => [f.rule, f.line]),
+			[['hint-misuse', 4]]
+		);
+	});
+
+	test('a PageHeader with two primary buttons fires on the second', () => {
+		const lines = [
+			'<PageHeader title={m.t()}>',
+			'  <Button variant="default">{m.a()}</Button>',
+			'  <Button variant="primary">{m.b()}</Button>',
+			'</PageHeader>'
+		];
+		assert.deepEqual(
+			checkSource('src/a.svelte', lines.join('\n')).map((f) => [f.rule, f.line]),
+			[['multi-primary', 3]]
+		);
+	});
+
+	test('regression: nested braces in a message call are not ui-literal', () => {
+		const line = '<title>{m.page_title({ section, app: name })}</title>';
+		assert.deepEqual(checkSource('src/routes/a/+layout.svelte', line), []);
+		assert.deepEqual(
+			checkSource('src/routes/a/+layout.svelte', '<p>{m.x({ a: { b: 1 } })} Kaydet</p>').map(
+				(f) => f.rule
+			),
+			['ui-literal']
+		);
+	});
+
+	test('record-table: ul without divide-y is fine; allow comment silences it', () => {
+		assert.deepEqual(checkSource('src/a.svelte', '<ul class="grid gap-2">{m.a()}</ul>'), []);
+		assert.deepEqual(
+			checkSource(
+				'src/a.svelte',
+				'<!-- dup-check: allow record-table -->\n<ul class="divide-y"></ul>'
+			),
+			[]
+		);
+	});
+
+	test('class-const: one token, non-const, and template literal cases', () => {
+		assert.deepEqual(
+			checkSource('src/a.svelte', "<script>\n  const one = 'rounded';\n</script>"),
+			[]
+		);
+		assert.deepEqual(
+			checkSource('src/a.svelte', "<script>\n  let two = 'px-4 rounded';\n</script>"),
+			[]
+		);
+		assert.deepEqual(
+			checkSource('src/a.svelte', '<script>\n  const t = \x60px-4 rounded\x60;\n</script>').map(
+				(f) => [f.rule, f.line]
+			),
+			[['class-const', 2]]
+		);
+		assert.deepEqual(
+			checkSource('src/a.svelte', "<script>\n  const url = 'https://x.io/a-b';\n</script>"),
+			[]
+		);
+	});
+
+	test('checkbox-label: plain label, or Checkbox without a label wrapper, is fine', () => {
+		assert.deepEqual(
+			checkSource('src/a.svelte', '<label class="x">{m.name()}</label>').map((f) => f.rule),
+			['label-wrapper']
+		);
+		assert.deepEqual(
+			checkSource('src/a.svelte', '<Checkbox bind:checked={x} label={m.a()} />'),
+			[]
+		);
+	});
+
+	test('lonely-form: two controls, type="button" only, or a non-single control are fine', () => {
+		const form = (...body) => ['<form>', ...body, '</form>'].join('\n');
+		assert.deepEqual(
+			checkSource(
+				'src/a.svelte',
+				form('<Checkbox />', '<Input />', '<Button type="submit">{m.a()}</Button>')
+			),
+			[]
+		);
+		assert.deepEqual(
+			checkSource('src/a.svelte', form('<Checkbox />', '<Button type="button">{m.a()}</Button>')),
+			[]
+		);
+		assert.deepEqual(checkSource('src/a.svelte', form('<Checkbox />')), []);
+	});
+
+	test('literal text inside a script block is not ui-literal', () => {
+		const lines = ['<script>', "  const s = '<p>Kaydet</p>';", '</script>'];
+		assert.deepEqual(checkSource('src/a.svelte', lines.join('\n')), []);
+	});
+});

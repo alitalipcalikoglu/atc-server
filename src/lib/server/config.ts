@@ -1,0 +1,81 @@
+import { z } from 'zod';
+import { building } from '$app/env';
+
+const bool = z.enum(['true', 'false', '1', '0']).transform((v) => v === 'true' || v === '1');
+
+const appKey = z
+	.string()
+	.refine((v) => /^[A-Za-z0-9+/]+={0,2}$/.test(v) && Buffer.from(v, 'base64').length === 32, {
+		message: 'APP_KEY must be 32 bytes, base64 encoded'
+	});
+
+const schema = z.object({
+	NODE_ENV: z.string().optional(),
+	PORT: z.coerce.number().int().min(1).max(65535).default(3900),
+	HOST: z.string().min(1).default('127.0.0.1'),
+	ORIGIN: z.url().optional(),
+	DATA_DIR: z.string().min(1).default('/var/lib/atc-server'),
+	DATABASE_URL: z.string().min(1).optional(),
+	APP_KEY: appKey.optional(),
+	SESSION_SECURE: bool.optional(),
+	AGENT_SOCKET: z.string().min(1).default('/run/atc-server/agent.sock'),
+	LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info')
+});
+
+export interface Config {
+	readonly PORT: number;
+	readonly HOST: string;
+	readonly ORIGIN: string | undefined;
+	readonly DATA_DIR: string;
+	readonly DATABASE_URL: string;
+	readonly APP_KEY: string;
+	readonly SESSION_SECURE: boolean;
+	readonly AGENT_SOCKET: string;
+	readonly LOG_LEVEL: string;
+	readonly PRODUCTION: boolean;
+}
+
+/** Fixed development key; never accepted in production. */
+const DEV_APP_KEY = Buffer.alloc(32, 7).toString('base64');
+
+/** Parse and validate an environment. Pure, so it can be unit tested. */
+export function parseConfig(
+	env: Record<string, string | undefined>,
+	warn: (message: string) => void = () => {}
+): Config {
+	// Treat empty strings as unset so `KEY=` in an env file behaves like a missing key.
+	const cleaned = Object.fromEntries(
+		Object.entries(env).filter(([, v]) => v !== undefined && v !== '')
+	);
+	const parsed = schema.safeParse(cleaned);
+	if (!parsed.success) {
+		const lines = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
+		throw new Error(`Invalid configuration: ${lines.join('; ')}`);
+	}
+	const p = parsed.data;
+	const production = p.NODE_ENV === 'production';
+	let appKeyValue = p.APP_KEY;
+	if (!appKeyValue) {
+		if (production) throw new Error('Invalid configuration: APP_KEY: required in production');
+		warn('APP_KEY is not set; using an insecure development key');
+		appKeyValue = DEV_APP_KEY;
+	}
+	return Object.freeze({
+		PORT: p.PORT,
+		HOST: p.HOST,
+		ORIGIN: p.ORIGIN,
+		DATA_DIR: p.DATA_DIR,
+		DATABASE_URL: p.DATABASE_URL ?? `${p.DATA_DIR}/panel.db`,
+		APP_KEY: appKeyValue,
+		SESSION_SECURE: p.SESSION_SECURE ?? production,
+		AGENT_SOCKET: p.AGENT_SOCKET,
+		LOG_LEVEL: p.LOG_LEVEL,
+		PRODUCTION: production
+	});
+}
+
+// `vite build` imports server modules to analyse them; the production key is not needed then.
+export const config: Config = parseConfig(
+	building ? { ...process.env, NODE_ENV: 'development' } : process.env,
+	building ? undefined : (m) => console.warn(`[config] ${m}`)
+);

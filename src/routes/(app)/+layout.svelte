@@ -1,0 +1,114 @@
+<script lang="ts">
+	import { page } from '$app/state';
+	import { resolve } from '$app/paths';
+	import type { Path } from '$app/types';
+	import BoxesIcon from '@lucide/svelte/icons/boxes';
+	import DatabaseIcon from '@lucide/svelte/icons/database';
+	import BellIcon from '@lucide/svelte/icons/bell';
+	import ContainerIcon from '@lucide/svelte/icons/container';
+	import FolderIcon from '@lucide/svelte/icons/folder';
+	import GlobeIcon from '@lucide/svelte/icons/globe';
+	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
+	import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
+	import ServerIcon from '@lucide/svelte/icons/server';
+	import SettingsIcon from '@lucide/svelte/icons/settings';
+	import ShieldIcon from '@lucide/svelte/icons/shield';
+	import SquareTerminalIcon from '@lucide/svelte/icons/square-terminal';
+	import WorkflowIcon from '@lucide/svelte/icons/workflow';
+	import type { Component } from 'svelte';
+	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
+	import { Badge } from '#lib/components/ui/badge/index.js';
+	import { Separator } from '#lib/components/ui/separator/index.js';
+	import LocaleSwitch from '#lib/components/app/LocaleSwitch.svelte';
+	import ThemeToggle from '#lib/components/app/ThemeToggle.svelte';
+	import Toaster from '#lib/components/app/Toaster.svelte';
+	import { deLocalizeHref, localizeHref } from '#lib/paraglide/runtime.js';
+	import * as m from '#lib/paraglide/messages.js';
+	import type { LayoutProps } from './$types';
+
+	let { data, children }: LayoutProps = $props();
+
+	type NavItem = { label: () => string; icon: Component; path?: string };
+
+	const items: NavItem[] = [
+		{ label: m.nav_panel, icon: LayoutDashboardIcon, path: '/' },
+		{ label: m.nav_server, icon: ServerIcon },
+		{ label: m.nav_services, icon: WorkflowIcon },
+		{ label: m.nav_terminal, icon: SquareTerminalIcon },
+		{ label: m.nav_files, icon: FolderIcon },
+		{ label: m.nav_sites, icon: GlobeIcon },
+		{ label: m.nav_apps, icon: BoxesIcon },
+		{ label: m.nav_docker, icon: ContainerIcon },
+		{ label: m.nav_databases, icon: DatabaseIcon },
+		{ label: m.nav_security, icon: ShieldIcon },
+		{ label: m.nav_backups, icon: HardDriveIcon },
+		{ label: m.nav_notifications, icon: BellIcon },
+		{ label: m.nav_settings, icon: SettingsIcon, path: '/settings' }
+	];
+
+	const pathname = $derived(deLocalizeHref(page.url.pathname));
+	function isActive(path: string): boolean {
+		return path === '/' ? pathname === '/' : pathname === path || pathname.startsWith(`${path}/`);
+	}
+</script>
+
+<Sidebar.Provider>
+	<Sidebar.Root>
+		<Sidebar.Header>
+			<div class="flex h-9 items-center gap-2 px-2 text-base font-semibold" data-testid="brand">
+				<ServerIcon class="size-5" aria-hidden="true" />
+				<span class="truncate">{data.appName}</span>
+			</div>
+		</Sidebar.Header>
+		<Sidebar.Content>
+			<Sidebar.Group>
+				<Sidebar.GroupLabel>{m.nav_group_main()}</Sidebar.GroupLabel>
+				<Sidebar.GroupContent>
+					<Sidebar.Menu>
+						{#each items as item (item.label())}
+							<Sidebar.MenuItem>
+								{#if item.path}
+									<Sidebar.MenuButton isActive={isActive(item.path)} class="tap h-9">
+										{#snippet child({ props })}
+											<a
+												{...props}
+												href={resolve(localizeHref(item.path!) as Path)}
+												aria-current={isActive(item.path!) ? 'page' : undefined}
+											>
+												<item.icon />
+												<span>{item.label()}</span>
+											</a>
+										{/snippet}
+									</Sidebar.MenuButton>
+								{:else}
+									<Sidebar.MenuButton class="tap h-9" aria-disabled="true" tabindex={-1}>
+										<item.icon />
+										<span>{item.label()}</span>
+										<Badge variant="secondary" class="ml-auto">{m.badge_soon()}</Badge>
+									</Sidebar.MenuButton>
+								{/if}
+							</Sidebar.MenuItem>
+						{/each}
+					</Sidebar.Menu>
+				</Sidebar.GroupContent>
+			</Sidebar.Group>
+		</Sidebar.Content>
+		<Sidebar.Footer>
+			<div class="flex items-center justify-between gap-2">
+				<LocaleSwitch />
+				<ThemeToggle />
+			</div>
+		</Sidebar.Footer>
+	</Sidebar.Root>
+	<Sidebar.Inset>
+		<div class="flex h-12 items-center gap-2 border-b px-4 md:hidden">
+			<Sidebar.Trigger class="size-9" aria-label={m.sidebar_toggle()} />
+			<Separator orientation="vertical" class="h-5" />
+			<span class="truncate font-semibold" data-testid="brand">{data.appName}</span>
+		</div>
+		<main class="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-section p-4 md:p-6">
+			{@render children()}
+		</main>
+	</Sidebar.Inset>
+	<Toaster theme={data.theme} />
+</Sidebar.Provider>

@@ -13,7 +13,9 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			adapter: adapter()
+			adapter: adapter(),
+			// Hashes for the inline hydration script; the full policy is assembled in src/hooks.server.ts.
+			csp: { mode: 'hash', directives: { 'script-src': ['self'] } }
 		}),
 
 		paraglideVitePlugin({
@@ -34,6 +36,10 @@ export default defineConfig({
 					include: ['src/**/*.{test,spec}.{js,ts}'],
 					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}']
 				}
+			},
+			{
+				extends: './vite.config.ts',
+				test: { name: 'agent', environment: 'node', include: ['agent/src/**/*.test.ts'] }
 			}
 		]
 	}

@@ -4,8 +4,8 @@
 
 | # | Faz | Durum |
 |---|---|---|
-| 0 | Araştırma + iskelet | araştırma tamam (2026-12-14), iskelet onay bekliyor |
-| 1 | Kurulum + kimlik | bekliyor |
+| 0 | Araştırma + iskelet | tamam (2026-12-14) |
+| 1 | Kurulum + kimlik | sırada |
 | 2 | İzleme | bekliyor |
 | 3 | Servisler ve sistem | bekliyor |
 | 4 | Terminal + dosyalar | bekliyor |
@@ -41,3 +41,6 @@
 - 2026-12-14 — Araştırma tamam (`docs/research/`, 10 dosya). Sonuçlar: SvelteKit 3 (#lib, TS 6.0.x, Vite 8), Node 26 LTS; WebSocket için özel `server.js` + `ws`, loglar SSE; Caddy admin API yalnız root Unix soketi, `caddy-api.service`, tek `POST /load`, WS için `stream_close_delay`; Docker portları ufw'yu atlar → veritabanlarına yayınlanmış port yok; ajan pm2 daemon'unu başlatmaz, pm2 ≥ 7.1.4; restic resmi ikili 0.20 (apt değil); node-pty arch başına önceden derlenir; SSL uyarısı "yenileme gecikti" olarak.
 - 2026-12-14 — Açık sorular kullanıcı tarafından Claude'a bırakıldı ("ne gerekiyorsa yap"): Redis + Valkey ikisi de sunulur, varsayılan Valkey; CSP: tema sunucu tarafında (cookie → `<html class>`), inline script yok; `style-src 'unsafe-inline'` yalnız terminal sayfasında; UI kit = shadcn-svelte bileşenleri + proje sarmalayıcıları, ui-rules ve dup-check lint kuralları geçerli (raw-element kontrolleri shadcn bileşenlerine göre).
 - 2026-12-14 — Tarayıcı testleri: rutin Playwright testleri bu sunucuda headless (Chromium/Firefox/WebKit arm64 destekli); gerçek macOS Safari/Chrome kontrolü için MacBook'ta `playwright run-server`, VM'den `wsEndpoint` ile bağlanılır (onay bekliyor).
+- 2026-12-14 — Faz 0 tamam: SvelteKit 3 + shadcn-svelte (vega, zinc) iskeleti, config/DB/audit/settings servisleri, CSP (hash modu, inline yok), sunucu tarafı tema, TR/EN, root ajan iskeleti (NDJSON Unix soket, zod'lu op kaydı, exec sarmalayıcı), `scripts/dup-check.mjs` lint (15 kural), systemctl sarmalayıcı script'ler, doctor. Kapılar: check 0 hata, lint temiz, unit 31+19, E2E 22 (desktop+phone), build temiz.
+- 2026-12-14 — Sapmalar (panel ajanı raporundan): CSP'ye `style-src-attr 'unsafe-hashes' sha256` (SvelteKit svelte-announcer inline style attribute); shadcn sidebar'da iki dosya yamalandı (inline style → layout.css); form doğrulama hatası 200 döner (400 console error üretiyor); Paraglide dil çerezi istemcide yazılır, SESSION_SECURE'u izlemez (faz 1'de sunucuya taşınacak); tema çerez yoksa açık.
+- 2026-12-14 — Kurulum notları (faz 1): sunucuda `libatomic1` Node 26 için zorunlu; panel env: NODE_ENV, APP_KEY, PORT, HOST=127.0.0.1, ORIGIN; `drizzle/` release içinde, WorkingDirectory uygulama kökü; Paraglide build'i CDN'e ihtiyaç duyar (release tarball CI'da üretilir); `setup|update|backup|restore` script'leri faz 1'de.

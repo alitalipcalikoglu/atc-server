@@ -1,0 +1,72 @@
+<script lang="ts">
+	import * as Card from '#lib/components/ui/card/index.js';
+	import CardGrid from '#lib/components/app/CardGrid.svelte';
+	import Hint from '#lib/components/app/Hint.svelte';
+	import PageHeader from '#lib/components/app/PageHeader.svelte';
+	import PageTitle from '#lib/components/app/PageTitle.svelte';
+	import SettingRow from '#lib/components/app/SettingRow.svelte';
+	import StatTile from '#lib/components/app/StatTile.svelte';
+	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
+	import { formatBytes, formatDuration } from '#lib/format.js';
+	import * as m from '#lib/paraglide/messages.js';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+
+	const diskTone = $derived(
+		data.disk.usedPercent >= 90 ? 'err' : data.disk.usedPercent >= 80 ? 'warn' : 'ok'
+	);
+	const loadTone = $derived(data.load1 > data.cores ? 'warn' : 'ok');
+</script>
+
+<PageTitle section={m.nav_panel()} />
+
+<PageHeader title={m.nav_panel()} />
+
+<CardGrid cols={3}>
+	<StatTile label={m.stat_uptime()} value={formatDuration(data.uptimeSeconds)} />
+	<StatTile
+		label={m.stat_load()}
+		value={data.load1.toFixed(2)}
+		hint={m.stat_load_hint({ cores: data.cores })}
+		tone={loadTone}
+	/>
+	<StatTile
+		label={m.stat_disk()}
+		value={`${data.disk.usedPercent}%`}
+		hint={m.stat_disk_hint({
+			free: formatBytes(data.disk.free),
+			total: formatBytes(data.disk.total)
+		})}
+		tone={diskTone}
+	/>
+</CardGrid>
+
+<Card.Root>
+	<Card.Header>
+		<Card.Title><h2>{m.install_title()}</h2></Card.Title>
+		<Card.Description>{m.install_description()}</Card.Description>
+	</Card.Header>
+	<Card.Content class="divide-y">
+		<SettingRow label={m.install_db()}>
+			{#snippet control()}
+				<StatusBadge
+					tone={data.install.dbMigrated ? 'ok' : 'err'}
+					text={data.install.dbMigrated ? m.status_ready() : m.status_error()}
+				/>
+			{/snippet}
+		</SettingRow>
+		<SettingRow
+			label={m.install_agent()}
+			description={m.install_agent_path({ path: data.install.agentSocketPath })}
+		>
+			{#snippet control()}
+				<Hint text={m.hint_agent_socket()} />
+				<StatusBadge
+					tone={data.install.agentSocket ? 'ok' : 'warn'}
+					text={data.install.agentSocket ? m.status_ready() : m.status_missing()}
+				/>
+			{/snippet}
+		</SettingRow>
+	</Card.Content>
+</Card.Root>

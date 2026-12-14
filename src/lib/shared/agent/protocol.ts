@@ -1,0 +1,64 @@
+// Wire protocol between the panel (client) and the root agent (server).
+// Transport: Unix domain socket, newline-delimited JSON, one frame per line.
+import { z } from 'zod';
+
+export const PROTOCOL_VERSION = 1;
+
+export const agentErrorCode = z.enum([
+	'bad_request', // malformed frame or params failed validation
+	'unknown_op',
+	'forbidden',
+	'not_found',
+	'conflict',
+	'timeout',
+	'exec_failed', // a child process exited non-zero
+	'internal'
+]);
+export type AgentErrorCode = z.infer<typeof agentErrorCode>;
+
+export const requestFrame = z
+	.object({
+		id: z.string().min(1).max(64),
+		op: z.string().min(1).max(64),
+		params: z.unknown().optional()
+	})
+	.strict();
+export type RequestFrame = z.infer<typeof requestFrame>;
+
+export const responseFrame = z.discriminatedUnion('ok', [
+	z.object({ id: z.string(), ok: z.literal(true), result: z.unknown() }).strict(),
+	z
+		.object({
+			id: z.string(),
+			ok: z.literal(false),
+			error: z.object({ code: agentErrorCode, message: z.string(), detail: z.unknown().optional() })
+		})
+		.strict()
+]);
+export type ResponseFrame = z.infer<typeof responseFrame>;
+
+// Streamed events for long-running ops (jobs); the final response frame closes the stream.
+export const eventFrame = z
+	.object({
+		id: z.string(),
+		event: z.enum(['log', 'progress']),
+		data: z.unknown()
+	})
+	.strict();
+export type EventFrame = z.infer<typeof eventFrame>;
+
+export const serverFrame = z.union([responseFrame, eventFrame]);
+export type ServerFrame = z.infer<typeof serverFrame>;
+
+export class AgentError extends Error {
+	constructor(
+		public readonly code: AgentErrorCode,
+		message: string,
+		public readonly detail?: unknown
+	) {
+		super(message);
+		this.name = 'AgentError';
+	}
+}
+
+export const MAX_FRAME_BYTES = 1024 * 1024;

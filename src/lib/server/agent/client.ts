@@ -1,0 +1,133 @@
+// Panel-side client for the root agent. One lazily opened socket, request/response by id.
+import { createConnection, type Socket } from 'node:net';
+import { randomUUID } from 'node:crypto';
+import { ops, type OpName, type OpParams, type OpResult } from '#lib/shared/agent/ops.js';
+import { AgentError, MAX_FRAME_BYTES, serverFrame } from '#lib/shared/agent/protocol.js';
+import { config } from '#lib/server/config.js';
+import { log } from '#lib/server/log.js';
+
+type Pending = {
+	resolve: (v: unknown) => void;
+	reject: (e: Error) => void;
+	onEvent?: (event: string, data: unknown) => void;
+	timer: NodeJS.Timeout;
+};
+
+const DEFAULT_TIMEOUT_MS = 15_000;
+
+class AgentClient {
+	private socket: Socket | null = null;
+	private connecting: Promise<Socket> | null = null;
+	private buffer = '';
+	private readonly pending = new Map<string, Pending>();
+
+	private connect(): Promise<Socket> {
+		if (this.socket && !this.socket.destroyed) return Promise.resolve(this.socket);
+		if (this.connecting) return this.connecting;
+		this.connecting = new Promise<Socket>((resolve, reject) => {
+			const sock = createConnection(config.AGENT_SOCKET);
+			sock.setEncoding('utf8');
+			const fail = (err: Error) => {
+				this.connecting = null;
+				reject(new AgentError('internal', `agent socket unavailable: ${err.message}`));
+			};
+			sock.once('error', fail);
+			sock.once('connect', () => {
+				sock.off('error', fail);
+				sock.on('error', (err) => log.warn({ err }, 'agent socket error'));
+				sock.on('data', (chunk: string) => this.onData(chunk));
+				sock.on('close', () => this.onClose());
+				this.socket = sock;
+				this.connecting = null;
+				resolve(sock);
+			});
+		});
+		return this.connecting;
+	}
+
+	private onData(chunk: string) {
+		this.buffer += chunk;
+		if (this.buffer.length > MAX_FRAME_BYTES) {
+			log.error('agent frame too large, dropping connection');
+			this.socket?.destroy();
+			return;
+		}
+		let nl: number;
+		while ((nl = this.buffer.indexOf('\n')) >= 0) {
+			const line = this.buffer.slice(0, nl);
+			this.buffer = this.buffer.slice(nl + 1);
+			if (!line.trim()) continue;
+			this.onFrame(line);
+		}
+	}
+
+	private onFrame(line: string) {
+		let parsed: unknown;
+		try {
+			parsed = JSON.parse(line);
+		} catch {
+			log.error('agent sent invalid JSON');
+			return;
+		}
+		const frame = serverFrame.safeParse(parsed);
+		if (!frame.success) {
+			log.error({ issues: frame.error.issues }, 'agent sent an invalid frame');
+			return;
+		}
+		const p = this.pending.get(frame.data.id);
+		if (!p) return;
+		if ('event' in frame.data) {
+			p.onEvent?.(frame.data.event, frame.data.data);
+			return;
+		}
+		clearTimeout(p.timer);
+		this.pending.delete(frame.data.id);
+		if (frame.data.ok) p.resolve(frame.data.result);
+		else
+			p.reject(
+				new AgentError(frame.data.error.code, frame.data.error.message, frame.data.error.detail)
+			);
+	}
+
+	private onClose() {
+		this.socket = null;
+		this.buffer = '';
+		for (const [id, p] of this.pending) {
+			clearTimeout(p.timer);
+			p.reject(new AgentError('internal', 'agent connection closed'));
+			this.pending.delete(id);
+		}
+	}
+
+	async call<N extends OpName>(
+		op: N,
+		params: OpParams<N>,
+		opts: { timeoutMs?: number; onEvent?: (event: string, data: unknown) => void } = {}
+	): Promise<OpResult<N>> {
+		const def = ops[op];
+		def.params.parse(params);
+		const sock = await this.connect();
+		const id = randomUUID();
+		const raw = await new Promise<unknown>((resolve, reject) => {
+			const timer = setTimeout(() => {
+				this.pending.delete(id);
+				reject(new AgentError('timeout', `agent op ${op} timed out`));
+			}, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+			this.pending.set(id, { resolve, reject, onEvent: opts.onEvent, timer });
+			sock.write(JSON.stringify({ id, op, params }) + '\n');
+		});
+		return def.result.parse(raw) as OpResult<N>;
+	}
+
+	/** True when the agent answers a ping; never throws. */
+	async available(): Promise<boolean> {
+		try {
+			await this.call('agent.ping', {}, { timeoutMs: 2000 });
+			return true;
+		} catch {
+			return false;
+		}
+	}
+}
+
+export const agent = new AgentClient();
