@@ -11,6 +11,7 @@
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
 	import StatTile from '#lib/components/app/StatTile.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
+	import WarnAlert from '#lib/components/app/WarnAlert.svelte';
 	import { formatBytes, formatDuration } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
@@ -56,6 +57,20 @@
 		tone={diskTone}
 	/>
 </CardGrid>
+
+{#if data.securityFindings}
+	<WarnAlert
+		title={m.home_security_warnings({ count: data.securityFindings })}
+		testid="home-security"
+	>
+		<a
+			class="underline underline-offset-4"
+			href={resolve(localizeHref('/security') as ResolvablePath)}
+		>
+			{m.home_security_link()}
+		</a>
+	</WarnAlert>
+{/if}
 
 {#if data.updates}
 	<div

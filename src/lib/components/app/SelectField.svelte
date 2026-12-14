@@ -1,0 +1,44 @@
+<script lang="ts">
+	import * as Select from '#lib/components/ui/select/index.js';
+	import { Label } from '#lib/components/ui/label/index.js';
+
+	let {
+		id,
+		name,
+		label,
+		options,
+		value = $bindable(''),
+		help,
+		error
+	}: {
+		id: string;
+		name: string;
+		label: string;
+		options: readonly { value: string; label: string }[];
+		value?: string;
+		help?: string;
+		error?: string;
+	} = $props();
+
+	const current = $derived(options.find((o) => o.value === value)?.label ?? '');
+</script>
+
+<div class="flex min-w-0 flex-col gap-1.5">
+	<Label for={id}>{label}</Label>
+	<input type="hidden" {name} {value} />
+	<Select.Root type="single" bind:value={() => value, (v) => (value = v)}>
+		<Select.Trigger {id} class="tap w-full" aria-invalid={error ? true : undefined}>
+			{current}
+		</Select.Trigger>
+		<Select.Content>
+			{#each options as o (o.value)}
+				<Select.Item value={o.value} label={o.label} />
+			{/each}
+		</Select.Content>
+	</Select.Root>
+	{#if error}
+		<p class="text-sm text-destructive">{error}</p>
+	{:else if help}
+		<p class="text-sm text-muted-foreground">{help}</p>
+	{/if}
+</div>

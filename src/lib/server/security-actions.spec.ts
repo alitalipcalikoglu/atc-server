@@ -1,0 +1,192 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RequestEvent } from '@sveltejs/kit';
+
+const audits: { action: string; target?: string }[] = [];
+vi.mock('#lib/server/auth/guard.js', () => ({ requireSudo: () => undefined }));
+vi.mock('#lib/server/audit.js', () => ({
+	audit: (_actor: string, action: string, target?: string) => audits.push({ action, target })
+}));
+
+import {
+	addKeyAction,
+	addRuleAction,
+	banAction,
+	deleteRuleAction,
+	fail2banConfigAction,
+	firewallAction,
+	installFail2banAction,
+	passwordAction,
+	removeKeyAction,
+	sshAction,
+	sudoAction
+} from './security-actions.js';
+import { fakeSecurity, resetFakeSecurity } from './security.js';
+import { getJob, resetJobs } from './jobs.js';
+
+function event(fields: Record<string, string> = {}) {
+	return {
+		locals: { user: { username: 'admin' } },
+		url: new URL('http://x/security'),
+		request: new Request('http://x/security', {
+			method: 'POST',
+			body: new URLSearchParams(fields)
+		}),
+		getClientAddress: () => '127.0.0.1'
+	} as unknown as RequestEvent;
+}
+const KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOnewkeyforthetests deploy@ci';
+
+describe('security actions', () => {
+	beforeEach(() => {
+		process.env.ATC_E2E_FAKE_STATS = '1';
+		resetFakeSecurity();
+		audits.length = 0;
+	});
+	afterEach(() => {
+		delete process.env.ATC_E2E_FAKE_STATS;
+		resetJobs();
+	});
+
+	it('turns the firewall on and off and audits both', async () => {
+		expect(await firewallAction(event({ active: 'true' }))).toMatchObject({
+			ok: true,
+			active: true
+		});
+		expect(fakeSecurity().firewall.active).toBe(true);
+		await firewallAction(event({ active: 'false' }));
+		expect(audits.map((a) => a.action)).toEqual([
+			'security.firewall.enable',
+			'security.firewall.disable'
+		]);
+	});
+
+	it('validates rule fields and keeps the field errors', async () => {
+		const bad = await addRuleAction(
+			event({ action: 'allow', port: '80;ls', proto: 'tcp', from: 'nope', comment: '' })
+		);
+		expect(bad).toMatchObject({ ok: false });
+		expect((bad as { fieldErrors: Record<string, string> }).fieldErrors).toHaveProperty('port');
+		expect((bad as { fieldErrors: Record<string, string> }).fieldErrors).toHaveProperty('from');
+		const ok = await addRuleAction(
+			event({ action: 'allow', port: '8080', proto: 'tcp', from: '', comment: 'dev' })
+		);
+		expect(ok).toMatchObject({ ok: true });
+		expect(fakeSecurity().firewall.rules.at(-1)).toMatchObject({ to: '8080/tcp', comment: 'dev' });
+		expect(audits.map((a) => a.action)).toContain('security.firewall.rule.add');
+	});
+
+	it('deletes a rule by number and refuses a vanished one', async () => {
+		// the fake only lists rules while the firewall is on
+		expect(await deleteRuleAction(event({ num: '1' }))).toMatchObject({ ok: false });
+		fakeSecurity().firewall.active = true;
+		expect(await deleteRuleAction(event({ num: '2' }))).toMatchObject({ ok: true });
+		expect(fakeSecurity().firewall.rules).toHaveLength(1);
+		expect(await deleteRuleAction(event({ num: '9' }))).toMatchObject({ ok: false });
+	});
+
+	it('sends only the changed ssh settings and maps the lockout refusal', async () => {
+		const refused = await sshAction(
+			event({ port: '22', permitRootLogin: 'prohibit-password', passwordAuthentication: 'false' })
+		);
+		expect(refused).toMatchObject({ ok: true });
+		expect(fakeSecurity().ssh.passwordAuthentication).toBe(false);
+		fakeSecurity().ssh.passwordAuthentication = true;
+		fakeSecurity().keys.atc = [];
+		const noKey = await sshAction(
+			event({ port: '22', permitRootLogin: 'prohibit-password', passwordAuthentication: 'false' })
+		);
+		expect(noKey).toMatchObject({ ok: false });
+		expect((noKey as { fieldErrors: Record<string, string> }).fieldErrors).toHaveProperty(
+			'passwordAuthentication'
+		);
+		expect(
+			await sshAction(
+				event({ port: '22', permitRootLogin: 'prohibit-password', passwordAuthentication: 'true' })
+			)
+		).toMatchObject({ ok: false });
+		expect(
+			await sshAction(
+				event({ port: '2222', permitRootLogin: 'no', passwordAuthentication: 'true' })
+			)
+		).toMatchObject({ ok: true });
+		expect(fakeSecurity().ssh).toMatchObject({ port: 2222, permitRootLogin: 'no' });
+	});
+
+	it('checks the password length and confirmation', async () => {
+		const short = await passwordAction(
+			event({ name: 'deploy', password: 'short', confirm: 'short' })
+		);
+		expect(short).toMatchObject({ ok: false });
+		expect((short as { fieldErrors: Record<string, string> }).fieldErrors).toHaveProperty(
+			'password'
+		);
+		const mismatch = await passwordAction(
+			event({ name: 'deploy', password: 'a-long-password-1', confirm: 'a-long-password-2' })
+		);
+		expect((mismatch as { fieldErrors: Record<string, string> }).fieldErrors).toHaveProperty(
+			'confirm'
+		);
+		expect(
+			await passwordAction(
+				event({ name: 'deploy', password: 'a-long-password-1', confirm: 'a-long-password-1' })
+			)
+		).toMatchObject({ ok: true });
+		expect(
+			await passwordAction(
+				event({ name: 'ghost', password: 'a-long-password-1', confirm: 'a-long-password-1' })
+			)
+		).toMatchObject({ ok: false });
+		expect(JSON.stringify(audits)).not.toContain('a-long-password');
+	});
+
+	it('grants sudo and protects root and the last sudo user', async () => {
+		expect(await sudoAction(event({ name: 'deploy', sudo: 'true' }))).toMatchObject({ ok: true });
+		expect(await sudoAction(event({ name: 'deploy', sudo: 'false' }))).toMatchObject({ ok: true });
+		expect(await sudoAction(event({ name: 'atc', sudo: 'false' }))).toMatchObject({ ok: false });
+		expect(await sudoAction(event({ name: 'root', sudo: 'false' }))).toMatchObject({ ok: false });
+	});
+
+	it('adds and removes keys and refuses a lockout', async () => {
+		expect(await addKeyAction(event({ user: 'deploy', key: KEY }))).toMatchObject({ ok: true });
+		expect(fakeSecurity().keys.deploy).toHaveLength(1);
+		expect(
+			await addKeyAction(event({ user: 'deploy', key: 'not a key at all, really not' }))
+		).toMatchObject({
+			ok: false,
+			fieldErrors: { key: expect.stringContaining('ssh') as string }
+		});
+		const fingerprint = fakeSecurity().keys.atc[0].fingerprint;
+		// password login on: removing is fine
+		expect(
+			await removeKeyAction(
+				event({ user: 'deploy', fingerprint: fakeSecurity().keys.deploy[0].fingerprint })
+			)
+		).toMatchObject({ ok: true });
+		fakeSecurity().ssh.passwordAuthentication = false;
+		expect(await removeKeyAction(event({ user: 'atc', fingerprint }))).toMatchObject({ ok: false });
+		expect(fakeSecurity().keys.atc).toHaveLength(1);
+	});
+
+	it('installs fail2ban as a job, saves its config and bans', async () => {
+		const started = installFail2banAction(event());
+		expect(started).toMatchObject({ ok: true });
+		const job = getJob((started as unknown as { jobId: string }).jobId)!;
+		await vi.waitFor(() => expect(job.status).toBe('ok'));
+		expect(installFail2banAction(event())).toMatchObject({ ok: true });
+		const bad = await fail2banConfigAction(event({ maxretry: '0', findtime: 'x', bantime: '1h' }));
+		expect(bad).toMatchObject({ ok: false });
+		expect(
+			await fail2banConfigAction(event({ maxretry: '3', findtime: '5m', bantime: '2h' }))
+		).toMatchObject({ ok: true });
+		expect(fakeSecurity().fail2ban.config).toEqual({ maxretry: 3, findtime: '5m', bantime: '2h' });
+		expect(await banAction(event({ jail: 'sshd', ip: 'bad', unban: 'false' }))).toMatchObject({
+			ok: false
+		});
+		expect(
+			await banAction(event({ jail: 'sshd', ip: '203.0.113.9', unban: 'false' }))
+		).toMatchObject({ ok: true });
+		expect(fakeSecurity().fail2ban.banned).toEqual(['203.0.113.9']);
+		await banAction(event({ jail: 'sshd', ip: '203.0.113.9', unban: 'true' }));
+		expect(fakeSecurity().fail2ban.banned).toEqual([]);
+	});
+});

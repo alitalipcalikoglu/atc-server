@@ -42,7 +42,7 @@
 		{ label: m.nav_apps, icon: BoxesIcon, path: '/apps' },
 		{ label: m.nav_docker, icon: ContainerIcon, path: '/docker' },
 		{ label: m.nav_databases, icon: DatabaseIcon, path: '/databases' },
-		{ label: m.nav_security, icon: ShieldIcon },
+		{ label: m.nav_security, icon: ShieldIcon, path: '/security' },
 		{ label: m.nav_backups, icon: HardDriveIcon },
 		{ label: m.nav_notifications, icon: BellIcon },
 		{ label: m.nav_settings, icon: SettingsIcon, path: '/settings' }

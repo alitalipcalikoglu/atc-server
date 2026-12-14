@@ -10,6 +10,9 @@ vi.mock('#lib/server/monitor.js', () => monitor);
 vi.mock('#lib/server/system.js', () => ({
 	updatesSummary: () => Promise.resolve({ count: 3, security: 1 })
 }));
+vi.mock('#lib/server/security-view.js', () => ({
+	findingsNow: () => Promise.resolve(['firewall_off', 'ssh_password_on'])
+}));
 vi.mock('#lib/server/config.js', () => ({ config: { AGENT_SOCKET: '/run/atc/agent.sock' } }));
 vi.mock('#lib/server/db/index.js', () => ({ isMigrated: () => true }));
 
@@ -18,6 +21,7 @@ type Data = {
 	uptimeSeconds: number;
 	cores: number;
 	disk: { total: number; usedPercent: number };
+	securityFindings: number | null;
 	install: { agentUp: boolean; agentSocketPath: string };
 };
 const run = async () => (await load({} as Parameters<typeof load>[0])) as unknown as Data;
@@ -32,6 +36,7 @@ describe('home load', () => {
 		monitor.loadDisks.mockResolvedValue(fakeDisks);
 		const data = await run();
 		expect(data.install.agentUp).toBe(true);
+		expect(data.securityFindings).toBe(2);
 		expect(data.uptimeSeconds).toBe(stats.uptimeSec);
 		expect(data.cores).toBe(stats.cpu.cores.length);
 		expect(data.disk.total).toBe(fakeDisks[0]?.totalBytes);
@@ -42,6 +47,7 @@ describe('home load', () => {
 		monitor.agentReady.mockReturnValue(false);
 		const data = await run();
 		expect(data.install.agentUp).toBe(false);
+		expect(data.securityFindings).toBeNull();
 		expect(data.install.agentSocketPath).toBe('/run/atc/agent.sock');
 		expect(data.disk.total).toBeGreaterThan(0);
 		expect(data.cores).toBeGreaterThan(0);

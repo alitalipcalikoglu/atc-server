@@ -1,0 +1,156 @@
+// Pure helpers for the Security page: finding metadata, input validation shared by the forms and
+// the actions, the sudo/lockout guards and the dialog states.
+import type { Tone } from '#lib/components/app/tone.js';
+
+export const SECURITY_TABS = ['overview', 'firewall', 'ssh', 'users', 'fail2ban'] as const;
+export type SecurityTab = (typeof SECURITY_TABS)[number];
+
+export type SecurityFindingCode =
+	| 'firewall_off'
+	| 'firewall_missing'
+	| 'ssh_password_on'
+	| 'ssh_root_password'
+	| 'fail2ban_missing'
+	| 'fail2ban_inactive';
+export type Severity = 'high' | 'medium' | 'low';
+
+/** Severity and the tab where a finding is fixed. */
+export const FINDING_META: Record<SecurityFindingCode, { severity: Severity; tab: SecurityTab }> = {
+	firewall_off: { severity: 'high', tab: 'firewall' },
+	firewall_missing: { severity: 'high', tab: 'firewall' },
+	ssh_password_on: { severity: 'medium', tab: 'ssh' },
+	ssh_root_password: { severity: 'high', tab: 'ssh' },
+	fail2ban_missing: { severity: 'medium', tab: 'fail2ban' },
+	fail2ban_inactive: { severity: 'medium', tab: 'fail2ban' }
+};
+export const severityTone = (s: Severity): Tone => (s === 'high' ? 'err' : 'warn');
+
+/** `80`, `80,443`, `6000:6100`: same rule as the agent's `firewall.rule.add`. */
+export const PORT_SPEC = /^\d{1,5}(:\d{1,5})?(,\d{1,5}(:\d{1,5})?){0,14}$/;
+export const FIREWALL_ACTIONS = ['allow', 'deny', 'limit'] as const;
+export const FIREWALL_PROTOS = ['tcp', 'udp', 'any'] as const;
+export const ROOT_LOGIN_MODES = ['yes', 'prohibit-password', 'no'] as const;
+export const FINDTIME_SPEC = /^\d+[smhd]?$/;
+export const BANTIME_SPEC = /^-?\d+[smhdw]?$/;
+export const MIN_PASSWORD_LENGTH = 12;
+
+/** Every number of a port spec is 1-65535 and every range ascends. */
+export function validPortSpec(spec: string): boolean {
+	if (!PORT_SPEC.test(spec)) return false;
+	return spec.split(',').every((part) => {
+		const [a, b] = part.split(':').map(Number);
+		return a >= 1 && a <= 65535 && (b === undefined || (b >= a && b <= 65535));
+	});
+}
+
+const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+export function isIpv4(value: string): boolean {
+	return IPV4.test(value);
+}
+export function isIpv6(value: string): boolean {
+	if (!/^[0-9a-fA-F:.]+$/.test(value) || !value.includes(':')) return false;
+	const halves = value.split('::');
+	if (halves.length > 2) return false;
+	const groups = (s: string) => (s === '' ? [] : s.split(':'));
+	const all = halves.flatMap(groups);
+	const last = all[all.length - 1];
+	let count = all.length;
+	if (last?.includes('.')) {
+		if (!isIpv4(last)) return false;
+		count += 1; // an embedded IPv4 tail takes two groups
+		all.pop();
+	}
+	if (!all.every((g) => /^[0-9a-fA-F]{1,4}$/.test(g))) return false;
+	return halves.length === 2 ? count < 8 : count === 8;
+}
+export const isIpAddress = (value: string): boolean => isIpv4(value) || isIpv6(value);
+/** An address or a CIDR (`10.0.0.0/8`), as the firewall source field takes it. */
+export function isAddressOrCidr(value: string): boolean {
+	const [addr, bits, ...rest] = value.split('/');
+	if (rest.length > 0 || !isIpAddress(addr)) return false;
+	if (bits === undefined) return true;
+	if (!/^\d{1,3}$/.test(bits)) return false;
+	return Number(bits) <= (isIpv4(addr) ? 32 : 128);
+}
+
+export type UserRow = { name: string; sudo: boolean };
+
+/** Sudo may be revoked from neither root nor the last remaining sudo user. */
+export function canRevokeSudo(users: readonly UserRow[], name: string): boolean {
+	if (name === 'root') return false;
+	return users.some((u) => u.sudo && u.name !== name && u.name !== 'root');
+}
+
+/** Whether removing `removeUser`'s access (last key / sudo) would leave password-less SSH with nobody. */
+export function wouldLockOut(
+	passwordAuthentication: boolean,
+	sudoUsersWithKeys: readonly string[],
+	removeUser: string
+): boolean {
+	if (passwordAuthentication) return false;
+	return sudoUsersWithKeys.every((u) => u === removeUser);
+}
+
+export type KeyView = { type: string; fingerprint: string; bits: number; comment: string };
+export type UserView = {
+	name: string;
+	uid: number;
+	sudo: boolean;
+	keys: number;
+	keyList: readonly KeyView[];
+	canRevoke: boolean;
+};
+export type RuleView = {
+	num: number;
+	to: string;
+	action: string;
+	from: string;
+	v6: boolean;
+	comment: string | null;
+	coversSsh: boolean;
+};
+export type FirewallView = {
+	installed: boolean;
+	active: boolean;
+	sshPort: number;
+	sshOpen: boolean;
+	rules: readonly RuleView[];
+};
+export type SshView = {
+	port: number;
+	permitRootLogin: string;
+	passwordAuthentication: boolean;
+	sudoUsersWithKeys: readonly string[];
+};
+export type JailView = {
+	name: string;
+	currentlyFailed: number;
+	totalFailed: number;
+	currentlyBanned: number;
+	totalBanned: number;
+	bannedIps: readonly string[];
+};
+export type Fail2banView = {
+	installed: boolean;
+	active: boolean;
+	config: { maxretry: number; findtime: string; bantime: string } | null;
+	jails: readonly JailView[];
+};
+
+export type ActiveSecurity =
+	| null
+	| { kind: 'firewall'; enable: boolean }
+	| { kind: 'addRule' }
+	| { kind: 'deleteRule'; rule: RuleView }
+	| {
+			kind: 'ssh';
+			fields: { port: string; permitRootLogin: string; passwordAuthentication: string };
+	  }
+	| { kind: 'password'; user: UserView }
+	| { kind: 'sudo'; user: UserView; sudo: boolean }
+	| { kind: 'addKey'; user: UserView }
+	| { kind: 'removeKey'; user: UserView; key: KeyView }
+	| { kind: 'f2bInstall' }
+	| { kind: 'f2bConfig'; fields: { maxretry: string; findtime: string; bantime: string } }
+	| { kind: 'ban' }
+	| { kind: 'unban'; jail: string; ip: string };

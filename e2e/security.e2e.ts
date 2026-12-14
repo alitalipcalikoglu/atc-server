@@ -1,0 +1,389 @@
+import type { Locator, Page, TestInfo } from '@playwright/test';
+import { auditActions, grantSudoRow, noHorizontalOverflow } from './auth';
+import { expect, ownTest } from './fixtures';
+
+// The Security page runs on the in-process fake host (ATC_E2E_FAKE_STATS=1) that every test file and
+// both Playwright projects share, seeded with: firewall installed but off with 2 rules, SSH on port 22
+// with password login on, users root / atc (sudo, 1 key) / deploy, fail2ban not installed. The flows
+// change it, so they run on the desktop project only, in file order; the phone project checks layout.
+
+const isPhone = (t: TestInfo) => t.project.name === 'phone';
+const KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOe2eTestKeyForTheSecurityPage ci@e2e';
+
+async function expectNoOverflow(page: Page): Promise<void> {
+	const o = await noHorizontalOverflow(page);
+	expect(o.scroll, 'no horizontal scroll').toBeLessThanOrEqual(o.client);
+}
+
+async function userMenu(page: Page, user: string, item: string): Promise<void> {
+	await page.getByRole('button', { name: `${user} için işlemler` }).click();
+	await page.getByRole('menuitem', { name: item, exact: true }).click();
+}
+
+const ruleRow = (page: Page, to: string): Locator =>
+	page.getByTestId('rule-row').filter({ has: page.getByText(to, { exact: true }) });
+
+ownTest.describe.configure({ mode: 'serial' });
+
+ownTest('the security page needs sudo mode first', async ({ own }) => {
+	await own.page.goto('/security');
+	await expect(own.page).toHaveURL(/\/sudo\?next=%2Fsecurity$/);
+});
+
+ownTest(
+	'the overview lists the findings, jumps to the fix and warns on the home page',
+	async ({ own }, t) => {
+		ownTest.skip(isPhone(t), 'shared fake host state');
+		const { page, session } = own;
+		grantSudoRow(session.id);
+
+		await page.goto('/');
+		const warning = page.getByTestId('home-security');
+		await expect(warning).toContainText('3 güvenlik uyarısı');
+		await warning.getByRole('link', { name: 'Güvenlik sayfasını aç' }).click();
+		await expect(page).toHaveURL(/\/security$/);
+
+		await expect(page.locator('h1')).toHaveText('Güvenlik');
+		await expect(page.locator('h1')).toHaveCount(1);
+		const codes = await page
+			.getByTestId('finding')
+			.evaluateAll((els) => els.map((e) => e.dataset.code));
+		expect(codes).toEqual(['firewall_off', 'ssh_password_on', 'fail2ban_missing']);
+		await expect(page.getByTestId('finding').first()).toContainText('Güvenlik duvarı kapalı');
+		await expect(page.getByText('Her şey yolunda')).toHaveCount(0);
+		await expect(page.getByText('Port 22')).toBeVisible();
+		await expect(page.getByText('Parola girişi: Açık · Root: Yalnızca anahtar')).toBeVisible();
+		await expectNoOverflow(page);
+
+		await page
+			.getByTestId('finding')
+			.filter({ hasText: 'fail2ban kurulu değil' })
+			.getByRole('link', { name: 'fail2ban sekmesine git' })
+			.click();
+		await expect(page).toHaveURL(/tab=fail2ban/);
+		await expect(page.getByRole('heading', { name: 'fail2ban kurulu değil' })).toBeVisible();
+	}
+);
+
+ownTest('turns the firewall on through a confirm, adds and deletes rules', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake host state');
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await page.goto('/security?tab=firewall');
+	await expect(page.getByText('Rules are not listed')).toHaveCount(0);
+	await expect(
+		page.getByText('Güvenlik duvarı kapalı olduğu için kurallar listelenmiyor')
+	).toBeVisible();
+	await expectNoOverflow(page);
+
+	await page.getByRole('switch', { name: 'Güvenlik duvarı' }).click();
+	const enable = page.getByRole('dialog');
+	await expect(enable).toContainText('22 numaralı SSH portuna otomatik izin verilir');
+	await expect(enable).toContainText('diğer tüm gelen portlar kapanır');
+	await enable.getByRole('button', { name: 'Duvarı aç' }).click();
+	await expect(page.getByText('Güvenlik duvarı açıldı')).toBeVisible();
+	await expect(page.getByTestId('rule-row')).toHaveCount(2);
+	await expect(ruleRow(page, '80,443/tcp')).toContainText('İzin ver');
+	await expect(page.getByRole('switch', { name: 'Güvenlik duvarı' })).toBeChecked();
+
+	await page.getByRole('button', { name: 'Kural ekle…' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Port', { exact: true }).fill('80;ls');
+	await dialog.getByRole('button', { name: 'Kuralı ekle' }).click();
+	await expect(dialog.getByText('Geçerli bir port girin')).toBeVisible();
+	await expect(dialog.getByLabel('Port', { exact: true })).toHaveValue('80;ls');
+	await dialog.getByLabel('Port', { exact: true }).fill('8080');
+	await dialog.getByLabel('Kaynak adres').fill('203.0.113.0/24');
+	await dialog.getByLabel('Not').fill('dev');
+	await dialog.getByRole('button', { name: 'Kuralı ekle' }).click();
+	await expect(page.getByText('8080 portu için kural eklendi')).toBeVisible();
+	await expect(ruleRow(page, '8080/tcp')).toContainText('203.0.113.0/24');
+	await expect(ruleRow(page, '8080/tcp')).toContainText('dev');
+
+	await page.getByRole('button', { name: '8080/tcp kuralını sil' }).click();
+	const del = page.getByRole('alertdialog');
+	await expect(del).toContainText('8080/tcp');
+	await del.getByRole('button', { name: 'Kuralı sil' }).click();
+	await expect(page.getByText('8080/tcp kuralı silindi')).toBeVisible();
+	await expect(ruleRow(page, '8080/tcp')).toHaveCount(0);
+
+	// deleting the only rule for the SSH port warns first, then the page flags the closed port
+	await page.getByRole('button', { name: '22/tcp kuralını sil' }).click();
+	const sshDel = page.getByRole('alertdialog');
+	await expect(sshDel).toContainText('22 numaralı SSH portuna izin veriyor');
+	await sshDel.getByRole('button', { name: 'Kuralı sil' }).click();
+	await expect(page.getByTestId('ssh-closed')).toContainText('22 numaralı SSH portuna izin veren');
+	await page.getByRole('button', { name: 'Kural ekle…' }).click();
+	await page.getByRole('dialog').getByLabel('Port', { exact: true }).fill('22');
+	await page.getByRole('dialog').getByRole('button', { name: 'Kuralı ekle' }).click();
+	await expect(page.getByTestId('ssh-closed')).toHaveCount(0);
+
+	// turning it off states the exposure; cancel keeps it on
+	await page.getByRole('switch', { name: 'Güvenlik duvarı' }).click();
+	const disable = page.getByRole('alertdialog');
+	await expect(disable).toContainText('tamamen açıkta kalır');
+	await disable.getByRole('button', { name: 'Vazgeç' }).click();
+	await expect(page.getByRole('switch', { name: 'Güvenlik duvarı' })).toBeChecked();
+	expect(auditActions()).toEqual(
+		expect.arrayContaining([
+			'security.firewall.enable',
+			'security.firewall.rule.add',
+			'security.firewall.rule.delete'
+		])
+	);
+});
+
+ownTest('refuses to turn password login off without a key, then allows it', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake host state');
+	const { page, session } = own;
+	grantSudoRow(session.id);
+
+	// atc is the only sudo user with a key: remove it through the keys dialog
+	await page.goto('/security?tab=users');
+	await userMenu(page, 'atc', 'SSH anahtarları…');
+	const keys = page.getByTestId('keys-dialog');
+	await expect(keys.locator('code')).toContainText('SHA256:fakeFingerprintAtcLaptop');
+	await expect(keys).toContainText('atc@laptop');
+	await keys.getByRole('button', { name: /anahtarını kaldır$/ }).click();
+	const remove = page.getByRole('alertdialog');
+	await expect(remove).toContainText('SHA256:fakeFingerprintAtcLaptop');
+	await remove.getByRole('button', { name: 'Anahtarı kaldır' }).click();
+	await expect(page.getByText('atc için anahtar kaldırıldı')).toBeVisible();
+	await expect(keys.getByTestId('keys-empty')).toBeVisible();
+	await keys.getByRole('button', { name: 'Kapat' }).first().click();
+	await expect(page.getByTestId('user-row').filter({ hasText: 'atc' })).toContainText('0 anahtar');
+
+	await page.goto('/security?tab=ssh');
+	await expect(page.getByText('Anahtarı olan bir sudo kullanıcısı yok')).toBeVisible();
+	await page.getByRole('switch', { name: 'Parola ile giriş' }).click();
+	const confirm = page.getByRole('dialog');
+	await expect(confirm).toContainText('anahtarınızın olduğundan emin olun');
+	await expect(confirm).toContainText('SSH hizmeti yeniden yüklenir');
+	await confirm.getByRole('button', { name: 'Kaydet ve yeniden yükle' }).click();
+	await expect(confirm.getByRole('alert')).toContainText('anahtarı olan bir sudo kullanıcısı yok');
+	await confirm.getByRole('button', { name: 'Vazgeç' }).click();
+	await expect(page.getByRole('switch', { name: 'Parola ile giriş' })).toBeChecked();
+
+	// add the key back (an invalid line is rejected inside the dialog)
+	await page.goto('/security?tab=users');
+	await userMenu(page, 'atc', 'SSH anahtarları…');
+	await page.getByRole('button', { name: 'Anahtar ekle…' }).click();
+	const add = page.getByRole('dialog').last();
+	await add.getByLabel('Açık anahtar').fill('this is not a key, not even close');
+	await add.getByRole('button', { name: 'Anahtarı ekle' }).click();
+	await expect(add.getByText('Geçerli bir açık anahtar girin')).toBeVisible();
+	await add.getByLabel('Açık anahtar').fill(KEY);
+	await add.getByRole('button', { name: 'Anahtarı ekle' }).click();
+	await expect(page.getByText('atc için anahtar eklendi')).toBeVisible();
+	await expect(page.getByTestId('keys-dialog')).toContainText('ci@e2e');
+	await page.getByTestId('keys-dialog').getByRole('button', { name: 'Kapat' }).first().click();
+
+	await page.goto('/security?tab=ssh');
+	await expect(page.getByText('Anahtarı olan sudo kullanıcıları: atc.')).toBeVisible();
+	await page.getByRole('switch', { name: 'Parola ile giriş' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Kaydet ve yeniden yükle' }).click();
+	await expect(page.getByText('SSH ayarları kaydedildi')).toBeVisible();
+	await expect(page.getByRole('switch', { name: 'Parola ile giriş' })).not.toBeChecked();
+
+	// the last keyed sudo user keeps its key while password login is off
+	await page.goto('/security?tab=users');
+	await userMenu(page, 'atc', 'SSH anahtarları…');
+	await page
+		.getByTestId('keys-dialog')
+		.getByRole('button', { name: /anahtarını kaldır$/ })
+		.click();
+	const guard = page.getByRole('alertdialog');
+	await guard.getByRole('button', { name: 'Anahtarı kaldır' }).click();
+	await expect(guard.getByRole('alert')).toContainText('erişim kaybolurdu');
+	await guard.getByRole('button', { name: 'Vazgeç' }).click();
+	await page.keyboard.press('Escape');
+
+	// back on: the shared host keeps its password login for the next runs
+	await page.goto('/security?tab=ssh');
+	await page.getByRole('switch', { name: 'Parola ile giriş' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Kaydet ve yeniden yükle' }).click();
+	await expect(page.getByRole('switch', { name: 'Parola ile giriş' })).toBeChecked();
+	expect(auditActions()).toEqual(
+		expect.arrayContaining([
+			'security.ssh.key.remove',
+			'security.ssh.key.add',
+			'security.ssh.config'
+		])
+	);
+});
+
+ownTest('changes the ssh port after a confirm that names the effects', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake host state');
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await page.goto('/security?tab=ssh');
+	const save = page.getByRole('button', { name: 'Kaydet…' });
+	await expect(save).toBeDisabled();
+	await page.getByLabel('SSH portu').fill('2222');
+	await expect(save).toBeEnabled();
+	await save.click();
+	const confirm = page.getByRole('dialog');
+	await expect(confirm).toContainText('port 2222');
+	await expect(confirm).toContainText('yeni port için güvenlik duvarı kuralı eklenir');
+	await expect(confirm).toContainText('anahtarınızın olduğundan emin olun');
+	await confirm.getByRole('button', { name: 'Kaydet ve yeniden yükle' }).click();
+	await expect(page.getByText('SSH ayarları kaydedildi')).toBeVisible();
+	await expect(page.getByLabel('SSH portu')).toHaveValue('2222');
+
+	await page.getByLabel('SSH portu').fill('22');
+	await save.click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Kaydet ve yeniden yükle' }).click();
+	await expect(page.getByText('SSH ayarları kaydedildi').last()).toBeVisible();
+	await expect(page.getByLabel('SSH portu')).toHaveValue('22');
+});
+
+ownTest('changes a password and a sudo right with confirms', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake host state');
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await page.goto('/security?tab=users');
+	await expect(page.getByTestId('user-row')).toHaveCount(3);
+	await expect(page.getByTestId('user-row').filter({ hasText: 'deploy' })).toContainText(
+		'Standart'
+	);
+	await expectNoOverflow(page);
+
+	await userMenu(page, 'deploy', 'Parola değiştir…');
+	const dialog = page.getByRole('dialog');
+	await expect(dialog).toContainText('eski parola hemen geçersiz olur');
+	await dialog.getByLabel('Yeni parola', { exact: true }).fill('short');
+	await dialog.getByLabel('Yeni parola (tekrar)').fill('short');
+	await dialog.getByRole('button', { name: 'Parolayı değiştir' }).click();
+	await expect(dialog.getByText('Parola en az 12 karakter olmalı.')).toBeVisible();
+	await dialog.getByLabel('Yeni parola', { exact: true }).fill('a-long-password-1');
+	await dialog.getByLabel('Yeni parola (tekrar)').fill('a-long-password-2');
+	await dialog.getByRole('button', { name: 'Parolayı değiştir' }).click();
+	await expect(dialog.getByText('Parolalar aynı değil.')).toBeVisible();
+	await dialog.getByLabel('Yeni parola (tekrar)').fill('a-long-password-1');
+	await dialog.getByRole('button', { name: 'Parolayı değiştir' }).click();
+	await expect(page.getByText('deploy parolası değiştirildi')).toBeVisible();
+
+	await userMenu(page, 'deploy', 'Sudo ver…');
+	const grant = page.getByRole('dialog');
+	await expect(grant).toContainText('root yetkisiyle komut çalıştırabilir');
+	await grant.getByRole('button', { name: 'Sudo ver' }).click();
+	await expect(page.getByTestId('user-row').filter({ hasText: 'deploy' })).toContainText('Sudo');
+	await userMenu(page, 'deploy', 'Sudo kaldır…');
+	const revoke = page.getByRole('alertdialog');
+	await expect(revoke).toContainText('sudo hemen çalışmayı bırakır');
+	await revoke.getByRole('button', { name: 'Sudo kaldır' }).click();
+	await expect(page.getByText('deploy sudo yetkisini kaybetti')).toBeVisible();
+
+	// root and the last sudo user cannot lose sudo
+	await page.getByRole('button', { name: 'atc için işlemler' }).click();
+	await expect(page.getByRole('menuitem', { name: 'Sudo kaldır…' })).toHaveAttribute(
+		'aria-disabled',
+		'true'
+	);
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: 'root için işlemler' }).click();
+	await expect(page.getByRole('menuitem', { name: 'Sudo kaldır…' })).toHaveAttribute(
+		'aria-disabled',
+		'true'
+	);
+	await page.keyboard.press('Escape');
+	const audits = auditActions();
+	expect(audits).toEqual(
+		expect.arrayContaining([
+			'security.user.password',
+			'security.user.sudo.grant',
+			'security.user.sudo.revoke'
+		])
+	);
+});
+
+ownTest('installs fail2ban as a job, saves its settings, bans and unbans', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake host state');
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await page.goto('/security?tab=fail2ban');
+	const card = page.getByTestId('fail2ban-install');
+	await expect(card).toContainText('fail2ban kurulu değil');
+	await expect(card).toContainText('apt');
+	await expectNoOverflow(page);
+
+	await page.getByRole('button', { name: "fail2ban'ı kur…" }).click();
+	const confirm = page.getByRole('dialog');
+	await expect(confirm).toContainText('Mevcut hizmetler ve dosyalar değişmez');
+	await confirm.getByRole('button', { name: "fail2ban'ı kur", exact: true }).click();
+	const job = page.getByTestId('job-dialog');
+	await expect(job).toContainText('Setting up fail2ban');
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+
+	await expect(page.getByTestId('f2b-state')).toContainText('Çalışıyor');
+	await expect(page.getByTestId('jail-row').filter({ hasText: 'sshd' })).toContainText('1 / 12');
+	await expect(page.getByTestId('fail2ban-install')).toHaveCount(0);
+
+	await page.getByLabel('En fazla hata').fill('3');
+	await page.getByLabel('Yasak süresi').fill('nope');
+	await page.getByRole('button', { name: 'Kaydet…' }).click();
+	const cfg = page.getByRole('dialog');
+	await expect(cfg).toContainText('3 hata');
+	await cfg.getByRole('button', { name: 'Kaydet', exact: true }).click();
+	await expect(cfg.getByRole('alert')).toContainText('Süre biçimi geçersiz');
+	await cfg.getByRole('button', { name: 'Vazgeç' }).click();
+	await page.getByLabel('Yasak süresi').fill('2h');
+	await page.getByRole('button', { name: 'Kaydet…' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Kaydet', exact: true }).click();
+	await expect(page.getByText('fail2ban ayarları kaydedildi')).toBeVisible();
+	await expect(page.getByLabel('Yasak süresi')).toHaveValue('2h');
+
+	await page.getByRole('button', { name: 'IP yasakla…' }).click();
+	const ban = page.getByRole('dialog');
+	await ban.getByLabel('IP adresi').fill('999.1.1.1');
+	await ban.getByRole('button', { name: "IP'yi yasakla" }).click();
+	await expect(ban.getByText('Geçerli bir IPv4 veya IPv6 adresi girin.')).toBeVisible();
+	await ban.getByLabel('IP adresi').fill('203.0.113.9');
+	await ban.getByRole('button', { name: "IP'yi yasakla" }).click();
+	await expect(page.getByText('203.0.113.9 yasaklandı')).toBeVisible();
+	const row = page.getByTestId('banned-row').filter({ hasText: '203.0.113.9' });
+	await expect(row).toBeVisible();
+
+	await row.getByRole('button', { name: '203.0.113.9 yasağını kaldır' }).click();
+	const unban = page.getByRole('dialog');
+	await expect(unban).toContainText('sshd jail');
+	await unban.getByRole('button', { name: 'Yasağı kaldır', exact: true }).click();
+	await expect(page.getByText('203.0.113.9 yasağı kaldırıldı')).toBeVisible();
+	await expect(page.getByTestId('banned-row')).toHaveCount(0);
+	expect(auditActions()).toEqual(
+		expect.arrayContaining([
+			'security.fail2ban.install',
+			'security.fail2ban.config',
+			'security.fail2ban.ban',
+			'security.fail2ban.unban'
+		])
+	);
+});
+
+ownTest('the overview shows what is left after the fixes', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake host state');
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await page.goto('/security');
+	const codes = await page
+		.getByTestId('finding')
+		.evaluateAll((els) => els.map((e) => e.dataset.code));
+	expect(codes).toEqual(['ssh_password_on']);
+	await page.goto('/');
+	await expect(page.getByTestId('home-security')).toContainText('1 güvenlik uyarısı');
+});
+
+ownTest('every security tab fits the screen without sideways scrolling', async ({ own }) => {
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	for (const tab of ['overview', 'firewall', 'ssh', 'users', 'fail2ban']) {
+		await page.goto(`/security?tab=${tab}`);
+		await expect(page.locator('h1')).toHaveCount(1);
+		await expectNoOverflow(page);
+	}
+	await page.goto('/security?tab=users');
+	await userMenu(page, 'atc', 'SSH anahtarları…');
+	await expect(page.getByTestId('keys-dialog')).toBeVisible();
+	await expectNoOverflow(page);
+});
