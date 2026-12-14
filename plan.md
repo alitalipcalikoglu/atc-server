@@ -48,6 +48,7 @@ Tarayıcı ──HTTPS──▶ Caddy ──▶ Panel (SvelteKit, kullanıcı: a
 | 11 | Yedekler | restic 0.20 depoları (yerel / S3 / SFTP, panelden ayarlanır), zamanlama (DST güvenli), saklama, DB dump'ları, geri yükleme + doğrulama |
 | 12 | Bildirimler | Kanallar: SMTP, Telegram, web push (PWA), webhook; kurallar (disk, servis, SSL — sabit gün değil "yenileme gecikti", deploy, yedek), outbox + yeniden deneme, olay kimliği (düştü/düzeldi eşleşir), tekrar sınırı + özet |
 | 13 | Kendini güncelleme + sürüm | Staging dizininde build, rename ile takas, DB yedeği, watchdog ile otomatik geri alma; temiz VM'de kurulum smoke testi, tam regresyon, v1.0.0 |
+| 14 | Git hesapları + esnek başlangıç | 14a başlangıç dosyası isteğe bağlı: boşsa `ecosystem.config.{cjs,js,json}` (ajan dosyayı ayrı bir node süreciyle JSON'a çevirir, her girdiyi `<pm2Name>:<girdi>` adıyla başlatır; durum/log/yeniden başlat tüm girdileri kapsar) ya da `package.json` `start` betiği; 14b GitHub hesapları (kişisel erişim anahtarı; `APP_KEY` ile şifreli, salt yazılır; `GET /user` ile doğrulanır), Uygulamalar → "Git hesapları" sekmesi; 14c depo listesi (`/user/repos`, dallar) + uygulama oluştururken hesap → depo → dal seçimi, uygulamanın dağıtım anahtarı depoya API ile kaydedilir (başarısızsa bugünkü elle adım); 14d GitHub OAuth cihaz akışı (kullanıcının kendi OAuth uygulaması, yalnız client id) |
 
 Her faz: §9 faz kontrol listesi (typecheck + lint + unit + fazın E2E'si + 390/1440 px ekran görüntüleri), commit + push, `project_state.md` güncellemesi.
 

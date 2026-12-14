@@ -18,6 +18,7 @@
 | 11 | Yedekler | tamam (2026-12-14) |
 | 12 | Bildirimler | tamam (2026-12-14) |
 | 13 | Kendini güncelleme + sürüm | tamam (2026-12-14, v1.0.0) |
+| 14 | Git hesapları + esnek başlangıç | sürüyor (2026-12-14): 14a başlangıç dosyası/ecosystem → 14b hesaplar → 14c depo seçimi → 14d cihaz akışı |
 
 ## Karar kaydı
 
@@ -74,3 +75,4 @@
 - 2026-12-14 — Faz 13 tamam (UI ajanı Sonnet): Ayarlar → Güncellemeler sekmesi (sürüm durumu + GitHub denetimi, "Güncellemeyi başlat…" onayı, panel yeniden başlarken de süren ilerleme penceresi `/api/updates/[id]`, kurulu sürümler + "Bu sürüme dön…", kaynak deposu/erişim anahtarı/ön sürüm/günlük denetim). Günlük denetim 04:23 (`startUpdateChecks`), yeni sürümde `update.available` bildirimi, ana sayfa uyarısında "Yeni sürüm vX hazır". Tam regresyon: check 0, lint temiz, vitest 363, Playwright 241 geçti.
 - 2026-12-14 — **v1.0.0 yayınlandı:** `CHANGELOG.md`, `package.json` 1.0.0, etiket `v1.0.0`, GitHub release `atc-server-1.0.0.tar.gz` + `.sha256` (`scripts/release.sh --publish`). Demo sunucu `install.sh` (latest) ile GitHub release'inden kuruldu.
 - 2026-12-14 — Kullanıcı kararı: doğrulama kodu yalnızca girişte bir kez sorulur, sonrasında hiçbir işlemde sorulmaz. `/sudo` rotası, `SudoNotice`, `grantSudo`/`SUDO_TTL_MS` kaldırıldı; `requireSudo`/`sudoActive` adları kaldı ama canlı oturum yeterli (`sudo_until` sütunu kullanılmadan duruyor, göç ileri yönlü). Tekrar açılmaz.
+- 2026-12-14 — Kullanıcı isteği (faz 14): GitHub hesapları eklenip yetkilendirilebilsin, depolar listelensin, uygulama oluştururken depo seçilsin; başlangıç dosyası zorunlu olmasın (ecosystem dosyasıyla birden çok süreç/worker çalıştıran uygulamalar var). Tasarım: ecosystem girdileri `<pm2Name>:<girdi>` adıyla ayrı ayrı başlatılır; hesap anahtarı yalnız GitHub API için kullanılır, klon yine uygulamanın SSH dağıtım anahtarıyla yapılır (anahtar depoya API ile eklenir).
