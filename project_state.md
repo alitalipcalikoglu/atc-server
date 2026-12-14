@@ -10,8 +10,8 @@
 | 3 | Servisler ve sistem | tamam (2026-12-14) |
 | 4 | Terminal + dosyalar | tamam (2026-12-14) |
 | 5 | Caddy + alan adları | bekliyor |
-| 6 | Node uygulamaları (pm2) | bekliyor |
-| 7 | Statik siteler | bekliyor |
+| 6 | Node uygulamaları (pm2) | sırada |
+| 7 | Statik siteler | tamam (2026-12-14) |
 | 8 | Docker | bekliyor |
 | 9 | Veritabanları | bekliyor |
 | 10 | Güvenlik duvarı ve erişim | bekliyor |
@@ -56,3 +56,4 @@
 - 2026-12-14 — Faz 5–7 veri katmanı hazır: `site`/`app`/`deploy` tabloları (`drizzle/0003`), `sites.ts` (CRUD, alan adı çakışması, Caddy config üretimi + `applyCaddy`), `apps.ts` (slug, port 4000–4999, şifreli env, tarif, sağlama: unix kullanıcı + dizin + deploy anahtarı), `deploy.ts` (git clone / arşiv → tarif → `current` symlink → pm2 → sağlık kontrolü → başarısızlıkta geri alma; son 5 sürüm). Karar: her sürüm taze sığ clone (fetch/ref yerine), app kullanıcısıyla; statik siteler `caddy` kullanıcısıyla.
 - 2026-12-14 — Faz 4 dosya yöneticisi tamam: `/files` (`?path`, `?hidden`, `?sort`/`?order`, `?page` 200 öğe), `/files/edit` (metin ≤ 256 KB, `expectedMtime` çakışma uyarısı, görsel önizleme, ikili → indir), yükleme XHR ilerlemeli (`PUT /api/files/upload`, 409'da üzerine yazma onayı), form eylemleri mkdir/touch/rename/copy/move/delete/perms(chmod+chown)/extract/compress/search (hepsi denetim kayıtlı), arşiv işleri `startJob` + SSE günlük diyaloğu. Ortak `FormDialog` bileşeni. E2E sahte dosya ağacı `e2e/fake-fs.ts` (16 test, iki proje). Canlı smoke gerçek `/etc` ve `/etc/hostname` düzenleyicisini doğruluyor. Sapmalar: sıkıştırma işaretli satırlar üzerinden; fixtures 4xx konsol satırını yok sayıyor (409 üzerine yazma akışı).
 - 2026-12-14 — Faz 5 ön hazırlık: panel alan adı/SSL değişimi ajan `panel.config.get|set|restart` (panel.env atomik yeniden yazım, gecikmeli yeniden başlatma) + `setPanelDomain` (Caddy → env → restart; site alan adı çakışması reddi). Arşiv yükleme uçları `PUT /api/{apps,sites}/[id]/archive` ve `deploy-jobs.ts` (hedef başına tek iş).
+- 2026-12-14 — Faz 5 ve 7 tamam: `/sites` (Siteler / Panel adresi sekmeleri; Caddy durumu, sertifika rozeti `caddy.certs`'ten: geçerli / yenileme gecikti (< 7 gün) / yok; yayın anahtarı onaylı; oluştur/düzenle/sil her mutasyondan sonra `applyCaddy`, Caddy reddederse önceki satır geri yüklenir ve hata satır içinde), `/sites/[id]` statik siteler için Dağıtım / Sürümler / Ayarlar (git kaynağı + dağıtım anahtarı, git'ten dağıt veya arşiv yükle → iş diyaloğu SSE günlük, sürüm geçmişi, güncel rozeti, geri alma yalnız bu sitenin başarılı sürümlerine), panel alan adı/HTTPS değişimi 5 sn geri sayım + yeni adrese yönlendirme. Ortak: `JobDialog` (`job_*` anahtarları) `components/app`'e taşındı, `src/lib/upload.ts` XHR yükleyici, `ResolvablePath` (route birleşimi büyüyünce `resolve(... as Path)` derlenmedi). Canlı smoke gerçek VM'de public bir git deposundan statik site dağıttı ve Caddy `Host:` ile sundu, sonra sildi. Gate'ler: check 0, lint temiz, unit 219, E2E 159 yerel.
