@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
+	import { page } from '$app/state';
+	import { toast } from 'svelte-sonner';
 	import type { Terminal } from '@xterm/xterm';
 	import type { FitAddon } from '@xterm/addon-fit';
 	import TerminalIcon from '@lucide/svelte/icons/square-terminal';
@@ -14,7 +16,9 @@
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import type { Tone } from '#lib/components/app/tone.js';
+	import { actionUrl } from '#lib/action-url.js';
 	import { formatDateTime } from '#lib/format.js';
+	import { postAction } from '#lib/post-action.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { TerminalClient, type TerminalStatus } from '#lib/terminal-client.svelte.js';
 	import type { PageProps } from './$types';
@@ -68,6 +72,21 @@
 		void invalidateAll();
 	}
 
+	/** Closes a listed shell without attaching to it first. */
+	async function closeListed(id: string): Promise<void> {
+		const res = await postAction(actionUrl(page.url.search, 'close'), { id });
+		if (res.ok) toast.success(m.terminal_resume_closed());
+		else toast.error(res.error);
+	}
+
+	// Once a connection settles, the list of detached shells has changed: refresh it.
+	$effect(() => {
+		if (client.status === 'open') {
+			const t = setTimeout(() => void invalidateAll(), 300);
+			return () => clearTimeout(t);
+		}
+	});
+
 	onMount(() => {
 		let disposed = false;
 		let observer: ResizeObserver | null = null;
@@ -100,7 +119,8 @@
 			term.onResize(({ cols, rows }) => client.resize(cols, rows));
 			observer = new ResizeObserver(() => fit?.fit());
 			observer.observe(host);
-			start();
+			// The newest shell left open earlier comes back; "Yeni oturum" opens a fresh one.
+			start(data.sessions[0]?.id);
 		})();
 		return () => {
 			disposed = true;
@@ -117,6 +137,9 @@
 	{#snippet meta()}{m.terminal_desc()}{/snippet}
 	{#snippet actions()}
 		<StatusBadge tone={statusTone[client.status]} text={statusText} />
+		<Button variant={active ? 'secondary' : 'default'} onclick={() => start()}>
+			{m.terminal_new()}
+		</Button>
 		{#if active}
 			<ConfirmButton
 				label={m.terminal_close()}
@@ -125,8 +148,6 @@
 				confirmLabel={m.terminal_close_confirm()}
 				onconfirm={closeSession}
 			/>
-		{:else}
-			<Button onclick={() => start()}>{m.terminal_new()}</Button>
 		{/if}
 	{/snippet}
 </PageHeader>
@@ -175,10 +196,19 @@
 							<Table.Cell>{formatDateTime(s.startedAt)}</Table.Cell>
 							<Table.Cell class="hidden font-mono text-xs sm:table-cell">{s.id}</Table.Cell>
 							<Table.Cell class="hidden font-mono text-xs sm:table-cell">{s.cwd}</Table.Cell>
-							<Table.Cell class="text-right">
-								<Button variant="secondary" size="sm" class="tap" onclick={() => start(s.id)}>
-									{m.terminal_resume_action()}
-								</Button>
+							<Table.Cell>
+								<div class="flex flex-wrap items-center justify-end gap-2">
+									<Button variant="secondary" class="tap" onclick={() => start(s.id)}>
+										{m.terminal_resume_action()}
+									</Button>
+									<ConfirmButton
+										label={m.terminal_resume_close()}
+										title={m.terminal_resume_close_title({ id: s.id })}
+										description={m.terminal_close_desc()}
+										confirmLabel={m.terminal_close_confirm()}
+										onconfirm={() => closeListed(s.id)}
+									/>
+								</div>
 							</Table.Cell>
 						</Table.Row>
 					{/each}

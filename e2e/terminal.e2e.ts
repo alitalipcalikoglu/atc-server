@@ -34,34 +34,51 @@ ownTest('opens a root shell, echoes input and closes after a confirm', async ({ 
 	await expect(page.getByRole('button', { name: 'Yeni oturum' })).toBeVisible();
 });
 
-ownTest('a shell left behind is listed and resumed with its scrollback', async ({ own }) => {
-	const { page } = own;
-	await page.goto('/terminal');
-	const term = page.getByTestId('terminal');
-	await expect(term).toContainText('fake$');
-	await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
-	await term.click();
-	await page.keyboard.type('echo kaldigim-yer');
-	await page.keyboard.press('Enter');
-	await expect(term.locator('.xterm-rows')).toContainText(/kaldigim-yer[\s\S]*kaldigim-yer/);
-	// The fake shell prints its own id in its banner; other tests leave shells behind too.
-	const banner = await term.locator('.xterm-rows').textContent();
-	const id = /fake shell (fake-\d+)/.exec(banner ?? '')?.[1];
-	expect(id).toBeTruthy();
+ownTest(
+	'entering the page resumes the newest shell; a new one is opened on request and listed shells close in place',
+	async ({ own }) => {
+		const { page } = own;
+		await page.goto('/terminal');
+		const term = page.getByTestId('terminal');
+		await expect(term).toContainText('fake$');
+		await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
+		await term.click();
+		await page.keyboard.type('echo kaldigim-yer');
+		await page.keyboard.press('Enter');
+		await expect(term.locator('.xterm-rows')).toContainText(/kaldigim-yer[\s\S]*kaldigim-yer/);
+		// The fake shell prints its own id in its banner; other tests leave shells behind too.
+		const banner = await term.locator('.xterm-rows').textContent();
+		const id = /fake shell (fake-\d+)/.exec(banner ?? '')?.[1];
+		expect(id).toBeTruthy();
 
-	await page.goto('/');
-	await page.goto('/terminal');
-	await expect(page.getByRole('heading', { name: 'Açık oturumlar', level: 2 })).toBeVisible();
-	const row = page.locator(`tr[data-session-id="${id}"]`);
-	await expect(row).toHaveCount(1);
-	// The fresh shell opened by the visit is separate; resuming swaps it for the old one.
-	await row.getByRole('button', { name: 'Devam et' }).click();
-	await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
-	await expect(term.locator('.xterm-rows')).toContainText('kaldigim-yer', { timeout: 15_000 });
-	await page.getByRole('button', { name: 'Oturumu kapat…' }).click();
-	await page.getByRole('button', { name: 'Kapat', exact: true }).click();
-	await expect(page.getByText('Kapandı', { exact: true })).toBeVisible();
-});
+		// Coming back attaches to that shell again, scrollback included, instead of opening a new one.
+		await page.goto('/');
+		await page.goto('/terminal');
+		await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
+		await expect(term.locator('.xterm-rows')).toContainText('kaldigim-yer', { timeout: 15_000 });
+		await expect(page.locator(`tr[data-session-id="${id}"]`)).toHaveCount(0);
+
+		// "Yeni oturum" opens a fresh shell; the previous one is listed and can be closed from the list.
+		await page.getByRole('button', { name: 'Yeni oturum' }).click();
+		await expect(term.locator('.xterm-rows')).not.toContainText('kaldigim-yer');
+		await expect(term).toContainText('fake$');
+		const row = page.locator(`tr[data-session-id="${id}"]`);
+		await expect(row).toHaveCount(1, { timeout: 15_000 });
+		await row.getByRole('button', { name: 'Kapat…' }).click();
+		const dialog = page.getByRole('alertdialog');
+		await expect(dialog).toContainText(`${id} oturumu kapatılsın mı?`);
+		await expect(dialog).toContainText('Kabuk ve içinde çalışan komutlar');
+		await dialog.getByRole('button', { name: 'Kapat', exact: true }).click();
+		await expect(page.getByText('Oturum kapatıldı.')).toBeVisible();
+		await expect(row).toHaveCount(0);
+		// The attached shell was not touched.
+		await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
+
+		await page.getByRole('button', { name: 'Oturumu kapat…' }).click();
+		await page.getByRole('alertdialog').getByRole('button', { name: 'Kapat', exact: true }).click();
+		await expect(page.getByText('Kapandı', { exact: true })).toBeVisible();
+	}
+);
 
 // Regression: the terminal needs its own Content-Security-Policy (xterm sets style attributes).
 // Reaching it through a client-side navigation kept the previous document's stricter policy and

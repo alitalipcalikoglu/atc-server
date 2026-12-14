@@ -27,7 +27,9 @@
 		<div class="min-w-0">
 			<h1 class="truncate text-2xl font-semibold tracking-tight">{title}</h1>
 			{#if meta}
-				<div class="text-sm text-muted-foreground">{@render meta()}</div>
+				<div class="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground">
+					{@render meta()}
+				</div>
 			{/if}
 		</div>
 	</div>

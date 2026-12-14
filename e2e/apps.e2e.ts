@@ -83,6 +83,15 @@ ownTest('creates an app, validates the git address and lists the port', async ({
 	await expect(row.getByTestId('app-status')).toHaveAttribute('data-status', 'none');
 	await expect(row).toContainText('Dağıtılmadı');
 	await expectNoOverflow(page);
+
+	// the search narrows the list by name or port and says so when nothing matches
+	const search = page.getByRole('textbox', { name: 'Uygulama ara' });
+	await search.fill('no-such-app-xyz');
+	await expect(page.getByTestId('app-row')).toHaveCount(0);
+	await expect(page.getByText('Uygulama bulunamadı')).toBeVisible();
+	await search.fill(name.toLowerCase());
+	await expect(row).toBeVisible();
+	await search.fill('');
 });
 
 ownTest('deploys from git, then shows the process and the release', async ({ own }, t) => {
@@ -278,6 +287,12 @@ ownTest('deletes an app from the list with a confirm', async ({ own }, t) => {
 	const id = await createApp(page, `Gone ${project(t)}`);
 	await page.goto('/apps');
 	const row = appRow(page, id);
+	// the menu is as wide as its longest item: the delete entry stays on one line
+	await row.getByRole('button', { name: /için işlemler$/ }).click();
+	const item = page.getByRole('menuitem', { name: 'Uygulamayı sil…' });
+	const box = await item.boundingBox();
+	expect(box && box.height).toBeLessThan(44);
+	await page.keyboard.press('Escape');
 	await rowMenu(row, 'Uygulamayı sil…');
 	const confirm = page.getByRole('alertdialog');
 	await expect(confirm).toContainText(`/srv/apps/${id}`);

@@ -80,6 +80,12 @@ test('service detail shows the fields and the unit journal', async ({ page }) =>
 	await expect(page.locator('h1')).toHaveText('caddy.service');
 	await expect(page.getByText('Ana süreç (PID)')).toBeVisible();
 	await expect(page.getByText('/etc/systemd/system/caddy.service')).toBeVisible();
+	// Restart stands beside the menu; the menu holds the rest.
+	await expect(page.getByRole('button', { name: 'Yeniden başlat…' })).toBeVisible();
+	await page.getByRole('button', { name: 'caddy.service için işlemler' }).click();
+	await expect(page.getByRole('menuitem', { name: 'Yeniden başlat…' })).toHaveCount(0);
+	await expect(page.getByRole('menuitem', { name: 'Durdur…' })).toBeVisible();
+	await page.keyboard.press('Escape');
 	expect(await page.getByTestId('log-row').count()).toBeGreaterThan(10);
 	await page.getByRole('link', { name: 'Günlükte aç' }).click();
 	await expect(page).toHaveURL(/tab=journal&unit=caddy\.service/);

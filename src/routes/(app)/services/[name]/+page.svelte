@@ -85,6 +85,7 @@
 						name={data.name}
 						active={data.service.active}
 						enabled={data.service.enabled}
+						primary="restart"
 						{busy}
 						{run}
 					/>
