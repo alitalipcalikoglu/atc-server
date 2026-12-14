@@ -1,0 +1,60 @@
+# ATC Server
+
+Ubuntu sunucular için tarayıcıdan yönetilen kontrol paneli. Tek komutla kurulur; siteler, Node ve Docker uygulamaları, veritabanları, güvenlik duvarı ve SSH, yedekler, bildirimler ve panelin kendi güncellemeleri web arayüzünden yönetilir.
+
+## Gereksinimler
+
+- Ubuntu 22.04 veya 24.04 (amd64 / arm64), root erişimi
+- Dışarıdan erişim için 80 ve 443 portları açık
+- İsteğe bağlı: sunucuya yönlendirilmiş bir alan adı (otomatik HTTPS için)
+
+## Kurulum
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/alitalipcalikoglu/atc-server/main/install.sh | sudo bash
+```
+
+Betik paketleri, izole bir Node çalışma zamanını, Caddy'yi ve systemd servislerini kurar; sonunda kısa bir görüşme sorar (Enter = varsayılan): panel portu, alan adı, SSL, yedek zamanı. Bittiğinde panel adresi ve tek kullanımlık kurulum anahtarı ekrana yazılır.
+
+Sorusuz kurulum:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/alitalipcalikoglu/atc-server/main/install.sh \
+  | sudo bash -s -- --domain panel.ornek.com --ssl --yes
+```
+
+Belirli bir sürüm için `--release v1.0.0`, yerel bir kopyadan kurmak için `sudo ./install.sh --from /yol/kopya` kullanılır. Yeniden çalıştırmak güvenlidir: uygulama güncellenir, `/etc/atc-server` altındaki yapılandırma korunur.
+
+## İlk açılış
+
+1. Tarayıcıda `https://alan-adiniz/setup` (alan adı yoksa `http://<sunucu-ip>/setup`) açın.
+2. Kurulum anahtarını girin, yönetici hesabını oluşturun.
+3. İki aşamalı doğrulamayı (TOTP) kurun ve kurtarma kodlarını saklayın.
+
+Alan adını sonradan da verebilirsiniz: **Siteler → Panel adresi** sekmesi Caddy'yi günceller ve paneli yeni adrese taşır.
+
+## Güncelleme
+
+**Ayarlar → Güncellemeler** GitHub sürümlerini denetler; tek tıkla güncelleme yapılır, sağlık kontrolü başarısız olursa önceki sürüme kendiliğinden dönülür. Son üç sürüm diskte tutulur; istenirse bir öncekine dönülebilir.
+
+Terminalden: aynı kurulum komutunu yeniden çalıştırmak yeterlidir.
+
+## Mimari
+
+- **Panel:** SvelteKit uygulaması, yetkisiz `atc-panel` kullanıcısıyla çalışır (`atc-panel.service`).
+- **Ajan:** root yetkili küçük bir servis (`atc-agent.service`); panel ile Unix soketi üzerinden konuşur, her istek şemayla doğrulanır.
+- **Caddy:** panel ve siteler için ters vekil, otomatik HTTPS.
+- Dosyalar: uygulama `/opt/atc-server`, yapılandırma `/etc/atc-server`, veri `/var/lib/atc-server`, siteler ve uygulamalar `/srv`.
+
+## Geliştirme
+
+```bash
+npm install
+npm run dev          # http://localhost:5173
+npm run check        # svelte-check
+npm run lint         # prettier + eslint + dup-check
+npx vitest run       # birim testleri
+npx playwright test  # uçtan uca testler
+```
+
+Değişiklikler için `CHANGELOG.md`, plan ve kararlar için `plan.md` ve `project_state.md` dosyalarına bakın.
