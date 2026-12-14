@@ -26,6 +26,7 @@ vi.mock('#lib/server/db/index.js', async (importActual) => ({
 import {
 	checkAction,
 	clearAction,
+	clearTokenAction,
 	saveSourceAction,
 	sourceFlagAction,
 	startAction,
@@ -130,6 +131,20 @@ describe('update actions', () => {
 		expect(JSON.stringify(state.audits)).not.toContain('ghp_topsecret');
 		expect(state.audits[0]?.detail).toEqual({ repo: 'me/panel', tokenChanged: true });
 		expect((await loadUpdates()).source).toMatchObject({ repo: 'me/panel', hasToken: true });
+	});
+
+	it('removes the stored token on request and keeps the rest of the source', async () => {
+		await saveSourceAction(event({ repo: 'me/panel', token: 'ghp_topsecret' }));
+		await sourceFlagAction(event({ flag: 'includePrerelease', value: 'true' }));
+		expect(await clearTokenAction(event())).toMatchObject({ ok: true });
+		expect(getSource(state.db!)).toMatchObject({
+			repo: 'me/panel',
+			tokenEnc: null,
+			includePrerelease: true
+		});
+		expect((await loadUpdates()).source).toMatchObject({ hasToken: false });
+		expect(state.audits.map((a) => a.action)).toContain('update.token.clear');
+		expect(JSON.stringify(state.audits)).not.toContain('ghp_topsecret');
 	});
 
 	it('toggles the single flags and rejects unknown ones', async () => {

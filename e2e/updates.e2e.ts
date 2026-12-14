@@ -300,6 +300,17 @@ ownTest(
 		await expect(repo).toHaveValue(DEFAULT_REPO);
 		expect(await page.content()).not.toContain(SECRET);
 		expect(auditActions()).toContain('update.source');
+
+		// the stored token can be forgotten through a confirm; the repository stays
+		await page.getByRole('button', { name: 'Anahtarı kaldır…' }).click();
+		const confirm = page.getByRole('alertdialog');
+		await expect(confirm).toContainText('depo ve diğer ayarlar kalır');
+		await confirm.getByRole('button', { name: 'Anahtarı kaldır', exact: true }).click();
+		await expect(page.getByText('Erişim anahtarı kaldırıldı.')).toBeVisible();
+		await expect(page.getByTestId('update-token-state')).toHaveText('Ayarlı değil');
+		await expect(page.getByRole('button', { name: 'Anahtarı kaldır…' })).toHaveCount(0);
+		await expect(repo).toHaveValue(DEFAULT_REPO);
+		expect(auditActions()).toContain('update.token.clear');
 		const audited = withDb((db) =>
 			(db.prepare('select detail from audit_log').all() as { detail: string | null }[])
 				.map((r) => r.detail ?? '')

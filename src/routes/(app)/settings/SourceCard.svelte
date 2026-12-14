@@ -6,6 +6,8 @@
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
+	import { invalidateAll } from '$app/navigation';
+	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import SecretField from '#lib/components/app/SecretField.svelte';
@@ -28,6 +30,14 @@
 	let error = $state<string | null>(null);
 	let fieldErrors = $state<Record<string, string>>({});
 	let pending = $state<SourceFlag | null>(null);
+
+	async function removeToken(): Promise<void> {
+		const res = await postAction(actionUrl(page.url.search, 'updateTokenClear'), {});
+		if (res.ok) {
+			toast.success(m.selfupdate_token_removed());
+			await invalidateAll();
+		} else toast.error(res.error);
+	}
 
 	const toggles = $derived([
 		{
@@ -115,10 +125,19 @@
 				isSet={source.hasToken}
 				bind:value={token}
 			/>
-			<div>
+			<div class="flex flex-wrap items-center gap-2">
 				<LoadingButton type="submit" loading={saving}>
 					{saving ? m.action_saving() : m.action_save()}
 				</LoadingButton>
+				{#if source.hasToken}
+					<ConfirmButton
+						label={m.selfupdate_token_remove()}
+						title={m.selfupdate_token_remove_title()}
+						description={m.selfupdate_token_remove_desc()}
+						confirmLabel={m.selfupdate_token_remove_submit()}
+						onconfirm={removeToken}
+					/>
+				{/if}
 			</div>
 		</form>
 		<div class="divide-y border-t">

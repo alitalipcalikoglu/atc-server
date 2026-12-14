@@ -143,6 +143,22 @@ export async function saveSourceAction(event: Event): Promise<Outcome> {
 	);
 }
 
+/** Forgets the stored GitHub token; the repository and flags stay as they are. */
+export async function clearTokenAction(event: Event): Promise<Outcome> {
+	requireSudo(event);
+	const p = await parsed(event, 'token', emptyForm);
+	if ('out' in p) return p.out;
+	return guarded(event, AREA, 'token.clear', getSource().repo, () => {
+		const cur = getSource();
+		setSource({
+			repo: cur.repo,
+			token: null,
+			includePrerelease: cur.includePrerelease,
+			autoCheck: cur.autoCheck
+		});
+	});
+}
+
 export async function sourceFlagAction(event: Event): Promise<Outcome> {
 	requireSudo(event);
 	const p = await parsed(event, 'flag', flagForm);

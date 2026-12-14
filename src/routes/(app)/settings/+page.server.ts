@@ -21,6 +21,7 @@ import { setSetting } from '#lib/server/settings.js';
 import {
 	checkAction,
 	clearAction,
+	clearTokenAction,
 	saveSourceAction,
 	sourceFlagAction,
 	startAction,
@@ -75,9 +76,16 @@ const updateActions = {
 	updateSwitch: switchAction,
 	updateClear: clearAction,
 	updateSource: saveSourceAction,
+	updateTokenClear: clearTokenAction,
 	updateFlag: sourceFlagAction
 } as unknown as Record<
-	'updateCheck' | 'updateStart' | 'updateSwitch' | 'updateClear' | 'updateSource' | 'updateFlag',
+	| 'updateCheck'
+	| 'updateStart'
+	| 'updateSwitch'
+	| 'updateClear'
+	| 'updateSource'
+	| 'updateTokenClear'
+	| 'updateFlag',
 	UpdateOutcome
 >;
 

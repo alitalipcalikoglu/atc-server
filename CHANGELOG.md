@@ -2,6 +2,11 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [Unreleased]
+
+### Eklenenler
+- Ayarlar → Güncellemeler: kayıtlı GitHub erişim anahtarı onaylı "Anahtarı kaldır…" düğmesiyle silinebilir; depo ve diğer ayarlar korunur.
+
 ## [1.0.0] - 2026-12-14
 
 İlk kararlı sürüm. Ubuntu 22.04 / 24.04 (amd64, arm64) için tek komutla kurulan, tarayıcıdan yönetilen sunucu paneli.
@@ -30,4 +35,5 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Kendini güncelleme
 - `install/update.sh` transient systemd birimi olarak çalışır: indir → sha256 → ayrı dizinde derle → takas → sağlık doğrulaması; başarısızlıkta önceki sürüme otomatik dönüş. Son 3 sürüm diskte tutulur.
 
+[Unreleased]: https://github.com/alitalipcalikoglu/atc-server/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/alitalipcalikoglu/atc-server/releases/tag/v1.0.0
