@@ -77,6 +77,7 @@ export async function handleLine(
 		const result: unknown = await (def.handler as (a: unknown, c: unknown) => Promise<unknown>)(
 			p.data,
 			{
+				id,
 				emit: (event: 'log' | 'progress', data: unknown) => send(sock, { id, event, data }),
 				signal: ac.signal
 			}

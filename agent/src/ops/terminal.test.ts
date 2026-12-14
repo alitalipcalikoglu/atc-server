@@ -1,0 +1,77 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createConnection, type Server } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { startServer } from '../server.ts';
+import { responseFrame, serverFrame } from '../../../src/lib/shared/agent/protocol.ts';
+import './terminal.ts';
+
+const sock = join(tmpdir(), `atc-term-test-${process.pid}.sock`);
+let server: Server;
+beforeAll(async () => {
+	server = await startServer({ socketPath: sock });
+});
+afterAll(() => new Promise<void>((r) => server.close(() => r())));
+
+describe('terminal ops over the socket', () => {
+	it('opens a pty, streams output on attach, accepts input and closes', async () => {
+		const c = createConnection(sock);
+		c.setEncoding('utf8');
+		const lines: string[] = [];
+		let buf = '';
+		c.on('data', (d: string) => {
+			buf += d;
+			let nl: number;
+			while ((nl = buf.indexOf('\n')) >= 0) {
+				lines.push(buf.slice(0, nl));
+				buf = buf.slice(nl + 1);
+			}
+		});
+		const send = (o: object) => c.write(JSON.stringify(o) + '\n');
+		const waitFor = (pred: (l: string) => boolean, ms = 8000) =>
+			new Promise<string>((res, rej) => {
+				const t0 = Date.now();
+				const iv = setInterval(() => {
+					const hit = lines.find(pred);
+					if (hit) {
+						clearInterval(iv);
+						res(hit);
+					} else if (Date.now() - t0 > ms) {
+						clearInterval(iv);
+						rej(new Error('timeout; got ' + lines.join('|')));
+					}
+				}, 20);
+			});
+		await new Promise<void>((r) => c.once('connect', () => r()));
+		send({ id: 'o', op: 'terminal.open', params: { cols: 80, rows: 24, cwd: tmpdir() } });
+		const open = responseFrame.parse(JSON.parse(await waitFor((l) => l.includes('"id":"o"'))));
+		if (!open.ok) throw new Error(open.error.message);
+		const id = (open.result as { id: string }).id;
+		send({ id: 'a', op: 'terminal.attach', params: { id } });
+		send({
+			id: 'i',
+			op: 'terminal.input',
+			params: { id, data: Buffer.from('echo ATC_$((1+1))\n').toString('base64') }
+		});
+		const out = await waitFor((l) => {
+			const f = serverFrame.parse(JSON.parse(l));
+			return (
+				'event' in f &&
+				f.id === 'a' &&
+				Buffer.from((f.data as { data: string }).data, 'base64')
+					.toString()
+					.includes('ATC_2')
+			);
+		});
+		expect(out).toBeTruthy();
+		send({ id: 'r', op: 'terminal.resize', params: { id, cols: 100, rows: 30 } });
+		await waitFor((l) => l.includes('"id":"r"'));
+		send({ id: 'c', op: 'terminal.close', params: { id } });
+		await waitFor((l) => l.includes('"id":"c"'));
+		const done = responseFrame.parse(
+			JSON.parse(await waitFor((l) => l.startsWith('{"id":"a","ok"')))
+		);
+		expect(done.ok).toBe(true);
+		c.end();
+	}, 15_000);
+});

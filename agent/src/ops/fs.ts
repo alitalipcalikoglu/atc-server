@@ -1,0 +1,503 @@
+// File operations as root. Paths are absolute and normalized by the schema; symlinks are reported, not followed
+// for listing. Writes are atomic (temp + rename). Archives are extracted with zip-slip checks and an expansion cap.
+import { createHash, randomUUID } from 'node:crypto';
+import { createReadStream, createWriteStream, type WriteStream } from 'node:fs';
+import {
+	chmod,
+	chown,
+	copyFile,
+	cp,
+	lstat,
+	mkdir,
+	open,
+	readdir,
+	readFile,
+	readlink,
+	rename,
+	rm,
+	stat,
+	utimes,
+	writeFile
+} from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
+import { defineOp, type OpContext } from './registry.ts';
+import { exec } from '../exec.ts';
+import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import type { FsEntry } from '../../../src/lib/shared/agent/ops.ts';
+
+// ---- users/groups cache -----------------------------------------------------------------------
+let idCache: { users: Map<number, string>; groups: Map<number, string>; at: number } | null = null;
+async function ids() {
+	if (idCache && Date.now() - idCache.at < 30_000) return idCache;
+	const parse = async (file: string) => {
+		const m = new Map<number, string>();
+		for (const line of (await readFile(file, 'utf8').catch(() => '')).split('\n')) {
+			const [name, , id] = line.split(':');
+			if (name && id) m.set(Number(id), name);
+		}
+		return m;
+	};
+	idCache = {
+		users: await parse('/etc/passwd'),
+		groups: await parse('/etc/group'),
+		at: Date.now()
+	};
+	return idCache;
+}
+export async function resolveUser(name: string): Promise<number> {
+	const { users } = await ids();
+	if (/^\d+$/.test(name)) return Number(name);
+	for (const [uid, n] of users) if (n === name) return uid;
+	throw new AgentError('not_found', `user ${name} not found`);
+}
+export async function resolveGroup(name: string): Promise<number> {
+	const { groups } = await ids();
+	if (/^\d+$/.test(name)) return Number(name);
+	for (const [gid, n] of groups) if (n === name) return gid;
+	throw new AgentError('not_found', `group ${name} not found`);
+}
+
+const fsError = (e: unknown, path: string): AgentError => {
+	const code = (e as NodeJS.ErrnoException).code;
+	if (code === 'ENOENT') return new AgentError('not_found', `${path}: not found`);
+	if (code === 'EEXIST') return new AgentError('conflict', `${path}: already exists`);
+	if (code === 'ENOTEMPTY') return new AgentError('conflict', `${path}: directory not empty`);
+	if (code === 'EACCES' || code === 'EPERM')
+		return new AgentError('forbidden', `${path}: permission denied`);
+	if (code === 'EISDIR') return new AgentError('bad_request', `${path}: is a directory`);
+	if (code === 'ENOTDIR') return new AgentError('bad_request', `${path}: not a directory`);
+	return new AgentError('exec_failed', `${path}: ${code ?? String(e)}`);
+};
+
+async function entry(path: string): Promise<FsEntry> {
+	const st = await lstat(path).catch((e) => {
+		throw fsError(e, path);
+	});
+	const { users, groups } = await ids();
+	const type = st.isDirectory()
+		? 'dir'
+		: st.isSymbolicLink()
+			? 'symlink'
+			: st.isFile()
+				? 'file'
+				: 'other';
+	return {
+		name: basename(path) || '/',
+		path,
+		type,
+		size: st.size,
+		mode: st.mode & 0o7777,
+		uid: st.uid,
+		gid: st.gid,
+		user: users.get(st.uid) ?? String(st.uid),
+		group: groups.get(st.gid) ?? String(st.gid),
+		mtime: st.mtime.toISOString(),
+		target: type === 'symlink' ? await readlink(path).catch(() => null) : null
+	};
+}
+
+defineOp('fs.stat', ({ path }) => entry(path));
+
+defineOp('fs.list', async ({ path, hidden }) => {
+	const names = await readdir(path).catch((e) => {
+		throw fsError(e, path);
+	});
+	const entries = await Promise.all(
+		names
+			.filter((n) => hidden || !n.startsWith('.'))
+			.map((n) => entry(join(path, n)).catch(() => null))
+	);
+	const list = entries
+		.filter((e): e is FsEntry => e !== null)
+		.sort((a, b) =>
+			(a.type === 'dir') === (b.type === 'dir')
+				? a.name.localeCompare(b.name)
+				: a.type === 'dir'
+					? -1
+					: 1
+		);
+	return { path, entries: list };
+});
+
+export function looksBinary(buf: Buffer): boolean {
+	const n = Math.min(buf.length, 8000);
+	for (let i = 0; i < n; i++) if (buf[i] === 0) return true;
+	return false;
+}
+
+defineOp('fs.read', async ({ path, maxBytes }) => {
+	const st = await stat(path).catch((e) => {
+		throw fsError(e, path);
+	});
+	if (!st.isFile()) throw new AgentError('bad_request', `${path}: not a regular file`);
+	const fh = await open(path, 'r');
+	try {
+		const len = Math.min(st.size, maxBytes);
+		const buf = Buffer.alloc(len);
+		await fh.read(buf, 0, len, 0);
+		const binary = looksBinary(buf);
+		return {
+			path,
+			size: st.size,
+			mtime: st.mtime.toISOString(),
+			content: binary ? buf.toString('base64') : buf.toString('utf8'),
+			encoding: binary ? ('base64' as const) : ('utf8' as const),
+			truncated: st.size > len,
+			binary
+		};
+	} finally {
+		await fh.close();
+	}
+});
+
+async function atomicWrite(
+	path: string,
+	data: Buffer,
+	opts: { mode?: number; createOnly: boolean; expectedMtime?: string }
+) {
+	const existing = await lstat(path).catch(() => null);
+	if (existing && opts.createOnly) throw new AgentError('conflict', `${path}: already exists`);
+	if (existing && opts.expectedMtime && existing.mtime.toISOString() !== opts.expectedMtime)
+		throw new AgentError('conflict', `${path}: changed on disk since it was read`);
+	if (existing && !existing.isFile())
+		throw new AgentError('bad_request', `${path}: not a regular file`);
+	const tmp = join(dirname(path), `.${basename(path)}.atc-${randomUUID().slice(0, 8)}.tmp`);
+	try {
+		await writeFile(tmp, data, { mode: opts.mode ?? (existing ? existing.mode & 0o7777 : 0o644) });
+		if (existing) await chown(tmp, existing.uid, existing.gid);
+		await rename(tmp, path);
+	} catch (e) {
+		await rm(tmp, { force: true });
+		throw fsError(e, path);
+	}
+	const st = await stat(path);
+	return { size: st.size, mtime: st.mtime.toISOString() };
+}
+
+defineOp('fs.write', async ({ path, content, encoding, mode, createOnly, expectedMtime }) => {
+	const r = await atomicWrite(path, Buffer.from(content, encoding), {
+		mode,
+		createOnly,
+		expectedMtime
+	});
+	return { ok: true as const, ...r };
+});
+
+defineOp('fs.mkdir', async ({ path, mode }) => {
+	await mkdir(path, { recursive: true, mode: mode ?? 0o755 }).catch((e) => {
+		throw fsError(e, path);
+	});
+	return { ok: true as const };
+});
+
+defineOp('fs.rename', async ({ from, to, overwrite }) => {
+	if (!overwrite && (await lstat(to).catch(() => null)))
+		throw new AgentError('conflict', `${to}: already exists`);
+	await rename(from, to).catch((e) => {
+		throw fsError(e, from);
+	});
+	return { ok: true as const };
+});
+
+defineOp('fs.copy', async ({ from, to }) => {
+	if (await lstat(to).catch(() => null)) throw new AgentError('conflict', `${to}: already exists`);
+	const st = await lstat(from).catch((e) => {
+		throw fsError(e, from);
+	});
+	if (st.isDirectory())
+		await cp(from, to, { recursive: true, errorOnExist: true, verbatimSymlinks: true });
+	else await copyFile(from, to);
+	return { ok: true as const };
+});
+
+const PROTECTED = new Set([
+	'/',
+	'/bin',
+	'/boot',
+	'/dev',
+	'/etc',
+	'/lib',
+	'/lib64',
+	'/proc',
+	'/root',
+	'/run',
+	'/sbin',
+	'/sys',
+	'/usr',
+	'/var',
+	'/opt',
+	'/home',
+	'/opt/atc-server',
+	'/etc/atc-server',
+	'/var/lib/atc-server'
+]);
+export function isProtected(path: string): boolean {
+	return PROTECTED.has(resolve(path));
+}
+
+defineOp('fs.delete', async ({ paths, recursive }) => {
+	let deleted = 0;
+	for (const p of paths) {
+		if (isProtected(p)) throw new AgentError('forbidden', `${p}: protected path`);
+		const st = await lstat(p).catch((e) => {
+			throw fsError(e, p);
+		});
+		if (st.isDirectory() && !st.isSymbolicLink() && !recursive) {
+			const n = await readdir(p);
+			if (n.length) throw new AgentError('conflict', `${p}: directory not empty`);
+		}
+		await rm(p, { recursive, force: false }).catch((e) => {
+			throw fsError(e, p);
+		});
+		deleted++;
+	}
+	return { ok: true as const, deleted };
+});
+
+defineOp('fs.chmod', async ({ path, mode, recursive }) => {
+	if (recursive) await exec('chmod', ['-R', mode.toString(8), '--', path], { timeoutMs: 120_000 });
+	else
+		await chmod(path, mode).catch((e) => {
+			throw fsError(e, path);
+		});
+	return { ok: true as const };
+});
+
+defineOp('fs.chown', async ({ path, user, group, recursive }) => {
+	const uid = await resolveUser(user);
+	const gid = group ? await resolveGroup(group) : -1;
+	if (recursive)
+		await exec('chown', ['-R', group ? `${uid}:${gid}` : String(uid), '--', path], {
+			timeoutMs: 120_000
+		});
+	else
+		await chown(path, uid, gid).catch((e) => {
+			throw fsError(e, path);
+		});
+	return { ok: true as const };
+});
+
+const CHUNK = 256 * 1024;
+defineOp('fs.download', async ({ path }, ctx: OpContext) => {
+	const st = await stat(path).catch((e) => {
+		throw fsError(e, path);
+	});
+	if (!st.isFile()) throw new AgentError('bad_request', `${path}: not a regular file`);
+	const hash = createHash('sha256');
+	let sent = 0;
+	for await (const chunk of createReadStream(path, { highWaterMark: CHUNK })) {
+		if (ctx.signal.aborted) throw new AgentError('internal', 'download cancelled');
+		const buf = chunk as Buffer;
+		hash.update(buf);
+		sent += buf.length;
+		ctx.emit('log', { chunk: buf.toString('base64') });
+	}
+	return { size: sent, sha256: hash.digest('hex') };
+});
+
+// ---- uploads: chunks arrive as separate requests, so the state lives here -----------------------
+type Upload = {
+	id: string;
+	path: string;
+	tmp: string;
+	size: number;
+	received: number;
+	stream: WriteStream;
+	mode?: number;
+	startedAt: number;
+};
+const uploads = new Map<string, Upload>();
+setInterval(() => {
+	const now = Date.now();
+	for (const u of uploads.values())
+		if (now - u.startedAt > 6 * 3600_000) {
+			u.stream.destroy();
+			void rm(u.tmp, { force: true });
+			uploads.delete(u.id);
+		}
+}, 60_000).unref();
+
+defineOp('fs.uploadBegin', async ({ path, size, mode, overwrite }) => {
+	if (!overwrite && (await lstat(path).catch(() => null)))
+		throw new AgentError('conflict', `${path}: already exists`);
+	const dir = dirname(path);
+	const dst = await stat(dir).catch((e) => {
+		throw fsError(e, dir);
+	});
+	if (!dst.isDirectory()) throw new AgentError('bad_request', `${dir}: not a directory`);
+	const id = randomUUID();
+	const tmp = join(dir, `.${basename(path)}.atc-upload-${id.slice(0, 8)}`);
+	const stream = createWriteStream(tmp, { mode: mode ?? 0o644 });
+	await new Promise<void>((res, rej) => stream.once('open', () => res()).once('error', rej));
+	uploads.set(id, { id, path, tmp, size, received: 0, stream, mode, startedAt: Date.now() });
+	return { uploadId: id };
+});
+
+defineOp('fs.uploadChunk', async ({ uploadId, data }) => {
+	const u = uploads.get(uploadId);
+	if (!u) throw new AgentError('not_found', 'upload not found');
+	const buf = Buffer.from(data, 'base64');
+	if (u.received + buf.length > u.size)
+		throw new AgentError('bad_request', 'upload exceeds declared size');
+	await new Promise<void>((res, rej) => u.stream.write(buf, (e) => (e ? rej(e) : res())));
+	u.received += buf.length;
+	return { received: u.received };
+});
+
+defineOp('fs.uploadEnd', async ({ uploadId, abort }) => {
+	const u = uploads.get(uploadId);
+	if (!u) throw new AgentError('not_found', 'upload not found');
+	uploads.delete(uploadId);
+	await new Promise<void>((res) => u.stream.end(() => res()));
+	if (abort || u.received !== u.size) {
+		await rm(u.tmp, { force: true });
+		if (abort) return { ok: true as const, size: 0 };
+		throw new AgentError('bad_request', `upload incomplete: ${u.received} of ${u.size} bytes`);
+	}
+	await rename(u.tmp, u.path).catch((e) => {
+		throw fsError(e, u.path);
+	});
+	return { ok: true as const, size: u.received };
+});
+
+// ---- archives ------------------------------------------------------------------------------------
+export type ArchiveKind = 'zip' | 'tar';
+export function archiveKind(name: string): ArchiveKind {
+	if (/\.zip$/i.test(name)) return 'zip';
+	if (/\.(tar|tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz|tar\.zst)$/i.test(name)) return 'tar';
+	throw new AgentError('bad_request', `${name}: unsupported archive type`);
+}
+/** Rejects absolute entries, parent traversal and entries that would escape dest. */
+export function checkEntries(names: string[]): void {
+	for (const n of names) {
+		if (
+			n.startsWith('/') ||
+			n.includes('\0') ||
+			/(^|\/)\.\.(\/|$)/.test(n) ||
+			/^[A-Za-z]:[\\/]/.test(n)
+		)
+			throw new AgentError('forbidden', `archive entry escapes the destination: ${n}`);
+	}
+}
+export function expansionCap(archiveSize: number): number {
+	return Math.max(2 * 1024 ** 3, 100 * archiveSize);
+}
+/** `unzip -l` prints "  size  date time  name"; the last line is the total. */
+export function parseUnzipList(text: string): { names: string[]; bytes: number } {
+	const names: string[] = [];
+	let bytes = 0;
+	for (const line of text.split('\n')) {
+		const m = /^\s*(\d+)\s+\S+\s+\S+\s+(.+)$/.exec(line);
+		if (m && m[2] && !/^-+$/.test(m[2])) {
+			names.push(m[2]);
+			bytes += Number(m[1]);
+		}
+	}
+	return { names, bytes };
+}
+export function parseTarList(text: string): { names: string[]; bytes: number } {
+	// tar -tvf: "-rw-r--r-- user/group size date time name"
+	const names: string[] = [];
+	let bytes = 0;
+	for (const line of text.split('\n')) {
+		const m = /^\S+\s+\S+\s+(\d+)\s+\S+\s+\S+\s+(.+?)(?: -> .*)?$/.exec(line);
+		if (m && m[2]) {
+			names.push(m[2]);
+			bytes += Number(m[1]);
+		}
+	}
+	return { names, bytes };
+}
+export function topFolder(names: string[]): string | null {
+	const tops = new Set(names.map((n) => n.replace(/\/.*$/, '')));
+	if (tops.size !== 1) return null;
+	const [top] = tops;
+	if (!names.some((n) => n.startsWith(`${top}/`) && n.length > top!.length + 1)) return null;
+	return names.every((n) => n === top || n === `${top}/` || n.startsWith(`${top}/`)) ? top! : null;
+}
+
+defineOp('fs.extract', async ({ archive, dest, stripTop }, ctx: OpContext) => {
+	const kind = archiveKind(archive);
+	const st = await stat(archive).catch((e) => {
+		throw fsError(e, archive);
+	});
+	const listing =
+		kind === 'zip'
+			? parseUnzipList(
+					(
+						await exec('unzip', ['-l', '--', archive], {
+							timeoutMs: 600_000,
+							maxOutputBytes: 64 * 1024 * 1024
+						})
+					).stdout
+				)
+			: parseTarList(
+					(
+						await exec('tar', ['-tvf', archive], {
+							timeoutMs: 600_000,
+							maxOutputBytes: 64 * 1024 * 1024
+						})
+					).stdout
+				);
+	checkEntries(listing.names);
+	const cap = expansionCap(st.size);
+	if (listing.bytes > cap)
+		throw new AgentError(
+			'forbidden',
+			`archive would expand to ${listing.bytes} bytes, above the cap of ${cap}`
+		);
+	const top = stripTop ? topFolder(listing.names) : null;
+	await mkdir(dest, { recursive: true });
+	ctx.emit('progress', { entries: 0, total: listing.names.length });
+	const args =
+		kind === 'zip'
+			? ['-o', '-q', '--', archive, '-d', dest]
+			: ['-xf', archive, '-C', dest, ...(top ? ['--strip-components=1'] : [])];
+	await exec(kind === 'zip' ? 'unzip' : 'tar', args, { timeoutMs: 3600_000 });
+	if (kind === 'zip' && top) {
+		// unzip has no strip option: move the single top folder's content up.
+		const inner = join(dest, top);
+		for (const n of await readdir(inner)) await rename(join(inner, n), join(dest, n));
+		await rm(inner, { recursive: true, force: true });
+	}
+	ctx.emit('progress', { entries: listing.names.length, total: listing.names.length });
+	return { ok: true as const, entries: listing.names.length, bytes: listing.bytes };
+});
+
+defineOp('fs.compress', async ({ paths, archive, format }) => {
+	if (await lstat(archive).catch(() => null))
+		throw new AgentError('conflict', `${archive}: already exists`);
+	const cwd = dirname(paths[0]!);
+	const rel = paths.map((p) => {
+		if (dirname(p) !== cwd)
+			throw new AgentError('bad_request', 'all paths must share one parent directory');
+		return basename(p);
+	});
+	if (format === 'zip')
+		await exec('zip', ['-r', '-q', '-y', '--', archive, ...rel], { cwd, timeoutMs: 3600_000 });
+	else await exec('tar', ['-czf', archive, '-C', cwd, '--', ...rel], { timeoutMs: 3600_000 });
+	const st = await stat(archive);
+	await utimes(archive, new Date(), new Date());
+	return { ok: true as const, size: st.size };
+});
+
+defineOp('fs.du', async ({ path }) => {
+	const r = await exec('du', ['-sb', '--', path], { timeoutMs: 600_000, okCodes: [0, 1] });
+	const bytes = Number(r.stdout.split('\t')[0] ?? 0);
+	const f = await exec('find', [path, '-type', 'f', '-printf', '.'], {
+		timeoutMs: 600_000,
+		maxOutputBytes: 64 * 1024 * 1024,
+		okCodes: [0, 1]
+	});
+	return { bytes, files: f.stdout.length };
+});
+
+defineOp('fs.search', async ({ path, query, limit }) => {
+	const r = await exec(
+		'find',
+		[path, '-iname', `*${query.replace(/[*?[\]]/g, '\\$&')}*`, '-not', '-path', '*/node_modules/*'],
+		{ timeoutMs: 120_000, maxOutputBytes: 64 * 1024 * 1024, okCodes: [0, 1] }
+	);
+	const all = r.stdout.split('\n').filter(Boolean);
+	return { matches: all.slice(0, limit), truncated: all.length > limit };
+});

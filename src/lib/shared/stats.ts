@@ -1,0 +1,59 @@
+// Types and pure helpers shared by the server sampler, the SSE client and the charts.
+import type { OpResult } from '#lib/shared/agent/ops.js';
+
+export type Stats = OpResult<'system.stats'>;
+export type DiskInfo = OpResult<'system.disks'>['disks'][number];
+export type SystemInfo = OpResult<'system.info'>;
+
+export const RANGE_VALUES = ['1h', '24h', '7d', '30d'] as const;
+export type RangeValue = (typeof RANGE_VALUES)[number];
+export const RANGE_MS: Record<RangeValue, number> = {
+	'1h': 3_600_000,
+	'24h': 86_400_000,
+	'7d': 7 * 86_400_000,
+	'30d': 30 * 86_400_000
+};
+
+/** One chart row; same shape the history endpoint returns. */
+export type MetricPoint = {
+	at: string;
+	cpuPct: number;
+	memUsed: number;
+	memTotal: number;
+	swapUsed: number;
+	load1: number;
+	netRx: number;
+	netTx: number;
+	diskRead: number;
+	diskWrite: number;
+	processes: number;
+};
+
+export function statsToPoint(s: Stats): MetricPoint {
+	const sum = (k: 'rxBytesPerSec' | 'txBytesPerSec') => s.net.reduce((a, n) => a + n[k], 0);
+	return {
+		at: s.at,
+		cpuPct: s.cpu.usagePct,
+		memUsed: s.memory.usedBytes,
+		memTotal: s.memory.totalBytes,
+		swapUsed: s.memory.swapUsedBytes,
+		load1: s.loadavg[0],
+		netRx: sum('rxBytesPerSec'),
+		netTx: sum('txBytesPerSec'),
+		diskRead: s.diskIo.readBytesPerSec,
+		diskWrite: s.diskIo.writeBytesPerSec,
+		processes: s.processes
+	};
+}
+
+/** Appends a live sample to a 1 h window: drops older points and ignores samples that are not newer. */
+export function appendLive(
+	points: MetricPoint[],
+	next: MetricPoint,
+	windowMs: number
+): MetricPoint[] {
+	const last = points.at(-1);
+	if (last && Date.parse(next.at) <= Date.parse(last.at)) return points;
+	const from = Date.parse(next.at) - windowMs;
+	return [...points, next].filter((p) => Date.parse(p.at) >= from);
+}

@@ -7,6 +7,8 @@ import {
 } from '../../../src/lib/shared/agent/ops.ts';
 
 export type OpContext = {
+	/** Request id; streamed ops use it as their session key. */
+	id: string;
 	/** Emit a streamed event to the caller (long-running ops). */
 	emit: (event: 'log' | 'progress', data: unknown) => void;
 	signal: AbortSignal;

@@ -4,6 +4,8 @@ import { AGENT_VERSION } from './version.ts';
 import './ops/system.ts';
 import './ops/stats.ts';
 import './ops/services.ts';
+import './ops/terminal.ts';
+import './ops/fs.ts';
 
 const socketPath = process.env.AGENT_SOCKET ?? '/run/atc-server/agent.sock';
 const gidRaw = process.env.AGENT_SOCKET_GID;

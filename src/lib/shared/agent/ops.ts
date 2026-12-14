@@ -18,6 +18,29 @@ export const journalEntry = z.object({
 	message: z.string()
 });
 export type JournalEntry = z.infer<typeof journalEntry>;
+/** Absolute, normalized, NUL-free path. */
+export const absPath = z
+	.string()
+	.min(1)
+	.max(4096)
+	.refine(
+		(p) => p.startsWith('/') && !p.includes('\0') && !/(^|\/)\.\.(\/|$)/.test(p),
+		'absolute path required'
+	);
+export const fsEntry = z.object({
+	name: z.string(),
+	path: z.string(),
+	type: z.enum(['file', 'dir', 'symlink', 'other']),
+	size: nonNeg,
+	mode: nonNeg,
+	uid: nonNeg,
+	gid: nonNeg,
+	user: z.string(),
+	group: z.string(),
+	mtime: z.string(),
+	target: z.string().nullable()
+});
+export type FsEntry = z.infer<typeof fsEntry>;
 
 export const ops = {
 	'agent.ping': {
@@ -217,7 +240,193 @@ export const ops = {
 			.strict(),
 		result: z.object({ ok: z.literal(true), upgraded: nonNeg, rebootRequired: z.boolean() })
 	},
-	'system.reboot': { params: z.object({}).strict(), result: z.object({ ok: z.literal(true) }) }
+	'system.reboot': { params: z.object({}).strict(), result: z.object({ ok: z.literal(true) }) },
+	// ---- terminal (root pty) ---------------------------------------------------------------------
+	'terminal.open': {
+		params: z
+			.object({
+				cols: z.number().int().min(10).max(500),
+				rows: z.number().int().min(3).max(200),
+				cwd: absPath.optional()
+			})
+			.strict(),
+		result: z.object({ id: z.string() })
+	},
+	'terminal.attach': {
+		// Long-lived: replays the scrollback then streams `log` events { data: base64 } until the pty exits or the caller aborts.
+		params: z.object({ id: z.string().min(1).max(64) }).strict(),
+		result: z.object({ exitCode: z.number().int().nullable() })
+	},
+	'terminal.input': {
+		params: z.object({ id: z.string().min(1).max(64), data: z.string().max(1_000_000) }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'terminal.resize': {
+		params: z
+			.object({
+				id: z.string().min(1).max(64),
+				cols: z.number().int().min(10).max(500),
+				rows: z.number().int().min(3).max(200)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'terminal.close': {
+		params: z.object({ id: z.string().min(1).max(64) }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'terminal.list': {
+		params: z.object({}).strict(),
+		result: z.object({
+			sessions: z.array(
+				z.object({ id: z.string(), startedAt: z.string(), attached: z.boolean(), cwd: z.string() })
+			)
+		})
+	},
+	// ---- files (root) ----------------------------------------------------------------------------
+	'fs.list': {
+		params: z.object({ path: absPath, hidden: z.boolean().default(true) }).strict(),
+		result: z.object({ path: z.string(), entries: z.array(fsEntry) })
+	},
+	'fs.stat': { params: z.object({ path: absPath }).strict(), result: fsEntry },
+	'fs.read': {
+		params: z
+			.object({
+				path: absPath,
+				maxBytes: z
+					.number()
+					.int()
+					.min(1)
+					.max(8 * 1024 * 1024)
+					.default(2 * 1024 * 1024)
+			})
+			.strict(),
+		result: z.object({
+			path: z.string(),
+			size: nonNeg,
+			mtime: z.string(),
+			content: z.string(),
+			encoding: z.enum(['utf8', 'base64']),
+			truncated: z.boolean(),
+			binary: z.boolean()
+		})
+	},
+	'fs.write': {
+		// Atomic: temp file + rename. `expectedMtime` detects a concurrent external edit; `createOnly` refuses to overwrite.
+		params: z
+			.object({
+				path: absPath,
+				content: z.string().max(8 * 1024 * 1024),
+				encoding: z.enum(['utf8', 'base64']).default('utf8'),
+				mode: z.number().int().min(0).max(0o7777).optional(),
+				createOnly: z.boolean().default(false),
+				expectedMtime: z.string().optional()
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), size: nonNeg, mtime: z.string() })
+	},
+	'fs.mkdir': {
+		params: z
+			.object({ path: absPath, mode: z.number().int().min(0).max(0o7777).optional() })
+			.strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'fs.rename': {
+		params: z
+			.object({ from: absPath, to: absPath, overwrite: z.boolean().default(false) })
+			.strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'fs.copy': {
+		params: z.object({ from: absPath, to: absPath }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'fs.delete': {
+		params: z
+			.object({ paths: z.array(absPath).min(1).max(1000), recursive: z.boolean().default(false) })
+			.strict(),
+		result: z.object({ ok: z.literal(true), deleted: nonNeg })
+	},
+	'fs.chmod': {
+		params: z
+			.object({
+				path: absPath,
+				mode: z.number().int().min(0).max(0o7777),
+				recursive: z.boolean().default(false)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'fs.chown': {
+		params: z
+			.object({
+				path: absPath,
+				user: z.string().max(64),
+				group: z.string().max(64).optional(),
+				recursive: z.boolean().default(false)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'fs.download': {
+		// Streams `log` events { chunk: base64 } (256 KiB each) until the file ends.
+		params: z.object({ path: absPath }).strict(),
+		result: z.object({ size: nonNeg, sha256: z.string() })
+	},
+	'fs.uploadBegin': {
+		params: z
+			.object({
+				path: absPath,
+				size: nonNeg,
+				mode: z.number().int().min(0).max(0o7777).optional(),
+				overwrite: z.boolean().default(false)
+			})
+			.strict(),
+		result: z.object({ uploadId: z.string() })
+	},
+	'fs.uploadChunk': {
+		params: z
+			.object({ uploadId: z.string().min(1).max(64), data: z.string().max(1_400_000) })
+			.strict(),
+		result: z.object({ received: nonNeg })
+	},
+	'fs.uploadEnd': {
+		params: z
+			.object({ uploadId: z.string().min(1).max(64), abort: z.boolean().default(false) })
+			.strict(),
+		result: z.object({ ok: z.literal(true), size: nonNeg })
+	},
+	'fs.extract': {
+		// Job: streams `progress` { entries } and `log` { line }. Zip-slip safe; expansion cap max(2 GB, 100 × archive size).
+		params: z
+			.object({ archive: absPath, dest: absPath, stripTop: z.boolean().default(false) })
+			.strict(),
+		result: z.object({ ok: z.literal(true), entries: nonNeg, bytes: nonNeg })
+	},
+	'fs.compress': {
+		params: z
+			.object({
+				paths: z.array(absPath).min(1).max(1000),
+				archive: absPath,
+				format: z.enum(['zip', 'tar.gz'])
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), size: nonNeg })
+	},
+	'fs.du': {
+		params: z.object({ path: absPath }).strict(),
+		result: z.object({ bytes: nonNeg, files: nonNeg })
+	},
+	'fs.search': {
+		params: z
+			.object({
+				path: absPath,
+				query: z.string().min(1).max(200),
+				limit: z.number().int().min(1).max(1000).default(200)
+			})
+			.strict(),
+		result: z.object({ matches: z.array(z.string()), truncated: z.boolean() })
+	}
 } as const;
 
 export type OpName = keyof typeof ops;

@@ -41,7 +41,7 @@ esac
 log "Paketler"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg libatomic1 rsync xz-utils debian-keyring debian-archive-keyring apt-transport-https >/dev/null
+apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg libatomic1 rsync xz-utils build-essential python3 unzip zip debian-keyring debian-archive-keyring apt-transport-https >/dev/null
 
 if ! command -v caddy >/dev/null; then
 	log "Caddy (resmi apt deposu)"
