@@ -17,11 +17,13 @@ import { migrateOnBoot } from '#lib/server/db/index.js';
 import { isGuestOnlyPath, isPublicPath, normalizePath } from '#lib/server/security/routes.js';
 import { cspFor, mergeKitScriptSrc } from '#lib/server/security/csp.js';
 import { parseTheme, THEME_COOKIE } from '#lib/server/theme.js';
+import { startSampler } from '#lib/server/metrics.js';
 
 if (!building) {
 	migrateOnBoot();
 	pruneLoginAttempts();
 	ensureSetupToken();
+	startSampler();
 }
 
 // The locale cookie is written here (not by paraglide in the browser) so `secure` follows SESSION_SECURE.
