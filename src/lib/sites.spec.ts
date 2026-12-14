@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest';
+import {
+	certCovers,
+	certStatus,
+	certTone,
+	deploySeconds,
+	domainSummary,
+	releaseLabel,
+	shortCommit,
+	splitDuration,
+	valuesOf,
+	type Cert,
+	type SiteView
+} from './sites.js';
+
+const NOW = Date.parse('2026-06-01T00:00:00Z');
+const inDays = (d: number) => new Date(NOW + d * 86_400_000).toISOString();
+const cert = (domain: string, days: number, sans: string[] = [domain]): Cert => ({
+	domain,
+	sans,
+	notAfter: inDays(days)
+});
+
+describe('certCovers', () => {
+	it('matches the name, the SANs and one-label wildcards', () => {
+		expect(certCovers(cert('a.test', 1), 'a.test')).toBe(true);
+		expect(certCovers(cert('a.test', 1, ['www.a.test']), 'www.a.test')).toBe(true);
+		expect(certCovers(cert('*.a.test', 1, ['*.a.test']), 'blog.a.test')).toBe(true);
+		expect(certCovers(cert('*.a.test', 1, ['*.a.test']), 'x.y.a.test')).toBe(false);
+		expect(certCovers(cert('a.test', 1), 'b.test')).toBe(false);
+	});
+});
+
+describe('certStatus', () => {
+	const base = { tls: 'auto' as const, now: NOW };
+	it('has no certificate to show without TLS', () => {
+		expect(certStatus({ ...base, tls: 'none', domains: ['a.test'], certs: [] })).toEqual({
+			kind: 'none',
+			notAfter: null
+		});
+	});
+	it('is unknown when Caddy could not be asked', () => {
+		expect(certStatus({ ...base, domains: ['a.test'], certs: null }).kind).toBe('unknown');
+	});
+	it('is valid with more than a week left', () => {
+		const s = certStatus({ ...base, domains: ['a.test'], certs: [cert('a.test', 40)] });
+		expect(s).toEqual({ kind: 'valid', notAfter: inDays(40) });
+		expect(certTone(s.kind)).toBe('ok');
+	});
+	it('is overdue under 7 days and when the certificate is missing', () => {
+		expect(certStatus({ ...base, domains: ['a.test'], certs: [cert('a.test', 3)] }).kind).toBe(
+			'renewal_due'
+		);
+		expect(certStatus({ ...base, domains: ['a.test'], certs: [cert('a.test', 7)] }).kind).toBe(
+			'valid'
+		);
+		const missing = certStatus({ ...base, domains: ['a.test'], certs: [cert('b.test', 40)] });
+		expect(missing).toEqual({ kind: 'renewal_due', notAfter: null });
+		expect(certTone(missing.kind)).toBe('warn');
+	});
+	it('is expired in the past', () => {
+		const s = certStatus({ ...base, domains: ['a.test'], certs: [cert('a.test', -1)] });
+		expect(s.kind).toBe('expired');
+		expect(certTone(s.kind)).toBe('err');
+	});
+	it('takes the soonest expiry across domains and the newest certificate per domain', () => {
+		const certs = [cert('a.test', 90), cert('b.test', 2), cert('b.test', 60)];
+		expect(certStatus({ ...base, domains: ['a.test', 'b.test'], certs }).notAfter).toBe(inDays(60));
+		expect(
+			certStatus({ ...base, domains: ['a.test', 'c.test'], certs: [cert('a.test', 90)] }).kind
+		).toBe('renewal_due');
+	});
+});
+
+describe('row helpers', () => {
+	it('summarises domains as first plus count', () => {
+		expect(domainSummary(['a.test'])).toEqual({ first: 'a.test', more: 0 });
+		expect(domainSummary(['a.test', 'b.test', 'c.test'])).toEqual({ first: 'a.test', more: 2 });
+		expect(domainSummary([])).toEqual({ first: '', more: 0 });
+	});
+	it('shortens commits and labels releases', () => {
+		expect(shortCommit('deadbeefcafe')).toBe('deadbee');
+		expect(shortCommit(null)).toBe('');
+		expect(releaseLabel('/srv/sites/x/releases/20260101-120000')).toBe('20260101-120000');
+		expect(releaseLabel(null)).toBe('');
+	});
+	it('measures a finished deploy in whole seconds', () => {
+		expect(deploySeconds('2026-01-01T00:00:00Z', '2026-01-01T00:01:05Z')).toBe(65);
+		expect(deploySeconds('2026-01-01T00:00:00Z', null)).toBeNull();
+		expect(deploySeconds('2026-01-01T00:01:00Z', '2026-01-01T00:00:00Z')).toBeNull();
+		expect(splitDuration(65)).toEqual({ minutes: 1, seconds: 5 });
+	});
+	it('turns a site into form values', () => {
+		const site: SiteView = {
+			id: 's',
+			name: 'S',
+			domains: ['a.test', 'b.test'],
+			kind: 'static',
+			upstream: '',
+			appId: '',
+			appName: '',
+			tls: 'none',
+			spa: true,
+			enabled: true
+		};
+		expect(valuesOf(site)).toMatchObject({ domains: 'a.test\nb.test', tls: false, spa: true });
+	});
+});

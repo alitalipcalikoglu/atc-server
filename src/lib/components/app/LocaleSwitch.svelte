@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import type { Path } from '$app/types';
+	import type { ResolvablePath } from '#lib/paths.js';
+	import { page } from '$app/state';
 	import { getLocale, localizeHref, locales } from '#lib/paraglide/runtime.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -13,7 +13,9 @@
 <nav aria-label={m.locale_label()} class="flex items-center gap-1">
 	{#each locales as locale (locale)}
 		<Button
-			href={resolve(localizeHref(page.url.pathname + page.url.search, { locale }) as Path)}
+			href={resolve(
+				localizeHref(page.url.pathname + page.url.search, { locale }) as ResolvablePath
+			)}
 			variant={locale === current ? 'secondary' : 'ghost'}
 			aria-current={locale === current ? 'true' : undefined}
 			hreflang={locale}

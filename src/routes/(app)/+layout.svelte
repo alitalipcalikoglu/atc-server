@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import type { Path } from '$app/types';
+	import type { ResolvablePath } from '#lib/paths.js';
+	import { page } from '$app/state';
 	import BoxesIcon from '@lucide/svelte/icons/boxes';
 	import DatabaseIcon from '@lucide/svelte/icons/database';
 	import BellIcon from '@lucide/svelte/icons/bell';
@@ -37,7 +37,7 @@
 		{ label: m.nav_services, icon: WorkflowIcon, path: '/services' },
 		{ label: m.nav_terminal, icon: SquareTerminalIcon, path: '/terminal' },
 		{ label: m.nav_files, icon: FolderIcon, path: '/files' },
-		{ label: m.nav_sites, icon: GlobeIcon },
+		{ label: m.nav_sites, icon: GlobeIcon, path: '/sites' },
 		{ label: m.nav_apps, icon: BoxesIcon },
 		{ label: m.nav_docker, icon: ContainerIcon },
 		{ label: m.nav_databases, icon: DatabaseIcon },
@@ -78,7 +78,7 @@
 										{#snippet child({ props })}
 											<a
 												{...props}
-												href={resolve(localizeHref(item.path!) as Path)}
+												href={resolve(localizeHref(item.path!) as ResolvablePath)}
 												aria-current={isActive(item.path!) ? 'page' : undefined}
 												data-sveltekit-reload={fullReload(item.path!) ? '' : undefined}
 											>

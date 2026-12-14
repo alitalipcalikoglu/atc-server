@@ -46,11 +46,7 @@
 
 	const tone = $derived(end === null ? 'info' : end.status === 'ok' ? 'ok' : 'err');
 	const text = $derived(
-		end === null
-			? m.files_job_running()
-			: end.status === 'ok'
-				? m.files_job_ok()
-				: m.files_job_failed()
+		end === null ? m.job_running() : end.status === 'ok' ? m.job_ok() : m.job_failed()
 	);
 </script>
 
@@ -65,21 +61,21 @@
 	<Dialog.Content data-testid="job-dialog">
 		<Dialog.Header>
 			<Dialog.Title>{title}</Dialog.Title>
-			<Dialog.Description>{m.files_job_desc()}</Dialog.Description>
+			<Dialog.Description>{m.job_desc()}</Dialog.Description>
 		</Dialog.Header>
 		<div class="grid min-w-0 gap-4">
 			<div><StatusBadge {tone} {text} /></div>
 			{#if end?.status === 'failed'}
-				<FormError message={m.files_job_error({ error: end.error ?? '' })} />
+				<FormError message={m.job_error({ error: end.error ?? '' })} />
 			{/if}
 			{#if lines.length === 0 && end === null}
-				<p class="text-sm text-muted-foreground">{m.files_job_waiting()}</p>
+				<p class="text-sm text-muted-foreground">{m.job_waiting()}</p>
 			{/if}
-			<LogView rows={lines} follow label={m.files_job_log()} class="h-56" />
+			<LogView rows={lines} follow label={m.job_log()} class="h-56" />
 			<div class="flex justify-end">
 				<Dialog.Close>
 					{#snippet child({ props })}
-						<Button {...props} variant="secondary" class="tap">{m.files_job_close()}</Button>
+						<Button {...props} variant="secondary" class="tap">{m.job_close()}</Button>
 					{/snippet}
 				</Dialog.Close>
 			</div>

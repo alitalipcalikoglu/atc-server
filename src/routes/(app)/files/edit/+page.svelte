@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import type { Path } from '$app/types';
+	import type { ResolvablePath } from '#lib/paths.js';
+	import { enhance } from '$app/forms';
 	import { tick, untrack } from 'svelte';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import { toast } from 'svelte-sonner';
@@ -24,7 +24,7 @@
 
 	let { data }: PageProps = $props();
 
-	const href = (path: string) => resolve(localizeHref(path) as Path);
+	const href = (path: string) => resolve(localizeHref(path) as ResolvablePath);
 	const name = $derived(baseName(data.path));
 	const back = $derived(href(filesHref(parentPath(data.path))));
 

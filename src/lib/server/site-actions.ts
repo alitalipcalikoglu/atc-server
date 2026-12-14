@@ -1,0 +1,243 @@
+// Form-action bodies shared by /sites and /sites/[id]: parse, mutate the `site` row, push the whole
+// Caddy config, audit. A Caddy rejection (or a failed provisioning) restores the previous row, so the
+// database never describes a config the proxy refused.
+import type { RequestEvent } from '@sveltejs/kit';
+import { z } from 'zod';
+import { agent } from '#lib/server/agent/client.js';
+import { audit } from '#lib/server/audit.js';
+import { requireSudo } from '#lib/server/auth/guard.js';
+import { getDb } from '#lib/server/db/index.js';
+import { site } from '#lib/server/db/schema.js';
+import { parseForm } from '#lib/server/forms.js';
+import { panelDomainInput, setPanelDomain } from '#lib/server/panel-domain.js';
+import { provisionSite, siteDir } from '#lib/server/site-deploy.js';
+import {
+	applyCaddy,
+	createSite,
+	deleteSite,
+	getSite,
+	setSiteEnabled,
+	siteInput,
+	SiteError,
+	slugSchema,
+	updateSite,
+	type SiteRow
+} from '#lib/server/sites.js';
+import * as m from '#lib/paraglide/messages.js';
+
+export type SiteOutcome =
+	| { kind: string; ok: true; id?: string }
+	| { kind: string; ok: false; error: string; fieldErrors?: Record<string, string> };
+
+const FIELDS = new Set(['id', 'name', 'domains', 'kind', 'upstream', 'appId', 'tls', 'spa']);
+const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+const fieldMessage: Record<string, () => string> = {
+	name: m.sites_error_name,
+	domains: m.sites_error_domains,
+	upstream: m.sites_error_upstream,
+	appId: m.sites_error_app
+};
+
+const invalid = (kind: string, fieldErrors: Record<string, string> = {}): SiteOutcome => ({
+	kind,
+	ok: false,
+	error: m.sites_error_invalid(),
+	fieldErrors
+});
+
+function fieldFailure(kind: string, err: SiteError): SiteOutcome {
+	const message =
+		err.field === 'domains'
+			? m.sites_error_domain_taken({ domains: err.message })
+			: (fieldMessage[err.field]?.() ?? err.message);
+	return { kind, ok: false, error: message, fieldErrors: { [err.field]: message } };
+}
+
+/** Puts a row back exactly as it was (or removes it when there was none). */
+function restoreSite(id: string, previous: SiteRow | undefined): void {
+	if (!previous) return deleteSite(id);
+	getDb()
+		.insert(site)
+		.values(previous)
+		.onConflictDoUpdate({ target: site.id, set: previous })
+		.run();
+}
+
+async function readSiteForm(event: RequestEvent, kind: string) {
+	const parsed = await parseForm(event.request, z.record(z.string(), z.string().max(10_000)));
+	if (!parsed.data) return { ok: false as const, outcome: invalid(kind) };
+	const raw = parsed.data;
+	if (Object.keys(raw).some((k) => !FIELDS.has(k)))
+		return { ok: false as const, outcome: invalid(kind) };
+	const { id, ...rest } = raw;
+	const result = siteInput.safeParse({ ...rest, spa: rest.spa === '1' });
+	if (!result.success) {
+		const fieldErrors: Record<string, string> = {};
+		for (const issue of result.error.issues) {
+			const key = String(issue.path[0] ?? '_form');
+			fieldErrors[key] ??= fieldMessage[key]?.() ?? m.sites_error_invalid();
+		}
+		return { ok: false as const, outcome: invalid(kind, fieldErrors) };
+	}
+	return { ok: true as const, id, input: result.data };
+}
+
+async function guarded(
+	event: RequestEvent,
+	kind: string,
+	target: string,
+	work: () => Promise<Record<string, unknown> | void>
+): Promise<SiteOutcome> {
+	const actor = event.locals.user!.username;
+	try {
+		const extra = (await work()) ?? {};
+		audit(actor, `sites.${kind}`, target, undefined, event.getClientAddress());
+		return { kind, ok: true, ...extra };
+	} catch (err) {
+		audit(
+			actor,
+			`sites.${kind}.failed`,
+			target,
+			{ error: errMessage(err) },
+			event.getClientAddress()
+		);
+		if (err instanceof SiteError) return fieldFailure(kind, err);
+		return { kind, ok: false, error: m.sites_error_caddy({ error: errMessage(err) }) };
+	}
+}
+
+export async function createSiteAction(event: RequestEvent): Promise<SiteOutcome> {
+	requireSudo(event);
+	const read = await readSiteForm(event, 'create');
+	if (!read.ok) return read.outcome;
+	const input = read.input;
+	let id = '';
+	return guarded(event, 'create', input.name, async () => {
+		const row = createSite(input);
+		id = row.id;
+		try {
+			if (row.kind === 'static') await provisionSite(row);
+			await applyCaddy();
+		} catch (err) {
+			restoreSite(id, undefined);
+			throw err;
+		}
+		return { id };
+	});
+}
+
+export async function updateSiteAction(event: RequestEvent): Promise<SiteOutcome> {
+	requireSudo(event);
+	const read = await readSiteForm(event, 'update');
+	if (!read.ok) return read.outcome;
+	const input = read.input;
+	const id = slugSchema.safeParse(read.id);
+	if (!id.success) return invalid('update');
+	const previous = getSite(id.data);
+	return guarded(event, 'update', id.data, async () => {
+		const row = updateSite(id.data, input);
+		try {
+			if (row.kind === 'static' && previous?.kind !== 'static') await provisionSite(row);
+			await applyCaddy();
+		} catch (err) {
+			restoreSite(id.data, previous);
+			throw err;
+		}
+	});
+}
+
+export async function toggleSiteAction(event: RequestEvent): Promise<SiteOutcome> {
+	requireSudo(event);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ id: slugSchema, enabled: z.enum(['0', '1']) }).strict()
+	);
+	if (!parsed.data) return invalid('toggle');
+	const { id, enabled } = parsed.data;
+	const previous = getSite(id);
+	if (!previous) return invalid('toggle');
+	return guarded(event, enabled === '1' ? 'enable' : 'disable', id, async () => {
+		setSiteEnabled(id, enabled === '1');
+		try {
+			await applyCaddy();
+		} catch (err) {
+			restoreSite(id, previous);
+			throw err;
+		}
+	});
+}
+
+export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ id: slugSchema }).strict());
+	if (!parsed.data) return invalid('delete');
+	const previous = getSite(parsed.data.id);
+	if (!previous) return invalid('delete');
+	return guarded(event, 'delete', previous.id, async () => {
+		deleteSite(previous.id);
+		try {
+			await applyCaddy();
+		} catch (err) {
+			restoreSite(previous.id, previous);
+			throw err;
+		}
+		if (previous.kind === 'static') {
+			// the files go last: a refused config keeps the site and its releases
+			await agent
+				.call(
+					'fs.delete',
+					{ paths: [siteDir(previous.id)], recursive: true },
+					{ timeoutMs: 120_000 }
+				)
+				.catch(() => undefined);
+		}
+	});
+}
+
+export type PanelOutcome =
+	| { kind: 'panel'; ok: true; origin: string; changed: boolean }
+	| { kind: 'panel'; ok: false; error: string; fieldErrors?: Record<string, string> };
+
+/** Changes the panel's own address; the restart follows ~1.5 s later, so the page shows a countdown. */
+export async function panelDomainAction(event: RequestEvent): Promise<PanelOutcome> {
+	requireSudo(event);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ domain: z.string().trim().max(253), tls: z.enum(['0', '1']) }).strict()
+	);
+	if (!parsed.data) return { kind: 'panel', ok: false, error: m.sites_error_invalid() };
+	const input = panelDomainInput.safeParse({
+		domain: parsed.data.domain.toLowerCase(),
+		tls: parsed.data.tls === '1'
+	});
+	if (!input.success) {
+		const message = m.sites_panel_error_domain();
+		return { kind: 'panel', ok: false, error: message, fieldErrors: { domain: message } };
+	}
+	const actor = event.locals.user!.username;
+	try {
+		const r = await setPanelDomain(input.data);
+		audit(
+			actor,
+			'sites.panel_domain',
+			input.data.domain || '-',
+			{ tls: input.data.tls },
+			event.getClientAddress()
+		);
+		return { kind: 'panel', ok: true, ...r };
+	} catch (err) {
+		audit(
+			actor,
+			'sites.panel_domain.failed',
+			input.data.domain || '-',
+			{ error: errMessage(err) },
+			event.getClientAddress()
+		);
+		if (err instanceof SiteError) {
+			const message = m.sites_panel_error_conflict();
+			return { kind: 'panel', ok: false, error: message, fieldErrors: { domain: message } };
+		}
+		return { kind: 'panel', ok: false, error: m.sites_error_caddy({ error: errMessage(err) }) };
+	}
+}

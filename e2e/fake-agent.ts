@@ -1,6 +1,7 @@
 // TEST ONLY: a stand-in for the root agent on the E2E socket. It speaks the NDJSON protocol for the
 // terminal ops (a shell that echoes `echo` lines) so the WebSocket bridge in server/index.mjs can be
-// exercised end to end without a pty, and for the fs.* ops over an in-memory tree (e2e/fake-fs.ts).
+// exercised end to end without a pty, for the fs.* ops over an in-memory tree (e2e/fake-fs.ts), and
+// for the caddy / panel / job.runSteps ops behind the sites page.
 // Every other op answers unknown_op.
 import { createServer, type Server, type Socket } from 'node:net';
 import { rmSync } from 'node:fs';
@@ -49,6 +50,18 @@ function input(s: Session, text: string): void {
 		}
 	}
 }
+
+const FAKE_PUBLIC_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5FAKEKEY caddy@atc-server\n';
+
+/** A certificate that ends `days` from now, so the sites page can show valid and overdue states. */
+const fakeCert = (domain: string, days: number) => ({
+	domain,
+	issuer: 'Fake CA',
+	sans: [domain],
+	notBefore: new Date(Date.now() - 30 * 86_400_000).toISOString(),
+	notAfter: new Date(Date.now() + days * 86_400_000).toISOString(),
+	path: `/fake/certs/${domain}.crt`
+});
 
 const b64 = (text: string) => Buffer.from(text, 'utf8').toString('base64');
 
@@ -116,6 +129,52 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 					cwd: s.cwd
 				}))
 			});
+		case 'caddy.status':
+			return ok({ running: true, version: 'v2.fake', configLoaded: true });
+		case 'caddy.certs':
+			// one valid and one nearly expired certificate per Playwright project (they share this agent)
+			return ok({
+				certs: ['desktop', 'phone'].flatMap((project) => [
+					fakeCert(`secure-${project}.example.test`, 60),
+					fakeCert(`expiring-${project}.example.test`, 3)
+				])
+			});
+		case 'caddy.config.load':
+			return ok({ ok: true, warnings: [] });
+		case 'panel.config.set':
+			return ok({ ok: true, origin: p.domain ? `https://${str(p.domain)}` : 'http://127.0.0.1' });
+		case 'panel.restart':
+			return ok({ ok: true });
+		case 'job.runSteps': {
+			const steps = (p.steps as { name: string; cmd: string; args?: string[] }[]).map((st) => st);
+			const log = (step: string, line: string) =>
+				send({ id: frame.id, event: 'log', data: { step, stream: 'out', line } });
+			for (const st of steps) {
+				send({ id: frame.id, event: 'progress', data: { step: st.name, status: 'running' } });
+				log(
+					st.name,
+					st.name === 'commit' ? 'deadbeef' : `fake: ${st.cmd} ${(st.args ?? []).join(' ')}`
+				);
+				if (st.name === 'keygen') {
+					const key = (st.args ?? [])[(st.args ?? []).indexOf('-f') + 1];
+					if (key)
+						handleFs(
+							'fs.write',
+							{ path: `${key}.pub`, content: FAKE_PUBLIC_KEY, encoding: 'utf8' },
+							() => undefined
+						);
+				}
+				send({
+					id: frame.id,
+					event: 'progress',
+					data: { step: st.name, status: 'ok', code: 0, ms: 5 }
+				});
+			}
+			return ok({
+				ok: true,
+				steps: steps.map((st) => ({ name: st.name, code: 0, ms: 5, status: 'ok' }))
+			});
+		}
 		default:
 			if (frame.op.startsWith('fs.')) {
 				try {

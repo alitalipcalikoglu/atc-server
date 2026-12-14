@@ -1,0 +1,55 @@
+<script lang="ts">
+	import { goto } from '$app/navigation';
+	import { SvelteURLSearchParams } from 'svelte/reactivity';
+	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import PageHeader from '#lib/components/app/PageHeader.svelte';
+	import PageTitle from '#lib/components/app/PageTitle.svelte';
+	import * as m from '#lib/paraglide/messages.js';
+	import type { ActiveSite } from '#lib/sites.js';
+	import PanelTab from './PanelTab.svelte';
+	import SiteDialogs from './SiteDialogs.svelte';
+	import SitesTab from './SitesTab.svelte';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+
+	const tabLabels = { sites: m.sites_tab_sites, panel: m.sites_tab_panel };
+	let active = $state<ActiveSite>(null);
+
+	function selectTab(tab: string): void {
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- same-page query change
+		void goto(`?${new SvelteURLSearchParams({ tab }).toString()}`, { reset: false });
+	}
+</script>
+
+<PageTitle section={`${tabLabels[data.tab]()} · ${m.nav_sites()}`} />
+
+<PageHeader title={m.nav_sites()}>
+	{#snippet meta()}{m.sites_desc()}{/snippet}
+	{#snippet actions()}
+		{#if data.tab === 'sites'}
+			<Button class="tap" onclick={() => (active = { kind: 'create' })}>{m.sites_new()}</Button>
+		{/if}
+	{/snippet}
+</PageHeader>
+
+<Tabs.Root value={data.tab} onValueChange={selectTab}>
+	<Tabs.List>
+		{#each ['sites', 'panel'] as const as t (t)}
+			<Tabs.Trigger value={t} class="tap">{tabLabels[t]()}</Tabs.Trigger>
+		{/each}
+	</Tabs.List>
+	<Tabs.Content value="sites" class="flex flex-col gap-section">
+		{#if data.tab === 'sites'}
+			<SitesTab sites={data.sites} caddy={data.caddy} bind:active />
+		{/if}
+	</Tabs.Content>
+	<Tabs.Content value="panel" class="flex flex-col gap-section">
+		{#if data.tab === 'panel'}
+			<PanelTab panel={data.panel} />
+		{/if}
+	</Tabs.Content>
+</Tabs.Root>
+
+<SiteDialogs bind:active apps={data.apps} />

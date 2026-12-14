@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDb, runMigrations } from './db/index.js';
+import { listDeploys } from './apps.js';
 import { createSite, siteInput } from './sites.js';
 import { currentSiteRelease, runSiteDeploy, setSiteSource, siteSource } from './site-deploy.js';
 import type { AgentLike } from './deploy.js';
@@ -94,5 +95,24 @@ describe('static site deploys', () => {
 		expect(failed.status).toBe('failed');
 		expect(failed.error).toBe('step "swap" failed');
 		expect(currentSiteRelease('docs', db)).toBe('/srv/sites/docs/releases/20261214-160000');
+	});
+});
+
+describe('deploy history', () => {
+	it('keeps an app and a site with the same id apart when filtered by target kind', async () => {
+		const db = freshDb();
+		const row = createSite(
+			siteInput.parse({ name: 'Shop', domains: 'shop.test', kind: 'static' }),
+			db
+		);
+		const { agent } = fakeAgent();
+		await runSiteDeploy(
+			row,
+			{ kind: 'rollback', actor: 'admin', releaseDir: '/srv/sites/shop/releases/1' },
+			{ agent, db, now }
+		);
+		expect(listDeploys('shop', 5, db, 'site')).toHaveLength(1);
+		expect(listDeploys('shop', 5, db, 'app')).toHaveLength(0);
+		expect(listDeploys('shop', 5, db)).toHaveLength(1);
 	});
 });

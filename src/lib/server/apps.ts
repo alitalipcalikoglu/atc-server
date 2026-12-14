@@ -1,7 +1,7 @@
 // Hosted Node apps: one row per app, one unix user, one directory under /srv/apps/<id> with
 // releases/, shared/ and logs/. Secrets (env, deploy key) are encrypted at rest. Pure helpers are
 // exported for tests; everything that touches the server goes through the agent.
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
@@ -258,15 +258,23 @@ export function deleteAppRow(id: string, db: Db = getDb()): void {
 	db.delete(app).where(eq(app.id, id)).run();
 }
 
-export function listDeploys(targetId: string, limit = 20, db: Db = getDb()): DeployRow[] {
+export function listDeploys(
+	targetId: string,
+	limit = 20,
+	db: Db = getDb(),
+	targetKind?: DeployRow['targetKind']
+): DeployRow[] {
 	return db
 		.select()
 		.from(deploy)
-		.where(eq(deploy.targetId, targetId))
-		.orderBy(asc(deploy.id))
-		.all()
-		.slice(-limit)
-		.reverse();
+		.where(
+			targetKind
+				? and(eq(deploy.targetId, targetId), eq(deploy.targetKind, targetKind))
+				: eq(deploy.targetId, targetId)
+		)
+		.orderBy(desc(deploy.id))
+		.limit(limit)
+		.all();
 }
 
 // ---- server-side provisioning -------------------------------------------------------------------

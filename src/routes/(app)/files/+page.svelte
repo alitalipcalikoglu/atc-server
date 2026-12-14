@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import type { Path } from '$app/types';
+	import type { ResolvablePath } from '#lib/paths.js';
+	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
 	import ArchiveRestoreIcon from '@lucide/svelte/icons/archive-restore';
@@ -52,14 +52,14 @@
 	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import type { FsEntry } from '#lib/shared/agent/ops.js';
 	import FileDialogs from './FileDialogs.svelte';
-	import JobDialog from './JobDialog.svelte';
+	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import UploadDialog from './UploadDialog.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
 	const q = $derived(data.query);
-	const href = (path: string) => resolve(localizeHref(path) as Path);
+	const href = (path: string) => resolve(localizeHref(path) as ResolvablePath);
 
 	let active = $state<ActiveDialog>(null);
 	let uploading = $state(false);
@@ -229,7 +229,7 @@
 									>
 										<a
 											class="tap inline-flex items-center gap-1 whitespace-nowrap hover:underline"
-											href={resolve(localizeHref(sortPath(col.key)) as Path)}
+											href={resolve(localizeHref(sortPath(col.key)) as ResolvablePath)}
 										>
 											{col.label()}
 											{#if q.sort === col.key}
@@ -261,7 +261,7 @@
 									<Table.Cell class="min-w-0">
 										<a
 											class="tap flex min-w-0 items-center gap-2 hover:underline"
-											href={resolve(localizeHref(openPath(e)) as Path)}
+											href={resolve(localizeHref(openPath(e)) as ResolvablePath)}
 										>
 											{#if e.type === 'dir'}
 												<FolderIcon

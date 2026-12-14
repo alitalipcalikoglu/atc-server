@@ -1,8 +1,8 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
+	import type { ResolvablePath } from '#lib/paths.js';
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { resolve } from '$app/paths';
-	import type { Path } from '$app/types';
 	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
@@ -120,7 +120,7 @@
 	// the query stays in the action URL: the page reloads its data for the URL it ends up on
 	const act = (name: string): string => `${page.url.search ? `${page.url.search}&` : '?'}/${name}`;
 	const formats = ARCHIVE_FORMATS.map((f) => ({ value: f, label: f }));
-	const href = (path: string) => resolve(localizeHref(path) as Path);
+	const href = (path: string) => resolve(localizeHref(path) as ResolvablePath);
 </script>
 
 {#if is('mkdir')}
@@ -387,7 +387,7 @@
 		action={act('search')}
 		fields={{ dir }}
 		submitLabel={m.files_search_submit()}
-		cancelLabel={m.files_job_close()}
+		cancelLabel={m.job_close()}
 		onsuccess={(data: Data) => {
 			results = data.results as SearchResult[];
 			truncated = Boolean(data.truncated);

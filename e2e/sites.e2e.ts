@@ -1,0 +1,343 @@
+import type { Locator, Page, TestInfo } from '@playwright/test';
+import { grantSudoRow, noHorizontalOverflow } from './auth';
+import { expect, ownTest } from './fixtures';
+
+// The sites pages talk to the fake agent (caddy.*, job.runSteps, fs.*, panel.*). Both Playwright
+// projects share one database and one agent, so every test names its sites and domains after its
+// project; the fake agent knows `secure-<project>` (valid) and `expiring-<project>` (3 days left).
+
+const project = (t: TestInfo) => t.project.name;
+const domain = (slug: string, t: TestInfo) => `${slug}-${project(t)}.example.test`;
+const siteRow = (page: Page, id: string) =>
+	page.locator(`[data-testid="site-row"][data-id="${id}"]`);
+
+async function expectNoOverflow(page: Page): Promise<void> {
+	const o = await noHorizontalOverflow(page);
+	expect(o.scroll, 'no horizontal scroll').toBeLessThanOrEqual(o.client);
+}
+
+async function openCreate(page: Page): Promise<Locator> {
+	await page.goto('/sites');
+	await page.getByRole('button', { name: 'Yeni site…' }).click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog).toBeVisible();
+	return dialog;
+}
+
+async function fill(
+	dialog: Locator,
+	o: { name: string; domains: string; kind?: 'Proxy' | 'Uygulama'; upstream?: string }
+): Promise<void> {
+	await dialog.getByLabel('Ad', { exact: true }).fill(o.name);
+	await dialog.getByLabel('Alan adları').fill(o.domains);
+	if (o.kind) {
+		await dialog.getByRole('combobox', { name: 'Tür' }).click();
+		await dialog.page().getByRole('option', { name: o.kind }).click();
+	}
+	if (o.upstream !== undefined) await dialog.getByLabel('Hedef adres').fill(o.upstream);
+}
+
+async function createStatic(page: Page, name: string, domains: string): Promise<void> {
+	const dialog = await openCreate(page);
+	await fill(dialog, { name, domains });
+	await dialog.getByRole('button', { name: 'Siteyi oluştur' }).click();
+	await expect(dialog).toBeHidden();
+}
+
+async function rowMenu(row: Locator, item: string): Promise<void> {
+	await row.getByRole('button', { name: /için işlemler$/ }).click();
+	await row.page().getByRole('menuitem', { name: item, exact: true }).click();
+}
+
+ownTest('the sites pages need sudo mode first', async ({ own }) => {
+	await own.page.goto('/sites');
+	await expect(own.page).toHaveURL(/\/sudo\?next=%2Fsites$/);
+	await own.page.goto('/sites/anything');
+	await expect(own.page).toHaveURL(/\/sudo\?next=%2Fsites%2Fanything$/);
+});
+
+ownTest('creates static sites and shows the Caddy and certificate status', async ({ own }, t) => {
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await createStatic(page, `Blog ${project(t)}`, domain('blog', t));
+	await createStatic(
+		page,
+		`Multi ${project(t)}`,
+		`${domain('multi', t)}\n${domain('www-multi', t)}`
+	);
+
+	await expect(page.locator('h1')).toHaveText('Siteler');
+	await expect(page.getByTestId('caddy-status')).toContainText('Çalışıyor');
+	await expect(page.getByTestId('caddy-status')).toContainText('Sürüm v2.fake');
+
+	const blog = siteRow(page, `blog-${project(t)}`);
+	await expect(blog).toContainText(`Blog ${project(t)}`);
+	await expect(blog.getByTestId('site-domain')).toHaveText(domain('blog', t));
+	await expect(blog).toContainText('Statik');
+	// no certificate yet: overdue
+	await expect(blog.getByTestId('site-cert')).toHaveAttribute('data-kind', 'renewal_due');
+	await expect(blog.getByTestId('site-cert')).toContainText('Yenileme gecikti');
+
+	// the second domain shows as "+1"
+	await expect(siteRow(page, `multi-${project(t)}`)).toContainText('+1');
+
+	await expectNoOverflow(page);
+	await expect(page.locator('h1')).toHaveCount(1);
+});
+
+ownTest(
+	'certificate badges: valid with its end date, overdue, none without TLS',
+	async ({ own }, t) => {
+		const { page, session } = own;
+		grantSudoRow(session.id);
+		await createStatic(page, `Valid ${project(t)}`, domain('secure', t));
+		await createStatic(page, `Late ${project(t)}`, domain('expiring', t));
+		const valid = siteRow(page, `valid-${project(t)}`);
+		await expect(valid.getByTestId('site-cert')).toHaveAttribute('data-kind', 'valid');
+		await expect(valid.getByTestId('site-cert')).toContainText(/Geçerli · \d{4}-\d{2}-\d{2}/);
+		// 3 days left: renewal is overdue
+		const late = siteRow(page, `late-${project(t)}`);
+		await expect(late.getByTestId('site-cert')).toHaveAttribute('data-kind', 'renewal_due');
+		await expect(late.getByTestId('site-cert')).toContainText('Yenileme gecikti');
+
+		const dialog = await openCreate(page);
+		await fill(dialog, { name: `Plain ${project(t)}`, domains: domain('plain', t) });
+		await dialog.getByRole('switch', { name: 'Otomatik HTTPS' }).click();
+		await dialog.getByRole('button', { name: 'Siteyi oluştur' }).click();
+		await expect(dialog).toBeHidden();
+		await expect(siteRow(page, `plain-${project(t)}`).getByTestId('site-cert')).toContainText(
+			'Yok'
+		);
+	}
+);
+
+ownTest('a domain can belong to one site only', async ({ own }, t) => {
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await createStatic(page, `First ${project(t)}`, domain('dup', t));
+	const dialog = await openCreate(page);
+	await fill(dialog, { name: `Second ${project(t)}`, domains: domain('dup', t) });
+	await dialog.getByRole('button', { name: 'Siteyi oluştur' }).click();
+	await expect(dialog.getByRole('alert')).toContainText(domain('dup', t));
+	await expect(dialog.getByText(/başka bir sitede ya da panelde/).first()).toBeVisible();
+	await expect(siteRow(page, `second-${project(t)}`)).toHaveCount(0);
+
+	// an invalid domain is a field error that keeps the typed values
+	await dialog.getByLabel('Alan adları').fill('not a domain');
+	await dialog.getByRole('button', { name: 'Siteyi oluştur' }).click();
+	await expect(dialog.getByText('Geçerli en az bir alan adı girin (en çok 20).')).toBeVisible();
+	await expect(dialog.getByLabel('Ad', { exact: true })).toHaveValue(`Second ${project(t)}`);
+});
+
+ownTest('creates a proxy site after fixing the upstream', async ({ own }, t) => {
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	const dialog = await openCreate(page);
+	await fill(dialog, {
+		name: `Proxy ${project(t)}`,
+		domains: domain('proxy', t),
+		kind: 'Proxy',
+		upstream: 'not-an-address'
+	});
+	await dialog.getByRole('button', { name: 'Siteyi oluştur' }).click();
+	await expect(dialog.getByText('host:port biçiminde yazın', { exact: false })).toBeVisible();
+	await dialog.getByLabel('Hedef adres').fill('127.0.0.1:3000');
+	await dialog.getByRole('button', { name: 'Siteyi oluştur' }).click();
+	await expect(dialog).toBeHidden();
+	const row = siteRow(page, `proxy-${project(t)}`);
+	await expect(row).toContainText('Proxy');
+	await expect(row).toContainText('127.0.0.1:3000');
+	// proxy sites have no deploys
+	await row.getByRole('button', { name: /için işlemler$/ }).click();
+	await expect(page.getByRole('menuitem', { name: 'Dağıt…' })).toHaveCount(0);
+	await page.keyboard.press('Escape');
+});
+
+ownTest('takes a site offline and back with a confirm, and edits it', async ({ own }, t) => {
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await createStatic(page, `Toggle ${project(t)}`, domain('toggle', t));
+	const row = siteRow(page, `toggle-${project(t)}`);
+	const sw = row.getByRole('switch');
+	await expect(sw).toBeChecked();
+
+	await sw.click();
+	const confirm = page.getByRole('alertdialog');
+	await expect(confirm).toContainText('site trafiği durur');
+	await expect(confirm).toContainText(domain('toggle', t));
+	await confirm.getByRole('button', { name: 'Vazgeç' }).click();
+	await expect(sw).toBeChecked();
+
+	await sw.click();
+	await confirm.getByRole('button', { name: 'Yayından kaldır' }).click();
+	await expect(confirm).toBeHidden();
+	await expect(sw).not.toBeChecked();
+
+	await sw.click();
+	await expect(confirm).toContainText('yeniden yanıt vermeye başlar');
+	await confirm.getByRole('button', { name: 'Yayına al' }).click();
+	await expect(sw).toBeChecked();
+
+	await rowMenu(row, 'Düzenle…');
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByLabel('Ad', { exact: true })).toHaveValue(`Toggle ${project(t)}`);
+	await dialog.getByLabel('Ad', { exact: true }).fill(`Renamed ${project(t)}`);
+	await dialog
+		.getByLabel('Alan adları')
+		.fill(`${domain('toggle', t)}\n${domain('toggle-alias', t)}`);
+	await dialog.getByRole('button', { name: 'Kaydet' }).click();
+	await expect(dialog).toBeHidden();
+	await expect(row).toContainText(`Renamed ${project(t)}`);
+	await expect(row).toContainText('+1');
+	await expectNoOverflow(page);
+});
+
+ownTest('deploys from git, from an archive, rolls back and deletes', async ({ own }, t) => {
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	const id = `deploy-${project(t)}`;
+	await createStatic(page, `Deploy ${project(t)}`, domain('deploy', t));
+	await siteRow(page, id)
+		.getByRole('link', { name: `Deploy ${project(t)}` })
+		.click();
+	await expect(page).toHaveURL(new RegExp(`/sites/${id}$`));
+	await expect(page.locator('h1')).toHaveText(`Deploy ${project(t)}`);
+	await expect(page).toHaveTitle(/Dağıtım/);
+
+	// no source yet: git deploy is disabled
+	await expect(page.getByRole('button', { name: "Git'ten dağıt…" })).toBeDisabled();
+	await page.getByLabel('Depo adresi').fill('not a url');
+	await page.getByRole('button', { name: 'Kaynağı kaydet' }).click();
+	await expect(page.getByText('Geçerli bir git adresi girin.')).toBeVisible();
+	await page.getByLabel('Depo adresi').fill('git@github.com:acme/blog.git');
+	await page.getByLabel('Dal').fill('main');
+	await page.getByRole('button', { name: 'Kaynağı kaydet' }).click();
+	const key = page.getByTestId('deploy-key');
+	await expect(key).toContainText('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5FAKEKEY');
+	await expect(key).toContainText('salt okunur');
+	await expect(key.getByRole('button', { name: 'Anahtarı kopyala' })).toBeVisible();
+	await expectNoOverflow(page);
+
+	// deploy from git: confirm, then the job dialog streams the log
+	await page.getByRole('button', { name: "Git'ten dağıt…" }).click();
+	const confirm = page.getByRole('dialog');
+	await expect(confirm).toContainText('Önceki sürüm geri alma için saklanır');
+	await confirm.getByRole('button', { name: 'Dağıt', exact: true }).click();
+	const job = page.getByTestId('job-dialog');
+	await expect(job).toContainText('deadbeef');
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+
+	await page.getByRole('tab', { name: 'Sürümler' }).click();
+	await expect(page).toHaveURL(/tab=releases/);
+	const rows = page.getByTestId('release-row');
+	await expect(rows).toHaveCount(1);
+	await expect(rows.first()).toContainText('Başarılı');
+	await expect(rows.first()).toContainText('deadbee');
+	await expect(rows.first().getByTestId('release-current')).toBeVisible();
+
+	// archive upload; a second later so the release directories differ
+	await page.waitForTimeout(1100);
+	await page.getByRole('tab', { name: 'Dağıtım' }).click();
+	await page.getByRole('button', { name: 'Arşiv yükle ve dağıt…' }).click();
+	await page.getByTestId('archive-input').setInputFiles({
+		name: 'site.zip',
+		mimeType: 'application/zip',
+		buffer: Buffer.from('PK-fake')
+	});
+	await expect(page.getByTestId('job-dialog')).toContainText('extracted 1 entry');
+	await expect(page.getByTestId('job-dialog')).toContainText('Tamamlandı');
+	await page.getByTestId('job-dialog').getByRole('button', { name: 'Kapat' }).click();
+
+	await page.getByRole('tab', { name: 'Sürümler' }).click();
+	await expect(rows).toHaveCount(2);
+	await expect(rows.first()).toContainText('Arşiv');
+	await expect(rows.first().getByTestId('release-current')).toBeVisible();
+	await expect(rows.nth(1).getByTestId('release-current')).toHaveCount(0);
+
+	// the log of the git release is stored
+	await rowMenu(rows.nth(1), 'Günlüğü göster…');
+	await expect(page.getByTestId('release-log-dialog')).toContainText('deadbeef');
+	await page.getByTestId('release-log-dialog').getByRole('button', { name: 'Kapat' }).click();
+
+	// roll back to it: confirm names the impact, a rollback row becomes the current one
+	await page.waitForTimeout(1100);
+	await rowMenu(rows.nth(1), 'Geri al…');
+	const rollback = page.getByRole('dialog');
+	await expect(rollback).toContainText('hemen');
+	await expect(rollback).toContainText('Dosyalar silinmez');
+	await rollback.getByRole('button', { name: 'Geri al', exact: true }).click();
+	await expect(page.getByTestId('job-dialog')).toContainText('Tamamlandı');
+	await page.getByTestId('job-dialog').getByRole('button', { name: 'Kapat' }).click();
+	await expect(rows).toHaveCount(3);
+	await expect(rows.first()).toContainText('Geri alma');
+	await expect(rows.first().getByTestId('release-current')).toBeVisible();
+	await expectNoOverflow(page);
+
+	// settings: same form as the dialog, then delete from the danger zone
+	await page.getByRole('tab', { name: 'Ayarlar' }).click();
+	await expect(page).toHaveURL(/tab=settings/);
+	await page.getByLabel('Ad', { exact: true }).fill(`Deploy renamed ${project(t)}`);
+	await page.getByRole('switch', { name: /Tek sayfa uygulaması/ }).click();
+	await page.getByRole('button', { name: 'Kaydet' }).click();
+	await expect(page.getByRole('heading', { name: `Deploy renamed ${project(t)}` })).toBeVisible();
+	await expectNoOverflow(page);
+
+	await page.getByRole('button', { name: 'Siteyi sil…' }).click();
+	const del = page.getByRole('alertdialog');
+	await expect(del).toContainText(domain('deploy', t));
+	await expect(del).toContainText(`/srv/sites/${id}`);
+	await del.getByRole('button', { name: 'Siteyi sil', exact: true }).click();
+	await expect(page).toHaveURL(/\/sites$/);
+	await expect(siteRow(page, id)).toHaveCount(0);
+});
+
+ownTest('deletes a site from the list with a confirm', async ({ own }, t) => {
+	const { page, session } = own;
+	grantSudoRow(session.id);
+	await createStatic(page, `Remove ${project(t)}`, domain('remove', t));
+	const row = siteRow(page, `remove-${project(t)}`);
+	await rowMenu(row, 'Siteyi sil…');
+	const confirm = page.getByRole('alertdialog');
+	await expect(confirm).toContainText(domain('remove', t));
+	await expect(confirm).toContainText(`/srv/sites/remove-${project(t)}`);
+	await confirm.getByRole('button', { name: 'Vazgeç' }).click();
+	await expect(row).toBeVisible();
+	await rowMenu(row, 'Siteyi sil…');
+	await confirm.getByRole('button', { name: 'Siteyi sil', exact: true }).click();
+	await expect(row).toHaveCount(0);
+	// the freed domain can be used again
+	await createStatic(page, `Again ${project(t)}`, domain('remove', t));
+	await expect(siteRow(page, `again-${project(t)}`)).toBeVisible();
+});
+
+ownTest(
+	'the panel address tab validates, confirms and shows the restart countdown',
+	async ({ own }, t) => {
+		const { page, session } = own;
+		grantSudoRow(session.id);
+		await page.goto('/sites');
+		await page.getByRole('tab', { name: 'Panel adresi' }).click();
+		await expect(page).toHaveURL(/tab=panel/);
+		await expect(page.getByTestId('panel-origin')).toContainText('http');
+		await expect(page.getByRole('button', { name: 'Yeni site…' })).toHaveCount(0);
+		await expectNoOverflow(page);
+
+		await page.getByLabel('Alan adı', { exact: true }).fill('not a domain');
+		await page.getByRole('button', { name: 'Kaydet…' }).click();
+		const confirm = page.getByRole('alertdialog');
+		await expect(confirm).toContainText('yeniden başlar');
+		await confirm.getByRole('button', { name: 'Adresi değiştir' }).click();
+		await expect(page.getByText('Geçerli bir alan adı yazın')).toHaveCount(2);
+
+		const host = domain('panel', t);
+		await page.getByLabel('Alan adı', { exact: true }).fill(host);
+		await page.getByRole('switch', { name: 'Otomatik HTTPS' }).click();
+		await page.getByRole('button', { name: 'Kaydet…' }).click();
+		await confirm.getByRole('button', { name: 'Adresi değiştir' }).click();
+		await expect(page.getByTestId('panel-restart')).toContainText(
+			/Panel yeniden başlatılıyor, \d sn sonra https:\/\/panel-\w+\.example\.test adresine yönlendirileceksiniz/
+		);
+		await expectNoOverflow(page);
+	}
+);

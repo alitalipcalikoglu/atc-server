@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { ResolvablePath } from '#lib/paths.js';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
-	import type { Path } from '$app/types';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
@@ -24,9 +24,9 @@
 
 	let { data }: PageProps = $props();
 
-	const backHref = $derived(resolve(localizeHref('/services') as Path));
+	const backHref = $derived(resolve(localizeHref('/services') as ResolvablePath));
 	const journalHref = $derived(
-		`${resolve(localizeHref('/services') as Path)}?${new SvelteURLSearchParams({ tab: 'journal', unit: data.name })}`
+		`${resolve(localizeHref('/services') as ResolvablePath)}?${new SvelteURLSearchParams({ tab: 'journal', unit: data.name })}`
 	);
 	const dash = '—';
 	const rows = $derived(data.journal.map((e, i) => toLogRow(e, i)));

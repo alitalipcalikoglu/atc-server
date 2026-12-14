@@ -9,6 +9,7 @@
 	import { formatBytes } from '#lib/format.js';
 	import { joinPath, uploadHref } from '#lib/files.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import { putFile, type UploadReply } from '#lib/upload.js';
 
 	type State = 'queued' | 'uploading' | 'done' | 'error' | 'skipped';
 	type Item = { id: number; file: File; state: State; loaded: number; error: string };
@@ -22,25 +23,12 @@
 	let running = false;
 	let picker: HTMLInputElement | null = $state(null);
 
-	type Reply = { status: number; message: string };
-
-	function put(item: Item, overwrite: boolean): Promise<Reply> {
-		return new Promise((done) => {
-			const xhr = new XMLHttpRequest();
-			xhr.open('PUT', uploadHref(joinPath(dir, item.file.name), item.file.size, overwrite));
-			xhr.upload.onprogress = (e) => (item.loaded = e.loaded);
-			xhr.onload = () => {
-				let message: string;
-				try {
-					message = (JSON.parse(xhr.responseText) as { message?: string }).message ?? '';
-				} catch {
-					message = xhr.responseText.slice(0, 200);
-				}
-				done({ status: xhr.status, message });
-			};
-			xhr.onerror = () => done({ status: 0, message: '' });
-			xhr.send(item.file);
-		});
+	function put(item: Item, overwrite: boolean): Promise<UploadReply> {
+		return putFile(
+			uploadHref(joinPath(dir, item.file.name), item.file.size, overwrite),
+			item.file,
+			(loaded) => (item.loaded = loaded)
+		);
 	}
 
 	const askOverwrite = (name: string): Promise<boolean> =>
@@ -181,7 +169,7 @@
 			<div class="flex justify-end">
 				<Dialog.Close>
 					{#snippet child({ props })}
-						<Button {...props} variant="secondary" class="tap">{m.files_job_close()}</Button>
+						<Button {...props} variant="secondary" class="tap">{m.job_close()}</Button>
 					{/snippet}
 				</Dialog.Close>
 			</div>

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
+	import type { ResolvablePath } from '#lib/paths.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
@@ -12,8 +14,6 @@
 	import { formatBytes, formatDuration } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
-	import { resolve } from '$app/paths';
-	import type { Path } from '$app/types';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -28,7 +28,7 @@
 
 <PageHeader title={m.nav_panel()}>
 	{#snippet actions()}
-		<Button href={resolve(localizeHref('/server') as Path)} variant="outline" class="tap">
+		<Button href={resolve(localizeHref('/server') as ResolvablePath)} variant="outline" class="tap">
 			{m.server_home_link()}
 		</Button>
 	{/snippet}
@@ -68,7 +68,7 @@
 				: m.home_updates({ count: data.updates.count, security: data.updates.security })}
 		</span>
 		<Button
-			href={resolve(localizeHref('/services?tab=updates') as Path)}
+			href={resolve(localizeHref('/services?tab=updates') as ResolvablePath)}
 			variant="link"
 			class="tap"
 		>

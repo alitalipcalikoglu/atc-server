@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import type { Path } from '$app/types';
+	import type { ResolvablePath } from '#lib/paths.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
@@ -83,7 +83,7 @@
 									<Table.Cell class="align-middle">
 										<a
 											href={resolve(
-												localizeHref(`/services/${encodeURIComponent(svc.name)}`) as Path
+												localizeHref(`/services/${encodeURIComponent(svc.name)}`) as ResolvablePath
 											)}
 											class="font-mono break-all underline-offset-4 hover:underline"
 										>
