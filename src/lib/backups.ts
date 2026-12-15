@@ -179,4 +179,5 @@ export type ActiveBackup =
 	| { kind: 'remove' }
 	| { kind: 'restore'; snapshot: string; shortId: string }
 	| { kind: 'pullDump'; snapshot: string; shortId: string; databaseId: string; name: string }
-	| { kind: 'run-log'; runId: number };
+	| { kind: 'run-log'; runId: number }
+	| { kind: 'browse'; path: string };

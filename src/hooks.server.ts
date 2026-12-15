@@ -16,6 +16,7 @@ import { config } from '#lib/server/config.js';
 import { migrateOnBoot } from '#lib/server/db/index.js';
 import { applyDateTimePrefs } from '#lib/server/datetime-prefs.js';
 import { isGuestOnlyPath, isPublicPath, normalizePath } from '#lib/server/security/routes.js';
+import { randomBytes } from 'node:crypto';
 import { cspFor, mergeKitScriptSrc } from '#lib/server/security/csp.js';
 import { parseTheme, THEME_COOKIE } from '#lib/server/theme.js';
 import { startSampler } from '#lib/server/metrics.js';
@@ -64,14 +65,16 @@ const handleParaglide: Handle = ({ event, resolve }) =>
 const handleThemeAndHeaders: Handle = async ({ event, resolve }) => {
 	const theme = parseTheme(event.cookies.get(THEME_COOKIE));
 	event.locals.theme = theme;
+	const nonce = randomBytes(16).toString('base64');
 	const response = await resolve(event, {
-		transformPageChunk: ({ html }) => html.replace('%theme.class%', theme === 'dark' ? 'dark' : '')
+		transformPageChunk: ({ html }) =>
+			html.replace('%theme.class%', theme === 'dark' ? 'dark' : '').replace('%csp.nonce%', nonce)
 	});
 	const headers = response.headers;
 	headers.set(
 		'Content-Security-Policy',
 		mergeKitScriptSrc(
-			cspFor(event.url.pathname, event.url.host),
+			cspFor(event.url.pathname, event.url.host, nonce),
 			headers.get('Content-Security-Policy')
 		)
 	);

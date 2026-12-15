@@ -21,6 +21,8 @@
 	import { restartLabels } from '#lib/docker-labels.js';
 	import { formatBytes } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import ImageSearchList from './ImageSearchList.svelte';
+	import CodeEditor from '#lib/components/app/CodeEditor.svelte';
 
 	let {
 		active = $bindable(null),
@@ -57,6 +59,7 @@
 		createVolume: shown('createVolume'),
 		createNetwork: shown('createNetwork'),
 		removeNetwork: shown('removeNetwork'),
+		editNetwork: shown('editNetwork'),
 		createStack: shown('createStack'),
 		editStack: shown('editStack'),
 		stackVerb: shown('stackVerb'),
@@ -314,6 +317,31 @@
 			</div>
 		{/snippet}
 	</FormDialog>
+{:else if active?.kind === 'editNetwork'}
+	{@const n = active.network}
+	<FormDialog
+		bind:open={dialogs.editNetwork.open}
+		title={m.docker_network_edit_title({ name: n.name })}
+		description={m.docker_network_edit_desc()}
+		action={act('editNetwork')}
+		fields={{ name: n.name }}
+		submitLabel={m.docker_network_edit_submit()}
+		onsuccess={() => toast.success(m.docker_network_edit_done({ name: n.name }))}
+	>
+		<div class="flex items-start gap-3">
+			<Checkbox
+				id="docker-network-internal-edit"
+				name="internal"
+				value="1"
+				class="mt-0.5"
+				checked={n.internal}
+			/>
+			<div class="min-w-0">
+				<Label for="docker-network-internal-edit">{m.docker_field_network_internal()}</Label>
+				<p class="text-sm text-muted-foreground">{m.docker_field_network_internal_help()}</p>
+			</div>
+		</div>
+	</FormDialog>
 {:else if active?.kind === 'removeNetwork'}
 	{@const n = active.network}
 	<FormDialog
@@ -347,14 +375,14 @@
 				required
 				autofocus
 			/>
-			<TextareaField
+			<CodeEditor
 				id="docker-stack-compose"
 				name="compose"
+				language="yaml"
 				rows={14}
 				label={m.docker_field_compose()}
 				help={m.docker_field_compose_help()}
 				error={errors.compose}
-				mono
 				bind:value={newCompose}
 			/>
 		{/snippet}
@@ -372,14 +400,14 @@
 			onjob(String(data.jobId), m.docker_job_stack({ name: st.name }))}
 	>
 		{#snippet children(errors: Record<string, string>)}
-			<TextareaField
+			<CodeEditor
 				id="docker-stack-compose-edit"
 				name="compose"
+				language="yaml"
 				rows={16}
 				label={m.docker_field_compose()}
 				help={m.docker_field_compose_help()}
 				error={errors.compose}
-				mono
 				bind:value={newCompose}
 			/>
 		{/snippet}
@@ -441,6 +469,7 @@
 				bind:value={image}
 				required
 			/>
+			<ImageSearchList term={image} onpick={(name: string) => (image = name)} />
 		{/snippet}
 	</FormDialog>
 {:else if active?.kind === 'restart' || active?.kind === 'start'}

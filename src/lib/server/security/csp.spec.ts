@@ -26,6 +26,9 @@ describe('cspFor', () => {
 		expect(cspFor('/terminal')).toContain("style-src 'self' 'unsafe-inline'");
 		expect(cspFor('/terminal')).toContain("style-src-attr 'unsafe-inline'");
 		expect(cspFor('/')).not.toContain("style-src-attr 'unsafe-inline'");
+		// the per-response nonce lets the code editor's runtime style sheets through, nothing else
+		expect(cspFor('/', undefined, 'abc123')).toContain("style-src 'self' 'nonce-abc123';");
+		expect(cspFor('/', undefined, 'abc123')).not.toContain('unsafe-inline');
 		expect(cspFor('/terminal', 'panel.test:443')).toContain(
 			"connect-src 'self' ws://panel.test:443 wss://panel.test:443"
 		);

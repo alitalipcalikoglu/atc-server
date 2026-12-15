@@ -10,6 +10,7 @@ import {
 	pullAction,
 	removeImageAction,
 	removeNetworkAction,
+	updateNetworkAction,
 	removeVolumeAction,
 	statusFor
 } from '#lib/server/docker-actions.js';
@@ -70,6 +71,7 @@ export const actions: Actions = {
 	createVolume: createVolumeAction,
 	createNetwork: createNetworkAction,
 	removeNetwork: removeNetworkAction,
+	editNetwork: updateNetworkAction,
 	createStack: createStackAction,
 	updateStack: updateStackAction,
 	stackVerb: stackVerbAction,

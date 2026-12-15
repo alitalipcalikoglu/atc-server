@@ -301,10 +301,15 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 	await expect(
 		result.getByRole('button', { name: 'Geri yükleme yolu değerini kopyala' })
 	).toBeVisible();
-	await expect(result.getByRole('link', { name: 'Dosyalarda aç' })).toHaveAttribute(
-		'href',
-		/\/files\?path=.*restores/
-	);
+	// the restored tree opens in a dialog with the embedded file manager, not on the Files page
+	await result.getByRole('button', { name: 'Dosyalarda aç…' }).click();
+	const browse = page.getByTestId('browse-dialog');
+	await expect(browse).toContainText('Geri yüklenen dosyalar');
+	await expect(browse).toContainText('/restores/');
+	await expect(browse.getByTestId('file-manager')).toHaveAttribute('data-embedded', 'true');
+	await expect(browse.getByRole('navigation', { name: 'breadcrumb' })).toContainText('restores');
+	await expect(page).toHaveURL(/\/backups/);
+	await browse.getByRole('button', { name: 'Pencereden çık' }).click();
 
 	// the dump of a database snapshot lands in the database's dump list
 	await dbRow.getByRole('button', { name: /anlık görüntüsü için işlemler/ }).click();

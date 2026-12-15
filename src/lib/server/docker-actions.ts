@@ -19,6 +19,7 @@ import {
 	recreateContainer,
 	removeImage,
 	removeNetwork,
+	updateNetwork,
 	removeVolume,
 	type ContainerCreateInput
 } from '#lib/server/docker.js';
@@ -305,6 +306,37 @@ export async function createNetworkAction(event: RequestEvent): Promise<Outcome>
 		name,
 		async () => {
 			await createNetwork(name, internal);
+			return { name };
+		},
+		{ internal }
+	);
+}
+
+export async function updateNetworkAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ name: z.string().trim(), internal: z.enum(['1']).optional() }).strict()
+	);
+	if (!parsed.data) return invalid('editNetwork', m.docker_error_invalid());
+	const { name } = parsed.data;
+	const network = (await listNetworks().catch(() => [])).find((n) => n.name === name);
+	if (!network) return invalid('editNetwork', m.docker_error_not_found());
+	if (network.builtin || name === 'atc')
+		return invalid('editNetwork', m.docker_error_network_builtin());
+	if (network.containers.length > 0)
+		return invalid(
+			'editNetwork',
+			m.docker_error_network_in_use({ count: network.containers.length })
+		);
+	const internal = parsed.data.internal === '1';
+	return guarded(
+		event,
+		AREA,
+		'network.update',
+		name,
+		async () => {
+			await updateNetwork(name, internal);
 			return { name };
 		},
 		{ internal }

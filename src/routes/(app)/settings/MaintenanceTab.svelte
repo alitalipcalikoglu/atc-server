@@ -27,6 +27,8 @@
 	import type { LogUsage } from '#lib/server/log-maintenance.js';
 	import type { RecordStatus } from '#lib/server/maintenance.js';
 	import EraserIcon from '@lucide/svelte/icons/eraser';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
 
 	type Values = Record<string, number>;
 	let {
@@ -198,25 +200,20 @@
 </Card.Root>
 
 <Card.Root data-testid="maintenance-records">
-	<Card.Header>
-		<Card.Title><h2>{m.maintenance_records_title()}</h2></Card.Title>
-		<Card.Description class="max-sm:col-start-1 max-sm:row-start-2">
-			{m.maintenance_records_desc()}
-		</Card.Description>
+	<ListHeader title={m.maintenance_records_title()} description={m.maintenance_records_desc()}>
+		<RefreshButton scope="settings" />
 		{#if totalStale > 0}
-			<Card.Action class="max-sm:col-start-1 max-sm:row-start-3 max-sm:justify-self-start">
-				<ConfirmForm
-					action="?tab=maintenance&/pruneAllRecords"
-					iconComponent={EraserIcon}
-					label={m.maintenance_prune_all()}
-					title={m.maintenance_prune_all_title()}
-					description={m.maintenance_prune_all_desc({ count: totalStale })}
-					confirmLabel={m.maintenance_prune_confirm()}
-					onresult={report}
-				/>
-			</Card.Action>
+			<ConfirmForm
+				action="?tab=maintenance&/pruneAllRecords"
+				iconComponent={EraserIcon}
+				label={m.maintenance_prune_all()}
+				title={m.maintenance_prune_all_title()}
+				description={m.maintenance_prune_all_desc({ count: totalStale })}
+				confirmLabel={m.maintenance_prune_confirm()}
+				onresult={report}
+			/>
 		{/if}
-	</Card.Header>
+	</ListHeader>
 	<Card.Content>
 		<Table.Root aria-label={m.maintenance_records_title()}>
 			<Table.Header>
@@ -269,10 +266,9 @@
 </Card.Root>
 
 <Card.Root data-testid="maintenance-logs">
-	<Card.Header>
-		<Card.Title><h2>{m.maintenance_logs_title()}</h2></Card.Title>
-		<Card.Description>{m.maintenance_logs_desc()}</Card.Description>
-	</Card.Header>
+	<ListHeader title={m.maintenance_logs_title()} description={m.maintenance_logs_desc()}>
+		<RefreshButton scope="settings" />
+	</ListHeader>
 	<Card.Content>
 		{#if logs === null}
 			<FormError message={m.maintenance_logs_unavailable()} />

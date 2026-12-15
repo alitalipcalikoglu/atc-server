@@ -50,12 +50,7 @@ export function checkSetupToken(input: string, dataDir: string = config.DATA_DIR
 }
 
 export interface SetupState {
-	step: 2 | 3 | 4;
-	username?: string;
-	passwordHash?: string;
-	totpSecret?: string;
-	totpCounter?: number;
-	recoveryCodes?: string[];
+	step: 2;
 }
 
 /** The state is encrypted (it holds the TOTP secret and plain recovery codes) and HMAC signed. */

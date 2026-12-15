@@ -286,28 +286,28 @@ describe('checkSource() unit cases', () => {
 		const rules = (src) => checkSource('src/a.svelte', src).map((f) => f.rule);
 		assert.deepEqual(
 			rules(
-				'<ListHeader title="x">\n<SearchField id="q" label="q" />\n<RefreshButton scope="apps" />\n<AddButton label="a" />\n<HeaderIconButton label="b" icon={X} />\n</ListHeader>'
+				'<ListHeader title={m.t()}>\n<SearchField id="q" label={m.q()} />\n<RefreshButton scope="apps" />\n<AddButton label={m.a()} />\n<HeaderIconButton label={m.b()} icon={X} />\n</ListHeader>'
 			),
 			[]
 		);
 		assert.deepEqual(
 			rules(
-				'<ListHeader title="x">\n<AddButton label="a" />\n<RefreshButton scope="apps" />\n</ListHeader>'
+				'<ListHeader title={m.t()}>\n<AddButton label={m.a()} />\n<RefreshButton scope="apps" />\n</ListHeader>'
 			),
 			['header-actions']
 		);
-		assert.deepEqual(rules('<Card.Action>\n<Button class="tap">Yeni</Button>\n</Card.Action>'), [
+		assert.deepEqual(rules('<Card.Action>\n<Button class="tap">{m.x()}</Button>\n</Card.Action>'), [
 			'header-actions'
 		]);
 		assert.deepEqual(
 			rules(
-				'<Card.Action>\n<ConfirmForm action="?/x" label="y" title="t" description="d" confirmLabel="c" />\n</Card.Action>'
+				'<Card.Action>\n<ConfirmForm action="?/x" label={m.y()} title={m.t()} description={m.d()} confirmLabel={m.c()} />\n</Card.Action>'
 			),
 			['header-actions']
 		);
 		assert.deepEqual(
 			rules(
-				'<Card.Action>\n<ConfirmForm action="?/x" iconComponent={EraserIcon} label="y" title="t" description="d" confirmLabel="c" />\n</Card.Action>'
+				'<Card.Action>\n<ConfirmForm action="?/x" iconComponent={EraserIcon} label={m.y()} title={m.t()} description={m.d()} confirmLabel={m.c()} />\n</Card.Action>'
 			),
 			[]
 		);

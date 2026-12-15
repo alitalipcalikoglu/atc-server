@@ -1,7 +1,12 @@
 import { redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { cookieOptions } from '#lib/server/auth/cookies.js';
-import { attemptPassword, LOGIN_COOKIE, LOGIN_TTL_MS } from '#lib/server/auth/login.js';
+import {
+	attemptPassword,
+	completeLogin,
+	LOGIN_COOKIE,
+	LOGIN_TTL_MS
+} from '#lib/server/auth/login.js';
 import { isSetupDone } from '#lib/server/auth/users.js';
 import { audit } from '#lib/server/audit.js';
 import { parseForm } from '#lib/server/forms.js';
@@ -45,9 +50,15 @@ export const actions: Actions = {
 			}
 			return { error: m.auth_login_failed(), values: { username } };
 		}
+		const next = safeNext(parsed.data.next);
+		// two-step verification is optional: without it the password alone signs in
+		if (!result.user.totpEnabled) {
+			completeLogin(result.user, { cookies, request, ip });
+			redirect(303, next);
+		}
 		cookies.set(
 			LOGIN_COOKIE,
-			signPayload('login', { uid: result.user.id, next: safeNext(parsed.data.next) }, LOGIN_TTL_MS),
+			signPayload('login', { uid: result.user.id, next }, LOGIN_TTL_MS),
 			cookieOptions(LOGIN_TTL_MS / 1000)
 		);
 		redirect(303, localizeHref('/login/totp'));

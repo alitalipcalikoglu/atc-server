@@ -33,8 +33,6 @@
 				f === 'all' ? '/backups?tab=snapshots' : `/backups?tab=snapshots&tag=${f}`
 			) as ResolvablePath
 		);
-	const filesHref = (path: string) =>
-		resolve(localizeHref(`/files?path=${encodeURIComponent(path)}`) as ResolvablePath);
 	const restorePath = (log: string) => log.split('\n')[0] ?? log;
 </script>
 
@@ -56,7 +54,11 @@
 					</div>
 					<div class="flex items-center gap-2">
 						<CopyButton value={restorePath(r.log)} label={m.backup_restore_path_label()} />
-						<Button href={filesHref(restorePath(r.log))} variant="outline" class="tap">
+						<Button
+							variant="outline"
+							class="tap"
+							onclick={() => (active = { kind: 'browse', path: restorePath(r.log) })}
+						>
 							{m.backup_restore_open()}
 						</Button>
 					</div>

@@ -11,6 +11,7 @@ import {
 	getSource,
 	isNewer,
 	listReleases,
+	removeRelease,
 	setSource,
 	startUpdate,
 	switchRelease
@@ -106,6 +107,28 @@ export async function switchAction(event: Event): Promise<Outcome> {
 			if (!target || path === current) throw new Error(m.selfupdate_error_release_gone());
 			const { id } = await switchRelease(path);
 			return { updateId: id, version: target.version };
+		},
+		{ path }
+	);
+}
+
+export async function removeReleaseAction(event: Event): Promise<Outcome> {
+	requireSudo(event);
+	const p = await parsed(event, 'removeRelease', switchForm);
+	if ('out' in p) return p.out;
+	const { path } = p.data;
+	return guarded(
+		event,
+		AREA,
+		'release.remove',
+		path,
+		async () => {
+			const { current, releases } = await listReleases();
+			const target = releases.find((r) => r.path === path);
+			if (!target) throw new Error(m.selfupdate_error_release_gone());
+			if (path === current) throw new Error(m.selfupdate_error_release_active());
+			await removeRelease(path);
+			return { version: target.version };
 		},
 		{ path }
 	);

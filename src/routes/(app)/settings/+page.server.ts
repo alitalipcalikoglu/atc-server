@@ -18,7 +18,7 @@ import { parseForm, type FieldErrors } from '#lib/server/forms.js';
 import { checkPasswordPolicy, hashPassword, verifyHash } from '#lib/server/security/password.js';
 import { secondFactorBySession } from '#lib/server/security/ratelimit.js';
 import { generateRecoveryCodes, hashRecoveryCodes } from '#lib/server/security/recovery.js';
-import { setSetting } from '#lib/server/settings.js';
+import { getSetting, setSetting } from '#lib/server/settings.js';
 import {
 	getMaintenance,
 	pruneRecords,
@@ -37,12 +37,16 @@ import {
 	checkAction,
 	clearAction,
 	clearTokenAction,
+	removeReleaseAction,
 	saveSourceAction,
 	sourceFlagAction,
 	startAction,
 	switchAction
 } from '#lib/server/update-actions.js';
 import { loadUpdates } from '#lib/server/update-view.js';
+import { generateTotpSecret, totpQrSvg, totpUri, verifyTotp } from '#lib/server/security/totp.js';
+import { encryptSecret } from '#lib/server/crypto.js';
+import { appName } from '#lib/brand.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
@@ -97,6 +101,15 @@ const passwordSchema = z
 	.strict();
 const revokeSchema = z.object({ id: z.string().regex(/^[0-9a-f]{64}$/) }).strict();
 const emptySchema = z.object({}).strict();
+const totpEnableSchema = z
+	.object({ secret: z.string().regex(/^[A-Z2-7]{32}$/), code: z.string().trim().min(1).max(16) })
+	.strict();
+
+const totpSetup = async (username: string, secret: string) => ({
+	kind: 'totp' as const,
+	secret,
+	qrSvg: await totpQrSvg(totpUri(secret, appName(getSetting('app_name')), username))
+});
 
 // The Updates tab reads its outcomes from the action responses itself; typing them as one opaque
 // shape keeps the loose `Outcome` index signature out of the `form` type of the other tabs.
@@ -105,6 +118,7 @@ const updateActions = {
 	updateCheck: checkAction,
 	updateStart: startAction,
 	updateSwitch: switchAction,
+	updateRemoveRelease: removeReleaseAction,
 	updateClear: clearAction,
 	updateSource: saveSourceAction,
 	updateTokenClear: clearTokenAction,
@@ -113,6 +127,7 @@ const updateActions = {
 	| 'updateCheck'
 	| 'updateStart'
 	| 'updateSwitch'
+	| 'updateRemoveRelease'
 	| 'updateClear'
 	| 'updateSource'
 	| 'updateTokenClear'
@@ -375,6 +390,76 @@ export const actions: Actions = {
 			.run();
 		audit(row.username, 'account.password.update', undefined, undefined, getClientAddress());
 		return { kind: 'password' as const, saved: true as const };
+	},
+
+	totpBegin: async (event) => {
+		requireSudo(event);
+		const parsed = await parseForm(event.request, emptySchema);
+		if (!parsed.data) return { kind: 'totp' as const, error: m.error_form_invalid() };
+		const row = getUserById(event.locals.user!.id)!;
+		if (row.totpEnabled) return { kind: 'totp' as const, error: m.settings_2fa_already_enabled() };
+		return totpSetup(row.username, generateTotpSecret());
+	},
+
+	totpEnable: async (event) => {
+		requireSudo(event);
+		const { request, locals, getClientAddress } = event;
+		const parsed = await parseForm(request, totpEnableSchema);
+		if (!parsed.data) return { kind: 'totp' as const, error: m.error_form_invalid() };
+		const row = getUserById(locals.user!.id)!;
+		if (row.totpEnabled) return { kind: 'totp' as const, error: m.settings_2fa_already_enabled() };
+		const limitKey = `totp-enable:${row.id}`;
+		const wait = secondFactorBySession.blockedFor(limitKey);
+		if (wait > 0) {
+			return {
+				kind: 'totp' as const,
+				error: m.auth_code_locked({ minutes: Math.ceil(wait / 60) })
+			};
+		}
+		const { secret } = parsed.data;
+		const counter = verifyTotp(secret, parsed.data.code.replace(/\s+/g, ''), null);
+		if (counter === null) {
+			secondFactorBySession.fail(limitKey);
+			return {
+				...(await totpSetup(row.username, secret)),
+				fieldErrors: { code: m.auth_code_invalid() }
+			};
+		}
+		secondFactorBySession.reset(limitKey);
+		const codes = generateRecoveryCodes();
+		getDb()
+			.update(user)
+			.set({
+				totpSecretEnc: encryptSecret(secret),
+				totpEnabled: true,
+				totpLastCounter: counter,
+				recoveryCodes: JSON.stringify(await hashRecoveryCodes(codes)),
+				updatedAt: new Date().toISOString()
+			})
+			.where(eq(user.id, row.id))
+			.run();
+		audit(row.username, 'account.totp.enable', undefined, undefined, getClientAddress());
+		return { kind: 'codes' as const, codes, enabled: true as const };
+	},
+
+	totpDisable: async (event) => {
+		requireSudo(event);
+		const { request, locals, getClientAddress } = event;
+		const parsed = await parseForm(request, emptySchema);
+		if (!parsed.data) return { kind: 'totp' as const, error: m.error_form_invalid() };
+		getDb()
+			.update(user)
+			.set({
+				totpEnabled: false,
+				totpSecretEnc: null,
+				totpLastCounter: null,
+				recoveryCodes: null,
+				updatedAt: new Date().toISOString()
+			})
+			.where(eq(user.id, locals.user!.id))
+			.run();
+		audit(locals.user!.username, 'account.totp.disable', undefined, undefined, getClientAddress());
+		return { kind: 'totp' as const, disabled: true as const };
 	},
 
 	regenerateCodes: async (event) => {

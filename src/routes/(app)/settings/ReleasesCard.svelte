@@ -12,6 +12,10 @@
 	import { formatVersion } from '#lib/updates.js';
 	import type { UpdatesData } from '#lib/server/update-view.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import type { ActionOutcome } from '#lib/services.js';
+	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
+	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import { toast } from 'svelte-sonner';
 
 	let {
 		data,
@@ -67,11 +71,39 @@
 							<Table.Cell class="hidden sm:table-cell">
 								{formatDateTime(row.installedAt)}
 							</Table.Cell>
-							<Table.Cell class="text-right">
+							<Table.Cell class="text-right whitespace-nowrap">
 								{#if !active}
-									<Button variant="secondary" class="tap" disabled={busy} onclick={() => ask(row)}>
-										{m.selfupdate_switch()}
-									</Button>
+									<div class="inline-flex items-center gap-2">
+										<Button
+											variant="secondary"
+											class="tap"
+											disabled={busy}
+											onclick={() => ask(row)}
+										>
+											{m.selfupdate_switch()}
+										</Button>
+										<ConfirmForm
+											action={actionUrl(page.url.search, 'updateRemoveRelease')}
+											fields={{ path: row.path }}
+											iconComponent={Trash2Icon}
+											label={m.selfupdate_release_remove_label({
+												version: formatVersion(row.version)
+											})}
+											title={m.selfupdate_release_remove_title({
+												version: formatVersion(row.version)
+											})}
+											description={m.selfupdate_release_remove_desc()}
+											confirmLabel={m.selfupdate_release_remove_confirm()}
+											onresult={(r: ActionOutcome) => {
+												if (r.type === 'success' && r.data?.ok)
+													toast.success(
+														m.selfupdate_release_removed({ version: formatVersion(row.version) })
+													);
+												else if (r.type === 'success' && typeof r.data?.error === 'string')
+													toast.error(r.data.error);
+											}}
+										/>
+									</div>
 								{/if}
 							</Table.Cell>
 						</Table.Row>

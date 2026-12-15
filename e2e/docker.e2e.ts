@@ -15,6 +15,20 @@ async function expectNoOverflow(page: Page): Promise<void> {
 	expect(o.scroll, 'no horizontal scroll').toBeLessThanOrEqual(o.client);
 }
 
+/**
+ * Puts a compose document into the YAML editor through its form field (the editor mirrors the
+ * value); Chromium's own contenteditable text insertion wraps pasted text in styled spans the CSP
+ * reports, which is browser noise and not what the test is about.
+ */
+async function setCompose(dialog: Locator, text: string): Promise<void> {
+	await dialog.locator('[data-testid=code-editor][data-ready=true]').waitFor();
+	await dialog.locator('textarea[name=compose]').evaluate((el, v) => {
+		(el as HTMLTextAreaElement).value = v;
+		el.dispatchEvent(new Event('input', { bubbles: true }));
+	}, text);
+	await expect(dialog.getByLabel('Compose dosyası')).toContainText(text.trim().split('\n')[0]);
+}
+
 async function rowMenu(r: Locator, item: string): Promise<void> {
 	await r.getByRole('button', { name: /için işlemler$/ }).click();
 	await r.page().getByRole('menuitem', { name: item, exact: true }).click();
@@ -352,6 +366,14 @@ ownTest('creates a volume and a network and removes the network again', async ({
 	await expect(page.getByText('e2e-net ağı oluşturuldu.')).toBeVisible();
 	const net = row(page, 'network-row', 'e2e-net');
 	await expect(net).toContainText('İç ağ');
+	// editing recreates the network with the new setting
+	await net.getByRole('button', { name: 'e2e-net ağını düzenle' }).click();
+	dialog = page.getByRole('dialog');
+	await expect(dialog.getByLabel('İç ağ')).toBeChecked();
+	await dialog.getByLabel('İç ağ').uncheck();
+	await dialog.getByRole('button', { name: 'Kaydet', exact: true }).click();
+	await expect(page.getByText('e2e-net ağı güncellendi.')).toBeVisible();
+	await expect(net).not.toContainText('İç ağ');
 	await net.getByRole('button', { name: 'e2e-net ağını sil' }).click();
 	const confirm = page.getByRole('alertdialog');
 	await expect(confirm).toContainText('hiçbir kapsayıcı bağlı değil');
@@ -361,6 +383,7 @@ ownTest('creates a volume and a network and removes the network again', async ({
 		expect.arrayContaining([
 			'docker.volume.create',
 			'docker.network.create',
+			'docker.network.update',
 			'docker.network.remove'
 		])
 	);
@@ -374,20 +397,23 @@ ownTest('creates, edits, stops and deletes a compose stack through jobs', async 
 	await page.getByRole('button', { name: 'Yığın oluştur…' }).click();
 	const dialog = page.getByRole('dialog');
 	await dialog.getByLabel('Yığın adı').fill('E2E Stack');
-	await dialog.getByLabel('Compose dosyası').fill('version: "3"\n');
+	await setCompose(dialog, 'version: "3"\n');
 	await dialog.getByRole('button', { name: 'Oluştur ve başlat' }).click();
 	await expect(dialog.getByText('Geçerli bir yığın adı girin.')).toBeVisible();
 	await dialog.getByLabel('Yığın adı').fill('e2e-stack');
 	await dialog.getByRole('button', { name: 'Oluştur ve başlat' }).click();
 	await expect(dialog.getByText(/Compose dosyası kabul edilmedi/)).toBeVisible();
-	await dialog
-		.getByLabel('Compose dosyası')
-		.fill('services:\n  web:\n    image: nginx\n    privileged: true\n');
+	await setCompose(dialog, 'services:\n  web:\n    image: nginx\n    privileged: true\n');
 	await dialog.getByRole('button', { name: 'Oluştur ve başlat' }).click();
-	await expect(dialog.getByText(/privileged/)).toBeVisible();
-	await dialog
-		.getByLabel('Compose dosyası')
-		.fill('services:\n  web:\n    image: nginx\n  db:\n    image: postgres\n');
+	// the field error under the editor, not the highlighted token inside it
+	await expect(dialog.locator('#docker-stack-compose-error')).toContainText('privileged');
+	await setCompose(dialog, 'services:\n  web:\n    image: nginx\n  db:\n    image: postgres');
+	// typing in the editor itself reaches the form field: a comment on a new line
+	await dialog.getByLabel('Compose dosyası').click();
+	await dialog.page().keyboard.press('Control+End');
+	await dialog.page().keyboard.press('Enter');
+	await dialog.page().keyboard.type('# typed');
+	await expect(dialog.locator('textarea[name=compose]')).toHaveValue(/# typed$/);
 	await dialog.getByRole('button', { name: 'Oluştur ve başlat' }).click();
 	const job = page.getByTestId('job-dialog');
 	await expect(job).toContainText('docker compose -p e2e-stack up');
@@ -404,12 +430,11 @@ ownTest('creates, edits, stops and deletes a compose stack through jobs', async 
 	await page.getByRole('tab', { name: 'Yığınlar' }).click();
 	await rowMenu(row(page, 'stack-row', 'e2e-stack'), 'Düzenle…');
 	const edit = page.getByRole('dialog');
-	await expect(edit.getByLabel('Compose dosyası')).toHaveValue(/image: postgres/);
-	await edit
-		.getByLabel('Compose dosyası')
-		.fill(
-			'services:\n  web:\n    image: nginx\n  db:\n    image: postgres\n  cache:\n    image: redis\n'
-		);
+	await expect(edit.getByLabel('Compose dosyası')).toContainText('image: postgres');
+	await setCompose(
+		edit,
+		'services:\n  web:\n    image: nginx\n  db:\n    image: postgres\n  cache:\n    image: redis\n'
+	);
 	await edit.getByRole('button', { name: 'Kaydet ve uygula' }).click();
 	await expect(job).toContainText('e2e-stack-cache-1 Started');
 	await expect(job).toContainText('Tamamlandı');

@@ -1,8 +1,6 @@
 import { redirect } from '@sveltejs/kit';
 import { z } from 'zod';
-import { clearSessionCookie, setSessionCookie } from '#lib/server/auth/cookies.js';
-import { LOGIN_COOKIE } from '#lib/server/auth/login.js';
-import { createSession } from '#lib/server/auth/sessions.js';
+import { completeLogin, LOGIN_COOKIE } from '#lib/server/auth/login.js';
 import { getUserById, verifySecondFactor } from '#lib/server/auth/users.js';
 import { audit } from '#lib/server/audit.js';
 import { parseForm } from '#lib/server/forms.js';
@@ -50,15 +48,8 @@ export const actions: Actions = {
 			return { error: m.auth_code_invalid() };
 		}
 		secondFactorBySession.reset(key);
-		const created = createSession(row.id, {
-			ip,
-			userAgent: request.headers.get('user-agent') ?? undefined
-		});
-		clearSessionCookie(cookies);
-		setSessionCookie(cookies, created.token, created.expiresAt);
-		cookies.delete(LOGIN_COOKIE, { path: '/' });
 		audit(row.username, 'auth.totp.ok', undefined, { method }, ip);
-		audit(row.username, 'auth.login.ok', undefined, undefined, ip);
+		completeLogin(row, { cookies, request, ip });
 		redirect(303, safeNext(state.next));
 	}
 };

@@ -1,0 +1,19 @@
+import { error, json } from '@sveltejs/kit';
+import { z } from 'zod';
+import { requireSudoApi } from '#lib/server/auth/guard.js';
+import { searchImages } from '#lib/server/docker.js';
+import type { RequestHandler } from './$types';
+
+const term = z.string().trim().min(1).max(200);
+
+/** GET /api/docker/search?q=nginx — Docker Hub hits for the pull dialog's picker. */
+export const GET: RequestHandler = async (event) => {
+	requireSudoApi(event);
+	const parsed = term.safeParse(event.url.searchParams.get('q') ?? '');
+	if (!parsed.success) error(400, { message: 'invalid term' });
+	try {
+		return json({ images: await searchImages(parsed.data) });
+	} catch (e) {
+		error(502, { message: e instanceof Error ? e.message : 'search failed' });
+	}
+};

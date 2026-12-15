@@ -37,7 +37,8 @@
 		dir,
 		selection,
 		onjob,
-		actionPrefix = ''
+		actionPrefix = '',
+		actionBase
 	}: {
 		active: ActiveDialog;
 		dir: string;
@@ -46,6 +47,8 @@
 		onjob: (kind: 'extract' | 'compress', jobId: string) => void;
 		/** Prefix of the form action names on the page that embeds the manager. */
 		actionPrefix?: string;
+		/** Embedded on another page: the page whose actions the forms post to (`/files`). */
+		actionBase?: string;
 	} = $props();
 
 	const is = (kind: DialogKind): boolean => active?.kind === kind;
@@ -123,7 +126,9 @@
 
 	// the query stays in the action URL: the page reloads its data for the URL it ends up on
 	const act = (name: string): string =>
-		`${page.url.search ? `${page.url.search}&` : '?'}/${actionPrefix}${name}`;
+		actionBase
+			? `${actionBase}?/${actionPrefix}${name}`
+			: `${page.url.search ? `${page.url.search}&` : '?'}/${actionPrefix}${name}`;
 	const formats = ARCHIVE_FORMATS.map((f) => ({ value: f, label: f }));
 	const href = (path: string) => resolve(localizeHref(path) as ResolvablePath);
 </script>

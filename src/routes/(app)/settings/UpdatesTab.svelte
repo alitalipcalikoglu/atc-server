@@ -7,6 +7,7 @@
 	import SourceCard from './SourceCard.svelte';
 	import UpdateDialog from './UpdateDialog.svelte';
 	import UpdateStatusCard from './UpdateStatusCard.svelte';
+	import CardGrid from '#lib/components/app/CardGrid.svelte';
 
 	let { data }: { data: UpdatesData } = $props();
 
@@ -32,6 +33,8 @@
 </script>
 
 <UpdateStatusCard {data} onrun={(id: string) => follow(id)} />
-<ReleasesCard {data} onrun={(id: string) => follow(id, true)} />
-<SourceCard {data} />
+<CardGrid>
+	<ReleasesCard {data} onrun={(id: string) => follow(id, true)} />
+	<SourceCard {data} />
+</CardGrid>
 <UpdateDialog bind:updateId={runId} {title} onfinish={() => void invalidateAll()} />

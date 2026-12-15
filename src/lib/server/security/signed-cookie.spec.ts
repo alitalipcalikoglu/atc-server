@@ -26,16 +26,12 @@ describe('signed cookie', () => {
 });
 
 describe('setup state cookie', () => {
-	it('round-trips and does not expose the secret in clear text', () => {
-		const sealed = sealSetupState(
-			{ step: 3, username: 'admin', totpSecret: 'JBSWY3DPEHPK3PXP' },
-			KEY,
-			1000
-		);
-		expect(sealed).not.toContain('JBSWY3DPEHPK3PXP');
+	it('round-trips and does not expose the state in clear text', () => {
+		const sealed = sealSetupState({ step: 2 }, KEY, 1000);
+		expect(sealed).not.toContain('step');
 		const payload = Buffer.from(sealed.split('.')[0], 'base64url').toString();
-		expect(payload).not.toContain('JBSWY3DPEHPK3PXP');
-		expect(openSetupState(sealed, KEY, 2000)?.username).toBe('admin');
+		expect(payload).not.toContain('step');
+		expect(openSetupState(sealed, KEY, 2000)?.step).toBe(2);
 	});
 
 	it('rejects tampered, foreign and expired state (30 minutes)', () => {

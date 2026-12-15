@@ -47,16 +47,14 @@
 		{onInteractOutside}
 		class={cn(
 			"group max-h-[calc(100dvh-2rem)] overflow-y-auto bg-popover text-popover-foreground data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 ring-foreground/10 grid max-w-[calc(100%_-_2rem)] gap-6 rounded-xl p-6 text-sm ring-1 duration-100 sm:max-w-md fixed top-1/2 left-1/2 z-50 w-full -translate-x-1/2 -translate-y-1/2 outline-none",
-			// room for the size switch and the close button; on phones only the close button shows
-			"[&_[data-slot=dialog-header]]:pr-8 sm:[&_[data-slot=dialog-header]]:pr-40",
 			className,
 			// after the caller's class so a chosen size overrides a dialog's own width
 			size !== "sm" && DIALOG_SIZE_CLASSES[size]
 		)}
 		{...restProps}
 	>
-		{@render children?.()}
-		<div class="absolute top-4 right-4 flex items-center gap-1">
+		<!-- the size switch and the close button sit in their own top row, above the header -->
+		<div class="-mt-3 -mb-4 flex min-h-7 items-center justify-end gap-1" data-slot="dialog-controls">
 			{#if resizable}
 				<!-- S / M / L: lettered boxes, the active one filled -->
 				<div
@@ -91,5 +89,6 @@
 				</DialogPrimitive.Close>
 			{/if}
 		</div>
+		{@render children?.()}
 	</DialogPrimitive.Content>
 </DialogPortal>

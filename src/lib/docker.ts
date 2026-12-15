@@ -116,6 +116,7 @@ export type ActiveDocker =
 	| { kind: 'createVolume' }
 	| { kind: 'createNetwork' }
 	| { kind: 'removeNetwork'; network: NetworkSummary }
+	| { kind: 'editNetwork'; network: NetworkSummary }
 	| { kind: 'createStack' }
 	| { kind: 'editStack'; stack: StackSummary }
 	| { kind: 'stackVerb'; stack: StackSummary; verb: StackVerb }

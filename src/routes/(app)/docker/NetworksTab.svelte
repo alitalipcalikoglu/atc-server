@@ -13,6 +13,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import AddButton from '#lib/components/app/AddButton.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import PencilIcon from '@lucide/svelte/icons/pencil';
 
 	let {
 		networks,
@@ -95,6 +97,19 @@
 							</Table.Cell>
 							<Table.Cell class="text-right whitespace-nowrap">
 								{#if !protectedNetwork(n)}
+									<Button
+										variant="ghost"
+										size="icon"
+										class="tap"
+										aria-label={m.docker_network_edit_label({ name: n.name })}
+										title={removable(n)
+											? m.docker_network_edit_label({ name: n.name })
+											: m.docker_error_network_in_use({ count: n.containers.length })}
+										disabled={!removable(n)}
+										onclick={() => (active = { kind: 'editNetwork', network: n })}
+									>
+										<PencilIcon />
+									</Button>
 									<DangerIconButton
 										label={m.docker_network_remove_label({ name: n.name })}
 										disabled={!removable(n)}

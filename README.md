@@ -28,8 +28,8 @@ Belirli bir sürüm için `--release v1.0.0`, yerel bir kopyadan kurmak için `s
 ## İlk açılış
 
 1. Tarayıcıda `https://alan-adiniz/setup` (alan adı yoksa `http://<sunucu-ip>/setup`) açın.
-2. Kurulum anahtarını girin, yönetici hesabını oluşturun.
-3. İki aşamalı doğrulamayı (TOTP) kurun ve kurtarma kodlarını saklayın.
+2. Kurulum anahtarını girin, yönetici hesabını oluşturun; panel açılır.
+3. Önerilir: **Ayarlar → Güvenlik**'ten iki aşamalı doğrulamayı (TOTP) etkinleştirin ve kurtarma kodlarını saklayın.
 
 Alan adını sonradan da verebilirsiniz: **Siteler → Panel adresi** sekmesi Caddy'yi günceller ve paneli yeni adrese taşır.
 

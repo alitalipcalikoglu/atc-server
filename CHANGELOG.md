@@ -5,6 +5,26 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Eklenenler
+- Docker › Ağlar: panelden eklenen ağ düzenlenir (iç ağ anahtarı); Docker ağı yerinde değiştiremediği için boş ağ silinip aynı adla yeniden oluşturulur, bağlı kapsayıcı varken düğme devre dışı. Agent op'u `docker.network.update`.
+- Docker › İmaj çek: ad yazıldıkça Docker Hub'da eşleşen imajlar listelenir (resmi rozeti, yıldız, açıklama); seçilen ad alana yazılır, etiket elle eklenebilir. Agent op'u `docker.image.search`, API `GET /api/docker/search?q=`.
+- Docker › Yığın oluştur/düzenle: compose alanı satır numaralı, YAML renklendirmeli kod düzenleyici (`CodeEditor`, CodeMirror; tema renklerini izler, isteğe bağlı yüklenir).
+- Dosya yöneticisi gömülebilir: `FileManager start="/yol"` kendi listesini `GET /api/files/view` üzerinden çeker, klasörlerde yerinde gezer, işlemleri Dosyalar sayfasına gönderir. Yedekler › "Dosyalarda aç…" geri yüklenen ağacı sayfadan ayrılmadan bir pencerede gösterir.
+- Ayarlar › Güncellemeler: kurulu sürümler tek tek silinir ("… sürümünü sil", etkin sürüm hariç; agent op'u `panel.release.remove`); "Kurulu sürümler" ve "Güncelleme kaynağı" kartları yan yana.
+- Panel ana sayfası: işletim sistemi güncellemeleri "Kurulum durumu" kartının yanında kendi kartında (rozet + "Güncellemeleri aç").
+- Ayarlar › Bakım: kayıt ve günlük dosyası kartlarında yenile.
+
+### Değişenler
+- **İki adımlı doğrulama isteğe bağlı.** Kurulum sihirbazı iki adımda biter (anahtar, yönetici hesabı) ve paneli açar; TOTP, Ayarlar › Güvenlik'ten "Etkinleştir" ile kurulur (QR + anahtar, kod doğrulama, kurtarma kodları bir kez gösterilir) ve "Devre dışı bırak…" ile kapatılır (anahtar ve kurtarma kodları silinir). Kapalıyken giriş yalnızca parola ister; açıkken akış eskisi gibi. Denetim kayıtları `account.totp.enable` / `account.totp.disable`.
+- Pencere başlığındaki S / M / L ve kapat simgeleri artık en üstte kendi satırında; başlık ve açıklama tam genişlikte.
+- Servisler › Güncellemeler: yenile ve "Tümünü yükselt" kart başlığında ikon olarak (standart sıra).
+- Terminal: "Yeni oturum" ve "Oturumu kapat" kullanıcı seçicisiyle aynı hizada; yardım metni satırın altında.
+- Ayarlar › Bağımlılıklar: "Güncellemeleri denetle" kendi ikonuyla (paket arama), yalnızca denetler; güncellemesi olan satırda "Güncel değil" rozeti ve satır sonunda "Güncelle".
+- Ayarlar › Güvenlik açıklaması düzeltildi (hassas işlem doğrulaması değil, girişteki ikinci adım).
+
+### Düzeltilenler
+- `scripts/dup-check.test.mjs` öz-testleri mesaj dosyası olmayan fixture ağacında ve sabit metinli fixture'larda düşüyordu.
+
+### Eklenenler (önceki)
 - Sayfa düzeni standardı: sayfa başlığında yalnızca başlık ve rozetler; her liste ve genel bakış kartının başlık satırının sonunda aynı ikon düğmeleri aynı sırada (arama, yenile, ekle, ardından kaydın eylemleri). Başlıktaki "Yeni…/Ekle…" düğmeleri liste başlığına, kapsayıcı/veritabanı/servis detaylarındaki başlat/durdur/yeniden başlat/düzenle düğmeleri Genel bakış kartına indi; yedek "Denetle/Şimdi yedekle/Bağlan", güvenlik "Kural ekle/Yasakla", bildirim "Kanal ekle/Test olayı" ilgili kartlara taşındı. Yeni ortak bileşenler `HeaderIconButton`, `AddButton`; `ListHeader` başlık yanında rozet alır; `header-actions` lint kuralı sırayı ve ikon zorunluluğunu denetler.
 - Yenile artık yalnızca ilgili sayfanın verisini çeker (`depends`/`invalidate` anahtarları, `src/lib/refresh.ts`); kenar çubuğu ve oturum verisi yeniden yüklenmez. Her liste kartında yenile var (uygulamalar, Git hesapları, Node sürümleri, siteler, kanallar, abonelikler, kurallar, yasaklı IP'ler, kullanıcılar, günlükler).
 - Yenile düğmesi her sayfada yalnızca ikon; etiketi erişilebilir ad olarak kalır.

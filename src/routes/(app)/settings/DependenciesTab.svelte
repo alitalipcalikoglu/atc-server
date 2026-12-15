@@ -3,7 +3,6 @@
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { toast } from 'svelte-sonner';
-	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
@@ -27,6 +26,7 @@
 	import type { DependenciesData } from '#lib/server/deps.js';
 	import type { ActionOutcome } from '#lib/services.js';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
+	import PackageSearchIcon from '@lucide/svelte/icons/package-search';
 
 	let { data }: { data: DependenciesData } = $props();
 
@@ -77,7 +77,7 @@
 			<HeaderIconButton
 				type="submit"
 				label={m.deps_check()}
-				icon={RefreshCwIcon}
+				icon={PackageSearchIcon}
 				loading={checking}
 			/>
 		</form>

@@ -358,6 +358,12 @@ const fakeAgent: AgentLike = {
 		}
 		if (op === 'panel.releases')
 			return { current: fakeState.current, releases: fakeState.releases } as OpResult<typeof op>;
+		if (op === 'panel.release.remove') {
+			const p = params as OpParams<'panel.release.remove'>;
+			if (p.path === fakeState.current) throw new Error('the active release cannot be removed');
+			fakeState.releases = fakeState.releases.filter((r) => r.path !== p.path);
+			return { ok: true } as OpResult<typeof op>;
+		}
 		return { ok: true } as OpResult<typeof op>;
 	}
 };
@@ -426,6 +432,8 @@ export async function switchRelease(
 }
 export const updateStatus = (id: string, deps: { agent?: AgentLike } = {}) =>
 	agentOf(deps).call('panel.update.status', { id }, { timeoutMs: 10_000 });
+export const removeRelease = (path: string, deps: { agent?: AgentLike } = {}) =>
+	agentOf(deps).call('panel.release.remove', { path }, { timeoutMs: 60_000 });
 export const listReleases = (deps: { agent?: AgentLike } = {}) =>
 	agentOf(deps).call('panel.releases', {}, { timeoutMs: 10_000 });
 export const lastUpdate = (db: Db = getDb()) => getSetting('update_state', db) ?? null;

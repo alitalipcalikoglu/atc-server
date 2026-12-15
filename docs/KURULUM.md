@@ -91,9 +91,8 @@ sudo ufw status
 
 1. Tarayıcıda `https://panel.ornek.com/setup` aç (alan adı yoksa `http://<sunucu-ip>/setup`).
 2. Kurulum anahtarını gir.
-3. Yönetici kullanıcı adını ve parolasını belirle.
-4. İki aşamalı doğrulamayı (TOTP) kur: QR kodu Google Authenticator, 1Password, Authy gibi bir uygulamaya okut.
-5. Kurtarma kodlarını kaydet; telefonu kaybedersen bunlarla girersin.
+3. Yönetici kullanıcı adını ve parolasını belirle; kurulum biter ve panel açılır.
+4. İsteğe bağlı ama önerilir: **Ayarlar → Güvenlik**'ten iki aşamalı doğrulamayı (TOTP) etkinleştir: QR kodu Google Authenticator, 1Password, Authy gibi bir uygulamaya okut, kodu doğrula ve gösterilen kurtarma kodlarını kaydet; telefonu kaybedersen bunlarla girersin.
 
 Kurulum anahtarı ilk kullanımdan sonra geçersiz olur; `/setup` sayfası kapanır.
 
@@ -140,4 +139,4 @@ sudo journalctl -u caddy -n 50 --no-pager
 - **Sertifika alınamadı**: DNS kaydı henüz sunucuyu göstermiyordur ya da 80/443 dışarıdan kapalıdır. Düzeltip `sudo systemctl restart caddy` çalıştır.
 - **Sayfa açılıyor ama form gönderimi 403 veriyor**: panele kurulumda verilen adresten farklı bir adresle giriliyordur. **Siteler → Panel adresi** ile adresi düzelt ya da kurulumu doğru `--domain` ile tekrar çalıştır.
 - **`/setup` açılmıyor**: kurulum tamamlanmıştır; giriş sayfasını kullan.
-- **TOTP cihazı kaybı**: giriş ekranında kurtarma kodlarından birini kullan, sonra **Ayarlar → Güvenlik**'ten iki aşamalı doğrulamayı yeniden kur.
+- **TOTP cihazı kaybı**: giriş ekranında kurtarma kodlarından birini kullan, sonra **Ayarlar → Güvenlik**'ten iki aşamalı doğrulamayı kapatıp yeniden etkinleştir.

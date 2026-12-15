@@ -18,6 +18,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import type { PageProps } from './$types';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
 
 	let { data }: PageProps = $props();
 
@@ -113,51 +114,63 @@
 	</WarnAlert>
 {/if}
 
-{#if data.updates}
-	<div
-		class="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1"
-		data-testid="home-updates"
-	>
-		<span class="text-sm">
-			{data.updates.count === 0
-				? m.home_updates_none()
-				: m.home_updates({ count: data.updates.count, security: data.updates.security })}
-		</span>
-		<Button
-			href={resolve(localizeHref('/services?tab=updates') as ResolvablePath)}
-			variant="link"
-			class="tap"
-		>
-			{m.home_updates_link()}
-		</Button>
-	</div>
-{/if}
-
-<Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.install_title()}</h2></Card.Title>
-		<Card.Description>{m.install_description()}</Card.Description>
-	</Card.Header>
-	<Card.Content class="divide-y">
-		<SettingRow label={m.install_db()}>
-			{#snippet control()}
-				<StatusBadge
-					tone={data.install.dbMigrated ? 'ok' : 'err'}
-					text={data.install.dbMigrated ? m.status_ready() : m.status_error()}
-				/>
-			{/snippet}
-		</SettingRow>
-		<SettingRow
-			label={m.install_agent()}
-			description={m.install_agent_path({ path: data.install.agentSocketPath })}
-		>
-			{#snippet control()}
-				<Hint text={m.hint_agent_socket()} />
-				<StatusBadge
-					tone={data.install.agentUp ? 'ok' : 'warn'}
-					text={data.install.agentUp ? m.server_agent_connected() : m.status_missing()}
-				/>
-			{/snippet}
-		</SettingRow>
-	</Card.Content>
-</Card.Root>
+<CardGrid>
+	<Card.Root>
+		<ListHeader title={m.install_title()} description={m.install_description()} />
+		<Card.Content class="divide-y">
+			<SettingRow label={m.install_db()}>
+				{#snippet control()}
+					<StatusBadge
+						tone={data.install.dbMigrated ? 'ok' : 'err'}
+						text={data.install.dbMigrated ? m.status_ready() : m.status_error()}
+					/>
+				{/snippet}
+			</SettingRow>
+			<SettingRow
+				label={m.install_agent()}
+				description={m.install_agent_path({ path: data.install.agentSocketPath })}
+			>
+				{#snippet control()}
+					<Hint text={m.hint_agent_socket()} />
+					<StatusBadge
+						tone={data.install.agentUp ? 'ok' : 'warn'}
+						text={data.install.agentUp ? m.server_agent_connected() : m.status_missing()}
+					/>
+				{/snippet}
+			</SettingRow>
+		</Card.Content>
+	</Card.Root>
+	{#if data.updates}
+		{@const updates = data.updates}
+		<Card.Root data-testid="home-updates">
+			<ListHeader title={m.home_updates_title()} description={m.home_updates_desc()} />
+			<Card.Content class="divide-y">
+				<SettingRow
+					label={updates.count === 0
+						? m.home_updates_none()
+						: m.home_updates({ count: updates.count, security: updates.security })}
+				>
+					{#snippet control()}
+						<StatusBadge
+							tone={updates.count === 0 ? 'ok' : updates.security > 0 ? 'warn' : 'info'}
+							text={updates.count === 0
+								? m.home_updates_badge_ok()
+								: m.home_updates_badge_pending({ count: updates.count })}
+						/>
+					{/snippet}
+				</SettingRow>
+				<SettingRow label={m.home_updates_link()}>
+					{#snippet control()}
+						<Button
+							href={resolve(localizeHref('/services?tab=updates') as ResolvablePath)}
+							variant="secondary"
+							class="tap"
+						>
+							{m.home_updates_link()}
+						</Button>
+					{/snippet}
+				</SettingRow>
+			</Card.Content>
+		</Card.Root>
+	{/if}
+</CardGrid>

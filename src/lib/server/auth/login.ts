@@ -4,6 +4,10 @@ import { loginAttempt, user } from '../db/schema.js';
 import { loginByIp, loginByUsername, longestBlock } from '../security/ratelimit.js';
 import { burnVerify, needsRehash, hashPassword, verifyHash } from '../security/password.js';
 import { getUserByUsername, type UserRow } from './users.js';
+import { createSession } from './sessions.js';
+import { clearSessionCookie, setSessionCookie } from './cookies.js';
+import { audit } from '../audit.js';
+import type { Cookies } from '@sveltejs/kit';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
 
 /** Short-lived signed cookie that carries a user between the password and the second-factor step. */
@@ -78,4 +82,22 @@ export function pruneLoginAttempts(
 ): number {
 	const cutoff = new Date(now - days * 24 * 60 * 60 * 1000).toISOString();
 	return database.delete(loginAttempt).where(lt(loginAttempt.at, cutoff)).run().changes;
+}
+
+/**
+ * The last step of a sign-in, after the password and (when enabled) the second factor passed:
+ * a fresh session replaces any old cookie, the pending-login cookie goes, the audit trail notes it.
+ */
+export function completeLogin(
+	row: Pick<UserRow, 'id' | 'username'>,
+	ctx: { cookies: Cookies; request: Request; ip: string }
+): void {
+	const created = createSession(row.id, {
+		ip: ctx.ip,
+		userAgent: ctx.request.headers.get('user-agent') ?? undefined
+	});
+	clearSessionCookie(ctx.cookies);
+	setSessionCookie(ctx.cookies, created.token, created.expiresAt);
+	ctx.cookies.delete(LOGIN_COOKIE, { path: '/' });
+	audit(row.username, 'auth.login.ok', undefined, undefined, ctx.ip);
 }

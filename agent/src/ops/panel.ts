@@ -11,7 +11,8 @@ import {
 	copyFile,
 	mkdir,
 	readdir,
-	realpath
+	realpath,
+	rm
 } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 import { defineOp } from './registry.ts';
@@ -200,6 +201,18 @@ defineOp('panel.update.status', async ({ id }) => {
 		at: j.at,
 		log: lines
 	};
+});
+
+defineOp('panel.release.remove', async ({ path }) => {
+	const root = `${APP_DIR}/releases/`;
+	const name = path.startsWith(root) ? path.slice(root.length) : '';
+	if (!name || name.includes('/') || name.startsWith('.'))
+		throw new AgentError('invalid', 'not a release path');
+	const current = await realpath(`${APP_DIR}/current`).catch(() => null);
+	if (current && (await realpath(path).catch(() => null)) === current)
+		throw new AgentError('conflict', 'the active release cannot be removed');
+	await rm(path, { recursive: true, force: true });
+	return { ok: true as const };
 });
 
 defineOp('panel.releases', async () => {

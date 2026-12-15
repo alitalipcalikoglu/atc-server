@@ -54,7 +54,7 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
 
 	// Step 1: token.
 	await expect(page.locator('h1')).toHaveText('Kurulum anahtarı');
-	await expect(page.getByText('Adım 1 / 4')).toBeVisible();
+	await expect(page.getByText('Adım 1 / 2')).toBeVisible();
 	await noOverflow();
 	await page.getByLabel('Kurulum anahtarı', { exact: true }).fill('0'.repeat(64));
 	await page.getByRole('button', { name: 'Devam et' }).click();
@@ -71,45 +71,65 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
 	await page.getByLabel('Kullanıcı adı').fill(USERNAME);
 	await page.getByLabel('Yeni parola').fill('short');
 	await page.getByLabel('Parolayı doğrula').fill('short');
-	await page.getByRole('button', { name: 'Devam et' }).click();
+	await page.getByRole('button', { name: 'Kurulumu tamamla' }).click();
 	await expect(page.getByText('Parola en az 12 karakter olmalı.')).toBeVisible();
 	await expect(page.getByLabel('Kullanıcı adı')).toHaveValue(USERNAME);
 	await page.getByLabel('Yeni parola').fill(PASSWORD);
 	await page.getByLabel('Parolayı doğrula').fill(`${PASSWORD}x`);
-	await page.getByRole('button', { name: 'Devam et' }).click();
+	await page.getByRole('button', { name: 'Kurulumu tamamla' }).click();
 	await expect(page.getByText('Parolalar eşleşmiyor.')).toBeVisible();
 	await page.getByLabel('Yeni parola').fill(PASSWORD);
 	await page.getByLabel('Parolayı doğrula').fill(PASSWORD);
-	await page.getByRole('button', { name: 'Devam et' }).click();
-
-	// Step 3: two-step verification is mandatory; a wrong code does not pass.
-	await expect(page.locator('h1')).toHaveText('İki adımlı doğrulama');
-	await expect(page).toHaveURL(/step=3/);
-	await expect(page.getByTestId('totp-qr').locator('svg')).toBeVisible();
-	await noOverflow();
-	const secret = await page.getByLabel('Elle giriş anahtarı').inputValue();
-	expect(secret).toMatch(/^[A-Z2-7]{32}$/);
-	const valid = [nowCounter() - 1, nowCounter(), nowCounter() + 1].map((c) => totpAt(secret, c));
-	const wrong = ['000000', '111111', '222222'].find((c) => !valid.includes(c))!;
-	await page.getByLabel('Doğrulama kodu').fill(wrong);
-	await page.getByRole('button', { name: 'Kodu doğrula' }).click();
-	await expect(page.getByText('Kod geçersiz veya süresi dolmuş.')).toBeVisible();
-	const counter = nowCounter();
-	await page.getByLabel('Doğrulama kodu').fill(totpAt(secret, counter));
-	await page.getByRole('button', { name: 'Kodu doğrula' }).click();
-
-	// Step 4: recovery codes, shown once; the checkbox is required.
-	await expect(page.locator('h1')).toHaveText('Kurtarma kodları');
-	await expect(page).toHaveURL(/step=4/);
-	await noOverflow();
-	const recoveryCodes = await page.getByTestId('recovery-codes').locator('li').allInnerTexts();
-	expect(recoveryCodes).toHaveLength(10);
 	await page.getByRole('button', { name: 'Kurulumu tamamla' }).click();
-	await expect(page.getByText('Devam etmek için kodları kaydettiğinizi onaylayın.')).toBeVisible();
-	await page.getByRole('checkbox', { name: 'Kodları kaydettim' }).click();
-	await page.getByRole('button', { name: 'Kurulumu tamamla' }).click();
+
+	// The wizard ends with the account: two-step verification is optional and set up later.
 	await expect(page).toHaveURL(/\/$/);
 	await expect(page.locator('h1')).toHaveText('Panel');
+
+	// Settings › Security enables it: QR + key, a wrong code is refused, the right one shows the
+	// recovery codes once.
+	const enableTotp = async (): Promise<{ secret: string; counter: number; codes: string[] }> => {
+		await page.goto('/settings?tab=security');
+		const row = page.getByTestId('totp-row');
+		await expect(row).toContainText('Devre dışı');
+		await row.getByRole('button', { name: 'Etkinleştir' }).click();
+		await expect(page.getByTestId('totp-qr').locator('svg')).toBeVisible();
+		await noOverflow();
+		const secret = await page.getByLabel('Elle giriş anahtarı').inputValue();
+		expect(secret).toMatch(/^[A-Z2-7]{32}$/);
+		const valid = [nowCounter() - 1, nowCounter(), nowCounter() + 1].map((c) => totpAt(secret, c));
+		const wrong = ['000000', '111111', '222222'].find((c) => !valid.includes(c))!;
+		await page.getByLabel('Doğrulama kodu').fill(wrong);
+		await page.getByRole('button', { name: 'Kodu doğrula' }).click();
+		await expect(page.getByText('Kod geçersiz veya süresi dolmuş.')).toBeVisible();
+		const counter = nowCounter();
+		await page.getByLabel('Doğrulama kodu').fill(totpAt(secret, counter));
+		await page.getByRole('button', { name: 'Kodu doğrula' }).click();
+		await expect(page.getByText('İki adımlı doğrulama etkinleştirildi')).toBeVisible();
+		const codes = await page.getByTestId('recovery-codes').locator('li').allInnerTexts();
+		expect(codes).toHaveLength(10);
+		await expect(page.getByTestId('totp-row')).toContainText('Etkin');
+		return { secret, counter, codes };
+	};
+	await enableTotp();
+
+	// Turned off again, the password alone signs in; a fresh browser context checks that.
+	await page.getByRole('button', { name: 'Devre dışı bırak…' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Devre dışı bırak' }).click();
+	await expect(page.getByText('İki adımlı doğrulama kapatıldı.')).toBeVisible();
+	await expect(page.getByTestId('totp-row')).toContainText('Devre dışı');
+	const plain = await browser.newContext({ baseURL });
+	const plainPage = await plain.newPage();
+	await plainPage.goto('/login');
+	await plainPage.getByLabel('Kullanıcı adı').fill(USERNAME);
+	await plainPage.getByLabel('Parola').fill(PASSWORD);
+	await plainPage.getByRole('button', { name: 'Giriş yap' }).click();
+	await expect(plainPage).toHaveURL(/\/$/);
+	await expect(plainPage.locator('h1')).toHaveText('Panel');
+	await plain.close();
+
+	// Enabled again for the suites: they sign in with password + code.
+	const { secret, counter, codes: recoveryCodes } = await enableTotp();
 
 	expect(problems, 'console errors and page errors during setup').toEqual([]);
 	recordTotpCounter(counter);

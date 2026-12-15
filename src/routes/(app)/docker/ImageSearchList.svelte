@@ -1,0 +1,106 @@
+<script lang="ts">
+	// Docker Hub hits for what the pull dialog's image field holds: typed text is searched after a
+	// short pause (the repository part only, a tag stays local) and a hit fills the field.
+	import StarIcon from '@lucide/svelte/icons/star';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
+	import type { ImageHit } from '#lib/server/docker.js';
+	import * as m from '#lib/paraglide/messages.js';
+
+	let { term, onpick }: { term: string; onpick: (name: string) => void } = $props();
+
+	let hits = $state<ImageHit[]>([]);
+	let searching = $state(false);
+	let failed = $state(false);
+	let lastTerm = $state('');
+	let timer: ReturnType<typeof setTimeout> | undefined;
+
+	// "nginx:1.27" searches "nginx"; "ghcr.io/x/y" is a registry path, not a Hub search
+	const query = $derived.by(() => {
+		const repo = term.trim().split(':')[0] ?? '';
+		return repo.length >= 2 && !repo.includes('.') ? repo : '';
+	});
+
+	$effect(() => {
+		const q = query;
+		clearTimeout(timer);
+		if (!q) {
+			hits = [];
+			lastTerm = '';
+			return;
+		}
+		if (q === lastTerm) return;
+		timer = setTimeout(() => void search(q), 350);
+		return () => clearTimeout(timer);
+	});
+
+	async function search(q: string): Promise<void> {
+		searching = true;
+		failed = false;
+		try {
+			const res = await fetch(`/api/docker/search?q=${encodeURIComponent(q)}`);
+			if (!res.ok) throw new Error(String(res.status));
+			const data = (await res.json()) as { images: ImageHit[] };
+			if (q !== query) return;
+			hits = data.images;
+			lastTerm = q;
+		} catch {
+			failed = true;
+			hits = [];
+		} finally {
+			searching = false;
+		}
+	}
+	const stars = (n: number): string => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+</script>
+
+{#if query}
+	<div class="flex min-w-0 flex-col gap-1.5" data-testid="image-search">
+		<div class="text-sm text-muted-foreground" aria-live="polite">
+			{#if searching}
+				{m.docker_image_search_loading()}
+			{:else if failed}
+				{m.docker_image_search_failed()}
+			{:else if hits.length === 0 && lastTerm}
+				{m.docker_image_search_empty()}
+			{:else if hits.length > 0}
+				{m.docker_image_search_hint({ count: hits.length })}
+			{/if}
+		</div>
+		{#if hits.length > 0}
+			<ul
+				class="max-h-56 divide-y overflow-y-auto rounded-md border"
+				aria-label={m.docker_image_search_list()}
+			>
+				{#each hits as hit (hit.name)}
+					<li>
+						<Button
+							type="button"
+							variant="ghost"
+							class="tap h-auto w-full justify-start gap-3 rounded-none px-3 py-2 text-left whitespace-normal"
+							data-testid="image-hit"
+							data-name={hit.name}
+							aria-pressed={term.split(':')[0] === hit.name}
+							onclick={() => onpick(hit.name)}
+						>
+							<span class="flex min-w-0 flex-1 flex-col gap-0.5">
+								<span class="flex min-w-0 flex-wrap items-center gap-2">
+									<span class="font-mono break-all">{hit.name}</span>
+									{#if hit.official}
+										<StatusBadge tone="ok" text={m.docker_image_official()} />
+									{/if}
+								</span>
+								{#if hit.description}
+									<span class="line-clamp-2 text-xs text-muted-foreground">{hit.description}</span>
+								{/if}
+							</span>
+							<span class="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+								<StarIcon class="size-3.5" aria-hidden="true" />{stars(hit.stars)}
+							</span>
+						</Button>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</div>
+{/if}

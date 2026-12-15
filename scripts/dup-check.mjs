@@ -1,7 +1,7 @@
 // UI rule lint for .svelte (and .ts/.js for confirm-native) under src/.
 // Zero dependencies. Usage: node scripts/dup-check.mjs [rootDir]
 // Exit 1 and one line per finding: path:line: rule: message
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -421,7 +421,9 @@ export function run(rootDir) {
 	const out = [];
 	for (const lang of ['tr', 'en']) {
 		const rel = `messages/${lang}.json`;
-		out.push(...checkMessageKeys(rel, readFileSync(join(rootDir, rel), 'utf8')));
+		// a tree without messages (the self-test fixtures) has no keys to check
+		if (existsSync(join(rootDir, rel)))
+			out.push(...checkMessageKeys(rel, readFileSync(join(rootDir, rel), 'utf8')));
 	}
 	for (const abs of files.sort()) {
 		const rel = norm(relative(rootDir, abs));

@@ -152,6 +152,21 @@ ownTest('rolls back to an installed release after the confirm', async ({ own }, 
 	await expect(page.getByTestId('update-last')).toHaveCount(0);
 	await expect(rows.filter({ hasText: CURRENT })).toContainText('Aktif');
 	await expect(rows.filter({ hasText: 'v9.9.9' })).toContainText('Bu sürüme dön…');
+
+	// the active release has no delete button; an installed one is removed after the confirm
+	await expect(
+		rows.filter({ hasText: CURRENT }).getByRole('button', { name: /sürümünü sil/ })
+	).toHaveCount(0);
+	await rows
+		.filter({ hasText: 'v9.9.9' })
+		.getByRole('button', { name: 'v9.9.9 sürümünü sil' })
+		.click();
+	const remove = page.getByRole('alertdialog');
+	await expect(remove).toContainText('v9.9.9 sürümü silinsin mi?');
+	await remove.getByRole('button', { name: 'Sürümü sil', exact: true }).click();
+	await expect(page.getByText('v9.9.9 sürümü silindi.')).toBeVisible();
+	await expect(rows).toHaveCount(1);
+	expect(auditActions()).toContain('update.release.remove');
 });
 
 ownTest(

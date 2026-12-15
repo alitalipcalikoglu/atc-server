@@ -831,6 +831,28 @@ export const ops = {
 		params: z.object({ name: dockerName }).strict(),
 		result: z.object({ ok: z.literal(true) })
 	},
+	'docker.network.update': {
+		// Docker cannot change a network in place: the empty network is removed and created again
+		// under the same name with the new settings. Refused while a container is attached.
+		params: z.object({ name: dockerName, internal: z.boolean() }).strict(),
+		result: z.object({ ok: z.literal(true), id: z.string() })
+	},
+	'docker.image.search': {
+		// Docker Hub search through the engine; `term` as typed, up to `limit` results.
+		params: z
+			.object({ term: z.string().min(1).max(200), limit: nonNeg.max(50).default(15) })
+			.strict(),
+		result: z.object({
+			images: z.array(
+				z.object({
+					name: z.string(),
+					description: z.string(),
+					stars: nonNeg,
+					official: z.boolean()
+				})
+			)
+		})
+	},
 	'docker.prune': {
 		// `images` removes untagged (dangling) images only; `unusedImages` every image no container uses.
 		params: z
@@ -985,6 +1007,11 @@ export const ops = {
 				z.object({ path: z.string(), version: z.string(), installedAt: z.string() })
 			)
 		})
+	},
+	'panel.release.remove': {
+		// Deletes one installed release directory; the active one and paths outside releases/ are refused.
+		params: z.object({ path: z.string().min(1).max(500) }).strict(),
+		result: z.object({ ok: z.literal(true) })
 	},
 	// ---- caddy (admin API on the root-only unix socket) ----------------------------------------
 	'caddy.status': {

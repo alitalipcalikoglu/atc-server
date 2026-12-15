@@ -29,6 +29,7 @@
 	import type { BackupData } from '#lib/server/backup-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
+	import FileManager from '#lib/components/files/FileManager.svelte';
 
 	let {
 		active = $bindable(null),
@@ -56,6 +57,7 @@
 		connect: shown('connect'),
 		remove: shown('remove'),
 		restore: shown('restore'),
+		browse: shown('browse'),
 		pullDump: shown('pullDump'),
 		log: shown('run-log')
 	};
@@ -112,8 +114,6 @@
 			.filter((l) => l !== '')
 			.map((text, id) => ({ id, text }))
 	);
-	const filesHref = (p: string) =>
-		resolve(localizeHref(`/files?path=${encodeURIComponent(p)}`) as ResolvablePath);
 	const dumpsHref = (id: string) =>
 		resolve(localizeHref(`/databases/${id}?tab=dumps`) as ResolvablePath);
 </script>
@@ -372,7 +372,11 @@
 					<div class="flex min-w-0 flex-wrap items-center gap-2">
 						<code class="min-w-0 flex-1 text-sm break-all">{r.log}</code>
 						<CopyButton value={r.log} label={m.backup_restore_path_label()} />
-						<Button href={filesHref(r.log)} variant="outline" class="tap">
+						<Button
+							variant="outline"
+							class="tap"
+							onclick={() => (active = { kind: 'browse', path: r.log })}
+						>
 							{m.backup_restore_open()}
 						</Button>
 					</div>
@@ -389,6 +393,22 @@
 					</Dialog.Close>
 				</div>
 			</div>
+		{/if}
+	</Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root bind:open={dialogs.browse.open}>
+	<Dialog.Content
+		size="lg"
+		class="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+		data-testid="browse-dialog"
+	>
+		{#if active?.kind === 'browse'}
+			<Dialog.Header>
+				<Dialog.Title>{m.backup_browse_title()}</Dialog.Title>
+				<Dialog.Description class="font-mono break-all">{active.path}</Dialog.Description>
+			</Dialog.Header>
+			<FileManager start={active.path} />
 		{/if}
 	</Dialog.Content>
 </Dialog.Root>

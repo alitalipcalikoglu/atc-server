@@ -436,6 +436,36 @@ export async function createNetwork(name: string, internal: boolean): Promise<vo
 	await agent.call('docker.network.create', { name, internal }, { timeoutMs: 60_000 });
 }
 
+export async function updateNetwork(name: string, internal: boolean): Promise<void> {
+	if (fake()) {
+		const n = fakeState.networks.find((x) => x.name === name);
+		if (!n) throw new Error('network not found');
+		n.internal = internal;
+		return;
+	}
+	await agent.call('docker.network.update', { name, internal }, { timeoutMs: 60_000 });
+}
+
+export type ImageHit = OpResult<'docker.image.search'>['images'][number];
+
+export async function searchImages(term: string): Promise<ImageHit[]> {
+	if (fake()) {
+		const all: ImageHit[] = [
+			{ name: 'nginx', description: 'Official build of Nginx.', stars: 21448, official: true },
+			{ name: 'nginx/unit', description: 'NGINX Unit app server.', stars: 120, official: false },
+			{
+				name: 'redis',
+				description: 'Redis is an open source key-value store.',
+				stars: 13000,
+				official: true
+			}
+		];
+		return all.filter((i) => i.name.includes(term.toLowerCase()));
+	}
+	return (await agent.call('docker.image.search', { term, limit: 15 }, { timeoutMs: 30_000 }))
+		.images;
+}
+
 export async function removeNetwork(name: string): Promise<void> {
 	if (fake()) {
 		fakeState.networks = fakeState.networks.filter((n) => n.name !== name);

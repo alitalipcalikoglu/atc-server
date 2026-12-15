@@ -819,6 +819,39 @@ defineOp('docker.network.remove', async ({ name }) => {
 	return { ok: true as const };
 });
 
+defineOp('docker.network.update', async ({ name, internal }) => {
+	if (BUILTIN_NETWORKS.has(name) || name === DEFAULT_NETWORK)
+		throw new AgentError('forbidden', `${name} cannot be changed`);
+	const full = json<RawNetwork>(await api('GET', `/networks/${encodeURIComponent(name)}`));
+	if (Object.keys(full.Containers ?? {}).length > 0)
+		throw new AgentError('conflict', `${name} has containers attached`);
+	await api('DELETE', `/networks/${encodeURIComponent(name)}`, undefined, 60_000);
+	const n = json<{ Id: string }>(
+		await api('POST', '/networks/create', {
+			Name: name,
+			Driver: full.Driver || 'bridge',
+			Internal: internal,
+			CheckDuplicate: true,
+			Options: { 'com.docker.network.bridge.host_binding_ipv4': '127.0.0.1' },
+			Labels: { ...(full.Labels ?? {}), [MANAGED_LABEL]: 'true' }
+		})
+	);
+	return { ok: true as const, id: n.Id.slice(0, 12) };
+});
+
+defineOp('docker.image.search', async ({ term, limit }) => {
+	type Raw = { name: string; description: string; star_count: number; is_official: boolean };
+	const list = json<Raw[]>(await api('GET', `/images/search?${q({ term, limit: String(limit) })}`));
+	return {
+		images: list.map((r) => ({
+			name: r.name,
+			description: r.description ?? '',
+			stars: r.star_count ?? 0,
+			official: r.is_official ?? false
+		}))
+	};
+});
+
 defineOp('docker.prune', async ({ what }) => {
 	const paths = {
 		containers: '/containers/prune',

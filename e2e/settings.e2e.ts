@@ -187,7 +187,7 @@ test('the dependencies tab lists versions and upgrades a package through a job',
 	await expect(page.getByText('Paket listesi güncellendi')).toBeVisible();
 	expect(auditActions()).toContain('settings.deps.check');
 	await expect(caddyRow).toContainText('2.10.0');
-	await expect(caddyRow).toContainText('Güncelleme var');
+	await expect(caddyRow).toContainText('Güncel değil');
 
 	await caddyRow.getByRole('button', { name: 'Güncelle…' }).click();
 	const confirm = page.getByRole('alertdialog');

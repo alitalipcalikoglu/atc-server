@@ -1,0 +1,144 @@
+<script lang="ts">
+	// A code editor field (CodeMirror, loaded on demand): line numbers, highlighting for the given
+	// language, theme colours. The value also sits in a hidden textarea under `name`, so a plain form
+	// post carries it, and the editor content is labelled by the field label for assistive tech.
+	import { onMount, untrack } from 'svelte';
+	import type { EditorView } from '@codemirror/view';
+	import { Label } from '#lib/components/ui/label/index.js';
+
+	let {
+		id,
+		name,
+		label,
+		help,
+		error,
+		language = 'text',
+		rows = 14,
+		value = $bindable('')
+	}: {
+		id: string;
+		name: string;
+		label: string;
+		help?: string;
+		error?: string;
+		language?: 'yaml' | 'text';
+		rows?: number;
+		value?: string;
+	} = $props();
+
+	let host: HTMLDivElement | undefined = $state();
+	let view: EditorView | null = null;
+	let ready = $state(false);
+
+	onMount(() => {
+		let cancelled = false;
+		void (async () => {
+			const [
+				{ EditorView, keymap, lineNumbers, highlightActiveLine },
+				{ EditorState },
+				lang,
+				{ defaultKeymap, history, historyKeymap, indentWithTab },
+				{ syntaxHighlighting, defaultHighlightStyle, indentOnInput, bracketMatching }
+			] = await Promise.all([
+				import('@codemirror/view'),
+				import('@codemirror/state'),
+				language === 'yaml' ? import('@codemirror/lang-yaml') : Promise.resolve(null),
+				import('@codemirror/commands'),
+				import('@codemirror/language')
+			]);
+			if (cancelled || !host) return;
+			// the style sheets CodeMirror builds at runtime pass the CSP through the response nonce
+			const nonce = document.querySelector('meta[name="csp-nonce"]')?.getAttribute('content') ?? '';
+			const theme = EditorView.theme({
+				'&': { fontSize: '0.875rem', minHeight: `${rows * 1.5}rem` },
+				'.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.5' },
+				'.cm-gutters': {
+					backgroundColor: 'var(--muted)',
+					color: 'var(--muted-foreground)',
+					borderRight: '1px solid var(--border)'
+				},
+				'.cm-activeLine': { backgroundColor: 'color-mix(in oklch, var(--muted) 60%, transparent)' },
+				'.cm-activeLineGutter': { backgroundColor: 'var(--muted)' },
+				'&.cm-focused': { outline: 'none' },
+				'.cm-content': { caretColor: 'var(--foreground)' },
+				'.cm-cursor': { borderLeftColor: 'var(--foreground)' },
+				'&.cm-focused .cm-selectionBackground, .cm-selectionBackground': {
+					backgroundColor: 'color-mix(in oklch, var(--primary) 20%, transparent)'
+				}
+			});
+			view = new EditorView({
+				parent: host,
+				state: EditorState.create({
+					doc: untrack(() => value),
+					extensions: [
+						lineNumbers(),
+						highlightActiveLine(),
+						history(),
+						indentOnInput(),
+						bracketMatching(),
+						syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+						keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+						...(lang ? [lang.yaml()] : []),
+						...(nonce ? [EditorView.cspNonce.of(nonce)] : []),
+						theme,
+						EditorView.contentAttributes.of({
+							'aria-labelledby': `${id}-label`,
+							...(error || help ? { 'aria-describedby': `${id}-${error ? 'error' : 'help'}` } : {}),
+							'aria-invalid': error ? 'true' : 'false'
+						}),
+						EditorView.updateListener.of((u) => {
+							if (u.docChanged) value = u.state.doc.toString();
+						})
+					]
+				})
+			});
+			ready = true;
+		})();
+		return () => {
+			cancelled = true;
+			view?.destroy();
+			view = null;
+		};
+	});
+
+	// an outside change (the dialog opens with another file) replaces the document
+	$effect(() => {
+		const next = value;
+		if (!view) return;
+		const current = view.state.doc.toString();
+		if (current !== next) view.dispatch({ changes: { from: 0, to: current.length, insert: next } });
+	});
+</script>
+
+<div class="flex min-w-0 flex-col gap-1.5">
+	<!-- once the editor is up, the textarea is only the form carrier; the label names the editor -->
+	<Label id="{id}-label" for={ready ? undefined : id}>{label}</Label>
+	<div
+		class={[
+			'min-w-0 overflow-hidden rounded-md border bg-transparent shadow-xs',
+			error ? 'border-destructive' : 'border-input'
+		]}
+		data-testid="code-editor"
+		data-ready={ready}
+	>
+		<div bind:this={host} class="min-w-0"></div>
+		{#if !ready}
+			<!-- dup-check: allow raw-element -->
+			<textarea
+				{id}
+				{name}
+				{rows}
+				class="w-full bg-transparent px-3 py-2 font-mono text-sm outline-none"
+				bind:value
+				spellcheck="false"></textarea>
+		{:else}
+			<!-- dup-check: allow raw-element -->
+			<textarea {id} {name} class="sr-only" tabindex="-1" aria-hidden="true" bind:value></textarea>
+		{/if}
+	</div>
+	{#if error}
+		<p id="{id}-error" class="text-sm text-destructive">{error}</p>
+	{:else if help}
+		<p id="{id}-help" class="text-sm text-muted-foreground">{help}</p>
+	{/if}
+</div>

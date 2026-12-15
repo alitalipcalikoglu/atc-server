@@ -19,6 +19,8 @@
 	import type { ActionOutcome, LogRow } from '#lib/services.js';
 	import { createSseClient } from '#lib/sse-client.svelte.js';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
+	import CircleArrowUpIcon from '@lucide/svelte/icons/circle-arrow-up';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
 
 	let { updates, upgradeJobId }: { updates: Updates; upgradeJobId: string | null } = $props();
 
@@ -150,49 +152,47 @@
 	{/if}
 
 	<Card.Root>
-		<Card.Header>
-			<Card.Title><h2>{m.updates_title()}</h2></Card.Title>
-			<Card.Description>
-				{m.updates_description({
-					count: updates.packages.length,
-					checkedAt: formatDateTime(updates.checkedAt)
-				})}
-			</Card.Description>
-		</Card.Header>
+		<ListHeader
+			title={m.updates_title()}
+			description={m.updates_description({
+				count: updates.packages.length,
+				checkedAt: formatDateTime(updates.checkedAt)
+			})}
+		>
+			<form
+				method="POST"
+				action="?tab=updates&/refreshUpdates"
+				use:enhance={() => {
+					refreshing = true;
+					return async ({ result, update }) => {
+						refreshing = false;
+						if (result.type === 'success' && (result.data as { ok?: boolean }).ok === false) {
+							error = (result.data as { error?: string }).error ?? null;
+						}
+						await update({ reset: false });
+					};
+				}}
+			>
+				<HeaderIconButton
+					type="submit"
+					label={m.action_refresh()}
+					icon={RefreshCwIcon}
+					loading={refreshing}
+				/>
+			</form>
+			{#if updates.packages.length > 0 && !running}
+				<ConfirmForm
+					action="?tab=updates&/upgrade"
+					iconComponent={CircleArrowUpIcon}
+					label={m.updates_upgrade_all()}
+					title={m.updates_upgrade_title()}
+					description={m.updates_upgrade_description({ count: updates.packages.length })}
+					confirmLabel={m.updates_upgrade_confirm()}
+					onresult={onUpgrade}
+				/>
+			{/if}
+		</ListHeader>
 		<Card.Content class="flex flex-col gap-4">
-			<div class="flex min-w-0 flex-wrap items-center gap-3">
-				<form
-					method="POST"
-					action="?tab=updates&/refreshUpdates"
-					use:enhance={() => {
-						refreshing = true;
-						return async ({ result, update }) => {
-							refreshing = false;
-							if (result.type === 'success' && (result.data as { ok?: boolean }).ok === false) {
-								error = (result.data as { error?: string }).error ?? null;
-							}
-							await update({ reset: false });
-						};
-					}}
-				>
-					<HeaderIconButton
-						type="submit"
-						label={m.action_refresh()}
-						icon={RefreshCwIcon}
-						loading={refreshing}
-					/>
-				</form>
-				{#if updates.packages.length > 0 && !running}
-					<ConfirmForm
-						action="?tab=updates&/upgrade"
-						label={m.updates_upgrade_all()}
-						title={m.updates_upgrade_title()}
-						description={m.updates_upgrade_description({ count: updates.packages.length })}
-						confirmLabel={m.updates_upgrade_confirm()}
-						onresult={onUpgrade}
-					/>
-				{/if}
-			</div>
 			{#if updates.packages.length === 0}
 				<EmptyState title={m.updates_empty_title()} description={m.updates_empty_description()} />
 			{:else}
