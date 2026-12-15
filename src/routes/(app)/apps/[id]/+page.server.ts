@@ -22,6 +22,7 @@ import {
 	summarizeProcess
 } from '#lib/server/app-runtime.js';
 import { appEnv, appRecipe, appSource, envToText, listDeploys } from '#lib/server/apps.js';
+import { registerKeyAction } from '#lib/server/git-account-actions.js';
 import { listSites, parseDomains } from '#lib/server/sites.js';
 import { joinArgs, memoryToMb } from '#lib/apps.js';
 import type { Actions, PageServerLoad } from './$types';
@@ -74,7 +75,9 @@ export const load: PageServerLoad = async (event) => {
 						kind: 'git' as const,
 						url: source.url,
 						branch: source.branch,
-						publicKey: source.publicKey ?? ''
+						publicKey: source.publicKey ?? '',
+						repo: source.accountId ? (source.repo ?? null) : null,
+						keyRegistered: source.deployKeyId !== undefined
 					}
 				: { kind: 'archive' as const },
 		recipe: tab === 'deploy' ? appRecipe(row) : [],
@@ -100,6 +103,8 @@ export const load: PageServerLoad = async (event) => {
 			tab === 'settings'
 				? {
 						name: row.name,
+						accountId: '',
+						repo: '',
 						script: row.script,
 						args: joinArgs(JSON.parse(row.args) as string[]),
 						nodeVersion: row.nodeVersion ?? '',
@@ -124,5 +129,6 @@ export const actions: Actions = {
 	rollback: rollbackAction,
 	process: processAction,
 	flush: flushAction,
-	delete: deleteAppAction
+	delete: deleteAppAction,
+	registerKey: registerKeyAction
 };

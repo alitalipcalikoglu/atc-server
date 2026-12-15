@@ -43,6 +43,12 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import { startDeploy } from '#lib/server/deploy-jobs.js';
 import { remoteHead, splitArgs } from '#lib/server/deploy.js';
 import { parseForm } from '#lib/server/forms.js';
+import {
+	githubMessage,
+	registerDeployKey,
+	unregisterDeployKey
+} from '#lib/server/git-account-actions.js';
+import { getGitAccount, REPO_RE, repoSshUrl } from '#lib/server/git-accounts.js';
 import { JobConflictError } from '#lib/server/jobs.js';
 import { applyCaddy, listSites } from '#lib/server/sites.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
@@ -64,6 +70,8 @@ const fieldMessage: Record<string, () => string> = {
 	name: m.apps_error_name,
 	url: m.apps_error_url,
 	branch: m.apps_error_branch,
+	accountId: m.apps_error_account,
+	repo: m.apps_error_repo,
 	script: m.apps_error_script,
 	args: m.apps_error_args,
 	instances: m.apps_error_instances,
@@ -136,6 +144,8 @@ const FORM_FIELDS = new Set([
 	'sourceKind',
 	'url',
 	'branch',
+	'accountId',
+	'repo',
 	'script',
 	'args',
 	'nodeVersion',
@@ -178,7 +188,15 @@ function overlay(raw: Record<string, string>, base: Partial<AppInput>): unknown 
 		input.source =
 			raw.sourceKind === 'archive'
 				? { kind: 'archive' }
-				: { kind: 'git', url: raw.url ?? '', branch: raw.branch ?? '' };
+				: raw.sourceKind === 'github'
+					? {
+							kind: 'git',
+							url: REPO_RE.test(raw.repo ?? '') ? repoSshUrl(raw.repo) : '',
+							branch: raw.branch ?? '',
+							accountId: raw.accountId ?? '',
+							repo: raw.repo ?? ''
+						}
+					: { kind: 'git', url: raw.url ?? '', branch: raw.branch ?? '' };
 	if (raw.script !== undefined) input.script = raw.script;
 	if (raw.args !== undefined) input.args = splitArgs(raw.args);
 	if (raw.instances !== undefined) input.instances = instances;
@@ -206,6 +224,12 @@ export async function createAppAction(event: RequestEvent): Promise<AppOutcome> 
 	const result = appInput.safeParse(overlay(raw, {}));
 	if (!result.success) return invalid('create', issueErrors(result.error));
 	const input = result.data;
+	if (input.source.kind === 'git' && input.source.accountId !== undefined) {
+		if (!getGitAccount(input.source.accountId))
+			return invalid('create', { accountId: m.apps_error_account() });
+		if (!REPO_RE.test(input.source.repo ?? ''))
+			return invalid('create', { repo: m.apps_error_repo() });
+	}
 	let id = '';
 	return guarded(event, 'create', input.name, async () => {
 		const row = createApp(input);
@@ -218,7 +242,15 @@ export async function createAppAction(event: RequestEvent): Promise<AppOutcome> 
 		}
 		// the key can be created later from the deploy tab, so a failure here is not fatal
 		if (input.source.kind === 'git') await ensureDeployKey(row).catch(() => undefined);
-		return { id };
+		// a repository picked from an account gets the key registered right away; when the token lacks
+		// admin rights the deploy tab still shows the key for the manual step
+		let keyError: string | null = null;
+		if (input.source.kind === 'git' && input.source.accountId) {
+			await registerDeployKey(ownApp(row.id)).catch((e: unknown) => {
+				keyError = githubMessage(e);
+			});
+		}
+		return { id, keyError };
 	});
 }
 
@@ -438,6 +470,7 @@ export async function deleteAppAction(event: RequestEvent): Promise<AppOutcome> 
 	const row = ownApp(parsed.data.id);
 	const attached = listSites().some((s) => s.appId === row.id);
 	return guarded(event, 'delete', row.id, async () => {
+		await unregisterDeployKey(row);
 		await destroyApp(row);
 		fakeSetProcess(pm2Name(row.id), null);
 		// attached sites were disabled by the row delete; Caddy must stop proxying to the dead port

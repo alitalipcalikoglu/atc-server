@@ -112,4 +112,4 @@
 	onjob={(id: string) => (jobId = id)}
 />
 <JobDialog bind:jobId title={m.apps_job_title({ name: data.app.name })} />
-<AppDialogs bind:active runtimes={data.runtimes} />
+<AppDialogs bind:active runtimes={data.runtimes} accounts={[]} />

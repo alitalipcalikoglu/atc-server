@@ -1,17 +1,22 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
+	import ComboboxField from '#lib/components/app/ComboboxField.svelte';
 	import NumberField from '#lib/components/app/NumberField.svelte';
 	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
+	import SelectField from '#lib/components/app/SelectField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { AppValues } from '#lib/apps.js';
+	import type { BranchOption, RepoOption } from '#lib/git-accounts.js';
 
 	const SYSTEM = 'system';
 
 	let {
 		values = $bindable(),
 		runtimes,
+		accounts = [],
 		errors = {},
 		idPrefix,
 		mode
@@ -19,6 +24,8 @@
 		values: AppValues;
 		/** Installed Node versions. */
 		runtimes: readonly string[];
+		/** GitHub accounts a repository can be picked from (create mode). */
+		accounts?: readonly { id: string; login: string }[];
 		errors?: Record<string, string>;
 		/** Distinguishes element ids when two forms can be on screen. */
 		idPrefix: string;
@@ -26,10 +33,75 @@
 		mode: 'create' | 'edit';
 	} = $props();
 
-	const sourceOptions = [
+	const sourceOptions = $derived([
+		...(accounts.length ? [{ value: 'github' as const, label: m.apps_source_github() }] : []),
 		{ value: 'git' as const, label: m.apps_source_git() },
 		{ value: 'archive' as const, label: m.apps_source_archive() }
-	];
+	]);
+	const accountOptions = $derived(accounts.map((a) => ({ value: a.id, label: a.login })));
+
+	// GitHub source: the repositories of the picked account, then the branches of the picked repository
+	let repos = $state<RepoOption[]>([]);
+	let branches = $state<BranchOption[]>([]);
+	let loadingRepos = $state(false);
+	let loadingBranches = $state(false);
+	let githubError = $state<string | null>(null);
+	const repoOptions = $derived(
+		repos.map((r) => ({
+			value: r.fullName,
+			label: r.fullName,
+			hint: r.private ? m.apps_field_repo_private() : undefined
+		}))
+	);
+	const branchOptions = $derived(branches.map((b) => ({ value: b.name, label: b.name })));
+
+	// the account may be preselected by the dialog: load its repositories whenever it changes
+	let loadedFor = '';
+	$effect(() => {
+		const accountId = values.sourceKind === 'github' ? values.accountId : '';
+		if (accountId === loadedFor) return;
+		loadedFor = accountId;
+		untrack(() => void loadRepos(accountId));
+	});
+
+	async function loadRepos(accountId: string): Promise<void> {
+		repos = [];
+		branches = [];
+		values.repo = '';
+		githubError = null;
+		if (!accountId) return;
+		loadingRepos = true;
+		try {
+			const res = await fetch(`/api/git/repos?account=${encodeURIComponent(accountId)}`);
+			const data = (await res.json()) as { repos?: RepoOption[]; error?: string };
+			if (!res.ok || !data.repos) githubError = data.error ?? m.apps_error_invalid();
+			else repos = data.repos;
+		} catch {
+			githubError = m.apps_error_invalid();
+		} finally {
+			loadingRepos = false;
+		}
+	}
+	async function loadBranches(fullName: string): Promise<void> {
+		branches = [];
+		githubError = null;
+		const repo = repos.find((r) => r.fullName === fullName);
+		if (!repo) return;
+		values.branch = repo.defaultBranch;
+		loadingBranches = true;
+		try {
+			const res = await fetch(
+				`/api/git/branches?account=${encodeURIComponent(values.accountId)}&repo=${encodeURIComponent(fullName)}`
+			);
+			const data = (await res.json()) as { branches?: BranchOption[]; error?: string };
+			if (!res.ok || !data.branches) githubError = data.error ?? m.apps_error_invalid();
+			else branches = data.branches;
+		} catch {
+			githubError = m.apps_error_invalid();
+		} finally {
+			loadingBranches = false;
+		}
+	}
 	const execLabels = { fork: m.apps_exec_fork, cluster: m.apps_exec_cluster };
 	const cluster = $derived(Number(values.instances) > 1);
 	// a version the app uses but that was removed from the server still shows in the list
@@ -57,14 +129,59 @@
 				value={values.sourceKind}
 				options={sourceOptions}
 				label={m.apps_field_source()}
-				onchange={(v: 'git' | 'archive') => (values.sourceKind = v)}
+				onchange={(v: 'git' | 'github' | 'archive') => (values.sourceKind = v)}
 			/>
 		</div>
 		{#if values.sourceKind === 'archive'}
 			<p class="text-sm text-muted-foreground">{m.apps_source_archive_help()}</p>
+		{:else if values.sourceKind === 'github'}
+			<p class="text-sm text-muted-foreground">{m.apps_source_github_help()}</p>
 		{/if}
 	</div>
-	{#if values.sourceKind === 'git'}
+	{#if values.sourceKind === 'github'}
+		<SelectField
+			id="{idPrefix}-account"
+			name="accountId"
+			label={m.apps_field_account()}
+			options={accountOptions}
+			error={errors.accountId}
+			bind:value={values.accountId}
+		/>
+		<ComboboxField
+			id="{idPrefix}-repo"
+			name="repo"
+			label={m.apps_field_repo()}
+			options={repoOptions}
+			placeholder={m.apps_field_repo_placeholder()}
+			emptyText={m.apps_field_repo_empty()}
+			loadingText={m.apps_field_repo_loading()}
+			loading={loadingRepos}
+			disabled={!values.accountId}
+			error={errors.repo ?? githubError ?? undefined}
+			bind:value={values.repo}
+			onchange={(v: string) => void loadBranches(v)}
+		/>
+		{#if branches.length > 0}
+			<SelectField
+				id="{idPrefix}-branch"
+				name="branch"
+				label={m.sites_source_branch()}
+				options={branchOptions}
+				error={errors.branch}
+				bind:value={values.branch}
+			/>
+		{:else}
+			<TextField
+				id="{idPrefix}-branch"
+				name="branch"
+				label={m.sites_source_branch()}
+				help={loadingBranches ? m.apps_field_branch_loading() : undefined}
+				error={errors.branch}
+				bind:value={values.branch}
+				required
+			/>
+		{/if}
+	{:else if values.sourceKind === 'git'}
 		<TextField
 			id="{idPrefix}-url"
 			name="url"

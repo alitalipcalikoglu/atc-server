@@ -9,6 +9,8 @@
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import type { ActiveApp } from '#lib/apps.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import AccountDialog from './AccountDialog.svelte';
+	import AccountsTab from './AccountsTab.svelte';
 	import AppDialogs from './AppDialogs.svelte';
 	import AppsTab from './AppsTab.svelte';
 	import RuntimesTab from './RuntimesTab.svelte';
@@ -16,9 +18,14 @@
 
 	let { data }: PageProps = $props();
 
-	const tabLabels = { apps: m.apps_tab_apps, runtimes: m.apps_tab_runtimes };
+	const tabLabels = {
+		apps: m.apps_tab_apps,
+		accounts: m.apps_tab_accounts,
+		runtimes: m.apps_tab_runtimes
+	};
 	let active = $state<ActiveApp>(null);
 	let jobId = $state<string | null>(null);
+	let addingAccount = $state(false);
 
 	function selectTab(tab: string): void {
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- same-page query change
@@ -33,19 +40,26 @@
 	{#snippet actions()}
 		{#if data.tab === 'apps'}
 			<Button class="tap" onclick={() => (active = { kind: 'create' })}>{m.apps_new()}</Button>
+		{:else if data.tab === 'accounts'}
+			<Button class="tap" onclick={() => (addingAccount = true)}>{m.git_accounts_add()}</Button>
 		{/if}
 	{/snippet}
 </PageHeader>
 
 <Tabs.Root value={data.tab} onValueChange={selectTab}>
 	<TabList>
-		{#each ['apps', 'runtimes'] as const as t (t)}
+		{#each ['apps', 'accounts', 'runtimes'] as const as t (t)}
 			<Tabs.Trigger value={t} class="tap">{tabLabels[t]()}</Tabs.Trigger>
 		{/each}
 	</TabList>
 	<Tabs.Content value="apps" class="flex flex-col gap-section">
 		{#if data.tab === 'apps'}
 			<AppsTab apps={data.apps} bind:active />
+		{/if}
+	</Tabs.Content>
+	<Tabs.Content value="accounts" class="flex flex-col gap-section">
+		{#if data.tab === 'accounts'}
+			<AccountsTab accounts={data.accounts} />
 		{/if}
 	</Tabs.Content>
 	<Tabs.Content value="runtimes" class="flex flex-col gap-section">
@@ -55,5 +69,10 @@
 	</Tabs.Content>
 </Tabs.Root>
 
-<AppDialogs bind:active runtimes={data.runtimes.map((r) => r.version)} />
+<AppDialogs
+	bind:active
+	runtimes={data.runtimes.map((r) => r.version)}
+	accounts={data.accounts.filter((a) => a.status === 'ok')}
+/>
+<AccountDialog bind:open={addingAccount} />
 <JobDialog bind:jobId title={m.apps_runtime_job_title()} />

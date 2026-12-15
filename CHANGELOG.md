@@ -5,6 +5,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Değişenler
+- Uygulamanın başlangıç dosyası isteğe bağlı oldu: boş bırakılırsa depodaki `ecosystem.config.cjs/js/json` girdileri ayrı pm2 süreçleri olarak (`app-<id>:<girdi>`) başlatılır, yoksa `package.json` `start` betiği çalıştırılır; durum, yeniden başlat/durdur ve günlükler tüm girdileri kapsar ve genel bakışta süreç tablosu görünür.
 - Yedekler › Plan sekmesi üç bölüme ayrıldı (yedekleme zamanı, kapsam, saklama kuralı), her biri kendi düğmesiyle kaydedilir; sıklık ve depo doğrulaması hazır seçeneklerle seçilir, cron yalnızca "Özel"de görünür; saklama için hazır kurallar eklendi.
 - Depo parolası isteğe bağlı oldu: boş bırakılırsa depo şifrelenmez (restic `--insecure-no-password`) ve bu durum depo kartında "Parolasız" olarak görünür.
 - Pencereler (dialog, yan panel, onay) dışına tek tıklama artık kapatmaz; çift tıklama veya Esc kapatır.
@@ -36,6 +37,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Sayfanın dikey kaydırma çubuğu her zaman yerinde durur, ince ve tema renklerine uyumludur (açık/koyu).
 
 ### Eklenenler
+- Uygulamalar › Git hesapları sekmesi: GitHub hesapları kişisel erişim anahtarıyla ya da kendi OAuth uygulamanızla cihaz akışı üzerinden eklenir (`GET /user` ile doğrulanır, anahtar şifreli ve salt yazılır), yeniden doğrulanır ve kaldırılır.
+- Uygulama oluştururken kaynak olarak "GitHub hesabından" seçilebilir: hesap → aranabilir depo listesi → dal (varsayılan dal önceden seçili); uygulamanın SSH dağıtım anahtarı depoya salt okunur olarak API ile eklenir, yetki yoksa dağıtım sekmesinden tekrar denenir veya elle eklenir. Uygulama silinince anahtar GitHub'dan da kaldırılır.
 - Sunucu › Ayarlar: ağ arayüzleri ve adresleri, takas alanı (boyut değiştir / kaldır, iş olarak), otomatik güvenlik güncellemeleri anahtarı, yeniden başlat / kapat onayları.
 - Docker yönetimi terminal gerekmeden: "Ağlar" sekmesi (listele, oluştur, iç ağ, sil), "Yığınlar" sekmesi (compose dosyası panelde yazılır/düzenlenir, ajan doğrular, up/down/pull/restart ve silme iş olarak akar, kapsayıcılar yığın etiketiyle listelenir), birim oluşturma, kapsayıcı düzenleme (aynı adla yeniden oluşturma: imaj, portlar, ortam, birimler, yeniden başlatma kuralı, ağ), kapsayıcı detayında ortam değişkenleri tablosu (gizli değerler istenince gösterilir).
 - Docker › kapsayıcı detayında "Konsol" sekmesi: kapsayıcının içinde kabuk (docker exec, bash/sh), terminal altyapısıyla; terminal yüzeyi `TerminalPane` bileşenine çıkarıldı.

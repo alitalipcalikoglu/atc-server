@@ -186,6 +186,31 @@ export const deploy = sqliteTable(
 	(t) => [index('deploy_target_idx').on(t.targetKind, t.targetId, t.startedAt)]
 );
 
+/** A GitHub account the panel may browse repositories with; the token is encrypted with APP_KEY. */
+export const gitAccount = sqliteTable('git_account', {
+	/** Slug of the login. */
+	id: text('id').primaryKey(),
+	provider: text('provider', { enum: ['github'] })
+		.notNull()
+		.default('github'),
+	login: text('login').notNull(),
+	name: text('name'),
+	avatarUrl: text('avatar_url'),
+	tokenEnc: text('token_enc').notNull(),
+	/** Personal access token pasted by the user, or an OAuth token from the device flow. */
+	tokenKind: text('token_kind', { enum: ['pat', 'oauth'] }).notNull(),
+	/** Comma-separated OAuth scopes the token carries; empty for fine-grained tokens. */
+	scopes: text('scopes').notNull().default(''),
+	/** The user's own OAuth App id (device flow). */
+	oauthClientId: text('oauth_client_id'),
+	status: text('status', { enum: ['ok', 'invalid'] })
+		.notNull()
+		.default('ok'),
+	checkedAt: text('checked_at'),
+	createdAt: text('created_at').notNull(),
+	updatedAt: text('updated_at').notNull()
+});
+
 /** Compose stacks the panel runs with `docker compose`; the file lives under DATA_DIR/stacks/<name>/. */
 export const stack = sqliteTable('stack', {
 	/** The compose project name (also the directory name). */

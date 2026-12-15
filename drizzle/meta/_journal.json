@@ -57,6 +57,13 @@
       "when": 1797301330526,
       "tag": "0007_stacks",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797326480997,
+      "tag": "0008_git_accounts",
+      "breakpoints": true
     }
   ]
 }

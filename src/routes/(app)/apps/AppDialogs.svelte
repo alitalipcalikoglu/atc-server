@@ -12,8 +12,15 @@
 	import type { ResolvablePath } from '#lib/paths.js';
 	import AppFields from './AppFields.svelte';
 
-	let { active = $bindable(null), runtimes }: { active: ActiveApp; runtimes: readonly string[] } =
-		$props();
+	let {
+		active = $bindable(null),
+		runtimes,
+		accounts
+	}: {
+		active: ActiveApp;
+		runtimes: readonly string[];
+		accounts: readonly { id: string; login: string }[];
+	} = $props();
 
 	let values = $state<AppValues>(emptyAppValues());
 
@@ -22,6 +29,11 @@
 		if (active?.kind !== 'create') return;
 		untrack(() => {
 			values = emptyAppValues();
+			// with an account on file the repository picker is the first choice
+			if (accounts.length) {
+				values.sourceKind = 'github';
+				values.accountId = accounts[0].id;
+			}
 		});
 	});
 
@@ -55,12 +67,14 @@
 		action={act('create')}
 		submitLabel={m.apps_create_submit()}
 		onsuccess={(data: Record<string, unknown>) => {
-			toast.success(m.apps_create_done({ name: values.name }));
+			if (typeof data.keyError === 'string')
+				toast.warning(m.apps_create_key_failed({ name: values.name, error: data.keyError }));
+			else toast.success(m.apps_create_done({ name: values.name }));
 			void goto(resolve(localizeHref(`/apps/${String(data.id)}?tab=deploy`) as ResolvablePath));
 		}}
 	>
 		{#snippet children(errors: Record<string, string>)}
-			<AppFields bind:values {runtimes} {errors} idPrefix="apps-create" mode="create" />
+			<AppFields bind:values {runtimes} {accounts} {errors} idPrefix="apps-create" mode="create" />
 		{/snippet}
 	</FormDialog>
 {:else if target && (active?.kind === 'restart' || active?.kind === 'reload' || active?.kind === 'start')}

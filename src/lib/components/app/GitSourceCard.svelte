@@ -4,13 +4,16 @@
 	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import CopyIcon from '@lucide/svelte/icons/copy';
+	import GithubIcon from '@lucide/svelte/icons/folder-git-2';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
+	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import type { DeploySource } from '#lib/apps.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import { postAction } from '#lib/post-action.js';
 
 	let {
 		source,
@@ -29,8 +32,20 @@
 	let saving = $state(false);
 	let error = $state<string | null>(null);
 	let fieldErrors = $state<Record<string, string>>({});
+	let registering = $state(false);
 
 	const act = (name: string): string => `${page.url.search ? `${page.url.search}&` : '?'}/${name}`;
+
+	async function registerKey(repo: string): Promise<void> {
+		registering = true;
+		try {
+			const r = await postAction(act('registerKey'), {});
+			if (r.ok) toast.success(m.apps_key_register_done({ repo }));
+			else toast.error(r.error);
+		} finally {
+			registering = false;
+		}
+	}
 
 	async function copyKey(key: string): Promise<void> {
 		try {
@@ -98,6 +113,32 @@
 				</LoadingButton>
 			</div>
 		</form>
+		{#if git?.repo}
+			<div class="flex min-w-0 flex-wrap items-center gap-2 text-sm" data-testid="source-repo">
+				<span class="text-muted-foreground">{m.apps_source_repo()}</span>
+				<a
+					class="tap inline-flex items-center gap-1 font-medium hover:underline"
+					href="https://github.com/{git.repo}"
+					target="_blank"
+					rel="noopener"
+				>
+					<GithubIcon class="size-4" />{git.repo}
+				</a>
+				{#if git.keyRegistered}
+					<StatusBadge tone="ok" text={m.apps_key_registered()} />
+				{:else}
+					<LoadingButton
+						type="button"
+						variant="secondary"
+						class="tap"
+						loading={registering}
+						onclick={() => void registerKey(git.repo!)}
+					>
+						{m.apps_key_register()}
+					</LoadingButton>
+				{/if}
+			</div>
+		{/if}
 		{#if git?.publicKey}
 			{@const key = git.publicKey}
 			<div class="flex min-w-0 flex-col gap-2" data-testid="deploy-key">

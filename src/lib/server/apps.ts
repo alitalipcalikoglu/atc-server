@@ -37,7 +37,13 @@ export const sourceSchema = z.discriminatedUnion('kind', [
 		kind: z.literal('git'),
 		url: gitUrl,
 		branch: branchName,
-		publicKey: z.string().optional()
+		publicKey: z.string().optional(),
+		/** Set when the repository was picked from a GitHub account (git-accounts.ts). */
+		accountId: z.string().max(64).optional(),
+		/** `owner/name` on GitHub. */
+		repo: z.string().max(140).optional(),
+		/** Id of the deploy key registered in the repository through the account. */
+		deployKeyId: z.number().int().optional()
 	}),
 	z.object({ kind: z.literal('archive') })
 ]);

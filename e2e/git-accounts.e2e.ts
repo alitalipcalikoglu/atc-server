@@ -1,0 +1,162 @@
+import type { Locator, Page, TestInfo } from '@playwright/test';
+import { noHorizontalOverflow } from './auth';
+import { expect, ownTest } from './fixtures';
+
+// Git accounts run against the in-process fake GitHub (ATC_E2E_FAKE_STATS=1): one token per
+// Playwright project so the two projects never touch the same account row.
+
+const TOKENS = {
+	desktop: 'ghp_e2eFakeTokenForTheOctocatAccount00',
+	phone: 'ghp_e2eFakeTokenForTheHubotAccount0000'
+} as const;
+const LOGINS = { desktop: 'octocat', phone: 'hubot' } as const;
+type Project = keyof typeof TOKENS;
+const project = (t: TestInfo): Project => (t.project.name === 'phone' ? 'phone' : 'desktop');
+const accountRow = (page: Page, login: string) =>
+	page.locator(`[data-testid="git-account-row"][data-login="${login}"]`);
+const appRow = (page: Page, id: string) => page.locator(`[data-testid="app-row"][data-id="${id}"]`);
+
+async function expectNoOverflow(page: Page): Promise<void> {
+	const o = await noHorizontalOverflow(page);
+	expect(o.scroll, 'no horizontal scroll').toBeLessThanOrEqual(o.client);
+}
+
+async function addAccount(page: Page, token: string, login: string): Promise<void> {
+	await page.goto('/apps?tab=accounts');
+	await page.getByRole('button', { name: 'Hesap ekle…' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Kişisel erişim anahtarı').fill(token);
+	await dialog.getByRole('button', { name: 'Hesabı ekle' }).click();
+	await expect(page.getByText(`${login} eklendi`)).toBeVisible();
+	await expect(accountRow(page, login)).toContainText('Geçerli');
+}
+
+async function rowMenu(row: Locator, item: string): Promise<void> {
+	await row.getByRole('button', { name: /için işlemler$/ }).click();
+	await row.page().getByRole('menuitem', { name: item, exact: true }).click();
+}
+
+async function deleteApp(page: Page, id: string): Promise<void> {
+	await page.goto('/apps');
+	await rowMenu(appRow(page, id), 'Uygulamayı sil…');
+	await page
+		.getByRole('alertdialog')
+		.getByRole('button', { name: 'Uygulamayı sil', exact: true })
+		.click();
+	await expect(appRow(page, id)).toHaveCount(0);
+}
+
+ownTest('adds a GitHub account, validates the token and checks it again', async ({ own }, t) => {
+	const { page } = own;
+	const login = LOGINS[project(t)];
+	await page.goto('/apps?tab=accounts');
+	await expect(page.locator('h1')).toHaveText('Uygulamalar');
+	await expectNoOverflow(page);
+
+	await page.getByRole('button', { name: 'Hesap ekle…' }).click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog).toContainText('Metadata: read');
+	await dialog.getByLabel('Kişisel erişim anahtarı').fill('not-a-token');
+	await dialog.getByRole('button', { name: 'Hesabı ekle' }).click();
+	await expect(dialog.getByText('ghp_, github_pat_ ya da gho_').first()).toBeVisible();
+	// a well-formed token GitHub does not know
+	await dialog.getByLabel('Kişisel erişim anahtarı').fill('ghp_' + 'z'.repeat(36));
+	await dialog.getByRole('button', { name: 'Hesabı ekle' }).click();
+	await expect(dialog.getByText('geçersiz ya da süresi dolmuş').first()).toBeVisible();
+	await dialog.getByLabel('Kişisel erişim anahtarı').fill(TOKENS[project(t)]);
+	await dialog.getByRole('button', { name: 'Hesabı ekle' }).click();
+	await expect(page.getByText(`${login} eklendi`)).toBeVisible();
+
+	const row = accountRow(page, login);
+	await expect(row).toContainText('Geçerli');
+	await expectNoOverflow(page);
+	await row.getByRole('button', { name: `${login} hesabını yeniden doğrula` }).click();
+	await expect(page.getByText(`${login} doğrulandı`)).toBeVisible();
+});
+
+ownTest(
+	'creates an app from a repository of the account and registers its key',
+	async ({ own }, t) => {
+		const { page } = own;
+		const login = LOGINS[project(t)];
+		await addAccount(page, TOKENS[project(t)], login);
+
+		await page.goto('/apps');
+		await page.getByRole('button', { name: 'Yeni uygulama…' }).click();
+		const dialog = page.getByRole('dialog');
+		await dialog.getByLabel('Ad', { exact: true }).fill(`Picked ${project(t)}`);
+		// with an account on file the repository picker is preselected
+		await expect(dialog.getByRole('radio', { name: 'GitHub hesabından' })).toHaveAttribute(
+			'data-state',
+			'on'
+		);
+		await dialog.getByRole('combobox', { name: 'Depo' }).click();
+		await page.getByRole('searchbox', { name: 'Depo ara…' }).fill('shop');
+		await expect(page.getByRole('option', { name: /octocat\/workers/ })).toHaveCount(0);
+		await page.getByRole('option', { name: /octocat\/shop/ }).click();
+		// the default branch of the repository is picked and the branch list arrives
+		await expect(dialog.getByLabel('Dal')).toContainText('main');
+		await dialog.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
+		await expect(page.getByText(`Picked ${project(t)} oluşturuldu`)).toBeVisible();
+		await expect(page).toHaveURL(/\/apps\/[\w-]+\?tab=deploy$/);
+		const id = /\/apps\/([\w-]+)\?/.exec(page.url())![1];
+		const repo = page.getByTestId('source-repo');
+		await expect(repo).toContainText('octocat/shop');
+		await expect(repo).toContainText('Anahtar GitHub deposuna eklendi');
+		await expect(page.getByTestId('deploy-key')).toContainText('ssh-ed25519');
+		await expectNoOverflow(page);
+
+		// a repository the token cannot administer: the app exists, the key must be added by hand
+		await page.goto('/apps');
+		await page.getByRole('button', { name: 'Yeni uygulama…' }).click();
+		await dialog.getByLabel('Ad', { exact: true }).fill(`Locked ${project(t)}`);
+		await dialog.getByRole('combobox', { name: 'Depo' }).click();
+		await page.getByRole('option', { name: /octocat\/locked/ }).click();
+		await dialog.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
+		await expect(page.getByText('dağıtım anahtarı depoya eklenemedi')).toBeVisible();
+		await expect(page).toHaveURL(/\/apps\/[\w-]+\?tab=deploy$/);
+		const lockedId = /\/apps\/([\w-]+)\?/.exec(page.url())![1];
+		await page.getByRole('button', { name: 'Anahtarı depoya ekle' }).click();
+		await expect(page.getByText('yönetici yetkisi yok')).toBeVisible();
+
+		// removing the account names the apps that were picked through it; they stay
+		await page.goto('/apps?tab=accounts');
+		await accountRow(page, login)
+			.getByRole('button', { name: `${login} hesabını kaldır` })
+			.click();
+		const confirm = page.getByRole('alertdialog');
+		await expect(confirm).toContainText('2 uygulama');
+		await confirm.getByRole('button', { name: 'Hesabı kaldır' }).click();
+		await expect(accountRow(page, login)).toHaveCount(0);
+		await deleteApp(page, id);
+		await deleteApp(page, lockedId);
+	}
+);
+
+ownTest('authorises an account through the OAuth device flow', async ({ own }, t) => {
+	ownTest.skip(
+		project(t) === 'phone',
+		'the device flow fake authorises one login; desktop covers it'
+	);
+	const { page } = own;
+	await page.goto('/apps?tab=accounts');
+	await page.getByRole('button', { name: 'Hesap ekle…' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByRole('radio', { name: 'GitHub ile yetkilendir' }).click();
+	await expect(dialog).toContainText('Enable Device Flow');
+	await dialog.getByLabel('OAuth uygulaması istemci kimliği').fill('Iv1.e2efakeclient');
+	await dialog.getByRole('button', { name: 'Kodu al' }).click();
+	const flow = dialog.getByTestId('device-flow');
+	await expect(flow).toContainText('ABCD-1234');
+	await expect(flow.getByRole('link', { name: "GitHub'da aç" })).toHaveAttribute(
+		'href',
+		'https://github.com/login/device'
+	);
+	await expect(page.getByText('octocat yetkilendirildi')).toBeVisible({ timeout: 15_000 });
+	await expect(dialog).toHaveCount(0);
+	const row = accountRow(page, 'octocat');
+	await expect(row).toContainText('OAuth');
+	await row.getByRole('button', { name: 'octocat hesabını kaldır' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Hesabı kaldır' }).click();
+	await expect(row).toHaveCount(0);
+});

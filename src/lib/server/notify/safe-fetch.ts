@@ -162,7 +162,7 @@ export const RESPONSE_CAP = 64 * 1024;
 export async function safeFetch(
 	url: string,
 	init: {
-		method?: 'GET' | 'POST' | 'PUT';
+		method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
 		headers?: Record<string, string>;
 		body?: string;
 		timeoutMs?: number;

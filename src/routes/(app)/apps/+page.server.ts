@@ -15,10 +15,18 @@ import {
 	type Runtime
 } from '#lib/server/app-runtime.js';
 import { listApps } from '#lib/server/apps.js';
+import {
+	addGitAccountAction,
+	appsUsingAccount,
+	deviceStartAction,
+	recheckGitAccountAction,
+	removeGitAccountAction
+} from '#lib/server/git-account-actions.js';
+import { listGitAccounts, summarizeAccount } from '#lib/server/git-accounts.js';
 import { runtimeUsage, type ProcessSummary } from '#lib/apps.js';
 import type { Actions, PageServerLoad } from './$types';
 
-const TABS = ['apps', 'runtimes'] as const;
+const TABS = ['apps', 'accounts', 'runtimes'] as const;
 
 export const load: PageServerLoad = async (event) => {
 	requireSudo(event);
@@ -31,8 +39,13 @@ export const load: PageServerLoad = async (event) => {
 	const processes = await appProcesses(rows.map((a) => a.id)).catch(() => null);
 	const runtimes: Runtime[] = await listRuntimes().catch(() => []);
 	const usage = runtimeUsage(rows);
+	const accounts = listGitAccounts();
 	return {
 		tab,
+		accounts: accounts.map((a) => ({
+			...summarizeAccount(a),
+			apps: tab === 'accounts' ? appsUsingAccount(a.id).length : 0
+		})),
 		apps: rows.map((a) => {
 			const p = processes?.get(a.id);
 			const process: ProcessSummary | null | undefined =
@@ -63,5 +76,9 @@ export const actions: Actions = {
 	delete: deleteAppAction,
 	resolve: resolveRuntimeAction,
 	install: installRuntimeAction,
-	remove: removeRuntimeAction
+	remove: removeRuntimeAction,
+	addAccount: addGitAccountAction,
+	deviceStart: deviceStartAction,
+	recheckAccount: recheckGitAccountAction,
+	removeAccount: removeGitAccountAction
 };

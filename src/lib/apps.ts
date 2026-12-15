@@ -94,7 +94,18 @@ export function moveStep<T>(list: readonly T[], index: number, delta: -1 | 1): T
 
 /** Where an app's or site's files come from, as the deploy cards show it. */
 export type DeploySource =
-	{ kind: 'git'; url: string; branch: string; publicKey: string } | { kind: 'archive' } | null;
+	| {
+			kind: 'git';
+			url: string;
+			branch: string;
+			publicKey: string;
+			/** `owner/name` when the repository was picked from a GitHub account. */
+			repo?: string | null;
+			/** Whether the deploy key is registered in that repository. */
+			keyRegistered?: boolean;
+	  }
+	| { kind: 'archive' }
+	| null;
 
 export type ProcessRow = ProcessSummary & { name: string };
 
@@ -117,9 +128,11 @@ export type ActiveApp =
 
 export type AppValues = {
 	name: string;
-	sourceKind: 'git' | 'archive';
+	sourceKind: 'git' | 'github' | 'archive';
 	url: string;
 	branch: string;
+	accountId: string;
+	repo: string;
 	script: string;
 	args: string;
 	nodeVersion: string;
@@ -135,6 +148,8 @@ export const emptyAppValues = (): AppValues => ({
 	sourceKind: 'git',
 	url: '',
 	branch: 'main',
+	accountId: '',
+	repo: '',
 	script: '',
 	args: '',
 	nodeVersion: '',
