@@ -33,6 +33,7 @@
 	const latest = $derived(data.check.available ? data.check.latest : null);
 	const last = $derived(data.last);
 	const running = $derived(last?.status === 'running');
+	const upToDate = $derived(!latest && !!data.check.checkedAt && !data.check.error);
 
 	let checking = $state(false);
 	let checkError = $state<string | null>(null);
@@ -97,7 +98,10 @@
 
 <Card.Root>
 	<Card.Header>
-		<Card.Title><h2>{m.selfupdate_status_title()}</h2></Card.Title>
+		<Card.Title class="flex flex-wrap items-center gap-2">
+			<h2>{m.selfupdate_status_title()}</h2>
+			{#if upToDate}<StatusBadge tone="ok" text={m.selfupdate_up_to_date()} />{/if}
+		</Card.Title>
 		<Card.Description>{m.selfupdate_status_desc()}</Card.Description>
 	</Card.Header>
 	<Card.Content class="flex min-w-0 flex-col gap-4">
@@ -155,8 +159,6 @@
 					</Button>
 				{/if}
 			</WarnAlert>
-		{:else if data.check.checkedAt && !data.check.error}
-			<div><StatusBadge tone="ok" text={m.selfupdate_up_to_date()} /></div>
 		{/if}
 		<div class="flex flex-wrap gap-2">
 			{#if latest}
