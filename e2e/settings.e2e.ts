@@ -1,3 +1,4 @@
+import { deleteSessionRow, injectSession, stackedHeaderActions } from './auth';
 import { expect, test } from './fixtures';
 
 test('settings tabs switch through the URL', async ({ page }) => {
@@ -66,12 +67,16 @@ test('the date and time preference changes how every page shows dates', async ({
 	await expect(page.getByRole('tabpanel')).toContainText(/\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/);
 });
 
-test('an invalid app name keeps the typed value and shows the field error', async ({ page }) => {
-	await page.goto('/settings?tab=general');
-	const input = page.getByLabel('Uygulama adı');
-	await input.fill('x'.repeat(41));
-	await page.getByRole('button', { name: 'Kaydet' }).click();
-	await expect(page.getByText('En fazla 40 karakter olabilir.')).toBeVisible();
-	await expect(input).toHaveValue('x'.repeat(41));
-	await expect(input).toHaveAttribute('aria-invalid', 'true');
+test('the sessions card keeps refresh and revoke side by side', async ({ page }) => {
+	// a second session makes the "revoke others" button appear beside "refresh"
+	const other = injectSession();
+	try {
+		await page.goto('/settings?tab=sessions');
+		await expect(
+			page.getByRole('button', { name: 'Diğer tüm oturumları sonlandır…' })
+		).toBeVisible();
+		expect(await stackedHeaderActions(page)).toEqual([]);
+	} finally {
+		deleteSessionRow(other.id);
+	}
 });

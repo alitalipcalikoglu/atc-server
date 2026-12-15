@@ -143,6 +143,24 @@ export async function useSession(
 	]);
 }
 
+/** Card header actions (`Card.Action` with several buttons) sit side by side, never stacked. */
+export async function stackedHeaderActions(page: Page): Promise<string[]> {
+	return page.evaluate(() =>
+		[...document.querySelectorAll<HTMLElement>('[data-slot=card-action]')]
+			.map((slot) => {
+				const kids = [...slot.children].filter((k) => (k as HTMLElement).offsetParent !== null);
+				if (kids.length < 2) return null;
+				const tops = kids.map((k) => Math.round(k.getBoundingClientRect().top));
+				const widths = kids.reduce((a, k) => a + k.getBoundingClientRect().width, 0);
+				// wrapping is fine only when the row really is too narrow for all of them
+				return Math.max(...tops) - Math.min(...tops) > 1 && widths < slot.clientWidth
+					? (slot.closest('[data-slot=card]')?.querySelector('h2,h3')?.textContent ?? '?')
+					: null;
+			})
+			.filter((x): x is string => x !== null)
+	);
+}
+
 export async function noHorizontalOverflow(
 	page: Page
 ): Promise<{ scroll: number; client: number }> {

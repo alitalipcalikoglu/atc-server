@@ -14,7 +14,8 @@
 	bind:this={ref}
 	data-slot="card-action"
 	class={cn(
-		"col-start-2 row-span-2 row-start-1 self-start justify-self-end",
+		// a header can hold more than one action: they sit in a row, wrapping on narrow screens
+		"col-start-2 row-span-2 row-start-1 flex flex-wrap items-center justify-end gap-2 self-start justify-self-end",
 		className
 	)}
 	{...restProps}

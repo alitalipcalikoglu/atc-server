@@ -1,4 +1,4 @@
-import { noHorizontalOverflow, tabListOverflow } from './auth';
+import { noHorizontalOverflow, stackedHeaderActions, tabListOverflow } from './auth';
 import { expect, test } from './fixtures';
 
 test('settings account, security and sessions fit the screen', async ({ page }) => {
@@ -7,6 +7,7 @@ test('settings account, security and sessions fit the screen', async ({ page }) 
 		await expect(page.locator('h1')).toHaveCount(1);
 		const o = await noHorizontalOverflow(page);
 		expect(o.scroll, tab).toBeLessThanOrEqual(o.client);
+		expect(await stackedHeaderActions(page), tab).toEqual([]);
 	}
 });
 
