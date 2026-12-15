@@ -15,10 +15,7 @@
 
 	const removable = (n: NetworkSummary) =>
 		!n.builtin && n.name !== 'atc' && n.containers.length === 0;
-	const reason = (n: NetworkSummary): string =>
-		n.builtin || n.name === 'atc'
-			? m.docker_error_network_builtin()
-			: m.docker_error_network_in_use({ count: n.containers.length });
+	const protectedNetwork = (n: NetworkSummary) => n.builtin || n.name === 'atc';
 </script>
 
 <Card.Root>
@@ -75,12 +72,14 @@
 								{/if}
 							</Table.Cell>
 							<Table.Cell class="text-right whitespace-nowrap">
-								<DangerIconButton
-									label={m.docker_network_remove_label({ name: n.name })}
-									disabled={!removable(n)}
-									reason={reason(n)}
-									onclick={() => (active = { kind: 'removeNetwork', network: n })}
-								/>
+								{#if !protectedNetwork(n)}
+									<DangerIconButton
+										label={m.docker_network_remove_label({ name: n.name })}
+										disabled={!removable(n)}
+										reason={m.docker_error_network_in_use({ count: n.containers.length })}
+										onclick={() => (active = { kind: 'removeNetwork', network: n })}
+									/>
+								{/if}
 							</Table.Cell>
 						</Table.Row>
 					{/each}

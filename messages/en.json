@@ -198,7 +198,6 @@
 	"server_settings_network_desc": "The server's network interfaces and their addresses (read only).",
 	"server_settings_col_iface": "Interface",
 	"server_settings_col_addresses": "Addresses",
-	"server_settings_col_mac": "MAC",
 	"server_settings_iface_up": "Up",
 	"server_settings_iface_down": "Down",
 	"server_settings_memory_title": "Swap and updates",

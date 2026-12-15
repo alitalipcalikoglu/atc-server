@@ -318,8 +318,9 @@ ownTest('creates a volume and a network and removes the network again', async ({
 	await page.getByRole('tab', { name: 'Ağlar' }).click();
 	await expect(page).toHaveURL(/tab=networks/);
 	await expect(row(page, 'network-row', 'bridge')).toContainText('Yerleşik');
-	await expect(row(page, 'network-row', 'bridge').getByRole('button')).toBeDisabled();
-	await expect(row(page, 'network-row', 'atc').getByRole('button')).toBeDisabled();
+	// built-in and the panel's own network have no remove button at all
+	await expect(row(page, 'network-row', 'bridge').getByRole('button')).toHaveCount(0);
+	await expect(row(page, 'network-row', 'atc').getByRole('button')).toHaveCount(0);
 	await page.getByRole('button', { name: 'Ağ oluştur…' }).click();
 	dialog = page.getByRole('dialog');
 	await dialog.getByLabel('Ağ adı').fill('e2e-net');

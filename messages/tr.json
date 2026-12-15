@@ -198,7 +198,6 @@
 	"server_settings_network_desc": "Sunucunun ağ arayüzleri ve adresleri (salt okunur).",
 	"server_settings_col_iface": "Arayüz",
 	"server_settings_col_addresses": "Adresler",
-	"server_settings_col_mac": "MAC",
 	"server_settings_iface_up": "Etkin",
 	"server_settings_iface_down": "Pasif",
 	"server_settings_memory_title": "Takas alanı ve güncellemeler",

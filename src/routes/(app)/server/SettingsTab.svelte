@@ -167,7 +167,6 @@
 					<Table.Row>
 						<Table.Head>{m.server_settings_col_iface()}</Table.Head>
 						<Table.Head>{m.server_settings_col_addresses()}</Table.Head>
-						<Table.Head class="hidden lg:table-cell">{m.server_settings_col_mac()}</Table.Head>
 					</Table.Row>
 				</Table.Header>
 				<Table.Body>
@@ -183,6 +182,9 @@
 											: m.server_settings_iface_down()}
 									/>
 								</div>
+								{#if n.mac}
+									<div class="font-mono text-xs text-muted-foreground">{n.mac}</div>
+								{/if}
 							</Table.Cell>
 							<Table.Cell class="font-mono text-sm break-all">
 								{#if n.ipv4.length + n.ipv6.length === 0}
@@ -194,9 +196,6 @@
 										{/each}
 									</div>
 								{/if}
-							</Table.Cell>
-							<Table.Cell class="hidden font-mono text-sm lg:table-cell">
-								{n.mac ?? m.docker_value_none()}
 							</Table.Cell>
 						</Table.Row>
 					{/each}
