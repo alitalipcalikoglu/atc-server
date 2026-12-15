@@ -1496,7 +1496,7 @@
 	"db_field_name": "Ad",
 	"db_field_engine": "Motor",
 	"db_field_image": "İmaj",
-	"db_field_image_help": "İsteğe bağlı; boş bırakılırsa {image} kullanılır.",
+	"db_field_image_help": "İsteğe bağlı; boş bırakılırsa {image} kullanılır. Enter ya da \"İmaj bul\" Docker Hub'da arar, seçilen imaj alana yazılır.",
 	"db_field_dbname": "Veritabanı adı",
 	"db_field_dbuser": "Kullanıcı adı",
 	"db_field_ident_help": "İsteğe bağlı; küçük harf, rakam ve alt çizgi, harfle başlar. Boşsa addan türetilir.",

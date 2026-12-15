@@ -50,6 +50,13 @@ ownTest('creates a database, shows the password once and lands on its page', asy
 	).toBeVisible();
 	await expect(dialog.getByText('Geçerli bir imaj adı girin.')).toBeVisible();
 	await expect(dialog.getByLabel('Ad', { exact: true })).toHaveValue(idOf(t));
+	// the image field searches Docker Hub like the pull dialog: "İmaj bul" lists, a hit fills
+	await dialog.getByLabel('İmaj', { exact: true }).fill('redis');
+	await expect(dialog.getByTestId('image-search')).toHaveCount(0);
+	await dialog.getByRole('button', { name: 'İmaj bul' }).click();
+	await expect(dialog.getByTestId('image-hit')).toHaveCount(1);
+	await dialog.getByTestId('image-hit').first().click();
+	await expect(dialog.getByLabel('İmaj', { exact: true })).toHaveValue('redis');
 	await dialog.getByLabel('İmaj', { exact: true }).fill('');
 	await dialog.getByLabel('Veritabanı adı').fill('shop');
 	await dialog.getByRole('button', { name: 'Veritabanını oluştur' }).click();

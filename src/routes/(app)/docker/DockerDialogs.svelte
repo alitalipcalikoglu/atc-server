@@ -21,9 +21,8 @@
 	import { restartLabels } from '#lib/docker-labels.js';
 	import { formatBytes } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import ImageSearchList from './ImageSearchList.svelte';
+	import ImageSearchField from '#lib/components/app/ImageSearchField.svelte';
 	import CodeEditor from '#lib/components/app/CodeEditor.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 
 	let {
 		active = $bindable(null),
@@ -72,7 +71,6 @@
 
 	let image = $state('');
 	// the Docker Hub search runs on Enter or "İmaj bul", not while typing
-	let imageSearch = $state('');
 	let newName = $state('');
 	let newImage = $state('');
 	let newPorts = $state('');
@@ -134,7 +132,6 @@
 	$effect(() => {
 		if (active?.kind === 'pull') {
 			image = '';
-			imageSearch = '';
 		}
 		if (active?.kind === 'create') {
 			newName = '';
@@ -479,30 +476,15 @@
 		onsuccess={(data: Record<string, unknown>) =>
 			onjob(String(data.jobId), m.docker_job_pull({ image: String(data.image) }))}
 	>
-		{#snippet extraActions()}
-			<Button type="button" variant="secondary" class="tap" onclick={() => (imageSearch = image)}>
-				{m.docker_image_find()}
-			</Button>
-		{/snippet}
 		{#snippet children(errors: Record<string, string>)}
-			<TextField
+			<ImageSearchField
 				id="docker-pull-image"
 				name="image"
 				label={m.docker_field_image()}
 				help={m.docker_field_image_help()}
 				error={errors.image}
 				bind:value={image}
-				onkeydown={(e: KeyboardEvent) => {
-					if (e.key !== 'Enter') return;
-					e.preventDefault();
-					imageSearch = image;
-				}}
 				required
-			/>
-			<ImageSearchList
-				term={imageSearch}
-				selected={image}
-				onpick={(name: string) => (image = name)}
 			/>
 		{/snippet}
 	</FormDialog>

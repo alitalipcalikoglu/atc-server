@@ -24,6 +24,7 @@
 	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import type { ResolvablePath } from '#lib/paths.js';
 	import ConnectionPanel from './ConnectionPanel.svelte';
+	import ImageSearchField from '#lib/components/app/ImageSearchField.svelte';
 
 	let { active = $bindable(null) }: { active: ActiveDatabase } = $props();
 
@@ -123,13 +124,14 @@
 					<p class="text-sm text-destructive">{errors.engine}</p>
 				{/if}
 			</div>
-			<TextField
+			<ImageSearchField
 				id="db-create-image"
 				name="image"
 				label={m.db_field_image()}
 				help={m.db_field_image_help({ image: ENGINES[engine].image })}
 				error={errors.image}
 				bind:value={image}
+				fallback={ENGINES[engine].image.split(':')[0]}
 			/>
 			{#if ENGINES[engine].hasUsers}
 				<TextField

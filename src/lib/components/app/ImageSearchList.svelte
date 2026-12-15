@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Docker Hub hits for a search the pull dialog asks for (Enter in the field or "İmaj bul"):
+	// Docker Hub hits for a search an ImageSearchField asks for (Enter in the field or "İmaj bul"):
 	// the repository part only, a tag stays local; a hit fills the field.
 	import StarIcon from '@lucide/svelte/icons/star';
 	import { Button } from '#lib/components/ui/button/index.js';

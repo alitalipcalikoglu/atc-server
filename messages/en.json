@@ -1496,7 +1496,7 @@
 	"db_field_name": "Name",
 	"db_field_engine": "Engine",
 	"db_field_image": "Image",
-	"db_field_image_help": "Optional; {image} is used when empty.",
+	"db_field_image_help": "Optional; {image} is used when empty. Enter or \"Find image\" searches Docker Hub and the picked image fills the field.",
 	"db_field_dbname": "Database name",
 	"db_field_dbuser": "User name",
 	"db_field_ident_help": "Optional; lowercase letters, digits and underscores, starting with a letter. Derived from the name when empty.",
