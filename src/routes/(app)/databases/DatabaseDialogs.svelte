@@ -5,7 +5,6 @@
 	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
@@ -15,6 +14,8 @@
 	import { actionUrl } from '#lib/action-url.js';
 	import {
 		ENGINE_IDS,
+		engineDefaultVersion,
+		engineRepo,
 		ENGINES,
 		type ActiveDatabase,
 		type ConnectionInfo,
@@ -24,7 +25,7 @@
 	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import type { ResolvablePath } from '#lib/paths.js';
 	import ConnectionPanel from './ConnectionPanel.svelte';
-	import ImageSearchField from '#lib/components/app/ImageSearchField.svelte';
+	import SelectField from '#lib/components/app/SelectField.svelte';
 
 	let { active = $bindable(null) }: { active: ActiveDatabase } = $props();
 
@@ -49,7 +50,45 @@
 	// ---- create form ----
 	let name = $state('');
 	let engine = $state<Engine>('postgres');
-	let image = $state('');
+	let version = $state('');
+	// the engine's image versions, read from Docker Hub when the dialog opens or the engine changes
+	let versions = $state<string[]>([]);
+	let versionsState = $state<'loading' | 'ok' | 'failed'>('loading');
+	$effect(() => {
+		if (active?.kind !== 'create') return;
+		const id = engine;
+		const fallback = engineDefaultVersion(id);
+		let stale = false;
+		untrack(() => {
+			versionsState = 'loading';
+			versions = [fallback];
+			version = fallback;
+		});
+		void fetch(`/api/databases/versions?engine=${id}`)
+			.then(async (res) => {
+				if (!res.ok) throw new Error(String(res.status));
+				const data = (await res.json()) as { versions: string[]; default: string };
+				if (stale) return;
+				const list = data.versions.length > 0 ? data.versions : [data.default];
+				versions = list;
+				version = list.includes(data.default) ? data.default : list[0];
+				versionsState = 'ok';
+			})
+			.catch(() => {
+				if (!stale) versionsState = 'failed';
+			});
+		return () => {
+			stale = true;
+		};
+	});
+	const versionOptions = $derived(versions.map((v) => ({ value: v, label: v })));
+	const versionHelp = $derived(
+		versionsState === 'loading'
+			? m.db_versions_loading()
+			: versionsState === 'failed'
+				? m.db_versions_failed({ version: engineDefaultVersion(engine) })
+				: m.db_field_version_help({ repo: engineRepo(engine) })
+	);
 	let expose = $state(true);
 	let dbName = $state('');
 	let dbUser = $state('');
@@ -58,7 +97,6 @@
 		untrack(() => {
 			name = '';
 			engine = 'postgres';
-			image = '';
 			expose = true;
 			dbName = '';
 			dbUser = '';
@@ -107,32 +145,25 @@
 				bind:value={name}
 				required
 			/>
-			<div class="flex min-w-0 flex-col gap-1.5">
-				<Label for="db-create-engine">{m.db_field_engine()}</Label>
-				<input type="hidden" name="engine" value={engine} />
-				<Select.Root type="single" bind:value={() => engine, (v) => (engine = v)}>
-					<Select.Trigger id="db-create-engine" class="tap w-full">
-						{ENGINES[engine].label}
-					</Select.Trigger>
-					<Select.Content>
-						{#each ENGINE_IDS as id (id)}
-							<Select.Item value={id} label={ENGINES[id].label} />
-						{/each}
-					</Select.Content>
-				</Select.Root>
-				{#if errors.engine}
-					<p class="text-sm text-destructive">{errors.engine}</p>
-				{/if}
+			<div class="grid min-w-0 gap-4 sm:grid-cols-2">
+				<SelectField
+					id="db-create-engine"
+					name="engine"
+					label={m.db_field_engine()}
+					options={ENGINE_IDS.map((id) => ({ value: id, label: ENGINES[id].label }))}
+					bind:value={() => engine, (v) => (engine = v)}
+					error={errors.engine}
+				/>
+				<SelectField
+					id="db-create-version"
+					name="version"
+					label={m.db_field_version()}
+					options={versionOptions}
+					bind:value={version}
+					help={versionHelp}
+					error={errors.version}
+				/>
 			</div>
-			<ImageSearchField
-				id="db-create-image"
-				name="image"
-				label={m.db_field_image()}
-				help={m.db_field_image_help({ image: ENGINES[engine].image })}
-				error={errors.image}
-				bind:value={image}
-				fallback={ENGINES[engine].image.split(':')[0]}
-			/>
 			{#if ENGINES[engine].hasUsers}
 				<TextField
 					id="db-create-dbname"

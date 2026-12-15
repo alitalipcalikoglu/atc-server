@@ -47,7 +47,7 @@ export function ownDatabase(id: string | undefined): DatabaseRow {
 const fieldMessage: Record<string, () => string> = {
 	name: m.db_error_name,
 	engine: m.db_error_engine,
-	image: m.docker_error_image,
+	version: m.db_error_version,
 	dbName: m.db_error_ident,
 	dbUser: m.db_error_ident
 };
@@ -56,7 +56,7 @@ const createForm = z
 	.object({
 		name: z.string(),
 		engine: z.string(),
-		image: z.string().default(''),
+		version: z.string().default(''),
 		dbName: z.string().default(''),
 		dbUser: z.string().default(''),
 		expose: z.enum(['true', 'false']).default('true')

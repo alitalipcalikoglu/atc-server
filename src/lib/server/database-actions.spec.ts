@@ -55,11 +55,11 @@ describe('database actions', () => {
 
 	it('validates the form and reports field errors', async () => {
 		const r = await createDatabaseAction(
-			event({ name: '', engine: 'oracle', dbName: 'Bad Name', image: 'x;y' })
+			event({ name: '', engine: 'oracle', dbName: 'Bad Name', version: 'x;y' })
 		);
 		expect(r).toMatchObject({ ok: false });
 		const errors = (r as { fieldErrors: Record<string, string> }).fieldErrors;
-		expect(Object.keys(errors).sort()).toEqual(['dbName', 'engine', 'image', 'name']);
+		expect(Object.keys(errors).sort()).toEqual(['dbName', 'engine', 'name', 'version']);
 		expect(listDatabases()).toHaveLength(0);
 	});
 

@@ -7,7 +7,7 @@
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import { dbStateTone, ENGINES, type ActiveDatabase } from '#lib/databases.js';
+	import { dbStateTone, type ActiveDatabase, engineTitle } from '#lib/databases.js';
 	import { dbStateLabel } from '#lib/databases-labels.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
@@ -41,7 +41,7 @@
 
 <PageHeader title={d.name} back={resolve(localizeHref('/databases') as ResolvablePath)}>
 	{#snippet badges()}
-		{ENGINES[d.engine].label}
+		{engineTitle(d.engine, d.image)}
 		<span data-testid="database-state" data-state={d.state ?? 'missing'}>
 			<StatusBadge tone={dbStateTone(d.state)} text={dbStateLabel(d.state)} />
 		</span>

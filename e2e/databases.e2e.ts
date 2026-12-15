@@ -34,30 +34,29 @@ ownTest('creates a database, shows the password once and lands on its page', asy
 	await expect(dialog.getByLabel('Veritabanı adı')).toBeVisible();
 	// the engine decides which fields exist
 	await dialog.getByRole('combobox', { name: 'Motor' }).click();
-	await page.getByRole('option', { name: 'Valkey 9' }).click();
+	await page.getByRole('option', { name: 'Valkey' }).click();
 	await expect(dialog.getByLabel('Veritabanı adı')).toHaveCount(0);
-	await expect(dialog.getByText('valkey/valkey:9 kullanılır')).toBeVisible();
+	// the version list follows the engine and is read from Docker Hub; the pinned default is selected
+	await expect(dialog.getByRole('combobox', { name: 'Sürüm' })).toHaveText('9');
+	await dialog.getByRole('combobox', { name: 'Sürüm' }).click();
+	await expect(page.getByRole('option')).toHaveText(['9', '8.1', '8.0']);
+	await page.keyboard.press('Escape');
 	await dialog.getByRole('combobox', { name: 'Motor' }).click();
-	await page.getByRole('option', { name: 'PostgreSQL 18' }).click();
+	await page.getByRole('option', { name: 'PostgreSQL' }).click();
 	await expect(dialog.getByLabel('Kullanıcı adı')).toBeVisible();
+	await expect(dialog.getByRole('combobox', { name: 'Sürüm' })).toHaveText('18');
+	await dialog.getByRole('combobox', { name: 'Sürüm' }).click();
+	await expect(page.getByRole('option')).toHaveText(['18', '17', '16', '15']);
+	await page.getByRole('option', { name: '18' }).click();
 
 	await dialog.getByLabel('Ad', { exact: true }).fill(idOf(t));
 	await dialog.getByLabel('Veritabanı adı').fill('Bad Name');
-	await dialog.getByLabel('İmaj', { exact: true }).fill('bad image;');
 	await dialog.getByRole('button', { name: 'Veritabanını oluştur' }).click();
 	await expect(
 		dialog.getByText('Küçük harf, rakam ve alt çizgi kullanın; harfle başlayın.')
 	).toBeVisible();
-	await expect(dialog.getByText('Geçerli bir imaj adı girin.')).toBeVisible();
 	await expect(dialog.getByLabel('Ad', { exact: true })).toHaveValue(idOf(t));
-	// the image field searches Docker Hub like the pull dialog: "İmaj bul" lists, a hit fills
-	await dialog.getByLabel('İmaj', { exact: true }).fill('redis');
-	await expect(dialog.getByTestId('image-search')).toHaveCount(0);
-	await dialog.getByRole('button', { name: 'İmaj bul' }).click();
-	await expect(dialog.getByTestId('image-hit')).toHaveCount(1);
-	await dialog.getByTestId('image-hit').first().click();
-	await expect(dialog.getByLabel('İmaj', { exact: true })).toHaveValue('redis');
-	await dialog.getByLabel('İmaj', { exact: true }).fill('');
+	await expect(dialog.getByRole('combobox', { name: 'Sürüm' })).toHaveText('18');
 	await dialog.getByLabel('Veritabanı adı').fill('shop');
 	await dialog.getByRole('button', { name: 'Veritabanını oluştur' }).click();
 

@@ -225,7 +225,7 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 	await page.getByRole('button', { name: 'Yeni veritabanı…' }).click();
 	const create = page.getByRole('dialog');
 	await create.getByRole('combobox', { name: 'Motor' }).click();
-	await page.getByRole('option', { name: 'Valkey 9' }).click();
+	await page.getByRole('option', { name: 'Valkey' }).click();
 	await create.getByLabel('Ad', { exact: true }).fill(DB_ID);
 	await create.getByRole('button', { name: 'Veritabanını oluştur' }).click();
 	await finishJob(page, `created atc-db-${DB_ID}`);

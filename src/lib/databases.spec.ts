@@ -4,6 +4,9 @@ import {
 	dbStateTone,
 	dumpTone,
 	ENGINES,
+	engineDefaultVersion,
+	engineRepo,
+	engineTitle,
 	imageVersion,
 	MASK,
 	maskUrl
@@ -13,6 +16,12 @@ describe('database helpers', () => {
 	it('lists the pinned engines with their default ports', () => {
 		expect(ENGINES.postgres).toMatchObject({ image: 'postgres:18', port: 5432, hasUsers: true });
 		expect(ENGINES.valkey).toMatchObject({ image: 'valkey/valkey:9', hasUsers: false });
+	});
+
+	it('names the engine with the version its image runs', () => {
+		expect(engineTitle('postgres', 'postgres:17')).toBe('PostgreSQL 17');
+		expect(engineRepo('valkey')).toBe('valkey/valkey');
+		expect(engineDefaultVersion('mariadb')).toBe('lts');
 	});
 
 	it('reads the version from the image tag', () => {

@@ -49,6 +49,13 @@ describe('managed databases', () => {
 			db
 		);
 		expect(kv).toMatchObject({ port: null, dbName: null, dbUser: null, image: 'valkey/valkey:9' });
+		// a version only ever lands on the engine's own repository
+		const older = createDatabase(
+			databaseInput.parse({ name: 'Old', engine: 'postgres', version: '16', expose: false }),
+			db
+		);
+		expect(older.image).toBe('postgres:16');
+		expect(() => databaseInput.parse({ name: 'X', engine: 'redis', version: 'nginx:1' })).toThrow();
 		const again = createDatabase(databaseInput.parse({ name: 'Shop DB', engine: 'mariadb' }), db);
 		expect(again.id).toBe('shop-db-2');
 		expect(again.port).toBe(5001);

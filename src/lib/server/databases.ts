@@ -13,8 +13,7 @@ import { startJob, type Job } from '#lib/server/jobs.js';
 import { slugify } from '#lib/server/sites.js';
 import type { AgentLike } from '#lib/server/deploy.js';
 import { fakeAddManaged, fakeRemoveManaged } from '#lib/server/docker.js';
-import { IMAGE_REF } from '#lib/docker.js';
-import { ENGINES, UPLOAD_EXTENSIONS } from '#lib/databases.js';
+import { engineRepo, ENGINES, IMAGE_TAG, UPLOAD_EXTENSIONS } from '#lib/databases.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
 
 export type DatabaseRow = typeof database.$inferSelect;
@@ -39,11 +38,11 @@ export const databaseInput = z.object({
 	engine: z.enum(['postgres', 'mariadb', 'redis', 'valkey']),
 	dbName: ident.optional().or(z.literal('').transform(() => undefined)),
 	dbUser: ident.optional().or(z.literal('').transform(() => undefined)),
-	/** Image reference; empty = the engine's pinned default. */
-	image: z
+	/** Image version tag of the engine's official repository; empty = the pinned default. */
+	version: z
 		.string()
 		.trim()
-		.regex(IMAGE_REF)
+		.regex(IMAGE_TAG)
 		.optional()
 		.or(z.literal('').transform(() => undefined)),
 	/** Publish a loopback port for host apps. */
@@ -303,7 +302,7 @@ export function createDatabase(input: DatabaseInput, db: Db = getDb()): Database
 		id,
 		name: input.name,
 		engine: input.engine,
-		image: input.image ?? engine.image,
+		image: input.version ? `${engineRepo(input.engine)}:${input.version}` : engine.image,
 		containerName: containerNameFor(id),
 		volume: volumeFor(id),
 		port,

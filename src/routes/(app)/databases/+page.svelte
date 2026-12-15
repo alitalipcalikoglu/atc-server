@@ -12,7 +12,7 @@
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import { dbStateTone, ENGINES, type ActiveDatabase } from '#lib/databases.js';
+	import { dbStateTone, type ActiveDatabase, engineTitle } from '#lib/databases.js';
 	import { dbStateLabel } from '#lib/databases-labels.js';
 	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -80,7 +80,7 @@
 							<Table.Cell class="w-full max-w-0 min-w-0 pr-4">
 								<div class="flex min-w-0 flex-col gap-1.5">
 									<RowTitle name={d.name} href={href(`/databases/${d.id}`)}>
-										<StatusBadge tone="info" text={ENGINES[d.engine].label} />
+										<StatusBadge tone="info" text={engineTitle(d.engine, d.image)} />
 										<span data-testid="database-state" data-state={d.state ?? 'missing'}>
 											<StatusBadge tone={dbStateTone(d.state)} text={dbStateLabel(d.state)} />
 										</span>

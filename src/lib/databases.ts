@@ -4,7 +4,7 @@ import type { Tone } from '#lib/components/app/tone.js';
 export type Engine = 'postgres' | 'mariadb' | 'redis' | 'valkey';
 export const ENGINE_IDS: readonly Engine[] = ['postgres', 'mariadb', 'redis', 'valkey'];
 
-/** Pinned majors (never `latest`: a major jump refuses to start on the old data dir). */
+/** Default images are pinned majors (never `latest`: a major jump refuses to start on the old data dir). */
 export const ENGINES: Record<
 	Engine,
 	{
@@ -17,7 +17,7 @@ export const ENGINES: Record<
 	}
 > = {
 	postgres: {
-		label: 'PostgreSQL 18',
+		label: 'PostgreSQL',
 		image: 'postgres:18',
 		port: 5432,
 		dataPath: '/var/lib/postgresql',
@@ -25,7 +25,7 @@ export const ENGINES: Record<
 		license: 'PostgreSQL'
 	},
 	mariadb: {
-		label: 'MariaDB LTS',
+		label: 'MariaDB',
 		image: 'mariadb:lts',
 		port: 3306,
 		dataPath: '/var/lib/mysql',
@@ -33,7 +33,7 @@ export const ENGINES: Record<
 		license: 'GPLv2'
 	},
 	redis: {
-		label: 'Redis 8',
+		label: 'Redis',
 		image: 'redis:8',
 		port: 6379,
 		dataPath: '/data',
@@ -41,7 +41,7 @@ export const ENGINES: Record<
 		license: 'AGPLv3 / RSALv2 / SSPLv1'
 	},
 	valkey: {
-		label: 'Valkey 9',
+		label: 'Valkey',
 		image: 'valkey/valkey:9',
 		port: 6379,
 		dataPath: '/data',
@@ -79,6 +79,20 @@ export const UPLOAD_EXTENSIONS: Record<Engine, readonly string[]> = {
 };
 
 /** The image tag, shown as the version ("18" for postgres:18). */
+/** Repository of the engine's official image: a chosen version is only ever appended to it. */
+export function engineRepo(engine: Engine): string {
+	return ENGINES[engine].image.split(':')[0];
+}
+export function engineDefaultVersion(engine: Engine): string {
+	return imageVersion(ENGINES[engine].image);
+}
+/** "PostgreSQL 17": the engine with the version its image runs. */
+export function engineTitle(engine: Engine, image: string): string {
+	return `${ENGINES[engine].label} ${imageVersion(image)}`;
+}
+/** A Docker image tag: what may follow the colon. */
+export const IMAGE_TAG = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
+
 export function imageVersion(image: string): string {
 	const at = image.indexOf('@');
 	const ref = at >= 0 ? image.slice(0, at) : image;

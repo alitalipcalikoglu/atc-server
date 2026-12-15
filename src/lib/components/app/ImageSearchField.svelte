@@ -1,6 +1,6 @@
 <script lang="ts">
 	// Image name field with a Docker Hub search beside it: Enter or "İmaj bul" lists the hits under
-	// the field, a picked hit fills the field. Used by the pull dialog and the database create dialog.
+	// the field, a picked hit fills the field.
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -14,8 +14,7 @@
 		help,
 		error,
 		value = $bindable(''),
-		required,
-		fallback = ''
+		required
 	}: {
 		id: string;
 		name: string;
@@ -24,12 +23,10 @@
 		error?: string;
 		value?: string;
 		required?: boolean;
-		/** Searched when the field is empty (the engine's default image, for instance). */
-		fallback?: string;
 	} = $props();
 
 	let term = $state('');
-	const find = () => (term = value.trim() || fallback);
+	const find = () => (term = value.trim());
 </script>
 
 <div class="flex min-w-0 flex-col gap-1.5">
