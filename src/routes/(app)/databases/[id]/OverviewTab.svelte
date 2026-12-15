@@ -23,7 +23,7 @@
 		{ label: m.db_kv_status(), value: overview.status ?? none() },
 		{
 			label: m.db_kv_port(),
-			value: database.port ? m.db_port({ port: database.port }) : m.db_port_docker_only()
+			value: database.port ? String(database.port) : m.db_port_docker_only()
 		},
 		{ label: m.db_kv_volume(), value: overview.volume, mono: true },
 		{ label: m.db_kv_created(), value: formatDateTime(overview.createdAt) }

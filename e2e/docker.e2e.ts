@@ -52,6 +52,16 @@ ownTest('installs docker from the empty state through a job', async ({ own, base
 	await expect(job).toContainText('Tamamlandı');
 	await job.getByRole('button', { name: 'Kapat' }).click();
 
+	// the closed job stays reachable from the background-job tray in the corner
+	const tray = page.getByTestId('job-tray');
+	await expect(tray).toBeVisible();
+	await tray.getByRole('button', { name: 'Arka plan işleri' }).click();
+	const row = page.getByTestId('job-row').filter({ hasText: 'Docker kurulumu' });
+	await expect(row).toContainText('Tamamlandı');
+	await row.getByRole('button', { name: 'Günlük…' }).click();
+	await expect(page.getByTestId('job-dialog')).toContainText('docker 29.10.2 installed');
+	await page.getByTestId('job-dialog').getByRole('button', { name: 'Kapat' }).click();
+
 	// the reload after the job shows the tabs
 	await expect(page.getByRole('tab', { name: 'Kapsayıcılar' })).toBeVisible();
 	expect(await tabListOverflow(page)).toEqual({ fits: true, scrollbar: false });

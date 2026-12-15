@@ -1,6 +1,7 @@
 <script lang="ts">
 	import PageShell from '#lib/components/app/PageShell.svelte';
 	import GlobalLoader from '#lib/components/app/GlobalLoader.svelte';
+	import JobTray from '#lib/components/app/JobTray.svelte';
 	import { resolve } from '$app/paths';
 	import type { ResolvablePath } from '#lib/paths.js';
 	import { page } from '$app/state';
@@ -135,5 +136,6 @@
 			{@render children()}
 		</PageShell>
 	</Sidebar.Inset>
+	<JobTray />
 	<Toaster theme={data.theme} />
 </Sidebar.Provider>

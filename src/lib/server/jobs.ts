@@ -48,6 +48,17 @@ function prune(): void {
 const notify = (id: string, e: JobEvent): void => listeners.get(id)?.forEach((fn) => fn(e));
 
 export const getJob = (id: string): Job | undefined => jobs.get(id);
+
+/** Every retained job without its lines, for the background-job tray. */
+export const listJobs = (): Omit<Job, 'lines' | 'dropped' | 'result'>[] =>
+	[...jobs.values()].map(({ id, kind, startedAt, finishedAt, status, error }) => ({
+		id,
+		kind,
+		startedAt,
+		finishedAt,
+		status,
+		error
+	}));
 export const runningJob = (kind: string): Job | undefined =>
 	[...jobs.values()].find((j) => j.kind === kind && j.status === 'running');
 

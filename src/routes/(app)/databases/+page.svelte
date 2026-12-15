@@ -9,7 +9,7 @@
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import { dbStateTone, ENGINES, imageVersion, type ActiveDatabase } from '#lib/databases.js';
+	import { dbStateTone, ENGINES, type ActiveDatabase } from '#lib/databases.js';
 	import { dbStateLabel } from '#lib/databases-labels.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
@@ -73,8 +73,7 @@
 										{d.name}
 									</a>
 									<div class="min-w-0 text-sm break-all text-muted-foreground md:hidden">
-										{d.image} ·
-										{d.port ? m.db_port({ port: d.port }) : m.db_port_docker_only()}
+										{d.image} · {d.port ?? m.db_port_docker_only()}
 									</div>
 									<div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
 										<StatusBadge tone="info" text={ENGINES[d.engine].label} />
@@ -86,12 +85,9 @@
 							</Table.Cell>
 							<Table.Cell class="hidden text-sm md:table-cell">
 								<span class="font-mono break-all">{d.image}</span>
-								<span class="block text-muted-foreground">
-									{m.db_version({ version: imageVersion(d.image) })}
-								</span>
 							</Table.Cell>
 							<Table.Cell class="hidden text-sm whitespace-nowrap md:table-cell">
-								{d.port ? m.db_port({ port: d.port }) : m.db_port_docker_only()}
+								{d.port ?? m.db_port_docker_only()}
 							</Table.Cell>
 						</Table.Row>
 					{/each}

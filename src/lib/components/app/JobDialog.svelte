@@ -9,6 +9,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import type { LogRow } from '#lib/services.js';
 	import { createSseClient } from '#lib/sse-client.svelte.js';
+	import { jobsTray } from '#lib/jobs-tray.svelte.js';
 
 	const MAX_LINES = 2000;
 	type JobEnd = { status: 'ok' | 'failed'; error: string | null };
@@ -27,6 +28,8 @@
 			end = null;
 			lines = [];
 		});
+		// the tray shows the new job at once and its final state when it ends
+		void jobsTray.refresh();
 		return sse.start(() => `/api/jobs/${id}/stream`, {
 			// the server replays every retained line on (re)connect
 			onopen: () => (lines = []),
@@ -39,6 +42,7 @@
 					end = JSON.parse(data) as JobEnd;
 					close();
 					void invalidateAll();
+					void jobsTray.refresh();
 				}
 			}
 		});

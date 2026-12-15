@@ -11,6 +11,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Doğrulama kodu yalnızca girişte bir kez sorulur; hassas işlemler için 10 dakikalık "yeniden doğrulama" adımı ve uyarı kutusu kaldırıldı.
 
 ### Düzeltmeler
+- Veritabanı listesinde port hücresi yalnızca numarayı gösterir, imaj hücresindeki ayrı "Sürüm" satırı kaldırıldı (satır hizası bozuluyordu).
 - Servisler sayfasında işlemleri gönderen gizli form sayfa düzeninde boş bir aralık bırakıyordu; artık yer kaplamaz.
 - Terminal: "Yeni oturum"a art arda basıldığında önceki kabuk bazen ayrılmıyor ve listede "başka yerde açık" kalıyordu; her basış artık önceki oturumu bekleyenlere düşürür.
 - Güvenlik duvarı açılırken SSH'nin yanında panelin 80/443 web portları da otomatik izinli olur; önceki sürümde duvarı açmak tarayıcı erişimini kesiyordu.
@@ -23,6 +24,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Sayfanın dikey kaydırma çubuğu her zaman yerinde durur, ince ve tema renklerine uyumludur (açık/koyu).
 
 ### Eklenenler
+- Sağ altta arka plan işleri göstergesi: çalışan iş varken döner, hata varsa kırmızı nokta taşır; tıklayınca işlerin listesi, durumları ve günlükleri açılır (`/api/jobs`).
 - Terminal: açık oturumlar listesi bu sekmede açık olanı da ("Bu sekmede" rozetiyle) gösterir, her "Yeni oturum" bir satır ekler; "Tümünü kapat…" beklemedeki oturumları onayla kapatır, açık olanlar kalır.
 - Üst kenarda ince bir genel yükleme çubuğu: sayfa geçişleri ve kullanıcı başlattığı istekler sürerken görünür, veriler tamamlanınca kaybolur.
 - Terminal: sayfaya girince en son açık oturum kendiliğinden devam eder; "Yeni oturum" düğmesi her zaman görünür. Açık oturumlar listesinde "Kapat…" ile bir oturum içine girmeden kapatılabilir.
