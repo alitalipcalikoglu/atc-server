@@ -97,14 +97,37 @@ test('an unknown unit is a 404', async ({ request }) => {
 	expect((await request.get('/services/nope.service')).status()).toBe(404);
 });
 
-test('processes tab sorts by cpu and memory through the URL', async ({ page }) => {
+test('processes tab sorts by any column through the URL and shows the full command on request', async ({
+	page
+}) => {
 	await page.goto('/services?tab=processes');
 	const rows = page.getByTestId('process-row');
 	await expect(rows).toHaveCount(8);
-	await expect(rows.first()).toContainText('ffmpeg');
-	await page.getByRole('radio', { name: 'Bellek' }).click();
-	await expect(page).toHaveURL(/sort=mem/);
-	await expect(rows.first()).toContainText('/srv/apps/shop/server.js');
+	await expect(rows.first()).toHaveAttribute('data-command', 'ffmpeg');
+	await expect(page.locator('th[aria-sort="descending"]')).toContainText('İşlemci');
+	// the active column flips its order; another column starts with its natural order
+	await page.getByRole('link', { name: 'İşlemci' }).click();
+	await expect(page).toHaveURL(/sort=cpu&order=asc/);
+	await expect(rows.first()).toHaveAttribute('data-command', 'cron');
+	await expect(page.locator('th[aria-sort="ascending"]')).toContainText('İşlemci');
+	await page.getByRole('link', { name: 'PID' }).click();
+	await expect(page).toHaveURL(/sort=pid&order=asc/);
+	const pids = (await rows.locator('td:first-child').allInnerTexts()).map(Number);
+	expect(pids).toEqual([...pids].sort((a, b) => a - b));
+
+	// long commands are cut to ten characters; the cell opens the full line in a dialog
+	const row = page.locator('[data-testid="process-row"][data-command="atc-agent-worker"]');
+	await expect(row).toHaveCount(1);
+	const cell = row.getByTestId('process-command-cell');
+	await expect(cell).toHaveText('atc-agent-…');
+	await cell.click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByTestId('process-command')).toContainText(
+		'atc-agent-worker node /opt/atc/agent/index.js'
+	);
+	await page.keyboard.press('Escape');
+	await expect(dialog).toHaveCount(0);
+
 	await page.getByRole('button', { name: 'Yenile' }).click();
 	await expect(rows).toHaveCount(8);
 	const o = await noHorizontalOverflow(page);
@@ -113,11 +136,8 @@ test('processes tab sorts by cpu and memory through the URL', async ({ page }) =
 
 test('terminate opens a confirm dialog that can be cancelled', async ({ page }) => {
 	await page.goto('/services?tab=processes');
-	await page
-		.getByTestId('process-row')
-		.first()
-		.getByRole('button', { name: 'Sonlandır…', exact: true })
-		.click();
+	await page.getByRole('button', { name: '3012 için işlemler' }).click();
+	await page.getByRole('menuitem', { name: 'Sonlandır…', exact: true }).click();
 	const dialog = page.getByRole('alertdialog');
 	await expect(dialog).toContainText('ffmpeg (3012) sonlandırılsın mı?');
 	await dialog.getByRole('button', { name: 'Vazgeç' }).click();

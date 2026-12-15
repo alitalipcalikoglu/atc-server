@@ -17,6 +17,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Eklenenler
 - Terminal: sayfaya girince en son açık oturum kendiliğinden devam eder; "Yeni oturum" düğmesi her zaman görünür. Açık oturumlar listesinde "Kapat…" ile bir oturum içine girmeden kapatılabilir.
 - Servis detayı: "Yeniden başlat…" düğmesi işlem menüsünün yanında ayrı durur; durum rozeti başlığın altında boşluklu hizalanır.
+- Servisler → Süreçler: sütun başlıklarına tıklayarak sıralama (adres çubuğunda taşınır); komut hücresi 10 karakterle kısaltılır, tıklayınca tam komut satırı açılır; satır işlemleri "…" menüsünde.
 - Uygulamalar: listenin üstünde ada, kimliğe veya porta göre arama kutusu.
 - Servisler: gösterim süzgecine "Çalışmayanlar" seçeneği eklendi (Tümü / Çalışanlar / Çalışmayanlar).
 - Ayarlar → Güncellemeler: kayıtlı GitHub erişim anahtarı onaylı "Anahtarı kaldır…" düğmesiyle silinebilir; depo ve diğer ayarlar korunur.

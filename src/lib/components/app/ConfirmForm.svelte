@@ -10,7 +10,9 @@
 		title,
 		description,
 		confirmLabel,
-		onresult
+		onresult,
+		open = $bindable(false),
+		trigger = true
 	}: {
 		action: string;
 		/** Hidden inputs submitted with the form. */
@@ -21,6 +23,8 @@
 		confirmLabel: string;
 		/** Called with the action result after the page data was updated. */
 		onresult?: (result: ActionOutcome) => void;
+		open?: boolean;
+		trigger?: boolean;
 	} = $props();
 
 	let form: HTMLFormElement | undefined = $state();
@@ -44,6 +48,8 @@
 		{title}
 		{description}
 		{confirmLabel}
+		bind:open
+		{trigger}
 		onconfirm={() => form?.requestSubmit()}
 	/>
 </form>

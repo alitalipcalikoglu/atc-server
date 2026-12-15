@@ -46,8 +46,8 @@
 			<ProcessesTab
 				processes={data.processes}
 				sort={data.sort}
+				order={data.order}
 				limit={PROCESS_LIMIT}
-				onsort={(s: 'cpu' | 'mem') => navigate({ tab: 'processes', sort: s })}
 			/>
 		{:else if data.tab === 'journal' && data.journal}
 			<JournalTab

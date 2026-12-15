@@ -8,7 +8,9 @@
 		title,
 		description,
 		confirmLabel,
-		onconfirm
+		onconfirm,
+		open = $bindable(false),
+		trigger = true
 	}: {
 		/** Trigger label; a button that opens a dialog ends with an ellipsis. */
 		label: string;
@@ -17,24 +19,28 @@
 		description: string;
 		confirmLabel: string;
 		onconfirm: () => void | Promise<void>;
+		/** Bound by callers that open the dialog from a menu item instead of the trigger. */
+		open?: boolean;
+		/** Set false to render only the dialog; the caller opens it through `open`. */
+		trigger?: boolean;
 	} = $props();
-
-	let open = $state(false);
 </script>
 
 <AlertDialog.Root bind:open>
-	<AlertDialog.Trigger>
-		{#snippet child({ props })}
-			<!-- danger-outline: destructive tone, outlined; the solid red lives only in the dialog -->
-			<Button
-				{...props}
-				variant="outline"
-				class="border-destructive/50 text-destructive hover:text-destructive"
-			>
-				{label}
-			</Button>
-		{/snippet}
-	</AlertDialog.Trigger>
+	{#if trigger}
+		<AlertDialog.Trigger>
+			{#snippet child({ props })}
+				<!-- danger-outline: destructive tone, outlined; the solid red lives only in the dialog -->
+				<Button
+					{...props}
+					variant="outline"
+					class="border-destructive/50 text-destructive hover:text-destructive"
+				>
+					{label}
+				</Button>
+			{/snippet}
+		</AlertDialog.Trigger>
+	{/if}
 	<AlertDialog.Content>
 		<AlertDialog.Header>
 			<AlertDialog.Title>{title}</AlertDialog.Title>

@@ -17,6 +17,14 @@ import {
 	runUpgrade,
 	type JournalFilter
 } from '#lib/server/system.js';
+import {
+	agentSortFor,
+	defaultOrder,
+	PROCESS_SORTS,
+	sortProcesses,
+	type ProcessSort,
+	type SortOrder
+} from '#lib/processes.js';
 import { JOURNAL_LINE_OPTIONS } from '#lib/services.js';
 import { unitName } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -49,7 +57,8 @@ export const load: PageServerLoad = async ({ url }) => {
 		socketPath: config.AGENT_SOCKET,
 		loadError: null as string | null,
 		services: null as Awaited<ReturnType<typeof listServices>> | null,
-		sort: 'cpu' as 'cpu' | 'mem',
+		sort: 'cpu' as ProcessSort,
+		order: 'desc' as SortOrder,
 		processes: null as Awaited<ReturnType<typeof listProcesses>> | null,
 		filter: { lines: JOURNAL_LINE_OPTIONS[0], boot: false } as JournalFilter,
 		journal: null as Awaited<ReturnType<typeof queryJournal>> | null,
@@ -61,8 +70,19 @@ export const load: PageServerLoad = async ({ url }) => {
 	try {
 		if (tab === 'services') base.services = await listServices();
 		else if (tab === 'processes') {
-			base.sort = url.searchParams.get('sort') === 'mem' ? 'mem' : 'cpu';
-			base.processes = await listProcesses(base.sort, PROCESS_LIMIT);
+			const sortParam = url.searchParams.get('sort') as ProcessSort | null;
+			base.sort = sortParam && PROCESS_SORTS.includes(sortParam) ? sortParam : 'cpu';
+			base.order =
+				url.searchParams.get('order') === 'asc'
+					? 'asc'
+					: url.searchParams.get('order') === 'desc'
+						? 'desc'
+						: defaultOrder(base.sort);
+			base.processes = sortProcesses(
+				await listProcesses(agentSortFor(base.sort), PROCESS_LIMIT),
+				base.sort,
+				base.order
+			);
 		} else if (tab === 'journal') {
 			const f = filterSchema.parse(
 				Object.fromEntries([...url.searchParams].filter(([, v]) => v !== ''))

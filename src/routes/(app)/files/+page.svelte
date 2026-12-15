@@ -5,8 +5,6 @@
 	import { onMount } from 'svelte';
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
 	import ArchiveRestoreIcon from '@lucide/svelte/icons/archive-restore';
-	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
-	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
@@ -29,6 +27,7 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
+	import SortHead from '#lib/components/app/SortHead.svelte';
 	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
@@ -103,8 +102,6 @@
 			order: q.sort === key && q.order === 'asc' ? 'desc' : 'asc',
 			page: 1
 		});
-	const ariaSort = (key: SortKey) =>
-		q.sort !== key ? 'none' : q.order === 'asc' ? 'ascending' : 'descending';
 
 	function startJob(kind: 'extract' | 'compress', id: string): void {
 		jobKind = kind;
@@ -223,22 +220,13 @@
 									/>
 								</Table.Head>
 								{#each columns as col (col.key)}
-									<Table.Head
-										aria-sort={ariaSort(col.key)}
+									<SortHead
+										label={col.label()}
+										active={q.sort === col.key}
+										order={q.order}
+										href={resolve(localizeHref(sortPath(col.key)) as ResolvablePath)}
 										class={col.key === 'mtime' ? 'hidden sm:table-cell' : ''}
-									>
-										<a
-											class="tap inline-flex items-center gap-1 whitespace-nowrap hover:underline"
-											href={resolve(localizeHref(sortPath(col.key)) as ResolvablePath)}
-										>
-											{col.label()}
-											{#if q.sort === col.key}
-												{#if q.order === 'asc'}<ArrowUpIcon class="size-3.5" />{:else}<ArrowDownIcon
-														class="size-3.5"
-													/>{/if}
-											{/if}
-										</a>
-									</Table.Head>
+									/>
 								{/each}
 								<Table.Head class="hidden lg:table-cell">{m.files_col_owner()}</Table.Head>
 								<Table.Head class="hidden lg:table-cell">{m.files_col_mode()}</Table.Head>

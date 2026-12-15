@@ -76,7 +76,7 @@ const initialProcesses = (): FakeProcess[] => {
 	});
 	return [
 		mk(1201, 'atc', 12.5, 2.1, 180, 'node', 'node build/index.js'),
-		mk(1310, 'root', 3.2, 0.6, 52, 'atc-agent', 'node /opt/atc/agent/index.js'),
+		mk(1310, 'root', 3.2, 0.6, 52, 'atc-agent-worker', 'node /opt/atc/agent/index.js'),
 		mk(980, 'caddy', 1.4, 1.1, 96, 'caddy', 'caddy run --config /etc/caddy/Caddyfile'),
 		mk(2450, 'www', 22.8, 14.5, 1240, 'node', 'node /srv/apps/shop/server.js'),
 		mk(2488, 'www', 0.8, 9.2, 790, 'postgres', 'postgres: shop shop idle'),
