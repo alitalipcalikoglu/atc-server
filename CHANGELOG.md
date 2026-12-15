@@ -7,6 +7,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Eklenenler
 - Docker › Ayarlar › Temizle: "Kullanılmayan imajlar" seçeneği hiçbir kapsayıcının kullanmadığı imajları (etiketliler dahil) siler; onay metni sayıyı ve açılacak yeri söyler.
 - Sunucu › Ayarlar: zaman dilimi seçicisi aranabilir oldu.
+- Ayarlar › Görünüm › Tarih ve saat: paneldeki her tarih için zaman dilimi, tarih sırası ve 12/24 saat biçimi seçilir (panel geneli; varsayılan UTC, yıl-ay-gün, 24 saat).
+- Ayarlar › Güncellemeler: "Güncel" rozeti kart başlığının yanında.
 
 ### Düzeltmeler
 - "Etiketsiz imajlar" temizliği gerçekten yalnızca etiketsiz imajları siliyor; önceden kullanılmayan etiketli imajları da kaldırıyordu.

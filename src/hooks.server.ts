@@ -14,6 +14,7 @@ import { ensureSetupToken } from '#lib/server/auth/setup.js';
 import { isSetupDone } from '#lib/server/auth/users.js';
 import { config } from '#lib/server/config.js';
 import { migrateOnBoot } from '#lib/server/db/index.js';
+import { applyDateTimePrefs } from '#lib/server/datetime-prefs.js';
 import { isGuestOnlyPath, isPublicPath, normalizePath } from '#lib/server/security/routes.js';
 import { cspFor, mergeKitScriptSrc } from '#lib/server/security/csp.js';
 import { parseTheme, THEME_COOKIE } from '#lib/server/theme.js';
@@ -25,6 +26,7 @@ import { startUpdateChecks } from '#lib/server/updates.js';
 
 if (!building) {
 	migrateOnBoot();
+	applyDateTimePrefs();
 	pruneLoginAttempts();
 	ensureSetupToken();
 	startSampler();

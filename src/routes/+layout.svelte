@@ -2,9 +2,16 @@
 	import './layout.css';
 	import AppHead from '#lib/components/app/AppHead.svelte';
 	import { DEFAULT_APP_NAME } from '#lib/brand.js';
+	import { setDateTimePrefs } from '#lib/datetime-prefs.svelte.js';
 	import type { LayoutProps } from './$types';
 
-	let { children }: LayoutProps = $props();
+	let { data, children }: LayoutProps = $props();
+
+	// Every formatter reads this preference; set it before the first render and follow later loads.
+	// The initial value is wanted here; the effect below follows later loads.
+	// svelte-ignore state_referenced_locally
+	setDateTimePrefs(data.dateTimePrefs);
+	$effect.pre(() => setDateTimePrefs(data.dateTimePrefs));
 
 	// Marks the document once the client has taken over; tests wait for it before typing, because a
 	// value typed before hydration is overwritten when the component mounts.

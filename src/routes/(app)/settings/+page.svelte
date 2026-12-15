@@ -12,6 +12,8 @@
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import TabList from '#lib/components/app/TabList.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
+	import ComboboxField from '#lib/components/app/ComboboxField.svelte';
+	import SelectField from '#lib/components/app/SelectField.svelte';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
@@ -23,6 +25,7 @@
 	import TextField from '#lib/components/app/TextField.svelte';
 	import ThemeToggle from '#lib/components/app/ThemeToggle.svelte';
 	import UpdatesTab from './UpdatesTab.svelte';
+	import { CLOCKS, DATE_STYLES, formatInstant, SAMPLE_INSTANT } from '#lib/datetime.js';
 	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
@@ -56,6 +59,42 @@
 	const nameValue = $derived(nameForm?.values?.appName ?? data.appName);
 	const nameError = $derived(nameForm?.fieldErrors?.appName);
 	const formError = $derived(nameForm?.fieldErrors?._form);
+
+	// date/time display: the form keeps typed values on an error, otherwise shows the saved ones
+	let savingDateTime = $state(false);
+	const dtForm = $derived(form?.kind === 'datetime' ? form : undefined);
+	const zoneValue = $derived(dtForm?.values?.zone ?? data.dateTime.zone);
+	const styleValue = $derived(
+		DATE_STYLES.find((s) => s === dtForm?.values?.dateStyle) ?? data.dateTime.dateStyle
+	);
+	const clockValue = $derived(
+		CLOCKS.find((c) => c === dtForm?.values?.clock) ?? data.dateTime.clock
+	);
+	const zoneOpts = $derived(data.zones.map((z) => ({ value: z, label: z })));
+	const styleLabels = {
+		ymd: m.settings_datetime_style_ymd,
+		dmy: m.settings_datetime_style_dmy,
+		dmy_slash: m.settings_datetime_style_dmy_slash,
+		mdy: m.settings_datetime_style_mdy
+	} as const;
+	const styleOpts = DATE_STYLES.map((s) => ({
+		value: s,
+		label: styleLabels[s]({
+			example: formatInstant(SAMPLE_INSTANT, { zone: 'UTC', dateStyle: s, clock: '24' }).split(
+				' '
+			)[0]
+		})
+	}));
+	const clockOpts = CLOCKS.map((c) => ({
+		value: c,
+		label: (c === '24' ? m.settings_datetime_clock_24 : m.settings_datetime_clock_12)({
+			example: formatInstant(
+				SAMPLE_INSTANT,
+				{ zone: 'UTC', dateStyle: 'ymd', clock: c },
+				{ timeOnly: true }
+			)
+		})
+	}));
 
 	function selectTab(value: string): void {
 		const params = new SvelteURLSearchParams(page.url.search);
@@ -367,20 +406,80 @@
 	</Tabs.Content>
 
 	<Tabs.Content value="appearance">
-		<Card.Root>
-			<Card.Header>
-				<Card.Title><h2>{m.settings_appearance_title()}</h2></Card.Title>
-				<Card.Description>{m.settings_appearance_description()}</Card.Description>
-			</Card.Header>
-			<Card.Content class="divide-y">
-				<SettingRow label={m.theme_label()} description={m.settings_theme_description()}>
-					{#snippet control()}<ThemeToggle />{/snippet}
-				</SettingRow>
-				<SettingRow label={m.locale_label()} description={m.settings_locale_description()}>
-					{#snippet control()}<LocaleSwitch />{/snippet}
-				</SettingRow>
-			</Card.Content>
-		</Card.Root>
+		<CardGrid>
+			<Card.Root>
+				<Card.Header>
+					<Card.Title><h2>{m.settings_appearance_title()}</h2></Card.Title>
+					<Card.Description>{m.settings_appearance_description()}</Card.Description>
+				</Card.Header>
+				<Card.Content class="divide-y">
+					<SettingRow label={m.theme_label()} description={m.settings_theme_description()}>
+						{#snippet control()}<ThemeToggle />{/snippet}
+					</SettingRow>
+					<SettingRow label={m.locale_label()} description={m.settings_locale_description()}>
+						{#snippet control()}<LocaleSwitch />{/snippet}
+					</SettingRow>
+				</Card.Content>
+			</Card.Root>
+			<Card.Root>
+				<Card.Header>
+					<Card.Title><h2>{m.settings_datetime_title()}</h2></Card.Title>
+					<Card.Description>{m.settings_datetime_description()}</Card.Description>
+				</Card.Header>
+				<Card.Content>
+					<form
+						method="POST"
+						action="?tab=appearance&/saveDateTime"
+						class="flex flex-col gap-4"
+						use:enhance={() => {
+							savingDateTime = true;
+							return async ({ update }) => {
+								await update({ reset: false });
+								savingDateTime = false;
+							};
+						}}
+					>
+						<FormError message={dtForm?.fieldErrors?._form} />
+						{#if dtForm?.saved}
+							<Alert.Root role="status">
+								<CircleCheckIcon />
+								<Alert.Title>{m.settings_datetime_saved()}</Alert.Title>
+							</Alert.Root>
+						{/if}
+						<ComboboxField
+							id="dt-zone"
+							name="zone"
+							label={m.settings_datetime_zone()}
+							help={m.settings_datetime_zone_help()}
+							options={zoneOpts}
+							placeholder={m.server_settings_timezone_search()}
+							emptyText={m.server_settings_timezone_empty()}
+							value={zoneValue}
+							error={dtForm?.fieldErrors?.zone}
+						/>
+						<SelectField
+							id="dt-style"
+							name="dateStyle"
+							label={m.settings_datetime_style()}
+							options={styleOpts}
+							value={styleValue}
+						/>
+						<SelectField
+							id="dt-clock"
+							name="clock"
+							label={m.settings_datetime_clock()}
+							options={clockOpts}
+							value={clockValue}
+						/>
+						<div>
+							<LoadingButton type="submit" loading={savingDateTime}>
+								{savingDateTime ? m.action_saving() : m.action_save()}
+							</LoadingButton>
+						</div>
+					</form>
+				</Card.Content>
+			</Card.Root>
+		</CardGrid>
 	</Tabs.Content>
 
 	<Tabs.Content value="updates" class="flex flex-col gap-section">

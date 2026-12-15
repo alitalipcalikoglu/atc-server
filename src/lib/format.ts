@@ -1,3 +1,6 @@
+import { dateTimePrefs } from './datetime-prefs.svelte.js';
+import { formatInstant } from './datetime.js';
+
 import * as m from '#lib/paraglide/messages.js';
 
 export function formatDuration(seconds: number): string {
@@ -20,44 +23,21 @@ export function formatBytes(bytes: number): string {
 	return `${value >= 10 || i === 0 ? Math.round(value) : value.toFixed(1)} ${units[i]}`;
 }
 
-/** Date and time in UTC so server-rendered and client-rendered text agree (no hydration drift). */
+/** Date and time in the panel's preferred zone and style (settings › appearance), e.g.
+ *  "2026-12-15 14:29 UTC". Server and client share the preference, so hydration never drifts. */
 export function formatDateTime(iso: string): string {
-	const d = new Date(iso);
-	const pad = (n: number) => String(n).padStart(2, '0');
-	return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
+	return formatInstant(iso, dateTimePrefs(), { zoneName: true });
 }
 
-/** Wall-clock time in an IANA zone with its short offset name, e.g. "2026-12-15 14:29:05 GMT+3";
- *  an unknown zone falls back to UTC. */
+/** The wall-clock time of a given zone (the server's own clock), with seconds and the zone name;
+ *  the date order and 12/24-hour clock still follow the preference. */
 export function formatZonedDateTime(iso: string, zone: string): string {
-	const d = new Date(iso);
-	let timeZone = zone;
-	try {
-		new Intl.DateTimeFormat('en-GB', { timeZone });
-	} catch {
-		timeZone = 'UTC';
-	}
-	const parts = new Intl.DateTimeFormat('en-GB', {
-		timeZone,
-		year: 'numeric',
-		month: '2-digit',
-		day: '2-digit',
-		hour: '2-digit',
-		minute: '2-digit',
-		second: '2-digit',
-		hourCycle: 'h23',
-		timeZoneName: 'short'
-	}).formatToParts(d);
-	const get = (type: Intl.DateTimeFormatPartTypes) =>
-		(parts.find((x) => x.type === type)?.value ?? '').padStart(2, '0');
-	return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}:${get('second')} ${get('timeZoneName')}`;
+	return formatInstant(iso, { ...dateTimePrefs(), zone }, { seconds: true, zoneName: true });
 }
 
 /** Like formatDateTime with seconds, for timestamps that change within a minute (last check). */
 export function formatDateTimeSeconds(iso: string): string {
-	const d = new Date(iso);
-	const pad = (n: number) => String(n).padStart(2, '0');
-	return `${formatDateTime(iso).slice(0, -4)}:${pad(d.getUTCSeconds())} UTC`;
+	return formatInstant(iso, dateTimePrefs(), { seconds: true, zoneName: true });
 }
 
 /** Transfer rate from bytes per second, e.g. "1.5 MB/s". */
@@ -70,9 +50,7 @@ export function formatPercent(value: number): string {
 	return `${Math.abs(value) < 10 ? (Math.round(value * 10) / 10).toFixed(1) : Math.round(value)}%`;
 }
 
-/** Time of day in UTC, "14:03:09". */
+/** Time of day with seconds in the preferred zone, "14:03:09" (or "2:03:09 PM"). */
 export function formatTime(iso: string): string {
-	const d = new Date(iso);
-	const pad = (n: number) => String(n).padStart(2, '0');
-	return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
+	return formatInstant(iso, dateTimePrefs(), { seconds: true, timeOnly: true });
 }

@@ -10,9 +10,11 @@ import {
 } from '#lib/server/auth/sessions.js';
 import { getUserById, recoveryHashes, USERNAME_RE } from '#lib/server/auth/users.js';
 import { audit } from '#lib/server/audit.js';
+import { applyDateTimePrefs, loadDateTimePrefs } from '#lib/server/datetime-prefs.js';
+import { CLOCKS, DATE_STYLES, validZone, zoneOptions } from '#lib/datetime.js';
 import { getDb } from '#lib/server/db/index.js';
 import { user } from '#lib/server/db/schema.js';
-import { parseForm } from '#lib/server/forms.js';
+import { parseForm, type FieldErrors } from '#lib/server/forms.js';
 import { checkPasswordPolicy, hashPassword, verifyHash } from '#lib/server/security/password.js';
 import { secondFactorBySession } from '#lib/server/security/ratelimit.js';
 import { generateRecoveryCodes, hashRecoveryCodes } from '#lib/server/security/recovery.js';
@@ -44,6 +46,8 @@ export const load: PageServerLoad = async (event) => {
 		account: { username: current.username },
 		security: { totpEnabled: row.totpEnabled, recoveryRemaining: recoveryHashes(row).length },
 		currentSessionId: locals.session!.id,
+		dateTime: loadDateTimePrefs(),
+		zones: event.url.searchParams.get('tab') === 'appearance' ? zoneOptions() : [],
 		sessions: listSessions(current.id).map((s) => ({
 			id: s.id,
 			createdAt: s.createdAt,
@@ -118,6 +122,34 @@ export const actions: Actions = {
 			saved: true as const,
 			values: { appName: parsed.data.appName }
 		};
+	},
+
+	saveDateTime: async ({ request, getClientAddress, locals }) => {
+		const schema = z
+			.object({
+				zone: z.string().trim().min(1).max(64),
+				dateStyle: z.enum(DATE_STYLES),
+				clock: z.enum(CLOCKS)
+			})
+			.strict();
+		const parsed = await parseForm(request, schema);
+		if (!parsed.data) {
+			return { kind: 'datetime' as const, fieldErrors: parsed.fieldErrors, values: parsed.values };
+		}
+		if (!validZone(parsed.data.zone)) {
+			const fieldErrors: FieldErrors = { zone: m.settings_datetime_zone_invalid() };
+			return { kind: 'datetime' as const, fieldErrors, values: parsed.values };
+		}
+		setSetting('datetime_display', parsed.data);
+		applyDateTimePrefs();
+		audit(
+			locals.user!.username,
+			'settings.datetime.update',
+			'datetime_display',
+			parsed.data,
+			getClientAddress()
+		);
+		return { kind: 'datetime' as const, saved: true as const, values: parsed.data };
 	},
 
 	changeUsername: async ({ request, getClientAddress, locals }) => {

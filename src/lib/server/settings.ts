@@ -2,10 +2,17 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb, type Db } from './db/index.js';
 import { setting } from './db/schema.js';
+import { CLOCKS, DATE_STYLES } from '#lib/datetime.js';
 
 /** One zod schema per setting key. Unknown keys are rejected at compile time. */
 export const settingSchemas = {
 	app_name: z.string().trim().min(1).max(40),
+	/** How every date in the panel is shown: zone, date order and clock. */
+	datetime_display: z.object({
+		zone: z.string().trim().min(1).max(64).default('UTC'),
+		dateStyle: z.enum(DATE_STYLES).default('ymd'),
+		clock: z.enum(CLOCKS).default('24')
+	}),
 	/** Encrypted JSON of the restic repository spec (see `backups.ts`). */
 	backup_repo_enc: z.string().min(1),
 	backup_plan: z.object({
