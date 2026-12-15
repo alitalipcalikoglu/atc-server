@@ -1,8 +1,10 @@
 import type {
 	BackupIssue,
 	BackupTab,
+	CheckPresetId,
 	CronPresetId,
 	RepoKind,
+	RetentionPresetId,
 	RunStatus,
 	SnapshotFilter
 } from '#lib/backups.js';
@@ -44,6 +46,30 @@ export const presetOptions = (): { value: CronPresetId; label: string }[] =>
 	(Object.keys(presetLabels) as CronPresetId[]).map((value) => ({
 		value,
 		label: presetLabels[value]()
+	}));
+
+const checkPresetLabels: Record<CheckPresetId, () => string> = {
+	off: m.backup_check_off,
+	weekly: m.backup_check_weekly,
+	monthly: m.backup_check_monthly,
+	custom: m.backup_preset_custom
+};
+export const checkPresetOptions = (): { value: CheckPresetId; label: string }[] =>
+	(Object.keys(checkPresetLabels) as CheckPresetId[]).map((value) => ({
+		value,
+		label: checkPresetLabels[value]()
+	}));
+
+const retentionPresetLabels: Record<RetentionPresetId, () => string> = {
+	balanced: m.backup_retention_balanced,
+	short: m.backup_retention_short,
+	long: m.backup_retention_long,
+	custom: m.backup_preset_custom
+};
+export const retentionPresetOptions = (): { value: RetentionPresetId; label: string }[] =>
+	(Object.keys(retentionPresetLabels) as RetentionPresetId[]).map((value) => ({
+		value,
+		label: retentionPresetLabels[value]()
 	}));
 
 export const statusLabels: Record<RunStatus, () => string> = {

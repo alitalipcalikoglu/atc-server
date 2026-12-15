@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
 	backupIssues,
+	checkPresetCron,
+	checkPresetFor,
+	retentionPresetFor,
+	retentionPresetPolicy,
 	generatePassword,
 	parseLines,
 	presetCron,
@@ -27,6 +31,18 @@ describe('backup helpers', () => {
 		expect(presetFor('30 3 * * *')).toBe('custom');
 		expect(presetCron('weekly')).toBe('0 4 * * 0');
 		expect(presetCron('custom')).toBeUndefined();
+		// the check schedule: "off" is the empty cron
+		expect(checkPresetFor('')).toBe('off');
+		expect(checkPresetFor('0 5 * * 0')).toBe('weekly');
+		expect(checkPresetFor('15 5 * * 0')).toBe('custom');
+		expect(checkPresetCron('off')).toBe('');
+		expect(checkPresetCron('monthly')).toBe('0 5 1 * *');
+		// retention presets round-trip and anything else is custom
+		const long = retentionPresetPolicy('long');
+		expect(long).toMatchObject({ keepDaily: 7, keepWeekly: 4, keepMonthly: 12, keepYearly: 3 });
+		expect(retentionPresetFor(long!)).toBe('long');
+		expect(retentionPresetFor({ ...long!, keepYearly: 0 })).toBe('custom');
+		expect(retentionPresetPolicy('custom')).toBeUndefined();
 	});
 
 	it('summarises the retention policy, skipping zero values', () => {

@@ -66,10 +66,12 @@
 	}
 </script>
 
+<!-- hidden carrier form: an empty block element would still claim a gap slot in the page's flex column -->
 <form
 	bind:this={form}
 	method="POST"
 	action="?/action"
+	class="hidden"
 	use:enhance={() => {
 		busy = true;
 		error = null;

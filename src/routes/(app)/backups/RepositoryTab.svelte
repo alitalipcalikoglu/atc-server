@@ -50,7 +50,10 @@
 					items={[
 						{ label: m.backup_repo_kind(), value: repoKindLabels[data.repo.kind]() },
 						{ label: m.backup_repo_target(), value: data.repo.target, mono: true },
-						{ label: m.backup_repo_password(), value: m.backup_secret_set() },
+						{
+							label: m.backup_repo_password(),
+							value: data.repo.passwordless ? m.backup_secret_none() : m.backup_secret_set()
+						},
 						...(data.repo.kind === 'local'
 							? []
 							: [{ label: m.backup_repo_credentials(), value: m.backup_secret_set() }])

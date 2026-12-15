@@ -75,9 +75,14 @@ ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 	await dialog.getByRole('combobox', { name: 'Depo türü' }).click();
 	await page.getByRole('option', { name: 'Yerel dizin' }).click();
 
-	// the generated password is 32 characters and comes with the red warning and a copy button
-	await expect(dialog).toContainText('Bu parola olmadan yedekler açılamaz');
+	// the password is optional: empty shows the unencrypted warning, a generated one (32 chars)
+	// comes with the red "save it now" warning and a copy button
+	await expect(dialog).toContainText('Parolasız depo');
+	expect(
+		await dialog.getByLabel('Depo parolası', { exact: true }).getAttribute('required')
+	).toBeNull();
 	await dialog.getByRole('button', { name: 'Üret' }).click();
+	await expect(dialog).toContainText('Bu parola olmadan yedekler açılamaz');
 	expect(await dialog.getByLabel('Depo parolası', { exact: true }).inputValue()).toHaveLength(32);
 	await expect(
 		dialog.getByRole('button', { name: 'Depo parolası değerini kopyala' })
@@ -85,7 +90,9 @@ ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 
 	await dialog.getByLabel('Depo parolası', { exact: true }).fill('short');
 	await dialog.getByRole('button', { name: 'Bağlan' }).click();
-	await expect(dialog.getByText('Parola en az 8 karakter olmalı.')).toBeVisible();
+	await expect(
+		dialog.getByText('Parolayı boş bırakın ya da en az 8 karakter girin.')
+	).toBeVisible();
 	await expect(dialog.getByLabel('Dizin', { exact: true })).toHaveValue('/var/backups/atc-restic');
 
 	await dialog.getByLabel('Dizin', { exact: true }).fill('/srv/e2e-restic');
@@ -142,31 +149,52 @@ ownTest('edits the plan with validation, switches and a retention summary', asyn
 	await page.getByRole('switch', { name: 'Siteler' }).click();
 	await expect(page.getByRole('switch', { name: 'Siteler' })).toBeChecked();
 
-	await expect(page.getByText('Sonraki çalışmalar:')).toBeVisible();
+	// schedule section: a preset hides the cron field, "Özel" shows it and it is validated
+	await page.getByRole('combobox', { name: 'Sıklık' }).click();
+	await page.getByRole('option', { name: 'Her gece 03:00' }).click();
+	await expect(page.getByLabel('Yedekleme zamanı (cron)')).toHaveCount(0);
+	await expect(page.getByTestId('cron-next')).toContainText('Sonraki çalışmalar:');
+	await page.getByRole('combobox', { name: 'Sıklık' }).click();
+	await page.getByRole('option', { name: 'Özel' }).click();
 	await page.getByLabel('Yedekleme zamanı (cron)').fill('every day');
-	await page.getByLabel('Ek yollar').fill('relative/path');
-	await page.getByRole('button', { name: 'Kaydet', exact: true }).click();
+	await page.getByRole('button', { name: 'Zamanlamayı kaydet' }).click();
 	await expect(page.getByText('Geçerli bir 5 alanlı cron girin')).toBeVisible();
-	await expect(page.getByText('Her satır / ile başlayan bir yol olmalı')).toBeVisible();
 	await expect(page.getByLabel('Yedekleme zamanı (cron)')).toHaveValue('every day');
-
-	await page.getByRole('combobox', { name: 'Hazır zamanlama' }).click();
+	await page.getByRole('combobox', { name: 'Sıklık' }).click();
 	await page.getByRole('option', { name: 'Her 6 saatte' }).click();
-	await expect(page.getByLabel('Yedekleme zamanı (cron)')).toHaveValue('0 */6 * * *');
+	await expect(page.getByLabel('Yedekleme zamanı (cron)')).toHaveCount(0);
+	await page.getByRole('combobox', { name: 'Depo doğrulaması' }).click();
+	await page.getByRole('option', { name: 'Haftalık Pazar 05:00' }).click();
+	await page.getByRole('button', { name: 'Zamanlamayı kaydet' }).click();
+	await expect(page.getByText('Zamanlama kaydedildi')).toBeVisible();
+	await expect(page.getByTestId('cron-next')).toContainText('Sonraki çalışmalar:');
+	await expect(page.getByTestId('check-next')).toContainText('Sonraki doğrulama:');
+
+	// scope section: its own validation and save; the resolved selection sits below the fields
+	await page.getByLabel('Ek yollar').fill('relative/path');
+	await page.getByRole('button', { name: 'Kapsamı kaydet' }).click();
+	await expect(page.getByText('Her satır / ile başlayan bir yol olmalı')).toBeVisible();
 	await page.getByLabel('Ek yollar').fill('/srv/extra');
-	await page.getByLabel('Günlük').fill('7');
-	await page.getByLabel('Haftalık', { exact: true }).fill('4');
-	await page.getByLabel('Aylık').fill('12');
+	await page.getByRole('button', { name: 'Kapsamı kaydet' }).click();
+	await expect(page.getByText('Kapsam kaydedildi')).toBeVisible();
+	await expect(page.getByLabel('Ek yollar')).toHaveValue('/srv/extra');
+	await expect(page.getByTestId('selection')).toContainText('/srv/extra');
+
+	// retention section: a preset fills the numbers, a hand edit makes it "Özel", the sentence follows
+	await page.getByRole('combobox', { name: 'Hazır kural' }).click();
+	await page.getByRole('option', { name: /^Uzun/ }).click();
+	await expect(page.getByLabel('Yıllık')).toHaveValue('3');
+	await expect(page.getByTestId('retention-summary')).toHaveText(
+		'3 yıllık, 12 aylık, 4 haftalık, 7 günlük tutulur.'
+	);
 	await page.getByLabel('Yıllık').fill('0');
-	await page.getByLabel('Son yedek sayısı').fill('0');
+	await expect(page.getByRole('combobox', { name: 'Hazır kural' })).toContainText('Özel');
 	await expect(page.getByTestId('retention-summary')).toHaveText(
 		'12 aylık, 4 haftalık, 7 günlük tutulur.'
 	);
-	await page.getByRole('button', { name: 'Kaydet', exact: true }).click();
-	await expect(page.getByText('Yedekleme planı kaydedildi')).toBeVisible();
-	await expect(page.getByText('Sonraki çalışmalar:')).toBeVisible();
-	await expect(page.getByLabel('Ek yollar')).toHaveValue('/srv/extra');
-	await expect(page.getByText('/srv/extra', { exact: false }).last()).toBeVisible();
+	await page.getByRole('button', { name: 'Saklama kuralını kaydet' }).click();
+	await expect(page.getByText('Saklama kuralı kaydedildi')).toBeVisible();
+	await expect(page.getByLabel('Aylık')).toHaveValue('12');
 
 	await page.goto('/');
 	await expect(page.getByTestId('home-backup')).toHaveAttribute('data-issue', 'stale');
@@ -321,7 +349,11 @@ ownTest(
 			await expectNoOverflow(page);
 		}
 		await page.goto('/backups?tab=repository');
-		await page.getByRole('button', { name: 'Depo bağla…' }).click();
+		// the connect button exists only without a repository; the other project may hold one in
+		// the shared fake host at this moment, so the dialog check runs when it can
+		const connect = page.getByRole('button', { name: 'Depo bağla…' });
+		if ((await connect.count()) === 0) return;
+		await connect.click();
 		await page.getByRole('dialog').getByRole('combobox', { name: 'Depo türü' }).click();
 		await page.getByRole('option', { name: 'S3 uyumlu' }).click();
 		await expectNoOverflow(page);

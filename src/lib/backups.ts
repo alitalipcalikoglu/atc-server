@@ -27,6 +27,20 @@ export function presetFor(cron: string): CronPresetId {
 export const presetCron = (id: string): string | undefined =>
 	CRON_PRESETS.find((p) => p.id === id)?.cron;
 
+/** Repository check schedule presets; `off` is the empty cron (no automatic check). */
+export const CHECK_PRESETS = [
+	{ id: 'off', cron: '' },
+	{ id: 'weekly', cron: '0 5 * * 0' },
+	{ id: 'monthly', cron: '0 5 1 * *' }
+] as const;
+export type CheckPresetId = (typeof CHECK_PRESETS)[number]['id'] | 'custom';
+export function checkPresetFor(cron: string): CheckPresetId {
+	const norm = cron.trim().replace(/\s+/g, ' ');
+	return CHECK_PRESETS.find((p) => p.cron === norm)?.id ?? 'custom';
+}
+export const checkPresetCron = (id: string): string | undefined =>
+	CHECK_PRESETS.find((p) => p.id === id)?.cron;
+
 export const POLICY_FIELDS = [
 	'keepLast',
 	'keepHourly',
@@ -38,6 +52,36 @@ export const POLICY_FIELDS = [
 export type PolicyField = (typeof POLICY_FIELDS)[number];
 export type PolicyValues = Record<PolicyField, number>;
 export const POLICY_MAX = 999;
+
+const NO_KEEP: PolicyValues = {
+	keepLast: 0,
+	keepHourly: 0,
+	keepDaily: 0,
+	keepWeekly: 0,
+	keepMonthly: 0,
+	keepYearly: 0
+};
+/** Ready-made retention rules; the form shows `custom` for any other combination. */
+export const RETENTION_PRESETS: readonly {
+	id: 'balanced' | 'short' | 'long';
+	policy: PolicyValues;
+}[] = [
+	{ id: 'balanced', policy: { ...NO_KEEP, keepLast: 7, keepWeekly: 4, keepMonthly: 6 } },
+	{ id: 'short', policy: { ...NO_KEEP, keepLast: 3 } },
+	{
+		id: 'long',
+		policy: { ...NO_KEEP, keepDaily: 7, keepWeekly: 4, keepMonthly: 12, keepYearly: 3 }
+	}
+];
+export type RetentionPresetId = (typeof RETENTION_PRESETS)[number]['id'] | 'custom';
+export function retentionPresetFor(policy: PolicyValues): RetentionPresetId {
+	return (
+		RETENTION_PRESETS.find((p) => POLICY_FIELDS.every((f) => p.policy[f] === policy[f]))?.id ??
+		'custom'
+	);
+}
+export const retentionPresetPolicy = (id: string): PolicyValues | undefined =>
+	RETENTION_PRESETS.find((p) => p.id === id)?.policy;
 
 const keepLabels: Record<PolicyField, (p: { count: number }) => string> = {
 	keepLast: m.backup_keep_last,

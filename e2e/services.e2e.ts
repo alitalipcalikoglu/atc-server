@@ -235,3 +235,11 @@ test('stream endpoints validate their input', async ({ request }) => {
 	expect((await request.get('/api/journal/stream?unit=bad%20unit')).status()).toBe(400);
 	expect((await request.get('/api/jobs/not-a-job/stream')).status()).toBe(400);
 });
+
+test('the hidden action form of the services list takes no space', async ({ page }) => {
+	await page.goto('/services');
+	const form = page.locator('form[action="?/action"]');
+	await expect(form).toHaveCount(1);
+	await expect(form).toBeHidden();
+	expect(await form.evaluate((el) => getComputedStyle(el).display)).toBe('none');
+});

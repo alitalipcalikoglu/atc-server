@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { assetFor, exitMeaning, findSum, forgetArgs, repoEnv, toSnapshot } from './restic.ts';
+import {
+	assetFor,
+	exitMeaning,
+	findSum,
+	forgetArgs,
+	passwordArgs,
+	repoEnv,
+	toSnapshot
+} from './restic.ts';
 
 describe('restic helpers', () => {
 	it('builds repository strings and env per backend', () => {
@@ -94,5 +102,12 @@ describe('restic helpers', () => {
 				'restic_0.20.0_linux_arm64.bz2'
 			)
 		).toBe('deadbeef'.repeat(8));
+	});
+});
+
+describe('passwordArgs', () => {
+	it('asks restic for an unencrypted repository only when the password is empty', () => {
+		expect(passwordArgs('')).toEqual(['--insecure-no-password']);
+		expect(passwordArgs('pw-12345678')).toEqual([]);
 	});
 });

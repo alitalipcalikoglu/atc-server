@@ -163,12 +163,23 @@ type RunResult = {
 	exitError: { code?: number; message?: string } | null;
 };
 
+/** An empty password means an unencrypted repository: restic (≥ 0.17) opens it only with this flag. */
+export const passwordArgs = (password: string): string[] =>
+	password === '' ? ['--insecure-no-password'] : [];
+
+/** A set password goes to a root-only file in the run dir; the child reads it through the env. */
+async function passwordEnv(dir: string, password: string): Promise<Record<string, string>> {
+	if (password === '') return {};
+	const pwFile = `${dir}/password`;
+	await writeFile(pwFile, password, { mode: 0o600 });
+	return { RESTIC_PASSWORD_FILE: pwFile };
+}
+
 async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
 	const { repository, env, args: repoArgs } = repoEnv(o.repo);
 	const dir = `${RESTIC_RUN}/restic-${randomBytes(6).toString('hex')}`;
 	await mkdir(dir, { recursive: true, mode: 0o700 });
-	const pwFile = `${dir}/password`;
-	await writeFile(pwFile, o.repo.password, { mode: 0o600 });
+	const pwEnv = await passwordEnv(dir, o.repo.password);
 	await mkdir(RESTIC_CACHE, { recursive: true, mode: 0o700 });
 	if (o.envFile) {
 		const envPath = `${dir}/env`;
@@ -183,21 +194,25 @@ async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
 	}
 	try {
 		return await new Promise<RunResult>((resolve, reject) => {
-			const child = spawn(RESTIC_BIN, ['--json', '--retry-lock', '5m', ...repoArgs, ...args], {
-				env: {
-					PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
-					HOME: '/root',
-					LANG: 'C.UTF-8',
-					RESTIC_REPOSITORY: repository,
-					RESTIC_PASSWORD_FILE: pwFile,
-					RESTIC_CACHE_DIR: RESTIC_CACHE,
-					RESTIC_PROGRESS_FPS: '1',
-					TMPDIR: '/var/tmp',
-					...env
-				},
-				stdio: ['ignore', 'pipe', 'pipe'],
-				detached: true
-			});
+			const child = spawn(
+				RESTIC_BIN,
+				['--json', '--retry-lock', '5m', ...repoArgs, ...passwordArgs(o.repo.password), ...args],
+				{
+					env: {
+						PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+						HOME: '/root',
+						LANG: 'C.UTF-8',
+						RESTIC_REPOSITORY: repository,
+						...pwEnv,
+						RESTIC_CACHE_DIR: RESTIC_CACHE,
+						RESTIC_PROGRESS_FPS: '1',
+						TMPDIR: '/var/tmp',
+						...env
+					},
+					stdio: ['ignore', 'pipe', 'pipe'],
+					detached: true
+				}
+			);
 			let stdout = '';
 			let stderr = '';
 			let exitError: RunResult['exitError'] = null;
@@ -551,16 +566,25 @@ defineOp('restic.dump', async ({ repo, snapshot, path, outFile }) => {
 	const { repository, env, args: repoArgs } = repoEnv(repo);
 	const dir = `${RESTIC_RUN}/restic-${randomBytes(6).toString('hex')}`;
 	await mkdir(dir, { recursive: true, mode: 0o700 });
-	await writeFile(`${dir}/password`, repo.password, { mode: 0o600 });
+	const pwEnv = await passwordEnv(dir, repo.password);
 	try {
 		await exec(
 			'sh',
-			['-c', 'exec "$0" "$@" > "$OUT"', RESTIC_BIN, ...repoArgs, 'dump', snapshot, path],
+			[
+				'-c',
+				'exec "$0" "$@" > "$OUT"',
+				RESTIC_BIN,
+				...repoArgs,
+				...passwordArgs(repo.password),
+				'dump',
+				snapshot,
+				path
+			],
 			{
 				timeoutMs: 6 * 3_600_000,
 				env: {
 					RESTIC_REPOSITORY: repository,
-					RESTIC_PASSWORD_FILE: `${dir}/password`,
+					...pwEnv,
 					RESTIC_CACHE_DIR: RESTIC_CACHE,
 					OUT: outFile,
 					...env

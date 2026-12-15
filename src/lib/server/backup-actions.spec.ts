@@ -154,6 +154,25 @@ describe('backup actions', () => {
 		expect(plan.policy.keepYearly).toBe(3);
 	});
 
+	it('saves one section and keeps the others', async () => {
+		expect(await planAction(event(planFields))).toMatchObject({ ok: true });
+		expect(await planAction(event({ keepLast: '5', keepYearly: '0' }))).toMatchObject({ ok: true });
+		const plan = getPlan(state.db!);
+		expect(plan.policy.keepLast).toBe(5);
+		expect(plan.policy.keepYearly).toBe(0);
+		expect(plan.extraPaths).toEqual(['/srv/extra']);
+		expect(plan.cron).toBe(planFields.cron);
+		expect(await planAction(event({ cron: 'nope' }))).toMatchObject({ ok: false });
+	});
+
+	it('accepts an empty repository password (unencrypted repository)', async () => {
+		expect(await connectAction(event(local('')))).toMatchObject({ ok: true });
+		expect(getRepo(state.db!)?.password).toBe('');
+		expect((await connectAction(event(local('short')))) as { ok: boolean }).toMatchObject({
+			ok: false
+		});
+	});
+
 	it('flips plan flags and needs a repository to enable the schedule', async () => {
 		expect(await planFlagAction(event({ flag: 'enabled', value: 'true' }))).toMatchObject({
 			ok: false

@@ -9,6 +9,7 @@
 	import CopyButton from '#lib/components/app/CopyButton.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
+	import WarnAlert from '#lib/components/app/WarnAlert.svelte';
 	import LogView from '#lib/components/app/LogView.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -286,7 +287,6 @@
 				autocomplete="off"
 				error={errors.password}
 				bind:value={password}
-				required
 			/>
 			<div class="flex flex-wrap items-center gap-2">
 				<Button
@@ -301,7 +301,11 @@
 					<CopyButton value={password} label={m.backup_field_password()} />
 				{/if}
 			</div>
-			<FormError title={m.backup_password_warn_title()} message={m.backup_password_warn()} />
+			{#if password}
+				<FormError title={m.backup_password_warn_title()} message={m.backup_password_warn()} />
+			{:else}
+				<WarnAlert title={m.backup_password_none_title()}>{m.backup_password_none()}</WarnAlert>
+			{/if}
 		{/snippet}
 	</FormDialog>
 {:else if active?.kind === 'remove' && data.repo}

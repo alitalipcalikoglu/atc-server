@@ -64,7 +64,7 @@ export type SnapshotView = {
 export type BackupData = {
 	installed: boolean;
 	version: string | null;
-	repo: { kind: RepoKind; target: string } | null;
+	repo: { kind: RepoKind; target: string; passwordless: boolean } | null;
 	plan: PlanView;
 	databases: { id: string; name: string }[];
 	selection: { paths: string[]; exclude: string[] };
@@ -146,7 +146,7 @@ export async function loadBackups(
 	return {
 		installed: status?.installed === true,
 		version: status?.version ?? null,
-		repo: repo && describeRepo(repo),
+		repo: repo && { ...describeRepo(repo), passwordless: repo.password === '' },
 		plan: planView(plan),
 		databases,
 		selection: filesSelection(plan),

@@ -164,19 +164,23 @@ export async function removeAction(event: RequestEvent): Promise<Outcome> {
 	});
 }
 
+// The plan tab saves one section at a time (schedule, scope, retention): every field is optional
+// and a missing one keeps its saved value. The preset selects are posted too but not stored.
 const planForm = z
 	.object({
-		cron: z.string().trim().max(60),
+		cron: z.string().trim().max(60).optional(),
 		cronPreset: z.string().max(20).optional(),
-		checkCron: z.string().trim().max(60),
-		extraPaths: z.string().max(20_000),
-		exclude: z.string().max(40_000),
-		keepLast: policyNumber,
-		keepHourly: policyNumber,
-		keepDaily: policyNumber,
-		keepWeekly: policyNumber,
-		keepMonthly: policyNumber,
-		keepYearly: policyNumber
+		checkCron: z.string().trim().max(60).optional(),
+		checkPreset: z.string().max(20).optional(),
+		extraPaths: z.string().max(20_000).optional(),
+		exclude: z.string().max(40_000).optional(),
+		retentionPreset: z.string().max(20).optional(),
+		keepLast: policyNumber.optional(),
+		keepHourly: policyNumber.optional(),
+		keepDaily: policyNumber.optional(),
+		keepWeekly: policyNumber.optional(),
+		keepMonthly: policyNumber.optional(),
+		keepYearly: policyNumber.optional()
 	})
 	.strict();
 
@@ -192,23 +196,25 @@ export async function planAction(event: RequestEvent): Promise<Outcome> {
 		return invalid('plan', m.backup_error_invalid(), fe);
 	}
 	const d = parsed.data;
+	const current = getPlan();
 	const fe: Record<string, string> = {};
-	if (!isValidCron(d.cron)) fe.cron = m.backup_error_cron();
-	if (d.checkCron !== '' && !isValidCron(d.checkCron)) fe.checkCron = m.backup_error_cron();
-	const extraPaths = parseLines(d.extraPaths);
+	const cron = d.cron ?? current.cron;
+	if (!isValidCron(cron)) fe.cron = m.backup_error_cron();
+	const checkCron = d.checkCron ?? current.checkCron;
+	if (checkCron !== '' && !isValidCron(checkCron)) fe.checkCron = m.backup_error_cron();
+	const extraPaths = d.extraPaths === undefined ? current.extraPaths : parseLines(d.extraPaths);
 	if (extraPaths.length > 50 || extraPaths.some((p) => !/^\/[^\0]*$/.test(p)))
 		fe.extraPaths = m.backup_error_paths();
-	const exclude = parseLines(d.exclude);
+	const exclude = d.exclude === undefined ? current.exclude : parseLines(d.exclude);
 	if (exclude.length > 100 || exclude.some((p) => p.length > 300))
 		fe.exclude = m.backup_error_excludes();
-	const policy = Object.fromEntries(POLICY_FIELDS.map((f) => [f, d[f]])) as Record<
-		(typeof POLICY_FIELDS)[number],
-		number
-	>;
+	const policy = Object.fromEntries(
+		POLICY_FIELDS.map((f) => [f, d[f] ?? current.policy[f]])
+	) as Record<(typeof POLICY_FIELDS)[number], number>;
 	if (POLICY_FIELDS.every((f) => policy[f] === 0)) fe.keepLast = m.backup_error_policy_empty();
 	if (Object.keys(fe).length > 0) return invalid('plan', m.backup_error_invalid(), fe);
 	return guarded(event, AREA, 'plan.save', 'plan', () => {
-		setPlan({ ...getPlan(), cron: d.cron, checkCron: d.checkCron, extraPaths, exclude, policy });
+		setPlan({ ...current, cron, checkCron, extraPaths, exclude, policy });
 		return {};
 	});
 }

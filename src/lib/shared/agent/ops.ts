@@ -91,8 +91,13 @@ export const sshKey = z.object({
 });
 export type SshKey = z.infer<typeof sshKey>;
 export const resticTag = z.string().regex(/^[a-z0-9][a-z0-9:_.-]{0,60}$/);
+/** Empty = unencrypted repository (restic `--insecure-no-password`); otherwise at least 8 characters. */
+export const repoPassword = z
+	.string()
+	.max(512)
+	.refine((p) => p === '' || p.length >= 8, 'empty or at least 8 characters');
 export const resticRepo = z.discriminatedUnion('kind', [
-	z.object({ kind: z.literal('local'), path: absPath, password: z.string().min(8).max(512) }),
+	z.object({ kind: z.literal('local'), path: absPath, password: repoPassword }),
 	z.object({
 		kind: z.literal('sftp'),
 		user: z.string().regex(/^[a-z_][a-z0-9_.-]{0,31}$/),
@@ -102,7 +107,7 @@ export const resticRepo = z.discriminatedUnion('kind', [
 		/** Private key file on this server (root-only, 0600). */
 		keyFile: absPath,
 		knownHostsFile: absPath.optional(),
-		password: z.string().min(8).max(512)
+		password: repoPassword
 	}),
 	z.object({
 		kind: z.literal('s3'),
@@ -113,7 +118,7 @@ export const resticRepo = z.discriminatedUnion('kind', [
 		region: z.string().max(64).default('us-east-1'),
 		accessKey: z.string().min(1).max(256),
 		secretKey: z.string().min(1).max(512),
-		password: z.string().min(8).max(512)
+		password: repoPassword
 	})
 ]);
 export type ResticRepo = z.infer<typeof resticRepo>;

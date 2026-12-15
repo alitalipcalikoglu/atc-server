@@ -5,10 +5,13 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Değişenler
+- Yedekler › Plan sekmesi üç bölüme ayrıldı (yedekleme zamanı, kapsam, saklama kuralı), her biri kendi düğmesiyle kaydedilir; sıklık ve depo doğrulaması hazır seçeneklerle seçilir, cron yalnızca "Özel"de görünür; saklama için hazır kurallar eklendi.
+- Depo parolası isteğe bağlı oldu: boş bırakılırsa depo şifrelenmez (restic `--insecure-no-password`) ve bu durum depo kartında "Parolasız" olarak görünür.
 - Pencereler (dialog, yan panel, onay) dışına tek tıklama artık kapatmaz; çift tıklama veya Esc kapatır.
 - Doğrulama kodu yalnızca girişte bir kez sorulur; hassas işlemler için 10 dakikalık "yeniden doğrulama" adımı ve uyarı kutusu kaldırıldı.
 
 ### Düzeltmeler
+- Servisler sayfasında işlemleri gönderen gizli form sayfa düzeninde boş bir aralık bırakıyordu; artık yer kaplamaz.
 - Terminal: "Yeni oturum"a art arda basıldığında önceki kabuk bazen ayrılmıyor ve listede "başka yerde açık" kalıyordu; her basış artık önceki oturumu bekleyenlere düşürür.
 - Güvenlik duvarı açılırken SSH'nin yanında panelin 80/443 web portları da otomatik izinli olur; önceki sürümde duvarı açmak tarayıcı erişimini kesiyordu.
 - Satır içi sil/kaldır/sonlandır düğmeleri (güvenlik duvarı kuralları, SSH anahtarları, Docker imaj ve birimleri, Node sürümleri, tarayıcı abonelikleri, oturumlar, terminal listesi) simgeye dönüştü; menüdekiler aynı kaldı.
