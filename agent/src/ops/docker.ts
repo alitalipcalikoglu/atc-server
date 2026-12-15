@@ -798,7 +798,8 @@ defineOp('docker.network.remove', async ({ name }) => {
 defineOp('docker.prune', async ({ what }) => {
 	const paths = {
 		containers: '/containers/prune',
-		images: `/images/prune?${q({ filters: JSON.stringify({ dangling: ['false'] }) })}`,
+		images: `/images/prune?${q({ filters: JSON.stringify({ dangling: ['true'] }) })}`,
+		unusedImages: `/images/prune?${q({ filters: JSON.stringify({ dangling: ['false'] }) })}`,
 		volumes: `/volumes/prune?${q({ filters: JSON.stringify({ all: ['true'] }) })}`,
 		buildCache: '/build/prune',
 		networks: '/networks/prune'

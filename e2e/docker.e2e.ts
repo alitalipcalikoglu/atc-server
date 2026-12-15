@@ -213,6 +213,9 @@ ownTest(
 		await page.getByRole('option', { name: 'Tümü' }).click();
 		await expect(confirm).toContainText('Durmuş 1 kapsayıcı, etiketsiz 1 imaj');
 		await confirm.getByRole('combobox').click();
+		await page.getByRole('option', { name: 'Kullanılmayan imajlar' }).click();
+		await expect(confirm).toContainText('Hiçbir kapsayıcının kullanmadığı 2 imaj');
+		await confirm.getByRole('combobox').click();
 		await page.getByRole('option', { name: 'Durmuş kapsayıcılar' }).click();
 		await expect(confirm).toContainText('panelin yönettiği veritabanı kapsayıcısı');
 		await confirm.getByRole('combobox').click();

@@ -117,9 +117,11 @@ export async function pruneImpact(): Promise<PruneImpact> {
 		listVolumes()
 	]);
 	const dangling = images.filter((i) => i.dangling);
+	const unused = images.filter((i) => !imageInUse(i, containers));
 	const stopped = containers.filter((c) => c.state !== 'running' && c.state !== 'restarting');
 	return {
 		images: { count: dangling.length, bytes: dangling.reduce((n, i) => n + i.size, 0) },
+		unusedImages: { count: unused.length, bytes: unused.reduce((n, i) => n + i.size, 0) },
 		containers: { count: stopped.length, managed: stopped.filter((c) => c.managed).length },
 		volumes: { count: volumes.filter((v) => !v.inUse).length }
 	};

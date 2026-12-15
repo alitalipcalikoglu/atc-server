@@ -4,6 +4,16 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Eklenenler
+- Docker › Ayarlar › Temizle: "Kullanılmayan imajlar" seçeneği hiçbir kapsayıcının kullanmadığı imajları (etiketliler dahil) siler; onay metni sayıyı ve açılacak yeri söyler.
+- Sunucu › Ayarlar: zaman dilimi seçicisi aranabilir oldu.
+
+### Düzeltmeler
+- "Etiketsiz imajlar" temizliği gerçekten yalnızca etiketsiz imajları siliyor; önceden kullanılmayan etiketli imajları da kaldırıyordu.
+- Sunucu saati seçilen zaman diliminde ve canlı akıyor; zaman dilimini kaydet düğmesi seçiciyle hizalı; kenar çubuğunda çıkış ve tema simgeleri aynı hizada.
+- Terminal: devam ettirilen kabuğun hesabı kullanıcı seçiminde görünüyor.
+- Kurulum belgesi `docs/KURULUM.md` eklendi.
+
 ## [1.1.0] - 2026-12-15
 
 ### Değişenler

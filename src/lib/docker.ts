@@ -4,7 +4,7 @@ import type { Tone } from '#lib/components/app/tone.js';
 /** `name[:tag]` or `host[:port]/path[:tag][@digest]`, no spaces or shell characters. */
 export const IMAGE_REF = /^[a-z0-9][A-Za-z0-9_.:/@-]{0,199}$/;
 
-export const PRUNE_KINDS = ['images', 'containers', 'volumes', 'all'] as const;
+export const PRUNE_KINDS = ['images', 'unusedImages', 'containers', 'volumes', 'all'] as const;
 export type PruneKind = (typeof PRUNE_KINDS)[number];
 
 export type ContainerSummary = {
@@ -181,6 +181,7 @@ export const envNames = (env: readonly string[]): string[] =>
 
 export type PruneImpact = {
 	images: { count: number; bytes: number };
+	unusedImages: { count: number; bytes: number };
 	containers: { count: number; managed: number };
 	volumes: { count: number };
 };

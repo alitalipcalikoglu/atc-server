@@ -811,8 +811,11 @@ export const ops = {
 		result: z.object({ ok: z.literal(true) })
 	},
 	'docker.prune': {
+		// `images` removes untagged (dangling) images only; `unusedImages` every image no container uses.
 		params: z
-			.object({ what: z.enum(['containers', 'images', 'volumes', 'buildCache', 'networks']) })
+			.object({
+				what: z.enum(['containers', 'images', 'unusedImages', 'volumes', 'buildCache', 'networks'])
+			})
 			.strict(),
 		result: z.object({ ok: z.literal(true), reclaimedBytes: nonNeg, deleted: nonNeg })
 	},

@@ -93,6 +93,7 @@
 	};
 	const pruneLabels: Record<PruneKind, () => string> = {
 		images: m.docker_prune_images,
+		unusedImages: m.docker_prune_unused_images,
 		containers: m.docker_prune_containers,
 		volumes: m.docker_prune_volumes,
 		all: m.docker_prune_all
@@ -104,19 +105,24 @@
 					count: impact?.images.count ?? 0,
 					bytes: formatBytes(impact?.images.bytes ?? 0)
 				})
-			: what === 'containers'
-				? m.docker_prune_containers_impact({
-						count: impact?.containers.count ?? 0,
-						managed: impact?.containers.managed ?? 0
+			: what === 'unusedImages'
+				? m.docker_prune_unused_images_impact({
+						count: impact?.unusedImages.count ?? 0,
+						bytes: formatBytes(impact?.unusedImages.bytes ?? 0)
 					})
-				: what === 'volumes'
-					? m.docker_prune_volumes_impact({ count: impact?.volumes.count ?? 0 })
-					: m.docker_prune_all_impact({
-							containers: impact?.containers.count ?? 0,
-							images: impact?.images.count ?? 0,
-							bytes: formatBytes(impact?.images.bytes ?? 0),
-							volumes: impact?.volumes.count ?? 0
+				: what === 'containers'
+					? m.docker_prune_containers_impact({
+							count: impact?.containers.count ?? 0,
+							managed: impact?.containers.managed ?? 0
 						})
+					: what === 'volumes'
+						? m.docker_prune_volumes_impact({ count: impact?.volumes.count ?? 0 })
+						: m.docker_prune_all_impact({
+								containers: impact?.containers.count ?? 0,
+								images: impact?.images.count ?? 0,
+								bytes: formatBytes(impact?.images.bytes ?? 0),
+								volumes: impact?.volumes.count ?? 0
+							})
 	);
 
 	$effect(() => {

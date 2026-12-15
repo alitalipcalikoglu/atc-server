@@ -3,6 +3,7 @@
 import { agent } from '#lib/server/agent/client.js';
 import { streamOp } from '#lib/server/agent/stream.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
+import { imageInUse } from '#lib/docker.js';
 import type { DockerContainer, OpParams, OpResult } from '#lib/shared/agent/ops.js';
 
 export type DockerStatus = OpResult<'docker.status'>;
@@ -468,6 +469,12 @@ export async function prune(
 			const n = fakeState.images.filter((i) => i.dangling).length;
 			fakeState.images = fakeState.images.filter((i) => !i.dangling);
 			return { reclaimedBytes: 90_000_000 * n, deleted: n };
+		}
+		if (what === 'unusedImages') {
+			const containers = [...fakeState.containers.values()];
+			const gone = fakeState.images.filter((i) => !imageInUse(i, containers));
+			fakeState.images = fakeState.images.filter((i) => imageInUse(i, containers));
+			return { reclaimedBytes: gone.reduce((n, i) => n + i.size, 0), deleted: gone.length };
 		}
 		if (what === 'volumes') {
 			const n = fakeState.volumes.filter((v) => !v.inUse).length;
