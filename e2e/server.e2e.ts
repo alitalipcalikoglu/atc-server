@@ -161,8 +161,8 @@ test('settings tab shows the interfaces and changes swap, auto-updates and power
 	await expect(page.getByTestId('server-swap')).toHaveText('4.0 GB');
 	await page.getByRole('button', { name: 'Boyutu değiştir…' }).click();
 	const dialog = page.getByRole('dialog');
-	await expect(dialog.getByLabel('Boyut')).toHaveValue('4');
-	await dialog.getByLabel('Boyut').fill('8');
+	await expect(dialog.getByLabel('Boyut', { exact: true })).toHaveValue('4');
+	await dialog.getByLabel('Boyut', { exact: true }).fill('8');
 	await dialog.getByRole('button', { name: 'Takas alanını ayarla' }).click();
 	const job = page.getByTestId('job-dialog');
 	await expect(job).toContainText('fallocate');
@@ -187,7 +187,7 @@ test('settings tab shows the interfaces and changes swap, auto-updates and power
 
 	// restore the shared fake swap for the other suites
 	await page.getByRole('button', { name: 'Boyutu değiştir…' }).click();
-	await page.getByRole('dialog').getByLabel('Boyut').fill('4');
+	await page.getByRole('dialog').getByLabel('Boyut', { exact: true }).fill('4');
 	await page.getByRole('dialog').getByRole('button', { name: 'Takas alanını ayarla' }).click();
 	await expect(job).toContainText('Tamamlandı');
 	await job.getByRole('button', { name: 'Kapat' }).click();
@@ -201,4 +201,21 @@ test('settings tab shows the interfaces and changes swap, auto-updates and power
 	expect(auditActions()).toEqual(
 		expect.arrayContaining(['server.swap', 'server.autoUpdates', 'server.reboot'])
 	);
+});
+
+test('the settings tab does not flash the agent warning while its data loads', async ({ page }) => {
+	await page.goto('/server');
+	await page.route('**/server/__data.json*', async (route) => {
+		await new Promise((r) => setTimeout(r, 700));
+		await route.continue();
+	});
+	await page.getByRole('tab', { name: 'Ayarlar' }).click();
+	const started = Date.now();
+	while (Date.now() - started < 1200) {
+		expect(await page.getByTestId('agent-down').count()).toBe(0);
+		await page.waitForTimeout(50);
+	}
+	await expect(page).toHaveURL(/tab=settings$/);
+	await expect(page.getByRole('tabpanel')).toBeVisible();
+	await page.unroute('**/server/__data.json*');
 });

@@ -371,10 +371,13 @@
 	</Tabs.Content>
 
 	<Tabs.Content value="settings" class="flex flex-col gap-section">
-		{#if !data.agentUp || !data.settings}
-			<AgentDownAlert path={data.socketPath} />
-		{:else}
-			<SettingsTab settings={data.settings} />
+		<!-- the tab switches before its data arrives: nothing is shown until the load lands -->
+		{#if data.tab === 'settings'}
+			{#if !data.agentUp || !data.settings}
+				<AgentDownAlert path={data.socketPath} />
+			{:else}
+				<SettingsTab settings={data.settings} />
+			{/if}
 		{/if}
 	</Tabs.Content>
 </Tabs.Root>
