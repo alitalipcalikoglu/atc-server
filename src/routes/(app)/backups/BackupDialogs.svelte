@@ -10,6 +10,7 @@
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import WarnAlert from '#lib/components/app/WarnAlert.svelte';
+	import { DIALOG_LOG_CLASS } from '#lib/dialog-size.js';
 	import LogView from '#lib/components/app/LogView.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -376,7 +377,7 @@
 						</Button>
 					</div>
 				{:else if logRows.length > 0}
-					<LogView rows={logRows} label={m.backup_run_log()} class="max-h-64" />
+					<LogView rows={logRows} label={m.backup_run_log()} class={DIALOG_LOG_CLASS} />
 				{:else}
 					<p class="text-sm text-muted-foreground">{m.backup_run_log_empty()}</p>
 				{/if}

@@ -5,6 +5,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
+	import { DIALOG_LOG_CLASS } from '#lib/dialog-size.js';
 	import LogView from '#lib/components/app/LogView.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { phaseLabel, runStatusLabels, runStatusTones } from '#lib/update-labels.js';
@@ -127,7 +128,7 @@
 			{#if rows.length === 0}
 				<p class="text-sm text-muted-foreground">{m.selfupdate_log_waiting()}</p>
 			{:else}
-				<LogView {rows} follow label={m.selfupdate_log()} class="h-44" />
+				<LogView {rows} follow label={m.selfupdate_log()} class={DIALOG_LOG_CLASS} />
 			{/if}
 			<div class="flex flex-wrap justify-end gap-2">
 				<Dialog.Close>
