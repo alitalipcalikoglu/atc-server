@@ -28,7 +28,13 @@ import {
 import { isValidCron } from '#lib/server/cron.js';
 import { getDatabase } from '#lib/server/databases.js';
 import { resticRepo } from '#lib/shared/agent/ops.js';
-import { parseLines, POLICY_FIELDS, POLICY_MAX, REPO_KINDS } from '#lib/backups.js';
+import {
+	parseLines,
+	POLICY_FIELDS,
+	POLICY_MAX,
+	REPO_KINDS,
+	SNAPSHOT_FILTERS
+} from '#lib/backups.js';
 import * as m from '#lib/paraglide/messages.js';
 
 const AREA = 'backups';
@@ -333,18 +339,25 @@ export async function deleteSnapshotAction(event: RequestEvent): Promise<Outcome
 /** Forgets every listed snapshot and prunes; restores and dump files are untouched. */
 export async function deleteAllSnapshotsAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ filter: z.enum(SNAPSHOT_FILTERS).default('all') }).strict()
+	);
+	if (!parsed.data) return invalid('deleteAllSnapshots', m.backup_error_invalid());
 	const blocked = await readyJob('deleteAllSnapshots');
 	if (blocked) return blocked;
-	const all = await listSnapshots([]).catch(() => []);
+	// the same filter the list was under, so what is shown is what goes
+	const { filter } = parsed.data;
+	const all = await listSnapshots(filter === 'all' ? [] : [filter]).catch(() => []);
 	if (all.length === 0) return invalid('deleteAllSnapshots', m.backup_error_snapshot_gone());
 	return startAudited(
 		event,
 		AREA,
 		'snapshots.delete',
-		'all',
+		filter,
 		() => forgetSnapshots(all.map((s) => s.id)),
 		m.backup_error_job_running(),
-		{ count: all.length }
+		{ count: all.length, filter }
 	);
 }
 

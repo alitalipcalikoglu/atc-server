@@ -113,7 +113,11 @@
 			<DangerIconButton
 				label={m.backup_snapshots_delete_all()}
 				onclick={() =>
-					(active = { kind: 'deleteAllSnapshots', count: data.snapshots?.length ?? 0 })}
+					(active = {
+						kind: 'deleteAllSnapshots',
+						count: data.snapshots?.length ?? 0,
+						filter: data.snapshotFilter
+					})}
 			/>
 		{/if}
 	</ListHeader>

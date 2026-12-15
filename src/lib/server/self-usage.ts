@@ -19,7 +19,8 @@ export type SelfUsage = {
 
 const TTL_MS = 5 * 60_000;
 const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
-let cache: { at: number; value: SelfUsage } | null = null;
+/** The disk part (a `du` over the installation) is reused for five minutes; units are live. */
+let diskCache: { at: number; disk: SelfUsage['disk'] } | null = null;
 
 function shape(r: OpResult<'system.selfUsage'>, at: Date): SelfUsage {
 	const unit = (name: SelfUnit) => {
@@ -53,21 +54,25 @@ export async function selfUsage(now = new Date()): Promise<SelfUsage | null> {
 			disk: { install: 1_622_052_744, data: 5_816_897, logs: 82_881 }
 		};
 	if (!agentReady()) return null;
-	if (cache && now.getTime() - cache.at < TTL_MS) return cache.value;
+	const diskFresh = diskCache !== null && now.getTime() - diskCache.at < TTL_MS;
 	try {
 		const r = await agent.call(
 			'system.selfUsage',
-			{ units: [...SELF_UNITS], paths: [INSTALL_DIR, config.DATA_DIR, LOG_DIR] },
+			{
+				units: [...SELF_UNITS],
+				paths: diskFresh ? [] : [INSTALL_DIR, config.DATA_DIR, LOG_DIR]
+			},
 			{ timeoutMs: 300_000 }
 		);
 		const value = shape(r, now);
-		cache = { at: now.getTime(), value };
+		if (diskFresh && diskCache) value.disk = diskCache.disk;
+		else diskCache = { at: now.getTime(), disk: value.disk };
 		return value;
 	} catch {
-		return cache?.value ?? null;
+		return null;
 	}
 }
 
 export function resetSelfUsageCache(): void {
-	cache = null;
+	diskCache = null;
 }

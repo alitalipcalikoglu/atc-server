@@ -277,6 +277,26 @@ export function pruneRuns(db: Db = getDb(), keep = getMaintenance(db).backupRuns
 		.limit(keep);
 	return db.delete(backupRun).where(notInArray(backupRun.id, newest)).run().changes;
 }
+/** How many run records "clear history" would remove right now. */
+export function countClearableRuns(db: Db = getDb()): number {
+	return db
+		.select({ id: backupRun.id })
+		.from(backupRun)
+		.where(
+			and(
+				ne(backupRun.status, 'running'),
+				notInArray(
+					backupRun.id,
+					db
+						.select({ id: backupRun.id })
+						.from(backupRun)
+						.where(and(eq(backupRun.kind, 'restore'), eq(backupRun.status, 'ok')))
+				)
+			)
+		)
+		.all().length;
+}
+
 /**
  * Empties the run history except what is still needed: running jobs and successful restores (their
  * directories are listed on the snapshots tab and removed from there).

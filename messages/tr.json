@@ -1974,7 +1974,7 @@
 	"backup_job_forget": "Anlık görüntü silme",
 	"backup_runs_clear": "Geçmişi temizle…",
 	"backup_runs_clear_title": "Çalıştırma geçmişi temizlensin mi?",
-	"backup_runs_clear_desc": "Listedeki {count} kaydın yedekleme, saklama, doğrulama ve silme kayıtları silinir. Depodaki anlık görüntülere dokunulmaz; süren işler ve dizini hâlâ duran geri yüklemeler kalır (onları Anlık görüntüler sekmesinden silebilirsiniz).",
+	"backup_runs_clear_desc": "{count} kayıt silinir: yedekleme, saklama, doğrulama ve silme kayıtları. Depodaki anlık görüntülere dokunulmaz; süren işler ve dizini hâlâ duran geri yüklemeler kalır (onları Anlık görüntüler sekmesinden silebilirsiniz).",
 	"backup_runs_clear_confirm": "Geçmişi temizle",
 	"backup_runs_cleared": "{count} çalıştırma kaydı silindi",
 	"backup_restore_title": "{id} geri yüklensin mi?",

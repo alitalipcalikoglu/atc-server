@@ -352,6 +352,7 @@
 		title={m.backup_snapshots_delete_all_title()}
 		description={m.backup_snapshots_delete_all_desc({ count: a.count })}
 		action={act('deleteAllSnapshots')}
+		fields={{ filter: a.filter }}
 		submitLabel={m.backup_snapshots_delete_all_submit()}
 		onsuccess={(d: Record<string, unknown>) => onjob(jobOf(d), m.backup_job_forget())}
 	/>

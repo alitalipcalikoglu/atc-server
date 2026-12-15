@@ -1,10 +1,10 @@
 // Version tags of the database engines' official images, read from Docker Hub so the create dialog
 // offers a list instead of a free image field (a tag is only ever appended to the engine's fixed
-// repository). Plain version tags only (18, 17.2, 11.8.3); the newest pages are enough because
+// repository). Major and minor tags only (18, 17.2); the newest pages are enough because
 // every maintained line gets rebuilt regularly. Cached per repository for an hour.
 import { safeFetch } from '#lib/server/notify/safe-fetch.js';
 
-const VERSION_TAG = /^\d+(\.\d+){0,2}$/;
+const VERSION_TAG = /^\d+(\.\d+)?$/;
 const PAGES = 3;
 const PAGE_SIZE = 100;
 const MAX = 40;

@@ -475,7 +475,7 @@ export const ops = {
 					/** The unit has a cgroup, i.e. it is running. */
 					running: z.boolean(),
 					memoryBytes: nonNeg,
-					/** Share of one core since the previous sample; 0 on the first call. */
+					/** Share of one core since the previous call (a short window on the first). */
 					cpuPct: z.number()
 				})
 			),

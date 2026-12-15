@@ -1974,7 +1974,7 @@
 	"backup_job_forget": "Snapshot deletion",
 	"backup_runs_clear": "Clear history…",
 	"backup_runs_clear_title": "Clear the run history?",
-	"backup_runs_clear_desc": "Of the {count} listed records the backup, retention, check and deletion runs are removed. Snapshots in the repository are untouched; running jobs and restores whose directory still exists stay (delete those on the Snapshots tab).",
+	"backup_runs_clear_desc": "{count} records are removed: backup, retention, check and deletion runs. Snapshots in the repository are untouched; running jobs and restores whose directory still exists stay (delete those on the Snapshots tab).",
 	"backup_runs_clear_confirm": "Clear history",
 	"backup_runs_cleared": "{count} run records deleted",
 	"backup_restore_title": "Restore {id}?",

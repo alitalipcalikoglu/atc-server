@@ -119,7 +119,7 @@
 					iconComponent={EraserIcon}
 					label={m.backup_runs_clear()}
 					title={m.backup_runs_clear_title()}
-					description={m.backup_runs_clear_desc({ count: data.runs.length })}
+					description={m.backup_runs_clear_desc({ count: data.runsClearable })}
 					confirmLabel={m.backup_runs_clear_confirm()}
 					onresult={(r: ActionOutcome) => {
 						if (r.type === 'success' && r.data?.ok)

@@ -182,4 +182,4 @@ export type ActiveBackup =
 	| { kind: 'run-log'; runId: number }
 	| { kind: 'browse'; path: string }
 	| { kind: 'deleteSnapshot'; snapshot: string; shortId: string; label: string; time: string }
-	| { kind: 'deleteAllSnapshots'; count: number };
+	| { kind: 'deleteAllSnapshots'; count: number; filter: SnapshotFilter };

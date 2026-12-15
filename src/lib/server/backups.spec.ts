@@ -23,6 +23,7 @@ import { encryptSecret } from './crypto.js';
 import {
 	clearRestores,
 	clearRuns,
+	countClearableRuns,
 	connectRepo,
 	databaseStdin,
 	forgetSnapshots,
@@ -145,7 +146,9 @@ describe('backups', () => {
 			db.insert(backupRun)
 				.values({ trigger: 'manual', ...r })
 				.run();
+		expect(countClearableRuns(db)).toBe(4);
 		expect(clearRuns(db)).toBe(4);
+		expect(countClearableRuns(db)).toBe(0);
 		expect(listRuns(10, db).map((r) => [r.kind, r.status])).toEqual([
 			['files', 'running'],
 			['restore', 'ok']

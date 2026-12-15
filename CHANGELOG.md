@@ -68,6 +68,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Uygulama detayı › Dosyalar sekmesi: uygulama dizinine sınırlı dosya yöneticisi (okuma, yazma, oluşturma, silme, yükleme, arşiv) ve güncel sürümdeki package.json, .env, ecosystem dosyaları için düzenleme kısayolları; düzenleyici sekmeye geri döner.
 
 ### Düzeltmeler
+- Yedekler: "Geçmişi temizle…" onayı tablodaki 30 satırı değil silinecek gerçek kayıt sayısını söyler; "Tümünü sil…" açık olan süzgeci (Dosyalar/Veritabanları) uygular, böylece listelenen ile silinen aynıdır. Anlık görüntüler sekmesi artık çalıştırma listesini boşuna çekmez.
+- Veritabanı sürüm listesi yalnızca büyük ve küçük sürümleri gösterir (8, 8.4; yama sürümleri değil); yük kartındaki işlemci payı ilk açılışta da ölçülür.
 - Güvenlik güncellemesi uyarısı, güncellemeler kurulduktan hemen sonra çözüldü olarak işaretlenir; eskiden bir sonraki saatlik kurala kadar açık kalıyordu (`updateHooks`).
 - Yedekler › Anlık görüntüler › Son geri yüklemeler: kart son 30 çalıştırma içinden seçiyordu; birkaç gece yedeğinden sonra diskte duran geri yükleme listeden düşüyordu. Geri yüklemeler artık kendi sorgusuyla listelenir ve dizin silinene kadar görünür.
 - Güvenlik duvarı açılırken SSH ve 80/443 kuralları yalnızca mevcut bir ALLOW kuralı bu portu kapsamıyorsa eklenir; önceden her açışta `80,443/tcp` kuralı `80/tcp` + `443/tcp` yanına ikinci kez geliyordu.

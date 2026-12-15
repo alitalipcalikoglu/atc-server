@@ -12,7 +12,8 @@ import {
 	listSnapshots,
 	repoStats,
 	resticStatus,
-	type BackupPlan
+	type BackupPlan,
+	countClearableRuns
 } from '#lib/server/backups.js';
 import { nextRun, parseCron } from '#lib/server/cron.js';
 import {
@@ -75,6 +76,10 @@ export type BackupData = {
 	stats: { size: number; snapshots: number } | null;
 	snapshots: SnapshotView[] | null;
 	restores: RunView[];
+	/** Overview: how many records "clear history" removes (the table shows a window of 30). */
+	runsClearable: number;
+	/** Snapshots: the filter the list is under, so "delete all" removes what is shown. */
+	snapshotFilter: SnapshotFilter;
 };
 
 export function planView(plan: BackupPlan): PlanView {
@@ -143,7 +148,7 @@ export async function loadBackups(
 		tab === 'overview' && ready ? soft(repoStats()) : null,
 		tab === 'snapshots' && ready ? soft(listSnapshots(filterTags[filter])) : null
 	]);
-	const runs = tab === 'overview' || tab === 'snapshots' ? listRuns(30).map(runView) : [];
+	const runs = tab === 'overview' ? listRuns(30).map(runView) : [];
 	return {
 		installed: status?.installed === true,
 		version: status?.version ?? null,
@@ -154,6 +159,8 @@ export async function loadBackups(
 		nextRuns: upcoming(plan.cron, tab === 'plan' ? 2 : 1),
 		nextCheck: tab === 'plan' && plan.checkCron ? (upcoming(plan.checkCron, 1)[0] ?? null) : null,
 		runs: tab === 'overview' ? runs : [],
+		runsClearable: tab === 'overview' ? countClearableRuns() : 0,
+		snapshotFilter: filter,
 		stats: stats ? { size: stats.totalSize, snapshots: stats.snapshotsCount } : null,
 		snapshots: snapshots
 			? snapshots

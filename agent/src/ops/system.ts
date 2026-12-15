@@ -313,13 +313,20 @@ async function unitUsage(unit: string) {
 	const dir = `${CGROUP}/${unit}`;
 	const memory = await readFile(`${dir}/memory.current`, 'utf8').catch(() => null);
 	if (memory === null) return { unit, running: false, memoryBytes: 0, cpuPct: 0 };
-	const stat = await readFile(`${dir}/cpu.stat`, 'utf8').catch(() => '');
-	const usec = Number(/^usage_usec (\d+)/m.exec(stat)?.[1] ?? 0);
-	const now = Date.now();
-	const prev = cpuSamples.get(unit);
+	const sample = async () => {
+		const stat = await readFile(`${dir}/cpu.stat`, 'utf8').catch(() => '');
+		return { at: Date.now(), usec: Number(/^usage_usec (\d+)/m.exec(stat)?.[1] ?? 0) };
+	};
+	let prev = cpuSamples.get(unit);
+	if (!prev) {
+		// no earlier sample: take one now and measure over a short window
+		prev = await sample();
+		await new Promise((r) => setTimeout(r, 300));
+	}
+	const { at: now, usec } = await sample();
 	cpuSamples.set(unit, { at: now, usec });
 	const cpuPct =
-		prev && now > prev.at
+		now > prev.at
 			? Math.max(0, Math.round(((usec - prev.usec) / ((now - prev.at) * 1000)) * 1000) / 10)
 			: 0;
 	return { unit, running: true, memoryBytes: Number(memory.trim()) || 0, cpuPct };
