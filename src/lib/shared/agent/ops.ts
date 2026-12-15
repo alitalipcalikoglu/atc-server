@@ -459,6 +459,29 @@ export const ops = {
 		result: z.object({ ok: z.literal(true) })
 	},
 	'system.poweroff': { params: z.object({}).strict(), result: z.object({ ok: z.literal(true) }) },
+	'system.selfUsage': {
+		// What the given systemd units cost right now (cgroup memory + CPU since the previous call)
+		// and how much disk the given directories take; for the panel's own footprint card.
+		params: z
+			.object({
+				units: z.array(z.string().regex(/^[a-z0-9@._-]+\.service$/)).max(10),
+				paths: z.array(absPath).max(10)
+			})
+			.strict(),
+		result: z.object({
+			units: z.array(
+				z.object({
+					unit: z.string(),
+					/** The unit has a cgroup, i.e. it is running. */
+					running: z.boolean(),
+					memoryBytes: nonNeg,
+					/** Share of one core since the previous sample; 0 on the first call. */
+					cpuPct: z.number()
+				})
+			),
+			paths: z.array(z.object({ path: z.string(), bytes: nonNeg }))
+		})
+	},
 	'system.setTimezone': {
 		params: z
 			.object({ timezone: z.string().regex(/^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+){0,2}$/) })

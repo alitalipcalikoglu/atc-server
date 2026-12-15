@@ -140,6 +140,59 @@
 			</SettingRow>
 		</Card.Content>
 	</Card.Root>
+	{#if data.selfUsage}
+		{@const u = data.selfUsage}
+		{@const units = [
+			{
+				key: 'atc-panel.service',
+				label: m.home_footprint_panel(),
+				v: u.units['atc-panel.service']
+			},
+			{
+				key: 'atc-agent.service',
+				label: m.home_footprint_agent(),
+				v: u.units['atc-agent.service']
+			},
+			{ key: 'caddy.service', label: m.home_footprint_caddy(), v: u.units['caddy.service'] }
+		]}
+		<Card.Root data-testid="home-footprint">
+			<ListHeader title={m.home_footprint_title()} description={m.home_footprint_desc()} />
+			<Card.Content class="divide-y">
+				{#each units as row (row.key)}
+					<SettingRow
+						label={row.label}
+						description={row.v.running
+							? m.home_footprint_unit({
+									memory: formatBytes(row.v.memoryBytes),
+									cpu: row.v.cpuPct.toFixed(1)
+								})
+							: undefined}
+					>
+						{#snippet control()}
+							<StatusBadge
+								tone={row.v.running ? 'ok' : 'warn'}
+								text={row.v.running ? m.services_state_active() : m.services_state_inactive()}
+							/>
+						{/snippet}
+					</SettingRow>
+				{/each}
+				<SettingRow
+					label={m.home_footprint_disk()}
+					description={m.home_footprint_disk_desc({
+						install: formatBytes(u.disk.install),
+						data: formatBytes(u.disk.data),
+						logs: formatBytes(u.disk.logs)
+					})}
+				>
+					{#snippet control()}
+						<span class="text-sm font-medium whitespace-nowrap">
+							{formatBytes(u.disk.install + u.disk.data + u.disk.logs)}
+						</span>
+					{/snippet}
+				</SettingRow>
+			</Card.Content>
+		</Card.Root>
+	{/if}
 	{#if data.updates}
 		{@const updates = data.updates}
 		<Card.Root data-testid="home-updates">

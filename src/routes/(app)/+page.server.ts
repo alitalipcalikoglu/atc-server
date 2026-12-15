@@ -8,6 +8,7 @@ import { openAlertCount } from '#lib/server/notification-view.js';
 import { findingsNow } from '#lib/server/security-view.js';
 import { updatesSummary } from '#lib/server/system.js';
 import { updateAttention } from '#lib/server/update-view.js';
+import { selfUsage } from '#lib/server/self-usage.js';
 import type { PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 
@@ -41,6 +42,7 @@ export const load: PageServerLoad = async ({ depends }) => {
 		openAlerts: openAlertCount(),
 		panelUpdate: updateAttention(),
 		securityFindings: agentUp ? ((await findingsNow())?.length ?? null) : null,
+		selfUsage: agentUp ? await selfUsage() : null,
 		install: {
 			dbMigrated: isMigrated(),
 			agentUp,

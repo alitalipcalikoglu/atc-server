@@ -5,6 +5,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Eklenenler
+- Panel ana sayfası › "ATC Server'ın yükü" kartı: panel, ajan ve Caddy servislerinin cgroup'tan okunan belleği ve işlemci payı (çalışmıyorsa rozet), kurulum + Node sürümleri / panel verisi / günlükler disk boyutları (beş dakika önbellek). Agent op'u `system.selfUsage`.
 - Docker › Ağlar: panelden eklenen ağ düzenlenir (ad ve iç ağ anahtarı); Docker ağı yerinde değiştiremediği için boş ağ silinip verilen adla yeniden oluşturulur (alınmış ad satır içinde reddedilir), bağlı kapsayıcı varken düğme devre dışı. Agent op'u `docker.network.update` (`newName`).
 - Veritabanı detayı › Ayarlar: "Erişim parolası" kartı; "Parolayı yenile…" onaydan sonra yeni rastgele parola üretir (PostgreSQL `ALTER ROLE`, MariaDB `ALTER USER`; Redis/Valkey kapsayıcıyı yeni `--requirepass` ile yeniden oluşturur), iş penceresinde izlenir, yeni parola Bağlantı sekmesinde. Denetim kaydı `databases.password`.
 - `SettingRow` artık etiketin yanında rozet alır (`badge` snippet); Güvenlik › Genel bakış bulguları, güvenlik duvarı anahtarı, Ayarlar › İki adımlı doğrulama ve Sunucu › NTP rozetleri satır sonundan etiketin yanına taşındı.
@@ -67,6 +68,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Uygulama detayı › Dosyalar sekmesi: uygulama dizinine sınırlı dosya yöneticisi (okuma, yazma, oluşturma, silme, yükleme, arşiv) ve güncel sürümdeki package.json, .env, ecosystem dosyaları için düzenleme kısayolları; düzenleyici sekmeye geri döner.
 
 ### Düzeltmeler
+- Güvenlik güncellemesi uyarısı, güncellemeler kurulduktan hemen sonra çözüldü olarak işaretlenir; eskiden bir sonraki saatlik kurala kadar açık kalıyordu (`updateHooks`).
 - Yedekler › Anlık görüntüler › Son geri yüklemeler: kart son 30 çalıştırma içinden seçiyordu; birkaç gece yedeğinden sonra diskte duran geri yükleme listeden düşüyordu. Geri yüklemeler artık kendi sorgusuyla listelenir ve dizin silinene kadar görünür.
 - Güvenlik duvarı açılırken SSH ve 80/443 kuralları yalnızca mevcut bir ALLOW kuralı bu portu kapsamıyorsa eklenir; önceden her açışta `80,443/tcp` kuralı `80/tcp` + `443/tcp` yanına ikinci kez geliyordu.
 - Sunucu › Ayarlar sekmesi açılırken "ajan bağlı değil" uyarısı bir an görünüp kaybolmuyor.

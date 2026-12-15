@@ -5,7 +5,7 @@ import { and, eq, gte } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { loginAttempt } from '#lib/server/db/schema.js';
 import { agentReady, loadDisks, subscribeStats } from '#lib/server/monitor.js';
-import { listServices, updatesSummary } from '#lib/server/system.js';
+import { listServices, updatesSummary, updateHooks } from '#lib/server/system.js';
 import { getCaddyInfo } from '#lib/server/caddy/status.js';
 import { backupHooks } from '#lib/server/backups.js';
 import { deployHooks } from '#lib/server/deploy-jobs.js';
@@ -339,5 +339,9 @@ export function startRules(): void {
 		evaluateUpdates(await updatesSummary().catch(() => null), rules);
 	});
 	deployHooks.finished.push((target, name, outcome) => onDeployFinished(target, name, outcome));
+	// an installed update marks its warning resolved at once, not at the next hourly check
+	updateHooks.finished.push(async () =>
+		evaluateUpdates(await updatesSummary().catch(() => null), getRules())
+	);
 	backupHooks.finished.push((run) => onBackupFinished(run));
 }

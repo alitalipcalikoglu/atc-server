@@ -306,6 +306,38 @@ defineOp('system.setAutoUpdates', async ({ enabled }) => {
 	return { ok: true as const };
 });
 
+const CGROUP = '/sys/fs/cgroup/system.slice';
+const cpuSamples = new Map<string, { at: number; usec: number }>();
+/** One unit's cgroup accounting; a missing cgroup means the unit is not running. */
+async function unitUsage(unit: string) {
+	const dir = `${CGROUP}/${unit}`;
+	const memory = await readFile(`${dir}/memory.current`, 'utf8').catch(() => null);
+	if (memory === null) return { unit, running: false, memoryBytes: 0, cpuPct: 0 };
+	const stat = await readFile(`${dir}/cpu.stat`, 'utf8').catch(() => '');
+	const usec = Number(/^usage_usec (\d+)/m.exec(stat)?.[1] ?? 0);
+	const now = Date.now();
+	const prev = cpuSamples.get(unit);
+	cpuSamples.set(unit, { at: now, usec });
+	const cpuPct =
+		prev && now > prev.at
+			? Math.max(0, Math.round(((usec - prev.usec) / ((now - prev.at) * 1000)) * 1000) / 10)
+			: 0;
+	return { unit, running: true, memoryBytes: Number(memory.trim()) || 0, cpuPct };
+}
+
+defineOp('system.selfUsage', async ({ units, paths }) => {
+	const [u, p] = await Promise.all([
+		Promise.all(units.map(unitUsage)),
+		Promise.all(
+			paths.map(async (path) => {
+				const r = await exec('du', ['-sb', '--', path], { timeoutMs: 300_000, okCodes: [0, 1] });
+				return { path, bytes: Number(r.stdout.split('\t')[0] ?? 0) || 0 };
+			})
+		)
+	]);
+	return { units: u, paths: p };
+});
+
 defineOp('system.poweroff', async () => {
 	await exec('systemctl', ['poweroff'], { timeoutMs: 10_000 });
 	return { ok: true as const };

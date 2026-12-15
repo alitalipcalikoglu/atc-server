@@ -61,6 +61,17 @@ describe('system adapter (fake seam)', () => {
 		expect(fakeMod.fakeUpgradeCount()).toBe(1);
 	});
 
+	it('tells the update hooks when an upgrade finished, so its warning resolves at once', async () => {
+		let called = 0;
+		system.updateHooks.finished.push(() => {
+			called += 1;
+		});
+		await system.runUpgrade(() => undefined);
+		await new Promise((r) => setTimeout(r, 0));
+		expect(called).toBe(1);
+		system.updateHooks.finished.length = 0;
+	});
+
 	it('follows the journal until stopped', () => {
 		vi.useFakeTimers();
 		const seen: string[] = [];

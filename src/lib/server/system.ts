@@ -22,6 +22,9 @@ import { AgentError } from '#lib/shared/agent/protocol.js';
 /** Job kind of the (single) running apt upgrade. */
 export const APT_JOB = 'apt.upgrade';
 
+/** Runs after an apt upgrade finished (ok or not): the alert rules re-read the update summary. */
+export const updateHooks: { finished: (() => void | Promise<void>)[] } = { finished: [] };
+
 const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
 export { agentReady };
@@ -144,8 +147,8 @@ export async function runUpgrade(
 	emit: (line: string) => void,
 	packages?: string[]
 ): Promise<{ ok: true; upgraded: number; rebootRequired: boolean }> {
-	if (fake()) return fakeUpgrade(emit);
 	try {
+		if (fake()) return await fakeUpgrade(emit);
 		return await agent.call('apt.upgrade', packages?.length ? { packages } : {}, {
 			timeoutMs: 60 * 60_000,
 			onEvent: (event, data) => {
@@ -156,6 +159,10 @@ export async function runUpgrade(
 		});
 	} finally {
 		invalidateUpdatesCache();
+		for (const fn of updateHooks.finished)
+			void Promise.resolve()
+				.then(fn)
+				.catch(() => undefined);
 	}
 }
 

@@ -1,0 +1,73 @@
+// The panel's own footprint on the server (home page card): CPU and memory of the panel, agent and
+// Caddy units from their cgroups, and the disk the installation, its data and logs take. The disk
+// part walks /opt/atc-server, so the answer is cached; the unit part is cheap and refreshed with it.
+import { agent } from '#lib/server/agent/client.js';
+import { agentReady } from '#lib/server/monitor.js';
+import { config } from '#lib/server/config.js';
+import type { OpResult } from '#lib/shared/agent/ops.js';
+
+export const SELF_UNITS = ['atc-panel.service', 'atc-agent.service', 'caddy.service'] as const;
+export type SelfUnit = (typeof SELF_UNITS)[number];
+export const INSTALL_DIR = '/opt/atc-server';
+export const LOG_DIR = '/var/log/atc-server';
+
+export type SelfUsage = {
+	at: string;
+	units: Record<SelfUnit, { running: boolean; memoryBytes: number; cpuPct: number }>;
+	disk: { install: number; data: number; logs: number };
+};
+
+const TTL_MS = 5 * 60_000;
+const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
+let cache: { at: number; value: SelfUsage } | null = null;
+
+function shape(r: OpResult<'system.selfUsage'>, at: Date): SelfUsage {
+	const unit = (name: SelfUnit) => {
+		const u = r.units.find((x) => x.unit === name);
+		return u
+			? { running: u.running, memoryBytes: u.memoryBytes, cpuPct: u.cpuPct }
+			: { running: false, memoryBytes: 0, cpuPct: 0 };
+	};
+	const bytes = (path: string) => r.paths.find((p) => p.path === path)?.bytes ?? 0;
+	return {
+		at: at.toISOString(),
+		units: {
+			'atc-panel.service': unit('atc-panel.service'),
+			'atc-agent.service': unit('atc-agent.service'),
+			'caddy.service': unit('caddy.service')
+		},
+		disk: { install: bytes(INSTALL_DIR), data: bytes(config.DATA_DIR), logs: bytes(LOG_DIR) }
+	};
+}
+
+/** Null when the agent is down (the card is then left out). */
+export async function selfUsage(now = new Date()): Promise<SelfUsage | null> {
+	if (fake())
+		return {
+			at: now.toISOString(),
+			units: {
+				'atc-panel.service': { running: true, memoryBytes: 62 * 1024 * 1024, cpuPct: 0.4 },
+				'atc-agent.service': { running: true, memoryBytes: 58 * 1024 * 1024, cpuPct: 0.1 },
+				'caddy.service': { running: true, memoryBytes: 24 * 1024 * 1024, cpuPct: 0 }
+			},
+			disk: { install: 1_622_052_744, data: 5_816_897, logs: 82_881 }
+		};
+	if (!agentReady()) return null;
+	if (cache && now.getTime() - cache.at < TTL_MS) return cache.value;
+	try {
+		const r = await agent.call(
+			'system.selfUsage',
+			{ units: [...SELF_UNITS], paths: [INSTALL_DIR, config.DATA_DIR, LOG_DIR] },
+			{ timeoutMs: 300_000 }
+		);
+		const value = shape(r, now);
+		cache = { at: now.getTime(), value };
+		return value;
+	} catch {
+		return cache?.value ?? null;
+	}
+}
+
+export function resetSelfUsageCache(): void {
+	cache = null;
+}

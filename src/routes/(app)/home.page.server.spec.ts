@@ -18,6 +18,7 @@ vi.mock('#lib/server/notification-view.js', () => alerts);
 const panel = vi.hoisted(() => ({ updateAttention: vi.fn() }));
 vi.mock('#lib/server/update-view.js', () => panel);
 vi.mock('#lib/server/backup-view.js', () => ({ backupAttention: () => ['failed'] }));
+vi.mock('#lib/server/self-usage.js', () => ({ selfUsage: () => Promise.resolve(null) }));
 vi.mock('#lib/server/config.js', () => ({ config: { AGENT_SOCKET: '/run/atc/agent.sock' } }));
 vi.mock('#lib/server/db/index.js', () => ({ isMigrated: () => true }));
 
