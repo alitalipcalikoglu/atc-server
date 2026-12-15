@@ -4,7 +4,7 @@
 import type { ProcessSummary } from '#lib/apps.js';
 import { agent } from '#lib/server/agent/client.js';
 import { streamOp } from '#lib/server/agent/stream.js';
-import { pm2Name, type AppRow } from '#lib/server/apps.js';
+import { ownsProcess, pm2Name, type AppRow } from '#lib/server/apps.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 
@@ -66,29 +66,78 @@ export function fakeSetProcess(name: string, status: string | null): void {
 	if (status === null) fakeProcesses.delete(name);
 	else fakeProcesses.set(name, fakeProcessFor(name, status));
 }
+export const fakeProcessNames = (id: string): string[] =>
+	[...fakeProcesses.keys()].filter((n) => ownsProcess(id, n));
 
 // ---- process -----------------------------------------------------------------------------------
-export async function appProcess(row: Pick<AppRow, 'id'>): Promise<AppProcess | null> {
-	const name = pm2Name(row.id);
-	if (fake()) return fakeProcesses.get(name) ?? null;
-	const r = await agent.call('pm2.describe', { name }, { timeoutMs: 15_000 });
-	return r.processes[0] ?? null;
+/** Worst status first: one errored worker makes the app errored, one stopped one makes it stopped. */
+const STATUS_RANK = ['errored', 'stopping', 'launching', 'waiting restart', 'stopped', 'online'];
+const rank = (status: string) => {
+	const i = STATUS_RANK.indexOf(status);
+	return i < 0 ? 0 : i;
+};
+
+/** The entry name shown for a process: what follows `app-<id>:`, or null for the single process. */
+export const entryName = (id: string, processName: string): string | null =>
+	processName.startsWith(`${pm2Name(id)}:`) ? processName.slice(pm2Name(id).length + 1) : null;
+
+/** One summary for an app that runs several pm2 processes (ecosystem entries): sums and the worst status. */
+export function aggregateProcesses(list: readonly AppProcess[]): AppProcess | null {
+	if (list.length === 0) return null;
+	if (list.length === 1) return list[0];
+	const worst = [...list].sort((a, b) => rank(a.status) - rank(b.status))[0];
+	const online = list.filter((p) => p.status === 'online');
+	return {
+		...worst,
+		pid: online[0]?.pid ?? null,
+		uptimeMs: online.length
+			? Math.min(...online.map((p) => p.uptimeMs ?? Number.MAX_SAFE_INTEGER))
+			: null,
+		restarts: list.reduce((a, p) => a + p.restarts, 0),
+		unstableRestarts: list.reduce((a, p) => a + p.unstableRestarts, 0),
+		cpuPct: list.reduce((a, p) => a + p.cpuPct, 0),
+		memoryBytes: list.reduce((a, p) => a + p.memoryBytes, 0),
+		instances: list.reduce((a, p) => a + p.instances, 0)
+	};
 }
 
-export async function appProcesses(): Promise<Map<string, AppProcess>> {
-	if (fake()) return new Map(fakeProcesses);
-	const r = await agent.call('pm2.list', {}, { timeoutMs: 15_000 });
-	return new Map(r.processes.map((p) => [p.name, p]));
+async function allProcesses(): Promise<AppProcess[]> {
+	if (fake()) return [...fakeProcesses.values()];
+	return (await agent.call('pm2.list', {}, { timeoutMs: 15_000 })).processes;
+}
+
+/** Every pm2 process of the app (one, or one per ecosystem entry), entry names first. */
+export async function appProcessList(row: Pick<AppRow, 'id'>): Promise<AppProcess[]> {
+	return (await allProcesses())
+		.filter((p) => ownsProcess(row.id, p.name))
+		.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function appProcess(row: Pick<AppRow, 'id'>): Promise<AppProcess | null> {
+	return aggregateProcesses(await appProcessList(row));
+}
+
+/** Aggregated process per app id. */
+export async function appProcesses(
+	ids: readonly string[]
+): Promise<Map<string, AppProcess | null>> {
+	const all = await allProcesses();
+	return new Map(
+		ids.map((id) => [id, aggregateProcesses(all.filter((p) => ownsProcess(id, p.name)))])
+	);
 }
 
 export async function appAction(row: Pick<AppRow, 'id'>, action: AppAction): Promise<void> {
-	const name = pm2Name(row.id);
+	const names = (await appProcessList(row)).map((p) => p.name);
+	if (names.length === 0) names.push(pm2Name(row.id));
 	if (fake()) {
-		if (action === 'delete') fakeProcesses.delete(name);
-		else fakeSetProcess(name, action === 'stop' ? 'stopped' : 'online');
+		for (const name of names) {
+			if (action === 'delete') fakeProcesses.delete(name);
+			else fakeSetProcess(name, action === 'stop' ? 'stopped' : 'online');
+		}
 		return;
 	}
-	await agent.call('pm2.action', { name, action }, { timeoutMs: 60_000 });
+	for (const name of names) await agent.call('pm2.action', { name, action }, { timeoutMs: 60_000 });
 	if (action !== 'delete') await agent.call('pm2.save', {}, { timeoutMs: 15_000 });
 }
 
@@ -96,13 +145,28 @@ export async function appLogs(
 	row: Pick<AppRow, 'id'>,
 	lines = 200
 ): Promise<{ out: string[]; err: string[] }> {
-	const name = pm2Name(row.id);
+	const names = (await appProcessList(row)).map((p) => p.name);
+	if (names.length === 0) names.push(pm2Name(row.id));
 	if (fake())
 		return {
-			out: [`${name} listening on port 4000`, 'GET / 200 3ms'],
-			err: fakeProcesses.get(name)?.status === 'errored' ? ['Error: boom'] : []
+			out: names.flatMap((n) => [`${n} listening on port 4000`, 'GET / 200 3ms']),
+			err: names.some((n) => fakeProcesses.get(n)?.status === 'errored') ? ['Error: boom'] : []
 		};
-	return agent.call('pm2.logs', { name, lines }, { timeoutMs: 15_000 });
+	if (names.length === 1)
+		return agent.call('pm2.logs', { name: names[0], lines }, { timeoutMs: 15_000 });
+	// several entries: every line says which process wrote it
+	const out: string[] = [];
+	const err: string[] = [];
+	for (const name of names) {
+		const tag = `[${entryName(row.id, name) ?? name}] `;
+		const r = await agent
+			.call('pm2.logs', { name, lines }, { timeoutMs: 15_000 })
+			.catch(() => null);
+		if (!r) continue;
+		out.push(...r.out.map((l) => tag + l));
+		err.push(...r.err.map((l) => tag + l));
+	}
+	return { out, err };
 }
 
 /** Streams new log lines; returns the stop function. */
@@ -127,7 +191,8 @@ export function followAppLogs(row: Pick<AppRow, 'id'>, onLine: (l: LogLine) => v
 
 export async function flushAppLogs(row: Pick<AppRow, 'id'>): Promise<void> {
 	if (fake()) return;
-	await agent.call('pm2.flush', { name: pm2Name(row.id) }, { timeoutMs: 15_000 });
+	for (const p of await appProcessList(row))
+		await agent.call('pm2.flush', { name: p.name }, { timeoutMs: 15_000 });
 }
 
 // ---- runtimes ----------------------------------------------------------------------------------

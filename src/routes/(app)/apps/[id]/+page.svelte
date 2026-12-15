@@ -67,6 +67,7 @@
 				{#if t === 'overview'}
 					<OverviewTab
 						app={data.app}
+						processes={data.processes}
 						currentRelease={data.app.currentRelease}
 						sites={data.sites}
 						bind:active

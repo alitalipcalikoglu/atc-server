@@ -102,12 +102,13 @@ export const envSchema = z
 export const appInput = z.object({
 	name: z.string().trim().min(1).max(80),
 	source: sourceSchema,
+	/** Entry script relative to the release; empty = ecosystem file or package.json start (see start-plan.ts). */
 	script: z
 		.string()
 		.trim()
-		.min(1)
 		.max(200)
-		.refine((s) => !s.startsWith('/') && !s.includes('..'), 'script'),
+		.refine((s) => !s.startsWith('/') && !s.includes('..'), 'script')
+		.default(''),
 	args: z.array(z.string().max(500)).max(50).default([]),
 	execMode: z.enum(['fork', 'cluster']).default('fork'),
 	instances: z.number().int().min(1).max(32).default(1),
@@ -146,6 +147,9 @@ export class AppError extends Error {
 export const appUser = (id: string) => `app-${id}`.slice(0, 32);
 export const appDir = (id: string) => `${APPS_DIR}/${id}`;
 export const pm2Name = (id: string) => `app-${id}`;
+/** Whether a pm2 process belongs to the app: its own name or `<name>:<entry>` of an ecosystem entry. */
+export const ownsProcess = (id: string, processName: string): boolean =>
+	processName === pm2Name(id) || processName.startsWith(`${pm2Name(id)}:`);
 
 /** Lowest free port in the range. */
 export function allocatePort(
@@ -309,9 +313,14 @@ export async function ensureDeployKey(row: AppRow, db: Db = getDb()): Promise<st
 
 /** Removes the process, the directory and the user. */
 export async function destroyApp(row: AppRow, db: Db = getDb()): Promise<void> {
-	await agent
-		.call('pm2.action', { name: pm2Name(row.id), action: 'delete' }, { timeoutMs: 60_000 })
-		.catch(() => undefined);
+	const names = await agent
+		.call('pm2.list', {}, { timeoutMs: 15_000 })
+		.then((r) => r.processes.map((p) => p.name).filter((n) => ownsProcess(row.id, n)))
+		.catch(() => [pm2Name(row.id)]);
+	for (const name of names)
+		await agent
+			.call('pm2.action', { name, action: 'delete' }, { timeoutMs: 60_000 })
+			.catch(() => undefined);
 	await agent
 		.call('users.delete', { name: row.user, removeHome: false }, { timeoutMs: 60_000 })
 		.catch(() => undefined);

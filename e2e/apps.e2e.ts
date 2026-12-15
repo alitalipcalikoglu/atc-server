@@ -28,6 +28,7 @@ async function createApp(page: Page, name: string): Promise<string> {
 	const dialog = await openCreate(page);
 	await dialog.getByLabel('Ad', { exact: true }).fill(name);
 	await dialog.getByLabel('Depo adresi').fill(GIT);
+	await dialog.getByLabel('Başlangıç dosyası').fill('server.js');
 	await dialog.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
 	await expect(page).toHaveURL(/\/apps\/[\w-]+\?tab=deploy$/);
 	return /\/apps\/([\w-]+)\?/.exec(page.url())![1];
@@ -281,6 +282,53 @@ ownTest('settings save, offer cluster mode and the app can be deleted', async ({
 	await expect(page).toHaveURL(/\/apps$/);
 	await expect(appRow(page, id)).toHaveCount(0);
 });
+
+ownTest(
+	'an app without a start file runs every entry of its ecosystem file',
+	async ({ own }, t) => {
+		const { page } = own;
+		const name = `Workers ${project(t)}`;
+		const dialog = await openCreate(page);
+		await dialog.getByLabel('Ad', { exact: true }).fill(name);
+		await dialog.getByLabel('Depo adresi').fill('git@github.com:acme/workers.git');
+		// the start file is optional: the release's ecosystem file decides
+		await expect(dialog.getByLabel('Başlangıç dosyası')).toHaveValue('');
+		await dialog.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
+		await expect(page).toHaveURL(/\/apps\/[\w-]+\?tab=deploy$/);
+		const id = /\/apps\/([\w-]+)\?/.exec(page.url())![1];
+
+		await page.getByRole('button', { name: "Git'ten dağıt…" }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Dağıt', exact: true }).click();
+		const job = page.getByTestId('job-dialog');
+		await expect(job).toContainText('ecosystem.config.cjs (web, worker)');
+		await expect(job).toContainText('Tamamlandı');
+		await job.getByRole('button', { name: 'Kapat' }).click();
+
+		await page.getByRole('tab', { name: 'Genel bakış' }).click();
+		await expect(page.getByTestId('process-status')).toHaveAttribute('data-status', 'online');
+		const procs = page.getByTestId('app-processes');
+		await expect(procs.locator('[data-process="web"]')).toContainText('Çalışıyor');
+		await expect(procs.locator('[data-process="worker"]')).toContainText('Çalışıyor');
+		await expectNoOverflow(page);
+
+		// stopping the app stops every entry
+		await page.getByRole('button', { name: 'Durdur…' }).click();
+		await page
+			.getByRole('alertdialog')
+			.getByRole('button', { name: 'Durdur', exact: true })
+			.click();
+		await expect(page.getByTestId('process-status')).toHaveAttribute('data-status', 'stopped');
+		await expect(procs.locator('[data-process="worker"]')).toContainText('Durdu');
+
+		await page.goto('/apps');
+		await rowMenu(appRow(page, id), 'Uygulamayı sil…');
+		await page
+			.getByRole('alertdialog')
+			.getByRole('button', { name: 'Uygulamayı sil', exact: true })
+			.click();
+		await expect(appRow(page, id)).toHaveCount(0);
+	}
+);
 
 ownTest('deletes an app from the list with a confirm', async ({ own }, t) => {
 	const { page } = own;

@@ -165,7 +165,10 @@ export const fail2banConfig = z.object({
 	findtime: z.string().regex(/^\d+[smhd]?$/),
 	bantime: z.string().regex(/^-?\d+[smhdw]?$/)
 });
-export const pm2Name = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/);
+/** `app-<id>` or `app-<id>:<entry>` for one entry of an ecosystem file. */
+export const pm2Name = z
+	.string()
+	.regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}(:[A-Za-z0-9][A-Za-z0-9_.-]{0,39})?$/);
 export const pm2Process = z.object({
 	name: z.string(),
 	pmId: nonNeg,

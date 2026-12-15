@@ -14,7 +14,7 @@ import {
 	summarizeProcess,
 	type Runtime
 } from '#lib/server/app-runtime.js';
-import { listApps, pm2Name } from '#lib/server/apps.js';
+import { listApps } from '#lib/server/apps.js';
 import { runtimeUsage, type ProcessSummary } from '#lib/apps.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -28,13 +28,13 @@ export const load: PageServerLoad = async (event) => {
 		.parse(event.url.searchParams.get('tab') ?? undefined);
 	const rows = listApps();
 	// a pm2 that cannot be asked leaves the status "unknown" instead of failing the page
-	const processes = await appProcesses().catch(() => null);
+	const processes = await appProcesses(rows.map((a) => a.id)).catch(() => null);
 	const runtimes: Runtime[] = await listRuntimes().catch(() => []);
 	const usage = runtimeUsage(rows);
 	return {
 		tab,
 		apps: rows.map((a) => {
-			const p = processes?.get(pm2Name(a.id));
+			const p = processes?.get(a.id);
 			const process: ProcessSummary | null | undefined =
 				processes === null ? undefined : p ? summarizeProcess(p) : null;
 			return {

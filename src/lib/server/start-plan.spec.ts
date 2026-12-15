@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest';
+import {
+	entryFromStart,
+	parseEcosystem,
+	parsePackageStart,
+	planFromRow,
+	processNames,
+	resolveStartPlan,
+	StartPlanError
+} from './start-plan.js';
+
+describe('parseEcosystem', () => {
+	it('normalises pm2 entries: names, args, cluster instances, env and memory', () => {
+		const entries = parseEcosystem({
+			apps: [
+				{ script: 'build/index.js', args: '--port 3000', env: { A: 1, PORT: 3000, HOME: '/x' } },
+				{
+					name: 'Worker Queue',
+					script: 'worker.js',
+					instances: 'max',
+					exec_mode: 'cluster',
+					node_args: ['--max-old-space-size=512'],
+					env_production: { B: true },
+					max_memory_restart: '300M',
+					cwd: 'packages/worker'
+				},
+				{ name: 'index', script: 'bin/run', interpreter: 'none' }
+			]
+		});
+		expect(entries.map((e) => e.name)).toEqual(['index', 'Worker-Queue', 'index-2']);
+		expect(entries[0]).toMatchObject({ args: ['--port', '3000'], env: { A: '1' }, instances: 1 });
+		expect(entries[1]).toMatchObject({
+			instances: 2,
+			execMode: 'cluster',
+			nodeArgs: ['--max-old-space-size=512'],
+			env: { B: 'true' },
+			maxMemory: '300M',
+			cwd: 'packages/worker'
+		});
+		expect(entries[2]).toMatchObject({ interpreter: 'none', execMode: 'fork' });
+	});
+	it('accepts a bare array and rejects escapes and foreign interpreters', () => {
+		expect(parseEcosystem([{ script: 'a.js' }])).toHaveLength(1);
+		expect(() => parseEcosystem({ apps: [] })).toThrow(StartPlanError);
+		expect(() => parseEcosystem([{ script: '/etc/passwd' }])).toThrow(StartPlanError);
+		expect(() => parseEcosystem([{ script: '../x.js' }])).toThrow(StartPlanError);
+		expect(() => parseEcosystem([{ script: 'app.py', interpreter: 'python3' }])).toThrow(
+			StartPlanError
+		);
+	});
+});
+
+describe('package.json start', () => {
+	it('runs `node file` directly and anything else through npm', () => {
+		expect(
+			parsePackageStart('{"scripts":{"start":"node --enable-source-maps build/index.js --x"}}')
+		).toEqual(['node', '--enable-source-maps', 'build/index.js', '--x']);
+		expect(parsePackageStart('{"scripts":{}}')).toBeNull();
+		expect(() => parsePackageStart('{')).toThrow(StartPlanError);
+		expect(
+			entryFromStart(['node', '--enable-source-maps', 'build/index.js', '--x'], '/opt/n/bin/node')
+		).toMatchObject({
+			script: 'build/index.js',
+			nodeArgs: ['--enable-source-maps'],
+			args: ['--x']
+		});
+		expect(entryFromStart(['tsx', 'src/server.ts'], '/opt/n/bin/node')).toMatchObject({
+			script: '/opt/n/lib/node_modules/npm/bin/npm-cli.js',
+			args: ['start']
+		});
+	});
+});
+
+describe('resolveStartPlan', () => {
+	const row = { script: '', args: '[]', instances: 1, execMode: 'fork' as const, maxMemory: null };
+	it('prefers the row script, then the ecosystem file, then package.json', async () => {
+		expect(planFromRow({ ...row, script: 'server.js' })).toMatchObject({ kind: 'script' });
+		const files: Record<string, string> = {
+			'/r/ecosystem.config.cjs': 'x',
+			'/r/package.json': '{"scripts":{"start":"node app.js"}}'
+		};
+		const agent = {
+			exists: (p: string) => Promise.resolve(p in files),
+			read: (p: string) => Promise.resolve(files[p]),
+			inspect: () =>
+				Promise.resolve('[{"name":"web","script":"s.js"},{"name":"w","script":"w.js"}]')
+		};
+		const eco = await resolveStartPlan(row, '/r', '/n/bin/node', agent);
+		expect(eco.kind).toBe('ecosystem');
+		expect(processNames('app-x', eco)).toEqual(['app-x:web', 'app-x:w']);
+		delete files['/r/ecosystem.config.cjs'];
+		const pkg = await resolveStartPlan(row, '/r', '/n/bin/node', agent);
+		expect(pkg).toMatchObject({ kind: 'package', entries: [{ script: 'app.js' }] });
+		expect(processNames('app-x', pkg)).toEqual(['app-x']);
+		delete files['/r/package.json'];
+		await expect(resolveStartPlan(row, '/r', '/n/bin/node', agent)).rejects.toThrow(
+			/no start file/
+		);
+	});
+	it('reports an ecosystem file that does not evaluate to JSON', async () => {
+		const agent = {
+			exists: () => Promise.resolve(true),
+			read: () => Promise.resolve(''),
+			inspect: () => Promise.resolve('ran inspect')
+		};
+		await expect(resolveStartPlan(row, '/r', '/n/bin/node', agent)).rejects.toThrow(
+			/could not be evaluated/
+		);
+	});
+});

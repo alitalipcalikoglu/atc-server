@@ -1,8 +1,8 @@
 // Deploys as panel jobs: one running deploy per target, log lines streamed through the job registry
 // (`/api/jobs/[id]/stream`), the deploy row written by the pipeline itself. Archive deploys first
 // receive the upload under <dir>/uploads, then run like any other deploy.
-import { fakeSetProcess } from '#lib/server/app-runtime.js';
-import { getApp, appDir, pm2Name, type AppRow } from '#lib/server/apps.js';
+import { fakeProcessNames, fakeSetProcess } from '#lib/server/app-runtime.js';
+import { getApp, appDir, type AppRow } from '#lib/server/apps.js';
 import { runDeploy, type DeployKind, type DeployOutcome } from '#lib/server/deploy.js';
 import { uploadFromBody } from '#lib/server/files.js';
 import { log } from '#lib/server/log.js';
@@ -59,7 +59,12 @@ const defaultRunners: Runners = {
 			{ ...opts, emit },
 			fake ? { fetch: () => Promise.resolve(new Response(null, { status: 200 })) } : {}
 		);
-		if (fake && outcome.status === 'ok') fakeSetProcess(pm2Name(row.id), 'online');
+		if (fake && outcome.status === 'ok') {
+			const names = outcome.processNames ?? [];
+			for (const stale of fakeProcessNames(row.id))
+				if (!names.includes(stale)) fakeSetProcess(stale, null);
+			for (const name of names) fakeSetProcess(name, 'online');
+		}
 		return outcome;
 	},
 	site: (row, opts, emit) => runSiteDeploy(row, { ...opts, emit })

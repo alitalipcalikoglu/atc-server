@@ -96,6 +96,8 @@ export function moveStep<T>(list: readonly T[], index: number, delta: -1 | 1): T
 export type DeploySource =
 	{ kind: 'git'; url: string; branch: string; publicKey: string } | { kind: 'archive' } | null;
 
+export type ProcessRow = ProcessSummary & { name: string };
+
 export type AppSummary = {
 	id: string;
 	name: string;
@@ -133,7 +135,7 @@ export const emptyAppValues = (): AppValues => ({
 	sourceKind: 'git',
 	url: '',
 	branch: 'main',
-	script: 'server.js',
+	script: '',
 	args: '',
 	nodeVersion: '',
 	instances: '1',

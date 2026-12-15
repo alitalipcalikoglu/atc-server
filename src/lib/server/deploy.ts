@@ -7,11 +7,22 @@ import { agent as realAgent } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { deploy } from '#lib/server/db/schema.js';
 import type { OpName, OpParams, OpResult } from '#lib/shared/agent/ops.js';
+import { splitArgs } from '#lib/server/argv.js';
+import {
+	INSPECT_STEP,
+	inspectStep,
+	processNames,
+	resolveStartPlan,
+	type StartPlan
+} from '#lib/server/start-plan.js';
+
+export { splitArgs };
 import {
 	appEnv,
 	appRecipe,
 	appSource,
 	KEEP_RELEASES,
+	ownsProcess,
 	pm2Name,
 	setCurrentRelease,
 	type AppRow,
@@ -57,33 +68,9 @@ export type DeployOutcome = {
 	releaseDir: string | null;
 	commit: string | null;
 	error: string | null;
+	/** pm2 process names the deploy (or its rollback) started; static sites have none. */
+	processNames?: string[];
 };
-
-/** Splits a command line into argv: whitespace separated, single/double quotes, backslash escapes. */
-export function splitArgs(command: string): string[] {
-	const out: string[] = [];
-	let cur = '';
-	let quote: '"' | "'" | null = null;
-	let has = false;
-	for (let i = 0; i < command.length; i++) {
-		const c = command[i];
-		if (quote) {
-			if (c === quote) quote = null;
-			else if (c === '\\' && quote === '"' && i + 1 < command.length) cur += command[++i];
-			else cur += c;
-		} else if (c === '"' || c === "'") {
-			quote = c;
-			has = true;
-		} else if (c === '\\' && i + 1 < command.length) cur += command[++i];
-		else if (/\s/.test(c)) {
-			if (cur || has) out.push(cur);
-			cur = '';
-			has = false;
-		} else cur += c;
-	}
-	if (cur || has) out.push(cur);
-	return out;
-}
 
 export function nodeBinFor(
 	row: Pick<AppRow, 'nodeVersion'>,
@@ -151,7 +138,7 @@ export type StepRunner = (
 	env?: Record<string, string>
 ) => Promise<string | null>;
 
-/** Runs job steps as a unix user, streaming lines to `emit`; resolves with the `commit` step's output. */
+/** Runs job steps as a unix user, streaming lines to `emit`; resolves with the `commit`/`inspect` step's output. */
 export function makeStepRunner(ctx: {
 	agent: AgentLike;
 	user: string;
@@ -181,7 +168,8 @@ export function makeStepRunner(ctx: {
 					if (event === 'log') {
 						const l = data as { step: string; stream: string; line: string };
 						ctx.emit(l.stream === 'sys' ? l.line : `[${l.step}] ${l.line}`);
-						if (l.step === 'commit' && l.stream === 'out') commitLine = l.line.trim();
+						if ((l.step === 'commit' || l.step === INSPECT_STEP) && l.stream === 'out')
+							commitLine = (commitLine ?? '') + l.line.trim();
 					} else if (event === 'progress') {
 						const p = data as { step: string; status: string; code?: number | null; ms?: number };
 						if (p.status !== 'running')
@@ -427,31 +415,66 @@ export async function runDeploy(
 		signal: opts.signal
 	});
 	const switchTo = (dir: string) => runSteps('switch', switchSteps(row.dir, dir));
-	const start = () =>
-		d.agent.call(
-			'pm2.start',
-			{
-				name: pm2Name(row.id),
-				script: `${row.dir}/current/${row.script}`,
-				cwd: `${row.dir}/current`,
-				user: row.user,
-				interpreter: nodeBin,
-				args: JSON.parse(row.args) as string[],
-				nodeArgs: [],
-				env: { ...baseEnv, ...appEnv(row) },
-				instances: row.instances,
-				execMode: row.execMode,
-				...(row.maxMemory ? { maxMemoryRestart: row.maxMemory } : {}),
-				logDir: `${row.dir}/logs`,
-				killTimeoutMs: 5000,
-				replace: true
-			},
-			{ timeoutMs: 120_000 }
+	const base = pm2Name(row.id);
+	const planAgent = {
+		exists: (path: string) =>
+			d.agent.call('fs.stat', { path }).then(
+				() => true,
+				() => false
+			),
+		read: (path: string) =>
+			d.agent.call('fs.read', { path, maxBytes: 256 * 1024 }).then((r) => r.content),
+		inspect: (file: string) =>
+			runSteps(INSPECT_STEP, [{ ...inspectStep(file), cwd: dirname(file) }])
+	};
+	/** Starts every entry of the release's plan and drops processes of the app that it no longer has. */
+	const startFor = async (dir: string): Promise<string[]> => {
+		const plan: StartPlan = await resolveStartPlan(row, dir, nodeBin, planAgent);
+		const names = processNames(base, plan);
+		emit(
+			`-- start: ${plan.kind === 'script' ? row.script : `${plan.file} (${plan.entries.map((e) => e.name).join(', ')})`}`
 		);
+		const existing = await d.agent
+			.call('pm2.list', {}, { timeoutMs: 15_000 })
+			.then((r) => r.processes.map((p) => p.name))
+			.catch(() => [] as string[]);
+		for (const stale of existing.filter((n) => ownsProcess(row.id, n) && !names.includes(n))) {
+			emit(`-- removing ${stale}`);
+			await d.agent
+				.call('pm2.action', { name: stale, action: 'delete' }, { timeoutMs: 60_000 })
+				.catch(() => undefined);
+		}
+		const userEnv = appEnv(row);
+		for (const [i, entry] of plan.entries.entries()) {
+			const cwd = entry.cwd ? `${row.dir}/current/${entry.cwd}` : `${row.dir}/current`;
+			await d.agent.call(
+				'pm2.start',
+				{
+					name: names[i],
+					script: entry.script.startsWith('/') ? entry.script : `${cwd}/${entry.script}`,
+					cwd,
+					user: row.user,
+					interpreter: entry.interpreter === 'none' ? 'none' : nodeBin,
+					args: entry.args,
+					nodeArgs: entry.nodeArgs,
+					env: { ...baseEnv, ...userEnv, ...entry.env },
+					instances: entry.instances,
+					execMode: entry.execMode,
+					...(entry.maxMemory ? { maxMemoryRestart: entry.maxMemory } : {}),
+					logDir: `${row.dir}/logs`,
+					killTimeoutMs: 5000,
+					replace: true
+				},
+				{ timeoutMs: 120_000 }
+			);
+		}
+		return names;
+	};
 
 	let status: DeployOutcome['status'] = 'ok';
 	let error: string | null = null;
 	let commit: string | null = null;
+	let started: string[];
 	try {
 		emit(`== deploy ${opts.kind} -> ${releaseDir}`);
 		if (opts.kind === 'git') {
@@ -469,8 +492,7 @@ export async function runDeploy(
 			emit(`-- rollback to ${releaseDir}`);
 		}
 		await switchTo(releaseDir);
-		emit('-- starting process');
-		await start();
+		started = await startFor(releaseDir);
 		if (row.healthPath) {
 			emit(`-- health check ${row.healthPath} (max ${Math.round(row.healthTimeoutMs / 1000)} s)`);
 			const h = await healthCheck(
@@ -496,11 +518,12 @@ export async function runDeploy(
 		error = e instanceof Error ? e.message : String(e);
 		emit(`!! ${error}`);
 		status = 'failed';
+		started = [];
 		if (previous && previous !== releaseDir && opts.kind !== 'rollback') {
 			emit(`-- rolling back to ${previous}`);
 			try {
 				await switchTo(previous);
-				await start();
+				started = await startFor(previous);
 				status = 'rolled_back';
 				emit('-- rollback done');
 			} catch (re) {
@@ -513,5 +536,12 @@ export async function runDeploy(
 		.set({ status, finishedAt: d.now().toISOString(), commit, log: log.join('\n'), error })
 		.where(eq(deploy.id, id))
 		.run();
-	return { id, status, releaseDir: status === 'ok' ? releaseDir : null, commit, error };
+	return {
+		id,
+		status,
+		releaseDir: status === 'ok' ? releaseDir : null,
+		commit,
+		error,
+		processNames: started
+	};
 }

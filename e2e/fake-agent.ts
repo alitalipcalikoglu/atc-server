@@ -53,6 +53,11 @@ function input(s: Session, text: string): void {
 }
 
 const FAKE_PUBLIC_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5FAKEKEY caddy@atc-server\n';
+/** What the "workers" repository's ecosystem file evaluates to (apps left without a start file). */
+const FAKE_ECOSYSTEM = JSON.stringify([
+	{ name: 'web', script: 'server.js' },
+	{ name: 'worker', script: 'worker.js', instances: 2, exec_mode: 'cluster' }
+]);
 
 /** A certificate that ends `days` from now, so the sites page can show valid and overdue states. */
 const fakeCert = (domain: string, days: number) => ({
@@ -245,8 +250,29 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 						? 'deadbeef'
 						: st.name === 'ls-remote'
 							? `${'a'.repeat(40)}\trefs/heads/main`
-							: `fake: ${st.cmd} ${(st.args ?? []).join(' ')}`
+							: st.name === 'inspect'
+								? FAKE_ECOSYSTEM
+								: `fake: ${st.cmd} ${(st.args ?? []).join(' ')}`
 				);
+				// a clone of the "workers" repository brings an ecosystem file with it
+				if (st.name === 'clone' && (st.args ?? []).some((a) => a.includes('/workers'))) {
+					const dir = (st.args ?? []).at(-1)!;
+					const quiet = () => undefined;
+					try {
+						handleFs('fs.mkdir', { path: dir }, quiet);
+					} catch {
+						/* exists */
+					}
+					handleFs(
+						'fs.write',
+						{
+							path: `${dir}/ecosystem.config.cjs`,
+							content: 'module.exports={apps:[]}',
+							encoding: 'utf8'
+						},
+						quiet
+					);
+				}
 				if (st.name === 'keygen') {
 					const key = (st.args ?? [])[(st.args ?? []).indexOf('-f') + 1];
 					if (key)

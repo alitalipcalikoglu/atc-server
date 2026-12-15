@@ -16,7 +16,8 @@
 		statusKey,
 		statusTone,
 		type ActiveApp,
-		type AppSummary
+		type AppSummary,
+		type ProcessRow
 	} from '#lib/apps.js';
 	import { statusLabels } from '#lib/apps-labels.js';
 	import { formatBytes, formatDuration, formatPercent } from '#lib/format.js';
@@ -30,11 +31,14 @@
 
 	let {
 		app,
+		processes,
 		currentRelease,
 		sites,
 		active = $bindable(null)
 	}: {
 		app: AppSummary;
+		/** Every pm2 process of the app; more than one when it runs from an ecosystem file. */
+		processes: readonly ProcessRow[];
 		currentRelease: string | null;
 		sites: readonly Site[];
 		active: ActiveApp;
@@ -128,6 +132,50 @@
 		{/if}
 	</Card.Content>
 </Card.Root>
+
+{#if processes.length > 1}
+	<Card.Root>
+		<Card.Header>
+			<Card.Title><h2>{m.apps_processes_title()}</h2></Card.Title>
+			<Card.Description>{m.apps_processes_desc()}</Card.Description>
+		</Card.Header>
+		<Card.Content>
+			<Table.Root aria-label={m.apps_processes_title()} data-testid="app-processes">
+				<Table.Header>
+					<Table.Row>
+						<Table.Head>{m.apps_col_process()}</Table.Head>
+						<Table.Head>{m.apps_col_status()}</Table.Head>
+						<Table.Head class="max-sm:hidden">{m.apps_kv_pid()}</Table.Head>
+						<Table.Head class="text-right">{m.apps_kv_memory()}</Table.Head>
+						<Table.Head class="text-right max-sm:hidden">{m.apps_kv_cpu()}</Table.Head>
+						<Table.Head class="text-right max-sm:hidden">{m.apps_kv_restarts()}</Table.Head>
+					</Table.Row>
+				</Table.Header>
+				<Table.Body>
+					{#each processes as proc (proc.name)}
+						{@const k = statusKey(proc)}
+						<Table.Row data-process={proc.name}>
+							<Table.Cell class="font-mono text-sm break-all">{proc.name}</Table.Cell>
+							<Table.Cell><StatusBadge tone={statusTone(k)} text={statusLabels[k]()} /></Table.Cell>
+							<Table.Cell class="text-sm tabular-nums max-sm:hidden">
+								{proc.pid ?? none()}
+							</Table.Cell>
+							<Table.Cell class="text-right text-sm tabular-nums">
+								{formatBytes(proc.memoryBytes)}
+							</Table.Cell>
+							<Table.Cell class="text-right text-sm tabular-nums max-sm:hidden">
+								{formatPercent(proc.cpuPct)}
+							</Table.Cell>
+							<Table.Cell class="text-right text-sm tabular-nums max-sm:hidden">
+								{proc.restarts}
+							</Table.Cell>
+						</Table.Row>
+					{/each}
+				</Table.Body>
+			</Table.Root>
+		</Card.Content>
+	</Card.Root>
+{/if}
 
 <Card.Root>
 	<Card.Header>

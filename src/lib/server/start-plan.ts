@@ -1,0 +1,256 @@
+// What pm2 runs for an app: the start file the user typed, or, when it is left empty, the entries of
+// an ecosystem file found in the release (pm2's own format, one process per entry) or the
+// package.json `start` script. Pure helpers are exported for tests; the resolver asks the agent.
+import { dirname } from 'node:path';
+import { z } from 'zod';
+import { RESERVED_ENV, type AppRow } from '#lib/server/apps.js';
+import { splitArgs } from '#lib/server/argv.js';
+
+export const ECOSYSTEM_FILES = [
+	'ecosystem.config.cjs',
+	'ecosystem.config.js',
+	'ecosystem.config.json'
+] as const;
+/** `instances: 'max'` cannot be resolved by the panel; this many cluster workers are started instead. */
+export const MAX_INSTANCES_FALLBACK = 2;
+const MAX_ENTRIES = 10;
+
+export type StartEntry = {
+	/** Process name suffix (`<pm2Name>:<name>`); the plain app name for a single-script app. */
+	name: string;
+	/** Relative to `cwd`; absolute only for the panel's own npm shim. */
+	script: string;
+	args: string[];
+	nodeArgs: string[];
+	interpreter: 'node' | 'none';
+	/** Relative to the release directory; null = the release directory. */
+	cwd: string | null;
+	instances: number;
+	execMode: 'fork' | 'cluster';
+	env: Record<string, string>;
+	maxMemory: string | null;
+};
+export type StartPlan = {
+	kind: 'script' | 'ecosystem' | 'package';
+	/** The file the entries came from, relative to the release directory. */
+	file: string | null;
+	entries: StartEntry[];
+};
+
+export class StartPlanError extends Error {}
+
+const relPath = z
+	.string()
+	.trim()
+	.min(1)
+	.max(200)
+	.refine((s) => !s.startsWith('/') && !s.split('/').includes('..'), 'relative path');
+const strOrList = z.union([z.string(), z.array(z.union([z.string(), z.number()]))]);
+const ecosystemEntry = z
+	.object({
+		name: z.string().trim().min(1).max(40).optional(),
+		script: relPath,
+		args: strOrList.optional(),
+		node_args: strOrList.optional(),
+		interpreter_args: strOrList.optional(),
+		interpreter: z.string().trim().optional(),
+		cwd: relPath.optional(),
+		instances: z.union([z.number().int(), z.string()]).optional(),
+		exec_mode: z.string().optional(),
+		env: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+		env_production: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+		max_memory_restart: z.union([z.string(), z.number()]).optional()
+	})
+	.loose();
+
+const toList = (v: z.infer<typeof strOrList> | undefined): string[] =>
+	v === undefined ? [] : typeof v === 'string' ? splitArgs(v) : v.map(String);
+
+/** Keys the panel owns: identity comes from the unix user, PORT from the app row. */
+const dropReserved = (
+	env: Record<string, string | number | boolean> = {}
+): Record<string, string> =>
+	Object.fromEntries(
+		Object.entries(env)
+			.filter(([k]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && !RESERVED_ENV.has(k))
+			.map(([k, v]) => [k, String(v)])
+	);
+
+const processName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/);
+const baseName = (script: string) =>
+	script
+		.split('/')
+		.pop()!
+		.replace(/\.[cm]?[jt]s$/, '');
+
+/** The `apps` of an ecosystem file (already evaluated to JSON) as start entries. */
+export function parseEcosystem(raw: unknown): StartEntry[] {
+	const list = Array.isArray(raw)
+		? raw
+		: ((raw as { apps?: unknown })?.apps ??
+			(raw as { default?: { apps?: unknown } })?.default?.apps);
+	if (!Array.isArray(list) || list.length === 0)
+		throw new StartPlanError('ecosystem file has no apps');
+	if (list.length > MAX_ENTRIES) throw new StartPlanError(`more than ${MAX_ENTRIES} apps`);
+	const used = new Set<string>();
+	return list.map((item, i) => {
+		const r = ecosystemEntry.safeParse(item);
+		if (!r.success)
+			throw new StartPlanError(`apps[${i}]: ${r.error.issues[0]?.message ?? 'invalid'}`);
+		const e = r.data;
+		const interpreter = e.interpreter ?? 'node';
+		if (interpreter !== 'node' && interpreter !== 'none' && !/\/node$/.test(interpreter))
+			throw new StartPlanError(`apps[${i}]: interpreter "${interpreter}" is not supported`);
+		let name = (e.name ?? baseName(e.script)).replace(/[^A-Za-z0-9_.-]+/g, '-').slice(0, 40);
+		if (!processName.safeParse(name).success) name = `app${i + 1}`;
+		let unique = name;
+		for (let n = 2; used.has(unique); n++) unique = `${name}-${n}`;
+		used.add(unique);
+		const inst =
+			typeof e.instances === 'number'
+				? e.instances
+				: e.instances === undefined
+					? 1
+					: /^\d+$/.test(e.instances)
+						? Number(e.instances)
+						: MAX_INSTANCES_FALLBACK;
+		const instances = inst <= 0 ? MAX_INSTANCES_FALLBACK : Math.min(inst, 32);
+		const cluster = e.exec_mode === 'cluster' || e.exec_mode === 'cluster_mode';
+		const mem = e.max_memory_restart === undefined ? null : String(e.max_memory_restart);
+		return {
+			name: unique,
+			script: e.script,
+			args: toList(e.args),
+			nodeArgs: [...toList(e.node_args), ...toList(e.interpreter_args)],
+			interpreter: interpreter === 'none' ? 'none' : 'node',
+			cwd: e.cwd ?? null,
+			instances: cluster ? instances : 1,
+			execMode: cluster && interpreter !== 'none' ? 'cluster' : 'fork',
+			env: { ...dropReserved(e.env), ...dropReserved(e.env_production) },
+			maxMemory: mem && /^\d+[KMG]$/.test(mem) ? mem : null
+		};
+	});
+}
+
+/** The `start` script of a package.json as argv; null when there is none. */
+export function parsePackageStart(text: string): string[] | null {
+	let pkg: unknown;
+	try {
+		pkg = JSON.parse(text);
+	} catch {
+		throw new StartPlanError('package.json is not valid JSON');
+	}
+	const start = (pkg as { scripts?: Record<string, unknown> })?.scripts?.start;
+	if (typeof start !== 'string' || !start.trim()) return null;
+	return splitArgs(start.trim());
+}
+
+/** npm's CLI entry next to a Node binary (official tarball layout). */
+export const npmCli = (nodeBin: string) =>
+	`${dirname(dirname(nodeBin))}/lib/node_modules/npm/bin/npm-cli.js`;
+
+/** `node [flags] script [args]` runs the script directly; anything else runs through `npm start`. */
+export function entryFromStart(argv: string[], nodeBin: string): StartEntry {
+	const base = {
+		name: 'start',
+		cwd: null,
+		instances: 1,
+		execMode: 'fork' as const,
+		env: {},
+		maxMemory: null,
+		interpreter: 'node' as const
+	};
+	if (argv[0] === 'node') {
+		const nodeArgs: string[] = [];
+		let i = 1;
+		while (i < argv.length && argv[i].startsWith('-')) nodeArgs.push(argv[i++]);
+		const script = argv[i];
+		if (script && relPath.safeParse(script).success)
+			return { ...base, script, args: argv.slice(i + 1), nodeArgs };
+	}
+	return { ...base, script: npmCli(nodeBin), args: ['start'], nodeArgs: [] };
+}
+
+/** The plan for an app whose start file is set: one process, as before. */
+export function planFromRow(
+	row: Pick<AppRow, 'script' | 'args' | 'instances' | 'execMode' | 'maxMemory'>
+): StartPlan | null {
+	if (!row.script) return null;
+	return {
+		kind: 'script',
+		file: null,
+		entries: [
+			{
+				name: 'app',
+				script: row.script,
+				args: JSON.parse(row.args) as string[],
+				nodeArgs: [],
+				interpreter: 'node',
+				cwd: null,
+				instances: row.instances,
+				execMode: row.execMode,
+				env: {},
+				maxMemory: row.maxMemory
+			}
+		]
+	};
+}
+
+/** Inline program that prints an ecosystem file's apps as JSON (run as the app user, as a job step). */
+export const INSPECT_SCRIPT =
+	'const c=require(process.argv[1]);const a=Array.isArray(c)?c:(c&&c.apps)||(c&&c.default&&c.default.apps)||[];process.stdout.write(JSON.stringify(a))';
+
+export const INSPECT_STEP = 'inspect';
+export function inspectStep(file: string) {
+	return {
+		name: INSPECT_STEP,
+		cmd: 'node',
+		args: ['-e', INSPECT_SCRIPT, file],
+		timeoutMs: 30_000,
+		okCodes: [0]
+	};
+}
+
+export type PlanAgent = {
+	/** Whether the file exists in the release. */
+	exists: (path: string) => Promise<boolean>;
+	/** The file's text. */
+	read: (path: string) => Promise<string>;
+	/** Runs the inspect step in the release directory; resolves with its stdout. */
+	inspect: (file: string) => Promise<string | null>;
+};
+
+/** Resolves the plan for a release: the row's script, else an ecosystem file, else `npm start`. */
+export async function resolveStartPlan(
+	row: Pick<AppRow, 'script' | 'args' | 'instances' | 'execMode' | 'maxMemory'>,
+	releaseDir: string,
+	nodeBin: string,
+	agent: PlanAgent
+): Promise<StartPlan> {
+	const own = planFromRow(row);
+	if (own) return own;
+	for (const file of ECOSYSTEM_FILES) {
+		if (!(await agent.exists(`${releaseDir}/${file}`))) continue;
+		const out = await agent.inspect(`${releaseDir}/${file}`);
+		let json: unknown;
+		try {
+			json = JSON.parse(out ?? '');
+		} catch {
+			throw new StartPlanError(`${file} could not be evaluated`);
+		}
+		return { kind: 'ecosystem', file, entries: parseEcosystem(json) };
+	}
+	if (await agent.exists(`${releaseDir}/package.json`)) {
+		const argv = parsePackageStart(await agent.read(`${releaseDir}/package.json`));
+		if (argv)
+			return { kind: 'package', file: 'package.json', entries: [entryFromStart(argv, nodeBin)] };
+	}
+	throw new StartPlanError(
+		'no start file: set one in the app settings or add ecosystem.config.cjs or a package.json start script'
+	);
+}
+
+/** pm2 process names of a plan: `<base>` for a single script, `<base>:<entry>` for ecosystem entries. */
+export function processNames(base: string, plan: StartPlan): string[] {
+	return plan.kind === 'ecosystem' ? plan.entries.map((e) => `${base}:${e.name}`) : [base];
+}

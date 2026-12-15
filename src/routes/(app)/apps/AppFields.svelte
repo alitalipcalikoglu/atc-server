@@ -91,7 +91,6 @@
 	help={m.apps_field_script_help()}
 	error={errors.script}
 	bind:value={values.script}
-	required
 />
 {#if mode === 'edit'}
 	<TextField

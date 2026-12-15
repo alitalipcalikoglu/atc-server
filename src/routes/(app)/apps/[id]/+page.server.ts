@@ -13,7 +13,14 @@ import {
 	sourceAction,
 	updateAppAction
 } from '#lib/server/app-actions.js';
-import { appLogs, appProcess, listRuntimes, summarizeProcess } from '#lib/server/app-runtime.js';
+import {
+	aggregateProcesses,
+	appLogs,
+	appProcessList,
+	entryName,
+	listRuntimes,
+	summarizeProcess
+} from '#lib/server/app-runtime.js';
 import { appEnv, appRecipe, appSource, envToText, listDeploys } from '#lib/server/apps.js';
 import { listSites, parseDomains } from '#lib/server/sites.js';
 import { joinArgs, memoryToMb } from '#lib/apps.js';
@@ -31,7 +38,8 @@ export const load: PageServerLoad = async (event) => {
 		.enum(TABS)
 		.catch('overview')
 		.parse(event.url.searchParams.get('tab') ?? undefined);
-	const p = await appProcess(row).catch(() => undefined);
+	const list = await appProcessList(row).catch(() => undefined);
+	const p = list === undefined ? undefined : aggregateProcesses(list);
 	const source = appSource(row);
 	const deploys =
 		tab === 'releases' || tab === 'deploy' ? listDeploys(row.id, 20, undefined, 'app') : [];
@@ -50,6 +58,10 @@ export const load: PageServerLoad = async (event) => {
 			currentRelease: row.currentRelease,
 			process: p === undefined ? undefined : p === null ? null : summarizeProcess(p)
 		},
+		processes: (list ?? []).map((x) => ({
+			name: entryName(row.id, x.name) ?? x.name,
+			...summarizeProcess(x)
+		})),
 		sites:
 			tab === 'overview'
 				? listSites()

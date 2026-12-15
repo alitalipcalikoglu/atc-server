@@ -298,8 +298,11 @@ defineOp('pm2.follow', async ({ name }, ctx: OpContext) => {
 	return new Promise((resolve) => {
 		const emit = (stream: 'out' | 'err' | 'event', line: string) =>
 			ctx.emit('log', { stream, line, at: new Date().toISOString() });
-		const forName = (packet: unknown) =>
-			(packet as { process?: { name?: string } })?.process?.name === name;
+		// `name` alone or every `name:<entry>` process of an app started from an ecosystem file
+		const forName = (packet: unknown) => {
+			const n = (packet as { process?: { name?: string } })?.process?.name;
+			return n === name || (typeof n === 'string' && n.startsWith(`${name}:`));
+		};
 		bus.on(
 			'log:out',
 			(p) => forName(p) && emit('out', String((p as { data: string }).data).replace(/\n$/, ''))
