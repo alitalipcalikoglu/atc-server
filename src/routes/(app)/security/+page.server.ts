@@ -18,8 +18,10 @@ import {
 import { loadSecurity } from '#lib/server/security-view.js';
 import { SECURITY_TABS } from '#lib/security.js';
 import type { Actions, PageServerLoad } from './$types';
+import { REFRESH } from '#lib/refresh.js';
 
 export const load: PageServerLoad = async (event) => {
+	event.depends(REFRESH.security);
 	requireSudo(event);
 	const tab = z
 		.enum(SECURITY_TABS)

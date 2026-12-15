@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import type { Component, Snippet } from 'svelte';
 	import { enhance } from '$app/forms';
 	import type { ActionOutcome } from '#lib/services.js';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
@@ -15,6 +15,7 @@
 		open = $bindable(false),
 		trigger = true,
 		icon,
+		iconComponent,
 		ghost = false
 	}: {
 		action: string;
@@ -29,6 +30,7 @@
 		open?: boolean;
 		trigger?: boolean;
 		icon?: Snippet;
+		iconComponent?: Component;
 		ghost?: boolean;
 	} = $props();
 
@@ -57,6 +59,7 @@
 		bind:open
 		{trigger}
 		{icon}
+		{iconComponent}
 		{ghost}
 		onconfirm={() => form?.requestSubmit()}
 	/>

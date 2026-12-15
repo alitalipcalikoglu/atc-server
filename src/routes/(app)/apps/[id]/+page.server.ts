@@ -39,6 +39,7 @@ import { listReleaseDirs, orphanDirs, totalBytes } from '#lib/server/release-dir
 import { listSites, parseDomains } from '#lib/server/sites.js';
 import { joinArgs, memoryToMb } from '#lib/apps.js';
 import type { Actions, PageServerLoad } from './$types';
+import { REFRESH } from '#lib/refresh.js';
 
 const TABS = ['overview', 'deploy', 'releases', 'logs', 'env', 'files', 'settings'] as const;
 /** The log dialog shows the end of a long log; the full text stays in the database. */
@@ -50,6 +51,7 @@ const ALL_DEPLOYS = 10_000;
 const RELEASE_NAME_RE = /^[\w.-]{1,100}$/;
 
 export const load: PageServerLoad = async (event) => {
+	event.depends(REFRESH.app);
 	requireSudo(event);
 	const row = ownApp(event.params.id);
 	const tab = z

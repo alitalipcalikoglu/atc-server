@@ -78,4 +78,4 @@
 	</Card.Content>
 </Card.Root>
 
-<FileManager data={files} {base} actionPrefix="fs_" />
+<FileManager data={files} {base} actionPrefix="fs_" scope="app" />

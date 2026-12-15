@@ -16,11 +16,13 @@ import { summarizeContainer } from '#lib/server/docker-view.js';
 import { containerForm, formatPorts, splitEnv } from '#lib/docker.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import type { Actions, PageServerLoad } from './$types';
+import { REFRESH } from '#lib/refresh.js';
 
 const TABS = ['overview', 'logs', 'console'] as const;
 const LOG_LINES = 200;
 
 export const load: PageServerLoad = async (event) => {
+	event.depends(REFRESH.container);
 	requireSudo(event);
 	const tab = z
 		.enum(TABS)

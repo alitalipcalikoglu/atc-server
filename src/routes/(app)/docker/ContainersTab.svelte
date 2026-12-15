@@ -31,6 +31,8 @@
 	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import AddButton from '#lib/components/app/AddButton.svelte';
 
 	let {
 		containers,
@@ -54,6 +56,8 @@
 				bind:value={query}
 			/>
 		{/if}
+		<RefreshButton scope="docker" />
+		<AddButton label={m.docker_create()} onclick={() => (active = { kind: 'create' })} />
 	</ListHeader>
 	<Card.Content>
 		{#if containers.length === 0}

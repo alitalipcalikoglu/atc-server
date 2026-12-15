@@ -9,8 +9,10 @@ import { findingsNow } from '#lib/server/security-view.js';
 import { updatesSummary } from '#lib/server/system.js';
 import { updateAttention } from '#lib/server/update-view.js';
 import type { PageServerLoad } from './$types';
+import { REFRESH } from '#lib/refresh.js';
 
-export const load: PageServerLoad = async () => {
+export const load: PageServerLoad = async ({ depends }) => {
+	depends(REFRESH.home);
 	const agentUp = agentReady();
 	const stats = agentUp ? latestStats() : null;
 	const root = agentUp ? ((await loadDisks())?.find((d) => d.mount === '/') ?? null) : null;

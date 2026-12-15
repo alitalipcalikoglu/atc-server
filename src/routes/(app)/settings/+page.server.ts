@@ -45,10 +45,12 @@ import {
 import { loadUpdates } from '#lib/server/update-view.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { Actions, PageServerLoad } from './$types';
+import { REFRESH } from '#lib/refresh.js';
 
 const NAME_MAX = 40;
 
 export const load: PageServerLoad = async (event) => {
+	event.depends(REFRESH.settings);
 	const { locals } = event;
 	const current = locals.user!;
 	const row = getUserById(current.id)!;

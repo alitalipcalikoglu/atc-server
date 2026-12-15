@@ -29,6 +29,8 @@
 		type SiteKind,
 		type SiteView
 	} from '#lib/sites.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import AddButton from '#lib/components/app/AddButton.svelte';
 
 	type Row = SiteView & { cert: CertState };
 
@@ -64,6 +66,8 @@
 		{#if sites.length > 0}
 			<SearchField id="site-filter" label={m.sites_filter_label()} bind:value={query} />
 		{/if}
+		<RefreshButton scope="sites" />
+		<AddButton label={m.sites_new()} onclick={() => (active = { kind: 'create' })} />
 	</ListHeader>
 	<Card.Content class="flex flex-col gap-4">
 		{#if caddy}

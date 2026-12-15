@@ -282,6 +282,37 @@ describe('run() over a mini src tree', () => {
 });
 
 describe('checkSource() unit cases', () => {
+	test('header actions must be the icon components in the standard order', () => {
+		const rules = (src) => checkSource('src/a.svelte', src).map((f) => f.rule);
+		assert.deepEqual(
+			rules(
+				'<ListHeader title="x">\n<SearchField id="q" label="q" />\n<RefreshButton scope="apps" />\n<AddButton label="a" />\n<HeaderIconButton label="b" icon={X} />\n</ListHeader>'
+			),
+			[]
+		);
+		assert.deepEqual(
+			rules(
+				'<ListHeader title="x">\n<AddButton label="a" />\n<RefreshButton scope="apps" />\n</ListHeader>'
+			),
+			['header-actions']
+		);
+		assert.deepEqual(rules('<Card.Action>\n<Button class="tap">Yeni</Button>\n</Card.Action>'), [
+			'header-actions'
+		]);
+		assert.deepEqual(
+			rules(
+				'<Card.Action>\n<ConfirmForm action="?/x" label="y" title="t" description="d" confirmLabel="c" />\n</Card.Action>'
+			),
+			['header-actions']
+		);
+		assert.deepEqual(
+			rules(
+				'<Card.Action>\n<ConfirmForm action="?/x" iconComponent={EraserIcon} label="y" title="t" description="d" confirmLabel="c" />\n</Card.Action>'
+			),
+			[]
+		);
+	});
+
 	test('hidden input is allowed, visible input is not', () => {
 		assert.deepEqual(checkSource('src/a.svelte', '<input type="hidden" name="x" />'), []);
 		const r = checkSource('src/a.svelte', '<input name="x" />');

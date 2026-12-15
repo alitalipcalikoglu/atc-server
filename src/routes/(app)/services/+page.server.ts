@@ -31,6 +31,7 @@ import { JOURNAL_LINE_OPTIONS } from '#lib/services.js';
 import { unitName } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { Actions, PageServerLoad } from './$types';
+import { REFRESH } from '#lib/refresh.js';
 
 const TABS = ['services', 'processes', 'journal', 'updates'] as const;
 const PROCESS_LIMIT = 100;
@@ -49,7 +50,8 @@ const filterSchema = z.object({
 
 const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = async ({ url, depends }) => {
+	depends(REFRESH.services);
 	const requested = url.searchParams.get('tab');
 	const tab = TABS.find((t) => t === requested) ?? 'services';
 	const agentUp = agentReady();

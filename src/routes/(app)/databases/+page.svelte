@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import DatabaseIcon from '@lucide/svelte/icons/database';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
@@ -21,6 +20,7 @@
 	import type { ResolvablePath } from '#lib/paths.js';
 	import DatabaseDialogs from './DatabaseDialogs.svelte';
 	import type { PageProps } from './$types';
+	import AddButton from '#lib/components/app/AddButton.svelte';
 
 	let { data }: PageProps = $props();
 	let active = $state<ActiveDatabase>(null);
@@ -36,11 +36,6 @@
 
 <PageHeader title={m.nav_databases()}>
 	{#snippet meta()}{m.db_desc()}{/snippet}
-	{#snippet actions()}
-		<Button class="tap" disabled={!data.dockerReady} onclick={() => (active = { kind: 'create' })}>
-			{m.db_new()}
-		</Button>
-	{/snippet}
 </PageHeader>
 
 {#if !data.dockerReady}
@@ -58,7 +53,12 @@
 		{#if data.databases.length > 0}
 			<SearchField id="database-filter" label={m.db_filter_label()} bind:value={query} />
 		{/if}
-		<RefreshButton />
+		<RefreshButton scope="databases" />
+		<AddButton
+			label={m.db_new()}
+			disabled={!data.dockerReady}
+			onclick={() => (active = { kind: 'create' })}
+		/>
 	</ListHeader>
 	<Card.Content>
 		{#if data.databases.length === 0}

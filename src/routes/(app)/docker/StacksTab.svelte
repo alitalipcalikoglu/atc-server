@@ -24,6 +24,8 @@
 	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import AddButton from '#lib/components/app/AddButton.svelte';
 
 	let {
 		stacks,
@@ -48,6 +50,8 @@
 		{#if stacks.length > 0}
 			<SearchField id="stack-filter" label={m.docker_stacks_filter_label()} bind:value={query} />
 		{/if}
+		<RefreshButton scope="docker" />
+		<AddButton label={m.docker_stack_create()} onclick={() => (active = { kind: 'createStack' })} />
 	</ListHeader>
 	<Card.Content>
 		{#if stacks.length === 0}

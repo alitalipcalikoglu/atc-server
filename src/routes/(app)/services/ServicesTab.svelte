@@ -42,7 +42,7 @@
 		<Card.Root>
 			<ListHeader title={m.services_title()} description={m.services_description()}>
 				<SearchField id="service-filter" label={m.services_filter_label()} bind:value={query} />
-				<RefreshButton />
+				<RefreshButton scope="services" />
 			</ListHeader>
 			<Card.Content class="flex flex-col gap-4">
 				<div class="flex min-w-0 flex-wrap items-center justify-end gap-3">

@@ -3,7 +3,6 @@
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import TabList from '#lib/components/app/TabList.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
@@ -31,26 +30,12 @@
 		jobTitle = title;
 		jobId = id;
 	}
-	const ready = $derived(data.installed && data.repo !== null);
-	const canConnect = $derived(data.tab === 'repository' && data.installed && data.repo === null);
 </script>
 
 <PageTitle section={`${tabLabels[data.tab]()} · ${m.nav_backups()}`} />
 
 <PageHeader title={m.nav_backups()}>
 	{#snippet meta()}{m.backup_desc()}{/snippet}
-	{#snippet actions()}
-		{#if data.tab === 'overview' && ready}
-			<Button variant="secondary" class="tap" onclick={() => (active = { kind: 'check' })}>
-				{m.backup_check()}
-			</Button>
-			<Button class="tap" onclick={() => (active = { kind: 'run' })}>{m.backup_run()}</Button>
-		{:else if canConnect}
-			<Button class="tap" onclick={() => (active = { kind: 'connect' })}>
-				{m.backup_connect()}
-			</Button>
-		{/if}
-	{/snippet}
 </PageHeader>
 
 <Tabs.Root value={data.tab} onValueChange={selectTab}>

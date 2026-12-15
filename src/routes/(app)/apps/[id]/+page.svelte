@@ -150,7 +150,7 @@
 					{data.releaseFiles.root}
 				</Dialog.Description>
 			</Dialog.Header>
-			<FileManager data={data.releaseFiles} base={releaseBase} actionPrefix="fs_" />
+			<FileManager data={data.releaseFiles} base={releaseBase} actionPrefix="fs_" scope="app" />
 		</Dialog.Content>
 	</Dialog.Root>
 {/if}

@@ -26,6 +26,7 @@
 	import type { ActionOutcome } from '#lib/services.js';
 	import type { LogUsage } from '#lib/server/log-maintenance.js';
 	import type { RecordStatus } from '#lib/server/maintenance.js';
+	import EraserIcon from '@lucide/svelte/icons/eraser';
 
 	type Values = Record<string, number>;
 	let {
@@ -206,6 +207,7 @@
 			<Card.Action class="max-sm:col-start-1 max-sm:row-start-3 max-sm:justify-self-start">
 				<ConfirmForm
 					action="?tab=maintenance&/pruneAllRecords"
+					iconComponent={EraserIcon}
 					label={m.maintenance_prune_all()}
 					title={m.maintenance_prune_all_title()}
 					description={m.maintenance_prune_all_desc({ count: totalStale })}

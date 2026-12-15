@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import type { Component, Snippet } from 'svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -13,6 +13,7 @@
 		open = $bindable(false),
 		trigger = true,
 		icon,
+		iconComponent: IconComponent,
 		ghost = false
 	}: {
 		/** Trigger label; a button that opens a dialog ends with an ellipsis. */
@@ -28,6 +29,8 @@
 		trigger?: boolean;
 		/** Icon-only trigger: the label becomes its accessible name and tooltip. */
 		icon?: Snippet;
+		/** Icon-only trigger given as a component (header actions); same rendering as `icon`. */
+		iconComponent?: Component;
 		/** Icon trigger without the outline (toolbar/sidebar rows of ghost icon buttons). */
 		ghost?: boolean;
 	} = $props();
@@ -38,7 +41,7 @@
 		<AlertDialog.Trigger>
 			{#snippet child({ props })}
 				<!-- danger-outline: destructive tone, outlined; the solid red lives only in the dialog -->
-				{#if icon}
+				{#if icon || IconComponent}
 					<Button
 						{...props}
 						variant={ghost ? 'ghost' : 'outline'}
@@ -49,7 +52,7 @@
 						aria-label={label}
 						title={label}
 					>
-						{@render icon()}
+						{#if icon}{@render icon()}{:else if IconComponent}<IconComponent />{/if}
 					</Button>
 				{:else}
 					<Button

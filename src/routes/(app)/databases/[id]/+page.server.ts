@@ -12,10 +12,12 @@ import {
 import { connectionInfo, listDumps, secretsOf } from '#lib/server/databases.js';
 import { listContainers } from '#lib/server/docker.js';
 import type { Actions, PageServerLoad } from './$types';
+import { REFRESH } from '#lib/refresh.js';
 
 const TABS = ['overview', 'connection', 'dumps', 'settings'] as const;
 
 export const load: PageServerLoad = async (event) => {
+	event.depends(REFRESH.database);
 	requireSudo(event);
 	const row = ownDatabase(event.params.id);
 	const tab = z

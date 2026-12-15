@@ -3,7 +3,6 @@
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import TabList from '#lib/components/app/TabList.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
@@ -34,25 +33,12 @@
 		jobTitle = title;
 		jobId = id;
 	}
-	const canBan = $derived(data.tab === 'fail2ban' && (data.fail2ban?.jails.length ?? 0) > 0);
-	const canAddRule = $derived(data.tab === 'firewall' && data.firewall?.installed === true);
 </script>
 
 <PageTitle section={`${tabLabels[data.tab]()} · ${m.nav_security()}`} />
 
 <PageHeader title={m.nav_security()}>
 	{#snippet meta()}{m.security_desc()}{/snippet}
-	{#snippet actions()}
-		{#if canAddRule}
-			<Button class="tap" onclick={() => (active = { kind: 'addRule' })}>
-				{m.security_rule_add()}
-			</Button>
-		{:else if canBan}
-			<Button variant="outline" class="tap" onclick={() => (active = { kind: 'ban' })}>
-				{m.security_ban()}
-			</Button>
-		{/if}
-	{/snippet}
 </PageHeader>
 
 <Tabs.Root value={data.tab} onValueChange={selectTab}>

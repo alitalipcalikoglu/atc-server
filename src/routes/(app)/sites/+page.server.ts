@@ -14,10 +14,12 @@ import {
 import { listSites, parseDomains } from '#lib/server/sites.js';
 import { certStatus } from '#lib/sites.js';
 import type { Actions, PageServerLoad } from './$types';
+import { REFRESH } from '#lib/refresh.js';
 
 const TABS = ['sites', 'panel'] as const;
 
 export const load: PageServerLoad = async (event) => {
+	event.depends(REFRESH.sites);
 	requireSudo(event);
 	const tab = z
 		.enum(TABS)

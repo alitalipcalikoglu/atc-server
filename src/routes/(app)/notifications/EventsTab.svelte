@@ -10,7 +10,12 @@
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { actionUrl } from '#lib/action-url.js';
-	import { SEVERITY_FILTERS, severityTone, type SeverityFilter } from '#lib/notifications.js';
+	import {
+		SEVERITY_FILTERS,
+		severityTone,
+		type ActiveNotice,
+		type SeverityFilter
+	} from '#lib/notifications.js';
 	import {
 		eventKindLabels,
 		eventStateLabels,
@@ -24,13 +29,20 @@
 	import type { ActionOutcome } from '#lib/services.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
+	import FlaskConicalIcon from '@lucide/svelte/icons/flask-conical';
+	import EraserIcon from '@lucide/svelte/icons/eraser';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 
 	let {
 		events,
-		severity
+		severity,
+		active = $bindable(null)
 	}: {
 		events: { open: EventView[]; recent: EventView[]; clearable: number };
 		severity: SeverityFilter;
+		active: ActiveNotice;
 	} = $props();
 
 	const filterHref = (f: SeverityFilter) =>
@@ -111,29 +123,30 @@
 </Card.Root>
 
 <Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.notif_recent_title()}</h2></Card.Title>
-		<Card.Description class="max-sm:col-start-1 max-sm:row-start-2">
-			{m.notif_recent_desc({ count: 50 })}
-		</Card.Description>
+	<ListHeader title={m.notif_recent_title()} description={m.notif_recent_desc({ count: 50 })}>
+		<RefreshButton scope="notifications" />
+		<HeaderIconButton
+			label={m.notif_test_event_open()}
+			icon={FlaskConicalIcon}
+			onclick={() => (active = { kind: 'testEvent' })}
+		/>
 		{#if events.clearable > 0}
-			<Card.Action class="max-sm:col-start-1 max-sm:row-start-3 max-sm:justify-self-start">
-				<ConfirmForm
-					action="?tab=events&/eventsClear"
-					label={m.notif_events_clear()}
-					title={m.notif_events_clear_title()}
-					description={m.notif_events_clear_desc({ count: events.clearable })}
-					confirmLabel={m.notif_events_clear_confirm()}
-					onresult={(r: ActionOutcome) => {
-						if (r.type === 'success' && r.data?.ok)
-							toast.success(m.notif_events_cleared({ count: Number(r.data.deleted ?? 0) }));
-						else if (r.type === 'success' && typeof r.data?.error === 'string')
-							toast.error(r.data.error);
-					}}
-				/>
-			</Card.Action>
+			<ConfirmForm
+				action="?tab=events&/eventsClear"
+				iconComponent={EraserIcon}
+				label={m.notif_events_clear()}
+				title={m.notif_events_clear_title()}
+				description={m.notif_events_clear_desc({ count: events.clearable })}
+				confirmLabel={m.notif_events_clear_confirm()}
+				onresult={(r: ActionOutcome) => {
+					if (r.type === 'success' && r.data?.ok)
+						toast.success(m.notif_events_cleared({ count: Number(r.data.deleted ?? 0) }));
+					else if (r.type === 'success' && typeof r.data?.error === 'string')
+						toast.error(r.data.error);
+				}}
+			/>
 		{/if}
-	</Card.Header>
+	</ListHeader>
 	<Card.Content>
 		{#if events.recent.length === 0}
 			<EmptyState icon={BellIcon} title={m.notif_recent_empty()} />

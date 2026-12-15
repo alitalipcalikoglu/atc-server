@@ -10,7 +10,6 @@
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import ListHeader from '#lib/components/app/ListHeader.svelte';
-	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import {
@@ -27,6 +26,7 @@
 	import type { ResolvablePath } from '#lib/paths.js';
 	import type { DependenciesData } from '#lib/server/deps.js';
 	import type { ActionOutcome } from '#lib/services.js';
+	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 
 	let { data }: { data: DependenciesData } = $props();
 
@@ -74,10 +74,12 @@
 				};
 			}}
 		>
-			<LoadingButton type="submit" variant="secondary" class="tap" loading={checking}>
-				{#if !checking}<RefreshCwIcon />{/if}
-				{checking ? m.deps_checking() : m.deps_check()}
-			</LoadingButton>
+			<HeaderIconButton
+				type="submit"
+				label={m.deps_check()}
+				icon={RefreshCwIcon}
+				loading={checking}
+			/>
 		</form>
 	</ListHeader>
 	<Card.Content class="flex flex-col gap-4">

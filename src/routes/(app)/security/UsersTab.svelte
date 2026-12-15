@@ -14,6 +14,9 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import type { ActiveSecurity, UserView } from '#lib/security.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import AddButton from '#lib/components/app/AddButton.svelte';
 
 	let {
 		users,
@@ -23,15 +26,10 @@
 </script>
 
 <Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.security_users_title()}</h2></Card.Title>
-		<Card.Description>{m.security_users_desc()}</Card.Description>
-		<Card.Action>
-			<Button class="tap" onclick={() => (active = { kind: 'addUser' })}>
-				{m.security_user_add()}
-			</Button>
-		</Card.Action>
-	</Card.Header>
+	<ListHeader title={m.security_users_title()} description={m.security_users_desc()}>
+		<RefreshButton scope="security" />
+		<AddButton label={m.security_user_add()} onclick={() => (active = { kind: 'addUser' })} />
+	</ListHeader>
 	<Card.Content>
 		{#if users.length === 0}
 			<EmptyState

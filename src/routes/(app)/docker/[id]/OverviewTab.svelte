@@ -7,10 +7,22 @@
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import ListIcon from '@lucide/svelte/icons/list';
-	import { isRunning, type ContainerSummary } from '#lib/docker.js';
+	import {
+		isRunning,
+		type ActiveDocker,
+		type ContainerForm,
+		type ContainerSummary
+	} from '#lib/docker.js';
 	import { healthLabel, stateLabel } from '#lib/docker-labels.js';
 	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import SquareIcon from '@lucide/svelte/icons/square';
+	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
+	import PlayIcon from '@lucide/svelte/icons/play';
+	import PencilIcon from '@lucide/svelte/icons/pencil';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 
 	type Detail = {
 		created: string | null;
@@ -23,7 +35,19 @@
 		networks: string[];
 		ports: string[];
 	};
-	let { container, detail }: { container: ContainerSummary; detail: Detail } = $props();
+	let {
+		container,
+		detail,
+		editable,
+		form,
+		active = $bindable(null)
+	}: {
+		container: ContainerSummary;
+		detail: Detail;
+		editable: boolean;
+		form: ContainerForm;
+		active: ActiveDocker;
+	} = $props();
 
 	const none = m.docker_value_none;
 	let reveal = $state(false);
@@ -68,10 +92,34 @@
 
 <CardGrid>
 	<Card.Root>
-		<Card.Header>
-			<Card.Title><h2>{m.docker_overview_title()}</h2></Card.Title>
-			<Card.Description>{m.docker_overview_desc()}</Card.Description>
-		</Card.Header>
+		<ListHeader title={m.docker_overview_title()} description={m.docker_overview_desc()}>
+			<RefreshButton scope="container" />
+			{#if editable}
+				<HeaderIconButton
+					label={m.docker_edit()}
+					icon={PencilIcon}
+					onclick={() => (active = { kind: 'edit', container, form })}
+				/>
+			{/if}
+			{#if isRunning(container.state)}
+				<HeaderIconButton
+					label={m.docker_stop()}
+					icon={SquareIcon}
+					onclick={() => (active = { kind: 'stop', container })}
+				/>
+			{:else}
+				<HeaderIconButton
+					label={m.docker_start()}
+					icon={PlayIcon}
+					onclick={() => (active = { kind: 'start', container })}
+				/>
+			{/if}
+			<HeaderIconButton
+				label={m.docker_restart()}
+				icon={RotateCcwIcon}
+				onclick={() => (active = { kind: 'restart', container })}
+			/>
+		</ListHeader>
 		<Card.Content>
 			<KeyValue {items} />
 		</Card.Content>

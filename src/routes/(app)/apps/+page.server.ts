@@ -25,10 +25,12 @@ import {
 import { listGitAccounts, summarizeAccount } from '#lib/server/git-accounts.js';
 import { runtimeUsage, type ProcessSummary } from '#lib/apps.js';
 import type { Actions, PageServerLoad } from './$types';
+import { REFRESH } from '#lib/refresh.js';
 
 const TABS = ['apps', 'accounts', 'runtimes'] as const;
 
 export const load: PageServerLoad = async (event) => {
+	event.depends(REFRESH.apps);
 	requireSudo(event);
 	const tab = z
 		.enum(TABS)

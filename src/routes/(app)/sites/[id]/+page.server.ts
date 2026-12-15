@@ -18,6 +18,7 @@ import { getSite, parseDomains } from '#lib/server/sites.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { Actions, PageServerLoad } from './$types';
+import { REFRESH } from '#lib/refresh.js';
 
 const TABS = ['deploy', 'releases', 'settings'] as const;
 /** The log dialog shows the end of a long log; the full text stays in the database. */
@@ -26,6 +27,7 @@ const LOG_TAIL = 32 * 1024;
 const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export const load: PageServerLoad = (event) => {
+	event.depends(REFRESH.site);
 	requireSudo(event);
 	const row = getSite(event.params.id);
 	// an unknown id or a proxy/app site has no deploys: back to the list (also after a delete)

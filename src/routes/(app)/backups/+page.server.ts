@@ -15,8 +15,10 @@ import {
 import { loadBackups } from '#lib/server/backup-view.js';
 import { BACKUP_TABS, SNAPSHOT_FILTERS } from '#lib/backups.js';
 import type { Actions, PageServerLoad } from './$types';
+import { REFRESH } from '#lib/refresh.js';
 
 export const load: PageServerLoad = async (event) => {
+	event.depends(REFRESH.backups);
 	requireSudo(event);
 	const tab = z
 		.enum(BACKUP_TABS)

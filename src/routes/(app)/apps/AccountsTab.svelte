@@ -19,8 +19,10 @@
 	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { postAction } from '#lib/post-action.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import AddButton from '#lib/components/app/AddButton.svelte';
 
-	let { accounts }: { accounts: readonly GitAccountView[] } = $props();
+	let { accounts, onadd }: { accounts: readonly GitAccountView[]; onadd: () => void } = $props();
 
 	let query = $state('');
 	const visible = $derived(accounts.filter((a) => matchesQuery(query, a.login, a.name)));
@@ -47,6 +49,8 @@
 		{#if accounts.length > 0}
 			<SearchField id="account-filter" label={m.git_accounts_filter_label()} bind:value={query} />
 		{/if}
+		<RefreshButton scope="apps" />
+		<AddButton label={m.git_accounts_add()} onclick={onadd} />
 	</ListHeader>
 	<Card.Content>
 		{#if accounts.length === 0}

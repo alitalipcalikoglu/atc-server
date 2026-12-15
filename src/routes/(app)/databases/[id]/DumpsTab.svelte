@@ -61,7 +61,7 @@
 	<Card.Header>
 		<Card.Title><h2>{m.db_dumps_title()}</h2></Card.Title>
 		<Card.Description>{m.db_dumps_desc()}</Card.Description>
-		<Card.Action><RefreshButton /></Card.Action>
+		<Card.Action><RefreshButton scope="database" /></Card.Action>
 	</Card.Header>
 	<Card.Content class="flex flex-col gap-4">
 		<div class="flex flex-wrap gap-2">

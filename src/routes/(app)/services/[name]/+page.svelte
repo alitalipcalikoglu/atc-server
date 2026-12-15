@@ -23,6 +23,8 @@
 	import { enabledLabel, resultLabel, stateLabel } from '#lib/service-labels.js';
 	import { activeTone, isProtectedUnit } from '#lib/services.js';
 	import type { PageProps } from './$types';
+	import EraserIcon from '@lucide/svelte/icons/eraser';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
 
 	let { data }: PageProps = $props();
 
@@ -82,19 +84,6 @@
 					/>
 				{/if}
 			{/snippet}
-			{#snippet actions()}
-				<RefreshButton />
-				{#if data.service}
-					<ServiceActionMenu
-						name={data.name}
-						active={data.service.active}
-						enabled={data.service.enabled}
-						primary="restart"
-						{busy}
-						{run}
-					/>
-				{/if}
-			{/snippet}
 		</PageHeader>
 
 		{#if !data.agentUp}
@@ -104,30 +93,38 @@
 				<p class="text-sm text-muted-foreground">{m.services_protected_hint()}</p>
 			{/if}
 			<Card.Root>
-				<Card.Header>
-					<Card.Title><h2>{m.services_detail_title()}</h2></Card.Title>
-				</Card.Header>
+				<ListHeader title={m.services_detail_title()}>
+					<RefreshButton scope="service" />
+					<ServiceActionMenu
+						name={data.name}
+						active={data.service.active}
+						enabled={data.service.enabled}
+						primary="restart"
+						compact
+						{busy}
+						{run}
+					/>
+				</ListHeader>
 				<Card.Content><KeyValue {items} /></Card.Content>
 			</Card.Root>
 			<Card.Root>
-				<Card.Header>
-					<Card.Title><h2>{m.services_detail_journal_title()}</h2></Card.Title>
-					<Card.Description class="max-sm:col-start-1 max-sm:row-start-2">
-						{m.services_detail_journal_description({ count: rows.length })}
-					</Card.Description>
-					<Card.Action class="max-sm:col-start-1 max-sm:row-start-3 max-sm:justify-self-start">
-						<ConfirmForm
-							action="?/journalClear"
-							label={m.journal_clear()}
-							title={m.journal_clear_title()}
-							description={m.journal_clear_desc({
-								size: data.journalBytes === null ? '?' : formatBytes(data.journalBytes)
-							})}
-							confirmLabel={m.journal_clear_confirm()}
-							onresult={reportLogClear}
-						/>
-					</Card.Action>
-				</Card.Header>
+				<ListHeader
+					title={m.services_detail_journal_title()}
+					description={m.services_detail_journal_description({ count: rows.length })}
+				>
+					<RefreshButton scope="service" />
+					<ConfirmForm
+						action="?/journalClear"
+						iconComponent={EraserIcon}
+						label={m.journal_clear()}
+						title={m.journal_clear_title()}
+						description={m.journal_clear_desc({
+							size: data.journalBytes === null ? '?' : formatBytes(data.journalBytes)
+						})}
+						confirmLabel={m.journal_clear_confirm()}
+						onresult={reportLogClear}
+					/>
+				</ListHeader>
 				<Card.Content class="flex flex-col gap-4">
 					{#if rows.length === 0}
 						<EmptyState

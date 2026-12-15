@@ -4,6 +4,14 @@
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { isActionAllowed, type ServiceAction } from '#lib/services.js';
+	import SquareIcon from '@lucide/svelte/icons/square';
+	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
+	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+	import PowerOffIcon from '@lucide/svelte/icons/power-off';
+	import PowerIcon from '@lucide/svelte/icons/power';
+	import PlayIcon from '@lucide/svelte/icons/play';
+	import type { Component } from 'svelte';
+	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 
 	let {
 		name,
@@ -11,6 +19,7 @@
 		enabled,
 		busy = false,
 		primary,
+		compact = false,
 		run
 	}: {
 		name: string;
@@ -19,6 +28,8 @@
 		busy?: boolean;
 		/** A verb shown as its own button left of the menu (the detail page puts restart there). */
 		primary?: ServiceAction;
+		/** Header form: the primary verb is an icon button and the menu trigger matches it. */
+		compact?: boolean;
 		run: (unit: string, verb: ServiceAction) => void;
 	} = $props();
 
@@ -31,6 +42,15 @@
 		disable: m.services_action_disable
 	};
 
+	const icons: Record<ServiceAction, Component> = {
+		start: PlayIcon,
+		stop: SquareIcon,
+		restart: RotateCcwIcon,
+		reload: RefreshCwIcon,
+		enable: PowerIcon,
+		disable: PowerOffIcon
+	};
+
 	const verbs = $derived.by((): ServiceAction[] => {
 		const list: ServiceAction[] = active === 'active' ? ['restart', 'reload', 'stop'] : ['start'];
 		if (enabled === 'enabled') list.push('disable');
@@ -41,7 +61,14 @@
 	const menuVerbs = $derived(verbs.filter((v) => v !== primaryVerb));
 </script>
 
-{#if primaryVerb}
+{#if primaryVerb && compact}
+	<HeaderIconButton
+		label={labels[primaryVerb]()}
+		icon={icons[primaryVerb]}
+		disabled={busy}
+		onclick={() => run(name, primaryVerb)}
+	/>
+{:else if primaryVerb}
 	<Button class="tap" disabled={busy} onclick={() => run(name, primaryVerb)}>
 		{labels[primaryVerb]()}
 	</Button>
@@ -52,7 +79,7 @@
 			{#snippet child({ props })}
 				<Button
 					{...props}
-					variant="outline"
+					variant={compact ? 'secondary' : 'outline'}
 					size="icon"
 					class="tap"
 					aria-label={m.services_actions_menu({ name })}

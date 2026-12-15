@@ -7,10 +7,12 @@ import { agentReady, getService, queryJournal } from '#lib/server/system.js';
 import { unitName } from '#lib/shared/agent/ops.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import type { Actions, PageServerLoad } from './$types';
+import { REFRESH } from '#lib/refresh.js';
 
 const JOURNAL_LINES = 100;
 
-export const load: PageServerLoad = async ({ params }) => {
+export const load: PageServerLoad = async ({ params, depends }) => {
+	depends(REFRESH.service);
 	const name = unitName.safeParse(params.name);
 	if (!name.success) error(404, 'unit not found');
 	if (!agentReady()) {

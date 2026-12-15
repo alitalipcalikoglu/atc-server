@@ -142,7 +142,7 @@
 <PageTitle section={m.nav_server()} />
 
 <PageHeader title={m.nav_server()}>
-	{#snippet actions()}
+	{#snippet badges()}
 		{#if data.agentUp && data.tab === 'overview'}
 			<StatusBadge
 				tone={stream.connected ? 'ok' : 'warn'}
@@ -305,7 +305,7 @@
 			<Card.Header>
 				<Card.Title><h2>{m.disk_title()}</h2></Card.Title>
 				<Card.Description>{m.disk_description()}</Card.Description>
-				<Card.Action><RefreshButton /></Card.Action>
+				<Card.Action><RefreshButton scope="server" /></Card.Action>
 			</Card.Header>
 			<Card.Content>
 				{#if data.disks && data.disks.length > 0}

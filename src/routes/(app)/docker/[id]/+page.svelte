@@ -4,10 +4,8 @@
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import TabList from '#lib/components/app/TabList.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
-	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { isRunning, stateTone, type ActiveDocker } from '#lib/docker.js';
 	import { stateLabel } from '#lib/docker-labels.js';
@@ -77,42 +75,6 @@
 	{#snippet meta()}
 		<span class="break-all">{c.image}</span>
 	{/snippet}
-	{#snippet actions()}
-		<RefreshButton />
-		{#if editable}
-			<Button
-				variant="secondary"
-				class="tap"
-				onclick={() => (active = { kind: 'edit', container: c, form: data.form })}
-			>
-				{m.docker_edit()}
-			</Button>
-		{/if}
-		<Button
-			variant="secondary"
-			class="tap"
-			onclick={() => (active = { kind: 'restart', container: c })}
-		>
-			{m.docker_restart()}
-		</Button>
-		{#if isRunning(c.state)}
-			<Button
-				variant="secondary"
-				class="tap"
-				onclick={() => (active = { kind: 'stop', container: c })}
-			>
-				{m.docker_stop()}
-			</Button>
-		{:else}
-			<Button
-				variant="secondary"
-				class="tap"
-				onclick={() => (active = { kind: 'start', container: c })}
-			>
-				{m.docker_start()}
-			</Button>
-		{/if}
-	{/snippet}
 </PageHeader>
 
 <Tabs.Root value={data.tab} onValueChange={selectTab}>
@@ -125,7 +87,7 @@
 		<Tabs.Content value={t} class="flex flex-col gap-section">
 			{#if data.tab === t}
 				{#if t === 'overview'}
-					<OverviewTab container={c} detail={data.detail} />
+					<OverviewTab container={c} detail={data.detail} {editable} form={data.form} bind:active />
 				{:else if t === 'logs'}
 					<LogsTab id={c.id} name={c.name} logs={data.logs} />
 				{:else}

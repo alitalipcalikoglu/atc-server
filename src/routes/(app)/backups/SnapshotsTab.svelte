@@ -70,7 +70,7 @@
 	<Card.Header>
 		<Card.Title><h2>{m.backup_snapshots_title()}</h2></Card.Title>
 		<Card.Description>{m.backup_snapshots_desc()}</Card.Description>
-		<Card.Action><RefreshButton /></Card.Action>
+		<Card.Action><RefreshButton scope="backups" /></Card.Action>
 	</Card.Header>
 	<Card.Content class="flex flex-col gap-4">
 		{#if !data.installed || !data.repo}

@@ -19,7 +19,14 @@ test('server page renders with one h1, a title and no horizontal overflow', asyn
 
 test('sidebar item Sunucu opens the page', async ({ page }) => {
 	await page.goto('/');
-	await page.getByRole('link', { name: 'Sunucu ayrıntıları' }).click();
+	const nav = page.locator('[data-slot=sidebar]').first();
+	if (!(await nav.isVisible()))
+		await page.getByRole('button', { name: 'Menüyü aç veya kapat' }).click();
+	await page
+		.locator('[data-slot=sidebar]')
+		.getByRole('link', { name: 'Sunucu', exact: true })
+		.first()
+		.click();
 	await expect(page).toHaveURL(/\/server$/);
 	await expect(page.locator('h1')).toHaveText('Sunucu');
 });

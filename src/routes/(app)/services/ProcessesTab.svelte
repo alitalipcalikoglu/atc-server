@@ -1,7 +1,5 @@
 <script lang="ts">
-	import { invalidateAll } from '$app/navigation';
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
-	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -13,7 +11,6 @@
 	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
-	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import SortHead from '#lib/components/app/SortHead.svelte';
 	import { formatBytes, formatPercent } from '#lib/format.js';
 	import { matchesQuery } from '#lib/filter.js';
@@ -21,6 +18,7 @@
 	import { defaultOrder, shortCommand, type ProcessSort, type SortOrder } from '#lib/processes.js';
 	import type { ProcessRow } from '#lib/server/system.js';
 	import type { ActionOutcome } from '#lib/services.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 
 	let {
 		processes,
@@ -37,7 +35,6 @@
 	let query = $state('');
 	const visible = $derived(processes.filter((p) => matchesQuery(query, p.pid, p.user, p.command)));
 
-	let refreshing = $state(false);
 	let error = $state<string | null>(null);
 	/** The row whose full command line is open in the dialog. */
 	let shown = $state<ProcessRow | null>(null);
@@ -60,15 +57,6 @@
 			key === sort ? (order === 'asc' ? 'desc' : 'asc') : defaultOrder(key)
 		}`;
 	const actionUrl = (verb: string): string => `?tab=processes&sort=${sort}&order=${order}&/${verb}`;
-
-	async function refresh(): Promise<void> {
-		refreshing = true;
-		try {
-			await invalidateAll();
-		} finally {
-			refreshing = false;
-		}
-	}
 
 	function ask(row: ProcessRow, signal: 'TERM' | 'KILL'): void {
 		pending = { row, signal };
@@ -96,17 +84,7 @@
 <Card.Root>
 	<ListHeader title={m.processes_title()} description={m.processes_description({ count: limit })}>
 		<SearchField id="process-filter" label={m.processes_filter_label()} bind:value={query} />
-		<LoadingButton
-			variant="secondary"
-			size="icon"
-			class="tap"
-			loading={refreshing}
-			aria-label={m.action_refresh()}
-			title={m.action_refresh()}
-			onclick={refresh}
-		>
-			{#if !refreshing}<RefreshCwIcon />{/if}
-		</LoadingButton>
+		<RefreshButton scope="services" />
 	</ListHeader>
 	<Card.Content class="flex flex-col gap-4">
 		{#if processes.length === 0}

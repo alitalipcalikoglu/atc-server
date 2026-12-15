@@ -24,4 +24,4 @@
 	{#snippet meta()}{m.files_desc()}{/snippet}
 </PageHeader>
 
-<FileManager {data} />
+<FileManager {data} scope="files" />

@@ -29,13 +29,7 @@
 
 <PageTitle section={m.nav_panel()} />
 
-<PageHeader title={m.nav_panel()}>
-	{#snippet actions()}
-		<Button href={resolve(localizeHref('/server') as ResolvablePath)} variant="outline" class="tap">
-			{m.server_home_link()}
-		</Button>
-	{/snippet}
-</PageHeader>
+<PageHeader title={m.nav_panel()} />
 
 {#if !data.install.agentUp}
 	<AgentDownAlert path={data.install.agentSocketPath} />

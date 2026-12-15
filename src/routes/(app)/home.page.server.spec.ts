@@ -32,7 +32,8 @@ type Data = {
 	panelUpdate: { version: string } | null;
 	install: { agentUp: boolean; agentSocketPath: string };
 };
-const run = async () => (await load({} as Parameters<typeof load>[0])) as unknown as Data;
+const run = async () =>
+	(await load({ depends: () => {} } as unknown as Parameters<typeof load>[0])) as unknown as Data;
 
 describe('home load', () => {
 	beforeEach(() => {

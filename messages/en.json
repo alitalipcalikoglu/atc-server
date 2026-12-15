@@ -281,7 +281,6 @@
 	"server_info_cpu": "CPU",
 	"server_info_cpu_value": "{model}, {cores} cores",
 	"server_info_boot": "Boot time",
-	"server_home_link": "Server details",
 	"server_agent_connected": "Connected",
 	"chart_cpu": "CPU usage",
 	"chart_memory": "Memory usage",

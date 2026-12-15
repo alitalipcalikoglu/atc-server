@@ -24,8 +24,13 @@
 	import type { BackupData } from '#lib/server/backup-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
+	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
+	import PlayIcon from '@lucide/svelte/icons/play';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 
 	let { data, active = $bindable(null) }: { data: BackupData; active: ActiveBackup } = $props();
+	const ready = $derived(data.installed && data.repo !== null);
 
 	const names = $derived(Object.fromEntries(data.databases.map((d) => [d.id, d.name])));
 	// the newest file run stands for "the last backup"; check/forget/restore rows are history
@@ -88,11 +93,21 @@
 	</CardGrid>
 
 	<Card.Root>
-		<Card.Header>
-			<Card.Title><h2>{m.backup_runs_title()}</h2></Card.Title>
-			<Card.Description>{m.backup_runs_desc()}</Card.Description>
-			<Card.Action><RefreshButton /></Card.Action>
-		</Card.Header>
+		<ListHeader title={m.backup_runs_title()} description={m.backup_runs_desc()}>
+			<RefreshButton scope="backups" />
+			{#if ready}
+				<HeaderIconButton
+					label={m.backup_run()}
+					icon={PlayIcon}
+					onclick={() => (active = { kind: 'run' })}
+				/>
+				<HeaderIconButton
+					label={m.backup_check()}
+					icon={ShieldCheckIcon}
+					onclick={() => (active = { kind: 'check' })}
+				/>
+			{/if}
+		</ListHeader>
 		<Card.Content>
 			{#if data.runs.length === 0}
 				<EmptyState

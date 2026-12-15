@@ -16,8 +16,10 @@ import {
 import { loadNotifications } from '#lib/server/notification-view.js';
 import { NOTIFICATION_TABS, SEVERITY_FILTERS } from '#lib/notifications.js';
 import type { Actions, PageServerLoad } from './$types';
+import { REFRESH } from '#lib/refresh.js';
 
 export const load: PageServerLoad = (event) => {
+	event.depends(REFRESH.notifications);
 	requireSudo(event);
 	const tab = z
 		.enum(NOTIFICATION_TABS)

@@ -4,11 +4,9 @@
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import TabList from '#lib/components/app/TabList.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
-	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import type { ActiveDocker } from '#lib/docker.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import ContainersTab from './ContainersTab.svelte';
@@ -68,28 +66,6 @@
 
 <PageHeader title={m.nav_docker()}>
 	{#snippet meta()}{m.docker_desc()}{/snippet}
-	{#snippet actions()}
-		{#if ready}<RefreshButton />{/if}
-		{#if ready && data.tab === 'containers'}
-			<Button class="tap" onclick={() => (active = { kind: 'create' })}>
-				{m.docker_create()}
-			</Button>
-		{:else if ready && data.tab === 'images'}
-			<Button class="tap" onclick={() => (active = { kind: 'pull' })}>{m.docker_pull()}</Button>
-		{:else if ready && data.tab === 'volumes'}
-			<Button class="tap" onclick={() => (active = { kind: 'createVolume' })}>
-				{m.docker_volume_create()}
-			</Button>
-		{:else if ready && data.tab === 'networks'}
-			<Button class="tap" onclick={() => (active = { kind: 'createNetwork' })}>
-				{m.docker_network_create()}
-			</Button>
-		{:else if ready && data.tab === 'stacks'}
-			<Button class="tap" onclick={() => (active = { kind: 'createStack' })}>
-				{m.docker_stack_create()}
-			</Button>
-		{/if}
-	{/snippet}
 </PageHeader>
 
 {#if !installed}

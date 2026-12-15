@@ -11,11 +11,13 @@ import {
 	timezoneAction
 } from '#lib/server/system-settings-actions.js';
 import type { Actions, PageServerLoad } from './$types';
+import { REFRESH } from '#lib/refresh.js';
 
 const TABS = ['overview', 'disks', 'settings'] as const;
 type ServerTab = (typeof TABS)[number];
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = async ({ url, depends }) => {
+	depends(REFRESH.server);
 	const requested = url.searchParams.get('tab');
 	const tab: ServerTab = TABS.find((t) => t === requested) ?? 'overview';
 	const agentUp = agentReady();

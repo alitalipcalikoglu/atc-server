@@ -12,6 +12,8 @@
 	import { formatBytes, formatDateTime } from '#lib/format.js';
 	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import AddButton from '#lib/components/app/AddButton.svelte';
 
 	let {
 		images,
@@ -27,6 +29,8 @@
 		{#if images.length > 0}
 			<SearchField id="image-filter" label={m.docker_images_filter_label()} bind:value={query} />
 		{/if}
+		<RefreshButton scope="docker" />
+		<AddButton label={m.docker_pull()} onclick={() => (active = { kind: 'pull' })} />
 	</ListHeader>
 	<Card.Content>
 		{#if images.length === 0}

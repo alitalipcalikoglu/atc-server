@@ -17,6 +17,7 @@
 	import { actionUrl } from '#lib/action-url.js';
 	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 
 	type Runtime = { version: string; path: string; usedBy: number };
 	type Found = { version: string; lts: string | null; installed: boolean };
@@ -110,6 +111,7 @@
 		{#if runtimes.length > 0}
 			<SearchField id="runtime-filter" label={m.apps_runtime_filter_label()} bind:value={query} />
 		{/if}
+		<RefreshButton scope="apps" />
 	</ListHeader>
 	<Card.Content>
 		{#if runtimes.length === 0}

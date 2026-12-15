@@ -31,6 +31,7 @@
 	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
+	import LogOutIcon from '@lucide/svelte/icons/log-out';
 
 	let { data, form }: PageProps = $props();
 
@@ -340,11 +341,12 @@
 			<Card.Header>
 				<Card.Title><h2>{m.settings_sessions_title()}</h2></Card.Title>
 				<Card.Description>{m.settings_sessions_description()}</Card.Description>
-				<Card.Action>
-					<RefreshButton />
+				<Card.Action class="flex flex-wrap items-center justify-end gap-2">
+					<RefreshButton scope="settings" />
 					{#if data.sessions.length > 1}
 						<ConfirmForm
 							action="?tab=sessions&/revokeOthers"
+							iconComponent={LogOutIcon}
 							label={m.sessions_revoke_others()}
 							title={m.sessions_revoke_others_title()}
 							description={m.sessions_revoke_others_description({

@@ -1,31 +1,31 @@
 <script lang="ts">
-	// "Yenile" for lists whose data goes stale: an icon button that reloads the page data and
-	// shows the spinner meanwhile. Icon only everywhere; the label is the accessible name.
-	import { invalidateAll } from '$app/navigation';
+	// "Yenile" of a card whose data goes stale: refetches only the page data behind that card
+	// (`scope`, see src/lib/refresh.ts) or runs the card's own loader (`onrefresh`); the layout data
+	// is never fetched again. Spinner while it runs.
+	import { invalidate, invalidateAll } from '$app/navigation';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
-	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
+	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import * as m from '#lib/paraglide/messages.js';
+	import { REFRESH, type RefreshScope } from '#lib/refresh.js';
 
+	let { scope, onrefresh }: { scope?: RefreshScope; onrefresh?: () => Promise<void> } = $props();
 	let refreshing = $state(false);
 
 	async function refresh(): Promise<void> {
 		refreshing = true;
 		try {
-			await invalidateAll();
+			if (onrefresh) await onrefresh();
+			else if (scope) await invalidate(REFRESH[scope]);
+			else await invalidateAll();
 		} finally {
 			refreshing = false;
 		}
 	}
 </script>
 
-<LoadingButton
-	variant="secondary"
-	size="icon"
-	class="tap"
+<HeaderIconButton
+	label={m.action_refresh()}
+	icon={RefreshCwIcon}
 	loading={refreshing}
-	aria-label={m.action_refresh()}
-	title={m.action_refresh()}
 	onclick={refresh}
->
-	{#if !refreshing}<RefreshCwIcon />{/if}
-</LoadingButton>
+/>

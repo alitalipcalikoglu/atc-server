@@ -16,6 +16,9 @@
 	import type { ActionOutcome } from '#lib/services.js';
 	import type { LogRow } from '#lib/services.js';
 	import { createSseClient } from '#lib/sse-client.svelte.js';
+	import EraserIcon from '@lucide/svelte/icons/eraser';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
 
 	/** The browser keeps this many lines; older ones scroll away. */
 	const MAX_LINES = 2000;
@@ -67,30 +70,26 @@
 </script>
 
 <Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.docker_logs_title()}</h2></Card.Title>
-		<Card.Description class="max-sm:col-start-1 max-sm:row-start-2">
-			{m.docker_logs_desc({ lines: 200 })}
-		</Card.Description>
-		<Card.Action class="max-sm:col-start-1 max-sm:row-start-3 max-sm:justify-self-start">
-			<ConfirmForm
-				action={actionUrl(page.url.search, 'logsClear')}
-				fields={{ id }}
-				label={m.docker_logs_clear()}
-				title={m.docker_logs_clear_title({ name })}
-				description={m.docker_logs_clear_desc()}
-				confirmLabel={m.docker_logs_clear_confirm()}
-				onresult={(r: ActionOutcome) => {
-					if (r.type === 'success' && r.data?.ok)
-						toast.success(
-							m.docker_logs_cleared({ size: formatBytes(Number(r.data.freedBytes ?? 0)) })
-						);
-					else if (r.type === 'success' && typeof r.data?.error === 'string')
-						toast.error(r.data.error);
-				}}
-			/>
-		</Card.Action>
-	</Card.Header>
+	<ListHeader title={m.docker_logs_title()} description={m.docker_logs_desc({ lines: 200 })}>
+		<RefreshButton scope="container" />
+		<ConfirmForm
+			action={actionUrl(page.url.search, 'logsClear')}
+			fields={{ id }}
+			iconComponent={EraserIcon}
+			label={m.docker_logs_clear()}
+			title={m.docker_logs_clear_title({ name })}
+			description={m.docker_logs_clear_desc()}
+			confirmLabel={m.docker_logs_clear_confirm()}
+			onresult={(r: ActionOutcome) => {
+				if (r.type === 'success' && r.data?.ok)
+					toast.success(
+						m.docker_logs_cleared({ size: formatBytes(Number(r.data.freedBytes ?? 0)) })
+					);
+				else if (r.type === 'success' && typeof r.data?.error === 'string')
+					toast.error(r.data.error);
+			}}
+		/>
+	</ListHeader>
 	<Card.Content class="flex flex-col gap-4">
 		{#if logs === null}
 			<FormError message={m.docker_logs_failed()} />

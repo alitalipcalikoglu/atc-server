@@ -4,8 +4,10 @@ import { listDatabases } from '#lib/server/databases.js';
 import { dockerStatus, listContainers } from '#lib/server/docker.js';
 import type { DatabaseSummary } from '#lib/databases.js';
 import type { Actions, PageServerLoad } from './$types';
+import { REFRESH } from '#lib/refresh.js';
 
 export const load: PageServerLoad = async (event) => {
+	event.depends(REFRESH.databases);
 	requireSudo(event);
 	const [status, containers] = await Promise.all([
 		dockerStatus().catch(() => null),

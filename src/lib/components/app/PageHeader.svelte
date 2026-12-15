@@ -23,7 +23,7 @@
 	} = $props();
 </script>
 
-<header class="flex min-w-0 flex-wrap items-center justify-between gap-3">
+<header class="flex min-w-0 flex-wrap items-center justify-between gap-3" data-testid="page-header">
 	<div class="flex min-w-0 items-center gap-2">
 		{#if back}
 			<Button

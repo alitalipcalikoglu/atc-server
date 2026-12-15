@@ -11,7 +11,6 @@
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
-	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import LogView from '#lib/components/app/LogView.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { formatDateTime } from '#lib/format.js';
@@ -19,6 +18,7 @@
 	import type { Updates } from '#lib/server/system.js';
 	import type { ActionOutcome, LogRow } from '#lib/services.js';
 	import { createSseClient } from '#lib/sse-client.svelte.js';
+	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 
 	let { updates, upgradeJobId }: { updates: Updates; upgradeJobId: string | null } = $props();
 
@@ -175,17 +175,12 @@
 						};
 					}}
 				>
-					<LoadingButton
+					<HeaderIconButton
 						type="submit"
-						variant="secondary"
-						size="icon"
-						class="tap"
+						label={m.action_refresh()}
+						icon={RefreshCwIcon}
 						loading={refreshing}
-						aria-label={m.action_refresh()}
-						title={m.action_refresh()}
-					>
-						{#if !refreshing}<RefreshCwIcon />{/if}
-					</LoadingButton>
+					/>
 				</form>
 				{#if updates.packages.length > 0 && !running}
 					<ConfirmForm

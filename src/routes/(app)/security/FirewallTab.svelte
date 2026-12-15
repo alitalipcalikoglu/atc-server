@@ -11,6 +11,9 @@
 	import type { ActiveSecurity, FirewallView } from '#lib/security.js';
 	import { actionLabel, actionTone } from '#lib/security-labels.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import AddButton from '#lib/components/app/AddButton.svelte';
 
 	let { firewall, active = $bindable(null) }: { firewall: FirewallView; active: ActiveSecurity } =
 		$props();
@@ -60,10 +63,10 @@
 	</Card.Root>
 
 	<Card.Root>
-		<Card.Header>
-			<Card.Title><h2>{m.security_rules_title()}</h2></Card.Title>
-			<Card.Description>{m.security_rules_desc()}</Card.Description>
-		</Card.Header>
+		<ListHeader title={m.security_rules_title()} description={m.security_rules_desc()}>
+			<RefreshButton scope="security" />
+			<AddButton label={m.security_rule_add()} onclick={() => (active = { kind: 'addRule' })} />
+		</ListHeader>
 		<Card.Content>
 			{#if firewall.rules.length === 0}
 				<EmptyState

@@ -22,6 +22,8 @@
 	import { JOURNAL_LINE_OPTIONS, JOURNAL_MAX_CLIENT_LINES, type LogRow } from '#lib/services.js';
 	import { createSseClient } from '#lib/sse-client.svelte.js';
 	import type { JournalEntry } from '#lib/shared/agent/ops.js';
+	import EraserIcon from '@lucide/svelte/icons/eraser';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
 
 	type Filter = { unit?: string; priority?: number; grep?: string; lines: number; boot: boolean };
 	let {
@@ -128,25 +130,20 @@
 </script>
 
 <Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.journal_title()}</h2></Card.Title>
-		<Card.Description class="max-sm:col-start-1 max-sm:row-start-2">
-			{m.journal_description()}
-		</Card.Description>
-		<Card.Action class="max-sm:col-start-1 max-sm:row-start-3 max-sm:justify-self-start">
-			<RefreshButton />
-			<ConfirmForm
-				action="?tab=journal&/journalClear"
-				label={m.journal_clear()}
-				title={m.journal_clear_title()}
-				description={m.journal_clear_desc({
-					size: journalBytes === null ? '?' : formatBytes(journalBytes)
-				})}
-				confirmLabel={m.journal_clear_confirm()}
-				onresult={reportClear}
-			/>
-		</Card.Action>
-	</Card.Header>
+	<ListHeader title={m.journal_title()} description={m.journal_description()}>
+		<RefreshButton scope="services" />
+		<ConfirmForm
+			action="?tab=journal&/journalClear"
+			iconComponent={EraserIcon}
+			label={m.journal_clear()}
+			title={m.journal_clear_title()}
+			description={m.journal_clear_desc({
+				size: journalBytes === null ? '?' : formatBytes(journalBytes)
+			})}
+			confirmLabel={m.journal_clear_confirm()}
+			onresult={reportClear}
+		/>
+	</ListHeader>
 	<Card.Content class="flex flex-col gap-4">
 		<form onsubmit={apply} class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
 			<TextField

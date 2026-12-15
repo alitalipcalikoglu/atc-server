@@ -12,6 +12,8 @@
 	import TextField from '#lib/components/app/TextField.svelte';
 	import type { ActiveSecurity, Fail2banView } from '#lib/security.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import AddButton from '#lib/components/app/AddButton.svelte';
 
 	let { fail2ban, active = $bindable(null) }: { fail2ban: Fail2banView; active: ActiveSecurity } =
 		$props();
@@ -69,7 +71,7 @@
 			<Card.Header>
 				<Card.Title><h2>{m.security_f2b_status_title()}</h2></Card.Title>
 				<Card.Description>{m.security_f2b_status_desc()}</Card.Description>
-				<Card.Action><RefreshButton /></Card.Action>
+				<Card.Action><RefreshButton scope="security" /></Card.Action>
 			</Card.Header>
 			<Card.Content class="flex flex-col gap-4">
 				<div data-testid="f2b-state">
@@ -152,10 +154,12 @@
 	</CardGrid>
 
 	<Card.Root>
-		<Card.Header>
-			<Card.Title><h2>{m.security_f2b_banned_title()}</h2></Card.Title>
-			<Card.Description>{m.security_f2b_banned_desc()}</Card.Description>
-		</Card.Header>
+		<ListHeader title={m.security_f2b_banned_title()} description={m.security_f2b_banned_desc()}>
+			<RefreshButton scope="security" />
+			{#if fail2ban.jails.length > 0}
+				<AddButton label={m.security_ban()} onclick={() => (active = { kind: 'ban' })} />
+			{/if}
+		</ListHeader>
 		<Card.Content>
 			{#if bans.length === 0}
 				<EmptyState

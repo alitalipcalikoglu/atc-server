@@ -70,6 +70,54 @@ function checkPrimaryBlocks(lines, openRe, closeRe, container, add) {
 	}
 }
 
+// header-actions: the actions of a card/list header (<ListHeader> children, <Card.Action>) are the
+// standard icon components in the standard order: SearchField, RefreshButton, AddButton, then the
+// record's verbs (HeaderIconButton, ServiceActionMenu, ConfirmForm/ConfirmButton with iconComponent).
+// A text <Button>/<LoadingButton> or a confirm trigger without an icon in a header fails.
+const HEADER_RANK = [
+	[/^<SearchField\b/, 0],
+	[/^<RefreshButton\b/, 1],
+	[/^<AddButton\b/, 2],
+	[/^<(HeaderIconButton|ServiceActionMenu|ConfirmForm|ConfirmButton)\b/, 3]
+];
+function checkHeaderActions(lines, openRe, closeRe, container, add) {
+	for (const [s, e] of blockRanges(lines, openRe, closeRe)) {
+		if (/\/>\s*$/.test(lines[s])) continue;
+		const text = lines.slice(s, e + 1).join('\n');
+		const lineOf = (idx) => s + (text.slice(0, idx).match(/\n/g) || []).length;
+		if (allowed(lines, s, 'header-actions')) continue;
+		let last = -1;
+		for (const m of text.matchAll(/<[A-Z][\w.]*(?=[\s/>])/g)) {
+			const tag = tagAt(text, m.index);
+			if (/^<(Button|LoadingButton)\b/.test(tag)) {
+				add(
+					lineOf(m.index),
+					'header-actions',
+					`text button in <${container}>; header actions are HeaderIconButton/RefreshButton/AddButton`
+				);
+				continue;
+			}
+			if (/^<(ConfirmForm|ConfirmButton)\b/.test(tag) && !/\biconComponent=/.test(tag)) {
+				add(
+					lineOf(m.index),
+					'header-actions',
+					`confirm trigger without iconComponent in <${container}>; header actions are icons`
+				);
+			}
+			const rank = HEADER_RANK.find(([re]) => re.test(tag))?.[1];
+			if (rank === undefined) continue;
+			if (rank < last) {
+				add(
+					lineOf(m.index),
+					'header-actions',
+					`header actions out of order in <${container}>; keep SearchField, RefreshButton, AddButton, then verbs`
+				);
+			}
+			last = Math.max(last, rank);
+		}
+	}
+}
+
 // lonely-form: a <form> whose only control is one Checkbox/Switch/Select, plus a submit Button.
 // Single-boolean settings must be Toggles that apply on change, not a form.
 function checkLonelyForms(lines, add) {
@@ -324,6 +372,8 @@ export function checkSource(path, text) {
 	checkPrimaryBlocks(lines, /<form(?=[\s>])/, /<\/form\s*>/, 'form', add);
 	checkPrimaryBlocks(lines, /<PageHeader(?=[\s>/])/, /<\/PageHeader\s*>/, 'PageHeader', add);
 	checkLonelyForms(lines, add);
+	checkHeaderActions(lines, /<ListHeader(?=[\s>/])/, /<\/ListHeader\s*>/, 'ListHeader', add);
+	checkHeaderActions(lines, /<Card\.Action(?=[\s>/])/, /<\/Card\.Action\s*>/, 'Card.Action', add);
 
 	return out;
 }

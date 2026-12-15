@@ -162,6 +162,7 @@
 		{#if cleanup && cleanup.failed.records > 0}
 			<Card.Action class="max-sm:col-start-1 max-sm:row-start-3 max-sm:justify-self-start">
 				<ConfirmButton
+					iconComponent={Trash2Icon}
 					label={m.apps_release_delete_failed()}
 					title={m.apps_release_delete_failed_title()}
 					description={m.apps_release_delete_failed_desc({
@@ -322,6 +323,7 @@
 			</Card.Description>
 			<Card.Action class="max-sm:col-start-1 max-sm:row-start-3 max-sm:justify-self-start">
 				<ConfirmButton
+					iconComponent={Trash2Icon}
 					label={m.apps_orphans_delete_all()}
 					title={m.apps_orphans_delete_all_title()}
 					description={m.apps_orphans_delete_all_desc({

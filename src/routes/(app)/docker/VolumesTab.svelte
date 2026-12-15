@@ -11,6 +11,8 @@
 	import type { ActiveDocker, VolumeSummary } from '#lib/docker.js';
 	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import AddButton from '#lib/components/app/AddButton.svelte';
 
 	let {
 		volumes,
@@ -28,6 +30,11 @@
 		{#if volumes.length > 0}
 			<SearchField id="volume-filter" label={m.docker_volumes_filter_label()} bind:value={query} />
 		{/if}
+		<RefreshButton scope="docker" />
+		<AddButton
+			label={m.docker_volume_create()}
+			onclick={() => (active = { kind: 'createVolume' })}
+		/>
 	</ListHeader>
 	<Card.Content>
 		{#if volumes.length === 0}

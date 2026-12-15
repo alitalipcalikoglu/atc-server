@@ -1,6 +1,5 @@
 <script lang="ts">
 	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TerminalPane from '#lib/components/app/TerminalPane.svelte';
@@ -11,6 +10,9 @@
 		type TerminalPaneApi,
 		type TerminalStatus
 	} from '#lib/terminal-client.svelte.js';
+	import PlugIcon from '@lucide/svelte/icons/plug';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 
 	let { id, running }: { id: string; running: boolean } = $props();
 
@@ -52,20 +54,17 @@
 	<!-- the action (badge + button) is wide: below the text on phones, beside it from sm up.
 	     The header's `:has()` column rule outranks a plain `max-sm:` override, so the cells
 	     are placed explicitly instead. -->
-	<Card.Header>
-		<Card.Title><h2>{m.docker_console_title()}</h2></Card.Title>
-		<Card.Description class="max-sm:col-start-1 max-sm:row-start-2">
-			{m.docker_console_desc()}
-		</Card.Description>
-		<Card.Action class="max-sm:col-start-1 max-sm:row-start-3 max-sm:justify-self-start">
-			<div class="flex flex-wrap items-center gap-2">
-				<StatusBadge tone={statusTone[client.status]} text={statusText} />
-				<Button variant="secondary" class="tap" disabled={!running} onclick={start}>
-					{m.docker_console_reconnect()}
-				</Button>
-			</div>
-		</Card.Action>
-	</Card.Header>
+	<ListHeader title={m.docker_console_title()} description={m.docker_console_desc()}>
+		{#snippet badges()}
+			<StatusBadge tone={statusTone[client.status]} text={statusText} />
+		{/snippet}
+		<HeaderIconButton
+			label={m.docker_console_reconnect()}
+			icon={PlugIcon}
+			disabled={!running}
+			onclick={start}
+		/>
+	</ListHeader>
 	<Card.Content class="flex flex-col gap-4">
 		{#if !running}
 			<Alert.Root>

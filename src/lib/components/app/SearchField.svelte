@@ -12,7 +12,7 @@
 	}: { id: string; name?: string; label: string; value?: string } = $props();
 </script>
 
-<div class="relative w-full sm:w-64">
+<div class="relative min-w-0 flex-1 basis-40 sm:w-64 sm:flex-none">
 	<Label for={id} class="sr-only">{label}</Label>
 	<SearchIcon
 		class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"

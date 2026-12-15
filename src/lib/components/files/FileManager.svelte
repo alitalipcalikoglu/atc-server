@@ -55,13 +55,17 @@
 	import type { FileListData } from '#lib/server/files-view.js';
 	import FileDialogs from './FileDialogs.svelte';
 	import UploadDialog from './UploadDialog.svelte';
+	import type { RefreshScope } from '#lib/refresh.js';
 
 	let {
 		data,
 		base = '/files',
-		actionPrefix = ''
+		actionPrefix = '',
+		scope
 	}: {
 		data: FileListData;
+		/** Page data the refresh button fetches again. */
+		scope: RefreshScope;
 		/** The page the listing lives on; query keys are appended to it. */
 		base?: string;
 		/** Prefix of the form action names on that page (`fs_` on an app page). */
@@ -160,7 +164,7 @@
 				<Card.Description>
 					{m.files_list_desc({ count: data.total })}
 				</Card.Description>
-				<Card.Action><RefreshButton /></Card.Action>
+				<Card.Action><RefreshButton {scope} /></Card.Action>
 			</Card.Header>
 			<Card.Content class="flex flex-col gap-4">
 				<div class="flex min-w-0 flex-wrap items-center gap-2">

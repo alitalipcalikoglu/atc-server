@@ -23,6 +23,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import { statusLabels } from '#lib/apps-labels.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import AddButton from '#lib/components/app/AddButton.svelte';
 
 	let { apps, active = $bindable(null) }: { apps: readonly AppSummary[]; active: ActiveApp } =
 		$props();
@@ -38,6 +40,8 @@
 		{#if apps.length > 0}
 			<SearchField id="app-filter" label={m.apps_filter_label()} bind:value={query} />
 		{/if}
+		<RefreshButton scope="apps" />
+		<AddButton label={m.apps_new()} onclick={() => (active = { kind: 'create' })} />
 	</ListHeader>
 	<Card.Content class="flex flex-col gap-4">
 		{#if apps.length === 0}

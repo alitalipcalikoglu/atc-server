@@ -3,7 +3,6 @@
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import TabList from '#lib/components/app/TabList.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
@@ -37,13 +36,6 @@
 
 <PageHeader title={m.nav_apps()}>
 	{#snippet meta()}{m.apps_desc()}{/snippet}
-	{#snippet actions()}
-		{#if data.tab === 'apps'}
-			<Button class="tap" onclick={() => (active = { kind: 'create' })}>{m.apps_new()}</Button>
-		{:else if data.tab === 'accounts'}
-			<Button class="tap" onclick={() => (addingAccount = true)}>{m.git_accounts_add()}</Button>
-		{/if}
-	{/snippet}
 </PageHeader>
 
 <Tabs.Root value={data.tab} onValueChange={selectTab}>
@@ -59,7 +51,7 @@
 	</Tabs.Content>
 	<Tabs.Content value="accounts" class="flex flex-col gap-section">
 		{#if data.tab === 'accounts'}
-			<AccountsTab accounts={data.accounts} />
+			<AccountsTab accounts={data.accounts} onadd={() => (addingAccount = true)} />
 		{/if}
 	</Tabs.Content>
 	<Tabs.Content value="runtimes" class="flex flex-col gap-section">

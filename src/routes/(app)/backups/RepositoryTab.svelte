@@ -17,6 +17,9 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import ToastForm from './ToastForm.svelte';
+	import PlugIcon from '@lucide/svelte/icons/plug';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 
 	let { data, active = $bindable(null) }: { data: BackupData; active: ActiveBackup } = $props();
 
@@ -33,10 +36,15 @@
 {/if}
 
 <Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.backup_repo_title()}</h2></Card.Title>
-		<Card.Description>{m.backup_repo_desc()}</Card.Description>
-	</Card.Header>
+	<ListHeader title={m.backup_repo_title()} description={m.backup_repo_desc()}>
+		{#if data.installed && data.repo === null}
+			<HeaderIconButton
+				label={m.backup_connect()}
+				icon={PlugIcon}
+				onclick={() => (active = { kind: 'connect' })}
+			/>
+		{/if}
+	</ListHeader>
 	<Card.Content class="flex flex-col gap-4">
 		{#if !data.repo}
 			<EmptyState

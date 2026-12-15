@@ -281,7 +281,6 @@
 	"server_info_cpu": "İşlemci",
 	"server_info_cpu_value": "{model}, {cores} çekirdek",
 	"server_info_boot": "Açılış zamanı",
-	"server_home_link": "Sunucu ayrıntıları",
 	"server_agent_connected": "Bağlı",
 	"chart_cpu": "İşlemci kullanımı",
 	"chart_memory": "Bellek kullanımı",

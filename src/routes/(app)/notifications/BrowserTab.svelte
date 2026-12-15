@@ -17,6 +17,8 @@
 	import { postAction } from '#lib/post-action.js';
 	import type { PushView } from '#lib/server/notification-view.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
 
 	let { push }: { push: PushView } = $props();
 
@@ -156,10 +158,12 @@
 </Card.Root>
 
 <Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.notif_subs_title()}</h2></Card.Title>
-		<Card.Description>{m.notif_subs_desc({ count: push.subscriptions.length })}</Card.Description>
-	</Card.Header>
+	<ListHeader
+		title={m.notif_subs_title()}
+		description={m.notif_subs_desc({ count: push.subscriptions.length })}
+	>
+		<RefreshButton scope="notifications" />
+	</ListHeader>
 	<Card.Content>
 		{#if push.subscriptions.length === 0}
 			<div data-testid="no-subscriptions">

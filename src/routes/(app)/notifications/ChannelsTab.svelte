@@ -23,6 +23,9 @@
 	import { postAction } from '#lib/post-action.js';
 	import type { ChannelView } from '#lib/server/notification-view.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import AddButton from '#lib/components/app/AddButton.svelte';
 
 	let { channels, active = $bindable(null) }: { channels: ChannelView[]; active: ActiveNotice } =
 		$props();
@@ -59,10 +62,12 @@
 </script>
 
 <Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.notif_channels_title()}</h2></Card.Title>
-		<Card.Description>{m.notif_channels_desc()}</Card.Description>
-	</Card.Header>
+	<ListHeader title={m.notif_channels_title()} description={m.notif_channels_desc()}>
+		<RefreshButton scope="notifications" />
+		{#if channels.length > 0}
+			<AddButton label={m.notif_channel_add()} onclick={() => (active = { kind: 'add' })} />
+		{/if}
+	</ListHeader>
 	<Card.Content>
 		{#if channels.length === 0}
 			<div data-testid="no-channels">

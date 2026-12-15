@@ -28,10 +28,12 @@ import {
 	updateStackAction
 } from '#lib/server/stack-actions.js';
 import type { Actions, PageServerLoad } from './$types';
+import { REFRESH } from '#lib/refresh.js';
 
 const TABS = ['containers', 'images', 'volumes', 'networks', 'stacks', 'settings'] as const;
 
 export const load: PageServerLoad = async (event) => {
+	event.depends(REFRESH.docker);
 	requireSudo(event);
 	const tab = z
 		.enum(TABS)

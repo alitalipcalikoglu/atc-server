@@ -3,7 +3,6 @@
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import TabList from '#lib/components/app/TabList.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -28,11 +27,6 @@
 
 <PageHeader title={m.nav_sites()}>
 	{#snippet meta()}{m.sites_desc()}{/snippet}
-	{#snippet actions()}
-		{#if data.tab === 'sites'}
-			<Button class="tap" onclick={() => (active = { kind: 'create' })}>{m.sites_new()}</Button>
-		{/if}
-	{/snippet}
 </PageHeader>
 
 <Tabs.Root value={data.tab} onValueChange={selectTab}>

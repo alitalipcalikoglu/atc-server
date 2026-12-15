@@ -11,6 +11,8 @@
 	import type { ActiveDocker, NetworkSummary } from '#lib/docker.js';
 	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import AddButton from '#lib/components/app/AddButton.svelte';
 
 	let {
 		networks,
@@ -36,6 +38,11 @@
 				bind:value={query}
 			/>
 		{/if}
+		<RefreshButton scope="docker" />
+		<AddButton
+			label={m.docker_network_create()}
+			onclick={() => (active = { kind: 'createNetwork' })}
+		/>
 	</ListHeader>
 	<Card.Content>
 		{#if networks.length === 0}

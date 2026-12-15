@@ -3,7 +3,6 @@
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import TabList from '#lib/components/app/TabList.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import { NOTIFICATION_TABS, type ActiveNotice } from '#lib/notifications.js';
@@ -30,17 +29,6 @@
 
 <PageHeader title={m.nav_notifications()}>
 	{#snippet meta()}{m.notif_desc()}{/snippet}
-	{#snippet actions()}
-		{#if data.tab === 'channels' && data.channels && data.channels.length > 0}
-			<Button class="tap" onclick={() => (active = { kind: 'add' })}>
-				{m.notif_channel_add()}
-			</Button>
-		{:else if data.tab === 'events'}
-			<Button class="tap" onclick={() => (active = { kind: 'testEvent' })}>
-				{m.notif_test_event_open()}
-			</Button>
-		{/if}
-	{/snippet}
 </PageHeader>
 
 <Tabs.Root value={data.tab} onValueChange={selectTab}>
@@ -57,7 +45,7 @@
 				{:else if t === 'rules' && data.rules}
 					<RulesTab rules={data.rules} />
 				{:else if t === 'events' && data.events}
-					<EventsTab events={data.events} severity={data.severity} />
+					<EventsTab events={data.events} severity={data.severity} bind:active />
 				{:else if t === 'browser' && data.push}
 					<BrowserTab push={data.push} />
 				{/if}

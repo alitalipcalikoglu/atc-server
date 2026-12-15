@@ -117,20 +117,8 @@
 
 <PageHeader title={m.nav_terminal()}>
 	{#snippet meta()}{m.terminal_desc()}{/snippet}
-	{#snippet actions()}
+	{#snippet badges()}
 		<StatusBadge tone={statusTone[client.status]} text={statusText} />
-		<Button variant={active ? 'secondary' : 'default'} onclick={() => start()}>
-			{m.terminal_new()}
-		</Button>
-		{#if active}
-			<ConfirmButton
-				label={m.terminal_close()}
-				title={m.terminal_close_title()}
-				description={m.terminal_close_desc()}
-				confirmLabel={m.terminal_close_confirm()}
-				onconfirm={closeSession}
-			/>
-		{/if}
 	{/snippet}
 </PageHeader>
 
@@ -146,15 +134,31 @@
 	</Alert.Root>
 {/if}
 
-<div class="w-full max-w-xs">
-	<SelectField
-		id="terminal-user"
-		name="user"
-		label={m.terminal_user_label()}
-		help={m.terminal_user_help()}
-		options={userOptions}
-		bind:value={user}
-	/>
+<div class="flex min-w-0 flex-wrap items-end gap-3">
+	<div class="w-full max-w-xs">
+		<SelectField
+			id="terminal-user"
+			name="user"
+			label={m.terminal_user_label()}
+			help={m.terminal_user_help()}
+			options={userOptions}
+			bind:value={user}
+		/>
+	</div>
+	<div class="flex flex-wrap items-center gap-2">
+		<Button variant={active ? 'secondary' : 'default'} class="tap" onclick={() => start()}>
+			{m.terminal_new()}
+		</Button>
+		{#if active}
+			<ConfirmButton
+				label={m.terminal_close()}
+				title={m.terminal_close_title()}
+				description={m.terminal_close_desc()}
+				confirmLabel={m.terminal_close_confirm()}
+				onconfirm={closeSession}
+			/>
+		{/if}
+	</div>
 </div>
 
 <!-- The newest shell left open earlier comes back; "Yeni oturum" opens a fresh one. -->
@@ -174,6 +178,7 @@
 			{#if waiting > 0}
 				<Card.Action>
 					<ConfirmButton
+						iconComponent={XIcon}
 						label={m.terminal_close_all()}
 						title={m.terminal_close_all_title()}
 						description={m.terminal_close_all_desc({ count: waiting })}

@@ -1,16 +1,33 @@
 <script lang="ts">
 	import * as Card from '#lib/components/ui/card/index.js';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
-	import { ENGINES, imageVersion, type DatabaseSummary } from '#lib/databases.js';
+	import {
+		dbStateKey,
+		ENGINES,
+		imageVersion,
+		type ActiveDatabase,
+		type DatabaseSummary
+	} from '#lib/databases.js';
 	import { dbStateLabel } from '#lib/databases-labels.js';
 	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import SquareIcon from '@lucide/svelte/icons/square';
+	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
+	import PlayIcon from '@lucide/svelte/icons/play';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 
 	type Overview = {
 		volume: string;
 		createdAt: string;
 	};
-	let { database, overview }: { database: DatabaseSummary; overview: Overview } = $props();
+	let {
+		database,
+		overview,
+		active = $bindable(null)
+	}: { database: DatabaseSummary; overview: Overview; active: ActiveDatabase } = $props();
+	const key = $derived(dbStateKey(database.state));
 
 	const items = $derived([
 		{ label: m.db_kv_state(), value: dbStateLabel(database.state) },
@@ -28,10 +45,29 @@
 </script>
 
 <Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.db_overview_title()}</h2></Card.Title>
-		<Card.Description>{m.db_overview_desc()}</Card.Description>
-	</Card.Header>
+	<ListHeader title={m.db_overview_title()} description={m.db_overview_desc()}>
+		<RefreshButton scope="database" />
+		{#if key !== 'missing'}
+			{#if key === 'running'}
+				<HeaderIconButton
+					label={m.db_stop()}
+					icon={SquareIcon}
+					onclick={() => (active = { kind: 'stop', database })}
+				/>
+			{:else}
+				<HeaderIconButton
+					label={m.db_start()}
+					icon={PlayIcon}
+					onclick={() => (active = { kind: 'start', database })}
+				/>
+			{/if}
+			<HeaderIconButton
+				label={m.db_restart()}
+				icon={RotateCcwIcon}
+				onclick={() => (active = { kind: 'restart', database })}
+			/>
+		{/if}
+	</ListHeader>
 	<Card.Content>
 		<KeyValue {items} />
 	</Card.Content>
