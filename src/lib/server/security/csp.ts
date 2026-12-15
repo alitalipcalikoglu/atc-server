@@ -8,8 +8,8 @@ const KIT_ANNOUNCER_STYLE_HASH = "'sha256-S8qMpvofolR8Mpjy4kQvEm7m1q8clzU4dfDH0A
 
 /** Content-Security-Policy directives as a function of the route. */
 export function cspFor(pathname: string, host?: string): string {
-	// The terminal route renders xterm.js, which needs inline styles. Added when that route exists.
-	const terminal = /^(\/en)?\/terminal(\/|$)/.test(pathname);
+	// xterm.js needs inline styles: the terminal route and the container detail page (console tab).
+	const terminal = /^(\/en)?\/(terminal(\/|$)|docker\/[^/]+$)/.test(pathname);
 	const directives: Record<string, string[]> = {
 		'default-src': ["'self'"],
 		'script-src': ["'self'"],

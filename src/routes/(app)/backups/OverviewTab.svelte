@@ -4,6 +4,7 @@
 	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
@@ -90,6 +91,7 @@
 		<Card.Header>
 			<Card.Title><h2>{m.backup_runs_title()}</h2></Card.Title>
 			<Card.Description>{m.backup_runs_desc()}</Card.Description>
+			<Card.Action><RefreshButton /></Card.Action>
 		</Card.Header>
 		<Card.Content>
 			{#if data.runs.length === 0}

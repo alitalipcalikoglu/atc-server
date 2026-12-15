@@ -1,10 +1,7 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
-	import type { Terminal } from '@xterm/xterm';
-	import type { FitAddon } from '@xterm/addon-fit';
 	import TerminalIcon from '@lucide/svelte/icons/square-terminal';
 	import XIcon from '@lucide/svelte/icons/x';
 	import * as Alert from '#lib/components/ui/alert/index.js';
@@ -15,22 +12,28 @@
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
+	import SelectField from '#lib/components/app/SelectField.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
+	import TerminalPane from '#lib/components/app/TerminalPane.svelte';
 	import type { Tone } from '#lib/components/app/tone.js';
 	import { actionUrl } from '#lib/action-url.js';
 	import { formatDateTime } from '#lib/format.js';
 	import { postAction } from '#lib/post-action.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { TerminalClient, type TerminalStatus } from '#lib/terminal-client.svelte.js';
+	import {
+		TerminalClient,
+		type TerminalPaneApi,
+		type TerminalStatus
+	} from '#lib/terminal-client.svelte.js';
 	import type { PageProps } from './$types';
-	import '@xterm/xterm/css/xterm.css';
 
 	let { data }: PageProps = $props();
 
-	let host = $state<HTMLDivElement | null>(null);
-	let term: Terminal | null = null;
-	let fit: FitAddon | null = null;
-	const client = new TerminalClient((bytes) => term?.write(bytes));
+	let pane: TerminalPaneApi | null = null;
+	const client = new TerminalClient((bytes) => pane?.write(bytes));
+	// the account a *new* shell runs as; resumed shells keep their own
+	let user = $state('root');
+	const userOptions = $derived(data.users.map((u) => ({ value: u, label: u })));
 
 	const statusTone: Record<TerminalStatus, Tone> = {
 		idle: 'muted',
@@ -57,15 +60,11 @@
 	});
 	const active = $derived(client.status === 'open' || client.status === 'connecting');
 
-	function size(): { cols: number; rows: number } {
-		fit?.fit();
-		return { cols: Math.max(10, term?.cols ?? 80), rows: Math.max(3, term?.rows ?? 24) };
-	}
-
 	function start(resume?: string): void {
-		term?.reset();
-		client.connect(size(), resume);
-		term?.focus();
+		if (!pane) return;
+		pane.reset();
+		client.connect(pane.size(), resume, { user: resume ? undefined : user });
+		pane.focus();
 	}
 
 	function closeSession(): void {
@@ -106,49 +105,8 @@
 			const timers = [300, 1500].map((ms) => setTimeout(() => void invalidateAll(), ms));
 			return () => timers.forEach(clearTimeout);
 		}
-	});
-
-	onMount(() => {
-		let disposed = false;
-		let observer: ResizeObserver | null = null;
-		void (async () => {
-			// xterm touches `window` on import, so it is loaded only in the browser.
-			const [{ Terminal }, { FitAddon }, { WebLinksAddon }] = await Promise.all([
-				import('@xterm/xterm'),
-				import('@xterm/addon-fit'),
-				import('@xterm/addon-web-links')
-			]);
-			if (disposed || !host) return;
-			term = new Terminal({
-				cursorBlink: true,
-				fontSize: 14,
-				fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-				scrollback: 5000,
-				// A terminal is a self-themed dark pane; the palette does not follow the app theme.
-				theme: {
-					background: '#111318',
-					foreground: '#e6e8ee',
-					cursor: '#e6e8ee',
-					selectionBackground: '#3b4252'
-				}
-			});
-			fit = new FitAddon();
-			term.loadAddon(fit);
-			term.loadAddon(new WebLinksAddon());
-			term.open(host);
-			term.onData((d) => client.input(d));
-			term.onResize(({ cols, rows }) => client.resize(cols, rows));
-			observer = new ResizeObserver(() => fit?.fit());
-			observer.observe(host);
-			// The newest shell left open earlier comes back; "Yeni oturum" opens a fresh one.
-			start(data.sessions[0]?.id);
-		})();
-		return () => {
-			disposed = true;
-			observer?.disconnect();
-			client.disconnect();
-			term?.dispose();
-		};
+		// a shell that exited (or was closed) leaves the list
+		if (client.status === 'exit' || client.status === 'closed') void invalidateAll();
 	});
 </script>
 
@@ -185,13 +143,25 @@
 	</Alert.Root>
 {/if}
 
-<div
-	bind:this={host}
-	role="application"
-	aria-label={m.terminal_aria()}
-	data-testid="terminal"
-	class="h-[60vh] min-h-64 w-full overflow-hidden rounded-lg bg-[#111318] p-2"
-></div>
+<div class="w-full max-w-xs">
+	<SelectField
+		id="terminal-user"
+		name="user"
+		label={m.terminal_user_label()}
+		help={m.terminal_user_help()}
+		options={userOptions}
+		bind:value={user}
+	/>
+</div>
+
+<!-- The newest shell left open earlier comes back; "Yeni oturum" opens a fresh one. -->
+<TerminalPane
+	{client}
+	onready={(api: TerminalPaneApi) => {
+		pane = api;
+		start(data.sessions[0]?.id);
+	}}
+/>
 
 {#if data.sessions.length}
 	<Card.Root>
@@ -216,6 +186,7 @@
 					<Table.Row>
 						<Table.Head>{m.terminal_resume_started()}</Table.Head>
 						<Table.Head>{m.terminal_resume_status()}</Table.Head>
+						<Table.Head class="hidden sm:table-cell">{m.terminal_resume_user()}</Table.Head>
 						<Table.Head class="hidden sm:table-cell">{m.terminal_resume_id()}</Table.Head>
 						<Table.Head class="hidden sm:table-cell">{m.terminal_resume_cwd()}</Table.Head>
 						<Table.Head class="text-right">
@@ -229,6 +200,7 @@
 						<Table.Row data-session-id={s.id} data-current={state.tone === 'ok'}>
 							<Table.Cell>{formatDateTime(s.startedAt)}</Table.Cell>
 							<Table.Cell><StatusBadge tone={state.tone} text={state.text} /></Table.Cell>
+							<Table.Cell class="hidden font-mono text-xs sm:table-cell">{s.user}</Table.Cell>
 							<Table.Cell class="hidden font-mono text-xs sm:table-cell">{s.id}</Table.Cell>
 							<Table.Cell class="hidden font-mono text-xs sm:table-cell">{s.cwd}</Table.Cell>
 							<Table.Cell>

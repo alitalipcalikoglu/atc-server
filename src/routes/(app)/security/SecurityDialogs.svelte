@@ -6,6 +6,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
@@ -53,6 +54,8 @@
 		deleteRule: shown('deleteRule'),
 		ssh: shown('ssh'),
 		password: shown('password'),
+		addUser: shown('addUser'),
+		deleteUser: shown('deleteUser'),
 		sudo: shown('sudo'),
 		addKey: shown('addKey'),
 		removeKey: shown('removeKey'),
@@ -64,6 +67,9 @@
 	const act = (name: string): string => actionUrl(page.url.search, name);
 
 	// add rule
+	let newUser = $state('');
+	let newPassword = $state('');
+	let newConfirm = $state('');
 	let ruleAction = $state('allow');
 	let rulePort = $state('');
 	let ruleProto = $state('tcp');
@@ -213,6 +219,73 @@
 		submitLabel={m.security_ssh_confirm_submit()}
 		onsuccess={() => toast.success(m.security_ssh_saved())}
 	/>
+{:else if active?.kind === 'addUser'}
+	<FormDialog
+		bind:open={dialogs.addUser.open}
+		title={m.security_user_add_title()}
+		description={m.security_user_add_desc()}
+		action={act('addUser')}
+		submitLabel={m.security_user_add_submit()}
+		onsuccess={(data: Record<string, unknown>) =>
+			toast.success(m.security_user_added({ name: String(data.name) }))}
+	>
+		{#snippet children(errors: Record<string, string>)}
+			<TextField
+				id="new-user-name"
+				name="name"
+				label={m.security_field_username()}
+				help={m.security_field_username_help()}
+				error={errors.name}
+				bind:value={newUser}
+				required
+			/>
+			<TextField
+				id="new-user-password"
+				name="password"
+				type="password"
+				autocomplete="new-password"
+				label={m.security_field_password()}
+				help={m.security_field_password_help({ min: MIN_PASSWORD_LENGTH })}
+				error={errors.password}
+				bind:value={newPassword}
+				required
+			/>
+			<TextField
+				id="new-user-confirm"
+				name="confirm"
+				type="password"
+				autocomplete="new-password"
+				label={m.security_field_password_confirm()}
+				error={errors.confirm}
+				bind:value={newConfirm}
+				required
+			/>
+			<div class="flex items-start gap-2">
+				<Checkbox id="new-user-sudo" name="sudo" value="true" class="mt-0.5" />
+				<div class="min-w-0">
+					<Label for="new-user-sudo">{m.security_field_sudo()}</Label>
+					<p class="text-sm text-muted-foreground">{m.security_field_sudo_help()}</p>
+				</div>
+			</div>
+		{/snippet}
+	</FormDialog>
+{:else if active?.kind === 'deleteUser'}
+	{@const u = active.user}
+	<FormDialog
+		bind:open={dialogs.deleteUser.open}
+		danger
+		title={m.security_user_delete_title({ name: u.name })}
+		description={m.security_user_delete_desc({ name: u.name })}
+		action={act('deleteUser')}
+		fields={{ name: u.name }}
+		submitLabel={m.security_user_delete_submit()}
+		onsuccess={() => toast.success(m.security_user_deleted({ name: u.name }))}
+	>
+		<div class="flex items-center gap-2">
+			<Checkbox id="delete-user-home" name="removeHome" value="1" />
+			<Label for="delete-user-home">{m.security_field_remove_home()}</Label>
+		</div>
+	</FormDialog>
 {:else if active?.kind === 'password'}
 	{@const u = active.user}
 	<FormDialog

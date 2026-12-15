@@ -186,6 +186,15 @@ export const deploy = sqliteTable(
 	(t) => [index('deploy_target_idx').on(t.targetKind, t.targetId, t.startedAt)]
 );
 
+/** Compose stacks the panel runs with `docker compose`; the file lives under DATA_DIR/stacks/<name>/. */
+export const stack = sqliteTable('stack', {
+	/** The compose project name (also the directory name). */
+	name: text('name').primaryKey(),
+	dir: text('dir').notNull(),
+	createdAt: text('created_at').notNull(),
+	updatedAt: text('updated_at').notNull()
+});
+
 /** Panel-managed database containers (phase 9). Credentials are encrypted with APP_KEY. */
 export const database = sqliteTable('database', {
 	id: text('id').primaryKey(),

@@ -1,14 +1,19 @@
 import { redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { containerActionAction } from '#lib/server/docker-actions.js';
-import { containerLogs, inspectContainer, listContainers } from '#lib/server/docker.js';
+import { containerActionAction, editContainerAction } from '#lib/server/docker-actions.js';
+import {
+	containerLogs,
+	inspectContainer,
+	listContainers,
+	listNetworks
+} from '#lib/server/docker.js';
 import { summarizeContainer } from '#lib/server/docker-view.js';
-import { envNames, formatPorts } from '#lib/docker.js';
+import { containerForm, formatPorts, splitEnv } from '#lib/docker.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import type { Actions, PageServerLoad } from './$types';
 
-const TABS = ['overview', 'logs'] as const;
+const TABS = ['overview', 'logs', 'console'] as const;
 const LOG_LINES = 200;
 
 export const load: PageServerLoad = async (event) => {
@@ -18,15 +23,20 @@ export const load: PageServerLoad = async (event) => {
 		.catch('overview')
 		.parse(event.url.searchParams.get('tab') ?? undefined);
 	const id = event.params.id;
-	const [detail, list] = await Promise.all([
+	const [detail, list, networks] = await Promise.all([
 		inspectContainer(id).catch(() => null),
-		listContainers(true).catch(() => [])
+		listContainers(true).catch(() => []),
+		listNetworks().catch(() => [])
 	]);
 	if (!detail) redirect(303, localizeHref('/docker'));
 	const row = list.find((c) => c.id === detail.id || c.id.startsWith(detail.id.slice(0, 12)));
 	const lines = tab === 'logs' ? await containerLogs(id, LOG_LINES).catch(() => null) : null;
 	return {
 		tab,
+		// `?edit=1` (from the list menu) opens the edit dialog on arrival
+		editOpen: event.url.searchParams.get('edit') === '1',
+		networks: networks.map((n) => n.name),
+		form: containerForm(detail),
 		container: row
 			? summarizeContainer(row)
 			: summarizeContainer({
@@ -47,7 +57,7 @@ export const load: PageServerLoad = async (event) => {
 			exitCode: detail.exitCode,
 			restartPolicy: detail.restartPolicy,
 			health: detail.health,
-			envNames: envNames(detail.env),
+			env: splitEnv(detail.env),
 			mounts: detail.mounts,
 			networks: detail.networks,
 			ports: formatPorts(detail.ports)
@@ -56,4 +66,4 @@ export const load: PageServerLoad = async (event) => {
 	};
 };
 
-export const actions: Actions = { container: containerActionAction };
+export const actions: Actions = { container: containerActionAction, edit: editContainerAction };

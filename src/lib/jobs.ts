@@ -35,12 +35,22 @@ export function jobLabel(kind: string): string {
 	switch (head) {
 		case 'docker.pull':
 			return m.jobkind_docker_pull({ image: rest });
+		case 'docker.create':
+			return m.jobkind_docker_create({ name: rest });
+		case 'docker.recreate':
+			return m.jobkind_docker_recreate({ name: rest });
+		case 'docker.stack':
+			return m.jobkind_docker_stack({ name: rest });
+		case 'system.swap':
+			return m.jobkind_system_swap();
 		case 'db.dump':
 			return m.jobkind_db_dump();
 		case 'db.restore':
 			return m.jobkind_db_restore();
 		case 'db.provision':
 			return m.jobkind_db_provision();
+		case 'db.update':
+			return m.jobkind_db_update();
 		case 'deploy':
 			return rest.startsWith('site:') ? m.jobkind_deploy_site() : m.jobkind_deploy_app();
 		default:

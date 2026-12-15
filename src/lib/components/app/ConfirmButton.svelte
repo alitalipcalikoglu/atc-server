@@ -12,7 +12,8 @@
 		onconfirm,
 		open = $bindable(false),
 		trigger = true,
-		icon
+		icon,
+		ghost = false
 	}: {
 		/** Trigger label; a button that opens a dialog ends with an ellipsis. */
 		label: string;
@@ -27,6 +28,8 @@
 		trigger?: boolean;
 		/** Icon-only trigger: the label becomes its accessible name and tooltip. */
 		icon?: Snippet;
+		/** Icon trigger without the outline (toolbar/sidebar rows of ghost icon buttons). */
+		ghost?: boolean;
 	} = $props();
 </script>
 
@@ -38,9 +41,11 @@
 				{#if icon}
 					<Button
 						{...props}
-						variant="outline"
+						variant={ghost ? 'ghost' : 'outline'}
 						size="icon"
-						class="tap border-destructive/50 text-destructive hover:text-destructive"
+						class={ghost
+							? 'tap text-destructive hover:text-destructive'
+							: 'tap border-destructive/50 text-destructive hover:text-destructive'}
 						aria-label={label}
 						title={label}
 					>

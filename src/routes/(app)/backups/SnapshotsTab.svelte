@@ -6,6 +6,7 @@
 	import HistoryIcon from '@lucide/svelte/icons/history';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import CopyButton from '#lib/components/app/CopyButton.svelte';
@@ -69,6 +70,7 @@
 	<Card.Header>
 		<Card.Title><h2>{m.backup_snapshots_title()}</h2></Card.Title>
 		<Card.Description>{m.backup_snapshots_desc()}</Card.Description>
+		<Card.Action><RefreshButton /></Card.Action>
 	</Card.Header>
 	<Card.Content class="flex flex-col gap-4">
 		{#if !data.installed || !data.repo}

@@ -151,10 +151,72 @@ ownTest('takes a backup, restores it after a confirm and downloads it', async ({
 	expect(auditActions()).toEqual(expect.arrayContaining(['databases.dump', 'databases.restore']));
 
 	await dump.getByRole('button', { name: /için işlemler$/ }).click();
-	await page.getByRole('menuitem', { name: 'Sil', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Sil…', exact: true }).click();
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Yedeği sil' }).click();
 	await expect(page.getByText('Yedek silindi')).toBeVisible();
 	await expect(page.getByTestId('dump-row')).toHaveCount(0);
+
+	// an uploaded dump joins the list as a finished, restorable backup
+	await page.getByRole('button', { name: 'Yedek yükle…' }).click();
+	const upload = page.getByRole('dialog');
+	await upload.getByLabel('Yedek dosyası').setInputFiles({
+		name: 'notes.txt',
+		mimeType: 'text/plain',
+		buffer: Buffer.from('nope')
+	});
+	await expect(upload.getByText('Dosya uzantısı şunlardan biri olmalı')).toBeVisible();
+	await expect(upload.getByRole('button', { name: 'Yükle', exact: true })).toBeDisabled();
+	await upload.getByLabel('Yedek dosyası').setInputFiles({
+		name: 'from-laptop.dump',
+		mimeType: 'application/octet-stream',
+		buffer: Buffer.from('PGDMP fake')
+	});
+	await upload.getByRole('button', { name: 'Yükle', exact: true }).click();
+	await expect(page.getByText('from-laptop.dump yüklendi')).toBeVisible();
+	const uploaded = page.getByTestId('dump-row');
+	await expect(uploaded).toHaveCount(1);
+	await expect(uploaded).toHaveAttribute('data-status', 'ok');
+	await expect(uploaded).toContainText('upload-from-laptop.dump');
+	await uploaded.getByRole('button', { name: /için işlemler$/ }).click();
+	await expect(page.getByRole('menuitem', { name: 'Geri yükle…' })).toBeVisible();
+	await page.keyboard.press('Escape');
+	expect(auditActions()).toEqual(expect.arrayContaining(['databases.dump.upload']));
+});
+
+ownTest('changes the database settings and rebuilds the container', async ({ own }, t) => {
+	const { page } = own;
+	await page.goto(`/databases/${idOf(t)}?tab=settings`);
+	const form = page.getByTestId('db-settings-form');
+	await expect(form.getByLabel('Ad', { exact: true })).toHaveValue(idOf(t));
+	await expect(form.getByLabel('Veritabanı adı')).toHaveValue('shop');
+	await expect(form.getByLabel('Kullanıcı adı')).toHaveValue(`e2e_${project(t)}`);
+	await expect(form.getByRole('switch', { name: 'Sunucudan erişim' })).toBeChecked();
+	// nothing changed: no job, a quiet toast
+	await form.getByRole('button', { name: 'Ayarları kaydet' }).click();
+	await expect(page.getByText('Değişiklik yok')).toBeVisible();
+	// a bad identifier is refused inline
+	await form.getByLabel('Veritabanı adı').fill('Bad Name');
+	await form.getByRole('button', { name: 'Ayarları kaydet' }).click();
+	await expect(
+		form.getByText('Küçük harf, rakam ve alt çizgi kullanın; harfle başlayın.')
+	).toBeVisible();
+	// renaming the database and the user and closing the host port rebuilds the container as a job
+	await form.getByLabel('Veritabanı adı').fill('store');
+	await form.getByLabel('Kullanıcı adı').fill(`owner_${project(t)}`);
+	await form.getByRole('switch', { name: 'Sunucudan erişim' }).click();
+	await expect(form.getByText('Kapsayıcı yeniden oluşturulur')).toBeVisible();
+	await form.getByRole('button', { name: 'Ayarları kaydet' }).click();
+	const job = page.getByTestId('job-dialog');
+	await expect(job).toContainText(`rename role e2e_${project(t)} → owner_${project(t)}`);
+	await expect(job).toContainText('rename database shop → store');
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	await expect(form.getByLabel('Veritabanı adı')).toHaveValue('store');
+	await expect(form.getByRole('switch', { name: 'Sunucudan erişim' })).not.toBeChecked();
+	await page.getByRole('tab', { name: 'Bağlantı' }).click();
+	await expect(page.getByTestId('connection-info')).toContainText(`owner_${project(t)}`);
+	await expect(page.getByTestId('connection-info')).toContainText('/store');
+	expect(auditActions()).toContain('databases.update');
 });
 
 ownTest('deletes the database with a confirm that names what disappears', async ({ own }, t) => {

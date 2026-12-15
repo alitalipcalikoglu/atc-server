@@ -20,3 +20,18 @@ const enabledStates: Record<string, () => string> = {
 };
 export const enabledLabel = (enabled: string): string =>
 	(enabledStates[enabled] ?? m.services_enabled_other)();
+
+/** systemd's `Result=` of the last run, translated; unknown values are shown as they are. */
+const resultLabels: Record<string, () => string> = {
+	success: m.services_result_success,
+	'exit-code': m.services_result_exit_code,
+	signal: m.services_result_signal,
+	'core-dump': m.services_result_core_dump,
+	timeout: m.services_result_timeout,
+	'start-limit-hit': m.services_result_start_limit,
+	resources: m.services_result_resources,
+	protocol: m.services_result_protocol,
+	watchdog: m.services_result_watchdog
+};
+export const resultLabel = (result: string | null | undefined): string =>
+	result ? (resultLabels[result]?.() ?? result) : m.docker_value_none();

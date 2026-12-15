@@ -1,11 +1,16 @@
 import type { Actions, PageServerLoad } from './$types';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { closeAllSessionsAction, closeSessionAction } from '#lib/server/terminal-actions.js';
+import { listLoginUsers } from '#lib/server/security.js';
 import { listTerminalSessions } from '#lib/server/terminal.js';
 
 export const load: PageServerLoad = async (event) => {
 	requireSudo(event);
-	return { sessions: await listTerminalSessions() };
+	const [sessions, users] = await Promise.all([
+		listTerminalSessions(),
+		listLoginUsers().catch(() => ['root'])
+	]);
+	return { sessions, users };
 };
 
 export const actions: Actions = { close: closeSessionAction, closeAll: closeAllSessionsAction };

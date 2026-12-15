@@ -25,6 +25,14 @@ export function terminalSocketUrl(location: { protocol: string; host: string }):
 	return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/terminal`;
 }
 
+/** What a mounted `TerminalPane` lets its parent do; handed over once through `onready`. */
+export interface TerminalPaneApi {
+	write(bytes: Uint8Array | string): void;
+	size(): { cols: number; rows: number };
+	reset(): void;
+	focus(): void;
+}
+
 export class TerminalClient {
 	status = $state<TerminalStatus>('idle');
 	sessionId = $state<string | null>(null);
@@ -37,8 +45,12 @@ export class TerminalClient {
 		this.#onOutput = onOutput;
 	}
 
-	/** Opens a new shell, or resumes `resume` when given. */
-	connect(size: { cols: number; rows: number }, resume?: string): void {
+	/** Opens a new shell (as `user`, root by default, or inside `container`), or resumes `resume`. */
+	connect(
+		size: { cols: number; rows: number },
+		resume?: string,
+		opts: { user?: string; container?: string } = {}
+	): void {
 		this.disconnect();
 		this.status = 'connecting';
 		this.error = null;
@@ -49,7 +61,16 @@ export class TerminalClient {
 		const ws = new WebSocket(url);
 		this.#ws = ws;
 		ws.onopen = () => {
-			if (!resume) ws.send(JSON.stringify({ t: 'open', cols: size.cols, rows: size.rows }));
+			if (!resume)
+				ws.send(
+					JSON.stringify({
+						t: 'open',
+						cols: size.cols,
+						rows: size.rows,
+						...(opts.user ? { user: opts.user } : {}),
+						...(opts.container ? { container: opts.container } : {})
+					})
+				);
 		};
 		// Events of a socket that `connect()` has since replaced belong to the old shell: ignore
 		// them. (A late close used to null the new socket, so the next "new session" could not

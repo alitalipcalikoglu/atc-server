@@ -1,3 +1,4 @@
+import { shellCommand } from './terminal.ts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createConnection, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -74,4 +75,20 @@ describe('terminal ops over the socket', () => {
 		expect(done.ok).toBe(true);
 		c.end();
 	}, 15_000);
+});
+
+describe('shellCommand', () => {
+	it('runs the account login shell on the host and docker exec inside a container', () => {
+		expect(shellCommand({ shell: '/bin/zsh', uid: 1000 }, undefined)).toEqual({
+			file: '/bin/zsh',
+			args: ['-l'],
+			shell: '/bin/zsh'
+		});
+		expect(shellCommand({ shell: '/usr/sbin/nologin', uid: 1001 }, undefined).file).toBe(
+			'/bin/bash'
+		);
+		const inside = shellCommand({ shell: '/bin/bash', uid: 0 }, 'abc123');
+		expect(inside.file).toBe('/usr/bin/docker');
+		expect(inside.args.slice(0, 3)).toEqual(['exec', '-it', 'abc123']);
+	});
 });

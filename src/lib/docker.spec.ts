@@ -6,7 +6,13 @@ import {
 	imageName,
 	isRunning,
 	stateKey,
-	stateTone
+	stateTone,
+	parseEnvLine,
+	parsePortLine,
+	parseVolumeLine,
+	textareaLines,
+	containerForm,
+	splitEnv
 } from './docker.js';
 import { IMAGE_REF } from './docker.js';
 
@@ -53,5 +59,60 @@ describe('docker helpers', () => {
 			expect(IMAGE_REF.test(ok)).toBe(true);
 		for (const bad of ['', 'a b', 'nginx;rm', '-x', 'a$(id)', 'A'.repeat(201)])
 			expect(IMAGE_REF.test(bad)).toBe(false);
+	});
+});
+
+describe('container form line parsers', () => {
+	it('reads port, env and volume lines and rejects malformed ones', () => {
+		expect(parsePortLine('9000:9000')).toEqual({ host: 9000, container: 9000, proto: 'tcp' });
+		expect(parsePortLine(' 53:5353/udp ')).toEqual({ host: 53, container: 5353, proto: 'udp' });
+		expect(parsePortLine('70000:80')).toBeNull();
+		expect(parsePortLine('80')).toBeNull();
+		expect(parseEnvLine('TZ=Europe/Istanbul')).toEqual(['TZ', 'Europe/Istanbul']);
+		expect(parseEnvLine('A=b=c')).toEqual(['A', 'b=c']);
+		expect(parseEnvLine('=x')).toBeNull();
+		expect(parseEnvLine('1BAD=x')).toBeNull();
+		expect(parseVolumeLine('portainer_data:/data')).toEqual({
+			name: 'portainer_data',
+			path: '/data'
+		});
+		expect(parseVolumeLine('bad name:/data')).toBeNull();
+		expect(parseVolumeLine('vol:relative')).toBeNull();
+		expect(textareaLines(' a \n\n b\r\n')).toEqual(['a', 'b']);
+	});
+});
+
+describe('containerForm', () => {
+	it('turns the inspect result into textarea lines and a known restart policy', () => {
+		const f = containerForm({
+			image: 'nginx:1.27',
+			ports: [
+				{ host: 8080, container: 80, proto: 'tcp' },
+				{ host: 53, container: 53, proto: 'udp' },
+				{ host: null, container: 443, proto: 'tcp' }
+			],
+			env: ['TZ=UTC', 'DB_PASSWORD=x'],
+			mounts: [
+				{ type: 'volume', source: 'data', destination: '/data' },
+				{ type: 'bind', source: '/srv', destination: '/srv' }
+			],
+			restartPolicy: 'weird',
+			networks: ['atc']
+		});
+		expect(f.ports).toBe('8080:80\n53:53/udp');
+		expect(f.env).toBe('TZ=UTC\nDB_PASSWORD=x');
+		expect(f.volumes).toBe('data:/data');
+		expect(f.restartPolicy).toBe('unless-stopped');
+		expect(f.network).toBe('atc');
+	});
+});
+
+describe('splitEnv', () => {
+	it('splits on the first = and flags secret-looking keys', () => {
+		expect(splitEnv(['A=1=2', 'POSTGRES_PASSWORD=pw', 'FLAG'])).toEqual([
+			{ key: 'A', value: '1=2', secret: false },
+			{ key: 'POSTGRES_PASSWORD', value: 'pw', secret: true },
+			{ key: 'FLAG', value: '', secret: false }
+		]);
 	});
 });

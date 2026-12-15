@@ -7,6 +7,7 @@
 	import XIcon from '@lucide/svelte/icons/x';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import TabList from '#lib/components/app/TabList.svelte';
@@ -287,6 +288,7 @@
 				<Card.Title><h2>{m.settings_sessions_title()}</h2></Card.Title>
 				<Card.Description>{m.settings_sessions_description()}</Card.Description>
 				<Card.Action>
+					<RefreshButton />
 					{#if data.sessions.length > 1}
 						<ConfirmForm
 							action="?tab=sessions&/revokeOthers"
@@ -344,7 +346,12 @@
 											fields={{ id: s.id }}
 											label={m.sessions_revoke()}
 											title={m.sessions_revoke_title()}
-											description={m.sessions_revoke_description()}
+											description={m.sessions_revoke_description({
+												device: s.device
+													? m.sessions_device({ browser: s.device.browser, os: s.device.os })
+													: m.sessions_device_unknown(),
+												ip: s.ip ?? '—'
+											})}
 											confirmLabel={m.sessions_revoke_confirm()}
 										>
 											{#snippet icon()}<XIcon />{/snippet}

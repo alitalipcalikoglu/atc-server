@@ -111,6 +111,7 @@
 					{data.username}
 				</span>
 				<ConfirmForm
+					ghost
 					action="/logout"
 					label={m.auth_logout()}
 					title={m.auth_logout_title()}

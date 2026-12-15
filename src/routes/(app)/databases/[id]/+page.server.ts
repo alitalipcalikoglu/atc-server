@@ -6,7 +6,8 @@ import {
 	deleteDumpAction,
 	dumpAction,
 	ownDatabase,
-	restoreAction
+	restoreAction,
+	updateDatabaseAction
 } from '#lib/server/database-actions.js';
 import { connectionInfo, listDumps, secretsOf } from '#lib/server/databases.js';
 import { listContainers } from '#lib/server/docker.js';
@@ -32,12 +33,13 @@ export const load: PageServerLoad = async (event) => {
 			image: row.image,
 			containerName: row.containerName,
 			port: row.port,
-			state: container?.state ?? null
+			state: container?.state ?? null,
+			dbName: row.dbName,
+			dbUser: row.dbUser
 		},
 		overview: {
 			volume: row.volume,
-			createdAt: row.createdAt,
-			status: container?.status ?? null
+			createdAt: row.createdAt
 		},
 		// the password is only sent with the tab that shows it
 		connection: tab === 'connection' ? connectionInfo(row, secretsOf(row)) : null,
@@ -61,5 +63,6 @@ export const actions: Actions = {
 	dump: dumpAction,
 	restore: restoreAction,
 	deleteDump: deleteDumpAction,
+	update: updateDatabaseAction,
 	delete: deleteDatabaseAction
 };

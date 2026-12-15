@@ -89,6 +89,7 @@ describe('docker helpers', () => {
 			ports: [{ container: 5432, host: 5433, proto: 'tcp' }],
 			volumes: [{ name: 'atc-pg-data', path: '/var/lib/postgresql' }],
 			binds: [],
+			restartPolicy: 'unless-stopped' as const,
 			nofile: 65536,
 			healthcheck: { test: ['pg_isready'], intervalSec: 10, retries: 5 },
 			start: true

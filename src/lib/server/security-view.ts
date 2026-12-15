@@ -69,7 +69,8 @@ export async function usersView(): Promise<UserView[] | null> {
 			sudo: u.sudo,
 			keys: u.keys,
 			keyList: await listKeys(u.name).catch(() => []),
-			canRevoke: u.sudo && canRevokeSudo(users, u.name)
+			canRevoke: u.sudo && canRevokeSudo(users, u.name),
+			canDelete: u.uid !== 0
 		}))
 	);
 }

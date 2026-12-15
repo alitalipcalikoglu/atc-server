@@ -11,7 +11,6 @@
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
-	import Hint from '#lib/components/app/Hint.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import SortHead from '#lib/components/app/SortHead.svelte';
 	import { formatBytes, formatPercent } from '#lib/format.js';
@@ -134,18 +133,15 @@
 							</Table.Cell>
 							<Table.Cell class="hidden tabular-nums lg:table-cell">{p.elapsed}</Table.Cell>
 							<Table.Cell>
-								<div class="flex items-center gap-1">
-									<button
-										type="button"
-										class="tap font-mono whitespace-nowrap hover:underline"
-										title={m.processes_command_open()}
-										data-testid="process-command-cell"
-										onclick={() => (shown = p)}
-									>
-										{shortCommand(p.command)}
-									</button>
-									<Hint text={m.processes_command_hint()} />
-								</div>
+								<button
+									type="button"
+									class="tap font-mono whitespace-nowrap hover:underline"
+									title={m.processes_command_open()}
+									data-testid="process-command-cell"
+									onclick={() => (shown = p)}
+								>
+									{shortCommand(p.command)}
+								</button>
 							</Table.Cell>
 							<Table.Cell class="text-right">
 								<DropdownMenu.Root>

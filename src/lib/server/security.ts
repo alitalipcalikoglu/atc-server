@@ -200,6 +200,19 @@ const fakeAgent: AgentLike = {
 				if (u) u.sudo = p.sudo;
 				return { ok: true } as OpResult<typeof op>;
 			}
+			case 'users.create': {
+				const p = params as OpParams<'users.create'>;
+				if (f.users.some((u) => u.name === p.name))
+					throw new Error(`user ${p.name} already exists`);
+				const uid = 1000 + f.users.length;
+				f.users.push({ name: p.name, uid, sudo: false });
+				return { ok: true, uid, gid: uid } as OpResult<typeof op>;
+			}
+			case 'users.delete': {
+				const p = params as OpParams<'users.delete'>;
+				f.users = f.users.filter((u) => u.name !== p.name);
+				return { ok: true } as OpResult<typeof op>;
+			}
 			case 'users.setPassword':
 				return { ok: true } as OpResult<typeof op>;
 			case 'fail2ban.status': {
@@ -318,6 +331,41 @@ export async function listShellUsers(d: Deps = {}): Promise<ShellUser[]> {
 }
 export const setUserPassword = (name: string, password: string, d: Deps = {}) =>
 	agentOf(d).call('users.setPassword', { name, password });
+
+/** A new login user: bash shell, home under /home, the given password, sudo when asked. */
+export async function createShellUser(
+	input: { name: string; password: string; sudo: boolean },
+	d: Deps = {}
+): Promise<void> {
+	const a = agentOf(d);
+	await a.call('users.create', {
+		name: input.name,
+		home: `/home/${input.name}`,
+		shell: '/bin/bash',
+		system: false
+	});
+	await a.call('users.setPassword', { name: input.name, password: input.password });
+	if (input.sudo) await a.call('users.setSudo', { name: input.name, sudo: true });
+}
+
+export const deleteShellUser = (name: string, removeHome: boolean, d: Deps = {}) =>
+	agentOf(d).call('users.delete', { name, removeHome });
+
+/** Names a terminal can be opened as: root first, then the human login users. */
+export async function listLoginUsers(d: Deps = {}): Promise<string[]> {
+	const { users } = await agentOf(d).call('users.list', {});
+	return users
+		.filter(
+			(u) =>
+				u.uid === 0 ||
+				(u.uid >= 1000 &&
+					u.uid < 60000 &&
+					!u.shell.endsWith('nologin') &&
+					!u.shell.endsWith('/false'))
+		)
+		.sort((x, y) => x.uid - y.uid)
+		.map((u) => u.name);
+}
 export const setUserSudo = (name: string, sudo: boolean, d: Deps = {}) =>
 	agentOf(d).call('users.setSudo', { name, sudo });
 

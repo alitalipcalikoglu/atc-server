@@ -99,6 +99,8 @@ export type UserView = {
 	keys: number;
 	keyList: readonly KeyView[];
 	canRevoke: boolean;
+	/** root (and the agent's reserved accounts) cannot be deleted from the panel. */
+	canDelete: boolean;
 };
 export type RuleView = {
 	num: number;
@@ -147,6 +149,8 @@ export type ActiveSecurity =
 			fields: { port: string; permitRootLogin: string; passwordAuthentication: string };
 	  }
 	| { kind: 'password'; user: UserView }
+	| { kind: 'addUser' }
+	| { kind: 'deleteUser'; user: UserView }
 	| { kind: 'sudo'; user: UserView; sudo: boolean }
 	| { kind: 'addKey'; user: UserView }
 	| { kind: 'removeKey'; user: UserView; key: KeyView }

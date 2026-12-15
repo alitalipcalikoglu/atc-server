@@ -10,6 +10,7 @@
 	import LogView from '#lib/components/app/LogView.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import ServiceActionMenu from '#lib/components/app/ServiceActionMenu.svelte';
 	import ServiceActionRunner from '#lib/components/app/ServiceActionRunner.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -17,7 +18,7 @@
 	import { toLogRow } from '#lib/journal.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
-	import { enabledLabel, stateLabel } from '#lib/service-labels.js';
+	import { enabledLabel, resultLabel, stateLabel } from '#lib/service-labels.js';
 	import { activeTone, isProtectedUnit } from '#lib/services.js';
 	import type { PageProps } from './$types';
 
@@ -60,7 +61,7 @@
 						value: data.service.fragmentPath || dash,
 						mono: true
 					},
-					{ label: m.services_detail_result(), value: data.service.result || dash, mono: true }
+					{ label: m.services_detail_result(), value: resultLabel(data.service.result) }
 				]
 			: []
 	);
@@ -80,6 +81,7 @@
 				{/if}
 			{/snippet}
 			{#snippet actions()}
+				<RefreshButton iconOnly />
 				{#if data.service}
 					<ServiceActionMenu
 						name={data.name}

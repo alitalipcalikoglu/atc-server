@@ -1,15 +1,118 @@
 <script lang="ts">
+	import { page } from '$app/state';
+	import { toast } from 'svelte-sonner';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Switch } from '#lib/components/ui/switch/index.js';
+	import FormError from '#lib/components/app/FormError.svelte';
+	import JobDialog from '#lib/components/app/JobDialog.svelte';
+	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
-	import type { ActiveDatabase, DatabaseSummary } from '#lib/databases.js';
+	import TextField from '#lib/components/app/TextField.svelte';
+	import WarnAlert from '#lib/components/app/WarnAlert.svelte';
+	import { actionUrl } from '#lib/action-url.js';
+	import { ENGINES, type ActiveDatabase, type DatabaseSummary } from '#lib/databases.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import { postAction } from '#lib/post-action.js';
 
 	let {
 		database,
 		active = $bindable(null)
 	}: { database: DatabaseSummary; active: ActiveDatabase } = $props();
+
+	const act = (name: string): string => actionUrl(page.url.search, name);
+	const hasUsers = $derived(ENGINES[database.engine].hasUsers);
+	// the form starts from the saved values and follows them after a save
+	let name = $derived(database.name);
+	let dbName = $derived(database.dbName ?? '');
+	let dbUser = $derived(database.dbUser ?? '');
+	let expose = $derived(database.port !== null);
+	let busy = $state(false);
+	let error = $state<string | null>(null);
+	let fieldErrors = $state<Record<string, string>>({});
+	let jobId = $state<string | null>(null);
+	const rebuilds = $derived(
+		(hasUsers && (dbName !== (database.dbName ?? '') || dbUser !== (database.dbUser ?? ''))) ||
+			expose !== (database.port !== null)
+	);
+
+	async function save(event: SubmitEvent): Promise<void> {
+		event.preventDefault();
+		busy = true;
+		error = null;
+		fieldErrors = {};
+		const res = await postAction(act('update'), {
+			id: database.id,
+			name,
+			dbName: hasUsers ? dbName : '',
+			dbUser: hasUsers ? dbUser : '',
+			expose: String(expose)
+		});
+		busy = false;
+		if (!res.ok) {
+			error = res.error;
+			fieldErrors = res.fieldErrors;
+			return;
+		}
+		if (typeof res.data.jobId === 'string') jobId = res.data.jobId;
+		else if (res.data.unchanged) toast.info(m.db_settings_unchanged());
+		else toast.success(m.db_settings_saved());
+	}
 </script>
+
+<Card.Root>
+	<Card.Header>
+		<Card.Title><h2>{m.db_settings_title()}</h2></Card.Title>
+		<Card.Description>{m.db_settings_desc()}</Card.Description>
+	</Card.Header>
+	<Card.Content>
+		<form onsubmit={save} class="flex flex-col gap-4" data-testid="db-settings-form">
+			<FormError message={error ?? undefined} />
+			<TextField
+				id="db-settings-name"
+				name="name"
+				label={m.db_field_name()}
+				error={fieldErrors.name}
+				bind:value={name}
+				required
+			/>
+			{#if hasUsers}
+				<TextField
+					id="db-settings-dbname"
+					name="dbName"
+					label={m.db_field_dbname()}
+					help={database.engine === 'mariadb'
+						? m.db_error_dbname_fixed()
+						: m.db_settings_ident_help()}
+					error={fieldErrors.dbName}
+					readonly={database.engine === 'mariadb'}
+					bind:value={dbName}
+				/>
+				<TextField
+					id="db-settings-dbuser"
+					name="dbUser"
+					label={m.db_field_dbuser()}
+					help={m.db_settings_ident_help()}
+					error={fieldErrors.dbUser}
+					bind:value={dbUser}
+				/>
+			{/if}
+			<SettingRow label={m.db_field_expose()} description={m.db_field_expose_help()}>
+				{#snippet control()}
+					<Switch id="db-settings-expose" aria-label={m.db_field_expose()} bind:checked={expose} />
+				{/snippet}
+			</SettingRow>
+			{#if rebuilds}
+				<WarnAlert title={m.db_settings_rebuild_title()}>{m.db_settings_rebuild_desc()}</WarnAlert>
+			{/if}
+			<div class="flex justify-end">
+				<LoadingButton type="submit" loading={busy} class="tap">
+					{m.db_settings_save()}
+				</LoadingButton>
+			</div>
+		</form>
+	</Card.Content>
+</Card.Root>
 
 <Card.Root>
 	<Card.Header>
@@ -31,3 +134,5 @@
 		</SettingRow>
 	</Card.Content>
 </Card.Root>
+
+<JobDialog bind:jobId title={m.db_job_update()} />

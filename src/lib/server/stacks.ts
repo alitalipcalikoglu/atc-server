@@ -1,0 +1,240 @@
+// Compose stacks: a named directory under DATA_DIR/stacks with a compose.yaml the admin edits in the
+// panel; `docker compose` runs through the agent as a job (up/down/pull/restart), the containers
+// show up in the container list under the project label.
+import { eq } from 'drizzle-orm';
+import { agent } from '#lib/server/agent/client.js';
+import { config } from '#lib/server/config.js';
+import { getDb } from '#lib/server/db/index.js';
+import { stack } from '#lib/server/db/schema.js';
+import { fakeCompose, fakeComposeDown, fakeComposeUp } from '#lib/server/docker.js';
+import { startJob, type Job } from '#lib/server/jobs.js';
+import type { DockerContainer } from '#lib/shared/agent/ops.js';
+
+export const STACKS_DIR = () => `${config.DATA_DIR}/stacks`;
+export const STACK_FILE = 'compose.yaml';
+export const STACK_JOB = 'docker.stack';
+export const MAX_COMPOSE_BYTES = 256 * 1024;
+export type StackVerb = 'up' | 'down' | 'pull' | 'restart';
+export type StackRow = typeof stack.$inferSelect;
+
+const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
+
+export class StackError extends Error {
+	constructor(
+		public readonly code: 'invalid' | 'exists' | 'not_found' | 'forbidden',
+		message: string
+	) {
+		super(message);
+	}
+}
+
+export function listStacks(): StackRow[] {
+	return getDb().select().from(stack).orderBy(stack.name).all();
+}
+
+export function getStack(name: string): StackRow {
+	const row = getDb().select().from(stack).where(eq(stack.name, name)).get();
+	if (!row) throw new StackError('not_found', `stack ${name} not found`);
+	return row;
+}
+
+/** Top-level service names of a compose file; a text scan good enough for summaries and the fake. */
+export function composeServices(yaml: string): string[] {
+	const out: string[] = [];
+	let inServices = false;
+	for (const raw of yaml.split('\n')) {
+		const line = raw.replace(/\t/g, '  ');
+		if (/^services:\s*$/.test(line)) {
+			inServices = true;
+			continue;
+		}
+		if (/^\S/.test(line) && line.trim() !== '') inServices = false;
+		const m = inServices ? /^ {2}([A-Za-z0-9][A-Za-z0-9_.-]*):\s*$/.exec(line) : null;
+		if (m) out.push(m[1]);
+	}
+	return out;
+}
+
+/** The containers of each stack, by project name, from one container list. */
+export function groupByProject(containers: DockerContainer[]): Map<string, DockerContainer[]> {
+	const out = new Map<string, DockerContainer[]>();
+	for (const c of containers) {
+		if (!c.composeProject) continue;
+		const list = out.get(c.composeProject) ?? [];
+		list.push(c);
+		out.set(c.composeProject, list);
+	}
+	return out;
+}
+
+export async function readCompose(row: StackRow): Promise<string> {
+	if (fake()) return fakeCompose().get(row.name) ?? '';
+	const r = await agent.call(
+		'fs.read',
+		{ path: `${row.dir}/${STACK_FILE}`, maxBytes: MAX_COMPOSE_BYTES },
+		{ timeoutMs: 20_000 }
+	);
+	return r.content;
+}
+
+async function writeCompose(dir: string, yaml: string): Promise<void> {
+	if (fake()) return;
+	await agent
+		.call('fs.mkdir', { path: dir, mode: 0o750 }, { timeoutMs: 20_000 })
+		.catch(() => undefined);
+	await agent.call(
+		'fs.write',
+		{
+			path: `${dir}/${STACK_FILE}`,
+			content: yaml,
+			encoding: 'utf8',
+			mode: 0o640,
+			createOnly: false
+		},
+		{ timeoutMs: 20_000 }
+	);
+}
+
+/** `docker compose config`: the agent rejects root-equivalent settings; the message names them. */
+export async function validateCompose(
+	row: Pick<StackRow, 'name' | 'dir'>,
+	yaml: string
+): Promise<void> {
+	if (composeServices(yaml).length === 0)
+		throw new StackError('invalid', 'the file defines no services');
+	if (fake()) {
+		if (/privileged:\s*true/.test(yaml))
+			throw new StackError('forbidden', 'compose file not allowed: privileged');
+		return;
+	}
+	try {
+		await agent.call(
+			'docker.compose',
+			{ project: row.name, dir: row.dir, file: STACK_FILE, verb: 'config', removeVolumes: false },
+			{ timeoutMs: 60_000 }
+		);
+	} catch (e) {
+		const err = e as { code?: string; message?: string };
+		throw new StackError(
+			err.code === 'forbidden' ? 'forbidden' : 'invalid',
+			err.message ?? 'compose file rejected'
+		);
+	}
+}
+
+/** Creates the directory and file; the caller starts `up` as a job afterwards. */
+export async function createStack(name: string, yaml: string): Promise<StackRow> {
+	if (getDb().select().from(stack).where(eq(stack.name, name)).get())
+		throw new StackError('exists', `stack ${name} exists`);
+	const dir = `${STACKS_DIR()}/${name}`;
+	await writeCompose(dir, yaml);
+	await validateCompose({ name, dir }, yaml);
+	if (fake()) fakeCompose().set(name, yaml);
+	const now = new Date().toISOString();
+	const row: StackRow = { name, dir, createdAt: now, updatedAt: now };
+	getDb().insert(stack).values(row).run();
+	return row;
+}
+
+/** Rewrites the file after validating it; the caller starts `up` to apply it. */
+export async function updateStack(row: StackRow, yaml: string): Promise<void> {
+	if (fake()) {
+		await validateCompose(row, yaml);
+		fakeCompose().set(row.name, yaml);
+	} else {
+		// validate against a temp copy so a broken edit never replaces the running file
+		const tmp = `${row.dir}/.compose.new.yaml`;
+		await agent.call(
+			'fs.write',
+			{ path: tmp, content: yaml, encoding: 'utf8', mode: 0o640, createOnly: false },
+			{ timeoutMs: 20_000 }
+		);
+		try {
+			await agent.call(
+				'docker.compose',
+				{
+					project: row.name,
+					dir: row.dir,
+					file: '.compose.new.yaml',
+					verb: 'config',
+					removeVolumes: false
+				},
+				{ timeoutMs: 60_000 }
+			);
+		} catch (e) {
+			const err = e as { code?: string; message?: string };
+			throw new StackError(
+				err.code === 'forbidden' ? 'forbidden' : 'invalid',
+				err.message ?? 'compose file rejected'
+			);
+		} finally {
+			await agent
+				.call('fs.delete', { paths: [tmp], recursive: false }, { timeoutMs: 20_000 })
+				.catch(() => undefined);
+		}
+		await writeCompose(row.dir, yaml);
+	}
+	getDb()
+		.update(stack)
+		.set({ updatedAt: new Date().toISOString() })
+		.where(eq(stack.name, row.name))
+		.run();
+}
+
+/** Runs one compose verb as a job whose lines are the compose output. */
+export function stackJob(row: StackRow, verb: StackVerb, removeVolumes = false): Job {
+	return startJob(
+		`${STACK_JOB}:${row.name}`,
+		async (emit) => {
+			emit(`docker compose -p ${row.name} ${verb}${removeVolumes ? ' -v' : ''}`);
+			if (fake()) {
+				const services = composeServices(fakeCompose().get(row.name) ?? '');
+				if (verb === 'up' || verb === 'restart') {
+					if (verb === 'restart') fakeComposeDown(row.name);
+					for (const s of services) emit(`Container ${row.name}-${s}-1 Started`);
+					fakeComposeUp(row.name, services);
+				} else if (verb === 'down') {
+					for (const s of services) emit(`Container ${row.name}-${s}-1 Removed`);
+					fakeComposeDown(row.name);
+				} else for (const s of services) emit(`${s} Pulled`);
+				return { ok: true };
+			}
+			await agent.call(
+				'docker.compose',
+				{ project: row.name, dir: row.dir, file: STACK_FILE, verb, removeVolumes },
+				{ timeoutMs: 30 * 60_000, onEvent: (_event, data) => emit(String(data)) }
+			);
+			return { ok: true };
+		},
+		{ exclusive: true }
+	);
+}
+
+/** `down` (optionally with volumes), then the directory and the row go. */
+export function deleteStack(row: StackRow, removeVolumes: boolean): Job {
+	return startJob(
+		`${STACK_JOB}:${row.name}`,
+		async (emit) => {
+			emit(`docker compose -p ${row.name} down${removeVolumes ? ' -v' : ''}`);
+			if (fake()) {
+				fakeComposeDown(row.name);
+				fakeCompose().delete(row.name);
+			} else {
+				await agent
+					.call(
+						'docker.compose',
+						{ project: row.name, dir: row.dir, file: STACK_FILE, verb: 'down', removeVolumes },
+						{ timeoutMs: 30 * 60_000, onEvent: (_event, data) => emit(String(data)) }
+					)
+					.catch((e: unknown) =>
+						emit(`down failed: ${e instanceof Error ? e.message : String(e)}`)
+					);
+				await agent.call('fs.delete', { paths: [row.dir], recursive: true }, { timeoutMs: 60_000 });
+			}
+			getDb().delete(stack).where(eq(stack.name, row.name)).run();
+			emit(`Removed ${row.name}`);
+			return { ok: true };
+		},
+		{ exclusive: true }
+	);
+}

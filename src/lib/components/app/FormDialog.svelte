@@ -70,9 +70,12 @@
 				busy = false;
 				const data = result.type === 'success' ? result.data : undefined;
 				if (data?.ok) {
-					await update({ reset: false });
+					// close and hand over first: the page refresh may take a while (a backup check holds
+					// the repository lock, so the backups load waits on restic) and must not keep the
+					// dialog open as if nothing had happened
 					onsuccess?.(data);
 					if (!keepOpen) open = false;
+					await update({ reset: false });
 				} else if (data) {
 					error = typeof data.error === 'string' ? data.error : m.files_error_invalid();
 					fieldErrors = (data.fieldErrors as Record<string, string> | undefined) ?? {};

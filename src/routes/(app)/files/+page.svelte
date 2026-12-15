@@ -22,6 +22,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -189,6 +190,7 @@
 				<Card.Description>
 					{m.files_list_desc({ count: data.total })}
 				</Card.Description>
+				<Card.Action><RefreshButton iconOnly /></Card.Action>
 			</Card.Header>
 			<Card.Content class="flex flex-col gap-4">
 				<div class="flex min-h-9 items-center gap-2">

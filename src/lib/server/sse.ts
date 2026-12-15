@@ -27,6 +27,10 @@ export function sseResponse(
 					closed = true;
 				}
 			};
+			// Flush the headers at once: without a first byte the browser's EventSource stays in
+			// "connecting" until the first event or keepalive (an idle unit showed "reconnecting" for
+			// up to 25 s).
+			write(': connected\n\n');
 			const keepalive = setInterval(() => write(': keepalive\n\n'), 25_000);
 			let teardown = (): void => {};
 			const end = (): void => {

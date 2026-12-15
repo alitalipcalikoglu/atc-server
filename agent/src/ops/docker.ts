@@ -161,7 +161,7 @@ export function createBody(p: OpParams<'docker.container.create'>): Record<strin
 	const hostConfig: Record<string, unknown> = {
 		PortBindings: bindings,
 		Mounts: mounts,
-		RestartPolicy: { Name: 'unless-stopped' },
+		RestartPolicy: { Name: p.restartPolicy },
 		LogConfig: { Type: 'json-file', Config: { 'max-size': '10m', 'max-file': '3' } },
 		NetworkMode: p.network ?? DEFAULT_NETWORK
 	};
@@ -726,6 +726,72 @@ defineOp('docker.volumes', async () => {
 
 defineOp('docker.volume.remove', async ({ name }) => {
 	await api('DELETE', `/volumes/${encodeURIComponent(name)}`, undefined, 120_000);
+	return { ok: true as const };
+});
+
+defineOp('docker.volume.create', async ({ name }) => {
+	const r = json<{ Name: string }>(
+		await api('POST', '/volumes/create', { Name: name, Driver: 'local' }, 60_000)
+	);
+	return { ok: true as const, name: r.Name };
+});
+
+// ---- networks ----------------------------------------------------------------------------------
+type RawNetwork = {
+	Id: string;
+	Name: string;
+	Driver: string;
+	Scope: string;
+	Internal?: boolean;
+	Labels?: Record<string, string> | null;
+	IPAM?: { Config?: { Subnet?: string }[] | null };
+	Containers?: Record<string, { Name: string }> | null;
+};
+const BUILTIN_NETWORKS = new Set(['bridge', 'host', 'none']);
+
+defineOp('docker.networks', async () => {
+	const list = json<RawNetwork[]>(await api('GET', '/networks'));
+	const networks: OpResult<'docker.networks'>['networks'] = [];
+	for (const n of list) {
+		// the list call leaves Containers empty; inspect fills it
+		const full = await api('GET', `/networks/${n.Id}`)
+			.then((r) => json<RawNetwork>(r))
+			.catch(() => n);
+		networks.push({
+			id: n.Id.slice(0, 12),
+			name: n.Name,
+			driver: n.Driver,
+			scope: n.Scope,
+			internal: n.Internal ?? false,
+			subnet: n.IPAM?.Config?.[0]?.Subnet ?? null,
+			containers: Object.values(full.Containers ?? {}).map((c) => c.Name),
+			builtin: BUILTIN_NETWORKS.has(n.Name),
+			managed: (n.Labels ?? {})[MANAGED_LABEL] === 'true' || n.Name === DEFAULT_NETWORK
+		});
+	}
+	networks.sort((a, b) => a.name.localeCompare(b.name));
+	return { networks };
+});
+
+defineOp('docker.network.create', async ({ name, internal }) => {
+	if (BUILTIN_NETWORKS.has(name)) throw new AgentError('conflict', `${name} is built in`);
+	const n = json<{ Id: string }>(
+		await api('POST', '/networks/create', {
+			Name: name,
+			Driver: 'bridge',
+			Internal: internal,
+			CheckDuplicate: true,
+			Options: { 'com.docker.network.bridge.host_binding_ipv4': '127.0.0.1' },
+			Labels: { [MANAGED_LABEL]: 'true' }
+		})
+	);
+	return { ok: true as const, id: n.Id.slice(0, 12) };
+});
+
+defineOp('docker.network.remove', async ({ name }) => {
+	if (BUILTIN_NETWORKS.has(name) || name === DEFAULT_NETWORK)
+		throw new AgentError('forbidden', `${name} cannot be removed`);
+	await api('DELETE', `/networks/${encodeURIComponent(name)}`, undefined, 60_000);
 	return { ok: true as const };
 });
 

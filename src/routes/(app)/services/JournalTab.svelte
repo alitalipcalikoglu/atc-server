@@ -10,7 +10,8 @@
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import LogView from '#lib/components/app/LogView.svelte';
-	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import SelectField from '#lib/components/app/SelectField.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import { toLogRow } from '#lib/journal.js';
@@ -37,7 +38,10 @@
 		m.journal_priority_7
 	];
 	const ALL = 'all';
-	const lineOptions = JOURNAL_LINE_OPTIONS.map((n) => ({ value: String(n), label: String(n) }));
+	const lineOptions = JOURNAL_LINE_OPTIONS.map((n) => ({
+		value: String(n),
+		label: m.journal_lines_option({ count: n })
+	}));
 
 	// form fields start from the URL filter; the filter only changes through navigation
 	let unit = $state(untrack(() => filter.unit ?? ''));
@@ -117,6 +121,7 @@
 	<Card.Header>
 		<Card.Title><h2>{m.journal_title()}</h2></Card.Title>
 		<Card.Description>{m.journal_description()}</Card.Description>
+		<Card.Action><RefreshButton /></Card.Action>
 	</Card.Header>
 	<Card.Content class="flex flex-col gap-4">
 		<form onsubmit={apply} class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -143,19 +148,24 @@
 				<p class="text-sm text-muted-foreground">{m.journal_filter_priority_help()}</p>
 			</div>
 			<TextField id="journal-grep" name="grep" label={m.journal_filter_grep()} bind:value={grep} />
-			<div class="flex min-w-0 flex-col gap-3">
-				<SegmentedControl
-					value={lines}
-					options={lineOptions}
-					label={m.journal_filter_lines()}
-					onchange={(v: string) => (lines = v)}
-				/>
-				<div class="flex min-h-9 items-center gap-2">
-					<Checkbox id="journal-boot" bind:checked={boot} />
-					<Label for="journal-boot">{m.journal_filter_boot()}</Label>
+			<SelectField
+				id="journal-lines"
+				name="lines"
+				label={m.journal_filter_lines()}
+				help={m.journal_filter_lines_help()}
+				options={lineOptions}
+				bind:value={lines}
+			/>
+			<div
+				class="flex min-w-0 flex-wrap items-center justify-between gap-4 sm:col-span-2 lg:col-span-4"
+			>
+				<div class="flex min-w-0 items-start gap-2">
+					<Checkbox id="journal-boot" class="mt-0.5" bind:checked={boot} />
+					<div class="min-w-0">
+						<Label for="journal-boot">{m.journal_filter_boot()}</Label>
+						<p class="text-sm text-muted-foreground">{m.journal_filter_boot_help()}</p>
+					</div>
 				</div>
-			</div>
-			<div class="sm:col-span-2 lg:col-span-4">
 				<Button type="submit" class="tap">{m.action_apply()}</Button>
 			</div>
 		</form>

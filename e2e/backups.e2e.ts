@@ -175,6 +175,18 @@ ownTest('edits the plan with validation, switches and a retention summary', asyn
 	await page.getByRole('button', { name: 'Kapsamı kaydet' }).click();
 	await expect(page.getByText('Her satır / ile başlayan bir yol olmalı')).toBeVisible();
 	await page.getByLabel('Ek yollar').fill('/srv/extra');
+	// the picker browses the server and appends the chosen path as a new line
+	await page.getByRole('button', { name: 'Yol seç…' }).first().click();
+	const picker = page.getByRole('dialog', { name: 'Yedeğe eklenecek yol' });
+	await picker.getByRole('button', { name: 'etc', exact: true }).click();
+	await picker.getByRole('button', { name: 'hosts', exact: true }).click();
+	await expect(page.getByLabel('Ek yollar')).toHaveValue('/srv/extra\n/etc/hosts');
+	await page.getByRole('button', { name: 'Yol seç…' }).nth(1).click();
+	const excludePicker = page.getByRole('dialog', { name: 'Hariç tutulacak yol' });
+	await excludePicker.getByRole('button', { name: 'srv', exact: true }).click();
+	await excludePicker.getByRole('button', { name: 'Bu klasörü seç: /srv' }).click();
+	await expect(page.getByLabel('Hariç tutulanlar')).toHaveValue(/\/srv$/);
+	await page.getByLabel('Ek yollar').fill('/srv/extra');
 	await page.getByRole('button', { name: 'Kapsamı kaydet' }).click();
 	await expect(page.getByText('Kapsam kaydedildi')).toBeVisible();
 	await expect(page.getByLabel('Ek yollar')).toHaveValue('/srv/extra');
@@ -307,7 +319,17 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 
 	await page.goto('/backups');
 	await page.getByRole('button', { name: 'Depoyu doğrula…' }).click();
+	// the page refresh after the start is slow (restic holds the lock): the confirm must still
+	// close at once and the job dialog take over, instead of looking as if nothing happened
+	let holdData = true;
+	await page.route('**/backups/__data.json**', async (route) => {
+		if (holdData) await new Promise((r) => setTimeout(r, 4000));
+		await route.continue();
+	});
 	await page.getByRole('dialog').getByRole('button', { name: 'Doğrulamayı başlat' }).click();
+	await expect(page.getByTestId('job-dialog')).toBeVisible({ timeout: 2000 });
+	await expect(page.getByRole('button', { name: 'Doğrulamayı başlat' })).toHaveCount(0);
+	holdData = false;
 	await finishJob(page, 'no errors were found');
 	await expect(page.locator('[data-testid="run-row"][data-kind="check"]')).toBeVisible();
 	await expect(page.locator('[data-testid="run-row"][data-kind="restore"]')).toBeVisible();

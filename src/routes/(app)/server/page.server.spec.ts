@@ -9,6 +9,17 @@ const monitor = vi.hoisted(() => ({
 }));
 vi.mock('#lib/server/monitor.js', () => monitor);
 vi.mock('#lib/server/config.js', () => ({ config: { AGENT_SOCKET: '/run/atc/agent.sock' } }));
+const settings = vi.hoisted(() => ({ loadSystemSettings: vi.fn() }));
+vi.mock('#lib/server/system-settings.js', () => settings);
+vi.mock('#lib/server/system-settings-actions.js', () => ({
+	timezoneAction: vi.fn(),
+	ntpAction: vi.fn(),
+	hostnameAction: vi.fn(),
+	swapAction: vi.fn(),
+	autoUpdatesAction: vi.fn(),
+	rebootAction: vi.fn(),
+	powerOffAction: vi.fn()
+}));
 
 const { load } = await import('./+page.server.js');
 type Data = Exclude<Awaited<ReturnType<typeof load>>, void>;
@@ -58,5 +69,25 @@ describe('/server load', () => {
 	it('unknown tab falls back to overview', async () => {
 		monitor.agentReady.mockReturnValue(false);
 		expect((await run('?tab=bogus')).tab).toBe('overview');
+	});
+
+	it('settings tab loads the clock settings only there', async () => {
+		monitor.agentReady.mockReturnValue(true);
+		monitor.latestStats.mockReturnValue(fakeNow());
+		settings.loadSystemSettings.mockResolvedValue({
+			hostname: 'atc-demo',
+			timezone: 'Etc/UTC',
+			ntp: true,
+			ntpSynchronized: true,
+			localTime: '2026-12-15T00:00:00.000Z',
+			timezones: ['Etc/UTC']
+		});
+		const data = await run('?tab=settings');
+		expect(data.tab).toBe('settings');
+		expect(data.settings).toMatchObject({ timezone: 'Etc/UTC' });
+		expect(monitor.loadDisks).not.toHaveBeenCalled();
+		expect(monitor.loadInfo).not.toHaveBeenCalled();
+		const overview = await run();
+		expect(overview.settings).toBeNull();
 	});
 });

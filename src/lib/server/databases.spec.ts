@@ -11,7 +11,11 @@ import {
 	listDumps,
 	provisionDatabase,
 	restoreCommand,
-	secretsOf
+	secretsOf,
+	uploadExtension,
+	uploadedDumpPath,
+	applyPatch,
+	renameCommands
 } from './databases.js';
 import { getJob, resetJobs } from './jobs.js';
 
@@ -57,6 +61,11 @@ describe('managed databases', () => {
 		expect(
 			containerSpec({ engine: 'postgres', dbName: 'shop', dbUser: 'shop' }, secrets).env
 		).toMatchObject({ POSTGRES_PASSWORD: 'pw', POSTGRES_USER: 'shop', POSTGRES_DB: 'shop' });
+		// the health check targets the database: without -d pg_isready logs a FATAL every interval
+		expect(
+			containerSpec({ engine: 'postgres', dbName: 'shop', dbUser: 'fatality' }, secrets).healthcheck
+				.test
+		).toEqual(['pg_isready', '-U', 'fatality', '-d', 'shop']);
 		expect(
 			containerSpec({ engine: 'mariadb', dbName: 'shop', dbUser: 'shop' }, secrets).env
 				.MARIADB_ROOT_PASSWORD
@@ -121,5 +130,80 @@ describe('managed databases', () => {
 		const rows = listDumps(row.id, 10, db);
 		expect(rows[0]).toMatchObject({ status: 'ok', size: 777 });
 		expect(rows[0].path).toMatch(/\/dumps\/shop\/20261214T180000Z\.dump$/);
+	});
+});
+
+describe('uploaded dumps', () => {
+	it('accepts only the engine extensions and names the file under the dumps dir', () => {
+		expect(uploadExtension('postgres', 'Backup.SQL.GZ')).toBe('sql.gz');
+		expect(uploadExtension('postgres', 'x.dump')).toBe('dump');
+		expect(uploadExtension('mariadb', 'x.dump')).toBeNull();
+		expect(uploadExtension('redis', 'dump.rdb')).toBe('rdb');
+		const path = uploadedDumpPath(
+			{ id: 'shop' },
+			'../we ird/name?.sql',
+			new Date('2026-12-15T01:02:03Z')
+		);
+		expect(path.endsWith('/dumps/shop/20261215T010203Z-upload-name_.sql')).toBe(true);
+	});
+});
+
+describe('database settings patch', () => {
+	const row = {
+		id: 'shop',
+		name: 'Shop',
+		engine: 'postgres' as const,
+		image: 'postgres:18',
+		containerName: 'atc-db-shop',
+		volume: 'atc-db-shop-data',
+		port: 5433,
+		dbName: 'shop',
+		dbUser: 'shop',
+		passwordEnc: 'x',
+		rootPasswordEnc: null,
+		createdAt: '2026-01-01T00:00:00.000Z',
+		updatedAt: '2026-01-01T00:00:00.000Z'
+	};
+	it('tells a label-only change from one that rebuilds the container', () => {
+		const label = applyPatch(row, { name: 'Store', expose: true }, [5433]);
+		expect(label).toMatchObject({ renames: false, rebuild: false });
+		expect(label.next.name).toBe('Store');
+		const closed = applyPatch(row, { name: 'Shop', expose: false }, [5433]);
+		expect(closed).toMatchObject({ renames: false, rebuild: true });
+		expect(closed.next.port).toBeNull();
+		const reopened = applyPatch({ ...row, port: null }, { name: 'Shop', expose: true }, [5433]);
+		expect(reopened.next.port).not.toBeNull();
+		expect(reopened.next.port).not.toBe(5433);
+		const renamed = applyPatch(row, { name: 'Shop', dbUser: 'owner', expose: true }, [5433]);
+		expect(renamed).toMatchObject({ renames: true, rebuild: true });
+		expect(renamed.next.dbUser).toBe('owner');
+	});
+	it('renames the postgres role through a temporary superuser and the database after it', () => {
+		const steps = renameCommands(
+			row,
+			{ dbName: 'store', dbUser: 'owner' },
+			{ password: 'pw', rootPassword: null },
+			'tmp'
+		);
+		expect(steps.map((s) => s.label)).toEqual([
+			'create temporary role',
+			'rename role shop → owner',
+			'drop temporary role',
+			'disconnect sessions of shop',
+			'rename database shop → store'
+		]);
+		expect(steps[1].cmd).toContain('ALTER ROLE "shop" RENAME TO "owner"');
+		expect(steps[1].env).toEqual(['PGPASSWORD=tmp']);
+		expect(steps[4].cmd).toContain('ALTER DATABASE "shop" RENAME TO "store"');
+		expect(steps[4].cmd).toContain('owner');
+		const maria = renameCommands(
+			{ engine: 'mariadb', dbName: 'app', dbUser: 'app' },
+			{ dbName: 'app', dbUser: 'owner' },
+			{ password: 'pw', rootPassword: 'root' },
+			'tmp'
+		);
+		expect(maria).toHaveLength(1);
+		expect(maria[0].cmd).toContain("RENAME USER 'app'@'%' TO 'owner'@'%'");
+		expect(maria[0].env).toEqual(['MYSQL_PWD=root']);
 	});
 });

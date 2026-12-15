@@ -11,6 +11,18 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Doğrulama kodu yalnızca girişte bir kez sorulur; hassas işlemler için 10 dakikalık "yeniden doğrulama" adımı ve uyarı kutusu kaldırıldı.
 
 ### Düzeltmeler
+- Panelden oluşturulan kapsayıcılar artık "veritabanı kapsayıcısı" sayılmıyor: silinebilir ve düzenlenebilir.
+- Mesaj dosyalarında yinelenen anahtar lint hatası (`duplicate-key`).
+- Geri bildirim taraması: liste kartlarında "Yenile" (Docker, servisler, günlük, yedek çalıştırmaları/anlık görüntüler, veritabanları, dump'lar, dosyalar, oturumlar, fail2ban); fail2ban yasağı kaldırma satır ikonu; servis satırındaki ipucu kart açıklamasına taşındı; Docker ve dump menülerinde "Sil…"; CPU/bellek hücresinde başlık sözcükleri tekrar etmiyor; kapsayıcı durumu/sağlığı ve servis son sonucu çevrildi; dosya silme onayında boyut, oturum sonlandırma onayında cihaz ve IP; Docker ayarları, sunucu ayarları ve fail2ban kartları iki sütun.
+- Form iletişim kutuları başarılı gönderimde önce kapanıp işi devreder, sayfa verisini sonra yeniler; "Depoyu doğrula" gibi depo kilidini tutan işlerde kutu artık açık kalıp tekrar tekrar iş başlatılmasına yol açmıyor.
+- Docker sayfa başlığındaki ikinci "Temizle…" düğmesi kaldırıldı; temizleme yalnızca Ayarlar sekmesindeki kartta.
+- PostgreSQL kapsayıcısının sağlık denetimi artık veritabanına bağlanıyor (`pg_isready -d`); kullanıcı adıyla aynı adda veritabanı aranıp her 10 sn'de FATAL yazılmıyor. Mevcut kapsayıcılar yeniden oluşturulana kadar eski denetimi taşır.
+- Ayarlar › Güncellemeler: "Son denetim" saniyeli gösteriliyor ve başarısız denetimden sonra da yenileniyor.
+- Terminal: `exit` ile kapanan kabuk açık oturumlar listesinde "Başka yerde açık" diye kalmıyor; liste hemen yenilenir ve ajan çıkmış kabukları listelemez.
+- Süreçler: komut hücrelerindeki tek tek "?" ipuçları kalktı; açıklama kart başlığında bir kez yer alıyor.
+- Kenar çubuğundaki çıkış ikonu çerçevesiz; tema ve dil düğmeleriyle aynı hizada.
+- Canlı akışlar (günlük, kapsayıcı/uygulama günlükleri, sunucu ölçümleri) açılır açılmaz "Canlı" olur; boşta bir birimde ilk kayıt gelene kadar 25 sn'ye varan "Yeniden bağlanıyor…" kalmıyor.
+- Günlük süzgeçleri: satır seçimi "Son 100/500/2000 kayıt" açılır listesi oldu, "Yalnızca bu açılıştan beri" seçeneği açıklamasıyla gösteriliyor.
 - Veritabanı listesinde port hücresi yalnızca numarayı gösterir, imaj hücresindeki ayrı "Sürüm" satırı kaldırıldı (satır hizası bozuluyordu).
 - Servisler sayfasında işlemleri gönderen gizli form sayfa düzeninde boş bir aralık bırakıyordu; artık yer kaplamaz.
 - Terminal: "Yeni oturum"a art arda basıldığında önceki kabuk bazen ayrılmıyor ve listede "başka yerde açık" kalıyordu; her basış artık önceki oturumu bekleyenlere düşürür.
@@ -24,6 +36,18 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Sayfanın dikey kaydırma çubuğu her zaman yerinde durur, ince ve tema renklerine uyumludur (açık/koyu).
 
 ### Eklenenler
+- Sunucu › Ayarlar: ağ arayüzleri ve adresleri, takas alanı (boyut değiştir / kaldır, iş olarak), otomatik güvenlik güncellemeleri anahtarı, yeniden başlat / kapat onayları.
+- Docker yönetimi terminal gerekmeden: "Ağlar" sekmesi (listele, oluştur, iç ağ, sil), "Yığınlar" sekmesi (compose dosyası panelde yazılır/düzenlenir, ajan doğrular, up/down/pull/restart ve silme iş olarak akar, kapsayıcılar yığın etiketiyle listelenir), birim oluşturma, kapsayıcı düzenleme (aynı adla yeniden oluşturma: imaj, portlar, ortam, birimler, yeniden başlatma kuralı, ağ), kapsayıcı detayında ortam değişkenleri tablosu (gizli değerler istenince gösterilir).
+- Docker › kapsayıcı detayında "Konsol" sekmesi: kapsayıcının içinde kabuk (docker exec, bash/sh), terminal altyapısıyla; terminal yüzeyi `TerminalPane` bileşenine çıkarıldı.
+- Veritabanları › Ayarlar: ad, veritabanı adı, kullanıcı adı ve sunucudan erişim sonradan değiştirilebilir; ad/port değişikliğinde adlar veritabanında yeniden adlandırılır (PostgreSQL rol+veritabanı, MariaDB kullanıcı) ve kapsayıcı aynı birimle yeniden oluşturulur (iş olarak).
+- Docker temizleme: "Tümü" seçeneği (durmuş kapsayıcılar + etiketsiz imajlar + kullanılmayan birimler).
+- Veritabanları › Yedekler: "Yedek yükle…" ile bilgisayardaki bir yedek dosyası (motora göre .dump/.sql/.sql.gz/.rdb) sunucuya yüklenip yedek listesine eklenir ve geri yüklenebilir.
+- Docker › Kapsayıcılar: "Kapsayıcı oluştur…" (ad, imaj, port eşlemeleri, ortam değişkenleri, adlandırılmış birimler); imaj gerekirse çekilir, kapsayıcı atc ağında başlatılır, iş olarak izlenir.
+- Yedekler › Plan: "Ek yollar" ve "Hariç tutulanlar" için sunucuda gezinen bir yol seçici ("Yol seç…"); kartlar geniş ekranda iki sütun.
+- Sunucu › Ayarlar sekmesi: sunucu saati, zaman dilimi (timedatectl listesinden), NTP eşitleme anahtarı ve ana makine adı değişikliği; hepsi denetim günlüğüne yazılır.
+- Güvenlik › Kullanıcılar: "Kullanıcı ekle…" (bash kabuğu, parola, isteğe bağlı sudo) ve satır menüsünde "Kullanıcıyı sil…" (ev dizini seçimli); root silinemez.
+- Terminal: oturum hangi kullanıcıyla açılacak seçilebilir (varsayılan root); kabuk o hesabın uid/gid, ev dizini ve giriş kabuğuyla çalışır, listede kullanıcı sütunu var.
+- Sunucu › Diskler: "Yenile" butonu.
 - Sağ altta arka plan işleri göstergesi: çalışan iş varken döner, hata varsa kırmızı nokta taşır; tıklayınca işlerin listesi, durumları ve günlükleri açılır (`/api/jobs`).
 - Terminal: açık oturumlar listesi bu sekmede açık olanı da ("Bu sekmede" rozetiyle) gösterir, her "Yeni oturum" bir satır ekler; "Tümünü kapat…" beklemedeki oturumları onayla kapatır, açık olanlar kalır.
 - Üst kenarda ince bir genel yükleme çubuğu: sayfa geçişleri ve kullanıcı başlattığı istekler sürerken görünür, veriler tamamlanınca kaybolur.

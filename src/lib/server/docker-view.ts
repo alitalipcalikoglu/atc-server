@@ -5,15 +5,19 @@ import {
 	dockerStatus,
 	listContainers,
 	listImages,
+	listNetworks,
 	listVolumes,
 	type DockerStatus
 } from '#lib/server/docker.js';
+import { composeServices, groupByProject, listStacks, readCompose } from '#lib/server/stacks.js';
 import {
 	imageInUse,
 	imageName,
 	type ContainerSummary,
 	type ImageSummary,
+	type NetworkSummary,
 	type PruneImpact,
+	type StackSummary,
 	type VolumeSummary
 } from '#lib/docker.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
@@ -30,8 +34,10 @@ export function summarizeContainer(
 		image: c.image,
 		state: c.state,
 		status: c.status,
-		managed: c.managed,
+		// a container the panel created on request (atc.kind=container) is edited here, not in Databases
+		managed: c.managed && c.labels['atc.kind'] !== 'container',
 		databaseId: c.labels['atc.database'] ?? null,
+		stack: c.composeProject,
 		ports: c.ports,
 		stats: stats ? { cpuPct: stats.cpuPct, memoryBytes: stats.memoryBytes } : null
 	};
@@ -66,6 +72,41 @@ export async function volumeSummaries(): Promise<VolumeSummary[]> {
 		mountpoint: v.mountpoint,
 		inUse: v.inUse
 	}));
+}
+
+export async function networkSummaries(): Promise<NetworkSummary[]> {
+	return (await listNetworks()).map((n) => ({
+		id: n.id,
+		name: n.name,
+		driver: n.driver,
+		subnet: n.subnet,
+		internal: n.internal,
+		containers: n.containers,
+		builtin: n.builtin,
+		managed: n.managed
+	}));
+}
+
+/** Stacks with their compose file, service names and the containers running under the project. */
+export async function stackSummaries(): Promise<StackSummary[]> {
+	const rows = listStacks();
+	const grouped = groupByProject(await listContainers(true).catch(() => []));
+	return Promise.all(
+		rows.map(async (row) => {
+			const compose = await readCompose(row).catch(() => '');
+			return {
+				name: row.name,
+				updatedAt: row.updatedAt,
+				compose,
+				services: composeServices(compose),
+				containers: (grouped.get(row.name) ?? []).map((c) => ({
+					id: c.id,
+					name: c.name,
+					state: c.state
+				}))
+			};
+		})
+	);
 }
 
 /** What each prune would remove right now; shown in the confirm so the impact is concrete. */

@@ -12,7 +12,8 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import WarnAlert from '#lib/components/app/WarnAlert.svelte';
 	import { actionUrl } from '#lib/action-url.js';
-	import { formatDateTime } from '#lib/format.js';
+	import { invalidateAll } from '$app/navigation';
+	import { formatDateTime, formatDateTimeSeconds } from '#lib/format.js';
 	import { postAction } from '#lib/post-action.js';
 	import { checkErrorText } from '#lib/update-labels.js';
 	import { formatVersion, keptPrevious } from '#lib/updates.js';
@@ -43,7 +44,7 @@
 		{
 			label: m.selfupdate_checked_at(),
 			value: data.check.checkedAt
-				? formatDateTime(data.check.checkedAt)
+				? formatDateTimeSeconds(data.check.checkedAt)
 				: m.selfupdate_never_checked()
 		}
 	]);
@@ -58,6 +59,8 @@
 		checking = false;
 		if (!res.ok) {
 			checkError = res.error;
+			// the failed check is still a check: its time and server-side error land in the card
+			await invalidateAll();
 			return;
 		}
 		const version = typeof res.data.version === 'string' ? formatVersion(res.data.version) : '';

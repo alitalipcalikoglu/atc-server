@@ -121,7 +121,7 @@ const CHECKBOX_LABEL = /<label(?=[\s>])/;
 const CHECKBOX_CONTROL = /<input(?=[\s/>])[^>]*\btype="checkbox"|<Checkbox(?=[\s/>])/;
 // Form controls that count toward lonely-form; the single-boolean kinds are Checkbox, Switch, Select.
 const FORM_CONTROL =
-	/<(Input|NumberInput|SecretInput|Textarea|Select|Checkbox|CheckboxGroup|Switch|Toggle|SegmentedControl|CopyField|input|select|textarea)(?=[\s/>])/g;
+	/<(Input|NumberInput|SecretInput|TextField|NumberField|SelectField|Textarea|Select|Checkbox|CheckboxGroup|Switch|Toggle|SegmentedControl|CopyField|input|select|textarea)(?=[\s/>])/g;
 const TW_WORDS = new Set([
 	'flex',
 	'grid',
@@ -346,10 +346,33 @@ function walk(rootDir, dir, files) {
 }
 
 // Scans rootDir/src and returns all findings, paths relative to rootDir.
+/** A key listed twice in a messages file: JSON keeps the last one and the first silently vanishes. */
+export function checkMessageKeys(path, text) {
+	const out = [];
+	const seen = new Map();
+	text.split('\n').forEach((line, i) => {
+		const m = /^\t"([^"]+)":/.exec(line);
+		if (!m) return;
+		if (seen.has(m[1]))
+			out.push({
+				path,
+				line: i + 1,
+				rule: 'duplicate-key',
+				message: `"${m[1]}" is already defined on line ${seen.get(m[1])}`
+			});
+		else seen.set(m[1], i + 1);
+	});
+	return out;
+}
+
 export function run(rootDir) {
 	const files = [];
 	walk(rootDir, join(rootDir, 'src'), files);
 	const out = [];
+	for (const lang of ['tr', 'en']) {
+		const rel = `messages/${lang}.json`;
+		out.push(...checkMessageKeys(rel, readFileSync(join(rootDir, rel), 'utf8')));
+	}
 	for (const abs of files.sort()) {
 		const rel = norm(relative(rootDir, abs));
 		out.push(...checkSource(rel, readFileSync(abs, 'utf8')));

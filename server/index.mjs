@@ -97,7 +97,9 @@ function bridge(ws, auth, resumeId) {
 				const r = await agent.call('terminal.open', {
 					cols: m.cols,
 					rows: m.rows,
-					...(m.cwd ? { cwd: m.cwd } : {})
+					...(m.cwd ? { cwd: m.cwd } : {}),
+					...(m.user ? { user: m.user } : {}),
+					...(m.container ? { container: m.container } : {})
 				});
 				sessionId = r.id;
 				void attach().catch((e) => fail(e.message));

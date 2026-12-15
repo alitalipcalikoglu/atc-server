@@ -12,10 +12,12 @@
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import MetricChart from '#lib/components/app/MetricChart.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
+	import SettingsTab from './SettingsTab.svelte';
 	import StatTile from '#lib/components/app/StatTile.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { formatBytes, formatDateTime, formatDuration, formatPercent } from '#lib/format.js';
@@ -34,7 +36,11 @@
 
 	let { data }: PageProps = $props();
 
-	const tabLabels = { overview: m.server_tab_overview, disks: m.server_tab_disks };
+	const tabLabels = {
+		overview: m.server_tab_overview,
+		disks: m.server_tab_disks,
+		settings: m.server_tab_settings
+	};
 	const rangeLabels: Record<RangeValue, () => string> = {
 		'1h': m.server_range_1h,
 		'24h': m.server_range_24h,
@@ -148,7 +154,7 @@
 
 <Tabs.Root value={data.tab} onValueChange={(v: string) => navigate('tab', v)}>
 	<TabList>
-		{#each ['overview', 'disks'] as const as t (t)}
+		{#each ['overview', 'disks', 'settings'] as const as t (t)}
 			<Tabs.Trigger value={t} class="tap">{tabLabels[t]()}</Tabs.Trigger>
 		{/each}
 	</TabList>
@@ -299,6 +305,7 @@
 			<Card.Header>
 				<Card.Title><h2>{m.disk_title()}</h2></Card.Title>
 				<Card.Description>{m.disk_description()}</Card.Description>
+				<Card.Action><RefreshButton /></Card.Action>
 			</Card.Header>
 			<Card.Content>
 				{#if data.disks && data.disks.length > 0}
@@ -361,5 +368,13 @@
 				{/if}
 			</Card.Content>
 		</Card.Root>
+	</Tabs.Content>
+
+	<Tabs.Content value="settings" class="flex flex-col gap-section">
+		{#if !data.agentUp || !data.settings}
+			<AgentDownAlert path={data.socketPath} />
+		{:else}
+			<SettingsTab settings={data.settings} />
+		{/if}
 	</Tabs.Content>
 </Tabs.Root>

@@ -1,3 +1,4 @@
+import { auditActions } from './auth';
 import { expect, test } from './fixtures';
 
 // The Playwright web server runs with ATC_E2E_FAKE_STATS=1 (no agent socket exists in the test env).
@@ -86,6 +87,10 @@ test('disks tab lists the disks with usage and a phone-friendly layout', async (
 	await expect(rows.nth(2)).toContainText('/srv/data');
 	await expect(rows.nth(2)).toContainText('93%');
 	await expect(page.getByRole('progressbar')).toHaveCount(3);
+	const reload = page.waitForResponse((r) => r.url().includes('/server/__data.json'));
+	await page.getByRole('button', { name: 'Yenile' }).click();
+	await reload;
+	await expect(rows).toHaveCount(3);
 	const overflow = await page.evaluate(() => ({
 		scroll: document.documentElement.scrollWidth,
 		client: document.documentElement.clientWidth
@@ -104,4 +109,94 @@ test('history endpoint validates the range', async ({ request }) => {
 	expect(ok.status()).toBe(200);
 	expect(((await ok.json()) as { points: unknown[] }).points.length).toBeGreaterThan(0);
 	expect((await request.get('/api/stats/history?range=bogus')).status()).toBe(400);
+});
+
+test('settings tab changes the time zone, NTP and hostname', async ({ page }, t) => {
+	test.skip(t.project.name === 'phone', 'shared fake host state');
+	await page.goto('/server?tab=settings');
+	await expect(page.getByRole('heading', { name: 'Saat ve zaman dilimi' })).toBeVisible();
+	await expect(page.getByTestId('server-local-time')).toContainText('UTC');
+	await page.getByRole('combobox', { name: 'Zaman dilimi' }).click();
+	await page.getByRole('option', { name: 'Europe/Istanbul' }).click();
+	await page.getByRole('button', { name: 'Zaman dilimini kaydet' }).click();
+	await expect(page.getByText('Zaman dilimi Europe/Istanbul olarak ayarlandı')).toBeVisible();
+	await expect(page.getByText('Zaman dilimi: Europe/Istanbul')).toBeVisible();
+
+	const ntp = page.getByRole('switch', { name: 'Saati ağdan eşitle' });
+	await expect(ntp).toBeChecked();
+	await ntp.click();
+	await expect(page.getByText('Saat eşitleme kapatıldı')).toBeVisible();
+	await expect(page.getByText('Kapalı', { exact: true })).toBeVisible();
+	await ntp.click();
+	await expect(page.getByText('Saat eşitleme açıldı')).toBeVisible();
+
+	await page.getByRole('button', { name: 'Değiştir…', exact: true }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Ana makine adı').fill('Bad Host');
+	await dialog.getByRole('button', { name: 'Adı kaydet' }).click();
+	await expect(dialog.getByText('Geçerli bir ana makine adı girin')).toBeVisible();
+	await dialog.getByLabel('Ana makine adı').fill('demo-box');
+	await dialog.getByRole('button', { name: 'Adı kaydet' }).click();
+	await expect(page.getByText('Ana makine adı demo-box oldu')).toBeVisible();
+	await expect(page.getByTestId('server-hostname')).toHaveText('demo-box');
+	// restore the shared fake state for the other suites
+	await page.getByRole('combobox', { name: 'Zaman dilimi' }).click();
+	await page.getByRole('option', { name: 'Etc/UTC' }).click();
+	await page.getByRole('button', { name: 'Zaman dilimini kaydet' }).click();
+	await expect(page.getByText('Zaman dilimi Etc/UTC olarak ayarlandı')).toBeVisible();
+});
+
+test('settings tab shows the interfaces and changes swap, auto-updates and power', async ({
+	page
+}, t) => {
+	test.skip(t.project.name === 'phone', 'shared fake host state');
+	await page.goto('/server?tab=settings');
+	const net = page.getByTestId('network-table');
+	await expect(net.locator('tr[data-iface="enp0s5"]')).toContainText('10.211.55.6/24');
+	await expect(net.locator('tr[data-iface="enp0s5"]')).toContainText('Etkin');
+	await expect(net.locator('tr[data-iface="docker0"]')).toContainText('Pasif');
+
+	await expect(page.getByTestId('server-swap')).toHaveText('4.0 GB');
+	await page.getByRole('button', { name: 'Boyutu değiştir…' }).click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByLabel('Boyut')).toHaveValue('4');
+	await dialog.getByLabel('Boyut').fill('8');
+	await dialog.getByRole('button', { name: 'Takas alanını ayarla' }).click();
+	const job = page.getByTestId('job-dialog');
+	await expect(job).toContainText('fallocate');
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	await expect(page.getByTestId('server-swap')).toHaveText('8.0 GB');
+	await page.getByRole('button', { name: 'Kaldır…' }).click();
+	const confirm = page.getByRole('alertdialog');
+	await expect(confirm).toContainText('8.0 GB takas dosyası kapatılır');
+	await confirm.getByRole('button', { name: 'Kaldır', exact: true }).click();
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	await expect(page.getByTestId('server-swap')).toHaveText('0 B');
+	await expect(page.getByText('Takas alanı yok')).toBeVisible();
+
+	const auto = page.getByRole('switch', { name: 'Güvenlik güncellemelerini kendiliğinden kur' });
+	await expect(auto).toBeChecked();
+	await auto.click();
+	await expect(page.getByText('Otomatik güvenlik güncellemeleri kapatıldı')).toBeVisible();
+	await auto.click();
+	await expect(page.getByText('Otomatik güvenlik güncellemeleri açıldı')).toBeVisible();
+
+	// restore the shared fake swap for the other suites
+	await page.getByRole('button', { name: 'Boyutu değiştir…' }).click();
+	await page.getByRole('dialog').getByLabel('Boyut').fill('4');
+	await page.getByRole('dialog').getByRole('button', { name: 'Takas alanını ayarla' }).click();
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	await expect(page.getByTestId('server-swap')).toHaveText('4.0 GB');
+
+	await page.getByRole('button', { name: 'Yeniden başlat…' }).click();
+	const power = page.getByRole('alertdialog');
+	await expect(power).toContainText('1–2 dakika erişilemez');
+	await power.getByRole('button', { name: 'Yeniden başlat', exact: true }).click();
+	await expect(page.getByTestId('powering')).toContainText('Sunucu yeniden başlıyor');
+	expect(auditActions()).toEqual(
+		expect.arrayContaining(['server.swap', 'server.autoUpdates', 'server.reboot'])
+	);
 });

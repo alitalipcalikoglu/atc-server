@@ -19,10 +19,11 @@
 		runId = id;
 	}
 
-	// a run still going when the page loads (the panel restarted under it) is followed again
+	// a run still going when the page loads (the panel restarted under it) is followed again;
+	// a run this tab started itself is already followed with its own title
 	$effect(() => {
 		const last = data.last;
-		if (resumed || last?.status !== 'running') return;
+		if (resumed || runId !== null || last?.status !== 'running') return;
 		untrack(() => {
 			resumed = true;
 			follow(last.id);

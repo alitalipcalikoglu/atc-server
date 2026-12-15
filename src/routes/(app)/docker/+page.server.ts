@@ -2,22 +2,34 @@ import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
 	containerActionAction,
+	createContainerAction,
+	createNetworkAction,
+	createVolumeAction,
 	installAction,
 	pruneAction,
 	pullAction,
 	removeImageAction,
+	removeNetworkAction,
 	removeVolumeAction,
 	statusFor
 } from '#lib/server/docker-actions.js';
 import {
 	containerSummaries,
 	imageSummaries,
+	networkSummaries,
 	pruneImpact,
+	stackSummaries,
 	volumeSummaries
 } from '#lib/server/docker-view.js';
+import {
+	createStackAction,
+	deleteStackAction,
+	stackVerbAction,
+	updateStackAction
+} from '#lib/server/stack-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 
-const TABS = ['containers', 'images', 'volumes', 'settings'] as const;
+const TABS = ['containers', 'images', 'volumes', 'networks', 'stacks', 'settings'] as const;
 
 export const load: PageServerLoad = async (event) => {
 	requireSudo(event);
@@ -35,6 +47,12 @@ export const load: PageServerLoad = async (event) => {
 		containers: ready && tab === 'containers' ? await guard(containerSummaries(), []) : [],
 		images: ready && tab === 'images' ? await guard(imageSummaries(), []) : [],
 		volumes: ready && tab === 'volumes' ? await guard(volumeSummaries(), []) : [],
+		// the containers tab needs the network names for the create dialog
+		networks:
+			ready && (tab === 'networks' || tab === 'containers')
+				? await guard(networkSummaries(), [])
+				: [],
+		stacks: ready && tab === 'stacks' ? await guard(stackSummaries(), []) : [],
 		impact: ready && tab === 'settings' ? await guard(pruneImpact(), null) : null
 	};
 };
@@ -43,7 +61,15 @@ export const actions: Actions = {
 	install: installAction,
 	container: containerActionAction,
 	pull: pullAction,
+	create: createContainerAction,
 	removeImage: removeImageAction,
 	removeVolume: removeVolumeAction,
-	prune: pruneAction
+	prune: pruneAction,
+	createVolume: createVolumeAction,
+	createNetwork: createNetworkAction,
+	removeNetwork: removeNetworkAction,
+	createStack: createStackAction,
+	updateStack: updateStackAction,
+	stackVerb: stackVerbAction,
+	deleteStack: deleteStackAction
 };

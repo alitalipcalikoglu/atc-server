@@ -61,6 +61,10 @@ ownTest(
 		await expect(page.getByRole('button', { name: 'Güncellemeyi başlat…' })).toHaveCount(0);
 		await checkNow(page);
 		await expect(page.getByText('Denetlendi: v9.9.9 yayınlandı')).toBeVisible();
+		// the last-check time shows seconds, so a second check within the same minute is visible
+		await expect(page.getByText(/Son denetim/).locator('..')).toContainText(
+			/\d{2}:\d{2}:\d{2} UTC/
+		);
 		const card = page.getByTestId('update-available');
 		await expect(card).toContainText('v9.9.9 yayınlandı');
 		await expect(card).toContainText('Fake release');

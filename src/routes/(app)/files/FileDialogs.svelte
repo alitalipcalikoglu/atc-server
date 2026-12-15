@@ -24,6 +24,7 @@
 		stripExtension,
 		type ArchiveFormat
 	} from '#lib/files.js';
+	import { formatBytes } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { FsEntry } from '#lib/shared/agent/ops.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
@@ -251,7 +252,9 @@
 		danger
 		bind:open={dialogs.delete.open}
 		title={m.files_delete_title({ name })}
-		description={entry.type === 'dir' ? m.files_delete_dir_desc() : m.files_delete_file_desc()}
+		description={entry.type === 'dir'
+			? m.files_delete_dir_desc()
+			: m.files_delete_file_desc({ size: formatBytes(entry.size) })}
 		action={act('delete')}
 		fields={{ path: entry.path, recursive: entry.type === 'dir' ? '1' : '0' }}
 		submitLabel={m.files_delete_confirm()}

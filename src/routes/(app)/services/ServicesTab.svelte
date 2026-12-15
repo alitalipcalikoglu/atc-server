@@ -4,7 +4,7 @@
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
-	import Hint from '#lib/components/app/Hint.svelte';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
 	import ServiceActionMenu from '#lib/components/app/ServiceActionMenu.svelte';
 	import ServiceActionRunner from '#lib/components/app/ServiceActionRunner.svelte';
@@ -12,7 +12,7 @@
 	import TextField from '#lib/components/app/TextField.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
-	import { activeTone, isProtectedUnit } from '#lib/services.js';
+	import { activeTone } from '#lib/services.js';
 	import { enabledLabel, stateLabel } from '#lib/service-labels.js';
 	import type { ServiceRow } from '#lib/server/system.js';
 
@@ -46,6 +46,7 @@
 			<Card.Header>
 				<Card.Title><h2>{m.services_title()}</h2></Card.Title>
 				<Card.Description>{m.services_description()}</Card.Description>
+				<Card.Action><RefreshButton /></Card.Action>
 			</Card.Header>
 			<Card.Content class="flex flex-col gap-4">
 				<div class="flex min-w-0 flex-wrap items-end justify-between gap-3">
@@ -104,9 +105,6 @@
 									</Table.Cell>
 									<Table.Cell class="align-middle">
 										<div class="flex items-center justify-end gap-1">
-											{#if isProtectedUnit(svc.name)}
-												<Hint text={m.services_protected_hint()} />
-											{/if}
 											<ServiceActionMenu
 												name={svc.name}
 												active={svc.active}

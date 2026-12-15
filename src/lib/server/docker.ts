@@ -10,6 +10,8 @@ export type ContainerDetail = OpResult<'docker.container.inspect'>;
 export type ContainerAction = OpParams<'docker.container.action'>['action'];
 export type DockerImage = OpResult<'docker.images'>['images'][number];
 export type DockerVolume = OpResult<'docker.volumes'>['volumes'][number];
+export type DockerNetwork = OpResult<'docker.networks'>['networks'][number];
+export type RestartPolicy = NonNullable<OpParams<'docker.container.create'>['restartPolicy']>;
 export type ContainerStats = OpResult<'docker.stats'>['stats'][number];
 export type PruneWhat = OpParams<'docker.prune'>['what'];
 export type LogLine = { stream: 'out' | 'err'; line: string; at: string };
@@ -138,8 +140,48 @@ const fakeState = {
 			labels: {},
 			inUse: false
 		}
-	] as DockerVolume[]
+	] as DockerVolume[],
+	networks: [
+		{
+			id: 'bbbbbb000001',
+			name: 'bridge',
+			driver: 'bridge',
+			scope: 'local',
+			internal: false,
+			subnet: '172.17.0.0/16',
+			containers: ['legacy-web'],
+			builtin: true,
+			managed: false
+		},
+		{
+			id: 'aaaaaa000001',
+			name: 'atc',
+			driver: 'bridge',
+			scope: 'local',
+			internal: false,
+			subnet: '172.18.0.0/16',
+			containers: ['atc-pg', 'e2e-web'],
+			builtin: false,
+			managed: true
+		},
+		{
+			id: 'eeeeee000001',
+			name: 'e2e-idle',
+			driver: 'bridge',
+			scope: 'local',
+			internal: true,
+			subnet: '172.19.0.0/16',
+			containers: [],
+			builtin: false,
+			managed: true
+		}
+	] as DockerNetwork[],
+	/** Compose files of the fake stacks, by project name. */
+	compose: new Map<string, string>()
 };
+
+/** Ids of fake containers never repeat, even after removals. */
+let fakeSeq = 0;
 
 /** Test seam. */
 export function fakeDocker(): typeof fakeState {
@@ -157,12 +199,13 @@ function fakeFind(ref: string): DockerContainer | undefined {
 export function fakeAddManaged(spec: {
 	name: string;
 	image: string;
-	volume: string;
+	volume: string | null;
 	port: number | null;
 	containerPort: number;
 	labels: Record<string, string>;
+	composeProject?: string;
 }): void {
-	const id = `fake${(fakeState.containers.size + 1).toString(16).padStart(8, '0')}`;
+	const id = `fake${(++fakeSeq).toString(16).padStart(8, '0')}`;
 	fakeState.containers.set(id, {
 		id,
 		name: spec.name,
@@ -170,13 +213,14 @@ export function fakeAddManaged(spec: {
 		state: 'running',
 		status: 'Up 1 second',
 		created: new Date().toISOString(),
-		labels: { 'atc.managed': 'true', ...spec.labels },
+		labels: { 'atc.managed': spec.composeProject ? 'false' : 'true', ...spec.labels },
 		ports: spec.port
 			? [{ ip: '127.0.0.1', host: spec.port, container: spec.containerPort, proto: 'tcp' }]
 			: [],
-		managed: true,
-		composeProject: null
+		managed: !spec.composeProject,
+		composeProject: spec.composeProject ?? null
 	});
+	if (!spec.volume) return;
 	if (!fakeState.volumes.some((v) => v.name === spec.volume))
 		fakeState.volumes.push({
 			name: spec.volume,
@@ -351,6 +395,54 @@ export async function removeImage(id: string): Promise<void> {
 	await agent.call('docker.image.remove', { id }, { timeoutMs: 120_000 });
 }
 
+export async function createVolume(name: string): Promise<void> {
+	if (fake()) {
+		if (fakeState.volumes.some((v) => v.name === name)) throw new Error('volume exists');
+		fakeState.volumes.push({
+			name,
+			driver: 'local',
+			mountpoint: `/var/lib/docker/volumes/${name}/_data`,
+			created: new Date().toISOString(),
+			labels: {},
+			inUse: false
+		});
+		return;
+	}
+	await agent.call('docker.volume.create', { name }, { timeoutMs: 60_000 });
+}
+
+export async function listNetworks(): Promise<DockerNetwork[]> {
+	if (fake()) return [...fakeState.networks];
+	return (await agent.call('docker.networks', {}, { timeoutMs: 60_000 })).networks;
+}
+
+export async function createNetwork(name: string, internal: boolean): Promise<void> {
+	if (fake()) {
+		if (fakeState.networks.some((n) => n.name === name)) throw new Error('network exists');
+		fakeState.networks.push({
+			id: `n${fakeState.networks.length.toString(16).padStart(11, '0')}`,
+			name,
+			driver: 'bridge',
+			scope: 'local',
+			internal,
+			subnet: `172.${20 + fakeState.networks.length}.0.0/16`,
+			containers: [],
+			builtin: false,
+			managed: true
+		});
+		return;
+	}
+	await agent.call('docker.network.create', { name, internal }, { timeoutMs: 60_000 });
+}
+
+export async function removeNetwork(name: string): Promise<void> {
+	if (fake()) {
+		fakeState.networks = fakeState.networks.filter((n) => n.name !== name);
+		return;
+	}
+	await agent.call('docker.network.remove', { name }, { timeoutMs: 60_000 });
+}
+
 export async function removeVolume(name: string): Promise<void> {
 	if (fake()) {
 		fakeState.volumes = fakeState.volumes.filter((v) => v.name !== name);
@@ -359,7 +451,18 @@ export async function removeVolume(name: string): Promise<void> {
 	await agent.call('docker.volume.remove', { name }, { timeoutMs: 120_000 });
 }
 
-export async function prune(what: PruneWhat): Promise<{ reclaimedBytes: number; deleted: number }> {
+export async function prune(
+	what: PruneWhat | 'all'
+): Promise<{ reclaimedBytes: number; deleted: number }> {
+	if (what === 'all') {
+		// stopped containers first so their images and volumes count as unused
+		const parts = [];
+		for (const w of ['containers', 'images', 'volumes'] as const) parts.push(await prune(w));
+		return {
+			reclaimedBytes: parts.reduce((n, p) => n + p.reclaimedBytes, 0),
+			deleted: parts.reduce((n, p) => n + p.deleted, 0)
+		};
+	}
 	if (fake()) {
 		if (what === 'images') {
 			const n = fakeState.images.filter((i) => i.dangling).length;
@@ -384,6 +487,170 @@ export async function prune(what: PruneWhat): Promise<{ reclaimedBytes: number; 
 	}
 	const r = await agent.call('docker.prune', { what }, { timeoutMs: 600_000 });
 	return { reclaimedBytes: r.reclaimedBytes, deleted: r.deleted };
+}
+
+export const DOCKER_CREATE_JOB = 'docker.create';
+export type ContainerCreateInput = {
+	name: string;
+	image: string;
+	env: Record<string, string>;
+	ports: { host: number; container: number; proto: 'tcp' | 'udp' }[];
+	volumes: { name: string; path: string }[];
+	restartPolicy: RestartPolicy;
+	network: string;
+};
+export const DOCKER_RECREATE_JOB = 'docker.recreate';
+/** Pulls the image if needed and creates + starts a panel-managed container, as a job. */
+export function createContainer(input: ContainerCreateInput): Job {
+	return startJob(
+		`${DOCKER_CREATE_JOB}:${input.name}`,
+		async (emit) => {
+			if (fake()) {
+				if (fakeFind(input.name)) throw new Error(`container ${input.name} already exists`);
+				emit(`Pulling ${input.image}`);
+				emit(`Creating ${input.name}`);
+				fakeAddManaged({
+					name: input.name,
+					image: input.image,
+					volume: input.volumes[0]?.name ?? `${input.name}-data`,
+					port: input.ports[0]?.host ?? null,
+					containerPort: input.ports[0]?.container ?? 80,
+					labels: { 'atc.kind': 'container', 'atc.restart': input.restartPolicy }
+				});
+				emit(`Started ${input.name}`);
+				return { ok: true };
+			}
+			await agent.call('docker.network.ensure', { name: 'atc' }, { timeoutMs: 60_000 });
+			emit(`Pulling ${input.image}`);
+			let last = '';
+			await agent.call(
+				'docker.image.pull',
+				{ image: input.image },
+				{
+					timeoutMs: 30 * 60_000,
+					onEvent: (event, data) => {
+						if (event !== 'progress') return;
+						const p = data as { id?: string; status: string };
+						const line = p.id ? `${p.id}: ${p.status}` : p.status;
+						if (line !== last) emit(line);
+						last = line;
+					}
+				}
+			);
+			emit(`Creating ${input.name}`);
+			const r = await agent.call(
+				'docker.container.create',
+				{
+					name: input.name,
+					image: input.image,
+					env: input.env,
+					labels: { 'atc.kind': 'container' },
+					ports: input.ports,
+					volumes: input.volumes,
+					binds: [],
+					network: input.network,
+					restartPolicy: input.restartPolicy,
+					start: true
+				},
+				{ timeoutMs: 180_000 }
+			);
+			emit(`Started ${input.name} (${r.id})`);
+			return { ok: true, id: r.id };
+		},
+		{ exclusive: true }
+	);
+}
+
+/**
+ * Replaces a container with one built from `input` under the same name (image, ports, env,
+ * volumes, restart policy, network): the old one is stopped and removed first, named volumes stay.
+ */
+export function recreateContainer(
+	current: { id: string; name: string },
+	input: ContainerCreateInput
+): Job {
+	return startJob(
+		`${DOCKER_RECREATE_JOB}:${current.name}`,
+		async (emit) => {
+			if (fake()) {
+				const c = fakeFind(current.id);
+				if (!c) throw new Error('not found');
+				emit(`Stopping ${current.name}`);
+				emit(`Removing ${current.name}`);
+				fakeState.containers.delete(c.id);
+				emit(`Pulling ${input.image}`);
+				emit(`Creating ${current.name}`);
+				fakeAddManaged({
+					name: current.name,
+					image: input.image,
+					volume: input.volumes[0]?.name ?? null,
+					port: input.ports[0]?.host ?? null,
+					containerPort: input.ports[0]?.container ?? 80,
+					labels: { ...c.labels, 'atc.kind': 'container', 'atc.restart': input.restartPolicy }
+				});
+				emit(`Started ${current.name}`);
+				return { ok: true };
+			}
+			emit(`Pulling ${input.image}`);
+			await agent.call('docker.image.pull', { image: input.image }, { timeoutMs: 30 * 60_000 });
+			emit(`Stopping ${current.name}`);
+			await agent
+				.call(
+					'docker.container.action',
+					{ id: current.id, action: 'stop', timeoutSec: 30 },
+					{ timeoutMs: 120_000 }
+				)
+				.catch(() => undefined);
+			emit(`Removing ${current.name}`);
+			await agent.call(
+				'docker.container.action',
+				{ id: current.id, action: 'remove', timeoutSec: 10 },
+				{ timeoutMs: 120_000 }
+			);
+			emit(`Creating ${current.name}`);
+			const r = await agent.call(
+				'docker.container.create',
+				{
+					name: current.name,
+					image: input.image,
+					env: input.env,
+					labels: { 'atc.kind': 'container' },
+					ports: input.ports,
+					volumes: input.volumes,
+					binds: [],
+					network: input.network,
+					restartPolicy: input.restartPolicy,
+					start: true
+				},
+				{ timeoutMs: 180_000 }
+			);
+			emit(`Started ${current.name} (${r.id})`);
+			return { ok: true, id: r.id };
+		},
+		{ exclusive: true }
+	);
+}
+
+/** Fake seams for compose stacks: containers of a project appear and disappear with up/down. */
+export function fakeCompose(): Map<string, string> {
+	return fakeState.compose;
+}
+export function fakeComposeUp(project: string, services: string[]): void {
+	for (const svc of services)
+		if (!fakeFind(`${project}-${svc}-1`))
+			fakeAddManaged({
+				name: `${project}-${svc}-1`,
+				image: `${svc}:latest`,
+				volume: null,
+				port: null,
+				containerPort: 80,
+				labels: { 'com.docker.compose.project': project, 'com.docker.compose.service': svc },
+				composeProject: project
+			});
+}
+export function fakeComposeDown(project: string): void {
+	for (const c of [...fakeState.containers.values()])
+		if (c.composeProject === project) fakeState.containers.delete(c.id);
 }
 
 export function pullImage(image: string): Job {

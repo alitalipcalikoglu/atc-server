@@ -59,6 +59,9 @@ export type DatabaseSummary = {
 	port: number | null;
 	/** Docker state of the container; null when the container does not exist. */
 	state: string | null;
+	/** Database and user names (engines with users); the detail page sends them for the settings form. */
+	dbName?: string | null;
+	dbUser?: string | null;
 };
 
 export type ActiveDatabase =
@@ -66,6 +69,14 @@ export type ActiveDatabase =
 	| { kind: 'create' }
 	| { kind: 'restart' | 'stop' | 'start'; database: DatabaseSummary }
 	| { kind: 'delete'; database: DatabaseSummary };
+
+/** File extensions a restorable upload may carry, per engine (lowercase, without the dot). */
+export const UPLOAD_EXTENSIONS: Record<Engine, readonly string[]> = {
+	postgres: ['dump', 'sql', 'sql.gz'],
+	mariadb: ['sql', 'sql.gz'],
+	redis: ['rdb'],
+	valkey: ['rdb']
+};
 
 /** Restoring through `docker exec` works for engines with a SQL/dump client; key-value stores do not. */
 export const canRestore = (engine: Engine): boolean =>

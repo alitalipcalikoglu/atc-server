@@ -9,7 +9,9 @@ import {
 	addFirewallRule,
 	addKey,
 	banIp,
+	createShellUser,
 	deleteFirewallRule,
+	deleteShellUser,
 	fail2banStatus,
 	firewallStatus,
 	installFail2ban,
@@ -355,4 +357,55 @@ export async function banAction(event: RequestEvent): Promise<Outcome> {
 		},
 		{ jail }
 	);
+}
+
+const userForm = z
+	.object({
+		name: unixName,
+		password: z
+			.string()
+			.min(MIN_PASSWORD_LENGTH, m.security_error_password_short({ min: MIN_PASSWORD_LENGTH }))
+			.max(256),
+		confirm: z.string(),
+		sudo: z.enum(['true', 'false']).default('false')
+	})
+	.strict()
+	.refine((v) => v.password === v.confirm, {
+		path: ['confirm'],
+		message: m.security_error_password_mismatch()
+	});
+
+export async function addUserAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, userForm);
+	if (!parsed.data) {
+		const fe = { ...parsed.fieldErrors };
+		if (fe.name) fe.name = m.security_error_user_name();
+		return invalid('addUser', m.security_error_invalid(), fe);
+	}
+	const { name, password, sudo } = parsed.data;
+	if (await knownUser(name))
+		return invalid('addUser', m.security_error_user_exists(), {
+			name: m.security_error_user_exists()
+		});
+	return guarded(event, AREA, 'user.create', name, async () => {
+		await createShellUser({ name, password, sudo: sudo === 'true' });
+		return { name };
+	});
+}
+
+export async function deleteUserAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ name: unixName, removeHome: z.enum(['1']).optional() }).strict()
+	);
+	if (!parsed.data) return invalid('deleteUser', m.security_error_invalid());
+	const { name, removeHome } = parsed.data;
+	if (name === 'root') return invalid('deleteUser', m.security_error_user_protected());
+	if (!(await knownUser(name))) return invalid('deleteUser', m.security_error_user_gone());
+	return guarded(event, AREA, 'user.delete', name, async () => {
+		await deleteShellUser(name, removeHome === '1');
+		return { name };
+	});
 }

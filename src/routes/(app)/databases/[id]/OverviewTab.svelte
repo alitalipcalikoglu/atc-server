@@ -9,18 +9,15 @@
 	type Overview = {
 		volume: string;
 		createdAt: string;
-		status: string | null;
 	};
 	let { database, overview }: { database: DatabaseSummary; overview: Overview } = $props();
 
-	const none = m.docker_value_none;
 	const items = $derived([
 		{ label: m.db_kv_state(), value: dbStateLabel(database.state) },
 		{ label: m.db_kv_engine(), value: ENGINES[database.engine].label },
 		{ label: m.db_kv_image(), value: database.image, mono: true },
 		{ label: m.db_kv_version(), value: imageVersion(database.image), mono: true },
 		{ label: m.db_kv_container(), value: database.containerName, mono: true },
-		{ label: m.db_kv_status(), value: overview.status ?? none() },
 		{
 			label: m.db_kv_port(),
 			value: database.port ? String(database.port) : m.db_port_docker_only()

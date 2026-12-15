@@ -1,8 +1,11 @@
 <script lang="ts">
 	import ShieldAlertIcon from '@lucide/svelte/icons/shield-alert';
+	import ShieldOffIcon from '@lucide/svelte/icons/shield-off';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
+	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import NumberField from '#lib/components/app/NumberField.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -61,89 +64,92 @@
 		</Card.Content>
 	</Card.Root>
 {:else}
-	<Card.Root>
-		<Card.Header>
-			<Card.Title><h2>{m.security_f2b_status_title()}</h2></Card.Title>
-			<Card.Description>{m.security_f2b_status_desc()}</Card.Description>
-		</Card.Header>
-		<Card.Content class="flex flex-col gap-4">
-			<div data-testid="f2b-state">
-				<StatusBadge
-					tone={fail2ban.active ? 'ok' : 'err'}
-					text={fail2ban.active ? m.security_f2b_active() : m.security_f2b_inactive()}
-				/>
-			</div>
-			{#if fail2ban.jails.length === 0}
-				<EmptyState
-					title={m.security_f2b_jails_empty_title()}
-					description={m.security_f2b_jails_empty_desc()}
-				/>
-			{:else}
-				<Table.Root aria-label={m.security_f2b_jails_table()} data-testid="jails-table">
-					<Table.Header>
-						<Table.Row>
-							<Table.Head>{m.security_col_jail()}</Table.Head>
-							<Table.Head>{m.security_col_failed()}</Table.Head>
-							<Table.Head>{m.security_col_banned()}</Table.Head>
-						</Table.Row>
-					</Table.Header>
-					<Table.Body>
-						{#each fail2ban.jails as j (j.name)}
-							<Table.Row data-testid="jail-row" data-name={j.name}>
-								<Table.Cell class="font-medium">{j.name}</Table.Cell>
-								<Table.Cell class="text-sm tabular-nums">
-									{m.security_f2b_pair({ current: j.currentlyFailed, total: j.totalFailed })}
-								</Table.Cell>
-								<Table.Cell class="text-sm tabular-nums">
-									{m.security_f2b_pair({ current: j.currentlyBanned, total: j.totalBanned })}
-								</Table.Cell>
-							</Table.Row>
-						{/each}
-					</Table.Body>
-				</Table.Root>
-			{/if}
-		</Card.Content>
-	</Card.Root>
-
-	<Card.Root>
-		<Card.Header>
-			<Card.Title><h2>{m.security_f2b_config_title()}</h2></Card.Title>
-			<Card.Description>{m.security_f2b_config_desc()}</Card.Description>
-		</Card.Header>
-		<Card.Content>
-			<form class="flex flex-col gap-4" onsubmit={review} data-testid="f2b-form">
-				<NumberField
-					id="f2b-maxretry"
-					name="maxretry"
-					label={m.security_f2b_maxretry()}
-					help={m.security_f2b_maxretry_help()}
-					min={1}
-					max={20}
-					bind:value={maxretry}
-					required
-				/>
-				<TextField
-					id="f2b-findtime"
-					name="findtime"
-					label={m.security_f2b_findtime()}
-					help={m.security_f2b_time_help()}
-					bind:value={findtime}
-					required
-				/>
-				<TextField
-					id="f2b-bantime"
-					name="bantime"
-					label={m.security_f2b_bantime()}
-					help={m.security_f2b_time_help()}
-					bind:value={bantime}
-					required
-				/>
-				<div>
-					<Button type="submit" class="tap" disabled={!changed}>{m.security_f2b_save()}</Button>
+	<CardGrid>
+		<Card.Root>
+			<Card.Header>
+				<Card.Title><h2>{m.security_f2b_status_title()}</h2></Card.Title>
+				<Card.Description>{m.security_f2b_status_desc()}</Card.Description>
+				<Card.Action><RefreshButton iconOnly /></Card.Action>
+			</Card.Header>
+			<Card.Content class="flex flex-col gap-4">
+				<div data-testid="f2b-state">
+					<StatusBadge
+						tone={fail2ban.active ? 'ok' : 'err'}
+						text={fail2ban.active ? m.security_f2b_active() : m.security_f2b_inactive()}
+					/>
 				</div>
-			</form>
-		</Card.Content>
-	</Card.Root>
+				{#if fail2ban.jails.length === 0}
+					<EmptyState
+						title={m.security_f2b_jails_empty_title()}
+						description={m.security_f2b_jails_empty_desc()}
+					/>
+				{:else}
+					<Table.Root aria-label={m.security_f2b_jails_table()} data-testid="jails-table">
+						<Table.Header>
+							<Table.Row>
+								<Table.Head>{m.security_col_jail()}</Table.Head>
+								<Table.Head>{m.security_col_failed()}</Table.Head>
+								<Table.Head>{m.security_col_banned()}</Table.Head>
+							</Table.Row>
+						</Table.Header>
+						<Table.Body>
+							{#each fail2ban.jails as j (j.name)}
+								<Table.Row data-testid="jail-row" data-name={j.name}>
+									<Table.Cell class="font-medium">{j.name}</Table.Cell>
+									<Table.Cell class="text-sm tabular-nums">
+										{m.security_f2b_pair({ current: j.currentlyFailed, total: j.totalFailed })}
+									</Table.Cell>
+									<Table.Cell class="text-sm tabular-nums">
+										{m.security_f2b_pair({ current: j.currentlyBanned, total: j.totalBanned })}
+									</Table.Cell>
+								</Table.Row>
+							{/each}
+						</Table.Body>
+					</Table.Root>
+				{/if}
+			</Card.Content>
+		</Card.Root>
+
+		<Card.Root>
+			<Card.Header>
+				<Card.Title><h2>{m.security_f2b_config_title()}</h2></Card.Title>
+				<Card.Description>{m.security_f2b_config_desc()}</Card.Description>
+			</Card.Header>
+			<Card.Content>
+				<form class="flex flex-col gap-4" onsubmit={review} data-testid="f2b-form">
+					<NumberField
+						id="f2b-maxretry"
+						name="maxretry"
+						label={m.security_f2b_maxretry()}
+						help={m.security_f2b_maxretry_help()}
+						min={1}
+						max={20}
+						bind:value={maxretry}
+						required
+					/>
+					<TextField
+						id="f2b-findtime"
+						name="findtime"
+						label={m.security_f2b_findtime()}
+						help={m.security_f2b_time_help()}
+						bind:value={findtime}
+						required
+					/>
+					<TextField
+						id="f2b-bantime"
+						name="bantime"
+						label={m.security_f2b_bantime()}
+						help={m.security_f2b_time_help()}
+						bind:value={bantime}
+						required
+					/>
+					<div>
+						<Button type="submit" class="tap" disabled={!changed}>{m.security_f2b_save()}</Button>
+					</div>
+				</form>
+			</Card.Content>
+		</Card.Root>
+	</CardGrid>
 
 	<Card.Root>
 		<Card.Header>
@@ -180,12 +186,14 @@
 								<Table.Cell class="text-right whitespace-nowrap">
 									<Button
 										type="button"
-										variant="outline"
+										variant="ghost"
+										size="icon"
 										class="tap"
 										aria-label={m.security_unban_label({ ip: b.ip })}
+										title={m.security_unban()}
 										onclick={() => (active = { kind: 'unban', jail: b.jail, ip: b.ip })}
 									>
-										{m.security_unban()}
+										<ShieldOffIcon />
 									</Button>
 								</Table.Cell>
 							</Table.Row>

@@ -4,6 +4,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
@@ -48,6 +49,7 @@
 	<Card.Header>
 		<Card.Title><h2>{m.db_list_title()}</h2></Card.Title>
 		<Card.Description>{m.db_list_desc()}</Card.Description>
+		<Card.Action><RefreshButton /></Card.Action>
 	</Card.Header>
 	<Card.Content>
 		{#if data.databases.length === 0}

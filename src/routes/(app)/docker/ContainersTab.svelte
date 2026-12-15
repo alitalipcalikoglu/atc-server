@@ -5,6 +5,7 @@
 	import DatabaseIcon from '@lucide/svelte/icons/database';
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
+	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import SquareIcon from '@lucide/svelte/icons/square';
@@ -82,6 +83,9 @@
 										</span>
 										{#if c.managed}
 											<StatusBadge tone="info" text={m.docker_managed()} />
+										{/if}
+										{#if c.stack}
+											<StatusBadge tone="muted" text={m.docker_in_stack({ name: c.stack })} />
 										{/if}
 										{#if c.stats}
 											<span class="text-sm text-muted-foreground md:hidden">
@@ -161,6 +165,15 @@
 												{/snippet}
 											</DropdownMenu.Item>
 										{:else}
+											{#if !c.stack}
+												<DropdownMenu.Item class="tap">
+													{#snippet child({ props })}
+														<a {...props} href={href(`/docker/${c.id}?edit=1`)}>
+															<PencilIcon />{m.docker_edit()}
+														</a>
+													{/snippet}
+												</DropdownMenu.Item>
+											{/if}
 											<DropdownMenu.Item
 												class="tap"
 												variant="destructive"

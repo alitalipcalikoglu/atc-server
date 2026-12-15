@@ -5,25 +5,30 @@ import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { guarded, invalid, startAudited, type Outcome } from '#lib/server/action-kit.js';
 import {
+	applyPatch,
 	connectionInfo,
 	createDatabase,
 	databaseInput,
+	type DatabaseRow,
 	deleteDatabaseRow,
 	deleteDump,
 	destroyDatabase,
 	dumpDatabase,
 	dumpJobKind,
 	getDatabase,
+	listDatabases,
 	listDumps,
 	provisionDatabase,
+	renameDatabase,
 	restoreDatabase,
 	secretsOf,
-	type DatabaseRow
+	updateDatabase,
+	updateJobKind
 } from '#lib/server/databases.js';
 import { containerAction, dockerStatus } from '#lib/server/docker.js';
 import { parseForm } from '#lib/server/forms.js';
 import { runningJob } from '#lib/server/jobs.js';
-import { canRestore } from '#lib/databases.js';
+import { canRestore, ENGINES } from '#lib/databases.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -168,4 +173,73 @@ export async function deleteDatabaseAction(event: RequestEvent): Promise<Outcome
 		await destroyDatabase(row, { removeVolume: true });
 		return { name: row.name };
 	});
+}
+
+const identField = z
+	.string()
+	.trim()
+	.regex(/^[a-z][a-z0-9_]{0,62}$/)
+	.optional()
+	.or(z.literal('').transform(() => undefined));
+const updateForm = z
+	.object({
+		id: idSchema,
+		name: z.string().trim().min(1).max(80),
+		dbName: identField,
+		dbUser: identField,
+		expose: z.enum(['true', 'false']).default('true')
+	})
+	.strict();
+
+/** Settings of an existing database; identifier and port changes rebuild the container as a job. */
+export async function updateDatabaseAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, updateForm);
+	if (!parsed.data) {
+		const fe: Record<string, string> = {};
+		for (const k of Object.keys(parsed.fieldErrors))
+			fe[k] = fieldMessage[k]?.() ?? m.db_error_invalid();
+		return invalid('update', m.db_error_invalid(), fe);
+	}
+	const f = parsed.data;
+	const row = ownDatabase(f.id);
+	const hasUsers = ENGINES[row.engine].hasUsers;
+	if (hasUsers && row.engine === 'mariadb' && f.dbName !== undefined && f.dbName !== row.dbName)
+		return invalid('update', m.db_error_invalid(), { dbName: m.db_error_dbname_fixed() });
+	const patch = {
+		name: f.name,
+		dbName: hasUsers ? f.dbName : undefined,
+		dbUser: hasUsers ? f.dbUser : undefined,
+		expose: f.expose === 'true'
+	};
+	const ports = listDatabasesPorts();
+	const { rebuild } = applyPatch(row, patch, ports);
+	if (!rebuild) {
+		if (f.name === row.name) return { kind: 'update', ok: true, unchanged: true };
+		return guarded(event, AREA, 'update', row.id, () => {
+			renameDatabase(row, f.name);
+			return { name: f.name };
+		});
+	}
+	if (runningJob(updateJobKind(row.id))) return invalid('update', m.db_error_update_running());
+	return startAudited(
+		event,
+		AREA,
+		'update',
+		row.id,
+		() => updateDatabase(row, patch),
+		m.db_error_update_running(),
+		{
+			name: f.name,
+			dbName: patch.dbName ?? null,
+			dbUser: patch.dbUser ?? null,
+			expose: patch.expose
+		}
+	);
+}
+
+function listDatabasesPorts(): number[] {
+	return listDatabases()
+		.map((r) => r.port)
+		.filter((p): p is number => p !== null);
 }

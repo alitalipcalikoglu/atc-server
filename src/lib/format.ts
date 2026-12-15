@@ -27,6 +27,13 @@ export function formatDateTime(iso: string): string {
 	return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
 }
 
+/** Like formatDateTime with seconds, for timestamps that change within a minute (last check). */
+export function formatDateTimeSeconds(iso: string): string {
+	const d = new Date(iso);
+	const pad = (n: number) => String(n).padStart(2, '0');
+	return `${formatDateTime(iso).slice(0, -4)}:${pad(d.getUTCSeconds())} UTC`;
+}
+
 /** Transfer rate from bytes per second, e.g. "1.5 MB/s". */
 export function formatRate(bytesPerSec: number): string {
 	return `${formatBytes(bytesPerSec)}/s`;

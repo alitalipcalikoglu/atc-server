@@ -3,12 +3,14 @@
 	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
+	import UploadIcon from '@lucide/svelte/icons/upload';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import HistoryIcon from '@lucide/svelte/icons/history';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
@@ -16,7 +18,8 @@
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { actionUrl } from '#lib/action-url.js';
-	import { canRestore, dumpTone, type DatabaseSummary } from '#lib/databases.js';
+	import { canRestore, dumpTone, UPLOAD_EXTENSIONS, type DatabaseSummary } from '#lib/databases.js';
+	import DumpUploadDialog from './DumpUploadDialog.svelte';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 
@@ -34,6 +37,7 @@
 	let active = $state<Active>(null);
 	let jobId = $state<string | null>(null);
 	let jobTitle = $state<string>(m.db_job_dump());
+	let uploadOpen = $state(false);
 
 	const act = (name: string): string => actionUrl(page.url.search, name);
 	const shown = (kind: 'dump' | 'restore' | 'delete') => ({
@@ -57,10 +61,14 @@
 	<Card.Header>
 		<Card.Title><h2>{m.db_dumps_title()}</h2></Card.Title>
 		<Card.Description>{m.db_dumps_desc()}</Card.Description>
+		<Card.Action><RefreshButton /></Card.Action>
 	</Card.Header>
 	<Card.Content class="flex flex-col gap-4">
-		<div>
+		<div class="flex flex-wrap gap-2">
 			<Button class="tap" onclick={() => (active = { kind: 'dump' })}>{m.db_dump()}</Button>
+			<Button variant="secondary" class="tap" onclick={() => (uploadOpen = true)}>
+				<UploadIcon />{m.db_upload()}
+			</Button>
 		</div>
 		{#if !restorable}
 			<p class="text-sm text-muted-foreground">{m.db_restore_unsupported()}</p>
@@ -211,3 +219,8 @@
 {/if}
 
 <JobDialog bind:jobId title={jobTitle} />
+<DumpUploadDialog
+	bind:open={uploadOpen}
+	databaseId={database.id}
+	extensions={UPLOAD_EXTENSIONS[database.engine]}
+/>

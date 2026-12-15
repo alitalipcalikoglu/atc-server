@@ -14,7 +14,7 @@ import { slugify } from '#lib/server/sites.js';
 import type { AgentLike } from '#lib/server/deploy.js';
 import { fakeAddManaged, fakeRemoveManaged } from '#lib/server/docker.js';
 import { IMAGE_REF } from '#lib/docker.js';
-import { ENGINES } from '#lib/databases.js';
+import { ENGINES, UPLOAD_EXTENSIONS } from '#lib/databases.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
 
 export type DatabaseRow = typeof database.$inferSelect;
@@ -30,6 +30,7 @@ export const DUMPS_DIR = () => `${config.DATA_DIR}/dumps`;
 export const dumpJobKind = (id: string) => `db.dump:${id}`;
 export const restoreJobKind = (id: string) => `db.restore:${id}`;
 export const provisionJobKind = (id: string) => `db.provision:${id}`;
+export const updateJobKind = (id: string) => `db.update:${id}`;
 
 const ident = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/, 'identifier');
 export const databaseInput = z.object({
@@ -93,7 +94,14 @@ export function containerSpec(
 					POSTGRES_INITDB_ARGS: '--data-checksums'
 				},
 				healthcheck: {
-					test: ['pg_isready', '-U', row.dbUser ?? 'postgres'],
+					// without -d pg_isready connects to a database named after the user, which logs a FATAL every 10 s
+					test: [
+						'pg_isready',
+						'-U',
+						row.dbUser ?? 'postgres',
+						'-d',
+						row.dbName ?? row.dbUser ?? 'postgres'
+					],
 					intervalSec: 10,
 					retries: 5
 				}
@@ -285,6 +293,54 @@ export function deleteDatabaseRow(id: string, db: Db = getDb()): void {
 	db.delete(database).where(eq(database.id, id)).run();
 }
 
+/** The extension of a file name, matched against UPLOAD_EXTENSIONS (longest first). */
+export function uploadExtension(engine: Engine, fileName: string): string | null {
+	const lower = fileName.toLowerCase();
+	return (
+		[...UPLOAD_EXTENSIONS[engine]]
+			.sort((a, b) => b.length - a.length)
+			.find((ext) => lower.endsWith(`.${ext}`)) ?? null
+	);
+}
+/** Target path of an uploaded dump: the dumps dir, a timestamp and the upload's own base name. */
+export function uploadedDumpPath(
+	row: Pick<DatabaseRow, 'id'>,
+	fileName: string,
+	now = new Date()
+): string {
+	const base = fileName
+		.replace(/^.*[\\/]/, '')
+		.replace(/[^A-Za-z0-9._-]+/g, '_')
+		.slice(0, 120);
+	const stamp = now
+		.toISOString()
+		.replace(/[-:]/g, '')
+		.replace(/\.\d+Z$/, 'Z');
+	return `${DUMPS_DIR()}/${row.id}/${stamp}-upload-${base}`;
+}
+/** Records a dump file that was uploaded (already on disk) as a finished dump. */
+export function registerUploadedDump(
+	row: Pick<DatabaseRow, 'id'>,
+	path: string,
+	size: number,
+	db: Db = getDb(),
+	now = new Date()
+): number {
+	const [inserted] = db
+		.insert(dbDump)
+		.values({
+			databaseId: row.id,
+			path,
+			size,
+			status: 'ok',
+			createdAt: now.toISOString(),
+			finishedAt: now.toISOString()
+		})
+		.returning({ id: dbDump.id })
+		.all();
+	return inserted.id;
+}
+
 export function listDumps(databaseId: string, limit = 20, db: Db = getDb()): DumpRow[] {
 	return db
 		.select()
@@ -340,6 +396,7 @@ export function provisionDatabase(row: DatabaseRow, deps: { agent?: AgentLike } 
 					name: row.containerName,
 					image: row.image,
 					env: spec.env,
+					restartPolicy: 'unless-stopped',
 					cmd: spec.cmd,
 					labels: { 'atc.database': row.id, 'atc.engine': row.engine },
 					ports: row.port ? [{ container: engine.port, host: row.port, proto: 'tcp' }] : [],
@@ -356,6 +413,202 @@ export function provisionDatabase(row: DatabaseRow, deps: { agent?: AgentLike } 
 		},
 		{ exclusive: true }
 	);
+}
+
+// ---- settings ----------------------------------------------------------------------------------
+export type DatabasePatch = {
+	name: string;
+	/** Only for engines with users; undefined keeps the current value. */
+	dbName?: string;
+	dbUser?: string;
+	expose: boolean;
+};
+
+/** The row after a patch; `changed` says which parts need a container rebuild or SQL renames. */
+export function applyPatch(
+	row: DatabaseRow,
+	patch: DatabasePatch,
+	usedPorts: number[],
+	now = new Date()
+): { next: DatabaseRow; renames: boolean; rebuild: boolean } {
+	const hasUsers = ENGINES[row.engine].hasUsers;
+	const dbName = hasUsers ? (patch.dbName ?? row.dbName) : row.dbName;
+	const dbUser = hasUsers ? (patch.dbUser ?? row.dbUser) : row.dbUser;
+	const port = patch.expose
+		? (row.port ?? allocateDbPort(usedPorts.filter((p) => p !== row.port)))
+		: null;
+	const renames = dbName !== row.dbName || dbUser !== row.dbUser;
+	const rebuild = renames || port !== row.port;
+	return {
+		next: { ...row, name: patch.name, dbName, dbUser, port, updatedAt: now.toISOString() },
+		renames,
+		rebuild
+	};
+}
+
+/** SQL steps that rename the database and/or the user inside the running container, in order. */
+export function renameCommands(
+	row: Pick<DatabaseRow, 'engine' | 'dbName' | 'dbUser'>,
+	next: Pick<DatabaseRow, 'dbName' | 'dbUser'>,
+	secrets: { password: string; rootPassword: string | null },
+	tempPassword: string
+): { cmd: string[]; env: string[]; label: string }[] {
+	const out: { cmd: string[]; env: string[]; label: string }[] = [];
+	if (row.engine === 'postgres') {
+		const oldUser = row.dbUser ?? 'postgres';
+		const newUser = next.dbUser ?? oldUser;
+		const psql = (user: string, password: string, sql: string) => ({
+			cmd: ['psql', '-v', 'ON_ERROR_STOP=1', '-U', user, '-d', 'postgres', '-c', sql],
+			env: [`PGPASSWORD=${password}`]
+		});
+		if (newUser !== oldUser) {
+			// a role cannot rename itself: a throwaway superuser does it and is dropped afterwards
+			out.push({
+				...psql(
+					oldUser,
+					secrets.password,
+					`CREATE ROLE atc_rename SUPERUSER LOGIN PASSWORD '${tempPassword}'`
+				),
+				label: 'create temporary role'
+			});
+			out.push({
+				...psql('atc_rename', tempPassword, `ALTER ROLE "${oldUser}" RENAME TO "${newUser}"`),
+				label: `rename role ${oldUser} → ${newUser}`
+			});
+			out.push({
+				...psql(newUser, secrets.password, 'DROP ROLE atc_rename'),
+				label: 'drop temporary role'
+			});
+		}
+		const oldDb = row.dbName ?? oldUser;
+		const newDb = next.dbName ?? oldDb;
+		if (newDb !== oldDb) {
+			out.push({
+				...psql(
+					newUser,
+					secrets.password,
+					`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${oldDb}' AND pid <> pg_backend_pid()`
+				),
+				label: `disconnect sessions of ${oldDb}`
+			});
+			out.push({
+				...psql(newUser, secrets.password, `ALTER DATABASE "${oldDb}" RENAME TO "${newDb}"`),
+				label: `rename database ${oldDb} → ${newDb}`
+			});
+		}
+	} else if (row.engine === 'mariadb') {
+		const oldUser = row.dbUser ?? 'app';
+		const newUser = next.dbUser ?? oldUser;
+		if (newUser !== oldUser)
+			out.push({
+				cmd: ['mariadb', '-uroot', '-e', `RENAME USER '${oldUser}'@'%' TO '${newUser}'@'%'`],
+				env: [`MYSQL_PWD=${secrets.rootPassword ?? secrets.password}`],
+				label: `rename user ${oldUser} → ${newUser}`
+			});
+	}
+	return out;
+}
+
+/**
+ * Applies a settings patch as a job: SQL renames inside the running container, then (when the
+ * port or an identifier changed) the container is recreated on the same volume with the new
+ * environment and health check, and the row is updated last.
+ */
+export function updateDatabase(
+	row: DatabaseRow,
+	patch: DatabasePatch,
+	deps: { db?: Db; agent?: AgentLike } = {}
+): Job {
+	const db = deps.db ?? getDb();
+	const a = deps.agent ?? agent;
+	const used = listDatabases(db)
+		.map((r) => r.port)
+		.filter((p): p is number => p !== null);
+	const { next, renames, rebuild } = applyPatch(row, patch, used);
+	return startJob(
+		updateJobKind(row.id),
+		async (emit) => {
+			const secrets = secretsOf(row);
+			if (renames) {
+				const temp = generatePassword();
+				for (const step of renameCommands(row, next, secrets, temp)) {
+					emit(`== ${step.label}`);
+					if (fake()) continue;
+					const r = await a.call(
+						'docker.exec',
+						{ id: row.containerName, cmd: step.cmd, env: step.env, timeoutMs: 120_000 },
+						{
+							timeoutMs: 180_000,
+							onEvent: (e, d) => e === 'log' && emit(String((d as { line: string }).line))
+						}
+					);
+					if (r.exitCode !== 0) throw new Error(`${step.label}: exited with ${r.exitCode}`);
+				}
+			}
+			if (rebuild) {
+				emit(`== recreating ${row.containerName}`);
+				if (fake()) {
+					fakeRemoveManaged(row.containerName, null);
+					fakeAddManaged({
+						name: next.containerName,
+						image: next.image,
+						volume: next.volume,
+						port: next.port,
+						containerPort: ENGINES[next.engine].port,
+						labels: { 'atc.database': next.id, 'atc.engine': next.engine }
+					});
+				} else {
+					await a.call(
+						'docker.container.action',
+						{ id: row.containerName, action: 'remove', timeoutSec: 30 },
+						{ timeoutMs: 120_000 }
+					);
+					const spec = containerSpec(next, secrets);
+					const engine = ENGINES[next.engine];
+					const r = await a.call(
+						'docker.container.create',
+						{
+							name: next.containerName,
+							image: next.image,
+							env: spec.env,
+							restartPolicy: 'unless-stopped',
+							cmd: spec.cmd,
+							labels: { 'atc.database': next.id, 'atc.engine': next.engine },
+							ports: next.port ? [{ container: engine.port, host: next.port, proto: 'tcp' }] : [],
+							volumes: [{ name: next.volume, path: engine.dataPath }],
+							binds: [],
+							nofile: 65536,
+							healthcheck: spec.healthcheck,
+							start: true
+						},
+						{ timeoutMs: 180_000 }
+					);
+					emit(`started ${next.containerName} (${r.id})`);
+				}
+			}
+			db.update(database)
+				.set({
+					name: next.name,
+					dbName: next.dbName,
+					dbUser: next.dbUser,
+					port: next.port,
+					updatedAt: next.updatedAt
+				})
+				.where(eq(database.id, row.id))
+				.run();
+			emit('== done');
+			return { ok: true, port: next.port };
+		},
+		{ exclusive: true }
+	);
+}
+
+/** Only the label changed: no container work, written at once. */
+export function renameDatabase(row: DatabaseRow, name: string, db: Db = getDb()): void {
+	db.update(database)
+		.set({ name, updatedAt: new Date().toISOString() })
+		.where(eq(database.id, row.id))
+		.run();
 }
 
 export async function destroyDatabase(

@@ -85,7 +85,7 @@ ownTest('lists containers with state, ports and the managed label', async ({ own
 	// a managed database container is managed from the Databases page, never deleted here
 	await pg.getByRole('button', { name: /için işlemler$/ }).click();
 	await expect(page.getByRole('menuitem', { name: 'Veritabanlarında yönet' })).toBeVisible();
-	await expect(page.getByRole('menuitem', { name: 'Sil', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('menuitem', { name: 'Sil…', exact: true })).toHaveCount(0);
 	await page.keyboard.press('Escape');
 });
 
@@ -119,8 +119,10 @@ ownTest('shows a container, its overview and its logs with a live stream', async
 	await expect(page.locator('h1')).toHaveText('atc-pg');
 	await expect(page.getByText('unless-stopped')).toBeVisible();
 	await expect(page.getByText('atc-pg-data → /var/lib/postgresql')).toBeVisible();
-	// environment values never reach the page
-	await expect(page.getByText('POSTGRES_PASSWORD')).toHaveCount(0);
+	// environment variables are listed, secret-looking values stay hidden
+	const env = page.getByTestId('env-table');
+	await expect(env).toContainText('POSTGRES_PASSWORD');
+	await expect(env).not.toContainText('***');
 	await expectNoOverflow(page);
 
 	await page.getByRole('tab', { name: 'Günlükler' }).click();
@@ -183,7 +185,7 @@ ownTest('deletes an unused volume and a stopped container with a confirm', async
 	await expect(row(page, 'volume-row', 'e2e-unused')).toHaveCount(0);
 
 	await page.goto('/docker');
-	await rowMenu(row(page, 'container-row', 'e2e-trash'), 'Sil');
+	await rowMenu(row(page, 'container-row', 'e2e-trash'), 'Sil…');
 	const remove = page.getByRole('alertdialog');
 	await expect(remove).toContainText('nginx:1.27 imajı ve adlandırılmış birimler korunur');
 	await remove.getByRole('button', { name: 'Kapsayıcıyı sil' }).click();
@@ -202,9 +204,14 @@ ownTest(
 		await expect(page.getByText('1.57')).toBeVisible();
 		await expectNoOverflow(page);
 
-		await page.getByRole('button', { name: 'Temizle…' }).first().click();
+		// the page header carries no prune button; the settings card does
+		await expect(page.getByRole('button', { name: 'Temizle…' })).toHaveCount(1);
+		await page.getByRole('button', { name: 'Temizle…' }).click();
 		const confirm = page.getByRole('alertdialog');
 		await expect(confirm).toContainText('Etiketsiz 1 imaj silinir');
+		await confirm.getByRole('combobox').click();
+		await page.getByRole('option', { name: 'Tümü' }).click();
+		await expect(confirm).toContainText('Durmuş 1 kapsayıcı, etiketsiz 1 imaj');
 		await confirm.getByRole('combobox').click();
 		await page.getByRole('option', { name: 'Durmuş kapsayıcılar' }).click();
 		await expect(confirm).toContainText('panelin yönettiği veritabanı kapsayıcısı');
@@ -226,4 +233,203 @@ ownTest('every docker tab fits the screen without sideways scrolling', async ({ 
 	await page.goto('/docker/c0ffee000001?tab=logs');
 	await expect(page.locator('h1')).toHaveCount(1);
 	await expectNoOverflow(page);
+});
+
+ownTest('creates a container from an image with ports, env and a volume', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake engine state');
+	const { page } = own;
+	await page.goto('/docker');
+	await page.getByRole('button', { name: 'Kapsayıcı oluştur…' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Kapsayıcı adı').fill('bad name');
+	await dialog.getByLabel('İmaj').fill('portainer/portainer-ce:latest');
+	await dialog.getByLabel('Portlar').fill('9000:9000\nnot-a-port');
+	await dialog.getByRole('button', { name: 'Oluştur', exact: true }).click();
+	await expect(dialog.getByText('Geçerli bir kapsayıcı adı girin.')).toBeVisible();
+	await expect(dialog.getByText('Her satır sunucu:kapsayıcı biçiminde olmalı')).toBeVisible();
+	await dialog.getByLabel('Kapsayıcı adı').fill('portainer');
+	await dialog.getByLabel('Portlar').fill('9000:9000');
+	await dialog.getByLabel('Ortam değişkenleri').fill('TZ=Europe/Istanbul');
+	await dialog.getByLabel('Birimler').fill('portainer_data:/data');
+	await dialog.getByRole('button', { name: 'Oluştur', exact: true }).click();
+	const job = page.getByTestId('job-dialog');
+	await expect(job).toContainText('Creating portainer');
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	const created = row(page, 'container-row', 'portainer');
+	await expect(created).toBeVisible();
+	await expect(created).toContainText('9000');
+	expect(auditActions()).toEqual(expect.arrayContaining(['docker.container.create']));
+	// a container the panel created on request is a plain container: it can be edited and removed
+	await created.getByRole('button', { name: /için işlemler$/ }).click();
+	await expect(page.getByRole('menuitem', { name: 'Sil…', exact: true })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Düzenle…', exact: true })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Veritabanlarında yönet' })).toHaveCount(0);
+	await page.keyboard.press('Escape');
+});
+
+ownTest('edits a container from its page and recreates it as a job', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake engine state');
+	const { page } = own;
+	await page.goto('/docker');
+	await rowMenu(row(page, 'container-row', 'e2e-web'), 'Düzenle…');
+	await expect(page).toHaveURL(/\/docker\/c0ffee000003\?edit=1/);
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByLabel('İmaj adı')).toHaveValue('nginx:1.27');
+	await expect(dialog.getByLabel('Portlar')).toHaveValue('8080:80');
+	await dialog.getByLabel('Portlar').fill('8081:80');
+	await dialog.getByRole('combobox', { name: 'Yeniden başlatma kuralı' }).click();
+	await page.getByRole('option', { name: 'Her zaman yeniden başlat' }).click();
+	await dialog.getByRole('button', { name: 'Yeniden oluştur' }).click();
+	// the container gets a new id, so the list page follows the job
+	await expect(page).toHaveURL(/\/docker(\?|$)/);
+	const job = page.getByTestId('job-dialog');
+	await expect(job).toContainText('Removing e2e-web');
+	await expect(job).toContainText('Creating e2e-web');
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	// the environment card lists the variables; secret-looking values stay hidden until revealed
+	await page.goto('/docker/atc-pg');
+	const env = page.getByTestId('env-table');
+	await expect(env).toContainText('POSTGRES_PASSWORD');
+	await expect(env).toContainText('••••');
+	await expect(env).not.toContainText('***');
+	await page.getByRole('switch', { name: 'Gizli değerleri göster' }).click();
+	await expect(env).toContainText('***');
+	await page.goto('/docker');
+	await expect(row(page, 'container-row', 'e2e-web')).toContainText('8081');
+	expect(auditActions()).toEqual(expect.arrayContaining(['docker.container.edit']));
+});
+
+ownTest('creates a volume and a network and removes the network again', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake engine state');
+	const { page } = own;
+	await page.goto('/docker?tab=volumes');
+	await page.getByRole('button', { name: 'Birim oluştur…' }).click();
+	let dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Birim adı').fill('atc-pg-data');
+	await dialog.getByRole('button', { name: 'Oluştur', exact: true }).click();
+	await expect(dialog.getByText('Bu adda bir birim zaten var.')).toBeVisible();
+	await dialog.getByLabel('Birim adı').fill('e2e-fresh');
+	await dialog.getByRole('button', { name: 'Oluştur', exact: true }).click();
+	await expect(page.getByText('e2e-fresh birimi oluşturuldu.')).toBeVisible();
+	await expect(row(page, 'volume-row', 'e2e-fresh')).toContainText('Kullanılmıyor');
+
+	await page.getByRole('tab', { name: 'Ağlar' }).click();
+	await expect(page).toHaveURL(/tab=networks/);
+	await expect(row(page, 'network-row', 'bridge')).toContainText('Yerleşik');
+	await expect(row(page, 'network-row', 'bridge').getByRole('button')).toBeDisabled();
+	await expect(row(page, 'network-row', 'atc').getByRole('button')).toBeDisabled();
+	await page.getByRole('button', { name: 'Ağ oluştur…' }).click();
+	dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Ağ adı').fill('e2e-net');
+	await dialog.getByLabel('İç ağ').check();
+	await dialog.getByRole('button', { name: 'Oluştur', exact: true }).click();
+	await expect(page.getByText('e2e-net ağı oluşturuldu.')).toBeVisible();
+	const net = row(page, 'network-row', 'e2e-net');
+	await expect(net).toContainText('İç ağ');
+	await net.getByRole('button', { name: 'e2e-net ağını sil' }).click();
+	const confirm = page.getByRole('alertdialog');
+	await expect(confirm).toContainText('hiçbir kapsayıcı bağlı değil');
+	await confirm.getByRole('button', { name: 'Ağı sil', exact: true }).click();
+	await expect(row(page, 'network-row', 'e2e-net')).toHaveCount(0);
+	expect(auditActions()).toEqual(
+		expect.arrayContaining([
+			'docker.volume.create',
+			'docker.network.create',
+			'docker.network.remove'
+		])
+	);
+});
+
+ownTest('creates, edits, stops and deletes a compose stack through jobs', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake engine state');
+	const { page } = own;
+	await page.goto('/docker?tab=stacks');
+	await expect(page.getByText('Yığın yok')).toBeVisible();
+	await page.getByRole('button', { name: 'Yığın oluştur…' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Yığın adı').fill('E2E Stack');
+	await dialog.getByLabel('Compose dosyası').fill('version: "3"\n');
+	await dialog.getByRole('button', { name: 'Oluştur ve başlat' }).click();
+	await expect(dialog.getByText('Geçerli bir yığın adı girin.')).toBeVisible();
+	await dialog.getByLabel('Yığın adı').fill('e2e-stack');
+	await dialog.getByRole('button', { name: 'Oluştur ve başlat' }).click();
+	await expect(dialog.getByText(/Compose dosyası kabul edilmedi/)).toBeVisible();
+	await dialog
+		.getByLabel('Compose dosyası')
+		.fill('services:\n  web:\n    image: nginx\n    privileged: true\n');
+	await dialog.getByRole('button', { name: 'Oluştur ve başlat' }).click();
+	await expect(dialog.getByText(/privileged/)).toBeVisible();
+	await dialog
+		.getByLabel('Compose dosyası')
+		.fill('services:\n  web:\n    image: nginx\n  db:\n    image: postgres\n');
+	await dialog.getByRole('button', { name: 'Oluştur ve başlat' }).click();
+	const job = page.getByTestId('job-dialog');
+	await expect(job).toContainText('docker compose -p e2e-stack up');
+	await expect(job).toContainText('e2e-stack-db-1 Started');
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	const stackRow = row(page, 'stack-row', 'e2e-stack');
+	await expect(stackRow).toContainText('2/2 çalışıyor');
+	await expect(stackRow).toContainText('web, db');
+	// the containers tab shows them under the stack
+	await page.getByRole('tab', { name: 'Kapsayıcılar' }).click();
+	await expect(row(page, 'container-row', 'e2e-stack-web-1')).toContainText('Yığın: e2e-stack');
+	// editing adds a service
+	await page.getByRole('tab', { name: 'Yığınlar' }).click();
+	await rowMenu(row(page, 'stack-row', 'e2e-stack'), 'Düzenle…');
+	const edit = page.getByRole('dialog');
+	await expect(edit.getByLabel('Compose dosyası')).toHaveValue(/image: postgres/);
+	await edit
+		.getByLabel('Compose dosyası')
+		.fill(
+			'services:\n  web:\n    image: nginx\n  db:\n    image: postgres\n  cache:\n    image: redis\n'
+		);
+	await edit.getByRole('button', { name: 'Kaydet ve uygula' }).click();
+	await expect(job).toContainText('e2e-stack-cache-1 Started');
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	await expect(row(page, 'stack-row', 'e2e-stack')).toContainText('3/3 çalışıyor');
+	// stopping names the count and keeps the stack
+	await rowMenu(row(page, 'stack-row', 'e2e-stack'), 'Durdur…');
+	const down = page.getByRole('alertdialog');
+	await expect(down).toContainText('3 kapsayıcı durdurulup silinir');
+	await down.getByRole('button', { name: 'Durdur', exact: true }).click();
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	await expect(row(page, 'stack-row', 'e2e-stack')).toContainText('Durduruldu');
+	// deleting removes the row
+	await rowMenu(row(page, 'stack-row', 'e2e-stack'), 'Sil…');
+	const del = page.getByRole('alertdialog');
+	await expect(del).toContainText('0 kapsayıcı');
+	await del.getByLabel('Birimleri de sil').check();
+	await del.getByRole('button', { name: 'Yığını sil', exact: true }).click();
+	await expect(job).toContainText('Removed e2e-stack');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	await expect(row(page, 'stack-row', 'e2e-stack')).toHaveCount(0);
+	expect(auditActions()).toEqual(
+		expect.arrayContaining([
+			'docker.stack.create',
+			'docker.stack.update',
+			'docker.stack.down',
+			'docker.stack.delete'
+		])
+	);
+});
+
+ownTest('opens a shell inside a running container from the console tab', async ({ own }) => {
+	const { page } = own;
+	await page.goto('/docker');
+	await row(page, 'container-row', 'atc-pg').getByRole('link', { name: 'atc-pg' }).click();
+	await page.getByRole('tab', { name: 'Konsol' }).click();
+	await expect(page).toHaveURL(/tab=console/);
+	const term = page.getByTestId('container-console');
+	await expect(term).toContainText('fake shell');
+	await expect(term).toContainText('in ');
+	await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
+	await term.click();
+	await page.keyboard.type('echo icerden');
+	await page.keyboard.press('Enter');
+	await expect(term.locator('.xterm-rows')).toContainText(/icerden[\s\S]*icerden/);
 });

@@ -129,3 +129,35 @@ ownTest(
 		await page.getByRole('button', { name: 'Kapat', exact: true }).click();
 	}
 );
+
+ownTest('opens a new shell as the selected user and lists it', async ({ own }) => {
+	const { page } = own;
+	await page.goto('/terminal');
+	const term = page.getByTestId('terminal');
+	await expect(term).toContainText('fake$');
+	await page.getByRole('combobox', { name: 'Kullanıcı' }).click();
+	await page.getByRole('option', { name: 'deploy' }).click();
+	await page.getByRole('button', { name: 'Yeni oturum' }).click();
+	await expect(term.locator('.xterm-rows')).toContainText('as deploy');
+	await expect(page.locator('tr[data-session-id][data-current="true"]')).toContainText('deploy', {
+		timeout: 15_000
+	});
+});
+
+ownTest('a shell that exits leaves the session list', async ({ own }) => {
+	const { page } = own;
+	await page.goto('/terminal');
+	const term = page.getByTestId('terminal');
+	await expect(term).toContainText('fake$');
+	const banner = (await term.locator('.xterm-rows').textContent()) ?? '';
+	const id = /fake shell (fake-\d+)/.exec(banner)?.[1];
+	expect(id).toBeTruthy();
+	await expect(page.locator(`tr[data-session-id="${id}"]`)).toContainText('Bu sekmede', {
+		timeout: 15_000
+	});
+	await term.click();
+	await page.keyboard.type('exit');
+	await page.keyboard.press('Enter');
+	await expect(page.getByText(/Kabuk çıktı/)).toBeVisible();
+	await expect(page.locator(`tr[data-session-id="${id}"]`)).toHaveCount(0);
+});

@@ -5,18 +5,33 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
+	import TextareaField from '#lib/components/app/TextareaField.svelte';
 	import { actionUrl } from '#lib/action-url.js';
-	import { PRUNE_KINDS, type ActiveDocker, type PruneImpact, type PruneKind } from '#lib/docker.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import SelectField from '#lib/components/app/SelectField.svelte';
+	import {
+		PRUNE_KINDS,
+		RESTART_POLICIES,
+		type ActiveDocker,
+		type PruneImpact,
+		type PruneKind,
+		type RestartPolicy,
+		type StackVerb
+	} from '#lib/docker.js';
+	import { restartLabels } from '#lib/docker-labels.js';
 	import { formatBytes } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	let {
 		active = $bindable(null),
 		impact = null,
+		networks = ['atc'],
 		onjob
 	}: {
 		active: ActiveDocker;
 		impact?: PruneImpact | null;
+		/** Network names for the create/edit dialogs. */
+		networks?: readonly string[];
 		onjob: (jobId: string, title: string) => void;
 	} = $props();
 
@@ -35,19 +50,52 @@
 		start: shown('start'),
 		remove: shown('remove'),
 		pull: shown('pull'),
+		create: shown('create'),
+		edit: shown('edit'),
 		removeImage: shown('removeImage'),
 		removeVolume: shown('removeVolume'),
+		createVolume: shown('createVolume'),
+		createNetwork: shown('createNetwork'),
+		removeNetwork: shown('removeNetwork'),
+		createStack: shown('createStack'),
+		editStack: shown('editStack'),
+		stackVerb: shown('stackVerb'),
+		deleteStack: shown('deleteStack'),
 		prune: shown('prune'),
 		install: shown('install')
 	};
 	const act = (name: string): string => actionUrl(page.url.search, name);
 
 	let image = $state('');
+	let newName = $state('');
+	let newImage = $state('');
+	let newPorts = $state('');
+	let newEnv = $state('');
+	let newVolumes = $state('');
+	let newRestart = $state<RestartPolicy>('unless-stopped');
+	let newNetwork = $state('atc');
+	let newStackName = $state('');
+	let newCompose = $state('');
 	let what = $state<PruneKind>('images');
+	const restartOptions = RESTART_POLICIES.map((p) => ({ value: p, label: restartLabels[p]() }));
+	const networkOptions = $derived(networks.map((n) => ({ value: n, label: n })));
+	const verbTitles: Record<StackVerb, (o: { name: string }) => string> = {
+		up: m.docker_stack_up_title,
+		down: m.docker_stack_down_title,
+		pull: m.docker_stack_pull_title,
+		restart: m.docker_stack_restart_title
+	};
+	const verbSubmits: Record<StackVerb, () => string> = {
+		up: m.docker_stack_up_submit,
+		down: m.docker_stack_down_submit,
+		pull: m.docker_stack_pull_submit,
+		restart: m.docker_stack_restart_submit
+	};
 	const pruneLabels: Record<PruneKind, () => string> = {
 		images: m.docker_prune_images,
 		containers: m.docker_prune_containers,
-		volumes: m.docker_prune_volumes
+		volumes: m.docker_prune_volumes,
+		all: m.docker_prune_all
 	};
 	// the impact text names what disappears right now
 	const pruneImpact = $derived(
@@ -61,14 +109,103 @@
 						count: impact?.containers.count ?? 0,
 						managed: impact?.containers.managed ?? 0
 					})
-				: m.docker_prune_volumes_impact({ count: impact?.volumes.count ?? 0 })
+				: what === 'volumes'
+					? m.docker_prune_volumes_impact({ count: impact?.volumes.count ?? 0 })
+					: m.docker_prune_all_impact({
+							containers: impact?.containers.count ?? 0,
+							images: impact?.images.count ?? 0,
+							bytes: formatBytes(impact?.images.bytes ?? 0),
+							volumes: impact?.volumes.count ?? 0
+						})
 	);
 
 	$effect(() => {
 		if (active?.kind === 'pull') image = '';
+		if (active?.kind === 'create') {
+			newName = '';
+			newImage = '';
+			newPorts = '';
+			newEnv = '';
+			newVolumes = '';
+			newRestart = 'unless-stopped';
+			newNetwork = networks.includes('atc') ? 'atc' : (networks[0] ?? 'atc');
+		}
+		if (active?.kind === 'edit') {
+			newImage = active.form.image;
+			newPorts = active.form.ports;
+			newEnv = active.form.env;
+			newVolumes = active.form.volumes;
+			newRestart = active.form.restartPolicy;
+			newNetwork = active.form.network;
+		}
+		if (active?.kind === 'createVolume' || active?.kind === 'createNetwork') newName = '';
+		if (active?.kind === 'createStack') {
+			newStackName = '';
+			newCompose = '';
+		}
+		if (active?.kind === 'editStack') newCompose = active.stack.compose;
 		if (active?.kind === 'prune') what = 'images';
 	});
 </script>
+
+{#snippet containerFields(errors: Record<string, string>)}
+	<TextField
+		id="docker-create-image"
+		name="image"
+		label={m.docker_field_image()}
+		help={m.docker_field_image_help()}
+		error={errors.image}
+		bind:value={newImage}
+		required
+	/>
+	<TextareaField
+		id="docker-create-ports"
+		name="ports"
+		rows={2}
+		label={m.docker_field_ports()}
+		help={m.docker_field_ports_help()}
+		error={errors.ports}
+		mono
+		bind:value={newPorts}
+	/>
+	<TextareaField
+		id="docker-create-env"
+		name="env"
+		rows={3}
+		label={m.docker_field_env()}
+		help={m.docker_field_env_help()}
+		error={errors.env}
+		mono
+		bind:value={newEnv}
+	/>
+	<TextareaField
+		id="docker-create-volumes"
+		name="volumes"
+		rows={2}
+		label={m.docker_field_volumes()}
+		help={m.docker_field_volumes_help()}
+		error={errors.volumes}
+		mono
+		bind:value={newVolumes}
+	/>
+	<SelectField
+		id="docker-create-restart"
+		name="restartPolicy"
+		label={m.docker_field_restart()}
+		help={m.docker_field_restart_help()}
+		options={restartOptions}
+		bind:value={newRestart}
+	/>
+	<SelectField
+		id="docker-create-network"
+		name="network"
+		label={m.docker_field_network()}
+		help={m.docker_field_network_help()}
+		error={errors.network}
+		options={networkOptions}
+		bind:value={newNetwork}
+	/>
+{/snippet}
 
 {#if active?.kind === 'install'}
 	<FormDialog
@@ -79,6 +216,205 @@
 		submitLabel={m.docker_install_submit()}
 		onsuccess={(data: Record<string, unknown>) => onjob(String(data.jobId), m.docker_job_install())}
 	/>
+{:else if active?.kind === 'create'}
+	<FormDialog
+		bind:open={dialogs.create.open}
+		title={m.docker_create_title()}
+		description={m.docker_create_desc()}
+		action={act('create')}
+		submitLabel={m.docker_create_submit()}
+		onsuccess={(data: Record<string, unknown>) =>
+			onjob(String(data.jobId), m.docker_job_create({ name: String(data.name) }))}
+	>
+		{#snippet children(errors: Record<string, string>)}
+			<TextField
+				id="docker-create-name"
+				name="name"
+				label={m.docker_field_name()}
+				help={m.docker_field_name_help()}
+				error={errors.name}
+				bind:value={newName}
+				required
+			/>
+			{@render containerFields(errors)}
+		{/snippet}
+	</FormDialog>
+{:else if active?.kind === 'edit'}
+	{@const c = active.container}
+	<FormDialog
+		bind:open={dialogs.edit.open}
+		title={m.docker_edit_title({ name: c.name })}
+		description={m.docker_edit_desc()}
+		action={act('edit')}
+		fields={{ id: c.id }}
+		submitLabel={m.docker_edit_submit()}
+		onsuccess={(data: Record<string, unknown>) =>
+			onjob(String(data.jobId), m.docker_job_edit({ name: c.name }))}
+	>
+		{#snippet children(errors: Record<string, string>)}
+			{@render containerFields(errors)}
+		{/snippet}
+	</FormDialog>
+{:else if active?.kind === 'createVolume'}
+	<FormDialog
+		bind:open={dialogs.createVolume.open}
+		title={m.docker_volume_create_title()}
+		description={m.docker_volume_create_desc()}
+		action={act('createVolume')}
+		submitLabel={m.docker_volume_create_submit()}
+		onsuccess={(data: Record<string, unknown>) =>
+			toast.success(m.docker_volume_create_done({ name: String(data.name) }))}
+	>
+		{#snippet children(errors: Record<string, string>)}
+			<TextField
+				id="docker-volume-name"
+				name="name"
+				label={m.docker_field_volume_name()}
+				help={m.docker_field_name_help()}
+				error={errors.name}
+				bind:value={newName}
+				required
+				autofocus
+			/>
+		{/snippet}
+	</FormDialog>
+{:else if active?.kind === 'createNetwork'}
+	<FormDialog
+		bind:open={dialogs.createNetwork.open}
+		title={m.docker_network_create_title()}
+		description={m.docker_network_create_desc()}
+		action={act('createNetwork')}
+		submitLabel={m.docker_network_create_submit()}
+		onsuccess={(data: Record<string, unknown>) =>
+			toast.success(m.docker_network_create_done({ name: String(data.name) }))}
+	>
+		{#snippet children(errors: Record<string, string>)}
+			<TextField
+				id="docker-network-name"
+				name="name"
+				label={m.docker_field_network_name()}
+				help={m.docker_field_name_help()}
+				error={errors.name}
+				bind:value={newName}
+				required
+				autofocus
+			/>
+			<div class="flex items-start gap-3">
+				<Checkbox id="docker-network-internal" name="internal" value="1" class="mt-0.5" />
+				<div class="min-w-0">
+					<Label for="docker-network-internal">{m.docker_field_network_internal()}</Label>
+					<p class="text-sm text-muted-foreground">{m.docker_field_network_internal_help()}</p>
+				</div>
+			</div>
+		{/snippet}
+	</FormDialog>
+{:else if active?.kind === 'removeNetwork'}
+	{@const n = active.network}
+	<FormDialog
+		bind:open={dialogs.removeNetwork.open}
+		danger
+		title={m.docker_network_remove_title({ name: n.name })}
+		description={m.docker_network_remove_desc({ subnet: n.subnet ?? m.docker_value_none() })}
+		action={act('removeNetwork')}
+		fields={{ name: n.name }}
+		submitLabel={m.docker_network_remove_submit()}
+		onsuccess={() => toast.success(m.docker_network_remove_done({ name: n.name }))}
+	/>
+{:else if active?.kind === 'createStack'}
+	<FormDialog
+		bind:open={dialogs.createStack.open}
+		title={m.docker_stack_create_title()}
+		description={m.docker_stack_create_desc()}
+		action={act('createStack')}
+		submitLabel={m.docker_stack_create_submit()}
+		onsuccess={(data: Record<string, unknown>) =>
+			onjob(String(data.jobId), m.docker_job_stack({ name: String(data.name) }))}
+	>
+		{#snippet children(errors: Record<string, string>)}
+			<TextField
+				id="docker-stack-name"
+				name="name"
+				label={m.docker_field_stack_name()}
+				help={m.docker_field_stack_name_help()}
+				error={errors.name}
+				bind:value={newStackName}
+				required
+				autofocus
+			/>
+			<TextareaField
+				id="docker-stack-compose"
+				name="compose"
+				rows={14}
+				label={m.docker_field_compose()}
+				help={m.docker_field_compose_help()}
+				error={errors.compose}
+				mono
+				bind:value={newCompose}
+			/>
+		{/snippet}
+	</FormDialog>
+{:else if active?.kind === 'editStack'}
+	{@const st = active.stack}
+	<FormDialog
+		bind:open={dialogs.editStack.open}
+		title={m.docker_stack_edit_title({ name: st.name })}
+		description={m.docker_stack_edit_desc()}
+		action={act('updateStack')}
+		fields={{ name: st.name }}
+		submitLabel={m.docker_stack_edit_submit()}
+		onsuccess={(data: Record<string, unknown>) =>
+			onjob(String(data.jobId), m.docker_job_stack({ name: st.name }))}
+	>
+		{#snippet children(errors: Record<string, string>)}
+			<TextareaField
+				id="docker-stack-compose-edit"
+				name="compose"
+				rows={16}
+				label={m.docker_field_compose()}
+				help={m.docker_field_compose_help()}
+				error={errors.compose}
+				mono
+				bind:value={newCompose}
+			/>
+		{/snippet}
+	</FormDialog>
+{:else if active?.kind === 'stackVerb'}
+	{@const st = active.stack}
+	{@const verb = active.verb}
+	<FormDialog
+		bind:open={dialogs.stackVerb.open}
+		danger={verb === 'down'}
+		title={verbTitles[verb]({ name: st.name })}
+		description={verb === 'down'
+			? m.docker_stack_down_desc({ count: st.containers.length })
+			: m.docker_stack_verb_desc({ services: st.services.join(', ') })}
+		action={act('stackVerb')}
+		fields={{ name: st.name, verb }}
+		submitLabel={verbSubmits[verb]()}
+		onsuccess={(data: Record<string, unknown>) =>
+			onjob(String(data.jobId), m.docker_job_stack({ name: st.name }))}
+	/>
+{:else if active?.kind === 'deleteStack'}
+	{@const st = active.stack}
+	<FormDialog
+		bind:open={dialogs.deleteStack.open}
+		danger
+		title={m.docker_stack_delete_title({ name: st.name })}
+		description={m.docker_stack_delete_desc({ count: st.containers.length })}
+		action={act('deleteStack')}
+		fields={{ name: st.name }}
+		submitLabel={m.docker_stack_delete_submit()}
+		onsuccess={(data: Record<string, unknown>) =>
+			onjob(String(data.jobId), m.docker_job_stack({ name: st.name }))}
+	>
+		<div class="flex items-start gap-3">
+			<Checkbox id="docker-stack-volumes" name="removeVolumes" value="1" class="mt-0.5" />
+			<div class="min-w-0">
+				<Label for="docker-stack-volumes">{m.docker_stack_delete_volumes()}</Label>
+				<p class="text-sm text-muted-foreground">{m.docker_stack_delete_volumes_help()}</p>
+			</div>
+		</div>
+	</FormDialog>
 {:else if active?.kind === 'pull'}
 	<FormDialog
 		bind:open={dialogs.pull.open}

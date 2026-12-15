@@ -14,6 +14,7 @@ const PROMPT = 'fake$ ';
 
 type Session = {
 	id: string;
+	user: string;
 	startedAt: string;
 	cwd: string;
 	scrollback: string;
@@ -106,17 +107,23 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 			return ok({ pong: true, version: 'fake', uptimeMs: 1 });
 		case 'terminal.open': {
 			const id = `fake-${++counter}`;
+			const container = str(p.container);
+			const user = container ? `docker:${container}` : str(p.user) || 'root';
 			const s: Session = {
 				id,
+				user,
 				startedAt: new Date().toISOString(),
-				cwd: str(p.cwd) || '/root',
+				cwd: container ? '/' : str(p.cwd) || (user === 'root' ? '/root' : `/home/${user}`),
 				scrollback: '',
 				line: '',
 				emit: null,
 				exit: null
 			};
 			sessions.set(id, s);
-			output(s, `fake shell ${id} (${str(p.cols)}x${str(p.rows)})\r\n${PROMPT}`);
+			output(
+				s,
+				`fake shell ${id} (${str(p.cols)}x${str(p.rows)}) ${container ? `in ${container}` : `as ${user}`}\r\n${PROMPT}`
+			);
 			return ok({ id });
 		}
 		case 'terminal.attach': {
@@ -154,7 +161,8 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 					id: s.id,
 					startedAt: s.startedAt,
 					attached: s.emit !== null,
-					cwd: s.cwd
+					cwd: s.cwd,
+					user: s.user
 				}))
 			});
 		case 'caddy.status':

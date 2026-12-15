@@ -5,18 +5,35 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import { guarded, invalid, startAudited, type Outcome } from '#lib/server/action-kit.js';
 import {
 	containerAction,
+	createContainer,
+	createNetwork,
+	createVolume,
 	dockerStatus,
 	installDocker,
 	listContainers,
 	listImages,
+	listNetworks,
 	listVolumes,
 	prune,
 	pullImage,
+	recreateContainer,
 	removeImage,
-	removeVolume
+	removeNetwork,
+	removeVolume,
+	type ContainerCreateInput
 } from '#lib/server/docker.js';
 import { parseForm } from '#lib/server/forms.js';
-import { imageInUse, IMAGE_REF, PRUNE_KINDS } from '#lib/docker.js';
+import {
+	imageInUse,
+	IMAGE_REF,
+	parseEnvLine,
+	parsePortLine,
+	parseVolumeLine,
+	PRUNE_KINDS,
+	RESTART_POLICIES,
+	textareaLines
+} from '#lib/docker.js';
+import { dockerName } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';
 
 const AREA = 'docker';
@@ -61,7 +78,7 @@ export async function containerActionAction(event: RequestEvent): Promise<Outcom
 	);
 	if (!row) return invalid(action, m.docker_error_not_found());
 	// a managed database container is removed with its database, never on its own
-	if (action === 'remove' && row.managed)
+	if (action === 'remove' && row.managed && row.labels['atc.kind'] !== 'container')
 		return invalid(action, m.docker_error_managed({ name: row.name }));
 	return guarded(
 		event,
@@ -136,5 +153,164 @@ export async function pruneAction(event: RequestEvent): Promise<Outcome> {
 	return guarded(event, AREA, 'prune', what, async () => {
 		const r = await prune(what);
 		return { what, reclaimedBytes: r.reclaimedBytes, deleted: r.deleted };
+	});
+}
+
+const containerFields = {
+	image: z.string().trim(),
+	ports: z.string().max(4000).default(''),
+	env: z.string().max(64_000).default(''),
+	volumes: z.string().max(4000).default(''),
+	restartPolicy: z.enum(RESTART_POLICIES).default('unless-stopped'),
+	network: z.string().trim().default('atc')
+};
+const createForm = z.object({ name: z.string().trim(), ...containerFields }).strict();
+const editForm = z.object({ id: containerRef, ...containerFields }).strict();
+type ContainerFields = z.infer<typeof createForm>;
+
+/** The textarea lines of the create/edit dialog parsed into the engine input, or field errors. */
+async function parseContainerFields(
+	f: Omit<ContainerFields, 'name'>
+): Promise<
+	{ input: Omit<ContainerCreateInput, 'name'> } | { fieldErrors: Record<string, string> }
+> {
+	const fieldErrors: Record<string, string> = {};
+	if (!IMAGE_REF.test(f.image)) fieldErrors.image = m.docker_error_image();
+	const ports = textareaLines(f.ports).map(parsePortLine);
+	if (ports.some((p) => p === null)) fieldErrors.ports = m.docker_error_ports();
+	const env = textareaLines(f.env).map(parseEnvLine);
+	if (env.some((e) => e === null)) fieldErrors.env = m.docker_error_env();
+	const volumes = textareaLines(f.volumes).map(parseVolumeLine);
+	if (volumes.some((v) => v === null)) fieldErrors.volumes = m.docker_error_volumes();
+	const networks = await listNetworks().catch(() => []);
+	if (!dockerName.safeParse(f.network).success || !networks.some((n) => n.name === f.network))
+		fieldErrors.network = m.docker_error_network();
+	if (Object.keys(fieldErrors).length > 0) return { fieldErrors };
+	return {
+		input: {
+			image: f.image,
+			env: Object.fromEntries(env as [string, string][]),
+			ports: ports as NonNullable<ReturnType<typeof parsePortLine>>[],
+			volumes: volumes as NonNullable<ReturnType<typeof parseVolumeLine>>[],
+			restartPolicy: f.restartPolicy,
+			network: f.network
+		}
+	};
+}
+
+export async function createContainerAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, createForm);
+	if (!parsed.data) return invalid('create', m.docker_error_invalid());
+	const f = parsed.data;
+	const fields = await parseContainerFields(f);
+	const fieldErrors = 'fieldErrors' in fields ? fields.fieldErrors : {};
+	if (!dockerName.safeParse(f.name).success) fieldErrors.name = m.docker_error_name();
+	if (Object.keys(fieldErrors).length > 0 || !('input' in fields))
+		return invalid('create', m.docker_error_invalid(), fieldErrors);
+	const containers = await listContainers(true).catch(() => []);
+	if (containers.some((c) => c.name === f.name))
+		return invalid('create', m.docker_error_invalid(), { name: m.docker_error_name_taken() });
+	const input = { name: f.name, ...fields.input };
+	return startAudited(
+		event,
+		AREA,
+		'container.create',
+		f.name,
+		() => createContainer(input),
+		m.docker_error_create_running(),
+		{ name: f.name, image: f.image }
+	);
+}
+
+/** Recreates a container under its name with the edited settings, as a job. */
+export async function editContainerAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, editForm);
+	if (!parsed.data) return invalid('edit', m.docker_error_invalid());
+	const f = parsed.data;
+	const row = (await listContainers(true).catch(() => [])).find(
+		(c) => c.id === f.id || c.name === f.id
+	);
+	if (!row) return invalid('edit', m.docker_error_not_found());
+	if (row.managed && row.labels['atc.kind'] !== 'container')
+		return invalid('edit', m.docker_error_managed({ name: row.name }));
+	if (row.composeProject) return invalid('edit', m.docker_error_in_stack({ name: row.name }));
+	const fields = await parseContainerFields(f);
+	if ('fieldErrors' in fields) return invalid('edit', m.docker_error_invalid(), fields.fieldErrors);
+	const input = { name: row.name, ...fields.input };
+	return startAudited(
+		event,
+		AREA,
+		'container.edit',
+		row.name,
+		() => recreateContainer({ id: row.id, name: row.name }, input),
+		m.docker_error_create_running(),
+		{ id: row.id, image: f.image }
+	);
+}
+
+export async function createVolumeAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ name: z.string().trim() }).strict());
+	if (!parsed.data) return invalid('createVolume', m.docker_error_invalid());
+	const { name } = parsed.data;
+	if (!dockerName.safeParse(name).success)
+		return invalid('createVolume', m.docker_error_invalid(), { name: m.docker_error_name() });
+	if ((await listVolumes().catch(() => [])).some((v) => v.name === name))
+		return invalid('createVolume', m.docker_error_invalid(), {
+			name: m.docker_error_volume_taken()
+		});
+	return guarded(event, AREA, 'volume.create', name, async () => {
+		await createVolume(name);
+		return { name };
+	});
+}
+
+export async function createNetworkAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ name: z.string().trim(), internal: z.enum(['1']).optional() }).strict()
+	);
+	if (!parsed.data) return invalid('createNetwork', m.docker_error_invalid());
+	const { name } = parsed.data;
+	if (!dockerName.safeParse(name).success)
+		return invalid('createNetwork', m.docker_error_invalid(), { name: m.docker_error_name() });
+	if ((await listNetworks().catch(() => [])).some((n) => n.name === name))
+		return invalid('createNetwork', m.docker_error_invalid(), {
+			name: m.docker_error_network_taken()
+		});
+	const internal = parsed.data.internal === '1';
+	return guarded(
+		event,
+		AREA,
+		'network.create',
+		name,
+		async () => {
+			await createNetwork(name, internal);
+			return { name };
+		},
+		{ internal }
+	);
+}
+
+export async function removeNetworkAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ name: z.string().trim() }).strict());
+	if (!parsed.data) return invalid('removeNetwork', m.docker_error_invalid());
+	const { name } = parsed.data;
+	const network = (await listNetworks().catch(() => [])).find((n) => n.name === name);
+	if (!network) return invalid('removeNetwork', m.docker_error_not_found());
+	if (network.builtin || name === 'atc')
+		return invalid('removeNetwork', m.docker_error_network_builtin());
+	if (network.containers.length > 0)
+		return invalid(
+			'removeNetwork',
+			m.docker_error_network_in_use({ count: network.containers.length })
+		);
+	return guarded(event, AREA, 'network.remove', name, async () => {
+		await removeNetwork(name);
+		return { name };
 	});
 }

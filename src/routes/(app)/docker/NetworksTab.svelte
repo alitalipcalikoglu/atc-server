@@ -1,0 +1,91 @@
+<script lang="ts">
+	import NetworkIcon from '@lucide/svelte/icons/network';
+	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
+	import * as Card from '#lib/components/ui/card/index.js';
+	import * as Table from '#lib/components/ui/table/index.js';
+	import EmptyState from '#lib/components/app/EmptyState.svelte';
+	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
+	import type { ActiveDocker, NetworkSummary } from '#lib/docker.js';
+	import * as m from '#lib/paraglide/messages.js';
+
+	let {
+		networks,
+		active = $bindable(null)
+	}: { networks: readonly NetworkSummary[]; active: ActiveDocker } = $props();
+
+	const removable = (n: NetworkSummary) =>
+		!n.builtin && n.name !== 'atc' && n.containers.length === 0;
+	const reason = (n: NetworkSummary): string =>
+		n.builtin || n.name === 'atc'
+			? m.docker_error_network_builtin()
+			: m.docker_error_network_in_use({ count: n.containers.length });
+</script>
+
+<Card.Root>
+	<Card.Header>
+		<Card.Title><h2>{m.docker_networks_title()}</h2></Card.Title>
+		<Card.Description>{m.docker_networks_desc()}</Card.Description>
+	</Card.Header>
+	<Card.Content>
+		{#if networks.length === 0}
+			<EmptyState
+				icon={NetworkIcon}
+				title={m.docker_networks_empty_title()}
+				description={m.docker_networks_empty_desc()}
+			/>
+		{:else}
+			<Table.Root aria-label={m.docker_networks_table()} data-testid="networks-table">
+				<Table.Header>
+					<Table.Row>
+						<Table.Head>{m.docker_col_network()}</Table.Head>
+						<Table.Head class="hidden md:table-cell">{m.docker_col_subnet()}</Table.Head>
+						<Table.Head class="hidden sm:table-cell">{m.docker_col_containers()}</Table.Head>
+						<Table.Head class="text-right">
+							<span class="sr-only">{m.docker_col_actions()}</span>
+						</Table.Head>
+					</Table.Row>
+				</Table.Header>
+				<Table.Body>
+					{#each networks as n (n.id)}
+						<Table.Row data-testid="network-row" data-name={n.name}>
+							<Table.Cell class="w-full max-w-0 min-w-0 pr-4">
+								<div class="flex min-w-0 flex-col gap-1.5">
+									<span class="font-medium break-all">{n.name}</span>
+									<div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+										<span class="text-sm text-muted-foreground">{n.driver}</span>
+										{#if n.builtin}
+											<StatusBadge tone="muted" text={m.docker_network_builtin()} />
+										{:else if n.managed}
+											<StatusBadge tone="info" text={m.docker_managed()} />
+										{/if}
+										{#if n.internal}
+											<StatusBadge tone="warn" text={m.docker_network_internal()} />
+										{/if}
+									</div>
+								</div>
+							</Table.Cell>
+							<Table.Cell class="hidden font-mono text-sm md:table-cell">
+								{n.subnet ?? m.docker_value_none()}
+							</Table.Cell>
+							<Table.Cell class="hidden text-sm sm:table-cell">
+								{#if n.containers.length > 0}
+									<span class="break-all">{n.containers.join(', ')}</span>
+								{:else}
+									<span class="text-muted-foreground">{m.docker_value_none()}</span>
+								{/if}
+							</Table.Cell>
+							<Table.Cell class="text-right whitespace-nowrap">
+								<DangerIconButton
+									label={m.docker_network_remove_label({ name: n.name })}
+									disabled={!removable(n)}
+									reason={reason(n)}
+									onclick={() => (active = { kind: 'removeNetwork', network: n })}
+								/>
+							</Table.Cell>
+						</Table.Row>
+					{/each}
+				</Table.Body>
+			</Table.Root>
+		{/if}
+	</Card.Content>
+</Card.Root>

@@ -1,8 +1,11 @@
 import os from 'node:os';
-import { readFile, statfs } from 'node:fs/promises';
+import { access, readFile, statfs, writeFile } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
+import { exec } from '../exec.ts';
+import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { PROTOCOL_VERSION } from '../../../src/lib/shared/agent/protocol.ts';
 import { AGENT_VERSION } from '../version.ts';
+import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
 
 const startedAt = Date.now();
 
@@ -168,4 +171,159 @@ defineOp('system.disks', async () => {
 		})
 	);
 	return { disks: disks.filter((d): d is NonNullable<typeof d> => d !== null && d.totalBytes > 0) };
+});
+
+// ---- clock and identity --------------------------------------------------------------------------
+/** `timedatectl show` output → key/value map. */
+export function parseTimedatectl(text: string): Record<string, string> {
+	const out: Record<string, string> = {};
+	for (const line of text.split('\n')) {
+		const i = line.indexOf('=');
+		if (i > 0) out[line.slice(0, i)] = line.slice(i + 1).trim();
+	}
+	return out;
+}
+
+const listTimezones = async (): Promise<string[]> =>
+	(await exec('timedatectl', ['list-timezones'], { timeoutMs: 10_000 })).stdout
+		.split('\n')
+		.filter((z) => z.length > 0);
+
+/** `ip -j addr` → the interfaces worth showing: no loopback, no container veth pairs. */
+export function parseIpAddr(jsonText: string): OpResult<'system.settings'>['network'] {
+	type Raw = {
+		ifname: string;
+		operstate?: string;
+		address?: string;
+		link_type?: string;
+		addr_info?: { family: string; local: string; prefixlen: number; scope?: string }[];
+	};
+	let list: Raw[];
+	try {
+		list = JSON.parse(jsonText) as Raw[];
+	} catch {
+		return [];
+	}
+	return list
+		.filter((i) => i.link_type !== 'loopback' && !i.ifname.startsWith('veth'))
+		.map((i) => ({
+			name: i.ifname,
+			state: (i.operstate ?? 'UNKNOWN').toLowerCase(),
+			mac: i.address ?? null,
+			ipv4: (i.addr_info ?? [])
+				.filter((a) => a.family === 'inet')
+				.map((a) => `${a.local}/${a.prefixlen}`),
+			ipv6: (i.addr_info ?? [])
+				.filter((a) => a.family === 'inet6' && a.scope !== 'link')
+				.map((a) => `${a.local}/${a.prefixlen}`)
+		}));
+}
+
+/** /proc/swaps → totals in bytes and the first swap file (not partition), if any. */
+export function parseProcSwaps(text: string): OpResult<'system.settings'>['swap'] {
+	let totalBytes = 0;
+	let usedBytes = 0;
+	let file: string | null = null;
+	for (const line of text.split('\n').slice(1)) {
+		const parts = line.trim().split(/\s+/);
+		if (parts.length < 4) continue;
+		const [name, type, size, used] = parts;
+		totalBytes += Number(size) * 1024;
+		usedBytes += Number(used) * 1024;
+		if (type === 'file' && !file) file = name;
+	}
+	return { totalBytes, usedBytes, file };
+}
+
+const AUTO_UPGRADES = '/etc/apt/apt.conf.d/20auto-upgrades';
+export function parseAutoUpgrades(text: string): boolean {
+	return /APT::Periodic::Unattended-Upgrade\s+"1"/.test(text);
+}
+
+defineOp('system.settings', async () => {
+	const [td, zones, ip, swaps, auto, installed] = await Promise.all([
+		exec('timedatectl', ['show'], { timeoutMs: 10_000 }),
+		listTimezones().catch(() => [] as string[]),
+		exec('ip', ['-j', 'addr'], { timeoutMs: 10_000 }).catch(() => ({ stdout: '[]' })),
+		readFile('/proc/swaps', 'utf8').catch(() => ''),
+		readFile(AUTO_UPGRADES, 'utf8').catch(() => ''),
+		access('/usr/bin/unattended-upgrade').then(
+			() => true,
+			() => false
+		)
+	]);
+	const kv = parseTimedatectl(td.stdout);
+	return {
+		hostname: os.hostname(),
+		timezone: kv.Timezone ?? 'Etc/UTC',
+		ntp: kv.NTP === 'yes',
+		ntpSynchronized: kv.NTPSynchronized === 'yes',
+		localTime: new Date().toISOString(),
+		timezones: zones,
+		network: parseIpAddr(ip.stdout),
+		swap: parseProcSwaps(swaps),
+		autoUpdates: { installed, enabled: parseAutoUpgrades(auto) }
+	};
+});
+
+const SWAP_FILE = '/swapfile';
+defineOp('system.setSwap', async ({ sizeBytes }) => {
+	const current = parseProcSwaps(await readFile('/proc/swaps', 'utf8').catch(() => ''));
+	// only a swap *file* is managed here; a swap partition is left alone
+	if (current.file && current.file !== SWAP_FILE && sizeBytes > 0)
+		throw new AgentError('conflict', `swap file ${current.file} is not managed by the panel`);
+	const file = current.file ?? SWAP_FILE;
+	if (current.file) await exec('swapoff', [file], { timeoutMs: 600_000 });
+	const fstab = await readFile('/etc/fstab', 'utf8').catch(() => '');
+	const withoutLine = fstab
+		.split('\n')
+		.filter((l) => !l.trim().startsWith(file + ' ') && !l.trim().startsWith(file + '\t'))
+		.join('\n');
+	if (sizeBytes === 0) {
+		await exec('rm', ['-f', file], { timeoutMs: 60_000 });
+		await writeFile('/etc/fstab', withoutLine.endsWith('\n') ? withoutLine : withoutLine + '\n');
+		return { ok: true as const, totalBytes: 0 };
+	}
+	await exec('rm', ['-f', file], { timeoutMs: 60_000 });
+	await exec('fallocate', ['-l', String(sizeBytes), file], { timeoutMs: 600_000 });
+	await exec('chmod', ['600', file], { timeoutMs: 10_000 });
+	await exec('mkswap', [file], { timeoutMs: 120_000 });
+	await exec('swapon', [file], { timeoutMs: 120_000 });
+	const line = `${file} none swap sw 0 0`;
+	await writeFile('/etc/fstab', `${withoutLine.replace(/\n+$/, '')}\n${line}\n`);
+	return { ok: true as const, totalBytes: sizeBytes };
+});
+
+defineOp('system.setAutoUpdates', async ({ enabled }) => {
+	await access('/usr/bin/unattended-upgrade').catch(() => {
+		throw new AgentError('not_found', 'unattended-upgrades is not installed');
+	});
+	const v = enabled ? '1' : '0';
+	await writeFile(
+		AUTO_UPGRADES,
+		`APT::Periodic::Update-Package-Lists "${v}";\nAPT::Periodic::Unattended-Upgrade "${v}";\n`
+	);
+	return { ok: true as const };
+});
+
+defineOp('system.poweroff', async () => {
+	await exec('systemctl', ['poweroff'], { timeoutMs: 10_000 });
+	return { ok: true as const };
+});
+
+defineOp('system.setTimezone', async ({ timezone }) => {
+	if (!(await listTimezones()).includes(timezone))
+		throw new AgentError('bad_request', `unknown timezone ${timezone}`);
+	await exec('timedatectl', ['set-timezone', timezone], { timeoutMs: 10_000 });
+	return { ok: true as const };
+});
+
+defineOp('system.setNtp', async ({ enabled }) => {
+	await exec('timedatectl', ['set-ntp', enabled ? 'true' : 'false'], { timeoutMs: 10_000 });
+	return { ok: true as const };
+});
+
+defineOp('system.setHostname', async ({ hostname }) => {
+	await exec('hostnamectl', ['set-hostname', hostname], { timeoutMs: 10_000 });
+	return { ok: true as const };
 });

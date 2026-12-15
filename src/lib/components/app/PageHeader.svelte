@@ -6,11 +6,14 @@
 
 	let {
 		back,
+		backReload = false,
 		title,
 		meta,
 		actions
 	}: {
 		back?: string;
+		/** Leave with a full document load (the page runs under its own CSP). */
+		backReload?: boolean;
 		title: string;
 		meta?: Snippet;
 		actions?: Snippet;
@@ -20,7 +23,13 @@
 <header class="flex min-w-0 flex-wrap items-center justify-between gap-3">
 	<div class="flex min-w-0 items-center gap-2">
 		{#if back}
-			<Button href={back} variant="ghost" size="icon" aria-label={m.back_label()}>
+			<Button
+				href={back}
+				variant="ghost"
+				size="icon"
+				aria-label={m.back_label()}
+				data-sveltekit-reload={backReload ? '' : undefined}
+			>
 				<ArrowLeftIcon />
 			</Button>
 		{/if}

@@ -4,6 +4,7 @@
 	import LockKeyholeIcon from '@lucide/svelte/icons/lock-keyhole';
 	import ShieldIcon from '@lucide/svelte/icons/shield';
 	import ShieldOffIcon from '@lucide/svelte/icons/shield-off';
+	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import UsersIcon from '@lucide/svelte/icons/users';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -25,6 +26,11 @@
 	<Card.Header>
 		<Card.Title><h2>{m.security_users_title()}</h2></Card.Title>
 		<Card.Description>{m.security_users_desc()}</Card.Description>
+		<Card.Action>
+			<Button class="tap" onclick={() => (active = { kind: 'addUser' })}>
+				{m.security_user_add()}
+			</Button>
+		</Card.Action>
 	</Card.Header>
 	<Card.Content>
 		{#if users.length === 0}
@@ -114,6 +120,16 @@
 										>
 											<KeyRoundIcon />{m.security_user_keys()}
 										</DropdownMenu.Item>
+										{#if u.canDelete}
+											<DropdownMenu.Separator />
+											<DropdownMenu.Item
+												class="tap"
+												variant="destructive"
+												onSelect={() => (active = { kind: 'deleteUser', user: u })}
+											>
+												<Trash2Icon />{m.security_user_delete()}
+											</DropdownMenu.Item>
+										{/if}
 									</DropdownMenu.Content>
 								</DropdownMenu.Root>
 							</Table.Cell>

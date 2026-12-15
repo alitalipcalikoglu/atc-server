@@ -213,7 +213,7 @@ ownTest(
 		await menu(page, 'silinecek.txt', 'Sil…');
 		const dialog = page.getByRole('alertdialog');
 		await expect(dialog).toContainText('silinecek.txt silinsin mi?');
-		await expect(dialog).toContainText('Dosya kalıcı olarak silinir');
+		await expect(dialog).toContainText(/Dosya \(\d+ .*\) kalıcı olarak silinir/);
 		await dialog.getByRole('button', { name: 'Vazgeç' }).click();
 		await expect(fileRow(page, 'silinecek.txt')).toBeVisible();
 

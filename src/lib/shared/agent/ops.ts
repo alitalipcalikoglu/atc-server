@@ -42,6 +42,9 @@ export const fsEntry = z.object({
 });
 export type FsEntry = z.infer<typeof fsEntry>;
 export const unixName = z.string().regex(/^[a-z_][a-z0-9_-]{0,31}$/);
+/** RFC 1123 host name: dot-separated labels of lowercase letters, digits and inner dashes. */
+export const HOSTNAME_RE =
+	/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 export const dockerId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/);
 export const dockerName = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/);
 export const dockerPort = z.object({
@@ -63,6 +66,20 @@ export const dockerContainer = z.object({
 	composeProject: z.string().nullable()
 });
 export type DockerContainer = z.infer<typeof dockerContainer>;
+export const dockerNetwork = z.object({
+	id: z.string(),
+	name: z.string(),
+	driver: z.string(),
+	scope: z.string(),
+	internal: z.boolean(),
+	subnet: z.string().nullable(),
+	/** Names of the containers attached right now. */
+	containers: z.array(z.string()),
+	/** bridge / host / none: part of the engine, cannot be removed. */
+	builtin: z.boolean(),
+	managed: z.boolean()
+});
+export type DockerNetwork = z.infer<typeof dockerNetwork>;
 export const ipAddress = z.string().regex(/^[0-9a-fA-F.:]{3,45}(\/\d{1,3})?$/);
 export const firewallRule = z.object({
 	num: nonNeg,
@@ -375,13 +392,74 @@ export const ops = {
 		result: z.object({ ok: z.literal(true), upgraded: nonNeg, rebootRequired: z.boolean() })
 	},
 	'system.reboot': { params: z.object({}).strict(), result: z.object({ ok: z.literal(true) }) },
+	/** Clock and identity settings from timedatectl/hostnamectl. */
+	'system.settings': {
+		params: z.object({}).strict(),
+		result: z.object({
+			hostname: z.string(),
+			timezone: z.string(),
+			ntp: z.boolean(),
+			ntpSynchronized: z.boolean(),
+			localTime: z.string(),
+			timezones: z.array(z.string()),
+			/** Physical and bridge interfaces with their addresses (loopback and veth pairs left out). */
+			network: z.array(
+				z.object({
+					name: z.string(),
+					state: z.string(),
+					mac: z.string().nullable(),
+					ipv4: z.array(z.string()),
+					ipv6: z.array(z.string())
+				})
+			),
+			swap: z.object({ totalBytes: nonNeg, usedBytes: nonNeg, file: z.string().nullable() }),
+			autoUpdates: z.object({ installed: z.boolean(), enabled: z.boolean() })
+		})
+	},
+	'system.setSwap': {
+		// Creates or resizes /swapfile (fallocate + mkswap + swapon + fstab); 0 removes it. Slow on big sizes.
+		params: z
+			.object({
+				sizeBytes: z
+					.number()
+					.int()
+					.min(0)
+					.max(1024 * 1024 * 1024 * 1024)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), totalBytes: nonNeg })
+	},
+	'system.setAutoUpdates': {
+		// unattended-upgrades on/off through /etc/apt/apt.conf.d/20auto-upgrades.
+		params: z.object({ enabled: z.boolean() }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'system.poweroff': { params: z.object({}).strict(), result: z.object({ ok: z.literal(true) }) },
+	'system.setTimezone': {
+		params: z
+			.object({ timezone: z.string().regex(/^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+){0,2}$/) })
+			.strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'system.setNtp': {
+		params: z.object({ enabled: z.boolean() }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'system.setHostname': {
+		params: z.object({ hostname: z.string().regex(HOSTNAME_RE) }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
 	// ---- terminal (root pty) ---------------------------------------------------------------------
 	'terminal.open': {
 		params: z
 			.object({
 				cols: z.number().int().min(10).max(500),
 				rows: z.number().int().min(3).max(200),
-				cwd: absPath.optional()
+				cwd: absPath.optional(),
+				/** The unix account the shell runs as; root when left out. */
+				user: unixName.optional(),
+				/** A shell inside this Docker container (`docker exec -it`) instead of a host shell. */
+				container: dockerId.optional()
 			})
 			.strict(),
 		result: z.object({ id: z.string() })
@@ -413,7 +491,13 @@ export const ops = {
 		params: z.object({}).strict(),
 		result: z.object({
 			sessions: z.array(
-				z.object({ id: z.string(), startedAt: z.string(), attached: z.boolean(), cwd: z.string() })
+				z.object({
+					id: z.string(),
+					startedAt: z.string(),
+					attached: z.boolean(),
+					cwd: z.string(),
+					user: z.string()
+				})
 			)
 		})
 	},
@@ -644,6 +728,9 @@ export const ops = {
 					.max(20)
 					.default([]),
 				network: dockerName.optional(),
+				restartPolicy: z
+					.enum(['no', 'always', 'unless-stopped', 'on-failure'])
+					.default('unless-stopped'),
 				memoryBytes: nonNeg.optional(),
 				nanoCpus: nonNeg.optional(),
 				nofile: z.number().int().min(1024).max(1_048_576).optional(),
@@ -699,6 +786,24 @@ export const ops = {
 		})
 	},
 	'docker.volume.remove': {
+		params: z.object({ name: dockerName }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'docker.volume.create': {
+		params: z.object({ name: dockerName }).strict(),
+		result: z.object({ ok: z.literal(true), name: z.string() })
+	},
+	'docker.networks': {
+		params: z.object({}).strict(),
+		result: z.object({ networks: z.array(dockerNetwork) })
+	},
+	'docker.network.create': {
+		// A user-defined bridge; `internal` networks have no route to the outside.
+		params: z.object({ name: dockerName, internal: z.boolean().default(false) }).strict(),
+		result: z.object({ ok: z.literal(true), id: z.string() })
+	},
+	'docker.network.remove': {
+		// The built-in networks (bridge, host, none) and the panel's `atc` bridge are refused.
 		params: z.object({ name: dockerName }).strict(),
 		result: z.object({ ok: z.literal(true) })
 	},

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { cpuModel, parseMounts } from './system.ts';
+import {
+	cpuModel,
+	parseAutoUpgrades,
+	parseIpAddr,
+	parseMounts,
+	parseProcSwaps,
+	parseTimedatectl
+} from './system.ts';
 
 describe('parseMounts', () => {
 	it('keeps real filesystems and skips pseudo/snap mounts', () => {
@@ -34,5 +41,62 @@ describe('cpuModel on arm64', () => {
 		);
 		expect(cpuModel('', 'CPU implementer\t: 0x61\nCPU part\t: 0x000\n')).toBe('Apple (aarch64)');
 		expect(cpuModel('', 'Model\t: 0\nCPU implementer\t: 0x41\n')).toBe('ARM (aarch64)');
+	});
+});
+
+describe('parseTimedatectl', () => {
+	it('maps the show output to keys', () => {
+		const kv = parseTimedatectl(
+			'Timezone=Europe/Istanbul\nNTP=yes\nNTPSynchronized=no\nTimeUSec=Tue 2026-12-15 01:26:34 UTC\n'
+		);
+		expect(kv.Timezone).toBe('Europe/Istanbul');
+		expect(kv.NTP).toBe('yes');
+		expect(kv.NTPSynchronized).toBe('no');
+		expect(kv.TimeUSec).toBe('Tue 2026-12-15 01:26:34 UTC');
+	});
+});
+
+describe('parseIpAddr', () => {
+	it('keeps real interfaces with their global addresses and drops loopback and veth pairs', () => {
+		const json = JSON.stringify([
+			{ ifname: 'lo', link_type: 'loopback', operstate: 'UNKNOWN', addr_info: [] },
+			{
+				ifname: 'enp0s5',
+				link_type: 'ether',
+				operstate: 'UP',
+				address: '00:1c:42:5f:a3:21',
+				addr_info: [
+					{ family: 'inet', local: '10.211.55.6', prefixlen: 24, scope: 'global' },
+					{ family: 'inet6', local: 'fe80::1', prefixlen: 64, scope: 'link' },
+					{ family: 'inet6', local: 'fdb2::1', prefixlen: 64, scope: 'global' }
+				]
+			},
+			{ ifname: 'veth6da2e74', link_type: 'ether', operstate: 'UP', addr_info: [] }
+		]);
+		expect(parseIpAddr(json)).toEqual([
+			{
+				name: 'enp0s5',
+				state: 'up',
+				mac: '00:1c:42:5f:a3:21',
+				ipv4: ['10.211.55.6/24'],
+				ipv6: ['fdb2::1/64']
+			}
+		]);
+		expect(parseIpAddr('nope')).toEqual([]);
+	});
+});
+
+describe('parseProcSwaps and parseAutoUpgrades', () => {
+	it('sums swap devices and finds the swap file', () => {
+		const text =
+			'Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n/swap.img                               file\t\t4003836\t\t126208\t\t-2\n';
+		expect(parseProcSwaps(text)).toEqual({
+			totalBytes: 4003836 * 1024,
+			usedBytes: 126208 * 1024,
+			file: '/swap.img'
+		});
+		expect(parseProcSwaps('')).toEqual({ totalBytes: 0, usedBytes: 0, file: null });
+		expect(parseAutoUpgrades('APT::Periodic::Unattended-Upgrade "1";')).toBe(true);
+		expect(parseAutoUpgrades('APT::Periodic::Unattended-Upgrade "0";')).toBe(false);
 	});
 });

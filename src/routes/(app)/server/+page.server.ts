@@ -1,8 +1,18 @@
 import { config } from '#lib/server/config.js';
 import { agentReady, latestStats, loadDisks, loadInfo } from '#lib/server/monitor.js';
-import type { PageServerLoad } from './$types';
+import { loadSystemSettings } from '#lib/server/system-settings.js';
+import {
+	autoUpdatesAction,
+	hostnameAction,
+	ntpAction,
+	powerOffAction,
+	rebootAction,
+	swapAction,
+	timezoneAction
+} from '#lib/server/system-settings-actions.js';
+import type { Actions, PageServerLoad } from './$types';
 
-const TABS = ['overview', 'disks'] as const;
+const TABS = ['overview', 'disks', 'settings'] as const;
 type ServerTab = (typeof TABS)[number];
 
 export const load: PageServerLoad = async ({ url }) => {
@@ -15,6 +25,17 @@ export const load: PageServerLoad = async ({ url }) => {
 		socketPath: config.AGENT_SOCKET,
 		stats: agentUp ? latestStats() : null,
 		info: agentUp && tab === 'overview' ? await loadInfo() : null,
-		disks: agentUp && tab === 'disks' ? await loadDisks() : null
+		disks: agentUp && tab === 'disks' ? await loadDisks() : null,
+		settings: agentUp && tab === 'settings' ? await loadSystemSettings() : null
 	};
+};
+
+export const actions: Actions = {
+	timezone: timezoneAction,
+	ntp: ntpAction,
+	hostname: hostnameAction,
+	swap: swapAction,
+	autoUpdates: autoUpdatesAction,
+	reboot: rebootAction,
+	poweroff: powerOffAction
 };

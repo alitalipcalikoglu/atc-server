@@ -4,7 +4,7 @@ import type { Tone } from '#lib/components/app/tone.js';
 /** `name[:tag]` or `host[:port]/path[:tag][@digest]`, no spaces or shell characters. */
 export const IMAGE_REF = /^[a-z0-9][A-Za-z0-9_.:/@-]{0,199}$/;
 
-export const PRUNE_KINDS = ['images', 'containers', 'volumes'] as const;
+export const PRUNE_KINDS = ['images', 'containers', 'volumes', 'all'] as const;
 export type PruneKind = (typeof PRUNE_KINDS)[number];
 
 export type ContainerSummary = {
@@ -13,8 +13,11 @@ export type ContainerSummary = {
 	image: string;
 	state: string;
 	status: string;
+	/** Created by the panel for a database: edited and removed from the Databases page. */
 	managed: boolean;
 	databaseId: string | null;
+	/** The compose project (stack) the container belongs to. */
+	stack: string | null;
 	ports: readonly { ip?: string | null; host: number | null; container: number; proto: string }[];
 	stats: { cpuPct: number; memoryBytes: number } | null;
 };
@@ -32,13 +35,91 @@ export type VolumeSummary = {
 	mountpoint: string;
 	inUse: boolean;
 };
+export type NetworkSummary = {
+	id: string;
+	name: string;
+	driver: string;
+	subnet: string | null;
+	internal: boolean;
+	containers: readonly string[];
+	builtin: boolean;
+	managed: boolean;
+};
+export type StackSummary = {
+	name: string;
+	updatedAt: string;
+	compose: string;
+	services: readonly string[];
+	containers: readonly { id: string; name: string; state: string }[];
+};
+export const RESTART_POLICIES = ['unless-stopped', 'always', 'on-failure', 'no'] as const;
+export type RestartPolicy = (typeof RESTART_POLICIES)[number];
+/** The create/edit dialog fields; textareas hold one entry per line. */
+export type ContainerForm = {
+	image: string;
+	ports: string;
+	env: string;
+	volumes: string;
+	restartPolicy: RestartPolicy;
+	network: string;
+};
+export const STACK_VERBS = ['up', 'down', 'pull', 'restart'] as const;
+export type StackVerb = (typeof STACK_VERBS)[number];
+export const STACK_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+
+/** Prefills the edit dialog from the engine's view of a container. */
+export function containerForm(detail: {
+	image: string;
+	ports: readonly { host: number | null; container: number; proto: string }[];
+	env: readonly string[];
+	mounts: readonly { type: string; source: string; destination: string }[];
+	restartPolicy: string;
+	networks: readonly string[];
+}): ContainerForm {
+	const seen = new Set<string>();
+	for (const p of detail.ports)
+		if (p.host) seen.add(`${p.host}:${p.container}${p.proto === 'udp' ? '/udp' : ''}`);
+	const policy = RESTART_POLICIES.find((p) => p === detail.restartPolicy) ?? 'unless-stopped';
+	return {
+		image: detail.image,
+		ports: [...seen].join('\n'),
+		env: detail.env.join('\n'),
+		volumes: detail.mounts
+			.filter((m) => m.type === 'volume')
+			.map((m) => `${m.source}:${m.destination}`)
+			.join('\n'),
+		restartPolicy: policy,
+		network: detail.networks[0] ?? 'atc'
+	};
+}
+
+/** Env entries whose value is hidden until revealed: passwords, tokens, keys. */
+export const SECRET_ENV = /(PASS|SECRET|TOKEN|KEY|PWD|CREDENTIAL)/i;
+export function splitEnv(
+	env: readonly string[]
+): { key: string; value: string; secret: boolean }[] {
+	return env.map((e) => {
+		const i = e.indexOf('=');
+		const key = i < 0 ? e : e.slice(0, i);
+		return { key, value: i < 0 ? '' : e.slice(i + 1), secret: SECRET_ENV.test(key) };
+	});
+}
 
 export type ActiveDocker =
 	| null
 	| { kind: 'restart' | 'stop' | 'start' | 'remove'; container: ContainerSummary }
+	| { kind: 'edit'; container: ContainerSummary; form: ContainerForm }
 	| { kind: 'pull' }
+	| { kind: 'create' }
 	| { kind: 'removeImage'; image: ImageSummary }
 	| { kind: 'removeVolume'; volume: VolumeSummary }
+	| { kind: 'createVolume' }
+	| { kind: 'createNetwork' }
+	| { kind: 'removeNetwork'; network: NetworkSummary }
+	| { kind: 'createStack' }
+	| { kind: 'editStack'; stack: StackSummary }
+	| { kind: 'stackVerb'; stack: StackSummary; verb: StackVerb }
+	| { kind: 'deleteStack'; stack: StackSummary }
 	| { kind: 'prune' }
 	| { kind: 'install' };
 
@@ -103,3 +184,41 @@ export type PruneImpact = {
 	containers: { count: number; managed: number };
 	volumes: { count: number };
 };
+
+/** One "host:container[/udp]" line → a port mapping; null when the line is not one. */
+export function parsePortLine(
+	line: string
+): { host: number; container: number; proto: 'tcp' | 'udp' } | null {
+	const m = /^(\d{1,5}):(\d{1,5})(?:\/(tcp|udp))?$/.exec(line.trim());
+	if (!m) return null;
+	const host = Number(m[1]);
+	const container = Number(m[2]);
+	if (host < 1 || host > 65535 || container < 1 || container > 65535) return null;
+	return { host, container, proto: (m[3] as 'tcp' | 'udp' | undefined) ?? 'tcp' };
+}
+
+/** One "KEY=value" line → [key, value]; null when the key is not an environment name. */
+export function parseEnvLine(line: string): [string, string] | null {
+	const i = line.indexOf('=');
+	if (i <= 0) return null;
+	const key = line.slice(0, i).trim();
+	if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(key)) return null;
+	return [key, line.slice(i + 1)];
+}
+
+/** One "volume:/path/in/container" line → a named volume mount; null when malformed. */
+export function parseVolumeLine(line: string): { name: string; path: string } | null {
+	const i = line.indexOf(':');
+	if (i <= 0) return null;
+	const name = line.slice(0, i).trim();
+	const path = line.slice(i + 1).trim();
+	if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/.test(name) || !path.startsWith('/')) return null;
+	return { name, path };
+}
+
+/** Non-empty, trimmed lines of a textarea. */
+export const textareaLines = (text: string): string[] =>
+	text
+		.split(/\r?\n/)
+		.map((l) => l.trim())
+		.filter((l) => l.length > 0);

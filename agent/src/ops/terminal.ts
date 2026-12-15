@@ -2,6 +2,8 @@
 // on a Caddy reload) the panel re-attaches within the grace period and gets the scrollback replayed.
 import { spawn, type IPty } from 'node-pty';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { parsePasswd } from './users.ts';
 import { defineOp, type OpContext } from './registry.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { log } from '../log.ts';
@@ -12,6 +14,7 @@ const MAX_SESSIONS = 20;
 
 type Session = {
 	id: string;
+	user: string;
 	pty: IPty;
 	startedAt: string;
 	cwd: string;
@@ -56,29 +59,70 @@ setInterval(() => {
 		if (s.detachedAt !== null && now - s.detachedAt > DETACHED_TTL_MS) destroy(s);
 }, 30_000).unref();
 
-defineOp('terminal.open', ({ cols, rows, cwd }) => {
+/** The pty's program: a host login shell for `account`, or a shell inside `container`. */
+export function shellCommand(
+	account: { shell: string; uid: number },
+	container: string | undefined
+): { file: string; args: string[]; shell: string } {
+	if (container)
+		return {
+			file: '/usr/bin/docker',
+			args: [
+				'exec',
+				'-it',
+				container,
+				'sh',
+				'-c',
+				'command -v bash >/dev/null 2>&1 && exec bash || exec sh'
+			],
+			shell: 'sh'
+		};
+	const shell =
+		account.shell && !account.shell.endsWith('nologin') && !account.shell.endsWith('/false')
+			? account.shell
+			: '/bin/bash';
+	return { file: shell, args: ['-l'], shell };
+}
+
+defineOp('terminal.open', async ({ cols, rows, cwd, user, container }) => {
 	if (sessions.size >= MAX_SESSIONS)
 		throw new AgentError('conflict', `at most ${MAX_SESSIONS} terminal sessions`);
+	const name = user ?? 'root';
+	// the shell runs as the chosen account: its uid/gid, home and login shell from passwd
+	const account = parsePasswd(await readFile('/etc/passwd', 'utf8')).find((u) => u.name === name);
+	if (!account) throw new AgentError('not_found', `user ${name} not found`);
+	const program = shellCommand(account, container);
+	const shell = program.shell;
 	const id = randomUUID();
-	const dir = cwd ?? '/root';
-	const pty = spawn('/bin/bash', ['--login'], {
+	const dir = container ? '/' : (cwd ?? account.home);
+	// only a root agent can switch accounts; the tests run it as a plain user
+	const asUser =
+		process.getuid?.() === 0 && account.uid !== 0 && !container
+			? { uid: account.uid, gid: account.gid }
+			: {};
+	const pty = spawn(program.file, program.args, {
 		name: 'xterm-256color',
 		cols,
 		rows,
 		cwd: dir,
+		...asUser,
 		env: {
 			TERM: 'xterm-256color',
-			HOME: '/root',
-			USER: 'root',
-			LOGNAME: 'root',
-			SHELL: '/bin/bash',
-			PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+			HOME: account.home,
+			USER: name,
+			LOGNAME: name,
+			SHELL: shell,
+			PATH:
+				account.uid === 0
+					? '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+					: '/usr/local/bin:/usr/bin:/bin',
 			LANG: 'C.UTF-8',
 			ATC_TERMINAL: '1'
 		}
 	});
 	const s: Session = {
 		id,
+		user: container ? `docker:${container}` : name,
 		pty,
 		startedAt: new Date().toISOString(),
 		cwd: dir,
@@ -102,8 +146,8 @@ defineOp('terminal.open', ({ cols, rows, cwd }) => {
 		setTimeout(() => sessions.delete(id), 5000).unref();
 	});
 	sessions.set(id, s);
-	log.info({ id, cols, rows, cwd: dir }, 'terminal opened');
-	return Promise.resolve({ id });
+	log.info({ id, cols, rows, cwd: dir, user: name }, 'terminal opened');
+	return { id };
 });
 
 defineOp('terminal.attach', ({ id }, ctx: OpContext) => {
@@ -144,11 +188,15 @@ defineOp('terminal.close', ({ id }) => {
 
 defineOp('terminal.list', () =>
 	Promise.resolve({
-		sessions: [...sessions.values()].map((s) => ({
-			id: s.id,
-			startedAt: s.startedAt,
-			attached: s.attach !== null,
-			cwd: s.cwd
-		}))
+		// a shell that has exited lingers a few seconds for its exit frame; it is no longer a session
+		sessions: [...sessions.values()]
+			.filter((s) => s.exitCode === null)
+			.map((s) => ({
+				id: s.id,
+				startedAt: s.startedAt,
+				attached: s.attach !== null,
+				cwd: s.cwd,
+				user: s.user
+			}))
 	})
 );

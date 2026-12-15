@@ -33,6 +33,9 @@ describe('cspFor', () => {
 		expect(cspFor('/en/terminal/abc')).toContain("style-src 'self' 'unsafe-inline'");
 		expect(cspFor('/settings')).not.toContain('unsafe-inline');
 		expect(cspFor('/terminals')).not.toContain('unsafe-inline');
+		// the container console lives on the container detail page
+		expect(cspFor('/docker/abc123')).toContain("style-src-attr 'unsafe-inline'");
+		expect(cspFor('/docker')).not.toContain('unsafe-inline');
 	});
 });
 

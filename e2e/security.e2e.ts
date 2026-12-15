@@ -383,3 +383,33 @@ ownTest('every security tab fits the screen without sideways scrolling', async (
 	await expect(page.getByTestId('keys-dialog')).toBeVisible();
 	await expectNoOverflow(page);
 });
+
+ownTest('creates and deletes a shell user with confirms', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake host state');
+	const { page } = own;
+	await page.goto('/security?tab=users');
+	await page.getByRole('button', { name: 'Kullanıcı ekle…' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Kullanıcı adı').fill('Bad Name');
+	await dialog.getByLabel('Yeni parola', { exact: true }).fill('a-long-password-1');
+	await dialog.getByLabel('Yeni parola (tekrar)').fill('a-long-password-1');
+	await dialog.getByRole('button', { name: 'Kullanıcıyı oluştur' }).click();
+	await expect(dialog.getByText('Geçerli bir kullanıcı adı girin')).toBeVisible();
+	await dialog.getByLabel('Kullanıcı adı').fill('e2e-user');
+	await dialog.getByLabel('Sudo yetkisi ver').check();
+	await dialog.getByRole('button', { name: 'Kullanıcıyı oluştur' }).click();
+	await expect(page.getByText('e2e-user kullanıcısı oluşturuldu')).toBeVisible();
+	const row = page.getByTestId('user-row').filter({ hasText: 'e2e-user' });
+	await expect(row).toContainText('Sudo');
+
+	await userMenu(page, 'e2e-user', 'Kullanıcıyı sil…');
+	const confirm = page.getByRole('alertdialog');
+	await expect(confirm).toContainText('Ev dizini yalnızca işaretlerseniz silinir');
+	await confirm.getByLabel('Ev dizinini de sil').check();
+	await confirm.getByRole('button', { name: 'Kullanıcıyı sil', exact: true }).click();
+	await expect(page.getByText('e2e-user kullanıcısı silindi')).toBeVisible();
+	await expect(row).toHaveCount(0);
+	expect(auditActions()).toEqual(
+		expect.arrayContaining(['security.user.create', 'security.user.delete'])
+	);
+});

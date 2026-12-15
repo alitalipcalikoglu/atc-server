@@ -14,7 +14,8 @@
 		onresult,
 		open = $bindable(false),
 		trigger = true,
-		icon
+		icon,
+		ghost = false
 	}: {
 		action: string;
 		/** Hidden inputs submitted with the form. */
@@ -28,6 +29,7 @@
 		open?: boolean;
 		trigger?: boolean;
 		icon?: Snippet;
+		ghost?: boolean;
 	} = $props();
 
 	let form: HTMLFormElement | undefined = $state();
@@ -54,6 +56,7 @@
 		bind:open
 		{trigger}
 		{icon}
+		{ghost}
 		onconfirm={() => form?.requestSubmit()}
 	/>
 </form>
