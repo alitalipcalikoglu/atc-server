@@ -4,6 +4,8 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
+	import DialogSizeToggle from '#lib/components/app/DialogSizeToggle.svelte';
+	import { DIALOG_SIZE_CLASSES, type DialogSize } from '#lib/dialog-size.js';
 	import LogView from '#lib/components/app/LogView.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -15,6 +17,7 @@
 	type JobEnd = { status: 'ok' | 'failed'; error: string | null };
 
 	let { jobId = $bindable(null), title }: { jobId: string | null; title: string } = $props();
+	let size = $state<DialogSize>('sm');
 
 	let lines = $state.raw<LogRow[]>([]);
 	let end = $state<JobEnd | null>(null);
@@ -62,20 +65,27 @@
 		}
 	}
 >
-	<Dialog.Content data-testid="job-dialog">
+	<Dialog.Content
+		data-testid="job-dialog"
+		data-size={size}
+		class={DIALOG_SIZE_CLASSES[size].content}
+	>
 		<Dialog.Header>
 			<Dialog.Title>{title}</Dialog.Title>
 			<Dialog.Description>{m.job_desc()}</Dialog.Description>
 		</Dialog.Header>
 		<div class="grid min-w-0 gap-4">
-			<div><StatusBadge {tone} {text} /></div>
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<StatusBadge {tone} {text} />
+				<DialogSizeToggle bind:size />
+			</div>
 			{#if end?.status === 'failed'}
 				<FormError message={m.job_error({ error: end.error ?? '' })} />
 			{/if}
 			{#if lines.length === 0 && end === null}
 				<p class="text-sm text-muted-foreground">{m.job_waiting()}</p>
 			{/if}
-			<LogView rows={lines} follow label={m.job_log()} class="h-56" />
+			<LogView rows={lines} follow label={m.job_log()} class={DIALOG_SIZE_CLASSES[size].log} />
 			<div class="flex justify-end">
 				<Dialog.Close>
 					{#snippet child({ props })}

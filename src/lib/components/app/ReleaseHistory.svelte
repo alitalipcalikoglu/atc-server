@@ -11,6 +11,8 @@
 	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
+	import DialogSizeToggle from '#lib/components/app/DialogSizeToggle.svelte';
+	import { DIALOG_SIZE_CLASSES, type DialogSize } from '#lib/dialog-size.js';
 	import LogView from '#lib/components/app/LogView.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import type { Tone } from '#lib/components/app/tone.js';
@@ -49,6 +51,8 @@
 	} = $props();
 
 	let logOf = $state<Release | null>(null);
+	// the log dialog's size: compact by default, wider and taller for reading
+	let logSize = $state<DialogSize>('sm');
 	let rollbackTo = $state<Release | null>(null);
 
 	const kindLabels: Record<Kind, () => string> = {
@@ -181,7 +185,11 @@
 		}
 	}
 >
-	<Dialog.Content data-testid="release-log-dialog">
+	<Dialog.Content
+		data-testid="release-log-dialog"
+		data-size={logSize}
+		class={DIALOG_SIZE_CLASSES[logSize].content}
+	>
 		<Dialog.Header>
 			<Dialog.Title>{m.sites_release_log_title()}</Dialog.Title>
 			<Dialog.Description>
@@ -192,7 +200,10 @@
 			{#if logOf?.error}
 				<p class="text-sm text-destructive">{m.job_error({ error: logOf.error })}</p>
 			{/if}
-			<LogView rows={logRows} label={m.job_log()} class="h-56" />
+			<div class="flex justify-end">
+				<DialogSizeToggle bind:size={logSize} />
+			</div>
+			<LogView rows={logRows} label={m.job_log()} class={DIALOG_SIZE_CLASSES[logSize].log} />
 			<div class="flex justify-end">
 				<Dialog.Close>
 					{#snippet child({ props })}
