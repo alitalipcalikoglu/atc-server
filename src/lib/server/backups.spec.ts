@@ -16,7 +16,7 @@ vi.mock('./config.js', async () => {
 });
 
 import { createDb, MIGRATIONS_FOLDER } from './db/index.js';
-import { database } from './db/schema.js';
+import { backupRun, database } from './db/schema.js';
 import { resetJobs, type Job } from './jobs.js';
 import { stopScheduler, scheduledTasks } from './scheduler.js';
 import { encryptSecret } from './crypto.js';
@@ -28,6 +28,7 @@ import {
 	getPlan,
 	getRepo,
 	listRuns,
+	pruneRuns,
 	registerSchedules,
 	runBackup,
 	setPlan,
@@ -91,6 +92,27 @@ describe('backups', () => {
 		stopScheduler();
 	});
 	afterEach(() => stopScheduler());
+
+	it('keeps only the newest run records', () => {
+		for (let i = 0; i < 12; i++)
+			db.insert(backupRun)
+				.values({
+					kind: 'files',
+					trigger: 'schedule',
+					status: 'ok',
+					startedAt: new Date(Date.UTC(2026, 0, 1 + i)).toISOString()
+				})
+				.run();
+		expect(pruneRuns(db, 5)).toBe(7);
+		expect(listRuns(50, db).map((r) => r.startedAt.slice(0, 10))).toEqual([
+			'2026-01-12',
+			'2026-01-11',
+			'2026-01-10',
+			'2026-01-09',
+			'2026-01-08'
+		]);
+		expect(pruneRuns(db, 5)).toBe(0);
+	});
 
 	it('stores the repository encrypted and describes it without secrets', async () => {
 		const calls: { op: string; params: unknown }[] = [];

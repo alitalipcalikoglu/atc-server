@@ -2,7 +2,7 @@
 // the panel data, hosted apps, sites and managed databases, retention per tag group and a weekly
 // check. Runs are recorded in `backup_run`; the repository spec is encrypted at rest with APP_KEY.
 // Under ATC_E2E_FAKE_STATS=1 an in-memory fake stands in for the agent.
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, notInArray } from 'drizzle-orm';
 import { agent } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
@@ -254,6 +254,17 @@ export function databaseStdin(row: DatabaseRow): {
 export const dbTag = (id: string) => `db:${id}`;
 
 // ---- runs --------------------------------------------------------------------------------------
+/** Run records kept; older ones are removed at the end of every backup run. */
+export const KEEP_RUNS = 500;
+/** Deletes every run record except the newest `keep`; returns how many went. */
+export function pruneRuns(db: Db = getDb(), keep = KEEP_RUNS): number {
+	const newest = db
+		.select({ id: backupRun.id })
+		.from(backupRun)
+		.orderBy(desc(backupRun.startedAt), desc(backupRun.id))
+		.limit(keep);
+	return db.delete(backupRun).where(notInArray(backupRun.id, newest)).run().changes;
+}
 export function listRuns(limit = 50, db: Db = getDb()): BackupRunRow[] {
 	return db.select().from(backupRun).orderBy(desc(backupRun.startedAt)).limit(limit).all();
 }
@@ -431,6 +442,9 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps = {}): Jo
 					emit(`retention failed: ${message(e)}`);
 				}
 			}
+			// 4. the run records themselves do not grow without bound
+			const pruned = pruneRuns(db);
+			if (pruned > 0) emit(`run history: removed ${pruned} old records`);
 			const failed = results.filter((r) => r.status === 'failed');
 			if (failed.length === results.length)
 				throw new Error(`backup failed: ${failed.map((f) => f.kind).join(', ')}`);
