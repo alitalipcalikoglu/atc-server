@@ -19,6 +19,7 @@
 	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import type { PageProps } from './$types';
 	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import { page } from '$app/state';
 
 	let { data }: PageProps = $props();
 
@@ -156,7 +157,10 @@
 			{ key: 'caddy.service', label: m.home_footprint_caddy(), v: u.units['caddy.service'] }
 		]}
 		<Card.Root data-testid="home-footprint">
-			<ListHeader title={m.home_footprint_title()} description={m.home_footprint_desc()} />
+			<ListHeader
+				title={m.home_footprint_title({ name: page.data.appName })}
+				description={m.home_footprint_desc()}
+			/>
 			<Card.Content class="divide-y">
 				{#each units as row (row.key)}
 					<SettingRow

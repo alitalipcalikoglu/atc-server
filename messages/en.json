@@ -518,7 +518,7 @@
 	"home_updates": "Updates: {count} packages ({security} security)",
 	"home_updates_none": "Updates: the system is up to date",
 	"home_updates_link": "Open updates",
-	"home_footprint_title": "ATC Server's footprint",
+	"home_footprint_title": "{name} footprint",
 	"home_footprint_desc": "What the panel's own parts cost this server; hosted apps and containers are not included. Disk sizes refresh every five minutes.",
 	"home_footprint_panel": "Panel (atc-panel)",
 	"home_footprint_agent": "Agent (atc-agent)",

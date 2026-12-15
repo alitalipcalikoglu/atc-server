@@ -31,9 +31,7 @@ test('home shows stat tiles and the setup status card', async ({ page }) => {
 	await expect(page.getByText('Hazır')).toBeVisible();
 	// the panel's own footprint: units from their cgroups, disk of the installation
 	const footprint = page.getByTestId('home-footprint');
-	await expect(
-		footprint.getByRole('heading', { name: "ATC Server'ın yükü", level: 2 })
-	).toBeVisible();
+	await expect(footprint.getByRole('heading', { name: 'ATC Server yükü', level: 2 })).toBeVisible();
 	await expect(footprint).toContainText('62 MB bellek');
 	await expect(footprint).toContainText('1.5 GB');
 });

@@ -518,7 +518,7 @@
 	"home_updates": "Güncellemeler: {count} paket ({security} güvenlik)",
 	"home_updates_none": "Güncellemeler: sistem güncel",
 	"home_updates_link": "Güncellemeleri aç",
-	"home_footprint_title": "ATC Server'ın yükü",
+	"home_footprint_title": "{name} yükü",
 	"home_footprint_desc": "Panelin kendi parçalarının bu sunucuya maliyeti; barındırılan uygulamalar ve kapsayıcılar dahil değildir. Disk boyutları beş dakikada bir yenilenir.",
 	"home_footprint_panel": "Panel (atc-panel)",
 	"home_footprint_agent": "Ajan (atc-agent)",
