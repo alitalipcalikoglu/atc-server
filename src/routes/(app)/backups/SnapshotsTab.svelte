@@ -40,6 +40,9 @@
 			) as ResolvablePath
 		);
 	const restorePath = (log: string) => log.split('\n')[0] ?? log;
+	// the bare `db` tag only groups the filter; the `db:<name>` tag beside it says which database
+	const visibleTags = (tags: string[]): string[] =>
+		tags.filter((t) => t !== 'db' || !tags.some((x) => x.startsWith('db:')));
 </script>
 
 {#if data.restores.length > 0}
@@ -135,7 +138,7 @@
 								</Table.Cell>
 								<Table.Cell class="whitespace-normal">
 									<div class="flex flex-wrap gap-1.5">
-										{#each s.tags as t (t)}
+										{#each visibleTags(s.tags) as t (t)}
 											<StatusBadge tone="muted" icon={false} text={tagLabel(t, names)} />
 										{/each}
 									</div>

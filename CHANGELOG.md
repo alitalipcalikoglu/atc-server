@@ -24,7 +24,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Ayarlar › Bağımlılıklar: "Güncellemeleri denetle" kendi ikonuyla (paket arama), yalnızca denetler; güncellemesi olan satırda "Güncel değil" rozeti ve satır sonunda "Güncelle".
 - Ayarlar › Güvenlik açıklaması düzeltildi (hassas işlem doğrulaması değil, girişteki ikinci adım).
 - Güvenlik › Güvenlik duvarı: açma/kapama kartı ve kurallar kartı geniş ekranda yan yana.
-- Yedekler › Anlık görüntüler: etiket rozetleri (Dosyalar, DB: …) tire simgesi olmadan; "Son geri yüklemeler" kartı ne olduğunu anlatır (geri yükleme üzerine yazmaz, ayrı dizine açılır, dosyalar elle taşınır), her satırda tarih başlığı, dizin açıklaması, "Yolu kopyala" ve "Dosyalarda aç…".
+- Yedekler › Anlık görüntüler: etiket rozetleri (Dosyalar, DB: …) tire simgesi olmadan, süzgeç amaçlı ham `db` etiketi gizli; "Son geri yüklemeler" kartı ne olduğunu anlatır (geri yükleme üzerine yazmaz, ayrı dizine açılır, dosyalar elle taşınır), her satırda tarih başlığı, dizin açıklaması, "Yolu kopyala" ve "Dosyalarda aç…".
 
 ### Düzeltilenler
 - Yedekler: Redis ve Valkey veritabanı anlık görüntüleri "failed to save /db/<ad>.rdb: command failed: exit status 1" ile düşüyordu. `redis-cli --rdb /dev/stdout` boruya yazarken dosyayı kesip fsync etmeye çalışıp 1 ile çıkıyor; döküm artık `--rdb -` ile stdout'a akıtılıyor (regresyon testi).

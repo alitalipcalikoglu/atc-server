@@ -279,6 +279,7 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 	const dbRow = page.locator('[data-testid="snapshot-row"][data-kind="db"]');
 	await expect(fileRow).toContainText('Dosyalar');
 	await expect(dbRow).toContainText(`DB: ${DB_ID}`);
+	await expect(dbRow.getByText('db', { exact: true })).toHaveCount(0);
 	await expectNoOverflow(page);
 
 	const filter = page.getByRole('navigation', { name: 'Etikete göre süz' });
