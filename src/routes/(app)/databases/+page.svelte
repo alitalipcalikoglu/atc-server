@@ -7,11 +7,15 @@
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import SearchField from '#lib/components/app/SearchField.svelte';
+	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { dbStateTone, ENGINES, type ActiveDatabase } from '#lib/databases.js';
 	import { dbStateLabel } from '#lib/databases-labels.js';
+	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import type { ResolvablePath } from '#lib/paths.js';
@@ -20,6 +24,10 @@
 
 	let { data }: PageProps = $props();
 	let active = $state<ActiveDatabase>(null);
+	let query = $state('');
+	const visible = $derived(
+		data.databases.filter((d) => matchesQuery(query, d.name, d.id, d.image, d.port))
+	);
 
 	const href = (path: string) => resolve(localizeHref(path) as ResolvablePath);
 </script>
@@ -46,14 +54,17 @@
 {/if}
 
 <Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.db_list_title()}</h2></Card.Title>
-		<Card.Description>{m.db_list_desc()}</Card.Description>
-		<Card.Action><RefreshButton /></Card.Action>
-	</Card.Header>
+	<ListHeader title={m.db_list_title()} description={m.db_list_desc()}>
+		{#if data.databases.length > 0}
+			<SearchField id="database-filter" label={m.db_filter_label()} bind:value={query} />
+		{/if}
+		<RefreshButton />
+	</ListHeader>
 	<Card.Content>
 		{#if data.databases.length === 0}
 			<EmptyState icon={DatabaseIcon} title={m.db_empty_title()} description={m.db_empty_desc()} />
+		{:else if visible.length === 0}
+			<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
 		{:else}
 			<Table.Root aria-label={m.db_table_label()} data-testid="databases-table">
 				<Table.Header>
@@ -64,24 +75,18 @@
 					</Table.Row>
 				</Table.Header>
 				<Table.Body>
-					{#each data.databases as d (d.id)}
+					{#each visible as d (d.id)}
 						<Table.Row data-testid="database-row" data-id={d.id} data-name={d.name}>
 							<Table.Cell class="w-full max-w-0 min-w-0 pr-4">
 								<div class="flex min-w-0 flex-col gap-1.5">
-									<a
-										class="tap flex min-w-0 items-center font-medium break-all hover:underline"
-										href={href(`/databases/${d.id}`)}
-									>
-										{d.name}
-									</a>
-									<div class="min-w-0 text-sm break-all text-muted-foreground md:hidden">
-										{d.image} · {d.port ?? m.db_port_docker_only()}
-									</div>
-									<div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+									<RowTitle name={d.name} href={href(`/databases/${d.id}`)}>
 										<StatusBadge tone="info" text={ENGINES[d.engine].label} />
 										<span data-testid="database-state" data-state={d.state ?? 'missing'}>
 											<StatusBadge tone={dbStateTone(d.state)} text={dbStateLabel(d.state)} />
 										</span>
+									</RowTitle>
+									<div class="min-w-0 text-sm break-all text-muted-foreground md:hidden">
+										{d.image} · {d.port ?? m.db_port_docker_only()}
 									</div>
 								</div>
 							</Table.Cell>

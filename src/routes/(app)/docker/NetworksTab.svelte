@@ -4,8 +4,12 @@
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import SearchField from '#lib/components/app/SearchField.svelte';
+	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import type { ActiveDocker, NetworkSummary } from '#lib/docker.js';
+	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	let {
@@ -16,13 +20,23 @@
 	const removable = (n: NetworkSummary) =>
 		!n.builtin && n.name !== 'atc' && n.containers.length === 0;
 	const protectedNetwork = (n: NetworkSummary) => n.builtin || n.name === 'atc';
+
+	let query = $state('');
+	const visible = $derived(
+		networks.filter((n) => matchesQuery(query, n.name, n.driver, n.subnet, ...n.containers))
+	);
 </script>
 
 <Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.docker_networks_title()}</h2></Card.Title>
-		<Card.Description>{m.docker_networks_desc()}</Card.Description>
-	</Card.Header>
+	<ListHeader title={m.docker_networks_title()} description={m.docker_networks_desc()}>
+		{#if networks.length > 0}
+			<SearchField
+				id="network-filter"
+				label={m.docker_networks_filter_label()}
+				bind:value={query}
+			/>
+		{/if}
+	</ListHeader>
 	<Card.Content>
 		{#if networks.length === 0}
 			<EmptyState
@@ -30,6 +44,8 @@
 				title={m.docker_networks_empty_title()}
 				description={m.docker_networks_empty_desc()}
 			/>
+		{:else if visible.length === 0}
+			<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
 		{:else}
 			<Table.Root aria-label={m.docker_networks_table()} data-testid="networks-table">
 				<Table.Header>
@@ -43,13 +59,11 @@
 					</Table.Row>
 				</Table.Header>
 				<Table.Body>
-					{#each networks as n (n.id)}
+					{#each visible as n (n.id)}
 						<Table.Row data-testid="network-row" data-name={n.name}>
 							<Table.Cell class="w-full max-w-0 min-w-0 pr-4">
 								<div class="flex min-w-0 flex-col gap-1.5">
-									<span class="font-medium break-all">{n.name}</span>
-									<div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-										<span class="text-sm text-muted-foreground">{n.driver}</span>
+									<RowTitle name={n.name}>
 										{#if n.builtin}
 											<StatusBadge tone="muted" text={m.docker_network_builtin()} />
 										{:else if n.managed}
@@ -58,7 +72,8 @@
 										{#if n.internal}
 											<StatusBadge tone="warn" text={m.docker_network_internal()} />
 										{/if}
-									</div>
+									</RowTitle>
+									<span class="text-sm text-muted-foreground">{n.driver}</span>
 								</div>
 							</Table.Cell>
 							<Table.Cell class="hidden font-mono text-sm md:table-cell">

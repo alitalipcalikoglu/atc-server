@@ -74,7 +74,7 @@
 <ServiceActionRunner>
 	{#snippet children(run, busy)}
 		<PageHeader back={backHref} title={data.name}>
-			{#snippet meta()}
+			{#snippet badges()}
 				{#if data.service}
 					<StatusBadge
 						tone={activeTone(data.service.active)}

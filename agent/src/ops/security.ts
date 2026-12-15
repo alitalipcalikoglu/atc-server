@@ -331,19 +331,42 @@ async function ufwStatus(): Promise<OpResult<'firewall.status'>> {
 defineOp('firewall.status', ufwStatus);
 
 /** The allow rules added before `ufw enable`: SSH and the web ports Caddy serves the panel and the
- * sites on. Without 80/443 the first enable locked the browser out while SSH stayed open. */
-export function enableAllowRules(sshPort: number): string[][] {
-	return [
-		['allow', `${sshPort}/tcp`, 'comment', 'ssh (atc)'],
-		['allow', '80,443/tcp', 'comment', 'web (atc)']
-	];
+ * sites on. Without 80/443 the first enable locked the browser out while SSH stayed open. A port an
+ * existing ALLOW IN rule already covers (`80/tcp` and `443/tcp` added by hand, or an older
+ * `80,443/tcp`) is skipped, so toggling the firewall never leaves duplicate rules behind. */
+export function enableAllowRules(
+	sshPort: number,
+	existing: readonly FirewallRule[] = []
+): string[][] {
+	const covered = (port: number) =>
+		existing.some((r) => r.action === 'ALLOW' && r.direction === 'IN' && ruleCovers(r.to, port));
+	const rules: string[][] = [];
+	if (!covered(sshPort)) rules.push(['allow', `${sshPort}/tcp`, 'comment', 'ssh (atc)']);
+	const web = [80, 443].filter((p) => !covered(p));
+	if (web.length === 2) rules.push(['allow', '80,443/tcp', 'comment', 'web (atc)']);
+	else for (const p of web) rules.push(['allow', `${p}/tcp`, 'comment', 'web (atc)']);
+	return rules;
+}
+
+/** Whether a ufw "To" spec (`80/tcp`, `80,443/tcp`, `8000:8100/tcp`, `Anywhere`) includes a port. */
+export function ruleCovers(to: string, port: number): boolean {
+	const spec = to.split('/')[0]!.split(' ')[0]!;
+	if (spec === 'Anywhere') return true;
+	return spec.split(',').some((part) => {
+		const [a, b] = part.split(':').map(Number);
+		return b === undefined ? a === port : a! <= port && port <= b;
+	});
 }
 
 defineOp('firewall.set', async ({ active }) => {
 	if (!(await bin('ufw'))) throw new AgentError('not_found', 'ufw is not installed');
 	if (active) {
 		const port = (await sshdConfig()).port;
-		for (const args of enableAllowRules(port)) await exec('ufw', args, { timeoutMs: 30_000 });
+		const existing = parseUfwNumbered(
+			(await exec('ufw', ['status', 'numbered'], { timeoutMs: 15_000 })).stdout
+		);
+		for (const args of enableAllowRules(port, existing))
+			await exec('ufw', args, { timeoutMs: 30_000 });
 		await exec('ufw', ['default', 'deny', 'incoming'], { timeoutMs: 30_000 });
 		await exec('ufw', ['default', 'allow', 'outgoing'], { timeoutMs: 30_000 });
 		await exec('ufw', ['--force', 'enable'], { timeoutMs: 60_000 });

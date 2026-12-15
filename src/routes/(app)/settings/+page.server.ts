@@ -29,6 +29,10 @@ import type { MaintenanceSettings } from '#lib/server/maintenance-settings.js';
 import { clearLogsAction } from '#lib/server/log-actions.js';
 import { applyLogLimits, logUsage } from '#lib/server/log-maintenance.js';
 import { LOG_KINDS, LOG_LIMITS, RECORD_KINDS, RECORD_LIMITS } from '#lib/maintenance.js';
+import { DEPENDENCY_IDS } from '#lib/deps.js';
+import { loadDependencies, upgradeDependency } from '#lib/server/deps.js';
+import { JobConflictError } from '#lib/server/jobs.js';
+import { errMessage } from '#lib/server/action-kit.js';
 import {
 	checkAction,
 	clearAction,
@@ -53,9 +57,12 @@ export const load: PageServerLoad = async (event) => {
 	const onUpdates = tab === 'updates';
 	// the maintenance tab deletes records, so it sits behind the same guard
 	const onMaintenance = tab === 'maintenance';
-	if (onUpdates || onMaintenance) requireSudo(event);
+	// the dependencies tab reads the agent and starts upgrade jobs
+	const onDependencies = tab === 'dependencies';
+	if (onUpdates || onMaintenance || onDependencies) requireSudo(event);
 	return {
 		updates: onUpdates ? await loadUpdates() : null,
+		dependencies: onDependencies ? await loadDependencies().catch(() => null) : null,
 		maintenance: onMaintenance
 			? {
 					values: getMaintenance(),
@@ -237,6 +244,54 @@ export const actions: Actions = {
 			error?: string;
 			freedBytes?: number;
 		},
+	depsCheck: async (event) => {
+		requireSudo(event);
+		try {
+			await loadDependencies(true);
+			audit(
+				event.locals.user!.username,
+				'settings.deps.check',
+				undefined,
+				undefined,
+				event.getClientAddress()
+			);
+			return { kind: 'deps' as const, ok: true as const };
+		} catch (err) {
+			return { kind: 'deps' as const, ok: false as const, error: errMessage(err) };
+		}
+	},
+	depsUpgrade: async (event) => {
+		requireSudo(event);
+		const parsed = await parseForm(
+			event.request,
+			z.object({ id: z.enum(DEPENDENCY_IDS) }).strict()
+		);
+		if (!parsed.data)
+			return { kind: 'deps' as const, ok: false as const, error: m.deps_error_invalid() };
+		try {
+			const item = (await loadDependencies()).items.find((d) => d.id === parsed.data.id);
+			if (!item?.updatable)
+				return { kind: 'deps' as const, ok: false as const, error: m.deps_error_not_updatable() };
+			const job = upgradeDependency(item);
+			audit(
+				event.locals.user!.username,
+				'settings.deps.upgrade',
+				item.id,
+				{ package: item.package, from: item.version, to: item.candidate },
+				event.getClientAddress()
+			);
+			return { kind: 'deps' as const, ok: true as const, jobId: job.id };
+		} catch (err) {
+			if (err instanceof JobConflictError)
+				return {
+					kind: 'deps' as const,
+					ok: false as const,
+					error: m.updates_error_running(),
+					jobId: err.jobId
+				};
+			return { kind: 'deps' as const, ok: false as const, error: errMessage(err) };
+		}
+	},
 	pruneAllRecords: async (event) => {
 		requireSudo(event);
 		const result = runMaintenance();

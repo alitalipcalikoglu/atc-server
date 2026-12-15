@@ -7,17 +7,23 @@
 	import * as Table from '#lib/components/ui/table/index.js';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import SearchField from '#lib/components/app/SearchField.svelte';
+	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { actionUrl } from '#lib/action-url.js';
 	import { formatDateTime } from '#lib/format.js';
 	import type { GitAccountView } from '#lib/git-accounts.js';
+	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { postAction } from '#lib/post-action.js';
 
 	let { accounts }: { accounts: readonly GitAccountView[] } = $props();
 
+	let query = $state('');
+	const visible = $derived(accounts.filter((a) => matchesQuery(query, a.login, a.name)));
 	let checking = $state<string | null>(null);
 	let removing = $state<GitAccountView | null>(null);
 	const act = (name: string): string => actionUrl(page.url.search, name);
@@ -37,10 +43,11 @@
 </script>
 
 <Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.git_accounts_title()}</h2></Card.Title>
-		<Card.Description>{m.git_accounts_desc()}</Card.Description>
-	</Card.Header>
+	<ListHeader title={m.git_accounts_title()} description={m.git_accounts_desc()}>
+		{#if accounts.length > 0}
+			<SearchField id="account-filter" label={m.git_accounts_filter_label()} bind:value={query} />
+		{/if}
+	</ListHeader>
 	<Card.Content>
 		{#if accounts.length === 0}
 			<EmptyState
@@ -48,6 +55,8 @@
 				title={m.git_accounts_empty_title()}
 				description={m.git_accounts_empty_desc()}
 			/>
+		{:else if visible.length === 0}
+			<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
 		{:else}
 			<Table.Root aria-label={m.git_accounts_title()} data-testid="git-accounts">
 				<Table.Header>
@@ -61,29 +70,28 @@
 					</Table.Row>
 				</Table.Header>
 				<Table.Body>
-					{#each accounts as a (a.id)}
+					{#each visible as a (a.id)}
 						<Table.Row data-testid="git-account-row" data-login={a.login}>
 							<Table.Cell class="w-full max-w-0 min-w-0 pr-4">
 								<div class="flex min-w-0 flex-col gap-1.5">
-									<a
-										class="tap flex min-w-0 items-center gap-2 font-medium break-all hover:underline"
+									<RowTitle
+										name={a.login}
 										href="https://github.com/{a.login}"
-										target="_blank"
-										rel="noopener"
+										external
+										icon={GithubIcon}
 									>
-										<GithubIcon class="size-4 shrink-0" />{a.login}
-									</a>
+										<span data-testid="account-status" data-status={a.status}>
+											<StatusBadge
+												tone={a.status === 'ok' ? 'ok' : 'err'}
+												text={a.status === 'ok'
+													? m.git_accounts_status_ok()
+													: m.git_accounts_status_invalid()}
+											/>
+										</span>
+									</RowTitle>
 									{#if a.name}
 										<span class="text-sm text-muted-foreground">{a.name}</span>
 									{/if}
-									<div>
-										<StatusBadge
-											tone={a.status === 'ok' ? 'ok' : 'err'}
-											text={a.status === 'ok'
-												? m.git_accounts_status_ok()
-												: m.git_accounts_status_invalid()}
-										/>
-									</div>
 								</div>
 							</Table.Cell>
 							<Table.Cell class="text-sm whitespace-nowrap max-sm:hidden">

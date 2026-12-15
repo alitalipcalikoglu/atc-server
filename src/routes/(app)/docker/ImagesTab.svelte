@@ -4,22 +4,30 @@
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import SearchField from '#lib/components/app/SearchField.svelte';
+	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import type { ActiveDocker, ImageSummary } from '#lib/docker.js';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
+	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	let {
 		images,
 		active = $bindable(null)
 	}: { images: readonly ImageSummary[]; active: ActiveDocker } = $props();
+
+	let query = $state('');
+	const visible = $derived(images.filter((i) => matchesQuery(query, i.name, i.id)));
 </script>
 
 <Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.docker_images_title()}</h2></Card.Title>
-		<Card.Description>{m.docker_images_desc()}</Card.Description>
-	</Card.Header>
+	<ListHeader title={m.docker_images_title()} description={m.docker_images_desc()}>
+		{#if images.length > 0}
+			<SearchField id="image-filter" label={m.docker_images_filter_label()} bind:value={query} />
+		{/if}
+	</ListHeader>
 	<Card.Content>
 		{#if images.length === 0}
 			<EmptyState
@@ -27,6 +35,8 @@
 				title={m.docker_images_empty_title()}
 				description={m.docker_images_empty_desc()}
 			/>
+		{:else if visible.length === 0}
+			<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
 		{:else}
 			<Table.Root aria-label={m.docker_images_table()} data-testid="images-table">
 				<Table.Header>
@@ -40,23 +50,20 @@
 					</Table.Row>
 				</Table.Header>
 				<Table.Body>
-					{#each images as i (i.id)}
+					{#each visible as i (i.id)}
 						<Table.Row data-testid="image-row" data-name={i.name}>
 							<Table.Cell class="w-full max-w-0 min-w-0 pr-4">
 								<div class="flex min-w-0 flex-col gap-1.5">
-									<span class="font-medium break-all">
-										{i.dangling ? m.docker_image_untagged() : i.name}
-									</span>
-									<span class="font-mono text-sm text-muted-foreground">{i.id}</span>
-									<div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+									<RowTitle name={i.dangling ? m.docker_image_untagged() : i.name}>
 										<StatusBadge
 											tone={i.inUse ? 'ok' : 'muted'}
 											text={i.inUse ? m.docker_in_use() : m.docker_unused()}
 										/>
-										<span class="text-sm text-muted-foreground sm:hidden">
-											{formatBytes(i.size)}
-										</span>
-									</div>
+									</RowTitle>
+									<span class="font-mono text-sm text-muted-foreground">
+										{i.id}
+										<span class="font-sans sm:hidden">· {formatBytes(i.size)}</span>
+									</span>
 								</div>
 							</Table.Cell>
 							<Table.Cell class="hidden text-sm whitespace-nowrap sm:table-cell">

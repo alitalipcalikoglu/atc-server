@@ -67,8 +67,8 @@
 <PageTitle section={`${data.app.name} · ${tabLabels[data.tab]()} · ${m.nav_apps()}`} />
 
 <PageHeader title={data.app.name} back={resolve(localizeHref('/apps') as ResolvablePath)}>
-	{#snippet meta()}
-		{m.apps_port({ port: data.app.port })}
+	{#snippet badges()}
+		<span data-testid="app-header-port">{m.apps_port({ port: data.app.port })}</span>
 		<StatusBadge tone={statusTone(key)} text={statusLabels[key]()} />
 	{/snippet}
 </PageHeader>

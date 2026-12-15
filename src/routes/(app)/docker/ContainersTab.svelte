@@ -15,6 +15,9 @@
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import SearchField from '#lib/components/app/SearchField.svelte';
+	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import {
 		formatPorts,
@@ -25,6 +28,7 @@
 	} from '#lib/docker.js';
 	import { stateLabel } from '#lib/docker-labels.js';
 	import { formatBytes, formatPercent } from '#lib/format.js';
+	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
 
@@ -34,13 +38,23 @@
 	}: { containers: readonly ContainerSummary[]; active: ActiveDocker } = $props();
 
 	const href = (path: string) => resolve(localizeHref(path) as ResolvablePath);
+
+	let query = $state('');
+	const visible = $derived(
+		containers.filter((c) => matchesQuery(query, c.name, c.image, c.id, c.stack))
+	);
 </script>
 
 <Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.docker_containers_title()}</h2></Card.Title>
-		<Card.Description>{m.docker_containers_desc()}</Card.Description>
-	</Card.Header>
+	<ListHeader title={m.docker_containers_title()} description={m.docker_containers_desc()}>
+		{#if containers.length > 0}
+			<SearchField
+				id="container-filter"
+				label={m.docker_containers_filter_label()}
+				bind:value={query}
+			/>
+		{/if}
+	</ListHeader>
 	<Card.Content>
 		{#if containers.length === 0}
 			<EmptyState
@@ -48,6 +62,8 @@
 				title={m.docker_containers_empty_title()}
 				description={m.docker_containers_empty_desc()}
 			/>
+		{:else if visible.length === 0}
+			<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
 		{:else}
 			<Table.Root aria-label={m.docker_containers_table()} data-testid="containers-table">
 				<Table.Header>
@@ -60,24 +76,12 @@
 					</Table.Row>
 				</Table.Header>
 				<Table.Body>
-					{#each containers as c (c.id)}
+					{#each visible as c (c.id)}
 						{@const ports = formatPorts(c.ports)}
 						<Table.Row data-testid="container-row" data-name={c.name}>
 							<Table.Cell class="w-full max-w-0 min-w-0 pr-4">
 								<div class="flex min-w-0 flex-col gap-1.5">
-									<a
-										class="tap flex min-w-0 items-center font-medium break-all hover:underline"
-										href={href(`/docker/${c.id}`)}
-									>
-										{c.name}
-									</a>
-									<div class="min-w-0 text-sm break-all text-muted-foreground">
-										{c.image}
-										{#if ports.length > 0}
-											<span class="whitespace-nowrap">· {ports.join(', ')}</span>
-										{/if}
-									</div>
-									<div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+									<RowTitle name={c.name} href={href(`/docker/${c.id}`)}>
 										<span data-testid="container-state" data-state={c.state}>
 											<StatusBadge tone={stateTone(c.state)} text={stateLabel(c.state)} />
 										</span>
@@ -87,15 +91,21 @@
 										{#if c.stack}
 											<StatusBadge tone="muted" text={m.docker_in_stack({ name: c.stack })} />
 										{/if}
-										{#if c.stats}
-											<span class="text-sm text-muted-foreground md:hidden">
-												{m.docker_usage({
-													cpu: formatPercent(c.stats.cpuPct),
-													memory: formatBytes(c.stats.memoryBytes)
-												})}
-											</span>
+									</RowTitle>
+									<div class="min-w-0 text-sm break-all text-muted-foreground">
+										{c.image}
+										{#if ports.length > 0}
+											<span class="whitespace-nowrap">· {ports.join(', ')}</span>
 										{/if}
 									</div>
+									{#if c.stats}
+										<span class="text-sm text-muted-foreground md:hidden">
+											{m.docker_usage({
+												cpu: formatPercent(c.stats.cpuPct),
+												memory: formatBytes(c.stats.memoryBytes)
+											})}
+										</span>
+									{/if}
 								</div>
 							</Table.Cell>
 							<Table.Cell class="hidden text-sm whitespace-nowrap md:table-cell">

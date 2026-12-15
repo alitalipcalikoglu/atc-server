@@ -382,6 +382,27 @@ export const ops = {
 			rebootRequired: z.boolean()
 		})
 	},
+	'deps.status': {
+		// The panel's own dependencies: apt packages (installed version from dpkg, candidate from
+		// apt-cache, so it is only as fresh as the last `apt-get update`; `refresh` runs one first),
+		// the restic binary against the pinned release, and the pieces that ship with the panel.
+		params: z.object({ refresh: z.boolean().default(false) }).strict(),
+		result: z.object({
+			items: z.array(
+				z.object({
+					id: z.string(),
+					source: z.enum(['apt', 'release', 'panel']),
+					package: z.string().nullable(),
+					installed: z.boolean(),
+					version: z.string().nullable(),
+					candidate: z.string().nullable(),
+					unit: z.string().nullable(),
+					active: z.boolean().nullable()
+				})
+			),
+			checkedAt: z.string()
+		})
+	},
 	'apt.upgrade': {
 		// Long: streams `log` lines ({ line }) and ends with the summary.
 		params: z

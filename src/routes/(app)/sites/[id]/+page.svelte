@@ -37,11 +37,13 @@
 <PageTitle section={`${data.site.name} · ${tabLabels[data.tab]()} · ${m.nav_sites()}`} />
 
 <PageHeader title={data.site.name} back={resolve(localizeHref('/sites') as ResolvablePath)}>
-	{#snippet meta()}
-		{data.site.domains.join(', ')}
+	{#snippet badges()}
 		{#if !data.site.enabled}
 			<StatusBadge tone="muted" text={m.sites_disabled()} />
 		{/if}
+	{/snippet}
+	{#snippet meta()}
+		{data.site.domains.join(', ')}
 	{/snippet}
 </PageHeader>
 

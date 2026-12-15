@@ -14,6 +14,7 @@
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
+	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { actionUrl } from '#lib/action-url.js';
 	import { deliveryState, deliveryTone, type ActiveNotice } from '#lib/notifications.js';
@@ -96,15 +97,14 @@
 						<Table.Row data-testid="channel-row" data-name={c.name} data-kind={c.kind}>
 							<Table.Cell class="whitespace-normal">
 								<div class="flex min-w-0 flex-col gap-1.5">
-									<span class="font-medium break-words">{c.name}</span>
-									<div class="flex flex-wrap items-center gap-1.5">
+									<RowTitle name={c.name}>
 										<Badge variant="outline">
 											<KindIcon />{channelKindLabels[c.kind]()}
 										</Badge>
 										{#if state !== 'idle' && state !== 'ok'}
 											<StatusBadge tone={deliveryTone(state)} text={deliveryText(state, c)} />
 										{/if}
-									</div>
+									</RowTitle>
 									{#if c.lastError && state !== 'ok'}
 										<span
 											class="text-sm break-words text-muted-foreground"

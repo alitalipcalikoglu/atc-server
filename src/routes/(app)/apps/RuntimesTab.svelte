@@ -8,11 +8,14 @@
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import SearchField from '#lib/components/app/SearchField.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import { actionUrl } from '#lib/action-url.js';
+	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	type Runtime = { version: string; path: string; usedBy: number };
@@ -21,6 +24,8 @@
 	let { runtimes, onjob }: { runtimes: readonly Runtime[]; onjob: (jobId: string) => void } =
 		$props();
 
+	let query = $state('');
+	const visible = $derived(runtimes.filter((r) => matchesQuery(query, r.version, r.path)));
 	let range = $state('');
 	let finding = $state(false);
 	let error = $state<string | null>(null);
@@ -101,10 +106,11 @@
 </Card.Root>
 
 <Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.apps_runtime_list_title()}</h2></Card.Title>
-		<Card.Description>{m.apps_runtime_list_desc()}</Card.Description>
-	</Card.Header>
+	<ListHeader title={m.apps_runtime_list_title()} description={m.apps_runtime_list_desc()}>
+		{#if runtimes.length > 0}
+			<SearchField id="runtime-filter" label={m.apps_runtime_filter_label()} bind:value={query} />
+		{/if}
+	</ListHeader>
 	<Card.Content>
 		{#if runtimes.length === 0}
 			<EmptyState
@@ -112,6 +118,8 @@
 				title={m.apps_runtime_empty_title()}
 				description={m.apps_runtime_empty_desc()}
 			/>
+		{:else if visible.length === 0}
+			<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
 		{:else}
 			<Table.Root aria-label={m.apps_runtime_table()} data-testid="runtimes-table">
 				<Table.Header>
@@ -125,7 +133,7 @@
 					</Table.Row>
 				</Table.Header>
 				<Table.Body>
-					{#each runtimes as r (r.version)}
+					{#each visible as r (r.version)}
 						<Table.Row data-testid="runtime-row" data-version={r.version}>
 							<Table.Cell class="font-mono whitespace-nowrap">{r.version}</Table.Cell>
 							<Table.Cell class="hidden font-mono text-sm break-all sm:table-cell">

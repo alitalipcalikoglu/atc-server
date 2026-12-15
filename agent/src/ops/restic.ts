@@ -309,7 +309,7 @@ function failFrom(r: RunResult, what: string): AgentError {
 	return new AgentError(code, `${what}: ${msg}`, { exit: r.code, meaning });
 }
 
-async function installedVersion(): Promise<string | null> {
+export async function installedVersion(): Promise<string | null> {
 	try {
 		await access(RESTIC_BIN, constants.X_OK);
 		const r = await exec(RESTIC_BIN, ['version'], { timeoutMs: 10_000 });

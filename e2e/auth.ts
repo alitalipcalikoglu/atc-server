@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import * as OTPAuth from 'otpauth';
-import type { BrowserContext, Page } from '@playwright/test';
+import type { BrowserContext, Locator, Page } from '@playwright/test';
 
 export const DATA_DIR = resolve('test-results/e2e-data');
 export const STATE_FILE = resolve(DATA_DIR, 'state.json');
@@ -144,6 +144,13 @@ export async function useSession(
 }
 
 /** Card header actions (`Card.Action` with several buttons) sit side by side, never stacked. */
+/** Whether two elements share a horizontal line (their boxes overlap vertically). */
+export async function sideBySide(a: Locator, b: Locator): Promise<boolean> {
+	const [ba, bb] = await Promise.all([a.boundingBox(), b.boundingBox()]);
+	if (!ba || !bb) return false;
+	return ba.y < bb.y + bb.height && bb.y < ba.y + ba.height && ba.x !== bb.x;
+}
+
 export async function stackedHeaderActions(page: Page): Promise<string[]> {
 	return page.evaluate(() =>
 		[...document.querySelectorAll<HTMLElement>('[data-slot=card-action]')]

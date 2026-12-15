@@ -1,4 +1,4 @@
-import { auditActions } from './auth';
+import { auditActions, sideBySide } from './auth';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { noHorizontalOverflow } from './auth';
 import { expect, ownTest } from './fixtures';
@@ -84,13 +84,17 @@ ownTest('creates an app, validates the git address and lists the port', async ({
 	await expect(row.getByTestId('app-port')).toHaveText(/^Port 4\d{3}$/);
 	await expect(row.getByTestId('app-status')).toHaveAttribute('data-status', 'none');
 	await expect(row).toContainText('Dağıtılmadı');
+	// the status badge sits on the name's line, not under it
+	expect(await sideBySide(row.getByRole('link', { name }), row.getByTestId('app-status'))).toBe(
+		true
+	);
 	await expectNoOverflow(page);
 
 	// the search narrows the list by name or port and says so when nothing matches
 	const search = page.getByRole('searchbox', { name: 'Uygulama ara' });
 	await search.fill('no-such-app-xyz');
 	await expect(page.getByTestId('app-row')).toHaveCount(0);
-	await expect(page.getByText('Uygulama bulunamadı')).toBeVisible();
+	await expect(page.getByText('Eşleşen kayıt yok')).toBeVisible();
 	await search.fill(name.toLowerCase());
 	await expect(row).toBeVisible();
 	await search.fill('');
@@ -135,6 +139,12 @@ ownTest('deploys from git, then shows the process and the release', async ({ own
 	await expect(page).toHaveURL(/tab=overview/);
 	await expect(page.getByTestId('process-status')).toHaveAttribute('data-status', 'online');
 	await expect(page.getByTestId('process-status')).toContainText('Çalışıyor');
+	// the process card and the linked-sites card share a row on wide screens
+	const cards = [
+		page.getByRole('heading', { name: 'Süreç', exact: true }),
+		page.getByRole('heading', { name: 'Bağlı siteler' })
+	];
+	expect(await sideBySide(cards[0], cards[1])).toBe(t.project.name === 'desktop');
 	await expect(page.getByText('Bellek')).toBeVisible();
 	await expectNoOverflow(page);
 
@@ -428,6 +438,15 @@ ownTest('Node versions: find, install as a job and remove', async ({ own }, t) =
 	await expect(job).toContainText('Tamamlandı');
 	await job.getByRole('button', { name: 'Kapat' }).click();
 	const row = page.locator(`[data-testid="runtime-row"][data-version="${version}"]`);
+	await expect(row).toBeVisible();
+	// the installed list has a header search like every other list
+	const search = page.getByRole('searchbox', { name: 'Sürüm ara' });
+	await search.fill('no-such-version');
+	await expect(page.getByTestId('runtime-row')).toHaveCount(0);
+	await expect(page.getByText('Eşleşen kayıt yok')).toBeVisible();
+	await search.fill(version);
+	await expect(row).toBeVisible();
+	await search.fill('');
 	await expect(row).toContainText('0 uygulama');
 	await expectNoOverflow(page);
 
@@ -553,6 +572,19 @@ ownTest(
 		await page.goto(`/apps/${id}?tab=settings`);
 		for (const title of ['Uygulama', 'Süreç', 'Sağlık denetimi'])
 			await expect(page.getByRole('group', { name: title })).toBeVisible();
+		// the groups after the first are separated by a rule
+		const borders = await page
+			.getByRole('group')
+			.evaluateAll((els) => els.map((e) => getComputedStyle(e).borderTopWidth));
+		expect(borders.slice(0, 3)).toEqual(['0px', '1px', '1px']);
+		// the port and the state badge share the title's line (on phones the row may wrap)
+		if (t.project.name === 'desktop')
+			expect(
+				await sideBySide(
+					page.getByRole('heading', { level: 1 }),
+					page.getByTestId('app-header-port')
+				)
+			).toBe(true);
 		// one instance: the mode is shown but fixed to fork
 		const mode = page.getByRole('combobox', { name: 'Çalışma kipi' });
 		await expect(mode).toBeVisible();

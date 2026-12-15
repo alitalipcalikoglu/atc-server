@@ -9,6 +9,7 @@ import {
 	parseSshdT,
 	parseUfwNumbered,
 	parseUfwVerbose,
+	ruleCovers,
 	sshdDropin
 } from './security.ts';
 
@@ -113,10 +114,36 @@ describe('security parsers', () => {
 });
 
 describe('enableAllowRules', () => {
+	const rule = (to: string, num = 1) => ({
+		num,
+		to,
+		action: 'ALLOW' as const,
+		direction: 'IN' as const,
+		from: 'Anywhere',
+		v6: false,
+		comment: null
+	});
 	it('opens SSH and the panel web ports before the firewall goes up', () => {
 		expect(enableAllowRules(2222)).toEqual([
 			['allow', '2222/tcp', 'comment', 'ssh (atc)'],
 			['allow', '80,443/tcp', 'comment', 'web (atc)']
 		]);
+	});
+	it('skips ports an existing rule already allows, so re-enabling adds no duplicates', () => {
+		expect(enableAllowRules(22, [rule('22/tcp'), rule('80,443/tcp', 2)])).toEqual([]);
+		expect(enableAllowRules(22, [rule('22/tcp'), rule('80/tcp', 2)])).toEqual([
+			['allow', '443/tcp', 'comment', 'web (atc)']
+		]);
+		expect(enableAllowRules(22, [rule('8000:9000/tcp')])).toEqual([
+			['allow', '22/tcp', 'comment', 'ssh (atc)'],
+			['allow', '80,443/tcp', 'comment', 'web (atc)']
+		]);
+	});
+	it('matches single ports, lists and ranges', () => {
+		expect(ruleCovers('80,443/tcp', 443)).toBe(true);
+		expect(ruleCovers('8000:8100/tcp', 8050)).toBe(true);
+		expect(ruleCovers('22/tcp (v6)', 22)).toBe(true);
+		expect(ruleCovers('Anywhere', 1)).toBe(true);
+		expect(ruleCovers('80/tcp', 443)).toBe(false);
 	});
 });

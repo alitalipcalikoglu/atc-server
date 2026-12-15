@@ -53,7 +53,7 @@ type Api = {
 };
 
 import { createRequire as mkRequire } from 'node:module';
-const agentRequire = mkRequire(import.meta.url);
+export const agentRequire = mkRequire(import.meta.url);
 let api: Api | null = null;
 function load(): Api {
 	if (!api) {
@@ -88,7 +88,7 @@ const cb1 = (fn: (cb: (err: Error | null) => void) => void) =>
 const cb2 = <T>(fn: (cb: (err: Error | null, v: T) => void) => void) =>
 	new Promise<T>((res, rej) => fn((e, v) => (e ? rej(e) : res(v))));
 
-async function unitActive(): Promise<boolean> {
+export async function unitActive(): Promise<boolean> {
 	const r = await exec('systemctl', ['is-active', PM2_UNIT], { okCodes: [0, 3] });
 	return r.stdout.trim() === 'active';
 }

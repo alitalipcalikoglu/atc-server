@@ -10,11 +10,13 @@
 	import * as Table from '#lib/components/ui/table/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import SortHead from '#lib/components/app/SortHead.svelte';
 	import { formatBytes, formatPercent } from '#lib/format.js';
+	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { defaultOrder, shortCommand, type ProcessSort, type SortOrder } from '#lib/processes.js';
 	import type { ProcessRow } from '#lib/server/system.js';
@@ -33,16 +35,7 @@
 	} = $props();
 
 	let query = $state('');
-	const visible = $derived.by(() => {
-		const q = query.trim().toLowerCase();
-		return processes.filter(
-			(p) =>
-				q === '' ||
-				String(p.pid) === q ||
-				p.user.toLowerCase().includes(q) ||
-				p.command.toLowerCase().includes(q)
-		);
-	});
+	const visible = $derived(processes.filter((p) => matchesQuery(query, p.pid, p.user, p.command)));
 
 	let refreshing = $state(false);
 	let error = $state<string | null>(null);
@@ -101,27 +94,18 @@
 <FormError message={error ?? undefined} />
 
 <Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.processes_title()}</h2></Card.Title>
-		<Card.Description class="max-sm:col-start-1 max-sm:row-start-2">
-			{m.processes_description({ count: limit })}
-		</Card.Description>
-		<Card.Action class="max-sm:col-start-1 max-sm:row-start-3 max-sm:justify-self-stretch">
-			<SearchField id="process-filter" label={m.processes_filter_label()} bind:value={query} />
-			<LoadingButton variant="secondary" class="tap" loading={refreshing} onclick={refresh}>
-				{#if !refreshing}<RefreshCwIcon />{/if}
-				{refreshing ? m.action_refreshing() : m.action_refresh()}
-			</LoadingButton>
-		</Card.Action>
-	</Card.Header>
+	<ListHeader title={m.processes_title()} description={m.processes_description({ count: limit })}>
+		<SearchField id="process-filter" label={m.processes_filter_label()} bind:value={query} />
+		<LoadingButton variant="secondary" class="tap" loading={refreshing} onclick={refresh}>
+			{#if !refreshing}<RefreshCwIcon />{/if}
+			{refreshing ? m.action_refreshing() : m.action_refresh()}
+		</LoadingButton>
+	</ListHeader>
 	<Card.Content class="flex flex-col gap-4">
 		{#if processes.length === 0}
 			<EmptyState title={m.processes_empty_title()} description={m.processes_empty_description()} />
 		{:else if visible.length === 0}
-			<EmptyState
-				title={m.processes_filter_empty_title()}
-				description={m.processes_filter_empty_desc()}
-			/>
+			<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
 		{:else}
 			<Table.Root aria-label={m.processes_title()}>
 				<Table.Header>

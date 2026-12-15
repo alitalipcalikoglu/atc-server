@@ -18,7 +18,11 @@
 	} = $props();
 </script>
 
-<section role="group" aria-labelledby="{id}-title" class="flex min-w-0 flex-col gap-3">
+<section
+	role="group"
+	aria-labelledby="{id}-title"
+	class="flex min-w-0 flex-col gap-3 not-first-of-type:border-t not-first-of-type:pt-6"
+>
 	<div class="flex flex-col gap-1">
 		<h3 id="{id}-title" class="text-sm font-medium">{title}</h3>
 		{#if description}

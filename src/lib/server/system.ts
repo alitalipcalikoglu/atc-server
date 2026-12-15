@@ -139,23 +139,21 @@ export function invalidateUpdatesCache(): void {
 	cache = null;
 }
 
+/** Upgrades everything, or only `packages` (`apt-get install` of the named packages). */
 export async function runUpgrade(
-	emit: (line: string) => void
+	emit: (line: string) => void,
+	packages?: string[]
 ): Promise<{ ok: true; upgraded: number; rebootRequired: boolean }> {
 	if (fake()) return fakeUpgrade(emit);
 	try {
-		return await agent.call(
-			'apt.upgrade',
-			{},
-			{
-				timeoutMs: 60 * 60_000,
-				onEvent: (event, data) => {
-					if (event !== 'log') return;
-					const line = (data as { line?: unknown } | null)?.line;
-					if (typeof line === 'string') emit(line);
-				}
+		return await agent.call('apt.upgrade', packages?.length ? { packages } : {}, {
+			timeoutMs: 60 * 60_000,
+			onEvent: (event, data) => {
+				if (event !== 'log') return;
+				const line = (data as { line?: unknown } | null)?.line;
+				if (typeof line === 'string') emit(line);
 			}
-		);
+		});
 	} finally {
 		invalidateUpdatesCache();
 	}

@@ -42,7 +42,7 @@
 <PageTitle section={`${d.name} · ${tabLabels[data.tab]()} · ${m.nav_databases()}`} />
 
 <PageHeader title={d.name} back={resolve(localizeHref('/databases') as ResolvablePath)}>
-	{#snippet meta()}
+	{#snippet badges()}
 		{ENGINES[d.engine].label}
 		<span data-testid="database-state" data-state={d.state ?? 'missing'}>
 			<StatusBadge tone={dbStateTone(d.state)} text={dbStateLabel(d.state)} />

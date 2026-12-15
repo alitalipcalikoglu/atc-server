@@ -5,6 +5,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
+	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
@@ -71,67 +72,105 @@
 	const href = (path: string) => resolve(localizeHref(path) as ResolvablePath);
 </script>
 
-<Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.apps_process_title()}</h2></Card.Title>
-		<Card.Description>{m.apps_process_desc()}</Card.Description>
-	</Card.Header>
-	<Card.Content class="flex flex-col gap-4">
-		<div data-testid="process-status" data-status={key}>
-			<StatusBadge tone={statusTone(key)} text={statusLabels[key]()} />
-		</div>
-		<KeyValue {items} />
-		{#if canControl(key)}
-			<div class="flex flex-wrap items-center gap-2">
-				<Button
-					type="button"
-					variant="secondary"
-					class="tap"
-					onclick={() => (active = { kind: 'restart', app })}
-				>
-					{m.apps_restart()}
-				</Button>
-				{#if canReload(app)}
-					<Button
-						type="button"
-						variant="secondary"
-						class="tap"
-						onclick={() => (active = { kind: 'reload', app })}
-					>
-						{m.apps_reload()}
-					</Button>
-				{/if}
-				{#if running}
-					<ConfirmForm
-						action={act('process')}
-						fields={{ id: app.id, action: 'stop' }}
-						label={m.apps_stop()}
-						title={m.apps_stop_title({ name: app.name })}
-						description={m.apps_stop_desc()}
-						confirmLabel={m.apps_stop_submit()}
-						onresult={(r: ActionOutcome) => {
-							if (r.type === 'success' && r.data?.ok)
-								toast.success(m.apps_stop_done({ name: app.name }));
-							else if (r.type === 'success' && typeof r.data?.error === 'string')
-								toast.error(r.data.error);
-						}}
-					/>
-				{:else}
-					<Button
-						type="button"
-						variant="secondary"
-						class="tap"
-						onclick={() => (active = { kind: 'start', app })}
-					>
-						{m.apps_start()}
-					</Button>
-				{/if}
+<CardGrid>
+	<Card.Root>
+		<Card.Header>
+			<Card.Title><h2>{m.apps_process_title()}</h2></Card.Title>
+			<Card.Description>{m.apps_process_desc()}</Card.Description>
+		</Card.Header>
+		<Card.Content class="flex flex-col gap-4">
+			<div data-testid="process-status" data-status={key}>
+				<StatusBadge tone={statusTone(key)} text={statusLabels[key]()} />
 			</div>
-		{:else}
-			<p class="text-sm text-muted-foreground">{m.apps_process_none()}</p>
-		{/if}
-	</Card.Content>
-</Card.Root>
+			<KeyValue {items} />
+			{#if canControl(key)}
+				<div class="flex flex-wrap items-center gap-2">
+					<Button
+						type="button"
+						variant="secondary"
+						class="tap"
+						onclick={() => (active = { kind: 'restart', app })}
+					>
+						{m.apps_restart()}
+					</Button>
+					{#if canReload(app)}
+						<Button
+							type="button"
+							variant="secondary"
+							class="tap"
+							onclick={() => (active = { kind: 'reload', app })}
+						>
+							{m.apps_reload()}
+						</Button>
+					{/if}
+					{#if running}
+						<ConfirmForm
+							action={act('process')}
+							fields={{ id: app.id, action: 'stop' }}
+							label={m.apps_stop()}
+							title={m.apps_stop_title({ name: app.name })}
+							description={m.apps_stop_desc()}
+							confirmLabel={m.apps_stop_submit()}
+							onresult={(r: ActionOutcome) => {
+								if (r.type === 'success' && r.data?.ok)
+									toast.success(m.apps_stop_done({ name: app.name }));
+								else if (r.type === 'success' && typeof r.data?.error === 'string')
+									toast.error(r.data.error);
+							}}
+						/>
+					{:else}
+						<Button
+							type="button"
+							variant="secondary"
+							class="tap"
+							onclick={() => (active = { kind: 'start', app })}
+						>
+							{m.apps_start()}
+						</Button>
+					{/if}
+				</div>
+			{:else}
+				<p class="text-sm text-muted-foreground">{m.apps_process_none()}</p>
+			{/if}
+		</Card.Content>
+	</Card.Root>
+	<Card.Root>
+		<Card.Header>
+			<Card.Title><h2>{m.apps_sites_title()}</h2></Card.Title>
+			<Card.Description>{m.apps_sites_desc()}</Card.Description>
+		</Card.Header>
+		<Card.Content class="flex flex-col gap-4">
+			{#if sites.length === 0}
+				<EmptyState title={m.apps_sites_empty_title()} description={m.apps_sites_empty_desc()} />
+			{:else}
+				<Table.Root aria-label={m.apps_sites_table()} data-testid="app-sites">
+					<Table.Header>
+						<Table.Row>
+							<Table.Head>{m.sites_col_site()}</Table.Head>
+							<Table.Head>{m.sites_field_domains()}</Table.Head>
+						</Table.Row>
+					</Table.Header>
+					<Table.Body>
+						{#each sites as s (s.id)}
+							<Table.Row>
+								<Table.Cell class="font-medium break-all">
+									{s.name}
+									{#if !s.enabled}
+										<StatusBadge tone="muted" text={m.sites_disabled()} />
+									{/if}
+								</Table.Cell>
+								<Table.Cell class="text-sm break-all">{s.domains.join(', ')}</Table.Cell>
+							</Table.Row>
+						{/each}
+					</Table.Body>
+				</Table.Root>
+			{/if}
+			<div>
+				<Button href={href('/sites')} variant="secondary" class="tap">{m.apps_sites_open()}</Button>
+			</div>
+		</Card.Content>
+	</Card.Root>
+</CardGrid>
 
 {#if processes.length > 1}
 	<Card.Root>
@@ -176,40 +215,3 @@
 		</Card.Content>
 	</Card.Root>
 {/if}
-
-<Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.apps_sites_title()}</h2></Card.Title>
-		<Card.Description>{m.apps_sites_desc()}</Card.Description>
-	</Card.Header>
-	<Card.Content class="flex flex-col gap-4">
-		{#if sites.length === 0}
-			<EmptyState title={m.apps_sites_empty_title()} description={m.apps_sites_empty_desc()} />
-		{:else}
-			<Table.Root aria-label={m.apps_sites_table()} data-testid="app-sites">
-				<Table.Header>
-					<Table.Row>
-						<Table.Head>{m.sites_col_site()}</Table.Head>
-						<Table.Head>{m.sites_field_domains()}</Table.Head>
-					</Table.Row>
-				</Table.Header>
-				<Table.Body>
-					{#each sites as s (s.id)}
-						<Table.Row>
-							<Table.Cell class="font-medium break-all">
-								{s.name}
-								{#if !s.enabled}
-									<StatusBadge tone="muted" text={m.sites_disabled()} />
-								{/if}
-							</Table.Cell>
-							<Table.Cell class="text-sm break-all">{s.domains.join(', ')}</Table.Cell>
-						</Table.Row>
-					{/each}
-				</Table.Body>
-			</Table.Root>
-		{/if}
-		<div>
-			<Button href={href('/sites')} variant="secondary" class="tap">{m.apps_sites_open()}</Button>
-		</div>
-	</Card.Content>
-</Card.Root>

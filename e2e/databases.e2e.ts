@@ -89,6 +89,11 @@ ownTest('lists the database and walks its tabs', async ({ own }, t) => {
 	await expect(row).toContainText('PostgreSQL 18');
 	await expect(row.getByTestId('database-state')).toHaveAttribute('data-state', 'running');
 	await expectNoOverflow(page);
+	const search = page.getByRole('searchbox', { name: 'Veritabanı ara' });
+	await search.fill('no-such-db');
+	await expect(page.getByText('Eşleşen kayıt yok')).toBeVisible();
+	await search.fill(idOf(t));
+	await expect(row).toBeVisible();
 
 	await row.getByRole('link', { name: idOf(t) }).click();
 	await expect(page.getByRole('tab', { name: 'Genel bakış' })).toBeVisible();

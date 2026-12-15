@@ -1,5 +1,5 @@
 import type { Locator, Page, TestInfo } from '@playwright/test';
-import { auditActions, noHorizontalOverflow, tabListOverflow } from './auth';
+import { auditActions, noHorizontalOverflow, sideBySide, tabListOverflow } from './auth';
 import { expect, ownTest } from './fixtures';
 
 // The Docker pages run on the in-process fake engine (ATC_E2E_FAKE_STATS=1) that every test file and
@@ -80,7 +80,19 @@ ownTest('lists containers with state, ports and the managed label', async ({ own
 	await expect(pg).toContainText('Panel yönetiyor');
 	await expect(pg.getByTestId('container-state')).toHaveAttribute('data-state', 'running');
 	await expect(row(page, 'container-row', 'legacy-web')).toBeVisible();
+	expect(
+		await sideBySide(pg.getByRole('link', { name: 'atc-pg' }), pg.getByTestId('container-state'))
+	).toBe(true);
 	await expectNoOverflow(page);
+
+	// the header search narrows the list by name or image
+	const search = page.getByRole('searchbox', { name: 'Kapsayıcı ara' });
+	await search.fill('legacy');
+	await expect(page.getByTestId('container-row')).toHaveCount(1);
+	await search.fill('no-such-container');
+	await expect(page.getByText('Eşleşen kayıt yok')).toBeVisible();
+	await search.fill('');
+	await expect(pg).toBeVisible();
 
 	// a managed database container is managed from the Databases page, never deleted here
 	await pg.getByRole('button', { name: /için işlemler$/ }).click();

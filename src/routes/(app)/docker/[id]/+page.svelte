@@ -69,11 +69,13 @@
 	back={resolve(localizeHref('/docker') as ResolvablePath)}
 	backReload={data.tab === 'console'}
 >
-	{#snippet meta()}
-		<span class="break-all">{c.image}</span>
+	{#snippet badges()}
 		<span data-testid="container-state" data-state={c.state}>
 			<StatusBadge tone={stateTone(c.state)} text={stateLabel(c.state)} />
 		</span>
+	{/snippet}
+	{#snippet meta()}
+		<span class="break-all">{c.image}</span>
 	{/snippet}
 	{#snippet actions()}
 		<RefreshButton iconOnly />

@@ -29,6 +29,16 @@ async function addAccount(page: Page, token: string, login: string): Promise<voi
 	await dialog.getByRole('button', { name: 'Hesabı ekle' }).click();
 	await expect(page.getByText(`${login} eklendi`)).toBeVisible();
 	await expect(accountRow(page, login)).toContainText('Geçerli');
+	await expect(accountRow(page, login).getByTestId('account-status')).toHaveAttribute(
+		'data-status',
+		'ok'
+	);
+	const search = page.getByRole('searchbox', { name: 'Hesap ara' });
+	await search.fill('no-such-login');
+	await expect(page.getByText('Eşleşen kayıt yok')).toBeVisible();
+	await search.fill(login);
+	await expect(accountRow(page, login)).toBeVisible();
+	await search.fill('');
 }
 
 async function rowMenu(row: Locator, item: string): Promise<void> {

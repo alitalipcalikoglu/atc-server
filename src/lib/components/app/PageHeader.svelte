@@ -8,6 +8,7 @@
 		back,
 		backReload = false,
 		title,
+		badges,
 		meta,
 		actions
 	}: {
@@ -15,6 +16,8 @@
 		/** Leave with a full document load (the page runs under its own CSP). */
 		backReload?: boolean;
 		title: string;
+		/** Status badges and short facts (port, state) shown right beside the title. */
+		badges?: Snippet;
 		meta?: Snippet;
 		actions?: Snippet;
 	} = $props();
@@ -34,7 +37,14 @@
 			</Button>
 		{/if}
 		<div class="min-w-0">
-			<h1 class="truncate text-2xl font-semibold tracking-tight">{title}</h1>
+			<div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+				<h1 class="truncate text-2xl font-semibold tracking-tight">{title}</h1>
+				{#if badges}
+					<div class="flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground">
+						{@render badges()}
+					</div>
+				{/if}
+			</div>
 			{#if meta}
 				<div class="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground">
 					{@render meta()}

@@ -12,8 +12,11 @@
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
+	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import type { CaddyInfo } from '#lib/server/caddy/status.js';
@@ -53,30 +56,15 @@
 	const href = (path: string) => resolve(localizeHref(path) as ResolvablePath);
 
 	let query = $state('');
-	const visible = $derived.by(() => {
-		const q = query.trim().toLowerCase();
-		return sites.filter(
-			(s) =>
-				q === '' ||
-				s.name.toLowerCase().includes(q) ||
-				s.id.includes(q) ||
-				s.domains.some((d) => d.toLowerCase().includes(q))
-		);
-	});
+	const visible = $derived(sites.filter((s) => matchesQuery(query, s.name, s.id, ...s.domains)));
 </script>
 
 <Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.sites_list_title()}</h2></Card.Title>
-		<Card.Description class="max-sm:col-start-1 max-sm:row-start-2">
-			{m.sites_list_desc()}
-		</Card.Description>
+	<ListHeader title={m.sites_list_title()} description={m.sites_list_desc()}>
 		{#if sites.length > 0}
-			<Card.Action class="max-sm:col-start-1 max-sm:row-start-3 max-sm:justify-self-stretch">
-				<SearchField id="site-filter" label={m.sites_filter_label()} bind:value={query} />
-			</Card.Action>
+			<SearchField id="site-filter" label={m.sites_filter_label()} bind:value={query} />
 		{/if}
-	</Card.Header>
+	</ListHeader>
 	<Card.Content class="flex flex-col gap-4">
 		{#if caddy}
 			<div class="flex min-w-0 flex-wrap items-center gap-2" data-testid="caddy-status">
@@ -102,7 +90,7 @@
 				description={m.sites_empty_desc()}
 			/>
 		{:else if visible.length === 0}
-			<EmptyState title={m.sites_filter_empty_title()} description={m.sites_filter_empty_desc()} />
+			<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
 		{:else}
 			<Table.Root aria-label={m.sites_table_label()} data-testid="sites-table">
 				<Table.Header>
@@ -120,16 +108,15 @@
 						<Table.Row data-testid="site-row" data-id={s.id} data-name={s.name}>
 							<Table.Cell class="w-full max-w-0 min-w-0 pr-4">
 								<div class="flex min-w-0 flex-col gap-1.5">
-									{#if s.kind === 'static'}
-										<a
-											class="tap flex min-w-0 items-center font-medium break-all hover:underline"
-											href={href(`/sites/${s.id}`)}
-										>
-											{s.name}
-										</a>
-									{:else}
-										<span class="font-medium break-all">{s.name}</span>
-									{/if}
+									<RowTitle
+										name={s.name}
+										href={s.kind === 'static' ? href(`/sites/${s.id}`) : undefined}
+									>
+										<StatusBadge tone="info" text={kindLabels[s.kind]()} />
+										<span data-testid="site-cert" data-kind={s.cert.kind}>
+											<StatusBadge tone={certTone(s.cert.kind)} text={certLabel(s.cert)} />
+										</span>
+									</RowTitle>
 									<div class="min-w-0 text-sm break-all text-muted-foreground">
 										<span data-testid="site-domain">{d.first}</span>
 										{#if d.more > 0}
@@ -142,12 +129,6 @@
 										{:else if s.kind === 'app'}
 											<span class="whitespace-nowrap">→ {s.appName}</span>
 										{/if}
-									</div>
-									<div class="flex flex-wrap items-center gap-1.5">
-										<StatusBadge tone="info" text={kindLabels[s.kind]()} />
-										<span data-testid="site-cert" data-kind={s.cert.kind}>
-											<StatusBadge tone={certTone(s.cert.kind)} text={certLabel(s.cert)} />
-										</span>
 									</div>
 								</div>
 							</Table.Cell>

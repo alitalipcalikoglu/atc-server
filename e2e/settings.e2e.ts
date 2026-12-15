@@ -2,6 +2,7 @@ import {
 	auditActions,
 	deleteSessionRow,
 	injectSession,
+	noHorizontalOverflow,
 	stackedHeaderActions,
 	withDb
 } from './auth';
@@ -154,4 +155,49 @@ test('the maintenance tab saves retention limits and prunes expired records', as
 	await expect(
 		page.getByRole('status').filter({ hasText: 'Saklama süreleri kaydedildi' })
 	).toBeVisible();
+});
+
+test('the dependencies tab lists versions and upgrades a package through a job', async ({
+	page
+}, t) => {
+	await page.goto('/settings?tab=dependencies');
+	const rows = page.getByTestId('dependency-row');
+	await expect(rows).toHaveCount(10);
+	const caddyRow = page.locator('[data-testid="dependency-row"][data-id="caddy"]');
+	await expect(caddyRow.getByTestId('dependency-state')).toContainText('Çalışıyor');
+	await expect(page.locator('[data-testid="dependency-row"][data-id="fail2ban"]')).toHaveAttribute(
+		'data-state',
+		'stopped'
+	);
+	await expect(page.locator('[data-testid="dependency-row"][data-id="restic"]')).toContainText(
+		'Kurulu değil'
+	);
+	// panel pieces point at the Updates tab instead of a row upgrade
+	await expect(
+		page.locator('[data-testid="dependency-row"][data-id="pm2"]').getByRole('button')
+	).toHaveCount(0);
+	const o = await noHorizontalOverflow(page);
+	expect(o.scroll).toBeLessThanOrEqual(o.client);
+	expect(await stackedHeaderActions(page)).toEqual([]);
+	// the upgrade changes the shared fake state: one project walks it
+	if (t.project.name === 'phone') return;
+
+	// a check refreshes the package lists (and lets the fake find the caddy update again)
+	await page.getByRole('button', { name: 'Güncellemeleri denetle' }).click();
+	await expect(page.getByText('Paket listesi güncellendi')).toBeVisible();
+	expect(auditActions()).toContain('settings.deps.check');
+	await expect(caddyRow).toContainText('2.10.0');
+	await expect(caddyRow).toContainText('Güncelleme var');
+
+	await caddyRow.getByRole('button', { name: 'Güncelle…' }).click();
+	const confirm = page.getByRole('alertdialog');
+	await expect(confirm).toContainText('caddy paketi 2.10.0 sürümünden 2.10.2');
+	await confirm.getByRole('button', { name: 'Güncelle', exact: true }).click();
+	const job = page.getByTestId('job-dialog');
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	await expect(caddyRow).toContainText('2.10.2');
+	await expect(caddyRow.getByRole('button', { name: 'Güncelle…' })).toHaveCount(0);
+	await expect(caddyRow).not.toContainText('Güncelleme var');
+	expect(auditActions()).toContain('settings.deps.upgrade');
 });

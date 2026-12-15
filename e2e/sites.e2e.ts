@@ -85,7 +85,7 @@ ownTest('creates static sites and shows the Caddy and certificate status', async
 	await search.fill(domain('www-multi', t));
 	await expect(page.getByTestId('site-row')).toHaveCount(1);
 	await search.fill('no-such-site-xyz');
-	await expect(page.getByText('Site bulunamadı')).toBeVisible();
+	await expect(page.getByText('Eşleşen kayıt yok')).toBeVisible();
 	await search.fill('');
 	await expect(blog).toBeVisible();
 

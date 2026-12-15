@@ -14,9 +14,12 @@
 	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import { canControl, statusKey, statusTone, type ActiveApp, type AppSummary } from '#lib/apps.js';
 	import { formatBytes, formatDuration, formatPercent } from '#lib/format.js';
+	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import { statusLabels } from '#lib/apps-labels.js';
@@ -27,36 +30,21 @@
 	const href = (path: string) => resolve(localizeHref(path) as ResolvablePath);
 
 	let query = $state('');
-	const visible = $derived.by(() => {
-		const q = query.trim().toLowerCase();
-		return apps.filter(
-			(a) =>
-				q === '' ||
-				a.name.toLowerCase().includes(q) ||
-				a.id.includes(q) ||
-				String(a.port).includes(q)
-		);
-	});
+	const visible = $derived(apps.filter((a) => matchesQuery(query, a.name, a.id, a.port)));
 </script>
 
 <Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.apps_list_title()}</h2></Card.Title>
-		<Card.Description class="max-sm:col-start-1 max-sm:row-start-2">
-			{m.apps_list_desc()}
-		</Card.Description>
+	<ListHeader title={m.apps_list_title()} description={m.apps_list_desc()}>
 		{#if apps.length > 0}
-			<Card.Action class="max-sm:col-start-1 max-sm:row-start-3 max-sm:justify-self-stretch">
-				<SearchField id="app-filter" label={m.apps_filter_label()} bind:value={query} />
-			</Card.Action>
+			<SearchField id="app-filter" label={m.apps_filter_label()} bind:value={query} />
 		{/if}
-	</Card.Header>
+	</ListHeader>
 	<Card.Content class="flex flex-col gap-4">
 		{#if apps.length === 0}
 			<EmptyState icon={BoxesIcon} title={m.apps_empty_title()} description={m.apps_empty_desc()} />
 		{:else}
 			{#if visible.length === 0}
-				<EmptyState title={m.apps_filter_empty_title()} description={m.apps_filter_empty_desc()} />
+				<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
 			{:else}
 				<Table.Root aria-label={m.apps_table_label()} data-testid="apps-table">
 					<Table.Header>
@@ -73,17 +61,11 @@
 							<Table.Row data-testid="app-row" data-id={a.id} data-name={a.name}>
 								<Table.Cell class="w-full max-w-0 min-w-0 pr-4">
 									<div class="flex min-w-0 flex-col gap-1.5">
-										<div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-											<a
-												class="tap flex min-w-0 items-center font-medium break-all hover:underline"
-												href={href(`/apps/${a.id}`)}
-											>
-												{a.name}
-											</a>
+										<RowTitle name={a.name} href={href(`/apps/${a.id}`)}>
 											<span data-testid="app-status" data-status={key}>
 												<StatusBadge tone={statusTone(key)} text={statusLabels[key]()} />
 											</span>
-										</div>
+										</RowTitle>
 										<div class="min-w-0 text-sm text-muted-foreground">
 											<span data-testid="app-port">{m.apps_port({ port: a.port })}</span>
 											<span class="whitespace-nowrap">

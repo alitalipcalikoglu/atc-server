@@ -11,6 +11,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Uygulama ayarları: "Kalıcı yollar" (uploads, SQLite dosyası gibi sürüm-göreli yollar `shared/` altında tutulur ve her sürüme bağlanır); çalışma kipi her zaman görünür (tek kopyada fork'a sabit); form "Uygulama / Süreç / Sağlık denetimi" gruplarında iki sütun (`FieldGroup`).
 - Dağıtım: başlatılan süreç 3 s içinde çöker ya da yeniden başlarsa dağıtım başarısız sayılır, hata günlüğünün son satırları dağıtım günlüğüne yazılır ve önceki sürüme dönülür (sağlık denetimi kapalı olsa da).
 - Liste başlıklarında arama: Uygulamalar, Siteler (yeni), Servisler, Süreçler (yeni) arama kutusu ve yenile düğmesi başlık satırının sağında (`SearchField`); uygulama listesinde durum rozeti adın yanında.
+- Ayarlar › Bağımlılıklar: panelin dayandığı yazılımların listesi (panel, agent, Node çalışma zamanı, pm2, Caddy, Docker, fail2ban, ufw, git, restic) kurulu sürüm, servis durumu, kaynak (apt / GitHub sürümü / panelle gelir) ve bilinen en yeni sürümle; "Güncellemeleri denetle" paket listesini yeniler; apt paketleri satırdan tek tek güncellenir (iş penceresi), restic sabitlenen sürüme yeniden kurulur, panel parçaları Güncellemeler sekmesine yönlendirir. Agent op'u `deps.status`.
+- Durum rozetleri her listede adın yanında (Git hesapları, kapsayıcılar, imajlar, birimler, ağlar, yığınlar, veritabanları, siteler, bildirim kanalları) ve detay sayfalarında başlığın yanında (uygulama portu + durumu, kapsayıcı, veritabanı, servis, site). Ortak `RowTitle` ve `PageHeader badges`.
+- Arama kutusu başlık satırında: Git hesapları, kurulu Node sürümleri, Docker kapsayıcılar/imajlar/birimler/ağlar/yığınlar, veritabanları (ortak `ListHeader` + `matchesQuery`); boş sonuç metni tek ("Eşleşen kayıt yok").
+- Uygulama detayı: "Süreç" ve "Bağlı siteler" kartları geniş ekranda yan yana; ayarlar formunda alan grupları çizgiyle ayrılır (`FieldGroup`, Bakım sekmesinde de).
 - Dosyalar: işaretli öğe varken "{n} öğeyi sıkıştır…" düğmesi görünür, "Ara…" doğrudan araç çubuğunda; "Diğer işlemler" menüsü kaldırıldı.
 - Docker › Ayarlar › Temizle: "Kullanılmayan imajlar" seçeneği hiçbir kapsayıcının kullanmadığı imajları (etiketliler dahil) siler; onay metni sayıyı ve açılacak yeri söyler.
 - Sunucu › Ayarlar: zaman dilimi seçicisi aranabilir oldu.
@@ -23,6 +27,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Uygulama detayı › Dosyalar sekmesi: uygulama dizinine sınırlı dosya yöneticisi (okuma, yazma, oluşturma, silme, yükleme, arşiv) ve güncel sürümdeki package.json, .env, ecosystem dosyaları için düzenleme kısayolları; düzenleyici sekmeye geri döner.
 
 ### Düzeltmeler
+- Güvenlik duvarı açılırken SSH ve 80/443 kuralları yalnızca mevcut bir ALLOW kuralı bu portu kapsamıyorsa eklenir; önceden her açışta `80,443/tcp` kuralı `80/tcp` + `443/tcp` yanına ikinci kez geliyordu.
 - Sunucu › Ayarlar sekmesi açılırken "ajan bağlı değil" uyarısı bir an görünüp kaybolmuyor.
 - install.sh: elle ya da başka bir dizinden başlatılmış bir pm2 daemon'u varsa durdurup `pm2-root` birimini başlatır; uygulamalar kurulu pm2'den çatallanır (aksi halde uygulama kullanıcıları daemon'un dosyalarını okuyamayıp "MODULE_NOT_FOUND" ile çöküyordu).
 - ConfirmForm sonucu, sayfa verisi yenilenmeden önce bildirilir (yenileme düğmeyi kaldırsa da bildirim kaybolmaz).

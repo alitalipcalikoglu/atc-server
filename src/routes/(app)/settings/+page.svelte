@@ -24,6 +24,7 @@
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import ThemeToggle from '#lib/components/app/ThemeToggle.svelte';
+	import DependenciesTab from './DependenciesTab.svelte';
 	import MaintenanceTab from './MaintenanceTab.svelte';
 	import UpdatesTab from './UpdatesTab.svelte';
 	import { CLOCKS, DATE_STYLES, formatInstant, SAMPLE_INSTANT } from '#lib/datetime.js';
@@ -40,6 +41,7 @@
 		'sessions',
 		'appearance',
 		'maintenance',
+		'dependencies',
 		'updates'
 	] as const;
 	type Tab = (typeof TABS)[number];
@@ -55,6 +57,7 @@
 		sessions: m.settings_tab_sessions,
 		appearance: m.settings_tab_appearance,
 		maintenance: m.settings_tab_maintenance,
+		dependencies: m.settings_tab_dependencies,
 		updates: m.settings_tab_updates
 	};
 
@@ -501,6 +504,14 @@
 				logs={data.maintenance.logs}
 				form={maintenanceForm}
 			/>
+		{/if}
+	</Tabs.Content>
+
+	<Tabs.Content value="dependencies" class="flex flex-col gap-section">
+		{#if data.dependencies}
+			<DependenciesTab data={data.dependencies} />
+		{:else if tab === 'dependencies'}
+			<FormError message={m.deps_unavailable()} />
 		{/if}
 	</Tabs.Content>
 

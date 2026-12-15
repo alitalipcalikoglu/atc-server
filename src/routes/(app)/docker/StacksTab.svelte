@@ -14,10 +14,14 @@
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import SearchField from '#lib/components/app/SearchField.svelte';
+	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { isRunning, stateTone, type ActiveDocker, type StackSummary } from '#lib/docker.js';
 	import { stateLabel } from '#lib/docker-labels.js';
 	import { formatDateTime } from '#lib/format.js';
+	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
 
@@ -34,13 +38,17 @@
 		s.containers.length === 0
 			? m.docker_stack_down()
 			: m.docker_stack_running({ running: running(s), total: s.containers.length });
+
+	let query = $state('');
+	const visible = $derived(stacks.filter((s) => matchesQuery(query, s.name, ...s.services)));
 </script>
 
 <Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.docker_stacks_title()}</h2></Card.Title>
-		<Card.Description>{m.docker_stacks_desc()}</Card.Description>
-	</Card.Header>
+	<ListHeader title={m.docker_stacks_title()} description={m.docker_stacks_desc()}>
+		{#if stacks.length > 0}
+			<SearchField id="stack-filter" label={m.docker_stacks_filter_label()} bind:value={query} />
+		{/if}
+	</ListHeader>
 	<Card.Content>
 		{#if stacks.length === 0}
 			<EmptyState
@@ -48,6 +56,8 @@
 				title={m.docker_stacks_empty_title()}
 				description={m.docker_stacks_empty_desc()}
 			/>
+		{:else if visible.length === 0}
+			<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
 		{:else}
 			<Table.Root aria-label={m.docker_stacks_table()} data-testid="stacks-table">
 				<Table.Header>
@@ -61,17 +71,16 @@
 					</Table.Row>
 				</Table.Header>
 				<Table.Body>
-					{#each stacks as s (s.name)}
+					{#each visible as s (s.name)}
 						<Table.Row data-testid="stack-row" data-name={s.name}>
 							<Table.Cell class="w-full max-w-0 min-w-0 pr-4">
 								<div class="flex min-w-0 flex-col gap-1.5">
-									<span class="font-medium break-all">{s.name}</span>
-									<div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+									<RowTitle name={s.name}>
 										<StatusBadge tone={tone(s)} text={summary(s)} />
-										<span class="text-sm break-all text-muted-foreground">
-											{s.services.join(', ')}
-										</span>
-									</div>
+									</RowTitle>
+									<span class="text-sm break-all text-muted-foreground">
+										{s.services.join(', ')}
+									</span>
 								</div>
 							</Table.Cell>
 							<Table.Cell class="hidden md:table-cell">

@@ -4,12 +4,14 @@
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
 	import ServiceActionMenu from '#lib/components/app/ServiceActionMenu.svelte';
 	import ServiceActionRunner from '#lib/components/app/ServiceActionRunner.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
+	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import { activeTone } from '#lib/services.js';
@@ -30,29 +32,18 @@
 	const inScope = (s: ServiceRow) =>
 		scope === 'all' || (scope === 'active') === (s.active === 'active');
 
-	const visible = $derived.by(() => {
-		const q = query.trim().toLowerCase();
-		return services.filter(
-			(s) =>
-				inScope(s) &&
-				(q === '' || s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q))
-		);
-	});
+	const visible = $derived(
+		services.filter((s) => inScope(s) && matchesQuery(query, s.name, s.description))
+	);
 </script>
 
 <ServiceActionRunner>
 	{#snippet children(run, busy)}
 		<Card.Root>
-			<Card.Header>
-				<Card.Title><h2>{m.services_title()}</h2></Card.Title>
-				<Card.Description class="max-sm:col-start-1 max-sm:row-start-2">
-					{m.services_description()}
-				</Card.Description>
-				<Card.Action class="max-sm:col-start-1 max-sm:row-start-3 max-sm:justify-self-stretch">
-					<SearchField id="service-filter" label={m.services_filter_label()} bind:value={query} />
-					<RefreshButton />
-				</Card.Action>
-			</Card.Header>
+			<ListHeader title={m.services_title()} description={m.services_description()}>
+				<SearchField id="service-filter" label={m.services_filter_label()} bind:value={query} />
+				<RefreshButton />
+			</ListHeader>
 			<Card.Content class="flex flex-col gap-4">
 				<div class="flex min-w-0 flex-wrap items-center justify-end gap-3">
 					<SegmentedControl
