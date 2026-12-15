@@ -1,0 +1,143 @@
+# Sıfır sunucuya kurulum
+
+Bu belge, yeni açılmış bir Ubuntu sunucusuna ATC Server'ın baştan sona kurulumunu anlatır. Komutların tamamı sunucuda çalıştırılır. Süre: yaklaşık 5 dakika.
+
+## 1. Gereksinimler
+
+- Ubuntu 22.04 veya 24.04, amd64 ya da arm64 (Hetzner, DigitalOcean, AWS, Oracle, ev sunucusu fark etmez)
+- root erişimi ya da `sudo` yetkili bir kullanıcı
+- En az 1 GB RAM, 10 GB disk
+- Dışarıdan erişim için 22, 80 ve 443 portları açık (sağlayıcının güvenlik grubu / bulut güvenlik duvarı dahil)
+- Önerilen: sunucuya yönlendirilmiş bir alan adı, örneğin `panel.ornek.com`
+
+Alan adı olmadan da kurulabilir; panel o zaman `http://<sunucu-ip>` üzerinden çalışır. Alan adı ile Caddy otomatik HTTPS sertifikası alır, oturum çerezleri güvenli olur ve telefonlarda panel uygulama olarak ana ekrana eklenebilir.
+
+## 2. Alan adını hazırla (önerilen)
+
+DNS sağlayıcında sunucunun genel IP'sine bir **A kaydı** aç:
+
+| Tür | Ad | Değer |
+| --- | --- | --- |
+| A | `panel` | `<sunucu-ip>` |
+
+Kayıt yayılmadan (`dig +short panel.ornek.com` sunucu IP'sini döndürmeden) kuruluma geçme; aksi halde sertifika alınamaz.
+
+## 3. Sunucuya bağlan
+
+```bash
+ssh root@<sunucu-ip>
+```
+
+Sağlayıcı root yerine başka bir kullanıcı verdiyse (`ubuntu`, `admin`…) aynı şekilde bağlan; aşağıdaki komutlar zaten `sudo` ile çalışır.
+
+## 4. Kur
+
+Alan adı ile, sorusuz:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/alitalipcalikoglu/atc-server/main/install.sh \
+  | sudo bash -s -- --domain panel.ornek.com --ssl --yes
+```
+
+Alan adı olmadan:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/alitalipcalikoglu/atc-server/main/install.sh | sudo bash
+```
+
+`--yes` verilmezse betik sonunda kısa bir görüşme sorar (Enter = varsayılan): panel portu, alan adı, SSL, gece yedeği saati.
+
+Betik sırasıyla şunları yapar:
+
+1. Sistem paketlerini kurar (curl, git, build araçları, rsync…).
+2. `/opt/atc-server/runtime` altına izole bir Node sürümü indirir; sistemin Node'u kullanılmaz.
+3. Caddy'yi kurar ve paneli 80/443'te yayınlar.
+4. En son GitHub sürümünü (`atc-server-<sürüm>.tar.gz`) indirir, SHA-256 özetini doğrular, `/opt/atc-server/releases/<sürüm>` altına açar.
+5. `atc-panel` ve `atc-agent` systemd servislerini kurar ve başlatır; panel `127.0.0.1:3900`'de, agent root yetkisiyle bir unix soketinde çalışır.
+6. Yapılandırmayı `/etc/atc-server/` altına yazar, veritabanı göçlerini çalıştırır.
+7. Sağlık kontrolü yapar ve ekrana **panel adresini ve tek kullanımlık kurulum anahtarını** yazar.
+
+Çıktının sonu şuna benzer:
+
+```
+OK   atc-panel.service active
+OK   agent socket /run/atc-server/agent.sock
+OK   panel health :3900  ({"ok":true,"version":"1.1.0",...})
+
+Kurulum sihirbazı: https://panel.ornek.com/setup
+Kurulum anahtarı: XXXXXXXXXXXXXXXXXXXXXXXX
+```
+
+Anahtarı bir yere kopyala. Kaçırdıysan tekrar yazdırabilirsin:
+
+```bash
+cd /opt/atc-server/current && sudo node scripts/setup.mjs --print-setup-token
+```
+
+Seçenekler: `--port N` panelin iç portu (varsayılan 3900), `--release v1.1.0` belirli bir sürüm, `--no-ssl` alan adı var ama sertifika istenmiyor.
+
+## 5. Güvenlik duvarı
+
+Sunucuda `ufw` etkinse web portlarını aç:
+
+```bash
+sudo ufw allow 80,443/tcp comment 'web (atc)'
+sudo ufw status
+```
+
+`ufw` etkin değilse bu adımı atla; paneldeki **Güvenlik** sayfası güvenlik duvarını SSH ve web portlarını koruyarak etkinleştirebilir. Bulut sağlayıcısının kendi güvenlik duvarında da 22, 80 ve 443 açık olmalı.
+
+## 6. İlk açılış
+
+1. Tarayıcıda `https://panel.ornek.com/setup` aç (alan adı yoksa `http://<sunucu-ip>/setup`).
+2. Kurulum anahtarını gir.
+3. Yönetici kullanıcı adını ve parolasını belirle.
+4. İki aşamalı doğrulamayı (TOTP) kur: QR kodu Google Authenticator, 1Password, Authy gibi bir uygulamaya okut.
+5. Kurtarma kodlarını kaydet; telefonu kaybedersen bunlarla girersin.
+
+Kurulum anahtarı ilk kullanımdan sonra geçersiz olur; `/setup` sayfası kapanır.
+
+## 7. Kontrol
+
+```bash
+curl -s https://panel.ornek.com/api/health
+systemctl status atc-panel atc-agent --no-pager
+```
+
+Sağlık yanıtı `{"ok":true,"version":"1.1.0","db":"ok","setup":"done",...}` olmalı, iki servis de `active (running)`.
+
+## 8. Sonraki adımlar
+
+- **Panel → Sunucu**: CPU, bellek, disk ve servis durumu.
+- **Güvenlik**: güvenlik duvarı, SSH ayarları, fail2ban, yetkili anahtarlar.
+- **Siteler**: alan adı, statik site ya da ters vekil; panelin kendi adresini sonradan değiştirmek için **Siteler → Panel adresi**.
+- **Uygulamalar**: Node uygulamalarını Git deposundan, GitHub hesabından ya da arşivden dağıt; **Git hesapları** sekmesinden GitHub hesabı ekle.
+- **Yedekler**: gece yedeği saati kurulumda ayarlanır; uzak hedef ve geri yükleme buradan yapılır.
+- **Ayarlar → Güncellemeler**: yeni sürüm çıktığında tek tıkla güncelleme; sağlık kontrolü geçmezse önceki sürüme otomatik dönülür.
+
+## 9. Güncelleme ve yeniden kurulum
+
+Aynı kurulum komutunu tekrar çalıştırmak güvenlidir: uygulama son sürüme güncellenir, `/etc/atc-server` ve `/var/lib/atc-server` korunur. Normal güncellemeyi panelden yapmak yeterlidir.
+
+## 10. Önemli yollar
+
+| Yol | İçerik |
+| --- | --- |
+| `/opt/atc-server/current` | Çalışan sürüm (son üç sürüm `releases/` altında tutulur) |
+| `/opt/atc-server/runtime` | Panelin kendi Node'u |
+| `/etc/atc-server/panel.env`, `agent.env` | Yapılandırma; elle düzenlenmez, kurulum betiği yazar |
+| `/var/lib/atc-server` | Veritabanı, yüklemeler, yedekler |
+| `/run/atc-server/agent.sock` | Panel ile root agent arasındaki soket |
+
+## 11. Sorun giderme
+
+```bash
+sudo journalctl -u atc-panel -n 100 --no-pager
+sudo journalctl -u atc-agent -n 100 --no-pager
+sudo journalctl -u caddy -n 50 --no-pager
+```
+
+- **Sertifika alınamadı**: DNS kaydı henüz sunucuyu göstermiyordur ya da 80/443 dışarıdan kapalıdır. Düzeltip `sudo systemctl restart caddy` çalıştır.
+- **Sayfa açılıyor ama form gönderimi 403 veriyor**: panele kurulumda verilen adresten farklı bir adresle giriliyordur. **Siteler → Panel adresi** ile adresi düzelt ya da kurulumu doğru `--domain` ile tekrar çalıştır.
+- **`/setup` açılmıyor**: kurulum tamamlanmıştır; giriş sayfasını kullan.
+- **TOTP cihazı kaybı**: giriş ekranında kurtarma kodlarından birini kullan, sonra **Ayarlar → Güvenlik**'ten iki aşamalı doğrulamayı yeniden kur.
