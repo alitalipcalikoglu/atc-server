@@ -87,6 +87,24 @@ test.describe('signed out', () => {
 		expect(auditActions()).toContain('auth.logout');
 	});
 
+	test('Enter submits the password and the code forms without clicking a button', async ({
+		page
+	}) => {
+		test.setTimeout(150_000);
+		const admin = readAdmin();
+		await page.goto('/login');
+		await page.getByLabel('Kullanıcı adı').fill(admin.username);
+		await page.getByLabel('Parola').fill(admin.password);
+		await page.getByLabel('Parola').press('Enter');
+		await expect(page).toHaveURL(/\/login\/totp$/);
+		await withTotp(async (code) => {
+			await page.getByLabel('Doğrulama kodu').fill(code);
+			await page.getByLabel('Doğrulama kodu').press('Enter');
+			await expect(page).toHaveURL(/\/$/);
+		});
+		await expect(page.locator('h1')).toHaveText('Panel');
+	});
+
 	test('the second-factor page offers a recovery code and rejects a bad one', async ({ page }) => {
 		const admin = readAdmin();
 		await page.goto('/login');
