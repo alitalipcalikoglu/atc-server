@@ -70,9 +70,13 @@
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.action_cancel()}</AlertDialog.Cancel>
+			<!-- bits-ui's Action does not close the dialog itself: close it here, the work goes on -->
 			<AlertDialog.Action
 				class="bg-destructive text-on-accent hover:bg-destructive/90"
-				onclick={() => onconfirm()}
+				onclick={() => {
+					open = false;
+					void onconfirm();
+				}}
 			>
 				{confirmLabel}
 			</AlertDialog.Action>

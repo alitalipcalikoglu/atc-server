@@ -231,6 +231,8 @@ ownTest('logs show the last lines, follow live and can be cleared', async ({ own
 	await expect(confirm).toContainText('yeniden başlamaz');
 	await confirm.getByRole('button', { name: 'Günlükleri temizle', exact: true }).click();
 	await expect(page.getByText(`Logs ${project(t)} günlükleri temizlendi`)).toBeVisible();
+	// the confirm closes on its own once the action is sent
+	await expect(confirm).toHaveCount(0);
 });
 
 ownTest('restarts and stops a running app after a confirm', async ({ own }, t) => {

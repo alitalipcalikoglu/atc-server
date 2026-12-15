@@ -16,6 +16,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Uygulama detayı › Dosyalar sekmesi: uygulama dizinine sınırlı dosya yöneticisi (okuma, yazma, oluşturma, silme, yükleme, arşiv) ve güncel sürümdeki package.json, .env, ecosystem dosyaları için düzenleme kısayolları; düzenleyici sekmeye geri döner.
 
 ### Düzeltmeler
+- Onay pencereleri (günlükleri temizle, yeniden başlat, oturumları sonlandır…) onaylandığında kapanıyor; önceden işlem yapılsa da pencere açık kalıyordu.
 - "Etiketsiz imajlar" temizliği gerçekten yalnızca etiketsiz imajları siliyor; önceden kullanılmayan etiketli imajları da kaldırıyordu.
 - Sunucu saati seçilen zaman diliminde ve canlı akıyor; zaman dilimini kaydet düğmesi seçiciyle hizalı; kenar çubuğunda çıkış ve tema simgeleri aynı hizada.
 - Terminal: devam ettirilen kabuğun hesabı kullanıcı seçiminde görünüyor.

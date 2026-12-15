@@ -110,6 +110,7 @@ ownTest('restarts the database after a confirm', async ({ own }, t) => {
 	await expect(dialog).toContainText('birkaç saniye bağlanamaz');
 	await dialog.getByRole('button', { name: 'Yeniden başlat', exact: true }).click();
 	await expect(page.getByText(`${idOf(t)} yeniden başlatıldı`)).toBeVisible();
+	await expect(dialog).toHaveCount(0);
 	await expect(page.getByTestId('database-state')).toHaveAttribute('data-state', 'running');
 });
 
