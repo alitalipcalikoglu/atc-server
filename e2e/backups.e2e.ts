@@ -299,9 +299,12 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 	await finishJob(page, 'restored 1200 files');
 	const result = page.getByTestId('restore-result').first();
 	await expect(result.getByTestId('restore-path')).toContainText('/restores/');
-	await expect(
-		result.getByRole('button', { name: 'Geri yükleme yolu değerini kopyala' })
-	).toBeVisible();
+	// copying works without the Clipboard API too (the panel may run on plain http)
+	await page.evaluate(() =>
+		Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+	);
+	await result.getByRole('button', { name: 'Geri yükleme yolu değerini kopyala' }).click();
+	await expect(page.getByText('Geri yükleme yolu kopyalandı')).toBeVisible();
 	// the restored tree opens in a dialog with the embedded file manager, not on the Files page
 	await result.getByRole('button', { name: 'Dosyalarda aç…' }).click();
 	const browse = page.getByTestId('browse-dialog');
@@ -322,6 +325,21 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 	await finishJob(page, 'dump ready');
 	await page.goto(`/databases/${DB_ID}?tab=dumps`);
 	await expect(page.getByTestId('dump-row')).toContainText('restic-');
+	// a key/value store restores too: file swap, a start without AOF, AOF back on, normal start
+	await page
+		.getByTestId('dump-row')
+		.getByRole('button', { name: /için işlemler$/ })
+		.click();
+	await page.getByRole('menuitem', { name: 'Geri yükle…' }).click();
+	const kvConfirm = page.getByRole('alertdialog');
+	await expect(kvConfirm).toContainText('iki kez yeniden başlatılır');
+	await kvConfirm.getByRole('button', { name: 'Geri yükle', exact: true }).click();
+	const kvJob = page.getByTestId('job-dialog');
+	await expect(kvJob).toContainText('disable appendonly');
+	await expect(kvJob).toContainText('re-enable appendonly');
+	await expect(kvJob).toContainText('Tamamlandı');
+	await kvJob.getByRole('button', { name: 'Kapat' }).click();
+	expect(auditActions()).toContain('databases.restore');
 
 	await page.goto('/backups');
 	await page.getByRole('button', { name: 'Depoyu doğrula…' }).click();
@@ -342,6 +360,18 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 	expect(auditActions()).toEqual(
 		expect.arrayContaining(['backups.run', 'backups.check', 'backups.restore', 'backups.dump.pull'])
 	);
+
+	// a restore can be removed again: its directory goes, the snapshot stays
+	await page.goto('/backups?tab=snapshots');
+	await page.getByTestId('restore-result').first().getByRole('button', { name: 'Sil…' }).click();
+	const del = page.getByRole('alertdialog');
+	await expect(del).toContainText('/restores/');
+	await expect(del).toContainText('anlık görüntüye dokunulmaz');
+	await del.getByRole('button', { name: 'Geri yüklemeyi sil', exact: true }).click();
+	await expect(page.getByText('Geri yükleme dizini silindi')).toBeVisible();
+	await expect(page.getByTestId('restore-results')).toHaveCount(0);
+	await expect(page.getByTestId('snapshot-row')).toHaveCount(2);
+	expect(auditActions()).toContain('backups.restore.delete');
 });
 
 ownTest('cleans up: schedule off, repository removed, database deleted', async ({ own }, t) => {

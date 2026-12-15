@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-	canRestore,
 	dbStateKey,
 	dbStateTone,
 	dumpTone,
@@ -14,13 +13,6 @@ describe('database helpers', () => {
 	it('lists the pinned engines with their default ports', () => {
 		expect(ENGINES.postgres).toMatchObject({ image: 'postgres:18', port: 5432, hasUsers: true });
 		expect(ENGINES.valkey).toMatchObject({ image: 'valkey/valkey:9', hasUsers: false });
-	});
-
-	it('restores only engines with a dump client', () => {
-		expect(canRestore('postgres')).toBe(true);
-		expect(canRestore('mariadb')).toBe(true);
-		expect(canRestore('redis')).toBe(false);
-		expect(canRestore('valkey')).toBe(false);
 	});
 
 	it('reads the version from the image tag', () => {

@@ -30,7 +30,7 @@ import {
 import { containerAction, dockerStatus } from '#lib/server/docker.js';
 import { parseForm } from '#lib/server/forms.js';
 import { runningJob } from '#lib/server/jobs.js';
-import { canRestore, ENGINES } from '#lib/databases.js';
+import { ENGINES } from '#lib/databases.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -140,7 +140,6 @@ export async function restoreAction(event: RequestEvent): Promise<Outcome> {
 	const row = ownDatabase(parsed.data.id);
 	const dump = listDumps(row.id, 200).find((d) => d.id === parsed.data.dumpId);
 	if (!dump || dump.status !== 'ok') return invalid('restore', m.db_error_dump_missing());
-	if (!canRestore(row.engine)) return invalid('restore', m.db_error_restore_engine());
 	return startAudited(
 		event,
 		AREA,

@@ -168,9 +168,7 @@ export async function loadBackups(
 					.sort((a, b) => b.time.localeCompare(a.time))
 			: null,
 		restores:
-			tab === 'snapshots'
-				? runs.filter((r) => r.kind === 'restore' && r.status === 'ok').slice(0, 3)
-				: []
+			tab === 'snapshots' ? runs.filter((r) => r.kind === 'restore' && r.status === 'ok') : []
 	};
 }
 

@@ -267,6 +267,9 @@ export function pruneRuns(db: Db = getDb(), keep = getMaintenance(db).backupRuns
 export function listRuns(limit = 50, db: Db = getDb()): BackupRunRow[] {
 	return db.select().from(backupRun).orderBy(desc(backupRun.startedAt)).limit(limit).all();
 }
+export function getRun(id: number, db: Db = getDb()): BackupRunRow | undefined {
+	return db.select().from(backupRun).where(eq(backupRun.id, id)).get();
+}
 export function lastRun(kind: string, db: Db = getDb()): BackupRunRow | undefined {
 	return db
 		.select()
@@ -607,6 +610,22 @@ export function restoreFiles(snapshot: string, include: string[], deps: Deps = {
 		},
 		{ exclusive: true }
 	);
+}
+
+/**
+ * Removes a finished restore: its directory under DATA_DIR/restores and the run record. The
+ * snapshot in the repository is untouched, so the same files can be restored again.
+ */
+export async function deleteRestore(run: BackupRunRow, deps: Deps = {}): Promise<string> {
+	const db = deps.db ?? getDb();
+	const dir = run.log?.split('\n')[0] ?? '';
+	if (run.kind !== 'restore' || run.status !== 'ok' || !dir.startsWith(`${RESTORE_DIR()}/`))
+		throw new Error('not a restore directory');
+	await agentOf(deps)
+		.call('fs.delete', { paths: [dir], recursive: true }, { timeoutMs: 600_000 })
+		.catch(() => undefined);
+	db.delete(backupRun).where(eq(backupRun.id, run.id)).run();
+	return dir;
 }
 
 /** Pulls a database dump out of a snapshot into the dumps folder so the Databases page can restore it. */

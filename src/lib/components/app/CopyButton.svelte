@@ -3,13 +3,14 @@
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import { copyText } from '#lib/clipboard.js';
 
 	/** `text` makes it a labelled button instead of the bare icon. */
 	let { value, label, text }: { value: string; label: string; text?: string } = $props();
 
 	async function copy(): Promise<void> {
 		try {
-			await navigator.clipboard.writeText(value);
+			await copyText(value);
 			toast.success(m.copy_done({ label }));
 		} catch {
 			toast.error(m.copy_failed());

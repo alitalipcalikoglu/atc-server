@@ -183,12 +183,14 @@ ownTest('pulls an image as a job and deletes an unused one', async ({ own }, t) 
 	await expect(dialog.getByTestId('image-search')).toHaveCount(0);
 	await dialog.getByLabel('İmaj adı').press('Enter');
 	await expect(dialog.getByTestId('image-search')).toBeVisible();
-	await expect(dialog.getByTestId('image-hit').first()).toContainText('nginx');
-	await dialog.getByTestId('image-hit').filter({ hasText: 'redis' }).first().click();
+	await expect(dialog.getByTestId('image-hit')).toHaveCount(1);
+	await expect(dialog.getByTestId('image-hit').first()).toContainText('redis');
+	await dialog.getByTestId('image-hit').first().click();
 	await expect(dialog.getByLabel('İmaj adı')).toHaveValue('redis');
-	await dialog.getByLabel('İmaj adı').fill('nginx-unit');
+	await dialog.getByLabel('İmaj adı').fill('nginx');
 	await dialog.getByRole('button', { name: 'İmaj bul' }).click();
-	await expect(dialog.getByTestId('image-hit').first()).toBeVisible();
+	await expect(dialog.getByTestId('image-hit')).toHaveCount(2);
+	await expect(dialog.getByTestId('image-hit').last()).toContainText('nginx/unit');
 	await dialog.getByLabel('İmaj adı').fill('alpine:3.22');
 	await dialog.getByRole('button', { name: 'İmajı çek' }).click();
 	const job = page.getByTestId('job-dialog');

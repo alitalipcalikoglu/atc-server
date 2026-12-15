@@ -13,10 +13,10 @@ import {
 	restoreCommand,
 	secretsOf,
 	uploadExtension,
-	uploadedDumpPath,
 	applyPatch,
 	renameCommands,
-	passwordCommands
+	passwordCommands,
+	rdbRestoreScript
 } from './databases.js';
 import { getJob, resetJobs } from './jobs.js';
 
@@ -142,22 +142,40 @@ describe('uploaded dumps', () => {
 		expect(uploadExtension('redis', 'dump.rdb')).toBe('rdb');
 	});
 
-	it('regression: redis and valkey dumps stream to stdout with `-`, never /dev/stdout', () => {
+	it('regression: redis and valkey dumps come from SAVE + the data file, never the --rdb stream', () => {
+		// `--rdb -` ends in a 40-byte EOF marker the server rejects with a CRC error on restore
 		for (const engine of ['redis', 'valkey'] as const) {
 			const d = dumpCommand(
 				{ engine, dbName: null, dbUser: null },
 				{ password: 'pw', rootPassword: null }
 			);
-			expect(d.cmd.slice(-2)).toEqual(['--rdb', '-']);
-			expect(d.cmd).not.toContain('/dev/stdout');
+			expect(d.cmd.slice(0, 2)).toEqual(['sh', '-c']);
+			expect(d.cmd[2]).toContain('SAVE');
+			expect(d.cmd[2]).toContain('cat /data/dump.rdb');
+			expect(d.cmd[2]).not.toContain('--rdb');
 			expect(d.env).toEqual(['REDISCLI_AUTH=pw']);
 		}
-		const path = uploadedDumpPath(
-			{ id: 'shop' },
-			'../we ird/name?.sql',
-			new Date('2026-12-15T01:02:03Z')
-		);
-		expect(path.endsWith('/dumps/shop/20261215T010203Z-upload-name_.sql')).toBe(true);
+	});
+	it('restores an RDB by cutting an old EOF marker, dropping the AOF and starting without it', () => {
+		const script = rdbRestoreScript('/data');
+		expect(script).toContain("grep -qxE '[0-9a-f]{40}'");
+		expect(script).toContain('head -c -40');
+		expect(script).toContain('rm -rf /data/appendonlydir /data/appendonly.aof*');
+		expect(script).toContain('mv /data/dump.rdb.restore /data/dump.rdb');
+		const row = { engine: 'redis', dbName: null, dbUser: null } as const;
+		const secrets = { password: 'pw', rootPassword: null };
+		expect(containerSpec(row, secrets).cmd).toEqual([
+			'redis-server',
+			'--requirepass',
+			'pw',
+			'--appendonly',
+			'yes'
+		]);
+		expect(containerSpec(row, secrets, { appendonly: false }).cmd?.slice(-2)).toEqual([
+			'--appendonly',
+			'no'
+		]);
+		expect(restoreCommand(row, secrets)).toBeNull();
 	});
 });
 

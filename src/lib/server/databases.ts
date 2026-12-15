@@ -79,7 +79,9 @@ export function allocateDbPort(
 /** Container environment / command for the engine's official image (init vars apply once). */
 export function containerSpec(
 	row: Pick<DatabaseRow, 'engine' | 'dbName' | 'dbUser'>,
-	secrets: { password: string; rootPassword: string | null }
+	secrets: { password: string; rootPassword: string | null },
+	/** `appendonly: false` starts redis/valkey without AOF so it reads dump.rdb (RDB restore). */
+	opts: { appendonly?: boolean } = {}
 ): {
 	env: Record<string, string>;
 	cmd?: string[];
@@ -127,7 +129,13 @@ export function containerSpec(
 			const bin = row.engine === 'redis' ? 'redis' : 'valkey';
 			return {
 				env: {},
-				cmd: [`${bin}-server`, '--requirepass', secrets.password, '--appendonly', 'yes'],
+				cmd: [
+					`${bin}-server`,
+					'--requirepass',
+					secrets.password,
+					'--appendonly',
+					opts.appendonly === false ? 'no' : 'yes'
+				],
 				healthcheck: {
 					test: [`${bin}-cli`, '-a', secrets.password, '--no-auth-warning', 'ping'],
 					intervalSec: 10,
@@ -175,12 +183,15 @@ export function dumpCommand(
 		case 'redis':
 		case 'valkey': {
 			const bin = row.engine === 'redis' ? 'redis-cli' : 'valkey-cli';
-			return {
-				// `-` streams the payload to stdout; a /dev/stdout path makes redis-cli fsync a pipe and exit 1
-				cmd: [bin, '--no-auth-warning', '--rdb', '-'],
-				env: [`REDISCLI_AUTH=${secrets.password}`],
-				ext: 'rdb'
-			};
+			// `--rdb` streams the replication payload, which ends in a 40-byte EOF marker the server
+			// refuses to load back (CRC error); SAVE writes a clean file and the server reads it later.
+			const script = [
+				`c="${bin} --no-auth-warning"`,
+				'i=0',
+				'until $c SAVE | grep -q OK; do i=$((i+1)); [ "$i" -ge 120 ] && exit 1; sleep 1; done',
+				`cat ${ENGINES[row.engine].dataPath}/dump.rdb`
+			].join('; ');
+			return { cmd: ['sh', '-c', script], env: [`REDISCLI_AUTH=${secrets.password}`], ext: 'rdb' };
 		}
 	}
 }
@@ -210,9 +221,25 @@ export function restoreCommand(
 				env: [`MYSQL_PWD=${secrets.rootPassword ?? secrets.password}`]
 			};
 		default:
-			// RDB restore needs the server stopped and the file swapped under /data; done through the volume, not exec.
+			// key/value stores: see `restoreRdb` (file swap plus two container recreations)
 			return null;
 	}
+}
+
+/**
+ * Shell that puts an uploaded RDB in place as dump.rdb: a `--rdb` stream from an older panel
+ * version ends in a 40-byte hex EOF marker that is cut off; the AOF is removed so the server
+ * reads the RDB on its next start without AOF.
+ */
+export function rdbRestoreScript(dataPath: string): string {
+	const f = `${dataPath}/dump.rdb`;
+	return [
+		`cat > ${f}.restore`,
+		`if tail -c 40 ${f}.restore | grep -qxE '[0-9a-f]{40}'; then head -c -40 ${f}.restore > ${f}.tmp && mv ${f}.tmp ${f}.restore; fi`,
+		`rm -rf ${dataPath}/appendonlydir ${dataPath}/appendonly.aof*`,
+		`mv ${f}.restore ${f}`,
+		`chown --reference=${dataPath} ${f}`
+	].join(' && ');
 }
 
 export function connectionInfo(row: DatabaseRow, secrets: { password: string }) {
@@ -574,7 +601,8 @@ async function recreateContainer(
 	row: DatabaseRow,
 	next: DatabaseRow,
 	secrets: { password: string; rootPassword: string | null },
-	emit: (line: string) => void
+	emit: (line: string) => void,
+	opts: { appendonly?: boolean } = {}
 ): Promise<void> {
 	emit(`== recreating ${row.containerName}`);
 	if (fake()) {
@@ -594,7 +622,7 @@ async function recreateContainer(
 		{ id: row.containerName, action: 'remove', timeoutSec: 30 },
 		{ timeoutMs: 120_000 }
 	);
-	const spec = containerSpec(next, secrets);
+	const spec = containerSpec(next, secrets, opts);
 	const engine = ENGINES[next.engine];
 	const r = await a.call(
 		'docker.container.create',
@@ -806,11 +834,16 @@ export function restoreDatabase(
 	deps: { agent?: AgentLike } = {}
 ): Job {
 	const a = deps.agent ?? agent;
-	const rc = restoreCommand(row, secretsOf(row));
-	if (!rc) throw new DatabaseError('engine', 'restore via exec is not supported for this engine');
+	const secrets = secretsOf(row);
+	const rc = restoreCommand(row, secrets);
 	return startJob(
 		restoreJobKind(row.id),
 		async (emit) => {
+			if (!rc) {
+				await restoreRdb(a, row, secrets, dump, emit);
+				emit('== done');
+				return { ok: true };
+			}
 			emit(`$ docker exec -i ${row.containerName} ${rc.cmd.join(' ')} < ${dump.path}`);
 			if (fake()) return { ok: true };
 			const r = await a.call(
@@ -833,6 +866,107 @@ export function restoreDatabase(
 		},
 		{ exclusive: true }
 	);
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Redis/Valkey read dump.rdb only when AOF is off, and rewrite their files on shutdown. So: stop
+ * them from writing, swap the file, start once without AOF (loads the RDB), turn AOF back on and
+ * wait for its rewrite, then come back to the normal command line. Two short outages.
+ */
+async function restoreRdb(
+	a: AgentLike,
+	row: DatabaseRow,
+	secrets: { password: string; rootPassword: string | null },
+	dump: DumpRow,
+	emit: (line: string) => void
+): Promise<void> {
+	const bin = row.engine === 'redis' ? 'redis-cli' : 'valkey-cli';
+	const cli = `${bin} --no-auth-warning`;
+	const dataPath = ENGINES[row.engine].dataPath;
+	const env = [`REDISCLI_AUTH=${secrets.password}`];
+	const exec = async (
+		label: string | null,
+		cmd: string[],
+		stdinFile?: string,
+		quiet = false
+	): Promise<string[]> => {
+		if (label) emit(`== ${label}`);
+		if (fake())
+			return [
+				'PONG',
+				'aof_enabled:1',
+				'aof_rewrite_in_progress:0',
+				'aof_rewrite_scheduled:0',
+				'aof_last_bgrewrite_status:ok'
+			];
+		const lines: string[] = [];
+		const r = await a.call(
+			'docker.exec',
+			{ id: row.containerName, cmd, env, stdinFile, timeoutMs: 6 * 3_600_000 },
+			{
+				timeoutMs: 6 * 3_600_000 + 60_000,
+				onEvent: (e, d) => {
+					if (e !== 'log') return;
+					const line = String((d as { line: string }).line);
+					lines.push(line);
+					if (!quiet) emit(line);
+				}
+			}
+		);
+		if (r.exitCode !== 0) throw new Error(`${label ?? cmd.join(' ')}: exited with ${r.exitCode}`);
+		return lines;
+	};
+	await exec('disable appendonly and save points', [
+		'sh',
+		'-c',
+		`${cli} CONFIG SET appendonly no && ${cli} CONFIG SET save ""`
+	]);
+	await exec(
+		`write ${dataPath}/dump.rdb from ${dump.path}`,
+		['sh', '-c', rdbRestoreScript(dataPath)],
+		dump.path
+	);
+	await recreateContainer(a, row, row, secrets, emit, { appendonly: false });
+	emit('== waiting for the server');
+	for (let i = 0; ; i++) {
+		const pong = await exec(null, [bin, '--no-auth-warning', 'PING'], undefined, true).catch(
+			() => []
+		);
+		if (pong.some((l) => l.includes('PONG'))) break;
+		if (i >= 60) throw new Error('server did not come back after the restore');
+		await sleep(1000);
+	}
+	await exec('re-enable appendonly', [
+		bin,
+		'--no-auth-warning',
+		'CONFIG',
+		'SET',
+		'appendonly',
+		'yes'
+	]);
+	for (let i = 0; ; i++) {
+		const info = await exec(
+			null,
+			[bin, '--no-auth-warning', 'INFO', 'persistence'],
+			undefined,
+			true
+		);
+		const has = (s: string) => info.some((l) => l.startsWith(s));
+		if (
+			has('aof_enabled:1') &&
+			has('aof_rewrite_in_progress:0') &&
+			has('aof_rewrite_scheduled:0')
+		) {
+			if (!has('aof_last_bgrewrite_status:ok'))
+				throw new Error('AOF rewrite after the restore failed');
+			break;
+		}
+		if (i >= 600) throw new Error('AOF rewrite after the restore did not finish');
+		await sleep(1000);
+	}
+	await recreateContainer(a, row, row, secrets, emit);
 }
 
 export async function deleteDump(

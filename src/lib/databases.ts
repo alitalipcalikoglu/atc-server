@@ -78,10 +78,6 @@ export const UPLOAD_EXTENSIONS: Record<Engine, readonly string[]> = {
 	valkey: ['rdb']
 };
 
-/** Restoring through `docker exec` works for engines with a SQL/dump client; key-value stores do not. */
-export const canRestore = (engine: Engine): boolean =>
-	engine === 'postgres' || engine === 'mariadb';
-
 /** The image tag, shown as the version ("18" for postgres:18). */
 export function imageVersion(image: string): string {
 	const at = image.indexOf('@');

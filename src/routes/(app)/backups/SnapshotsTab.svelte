@@ -25,6 +25,11 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import FilterTabs from '#lib/components/app/FilterTabs.svelte';
+	import type { ActionOutcome } from '#lib/services.js';
+	import { actionUrl } from '#lib/action-url.js';
+	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
+	import { toast } from 'svelte-sonner';
+	import { page } from '$app/state';
 
 	let {
 		data,
@@ -77,6 +82,20 @@
 						>
 							{m.backup_restore_open()}
 						</Button>
+						<ConfirmForm
+							action={actionUrl(page.url.search, 'deleteRestore')}
+							fields={{ id: String(r.id) }}
+							label={m.backup_restore_delete()}
+							title={m.backup_restore_delete_title()}
+							description={m.backup_restore_delete_desc({ path: restorePath(r.log) })}
+							confirmLabel={m.backup_restore_delete_confirm()}
+							onresult={(res: ActionOutcome) => {
+								if (res.type === 'success' && res.data?.ok)
+									toast.success(m.backup_restore_deleted());
+								else if (res.type === 'success' && typeof res.data?.error === 'string')
+									toast.error(res.data.error);
+							}}
+						/>
 					</div>
 				</div>
 			{/each}

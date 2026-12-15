@@ -25,7 +25,7 @@ import {
 } from './database-actions.js';
 import { getDatabase, listDatabases, listDumps } from './databases.js';
 import { listContainers } from './docker.js';
-import { resetJobs } from './jobs.js';
+import { getJob, resetJobs } from './jobs.js';
 
 function event(fields: Record<string, string>) {
 	return {
@@ -101,13 +101,19 @@ describe('database actions', () => {
 		expect((await listContainers()).some((c) => c.name === 'atc-db-flow')).toBe(false);
 	});
 
-	it('refuses to restore key-value engines', async () => {
+	it('restores key-value engines as a job too (file swap plus container recreations)', async () => {
 		await createDatabaseAction(event({ name: 'Cache', engine: 'valkey', expose: 'false' }));
 		await settle();
 		await dumpAction(event({ id: 'cache' }));
 		await settle();
 		const [dump] = listDumps('cache');
 		const r = await restoreAction(event({ id: 'cache', dumpId: String(dump.id) }));
-		expect(r).toMatchObject({ ok: false });
+		expect(r).toMatchObject({ ok: true });
+		await settle();
+		const jobId = r.ok && typeof r.jobId === 'string' ? r.jobId : '';
+		const lines = (getJob(jobId)?.lines ?? []).join('\n');
+		expect(lines).toContain('disable appendonly');
+		expect(lines).toContain('re-enable appendonly');
+		expect(lines).toContain('== done');
 	});
 });

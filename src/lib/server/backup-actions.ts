@@ -9,9 +9,11 @@ import {
 	clearRepo,
 	connectRepo,
 	dbTag,
+	deleteRestore,
 	describeRepo,
 	getPlan,
 	getRepo,
+	getRun,
 	installRestic,
 	listSnapshots,
 	pullDatabaseDump,
@@ -303,6 +305,22 @@ export async function restoreAction(event: RequestEvent): Promise<Outcome> {
 		() => restoreFiles(snap.id, []),
 		m.backup_error_job_running()
 	);
+}
+
+/** Deletes a restore directory and its record; the snapshot stays in the repository. */
+export async function deleteRestoreAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ id: z.coerce.number().int().positive() }).strict()
+	);
+	if (!parsed.data) return invalid('deleteRestore', m.backup_error_invalid());
+	const run = getRun(parsed.data.id);
+	if (!run || run.kind !== 'restore' || run.status !== 'ok')
+		return invalid('deleteRestore', m.backup_error_restore_gone());
+	return guarded(event, AREA, 'restore.delete', String(run.id), async () => ({
+		path: await deleteRestore(run)
+	}));
 }
 
 export async function pullDumpAction(event: RequestEvent): Promise<Outcome> {

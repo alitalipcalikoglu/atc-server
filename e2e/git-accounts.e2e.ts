@@ -127,7 +127,11 @@ ownTest(
 		await expect(page).toHaveURL(/\/apps\/[\w-]+\?tab=deploy$/);
 		const lockedId = /\/apps\/([\w-]+)\?/.exec(page.url())![1];
 		await page.getByRole('button', { name: 'Anahtarı depoya ekle' }).click();
-		await expect(page.getByText('yönetici yetkisi yok')).toBeVisible();
+		await expect(
+			page.getByText('Depo bulunamadı ya da anahtarın bu depoda yönetici yetkisi yok.', {
+				exact: true
+			})
+		).toBeVisible();
 
 		// removing the account names the apps that were picked through it; they stay
 		await page.goto('/apps?tab=accounts');

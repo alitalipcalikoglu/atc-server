@@ -14,6 +14,7 @@
 	import type { DeploySource } from '#lib/apps.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { postAction } from '#lib/post-action.js';
+	import { copyText } from '#lib/clipboard.js';
 
 	let {
 		source,
@@ -49,7 +50,7 @@
 
 	async function copyKey(key: string): Promise<void> {
 		try {
-			await navigator.clipboard.writeText(key);
+			await copyText(key);
 			toast.success(m.sites_key_copied());
 		} catch {
 			toast.error(m.sites_key_copy_failed());

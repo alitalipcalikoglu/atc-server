@@ -18,7 +18,7 @@
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { actionUrl } from '#lib/action-url.js';
-	import { canRestore, dumpTone, UPLOAD_EXTENSIONS, type DatabaseSummary } from '#lib/databases.js';
+	import { dumpTone, ENGINES, UPLOAD_EXTENSIONS, type DatabaseSummary } from '#lib/databases.js';
 	import DumpUploadDialog from './DumpUploadDialog.svelte';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -54,7 +54,6 @@
 		ok: m.db_dump_ok,
 		failed: m.db_dump_failed
 	};
-	const restorable = $derived(canRestore(database.engine));
 </script>
 
 <Card.Root>
@@ -70,9 +69,6 @@
 				<UploadIcon />{m.db_upload()}
 			</Button>
 		</div>
-		{#if !restorable}
-			<p class="text-sm text-muted-foreground">{m.db_restore_unsupported()}</p>
-		{/if}
 		{#if dumps.length === 0}
 			<EmptyState
 				icon={ArchiveIcon}
@@ -146,14 +142,12 @@
 													</a>
 												{/snippet}
 											</DropdownMenu.Item>
-											{#if restorable}
-												<DropdownMenu.Item
-													class="tap"
-													onSelect={() => (active = { kind: 'restore', dump: d })}
-												>
-													<HistoryIcon />{m.db_restore()}
-												</DropdownMenu.Item>
-											{/if}
+											<DropdownMenu.Item
+												class="tap"
+												onSelect={() => (active = { kind: 'restore', dump: d })}
+											>
+												<HistoryIcon />{m.db_restore()}
+											</DropdownMenu.Item>
 										{/if}
 										{#if d.status !== 'running'}
 											<DropdownMenu.Separator />
@@ -195,7 +189,9 @@
 		bind:open={dialogs.restore.open}
 		danger
 		title={m.db_restore_title({ name: database.name })}
-		description={m.db_restore_desc({ date: formatDateTime(dump.createdAt), name: database.name })}
+		description={ENGINES[database.engine].hasUsers
+			? m.db_restore_desc({ date: formatDateTime(dump.createdAt), name: database.name })
+			: m.db_restore_desc_kv({ date: formatDateTime(dump.createdAt), name: database.name })}
 		action={act('restore')}
 		fields={{ id: database.id, dumpId: String(dump.id) }}
 		submitLabel={m.db_restore_submit()}
