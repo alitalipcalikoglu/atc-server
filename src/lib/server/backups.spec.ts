@@ -30,6 +30,7 @@ import {
 	filesSelection,
 	getPlan,
 	getRepo,
+	listRestores,
 	listRuns,
 	RESTORE_DIR,
 	pruneRuns,
@@ -127,7 +128,12 @@ describe('backups', () => {
 
 	it('clears the run history but keeps running jobs and restores still on disk', async () => {
 		const at = (d: number) => new Date(Date.UTC(2026, 0, d)).toISOString();
-		const rows = [
+		const rows: {
+			kind: string;
+			status: 'ok' | 'failed' | 'running';
+			startedAt: string;
+			log?: string;
+		}[] = [
 			{ kind: 'files', status: 'ok', startedAt: at(1) },
 			{ kind: 'forget', status: 'ok', startedAt: at(2) },
 			{ kind: 'check', status: 'failed', startedAt: at(3) },
@@ -153,6 +159,19 @@ describe('backups', () => {
 		});
 		expect(calls.map((c) => c.op)).toEqual(['fs.du', 'fs.delete']);
 		expect(listRuns(10, db).map((r) => r.kind)).toEqual(['files']);
+	});
+
+	it('lists a finished restore no matter how many runs came after it', () => {
+		const at = (d: number) => new Date(Date.UTC(2026, 0, d)).toISOString();
+		db.insert(backupRun)
+			.values({ kind: 'restore', trigger: 'manual', status: 'ok', startedAt: at(1), log: '/r/a' })
+			.run();
+		for (let i = 2; i < 40; i++)
+			db.insert(backupRun)
+				.values({ kind: 'files', trigger: 'schedule', status: 'ok', startedAt: at(i) })
+				.run();
+		expect(listRuns(30, db).some((r) => r.kind === 'restore')).toBe(false);
+		expect(listRestores(db).map((r) => r.log)).toEqual(['/r/a']);
 	});
 
 	it('forgets chosen snapshots in chunks, prunes once and records a forget run', async () => {

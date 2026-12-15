@@ -7,6 +7,7 @@ import {
 	getPlan,
 	getRepo,
 	lastRun,
+	listRestores,
 	listRuns,
 	listSnapshots,
 	repoStats,
@@ -167,8 +168,8 @@ export async function loadBackups(
 					}))
 					.sort((a, b) => b.time.localeCompare(a.time))
 			: null,
-		restores:
-			tab === 'snapshots' ? runs.filter((r) => r.kind === 'restore' && r.status === 'ok') : []
+		// not from the run window: a restore stays listed until its directory is deleted
+		restores: tab === 'snapshots' ? listRestores().map(runView) : []
 	};
 }
 

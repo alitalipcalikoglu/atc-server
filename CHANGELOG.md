@@ -65,6 +65,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Uygulama detayı › Dosyalar sekmesi: uygulama dizinine sınırlı dosya yöneticisi (okuma, yazma, oluşturma, silme, yükleme, arşiv) ve güncel sürümdeki package.json, .env, ecosystem dosyaları için düzenleme kısayolları; düzenleyici sekmeye geri döner.
 
 ### Düzeltmeler
+- Yedekler › Anlık görüntüler › Son geri yüklemeler: kart son 30 çalıştırma içinden seçiyordu; birkaç gece yedeğinden sonra diskte duran geri yükleme listeden düşüyordu. Geri yüklemeler artık kendi sorgusuyla listelenir ve dizin silinene kadar görünür.
 - Güvenlik duvarı açılırken SSH ve 80/443 kuralları yalnızca mevcut bir ALLOW kuralı bu portu kapsamıyorsa eklenir; önceden her açışta `80,443/tcp` kuralı `80/tcp` + `443/tcp` yanına ikinci kez geliyordu.
 - Sunucu › Ayarlar sekmesi açılırken "ajan bağlı değil" uyarısı bir an görünüp kaybolmuyor.
 - install.sh: elle ya da başka bir dizinden başlatılmış bir pm2 daemon'u varsa durdurup `pm2-root` birimini başlatır; uygulamalar kurulu pm2'den çatallanır (aksi halde uygulama kullanıcıları daemon'un dosyalarını okuyamayıp "MODULE_NOT_FOUND" ile çöküyordu).

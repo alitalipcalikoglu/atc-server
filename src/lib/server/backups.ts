@@ -298,6 +298,15 @@ export function clearRuns(db: Db = getDb()): number {
 		)
 		.run().changes;
 }
+/** Finished restores whose directory is still on disk, newest first: independent of the run window. */
+export function listRestores(db: Db = getDb()): BackupRunRow[] {
+	return db
+		.select()
+		.from(backupRun)
+		.where(and(eq(backupRun.kind, 'restore'), eq(backupRun.status, 'ok')))
+		.orderBy(desc(backupRun.startedAt), desc(backupRun.id))
+		.all();
+}
 export function listRuns(limit = 50, db: Db = getDb()): BackupRunRow[] {
 	return db.select().from(backupRun).orderBy(desc(backupRun.startedAt)).limit(limit).all();
 }
@@ -667,11 +676,7 @@ export async function restoresUsage(
 	deps: Deps = {}
 ): Promise<{ count: number; bytes: number; files: number }> {
 	const db = deps.db ?? getDb();
-	const count = db
-		.select({ n: backupRun.id })
-		.from(backupRun)
-		.where(and(eq(backupRun.kind, 'restore'), eq(backupRun.status, 'ok')))
-		.all().length;
+	const count = listRestores(db).length;
 	if (count === 0) return { count, bytes: 0, files: 0 };
 	const du = await agentOf(deps).call('fs.du', { path: RESTORE_DIR() }, { timeoutMs: 600_000 });
 	return { count, bytes: du.bytes, files: du.files };
@@ -683,11 +688,7 @@ export async function clearRestores(
 ): Promise<{ deleted: number; freedBytes: number }> {
 	const db = deps.db ?? getDb();
 	const usage = await restoresUsage(deps).catch(() => ({ count: 0, bytes: 0, files: 0 }));
-	const runs = db
-		.select()
-		.from(backupRun)
-		.where(and(eq(backupRun.kind, 'restore'), eq(backupRun.status, 'ok')))
-		.all();
+	const runs = listRestores(db);
 	let deleted = 0;
 	for (const run of runs) {
 		await deleteRestore(run, deps);
