@@ -142,6 +142,14 @@ ownTest('opens a new shell as the selected user and lists it', async ({ own }) =
 	await expect(page.locator('tr[data-session-id][data-current="true"]')).toContainText('deploy', {
 		timeout: 15_000
 	});
+
+	// Coming back resumes that shell and the user select shows the account it runs as.
+	await page.goto('/');
+	await page.goto('/terminal');
+	await expect(term.locator('.xterm-rows')).toContainText('as deploy', { timeout: 15_000 });
+	await expect(page.getByRole('combobox', { name: 'Kullanıcı' })).toHaveText('deploy');
+	await page.getByRole('button', { name: 'Oturumu kapat…' }).click();
+	await page.getByRole('button', { name: 'Kapat', exact: true }).click();
 });
 
 ownTest('a shell that exits leaves the session list', async ({ own }) => {

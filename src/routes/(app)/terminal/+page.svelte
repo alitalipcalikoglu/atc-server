@@ -63,6 +63,9 @@
 	function start(resume?: string): void {
 		if (!pane) return;
 		pane.reset();
+		// the select follows the shell on screen, so a resumed shell shows the account it runs as
+		const resumedUser = resume ? data.sessions.find((s) => s.id === resume)?.user : undefined;
+		if (resumedUser && data.users.includes(resumedUser)) user = resumedUser;
 		client.connect(pane.size(), resume, { user: resume ? undefined : user });
 		pane.focus();
 	}
