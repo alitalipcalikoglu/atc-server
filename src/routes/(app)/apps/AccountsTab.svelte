@@ -63,7 +63,7 @@
 				<Table.Body>
 					{#each accounts as a (a.id)}
 						<Table.Row data-testid="git-account-row" data-login={a.login}>
-							<Table.Cell class="max-w-0 min-w-0">
+							<Table.Cell class="w-full max-w-0 min-w-0 pr-4">
 								<div class="flex min-w-0 flex-col gap-1.5">
 									<a
 										class="tap flex min-w-0 items-center gap-2 font-medium break-all hover:underline"
@@ -86,7 +86,7 @@
 									</div>
 								</div>
 							</Table.Cell>
-							<Table.Cell class="text-sm max-sm:hidden">
+							<Table.Cell class="text-sm whitespace-nowrap max-sm:hidden">
 								<div class="flex flex-col gap-1">
 									<span>
 										{a.tokenKind === 'pat'

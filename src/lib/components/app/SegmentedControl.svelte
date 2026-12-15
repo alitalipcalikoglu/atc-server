@@ -17,6 +17,7 @@
 <ToggleGroup.Root
 	type="single"
 	variant="outline"
+	class="flex-wrap"
 	{value}
 	aria-label={label}
 	onValueChange={(v) => {

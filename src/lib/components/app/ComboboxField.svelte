@@ -92,7 +92,7 @@
 		</Popover.Trigger>
 		<Popover.Content class="flex w-(--bits-popover-anchor-width) flex-col gap-2 p-2" align="start">
 			<Input
-				type="search"
+				type="text"
 				{placeholder}
 				aria-label={placeholder}
 				bind:value={query}

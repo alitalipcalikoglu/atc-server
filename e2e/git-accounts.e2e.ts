@@ -91,7 +91,7 @@ ownTest(
 			'on'
 		);
 		await dialog.getByRole('combobox', { name: 'Depo' }).click();
-		await page.getByRole('searchbox', { name: 'Depo ara…' }).fill('shop');
+		await page.getByRole('textbox', { name: 'Depo ara…' }).fill('shop');
 		await expect(page.getByRole('option', { name: /octocat\/workers/ })).toHaveCount(0);
 		await page.getByRole('option', { name: /octocat\/shop/ }).click();
 		// the default branch of the repository is picked and the branch list arrives
