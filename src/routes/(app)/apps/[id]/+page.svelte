@@ -18,6 +18,7 @@
 	import AppDialogs from '../AppDialogs.svelte';
 	import DeployTab from './DeployTab.svelte';
 	import EnvTab from './EnvTab.svelte';
+	import FilesTab from './FilesTab.svelte';
 	import LogsTab from './LogsTab.svelte';
 	import OverviewTab from './OverviewTab.svelte';
 	import SettingsTab from './SettingsTab.svelte';
@@ -25,13 +26,14 @@
 
 	let { data }: PageProps = $props();
 
-	const tabs = ['overview', 'deploy', 'releases', 'logs', 'env', 'settings'] as const;
+	const tabs = ['overview', 'deploy', 'releases', 'logs', 'env', 'files', 'settings'] as const;
 	const tabLabels = {
 		overview: m.apps_tab_overview,
 		deploy: m.apps_tab_deploy,
 		releases: m.apps_tab_releases,
 		logs: m.apps_tab_logs,
 		env: m.apps_tab_env,
+		files: m.apps_tab_files,
 		settings: m.apps_tab_settings
 	};
 	let jobId = $state<string | null>(null);
@@ -91,6 +93,13 @@
 					/>
 				{:else if t === 'logs'}
 					<LogsTab appId={data.app.id} appName={data.app.name} logs={data.logs} />
+				{:else if t === 'files' && data.files}
+					<FilesTab
+						appId={data.app.id}
+						files={data.files}
+						configFiles={data.configFiles}
+						hasRelease={data.app.currentRelease !== null}
+					/>
 				{:else if t === 'env'}
 					<EnvTab
 						text={data.envText}

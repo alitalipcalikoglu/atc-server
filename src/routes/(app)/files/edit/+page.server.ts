@@ -4,7 +4,7 @@ import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { config } from '#lib/server/config.js';
 import { parseForm } from '#lib/server/forms.js';
-import { EDIT_MAX_BYTES, isImageName } from '#lib/files.js';
+import { BACK_RE, EDIT_MAX_BYTES, isImageName } from '#lib/files.js';
 import { absPath } from '#lib/shared/agent/ops.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -15,8 +15,11 @@ export type EditState = 'text' | 'binary' | 'image' | 'too_large';
 export const load: PageServerLoad = async (event) => {
 	requireSudo(event);
 	const parsed = absPath.safeParse(event.url.searchParams.get('path'));
+	const backParam = event.url.searchParams.get('back') ?? '';
 	const base = {
 		path: parsed.success ? parsed.data : '/',
+		/** The listing that opened the editor, when it was not the Files page. */
+		back: BACK_RE.test(backParam) ? backParam : null,
 		socketPath: config.AGENT_SOCKET,
 		agentDown: false,
 		loadError: (parsed.success ? null : m.files_error_invalid()) as string | null,

@@ -22,12 +22,14 @@ import {
 	summarizeProcess
 } from '#lib/server/app-runtime.js';
 import { appEnv, appRecipe, appSource, envToText, listDeploys } from '#lib/server/apps.js';
+import { fileActions } from '#lib/server/file-actions.js';
+import { configFiles, loadFileList } from '#lib/server/files-view.js';
 import { registerKeyAction } from '#lib/server/git-account-actions.js';
 import { listSites, parseDomains } from '#lib/server/sites.js';
 import { joinArgs, memoryToMb } from '#lib/apps.js';
 import type { Actions, PageServerLoad } from './$types';
 
-const TABS = ['overview', 'deploy', 'releases', 'logs', 'env', 'settings'] as const;
+const TABS = ['overview', 'deploy', 'releases', 'logs', 'env', 'files', 'settings'] as const;
 /** The log dialog shows the end of a long log; the full text stays in the database. */
 const LOG_TAIL = 32 * 1024;
 const LOG_LINES = 200;
@@ -45,8 +47,13 @@ export const load: PageServerLoad = async (event) => {
 	const deploys =
 		tab === 'releases' || tab === 'deploy' ? listDeploys(row.id, 20, undefined, 'app') : [];
 	const logs = tab === 'logs' ? await appLogs(row, LOG_LINES).catch(() => null) : null;
+	// the Files tab browses the app directory only; the shortcuts read the current release
+	const files = tab === 'files' ? await loadFileList(event.url, row.dir) : null;
+	const config = tab === 'files' && row.currentRelease ? await configFiles(row.currentRelease) : [];
 	return {
 		tab,
+		files,
+		configFiles: config,
 		app: {
 			id: row.id,
 			name: row.name,
@@ -130,5 +137,7 @@ export const actions: Actions = {
 	process: processAction,
 	flush: flushAction,
 	delete: deleteAppAction,
-	registerKey: registerKeyAction
+	registerKey: registerKeyAction,
+	// the embedded file manager posts to fs_mkdir, fs_delete, … so they never collide with the app's
+	...fileActions('fs_')
 };

@@ -144,8 +144,19 @@ ownTest('deploys from git, then shows the process and the release', async ({ own
 	await expect(rows.first()).toContainText('deadbee');
 	await expect(rows.first().getByTestId('release-current')).toBeVisible();
 	await rowMenu(rows.first(), 'Günlüğü göster…');
-	await expect(page.getByTestId('release-log-dialog')).toContainText('deadbeef');
-	await page.getByTestId('release-log-dialog').getByRole('button', { name: 'Kapat' }).click();
+	const logDialog = page.getByTestId('release-log-dialog');
+	await expect(logDialog).toContainText('deadbeef');
+	// the log dialog grows through three preset sizes and remembers the choice while open
+	await expect(logDialog).toHaveAttribute('data-size', 'sm');
+	await logDialog.getByRole('button', { name: 'Büyük' }).click();
+	await expect(logDialog).toHaveAttribute('data-size', 'lg');
+	await expect(logDialog.getByRole('button', { name: 'Büyük' })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	await logDialog.getByRole('button', { name: 'Orta' }).click();
+	await expect(logDialog).toHaveAttribute('data-size', 'md');
+	await logDialog.getByRole('button', { name: 'Kapat' }).click();
 	await expectNoOverflow(page);
 
 	await page.goto('/apps');
@@ -303,6 +314,34 @@ ownTest(
 		await expect(job).toContainText('ecosystem.config.cjs (web, worker)');
 		await expect(job).toContainText('Tamamlandı');
 		await job.getByRole('button', { name: 'Kapat' }).click();
+
+		// The Files tab is confined to the app directory, lists the release's config files and
+		// opens them in the editor, which comes back to the tab.
+		await page.getByRole('tab', { name: 'Dosyalar' }).click();
+		await expect(page).toHaveURL(/\?tab=files$/);
+		const config = page.getByTestId('app-config-files');
+		await expect(config.locator('[data-config-file="ecosystem.config.cjs"]')).toBeVisible();
+		await expect(config.locator('[data-config-file="package.json"]')).toHaveCount(0);
+		const crumbs = page.getByRole('navigation', { name: 'breadcrumb' });
+		await expect(crumbs).toContainText(id);
+		await expect(crumbs).not.toContainText('srv');
+		await page.goto(`/apps/${id}?tab=files&path=${encodeURIComponent('/etc')}`);
+		await expect(crumbs).toHaveText(id);
+		await page.getByRole('button', { name: 'Yeni klasör…' }).click();
+		const folder = page.getByRole('dialog');
+		await folder.getByLabel('Ad', { exact: true }).fill('notlar');
+		await folder.getByRole('button', { name: 'Klasör oluştur' }).click();
+		const row = page.locator('[data-testid="file-row"][data-name="notlar"]');
+		await expect(row).toHaveAttribute('data-type', 'dir');
+		await row.getByRole('button', { name: 'notlar için işlemler' }).click();
+		await page.getByRole('menuitem', { name: 'Sil…', exact: true }).click();
+		await page.getByRole('alertdialog').getByRole('button', { name: 'Sil', exact: true }).click();
+		await expect(row).toHaveCount(0);
+		await config.getByRole('link', { name: 'Düzenle' }).click();
+		await expect(page).toHaveURL(/\/files\/edit\?path=.*ecosystem\.config\.cjs&back=/);
+		await expect(page.getByRole('textbox')).toHaveValue('module.exports={apps:[]}');
+		await page.getByRole('link', { name: 'Geri' }).click();
+		await expect(page).toHaveURL(new RegExp(`/apps/${id}\\?tab=files`));
 
 		await page.getByRole('tab', { name: 'Genel bakış' }).click();
 		await expect(page.getByTestId('process-status')).toHaveAttribute('data-status', 'online');

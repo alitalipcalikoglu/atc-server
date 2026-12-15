@@ -51,12 +51,42 @@ export function baseName(path: string): string {
 	return path.slice(path.lastIndexOf('/') + 1);
 }
 
+/** A path kept inside `root`: anything that is not the root or below it becomes the root. */
+export function confinePath(root: string, path: string): string {
+	const r = normalizePath(root);
+	const p = normalizePath(path);
+	if (r === '/') return p;
+	return p === r || p.startsWith(`${r}/`) ? p : r;
+}
+
+/** The files of a release worth a shortcut: dependencies, environment and the pm2 ecosystem. */
+export const CONFIG_FILE_NAMES = [
+	'package.json',
+	'.env',
+	'ecosystem.config.cjs',
+	'ecosystem.config.js',
+	'ecosystem.config.json'
+] as const;
+
 export type Crumb = { name: string; path: string };
 
 export function breadcrumbs(path: string): Crumb[] {
 	const crumbs: Crumb[] = [{ name: '/', path: '/' }];
 	let acc = '';
 	for (const part of path.split('/').filter(Boolean)) {
+		acc += `/${part}`;
+		crumbs.push({ name: part, path: acc });
+	}
+	return crumbs;
+}
+
+/** Breadcrumbs that start at `root` (shown by its own name) instead of "/". */
+export function breadcrumbsFrom(root: string, path: string): Crumb[] {
+	const r = normalizePath(root);
+	if (r === '/') return breadcrumbs(path);
+	const crumbs: Crumb[] = [{ name: baseName(r), path: r }];
+	let acc = r;
+	for (const part of confinePath(r, path).slice(r.length).split('/').filter(Boolean)) {
 		acc += `/${part}`;
 		crumbs.push({ name: part, path: acc });
 	}
@@ -130,7 +160,12 @@ export function sortEntries<T extends Sortable>(
 }
 
 /** Link to a folder listing; defaults are left out of the query. */
-export function filesHref(path: string, opts: Partial<Omit<ListQuery, 'path'>> = {}): string {
+/** The listing URL: on the Files page by default, or on another page (`base`) that embeds it. */
+export function filesHref(
+	path: string,
+	opts: Partial<Omit<ListQuery, 'path'>> = {},
+	base = '/files'
+): string {
 	const q = new URLSearchParams();
 	if (path !== '/') q.set('path', path);
 	if (opts.hidden === false) q.set('hidden', '0');
@@ -138,10 +173,15 @@ export function filesHref(path: string, opts: Partial<Omit<ListQuery, 'path'>> =
 	if (opts.order === 'desc') q.set('order', 'desc');
 	if (opts.page && opts.page > 1) q.set('page', String(opts.page));
 	const s = q.toString();
-	return s ? `/files?${s}` : '/files';
+	return s ? `${base}${base.includes('?') ? '&' : '?'}${s}` : base;
 }
 
-export const editHref = (path: string): string => `/files/edit?path=${encodeURIComponent(path)}`;
+/** The editor; `back` is the listing it returns to when that is not the Files page. */
+export const editHref = (path: string, back?: string): string =>
+	`/files/edit?path=${encodeURIComponent(path)}${back ? `&back=${encodeURIComponent(back)}` : ''}`;
+
+/** A `back` query value is only ever a path of this panel: absolute, single slash, no scheme. */
+export const BACK_RE = /^\/(?!\/)[^\s]{0,500}$/;
 export const downloadHref = (path: string, inline = false): string =>
 	`/api/files/download?path=${encodeURIComponent(path)}${inline ? '&inline=1' : ''}`;
 

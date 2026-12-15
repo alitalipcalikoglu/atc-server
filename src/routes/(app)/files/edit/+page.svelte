@@ -26,7 +26,7 @@
 
 	const href = (path: string) => resolve(localizeHref(path) as ResolvablePath);
 	const name = $derived(baseName(data.path));
-	const back = $derived(href(filesHref(parentPath(data.path))));
+	const back = $derived(href(data.back ?? filesHref(parentPath(data.path))));
 
 	// the editor owns its text: saving updates the baseline locally, no reload of the page data
 	let content = $state(untrack(() => data.content));

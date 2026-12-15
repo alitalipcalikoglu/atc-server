@@ -1,0 +1,83 @@
+// The file manager's page data: one directory listing (sorted, paged) plus the files an app's
+// release carries for configuration. Used by the Files page and by an app's Files tab.
+import { z } from 'zod';
+import { agent } from '#lib/server/agent/client.js';
+import { config } from '#lib/server/config.js';
+import {
+	CONFIG_FILE_NAMES,
+	PAGE_SIZE,
+	SORT_KEYS,
+	confinePath,
+	joinPath,
+	normalizePath,
+	sortEntries,
+	type ListQuery
+} from '#lib/files.js';
+import { absPath } from '#lib/shared/agent/ops.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
+
+const querySchema = z.object({
+	path: absPath.transform(normalizePath).catch('/'),
+	hidden: z.enum(['0', '1']).catch('1'),
+	sort: z.enum(SORT_KEYS).catch('name'),
+	order: z.enum(['asc', 'desc']).catch('asc'),
+	page: z.coerce.number().int().min(1).max(100_000).catch(1)
+});
+
+const statDir = (path: string) => agent.call('fs.stat', { path });
+const listDir = async (path: string, hidden: boolean) =>
+	(await agent.call('fs.list', { path, hidden })).entries;
+
+export type FileListData = {
+	query: ListQuery;
+	/** The directory the listing may not leave ("/" on the Files page, the app directory on its tab). */
+	root: string;
+	socketPath: string;
+	agentDown: boolean;
+	/** `not_found` and `forbidden` keep the breadcrumb usable; anything else is shown as is. */
+	loadError: { code: string; message: string } | null;
+	dir: Awaited<ReturnType<typeof statDir>> | null;
+	total: number;
+	entries: Awaited<ReturnType<typeof listDir>>;
+};
+
+/** Reads path/hidden/sort/order/page from the URL; a path outside `root` falls back to the root. */
+export async function loadFileList(url: URL, root = '/'): Promise<FileListData> {
+	const q = querySchema.parse(Object.fromEntries(url.searchParams));
+	const query: ListQuery = { ...q, path: confinePath(root, q.path), hidden: q.hidden === '1' };
+	const base: FileListData = {
+		query,
+		root: normalizePath(root),
+		socketPath: config.AGENT_SOCKET,
+		agentDown: false,
+		loadError: null,
+		dir: null,
+		total: 0,
+		entries: []
+	};
+	try {
+		const [dir, list] = await Promise.all([statDir(query.path), listDir(query.path, query.hidden)]);
+		const sorted = sortEntries(list, query.sort, query.order);
+		base.dir = dir;
+		base.total = sorted.length;
+		base.entries = sorted.slice((query.page - 1) * PAGE_SIZE, query.page * PAGE_SIZE);
+	} catch (err) {
+		if (err instanceof AgentError) base.loadError = { code: err.code, message: err.message };
+		else base.agentDown = true;
+	}
+	return base;
+}
+
+export type ConfigFile = { name: string; path: string; size: number; mtime: string };
+
+/** The configuration files present in a release directory, in the fixed order of the candidates. */
+export async function configFiles(releaseDir: string): Promise<ConfigFile[]> {
+	const found = await Promise.all(
+		CONFIG_FILE_NAMES.map(async (name): Promise<ConfigFile | null> => {
+			const path = joinPath(releaseDir, name);
+			const st = await agent.call('fs.stat', { path }).catch(() => null);
+			return st && st.type === 'file' ? { name, path, size: st.size, mtime: st.mtime } : null;
+		})
+	);
+	return found.filter((f): f is ConfigFile => f !== null);
+}

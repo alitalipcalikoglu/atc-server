@@ -9,6 +9,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Sunucu › Ayarlar: zaman dilimi seçicisi aranabilir oldu.
 - Ayarlar › Görünüm › Tarih ve saat: paneldeki her tarih için zaman dilimi, tarih sırası ve 12/24 saat biçimi seçilir (panel geneli; varsayılan UTC, yıl-ay-gün, 24 saat).
 - Ayarlar › Güncellemeler: "Güncel" rozeti kart başlığının yanında.
+- Günlük pencereleri (sürüm günlüğü, iş günlüğü) küçük, orta ve büyük olmak üzere üç boyda açılabilir.
+- Uygulama detayı › Dosyalar sekmesi: uygulama dizinine sınırlı dosya yöneticisi (okuma, yazma, oluşturma, silme, yükleme, arşiv) ve güncel sürümdeki package.json, .env, ecosystem dosyaları için düzenleme kısayolları; düzenleyici sekmeye geri döner.
 
 ### Düzeltmeler
 - "Etiketsiz imajlar" temizliği gerçekten yalnızca etiketsiz imajları siliyor; önceden kullanılmayan etiketli imajları da kaldırıyordu.

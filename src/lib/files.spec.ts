@@ -10,7 +10,10 @@ import {
 	parentPath,
 	parseOctal,
 	sortEntries,
-	uploadHref
+	uploadHref,
+	breadcrumbsFrom,
+	confinePath,
+	editHref
 } from './files.js';
 
 describe('file manager paths', () => {
@@ -94,5 +97,37 @@ describe('file manager sorting', () => {
 			'a.txt',
 			'b.txt'
 		]);
+	});
+});
+
+describe('embedded file manager', () => {
+	it('keeps a path inside its root', () => {
+		expect(confinePath('/srv/apps/shop', '/srv/apps/shop/releases')).toBe(
+			'/srv/apps/shop/releases'
+		);
+		expect(confinePath('/srv/apps/shop', '/srv/apps/shop')).toBe('/srv/apps/shop');
+		expect(confinePath('/srv/apps/shop', '/srv/apps/shop-2')).toBe('/srv/apps/shop');
+		expect(confinePath('/srv/apps/shop', '/etc')).toBe('/srv/apps/shop');
+		expect(confinePath('/', '/etc')).toBe('/etc');
+	});
+	it('starts the breadcrumb at the root', () => {
+		expect(breadcrumbsFrom('/srv/apps/shop', '/srv/apps/shop/releases/1')).toEqual([
+			{ name: 'shop', path: '/srv/apps/shop' },
+			{ name: 'releases', path: '/srv/apps/shop/releases' },
+			{ name: '1', path: '/srv/apps/shop/releases/1' }
+		]);
+		expect(breadcrumbsFrom('/', '/etc')).toEqual([
+			{ name: '/', path: '/' },
+			{ name: 'etc', path: '/etc' }
+		]);
+	});
+	it('builds listing and editor links for another page', () => {
+		expect(filesHref('/srv/apps/shop', { hidden: false }, '/apps/shop?tab=files')).toBe(
+			'/apps/shop?tab=files&path=%2Fsrv%2Fapps%2Fshop&hidden=0'
+		);
+		expect(filesHref('/', {}, '/apps/shop?tab=files')).toBe('/apps/shop?tab=files');
+		expect(editHref('/a/b.txt', '/apps/shop?tab=files')).toBe(
+			'/files/edit?path=%2Fa%2Fb.txt&back=%2Fapps%2Fshop%3Ftab%3Dfiles'
+		);
 	});
 });

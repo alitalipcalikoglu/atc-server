@@ -36,13 +36,16 @@
 		active = $bindable(null),
 		dir,
 		selection,
-		onjob
+		onjob,
+		actionPrefix = ''
 	}: {
 		active: ActiveDialog;
 		dir: string;
 		/** Entries ticked in the list; the compress dialog archives these. */
 		selection: readonly FsEntry[];
 		onjob: (kind: 'extract' | 'compress', jobId: string) => void;
+		/** Prefix of the form action names on the page that embeds the manager. */
+		actionPrefix?: string;
 	} = $props();
 
 	const is = (kind: DialogKind): boolean => active?.kind === kind;
@@ -119,7 +122,8 @@
 	};
 
 	// the query stays in the action URL: the page reloads its data for the URL it ends up on
-	const act = (name: string): string => `${page.url.search ? `${page.url.search}&` : '?'}/${name}`;
+	const act = (name: string): string =>
+		`${page.url.search ? `${page.url.search}&` : '?'}/${actionPrefix}${name}`;
 	const formats = ARCHIVE_FORMATS.map((f) => ({ value: f, label: f }));
 	const href = (path: string) => resolve(localizeHref(path) as ResolvablePath);
 </script>
