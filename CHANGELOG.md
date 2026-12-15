@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-15
+
 ### Değişenler
 - Uygulamanın başlangıç dosyası isteğe bağlı oldu: boş bırakılırsa depodaki `ecosystem.config.cjs/js/json` girdileri ayrı pm2 süreçleri olarak (`app-<id>:<girdi>`) başlatılır, yoksa `package.json` `start` betiği çalıştırılır; durum, yeniden başlat/durdur ve günlükler tüm girdileri kapsar ve genel bakışta süreç tablosu görünür.
 - Yedekler › Plan sekmesi üç bölüme ayrıldı (yedekleme zamanı, kapsam, saklama kuralı), her biri kendi düğmesiyle kaydedilir; sıklık ve depo doğrulaması hazır seçeneklerle seçilir, cron yalnızca "Özel"de görünür; saklama için hazır kurallar eklendi.
@@ -89,5 +91,6 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Kendini güncelleme
 - `install/update.sh` transient systemd birimi olarak çalışır: indir → sha256 → ayrı dizinde derle → takas → sağlık doğrulaması; başarısızlıkta önceki sürüme otomatik dönüş. Son 3 sürüm diskte tutulur.
 
-[Unreleased]: https://github.com/alitalipcalikoglu/atc-server/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/alitalipcalikoglu/atc-server/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/alitalipcalikoglu/atc-server/releases/tag/v1.1.0
 [1.0.0]: https://github.com/alitalipcalikoglu/atc-server/releases/tag/v1.0.0
