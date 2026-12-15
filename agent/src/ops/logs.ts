@@ -1,0 +1,166 @@
+// Log files the panel keeps in check: pm2 logs of hosted apps under /srv/apps/*/logs, container json
+// logs and the systemd journal. Sizes, limits (rotation / truncation / journald drop-in) and clearing.
+import {
+	copyFile,
+	mkdir,
+	readdir,
+	rename,
+	rm,
+	stat,
+	truncate,
+	writeFile,
+	chown
+} from 'node:fs/promises';
+import { join } from 'node:path';
+import { defineOp } from './registry.ts';
+import { exec } from '../exec.ts';
+import { containerLogFiles, inspectLogPath } from './docker.ts';
+import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+
+const APPS_DIR = '/srv/apps';
+const JOURNALD_DROPIN = '/etc/systemd/journald.conf.d/atc-server.conf';
+const SYSTEMCTL_ENV = { SYSTEMD_COLORS: '0', SYSTEMD_PAGER: '' };
+const LOG_FILE = /\.log(\.\d+)?$/;
+
+/** Every log file of every hosted app: <dir>/logs/*.log and its rotated copies. */
+async function appLogFiles(): Promise<string[]> {
+	const out: string[] = [];
+	const apps = await readdir(APPS_DIR, { withFileTypes: true }).catch(() => []);
+	for (const a of apps) {
+		if (!a.isDirectory()) continue;
+		const dir = join(APPS_DIR, a.name, 'logs');
+		const files = await readdir(dir).catch(() => []);
+		for (const f of files) if (LOG_FILE.test(f)) out.push(join(dir, f));
+	}
+	return out;
+}
+
+async function sizeOf(path: string): Promise<number> {
+	return stat(path).then(
+		(s) => s.size,
+		() => 0
+	);
+}
+async function totalSize(paths: string[]): Promise<number> {
+	let n = 0;
+	for (const p of paths) n += await sizeOf(p);
+	return n;
+}
+
+/** `56.0M` / `1.2G` / `512B` -> bytes. */
+export function parseSize(text: string): number {
+	const m = /([\d.]+)\s*([KMGT]?)B?\b/i.exec(text);
+	if (!m) return 0;
+	const units: Record<string, number> = {
+		'': 1,
+		K: 1024,
+		M: 1024 ** 2,
+		G: 1024 ** 3,
+		T: 1024 ** 4
+	};
+	const unit = units[(m[2] ?? '').toUpperCase()] ?? 1;
+	return Math.round(Number(m[1]) * unit);
+}
+
+async function journalUsage(): Promise<number> {
+	const r = await exec('journalctl', ['--disk-usage'], {
+		env: SYSTEMCTL_ENV,
+		timeoutMs: 15_000
+	}).catch(() => null);
+	return r ? parseSize(r.stdout) : 0;
+}
+
+defineOp('logs.usage', async ({ parts }) => {
+	const want = (p: 'apps' | 'docker' | 'journal') => !parts || parts.includes(p);
+	const [appsBytes, dockerBytes, journalBytes] = await Promise.all([
+		want('apps') ? appLogFiles().then(totalSize) : 0,
+		want('docker') ? containerLogFiles().then((l) => totalSize(l.map((c) => c.path))) : 0,
+		want('journal') ? journalUsage() : 0
+	]);
+	return { appsBytes, dockerBytes, journalBytes };
+});
+
+defineOp('logs.configure', async ({ journalDays, journalMaxMb }) => {
+	await mkdir('/etc/systemd/journald.conf.d', { recursive: true });
+	await writeFile(
+		JOURNALD_DROPIN,
+		`# written by ATC Server (Settings › Maintenance); edits are overwritten\n[Journal]\nSystemMaxUse=${journalMaxMb}M\nMaxRetentionSec=${journalDays}day\n`,
+		{ mode: 0o644 }
+	);
+	await exec('systemctl', ['restart', 'systemd-journald'], {
+		env: SYSTEMCTL_ENV,
+		timeoutMs: 30_000
+	});
+	await exec('journalctl', [`--vacuum-time=${journalDays}d`, `--vacuum-size=${journalMaxMb}M`], {
+		env: SYSTEMCTL_ENV,
+		timeoutMs: 60_000,
+		okCodes: [0, 1]
+	});
+	return { ok: true as const };
+});
+
+/** copy + truncate rotation of one file: f -> f.1 -> f.2 ... up to `keep` copies. */
+async function rotate(path: string, keep: number): Promise<void> {
+	const s = await stat(path);
+	await rm(`${path}.${keep}`, { force: true });
+	for (let i = keep - 1; i >= 1; i--) {
+		await rename(`${path}.${i}`, `${path}.${i + 1}`).catch(() => undefined);
+	}
+	await copyFile(path, `${path}.1`);
+	await chown(`${path}.1`, s.uid, s.gid).catch(() => undefined);
+	await truncate(path, 0);
+}
+
+defineOp('logs.trimApps', async ({ maxBytes, keep }) => {
+	let rotated = 0;
+	for (const f of await appLogFiles()) {
+		if (!f.endsWith('.log')) continue;
+		if ((await sizeOf(f)) <= maxBytes) continue;
+		await rotate(f, keep);
+		rotated++;
+	}
+	return { rotated };
+});
+
+defineOp('logs.trimDocker', async ({ maxBytes }) => {
+	let truncated = 0;
+	for (const c of await containerLogFiles()) {
+		if ((await sizeOf(c.path)) <= maxBytes) continue;
+		await truncate(c.path, 0);
+		truncated++;
+	}
+	return { truncated };
+});
+
+defineOp('logs.clear', async ({ target, id }) => {
+	if (target === 'journal') {
+		const before = await journalUsage();
+		await exec('journalctl', ['--rotate'], {
+			env: SYSTEMCTL_ENV,
+			timeoutMs: 30_000,
+			okCodes: [0, 1]
+		});
+		await exec('journalctl', ['--vacuum-time=1s'], {
+			env: SYSTEMCTL_ENV,
+			timeoutMs: 60_000,
+			okCodes: [0, 1]
+		});
+		const after = await journalUsage();
+		return { ok: true as const, freedBytes: Math.max(0, before - after) };
+	}
+	if (target === 'docker') {
+		if (!id) throw new AgentError('bad_request', 'container id missing');
+		const path = await inspectLogPath(id);
+		if (!path) throw new AgentError('not_found', `container ${id} has no log file`);
+		const freedBytes = await sizeOf(path);
+		await truncate(path, 0);
+		return { ok: true as const, freedBytes };
+	}
+	let freedBytes = 0;
+	for (const f of await appLogFiles()) {
+		freedBytes += await sizeOf(f);
+		if (f.endsWith('.log')) await truncate(f, 0);
+		else await rm(f, { force: true });
+	}
+	return { ok: true as const, freedBytes };
+});

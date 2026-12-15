@@ -224,6 +224,20 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 			return ok({ ok: true });
 		case 'pm2.logs':
 			return ok({ out: [`${str(p.name)} listening`], err: [] });
+		case 'logs.usage':
+			return ok({
+				appsBytes: 3 * 1024 * 1024,
+				dockerBytes: 2 * 1024 * 1024,
+				journalBytes: 48 * 1024 * 1024
+			});
+		case 'logs.configure':
+			return ok({ ok: true });
+		case 'logs.trimApps':
+			return ok({ rotated: 0 });
+		case 'logs.trimDocker':
+			return ok({ truncated: 0 });
+		case 'logs.clear':
+			return ok({ ok: true, freedBytes: 1024 * 1024 });
 		case 'pm2.flush':
 			return ok({ ok: true });
 		case 'runtime.list':

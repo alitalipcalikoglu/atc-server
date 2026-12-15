@@ -23,6 +23,7 @@ import { startScheduler } from '#lib/server/scheduler.js';
 import { registerSchedules } from '#lib/server/backups.js';
 import { startNotifications } from '#lib/server/notify/index.js';
 import { startUpdateChecks } from '#lib/server/updates.js';
+import { registerMaintenance } from '#lib/server/maintenance.js';
 
 if (!building) {
 	migrateOnBoot();
@@ -33,6 +34,7 @@ if (!building) {
 	registerSchedules();
 	startNotifications();
 	startUpdateChecks();
+	registerMaintenance();
 	startScheduler();
 }
 

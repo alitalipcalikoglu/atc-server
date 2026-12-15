@@ -85,7 +85,24 @@
 <Card.Root>
 	<Card.Header>
 		<Card.Title><h2>{m.apps_logs_title()}</h2></Card.Title>
-		<Card.Description>{m.apps_logs_desc({ lines: 200 })}</Card.Description>
+		<Card.Description class="max-sm:col-start-1 max-sm:row-start-2">
+			{m.apps_logs_desc({ lines: 200 })}
+		</Card.Description>
+		<Card.Action class="max-sm:col-start-1 max-sm:row-start-3 max-sm:justify-self-start">
+			<ConfirmForm
+				action={act('flush')}
+				label={m.apps_logs_flush()}
+				title={m.apps_logs_flush_title({ name: appName })}
+				description={m.apps_logs_flush_desc()}
+				confirmLabel={m.apps_logs_flush_submit()}
+				onresult={(r: ActionOutcome) => {
+					if (r.type === 'success' && r.data?.ok)
+						toast.success(m.apps_logs_flushed({ name: appName }));
+					else if (r.type === 'success' && typeof r.data?.error === 'string')
+						toast.error(r.data.error);
+				}}
+			/>
+		</Card.Action>
 	</Card.Header>
 	<Card.Content class="flex flex-col gap-4">
 		{#if logs === null}
@@ -117,20 +134,5 @@
 		{:else}
 			<LogView {rows} follow label={m.apps_logs_label()} class="h-[60vh] min-h-64" />
 		{/if}
-		<div>
-			<ConfirmForm
-				action={act('flush')}
-				label={m.apps_logs_flush()}
-				title={m.apps_logs_flush_title({ name: appName })}
-				description={m.apps_logs_flush_desc()}
-				confirmLabel={m.apps_logs_flush_submit()}
-				onresult={(r: ActionOutcome) => {
-					if (r.type === 'success' && r.data?.ok)
-						toast.success(m.apps_logs_flushed({ name: appName }));
-					else if (r.type === 'success' && typeof r.data?.error === 'string')
-						toast.error(r.data.error);
-				}}
-			/>
-		</div>
 	</Card.Content>
 </Card.Root>

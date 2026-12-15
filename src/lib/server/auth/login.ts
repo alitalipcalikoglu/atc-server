@@ -4,6 +4,7 @@ import { loginAttempt, user } from '../db/schema.js';
 import { loginByIp, loginByUsername, longestBlock } from '../security/ratelimit.js';
 import { burnVerify, needsRehash, hashPassword, verifyHash } from '../security/password.js';
 import { getUserByUsername, type UserRow } from './users.js';
+import { getMaintenance } from '#lib/server/maintenance-settings.js';
 
 /** Short-lived signed cookie that carries a user between the password and the second-factor step. */
 export const LOGIN_COOKIE = 'atc_login';
@@ -69,7 +70,12 @@ export async function attemptPassword(
 	return { ok: true, user: row };
 }
 
-export function pruneLoginAttempts(database: Db = getDb(), now = Date.now()): void {
-	const cutoff = new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString();
-	database.delete(loginAttempt).where(lt(loginAttempt.at, cutoff)).run();
+/** Removes attempts older than `days` (the maintenance setting unless given). */
+export function pruneLoginAttempts(
+	database: Db = getDb(),
+	now = Date.now(),
+	days = getMaintenance(database).loginAttemptsDays
+): number {
+	const cutoff = new Date(now - days * 24 * 60 * 60 * 1000).toISOString();
+	return database.delete(loginAttempt).where(lt(loginAttempt.at, cutoff)).run().changes;
 }

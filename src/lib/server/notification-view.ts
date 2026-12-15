@@ -5,6 +5,7 @@ import { getDb } from '#lib/server/db/index.js';
 import { notificationEvent } from '#lib/server/db/schema.js';
 import { listChannels, publicConfig, type ChannelRow } from '#lib/server/notify/index.js';
 import {
+	clearableEvents,
 	getRules,
 	openEvents,
 	type EventRow,
@@ -59,7 +60,7 @@ export type PushView = {
 export type NotificationData = {
 	channels: ChannelView[] | null;
 	rules: NotifyRules | null;
-	events: { open: EventView[]; recent: EventView[] } | null;
+	events: { open: EventView[]; recent: EventView[]; clearable: number } | null;
 	push: PushView | null;
 };
 
@@ -138,7 +139,11 @@ export function loadNotifications(
 		const recent = recentRows(severity);
 		const all = [...new Set([...open, ...recent].map((e) => e.id))];
 		const deliveries = eventDeliveries(all);
-		out.events = { open: eventViews(open, deliveries), recent: eventViews(recent, deliveries) };
+		out.events = {
+			open: eventViews(open, deliveries),
+			recent: eventViews(recent, deliveries),
+			clearable: clearableEvents()
+		};
 	} else {
 		out.push = {
 			publicKey: vapidKeys().publicKey,

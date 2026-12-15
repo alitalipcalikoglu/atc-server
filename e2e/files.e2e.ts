@@ -344,20 +344,11 @@ ownTest('compresses the ticked items as a job', async ({ own }, testInfo) => {
 	await put(page, `${root}/paketlenecek.txt`, 'x');
 	await page.goto(dirUrl(root));
 
-	// nothing ticked yet: the dialog says so and offers no submit that works
-	await page.getByRole('button', { name: 'Diğer işlemler' }).click();
-	await page.getByRole('menuitem', { name: 'Sıkıştır…' }).click();
-	await expect(page.getByRole('dialog')).toContainText(
-		'Önce listeden sıkıştırılacak öğeleri işaretleyin.'
-	);
-	await expect(
-		page.getByRole('dialog').getByRole('button', { name: 'Sıkıştır', exact: true })
-	).toBeDisabled();
-	await page.keyboard.press('Escape');
-
+	// nothing ticked yet: no compress button; ticking one shows it with the count
+	await expect(page.getByTestId('compress-selected')).toHaveCount(0);
 	await page.getByRole('checkbox', { name: 'paketlenecek.txt öğesini seç' }).click();
-	await page.getByRole('button', { name: 'Diğer işlemler' }).click();
-	await page.getByRole('menuitem', { name: 'Sıkıştır…' }).click();
+	await expect(page.getByTestId('compress-selected')).toHaveText('1 öğeyi sıkıştır…');
+	await page.getByTestId('compress-selected').click();
 	const dialog = page.getByRole('dialog');
 	await expect(dialog.getByLabel('Arşiv adı')).toHaveValue('paketlenecek');
 	await dialog.getByRole('radio', { name: 'tar.gz' }).click();
@@ -376,8 +367,7 @@ ownTest('searches by name under the current folder', async ({ own }, testInfo) =
 	const root = base(testInfo.project.name);
 	await put(page, `${root}/docs/ozel-arama-hedefi.txt`, 'x');
 	await page.goto(dirUrl(root));
-	await page.getByRole('button', { name: 'Diğer işlemler' }).click();
-	await page.getByRole('menuitem', { name: 'Ara…' }).click();
+	await page.getByRole('button', { name: 'Ara…' }).click();
 	const dialog = page.getByRole('dialog');
 	await dialog.getByLabel('Aranacak ad').fill('ozel-arama');
 	await dialog.getByRole('button', { name: 'Ara', exact: true }).click();
@@ -388,8 +378,7 @@ ownTest('searches by name under the current folder', async ({ own }, testInfo) =
 	await expect(page.locator('h1')).toHaveText('ozel-arama-hedefi.txt');
 
 	await page.goBack();
-	await page.getByRole('button', { name: 'Diğer işlemler' }).click();
-	await page.getByRole('menuitem', { name: 'Ara…' }).click();
+	await page.getByRole('button', { name: 'Ara…' }).click();
 	await page.getByRole('dialog').getByLabel('Aranacak ad').fill('yok-boyle-bir-sey');
 	await page.getByRole('dialog').getByRole('button', { name: 'Ara', exact: true }).click();
 	await expect(page.getByRole('dialog')).toContainText('Eşleşen öğe yok.');
@@ -406,7 +395,7 @@ ownTest('the layout holds at the project width', async ({ own }, testInfo) => {
 		await expect(page.getByRole('columnheader', { name: 'Sahip' })).toBeHidden();
 		await expect(page.getByRole('columnheader', { name: 'İzinler' })).toBeHidden();
 		const toolbar = await page.getByRole('button', { name: 'Yükle…' }).boundingBox();
-		const more = await page.getByRole('button', { name: 'Diğer işlemler' }).boundingBox();
+		const more = await page.getByRole('button', { name: 'Ara…' }).boundingBox();
 		expect(more!.y + more!.height - toolbar!.y).toBeLessThan(2 * 44 + 16);
 		const heights = await page
 			.getByRole('button', { name: /için işlemler$/ })

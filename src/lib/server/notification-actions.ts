@@ -18,7 +18,7 @@ import {
 } from '#lib/server/notify/index.js';
 import { channelConfigs, decryptConfig } from '#lib/server/notify/channels/index.js';
 import { removeSubscription } from '#lib/server/notify/channels/webpush.js';
-import { getRules, notify, resolve } from '#lib/server/notify/events.js';
+import { clearEvents, getRules, notify, resolve } from '#lib/server/notify/events.js';
 import { channelDelivery, eventDeliveries, retryChannel } from '#lib/server/notify/outbox.js';
 import { notificationEvent } from '#lib/server/db/schema.js';
 import { CHANNEL_KINDS, EVENT_KINDS, SEVERITIES, type ChannelKind } from '#lib/shared/notify.js';
@@ -343,6 +343,12 @@ export async function eventResolveAction(event: RequestEvent): Promise<Outcome> 
 		});
 		return { title: row.title };
 	});
+}
+
+/** Removes every settled event and its delivery history; open alerts stay. */
+export async function eventsClearAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	return guarded(event, AREA, 'events.clear', 'events', () => ({ deleted: clearEvents() }));
 }
 
 const testEventForm = z

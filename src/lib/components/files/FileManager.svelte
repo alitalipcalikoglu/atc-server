@@ -174,29 +174,19 @@
 						<Button variant="secondary" class="tap" onclick={() => (active = { kind: 'touch' })}>
 							<FilePlusIcon />{m.files_new_file()}
 						</Button>
-						<DropdownMenu.Root>
-							<DropdownMenu.Trigger>
-								{#snippet child({ props })}
-									<Button
-										{...props}
-										variant="outline"
-										size="icon"
-										class="tap"
-										aria-label={m.files_more()}
-									>
-										<EllipsisIcon />
-									</Button>
-								{/snippet}
-							</DropdownMenu.Trigger>
-							<DropdownMenu.Content align="end">
-								<DropdownMenu.Item class="tap" onSelect={() => (active = { kind: 'compress' })}>
-									<ArchiveIcon />{m.files_compress()}
-								</DropdownMenu.Item>
-								<DropdownMenu.Item class="tap" onSelect={() => (active = { kind: 'search' })}>
-									<SearchIcon />{m.files_search()}
-								</DropdownMenu.Item>
-							</DropdownMenu.Content>
-						</DropdownMenu.Root>
+						<Button variant="secondary" class="tap" onclick={() => (active = { kind: 'search' })}>
+							<SearchIcon />{m.files_search()}
+						</Button>
+						{#if selection.length > 0}
+							<Button
+								variant="secondary"
+								class="tap"
+								data-testid="compress-selected"
+								onclick={() => (active = { kind: 'compress' })}
+							>
+								<ArchiveIcon />{m.files_compress_selected({ count: selection.length })}
+							</Button>
+						{/if}
 					{/if}
 					<div class="flex min-h-9 items-center gap-2 sm:ml-auto">
 						<Switch

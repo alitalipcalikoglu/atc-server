@@ -3,9 +3,11 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import ComboboxField from '#lib/components/app/ComboboxField.svelte';
+	import FieldGroup from '#lib/components/app/FieldGroup.svelte';
 	import NumberField from '#lib/components/app/NumberField.svelte';
 	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
+	import TextareaField from '#lib/components/app/TextareaField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { AppValues } from '#lib/apps.js';
@@ -104,6 +106,7 @@
 	}
 	const execLabels = { fork: m.apps_exec_fork, cluster: m.apps_exec_cluster };
 	const cluster = $derived(Number(values.instances) > 1);
+	const cols = $derived(mode === 'edit' ? 2 : 1);
 	// a version the app uses but that was removed from the server still shows in the list
 	const versions = $derived(
 		values.nodeVersion && !runtimes.includes(values.nodeVersion)
@@ -112,154 +115,187 @@
 	);
 </script>
 
-<TextField
-	id="{idPrefix}-name"
-	name="name"
-	label={m.apps_field_name()}
-	error={errors.name}
-	bind:value={values.name}
-	required
-/>
-{#if mode === 'create'}
+<FieldGroup
+	id="{idPrefix}-app"
+	title={m.apps_group_app()}
+	description={m.apps_group_app_desc()}
+	{cols}
+>
+	<TextField
+		id="{idPrefix}-name"
+		name="name"
+		label={m.apps_field_name()}
+		error={errors.name}
+		bind:value={values.name}
+		required
+	/>
 	<div class="flex min-w-0 flex-col gap-1.5">
-		<span class="text-sm leading-none font-medium">{m.apps_field_source()}</span>
-		<input type="hidden" name="sourceKind" value={values.sourceKind} />
-		<div>
-			<SegmentedControl
-				value={values.sourceKind}
-				options={sourceOptions}
-				label={m.apps_field_source()}
-				onchange={(v: 'git' | 'github' | 'archive') => (values.sourceKind = v)}
-			/>
-		</div>
-		{#if values.sourceKind === 'archive'}
-			<p class="text-sm text-muted-foreground">{m.apps_source_archive_help()}</p>
-		{:else if values.sourceKind === 'github'}
-			<p class="text-sm text-muted-foreground">{m.apps_source_github_help()}</p>
+		<Label for="{idPrefix}-node">{m.apps_field_node()}</Label>
+		<input type="hidden" name="nodeVersion" value={values.nodeVersion} />
+		<Select.Root
+			type="single"
+			bind:value={
+				() => values.nodeVersion || SYSTEM, (v) => (values.nodeVersion = v === SYSTEM ? '' : v)
+			}
+		>
+			<Select.Trigger id="{idPrefix}-node" class="tap w-full">
+				{values.nodeVersion || m.apps_node_system()}
+			</Select.Trigger>
+			<Select.Content>
+				<Select.Item value={SYSTEM} label={m.apps_node_system()} />
+				{#each versions as v (v)}
+					<Select.Item value={v} label={v} />
+				{/each}
+			</Select.Content>
+		</Select.Root>
+		{#if errors.nodeVersion}
+			<p class="text-sm text-destructive">{errors.nodeVersion}</p>
+		{:else}
+			<p class="text-sm text-muted-foreground">{m.apps_field_node_help()}</p>
 		{/if}
 	</div>
-	{#if values.sourceKind === 'github'}
-		<SelectField
-			id="{idPrefix}-account"
-			name="accountId"
-			label={m.apps_field_account()}
-			options={accountOptions}
-			error={errors.accountId}
-			bind:value={values.accountId}
-		/>
-		<ComboboxField
-			id="{idPrefix}-repo"
-			name="repo"
-			label={m.apps_field_repo()}
-			options={repoOptions}
-			placeholder={m.apps_field_repo_placeholder()}
-			emptyText={m.apps_field_repo_empty()}
-			loadingText={m.apps_field_repo_loading()}
-			loading={loadingRepos}
-			disabled={!values.accountId}
-			error={errors.repo ?? githubError ?? undefined}
-			bind:value={values.repo}
-			onchange={(v: string) => void loadBranches(v)}
-		/>
-		{#if branches.length > 0}
-			<SelectField
-				id="{idPrefix}-branch"
-				name="branch"
-				label={m.sites_source_branch()}
-				options={branchOptions}
-				error={errors.branch}
-				bind:value={values.branch}
-			/>
-		{:else}
-			<TextField
-				id="{idPrefix}-branch"
-				name="branch"
-				label={m.sites_source_branch()}
-				help={loadingBranches ? m.apps_field_branch_loading() : undefined}
-				error={errors.branch}
-				bind:value={values.branch}
-				required
-			/>
+	<div class={cols === 2 ? 'sm:col-span-2' : ''}>
+		{#if mode === 'create'}
+			<div class="flex min-w-0 flex-col gap-1.5">
+				<span class="text-sm leading-none font-medium">{m.apps_field_source()}</span>
+				<input type="hidden" name="sourceKind" value={values.sourceKind} />
+				<div>
+					<SegmentedControl
+						value={values.sourceKind}
+						options={sourceOptions}
+						label={m.apps_field_source()}
+						onchange={(v: 'git' | 'github' | 'archive') => (values.sourceKind = v)}
+					/>
+				</div>
+				{#if values.sourceKind === 'archive'}
+					<p class="text-sm text-muted-foreground">{m.apps_source_archive_help()}</p>
+				{:else if values.sourceKind === 'github'}
+					<p class="text-sm text-muted-foreground">{m.apps_source_github_help()}</p>
+				{/if}
+			</div>
+			{#if values.sourceKind === 'github'}
+				<SelectField
+					id="{idPrefix}-account"
+					name="accountId"
+					label={m.apps_field_account()}
+					options={accountOptions}
+					error={errors.accountId}
+					bind:value={values.accountId}
+				/>
+				<ComboboxField
+					id="{idPrefix}-repo"
+					name="repo"
+					label={m.apps_field_repo()}
+					options={repoOptions}
+					placeholder={m.apps_field_repo_placeholder()}
+					emptyText={m.apps_field_repo_empty()}
+					loadingText={m.apps_field_repo_loading()}
+					loading={loadingRepos}
+					disabled={!values.accountId}
+					error={errors.repo ?? githubError ?? undefined}
+					bind:value={values.repo}
+					onchange={(v: string) => void loadBranches(v)}
+				/>
+				{#if branches.length > 0}
+					<SelectField
+						id="{idPrefix}-branch"
+						name="branch"
+						label={m.sites_source_branch()}
+						options={branchOptions}
+						error={errors.branch}
+						bind:value={values.branch}
+					/>
+				{:else}
+					<TextField
+						id="{idPrefix}-branch"
+						name="branch"
+						label={m.sites_source_branch()}
+						help={loadingBranches ? m.apps_field_branch_loading() : undefined}
+						error={errors.branch}
+						bind:value={values.branch}
+						required
+					/>
+				{/if}
+			{:else if values.sourceKind === 'git'}
+				<TextField
+					id="{idPrefix}-url"
+					name="url"
+					label={m.sites_source_url()}
+					help={m.sites_source_url_help()}
+					error={errors.url}
+					bind:value={values.url}
+					required
+				/>
+				<TextField
+					id="{idPrefix}-branch"
+					name="branch"
+					label={m.sites_source_branch()}
+					error={errors.branch}
+					bind:value={values.branch}
+					required
+				/>
+			{/if}
 		{/if}
-	{:else if values.sourceKind === 'git'}
-		<TextField
-			id="{idPrefix}-url"
-			name="url"
-			label={m.sites_source_url()}
-			help={m.sites_source_url_help()}
-			error={errors.url}
-			bind:value={values.url}
-			required
-		/>
-		<TextField
-			id="{idPrefix}-branch"
-			name="branch"
-			label={m.sites_source_branch()}
-			error={errors.branch}
-			bind:value={values.branch}
-			required
-		/>
-	{/if}
-{/if}
-<TextField
-	id="{idPrefix}-script"
-	name="script"
-	label={m.apps_field_script()}
-	help={m.apps_field_script_help()}
-	error={errors.script}
-	bind:value={values.script}
-/>
-{#if mode === 'edit'}
+	</div>
 	<TextField
-		id="{idPrefix}-args"
-		name="args"
-		label={m.apps_field_args()}
-		help={m.apps_field_args_help()}
-		error={errors.args}
-		bind:value={values.args}
+		id="{idPrefix}-script"
+		name="script"
+		label={m.apps_field_script()}
+		help={m.apps_field_script_help()}
+		error={errors.script}
+		bind:value={values.script}
 	/>
-{/if}
-<div class="flex min-w-0 flex-col gap-1.5">
-	<Label for="{idPrefix}-node">{m.apps_field_node()}</Label>
-	<input type="hidden" name="nodeVersion" value={values.nodeVersion} />
-	<Select.Root
-		type="single"
-		bind:value={
-			() => values.nodeVersion || SYSTEM, (v) => (values.nodeVersion = v === SYSTEM ? '' : v)
-		}
-	>
-		<Select.Trigger id="{idPrefix}-node" class="tap w-full">
-			{values.nodeVersion || m.apps_node_system()}
-		</Select.Trigger>
-		<Select.Content>
-			<Select.Item value={SYSTEM} label={m.apps_node_system()} />
-			{#each versions as v (v)}
-				<Select.Item value={v} label={v} />
-			{/each}
-		</Select.Content>
-	</Select.Root>
-	{#if errors.nodeVersion}
-		<p class="text-sm text-destructive">{errors.nodeVersion}</p>
-	{:else}
-		<p class="text-sm text-muted-foreground">{m.apps_field_node_help()}</p>
+	{#if mode === 'edit'}
+		<TextField
+			id="{idPrefix}-args"
+			name="args"
+			label={m.apps_field_args()}
+			help={m.apps_field_args_help()}
+			error={errors.args}
+			bind:value={values.args}
+		/>
 	{/if}
-</div>
-<NumberField
-	id="{idPrefix}-instances"
-	name="instances"
-	label={m.apps_field_instances()}
-	help={m.apps_field_instances_help()}
-	error={errors.instances}
-	min={1}
-	max={32}
-	bind:value={values.instances}
-	required
-/>
-{#if cluster}
+	{#if mode === 'edit'}
+		<div class={cols === 2 ? 'sm:col-span-2' : ''}>
+			<TextareaField
+				id="{idPrefix}-shared-paths"
+				name="sharedPaths"
+				label={m.apps_field_shared_paths()}
+				help={m.apps_field_shared_paths_help()}
+				error={errors.sharedPaths}
+				rows={3}
+				mono
+				bind:value={values.sharedPaths}
+			/>
+		</div>
+	{/if}
+</FieldGroup>
+
+<FieldGroup
+	id="{idPrefix}-process"
+	title={m.apps_group_process()}
+	description={m.apps_group_process_desc()}
+	{cols}
+>
+	<NumberField
+		id="{idPrefix}-instances"
+		name="instances"
+		label={m.apps_field_instances()}
+		help={m.apps_field_instances_help()}
+		error={errors.instances}
+		min={1}
+		max={32}
+		bind:value={values.instances}
+		required
+	/>
 	<div class="flex min-w-0 flex-col gap-1.5">
 		<Label for="{idPrefix}-exec">{m.apps_field_exec()}</Label>
 		<input type="hidden" name="execMode" value={values.execMode} />
-		<Select.Root type="single" bind:value={() => values.execMode, (v) => (values.execMode = v)}>
+		<Select.Root
+			type="single"
+			disabled={!cluster}
+			bind:value={() => values.execMode, (v) => (values.execMode = v)}
+		>
 			<Select.Trigger id="{idPrefix}-exec" class="tap w-full">
 				{execLabels[values.execMode]()}
 			</Select.Trigger>
@@ -268,40 +304,52 @@
 				<Select.Item value="cluster" label={m.apps_exec_cluster()} />
 			</Select.Content>
 		</Select.Root>
-		<p class="text-sm text-muted-foreground">{m.apps_field_exec_help()}</p>
+		<p class="text-sm text-muted-foreground">
+			{cluster ? m.apps_field_exec_help() : m.apps_field_exec_single()}
+		</p>
 	</div>
-{/if}
-<TextField
+	{#if mode === 'edit'}
+		<NumberField
+			id="{idPrefix}-max-memory"
+			name="maxMemoryMb"
+			label={m.apps_field_max_memory()}
+			help={m.apps_field_max_memory_help()}
+			error={errors.maxMemoryMb}
+			suffix="MB"
+			min={16}
+			max={65536}
+			step={16}
+			bind:value={values.maxMemoryMb}
+		/>
+	{/if}
+</FieldGroup>
+
+<FieldGroup
 	id="{idPrefix}-health"
-	name="healthPath"
-	label={m.apps_field_health_path()}
-	help={m.apps_field_health_path_help()}
-	error={errors.healthPath}
-	bind:value={values.healthPath}
-/>
-{#if mode === 'edit'}
-	<NumberField
-		id="{idPrefix}-health-timeout"
-		name="healthTimeoutSec"
-		label={m.apps_field_health_timeout()}
-		help={m.apps_field_health_timeout_help()}
-		error={errors.healthTimeoutSec}
-		suffix={m.apps_unit_seconds()}
-		min={5}
-		max={600}
-		bind:value={values.healthTimeoutSec}
-		required
+	title={m.apps_group_health()}
+	description={m.apps_group_health_desc()}
+	{cols}
+>
+	<TextField
+		id="{idPrefix}-health"
+		name="healthPath"
+		label={m.apps_field_health_path()}
+		help={m.apps_field_health_path_help()}
+		error={errors.healthPath}
+		bind:value={values.healthPath}
 	/>
-	<NumberField
-		id="{idPrefix}-max-memory"
-		name="maxMemoryMb"
-		label={m.apps_field_max_memory()}
-		help={m.apps_field_max_memory_help()}
-		error={errors.maxMemoryMb}
-		suffix="MB"
-		min={16}
-		max={65536}
-		step={16}
-		bind:value={values.maxMemoryMb}
-	/>
-{/if}
+	{#if mode === 'edit'}
+		<NumberField
+			id="{idPrefix}-health-timeout"
+			name="healthTimeoutSec"
+			label={m.apps_field_health_timeout()}
+			help={m.apps_field_health_timeout_help()}
+			error={errors.healthTimeoutSec}
+			suffix={m.apps_unit_seconds()}
+			min={5}
+			max={600}
+			bind:value={values.healthTimeoutSec}
+			required
+		/>
+	{/if}
+</FieldGroup>

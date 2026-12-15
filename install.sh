@@ -150,6 +150,11 @@ log "Yapılandırma"
 
 log "Servisler"
 systemctl enable --now atc-agent atc-panel >/dev/null
+# a pm2 daemon started by hand or from another checkout forks apps with its own files, which the app
+# users may not be able to read: stop it so the unit brings up the installed one (apps resurrect)
+if ! systemctl is-active --quiet pm2-root && [ -S /root/.pm2/rpc.sock ]; then
+	PM2_HOME=/root/.pm2 node "$release/node_modules/pm2/bin/pm2" kill >/dev/null 2>&1 || true
+fi
 systemctl enable --now pm2-root >/dev/null 2>&1 || systemctl restart pm2-root || true
 systemctl restart atc-agent atc-panel
 systemctl enable caddy >/dev/null 2>&1 || true

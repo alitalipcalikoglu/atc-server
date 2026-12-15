@@ -18,7 +18,7 @@ function freshDb() {
 }
 
 /** Records calls; `fail` makes one op throw, `stepFail` makes the named job step fail. */
-function fakeAgent(opts: { stepFail?: string } = {}) {
+function fakeAgent(opts: { stepFail?: string; crash?: boolean } = {}) {
 	const calls: { op: string; params: unknown }[] = [];
 	const agent: AgentLike = {
 		call: ((
@@ -53,6 +53,14 @@ function fakeAgent(opts: { stepFail?: string } = {}) {
 				return Promise.resolve({ ok, steps: results });
 			}
 			if (op === 'pm2.start') return Promise.resolve({ ok: true, processes: [] });
+			if (op === 'pm2.describe')
+				return Promise.resolve({
+					processes: opts.crash
+						? [{ name: params.name, status: 'errored', restarts: 16, unstableRestarts: 16 }]
+						: [{ name: params.name, status: 'online', restarts: 0, unstableRestarts: 0 }]
+				});
+			if (op === 'pm2.logs')
+				return Promise.resolve({ out: [], err: ["Error: Cannot find module '.prisma/client'"] });
 			if (op === 'fs.extract') return Promise.resolve({ ok: true, entries: 3, bytes: 10 });
 			return Promise.resolve({ ok: true });
 		}) as AgentLike['call']
@@ -114,7 +122,7 @@ describe('runDeploy', () => {
 		const out = await runDeploy(
 			row,
 			{ kind: 'git', actor: 'admin', emit: (l) => lines.push(l) },
-			{ agent, db, fetch: okFetch, now, arch: 'x64', nodeExec: '/opt/node' }
+			{ agent, db, fetch: okFetch, now, arch: 'x64', nodeExec: '/opt/node', settleMs: 0 }
 		);
 		expect(out).toMatchObject({
 			status: 'ok',
@@ -158,7 +166,7 @@ describe('runDeploy', () => {
 			const out = await runDeploy(
 				getApp('shop', db)!,
 				{ kind: 'archive', actor: 'admin', archivePath: '/srv/apps/shop/uploads/a.zip' },
-				{ agent, db, fetch: downFetch, now, arch: 'x64', nodeExec: '/opt/node' }
+				{ agent, db, fetch: downFetch, now, arch: 'x64', nodeExec: '/opt/node', settleMs: 0 }
 			);
 			expect(out.status).toBe('rolled_back');
 			expect(out.error).toContain('health check failed');
@@ -180,6 +188,63 @@ describe('runDeploy', () => {
 			expect(listDeploys('shop', 5, db)[0]).toMatchObject({ status: 'rolled_back' });
 		}
 	);
+	it('links shared paths into the release before switching to it', async () => {
+		const db = freshDb();
+		const row = createApp(
+			appInput.parse({
+				name: 'Shop',
+				source: { kind: 'git', url: 'git@github.com:acme/shop.git', branch: 'main' },
+				script: 'index.js',
+				sharedPaths: ['uploads', 'prisma/app.db']
+			}),
+			db
+		);
+		const { agent, calls } = fakeAgent();
+		const out = await runDeploy(
+			row,
+			{ kind: 'git', actor: 'admin' },
+			{ agent, db, fetch: okFetch, now, arch: 'x64', nodeExec: '/opt/node', settleMs: 0 }
+		);
+		expect(out.status).toBe('ok');
+		const runs = calls
+			.filter((c) => c.op === 'job.runSteps')
+			.map((c) => (c.params as { steps: { name: string; args: string[] }[] }).steps);
+		expect(runs.map((r) => r[0].name)).toEqual(['clone', 'shared', 'link', 'prune']);
+		const script = runs[1][0].args[1];
+		expect(script).toContain("for p in 'uploads' 'prisma/app.db'; do");
+		expect(script).toContain("s='/srv/apps/shop'/shared/$p");
+		expect(script).toContain('ln -sfn "$s" "$r"');
+	});
+	it('fails the deploy and rolls back when the process dies right after start', async () => {
+		const db = freshDb();
+		createApp(
+			appInput.parse({
+				name: 'Shop',
+				source: { kind: 'archive' },
+				script: 'index.js',
+				healthPath: null
+			}),
+			db
+		);
+		setCurrentRelease('shop', '/srv/apps/shop/releases/old', db);
+		const { agent, calls } = fakeAgent({ crash: true });
+		const lines: string[] = [];
+		const out = await runDeploy(
+			getApp('shop', db)!,
+			{
+				kind: 'archive',
+				actor: 'admin',
+				archivePath: '/srv/apps/shop/uploads/a.zip',
+				emit: (l) => lines.push(l)
+			},
+			{ agent, db, fetch: okFetch, now, arch: 'x64', nodeExec: '/opt/node', settleMs: 0 }
+		);
+		expect(out.status).toBe('rolled_back');
+		expect(out.error).toBe('process app-shop restarted 16 times right after start (errored)');
+		expect(lines).toContain("[app-shop] Error: Cannot find module '.prisma/client'");
+		expect(calls.filter((c) => c.op === 'pm2.start')).toHaveLength(2);
+		expect(getApp('shop', db)!.currentRelease).toBe('/srv/apps/shop/releases/old');
+	});
 	it('fails without rollback when a recipe step fails on the first deploy', async () => {
 		const db = freshDb();
 		const row = createApp(
@@ -194,7 +259,7 @@ describe('runDeploy', () => {
 		const out = await runDeploy(
 			row,
 			{ kind: 'git', actor: 'admin' },
-			{ agent, db, fetch: okFetch, now, arch: 'x64', nodeExec: '/opt/node' }
+			{ agent, db, fetch: okFetch, now, arch: 'x64', nodeExec: '/opt/node', settleMs: 0 }
 		);
 		expect(out.status).toBe('failed');
 		expect(out.error).toBe('step "build" failed');

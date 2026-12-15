@@ -8,13 +8,16 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
+	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import LogView from '#lib/components/app/LogView.svelte';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
+	import { formatBytes } from '#lib/format.js';
 	import { toLogRow } from '#lib/journal.js';
+	import { reportLogClear as reportClear } from '#lib/log-clear.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { JOURNAL_LINE_OPTIONS, JOURNAL_MAX_CLIENT_LINES, type LogRow } from '#lib/services.js';
 	import { createSseClient } from '#lib/sse-client.svelte.js';
@@ -24,8 +27,15 @@
 	let {
 		filter,
 		entries,
-		cursor
-	}: { filter: Filter; entries: readonly JournalEntry[]; cursor: string | null } = $props();
+		cursor,
+		journalBytes
+	}: {
+		filter: Filter;
+		entries: readonly JournalEntry[];
+		cursor: string | null;
+		/** Disk use of the whole journal; null when the agent could not tell. */
+		journalBytes: number | null;
+	} = $props();
 
 	const priorityLabels = [
 		m.journal_priority_0,
@@ -120,8 +130,22 @@
 <Card.Root>
 	<Card.Header>
 		<Card.Title><h2>{m.journal_title()}</h2></Card.Title>
-		<Card.Description>{m.journal_description()}</Card.Description>
-		<Card.Action><RefreshButton /></Card.Action>
+		<Card.Description class="max-sm:col-start-1 max-sm:row-start-2">
+			{m.journal_description()}
+		</Card.Description>
+		<Card.Action class="max-sm:col-start-1 max-sm:row-start-3 max-sm:justify-self-start">
+			<RefreshButton />
+			<ConfirmForm
+				action="?tab=journal&/journalClear"
+				label={m.journal_clear()}
+				title={m.journal_clear_title()}
+				description={m.journal_clear_desc({
+					size: journalBytes === null ? '?' : formatBytes(journalBytes)
+				})}
+				confirmLabel={m.journal_clear_confirm()}
+				onresult={reportClear}
+			/>
+		</Card.Action>
 	</Card.Header>
 	<Card.Content class="flex flex-col gap-4">
 		<form onsubmit={apply} class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

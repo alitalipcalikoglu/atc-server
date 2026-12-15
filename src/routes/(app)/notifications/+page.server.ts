@@ -7,6 +7,7 @@ import {
 	channelSaveAction,
 	channelTestAction,
 	eventResolveAction,
+	eventsClearAction,
 	eventTestAction,
 	pushRemoveAction,
 	ruleFlagAction,
@@ -38,6 +39,7 @@ export const actions: Actions = {
 	rulesSave: rulesSaveAction,
 	ruleFlag: ruleFlagAction,
 	eventResolve: eventResolveAction,
+	eventsClear: eventsClearAction,
 	eventTest: eventTestAction,
 	pushRemove: pushRemoveAction
 };

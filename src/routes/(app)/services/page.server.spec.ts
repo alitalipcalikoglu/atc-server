@@ -12,6 +12,10 @@ vi.mock('#lib/server/config.js', () => ({ config: { AGENT_SOCKET: '/run/atc/agen
 vi.mock('#lib/server/audit.js', () => ({ audit: vi.fn() }));
 vi.mock('#lib/server/auth/sessions.js', () => ({ sudoActive: () => true }));
 vi.mock('#lib/server/service-form.js', () => ({ serviceActionHandler: vi.fn() }));
+vi.mock('#lib/server/log-actions.js', () => ({ journalClearAction: vi.fn() }));
+vi.mock('#lib/server/log-maintenance.js', () => ({
+	logUsage: () => Promise.resolve({ appsBytes: 0, dockerBytes: 0, journalBytes: 48 * 1024 * 1024 })
+}));
 
 const { load } = await import('./+page.server.js');
 type Data = Exclude<Awaited<ReturnType<typeof load>>, void>;

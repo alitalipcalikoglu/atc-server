@@ -5,6 +5,13 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Eklenenler
+- Ayarlar › Bakım: panel kayıtlarının saklama sınırları (bildirim olayları, gönderim geçmişi, denetim günlüğü, giriş denemeleri, yedek çalıştırmaları, dağıtım kayıtları, metrik geçmişi) ve günlük dosyası sınırları (uygulama günlüğü boyutu/kopya, kapsayıcı günlüğü boyutu, journald süresi/boyutu) tek formda; kayıt türü başına sayı, en eski kayıt, süresi dolan adedi ve "Temizle…"; günlük dosyaları için boyut ve "Temizle…"; "Tümünü şimdi temizle…". Gece 04:45'te aynı iş otomatik çalışır (eski `notify.prune` yerine).
+- Bildirimler › Olaylar: "Temizle…" çözülmüş ve tek seferlik olayları gönderim kayıtlarıyla siler; açık uyarılar kalır.
+- Günlük gösterilen her yerde temizleme: uygulama günlükleri (başlıkta), kapsayıcı günlükleri ("Günlükleri temizle…"), sistem günlüğü (Servisler › Günlük ve servis detayı, "Günlüğü temizle…"; journald tüm birimler için boşaltılır).
+- Uygulama ayarları: "Kalıcı yollar" (uploads, SQLite dosyası gibi sürüm-göreli yollar `shared/` altında tutulur ve her sürüme bağlanır); çalışma kipi her zaman görünür (tek kopyada fork'a sabit); form "Uygulama / Süreç / Sağlık denetimi" gruplarında iki sütun (`FieldGroup`).
+- Dağıtım: başlatılan süreç 3 s içinde çöker ya da yeniden başlarsa dağıtım başarısız sayılır, hata günlüğünün son satırları dağıtım günlüğüne yazılır ve önceki sürüme dönülür (sağlık denetimi kapalı olsa da).
+- Liste başlıklarında arama: Uygulamalar, Siteler (yeni), Servisler, Süreçler (yeni) arama kutusu ve yenile düğmesi başlık satırının sağında (`SearchField`); uygulama listesinde durum rozeti adın yanında.
+- Dosyalar: işaretli öğe varken "{n} öğeyi sıkıştır…" düğmesi görünür, "Ara…" doğrudan araç çubuğunda; "Diğer işlemler" menüsü kaldırıldı.
 - Docker › Ayarlar › Temizle: "Kullanılmayan imajlar" seçeneği hiçbir kapsayıcının kullanmadığı imajları (etiketliler dahil) siler; onay metni sayıyı ve açılacak yeri söyler.
 - Sunucu › Ayarlar: zaman dilimi seçicisi aranabilir oldu.
 - Ayarlar › Görünüm › Tarih ve saat: paneldeki her tarih için zaman dilimi, tarih sırası ve 12/24 saat biçimi seçilir (panel geneli; varsayılan UTC, yıl-ay-gün, 24 saat).
@@ -16,6 +23,9 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Uygulama detayı › Dosyalar sekmesi: uygulama dizinine sınırlı dosya yöneticisi (okuma, yazma, oluşturma, silme, yükleme, arşiv) ve güncel sürümdeki package.json, .env, ecosystem dosyaları için düzenleme kısayolları; düzenleyici sekmeye geri döner.
 
 ### Düzeltmeler
+- Sunucu › Ayarlar sekmesi açılırken "ajan bağlı değil" uyarısı bir an görünüp kaybolmuyor.
+- install.sh: elle ya da başka bir dizinden başlatılmış bir pm2 daemon'u varsa durdurup `pm2-root` birimini başlatır; uygulamalar kurulu pm2'den çatallanır (aksi halde uygulama kullanıcıları daemon'un dosyalarını okuyamayıp "MODULE_NOT_FOUND" ile çöküyordu).
+- ConfirmForm sonucu, sayfa verisi yenilenmeden önce bildirilir (yenileme düğmeyi kaldırsa da bildirim kaybolmaz).
 - Onay pencereleri (günlükleri temizle, yeniden başlat, oturumları sonlandır…) onaylandığında kapanıyor; önceden işlem yapılsa da pencere açık kalıyordu.
 - "Etiketsiz imajlar" temizliği gerçekten yalnızca etiketsiz imajları siliyor; önceden kullanılmayan etiketli imajları da kaldırıyordu.
 - Sunucu saati seçilen zaman diliminde ve canlı akıyor; zaman dilimini kaydet düğmesi seçiciyle hizalı; kenar çubuğunda çıkış ve tema simgeleri aynı hizada.

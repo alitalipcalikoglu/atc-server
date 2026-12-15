@@ -5,6 +5,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
+	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import LogView from '#lib/components/app/LogView.svelte';
@@ -16,6 +17,7 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
 	import { toLogRow } from '#lib/journal.js';
+	import { reportLogClear } from '#lib/log-clear.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import { enabledLabel, resultLabel, stateLabel } from '#lib/service-labels.js';
@@ -110,9 +112,21 @@
 			<Card.Root>
 				<Card.Header>
 					<Card.Title><h2>{m.services_detail_journal_title()}</h2></Card.Title>
-					<Card.Description>
+					<Card.Description class="max-sm:col-start-1 max-sm:row-start-2">
 						{m.services_detail_journal_description({ count: rows.length })}
 					</Card.Description>
+					<Card.Action class="max-sm:col-start-1 max-sm:row-start-3 max-sm:justify-self-start">
+						<ConfirmForm
+							action="?/journalClear"
+							label={m.journal_clear()}
+							title={m.journal_clear_title()}
+							description={m.journal_clear_desc({
+								size: data.journalBytes === null ? '?' : formatBytes(data.journalBytes)
+							})}
+							confirmLabel={m.journal_clear_confirm()}
+							onresult={reportLogClear}
+						/>
+					</Card.Action>
 				</Card.Header>
 				<Card.Content class="flex flex-col gap-4">
 					{#if rows.length === 0}

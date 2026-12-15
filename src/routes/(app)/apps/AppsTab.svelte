@@ -14,7 +14,7 @@
 	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import TextField from '#lib/components/app/TextField.svelte';
+	import SearchField from '#lib/components/app/SearchField.svelte';
 	import { canControl, statusKey, statusTone, type ActiveApp, type AppSummary } from '#lib/apps.js';
 	import { formatBytes, formatDuration, formatPercent } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -42,15 +42,19 @@
 <Card.Root>
 	<Card.Header>
 		<Card.Title><h2>{m.apps_list_title()}</h2></Card.Title>
-		<Card.Description>{m.apps_list_desc()}</Card.Description>
+		<Card.Description class="max-sm:col-start-1 max-sm:row-start-2">
+			{m.apps_list_desc()}
+		</Card.Description>
+		{#if apps.length > 0}
+			<Card.Action class="max-sm:col-start-1 max-sm:row-start-3 max-sm:justify-self-stretch">
+				<SearchField id="app-filter" label={m.apps_filter_label()} bind:value={query} />
+			</Card.Action>
+		{/if}
 	</Card.Header>
 	<Card.Content class="flex flex-col gap-4">
 		{#if apps.length === 0}
 			<EmptyState icon={BoxesIcon} title={m.apps_empty_title()} description={m.apps_empty_desc()} />
 		{:else}
-			<div class="min-w-48 sm:max-w-sm">
-				<TextField id="app-filter" name="q" label={m.apps_filter_label()} bind:value={query} />
-			</div>
 			{#if visible.length === 0}
 				<EmptyState title={m.apps_filter_empty_title()} description={m.apps_filter_empty_desc()} />
 			{:else}
@@ -69,23 +73,25 @@
 							<Table.Row data-testid="app-row" data-id={a.id} data-name={a.name}>
 								<Table.Cell class="w-full max-w-0 min-w-0 pr-4">
 									<div class="flex min-w-0 flex-col gap-1.5">
-										<a
-											class="tap flex min-w-0 items-center font-medium break-all hover:underline"
-											href={href(`/apps/${a.id}`)}
-										>
-											{a.name}
-										</a>
+										<div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+											<a
+												class="tap flex min-w-0 items-center font-medium break-all hover:underline"
+												href={href(`/apps/${a.id}`)}
+											>
+												{a.name}
+											</a>
+											<span data-testid="app-status" data-status={key}>
+												<StatusBadge tone={statusTone(key)} text={statusLabels[key]()} />
+											</span>
+										</div>
 										<div class="min-w-0 text-sm text-muted-foreground">
 											<span data-testid="app-port">{m.apps_port({ port: a.port })}</span>
 											<span class="whitespace-nowrap">
 												· {a.nodeVersion ?? m.apps_node_system()}
 											</span>
 										</div>
-										<div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-											<span data-testid="app-status" data-status={key}>
-												<StatusBadge tone={statusTone(key)} text={statusLabels[key]()} />
-											</span>
-											{#if a.process && key === 'online'}
+										{#if a.process && key === 'online'}
+											<div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
 												<span class="text-sm text-muted-foreground" data-testid="app-usage">
 													{m.apps_usage({
 														memory: formatBytes(a.process.memoryBytes),
@@ -94,8 +100,8 @@
 														uptime: formatDuration((a.process.uptimeMs ?? 0) / 1000)
 													})}
 												</span>
-											{/if}
-										</div>
+											</div>
+										{/if}
 									</div>
 								</Table.Cell>
 								<Table.Cell class="text-right whitespace-nowrap">

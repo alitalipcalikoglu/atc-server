@@ -17,6 +17,7 @@ import {
 	AppError,
 	appInput,
 	appRecipe,
+	appSharedPaths,
 	appSource,
 	branchName,
 	createApp,
@@ -30,6 +31,7 @@ import {
 	listApps,
 	listDeploys,
 	parseEnvText,
+	parseSharedPaths,
 	pm2Name,
 	provisionApp,
 	recipeStep,
@@ -88,6 +90,7 @@ const fieldMessage: Record<string, () => string> = {
 	healthTimeoutSec: m.apps_error_health_timeout,
 	maxMemoryMb: m.apps_error_max_memory,
 	recipe: m.apps_error_recipe,
+	sharedPaths: m.apps_error_shared_paths,
 	env: m.apps_error_env
 };
 
@@ -147,6 +150,7 @@ const num = (s: string | undefined): number | undefined =>
 	s === undefined || s.trim() === '' ? undefined : Number(s);
 
 const FORM_FIELDS = new Set([
+	'sharedPaths',
 	'name',
 	'sourceKind',
 	'url',
@@ -181,6 +185,7 @@ function inputOf(row: AppRow): Omit<AppInput, 'source'> {
 		nodeVersion: row.nodeVersion,
 		env: appEnv(row),
 		recipe: appRecipe(row),
+		sharedPaths: appSharedPaths(row),
 		healthPath: row.healthPath,
 		healthTimeoutMs: row.healthTimeoutMs,
 		maxMemory: row.maxMemory
@@ -210,6 +215,7 @@ function overlay(raw: Record<string, string>, base: Partial<AppInput>): unknown 
 	if (raw.execMode !== undefined || raw.instances !== undefined)
 		input.execMode = instances > 1 && raw.execMode === 'cluster' ? 'cluster' : 'fork';
 	if (raw.nodeVersion !== undefined) input.nodeVersion = raw.nodeVersion || null;
+	if (raw.sharedPaths !== undefined) input.sharedPaths = parseSharedPaths(raw.sharedPaths);
 	if (raw.healthPath !== undefined) input.healthPath = raw.healthPath.trim() || null;
 	if (raw.healthTimeoutSec !== undefined) {
 		const s = num(raw.healthTimeoutSec);

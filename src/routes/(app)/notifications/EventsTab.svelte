@@ -6,6 +6,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
+	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { actionUrl } from '#lib/action-url.js';
@@ -20,13 +21,17 @@
 	import { postAction } from '#lib/post-action.js';
 	import type { ResolvablePath } from '#lib/paths.js';
 	import type { EventView } from '#lib/server/notification-view.js';
+	import type { ActionOutcome } from '#lib/services.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
 
 	let {
 		events,
 		severity
-	}: { events: { open: EventView[]; recent: EventView[] }; severity: SeverityFilter } = $props();
+	}: {
+		events: { open: EventView[]; recent: EventView[]; clearable: number };
+		severity: SeverityFilter;
+	} = $props();
 
 	const filterHref = (f: SeverityFilter) =>
 		resolve(
@@ -108,7 +113,26 @@
 <Card.Root>
 	<Card.Header>
 		<Card.Title><h2>{m.notif_recent_title()}</h2></Card.Title>
-		<Card.Description>{m.notif_recent_desc({ count: 50 })}</Card.Description>
+		<Card.Description class="max-sm:col-start-1 max-sm:row-start-2">
+			{m.notif_recent_desc({ count: 50 })}
+		</Card.Description>
+		{#if events.clearable > 0}
+			<Card.Action class="max-sm:col-start-1 max-sm:row-start-3 max-sm:justify-self-start">
+				<ConfirmForm
+					action="?tab=events&/eventsClear"
+					label={m.notif_events_clear()}
+					title={m.notif_events_clear_title()}
+					description={m.notif_events_clear_desc({ count: events.clearable })}
+					confirmLabel={m.notif_events_clear_confirm()}
+					onresult={(r: ActionOutcome) => {
+						if (r.type === 'success' && r.data?.ok)
+							toast.success(m.notif_events_cleared({ count: Number(r.data.deleted ?? 0) }));
+						else if (r.type === 'success' && typeof r.data?.error === 'string')
+							toast.error(r.data.error);
+					}}
+				/>
+			</Card.Action>
+		{/if}
 	</Card.Header>
 	<Card.Content>
 		{#if events.recent.length === 0}

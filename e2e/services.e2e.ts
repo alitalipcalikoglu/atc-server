@@ -24,9 +24,9 @@ test('services table renders and the filter and scope narrow it', async ({ page 
 	await expect(row(page, 'caddy.service')).toContainText('Çalışıyor');
 	await expect(row(page, 'backup-nightly.service')).toContainText('Başarısız');
 
-	await page.getByRole('textbox', { name: 'Servis ara' }).fill('caddy');
+	await page.getByRole('searchbox', { name: 'Servis ara' }).fill('caddy');
 	await expect(rows).toHaveCount(1);
-	await page.getByRole('textbox', { name: 'Servis ara' }).fill('');
+	await page.getByRole('searchbox', { name: 'Servis ara' }).fill('');
 	await page.getByRole('radio', { name: 'Çalışanlar' }).click();
 	await expect(rows).toHaveCount(5);
 	await expect(row(page, 'rsync.service')).toHaveCount(0);
@@ -128,6 +128,10 @@ test('processes tab sorts by any column through the URL and shows the full comma
 	await page.keyboard.press('Escape');
 	await expect(dialog).toHaveCount(0);
 
+	// the header search narrows by command, user or pid
+	await page.getByRole('searchbox', { name: 'Süreç ara' }).fill('atc-agent-worker');
+	await expect(rows).toHaveCount(1);
+	await page.getByRole('searchbox', { name: 'Süreç ara' }).fill('');
 	await page.getByRole('button', { name: 'Yenile' }).click();
 	await expect(rows).toHaveCount(8);
 	const o = await noHorizontalOverflow(page);
@@ -153,6 +157,14 @@ test('journal tab filters by unit and priority and tints errors', async ({ page 
 	await page.getByRole('button', { name: 'Uygula', exact: true }).click();
 	await expect(page).toHaveURL(/unit=ssh\.service/);
 	await expect(rows).toHaveCount(75);
+
+	// the whole journal can be cleared from the header; the confirm names its size
+	await page.getByRole('button', { name: 'Günlüğü temizle…' }).click();
+	const clear = page.getByRole('alertdialog');
+	await expect(clear).toContainText('48 MB');
+	await clear.getByRole('button', { name: 'Temizle', exact: true }).click();
+	await expect(clear).toHaveCount(0);
+	await expect(page.getByText('Günlük temizlendi, 1.0 MB boşaltıldı')).toBeVisible();
 
 	await page.goto('/services?tab=journal&priority=3&lines=2000');
 	await expect(rows.first()).toBeVisible();

@@ -87,7 +87,7 @@ ownTest('creates an app, validates the git address and lists the port', async ({
 	await expectNoOverflow(page);
 
 	// the search narrows the list by name or port and says so when nothing matches
-	const search = page.getByRole('textbox', { name: 'Uygulama ara' });
+	const search = page.getByRole('searchbox', { name: 'Uygulama ara' });
 	await search.fill('no-such-app-xyz');
 	await expect(page.getByTestId('app-row')).toHaveCount(0);
 	await expect(page.getByText('Uygulama bulunamadı')).toBeVisible();
@@ -272,9 +272,10 @@ ownTest('settings save, offer cluster mode and the app can be deleted', async ({
 	const id = await createApp(page, `Cfg ${project(t)}`);
 	await page.goto(`/apps/${id}?tab=settings`);
 
-	await expect(page.getByLabel('Çalışma kipi')).toHaveCount(0);
+	// the mode is always shown; with one instance it is fixed to fork
+	await expect(page.getByRole('combobox', { name: 'Çalışma kipi' })).toBeDisabled();
 	await page.getByLabel('Örnek sayısı').fill('2');
-	await expect(page.getByRole('combobox', { name: 'Çalışma kipi' })).toBeVisible();
+	await expect(page.getByRole('combobox', { name: 'Çalışma kipi' })).toBeEnabled();
 	await page.getByRole('combobox', { name: 'Çalışma kipi' }).click();
 	await page.getByRole('option', { name: 'Küme (cluster)' }).click();
 	await page.getByLabel('Başlangıç dosyası').fill('build/index.js');
@@ -541,5 +542,34 @@ ownTest(
 		await expect(page.getByTestId('releases-disk')).toContainText('1 sürüm klasörü');
 		expect(auditActions()).toContain('apps.deleteFailedReleases');
 		expect(auditActions()).toContain('apps.deleteOrphanDirs');
+	}
+);
+
+ownTest(
+	'the settings tab groups the fields, always shows the mode and keeps persistent paths',
+	async ({ own }, t) => {
+		const { page } = own;
+		const id = await createApp(page, `Grouped ${project(t)}`);
+		await page.goto(`/apps/${id}?tab=settings`);
+		for (const title of ['Uygulama', 'Süreç', 'Sağlık denetimi'])
+			await expect(page.getByRole('group', { name: title })).toBeVisible();
+		// one instance: the mode is shown but fixed to fork
+		const mode = page.getByRole('combobox', { name: 'Çalışma kipi' });
+		await expect(mode).toBeVisible();
+		await expect(mode).toBeDisabled();
+		await page.getByLabel('Örnek sayısı').fill('2');
+		await expect(mode).toBeEnabled();
+		await page.getByLabel('Örnek sayısı').fill('1');
+
+		const paths = page.getByLabel('Kalıcı yollar');
+		await paths.fill('../etc\nuploads');
+		await page.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(page.getByText('Yollar geçersiz')).toBeVisible();
+		await paths.fill('uploads\nprisma/app.db\n');
+		await page.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(page.getByText(`Grouped ${project(t)} ayarları kaydedildi`)).toBeVisible();
+		await page.reload();
+		await expect(page.getByLabel('Kalıcı yollar')).toHaveValue('uploads\nprisma/app.db');
+		await noHorizontalOverflow(page);
 	}
 );

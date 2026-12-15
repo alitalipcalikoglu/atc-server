@@ -1,5 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { config } from '#lib/server/config.js';
+import { journalClearAction } from '#lib/server/log-actions.js';
+import { logUsage } from '#lib/server/log-maintenance.js';
 import { serviceActionHandler } from '#lib/server/service-form.js';
 import { agentReady, getService, queryJournal } from '#lib/server/system.js';
 import { unitName } from '#lib/shared/agent/ops.js';
@@ -17,20 +19,26 @@ export const load: PageServerLoad = async ({ params }) => {
 			agentUp: false,
 			socketPath: config.AGENT_SOCKET,
 			service: null,
-			journal: []
+			journal: [],
+			journalBytes: null
 		};
 	}
 	try {
-		const [service, journal] = await Promise.all([
+		const [service, journal, journalBytes] = await Promise.all([
 			getService(name.data),
-			queryJournal({ unit: name.data, lines: JOURNAL_LINES, boot: false })
+			queryJournal({ unit: name.data, lines: JOURNAL_LINES, boot: false }),
+			logUsage(['journal']).then(
+				(u) => u.journalBytes,
+				() => null
+			)
 		]);
 		return {
 			name: name.data,
 			agentUp: true,
 			socketPath: config.AGENT_SOCKET,
 			service,
-			journal: journal.entries
+			journal: journal.entries,
+			journalBytes
 		};
 	} catch (err) {
 		if (err instanceof AgentError && err.code === 'not_found') error(404, 'unit not found');
@@ -38,4 +46,4 @@ export const load: PageServerLoad = async ({ params }) => {
 	}
 };
 
-export const actions: Actions = { action: serviceActionHandler };
+export const actions: Actions = { action: serviceActionHandler, journalClear: journalClearAction };

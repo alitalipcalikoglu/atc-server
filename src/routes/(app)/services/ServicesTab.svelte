@@ -9,7 +9,7 @@
 	import ServiceActionMenu from '#lib/components/app/ServiceActionMenu.svelte';
 	import ServiceActionRunner from '#lib/components/app/ServiceActionRunner.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import TextField from '#lib/components/app/TextField.svelte';
+	import SearchField from '#lib/components/app/SearchField.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import { activeTone } from '#lib/services.js';
@@ -45,19 +45,16 @@
 		<Card.Root>
 			<Card.Header>
 				<Card.Title><h2>{m.services_title()}</h2></Card.Title>
-				<Card.Description>{m.services_description()}</Card.Description>
-				<Card.Action><RefreshButton /></Card.Action>
+				<Card.Description class="max-sm:col-start-1 max-sm:row-start-2">
+					{m.services_description()}
+				</Card.Description>
+				<Card.Action class="max-sm:col-start-1 max-sm:row-start-3 max-sm:justify-self-stretch">
+					<SearchField id="service-filter" label={m.services_filter_label()} bind:value={query} />
+					<RefreshButton />
+				</Card.Action>
 			</Card.Header>
 			<Card.Content class="flex flex-col gap-4">
-				<div class="flex min-w-0 flex-wrap items-end justify-between gap-3">
-					<div class="min-w-48 flex-1 sm:max-w-sm">
-						<TextField
-							id="service-filter"
-							name="q"
-							label={m.services_filter_label()}
-							bind:value={query}
-						/>
-					</div>
+				<div class="flex min-w-0 flex-wrap items-center justify-end gap-3">
 					<SegmentedControl
 						value={scope}
 						options={scopeOptions}

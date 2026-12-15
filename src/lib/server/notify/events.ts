@@ -221,12 +221,33 @@ export function resolveMissing(
 	for (const e of open)
 		if (!liveKeys.includes(e.key)) resolve(kind, e.key, { title: title(e.key) }, deps);
 }
-export function pruneEvents(days = 90, db: Db = getDb(), now = new Date()): void {
+/** Removes settled events older than `days`; open (firing) ones stay. Returns the count. */
+export function pruneEvents(days = 90, db: Db = getDb(), now = new Date()): number {
 	const cutoff = new Date(now.getTime() - days * 86_400_000).toISOString();
-	db.$client
+	return db.$client
 		.prepare(`delete from notification_event where state != 'firing' and fired_at < ?`)
-		.run(cutoff);
-	db.$client
+		.run(cutoff).changes;
+}
+/** Removes delivered and dead outbox rows older than `days`; pending ones stay. */
+export function pruneOutbox(days = 30, db: Db = getDb(), now = new Date()): number {
+	const cutoff = new Date(now.getTime() - days * 86_400_000).toISOString();
+	return db.$client
 		.prepare(`delete from notification_outbox where status != 'pending' and created_at < ?`)
-		.run(cutoff);
+		.run(cutoff).changes;
+}
+/** How many events a clear would remove: every settled one, whatever its age. */
+export const clearableEvents = (db: Db = getDb()): number =>
+	(
+		db.$client
+			.prepare(`select count(*) as n from notification_event where state != 'firing'`)
+			.get() as { n: number }
+	).n;
+/** Removes every settled event (resolved and one-shot) and the delivery rows that pointed at them. */
+export function clearEvents(db: Db = getDb()): number {
+	db.$client
+		.prepare(
+			`delete from notification_outbox where status != 'pending' and event_id in (select id from notification_event where state != 'firing')`
+		)
+		.run();
+	return db.$client.prepare(`delete from notification_event where state != 'firing'`).run().changes;
 }

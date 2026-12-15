@@ -20,6 +20,16 @@ import { secondFactorBySession } from '#lib/server/security/ratelimit.js';
 import { generateRecoveryCodes, hashRecoveryCodes } from '#lib/server/security/recovery.js';
 import { setSetting } from '#lib/server/settings.js';
 import {
+	getMaintenance,
+	pruneRecords,
+	recordStatus,
+	runMaintenance
+} from '#lib/server/maintenance.js';
+import type { MaintenanceSettings } from '#lib/server/maintenance-settings.js';
+import { clearLogsAction } from '#lib/server/log-actions.js';
+import { applyLogLimits, logUsage } from '#lib/server/log-maintenance.js';
+import { LOG_KINDS, LOG_LIMITS, RECORD_KINDS, RECORD_LIMITS } from '#lib/maintenance.js';
+import {
 	checkAction,
 	clearAction,
 	clearTokenAction,
@@ -39,10 +49,20 @@ export const load: PageServerLoad = async (event) => {
 	const current = locals.user!;
 	const row = getUserById(current.id)!;
 	// the Updates tab reads the agent and runs behind the sensitive-action guard; the other tabs stay a single cheap load
-	const onUpdates = event.url.searchParams.get('tab') === 'updates';
-	if (onUpdates) requireSudo(event);
+	const tab = event.url.searchParams.get('tab');
+	const onUpdates = tab === 'updates';
+	// the maintenance tab deletes records, so it sits behind the same guard
+	const onMaintenance = tab === 'maintenance';
+	if (onUpdates || onMaintenance) requireSudo(event);
 	return {
 		updates: onUpdates ? await loadUpdates() : null,
+		maintenance: onMaintenance
+			? {
+					values: getMaintenance(),
+					status: recordStatus(),
+					logs: await logUsage().catch(() => null)
+				}
+			: null,
 		account: { username: current.username },
 		security: { totpEnabled: row.totpEnabled, recoveryRemaining: recoveryHashes(row).length },
 		currentSessionId: locals.session!.id,
@@ -152,6 +172,85 @@ export const actions: Actions = {
 		return { kind: 'datetime' as const, saved: true as const, values: parsed.data };
 	},
 
+	saveMaintenance: async (event) => {
+		requireSudo(event);
+		const shape: Record<string, z.ZodType> = {};
+		const limits = [
+			...RECORD_KINDS.map((k) => RECORD_LIMITS[k]),
+			...LOG_KINDS.flatMap((k) => LOG_LIMITS[k])
+		];
+		for (const l of limits) {
+			const msg = m.maintenance_range({ min: l.min, max: l.max });
+			shape[l.field] = z.coerce.number({ error: msg }).int(msg).min(l.min, msg).max(l.max, msg);
+		}
+		const parsed = await parseForm(event.request, z.object(shape).strict());
+		if (!parsed.data) {
+			return {
+				kind: 'maintenance' as const,
+				fieldErrors: parsed.fieldErrors,
+				values: parsed.values
+			};
+		}
+		const values = parsed.data as MaintenanceSettings;
+		setSetting('maintenance', values);
+		audit(
+			event.locals.user!.username,
+			'settings.maintenance.update',
+			'maintenance',
+			values,
+			event.getClientAddress()
+		);
+		// the log limits take effect right away; without the agent they wait for the nightly run
+		const logsApplied = await applyLogLimits(values).then(
+			() => true,
+			() => false
+		);
+		return {
+			kind: 'maintenance' as const,
+			saved: true as const,
+			logsApplied,
+			values: parsed.values
+		};
+	},
+	pruneRecords: async (event) => {
+		requireSudo(event);
+		const parsed = await parseForm(
+			event.request,
+			z.object({ kind: z.enum(RECORD_KINDS) }).strict()
+		);
+		if (!parsed.data)
+			return { kind: 'prune' as const, ok: false as const, error: m.maintenance_error_invalid() };
+		const deleted = pruneRecords(parsed.data.kind);
+		audit(
+			event.locals.user!.username,
+			'settings.maintenance.prune',
+			parsed.data.kind,
+			{ deleted },
+			event.getClientAddress()
+		);
+		return { kind: 'prune' as const, ok: true as const, deleted };
+	},
+	clearLogs: async (event) =>
+		(await clearLogsAction(event)) as {
+			kind: 'logs';
+			ok: boolean;
+			error?: string;
+			freedBytes?: number;
+		},
+	pruneAllRecords: async (event) => {
+		requireSudo(event);
+		const result = runMaintenance();
+		await applyLogLimits().catch(() => undefined);
+		const deleted = Object.values(result).reduce((a, n) => a + n, 0);
+		audit(
+			event.locals.user!.username,
+			'settings.maintenance.prune',
+			'all',
+			result,
+			event.getClientAddress()
+		);
+		return { kind: 'prune' as const, ok: true as const, deleted };
+	},
 	changeUsername: async ({ request, getClientAddress, locals }) => {
 		const parsed = await parseForm(request, usernameSchema);
 		if (!parsed.data) return { kind: 'username' as const, fieldErrors: parsed.fieldErrors };

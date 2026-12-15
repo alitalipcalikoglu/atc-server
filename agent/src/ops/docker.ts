@@ -526,6 +526,7 @@ defineOp('docker.containers', async ({ all, managed }) => {
 
 type RawInspect = {
 	Id: string;
+	LogPath?: string;
 	Name: string;
 	Created: string;
 	State: { Status: string; StartedAt?: string; ExitCode?: number; Health?: { Status: string } };
@@ -540,6 +541,29 @@ type RawInspect = {
 		Ports?: Record<string, { HostIp: string; HostPort: string }[] | null>;
 	};
 };
+
+/** Json log file of every container (running or not); empty when docker is not available. */
+export async function containerLogFiles(): Promise<{ id: string; path: string }[]> {
+	try {
+		const list = JSON.parse((await api('GET', '/containers/json?all=1')).body) as { Id: string }[];
+		const out: { id: string; path: string }[] = [];
+		for (const c of list) {
+			const d = await inspect(c.Id).catch(() => null);
+			if (d?.LogPath) out.push({ id: d.Id, path: d.LogPath });
+		}
+		return out;
+	} catch {
+		return [];
+	}
+}
+
+/** The json log file of one container, or null when it has none / docker is down. */
+export async function inspectLogPath(id: string): Promise<string | null> {
+	return inspect(id).then(
+		(d) => d.LogPath ?? null,
+		() => null
+	);
+}
 
 async function inspect(id: string): Promise<RawInspect> {
 	return json<RawInspect>(await api('GET', `/containers/${encodeURIComponent(id)}/json`));

@@ -20,6 +20,7 @@ export { splitArgs };
 import {
 	appEnv,
 	appRecipe,
+	appSharedPaths,
 	appSource,
 	KEEP_RELEASES,
 	ownsProcess,
@@ -50,6 +51,8 @@ export type DeployDeps = {
 	now: () => Date;
 	arch: string;
 	nodeExec: string;
+	/** How long a started process must stay online before the deploy counts as started (default 3 s). */
+	settleMs?: number;
 };
 export type DeployKind = 'git' | 'archive' | 'rollback';
 export type DeployOptions = {
@@ -149,6 +152,7 @@ export function makeStepRunner(ctx: {
 	signal?: AbortSignal;
 }): StepRunner {
 	return async (lockSuffix, steps, env = {}) => {
+		if (steps.length === 0) return null;
 		let commitLine: string | null = null;
 		const r = await ctx.agent.call(
 			'job.runSteps',
@@ -186,6 +190,30 @@ export function makeStepRunner(ctx: {
 		}
 		return commitLine;
 	};
+}
+
+const shq = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
+
+/**
+ * Links every shared path of the app into the release: the first release that carries the path seeds
+ * shared/ with it, a path nobody has yet becomes an empty directory, and the release copy is replaced by
+ * a symlink so uploads and database files survive deploys and the pruning of old releases.
+ */
+export function sharedSteps(dir: string, releaseDir: string, paths: string[]): JobStep[] {
+	if (paths.length === 0) return [];
+	const script = [
+		'set -e',
+		`for p in ${paths.map(shq).join(' ')}; do`,
+		`  s=${shq(dir)}/shared/$p; r=${shq(releaseDir)}/$p`,
+		'  mkdir -p "$(dirname "$s")" "$(dirname "$r")"',
+		'  if [ ! -e "$s" ]; then',
+		'    if [ -e "$r" ] && [ ! -L "$r" ]; then mv -T "$r" "$s"; else mkdir -p "$s"; fi',
+		'  fi',
+		'  rm -rf "$r"; ln -sfn "$s" "$r"',
+		'  echo "$p -> shared/$p"',
+		'done'
+	].join('\n');
+	return [{ name: 'shared', cmd: 'bash', args: ['-c', script], timeoutMs: 120_000, okCodes: [0] }];
 }
 
 /** Atomic `current` switch: link to a temp name, then rename over the old symlink. */
@@ -470,6 +498,30 @@ export async function runDeploy(
 		}
 		return names;
 	};
+	/** A process that died or restarted within the settle window fails the deploy with its error log. */
+	const verifyStarted = async (names: string[]): Promise<void> => {
+		await new Promise((r) => setTimeout(r, d.settleMs ?? 3000));
+		for (const name of names) {
+			const procs = await d.agent
+				.call('pm2.describe', { name }, { timeoutMs: 15_000 })
+				.then((r) => r.processes ?? [])
+				.catch(() => []);
+			const bad = procs.find(
+				(p) => (p.status !== 'online' && p.status !== 'launching') || p.restarts > 0
+			);
+			if (!bad) continue;
+			const tail = await d.agent
+				.call('pm2.logs', { name, lines: 30 }, { timeoutMs: 15_000 })
+				.then((r) => r.err)
+				.catch(() => [] as string[]);
+			for (const line of tail) emit(`[${name}] ${line}`);
+			throw new Error(
+				bad.restarts > 0
+					? `process ${name} restarted ${bad.restarts} times right after start (${bad.status})`
+					: `process ${name} is ${bad.status} after start`
+			);
+		}
+	};
 
 	let status: DeployOutcome['status'] = 'ok';
 	let error: string | null = null;
@@ -491,8 +543,10 @@ export async function runDeploy(
 		} else {
 			emit(`-- rollback to ${releaseDir}`);
 		}
+		await runSteps('shared', sharedSteps(row.dir, releaseDir, appSharedPaths(row)));
 		await switchTo(releaseDir);
 		started = await startFor(releaseDir);
+		await verifyStarted(started);
 		if (row.healthPath) {
 			emit(`-- health check ${row.healthPath} (max ${Math.round(row.healthTimeoutMs / 1000)} s)`);
 			const h = await healthCheck(

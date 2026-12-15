@@ -1,0 +1,1 @@
+ALTER TABLE `app` ADD `shared_paths` text DEFAULT '[]' NOT NULL;

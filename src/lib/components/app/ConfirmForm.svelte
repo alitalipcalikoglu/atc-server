@@ -24,7 +24,7 @@
 		title: string;
 		description: string;
 		confirmLabel: string;
-		/** Called with the action result after the page data was updated. */
+		/** Called with the action result, right before the page data is refreshed. */
 		onresult?: (result: ActionOutcome) => void;
 		open?: boolean;
 		trigger?: boolean;
@@ -41,8 +41,9 @@
 	{action}
 	use:enhance={() =>
 		async ({ result, update }) => {
-			await update({ reset: false });
+			// report first: the refreshed data may remove this very form (nothing left to clear)
 			onresult?.(result);
+			await update({ reset: false });
 		}}
 >
 	{#each Object.entries(fields) as [name, value] (name)}

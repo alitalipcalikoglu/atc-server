@@ -48,6 +48,21 @@ export const settingSchemas = {
 		/** Weekly structure check with a rotating read-data subset; empty = off. */
 		checkCron: z.string().trim().max(60).default('30 5 * * 0')
 	}),
+	/** Record retention applied by the nightly maintenance run (Settings › Maintenance). */
+	maintenance: z.object({
+		eventsDays: z.number().int().min(7).max(3650).default(90),
+		outboxDays: z.number().int().min(1).max(365).default(30),
+		auditDays: z.number().int().min(30).max(3650).default(365),
+		loginAttemptsDays: z.number().int().min(1).max(365).default(30),
+		backupRuns: z.number().int().min(50).max(10_000).default(500),
+		deploys: z.number().int().min(10).max(1000).default(50),
+		metricsDays: z.number().int().min(7).max(365).default(30),
+		appLogsMaxMb: z.number().int().min(1).max(2048).default(50),
+		appLogsKeep: z.number().int().min(1).max(52).default(7),
+		dockerLogsMaxMb: z.number().int().min(1).max(10_240).default(100),
+		journalDays: z.number().int().min(1).max(3650).default(30),
+		journalMaxMb: z.number().int().min(64).max(65_536).default(1024)
+	}),
 	/** Alert rules: thresholds and pacing. */
 	notify_rules: z.object({
 		diskPercent: z.number().int().min(50).max(99).default(90),

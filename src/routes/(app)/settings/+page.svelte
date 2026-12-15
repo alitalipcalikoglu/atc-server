@@ -24,6 +24,7 @@
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import ThemeToggle from '#lib/components/app/ThemeToggle.svelte';
+	import MaintenanceTab from './MaintenanceTab.svelte';
 	import UpdatesTab from './UpdatesTab.svelte';
 	import { CLOCKS, DATE_STYLES, formatInstant, SAMPLE_INSTANT } from '#lib/datetime.js';
 	import { formatDateTime } from '#lib/format.js';
@@ -32,7 +33,15 @@
 
 	let { data, form }: PageProps = $props();
 
-	const TABS = ['general', 'account', 'security', 'sessions', 'appearance', 'updates'] as const;
+	const TABS = [
+		'general',
+		'account',
+		'security',
+		'sessions',
+		'appearance',
+		'maintenance',
+		'updates'
+	] as const;
 	type Tab = (typeof TABS)[number];
 
 	const tab = $derived.by((): Tab => {
@@ -45,6 +54,7 @@
 		security: m.settings_tab_security,
 		sessions: m.settings_tab_sessions,
 		appearance: m.settings_tab_appearance,
+		maintenance: m.settings_tab_maintenance,
 		updates: m.settings_tab_updates
 	};
 
@@ -63,6 +73,7 @@
 	// date/time display: the form keeps typed values on an error, otherwise shows the saved ones
 	let savingDateTime = $state(false);
 	const dtForm = $derived(form?.kind === 'datetime' ? form : undefined);
+	const maintenanceForm = $derived(form?.kind === 'maintenance' ? form : undefined);
 	const zoneValue = $derived(dtForm?.values?.zone ?? data.dateTime.zone);
 	const styleValue = $derived(
 		DATE_STYLES.find((s) => s === dtForm?.values?.dateStyle) ?? data.dateTime.dateStyle
@@ -480,6 +491,17 @@
 				</Card.Content>
 			</Card.Root>
 		</CardGrid>
+	</Tabs.Content>
+
+	<Tabs.Content value="maintenance" class="flex flex-col gap-section">
+		{#if data.maintenance}
+			<MaintenanceTab
+				values={data.maintenance.values}
+				status={data.maintenance.status}
+				logs={data.maintenance.logs}
+				form={maintenanceForm}
+			/>
+		{/if}
 	</Tabs.Content>
 
 	<Tabs.Content value="updates" class="flex flex-col gap-section">

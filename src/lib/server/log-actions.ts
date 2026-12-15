@@ -1,0 +1,24 @@
+// Form actions that clear log files: the whole journal (Services › Journal, service detail) and the
+// log kinds of the maintenance tab. Container logs live in docker-actions.ts beside the other
+// container actions.
+import type { RequestEvent } from '@sveltejs/kit';
+import { z } from 'zod';
+import { guarded, invalid, type Outcome } from '#lib/server/action-kit.js';
+import { requireSudo } from '#lib/server/auth/guard.js';
+import { parseForm } from '#lib/server/forms.js';
+import { clearLogs } from '#lib/server/log-maintenance.js';
+import { LOG_KINDS } from '#lib/maintenance.js';
+import * as m from '#lib/paraglide/messages.js';
+
+export async function journalClearAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	return guarded(event, 'system', 'journal.clear', 'journal', () => clearLogs('journal'));
+}
+
+export async function clearLogsAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ target: z.enum(LOG_KINDS) }).strict());
+	if (!parsed.data) return invalid('logs', m.maintenance_error_invalid());
+	const { target } = parsed.data;
+	return guarded(event, 'settings', 'logs.clear', target, () => clearLogs(target));
+}

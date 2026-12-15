@@ -1,0 +1,256 @@
+// Nightly cleanup of the panel's own records: notification events, the delivery history, the audit
+// log, login attempts, backup run records and metric samples. The limits come from the
+// `maintenance` setting; the Settings › Maintenance tab shows the counts and prunes on demand.
+import { and, count, eq, inArray, lt, min, ne } from 'drizzle-orm';
+import { pruneLoginAttempts } from '#lib/server/auth/login.js';
+import { pruneRuns } from '#lib/server/backups.js';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import {
+	auditLog,
+	backupRun,
+	deploy,
+	loginAttempt,
+	metricSample,
+	notificationEvent,
+	notificationOutbox
+} from '#lib/server/db/schema.js';
+import { log } from '#lib/server/log.js';
+import { applyLogLimits } from '#lib/server/log-maintenance.js';
+import { getMaintenance, type MaintenanceSettings } from '#lib/server/maintenance-settings.js';
+import { prune as pruneMetrics } from '#lib/server/metrics.js';
+import { pruneEvents, pruneOutbox } from '#lib/server/notify/events.js';
+import { schedule } from '#lib/server/scheduler.js';
+import {
+	MAINTENANCE_CRON,
+	RECORD_KINDS,
+	RECORD_LIMITS,
+	type RecordKind
+} from '#lib/maintenance.js';
+
+export { getMaintenance, DEFAULT_MAINTENANCE } from '#lib/server/maintenance-settings.js';
+
+export type RecordStatus = {
+	kind: RecordKind;
+	/** The configured limit (days or count). */
+	limit: number;
+	count: number;
+	oldest: string | null;
+	/** How many rows a prune would remove right now. */
+	stale: number;
+};
+
+const DAY = 86_400_000;
+const cutoffOf = (now: Date, days: number) => new Date(now.getTime() - days * DAY).toISOString();
+
+function limitOf(s: MaintenanceSettings, kind: RecordKind): number {
+	return s[RECORD_LIMITS[kind].field as keyof MaintenanceSettings];
+}
+
+/** Counts, oldest timestamp and what a prune would remove, for every kind. */
+export function recordStatus(db: Db = getDb(), now = new Date()): RecordStatus[] {
+	const s = getMaintenance(db);
+	const total = (c: number | undefined) => c ?? 0;
+	return RECORD_KINDS.map((kind): RecordStatus => {
+		const limit = limitOf(s, kind);
+		const cutoff = cutoffOf(now, limit);
+		switch (kind) {
+			case 'events': {
+				const all = db
+					.select({ n: count(), oldest: min(notificationEvent.firedAt) })
+					.from(notificationEvent)
+					.get();
+				const stale = db
+					.select({ n: count() })
+					.from(notificationEvent)
+					.where(and(ne(notificationEvent.state, 'firing'), lt(notificationEvent.firedAt, cutoff)))
+					.get();
+				return {
+					kind,
+					limit,
+					count: total(all?.n),
+					oldest: all?.oldest ?? null,
+					stale: total(stale?.n)
+				};
+			}
+			case 'outbox': {
+				const all = db
+					.select({ n: count(), oldest: min(notificationOutbox.createdAt) })
+					.from(notificationOutbox)
+					.get();
+				const stale = db
+					.select({ n: count() })
+					.from(notificationOutbox)
+					.where(
+						and(ne(notificationOutbox.status, 'pending'), lt(notificationOutbox.createdAt, cutoff))
+					)
+					.get();
+				return {
+					kind,
+					limit,
+					count: total(all?.n),
+					oldest: all?.oldest ?? null,
+					stale: total(stale?.n)
+				};
+			}
+			case 'audit': {
+				const all = db
+					.select({ n: count(), oldest: min(auditLog.at) })
+					.from(auditLog)
+					.get();
+				const stale = db.select({ n: count() }).from(auditLog).where(lt(auditLog.at, cutoff)).get();
+				return {
+					kind,
+					limit,
+					count: total(all?.n),
+					oldest: all?.oldest ?? null,
+					stale: total(stale?.n)
+				};
+			}
+			case 'loginAttempts': {
+				const all = db
+					.select({ n: count(), oldest: min(loginAttempt.at) })
+					.from(loginAttempt)
+					.get();
+				const stale = db
+					.select({ n: count() })
+					.from(loginAttempt)
+					.where(lt(loginAttempt.at, cutoff))
+					.get();
+				return {
+					kind,
+					limit,
+					count: total(all?.n),
+					oldest: all?.oldest ?? null,
+					stale: total(stale?.n)
+				};
+			}
+			case 'backupRuns': {
+				const all = db
+					.select({ n: count(), oldest: min(backupRun.startedAt) })
+					.from(backupRun)
+					.get();
+				const n = total(all?.n);
+				return {
+					kind,
+					limit,
+					count: n,
+					oldest: all?.oldest ?? null,
+					stale: Math.max(0, n - limit)
+				};
+			}
+			case 'deploys': {
+				const all = db
+					.select({ n: count(), oldest: min(deploy.startedAt) })
+					.from(deploy)
+					.get();
+				return {
+					kind,
+					limit,
+					count: total(all?.n),
+					oldest: all?.oldest ?? null,
+					stale: staleDeployIds(limit, db).length
+				};
+			}
+			case 'metrics': {
+				const all = db
+					.select({ n: count(), oldest: min(metricSample.at) })
+					.from(metricSample)
+					.where(eq(metricSample.bucket, '15m'))
+					.get();
+				const stale = db
+					.select({ n: count() })
+					.from(metricSample)
+					.where(and(eq(metricSample.bucket, '15m'), lt(metricSample.at, cutoff)))
+					.get();
+				return {
+					kind,
+					limit,
+					count: total(all?.n),
+					oldest: all?.oldest ?? null,
+					stale: total(stale?.n)
+				};
+			}
+		}
+	});
+}
+
+/** Deploy records beyond the newest `keep` of each app or site (running ones never count). */
+function staleDeployIds(keep: number, db: Db): number[] {
+	const rows = db
+		.select({
+			id: deploy.id,
+			targetKind: deploy.targetKind,
+			targetId: deploy.targetId,
+			startedAt: deploy.startedAt
+		})
+		.from(deploy)
+		.where(ne(deploy.status, 'running'))
+		.all();
+	const byTarget = new Map<string, typeof rows>();
+	for (const r of rows) {
+		const key = `${r.targetKind}:${r.targetId}`;
+		byTarget.set(key, [...(byTarget.get(key) ?? []), r]);
+	}
+	const stale: number[] = [];
+	for (const list of byTarget.values()) {
+		list.sort((a, b) => (a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : 0));
+		for (const r of list.slice(keep)) stale.push(r.id);
+	}
+	return stale;
+}
+
+/** Applies the configured limit of one kind; returns how many rows went. */
+export function pruneRecords(kind: RecordKind, db: Db = getDb(), now = new Date()): number {
+	const s = getMaintenance(db);
+	const limit = limitOf(s, kind);
+	switch (kind) {
+		case 'events':
+			return pruneEvents(limit, db, now);
+		case 'outbox':
+			return pruneOutbox(limit, db, now);
+		case 'audit':
+			return db
+				.delete(auditLog)
+				.where(lt(auditLog.at, cutoffOf(now, limit)))
+				.run().changes;
+		case 'loginAttempts':
+			return pruneLoginAttempts(db, now.getTime(), limit);
+		case 'backupRuns':
+			return pruneRuns(db, limit);
+		case 'deploys': {
+			const ids = staleDeployIds(limit, db);
+			if (ids.length === 0) return 0;
+			return db.delete(deploy).where(inArray(deploy.id, ids)).run().changes;
+		}
+		case 'metrics':
+			return pruneMetrics(db, now.getTime(), limit);
+	}
+}
+
+/** Every kind in turn; a failing one does not stop the others. */
+export function runMaintenance(db: Db = getDb(), now = new Date()): Record<RecordKind, number> {
+	const out = {} as Record<RecordKind, number>;
+	for (const kind of RECORD_KINDS) {
+		try {
+			out[kind] = pruneRecords(kind, db, now);
+		} catch (err) {
+			out[kind] = 0;
+			log.warn({ kind, err: (err as Error).message }, 'maintenance prune failed');
+		}
+	}
+	return out;
+}
+
+/** The nightly run: database records, then the log files through the agent. */
+export function registerMaintenance(): void {
+	schedule('maintenance.prune', MAINTENANCE_CRON, async () => {
+		const r = runMaintenance();
+		if (Object.values(r).some((n) => n > 0)) log.info(r, 'maintenance prune');
+		try {
+			const l = await applyLogLimits();
+			if (l.rotated > 0 || l.truncated > 0) log.info(l, 'maintenance logs');
+		} catch (err) {
+			log.warn({ err: (err as Error).message }, 'maintenance logs skipped');
+		}
+	});
+}

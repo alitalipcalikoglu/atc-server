@@ -4,6 +4,8 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import { config } from '#lib/server/config.js';
 import { parseForm } from '#lib/server/forms.js';
 import { JobConflictError, runningJob, startJob } from '#lib/server/jobs.js';
+import { journalClearAction } from '#lib/server/log-actions.js';
+import { logUsage } from '#lib/server/log-maintenance.js';
 import { serviceActionHandler } from '#lib/server/service-form.js';
 import {
 	APT_JOB,
@@ -62,6 +64,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		processes: null as Awaited<ReturnType<typeof listProcesses>> | null,
 		filter: { lines: JOURNAL_LINE_OPTIONS[0], boot: false } as JournalFilter,
 		journal: null as Awaited<ReturnType<typeof queryJournal>> | null,
+		journalBytes: null as number | null,
 		updates: null as Awaited<ReturnType<typeof listUpdates>> | null,
 		upgradeJobId: null as string | null
 	};
@@ -96,6 +99,10 @@ export const load: PageServerLoad = async ({ url }) => {
 			};
 			base.filter = filter;
 			base.journal = await queryJournal(filter);
+			base.journalBytes = await logUsage(['journal']).then(
+				(u) => u.journalBytes,
+				() => null
+			);
 		} else {
 			base.updates = await listUpdates(false);
 			base.upgradeJobId = runningJob(APT_JOB)?.id ?? null;
@@ -112,6 +119,7 @@ const killSchema = z
 
 export const actions: Actions = {
 	action: serviceActionHandler,
+	journalClear: journalClearAction,
 
 	kill: async (event) => {
 		requireSudo(event);

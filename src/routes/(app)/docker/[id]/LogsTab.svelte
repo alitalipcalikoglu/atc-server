@@ -1,20 +1,30 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { page } from '$app/state';
+	import { toast } from 'svelte-sonner';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
+	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LogView from '#lib/components/app/LogView.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
+	import { actionUrl } from '#lib/action-url.js';
+	import { formatBytes } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import type { ActionOutcome } from '#lib/services.js';
 	import type { LogRow } from '#lib/services.js';
 	import { createSseClient } from '#lib/sse-client.svelte.js';
 
 	/** The browser keeps this many lines; older ones scroll away. */
 	const MAX_LINES = 2000;
 
-	let { id, logs }: { id: string; logs: { stream: 'out' | 'err'; line: string }[] | null } =
+	let {
+		id,
+		name,
+		logs
+	}: { id: string; name: string; logs: { stream: 'out' | 'err'; line: string }[] | null } =
 		$props();
 
 	let counter = 0;
@@ -59,7 +69,27 @@
 <Card.Root>
 	<Card.Header>
 		<Card.Title><h2>{m.docker_logs_title()}</h2></Card.Title>
-		<Card.Description>{m.docker_logs_desc({ lines: 200 })}</Card.Description>
+		<Card.Description class="max-sm:col-start-1 max-sm:row-start-2">
+			{m.docker_logs_desc({ lines: 200 })}
+		</Card.Description>
+		<Card.Action class="max-sm:col-start-1 max-sm:row-start-3 max-sm:justify-self-start">
+			<ConfirmForm
+				action={actionUrl(page.url.search, 'logsClear')}
+				fields={{ id }}
+				label={m.docker_logs_clear()}
+				title={m.docker_logs_clear_title({ name })}
+				description={m.docker_logs_clear_desc()}
+				confirmLabel={m.docker_logs_clear_confirm()}
+				onresult={(r: ActionOutcome) => {
+					if (r.type === 'success' && r.data?.ok)
+						toast.success(
+							m.docker_logs_cleared({ size: formatBytes(Number(r.data.freedBytes ?? 0)) })
+						);
+					else if (r.type === 'success' && typeof r.data?.error === 'string')
+						toast.error(r.data.error);
+				}}
+			/>
+		</Card.Action>
 	</Card.Header>
 	<Card.Content class="flex flex-col gap-4">
 		{#if logs === null}

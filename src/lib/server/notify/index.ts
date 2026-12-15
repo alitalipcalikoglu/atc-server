@@ -14,7 +14,7 @@ import {
 	sender,
 	type ChannelConfigs
 } from './channels/index.js';
-import { pruneEvents, type ChannelRow } from './events.js';
+import { type ChannelRow } from './events.js';
 import { processOutbox, type SendResult } from './outbox.js';
 import { startRules } from './rules.js';
 import {
@@ -146,9 +146,5 @@ export function startNotifications(): void {
 	schedule('notify.outbox', '* * * * *', async () => {
 		const r = await processOutbox(sender);
 		if (r.sent || r.failed || r.dead) log.info(r, 'notification outbox');
-	});
-	schedule('notify.prune', '45 4 * * *', () => {
-		pruneEvents();
-		return Promise.resolve();
 	});
 }

@@ -1,7 +1,11 @@
 import { redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { containerActionAction, editContainerAction } from '#lib/server/docker-actions.js';
+import {
+	clearContainerLogsAction,
+	containerActionAction,
+	editContainerAction
+} from '#lib/server/docker-actions.js';
 import {
 	containerLogs,
 	inspectContainer,
@@ -66,4 +70,8 @@ export const load: PageServerLoad = async (event) => {
 	};
 };
 
-export const actions: Actions = { container: containerActionAction, edit: editContainerAction };
+export const actions: Actions = {
+	container: containerActionAction,
+	edit: editContainerAction,
+	logsClear: clearContainerLogsAction
+};

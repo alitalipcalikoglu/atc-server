@@ -24,7 +24,14 @@ import {
 	listRuntimes,
 	summarizeProcess
 } from '#lib/server/app-runtime.js';
-import { appEnv, appRecipe, appSource, envToText, listDeploys } from '#lib/server/apps.js';
+import {
+	appEnv,
+	appRecipe,
+	appSharedPaths,
+	appSource,
+	envToText,
+	listDeploys
+} from '#lib/server/apps.js';
 import { fileActions } from '#lib/server/file-actions.js';
 import { configFiles, loadFileList } from '#lib/server/files-view.js';
 import { registerKeyAction } from '#lib/server/git-account-actions.js';
@@ -159,7 +166,8 @@ export const load: PageServerLoad = async (event) => {
 						execMode: row.execMode,
 						healthPath: row.healthPath ?? '',
 						healthTimeoutSec: String(Math.round(row.healthTimeoutMs / 1000)),
-						maxMemoryMb: memoryToMb(row.maxMemory)
+						maxMemoryMb: memoryToMb(row.maxMemory),
+						sharedPaths: appSharedPaths(row).join('\n')
 					}
 				: null,
 		runtimes: tab === 'settings' ? (await listRuntimes().catch(() => [])).map((r) => r.version) : []

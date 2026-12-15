@@ -12,6 +12,7 @@
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
+	import SearchField from '#lib/components/app/SearchField.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
@@ -50,12 +51,31 @@
 		return labels[c.kind]();
 	};
 	const href = (path: string) => resolve(localizeHref(path) as ResolvablePath);
+
+	let query = $state('');
+	const visible = $derived.by(() => {
+		const q = query.trim().toLowerCase();
+		return sites.filter(
+			(s) =>
+				q === '' ||
+				s.name.toLowerCase().includes(q) ||
+				s.id.includes(q) ||
+				s.domains.some((d) => d.toLowerCase().includes(q))
+		);
+	});
 </script>
 
 <Card.Root>
 	<Card.Header>
 		<Card.Title><h2>{m.sites_list_title()}</h2></Card.Title>
-		<Card.Description>{m.sites_list_desc()}</Card.Description>
+		<Card.Description class="max-sm:col-start-1 max-sm:row-start-2">
+			{m.sites_list_desc()}
+		</Card.Description>
+		{#if sites.length > 0}
+			<Card.Action class="max-sm:col-start-1 max-sm:row-start-3 max-sm:justify-self-stretch">
+				<SearchField id="site-filter" label={m.sites_filter_label()} bind:value={query} />
+			</Card.Action>
+		{/if}
 	</Card.Header>
 	<Card.Content class="flex flex-col gap-4">
 		{#if caddy}
@@ -81,6 +101,8 @@
 				title={m.sites_empty_title()}
 				description={m.sites_empty_desc()}
 			/>
+		{:else if visible.length === 0}
+			<EmptyState title={m.sites_filter_empty_title()} description={m.sites_filter_empty_desc()} />
 		{:else}
 			<Table.Root aria-label={m.sites_table_label()} data-testid="sites-table">
 				<Table.Header>
@@ -93,7 +115,7 @@
 					</Table.Row>
 				</Table.Header>
 				<Table.Body>
-					{#each sites as s (s.id)}
+					{#each visible as s (s.id)}
 						{@const d = domainSummary(s.domains)}
 						<Table.Row data-testid="site-row" data-id={s.id} data-name={s.name}>
 							<Table.Cell class="w-full max-w-0 min-w-0 pr-4">

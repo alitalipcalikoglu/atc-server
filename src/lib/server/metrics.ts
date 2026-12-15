@@ -1,6 +1,7 @@
 // Resource sampler: polls the agent every 5 s, keeps raw samples for 2 h, 1-minute averages for 48 h
 // and 15-minute averages for 30 d, and fans the latest sample out to SSE subscribers.
 import { and, asc, eq, gte, lt, sql } from 'drizzle-orm';
+import { getMaintenance } from '#lib/server/maintenance-settings.js';
 import { RANGE_VALUES, statsToPoint, type RangeValue, type Stats } from '#lib/shared/stats.js';
 import { agent } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -81,14 +82,19 @@ export function rollup(db: Db, from: 'raw' | '1m', to: '1m' | '15m', now = Date.
 	return n;
 }
 
-export function prune(db: Db, now = Date.now()): void {
-	for (const [bucket, ms] of Object.entries(RETENTION_MS) as [MetricSample['bucket'], number][]) {
-		db.delete(metricSample)
+/** Drops samples past their retention; the 15-minute history length comes from the setting. */
+export function prune(db: Db, now = Date.now(), days15m = getMaintenance(db).metricsDays): number {
+	const retention = { ...RETENTION_MS, '15m': days15m * 86_400_000 };
+	let n = 0;
+	for (const [bucket, ms] of Object.entries(retention) as [MetricSample['bucket'], number][]) {
+		n += db
+			.delete(metricSample)
 			.where(
 				and(eq(metricSample.bucket, bucket), lt(metricSample.at, new Date(now - ms).toISOString()))
 			)
-			.run();
+			.run().changes;
 	}
+	return n;
 }
 
 export function history(range: Range, db: Db = getDb(), now = Date.now()): Point[] {

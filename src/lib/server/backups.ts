@@ -17,6 +17,7 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { backupRun, dbDump } from '#lib/server/db/schema.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import { log } from '#lib/server/log.js';
+import { getMaintenance } from '#lib/server/maintenance-settings.js';
 import { schedule } from '#lib/server/scheduler.js';
 import {
 	deleteSetting,
@@ -254,10 +255,8 @@ export function databaseStdin(row: DatabaseRow): {
 export const dbTag = (id: string) => `db:${id}`;
 
 // ---- runs --------------------------------------------------------------------------------------
-/** Run records kept; older ones are removed at the end of every backup run. */
-export const KEEP_RUNS = 500;
-/** Deletes every run record except the newest `keep`; returns how many went. */
-export function pruneRuns(db: Db = getDb(), keep = KEEP_RUNS): number {
+/** Deletes every run record except the newest `keep` (the maintenance setting unless given). */
+export function pruneRuns(db: Db = getDb(), keep = getMaintenance(db).backupRuns): number {
 	const newest = db
 		.select({ id: backupRun.id })
 		.from(backupRun)

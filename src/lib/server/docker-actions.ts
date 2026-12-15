@@ -23,6 +23,7 @@ import {
 	type ContainerCreateInput
 } from '#lib/server/docker.js';
 import { parseForm } from '#lib/server/forms.js';
+import { clearLogs } from '#lib/server/log-maintenance.js';
 import {
 	imageInUse,
 	IMAGE_REF,
@@ -91,6 +92,21 @@ export async function containerActionAction(event: RequestEvent): Promise<Outcom
 		},
 		{ id: row.id }
 	).then((o) => ({ ...o, kind: action }));
+}
+
+/** Truncates one container's json log file. */
+export async function clearContainerLogsAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ id: containerRef }).strict());
+	if (!parsed.data) return invalid('logs', m.docker_error_invalid());
+	const id = parsed.data.id;
+	const row = (await listContainers(true).catch(() => [])).find(
+		(c) => c.id === id || c.name === id
+	);
+	if (!row) return invalid('logs', m.docker_error_not_found());
+	return guarded(event, AREA, 'logs.clear', row.name, () => clearLogs('docker', row.id), {
+		id: row.id
+	});
 }
 
 export async function pullAction(event: RequestEvent): Promise<Outcome> {

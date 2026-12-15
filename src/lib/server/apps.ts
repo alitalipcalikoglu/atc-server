@@ -56,6 +56,17 @@ export const recipeStep = z.object({
 	timeoutMs: z.number().int().min(1000).max(3_600_000).default(600_000)
 });
 export type RecipeStep = z.infer<typeof recipeStep>;
+/** A release-relative path without `.`/`..` segments, made of [A-Za-z0-9_.-] segments only. */
+export const sharedPath = z
+	.string()
+	.trim()
+	.min(1)
+	.max(200)
+	.refine((p) => {
+		const segs = p.replace(/\/+$/, '').split('/');
+		return segs.every((s) => /^[\w.-]+$/.test(s) && s !== '.' && s !== '..');
+	}, 'path')
+	.transform((p) => p.replace(/\/+$/, ''));
 export const DEFAULT_RECIPE: RecipeStep[] = [
 	{ name: 'install', command: 'npm ci', timeoutMs: 600_000 },
 	{ name: 'build', command: 'npm run build --if-present', timeoutMs: 900_000 },
@@ -125,6 +136,7 @@ export const appInput = z.object({
 		.default(null),
 	env: envSchema.default({}),
 	recipe: z.array(recipeStep).max(30).default(DEFAULT_RECIPE),
+	sharedPaths: z.array(sharedPath).max(50).default([]),
 	healthPath: z
 		.string()
 		.trim()
@@ -183,6 +195,18 @@ export function appRecipe(row: Pick<AppRow, 'recipe'>): RecipeStep[] {
 	return z.array(recipeStep).parse(JSON.parse(row.recipe));
 }
 
+export function appSharedPaths(row: Pick<AppRow, 'sharedPaths'>): string[] {
+	return z.array(z.string()).parse(JSON.parse(row.sharedPaths));
+}
+
+/** One line per path -> list; blank lines dropped. */
+export function parseSharedPaths(text: string): string[] {
+	return text
+		.split('\n')
+		.map((l) => l.trim())
+		.filter(Boolean);
+}
+
 function uniqueId(base: string, rows: AppRow[]): string {
 	const ids = new Set(rows.map((r) => r.id));
 	if (!ids.has(base)) return base;
@@ -209,6 +233,7 @@ export function createApp(input: AppInput, db: Db = getDb()): AppRow {
 			port: allocatePort(rows.map((r) => r.port)),
 			envEnc: encryptSecret(JSON.stringify(input.env)),
 			recipe: JSON.stringify(input.recipe),
+			sharedPaths: JSON.stringify(input.sharedPaths),
 			healthPath: input.healthPath,
 			healthTimeoutMs: input.healthTimeoutMs,
 			maxMemory: input.maxMemory,
@@ -237,6 +262,7 @@ export function updateApp(
 			instances: input.instances,
 			envEnc: encryptSecret(JSON.stringify(input.env)),
 			recipe: JSON.stringify(input.recipe),
+			sharedPaths: JSON.stringify(input.sharedPaths),
 			healthPath: input.healthPath,
 			healthTimeoutMs: input.healthTimeoutMs,
 			maxMemory: input.maxMemory,

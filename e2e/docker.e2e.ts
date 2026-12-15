@@ -236,6 +236,14 @@ ownTest('every docker tab fits the screen without sideways scrolling', async ({ 
 	await page.goto('/docker/c0ffee000001?tab=logs');
 	await expect(page.locator('h1')).toHaveCount(1);
 	await expectNoOverflow(page);
+	// the container log can be emptied from the header
+	await page.getByRole('button', { name: 'Günlükleri temizle…' }).click();
+	const clear = page.getByRole('alertdialog');
+	await expect(clear).toContainText('günlükleri temizlensin mi?');
+	await clear.getByRole('button', { name: 'Temizle', exact: true }).click();
+	await expect(clear).toHaveCount(0);
+	await expect(page.getByText('Kapsayıcı günlüğü temizlendi, 1.0 MB boşaltıldı')).toBeVisible();
+	expect(auditActions()).toContain('docker.logs.clear');
 });
 
 ownTest('creates a container from an image with ports, env and a volume', async ({ own }, t) => {

@@ -153,6 +153,8 @@ export const app = sqliteTable('app', {
 	envEnc: text('env_enc').notNull(),
 	/** JSON array of recipe steps [{ name, cmd, args, timeoutMs }] run on every deploy. */
 	recipe: text('recipe').notNull(),
+	/** JSON array of release-relative paths kept under shared/ and linked into every release (uploads, SQLite files). */
+	sharedPaths: text('shared_paths').notNull().default('[]'),
 	/** HTTP path probed after a deploy; null disables the health check and the automatic rollback. */
 	healthPath: text('health_path'),
 	healthTimeoutMs: integer('health_timeout_ms').notNull().default(30_000),

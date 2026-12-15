@@ -54,6 +54,7 @@
 				filter={data.filter}
 				entries={data.journal.entries}
 				cursor={data.journal.cursor}
+				journalBytes={data.journalBytes}
 			/>
 		{:else if data.tab === 'updates' && data.updates}
 			<UpdatesTab updates={data.updates} upgradeJobId={data.upgradeJobId} />

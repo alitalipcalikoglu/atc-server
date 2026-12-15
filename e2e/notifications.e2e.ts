@@ -283,3 +283,39 @@ ownTest(
 		await expectNoOverflow(page);
 	}
 );
+
+ownTest('the events tab clears settled events and keeps open alerts', async ({ own }) => {
+	const { page } = own;
+	const now = new Date().toISOString();
+	const cleanup = () =>
+		withDb((db) =>
+			db
+				.prepare(`delete from notification_event where key in ('/clear-open', '/clear-settled')`)
+				.run()
+		);
+	cleanup();
+	withDb((db) => {
+		const ins = db.prepare(
+			`insert into notification_event (kind, key, severity, title, body, data, state, count, fired_at)
+			 values ('disk.high', ?, 'warning', ?, '', '{}', ?, 1, ?)`
+		);
+		ins.run('/clear-settled', 'Settled clear-me', 'resolved', now);
+		ins.run('/clear-open', 'Open keep-me', 'firing', now);
+	});
+	try {
+		await page.goto('/notifications?tab=events');
+		await expect(page.getByText('Settled clear-me')).toBeVisible();
+		await page.getByRole('button', { name: 'Temizle…' }).click();
+		const dialog = page.getByRole('alertdialog');
+		await expect(dialog).toContainText('Olay geçmişi temizlensin mi?');
+		await expect(dialog).toContainText(/\d+ olay/);
+		await dialog.getByRole('button', { name: 'Temizle', exact: true }).click();
+		await expect(dialog).toHaveCount(0);
+		await expect(page.getByText(/\d+ olay silindi/)).toBeVisible();
+		await expect(page.getByText('Settled clear-me')).toHaveCount(0);
+		await expect(page.getByText('Open keep-me').first()).toBeVisible();
+		expect(auditActions()).toContain('notify.events.clear');
+	} finally {
+		cleanup();
+	}
+});

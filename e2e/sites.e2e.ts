@@ -80,6 +80,15 @@ ownTest('creates static sites and shows the Caddy and certificate status', async
 	// the second domain shows as "+1"
 	await expect(siteRow(page, `multi-${project(t)}`)).toContainText('+1');
 
+	// the header search narrows by name or domain and says so when nothing matches
+	const search = page.getByRole('searchbox', { name: 'Site ara' });
+	await search.fill(domain('www-multi', t));
+	await expect(page.getByTestId('site-row')).toHaveCount(1);
+	await search.fill('no-such-site-xyz');
+	await expect(page.getByText('Site bulunamadı')).toBeVisible();
+	await search.fill('');
+	await expect(blog).toBeVisible();
+
 	await expectNoOverflow(page);
 	await expect(page.locator('h1')).toHaveCount(1);
 });

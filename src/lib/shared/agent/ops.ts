@@ -1066,6 +1066,39 @@ export const ops = {
 		params: z.object({ name: pm2Name }).strict(),
 		result: z.object({ ok: z.literal(true) })
 	},
+	// ---- log files: sizes, limits and clearing (Settings › Maintenance) --------------------------
+	'logs.usage': {
+		// Bytes used by the hosted apps' pm2 logs, the containers' json logs and the systemd journal.
+		params: z.object({ parts: z.array(z.enum(['apps', 'docker', 'journal'])).optional() }).strict(),
+		result: z.object({ appsBytes: nonNeg, dockerBytes: nonNeg, journalBytes: nonNeg })
+	},
+	'logs.configure': {
+		// Writes the journald retention drop-in, restarts journald and vacuums to the new limits.
+		params: z
+			.object({
+				journalDays: z.number().int().min(1).max(3650),
+				journalMaxMb: z.number().int().min(64).max(65_536)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'logs.trimApps': {
+		// Rotates every app log above maxBytes (copy + truncate so pm2 keeps writing), keeping `keep` copies.
+		params: z.object({ maxBytes: nonNeg, keep: z.number().int().min(1).max(52) }).strict(),
+		result: z.object({ rotated: nonNeg })
+	},
+	'logs.trimDocker': {
+		// Truncates container json logs above maxBytes.
+		params: z.object({ maxBytes: nonNeg }).strict(),
+		result: z.object({ truncated: nonNeg })
+	},
+	'logs.clear': {
+		// journal: rotate + vacuum everything; docker: one container's log; apps: every app log file.
+		params: z
+			.object({ target: z.enum(['journal', 'docker', 'apps']), id: dockerId.optional() })
+			.strict(),
+		result: z.object({ ok: z.literal(true), freedBytes: nonNeg })
+	},
 	// ---- jobs: ordered steps as a unix user, one lock per working directory -----------------------
 	'job.runSteps': {
 		// Streams `log` { step, stream: 'out'|'err'|'sys', line } and `progress` { step, status }.

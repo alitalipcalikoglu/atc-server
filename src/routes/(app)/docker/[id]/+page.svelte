@@ -125,7 +125,7 @@
 				{#if t === 'overview'}
 					<OverviewTab container={c} detail={data.detail} />
 				{:else if t === 'logs'}
-					<LogsTab id={c.id} logs={data.logs} />
+					<LogsTab id={c.id} name={c.name} logs={data.logs} />
 				{:else}
 					<ConsoleTab id={c.id} running={isRunning(c.state)} />
 				{/if}

@@ -1,4 +1,10 @@
-import { deleteSessionRow, injectSession, stackedHeaderActions } from './auth';
+import {
+	auditActions,
+	deleteSessionRow,
+	injectSession,
+	stackedHeaderActions,
+	withDb
+} from './auth';
 import { expect, test } from './fixtures';
 
 test('settings tabs switch through the URL', async ({ page }) => {
@@ -79,4 +85,73 @@ test('the sessions card keeps refresh and revoke side by side', async ({ page })
 	} finally {
 		deleteSessionRow(other.id);
 	}
+});
+
+test('the maintenance tab saves retention limits and prunes expired records', async ({ page }) => {
+	const old = new Date(Date.now() - 200 * 86_400_000).toISOString();
+	withDb((db) =>
+		db
+			.prepare(
+				`insert into notification_event (kind, key, severity, title, body, data, state, count, fired_at)
+				 values ('disk.high', '/stale-e2e', 'warning', 'Stale event', '', '{}', 'resolved', 1, ?)`
+			)
+			.run(old)
+	);
+	await page.goto('/settings?tab=maintenance');
+	await expect(page.getByRole('tab', { name: 'Bakım' })).toHaveAttribute('aria-selected', 'true');
+	await expect(page.getByRole('tabpanel')).toContainText('Kayıt saklama süreleri');
+	expect(await stackedHeaderActions(page)).toEqual([]);
+
+	// a value under the minimum is held back by the field itself (min/max on the input)
+	const events = page.getByLabel('Bildirim olayları', { exact: true });
+	await events.fill('5');
+	await page.getByRole('button', { name: 'Kaydet' }).click();
+	expect(await events.evaluate((e) => (e as HTMLInputElement).validity.rangeUnderflow)).toBe(true);
+	await expect(events).toHaveValue('5');
+	await events.fill('120');
+	await page.getByRole('button', { name: 'Kaydet' }).click();
+	await expect(
+		page.getByRole('status').filter({ hasText: 'Saklama süreleri kaydedildi' })
+	).toBeVisible();
+	await page.reload();
+	await expect(page.getByLabel('Bildirim olayları', { exact: true })).toHaveValue('120');
+	expect(auditActions()).toContain('settings.maintenance.update');
+
+	// the stale event shows as expired and goes with one prune
+	const eventsRow = page.locator('[data-testid="record-row"][data-kind="events"]');
+	expect(Number(await eventsRow.getAttribute('data-stale'))).toBeGreaterThanOrEqual(1);
+	await eventsRow.getByRole('button', { name: 'Temizle…' }).click();
+	const dialog = page.getByRole('alertdialog');
+	await expect(dialog).toContainText('Bildirim olayları temizlensin mi?');
+	await expect(dialog).toContainText('Son 120 gün tutulur');
+	await dialog.getByRole('button', { name: 'Temizle', exact: true }).click();
+	await expect(dialog).toHaveCount(0);
+	await expect(page.getByText(/\d+ kayıt silindi/)).toBeVisible();
+	await expect(eventsRow).toHaveAttribute('data-stale', '0');
+	expect(auditActions()).toContain('settings.maintenance.prune');
+	// log files: sizes from the agent, a limit per row and a clear with the size in the confirm
+	const logs = page.getByTestId('maintenance-logs');
+	await expect(logs.locator('[data-testid="log-row"]')).toHaveCount(3);
+	const journal = logs.locator('[data-testid="log-row"][data-kind="journal"]');
+	await expect(journal).toContainText('48 MB');
+	await expect(journal).toContainText('30 gün, en çok 1024 MB');
+	await journal.getByRole('button', { name: 'Temizle…' }).click();
+	const clear = page.getByRole('alertdialog');
+	await expect(clear).toContainText('48 MB');
+	await clear.getByRole('button', { name: 'Temizle', exact: true }).click();
+	await expect(clear).toHaveCount(0);
+	await expect(page.getByText('Günlük temizlendi, 1.0 MB boşaltıldı')).toBeVisible();
+	expect(auditActions()).toContain('settings.logs.clear');
+	await page.getByLabel('Sistem günlüğü süresi').fill('14');
+	await events.fill('90');
+	await page.getByRole('button', { name: 'Kaydet' }).click();
+	await expect(
+		page.getByRole('status').filter({ hasText: 'Saklama süreleri kaydedildi' })
+	).toBeVisible();
+	await expect(journal).toContainText('14 gün, en çok 1024 MB');
+	await page.getByLabel('Sistem günlüğü süresi').fill('30');
+	await page.getByRole('button', { name: 'Kaydet' }).click();
+	await expect(
+		page.getByRole('status').filter({ hasText: 'Saklama süreleri kaydedildi' })
+	).toBeVisible();
 });
