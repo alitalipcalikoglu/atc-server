@@ -8,7 +8,10 @@ import {
 	planFlagAction,
 	pullDumpAction,
 	removeAction,
+	clearRunsAction,
+	deleteAllSnapshotsAction,
 	deleteRestoreAction,
+	deleteSnapshotAction,
 	restoreAction,
 	runAction,
 	testAction
@@ -43,5 +46,8 @@ export const actions: Actions = {
 	check: checkAction,
 	restore: restoreAction,
 	deleteRestore: deleteRestoreAction,
+	deleteSnapshot: deleteSnapshotAction,
+	deleteAllSnapshots: deleteAllSnapshotsAction,
+	clearRuns: clearRunsAction,
 	pullDump: pullDumpAction
 };

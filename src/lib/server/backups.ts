@@ -2,7 +2,7 @@
 // the panel data, hosted apps, sites and managed databases, retention per tag group and a weekly
 // check. Runs are recorded in `backup_run`; the repository spec is encrypted at rest with APP_KEY.
 // Under ATC_E2E_FAKE_STATS=1 an in-memory fake stands in for the agent.
-import { desc, eq, notInArray } from 'drizzle-orm';
+import { and, desc, eq, ne, notInArray } from 'drizzle-orm';
 import { agent } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
@@ -143,6 +143,19 @@ const fakeAgent: AgentLike = {
 			}
 			case 'restic.forget':
 				return { ok: true, removed: 0, kept: fakeState.snapshots.length } as OpResult<typeof op>;
+			case 'fs.du':
+				return { bytes: 3 * 1024 * 1024, files: 42 } as OpResult<typeof op>;
+			case 'restic.forget-snapshots': {
+				const ids = (params as OpParams<'restic.forget-snapshots'>).snapshots;
+				const before = fakeState.snapshots.length;
+				fakeState.snapshots = fakeState.snapshots.filter(
+					(s) => !ids.some((id) => s.id === id || s.id.startsWith(id))
+				);
+				opts?.onEvent?.('log', {
+					line: `removed ${before - fakeState.snapshots.length} snapshots`
+				});
+				return { ok: true, removed: before - fakeState.snapshots.length } as OpResult<typeof op>;
+			}
 			case 'restic.check':
 				opts?.onEvent?.('log', { line: 'no errors were found' });
 				return { ok: true, errors: 0, suggestPrune: false, suggestRepairIndex: false } as OpResult<
@@ -263,6 +276,27 @@ export function pruneRuns(db: Db = getDb(), keep = getMaintenance(db).backupRuns
 		.orderBy(desc(backupRun.startedAt), desc(backupRun.id))
 		.limit(keep);
 	return db.delete(backupRun).where(notInArray(backupRun.id, newest)).run().changes;
+}
+/**
+ * Empties the run history except what is still needed: running jobs and successful restores (their
+ * directories are listed on the snapshots tab and removed from there).
+ */
+export function clearRuns(db: Db = getDb()): number {
+	return db
+		.delete(backupRun)
+		.where(
+			and(
+				ne(backupRun.status, 'running'),
+				notInArray(
+					backupRun.id,
+					db
+						.select({ id: backupRun.id })
+						.from(backupRun)
+						.where(and(eq(backupRun.kind, 'restore'), eq(backupRun.status, 'ok')))
+				)
+			)
+		)
+		.run().changes;
 }
 export function listRuns(limit = 50, db: Db = getDb()): BackupRunRow[] {
 	return db.select().from(backupRun).orderBy(desc(backupRun.startedAt)).limit(limit).all();
@@ -626,6 +660,78 @@ export async function deleteRestore(run: BackupRunRow, deps: Deps = {}): Promise
 		.catch(() => undefined);
 	db.delete(backupRun).where(eq(backupRun.id, run.id)).run();
 	return dir;
+}
+
+/** Finished restores still on disk: how many and the bytes under DATA_DIR/restores. */
+export async function restoresUsage(
+	deps: Deps = {}
+): Promise<{ count: number; bytes: number; files: number }> {
+	const db = deps.db ?? getDb();
+	const count = db
+		.select({ n: backupRun.id })
+		.from(backupRun)
+		.where(and(eq(backupRun.kind, 'restore'), eq(backupRun.status, 'ok')))
+		.all().length;
+	if (count === 0) return { count, bytes: 0, files: 0 };
+	const du = await agentOf(deps).call('fs.du', { path: RESTORE_DIR() }, { timeoutMs: 600_000 });
+	return { count, bytes: du.bytes, files: du.files };
+}
+
+/** Removes every finished restore directory and record (Settings › Maintenance). */
+export async function clearRestores(
+	deps: Deps = {}
+): Promise<{ deleted: number; freedBytes: number }> {
+	const db = deps.db ?? getDb();
+	const usage = await restoresUsage(deps).catch(() => ({ count: 0, bytes: 0, files: 0 }));
+	const runs = db
+		.select()
+		.from(backupRun)
+		.where(and(eq(backupRun.kind, 'restore'), eq(backupRun.status, 'ok')))
+		.all();
+	let deleted = 0;
+	for (const run of runs) {
+		await deleteRestore(run, deps);
+		deleted += 1;
+	}
+	return { deleted, freedBytes: usage.bytes };
+}
+
+/** Forgets the given snapshots and prunes the repository, as a job with a `forget` run record. */
+export function forgetSnapshots(ids: string[], deps: Deps = {}): Job {
+	const db = deps.db ?? getDb();
+	const a = agentOf(deps);
+	const now = deps.now ?? (() => new Date());
+	return startJob(
+		'backup.forget',
+		async (emit) => {
+			const repo = getRepo(db);
+			if (!repo) throw new Error('no backup repository configured');
+			const run = openRun(db, 'forget', 'manual', now());
+			try {
+				let removed = 0;
+				for (let i = 0; i < ids.length; i += 100) {
+					const chunk = ids.slice(i, i + 100);
+					emit(`restic forget ${chunk.map((s) => s.slice(0, 8)).join(' ')}`);
+					const r = await a.call(
+						'restic.forget-snapshots',
+						{ repo, snapshots: chunk, prune: i + 100 >= ids.length },
+						{
+							timeoutMs: 12 * 3_600_000,
+							onEvent: (_e, d) => emit(String((d as { line?: string }).line ?? ''))
+						}
+					);
+					removed += r.removed;
+				}
+				closeRun(db, run, { status: 'ok', log: `removed ${removed} snapshots` }, now());
+				emit(`removed ${removed} snapshots`);
+				return { removed };
+			} catch (e) {
+				closeRun(db, run, { status: 'failed', error: message(e) }, now());
+				throw e;
+			}
+		},
+		{ exclusive: true }
+	);
 }
 
 /** Pulls a database dump out of a snapshot into the dumps folder so the Databases page can restore it. */

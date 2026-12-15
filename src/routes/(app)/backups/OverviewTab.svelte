@@ -28,6 +28,12 @@
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
+	import type { ActionOutcome } from '#lib/services.js';
+	import { actionUrl } from '#lib/action-url.js';
+	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
+	import EraserIcon from '@lucide/svelte/icons/eraser';
+	import { toast } from 'svelte-sonner';
+	import { page } from '$app/state';
 
 	let { data, active = $bindable(null) }: { data: BackupData; active: ActiveBackup } = $props();
 	const ready = $derived(data.installed && data.repo !== null);
@@ -105,6 +111,22 @@
 					label={m.backup_check()}
 					icon={ShieldCheckIcon}
 					onclick={() => (active = { kind: 'check' })}
+				/>
+			{/if}
+			{#if data.runs.length > 0}
+				<ConfirmForm
+					action={actionUrl(page.url.search, 'clearRuns')}
+					iconComponent={EraserIcon}
+					label={m.backup_runs_clear()}
+					title={m.backup_runs_clear_title()}
+					description={m.backup_runs_clear_desc({ count: data.runs.length })}
+					confirmLabel={m.backup_runs_clear_confirm()}
+					onresult={(r: ActionOutcome) => {
+						if (r.type === 'success' && r.data?.ok)
+							toast.success(m.backup_runs_cleared({ count: Number(r.data.deleted ?? 0) }));
+						else if (r.type === 'success' && typeof r.data?.error === 'string')
+							toast.error(r.data.error);
+					}}
 				/>
 			{/if}
 		</ListHeader>

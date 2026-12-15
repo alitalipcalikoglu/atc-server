@@ -1400,6 +1400,20 @@ export const ops = {
 			.strict(),
 		result: z.object({ ok: z.literal(true), removed: nonNeg, kept: nonNeg })
 	},
+	'restic.forget-snapshots': {
+		// Job: forgets the given snapshots by id and (with `prune`) drops the data only they used.
+		params: z
+			.object({
+				repo: resticRepo,
+				snapshots: z
+					.array(z.string().regex(/^[0-9a-f]{8,64}$/))
+					.min(1)
+					.max(100),
+				prune: z.boolean().default(true)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), removed: nonNeg })
+	},
 	'restic.check': {
 		// Job: structure check plus an optional rotating read-data subset (e.g. "3/12").
 		params: z

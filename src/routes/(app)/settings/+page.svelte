@@ -603,6 +603,7 @@
 				values={data.maintenance.values}
 				status={data.maintenance.status}
 				logs={data.maintenance.logs}
+				restores={data.maintenance.restores}
 				form={maintenanceForm}
 			/>
 		{/if}

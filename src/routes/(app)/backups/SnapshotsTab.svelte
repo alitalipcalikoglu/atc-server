@@ -30,6 +30,9 @@
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import { toast } from 'svelte-sonner';
 	import { page } from '$app/state';
+	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
 
 	let {
 		data,
@@ -104,11 +107,16 @@
 {/if}
 
 <Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.backup_snapshots_title()}</h2></Card.Title>
-		<Card.Description>{m.backup_snapshots_desc()}</Card.Description>
-		<Card.Action><RefreshButton scope="backups" /></Card.Action>
-	</Card.Header>
+	<ListHeader title={m.backup_snapshots_title()} description={m.backup_snapshots_desc()}>
+		<RefreshButton scope="backups" />
+		{#if data.snapshots && data.snapshots.length > 0}
+			<DangerIconButton
+				label={m.backup_snapshots_delete_all()}
+				onclick={() =>
+					(active = { kind: 'deleteAllSnapshots', count: data.snapshots?.length ?? 0 })}
+			/>
+		{/if}
+	</ListHeader>
 	<Card.Content class="flex flex-col gap-4">
 		{#if !data.installed || !data.repo}
 			<EmptyState
@@ -172,48 +180,65 @@
 									{s.bytes === null ? '-' : formatBytes(s.bytes)}
 								</Table.Cell>
 								<Table.Cell class="text-right whitespace-nowrap">
-									{#if kind.kind === 'files' || (kind.kind === 'db' && dbName)}
-										<DropdownMenu.Root>
-											<DropdownMenu.Trigger>
-												{#snippet child({ props })}
-													<Button
-														{...props}
-														variant="outline"
-														size="icon"
-														class="tap"
-														aria-label={m.backup_snapshot_menu({ id: s.shortId })}
-													>
-														<EllipsisIcon />
-													</Button>
-												{/snippet}
-											</DropdownMenu.Trigger>
-											<DropdownMenu.Content align="end" class="w-auto min-w-44">
-												{#if kind.kind === 'files'}
-													<DropdownMenu.Item
-														class="tap whitespace-nowrap"
-														onSelect={() =>
-															(active = { kind: 'restore', snapshot: s.id, shortId: s.shortId })}
-													>
-														<HistoryIcon />{m.backup_snapshot_restore()}
-													</DropdownMenu.Item>
-												{:else if kind.kind === 'db' && dbName}
-													<DropdownMenu.Item
-														class="tap whitespace-nowrap"
-														onSelect={() =>
-															(active = {
-																kind: 'pullDump',
-																snapshot: s.id,
-																shortId: s.shortId,
-																databaseId: kind.id,
-																name: dbName
-															})}
-													>
-														<DatabaseIcon />{m.backup_snapshot_pull()}
-													</DropdownMenu.Item>
-												{/if}
-											</DropdownMenu.Content>
-										</DropdownMenu.Root>
-									{/if}
+									<DropdownMenu.Root>
+										<DropdownMenu.Trigger>
+											{#snippet child({ props })}
+												<Button
+													{...props}
+													variant="outline"
+													size="icon"
+													class="tap"
+													aria-label={m.backup_snapshot_menu({ id: s.shortId })}
+												>
+													<EllipsisIcon />
+												</Button>
+											{/snippet}
+										</DropdownMenu.Trigger>
+										<DropdownMenu.Content align="end" class="w-auto min-w-44">
+											{#if kind.kind === 'files'}
+												<DropdownMenu.Item
+													class="tap whitespace-nowrap"
+													onSelect={() =>
+														(active = { kind: 'restore', snapshot: s.id, shortId: s.shortId })}
+												>
+													<HistoryIcon />{m.backup_snapshot_restore()}
+												</DropdownMenu.Item>
+											{:else if kind.kind === 'db' && dbName}
+												<DropdownMenu.Item
+													class="tap whitespace-nowrap"
+													onSelect={() =>
+														(active = {
+															kind: 'pullDump',
+															snapshot: s.id,
+															shortId: s.shortId,
+															databaseId: kind.id,
+															name: dbName
+														})}
+												>
+													<DatabaseIcon />{m.backup_snapshot_pull()}
+												</DropdownMenu.Item>
+											{/if}
+											{#if kind.kind === 'files' || (kind.kind === 'db' && dbName)}
+												<DropdownMenu.Separator />
+											{/if}
+											<DropdownMenu.Item
+												class="tap whitespace-nowrap"
+												variant="destructive"
+												onSelect={() =>
+													(active = {
+														kind: 'deleteSnapshot',
+														snapshot: s.id,
+														shortId: s.shortId,
+														label: visibleTags(s.tags)
+															.map((t) => tagLabel(t, names))
+															.join(', '),
+														time: formatDateTime(s.time)
+													})}
+											>
+												<Trash2Icon />{m.backup_snapshot_delete()}
+											</DropdownMenu.Item>
+										</DropdownMenu.Content>
+									</DropdownMenu.Root>
 								</Table.Cell>
 							</Table.Row>
 						{/each}

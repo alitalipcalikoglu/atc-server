@@ -7,10 +7,12 @@ import { guarded, invalid, startAudited, type Outcome } from '#lib/server/action
 import { parseForm } from '#lib/server/forms.js';
 import {
 	clearRepo,
+	clearRuns,
 	connectRepo,
 	dbTag,
 	deleteRestore,
 	describeRepo,
+	forgetSnapshots,
 	getPlan,
 	getRepo,
 	getRun,
@@ -305,6 +307,51 @@ export async function restoreAction(event: RequestEvent): Promise<Outcome> {
 		() => restoreFiles(snap.id, []),
 		m.backup_error_job_running()
 	);
+}
+
+/** Forgets one snapshot (by id) and prunes the repository as a job. */
+export async function deleteSnapshotAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ snapshot: snapshotId }).strict());
+	if (!parsed.data) return invalid('deleteSnapshot', m.backup_error_invalid());
+	const blocked = await readyJob('deleteSnapshot');
+	if (blocked) return blocked;
+	const snap = (await listSnapshots([]).catch(() => [])).find(
+		(s) => s.id === parsed.data.snapshot || s.shortId === parsed.data.snapshot
+	);
+	if (!snap) return invalid('deleteSnapshot', m.backup_error_snapshot_gone());
+	return startAudited(
+		event,
+		AREA,
+		'snapshot.delete',
+		snap.shortId,
+		() => forgetSnapshots([snap.id]),
+		m.backup_error_job_running()
+	);
+}
+
+/** Forgets every listed snapshot and prunes; restores and dump files are untouched. */
+export async function deleteAllSnapshotsAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const blocked = await readyJob('deleteAllSnapshots');
+	if (blocked) return blocked;
+	const all = await listSnapshots([]).catch(() => []);
+	if (all.length === 0) return invalid('deleteAllSnapshots', m.backup_error_snapshot_gone());
+	return startAudited(
+		event,
+		AREA,
+		'snapshots.delete',
+		'all',
+		() => forgetSnapshots(all.map((s) => s.id)),
+		m.backup_error_job_running(),
+		{ count: all.length }
+	);
+}
+
+/** Empties the run history; running jobs and successful restores keep their records. */
+export async function clearRunsAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	return guarded(event, AREA, 'runs.clear', 'runs', () => ({ deleted: clearRuns() }));
 }
 
 /** Deletes a restore directory and its record; the snapshot stays in the repository. */

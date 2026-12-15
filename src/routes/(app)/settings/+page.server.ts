@@ -27,6 +27,7 @@ import {
 } from '#lib/server/maintenance.js';
 import type { MaintenanceSettings } from '#lib/server/maintenance-settings.js';
 import { clearLogsAction } from '#lib/server/log-actions.js';
+import { restoresUsage } from '#lib/server/backups.js';
 import { applyLogLimits, logUsage } from '#lib/server/log-maintenance.js';
 import { LOG_KINDS, LOG_LIMITS, RECORD_KINDS, RECORD_LIMITS } from '#lib/maintenance.js';
 import { DEPENDENCY_IDS } from '#lib/deps.js';
@@ -73,7 +74,8 @@ export const load: PageServerLoad = async (event) => {
 			? {
 					values: getMaintenance(),
 					status: recordStatus(),
-					logs: await logUsage().catch(() => null)
+					logs: await logUsage().catch(() => null),
+					restores: await restoresUsage().catch(() => null)
 				}
 			: null,
 		account: { username: current.username },

@@ -22,7 +22,8 @@ const FIXED: Record<string, () => string> = {
 	'backup.run': m.jobkind_backup_run,
 	'backup.check': m.jobkind_backup_check,
 	'backup.restore': m.jobkind_backup_restore,
-	'backup.pull-dump': m.jobkind_backup_pull_dump
+	'backup.pull-dump': m.jobkind_backup_pull_dump,
+	'backup.forget': m.jobkind_backup_forget
 };
 
 /** "docker.pull:nginx" → "İmaj indirme: nginx"; an unknown kind is shown as it is. */

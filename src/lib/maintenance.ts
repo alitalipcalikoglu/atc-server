@@ -28,6 +28,9 @@ export const RECORD_LIMITS: Record<
 /** Log files outside the database: pm2 logs of hosted apps, container logs and the systemd journal. */
 export const LOG_KINDS = ['apps', 'docker', 'journal'] as const;
 export type LogKind = (typeof LOG_KINDS)[number];
+/** Everything the disk-use card can clear: the log files plus the backup restore directories. */
+export const DISK_KINDS = [...LOG_KINDS, 'restores'] as const;
+export type DiskKind = (typeof DISK_KINDS)[number];
 
 /** The log limits in the `maintenance` setting, grouped by the log they apply to. */
 export const LOG_LIMITS: Record<

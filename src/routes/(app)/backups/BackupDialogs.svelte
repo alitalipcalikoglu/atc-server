@@ -59,6 +59,8 @@
 		restore: shown('restore'),
 		browse: shown('browse'),
 		pullDump: shown('pullDump'),
+		deleteSnapshot: shown('deleteSnapshot'),
+		deleteAllSnapshots: shown('deleteAllSnapshots'),
 		log: shown('run-log')
 	};
 	const act = (name: string): string => actionUrl(page.url.search, name);
@@ -329,6 +331,29 @@
 		fields={{ snapshot: a.snapshot }}
 		submitLabel={m.backup_restore_submit()}
 		onsuccess={(d: Record<string, unknown>) => onjob(jobOf(d), m.backup_job_restore())}
+	/>
+{:else if active?.kind === 'deleteSnapshot'}
+	{@const a = active}
+	<FormDialog
+		bind:open={dialogs.deleteSnapshot.open}
+		danger
+		title={m.backup_snapshot_delete_title({ id: a.shortId })}
+		description={m.backup_snapshot_delete_desc({ label: a.label, time: a.time })}
+		action={act('deleteSnapshot')}
+		fields={{ snapshot: a.snapshot }}
+		submitLabel={m.backup_snapshot_delete_submit()}
+		onsuccess={(d: Record<string, unknown>) => onjob(jobOf(d), m.backup_job_forget())}
+	/>
+{:else if active?.kind === 'deleteAllSnapshots'}
+	{@const a = active}
+	<FormDialog
+		bind:open={dialogs.deleteAllSnapshots.open}
+		danger
+		title={m.backup_snapshots_delete_all_title()}
+		description={m.backup_snapshots_delete_all_desc({ count: a.count })}
+		action={act('deleteAllSnapshots')}
+		submitLabel={m.backup_snapshots_delete_all_submit()}
+		onsuccess={(d: Record<string, unknown>) => onjob(jobOf(d), m.backup_job_forget())}
 	/>
 {:else if active?.kind === 'pullDump'}
 	{@const a = active}

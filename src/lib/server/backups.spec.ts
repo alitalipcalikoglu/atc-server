@@ -21,13 +21,17 @@ import { resetJobs, type Job } from './jobs.js';
 import { stopScheduler, scheduledTasks } from './scheduler.js';
 import { encryptSecret } from './crypto.js';
 import {
+	clearRestores,
+	clearRuns,
 	connectRepo,
 	databaseStdin,
+	forgetSnapshots,
 	describeRepo,
 	filesSelection,
 	getPlan,
 	getRepo,
 	listRuns,
+	RESTORE_DIR,
 	pruneRuns,
 	registerSchedules,
 	runBackup,
@@ -76,6 +80,13 @@ function fakeAgent(
 				}
 				case 'restic.forget':
 					return { ok: true, removed: 2, kept: 9 } as never;
+				case 'restic.forget-snapshots':
+					return {
+						ok: true,
+						removed: (params as { snapshots: string[] }).snapshots.length
+					} as never;
+				case 'fs.du':
+					return { bytes: 2048, files: 3 } as never;
 				default:
 					return { ok: true } as never;
 			}
@@ -112,6 +123,54 @@ describe('backups', () => {
 			'2026-01-08'
 		]);
 		expect(pruneRuns(db, 5)).toBe(0);
+	});
+
+	it('clears the run history but keeps running jobs and restores still on disk', async () => {
+		const at = (d: number) => new Date(Date.UTC(2026, 0, d)).toISOString();
+		const rows = [
+			{ kind: 'files', status: 'ok', startedAt: at(1) },
+			{ kind: 'forget', status: 'ok', startedAt: at(2) },
+			{ kind: 'check', status: 'failed', startedAt: at(3) },
+			{ kind: 'restore', status: 'failed', startedAt: at(4) },
+			{ kind: 'restore', status: 'ok', startedAt: at(5), log: `${RESTORE_DIR()}/abc-1` },
+			{ kind: 'files', status: 'running', startedAt: at(6) }
+		];
+		for (const r of rows)
+			db.insert(backupRun)
+				.values({ trigger: 'manual', ...r })
+				.run();
+		expect(clearRuns(db)).toBe(4);
+		expect(listRuns(10, db).map((r) => [r.kind, r.status])).toEqual([
+			['files', 'running'],
+			['restore', 'ok']
+		]);
+
+		// the maintenance tab wipes the restore directories: fs.delete per run, records gone
+		const calls: { op: string; params: unknown }[] = [];
+		expect(await clearRestores({ db, agent: fakeAgent(calls) })).toEqual({
+			deleted: 1,
+			freedBytes: 2048
+		});
+		expect(calls.map((c) => c.op)).toEqual(['fs.du', 'fs.delete']);
+		expect(listRuns(10, db).map((r) => r.kind)).toEqual(['files']);
+	});
+
+	it('forgets chosen snapshots in chunks, prunes once and records a forget run', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		await connectRepo(repo, { db, agent: fakeAgent(calls) });
+		calls.length = 0;
+		const ids = Array.from({ length: 150 }, (_, i) => `${i.toString(16).padStart(8, '0')}abcdef00`);
+		const job = await done(forgetSnapshots(ids, { db, agent: fakeAgent(calls) }));
+		expect(job.status).toBe('ok');
+		const forget = calls.filter((c) => c.op === 'restic.forget-snapshots');
+		expect(forget.map((c) => (c.params as { snapshots: string[] }).snapshots.length)).toEqual([
+			100, 50
+		]);
+		expect(forget.map((c) => (c.params as { prune: boolean }).prune)).toEqual([false, true]);
+		expect(job.lines.at(-1)).toBe('removed 150 snapshots');
+		expect(listRuns(5, db).map((r) => [r.kind, r.status, r.log])).toEqual([
+			['forget', 'ok', 'removed 150 snapshots']
+		]);
 	});
 
 	it('stores the repository encrypted and describes it without secrets', async () => {

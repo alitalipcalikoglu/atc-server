@@ -133,6 +133,7 @@ test('the maintenance tab saves retention limits and prunes expired records', as
 	// log files: sizes from the agent, a limit per row and a clear with the size in the confirm
 	const logs = page.getByTestId('maintenance-logs');
 	await expect(logs.locator('[data-testid="log-row"]')).toHaveCount(3);
+	await expect(logs.getByTestId('restores-row')).toContainText('Yedek geri yükleme dizinleri');
 	const journal = logs.locator('[data-testid="log-row"][data-kind="journal"]');
 	await expect(journal).toContainText('48 MB');
 	await expect(journal).toContainText('30 gün, en çok 1024 MB');

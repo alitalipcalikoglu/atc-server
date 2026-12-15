@@ -35,6 +35,7 @@
 		values,
 		status,
 		logs,
+		restores,
 		form
 	}: {
 		/** The saved limits, keyed by setting field. */
@@ -42,6 +43,8 @@
 		status: RecordStatus[];
 		/** Disk use of the log files; null when the agent could not tell. */
 		logs: LogUsage | null;
+		/** Finished backup restores still on disk; null when the agent could not tell. */
+		restores: { count: number; bytes: number; files: number } | null;
 		form?: {
 			fieldErrors?: Record<string, string>;
 			values?: Record<string, string>;
@@ -308,6 +311,45 @@
 							</Table.Cell>
 						</Table.Row>
 					{/each}
+					{#if restores}
+						<Table.Row data-testid="restores-row" data-count={restores.count}>
+							<Table.Cell class="max-sm:max-w-40 max-sm:whitespace-normal">
+								{m.maintenance_restores()}
+								<div class="text-xs text-muted-foreground md:hidden">
+									{m.maintenance_restores_limit({ count: restores.count })}
+								</div>
+							</Table.Cell>
+							<Table.Cell class="text-right whitespace-nowrap">
+								{formatBytes(restores.bytes)}
+							</Table.Cell>
+							<Table.Cell class="hidden md:table-cell">
+								{m.maintenance_restores_limit({ count: restores.count })}
+							</Table.Cell>
+							<Table.Cell class="text-right whitespace-nowrap">
+								{#if restores.count > 0}
+									<ConfirmForm
+										action="?tab=maintenance&/clearLogs"
+										fields={{ target: 'restores' }}
+										label={m.maintenance_log_clear()}
+										title={m.maintenance_restores_clear_title()}
+										description={m.maintenance_restores_clear_desc({
+											count: restores.count,
+											size: formatBytes(restores.bytes)
+										})}
+										confirmLabel={m.maintenance_log_clear_confirm()}
+										onresult={(r: ActionOutcome) => {
+											if (r.type === 'success' && r.data?.ok)
+												toast.success(
+													m.maintenance_restores_cleared({ count: Number(r.data.deleted ?? 0) })
+												);
+											else if (r.type === 'success' && typeof r.data?.error === 'string')
+												toast.error(r.data.error);
+										}}
+									/>
+								{/if}
+							</Table.Cell>
+						</Table.Row>
+					{/if}
 				</Table.Body>
 			</Table.Root>
 		{/if}

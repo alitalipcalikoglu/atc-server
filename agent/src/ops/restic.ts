@@ -501,6 +501,24 @@ defineOp('restic.forget', async ({ repo, policy, tags, prune, dryRun }, ctx) => 
 	return { ok: true as const, removed, kept };
 });
 
+defineOp('restic.forget-snapshots', async ({ repo, snapshots, prune }, ctx) => {
+	const args = ['forget', ...snapshots];
+	if (prune) args.push('--prune');
+	const r = await runRestic(args, {
+		repo,
+		timeoutMs: 12 * 3_600_000,
+		signal: ctx.signal,
+		onJson: (j) => {
+			if (j.message_type === 'summary' || j.message_type === 'status')
+				ctx.emit('log', { line: JSON.stringify(j).slice(0, 300) });
+		},
+		onStderr: (line) => ctx.emit('log', { line })
+	});
+	const meaning = exitMeaning(r.code);
+	if (meaning !== 'ok' && meaning !== 'warning') throw failFrom(r, 'restic forget');
+	return { ok: true as const, removed: snapshots.length };
+});
+
 defineOp('restic.check', async ({ repo, readDataSubset }, ctx) => {
 	const args = ['check'];
 	if (readDataSubset) args.push(`--read-data-subset=${readDataSubset}`);

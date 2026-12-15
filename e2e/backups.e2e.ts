@@ -372,6 +372,57 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 	await expect(page.getByTestId('restore-results')).toHaveCount(0);
 	await expect(page.getByTestId('snapshot-row')).toHaveCount(2);
 	expect(auditActions()).toContain('backups.restore.delete');
+
+	// the maintenance tab shows the restore directories and can wipe them too
+	await fileRow.getByRole('button', { name: /anlık görüntüsü için işlemler/ }).click();
+	await page.getByRole('menuitem', { name: 'Geri yükle…' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Geri yüklemeyi başlat' }).click();
+	await finishJob(page, 'restored 1200 files');
+	await page.goto('/settings?tab=maintenance');
+	const restoresRow = page.getByTestId('restores-row');
+	await expect(restoresRow).toHaveAttribute('data-count', '1');
+	await expect(restoresRow).toContainText('3.0 MB');
+	await restoresRow.getByRole('button', { name: 'Temizle…' }).click();
+	const wipe = page.getByRole('alertdialog');
+	await expect(wipe).toContainText('1 geri yüklemenin dizini');
+	await wipe.getByRole('button', { name: 'Temizle', exact: true }).click();
+	await expect(page.getByText('1 geri yükleme dizini silindi')).toBeVisible();
+	await expect(page.getByTestId('restores-row')).toHaveAttribute('data-count', '0');
+	expect(auditActions()).toContain('settings.restores.clear');
+	await page.goto('/backups?tab=snapshots');
+	await expect(page.getByTestId('restore-results')).toHaveCount(0);
+
+	// one snapshot goes through its row menu, the rest through the header, then the history clears
+	await dbRow.getByRole('button', { name: /anlık görüntüsü için işlemler/ }).click();
+	await page.getByRole('menuitem', { name: 'Sil…' }).click();
+	const delSnap = page.getByRole('alertdialog');
+	await expect(delSnap).toContainText(`DB: ${DB_ID}`);
+	await expect(delSnap).toContainText('kalıcı olarak silinir');
+	await delSnap.getByRole('button', { name: 'Anlık görüntüyü sil', exact: true }).click();
+	await finishJob(page, 'removed 1 snapshots');
+	await expect(page.getByTestId('snapshot-row')).toHaveCount(1);
+	await page.getByRole('button', { name: 'Tümünü sil…' }).click();
+	const delAll = page.getByRole('alertdialog');
+	await expect(delAll).toContainText('1 anlık görüntü');
+	await delAll.getByRole('button', { name: 'Tümünü sil', exact: true }).click();
+	await finishJob(page, 'removed 1 snapshots');
+	await expect(page.getByTestId('snapshot-row')).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Tümünü sil…' })).toHaveCount(0);
+	await page.goto('/backups');
+	await expect(page.locator('[data-testid="run-row"][data-kind="forget"]').first()).toBeVisible();
+	await page.getByRole('button', { name: 'Geçmişi temizle…' }).click();
+	const clear = page.getByRole('alertdialog');
+	await expect(clear).toContainText('anlık görüntülere dokunulmaz');
+	await clear.getByRole('button', { name: 'Geçmişi temizle', exact: true }).click();
+	await expect(page.getByText(/çalıştırma kaydı silindi/)).toBeVisible();
+	await expect(page.getByTestId('runs-table')).toHaveCount(0);
+	expect(auditActions()).toEqual(
+		expect.arrayContaining([
+			'backups.snapshot.delete',
+			'backups.snapshots.delete',
+			'backups.runs.clear'
+		])
+	);
 });
 
 ownTest('cleans up: schedule off, repository removed, database deleted', async ({ own }, t) => {
