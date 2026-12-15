@@ -15,6 +15,8 @@ export const TOKEN_RE =
 	/^(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|gho_[A-Za-z0-9]{20,})$/;
 export const DEVICE_SCOPE = 'repo read:org';
 const MAX_PAGES = 5;
+/** A page of 100 repositories is a few hundred KiB; well above the notification default. */
+const BODY_CAP = 8 * 1024 * 1024;
 const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
 export type GitHubErrorCode =
@@ -100,6 +102,16 @@ export function errorFor(res: Pick<SafeResponse, 'status' | 'headers' | 'text'>)
 	return new GitHubError('other', message, res.status);
 }
 
+/** The JSON body; a cut or malformed answer is a client error, not a crash. */
+export function parseBody<T>(res: Pick<SafeResponse, 'text' | 'truncated'>): T {
+	if (res.truncated) throw new GitHubError('other', 'answer too large');
+	try {
+		return JSON.parse(res.text) as T;
+	} catch {
+		throw new GitHubError('other', 'answer is not valid JSON');
+	}
+}
+
 async function request(
 	token: string | null,
 	url: string,
@@ -116,7 +128,8 @@ async function request(
 				method: init.method ?? 'GET',
 				headers,
 				body: init.body === undefined ? undefined : JSON.stringify(init.body),
-				timeoutMs: 20_000
+				timeoutMs: 20_000,
+				maxBytes: BODY_CAP
 			},
 			{ hostSuffixes: ['api.github.com', 'github.com'] }
 		);
@@ -128,7 +141,7 @@ async function request(
 async function json<T>(token: string | null, url: string, init?: Parameters<typeof request>[2]) {
 	const res = await request(token, url, init);
 	if (res.status < 200 || res.status >= 300) throw errorFor(res);
-	return { data: JSON.parse(res.text) as T, headers: res.headers };
+	return { data: parseBody<T>(res), headers: res.headers };
 }
 
 /** Every page of a list endpoint (follows `Link: rel="next"`, at most MAX_PAGES pages). */

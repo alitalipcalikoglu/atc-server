@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { errorFor, parseNextLink, TOKEN_RE } from './github.js';
+import { errorFor, parseBody, parseNextLink, TOKEN_RE } from './github.js';
 
 describe('github client helpers', () => {
 	it('follows the next link of a paginated answer', () => {
@@ -41,5 +41,12 @@ describe('github client helpers', () => {
 		expect(TOKEN_RE.test('gho_' + 'b'.repeat(20))).toBe(true);
 		expect(TOKEN_RE.test('ghs_' + 'b'.repeat(20))).toBe(false);
 		expect(TOKEN_RE.test('ghp_short')).toBe(false);
+	});
+	it('reports a cut or malformed body instead of crashing on JSON.parse', () => {
+		// regression: a 100-repository page exceeded the notification body cap and surfaced as
+		// "Unterminated string in JSON at position 65536"
+		expect(parseBody<{ a: number }>({ text: '{"a":1}' })).toEqual({ a: 1 });
+		expect(() => parseBody({ text: '[{"full_name":"x', truncated: true })).toThrow(/too large/);
+		expect(() => parseBody({ text: '[{"full_name":"x' })).toThrow(/not valid JSON/);
 	});
 });

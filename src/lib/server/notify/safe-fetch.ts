@@ -155,7 +155,13 @@ export function pinnedDispatcher(addresses: string[], timeoutMs: number): Dispat
 	});
 }
 
-export type SafeResponse = { status: number; headers: Headers; text: string };
+export type SafeResponse = {
+	status: number;
+	headers: Headers;
+	text: string;
+	/** The body was longer than the cap and cut. */
+	truncated?: boolean;
+};
 export const RESPONSE_CAP = 64 * 1024;
 
 /** POST/GET with the SSRF checks applied; never follows redirects; body read up to RESPONSE_CAP. */
@@ -166,10 +172,13 @@ export async function safeFetch(
 		headers?: Record<string, string>;
 		body?: string;
 		timeoutMs?: number;
+		/** Body cap; the default suits notification targets, API list pages need more. */
+		maxBytes?: number;
 	},
 	policy: TargetPolicy = {}
 ): Promise<SafeResponse> {
 	const timeoutMs = init.timeoutMs ?? 10_000;
+	const cap = init.maxBytes ?? RESPONSE_CAP;
 	const { url: u, addresses } = await checkTarget(url, policy);
 	const dispatcher = pinnedDispatcher(addresses, timeoutMs);
 	try {
@@ -182,6 +191,7 @@ export async function safeFetch(
 			dispatcher
 		});
 		let text = '';
+		let truncated = false;
 		if (res.body) {
 			const reader = (res.body as ReadableStream<Uint8Array>).getReader();
 			const dec = new TextDecoder();
@@ -190,16 +200,17 @@ export async function safeFetch(
 				const { value, done } = await reader.read();
 				if (done || !value) break;
 				got += value.length;
-				if (got <= RESPONSE_CAP) text += dec.decode(value, { stream: true });
+				if (got <= cap) text += dec.decode(value, { stream: true });
 				else {
 					await reader.cancel();
+					truncated = true;
 					break;
 				}
 			}
 		}
 		if (res.status >= 300 && res.status < 400)
 			throw new UnsafeTargetError(`redirect to ${res.headers.get('location') ?? '?'} refused`);
-		return { status: res.status, headers: res.headers as unknown as Headers, text };
+		return { status: res.status, headers: res.headers as unknown as Headers, text, truncated };
 	} catch (e) {
 		// undici hides the socket error behind "fetch failed"; surface it so channel errors are useful.
 		const cause = e instanceof Error && e.cause instanceof Error ? e.cause.message : null;
