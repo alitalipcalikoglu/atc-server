@@ -3,6 +3,9 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import {
 	checkAction,
 	deleteAppAction,
+	deleteFailedReleasesAction,
+	deleteOrphanDirsAction,
+	deleteReleaseAction,
 	deployAction,
 	envAction,
 	flushAction,
@@ -25,6 +28,7 @@ import { appEnv, appRecipe, appSource, envToText, listDeploys } from '#lib/serve
 import { fileActions } from '#lib/server/file-actions.js';
 import { configFiles, loadFileList } from '#lib/server/files-view.js';
 import { registerKeyAction } from '#lib/server/git-account-actions.js';
+import { listReleaseDirs, orphanDirs, totalBytes } from '#lib/server/release-dirs.js';
 import { listSites, parseDomains } from '#lib/server/sites.js';
 import { joinArgs, memoryToMb } from '#lib/apps.js';
 import type { Actions, PageServerLoad } from './$types';
@@ -33,6 +37,10 @@ const TABS = ['overview', 'deploy', 'releases', 'logs', 'env', 'files', 'setting
 /** The log dialog shows the end of a long log; the full text stays in the database. */
 const LOG_TAIL = 32 * 1024;
 const LOG_LINES = 200;
+/** The release history shows this many records; cleanup actions cover every record. */
+const RELEASES_SHOWN = 20;
+const ALL_DEPLOYS = 10_000;
+const RELEASE_NAME_RE = /^[\w.-]{1,100}$/;
 
 export const load: PageServerLoad = async (event) => {
 	requireSudo(event);
@@ -44,11 +52,30 @@ export const load: PageServerLoad = async (event) => {
 	const list = await appProcessList(row).catch(() => undefined);
 	const p = list === undefined ? undefined : aggregateProcesses(list);
 	const source = appSource(row);
-	const deploys =
-		tab === 'releases' || tab === 'deploy' ? listDeploys(row.id, 20, undefined, 'app') : [];
+	const allDeploys =
+		tab === 'releases' || tab === 'deploy'
+			? listDeploys(row.id, ALL_DEPLOYS, undefined, 'app')
+			: [];
+	const deploys = allDeploys.slice(0, RELEASES_SHOWN);
+	// what the deploys left on disk: sizes per release, leftovers without a record, failed attempts
+	const releaseDirs = tab === 'releases' ? await listReleaseDirs(row.dir).catch(() => []) : [];
+	const dirOf = (path: string | null) => releaseDirs.find((d) => d.path === path);
+	const failed = allDeploys.filter((d) => d.status === 'failed');
+	const failedDirs = new Set(
+		failed
+			.map((d) => d.releaseDir)
+			.filter((p): p is string => p !== null && p !== row.currentRelease)
+	);
+	// `?release=<name>` opens that release directory in the file manager dialog
+	const releaseParam = event.url.searchParams.get('release');
+	const openDir =
+		tab === 'releases' && releaseParam && RELEASE_NAME_RE.test(releaseParam)
+			? releaseDirs.find((d) => d.name === releaseParam)
+			: undefined;
+	const releaseFiles = openDir ? await loadFileList(event.url, openDir.path) : null;
 	const logs = tab === 'logs' ? await appLogs(row, LOG_LINES).catch(() => null) : null;
-	// the Files tab browses the app directory only; the shortcuts read the current release
-	const files = tab === 'files' ? await loadFileList(event.url, row.dir) : null;
+	// the Files tab browses the app directory only and opens at the current release
+	const files = tab === 'files' ? await loadFileList(event.url, row.dir, row.currentRelease) : null;
 	const config = tab === 'files' && row.currentRelease ? await configFiles(row.currentRelease) : [];
 	return {
 		tab,
@@ -101,9 +128,22 @@ export const load: PageServerLoad = async (event) => {
 						releaseDir: d.releaseDir,
 						commit: d.commit,
 						error: d.error,
-						log: d.log.length > LOG_TAIL ? d.log.slice(-LOG_TAIL) : d.log
+						log: d.log.length > LOG_TAIL ? d.log.slice(-LOG_TAIL) : d.log,
+						onDisk: dirOf(d.releaseDir) !== undefined,
+						bytes: dirOf(d.releaseDir)?.bytes ?? null
 					}))
 				: [],
+		cleanup:
+			tab === 'releases'
+				? {
+						dirCount: releaseDirs.length,
+						dirBytes: totalBytes(releaseDirs),
+						failed: { records: failed.length, bytes: totalBytes(releaseDirs, failedDirs) },
+						orphans: orphanDirs(releaseDirs, allDeploys, row.currentRelease)
+					}
+				: null,
+		releaseOpen: openDir?.name ?? null,
+		releaseFiles,
 		logs,
 		envText: tab === 'env' ? envToText(appEnv(row)) : '',
 		settings:
@@ -134,6 +174,9 @@ export const actions: Actions = {
 	check: checkAction,
 	deploy: deployAction,
 	rollback: rollbackAction,
+	deleteRelease: deleteReleaseAction,
+	deleteFailedReleases: deleteFailedReleasesAction,
+	deleteOrphanDirs: deleteOrphanDirsAction,
 	process: processAction,
 	flush: flushAction,
 	delete: deleteAppAction,

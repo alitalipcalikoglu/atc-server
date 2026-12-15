@@ -2,7 +2,10 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import FileManager from '#lib/components/files/FileManager.svelte';
+	import { releaseLabel } from '#lib/sites.js';
 	import TabList from '#lib/components/app/TabList.svelte';
 	import ArchiveDialog from '#lib/components/app/ArchiveDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
@@ -46,6 +49,19 @@
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- same-page query change
 		void goto(`?${new SvelteURLSearchParams({ tab }).toString()}`, { reset: false });
 	}
+	/** The release files dialog is URL state: `?tab=releases&release=<name>` keeps it open. */
+	function openRelease(release: { releaseDir: string | null }): void {
+		const name = releaseLabel(release.releaseDir);
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- same-page query change
+		void goto(`?${new SvelteURLSearchParams({ tab: 'releases', release: name }).toString()}`, {
+			reset: false
+		});
+	}
+	const releaseBase = $derived(
+		data.releaseOpen
+			? `/apps/${data.app.id}?${new SvelteURLSearchParams({ tab: 'releases', release: data.releaseOpen }).toString()}`
+			: ''
+	);
 </script>
 
 <PageTitle section={`${data.app.name} · ${tabLabels[data.tab]()} · ${m.nav_apps()}`} />
@@ -90,6 +106,8 @@
 						rollbackTitle={m.apps_rollback_title({ name: data.app.name })}
 						rollbackDescription={(release: string) => m.apps_rollback_desc({ release })}
 						onjob={(id: string) => (jobId = id)}
+						cleanup={data.cleanup}
+						onfiles={openRelease}
 					/>
 				{:else if t === 'logs'}
 					<LogsTab appId={data.app.id} appName={data.app.name} logs={data.logs} />
@@ -113,6 +131,29 @@
 		</Tabs.Content>
 	{/each}
 </Tabs.Root>
+
+{#if data.releaseFiles && data.releaseOpen}
+	<Dialog.Root
+		open
+		onOpenChange={(v) => {
+			if (!v) selectTab('releases');
+		}}
+	>
+		<Dialog.Content
+			size="lg"
+			class="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+			data-testid="release-files-dialog"
+		>
+			<Dialog.Header>
+				<Dialog.Title>{m.apps_release_files_title({ release: data.releaseOpen })}</Dialog.Title>
+				<Dialog.Description class="font-mono text-xs break-all">
+					{data.releaseFiles.root}
+				</Dialog.Description>
+			</Dialog.Header>
+			<FileManager data={data.releaseFiles} base={releaseBase} actionPrefix="fs_" />
+		</Dialog.Content>
+	</Dialog.Root>
+{/if}
 
 <ArchiveDialog
 	bind:open={archiving}

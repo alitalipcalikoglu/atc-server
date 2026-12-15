@@ -261,6 +261,11 @@ export function setCurrentRelease(id: string, releaseDir: string | null, db: Db 
 		.run();
 }
 
+/** Removes deploy records (with their logs) once their release directories are gone. */
+export function deleteDeployRows(ids: readonly number[], db: Db = getDb()): void {
+	for (const id of ids) db.delete(deploy).where(eq(deploy.id, id)).run();
+}
+
 /** Deletes the row and detaches sites that pointed at it (they keep their domains, disabled). */
 export function deleteAppRow(id: string, db: Db = getDb()): void {
 	db.update(site).set({ appId: null, enabled: false }).where(eq(site.appId, id)).run();

@@ -14,12 +14,14 @@ import {
 } from '#lib/server/app-runtime.js';
 import {
 	appEnv,
+	AppError,
 	appInput,
 	appRecipe,
 	appSource,
-	AppError,
 	branchName,
 	createApp,
+	deleteAppRow,
+	deleteDeployRows,
 	destroyApp,
 	ensureDeployKey,
 	envSchema,
@@ -30,19 +32,24 @@ import {
 	parseEnvText,
 	pm2Name,
 	provisionApp,
-	RESERVED_ENV,
 	recipeStep,
+	RESERVED_ENV,
 	setAppSource,
-	deleteAppRow,
-	updateApp,
 	type AppInput,
-	type AppRow
+	type AppRow,
+	updateApp
 } from '#lib/server/apps.js';
 import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { startDeploy } from '#lib/server/deploy-jobs.js';
 import { remoteHead, splitArgs } from '#lib/server/deploy.js';
 import { parseForm } from '#lib/server/forms.js';
+import {
+	isReleaseDir,
+	listReleaseDirs,
+	orphanDirs,
+	removeReleaseDirs
+} from '#lib/server/release-dirs.js';
 import {
 	githubMessage,
 	registerDeployKey,
@@ -435,6 +442,72 @@ export async function rollbackAction(event: RequestEvent): Promise<AppOutcome> {
 		: undefined;
 	if (!known) return invalid('rollback');
 	return startAppDeploy(event, row, 'rollback', known.releaseDir!);
+}
+
+// ---- release directories ---------------------------------------------------------------------------
+
+const ALL_DEPLOYS = 10_000;
+const releaseDirSchema = z.object({ releaseDir: z.string().max(500) }).strict();
+
+/** Removes one release directory and the deploy records that point at it; never the live one. */
+export async function deleteReleaseAction(event: RequestEvent): Promise<AppOutcome> {
+	requireSudo(event);
+	const row = ownApp(event.params.id);
+	const parsed = await parseForm(event.request, releaseDirSchema);
+	if (!parsed.data) return invalid('deleteRelease');
+	const dir = parsed.data.releaseDir;
+	const rows = listDeploys(row.id, ALL_DEPLOYS, undefined, 'app').filter(
+		(d) => d.releaseDir === dir
+	);
+	if (
+		!isReleaseDir(row.dir, dir) ||
+		dir === row.currentRelease ||
+		rows.some((d) => d.status === 'running')
+	)
+		return invalid('deleteRelease');
+	return guarded(event, 'deleteRelease', row.id, async () => {
+		await removeReleaseDirs([dir]);
+		deleteDeployRows(rows.map((d) => d.id));
+		return { releaseDir: dir, records: rows.length };
+	});
+}
+
+/** Removes every failed deploy of the app together with the directory each attempt left behind. */
+export async function deleteFailedReleasesAction(event: RequestEvent): Promise<AppOutcome> {
+	requireSudo(event);
+	const row = ownApp(event.params.id);
+	return guarded(event, 'deleteFailedReleases', row.id, async () => {
+		const all = listDeploys(row.id, ALL_DEPLOYS, undefined, 'app');
+		const failed = all.filter((d) => d.status === 'failed');
+		// a directory a later successful deploy reused (a rollback target) stays
+		const keep = new Set(all.filter((d) => d.status !== 'failed').map((d) => d.releaseDir));
+		const dirs = [
+			...new Set(
+				failed
+					.map((d) => d.releaseDir)
+					.filter((p): p is string => p !== null && isReleaseDir(row.dir, p))
+					.filter((p) => p !== row.currentRelease && !keep.has(p))
+			)
+		];
+		const removed = await removeReleaseDirs(dirs);
+		deleteDeployRows(failed.map((d) => d.id));
+		return { records: failed.length, dirs: removed };
+	});
+}
+
+/** Removes the release directories no deploy record points at (interrupted runs' leftovers). */
+export async function deleteOrphanDirsAction(event: RequestEvent): Promise<AppOutcome> {
+	requireSudo(event);
+	const row = ownApp(event.params.id);
+	return guarded(event, 'deleteOrphanDirs', row.id, async () => {
+		const dirs = orphanDirs(
+			await listReleaseDirs(row.dir),
+			listDeploys(row.id, ALL_DEPLOYS, undefined, 'app'),
+			row.currentRelease
+		).filter((d) => isReleaseDir(row.dir, d.path));
+		const removed = await removeReleaseDirs(dirs.map((d) => d.path));
+		return { dirs: removed };
+	});
 }
 
 // ---- process, logs, delete -----------------------------------------------------------------------

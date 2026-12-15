@@ -41,10 +41,18 @@ export type FileListData = {
 	entries: Awaited<ReturnType<typeof listDir>>;
 };
 
-/** Reads path/hidden/sort/order/page from the URL; a path outside `root` falls back to the root. */
-export async function loadFileList(url: URL, root = '/'): Promise<FileListData> {
+/**
+ * Reads path/hidden/sort/order/page from the URL; a path outside `root` falls back to the root.
+ * Without a `path` in the URL the listing opens at `start` (an app's current release) when given.
+ */
+export async function loadFileList(
+	url: URL,
+	root = '/',
+	start?: string | null
+): Promise<FileListData> {
 	const q = querySchema.parse(Object.fromEntries(url.searchParams));
-	const query: ListQuery = { ...q, path: confinePath(root, q.path), hidden: q.hidden === '1' };
+	const first = !url.searchParams.has('path') && start ? normalizePath(start) : q.path;
+	const query: ListQuery = { ...q, path: confinePath(root, first), hidden: q.hidden === '1' };
 	const base: FileListData = {
 		query,
 		root: normalizePath(root),

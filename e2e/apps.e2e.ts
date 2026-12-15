@@ -1,3 +1,4 @@
+import { auditActions } from './auth';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { noHorizontalOverflow } from './auth';
 import { expect, ownTest } from './fixtures';
@@ -146,16 +147,22 @@ ownTest('deploys from git, then shows the process and the release', async ({ own
 	await rowMenu(rows.first(), 'Günlüğü göster…');
 	const logDialog = page.getByTestId('release-log-dialog');
 	await expect(logDialog).toContainText('deadbeef');
-	// the log dialog grows through three preset sizes and remembers the choice while open
+	// the log dialog grows through three preset sizes (phones are full width: no switch there)
 	await expect(logDialog).toHaveAttribute('data-size', 'sm');
-	await logDialog.getByRole('button', { name: 'Büyük' }).click();
-	await expect(logDialog).toHaveAttribute('data-size', 'lg');
-	await expect(logDialog.getByRole('button', { name: 'Büyük' })).toHaveAttribute(
-		'aria-pressed',
-		'true'
-	);
-	await logDialog.getByRole('button', { name: 'Orta' }).click();
-	await expect(logDialog).toHaveAttribute('data-size', 'md');
+	const sizes = logDialog.getByRole('group', { name: 'Pencere boyutu' });
+	if (t.project.name === 'phone') {
+		await expect(sizes).toBeHidden();
+	} else {
+		await expect(sizes.getByRole('button')).toHaveText(['S', 'M', 'L']);
+		await sizes.getByRole('button', { name: 'Büyük' }).click();
+		await expect(logDialog).toHaveAttribute('data-size', 'lg');
+		await expect(sizes.getByRole('button', { name: 'Büyük' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		await sizes.getByRole('button', { name: 'Orta' }).click();
+		await expect(logDialog).toHaveAttribute('data-size', 'md');
+	}
 	await logDialog.getByRole('button', { name: 'Kapat' }).click();
 	await expectNoOverflow(page);
 
@@ -445,3 +452,92 @@ ownTest('Node versions: find, install as a job and remove', async ({ own }, t) =
 	await remove.getByRole('button', { name: 'Sürümü kaldır' }).click();
 	await expect(row).toHaveCount(0);
 });
+
+ownTest(
+	'the releases tab tracks release directories: browses, removes failed and unrecorded ones',
+	async ({ own }, t) => {
+		const { page } = own;
+		// the first deploy fails (no release to fall back to) and leaves its directory behind
+		const dialog = await openCreate(page);
+		await dialog.getByLabel('Ad', { exact: true }).fill(`Cleanup ${project(t)}`);
+		await dialog.getByLabel('Depo adresi').fill('git@github.com:acme/broken.git');
+		await dialog.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
+		await expect(page).toHaveURL(/\/apps\/[\w-]+\?tab=deploy$/);
+		const id = /\/apps\/([\w-]+)\?/.exec(page.url())![1];
+		await page.getByRole('button', { name: "Git'ten dağıt…" }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Dağıt', exact: true }).click();
+		const job = page.getByTestId('job-dialog');
+		await expect(job).toContainText('repository not found');
+		await expect(job).toContainText('Başarısız');
+		await job.getByRole('button', { name: 'Kapat' }).click();
+
+		// then a working source deploys fine (a second later: release names carry the second)
+		await page.waitForTimeout(1100);
+		await page.getByLabel('Depo adresi').fill('git@github.com:acme/workers.git');
+		await page.getByRole('button', { name: 'Kaynağı kaydet' }).click();
+		await expect(page.getByText('Kaynak kaydedildi')).toBeVisible();
+		await deployFromGit(page);
+
+		// a directory nobody recorded, as an interrupted run would leave it
+		await page.goto(`/apps/${id}?tab=files&path=${encodeURIComponent(`/srv/apps/${id}/releases`)}`);
+		await page.getByRole('button', { name: 'Yeni klasör…' }).click();
+		const folder = page.getByRole('dialog');
+		await folder.getByLabel('Ad', { exact: true }).fill('20200101T000000Z');
+		await folder.getByRole('button', { name: 'Klasör oluştur' }).click();
+		await expect(
+			page.locator('[data-testid="file-row"][data-name="20200101T000000Z"]')
+		).toBeVisible();
+
+		await page.getByRole('tab', { name: 'Sürümler' }).click();
+		await expect(page).toHaveURL(/tab=releases$/);
+		await expect(page.getByTestId('releases-disk')).toContainText('3 sürüm klasörü');
+		const rows = page.getByTestId('release-row');
+		await expect(rows).toHaveCount(2);
+		const current = rows.filter({ has: page.getByTestId('release-current') });
+		const failed = page.locator('[data-testid="release-row"][data-status="failed"]');
+		await expect(failed).toHaveCount(1);
+		if (project(t) === 'desktop')
+			await expect(failed.getByTestId('release-size')).toContainText('2.0 KB');
+		await expectNoOverflow(page);
+
+		// "Files…" opens the release directory in a dialog that is URL state
+		await rowMenu(current, 'Dosyalar…');
+		const files = page.getByTestId('release-files-dialog');
+		await expect(files).toBeVisible();
+		await expect(page).toHaveURL(/tab=releases&release=[\w-]+$/);
+		await expect(
+			files.locator('[data-testid="file-row"][data-name="ecosystem.config.cjs"]')
+		).toBeVisible();
+		await files.getByRole('button', { name: 'Pencereden çık' }).click();
+		await expect(files).toHaveCount(0);
+		await expect(page).toHaveURL(/tab=releases$/);
+
+		// the current release cannot be deleted; a failed one can, here all of them at once
+		await rowMenu(current, 'Günlüğü göster…');
+		await expect(page.getByRole('menuitem', { name: 'Sil…' })).toHaveCount(0);
+		await page.getByTestId('release-log-dialog').getByRole('button', { name: 'Kapat' }).click();
+		await page.getByRole('button', { name: 'Başarısız sürümleri sil…' }).click();
+		const confirm = page.getByRole('alertdialog');
+		await expect(confirm).toContainText('1 başarısız dağıtım kaydı');
+		await expect(confirm).toContainText('2.0 KB');
+		await confirm.getByRole('button', { name: 'Sil', exact: true }).click();
+		await expect(page.getByText('1 başarısız sürüm silindi')).toBeVisible();
+		await expect(rows).toHaveCount(1);
+		await expect(page.getByRole('button', { name: 'Başarısız sürümleri sil…' })).toHaveCount(0);
+		await expect(page.getByTestId('releases-disk')).toContainText('2 sürüm klasörü');
+
+		// the unrecorded directory is listed apart and removed in one go
+		const orphans = page.getByTestId('orphan-dirs');
+		await expect(
+			orphans.locator('[data-testid="orphan-row"][data-name="20200101T000000Z"]')
+		).toBeVisible();
+		await orphans.getByRole('button', { name: 'Tümünü sil…' }).click();
+		await expect(confirm).toContainText('1 klasör');
+		await confirm.getByRole('button', { name: 'Sil', exact: true }).click();
+		await expect(page.getByText('1 klasör silindi')).toBeVisible();
+		await expect(orphans).toHaveCount(0);
+		await expect(page.getByTestId('releases-disk')).toContainText('1 sürüm klasörü');
+		expect(auditActions()).toContain('apps.deleteFailedReleases');
+		expect(auditActions()).toContain('apps.deleteOrphanDirs');
+	}
+);

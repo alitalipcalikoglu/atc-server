@@ -9,7 +9,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Sunucu › Ayarlar: zaman dilimi seçicisi aranabilir oldu.
 - Ayarlar › Görünüm › Tarih ve saat: paneldeki her tarih için zaman dilimi, tarih sırası ve 12/24 saat biçimi seçilir (panel geneli; varsayılan UTC, yıl-ay-gün, 24 saat).
 - Ayarlar › Güncellemeler: "Güncel" rozeti kart başlığının yanında.
-- Günlük pencereleri (sürüm günlüğü, iş günlüğü) küçük, orta ve büyük olmak üzere üç boyda açılabilir.
+- Her pencerenin başlığında, kapat simgesinin solunda S / M / L boyut kutuları: pencere üç ön tanımlı boyda görüntülenir; günlük bölmeleri boyutla birlikte büyür.
+- Uygulama detayı › Sürümler: her sürümün disk boyutu ve toplam; satır menüsünde "Dosyalar…" (sürüm klasörünü pencerede açan dosya yöneticisi) ve "Sil…"; başlıkta "Başarısız sürümleri sil…" (kayıt + klasör + günlük); kayıtsız sürüm klasörleri ayrı kartta tek tek ya da toplu silinir.
+- Uygulama detayı › Dosyalar sekmesi güncel sürümün kök dizininde açılır.
+- Yedekler: çalıştırma kayıtları en yeni 500 ile sınırlı; fazlası her yedek çalışmasının sonunda silinir.
 - Uygulama detayı › Dosyalar sekmesi: uygulama dizinine sınırlı dosya yöneticisi (okuma, yazma, oluşturma, silme, yükleme, arşiv) ve güncel sürümdeki package.json, .env, ecosystem dosyaları için düzenleme kısayolları; düzenleyici sekmeye geri döner.
 
 ### Düzeltmeler
@@ -17,6 +20,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Sunucu saati seçilen zaman diliminde ve canlı akıyor; zaman dilimini kaydet düğmesi seçiciyle hizalı; kenar çubuğunda çıkış ve tema simgeleri aynı hizada.
 - Terminal: devam ettirilen kabuğun hesabı kullanıcı seçiminde görünüyor.
 - Kurulum belgesi `docs/KURULUM.md` eklendi.
+- Kart başlığındaki birden çok düğme (ör. Ayarlar › Oturumlar: Yenile + Diğer tüm oturumları sonlandır) yan yana; `Card.Action` artık satır düzenidir ve düzen taraması bunu denetler.
 
 ## [1.1.0] - 2026-12-15
 

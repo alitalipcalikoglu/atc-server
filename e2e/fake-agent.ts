@@ -244,6 +244,35 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 				send({ id: frame.id, event: 'log', data: { step, stream: 'out', line } });
 			for (const st of steps) {
 				send({ id: frame.id, event: 'progress', data: { step: st.name, status: 'running' } });
+				// a clone of the "broken" repository fails after git created the release directory
+				if (st.name === 'clone' && (st.args ?? []).some((a) => a.includes('/broken'))) {
+					const dir = (st.args ?? []).at(-1)!;
+					try {
+						handleFs('fs.mkdir', { path: dir }, () => undefined);
+					} catch {
+						/* exists */
+					}
+					handleFs(
+						'fs.write',
+						{ path: `${dir}/.git-partial`, content: 'x'.repeat(2048), encoding: 'utf8' },
+						() => undefined
+					);
+					log(st.name, 'fatal: repository not found');
+					send({
+						id: frame.id,
+						event: 'progress',
+						data: { step: st.name, status: 'failed', code: 128, ms: 5 }
+					});
+					return ok({
+						ok: false,
+						steps: steps.map((s) => ({
+							name: s.name,
+							code: s.name === 'clone' ? 128 : null,
+							ms: 5,
+							status: s.name === 'clone' ? 'failed' : 'skipped'
+						}))
+					});
+				}
 				log(
 					st.name,
 					st.name === 'commit'
