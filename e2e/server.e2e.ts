@@ -117,6 +117,8 @@ test('settings tab changes the time zone, NTP and hostname', async ({ page }, t)
 	await expect(page.getByRole('heading', { name: 'Saat ve zaman dilimi' })).toBeVisible();
 	await expect(page.getByTestId('server-local-time')).toContainText('UTC');
 	await page.getByRole('combobox', { name: 'Zaman dilimi' }).click();
+	await page.getByRole('textbox', { name: 'Zaman dilimi ara…' }).fill('istan');
+	await expect(page.getByRole('option')).toHaveCount(1);
 	await page.getByRole('option', { name: 'Europe/Istanbul' }).click();
 	await page.getByRole('button', { name: 'Zaman dilimini kaydet' }).click();
 	await expect(page.getByText('Zaman dilimi Europe/Istanbul olarak ayarlandı')).toBeVisible();

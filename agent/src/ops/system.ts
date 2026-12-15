@@ -230,7 +230,7 @@ export function parseProcSwaps(text: string): OpResult<'system.settings'>['swap'
 		const [name, type, size, used] = parts;
 		totalBytes += Number(size) * 1024;
 		usedBytes += Number(used) * 1024;
-		if (type === 'file' && !file) file = name;
+		if (type === 'file' && !file && name) file = name;
 	}
 	return { totalBytes, usedBytes, file };
 }

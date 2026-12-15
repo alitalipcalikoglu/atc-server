@@ -11,7 +11,7 @@
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import NumberField from '#lib/components/app/NumberField.svelte';
-	import SelectField from '#lib/components/app/SelectField.svelte';
+	import ComboboxField from '#lib/components/app/ComboboxField.svelte';
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
@@ -101,12 +101,14 @@
 			</SettingRow>
 			<form onsubmit={saveTimezone} class="flex flex-col gap-3 sm:flex-row sm:items-start">
 				<div class="min-w-0 flex-1">
-					<SelectField
+					<ComboboxField
 						id="server-timezone"
 						name="timezone"
 						label={m.server_settings_timezone()}
 						help={m.server_settings_timezone_help()}
 						options={zoneOptions}
+						placeholder={m.server_settings_timezone_search()}
+						emptyText={m.server_settings_timezone_empty()}
 						bind:value={timezone}
 					/>
 				</div>
