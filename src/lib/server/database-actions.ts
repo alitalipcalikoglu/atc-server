@@ -18,9 +18,11 @@ import {
 	getDatabase,
 	listDatabases,
 	listDumps,
+	passwordJobKind,
 	provisionDatabase,
 	renameDatabase,
 	restoreDatabase,
+	rotatePassword,
 	secretsOf,
 	updateDatabase,
 	updateJobKind
@@ -235,6 +237,24 @@ export async function updateDatabaseAction(event: RequestEvent): Promise<Outcome
 			dbUser: patch.dbUser ?? null,
 			expose: patch.expose
 		}
+	);
+}
+
+/** A new random password; redis/valkey recreate the container, the others run SQL. */
+export async function passwordAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ id: idSchema }).strict());
+	if (!parsed.data) return invalid('password', m.db_error_invalid());
+	const row = ownDatabase(parsed.data.id);
+	if (runningJob(updateJobKind(row.id)) || runningJob(passwordJobKind(row.id)))
+		return invalid('password', m.db_error_update_running());
+	return startAudited(
+		event,
+		AREA,
+		'password',
+		row.id,
+		() => rotatePassword(row),
+		m.db_error_update_running()
 	);
 }
 

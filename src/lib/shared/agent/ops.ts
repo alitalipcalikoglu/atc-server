@@ -834,7 +834,9 @@ export const ops = {
 	'docker.network.update': {
 		// Docker cannot change a network in place: the empty network is removed and created again
 		// under the same name with the new settings. Refused while a container is attached.
-		params: z.object({ name: dockerName, internal: z.boolean() }).strict(),
+		params: z
+			.object({ name: dockerName, newName: dockerName.optional(), internal: z.boolean() })
+			.strict(),
 		result: z.object({ ok: z.literal(true), id: z.string() })
 	},
 	'docker.image.search': {

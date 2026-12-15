@@ -14,6 +14,8 @@
 	import { ENGINES, type ActiveDatabase, type DatabaseSummary } from '#lib/databases.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { postAction } from '#lib/post-action.js';
+	import type { ActionOutcome } from '#lib/services.js';
+	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 
 	let {
 		database,
@@ -31,6 +33,7 @@
 	let error = $state<string | null>(null);
 	let fieldErrors = $state<Record<string, string>>({});
 	let jobId = $state<string | null>(null);
+	let jobTitle = $state(m.db_job_update());
 	const rebuilds = $derived(
 		(hasUsers && (dbName !== (database.dbName ?? '') || dbUser !== (database.dbUser ?? ''))) ||
 			expose !== (database.port !== null)
@@ -54,8 +57,10 @@
 			fieldErrors = res.fieldErrors;
 			return;
 		}
-		if (typeof res.data.jobId === 'string') jobId = res.data.jobId;
-		else if (res.data.unchanged) toast.info(m.db_settings_unchanged());
+		if (typeof res.data.jobId === 'string') {
+			jobTitle = m.db_job_update();
+			jobId = res.data.jobId;
+		} else if (res.data.unchanged) toast.info(m.db_settings_unchanged());
 		else toast.success(m.db_settings_saved());
 	}
 </script>
@@ -116,6 +121,34 @@
 
 <Card.Root>
 	<Card.Header>
+		<Card.Title><h2>{m.db_password_title()}</h2></Card.Title>
+		<Card.Description>{m.db_password_desc()}</Card.Description>
+	</Card.Header>
+	<Card.Content>
+		<SettingRow label={m.db_password_label()} description={m.db_password_help()}>
+			{#snippet control()}
+				<ConfirmForm
+					action={act('password')}
+					fields={{ id: database.id }}
+					label={m.db_password_action()}
+					title={m.db_password_confirm_title()}
+					description={m.db_password_confirm_desc({ name: database.name })}
+					confirmLabel={m.db_password_confirm()}
+					onresult={(r: ActionOutcome) => {
+						if (r.type === 'success' && typeof r.data?.jobId === 'string') {
+							jobTitle = m.db_job_password();
+							jobId = r.data.jobId;
+						} else if (r.type === 'success' && typeof r.data?.error === 'string')
+							toast.error(r.data.error);
+					}}
+				/>
+			{/snippet}
+		</SettingRow>
+	</Card.Content>
+</Card.Root>
+
+<Card.Root>
+	<Card.Header>
 		<Card.Title><h2>{m.db_danger_title()}</h2></Card.Title>
 		<Card.Description>{m.db_danger_desc()}</Card.Description>
 	</Card.Header>
@@ -135,4 +168,4 @@
 	</Card.Content>
 </Card.Root>
 
-<JobDialog bind:jobId title={m.db_job_update()} />
+<JobDialog bind:jobId title={jobTitle} />

@@ -23,6 +23,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import ImageSearchList from './ImageSearchList.svelte';
 	import CodeEditor from '#lib/components/app/CodeEditor.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
 
 	let {
 		active = $bindable(null),
@@ -70,6 +71,8 @@
 	const act = (name: string): string => actionUrl(page.url.search, name);
 
 	let image = $state('');
+	// the Docker Hub search runs on Enter or "İmaj bul", not while typing
+	let imageSearch = $state('');
 	let newName = $state('');
 	let newImage = $state('');
 	let newPorts = $state('');
@@ -129,7 +132,10 @@
 	);
 
 	$effect(() => {
-		if (active?.kind === 'pull') image = '';
+		if (active?.kind === 'pull') {
+			image = '';
+			imageSearch = '';
+		}
 		if (active?.kind === 'create') {
 			newName = '';
 			newImage = '';
@@ -326,21 +332,35 @@
 		action={act('editNetwork')}
 		fields={{ name: n.name }}
 		submitLabel={m.docker_network_edit_submit()}
-		onsuccess={() => toast.success(m.docker_network_edit_done({ name: n.name }))}
+		onsuccess={(d: Record<string, unknown>) =>
+			toast.success(
+				m.docker_network_edit_done({ name: typeof d.name === 'string' ? d.name : n.name })
+			)}
 	>
-		<div class="flex items-start gap-3">
-			<Checkbox
-				id="docker-network-internal-edit"
-				name="internal"
-				value="1"
-				class="mt-0.5"
-				checked={n.internal}
+		{#snippet children(errors: Record<string, string>)}
+			<TextField
+				id="docker-network-newname"
+				name="newName"
+				label={m.docker_field_network_name()}
+				help={m.docker_field_network_rename_help()}
+				error={errors.newName}
+				value={n.name}
+				required
 			/>
-			<div class="min-w-0">
-				<Label for="docker-network-internal-edit">{m.docker_field_network_internal()}</Label>
-				<p class="text-sm text-muted-foreground">{m.docker_field_network_internal_help()}</p>
+			<div class="flex items-start gap-3">
+				<Checkbox
+					id="docker-network-internal-edit"
+					name="internal"
+					value="1"
+					class="mt-0.5"
+					checked={n.internal}
+				/>
+				<div class="min-w-0">
+					<Label for="docker-network-internal-edit">{m.docker_field_network_internal()}</Label>
+					<p class="text-sm text-muted-foreground">{m.docker_field_network_internal_help()}</p>
+				</div>
 			</div>
-		</div>
+		{/snippet}
 	</FormDialog>
 {:else if active?.kind === 'removeNetwork'}
 	{@const n = active.network}
@@ -459,6 +479,11 @@
 		onsuccess={(data: Record<string, unknown>) =>
 			onjob(String(data.jobId), m.docker_job_pull({ image: String(data.image) }))}
 	>
+		{#snippet extraActions()}
+			<Button type="button" variant="secondary" class="tap" onclick={() => (imageSearch = image)}>
+				{m.docker_image_find()}
+			</Button>
+		{/snippet}
 		{#snippet children(errors: Record<string, string>)}
 			<TextField
 				id="docker-pull-image"
@@ -467,9 +492,18 @@
 				help={m.docker_field_image_help()}
 				error={errors.image}
 				bind:value={image}
+				onkeydown={(e: KeyboardEvent) => {
+					if (e.key !== 'Enter') return;
+					e.preventDefault();
+					imageSearch = image;
+				}}
 				required
 			/>
-			<ImageSearchList term={image} onpick={(name: string) => (image = name)} />
+			<ImageSearchList
+				term={imageSearch}
+				selected={image}
+				onpick={(name: string) => (image = name)}
+			/>
 		{/snippet}
 	</FormDialog>
 {:else if active?.kind === 'restart' || active?.kind === 'start'}

@@ -282,10 +282,10 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 	await expectNoOverflow(page);
 
 	const filter = page.getByRole('navigation', { name: 'Etikete göre süz' });
-	await filter.getByRole('link', { name: 'Dosyalar' }).click();
+	await filter.getByRole('radio', { name: 'Dosyalar' }).click();
 	await expect(page).toHaveURL(/tab=snapshots&tag=files$/);
 	await expect(page.getByTestId('snapshot-row')).toHaveCount(1);
-	await filter.getByRole('link', { name: 'Tümü' }).click();
+	await filter.getByRole('radio', { name: 'Tümü' }).click();
 	await expect(page.getByTestId('snapshot-row')).toHaveCount(2);
 
 	// restore goes to a separate folder; the result shows its path

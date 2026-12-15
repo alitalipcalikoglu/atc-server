@@ -819,16 +819,27 @@ defineOp('docker.network.remove', async ({ name }) => {
 	return { ok: true as const };
 });
 
-defineOp('docker.network.update', async ({ name, internal }) => {
+defineOp('docker.network.update', async ({ name, newName, internal }) => {
 	if (BUILTIN_NETWORKS.has(name) || name === DEFAULT_NETWORK)
 		throw new AgentError('forbidden', `${name} cannot be changed`);
+	const target = newName ?? name;
+	if (target !== name && (BUILTIN_NETWORKS.has(target) || target === DEFAULT_NETWORK))
+		throw new AgentError('conflict', `${target} is reserved`);
 	const full = json<RawNetwork>(await api('GET', `/networks/${encodeURIComponent(name)}`));
 	if (Object.keys(full.Containers ?? {}).length > 0)
 		throw new AgentError('conflict', `${name} has containers attached`);
+	// the new name must be free before the old network goes, or the rename loses the network
+	if (target !== name) {
+		const taken = await api('GET', `/networks/${encodeURIComponent(target)}`).then(
+			() => true,
+			() => false
+		);
+		if (taken) throw new AgentError('conflict', `${target} already exists`);
+	}
 	await api('DELETE', `/networks/${encodeURIComponent(name)}`, undefined, 60_000);
 	const n = json<{ Id: string }>(
 		await api('POST', '/networks/create', {
-			Name: name,
+			Name: target,
 			Driver: full.Driver || 'bridge',
 			Internal: internal,
 			CheckDuplicate: true,

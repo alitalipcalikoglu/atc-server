@@ -5,8 +5,11 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Eklenenler
-- Docker › Ağlar: panelden eklenen ağ düzenlenir (iç ağ anahtarı); Docker ağı yerinde değiştiremediği için boş ağ silinip aynı adla yeniden oluşturulur, bağlı kapsayıcı varken düğme devre dışı. Agent op'u `docker.network.update`.
-- Docker › İmaj çek: ad yazıldıkça Docker Hub'da eşleşen imajlar listelenir (resmi rozeti, yıldız, açıklama); seçilen ad alana yazılır, etiket elle eklenebilir. Agent op'u `docker.image.search`, API `GET /api/docker/search?q=`.
+- Docker › Ağlar: panelden eklenen ağ düzenlenir (ad ve iç ağ anahtarı); Docker ağı yerinde değiştiremediği için boş ağ silinip verilen adla yeniden oluşturulur (alınmış ad satır içinde reddedilir), bağlı kapsayıcı varken düğme devre dışı. Agent op'u `docker.network.update` (`newName`).
+- Veritabanı detayı › Ayarlar: "Erişim parolası" kartı; "Parolayı yenile…" onaydan sonra yeni rastgele parola üretir (PostgreSQL `ALTER ROLE`, MariaDB `ALTER USER`; Redis/Valkey kapsayıcıyı yeni `--requirepass` ile yeniden oluşturur), iş penceresinde izlenir, yeni parola Bağlantı sekmesinde. Denetim kaydı `databases.password`.
+- `SettingRow` artık etiketin yanında rozet alır (`badge` snippet); Güvenlik › Genel bakış bulguları, güvenlik duvarı anahtarı, Ayarlar › İki adımlı doğrulama ve Sunucu › NTP rozetleri satır sonundan etiketin yanına taşındı.
+- Ortak `FilterTabs`: URL'ye bağlı liste süzgeçleri (Bildirimler › Olaylar: Tümü/Bilgi/Uyarı/Kritik; Yedekler › Anlık görüntüler: Tümü/Dosyalar/Veritabanları) ayrı düğmeler yerine tek parçalı sekme görünümünde.
+- Docker › İmaj çek: Enter ya da "İmaj bul" Docker Hub'da arar (yazarken sorgu atılmaz); eşleşen imajlar resmi rozeti, yıldız ve açıklamayla listelenir, seçilen ad alana yazılır, etiket elle eklenebilir; "İmajı çek" indirir. Agent op'u `docker.image.search`, API `GET /api/docker/search?q=`.
 - Docker › Yığın oluştur/düzenle: compose alanı satır numaralı, YAML renklendirmeli kod düzenleyici (`CodeEditor`, CodeMirror; tema renklerini izler, isteğe bağlı yüklenir).
 - Dosya yöneticisi gömülebilir: `FileManager start="/yol"` kendi listesini `GET /api/files/view` üzerinden çeker, klasörlerde yerinde gezer, işlemleri Dosyalar sayfasına gönderir. Yedekler › "Dosyalarda aç…" geri yüklenen ağacı sayfadan ayrılmadan bir pencerede gösterir.
 - Ayarlar › Güncellemeler: kurulu sürümler tek tek silinir ("… sürümünü sil", etkin sürüm hariç; agent op'u `panel.release.remove`); "Kurulu sürümler" ve "Güncelleme kaynağı" kartları yan yana.
@@ -20,8 +23,13 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Terminal: "Yeni oturum" ve "Oturumu kapat" kullanıcı seçicisiyle aynı hizada; yardım metni satırın altında.
 - Ayarlar › Bağımlılıklar: "Güncellemeleri denetle" kendi ikonuyla (paket arama), yalnızca denetler; güncellemesi olan satırda "Güncel değil" rozeti ve satır sonunda "Güncelle".
 - Ayarlar › Güvenlik açıklaması düzeltildi (hassas işlem doğrulaması değil, girişteki ikinci adım).
+- Güvenlik › Güvenlik duvarı: açma/kapama kartı ve kurallar kartı geniş ekranda yan yana.
+- Yedekler › Anlık görüntüler: etiket rozetleri (Dosyalar, DB: …) tire simgesi olmadan; "Son geri yüklemeler" kartı ne olduğunu anlatır (geri yükleme üzerine yazmaz, ayrı dizine açılır, dosyalar elle taşınır), her satırda tarih başlığı, dizin açıklaması, "Yolu kopyala" ve "Dosyalarda aç…".
 
 ### Düzeltilenler
+- Yedekler: Redis ve Valkey veritabanı anlık görüntüleri "failed to save /db/<ad>.rdb: command failed: exit status 1" ile düşüyordu. `redis-cli --rdb /dev/stdout` boruya yazarken dosyayı kesip fsync etmeye çalışıp 1 ile çıkıyor; döküm artık `--rdb -` ile stdout'a akıtılıyor (regresyon testi).
+- Docker › Yığınlar: compose işinin günlük penceresinde her satır `[object Object]` görünüyordu; agent'ın `{ line }` olaylarından metin alınıyor.
+- Uygulama ekle: GitHub hesabı / depo / dal alanları arasında boşluk yoktu.
 - `scripts/dup-check.test.mjs` öz-testleri mesaj dosyası olmayan fixture ağacında ve sabit metinli fixture'larda düşüyordu.
 
 ### Eklenenler (önceki)

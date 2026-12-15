@@ -12,13 +12,19 @@
 	import CopyButton from '#lib/components/app/CopyButton.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import { SNAPSHOT_FILTERS, snapshotKind, type ActiveBackup } from '#lib/backups.js';
+	import {
+		SNAPSHOT_FILTERS,
+		snapshotKind,
+		type ActiveBackup,
+		type SnapshotFilter
+	} from '#lib/backups.js';
 	import { filterLabels, tagLabel } from '#lib/backup-labels.js';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
 	import type { ResolvablePath } from '#lib/paths.js';
 	import type { BackupData } from '#lib/server/backup-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
+	import FilterTabs from '#lib/components/app/FilterTabs.svelte';
 
 	let {
 		data,
@@ -49,11 +55,18 @@
 					data-testid="restore-result"
 				>
 					<div class="min-w-0 flex-1 basis-56">
-						<div class="text-sm text-muted-foreground">{formatDateTime(r.startedAt)}</div>
+						<div class="text-sm font-medium">
+							{m.backup_restore_row_title({ time: formatDateTime(r.startedAt) })}
+						</div>
+						<p class="text-sm text-muted-foreground">{m.backup_restore_row_desc()}</p>
 						<code class="text-sm break-all" data-testid="restore-path">{restorePath(r.log)}</code>
 					</div>
-					<div class="flex items-center gap-2">
-						<CopyButton value={restorePath(r.log)} label={m.backup_restore_path_label()} />
+					<div class="flex flex-wrap items-center gap-2">
+						<CopyButton
+							value={restorePath(r.log)}
+							label={m.backup_restore_path_label()}
+							text={m.backup_restore_copy()}
+						/>
 						<Button
 							variant="outline"
 							class="tap"
@@ -82,18 +95,12 @@
 				description={m.backup_no_repo_desc()}
 			/>
 		{:else}
-			<nav class="flex flex-wrap gap-2" aria-label={m.backup_filter_label()}>
-				{#each SNAPSHOT_FILTERS as f (f)}
-					<Button
-						href={filterHref(f)}
-						variant={tag === f ? 'secondary' : 'outline'}
-						class="tap"
-						aria-current={tag === f ? 'page' : undefined}
-					>
-						{filterLabels[f]()}
-					</Button>
-				{/each}
-			</nav>
+			<FilterTabs
+				value={tag as SnapshotFilter}
+				options={SNAPSHOT_FILTERS.map((f) => ({ value: f, label: filterLabels[f]() }))}
+				label={m.backup_filter_label()}
+				href={filterHref}
+			/>
 			{#if !data.snapshots}
 				<p class="text-sm text-destructive" role="alert">{m.backup_snapshots_error()}</p>
 			{:else if data.snapshots.length === 0}
@@ -129,7 +136,7 @@
 								<Table.Cell class="whitespace-normal">
 									<div class="flex flex-wrap gap-1.5">
 										{#each s.tags as t (t)}
-											<StatusBadge tone="muted" text={tagLabel(t, names)} />
+											<StatusBadge tone="muted" icon={false} text={tagLabel(t, names)} />
 										{/each}
 									</div>
 								</Table.Cell>

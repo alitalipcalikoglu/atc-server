@@ -120,16 +120,18 @@
 				</div>
 			</form>
 			<SettingRow label={m.server_settings_ntp()} description={m.server_settings_ntp_desc()}>
+				{#snippet badge()}
+					<StatusBadge
+						tone={settings.ntpSynchronized ? 'ok' : settings.ntp ? 'info' : 'warn'}
+						text={settings.ntpSynchronized
+							? m.server_settings_ntp_synced()
+							: settings.ntp
+								? m.server_settings_ntp_waiting()
+								: m.server_settings_ntp_disabled()}
+					/>
+				{/snippet}
 				{#snippet control()}
 					<div class="flex items-center gap-3">
-						<StatusBadge
-							tone={settings.ntpSynchronized ? 'ok' : settings.ntp ? 'info' : 'warn'}
-							text={settings.ntpSynchronized
-								? m.server_settings_ntp_synced()
-								: settings.ntp
-									? m.server_settings_ntp_waiting()
-									: m.server_settings_ntp_disabled()}
-						/>
 						<Switch
 							id="server-ntp"
 							aria-label={m.server_settings_ntp()}

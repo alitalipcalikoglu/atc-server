@@ -1,19 +1,28 @@
 <script lang="ts">
-	// Docker Hub hits for what the pull dialog's image field holds: typed text is searched after a
-	// short pause (the repository part only, a tag stays local) and a hit fills the field.
+	// Docker Hub hits for a search the pull dialog asks for (Enter in the field or "İmaj bul"):
+	// the repository part only, a tag stays local; a hit fills the field.
 	import StarIcon from '@lucide/svelte/icons/star';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import type { ImageHit } from '#lib/server/docker.js';
 	import * as m from '#lib/paraglide/messages.js';
 
-	let { term, onpick }: { term: string; onpick: (name: string) => void } = $props();
+	let {
+		term,
+		selected,
+		onpick
+	}: {
+		/** What to search; a change runs the search, '' clears the list. */
+		term: string;
+		/** The image field's current value, to mark the picked hit. */
+		selected: string;
+		onpick: (name: string) => void;
+	} = $props();
 
 	let hits = $state<ImageHit[]>([]);
 	let searching = $state(false);
 	let failed = $state(false);
 	let lastTerm = $state('');
-	let timer: ReturnType<typeof setTimeout> | undefined;
 
 	// "nginx:1.27" searches "nginx"; "ghcr.io/x/y" is a registry path, not a Hub search
 	const query = $derived.by(() => {
@@ -23,15 +32,12 @@
 
 	$effect(() => {
 		const q = query;
-		clearTimeout(timer);
 		if (!q) {
 			hits = [];
 			lastTerm = '';
 			return;
 		}
-		if (q === lastTerm) return;
-		timer = setTimeout(() => void search(q), 350);
-		return () => clearTimeout(timer);
+		if (q !== lastTerm) void search(q);
 	});
 
 	async function search(q: string): Promise<void> {
@@ -80,7 +86,7 @@
 							class="tap h-auto w-full justify-start gap-3 rounded-none px-3 py-2 text-left whitespace-normal"
 							data-testid="image-hit"
 							data-name={hit.name}
-							aria-pressed={term.split(':')[0] === hit.name}
+							aria-pressed={selected.split(':')[0] === hit.name}
 							onclick={() => onpick(hit.name)}
 						>
 							<span class="flex min-w-0 flex-1 flex-col gap-0.5">

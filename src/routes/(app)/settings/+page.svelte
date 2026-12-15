@@ -300,12 +300,16 @@
 			</Card.Header>
 			<Card.Content class="divide-y">
 				<SettingRow label={m.settings_2fa_label()} description={m.settings_2fa_description()}>
-					{#snippet control()}
-						<div class="flex flex-wrap items-center justify-end gap-2" data-testid="totp-row">
+					{#snippet badge()}
+						<span data-testid="totp-state">
 							<StatusBadge
 								tone={data.security.totpEnabled ? 'ok' : 'warn'}
 								text={data.security.totpEnabled ? m.status_enabled() : m.status_disabled()}
 							/>
+						</span>
+					{/snippet}
+					{#snippet control()}
+						<div class="flex flex-wrap items-center justify-end gap-2" data-testid="totp-row">
 							{#if data.security.totpEnabled}
 								<ConfirmForm
 									action="?tab=security&/totpDisable"

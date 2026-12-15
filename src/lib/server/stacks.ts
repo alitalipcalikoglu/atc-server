@@ -11,6 +11,10 @@ import { startJob, type Job } from '#lib/server/jobs.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
 
 export const STACKS_DIR = () => `${config.DATA_DIR}/stacks`;
+/** The agent streams compose output as `{ line }` events; anything else is shown as text. */
+const lineOf = (data: unknown): string =>
+	typeof data === 'object' && data !== null && 'line' in data ? String(data.line) : String(data);
+
 export const STACK_FILE = 'compose.yaml';
 export const STACK_JOB = 'docker.stack';
 export const MAX_COMPOSE_BYTES = 256 * 1024;
@@ -202,7 +206,7 @@ export function stackJob(row: StackRow, verb: StackVerb, removeVolumes = false):
 			await agent.call(
 				'docker.compose',
 				{ project: row.name, dir: row.dir, file: STACK_FILE, verb, removeVolumes },
-				{ timeoutMs: 30 * 60_000, onEvent: (_event, data) => emit(String(data)) }
+				{ timeoutMs: 30 * 60_000, onEvent: (_event, data) => emit(lineOf(data)) }
 			);
 			return { ok: true };
 		},
@@ -224,7 +228,7 @@ export function deleteStack(row: StackRow, removeVolumes: boolean): Job {
 					.call(
 						'docker.compose',
 						{ project: row.name, dir: row.dir, file: STACK_FILE, verb: 'down', removeVolumes },
-						{ timeoutMs: 30 * 60_000, onEvent: (_event, data) => emit(String(data)) }
+						{ timeoutMs: 30 * 60_000, onEvent: (_event, data) => emit(lineOf(data)) }
 					)
 					.catch((e: unknown) =>
 						emit(`down failed: ${e instanceof Error ? e.message : String(e)}`)

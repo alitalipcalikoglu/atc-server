@@ -7,7 +7,8 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import type { Tone } from './tone.js';
 
-	let { tone, text }: { tone: Tone; text: string } = $props();
+	/** `icon={false}` drops the tone glyph: a plain label (a tag) rather than a state. */
+	let { tone, text, icon = true }: { tone: Tone; text: string; icon?: boolean } = $props();
 
 	const toneClass: Record<Tone, string> = {
 		ok: 'border-success/30 bg-success/15 text-success',
@@ -27,6 +28,6 @@
 </script>
 
 <Badge variant="outline" class={toneClass[tone]}>
-	<Icon aria-hidden="true" />
+	{#if icon}<Icon aria-hidden="true" />{/if}
 	{text}
 </Badge>

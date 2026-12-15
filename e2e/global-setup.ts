@@ -91,7 +91,7 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
 	const enableTotp = async (): Promise<{ secret: string; counter: number; codes: string[] }> => {
 		await page.goto('/settings?tab=security');
 		const row = page.getByTestId('totp-row');
-		await expect(row).toContainText('Devre dışı');
+		await expect(page.getByTestId('totp-state')).toContainText('Devre dışı');
 		await row.getByRole('button', { name: 'Etkinleştir' }).click();
 		await expect(page.getByTestId('totp-qr').locator('svg')).toBeVisible();
 		await noOverflow();
@@ -108,7 +108,7 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
 		await expect(page.getByText('İki adımlı doğrulama etkinleştirildi')).toBeVisible();
 		const codes = await page.getByTestId('recovery-codes').locator('li').allInnerTexts();
 		expect(codes).toHaveLength(10);
-		await expect(page.getByTestId('totp-row')).toContainText('Etkin');
+		await expect(page.getByTestId('totp-state')).toContainText('Etkin');
 		return { secret, counter, codes };
 	};
 	await enableTotp();
@@ -117,7 +117,7 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
 	await page.getByRole('button', { name: 'Devre dışı bırak…' }).click();
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Devre dışı bırak' }).click();
 	await expect(page.getByText('İki adımlı doğrulama kapatıldı.')).toBeVisible();
-	await expect(page.getByTestId('totp-row')).toContainText('Devre dışı');
+	await expect(page.getByTestId('totp-state')).toContainText('Devre dışı');
 	const plain = await browser.newContext({ baseURL });
 	const plainPage = await plain.newPage();
 	await plainPage.goto('/login');

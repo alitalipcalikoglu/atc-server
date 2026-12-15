@@ -16,8 +16,10 @@
 		inputmode,
 		maxlength,
 		readonly,
-		autofocus
+		autofocus,
+		onkeydown
 	}: {
+		onkeydown?: (event: KeyboardEvent) => void;
 		type?: 'text' | 'password';
 		inputmode?: HTMLInputAttributes['inputmode'];
 		maxlength?: number;
@@ -49,6 +51,7 @@
 		{maxlength}
 		{readonly}
 		{autofocus}
+		{onkeydown}
 		class="tap"
 	/>
 	{#if error}

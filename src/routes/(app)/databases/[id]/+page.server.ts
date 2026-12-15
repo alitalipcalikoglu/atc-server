@@ -7,6 +7,7 @@ import {
 	dumpAction,
 	ownDatabase,
 	restoreAction,
+	passwordAction,
 	updateDatabaseAction
 } from '#lib/server/database-actions.js';
 import { connectionInfo, listDumps, secretsOf } from '#lib/server/databases.js';
@@ -66,5 +67,6 @@ export const actions: Actions = {
 	restore: restoreAction,
 	deleteDump: deleteDumpAction,
 	update: updateDatabaseAction,
+	password: passwordAction,
 	delete: deleteDatabaseAction
 };

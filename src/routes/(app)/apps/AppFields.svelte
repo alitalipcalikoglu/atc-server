@@ -154,7 +154,7 @@
 			<p class="text-sm text-muted-foreground">{m.apps_field_node_help()}</p>
 		{/if}
 	</div>
-	<div class={cols === 2 ? 'sm:col-span-2' : ''}>
+	<div class={['flex min-w-0 flex-col gap-4', cols === 2 && 'sm:col-span-2']}>
 		{#if mode === 'create'}
 			<div class="flex min-w-0 flex-col gap-1.5">
 				<span class="text-sm leading-none font-medium">{m.apps_field_source()}</span>

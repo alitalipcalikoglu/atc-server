@@ -4,7 +4,8 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 
-	let { value, label }: { value: string; label: string } = $props();
+	/** `text` makes it a labelled button instead of the bare icon. */
+	let { value, label, text }: { value: string; label: string; text?: string } = $props();
 
 	async function copy(): Promise<void> {
 		try {
@@ -19,10 +20,10 @@
 <Button
 	type="button"
 	variant="outline"
-	size="icon"
+	size={text ? 'default' : 'icon'}
 	class="tap"
 	aria-label={m.copy_label({ label })}
 	onclick={copy}
 >
-	<CopyIcon />
+	<CopyIcon />{#if text}{text}{/if}
 </Button>

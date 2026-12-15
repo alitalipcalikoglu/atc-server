@@ -316,12 +316,25 @@ export async function updateNetworkAction(event: RequestEvent): Promise<Outcome>
 	requireSudo(event);
 	const parsed = await parseForm(
 		event.request,
-		z.object({ name: z.string().trim(), internal: z.enum(['1']).optional() }).strict()
+		z
+			.object({
+				name: z.string().trim(),
+				newName: z.string().trim(),
+				internal: z.enum(['1']).optional()
+			})
+			.strict()
 	);
 	if (!parsed.data) return invalid('editNetwork', m.docker_error_invalid());
-	const { name } = parsed.data;
-	const network = (await listNetworks().catch(() => [])).find((n) => n.name === name);
+	const { name, newName } = parsed.data;
+	if (!dockerName.safeParse(newName).success)
+		return invalid('editNetwork', m.docker_error_invalid(), { newName: m.docker_error_name() });
+	const networks = await listNetworks().catch(() => []);
+	const network = networks.find((n) => n.name === name);
 	if (!network) return invalid('editNetwork', m.docker_error_not_found());
+	if (newName !== name && networks.some((n) => n.name === newName))
+		return invalid('editNetwork', m.docker_error_invalid(), {
+			newName: m.docker_error_network_taken()
+		});
 	if (network.builtin || name === 'atc')
 		return invalid('editNetwork', m.docker_error_network_builtin());
 	if (network.containers.length > 0)
@@ -336,10 +349,10 @@ export async function updateNetworkAction(event: RequestEvent): Promise<Outcome>
 		'network.update',
 		name,
 		async () => {
-			await updateNetwork(name, internal);
-			return { name };
+			await updateNetwork(name, internal, newName);
+			return { name: newName };
 		},
-		{ internal }
+		{ internal, newName }
 	);
 }
 

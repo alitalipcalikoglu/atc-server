@@ -185,10 +185,10 @@ ownTest('sends a test notification and resolves an open alert', async ({ own }, 
 	await expect(open).toHaveCount(1);
 	await expect(open).toContainText('Disk /e2e is 91% full');
 	await expect(open).toContainText('Uyarı');
-	await page.getByRole('link', { name: 'Kritik' }).click();
+	await page.getByRole('radio', { name: 'Kritik' }).click();
 	await expect(page).toHaveURL(/tab=events&severity=critical$/);
 	await expect(page.getByTestId('no-open-events')).toBeVisible();
-	await page.getByRole('link', { name: 'Tümü' }).click();
+	await page.getByRole('radio', { name: 'Tümü' }).click();
 	await expect(page.getByTestId('open-event')).toHaveCount(1);
 
 	await page.goto('/');

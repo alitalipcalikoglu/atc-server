@@ -21,8 +21,11 @@
 		keepOpen = false,
 		cancelLabel = m.action_cancel(),
 		onsuccess,
-		children
+		children,
+		extraActions
 	}: {
+		/** Buttons between cancel and submit (a secondary verb such as a search). */
+		extraActions?: Snippet;
 		open?: boolean;
 		title: string;
 		/** Impact text; for `danger` it states what disappears. */
@@ -109,6 +112,7 @@
 						</LoadingButton>
 					{/snippet}
 				</Dialog.Close>
+				{#if extraActions}{@render extraActions()}{/if}
 				<LoadingButton type="submit" loading={busy} {disabled} class="tap">
 					{submitLabel}
 				</LoadingButton>

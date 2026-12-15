@@ -178,6 +178,17 @@ ownTest('pulls an image as a job and deletes an unused one', async ({ own }, t) 
 	await dialog.getByRole('button', { name: 'İmajı çek' }).click();
 	await expect(dialog.getByText('Geçerli bir imaj adı girin.')).toBeVisible();
 	await expect(dialog.getByLabel('İmaj adı')).toHaveValue('not a valid;image');
+	// typing alone does not query Docker Hub; Enter (or "İmaj bul") does, and a hit fills the field
+	await dialog.getByLabel('İmaj adı').fill('redis');
+	await expect(dialog.getByTestId('image-search')).toHaveCount(0);
+	await dialog.getByLabel('İmaj adı').press('Enter');
+	await expect(dialog.getByTestId('image-search')).toBeVisible();
+	await expect(dialog.getByTestId('image-hit').first()).toContainText('nginx');
+	await dialog.getByTestId('image-hit').filter({ hasText: 'redis' }).first().click();
+	await expect(dialog.getByLabel('İmaj adı')).toHaveValue('redis');
+	await dialog.getByLabel('İmaj adı').fill('nginx-unit');
+	await dialog.getByRole('button', { name: 'İmaj bul' }).click();
+	await expect(dialog.getByTestId('image-hit').first()).toBeVisible();
 	await dialog.getByLabel('İmaj adı').fill('alpine:3.22');
 	await dialog.getByRole('button', { name: 'İmajı çek' }).click();
 	const job = page.getByTestId('job-dialog');
@@ -370,11 +381,19 @@ ownTest('creates a volume and a network and removes the network again', async ({
 	await net.getByRole('button', { name: 'e2e-net ağını düzenle' }).click();
 	dialog = page.getByRole('dialog');
 	await expect(dialog.getByLabel('İç ağ')).toBeChecked();
+	await expect(dialog.getByLabel('Ağ adı')).toHaveValue('e2e-net');
+	// a taken name is refused inline; a new name recreates the network under it
+	await dialog.getByLabel('Ağ adı').fill('atc');
+	await dialog.getByRole('button', { name: 'Kaydet', exact: true }).click();
+	await expect(dialog.getByText('Bu adda bir ağ zaten var.')).toBeVisible();
+	await dialog.getByLabel('Ağ adı').fill('e2e-net2');
 	await dialog.getByLabel('İç ağ').uncheck();
 	await dialog.getByRole('button', { name: 'Kaydet', exact: true }).click();
-	await expect(page.getByText('e2e-net ağı güncellendi.')).toBeVisible();
-	await expect(net).not.toContainText('İç ağ');
-	await net.getByRole('button', { name: 'e2e-net ağını sil' }).click();
+	await expect(page.getByText('e2e-net2 ağı güncellendi.')).toBeVisible();
+	await expect(row(page, 'network-row', 'e2e-net')).toHaveCount(0);
+	const renamed = row(page, 'network-row', 'e2e-net2');
+	await expect(renamed).not.toContainText('İç ağ');
+	await renamed.getByRole('button', { name: 'e2e-net2 ağını sil' }).click();
 	const confirm = page.getByRole('alertdialog');
 	await expect(confirm).toContainText('hiçbir kapsayıcı bağlı değil');
 	await confirm.getByRole('button', { name: 'Ağı sil', exact: true }).click();

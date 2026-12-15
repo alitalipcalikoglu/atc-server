@@ -60,11 +60,13 @@
 				{@const meta = FINDING_META[code]}
 				<div data-testid="finding" data-code={code}>
 					<SettingRow label={findingTitles[code]()} description={findingDescriptions[code]()}>
-						{#snippet control()}
+						{#snippet badge()}
 							<StatusBadge
 								tone={severityTone(meta.severity)}
 								text={severityLabels[meta.severity]()}
 							/>
+						{/snippet}
+						{#snippet control()}
 							<Button href={href(meta.tab)} variant="outline" class="tap">
 								{m.security_finding_go({ tab: tabLabels[meta.tab]() })}
 							</Button>

@@ -436,14 +436,25 @@ export async function createNetwork(name: string, internal: boolean): Promise<vo
 	await agent.call('docker.network.create', { name, internal }, { timeoutMs: 60_000 });
 }
 
-export async function updateNetwork(name: string, internal: boolean): Promise<void> {
+export async function updateNetwork(
+	name: string,
+	internal: boolean,
+	newName: string = name
+): Promise<void> {
 	if (fake()) {
 		const n = fakeState.networks.find((x) => x.name === name);
 		if (!n) throw new Error('network not found');
+		if (newName !== name && fakeState.networks.some((x) => x.name === newName))
+			throw new Error('network exists');
 		n.internal = internal;
+		n.name = newName;
 		return;
 	}
-	await agent.call('docker.network.update', { name, internal }, { timeoutMs: 60_000 });
+	await agent.call(
+		'docker.network.update',
+		{ name, internal, ...(newName !== name ? { newName } : {}) },
+		{ timeoutMs: 60_000 }
+	);
 }
 
 export type ImageHit = OpResult<'docker.image.search'>['images'][number];

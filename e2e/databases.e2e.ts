@@ -225,6 +225,33 @@ ownTest('changes the database settings and rebuilds the container', async ({ own
 	expect(auditActions()).toContain('databases.update');
 });
 
+ownTest(
+	'renews the password as a job and shows the new one on the connection tab',
+	async ({ own }, t) => {
+		const { page } = own;
+		await page.goto(`/databases/${idOf(t)}?tab=connection`);
+		const info = page.getByTestId('connection-info');
+		await info.getByRole('button', { name: 'Göster' }).click();
+		const before = (await info.getByTestId('conn-password').textContent())!.trim();
+		await page.getByRole('tab', { name: 'Ayarlar' }).click();
+		await page.getByRole('button', { name: 'Parolayı yenile…' }).click();
+		const confirm = page.getByRole('alertdialog');
+		await expect(confirm).toContainText('eski parola anında geçersiz olur');
+		await confirm.getByRole('button', { name: 'Parolayı yenile', exact: true }).click();
+		const job = page.getByTestId('job-dialog');
+		await expect(job).toContainText('Parola yenileniyor');
+		await expect(job).toContainText(`set password of role`);
+		await expect(job).toContainText('Tamamlandı');
+		await job.getByRole('button', { name: 'Kapat' }).click();
+		await page.getByRole('tab', { name: 'Bağlantı' }).click();
+		await info.getByRole('button', { name: 'Göster' }).click();
+		const after = (await info.getByTestId('conn-password').textContent())!.trim();
+		expect(after).not.toBe(before);
+		expect(after.length).toBeGreaterThan(20);
+		expect(auditActions()).toContain('databases.password');
+	}
+);
+
 ownTest('deletes the database with a confirm that names what disappears', async ({ own }, t) => {
 	const { page } = own;
 	await page.goto(`/databases/${idOf(t)}?tab=settings`);

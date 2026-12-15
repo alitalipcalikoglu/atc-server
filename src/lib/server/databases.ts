@@ -31,6 +31,7 @@ export const dumpJobKind = (id: string) => `db.dump:${id}`;
 export const restoreJobKind = (id: string) => `db.restore:${id}`;
 export const provisionJobKind = (id: string) => `db.provision:${id}`;
 export const updateJobKind = (id: string) => `db.update:${id}`;
+export const passwordJobKind = (id: string) => `db.password:${id}`;
 
 const ident = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/, 'identifier');
 export const databaseInput = z.object({
@@ -175,7 +176,8 @@ export function dumpCommand(
 		case 'valkey': {
 			const bin = row.engine === 'redis' ? 'redis-cli' : 'valkey-cli';
 			return {
-				cmd: [bin, '--no-auth-warning', '--rdb', '/dev/stdout'],
+				// `-` streams the payload to stdout; a /dev/stdout path makes redis-cli fsync a pipe and exit 1
+				cmd: [bin, '--no-auth-warning', '--rdb', '-'],
 				env: [`REDISCLI_AUTH=${secrets.password}`],
 				ext: 'rdb'
 			};
@@ -545,47 +547,7 @@ export function updateDatabase(
 					if (r.exitCode !== 0) throw new Error(`${step.label}: exited with ${r.exitCode}`);
 				}
 			}
-			if (rebuild) {
-				emit(`== recreating ${row.containerName}`);
-				if (fake()) {
-					fakeRemoveManaged(row.containerName, null);
-					fakeAddManaged({
-						name: next.containerName,
-						image: next.image,
-						volume: next.volume,
-						port: next.port,
-						containerPort: ENGINES[next.engine].port,
-						labels: { 'atc.database': next.id, 'atc.engine': next.engine }
-					});
-				} else {
-					await a.call(
-						'docker.container.action',
-						{ id: row.containerName, action: 'remove', timeoutSec: 30 },
-						{ timeoutMs: 120_000 }
-					);
-					const spec = containerSpec(next, secrets);
-					const engine = ENGINES[next.engine];
-					const r = await a.call(
-						'docker.container.create',
-						{
-							name: next.containerName,
-							image: next.image,
-							env: spec.env,
-							restartPolicy: 'unless-stopped',
-							cmd: spec.cmd,
-							labels: { 'atc.database': next.id, 'atc.engine': next.engine },
-							ports: next.port ? [{ container: engine.port, host: next.port, proto: 'tcp' }] : [],
-							volumes: [{ name: next.volume, path: engine.dataPath }],
-							binds: [],
-							nofile: 65536,
-							healthcheck: spec.healthcheck,
-							start: true
-						},
-						{ timeoutMs: 180_000 }
-					);
-					emit(`started ${next.containerName} (${r.id})`);
-				}
-			}
+			if (rebuild) await recreateContainer(a, row, next, secrets, emit);
 			db.update(database)
 				.set({
 					name: next.name,
@@ -598,6 +560,139 @@ export function updateDatabase(
 				.run();
 			emit('== done');
 			return { ok: true, port: next.port };
+		},
+		{ exclusive: true }
+	);
+}
+
+/**
+ * Replaces the container on the same volume with the environment and command `next` and `secrets`
+ * call for (a short outage): used when identifiers, the port or a key/value store's password change.
+ */
+async function recreateContainer(
+	a: AgentLike,
+	row: DatabaseRow,
+	next: DatabaseRow,
+	secrets: { password: string; rootPassword: string | null },
+	emit: (line: string) => void
+): Promise<void> {
+	emit(`== recreating ${row.containerName}`);
+	if (fake()) {
+		fakeRemoveManaged(row.containerName, null);
+		fakeAddManaged({
+			name: next.containerName,
+			image: next.image,
+			volume: next.volume,
+			port: next.port,
+			containerPort: ENGINES[next.engine].port,
+			labels: { 'atc.database': next.id, 'atc.engine': next.engine }
+		});
+		return;
+	}
+	await a.call(
+		'docker.container.action',
+		{ id: row.containerName, action: 'remove', timeoutSec: 30 },
+		{ timeoutMs: 120_000 }
+	);
+	const spec = containerSpec(next, secrets);
+	const engine = ENGINES[next.engine];
+	const r = await a.call(
+		'docker.container.create',
+		{
+			name: next.containerName,
+			image: next.image,
+			env: spec.env,
+			restartPolicy: 'unless-stopped',
+			cmd: spec.cmd,
+			labels: { 'atc.database': next.id, 'atc.engine': next.engine },
+			ports: next.port ? [{ container: engine.port, host: next.port, proto: 'tcp' }] : [],
+			volumes: [{ name: next.volume, path: engine.dataPath }],
+			binds: [],
+			nofile: 65536,
+			healthcheck: spec.healthcheck,
+			start: true
+		},
+		{ timeoutMs: 180_000 }
+	);
+	emit(`started ${next.containerName} (${r.id})`);
+}
+
+/** The SQL that sets the application user's password (postgres, mariadb); key/value stores have none. */
+export function passwordCommands(
+	row: Pick<DatabaseRow, 'engine' | 'dbUser'>,
+	secrets: { password: string; rootPassword: string | null },
+	newPassword: string
+): { cmd: string[]; env: string[]; label: string }[] {
+	if (row.engine === 'postgres') {
+		const user = row.dbUser ?? 'postgres';
+		return [
+			{
+				cmd: [
+					'psql',
+					'-v',
+					'ON_ERROR_STOP=1',
+					'-U',
+					user,
+					'-d',
+					'postgres',
+					'-c',
+					`ALTER ROLE "${user}" PASSWORD '${newPassword}'`
+				],
+				env: [`PGPASSWORD=${secrets.password}`],
+				label: `set password of role ${user}`
+			}
+		];
+	}
+	if (row.engine === 'mariadb') {
+		const user = row.dbUser ?? 'app';
+		return [
+			{
+				cmd: ['mariadb', '-uroot', '-e', `ALTER USER '${user}'@'%' IDENTIFIED BY '${newPassword}'`],
+				env: [`MYSQL_PWD=${secrets.rootPassword ?? secrets.password}`],
+				label: `set password of user ${user}`
+			}
+		];
+	}
+	return [];
+}
+
+/**
+ * Gives the database a new random password as a job: SQL inside the running container for the
+ * engines with users, a container recreation with the new `--requirepass` for redis/valkey. The
+ * stored secret is replaced last, so a failed step leaves the old password valid.
+ */
+export function rotatePassword(row: DatabaseRow, deps: { db?: Db; agent?: AgentLike } = {}): Job {
+	const db = deps.db ?? getDb();
+	const a = deps.agent ?? agent;
+	return startJob(
+		passwordJobKind(row.id),
+		async (emit) => {
+			const secrets = secretsOf(row);
+			const password = generatePassword();
+			const steps = passwordCommands(row, secrets, password);
+			for (const step of steps) {
+				emit(`== ${step.label}`);
+				if (fake()) continue;
+				const r = await a.call(
+					'docker.exec',
+					{ id: row.containerName, cmd: step.cmd, env: step.env, timeoutMs: 120_000 },
+					{
+						timeoutMs: 180_000,
+						onEvent: (e, d) => e === 'log' && emit(String((d as { line: string }).line))
+					}
+				);
+				if (r.exitCode !== 0) throw new Error(`${step.label}: exited with ${r.exitCode}`);
+			}
+			if (steps.length === 0) await recreateContainer(a, row, row, { ...secrets, password }, emit);
+			db.update(database)
+				.set({
+					passwordEnc: encryptSecret(password),
+					updatedAt: new Date().toISOString()
+				})
+				.where(eq(database.id, row.id))
+				.run();
+			emit('== done');
+			return { ok: true };
 		},
 		{ exclusive: true }
 	);

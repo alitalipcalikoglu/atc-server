@@ -34,6 +34,7 @@
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
+	import FilterTabs from '#lib/components/app/FilterTabs.svelte';
 
 	let {
 		events,
@@ -63,18 +64,12 @@
 		e.delivery ? `${e.delivery.sent}/${e.delivery.queued}` : '-';
 </script>
 
-<nav class="flex flex-wrap gap-2" aria-label={m.notif_filter_label()}>
-	{#each SEVERITY_FILTERS as f (f)}
-		<Button
-			href={filterHref(f)}
-			variant={severity === f ? 'secondary' : 'outline'}
-			class="tap"
-			aria-current={severity === f ? 'page' : undefined}
-		>
-			{severityFilterLabels[f]()}
-		</Button>
-	{/each}
-</nav>
+<FilterTabs
+	value={severity}
+	options={SEVERITY_FILTERS.map((f) => ({ value: f, label: severityFilterLabels[f]() }))}
+	label={m.notif_filter_label()}
+	href={filterHref}
+/>
 
 <Card.Root>
 	<Card.Header>

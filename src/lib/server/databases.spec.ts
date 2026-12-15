@@ -15,7 +15,8 @@ import {
 	uploadExtension,
 	uploadedDumpPath,
 	applyPatch,
-	renameCommands
+	renameCommands,
+	passwordCommands
 } from './databases.js';
 import { getJob, resetJobs } from './jobs.js';
 
@@ -139,6 +140,18 @@ describe('uploaded dumps', () => {
 		expect(uploadExtension('postgres', 'x.dump')).toBe('dump');
 		expect(uploadExtension('mariadb', 'x.dump')).toBeNull();
 		expect(uploadExtension('redis', 'dump.rdb')).toBe('rdb');
+	});
+
+	it('regression: redis and valkey dumps stream to stdout with `-`, never /dev/stdout', () => {
+		for (const engine of ['redis', 'valkey'] as const) {
+			const d = dumpCommand(
+				{ engine, dbName: null, dbUser: null },
+				{ password: 'pw', rootPassword: null }
+			);
+			expect(d.cmd.slice(-2)).toEqual(['--rdb', '-']);
+			expect(d.cmd).not.toContain('/dev/stdout');
+			expect(d.env).toEqual(['REDISCLI_AUTH=pw']);
+		}
 		const path = uploadedDumpPath(
 			{ id: 'shop' },
 			'../we ird/name?.sql',
@@ -177,6 +190,26 @@ describe('database settings patch', () => {
 		const renamed = applyPatch(row, { name: 'Shop', dbUser: 'owner', expose: true }, [5433]);
 		expect(renamed).toMatchObject({ renames: true, rebuild: true });
 		expect(renamed.next.dbUser).toBe('owner');
+	});
+	it('sets the new password as the user itself on postgres, as root on mariadb, and not at all on redis', () => {
+		const pg = passwordCommands(row, { password: 'old', rootPassword: null }, 'new');
+		expect(pg).toHaveLength(1);
+		expect(pg[0]?.cmd.at(-1)).toBe(`ALTER ROLE "shop" PASSWORD 'new'`);
+		expect(pg[0]?.env).toEqual(['PGPASSWORD=old']);
+		const maria = passwordCommands(
+			{ engine: 'mariadb', dbUser: 'app' },
+			{ password: 'old', rootPassword: 'root' },
+			'new'
+		);
+		expect(maria[0]?.cmd.at(-1)).toBe(`ALTER USER 'app'@'%' IDENTIFIED BY 'new'`);
+		expect(maria[0]?.env).toEqual(['MYSQL_PWD=root']);
+		expect(
+			passwordCommands(
+				{ engine: 'redis', dbUser: null },
+				{ password: 'old', rootPassword: null },
+				'new'
+			)
+		).toEqual([]);
 	});
 	it('renames the postgres role through a temporary superuser and the database after it', () => {
 		const steps = renameCommands(
