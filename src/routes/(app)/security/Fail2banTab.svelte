@@ -69,7 +69,7 @@
 			<Card.Header>
 				<Card.Title><h2>{m.security_f2b_status_title()}</h2></Card.Title>
 				<Card.Description>{m.security_f2b_status_desc()}</Card.Description>
-				<Card.Action><RefreshButton iconOnly /></Card.Action>
+				<Card.Action><RefreshButton /></Card.Action>
 			</Card.Header>
 			<Card.Content class="flex flex-col gap-4">
 				<div data-testid="f2b-state">

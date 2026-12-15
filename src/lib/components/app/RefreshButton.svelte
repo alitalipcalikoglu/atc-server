@@ -1,11 +1,11 @@
 <script lang="ts">
-	// "Yenile" for lists whose data goes stale: reloads the page data and shows the spinner meanwhile.
+	// "Yenile" for lists whose data goes stale: an icon button that reloads the page data and
+	// shows the spinner meanwhile. Icon only everywhere; the label is the accessible name.
 	import { invalidateAll } from '$app/navigation';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 
-	let { iconOnly = false }: { iconOnly?: boolean } = $props();
 	let refreshing = $state(false);
 
 	async function refresh(): Promise<void> {
@@ -20,13 +20,12 @@
 
 <LoadingButton
 	variant="secondary"
-	size={iconOnly ? 'icon' : 'default'}
+	size="icon"
 	class="tap"
 	loading={refreshing}
-	aria-label={iconOnly ? m.action_refresh() : undefined}
-	title={iconOnly ? m.action_refresh() : undefined}
+	aria-label={m.action_refresh()}
+	title={m.action_refresh()}
 	onclick={refresh}
 >
 	{#if !refreshing}<RefreshCwIcon />{/if}
-	{#if !iconOnly}{refreshing ? m.action_refreshing() : m.action_refresh()}{/if}
 </LoadingButton>

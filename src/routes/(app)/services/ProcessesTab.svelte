@@ -96,9 +96,16 @@
 <Card.Root>
 	<ListHeader title={m.processes_title()} description={m.processes_description({ count: limit })}>
 		<SearchField id="process-filter" label={m.processes_filter_label()} bind:value={query} />
-		<LoadingButton variant="secondary" class="tap" loading={refreshing} onclick={refresh}>
+		<LoadingButton
+			variant="secondary"
+			size="icon"
+			class="tap"
+			loading={refreshing}
+			aria-label={m.action_refresh()}
+			title={m.action_refresh()}
+			onclick={refresh}
+		>
 			{#if !refreshing}<RefreshCwIcon />{/if}
-			{refreshing ? m.action_refreshing() : m.action_refresh()}
 		</LoadingButton>
 	</ListHeader>
 	<Card.Content class="flex flex-col gap-4">

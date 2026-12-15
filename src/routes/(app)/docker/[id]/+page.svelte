@@ -78,7 +78,7 @@
 		<span class="break-all">{c.image}</span>
 	{/snippet}
 	{#snippet actions()}
-		<RefreshButton iconOnly />
+		<RefreshButton />
 		{#if editable}
 			<Button
 				variant="secondary"

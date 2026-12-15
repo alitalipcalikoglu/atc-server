@@ -160,7 +160,7 @@
 				<Card.Description>
 					{m.files_list_desc({ count: data.total })}
 				</Card.Description>
-				<Card.Action><RefreshButton iconOnly /></Card.Action>
+				<Card.Action><RefreshButton /></Card.Action>
 			</Card.Header>
 			<Card.Content class="flex flex-col gap-4">
 				<div class="flex min-w-0 flex-wrap items-center gap-2">

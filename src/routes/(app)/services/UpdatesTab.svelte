@@ -175,9 +175,16 @@
 						};
 					}}
 				>
-					<LoadingButton type="submit" variant="secondary" class="tap" loading={refreshing}>
+					<LoadingButton
+						type="submit"
+						variant="secondary"
+						size="icon"
+						class="tap"
+						loading={refreshing}
+						aria-label={m.action_refresh()}
+						title={m.action_refresh()}
+					>
 						{#if !refreshing}<RefreshCwIcon />{/if}
-						{refreshing ? m.action_refreshing() : m.action_refresh()}
 					</LoadingButton>
 				</form>
 				{#if updates.packages.length > 0 && !running}

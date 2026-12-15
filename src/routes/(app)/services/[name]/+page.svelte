@@ -83,7 +83,7 @@
 				{/if}
 			{/snippet}
 			{#snippet actions()}
-				<RefreshButton iconOnly />
+				<RefreshButton />
 				{#if data.service}
 					<ServiceActionMenu
 						name={data.name}

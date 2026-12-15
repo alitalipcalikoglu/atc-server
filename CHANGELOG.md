@@ -5,6 +5,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Eklenenler
+- Yenile düğmesi her sayfada yalnızca ikon; etiketi erişilebilir ad olarak kalır.
 - Ayarlar › Bakım: panel kayıtlarının saklama sınırları (bildirim olayları, gönderim geçmişi, denetim günlüğü, giriş denemeleri, yedek çalıştırmaları, dağıtım kayıtları, metrik geçmişi) ve günlük dosyası sınırları (uygulama günlüğü boyutu/kopya, kapsayıcı günlüğü boyutu, journald süresi/boyutu) tek formda; kayıt türü başına sayı, en eski kayıt, süresi dolan adedi ve "Temizle…"; günlük dosyaları için boyut ve "Temizle…"; "Tümünü şimdi temizle…". Gece 04:45'te aynı iş otomatik çalışır (eski `notify.prune` yerine).
 - Bildirimler › Olaylar: "Temizle…" çözülmüş ve tek seferlik olayları gönderim kayıtlarıyla siler; açık uyarılar kalır.
 - Günlük gösterilen her yerde temizleme: uygulama günlükleri (başlıkta), kapsayıcı günlükleri ("Günlükleri temizle…"), sistem günlüğü (Servisler › Günlük ve servis detayı, "Günlüğü temizle…"; journald tüm birimler için boşaltılır).
