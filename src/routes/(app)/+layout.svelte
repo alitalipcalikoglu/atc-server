@@ -4,6 +4,7 @@
 	import type { ResolvablePath } from '#lib/paths.js';
 	import { page } from '$app/state';
 	import BoxesIcon from '@lucide/svelte/icons/boxes';
+	import LogOutIcon from '@lucide/svelte/icons/log-out';
 	import DatabaseIcon from '@lucide/svelte/icons/database';
 	import BellIcon from '@lucide/svelte/icons/bell';
 	import ContainerIcon from '@lucide/svelte/icons/container';
@@ -112,7 +113,9 @@
 					title={m.auth_logout_title()}
 					description={m.auth_logout_description()}
 					confirmLabel={m.auth_logout_confirm()}
-				/>
+				>
+					{#snippet icon()}<LogOutIcon />{/snippet}
+				</ConfirmForm>
 			</div>
 			<div class="flex items-center justify-between gap-2">
 				<LocaleSwitch />

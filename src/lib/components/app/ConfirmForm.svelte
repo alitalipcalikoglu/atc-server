@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { enhance } from '$app/forms';
 	import type { ActionOutcome } from '#lib/services.js';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
@@ -12,7 +13,8 @@
 		confirmLabel,
 		onresult,
 		open = $bindable(false),
-		trigger = true
+		trigger = true,
+		icon
 	}: {
 		action: string;
 		/** Hidden inputs submitted with the form. */
@@ -25,6 +27,7 @@
 		onresult?: (result: ActionOutcome) => void;
 		open?: boolean;
 		trigger?: boolean;
+		icon?: Snippet;
 	} = $props();
 
 	let form: HTMLFormElement | undefined = $state();
@@ -50,6 +53,7 @@
 		{confirmLabel}
 		bind:open
 		{trigger}
+		{icon}
 		onconfirm={() => form?.requestSubmit()}
 	/>
 </form>

@@ -8,6 +8,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Doğrulama kodu yalnızca girişte bir kez sorulur; hassas işlemler için 10 dakikalık "yeniden doğrulama" adımı ve uyarı kutusu kaldırıldı.
 
 ### Düzeltmeler
+- Kenar çubuğundaki "Çıkış yap…" artık yalnızca simge (erişilebilir adı ve ipucu aynı), onay penceresi korunur.
 - Satır işlem menüleri en uzun seçeneğe göre genişler; "Uygulamayı sil…" tek satırda kalır.
 - Bir iletişim penceresi açılınca arkadaki sayfa yatayda kayıp daralmıyor.
 - Sayfa içeriği artık ekran genişliğini kullanır; önceki sabit genişlik sınırı (1152 px) kaldırıldı, geniş ekranlarda sağ taraf boş kalmaz.

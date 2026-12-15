@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -10,7 +11,8 @@
 		confirmLabel,
 		onconfirm,
 		open = $bindable(false),
-		trigger = true
+		trigger = true,
+		icon
 	}: {
 		/** Trigger label; a button that opens a dialog ends with an ellipsis. */
 		label: string;
@@ -23,6 +25,8 @@
 		open?: boolean;
 		/** Set false to render only the dialog; the caller opens it through `open`. */
 		trigger?: boolean;
+		/** Icon-only trigger: the label becomes its accessible name and tooltip. */
+		icon?: Snippet;
 	} = $props();
 </script>
 
@@ -31,13 +35,26 @@
 		<AlertDialog.Trigger>
 			{#snippet child({ props })}
 				<!-- danger-outline: destructive tone, outlined; the solid red lives only in the dialog -->
-				<Button
-					{...props}
-					variant="outline"
-					class="border-destructive/50 text-destructive hover:text-destructive"
-				>
-					{label}
-				</Button>
+				{#if icon}
+					<Button
+						{...props}
+						variant="outline"
+						size="icon"
+						class="tap border-destructive/50 text-destructive hover:text-destructive"
+						aria-label={label}
+						title={label}
+					>
+						{@render icon()}
+					</Button>
+				{:else}
+					<Button
+						{...props}
+						variant="outline"
+						class="border-destructive/50 text-destructive hover:text-destructive"
+					>
+						{label}
+					</Button>
+				{/if}
 			{/snippet}
 		</AlertDialog.Trigger>
 	{/if}
