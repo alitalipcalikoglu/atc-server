@@ -220,7 +220,9 @@
 			<Table.Header>
 				<Table.Row>
 					<Table.Head>{m.maintenance_col_kind()}</Table.Head>
-					<Table.Head class="text-right">{m.maintenance_col_count()}</Table.Head>
+					<Table.Head class="hidden text-right sm:table-cell">
+						{m.maintenance_col_count()}
+					</Table.Head>
 					<Table.Head class="hidden md:table-cell">{m.maintenance_col_oldest()}</Table.Head>
 					<Table.Head class="text-right">{m.maintenance_col_stale()}</Table.Head>
 					<Table.Head class="text-right">
@@ -231,11 +233,13 @@
 			<Table.Body>
 				{#each status as s (s.kind)}
 					<Table.Row data-testid="record-row" data-kind={s.kind} data-stale={s.stale}>
-						<Table.Cell>
+						<Table.Cell class="max-sm:max-w-40 max-sm:whitespace-normal">
 							{labels[s.kind]()}
 							<div class="text-xs text-muted-foreground">{limitText(s)}</div>
 						</Table.Cell>
-						<Table.Cell class="text-right whitespace-nowrap">{s.count}</Table.Cell>
+						<Table.Cell class="hidden text-right whitespace-nowrap sm:table-cell">
+							{s.count}
+						</Table.Cell>
 						<Table.Cell class="hidden whitespace-nowrap md:table-cell">
 							{s.oldest ? formatDateTime(s.oldest) : '—'}
 						</Table.Cell>
@@ -285,7 +289,7 @@
 				<Table.Body>
 					{#each LOG_KINDS as kind (kind)}
 						<Table.Row data-testid="log-row" data-kind={kind}>
-							<Table.Cell>
+							<Table.Cell class="max-sm:max-w-40 max-sm:whitespace-normal">
 								{logLabels[kind]()}
 								<div class="text-xs text-muted-foreground md:hidden">{logLimitText(kind)}</div>
 							</Table.Cell>
