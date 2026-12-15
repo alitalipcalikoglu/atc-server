@@ -330,11 +330,20 @@ async function ufwStatus(): Promise<OpResult<'firewall.status'>> {
 
 defineOp('firewall.status', ufwStatus);
 
+/** The allow rules added before `ufw enable`: SSH and the web ports Caddy serves the panel and the
+ * sites on. Without 80/443 the first enable locked the browser out while SSH stayed open. */
+export function enableAllowRules(sshPort: number): string[][] {
+	return [
+		['allow', `${sshPort}/tcp`, 'comment', 'ssh (atc)'],
+		['allow', '80,443/tcp', 'comment', 'web (atc)']
+	];
+}
+
 defineOp('firewall.set', async ({ active }) => {
 	if (!(await bin('ufw'))) throw new AgentError('not_found', 'ufw is not installed');
 	if (active) {
 		const port = (await sshdConfig()).port;
-		await exec('ufw', ['allow', `${port}/tcp`, 'comment', 'ssh (atc)'], { timeoutMs: 30_000 });
+		for (const args of enableAllowRules(port)) await exec('ufw', args, { timeoutMs: 30_000 });
 		await exec('ufw', ['default', 'deny', 'incoming'], { timeoutMs: 30_000 });
 		await exec('ufw', ['default', 'allow', 'outgoing'], { timeoutMs: 30_000 });
 		await exec('ufw', ['--force', 'enable'], { timeoutMs: 60_000 });

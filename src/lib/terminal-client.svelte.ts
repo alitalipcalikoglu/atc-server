@@ -51,7 +51,11 @@ export class TerminalClient {
 		ws.onopen = () => {
 			if (!resume) ws.send(JSON.stringify({ t: 'open', cols: size.cols, rows: size.rows }));
 		};
+		// Events of a socket that `connect()` has since replaced belong to the old shell: ignore
+		// them. (A late close used to null the new socket, so the next "new session" could not
+		// detach the previous shell and it stayed "open elsewhere" until the page unloaded.)
 		ws.onmessage = (ev) => {
+			if (this.#ws !== ws) return;
 			const frame = JSON.parse(String(ev.data)) as Frame;
 			if (frame.t === 'out') this.#onOutput(fromBase64(frame.d));
 			else if (frame.t === 'opened') {
@@ -70,10 +74,12 @@ export class TerminalClient {
 			}
 		};
 		ws.onclose = () => {
+			if (this.#ws !== ws) return;
 			if (this.status === 'open' || this.status === 'connecting') this.status = 'closed';
 			this.#ws = null;
 		};
 		ws.onerror = () => {
+			if (this.#ws !== ws) return;
 			if (this.status === 'connecting') {
 				this.status = 'error';
 				this.error = 'websocket';

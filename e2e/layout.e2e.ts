@@ -57,3 +57,55 @@ test('the terminal page fits the viewport with the full-width content column', a
 	const o = await noHorizontalOverflow(page);
 	expect(o.scroll).toBeLessThanOrEqual(o.client);
 });
+
+test('a dialog ignores a single click outside, closes on a double click and on Escape', async ({
+	page
+}) => {
+	await page.goto('/services?tab=processes');
+	const open = async () => {
+		await page.getByTestId('process-command-cell').first().click();
+		await expect(page.getByRole('dialog')).toBeVisible();
+	};
+	await open();
+	// a stray click beside the dialog (top-left corner is always overlay) keeps it open
+	await page.mouse.click(4, 4);
+	await page.waitForTimeout(500);
+	await expect(page.getByRole('dialog')).toBeVisible();
+	await page.mouse.dblclick(4, 4);
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+
+	await open();
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+
+	// confirms behave the same: the terminate confirm of a process row
+	await page.getByRole('button', { name: '3012 için işlemler' }).click();
+	await page.getByRole('menuitem', { name: 'Sonlandır…', exact: true }).click();
+	await expect(page.getByRole('alertdialog')).toBeVisible();
+	await page.mouse.click(4, 4);
+	await page.waitForTimeout(500);
+	await expect(page.getByRole('alertdialog')).toBeVisible();
+	await page.mouse.dblclick(4, 4);
+	await expect(page.getByRole('alertdialog')).toHaveCount(0);
+	await expect(page.getByTestId('process-row')).toHaveCount(8);
+});
+
+test('the global loader shows while a page loads and is idle once the data is complete', async ({
+	page
+}) => {
+	await page.goto('/services');
+	const loader = page.getByTestId('global-loader');
+	await expect(loader).toHaveAttribute('data-state', 'idle');
+	// hold the next tab's data so the bar is observable, then let it through
+	await page.route('**/services/__data.json**', async (route) => {
+		await new Promise((r) => setTimeout(r, 900));
+		await route.continue();
+	});
+	await page.getByRole('tab', { name: 'Süreçler' }).click();
+	await expect(loader).toHaveAttribute('data-state', 'loading');
+	await expect(loader.getByRole('progressbar', { name: 'Yükleniyor' })).toBeVisible();
+	await expect(page).toHaveURL(/tab=processes/);
+	await expect(loader).toHaveAttribute('data-state', 'idle');
+	await expect(page.getByTestId('process-row')).toHaveCount(8);
+	await page.unroute('**/services/__data.json**');
+});

@@ -4,7 +4,7 @@
 	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import BellOffIcon from '@lucide/svelte/icons/bell-off';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import CopyButton from '#lib/components/app/CopyButton.svelte';
@@ -186,15 +186,13 @@
 								]}
 							/>
 						</div>
-						<Button
-							variant="outline"
-							class="tap self-end"
-							disabled={busyId === s.id}
-							aria-label={m.notif_subs_remove_label({ host: s.host })}
-							onclick={() => void removeRow(s.id, s.host)}
-						>
-							{m.notif_subs_remove()}
-						</Button>
+						<div class="self-end">
+							<DangerIconButton
+								label={m.notif_subs_remove_label({ host: s.host })}
+								disabled={busyId === s.id}
+								onclick={() => void removeRow(s.id, s.host)}
+							/>
+						</div>
 					</div>
 				{/each}
 			</div>

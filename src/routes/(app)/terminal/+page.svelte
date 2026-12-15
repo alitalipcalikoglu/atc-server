@@ -6,6 +6,7 @@
 	import type { Terminal } from '@xterm/xterm';
 	import type { FitAddon } from '@xterm/addon-fit';
 	import TerminalIcon from '@lucide/svelte/icons/square-terminal';
+	import XIcon from '@lucide/svelte/icons/x';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -72,6 +73,25 @@
 		void invalidateAll();
 	}
 
+	/** Closes every waiting (detached) shell; the one attached here and those open elsewhere stay. */
+	async function closeOthers(): Promise<void> {
+		const res = await postAction(actionUrl(page.url.search, 'closeAll'), {
+			keep: active ? (client.sessionId ?? '') : ''
+		});
+		if (res.ok) toast.success(m.terminal_closed_all({ count: Number(res.data.count ?? 0) }));
+		else toast.error(res.error);
+	}
+
+	const waiting = $derived(
+		data.sessions.filter((s) => !s.attached && !(active && s.id === client.sessionId)).length
+	);
+	const sessionState = (s: (typeof data.sessions)[number]): { tone: Tone; text: string } =>
+		active && s.id === client.sessionId
+			? { tone: 'ok', text: m.terminal_session_here() }
+			: s.attached
+				? { tone: 'info', text: m.terminal_session_elsewhere() }
+				: { tone: 'muted', text: m.terminal_session_detached() };
+
 	/** Closes a listed shell without attaching to it first. */
 	async function closeListed(id: string): Promise<void> {
 		const res = await postAction(actionUrl(page.url.search, 'close'), { id });
@@ -79,11 +99,12 @@
 		else toast.error(res.error);
 	}
 
-	// Once a connection settles, the list of detached shells has changed: refresh it.
+	// Once a connection settles the list has changed: the new shell is attached and the previous
+	// one detaches when its socket closes, which lands a little later, so refresh twice.
 	$effect(() => {
 		if (client.status === 'open') {
-			const t = setTimeout(() => void invalidateAll(), 300);
-			return () => clearTimeout(t);
+			const timers = [300, 1500].map((ms) => setTimeout(() => void invalidateAll(), ms));
+			return () => timers.forEach(clearTimeout);
 		}
 	});
 
@@ -177,12 +198,24 @@
 		<Card.Header>
 			<Card.Title><h2>{m.terminal_resume_title()}</h2></Card.Title>
 			<Card.Description>{m.terminal_resume_desc()}</Card.Description>
+			{#if waiting > 0}
+				<Card.Action>
+					<ConfirmButton
+						label={m.terminal_close_all()}
+						title={m.terminal_close_all_title()}
+						description={m.terminal_close_all_desc({ count: waiting })}
+						confirmLabel={m.terminal_close_confirm()}
+						onconfirm={closeOthers}
+					/>
+				</Card.Action>
+			{/if}
 		</Card.Header>
 		<Card.Content>
 			<Table.Root aria-label={m.terminal_resume_title()}>
 				<Table.Header>
 					<Table.Row>
 						<Table.Head>{m.terminal_resume_started()}</Table.Head>
+						<Table.Head>{m.terminal_resume_status()}</Table.Head>
 						<Table.Head class="hidden sm:table-cell">{m.terminal_resume_id()}</Table.Head>
 						<Table.Head class="hidden sm:table-cell">{m.terminal_resume_cwd()}</Table.Head>
 						<Table.Head class="text-right">
@@ -192,22 +225,28 @@
 				</Table.Header>
 				<Table.Body>
 					{#each data.sessions as s (s.id)}
-						<Table.Row data-session-id={s.id}>
+						{@const state = sessionState(s)}
+						<Table.Row data-session-id={s.id} data-current={state.tone === 'ok'}>
 							<Table.Cell>{formatDateTime(s.startedAt)}</Table.Cell>
+							<Table.Cell><StatusBadge tone={state.tone} text={state.text} /></Table.Cell>
 							<Table.Cell class="hidden font-mono text-xs sm:table-cell">{s.id}</Table.Cell>
 							<Table.Cell class="hidden font-mono text-xs sm:table-cell">{s.cwd}</Table.Cell>
 							<Table.Cell>
 								<div class="flex flex-wrap items-center justify-end gap-2">
-									<Button variant="secondary" class="tap" onclick={() => start(s.id)}>
-										{m.terminal_resume_action()}
-									</Button>
+									{#if state.tone !== 'ok'}
+										<Button variant="secondary" class="tap" onclick={() => start(s.id)}>
+											{m.terminal_resume_action()}
+										</Button>
+									{/if}
 									<ConfirmButton
 										label={m.terminal_resume_close()}
 										title={m.terminal_resume_close_title({ id: s.id })}
 										description={m.terminal_close_desc()}
 										confirmLabel={m.terminal_close_confirm()}
 										onconfirm={() => closeListed(s.id)}
-									/>
+									>
+										{#snippet icon()}<XIcon />{/snippet}
+									</ConfirmButton>
 								</div>
 							</Table.Cell>
 						</Table.Row>

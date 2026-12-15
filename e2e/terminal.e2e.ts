@@ -56,14 +56,18 @@ ownTest(
 		await page.goto('/terminal');
 		await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
 		await expect(term.locator('.xterm-rows')).toContainText('kaldigim-yer', { timeout: 15_000 });
-		await expect(page.locator(`tr[data-session-id="${id}"]`)).toHaveCount(0);
+		// the attached shell is listed too, marked as this tab's, without a resume button
+		const mine = page.locator(`tr[data-session-id="${id}"]`);
+		await expect(mine).toContainText('Bu sekmede');
+		await expect(mine.getByRole('button', { name: 'Devam et' })).toHaveCount(0);
 
 		// "Yeni oturum" opens a fresh shell; the previous one is listed and can be closed from the list.
 		await page.getByRole('button', { name: 'Yeni oturum' }).click();
 		await expect(term.locator('.xterm-rows')).not.toContainText('kaldigim-yer');
 		await expect(term).toContainText('fake$');
 		const row = page.locator(`tr[data-session-id="${id}"]`);
-		await expect(row).toHaveCount(1, { timeout: 15_000 });
+		await expect(row).toContainText('Beklemede', { timeout: 15_000 });
+		await expect(row.getByRole('button', { name: 'Devam et' })).toBeVisible();
 		await row.getByRole('button', { name: 'Kapat…' }).click();
 		const dialog = page.getByRole('alertdialog');
 		await expect(dialog).toContainText(`${id} oturumu kapatılsın mı?`);
@@ -72,6 +76,25 @@ ownTest(
 		await expect(page.getByText('Oturum kapatıldı.')).toBeVisible();
 		await expect(row).toHaveCount(0);
 		// The attached shell was not touched.
+		await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
+
+		// Every press of "Yeni oturum" leaves one more waiting shell; "Tümünü kapat…" closes the waiting
+		// ones and keeps the attached ones (this tab's and other tabs', so parallel runs are not hit).
+		const second = /fake shell (fake-\d+)/.exec(
+			(await term.locator('.xterm-rows').textContent()) ?? ''
+		)?.[1];
+		expect(second).toBeTruthy();
+		await page.getByRole('button', { name: 'Yeni oturum' }).click();
+		await expect(term).toContainText('fake$');
+		const left = page.locator(`tr[data-session-id="${second}"]`);
+		await expect(left).toContainText('Beklemede', { timeout: 15_000 });
+		await page.getByRole('button', { name: 'Tümünü kapat…' }).click();
+		const all = page.getByRole('alertdialog');
+		await expect(all).toContainText('bu sekmede veya başka yerde açık olanlar kalır');
+		await all.getByRole('button', { name: 'Kapat', exact: true }).click();
+		await expect(page.getByText(/\d+ oturum kapatıldı\./)).toBeVisible();
+		await expect(left).toHaveCount(0);
+		await expect(page.locator('tr[data-session-id][data-current="true"]')).toHaveCount(1);
 		await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
 
 		await page.getByRole('button', { name: 'Oturumu kapat…' }).click();

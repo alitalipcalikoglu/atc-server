@@ -222,3 +222,22 @@ html {
 		font-size: 16px;
 	}
 }
+
+/* global loader: indeterminate slide across the top edge */
+@keyframes loader-slide {
+	from {
+		translate: -100% 0;
+	}
+	to {
+		translate: 300% 0;
+	}
+}
+.loader-bar {
+	animation: loader-slide 1.1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+	.loader-bar {
+		animation: none;
+		width: 100%;
+	}
+}

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PageShell from '#lib/components/app/PageShell.svelte';
+	import GlobalLoader from '#lib/components/app/GlobalLoader.svelte';
 	import { resolve } from '$app/paths';
 	import type { ResolvablePath } from '#lib/paths.js';
 	import { page } from '$app/state';
@@ -60,6 +61,7 @@
 	}
 </script>
 
+<GlobalLoader />
 <Sidebar.Provider>
 	<Sidebar.Root>
 		<Sidebar.Header>

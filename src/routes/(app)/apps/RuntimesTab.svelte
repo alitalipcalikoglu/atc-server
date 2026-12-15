@@ -4,6 +4,7 @@
 	import { toast } from 'svelte-sonner';
 	import CpuIcon from '@lucide/svelte/icons/cpu';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
@@ -134,17 +135,12 @@
 								{m.apps_runtime_used({ count: r.usedBy })}
 							</Table.Cell>
 							<Table.Cell class="text-right whitespace-nowrap">
-								<Button
-									type="button"
-									variant="outline"
-									class="tap border-destructive/50 text-destructive hover:text-destructive"
+								<DangerIconButton
+									label={m.apps_runtime_remove_label({ version: r.version })}
 									disabled={r.usedBy > 0}
-									title={r.usedBy > 0 ? m.apps_runtime_in_use({ count: r.usedBy }) : undefined}
-									aria-label={m.apps_runtime_remove_label({ version: r.version })}
+									reason={m.apps_runtime_in_use({ count: r.usedBy })}
 									onclick={() => (removing = r)}
-								>
-									{m.apps_runtime_remove()}
-								</Button>
+								/>
 							</Table.Cell>
 						</Table.Row>
 					{/each}

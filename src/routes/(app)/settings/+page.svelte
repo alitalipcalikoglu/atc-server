@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
+	import XIcon from '@lucide/svelte/icons/x';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
@@ -345,7 +346,9 @@
 											title={m.sessions_revoke_title()}
 											description={m.sessions_revoke_description()}
 											confirmLabel={m.sessions_revoke_confirm()}
-										/>
+										>
+											{#snippet icon()}<XIcon />{/snippet}
+										</ConfirmForm>
 									{/if}
 								</Table.Cell>
 							</Table.Row>

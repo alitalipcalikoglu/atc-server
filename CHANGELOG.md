@@ -5,9 +5,13 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Değişenler
+- Pencereler (dialog, yan panel, onay) dışına tek tıklama artık kapatmaz; çift tıklama veya Esc kapatır.
 - Doğrulama kodu yalnızca girişte bir kez sorulur; hassas işlemler için 10 dakikalık "yeniden doğrulama" adımı ve uyarı kutusu kaldırıldı.
 
 ### Düzeltmeler
+- Terminal: "Yeni oturum"a art arda basıldığında önceki kabuk bazen ayrılmıyor ve listede "başka yerde açık" kalıyordu; her basış artık önceki oturumu bekleyenlere düşürür.
+- Güvenlik duvarı açılırken SSH'nin yanında panelin 80/443 web portları da otomatik izinli olur; önceki sürümde duvarı açmak tarayıcı erişimini kesiyordu.
+- Satır içi sil/kaldır/sonlandır düğmeleri (güvenlik duvarı kuralları, SSH anahtarları, Docker imaj ve birimleri, Node sürümleri, tarayıcı abonelikleri, oturumlar, terminal listesi) simgeye dönüştü; menüdekiler aynı kaldı.
 - Kenar çubuğundaki "Çıkış yap…" artık yalnızca simge (erişilebilir adı ve ipucu aynı), onay penceresi korunur.
 - Satır işlem menüleri en uzun seçeneğe göre genişler; "Uygulamayı sil…" tek satırda kalır.
 - Bir iletişim penceresi açılınca arkadaki sayfa yatayda kayıp daralmıyor.
@@ -16,6 +20,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Sayfanın dikey kaydırma çubuğu her zaman yerinde durur, ince ve tema renklerine uyumludur (açık/koyu).
 
 ### Eklenenler
+- Terminal: açık oturumlar listesi bu sekmede açık olanı da ("Bu sekmede" rozetiyle) gösterir, her "Yeni oturum" bir satır ekler; "Tümünü kapat…" beklemedeki oturumları onayla kapatır, açık olanlar kalır.
+- Üst kenarda ince bir genel yükleme çubuğu: sayfa geçişleri ve kullanıcı başlattığı istekler sürerken görünür, veriler tamamlanınca kaybolur.
 - Terminal: sayfaya girince en son açık oturum kendiliğinden devam eder; "Yeni oturum" düğmesi her zaman görünür. Açık oturumlar listesinde "Kapat…" ile bir oturum içine girmeden kapatılabilir.
 - Servis detayı: "Yeniden başlat…" düğmesi işlem menüsünün yanında ayrı durur; durum rozeti başlığın altında boşluklu hizalanır.
 - Servisler → Süreçler: sütun başlıklarına tıklayarak sıralama (adres çubuğunda taşınır); komut hücresi 10 karakterle kısaltılır, tıklayınca tam komut satırı açılır; satır işlemleri "…" menüsünde.

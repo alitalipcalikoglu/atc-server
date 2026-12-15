@@ -1,5 +1,5 @@
-// Form-action bodies of the terminal page: closing a detached shell from the list without
-// attaching to it first. Audited like every other service-affecting action.
+// Form-action bodies of the terminal page: closing a listed shell (or all of them but the one
+// still waiting, detached) without attaching first. Audited like every other service-affecting action.
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -10,6 +10,7 @@ import * as m from '#lib/paraglide/messages.js';
 
 const AREA = 'terminal';
 const closeForm = z.object({ id: z.string().min(1).max(64) }).strict();
+const closeAllForm = z.object({ keep: z.string().max(64).default('') }).strict();
 
 export async function closeSessionAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
@@ -18,5 +19,19 @@ export async function closeSessionAction(event: RequestEvent): Promise<Outcome> 
 	const { id } = p.data;
 	return guarded(event, AREA, 'close', id, async () => {
 		await agent.call('terminal.close', { id }, { timeoutMs: 5000 });
+	});
+}
+
+export async function closeAllSessionsAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const p = await parseForm(event.request, closeAllForm);
+	if (!p.data) return invalid('closeAll', m.error_form_invalid(), p.fieldErrors);
+	const { keep } = p.data;
+	return guarded(event, AREA, 'closeAll', keep || '*', async () => {
+		const { sessions } = await agent.call('terminal.list', {}, { timeoutMs: 5000 });
+		// only waiting shells: the ones open in this tab or in another tab stay
+		const ids = sessions.filter((s) => !s.attached && s.id !== keep).map((s) => s.id);
+		for (const id of ids) await agent.call('terminal.close', { id }, { timeoutMs: 5000 });
+		return { count: ids.length };
 	});
 }

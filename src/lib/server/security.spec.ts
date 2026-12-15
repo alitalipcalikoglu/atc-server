@@ -64,12 +64,13 @@ describe('security adapter', () => {
 		await setFirewall(true);
 		const st = await firewallStatus();
 		expect(st.active).toBe(true);
-		expect(st.rules.at(-1)).toMatchObject({
-			to: '8080/tcp',
+		expect(st.rules.find((r) => r.to === '8080/tcp')).toMatchObject({
 			from: '10.0.0.0/8',
 			comment: 'metrics'
 		});
+		// enabling allows SSH and the panel's web ports by itself
 		expect(sshAllowed(st.rules, st.sshPort)).toBe(true);
+		expect(st.rules.some((r) => r.to === '80,443/tcp' && r.action === 'ALLOW')).toBe(true);
 	});
 
 	it('refuses to turn password login off without a keyed sudo user', async () => {

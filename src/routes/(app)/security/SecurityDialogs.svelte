@@ -4,6 +4,7 @@
 	import { toast } from 'svelte-sonner';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
@@ -423,15 +424,10 @@
 									</div>
 								</Table.Cell>
 								<Table.Cell class="text-right whitespace-nowrap">
-									<Button
-										type="button"
-										variant="outline"
-										class="tap border-destructive/50 text-destructive hover:text-destructive"
-										aria-label={m.security_key_remove_label({ fingerprint: k.fingerprint })}
+									<DangerIconButton
+										label={m.security_key_remove_label({ fingerprint: k.fingerprint })}
 										onclick={() => (active = { kind: 'removeKey', user: u, key: k })}
-									>
-										{m.security_key_remove()}
-									</Button>
+									/>
 								</Table.Cell>
 							</Table.Row>
 						{/each}

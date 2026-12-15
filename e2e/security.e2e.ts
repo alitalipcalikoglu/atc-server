@@ -76,11 +76,15 @@ ownTest('turns the firewall on through a confirm, adds and deletes rules', async
 
 	await page.getByRole('switch', { name: 'Güvenlik duvarı' }).click();
 	const enable = page.getByRole('dialog');
-	await expect(enable).toContainText('22 numaralı SSH portuna otomatik izin verilir');
+	await expect(enable).toContainText(
+		'22 numaralı SSH portuna ve panelin kullandığı 80/443 web portlarına otomatik izin verilir'
+	);
 	await expect(enable).toContainText('diğer tüm gelen portlar kapanır');
 	await enable.getByRole('button', { name: 'Duvarı aç' }).click();
 	await expect(page.getByText('Güvenlik duvarı açıldı')).toBeVisible();
 	await expect(page.getByTestId('rule-row')).toHaveCount(2);
+	// regression: enabling must open the panel's web ports, not only SSH (the first enable locked the browser out)
+	await expect(ruleRow(page, '22/tcp')).toContainText('İzin ver');
 	await expect(ruleRow(page, '80,443/tcp')).toContainText('İzin ver');
 	await expect(page.getByRole('switch', { name: 'Güvenlik duvarı' })).toBeChecked();
 

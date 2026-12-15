@@ -1,6 +1,6 @@
 <script lang="ts">
 	import FlameIcon from '@lucide/svelte/icons/flame';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
@@ -111,15 +111,10 @@
 									{r.v6 ? m.security_v6_yes() : ''}
 								</Table.Cell>
 								<Table.Cell class="text-right whitespace-nowrap">
-									<Button
-										type="button"
-										variant="outline"
-										class="tap border-destructive/50 text-destructive hover:text-destructive"
-										aria-label={m.security_rule_delete_label({ to: r.to })}
+									<DangerIconButton
+										label={m.security_rule_delete_label({ to: r.to })}
 										onclick={() => (active = { kind: 'deleteRule', rule: r })}
-									>
-										{m.security_rule_delete()}
-									</Button>
+									/>
 								</Table.Cell>
 							</Table.Row>
 						{/each}

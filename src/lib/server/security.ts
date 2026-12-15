@@ -48,26 +48,7 @@ const initialFake = (): FakeState => ({
 	firewall: {
 		installed: true,
 		active: false,
-		rules: [
-			{
-				num: 1,
-				to: '22/tcp',
-				action: 'ALLOW',
-				direction: 'IN',
-				from: 'Anywhere',
-				v6: false,
-				comment: 'ssh (atc)'
-			},
-			{
-				num: 2,
-				to: '80,443/tcp',
-				action: 'ALLOW',
-				direction: 'IN',
-				from: 'Anywhere',
-				v6: false,
-				comment: 'web'
-			}
-		]
+		rules: []
 	},
 	ssh: {
 		port: 22,
@@ -120,6 +101,22 @@ const fakeAgent: AgentLike = {
 			case 'firewall.set': {
 				const p = params as OpParams<'firewall.set'>;
 				f.firewall.active = p.active;
+				// like the agent: SSH and the web ports are allowed before the firewall goes up
+				if (p.active)
+					for (const [to, comment] of [
+						[`${f.ssh.port}/tcp`, 'ssh (atc)'],
+						['80,443/tcp', 'web (atc)']
+					] as const)
+						if (!f.firewall.rules.some((r) => r.to === to))
+							f.firewall.rules.push({
+								num: f.firewall.rules.length + 1,
+								to,
+								action: 'ALLOW',
+								direction: 'IN',
+								from: 'Anywhere',
+								v6: false,
+								comment
+							});
 				return { ok: true, active: p.active } as OpResult<typeof op>;
 			}
 			case 'firewall.rule.add': {

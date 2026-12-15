@@ -1,6 +1,6 @@
 <script lang="ts">
 	import LayersIcon from '@lucide/svelte/icons/layers';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
@@ -66,17 +66,12 @@
 								{formatDateTime(i.created)}
 							</Table.Cell>
 							<Table.Cell class="text-right whitespace-nowrap">
-								<Button
-									type="button"
-									variant="outline"
-									class="tap border-destructive/50 text-destructive hover:text-destructive"
+								<DangerIconButton
+									label={m.docker_image_remove_label({ name: i.dangling ? i.id : i.name })}
 									disabled={i.inUse}
-									title={i.inUse ? m.docker_error_image_in_use() : undefined}
-									aria-label={m.docker_image_remove_label({ name: i.dangling ? i.id : i.name })}
+									reason={m.docker_error_image_in_use()}
 									onclick={() => (active = { kind: 'removeImage', image: i })}
-								>
-									{m.docker_image_remove()}
-								</Button>
+								/>
 							</Table.Cell>
 						</Table.Row>
 					{/each}

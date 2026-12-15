@@ -1,6 +1,6 @@
 <script lang="ts">
 	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
@@ -56,17 +56,12 @@
 								{v.mountpoint}
 							</Table.Cell>
 							<Table.Cell class="text-right whitespace-nowrap">
-								<Button
-									type="button"
-									variant="outline"
-									class="tap border-destructive/50 text-destructive hover:text-destructive"
+								<DangerIconButton
+									label={m.docker_volume_remove_label({ name: v.name })}
 									disabled={v.inUse}
-									title={v.inUse ? m.docker_error_volume_in_use() : undefined}
-									aria-label={m.docker_volume_remove_label({ name: v.name })}
+									reason={m.docker_error_volume_in_use()}
 									onclick={() => (active = { kind: 'removeVolume', volume: v })}
-								>
-									{m.docker_volume_remove()}
-								</Button>
+								/>
 							</Table.Cell>
 						</Table.Row>
 					{/each}

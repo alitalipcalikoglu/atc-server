@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	enableAllowRules,
 	jailLocal,
 	parseJailList,
 	parseJailLocal,
@@ -108,5 +109,14 @@ describe('security parsers', () => {
 		expect(text).toContain('port     = 2222');
 		expect(parseJailLocal(text)).toEqual({ maxretry: 5, findtime: '10m', bantime: '1h' });
 		expect(parseJailLocal('')).toBeNull();
+	});
+});
+
+describe('enableAllowRules', () => {
+	it('opens SSH and the panel web ports before the firewall goes up', () => {
+		expect(enableAllowRules(2222)).toEqual([
+			['allow', '2222/tcp', 'comment', 'ssh (atc)'],
+			['allow', '80,443/tcp', 'comment', 'web (atc)']
+		]);
 	});
 });

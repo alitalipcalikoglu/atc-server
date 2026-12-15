@@ -3,6 +3,7 @@
 import { deserialize } from '$app/forms';
 import { invalidateAll } from '$app/navigation';
 import * as m from '#lib/paraglide/messages.js';
+import { track } from '#lib/loading.svelte.js';
 
 export type ActionResult =
 	{ ok: true; data: Record<string, unknown> } | { ok: false; error: string };
@@ -12,18 +13,20 @@ export async function postAction(
 	fields: Record<string, string>
 ): Promise<ActionResult> {
 	try {
-		const res = await fetch(url, {
-			method: 'POST',
-			body: new URLSearchParams(fields),
-			headers: { 'x-sveltekit-action': 'true' }
-		});
-		const result = deserialize(await res.text());
+		// the global loader covers the post and the data refresh that follows it
+		const result = await track(
+			fetch(url, {
+				method: 'POST',
+				body: new URLSearchParams(fields),
+				headers: { 'x-sveltekit-action': 'true' }
+			}).then(async (res) => deserialize(await res.text()))
+		);
 		if (result.type === 'redirect') {
 			window.location.assign(result.location);
 			return { ok: false, error: m.files_error_invalid() };
 		}
 		if (result.type === 'success' && result.data?.ok === true) {
-			await invalidateAll();
+			await track(invalidateAll());
 			return { ok: true, data: result.data };
 		}
 		const data = result.type === 'success' || result.type === 'failure' ? result.data : undefined;

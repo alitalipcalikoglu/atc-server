@@ -20,7 +20,7 @@ import {
 	sshAction,
 	sudoAction
 } from './security-actions.js';
-import { fakeSecurity, resetFakeSecurity } from './security.js';
+import { fakeSecurity, resetFakeSecurity, setFirewall } from './security.js';
 import { getJob, resetJobs } from './jobs.js';
 
 function event(fields: Record<string, string> = {}) {
@@ -76,9 +76,10 @@ describe('security actions', () => {
 	});
 
 	it('deletes a rule by number and refuses a vanished one', async () => {
-		// the fake only lists rules while the firewall is on
+		// the fake only lists rules while the firewall is on; enabling adds the ssh and web rules
 		expect(await deleteRuleAction(event({ num: '1' }))).toMatchObject({ ok: false });
-		fakeSecurity().firewall.active = true;
+		await setFirewall(true);
+		expect(fakeSecurity().firewall.rules).toHaveLength(2);
 		expect(await deleteRuleAction(event({ num: '2' }))).toMatchObject({ ok: true });
 		expect(fakeSecurity().firewall.rules).toHaveLength(1);
 		expect(await deleteRuleAction(event({ num: '9' }))).toMatchObject({ ok: false });
