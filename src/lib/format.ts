@@ -27,6 +27,32 @@ export function formatDateTime(iso: string): string {
 	return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
 }
 
+/** Wall-clock time in an IANA zone with its short offset name, e.g. "2026-12-15 14:29:05 GMT+3";
+ *  an unknown zone falls back to UTC. */
+export function formatZonedDateTime(iso: string, zone: string): string {
+	const d = new Date(iso);
+	let timeZone = zone;
+	try {
+		new Intl.DateTimeFormat('en-GB', { timeZone });
+	} catch {
+		timeZone = 'UTC';
+	}
+	const parts = new Intl.DateTimeFormat('en-GB', {
+		timeZone,
+		year: 'numeric',
+		month: '2-digit',
+		day: '2-digit',
+		hour: '2-digit',
+		minute: '2-digit',
+		second: '2-digit',
+		hourCycle: 'h23',
+		timeZoneName: 'short'
+	}).formatToParts(d);
+	const get = (type: Intl.DateTimeFormatPartTypes) =>
+		(parts.find((x) => x.type === type)?.value ?? '').padStart(2, '0');
+	return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}:${get('second')} ${get('timeZoneName')}`;
+}
+
 /** Like formatDateTime with seconds, for timestamps that change within a minute (last check). */
 export function formatDateTimeSeconds(iso: string): string {
 	const d = new Date(iso);

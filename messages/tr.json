@@ -171,7 +171,7 @@
 	"server_settings_clock_title": "Saat ve zaman dilimi",
 	"server_settings_clock_desc": "Sunucu saati, zaman dilimi ve ağ üzerinden saat eşitleme (NTP).",
 	"server_settings_local_time": "Sunucu saati",
-	"server_settings_local_time_desc": "Zaman dilimi: {zone}. Sayfa yüklendiği andaki değer.",
+	"server_settings_local_time_desc": "Zaman dilimi: {zone}. Saat sunucunun saatidir ve canlı akar.",
 	"server_settings_timezone": "Zaman dilimi",
 	"server_settings_timezone_help": "Günlükler ve zamanlanmış görevler bu dilime göre çalışır.",
 	"server_settings_timezone_save": "Zaman dilimini kaydet",

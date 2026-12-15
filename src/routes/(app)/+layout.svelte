@@ -121,7 +121,7 @@
 					{#snippet icon()}<LogOutIcon />{/snippet}
 				</ConfirmForm>
 			</div>
-			<div class="flex items-center justify-between gap-2">
+			<div class="flex items-center justify-between gap-2 px-2">
 				<LocaleSwitch />
 				<ThemeToggle />
 			</div>

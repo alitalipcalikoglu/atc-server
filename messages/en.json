@@ -171,7 +171,7 @@
 	"server_settings_clock_title": "Clock and time zone",
 	"server_settings_clock_desc": "Server clock, time zone and network time synchronisation (NTP).",
 	"server_settings_local_time": "Server time",
-	"server_settings_local_time_desc": "Time zone: {zone}. The value when the page loaded.",
+	"server_settings_local_time_desc": "Time zone: {zone}. The clock is the server's and runs live.",
 	"server_settings_timezone": "Time zone",
 	"server_settings_timezone_help": "Logs and scheduled tasks follow this zone.",
 	"server_settings_timezone_save": "Save time zone",

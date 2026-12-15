@@ -16,7 +16,7 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import { actionUrl } from '#lib/action-url.js';
-	import { formatBytes, formatDateTime } from '#lib/format.js';
+	import { formatBytes, formatZonedDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { postAction } from '#lib/post-action.js';
 	import type { SystemSettings } from '#lib/server/system-settings.js';
@@ -27,6 +27,16 @@
 	const zoneOptions = $derived(settings.timezones.map((z) => ({ value: z, label: z })));
 	// the select starts from the saved zone and follows it after a save
 	let timezone = $derived(settings.timezone);
+	// the clock ticks from the server's time at load, so it stays right whatever the browser's clock says
+	const skew = $derived(Date.parse(settings.localTime) - Date.now());
+	let now = $state(Date.now());
+	$effect(() => {
+		const timer = setInterval(() => (now = Date.now()), 1000);
+		return () => clearInterval(timer);
+	});
+	const serverClock = $derived(
+		formatZonedDateTime(new Date(now + skew).toISOString(), settings.timezone)
+	);
 	let hostnameOpen = $state(false);
 	let hostname = $state('');
 	let ntpBusy = $state(false);
@@ -86,12 +96,10 @@
 				description={m.server_settings_local_time_desc({ zone: settings.timezone })}
 			>
 				{#snippet control()}
-					<span class="text-sm tabular-nums" data-testid="server-local-time">
-						{formatDateTime(settings.localTime)}
-					</span>
+					<span class="text-sm tabular-nums" data-testid="server-local-time">{serverClock}</span>
 				{/snippet}
 			</SettingRow>
-			<form onsubmit={saveTimezone} class="flex flex-col gap-3 sm:flex-row sm:items-end">
+			<form onsubmit={saveTimezone} class="flex flex-col gap-3 sm:flex-row sm:items-start">
 				<div class="min-w-0 flex-1">
 					<SelectField
 						id="server-timezone"
@@ -102,9 +110,12 @@
 						bind:value={timezone}
 					/>
 				</div>
-				<Button type="submit" class="tap" disabled={timezone === settings.timezone}>
-					{m.server_settings_timezone_save()}
-				</Button>
+				<!-- label (14 px) + gap (6 px): the button sits level with the select, above its help line -->
+				<div class="sm:pt-5">
+					<Button type="submit" class="tap" disabled={timezone === settings.timezone}>
+						{m.server_settings_timezone_save()}
+					</Button>
+				</div>
 			</form>
 			<SettingRow label={m.server_settings_ntp()} description={m.server_settings_ntp_desc()}>
 				{#snippet control()}

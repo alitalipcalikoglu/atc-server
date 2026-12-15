@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { formatBytes, formatDuration, formatPercent, formatRate, formatTime } from './format.js';
+import {
+	formatBytes,
+	formatDuration,
+	formatPercent,
+	formatRate,
+	formatTime,
+	formatZonedDateTime
+} from './format.js';
 
 describe('formatBytes', () => {
 	it('scales binary units', () => {
@@ -39,5 +46,24 @@ describe('formatDuration', () => {
 describe('formatTime', () => {
 	it('formats the UTC time of day', () => {
 		expect(formatTime('2026-12-14T06:03:09.000Z')).toBe('06:03:09');
+	});
+});
+
+describe('formatZonedDateTime', () => {
+	it('shows the wall-clock time of the zone with its offset name', () => {
+		expect(formatZonedDateTime('2026-12-15T11:29:05.000Z', 'Europe/Istanbul')).toBe(
+			'2026-12-15 14:29:05 GMT+3'
+		);
+		expect(formatZonedDateTime('2026-12-15T23:30:00.000Z', 'America/New_York')).toBe(
+			'2026-12-15 18:30:00 GMT-5'
+		);
+		expect(formatZonedDateTime('2026-12-15T11:29:05.000Z', 'Etc/UTC')).toBe(
+			'2026-12-15 11:29:05 UTC'
+		);
+	});
+	it('falls back to UTC for an unknown zone', () => {
+		expect(formatZonedDateTime('2026-12-15T11:29:05.000Z', 'Mars/Olympus')).toBe(
+			'2026-12-15 11:29:05 UTC'
+		);
 	});
 });
