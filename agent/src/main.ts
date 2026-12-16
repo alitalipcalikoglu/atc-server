@@ -8,6 +8,7 @@ import './ops/services.ts';
 import './ops/terminal.ts';
 import './ops/fs.ts';
 import './ops/caddy.ts';
+import './ops/certs.ts';
 import './ops/pm2.ts';
 import './ops/logs.ts';
 import './ops/jobs.ts';

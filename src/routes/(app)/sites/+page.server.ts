@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { listApps } from '#lib/server/apps.js';
+import { listCertRows } from '#lib/server/certs.js';
 import { getCaddyInfo } from '#lib/server/caddy/status.js';
 import { config } from '#lib/server/config.js';
 import { currentPanelDomain } from '#lib/server/panel-domain.js';
@@ -8,6 +9,8 @@ import {
 	createSiteAction,
 	deleteSiteAction,
 	panelDomainAction,
+	removeCertsAction,
+	renewCertAction,
 	toggleSiteAction,
 	updateSiteAction
 } from '#lib/server/site-actions.js';
@@ -16,7 +19,7 @@ import { certStatus } from '#lib/sites.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 
-const TABS = ['sites', 'panel'] as const;
+const TABS = ['sites', 'certificates', 'panel'] as const;
 
 export const load: PageServerLoad = async (event) => {
 	event.depends(REFRESH.sites);
@@ -48,6 +51,7 @@ export const load: PageServerLoad = async (event) => {
 		apps,
 		sites,
 		caddy,
+		certs: tab === 'certificates' ? await listCertRows() : null,
 		panel: { ...currentPanelDomain(), origin: config.ORIGIN ?? '' }
 	};
 };
@@ -57,5 +61,7 @@ export const actions: Actions = {
 	update: updateSiteAction,
 	toggle: toggleSiteAction,
 	delete: deleteSiteAction,
-	panel: panelDomainAction
+	panel: panelDomainAction,
+	renewCert: renewCertAction,
+	removeCerts: removeCertsAction
 };

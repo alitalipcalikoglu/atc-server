@@ -9,6 +9,9 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import { getDb } from '#lib/server/db/index.js';
 import { site } from '#lib/server/db/schema.js';
 import { parseForm } from '#lib/server/forms.js';
+import { removeUnusedCerts, renewCert, tlsDomains } from '#lib/server/certs.js';
+import { invalid as refused, startAudited, type Outcome } from '#lib/server/action-kit.js';
+import { domainSchema } from '#lib/server/caddy/config.js';
 import { panelDomainInput, setPanelDomain } from '#lib/server/panel-domain.js';
 import { provisionSite, siteDir } from '#lib/server/site-deploy.js';
 import {
@@ -235,4 +238,32 @@ export async function panelDomainAction(event: RequestEvent): Promise<PanelOutco
 		}
 		return { kind: 'panel', ok: false, error: m.sites_error_caddy({ error: errMessage(err) }) };
 	}
+}
+
+/** Replaces the certificate of a served domain as a job (Caddy waits for the issuer). */
+export async function renewCertAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ domain: domainSchema }).strict());
+	const domain = parsed.data?.domain;
+	if (!domain || !tlsDomains().some((d) => d.domain === domain))
+		return refused('renewCert', m.sites_error_invalid());
+	return startAudited(
+		event,
+		'sites',
+		'cert_renew',
+		domain,
+		() => renewCert(domain),
+		m.certs_error_running()
+	);
+}
+
+/** Deletes one unused certificate (`id`) or all of them (empty). */
+export async function removeCertsAction(event: RequestEvent): Promise<SiteOutcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ id: z.string().max(400) }).strict());
+	if (!parsed.data) return invalid('removeCerts');
+	const { id } = parsed.data;
+	return guarded(event, 'cert_remove', id || '*', async () => ({
+		count: await removeUnusedCerts(id || undefined)
+	}));
 }

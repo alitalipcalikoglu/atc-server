@@ -7,6 +7,7 @@
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { ActiveSite } from '#lib/sites.js';
+	import CertificatesTab from './CertificatesTab.svelte';
 	import PanelTab from './PanelTab.svelte';
 	import SiteDialogs from './SiteDialogs.svelte';
 	import SitesTab from './SitesTab.svelte';
@@ -14,7 +15,11 @@
 
 	let { data }: PageProps = $props();
 
-	const tabLabels = { sites: m.sites_tab_sites, panel: m.sites_tab_panel };
+	const tabLabels = {
+		sites: m.sites_tab_sites,
+		certificates: m.sites_tab_certificates,
+		panel: m.sites_tab_panel
+	};
 	let active = $state<ActiveSite>(null);
 
 	function selectTab(tab: string): void {
@@ -31,13 +36,18 @@
 
 <Tabs.Root value={data.tab} onValueChange={selectTab}>
 	<TabList>
-		{#each ['sites', 'panel'] as const as t (t)}
+		{#each ['sites', 'certificates', 'panel'] as const as t (t)}
 			<Tabs.Trigger value={t} class="tap">{tabLabels[t]()}</Tabs.Trigger>
 		{/each}
 	</TabList>
 	<Tabs.Content value="sites" class="flex flex-col gap-section">
 		{#if data.tab === 'sites'}
 			<SitesTab sites={data.sites} caddy={data.caddy} bind:active />
+		{/if}
+	</Tabs.Content>
+	<Tabs.Content value="certificates" class="flex flex-col gap-section">
+		{#if data.tab === 'certificates'}
+			<CertificatesTab certs={data.certs} />
 		{/if}
 	</Tabs.Content>
 	<Tabs.Content value="panel" class="flex flex-col gap-section">

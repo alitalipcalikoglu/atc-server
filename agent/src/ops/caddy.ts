@@ -2,8 +2,7 @@
 // loads it (atomic) and persists it to /etc/caddy/atc.json so a Caddy restart comes back with the same config.
 import http from 'node:http';
 import { X509Certificate } from 'node:crypto';
-import { readdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { rename, writeFile } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -121,7 +120,7 @@ export function parseCert(pem: string, path: string) {
 		.filter((s) => s.startsWith('DNS:'))
 		.map((s) => s.slice(4));
 	const cn = /CN=([^\n]+)/.exec(c.subject)?.[1] ?? sans[0] ?? '';
-	const issuer = /O=([^\n]+)/.exec(c.issuer)?.[1] ?? c.issuer;
+	const issuer = (/^O=([^\n]+)/m.exec(c.issuer) ?? /^CN=([^\n]+)/m.exec(c.issuer))?.[1] ?? c.issuer;
 	return {
 		domain: cn,
 		issuer,
@@ -131,25 +130,6 @@ export function parseCert(pem: string, path: string) {
 		path
 	};
 }
-
-defineOp('caddy.certs', async () => {
-	const root = join(CADDY_DATA_DIR, 'certificates');
-	const certs: ReturnType<typeof parseCert>[] = [];
-	for (const issuerDir of await readdir(root).catch(() => [] as string[])) {
-		const issuerPath = join(root, issuerDir);
-		for (const domainDir of await readdir(issuerPath).catch(() => [] as string[])) {
-			const file = join(issuerPath, domainDir, `${domainDir}.crt`);
-			const pem = await readFile(file, 'utf8').catch(() => null);
-			if (!pem) continue;
-			try {
-				certs.push(parseCert(pem, file));
-			} catch {
-				/* unreadable cert */
-			}
-		}
-	}
-	return { certs };
-});
 
 defineOp('caddy.reload', async () => {
 	await exec('systemctl', ['reload', 'caddy'], { timeoutMs: 60_000 });

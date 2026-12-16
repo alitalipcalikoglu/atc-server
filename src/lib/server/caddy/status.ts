@@ -2,7 +2,7 @@
 // holds. Each call is independent, so a failing certificate listing never hides the status line.
 import { agent } from '#lib/server/agent/client.js';
 import type { AgentLike } from '#lib/server/deploy.js';
-import type { Cert } from '#lib/sites.js';
+import type { CertFile } from '#lib/certs.js';
 
 export type CaddyInfo = {
 	/** False when the agent (or Caddy's admin socket) could not be reached at all. */
@@ -11,7 +11,7 @@ export type CaddyInfo = {
 	version: string | null;
 	configLoaded: boolean;
 	/** null when the certificate listing failed. */
-	certs: Cert[] | null;
+	certs: CertFile[] | null;
 };
 
 export async function getCaddyInfo(a: AgentLike = agent): Promise<CaddyInfo> {
@@ -26,7 +26,14 @@ export async function getCaddyInfo(a: AgentLike = agent): Promise<CaddyInfo> {
 		configLoaded: status.status === 'fulfilled' && status.value.configLoaded,
 		certs:
 			certs.status === 'fulfilled'
-				? certs.value.certs.map((c) => ({ domain: c.domain, sans: c.sans, notAfter: c.notAfter }))
+				? certs.value.certs.map((c) => ({
+						id: c.id,
+						domain: c.domain,
+						sans: c.sans,
+						issuer: c.issuer,
+						notBefore: c.notBefore,
+						notAfter: c.notAfter
+					}))
 				: null
 	};
 }

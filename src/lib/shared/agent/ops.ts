@@ -1144,6 +1144,8 @@ export const ops = {
 		result: z.object({
 			certs: z.array(
 				z.object({
+					/** `<issuer directory>/<domain directory>` in Caddy's storage. */
+					id: z.string(),
 					domain: z.string(),
 					issuer: z.string(),
 					sans: z.array(z.string()),
@@ -1153,6 +1155,29 @@ export const ops = {
 				})
 			)
 		})
+	},
+	/** Sets the certificate of a served domain aside and waits for a new one; the old one comes back on failure. */
+	'caddy.cert.renew': {
+		params: z
+			.object({
+				domain: z
+					.string()
+					.max(253)
+					.regex(/^(\*\.)?([a-z0-9-]{1,63}\.)+[a-z]{2,63}$/)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), notAfter: z.string() })
+	},
+	'caddy.cert.remove': {
+		params: z
+			.object({
+				id: z
+					.string()
+					.max(400)
+					.regex(/^[A-Za-z0-9_-][A-Za-z0-9._-]*\/[A-Za-z0-9_-][A-Za-z0-9._-]*$/)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true) })
 	},
 	'caddy.reload': { params: z.object({}).strict(), result: z.object({ ok: z.literal(true) }) },
 	// ---- pm2 (single root daemon, apps run as their own unix users) -------------------------------

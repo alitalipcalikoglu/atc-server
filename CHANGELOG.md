@@ -4,9 +4,15 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-16
+
 ### Eklenenler
+- Siteler › Sertifikalar: her alan adının sertifikası, veren kurum, başlangıç ve bitiş tarihi, kalan gün, yaklaşık yenilenme zamanı ve kullanan site. Geçerli sertifika silinip yeniden oluşturulabilir (alınamazsa eskisi geri konur), kullanılmayanlar tek tek ya da topluca silinir. Site satırının menüsünden de açılır.
 - Sunucu › Ayarlar: güvenlik yaması kayıtları. Otomatik güncellemenin her çalışması, kurduğu paketler (önceki ve yeni sürüm), kuramadıkları ve nedeni; bekleyen yamalar.
 - Sunucu › Ayarlar › Kimlik: dış IP adresi, işletim sistemi ve güvenlik güncellemelerinin biteceği tarih, sanal ya da fiziksel sunucu ve sağlayıcısı, sunucu notu. Dış IP ağ kartında yoksa yalnızca düğmeye basınca Cloudflare'e sorulur.
+
+### Değişenler
+- Sertifika uyarısı yalnızca bir sitenin ya da panelin kullandığı sertifikalar için gönderilir.
 
 ## [1.3.2] - 2026-12-16
 

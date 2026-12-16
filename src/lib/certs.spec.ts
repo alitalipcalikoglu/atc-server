@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest';
+import { certRows, type CertFile } from './certs.js';
+
+const now = Date.parse('2026-12-16T00:00:00Z');
+const day = 86_400_000;
+const cert = (id: string, domain: string, from: number, to: number): CertFile => ({
+	id,
+	domain,
+	sans: [domain],
+	issuer: 'CA',
+	notBefore: new Date(now + from * day).toISOString(),
+	notAfter: new Date(now + to * day).toISOString()
+});
+
+describe('certRows', () => {
+	it('tells who uses a certificate, how long it lasts and when it renews', () => {
+		const [row] = certRows(
+			[cert('le/a.test', 'a.test', -30, 60)],
+			[
+				{ domain: 'a.test', site: 'Blog' },
+				{ domain: 'a.test', site: null }
+			],
+			now
+		);
+		expect(row).toMatchObject({
+			used: true,
+			sites: ['Blog'],
+			panel: true,
+			state: 'valid',
+			daysLeft: 60,
+			renewsAt: new Date(now + 30 * day).toISOString()
+		});
+	});
+	it('puts unused and expired certificates last and waiting domains in between the used ones', () => {
+		const rows = certRows(
+			[cert('le/old.test', 'old.test', -100, -10), cert('le/b.test', 'b.test', -1, 89)],
+			[
+				{ domain: 'b.test', site: 'B' },
+				{ domain: 'a.test', site: 'A' }
+			],
+			now
+		);
+		expect(rows.map((r) => [r.domain, r.used, r.state, r.id])).toEqual([
+			['a.test', true, 'renewal_due', null],
+			['b.test', true, 'valid', 'le/b.test'],
+			['old.test', false, 'expired', 'le/old.test']
+		]);
+	});
+	it('of two certificates for one domain only the longer one is in use', () => {
+		const rows = certRows(
+			[cert('zero/a.test', 'a.test', -80, 5), cert('le/a.test', 'a.test', -1, 89)],
+			[{ domain: 'a.test', site: 'A' }],
+			now
+		);
+		expect(rows.filter((r) => r.used).map((r) => r.id)).toEqual(['le/a.test']);
+	});
+	it('a wildcard certificate serves its subdomains', () => {
+		const rows = certRows(
+			[cert('le/wildcard_.a.test', '*.a.test', -1, 89)],
+			[{ domain: 'www.a.test', site: 'A' }],
+			now
+		);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]?.sites).toEqual(['A']);
+	});
+});

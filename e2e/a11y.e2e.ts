@@ -123,6 +123,7 @@ test('app and site detail pages have no serious axe violations', async ({ page }
 					'files',
 					'settings'
 				]),
+				'/sites?tab=certificates',
 				...(siteId ? tabs(`/sites/${siteId}`, ['deploy', 'releases', 'settings']) : [])
 			];
 			for (const url of urls) await scan(page, url, theme, found);

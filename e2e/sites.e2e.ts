@@ -372,3 +372,58 @@ ownTest(
 		await expectNoOverflow(page);
 	}
 );
+
+ownTest(
+	'certificates: dates and use, reissue, retry and removal of unused ones',
+	async ({ own }, t) => {
+		const { page } = own;
+		await createStatic(
+			page,
+			`Certs ${project(t)}`,
+			[domain('owned', t), domain('waiting', t), domain('refused', t)].join('\n')
+		);
+		await rowMenu(siteRow(page, `certs-${project(t)}`), 'Sertifikalar');
+		await expect(page).toHaveURL(/tab=certificates/);
+		const search = page.getByRole('searchbox', { name: 'Sertifika ara' });
+		await expect(search).toHaveValue(`Certs ${project(t)}`);
+		const certRow = (slug: string) =>
+			page.locator(`[data-testid="cert-row"][data-domain="${domain(slug, t)}"]`);
+		await expect(page.getByTestId('cert-row')).toHaveCount(3);
+		const owned = certRow('owned');
+		await expect(owned).toContainText(/(59|60) gün kaldı/);
+		await expect(owned).toContainText('Fake CA');
+		await expect(owned).toContainText('tarihinde yenilenir');
+
+		// replace the certificate in use
+		await rowMenu(owned, 'Sil ve yeniden oluştur…');
+		const confirm = page.getByRole('alertdialog');
+		await expect(confirm).toContainText('eski sertifika geri konur');
+		await confirm.getByRole('button', { name: 'Yeniden oluştur' }).click();
+		const job = page.getByTestId('job-dialog');
+		await expect(job).toContainText('Tamamlandı');
+		await job.getByRole('button', { name: 'Kapat' }).click();
+		await expect(owned).toContainText(/(89|90) gün kaldı/);
+
+		// a domain without a certificate can be tried again; a refusal shows its reason
+		await expect(certRow('waiting')).toContainText('Sertifika bekleniyor');
+		await rowMenu(certRow('waiting'), 'Yeniden dene');
+		await expect(job).toContainText('Tamamlandı');
+		await job.getByRole('button', { name: 'Kapat' }).click();
+		await expect(certRow('waiting')).toContainText('gün kaldı');
+		await rowMenu(certRow('refused'), 'Yeniden dene');
+		await expect(job).toContainText('rateLimited');
+		await job.getByRole('button', { name: 'Kapat' }).click();
+
+		// unused ones can be deleted, and only those
+		await search.fill(domain('old', t));
+		await expect(certRow('old')).toContainText('Süresi doldu');
+		await expect(certRow('old')).toContainText('Kullanılmıyor');
+		await rowMenu(certRow('old'), 'Sil…');
+		await page.getByRole('alertdialog').getByRole('button', { name: 'Sertifikayı sil' }).click();
+		await expect(page.getByText('1 sertifika silindi')).toBeVisible();
+		await expect(certRow('old')).toHaveCount(0);
+		await search.fill('');
+		await expect(certRow('gone')).toContainText('Kullanılmıyor');
+		await expectNoOverflow(page);
+	}
+);

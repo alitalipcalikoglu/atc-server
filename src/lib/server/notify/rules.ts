@@ -6,7 +6,7 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { loginAttempt } from '#lib/server/db/schema.js';
 import { agentReady, loadDisks, subscribeStats } from '#lib/server/monitor.js';
 import { listServices, updatesSummary, updateHooks } from '#lib/server/system.js';
-import { getCaddyInfo } from '#lib/server/caddy/status.js';
+import { listCertRows } from '#lib/server/certs.js';
 import { backupHooks } from '#lib/server/backups.js';
 import { refreshFindings } from '#lib/server/security-view.js';
 import { deployHooks } from '#lib/server/deploy-jobs.js';
@@ -349,7 +349,14 @@ function startTimedRules(): void {
 	});
 	schedule('rules.certs-updates', '15 * * * *', async () => {
 		const rules = getRules();
-		evaluateCerts((await getCaddyInfo()).certs, rules);
+		// only certificates that serve a domain: one of a removed site may expire in peace
+		const certs = await listCertRows();
+		evaluateCerts(
+			certs?.flatMap((c) =>
+				c.used && c.notAfter ? [{ domain: c.domain, notAfter: c.notAfter }] : []
+			) ?? null,
+			rules
+		);
 		evaluateUpdates(await updatesSummary().catch(() => null), rules);
 	});
 }

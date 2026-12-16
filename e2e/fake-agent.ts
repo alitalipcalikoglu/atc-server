@@ -66,14 +66,28 @@ const FAKE_PACKAGE = JSON.stringify({
 });
 
 /** A certificate that ends `days` from now, so the sites page can show valid and overdue states. */
-const fakeCert = (domain: string, days: number) => ({
+const fakeCert = (domain: string, days: number, age = 30) => ({
+	id: `fake/${domain}`,
 	domain,
 	issuer: 'Fake CA',
 	sans: [domain],
-	notBefore: new Date(Date.now() - 30 * 86_400_000).toISOString(),
+	notBefore: new Date(Date.now() - age * 86_400_000).toISOString(),
 	notAfter: new Date(Date.now() + days * 86_400_000).toISOString(),
 	path: `/fake/certs/${domain}.crt`
 });
+
+/** Per Playwright project (they share this agent): valid, nearly expired and two nobody uses. */
+const fakeCerts = new Map(
+	['desktop', 'phone']
+		.flatMap((project) => [
+			fakeCert(`secure-${project}.example.test`, 60),
+			fakeCert(`expiring-${project}.example.test`, 3),
+			fakeCert(`owned-${project}.example.test`, 60),
+			fakeCert(`gone-${project}.example.test`, 40),
+			fakeCert(`old-${project}.example.test`, -5, 95)
+		])
+		.map((c) => [c.id, c])
+);
 
 const fakeUsers = new Map<
 	string,
@@ -179,13 +193,23 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 		case 'caddy.status':
 			return ok({ running: true, version: 'v2.fake', configLoaded: true });
 		case 'caddy.certs':
-			// one valid and one nearly expired certificate per Playwright project (they share this agent)
-			return ok({
-				certs: ['desktop', 'phone'].flatMap((project) => [
-					fakeCert(`secure-${project}.example.test`, 60),
-					fakeCert(`expiring-${project}.example.test`, 3)
-				])
+			return ok({ certs: [...fakeCerts.values()] });
+		case 'caddy.cert.renew': {
+			const name = str(p.domain);
+			send({
+				id: frame.id,
+				event: 'log',
+				data: { line: `Asking for a new certificate of ${name}` }
 			});
+			if (name.startsWith('refused-'))
+				return fail('exec_failed', 'no new certificate: rateLimited');
+			const cert = fakeCert(name, 90, 0);
+			fakeCerts.set(cert.id, cert);
+			return ok({ ok: true, notAfter: cert.notAfter });
+		}
+		case 'caddy.cert.remove':
+			fakeCerts.delete(str(p.id));
+			return ok({ ok: true });
 		case 'caddy.config.load':
 			return ok({ ok: true, warnings: [] });
 		case 'panel.config.set':

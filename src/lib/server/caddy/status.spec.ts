@@ -24,6 +24,7 @@ describe('getCaddyInfo', () => {
 				'caddy.certs': () => ({
 					certs: [
 						{
+							id: 'ca/a.test',
 							domain: 'a.test',
 							issuer: 'x',
 							sans: ['a.test'],
@@ -40,7 +41,16 @@ describe('getCaddyInfo', () => {
 			running: true,
 			version: 'v2.9',
 			configLoaded: true,
-			certs: [{ domain: 'a.test', sans: ['a.test'], notAfter: '2026-04-01T00:00:00Z' }]
+			certs: [
+				{
+					id: 'ca/a.test',
+					domain: 'a.test',
+					sans: ['a.test'],
+					issuer: 'x',
+					notBefore: '2026-01-01T00:00:00Z',
+					notAfter: '2026-04-01T00:00:00Z'
+				}
+			]
 		});
 	});
 

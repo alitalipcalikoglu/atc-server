@@ -42,6 +42,8 @@ export function jobLabel(kind: string): string {
 			return m.jobkind_docker_recreate({ name: rest });
 		case 'docker.stack':
 			return m.jobkind_docker_stack({ name: rest });
+		case 'caddy.cert':
+			return m.jobkind_caddy_cert({ domain: rest });
 		case 'system.swap':
 			return m.jobkind_system_swap();
 		case 'db.dump':

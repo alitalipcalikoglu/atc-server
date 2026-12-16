@@ -4,6 +4,7 @@
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import RocketIcon from '@lucide/svelte/icons/rocket';
+	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
@@ -12,6 +13,7 @@
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
+	import { formatDate } from '#lib/format.js';
 	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
@@ -46,7 +48,8 @@
 	};
 	const certLabel = (c: CertState): string => {
 		const labels: Record<CertKind, () => string> = {
-			valid: () => m.sites_cert_valid({ date: c.notAfter?.slice(0, 10) ?? '' }),
+			valid: () =>
+				m.sites_cert_valid({ date: c.notAfter ? formatDate(c.notAfter.slice(0, 10)) : '' }),
 			renewal_due: m.sites_cert_renewal_due,
 			expired: m.sites_cert_expired,
 			none: m.sites_cert_none,
@@ -150,7 +153,13 @@
 								href={href(`/sites/${s.id}?tab=deploy`)}
 							/>
 						{/if}
-
+						{#if s.tls === 'auto'}
+							<RowMenuItem
+								icon={ShieldCheckIcon}
+								label={m.sites_certificates()}
+								href={href(`/sites?tab=certificates&q=${encodeURIComponent(s.name)}`)}
+							/>
+						{/if}
 						<RowMenuItem
 							icon={Trash2Icon}
 							label={m.sites_delete()}
