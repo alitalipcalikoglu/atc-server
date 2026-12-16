@@ -111,6 +111,8 @@ export type ContainerForm = {
 	ports: string;
 	env: string;
 	volumes: string;
+	/** Command line; empty runs the image's default. */
+	command: string;
 	restartPolicy: RestartPolicy;
 	network: string;
 };
@@ -120,11 +122,17 @@ export type StackVerb = (typeof STACK_VERBS)[number];
 export const COMPOSE_LABEL = 'com.docker.compose.project';
 export const STACK_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
+/** Arguments as one command line that `splitArgs` reads back unchanged. */
+export const formatArgs = (args: readonly string[]): string =>
+	args.map((a) => (/^[\w./:=@%+,-]+$/.test(a) ? a : `"${a.replace(/[\\"]/g, '\\$&')}"`)).join(' ');
+
 /** Prefills the edit dialog from the engine's view of a container. */
 export function containerForm(detail: {
 	image: string;
 	ports: readonly { host: number | null; container: number; proto: string }[];
 	env: readonly string[];
+	imageEnv: readonly string[];
+	cmd: readonly string[];
 	mounts: readonly { type: string; source: string; destination: string }[];
 	restartPolicy: string;
 	networks: readonly string[];
@@ -136,11 +144,14 @@ export function containerForm(detail: {
 	return {
 		image: detail.image,
 		ports: [...seen].join('\n'),
-		env: detail.env.join('\n'),
+		// defaults of the current image stay out: written back, they would pin PATH or PG_VERSION of the
+		// old version on an upgraded image
+		env: detail.env.filter((e) => !detail.imageEnv.includes(e)).join('\n'),
 		volumes: detail.mounts
 			.filter((m) => m.type === 'volume')
 			.map((m) => `${m.source}:${m.destination}`)
 			.join('\n'),
+		command: formatArgs(detail.cmd),
 		restartPolicy: policy,
 		network: detail.networks[0] ?? 'atc'
 	};

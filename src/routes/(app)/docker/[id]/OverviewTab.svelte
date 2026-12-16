@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
@@ -65,7 +66,7 @@
 		{
 			label: m.docker_kv_exit_code(),
 			value:
-				!isRunning(container.state) && detail.exitCode !== null ? String(detail.exitCode) : none()
+				container.state !== 'running' && detail.exitCode !== null ? String(detail.exitCode) : none()
 		},
 		{
 			label: m.docker_kv_mounts(),
@@ -89,6 +90,17 @@
 		{ label: m.docker_kv_health(), value: healthLabel(detail.health) }
 	]);
 </script>
+
+{#if container.state === 'restarting'}
+	<Alert.Root variant="destructive" data-testid="restart-loop">
+		<Alert.Title>{m.docker_loop_title()}</Alert.Title>
+		<Alert.Description>
+			{detail.exitCode === 0
+				? m.docker_loop_finished()
+				: m.docker_loop_failed({ code: detail.exitCode ?? 1 })}
+		</Alert.Description>
+	</Alert.Root>
+{/if}
 
 <CardGrid>
 	<Card.Root>

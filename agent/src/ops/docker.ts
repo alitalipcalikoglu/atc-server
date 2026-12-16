@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process';
 import { defineOp, type OpContext } from './registry.ts';
 import { exec } from '../exec.ts';
 import { log } from '../log.ts';
+import { readConfig, registryConfig } from '../registry-config.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { DockerContainer, OpParams, OpResult } from '../../../src/lib/shared/agent/ops.ts';
 
@@ -527,11 +528,19 @@ defineOp('docker.containers', async ({ all, managed }) => {
 
 type RawInspect = {
 	Id: string;
+	/** Id of the image the container runs (its tag may have moved on). */
+	Image: string;
 	LogPath?: string;
 	Name: string;
 	Created: string;
 	State: { Status: string; StartedAt?: string; ExitCode?: number; Health?: { Status: string } };
-	Config: { Image: string; Env?: string[]; Labels?: Record<string, string>; Tty?: boolean };
+	Config: {
+		Image: string;
+		Cmd?: string[] | null;
+		Env?: string[];
+		Labels?: Record<string, string>;
+		Tty?: boolean;
+	};
 	HostConfig: {
 		RestartPolicy?: { Name?: string };
 		PortBindings?: Record<string, { HostIp?: string; HostPort?: string }[] | null>;
@@ -572,6 +581,7 @@ async function inspect(id: string): Promise<RawInspect> {
 
 defineOp('docker.container.inspect', async ({ id }) => {
 	const c = await inspect(id);
+	const image = await localImage(c.Image).catch(() => null);
 	const ports: OpResult<'docker.container.inspect'>['ports'] = [];
 	for (const [key, binds] of Object.entries(c.NetworkSettings?.Ports ?? {})) {
 		const [cp, proto] = key.split('/');
@@ -597,11 +607,17 @@ defineOp('docker.container.inspect', async ({ id }) => {
 		exitCode: c.State.ExitCode ?? null,
 		restartPolicy: c.HostConfig.RestartPolicy?.Name || 'no',
 		env: c.Config.Env ?? [],
+		imageEnv: image?.Config?.Env ?? [],
+		cmd:
+			JSON.stringify(c.Config.Cmd ?? []) === JSON.stringify(image?.Config?.Cmd ?? [])
+				? []
+				: (c.Config.Cmd ?? []),
 		labels: c.Config.Labels ?? {},
 		ports,
 		mounts: (c.Mounts ?? []).map((m) => ({
 			type: m.Type,
-			source: m.Source ?? m.Name ?? '',
+			// a volume's Source is its directory on disk; its name is what a form can mount again
+			source: (m.Type === 'volume' ? m.Name : undefined) ?? m.Source ?? '',
 			destination: m.Destination
 		})),
 		networks: Object.keys(c.NetworkSettings?.Networks ?? {}),
@@ -888,6 +904,32 @@ defineOp('docker.image.tags', async ({ name, limit }) => {
 		.join('/');
 	const signal = AbortSignal.timeout(20_000);
 	return { tags: await hubTags(repo, limit, (url) => fetch(url, { signal })) };
+});
+
+type RawImage = {
+	Architecture?: string;
+	Config?: Parameters<typeof readConfig>[0] & { Env?: string[] | null };
+};
+const localImage = async (ref: string): Promise<RawImage> =>
+	json<RawImage>(
+		await api('GET', `/images/${ref.split('/').map(encodeURIComponent).join('/')}/json`)
+	);
+
+defineOp('docker.image.config', async ({ image }) => {
+	const arch = process.arch === 'x64' ? 'amd64' : process.arch;
+	const signal = AbortSignal.timeout(20_000);
+	try {
+		return await registryConfig(image, arch, (url, headers) => fetch(url, { headers, signal }));
+	} catch (e) {
+		// private or unlisted registry, no network: an image that is already here still answers
+		const local = await localImage(image).catch(() => null);
+		if (!local) throw e;
+		return {
+			supported: true,
+			architectures: local.Architecture ? [local.Architecture] : [],
+			...readConfig(local.Config)
+		};
+	}
 });
 
 defineOp('docker.image.search', async ({ term, limit }) => {

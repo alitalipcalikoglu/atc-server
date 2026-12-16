@@ -118,6 +118,30 @@ function checkHeaderActions(lines, openRe, closeRe, container, add) {
 	}
 }
 
+// field-row: a button bottom-aligned beside a field that has help/error text lines up with that text,
+// not with the input. The field's `action` snippet puts the button in the input's own row.
+function checkFieldRows(lines, add) {
+	lines.forEach((line, i) => {
+		const open = /^(\s*)<div\b[^>]*\bitems-(?:end|center|baseline)\b/.exec(line);
+		if (!open) return;
+		let end = i + 1;
+		while (end < lines.length && lines[end] !== `${open[1]}</div>`) end++;
+		const text = lines.slice(i, end).join('\n');
+		const field = [...text.matchAll(/<\w*(?:Field|Input)\b/g)].some((m) =>
+			/\b(?:help|error)=/.test(tagAt(text, m.index))
+		);
+		if (
+			field &&
+			/<\w*Button\b/.test(text.replace(/\{#snippet action\(\)\}[\s\S]*?\{\/snippet\}/g, ''))
+		)
+			add(
+				i,
+				'field-row',
+				"button beside a field with help/error; pass it as the field's `action` snippet"
+			);
+	});
+}
+
 // lonely-form: a <form> whose only control is one Checkbox/Switch/Select, plus a submit Button.
 // Single-boolean settings must be Toggles that apply on change, not a form.
 function checkLonelyForms(lines, add) {
@@ -369,6 +393,7 @@ export function checkSource(path, text) {
 		}
 	});
 
+	checkFieldRows(lines, add);
 	checkPrimaryBlocks(lines, /<form(?=[\s>])/, /<\/form\s*>/, 'form', add);
 	checkPrimaryBlocks(lines, /<PageHeader(?=[\s>/])/, /<\/PageHeader\s*>/, 'PageHeader', add);
 	checkLonelyForms(lines, add);

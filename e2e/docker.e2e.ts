@@ -173,11 +173,14 @@ ownTest('pulls an image as a job and deletes an unused one', async ({ own }, t) 
 	).toBeDisabled();
 
 	await page.getByRole('button', { name: 'İmaj çek…' }).click();
-	const dialog = page.getByRole('dialog');
+	const pull = page.getByRole('dialog', { name: 'İmaj çek' });
+	await pull.getByRole('button', { name: 'İmajı çek' }).click();
+	await expect(pull.getByText('Geçerli bir imaj adı girin.')).toBeVisible();
+	// the same read-only field as in the container form: a click opens the picker
+	await pull.getByLabel('İmaj adı').click();
+	const dialog = page.getByRole('dialog', { name: 'İmaj seç' });
 	await dialog.getByLabel('İmaj adı').fill('not a valid;image');
-	await dialog.getByRole('button', { name: 'İmajı çek' }).click();
-	await expect(dialog.getByText('Geçerli bir imaj adı girin.')).toBeVisible();
-	await expect(dialog.getByLabel('İmaj adı')).toHaveValue('not a valid;image');
+	await expect(dialog.getByRole('button', { name: 'Seç', exact: true })).toBeDisabled();
 	// typing alone does not query Docker Hub; Enter (or "İmaj bul") does, and a hit fills the field
 	await dialog.getByLabel('İmaj adı').fill('redis');
 	await expect(dialog.getByTestId('image-search')).toHaveCount(0);
@@ -191,19 +194,22 @@ ownTest('pulls an image as a job and deletes an unused one', async ({ own }, t) 
 	const version = dialog.getByRole('combobox', { name: 'Sürüm' });
 	await expect(version).toContainText('latest');
 	await expect(dialog.getByText('3 sürüm, en yeni önce.')).toBeVisible();
-	await expect(dialog.locator('input[name="image"]')).toHaveValue('redis:latest');
+	await expect(dialog.locator('input[name="pickedImage"]')).toHaveValue('redis:latest');
 	await version.click();
 	await page.getByRole('option', { name: '7.4' }).click();
-	await expect(dialog.locator('input[name="image"]')).toHaveValue('redis:7.4');
+	await expect(dialog.locator('input[name="pickedImage"]')).toHaveValue('redis:7.4');
 	// editing the name again drops the version
 	await dialog.getByLabel('İmaj adı').fill('nginx');
 	await expect(dialog.getByTestId('image-tags')).toHaveCount(0);
-	await expect(dialog.locator('input[name="image"]')).toHaveValue('nginx');
+	await expect(dialog.locator('input[name="pickedImage"]')).toHaveValue('nginx');
 	await dialog.getByRole('button', { name: 'İmaj bul' }).click();
 	await expect(dialog.getByTestId('image-hit')).toHaveCount(2);
 	await expect(dialog.getByTestId('image-hit').last()).toContainText('nginx/unit');
 	await dialog.getByLabel('İmaj adı').fill('alpine:3.22');
-	await dialog.getByRole('button', { name: 'İmajı çek' }).click();
+	await dialog.getByRole('button', { name: 'Seç', exact: true }).click();
+	await expect(dialog).toHaveCount(0);
+	await expect(pull.getByLabel('İmaj adı')).toHaveValue('alpine:3.22');
+	await pull.getByRole('button', { name: 'İmajı çek' }).click();
 	const job = page.getByTestId('job-dialog');
 	await expect(job).toContainText('Pulling alpine:3.22');
 	await expect(job).toContainText('Tamamlandı');
@@ -324,6 +330,12 @@ ownTest('creates a container from an image with ports, env and a volume', async 
 	const volumes = page.getByRole('dialog', { name: 'Birim seç' });
 	await expect(volumes.getByTestId('volume-option').first()).toBeVisible();
 	await expect(volumes.getByRole('button', { name: 'Ekle', exact: true })).toBeDisabled();
+	// the button sits in the input's row, not beside the help text under it
+	const field = (await volumes.getByLabel('Yeni birim adı').boundingBox())!;
+	const button = (await volumes
+		.getByRole('button', { name: 'Oluştur', exact: true })
+		.boundingBox())!;
+	expect(Math.abs(field.y + field.height / 2 - (button.y + button.height / 2))).toBeLessThan(2);
 	await volumes.getByLabel('Yeni birim adı').fill('portainer_data');
 	await volumes.getByRole('button', { name: 'Oluştur', exact: true }).click();
 	await expect(
@@ -351,6 +363,57 @@ ownTest('creates a container from an image with ports, env and a volume', async 
 	await expect(page.getByRole('menuitem', { name: 'Veritabanlarında yönet' })).toHaveCount(0);
 	await page.keyboard.press('Escape');
 });
+
+ownTest(
+	'a picked image suggests name, ports and volumes; taken ports are refused',
+	async ({ own }, t) => {
+		ownTest.skip(isPhone(t), 'shared fake engine state');
+		const { page } = own;
+		await page.goto('/docker');
+		await page.getByRole('button', { name: 'Kapsayıcı oluştur…' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Kapsayıcı oluştur' });
+		const picker = page.getByRole('dialog', { name: 'İmaj seç' });
+		const pick = async (ref: string) => {
+			await dialog.getByLabel('İmaj adı').click();
+			await picker.getByLabel('İmaj adı').fill(ref);
+			await picker.getByRole('button', { name: 'Seç', exact: true }).click();
+			await expect(picker).toHaveCount(0);
+		};
+
+		// the read-only field itself opens the picker, by mouse and by keyboard
+		await dialog.getByLabel('İmaj adı').press('Enter');
+		await expect(picker).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(picker).toHaveCount(0);
+
+		await pick('acme/amd64-only:1');
+		await expect(dialog.getByTestId('image-info')).toContainText('işlemcisi için sürümü yok');
+		await pick('acme/unknown:1');
+		await expect(dialog.getByTestId('image-info')).toContainText("registry'de bulunamadı");
+
+		// a shell image ends at once: say so until a command is given
+		await pick('alpine:3.22');
+		await expect(dialog.getByTestId('image-info')).toContainText('kapsayıcı hemen kapanır');
+		await dialog.getByLabel('Komut').fill('sleep infinity');
+		await expect(dialog.getByTestId('image-info')).not.toContainText('kapsayıcı hemen kapanır');
+
+		await pick('postgres:18');
+		await expect(dialog.getByLabel('Kapsayıcı adı')).toHaveValue('postgres');
+		// variables are the user's to write: nothing is filled in
+		await expect(dialog.getByLabel('Ortam değişkenleri')).toHaveValue('');
+		await expect(dialog.getByLabel('Portlar')).toHaveValue(/^\d+:5432$/);
+		await expect(dialog.getByLabel('Birimler')).toHaveValue('postgres-data:/var/lib/postgresql');
+		await dialog.getByLabel('Portlar').fill('9443:5432\n9443:5433');
+		await dialog.getByRole('button', { name: 'Oluştur', exact: true }).click();
+		await expect(dialog.getByText('iki kez yazılmış: 9443')).toBeVisible();
+
+		// another image takes the untouched suggestions with it and keeps the edited port
+		await pick('redis:8');
+		await expect(dialog.getByLabel('Kapsayıcı adı')).toHaveValue('redis');
+		await expect(dialog.getByLabel('Birimler')).toHaveValue('redis-data:/data');
+		await expect(dialog.getByLabel('Portlar')).toHaveValue('9443:5432\n9443:5433');
+	}
+);
 
 ownTest('edits a container from its page and recreates it as a job', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake engine state');

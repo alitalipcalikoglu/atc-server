@@ -19,8 +19,11 @@
 		readonly,
 		autofocus,
 		onkeydown,
+		onopen,
 		action
 	}: {
+		/** A read-only field filled by a picker: a click, Enter or Space opens it. */
+		onopen?: () => void;
 		onkeydown?: (event: KeyboardEvent) => void;
 		/** One icon button beside the field (a picker that fills it). */
 		action?: Snippet;
@@ -56,8 +59,15 @@
 			{maxlength}
 			{readonly}
 			{autofocus}
-			{onkeydown}
-			class={['tap min-w-0 flex-1', readonly && 'bg-muted/50']}
+			aria-haspopup={onopen ? 'dialog' : undefined}
+			onclick={onopen}
+			onkeydown={(e: KeyboardEvent) => {
+				onkeydown?.(e);
+				if (!onopen || (e.key !== 'Enter' && e.key !== ' ')) return;
+				e.preventDefault();
+				onopen();
+			}}
+			class={['tap min-w-0 flex-1', readonly && 'bg-muted/50', onopen && 'cursor-pointer']}
 		/>
 		{#if action}{@render action()}{/if}
 	</div>

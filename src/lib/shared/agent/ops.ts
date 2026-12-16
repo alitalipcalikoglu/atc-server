@@ -731,6 +731,10 @@ export const ops = {
 			exitCode: nonNeg.nullable(),
 			restartPolicy: z.string(),
 			env: z.array(z.string()),
+			/** Environment defaults of the image the container was created from. */
+			imageEnv: z.array(z.string()),
+			/** Command set on the container itself; empty when it runs the image's default. */
+			cmd: z.array(z.string()),
 			labels: z.record(z.string(), z.string()),
 			ports: z.array(dockerPort),
 			mounts: z.array(z.object({ type: z.string(), source: z.string(), destination: z.string() })),
@@ -756,7 +760,7 @@ export const ops = {
 				name: dockerName,
 				image: z.string().min(1).max(200),
 				env: z.record(z.string().max(128), z.string().max(8192)).default({}),
-				cmd: z.array(z.string().max(500)).max(50).optional(),
+				cmd: z.array(z.string().max(8192)).max(50).optional(),
 				labels: z.record(z.string().max(128), z.string().max(512)).default({}),
 				ports: z
 					.array(
@@ -874,6 +878,17 @@ export const ops = {
 			.strict(),
 		result: z.object({
 			tags: z.array(z.object({ name: z.string(), updatedAt: z.string().nullable() }))
+		})
+	},
+	'docker.image.config': {
+		// Config of an image read from its registry without pulling it; a local copy is the fallback.
+		params: z.object({ image: z.string().min(1).max(200) }).strict(),
+		result: z.object({
+			supported: z.boolean(),
+			architectures: z.array(z.string()),
+			shellOnly: z.boolean(),
+			ports: z.array(z.object({ port: nonNeg, proto: z.enum(['tcp', 'udp']) })),
+			volumes: z.array(z.string())
 		})
 	},
 	'docker.image.search': {

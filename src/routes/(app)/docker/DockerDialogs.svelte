@@ -24,9 +24,15 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
-	import ImagePicker from '#lib/components/app/ImagePicker.svelte';
-	import ImagePickerDialog from '#lib/components/app/ImagePickerDialog.svelte';
+	import ImageField from '#lib/components/app/ImageField.svelte';
 	import VolumePickerDialog from '#lib/components/app/VolumePickerDialog.svelte';
+	import ImageInfoPanel from '#lib/components/app/ImageInfoPanel.svelte';
+	import {
+		fetchImageInfo,
+		suggested,
+		type ImageInfoResult,
+		type ImageSuggestion
+	} from '#lib/docker-image.js';
 	import CodeEditor from '#lib/components/app/CodeEditor.svelte';
 
 	let {
@@ -75,7 +81,6 @@
 	const act = (name: string): string => actionUrl(page.url.search, name);
 
 	let image = $state('');
-	let imagePickerOpen = $state(false);
 	let volumePickerOpen = $state(false);
 	const appendVolume = (line: string) => {
 		const cur = newVolumes.trimEnd();
@@ -86,6 +91,30 @@
 	let newPorts = $state('');
 	let newEnv = $state('');
 	let newVolumes = $state('');
+	let newCommand = $state('');
+	let info = $state<ImageInfoResult | null>(null);
+	let infoLoading = $state(false);
+	const noSuggestion: ImageSuggestion = { name: '', ports: '', volumes: '' };
+	let lastSuggestion = noSuggestion;
+	const creating = $derived(active?.kind === 'create');
+	/** Takes the picked image and, for a new container, suggests its name, ports and volumes. An edited
+	 * container keeps its own settings. */
+	async function pickImage(ref: string): Promise<void> {
+		newImage = ref;
+		info = null;
+		infoLoading = true;
+		const result = await fetchImageInfo(ref);
+		// another image was picked, or the dialog was closed, in the meantime
+		if (newImage !== ref || !infoLoading) return;
+		infoLoading = false;
+		info = result;
+		if (!creating) return;
+		const next = result.ok ? result.info.suggestion : noSuggestion;
+		newName = suggested(newName, lastSuggestion.name, next.name);
+		newPorts = suggested(newPorts, lastSuggestion.ports, next.ports);
+		newVolumes = suggested(newVolumes, lastSuggestion.volumes, next.volumes);
+		lastSuggestion = next;
+	}
 	let newRestart = $state<RestartPolicy>('unless-stopped');
 	let newNetwork = $state('atc');
 	let newStackName = $state('');
@@ -141,6 +170,9 @@
 	);
 
 	$effect(() => {
+		info = null;
+		infoLoading = false;
+		lastSuggestion = noSuggestion;
 		if (active?.kind === 'pull') {
 			image = '';
 		}
@@ -150,6 +182,7 @@
 			newPorts = '';
 			newEnv = '';
 			newVolumes = '';
+			newCommand = '';
 			newRestart = 'unless-stopped';
 			newNetwork = networks.includes('atc') ? 'atc' : (networks[0] ?? 'atc');
 		}
@@ -158,6 +191,7 @@
 			newPorts = active.form.ports;
 			newEnv = active.form.env;
 			newVolumes = active.form.volumes;
+			newCommand = active.form.command;
 			newRestart = active.form.restartPolicy;
 			newNetwork = active.form.network;
 		}
@@ -183,25 +217,16 @@
 </script>
 
 {#snippet containerFields(errors: Record<string, string>)}
-	<TextField
+	<ImageField
 		id="docker-create-image"
-		name="image"
-		label={m.docker_field_image()}
 		help={m.docker_field_image_pick_help()}
 		error={errors.image}
-		bind:value={newImage}
-		readonly
-		required
-	>
-		{#snippet action()}
-			<HeaderIconButton
-				label={m.docker_image_pick()}
-				icon={SearchIcon}
-				onclick={() => (imagePickerOpen = true)}
-				testid="docker-image-pick"
-			/>
-		{/snippet}
-	</TextField>
+		value={newImage}
+		onpick={(ref: string) => void pickImage(ref)}
+	/>
+	{#if infoLoading || info}
+		<ImageInfoPanel loading={infoLoading} result={info} commandSet={newCommand.trim() !== ''} />
+	{/if}
 	<TextareaField
 		id="docker-create-ports"
 		name="ports"
@@ -238,6 +263,15 @@
 			/>
 		{/snippet}
 	</TextareaField>
+	<TextareaField
+		id="docker-create-command"
+		name="command"
+		label={m.docker_field_command()}
+		help={m.docker_field_command_help()}
+		error={errors.command}
+		mono
+		bind:value={newCommand}
+	/>
 	<SelectField
 		id="docker-create-restart"
 		name="restartPolicy"
@@ -520,14 +554,12 @@
 			onjob(String(data.jobId), m.docker_job_pull({ image: String(data.image) }))}
 	>
 		{#snippet children(errors: Record<string, string>)}
-			<ImagePicker
+			<ImageField
 				id="docker-pull-image"
-				name="image"
-				label={m.docker_field_image()}
-				help={m.docker_field_image_help()}
+				help={m.docker_field_image_pull_help()}
 				error={errors.image}
-				bind:value={image}
-				required
+				value={image}
+				onpick={(ref: string) => (image = ref)}
 			/>
 		{/snippet}
 	</FormDialog>
@@ -638,6 +670,5 @@
 {/if}
 
 {#if active?.kind === 'create' || active?.kind === 'edit'}
-	<ImagePickerDialog bind:open={imagePickerOpen} onpick={(ref: string) => (newImage = ref)} />
 	<VolumePickerDialog bind:open={volumePickerOpen} onpick={appendVolume} />
 {/if}

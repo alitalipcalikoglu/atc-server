@@ -1,3 +1,4 @@
+import { splitArgs } from './server/argv.js';
 import { describe, expect, it } from 'vitest';
 import {
 	envNames,
@@ -91,7 +92,9 @@ describe('containerForm', () => {
 				{ host: 53, container: 53, proto: 'udp' },
 				{ host: null, container: 443, proto: 'tcp' }
 			],
-			env: ['TZ=UTC', 'DB_PASSWORD=x'],
+			env: ['PATH=/usr/bin', 'TZ=UTC', 'DB_PASSWORD=x'],
+			imageEnv: ['PATH=/usr/bin'],
+			cmd: ['sh', '-c', 'echo "a b"\nsleep 5'],
 			mounts: [
 				{ type: 'volume', source: 'data', destination: '/data' },
 				{ type: 'bind', source: '/srv', destination: '/srv' }
@@ -102,6 +105,7 @@ describe('containerForm', () => {
 		expect(f.ports).toBe('8080:80\n53:53/udp');
 		expect(f.env).toBe('TZ=UTC\nDB_PASSWORD=x');
 		expect(f.volumes).toBe('data:/data');
+		expect(splitArgs(f.command)).toEqual(['sh', '-c', 'echo "a b"\nsleep 5']);
 		expect(f.restartPolicy).toBe('unless-stopped');
 		expect(f.network).toBe('atc');
 	});

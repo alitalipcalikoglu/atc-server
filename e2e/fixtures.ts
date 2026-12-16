@@ -44,7 +44,8 @@ export { expect };
 /** On phones the navigation lives in an off-canvas sheet; open it when the trigger is visible. */
 export async function openNav(page: Page): Promise<Locator> {
 	const trigger = page.locator('[data-sidebar="trigger"]');
-	if (await trigger.isVisible()) {
+	// by width, not visibility: before the stylesheet applies the desktop trigger is visible too
+	if ((page.viewportSize()?.width ?? 1280) < 768) {
 		await trigger.click();
 		const sheet = page.locator('[data-slot="sidebar"][data-mobile="true"]');
 		await expect(sheet).toBeVisible();

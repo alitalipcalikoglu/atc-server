@@ -1,6 +1,8 @@
 // Docker as the panel sees it: status, containers, logs, images/volumes and the install job, all
 // through the agent. Under ATC_E2E_FAKE_STATS=1 an in-memory fake stands in for the engine.
 import { agent } from '#lib/server/agent/client.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
+import { imageRepo } from '#lib/docker-image.js';
 import { Cached } from '#lib/server/cache.js';
 import { streamOp } from '#lib/server/agent/stream.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
@@ -304,6 +306,8 @@ export async function inspectContainer(id: string): Promise<ContainerDetail> {
 			exitCode: c.state === 'running' ? null : 0,
 			restartPolicy: 'unless-stopped',
 			env: ['POSTGRES_PASSWORD=***', 'PGDATA=/var/lib/postgresql/18/docker'],
+			imageEnv: ['PGDATA=/var/lib/postgresql/18/docker'],
+			cmd: [],
 			labels: c.labels,
 			ports: c.ports,
 			mounts: [{ type: 'volume', source: 'atc-pg-data', destination: '/var/lib/postgresql' }],
@@ -483,6 +487,43 @@ const tagsCache = new Cached('docker.tags', ['docker'], 10 * 60_000, async (name
 });
 export const listImageTags = (name: string): Promise<ImageTag[]> => tagsCache.get(name);
 
+export type ImageConfig = OpResult<'docker.image.config'>;
+const FAKE_CONFIGS: Record<string, Partial<ImageConfig>> = {
+	redis: {
+		ports: [{ port: 6379, proto: 'tcp' }],
+		volumes: ['/data']
+	},
+	postgres: {
+		ports: [{ port: 5432, proto: 'tcp' }],
+		volumes: ['/var/lib/postgresql']
+	},
+	alpine: { shellOnly: true },
+	'acme/amd64-only': { supported: false, architectures: ['amd64'] }
+};
+/** Registry config of an image, cached: anonymous registry reads are rate-limited. */
+const configCache = new Cached(
+	'docker.image-config',
+	['docker'],
+	30 * 60_000,
+	async (image: string) => {
+		if (fake()) {
+			const config = FAKE_CONFIGS[imageRepo(image)];
+			if (!config) throw new AgentError('not_found', 'image not found');
+			return {
+				supported: true,
+				architectures: ['arm64'],
+				shellOnly: false,
+				env: [],
+				ports: [],
+				volumes: [],
+				...config
+			};
+		}
+		return agent.call('docker.image.config', { image }, { timeoutMs: 45_000 });
+	}
+);
+export const imageConfig = (image: string): Promise<ImageConfig> => configCache.get(image);
+
 export async function searchImages(term: string): Promise<ImageHit[]> {
 	if (fake()) {
 		const all: ImageHit[] = [
@@ -563,6 +604,8 @@ export async function prune(
 
 export const DOCKER_CREATE_JOB = 'docker.create';
 export type ContainerCreateInput = {
+	/** Overrides the image's default command. */
+	cmd?: string[];
 	name: string;
 	image: string;
 	env: Record<string, string>;
@@ -616,6 +659,7 @@ export function createContainer(input: ContainerCreateInput): Job {
 					name: input.name,
 					image: input.image,
 					env: input.env,
+					...(input.cmd?.length ? { cmd: input.cmd } : {}),
 					labels: { 'atc.kind': 'container' },
 					ports: input.ports,
 					volumes: input.volumes,
@@ -686,6 +730,7 @@ export function recreateContainer(
 					name: current.name,
 					image: input.image,
 					env: input.env,
+					...(input.cmd?.length ? { cmd: input.cmd } : {}),
 					labels: { 'atc.kind': 'container' },
 					ports: input.ports,
 					volumes: input.volumes,

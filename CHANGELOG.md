@@ -5,6 +5,12 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Eklenenler
+- Docker › Kapsayıcı oluştur: seçilen imajın ayarları indirilmeden registry'den okunur (Docker Hub, GHCR, Quay, MCR, GCR, ECR Public, GitLab). Kapsayıcı adı, boş sunucu portları ve birimler önerilir. Sunucunun işlemcisine uygun sürümü olmayan ya da bulunamayan imaj için uyarı çıkar.
+- Docker: dolu ya da yinelenen sunucu portu gönderilmeden reddedilir.
+- Docker: İmaj çek ve kapsayıcı formlarında aynı salt okunur imaj alanı; tıklamak, Enter ya da büyüteç imaj seçiciyi açar.
+- Docker: kapsayıcı formunda Komut alanı. Yalnızca kabuk açan imajlarda (alpine, ubuntu) komut gerektiği söylenir; düzenleme kapsayıcının komutunu korur.
+- Docker › Kapsayıcı: sürekli yeniden başlayan kapsayıcının nedeni ve çözümü ayrıntı sayfasında yazar.
+- Lint: yardım metni olan bir alanın yanına elle hizalanan düğme `field-row` kuralıyla reddedilir.
 - Dosyalar: klasör kartının başlığında “Bu dizinde terminal aç” düğmesi; terminal sayfası `?cwd=` ile o dizinde yeni bir kabuk açar (uygulama Dosyalar sekmesi dahil).
 - Uygulama › Dağıt: “package.json betikleri” kartı. Geçerli sürümün betikleri listelenir, her biri onaydan sonra uygulama hesabıyla sürüm dizininde `npm run <betik>` olarak canlı günlükle çalışır (`apps.script` denetim kaydı).
 - Uygulama › Ortam değişkenleri: çalışma modu seçimi (NODE_ENV). production, development ya da özel bir değer; kurulum, derleme ve çalışan süreç bu değerle başlar. Yeni `node_env` sütunu (göç 0010), varsayılan production.
@@ -16,6 +22,11 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Çok satırlı alanlar artık `rows` ile boyutlanır (içeriğe göre büyüme kaldırıldı) ve varsayılan iki satırdır: portlar, ortam değişkenleri, birimler, alan adları, paylaşılan yollar, bildirim test metni iki satırla açılır; compose ve ortam düzenleyicileri kendi yüksekliklerini korur.
 - Yedekler › Genel bakış: Başlatan sütunundaki etiketlerde tire simgesi yok (etiket, durum değil).
 - Uygulama › Genel bakış: "Siteler sayfası" düğmesi Bağlı siteler kartının başlık satırına, Yenile ile aynı biçimde ikon düğmesi olarak taşındı.
+
+### Düzeltilenler
+
+- Docker › Düzenle: birimler disk yolu yerine adlarıyla gelir (birimli kapsayıcı düzenlenemiyordu); imajın varsayılan değişkenleri forma dolmaz, böylece sürüm yükseltmede eski `PATH`/`PG_VERSION` değerleri taşınmaz.
+- Docker: `latest` etiketi çok etiketli imajlarda da (nginx) sürüm listesinde yer alır.
 
 ## [1.2.1] - 2026-12-16
 

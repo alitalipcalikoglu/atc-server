@@ -35,6 +35,8 @@ import {
 	RESTART_POLICIES,
 	textareaLines
 } from '#lib/docker.js';
+import { appPorts, containerPorts, portListening } from '#lib/server/host-ports.js';
+import { splitArgs } from '#lib/server/argv.js';
 import { dockerName } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -178,6 +180,7 @@ const containerFields = {
 	ports: z.string().max(4000).default(''),
 	env: z.string().max(64_000).default(''),
 	volumes: z.string().max(4000).default(''),
+	command: z.string().max(16_000).default(''),
 	restartPolicy: z.enum(RESTART_POLICIES).default('unless-stopped'),
 	network: z.string().trim().default('atc')
 };
@@ -185,9 +188,32 @@ const createForm = z.object({ name: z.string().trim(), ...containerFields }).str
 const editForm = z.object({ id: containerRef, ...containerFields }).strict();
 type ContainerFields = z.infer<typeof createForm>;
 
+type PortLine = NonNullable<ReturnType<typeof parsePortLine>>;
+
+/** Host ports of the form that are listed twice or already taken on this server. */
+async function busyPorts(wanted: PortLine[], current?: { id: string }): Promise<number[]> {
+	const containers = await listContainers(true).catch(() => []);
+	const own = containers.filter((c) => c.id === current?.id);
+	const others = containers.filter((c) => c.id !== current?.id);
+	const reserved = new Set(appPorts());
+	const seen = new Set<string>();
+	const checks = wanted.map(async ({ host, proto }) => {
+		const key = `${host}/${proto}`;
+		if (seen.has(key)) return host;
+		seen.add(key);
+		if (containerPorts(own, proto).includes(host)) return null;
+		if (containerPorts(others, proto).includes(host)) return host;
+		if (proto === 'udp') return null;
+		return reserved.has(host) || (await portListening(host)) ? host : null;
+	});
+	return [...new Set((await Promise.all(checks)).filter((p) => p !== null))];
+}
+
 /** The textarea lines of the create/edit dialog parsed into the engine input, or field errors. */
 async function parseContainerFields(
-	f: Omit<ContainerFields, 'name'>
+	f: Omit<ContainerFields, 'name'>,
+	/** The container being edited: its own ports are free for it. */
+	current?: { id: string }
 ): Promise<
 	{ input: Omit<ContainerCreateInput, 'name'> } | { fieldErrors: Record<string, string> }
 > {
@@ -195,10 +221,17 @@ async function parseContainerFields(
 	if (!IMAGE_REF.test(f.image)) fieldErrors.image = m.docker_error_image();
 	const ports = textareaLines(f.ports).map(parsePortLine);
 	if (ports.some((p) => p === null)) fieldErrors.ports = m.docker_error_ports();
+	else {
+		const busy = await busyPorts(ports as PortLine[], current);
+		if (busy.length > 0) fieldErrors.ports = m.docker_error_ports_busy({ list: busy.join(', ') });
+	}
 	const env = textareaLines(f.env).map(parseEnvLine);
 	if (env.some((e) => e === null)) fieldErrors.env = m.docker_error_env();
 	const volumes = textareaLines(f.volumes).map(parseVolumeLine);
 	if (volumes.some((v) => v === null)) fieldErrors.volumes = m.docker_error_volumes();
+	const cmd = splitArgs(f.command);
+	if (cmd.length > 50 || cmd.some((a) => a.length > 8192))
+		fieldErrors.command = m.docker_error_command();
 	const networks = await listNetworks().catch(() => []);
 	if (!dockerName.safeParse(f.network).success || !networks.some((n) => n.name === f.network))
 		fieldErrors.network = m.docker_error_network();
@@ -206,6 +239,7 @@ async function parseContainerFields(
 	return {
 		input: {
 			image: f.image,
+			cmd,
 			env: Object.fromEntries(env as [string, string][]),
 			ports: ports as NonNullable<ReturnType<typeof parsePortLine>>[],
 			volumes: volumes as NonNullable<ReturnType<typeof parseVolumeLine>>[],
@@ -253,7 +287,7 @@ export async function editContainerAction(event: RequestEvent): Promise<Outcome>
 	if (row.managed && row.labels['atc.kind'] !== 'container')
 		return invalid('edit', m.docker_error_managed({ name: row.name }));
 	if (row.composeProject) return invalid('edit', m.docker_error_in_stack({ name: row.name }));
-	const fields = await parseContainerFields(f);
+	const fields = await parseContainerFields(f, row);
 	if ('fieldErrors' in fields) return invalid('edit', m.docker_error_invalid(), fields.fieldErrors);
 	const input = { name: row.name, ...fields.input };
 	return startAudited(

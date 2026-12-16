@@ -230,7 +230,11 @@ ownTest('changes the ssh port after a confirm that names the effects', async ({ 
 	await expect(page.getByText('SSH ayarları kaydedildi')).toBeVisible();
 	await expect(page.getByLabel('SSH portu')).toHaveValue('2222');
 
-	await page.getByLabel('SSH portu').fill('22');
+	// the save reloads the form values; a value typed before that lands is replaced, so type until it stays
+	await expect(async () => {
+		await page.getByLabel('SSH portu').fill('22');
+		await expect(save).toBeEnabled({ timeout: 500 });
+	}).toPass();
 	await save.click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Kaydet ve yeniden yükle' }).click();
 	await expect(page.getByText('SSH ayarları kaydedildi').last()).toBeVisible();

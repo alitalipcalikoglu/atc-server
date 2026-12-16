@@ -438,6 +438,21 @@ describe('checkSource() unit cases', () => {
 		assert.deepEqual(checkSource('src/a.svelte', form('<Checkbox />')), []);
 	});
 
+	test('field-row: a button beside a field with help text must use the action snippet', () => {
+		const row = (field) =>
+			[
+				'<div class="flex items-end gap-2">',
+				'	<div class="flex-1">',
+				`		${field}`,
+				'	</div>',
+				'	<LoadingButton type="button">{m.b()}</LoadingButton>',
+				'</div>'
+			].join('\n');
+		const rules = (text) => checkSource('src/a.svelte', text).map((f) => f.rule);
+		assert.deepEqual(rules(row('<TextField label={m.a()} help={m.h()} />')), ['field-row']);
+		assert.deepEqual(rules(row('<SelectField label={m.a()} />')), []);
+	});
+
 	test('literal text inside a script block is not ui-literal', () => {
 		const lines = ['<script>', "  const s = '<p>Kaydet</p>';", '</script>'];
 		assert.deepEqual(checkSource('src/a.svelte', lines.join('\n')), []);
