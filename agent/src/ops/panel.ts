@@ -207,7 +207,7 @@ defineOp('panel.release.remove', async ({ path }) => {
 	const root = `${APP_DIR}/releases/`;
 	const name = path.startsWith(root) ? path.slice(root.length) : '';
 	if (!name || name.includes('/') || name.startsWith('.'))
-		throw new AgentError('invalid', 'not a release path');
+		throw new AgentError('bad_request', 'not a release path');
 	const current = await realpath(`${APP_DIR}/current`).catch(() => null);
 	if (current && (await realpath(path).catch(() => null)) === current)
 		throw new AgentError('conflict', 'the active release cannot be removed');
