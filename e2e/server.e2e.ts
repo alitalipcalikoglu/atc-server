@@ -247,3 +247,60 @@ test('the settings tab does not flash the agent warning while its data loads', a
 	await expect(page.getByRole('tabpanel')).toBeVisible();
 	await page.unroute('**/server/__data.json*');
 });
+
+test('settings tab proves the security patching run by run', async ({ page }) => {
+	await page.goto('/server?tab=settings');
+	const card = page.getByTestId('patch-runs');
+	await expect(card).toContainText('1 yama bekliyor');
+	await expect(card.getByTestId('patches-pending')).toContainText('openssl');
+	const runs = card.getByTestId('patch-run');
+	await expect(runs).toHaveCount(4);
+	await expect(runs.nth(0)).toContainText('Yeni yama yoktu');
+	await expect(runs.nth(0).getByRole('button')).toHaveCount(0);
+	await expect(runs.nth(1)).toContainText('Yalnızca indirme');
+	await expect(runs.nth(2)).toContainText('1 paket kuruldu');
+	await expect(runs.nth(2)).toContainText('1 paket kurulmadı');
+	await expect(runs.nth(3)).toContainText('Kurulum başarısız');
+
+	await runs.nth(2).getByRole('button').click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByTestId('patch-packages')).toContainText('1.9.9-1ubuntu2.8');
+	await expect(dialog.getByTestId('patch-kept')).toContainText('grub-common');
+	await expect(dialog.getByTestId('patch-kept')).toContainText('ayar dosyası');
+	await page.keyboard.press('Escape');
+	await runs.nth(3).getByRole('button').click();
+	await expect(dialog).toContainText('installArchives() failed');
+	await expect(dialog.getByTestId('patch-kept')).toContainText('openssl');
+});
+
+test('identity card shows the system, finds the public address and keeps a note', async ({
+	page
+}, t) => {
+	test.skip(t.project.name === 'phone', 'shared panel settings');
+	await page.goto('/server?tab=settings');
+	const card = page.getByTestId('identity');
+	await expect(card.getByTestId('server-os')).toHaveText('Ubuntu 22.04.5 LTS');
+	await expect(card).toContainText('Ubuntu Pro aboneliğiyle');
+	await expect(card.getByTestId('server-machine')).toHaveText('Sanal sunucu (kvm)');
+	await expect(card).toContainText('QEMU · Standard PC');
+
+	// nothing leaves the server before the click
+	await expect(card.getByTestId('public-ip')).toHaveCount(0);
+	await card.getByRole('button', { name: "Dış IP'yi öğren" }).click();
+	await expect(card.getByTestId('public-ip')).toHaveText('8.8.4.4');
+	await expect(card.getByRole('button', { name: 'Yeniden sor' })).toBeVisible();
+
+	await card.getByRole('button', { name: 'Not ekle…' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Not', { exact: true }).fill('a'.repeat(501));
+	await dialog.getByRole('button', { name: 'Notu kaydet' }).click();
+	await expect(dialog.getByText('Not en fazla 500 karakter olabilir')).toBeVisible();
+	await dialog.getByLabel('Not', { exact: true }).fill('Deneme sunucusu');
+	await dialog.getByRole('button', { name: 'Notu kaydet' }).click();
+	await expect(card).toContainText('Deneme sunucusu');
+	await card.getByRole('button', { name: 'Düzenle…' }).click();
+	await dialog.getByLabel('Not', { exact: true }).fill('');
+	await dialog.getByRole('button', { name: 'Notu kaydet' }).click();
+	await expect(card.getByRole('button', { name: 'Not ekle…' })).toBeVisible();
+	expect(auditActions()).toEqual(expect.arrayContaining(['server.note', 'server.publicIp']));
+});

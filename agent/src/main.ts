@@ -2,6 +2,7 @@ import { startServer } from './server.ts';
 import { log } from './log.ts';
 import { AGENT_VERSION } from './version.ts';
 import './ops/system.ts';
+import './ops/patches.ts';
 import './ops/stats.ts';
 import './ops/services.ts';
 import './ops/terminal.ts';

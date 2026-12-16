@@ -114,3 +114,5 @@
 - 2026-12-16 — Kullanıcı kararı: tekrar eden kod komponent olur. Bütün tablolar `RecordTable`, bütün satır menüleri `RowMenu`; elle yazılanı lint reddeder. Diğer tekrarların planı faz 20.
 - 2026-12-16 — Kullanıcı kararı: Görünüm ve Oturumlar sekmeleri yok (kartları Genel ve Güvenlik sekmelerinde); panel uyarısı ana sayfanın en üstünde; Bağımlılıklar `install.sh` paketlerinin hepsini gösterir (test iki listeyi karşılaştırır).
 - 2026-12-16 — Kullanıcı kararı: uzak disk protokolleri SMB, NFS, SSHFS, S3 ve WebDAV; iSCSI yok (faz 19). Sıradaki fazlar 17 → 18 → 19 → 20 → 21.
+- 2026-12-16 — v1.3.2 yayınlandı (faz 16): tam E2E 331 geçti; ortak `RecordTable`/`RowMenu`, kurulum durumu denetimleri, otomatik güncelleme kartı, sitelerin Caddy'den düşmesi düzeltildi.
+- 2026-12-16 — Faz 17 tamamlandı. Yama kayıtları `system.patchRuns` (`agent/src/ops/patches.ts`): `unattended-upgrades.log` ile apt geçmişi birleştirilir. Yalnızca "Starting" satırı olan çalışma apt'ın günlük indirme adımıdır (`--download-only` sonuç yazmaz), hata değildir. Dış IP ağ kartında yoksa yalnızca kullanıcı düğmeye basınca `1.1.1.1/cdn-cgi/trace` adresine sorulur ve `public_ip` ayarında saklanır.

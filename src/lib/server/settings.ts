@@ -13,6 +13,10 @@ export const settingSchemas = {
 		dateStyle: z.enum(DATE_STYLES).default('ymd'),
 		clock: z.enum(CLOCKS).default('24')
 	}),
+	/** The owner's own words about this server (Server › Settings › Identity). */
+	server_note: z.string().trim().min(1).max(500),
+	/** The address the internet sees, as last asked by the user. */
+	public_ip: z.object({ ip: z.string().max(45), checkedAt: z.string() }),
 	/** Encrypted JSON of the restic repository spec (see `backups.ts`). */
 	backup_repo_enc: z.string().min(1),
 	backup_plan: z.object({

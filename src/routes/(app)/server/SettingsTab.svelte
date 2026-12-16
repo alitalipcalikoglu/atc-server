@@ -20,6 +20,8 @@
 	import { postAction } from '#lib/post-action.js';
 	import type { SystemSettings } from '#lib/server/system-settings.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import IdentityCard from './IdentityCard.svelte';
+	import PatchRunsCard from './PatchRunsCard.svelte';
 
 	let { settings }: { settings: SystemSettings } = $props();
 
@@ -38,8 +40,6 @@
 	const serverClock = $derived(
 		formatZonedDateTime(new Date(now + skew).toISOString(), settings.timezone)
 	);
-	let hostnameOpen = $state(false);
-	let hostname = $state('');
 	let ntpBusy = $state(false);
 	let autoBusy = $state(false);
 	let swapOpen = $state(false);
@@ -174,31 +174,7 @@
 		</Card.Content>
 	</Card.Root>
 
-	<Card.Root>
-		<Card.Header>
-			<Card.Title><h2>{m.server_settings_identity_title()}</h2></Card.Title>
-			<Card.Description>{m.server_settings_identity_desc()}</Card.Description>
-		</Card.Header>
-		<Card.Content>
-			<SettingRow label={m.server_info_hostname()} description={m.server_settings_hostname_desc()}>
-				{#snippet control()}
-					<div class="flex items-center gap-3">
-						<code class="text-sm" data-testid="server-hostname">{settings.hostname}</code>
-						<Button
-							variant="secondary"
-							class="tap"
-							onclick={() => {
-								hostname = settings.hostname;
-								hostnameOpen = true;
-							}}
-						>
-							{m.server_settings_hostname_change()}
-						</Button>
-					</div>
-				{/snippet}
-			</SettingRow>
-		</Card.Content>
-	</Card.Root>
+	<IdentityCard {settings} {act} />
 
 	<Card.Root>
 		<Card.Header>
@@ -373,6 +349,10 @@
 	</Card.Root>
 </CardGrid>
 
+{#if auto.installed}
+	<PatchRunsCard runs={settings.patchRuns} pending={settings.pendingPatches} />
+{/if}
+
 <FormDialog
 	bind:open={poweroffOpen}
 	danger
@@ -422,25 +402,3 @@
 	{/snippet}
 </FormDialog>
 <JobDialog bind:jobId={swapJobId} title={m.jobkind_system_swap()} />
-
-<FormDialog
-	bind:open={hostnameOpen}
-	title={m.server_settings_hostname_title()}
-	description={m.server_settings_hostname_dialog_desc()}
-	action={act('hostname')}
-	submitLabel={m.server_settings_hostname_submit()}
-	onsuccess={(d: Record<string, unknown>) =>
-		toast.success(m.server_settings_hostname_saved({ hostname: String(d.hostname) }))}
->
-	{#snippet children(errors: Record<string, string>)}
-		<TextField
-			id="server-hostname-input"
-			name="hostname"
-			label={m.server_info_hostname()}
-			help={m.server_settings_hostname_help()}
-			error={errors.hostname}
-			bind:value={hostname}
-			required
-		/>
-	{/snippet}
-</FormDialog>

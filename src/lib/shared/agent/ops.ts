@@ -450,7 +450,45 @@ export const ops = {
 				/** It restarts the server by itself when a patch needs it (off by default). */
 				autoReboot: z.boolean(),
 				rebootRequired: z.boolean()
+			}),
+			/** What this machine is: the distribution with its support dates, and the hardware or host. */
+			identity: z.object({
+				os: z.string(),
+				/** End of the free security updates (YYYY-MM-DD). */
+				supportEnd: z.string().nullable(),
+				/** End of the updates with an Ubuntu Pro subscription. */
+				extendedSupportEnd: z.string().nullable(),
+				/** `systemd-detect-virt`: "kvm", "vmware"…; null on a physical machine. */
+				virtualization: z.string().nullable(),
+				vendor: z.string().nullable(),
+				product: z.string().nullable()
 			})
+		})
+	},
+	/** The runs of unattended-upgrades, newest first: what each installed and what it left out. */
+	'system.patchRuns': {
+		params: z.object({}).strict(),
+		result: z.object({
+			runs: z.array(
+				z.object({
+					startedAt: z.string(),
+					/**
+					 * `download`: apt's separate daily step that only fetches the packages; it logs a start
+					 * and nothing else. `unknown`: an installation began and has no outcome (cut short).
+					 */
+					result: z.enum(['installed', 'nothing', 'download', 'failed', 'unknown']),
+					packages: z.array(
+						z.object({ name: z.string(), from: z.string().nullable(), to: z.string().nullable() })
+					),
+					kept: z.array(
+						z.object({
+							name: z.string(),
+							reason: z.enum(['hold', 'excluded', 'config', 'related', 'failed', 'other'])
+						})
+					),
+					error: z.string().nullable()
+				})
+			)
 		})
 	},
 	'system.setSwap': {

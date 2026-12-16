@@ -288,13 +288,59 @@ async function autoUpdates(): Promise<OpResult<'system.settings'>['autoUpdates']
 	};
 }
 
+/** distro-info's CSV → the support dates of one release; unknown releases have none. */
+export function parseSupportDates(
+	csv: string,
+	series: string
+): { supportEnd: string | null; extendedSupportEnd: string | null } {
+	const [head, ...rows] = csv.split('\n').map((l) => l.trim().split(','));
+	const row = series ? rows.find((r) => r[head?.indexOf('series') ?? -1] === series) : undefined;
+	const date = (column: string): string | null => {
+		const value = row?.[head?.indexOf(column) ?? -1];
+		return value && /^\d{4}-\d\d-\d\d$/.test(value) ? value : null;
+	};
+	return { supportEnd: date('eol-server') ?? date('eol'), extendedSupportEnd: date('eol-esm') };
+}
+
+/** Firmware fields that board makers leave at their template value say nothing. */
+export function dmiValue(text: string): string | null {
+	const v = text.trim();
+	return !v ||
+		/^(to be filled|default string|system (product|manufacturer)|not specified|none$)/i.test(v)
+		? null
+		: v;
+}
+
+async function identity(): Promise<OpResult<'system.settings'>['identity']> {
+	const read = (path: string) => readFile(path, 'utf8').catch(() => '');
+	const [release, csv, vendor, product, virt] = await Promise.all([
+		read('/etc/os-release'),
+		read('/usr/share/distro-info/ubuntu.csv'),
+		read('/sys/class/dmi/id/sys_vendor'),
+		read('/sys/class/dmi/id/product_name'),
+		// exits with 1 and prints "none" on a physical machine
+		exec('systemd-detect-virt', [], { timeoutMs: 10_000, okCodes: [0, 1] }).catch(() => null)
+	]);
+	const field = (key: string) =>
+		new RegExp(`^${key}="?([^"\\n]*)"?$`, 'm').exec(release)?.[1]?.trim() ?? '';
+	const kind = virt?.stdout.trim() ?? '';
+	return {
+		os: field('PRETTY_NAME') || `${field('NAME')} ${field('VERSION_ID')}`.trim() || 'Linux',
+		...parseSupportDates(csv, field('VERSION_CODENAME')),
+		virtualization: kind && kind !== 'none' ? kind : null,
+		vendor: dmiValue(vendor),
+		product: dmiValue(product)
+	};
+}
+
 defineOp('system.settings', async () => {
-	const [td, zones, ip, swaps, auto] = await Promise.all([
+	const [td, zones, ip, swaps, auto, self] = await Promise.all([
 		exec('timedatectl', ['show'], { timeoutMs: 10_000 }),
 		listTimezones().catch(() => [] as string[]),
 		exec('ip', ['-j', 'addr'], { timeoutMs: 10_000 }).catch(() => ({ stdout: '[]' })),
 		readFile('/proc/swaps', 'utf8').catch(() => ''),
-		autoUpdates()
+		autoUpdates(),
+		identity()
 	]);
 	const kv = parseTimedatectl(td.stdout);
 	return {
@@ -306,7 +352,8 @@ defineOp('system.settings', async () => {
 		timezones: zones,
 		network: parseIpAddr(ip.stdout),
 		swap: parseProcSwaps(swaps),
-		autoUpdates: auto
+		autoUpdates: auto,
+		identity: self
 	};
 });
 

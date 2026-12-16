@@ -36,6 +36,8 @@ export type FormatOptions = {
 	zoneName?: boolean;
 	/** Only the time of day. */
 	timeOnly?: boolean;
+	/** Only the date. */
+	dateOnly?: boolean;
 };
 
 /** An instant written in the preferred zone and style; an unknown zone falls back to UTC. */
@@ -63,6 +65,7 @@ export function formatInstant(iso: string, prefs: DateTimePrefs, opts: FormatOpt
 		dmy_slash: `${pad('day')}/${pad('month')}/${get('year')}`,
 		mdy: `${pad('month')}/${pad('day')}/${get('year')}`
 	};
+	if (opts.dateOnly) return dates[prefs.dateStyle];
 	let time = `${twelve ? get('hour') : pad('hour')}:${pad('minute')}`;
 	if (opts.seconds) time += `:${pad('second')}`;
 	if (twelve) time += ` ${get('dayPeriod').toUpperCase()}`;

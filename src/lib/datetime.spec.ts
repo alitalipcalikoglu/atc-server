@@ -24,6 +24,11 @@ describe('formatInstant', () => {
 		// midnight in the 12-hour clock is 12 AM, not 0 AM
 		expect(formatInstant('2026-12-15T21:00:00.000Z', prefs, { timeOnly: true })).toBe('12:00 AM');
 	});
+	it('writes only the date', () => {
+		expect(
+			formatInstant(iso, { zone: 'UTC', dateStyle: 'dmy', clock: '24' }, { dateOnly: true })
+		).toBe('15.12.2026');
+	});
 	it('falls back to UTC for an unknown zone', () => {
 		expect(
 			formatInstant(iso, { ...DEFAULT_DATETIME_PREFS, zone: 'Mars/Olympus' }, { zoneName: true })

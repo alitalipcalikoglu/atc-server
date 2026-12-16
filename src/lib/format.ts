@@ -29,6 +29,11 @@ export function formatDateTime(iso: string): string {
 	return formatInstant(iso, dateTimePrefs(), { zoneName: true });
 }
 
+/** A calendar day ("2027-06-01") in the preferred date order; no zone can shift it. */
+export function formatDate(day: string): string {
+	return formatInstant(`${day}T00:00:00Z`, { ...dateTimePrefs(), zone: 'UTC' }, { dateOnly: true });
+}
+
 /** The wall-clock time of a given zone (the server's own clock), with seconds and the zone name;
  *  the date order and 12/24-hour clock still follow the preference. */
 export function formatZonedDateTime(iso: string, zone: string): string {

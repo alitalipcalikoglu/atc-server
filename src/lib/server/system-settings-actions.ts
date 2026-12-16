@@ -14,6 +14,7 @@ import {
 	setTimezone
 } from '#lib/server/system-settings.js';
 import { reboot } from '#lib/server/system.js';
+import { lookupPublicIp, saveServerNote } from '#lib/server/server-identity.js';
 import { getUserById } from '#lib/server/auth/users.js';
 import { verifyHash } from '#lib/server/security/password.js';
 import { audit } from '#lib/server/audit.js';
@@ -73,6 +74,24 @@ export async function hostnameAction(event: RequestEvent): Promise<Outcome> {
 		await setHostname(hostname);
 		return { hostname };
 	});
+}
+
+/** The owner's note about the server; empty removes it. */
+export async function noteAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ note: z.string().trim().max(500, m.identity_note_error()) }).strict()
+	);
+	if (!parsed.data) return invalid('note', m.server_settings_error_invalid(), parsed.fieldErrors);
+	const { note } = parsed.data;
+	return guarded(event, AREA, 'note', 'server', () => saveServerNote(note));
+}
+
+/** Asks an outside service which address the server has on the internet; only on the user's click. */
+export function publicIpAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	return guarded(event, AREA, 'publicIp', 'server', async () => ({ ip: await lookupPublicIp() }));
 }
 
 /** Swap size in whole gigabytes; 0 removes the swap file. Runs as a job. */

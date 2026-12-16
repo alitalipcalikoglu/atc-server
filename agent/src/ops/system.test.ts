@@ -7,6 +7,8 @@ import {
 	parseIpAddr,
 	parseMounts,
 	parseProcSwaps,
+	parseSupportDates,
+	dmiValue,
 	parseTimedatectl
 } from './system.ts';
 
@@ -109,5 +111,37 @@ describe('parseProcSwaps and parseAutoUpgrades', () => {
 		expect(parseTimerNext('{"type":"t","data":0}')).toBeNull();
 		expect(parseTimerNext('{"type":"t","data":18446744073709551615}')).toBeNull();
 		expect(parseTimerNext('')).toBeNull();
+	});
+});
+
+describe('server identity', () => {
+	const csv = [
+		'version,codename,series,created,release,eol,eol-server,eol-esm,eol-legacy',
+		'22.04 LTS,Jammy Jellyfish,jammy,2021-10-14,2022-04-21,2027-06-01,2027-06-01,2032-04-21,2037-04-30',
+		'25.10,Questing Quokka,questing,2025-04-17,2025-10-09,2026-07-09'
+	].join('\n');
+	it('finds the support dates of the release', () => {
+		expect(parseSupportDates(csv, 'jammy')).toEqual({
+			supportEnd: '2027-06-01',
+			extendedSupportEnd: '2032-04-21'
+		});
+		expect(parseSupportDates(csv, 'questing')).toEqual({
+			supportEnd: '2026-07-09',
+			extendedSupportEnd: null
+		});
+		for (const [text, series] of [
+			[csv, 'bookworm'],
+			[csv, ''],
+			['', 'jammy']
+		] as const)
+			expect(parseSupportDates(text, series)).toEqual({
+				supportEnd: null,
+				extendedSupportEnd: null
+			});
+	});
+	it('drops the template values of board makers', () => {
+		expect(dmiValue('Parallels International GmbH.\n')).toBe('Parallels International GmbH.');
+		for (const v of ['', 'To Be Filled By O.E.M.', 'Default string', 'System Product Name'])
+			expect(dmiValue(v)).toBeNull();
 	});
 });

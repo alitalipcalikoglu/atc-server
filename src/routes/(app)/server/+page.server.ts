@@ -4,6 +4,8 @@ import { loadSystemSettings } from '#lib/server/system-settings.js';
 import {
 	autoUpdatesAction,
 	hostnameAction,
+	noteAction,
+	publicIpAction,
 	ntpAction,
 	powerOffAction,
 	rebootAction,
@@ -36,6 +38,8 @@ export const actions: Actions = {
 	timezone: timezoneAction,
 	ntp: ntpAction,
 	hostname: hostnameAction,
+	note: noteAction,
+	publicIp: publicIpAction,
 	swap: swapAction,
 	autoUpdates: autoUpdatesAction,
 	reboot: rebootAction,

@@ -4,8 +4,17 @@ import { AgentError } from '#lib/shared/agent/protocol.js';
 import { agent } from '#lib/server/agent/client.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
+import type { PatchRun } from '#lib/patches.js';
+import { publicIp, serverNote, type PublicIp } from '#lib/server/server-identity.js';
+import { listUpdates } from '#lib/server/system.js';
 
-export type SystemSettings = OpResult<'system.settings'>;
+/** Everything on the Server › Settings tab: the agent's answer and what the panel adds to it. */
+export type SystemSettings = OpResult<'system.settings'> & {
+	note: string;
+	publicIp: PublicIp | null;
+	patchRuns: PatchRun[];
+	pendingPatches: string[] | null;
+};
 export const SWAP_JOB = 'system.swap';
 
 const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
@@ -36,8 +45,40 @@ const fakeState = {
 		nextRunAt: '2026-12-17T03:53:52.000Z',
 		autoReboot: false,
 		rebootRequired: true
+	},
+	identity: {
+		os: 'Ubuntu 22.04.5 LTS',
+		supportEnd: '2027-06-01',
+		extendedSupportEnd: '2032-04-21',
+		virtualization: 'kvm',
+		vendor: 'QEMU',
+		product: 'Standard PC'
 	}
 };
+const FAKE_RUNS: PatchRun[] = [
+	{ startedAt: '2026-12-16T03:35:01.000Z', result: 'nothing', packages: [], kept: [], error: null },
+	{
+		startedAt: '2026-12-15T06:44:26.000Z',
+		result: 'download',
+		packages: [],
+		kept: [],
+		error: null
+	},
+	{
+		startedAt: '2026-12-15T03:08:26.000Z',
+		result: 'installed',
+		packages: [{ name: 'sudo', from: '1.9.9-1ubuntu2.7', to: '1.9.9-1ubuntu2.8' }],
+		kept: [{ name: 'grub-common', reason: 'config' }],
+		error: null
+	},
+	{
+		startedAt: '2026-12-14T03:12:10.000Z',
+		result: 'failed',
+		packages: [],
+		kept: [{ name: 'openssl', reason: 'failed' }],
+		error: 'installArchives() failed'
+	}
+];
 const FAKE_ZONES = [
 	'Etc/UTC',
 	'Europe/Istanbul',
@@ -47,9 +88,28 @@ const FAKE_ZONES = [
 ];
 
 export async function loadSystemSettings(): Promise<SystemSettings | null> {
-	if (fake()) return { ...fakeState, localTime: new Date().toISOString(), timezones: FAKE_ZONES };
+	const pending = listUpdates(false).then(
+		(u) => u.packages.filter((p) => p.security).map((p) => p.name),
+		() => null
+	);
+	const own = async (base: OpResult<'system.settings'>, runs: PatchRun[]) => ({
+		...base,
+		note: serverNote(),
+		publicIp: publicIp(base.network),
+		patchRuns: runs,
+		pendingPatches: await pending
+	});
+	if (fake())
+		return own(
+			{ ...fakeState, localTime: new Date().toISOString(), timezones: FAKE_ZONES },
+			FAKE_RUNS
+		);
 	try {
-		return await agent.call('system.settings', {});
+		const [base, patches] = await Promise.all([
+			agent.call('system.settings', {}),
+			agent.call('system.patchRuns', {}).catch(() => ({ runs: [] }))
+		]);
+		return await own(base, patches.runs);
 	} catch {
 		return null;
 	}
