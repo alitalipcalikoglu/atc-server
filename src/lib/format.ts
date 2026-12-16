@@ -23,7 +23,7 @@ export function formatBytes(bytes: number): string {
 	return `${value >= 10 || i === 0 ? Math.round(value) : value.toFixed(1)} ${units[i]}`;
 }
 
-/** Date and time in the panel's preferred zone and style (settings › appearance), e.g.
+/** Date and time in the panel's preferred zone and style (settings › general), e.g.
  *  "2026-12-15 14:29 UTC". Server and client share the preference, so hydration never drifts. */
 export function formatDateTime(iso: string): string {
 	return formatInstant(iso, dateTimePrefs(), { zoneName: true });

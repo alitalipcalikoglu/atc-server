@@ -40,7 +40,6 @@
 		'account',
 		'security',
 		'sessions',
-		'appearance',
 		'maintenance',
 		'dependencies',
 		'updates'
@@ -56,7 +55,6 @@
 		account: m.settings_tab_account,
 		security: m.settings_tab_security,
 		sessions: m.settings_tab_sessions,
-		appearance: m.settings_tab_appearance,
 		maintenance: m.settings_tab_maintenance,
 		dependencies: m.settings_tab_dependencies,
 		updates: m.settings_tab_updates
@@ -140,48 +138,124 @@
 	</TabList>
 
 	<Tabs.Content value="general">
-		<Card.Root>
-			<Card.Header>
-				<Card.Title><h2>{m.settings_general_title()}</h2></Card.Title>
-				<Card.Description>{m.settings_general_description()}</Card.Description>
-			</Card.Header>
-			<Card.Content>
-				<form
-					method="POST"
-					action="?tab=general&/saveName"
-					class="flex flex-col gap-4"
-					use:enhance={() => {
-						saving = true;
-						return async ({ update }) => {
-							await update({ reset: false });
-							saving = false;
-						};
-					}}
-				>
-					<FormError message={formError} />
-					{#if nameForm?.saved}
-						<Alert.Root role="status">
-							<CircleCheckIcon />
-							<Alert.Title>{m.settings_app_name_saved()}</Alert.Title>
-						</Alert.Root>
-					{/if}
-					<TextField
-						id="appName"
-						name="appName"
-						label={m.settings_app_name_label()}
-						help={m.settings_app_name_help()}
-						error={nameError}
-						value={nameValue}
-						required
-					/>
-					<div>
-						<LoadingButton type="submit" loading={saving}>
-							{saving ? m.action_saving() : m.action_save()}
-						</LoadingButton>
-					</div>
-				</form>
-			</Card.Content>
-		</Card.Root>
+		<CardGrid>
+			<div class="flex min-w-0 flex-col gap-section">
+				<Card.Root>
+					<Card.Header>
+						<Card.Title><h2>{m.settings_general_title()}</h2></Card.Title>
+						<Card.Description>{m.settings_general_description()}</Card.Description>
+					</Card.Header>
+					<Card.Content>
+						<form
+							method="POST"
+							action="?tab=general&/saveName"
+							class="flex flex-col gap-4"
+							use:enhance={() => {
+								saving = true;
+								return async ({ update }) => {
+									await update({ reset: false });
+									saving = false;
+								};
+							}}
+						>
+							<FormError message={formError} />
+							{#if nameForm?.saved}
+								<Alert.Root role="status">
+									<CircleCheckIcon />
+									<Alert.Title>{m.settings_app_name_saved()}</Alert.Title>
+								</Alert.Root>
+							{/if}
+							<TextField
+								id="appName"
+								name="appName"
+								label={m.settings_app_name_label()}
+								help={m.settings_app_name_help()}
+								error={nameError}
+								value={nameValue}
+								required
+							/>
+							<div>
+								<LoadingButton type="submit" loading={saving}>
+									{saving ? m.action_saving() : m.action_save()}
+								</LoadingButton>
+							</div>
+						</form>
+					</Card.Content>
+				</Card.Root>
+				<Card.Root>
+					<Card.Header>
+						<Card.Title><h2>{m.settings_appearance_title()}</h2></Card.Title>
+						<Card.Description>{m.settings_appearance_description()}</Card.Description>
+					</Card.Header>
+					<Card.Content class="divide-y">
+						<SettingRow label={m.theme_label()} description={m.settings_theme_description()}>
+							{#snippet control()}<ThemeToggle />{/snippet}
+						</SettingRow>
+						<SettingRow label={m.locale_label()} description={m.settings_locale_description()}>
+							{#snippet control()}<LocaleSwitch />{/snippet}
+						</SettingRow>
+					</Card.Content>
+				</Card.Root>
+			</div>
+			<Card.Root>
+				<Card.Header>
+					<Card.Title><h2>{m.settings_datetime_title()}</h2></Card.Title>
+					<Card.Description>{m.settings_datetime_description()}</Card.Description>
+				</Card.Header>
+				<Card.Content>
+					<form
+						method="POST"
+						action="?tab=general&/saveDateTime"
+						class="flex flex-col gap-4"
+						use:enhance={() => {
+							savingDateTime = true;
+							return async ({ update }) => {
+								await update({ reset: false });
+								savingDateTime = false;
+							};
+						}}
+					>
+						<FormError message={dtForm?.fieldErrors?._form} />
+						{#if dtForm?.saved}
+							<Alert.Root role="status">
+								<CircleCheckIcon />
+								<Alert.Title>{m.settings_datetime_saved()}</Alert.Title>
+							</Alert.Root>
+						{/if}
+						<ComboboxField
+							id="dt-zone"
+							name="zone"
+							label={m.settings_datetime_zone()}
+							help={m.settings_datetime_zone_help()}
+							options={zoneOpts}
+							placeholder={m.server_settings_timezone_search()}
+							emptyText={m.server_settings_timezone_empty()}
+							value={zoneValue}
+							error={dtForm?.fieldErrors?.zone}
+						/>
+						<SelectField
+							id="dt-style"
+							name="dateStyle"
+							label={m.settings_datetime_style()}
+							options={styleOpts}
+							value={styleValue}
+						/>
+						<SelectField
+							id="dt-clock"
+							name="clock"
+							label={m.settings_datetime_clock()}
+							options={clockOpts}
+							value={clockValue}
+						/>
+						<div>
+							<LoadingButton type="submit" loading={savingDateTime}>
+								{savingDateTime ? m.action_saving() : m.action_save()}
+							</LoadingButton>
+						</div>
+					</form>
+				</Card.Content>
+			</Card.Root>
+		</CardGrid>
 	</Tabs.Content>
 
 	<Tabs.Content value="account">
@@ -518,83 +592,6 @@
 				</Table.Root>
 			</Card.Content>
 		</Card.Root>
-	</Tabs.Content>
-
-	<Tabs.Content value="appearance">
-		<CardGrid>
-			<Card.Root>
-				<Card.Header>
-					<Card.Title><h2>{m.settings_appearance_title()}</h2></Card.Title>
-					<Card.Description>{m.settings_appearance_description()}</Card.Description>
-				</Card.Header>
-				<Card.Content class="divide-y">
-					<SettingRow label={m.theme_label()} description={m.settings_theme_description()}>
-						{#snippet control()}<ThemeToggle />{/snippet}
-					</SettingRow>
-					<SettingRow label={m.locale_label()} description={m.settings_locale_description()}>
-						{#snippet control()}<LocaleSwitch />{/snippet}
-					</SettingRow>
-				</Card.Content>
-			</Card.Root>
-			<Card.Root>
-				<Card.Header>
-					<Card.Title><h2>{m.settings_datetime_title()}</h2></Card.Title>
-					<Card.Description>{m.settings_datetime_description()}</Card.Description>
-				</Card.Header>
-				<Card.Content>
-					<form
-						method="POST"
-						action="?tab=appearance&/saveDateTime"
-						class="flex flex-col gap-4"
-						use:enhance={() => {
-							savingDateTime = true;
-							return async ({ update }) => {
-								await update({ reset: false });
-								savingDateTime = false;
-							};
-						}}
-					>
-						<FormError message={dtForm?.fieldErrors?._form} />
-						{#if dtForm?.saved}
-							<Alert.Root role="status">
-								<CircleCheckIcon />
-								<Alert.Title>{m.settings_datetime_saved()}</Alert.Title>
-							</Alert.Root>
-						{/if}
-						<ComboboxField
-							id="dt-zone"
-							name="zone"
-							label={m.settings_datetime_zone()}
-							help={m.settings_datetime_zone_help()}
-							options={zoneOpts}
-							placeholder={m.server_settings_timezone_search()}
-							emptyText={m.server_settings_timezone_empty()}
-							value={zoneValue}
-							error={dtForm?.fieldErrors?.zone}
-						/>
-						<SelectField
-							id="dt-style"
-							name="dateStyle"
-							label={m.settings_datetime_style()}
-							options={styleOpts}
-							value={styleValue}
-						/>
-						<SelectField
-							id="dt-clock"
-							name="clock"
-							label={m.settings_datetime_clock()}
-							options={clockOpts}
-							value={clockValue}
-						/>
-						<div>
-							<LoadingButton type="submit" loading={savingDateTime}>
-								{savingDateTime ? m.action_saving() : m.action_save()}
-							</LoadingButton>
-						</div>
-					</form>
-				</Card.Content>
-			</Card.Root>
-		</CardGrid>
 	</Tabs.Content>
 
 	<Tabs.Content value="maintenance" class="flex flex-col gap-section">

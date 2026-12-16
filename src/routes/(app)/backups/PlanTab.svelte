@@ -36,6 +36,7 @@
 	import type { BackupData, PlanView } from '#lib/server/backup-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import ToastForm from './ToastForm.svelte';
+	import { syncForm } from '#lib/form-sync.svelte.js';
 
 	let { data }: { data: BackupData } = $props();
 
@@ -105,16 +106,18 @@
 	});
 
 	// the saved plan (or another tab's edit) refreshes every section
-	$effect(() => {
-		const p = plan;
-		cron = p.cron;
-		preset = presetFor(p.cron);
-		checkCron = p.checkCron;
-		checkPreset = checkPresetFor(p.checkCron);
-		extraPaths = p.extraPaths.join('\n');
-		exclude = p.exclude.join('\n');
-		for (const f of POLICY_FIELDS) policy[f] = String(p.policy[f]);
-	});
+	syncForm(
+		() => plan,
+		(p) => {
+			cron = p.cron;
+			preset = presetFor(p.cron);
+			checkCron = p.checkCron;
+			checkPreset = checkPresetFor(p.checkCron);
+			extraPaths = p.extraPaths.join('\n');
+			exclude = p.exclude.join('\n');
+			for (const f of POLICY_FIELDS) policy[f] = String(p.policy[f]);
+		}
+	);
 
 	const numbers = $derived(
 		Object.fromEntries(POLICY_FIELDS.map((f) => [f, Number(policy[f]) || 0])) as PolicyValues

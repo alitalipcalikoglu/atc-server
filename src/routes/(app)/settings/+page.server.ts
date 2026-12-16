@@ -62,6 +62,15 @@ export const load: PageServerLoad = async (event) => {
 	// the Updates tab reads the agent and runs behind the sensitive-action guard; the other tabs stay a single cheap load
 	const tab = event.url.searchParams.get('tab');
 	const onUpdates = tab === 'updates';
+	// the first tab is also what a missing or unknown name shows
+	const onGeneral = ![
+		'account',
+		'security',
+		'sessions',
+		'maintenance',
+		'dependencies',
+		'updates'
+	].includes(tab ?? '');
 	// the maintenance tab deletes records, so it sits behind the same guard
 	const onMaintenance = tab === 'maintenance';
 	// the dependencies tab reads the agent and starts upgrade jobs
@@ -81,7 +90,7 @@ export const load: PageServerLoad = async (event) => {
 		security: { totpEnabled: row.totpEnabled, recoveryRemaining: recoveryHashes(row).length },
 		currentSessionId: locals.session!.id,
 		dateTime: loadDateTimePrefs(),
-		zones: event.url.searchParams.get('tab') === 'appearance' ? zoneOptions() : [],
+		zones: onGeneral ? zoneOptions() : [],
 		sessions: (tab === 'sessions' ? listSessions(current.id) : []).map((s) => ({
 			id: s.id,
 			createdAt: s.createdAt,

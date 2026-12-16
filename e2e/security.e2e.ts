@@ -230,11 +230,10 @@ ownTest('changes the ssh port after a confirm that names the effects', async ({ 
 	await expect(page.getByText('SSH ayarları kaydedildi')).toBeVisible();
 	await expect(page.getByLabel('SSH portu')).toHaveValue('2222');
 
-	// the save reloads the form values; a value typed before that lands is replaced, so type until it stays
-	await expect(async () => {
-		await page.getByLabel('SSH portu').fill('22');
-		await expect(save).toBeEnabled({ timeout: 500 });
-	}).toPass();
+	// nothing left to save: the refreshed page data has arrived
+	await expect(save).toBeDisabled();
+	await page.getByLabel('SSH portu').fill('22');
+	await expect(save).toBeEnabled();
 	await save.click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Kaydet ve yeniden yükle' }).click();
 	await expect(page.getByText('SSH ayarları kaydedildi').last()).toBeVisible();
@@ -321,6 +320,14 @@ ownTest('installs fail2ban as a job, saves its settings, bans and unbans', async
 	await expect(page.getByTestId('f2b-state')).toContainText('Çalışıyor');
 	await expect(page.getByTestId('jail-row').filter({ hasText: 'sshd' })).toContainText('1 / 12');
 	await expect(page.getByTestId('fail2ban-install')).toHaveCount(0);
+
+	// regression: a reload that brings the same settings wiped what was being typed
+	await page.getByLabel('En fazla hata').fill('7');
+	const reloaded = page.waitForResponse((r) => r.url().includes('__data.json'));
+	await page.getByRole('button', { name: 'Yenile' }).first().click();
+	await (await reloaded).finished();
+	await page.waitForTimeout(300);
+	await expect(page.getByLabel('En fazla hata')).toHaveValue('7');
 
 	await page.getByLabel('En fazla hata').fill('3');
 	await page.getByLabel('Yasak süresi').fill('nope');

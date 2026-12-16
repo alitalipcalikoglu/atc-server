@@ -15,11 +15,17 @@ test('settings tabs switch through the URL', async ({ page }) => {
 	await expect(page.getByRole('tab', { name: 'Genel' })).toHaveAttribute('aria-selected', 'true');
 	await expect(page.getByRole('tabpanel')).toContainText('Uygulama adı');
 
-	await page.getByRole('tab', { name: 'Görünüm' }).click();
-	await expect(page).toHaveURL(/\/settings\?tab=appearance$/);
-	await expect(page.getByRole('tab', { name: 'Görünüm' })).toHaveAttribute('aria-selected', 'true');
-	await expect(page.getByRole('tabpanel')).toContainText('Açık veya koyu renk düzeni.');
-	await expect(page).toHaveTitle(/^Ayarlar · Görünüm · .+$/);
+	// theme, language and the date format live on the first tab
+	for (const title of ['Uygulama', 'Görünüm', 'Tarih ve saat'])
+		await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+	await expect(page.getByRole('tab', { name: 'Görünüm' })).toHaveCount(0);
+	const width = await noHorizontalOverflow(page);
+	expect(width.scroll).toBeLessThanOrEqual(width.client);
+
+	await page.getByRole('tab', { name: 'Hesap' }).click();
+	await expect(page).toHaveURL(/\/settings\?tab=account$/);
+	await expect(page.getByRole('tab', { name: 'Hesap' })).toHaveAttribute('aria-selected', 'true');
+	await expect(page).toHaveTitle(/^Ayarlar · Hesap · .+$/);
 
 	await page.goto('/settings?tab=general');
 	await expect(page.getByRole('tab', { name: 'Genel' })).toHaveAttribute('aria-selected', 'true');
@@ -32,7 +38,7 @@ test('saving the app name updates the brand and keeps the tab', async ({ page },
 	await page.goto('/settings?tab=general');
 	const input = page.getByLabel('Uygulama adı');
 	await input.fill(name);
-	await page.getByRole('button', { name: 'Kaydet' }).click();
+	await page.locator('form[action*="saveName"]').getByRole('button', { name: 'Kaydet' }).click();
 	await expect(page.getByRole('status')).toContainText('Uygulama adı kaydedildi.');
 	await expect(page.locator('[data-testid="brand"]:visible')).toHaveText(name);
 	await expect(page).toHaveURL(/tab=general/);
@@ -42,14 +48,14 @@ test('saving the app name updates the brand and keeps the tab', async ({ page },
 
 	// Restore the default so other tests see the stock brand.
 	await input.fill('ATC Server');
-	await page.getByRole('button', { name: 'Kaydet' }).click();
+	await page.locator('form[action*="saveName"]').getByRole('button', { name: 'Kaydet' }).click();
 	await expect(page.locator('[data-testid="brand"]:visible')).toHaveText('ATC Server');
 });
 
 test('the date and time preference changes how every page shows dates', async ({ page }, t) => {
 	test.skip(t.project.name === 'phone', 'the preference is shared by both projects');
 	const save = async (zone: string, style: RegExp, clock: RegExp) => {
-		await page.goto('/settings?tab=appearance');
+		await page.goto('/settings');
 		await page.getByRole('combobox', { name: 'Zaman dilimi' }).click();
 		await page.getByRole('textbox', { name: 'Zaman dilimi ara…' }).fill(zone);
 		await page.getByRole('option', { name: zone, exact: true }).click();
@@ -57,7 +63,10 @@ test('the date and time preference changes how every page shows dates', async ({
 		await page.getByRole('option', { name: style }).click();
 		await page.getByRole('combobox', { name: 'Saat biçimi' }).click();
 		await page.getByRole('option', { name: clock }).click();
-		await page.getByRole('button', { name: 'Kaydet' }).click();
+		await page
+			.locator('form[action*="saveDateTime"]')
+			.getByRole('button', { name: 'Kaydet' })
+			.click();
 		await expect(page.getByText('Tarih ve saat biçimi kaydedildi.')).toBeVisible();
 	};
 	try {

@@ -8,16 +8,20 @@
 	import type { ActiveSecurity, SshView } from '#lib/security.js';
 	import { rootLoginOptions } from '#lib/security-labels.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import { syncForm } from '#lib/form-sync.svelte.js';
 
 	let { ssh, active = $bindable(null) }: { ssh: SshView; active: ActiveSecurity } = $props();
 
 	let port = $state('');
 	let root = $state('');
 	// a saved change (or another tab's edit) refreshes the form from the server
-	$effect(() => {
-		port = String(ssh.port);
-		root = ssh.permitRootLogin;
-	});
+	syncForm(
+		() => ({ port: String(ssh.port), root: ssh.permitRootLogin }),
+		(s) => {
+			port = s.port;
+			root = s.root;
+		}
+	);
 	const changed = $derived(port !== String(ssh.port) || root !== ssh.permitRootLogin);
 
 	function review(event: SubmitEvent): void {

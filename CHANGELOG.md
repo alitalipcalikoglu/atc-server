@@ -8,9 +8,11 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Düzeltilenler
 - Güncelleme ve yeniden kurulum bütün siteleri Caddy'den düşürüyordu; alan adları panelin giriş sayfasını gösteriyordu. Kurulum artık sitelerin olduğu yapılandırmayı korur, Caddy'yi kesintisiz yeniden yükler; panel de her açılışta siteleri yeniden uygular.
+- Güvenlik › SSH ve Fail2ban, Yedekler › Plan: sayfa verisi arka planda yenilenince forma yazılanlar silinebiliyordu.
 - Ayarlar › Güncellemeler: sürüm notları uzadıkça denetim `Unterminated string in JSON` ile başarısız oluyordu; GitHub cevabı artık kesilmeden okunur.
 
 ### Değişenler
+- Ayarlar: Görünüm sekmesi kalktı; tema, dil, tarih ve saat kartları Genel sekmesinde.
 - Uygulamalar listesi: her uygulama iki satır. İlkinde ad, durum, port ve Node sürümü; ikincisinde RAM, CPU, yeniden başlatma sayısı ve çevrimiçi süresi.
 
 ## [1.3.1] - 2026-12-16

@@ -1,7 +1,7 @@
 import { expect, openNav, test } from './fixtures';
 
 test('theme toggle flips the html class and persists after reload', async ({ page }) => {
-	await page.goto('/settings?tab=appearance');
+	await page.goto('/settings');
 	const html = page.locator('html');
 	await expect(html).not.toHaveClass(/dark/);
 	await page.getByRole('main').getByRole('button', { name: 'Koyu temaya geç' }).click();

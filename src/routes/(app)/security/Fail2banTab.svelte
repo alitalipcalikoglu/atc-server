@@ -14,6 +14,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import AddButton from '#lib/components/app/AddButton.svelte';
+	import { syncForm } from '#lib/form-sync.svelte.js';
 
 	let { fail2ban, active = $bindable(null) }: { fail2ban: Fail2banView; active: ActiveSecurity } =
 		$props();
@@ -21,11 +22,14 @@
 	let maxretry = $state('');
 	let findtime = $state('');
 	let bantime = $state('');
-	$effect(() => {
-		maxretry = String(fail2ban.config?.maxretry ?? 5);
-		findtime = fail2ban.config?.findtime ?? '10m';
-		bantime = fail2ban.config?.bantime ?? '1h';
-	});
+	syncForm(
+		() => fail2ban.config,
+		(c) => {
+			maxretry = String(c?.maxretry ?? 5);
+			findtime = c?.findtime ?? '10m';
+			bantime = c?.bantime ?? '1h';
+		}
+	);
 	const changed = $derived(
 		maxretry !== String(fail2ban.config?.maxretry ?? 5) ||
 			findtime !== (fail2ban.config?.findtime ?? '10m') ||

@@ -45,7 +45,6 @@
 	"hint_label": "Help",
 	"hint_agent_socket": "This row shows a warning until the agent is installed; it goes away during setup.",
 	"settings_tab_general": "General",
-	"settings_tab_appearance": "Appearance",
 	"settings_general_title": "Application",
 	"settings_general_description": "The name shown in the sidebar and in page titles.",
 	"settings_app_name_label": "Application name",

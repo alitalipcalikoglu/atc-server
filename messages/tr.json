@@ -45,7 +45,6 @@
 	"hint_label": "Yardım",
 	"hint_agent_socket": "Ajan henüz kurulmadıysa bu satır uyarı gösterir; kurulum aşamasında kaybolur.",
 	"settings_tab_general": "Genel",
-	"settings_tab_appearance": "Görünüm",
 	"settings_general_title": "Uygulama",
 	"settings_general_description": "Panelin kenar çubuğunda ve sayfa başlıklarında görünen ad.",
 	"settings_app_name_label": "Uygulama adı",
