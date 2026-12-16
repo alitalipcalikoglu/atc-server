@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createDb, runMigrations } from './db/index.js';
 import { app } from './db/schema.js';
 import {
+	applyCaddyOnBoot,
 	buildCaddyConfig,
 	createSite,
 	deleteSite,
@@ -148,5 +149,14 @@ describe('sites', () => {
 		const json = JSON.stringify(buildCaddyConfig(db));
 		expect(json).toContain('"site-shop"');
 		expect(json).toContain('"127.0.0.1:4100"');
+	});
+
+	it('loads the sites into Caddy at start, waiting for a Caddy that is not up yet', async () => {
+		let calls = 0;
+		const apply = () =>
+			++calls < 3 ? Promise.reject(new Error('caddy admin: ENOENT')) : Promise.resolve([]);
+		expect(await applyCaddyOnBoot(apply, [1, 1, 1, 1])).toBe(true);
+		expect(calls).toBe(3);
+		expect(await applyCaddyOnBoot(() => Promise.reject(new Error('down')), [1, 1])).toBe(false);
 	});
 });

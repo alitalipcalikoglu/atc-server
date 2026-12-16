@@ -141,7 +141,10 @@ install -m 0644 "$release/install/atc-panel.service" /etc/systemd/system/atc-pan
 install -m 0644 "$release/install/pm2-root.service" /etc/systemd/system/pm2-root.service
 install -d -m 0755 "$APP_DIR/runtimes" /srv/apps /srv/sites
 install -d /etc/systemd/system/caddy.service.d
-install -m 0644 "$release/install/caddy-override.conf" /etc/systemd/system/caddy.service.d/atc.conf
+caddy_unit=/etc/systemd/system/caddy.service.d/atc.conf
+caddy_verb=reload-or-restart
+cmp -s "$release/install/caddy-override.conf" "$caddy_unit" || caddy_verb=restart
+install -m 0644 "$release/install/caddy-override.conf" "$caddy_unit"
 systemctl daemon-reload
 
 log "Yapılandırma"
@@ -164,7 +167,8 @@ fi
 systemctl enable --now pm2-root >/dev/null 2>&1 || systemctl restart pm2-root || true
 systemctl restart atc-agent atc-panel
 systemctl enable caddy >/dev/null 2>&1 || true
-systemctl restart caddy
+# a reload keeps the hosted sites answering; a new unit file needs a restart
+systemctl "$caddy_verb" caddy || systemctl restart caddy
 sleep 2
 (cd "$release" && node scripts/doctor.mjs) || true
 (cd "$release" && node scripts/setup.mjs --print-setup-token)

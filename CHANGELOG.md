@@ -7,6 +7,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [1.3.2] - 2026-12-16
 
 ### Düzeltilenler
+- Güncelleme ve yeniden kurulum bütün siteleri Caddy'den düşürüyordu; alan adları panelin giriş sayfasını gösteriyordu. Kurulum artık sitelerin olduğu yapılandırmayı korur, Caddy'yi kesintisiz yeniden yükler; panel de her açılışta siteleri yeniden uygular.
 - Ayarlar › Güncellemeler: sürüm notları uzadıkça denetim `Unterminated string in JSON` ile başarısız oluyordu; GitHub cevabı artık kesilmeden okunur.
 
 ### Değişenler

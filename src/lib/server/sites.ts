@@ -270,3 +270,26 @@ export async function applyCaddy(
 		log.warn({ warnings: r.warnings }, 'caddy accepted the config with warnings');
 	return r.warnings;
 }
+
+const BOOT_RETRY_MS = [2_000, 5_000, 10_000, 30_000, 60_000];
+
+/**
+ * Loads the configuration when the panel starts, so Caddy serves what the database says even when its
+ * file was lost, replaced or written by another version. Caddy or the agent may still be starting:
+ * a failure is tried again. Only in production: a development panel has another database.
+ */
+export async function applyCaddyOnBoot(
+	apply: () => Promise<unknown> = applyCaddy,
+	waits: readonly number[] = BOOT_RETRY_MS
+): Promise<boolean> {
+	for (const ms of waits) {
+		await new Promise((r) => setTimeout(r, ms).unref());
+		try {
+			await apply();
+			return true;
+		} catch (err) {
+			log.warn({ err }, 'caddy configuration not loaded at start');
+		}
+	}
+	return false;
+}

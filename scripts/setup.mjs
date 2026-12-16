@@ -13,6 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { randomBytes } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
+import { needsStartConfig, panelOnlyConfig } from './lib/caddy-start.mjs';
 import { CONF_DIR, readEnv } from './lib/env.mjs';
 
 const args = process.argv.slice(2);
@@ -147,24 +148,20 @@ writeEnv(
 	0
 );
 
-// ---- Caddy: the panel site only; hosted sites come later ---------------------------------------
-const upstream = { handler: 'reverse_proxy', upstreams: [{ dial: `127.0.0.1:${port}` }] };
-const panelRoute = domain
-	? { match: [{ host: [domain] }], handle: [upstream], terminal: true }
-	: { handle: [upstream], terminal: true };
-const caddy = {
-	admin: { listen: 'unix//run/caddy/admin.sock|0600' },
-	apps: {
-		http: {
-			servers: {
-				atc: { listen: [domain && ssl ? ':443' : ':80'], routes: [panelRoute] }
-			}
-		}
-	}
-};
-mkdirSync('/etc/caddy', { recursive: true });
-writeFileSync('/etc/caddy/atc.json.tmp', JSON.stringify(caddy, null, 2) + '\n', { mode: 0o644 });
-renameSync('/etc/caddy/atc.json.tmp', '/etc/caddy/atc.json');
+// ---- Caddy: only a start configuration; a file that already serves this panel also has its sites --
+const CADDY_FILE = '/etc/caddy/atc.json';
+let caddyFile = null;
+try {
+	caddyFile = readFileSync(CADDY_FILE, 'utf8');
+} catch {
+	/* first install */
+}
+if (needsStartConfig(caddyFile, { port, domain, ssl }, panel)) {
+	mkdirSync('/etc/caddy', { recursive: true });
+	const caddy = panelOnlyConfig({ port, domain, ssl });
+	writeFileSync(`${CADDY_FILE}.tmp`, JSON.stringify(caddy, null, 2) + '\n', { mode: 0o644 });
+	renameSync(`${CADDY_FILE}.tmp`, CADDY_FILE);
+}
 if (!INSTALL) {
 	for (const u of ['atc-panel', 'caddy']) {
 		try {
