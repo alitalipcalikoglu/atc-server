@@ -22,6 +22,7 @@ import {
 	stackSummaries,
 	volumeSummaries
 } from '#lib/server/docker-view.js';
+import { networkNames } from '#lib/server/docker.js';
 import {
 	createStackAction,
 	deleteStackAction,
@@ -50,11 +51,9 @@ export const load: PageServerLoad = async (event) => {
 		containers: ready && tab === 'containers' ? await guard(containerSummaries(), []) : [],
 		images: ready && tab === 'images' ? await guard(imageSummaries(), []) : [],
 		volumes: ready && tab === 'volumes' ? await guard(volumeSummaries(), []) : [],
-		// the containers tab needs the network names for the create dialog
-		networks:
-			ready && (tab === 'networks' || tab === 'containers')
-				? await guard(networkSummaries(), [])
-				: [],
+		networks: ready && tab === 'networks' ? await guard(networkSummaries(), []) : [],
+		// the containers tab needs only the network names, for the create dialog
+		networkNames: ready && tab === 'containers' ? await guard(networkNames(), []) : [],
 		stacks: ready && tab === 'stacks' ? await guard(stackSummaries(), []) : [],
 		impact: ready && tab === 'settings' ? await guard(pruneImpact(), null) : null
 	};

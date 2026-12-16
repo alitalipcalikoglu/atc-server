@@ -1279,6 +1279,8 @@
 	"docker_stack_edit_title": "{name} yığınını düzenle",
 	"docker_stack_edit_desc": "Dosya doğrulandıktan sonra yazılır ve docker compose up ile değişen servisler yeniden oluşturulur.",
 	"docker_stack_edit_submit": "Kaydet ve uygula",
+	"docker_stack_compose_loading": "Compose dosyası yükleniyor…",
+	"docker_stack_compose_unreadable": "Compose dosyası okunamadı; boş düzenleyici açıldı.",
 	"docker_stack_up": "Başlat",
 	"docker_stack_restart": "Yeniden başlat",
 	"docker_stack_pull": "İmajları çek",

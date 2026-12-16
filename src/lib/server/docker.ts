@@ -298,6 +298,7 @@ export async function inspectContainer(id: string): Promise<ContainerDetail> {
 			image: c.image,
 			state: c.state,
 			status: c.status,
+			created: c.created,
 			startedAt: c.state === 'running' ? '2026-12-14T10:00:00.000Z' : null,
 			exitCode: c.state === 'running' ? null : 0,
 			restartPolicy: 'unless-stopped',
@@ -414,7 +415,15 @@ export async function createVolume(name: string): Promise<void> {
 
 export async function listNetworks(): Promise<DockerNetwork[]> {
 	if (fake()) return [...fakeState.networks];
-	return (await agent.call('docker.networks', {}, { timeoutMs: 60_000 })).networks;
+	return (await agent.call('docker.networks', { containers: true }, { timeoutMs: 60_000 }))
+		.networks;
+}
+/** Only the network names (for pickers): no inspect per network. */
+export async function networkNames(): Promise<string[]> {
+	if (fake()) return fakeState.networks.map((n) => n.name);
+	return (
+		await agent.call('docker.networks', { containers: false }, { timeoutMs: 60_000 })
+	).networks.map((n) => n.name);
 }
 
 export async function createNetwork(name: string, internal: boolean): Promise<void> {

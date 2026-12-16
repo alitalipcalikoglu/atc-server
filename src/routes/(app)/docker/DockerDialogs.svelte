@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
+	import { fetchStackCompose } from '#lib/docker.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
@@ -80,6 +81,7 @@
 	let newNetwork = $state('atc');
 	let newStackName = $state('');
 	let newCompose = $state('');
+	let composeLoaded = $state(false);
 	let what = $state<PruneKind>('images');
 	const restartOptions = RESTART_POLICIES.map((p) => ({ value: p, label: restartLabels[p]() }));
 	const networkOptions = $derived(networks.map((n) => ({ value: n, label: n })));
@@ -155,7 +157,18 @@
 			newStackName = '';
 			newCompose = '';
 		}
-		if (active?.kind === 'editStack') newCompose = active.stack.compose;
+		if (active?.kind === 'editStack') {
+			// the text is not in the page data: fetched for the opened stack
+			const name = active.stack.name;
+			newCompose = '';
+			composeLoaded = false;
+			void fetchStackCompose(name).then((text) => {
+				if (active?.kind !== 'editStack' || active.stack.name !== name) return;
+				if (text === null) toast.error(m.docker_stack_compose_unreadable());
+				newCompose = text ?? '';
+				composeLoaded = true;
+			});
+		}
 		if (active?.kind === 'prune') what = 'images';
 	});
 </script>
@@ -417,6 +430,11 @@
 			onjob(String(data.jobId), m.docker_job_stack({ name: st.name }))}
 	>
 		{#snippet children(errors: Record<string, string>)}
+			{#if !composeLoaded}
+				<p class="text-sm text-muted-foreground" aria-busy="true">
+					{m.docker_stack_compose_loading()}
+				</p>
+			{/if}
 			<CodeEditor
 				id="docker-stack-compose-edit"
 				name="compose"

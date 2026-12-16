@@ -1279,6 +1279,8 @@
 	"docker_stack_edit_title": "Edit stack {name}",
 	"docker_stack_edit_desc": "The file is written after validation and docker compose up recreates the changed services.",
 	"docker_stack_edit_submit": "Save and apply",
+	"docker_stack_compose_loading": "Loading the compose file…",
+	"docker_stack_compose_unreadable": "The compose file could not be read; the editor opened empty.",
 	"docker_stack_up": "Start",
 	"docker_stack_restart": "Restart",
 	"docker_stack_pull": "Pull images",

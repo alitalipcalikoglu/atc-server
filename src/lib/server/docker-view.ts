@@ -9,7 +9,15 @@ import {
 	listVolumes,
 	type DockerStatus
 } from '#lib/server/docker.js';
-import { composeServices, groupByProject, listStacks, readCompose } from '#lib/server/stacks.js';
+import {
+	composeServices,
+	getStack,
+	groupByProject,
+	listStacks,
+	readCompose,
+	type StackRow
+} from '#lib/server/stacks.js';
+import { Cached } from '#lib/server/cache.js';
 import {
 	imageInUse,
 	imageName,
@@ -87,17 +95,25 @@ export async function networkSummaries(): Promise<NetworkSummary[]> {
 	}));
 }
 
-/** Stacks with their compose file, service names and the containers running under the project. */
+// The compose file is read from disk once per saved version (the key carries `updatedAt`, which
+// every save changes), so the list does not read every file again on each load.
+const composeCache = new Cached('docker.compose', ['docker'], 24 * 60 * 60_000, (key: string) =>
+	readCompose(getStack(key.slice(0, key.lastIndexOf('@'))))
+);
+/** The compose text of a stack as last saved (GET /api/docker/stacks/:name/compose). */
+export const stackCompose = (row: StackRow): Promise<string> =>
+	composeCache.get(`${row.name}@${row.updatedAt}`).catch(() => '');
+
+/** Stacks with their service names and the containers running under the project. */
 export async function stackSummaries(): Promise<StackSummary[]> {
 	const rows = listStacks();
 	const grouped = groupByProject(await listContainers(true).catch(() => []));
 	return Promise.all(
 		rows.map(async (row) => {
-			const compose = await readCompose(row).catch(() => '');
+			const compose = await stackCompose(row);
 			return {
 				name: row.name,
 				updatedAt: row.updatedAt,
-				compose,
 				services: composeServices(compose),
 				containers: (grouped.get(row.name) ?? []).map((c) => ({
 					id: c.id,

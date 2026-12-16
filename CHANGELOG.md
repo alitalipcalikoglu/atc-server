@@ -5,6 +5,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Eklenenler
+- Docker: hacimlerin kullanımda olup olmadığı kapsayıcı listesinden okunur (kapsayıcı başına inspect yok); ağ listesi paralel sorgulanır, seçim kutuları için yalnızca adlar çekilir; kapsayıcı detayı tüm listeyi değil yalnızca kendi kaydını okur; yığınların compose metni listeyle gelmez, düzenleme penceresi açılınca çekilir ve her kayıtlı sürüm için bir kez diskten okunur.
 - Uygulama ve site sürüm listeleri dağıtım günlüklerini taşımaz; günlük "Günlüğü göster…" penceresi açılınca çekilir. "Son dağıtılan commit" tek sorguyla bulunur. Sürüm dizini boyutları için `du` 120 sn sınırıyla ve dosya sayımı olmadan çalışır (büyük `node_modules` dizinlerinde boyut boş kalmaz). Uygulamalar listesi yalnızca gösterilen sekmenin verisini çeker; hesap başına uygulama sayısı tek geçişte; Loglar sekmesi pm2'yi iki kez sormaz.
 - Panel ana sayfası: güvenlik bulguları 5 dakikalık kural döngüsünde hesaplanıp önbellekten okunur (her güvenlik eylemi önbelleği düşürür), bağımsız okumalar paralel çalışır, kök disk ajan yerine doğrudan dosya sisteminden ölçülür.
 - Panel güncelleme kontrolünün sonucu veritabanına yazılır; yeniden başlatma sonrası ana sayfa ve Ayarlar › Güncellemeler bilinen sürümü hemen gösterir.

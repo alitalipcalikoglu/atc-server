@@ -83,6 +83,7 @@ type RawContainer = {
 	Created: number;
 	Labels?: Record<string, string>;
 	Ports?: RawPort[];
+	Mounts?: { Type: string; Name?: string }[];
 };
 
 export function toContainer(c: RawContainer): DockerContainer {
@@ -590,6 +591,7 @@ defineOp('docker.container.inspect', async ({ id }) => {
 		image: c.Config.Image,
 		state: c.State.Status,
 		status: c.State.Status,
+		created: c.Created,
 		startedAt:
 			c.State.StartedAt && !c.State.StartedAt.startsWith('0001') ? c.State.StartedAt : null,
 		exitCode: c.State.ExitCode ?? null,
@@ -731,11 +733,10 @@ defineOp('docker.volumes', async () => {
 			  }[]
 			| null;
 	}>(await api('GET', '/volumes'));
+	// the list call already carries each container's mounts: no inspect per container
 	const used = new Set<string>();
-	for (const c of json<RawContainer[]>(await api('GET', `/containers/json?${q({ all: true })}`))) {
-		const ins = await inspect(c.Id).catch(() => null);
-		for (const m of ins?.Mounts ?? []) if (m.Type === 'volume' && m.Name) used.add(m.Name);
-	}
+	for (const c of json<RawContainer[]>(await api('GET', `/containers/json?${q({ all: true })}`)))
+		for (const m of c.Mounts ?? []) if (m.Type === 'volume' && m.Name) used.add(m.Name);
 	return {
 		volumes: (r.Volumes ?? []).map((v) => ({
 			name: v.Name,
@@ -773,26 +774,30 @@ type RawNetwork = {
 };
 const BUILTIN_NETWORKS = new Set(['bridge', 'host', 'none']);
 
-defineOp('docker.networks', async () => {
+defineOp('docker.networks', async ({ containers }) => {
 	const list = json<RawNetwork[]>(await api('GET', '/networks'));
-	const networks: OpResult<'docker.networks'>['networks'] = [];
-	for (const n of list) {
-		// the list call leaves Containers empty; inspect fills it
-		const full = await api('GET', `/networks/${n.Id}`)
-			.then((r) => json<RawNetwork>(r))
-			.catch(() => n);
-		networks.push({
-			id: n.Id.slice(0, 12),
-			name: n.Name,
-			driver: n.Driver,
-			scope: n.Scope,
-			internal: n.Internal ?? false,
-			subnet: n.IPAM?.Config?.[0]?.Subnet ?? null,
-			containers: Object.values(full.Containers ?? {}).map((c) => c.Name),
-			builtin: BUILTIN_NETWORKS.has(n.Name),
-			managed: (n.Labels ?? {})[MANAGED_LABEL] === 'true' || n.Name === DEFAULT_NETWORK
-		});
-	}
+	// the list call leaves Containers empty; one inspect per network fills it, all at once, and
+	// only when the caller shows the attached containers (a name picker does not)
+	const full = containers
+		? await Promise.all(
+				list.map((n) =>
+					api('GET', `/networks/${n.Id}`)
+						.then((r) => json<RawNetwork>(r))
+						.catch(() => n)
+				)
+			)
+		: list;
+	const networks: OpResult<'docker.networks'>['networks'] = list.map((n, i) => ({
+		id: n.Id.slice(0, 12),
+		name: n.Name,
+		driver: n.Driver,
+		scope: n.Scope,
+		internal: n.Internal ?? false,
+		subnet: n.IPAM?.Config?.[0]?.Subnet ?? null,
+		containers: Object.values(full[i]?.Containers ?? {}).map((c) => c.Name),
+		builtin: BUILTIN_NETWORKS.has(n.Name),
+		managed: (n.Labels ?? {})[MANAGED_LABEL] === 'true' || n.Name === DEFAULT_NETWORK
+	}));
 	networks.sort((a, b) => a.name.localeCompare(b.name));
 	return { networks };
 });

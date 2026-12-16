@@ -724,6 +724,7 @@ export const ops = {
 			image: z.string(),
 			state: z.string(),
 			status: z.string(),
+			created: z.string(),
 			startedAt: z.string().nullable(),
 			exitCode: nonNeg.nullable(),
 			restartPolicy: z.string(),
@@ -842,7 +843,8 @@ export const ops = {
 		result: z.object({ ok: z.literal(true), name: z.string() })
 	},
 	'docker.networks': {
-		params: z.object({}).strict(),
+		/** `containers: false` skips the per-network inspect; `containers` of each network is then empty. */
+		params: z.object({ containers: z.boolean().default(true) }).strict(),
 		result: z.object({ networks: z.array(dockerNetwork) })
 	},
 	'docker.network.create': {

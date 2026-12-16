@@ -48,7 +48,6 @@ export type NetworkSummary = {
 export type StackSummary = {
 	name: string;
 	updatedAt: string;
-	compose: string;
 	services: readonly string[];
 	containers: readonly { id: string; name: string; state: string }[];
 };
@@ -65,6 +64,8 @@ export type ContainerForm = {
 };
 export const STACK_VERBS = ['up', 'down', 'pull', 'restart'] as const;
 export type StackVerb = (typeof STACK_VERBS)[number];
+/** Label compose puts on every container of a project. */
+export const COMPOSE_LABEL = 'com.docker.compose.project';
 export const STACK_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
 /** Prefills the edit dialog from the engine's view of a container. */
@@ -224,3 +225,15 @@ export const textareaLines = (text: string): string[] =>
 		.split(/\r?\n/)
 		.map((l) => l.trim())
 		.filter((l) => l.length > 0);
+
+/** The compose text of a stack (GET /api/docker/stacks/:name/compose); null when it cannot be read. */
+export async function fetchStackCompose(name: string): Promise<string | null> {
+	try {
+		const res = await fetch(`/api/docker/stacks/${encodeURIComponent(name)}/compose`);
+		if (!res.ok) return null;
+		const body = (await res.json()) as { compose?: unknown };
+		return typeof body.compose === 'string' ? body.compose : null;
+	} catch {
+		return null;
+	}
+}
