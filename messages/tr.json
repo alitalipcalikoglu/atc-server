@@ -40,7 +40,7 @@
 	"install_agent_path": "Aranan yol: {path}",
 	"setup_card_progress": "{done}/{total} adım tamam. Açık kalan adımlar panelin çalışmasını engellemez, ama kurulum onlarla tamamlanır.",
 	"setup_open": "Ayarla",
-	"setup_open_label": "{name}: ayar sayfasını aç",
+	"setup_open_label": "Ayarla: {name}",
 	"setup_db_desc": "Panelin kendi kayıtları.",
 	"setup_caddy": "Web sunucusu (Caddy)",
 	"setup_caddy_desc": "Paneli ve siteleri internete açar.",
