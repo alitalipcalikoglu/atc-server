@@ -10,6 +10,7 @@
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
 	import ArchiveRestoreIcon from '@lucide/svelte/icons/archive-restore';
 	import CopyIcon from '@lucide/svelte/icons/copy';
+	import TerminalIcon from '@lucide/svelte/icons/terminal';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import FileIcon from '@lucide/svelte/icons/file';
@@ -27,6 +28,7 @@
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -238,8 +240,16 @@
 					<Card.Description>
 						{m.files_list_desc({ count: data.total })}
 					</Card.Description>
-					<Card.Action>
+					<Card.Action class="flex items-center gap-2">
 						<RefreshButton {scope} onrefresh={embedded ? reload : undefined} />
+						{#if data.dir}
+							<HeaderIconButton
+								label={m.files_open_terminal()}
+								icon={TerminalIcon}
+								href={href(`/terminal?cwd=${encodeURIComponent(q.path)}`)}
+								testid="files-terminal"
+							/>
+						{/if}
 					</Card.Action>
 				</Card.Header>
 				<Card.Content class="flex flex-col gap-4">

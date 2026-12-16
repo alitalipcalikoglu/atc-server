@@ -132,6 +132,21 @@ export function parseEcosystem(raw: unknown): StartEntry[] {
 	});
 }
 
+/** Every script of a package.json, in file order; [] when the file has none. Throws on invalid JSON. */
+export function parsePackageScripts(text: string): { name: string; command: string }[] {
+	let pkg: unknown;
+	try {
+		pkg = JSON.parse(text);
+	} catch {
+		throw new StartPlanError('package.json is not valid JSON');
+	}
+	const scripts = (pkg as { scripts?: unknown })?.scripts;
+	if (!scripts || typeof scripts !== 'object') return [];
+	return Object.entries(scripts as Record<string, unknown>)
+		.filter((e): e is [string, string] => typeof e[1] === 'string' && e[0].trim() !== '')
+		.map(([name, command]) => ({ name, command }));
+}
+
 /** The `start` script of a package.json as argv; null when there is none. */
 export function parsePackageStart(text: string): string[] | null {
 	let pkg: unknown;

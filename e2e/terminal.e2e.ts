@@ -169,3 +169,16 @@ ownTest('a shell that exits leaves the session list', async ({ own }) => {
 	await expect(page.getByText(/Kabuk çıktı/)).toBeVisible();
 	await expect(page.locator(`tr[data-session-id="${id}"]`)).toHaveCount(0);
 });
+
+ownTest('the file manager opens a shell in the directory it shows', async ({ own }, testInfo) => {
+	const { page } = own;
+	const dir = `/srv/e2e-${testInfo.project.name}`;
+	await page.goto(`/files?path=${encodeURIComponent(dir)}`);
+	await page.getByTestId('files-terminal').click();
+	await expect(page).toHaveURL(/\/terminal\?cwd=/);
+	await expect(page.getByText(`Yeni kabuk ${dir} dizininde açılır.`)).toBeVisible();
+	const term = page.getByTestId('terminal');
+	await expect(term.locator('.xterm-rows')).toContainText(`at ${dir}`, { timeout: 15_000 });
+	await page.getByRole('button', { name: 'Oturumu kapat…' }).click();
+	await page.getByRole('button', { name: 'Kapat', exact: true }).click();
+});

@@ -49,7 +49,7 @@ export class TerminalClient {
 	connect(
 		size: { cols: number; rows: number },
 		resume?: string,
-		opts: { user?: string; container?: string } = {}
+		opts: { user?: string; container?: string; cwd?: string } = {}
 	): void {
 		this.disconnect();
 		this.status = 'connecting';
@@ -68,7 +68,8 @@ export class TerminalClient {
 						cols: size.cols,
 						rows: size.rows,
 						...(opts.user ? { user: opts.user } : {}),
-						...(opts.container ? { container: opts.container } : {})
+						...(opts.container ? { container: opts.container } : {}),
+						...(opts.cwd ? { cwd: opts.cwd } : {})
 					})
 				);
 		};

@@ -46,6 +46,8 @@ import {
 } from '#lib/server/apps.js';
 import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
+import { startAudited } from '#lib/server/action-kit.js';
+import { listPackageScripts, startScript } from '#lib/server/app-scripts.js';
 import { startDeploy } from '#lib/server/deploy-jobs.js';
 import { remoteHead, splitArgs } from '#lib/server/deploy.js';
 import { parseForm } from '#lib/server/forms.js';
@@ -432,6 +434,32 @@ function startAppDeploy(
 		if (err instanceof JobConflictError) return { kind, ok: false, error: m.apps_deploy_running() };
 		return { kind, ok: false, error: errMessage(err) };
 	}
+}
+
+/** Runs one package.json script of the current release; the form names the script. */
+export async function runScriptAction(event: RequestEvent): Promise<AppOutcome> {
+	requireSudo(event);
+	const row = ownApp(event.params.id);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ script: z.string().trim().min(1).max(64) }).strict()
+	);
+	if (!parsed.data) return invalid('script');
+	const script = parsed.data.script;
+	const release = row.currentRelease;
+	if (!release) return { kind: 'script', ok: false, error: m.apps_scripts_missing() };
+	const scripts = await listPackageScripts(release);
+	if (!scripts.some((s) => s.name === script))
+		return { kind: 'script', ok: false, error: m.apps_scripts_missing() };
+	return startAudited(
+		event,
+		'apps',
+		'script',
+		row.id,
+		() => startScript(row, release, script),
+		m.apps_scripts_running(),
+		{ script }
+	);
 }
 
 export function deployAction(event: RequestEvent): AppOutcome {

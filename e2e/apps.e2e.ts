@@ -130,6 +130,18 @@ ownTest('deploys from git, then shows the process and the release', async ({ own
 	await expect(job).toContainText('Tamamlandı');
 	await job.getByRole('button', { name: 'Kapat' }).click();
 
+	// the release's package.json scripts are listed and run as a job after a confirm
+	const scripts = page.getByTestId('app-scripts');
+	await expect(scripts.locator('[data-script]')).toHaveCount(3);
+	await expect(scripts.locator('[data-script="build"]')).toContainText('vite build');
+	await scripts.locator('[data-script="build"]').getByRole('button', { name: 'Çalıştır…' }).click();
+	const runDialog = page.getByRole('dialog', { name: 'build betiğini çalıştır' });
+	await expect(runDialog).toContainText('“vite build” komutu');
+	await runDialog.getByRole('button', { name: 'Çalıştır', exact: true }).click();
+	await expect(job).toContainText('fake: npm run build');
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+
 	// the remote head moved on from the deployed commit
 	await page.getByRole('button', { name: 'Uzak dalı kontrol et' }).click();
 	await expect(page.getByTestId('check-result')).toHaveAttribute('data-state', 'behind');

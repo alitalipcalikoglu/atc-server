@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	parsePackageScripts,
 	entryFromStart,
 	parseEcosystem,
 	parsePackageStart,
@@ -106,5 +107,20 @@ describe('resolveStartPlan', () => {
 		await expect(resolveStartPlan(row, '/r', '/n/bin/node', agent)).rejects.toThrow(
 			/could not be evaluated/
 		);
+	});
+});
+
+describe('parsePackageScripts', () => {
+	it('lists string scripts in file order and skips the rest', () => {
+		expect(
+			parsePackageScripts(
+				JSON.stringify({ scripts: { build: 'vite build', test: 'vitest run', bad: 3, '': 'x' } })
+			)
+		).toEqual([
+			{ name: 'build', command: 'vite build' },
+			{ name: 'test', command: 'vitest run' }
+		]);
+		expect(parsePackageScripts('{}')).toEqual([]);
+		expect(() => parsePackageScripts('nope')).toThrow(StartPlanError);
 	});
 });

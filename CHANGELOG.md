@@ -5,6 +5,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Eklenenler
+- Dosyalar: klasör kartının başlığında “Bu dizinde terminal aç” düğmesi; terminal sayfası `?cwd=` ile o dizinde yeni bir kabuk açar (uygulama Dosyalar sekmesi dahil).
+- Uygulama › Dağıt: “package.json betikleri” kartı. Geçerli sürümün betikleri listelenir, her biri onaydan sonra uygulama hesabıyla sürüm dizininde `npm run <betik>` olarak canlı günlükle çalışır (`apps.script` denetim kaydı).
 - Uygulama › Ortam değişkenleri: çalışma modu seçimi (NODE_ENV). production, development ya da özel bir değer; kurulum, derleme ve çalışan süreç bu değerle başlar. Yeni `node_env` sütunu (göç 0010), varsayılan production.
 - Docker imaj seçici: "İmaj çek" penceresi seçilen imajın Docker Hub sürümlerini listeler (en yeni önce, `latest` seçili); ad yeniden düzenlenince sürüm düşer. Aynı seçici kapsayıcı oluşturma/düzenleme penceresinde bir pencere olarak açılır: imaj alanı salt okunur, yanındaki büyüteç Docker Hub'da arar ya da tam adı kabul eder. Ajan `docker.image.tags` işlemi, `GET /api/docker/tags`, sürümler 10 dk önbellekte.
 - Docker birim seçici: kapsayıcı formunda birimler alanının yanındaki büyüteç adlandırılmış birimleri listeler, yerinde yeni birim oluşturur (`POST /api/docker/volumes`, denetlenir) ve seçilen birimi kapsayıcı yoluyla birlikte `ad:/yol` satırı olarak ekler.

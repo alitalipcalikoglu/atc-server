@@ -34,6 +34,8 @@
 	const client = new TerminalClient((bytes) => pane?.write(bytes));
 	// the account a *new* shell runs as; resumed shells keep their own
 	let user = $state('root');
+	// `?cwd=/path` (the file manager's "terminal here" button) opens a fresh shell in that directory
+	const cwd = $derived(page.url.searchParams.get('cwd') || undefined);
 	const userOptions = $derived(data.users.map((u) => ({ value: u, label: u })));
 
 	const statusTone: Record<TerminalStatus, Tone> = {
@@ -67,7 +69,10 @@
 		// the select follows the shell on screen, so a resumed shell shows the account it runs as
 		const resumedUser = resume ? data.sessions.find((s) => s.id === resume)?.user : undefined;
 		if (resumedUser && data.users.includes(resumedUser)) user = resumedUser;
-		client.connect(pane.size(), resume, { user: resume ? undefined : user });
+		client.connect(pane.size(), resume, {
+			user: resume ? undefined : user,
+			cwd: resume ? undefined : cwd
+		});
 		pane.focus();
 	}
 
@@ -119,7 +124,7 @@
 <PageTitle section={m.nav_terminal()} />
 
 <PageHeader title={m.nav_terminal()}>
-	{#snippet meta()}{m.terminal_desc()}{/snippet}
+	{#snippet meta()}{cwd ? m.terminal_cwd_desc({ path: cwd }) : m.terminal_desc()}{/snippet}
 	{#snippet badges()}
 		<StatusBadge tone={statusTone[client.status]} text={statusText} />
 	{/snippet}
@@ -171,7 +176,7 @@
 	{client}
 	onready={(api: TerminalPaneApi) => {
 		pane = api;
-		start(data.sessions[0]?.id);
+		start(cwd ? undefined : data.sessions[0]?.id);
 	}}
 />
 

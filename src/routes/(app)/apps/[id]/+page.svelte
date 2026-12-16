@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
@@ -40,6 +41,7 @@
 		settings: m.apps_tab_settings
 	};
 	let jobId = $state<string | null>(null);
+	let jobTitle = $state<string>(untrack(() => m.apps_job_title({ name: data.app.name })));
 	let archiving = $state(false);
 	let active = $state<ActiveApp>(null);
 
@@ -93,10 +95,15 @@
 				{:else if t === 'deploy'}
 					<DeployTab
 						appName={data.app.name}
+						appUser={data.app.user}
 						source={data.source}
 						recipe={data.recipe}
+						scripts={data.scripts}
 						lastCommit={data.lastCommit}
-						onjob={(id: string) => (jobId = id)}
+						onjob={(id: string, title?: string) => {
+							jobTitle = title ?? m.apps_job_title({ name: data.app.name });
+							jobId = id;
+						}}
 						onarchive={() => (archiving = true)}
 					/>
 				{:else if t === 'releases'}
@@ -162,5 +169,5 @@
 	description={m.apps_archive_desc()}
 	onjob={(id: string) => (jobId = id)}
 />
-<JobDialog bind:jobId title={m.apps_job_title({ name: data.app.name })} />
+<JobDialog bind:jobId title={jobTitle} />
 <AppDialogs bind:active runtimes={data.runtimes} accounts={[]} />

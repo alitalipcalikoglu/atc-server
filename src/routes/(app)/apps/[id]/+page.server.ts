@@ -7,6 +7,7 @@ import {
 	deleteOrphanDirsAction,
 	deleteReleaseAction,
 	deployAction,
+	runScriptAction,
 	envAction,
 	flushAction,
 	ownApp,
@@ -35,6 +36,7 @@ import {
 } from '#lib/server/apps.js';
 import { fileActions } from '#lib/server/file-actions.js';
 import { configFiles, loadFileList } from '#lib/server/files-view.js';
+import { listPackageScripts } from '#lib/server/app-scripts.js';
 import { registerKeyAction } from '#lib/server/git-account-actions.js';
 import { listReleaseDirs, orphanDirs, totalBytes } from '#lib/server/release-dirs.js';
 import { listSites, parseDomains } from '#lib/server/sites.js';
@@ -84,10 +86,14 @@ export const load: PageServerLoad = async (event) => {
 	// the Files tab browses the app directory only and opens at the current release
 	const files = tab === 'files' ? await loadFileList(event.url, row.dir, row.currentRelease) : null;
 	const config = tab === 'files' && row.currentRelease ? await configFiles(row.currentRelease) : [];
+	// the Deploy tab lists the release's package.json scripts with a run button each
+	const scripts =
+		tab === 'deploy' && row.currentRelease ? await listPackageScripts(row.currentRelease) : [];
 	return {
 		tab,
 		files,
 		configFiles: config,
+		scripts,
 		app: {
 			id: row.id,
 			name: row.name,
@@ -181,6 +187,7 @@ export const actions: Actions = {
 	source: sourceAction,
 	check: checkAction,
 	deploy: deployAction,
+	script: runScriptAction,
 	rollback: rollbackAction,
 	deleteRelease: deleteReleaseAction,
 	deleteFailedReleases: deleteFailedReleasesAction,

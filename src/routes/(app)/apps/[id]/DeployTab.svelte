@@ -18,6 +18,9 @@
 	import { actionUrl } from '#lib/action-url.js';
 	import { commitState, moveStep, type RecipeDraft } from '#lib/apps.js';
 	import type { DeploySource } from '#lib/apps.js';
+	import type { PackageScript } from '#lib/server/app-scripts.js';
+	import PlayIcon from '@lucide/svelte/icons/play';
+	import * as Table from '#lib/components/ui/table/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { shortCommit } from '#lib/sites.js';
 
@@ -25,19 +28,27 @@
 
 	let {
 		appName,
+		appUser,
 		source,
 		recipe,
+		scripts,
 		lastCommit,
 		onjob,
 		onarchive
 	}: {
 		appName: string;
+		appUser: string;
 		source: DeploySource;
 		recipe: readonly Step[];
+		/** package.json scripts of the current release; [] without a release or a package.json. */
+		scripts: readonly PackageScript[];
 		lastCommit: string | null;
-		onjob: (jobId: string) => void;
+		/** Opens the job dialog; `title` names a job that is not a deploy. */
+		onjob: (jobId: string, title?: string) => void;
 		onarchive: () => void;
 	} = $props();
+
+	let runningScript = $state<PackageScript | null>(null);
 
 	const git = $derived(source?.kind === 'git' ? source : null);
 	let confirming = $state(false);
@@ -237,6 +248,71 @@
 		</div>
 	</Card.Content>
 </Card.Root>
+
+<Card.Root data-testid="app-scripts">
+	<Card.Header>
+		<Card.Title><h2>{m.apps_scripts_title()}</h2></Card.Title>
+		<Card.Description>{m.apps_scripts_desc()}</Card.Description>
+	</Card.Header>
+	<Card.Content>
+		{#if scripts.length === 0}
+			<p class="text-sm text-muted-foreground">{m.apps_scripts_empty()}</p>
+		{:else}
+			<Table.Root aria-label={m.apps_scripts_title()}>
+				<Table.Header>
+					<Table.Row>
+						<Table.Head>{m.apps_scripts_col_name()}</Table.Head>
+						<Table.Head class="hidden sm:table-cell">{m.apps_scripts_col_command()}</Table.Head>
+						<Table.Head class="text-right">
+							<span class="sr-only">{m.sessions_col_actions()}</span>
+						</Table.Head>
+					</Table.Row>
+				</Table.Header>
+				<Table.Body>
+					{#each scripts as s (s.name)}
+						<Table.Row data-script={s.name}>
+							<Table.Cell class="font-mono text-sm">{s.name}</Table.Cell>
+							<Table.Cell
+								class="hidden max-w-xs truncate font-mono text-sm text-muted-foreground sm:table-cell"
+								title={s.command}
+							>
+								{s.command}
+							</Table.Cell>
+							<Table.Cell class="text-right">
+								<Button
+									type="button"
+									variant="outline"
+									size="sm"
+									class="tap"
+									onclick={() => (runningScript = s)}
+								>
+									<PlayIcon />{m.apps_scripts_run()}
+								</Button>
+							</Table.Cell>
+						</Table.Row>
+					{/each}
+				</Table.Body>
+			</Table.Root>
+		{/if}
+	</Card.Content>
+</Card.Root>
+
+<FormDialog
+	open={runningScript !== null}
+	title={m.apps_scripts_confirm_title({ name: runningScript?.name ?? '' })}
+	description={m.apps_scripts_confirm_desc({
+		command: runningScript?.command ?? '',
+		user: appUser
+	})}
+	action={act('script')}
+	fields={{ script: runningScript?.name ?? '' }}
+	submitLabel={m.apps_scripts_confirm()}
+	onsuccess={(data: Record<string, unknown>) => {
+		const name = runningScript?.name ?? '';
+		runningScript = null;
+		onjob(String(data.jobId), m.apps_scripts_job_title({ name: appName, script: name }));
+	}}
+/>
 
 <FormDialog
 	bind:open={confirming}

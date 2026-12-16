@@ -59,6 +59,12 @@ const FAKE_ECOSYSTEM = JSON.stringify([
 	{ name: 'worker', script: 'worker.js', instances: 2, exec_mode: 'cluster' }
 ]);
 
+/** The package.json every other fake clone carries: three scripts the Deploy tab can run. */
+const FAKE_PACKAGE = JSON.stringify({
+	name: 'fake-app',
+	scripts: { start: 'node index.js', build: 'vite build', test: 'vitest run' }
+});
+
 /** A certificate that ends `days` from now, so the sites page can show valid and overdue states. */
 const fakeCert = (domain: string, days: number) => ({
 	domain,
@@ -127,7 +133,7 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 			sessions.set(id, s);
 			output(
 				s,
-				`fake shell ${id} (${str(p.cols)}x${str(p.rows)}) ${container ? `in ${container}` : `as ${user}`}\r\n${PROMPT}`
+				`fake shell ${id} (${str(p.cols)}x${str(p.rows)}) ${container ? `in ${container}` : `as ${user}`}${str(p.cwd) ? ` at ${str(p.cwd)}` : ''}\r\n${PROMPT}`
 			);
 			return ok({ id });
 		}
@@ -297,6 +303,21 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 								? FAKE_ECOSYSTEM
 								: `fake: ${st.cmd} ${(st.args ?? []).join(' ')}`
 				);
+				// every other clone brings a package.json with scripts (the Deploy tab lists and runs them)
+				if (st.name === 'clone' && !(st.args ?? []).some((a) => a.includes('/workers'))) {
+					const dir = (st.args ?? []).at(-1)!;
+					const quiet = () => undefined;
+					try {
+						handleFs('fs.mkdir', { path: dir }, quiet);
+					} catch {
+						/* exists */
+					}
+					handleFs(
+						'fs.write',
+						{ path: `${dir}/package.json`, content: FAKE_PACKAGE, encoding: 'utf8' },
+						quiet
+					);
+				}
 				// a clone of the "workers" repository brings an ecosystem file with it
 				if (st.name === 'clone' && (st.args ?? []).some((a) => a.includes('/workers'))) {
 					const dir = (st.args ?? []).at(-1)!;
