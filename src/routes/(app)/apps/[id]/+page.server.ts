@@ -30,7 +30,8 @@ import {
 	appSharedPaths,
 	appSource,
 	envToText,
-	listDeploys
+	lastOkCommit,
+	listDeploySummaries
 } from '#lib/server/apps.js';
 import { fileActions } from '#lib/server/file-actions.js';
 import { configFiles, loadFileList } from '#lib/server/files-view.js';
@@ -42,8 +43,6 @@ import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 
 const TABS = ['overview', 'deploy', 'releases', 'logs', 'env', 'files', 'settings'] as const;
-/** The log dialog shows the end of a long log; the full text stays in the database. */
-const LOG_TAIL = 32 * 1024;
 const LOG_LINES = 200;
 /** The release history shows this many records; cleanup actions cover every record. */
 const RELEASES_SHOWN = 20;
@@ -61,10 +60,9 @@ export const load: PageServerLoad = async (event) => {
 	const list = await appProcessList(row).catch(() => undefined);
 	const p = list === undefined ? undefined : aggregateProcesses(list);
 	const source = appSource(row);
+	// the releases tab needs every record for the cleanup counts, but never the logs
 	const allDeploys =
-		tab === 'releases' || tab === 'deploy'
-			? listDeploys(row.id, ALL_DEPLOYS, undefined, 'app')
-			: [];
+		tab === 'releases' ? listDeploySummaries(row.id, ALL_DEPLOYS, undefined, 'app') : [];
 	const deploys = allDeploys.slice(0, RELEASES_SHOWN);
 	// what the deploys left on disk: sizes per release, leftovers without a record, failed attempts
 	const releaseDirs = tab === 'releases' ? await listReleaseDirs(row.dir).catch(() => []) : [];
@@ -82,7 +80,7 @@ export const load: PageServerLoad = async (event) => {
 			? releaseDirs.find((d) => d.name === releaseParam)
 			: undefined;
 	const releaseFiles = openDir ? await loadFileList(event.url, openDir.path) : null;
-	const logs = tab === 'logs' ? await appLogs(row, LOG_LINES).catch(() => null) : null;
+	const logs = tab === 'logs' ? await appLogs(row, LOG_LINES, list).catch(() => null) : null;
 	// the Files tab browses the app directory only and opens at the current release
 	const files = tab === 'files' ? await loadFileList(event.url, row.dir, row.currentRelease) : null;
 	const config = tab === 'files' && row.currentRelease ? await configFiles(row.currentRelease) : [];
@@ -124,7 +122,7 @@ export const load: PageServerLoad = async (event) => {
 					}
 				: { kind: 'archive' as const },
 		recipe: tab === 'deploy' ? appRecipe(row) : [],
-		lastCommit: deploys.find((d) => d.status === 'ok' && d.commit)?.commit ?? null,
+		lastCommit: tab === 'deploy' ? lastOkCommit(row.id, 'app') : null,
 		releases:
 			tab === 'releases'
 				? deploys.map((d) => ({
@@ -137,7 +135,6 @@ export const load: PageServerLoad = async (event) => {
 						releaseDir: d.releaseDir,
 						commit: d.commit,
 						error: d.error,
-						log: d.log.length > LOG_TAIL ? d.log.slice(-LOG_TAIL) : d.log,
 						onDisk: dirOf(d.releaseDir) !== undefined,
 						bytes: dirOf(d.releaseDir)?.bytes ?? null
 					}))

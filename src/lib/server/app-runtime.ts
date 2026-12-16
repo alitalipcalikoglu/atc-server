@@ -143,9 +143,10 @@ export async function appAction(row: Pick<AppRow, 'id'>, action: AppAction): Pro
 
 export async function appLogs(
 	row: Pick<AppRow, 'id'>,
-	lines = 200
+	lines = 200,
+	processes?: readonly AppProcess[]
 ): Promise<{ out: string[]; err: string[] }> {
-	const names = (await appProcessList(row)).map((p) => p.name);
+	const names = (processes ?? (await appProcessList(row))).map((p) => p.name);
 	if (names.length === 0) names.push(pm2Name(row.id));
 	if (fake())
 		return {

@@ -17,7 +17,7 @@ import {
 import { listApps } from '#lib/server/apps.js';
 import {
 	addGitAccountAction,
-	appsUsingAccount,
+	countAppsByAccount,
 	deviceStartAction,
 	recheckGitAccountAction,
 	removeGitAccountAction
@@ -37,16 +37,20 @@ export const load: PageServerLoad = async (event) => {
 		.catch('apps')
 		.parse(event.url.searchParams.get('tab') ?? undefined);
 	const rows = listApps();
-	// a pm2 that cannot be asked leaves the status "unknown" instead of failing the page
-	const processes = await appProcesses(rows.map((a) => a.id)).catch(() => null);
-	const runtimes: Runtime[] = await listRuntimes().catch(() => []);
+	// only the apps tab asks pm2 (a pm2 that cannot be asked leaves the status "unknown" instead of
+	// failing the page); the runtime list feeds the runtimes tab and the create form's version picker
+	const [processes, runtimes] = await Promise.all([
+		tab === 'apps' ? appProcesses(rows.map((a) => a.id)).catch(() => null) : null,
+		tab === 'accounts' ? ([] as Runtime[]) : listRuntimes().catch(() => [] as Runtime[])
+	]);
 	const usage = runtimeUsage(rows);
 	const accounts = listGitAccounts();
+	const appsByAccount = countAppsByAccount(rows);
 	return {
 		tab,
 		accounts: accounts.map((a) => ({
 			...summarizeAccount(a),
-			apps: tab === 'accounts' ? appsUsingAccount(a.id).length : 0
+			apps: tab === 'accounts' ? (appsByAccount.get(a.id) ?? 0) : 0
 		})),
 		apps: rows.map((a) => {
 			const p = processes?.get(a.id);

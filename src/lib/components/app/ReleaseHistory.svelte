@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
+	import { fetchDeployLog } from '#lib/apps.js';
 	import { page } from '$app/state';
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
@@ -36,7 +38,6 @@
 		releaseDir: string | null;
 		commit: string | null;
 		error: string | null;
-		log: string;
 		/** Whether the release directory still exists and how much it takes (apps only). */
 		onDisk?: boolean;
 		bytes?: number | null;
@@ -141,7 +142,23 @@
 			? m.sites_duration_minutes({ minutes: d.minutes, seconds: d.seconds })
 			: m.sites_duration_seconds({ seconds: d.seconds });
 	}
-	const logRows = $derived(logOf ? logOf.log.split('\n').map((text, id) => ({ id, text })) : []);
+	// the log is not in the page data: fetched when the dialog opens
+	let logText = $state<{ id: number; text: string } | null>(null);
+	$effect(() => {
+		const r = logOf;
+		if (!r) return;
+		untrack(() => {
+			logText = null;
+			void fetchDeployLog(r.id).then((text) => {
+				if (logOf?.id === r.id) logText = { id: r.id, text };
+			});
+		});
+	});
+	const logRows = $derived(
+		logText && logText.id === logOf?.id
+			? logText.text.split('\n').map((text, id) => ({ id, text }))
+			: []
+	);
 	const act = (name: string): string => `${page.url.search ? `${page.url.search}&` : '?'}/${name}`;
 </script>
 
@@ -302,7 +319,13 @@
 			{#if logOf?.error}
 				<p class="text-sm text-destructive">{m.job_error({ error: logOf.error })}</p>
 			{/if}
-			<LogView rows={logRows} label={m.job_log()} class={DIALOG_LOG_CLASS} />
+			{#if logText === null}
+				<p class="text-sm text-muted-foreground" aria-busy="true">
+					{m.sites_release_log_loading()}
+				</p>
+			{:else}
+				<LogView rows={logRows} label={m.job_log()} class={DIALOG_LOG_CLASS} />
+			{/if}
 			<div class="flex justify-end">
 				<Dialog.Close>
 					{#snippet child({ props })}

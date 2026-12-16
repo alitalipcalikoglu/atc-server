@@ -126,6 +126,16 @@ export const appsUsingAccount = (id: string): AppRow[] =>
 		const s = appSource(a);
 		return s.kind === 'git' && s.accountId === id;
 	});
+/** How many apps each account is the source of, in one pass over the rows. */
+export function countAppsByAccount(rows: readonly AppRow[]): Map<string, number> {
+	const counts = new Map<string, number>();
+	for (const a of rows) {
+		const s = appSource(a);
+		if (s.kind === 'git' && s.accountId)
+			counts.set(s.accountId, (counts.get(s.accountId) ?? 0) + 1);
+	}
+	return counts;
+}
 
 /**
  * Registers the app's public deploy key in its GitHub repository (read-only) and remembers the key

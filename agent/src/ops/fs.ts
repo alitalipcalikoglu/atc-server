@@ -485,9 +485,10 @@ defineOp('fs.compress', async ({ paths, archive, format }) => {
 	return { ok: true as const, size: st.size };
 });
 
-defineOp('fs.du', async ({ path }) => {
+defineOp('fs.du', async ({ path, files }) => {
 	const r = await exec('du', ['-sb', '--', path], { timeoutMs: 600_000, okCodes: [0, 1] });
 	const bytes = Number(r.stdout.split('\t')[0] ?? 0);
+	if (files === false) return { bytes, files: 0 };
 	const f = await exec('find', [path, '-type', 'f', '-printf', '.'], {
 		timeoutMs: 600_000,
 		maxOutputBytes: 64 * 1024 * 1024,

@@ -1,7 +1,7 @@
 // Hosted Node apps: one row per app, one unix user, one directory under /srv/apps/<id> with
 // releases/, shared/ and logs/. Secrets (env, deploy key) are encrypted at rest. Pure helpers are
 // exported for tests; everything that touches the server goes through the agent.
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
@@ -297,6 +297,80 @@ export function deleteAppRow(id: string, db: Db = getDb()): void {
 	db.update(site).set({ appId: null, enabled: false }).where(eq(site.appId, id)).run();
 	db.delete(deploy).where(eq(deploy.targetId, id)).run();
 	db.delete(app).where(eq(app.id, id)).run();
+}
+
+/** A deploy record without its log (lists ship these; the log comes by id when a dialog opens). */
+export type DeploySummary = Omit<DeployRow, 'log'>;
+const deploySummary = {
+	id: deploy.id,
+	targetKind: deploy.targetKind,
+	targetId: deploy.targetId,
+	kind: deploy.kind,
+	status: deploy.status,
+	actor: deploy.actor,
+	startedAt: deploy.startedAt,
+	finishedAt: deploy.finishedAt,
+	releaseDir: deploy.releaseDir,
+	commit: deploy.commit,
+	ref: deploy.ref,
+	error: deploy.error
+};
+export function listDeploySummaries(
+	targetId: string,
+	limit = 20,
+	db: Db = getDb(),
+	targetKind?: DeployRow['targetKind']
+): DeploySummary[] {
+	return db
+		.select(deploySummary)
+		.from(deploy)
+		.where(
+			targetKind
+				? and(eq(deploy.targetId, targetId), eq(deploy.targetKind, targetKind))
+				: eq(deploy.targetId, targetId)
+		)
+		.orderBy(desc(deploy.id))
+		.limit(limit)
+		.all();
+}
+/** The commit of the newest successful deploy, or null. */
+export function lastOkCommit(
+	targetId: string,
+	targetKind: DeployRow['targetKind'],
+	db: Db = getDb()
+): string | null {
+	return (
+		db
+			.select({ commit: deploy.commit })
+			.from(deploy)
+			.where(
+				and(
+					eq(deploy.targetId, targetId),
+					eq(deploy.targetKind, targetKind),
+					eq(deploy.status, 'ok'),
+					isNotNull(deploy.commit)
+				)
+			)
+			.orderBy(desc(deploy.id))
+			.limit(1)
+			.get()?.commit ?? null
+	);
+}
+/** One deploy's log and the fields its dialog shows. */
+export function deployLog(
+	id: number,
+	db: Db = getDb()
+): Pick<DeployRow, 'id' | 'targetKind' | 'targetId' | 'log'> | undefined {
+	return db
+		.select({
+			id: deploy.id,
+			targetKind: deploy.targetKind,
+			targetId: deploy.targetId,
+			log: deploy.log
+		})
+		.from(deploy)
+		.where(eq(deploy.id, id))
+		.get();
 }
 
 export function listDeploys(

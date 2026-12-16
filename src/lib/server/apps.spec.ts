@@ -13,8 +13,12 @@ import {
 	gitUrl,
 	listApps,
 	parseEnvText,
-	updateApp
+	updateApp,
+	deployLog,
+	lastOkCommit,
+	listDeploySummaries
 } from './apps.js';
+import { deploy } from './db/schema.js';
 import { createSite, siteInput, listSites } from './sites.js';
 
 function freshDb() {
@@ -92,5 +96,30 @@ describe('apps', () => {
 		deleteAppRow('shop', db);
 		expect(listApps(db).map((r) => r.id)).toEqual(['shop-2']);
 		expect(listSites(db)[0]).toMatchObject({ appId: null, enabled: false });
+	});
+
+	it('lists deploys without their logs, finds the last successful commit in one query', () => {
+		const db = freshDb();
+		const row = (status: 'ok' | 'failed', commit: string | null, n: number) => ({
+			targetKind: 'app' as const,
+			targetId: 'a1',
+			kind: 'git' as const,
+			status,
+			actor: 'admin',
+			startedAt: new Date(Date.UTC(2026, 0, n)).toISOString(),
+			commit,
+			log: `log ${n}`.repeat(1000)
+		});
+		db.insert(deploy)
+			.values([row('ok', 'aaaa', 1), row('ok', null, 2), row('failed', 'cccc', 3)])
+			.run();
+		const list = listDeploySummaries('a1', 50, db, 'app');
+		expect(list.map((d) => d.commit)).toEqual(['cccc', null, 'aaaa']);
+		expect('log' in list[0]).toBe(false);
+		// the newest *successful* deploy with a commit, not the newest record
+		expect(lastOkCommit('a1', 'app', db)).toBe('aaaa');
+		expect(lastOkCommit('a1', 'site', db)).toBeNull();
+		expect(deployLog(list[2].id, db)?.log.startsWith('log 1')).toBe(true);
+		expect(deployLog(999, db)).toBeUndefined();
 	});
 });

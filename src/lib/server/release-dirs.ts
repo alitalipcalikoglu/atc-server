@@ -33,10 +33,11 @@ export async function listReleaseDirs(appDir: string): Promise<ReleaseDir[]> {
 		throw err;
 	}
 	const dirs = entries.filter((e) => e.type === 'dir');
+	// a release with node_modules takes `du` a while: no file count, and more than the default 15 s
 	const sizes = await Promise.all(
 		dirs.map((d) =>
 			agent
-				.call('fs.du', { path: d.path })
+				.call('fs.du', { path: d.path, files: false }, { timeoutMs: 120_000 })
 				.then((r) => r.bytes)
 				.catch(() => null)
 		)

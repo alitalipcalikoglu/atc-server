@@ -679,7 +679,8 @@ export const ops = {
 		result: z.object({ ok: z.literal(true), size: nonNeg })
 	},
 	'fs.du': {
-		params: z.object({ path: absPath }).strict(),
+		/** `files: false` skips the file count (a second walk of the tree); `files` is then 0. */
+		params: z.object({ path: absPath, files: z.boolean().optional() }).strict(),
 		result: z.object({ bytes: nonNeg, files: nonNeg })
 	},
 	'fs.search': {

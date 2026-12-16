@@ -846,6 +846,7 @@
 	"sites_release_menu": "Actions for the {date} release",
 	"sites_release_log": "Show log…",
 	"sites_release_log_title": "Deploy log",
+	"sites_release_log_loading": "Loading the log…",
 	"sites_release_log_desc": "Output of the deploy from {date}.",
 	"sites_col_size": "Size",
 	"apps_releases_disk_total": "{count} release directories on disk, {size} in total.",

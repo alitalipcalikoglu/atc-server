@@ -846,6 +846,7 @@
 	"sites_release_menu": "{date} sürümü için işlemler",
 	"sites_release_log": "Günlüğü göster…",
 	"sites_release_log_title": "Dağıtım günlüğü",
+	"sites_release_log_loading": "Günlük yükleniyor…",
 	"sites_release_log_desc": "{date} tarihli dağıtımın çıktısı.",
 	"sites_col_size": "Boyut",
 	"apps_releases_disk_total": "Diskte {count} sürüm klasörü var, toplam {size}.",

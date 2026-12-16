@@ -29,7 +29,8 @@ import {
 	getApp,
 	gitUrl,
 	listApps,
-	listDeploys,
+	lastOkCommit,
+	listDeploySummaries,
 	parseEnvText,
 	parseSharedPaths,
 	pm2Name,
@@ -390,9 +391,7 @@ export async function checkAction(event: RequestEvent): Promise<AppOutcome> {
 	} catch {
 		head = null;
 	}
-	const deployed =
-		listDeploys(row.id, 50, undefined, 'app').find((d) => d.status === 'ok' && d.commit)?.commit ??
-		null;
+	const deployed = lastOkCommit(row.id, 'app');
 	audit(event.locals.user!.username, 'apps.check', row.id, undefined, event.getClientAddress());
 	return { kind: 'check', ok: true, head, deployed };
 }
@@ -439,7 +438,7 @@ export async function rollbackAction(event: RequestEvent): Promise<AppOutcome> {
 	);
 	// only a release this app deployed successfully can be switched back to
 	const known = parsed.data
-		? listDeploys(row.id, 50, undefined, 'app').find(
+		? listDeploySummaries(row.id, 50, undefined, 'app').find(
 				(d) =>
 					d.status === 'ok' &&
 					d.releaseDir === parsed.data.releaseDir &&
@@ -462,7 +461,7 @@ export async function deleteReleaseAction(event: RequestEvent): Promise<AppOutco
 	const parsed = await parseForm(event.request, releaseDirSchema);
 	if (!parsed.data) return invalid('deleteRelease');
 	const dir = parsed.data.releaseDir;
-	const rows = listDeploys(row.id, ALL_DEPLOYS, undefined, 'app').filter(
+	const rows = listDeploySummaries(row.id, ALL_DEPLOYS, undefined, 'app').filter(
 		(d) => d.releaseDir === dir
 	);
 	if (
@@ -483,7 +482,7 @@ export async function deleteFailedReleasesAction(event: RequestEvent): Promise<A
 	requireSudo(event);
 	const row = ownApp(event.params.id);
 	return guarded(event, 'deleteFailedReleases', row.id, async () => {
-		const all = listDeploys(row.id, ALL_DEPLOYS, undefined, 'app');
+		const all = listDeploySummaries(row.id, ALL_DEPLOYS, undefined, 'app');
 		const failed = all.filter((d) => d.status === 'failed');
 		// a directory a later successful deploy reused (a rollback target) stays
 		const keep = new Set(all.filter((d) => d.status !== 'failed').map((d) => d.releaseDir));
@@ -508,7 +507,7 @@ export async function deleteOrphanDirsAction(event: RequestEvent): Promise<AppOu
 	return guarded(event, 'deleteOrphanDirs', row.id, async () => {
 		const dirs = orphanDirs(
 			await listReleaseDirs(row.dir),
-			listDeploys(row.id, ALL_DEPLOYS, undefined, 'app'),
+			listDeploySummaries(row.id, ALL_DEPLOYS, undefined, 'app'),
 			row.currentRelease
 		).filter((d) => isReleaseDir(row.dir, d.path));
 		const removed = await removeReleaseDirs(dirs.map((d) => d.path));

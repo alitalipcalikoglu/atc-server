@@ -2,7 +2,7 @@ import { redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { branchName, gitUrl, listApps, listDeploys } from '#lib/server/apps.js';
+import { branchName, gitUrl, listApps, listDeploySummaries } from '#lib/server/apps.js';
 import { startDeploy } from '#lib/server/deploy-jobs.js';
 import { parseForm } from '#lib/server/forms.js';
 import { JobConflictError } from '#lib/server/jobs.js';
@@ -21,8 +21,6 @@ import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 
 const TABS = ['deploy', 'releases', 'settings'] as const;
-/** The log dialog shows the end of a long log; the full text stays in the database. */
-const LOG_TAIL = 32 * 1024;
 
 const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -67,7 +65,7 @@ export const load: PageServerLoad = (event) => {
 		current: currentSiteRelease(row.id),
 		releases:
 			tab === 'releases'
-				? listDeploys(row.id, 20, undefined, 'site').map((d) => ({
+				? listDeploySummaries(row.id, 20, undefined, 'site').map((d) => ({
 						id: d.id,
 						kind: d.kind,
 						status: d.status,
@@ -76,8 +74,7 @@ export const load: PageServerLoad = (event) => {
 						finishedAt: d.finishedAt,
 						releaseDir: d.releaseDir,
 						commit: d.commit,
-						error: d.error,
-						log: d.log.length > LOG_TAIL ? d.log.slice(-LOG_TAIL) : d.log
+						error: d.error
 					}))
 				: []
 	};
@@ -181,7 +178,7 @@ export const actions: Actions = {
 		);
 		// only a release this site deployed successfully can be switched back to
 		const known = parsed.data
-			? listDeploys(row.id, 50, undefined, 'site').find(
+			? listDeploySummaries(row.id, 50, undefined, 'site').find(
 					(d) =>
 						d.status === 'ok' &&
 						d.releaseDir === parsed.data.releaseDir &&

@@ -170,3 +170,15 @@ export function memoryToMb(max: string | null): string {
 	const n = Number(m[1]);
 	return String(m[2] === 'G' ? n * 1024 : m[2] === 'K' ? Math.max(1, Math.round(n / 1024)) : n);
 }
+
+/** The log of a deploy (GET /api/deploys/:id/log); empty when it cannot be read. */
+export async function fetchDeployLog(id: number): Promise<string> {
+	try {
+		const res = await fetch(`/api/deploys/${id}/log`);
+		if (!res.ok) return '';
+		const body = (await res.json()) as { log?: unknown };
+		return typeof body.log === 'string' ? body.log : '';
+	} catch {
+		return '';
+	}
+}
