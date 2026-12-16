@@ -95,6 +95,7 @@ export const load: PageServerLoad = async (event) => {
 			user: row.user,
 			dir: row.dir,
 			nodeVersion: row.nodeVersion,
+			nodeEnv: row.nodeEnv,
 			execMode: row.execMode,
 			instances: row.instances,
 			currentRelease: row.currentRelease,

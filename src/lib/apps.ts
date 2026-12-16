@@ -182,3 +182,6 @@ export async function fetchDeployLog(id: number): Promise<string> {
 		return '';
 	}
 }
+
+/** The two NODE_ENV values offered as presets; anything else is a custom value. */
+export const NODE_ENV_PRESETS = ['production', 'development'] as const;

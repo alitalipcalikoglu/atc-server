@@ -121,6 +121,7 @@
 				{:else if t === 'env'}
 					<EnvTab
 						text={data.envText}
+						nodeEnv={data.app.nodeEnv}
 						canRestart={data.app.process !== null && data.app.process !== undefined}
 						onrestart={() => (active = { kind: 'restart', app: data.app })}
 					/>

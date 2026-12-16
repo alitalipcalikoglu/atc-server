@@ -116,6 +116,14 @@ export const envSchema = z
 	.refine((e) => Object.keys(e).length <= 200, 'too many')
 	.transform((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !RESERVED_ENV.has(k))));
 
+/** A NODE_ENV value: production, development or anything short a framework may switch on. */
+export const nodeEnvValue = z
+	.string()
+	.trim()
+	.regex(/^[A-Za-z0-9_.-]{1,40}$/);
+import { NODE_ENV_PRESETS } from '#lib/apps.js';
+export { NODE_ENV_PRESETS };
+
 export const appInput = z.object({
 	name: z.string().trim().min(1).max(80),
 	source: sourceSchema,
@@ -134,6 +142,7 @@ export const appInput = z.object({
 		.regex(/^v\d+\.\d+\.\d+$/)
 		.nullable()
 		.default(null),
+	nodeEnv: nodeEnvValue.default('production'),
 	env: envSchema.default({}),
 	recipe: z.array(recipeStep).max(30).default(DEFAULT_RECIPE),
 	sharedPaths: z.array(sharedPath).max(50).default([]),
@@ -225,6 +234,7 @@ export function createApp(input: AppInput, db: Db = getDb()): AppRow {
 			user: appUser(id),
 			dir: appDir(id),
 			nodeVersion: input.nodeVersion,
+			nodeEnv: input.nodeEnv,
 			source: JSON.stringify(input.source),
 			script: input.script,
 			args: JSON.stringify(input.args),
@@ -255,6 +265,7 @@ export function updateApp(
 		.set({
 			name: input.name,
 			nodeVersion: input.nodeVersion,
+			nodeEnv: input.nodeEnv,
 			...(input.source ? { source: JSON.stringify(input.source) } : {}),
 			script: input.script,
 			args: JSON.stringify(input.args),

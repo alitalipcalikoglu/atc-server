@@ -113,6 +113,7 @@ describe('runDeploy', () => {
 				name: 'Shop',
 				source: { kind: 'git', url: 'git@github.com:acme/shop.git', branch: 'main' },
 				script: 'index.js',
+				nodeEnv: 'development',
 				env: { A: '1' }
 			}),
 			db
@@ -138,7 +139,8 @@ describe('runDeploy', () => {
 			interpreter: string;
 			user: string;
 		};
-		expect(start.env).toEqual({ NODE_ENV: 'production', PORT: '4000', A: '1' });
+		// the app's run mode reaches the process (and the install/build steps through the runner)
+		expect(start.env).toEqual({ NODE_ENV: 'development', PORT: '4000', A: '1' });
 		expect(start).toMatchObject({ interpreter: '/opt/node', user: 'app-shop' });
 		expect(getApp('shop', db)!.currentRelease).toBe('/srv/apps/shop/releases/20261214-150000');
 		const [dep] = listDeploys('shop', 5, db);

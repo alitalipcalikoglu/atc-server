@@ -36,6 +36,8 @@ import {
 	pm2Name,
 	provisionApp,
 	recipeStep,
+	NODE_ENV_PRESETS,
+	nodeEnvValue,
 	RESERVED_ENV,
 	setAppSource,
 	type AppInput,
@@ -184,6 +186,7 @@ function inputOf(row: AppRow): Omit<AppInput, 'source'> {
 		execMode: row.execMode,
 		instances: row.instances,
 		nodeVersion: row.nodeVersion,
+		nodeEnv: row.nodeEnv,
 		env: appEnv(row),
 		recipe: appRecipe(row),
 		sharedPaths: appSharedPaths(row),
@@ -304,9 +307,19 @@ export async function envAction(event: RequestEvent): Promise<AppOutcome> {
 	const row = ownApp(event.params.id);
 	const parsed = await parseForm(
 		event.request,
-		z.object({ env: z.string().max(200_000) }).strict()
+		z
+			.object({
+				env: z.string().max(200_000),
+				nodeEnv: z.enum([...NODE_ENV_PRESETS, 'custom']).default('production'),
+				nodeEnvCustom: z.string().max(80).default('')
+			})
+			.strict()
 	);
 	if (!parsed.data) return invalid('env');
+	const mode = nodeEnvValue.safeParse(
+		parsed.data.nodeEnv === 'custom' ? parsed.data.nodeEnvCustom : parsed.data.nodeEnv
+	);
+	if (!mode.success) return invalid('env', { nodeEnvCustom: m.apps_env_mode_error() });
 	const { reserved, badLines } = envProblems(parsed.data.env);
 	if (reserved.length > 0 || badLines.length > 0) {
 		const message =
@@ -318,7 +331,7 @@ export async function envAction(event: RequestEvent): Promise<AppOutcome> {
 	const env = envSchema.safeParse(parseEnvText(parsed.data.env));
 	if (!env.success) return invalid('env', { env: m.apps_error_env() });
 	return guarded(event, 'env', row.id, () => {
-		updateApp(row.id, { ...inputOf(row), env: env.data });
+		updateApp(row.id, { ...inputOf(row), env: env.data, nodeEnv: mode.data });
 	});
 }
 

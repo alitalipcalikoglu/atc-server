@@ -432,7 +432,7 @@ export async function runDeploy(
 		.all();
 	const id = inserted.id;
 	const nodeBin = nodeBinFor(row, d.arch, d.nodeExec);
-	const baseEnv = { NODE_ENV: 'production', PORT: String(row.port) };
+	const baseEnv = { NODE_ENV: row.nodeEnv, PORT: String(row.port) };
 	const runSteps = makeStepRunner({
 		agent: d.agent,
 		user: row.user,

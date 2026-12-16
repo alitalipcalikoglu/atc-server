@@ -1,0 +1,1 @@
+ALTER TABLE `app` ADD `node_env` text DEFAULT 'production' NOT NULL;

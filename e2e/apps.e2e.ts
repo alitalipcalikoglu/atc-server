@@ -214,6 +214,21 @@ ownTest('environment variables reject reserved keys and offer a restart', async 
 	await expect(page.getByRole('textbox', { name: 'Değişkenler' })).toHaveValue(
 		'FOO=bar\nGREETING="hello world"'
 	);
+
+	// NODE_ENV comes from the run mode: a preset or a custom value, kept across reloads
+	const mode = page.getByRole('combobox', { name: 'Çalışma modu' });
+	await expect(mode).toContainText('production');
+	await mode.click();
+	await page.getByRole('option', { name: 'Özel değer' }).click();
+	await page.getByLabel('Özel NODE_ENV').fill('not valid!');
+	await page.getByRole('button', { name: 'Kaydet' }).click();
+	await expect(page.getByText('Geçerli bir NODE_ENV değeri girin.')).toBeVisible();
+	await page.getByLabel('Özel NODE_ENV').fill('staging');
+	await page.getByRole('button', { name: 'Kaydet' }).click();
+	await expect(page.getByText('Ortam değişkenleri kaydedildi')).toBeVisible();
+	await page.goto(`/apps/${id}?tab=env`);
+	await expect(page.getByRole('combobox', { name: 'Çalışma modu' })).toContainText('Özel değer');
+	await expect(page.getByLabel('Özel NODE_ENV')).toHaveValue('staging');
 });
 
 ownTest('logs show the last lines, follow live and can be cleared', async ({ own }, t) => {

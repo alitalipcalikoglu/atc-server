@@ -136,6 +136,8 @@ export const app = sqliteTable('app', {
 	dir: text('dir').notNull(),
 	/** Node version in use, e.g. v22.12.0; null = the panel's bundled runtime. */
 	nodeVersion: text('node_version'),
+	/** NODE_ENV of installs, builds and the running process; production unless overridden. */
+	nodeEnv: text('node_env').notNull().default('production'),
 	/** JSON { kind: 'git', url, branch } | { kind: 'archive' }. */
 	source: text('source').notNull(),
 	deployKeyEnc: text('deploy_key_enc'),
