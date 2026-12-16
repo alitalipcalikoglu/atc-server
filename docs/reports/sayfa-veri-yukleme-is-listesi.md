@@ -1,5 +1,7 @@
 # Sayfa veri yükleme raporu: iş listesi
 
+**Durum (2026-12-16):** Liste yedi fazda uygulandı (commit'ler `6127dfa`, `f29a845`, `42b39e0`, `387d364`, `aca7274`, `075ccbf`, `b4bd481`). Ortak altyapı: `src/lib/server/cache.ts` (kapsamlı bellek önbelleği) + `POST /api/refresh`; her `RefreshButton` önce kendi kapsamının önbelleklerini ezer, sonra veriyi yeniden çeker. Tamamlanmayan tek madde **Z3**: tarayıcı sekmesi kendi aboneliğini tanımak için uç nokta adresine ihtiyaç duyar; bu adres sayfa verisine konmaz (gizli belirteç taşır), bu yüzden `/api/push` çağrısı kalır. **O7** kısa yoldan yapıldı: dizin listesi 10 sn önbellekte, panelin her yazma işlemi (dosya eylemleri, yükleme, düzenleyici, dağıtımlar) ve "Yenile" düşürür. **Z2**'de iki zamanlayıcı korundu (ayrılma geç düşer), yalnızca kapsam daraltıldı.
+
 Tarih: 2026-12-16. Kaynak: `sayfa-veri-yukleme-raporu.md`. Her iş tek başına bir commit olacak büyüklükte; "etki" kullanıcının gördüğü farkı, "ölçek" dokunulan dosyaları özetler.
 
 Önceliklendirme ölçütü: sayfa açılışını saniyeler mertebesinde bekleten ya da **yanlış/bayat veri gösteren** işler güçlü; gereksiz ama ucuz çağrılar ve agent'taki sıralı döngüler orta; tasarruf küçük olan temizlikler zayıf.
