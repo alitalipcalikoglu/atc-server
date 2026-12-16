@@ -267,6 +267,8 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 		.getByRole('button', { name: /ayrıntıları/ })
 		.click();
 	await expect(page.getByTestId('run-dialog')).toContainText('unchanged 1188');
+	// the repository tile says when restic measured it (the value is cached between loads)
+	await expect(page.getByText(/anlık görüntü · .* · ölçüm /)).toBeVisible();
 	await page.getByTestId('run-dialog').getByRole('button', { name: 'Kapat' }).click();
 
 	// the home alert is gone once a backup succeeded

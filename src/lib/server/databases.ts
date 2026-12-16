@@ -275,6 +275,14 @@ export function connectionInfo(row: DatabaseRow, secrets: { password: string }) 
 export function listDatabases(db: Db = getDb()): DatabaseRow[] {
 	return db.select().from(database).orderBy(database.name).all();
 }
+/** `{id, name}` of every managed database, for pickers and labels. */
+export function listDatabaseNames(db: Db = getDb()): { id: string; name: string }[] {
+	return db
+		.select({ id: database.id, name: database.name })
+		.from(database)
+		.orderBy(database.name)
+		.all();
+}
 export function getDatabase(id: string, db: Db = getDb()): DatabaseRow | undefined {
 	return db.select().from(database).where(eq(database.id, id)).get();
 }

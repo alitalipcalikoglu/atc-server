@@ -183,3 +183,15 @@ export type ActiveBackup =
 	| { kind: 'browse'; path: string }
 	| { kind: 'deleteSnapshot'; snapshot: string; shortId: string; label: string; time: string }
 	| { kind: 'deleteAllSnapshots'; count: number; filter: SnapshotFilter };
+
+/** The log of a run (GET /api/backups/runs/:id/log); empty when it cannot be read. */
+export async function fetchRunLog(runId: number): Promise<string> {
+	try {
+		const res = await fetch(`/api/backups/runs/${runId}/log`);
+		if (!res.ok) return '';
+		const body = (await res.json()) as { log?: unknown };
+		return typeof body.log === 'string' ? body.log : '';
+	} catch {
+		return '';
+	}
+}

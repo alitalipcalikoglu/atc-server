@@ -90,11 +90,18 @@
 		<StatTile
 			label={m.backup_stat_repo()}
 			value={data.stats ? formatBytes(data.stats.size) : m.backup_stat_unknown()}
-			hint={m.backup_stat_repo_hint({
-				snapshots: data.stats?.snapshots ?? 0,
-				kind: repoKindLabels[data.repo.kind](),
-				target: data.repo.target
-			})}
+			hint={data.stats
+				? m.backup_stat_repo_hint_measured({
+						snapshots: data.stats.snapshots,
+						kind: repoKindLabels[data.repo.kind](),
+						target: data.repo.target,
+						time: formatDateTime(data.stats.at)
+					})
+				: m.backup_stat_repo_hint({
+						snapshots: 0,
+						kind: repoKindLabels[data.repo.kind](),
+						target: data.repo.target
+					})}
 		/>
 	</CardGrid>
 

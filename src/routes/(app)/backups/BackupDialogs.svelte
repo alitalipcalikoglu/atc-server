@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fetchRunLog } from '#lib/backups.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -110,8 +111,21 @@
 		const a = active;
 		return a?.kind === 'run-log' ? (data.runs.find((r) => r.id === a.runId) ?? null) : null;
 	});
+	// the log text is not in the page data: fetched when the dialog opens for a non-restore run
+	let logText = $state<{ runId: number; text: string } | null>(null);
+	$effect(() => {
+		const a = active;
+		if (a?.kind !== 'run-log' || runOf?.kind === 'restore') return;
+		const runId = a.runId;
+		untrack(() => {
+			logText = null;
+			void fetchRunLog(runId).then((text) => {
+				if (active?.kind === 'run-log' && active.runId === runId) logText = { runId, text };
+			});
+		});
+	});
 	const logRows = $derived(
-		(runOf?.log ?? '')
+		(logText?.text ?? '')
 			.split('\n')
 			.filter((l) => l !== '')
 			.map((text, id) => ({ id, text }))
@@ -406,6 +420,8 @@
 							{m.backup_restore_open()}
 						</Button>
 					</div>
+				{:else if logText === null}
+					<p class="text-sm text-muted-foreground" aria-busy="true">{m.backup_run_log_loading()}</p>
 				{:else if logRows.length > 0}
 					<LogView rows={logRows} label={m.backup_run_log()} class={DIALOG_LOG_CLASS} />
 				{:else}

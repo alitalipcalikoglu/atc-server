@@ -2,6 +2,7 @@
 // audit. Every mutation needs sudo mode; secrets never reach the audit log.
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
+import { invalidateBackupCaches } from '#lib/server/backup-view.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { guarded, invalid, startAudited, type Outcome } from '#lib/server/action-kit.js';
 import { parseForm } from '#lib/server/forms.js';
@@ -140,7 +141,11 @@ export async function connectAction(event: RequestEvent): Promise<Outcome> {
 		AREA,
 		'repo.connect',
 		describeRepo(repo).target,
-		async () => ({ existed: (await connectRepo(repo)).existed }),
+		async () => {
+			const r = await connectRepo(repo);
+			invalidateBackupCaches();
+			return { existed: r.existed };
+		},
 		{ kind: repo.kind }
 	);
 	if (!outcome.ok && WRONG_PASSWORD.test(outcome.error))
@@ -170,6 +175,7 @@ export async function removeAction(event: RequestEvent): Promise<Outcome> {
 	if (!repo) return invalid('remove', m.backup_error_no_repo());
 	return guarded(event, AREA, 'repo.remove', describeRepo(repo).target, () => {
 		clearRepo();
+		invalidateBackupCaches();
 		return { target: describeRepo(repo).target };
 	});
 }

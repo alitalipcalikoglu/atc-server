@@ -1,6 +1,7 @@
 // Read side of the Backups page: one loader per tab that turns the backup service into the plain
 // view models the components render, plus the attention check the panel home shows.
-import { listDatabases } from '#lib/server/databases.js';
+import { listDatabaseNames } from '#lib/server/databases.js';
+import { Cached } from '#lib/server/cache.js';
 import {
 	describeRepo,
 	filesSelection,
@@ -12,6 +13,7 @@ import {
 	listSnapshots,
 	repoStats,
 	resticStatus,
+	backupHooks,
 	type BackupPlan,
 	countClearableRuns
 } from '#lib/server/backups.js';
@@ -52,6 +54,7 @@ export type RunView = {
 	files: number;
 	snapshotId: string | null;
 	error: string | null;
+	/** Restore directory for restore rows; empty for the others (see runView). */
 	log: string;
 };
 export type SnapshotView = {
@@ -75,7 +78,8 @@ export type BackupData = {
 	runs: RunView[];
 	/** The newest file run (overview only); the "last backup" tile. */
 	lastFiles: RunView | null;
-	stats: { size: number; snapshots: number } | null;
+	/** Repository size and count, and when restic measured them (cached). */
+	stats: { size: number; snapshots: number; at: string } | null;
 	snapshots: SnapshotView[] | null;
 	restores: RunView[];
 	/** Overview: how many records "clear history" removes (the table shows a window of 30). */
@@ -130,26 +134,46 @@ function runView(row: ReturnType<typeof listRuns>[number]): RunView {
 		files: row.files,
 		snapshotId: row.snapshotId,
 		error: row.error,
-		log: row.log
+		// a restore's "log" is its directory and is shown in the row; a run's log is fetched when
+		// its dialog opens (GET /api/backups/runs/:id/log), not shipped with the list
+		log: row.kind === 'restore' ? row.log : ''
 	};
 }
 
 const filterTags: Record<SnapshotFilter, string[]> = { all: [], files: ['files'], db: ['db'] };
+
+// Both restic reads walk the repository (minutes on a big one), so they live in the cache: every
+// finished run, the repository actions and the card's "Yenile" drop them; the TTL only bounds drift
+// from changes made outside the panel.
+const RESTIC_TTL_MS = 6 * 60 * 60_000;
+const statsCache = new Cached('restic.stats', ['backups'], RESTIC_TTL_MS, () => repoStats());
+const snapshotsCache = new Cached('restic.snapshots', ['backups'], RESTIC_TTL_MS, () =>
+	listSnapshots()
+);
+export function invalidateBackupCaches(): void {
+	statsCache.invalidate();
+	snapshotsCache.invalidate();
+}
+backupHooks.finished.push(() => invalidateBackupCaches());
 
 /** Loads only what the tab shows. */
 export async function loadBackups(
 	tab: BackupTab,
 	filter: SnapshotFilter = 'all'
 ): Promise<BackupData> {
-	const [status] = await Promise.all([soft(resticStatus())]);
+	// the plan tab shows nothing of restic itself
+	const status = tab === 'plan' ? null : await soft(resticStatus());
 	const repo = getRepo();
 	const plan = getPlan();
 	const ready = status?.installed === true && repo !== null;
-	const databases = listDatabases().map((d) => ({ id: d.id, name: d.name }));
-	const [stats, snapshots] = await Promise.all([
-		tab === 'overview' && ready ? soft(repoStats()) : null,
-		tab === 'snapshots' && ready ? soft(listSnapshots(filterTags[filter])) : null
+	const databases = listDatabaseNames();
+	const [stats, all] = await Promise.all([
+		tab === 'overview' && ready ? soft(statsCache.get()) : null,
+		tab === 'snapshots' && ready ? soft(snapshotsCache.get()) : null
 	]);
+	// one cached list for every filter; the tags are on the rows
+	const tags = filterTags[filter];
+	const snapshots = all ? all.filter((s) => tags.every((t) => s.tags.includes(t))) : null;
 	const runs = tab === 'overview' ? listRuns(30).map(runView) : [];
 	// "the last backup" is the newest file run wherever it sits in the history, never the window
 	const lastFiles = tab === 'overview' ? lastRun('files') : undefined;
@@ -166,7 +190,13 @@ export async function loadBackups(
 		lastFiles: lastFiles ? runView(lastFiles) : null,
 		runsClearable: tab === 'overview' ? countClearableRuns() : 0,
 		snapshotFilter: filter,
-		stats: stats ? { size: stats.totalSize, snapshots: stats.snapshotsCount } : null,
+		stats: stats
+			? {
+					size: stats.totalSize,
+					snapshots: stats.snapshotsCount,
+					at: new Date(statsCache.peek()?.at ?? Date.now()).toISOString()
+				}
+			: null,
 		snapshots: snapshots
 			? snapshots
 					.map((s) => ({
