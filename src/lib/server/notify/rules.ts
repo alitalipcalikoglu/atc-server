@@ -8,6 +8,7 @@ import { agentReady, loadDisks, subscribeStats } from '#lib/server/monitor.js';
 import { listServices, updatesSummary, updateHooks } from '#lib/server/system.js';
 import { getCaddyInfo } from '#lib/server/caddy/status.js';
 import { backupHooks } from '#lib/server/backups.js';
+import { refreshFindings } from '#lib/server/security-view.js';
 import { deployHooks } from '#lib/server/deploy-jobs.js';
 import { schedule } from '#lib/server/scheduler.js';
 import {
@@ -332,6 +333,7 @@ export function startRules(): void {
 		if (disks) evaluateDisks(disks, rules);
 		evaluateServices(await listServices().catch(() => []));
 		evaluateLogins(getDb(), rules, new Date());
+		if (agentReady()) await refreshFindings().catch(() => null);
 	});
 	schedule('rules.certs-updates', '15 * * * *', async () => {
 		const rules = getRules();

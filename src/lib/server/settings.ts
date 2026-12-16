@@ -93,7 +93,27 @@ export const settingSchemas = {
 		autoCheck: z.boolean().default(true)
 	}),
 	/** The last self-update job, so the UI can show it after the panel restarted. */
-	update_state: z.object({ id: z.string(), version: z.string(), startedAt: z.string() })
+	update_state: z.object({ id: z.string(), version: z.string(), startedAt: z.string() }),
+	/** The last GitHub release check, so a restart does not hide a known update until the next daily check. */
+	update_check: z
+		.object({
+			at: z.string(),
+			info: z
+				.object({
+					version: z.string(),
+					tag: z.string(),
+					name: z.string(),
+					notes: z.string(),
+					publishedAt: z.string(),
+					prerelease: z.boolean(),
+					downloadUrl: z.string(),
+					sha256: z.string().nullable(),
+					htmlUrl: z.string()
+				})
+				.nullable(),
+			error: z.string().nullable()
+		})
+		.nullable()
 } as const;
 
 export type SettingKey = keyof typeof settingSchemas;

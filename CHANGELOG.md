@@ -5,6 +5,9 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Eklenenler
+- Panel ana sayfası: güvenlik bulguları 5 dakikalık kural döngüsünde hesaplanıp önbellekten okunur (her güvenlik eylemi önbelleği düşürür), bağımsız okumalar paralel çalışır, kök disk ajan yerine doğrudan dosya sisteminden ölçülür.
+- Panel güncelleme kontrolünün sonucu veritabanına yazılır; yeniden başlatma sonrası ana sayfa ve Ayarlar › Güncellemeler bilinen sürümü hemen gösterir.
+- Ayarlar › Bağımlılıklar durumu 30 dakika önbellekte; "Yenile", "Kontrol et" ve biten yükseltme işleri yeniden okutur.
 - Yedekler: depo istatistiği ve anlık görüntü listesi önbellekte tutulur; her yedek/kontrol/silme işi bitince, depo bağlanıp ayrılınca ve "Yenile" ile yeniden okunur. Depo kartı ölçümün ne zaman alındığını söyler. Süzgeç değişimi depoyu yeniden taramaz; çalıştırma günlükleri listeyle değil pencere açılınca çekilir; plan sekmesi restic'i sorgulamaz.
 - Kartlardaki "Yenile" düğmesi artık sunucu önbelleğini de ezer: önce kartın kapsamındaki önbellekler boşaltılır (`POST /api/refresh`), sonra veri yeniden çekilir; böylece bellekten gelen değerler istendiğinde anlık hâle gelir.
 - Yedekler › Genel bakış "Son yedekleme" kartı son 30 kayıt penceresinden değil doğrudan son dosya yedeğinden okunur (çok veritabanlı planlarda kart "hiç" diyebiliyordu).

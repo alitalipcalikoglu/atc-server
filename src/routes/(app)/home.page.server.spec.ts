@@ -4,14 +4,14 @@ import { fakeDisks, fakeNow } from '#lib/server/metrics-fake.js';
 const monitor = vi.hoisted(() => ({
 	agentReady: vi.fn(),
 	latestStats: vi.fn(),
-	loadDisks: vi.fn()
+	rootDisk: vi.fn()
 }));
 vi.mock('#lib/server/monitor.js', () => monitor);
 vi.mock('#lib/server/system.js', () => ({
 	updatesSummary: () => Promise.resolve({ count: 3, security: 1 })
 }));
 vi.mock('#lib/server/security-view.js', () => ({
-	findingsNow: () => Promise.resolve(['firewall_off', 'ssh_password_on'])
+	cachedFindings: () => Promise.resolve(['firewall_off', 'ssh_password_on'])
 }));
 const alerts = vi.hoisted(() => ({ openAlertCount: vi.fn() }));
 vi.mock('#lib/server/notification-view.js', () => alerts);
@@ -41,13 +41,19 @@ describe('home load', () => {
 		vi.resetAllMocks();
 		alerts.openAlertCount.mockReturnValue(0);
 		panel.updateAttention.mockReturnValue(null);
+		monitor.rootDisk.mockResolvedValue({ total: 100, free: 50, usedPercent: 50 });
 	});
 
 	it('agent up: uses agent stats and the root disk', async () => {
 		const stats = fakeNow();
 		monitor.agentReady.mockReturnValue(true);
 		monitor.latestStats.mockReturnValue(stats);
-		monitor.loadDisks.mockResolvedValue(fakeDisks);
+		const root = fakeDisks.find((d) => d.mount === '/')!;
+		monitor.rootDisk.mockResolvedValue({
+			total: root.totalBytes,
+			free: root.availableBytes,
+			usedPercent: 30
+		});
 		const data = await run();
 		expect(data.install.agentUp).toBe(true);
 		expect(data.securityFindings).toBe(2);
@@ -55,7 +61,7 @@ describe('home load', () => {
 		expect(data.openAlerts).toBe(0);
 		expect(data.uptimeSeconds).toBe(stats.uptimeSec);
 		expect(data.cores).toBe(stats.cpu.cores.length);
-		expect(data.disk.total).toBe(fakeDisks[0]?.totalBytes);
+		expect(data.disk.total).toBe(root.totalBytes);
 		expect(data.disk.usedPercent).toBe(30);
 	});
 
@@ -67,7 +73,8 @@ describe('home load', () => {
 		expect(data.install.agentSocketPath).toBe('/run/atc/agent.sock');
 		expect(data.disk.total).toBeGreaterThan(0);
 		expect(data.cores).toBeGreaterThan(0);
-		expect(monitor.loadDisks).not.toHaveBeenCalled();
+		// the root disk never needs the agent
+		expect(monitor.rootDisk).toHaveBeenCalledTimes(1);
 	});
 
 	it('reports the number of open warning and critical alerts', async () => {

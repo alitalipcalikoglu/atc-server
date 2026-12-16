@@ -20,8 +20,18 @@ import {
 	type SshView,
 	type UserView
 } from '#lib/security.js';
+import { Cached } from '#lib/server/cache.js';
 
 const soft = <T>(work: Promise<T>): Promise<T | null> => work.catch(() => null);
+
+// The home banner only needs the count, so the findings live in the cache: the 5-minute rule run
+// refreshes them, every security action drops them, "Yenile" on the home busts them.
+const findingsCache = new Cached('security.findings', ['home', 'security'], 5 * 60_000, () =>
+	findingsNow()
+);
+export const cachedFindings = (): Promise<SecurityFindingCode[] | null> => findingsCache.get();
+export const refreshFindings = (): Promise<SecurityFindingCode[] | null> => findingsCache.refresh();
+export const invalidateFindings = (): void => findingsCache.invalidate();
 
 /** What is wrong right now; `null` when the host cannot be queried. */
 export async function findingsNow(): Promise<SecurityFindingCode[] | null> {

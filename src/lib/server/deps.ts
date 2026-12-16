@@ -3,6 +3,7 @@
 // known locally; per-row upgrades through the apt job or the restic installer. Under
 // ATC_E2E_FAKE_STATS=1 a fixed list stands in for the agent.
 import { agent } from '#lib/server/agent/client.js';
+import { Cached } from '#lib/server/cache.js';
 import { installRestic } from '#lib/server/backups.js';
 import { runningJob, startJob, type Job } from '#lib/server/jobs.js';
 import { APT_JOB, runUpgrade } from '#lib/server/system.js';
@@ -153,6 +154,18 @@ const FAKE_ITEMS: RawItem[] = [
 ];
 let fakeUpgraded = false;
 
+// `deps.status` queries apt and the release APIs (up to 90 s): cached for the tab, dropped by its
+// "Yenile", by "Kontrol et" (which also refreshes the package index) and after an upgrade job.
+const depsCache = new Cached('deps.status', ['settings'], 30 * 60_000, () =>
+	agent.call('deps.status', { refresh: false }, { timeoutMs: 90_000 })
+);
+async function depsStatus(refresh: boolean): Promise<OpResult<'deps.status'>> {
+	if (!refresh) return depsCache.get();
+	const value = await agent.call('deps.status', { refresh: true }, { timeoutMs: 360_000 });
+	depsCache.set(value);
+	return value;
+}
+
 export async function loadDependencies(refresh = false): Promise<DependenciesData> {
 	// the fake "finds" the caddy update again on every refresh, so each E2E run starts the same
 	if (fake() && refresh) fakeUpgraded = false;
@@ -163,7 +176,7 @@ export async function loadDependencies(refresh = false): Promise<DependenciesDat
 				),
 				checkedAt: new Date().toISOString()
 			}
-		: await agent.call('deps.status', { refresh }, { timeoutMs: refresh ? 360_000 : 90_000 });
+		: await depsStatus(refresh);
 	const items = [panelItem(), ...raw.items.map(toView).filter((v) => v !== null)];
 	return {
 		items,
@@ -180,9 +193,13 @@ export function upgradeDependency(item: DependencyView): Job {
 	return startJob(
 		APT_JOB,
 		async (emit) => {
-			const r = await runUpgrade(emit, [pkg]);
-			if (fake() && item.id === 'caddy') fakeUpgraded = true;
-			return r;
+			try {
+				const r = await runUpgrade(emit, [pkg]);
+				if (fake() && item.id === 'caddy') fakeUpgraded = true;
+				return r;
+			} finally {
+				depsCache.invalidate();
+			}
 		},
 		{ exclusive: true }
 	);

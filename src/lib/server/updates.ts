@@ -94,7 +94,7 @@ export function setSource(
 		current.tokenEnc !== next.tokenEnc ||
 		current.includePrerelease !== next.includePrerelease
 	)
-		cache = null;
+		resetUpdateCache({ db });
 	return next;
 }
 const token = (s: UpdateSource) => (s.tokenEnc ? decryptSecret(s.tokenEnc) : null);
@@ -132,7 +132,33 @@ export function toReleaseInfo(r: GhRelease): ReleaseInfo {
 	};
 }
 
-let cache: { at: number; info: ReleaseInfo | null; error: string | null } | null = null;
+type CheckEntry = { at: number; info: ReleaseInfo | null; error: string | null };
+// memory first; the persisted copy (settings.update_check) survives a panel restart
+let cache: CheckEntry | null = null;
+function remember(entry: CheckEntry, db: Db): void {
+	cache = entry;
+	try {
+		setSetting(
+			'update_check',
+			{ at: new Date(entry.at).toISOString(), info: entry.info, error: entry.error },
+			db
+		);
+	} catch (e) {
+		log.warn({ err: e }, 'could not persist the update check');
+	}
+}
+function recall(db?: Db): CheckEntry | null {
+	if (cache) return cache;
+	let saved: SettingValue<'update_check'> | null | undefined;
+	try {
+		saved = getSetting('update_check', db ?? getDb());
+	} catch {
+		return null; // no database yet (boot, unit tests): nothing remembered
+	}
+	if (!saved) return null;
+	cache = { at: Date.parse(saved.at), info: saved.info, error: saved.error };
+	return cache;
+}
 /** Latest release on GitHub (cached 30 min); null when there is none. Throws on network/auth errors. */
 export async function checkForUpdate(
 	opts: { force?: boolean; db?: Db } = {}
@@ -144,7 +170,7 @@ export async function checkForUpdate(
 		const repo = getSource(db).repo;
 		if (repo === 'e2e/private') {
 			const message = 'repository not found or private (set a token)';
-			cache = { at: Date.now(), info: null, error: message };
+			remember({ at: Date.now(), info: null, error: message }, db);
 			throw new Error(message);
 		}
 		const latest: ReleaseInfo = {
@@ -158,19 +184,21 @@ export async function checkForUpdate(
 			sha256: null,
 			htmlUrl: 'https://example.invalid/releases/v9.9.9'
 		};
-		cache = { at: Date.now(), info: latest, error: null };
+		const at = Date.now();
+		remember({ at, info: latest, error: null }, db);
 		return {
 			latest,
 			updateAvailable: isNewer(latest.version),
-			checkedAt: new Date(cache.at).toISOString()
+			checkedAt: new Date(at).toISOString()
 		};
 	}
-	if (!opts.force && cache && Date.now() - cache.at < 30 * 60_000) {
-		if (cache.error) throw new Error(cache.error);
+	const known = recall(db);
+	if (!opts.force && known && Date.now() - known.at < 30 * 60_000) {
+		if (known.error) throw new Error(known.error);
 		return {
-			latest: cache.info,
-			updateAvailable: cache.info ? isNewer(cache.info.version) : false,
-			checkedAt: new Date(cache.at).toISOString()
+			latest: known.info,
+			updateAvailable: known.info ? isNewer(known.info.version) : false,
+			checkedAt: new Date(known.at).toISOString()
 		};
 	}
 	const source = getSource(db);
@@ -210,18 +238,28 @@ export async function checkForUpdate(
 				if (hex) info.sha256 = hex;
 			}
 		}
-		cache = { at: Date.now(), info, error: null };
+		const at = Date.now();
+		remember({ at, info, error: null }, db);
 		return {
 			latest: info,
 			updateAvailable: info ? isNewer(info.version) : false,
-			checkedAt: new Date(cache.at).toISOString()
+			checkedAt: new Date(at).toISOString()
 		};
 	} catch (e) {
-		cache = { at: Date.now(), info: null, error: e instanceof Error ? e.message : String(e) };
+		remember({ at: Date.now(), info: null, error: e instanceof Error ? e.message : String(e) }, db);
 		throw e;
 	}
 }
-export const resetUpdateCache = () => (cache = null);
+/** Forgets the last check; with `keepPersisted` only the memory copy (what a restart does). */
+export function resetUpdateCache(opts: { keepPersisted?: boolean; db?: Db } = {}): void {
+	cache = null;
+	if (opts.keepPersisted) return;
+	try {
+		deleteSetting('update_check', opts.db ?? getDb());
+	} catch {
+		// no database yet (unit tests without one): nothing persisted either
+	}
+}
 
 export type UpdatePeek = {
 	latest: ReleaseInfo | null;
@@ -230,13 +268,14 @@ export type UpdatePeek = {
 	error: string | null;
 };
 /** The last check result without any network call (null = never checked since the panel started). */
-export function peekUpdate(): UpdatePeek | null {
-	if (!cache) return null;
+export function peekUpdate(db?: Db): UpdatePeek | null {
+	const known = recall(db);
+	if (!known) return null;
 	return {
-		latest: cache.info,
-		updateAvailable: cache.info ? isNewer(cache.info.version) : false,
-		checkedAt: new Date(cache.at).toISOString(),
-		error: cache.error
+		latest: known.info,
+		updateAvailable: known.info ? isNewer(known.info.version) : false,
+		checkedAt: new Date(known.at).toISOString(),
+		error: known.error
 	};
 }
 

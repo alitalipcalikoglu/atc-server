@@ -182,6 +182,18 @@ describe('updates', () => {
 		expect(peekUpdate()?.error).toMatch(/private/);
 	});
 
+	it('remembers the last check across a restart', async () => {
+		process.env.ATC_E2E_FAKE_STATS = '1';
+		resetUpdateCache({ db });
+		await checkForUpdate({ db });
+		// a restart loses the memory copy; the persisted one answers until the next check
+		resetUpdateCache({ keepPersisted: true });
+		expect(peekUpdate(db)).toMatchObject({ updateAvailable: true, error: null });
+		expect(peekUpdate(db)?.latest?.version).toBe('9.9.9');
+		resetUpdateCache({ db });
+		expect(peekUpdate(db)).toBeNull();
+	});
+
 	it('ends the e2e/failing run rolled back', async () => {
 		process.env.ATC_E2E_FAKE_STATS = '1';
 		setSource({ repo: 'e2e/failing', includePrerelease: false, autoCheck: true }, db);

@@ -3,6 +3,7 @@
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
+import { invalidateFindings } from '#lib/server/security-view.js';
 import { guarded, invalid, startAudited, type Outcome } from '#lib/server/action-kit.js';
 import { parseForm } from '#lib/server/forms.js';
 import {
@@ -56,6 +57,7 @@ const optional = (max: number) =>
 		.optional();
 
 export async function firewallAction(event: RequestEvent): Promise<Outcome> {
+	invalidateFindings();
 	requireSudo(event);
 	const parsed = await parseForm(event.request, z.object({ active: bool }).strict());
 	if (!parsed.data) return invalid('firewall', m.security_error_invalid());
@@ -69,6 +71,7 @@ export async function firewallAction(event: RequestEvent): Promise<Outcome> {
 }
 
 export async function addRuleAction(event: RequestEvent): Promise<Outcome> {
+	invalidateFindings();
 	requireSudo(event);
 	const parsed = await parseForm(
 		event.request,
@@ -106,6 +109,7 @@ export async function addRuleAction(event: RequestEvent): Promise<Outcome> {
 }
 
 export async function deleteRuleAction(event: RequestEvent): Promise<Outcome> {
+	invalidateFindings();
 	requireSudo(event);
 	const parsed = await parseForm(
 		event.request,
@@ -129,6 +133,7 @@ export async function deleteRuleAction(event: RequestEvent): Promise<Outcome> {
 }
 
 export async function sshAction(event: RequestEvent): Promise<Outcome> {
+	invalidateFindings();
 	requireSudo(event);
 	const parsed = await parseForm(
 		event.request,
@@ -183,6 +188,7 @@ async function knownUser(name: string) {
 }
 
 export async function passwordAction(event: RequestEvent): Promise<Outcome> {
+	invalidateFindings();
 	requireSudo(event);
 	const parsed = await parseForm(
 		event.request,
@@ -211,6 +217,7 @@ export async function passwordAction(event: RequestEvent): Promise<Outcome> {
 }
 
 export async function sudoAction(event: RequestEvent): Promise<Outcome> {
+	invalidateFindings();
 	requireSudo(event);
 	const parsed = await parseForm(event.request, z.object({ name: unixName, sudo: bool }).strict());
 	if (!parsed.data) return invalid('sudo', m.security_error_invalid());
@@ -231,6 +238,7 @@ export async function sudoAction(event: RequestEvent): Promise<Outcome> {
 }
 
 export async function addKeyAction(event: RequestEvent): Promise<Outcome> {
+	invalidateFindings();
 	requireSudo(event);
 	const parsed = await parseForm(
 		event.request,
@@ -255,6 +263,7 @@ export async function addKeyAction(event: RequestEvent): Promise<Outcome> {
 }
 
 export async function removeKeyAction(event: RequestEvent): Promise<Outcome> {
+	invalidateFindings();
 	requireSudo(event);
 	const parsed = await parseForm(
 		event.request,
@@ -286,6 +295,7 @@ export async function removeKeyAction(event: RequestEvent): Promise<Outcome> {
 }
 
 export function installFail2banAction(event: RequestEvent): Outcome {
+	invalidateFindings();
 	requireSudo(event);
 	return startAudited(
 		event,
@@ -298,6 +308,7 @@ export function installFail2banAction(event: RequestEvent): Outcome {
 }
 
 export async function fail2banConfigAction(event: RequestEvent): Promise<Outcome> {
+	invalidateFindings();
 	requireSudo(event);
 	const parsed = await parseForm(
 		event.request,
@@ -331,6 +342,7 @@ export async function fail2banConfigAction(event: RequestEvent): Promise<Outcome
 }
 
 export async function banAction(event: RequestEvent): Promise<Outcome> {
+	invalidateFindings();
 	requireSudo(event);
 	const parsed = await parseForm(
 		event.request,
@@ -376,6 +388,7 @@ const userForm = z
 	});
 
 export async function addUserAction(event: RequestEvent): Promise<Outcome> {
+	invalidateFindings();
 	requireSudo(event);
 	const parsed = await parseForm(event.request, userForm);
 	if (!parsed.data) {
@@ -395,6 +408,7 @@ export async function addUserAction(event: RequestEvent): Promise<Outcome> {
 }
 
 export async function deleteUserAction(event: RequestEvent): Promise<Outcome> {
+	invalidateFindings();
 	requireSudo(event);
 	const parsed = await parseForm(
 		event.request,
