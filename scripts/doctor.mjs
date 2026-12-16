@@ -1,5 +1,5 @@
 // Prints the health of an installation; exit 1 when something is wrong. Safe to run as any user.
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { APP_DIR, CONF_DIR, readEnv } from './lib/env.mjs';
 
@@ -32,6 +32,11 @@ ok(
 );
 ok('atc-agent.service active', unitActive('atc-agent'));
 ok('atc-panel.service active', unitActive('atc-panel'));
+ok('pm2-root.service active', unitActive('pm2-root'));
+// written by the unit; without that directory the daemon cannot start any app
+const pm2Record = `${APP_DIR}/pm2-release`;
+const pm2Release = existsSync(pm2Record) ? readFileSync(pm2Record, 'utf8').trim() : '';
+ok('pm2 release on disk', pm2Release !== '' && existsSync(pm2Release), pm2Release || 'unknown');
 ok(`agent socket ${socket}`, existsSync(socket) && statSync(socket).isSocket());
 try {
 	const res = await fetch(`http://127.0.0.1:${port}/api/health`, {

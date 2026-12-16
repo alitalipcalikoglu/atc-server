@@ -133,8 +133,7 @@ chown -R root:root "$release"
 chmod -R a+rX "$release"
 ln -sfn "$release" "$APP_DIR/current"
 
-# keep the last 3 releases
-ls -1dt "$APP_DIR"/releases/*/ 2>/dev/null | tail -n +4 | xargs -r rm -rf
+bash "$release/install/prune-releases.sh" "$APP_DIR"
 
 log "systemd birimleri"
 install -m 0644 "$release/install/atc-agent.service" /etc/systemd/system/atc-agent.service
@@ -154,6 +153,13 @@ systemctl enable --now atc-agent atc-panel >/dev/null
 # users may not be able to read: stop it so the unit brings up the installed one (apps resurrect)
 if ! systemctl is-active --quiet pm2-root && [ -S /root/.pm2/rpc.sock ]; then
 	PM2_HOME=/root/.pm2 node "$release/node_modules/pm2/bin/pm2" kill >/dev/null 2>&1 || true
+fi
+# a daemon whose release was deleted (installs before 1.3.0 did that) cannot start any app: bring it up
+# from this release; the saved apps are resurrected
+pm2_release=$(cat "$APP_DIR/pm2-release" 2>/dev/null || true)
+if systemctl is-active --quiet pm2-root && { [ -z "$pm2_release" ] || [ ! -d "$pm2_release" ]; }; then
+	log "pm2 yeniden başlatılıyor (uygulamalar kısa süre kapanıp açılır)"
+	systemctl restart pm2-root || true
 fi
 systemctl enable --now pm2-root >/dev/null 2>&1 || systemctl restart pm2-root || true
 systemctl restart atc-agent atc-panel
