@@ -1,4 +1,4 @@
-import { auditActions } from './auth';
+import { auditActions, readAdmin } from './auth';
 import { expect, test } from './fixtures';
 
 // The Playwright web server runs with ATC_E2E_FAKE_STATS=1 (no agent socket exists in the test env).
@@ -207,6 +207,22 @@ test('settings tab shows the interfaces and changes swap, auto-updates and power
 	await expect(page.getByTestId('powering')).toContainText('Sunucu yeniden başlıyor');
 	expect(auditActions()).toEqual(
 		expect.arrayContaining(['server.swap', 'server.autoUpdates', 'server.reboot'])
+	);
+
+	// powering off asks for the account password again; the field is never autofilled
+	await page.getByRole('button', { name: 'Kapat…' }).click();
+	const off = page.getByRole('dialog');
+	const pw = off.getByLabel('Hesap parolası');
+	await expect(pw).toHaveAttribute('type', 'password');
+	await expect(pw).toHaveAttribute('autocomplete', 'off');
+	await pw.fill('not-the-password');
+	await off.getByRole('button', { name: 'Kapat', exact: true }).click();
+	await expect(off.getByText('Parola hatalı; sunucu kapatılmadı.')).toBeVisible();
+	await pw.fill(readAdmin().password);
+	await off.getByRole('button', { name: 'Kapat', exact: true }).click();
+	await expect(page.getByTestId('powering')).toContainText('Sunucu kapanıyor');
+	expect(auditActions()).toEqual(
+		expect.arrayContaining(['server.poweroff.denied', 'server.poweroff'])
 	);
 });
 

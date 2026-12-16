@@ -14,6 +14,10 @@ import {
 	setTimezone
 } from '#lib/server/system-settings.js';
 import { reboot } from '#lib/server/system.js';
+import { getUserById } from '#lib/server/auth/users.js';
+import { verifyHash } from '#lib/server/security/password.js';
+import { audit } from '#lib/server/audit.js';
+import { loginByUsername } from '#lib/server/security/ratelimit.js';
 import { HOSTNAME_RE } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -116,8 +120,29 @@ export function rebootAction(event: RequestEvent): Promise<Outcome> {
 	});
 }
 
-export function powerOffAction(event: RequestEvent): Promise<Outcome> {
+const powerOffForm = z.object({ password: z.string().max(1024) }).strict();
+
+/**
+ * Powering the server off needs the account password again (a live session is not enough: the
+ * machine cannot be brought back from the panel). Wrong attempts count against the sign-in limiter
+ * of the same account and are audited.
+ */
+export async function powerOffAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
+	const parsed = await parseForm(event.request, powerOffForm);
+	if (!parsed.data) return invalid('poweroff', m.server_settings_poweroff_password_wrong());
+	const user = event.locals.user!;
+	const row = getUserById(user.id);
+	const blocked = loginByUsername.blockedFor(user.username);
+	if (blocked > 0) return invalid('poweroff', m.server_settings_poweroff_password_blocked());
+	if (!row || !(await verifyHash(row.passwordHash, parsed.data.password))) {
+		loginByUsername.fail(user.username);
+		audit(user.username, 'server.poweroff.denied', 'server', undefined, event.getClientAddress());
+		return invalid('poweroff', m.server_settings_poweroff_password_wrong(), {
+			password: m.server_settings_poweroff_password_wrong()
+		});
+	}
+	loginByUsername.reset(user.username);
 	return guarded(event, AREA, 'poweroff', 'server', async () => {
 		await powerOff();
 		return {};

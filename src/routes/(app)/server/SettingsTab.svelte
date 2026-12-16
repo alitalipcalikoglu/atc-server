@@ -45,6 +45,7 @@
 	let swapGb = $state('');
 	let swapJobId = $state<string | null>(null);
 	let powering = $state<'reboot' | 'poweroff' | null>(null);
+	let poweroffOpen = $state(false);
 	const swapGbNow = $derived(Math.round(settings.swap.totalBytes / 1024 ** 3));
 
 	async function toggleAutoUpdates(enabled: boolean): Promise<void> {
@@ -310,17 +311,41 @@
 					confirmLabel={m.server_settings_reboot_confirm()}
 					onconfirm={() => power('reboot')}
 				/>
-				<ConfirmButton
-					label={m.server_settings_poweroff()}
-					title={m.server_settings_poweroff_title()}
-					description={m.server_settings_poweroff_desc()}
-					confirmLabel={m.server_settings_poweroff_confirm()}
-					onconfirm={() => power('poweroff')}
-				/>
+				<!-- danger-outline like ConfirmButton; the confirm itself is the password dialog below -->
+				<Button
+					variant="outline"
+					class="tap border-destructive/50 text-destructive hover:text-destructive"
+					onclick={() => (poweroffOpen = true)}
+				>
+					{m.server_settings_poweroff()}
+				</Button>
 			</div>
 		</Card.Content>
 	</Card.Root>
 </CardGrid>
+
+<FormDialog
+	bind:open={poweroffOpen}
+	danger
+	title={m.server_settings_poweroff_title()}
+	description={m.server_settings_poweroff_desc()}
+	action={act('poweroff')}
+	submitLabel={m.server_settings_poweroff_confirm()}
+	onsuccess={() => (powering = 'poweroff')}
+>
+	{#snippet children(errors: Record<string, string>)}
+		<TextField
+			id="poweroff-password"
+			name="password"
+			type="password"
+			autocomplete="off"
+			label={m.server_settings_poweroff_password()}
+			help={m.server_settings_poweroff_password_help()}
+			error={errors.password}
+			required
+		/>
+	{/snippet}
+</FormDialog>
 
 <FormDialog
 	bind:open={swapOpen}
