@@ -193,6 +193,8 @@ export function fakeDocker(): typeof fakeState {
 }
 
 /** Fake lookup: the engine accepts an id or a container name. */
+/** Networks the create/edit form gave a fake container, by name. */
+const fakeNetworksOf = new Map<string, string[]>();
 function fakeFind(ref: string): DockerContainer | undefined {
 	return (
 		fakeState.containers.get(ref) ?? [...fakeState.containers.values()].find((c) => c.name === ref)
@@ -311,7 +313,7 @@ export async function inspectContainer(id: string): Promise<ContainerDetail> {
 			labels: c.labels,
 			ports: c.ports,
 			mounts: [{ type: 'volume', source: 'atc-pg-data', destination: '/var/lib/postgresql' }],
-			networks: ['atc'],
+			networks: fakeNetworksOf.get(c.name) ?? ['atc'],
 			tty: false,
 			health: c.state === 'running' ? 'healthy' : null
 		};
@@ -612,7 +614,8 @@ export type ContainerCreateInput = {
 	ports: { host: number; container: number; proto: 'tcp' | 'udp' }[];
 	volumes: { name: string; path: string }[];
 	restartPolicy: RestartPolicy;
-	network: string;
+	/** At least one; the first is the container's primary network. */
+	networks: string[];
 };
 export const DOCKER_RECREATE_JOB = 'docker.recreate';
 /** Pulls the image if needed and creates + starts a panel-managed container, as a job. */
@@ -624,6 +627,7 @@ export function createContainer(input: ContainerCreateInput): Job {
 				if (fakeFind(input.name)) throw new Error(`container ${input.name} already exists`);
 				emit(`Pulling ${input.image}`);
 				emit(`Creating ${input.name}`);
+				fakeNetworksOf.set(input.name, input.networks);
 				fakeAddManaged({
 					name: input.name,
 					image: input.image,
@@ -664,7 +668,8 @@ export function createContainer(input: ContainerCreateInput): Job {
 					ports: input.ports,
 					volumes: input.volumes,
 					binds: [],
-					network: input.network,
+					network: input.networks[0],
+					extraNetworks: input.networks.slice(1),
 					restartPolicy: input.restartPolicy,
 					start: true
 				},
@@ -696,6 +701,7 @@ export function recreateContainer(
 				fakeState.containers.delete(c.id);
 				emit(`Pulling ${input.image}`);
 				emit(`Creating ${current.name}`);
+				fakeNetworksOf.set(current.name, input.networks);
 				fakeAddManaged({
 					name: current.name,
 					image: input.image,
@@ -735,7 +741,8 @@ export function recreateContainer(
 					ports: input.ports,
 					volumes: input.volumes,
 					binds: [],
-					network: input.network,
+					network: input.networks[0],
+					extraNetworks: input.networks.slice(1),
 					restartPolicy: input.restartPolicy,
 					start: true
 				},

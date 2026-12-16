@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process';
 import { defineOp, type OpContext } from './registry.ts';
 import { exec } from '../exec.ts';
 import { log } from '../log.ts';
+import { tailJsonLog, type LogRecord } from '../json-log.ts';
 import { readConfig, registryConfig } from '../registry-config.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { DockerContainer, OpParams, OpResult } from '../../../src/lib/shared/agent/ops.ts';
@@ -542,6 +543,7 @@ type RawInspect = {
 		Tty?: boolean;
 	};
 	HostConfig: {
+		LogConfig?: { Type?: string };
 		RestartPolicy?: { Name?: string };
 		PortBindings?: Record<string, { HostIp?: string; HostPort?: string }[] | null>;
 	};
@@ -654,6 +656,15 @@ defineOp('docker.container.create', async (p) => {
 	const r = json<{ Id: string }>(
 		await api('POST', `/containers/create?${q({ name: p.name })}`, createBody(p), 120_000)
 	);
+	// one by one: creating a container on several networks at once needs API 1.44
+	try {
+		for (const name of p.extraNetworks ?? [])
+			await api('POST', `/networks/${encodeURIComponent(name)}/connect`, { Container: r.Id });
+	} catch (e) {
+		// not started yet: leave no half-connected container behind under this name
+		await api('DELETE', `/containers/${r.Id}?force=true`).catch(() => undefined);
+		throw e;
+	}
 	if (p.start) await api('POST', `/containers/${r.Id}/start`, undefined, 120_000);
 	return { ok: true as const, id: r.Id.slice(0, 12) };
 });
@@ -1007,7 +1018,25 @@ async function consumeLogs(
 	splitter.flush(onLine);
 }
 
+/** The last lines straight from the log file; null for a log driver that keeps none. The engine's own
+ * `tail` never answers for a log that was truncated (see json-log.ts). */
+async function fileTail(id: string, count: number): Promise<LogRecord[] | null> {
+	const c = await inspect(id);
+	return c.LogPath && c.HostConfig.LogConfig?.Type === 'json-file'
+		? tailJsonLog(c.LogPath, count)
+		: null;
+}
+
 defineOp('docker.logs', async ({ id, tail, since }) => {
+	const own = await fileTail(id, tail);
+	if (own) {
+		const from = (since ?? 0) * 1000;
+		return {
+			lines: own
+				.filter((r) => !from || Date.parse(r.time) >= from)
+				.map(({ stream, line }) => ({ stream, line }))
+		};
+	}
 	const { res, tty } = await logStream(id, { tail, since });
 	const lines: { stream: 'out' | 'err'; line: string }[] = [];
 	await consumeLogs(res, tty, (stream, line) => {
@@ -1017,10 +1046,16 @@ defineOp('docker.logs', async ({ id, tail, since }) => {
 });
 
 defineOp('docker.logs.follow', async ({ id, tail }, ctx) => {
-	const { res, tty } = await logStream(id, { follow: true, tail });
+	// the engine only follows; the lines before that moment come from the file
+	const own = await fileTail(id, 1);
+	const { res, tty } = await logStream(id, { follow: true, tail: own ? 0 : tail });
+	const opened = Date.now();
 	const abort = () => res.destroy();
 	ctx.signal.addEventListener('abort', abort, { once: true });
 	try {
+		for (const r of (own && (await fileTail(id, tail))) ?? [])
+			if (!(Date.parse(r.time) > opened))
+				ctx.emit('log', { stream: r.stream, line: r.line, at: r.time });
 		await consumeLogs(res, tty, (stream, line) =>
 			ctx.emit('log', { stream, line, at: new Date().toISOString() })
 		);

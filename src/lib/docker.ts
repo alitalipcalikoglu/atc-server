@@ -114,13 +114,25 @@ export type ContainerForm = {
 	/** Command line; empty runs the image's default. */
 	command: string;
 	restartPolicy: RestartPolicy;
-	network: string;
+	networks: string[];
 };
 export const STACK_VERBS = ['up', 'down', 'pull', 'restart'] as const;
 export type StackVerb = (typeof STACK_VERBS)[number];
 /** Label compose puts on every container of a project. */
 export const COMPOSE_LABEL = 'com.docker.compose.project';
 export const STACK_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+
+/** Docker refuses to combine these two with any other network. */
+const SOLO_NETWORKS: readonly string[] = ['host', 'none'];
+export const networksCombine = (names: readonly string[]): boolean =>
+	names.length < 2 || !names.some((n) => SOLO_NETWORKS.includes(n));
+
+/** The selection after `name` is ticked or unticked; `host` and `none` always stand alone. */
+export function toggleNetwork(selected: readonly string[], name: string): string[] {
+	if (selected.includes(name)) return selected.filter((n) => n !== name);
+	if (SOLO_NETWORKS.includes(name)) return [name];
+	return [...selected.filter((n) => !SOLO_NETWORKS.includes(n)), name];
+}
 
 /** Arguments as one command line that `splitArgs` reads back unchanged. */
 export const formatArgs = (args: readonly string[]): string =>
@@ -153,7 +165,7 @@ export function containerForm(detail: {
 			.join('\n'),
 		command: formatArgs(detail.cmd),
 		restartPolicy: policy,
-		network: detail.networks[0] ?? 'atc'
+		networks: detail.networks.length > 0 ? [...detail.networks] : ['atc']
 	};
 }
 

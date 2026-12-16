@@ -1,6 +1,8 @@
 import { splitArgs } from './server/argv.js';
 import { describe, expect, it } from 'vitest';
 import {
+	networksCombine,
+	toggleNetwork,
 	envNames,
 	formatPorts,
 	imageInUse,
@@ -100,14 +102,14 @@ describe('containerForm', () => {
 				{ type: 'bind', source: '/srv', destination: '/srv' }
 			],
 			restartPolicy: 'weird',
-			networks: ['atc']
+			networks: ['atc', 'shared']
 		});
 		expect(f.ports).toBe('8080:80\n53:53/udp');
 		expect(f.env).toBe('TZ=UTC\nDB_PASSWORD=x');
 		expect(f.volumes).toBe('data:/data');
 		expect(splitArgs(f.command)).toEqual(['sh', '-c', 'echo "a b"\nsleep 5']);
 		expect(f.restartPolicy).toBe('unless-stopped');
-		expect(f.network).toBe('atc');
+		expect(f.networks).toEqual(['atc', 'shared']);
 	});
 });
 
@@ -129,5 +131,16 @@ describe('splitEnv', () => {
 		expect(hubRepo('Nginx')).toBeNull();
 		expect(imageRef('redis', '7.4')).toBe('redis:7.4');
 		expect(imageRef('redis', '')).toBe('redis');
+	});
+});
+
+describe('container networks', () => {
+	it('adds and removes networks, and keeps host and none on their own', () => {
+		expect(toggleNetwork(['atc'], 'shared')).toEqual(['atc', 'shared']);
+		expect(toggleNetwork(['atc', 'shared'], 'atc')).toEqual(['shared']);
+		expect(toggleNetwork(['atc', 'shared'], 'host')).toEqual(['host']);
+		expect(toggleNetwork(['host'], 'atc')).toEqual(['atc']);
+		expect(networksCombine(['atc', 'shared'])).toBe(true);
+		expect(networksCombine(['atc', 'none'])).toBe(false);
 	});
 });

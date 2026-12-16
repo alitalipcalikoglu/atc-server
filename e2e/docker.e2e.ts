@@ -345,6 +345,16 @@ ownTest('creates a container from an image with ports, env and a volume', async 
 	await volumes.getByRole('button', { name: 'Ekle', exact: true }).click();
 	await expect(volumes).toHaveCount(0);
 	await expect(dialog.getByLabel('Birimler')).toHaveValue('portainer_data:/data');
+	// networks are a checkbox list: all ticked ones are joined, host stands alone, none is refused
+	const net = (n: string) => dialog.getByRole('checkbox', { name: n, exact: true });
+	await expect(net('atc')).toBeChecked();
+	await net('atc').click();
+	await dialog.getByRole('button', { name: 'Oluştur', exact: true }).click();
+	await expect(dialog.getByText('En az bir geçerli ağ seçin.')).toBeVisible();
+	await net('atc').click();
+	await net('bridge').click();
+	await expect(net('atc')).toBeChecked();
+	await expect(net('bridge')).toBeChecked();
 	await dialog.getByRole('button', { name: 'Oluştur', exact: true }).click();
 	const job = page.getByTestId('job-dialog');
 	await expect(job).toContainText('Creating portainer');
@@ -356,6 +366,9 @@ ownTest('creates a container from an image with ports, env and a volume', async 
 	expect(auditActions()).toEqual(
 		expect.arrayContaining(['docker.volume.create', 'docker.container.create'])
 	);
+	await created.getByRole('link').first().click();
+	await expect(page.getByText('atc, bridge')).toBeVisible();
+	await page.goto('/docker');
 	// a container the panel created on request is a plain container: it can be edited and removed
 	await created.getByRole('button', { name: /için işlemler$/ }).click();
 	await expect(page.getByRole('menuitem', { name: 'Sil…', exact: true })).toBeVisible();

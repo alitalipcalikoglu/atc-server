@@ -13,6 +13,7 @@ import {
 } from 'node:fs/promises';
 import { join } from 'node:path';
 import { defineOp } from './registry.ts';
+import { diskSize, emptyJsonLog } from '../json-log.ts';
 import { exec } from '../exec.ts';
 import { containerLogFiles, inspectLogPath } from './docker.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -74,7 +75,11 @@ defineOp('logs.usage', async ({ parts }) => {
 	const want = (p: 'apps' | 'docker' | 'journal') => !parts || parts.includes(p);
 	const [appsBytes, dockerBytes, journalBytes] = await Promise.all([
 		want('apps') ? appLogFiles().then(totalSize) : 0,
-		want('docker') ? containerLogFiles().then((l) => totalSize(l.map((c) => c.path))) : 0,
+		want('docker')
+			? containerLogFiles().then((l) =>
+					Promise.all(l.map((c) => diskSize(c.path))).then((x) => x.reduce((a, b) => a + b, 0))
+				)
+			: 0,
 		want('journal') ? journalUsage() : 0
 	]);
 	return { appsBytes, dockerBytes, journalBytes };
@@ -125,8 +130,8 @@ defineOp('logs.trimApps', async ({ maxBytes, keep }) => {
 defineOp('logs.trimDocker', async ({ maxBytes }) => {
 	let truncated = 0;
 	for (const c of await containerLogFiles()) {
-		if ((await sizeOf(c.path)) <= maxBytes) continue;
-		await truncate(c.path, 0);
+		if ((await diskSize(c.path)) <= maxBytes) continue;
+		await emptyJsonLog(c.path);
 		truncated++;
 	}
 	return { truncated };
@@ -152,9 +157,7 @@ defineOp('logs.clear', async ({ target, id }) => {
 		if (!id) throw new AgentError('bad_request', 'container id missing');
 		const path = await inspectLogPath(id);
 		if (!path) throw new AgentError('not_found', `container ${id} has no log file`);
-		const freedBytes = await sizeOf(path);
-		await truncate(path, 0);
-		return { ok: true as const, freedBytes };
+		return { ok: true as const, freedBytes: await emptyJsonLog(path) };
 	}
 	let freedBytes = 0;
 	for (const f of await appLogFiles()) {

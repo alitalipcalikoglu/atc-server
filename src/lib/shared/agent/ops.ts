@@ -783,6 +783,8 @@ export const ops = {
 					.max(20)
 					.default([]),
 				network: dockerName.optional(),
+				/** Joined after `network`, before the container starts. */
+				extraNetworks: z.array(dockerName).max(50).optional(),
 				restartPolicy: z
 					.enum(['no', 'always', 'unless-stopped', 'on-failure'])
 					.default('unless-stopped'),

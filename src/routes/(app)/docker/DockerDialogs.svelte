@@ -33,6 +33,7 @@
 		type ImageInfoResult,
 		type ImageSuggestion
 	} from '#lib/docker-image.js';
+	import NetworkListField from '#lib/components/app/NetworkListField.svelte';
 	import CodeEditor from '#lib/components/app/CodeEditor.svelte';
 
 	let {
@@ -116,13 +117,12 @@
 		lastSuggestion = next;
 	}
 	let newRestart = $state<RestartPolicy>('unless-stopped');
-	let newNetwork = $state('atc');
+	let newNetworks = $state<string[]>(['atc']);
 	let newStackName = $state('');
 	let newCompose = $state('');
 	let composeLoaded = $state(false);
 	let what = $state<PruneKind>('images');
 	const restartOptions = RESTART_POLICIES.map((p) => ({ value: p, label: restartLabels[p]() }));
-	const networkOptions = $derived(networks.map((n) => ({ value: n, label: n })));
 	const verbTitles: Record<StackVerb, (o: { name: string }) => string> = {
 		up: m.docker_stack_up_title,
 		down: m.docker_stack_down_title,
@@ -184,7 +184,7 @@
 			newVolumes = '';
 			newCommand = '';
 			newRestart = 'unless-stopped';
-			newNetwork = networks.includes('atc') ? 'atc' : (networks[0] ?? 'atc');
+			newNetworks = networks.includes('atc') ? ['atc'] : networks.slice(0, 1);
 		}
 		if (active?.kind === 'edit') {
 			newImage = active.form.image;
@@ -193,7 +193,7 @@
 			newVolumes = active.form.volumes;
 			newCommand = active.form.command;
 			newRestart = active.form.restartPolicy;
-			newNetwork = active.form.network;
+			newNetworks = active.form.networks;
 		}
 		if (active?.kind === 'createVolume' || active?.kind === 'createNetwork') newName = '';
 		if (active?.kind === 'createStack') {
@@ -280,14 +280,11 @@
 		options={restartOptions}
 		bind:value={newRestart}
 	/>
-	<SelectField
+	<NetworkListField
 		id="docker-create-network"
-		name="network"
-		label={m.docker_field_network()}
-		help={m.docker_field_network_help()}
-		error={errors.network}
-		options={networkOptions}
-		bind:value={newNetwork}
+		{networks}
+		error={errors.networks}
+		bind:value={newNetworks}
 	/>
 {/snippet}
 

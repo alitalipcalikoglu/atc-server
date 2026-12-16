@@ -28,6 +28,7 @@ import { clearLogs } from '#lib/server/log-maintenance.js';
 import {
 	imageInUse,
 	IMAGE_REF,
+	networksCombine,
 	parseEnvLine,
 	parsePortLine,
 	parseVolumeLine,
@@ -182,7 +183,8 @@ const containerFields = {
 	volumes: z.string().max(4000).default(''),
 	command: z.string().max(16_000).default(''),
 	restartPolicy: z.enum(RESTART_POLICIES).default('unless-stopped'),
-	network: z.string().trim().default('atc')
+	/** Comma-separated: a network name never holds a comma. */
+	networks: z.string().max(4000).default('atc')
 };
 const createForm = z.object({ name: z.string().trim(), ...containerFields }).strict();
 const editForm = z.object({ id: containerRef, ...containerFields }).strict();
@@ -233,8 +235,10 @@ async function parseContainerFields(
 	if (cmd.length > 50 || cmd.some((a) => a.length > 8192))
 		fieldErrors.command = m.docker_error_command();
 	const networks = await listNetworks().catch(() => []);
-	if (!dockerName.safeParse(f.network).success || !networks.some((n) => n.name === f.network))
-		fieldErrors.network = m.docker_error_network();
+	const picked = [...new Set(f.networks.split(',').filter(Boolean))];
+	if (picked.length === 0 || !picked.every((p) => networks.some((n) => n.name === p)))
+		fieldErrors.networks = m.docker_error_networks();
+	else if (!networksCombine(picked)) fieldErrors.networks = m.docker_error_networks_solo();
 	if (Object.keys(fieldErrors).length > 0) return { fieldErrors };
 	return {
 		input: {
@@ -244,7 +248,7 @@ async function parseContainerFields(
 			ports: ports as NonNullable<ReturnType<typeof parsePortLine>>[],
 			volumes: volumes as NonNullable<ReturnType<typeof parseVolumeLine>>[],
 			restartPolicy: f.restartPolicy,
-			network: f.network
+			networks: picked
 		}
 	};
 }

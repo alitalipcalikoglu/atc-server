@@ -10,6 +10,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Docker › Kapsayıcı oluştur: seçilen imajın ayarları indirilmeden registry'den okunur (Docker Hub, GHCR, Quay, MCR, GCR, ECR Public, GitLab). Kapsayıcı adı, boş sunucu portları ve birimler önerilir. Sunucunun işlemcisine uygun sürümü olmayan ya da bulunamayan imaj için uyarı çıkar.
 - Docker: dolu ya da yinelenen sunucu portu gönderilmeden reddedilir.
 - Docker: İmaj çek ve kapsayıcı formlarında aynı salt okunur imaj alanı; tıklamak, Enter ya da büyüteç imaj seçiciyi açar.
+- Docker: kapsayıcı birden fazla ağa bağlanabilir; ağlar onay kutulu liste olarak seçilir ve düzenlemede tamamı korunur.
 - Docker: kapsayıcı formunda Komut alanı. Yalnızca kabuk açan imajlarda (alpine, ubuntu) komut gerektiği söylenir; düzenleme kapsayıcının komutunu korur.
 - Docker › Kapsayıcı: sürekli yeniden başlayan kapsayıcının nedeni ve çözümü ayrıntı sayfasında yazar.
 - Lint: yardım metni olan bir alanın yanına elle hizalanan düğme `field-row` kuralıyla reddedilir.
@@ -28,6 +29,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Düzeltilenler
 
 - Docker › Düzenle: birimler disk yolu yerine adlarıyla gelir (birimli kapsayıcı düzenlenemiyordu); imajın varsayılan değişkenleri forma dolmaz, böylece sürüm yükseltmede eski `PATH`/`PG_VERSION` değerleri taşınmaz.
+- Docker › Günlükler: temizleme ve otomatik kırpma günlük dosyasını sıfırlıyordu; Docker bundan sonra "son N satır" isteklerine hiç yanıt vermiyor ve işlemciyi doldurabiliyordu, sayfa açılmıyordu. Dosya artık boyutu korunarak boşaltılır, döndürülmüş kopyalar da silinir; panel son satırları dosyadan okur.
 - Docker: `latest` etiketi çok etiketli imajlarda da (nginx) sürüm listesinde yer alır.
 
 ## [1.2.1] - 2026-12-16
