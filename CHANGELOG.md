@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-16
+
 ### Eklenenler
 - Erişilebilirlik taraması `e2e/a11y.e2e.ts`: her sayfa ve sekme (giriş sayfası, uygulama ve site ayrıntıları dahil) açık ve koyu temada, masaüstü ve telefonda axe-core ile WCAG 2.2 AA'ya göre taranır; `serious`/`critical` ihlaller testi düşürür, hafif olanlar yazdırılır. Sürüm kontrol listesinin parçasıdır.
 
@@ -196,7 +198,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Kendini güncelleme
 - `install/update.sh` transient systemd birimi olarak çalışır: indir → sha256 → ayrı dizinde derle → takas → sağlık doğrulaması; başarısızlıkta önceki sürüme otomatik dönüş. Son 3 sürüm diskte tutulur.
 
-[Unreleased]: https://github.com/alitalipcalikoglu/atc-server/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/alitalipcalikoglu/atc-server/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/alitalipcalikoglu/atc-server/releases/tag/v1.2.1
 [1.2.0]: https://github.com/alitalipcalikoglu/atc-server/releases/tag/v1.2.0
 [1.1.0]: https://github.com/alitalipcalikoglu/atc-server/releases/tag/v1.1.0
 [1.0.0]: https://github.com/alitalipcalikoglu/atc-server/releases/tag/v1.0.0
