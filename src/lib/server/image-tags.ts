@@ -2,7 +2,7 @@
 // offers a list instead of a free image field (a tag is only ever appended to the engine's fixed
 // repository). Major and minor tags only (18, 17.2); the newest pages are enough because
 // every maintained line gets rebuilt regularly. Cached per repository for an hour.
-import { safeFetch } from '#lib/server/notify/safe-fetch.js';
+import { jsonBody, safeFetch } from '#lib/server/notify/safe-fetch.js';
 
 const VERSION_TAG = /^\d+(\.\d+)?$/;
 const PAGES = 3;
@@ -60,7 +60,7 @@ export async function listImageVersions(repo: string, now = Date.now()): Promise
 			{ hostSuffixes: ['hub.docker.com'] }
 		);
 		if (res.status !== 200) throw new Error(`docker hub ${res.status}`);
-		const data = JSON.parse(res.text) as { next?: string | null; results?: { name: string }[] };
+		const data = jsonBody<{ next?: string | null; results?: { name: string }[] }>(res);
 		for (const t of data.results ?? []) if (VERSION_TAG.test(t.name)) found.add(t.name);
 		if (!data.next) break;
 	}

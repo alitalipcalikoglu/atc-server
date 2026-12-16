@@ -5,7 +5,7 @@ import pkg from '../../../package.json' with { type: 'json' };
 import { agent } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
-import { safeFetch } from '#lib/server/notify/safe-fetch.js';
+import { jsonBody, safeFetch } from '#lib/server/notify/safe-fetch.js';
 import { notify } from '#lib/server/notify/events.js';
 import { notificationEvent } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
@@ -45,6 +45,8 @@ export type ReleaseInfo = {
 
 export const CURRENT_VERSION: string = pkg.version;
 export const DEFAULT_SOURCE: UpdateSource = settingSchemas.update_source.parse({});
+/** 20 releases with their notes; GitHub allows 125,000 characters of notes each. */
+const RELEASES_CAP = 8 * 1024 * 1024;
 const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
 // ---- versions ----------------------------------------------------------------------------------
@@ -211,7 +213,7 @@ export async function checkForUpdate(
 	try {
 		const res = await safeFetch(
 			`https://api.github.com/repos/${source.repo}/releases?per_page=20`,
-			{ method: 'GET', headers, timeoutMs: 15_000 },
+			{ method: 'GET', headers, timeoutMs: 15_000, maxBytes: RELEASES_CAP },
 			{ hostSuffixes: ['api.github.com'] }
 		);
 		if (res.status === 404)
@@ -219,7 +221,7 @@ export async function checkForUpdate(
 		if (res.status === 401 || res.status === 403)
 			throw new Error(`GitHub refused the request (${res.status})`);
 		if (res.status !== 200) throw new Error(`GitHub API ${res.status}`);
-		const picked = pickRelease(JSON.parse(res.text) as GhRelease[], source.includePrerelease);
+		const picked = pickRelease(jsonBody<GhRelease[]>(res), source.includePrerelease);
 		const info = picked ? toReleaseInfo(picked) : null;
 		// optional "<asset>.sha256" sidecar
 		if (info && picked) {

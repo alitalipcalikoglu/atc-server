@@ -4,6 +4,11 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-16
+
+### Düzeltilenler
+- Ayarlar › Güncellemeler: sürüm notları uzadıkça denetim `Unterminated string in JSON` ile başarısız oluyordu; GitHub cevabı artık kesilmeden okunur.
+
 ### Değişenler
 - Uygulamalar listesi: her uygulama iki satır. İlkinde ad, durum, port ve Node sürümü; ikincisinde RAM, CPU, yeniden başlatma sayısı ve çevrimiçi süresi.
 
@@ -253,7 +258,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Kendini güncelleme
 - `install/update.sh` transient systemd birimi olarak çalışır: indir → sha256 → ayrı dizinde derle → takas → sağlık doğrulaması; başarısızlıkta önceki sürüme otomatik dönüş. Son 3 sürüm diskte tutulur.
 
-[Unreleased]: https://github.com/alitalipcalikoglu/atc-server/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/alitalipcalikoglu/atc-server/compare/v1.3.2...HEAD
+[1.3.2]: https://github.com/alitalipcalikoglu/atc-server/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/alitalipcalikoglu/atc-server/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/alitalipcalikoglu/atc-server/releases/tag/v1.3.0
 [1.2.1]: https://github.com/alitalipcalikoglu/atc-server/releases/tag/v1.2.1

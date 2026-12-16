@@ -6,6 +6,25 @@ vi.mock('./config.js', async () => {
 	return { config: { ...actual.config, APP_KEY: Buffer.alloc(32, 3).toString('base64') } };
 });
 
+const answer = vi.hoisted(() => ({ body: '' }));
+vi.mock('./notify/safe-fetch.js', async () => {
+	const actual =
+		await vi.importActual<typeof import('./notify/safe-fetch.js')>('./notify/safe-fetch.js');
+	return {
+		...actual,
+		// the real body cap on a canned answer
+		safeFetch: (_url: string, init: { maxBytes?: number }) => {
+			const cap = init.maxBytes ?? actual.RESPONSE_CAP;
+			return Promise.resolve({
+				status: 200,
+				headers: new Headers(),
+				text: answer.body.slice(0, cap),
+				truncated: answer.body.length > cap
+			});
+		}
+	};
+});
+
 import { createDb, MIGRATIONS_FOLDER } from './db/index.js';
 import { notificationEvent } from './db/schema.js';
 import {
@@ -163,6 +182,26 @@ describe('updates', () => {
 		await new Promise((r) => setTimeout(r, 1700));
 		expect((await updateStatus(id)).status).toBe('done');
 		expect((await listReleases()).current).toContain('9.9.9');
+	});
+
+	it('reads a release list whose notes exceed the notification body cap', async () => {
+		// regression: cut at 64 KB it failed with "Unterminated string in JSON at position 62191"
+		delete process.env.ATC_E2E_FAKE_STATS;
+		const release = (tag: string) => ({
+			tag_name: tag,
+			name: tag,
+			body: 'ş'.repeat(50_000),
+			published_at: '2026-12-16T00:00:00Z',
+			prerelease: false,
+			draft: false,
+			html_url: 'https://github.com/a/b',
+			tarball_url: 'https://api.github.com/t',
+			assets: []
+		});
+		answer.body = JSON.stringify([release('v9.9.8'), release('v9.9.9')]);
+		expect((await checkForUpdate({ db, force: true })).latest?.version).toBe('9.9.9');
+		answer.body = JSON.stringify('x'.repeat(9 * 1024 * 1024));
+		await expect(checkForUpdate({ db, force: true })).rejects.toThrow(/larger than expected/);
 	});
 
 	it('peeks at the last check without a network call and drops it when the source changes', async () => {

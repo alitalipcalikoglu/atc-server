@@ -164,6 +164,16 @@ export type SafeResponse = {
 };
 export const RESPONSE_CAP = 64 * 1024;
 
+/** The JSON body. A cut answer is reported as such, not as a syntax error somewhere in the middle. */
+export function jsonBody<T>(res: Pick<SafeResponse, 'text' | 'truncated'>): T {
+	if (res.truncated) throw new Error('the answer is larger than expected');
+	try {
+		return JSON.parse(res.text) as T;
+	} catch {
+		throw new Error('the answer is not valid JSON');
+	}
+}
+
 /** POST/GET with the SSRF checks applied; never follows redirects; body read up to RESPONSE_CAP. */
 export async function safeFetch(
 	url: string,
