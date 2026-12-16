@@ -82,7 +82,7 @@ export const load: PageServerLoad = async (event) => {
 		currentSessionId: locals.session!.id,
 		dateTime: loadDateTimePrefs(),
 		zones: event.url.searchParams.get('tab') === 'appearance' ? zoneOptions() : [],
-		sessions: listSessions(current.id).map((s) => ({
+		sessions: (tab === 'sessions' ? listSessions(current.id) : []).map((s) => ({
 			id: s.id,
 			createdAt: s.createdAt,
 			lastSeenAt: s.lastSeenAt,

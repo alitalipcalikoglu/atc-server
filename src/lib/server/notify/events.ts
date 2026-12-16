@@ -196,11 +196,15 @@ export function notify(
 
 export const isOpen = (kind: EventKind, key: string, db: Db = getDb()): boolean =>
 	openEvent(db, kind, key) !== undefined;
-export const openEvents = (db: Db = getDb()): EventRow[] =>
+export const openEvents = (db: Db = getDb(), severity?: Severity): EventRow[] =>
 	db
 		.select()
 		.from(notificationEvent)
-		.where(eq(notificationEvent.state, 'firing'))
+		.where(
+			severity
+				? and(eq(notificationEvent.state, 'firing'), eq(notificationEvent.severity, severity))
+				: eq(notificationEvent.state, 'firing')
+		)
 		.orderBy(desc(notificationEvent.firedAt))
 		.all();
 export const recentEvents = (limit = 100, db: Db = getDb()): EventRow[] =>

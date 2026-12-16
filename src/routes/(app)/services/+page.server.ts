@@ -90,11 +90,13 @@ export const load: PageServerLoad = async ({ url, depends }) => {
 				boot: f.boot === '1'
 			};
 			base.filter = filter;
-			base.journal = await queryJournal(filter);
-			base.journalBytes = await logUsage(['journal']).then(
-				(u) => u.journalBytes,
-				() => null
-			);
+			[base.journal, base.journalBytes] = await Promise.all([
+				queryJournal(filter),
+				logUsage(['journal']).then(
+					(u) => u.journalBytes,
+					() => null
+				)
+			]);
 		} else {
 			base.updates = await listUpdates(false);
 			base.upgradeJobId = runningJob(APT_JOB)?.id ?? null;

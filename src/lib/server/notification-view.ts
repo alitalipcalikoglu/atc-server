@@ -136,7 +136,7 @@ export function loadNotifications(
 	} else if (tab === 'rules') {
 		out.rules = getRules();
 	} else if (tab === 'events') {
-		const open = openEvents().filter((e) => severity === 'all' || e.severity === severity);
+		const open = openEvents(undefined, severity === 'all' ? undefined : severity);
 		const recent = recentRows(severity);
 		const all = [...new Set([...open, ...recent].map((e) => e.id))];
 		const deliveries = eventDeliveries(all);

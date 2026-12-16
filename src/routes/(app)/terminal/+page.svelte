@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { invalidateAll } from '$app/navigation';
+	import { invalidate } from '$app/navigation';
+	import { REFRESH } from '#lib/refresh.js';
 	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import TerminalIcon from '@lucide/svelte/icons/square-terminal';
@@ -72,7 +73,7 @@
 
 	function closeSession(): void {
 		client.close();
-		void invalidateAll();
+		void invalidate(REFRESH.terminal);
 	}
 
 	/** Closes every waiting (detached) shell; the one attached here and those open elsewhere stay. */
@@ -105,11 +106,13 @@
 	// one detaches when its socket closes, which lands a little later, so refresh twice.
 	$effect(() => {
 		if (client.status === 'open') {
-			const timers = [300, 1500].map((ms) => setTimeout(() => void invalidateAll(), ms));
+			const timers = [300, 1500].map((ms) =>
+				setTimeout(() => void invalidate(REFRESH.terminal), ms)
+			);
 			return () => timers.forEach(clearTimeout);
 		}
 		// a shell that exited (or was closed) leaves the list
-		if (client.status === 'exit' || client.status === 'closed') void invalidateAll();
+		if (client.status === 'exit' || client.status === 'closed') void invalidate(REFRESH.terminal);
 	});
 </script>
 

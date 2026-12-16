@@ -25,7 +25,8 @@ export const load: PageServerLoad = async (event) => {
 		.enum(TABS)
 		.catch('sites')
 		.parse(event.url.searchParams.get('tab') ?? undefined);
-	const apps = listApps().map((a) => ({ id: a.id, name: a.name }));
+	// the site rows and the create dialog need the app names; the panel tab shows neither
+	const apps = tab === 'sites' ? listApps().map((a) => ({ id: a.id, name: a.name })) : [];
 	const names = new Map(apps.map((a) => [a.id, a.name]));
 	const caddy = tab === 'sites' ? await getCaddyInfo() : null;
 	const now = Date.now();

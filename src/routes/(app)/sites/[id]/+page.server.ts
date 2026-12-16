@@ -35,7 +35,8 @@ export const load: PageServerLoad = (event) => {
 		.catch('deploy')
 		.parse(event.url.searchParams.get('tab') ?? undefined);
 	const source = siteSource(row);
-	const apps = listApps().map((a) => ({ id: a.id, name: a.name }));
+	// only the settings tab offers the app picker
+	const apps = tab === 'settings' ? listApps().map((a) => ({ id: a.id, name: a.name })) : [];
 	return {
 		tab,
 		apps,

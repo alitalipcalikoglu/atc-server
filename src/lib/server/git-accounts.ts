@@ -124,10 +124,24 @@ export async function accountRepos(
 	repoCache.set(row.id, { at: Date.now(), repos });
 	return repos;
 }
-export const resetRepoCache = () => repoCache.clear();
+const branchCache = new Map<string, { at: number; branches: gh.GhBranch[] }>();
+export const resetRepoCache = () => {
+	repoCache.clear();
+	branchCache.clear();
+};
 
-export const accountBranches = (row: GitAccountRow, fullName: string): Promise<gh.GhBranch[]> =>
-	gh.listBranches(accountToken(row), fullName);
+export async function accountBranches(
+	row: GitAccountRow,
+	fullName: string,
+	opts: { force?: boolean } = {}
+): Promise<gh.GhBranch[]> {
+	const key = `${row.id}:${fullName}`;
+	const hit = branchCache.get(key);
+	if (!opts.force && hit && Date.now() - hit.at < LIST_TTL_MS) return hit.branches;
+	const branches = await gh.listBranches(accountToken(row), fullName);
+	branchCache.set(key, { at: Date.now(), branches });
+	return branches;
+}
 
 /** `owner/name` of a GitHub repository. */
 export const REPO_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;

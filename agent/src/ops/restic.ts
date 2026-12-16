@@ -617,14 +617,18 @@ defineOp('restic.dump', async ({ repo, snapshot, path, outFile }) => {
 });
 
 defineOp('restic.stats', async ({ repo }) => {
-	const r = await runRestic(['stats', '--mode', 'raw-data'], { repo, timeoutMs: 600_000 });
+	// raw-data gives the on-disk size and the snapshot count, restore-size the logical size and
+	// file count; the two walks run side by side
+	const [r, files] = await Promise.all([
+		runRestic(['stats', '--mode', 'raw-data'], { repo, timeoutMs: 600_000 }),
+		runRestic(['stats', '--mode', 'restore-size'], { repo, timeoutMs: 600_000 })
+	]);
 	if (r.code !== 0) throw failFrom(r, 'restic stats');
 	const j = JSON.parse(r.stdout.split('\n').find((l) => l.startsWith('{')) ?? '{}') as {
 		total_size?: number;
 		total_file_count?: number;
 		snapshots_count?: number;
 	};
-	const files = await runRestic(['stats', '--mode', 'restore-size'], { repo, timeoutMs: 600_000 });
 	const f =
 		files.code === 0
 			? (JSON.parse(files.stdout.split('\n').find((l) => l.startsWith('{')) ?? '{}') as {
