@@ -94,11 +94,21 @@ type JobStep = {
 	okCodes: number[];
 };
 
+/** `npm ci` refuses a project without a lock file; such a release is installed with `npm install`. */
+const NPM_CI_SCRIPT = [
+	'if [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then exec npm ci; fi',
+	'echo "no package-lock.json: running npm install instead of npm ci"',
+	'exec npm install --no-audit --no-fund'
+].join('\n');
+
 export function recipeToSteps(recipe: RecipeStep[], cwd: string): JobStep[] {
 	return recipe.map((r) => {
 		const [cmd, ...args] = splitArgs(r.command);
 		if (!cmd) throw new Error(`recipe step ${r.name}: empty command`);
-		return { name: r.name, cmd, args, cwd, timeoutMs: r.timeoutMs, okCodes: [0] };
+		const step = { name: r.name, cwd, timeoutMs: r.timeoutMs, okCodes: [0] };
+		if (cmd === 'npm' && args.length === 1 && args[0] === 'ci')
+			return { ...step, cmd: 'bash', args: ['-c', NPM_CI_SCRIPT] };
+		return { ...step, cmd, args };
 	});
 }
 

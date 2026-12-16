@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createDb, runMigrations } from './db/index.js';
 import { appInput, createApp, getApp, listDeploys, setCurrentRelease } from './apps.js';
@@ -87,14 +91,33 @@ describe('deploy helpers', () => {
 		expect(splitArgs('  ')).toEqual([]);
 	});
 	it('maps recipe steps and node runtimes', () => {
-		expect(recipeToSteps([{ name: 'i', command: 'npm ci', timeoutMs: 1000 }], '/r')).toEqual([
-			{ name: 'i', cmd: 'npm', args: ['ci'], cwd: '/r', timeoutMs: 1000, okCodes: [0] }
+		expect(recipeToSteps([{ name: 'i', command: 'npm test', timeoutMs: 1000 }], '/r')).toEqual([
+			{ name: 'i', cmd: 'npm', args: ['test'], cwd: '/r', timeoutMs: 1000, okCodes: [0] }
 		]);
 		expect(nodeBinFor({ nodeVersion: 'v22.12.0' }, 'x64')).toBe(
 			'/opt/atc-server/runtimes/node-v22.12.0-linux-x64/bin/node'
 		);
 		expect(nodeBinFor({ nodeVersion: null }, 'x64', '/opt/node')).toBe('/opt/node');
 		expect(releaseName(new Date('2026-12-14T15:04:05.123Z'))).toBe('20261214-150405');
+	});
+	it('installs with npm ci only when the release has a lock file', () => {
+		const [step] = recipeToSteps([{ name: 'i', command: 'npm ci', timeoutMs: 1000 }], '/r');
+		const dir = mkdtempSync(join(tmpdir(), 'atc-npm-ci-'));
+		try {
+			// a stand-in npm that prints its arguments
+			writeFileSync(join(dir, 'npm'), '#!/bin/sh\necho "npm $*"\n', { mode: 0o755 });
+			const run = () =>
+				execFileSync(step.cmd, step.args, {
+					cwd: dir,
+					env: { PATH: `${dir}:/usr/bin:/bin` },
+					encoding: 'utf8'
+				});
+			expect(run()).toContain('npm install --no-audit --no-fund');
+			writeFileSync(join(dir, 'package-lock.json'), '{}');
+			expect(run()).toBe('npm ci\n');
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 	it('health check succeeds on 2xx and gives up after the timeout', async () => {
 		expect((await healthCheck(4000, '/', 2000, okFetch)).ok).toBe(true);

@@ -29,6 +29,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Düzeltilenler
 
 - Docker › Düzenle: birimler disk yolu yerine adlarıyla gelir (birimli kapsayıcı düzenlenemiyordu); imajın varsayılan değişkenleri forma dolmaz, böylece sürüm yükseltmede eski `PATH`/`PG_VERSION` değerleri taşınmaz.
+- Uygulama › Dağıt: `package-lock.json` içermeyen projeler varsayılan `npm ci` adımında düşüyordu; kilit dosyası yoksa `npm install` çalışır ve günlükte yazar.
 - Docker › Günlükler: temizleme ve otomatik kırpma günlük dosyasını sıfırlıyordu; Docker bundan sonra "son N satır" isteklerine hiç yanıt vermiyor ve işlemciyi doldurabiliyordu, sayfa açılmıyordu. Dosya artık boyutu korunarak boşaltılır, döndürülmüş kopyalar da silinir; panel son satırları dosyadan okur.
 - Docker: `latest` etiketi çok etiketli imajlarda da (nginx) sürüm listesinde yer alır.
 
