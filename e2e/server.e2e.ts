@@ -211,13 +211,14 @@ test('settings tab shows the interfaces and changes swap, auto-updates and power
 
 	// powering off asks for the account password again; the field is never autofilled
 	await page.getByRole('button', { name: 'Kapat…' }).click();
-	const off = page.getByRole('dialog');
+	const off = page.getByRole('alertdialog'); // a danger FormDialog is an alert dialog
 	const pw = off.getByLabel('Hesap parolası');
 	await expect(pw).toHaveAttribute('type', 'password');
 	await expect(pw).toHaveAttribute('autocomplete', 'off');
 	await pw.fill('not-the-password');
 	await off.getByRole('button', { name: 'Kapat', exact: true }).click();
-	await expect(off.getByText('Parola hatalı; sunucu kapatılmadı.')).toBeVisible();
+	await expect(off.getByRole('alert')).toContainText('Sunucu kapatılmadı.');
+	await expect(off.locator('#poweroff-password-error')).toHaveText('Parola hatalı.');
 	await pw.fill(readAdmin().password);
 	await off.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(page.getByTestId('powering')).toContainText('Sunucu kapanıyor');

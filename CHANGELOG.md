@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-16
+
 ### Eklenenler
 - Önbellek tutarlılığı: biten her iş bir kancaya bildirilir; fail2ban kurulumu bitince güvenlik bulguları, restic kurulumu ve apt yükseltmesi bitince bağımlılık durumu önbellekten düşer. Güvenlik eylemleri bulguları eylem bittikten sonra düşürür. Ana sayfadaki yük kartına "Yenile" eklendi; ana sayfanın bütün önbelleklerini (bulgular, paket listesi, disk ölçümü) ezer.
 - Ajan: sürüm dizini silme işlemi geçersiz yol için protokolde olmayan `invalid` kodunu kullanıyordu; `bad_request` oldu (ajan derlemesi `tsc` ile yeniden temiz).
@@ -49,6 +51,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Yedekler › Anlık görüntüler: etiket rozetleri (Dosyalar, DB: …) tire simgesi olmadan, süzgeç amaçlı ham `db` etiketi gizli; "Son geri yüklemeler" kartı ne olduğunu anlatır (geri yükleme üzerine yazmaz, ayrı dizine açılır, dosyalar elle taşınır), her satırda tarih başlığı, dizin açıklaması, "Yolu kopyala" ve "Dosyalarda aç…".
 
 ### Düzeltilenler
+- Sunucuyu kapat: hatalı parola iletisi iki kez (form ve alan) aynı cümleyle çıkıyordu; form "Sunucu kapatılmadı.", alan "Parola hatalı." der.
+- Bağımlılık denetimi: pm2'nin eski `semver` kopyası (ReDoS uyarısı) kök `overrides` ile 7.8.6'ya sabitlendi; `npm audit --omit=dev` temiz.
 - Ana sayfa: güncelleme satırı kurulum durumu kartına taşındı; sayfa sekmesiz üç kart kuralını (lint `page-tabs`) ihlal ediyordu.
 - Yedekler: Redis ve Valkey veritabanı anlık görüntüleri "failed to save /db/<ad>.rdb: command failed: exit status 1" ile düşüyordu. `redis-cli --rdb /dev/stdout` boruya yazarken dosyayı kesip fsync etmeye çalışıp 1 ile çıkıyor; döküm artık `--rdb -` ile stdout'a akıtılıyor (regresyon testi).
 - Redis/Valkey dökümleri `redis-cli --rdb` akışıyla alınıyordu; bu akışın sonundaki 40 baytlık EOF işareti sunucunun dosyayı "Wrong RDB checksum" ile reddetmesine yol açıyordu (geri yüklenemez yedek). Döküm artık `SAVE` sonrası veri dosyasının kendisi; eski dökümler geri yüklenirken işaret kesilir.
@@ -185,6 +189,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Kendini güncelleme
 - `install/update.sh` transient systemd birimi olarak çalışır: indir → sha256 → ayrı dizinde derle → takas → sağlık doğrulaması; başarısızlıkta önceki sürüme otomatik dönüş. Son 3 sürüm diskte tutulur.
 
-[Unreleased]: https://github.com/alitalipcalikoglu/atc-server/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/alitalipcalikoglu/atc-server/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/alitalipcalikoglu/atc-server/releases/tag/v1.2.0
 [1.1.0]: https://github.com/alitalipcalikoglu/atc-server/releases/tag/v1.1.0
 [1.0.0]: https://github.com/alitalipcalikoglu/atc-server/releases/tag/v1.0.0

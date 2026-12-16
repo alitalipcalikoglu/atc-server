@@ -130,7 +130,10 @@ const powerOffForm = z.object({ password: z.string().max(1024) }).strict();
 export async function powerOffAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
 	const parsed = await parseForm(event.request, powerOffForm);
-	if (!parsed.data) return invalid('poweroff', m.server_settings_poweroff_password_wrong());
+	if (!parsed.data)
+		return invalid('poweroff', m.server_settings_poweroff_denied(), {
+			password: m.server_settings_poweroff_password_wrong()
+		});
 	const user = event.locals.user!;
 	const row = getUserById(user.id);
 	const blocked = loginByUsername.blockedFor(user.username);
@@ -138,7 +141,7 @@ export async function powerOffAction(event: RequestEvent): Promise<Outcome> {
 	if (!row || !(await verifyHash(row.passwordHash, parsed.data.password))) {
 		loginByUsername.fail(user.username);
 		audit(user.username, 'server.poweroff.denied', 'server', undefined, event.getClientAddress());
-		return invalid('poweroff', m.server_settings_poweroff_password_wrong(), {
+		return invalid('poweroff', m.server_settings_poweroff_denied(), {
 			password: m.server_settings_poweroff_password_wrong()
 		});
 	}
