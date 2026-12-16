@@ -7,17 +7,11 @@
 	import TextField from '#lib/components/app/TextField.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
+	import { PageSubmit } from '#lib/form-submit.svelte.js';
 
 	let { data, form }: PageProps = $props();
 
-	let busy = $state(false);
-	const submit = () => {
-		busy = true;
-		return async ({ update }: { update: (o?: { reset?: boolean }) => Promise<void> }) => {
-			await update({ reset: false });
-			busy = false;
-		};
-	};
+	const send = new PageSubmit();
 
 	const titles = [m.setup_step_token_title, m.setup_step_account_title];
 	const title = $derived(titles[data.step - 1]());
@@ -28,7 +22,7 @@
 <AuthCard {title} description={m.setup_progress({ step: data.step, total: 2 })}>
 	{#if data.step === 1}
 		<p class="text-sm text-muted-foreground">{m.setup_token_intro()}</p>
-		<form method="POST" action="?/token" class="flex flex-col gap-4" use:enhance={submit}>
+		<form method="POST" action="?/token" class="flex flex-col gap-4" use:enhance={send.enhance}>
 			<FormError message={form?.error} />
 			<TextField
 				id="token"
@@ -41,11 +35,11 @@
 				required
 			/>
 			<div>
-				<LoadingButton type="submit" loading={busy}>{m.action_continue()}</LoadingButton>
+				<LoadingButton type="submit" loading={send.busy}>{m.action_continue()}</LoadingButton>
 			</div>
 		</form>
 	{:else if data.step === 2}
-		<form method="POST" action="?/account" class="flex flex-col gap-4" use:enhance={submit}>
+		<form method="POST" action="?/account" class="flex flex-col gap-4" use:enhance={send.enhance}>
 			<FormError message={form?.fieldErrors?._form} />
 			<TextField
 				id="username"
@@ -79,7 +73,7 @@
 			/>
 			<p class="text-sm text-muted-foreground">{m.setup_2fa_note()}</p>
 			<div>
-				<LoadingButton type="submit" loading={busy}>{m.setup_finish()}</LoadingButton>
+				<LoadingButton type="submit" loading={send.busy}>{m.setup_finish()}</LoadingButton>
 			</div>
 		</form>
 	{/if}

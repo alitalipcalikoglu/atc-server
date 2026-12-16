@@ -28,6 +28,7 @@
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { PageSubmit } from '#lib/form-submit.svelte.js';
 
 	type Values = Record<string, number>;
 	let {
@@ -133,7 +134,7 @@
 			? m.maintenance_limit_days({ days: s.limit })
 			: m.maintenance_limit_count({ count: s.limit });
 
-	let saving = $state(false);
+	const send = new PageSubmit();
 	const totalStale = $derived(status.reduce((a, s) => a + s.stale, 0));
 
 	function report(r: ActionOutcome): void {
@@ -161,13 +162,7 @@
 		method="POST"
 		action="?tab=maintenance&/saveMaintenance"
 		class="flex flex-col gap-4"
-		use:enhance={() => {
-			saving = true;
-			return async ({ update }) => {
-				await update({ reset: false });
-				saving = false;
-			};
-		}}
+		use:enhance={send.enhance}
 	>
 		<FormError message={form?.fieldErrors?._form} />
 		{#if form?.saved}
@@ -221,8 +216,8 @@
 			{/each}
 		</FieldGroup>
 		<div>
-			<LoadingButton type="submit" loading={saving}>
-				{saving ? m.action_saving() : m.action_save()}
+			<LoadingButton type="submit" loading={send.busy}>
+				{send.busy ? m.action_saving() : m.action_save()}
 			</LoadingButton>
 		</div>
 	</form>

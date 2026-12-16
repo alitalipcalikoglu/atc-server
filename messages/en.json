@@ -755,6 +755,7 @@
 	"files_perms": "Permissions…",
 	"files_extract": "Extract…",
 	"files_delete": "Delete…",
+	"form_send_failed": "The request could not be sent. The server may be unreachable, try again.",
 	"files_error_invalid": "The values entered are not valid.",
 	"files_error_field": "This value is not valid.",
 	"files_name_label": "Name",

@@ -12,6 +12,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import AppFields from '../AppFields.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { FormSubmit } from '#lib/form-submit.svelte.js';
 
 	let {
 		app,
@@ -24,9 +25,9 @@
 	} = $props();
 
 	let values = $state<AppValues>(untrack(() => ({ ...emptyAppValues(), ...settings })));
-	let saving = $state(false);
-	let error = $state<string | null>(null);
-	let fieldErrors = $state<Record<string, string>>({});
+	const send = new FormSubmit({
+		onok: () => toast.success(m.apps_settings_saved({ name: values.name }))
+	});
 
 	const act = (name: string): string => actionUrl(page.url.search, name);
 </script>
@@ -36,28 +37,19 @@
 		method="POST"
 		action={act('update')}
 		class="flex min-w-0 flex-col gap-4"
-		use:enhance={() => {
-			saving = true;
-			error = null;
-			fieldErrors = {};
-			return async ({ result, update }) => {
-				saving = false;
-				const data = result.type === 'success' ? result.data : undefined;
-				if (data?.ok) {
-					await update({ reset: false });
-					toast.success(m.apps_settings_saved({ name: values.name }));
-				} else if (data) {
-					error = typeof data.error === 'string' ? data.error : m.apps_error_invalid();
-					fieldErrors = (data.fieldErrors as Record<string, string> | undefined) ?? {};
-				}
-			};
-		}}
+		use:enhance={send.enhance}
 	>
-		<FormError message={error ?? undefined} />
-		<AppFields bind:values {runtimes} errors={fieldErrors} idPrefix="app-settings" mode="edit" />
+		<FormError message={send.error ?? undefined} />
+		<AppFields
+			bind:values
+			{runtimes}
+			errors={send.fieldErrors}
+			idPrefix="app-settings"
+			mode="edit"
+		/>
 		<div>
-			<LoadingButton type="submit" class="tap" loading={saving}>
-				{saving ? m.action_saving() : m.action_save()}
+			<LoadingButton type="submit" class="tap" loading={send.busy}>
+				{send.busy ? m.action_saving() : m.action_save()}
 			</LoadingButton>
 		</div>
 	</form>

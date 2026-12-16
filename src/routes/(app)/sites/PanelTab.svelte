@@ -11,6 +11,7 @@
 	import TextField from '#lib/components/app/TextField.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { FormSubmit } from '#lib/form-submit.svelte.js';
 
 	/** Time for the panel to restart (and Caddy to obtain a certificate) before the redirect. */
 	const COUNTDOWN_SECONDS = 5;
@@ -19,9 +20,13 @@
 
 	let domain = $state(untrack(() => panel.domain));
 	let tls = $state(untrack(() => panel.tls));
-	let busy = $state(false);
-	let error = $state<string | null>(null);
-	let fieldErrors = $state<Record<string, string>>({});
+	const send = new FormSubmit({
+		refresh: 'never',
+		onok: (data) => {
+			if (data.changed) restart = { origin: String(data.origin), seconds: COUNTDOWN_SECONDS };
+			else toast.info(m.sites_panel_unchanged());
+		}
+	});
 	let confirming = $state(false);
 	let restart = $state<{ origin: string; seconds: number } | null>(null);
 	const restarting = $derived(restart !== null);
@@ -56,27 +61,9 @@
 				confirming = true;
 			}
 		}}
-		use:enhance={() => {
-			busy = true;
-			error = null;
-			fieldErrors = {};
-			return ({ result }) => {
-				busy = false;
-				const data = result.type === 'success' ? result.data : undefined;
-				if (data?.ok && data.changed) {
-					restart = { origin: String(data.origin), seconds: COUNTDOWN_SECONDS };
-				} else if (data?.ok) {
-					toast.info(m.sites_panel_unchanged());
-				} else if (data) {
-					error = typeof data.error === 'string' ? data.error : m.sites_error_invalid();
-					fieldErrors = (data.fieldErrors as Record<string, string> | undefined) ?? {};
-				} else {
-					error = m.sites_error_invalid();
-				}
-			};
-		}}
+		use:enhance={send.enhance}
 	>
-		<FormError message={error ?? undefined} />
+		<FormError message={send.error ?? undefined} />
 		{#if restart}
 			<Alert.Root role="status" data-testid="panel-restart">
 				<Alert.Title>
@@ -96,7 +83,7 @@
 			name="domain"
 			label={m.sites_panel_domain()}
 			help={m.sites_panel_domain_help()}
-			error={fieldErrors.domain}
+			error={send.fieldErrors.domain}
 			bind:value={domain}
 			inputmode="url"
 		/>
@@ -110,7 +97,7 @@
 			<LoadingButton
 				type="button"
 				class="tap"
-				loading={busy}
+				loading={send.busy}
 				disabled={restarting}
 				onclick={() => (confirming = true)}
 			>

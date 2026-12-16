@@ -122,8 +122,9 @@
 - 2026-12-17 — Faz 19 tamamlandı (uzak diskler). Plandan iki sapma: `.mount`/`.automount` yerine disk başına bir `atc-disk-<ad>.service` (kendiliğinden yeniden dener; açılışta başka servis bunu beklemez) ve SSHFS yerine rclone'un SFTP'si (parola ile yeniden bağlanma sshfs'te birlikte çalışmıyor). Bağlantı testi ayrı düğme değil, kaydetmenin ilk adımı. Araştırma: `docs/research/remote-disks.md`.
 - 2026-12-17 — Geliştirme sunucusunda beş demo disk var (`demo-smb|nfs|sftp|s3|dav`); sunucu tarafları aynı makinede: samba (yalnızca loopback), nfs-kernel-server (yalnızca 127.0.0.1'e açık paylaşım), `atc-demo-remote@{sftp,webdav,s3}.service`; veriler `/srv/atc-test`.
 - 2026-12-17 — v1.5.0: faz 19.
-- 2026-12-17 — Faz 20a'nın ilk yarısı tamam: `SectionCard`, `PageTabs`, `href()` (`src/lib/href.ts`), `FilesDialog`; lint kuralları `raw-card`, `raw-tabs`, `app-link`. Dönüşüm 67 sayfanın 390 ve 1440 px ölçüsüyle karşılaştırıldı. Kalan: form yardımcısı, 20b, 20c.
+- 2026-12-17 — Faz 20a'nın ilk yarısı tamam: `SectionCard`, `PageTabs`, `href()` (`src/lib/href.ts`), `FilesDialog`; lint kuralları `raw-card`, `raw-tabs`, `app-link`. Dönüşüm 67 sayfanın 390 ve 1440 px ölçüsüyle karşılaştırıldı. Kalan: 20b, 20c.
 - 2026-12-17 — Kullanıcı kararı: kopyala/taşı hedefi yazılmaz, seçilir: önce disk, sonra yalnızca klasörler; alan salt okunur (`FolderField` + `PathPickerDialog`). Uzak diskin menüsünde "Aç" klasörü pencerede gösterir.
 - 2026-12-17 — Kopyalama ve taşıma tek ajan işlemi: `fs.transfer`. Diskler arası taşıma kopyala, boyutu doğrula, kaynağı sil; hata olursa hedefte yazılanlar silinir. 1,5 saniyede bitmeyen iş olarak izlenir.
 - 2026-12-17 — Demo yığınlar (panelden kuruldu): `demo-wordpress` (8090), `demo-postgres-adminer` (8091), `demo-whoami-redis` (8092); portlar yalnızca 127.0.0.1.
 - 2026-12-17 — v1.6.0: faz 20a (ilk yarı), hedef seçici, diskler arası aktarım, giriş sonrası 404 düzeltmesi.
+- 2026-12-17 — Faz 20a tamam: formlar `src/lib/form-submit.svelte.ts` üzerinden gönderilir (`FormSubmit`: cevabı form gösterir; `PageSubmit`: cevap sayfanın `form` verisinde); lint kuralı `raw-submit`.

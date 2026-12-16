@@ -120,6 +120,12 @@ function checkHeaderActions(lines, openRe, closeRe, container, add) {
 
 // Parts of the page that exist once; the markup they replace fails everywhere else.
 const SHARED_PARTS = [
+	[
+		/\buse:enhance(?!=\{[\w.]+\.enhance\})/,
+		'raw-submit',
+		'FormSubmit or PageSubmit from #lib/form-submit.svelte.js',
+		['ConfirmForm', 'SecondFactorForm', 'ThemeToggle']
+	],
 	[/<Card\.Header(?=[\s>]|$)/, 'raw-card', 'SectionCard', ['SectionCard', 'AuthCard']],
 	[/<Tabs\.Root(?=[\s>]|$)/, 'raw-tabs', 'PageTabs', ['PageTabs']],
 	[

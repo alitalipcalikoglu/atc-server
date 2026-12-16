@@ -19,6 +19,7 @@
 	import type { NotifyRules } from '#lib/server/notify/events.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { FormSubmit } from '#lib/form-submit.svelte.js';
 
 	let { rules }: { rules: NotifyRules } = $props();
 
@@ -71,10 +72,8 @@
 		certDays: '',
 		failedLogins: ''
 	});
-	let busy = $state(false);
+	const send = new FormSubmit({ onok: () => toast.success(m.notif_rules_saved()) });
 	let flagBusy = $state<RuleFlag | null>(null);
-	let error = $state<string | null>(null);
-	let fieldErrors = $state<Record<string, string>>({});
 
 	// the saved rules refresh the form
 	$effect(() => {
@@ -101,24 +100,9 @@
 		class="flex flex-col gap-4"
 		data-testid="rules-form"
 		novalidate
-		use:enhance={() => {
-			busy = true;
-			error = null;
-			fieldErrors = {};
-			return async ({ result, update }) => {
-				busy = false;
-				const res = result.type === 'success' ? result.data : undefined;
-				if (res?.ok) {
-					await update({ reset: false });
-					toast.success(m.notif_rules_saved());
-				} else {
-					error = typeof res?.error === 'string' ? res.error : m.notif_error_invalid();
-					fieldErrors = (res?.fieldErrors as Record<string, string> | undefined) ?? {};
-				}
-			};
-		}}
+		use:enhance={send.enhance}
 	>
-		<FormError message={error ?? undefined} />
+		<FormError message={send.error ?? undefined} />
 		<div class="grid gap-4 md:grid-cols-2">
 			{#each RULE_NUMBERS as k (k)}
 				<NumberField
@@ -127,7 +111,7 @@
 					label={labels[k].label()}
 					suffix={labels[k].suffix()}
 					help={labels[k].help?.()}
-					error={fieldErrors[k]}
+					error={send.fieldErrors[k]}
 					min={RULE_LIMITS[k].min}
 					max={RULE_LIMITS[k].max}
 					bind:value={values[k]}
@@ -136,7 +120,7 @@
 			{/each}
 		</div>
 		<div class="flex justify-end">
-			<LoadingButton type="submit" loading={busy} class="tap">{m.action_save()}</LoadingButton>
+			<LoadingButton type="submit" loading={send.busy} class="tap">{m.action_save()}</LoadingButton>
 		</div>
 	</form>
 </SectionCard>

@@ -25,10 +25,15 @@
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { href } from '#lib/href.js';
+	import { FormSubmit } from '#lib/form-submit.svelte.js';
 
 	let { data }: { data: DependenciesData } = $props();
 
-	let checking = $state(false);
+	const check = new FormSubmit({
+		refresh: 'always',
+		onok: () => toast.success(m.deps_checked()),
+		onerror: (error) => toast.error(error)
+	});
 	// a job still running when the page loads (the user navigated away) is followed again
 	let jobId = $state<string | null>(untrack(() => data.jobId));
 	let jobTitle = $state(m.deps_job_title());
@@ -135,28 +140,12 @@
 
 <SectionCard title={m.deps_title()} description={m.deps_desc()} layout="stack">
 	{#snippet tools()}
-		<form
-			method="POST"
-			action="?tab=dependencies&/depsCheck"
-			use:enhance={() => {
-				checking = true;
-				return async ({ result, update }) => {
-					checking = false;
-					const out =
-						result.type === 'success'
-							? (result.data as { ok?: boolean; error?: string } | undefined)
-							: undefined;
-					if (out?.ok) toast.success(m.deps_checked());
-					else if (out?.error) toast.error(out.error);
-					await update({ reset: false });
-				};
-			}}
-		>
+		<form method="POST" action="?tab=dependencies&/depsCheck" use:enhance={check.enhance}>
 			<HeaderIconButton
 				type="submit"
 				label={m.deps_check()}
 				icon={PackageSearchIcon}
-				loading={checking}
+				loading={check.busy}
 			/>
 		</form>
 	{/snippet}

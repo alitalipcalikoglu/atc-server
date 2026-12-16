@@ -29,6 +29,7 @@
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import PageTabs from '#lib/components/app/PageTabs.svelte';
+	import { PageSubmit } from '#lib/form-submit.svelte.js';
 
 	let { data, form }: PageProps = $props();
 
@@ -55,21 +56,14 @@
 		updates: m.settings_tab_updates
 	};
 
-	let saving = $state(false);
-	let savingUsername = $state(false);
-	let savingPassword = $state(false);
+	const nameSend = new PageSubmit();
+	const usernameSend = new PageSubmit();
+	const passwordSend = new PageSubmit({ reset: true });
 	const usernameForm = $derived(form?.kind === 'username' ? form : undefined);
 	const passwordForm = $derived(form?.kind === 'password' ? form : undefined);
 	const codesForm = $derived(form?.kind === 'codes' ? form : undefined);
 	const totpForm = $derived(form?.kind === 'totp' ? form : undefined);
-	let totpBusy = $state(false);
-	const totpSubmit = () => {
-		totpBusy = true;
-		return async ({ update }: { update: (o?: { reset?: boolean }) => Promise<void> }) => {
-			await update({ reset: false });
-			totpBusy = false;
-		};
-	};
+	const totpSend = new PageSubmit();
 	const sessionsForm = $derived(form?.kind === 'sessions' ? form : undefined);
 	const nameForm = $derived(form?.kind === 'name' ? form : undefined);
 	const nameValue = $derived(nameForm?.values?.appName ?? data.appName);
@@ -77,7 +71,7 @@
 	const formError = $derived(nameForm?.fieldErrors?._form);
 
 	// date/time display: the form keeps typed values on an error, otherwise shows the saved ones
-	let savingDateTime = $state(false);
+	const dateTimeSend = new PageSubmit();
 	const dtForm = $derived(form?.kind === 'datetime' ? form : undefined);
 	const maintenanceForm = $derived(form?.kind === 'maintenance' ? form : undefined);
 	const zoneValue = $derived(dtForm?.values?.zone ?? data.dateTime.zone);
@@ -146,13 +140,7 @@
 							method="POST"
 							action="?tab=general&/saveName"
 							class="flex flex-col gap-4"
-							use:enhance={() => {
-								saving = true;
-								return async ({ update }) => {
-									await update({ reset: false });
-									saving = false;
-								};
-							}}
+							use:enhance={nameSend.enhance}
 						>
 							<FormError message={formError} />
 							{#if nameForm?.saved}
@@ -171,8 +159,8 @@
 								required
 							/>
 							<div>
-								<LoadingButton type="submit" loading={saving}>
-									{saving ? m.action_saving() : m.action_save()}
+								<LoadingButton type="submit" loading={nameSend.busy}>
+									{nameSend.busy ? m.action_saving() : m.action_save()}
 								</LoadingButton>
 							</div>
 						</form>
@@ -198,13 +186,7 @@
 						method="POST"
 						action="?tab=general&/saveDateTime"
 						class="flex flex-col gap-4"
-						use:enhance={() => {
-							savingDateTime = true;
-							return async ({ update }) => {
-								await update({ reset: false });
-								savingDateTime = false;
-							};
-						}}
+						use:enhance={dateTimeSend.enhance}
 					>
 						<FormError message={dtForm?.fieldErrors?._form} />
 						{#if dtForm?.saved}
@@ -239,8 +221,8 @@
 							value={clockValue}
 						/>
 						<div>
-							<LoadingButton type="submit" loading={savingDateTime}>
-								{savingDateTime ? m.action_saving() : m.action_save()}
+							<LoadingButton type="submit" loading={dateTimeSend.busy}>
+								{dateTimeSend.busy ? m.action_saving() : m.action_save()}
 							</LoadingButton>
 						</div>
 					</form>
@@ -256,13 +238,7 @@
 						method="POST"
 						action="?tab=account&/changeUsername"
 						class="flex flex-col gap-4"
-						use:enhance={() => {
-							savingUsername = true;
-							return async ({ update }) => {
-								await update({ reset: false });
-								savingUsername = false;
-							};
-						}}
+						use:enhance={usernameSend.enhance}
 					>
 						{#if usernameForm?.saved}
 							<Alert.Root role="status">
@@ -281,8 +257,8 @@
 							required
 						/>
 						<div>
-							<LoadingButton type="submit" loading={savingUsername}>
-								{savingUsername ? m.action_saving() : m.action_save()}
+							<LoadingButton type="submit" loading={usernameSend.busy}>
+								{usernameSend.busy ? m.action_saving() : m.action_save()}
 							</LoadingButton>
 						</div>
 					</form>
@@ -295,13 +271,7 @@
 						method="POST"
 						action="?tab=account&/changePassword"
 						class="flex flex-col gap-4"
-						use:enhance={() => {
-							savingPassword = true;
-							return async ({ update }) => {
-								await update();
-								savingPassword = false;
-							};
-						}}
+						use:enhance={passwordSend.enhance}
 					>
 						<FormError message={passwordForm?.fieldErrors?._form} />
 						{#if passwordForm?.saved}
@@ -339,8 +309,8 @@
 							required
 						/>
 						<div>
-							<LoadingButton type="submit" loading={savingPassword}>
-								{savingPassword ? m.action_saving() : m.settings_password_submit()}
+							<LoadingButton type="submit" loading={passwordSend.busy}>
+								{passwordSend.busy ? m.action_saving() : m.settings_password_submit()}
 							</LoadingButton>
 						</div>
 					</form>
@@ -374,8 +344,12 @@
 									confirmLabel={m.settings_2fa_disable_confirm()}
 								/>
 							{:else}
-								<form method="POST" action="?tab=security&/totpBegin" use:enhance={totpSubmit}>
-									<LoadingButton type="submit" variant="secondary" loading={totpBusy}>
+								<form
+									method="POST"
+									action="?tab=security&/totpBegin"
+									use:enhance={totpSend.enhance}
+								>
+									<LoadingButton type="submit" variant="secondary" loading={totpSend.busy}>
 										{m.settings_2fa_enable_action()}
 									</LoadingButton>
 								</form>
@@ -440,7 +414,7 @@
 						method="POST"
 						action="?tab=security&/totpEnable"
 						class="flex flex-col gap-4"
-						use:enhance={totpSubmit}
+						use:enhance={totpSend.enhance}
 					>
 						<input type="hidden" name="secret" value={totpForm.secret} />
 						<TextField
@@ -455,7 +429,7 @@
 							required
 						/>
 						<div>
-							<LoadingButton type="submit" loading={totpBusy}>
+							<LoadingButton type="submit" loading={totpSend.busy}>
 								{m.totp_verify_submit()}
 							</LoadingButton>
 						</div>

@@ -344,6 +344,8 @@ describe('checkSource() unit cases', () => {
 		assert.deepEqual(at("<a href={href('/apps')}>{m.x()}</a>"), []);
 		assert.deepEqual(at('<a\n\thref="/apps"\n>{m.x()}</a>'), ['app-link']);
 		assert.deepEqual(at("<a href={resolve('/apps')}>{m.x()}</a>"), ['app-link']);
+		assert.deepEqual(at('<form use:enhance={() => {'), ['raw-submit']);
+		assert.deepEqual(at('<form use:enhance={forms.time.enhance}>'), []);
 		// files and API addresses have no language
 		assert.deepEqual(at('<link rel="manifest" href="/manifest.webmanifest" />'), []);
 		assert.deepEqual(at("<a href={resolve('/api/x')}>{m.x()}</a>"), []);

@@ -4,6 +4,12 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Değişenler
+- Bütün formlar tek ortak koddan gönderilir.
+
+### Düzeltilenler
+- Formlar: sunucuya ulaşılamadığında bazı formlar hiçbir şey göstermiyor, giriş ve ayar formları hata sayfasına dönüp yazılanı siliyordu. Artık hepsi nedeni söyler ve yazılan yerinde kalır.
+
 ## [1.6.0] - 2026-12-17
 
 ### Değişenler

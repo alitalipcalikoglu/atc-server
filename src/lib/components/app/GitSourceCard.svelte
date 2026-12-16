@@ -13,6 +13,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { copyText } from '#lib/clipboard.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { FormSubmit } from '#lib/form-submit.svelte.js';
 
 	let {
 		source,
@@ -28,9 +29,7 @@
 	const git = $derived(source?.kind === 'git' ? source : null);
 	let url = $state(untrack(() => (source?.kind === 'git' ? source.url : '')));
 	let branch = $state(untrack(() => (source?.kind === 'git' ? source.branch : 'main')));
-	let saving = $state(false);
-	let error = $state<string | null>(null);
-	let fieldErrors = $state<Record<string, string>>({});
+	const send = new FormSubmit({ onok: () => toast.success(m.sites_source_saved()) });
 
 	const act = (name: string): string => `${page.url.search ? `${page.url.search}&` : '?'}/${name}`;
 
@@ -54,30 +53,15 @@
 		method="POST"
 		action={act('source')}
 		class="grid min-w-0 gap-4 sm:grid-cols-[2fr_1fr]"
-		use:enhance={() => {
-			saving = true;
-			error = null;
-			fieldErrors = {};
-			return async ({ result, update }) => {
-				saving = false;
-				const data = result.type === 'success' ? result.data : undefined;
-				if (data?.ok) {
-					await update({ reset: false });
-					toast.success(m.sites_source_saved());
-				} else if (data) {
-					error = typeof data.error === 'string' ? data.error : m.sites_error_invalid();
-					fieldErrors = (data.fieldErrors as Record<string, string> | undefined) ?? {};
-				}
-			};
-		}}
+		use:enhance={send.enhance}
 	>
-		<div class="sm:col-span-2"><FormError message={error ?? undefined} /></div>
+		<div class="sm:col-span-2"><FormError message={send.error ?? undefined} /></div>
 		<TextField
 			id="{idPrefix}-source-url"
 			name="url"
 			label={m.sites_source_url()}
 			help={m.sites_source_url_help()}
-			error={fieldErrors.url}
+			error={send.fieldErrors.url}
 			bind:value={url}
 			required
 		/>
@@ -85,12 +69,12 @@
 			id="{idPrefix}-source-branch"
 			name="branch"
 			label={m.sites_source_branch()}
-			error={fieldErrors.branch}
+			error={send.fieldErrors.branch}
 			bind:value={branch}
 			required
 		/>
 		<div class="sm:col-span-2">
-			<LoadingButton type="submit" variant="secondary" class="tap" loading={saving}>
+			<LoadingButton type="submit" variant="secondary" class="tap" loading={send.busy}>
 				{m.sites_source_save()}
 			</LoadingButton>
 		</div>

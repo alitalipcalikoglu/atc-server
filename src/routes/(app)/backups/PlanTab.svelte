@@ -2,7 +2,6 @@
 	import FolderSearchIcon from '@lucide/svelte/icons/folder-search';
 	import { page } from '$app/state';
 	import { enhance } from '$app/forms';
-	import type { SubmitFunction } from './$types';
 	import { toast } from 'svelte-sonner';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
@@ -37,6 +36,7 @@
 	import ToastForm from './ToastForm.svelte';
 	import { syncForm } from '#lib/form-sync.svelte.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { FormSubmit } from '#lib/form-submit.svelte.js';
 
 	let { data }: { data: BackupData } = $props();
 
@@ -46,37 +46,13 @@
 	// The plan is edited in three sections, each its own form and save button, all posting to the
 	// same action: a field that is not posted keeps its saved value.
 	type Section = 'time' | 'scope' | 'retention';
-	type SectionState = { busy: boolean; error: string | null; fieldErrors: Record<string, string> };
-	const blank = (): SectionState => ({ busy: false, error: null, fieldErrors: {} });
-	let forms = $state<Record<Section, SectionState>>({
-		time: blank(),
-		scope: blank(),
-		retention: blank()
-	});
-	const saved: Record<Section, () => string> = {
-		time: m.backup_time_saved,
-		scope: m.backup_scope_saved,
-		retention: m.backup_retention_saved
+	const section = (done: () => string): FormSubmit =>
+		new FormSubmit({ onok: () => toast.success(done()) });
+	const forms: Record<Section, FormSubmit> = {
+		time: section(m.backup_time_saved),
+		scope: section(m.backup_scope_saved),
+		retention: section(m.backup_retention_saved)
 	};
-	const enhancer =
-		(section: Section): SubmitFunction =>
-		() => {
-			forms[section] = { busy: true, error: null, fieldErrors: {} };
-			return async ({ result, update }) => {
-				const res = result.type === 'success' ? result.data : undefined;
-				if (res?.ok) {
-					await update({ reset: false });
-					forms[section] = blank();
-					toast.success(saved[section]());
-				} else {
-					forms[section] = {
-						busy: false,
-						error: typeof res?.error === 'string' ? res.error : m.backup_error_invalid(),
-						fieldErrors: res?.fieldErrors ?? {}
-					};
-				}
-			};
-		};
 
 	let cron = $state('');
 	let preset = $state('custom');
@@ -213,7 +189,7 @@
 			action={act('plan')}
 			class="flex flex-col gap-4"
 			data-testid="plan-time-form"
-			use:enhance={enhancer('time')}
+			use:enhance={forms.time.enhance}
 		>
 			<FormError message={forms.time.error ?? undefined} />
 			<SelectField
@@ -291,7 +267,7 @@
 			action={act('plan')}
 			class="flex flex-col gap-4"
 			data-testid="plan-scope-form"
-			use:enhance={enhancer('scope')}
+			use:enhance={forms.scope.enhance}
 		>
 			<FormError message={forms.scope.error ?? undefined} />
 			<TextareaField
@@ -373,7 +349,7 @@
 			action={act('plan')}
 			class="flex flex-col gap-4"
 			data-testid="plan-retention-form"
-			use:enhance={enhancer('retention')}
+			use:enhance={forms.retention.enhance}
 		>
 			<FormError message={forms.retention.error ?? undefined} />
 			<SelectField

@@ -17,6 +17,7 @@
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { FormSubmit } from '#lib/form-submit.svelte.js';
 
 	type Runtime = { version: string; path: string; usedBy: number };
 	type Found = { version: string; lts: string | null; installed: boolean };
@@ -27,9 +28,17 @@
 	let query = $state('');
 	const visible = $derived(runtimes.filter((r) => matchesQuery(query, r.version, r.path)));
 	let range = $state('');
-	let finding = $state(false);
-	let error = $state<string | null>(null);
-	let fieldErrors = $state<Record<string, string>>({});
+	const search = new FormSubmit({
+		refresh: 'never',
+		onstart: () => (found = null),
+		onok: (data) => {
+			found = {
+				version: String(data.version),
+				lts: typeof data.lts === 'string' ? data.lts : null,
+				installed: data.installed === true
+			};
+		}
+	});
 	let found = $state<Found | null>(null);
 	let installing = $state(false);
 	let removing = $state<Runtime | null>(null);
@@ -46,39 +55,20 @@
 		method="POST"
 		action={act('resolve')}
 		class="flex min-w-0 flex-col gap-4"
-		use:enhance={() => {
-			finding = true;
-			error = null;
-			fieldErrors = {};
-			found = null;
-			return ({ result }) => {
-				finding = false;
-				const data = result.type === 'success' ? result.data : undefined;
-				if (data?.ok) {
-					found = {
-						version: String(data.version),
-						lts: typeof data.lts === 'string' ? data.lts : null,
-						installed: data.installed === true
-					};
-				} else if (data) {
-					error = typeof data.error === 'string' ? data.error : m.apps_error_invalid();
-					fieldErrors = (data.fieldErrors as Record<string, string> | undefined) ?? {};
-				}
-			};
-		}}
+		use:enhance={search.enhance}
 	>
-		<FormError message={error ?? undefined} />
+		<FormError message={search.error ?? undefined} />
 		<TextField
 			id="apps-runtime-range"
 			name="range"
 			label={m.apps_runtime_range()}
 			help={m.apps_runtime_range_help()}
-			error={fieldErrors.range}
+			error={search.fieldErrors.range}
 			bind:value={range}
 			required
 		/>
 		<div>
-			<LoadingButton type="submit" variant="secondary" class="tap" loading={finding}>
+			<LoadingButton type="submit" variant="secondary" class="tap" loading={search.busy}>
 				{m.apps_runtime_find()}
 			</LoadingButton>
 		</div>

@@ -16,6 +16,7 @@
 	import { actionUrl } from '#lib/action-url.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { FormSubmit } from '#lib/form-submit.svelte.js';
 
 	let {
 		text,
@@ -32,9 +33,13 @@
 		...NODE_ENV_PRESETS.map((p) => ({ value: p, label: p })),
 		{ value: 'custom', label: m.apps_env_mode_custom() }
 	];
-	let fieldErrors = $state<Record<string, string>>({});
-	let saving = $state(false);
-	let error = $state<string | null>(null);
+	const send = new FormSubmit({
+		onstart: () => (saved = false),
+		onok: () => {
+			saved = true;
+			toast.success(m.apps_env_saved());
+		}
+	});
 	let saved = $state(false);
 
 	const act = (name: string): string => actionUrl(page.url.search, name);
@@ -45,23 +50,9 @@
 		method="POST"
 		action={act('env')}
 		class="flex min-w-0 flex-col gap-4"
-		use:enhance={() => {
-			saving = true;
-			error = null;
-			saved = false;
-			return async ({ result, update }) => {
-				saving = false;
-				const data = result.type === 'success' ? result.data : undefined;
-				fieldErrors = (data?.fieldErrors as Record<string, string> | undefined) ?? {};
-				if (data?.ok) {
-					await update({ reset: false });
-					saved = true;
-					toast.success(m.apps_env_saved());
-				} else error = typeof data?.error === 'string' ? data.error : m.apps_error_invalid();
-			};
-		}}
+		use:enhance={send.enhance}
 	>
-		<FormError message={error ?? undefined} />
+		<FormError message={send.error ?? undefined} />
 		<div class="grid gap-4 sm:grid-cols-2">
 			<SelectField
 				id="app-node-env"
@@ -77,7 +68,7 @@
 					name="nodeEnvCustom"
 					label={m.apps_env_mode_custom_value()}
 					help={m.apps_env_mode_custom_help()}
-					error={fieldErrors.nodeEnvCustom}
+					error={send.fieldErrors.nodeEnvCustom}
 					bind:value={custom}
 					required
 				/>
@@ -92,7 +83,7 @@
 				spellcheck={false}
 				autocapitalize="off"
 				class="font-mono"
-				aria-invalid={error ? true : undefined}
+				aria-invalid={send.error ? true : undefined}
 				bind:value
 			/>
 			<p class="text-sm text-muted-foreground">{m.apps_env_help()}</p>
@@ -104,8 +95,8 @@
 			</Alert.Root>
 		{/if}
 		<div class="flex flex-wrap items-center gap-2">
-			<LoadingButton type="submit" class="tap" loading={saving}>
-				{saving ? m.action_saving() : m.action_save()}
+			<LoadingButton type="submit" class="tap" loading={send.busy}>
+				{send.busy ? m.action_saving() : m.action_save()}
 			</LoadingButton>
 			{#if saved && canRestart}
 				<Button type="button" variant="secondary" class="tap" onclick={onrestart}>

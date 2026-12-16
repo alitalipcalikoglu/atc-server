@@ -755,6 +755,7 @@
 	"files_perms": "İzinler…",
 	"files_extract": "Çıkart…",
 	"files_delete": "Sil…",
+	"form_send_failed": "İstek gönderilemedi. Sunucuya ulaşılamıyor olabilir, yeniden deneyin.",
 	"files_error_invalid": "Girilen değerler geçersiz.",
 	"files_error_field": "Bu değer geçersiz.",
 	"files_name_label": "Ad",

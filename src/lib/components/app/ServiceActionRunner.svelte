@@ -6,6 +6,7 @@
 	import FormError from '#lib/components/app/FormError.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { CONFIRMED_ACTIONS, type ServiceAction } from '#lib/services.js';
+	import { FormSubmit } from '#lib/form-submit.svelte.js';
 
 	let {
 		children
@@ -19,8 +20,10 @@
 	let submitted = $state<Target>({ unit: '', verb: 'start' });
 	let confirming = $state<Target | null>(null);
 	let open = $state(false);
-	let busy = $state(false);
-	let error = $state<string | null>(null);
+	const send = new FormSubmit({
+		refresh: 'always',
+		onok: () => toast.success(done[submitted.verb]({ name: submitted.unit }))
+	});
 
 	const done: Record<ServiceAction, (p: { name: string }) => string> = {
 		start: m.services_done_start,
@@ -56,7 +59,7 @@
 	}
 
 	function run(unit: string, verb: ServiceAction): void {
-		if (busy) return;
+		if (send.busy) return;
 		if (CONFIRMED_ACTIONS.includes(verb)) {
 			confirming = { unit, verb };
 			open = true;
@@ -67,36 +70,14 @@
 </script>
 
 <!-- hidden carrier form: an empty block element would still claim a gap slot in the page's flex column -->
-<form
-	bind:this={form}
-	method="POST"
-	action="?/action"
-	class="hidden"
-	use:enhance={() => {
-		busy = true;
-		error = null;
-		const target = submitted;
-		return async ({ result, update }) => {
-			busy = false;
-			if (result.type === 'success' && (result.data as { ok?: boolean } | undefined)?.ok) {
-				toast.success(done[target.verb]({ name: target.unit }));
-			} else if (result.type === 'success') {
-				error =
-					(result.data as { error?: string } | undefined)?.error ?? m.services_error_invalid();
-			} else if (result.type === 'failure' || result.type === 'error') {
-				error = m.services_error_invalid();
-			}
-			await update({ reset: false });
-		};
-	}}
->
+<form bind:this={form} method="POST" action="?/action" class="hidden" use:enhance={send.enhance}>
 	<input type="hidden" name="unit" value={submitted.unit} />
 	<input type="hidden" name="verb" value={submitted.verb} />
 </form>
 
-<FormError message={error ?? undefined} />
+<FormError message={send.error ?? undefined} />
 
-{@render children(run, busy)}
+{@render children(run, send.busy)}
 
 <AlertDialog.Root bind:open>
 	<AlertDialog.Content>

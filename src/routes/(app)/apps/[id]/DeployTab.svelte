@@ -23,6 +23,7 @@
 	import { shortCommit } from '#lib/sites.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { FormSubmit } from '#lib/form-submit.svelte.js';
 
 	type Step = { name: string; command: string; timeoutMs: number };
 
@@ -52,14 +53,21 @@
 
 	const git = $derived(source?.kind === 'git' ? source : null);
 	let confirming = $state(false);
-	let checking = $state(false);
+	const check = new FormSubmit({
+		refresh: 'never',
+		onstart: () => (checked = null),
+		onok: (data) => {
+			checked = {
+				head: typeof data.head === 'string' ? data.head : null,
+				deployed: typeof data.deployed === 'string' ? data.deployed : null
+			};
+		}
+	});
 	let checked = $state<{ head: string | null; deployed: string | null } | null>(null);
-	let checkError = $state<string | null>(null);
 
 	let counter = 0;
 	let steps = $state<RecipeDraft[]>(untrack(() => recipe.map((r) => ({ ...r, id: counter++ }))));
-	let saving = $state(false);
-	let recipeError = $state<string | null>(null);
+	const recipeSave = new FormSubmit({ onok: () => toast.success(m.apps_recipe_saved()) });
 	const recipeJson = $derived(
 		JSON.stringify(steps.map(({ name, command, timeoutMs }) => ({ name, command, timeoutMs })))
 	);
@@ -78,31 +86,13 @@
 		<Button type="button" variant="secondary" class="tap" onclick={onarchive}>
 			{m.apps_deploy_archive()}
 		</Button>
-		<form
-			method="POST"
-			action={act('check')}
-			use:enhance={() => {
-				checking = true;
-				checkError = null;
-				checked = null;
-				return ({ result }) => {
-					checking = false;
-					const data = result.type === 'success' ? result.data : undefined;
-					if (data?.ok)
-						checked = {
-							head: typeof data.head === 'string' ? data.head : null,
-							deployed: typeof data.deployed === 'string' ? data.deployed : null
-						};
-					else checkError = typeof data?.error === 'string' ? data.error : m.apps_error_invalid();
-				};
-			}}
-		>
+		<form method="POST" action={act('check')} use:enhance={check.enhance}>
 			<LoadingButton
 				type="submit"
 				variant="secondary"
 				class="tap"
 				disabled={!git}
-				loading={checking}
+				loading={check.busy}
 			>
 				{m.apps_check()}
 			</LoadingButton>
@@ -111,7 +101,7 @@
 	{#if !git}
 		<p class="text-sm text-muted-foreground">{m.apps_deploy_no_source()}</p>
 	{/if}
-	<FormError message={checkError ?? undefined} />
+	<FormError message={check.error ?? undefined} />
 	{#if checked && verdict}
 		<div class="flex flex-wrap items-center gap-2" data-testid="check-result" data-state={verdict}>
 			{#if verdict === 'current'}
@@ -136,7 +126,7 @@
 </SectionCard>
 
 <SectionCard title={m.apps_recipe_title()} description={m.apps_recipe_desc()} layout="stack">
-	<FormError message={recipeError ?? undefined} />
+	<FormError message={recipeSave.error ?? undefined} />
 	{#if steps.length === 0}
 		<p class="text-sm text-muted-foreground">{m.apps_recipe_empty()}</p>
 	{/if}
@@ -205,25 +195,9 @@
 		>
 			<PlusIcon />{m.apps_recipe_add()}
 		</Button>
-		<form
-			method="POST"
-			action={act('recipe')}
-			use:enhance={() => {
-				saving = true;
-				recipeError = null;
-				return async ({ result, update }) => {
-					saving = false;
-					const data = result.type === 'success' ? result.data : undefined;
-					if (data?.ok) {
-						await update({ reset: false });
-						toast.success(m.apps_recipe_saved());
-					} else
-						recipeError = typeof data?.error === 'string' ? data.error : m.apps_error_invalid();
-				};
-			}}
-		>
+		<form method="POST" action={act('recipe')} use:enhance={recipeSave.enhance}>
 			<input type="hidden" name="recipe" value={recipeJson} />
-			<LoadingButton type="submit" variant="secondary" class="tap" loading={saving}>
+			<LoadingButton type="submit" variant="secondary" class="tap" loading={recipeSave.busy}>
 				{m.apps_recipe_save()}
 			</LoadingButton>
 		</form>

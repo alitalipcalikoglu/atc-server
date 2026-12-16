@@ -3,6 +3,7 @@
 import { deserialize } from '$app/forms';
 import { invalidateAll } from '$app/navigation';
 import * as m from '#lib/paraglide/messages.js';
+import { readResult } from '#lib/form-submit.svelte.js';
 import { track } from '#lib/loading.svelte.js';
 
 export type ActionResult =
@@ -30,14 +31,9 @@ export async function postAction(
 			await track(invalidateAll());
 			return { ok: true, data: result.data };
 		}
-		const data = result.type === 'success' || result.type === 'failure' ? result.data : undefined;
-		const fe = data?.fieldErrors;
-		return {
-			ok: false,
-			error: typeof data?.error === 'string' ? data.error : m.files_error_invalid(),
-			fieldErrors: fe && typeof fe === 'object' ? (fe as Record<string, string>) : {}
-		};
+		const answer = readResult(result);
+		return answer.ok ? { ok: true, data: answer.data } : answer;
 	} catch {
-		return { ok: false, error: m.files_error_invalid(), fieldErrors: {} };
+		return { ok: false, error: m.form_send_failed(), fieldErrors: {} };
 	}
 }

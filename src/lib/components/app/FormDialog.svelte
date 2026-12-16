@@ -6,6 +6,7 @@
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import * as m from '#lib/paraglide/messages.js';
+	import { FormSubmit } from '#lib/form-submit.svelte.js';
 
 	type Data = Record<string, unknown>;
 
@@ -47,58 +48,32 @@
 		children?: Snippet<[Record<string, string>]>;
 	} = $props();
 
-	let busy = $state(false);
-	let error = $state<string | null>(null);
-	let fieldErrors = $state<Record<string, string>>({});
+	const send = new FormSubmit({
+		onok: (data) => {
+			onsuccess?.(data);
+			if (!keepOpen) open = false;
+		}
+	});
 
 	// every opening starts without the previous attempt's errors
 	$effect(() => {
-		if (open) {
-			error = null;
-			fieldErrors = {};
-		}
+		if (open) send.clear();
 	});
 </script>
 
 {#snippet formBody()}
-	<form
-		method="POST"
-		{action}
-		class="grid min-w-0 gap-4"
-		use:enhance={() => {
-			busy = true;
-			error = null;
-			fieldErrors = {};
-			return async ({ result, update }) => {
-				busy = false;
-				const data = result.type === 'success' ? result.data : undefined;
-				if (data?.ok) {
-					// close and hand over first: the page refresh may take a while (a backup check holds
-					// the repository lock, so the backups load waits on restic) and must not keep the
-					// dialog open as if nothing had happened
-					onsuccess?.(data);
-					if (!keepOpen) open = false;
-					await update({ reset: false });
-				} else if (data) {
-					error = typeof data.error === 'string' ? data.error : m.files_error_invalid();
-					fieldErrors = (data.fieldErrors as Record<string, string> | undefined) ?? {};
-				} else if (result.type !== 'redirect') {
-					error = m.files_error_invalid();
-				}
-			};
-		}}
-	>
+	<form method="POST" {action} class="grid min-w-0 gap-4" use:enhance={send.enhance}>
 		{#each Object.entries(fields) as [name, value] (name)}
 			<input type="hidden" {name} {value} />
 		{/each}
-		<FormError message={error ?? undefined} />
-		{@render children?.(fieldErrors)}
+		<FormError message={send.error ?? undefined} />
+		{@render children?.(send.fieldErrors)}
 		<div class="flex flex-wrap justify-end gap-2">
 			{#if danger}
 				<AlertDialog.Cancel>{cancelLabel}</AlertDialog.Cancel>
 				<LoadingButton
 					type="submit"
-					loading={busy}
+					loading={send.busy}
 					{disabled}
 					class="tap bg-destructive text-on-accent hover:bg-destructive/90"
 				>
@@ -113,7 +88,7 @@
 					{/snippet}
 				</Dialog.Close>
 				{#if extraActions}{@render extraActions()}{/if}
-				<LoadingButton type="submit" loading={busy} {disabled} class="tap">
+				<LoadingButton type="submit" loading={send.busy} {disabled} class="tap">
 					{submitLabel}
 				</LoadingButton>
 			{/if}

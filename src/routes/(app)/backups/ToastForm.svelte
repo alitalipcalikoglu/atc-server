@@ -2,7 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
-	import * as m from '#lib/paraglide/messages.js';
+	import { FormSubmit } from '#lib/form-submit.svelte.js';
 
 	type Data = Record<string, unknown>;
 
@@ -22,26 +22,16 @@
 	} = $props();
 
 	let form: HTMLFormElement | undefined = $state();
-	let busy = $state(false);
+	const send = new FormSubmit({
+		refresh: 'always',
+		onok: (data) => onsuccess?.(data),
+		onerror: (error) => toast.error(error)
+	});
 </script>
 
-<form
-	bind:this={form}
-	method="POST"
-	{action}
-	use:enhance={() => {
-		busy = true;
-		return async ({ result, update }) => {
-			busy = false;
-			const data = result.type === 'success' ? result.data : undefined;
-			await update({ reset: false });
-			if (data?.ok) onsuccess?.(data);
-			else toast.error(typeof data?.error === 'string' ? data.error : m.backup_error_invalid());
-		};
-	}}
->
+<form bind:this={form} method="POST" {action} use:enhance={send.enhance}>
 	{#each Object.entries(fields) as [name, value] (name)}
 		<input type="hidden" {name} {value} />
 	{/each}
-	{@render children({ busy, submit: () => form?.requestSubmit() })}
+	{@render children({ busy: send.busy, submit: () => form?.requestSubmit() })}
 </form>

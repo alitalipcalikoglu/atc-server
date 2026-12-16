@@ -19,6 +19,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 	import { href } from '#lib/href.js';
+	import { FormSubmit } from '#lib/form-submit.svelte.js';
 
 	let { data }: PageProps = $props();
 
@@ -29,8 +30,22 @@
 	let content = $state(untrack(() => data.content));
 	let saved = $state(untrack(() => data.content));
 	let mtime = $state(untrack(() => data.mtime));
-	let busy = $state(false);
-	let error = $state<string | null>(null);
+	let sent = '';
+	const send = new FormSubmit({
+		refresh: 'never',
+		onstart: () => (sent = content),
+		onok: (data) => {
+			saved = sent;
+			mtime = String(data.mtime);
+			conflict = false;
+			force = false;
+			toast.success(m.files_edit_saved({ name }));
+		},
+		onerror: (_, data) => {
+			conflict = data?.conflict === true;
+			force = false;
+		}
+	});
 	let conflict = $state(false);
 	let force = $state(false);
 	let form: HTMLFormElement | undefined = $state();
@@ -64,10 +79,10 @@
 					type="submit"
 					form="files-edit-form"
 					class="tap"
-					loading={busy}
+					loading={send.busy}
 					disabled={!dirty}
 				>
-					{busy ? m.action_saving() : m.action_save()}
+					{send.busy ? m.action_saving() : m.action_save()}
 				</LoadingButton>
 			{/if}
 		{/if}
@@ -99,7 +114,7 @@
 		</Card.Content>
 	</Card.Root>
 {:else}
-	<FormError message={error ?? undefined} />
+	<FormError message={send.error ?? undefined} />
 	{#if conflict}
 		<div class="flex min-w-0 flex-wrap items-center gap-3" data-testid="save-conflict">
 			<ConfirmButton
@@ -118,27 +133,7 @@
 		action={`?path=${encodeURIComponent(data.path)}&/save`}
 		enctype="multipart/form-data"
 		class="relative min-w-0"
-		use:enhance={() => {
-			busy = true;
-			error = null;
-			const sent = content;
-			return ({ result }) => {
-				busy = false;
-				const r = result.type === 'success' ? result.data : undefined;
-				if (r?.ok) {
-					saved = sent;
-					mtime = String(r.mtime);
-					conflict = false;
-					toast.success(m.files_edit_saved({ name }));
-				} else if (r) {
-					error = String(r.error);
-					conflict = r.conflict === true;
-				} else {
-					error = m.files_error_invalid();
-				}
-				force = false;
-			};
-		}}
+		use:enhance={send.enhance}
 	>
 		<input type="hidden" name="path" value={data.path} />
 		<input type="hidden" name="expectedMtime" value={mtime} />

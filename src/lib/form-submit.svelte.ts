@@ -1,0 +1,92 @@
+// The one way a form is sent: `use:enhance={x.enhance}`.
+// FormSubmit  the action answers `{ ok, error?, fieldErrors? }` and the form shows it itself.
+// PageSubmit  the answer arrives through the page's `form` prop; only "busy" is tracked.
+import type { ActionResult, SubmitFunction } from '$app/forms';
+import { toast } from 'svelte-sonner';
+import * as m from '#lib/paraglide/messages.js';
+
+type Data = Record<string, unknown>;
+type Options = {
+	/** Runs when the form is sent: forget the previous answer. */
+	onstart?: () => void;
+	/** The action answered `ok`; called before the page data is fetched again. */
+	onok?: (data: Data) => void;
+	/** Anything else, after `error` and `fieldErrors` were set. */
+	onerror?: (error: string, data: Data | undefined) => void;
+	/** Fetch the page data again: after a success (default), whatever the answer, or not at all. */
+	refresh?: 'ok' | 'always' | 'never';
+};
+
+/** The answer of an action, with a message for every way it can fail. */
+export function readResult(
+	result: ActionResult
+): { ok: true; data: Data } | { ok: false; error: string; fieldErrors: Record<string, string> } {
+	if (result.type === 'error') return { ok: false, error: m.form_send_failed(), fieldErrors: {} };
+	const data = result.type === 'redirect' ? undefined : (result.data as Data | undefined);
+	if (result.type === 'success' && data?.ok === true) return { ok: true, data };
+	const fields = data?.fieldErrors;
+	return {
+		ok: false,
+		error: typeof data?.error === 'string' ? data.error : m.files_error_invalid(),
+		fieldErrors: fields && typeof fields === 'object' ? (fields as Record<string, string>) : {}
+	};
+}
+
+export class FormSubmit {
+	busy = $state(false);
+	error = $state<string | null>(null);
+	fieldErrors = $state<Record<string, string>>({});
+	#options: Options;
+
+	constructor(options: Options = {}) {
+		this.#options = options;
+	}
+
+	/** Forgets the last answer (a dialog that opens again). */
+	clear(): void {
+		this.error = null;
+		this.fieldErrors = {};
+	}
+
+	enhance: SubmitFunction = () => {
+		const { onstart, onok, onerror, refresh = 'ok' } = this.#options;
+		this.busy = true;
+		this.clear();
+		onstart?.();
+		return async ({ result, update }) => {
+			this.busy = false;
+			if (result.type === 'redirect') return update({ reset: false });
+			const answer = readResult(result);
+			if (answer.ok) onok?.(answer.data);
+			else {
+				this.error = answer.error;
+				this.fieldErrors = answer.fieldErrors;
+				onerror?.(answer.error, result.type === 'error' ? undefined : result.data);
+			}
+			// an `error` result must not reach update(): it would replace the page with the error page
+			if (result.type !== 'error' && (refresh === 'always' || (refresh === 'ok' && answer.ok)))
+				await update({ reset: false });
+		};
+	};
+}
+
+export class PageSubmit {
+	busy = $state(false);
+	#reset: boolean;
+
+	constructor({
+		reset = false
+	}: { /** Empty the fields after a success. */ reset?: boolean } = {}) {
+		this.#reset = reset;
+	}
+
+	enhance: SubmitFunction = () => {
+		this.busy = true;
+		return async ({ result, update }) => {
+			// update() would replace the page, and what was typed, with the error page
+			if (result.type === 'error') toast.error(m.form_send_failed());
+			else await update({ reset: this.#reset });
+			this.busy = false;
+		};
+	};
+}

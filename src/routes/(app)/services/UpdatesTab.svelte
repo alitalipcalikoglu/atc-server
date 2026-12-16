@@ -20,6 +20,7 @@
 	import CircleArrowUpIcon from '@lucide/svelte/icons/circle-arrow-up';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { FormSubmit } from '#lib/form-submit.svelte.js';
 
 	let { updates, upgradeJobId }: { updates: Updates; upgradeJobId: string | null } = $props();
 
@@ -30,8 +31,7 @@
 		error: string | null;
 	};
 
-	let error = $state<string | null>(null);
-	let refreshing = $state(false);
+	const refresh = new FormSubmit({ refresh: 'always' });
 	let rebooting = $state(false);
 	let jobId = $state<string | null>(untrack(() => upgradeJobId));
 	let jobLines = $state.raw<LogRow[]>([]);
@@ -84,10 +84,10 @@
 				: null;
 		if (result.type === 'redirect') return;
 		if (data?.ok && data.jobId) {
-			error = null;
+			refresh.error = null;
 			jobId = data.jobId;
 		} else {
-			error = data?.error ?? m.services_error_invalid();
+			refresh.error = data?.error ?? m.services_error_invalid();
 			if (data?.jobId) jobId = data.jobId;
 		}
 	}
@@ -97,7 +97,7 @@
 			result.type === 'success' ? (result.data as { ok?: boolean; error?: string }) : null;
 		if (result.type === 'redirect') return;
 		if (data?.ok) rebooting = true;
-		else error = data?.error ?? m.services_error_invalid();
+		else refresh.error = data?.error ?? m.services_error_invalid();
 	}
 
 	// After a reboot request: wait for the panel to go away and come back, then reload.
@@ -138,7 +138,7 @@
 		<Alert.Description>{m.updates_rebooting_description()}</Alert.Description>
 	</Alert.Root>
 {:else}
-	<FormError message={error ?? undefined} />
+	<FormError message={refresh.error ?? undefined} />
 
 	{#if updates.rebootRequired}
 		<Alert.Root
@@ -173,25 +173,12 @@
 		layout="stack"
 	>
 		{#snippet tools()}
-			<form
-				method="POST"
-				action="?tab=updates&/refreshUpdates"
-				use:enhance={() => {
-					refreshing = true;
-					return async ({ result, update }) => {
-						refreshing = false;
-						if (result.type === 'success' && (result.data as { ok?: boolean }).ok === false) {
-							error = (result.data as { error?: string }).error ?? null;
-						}
-						await update({ reset: false });
-					};
-				}}
-			>
+			<form method="POST" action="?tab=updates&/refreshUpdates" use:enhance={refresh.enhance}>
 				<HeaderIconButton
 					type="submit"
 					label={m.action_refresh()}
 					icon={RefreshCwIcon}
-					loading={refreshing}
+					loading={refresh.busy}
 				/>
 			</form>
 			{#if updates.packages.length > 0 && !running}

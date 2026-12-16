@@ -18,6 +18,7 @@
 	import type { UpdatesData } from '#lib/server/update-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { FormSubmit } from '#lib/form-submit.svelte.js';
 
 	let { data }: { data: UpdatesData } = $props();
 
@@ -25,10 +26,15 @@
 	let typedRepo = $state<string | null>(null);
 	const repo = $derived(typedRepo ?? source.repo);
 	let token = $state('');
-	let saving = $state(false);
+	const send = new FormSubmit({
+		onstart: () => (saved = false),
+		onok: () => {
+			saved = true;
+			typedRepo = null;
+			token = '';
+		}
+	});
 	let saved = $state(false);
-	let error = $state<string | null>(null);
-	let fieldErrors = $state<Record<string, string>>({});
 	let pending = $state<SourceFlag | null>(null);
 
 	async function removeToken(): Promise<void> {
@@ -79,27 +85,9 @@
 		method="POST"
 		action={actionUrl(page.url.search, 'updateSource')}
 		class="flex flex-col gap-4"
-		use:enhance={() => {
-			saving = true;
-			saved = false;
-			error = null;
-			fieldErrors = {};
-			return async ({ result, update }) => {
-				saving = false;
-				const out = result.type === 'success' ? result.data : undefined;
-				if (out?.ok) {
-					saved = true;
-					typedRepo = null;
-					token = '';
-					await update({ reset: false });
-				} else {
-					error = typeof out?.error === 'string' ? out.error : m.files_error_invalid();
-					fieldErrors = (out?.fieldErrors as Record<string, string> | undefined) ?? {};
-				}
-			};
-		}}
+		use:enhance={send.enhance}
 	>
-		<FormError message={error && !fieldErrors.repo ? error : undefined} />
+		<FormError message={send.error && !send.fieldErrors.repo ? send.error : undefined} />
 		{#if saved}
 			<Alert.Root role="status">
 				<CircleCheckIcon />
@@ -111,7 +99,7 @@
 			name="repo"
 			label={m.selfupdate_repo_label()}
 			help={m.selfupdate_repo_help()}
-			error={fieldErrors.repo}
+			error={send.fieldErrors.repo}
 			bind:value={() => repo, (v) => (typedRepo = v)}
 			required
 		/>
@@ -120,13 +108,13 @@
 			name="token"
 			label={m.selfupdate_token_label()}
 			help={m.selfupdate_token_help()}
-			error={fieldErrors.token}
+			error={send.fieldErrors.token}
 			isSet={source.hasToken}
 			bind:value={token}
 		/>
 		<div class="flex flex-wrap items-center gap-2">
-			<LoadingButton type="submit" loading={saving}>
-				{saving ? m.action_saving() : m.action_save()}
+			<LoadingButton type="submit" loading={send.busy}>
+				{send.busy ? m.action_saving() : m.action_save()}
 			</LoadingButton>
 			{#if source.hasToken}
 				<ConfirmButton
