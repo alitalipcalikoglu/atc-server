@@ -313,6 +313,18 @@ let started = false;
 export function startRules(): void {
 	if (started) return;
 	started = true;
+	// Under the E2E fakes the clock decides nothing: the fake disk is 93% full, so the five-minute
+	// check would open an alert in the middle of whichever test happens to run then.
+	if (process.env.ATC_E2E_FAKE_STATS !== '1') startTimedRules();
+	deployHooks.finished.push((target, name, outcome) => onDeployFinished(target, name, outcome));
+	// an installed update marks its warning resolved at once, not at the next hourly check
+	updateHooks.finished.push(async () =>
+		evaluateUpdates(await updatesSummary().catch(() => null), getRules())
+	);
+	backupHooks.finished.push((run) => onBackupFinished(run));
+}
+
+function startTimedRules(): void {
 	let lastAgent: boolean | null = null;
 	subscribeStats((s) => {
 		try {
@@ -340,10 +352,4 @@ export function startRules(): void {
 		evaluateCerts((await getCaddyInfo()).certs, rules);
 		evaluateUpdates(await updatesSummary().catch(() => null), rules);
 	});
-	deployHooks.finished.push((target, name, outcome) => onDeployFinished(target, name, outcome));
-	// an installed update marks its warning resolved at once, not at the next hourly check
-	updateHooks.finished.push(async () =>
-		evaluateUpdates(await updatesSummary().catch(() => null), getRules())
-	);
-	backupHooks.finished.push((run) => onBackupFinished(run));
 }

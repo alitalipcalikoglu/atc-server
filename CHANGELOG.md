@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-16
+
 ### Eklenenler
 - Docker › Kapsayıcı oluştur: seçilen imajın ayarları indirilmeden registry'den okunur (Docker Hub, GHCR, Quay, MCR, GCR, ECR Public, GitLab). Kapsayıcı adı, boş sunucu portları ve birimler önerilir. Sunucunun işlemcisine uygun sürümü olmayan ya da bulunamayan imaj için uyarı çıkar.
 - Docker: dolu ya da yinelenen sunucu portu gönderilmeden reddedilir.
@@ -222,7 +224,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Kendini güncelleme
 - `install/update.sh` transient systemd birimi olarak çalışır: indir → sha256 → ayrı dizinde derle → takas → sağlık doğrulaması; başarısızlıkta önceki sürüme otomatik dönüş. Son 3 sürüm diskte tutulur.
 
-[Unreleased]: https://github.com/alitalipcalikoglu/atc-server/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/alitalipcalikoglu/atc-server/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/alitalipcalikoglu/atc-server/releases/tag/v1.3.0
 [1.2.1]: https://github.com/alitalipcalikoglu/atc-server/releases/tag/v1.2.1
 [1.2.0]: https://github.com/alitalipcalikoglu/atc-server/releases/tag/v1.2.0
 [1.1.0]: https://github.com/alitalipcalikoglu/atc-server/releases/tag/v1.1.0
