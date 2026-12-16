@@ -4,7 +4,6 @@ import {
 	type FirewallStatus,
 	fail2banStatus,
 	firewallStatus,
-	listKeys,
 	listShellUsers,
 	portCovers,
 	securityFindings,
@@ -72,17 +71,16 @@ function toFirewallView(fw: FirewallStatus): FirewallView {
 export async function usersView(): Promise<UserView[] | null> {
 	const users = await soft(listShellUsers());
 	if (!users) return null;
-	return Promise.all(
-		users.map(async (u) => ({
-			name: u.name,
-			uid: u.uid,
-			sudo: u.sudo,
-			keys: u.keys,
-			keyList: await listKeys(u.name).catch(() => []),
-			canRevoke: u.sudo && canRevokeSudo(users, u.name),
-			canDelete: u.uid !== 0
-		}))
-	);
+	// the key list came with the users: no second ssh.keys.list per user
+	return users.map((u) => ({
+		name: u.name,
+		uid: u.uid,
+		sudo: u.sudo,
+		keys: u.keys,
+		keyList: u.keyList,
+		canRevoke: u.sudo && canRevokeSudo(users, u.name),
+		canDelete: u.uid !== 0
+	}));
 }
 
 /** Loads only what the tab shows; the overview needs all three status sources. */

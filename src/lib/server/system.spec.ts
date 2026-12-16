@@ -27,15 +27,18 @@ describe('system adapter (fake seam)', () => {
 	});
 
 	it('sorts processes and removes a killed one', async () => {
-		const byCpu = await system.listProcesses('cpu', 100);
+		const byCpu = await system.listProcesses('cpu', 'desc', 100);
 		expect(byCpu[0].cpuPct).toBeGreaterThanOrEqual(byCpu[1].cpuPct);
-		const byMem = await system.listProcesses('mem', 100);
+		const byMem = await system.listProcesses('mem', 'desc', 100);
 		expect(byMem[0].memPct).toBeGreaterThanOrEqual(byMem[1].memPct);
-		expect(await system.listProcesses('cpu', 3)).toHaveLength(3);
+		expect(await system.listProcesses('cpu', 'desc', 3)).toHaveLength(3);
+		// any column ranks in the agent now: the smallest pid comes first when asked ascending
+		const byPid = await system.listProcesses('pid', 'asc', 100);
+		expect(byPid[0].pid).toBeLessThan(byPid[1].pid);
 		await system.killProcess(byCpu[0].pid, 'TERM');
-		expect((await system.listProcesses('cpu', 100)).some((p) => p.pid === byCpu[0].pid)).toBe(
-			false
-		);
+		expect(
+			(await system.listProcesses('cpu', 'desc', 100)).some((p) => p.pid === byCpu[0].pid)
+		).toBe(false);
 	});
 
 	it('filters the journal by unit, priority and text', async () => {

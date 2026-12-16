@@ -524,14 +524,14 @@ defineOp('fail2ban.status', async () => {
 	const jails = parseJailList(
 		(await exec('fail2ban-client', ['status'], { timeoutMs: 15_000 })).stdout
 	);
-	const out = [];
-	for (const j of jails)
-		out.push(
+	const out = await Promise.all(
+		jails.map(async (j) =>
 			parseJailStatus(
 				j,
 				(await exec('fail2ban-client', ['status', j], { timeoutMs: 15_000 })).stdout
 			)
-		);
+		)
+	);
 	return { installed: true, active: true, config, jails: out };
 });
 

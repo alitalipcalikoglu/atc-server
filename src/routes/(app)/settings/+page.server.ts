@@ -67,16 +67,15 @@ export const load: PageServerLoad = async (event) => {
 	// the dependencies tab reads the agent and starts upgrade jobs
 	const onDependencies = tab === 'dependencies';
 	if (onUpdates || onMaintenance || onDependencies) requireSudo(event);
+	// the two disk walks of the maintenance tab run side by side
+	const [logs, restores] = onMaintenance
+		? await Promise.all([logUsage().catch(() => null), restoresUsage().catch(() => null)])
+		: [null, null];
 	return {
 		updates: onUpdates ? await loadUpdates() : null,
 		dependencies: onDependencies ? await loadDependencies().catch(() => null) : null,
 		maintenance: onMaintenance
-			? {
-					values: getMaintenance(),
-					status: recordStatus(),
-					logs: await logUsage().catch(() => null),
-					restores: await restoresUsage().catch(() => null)
-				}
+			? { values: getMaintenance(), status: recordStatus(), logs, restores }
 			: null,
 		account: { username: current.username },
 		security: { totpEnabled: row.totpEnabled, recoveryRemaining: recoveryHashes(row).length },

@@ -6,6 +6,7 @@ import { getApp, appDir, type AppRow } from '#lib/server/apps.js';
 import { runDeploy, type DeployKind, type DeployOutcome } from '#lib/server/deploy.js';
 import { uploadFromBody } from '#lib/server/files.js';
 import { log } from '#lib/server/log.js';
+import { invalidateListings } from '#lib/server/files-view.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import { runSiteDeploy, siteDir } from '#lib/server/site-deploy.js';
 import { getSite, type SiteRow } from '#lib/server/sites.js';
@@ -80,6 +81,7 @@ export const deployHooks: {
 	finished: ((target: DeployTarget, name: string, outcome: DeployOutcome) => void)[];
 } = { finished: [] };
 function announce(target: DeployTarget, name: string, outcome: DeployOutcome): void {
+	invalidateListings(); // a deploy wrote a release directory the file tabs may be showing
 	for (const fn of deployHooks.finished) {
 		try {
 			fn(target, name, outcome);

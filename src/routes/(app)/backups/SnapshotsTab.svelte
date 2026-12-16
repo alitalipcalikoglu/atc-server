@@ -33,6 +33,7 @@
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import { SNAPSHOT_LIMIT } from '#lib/backups.js';
 
 	let {
 		data,
@@ -248,6 +249,11 @@
 						{/each}
 					</Table.Body>
 				</Table.Root>
+				{#if data.snapshots.length >= SNAPSHOT_LIMIT}
+					<p class="text-sm text-muted-foreground" data-testid="snapshots-capped">
+						{m.backup_snapshots_capped({ count: SNAPSHOT_LIMIT })}
+					</p>
+				{/if}
 			{/if}
 		{/if}
 	</Card.Content>

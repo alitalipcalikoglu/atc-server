@@ -31,7 +31,11 @@
 		createdAt: string;
 		file: string;
 	};
-	let { database, dumps }: { database: DatabaseSummary; dumps: readonly Dump[] } = $props();
+	let {
+		database,
+		dumps,
+		total
+	}: { database: DatabaseSummary; dumps: readonly Dump[]; total: number } = $props();
 
 	type Active = null | { kind: 'dump' } | { kind: 'restore' | 'delete'; dump: Dump };
 	let active = $state<Active>(null);
@@ -166,6 +170,11 @@
 					{/each}
 				</Table.Body>
 			</Table.Root>
+			{#if total > dumps.length}
+				<p class="text-sm text-muted-foreground" data-testid="dumps-capped">
+					{m.db_dumps_capped({ total, shown: dumps.length })}
+				</p>
+			{/if}
 		{/if}
 	</Card.Content>
 </Card.Root>

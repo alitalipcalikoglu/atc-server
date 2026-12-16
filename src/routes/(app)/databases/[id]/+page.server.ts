@@ -10,7 +10,10 @@ import {
 	passwordAction,
 	updateDatabaseAction
 } from '#lib/server/database-actions.js';
-import { connectionInfo, listDumps, secretsOf } from '#lib/server/databases.js';
+import { connectionInfo, countDumps, listDumps, secretsOf } from '#lib/server/databases.js';
+
+/** The dumps tab lists this many of the newest dumps and says how many there are in all. */
+const DUMPS_SHOWN = 50;
 import { listContainers } from '#lib/server/docker.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
@@ -46,9 +49,10 @@ export const load: PageServerLoad = async (event) => {
 		},
 		// the password is only sent with the tab that shows it
 		connection: tab === 'connection' ? connectionInfo(row, secretsOf(row)) : null,
+		dumpsTotal: tab === 'dumps' ? countDumps(row.id) : 0,
 		dumps:
 			tab === 'dumps'
-				? listDumps(row.id, 50).map((d) => ({
+				? listDumps(row.id, DUMPS_SHOWN).map((d) => ({
 						id: d.id,
 						size: d.size,
 						status: d.status,

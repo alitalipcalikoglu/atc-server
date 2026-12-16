@@ -2,6 +2,7 @@
 // release carries for configuration. Used by the Files page and by an app's Files tab.
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
+import { Cached } from '#lib/server/cache.js';
 import { config } from '#lib/server/config.js';
 import {
 	CONFIG_FILE_NAMES,
@@ -25,8 +26,17 @@ const querySchema = z.object({
 });
 
 const statDir = (path: string) => agent.call('fs.stat', { path });
-const listDir = async (path: string, hidden: boolean) =>
-	(await agent.call('fs.list', { path, hidden })).entries;
+// The agent stats every entry of a directory for one listing; paging and sorting the same
+// directory within a few seconds reuse it. Every write the panel makes (file actions, uploads,
+// the editor, deploys) drops the cache, and so does "Yenile" of each file manager.
+const listingCache = new Cached(
+	'fs.list',
+	['files', 'app', 'site'],
+	10_000,
+	async (path: string, hidden: boolean) => (await agent.call('fs.list', { path, hidden })).entries
+);
+const listDir = (path: string, hidden: boolean) => listingCache.get(path, hidden);
+export const invalidateListings = (): void => listingCache.invalidate();
 
 export type FileListData = {
 	query: ListQuery;

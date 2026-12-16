@@ -13,10 +13,6 @@ export type SortableProcess = {
 	command: string;
 };
 
-/** The agent ranks by cpu or mem; the other columns sort the fetched rows here. */
-export const agentSortFor = (sort: ProcessSort): 'cpu' | 'mem' =>
-	sort === 'mem' || sort === 'rss' ? 'mem' : 'cpu';
-
 /** Metrics default to descending (biggest first), text columns to ascending. */
 export const defaultOrder = (sort: ProcessSort): SortOrder =>
 	sort === 'cpu' || sort === 'mem' || sort === 'rss' ? 'desc' : 'asc';

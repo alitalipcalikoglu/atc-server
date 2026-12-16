@@ -13,6 +13,7 @@ import {
 	DUMPS_DIR,
 	type DatabaseRow
 } from '#lib/server/databases.js';
+import { SNAPSHOT_LIMIT } from '#lib/backups.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { backupRun, dbDump } from '#lib/server/db/schema.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
@@ -616,7 +617,11 @@ export async function listSnapshots(
 	const repo = getRepo(db);
 	if (!repo) return [];
 	return (
-		await agentOf(deps).call('restic.snapshots', { repo, tags, limit: 200 }, { timeoutMs: 300_000 })
+		await agentOf(deps).call(
+			'restic.snapshots',
+			{ repo, tags, limit: SNAPSHOT_LIMIT },
+			{ timeoutMs: 300_000 }
+		)
 	).snapshots;
 }
 

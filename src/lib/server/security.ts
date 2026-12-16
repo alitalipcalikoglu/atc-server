@@ -17,7 +17,11 @@ export type Fail2banStatus = OpResult<'fail2ban.status'>;
 export type Fail2banConfig = OpParams<'fail2ban.config.set'>;
 export type SshConfigPatch = OpParams<'ssh.config.set'>;
 export type FirewallRuleInput = OpParams<'firewall.rule.add'>;
-export type ShellUser = OpResult<'users.list'>['users'][number] & { sudo: boolean; keys: number };
+export type ShellUser = OpResult<'users.list'>['users'][number] & {
+	sudo: boolean;
+	keys: number;
+	keyList: OpResult<'ssh.keys.list'>['keys'];
+};
 export type AgentLike = {
 	call<N extends OpName>(
 		op: N,
@@ -314,20 +318,21 @@ export async function listShellUsers(d: Deps = {}): Promise<ShellUser[]> {
 			!u.shell.endsWith('nologin') &&
 			!u.shell.endsWith('/false')
 	);
-	const out: ShellUser[] = [];
-	for (const u of human) {
-		const [g, keys] = await Promise.all([
-			u.uid === 0
-				? Promise.resolve({ groups: ['root'], sudo: true })
-				: a.call('users.groups', { name: u.name }).catch(() => ({ groups: [], sudo: false })),
-			a.call('ssh.keys.list', { user: u.name }).then(
-				(r) => r.keys.length,
-				() => 0
-			)
-		]);
-		out.push({ ...u, sudo: g.sudo, keys });
-	}
-	return out;
+	// groups and keys of every user at once (two agent calls per user, none waiting on another)
+	return Promise.all(
+		human.map(async (u) => {
+			const [g, keyList] = await Promise.all([
+				u.uid === 0
+					? Promise.resolve({ groups: ['root'], sudo: true })
+					: a.call('users.groups', { name: u.name }).catch(() => ({ groups: [], sudo: false })),
+				a.call('ssh.keys.list', { user: u.name }).then(
+					(r) => r.keys,
+					() => [] as OpResult<'ssh.keys.list'>['keys']
+				)
+			]);
+			return { ...u, sudo: g.sudo, keys: keyList.length, keyList };
+		})
+	);
 }
 export const setUserPassword = (name: string, password: string, d: Deps = {}) =>
 	agentOf(d).call('users.setPassword', { name, password });

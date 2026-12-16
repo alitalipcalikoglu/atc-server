@@ -19,14 +19,7 @@ import {
 	runUpgrade,
 	type JournalFilter
 } from '#lib/server/system.js';
-import {
-	agentSortFor,
-	defaultOrder,
-	PROCESS_SORTS,
-	sortProcesses,
-	type ProcessSort,
-	type SortOrder
-} from '#lib/processes.js';
+import { defaultOrder, PROCESS_SORTS, type ProcessSort, type SortOrder } from '#lib/processes.js';
 import { JOURNAL_LINE_OPTIONS } from '#lib/services.js';
 import { unitName } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -83,11 +76,8 @@ export const load: PageServerLoad = async ({ url, depends }) => {
 					: url.searchParams.get('order') === 'desc'
 						? 'desc'
 						: defaultOrder(base.sort);
-			base.processes = sortProcesses(
-				await listProcesses(agentSortFor(base.sort), PROCESS_LIMIT),
-				base.sort,
-				base.order
-			);
+			// the agent ranks by the chosen column, so the top rows are the right ones for every sort
+			base.processes = await listProcesses(base.sort, base.order, PROCESS_LIMIT);
 		} else if (tab === 'journal') {
 			const f = filterSchema.parse(
 				Object.fromEntries([...url.searchParams].filter(([, v]) => v !== ''))

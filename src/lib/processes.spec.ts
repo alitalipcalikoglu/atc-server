@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-	agentSortFor,
-	defaultOrder,
-	elapsedSeconds,
-	shortCommand,
-	sortProcesses
-} from './processes.js';
+import { defaultOrder, elapsedSeconds, shortCommand, sortProcesses } from './processes.js';
 
 const row = (pid: number, over: Partial<Parameters<typeof sortProcesses>[0][number]> = {}) => ({
 	pid,
@@ -64,9 +58,7 @@ describe('process table helpers', () => {
 		expect(ids('pid', 'asc')).toEqual([10, 20, 30]);
 	});
 
-	it('maps columns to the agent ranking and a default order', () => {
-		expect(agentSortFor('rss')).toBe('mem');
-		expect(agentSortFor('user')).toBe('cpu');
+	it('gives every column a default order', () => {
 		expect(defaultOrder('cpu')).toBe('desc');
 		expect(defaultOrder('command')).toBe('asc');
 	});

@@ -2,7 +2,7 @@
 // volume, credentials generated here and kept encrypted. Host (pm2) apps reach an instance through a
 // loopback port; docker apps by container name. Research and image notes: docs/research/docker.md.
 import { randomBytes } from 'node:crypto';
-import { desc, eq } from 'drizzle-orm';
+import { count, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
@@ -377,6 +377,8 @@ export function registerUploadedDump(
 	return inserted.id;
 }
 
+export const countDumps = (databaseId: string, db: Db = getDb()): number =>
+	db.select({ n: count() }).from(dbDump).where(eq(dbDump.databaseId, databaseId)).get()?.n ?? 0;
 export function listDumps(databaseId: string, limit = 20, db: Db = getDb()): DumpRow[] {
 	return db
 		.select()

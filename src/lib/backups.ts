@@ -184,6 +184,9 @@ export type ActiveBackup =
 	| { kind: 'deleteSnapshot'; snapshot: string; shortId: string; label: string; time: string }
 	| { kind: 'deleteAllSnapshots'; count: number; filter: SnapshotFilter };
 
+/** restic lists this many of the newest snapshots per host and path set. */
+export const SNAPSHOT_LIMIT = 200;
+
 /** The log of a run (GET /api/backups/runs/:id/log); empty when it cannot be read. */
 export async function fetchRunLog(runId: number): Promise<string> {
 	try {

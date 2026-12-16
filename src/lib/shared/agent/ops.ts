@@ -268,9 +268,11 @@ export const ops = {
 		})
 	},
 	'system.processes': {
+		/** `ps` ranks by the column and order asked for, so the top `limit` is right for every sort. */
 		params: z
 			.object({
-				sort: z.enum(['cpu', 'mem']).default('cpu'),
+				sort: z.enum(['cpu', 'mem', 'pid', 'user', 'rss', 'elapsed', 'command']).default('cpu'),
+				order: z.enum(['asc', 'desc']).default('desc'),
 				limit: z.number().int().min(1).max(500).default(100)
 			})
 			.strict(),

@@ -64,7 +64,7 @@
 						<ConnectionTab info={data.connection} />
 					{/if}
 				{:else if t === 'dumps'}
-					<DumpsTab database={d} dumps={data.dumps} />
+					<DumpsTab database={d} dumps={data.dumps} total={data.dumpsTotal} />
 				{:else}
 					<SettingsTab database={d} bind:active />
 				{/if}

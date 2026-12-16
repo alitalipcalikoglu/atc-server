@@ -17,6 +17,7 @@ import {
 	fakeUpgrade
 } from '#lib/server/system-fake.js';
 import { isActionAllowed, type ServiceAction } from '#lib/services.js';
+import type { ProcessSort, SortOrder } from '#lib/processes.js';
 import type { JournalEntry, OpParams, OpResult } from '#lib/shared/agent/ops.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 
@@ -66,9 +67,13 @@ export async function serviceAction(
 }
 
 // ---- processes ---------------------------------------------------------------------------------
-export async function listProcesses(sort: 'cpu' | 'mem', limit: number): Promise<ProcessRow[]> {
-	if (fake()) return fakeProcesses(sort, limit);
-	return (await agent.call('system.processes', { sort, limit })).processes;
+export async function listProcesses(
+	sort: ProcessSort,
+	order: SortOrder,
+	limit: number
+): Promise<ProcessRow[]> {
+	if (fake()) return fakeProcesses(sort, order, limit);
+	return (await agent.call('system.processes', { sort, order, limit })).processes;
 }
 
 export async function killProcess(pid: number, signal: 'TERM' | 'KILL'): Promise<void> {

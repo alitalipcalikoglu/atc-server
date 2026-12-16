@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
+import { invalidateListings } from '#lib/server/files-view.js';
 import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { config } from '#lib/server/config.js';
@@ -69,6 +70,7 @@ export const actions: Actions = {
 				createOnly: false,
 				...(force === '1' ? {} : { expectedMtime })
 			});
+			invalidateListings();
 			audit(
 				actor,
 				'files.write',

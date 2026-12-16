@@ -4,6 +4,7 @@ import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { audit } from '#lib/server/audit.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { uploadFromBody, uploadQuery } from '#lib/server/files.js';
+import { invalidateListings } from '#lib/server/files-view.js';
 
 /**
  * PUT /api/files/upload?path=/abs/target[&overwrite=1] with the raw file as the body.
@@ -18,6 +19,7 @@ export const PUT: RequestHandler = async (event) => {
 	if (!event.request.body) error(400, { message: 'empty body' });
 	try {
 		const written = await uploadFromBody(event.request.body, { ...q.data, size });
+		invalidateListings();
 		audit(
 			event.locals.user!.username,
 			'files.upload',

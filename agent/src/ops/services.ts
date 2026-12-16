@@ -135,11 +135,20 @@ export function parsePs(text: string) {
 	}
 	return rows;
 }
-defineOp('system.processes', async ({ sort, limit }) => {
+const PS_SORT_KEYS = {
+	cpu: '%cpu',
+	mem: '%mem',
+	pid: 'pid',
+	user: 'user',
+	rss: 'rss',
+	elapsed: 'etime',
+	command: 'comm'
+} as const;
+defineOp('system.processes', async ({ sort, order, limit }) => {
 	const r = await exec('ps', [
 		'-eo',
 		'pid,ppid,user:32,%cpu,%mem,rss,etime,stat,comm,args',
-		`--sort=-%${sort}`
+		`--sort=${order === 'desc' ? '-' : ''}${PS_SORT_KEYS[sort]}`
 	]);
 	return { processes: parsePs(r.stdout).slice(0, limit) };
 });

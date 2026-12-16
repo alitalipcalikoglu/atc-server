@@ -2,6 +2,7 @@
 // State lives in memory so E2E tests can assert that actions flip it.
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import type { JournalEntry } from '#lib/shared/agent/ops.js';
+import { sortProcesses, type ProcessSort, type SortOrder } from '#lib/processes.js';
 
 export type FakeService = {
 	name: string;
@@ -152,9 +153,8 @@ export function fakeServiceAction(
 	return { active: s.active, enabled: s.enabled };
 }
 
-export function fakeProcesses(sort: 'cpu' | 'mem', limit: number): FakeProcess[] {
-	const key = sort === 'cpu' ? 'cpuPct' : 'memPct';
-	return [...processes].sort((a, b) => b[key] - a[key]).slice(0, limit);
+export function fakeProcesses(sort: ProcessSort, order: SortOrder, limit: number): FakeProcess[] {
+	return sortProcesses(processes, sort, order).slice(0, limit);
 }
 
 export function fakeKill(pid: number): void {

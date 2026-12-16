@@ -1,6 +1,7 @@
 // Form actions of the file manager. The Files page registers them as they are; a page that embeds
 // the manager next to its own actions registers them under a prefix (`fileActions('fs_')`).
 import type { RequestEvent } from '@sveltejs/kit';
+import { invalidateListings } from '#lib/server/files-view.js';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
 import { audit } from '#lib/server/audit.js';
@@ -242,16 +243,26 @@ export async function searchAction(event: RequestEvent) {
 export function fileActions(
 	prefix = ''
 ): Record<string, (event: RequestEvent) => Promise<unknown>> {
+	// every action but search changes a directory: the listing cache is dropped afterwards
+	const fresh =
+		(act: (event: RequestEvent) => Promise<unknown>) =>
+		async (event: RequestEvent): Promise<unknown> => {
+			try {
+				return await act(event);
+			} finally {
+				invalidateListings();
+			}
+		};
 	return {
-		[`${prefix}mkdir`]: mkdirAction,
-		[`${prefix}touch`]: touchAction,
-		[`${prefix}rename`]: renameAction,
-		[`${prefix}move`]: moveAction,
-		[`${prefix}copy`]: copyAction,
-		[`${prefix}delete`]: deleteAction,
-		[`${prefix}perms`]: permsAction,
-		[`${prefix}extract`]: extractAction,
-		[`${prefix}compress`]: compressAction,
+		[`${prefix}mkdir`]: fresh(mkdirAction),
+		[`${prefix}touch`]: fresh(touchAction),
+		[`${prefix}rename`]: fresh(renameAction),
+		[`${prefix}move`]: fresh(moveAction),
+		[`${prefix}copy`]: fresh(copyAction),
+		[`${prefix}delete`]: fresh(deleteAction),
+		[`${prefix}perms`]: fresh(permsAction),
+		[`${prefix}extract`]: fresh(extractAction),
+		[`${prefix}compress`]: fresh(compressAction),
 		[`${prefix}search`]: searchAction
 	};
 }

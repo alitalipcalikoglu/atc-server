@@ -51,7 +51,7 @@ describe('/services load', () => {
 		system.listProcesses.mockResolvedValue([]);
 		const data = await run('?tab=processes&sort=mem');
 		expect(data.sort).toBe('mem');
-		expect(system.listProcesses).toHaveBeenCalledWith('mem', 100);
+		expect(system.listProcesses).toHaveBeenCalledWith('mem', 'desc', 100);
 	});
 
 	it('journal: parses the filter, ignores empty and invalid values', async () => {
