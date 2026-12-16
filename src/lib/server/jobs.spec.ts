@@ -5,6 +5,7 @@ import {
 	JobConflictError,
 	observeJob,
 	resetJobs,
+	jobHooks,
 	runningJob,
 	startJob,
 	type JobEvent
@@ -86,5 +87,20 @@ describe('jobs registry', () => {
 		observeJob(job.id, (e) => seen.push(e));
 		expect(seen.map((e) => e.type)).toEqual(['line', 'end']);
 		expect(observeJob('nope', () => {})).toBeNull();
+	});
+
+	it('tells the finished hooks about every job, ok or failed', async () => {
+		const seen: string[] = [];
+		const hook = (j: { kind: string; status: string }) => seen.push(`${j.kind}:${j.status}`);
+		jobHooks.finished.push(hook);
+		try {
+			startJob('a', () => Promise.resolve(1));
+			startJob('b', () => Promise.reject(new Error('x')));
+			await tick();
+			await tick();
+			expect(seen.sort()).toEqual(['a:ok', 'b:failed']);
+		} finally {
+			jobHooks.finished.splice(jobHooks.finished.indexOf(hook), 1);
+		}
 	});
 });

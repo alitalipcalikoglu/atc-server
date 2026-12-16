@@ -66,6 +66,9 @@ export const runningJob = (kind: string): Job | undefined =>
  * Starts `run` in the background and returns the job at once. `emit` appends an output line.
  * With `exclusive`, throws JobConflictError while another job of the same kind is running.
  */
+/** Called with every job that ends (ok or failed); caches keyed on what a job changes drop here. */
+export const jobHooks: { finished: ((job: Job) => void)[] } = { finished: [] };
+
 export function startJob(
 	kind: string,
 	run: (emit: (line: string) => void) => Promise<unknown>,
@@ -100,6 +103,13 @@ export function startJob(
 		job.error = error;
 		job.finishedAt = new Date().toISOString();
 		notify(job.id, { type: 'end', status, result, error });
+		for (const fn of jobHooks.finished) {
+			try {
+				fn(job);
+			} catch {
+				// a hook must not break the job bookkeeping
+			}
+		}
 		prune();
 	};
 	void Promise.resolve()

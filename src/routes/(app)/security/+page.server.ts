@@ -15,7 +15,7 @@ import {
 	sshAction,
 	sudoAction
 } from '#lib/server/security-actions.js';
-import { loadSecurity } from '#lib/server/security-view.js';
+import { loadSecurity, refreshingFindings } from '#lib/server/security-view.js';
 import { SECURITY_TABS } from '#lib/security.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
@@ -30,18 +30,19 @@ export const load: PageServerLoad = async (event) => {
 	return { tab, ...(await loadSecurity(tab)) };
 };
 
+// every action changes what the home banner counts: the cached findings are dropped after it
 export const actions: Actions = {
-	firewall: firewallAction,
-	addRule: addRuleAction,
-	deleteRule: deleteRuleAction,
-	ssh: sshAction,
-	password: passwordAction,
-	addUser: addUserAction,
-	deleteUser: deleteUserAction,
-	sudo: sudoAction,
-	addKey: addKeyAction,
-	removeKey: removeKeyAction,
-	f2bInstall: installFail2banAction,
-	f2bConfig: fail2banConfigAction,
-	ban: banAction
+	firewall: refreshingFindings(firewallAction),
+	addRule: refreshingFindings(addRuleAction),
+	deleteRule: refreshingFindings(deleteRuleAction),
+	ssh: refreshingFindings(sshAction),
+	password: refreshingFindings(passwordAction),
+	addUser: refreshingFindings(addUserAction),
+	deleteUser: refreshingFindings(deleteUserAction),
+	sudo: refreshingFindings(sudoAction),
+	addKey: refreshingFindings(addKeyAction),
+	removeKey: refreshingFindings(removeKeyAction),
+	f2bInstall: refreshingFindings(installFail2banAction),
+	f2bConfig: refreshingFindings(fail2banConfigAction),
+	ban: refreshingFindings(banAction)
 };

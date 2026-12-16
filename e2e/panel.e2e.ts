@@ -34,6 +34,13 @@ test('home shows stat tiles and the setup status card', async ({ page }) => {
 	await expect(footprint.getByRole('heading', { name: 'ATC Server yükü', level: 2 })).toBeVisible();
 	await expect(footprint).toContainText('62 MB bellek');
 	await expect(footprint).toContainText('1.5 GB');
+	// the card's refresh drops the home caches (findings, updates, footprint disk) before reloading
+	const busted: string[] = [];
+	page.on('request', (r) => {
+		if (new URL(r.url()).pathname === '/api/refresh') busted.push(r.postData() ?? '');
+	});
+	await footprint.getByRole('button', { name: 'Yenile' }).click();
+	await expect.poll(() => busted).toEqual(['{"scope":"home"}']);
 });
 
 test('health endpoint reports ok', async ({ request }) => {

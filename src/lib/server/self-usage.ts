@@ -4,6 +4,7 @@
 import { agent } from '#lib/server/agent/client.js';
 import { agentReady } from '#lib/server/monitor.js';
 import { config } from '#lib/server/config.js';
+import { Cached } from '#lib/server/cache.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 
 export const SELF_UNITS = ['atc-panel.service', 'atc-agent.service', 'caddy.service'] as const;
@@ -20,24 +21,30 @@ export type SelfUsage = {
 const TTL_MS = 5 * 60_000;
 const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 /** The disk part (a `du` over the installation) is reused for five minutes; units are live. */
-let diskCache: { at: number; disk: SelfUsage['disk'] } | null = null;
+const diskCache = new Cached('self-usage.disk', ['home'], TTL_MS, async () => {
+	const r = await agent.call(
+		'system.selfUsage',
+		{ units: [], paths: [INSTALL_DIR, config.DATA_DIR, LOG_DIR] },
+		{ timeoutMs: 300_000 }
+	);
+	const bytes = (path: string) => r.paths.find((p) => p.path === path)?.bytes ?? 0;
+	return { install: bytes(INSTALL_DIR), data: bytes(config.DATA_DIR), logs: bytes(LOG_DIR) };
+});
 
-function shape(r: OpResult<'system.selfUsage'>, at: Date): SelfUsage {
+function shape(r: OpResult<'system.selfUsage'>, at: Date): Omit<SelfUsage, 'disk'> {
 	const unit = (name: SelfUnit) => {
 		const u = r.units.find((x) => x.unit === name);
 		return u
 			? { running: u.running, memoryBytes: u.memoryBytes, cpuPct: u.cpuPct }
 			: { running: false, memoryBytes: 0, cpuPct: 0 };
 	};
-	const bytes = (path: string) => r.paths.find((p) => p.path === path)?.bytes ?? 0;
 	return {
 		at: at.toISOString(),
 		units: {
 			'atc-panel.service': unit('atc-panel.service'),
 			'atc-agent.service': unit('atc-agent.service'),
 			'caddy.service': unit('caddy.service')
-		},
-		disk: { install: bytes(INSTALL_DIR), data: bytes(config.DATA_DIR), logs: bytes(LOG_DIR) }
+		}
 	};
 }
 
@@ -54,25 +61,18 @@ export async function selfUsage(now = new Date()): Promise<SelfUsage | null> {
 			disk: { install: 1_622_052_744, data: 5_816_897, logs: 82_881 }
 		};
 	if (!agentReady()) return null;
-	const diskFresh = diskCache !== null && now.getTime() - diskCache.at < TTL_MS;
 	try {
-		const r = await agent.call(
-			'system.selfUsage',
-			{
-				units: [...SELF_UNITS],
-				paths: diskFresh ? [] : [INSTALL_DIR, config.DATA_DIR, LOG_DIR]
-			},
-			{ timeoutMs: 300_000 }
-		);
-		const value = shape(r, now);
-		if (diskFresh && diskCache) value.disk = diskCache.disk;
-		else diskCache = { at: now.getTime(), disk: value.disk };
-		return value;
+		// units are live (cheap cgroup reads); the disk walk comes from the cache
+		const [units, disk] = await Promise.all([
+			agent.call('system.selfUsage', { units: [...SELF_UNITS], paths: [] }, { timeoutMs: 15_000 }),
+			diskCache.get()
+		]);
+		return { ...shape(units, now), disk };
 	} catch {
 		return null;
 	}
 }
 
 export function resetSelfUsageCache(): void {
-	diskCache = null;
+	diskCache.invalidate();
 }

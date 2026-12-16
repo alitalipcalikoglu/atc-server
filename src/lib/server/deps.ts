@@ -5,7 +5,7 @@
 import { agent } from '#lib/server/agent/client.js';
 import { Cached } from '#lib/server/cache.js';
 import { installRestic } from '#lib/server/backups.js';
-import { runningJob, startJob, type Job } from '#lib/server/jobs.js';
+import { jobHooks, runningJob, startJob, type Job } from '#lib/server/jobs.js';
 import { APT_JOB, runUpgrade } from '#lib/server/system.js';
 import { CURRENT_VERSION, peekUpdate } from '#lib/server/updates.js';
 import {
@@ -159,6 +159,10 @@ let fakeUpgraded = false;
 const depsCache = new Cached('deps.status', ['settings'], 30 * 60_000, () =>
 	agent.call('deps.status', { refresh: false }, { timeoutMs: 90_000 })
 );
+// an apt upgrade or a restic install (from this tab or the backups page) changes the versions
+jobHooks.finished.push((j) => {
+	if (j.kind === APT_JOB || j.kind === RESTIC_JOB) depsCache.invalidate();
+});
 async function depsStatus(refresh: boolean): Promise<OpResult<'deps.status'>> {
 	if (!refresh) return depsCache.get();
 	const value = await agent.call('deps.status', { refresh: true }, { timeoutMs: 360_000 });
@@ -193,13 +197,9 @@ export function upgradeDependency(item: DependencyView): Job {
 	return startJob(
 		APT_JOB,
 		async (emit) => {
-			try {
-				const r = await runUpgrade(emit, [pkg]);
-				if (fake() && item.id === 'caddy') fakeUpgraded = true;
-				return r;
-			} finally {
-				depsCache.invalidate();
-			}
+			const r = await runUpgrade(emit, [pkg]);
+			if (fake() && item.id === 'caddy') fakeUpgraded = true;
+			return r;
 		},
 		{ exclusive: true }
 	);

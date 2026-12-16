@@ -1,6 +1,9 @@
 // Read side of the Security page: one loader per tab that turns the agent answers into the plain
 // view models the components render, plus the findings count the panel home shows.
+import type { RequestEvent } from '@sveltejs/kit';
+import { jobHooks } from '#lib/server/jobs.js';
 import {
+	FAIL2BAN_INSTALL_JOB,
 	type FirewallStatus,
 	fail2banStatus,
 	firewallStatus,
@@ -29,6 +32,20 @@ const findingsCache = new Cached('security.findings', ['home', 'security'], 5 * 
 	findingsNow()
 );
 export const cachedFindings = (): Promise<SecurityFindingCode[] | null> => findingsCache.get();
+/** Runs a security action and drops the cached findings once it has changed the host. */
+export const refreshingFindings =
+	<T>(act: (event: RequestEvent) => T | Promise<T>) =>
+	async (event: RequestEvent): Promise<T> => {
+		try {
+			return await act(event);
+		} finally {
+			findingsCache.invalidate();
+		}
+	};
+// the fail2ban install runs as a job: its findings change when the job ends, not when it starts
+jobHooks.finished.push((j) => {
+	if (j.kind === FAIL2BAN_INSTALL_JOB) findingsCache.invalidate();
+});
 export const refreshFindings = (): Promise<SecurityFindingCode[] | null> => findingsCache.refresh();
 export const invalidateFindings = (): void => findingsCache.invalidate();
 

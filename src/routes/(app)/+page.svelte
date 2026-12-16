@@ -19,6 +19,7 @@
 	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import type { PageProps } from './$types';
 	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import { page } from '$app/state';
 
 	let { data }: PageProps = $props();
@@ -139,6 +140,33 @@
 					/>
 				{/snippet}
 			</SettingRow>
+			{#if data.updates}
+				{@const updates = data.updates}
+				<div data-testid="home-updates">
+					<SettingRow
+						label={updates.count === 0
+							? m.home_updates_none()
+							: m.home_updates({ count: updates.count, security: updates.security })}
+						description={m.home_updates_desc()}
+					>
+						{#snippet control()}
+							<StatusBadge
+								tone={updates.count === 0 ? 'ok' : updates.security > 0 ? 'warn' : 'info'}
+								text={updates.count === 0
+									? m.home_updates_badge_ok()
+									: m.home_updates_badge_pending({ count: updates.count })}
+							/>
+							<Button
+								href={resolve(localizeHref('/services?tab=updates') as ResolvablePath)}
+								variant="secondary"
+								class="tap"
+							>
+								{m.home_updates_link()}
+							</Button>
+						{/snippet}
+					</SettingRow>
+				</div>
+			{/if}
 		</Card.Content>
 	</Card.Root>
 	{#if data.selfUsage}
@@ -160,7 +188,9 @@
 			<ListHeader
 				title={m.home_footprint_title({ name: page.data.appName })}
 				description={m.home_footprint_desc()}
-			/>
+			>
+				<RefreshButton scope="home" />
+			</ListHeader>
 			<Card.Content class="divide-y">
 				{#each units as row (row.key)}
 					<SettingRow
@@ -192,39 +222,6 @@
 						<span class="text-sm font-medium whitespace-nowrap">
 							{formatBytes(u.disk.install + u.disk.data + u.disk.logs)}
 						</span>
-					{/snippet}
-				</SettingRow>
-			</Card.Content>
-		</Card.Root>
-	{/if}
-	{#if data.updates}
-		{@const updates = data.updates}
-		<Card.Root data-testid="home-updates">
-			<ListHeader title={m.home_updates_title()} description={m.home_updates_desc()} />
-			<Card.Content class="divide-y">
-				<SettingRow
-					label={updates.count === 0
-						? m.home_updates_none()
-						: m.home_updates({ count: updates.count, security: updates.security })}
-				>
-					{#snippet control()}
-						<StatusBadge
-							tone={updates.count === 0 ? 'ok' : updates.security > 0 ? 'warn' : 'info'}
-							text={updates.count === 0
-								? m.home_updates_badge_ok()
-								: m.home_updates_badge_pending({ count: updates.count })}
-						/>
-					{/snippet}
-				</SettingRow>
-				<SettingRow label={m.home_updates_link()}>
-					{#snippet control()}
-						<Button
-							href={resolve(localizeHref('/services?tab=updates') as ResolvablePath)}
-							variant="secondary"
-							class="tap"
-						>
-							{m.home_updates_link()}
-						</Button>
 					{/snippet}
 				</SettingRow>
 			</Card.Content>
