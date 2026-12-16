@@ -9,7 +9,12 @@ import { deploy } from '#lib/server/db/schema.js';
 import type { OpName, OpParams, OpResult } from '#lib/shared/agent/ops.js';
 import { splitArgs } from '#lib/server/argv.js';
 import { ENV_KEYS_VAR, envFileStep } from '#lib/server/env-file.js';
-import { accountAccess, dropDeployKey, type GitAccess } from '#lib/server/git-access.js';
+import {
+	accountAccess,
+	dropDeployKey,
+	syncMirror,
+	type GitAccess
+} from '#lib/server/git-access.js';
 import {
 	INSPECT_STEP,
 	inspectStep,
@@ -96,20 +101,59 @@ type JobStep = {
 	okCodes: number[];
 };
 
-/** `npm ci` refuses a project without a lock file; such a release is installed with `npm install`. */
-const NPM_CI_SCRIPT = [
+/** install/ of the running panel: tools and wrappers that hosted apps use. */
+export const INSTALL_DIR = '/opt/atc-server/current/install';
+
+/** PATH additions for an app: its own Node first, then pnpm, yarn and bun (install/pm-bin). */
+export const appPath = (nodeBin: string): string[] => [dirname(nodeBin), `${INSTALL_DIR}/pm-bin`];
+
+/** Sets `pm`: `packageManager` in package.json when its name is known, else the lock file, else npm. */
+const DETECT_PM = [
+	`pm=$(sed -n 's/.*"packageManager"[[:space:]]*:[[:space:]]*"\\([a-z]*\\)@.*/\\1/p' package.json 2>/dev/null | head -n 1)`,
+	'case "$pm" in npm|pnpm|yarn|bun) ;; *)',
+	'  if [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then pm=npm',
+	'  elif [ -f pnpm-lock.yaml ]; then pm=pnpm',
+	'  elif [ -f yarn.lock ]; then pm=yarn',
+	'  elif [ -f bun.lock ] || [ -f bun.lockb ]; then pm=bun',
+	'  else pm=npm; fi;;',
+	'esac'
+];
+
+/**
+ * The install step of any project. `npm ci` refuses a project without a lock file, so that one gets
+ * `npm install`; a pnpm, yarn or bun project is installed with its own tool, dev packages included.
+ */
+const INSTALL_SCRIPT = [
+	...DETECT_PM,
+	'[ "$pm" = npm ] || echo "this project uses $pm: installing with $pm instead of npm"',
+	'case "$pm" in',
+	'pnpm) if [ -f pnpm-lock.yaml ]; then exec pnpm install --frozen-lockfile --prod=false; fi; exec pnpm install --no-frozen-lockfile --prod=false;;',
+	'yarn) if [ -f yarn.lock ] && ! grep -q "^__metadata:" yarn.lock; then exec yarn install --frozen-lockfile --production=false; fi',
+	'  if [ -f yarn.lock ]; then exec yarn install --immutable; fi; exec yarn install;;',
+	'bun) if [ -f bun.lock ] || [ -f bun.lockb ]; then exec bun install --frozen-lockfile; fi; exec bun install;;',
+	'esac',
 	'if [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then exec npm ci "$@"; fi',
 	'echo "no package-lock.json: running npm install instead of npm ci"',
 	'exec npm install --no-audit --no-fund "$@"'
 ].join('\n');
+
+/** `npm prune` would take apart a node_modules that another tool laid out. */
+const PRUNE_SCRIPT = [
+	...DETECT_PM,
+	'if [ "$pm" != npm ]; then echo "this project uses $pm: dev packages are kept"; exit 0; fi',
+	'exec npm prune "$@"'
+].join('\n');
+
+const NPM_SCRIPTS: Record<string, string> = { ci: INSTALL_SCRIPT, prune: PRUNE_SCRIPT };
 
 export function recipeToSteps(recipe: RecipeStep[], cwd: string): JobStep[] {
 	return recipe.map((r) => {
 		const [cmd, ...args] = splitArgs(r.command);
 		if (!cmd) throw new Error(`recipe step ${r.name}: empty command`);
 		const step = { name: r.name, cwd, timeoutMs: r.timeoutMs, okCodes: [0] };
-		if (cmd === 'npm' && args[0] === 'ci')
-			return { ...step, cmd: 'bash', args: ['-c', NPM_CI_SCRIPT, 'npm-ci', ...args.slice(1)] };
+		const script = cmd === 'npm' ? NPM_SCRIPTS[args[0]] : undefined;
+		if (script)
+			return { ...step, cmd: 'bash', args: ['-c', script, `npm-${args[0]}`, ...args.slice(1)] };
 		return { ...step, cmd, args };
 	});
 }
@@ -310,7 +354,8 @@ export async function remoteHead(
 		{
 			lockKey: `${ctx.dir}:ls-remote`,
 			user: ctx.access?.user ?? ctx.user,
-			cwd: ctx.dir,
+			// the token holder never runs git inside a directory the app controls
+			cwd: ctx.access ? '/' : ctx.dir,
 			env: ctx.access?.env ?? {
 				GIT_SSH_COMMAND: gitSshCommand(ctx.dir),
 				GIT_TERMINAL_PROMPT: '0'
@@ -468,16 +513,10 @@ export async function runDeploy(
 		user: row.user,
 		dir: row.dir,
 		env: baseEnv,
-		path: [dirname(nodeBin)],
+		path: appPath(nodeBin),
 		emit,
 		signal: opts.signal
 	});
-	const chownRelease = (user: string) =>
-		d.agent.call(
-			'fs.chown',
-			{ path: releaseDir, user, group: user, recursive: true },
-			{ timeoutMs: 300_000 }
-		);
 	const switchTo = (dir: string) => runSteps('switch', switchSteps(row.dir, dir));
 	const base = pm2Name(row.id);
 	const planAgent = {
@@ -522,7 +561,12 @@ export async function runDeploy(
 					args: entry.args,
 					nodeArgs: entry.nodeArgs,
 					// the panel's values are this server's own: they win over the repository's defaults
-					env: { ...baseEnv, ...entry.env, ...userEnv },
+					env: {
+						PATH: [...appPath(nodeBin), '/usr/local/bin:/usr/bin:/bin'].join(':'),
+						...baseEnv,
+						...entry.env,
+						...userEnv
+					},
 					instances: entry.instances,
 					execMode: entry.execMode,
 					...(entry.maxMemory ? { maxMemoryRestart: entry.maxMemory } : {}),
@@ -573,23 +617,13 @@ export async function runDeploy(
 		if (opts.kind === 'git') {
 			if (source.kind !== 'git') throw new Error('app has no git source');
 			const access = accountAccess(source, d.db);
-			if (access) {
-				await d.agent.call('fs.mkdir', { path: releaseDir });
-				await chownRelease(access.user);
-				const clone = makeStepRunner({
-					agent: d.agent,
-					user: access.user,
-					dir: row.dir,
-					emit,
-					signal: opts.signal
-				});
-				const from = { url: access.url, branch: source.branch };
-				commit = await clone('deploy', cloneSteps(from, releaseDir), access.env);
-				await chownRelease(row.user);
-			} else
-				commit = await runSteps('deploy', cloneSteps(source, releaseDir), {
-					GIT_SSH_COMMAND: gitSshCommand(row.dir)
-				});
+			const gitEnv = access
+				? await syncMirror(row, access, source.branch, d.agent, (user, dir) =>
+						makeStepRunner({ agent: d.agent, user, dir, emit, signal: opts.signal })
+					)
+				: { GIT_SSH_COMMAND: gitSshCommand(row.dir) };
+			const from = { url: access?.url ?? source.url, branch: source.branch };
+			commit = await runSteps('deploy', cloneSteps(from, releaseDir), gitEnv);
 		} else if (opts.kind === 'archive') {
 			if (!opts.archivePath) throw new Error('archive path missing');
 			await extractArchive(d.agent, opts.archivePath, releaseDir, row.user, emit, opts.signal);

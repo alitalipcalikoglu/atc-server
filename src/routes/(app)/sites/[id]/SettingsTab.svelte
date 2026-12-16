@@ -51,7 +51,13 @@
 		>
 			<input type="hidden" name="id" value={site.id} />
 			<FormError message={error ?? undefined} />
-			<SiteFields bind:values {apps} errors={fieldErrors} idPrefix="site-settings" lockKind />
+			<SiteFields
+				bind:values
+				{apps}
+				errors={fieldErrors}
+				idPrefix="site-settings"
+				savedKind={site.kind}
+			/>
 			<div>
 				<LoadingButton type="submit" class="tap" loading={saving}>
 					{saving ? m.action_saving() : m.action_save()}

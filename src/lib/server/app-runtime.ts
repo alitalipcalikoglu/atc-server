@@ -144,6 +144,17 @@ export async function appAction(row: Pick<AppRow, 'id'>, action: AppAction): Pro
 	if (action !== 'delete') await agent.call('pm2.save', {}, { timeoutMs: 15_000 });
 }
 
+/** Restarts (or stops) what serves the app; jobs that run on a schedule are left alone. */
+export async function controlServing(
+	row: Pick<AppRow, 'id'>,
+	action: 'restart' | 'stop'
+): Promise<void> {
+	const serving = (await appProcessList(row)).filter((p) => !p.scheduled);
+	if (serving.length === 0) throw new Error('the app has no process yet');
+	for (const { name } of serving)
+		await agent.call('pm2.action', { name, action }, { timeoutMs: 60_000 });
+}
+
 export async function appLogs(
 	row: Pick<AppRow, 'id'>,
 	lines = 200,

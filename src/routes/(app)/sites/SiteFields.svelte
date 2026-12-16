@@ -12,15 +12,15 @@
 		apps,
 		errors = {},
 		idPrefix,
-		lockKind = false
+		savedKind
 	}: {
 		values: SiteValues;
 		apps: readonly { id: string; name: string }[];
 		errors?: Record<string, string>;
 		/** Distinguishes element ids when two forms can be on screen. */
 		idPrefix: string;
-		/** An existing site keeps its kind. */
-		lockKind?: boolean;
+		/** Kind of the site being edited: changing it says what happens to the files. */
+		savedKind?: SiteKind;
 	} = $props();
 
 	const kindLabels: Record<SiteKind, () => string> = {
@@ -58,11 +58,7 @@
 <div class="flex min-w-0 flex-col gap-1.5">
 	<Label for="{idPrefix}-kind">{m.sites_field_kind()}</Label>
 	<input type="hidden" name="kind" value={values.kind} />
-	<Select.Root
-		type="single"
-		disabled={lockKind}
-		bind:value={() => values.kind, (v) => (values.kind = v)}
-	>
+	<Select.Root type="single" bind:value={() => values.kind, (v) => (values.kind = v)}>
 		<Select.Trigger id="{idPrefix}-kind" class="tap w-full">
 			{kindLabels[values.kind]()}
 		</Select.Trigger>
@@ -72,6 +68,11 @@
 			{/each}
 		</Select.Content>
 	</Select.Root>
+	{#if savedKind && savedKind !== values.kind && (savedKind === 'static' || values.kind === 'static')}
+		<p class="text-sm text-muted-foreground">
+			{savedKind === 'static' ? m.sites_kind_from_static() : m.sites_kind_to_static()}
+		</p>
+	{/if}
 </div>
 {#if values.kind === 'proxy'}
 	<TextField

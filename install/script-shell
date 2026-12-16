@@ -1,0 +1,7 @@
+#!/bin/sh
+# The shell npm runs package.json scripts with. npm puts node_modules/.bin first, so a project that
+# depends on pm2 would start a daemon of its own; the panel's `pm2` has to come before that.
+here=$(dirname "$(readlink -f "$0")")
+PATH="$here/script-bin:$PATH"
+export PATH
+exec /bin/sh "$@"

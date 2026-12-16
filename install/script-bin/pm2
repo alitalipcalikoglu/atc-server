@@ -1,0 +1,35 @@
+#!/bin/sh
+# `pm2` for the package.json scripts the panel runs. The real pm2 belongs to root and is out of reach
+# of an app account, so the request is left for the panel, which restarts (or stops) this app only.
+cmd=
+for a in "$@"; do
+	case "$a" in -*) ;; *) cmd=$a; break ;; esac
+done
+case "$cmd" in
+start | restart | reload | gracefulReload | startOrRestart | startOrReload | startOrGracefulReload)
+	want=restart ;;
+stop) want=stop ;;
+save | list | ls | status | ping | flush | '')
+	echo "pm2 $cmd: the panel takes care of this"
+	exit 0 ;;
+*)
+	echo "pm2 $cmd: not available in scripts run by ATC Server" >&2
+	exit 1 ;;
+esac
+if [ -z "$ATC_PM2_REQUEST" ]; then
+	echo "pm2 $cmd: run this script from the panel" >&2
+	exit 1
+fi
+echo "$want" >"$ATC_PM2_REQUEST.tmp" && mv "$ATC_PM2_REQUEST.tmp" "$ATC_PM2_REQUEST" || exit 1
+# the panel removes the file once the app has been restarted
+n=0
+while [ -e "$ATC_PM2_REQUEST" ]; do
+	n=$((n + 1))
+	if [ "$n" -gt "${ATC_PM2_TRIES:-180}" ]; then
+		rm -f "$ATC_PM2_REQUEST"
+		echo "pm2 $cmd: the panel did not answer" >&2
+		exit 1
+	fi
+	sleep 0.5
+done
+echo "pm2 $cmd: done by the panel"

@@ -1,0 +1,52 @@
+#!/bin/sh
+# pnpm, yarn and bun for hosted apps: runs the version the project asks for (`packageManager` in
+# package.json, else what its lock file needs) out of the app account's own npm cache. Nothing is
+# installed on the server. yarn and bun are links to this file.
+name=$(basename "$0")
+tool=$name
+[ "$name" = bunx ] && tool=bun
+[ "$name" = pnpx ] && tool=pnpm
+
+# nearest directory that names a package manager or holds its lock file (a workspace keeps both at its root)
+version= dir=$PWD
+while :; do
+	if [ -f "$dir/package.json" ]; then
+		version=$(sed -n 's/.*"packageManager"[[:space:]]*:[[:space:]]*"'"$tool"'@\([0-9][0-9A-Za-z.-]*\).*/\1/p' "$dir/package.json" | head -n 1)
+		[ -n "$version" ] && break
+	fi
+	case "$tool" in
+	pnpm)
+		if [ -f "$dir/pnpm-lock.yaml" ]; then
+			case "$(sed -n "s/^lockfileVersion:[[:space:]]*['\"]\{0,1\}\([0-9]*\).*/\1/p" "$dir/pnpm-lock.yaml" | head -n 1)" in
+			5) version=7 ;;
+			6) version=8 ;;
+			*) version=10 ;;
+			esac
+			break
+		fi ;;
+	yarn)
+		if [ -f "$dir/yarn.lock" ]; then
+			if grep -q '^__metadata:' "$dir/yarn.lock"; then version=4; else version=1; fi
+			break
+		fi ;;
+	bun) if [ -f "$dir/bun.lock" ] || [ -f "$dir/bun.lockb" ]; then version=1; break; fi ;;
+	esac
+	[ "$dir" = / ] && break
+	dir=$(dirname "$dir")
+done
+case "$tool" in
+pnpm) package=pnpm@${version:-10} ;;
+bun) package=bun@${version:-1} ;;
+yarn)
+	case "${version:-1}" in
+	1 | 1.*) package=yarn@${version:-1} ;;
+	*) package=@yarnpkg/cli-dist@$version ;;
+	esac ;;
+*) echo "$name: unknown package manager" >&2; exit 1 ;;
+esac
+
+# a running app has the release as HOME; the cache stays in the account's home across deploys
+home=$(getent passwd "$(id -u)" | cut -d: -f6)
+bin=$(cd / && npm_config_cache="${home:-$HOME}/.npm" npx --yes --package="$package" -c "command -v $name") || exit 1
+[ -x "$bin" ] || { echo "$name: $package could not be prepared" >&2; exit 1; }
+exec "$bin" "$@"

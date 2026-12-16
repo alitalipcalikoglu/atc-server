@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseEnv } from './jobs.ts';
+import { baseEnv, commandLine } from './jobs.ts';
 import { parsePasswd } from './users.ts';
 import { findSum, satisfies } from './runtime.ts';
 import { toProcess } from './pm2.ts';
@@ -19,6 +19,12 @@ describe('jobs/users/runtime helpers', () => {
 			GIT_TERMINAL_PROMPT: '0'
 		});
 		expect(e).not.toHaveProperty('DATABASE_URL');
+	});
+	it('shows a multi-line panel script by its step name', () => {
+		expect(commandLine({ name: 'build', cmd: 'npm', args: ['run', 'build'] })).toBe(
+			'$ npm run build'
+		);
+		expect(commandLine({ name: 'install', cmd: 'bash', args: ['-c', 'a\nb'] })).toBe('$ install');
 	});
 	it('parses /etc/passwd', () => {
 		const u = parsePasswd(

@@ -57,7 +57,7 @@ import {
 	orphanDirs,
 	removeReleaseDirs
 } from '#lib/server/release-dirs.js';
-import { accountAccess, dropDeployKey } from '#lib/server/git-access.js';
+import { accountAccess, dropDeployKey, removeMirror } from '#lib/server/git-access.js';
 import { getGitAccount, REPO_RE, repoSshUrl } from '#lib/server/git-accounts.js';
 import { JobConflictError } from '#lib/server/jobs.js';
 import { applyCaddy, listSites } from '#lib/server/sites.js';
@@ -586,6 +586,7 @@ export async function deleteAppAction(event: RequestEvent): Promise<AppOutcome> 
 	return guarded(event, 'delete', row.id, async () => {
 		await dropDeployKey(row);
 		await destroyApp(row);
+		await removeMirror(row.id, agent);
 		fakeSetProcess(pm2Name(row.id), null);
 		// attached sites were disabled by the row delete; Caddy must stop proxying to the dead port
 		if (attached) await applyCaddy().catch(() => undefined);

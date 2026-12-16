@@ -124,6 +124,56 @@ describe('deploy helpers', () => {
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});
+	it('installs a pnpm, yarn or bun project with its own tool and leaves its packages alone', () => {
+		const [install, prune] = recipeToSteps(
+			[
+				{ name: 'i', command: 'npm ci --include=dev', timeoutMs: 1000 },
+				{ name: 'p', command: 'npm prune --omit=dev', timeoutMs: 1000 }
+			],
+			'/r'
+		);
+		const run = (files: Record<string, string>) => {
+			const dir = mkdtempSync(join(tmpdir(), 'atc-pm-'));
+			try {
+				for (const t of ['npm', 'pnpm', 'yarn', 'bun'])
+					writeFileSync(join(dir, t), `#!/bin/sh\necho "${t} $*"\n`, { mode: 0o755 });
+				for (const [f, text] of Object.entries(files)) writeFileSync(join(dir, f), text);
+				return [install, prune].map((s) =>
+					execFileSync(s.cmd, s.args, {
+						cwd: dir,
+						env: { PATH: `${dir}:/usr/bin:/bin` },
+						encoding: 'utf8'
+					})
+						.trim()
+						.split('\n')
+						.at(-1)
+				);
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+			}
+		};
+		const kept = (pm: string) => `this project uses ${pm}: dev packages are kept`;
+		expect(run({ 'pnpm-lock.yaml': '' })).toEqual([
+			'pnpm install --frozen-lockfile --prod=false',
+			kept('pnpm')
+		]);
+		expect(run({ 'yarn.lock': '# yarn lockfile v1' })[0]).toBe(
+			'yarn install --frozen-lockfile --production=false'
+		);
+		expect(run({ 'yarn.lock': '__metadata:\n  version: 8' })).toEqual([
+			'yarn install --immutable',
+			kept('yarn')
+		]);
+		expect(run({ 'bun.lock': '{}' })[0]).toBe('bun install --frozen-lockfile');
+		const pkg = JSON.stringify({ packageManager: 'pnpm@9.1.0' }, null, 2);
+		expect(run({ 'package.json': pkg, 'package-lock.json': '{}' })[0]).toBe(
+			'pnpm install --no-frozen-lockfile --prod=false'
+		);
+		expect(run({ 'package-lock.json': '{}' })).toEqual([
+			'npm ci --include=dev',
+			'npm prune --omit=dev'
+		]);
+	});
 	it('health check succeeds on 2xx and gives up after the timeout', async () => {
 		expect((await healthCheck(4000, '/', 2000, okFetch)).ok).toBe(true);
 		const r = await healthCheck(4000, '/', 1500, downFetch);
@@ -168,7 +218,13 @@ describe('runDeploy', () => {
 			user: string;
 		};
 		// the app's run mode reaches the process (and the install/build steps through the runner)
-		expect(start.env).toEqual({ NODE_ENV: 'development', PORT: '4000', A: '1' });
+		expect(start.env).toEqual({
+			// the app's own Node first: a start script may run `next start` and the like
+			PATH: '/opt:/opt/atc-server/current/install/pm-bin:/usr/local/bin:/usr/bin:/bin',
+			NODE_ENV: 'development',
+			PORT: '4000',
+			A: '1'
+		});
 		expect(start).toMatchObject({ interpreter: '/opt/node', user: 'app-shop' });
 		expect(getApp('shop', db)!.currentRelease).toBe('/srv/apps/shop/releases/20261214-150000');
 		const [dep] = listDeploys('shop', 5, db);
@@ -315,20 +371,28 @@ describe('runDeploy', () => {
 			{ agent, db, fetch: okFetch, now, arch: 'x64', nodeExec: '/opt/node', settleMs: 0 }
 		);
 		expect(out).toMatchObject({ status: 'ok', commit: 'abc123' });
-		type Run = { user: string; env: Record<string, string>; steps: { args: string[] }[] };
+		type Run = {
+			user: string;
+			cwd: string;
+			env: Record<string, string>;
+			steps: { name: string; args: string[] }[];
+		};
 		const runs = calls.filter((c) => c.op === 'job.runSteps').map((c) => c.params as Run);
 		const token = Buffer.from('x-access-token:ghp_secret').toString('base64');
 		const holders = runs.filter((r) => JSON.stringify(r).includes(token));
 		expect(holders).toHaveLength(1);
 		expect(holders[0].user).not.toBe('app-shop');
 		expect(JSON.stringify(holders[0].steps)).not.toContain(token);
-		expect(holders[0].steps[0].args).toContain('https://github.com/acme/shop.git');
+		expect(holders[0].env).toMatchObject({ GIT_CONFIG_GLOBAL: '/dev/null', HOME: '/nonexistent' });
+		// it works in the panel's own directory; the app user clones from there
+		expect(holders[0].cwd).toBe('/srv/atc-git/shop');
+		const clone = runs.find((r) => r.steps[0].name === 'clone')!;
+		expect(clone).toMatchObject({
+			user: 'app-shop',
+			env: { GIT_CONFIG_GLOBAL: '/srv/atc-git/shop/gitconfig' }
+		});
+		expect(clone.steps[0].args).toContain('https://github.com/acme/shop.git');
 		expect(lines.join()).not.toContain(token);
-		// the files belong to the app user before its own steps run
-		const owners = calls
-			.filter((c) => c.op === 'fs.chown')
-			.map((c) => c.params as { user: string });
-		expect(owners.at(-1)!.user).toBe('app-shop');
 	});
 	it('gives the recipe steps the variables of the app', async () => {
 		const db = freshDb();

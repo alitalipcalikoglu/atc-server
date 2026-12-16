@@ -3,7 +3,6 @@
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import OctagonXIcon from '@lucide/svelte/icons/octagon-x';
 	import InfoIcon from '@lucide/svelte/icons/info';
-	import MinusIcon from '@lucide/svelte/icons/minus';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import type { Tone } from './tone.js';
 
@@ -22,12 +21,13 @@
 		warn: TriangleAlertIcon,
 		err: OctagonXIcon,
 		info: InfoIcon,
-		muted: MinusIcon
+		// a minus sign reads as a dash in front of the label, so a neutral state has no glyph
+		muted: null
 	};
 	const Icon = $derived(icons[tone]);
 </script>
 
 <Badge variant="outline" class={toneClass[tone]}>
-	{#if icon}<Icon aria-hidden="true" />{/if}
+	{#if icon && Icon}<Icon aria-hidden="true" />{/if}
 	{text}
 </Badge>

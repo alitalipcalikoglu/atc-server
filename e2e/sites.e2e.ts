@@ -75,7 +75,7 @@ ownTest('creates static sites and shows the Caddy and certificate status', async
 	await expect(blog).toContainText('Statik');
 	// no certificate yet: overdue
 	await expect(blog.getByTestId('site-cert')).toHaveAttribute('data-kind', 'renewal_due');
-	await expect(blog.getByTestId('site-cert')).toContainText('Yenileme gecikti');
+	await expect(blog.getByTestId('site-cert')).toContainText('Sertifika bekleniyor');
 
 	// the second domain shows as "+1"
 	await expect(siteRow(page, `multi-${project(t)}`)).toContainText('+1');
@@ -105,16 +105,17 @@ ownTest(
 		// 3 days left: renewal is overdue
 		const late = siteRow(page, `late-${project(t)}`);
 		await expect(late.getByTestId('site-cert')).toHaveAttribute('data-kind', 'renewal_due');
-		await expect(late.getByTestId('site-cert')).toContainText('Yenileme gecikti');
+		await expect(late.getByTestId('site-cert')).toContainText('Sertifika bekleniyor');
 
 		const dialog = await openCreate(page);
 		await fill(dialog, { name: `Plain ${project(t)}`, domains: domain('plain', t) });
 		await dialog.getByRole('switch', { name: 'Otomatik HTTPS' }).click();
 		await dialog.getByRole('button', { name: 'Siteyi oluştur' }).click();
 		await expect(dialog).toBeHidden();
-		await expect(siteRow(page, `plain-${project(t)}`).getByTestId('site-cert')).toContainText(
-			'Yok'
-		);
+		const plain = siteRow(page, `plain-${project(t)}`).getByTestId('site-cert');
+		await expect(plain).toContainText('HTTPS kapalı');
+		// a neutral label has no glyph: a minus sign read as a dash before the text
+		await expect(plain.locator('svg')).toHaveCount(0);
 	}
 );
 
@@ -193,6 +194,33 @@ ownTest('takes a site offline and back with a confirm, and edits it', async ({ o
 	await expect(dialog).toBeHidden();
 	await expect(row).toContainText(`Renamed ${project(t)}`);
 	await expect(row).toContainText('+1');
+
+	// the kind of an existing site can change, and change back; the dialog says what happens to its files
+	const switchTo = async (from: string, kind: string, note: string, target?: string) => {
+		await rowMenu(row, 'Düzenle…');
+		const select = dialog.getByRole('combobox', { name: 'Tür' });
+		await expect(select).toContainText(from);
+		await select.click();
+		await page.getByRole('option', { name: kind, exact: true }).click();
+		await expect(dialog).toContainText(note);
+		if (target) await dialog.getByLabel('Hedef adres').fill(target);
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toBeHidden();
+	};
+	await switchTo('Statik', 'Proxy', 'Yüklü dosyalar sunucuda kalır', '127.0.0.1:3000');
+	await expect(row).toContainText('127.0.0.1:3000');
+	await switchTo('Proxy', 'Statik', 'ilk dağıtıma kadar boş kalır');
+	await expect(row).not.toContainText('127.0.0.1:3000');
+
+	// the settings tab of a static site offers the same; a site without deploys belongs to the list
+	await page.goto(`/sites/toggle-${project(t)}?tab=settings`);
+	await page.getByRole('combobox', { name: 'Tür' }).click();
+	await page.getByRole('option', { name: 'Proxy', exact: true }).click();
+	await expect(page.getByText('Yüklü dosyalar sunucuda kalır')).toBeVisible();
+	await page.getByLabel('Hedef adres').fill('127.0.0.1:3001');
+	await page.getByRole('button', { name: 'Kaydet' }).click();
+	await expect(page).toHaveURL(/\/sites$/);
+	await expect(row).toContainText('127.0.0.1:3001');
 	await expectNoOverflow(page);
 });
 

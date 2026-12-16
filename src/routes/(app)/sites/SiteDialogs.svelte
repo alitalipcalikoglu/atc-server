@@ -68,7 +68,7 @@
 		onsuccess={() => toast.success(m.sites_edit_done({ name: values.name }))}
 	>
 		{#snippet children(errors: Record<string, string>)}
-			<SiteFields bind:values {apps} {errors} idPrefix="sites-edit" lockKind />
+			<SiteFields bind:values {apps} {errors} idPrefix="sites-edit" savedKind={site.kind} />
 		{/snippet}
 	</FormDialog>
 {:else if active?.kind === 'toggle' && site}
@@ -96,7 +96,7 @@
 		title={m.sites_delete_title({ name: site.name })}
 		description={site.kind === 'static'
 			? m.sites_delete_desc_static({ domains, dir: `/srv/sites/${site.id}` })
-			: m.sites_delete_desc({ domains })}
+			: m.sites_delete_desc({ domains, dir: `/srv/sites/${site.id}` })}
 		action={act('delete')}
 		fields={{ id: site.id }}
 		submitLabel={m.sites_delete_submit()}

@@ -256,6 +256,9 @@ export function checkSource(path, text) {
 		}
 		const scan = !isComment(t);
 
+		// label-dash: a minus glyph before a text reads as a dash
+		if (/@lucide\/svelte\/icons\/(circle-)?minus'/.test(line))
+			add(i, 'label-dash', 'no minus icon: it reads as a dash in front of the label');
 		// confirm-native (script and markup)
 		if (scan && CONFIRM_CALL.test(line)) {
 			add(i, 'confirm-native', 'native confirm/alert/prompt; use the themed confirmDialog');

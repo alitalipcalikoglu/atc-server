@@ -346,6 +346,14 @@ export function listDeploySummaries(
 		.all();
 }
 /** The commit of the newest successful deploy, or null. */
+/** A script that pulled moved the live release to another commit: the deploy that made it says so. */
+export function setReleaseCommit(releaseDir: string, commit: string, db: Db = getDb()): void {
+	db.update(deploy)
+		.set({ commit })
+		.where(and(eq(deploy.releaseDir, releaseDir), eq(deploy.status, 'ok')))
+		.run();
+}
+
 export function lastOkCommit(
 	targetId: string,
 	targetKind: DeployRow['targetKind'],

@@ -16,6 +16,12 @@ const HEADER = [
 // One violation per rule, each file otherwise clean. `at` is the expected 1-based line.
 const CASES = [
 	{
+		rule: 'label-dash',
+		file: 'src/routes/dash/+page.svelte',
+		body: ["<script module>import MinusIcon from '@lucide/svelte/icons/minus';</script>"],
+		at: 5
+	},
+	{
 		rule: 'raw-element',
 		file: 'src/routes/raw/+page.svelte',
 		body: ['<select class="w-full"></select>'],

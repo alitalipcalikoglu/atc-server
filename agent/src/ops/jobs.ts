@@ -46,6 +46,12 @@ export function baseEnv(user: string, home: string, extraPath: string[]): Record
 	};
 }
 
+/** What the log shows as the command; a panel script of many lines is shown by its step name. */
+export function commandLine(step: Pick<Step, 'name' | 'cmd' | 'args'>): string {
+	const line = [step.cmd, ...step.args].join(' ');
+	return line.includes('\n') ? `$ ${step.name}` : `$ ${line}`;
+}
+
 function runStep(
 	step: Step,
 	opts: {
@@ -150,7 +156,7 @@ defineOp('job.runSteps', async (p, ctx: OpContext) => {
 			ctx.emit('log', {
 				step: step.name,
 				stream: 'sys',
-				line: `$ ${[step.cmd, ...step.args].join(' ')}`
+				line: commandLine(step)
 			});
 			const r = await runStep(step, {
 				uid,

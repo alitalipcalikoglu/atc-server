@@ -182,16 +182,11 @@ export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome
 			restoreSite(previous.id, previous);
 			throw err;
 		}
-		if (previous.kind === 'static') {
-			// the files go last: a refused config keeps the site and its releases
-			await agent
-				.call(
-					'fs.delete',
-					{ paths: [siteDir(previous.id)], recursive: true },
-					{ timeoutMs: 120_000 }
-				)
-				.catch(() => undefined);
-		}
+		// The files go last: a refused config keeps the site and its releases. A proxy or app site may
+		// have been static before, so this does not depend on the kind; most have no directory.
+		await agent
+			.call('fs.delete', { paths: [siteDir(previous.id)], recursive: true }, { timeoutMs: 120_000 })
+			.catch(() => undefined);
 	});
 }
 

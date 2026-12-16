@@ -4,6 +4,22 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-16
+
+### Güvenlik
+- Uygulamalar: GitHub hesabının erişim anahtarıyla çalışan git, uygulama dizinindeki `.gitconfig` dosyasını okuyabiliyordu (1.3.0). Anahtar artık yalnızca panelin kendi dizinindeki depo kopyasını (`/srv/atc-git`) güncellerken kullanılır; uygulamalar kodu bu kopyadan, anahtarı görmeden alır.
+
+### Eklenenler
+- Uygulamalar: pnpm, Yarn ve Bun projeleri. Panel hangisinin kullanıldığını `packageManager` alanından ya da kilit dosyasından anlar, projenin istediği sürümle kurar; sunucuya ayrıca bir şey kurulmaz.
+
+### Düzeltilenler
+- Arayüz: gri etiketlerin başındaki tire simgesi bütün sayfalardan kalktı.
+- Siteler: sertifika etiketleri tek başına anlaşılıyor; “Yok” yerine “HTTPS kapalı”, “Yenileme gecikti” yerine “Sertifika bekleniyor” yazar.
+- Siteler: düzenleme penceresinde tür (Statik, Proxy, Uygulama) artık değiştirilebilir. Statik siteden geçerken dosyalar sunucuda kalır; site silinince onlar da silinir.
+- Uygulamalar: `start` betiği `next start` gibi bir araç çağıran projeler, sunucuda ayrıca Node kurulu değilse başlayamıyordu; uygulamanın Node sürümü artık sürecin `PATH`'inde.
+- Uygulama › package.json betikleri: `git pull` ve `git fetch` kullanan betikler `could not read Username for 'https://github.com'` ile düşüyordu; artık uygulamanın deposuna kimlik bilgisi gerekmeden erişir.
+- Uygulama › package.json betikleri: betiklerin çağırdığı `pm2 restart`, `reload`, `startOrReload` ve `stop` yalnızca o uygulama için panel üzerinden yapılır (`npm run update`, `npm run deploy`). Betik kodu güncellediyse panel yeni commit'i gösterir.
+
 ## [1.3.0] - 2026-12-16
 
 ### Eklenenler
@@ -234,7 +250,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Kendini güncelleme
 - `install/update.sh` transient systemd birimi olarak çalışır: indir → sha256 → ayrı dizinde derle → takas → sağlık doğrulaması; başarısızlıkta önceki sürüme otomatik dönüş. Son 3 sürüm diskte tutulur.
 
-[Unreleased]: https://github.com/alitalipcalikoglu/atc-server/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/alitalipcalikoglu/atc-server/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/alitalipcalikoglu/atc-server/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/alitalipcalikoglu/atc-server/releases/tag/v1.3.0
 [1.2.1]: https://github.com/alitalipcalikoglu/atc-server/releases/tag/v1.2.1
 [1.2.0]: https://github.com/alitalipcalikoglu/atc-server/releases/tag/v1.2.0
