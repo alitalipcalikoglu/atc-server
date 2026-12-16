@@ -1151,7 +1151,7 @@
 	"apps_logs_flush_submit": "Günlükleri temizle",
 	"apps_logs_flushed": "{name} günlükleri temizlendi",
 	"apps_env_title": "Ortam değişkenleri",
-	"apps_env_desc": "Uygulama bu değerlerle başlar. Değerler sunucuda şifreli saklanır.",
+	"apps_env_desc": "Dağıtım adımları (kurulum, derleme) ve uygulama bu değerlerle çalışır; değişiklik sonraki dağıtımda derlemeye yansır. Değerler sunucuda şifreli saklanır.",
 	"apps_env_label": "Değişkenler",
 	"apps_env_help": "Her satıra bir ANAHTAR=değer yazın; # ile başlayan satırlar yorumdur. PORT panel tarafından ayarlanır, NODE_ENV yukarıdaki çalışma modundan gelir; ikisi de buraya yazılamaz.",
 	"apps_env_saved": "Ortam değişkenleri kaydedildi",

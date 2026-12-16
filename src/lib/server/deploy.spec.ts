@@ -270,6 +270,39 @@ describe('runDeploy', () => {
 		expect(calls.filter((c) => c.op === 'pm2.start')).toHaveLength(2);
 		expect(getApp('shop', db)!.currentRelease).toBe('/srv/apps/shop/releases/old');
 	});
+	it('gives the recipe steps the variables of the app', async () => {
+		const db = freshDb();
+		const row = createApp(
+			appInput.parse({
+				name: 'Shop',
+				source: { kind: 'git', url: 'https://github.com/acme/shop', branch: 'main' },
+				script: 'index.js',
+				env: { SESSION_SECRET: 's3cret' }
+			}),
+			db
+		);
+		const { agent, calls } = fakeAgent();
+		const deps = {
+			agent,
+			db,
+			fetch: okFetch,
+			now,
+			arch: 'x64',
+			nodeExec: '/opt/node',
+			settleMs: 0
+		} as const;
+		const recipeEnv = () =>
+			calls
+				.filter((c) => c.op === 'job.runSteps')
+				.map((c) => c.params as { steps: { name: string }[]; env: Record<string, string> })
+				.filter((p) => p.steps.some((s) => s.name === 'build'))
+				.map((p) => p.env.SESSION_SECRET);
+		await runDeploy(row, { kind: 'git', actor: 'admin' }, deps);
+		expect(recipeEnv()).toEqual(['s3cret']);
+		const archivePath = '/srv/apps/shop/uploads/a.zip';
+		await runDeploy(row, { kind: 'archive', actor: 'admin', archivePath }, deps);
+		expect(recipeEnv()).toEqual(['s3cret', 's3cret']);
+	});
 	it('fails without rollback when a recipe step fails on the first deploy', async () => {
 		const db = freshDb();
 		const row = createApp(

@@ -1151,7 +1151,7 @@
 	"apps_logs_flush_submit": "Clear logs",
 	"apps_logs_flushed": "Logs of {name} cleared",
 	"apps_env_title": "Environment variables",
-	"apps_env_desc": "The app starts with these values. They are stored encrypted on the server.",
+	"apps_env_desc": "The deploy steps (install, build) and the app run with these values; a change reaches the build on the next deploy. They are stored encrypted on the server.",
 	"apps_env_label": "Variables",
 	"apps_env_help": "One KEY=value per line; lines starting with # are comments. PORT is set by the panel and NODE_ENV comes from the run mode above; neither can be written here.",
 	"apps_env_saved": "Environment variables saved",

@@ -442,6 +442,7 @@ export async function runDeploy(
 		.all();
 	const id = inserted.id;
 	const nodeBin = nodeBinFor(row, d.arch, d.nodeExec);
+	// the app's own variables are added for the recipe: builds and migrations read them too
 	const baseEnv = { NODE_ENV: row.nodeEnv, PORT: String(row.port) };
 	const runSteps = makeStepRunner({
 		agent: d.agent,
@@ -544,12 +545,12 @@ export async function runDeploy(
 			commit = await runSteps(
 				'deploy',
 				[...cloneSteps(source, releaseDir), ...recipeToSteps(appRecipe(row), releaseDir)],
-				{ GIT_SSH_COMMAND: gitSshCommand(row.dir) }
+				{ ...appEnv(row), GIT_SSH_COMMAND: gitSshCommand(row.dir) }
 			);
 		} else if (opts.kind === 'archive') {
 			if (!opts.archivePath) throw new Error('archive path missing');
 			await extractArchive(d.agent, opts.archivePath, releaseDir, row.user, emit, opts.signal);
-			await runSteps('deploy', recipeToSteps(appRecipe(row), releaseDir));
+			await runSteps('deploy', recipeToSteps(appRecipe(row), releaseDir), appEnv(row));
 		} else {
 			emit(`-- rollback to ${releaseDir}`);
 		}
