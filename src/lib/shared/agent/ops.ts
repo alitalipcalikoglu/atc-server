@@ -867,6 +867,15 @@ export const ops = {
 			.strict(),
 		result: z.object({ ok: z.literal(true), id: z.string() })
 	},
+	'docker.image.tags': {
+		// Docker Hub tags of one repository, newest first; "nginx" means library/nginx.
+		params: z
+			.object({ name: z.string().min(1).max(200), limit: nonNeg.max(100).default(50) })
+			.strict(),
+		result: z.object({
+			tags: z.array(z.object({ name: z.string(), updatedAt: z.string().nullable() }))
+		})
+	},
 	'docker.image.search': {
 		// Docker Hub search through the engine; `term` as typed, up to `limit` results.
 		params: z

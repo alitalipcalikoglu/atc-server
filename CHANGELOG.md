@@ -4,6 +4,16 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Eklenenler
+- Docker imaj seçici: "İmaj çek" penceresi seçilen imajın Docker Hub sürümlerini listeler (en yeni önce, `latest` seçili); ad yeniden düzenlenince sürüm düşer. Aynı seçici kapsayıcı oluşturma/düzenleme penceresinde bir pencere olarak açılır: imaj alanı salt okunur, yanındaki büyüteç Docker Hub'da arar ya da tam adı kabul eder. Ajan `docker.image.tags` işlemi, `GET /api/docker/tags`, sürümler 10 dk önbellekte.
+- Docker birim seçici: kapsayıcı formunda birimler alanının yanındaki büyüteç adlandırılmış birimleri listeler, yerinde yeni birim oluşturur (`POST /api/docker/volumes`, denetlenir) ve seçilen birimi kapsayıcı yoluyla birlikte `ad:/yol` satırı olarak ekler.
+- Metin alanları (`TextField`, `TextareaField`) yanlarına bir ikon düğmesi (`action`) alabilir.
+
+### Değişenler
+- Çok satırlı alanlar artık `rows` ile boyutlanır (içeriğe göre büyüme kaldırıldı) ve varsayılan iki satırdır: portlar, ortam değişkenleri, birimler, alan adları, paylaşılan yollar, bildirim test metni iki satırla açılır; compose ve ortam düzenleyicileri kendi yüksekliklerini korur.
+- Yedekler › Genel bakış: Başlatan sütunundaki etiketlerde tire simgesi yok (etiket, durum değil).
+- Uygulama › Genel bakış: "Siteler sayfası" düğmesi Bağlı siteler kartının başlık satırına, Yenile ile aynı biçimde ikon düğmesi olarak taşındı.
+
 ## [1.2.1] - 2026-12-16
 
 ### Eklenenler

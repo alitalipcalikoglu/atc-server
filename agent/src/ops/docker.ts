@@ -855,6 +855,25 @@ defineOp('docker.network.update', async ({ name, newName, internal }) => {
 	return { ok: true as const, id: n.Id.slice(0, 12) };
 });
 
+defineOp('docker.image.tags', async ({ name, limit }) => {
+	// Docker Hub's public API (the engine has no remote tag listing); "nginx" lives under "library"
+	const repo = (name.includes('/') ? name : `library/${name}`)
+		.split('/')
+		.map(encodeURIComponent)
+		.join('/');
+	const url = `https://hub.docker.com/v2/repositories/${repo}/tags?page_size=${limit}&ordering=last_updated`;
+	const r = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+	if (!r.ok)
+		throw new AgentError(
+			r.status === 404 ? 'not_found' : 'exec_failed',
+			`Docker Hub tags: HTTP ${r.status}`
+		);
+	const body = (await r.json()) as { results?: { name: string; last_updated?: string | null }[] };
+	return {
+		tags: (body.results ?? []).map((t) => ({ name: t.name, updatedAt: t.last_updated ?? null }))
+	};
+});
+
 defineOp('docker.image.search', async ({ term, limit }) => {
 	type Raw = { name: string; description: string; star_count: number; is_official: boolean };
 	const list = json<Raw[]>(await api('GET', `/images/search?${q({ term, limit: String(limit) })}`));

@@ -5,7 +5,10 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
+	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
+	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
+	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
@@ -135,10 +138,9 @@
 		</Card.Content>
 	</Card.Root>
 	<Card.Root>
-		<Card.Header>
-			<Card.Title><h2>{m.apps_sites_title()}</h2></Card.Title>
-			<Card.Description>{m.apps_sites_desc()}</Card.Description>
-		</Card.Header>
+		<ListHeader title={m.apps_sites_title()} description={m.apps_sites_desc()}>
+			<HeaderIconButton label={m.apps_sites_open()} icon={GlobeIcon} href={href('/sites')} />
+		</ListHeader>
 		<Card.Content class="flex flex-col gap-4">
 			{#if sites.length === 0}
 				<EmptyState title={m.apps_sites_empty_title()} description={m.apps_sites_empty_desc()} />
@@ -165,9 +167,6 @@
 					</Table.Body>
 				</Table.Root>
 			{/if}
-			<div>
-				<Button href={href('/sites')} variant="secondary" class="tap">{m.apps_sites_open()}</Button>
-			</div>
 		</Card.Content>
 	</Card.Root>
 </CardGrid>

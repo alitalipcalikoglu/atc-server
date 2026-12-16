@@ -263,7 +263,6 @@
 				label={m.apps_field_shared_paths()}
 				help={m.apps_field_shared_paths_help()}
 				error={errors.sharedPaths}
-				rows={3}
 				mono
 				bind:value={values.sharedPaths}
 			/>

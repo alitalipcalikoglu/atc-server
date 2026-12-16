@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import type { HTMLInputAttributes } from 'svelte/elements';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -17,9 +18,12 @@
 		maxlength,
 		readonly,
 		autofocus,
-		onkeydown
+		onkeydown,
+		action
 	}: {
 		onkeydown?: (event: KeyboardEvent) => void;
+		/** One icon button beside the field (a picker that fills it). */
+		action?: Snippet;
 		type?: 'text' | 'password';
 		inputmode?: HTMLInputAttributes['inputmode'];
 		maxlength?: number;
@@ -38,22 +42,25 @@
 
 <div class="flex min-w-0 flex-col gap-1.5">
 	<Label for={id}>{label}</Label>
-	<Input
-		{id}
-		bind:value
-		aria-invalid={error ? true : undefined}
-		aria-describedby={error ? `${id}-error` : help ? `${id}-help` : undefined}
-		{name}
-		{required}
-		{autocomplete}
-		{type}
-		{inputmode}
-		{maxlength}
-		{readonly}
-		{autofocus}
-		{onkeydown}
-		class="tap"
-	/>
+	<div class="flex min-w-0 gap-2">
+		<Input
+			{id}
+			bind:value
+			aria-invalid={error ? true : undefined}
+			aria-describedby={error ? `${id}-error` : help ? `${id}-help` : undefined}
+			{name}
+			{required}
+			{autocomplete}
+			{type}
+			{inputmode}
+			{maxlength}
+			{readonly}
+			{autofocus}
+			{onkeydown}
+			class={['tap min-w-0 flex-1', readonly && 'bg-muted/50']}
+		/>
+		{#if action}{@render action()}{/if}
+	</div>
 	{#if error}
 		<p id="{id}-error" class="text-sm text-destructive">{error}</p>
 	{:else if help}

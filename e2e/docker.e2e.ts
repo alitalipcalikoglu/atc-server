@@ -187,7 +187,18 @@ ownTest('pulls an image as a job and deletes an unused one', async ({ own }, t) 
 	await expect(dialog.getByTestId('image-hit').first()).toContainText('redis');
 	await dialog.getByTestId('image-hit').first().click();
 	await expect(dialog.getByLabel('İmaj adı')).toHaveValue('redis');
+	// a picked hit lists its Docker Hub versions, newest first, "latest" preselected
+	const version = dialog.getByRole('combobox', { name: 'Sürüm' });
+	await expect(version).toContainText('latest');
+	await expect(dialog.getByText('3 sürüm, en yeni önce.')).toBeVisible();
+	await expect(dialog.locator('input[name="image"]')).toHaveValue('redis:latest');
+	await version.click();
+	await page.getByRole('option', { name: '7.4' }).click();
+	await expect(dialog.locator('input[name="image"]')).toHaveValue('redis:7.4');
+	// editing the name again drops the version
 	await dialog.getByLabel('İmaj adı').fill('nginx');
+	await expect(dialog.getByTestId('image-tags')).toHaveCount(0);
+	await expect(dialog.locator('input[name="image"]')).toHaveValue('nginx');
 	await dialog.getByRole('button', { name: 'İmaj bul' }).click();
 	await expect(dialog.getByTestId('image-hit')).toHaveCount(2);
 	await expect(dialog.getByTestId('image-hit').last()).toContainText('nginx/unit');
@@ -290,9 +301,17 @@ ownTest('creates a container from an image with ports, env and a volume', async 
 	const { page } = own;
 	await page.goto('/docker');
 	await page.getByRole('button', { name: 'Kapsayıcı oluştur…' }).click();
-	const dialog = page.getByRole('dialog');
+	const dialog = page.getByRole('dialog', { name: 'Kapsayıcı oluştur' });
 	await dialog.getByLabel('Kapsayıcı adı').fill('bad name');
-	await dialog.getByLabel('İmaj').fill('portainer/portainer-ce:latest');
+	// the image field is read-only: the picker beside it searches Docker Hub or takes a full reference
+	await expect(dialog.getByLabel('İmaj adı')).toHaveAttribute('readonly', '');
+	await dialog.getByRole('button', { name: 'İmaj seç…' }).click();
+	const picker = page.getByRole('dialog', { name: 'İmaj seç' });
+	await expect(picker.getByRole('button', { name: 'Seç', exact: true })).toBeDisabled();
+	await picker.getByLabel('İmaj adı').fill('portainer/portainer-ce:latest');
+	await picker.getByRole('button', { name: 'Seç', exact: true }).click();
+	await expect(picker).toHaveCount(0);
+	await expect(dialog.getByLabel('İmaj adı')).toHaveValue('portainer/portainer-ce:latest');
 	await dialog.getByLabel('Portlar').fill('9000:9000\nnot-a-port');
 	await dialog.getByRole('button', { name: 'Oluştur', exact: true }).click();
 	await expect(dialog.getByText('Geçerli bir kapsayıcı adı girin.')).toBeVisible();
@@ -300,7 +319,20 @@ ownTest('creates a container from an image with ports, env and a volume', async 
 	await dialog.getByLabel('Kapsayıcı adı').fill('portainer');
 	await dialog.getByLabel('Portlar').fill('9000:9000');
 	await dialog.getByLabel('Ortam değişkenleri').fill('TZ=Europe/Istanbul');
-	await dialog.getByLabel('Birimler').fill('portainer_data:/data');
+	// the volume picker lists the named volumes, creates one on the spot and appends name:/path
+	await dialog.getByRole('button', { name: 'Birim seç…' }).click();
+	const volumes = page.getByRole('dialog', { name: 'Birim seç' });
+	await expect(volumes.getByTestId('volume-option').first()).toBeVisible();
+	await expect(volumes.getByRole('button', { name: 'Ekle', exact: true })).toBeDisabled();
+	await volumes.getByLabel('Yeni birim adı').fill('portainer_data');
+	await volumes.getByRole('button', { name: 'Oluştur', exact: true }).click();
+	await expect(
+		volumes.locator('[data-testid="volume-option"][data-name="portainer_data"]')
+	).toHaveAttribute('aria-pressed', 'true');
+	await volumes.getByLabel('Kapsayıcı yolu').fill('/data');
+	await volumes.getByRole('button', { name: 'Ekle', exact: true }).click();
+	await expect(volumes).toHaveCount(0);
+	await expect(dialog.getByLabel('Birimler')).toHaveValue('portainer_data:/data');
 	await dialog.getByRole('button', { name: 'Oluştur', exact: true }).click();
 	const job = page.getByTestId('job-dialog');
 	await expect(job).toContainText('Creating portainer');
@@ -309,7 +341,9 @@ ownTest('creates a container from an image with ports, env and a volume', async 
 	const created = row(page, 'container-row', 'portainer');
 	await expect(created).toBeVisible();
 	await expect(created).toContainText('9000');
-	expect(auditActions()).toEqual(expect.arrayContaining(['docker.container.create']));
+	expect(auditActions()).toEqual(
+		expect.arrayContaining(['docker.volume.create', 'docker.container.create'])
+	);
 	// a container the panel created on request is a plain container: it can be edited and removed
 	await created.getByRole('button', { name: /için işlemler$/ }).click();
 	await expect(page.getByRole('menuitem', { name: 'Sil…', exact: true })).toBeVisible();
@@ -324,7 +358,7 @@ ownTest('edits a container from its page and recreates it as a job', async ({ ow
 	await page.goto('/docker');
 	await rowMenu(row(page, 'container-row', 'e2e-web'), 'Düzenle…');
 	await expect(page).toHaveURL(/\/docker\/c0ffee000003\?edit=1/);
-	const dialog = page.getByRole('dialog');
+	const dialog = page.getByRole('dialog', { name: /düzenle/ });
 	await expect(dialog.getByLabel('İmaj adı')).toHaveValue('nginx:1.27');
 	await expect(dialog.getByLabel('Portlar')).toHaveValue('8080:80');
 	await dialog.getByLabel('Portlar').fill('8081:80');

@@ -1,6 +1,7 @@
 // Docker as the panel sees it: status, containers, logs, images/volumes and the install job, all
 // through the agent. Under ATC_E2E_FAKE_STATS=1 an in-memory fake stands in for the engine.
 import { agent } from '#lib/server/agent/client.js';
+import { Cached } from '#lib/server/cache.js';
 import { streamOp } from '#lib/server/agent/stream.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import { imageInUse } from '#lib/docker.js';
@@ -467,6 +468,20 @@ export async function updateNetwork(
 }
 
 export type ImageHit = OpResult<'docker.image.search'>['images'][number];
+export type ImageTag = OpResult<'docker.image.tags'>['tags'][number];
+
+const FAKE_TAGS: Record<string, string[]> = {
+	nginx: ['latest', '1.27', '1.27-alpine', '1.26'],
+	'nginx/unit': ['latest', '1.34'],
+	redis: ['latest', '8', '7.4']
+};
+/** Docker Hub tags of a repository, newest first; cached for ten minutes per repository. */
+const tagsCache = new Cached('docker.tags', ['docker'], 10 * 60_000, async (name: string) => {
+	if (fake())
+		return (FAKE_TAGS[name] ?? []).map((t) => ({ name: t, updatedAt: '2026-12-01T00:00:00.000Z' }));
+	return (await agent.call('docker.image.tags', { name, limit: 50 }, { timeoutMs: 30_000 })).tags;
+});
+export const listImageTags = (name: string): Promise<ImageTag[]> => tagsCache.get(name);
 
 export async function searchImages(term: string): Promise<ImageHit[]> {
 	if (fake()) {

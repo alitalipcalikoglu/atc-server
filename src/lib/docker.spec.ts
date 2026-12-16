@@ -14,7 +14,7 @@ import {
 	containerForm,
 	splitEnv
 } from './docker.js';
-import { IMAGE_REF } from './docker.js';
+import { IMAGE_REF, hubRepo, imageRef } from './docker.js';
 
 describe('docker helpers', () => {
 	it('maps engine states to tones and falls back to stopped', () => {
@@ -114,5 +114,16 @@ describe('splitEnv', () => {
 			{ key: 'POSTGRES_PASSWORD', value: 'pw', secret: true },
 			{ key: 'FLAG', value: '', secret: false }
 		]);
+	});
+
+	it('tells a Docker Hub repository from a registry path or a bare tag', () => {
+		expect(hubRepo('nginx')).toBe('nginx');
+		expect(hubRepo('nginx:1.27')).toBe('nginx');
+		expect(hubRepo('nginx/unit@sha256:abc')).toBe('nginx/unit');
+		expect(hubRepo('ghcr.io/acme/app:1.0')).toBeNull();
+		expect(hubRepo('n')).toBeNull();
+		expect(hubRepo('Nginx')).toBeNull();
+		expect(imageRef('redis', '7.4')).toBe('redis:7.4');
+		expect(imageRef('redis', '')).toBe('redis');
 	});
 });

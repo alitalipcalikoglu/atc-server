@@ -22,7 +22,11 @@
 	import { restartLabels } from '#lib/docker-labels.js';
 	import { formatBytes } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import ImageSearchField from '#lib/components/app/ImageSearchField.svelte';
+	import SearchIcon from '@lucide/svelte/icons/search';
+	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
+	import ImagePicker from '#lib/components/app/ImagePicker.svelte';
+	import ImagePickerDialog from '#lib/components/app/ImagePickerDialog.svelte';
+	import VolumePickerDialog from '#lib/components/app/VolumePickerDialog.svelte';
 	import CodeEditor from '#lib/components/app/CodeEditor.svelte';
 
 	let {
@@ -71,7 +75,12 @@
 	const act = (name: string): string => actionUrl(page.url.search, name);
 
 	let image = $state('');
-	// the Docker Hub search runs on Enter or "İmaj bul", not while typing
+	let imagePickerOpen = $state(false);
+	let volumePickerOpen = $state(false);
+	const appendVolume = (line: string) => {
+		const cur = newVolumes.trimEnd();
+		newVolumes = cur ? `${cur}\n${line}` : line;
+	};
 	let newName = $state('');
 	let newImage = $state('');
 	let newPorts = $state('');
@@ -178,15 +187,24 @@
 		id="docker-create-image"
 		name="image"
 		label={m.docker_field_image()}
-		help={m.docker_field_image_help()}
+		help={m.docker_field_image_pick_help()}
 		error={errors.image}
 		bind:value={newImage}
+		readonly
 		required
-	/>
+	>
+		{#snippet action()}
+			<HeaderIconButton
+				label={m.docker_image_pick()}
+				icon={SearchIcon}
+				onclick={() => (imagePickerOpen = true)}
+				testid="docker-image-pick"
+			/>
+		{/snippet}
+	</TextField>
 	<TextareaField
 		id="docker-create-ports"
 		name="ports"
-		rows={2}
 		label={m.docker_field_ports()}
 		help={m.docker_field_ports_help()}
 		error={errors.ports}
@@ -196,7 +214,6 @@
 	<TextareaField
 		id="docker-create-env"
 		name="env"
-		rows={3}
 		label={m.docker_field_env()}
 		help={m.docker_field_env_help()}
 		error={errors.env}
@@ -206,13 +223,21 @@
 	<TextareaField
 		id="docker-create-volumes"
 		name="volumes"
-		rows={2}
 		label={m.docker_field_volumes()}
 		help={m.docker_field_volumes_help()}
 		error={errors.volumes}
 		mono
 		bind:value={newVolumes}
-	/>
+	>
+		{#snippet action()}
+			<HeaderIconButton
+				label={m.docker_volume_pick()}
+				icon={SearchIcon}
+				onclick={() => (volumePickerOpen = true)}
+				testid="docker-volume-pick"
+			/>
+		{/snippet}
+	</TextareaField>
 	<SelectField
 		id="docker-create-restart"
 		name="restartPolicy"
@@ -495,7 +520,7 @@
 			onjob(String(data.jobId), m.docker_job_pull({ image: String(data.image) }))}
 	>
 		{#snippet children(errors: Record<string, string>)}
-			<ImageSearchField
+			<ImagePicker
 				id="docker-pull-image"
 				name="image"
 				label={m.docker_field_image()}
@@ -610,4 +635,9 @@
 			</div>
 		{/snippet}
 	</FormDialog>
+{/if}
+
+{#if active?.kind === 'create' || active?.kind === 'edit'}
+	<ImagePickerDialog bind:open={imagePickerOpen} onpick={(ref: string) => (newImage = ref)} />
+	<VolumePickerDialog bind:open={volumePickerOpen} onpick={appendVolume} />
 {/if}

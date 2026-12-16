@@ -377,7 +377,6 @@
 				label={m.notif_field_test_text()}
 				help={m.notif_field_test_text_help()}
 				error={errors.text}
-				rows={3}
 				bind:value={testText}
 			/>
 		{/snippet}

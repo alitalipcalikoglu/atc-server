@@ -44,7 +44,7 @@
 	<Textarea
 		id="{idPrefix}-domains"
 		name="domains"
-		rows={3}
+		rows={2}
 		required
 		aria-invalid={errors.domains ? true : undefined}
 		bind:value={values.domains}

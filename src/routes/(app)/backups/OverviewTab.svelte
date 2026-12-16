@@ -181,7 +181,7 @@
 									<StatusBadge tone={runTone(r.status)} text={statusLabels[r.status]()} />
 								</Table.Cell>
 								<Table.Cell class="hidden md:table-cell">
-									<StatusBadge tone="muted" text={triggerLabels[r.trigger]()} />
+									<StatusBadge tone="muted" text={triggerLabels[r.trigger]()} icon={false} />
 								</Table.Cell>
 								<Table.Cell class="hidden text-sm whitespace-nowrap md:table-cell">
 									{durationLabel(r.seconds)}

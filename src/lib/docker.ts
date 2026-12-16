@@ -4,6 +4,58 @@ import type { Tone } from '#lib/components/app/tone.js';
 /** `name[:tag]` or `host[:port]/path[:tag][@digest]`, no spaces or shell characters. */
 export const IMAGE_REF = /^[a-z0-9][A-Za-z0-9_.:/@-]{0,199}$/;
 
+/** A Docker Hub repository: no registry host, no tag, no digest ("nginx", "nginx/unit"). */
+export const HUB_REPO = /^[a-z0-9]+(?:[._-][a-z0-9]+)*(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)?$/;
+
+/** The Hub repository a typed reference searches for, or null for registry paths and tags alone. */
+export function hubRepo(ref: string): string | null {
+	const repo = ref.trim().split('@')[0]?.split(':')[0] ?? '';
+	return repo.length >= 2 && !repo.includes('.') && HUB_REPO.test(repo) ? repo : null;
+}
+
+export const imageRef = (name: string, tag: string): string => (tag ? `${name}:${tag}` : name);
+
+export type HubTag = { name: string; updatedAt: string | null };
+/** Null when the tags could not be fetched (offline, unknown repository). */
+export async function fetchImageTags(name: string): Promise<HubTag[] | null> {
+	try {
+		const res = await fetch(`/api/docker/tags?image=${encodeURIComponent(name)}`);
+		if (!res.ok) return null;
+		return ((await res.json()) as { tags: HubTag[] }).tags;
+	} catch {
+		return null;
+	}
+}
+
+export type VolumeOption = { name: string; driver: string; inUse: boolean };
+export async function fetchVolumes(): Promise<VolumeOption[] | null> {
+	try {
+		const res = await fetch('/api/docker/volumes');
+		if (!res.ok) return null;
+		return ((await res.json()) as { volumes: VolumeOption[] }).volumes;
+	} catch {
+		return null;
+	}
+}
+
+/** Creates a named volume; the message is the server's reason when it refused. */
+export async function requestVolume(
+	name: string
+): Promise<{ ok: true } | { ok: false; message: string }> {
+	try {
+		const res = await fetch('/api/docker/volumes', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ name })
+		});
+		if (res.ok) return { ok: true };
+		const body = (await res.json().catch(() => ({}))) as { message?: string };
+		return { ok: false, message: body.message ?? String(res.status) };
+	} catch (e) {
+		return { ok: false, message: e instanceof Error ? e.message : 'failed' };
+	}
+}
+
 export const PRUNE_KINDS = ['images', 'unusedImages', 'containers', 'volumes', 'all'] as const;
 export type PruneKind = (typeof PRUNE_KINDS)[number];
 
