@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	hubTags,
 	LineSplitter,
 	composeDangers,
 	computeStats,
@@ -138,5 +139,34 @@ describe('docker helpers', () => {
 		expect(dockerSources('noble', 'arm64')).toContain(
 			'Suites: noble\nComponents: stable\nArchitectures: arm64'
 		);
+	});
+});
+
+describe('hubTags', () => {
+	const page = (names: string[]) =>
+		Response.json({ results: names.map((name) => ({ name, last_updated: null })) });
+
+	it('adds a `latest` that newer tags pushed off the page', async () => {
+		const tags = await hubTags('library/nginx', 2, (url) =>
+			Promise.resolve(
+				url.endsWith('/latest') ? Response.json({ name: 'latest' }) : page(['1.29', '1.28'])
+			)
+		);
+		expect(tags.map((t) => t.name)).toEqual(['1.29', '1.28', 'latest']);
+	});
+
+	it('keeps the page when the repository has no `latest` or the page is complete', async () => {
+		const missing = await hubTags('a/b', 2, (url) =>
+			Promise.resolve(
+				url.endsWith('/latest') ? new Response(null, { status: 404 }) : page(['2', '1'])
+			)
+		);
+		expect(missing.map((t) => t.name)).toEqual(['2', '1']);
+		const urls: string[] = [];
+		await hubTags('a/b', 50, (url) => {
+			urls.push(url);
+			return Promise.resolve(page(['1']));
+		});
+		expect(urls).toHaveLength(1);
 	});
 });

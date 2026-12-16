@@ -247,6 +247,7 @@
 								label={m.files_open_terminal()}
 								icon={TerminalIcon}
 								href={href(`/terminal?cwd=${encodeURIComponent(q.path)}`)}
+								reload
 								testid="files-terminal"
 							/>
 						{/if}

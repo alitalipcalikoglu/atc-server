@@ -121,33 +121,32 @@
 			{:else if !loading && !failed}
 				<EmptyState title={m.docker_volume_pick_empty()} />
 			{/if}
-			<div class="flex min-w-0 flex-wrap items-end gap-2">
-				<div class="min-w-0 flex-1 basis-48">
-					<TextField
-						id="docker-new-volume"
-						name="newVolume"
-						label={m.docker_field_new_volume()}
-						help={m.docker_field_name_help()}
-						error={createError ?? undefined}
-						bind:value={newName}
-						onkeydown={(e: KeyboardEvent) => {
-							if (e.key !== 'Enter') return;
-							e.preventDefault();
-							void create();
-						}}
-					/>
-				</div>
-				<LoadingButton
-					type="button"
-					variant="secondary"
-					class="tap"
-					loading={creating}
-					disabled={!newName.trim()}
-					onclick={() => void create()}
-				>
-					{m.docker_volume_create_submit()}
-				</LoadingButton>
-			</div>
+			<TextField
+				id="docker-new-volume"
+				name="newVolume"
+				label={m.docker_field_new_volume()}
+				help={m.docker_field_name_help()}
+				error={createError ?? undefined}
+				bind:value={newName}
+				onkeydown={(e: KeyboardEvent) => {
+					if (e.key !== 'Enter') return;
+					e.preventDefault();
+					void create();
+				}}
+			>
+				{#snippet action()}
+					<LoadingButton
+						type="button"
+						variant="secondary"
+						class="tap"
+						loading={creating}
+						disabled={!newName.trim()}
+						onclick={() => void create()}
+					>
+						{m.docker_volume_create_submit()}
+					</LoadingButton>
+				{/snippet}
+			</TextField>
 			<TextField
 				id="docker-mount-path"
 				name="mountPath"

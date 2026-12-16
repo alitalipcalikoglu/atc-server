@@ -855,23 +855,39 @@ defineOp('docker.network.update', async ({ name, newName, internal }) => {
 	return { ok: true as const, id: n.Id.slice(0, 12) };
 });
 
+type HubTagRow = { name: string; last_updated?: string | null };
+
+/** One page of a repository's tags, newest first. A busy repository pushes `latest` off the page
+ * (nginx has it around 84th), so it is looked up on its own and added at the end. */
+export async function hubTags(
+	repo: string,
+	limit: number,
+	get: (url: string) => Promise<Response>
+): Promise<{ name: string; updatedAt: string | null }[]> {
+	const base = `https://hub.docker.com/v2/repositories/${repo}/tags`;
+	const r = await get(`${base}?page_size=${limit}&ordering=last_updated`);
+	if (!r.ok)
+		throw new AgentError(
+			r.status === 404 ? 'not_found' : 'exec_failed',
+			`Docker Hub tags: HTTP ${r.status}`
+		);
+	const rows = ((await r.json()) as { results?: HubTagRow[] }).results ?? [];
+	if (rows.length >= limit && !rows.some((t) => t.name === 'latest')) {
+		// optional: a repository may have no `latest`, and the list is useful without it
+		const one = await get(`${base}/latest`).catch(() => null);
+		if (one?.ok) rows.push((await one.json()) as HubTagRow);
+	}
+	return rows.map((t) => ({ name: t.name, updatedAt: t.last_updated ?? null }));
+}
+
 defineOp('docker.image.tags', async ({ name, limit }) => {
 	// Docker Hub's public API (the engine has no remote tag listing); "nginx" lives under "library"
 	const repo = (name.includes('/') ? name : `library/${name}`)
 		.split('/')
 		.map(encodeURIComponent)
 		.join('/');
-	const url = `https://hub.docker.com/v2/repositories/${repo}/tags?page_size=${limit}&ordering=last_updated`;
-	const r = await fetch(url, { signal: AbortSignal.timeout(20_000) });
-	if (!r.ok)
-		throw new AgentError(
-			r.status === 404 ? 'not_found' : 'exec_failed',
-			`Docker Hub tags: HTTP ${r.status}`
-		);
-	const body = (await r.json()) as { results?: { name: string; last_updated?: string | null }[] };
-	return {
-		tags: (body.results ?? []).map((t) => ({ name: t.name, updatedAt: t.last_updated ?? null }))
-	};
+	const signal = AbortSignal.timeout(20_000);
+	return { tags: await hubTags(repo, limit, (url) => fetch(url, { signal })) };
 });
 
 defineOp('docker.image.search', async ({ term, limit }) => {
