@@ -25,7 +25,6 @@
 		{options}
 		{label}
 		onchange={(v: T) => {
-			// eslint-disable-next-line svelte/no-navigation-without-resolve -- href is resolved by the caller
 			void goto(href(v));
 		}}
 	/>

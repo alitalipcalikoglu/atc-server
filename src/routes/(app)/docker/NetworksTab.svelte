@@ -1,9 +1,7 @@
 <script lang="ts">
 	import NetworkIcon from '@lucide/svelte/icons/network';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
-	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -15,6 +13,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	let {
 		networks,
@@ -53,8 +52,8 @@
 	{/if}
 {/snippet}
 
-<Card.Root>
-	<ListHeader title={m.docker_networks_title()} description={m.docker_networks_desc()}>
+<SectionCard title={m.docker_networks_title()} description={m.docker_networks_desc()}>
+	{#snippet tools()}
 		{#if networks.length > 0}
 			<SearchField
 				id="network-filter"
@@ -67,58 +66,57 @@
 			label={m.docker_network_create()}
 			onclick={() => (active = { kind: 'createNetwork' })}
 		/>
-	</ListHeader>
-	<Card.Content>
-		{#if networks.length === 0}
-			<EmptyState
-				icon={NetworkIcon}
-				title={m.docker_networks_empty_title()}
-				description={m.docker_networks_empty_desc()}
-			/>
-		{:else if visible.length === 0}
-			<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
-		{:else}
-			<RecordTable
-				label={m.docker_networks_table()}
-				testid="networks-table"
-				items={visible}
-				rowKey={(n: NetworkSummary) => n.id}
-				row={(n: NetworkSummary) => ({ 'data-testid': 'network-row', 'data-name': n.name })}
-				columns={[
-					{ label: m.docker_col_network(), main: true, cell: networkCell },
-					{
-						label: m.docker_col_subnet(),
-						hideBelow: 'md',
-						mono: true,
-						text: (n: NetworkSummary) => n.subnet ?? m.docker_value_none()
-					},
-					{ label: m.docker_col_containers(), hideBelow: 'sm', cell: containersCell }
-				]}
-			>
-				{#snippet actions(n: NetworkSummary)}
-					{#if !protectedNetwork(n)}
-						<Button
-							variant="ghost"
-							size="icon"
-							class="tap"
-							aria-label={m.docker_network_edit_label({ name: n.name })}
-							title={removable(n)
-								? m.docker_network_edit_label({ name: n.name })
-								: m.docker_error_network_in_use({ count: n.containers.length })}
-							disabled={!removable(n)}
-							onclick={() => (active = { kind: 'editNetwork', network: n })}
-						>
-							<PencilIcon />
-						</Button>
-						<DangerIconButton
-							label={m.docker_network_remove_label({ name: n.name })}
-							disabled={!removable(n)}
-							reason={m.docker_error_network_in_use({ count: n.containers.length })}
-							onclick={() => (active = { kind: 'removeNetwork', network: n })}
-						/>
-					{/if}
-				{/snippet}
-			</RecordTable>
-		{/if}
-	</Card.Content>
-</Card.Root>
+	{/snippet}
+
+	{#if networks.length === 0}
+		<EmptyState
+			icon={NetworkIcon}
+			title={m.docker_networks_empty_title()}
+			description={m.docker_networks_empty_desc()}
+		/>
+	{:else if visible.length === 0}
+		<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
+	{:else}
+		<RecordTable
+			label={m.docker_networks_table()}
+			testid="networks-table"
+			items={visible}
+			rowKey={(n: NetworkSummary) => n.id}
+			row={(n: NetworkSummary) => ({ 'data-testid': 'network-row', 'data-name': n.name })}
+			columns={[
+				{ label: m.docker_col_network(), main: true, cell: networkCell },
+				{
+					label: m.docker_col_subnet(),
+					hideBelow: 'md',
+					mono: true,
+					text: (n: NetworkSummary) => n.subnet ?? m.docker_value_none()
+				},
+				{ label: m.docker_col_containers(), hideBelow: 'sm', cell: containersCell }
+			]}
+		>
+			{#snippet actions(n: NetworkSummary)}
+				{#if !protectedNetwork(n)}
+					<Button
+						variant="ghost"
+						size="icon"
+						class="tap"
+						aria-label={m.docker_network_edit_label({ name: n.name })}
+						title={removable(n)
+							? m.docker_network_edit_label({ name: n.name })
+							: m.docker_error_network_in_use({ count: n.containers.length })}
+						disabled={!removable(n)}
+						onclick={() => (active = { kind: 'editNetwork', network: n })}
+					>
+						<PencilIcon />
+					</Button>
+					<DangerIconButton
+						label={m.docker_network_remove_label({ name: n.name })}
+						disabled={!removable(n)}
+						reason={m.docker_error_network_in_use({ count: n.containers.length })}
+						onclick={() => (active = { kind: 'removeNetwork', network: n })}
+					/>
+				{/if}
+			{/snippet}
+		</RecordTable>
+	{/if}
+</SectionCard>

@@ -1,13 +1,10 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { untrack } from 'svelte';
-	import { resolve } from '$app/paths';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
-	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import {
@@ -21,13 +18,13 @@
 	import { isSystemPackage } from '#lib/deps.js';
 	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { localizeHref } from '#lib/paraglide/runtime.js';
-	import type { ResolvablePath } from '#lib/paths.js';
 	import type { DependenciesData } from '#lib/server/deps.js';
 	import type { ActionOutcome } from '#lib/services.js';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import PackageSearchIcon from '@lucide/svelte/icons/package-search';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { href } from '#lib/href.js';
 
 	let { data }: { data: DependenciesData } = $props();
 
@@ -37,7 +34,6 @@
 	let jobTitle = $state(m.deps_job_title());
 
 	const none = m.apps_value_none;
-	const href = (path: string) => resolve(localizeHref(path) as ResolvablePath);
 	const unitHref = (unit: string) =>
 		href(`/services/${encodeURIComponent(unit.endsWith('.service') ? unit : `${unit}.service`)}`);
 	const updates = $derived(
@@ -137,8 +133,8 @@
 	</RecordTable>
 {/snippet}
 
-<Card.Root>
-	<ListHeader title={m.deps_title()} description={m.deps_desc()}>
+<SectionCard title={m.deps_title()} description={m.deps_desc()} layout="stack">
+	{#snippet tools()}
 		<form
 			method="POST"
 			action="?tab=dependencies&/depsCheck"
@@ -163,28 +159,28 @@
 				loading={checking}
 			/>
 		</form>
-	</ListHeader>
-	<Card.Content class="flex flex-col gap-4">
-		{@render list(
-			m.deps_title(),
-			data.items.filter((d) => !isSystemPackage(d.id))
-		)}
-		<p class="text-sm text-muted-foreground">
-			{updates > 0 ? m.deps_summary_updates({ count: updates }) : m.deps_summary_current()}
-			{m.deps_checked_at({ time: formatDateTime(data.checkedAt) })}
-		</p>
-		<p class="text-sm text-muted-foreground">{m.deps_panel_note()}</p>
-	</Card.Content>
-</Card.Root>
+	{/snippet}
 
-<Card.Root data-testid="system-packages">
-	<ListHeader title={m.deps_system_title()} description={m.deps_system_desc()} />
-	<Card.Content>
-		{@render list(
-			m.deps_system_title(),
-			data.items.filter((d) => isSystemPackage(d.id))
-		)}
-	</Card.Content>
-</Card.Root>
+	{@render list(
+		m.deps_title(),
+		data.items.filter((d) => !isSystemPackage(d.id))
+	)}
+	<p class="text-sm text-muted-foreground">
+		{updates > 0 ? m.deps_summary_updates({ count: updates }) : m.deps_summary_current()}
+		{m.deps_checked_at({ time: formatDateTime(data.checkedAt) })}
+	</p>
+	<p class="text-sm text-muted-foreground">{m.deps_panel_note()}</p>
+</SectionCard>
+
+<SectionCard
+	title={m.deps_system_title()}
+	description={m.deps_system_desc()}
+	data-testid="system-packages"
+>
+	{@render list(
+		m.deps_system_title(),
+		data.items.filter((d) => isSystemPackage(d.id))
+	)}
+</SectionCard>
 
 <JobDialog bind:jobId title={jobTitle} />

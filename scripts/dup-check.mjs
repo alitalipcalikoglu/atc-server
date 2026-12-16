@@ -70,7 +70,7 @@ function checkPrimaryBlocks(lines, openRe, closeRe, container, add) {
 	}
 }
 
-// header-actions: the actions of a card/list header (<ListHeader> children, <Card.Action>) are the
+// header-actions: the tools of a card header (`{#snippet tools()}` of SectionCard) are the
 // standard icon components in the standard order: SearchField, RefreshButton, AddButton, then the
 // record's verbs (HeaderIconButton, ServiceActionMenu, ConfirmForm/ConfirmButton with iconComponent).
 // A text <Button>/<LoadingButton> or a confirm trigger without an icon in a header fails.
@@ -115,6 +115,28 @@ function checkHeaderActions(lines, openRe, closeRe, container, add) {
 			}
 			last = Math.max(last, rank);
 		}
+	}
+}
+
+// Parts of the page that exist once; the markup they replace fails everywhere else.
+const SHARED_PARTS = [
+	[/<Card\.Header(?=[\s>]|$)/, 'raw-card', 'SectionCard', ['SectionCard', 'AuthCard']],
+	[/<Tabs\.Root(?=[\s>]|$)/, 'raw-tabs', 'PageTabs', ['PageTabs']],
+	[
+		/\blocalizeHref\(|\bresolve\(['"`]\/(?!api\/)|<(?!link\b)[\w.]+[^>]*\bhref="\/|^\s*href="\/|\bgoto\(['"`]\//,
+		'app-link',
+		'href() from #lib/href.js',
+		[]
+	]
+];
+function checkSharedParts(relPath, lines, add) {
+	const name = relPath.split('/').pop().replace('.svelte', '');
+	for (const [re, rule, use, owners] of SHARED_PARTS) {
+		if (owners.includes(name)) continue;
+		lines.forEach((line, i) => {
+			if (re.test(line) && !isComment(line.trim()) && !allowed(lines, i, rule))
+				add(i, rule, `hand-written ${rule.replace(/^raw-/, '')}; use ${use}`);
+		});
 	}
 }
 
@@ -186,7 +208,7 @@ const LABEL_TAG = /<label(?=[\s>])/;
 const DARK_VARIANT = /dark:(?:bg|text|border)-/;
 const TEXT_WHITE = /(?<![\w-])text-white(?![\w-])/;
 const TAB_OR_CARD =
-	/<(Tabs\.Content|TabPanel)(?=[\s>])|<\/(?:Tabs\.Content|TabPanel)\s*>|<Card(?:\.Root)?(?=[\s/>])/g;
+	/<(PageTabs|Tabs\.Content|TabPanel)(?=[\s>]|$)|<\/(?:PageTabs|Tabs\.Content|TabPanel)\s*>|<(?:Section)?Card(?:\.Root)?(?=[\s/>]|$)/g;
 const RECORD_LIST = /<ul(?=[\s>])/g;
 const CLASS_CONST = /\bconst\s+[\w$]+\s*(?::[^=]+)?=\s*(['"`])([^'"`]*)\1/;
 const CHECKBOX_LABEL = /<label(?=[\s>])/;
@@ -384,7 +406,7 @@ export function checkSource(path, text) {
 			for (const m of line.matchAll(TAB_OR_CARD)) {
 				if (m[0].startsWith('</')) {
 					tabDepth = Math.max(0, tabDepth - 1);
-				} else if (m[0].startsWith('<Card')) {
+				} else if (/^<(?:Section)?Card/.test(m[0])) {
 					if (tabDepth === 0) {
 						cards++;
 						if (cards === 3)
@@ -405,8 +427,8 @@ export function checkSource(path, text) {
 	checkPrimaryBlocks(lines, /<form(?=[\s>])/, /<\/form\s*>/, 'form', add);
 	checkPrimaryBlocks(lines, /<PageHeader(?=[\s>/])/, /<\/PageHeader\s*>/, 'PageHeader', add);
 	checkLonelyForms(lines, add);
-	checkHeaderActions(lines, /<ListHeader(?=[\s>/])/, /<\/ListHeader\s*>/, 'ListHeader', add);
-	checkHeaderActions(lines, /<Card\.Action(?=[\s>/])/, /<\/Card\.Action\s*>/, 'Card.Action', add);
+	checkHeaderActions(lines, /\{#snippet \w*[tT]ools\(\)\}/, /\{\/snippet\}/, 'tools', add);
+	if (isSvelte) checkSharedParts(p, lines, add);
 
 	return out;
 }

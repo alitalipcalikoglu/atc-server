@@ -178,13 +178,15 @@ ownTest('edits the plan with validation, switches and a retention summary', asyn
 	// the picker browses the server and appends the chosen path as a new line
 	await page.getByRole('button', { name: 'Yol seç…' }).first().click();
 	const picker = page.getByRole('dialog', { name: 'Yedeğe eklenecek yol' });
+	await picker.getByRole('button', { name: /^Bu sunucu/ }).click();
 	await picker.getByRole('button', { name: 'etc', exact: true }).click();
 	await picker.getByRole('button', { name: 'hosts', exact: true }).click();
 	await expect(page.getByLabel('Ek yollar')).toHaveValue('/srv/extra\n/etc/hosts');
 	await page.getByRole('button', { name: 'Yol seç…' }).nth(1).click();
 	const excludePicker = page.getByRole('dialog', { name: 'Hariç tutulacak yol' });
+	await excludePicker.getByRole('button', { name: /^Bu sunucu/ }).click();
 	await excludePicker.getByRole('button', { name: 'srv', exact: true }).click();
-	await excludePicker.getByRole('button', { name: 'Bu klasörü seç: /srv' }).click();
+	await excludePicker.getByRole('button', { name: 'Bu klasörü seç' }).click();
 	await expect(page.getByLabel('Hariç tutulanlar')).toHaveValue(/\/srv$/);
 	await page.getByLabel('Ek yollar').fill('/srv/extra');
 	await page.getByRole('button', { name: 'Kapsamı kaydet' }).click();

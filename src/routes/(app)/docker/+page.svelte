@@ -1,9 +1,7 @@
 <script lang="ts">
-	import { goto, replaceState } from '$app/navigation';
+	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
-	import TabList from '#lib/components/app/TabList.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
@@ -18,6 +16,7 @@
 	import SettingsTab from './SettingsTab.svelte';
 	import VolumesTab from './VolumesTab.svelte';
 	import type { PageProps } from './$types';
+	import PageTabs from '#lib/components/app/PageTabs.svelte';
 
 	let { data }: PageProps = $props();
 
@@ -37,10 +36,6 @@
 	const installed = $derived(data.status?.installed === true);
 	const ready = $derived(installed && data.status?.running === true);
 
-	function selectTab(tab: string): void {
-		// eslint-disable-next-line svelte/no-navigation-without-resolve -- same-page query change
-		void goto(`?${new SvelteURLSearchParams({ tab }).toString()}`, { reset: false });
-	}
 	function startJob(id: string, title: string): void {
 		jobTitle = title;
 		jobId = id;
@@ -57,7 +52,6 @@
 		const rest = new SvelteURLSearchParams(page.url.searchParams.toString());
 		rest.delete('job');
 		rest.delete('name');
-		// eslint-disable-next-line svelte/no-navigation-without-resolve -- same-page query change
 		void replaceState(`?${rest.toString()}`, {});
 	});
 </script>
@@ -73,32 +67,23 @@
 {:else if !ready}
 	<InstallCard stopped />
 {:else}
-	<Tabs.Root value={data.tab} onValueChange={selectTab}>
-		<TabList>
-			{#each tabs as t (t)}
-				<Tabs.Trigger value={t} class="tap">{tabLabels[t]()}</Tabs.Trigger>
-			{/each}
-		</TabList>
-		{#each tabs as t (t)}
-			<Tabs.Content value={t} class="flex flex-col gap-section">
-				{#if data.tab === t}
-					{#if t === 'containers'}
-						<ContainersTab containers={data.containers} bind:active />
-					{:else if t === 'images'}
-						<ImagesTab images={data.images} bind:active />
-					{:else if t === 'volumes'}
-						<VolumesTab volumes={data.volumes} bind:active />
-					{:else if t === 'networks'}
-						<NetworksTab networks={data.networks} bind:active />
-					{:else if t === 'stacks'}
-						<StacksTab stacks={data.stacks} bind:active />
-					{:else if data.status}
-						<SettingsTab status={data.status} bind:active />
-					{/if}
-				{/if}
-			</Tabs.Content>
-		{/each}
-	</Tabs.Root>
+	<PageTabs {tabs} labels={tabLabels} value={data.tab}>
+		{#snippet children(t: keyof typeof tabLabels)}
+			{#if t === 'containers'}
+				<ContainersTab containers={data.containers} bind:active />
+			{:else if t === 'images'}
+				<ImagesTab images={data.images} bind:active />
+			{:else if t === 'volumes'}
+				<VolumesTab volumes={data.volumes} bind:active />
+			{:else if t === 'networks'}
+				<NetworksTab networks={data.networks} bind:active />
+			{:else if t === 'stacks'}
+				<StacksTab stacks={data.stacks} bind:active />
+			{:else if data.status}
+				<SettingsTab status={data.status} bind:active />
+			{/if}
+		{/snippet}
+	</PageTabs>
 {/if}
 
 <DockerDialogs

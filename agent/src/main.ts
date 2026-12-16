@@ -7,6 +7,7 @@ import './ops/stats.ts';
 import './ops/services.ts';
 import './ops/terminal.ts';
 import './ops/fs.ts';
+import './ops/transfer.ts';
 import './ops/caddy.ts';
 import './ops/certs.ts';
 import './ops/pm2.ts';

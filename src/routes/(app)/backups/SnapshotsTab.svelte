@@ -1,10 +1,8 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
 	import DatabaseIcon from '@lucide/svelte/icons/database';
 	import HistoryIcon from '@lucide/svelte/icons/history';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import CopyButton from '#lib/components/app/CopyButton.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
@@ -17,10 +15,8 @@
 	} from '#lib/backups.js';
 	import { filterLabels, tagLabel } from '#lib/backup-labels.js';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
-	import type { ResolvablePath } from '#lib/paths.js';
 	import type { BackupData } from '#lib/server/backup-view.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import FilterTabs from '#lib/components/app/FilterTabs.svelte';
 	import type { ActionOutcome } from '#lib/services.js';
 	import { actionUrl } from '#lib/action-url.js';
@@ -29,11 +25,12 @@
 	import { page } from '$app/state';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
-	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import { SNAPSHOT_LIMIT } from '#lib/backups.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import RowMenu from '#lib/components/app/RowMenu.svelte';
 	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { href } from '#lib/href.js';
 
 	type SnapshotView = NonNullable<BackupData['snapshots']>[number];
 
@@ -45,11 +42,7 @@
 
 	const names = $derived(Object.fromEntries(data.databases.map((d) => [d.id, d.name])));
 	const filterHref = (f: string) =>
-		resolve(
-			localizeHref(
-				f === 'all' ? '/backups?tab=snapshots' : `/backups?tab=snapshots&tag=${f}`
-			) as ResolvablePath
-		);
+		href(f === 'all' ? '/backups?tab=snapshots' : `/backups?tab=snapshots&tag=${f}`);
 	const restorePath = (log: string) => log.split('\n')[0] ?? log;
 	// the bare `db` tag only groups the filter; the `db:<name>` tag beside it says which database
 	const visibleTags = (tags: string[]): string[] =>
@@ -77,60 +70,62 @@
 {/snippet}
 
 {#if data.restores.length > 0}
-	<Card.Root data-testid="restore-results">
-		<Card.Header>
-			<Card.Title><h2>{m.backup_restores_title()}</h2></Card.Title>
-			<Card.Description>{m.backup_restores_desc()}</Card.Description>
-		</Card.Header>
-		<Card.Content class="divide-y">
-			{#each data.restores as r (r.id)}
-				<div
-					class="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3"
-					data-testid="restore-result"
-				>
-					<div class="min-w-0 flex-1 basis-56">
-						<div class="text-sm font-medium">
-							{m.backup_restore_row_title({ time: formatDateTime(r.startedAt) })}
-						</div>
-						<p class="text-sm text-muted-foreground">{m.backup_restore_row_desc()}</p>
-						<code class="text-sm break-all" data-testid="restore-path">{restorePath(r.log)}</code>
+	<SectionCard
+		title={m.backup_restores_title()}
+		description={m.backup_restores_desc()}
+		layout="rows"
+		data-testid="restore-results"
+	>
+		{#each data.restores as r (r.id)}
+			<div
+				class="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3"
+				data-testid="restore-result"
+			>
+				<div class="min-w-0 flex-1 basis-56">
+					<div class="text-sm font-medium">
+						{m.backup_restore_row_title({ time: formatDateTime(r.startedAt) })}
 					</div>
-					<div class="flex flex-wrap items-center gap-2">
-						<CopyButton
-							value={restorePath(r.log)}
-							label={m.backup_restore_path_label()}
-							text={m.backup_restore_copy()}
-						/>
-						<Button
-							variant="outline"
-							class="tap"
-							onclick={() => (active = { kind: 'browse', path: restorePath(r.log) })}
-						>
-							{m.backup_restore_open()}
-						</Button>
-						<ConfirmForm
-							action={actionUrl(page.url.search, 'deleteRestore')}
-							fields={{ id: String(r.id) }}
-							label={m.backup_restore_delete()}
-							title={m.backup_restore_delete_title()}
-							description={m.backup_restore_delete_desc({ path: restorePath(r.log) })}
-							confirmLabel={m.backup_restore_delete_confirm()}
-							onresult={(res: ActionOutcome) => {
-								if (res.type === 'success' && res.data?.ok)
-									toast.success(m.backup_restore_deleted());
-								else if (res.type === 'success' && typeof res.data?.error === 'string')
-									toast.error(res.data.error);
-							}}
-						/>
-					</div>
+					<p class="text-sm text-muted-foreground">{m.backup_restore_row_desc()}</p>
+					<code class="text-sm break-all" data-testid="restore-path">{restorePath(r.log)}</code>
 				</div>
-			{/each}
-		</Card.Content>
-	</Card.Root>
+				<div class="flex flex-wrap items-center gap-2">
+					<CopyButton
+						value={restorePath(r.log)}
+						label={m.backup_restore_path_label()}
+						text={m.backup_restore_copy()}
+					/>
+					<Button
+						variant="outline"
+						class="tap"
+						onclick={() => (active = { kind: 'browse', path: restorePath(r.log) })}
+					>
+						{m.backup_restore_open()}
+					</Button>
+					<ConfirmForm
+						action={actionUrl(page.url.search, 'deleteRestore')}
+						fields={{ id: String(r.id) }}
+						label={m.backup_restore_delete()}
+						title={m.backup_restore_delete_title()}
+						description={m.backup_restore_delete_desc({ path: restorePath(r.log) })}
+						confirmLabel={m.backup_restore_delete_confirm()}
+						onresult={(res: ActionOutcome) => {
+							if (res.type === 'success' && res.data?.ok) toast.success(m.backup_restore_deleted());
+							else if (res.type === 'success' && typeof res.data?.error === 'string')
+								toast.error(res.data.error);
+						}}
+					/>
+				</div>
+			</div>
+		{/each}
+	</SectionCard>
 {/if}
 
-<Card.Root>
-	<ListHeader title={m.backup_snapshots_title()} description={m.backup_snapshots_desc()}>
+<SectionCard
+	title={m.backup_snapshots_title()}
+	description={m.backup_snapshots_desc()}
+	layout="stack"
+>
+	{#snippet tools()}
 		<RefreshButton scope="backups" />
 		{#if data.snapshots && data.snapshots.length > 0}
 			<DangerIconButton
@@ -143,101 +138,99 @@
 					})}
 			/>
 		{/if}
-	</ListHeader>
-	<Card.Content class="flex flex-col gap-4">
-		{#if !data.installed || !data.repo}
+	{/snippet}
+
+	{#if !data.installed || !data.repo}
+		<EmptyState
+			icon={ArchiveIcon}
+			title={m.backup_no_repo_title()}
+			description={m.backup_no_repo_desc()}
+		/>
+	{:else}
+		<FilterTabs
+			value={tag as SnapshotFilter}
+			options={SNAPSHOT_FILTERS.map((f) => ({ value: f, label: filterLabels[f]() }))}
+			label={m.backup_filter_label()}
+			href={filterHref}
+		/>
+		{#if !data.snapshots}
+			<p class="text-sm text-destructive" role="alert">{m.backup_snapshots_error()}</p>
+		{:else if data.snapshots.length === 0}
 			<EmptyState
 				icon={ArchiveIcon}
-				title={m.backup_no_repo_title()}
-				description={m.backup_no_repo_desc()}
+				title={m.backup_snapshots_empty_title()}
+				description={m.backup_snapshots_empty_desc()}
 			/>
 		{:else}
-			<FilterTabs
-				value={tag as SnapshotFilter}
-				options={SNAPSHOT_FILTERS.map((f) => ({ value: f, label: filterLabels[f]() }))}
-				label={m.backup_filter_label()}
-				href={filterHref}
-			/>
-			{#if !data.snapshots}
-				<p class="text-sm text-destructive" role="alert">{m.backup_snapshots_error()}</p>
-			{:else if data.snapshots.length === 0}
-				<EmptyState
-					icon={ArchiveIcon}
-					title={m.backup_snapshots_empty_title()}
-					description={m.backup_snapshots_empty_desc()}
-				/>
-			{:else}
-				<RecordTable
-					label={m.backup_snapshots_table()}
-					testid="snapshots-table"
-					items={data.snapshots}
-					rowKey={(s: SnapshotView) => s.id}
-					row={(s: SnapshotView) => ({
-						'data-testid': 'snapshot-row',
-						'data-kind': snapshotKind(s.tags).kind,
-						'data-id': s.shortId
-					})}
-					columns={[
-						{ label: m.backup_col_snapshot(), wrap: true, cell: snapshotCell },
-						{ label: m.backup_col_tags(), wrap: true, cell: tagsCell },
-						{ label: m.backup_col_paths(), hideBelow: 'lg', wrap: true, cell: pathsCell },
-						{
-							label: m.backup_col_size(),
-							hideBelow: 'sm',
-							text: (s: SnapshotView) => (s.bytes === null ? '-' : formatBytes(s.bytes))
-						}
-					]}
-				>
-					{#snippet actions(s: SnapshotView)}
-						{@const kind = snapshotKind(s.tags)}
-						{@const dbName = kind.kind === 'db' ? names[kind.id] : undefined}
-						<RowMenu label={m.backup_snapshot_menu({ id: s.shortId })}>
-							{#if kind.kind === 'files'}
-								<RowMenuItem
-									icon={HistoryIcon}
-									label={m.backup_snapshot_restore()}
-									onselect={() =>
-										(active = { kind: 'restore', snapshot: s.id, shortId: s.shortId })}
-								/>
-							{:else if kind.kind === 'db' && dbName}
-								<RowMenuItem
-									icon={DatabaseIcon}
-									label={m.backup_snapshot_pull()}
-									onselect={() =>
-										(active = {
-											kind: 'pullDump',
-											snapshot: s.id,
-											shortId: s.shortId,
-											databaseId: kind.id,
-											name: dbName
-										})}
-								/>
-							{/if}
-
+			<RecordTable
+				label={m.backup_snapshots_table()}
+				testid="snapshots-table"
+				items={data.snapshots}
+				rowKey={(s: SnapshotView) => s.id}
+				row={(s: SnapshotView) => ({
+					'data-testid': 'snapshot-row',
+					'data-kind': snapshotKind(s.tags).kind,
+					'data-id': s.shortId
+				})}
+				columns={[
+					{ label: m.backup_col_snapshot(), wrap: true, cell: snapshotCell },
+					{ label: m.backup_col_tags(), wrap: true, cell: tagsCell },
+					{ label: m.backup_col_paths(), hideBelow: 'lg', wrap: true, cell: pathsCell },
+					{
+						label: m.backup_col_size(),
+						hideBelow: 'sm',
+						text: (s: SnapshotView) => (s.bytes === null ? '-' : formatBytes(s.bytes))
+					}
+				]}
+			>
+				{#snippet actions(s: SnapshotView)}
+					{@const kind = snapshotKind(s.tags)}
+					{@const dbName = kind.kind === 'db' ? names[kind.id] : undefined}
+					<RowMenu label={m.backup_snapshot_menu({ id: s.shortId })}>
+						{#if kind.kind === 'files'}
 							<RowMenuItem
-								icon={Trash2Icon}
-								label={m.backup_snapshot_delete()}
-								danger
+								icon={HistoryIcon}
+								label={m.backup_snapshot_restore()}
+								onselect={() => (active = { kind: 'restore', snapshot: s.id, shortId: s.shortId })}
+							/>
+						{:else if kind.kind === 'db' && dbName}
+							<RowMenuItem
+								icon={DatabaseIcon}
+								label={m.backup_snapshot_pull()}
 								onselect={() =>
 									(active = {
-										kind: 'deleteSnapshot',
+										kind: 'pullDump',
 										snapshot: s.id,
 										shortId: s.shortId,
-										label: visibleTags(s.tags)
-											.map((t) => tagLabel(t, names))
-											.join(', '),
-										time: formatDateTime(s.time)
+										databaseId: kind.id,
+										name: dbName
 									})}
 							/>
-						</RowMenu>
-					{/snippet}
-				</RecordTable>
-				{#if data.snapshots.length >= SNAPSHOT_LIMIT}
-					<p class="text-sm text-muted-foreground" data-testid="snapshots-capped">
-						{m.backup_snapshots_capped({ count: SNAPSHOT_LIMIT })}
-					</p>
-				{/if}
+						{/if}
+
+						<RowMenuItem
+							icon={Trash2Icon}
+							label={m.backup_snapshot_delete()}
+							danger
+							onselect={() =>
+								(active = {
+									kind: 'deleteSnapshot',
+									snapshot: s.id,
+									shortId: s.shortId,
+									label: visibleTags(s.tags)
+										.map((t) => tagLabel(t, names))
+										.join(', '),
+									time: formatDateTime(s.time)
+								})}
+						/>
+					</RowMenu>
+				{/snippet}
+			</RecordTable>
+			{#if data.snapshots.length >= SNAPSHOT_LIMIT}
+				<p class="text-sm text-muted-foreground" data-testid="snapshots-capped">
+					{m.backup_snapshots_capped({ count: SNAPSHOT_LIMIT })}
+				</p>
 			{/if}
 		{/if}
-	</Card.Content>
-</Card.Root>
+	{/if}
+</SectionCard>

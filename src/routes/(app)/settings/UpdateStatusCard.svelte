@@ -3,7 +3,6 @@
 	import { toast } from 'svelte-sonner';
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import * as Alert from '#lib/components/ui/alert/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
@@ -19,6 +18,7 @@
 	import { formatVersion, keptPrevious } from '#lib/updates.js';
 	import type { UpdatesData } from '#lib/server/update-view.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	let {
 		data,
@@ -96,88 +96,83 @@
 	});
 </script>
 
-<Card.Root>
-	<Card.Header>
-		<Card.Title class="flex flex-wrap items-center gap-2">
-			<h2>{m.selfupdate_status_title()}</h2>
-			{#if upToDate}<StatusBadge tone="ok" text={m.selfupdate_up_to_date()} />{/if}
-		</Card.Title>
-		<Card.Description>{m.selfupdate_status_desc()}</Card.Description>
-	</Card.Header>
-	<Card.Content class="flex min-w-0 flex-col gap-4">
-		{#if last && last.status !== 'running'}
-			<Alert.Root
-				variant={keptPrevious(last.status) ? 'destructive' : 'default'}
-				role="status"
-				data-testid="update-last"
-			>
-				<CircleCheckIcon />
-				<Alert.Title>{lastText}</Alert.Title>
-				<Alert.Description>
-					{#if last.error}<span class="block">{last.error}</span>{/if}
-					<LoadingButton
-						variant="secondary"
-						class="tap mt-2"
-						loading={dismissing}
-						onclick={dismiss}
-					>
-						{m.selfupdate_dismiss()}
-					</LoadingButton>
-				</Alert.Description>
-			</Alert.Root>
-		{/if}
-		<KeyValue {items} />
-		<FormError message={shownError ?? undefined} title={m.selfupdate_check_failed()} />
-		{#if latest}
-			<WarnAlert
-				title={m.selfupdate_available_title({ version: formatVersion(latest.version) })}
-				testid="update-available"
-			>
-				<span class="block">
-					{m.selfupdate_published({
-						name: latest.name,
-						date: formatDateTime(latest.publishedAt)
-					})}
-					{#if latest.prerelease}· {m.selfupdate_prerelease()}{/if}
-				</span>
-				<!-- A scrollable region must be reachable by keyboard. -->
-				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-				<pre
-					class="mt-2 max-h-56 overflow-auto rounded-md border bg-background p-3 font-sans text-sm whitespace-pre-wrap text-foreground"
-					tabindex="0"
-					aria-label={m.selfupdate_notes()}
-					data-testid="update-notes">{latest.notes || m.selfupdate_no_notes()}</pre>
-				{#if latest.htmlUrl}
-					<Button
-						href={latest.htmlUrl}
-						target="_blank"
-						rel="noopener noreferrer"
-						variant="link"
-						class="tap mt-1 px-0"
-					>
-						{m.selfupdate_github_link()}
-					</Button>
-				{/if}
-			</WarnAlert>
-		{/if}
-		<div class="flex flex-wrap gap-2">
-			{#if latest}
-				<Button class="tap" disabled={running} onclick={() => (confirmOpen = true)}>
-					{m.selfupdate_start()}
+<SectionCard
+	title={m.selfupdate_status_title()}
+	description={m.selfupdate_status_desc()}
+	layout="stack"
+>
+	{#snippet badges()}{#if upToDate}<StatusBadge
+				tone="ok"
+				text={m.selfupdate_up_to_date()}
+			/>{/if}{/snippet}
+
+	{#if last && last.status !== 'running'}
+		<Alert.Root
+			variant={keptPrevious(last.status) ? 'destructive' : 'default'}
+			role="status"
+			data-testid="update-last"
+		>
+			<CircleCheckIcon />
+			<Alert.Title>{lastText}</Alert.Title>
+			<Alert.Description>
+				{#if last.error}<span class="block">{last.error}</span>{/if}
+				<LoadingButton variant="secondary" class="tap mt-2" loading={dismissing} onclick={dismiss}>
+					{m.selfupdate_dismiss()}
+				</LoadingButton>
+			</Alert.Description>
+		</Alert.Root>
+	{/if}
+	<KeyValue {items} />
+	<FormError message={shownError ?? undefined} title={m.selfupdate_check_failed()} />
+	{#if latest}
+		<WarnAlert
+			title={m.selfupdate_available_title({ version: formatVersion(latest.version) })}
+			testid="update-available"
+		>
+			<span class="block">
+				{m.selfupdate_published({
+					name: latest.name,
+					date: formatDateTime(latest.publishedAt)
+				})}
+				{#if latest.prerelease}· {m.selfupdate_prerelease()}{/if}
+			</span>
+			<!-- A scrollable region must be reachable by keyboard. -->
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<pre
+				class="mt-2 max-h-56 overflow-auto rounded-md border bg-background p-3 font-sans text-sm whitespace-pre-wrap text-foreground"
+				tabindex="0"
+				aria-label={m.selfupdate_notes()}
+				data-testid="update-notes">{latest.notes || m.selfupdate_no_notes()}</pre>
+			{#if latest.htmlUrl}
+				<Button
+					href={latest.htmlUrl}
+					target="_blank"
+					rel="noopener noreferrer"
+					variant="link"
+					class="tap mt-1 px-0"
+				>
+					{m.selfupdate_github_link()}
 				</Button>
 			{/if}
-			<LoadingButton
-				variant="secondary"
-				class="tap"
-				loading={checking}
-				disabled={running}
-				onclick={check}
-			>
-				{checking ? m.selfupdate_checking() : m.selfupdate_check()}
-			</LoadingButton>
-		</div>
-	</Card.Content>
-</Card.Root>
+		</WarnAlert>
+	{/if}
+	<div class="flex flex-wrap gap-2">
+		{#if latest}
+			<Button class="tap" disabled={running} onclick={() => (confirmOpen = true)}>
+				{m.selfupdate_start()}
+			</Button>
+		{/if}
+		<LoadingButton
+			variant="secondary"
+			class="tap"
+			loading={checking}
+			disabled={running}
+			onclick={check}
+		>
+			{checking ? m.selfupdate_checking() : m.selfupdate_check()}
+		</LoadingButton>
+	</div>
+</SectionCard>
 
 {#if latest}
 	{@const version = formatVersion(latest.version)}

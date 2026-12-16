@@ -3,8 +3,6 @@
 	// "/"; an app's Files tab shows it confined to the app directory (`data.root`) under its own
 	// page (`base`) with prefixed form actions. With `start` it is embedded (a dialog on any page):
 	// it fetches its own listing from /api/files/view, browses in place and posts to the Files page.
-	import { resolve } from '$app/paths';
-	import type { ResolvablePath } from '#lib/paths.js';
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
@@ -25,7 +23,6 @@
 	import UploadIcon from '@lucide/svelte/icons/upload';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
@@ -38,6 +35,7 @@
 	import {
 		PAGE_SIZE,
 		type ActiveDialog,
+		type FileJob,
 		archiveKind,
 		breadcrumbsFrom,
 		downloadHref,
@@ -49,7 +47,6 @@
 	} from '#lib/files.js';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import type { FsEntry } from '#lib/shared/agent/ops.js';
 	import type { FileListData } from '#lib/server/files-view.js';
 	import FileDialogs from './FileDialogs.svelte';
@@ -58,6 +55,8 @@
 	import RowMenu from '#lib/components/app/RowMenu.svelte';
 	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { href } from '#lib/href.js';
 
 	let {
 		data: given,
@@ -134,7 +133,6 @@
 	}
 
 	const q = $derived(data.query);
-	const href = (path: string) => resolve(localizeHref(path) as ResolvablePath);
 	const listPath = (path: string, opts: Partial<Omit<typeof q, 'path'>> = {}) =>
 		filesHref(path, { ...q, ...opts }, base);
 	// an editor opened from an embedded manager returns to this listing, not to the Files page
@@ -144,7 +142,13 @@
 	let active = $state<ActiveDialog>(null);
 	let uploading = $state(false);
 	let jobId = $state<string | null>(null);
-	let jobKind = $state<'extract' | 'compress'>('extract');
+	let jobKind = $state<FileJob>('extract');
+	const jobTitles: Record<FileJob, () => string> = {
+		extract: m.files_job_extract_title,
+		compress: m.files_job_compress_title,
+		copy: m.files_job_copy_title,
+		move: m.files_job_move_title
+	};
 	let selected = $state<string[]>([]);
 	// relative times need the browser clock; the server renders the absolute date
 	let now = $state<number | null>(null);
@@ -194,7 +198,7 @@
 		href: href(sortPath(key))
 	});
 
-	function startJob(kind: 'extract' | 'compress', id: string): void {
+	function startJob(kind: FileJob, id: string): void {
 		jobKind = kind;
 		jobId = id;
 		selected = [];
@@ -235,221 +239,212 @@
 		{:else if data.loadError}
 			<FormError title={m.files_load_failed()} message={data.loadError.message} />
 		{:else}
-			<Card.Root>
-				<Card.Header>
-					<Card.Title><h2>{m.files_list_title()}</h2></Card.Title>
-					<Card.Description>
-						{m.files_list_desc({ count: data.total })}
-					</Card.Description>
-					<Card.Action class="flex items-center gap-2">
-						<RefreshButton {scope} onrefresh={embedded ? reload : undefined} />
-						{#if data.dir}
-							<HeaderIconButton
-								label={m.files_open_terminal()}
-								icon={TerminalIcon}
-								href={href(`/terminal?cwd=${encodeURIComponent(q.path)}`)}
-								reload
-								testid="files-terminal"
-							/>
-						{/if}
-					</Card.Action>
-				</Card.Header>
-				<Card.Content class="flex flex-col gap-4">
-					<div class="flex min-w-0 flex-wrap items-center gap-2">
-						{#if data.dir}
-							<Button class="tap" onclick={() => (uploading = true)}>
-								<UploadIcon />{m.files_upload()}
-							</Button>
-							<Button variant="secondary" class="tap" onclick={() => (active = { kind: 'mkdir' })}>
-								<FolderPlusIcon />{m.files_new_folder()}
-							</Button>
-							<Button variant="secondary" class="tap" onclick={() => (active = { kind: 'touch' })}>
-								<FilePlusIcon />{m.files_new_file()}
-							</Button>
-							<Button variant="secondary" class="tap" onclick={() => (active = { kind: 'search' })}>
-								<SearchIcon />{m.files_search()}
-							</Button>
-							{#if selection.length > 0}
-								<Button
-									variant="secondary"
-									class="tap"
-									data-testid="compress-selected"
-									onclick={() => (active = { kind: 'compress' })}
-								>
-									<ArchiveIcon />{m.files_compress_selected({ count: selection.length })}
-								</Button>
-							{/if}
-						{/if}
-						<div class="flex min-h-9 items-center gap-2 sm:ml-auto">
-							<Switch
-								id="files-hidden"
-								checked={q.hidden}
-								onCheckedChange={(v: boolean) => navigate(listPath(q.path, { hidden: v, page: 1 }))}
-							/>
-							<Label for="files-hidden">{m.files_show_hidden()}</Label>
-						</div>
-					</div>
-					{#if data.entries.length === 0}
-						<EmptyState
-							icon={FolderIcon}
-							title={m.files_empty_title()}
-							description={m.files_empty_desc()}
+			<SectionCard
+				title={m.files_list_title()}
+				description={m.files_list_desc({ count: data.total })}
+				layout="stack"
+			>
+				{#snippet tools()}
+					<RefreshButton {scope} onrefresh={embedded ? reload : undefined} />
+					{#if data.dir}
+						<HeaderIconButton
+							label={m.files_open_terminal()}
+							icon={TerminalIcon}
+							href={href(`/terminal?cwd=${encodeURIComponent(q.path)}`)}
+							reload
+							testid="files-terminal"
 						/>
-					{:else}
-						{#snippet selectAll()}<Checkbox
-								aria-label={m.files_select_all()}
-								checked={allSelected}
-								onCheckedChange={(v: boolean) =>
-									(selected = v ? data.entries.map((e) => e.path) : [])}
-							/>{/snippet}
-						{#snippet select(e: Entry)}<Checkbox
-								aria-label={m.files_select_row({ name: e.name })}
-								checked={selected.includes(e.path)}
-								onCheckedChange={(v: boolean) => toggle(e.path, v)}
-							/>{/snippet}
-						{#snippet entryName(e: Entry)}<a
-								class="tap flex min-w-0 items-center gap-2 hover:underline"
-								href={href(openPath(e))}
-							>
-								{#if e.type === 'dir'}
-									<FolderIcon class="size-4 shrink-0 text-primary" aria-label={typeLabel(e)} />
-								{:else if e.type === 'symlink'}
-									<LinkIcon
-										class="size-4 shrink-0 text-muted-foreground"
-										aria-label={typeLabel(e)}
-									/>
-								{:else}
-									<FileIcon
-										class="size-4 shrink-0 text-muted-foreground"
-										aria-label={typeLabel(e)}
-									/>
-								{/if}
-								<span class="min-w-0 break-all">{e.name}</span>
-							</a>
-							<div class="text-xs text-muted-foreground sm:hidden">
-								{mtimeText(e.mtime)}
-							</div>{/snippet}
-						<RecordTable
-							label={m.files_table_label()}
-							testid="files-table"
-							items={data.entries}
-							rowKey={(e: Entry) => e.path}
-							row={(e: Entry) => ({
-								'data-testid': 'file-row',
-								'data-name': e.name,
-								'data-type': e.type
-							})}
-							columns={[
-								{ label: m.files_select_all(), head: selectAll, cell: select },
-								{ label: m.files_col_name(), main: true, sort: sorting('name'), cell: entryName },
-								{
-									label: m.files_col_size(),
-									sort: sorting('size'),
-									text: (e: Entry) => (e.type === 'dir' ? '' : formatBytes(e.size))
-								},
-								{
-									label: m.files_col_modified(),
-									hideBelow: 'sm',
-									sort: sorting('mtime'),
-									title: (e: Entry) => formatDateTime(e.mtime),
-									text: (e: Entry) => mtimeText(e.mtime)
-								},
-								{
-									label: m.files_col_owner(),
-									hideBelow: 'lg',
-									text: (e: Entry) => `${e.user}:${e.group}`
-								},
-								{
-									label: m.files_col_mode(),
-									hideBelow: 'lg',
-									mono: true,
-									text: (e: Entry) => formatMode(e.mode)
-								}
-							]}
-						>
-							{#snippet actions(e: Entry)}
-								{#if e.type === 'file'}
-									<Button
-										href={downloadHref(e.path)}
-										variant="ghost"
-										size="icon"
-										class="tap"
-										aria-label={m.files_download_named({ name: e.name })}
-									>
-										<DownloadIcon />
-									</Button>
-								{/if}
-								<RowMenu label={m.files_row_menu({ name: e.name })}>
-									<RowMenuItem
-										icon={PencilIcon}
-										label={m.files_rename()}
-										onselect={() => (active = { kind: 'rename', entry: e })}
-									/>
-									<RowMenuItem
-										icon={CopyIcon}
-										label={m.files_copy()}
-										onselect={() => (active = { kind: 'copy', entry: e })}
-									/>
-									<RowMenuItem
-										icon={FolderInputIcon}
-										label={m.files_move()}
-										onselect={() => (active = { kind: 'move', entry: e })}
-									/>
-									<RowMenuItem
-										icon={ShieldIcon}
-										label={m.files_perms()}
-										onselect={() => (active = { kind: 'perms', entry: e })}
-									/>
-									{#if e.type === 'file' && archiveKind(e.name)}
-										<RowMenuItem
-											icon={ArchiveRestoreIcon}
-											label={m.files_extract()}
-											onselect={() => (active = { kind: 'extract', entry: e })}
-										/>
-									{/if}
+					{/if}
+				{/snippet}
 
-									<RowMenuItem
-										icon={Trash2Icon}
-										label={m.files_delete()}
-										danger
-										onselect={() => (active = { kind: 'delete', entry: e })}
-									/>
-								</RowMenu>
-							{/snippet}
-						</RecordTable>
-						{#if pages > 1}
-							<nav
-								class="flex flex-wrap items-center justify-between gap-2"
-								aria-label={m.files_pages()}
+				<div class="flex min-w-0 flex-wrap items-center gap-2">
+					{#if data.dir}
+						<Button class="tap" onclick={() => (uploading = true)}>
+							<UploadIcon />{m.files_upload()}
+						</Button>
+						<Button variant="secondary" class="tap" onclick={() => (active = { kind: 'mkdir' })}>
+							<FolderPlusIcon />{m.files_new_folder()}
+						</Button>
+						<Button variant="secondary" class="tap" onclick={() => (active = { kind: 'touch' })}>
+							<FilePlusIcon />{m.files_new_file()}
+						</Button>
+						<Button variant="secondary" class="tap" onclick={() => (active = { kind: 'search' })}>
+							<SearchIcon />{m.files_search()}
+						</Button>
+						{#if selection.length > 0}
+							<Button
+								variant="secondary"
+								class="tap"
+								data-testid="compress-selected"
+								onclick={() => (active = { kind: 'compress' })}
 							>
-								<span class="text-sm text-muted-foreground">
-									{m.files_page_of({ page: q.page, pages })}
-								</span>
-								<div class="flex gap-2">
-									{#if q.page > 1}
-										<Button
-											href={href(listPath(q.path, { page: q.page - 1 }))}
-											variant="secondary"
-											class="tap"
-										>
-											{m.files_page_prev()}
-										</Button>
-									{/if}
-									{#if q.page < pages}
-										<Button
-											href={href(listPath(q.path, { page: q.page + 1 }))}
-											variant="secondary"
-											class="tap"
-										>
-											{m.files_page_next()}
-										</Button>
-									{/if}
-								</div>
-							</nav>
+								<ArchiveIcon />{m.files_compress_selected({ count: selection.length })}
+							</Button>
 						{/if}
 					{/if}
-				</Card.Content>
-			</Card.Root>
+					<div class="flex min-h-9 items-center gap-2 sm:ml-auto">
+						<Switch
+							id="files-hidden"
+							checked={q.hidden}
+							onCheckedChange={(v: boolean) => navigate(listPath(q.path, { hidden: v, page: 1 }))}
+						/>
+						<Label for="files-hidden">{m.files_show_hidden()}</Label>
+					</div>
+				</div>
+				{#if data.entries.length === 0}
+					<EmptyState
+						icon={FolderIcon}
+						title={m.files_empty_title()}
+						description={m.files_empty_desc()}
+					/>
+				{:else}
+					{#snippet selectAll()}<Checkbox
+							aria-label={m.files_select_all()}
+							checked={allSelected}
+							onCheckedChange={(v: boolean) =>
+								(selected = v ? data.entries.map((e) => e.path) : [])}
+						/>{/snippet}
+					{#snippet select(e: Entry)}<Checkbox
+							aria-label={m.files_select_row({ name: e.name })}
+							checked={selected.includes(e.path)}
+							onCheckedChange={(v: boolean) => toggle(e.path, v)}
+						/>{/snippet}
+					{#snippet entryName(e: Entry)}<a
+							class="tap flex min-w-0 items-center gap-2 hover:underline"
+							href={href(openPath(e))}
+						>
+							{#if e.type === 'dir'}
+								<FolderIcon class="size-4 shrink-0 text-primary" aria-label={typeLabel(e)} />
+							{:else if e.type === 'symlink'}
+								<LinkIcon class="size-4 shrink-0 text-muted-foreground" aria-label={typeLabel(e)} />
+							{:else}
+								<FileIcon class="size-4 shrink-0 text-muted-foreground" aria-label={typeLabel(e)} />
+							{/if}
+							<span class="min-w-0 break-all">{e.name}</span>
+						</a>
+						<div class="text-xs text-muted-foreground sm:hidden">
+							{mtimeText(e.mtime)}
+						</div>{/snippet}
+					<RecordTable
+						label={m.files_table_label()}
+						testid="files-table"
+						items={data.entries}
+						rowKey={(e: Entry) => e.path}
+						row={(e: Entry) => ({
+							'data-testid': 'file-row',
+							'data-name': e.name,
+							'data-type': e.type
+						})}
+						columns={[
+							{ label: m.files_select_all(), head: selectAll, cell: select },
+							{ label: m.files_col_name(), main: true, sort: sorting('name'), cell: entryName },
+							{
+								label: m.files_col_size(),
+								sort: sorting('size'),
+								text: (e: Entry) => (e.type === 'dir' ? '' : formatBytes(e.size))
+							},
+							{
+								label: m.files_col_modified(),
+								hideBelow: 'sm',
+								sort: sorting('mtime'),
+								title: (e: Entry) => formatDateTime(e.mtime),
+								text: (e: Entry) => mtimeText(e.mtime)
+							},
+							{
+								label: m.files_col_owner(),
+								hideBelow: 'lg',
+								text: (e: Entry) => `${e.user}:${e.group}`
+							},
+							{
+								label: m.files_col_mode(),
+								hideBelow: 'lg',
+								mono: true,
+								text: (e: Entry) => formatMode(e.mode)
+							}
+						]}
+					>
+						{#snippet actions(e: Entry)}
+							{#if e.type === 'file'}
+								<Button
+									href={downloadHref(e.path)}
+									variant="ghost"
+									size="icon"
+									class="tap"
+									aria-label={m.files_download_named({ name: e.name })}
+								>
+									<DownloadIcon />
+								</Button>
+							{/if}
+							<RowMenu label={m.files_row_menu({ name: e.name })}>
+								<RowMenuItem
+									icon={PencilIcon}
+									label={m.files_rename()}
+									onselect={() => (active = { kind: 'rename', entry: e })}
+								/>
+								<RowMenuItem
+									icon={CopyIcon}
+									label={m.files_copy()}
+									onselect={() => (active = { kind: 'copy', entry: e })}
+								/>
+								<RowMenuItem
+									icon={FolderInputIcon}
+									label={m.files_move()}
+									onselect={() => (active = { kind: 'move', entry: e })}
+								/>
+								<RowMenuItem
+									icon={ShieldIcon}
+									label={m.files_perms()}
+									onselect={() => (active = { kind: 'perms', entry: e })}
+								/>
+								{#if e.type === 'file' && archiveKind(e.name)}
+									<RowMenuItem
+										icon={ArchiveRestoreIcon}
+										label={m.files_extract()}
+										onselect={() => (active = { kind: 'extract', entry: e })}
+									/>
+								{/if}
+
+								<RowMenuItem
+									icon={Trash2Icon}
+									label={m.files_delete()}
+									danger
+									onselect={() => (active = { kind: 'delete', entry: e })}
+								/>
+							</RowMenu>
+						{/snippet}
+					</RecordTable>
+					{#if pages > 1}
+						<nav
+							class="flex flex-wrap items-center justify-between gap-2"
+							aria-label={m.files_pages()}
+						>
+							<span class="text-sm text-muted-foreground">
+								{m.files_page_of({ page: q.page, pages })}
+							</span>
+							<div class="flex gap-2">
+								{#if q.page > 1}
+									<Button
+										href={href(listPath(q.path, { page: q.page - 1 }))}
+										variant="secondary"
+										class="tap"
+									>
+										{m.files_page_prev()}
+									</Button>
+								{/if}
+								{#if q.page < pages}
+									<Button
+										href={href(listPath(q.path, { page: q.page + 1 }))}
+										variant="secondary"
+										class="tap"
+									>
+										{m.files_page_next()}
+									</Button>
+								{/if}
+							</div>
+						</nav>
+					{/if}
+				{/if}
+			</SectionCard>
 		{/if}
 	{/if}
 </div>
@@ -464,8 +459,5 @@
 		{actionPrefix}
 		actionBase={embedded ? base : undefined}
 	/>
-	<JobDialog
-		bind:jobId
-		title={jobKind === 'extract' ? m.files_job_extract_title() : m.files_job_compress_title()}
-	/>
+	<JobDialog bind:jobId title={jobTitles[jobKind]()} />
 {/if}

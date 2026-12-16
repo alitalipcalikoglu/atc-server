@@ -3,9 +3,6 @@
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import * as Alert from '#lib/components/ui/alert/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
-	import TabList from '#lib/components/app/TabList.svelte';
 	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
@@ -34,6 +31,8 @@
 	} from '#lib/shared/stats.js';
 	import type { PageProps } from './$types';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import PageTabs from '#lib/components/app/PageTabs.svelte';
 
 	type Disk = NonNullable<PageProps['data']['disks']>[number];
 
@@ -60,7 +59,6 @@
 	function navigate(key: 'tab' | 'range', value: string): void {
 		const params = new SvelteURLSearchParams(page.url.search);
 		params.set(key, value);
-		// eslint-disable-next-line svelte/no-navigation-without-resolve -- same-page query change
 		void goto(`?${params.toString()}`, { reset: false });
 	}
 
@@ -164,74 +162,73 @@
 	{/snippet}
 </PageHeader>
 
-<Tabs.Root value={data.tab} onValueChange={(v: string) => navigate('tab', v)}>
-	<TabList>
-		{#each ['overview', 'disks', 'settings'] as const as t (t)}
-			<Tabs.Trigger value={t} class="tap">{tabLabels[t]()}</Tabs.Trigger>
-		{/each}
-	</TabList>
+<PageTabs
+	tabs={['overview', 'disks', 'settings'] as const}
+	labels={tabLabels}
+	value={data.tab}
+	onselect={(v: string) => navigate('tab', v)}
+>
+	{#snippet children(t: keyof typeof tabLabels)}
+		{#if t === 'overview'}
+			{#if !data.agentUp}
+				<AgentDownAlert path={data.socketPath} />
+			{:else}
+				<CardGrid cols={3}>
+					<StatTile
+						label={m.server_stat_cpu()}
+						value={stats ? formatPercent(stats.cpu.usagePct) : dash}
+						hint={stats ? m.server_stat_cpu_hint({ cores: stats.cpu.cores.length }) : undefined}
+					/>
+					<StatTile
+						label={m.server_stat_memory()}
+						value={stats
+							? m.server_stat_memory_value({
+									used: formatBytes(stats.memory.usedBytes),
+									total: formatBytes(stats.memory.totalBytes)
+								})
+							: dash}
+						hint={stats
+							? m.server_stat_memory_hint({ percent: formatPercent(memPercent) })
+							: undefined}
+					/>
+					<StatTile
+						label={m.server_stat_swap()}
+						value={stats ? formatBytes(stats.memory.swapUsedBytes) : dash}
+						hint={stats
+							? m.server_stat_swap_hint({ total: formatBytes(stats.memory.swapTotalBytes) })
+							: undefined}
+					/>
+					<StatTile
+						label={m.server_stat_load()}
+						value={stats ? stats.loadavg.map((l) => l.toFixed(2)).join(' ') : dash}
+						hint={m.server_stat_load_hint()}
+					/>
+					<StatTile
+						label={m.stat_uptime()}
+						value={stats ? formatDuration(stats.uptimeSec) : dash}
+					/>
+					<StatTile
+						label={m.server_stat_processes()}
+						value={stats ? String(stats.processes) : dash}
+					/>
+				</CardGrid>
 
-	<Tabs.Content value="overview" class="flex flex-col gap-section">
-		{#if !data.agentUp}
-			<AgentDownAlert path={data.socketPath} />
-		{:else}
-			<CardGrid cols={3}>
-				<StatTile
-					label={m.server_stat_cpu()}
-					value={stats ? formatPercent(stats.cpu.usagePct) : dash}
-					hint={stats ? m.server_stat_cpu_hint({ cores: stats.cpu.cores.length }) : undefined}
-				/>
-				<StatTile
-					label={m.server_stat_memory()}
-					value={stats
-						? m.server_stat_memory_value({
-								used: formatBytes(stats.memory.usedBytes),
-								total: formatBytes(stats.memory.totalBytes)
-							})
-						: dash}
-					hint={stats
-						? m.server_stat_memory_hint({ percent: formatPercent(memPercent) })
-						: undefined}
-				/>
-				<StatTile
-					label={m.server_stat_swap()}
-					value={stats ? formatBytes(stats.memory.swapUsedBytes) : dash}
-					hint={stats
-						? m.server_stat_swap_hint({ total: formatBytes(stats.memory.swapTotalBytes) })
-						: undefined}
-				/>
-				<StatTile
-					label={m.server_stat_load()}
-					value={stats ? stats.loadavg.map((l) => l.toFixed(2)).join(' ') : dash}
-					hint={m.server_stat_load_hint()}
-				/>
-				<StatTile label={m.stat_uptime()} value={stats ? formatDuration(stats.uptimeSec) : dash} />
-				<StatTile
-					label={m.server_stat_processes()}
-					value={stats ? String(stats.processes) : dash}
-				/>
-			</CardGrid>
+				<div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
+					<SegmentedControl
+						value={range}
+						options={rangeOptions}
+						label={m.server_range_label()}
+						onchange={(v: RangeValue) => navigate('range', v)}
+					/>
+					{#if historyFailed}
+						<Alert.Root variant="destructive" role="alert" class="w-auto">
+							<Alert.Title>{m.server_history_failed()}</Alert.Title>
+						</Alert.Root>
+					{/if}
+				</div>
 
-			<div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
-				<SegmentedControl
-					value={range}
-					options={rangeOptions}
-					label={m.server_range_label()}
-					onchange={(v: RangeValue) => navigate('range', v)}
-				/>
-				{#if historyFailed}
-					<Alert.Root variant="destructive" role="alert" class="w-auto">
-						<Alert.Title>{m.server_history_failed()}</Alert.Title>
-					</Alert.Root>
-				{/if}
-			</div>
-
-			<CardGrid>
-				<Card.Root class="min-w-0">
-					<Card.Header>
-						<Card.Title><h2>{m.chart_cpu()}</h2></Card.Title>
-					</Card.Header>
-					<Card.Content>
+				<CardGrid>
+					<SectionCard title={m.chart_cpu()} class="min-w-0">
 						<MetricChart
 							title={m.chart_cpu()}
 							data={chartRows}
@@ -240,13 +237,8 @@
 							max={100}
 							series={[{ key: 'cpu', label: m.chart_series_cpu(), color: 'var(--chart-1)' }]}
 						/>
-					</Card.Content>
-				</Card.Root>
-				<Card.Root class="min-w-0">
-					<Card.Header>
-						<Card.Title><h2>{m.chart_memory()}</h2></Card.Title>
-					</Card.Header>
-					<Card.Content>
+					</SectionCard>
+					<SectionCard title={m.chart_memory()} class="min-w-0">
 						<MetricChart
 							title={m.chart_memory()}
 							data={chartRows}
@@ -257,13 +249,8 @@
 								{ key: 'swap', label: m.chart_series_swap(), color: 'var(--chart-3)' }
 							]}
 						/>
-					</Card.Content>
-				</Card.Root>
-				<Card.Root class="min-w-0">
-					<Card.Header>
-						<Card.Title><h2>{m.chart_network()}</h2></Card.Title>
-					</Card.Header>
-					<Card.Content>
+					</SectionCard>
+					<SectionCard title={m.chart_network()} class="min-w-0">
 						<MetricChart
 							title={m.chart_network()}
 							data={chartRows}
@@ -274,13 +261,8 @@
 								{ key: 'tx', label: m.chart_series_tx(), color: 'var(--chart-4)' }
 							]}
 						/>
-					</Card.Content>
-				</Card.Root>
-				<Card.Root class="min-w-0">
-					<Card.Header>
-						<Card.Title><h2>{m.chart_disk_io()}</h2></Card.Title>
-					</Card.Header>
-					<Card.Content>
+					</SectionCard>
+					<SectionCard title={m.chart_disk_io()} class="min-w-0">
 						<MetricChart
 							title={m.chart_disk_io()}
 							data={chartRows}
@@ -291,35 +273,24 @@
 								{ key: 'write', label: m.chart_series_write(), color: 'var(--chart-5)' }
 							]}
 						/>
-					</Card.Content>
-				</Card.Root>
-			</CardGrid>
+					</SectionCard>
+				</CardGrid>
 
-			{#if data.info}
-				<Card.Root>
-					<Card.Header>
-						<Card.Title><h2>{m.server_system_title()}</h2></Card.Title>
-						<Card.Description>{m.server_system_description()}</Card.Description>
-					</Card.Header>
-					<Card.Content>
+				{#if data.info}
+					<SectionCard title={m.server_system_title()} description={m.server_system_description()}>
 						<KeyValue items={infoItems} />
-					</Card.Content>
-				</Card.Root>
+					</SectionCard>
+				{/if}
 			{/if}
-		{/if}
-	</Tabs.Content>
+		{:else if t === 'disks'}
+			{#if !data.agentUp}
+				<AgentDownAlert path={data.socketPath} />
+			{/if}
+			<SectionCard title={m.disk_title()} description={m.disk_description()}>
+				{#snippet tools()}
+					<RefreshButton scope="server" />
+				{/snippet}
 
-	<Tabs.Content value="disks" class="flex flex-col gap-section">
-		{#if !data.agentUp}
-			<AgentDownAlert path={data.socketPath} />
-		{/if}
-		<Card.Root>
-			<Card.Header>
-				<Card.Title><h2>{m.disk_title()}</h2></Card.Title>
-				<Card.Description>{m.disk_description()}</Card.Description>
-				<Card.Action><RefreshButton scope="server" /></Card.Action>
-			</Card.Header>
-			<Card.Content>
 				{#if data.disks && data.disks.length > 0}
 					<RecordTable
 						label={m.disk_title()}
@@ -347,21 +318,16 @@
 				{:else}
 					<EmptyState title={m.disk_empty_title()} description={m.disk_empty_description()} />
 				{/if}
-			</Card.Content>
-		</Card.Root>
-		{#if data.agentUp && data.tab === 'disks'}
-			<RemoteDisksCard disks={data.remoteDisks} />
-		{/if}
-	</Tabs.Content>
-
-	<Tabs.Content value="settings" class="flex flex-col gap-section">
-		<!-- the tab switches before its data arrives: nothing is shown until the load lands -->
-		{#if data.tab === 'settings'}
+			</SectionCard>
+			{#if data.agentUp && data.tab === 'disks'}
+				<RemoteDisksCard disks={data.remoteDisks} />
+			{/if}
+		{:else if t === 'settings'}
 			{#if !data.agentUp || !data.settings}
 				<AgentDownAlert path={data.socketPath} />
 			{:else}
 				<SettingsTab settings={data.settings} />
 			{/if}
 		{/if}
-	</Tabs.Content>
-</Tabs.Root>
+	{/snippet}
+</PageTabs>

@@ -5,7 +5,7 @@ import { getUserById, verifySecondFactor } from '#lib/server/auth/users.js';
 import { audit } from '#lib/server/audit.js';
 import { parseForm } from '#lib/server/forms.js';
 import { secondFactorBySession } from '#lib/server/security/ratelimit.js';
-import { safeNext } from '#lib/server/security/routes.js';
+import { nextPage } from '#lib/server/auth/next-page.js';
 import { verifyPayload } from '#lib/server/security/signed-cookie.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -50,6 +50,6 @@ export const actions: Actions = {
 		secondFactorBySession.reset(key);
 		audit(row.username, 'auth.totp.ok', undefined, { method }, ip);
 		completeLogin(row, { cookies, request, ip });
-		redirect(303, safeNext(state.next));
+		redirect(303, await nextPage(state.next));
 	}
 };

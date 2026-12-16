@@ -26,7 +26,6 @@
 	aria-sort={!active ? 'none' : order === 'asc' ? 'ascending' : 'descending'}
 	class={className}
 >
-	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- callers pass a resolved or same-page query href -->
 	<a class="tap inline-flex items-center gap-1 whitespace-nowrap hover:underline" {href}>
 		{label}
 		{#if active}

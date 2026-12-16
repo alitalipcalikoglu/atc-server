@@ -3,7 +3,6 @@
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
 	import { Switch } from '#lib/components/ui/switch/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import NumberField from '#lib/components/app/NumberField.svelte';
@@ -19,6 +18,7 @@
 	import { postAction } from '#lib/post-action.js';
 	import type { NotifyRules } from '#lib/server/notify/events.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	let { rules }: { rules: NotifyRules } = $props();
 
@@ -91,75 +91,66 @@
 	}
 </script>
 
-<Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.notif_thresholds_title()}</h2></Card.Title>
-		<Card.Description>{m.notif_thresholds_desc({ points: HYSTERESIS_POINTS })}</Card.Description>
-	</Card.Header>
-	<Card.Content>
-		<form
-			method="POST"
-			action={act('rulesSave')}
-			class="flex flex-col gap-4"
-			data-testid="rules-form"
-			novalidate
-			use:enhance={() => {
-				busy = true;
-				error = null;
-				fieldErrors = {};
-				return async ({ result, update }) => {
-					busy = false;
-					const res = result.type === 'success' ? result.data : undefined;
-					if (res?.ok) {
-						await update({ reset: false });
-						toast.success(m.notif_rules_saved());
-					} else {
-						error = typeof res?.error === 'string' ? res.error : m.notif_error_invalid();
-						fieldErrors = (res?.fieldErrors as Record<string, string> | undefined) ?? {};
-					}
-				};
-			}}
-		>
-			<FormError message={error ?? undefined} />
-			<div class="grid gap-4 md:grid-cols-2">
-				{#each RULE_NUMBERS as k (k)}
-					<NumberField
-						id="rule-{k}"
-						name={k}
-						label={labels[k].label()}
-						suffix={labels[k].suffix()}
-						help={labels[k].help?.()}
-						error={fieldErrors[k]}
-						min={RULE_LIMITS[k].min}
-						max={RULE_LIMITS[k].max}
-						bind:value={values[k]}
-						required
-					/>
-				{/each}
-			</div>
-			<div class="flex justify-end">
-				<LoadingButton type="submit" loading={busy} class="tap">{m.action_save()}</LoadingButton>
-			</div>
-		</form>
-	</Card.Content>
-</Card.Root>
+<SectionCard
+	title={m.notif_thresholds_title()}
+	description={m.notif_thresholds_desc({ points: HYSTERESIS_POINTS })}
+>
+	<form
+		method="POST"
+		action={act('rulesSave')}
+		class="flex flex-col gap-4"
+		data-testid="rules-form"
+		novalidate
+		use:enhance={() => {
+			busy = true;
+			error = null;
+			fieldErrors = {};
+			return async ({ result, update }) => {
+				busy = false;
+				const res = result.type === 'success' ? result.data : undefined;
+				if (res?.ok) {
+					await update({ reset: false });
+					toast.success(m.notif_rules_saved());
+				} else {
+					error = typeof res?.error === 'string' ? res.error : m.notif_error_invalid();
+					fieldErrors = (res?.fieldErrors as Record<string, string> | undefined) ?? {};
+				}
+			};
+		}}
+	>
+		<FormError message={error ?? undefined} />
+		<div class="grid gap-4 md:grid-cols-2">
+			{#each RULE_NUMBERS as k (k)}
+				<NumberField
+					id="rule-{k}"
+					name={k}
+					label={labels[k].label()}
+					suffix={labels[k].suffix()}
+					help={labels[k].help?.()}
+					error={fieldErrors[k]}
+					min={RULE_LIMITS[k].min}
+					max={RULE_LIMITS[k].max}
+					bind:value={values[k]}
+					required
+				/>
+			{/each}
+		</div>
+		<div class="flex justify-end">
+			<LoadingButton type="submit" loading={busy} class="tap">{m.action_save()}</LoadingButton>
+		</div>
+	</form>
+</SectionCard>
 
-<Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.notif_flags_title()}</h2></Card.Title>
-		<Card.Description>{m.notif_flags_desc()}</Card.Description>
-	</Card.Header>
-	<Card.Content class="divide-y">
-		{#each flags as f (f.flag)}
-			<SettingRow label={f.label()} description={f.desc()}>
-				{#snippet control()}
-					<Switch
-						bind:checked={() => rules[f.flag], (v) => void setFlag(f.flag, v)}
-						disabled={flagBusy === f.flag}
-						aria-label={f.label()}
-					/>
-				{/snippet}
-			</SettingRow>
-		{/each}
-	</Card.Content>
-</Card.Root>
+<SectionCard title={m.notif_flags_title()} description={m.notif_flags_desc()} layout="rows">
+	{#each flags as f (f.flag)}
+		<SettingRow label={f.label()} description={f.desc()}>
+			{#snippet control()}
+				<Switch
+					bind:checked={() => rules[f.flag], (v) => void setFlag(f.flag, v)}
+					disabled={flagBusy === f.flag}
+					aria-label={f.label()}
+				/>
+			{/snippet}
+		</SettingRow>
+	{/each}
+</SectionCard>

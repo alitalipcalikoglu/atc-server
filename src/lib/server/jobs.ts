@@ -136,6 +136,18 @@ export function observeJob(id: string, fn: (e: JobEvent) => void): (() => void) 
 	return () => set.delete(fn);
 }
 
+/** Resolves when the job ends or after `ms`: a quick job is answered at once, a long one is watched. */
+export function settled(id: string, ms: number): Promise<void> {
+	return new Promise((done) => {
+		const timer = setTimeout(done, ms);
+		observeJob(id, (e) => {
+			if (e.type !== 'end') return;
+			clearTimeout(timer);
+			done();
+		});
+	});
+}
+
 /** Test hook. */
 export function resetJobs(): void {
 	jobs.clear();

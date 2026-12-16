@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
 	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -19,13 +18,10 @@
 		triggerLabels
 	} from '#lib/backup-labels.js';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
-	import type { ResolvablePath } from '#lib/paths.js';
 	import type { BackupData } from '#lib/server/backup-view.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import PlayIcon from '@lucide/svelte/icons/play';
-	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import type { ActionOutcome } from '#lib/services.js';
 	import { actionUrl } from '#lib/action-url.js';
@@ -34,6 +30,8 @@
 	import { toast } from 'svelte-sonner';
 	import { page } from '$app/state';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { href } from '#lib/href.js';
 
 	let { data, active = $bindable(null) }: { data: BackupData; active: ActiveBackup } = $props();
 	const ready = $derived(data.installed && data.repo !== null);
@@ -41,7 +39,7 @@
 	const names = $derived(Object.fromEntries(data.databases.map((d) => [d.id, d.name])));
 	// the newest file run stands for "the last backup"; check/forget/restore rows are history
 	const last = $derived(data.lastFiles);
-	const toRepository = $derived(resolve(localizeHref('/backups?tab=repository') as ResolvablePath));
+	const toRepository = $derived(href('/backups?tab=repository'));
 
 	type Run = BackupData['runs'][number];
 </script>
@@ -75,17 +73,15 @@
 {/snippet}
 
 {#if !data.installed}
-	<Card.Root data-testid="restic-missing">
-		<Card.Header>
-			<Card.Title><h2>{m.backup_install_title()}</h2></Card.Title>
-			<Card.Description>{m.backup_install_desc()}</Card.Description>
-		</Card.Header>
-		<Card.Content>
-			<Button class="tap" onclick={() => (active = { kind: 'install' })}>
-				{m.backup_install()}
-			</Button>
-		</Card.Content>
-	</Card.Root>
+	<SectionCard
+		title={m.backup_install_title()}
+		description={m.backup_install_desc()}
+		data-testid="restic-missing"
+	>
+		<Button class="tap" onclick={() => (active = { kind: 'install' })}>
+			{m.backup_install()}
+		</Button>
+	</SectionCard>
 {:else if !data.repo}
 	<Card.Root data-testid="no-repo">
 		<Card.Content>
@@ -135,8 +131,8 @@
 		/>
 	</CardGrid>
 
-	<Card.Root>
-		<ListHeader title={m.backup_runs_title()} description={m.backup_runs_desc()}>
+	<SectionCard title={m.backup_runs_title()} description={m.backup_runs_desc()}>
+		{#snippet tools()}
 			<RefreshButton scope="backups" />
 			{#if ready}
 				<HeaderIconButton
@@ -166,57 +162,56 @@
 					}}
 				/>
 			{/if}
-		</ListHeader>
-		<Card.Content>
-			{#if data.runs.length === 0}
-				<EmptyState
-					icon={ArchiveIcon}
-					title={m.backup_runs_empty_title()}
-					description={m.backup_runs_empty_desc()}
-				/>
-			{:else}
-				<RecordTable
-					label={m.backup_runs_table()}
-					testid="runs-table"
-					items={data.runs}
-					rowKey={(r: Run) => r.id}
-					row={(r: Run) => ({
-						'data-testid': 'run-row',
-						'data-kind': r.kind,
-						'data-status': r.status
-					})}
-					columns={[
-						{ label: m.backup_col_run(), main: true, wrap: true, cell: runCell },
-						{ label: m.backup_col_status(), cell: statusCell },
-						{ label: m.backup_col_trigger(), hideBelow: 'md', cell: triggerCell },
-						{
-							label: m.backup_col_duration(),
-							hideBelow: 'md',
-							text: (r: Run) => durationLabel(r.seconds)
-						},
-						{
-							label: m.backup_col_size(),
-							hideBelow: 'lg',
-							text: (r: Run) => (r.bytes > 0 ? formatBytes(r.bytes) : '-')
-						},
-						{ label: m.backup_col_snapshot(), hideBelow: 'lg', cell: snapshotCell }
-					]}
-				>
-					{#snippet actions(r: Run)}
-						<Button
-							variant="outline"
-							class="tap"
-							aria-label={m.backup_run_details_label({
-								kind: runKindLabel(r.kind, names),
-								time: formatDateTime(r.startedAt)
-							})}
-							onclick={() => (active = { kind: 'run-log', runId: r.id })}
-						>
-							{m.backup_run_details()}
-						</Button>
-					{/snippet}
-				</RecordTable>
-			{/if}
-		</Card.Content>
-	</Card.Root>
+		{/snippet}
+
+		{#if data.runs.length === 0}
+			<EmptyState
+				icon={ArchiveIcon}
+				title={m.backup_runs_empty_title()}
+				description={m.backup_runs_empty_desc()}
+			/>
+		{:else}
+			<RecordTable
+				label={m.backup_runs_table()}
+				testid="runs-table"
+				items={data.runs}
+				rowKey={(r: Run) => r.id}
+				row={(r: Run) => ({
+					'data-testid': 'run-row',
+					'data-kind': r.kind,
+					'data-status': r.status
+				})}
+				columns={[
+					{ label: m.backup_col_run(), main: true, wrap: true, cell: runCell },
+					{ label: m.backup_col_status(), cell: statusCell },
+					{ label: m.backup_col_trigger(), hideBelow: 'md', cell: triggerCell },
+					{
+						label: m.backup_col_duration(),
+						hideBelow: 'md',
+						text: (r: Run) => durationLabel(r.seconds)
+					},
+					{
+						label: m.backup_col_size(),
+						hideBelow: 'lg',
+						text: (r: Run) => (r.bytes > 0 ? formatBytes(r.bytes) : '-')
+					},
+					{ label: m.backup_col_snapshot(), hideBelow: 'lg', cell: snapshotCell }
+				]}
+			>
+				{#snippet actions(r: Run)}
+					<Button
+						variant="outline"
+						class="tap"
+						aria-label={m.backup_run_details_label({
+							kind: runKindLabel(r.kind, names),
+							time: formatDateTime(r.startedAt)
+						})}
+						onclick={() => (active = { kind: 'run-log', runId: r.id })}
+					>
+						{m.backup_run_details()}
+					</Button>
+				{/snippet}
+			</RecordTable>
+		{/if}
+	</SectionCard>
 {/if}

@@ -14,6 +14,18 @@ test.describe('signed out', () => {
 		expect(o.scroll).toBeLessThanOrEqual(o.client);
 	});
 
+	// regression: a half-typed address was kept as the target, so signing in ended on a 404
+	test('an address that is no page is not returned to after signing in', async ({ page }) => {
+		const target = page.locator('input[name="next"]');
+		await page.goto('/l');
+		await expect(page).toHaveURL(/\/login\?next=%2Fl$/);
+		await expect(target).toHaveValue('/');
+		await page.goto('/login?next=%2Fapi%2Fhealth');
+		await expect(target).toHaveValue('/');
+		await page.goto('/apps/some-app?tab=files');
+		await expect(target).toHaveValue('/apps/some-app?tab=files');
+	});
+
 	test('the login page is reachable in English and keeps the locale in redirects', async ({
 		page
 	}) => {

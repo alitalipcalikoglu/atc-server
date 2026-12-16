@@ -1,8 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
-	import { SvelteURLSearchParams } from 'svelte/reactivity';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
-	import TabList from '#lib/components/app/TabList.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
@@ -15,6 +11,7 @@
 	import RepositoryTab from './RepositoryTab.svelte';
 	import SnapshotsTab from './SnapshotsTab.svelte';
 	import type { PageProps } from './$types';
+	import PageTabs from '#lib/components/app/PageTabs.svelte';
 
 	let { data }: PageProps = $props();
 
@@ -22,10 +19,6 @@
 	let jobId = $state<string | null>(null);
 	let jobTitle = $state<string>(m.backup_job_run());
 
-	function selectTab(tab: string): void {
-		// eslint-disable-next-line svelte/no-navigation-without-resolve -- same-page query change
-		void goto(`?${new SvelteURLSearchParams({ tab }).toString()}`, { reset: false });
-	}
 	function startJob(id: string, title: string): void {
 		jobTitle = title;
 		jobId = id;
@@ -38,28 +31,19 @@
 	{#snippet meta()}{m.backup_desc()}{/snippet}
 </PageHeader>
 
-<Tabs.Root value={data.tab} onValueChange={selectTab}>
-	<TabList>
-		{#each BACKUP_TABS as t (t)}
-			<Tabs.Trigger value={t} class="tap h-9 flex-none">{tabLabels[t]()}</Tabs.Trigger>
-		{/each}
-	</TabList>
-	{#each BACKUP_TABS as t (t)}
-		<Tabs.Content value={t} class="flex flex-col gap-section">
-			{#if data.tab === t}
-				{#if t === 'overview'}
-					<OverviewTab {data} bind:active />
-				{:else if t === 'snapshots'}
-					<SnapshotsTab {data} tag={data.tag} bind:active />
-				{:else if t === 'plan'}
-					<PlanTab {data} />
-				{:else}
-					<RepositoryTab {data} bind:active />
-				{/if}
-			{/if}
-		</Tabs.Content>
-	{/each}
-</Tabs.Root>
+<PageTabs tabs={BACKUP_TABS} labels={tabLabels} value={data.tab}>
+	{#snippet children(t: keyof typeof tabLabels)}
+		{#if t === 'overview'}
+			<OverviewTab {data} bind:active />
+		{:else if t === 'snapshots'}
+			<SnapshotsTab {data} tag={data.tag} bind:active />
+		{:else if t === 'plan'}
+			<PlanTab {data} />
+		{:else}
+			<RepositoryTab {data} bind:active />
+		{/if}
+	{/snippet}
+</PageTabs>
 
 <BackupDialogs bind:active {data} onjob={startJob} />
 <JobDialog bind:jobId title={jobTitle} />

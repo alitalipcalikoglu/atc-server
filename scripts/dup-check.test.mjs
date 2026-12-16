@@ -306,31 +306,51 @@ describe('checkSource() unit cases', () => {
 		const rules = (src) => checkSource('src/a.svelte', src).map((f) => f.rule);
 		assert.deepEqual(
 			rules(
-				'<ListHeader title={m.t()}>\n<SearchField id="q" label={m.q()} />\n<RefreshButton scope="apps" />\n<AddButton label={m.a()} />\n<HeaderIconButton label={m.b()} icon={X} />\n</ListHeader>'
+				'{#snippet tools()}\n<SearchField id="q" label={m.q()} />\n<RefreshButton scope="apps" />\n<AddButton label={m.a()} />\n<HeaderIconButton label={m.b()} icon={X} />\n{/snippet}'
 			),
 			[]
 		);
 		assert.deepEqual(
 			rules(
-				'<ListHeader title={m.t()}>\n<AddButton label={m.a()} />\n<RefreshButton scope="apps" />\n</ListHeader>'
-			),
-			['header-actions']
-		);
-		assert.deepEqual(rules('<Card.Action>\n<Button class="tap">{m.x()}</Button>\n</Card.Action>'), [
-			'header-actions'
-		]);
-		assert.deepEqual(
-			rules(
-				'<Card.Action>\n<ConfirmForm action="?/x" label={m.y()} title={m.t()} description={m.d()} confirmLabel={m.c()} />\n</Card.Action>'
+				'{#snippet tools()}\n<AddButton label={m.a()} />\n<RefreshButton scope="apps" />\n{/snippet}'
 			),
 			['header-actions']
 		);
 		assert.deepEqual(
+			rules('{#snippet tools()}\n<Button class="tap">{m.x()}</Button>\n{/snippet}'),
+			['header-actions']
+		);
+		assert.deepEqual(
 			rules(
-				'<Card.Action>\n<ConfirmForm action="?/x" iconComponent={EraserIcon} label={m.y()} title={m.t()} description={m.d()} confirmLabel={m.c()} />\n</Card.Action>'
+				'{#snippet tools()}\n<ConfirmForm action="?/x" label={m.y()} title={m.t()} description={m.d()} confirmLabel={m.c()} />\n{/snippet}'
+			),
+			['header-actions']
+		);
+		assert.deepEqual(
+			rules(
+				'{#snippet tools()}\n<ConfirmForm action="?/x" iconComponent={EraserIcon} label={m.y()} title={m.t()} description={m.d()} confirmLabel={m.c()} />\n{/snippet}'
 			),
 			[]
 		);
+	});
+
+	test('cards, tabs and links have one shared implementation', () => {
+		const at = (src, file = 'src/routes/x/+page.svelte') =>
+			checkSource(file, src).map((f) => f.rule);
+		assert.deepEqual(at('<Card.Header>'), ['raw-card']);
+		assert.deepEqual(at('<Card.Header>', 'src/lib/components/app/SectionCard.svelte'), []);
+		assert.deepEqual(at('<Tabs.Root value={x}>'), ['raw-tabs']);
+		assert.deepEqual(at('<a href="/apps">{m.x()}</a>'), ['app-link']);
+		assert.deepEqual(at("<a href={href('/apps')}>{m.x()}</a>"), []);
+		assert.deepEqual(at('<a\n\thref="/apps"\n>{m.x()}</a>'), ['app-link']);
+		assert.deepEqual(at("<a href={resolve('/apps')}>{m.x()}</a>"), ['app-link']);
+		// files and API addresses have no language
+		assert.deepEqual(at('<link rel="manifest" href="/manifest.webmanifest" />'), []);
+		assert.deepEqual(at("<a href={resolve('/api/x')}>{m.x()}</a>"), []);
+		// a tag whose attributes start on the next line counts as well
+		const cards = '<SectionCard title={m.a()} />\n'.repeat(3);
+		assert.deepEqual(at(`<PageTabs\n\tvalue={x}\n>\n${cards}</PageTabs>`), []);
+		assert.deepEqual(at('<Tabs.Root\n\tvalue={x}>'), ['raw-tabs']);
 	});
 
 	test('hidden input is allowed, visible input is not', () => {

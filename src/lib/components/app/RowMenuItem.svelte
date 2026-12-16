@@ -29,7 +29,6 @@
 {#if href}
 	<DropdownMenu.Item class="tap whitespace-nowrap" {disabled}>
 		{#snippet child({ props })}
-			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- callers pass a resolved href -->
 			<a {...props} {href} {download} data-sveltekit-reload={download ? true : undefined}>
 				{#if Icon}<Icon />{/if}{label}
 			</a>

@@ -13,6 +13,8 @@ export type JobSummary = {
 
 const FIXED: Record<string, () => string> = {
 	'apt.upgrade': m.jobkind_apt_upgrade,
+	'files.copy': m.jobkind_files_copy,
+	'files.move': m.jobkind_files_move,
 	'files.extract': m.jobkind_files_extract,
 	'files.compress': m.jobkind_files_compress,
 	'docker.install': m.jobkind_docker_install,

@@ -195,6 +195,17 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 			});
 		case 'caddy.status':
 			return ok({ running: true, version: 'v2.fake', configLoaded: true });
+		case 'system.disks':
+			return ok({
+				disks: ['/', '/mnt/usb'].map((mount, i) => ({
+					mount,
+					device: `/dev/sd${'ab'[i]}1`,
+					fstype: 'ext4',
+					totalBytes: 1e11,
+					usedBytes: 4e10,
+					availableBytes: 6e10
+				}))
+			});
 		case 'remotedisk.apply': {
 			const disk = p.disk as { name: string; host?: string; readOnly: boolean };
 			send({ id: frame.id, event: 'log', data: { line: 'connecting' } });

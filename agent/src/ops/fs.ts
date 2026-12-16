@@ -5,8 +5,6 @@ import { createReadStream, createWriteStream, type WriteStream } from 'node:fs';
 import {
 	chmod,
 	chown,
-	copyFile,
-	cp,
 	lstat,
 	mkdir,
 	open,
@@ -62,7 +60,7 @@ export async function resolveGroup(name: string): Promise<number> {
 	throw new AgentError('not_found', `group ${name} not found`);
 }
 
-const fsError = (e: unknown, path: string): AgentError => {
+export const fsError = (e: unknown, path: string): AgentError => {
 	const code = (e as NodeJS.ErrnoException).code;
 	if (code === 'ENOENT') return new AgentError('not_found', `${path}: not found`);
 	if (code === 'EEXIST') return new AgentError('conflict', `${path}: already exists`);
@@ -201,17 +199,6 @@ defineOp('fs.rename', async ({ from, to, overwrite }) => {
 	await rename(from, to).catch((e) => {
 		throw fsError(e, from);
 	});
-	return { ok: true as const };
-});
-
-defineOp('fs.copy', async ({ from, to }) => {
-	if (await lstat(to).catch(() => null)) throw new AgentError('conflict', `${to}: already exists`);
-	const st = await lstat(from).catch((e) => {
-		throw fsError(e, from);
-	});
-	if (st.isDirectory())
-		await cp(from, to, { recursive: true, errorOnExist: true, verbatimSymlinks: true });
-	else await copyFile(from, to);
 	return { ok: true as const };
 });
 

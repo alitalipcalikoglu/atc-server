@@ -7,11 +7,9 @@
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
-	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import RowMenu from '#lib/components/app/RowMenu.svelte';
@@ -26,6 +24,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { postAction } from '#lib/post-action.js';
 	import { certTone } from '#lib/sites.js';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	let { certs }: { certs: readonly CertRow[] | null } = $props();
 
@@ -90,8 +89,8 @@
 	{c.used ? usedBy(c) : m.docker_value_none()}
 {/snippet}
 
-<Card.Root>
-	<ListHeader title={m.certs_title()} description={m.certs_desc()}>
+<SectionCard title={m.certs_title()} description={m.certs_desc()} layout="stack">
+	{#snippet tools()}
 		{#if rows.length > 0}
 			<SearchField id="cert-filter" label={m.certs_filter()} bind:value={query} />
 		{/if}
@@ -109,63 +108,62 @@
 				onconfirm={() => remove('')}
 			/>
 		{/if}
-	</ListHeader>
-	<Card.Content class="flex flex-col gap-4">
-		{#if certs === null}
-			<EmptyState title={m.certs_error_title()} description={m.certs_error_desc()} />
-		{:else if rows.length === 0}
-			<EmptyState
-				icon={ShieldCheckIcon}
-				title={m.certs_empty_title()}
-				description={m.certs_empty_desc()}
-			/>
-		{:else if visible.length === 0}
-			<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
-		{:else}
-			<RecordTable
-				label={m.certs_title()}
-				items={visible}
-				rowKey={(c: CertRow) => c.id ?? `waiting ${c.domain}`}
-				row={(c: CertRow) => ({ 'data-testid': 'cert-row', 'data-domain': c.domain })}
-				columns={[
-					{ label: m.certs_col_domain(), main: true, wrap: true, cell: certCell },
-					{ label: m.certs_col_used(), hideBelow: 'md', cell: usedCell }
-				]}
-			>
-				{#snippet actions(c: CertRow)}
-					<RowMenu label={m.sites_row_menu({ name: c.domain })}>
-						{#if c.used && c.id === null}
-							<RowMenuItem
-								icon={RotateCwIcon}
-								label={m.certs_retry()}
-								onselect={() => void renew(c)}
-							/>
-						{:else if c.used}
-							<RowMenuItem
-								icon={RotateCwIcon}
-								label={m.certs_renew()}
-								onselect={() => {
-									target = c;
-									renewOpen = true;
-								}}
-							/>
-						{:else}
-							<RowMenuItem
-								icon={Trash2Icon}
-								label={m.certs_remove()}
-								danger
-								onselect={() => {
-									target = c;
-									removeOpen = true;
-								}}
-							/>
-						{/if}
-					</RowMenu>
-				{/snippet}
-			</RecordTable>
-		{/if}
-	</Card.Content>
-</Card.Root>
+	{/snippet}
+
+	{#if certs === null}
+		<EmptyState title={m.certs_error_title()} description={m.certs_error_desc()} />
+	{:else if rows.length === 0}
+		<EmptyState
+			icon={ShieldCheckIcon}
+			title={m.certs_empty_title()}
+			description={m.certs_empty_desc()}
+		/>
+	{:else if visible.length === 0}
+		<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
+	{:else}
+		<RecordTable
+			label={m.certs_title()}
+			items={visible}
+			rowKey={(c: CertRow) => c.id ?? `waiting ${c.domain}`}
+			row={(c: CertRow) => ({ 'data-testid': 'cert-row', 'data-domain': c.domain })}
+			columns={[
+				{ label: m.certs_col_domain(), main: true, wrap: true, cell: certCell },
+				{ label: m.certs_col_used(), hideBelow: 'md', cell: usedCell }
+			]}
+		>
+			{#snippet actions(c: CertRow)}
+				<RowMenu label={m.sites_row_menu({ name: c.domain })}>
+					{#if c.used && c.id === null}
+						<RowMenuItem
+							icon={RotateCwIcon}
+							label={m.certs_retry()}
+							onselect={() => void renew(c)}
+						/>
+					{:else if c.used}
+						<RowMenuItem
+							icon={RotateCwIcon}
+							label={m.certs_renew()}
+							onselect={() => {
+								target = c;
+								renewOpen = true;
+							}}
+						/>
+					{:else}
+						<RowMenuItem
+							icon={Trash2Icon}
+							label={m.certs_remove()}
+							danger
+							onselect={() => {
+								target = c;
+								removeOpen = true;
+							}}
+						/>
+					{/if}
+				</RowMenu>
+			{/snippet}
+		</RecordTable>
+	{/if}
+</SectionCard>
 
 <ConfirmButton
 	trigger={false}

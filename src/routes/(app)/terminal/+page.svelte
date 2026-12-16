@@ -7,7 +7,6 @@
 	import XIcon from '@lucide/svelte/icons/x';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
@@ -27,6 +26,7 @@
 	} from '#lib/terminal-client.svelte.js';
 	import type { PageProps } from './$types';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	let { data }: PageProps = $props();
 
@@ -188,75 +188,71 @@
 />
 
 {#if data.sessions.length}
-	<Card.Root>
-		<Card.Header>
-			<Card.Title><h2>{m.terminal_resume_title()}</h2></Card.Title>
-			<Card.Description>{m.terminal_resume_desc()}</Card.Description>
-			{#if waiting > 0}
-				<Card.Action>
-					<ConfirmButton
-						iconComponent={XIcon}
-						label={m.terminal_close_all()}
-						title={m.terminal_close_all_title()}
-						description={m.terminal_close_all_desc({ count: waiting })}
-						confirmLabel={m.terminal_close_confirm()}
-						onconfirm={closeOthers}
-					/>
-				</Card.Action>
-			{/if}
-		</Card.Header>
-		<Card.Content>
-			<RecordTable
-				label={m.terminal_resume_title()}
-				items={data.sessions}
-				rowKey={(s: Session) => s.id}
-				row={(s: Session) => ({
-					'data-session-id': s.id,
-					'data-current': sessionState(s).tone === 'ok'
-				})}
-				columns={[
-					{ label: m.terminal_resume_started(), text: (s: Session) => formatDateTime(s.startedAt) },
-					{ label: m.terminal_resume_status(), cell: resumeStatusCell },
-					{
-						label: m.terminal_resume_user(),
-						hideBelow: 'sm',
-						mono: true,
-						text: (s: Session) => s.user
-					},
-					{
-						label: m.terminal_resume_id(),
-						hideBelow: 'sm',
-						mono: true,
-						text: (s: Session) => s.id
-					},
-					{
-						label: m.terminal_resume_cwd(),
-						hideBelow: 'sm',
-						mono: true,
-						text: (s: Session) => s.cwd
-					}
-				]}
-			>
-				{#snippet actions(s: Session)}
-					{@const state = sessionState(s)}
-					{#if state.tone !== 'ok'}
-						<Button variant="secondary" class="tap" onclick={() => start(s.id)}>
-							{m.terminal_resume_action()}
-						</Button>
-					{/if}
-					<ConfirmButton
-						label={m.terminal_resume_close()}
-						title={m.terminal_resume_close_title({ id: s.id })}
-						description={m.terminal_close_desc()}
-						confirmLabel={m.terminal_close_confirm()}
-						onconfirm={() => closeListed(s.id)}
-					>
-						{#snippet icon()}<XIcon />{/snippet}
-					</ConfirmButton>
-				{/snippet}
-			</RecordTable>
-		</Card.Content>
-	</Card.Root>
+	{#snippet sessionTools()}
+		<ConfirmButton
+			iconComponent={XIcon}
+			label={m.terminal_close_all()}
+			title={m.terminal_close_all_title()}
+			description={m.terminal_close_all_desc({ count: waiting })}
+			confirmLabel={m.terminal_close_confirm()}
+			onconfirm={closeOthers}
+		/>
+	{/snippet}
+	<SectionCard
+		title={m.terminal_resume_title()}
+		description={m.terminal_resume_desc()}
+		tools={waiting > 0 ? sessionTools : undefined}
+	>
+		<RecordTable
+			label={m.terminal_resume_title()}
+			items={data.sessions}
+			rowKey={(s: Session) => s.id}
+			row={(s: Session) => ({
+				'data-session-id': s.id,
+				'data-current': sessionState(s).tone === 'ok'
+			})}
+			columns={[
+				{ label: m.terminal_resume_started(), text: (s: Session) => formatDateTime(s.startedAt) },
+				{ label: m.terminal_resume_status(), cell: resumeStatusCell },
+				{
+					label: m.terminal_resume_user(),
+					hideBelow: 'sm',
+					mono: true,
+					text: (s: Session) => s.user
+				},
+				{
+					label: m.terminal_resume_id(),
+					hideBelow: 'sm',
+					mono: true,
+					text: (s: Session) => s.id
+				},
+				{
+					label: m.terminal_resume_cwd(),
+					hideBelow: 'sm',
+					mono: true,
+					text: (s: Session) => s.cwd
+				}
+			]}
+		>
+			{#snippet actions(s: Session)}
+				{@const state = sessionState(s)}
+				{#if state.tone !== 'ok'}
+					<Button variant="secondary" class="tap" onclick={() => start(s.id)}>
+						{m.terminal_resume_action()}
+					</Button>
+				{/if}
+				<ConfirmButton
+					label={m.terminal_resume_close()}
+					title={m.terminal_resume_close_title({ id: s.id })}
+					description={m.terminal_close_desc()}
+					confirmLabel={m.terminal_close_confirm()}
+					onconfirm={() => closeListed(s.id)}
+				>
+					{#snippet icon()}<XIcon />{/snippet}
+				</ConfirmButton>
+			{/snippet}
+		</RecordTable>
+	</SectionCard>
 {:else if client.status === 'idle'}
 	<EmptyState
 		icon={TerminalIcon}

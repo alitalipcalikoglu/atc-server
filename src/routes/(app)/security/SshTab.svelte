@@ -1,5 +1,4 @@
 <script lang="ts">
-	import * as Card from '#lib/components/ui/card/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import NumberField from '#lib/components/app/NumberField.svelte';
@@ -9,6 +8,7 @@
 	import { rootLoginOptions } from '#lib/security-labels.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { syncForm } from '#lib/form-sync.svelte.js';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	let { ssh, active = $bindable(null) }: { ssh: SshView; active: ActiveSecurity } = $props();
 
@@ -48,49 +48,43 @@
 	}
 </script>
 
-<Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.security_ssh_title()}</h2></Card.Title>
-		<Card.Description>{m.security_ssh_desc()}</Card.Description>
-	</Card.Header>
-	<Card.Content>
-		<div class="divide-y">
-			<SettingRow
-				label={m.security_ssh_password()}
-				description={ssh.sudoUsersWithKeys.length > 0
-					? m.security_ssh_password_help({ users: ssh.sudoUsersWithKeys.join(', ') })
-					: m.security_ssh_password_nokeys()}
-			>
-				{#snippet control()}
-					<Switch
-						bind:checked={() => ssh.passwordAuthentication, togglePassword}
-						aria-label={m.security_ssh_password()}
-					/>
-				{/snippet}
-			</SettingRow>
+<SectionCard title={m.security_ssh_title()} description={m.security_ssh_desc()}>
+	<div class="divide-y">
+		<SettingRow
+			label={m.security_ssh_password()}
+			description={ssh.sudoUsersWithKeys.length > 0
+				? m.security_ssh_password_help({ users: ssh.sudoUsersWithKeys.join(', ') })
+				: m.security_ssh_password_nokeys()}
+		>
+			{#snippet control()}
+				<Switch
+					bind:checked={() => ssh.passwordAuthentication, togglePassword}
+					aria-label={m.security_ssh_password()}
+				/>
+			{/snippet}
+		</SettingRow>
+	</div>
+	<form class="mt-4 flex flex-col gap-4" onsubmit={review} data-testid="ssh-form">
+		<NumberField
+			id="ssh-port"
+			name="port"
+			label={m.security_ssh_port()}
+			help={m.security_ssh_port_help()}
+			min={1}
+			max={65535}
+			bind:value={port}
+			required
+		/>
+		<SelectField
+			id="ssh-root"
+			name="permitRootLogin"
+			label={m.security_ssh_root()}
+			help={m.security_ssh_root_help()}
+			options={rootLoginOptions()}
+			bind:value={root}
+		/>
+		<div>
+			<Button type="submit" class="tap" disabled={!changed}>{m.security_ssh_save()}</Button>
 		</div>
-		<form class="mt-4 flex flex-col gap-4" onsubmit={review} data-testid="ssh-form">
-			<NumberField
-				id="ssh-port"
-				name="port"
-				label={m.security_ssh_port()}
-				help={m.security_ssh_port_help()}
-				min={1}
-				max={65535}
-				bind:value={port}
-				required
-			/>
-			<SelectField
-				id="ssh-root"
-				name="permitRootLogin"
-				label={m.security_ssh_root()}
-				help={m.security_ssh_root_help()}
-				options={rootLoginOptions()}
-				bind:value={root}
-			/>
-			<div>
-				<Button type="submit" class="tap" disabled={!changed}>{m.security_ssh_save()}</Button>
-			</div>
-		</form>
-	</Card.Content>
-</Card.Root>
+	</form>
+</SectionCard>

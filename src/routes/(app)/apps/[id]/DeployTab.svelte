@@ -8,7 +8,6 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import GitSourceCard from '#lib/components/app/GitSourceCard.svelte';
@@ -23,6 +22,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { shortCommit } from '#lib/sites.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	type Step = { name: string; command: string; timeoutMs: number };
 
@@ -70,232 +70,211 @@
 
 <GitSourceCard {source} description={m.apps_source_desc()} idPrefix="app" />
 
-<Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.apps_deploy_title()}</h2></Card.Title>
-		<Card.Description>{m.apps_deploy_desc()}</Card.Description>
-	</Card.Header>
-	<Card.Content class="flex flex-col gap-4">
-		<div class="flex flex-wrap items-center gap-2">
-			<Button type="button" class="tap" disabled={!git} onclick={() => (confirming = true)}>
-				{m.apps_deploy_git()}
-			</Button>
-			<Button type="button" variant="secondary" class="tap" onclick={onarchive}>
-				{m.apps_deploy_archive()}
-			</Button>
-			<form
-				method="POST"
-				action={act('check')}
-				use:enhance={() => {
-					checking = true;
-					checkError = null;
-					checked = null;
-					return ({ result }) => {
-						checking = false;
-						const data = result.type === 'success' ? result.data : undefined;
-						if (data?.ok)
-							checked = {
-								head: typeof data.head === 'string' ? data.head : null,
-								deployed: typeof data.deployed === 'string' ? data.deployed : null
-							};
-						else checkError = typeof data?.error === 'string' ? data.error : m.apps_error_invalid();
-					};
-				}}
-			>
-				<LoadingButton
-					type="submit"
-					variant="secondary"
-					class="tap"
-					disabled={!git}
-					loading={checking}
-				>
-					{m.apps_check()}
-				</LoadingButton>
-			</form>
-		</div>
-		{#if !git}
-			<p class="text-sm text-muted-foreground">{m.apps_deploy_no_source()}</p>
-		{/if}
-		<FormError message={checkError ?? undefined} />
-		{#if checked && verdict}
-			<div
-				class="flex flex-wrap items-center gap-2"
-				data-testid="check-result"
-				data-state={verdict}
-			>
-				{#if verdict === 'current'}
-					<StatusBadge tone="ok" text={m.apps_check_current()} />
-				{:else if verdict === 'behind'}
-					<StatusBadge
-						tone="warn"
-						text={m.apps_check_behind({ commit: shortCommit(checked.head) })}
-					/>
-				{:else if verdict === 'never'}
-					<StatusBadge
-						tone="info"
-						text={m.apps_check_never({ commit: shortCommit(checked.head) })}
-					/>
-				{:else}
-					<StatusBadge tone="muted" text={m.apps_check_unknown()} />
-				{/if}
-				{#if lastCommit}
-					<span class="text-sm text-muted-foreground">
-						{m.apps_check_deployed({ commit: shortCommit(lastCommit) })}
-					</span>
-				{/if}
-			</div>
-		{/if}
-	</Card.Content>
-</Card.Root>
-
-<Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.apps_recipe_title()}</h2></Card.Title>
-		<Card.Description>{m.apps_recipe_desc()}</Card.Description>
-	</Card.Header>
-	<Card.Content class="flex flex-col gap-4">
-		<FormError message={recipeError ?? undefined} />
-		{#if steps.length === 0}
-			<p class="text-sm text-muted-foreground">{m.apps_recipe_empty()}</p>
-		{/if}
-		<ol class="flex min-w-0 flex-col gap-4" aria-label={m.apps_recipe_title()}>
-			{#each steps as step, i (step.id)}
-				<li
-					class="grid min-w-0 gap-3 rounded-md border p-3 sm:grid-cols-[1fr_2fr_auto]"
-					data-testid="recipe-step"
-				>
-					<TextField
-						id="recipe-name-{step.id}"
-						name="step-name-{step.id}"
-						label={m.apps_recipe_name()}
-						bind:value={step.name}
-					/>
-					<TextField
-						id="recipe-command-{step.id}"
-						name="step-command-{step.id}"
-						label={m.apps_recipe_command()}
-						bind:value={step.command}
-					/>
-					<div class="flex items-end gap-1">
-						<Button
-							type="button"
-							variant="outline"
-							size="icon"
-							class="tap"
-							disabled={i === 0}
-							aria-label={m.apps_recipe_up({ name: step.name })}
-							onclick={() => (steps = moveStep(steps, i, -1))}
-						>
-							<ArrowUpIcon />
-						</Button>
-						<Button
-							type="button"
-							variant="outline"
-							size="icon"
-							class="tap"
-							disabled={i === steps.length - 1}
-							aria-label={m.apps_recipe_down({ name: step.name })}
-							onclick={() => (steps = moveStep(steps, i, 1))}
-						>
-							<ArrowDownIcon />
-						</Button>
-						<Button
-							type="button"
-							variant="outline"
-							size="icon"
-							class="tap"
-							aria-label={m.apps_recipe_remove({ name: step.name })}
-							onclick={() => (steps = steps.filter((s) => s.id !== step.id))}
-						>
-							<XIcon />
-						</Button>
-					</div>
-				</li>
-			{/each}
-		</ol>
-		<div class="flex flex-wrap items-center gap-2">
-			<Button
-				type="button"
+<SectionCard title={m.apps_deploy_title()} description={m.apps_deploy_desc()} layout="stack">
+	<div class="flex flex-wrap items-center gap-2">
+		<Button type="button" class="tap" disabled={!git} onclick={() => (confirming = true)}>
+			{m.apps_deploy_git()}
+		</Button>
+		<Button type="button" variant="secondary" class="tap" onclick={onarchive}>
+			{m.apps_deploy_archive()}
+		</Button>
+		<form
+			method="POST"
+			action={act('check')}
+			use:enhance={() => {
+				checking = true;
+				checkError = null;
+				checked = null;
+				return ({ result }) => {
+					checking = false;
+					const data = result.type === 'success' ? result.data : undefined;
+					if (data?.ok)
+						checked = {
+							head: typeof data.head === 'string' ? data.head : null,
+							deployed: typeof data.deployed === 'string' ? data.deployed : null
+						};
+					else checkError = typeof data?.error === 'string' ? data.error : m.apps_error_invalid();
+				};
+			}}
+		>
+			<LoadingButton
+				type="submit"
 				variant="secondary"
 				class="tap"
-				onclick={() =>
-					(steps = [...steps, { id: counter++, name: '', command: '', timeoutMs: 600_000 }])}
+				disabled={!git}
+				loading={checking}
 			>
-				<PlusIcon />{m.apps_recipe_add()}
-			</Button>
-			<form
-				method="POST"
-				action={act('recipe')}
-				use:enhance={() => {
-					saving = true;
-					recipeError = null;
-					return async ({ result, update }) => {
-						saving = false;
-						const data = result.type === 'success' ? result.data : undefined;
-						if (data?.ok) {
-							await update({ reset: false });
-							toast.success(m.apps_recipe_saved());
-						} else
-							recipeError = typeof data?.error === 'string' ? data.error : m.apps_error_invalid();
-					};
-				}}
-			>
-				<input type="hidden" name="recipe" value={recipeJson} />
-				<LoadingButton type="submit" variant="secondary" class="tap" loading={saving}>
-					{m.apps_recipe_save()}
-				</LoadingButton>
-			</form>
+				{m.apps_check()}
+			</LoadingButton>
+		</form>
+	</div>
+	{#if !git}
+		<p class="text-sm text-muted-foreground">{m.apps_deploy_no_source()}</p>
+	{/if}
+	<FormError message={checkError ?? undefined} />
+	{#if checked && verdict}
+		<div class="flex flex-wrap items-center gap-2" data-testid="check-result" data-state={verdict}>
+			{#if verdict === 'current'}
+				<StatusBadge tone="ok" text={m.apps_check_current()} />
+			{:else if verdict === 'behind'}
+				<StatusBadge
+					tone="warn"
+					text={m.apps_check_behind({ commit: shortCommit(checked.head) })}
+				/>
+			{:else if verdict === 'never'}
+				<StatusBadge tone="info" text={m.apps_check_never({ commit: shortCommit(checked.head) })} />
+			{:else}
+				<StatusBadge tone="muted" text={m.apps_check_unknown()} />
+			{/if}
+			{#if lastCommit}
+				<span class="text-sm text-muted-foreground">
+					{m.apps_check_deployed({ commit: shortCommit(lastCommit) })}
+				</span>
+			{/if}
 		</div>
-	</Card.Content>
-</Card.Root>
+	{/if}
+</SectionCard>
 
-<Card.Root data-testid="app-scripts">
-	<Card.Header>
-		<Card.Title><h2>{m.apps_scripts_title()}</h2></Card.Title>
-		<Card.Description>{m.apps_scripts_desc()}</Card.Description>
-	</Card.Header>
-	<Card.Content>
-		{#if scripts.length === 0}
-			<p class="text-sm text-muted-foreground">{m.apps_scripts_empty()}</p>
-		{:else}
-			<RecordTable
-				label={m.apps_scripts_title()}
-				items={scripts}
-				rowKey={(s: PackageScript) => s.name}
-				row={(s: PackageScript) => ({ 'data-script': s.name })}
-				columns={[
-					{
-						label: m.apps_scripts_col_name(),
-						main: true,
-						mono: true,
-						text: (s: PackageScript) => s.name
-					},
-					{
-						label: m.apps_scripts_col_command(),
-						hideBelow: 'sm',
-						mono: true,
-						muted: true,
-						truncate: true,
-						title: (s: PackageScript) => s.command,
-						text: (s: PackageScript) => s.command
-					}
-				]}
+<SectionCard title={m.apps_recipe_title()} description={m.apps_recipe_desc()} layout="stack">
+	<FormError message={recipeError ?? undefined} />
+	{#if steps.length === 0}
+		<p class="text-sm text-muted-foreground">{m.apps_recipe_empty()}</p>
+	{/if}
+	<ol class="flex min-w-0 flex-col gap-4" aria-label={m.apps_recipe_title()}>
+		{#each steps as step, i (step.id)}
+			<li
+				class="grid min-w-0 gap-3 rounded-md border p-3 sm:grid-cols-[1fr_2fr_auto]"
+				data-testid="recipe-step"
 			>
-				{#snippet actions(s: PackageScript)}
+				<TextField
+					id="recipe-name-{step.id}"
+					name="step-name-{step.id}"
+					label={m.apps_recipe_name()}
+					bind:value={step.name}
+				/>
+				<TextField
+					id="recipe-command-{step.id}"
+					name="step-command-{step.id}"
+					label={m.apps_recipe_command()}
+					bind:value={step.command}
+				/>
+				<div class="flex items-end gap-1">
 					<Button
 						type="button"
 						variant="outline"
-						size="sm"
+						size="icon"
 						class="tap"
-						onclick={() => (runningScript = s)}
+						disabled={i === 0}
+						aria-label={m.apps_recipe_up({ name: step.name })}
+						onclick={() => (steps = moveStep(steps, i, -1))}
 					>
-						<PlayIcon />{m.apps_scripts_run()}
+						<ArrowUpIcon />
 					</Button>
-				{/snippet}
-			</RecordTable>
-		{/if}
-	</Card.Content>
-</Card.Root>
+					<Button
+						type="button"
+						variant="outline"
+						size="icon"
+						class="tap"
+						disabled={i === steps.length - 1}
+						aria-label={m.apps_recipe_down({ name: step.name })}
+						onclick={() => (steps = moveStep(steps, i, 1))}
+					>
+						<ArrowDownIcon />
+					</Button>
+					<Button
+						type="button"
+						variant="outline"
+						size="icon"
+						class="tap"
+						aria-label={m.apps_recipe_remove({ name: step.name })}
+						onclick={() => (steps = steps.filter((s) => s.id !== step.id))}
+					>
+						<XIcon />
+					</Button>
+				</div>
+			</li>
+		{/each}
+	</ol>
+	<div class="flex flex-wrap items-center gap-2">
+		<Button
+			type="button"
+			variant="secondary"
+			class="tap"
+			onclick={() =>
+				(steps = [...steps, { id: counter++, name: '', command: '', timeoutMs: 600_000 }])}
+		>
+			<PlusIcon />{m.apps_recipe_add()}
+		</Button>
+		<form
+			method="POST"
+			action={act('recipe')}
+			use:enhance={() => {
+				saving = true;
+				recipeError = null;
+				return async ({ result, update }) => {
+					saving = false;
+					const data = result.type === 'success' ? result.data : undefined;
+					if (data?.ok) {
+						await update({ reset: false });
+						toast.success(m.apps_recipe_saved());
+					} else
+						recipeError = typeof data?.error === 'string' ? data.error : m.apps_error_invalid();
+				};
+			}}
+		>
+			<input type="hidden" name="recipe" value={recipeJson} />
+			<LoadingButton type="submit" variant="secondary" class="tap" loading={saving}>
+				{m.apps_recipe_save()}
+			</LoadingButton>
+		</form>
+	</div>
+</SectionCard>
+
+<SectionCard
+	title={m.apps_scripts_title()}
+	description={m.apps_scripts_desc()}
+	data-testid="app-scripts"
+>
+	{#if scripts.length === 0}
+		<p class="text-sm text-muted-foreground">{m.apps_scripts_empty()}</p>
+	{:else}
+		<RecordTable
+			label={m.apps_scripts_title()}
+			items={scripts}
+			rowKey={(s: PackageScript) => s.name}
+			row={(s: PackageScript) => ({ 'data-script': s.name })}
+			columns={[
+				{
+					label: m.apps_scripts_col_name(),
+					main: true,
+					mono: true,
+					text: (s: PackageScript) => s.name
+				},
+				{
+					label: m.apps_scripts_col_command(),
+					hideBelow: 'sm',
+					mono: true,
+					muted: true,
+					truncate: true,
+					title: (s: PackageScript) => s.command,
+					text: (s: PackageScript) => s.command
+				}
+			]}
+		>
+			{#snippet actions(s: PackageScript)}
+				<Button
+					type="button"
+					variant="outline"
+					size="sm"
+					class="tap"
+					onclick={() => (runningScript = s)}
+				>
+					<PlayIcon />{m.apps_scripts_run()}
+				</Button>
+			{/snippet}
+		</RecordTable>
+	{/if}
+</SectionCard>
 
 <FormDialog
 	open={runningScript !== null}

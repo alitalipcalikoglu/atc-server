@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -22,10 +21,9 @@
 		type Engine
 	} from '#lib/databases.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { localizeHref } from '#lib/paraglide/runtime.js';
-	import type { ResolvablePath } from '#lib/paths.js';
 	import ConnectionPanel from './ConnectionPanel.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
+	import { href } from '#lib/href.js';
 
 	let { active = $bindable(null) }: { active: ActiveDatabase } = $props();
 
@@ -45,7 +43,6 @@
 		delete: shown('delete')
 	};
 	const act = (name: string): string => actionUrl(page.url.search, name);
-	const to = (path: string) => resolve(localizeHref(path) as ResolvablePath);
 
 	// ---- create form ----
 	let name = $state('');
@@ -119,7 +116,7 @@
 		if (!open && created) {
 			const id = created.id;
 			created = null;
-			void goto(to(`/databases/${id}`));
+			void goto(href(`/databases/${id}`));
 		}
 	}
 </script>
@@ -233,7 +230,7 @@
 		submitLabel={m.db_delete_submit()}
 		onsuccess={() => {
 			toast.success(m.db_delete_done({ name: d.name }));
-			void goto(to('/databases'));
+			void goto(href('/databases'));
 		}}
 	/>
 {/if}

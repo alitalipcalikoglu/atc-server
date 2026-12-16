@@ -10,15 +10,15 @@ import {
 import { isSetupDone } from '#lib/server/auth/users.js';
 import { audit } from '#lib/server/audit.js';
 import { parseForm } from '#lib/server/forms.js';
-import { safeNext } from '#lib/server/security/routes.js';
+import { nextPage } from '#lib/server/auth/next-page.js';
 import { signPayload } from '#lib/server/security/signed-cookie.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ url }) => {
+export const load: PageServerLoad = async ({ url }) => {
 	if (!isSetupDone()) redirect(303, localizeHref('/setup'));
-	return { next: safeNext(url.searchParams.get('next')) };
+	return { next: await nextPage(url.searchParams.get('next')) };
 };
 
 const schema = z
@@ -50,7 +50,7 @@ export const actions: Actions = {
 			}
 			return { error: m.auth_login_failed(), values: { username } };
 		}
-		const next = safeNext(parsed.data.next);
+		const next = await nextPage(parsed.data.next);
 		// two-step verification is optional: without it the password alone signs in
 		if (!result.user.totpEnabled) {
 			completeLogin(result.user, { cookies, request, ip });

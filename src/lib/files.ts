@@ -13,6 +13,8 @@ export type DialogKind =
 	| 'extract'
 	| 'compress'
 	| 'search';
+/** File work that runs as a job the page follows. */
+export type FileJob = 'extract' | 'compress' | 'copy' | 'move';
 export type ActiveDialog = { kind: DialogKind; entry?: FsEntry } | null;
 
 /** Largest file the text editor opens; bigger ones are download-only (form bodies stay far below the 512 kB body limit). */
@@ -23,6 +25,15 @@ export type SortKey = (typeof SORT_KEYS)[number];
 export type SortOrder = 'asc' | 'desc';
 export const ARCHIVE_FORMATS = ['zip', 'tar.gz'] as const;
 export type ArchiveFormat = (typeof ARCHIVE_FORMATS)[number];
+
+/** A disk a path picker starts from; `name` is null for the server's own disk. */
+export type Place = {
+	name: string | null;
+	path: string;
+	freeBytes: number | null;
+	reachable: boolean;
+	readOnly: boolean;
+};
 
 export type ListQuery = {
 	path: string;

@@ -3,6 +3,7 @@
 import { basename, extname } from 'node:path';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
+import { formatBytes } from '#lib/format.js';
 import { absPath } from '#lib/shared/agent/ops.js';
 
 export const pathParam = absPath;
@@ -158,5 +159,27 @@ export async function runCompress(
 	});
 }
 
+/** Job body for kinds `files.copy` and `files.move`: one line per changed percentage. */
+export async function runTransfer(
+	emit: (line: string) => void,
+	params: { from: string; to: string; move: boolean }
+): Promise<{ ok: true; bytes: number; files: number }> {
+	emit(`${params.from} -> ${params.to}`);
+	let last = -1;
+	return agent.call('fs.transfer', params, {
+		timeoutMs: 24 * 3600_000,
+		onEvent: (event, data) => {
+			if (event !== 'progress') return;
+			const { bytes, total } = data as { bytes: number; total: number };
+			const pct = total > 0 ? Math.floor((bytes / total) * 100) : 0;
+			if (pct === last) return;
+			last = pct;
+			emit(`${pct}% · ${formatBytes(bytes)} / ${formatBytes(total)}`);
+		}
+	});
+}
+
+export const COPY_JOB = 'files.copy';
+export const MOVE_JOB = 'files.move';
 export const EXTRACT_JOB = 'files.extract';
 export const COMPRESS_JOB = 'files.compress';

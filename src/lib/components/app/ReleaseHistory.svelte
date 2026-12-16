@@ -9,7 +9,6 @@
 	import Undo2Icon from '@lucide/svelte/icons/undo-2';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
@@ -26,6 +25,7 @@
 	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	type Status = 'running' | 'ok' | 'failed' | 'rolled_back';
 	type Kind = 'git' | 'archive' | 'rollback';
@@ -165,126 +165,123 @@
 	type Orphan = NonNullable<typeof cleanup>['orphans'][number];
 </script>
 
-<Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.sites_releases_title()}</h2></Card.Title>
-		<Card.Description class="max-sm:col-start-1 max-sm:row-start-2">
-			{m.sites_releases_desc()}
-			{#if cleanup}
-				<span data-testid="releases-disk">
-					{m.apps_releases_disk_total({
-						count: cleanup.dirCount,
-						size: formatBytes(cleanup.dirBytes)
-					})}
-				</span>
-			{/if}
-		</Card.Description>
-		{#if cleanup && cleanup.failed.records > 0}
-			<Card.Action class="max-sm:col-start-1 max-sm:row-start-3 max-sm:justify-self-start">
-				<ConfirmButton
-					iconComponent={Trash2Icon}
-					label={m.apps_release_delete_failed()}
-					title={m.apps_release_delete_failed_title()}
-					description={m.apps_release_delete_failed_desc({
-						count: cleanup.failed.records,
-						size: formatBytes(cleanup.failed.bytes)
-					})}
-					confirmLabel={m.apps_release_delete_confirm()}
-					onconfirm={removeFailed}
-				/>
-			</Card.Action>
-		{/if}
-	</Card.Header>
-	<Card.Content>
-		{#if releases.length === 0}
-			<EmptyState
-				icon={HistoryIcon}
-				title={m.sites_releases_empty_title()}
-				description={m.sites_releases_empty_desc()}
-			/>
-		{:else}
-			{#snippet date(r: Release)}{formatDateTime(r.startedAt)}
-				<div class="text-xs text-muted-foreground">{releaseLabel(r.releaseDir)}</div>{/snippet}
-			{#snippet status(r: Release)}<div class="flex flex-wrap gap-1.5">
-					<StatusBadge tone={statusTones[r.status]} text={statusLabels[r.status]()} />
-					{#if isCurrent(r)}
-						<span data-testid="release-current">
-							<StatusBadge tone="info" text={m.sites_release_current()} />
-						</span>
-					{/if}
-				</div>{/snippet}
-			{#snippet size(r: Release)}<span data-testid="release-size">
-					{#if r.onDisk}
-						{formatBytes(r.bytes ?? 0)}
-					{:else if r.releaseDir}
-						<span class="text-muted-foreground">{m.apps_release_off_disk()}</span>
-					{/if}
-				</span>{/snippet}
-			<RecordTable
-				label={m.sites_releases_table()}
-				testid="releases-table"
-				items={releases}
-				rowKey={(r: Release) => r.id}
-				row={(r: Release) => ({
-					'data-testid': 'release-row',
-					'data-status': r.status,
-					'data-current': isCurrent(r)
-				})}
-				columns={[
-					{ label: m.sites_col_date(), cell: date },
-					{
-						label: m.sites_col_kind(),
-						hideBelow: 'sm',
-						text: (r: Release) => kindLabels[r.kind]()
-					},
-					{ label: m.sites_col_status(), cell: status },
-					{
-						label: m.sites_col_commit(),
-						hideBelow: 'md',
-						mono: true,
-						text: (r: Release) => shortCommit(r.commit)
-					},
-					{ label: m.sites_col_duration(), hideBelow: 'md', text: duration },
-					...(cleanup
-						? [{ label: m.sites_col_size(), hideBelow: 'sm' as const, right: true, cell: size }]
-						: [])
-				]}
-			>
-				{#snippet actions(r: Release)}
-					<RowMenu label={m.sites_release_menu({ date: formatDateTime(r.startedAt) })}>
+{#snippet releasesDesc()}
+	{m.sites_releases_desc()}
+	{#if cleanup}
+		<span data-testid="releases-disk">
+			{m.apps_releases_disk_total({
+				count: cleanup.dirCount,
+				size: formatBytes(cleanup.dirBytes)
+			})}
+		</span>
+	{/if}
+{/snippet}
+{#snippet releaseTools()}{#if cleanup}
+		<ConfirmButton
+			iconComponent={Trash2Icon}
+			label={m.apps_release_delete_failed()}
+			title={m.apps_release_delete_failed_title()}
+			description={m.apps_release_delete_failed_desc({
+				count: cleanup.failed.records,
+				size: formatBytes(cleanup.failed.bytes)
+			})}
+			confirmLabel={m.apps_release_delete_confirm()}
+			onconfirm={removeFailed}
+		/>
+	{/if}{/snippet}
+<SectionCard
+	title={m.sites_releases_title()}
+	description={releasesDesc}
+	tools={cleanup && cleanup.failed.records > 0 ? releaseTools : undefined}
+>
+	{#if releases.length === 0}
+		<EmptyState
+			icon={HistoryIcon}
+			title={m.sites_releases_empty_title()}
+			description={m.sites_releases_empty_desc()}
+		/>
+	{:else}
+		{#snippet date(r: Release)}{formatDateTime(r.startedAt)}
+			<div class="text-xs text-muted-foreground">{releaseLabel(r.releaseDir)}</div>{/snippet}
+		{#snippet status(r: Release)}<div class="flex flex-wrap gap-1.5">
+				<StatusBadge tone={statusTones[r.status]} text={statusLabels[r.status]()} />
+				{#if isCurrent(r)}
+					<span data-testid="release-current">
+						<StatusBadge tone="info" text={m.sites_release_current()} />
+					</span>
+				{/if}
+			</div>{/snippet}
+		{#snippet size(r: Release)}<span data-testid="release-size">
+				{#if r.onDisk}
+					{formatBytes(r.bytes ?? 0)}
+				{:else if r.releaseDir}
+					<span class="text-muted-foreground">{m.apps_release_off_disk()}</span>
+				{/if}
+			</span>{/snippet}
+		<RecordTable
+			label={m.sites_releases_table()}
+			testid="releases-table"
+			items={releases}
+			rowKey={(r: Release) => r.id}
+			row={(r: Release) => ({
+				'data-testid': 'release-row',
+				'data-status': r.status,
+				'data-current': isCurrent(r)
+			})}
+			columns={[
+				{ label: m.sites_col_date(), cell: date },
+				{
+					label: m.sites_col_kind(),
+					hideBelow: 'sm',
+					text: (r: Release) => kindLabels[r.kind]()
+				},
+				{ label: m.sites_col_status(), cell: status },
+				{
+					label: m.sites_col_commit(),
+					hideBelow: 'md',
+					mono: true,
+					text: (r: Release) => shortCommit(r.commit)
+				},
+				{ label: m.sites_col_duration(), hideBelow: 'md', text: duration },
+				...(cleanup
+					? [{ label: m.sites_col_size(), hideBelow: 'sm' as const, right: true, cell: size }]
+					: [])
+			]}
+		>
+			{#snippet actions(r: Release)}
+				<RowMenu label={m.sites_release_menu({ date: formatDateTime(r.startedAt) })}>
+					<RowMenuItem
+						icon={FileTextIcon}
+						label={m.sites_release_log()}
+						onselect={() => (logOf = r)}
+					/>
+					{#if onfiles && r.onDisk}
 						<RowMenuItem
-							icon={FileTextIcon}
-							label={m.sites_release_log()}
-							onselect={() => (logOf = r)}
+							icon={FolderOpenIcon}
+							label={m.apps_release_files()}
+							onselect={() => onfiles(r)}
 						/>
-						{#if onfiles && r.onDisk}
-							<RowMenuItem
-								icon={FolderOpenIcon}
-								label={m.apps_release_files()}
-								onselect={() => onfiles(r)}
-							/>
-						{/if}
-						{#if canRollback(r)}
-							<RowMenuItem
-								icon={Undo2Icon}
-								label={m.sites_release_rollback()}
-								onselect={() => (rollbackTo = r)}
-							/>
-						{/if}
-						{#if canDelete(r)}
-							<RowMenuItem
-								icon={Trash2Icon}
-								label={m.apps_release_delete()}
-								danger
-								onselect={() => (deleting = r)}
-							/>
-						{/if}
-					</RowMenu>
-				{/snippet}
-			</RecordTable>
-		{/if}
-	</Card.Content>
-</Card.Root>
+					{/if}
+					{#if canRollback(r)}
+						<RowMenuItem
+							icon={Undo2Icon}
+							label={m.sites_release_rollback()}
+							onselect={() => (rollbackTo = r)}
+						/>
+					{/if}
+					{#if canDelete(r)}
+						<RowMenuItem
+							icon={Trash2Icon}
+							label={m.apps_release_delete()}
+							danger
+							onselect={() => (deleting = r)}
+						/>
+					{/if}
+				</RowMenu>
+			{/snippet}
+		</RecordTable>
+	{/if}
+</SectionCard>
 
 <Dialog.Root
 	bind:open={
@@ -324,57 +321,54 @@
 </Dialog.Root>
 
 {#if cleanup && cleanup.orphans.length > 0}
-	<Card.Root data-testid="orphan-dirs">
-		<Card.Header>
-			<Card.Title><h2>{m.apps_orphans_title()}</h2></Card.Title>
-			<Card.Description class="max-sm:col-start-1 max-sm:row-start-2">
-				{m.apps_orphans_desc()}
-			</Card.Description>
-			<Card.Action class="max-sm:col-start-1 max-sm:row-start-3 max-sm:justify-self-start">
-				<ConfirmButton
-					iconComponent={Trash2Icon}
-					label={m.apps_orphans_delete_all()}
-					title={m.apps_orphans_delete_all_title()}
-					description={m.apps_orphans_delete_all_desc({
-						count: cleanup.orphans.length,
-						size: formatBytes(cleanup.orphans.reduce((a, d) => a + (d.bytes ?? 0), 0))
-					})}
-					confirmLabel={m.apps_release_delete_confirm()}
-					onconfirm={removeOrphans}
+	<SectionCard
+		title={m.apps_orphans_title()}
+		description={m.apps_orphans_desc()}
+		data-testid="orphan-dirs"
+	>
+		{#snippet tools()}
+			<ConfirmButton
+				iconComponent={Trash2Icon}
+				label={m.apps_orphans_delete_all()}
+				title={m.apps_orphans_delete_all_title()}
+				description={m.apps_orphans_delete_all_desc({
+					count: cleanup.orphans.length,
+					size: formatBytes(cleanup.orphans.reduce((a, d) => a + (d.bytes ?? 0), 0))
+				})}
+				confirmLabel={m.apps_release_delete_confirm()}
+				onconfirm={removeOrphans}
+			/>
+		{/snippet}
+
+		<RecordTable
+			label={m.apps_orphans_title()}
+			items={cleanup.orphans}
+			rowKey={(d: Orphan) => d.path}
+			row={(d: Orphan) => ({ 'data-testid': 'orphan-row', 'data-name': d.name })}
+			columns={[
+				{
+					label: m.files_col_name(),
+					main: true,
+					mono: true,
+					wrap: true,
+					text: (d: Orphan) => d.name
+				},
+				{
+					label: m.files_col_modified(),
+					hideBelow: 'sm',
+					text: (d: Orphan) => formatDateTime(d.mtime)
+				},
+				{ label: m.sites_col_size(), right: true, text: (d: Orphan) => formatBytes(d.bytes ?? 0) }
+			]}
+		>
+			{#snippet actions(d: Orphan)}
+				<DangerIconButton
+					label={m.apps_orphan_delete({ name: d.name })}
+					onclick={() => (deleting = d)}
 				/>
-			</Card.Action>
-		</Card.Header>
-		<Card.Content>
-			<RecordTable
-				label={m.apps_orphans_title()}
-				items={cleanup.orphans}
-				rowKey={(d: Orphan) => d.path}
-				row={(d: Orphan) => ({ 'data-testid': 'orphan-row', 'data-name': d.name })}
-				columns={[
-					{
-						label: m.files_col_name(),
-						main: true,
-						mono: true,
-						wrap: true,
-						text: (d: Orphan) => d.name
-					},
-					{
-						label: m.files_col_modified(),
-						hideBelow: 'sm',
-						text: (d: Orphan) => formatDateTime(d.mtime)
-					},
-					{ label: m.sites_col_size(), right: true, text: (d: Orphan) => formatBytes(d.bytes ?? 0) }
-				]}
-			>
-				{#snippet actions(d: Orphan)}
-					<DangerIconButton
-						label={m.apps_orphan_delete({ name: d.name })}
-						onclick={() => (deleting = d)}
-					/>
-				{/snippet}
-			</RecordTable>
-		</Card.Content>
-	</Card.Root>
+			{/snippet}
+		</RecordTable>
+	</SectionCard>
 {/if}
 
 <ConfirmButton

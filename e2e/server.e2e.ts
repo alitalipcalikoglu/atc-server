@@ -360,9 +360,14 @@ test('remote disks: refused, added, edited, not answering and removed', async ({
 		await row.getByRole('button').click();
 		await page.getByRole('menuitem', { name: item }).click();
 	};
-	await menu('Dosyalarda aç');
-	await expect(page).toHaveURL(new RegExp(`path=%2Fmnt%2F${name}`));
-	await page.goto('/server?tab=disks');
+	// the folder opens in a dialog, the page stays
+	await menu('Aç');
+	const files = page.getByTestId('disk-files-dialog');
+	await expect(files).toContainText(`/mnt/${name}`);
+	await expect(files.getByTestId('file-manager')).toHaveAttribute('data-embedded', 'true');
+	await expect(page).toHaveURL(/\/server\?tab=disks/);
+	await files.getByRole('button', { name: 'Pencereden çık' }).click();
+	await expect(files).toHaveCount(0);
 
 	// regression: a server that answers but refuses the folder was shown as connected
 	await menu('Düzenle…');

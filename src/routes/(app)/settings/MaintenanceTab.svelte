@@ -4,7 +4,6 @@
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import { toast } from 'svelte-sonner';
 	import * as Alert from '#lib/components/ui/alert/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
@@ -27,8 +26,8 @@
 	import type { RecordStatus } from '#lib/server/maintenance.js';
 	import EraserIcon from '@lucide/svelte/icons/eraser';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
-	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	type Values = Record<string, number>;
 	let {
@@ -154,86 +153,87 @@
 	<div class="text-xs text-muted-foreground md:hidden">{l.limit}</div>
 {/snippet}
 
-<Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.maintenance_limits_title()}</h2></Card.Title>
-		<Card.Description>{m.maintenance_limits_desc({ time: MAINTENANCE_TIME })}</Card.Description>
-	</Card.Header>
-	<Card.Content>
-		<form
-			method="POST"
-			action="?tab=maintenance&/saveMaintenance"
-			class="flex flex-col gap-4"
-			use:enhance={() => {
-				saving = true;
-				return async ({ update }) => {
-					await update({ reset: false });
-					saving = false;
-				};
-			}}
+<SectionCard
+	title={m.maintenance_limits_title()}
+	description={m.maintenance_limits_desc({ time: MAINTENANCE_TIME })}
+>
+	<form
+		method="POST"
+		action="?tab=maintenance&/saveMaintenance"
+		class="flex flex-col gap-4"
+		use:enhance={() => {
+			saving = true;
+			return async ({ update }) => {
+				await update({ reset: false });
+				saving = false;
+			};
+		}}
+	>
+		<FormError message={form?.fieldErrors?._form} />
+		{#if form?.saved}
+			<Alert.Root role="status">
+				<CircleCheckIcon />
+				<Alert.Title>{m.maintenance_saved()}</Alert.Title>
+				{#if form.logsApplied === false}
+					<Alert.Description>{m.maintenance_logs_not_applied()}</Alert.Description>
+				{/if}
+			</Alert.Root>
+		{/if}
+		<FieldGroup
+			id="mt-records"
+			title={m.maintenance_group_records()}
+			description={m.maintenance_group_records_desc()}
 		>
-			<FormError message={form?.fieldErrors?._form} />
-			{#if form?.saved}
-				<Alert.Root role="status">
-					<CircleCheckIcon />
-					<Alert.Title>{m.maintenance_saved()}</Alert.Title>
-					{#if form.logsApplied === false}
-						<Alert.Description>{m.maintenance_logs_not_applied()}</Alert.Description>
-					{/if}
-				</Alert.Root>
-			{/if}
-			<FieldGroup
-				id="mt-records"
-				title={m.maintenance_group_records()}
-				description={m.maintenance_group_records_desc()}
-			>
-				{#each RECORD_KINDS as kind (kind)}
-					{@const l = RECORD_LIMITS[kind]}
+			{#each RECORD_KINDS as kind (kind)}
+				{@const l = RECORD_LIMITS[kind]}
+				<NumberField
+					id={`mt-${kind}`}
+					name={l.field}
+					label={labels[kind]()}
+					help={helps[kind]()}
+					suffix={unit(kind)}
+					min={l.min}
+					max={l.max}
+					value={fieldValue(l.field)}
+					error={form?.fieldErrors?.[l.field]}
+				/>
+			{/each}
+		</FieldGroup>
+		<FieldGroup
+			id="mt-logs"
+			title={m.maintenance_group_logs()}
+			description={m.maintenance_group_logs_desc()}
+		>
+			{#each LOG_KINDS as kind (kind)}
+				{#each LOG_LIMITS[kind] as l (l.field)}
 					<NumberField
-						id={`mt-${kind}`}
+						id={`mt-${l.field}`}
 						name={l.field}
-						label={labels[kind]()}
-						help={helps[kind]()}
-						suffix={unit(kind)}
+						label={logFieldLabels[l.field]()}
+						help={logFieldHelps[l.field]()}
+						suffix={unitOf(l.unit)}
 						min={l.min}
 						max={l.max}
 						value={fieldValue(l.field)}
 						error={form?.fieldErrors?.[l.field]}
 					/>
 				{/each}
-			</FieldGroup>
-			<FieldGroup
-				id="mt-logs"
-				title={m.maintenance_group_logs()}
-				description={m.maintenance_group_logs_desc()}
-			>
-				{#each LOG_KINDS as kind (kind)}
-					{#each LOG_LIMITS[kind] as l (l.field)}
-						<NumberField
-							id={`mt-${l.field}`}
-							name={l.field}
-							label={logFieldLabels[l.field]()}
-							help={logFieldHelps[l.field]()}
-							suffix={unitOf(l.unit)}
-							min={l.min}
-							max={l.max}
-							value={fieldValue(l.field)}
-							error={form?.fieldErrors?.[l.field]}
-						/>
-					{/each}
-				{/each}
-			</FieldGroup>
-			<div>
-				<LoadingButton type="submit" loading={saving}>
-					{saving ? m.action_saving() : m.action_save()}
-				</LoadingButton>
-			</div>
-		</form>
-	</Card.Content>
-</Card.Root>
+			{/each}
+		</FieldGroup>
+		<div>
+			<LoadingButton type="submit" loading={saving}>
+				{saving ? m.action_saving() : m.action_save()}
+			</LoadingButton>
+		</div>
+	</form>
+</SectionCard>
 
-<Card.Root data-testid="maintenance-records">
-	<ListHeader title={m.maintenance_records_title()} description={m.maintenance_records_desc()}>
+<SectionCard
+	title={m.maintenance_records_title()}
+	description={m.maintenance_records_desc()}
+	data-testid="maintenance-records"
+>
+	{#snippet tools()}
 		<RefreshButton scope="settings" />
 		{#if totalStale > 0}
 			<ConfirmForm
@@ -246,112 +246,114 @@
 				onresult={report}
 			/>
 		{/if}
-	</ListHeader>
-	<Card.Content>
+	{/snippet}
+
+	<RecordTable
+		label={m.maintenance_records_title()}
+		items={status}
+		rowKey={(s: RecordStatus) => s.kind}
+		row={(s: RecordStatus) => ({
+			'data-testid': 'record-row',
+			'data-kind': s.kind,
+			'data-stale': s.stale
+		})}
+		columns={[
+			{ label: m.maintenance_col_kind(), main: true, wrap: true, cell: recordKind },
+			{
+				label: m.maintenance_col_count(),
+				hideBelow: 'sm',
+				right: true,
+				text: (s: RecordStatus) => s.count
+			},
+			{
+				label: m.maintenance_col_oldest(),
+				hideBelow: 'md',
+				text: (s: RecordStatus) => (s.oldest ? formatDateTime(s.oldest) : '—')
+			},
+			{ label: m.maintenance_col_stale(), right: true, text: (s: RecordStatus) => s.stale }
+		]}
+	>
+		{#snippet actions(s: RecordStatus)}
+			{#if s.stale > 0}
+				<ConfirmForm
+					action="?tab=maintenance&/pruneRecords"
+					fields={{ kind: s.kind }}
+					label={m.maintenance_prune()}
+					title={m.maintenance_prune_title({ kind: labels[s.kind]() })}
+					description={m.maintenance_prune_desc({ count: s.stale, limit: limitText(s) })}
+					confirmLabel={m.maintenance_prune_confirm()}
+					onresult={report}
+				/>
+			{:else}
+				<span class="text-sm text-muted-foreground">{m.maintenance_clean()}</span>
+			{/if}
+		{/snippet}
+	</RecordTable>
+</SectionCard>
+
+<SectionCard
+	title={m.maintenance_logs_title()}
+	description={m.maintenance_logs_desc()}
+	data-testid="maintenance-logs"
+>
+	{#snippet tools()}
+		<RefreshButton scope="settings" />
+	{/snippet}
+
+	{#if logs === null}
+		<FormError message={m.maintenance_logs_unavailable()} />
+	{:else}
 		<RecordTable
-			label={m.maintenance_records_title()}
-			items={status}
-			rowKey={(s: RecordStatus) => s.kind}
-			row={(s: RecordStatus) => ({
-				'data-testid': 'record-row',
-				'data-kind': s.kind,
-				'data-stale': s.stale
-			})}
+			label={m.maintenance_logs_title()}
+			items={logEntries}
+			rowKey={(l: LogEntry) => l.kind}
+			row={(l: LogEntry) =>
+				l.kind === 'restores'
+					? { 'data-testid': 'restores-row', 'data-count': restores?.count }
+					: { 'data-testid': 'log-row', 'data-kind': l.kind }}
 			columns={[
-				{ label: m.maintenance_col_kind(), main: true, wrap: true, cell: recordKind },
+				{ label: m.maintenance_col_kind(), main: true, wrap: true, cell: logKind },
 				{
-					label: m.maintenance_col_count(),
-					hideBelow: 'sm',
+					label: m.maintenance_col_size(),
 					right: true,
-					text: (s: RecordStatus) => s.count
+					text: (l: LogEntry) => formatBytes(l.bytes)
 				},
-				{
-					label: m.maintenance_col_oldest(),
-					hideBelow: 'md',
-					text: (s: RecordStatus) => (s.oldest ? formatDateTime(s.oldest) : '—')
-				},
-				{ label: m.maintenance_col_stale(), right: true, text: (s: RecordStatus) => s.stale }
+				{ label: m.maintenance_col_limit(), hideBelow: 'md', text: (l: LogEntry) => l.limit }
 			]}
 		>
-			{#snippet actions(s: RecordStatus)}
-				{#if s.stale > 0}
+			{#snippet actions(l: LogEntry)}
+				{#if l.kind !== 'restores'}
 					<ConfirmForm
-						action="?tab=maintenance&/pruneRecords"
-						fields={{ kind: s.kind }}
-						label={m.maintenance_prune()}
-						title={m.maintenance_prune_title({ kind: labels[s.kind]() })}
-						description={m.maintenance_prune_desc({ count: s.stale, limit: limitText(s) })}
-						confirmLabel={m.maintenance_prune_confirm()}
-						onresult={report}
+						action="?tab=maintenance&/clearLogs"
+						fields={{ target: l.kind }}
+						label={m.maintenance_log_clear()}
+						title={m.maintenance_log_clear_title({ kind: l.label })}
+						description={m.maintenance_log_clear_desc({ size: formatBytes(l.bytes) })}
+						confirmLabel={m.maintenance_log_clear_confirm()}
+						onresult={reportLogClear}
 					/>
-				{:else}
-					<span class="text-sm text-muted-foreground">{m.maintenance_clean()}</span>
+				{:else if restores && restores.count > 0}
+					<ConfirmForm
+						action="?tab=maintenance&/clearLogs"
+						fields={{ target: 'restores' }}
+						label={m.maintenance_log_clear()}
+						title={m.maintenance_restores_clear_title()}
+						description={m.maintenance_restores_clear_desc({
+							count: restores.count,
+							size: formatBytes(restores.bytes)
+						})}
+						confirmLabel={m.maintenance_log_clear_confirm()}
+						onresult={(r: ActionOutcome) => {
+							if (r.type === 'success' && r.data?.ok)
+								toast.success(
+									m.maintenance_restores_cleared({ count: Number(r.data.deleted ?? 0) })
+								);
+							else if (r.type === 'success' && typeof r.data?.error === 'string')
+								toast.error(r.data.error);
+						}}
+					/>
 				{/if}
 			{/snippet}
 		</RecordTable>
-	</Card.Content>
-</Card.Root>
-
-<Card.Root data-testid="maintenance-logs">
-	<ListHeader title={m.maintenance_logs_title()} description={m.maintenance_logs_desc()}>
-		<RefreshButton scope="settings" />
-	</ListHeader>
-	<Card.Content>
-		{#if logs === null}
-			<FormError message={m.maintenance_logs_unavailable()} />
-		{:else}
-			<RecordTable
-				label={m.maintenance_logs_title()}
-				items={logEntries}
-				rowKey={(l: LogEntry) => l.kind}
-				row={(l: LogEntry) =>
-					l.kind === 'restores'
-						? { 'data-testid': 'restores-row', 'data-count': restores?.count }
-						: { 'data-testid': 'log-row', 'data-kind': l.kind }}
-				columns={[
-					{ label: m.maintenance_col_kind(), main: true, wrap: true, cell: logKind },
-					{
-						label: m.maintenance_col_size(),
-						right: true,
-						text: (l: LogEntry) => formatBytes(l.bytes)
-					},
-					{ label: m.maintenance_col_limit(), hideBelow: 'md', text: (l: LogEntry) => l.limit }
-				]}
-			>
-				{#snippet actions(l: LogEntry)}
-					{#if l.kind !== 'restores'}
-						<ConfirmForm
-							action="?tab=maintenance&/clearLogs"
-							fields={{ target: l.kind }}
-							label={m.maintenance_log_clear()}
-							title={m.maintenance_log_clear_title({ kind: l.label })}
-							description={m.maintenance_log_clear_desc({ size: formatBytes(l.bytes) })}
-							confirmLabel={m.maintenance_log_clear_confirm()}
-							onresult={reportLogClear}
-						/>
-					{:else if restores && restores.count > 0}
-						<ConfirmForm
-							action="?tab=maintenance&/clearLogs"
-							fields={{ target: 'restores' }}
-							label={m.maintenance_log_clear()}
-							title={m.maintenance_restores_clear_title()}
-							description={m.maintenance_restores_clear_desc({
-								count: restores.count,
-								size: formatBytes(restores.bytes)
-							})}
-							confirmLabel={m.maintenance_log_clear_confirm()}
-							onresult={(r: ActionOutcome) => {
-								if (r.type === 'success' && r.data?.ok)
-									toast.success(
-										m.maintenance_restores_cleared({ count: Number(r.data.deleted ?? 0) })
-									);
-								else if (r.type === 'success' && typeof r.data?.error === 'string')
-									toast.error(r.data.error);
-							}}
-						/>
-					{/if}
-				{/snippet}
-			</RecordTable>
-		{/if}
-	</Card.Content>
-</Card.Root>
+	{/if}
+</SectionCard>

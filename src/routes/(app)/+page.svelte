@@ -1,8 +1,5 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
-	import type { ResolvablePath } from '#lib/paths.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
@@ -16,11 +13,11 @@
 	import { formatBytes, formatDuration } from '#lib/format.js';
 	import { formatVersion } from '#lib/updates.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import type { PageProps } from './$types';
-	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import { page } from '$app/state';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { href } from '#lib/href.js';
 
 	let { data }: PageProps = $props();
 
@@ -50,20 +47,14 @@
 		testid="home-security"
 	>
 		{#if data.securityFindings}
-			<a
-				class="underline underline-offset-4"
-				href={resolve(localizeHref('/security') as ResolvablePath)}
-			>
+			<a class="underline underline-offset-4" href={href('/security')}>
 				{m.home_security_link()}
 			</a>
 		{/if}
 		{#each data.backupIssues as issue (issue)}
 			<div data-testid="home-backup" data-issue={issue}>
 				{#if data.securityFindings}{issueTitles[issue]()}.{/if}
-				<a
-					class="underline underline-offset-4"
-					href={resolve(localizeHref('/backups') as ResolvablePath)}
-				>
+				<a class="underline underline-offset-4" href={href('/backups')}>
 					{m.home_backup_link()}
 				</a>
 			</div>
@@ -73,10 +64,7 @@
 				{#if data.securityFindings || data.backupIssues.length > 0}
 					{m.home_alerts_open({ count: data.openAlerts })}.
 				{/if}
-				<a
-					class="underline underline-offset-4"
-					href={resolve(localizeHref('/notifications?tab=events') as ResolvablePath)}
-				>
+				<a class="underline underline-offset-4" href={href('/notifications?tab=events')}>
 					{m.home_alerts_link()}
 				</a>
 			</div>
@@ -86,10 +74,7 @@
 				{#if data.securityFindings || data.backupIssues.length > 0 || data.openAlerts > 0}
 					{m.home_update_available({ version: formatVersion(data.panelUpdate.version) })}.
 				{/if}
-				<a
-					class="underline underline-offset-4"
-					href={resolve(localizeHref('/settings?tab=updates') as ResolvablePath)}
-				>
+				<a class="underline underline-offset-4" href={href('/settings?tab=updates')}>
 					{m.home_update_link()}
 				</a>
 			</div>
@@ -134,11 +119,7 @@
 								? m.home_updates_badge_ok()
 								: m.home_updates_badge_pending({ count: updates.count })}
 						/>
-						<Button
-							href={resolve(localizeHref('/services?tab=updates') as ResolvablePath)}
-							variant="secondary"
-							class="tap"
-						>
+						<Button href={href('/services?tab=updates')} variant="secondary" class="tap">
 							{m.home_updates_link()}
 						</Button>
 					{/snippet}
@@ -161,47 +142,48 @@
 			},
 			{ key: 'caddy.service', label: m.home_footprint_caddy(), v: u.units['caddy.service'] }
 		]}
-		<Card.Root data-testid="home-footprint">
-			<ListHeader
-				title={m.home_footprint_title({ name: page.data.appName })}
-				description={m.home_footprint_desc()}
-			>
+		<SectionCard
+			title={m.home_footprint_title({ name: page.data.appName })}
+			description={m.home_footprint_desc()}
+			layout="rows"
+			data-testid="home-footprint"
+		>
+			{#snippet tools()}
 				<RefreshButton scope="home" />
-			</ListHeader>
-			<Card.Content class="divide-y">
-				{#each units as row (row.key)}
-					<SettingRow
-						label={row.label}
-						description={row.v.running
-							? m.home_footprint_unit({
-									memory: formatBytes(row.v.memoryBytes),
-									cpu: row.v.cpuPct.toFixed(1)
-								})
-							: undefined}
-					>
-						{#snippet control()}
-							<StatusBadge
-								tone={row.v.running ? 'ok' : 'warn'}
-								text={row.v.running ? m.services_state_active() : m.services_state_inactive()}
-							/>
-						{/snippet}
-					</SettingRow>
-				{/each}
+			{/snippet}
+
+			{#each units as row (row.key)}
 				<SettingRow
-					label={m.home_footprint_disk()}
-					description={m.home_footprint_disk_desc({
-						install: formatBytes(u.disk.install),
-						data: formatBytes(u.disk.data),
-						logs: formatBytes(u.disk.logs)
-					})}
+					label={row.label}
+					description={row.v.running
+						? m.home_footprint_unit({
+								memory: formatBytes(row.v.memoryBytes),
+								cpu: row.v.cpuPct.toFixed(1)
+							})
+						: undefined}
 				>
 					{#snippet control()}
-						<span class="text-sm font-medium whitespace-nowrap">
-							{formatBytes(u.disk.install + u.disk.data + u.disk.logs)}
-						</span>
+						<StatusBadge
+							tone={row.v.running ? 'ok' : 'warn'}
+							text={row.v.running ? m.services_state_active() : m.services_state_inactive()}
+						/>
 					{/snippet}
 				</SettingRow>
-			</Card.Content>
-		</Card.Root>
+			{/each}
+			<SettingRow
+				label={m.home_footprint_disk()}
+				description={m.home_footprint_disk_desc({
+					install: formatBytes(u.disk.install),
+					data: formatBytes(u.disk.data),
+					logs: formatBytes(u.disk.logs)
+				})}
+			>
+				{#snippet control()}
+					<span class="text-sm font-medium whitespace-nowrap">
+						{formatBytes(u.disk.install + u.disk.data + u.disk.logs)}
+					</span>
+				{/snippet}
+			</SettingRow>
+		</SectionCard>
 	{/if}
 </CardGrid>

@@ -2,8 +2,6 @@
 	import PageShell from '#lib/components/app/PageShell.svelte';
 	import GlobalLoader from '#lib/components/app/GlobalLoader.svelte';
 	import JobTray from '#lib/components/app/JobTray.svelte';
-	import { resolve } from '$app/paths';
-	import type { ResolvablePath } from '#lib/paths.js';
 	import { page } from '$app/state';
 	import BoxesIcon from '@lucide/svelte/icons/boxes';
 	import LogOutIcon from '@lucide/svelte/icons/log-out';
@@ -27,9 +25,10 @@
 	import LocaleSwitch from '#lib/components/app/LocaleSwitch.svelte';
 	import ThemeToggle from '#lib/components/app/ThemeToggle.svelte';
 	import Toaster from '#lib/components/app/Toaster.svelte';
-	import { deLocalizeHref, localizeHref } from '#lib/paraglide/runtime.js';
+	import { deLocalizeHref } from '#lib/paraglide/runtime.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { LayoutProps } from './$types';
+	import { href } from '#lib/href.js';
 
 	let { data, children }: LayoutProps = $props();
 
@@ -83,7 +82,7 @@
 										{#snippet child({ props })}
 											<a
 												{...props}
-												href={resolve(localizeHref(item.path!) as ResolvablePath)}
+												href={href(item.path!)}
 												aria-current={isActive(item.path!) ? 'page' : undefined}
 												data-sveltekit-reload={fullReload(item.path!) ? '' : undefined}
 											>

@@ -3,7 +3,6 @@
 	import { untrack } from 'svelte';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
@@ -23,7 +22,7 @@
 	import { createSseClient } from '#lib/sse-client.svelte.js';
 	import type { JournalEntry } from '#lib/shared/agent/ops.js';
 	import EraserIcon from '@lucide/svelte/icons/eraser';
-	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	type Filter = { unit?: string; priority?: number; grep?: string; lines: number; boot: boolean };
 	let {
@@ -75,7 +74,6 @@
 		if (priority !== ALL) params.set('priority', priority);
 		if (grep.trim()) params.set('grep', grep.trim());
 		if (boot) params.set('boot', '1');
-		// eslint-disable-next-line svelte/no-navigation-without-resolve -- same-page query change
 		void goto(`?${params.toString()}`, { reset: false });
 	}
 
@@ -129,8 +127,8 @@
 	});
 </script>
 
-<Card.Root>
-	<ListHeader title={m.journal_title()} description={m.journal_description()}>
+<SectionCard title={m.journal_title()} description={m.journal_description()} layout="stack">
+	{#snippet tools()}
 		<RefreshButton scope="services" />
 		<ConfirmForm
 			action="?tab=journal&/journalClear"
@@ -143,74 +141,73 @@
 			confirmLabel={m.journal_clear_confirm()}
 			onresult={reportClear}
 		/>
-	</ListHeader>
-	<Card.Content class="flex flex-col gap-4">
-		<form onsubmit={apply} class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-			<TextField
-				id="journal-unit"
-				name="unit"
-				label={m.journal_filter_unit()}
-				help={m.journal_filter_unit_help()}
-				bind:value={unit}
-			/>
-			<div class="flex min-w-0 flex-col gap-1.5">
-				<Label for="journal-priority">{m.journal_filter_priority()}</Label>
-				<Select.Root type="single" bind:value={priority}>
-					<Select.Trigger id="journal-priority" class="tap w-full">
-						{priorityText}
-					</Select.Trigger>
-					<Select.Content>
-						<Select.Item value={ALL} label={m.journal_filter_priority_all()} />
-						{#each priorityLabels as label, i (i)}
-							<Select.Item value={String(i)} label={label()} />
-						{/each}
-					</Select.Content>
-				</Select.Root>
-				<p class="text-sm text-muted-foreground">{m.journal_filter_priority_help()}</p>
-			</div>
-			<TextField id="journal-grep" name="grep" label={m.journal_filter_grep()} bind:value={grep} />
-			<SelectField
-				id="journal-lines"
-				name="lines"
-				label={m.journal_filter_lines()}
-				help={m.journal_filter_lines_help()}
-				options={lineOptions}
-				bind:value={lines}
-			/>
-			<div
-				class="flex min-w-0 flex-wrap items-center justify-between gap-4 sm:col-span-2 lg:col-span-4"
-			>
-				<div class="flex min-w-0 items-start gap-2">
-					<Checkbox id="journal-boot" class="mt-0.5" bind:checked={boot} />
-					<div class="min-w-0">
-						<Label for="journal-boot">{m.journal_filter_boot()}</Label>
-						<p class="text-sm text-muted-foreground">{m.journal_filter_boot_help()}</p>
-					</div>
-				</div>
-				<Button type="submit" class="tap">{m.action_apply()}</Button>
-			</div>
-		</form>
+	{/snippet}
 
-		<div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
-			<div class="flex min-h-9 items-center gap-2">
-				<Switch id="journal-live" bind:checked={live} />
-				<Label for="journal-live">{m.journal_live()}</Label>
-				{#if live}
-					<StatusBadge
-						tone={sse.connected ? 'ok' : 'warn'}
-						text={sse.connected ? m.journal_live_connected() : m.journal_live_reconnecting()}
-					/>
-				{/if}
-			</div>
-			<span class="text-sm text-muted-foreground" data-testid="journal-count">
-				{m.journal_count({ count: rows.length })}
-			</span>
+	<form onsubmit={apply} class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+		<TextField
+			id="journal-unit"
+			name="unit"
+			label={m.journal_filter_unit()}
+			help={m.journal_filter_unit_help()}
+			bind:value={unit}
+		/>
+		<div class="flex min-w-0 flex-col gap-1.5">
+			<Label for="journal-priority">{m.journal_filter_priority()}</Label>
+			<Select.Root type="single" bind:value={priority}>
+				<Select.Trigger id="journal-priority" class="tap w-full">
+					{priorityText}
+				</Select.Trigger>
+				<Select.Content>
+					<Select.Item value={ALL} label={m.journal_filter_priority_all()} />
+					{#each priorityLabels as label, i (i)}
+						<Select.Item value={String(i)} label={label()} />
+					{/each}
+				</Select.Content>
+			</Select.Root>
+			<p class="text-sm text-muted-foreground">{m.journal_filter_priority_help()}</p>
 		</div>
+		<TextField id="journal-grep" name="grep" label={m.journal_filter_grep()} bind:value={grep} />
+		<SelectField
+			id="journal-lines"
+			name="lines"
+			label={m.journal_filter_lines()}
+			help={m.journal_filter_lines_help()}
+			options={lineOptions}
+			bind:value={lines}
+		/>
+		<div
+			class="flex min-w-0 flex-wrap items-center justify-between gap-4 sm:col-span-2 lg:col-span-4"
+		>
+			<div class="flex min-w-0 items-start gap-2">
+				<Checkbox id="journal-boot" class="mt-0.5" bind:checked={boot} />
+				<div class="min-w-0">
+					<Label for="journal-boot">{m.journal_filter_boot()}</Label>
+					<p class="text-sm text-muted-foreground">{m.journal_filter_boot_help()}</p>
+				</div>
+			</div>
+			<Button type="submit" class="tap">{m.action_apply()}</Button>
+		</div>
+	</form>
 
-		{#if rows.length === 0 && !live}
-			<EmptyState title={m.journal_empty_title()} description={m.journal_empty_description()} />
-		{:else}
-			<LogView {rows} follow label={m.journal_list_label()} class="h-[60vh] min-h-64" />
-		{/if}
-	</Card.Content>
-</Card.Root>
+	<div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
+		<div class="flex min-h-9 items-center gap-2">
+			<Switch id="journal-live" bind:checked={live} />
+			<Label for="journal-live">{m.journal_live()}</Label>
+			{#if live}
+				<StatusBadge
+					tone={sse.connected ? 'ok' : 'warn'}
+					text={sse.connected ? m.journal_live_connected() : m.journal_live_reconnecting()}
+				/>
+			{/if}
+		</div>
+		<span class="text-sm text-muted-foreground" data-testid="journal-count">
+			{m.journal_count({ count: rows.length })}
+		</span>
+	</div>
+
+	{#if rows.length === 0 && !live}
+		<EmptyState title={m.journal_empty_title()} description={m.journal_empty_description()} />
+	{:else}
+		<LogView {rows} follow label={m.journal_list_label()} class="h-[60vh] min-h-64" />
+	{/if}
+</SectionCard>

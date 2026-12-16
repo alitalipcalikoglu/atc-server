@@ -1,5 +1,4 @@
 <script lang="ts">
-	import * as Card from '#lib/components/ui/card/index.js';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import {
 		dbStateKey,
@@ -15,8 +14,8 @@
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
-	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	type Overview = {
 		volume: string;
@@ -44,8 +43,8 @@
 	]);
 </script>
 
-<Card.Root>
-	<ListHeader title={m.db_overview_title()} description={m.db_overview_desc()}>
+<SectionCard title={m.db_overview_title()} description={m.db_overview_desc()}>
+	{#snippet tools()}
 		<RefreshButton scope="database" />
 		{#if key !== 'missing'}
 			{#if key === 'running'}
@@ -67,8 +66,7 @@
 				onclick={() => (active = { kind: 'restart', database })}
 			/>
 		{/if}
-	</ListHeader>
-	<Card.Content>
-		<KeyValue {items} />
-	</Card.Content>
-</Card.Root>
+	{/snippet}
+
+	<KeyValue {items} />
+</SectionCard>

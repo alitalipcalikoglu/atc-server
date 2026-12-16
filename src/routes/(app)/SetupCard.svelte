@@ -1,19 +1,16 @@
 <script lang="ts">
 	// What the panel runs on and what a finished setup has; an open row links to the page that fixes it.
-	import { resolve } from '$app/paths';
 	import type { Snippet } from 'svelte';
-	import type { ResolvablePath } from '#lib/paths.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
-	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import type { Tone } from '#lib/components/app/tone.js';
 	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import type { SetupStatus } from '#lib/server/setup-status.js';
 	import type { SetupCheck, SetupCheckId, SetupState } from '#lib/setup-checks.js';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { href } from '#lib/href.js';
 
 	let {
 		setup,
@@ -76,31 +73,30 @@
 	const done = $derived(setup.checks.filter((c) => c.state === 'ok').length);
 </script>
 
-<Card.Root data-testid="home-setup">
-	<ListHeader
-		title={m.install_title()}
-		description={m.setup_card_progress({ done, total: setup.checks.length })}
-	/>
-	<Card.Content class="divide-y">
-		{#each setup.checks as c (c.id)}
-			<div data-testid="setup-check" data-id={c.id} data-state={c.state}>
-				<SettingRow label={labels[c.id]()} description={helps[c.id]()}>
-					{#snippet control()}
-						<StatusBadge tone={tones[c.state]} text={badge(c)} />
-						{#if c.href}
-							<Button
-								href={resolve(localizeHref(c.href) as ResolvablePath)}
-								variant="secondary"
-								class="tap"
-								aria-label={m.setup_open_label({ name: labels[c.id]() })}
-							>
-								{m.setup_open()}
-							</Button>
-						{/if}
-					{/snippet}
-				</SettingRow>
-			</div>
-		{/each}
-		{@render children?.()}
-	</Card.Content>
-</Card.Root>
+<SectionCard
+	title={m.install_title()}
+	description={m.setup_card_progress({ done, total: setup.checks.length })}
+	layout="rows"
+	data-testid="home-setup"
+>
+	{#each setup.checks as c (c.id)}
+		<div data-testid="setup-check" data-id={c.id} data-state={c.state}>
+			<SettingRow label={labels[c.id]()} description={helps[c.id]()}>
+				{#snippet control()}
+					<StatusBadge tone={tones[c.state]} text={badge(c)} />
+					{#if c.href}
+						<Button
+							href={href(c.href)}
+							variant="secondary"
+							class="tap"
+							aria-label={m.setup_open_label({ name: labels[c.id]() })}
+						>
+							{m.setup_open()}
+						</Button>
+					{/if}
+				{/snippet}
+			</SettingRow>
+		</div>
+	{/each}
+	{@render children?.()}
+</SectionCard>

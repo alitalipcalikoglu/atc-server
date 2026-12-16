@@ -1,10 +1,8 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
-	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import { formatBytes, formatPercent } from '#lib/format.js';
@@ -17,6 +15,7 @@
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import RowMenu from '#lib/components/app/RowMenu.svelte';
 	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	let {
 		processes,
@@ -83,69 +82,72 @@
 
 <FormError message={error ?? undefined} />
 
-<Card.Root>
-	<ListHeader title={m.processes_title()} description={m.processes_description({ count: limit })}>
+<SectionCard
+	title={m.processes_title()}
+	description={m.processes_description({ count: limit })}
+	layout="stack"
+>
+	{#snippet tools()}
 		<SearchField id="process-filter" label={m.processes_filter_label()} bind:value={query} />
 		<RefreshButton scope="services" />
-	</ListHeader>
-	<Card.Content class="flex flex-col gap-4">
-		{#if processes.length === 0}
-			<EmptyState title={m.processes_empty_title()} description={m.processes_empty_description()} />
-		{:else if visible.length === 0}
-			<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
-		{:else}
-			<RecordTable
-				label={m.processes_title()}
-				items={visible}
-				rowKey={(p: ProcessRow) => p.pid}
-				row={(p: ProcessRow) => ({ 'data-testid': 'process-row', 'data-command': p.command })}
-				columns={[
-					{ label: m.processes_col_pid(), sort: sorting('pid'), text: (p: ProcessRow) => p.pid },
-					{
-						label: m.processes_col_user(),
-						sort: sorting('user'),
-						hideBelow: 'md',
-						text: (p: ProcessRow) => p.user
-					},
-					{
-						label: m.processes_col_cpu(),
-						sort: sorting('cpu'),
-						right: true,
-						text: (p: ProcessRow) => formatPercent(p.cpuPct)
-					},
-					{
-						label: m.processes_col_mem(),
-						sort: sorting('mem'),
-						hideBelow: 'sm',
-						right: true,
-						text: (p: ProcessRow) => formatPercent(p.memPct)
-					},
-					{
-						label: m.processes_col_rss(),
-						sort: sorting('rss'),
-						hideBelow: 'md',
-						right: true,
-						text: (p: ProcessRow) => formatBytes(p.rssBytes)
-					},
-					{
-						label: m.processes_col_elapsed(),
-						sort: sorting('elapsed'),
-						hideBelow: 'lg',
-						text: (p: ProcessRow) => p.elapsed
-					},
-					{ label: m.processes_col_command(), sort: sorting('command'), cell: command }
-				]}
-			>
-				{#snippet actions(p: ProcessRow)}
-					<RowMenu label={m.processes_row_menu({ pid: p.pid })}>
-						<RowMenuItem label={m.processes_kill()} onselect={() => ask(p, 'TERM')} />
-						<RowMenuItem label={m.processes_kill_force()} danger onselect={() => ask(p, 'KILL')} />
-					</RowMenu>
-				{/snippet}
-			</RecordTable>
-		{/if}
-	</Card.Content>
-</Card.Root>
+	{/snippet}
+
+	{#if processes.length === 0}
+		<EmptyState title={m.processes_empty_title()} description={m.processes_empty_description()} />
+	{:else if visible.length === 0}
+		<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
+	{:else}
+		<RecordTable
+			label={m.processes_title()}
+			items={visible}
+			rowKey={(p: ProcessRow) => p.pid}
+			row={(p: ProcessRow) => ({ 'data-testid': 'process-row', 'data-command': p.command })}
+			columns={[
+				{ label: m.processes_col_pid(), sort: sorting('pid'), text: (p: ProcessRow) => p.pid },
+				{
+					label: m.processes_col_user(),
+					sort: sorting('user'),
+					hideBelow: 'md',
+					text: (p: ProcessRow) => p.user
+				},
+				{
+					label: m.processes_col_cpu(),
+					sort: sorting('cpu'),
+					right: true,
+					text: (p: ProcessRow) => formatPercent(p.cpuPct)
+				},
+				{
+					label: m.processes_col_mem(),
+					sort: sorting('mem'),
+					hideBelow: 'sm',
+					right: true,
+					text: (p: ProcessRow) => formatPercent(p.memPct)
+				},
+				{
+					label: m.processes_col_rss(),
+					sort: sorting('rss'),
+					hideBelow: 'md',
+					right: true,
+					text: (p: ProcessRow) => formatBytes(p.rssBytes)
+				},
+				{
+					label: m.processes_col_elapsed(),
+					sort: sorting('elapsed'),
+					hideBelow: 'lg',
+					text: (p: ProcessRow) => p.elapsed
+				},
+				{ label: m.processes_col_command(), sort: sorting('command'), cell: command }
+			]}
+		>
+			{#snippet actions(p: ProcessRow)}
+				<RowMenu label={m.processes_row_menu({ pid: p.pid })}>
+					<RowMenuItem label={m.processes_kill()} onselect={() => ask(p, 'TERM')} />
+					<RowMenuItem label={m.processes_kill_force()} danger onselect={() => ask(p, 'KILL')} />
+				</RowMenu>
+			{/snippet}
+		</RecordTable>
+	{/if}
+</SectionCard>
 
 {#if pending}
 	{@const p = pending}

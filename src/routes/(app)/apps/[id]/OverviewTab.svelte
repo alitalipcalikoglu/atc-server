@@ -1,13 +1,10 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
-	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
@@ -26,10 +23,10 @@
 	import { formatBytes, formatDuration, formatPercent } from '#lib/format.js';
 	import type { ActionOutcome } from '#lib/services.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { localizeHref } from '#lib/paraglide/runtime.js';
-	import type { ResolvablePath } from '#lib/paths.js';
 	import { releaseLabel } from '#lib/sites.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { href } from '#lib/href.js';
 
 	type Site = { id: string; name: string; domains: string[]; enabled: boolean };
 
@@ -72,7 +69,6 @@
 		{ label: m.apps_kv_node(), value: p?.interpreter ?? app.nodeVersion ?? none(), mono: true }
 	]);
 	const act = (name: string): string => actionUrl(page.url.search, name);
-	const href = (path: string) => resolve(localizeHref(path) as ResolvablePath);
 </script>
 
 {#snippet siteCell(s: Site)}
@@ -88,135 +84,122 @@
 {/snippet}
 
 <CardGrid>
-	<Card.Root>
-		<Card.Header>
-			<Card.Title><h2>{m.apps_process_title()}</h2></Card.Title>
-			<Card.Description>{m.apps_process_desc()}</Card.Description>
-		</Card.Header>
-		<Card.Content class="flex flex-col gap-4">
-			<div data-testid="process-status" data-status={key}>
-				<StatusBadge tone={statusTone(key)} text={statusLabels[key]()} />
-			</div>
-			<KeyValue {items} />
-			{#if canControl(key)}
-				<div class="flex flex-wrap items-center gap-2">
+	<SectionCard title={m.apps_process_title()} description={m.apps_process_desc()} layout="stack">
+		<div data-testid="process-status" data-status={key}>
+			<StatusBadge tone={statusTone(key)} text={statusLabels[key]()} />
+		</div>
+		<KeyValue {items} />
+		{#if canControl(key)}
+			<div class="flex flex-wrap items-center gap-2">
+				<Button
+					type="button"
+					variant="secondary"
+					class="tap"
+					onclick={() => (active = { kind: 'restart', app })}
+				>
+					{m.apps_restart()}
+				</Button>
+				{#if canReload(app)}
 					<Button
 						type="button"
 						variant="secondary"
 						class="tap"
-						onclick={() => (active = { kind: 'restart', app })}
+						onclick={() => (active = { kind: 'reload', app })}
 					>
-						{m.apps_restart()}
+						{m.apps_reload()}
 					</Button>
-					{#if canReload(app)}
-						<Button
-							type="button"
-							variant="secondary"
-							class="tap"
-							onclick={() => (active = { kind: 'reload', app })}
-						>
-							{m.apps_reload()}
-						</Button>
-					{/if}
-					{#if running}
-						<ConfirmForm
-							action={act('process')}
-							fields={{ id: app.id, action: 'stop' }}
-							label={m.apps_stop()}
-							title={m.apps_stop_title({ name: app.name })}
-							description={m.apps_stop_desc()}
-							confirmLabel={m.apps_stop_submit()}
-							onresult={(r: ActionOutcome) => {
-								if (r.type === 'success' && r.data?.ok)
-									toast.success(m.apps_stop_done({ name: app.name }));
-								else if (r.type === 'success' && typeof r.data?.error === 'string')
-									toast.error(r.data.error);
-							}}
-						/>
-					{:else}
-						<Button
-							type="button"
-							variant="secondary"
-							class="tap"
-							onclick={() => (active = { kind: 'start', app })}
-						>
-							{m.apps_start()}
-						</Button>
-					{/if}
-				</div>
-			{:else}
-				<p class="text-sm text-muted-foreground">{m.apps_process_none()}</p>
-			{/if}
-		</Card.Content>
-	</Card.Root>
-	<Card.Root>
-		<ListHeader title={m.apps_sites_title()} description={m.apps_sites_desc()}>
+				{/if}
+				{#if running}
+					<ConfirmForm
+						action={act('process')}
+						fields={{ id: app.id, action: 'stop' }}
+						label={m.apps_stop()}
+						title={m.apps_stop_title({ name: app.name })}
+						description={m.apps_stop_desc()}
+						confirmLabel={m.apps_stop_submit()}
+						onresult={(r: ActionOutcome) => {
+							if (r.type === 'success' && r.data?.ok)
+								toast.success(m.apps_stop_done({ name: app.name }));
+							else if (r.type === 'success' && typeof r.data?.error === 'string')
+								toast.error(r.data.error);
+						}}
+					/>
+				{:else}
+					<Button
+						type="button"
+						variant="secondary"
+						class="tap"
+						onclick={() => (active = { kind: 'start', app })}
+					>
+						{m.apps_start()}
+					</Button>
+				{/if}
+			</div>
+		{:else}
+			<p class="text-sm text-muted-foreground">{m.apps_process_none()}</p>
+		{/if}
+	</SectionCard>
+	<SectionCard title={m.apps_sites_title()} description={m.apps_sites_desc()} layout="stack">
+		{#snippet tools()}
 			<HeaderIconButton label={m.apps_sites_open()} icon={GlobeIcon} href={href('/sites')} />
-		</ListHeader>
-		<Card.Content class="flex flex-col gap-4">
-			{#if sites.length === 0}
-				<EmptyState title={m.apps_sites_empty_title()} description={m.apps_sites_empty_desc()} />
-			{:else}
-				<RecordTable
-					label={m.apps_sites_table()}
-					testid="app-sites"
-					items={sites}
-					rowKey={(s: Site) => s.id}
-					columns={[
-						{ label: m.sites_col_site(), main: true, cell: siteCell },
-						{ label: m.sites_field_domains(), text: (s: Site) => s.domains.join(', ') }
-					]}
-				/>
-			{/if}
-		</Card.Content>
-	</Card.Root>
+		{/snippet}
+
+		{#if sites.length === 0}
+			<EmptyState title={m.apps_sites_empty_title()} description={m.apps_sites_empty_desc()} />
+		{:else}
+			<RecordTable
+				label={m.apps_sites_table()}
+				testid="app-sites"
+				items={sites}
+				rowKey={(s: Site) => s.id}
+				columns={[
+					{ label: m.sites_col_site(), main: true, cell: siteCell },
+					{ label: m.sites_field_domains(), text: (s: Site) => s.domains.join(', ') }
+				]}
+			/>
+		{/if}
+	</SectionCard>
 </CardGrid>
 
 {#if processes.length > 1}
-	<Card.Root>
-		<Card.Header>
-			<Card.Title><h2>{m.apps_processes_title()}</h2></Card.Title>
-			<Card.Description>{m.apps_processes_desc()}</Card.Description>
-		</Card.Header>
-		<Card.Content>
-			<RecordTable
-				label={m.apps_processes_title()}
-				testid="app-processes"
-				items={processes}
-				rowKey={(proc: ProcessRow) => proc.name}
-				row={(proc: ProcessRow) => ({ 'data-process': proc.name })}
-				columns={[
-					{
-						label: m.apps_col_process(),
-						main: true,
-						mono: true,
-						text: (proc: ProcessRow) => proc.name
-					},
-					{ label: m.apps_col_status(), cell: statusCell },
-					{
-						label: m.apps_kv_pid(),
-						hideBelow: 'sm',
-						text: (proc: ProcessRow) => proc.pid ?? none()
-					},
-					{
-						label: m.apps_kv_memory(),
-						right: true,
-						text: (proc: ProcessRow) => formatBytes(proc.memoryBytes)
-					},
-					{
-						label: m.apps_kv_cpu(),
-						hideBelow: 'sm',
-						right: true,
-						text: (proc: ProcessRow) => formatPercent(proc.cpuPct)
-					},
-					{
-						label: m.apps_kv_restarts(),
-						hideBelow: 'sm',
-						right: true,
-						text: (proc: ProcessRow) => proc.restarts
-					}
-				]}
-			/>
-		</Card.Content>
-	</Card.Root>
+	<SectionCard title={m.apps_processes_title()} description={m.apps_processes_desc()}>
+		<RecordTable
+			label={m.apps_processes_title()}
+			testid="app-processes"
+			items={processes}
+			rowKey={(proc: ProcessRow) => proc.name}
+			row={(proc: ProcessRow) => ({ 'data-process': proc.name })}
+			columns={[
+				{
+					label: m.apps_col_process(),
+					main: true,
+					mono: true,
+					text: (proc: ProcessRow) => proc.name
+				},
+				{ label: m.apps_col_status(), cell: statusCell },
+				{
+					label: m.apps_kv_pid(),
+					hideBelow: 'sm',
+					text: (proc: ProcessRow) => proc.pid ?? none()
+				},
+				{
+					label: m.apps_kv_memory(),
+					right: true,
+					text: (proc: ProcessRow) => formatBytes(proc.memoryBytes)
+				},
+				{
+					label: m.apps_kv_cpu(),
+					hideBelow: 'sm',
+					right: true,
+					text: (proc: ProcessRow) => formatPercent(proc.cpuPct)
+				},
+				{
+					label: m.apps_kv_restarts(),
+					hideBelow: 'sm',
+					right: true,
+					text: (proc: ProcessRow) => proc.restarts
+				}
+			]}
+		/>
+	</SectionCard>
 {/if}

@@ -5,17 +5,16 @@
 	import ShieldOffIcon from '@lucide/svelte/icons/shield-off';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import UsersIcon from '@lucide/svelte/icons/users';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import type { ActiveSecurity, UserView } from '#lib/security.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
-	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import AddButton from '#lib/components/app/AddButton.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import RowMenu from '#lib/components/app/RowMenu.svelte';
 	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	let {
 		users,
@@ -43,72 +42,71 @@
 	</span>
 {/snippet}
 
-<Card.Root>
-	<ListHeader title={m.security_users_title()} description={m.security_users_desc()}>
+<SectionCard title={m.security_users_title()} description={m.security_users_desc()}>
+	{#snippet tools()}
 		<RefreshButton scope="security" />
 		<AddButton label={m.security_user_add()} onclick={() => (active = { kind: 'addUser' })} />
-	</ListHeader>
-	<Card.Content>
-		{#if users.length === 0}
-			<EmptyState
-				icon={UsersIcon}
-				title={m.security_users_empty_title()}
-				description={m.security_users_empty_desc()}
-			/>
-		{:else}
-			<RecordTable
-				label={m.security_users_table()}
-				testid="users-table"
-				items={users}
-				rowKey={(u: UserView) => u.name}
-				row={(u: UserView) => ({ 'data-testid': 'user-row', 'data-name': u.name })}
-				columns={[
-					{ label: m.security_col_user(), main: true, wrap: true, cell: userCell },
-					{ label: m.security_col_sudo(), cell: sudoCell },
-					{
-						label: m.security_col_keys(),
-						hideBelow: 'md',
-						text: (u: UserView) => m.security_keys_count({ count: u.keys })
-					}
-				]}
-			>
-				{#snippet actions(u: UserView)}
-					<RowMenu label={m.security_user_menu({ name: u.name })}>
+	{/snippet}
+
+	{#if users.length === 0}
+		<EmptyState
+			icon={UsersIcon}
+			title={m.security_users_empty_title()}
+			description={m.security_users_empty_desc()}
+		/>
+	{:else}
+		<RecordTable
+			label={m.security_users_table()}
+			testid="users-table"
+			items={users}
+			rowKey={(u: UserView) => u.name}
+			row={(u: UserView) => ({ 'data-testid': 'user-row', 'data-name': u.name })}
+			columns={[
+				{ label: m.security_col_user(), main: true, wrap: true, cell: userCell },
+				{ label: m.security_col_sudo(), cell: sudoCell },
+				{
+					label: m.security_col_keys(),
+					hideBelow: 'md',
+					text: (u: UserView) => m.security_keys_count({ count: u.keys })
+				}
+			]}
+		>
+			{#snippet actions(u: UserView)}
+				<RowMenu label={m.security_user_menu({ name: u.name })}>
+					<RowMenuItem
+						icon={LockKeyholeIcon}
+						label={m.security_user_password()}
+						onselect={() => (active = { kind: 'password', user: u })}
+					/>
+					{#if u.sudo}
 						<RowMenuItem
-							icon={LockKeyholeIcon}
-							label={m.security_user_password()}
-							onselect={() => (active = { kind: 'password', user: u })}
+							icon={ShieldOffIcon}
+							label={m.security_user_sudo_revoke()}
+							disabled={!u.canRevoke}
+							onselect={() => (active = { kind: 'sudo', user: u, sudo: false })}
 						/>
-						{#if u.sudo}
-							<RowMenuItem
-								icon={ShieldOffIcon}
-								label={m.security_user_sudo_revoke()}
-								disabled={!u.canRevoke}
-								onselect={() => (active = { kind: 'sudo', user: u, sudo: false })}
-							/>
-						{:else}
-							<RowMenuItem
-								icon={ShieldIcon}
-								label={m.security_user_sudo_grant()}
-								onselect={() => (active = { kind: 'sudo', user: u, sudo: true })}
-							/>
-						{/if}
+					{:else}
 						<RowMenuItem
-							icon={KeyRoundIcon}
-							label={m.security_user_keys()}
-							onselect={() => (keysUser = u.name)}
+							icon={ShieldIcon}
+							label={m.security_user_sudo_grant()}
+							onselect={() => (active = { kind: 'sudo', user: u, sudo: true })}
 						/>
-						{#if u.canDelete}
-							<RowMenuItem
-								icon={Trash2Icon}
-								label={m.security_user_delete()}
-								danger
-								onselect={() => (active = { kind: 'deleteUser', user: u })}
-							/>
-						{/if}
-					</RowMenu>
-				{/snippet}
-			</RecordTable>
-		{/if}
-	</Card.Content>
-</Card.Root>
+					{/if}
+					<RowMenuItem
+						icon={KeyRoundIcon}
+						label={m.security_user_keys()}
+						onselect={() => (keysUser = u.name)}
+					/>
+					{#if u.canDelete}
+						<RowMenuItem
+							icon={Trash2Icon}
+							label={m.security_user_delete()}
+							danger
+							onselect={() => (active = { kind: 'deleteUser', user: u })}
+						/>
+					{/if}
+				</RowMenu>
+			{/snippet}
+		</RecordTable>
+	{/if}
+</SectionCard>

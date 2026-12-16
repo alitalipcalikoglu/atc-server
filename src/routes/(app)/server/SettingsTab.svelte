@@ -2,7 +2,6 @@
 	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
@@ -22,6 +21,7 @@
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import IdentityCard from './IdentityCard.svelte';
 	import PatchRunsCard from './PatchRunsCard.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	let { settings }: { settings: SystemSettings } = $props();
 
@@ -114,239 +114,227 @@
 {/snippet}
 
 <CardGrid>
-	<Card.Root>
-		<Card.Header>
-			<Card.Title><h2>{m.server_settings_clock_title()}</h2></Card.Title>
-			<Card.Description>{m.server_settings_clock_desc()}</Card.Description>
-		</Card.Header>
-		<Card.Content class="flex flex-col gap-4">
-			<SettingRow
-				label={m.server_settings_local_time()}
-				description={m.server_settings_local_time_desc({ zone: settings.timezone })}
-			>
-				{#snippet control()}
-					<span class="text-sm tabular-nums" data-testid="server-local-time">{serverClock}</span>
-				{/snippet}
-			</SettingRow>
-			<form onsubmit={saveTimezone} class="flex flex-col gap-3 sm:flex-row sm:items-start">
-				<div class="min-w-0 flex-1">
-					<ComboboxField
-						id="server-timezone"
-						name="timezone"
-						label={m.server_settings_timezone()}
-						help={m.server_settings_timezone_help()}
-						options={zoneOptions}
-						placeholder={m.server_settings_timezone_search()}
-						emptyText={m.server_settings_timezone_empty()}
-						bind:value={timezone}
+	<SectionCard
+		title={m.server_settings_clock_title()}
+		description={m.server_settings_clock_desc()}
+		layout="stack"
+	>
+		<SettingRow
+			label={m.server_settings_local_time()}
+			description={m.server_settings_local_time_desc({ zone: settings.timezone })}
+		>
+			{#snippet control()}
+				<span class="text-sm tabular-nums" data-testid="server-local-time">{serverClock}</span>
+			{/snippet}
+		</SettingRow>
+		<form onsubmit={saveTimezone} class="flex flex-col gap-3 sm:flex-row sm:items-start">
+			<div class="min-w-0 flex-1">
+				<ComboboxField
+					id="server-timezone"
+					name="timezone"
+					label={m.server_settings_timezone()}
+					help={m.server_settings_timezone_help()}
+					options={zoneOptions}
+					placeholder={m.server_settings_timezone_search()}
+					emptyText={m.server_settings_timezone_empty()}
+					bind:value={timezone}
+				/>
+			</div>
+			<!-- label (14 px) + gap (6 px): the button sits level with the select, above its help line -->
+			<div class="sm:pt-5">
+				<Button type="submit" class="tap" disabled={timezone === settings.timezone}>
+					{m.server_settings_timezone_save()}
+				</Button>
+			</div>
+		</form>
+		<SettingRow label={m.server_settings_ntp()} description={m.server_settings_ntp_desc()}>
+			{#snippet badge()}
+				<StatusBadge
+					tone={settings.ntpSynchronized ? 'ok' : settings.ntp ? 'info' : 'warn'}
+					text={settings.ntpSynchronized
+						? m.server_settings_ntp_synced()
+						: settings.ntp
+							? m.server_settings_ntp_waiting()
+							: m.server_settings_ntp_disabled()}
+				/>
+			{/snippet}
+			{#snippet control()}
+				<div class="flex items-center gap-3">
+					<Switch
+						id="server-ntp"
+						aria-label={m.server_settings_ntp()}
+						checked={settings.ntp}
+						disabled={ntpBusy}
+						onCheckedChange={(v: boolean) => void toggleNtp(v)}
 					/>
 				</div>
-				<!-- label (14 px) + gap (6 px): the button sits level with the select, above its help line -->
-				<div class="sm:pt-5">
-					<Button type="submit" class="tap" disabled={timezone === settings.timezone}>
-						{m.server_settings_timezone_save()}
-					</Button>
-				</div>
-			</form>
-			<SettingRow label={m.server_settings_ntp()} description={m.server_settings_ntp_desc()}>
-				{#snippet badge()}
-					<StatusBadge
-						tone={settings.ntpSynchronized ? 'ok' : settings.ntp ? 'info' : 'warn'}
-						text={settings.ntpSynchronized
-							? m.server_settings_ntp_synced()
-							: settings.ntp
-								? m.server_settings_ntp_waiting()
-								: m.server_settings_ntp_disabled()}
-					/>
-				{/snippet}
-				{#snippet control()}
-					<div class="flex items-center gap-3">
-						<Switch
-							id="server-ntp"
-							aria-label={m.server_settings_ntp()}
-							checked={settings.ntp}
-							disabled={ntpBusy}
-							onCheckedChange={(v: boolean) => void toggleNtp(v)}
-						/>
-					</div>
-				{/snippet}
-			</SettingRow>
-		</Card.Content>
-	</Card.Root>
+			{/snippet}
+		</SettingRow>
+	</SectionCard>
 
 	<IdentityCard {settings} {act} />
 
-	<Card.Root>
-		<Card.Header>
-			<Card.Title><h2>{m.server_settings_network_title()}</h2></Card.Title>
-			<Card.Description>{m.server_settings_network_desc()}</Card.Description>
-		</Card.Header>
-		<Card.Content>
-			<RecordTable
-				label={m.server_settings_network_title()}
-				testid="network-table"
-				items={settings.network}
-				rowKey={(n: Iface) => n.name}
-				row={(n: Iface) => ({ 'data-iface': n.name })}
-				columns={[
-					{ label: m.server_settings_col_iface(), cell: settingsColIfaceCell },
-					{
-						label: m.server_settings_col_addresses(),
-						mono: true,
-						cell: settingsColAddressesCell
-					}
-				]}
-			/>
-		</Card.Content>
-	</Card.Root>
+	<SectionCard
+		title={m.server_settings_network_title()}
+		description={m.server_settings_network_desc()}
+	>
+		<RecordTable
+			label={m.server_settings_network_title()}
+			testid="network-table"
+			items={settings.network}
+			rowKey={(n: Iface) => n.name}
+			row={(n: Iface) => ({ 'data-iface': n.name })}
+			columns={[
+				{ label: m.server_settings_col_iface(), cell: settingsColIfaceCell },
+				{
+					label: m.server_settings_col_addresses(),
+					mono: true,
+					cell: settingsColAddressesCell
+				}
+			]}
+		/>
+	</SectionCard>
 
-	<Card.Root>
-		<Card.Header>
-			<Card.Title><h2>{m.server_settings_memory_title()}</h2></Card.Title>
-			<Card.Description>{m.server_settings_memory_desc()}</Card.Description>
-		</Card.Header>
-		<Card.Content class="flex flex-col gap-4">
+	<SectionCard
+		title={m.server_settings_memory_title()}
+		description={m.server_settings_memory_desc()}
+		layout="stack"
+	>
+		<SettingRow
+			label={m.server_settings_swap()}
+			description={settings.swap.file
+				? m.server_settings_swap_desc({
+						file: settings.swap.file,
+						used: formatBytes(settings.swap.usedBytes)
+					})
+				: m.server_settings_swap_none_desc()}
+		>
+			{#snippet control()}
+				<div class="flex flex-wrap items-center justify-end gap-2">
+					<span class="text-sm tabular-nums" data-testid="server-swap">
+						{formatBytes(settings.swap.totalBytes)}
+					</span>
+					<Button
+						variant="secondary"
+						class="tap"
+						onclick={() => {
+							swapGb = String(swapGbNow || 2);
+							swapOpen = true;
+						}}
+					>
+						{m.server_settings_swap_change()}
+					</Button>
+					{#if settings.swap.file}
+						<ConfirmButton
+							label={m.server_settings_swap_remove()}
+							title={m.server_settings_swap_remove_title()}
+							description={m.server_settings_swap_remove_desc({
+								size: formatBytes(settings.swap.totalBytes)
+							})}
+							confirmLabel={m.server_settings_swap_remove_confirm()}
+							onconfirm={removeSwap}
+						/>
+					{/if}
+				</div>
+			{/snippet}
+		</SettingRow>
+	</SectionCard>
+
+	<SectionCard
+		title={m.server_settings_auto_title()}
+		description={m.server_settings_auto_card_desc()}
+		layout="rows"
+		data-testid="auto-updates"
+	>
+		<SettingRow
+			label={m.server_settings_auto()}
+			description={auto.installed
+				? m.server_settings_auto_desc()
+				: m.server_settings_auto_missing()}
+		>
+			{#snippet control()}
+				<Switch
+					id="server-auto-updates"
+					aria-label={m.server_settings_auto()}
+					checked={auto.enabled}
+					disabled={autoBusy || !auto.installed}
+					onCheckedChange={(v: boolean) => void toggleAutoUpdates(v)}
+				/>
+			{/snippet}
+		</SettingRow>
+		{#if auto.installed}
 			<SettingRow
-				label={m.server_settings_swap()}
-				description={settings.swap.file
-					? m.server_settings_swap_desc({
-							file: settings.swap.file,
-							used: formatBytes(settings.swap.usedBytes)
-						})
-					: m.server_settings_swap_none_desc()}
+				label={m.server_settings_auto_last()}
+				description={m.server_settings_auto_last_desc()}
 			>
 				{#snippet control()}
-					<div class="flex flex-wrap items-center justify-end gap-2">
-						<span class="text-sm tabular-nums" data-testid="server-swap">
-							{formatBytes(settings.swap.totalBytes)}
-						</span>
-						<Button
-							variant="secondary"
-							class="tap"
-							onclick={() => {
-								swapGb = String(swapGbNow || 2);
-								swapOpen = true;
-							}}
-						>
-							{m.server_settings_swap_change()}
-						</Button>
-						{#if settings.swap.file}
-							<ConfirmButton
-								label={m.server_settings_swap_remove()}
-								title={m.server_settings_swap_remove_title()}
-								description={m.server_settings_swap_remove_desc({
-									size: formatBytes(settings.swap.totalBytes)
-								})}
-								confirmLabel={m.server_settings_swap_remove_confirm()}
-								onconfirm={removeSwap}
-							/>
-						{/if}
-					</div>
+					<span class="text-sm tabular-nums">
+						{auto.lastRunAt ? formatDateTime(auto.lastRunAt) : m.server_settings_auto_never()}
+					</span>
 				{/snippet}
 			</SettingRow>
-		</Card.Content>
-	</Card.Root>
-
-	<Card.Root data-testid="auto-updates">
-		<Card.Header>
-			<Card.Title><h2>{m.server_settings_auto_title()}</h2></Card.Title>
-			<Card.Description>{m.server_settings_auto_card_desc()}</Card.Description>
-		</Card.Header>
-		<Card.Content class="divide-y">
+			<SettingRow label={m.server_settings_auto_next()}>
+				{#snippet control()}
+					<span class="text-sm tabular-nums" data-testid="auto-next">
+						{auto.nextRunAt ? formatDateTime(auto.nextRunAt) : m.server_settings_auto_not_planned()}
+					</span>
+				{/snippet}
+			</SettingRow>
 			<SettingRow
-				label={m.server_settings_auto()}
-				description={auto.installed
-					? m.server_settings_auto_desc()
-					: m.server_settings_auto_missing()}
+				label={m.server_settings_auto_reboot()}
+				description={auto.autoReboot
+					? m.server_settings_auto_reboot_self()
+					: m.server_settings_auto_reboot_manual()}
 			>
 				{#snippet control()}
-					<Switch
-						id="server-auto-updates"
-						aria-label={m.server_settings_auto()}
-						checked={auto.enabled}
-						disabled={autoBusy || !auto.installed}
-						onCheckedChange={(v: boolean) => void toggleAutoUpdates(v)}
+					<StatusBadge
+						tone={auto.rebootRequired ? 'warn' : 'ok'}
+						text={auto.rebootRequired
+							? m.server_settings_auto_reboot_needed()
+							: m.server_settings_auto_reboot_none()}
 					/>
 				{/snippet}
 			</SettingRow>
-			{#if auto.installed}
-				<SettingRow
-					label={m.server_settings_auto_last()}
-					description={m.server_settings_auto_last_desc()}
-				>
-					{#snippet control()}
-						<span class="text-sm tabular-nums">
-							{auto.lastRunAt ? formatDateTime(auto.lastRunAt) : m.server_settings_auto_never()}
-						</span>
-					{/snippet}
-				</SettingRow>
-				<SettingRow label={m.server_settings_auto_next()}>
-					{#snippet control()}
-						<span class="text-sm tabular-nums" data-testid="auto-next">
-							{auto.nextRunAt
-								? formatDateTime(auto.nextRunAt)
-								: m.server_settings_auto_not_planned()}
-						</span>
-					{/snippet}
-				</SettingRow>
-				<SettingRow
-					label={m.server_settings_auto_reboot()}
-					description={auto.autoReboot
-						? m.server_settings_auto_reboot_self()
-						: m.server_settings_auto_reboot_manual()}
-				>
-					{#snippet control()}
-						<StatusBadge
-							tone={auto.rebootRequired ? 'warn' : 'ok'}
-							text={auto.rebootRequired
-								? m.server_settings_auto_reboot_needed()
-								: m.server_settings_auto_reboot_none()}
-						/>
-					{/snippet}
-				</SettingRow>
-			{/if}
-		</Card.Content>
-	</Card.Root>
+		{/if}
+	</SectionCard>
 
-	<Card.Root>
-		<Card.Header>
-			<Card.Title><h2>{m.server_settings_power_title()}</h2></Card.Title>
-			<Card.Description>{m.server_settings_power_desc()}</Card.Description>
-		</Card.Header>
-		<Card.Content class="flex flex-col gap-4">
-			{#if powering}
-				<Alert.Root role="status" data-testid="powering">
-					<Alert.Title>
-						{powering === 'reboot'
-							? m.server_settings_rebooting_title()
-							: m.server_settings_poweroff_title_done()}
-					</Alert.Title>
-					<Alert.Description>
-						{powering === 'reboot'
-							? m.server_settings_rebooting_desc()
-							: m.server_settings_poweroff_desc_done()}
-					</Alert.Description>
-				</Alert.Root>
-			{/if}
-			<div class="flex flex-wrap gap-2">
-				<ConfirmButton
-					label={m.server_settings_reboot()}
-					title={m.server_settings_reboot_title()}
-					description={m.server_settings_reboot_desc()}
-					confirmLabel={m.server_settings_reboot_confirm()}
-					onconfirm={() => power('reboot')}
-				/>
-				<!-- danger-outline like ConfirmButton; the confirm itself is the password dialog below -->
-				<Button
-					variant="outline"
-					class="tap border-destructive/50 text-destructive hover:text-destructive"
-					onclick={() => (poweroffOpen = true)}
-				>
-					{m.server_settings_poweroff()}
-				</Button>
-			</div>
-		</Card.Content>
-	</Card.Root>
+	<SectionCard
+		title={m.server_settings_power_title()}
+		description={m.server_settings_power_desc()}
+		layout="stack"
+	>
+		{#if powering}
+			<Alert.Root role="status" data-testid="powering">
+				<Alert.Title>
+					{powering === 'reboot'
+						? m.server_settings_rebooting_title()
+						: m.server_settings_poweroff_title_done()}
+				</Alert.Title>
+				<Alert.Description>
+					{powering === 'reboot'
+						? m.server_settings_rebooting_desc()
+						: m.server_settings_poweroff_desc_done()}
+				</Alert.Description>
+			</Alert.Root>
+		{/if}
+		<div class="flex flex-wrap gap-2">
+			<ConfirmButton
+				label={m.server_settings_reboot()}
+				title={m.server_settings_reboot_title()}
+				description={m.server_settings_reboot_desc()}
+				confirmLabel={m.server_settings_reboot_confirm()}
+				onconfirm={() => power('reboot')}
+			/>
+			<!-- danger-outline like ConfirmButton; the confirm itself is the password dialog below -->
+			<Button
+				variant="outline"
+				class="tap border-destructive/50 text-destructive hover:text-destructive"
+				onclick={() => (poweroffOpen = true)}
+			>
+				{m.server_settings_poweroff()}
+			</Button>
+		</div>
+	</SectionCard>
 </CardGrid>
 
 {#if auto.installed}

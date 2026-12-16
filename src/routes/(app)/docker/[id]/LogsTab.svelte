@@ -4,7 +4,6 @@
 	import { toast } from 'svelte-sonner';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
@@ -18,7 +17,7 @@
 	import { createSseClient } from '#lib/sse-client.svelte.js';
 	import EraserIcon from '@lucide/svelte/icons/eraser';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
-	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	/** The browser keeps this many lines; older ones scroll away. */
 	const MAX_LINES = 2000;
@@ -69,8 +68,12 @@
 	});
 </script>
 
-<Card.Root>
-	<ListHeader title={m.docker_logs_title()} description={m.docker_logs_desc({ lines: 200 })}>
+<SectionCard
+	title={m.docker_logs_title()}
+	description={m.docker_logs_desc({ lines: 200 })}
+	layout="stack"
+>
+	{#snippet tools()}
 		<RefreshButton scope="container" />
 		<ConfirmForm
 			action={actionUrl(page.url.search, 'logsClear')}
@@ -89,30 +92,29 @@
 					toast.error(r.data.error);
 			}}
 		/>
-	</ListHeader>
-	<Card.Content class="flex flex-col gap-4">
-		{#if logs === null}
-			<FormError message={m.docker_logs_failed()} />
-		{/if}
-		<div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
-			<span class="text-sm text-muted-foreground" data-testid="logs-count">
-				{m.journal_count({ count: rows.length })}
-			</span>
-			<div class="flex min-h-9 items-center gap-2">
-				<Switch id="docker-logs-live" bind:checked={live} />
-				<Label for="docker-logs-live">{m.journal_live()}</Label>
-				{#if live}
-					<StatusBadge
-						tone={sse.connected ? 'ok' : 'warn'}
-						text={sse.connected ? m.journal_live_connected() : m.journal_live_reconnecting()}
-					/>
-				{/if}
-			</div>
+	{/snippet}
+
+	{#if logs === null}
+		<FormError message={m.docker_logs_failed()} />
+	{/if}
+	<div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
+		<span class="text-sm text-muted-foreground" data-testid="logs-count">
+			{m.journal_count({ count: rows.length })}
+		</span>
+		<div class="flex min-h-9 items-center gap-2">
+			<Switch id="docker-logs-live" bind:checked={live} />
+			<Label for="docker-logs-live">{m.journal_live()}</Label>
+			{#if live}
+				<StatusBadge
+					tone={sse.connected ? 'ok' : 'warn'}
+					text={sse.connected ? m.journal_live_connected() : m.journal_live_reconnecting()}
+				/>
+			{/if}
 		</div>
-		{#if rows.length === 0 && !live}
-			<EmptyState title={m.docker_logs_empty_title()} description={m.docker_logs_empty_desc()} />
-		{:else}
-			<LogView {rows} follow label={m.docker_logs_label()} class="h-[60vh] min-h-64" />
-		{/if}
-	</Card.Content>
-</Card.Root>
+	</div>
+	{#if rows.length === 0 && !live}
+		<EmptyState title={m.docker_logs_empty_title()} description={m.docker_logs_empty_desc()} />
+	{:else}
+		<LogView {rows} follow label={m.docker_logs_label()} class="h-[60vh] min-h-64" />
+	{/if}
+</SectionCard>

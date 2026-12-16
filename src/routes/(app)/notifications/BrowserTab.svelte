@@ -5,7 +5,6 @@
 	import { toast } from 'svelte-sonner';
 	import BellOffIcon from '@lucide/svelte/icons/bell-off';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import CopyButton from '#lib/components/app/CopyButton.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
@@ -18,7 +17,7 @@
 	import type { PushView } from '#lib/server/notification-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
-	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	let { push }: { push: PushView } = $props();
 
@@ -126,80 +125,69 @@
 	);
 </script>
 
-<Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.notif_push_title()}</h2></Card.Title>
-		<Card.Description>{m.notif_push_desc()}</Card.Description>
-	</Card.Header>
-	<Card.Content class="divide-y">
-		<div data-testid="push-state" data-state={pushState}>
-			<SettingRow label={m.notif_push_switch()} description={stateText}>
-				{#snippet control()}
-					<Switch
-						bind:checked={() => pushState === 'on', (v) => void toggle(v)}
-						disabled={busy ||
-							pushState === 'checking' ||
-							pushState === 'unsupported' ||
-							pushState === 'denied'}
-						aria-label={m.notif_push_switch()}
-					/>
-				{/snippet}
-			</SettingRow>
-		</div>
-		<SettingRow label={m.notif_push_key()} description={m.notif_push_key_desc()}>
+<SectionCard title={m.notif_push_title()} description={m.notif_push_desc()} layout="rows">
+	<div data-testid="push-state" data-state={pushState}>
+		<SettingRow label={m.notif_push_switch()} description={stateText}>
 			{#snippet control()}
-				<code class="min-w-0 truncate text-sm" data-testid="vapid-key">
-					{push.publicKey.slice(0, 24)}…
-				</code>
-				<CopyButton value={push.publicKey} label={m.notif_push_key()} />
+				<Switch
+					bind:checked={() => pushState === 'on', (v) => void toggle(v)}
+					disabled={busy ||
+						pushState === 'checking' ||
+						pushState === 'unsupported' ||
+						pushState === 'denied'}
+					aria-label={m.notif_push_switch()}
+				/>
 			{/snippet}
 		</SettingRow>
-	</Card.Content>
-</Card.Root>
+	</div>
+	<SettingRow label={m.notif_push_key()} description={m.notif_push_key_desc()}>
+		{#snippet control()}
+			<code class="min-w-0 truncate text-sm" data-testid="vapid-key">
+				{push.publicKey.slice(0, 24)}…
+			</code>
+			<CopyButton value={push.publicKey} label={m.notif_push_key()} />
+		{/snippet}
+	</SettingRow>
+</SectionCard>
 
-<Card.Root>
-	<ListHeader
-		title={m.notif_subs_title()}
-		description={m.notif_subs_desc({ count: push.subscriptions.length })}
-	>
+<SectionCard
+	title={m.notif_subs_title()}
+	description={m.notif_subs_desc({ count: push.subscriptions.length })}
+>
+	{#snippet tools()}
 		<RefreshButton scope="notifications" />
-	</ListHeader>
-	<Card.Content>
-		{#if push.subscriptions.length === 0}
-			<div data-testid="no-subscriptions">
-				<EmptyState
-					icon={BellOffIcon}
-					title={m.notif_subs_empty_title()}
-					description={m.notif_subs_empty_desc()}
-				/>
-			</div>
-		{:else}
-			<div class="divide-y" data-testid="subscriptions">
-				{#each push.subscriptions as s (s.id)}
-					<div
-						class="flex min-w-0 flex-col gap-2 py-3"
-						data-testid="subscription"
-						data-host={s.host}
-					>
-						<div class="min-w-0">
-							<KeyValue
-								items={[
-									{ label: m.notif_subs_host(), value: s.host, mono: true },
-									{ label: m.notif_subs_agent(), value: shortUserAgent(s.userAgent) },
-									{ label: m.notif_subs_created(), value: formatDateTime(s.createdAt) }
-								]}
-							/>
-						</div>
-						<div class="self-end">
-							<DangerIconButton
-								label={m.notif_subs_remove_label({ host: s.host })}
-								disabled={busyId === s.id}
-								onclick={() => void removeRow(s.id, s.host)}
-							/>
-						</div>
+	{/snippet}
+
+	{#if push.subscriptions.length === 0}
+		<div data-testid="no-subscriptions">
+			<EmptyState
+				icon={BellOffIcon}
+				title={m.notif_subs_empty_title()}
+				description={m.notif_subs_empty_desc()}
+			/>
+		</div>
+	{:else}
+		<div class="divide-y" data-testid="subscriptions">
+			{#each push.subscriptions as s (s.id)}
+				<div class="flex min-w-0 flex-col gap-2 py-3" data-testid="subscription" data-host={s.host}>
+					<div class="min-w-0">
+						<KeyValue
+							items={[
+								{ label: m.notif_subs_host(), value: s.host, mono: true },
+								{ label: m.notif_subs_agent(), value: shortUserAgent(s.userAgent) },
+								{ label: m.notif_subs_created(), value: formatDateTime(s.createdAt) }
+							]}
+						/>
 					</div>
-				{/each}
-			</div>
-		{/if}
-	</Card.Content>
-</Card.Root>
+					<div class="self-end">
+						<DangerIconButton
+							label={m.notif_subs_remove_label({ host: s.host })}
+							disabled={busyId === s.id}
+							onclick={() => void removeRow(s.id, s.host)}
+						/>
+					</div>
+				</div>
+			{/each}
+		</div>
+	{/if}
+</SectionCard>

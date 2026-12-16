@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import PackageIcon from '@lucide/svelte/icons/package';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
@@ -16,6 +15,7 @@
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { toast } from 'svelte-sonner';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	let {
 		data,
@@ -50,68 +50,62 @@
 	</div>
 {/snippet}
 
-<Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.selfupdate_releases_title()}</h2></Card.Title>
-		<Card.Description>{m.selfupdate_releases_desc()}</Card.Description>
-	</Card.Header>
-	<Card.Content>
-		{#if releases && releases.items.length > 0}
-			<RecordTable
-				label={m.selfupdate_releases_title()}
-				items={releases.items}
-				rowKey={(row: Row) => row.path}
-				row={() => ({ 'data-testid': 'release-row' })}
-				columns={[
-					{ label: m.selfupdate_col_version(), main: true, cell: versionCell },
-					{
-						label: m.selfupdate_col_installed(),
-						hideBelow: 'sm',
-						text: (row: Row) => formatDateTime(row.installedAt)
-					}
-				]}
-			>
-				{#snippet actions(row: Row)}
-					{@const active = row.path === releases.current}
-					{#if !active}
-						<div class="inline-flex items-center gap-2">
-							<Button variant="secondary" class="tap" disabled={busy} onclick={() => ask(row)}>
-								{m.selfupdate_switch()}
-							</Button>
-							<ConfirmForm
-								action={actionUrl(page.url.search, 'updateRemoveRelease')}
-								fields={{ path: row.path }}
-								iconComponent={Trash2Icon}
-								label={m.selfupdate_release_remove_label({
-									version: formatVersion(row.version)
-								})}
-								title={m.selfupdate_release_remove_title({
-									version: formatVersion(row.version)
-								})}
-								description={m.selfupdate_release_remove_desc()}
-								confirmLabel={m.selfupdate_release_remove_confirm()}
-								onresult={(r: ActionOutcome) => {
-									if (r.type === 'success' && r.data?.ok)
-										toast.success(
-											m.selfupdate_release_removed({ version: formatVersion(row.version) })
-										);
-									else if (r.type === 'success' && typeof r.data?.error === 'string')
-										toast.error(r.data.error);
-								}}
-							/>
-						</div>
-					{/if}
-				{/snippet}
-			</RecordTable>
-		{:else}
-			<EmptyState
-				icon={PackageIcon}
-				title={m.selfupdate_releases_empty_title()}
-				description={m.selfupdate_releases_empty_desc()}
-			/>
-		{/if}
-	</Card.Content>
-</Card.Root>
+<SectionCard title={m.selfupdate_releases_title()} description={m.selfupdate_releases_desc()}>
+	{#if releases && releases.items.length > 0}
+		<RecordTable
+			label={m.selfupdate_releases_title()}
+			items={releases.items}
+			rowKey={(row: Row) => row.path}
+			row={() => ({ 'data-testid': 'release-row' })}
+			columns={[
+				{ label: m.selfupdate_col_version(), main: true, cell: versionCell },
+				{
+					label: m.selfupdate_col_installed(),
+					hideBelow: 'sm',
+					text: (row: Row) => formatDateTime(row.installedAt)
+				}
+			]}
+		>
+			{#snippet actions(row: Row)}
+				{@const active = row.path === releases.current}
+				{#if !active}
+					<div class="inline-flex items-center gap-2">
+						<Button variant="secondary" class="tap" disabled={busy} onclick={() => ask(row)}>
+							{m.selfupdate_switch()}
+						</Button>
+						<ConfirmForm
+							action={actionUrl(page.url.search, 'updateRemoveRelease')}
+							fields={{ path: row.path }}
+							iconComponent={Trash2Icon}
+							label={m.selfupdate_release_remove_label({
+								version: formatVersion(row.version)
+							})}
+							title={m.selfupdate_release_remove_title({
+								version: formatVersion(row.version)
+							})}
+							description={m.selfupdate_release_remove_desc()}
+							confirmLabel={m.selfupdate_release_remove_confirm()}
+							onresult={(r: ActionOutcome) => {
+								if (r.type === 'success' && r.data?.ok)
+									toast.success(
+										m.selfupdate_release_removed({ version: formatVersion(row.version) })
+									);
+								else if (r.type === 'success' && typeof r.data?.error === 'string')
+									toast.error(r.data.error);
+							}}
+						/>
+					</div>
+				{/if}
+			{/snippet}
+		</RecordTable>
+	{:else}
+		<EmptyState
+			icon={PackageIcon}
+			title={m.selfupdate_releases_empty_title()}
+			description={m.selfupdate_releases_empty_desc()}
+		/>
+	{/if}
+</SectionCard>
 
 <FormDialog
 	bind:open

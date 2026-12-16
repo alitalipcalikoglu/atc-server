@@ -2,7 +2,6 @@
 	import { fetchRunLog } from '#lib/backups.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { resolve } from '$app/paths';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -26,11 +25,10 @@
 		triggerLabels
 	} from '#lib/backup-labels.js';
 	import { formatDateTime } from '#lib/format.js';
-	import type { ResolvablePath } from '#lib/paths.js';
 	import type { BackupData } from '#lib/server/backup-view.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { localizeHref } from '#lib/paraglide/runtime.js';
-	import FileManager from '#lib/components/files/FileManager.svelte';
+	import { href } from '#lib/href.js';
+	import FilesDialog from '#lib/components/files/FilesDialog.svelte';
 
 	let {
 		active = $bindable(null),
@@ -130,8 +128,7 @@
 			.filter((l) => l !== '')
 			.map((text, id) => ({ id, text }))
 	);
-	const dumpsHref = (id: string) =>
-		resolve(localizeHref(`/databases/${id}?tab=dumps`) as ResolvablePath);
+	const dumpsHref = (id: string) => href(`/databases/${id}?tab=dumps`);
 </script>
 
 {#if active?.kind === 'install'}
@@ -439,18 +436,12 @@
 	</Dialog.Content>
 </Dialog.Root>
 
-<Dialog.Root bind:open={dialogs.browse.open}>
-	<Dialog.Content
-		size="lg"
-		class="max-h-[calc(100dvh-2rem)] overflow-y-auto"
-		data-testid="browse-dialog"
-	>
-		{#if active?.kind === 'browse'}
-			<Dialog.Header>
-				<Dialog.Title>{m.backup_browse_title()}</Dialog.Title>
-				<Dialog.Description class="font-mono break-all">{active.path}</Dialog.Description>
-			</Dialog.Header>
-			<FileManager start={active.path} />
-		{/if}
-	</Dialog.Content>
-</Dialog.Root>
+{#if active?.kind === 'browse'}
+	<FilesDialog
+		bind:open={dialogs.browse.open}
+		title={m.backup_browse_title()}
+		path={active.path}
+		testid="browse-dialog"
+		start={active.path}
+	/>
+{/if}

@@ -1,9 +1,7 @@
 <script lang="ts">
 	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
-	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -13,6 +11,7 @@
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import AddButton from '#lib/components/app/AddButton.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	let {
 		volumes,
@@ -35,8 +34,8 @@
 	<span class="text-sm text-muted-foreground">{v.driver}</span>
 {/snippet}
 
-<Card.Root>
-	<ListHeader title={m.docker_volumes_title()} description={m.docker_volumes_desc()}>
+<SectionCard title={m.docker_volumes_title()} description={m.docker_volumes_desc()}>
+	{#snippet tools()}
 		{#if volumes.length > 0}
 			<SearchField id="volume-filter" label={m.docker_volumes_filter_label()} bind:value={query} />
 		{/if}
@@ -45,42 +44,41 @@
 			label={m.docker_volume_create()}
 			onclick={() => (active = { kind: 'createVolume' })}
 		/>
-	</ListHeader>
-	<Card.Content>
-		{#if volumes.length === 0}
-			<EmptyState
-				icon={HardDriveIcon}
-				title={m.docker_volumes_empty_title()}
-				description={m.docker_volumes_empty_desc()}
-			/>
-		{:else if visible.length === 0}
-			<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
-		{:else}
-			<RecordTable
-				label={m.docker_volumes_table()}
-				testid="volumes-table"
-				items={visible}
-				rowKey={(v: VolumeSummary) => v.name}
-				row={(v: VolumeSummary) => ({ 'data-testid': 'volume-row', 'data-name': v.name })}
-				columns={[
-					{ label: m.docker_col_volume(), main: true, cell: volumeCell },
-					{
-						label: m.docker_col_mountpoint(),
-						hideBelow: 'md',
-						mono: true,
-						text: (v: VolumeSummary) => v.mountpoint
-					}
-				]}
-			>
-				{#snippet actions(v: VolumeSummary)}
-					<DangerIconButton
-						label={m.docker_volume_remove_label({ name: v.name })}
-						disabled={v.inUse}
-						reason={m.docker_error_volume_in_use()}
-						onclick={() => (active = { kind: 'removeVolume', volume: v })}
-					/>
-				{/snippet}
-			</RecordTable>
-		{/if}
-	</Card.Content>
-</Card.Root>
+	{/snippet}
+
+	{#if volumes.length === 0}
+		<EmptyState
+			icon={HardDriveIcon}
+			title={m.docker_volumes_empty_title()}
+			description={m.docker_volumes_empty_desc()}
+		/>
+	{:else if visible.length === 0}
+		<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
+	{:else}
+		<RecordTable
+			label={m.docker_volumes_table()}
+			testid="volumes-table"
+			items={visible}
+			rowKey={(v: VolumeSummary) => v.name}
+			row={(v: VolumeSummary) => ({ 'data-testid': 'volume-row', 'data-name': v.name })}
+			columns={[
+				{ label: m.docker_col_volume(), main: true, cell: volumeCell },
+				{
+					label: m.docker_col_mountpoint(),
+					hideBelow: 'md',
+					mono: true,
+					text: (v: VolumeSummary) => v.mountpoint
+				}
+			]}
+		>
+			{#snippet actions(v: VolumeSummary)}
+				<DangerIconButton
+					label={m.docker_volume_remove_label({ name: v.name })}
+					disabled={v.inUse}
+					reason={m.docker_error_volume_in_use()}
+					onclick={() => (active = { kind: 'removeVolume', volume: v })}
+				/>
+			{/snippet}
+		</RecordTable>
+	{/if}
+</SectionCard>

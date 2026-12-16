@@ -4,6 +4,19 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-17
+
+### Değişenler
+- Sunucu › Diskler › Uzak diskler: satır menüsündeki "Aç" klasörü sayfadan ayrılmadan bir pencerede gösterir.
+- Dosyalar › Kopyala ve Taşı: hedef artık yazılmaz, seçilir. Önce disk (bu sunucu, takılı ve uzak diskler), sonra yalnızca klasörlerin göründüğü sade bir ekran; seçilen yerin tam yolu alana kendiliğinden yazılır.
+- Uzun süren kopyalama ve taşıma ilerleme yüzdesiyle arka planda sürer.
+- Kopyalanan dosyalar sahibini, izinlerini ve tarihini korur.
+- Kartlar, sekmeler ve sayfa bağlantıları tek ortak komponentten çizilir; telefonda her kartın düğmeleri aynı yerdedir.
+
+### Düzeltilenler
+- Giriş: oturum yokken olmayan bir adres açıldıysa girişten sonra 404 yerine ana sayfa gelir.
+- Dosyalar: başka bir diske taşıma hata veriyordu; büyük dosyaların kopyası 15 saniyede kesiliyordu.
+
 ## [1.5.0] - 2026-12-17
 
 ### Eklenenler

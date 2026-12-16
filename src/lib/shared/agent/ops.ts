@@ -737,9 +737,10 @@ export const ops = {
 			.strict(),
 		result: z.object({ ok: z.literal(true) })
 	},
-	'fs.copy': {
-		params: z.object({ from: absPath, to: absPath }).strict(),
-		result: z.object({ ok: z.literal(true) })
+	'fs.transfer': {
+		// Job: streams `progress` { bytes, total }. Copies or moves to any disk; `to` is the new full path.
+		params: z.object({ from: absPath, to: absPath, move: z.boolean() }).strict(),
+		result: z.object({ ok: z.literal(true), bytes: nonNeg, files: nonNeg })
 	},
 	'fs.delete': {
 		params: z

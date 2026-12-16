@@ -1,16 +1,14 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import { actionUrl } from '#lib/action-url.js';
 	import { emptyAppValues, type ActiveApp, type AppValues } from '#lib/apps.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { localizeHref } from '#lib/paraglide/runtime.js';
-	import type { ResolvablePath } from '#lib/paths.js';
 	import AppFields from './AppFields.svelte';
+	import { href } from '#lib/href.js';
 
 	let {
 		active = $bindable(null),
@@ -68,7 +66,7 @@
 		submitLabel={m.apps_create_submit()}
 		onsuccess={(data: Record<string, unknown>) => {
 			toast.success(m.apps_create_done({ name: values.name }));
-			void goto(resolve(localizeHref(`/apps/${String(data.id)}?tab=deploy`) as ResolvablePath));
+			void goto(href(`/apps/${String(data.id)}?tab=deploy`));
 		}}
 	>
 		{#snippet children(errors: Record<string, string>)}

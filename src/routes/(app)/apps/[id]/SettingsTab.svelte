@@ -3,7 +3,6 @@
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
@@ -12,6 +11,7 @@
 	import type { ActionOutcome } from '#lib/services.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import AppFields from '../AppFields.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	let {
 		app,
@@ -31,61 +31,49 @@
 	const act = (name: string): string => actionUrl(page.url.search, name);
 </script>
 
-<Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.apps_settings_title()}</h2></Card.Title>
-		<Card.Description>{m.apps_settings_desc()}</Card.Description>
-	</Card.Header>
-	<Card.Content>
-		<form
-			method="POST"
-			action={act('update')}
-			class="flex min-w-0 flex-col gap-4"
-			use:enhance={() => {
-				saving = true;
-				error = null;
-				fieldErrors = {};
-				return async ({ result, update }) => {
-					saving = false;
-					const data = result.type === 'success' ? result.data : undefined;
-					if (data?.ok) {
-						await update({ reset: false });
-						toast.success(m.apps_settings_saved({ name: values.name }));
-					} else if (data) {
-						error = typeof data.error === 'string' ? data.error : m.apps_error_invalid();
-						fieldErrors = (data.fieldErrors as Record<string, string> | undefined) ?? {};
-					}
-				};
-			}}
-		>
-			<FormError message={error ?? undefined} />
-			<AppFields bind:values {runtimes} errors={fieldErrors} idPrefix="app-settings" mode="edit" />
-			<div>
-				<LoadingButton type="submit" class="tap" loading={saving}>
-					{saving ? m.action_saving() : m.action_save()}
-				</LoadingButton>
-			</div>
-		</form>
-	</Card.Content>
-</Card.Root>
+<SectionCard title={m.apps_settings_title()} description={m.apps_settings_desc()}>
+	<form
+		method="POST"
+		action={act('update')}
+		class="flex min-w-0 flex-col gap-4"
+		use:enhance={() => {
+			saving = true;
+			error = null;
+			fieldErrors = {};
+			return async ({ result, update }) => {
+				saving = false;
+				const data = result.type === 'success' ? result.data : undefined;
+				if (data?.ok) {
+					await update({ reset: false });
+					toast.success(m.apps_settings_saved({ name: values.name }));
+				} else if (data) {
+					error = typeof data.error === 'string' ? data.error : m.apps_error_invalid();
+					fieldErrors = (data.fieldErrors as Record<string, string> | undefined) ?? {};
+				}
+			};
+		}}
+	>
+		<FormError message={error ?? undefined} />
+		<AppFields bind:values {runtimes} errors={fieldErrors} idPrefix="app-settings" mode="edit" />
+		<div>
+			<LoadingButton type="submit" class="tap" loading={saving}>
+				{saving ? m.action_saving() : m.action_save()}
+			</LoadingButton>
+		</div>
+	</form>
+</SectionCard>
 
-<Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.apps_danger_title()}</h2></Card.Title>
-		<Card.Description>{m.apps_danger_desc()}</Card.Description>
-	</Card.Header>
-	<Card.Content>
-		<ConfirmForm
-			action={act('delete')}
-			fields={{ id: app.id }}
-			label={m.apps_delete()}
-			title={m.apps_delete_title({ name: app.name })}
-			description={m.apps_delete_desc({ user: app.user, dir: app.dir })}
-			confirmLabel={m.apps_delete_submit()}
-			onresult={(r: ActionOutcome) => {
-				if (r.type === 'success' && r.data?.ok === false)
-					toast.error(typeof r.data.error === 'string' ? r.data.error : m.apps_error_invalid());
-			}}
-		/>
-	</Card.Content>
-</Card.Root>
+<SectionCard title={m.apps_danger_title()} description={m.apps_danger_desc()}>
+	<ConfirmForm
+		action={act('delete')}
+		fields={{ id: app.id }}
+		label={m.apps_delete()}
+		title={m.apps_delete_title({ name: app.name })}
+		description={m.apps_delete_desc({ user: app.user, dir: app.dir })}
+		confirmLabel={m.apps_delete_submit()}
+		onresult={(r: ActionOutcome) => {
+			if (r.type === 'success' && r.data?.ok === false)
+				toast.error(typeof r.data.error === 'string' ? r.data.error : m.apps_error_invalid());
+		}}
+	/>
+</SectionCard>

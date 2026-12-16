@@ -1,15 +1,10 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import XIcon from '@lucide/svelte/icons/x';
 	import * as Alert from '#lib/components/ui/alert/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
-	import TabList from '#lib/components/app/TabList.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import ComboboxField from '#lib/components/app/ComboboxField.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
@@ -32,6 +27,8 @@
 	import type { PageProps } from './$types';
 	import LogOutIcon from '@lucide/svelte/icons/log-out';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import PageTabs from '#lib/components/app/PageTabs.svelte';
 
 	let { data, form }: PageProps = $props();
 
@@ -116,13 +113,6 @@
 		})
 	}));
 
-	function selectTab(value: string): void {
-		const params = new SvelteURLSearchParams(page.url.search);
-		params.set('tab', value);
-		// eslint-disable-next-line svelte/no-navigation-without-resolve -- same-page query change
-		void goto(`?${params.toString()}`, { reset: false });
-	}
-
 	type Session = PageProps['data']['sessions'][number];
 </script>
 
@@ -143,22 +133,15 @@
 
 <PageHeader title={m.nav_settings()} />
 
-<Tabs.Root value={tab} onValueChange={selectTab}>
-	<TabList>
-		{#each TABS as t (t)}
-			<Tabs.Trigger value={t} class="tap h-9 flex-none">{tabLabels[t]()}</Tabs.Trigger>
-		{/each}
-	</TabList>
-
-	<Tabs.Content value="general">
-		<CardGrid>
-			<div class="flex min-w-0 flex-col gap-section">
-				<Card.Root>
-					<Card.Header>
-						<Card.Title><h2>{m.settings_general_title()}</h2></Card.Title>
-						<Card.Description>{m.settings_general_description()}</Card.Description>
-					</Card.Header>
-					<Card.Content>
+<PageTabs tabs={TABS} labels={tabLabels} value={tab}>
+	{#snippet children(t: keyof typeof tabLabels)}
+		{#if t === 'general'}
+			<CardGrid>
+				<div class="flex min-w-0 flex-col gap-section">
+					<SectionCard
+						title={m.settings_general_title()}
+						description={m.settings_general_description()}
+					>
 						<form
 							method="POST"
 							action="?tab=general&/saveName"
@@ -193,29 +176,24 @@
 								</LoadingButton>
 							</div>
 						</form>
-					</Card.Content>
-				</Card.Root>
-				<Card.Root>
-					<Card.Header>
-						<Card.Title><h2>{m.settings_appearance_title()}</h2></Card.Title>
-						<Card.Description>{m.settings_appearance_description()}</Card.Description>
-					</Card.Header>
-					<Card.Content class="divide-y">
+					</SectionCard>
+					<SectionCard
+						title={m.settings_appearance_title()}
+						description={m.settings_appearance_description()}
+						layout="rows"
+					>
 						<SettingRow label={m.theme_label()} description={m.settings_theme_description()}>
 							{#snippet control()}<ThemeToggle />{/snippet}
 						</SettingRow>
 						<SettingRow label={m.locale_label()} description={m.settings_locale_description()}>
 							{#snippet control()}<LocaleSwitch />{/snippet}
 						</SettingRow>
-					</Card.Content>
-				</Card.Root>
-			</div>
-			<Card.Root>
-				<Card.Header>
-					<Card.Title><h2>{m.settings_datetime_title()}</h2></Card.Title>
-					<Card.Description>{m.settings_datetime_description()}</Card.Description>
-				</Card.Header>
-				<Card.Content>
+					</SectionCard>
+				</div>
+				<SectionCard
+					title={m.settings_datetime_title()}
+					description={m.settings_datetime_description()}
+				>
 					<form
 						method="POST"
 						action="?tab=general&/saveDateTime"
@@ -266,19 +244,14 @@
 							</LoadingButton>
 						</div>
 					</form>
-				</Card.Content>
-			</Card.Root>
-		</CardGrid>
-	</Tabs.Content>
-
-	<Tabs.Content value="account">
-		<CardGrid>
-			<Card.Root>
-				<Card.Header>
-					<Card.Title><h2>{m.settings_username_title()}</h2></Card.Title>
-					<Card.Description>{m.settings_username_description()}</Card.Description>
-				</Card.Header>
-				<Card.Content>
+				</SectionCard>
+			</CardGrid>
+		{:else if t === 'account'}
+			<CardGrid>
+				<SectionCard
+					title={m.settings_username_title()}
+					description={m.settings_username_description()}
+				>
 					<form
 						method="POST"
 						action="?tab=account&/changeUsername"
@@ -313,14 +286,11 @@
 							</LoadingButton>
 						</div>
 					</form>
-				</Card.Content>
-			</Card.Root>
-			<Card.Root>
-				<Card.Header>
-					<Card.Title><h2>{m.settings_password_title()}</h2></Card.Title>
-					<Card.Description>{m.settings_password_description()}</Card.Description>
-				</Card.Header>
-				<Card.Content>
+				</SectionCard>
+				<SectionCard
+					title={m.settings_password_title()}
+					description={m.settings_password_description()}
+				>
 					<form
 						method="POST"
 						action="?tab=account&/changePassword"
@@ -374,18 +344,14 @@
 							</LoadingButton>
 						</div>
 					</form>
-				</Card.Content>
-			</Card.Root>
-		</CardGrid>
-	</Tabs.Content>
-
-	<Tabs.Content value="security" class="flex flex-col gap-section">
-		<Card.Root>
-			<Card.Header>
-				<Card.Title><h2>{m.settings_security_title()}</h2></Card.Title>
-				<Card.Description>{m.settings_security_description()}</Card.Description>
-			</Card.Header>
-			<Card.Content class="divide-y">
+				</SectionCard>
+			</CardGrid>
+		{:else if t === 'security'}
+			<SectionCard
+				title={m.settings_security_title()}
+				description={m.settings_security_description()}
+				layout="rows"
+			>
 				<SettingRow label={m.settings_2fa_label()} description={m.settings_2fa_description()}>
 					{#snippet badge()}
 						<span data-testid="totp-state">
@@ -437,23 +403,22 @@
 						{/snippet}
 					</SettingRow>
 				{/if}
-			</Card.Content>
-		</Card.Root>
-		{#if totpForm?.disabled}
-			<Alert.Root role="status">
-				<CircleCheckIcon />
-				<Alert.Title>{m.settings_2fa_disabled()}</Alert.Title>
-			</Alert.Root>
-		{:else if totpForm?.error}
-			<div><FormError message={totpForm.error} /></div>
-		{/if}
-		{#if totpForm?.secret}
-			<Card.Root data-testid="totp-setup">
-				<Card.Header>
-					<Card.Title><h2>{m.settings_2fa_setup_title()}</h2></Card.Title>
-					<Card.Description>{m.totp_setup_intro()}</Card.Description>
-				</Card.Header>
-				<Card.Content class="flex flex-col gap-4">
+			</SectionCard>
+			{#if totpForm?.disabled}
+				<Alert.Root role="status">
+					<CircleCheckIcon />
+					<Alert.Title>{m.settings_2fa_disabled()}</Alert.Title>
+				</Alert.Root>
+			{:else if totpForm?.error}
+				<div><FormError message={totpForm.error} /></div>
+			{/if}
+			{#if totpForm?.secret}
+				<SectionCard
+					title={m.settings_2fa_setup_title()}
+					description={m.totp_setup_intro()}
+					layout="stack"
+					data-testid="totp-setup"
+				>
 					<div
 						class="mx-auto size-48 overflow-hidden rounded-md border"
 						role="img"
@@ -495,20 +460,13 @@
 							</LoadingButton>
 						</div>
 					</form>
-				</Card.Content>
-			</Card.Root>
-		{/if}
-		{#if codesForm?.codes}
-			<Card.Root>
-				<Card.Header>
-					<Card.Title>
-						<h2>
-							{codesForm.enabled ? m.settings_2fa_enabled_title() : m.settings_new_codes_title()}
-						</h2>
-					</Card.Title>
-					<Card.Description>{m.settings_new_codes_description()}</Card.Description>
-				</Card.Header>
-				<Card.Content>
+				</SectionCard>
+			{/if}
+			{#if codesForm?.codes}
+				<SectionCard
+					title={codesForm.enabled ? m.settings_2fa_enabled_title() : m.settings_new_codes_title()}
+					description={m.settings_new_codes_description()}
+				>
 					<ul
 						class="grid grid-cols-2 gap-2 rounded-md border p-3 font-mono text-sm"
 						data-testid="recovery-codes"
@@ -517,14 +475,14 @@
 							<li>{code}</li>
 						{/each}
 					</ul>
-				</Card.Content>
-			</Card.Root>
-		{/if}
-		<Card.Root>
-			<Card.Header>
-				<Card.Title><h2>{m.settings_sessions_title()}</h2></Card.Title>
-				<Card.Description>{m.settings_sessions_description()}</Card.Description>
-				<Card.Action class="flex flex-wrap items-center justify-end gap-2">
+				</SectionCard>
+			{/if}
+			<SectionCard
+				title={m.settings_sessions_title()}
+				description={m.settings_sessions_description()}
+				layout="stack"
+			>
+				{#snippet tools()}
 					<RefreshButton scope="settings" />
 					{#if data.sessions.length > 1}
 						<ConfirmForm
@@ -538,9 +496,8 @@
 							confirmLabel={m.sessions_revoke_confirm()}
 						/>
 					{/if}
-				</Card.Action>
-			</Card.Header>
-			<Card.Content class="flex flex-col gap-4">
+				{/snippet}
+
 				<FormError message={sessionsForm?.error} />
 				{#if sessionsForm?.revoked !== undefined}
 					<Alert.Root role="status">
@@ -586,33 +543,27 @@
 						{/if}
 					{/snippet}
 				</RecordTable>
-			</Card.Content>
-		</Card.Root>
-	</Tabs.Content>
-
-	<Tabs.Content value="maintenance" class="flex flex-col gap-section">
-		{#if data.maintenance}
-			<MaintenanceTab
-				values={data.maintenance.values}
-				status={data.maintenance.status}
-				logs={data.maintenance.logs}
-				restores={data.maintenance.restores}
-				form={maintenanceForm}
-			/>
+			</SectionCard>
+		{:else if t === 'maintenance'}
+			{#if data.maintenance}
+				<MaintenanceTab
+					values={data.maintenance.values}
+					status={data.maintenance.status}
+					logs={data.maintenance.logs}
+					restores={data.maintenance.restores}
+					form={maintenanceForm}
+				/>
+			{/if}
+		{:else if t === 'dependencies'}
+			{#if data.dependencies}
+				<DependenciesTab data={data.dependencies} />
+			{:else if tab === 'dependencies'}
+				<FormError message={m.deps_unavailable()} />
+			{/if}
+		{:else if t === 'updates'}
+			{#if data.updates}
+				<UpdatesTab data={data.updates} />
+			{/if}
 		{/if}
-	</Tabs.Content>
-
-	<Tabs.Content value="dependencies" class="flex flex-col gap-section">
-		{#if data.dependencies}
-			<DependenciesTab data={data.dependencies} />
-		{:else if tab === 'dependencies'}
-			<FormError message={m.deps_unavailable()} />
-		{/if}
-	</Tabs.Content>
-
-	<Tabs.Content value="updates" class="flex flex-col gap-section">
-		{#if data.updates}
-			<UpdatesTab data={data.updates} />
-		{/if}
-	</Tabs.Content>
-</Tabs.Root>
+	{/snippet}
+</PageTabs>

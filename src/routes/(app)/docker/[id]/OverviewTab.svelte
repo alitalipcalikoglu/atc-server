@@ -1,6 +1,5 @@
 <script lang="ts">
 	import * as Alert from '#lib/components/ui/alert/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
@@ -21,9 +20,9 @@
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
-	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	type Detail = {
 		created: string | null;
@@ -104,9 +103,16 @@
 	</Alert.Root>
 {/if}
 
+{#snippet envTools()}
+	<div class="flex items-center gap-2">
+		<Label for="env-reveal" class="text-sm font-normal">{m.docker_env_reveal()}</Label>
+		<Switch id="env-reveal" bind:checked={reveal} />
+	</div>
+{/snippet}
+
 <CardGrid>
-	<Card.Root>
-		<ListHeader title={m.docker_overview_title()} description={m.docker_overview_desc()}>
+	<SectionCard title={m.docker_overview_title()} description={m.docker_overview_desc()}>
+		{#snippet tools()}
 			<RefreshButton scope="container" />
 			{#if editable}
 				<HeaderIconButton
@@ -133,49 +139,38 @@
 				icon={RotateCcwIcon}
 				onclick={() => (active = { kind: 'restart', container })}
 			/>
-		</ListHeader>
-		<Card.Content>
-			<KeyValue {items} />
-		</Card.Content>
-	</Card.Root>
+		{/snippet}
 
-	<Card.Root>
-		<Card.Header>
-			<Card.Title><h2>{m.docker_env_title()}</h2></Card.Title>
-			<Card.Description>{m.docker_env_desc()}</Card.Description>
-			{#if detail.env.some((e) => e.secret)}
-				<Card.Action>
-					<div class="flex items-center gap-2">
-						<Label for="env-reveal" class="text-sm font-normal">{m.docker_env_reveal()}</Label>
-						<Switch id="env-reveal" bind:checked={reveal} />
-					</div>
-				</Card.Action>
-			{/if}
-		</Card.Header>
-		<Card.Content>
-			{#if detail.env.length === 0}
-				<EmptyState
-					icon={ListIcon}
-					title={m.docker_env_empty_title()}
-					description={m.docker_env_empty_desc()}
-				/>
-			{:else}
-				<RecordTable
-					label={m.docker_env_title()}
-					testid="env-table"
-					items={detail.env}
-					rowKey={(e: EnvVar) => e.key}
-					row={(e: EnvVar) => ({ 'data-env-key': e.key })}
-					columns={[
-						{ label: m.docker_col_env_key(), mono: true, text: (e: EnvVar) => e.key },
-						{
-							label: m.docker_col_env_value(),
-							mono: true,
-							text: (e: EnvVar) => (e.secret && !reveal ? '••••••••' : e.value)
-						}
-					]}
-				/>
-			{/if}
-		</Card.Content>
-	</Card.Root>
+		<KeyValue {items} />
+	</SectionCard>
+
+	<SectionCard
+		title={m.docker_env_title()}
+		description={m.docker_env_desc()}
+		tools={detail.env.some((e) => e.secret) ? envTools : undefined}
+	>
+		{#if detail.env.length === 0}
+			<EmptyState
+				icon={ListIcon}
+				title={m.docker_env_empty_title()}
+				description={m.docker_env_empty_desc()}
+			/>
+		{:else}
+			<RecordTable
+				label={m.docker_env_title()}
+				testid="env-table"
+				items={detail.env}
+				rowKey={(e: EnvVar) => e.key}
+				row={(e: EnvVar) => ({ 'data-env-key': e.key })}
+				columns={[
+					{ label: m.docker_col_env_key(), mono: true, text: (e: EnvVar) => e.key },
+					{
+						label: m.docker_col_env_value(),
+						mono: true,
+						text: (e: EnvVar) => (e.secret && !reveal ? '••••••••' : e.value)
+					}
+				]}
+			/>
+		{/if}
+	</SectionCard>
 </CardGrid>

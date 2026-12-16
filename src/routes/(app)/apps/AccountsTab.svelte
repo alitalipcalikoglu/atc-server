@@ -3,10 +3,8 @@
 	import { toast } from 'svelte-sonner';
 	import GithubIcon from '@lucide/svelte/icons/folder-git-2';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
-	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
@@ -21,6 +19,7 @@
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import AddButton from '#lib/components/app/AddButton.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	let { accounts, onadd }: { accounts: readonly GitAccountView[]; onadd: () => void } = $props();
 
@@ -73,64 +72,63 @@
 	</div>
 {/snippet}
 
-<Card.Root>
-	<ListHeader title={m.git_accounts_title()} description={m.git_accounts_desc()}>
+<SectionCard title={m.git_accounts_title()} description={m.git_accounts_desc()}>
+	{#snippet tools()}
 		{#if accounts.length > 0}
 			<SearchField id="account-filter" label={m.git_accounts_filter_label()} bind:value={query} />
 		{/if}
 		<RefreshButton scope="apps" />
 		<AddButton label={m.git_accounts_add()} onclick={onadd} />
-	</ListHeader>
-	<Card.Content>
-		{#if accounts.length === 0}
-			<EmptyState
-				icon={GithubIcon}
-				title={m.git_accounts_empty_title()}
-				description={m.git_accounts_empty_desc()}
-			/>
-		{:else if visible.length === 0}
-			<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
-		{:else}
-			<RecordTable
-				label={m.git_accounts_title()}
-				testid="git-accounts"
-				items={visible}
-				rowKey={(a: GitAccountView) => a.id}
-				row={(a: GitAccountView) => ({ 'data-testid': 'git-account-row', 'data-login': a.login })}
-				columns={[
-					{ label: m.git_accounts_col_account(), main: true, cell: accountsColAccountCell },
-					{ label: m.git_accounts_col_token(), hideBelow: 'sm', cell: accountsColTokenCell },
-					{
-						label: m.git_accounts_col_checked(),
-						hideBelow: 'sm',
-						muted: true,
-						text: (a: GitAccountView) =>
-							a.checkedAt ? formatDateTime(a.checkedAt) : m.apps_value_none()
-					}
-				]}
-			>
-				{#snippet actions(a: GitAccountView)}
-					<LoadingButton
-						type="button"
-						variant="outline"
-						size="icon"
-						class="tap"
-						loading={checking === a.id}
-						aria-label={m.git_accounts_recheck({ login: a.login })}
-						title={m.git_accounts_recheck({ login: a.login })}
-						onclick={() => void recheck(a)}
-					>
-						{#if checking !== a.id}<RefreshCwIcon />{/if}
-					</LoadingButton>
-					<DangerIconButton
-						label={m.git_accounts_remove({ login: a.login })}
-						onclick={() => (removing = a)}
-					/>
-				{/snippet}
-			</RecordTable>
-		{/if}
-	</Card.Content>
-</Card.Root>
+	{/snippet}
+
+	{#if accounts.length === 0}
+		<EmptyState
+			icon={GithubIcon}
+			title={m.git_accounts_empty_title()}
+			description={m.git_accounts_empty_desc()}
+		/>
+	{:else if visible.length === 0}
+		<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
+	{:else}
+		<RecordTable
+			label={m.git_accounts_title()}
+			testid="git-accounts"
+			items={visible}
+			rowKey={(a: GitAccountView) => a.id}
+			row={(a: GitAccountView) => ({ 'data-testid': 'git-account-row', 'data-login': a.login })}
+			columns={[
+				{ label: m.git_accounts_col_account(), main: true, cell: accountsColAccountCell },
+				{ label: m.git_accounts_col_token(), hideBelow: 'sm', cell: accountsColTokenCell },
+				{
+					label: m.git_accounts_col_checked(),
+					hideBelow: 'sm',
+					muted: true,
+					text: (a: GitAccountView) =>
+						a.checkedAt ? formatDateTime(a.checkedAt) : m.apps_value_none()
+				}
+			]}
+		>
+			{#snippet actions(a: GitAccountView)}
+				<LoadingButton
+					type="button"
+					variant="outline"
+					size="icon"
+					class="tap"
+					loading={checking === a.id}
+					aria-label={m.git_accounts_recheck({ login: a.login })}
+					title={m.git_accounts_recheck({ login: a.login })}
+					onclick={() => void recheck(a)}
+				>
+					{#if checking !== a.id}<RefreshCwIcon />{/if}
+				</LoadingButton>
+				<DangerIconButton
+					label={m.git_accounts_remove({ login: a.login })}
+					onclick={() => (removing = a)}
+				/>
+			{/snippet}
+		</RecordTable>
+	{/if}
+</SectionCard>
 
 {#if removing}
 	{@const target = removing}

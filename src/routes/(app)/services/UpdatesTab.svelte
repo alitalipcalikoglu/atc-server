@@ -6,7 +6,6 @@
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import * as Alert from '#lib/components/ui/alert/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
@@ -19,8 +18,8 @@
 	import { createSseClient } from '#lib/sse-client.svelte.js';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import CircleArrowUpIcon from '@lucide/svelte/icons/circle-arrow-up';
-	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	let { updates, upgradeJobId }: { updates: Updates; upgradeJobId: string | null } = $props();
 
@@ -165,14 +164,15 @@
 		</Alert.Root>
 	{/if}
 
-	<Card.Root>
-		<ListHeader
-			title={m.updates_title()}
-			description={m.updates_description({
-				count: updates.packages.length,
-				checkedAt: formatDateTime(updates.checkedAt)
-			})}
-		>
+	<SectionCard
+		title={m.updates_title()}
+		description={m.updates_description({
+			count: updates.packages.length,
+			checkedAt: formatDateTime(updates.checkedAt)
+		})}
+		layout="stack"
+	>
+		{#snippet tools()}
 			<form
 				method="POST"
 				action="?tab=updates&/refreshUpdates"
@@ -205,57 +205,55 @@
 					onresult={onUpgrade}
 				/>
 			{/if}
-		</ListHeader>
-		<Card.Content class="flex flex-col gap-4">
-			{#if updates.packages.length === 0}
-				<EmptyState title={m.updates_empty_title()} description={m.updates_empty_description()} />
-			{:else}
-				<RecordTable
-					label={m.updates_title()}
-					items={updates.packages}
-					rowKey={(pkg: Package) => pkg.name}
-					row={() => ({ 'data-testid': 'package-row' })}
-					columns={[
-						{ label: m.updates_col_name(), main: true, cell: nameCell },
-						{
-							label: m.updates_col_current(),
-							hideBelow: 'md',
-							mono: true,
-							text: (pkg: Package) => pkg.current
-						},
-						{
-							label: m.updates_col_candidate(),
-							mono: true,
-							text: (pkg: Package) => pkg.candidate
-						}
-					]}
-				/>
-			{/if}
-		</Card.Content>
-	</Card.Root>
+		{/snippet}
+
+		{#if updates.packages.length === 0}
+			<EmptyState title={m.updates_empty_title()} description={m.updates_empty_description()} />
+		{:else}
+			<RecordTable
+				label={m.updates_title()}
+				items={updates.packages}
+				rowKey={(pkg: Package) => pkg.name}
+				row={() => ({ 'data-testid': 'package-row' })}
+				columns={[
+					{ label: m.updates_col_name(), main: true, cell: nameCell },
+					{
+						label: m.updates_col_current(),
+						hideBelow: 'md',
+						mono: true,
+						text: (pkg: Package) => pkg.current
+					},
+					{
+						label: m.updates_col_candidate(),
+						mono: true,
+						text: (pkg: Package) => pkg.candidate
+					}
+				]}
+			/>
+		{/if}
+	</SectionCard>
 
 	{#if jobId}
-		<Card.Root data-testid="upgrade-job">
-			<Card.Header>
-				<Card.Title><h2>{m.updates_job_title()}</h2></Card.Title>
-				<Card.Description>{m.updates_job_description()}</Card.Description>
-			</Card.Header>
-			<Card.Content class="flex flex-col gap-4">
-				<div><StatusBadge tone={jobTone} text={jobText} /></div>
-				{#if jobEnd?.status === 'ok'}
-					<Alert.Root role="status">
-						<Alert.Title>
-							{m.updates_job_done({ count: jobEnd.result?.upgraded ?? 0 })}
-						</Alert.Title>
-					</Alert.Root>
-				{:else if jobEnd?.status === 'failed'}
-					<FormError message={m.updates_job_error({ error: jobEnd.error ?? '' })} />
-				{/if}
-				{#if jobLines.length === 0 && running}
-					<p class="text-sm text-muted-foreground">{m.updates_job_waiting()}</p>
-				{/if}
-				<LogView rows={jobLines} follow label={m.updates_job_log()} class="h-72" />
-			</Card.Content>
-		</Card.Root>
+		<SectionCard
+			title={m.updates_job_title()}
+			description={m.updates_job_description()}
+			layout="stack"
+			data-testid="upgrade-job"
+		>
+			<div><StatusBadge tone={jobTone} text={jobText} /></div>
+			{#if jobEnd?.status === 'ok'}
+				<Alert.Root role="status">
+					<Alert.Title>
+						{m.updates_job_done({ count: jobEnd.result?.upgraded ?? 0 })}
+					</Alert.Title>
+				</Alert.Root>
+			{:else if jobEnd?.status === 'failed'}
+				<FormError message={m.updates_job_error({ error: jobEnd.error ?? '' })} />
+			{/if}
+			{#if jobLines.length === 0 && running}
+				<p class="text-sm text-muted-foreground">{m.updates_job_waiting()}</p>
+			{/if}
+			<LogView rows={jobLines} follow label={m.updates_job_log()} class="h-72" />
+		</SectionCard>
 	{/if}
 {/if}

@@ -39,9 +39,11 @@ export default defineConfig(
 		}
 	},
 	{
-		// Override or add rule settings here, such as:
-		// 'svelte/button-has-type': 'error'
-		rules: {}
+		rules: {
+			// links go through `href()` (src/lib/href.ts), which the rule cannot follow into another
+			// module; `app-link` in scripts/dup-check.mjs enforces it instead
+			'svelte/no-navigation-without-resolve': 'off'
+		}
 	},
 	{
 		files: ['scripts/**/*.mjs', 'server/**/*.mjs'],

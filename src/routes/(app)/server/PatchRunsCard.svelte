@@ -2,13 +2,9 @@
 	// Proof that the daily security patching works: every run with what it installed and what it
 	// left out, and the patches that still wait.
 	import ListIcon from '@lucide/svelte/icons/list';
-	import { resolve } from '$app/paths';
-	import type { ResolvablePath } from '#lib/paths.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
-	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -16,7 +12,8 @@
 	import { formatDateTime } from '#lib/format.js';
 	import { nameList, type KeptPackage, type PatchRun } from '#lib/patches.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { localizeHref } from '#lib/paraglide/runtime.js';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { href } from '#lib/href.js';
 
 	let {
 		runs,
@@ -86,68 +83,66 @@
 	{/if}
 {/snippet}
 
-<Card.Root data-testid="patch-runs">
-	<ListHeader title={m.patches_title()} description={m.patches_desc()}>
-		{#snippet badges()}
-			{#if pending}
-				<StatusBadge
-					tone={pending.length > 0 ? 'warn' : 'ok'}
-					text={pending.length > 0
-						? m.patches_pending({ count: pending.length })
-						: m.patches_pending_none()}
-				/>
-			{/if}
-		{/snippet}
-	</ListHeader>
-	<Card.Content class="flex flex-col gap-4">
-		{#if pending && pending.length > 0}
-			<div class="flex flex-wrap items-center justify-between gap-3">
-				<p class="min-w-0 flex-1 basis-56 text-sm" data-testid="patches-pending">
-					{m.patches_pending_names({ names: nameList(pending, 8) })}
-				</p>
-				<Button
-					variant="secondary"
-					class="tap"
-					href={resolve(localizeHref('/services?tab=updates') as ResolvablePath)}
-				>
-					{m.patches_open_updates()}
+<SectionCard
+	title={m.patches_title()}
+	description={m.patches_desc()}
+	layout="stack"
+	data-testid="patch-runs"
+>
+	{#snippet badges()}
+		{#if pending}
+			<StatusBadge
+				tone={pending.length > 0 ? 'warn' : 'ok'}
+				text={pending.length > 0
+					? m.patches_pending({ count: pending.length })
+					: m.patches_pending_none()}
+			/>
+		{/if}
+	{/snippet}
+
+	{#if pending && pending.length > 0}
+		<div class="flex flex-wrap items-center justify-between gap-3">
+			<p class="min-w-0 flex-1 basis-56 text-sm" data-testid="patches-pending">
+				{m.patches_pending_names({ names: nameList(pending, 8) })}
+			</p>
+			<Button variant="secondary" class="tap" href={href('/services?tab=updates')}>
+				{m.patches_open_updates()}
+			</Button>
+		</div>
+	{/if}
+	{#if runs.length === 0}
+		<EmptyState title={m.patches_empty_title()} description={m.patches_empty_desc()} />
+	{:else}
+		<RecordTable
+			label={m.patches_title()}
+			items={visible}
+			rowKey={(r: PatchRun) => r.startedAt}
+			row={(r: PatchRun) => ({ 'data-testid': 'patch-run', 'data-result': r.result })}
+			columns={[{ label: m.patches_col_run(), main: true, wrap: true, cell: runCell }]}
+		>
+			{#snippet actions(r: PatchRun)}
+				{#if hasDetail(r)}
+					<Button
+						variant="ghost"
+						size="icon"
+						class="tap"
+						aria-label={m.patches_details({ time: formatDateTime(r.startedAt) })}
+						onclick={() => (shown = r)}
+					>
+						<ListIcon />
+					</Button>
+				{/if}
+			{/snippet}
+		</RecordTable>
+		{#if runs.length > FIRST}
+			<div>
+				<Button variant="secondary" class="tap" onclick={() => (all = !all)}>
+					{all ? m.patches_show_less() : m.patches_show_all({ count: runs.length })}
 				</Button>
 			</div>
 		{/if}
-		{#if runs.length === 0}
-			<EmptyState title={m.patches_empty_title()} description={m.patches_empty_desc()} />
-		{:else}
-			<RecordTable
-				label={m.patches_title()}
-				items={visible}
-				rowKey={(r: PatchRun) => r.startedAt}
-				row={(r: PatchRun) => ({ 'data-testid': 'patch-run', 'data-result': r.result })}
-				columns={[{ label: m.patches_col_run(), main: true, wrap: true, cell: runCell }]}
-			>
-				{#snippet actions(r: PatchRun)}
-					{#if hasDetail(r)}
-						<Button
-							variant="ghost"
-							size="icon"
-							class="tap"
-							aria-label={m.patches_details({ time: formatDateTime(r.startedAt) })}
-							onclick={() => (shown = r)}
-						>
-							<ListIcon />
-						</Button>
-					{/if}
-				{/snippet}
-			</RecordTable>
-			{#if runs.length > FIRST}
-				<div>
-					<Button variant="secondary" class="tap" onclick={() => (all = !all)}>
-						{all ? m.patches_show_less() : m.patches_show_all({ count: runs.length })}
-					</Button>
-				</div>
-			{/if}
-		{/if}
-	</Card.Content>
-</Card.Root>
+	{/if}
+</SectionCard>
 
 <Dialog.Root open={shown !== null} onOpenChange={(v) => (v ? null : (shown = null))}>
 	<Dialog.Content class="sm:max-w-2xl">

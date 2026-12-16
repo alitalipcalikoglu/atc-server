@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
@@ -16,6 +15,7 @@
 	import { postAction } from '#lib/post-action.js';
 	import type { ActionOutcome } from '#lib/services.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	let {
 		database,
@@ -65,107 +65,89 @@
 	}
 </script>
 
-<Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.db_settings_title()}</h2></Card.Title>
-		<Card.Description>{m.db_settings_desc()}</Card.Description>
-	</Card.Header>
-	<Card.Content>
-		<form onsubmit={save} class="flex flex-col gap-4" data-testid="db-settings-form">
-			<FormError message={error ?? undefined} />
+<SectionCard title={m.db_settings_title()} description={m.db_settings_desc()}>
+	<form onsubmit={save} class="flex flex-col gap-4" data-testid="db-settings-form">
+		<FormError message={error ?? undefined} />
+		<TextField
+			id="db-settings-name"
+			name="name"
+			label={m.db_field_name()}
+			error={fieldErrors.name}
+			bind:value={name}
+			required
+		/>
+		{#if hasUsers}
 			<TextField
-				id="db-settings-name"
-				name="name"
-				label={m.db_field_name()}
-				error={fieldErrors.name}
-				bind:value={name}
-				required
+				id="db-settings-dbname"
+				name="dbName"
+				label={m.db_field_dbname()}
+				help={database.engine === 'mariadb'
+					? m.db_error_dbname_fixed()
+					: m.db_settings_ident_help()}
+				error={fieldErrors.dbName}
+				readonly={database.engine === 'mariadb'}
+				bind:value={dbName}
 			/>
-			{#if hasUsers}
-				<TextField
-					id="db-settings-dbname"
-					name="dbName"
-					label={m.db_field_dbname()}
-					help={database.engine === 'mariadb'
-						? m.db_error_dbname_fixed()
-						: m.db_settings_ident_help()}
-					error={fieldErrors.dbName}
-					readonly={database.engine === 'mariadb'}
-					bind:value={dbName}
-				/>
-				<TextField
-					id="db-settings-dbuser"
-					name="dbUser"
-					label={m.db_field_dbuser()}
-					help={m.db_settings_ident_help()}
-					error={fieldErrors.dbUser}
-					bind:value={dbUser}
-				/>
-			{/if}
-			<SettingRow label={m.db_field_expose()} description={m.db_field_expose_help()}>
-				{#snippet control()}
-					<Switch id="db-settings-expose" aria-label={m.db_field_expose()} bind:checked={expose} />
-				{/snippet}
-			</SettingRow>
-			{#if rebuilds}
-				<WarnAlert title={m.db_settings_rebuild_title()}>{m.db_settings_rebuild_desc()}</WarnAlert>
-			{/if}
-			<div class="flex justify-end">
-				<LoadingButton type="submit" loading={busy} class="tap">
-					{m.db_settings_save()}
-				</LoadingButton>
-			</div>
-		</form>
-	</Card.Content>
-</Card.Root>
-
-<Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.db_password_title()}</h2></Card.Title>
-		<Card.Description>{m.db_password_desc()}</Card.Description>
-	</Card.Header>
-	<Card.Content>
-		<SettingRow label={m.db_password_label()} description={m.db_password_help()}>
+			<TextField
+				id="db-settings-dbuser"
+				name="dbUser"
+				label={m.db_field_dbuser()}
+				help={m.db_settings_ident_help()}
+				error={fieldErrors.dbUser}
+				bind:value={dbUser}
+			/>
+		{/if}
+		<SettingRow label={m.db_field_expose()} description={m.db_field_expose_help()}>
 			{#snippet control()}
-				<ConfirmForm
-					action={act('password')}
-					fields={{ id: database.id }}
-					label={m.db_password_action()}
-					title={m.db_password_confirm_title()}
-					description={m.db_password_confirm_desc({ name: database.name })}
-					confirmLabel={m.db_password_confirm()}
-					onresult={(r: ActionOutcome) => {
-						if (r.type === 'success' && typeof r.data?.jobId === 'string') {
-							jobTitle = m.db_job_password();
-							jobId = r.data.jobId;
-						} else if (r.type === 'success' && typeof r.data?.error === 'string')
-							toast.error(r.data.error);
-					}}
-				/>
+				<Switch id="db-settings-expose" aria-label={m.db_field_expose()} bind:checked={expose} />
 			{/snippet}
 		</SettingRow>
-	</Card.Content>
-</Card.Root>
+		{#if rebuilds}
+			<WarnAlert title={m.db_settings_rebuild_title()}>{m.db_settings_rebuild_desc()}</WarnAlert>
+		{/if}
+		<div class="flex justify-end">
+			<LoadingButton type="submit" loading={busy} class="tap">
+				{m.db_settings_save()}
+			</LoadingButton>
+		</div>
+	</form>
+</SectionCard>
 
-<Card.Root>
-	<Card.Header>
-		<Card.Title><h2>{m.db_danger_title()}</h2></Card.Title>
-		<Card.Description>{m.db_danger_desc()}</Card.Description>
-	</Card.Header>
-	<Card.Content>
-		<SettingRow label={m.db_delete_label()} description={m.db_delete_help()}>
-			{#snippet control()}
-				<Button
-					type="button"
-					variant="outline"
-					class="tap border-destructive/50 text-destructive hover:text-destructive"
-					onclick={() => (active = { kind: 'delete', database })}
-				>
-					{m.db_delete()}
-				</Button>
-			{/snippet}
-		</SettingRow>
-	</Card.Content>
-</Card.Root>
+<SectionCard title={m.db_password_title()} description={m.db_password_desc()}>
+	<SettingRow label={m.db_password_label()} description={m.db_password_help()}>
+		{#snippet control()}
+			<ConfirmForm
+				action={act('password')}
+				fields={{ id: database.id }}
+				label={m.db_password_action()}
+				title={m.db_password_confirm_title()}
+				description={m.db_password_confirm_desc({ name: database.name })}
+				confirmLabel={m.db_password_confirm()}
+				onresult={(r: ActionOutcome) => {
+					if (r.type === 'success' && typeof r.data?.jobId === 'string') {
+						jobTitle = m.db_job_password();
+						jobId = r.data.jobId;
+					} else if (r.type === 'success' && typeof r.data?.error === 'string')
+						toast.error(r.data.error);
+				}}
+			/>
+		{/snippet}
+	</SettingRow>
+</SectionCard>
+
+<SectionCard title={m.db_danger_title()} description={m.db_danger_desc()}>
+	<SettingRow label={m.db_delete_label()} description={m.db_delete_help()}>
+		{#snippet control()}
+			<Button
+				type="button"
+				variant="outline"
+				class="tap border-destructive/50 text-destructive hover:text-destructive"
+				onclick={() => (active = { kind: 'delete', database })}
+			>
+				{m.db_delete()}
+			</Button>
+		{/snippet}
+	</SettingRow>
+</SectionCard>
 
 <JobDialog bind:jobId title={jobTitle} />

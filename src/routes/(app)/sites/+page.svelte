@@ -1,8 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
-	import { SvelteURLSearchParams } from 'svelte/reactivity';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
-	import TabList from '#lib/components/app/TabList.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -12,6 +8,7 @@
 	import SiteDialogs from './SiteDialogs.svelte';
 	import SitesTab from './SitesTab.svelte';
 	import type { PageProps } from './$types';
+	import PageTabs from '#lib/components/app/PageTabs.svelte';
 
 	let { data }: PageProps = $props();
 
@@ -21,11 +18,6 @@
 		panel: m.sites_tab_panel
 	};
 	let active = $state<ActiveSite>(null);
-
-	function selectTab(tab: string): void {
-		// eslint-disable-next-line svelte/no-navigation-without-resolve -- same-page query change
-		void goto(`?${new SvelteURLSearchParams({ tab }).toString()}`, { reset: false });
-	}
 </script>
 
 <PageTitle section={`${tabLabels[data.tab]()} · ${m.nav_sites()}`} />
@@ -34,27 +26,16 @@
 	{#snippet meta()}{m.sites_desc()}{/snippet}
 </PageHeader>
 
-<Tabs.Root value={data.tab} onValueChange={selectTab}>
-	<TabList>
-		{#each ['sites', 'certificates', 'panel'] as const as t (t)}
-			<Tabs.Trigger value={t} class="tap">{tabLabels[t]()}</Tabs.Trigger>
-		{/each}
-	</TabList>
-	<Tabs.Content value="sites" class="flex flex-col gap-section">
-		{#if data.tab === 'sites'}
+<PageTabs tabs={['sites', 'certificates', 'panel'] as const} labels={tabLabels} value={data.tab}>
+	{#snippet children(t: keyof typeof tabLabels)}
+		{#if t === 'sites'}
 			<SitesTab sites={data.sites} caddy={data.caddy} bind:active />
-		{/if}
-	</Tabs.Content>
-	<Tabs.Content value="certificates" class="flex flex-col gap-section">
-		{#if data.tab === 'certificates'}
+		{:else if t === 'certificates'}
 			<CertificatesTab certs={data.certs} />
-		{/if}
-	</Tabs.Content>
-	<Tabs.Content value="panel" class="flex flex-col gap-section">
-		{#if data.tab === 'panel'}
+		{:else if t === 'panel'}
 			<PanelTab panel={data.panel} />
 		{/if}
-	</Tabs.Content>
-</Tabs.Root>
+	{/snippet}
+</PageTabs>
 
 <SiteDialogs bind:active apps={data.apps} />

@@ -6,9 +6,17 @@ import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
 import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { COMPRESS_JOB, EXTRACT_JOB, runCompress, runExtract } from '#lib/server/files.js';
+import {
+	COMPRESS_JOB,
+	COPY_JOB,
+	EXTRACT_JOB,
+	MOVE_JOB,
+	runCompress,
+	runExtract,
+	runTransfer
+} from '#lib/server/files.js';
 import { parseForm } from '#lib/server/forms.js';
-import { startJob } from '#lib/server/jobs.js';
+import { settled, startJob } from '#lib/server/jobs.js';
 import { ARCHIVE_FORMATS, baseName, joinPath, normalizePath, parentPath } from '#lib/files.js';
 import { absPath } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -108,28 +116,35 @@ export const renameAction = (event: RequestEvent) =>
 		}
 	);
 
+const QUICK_MS = 1500;
+/** Copies or moves; what is not finished within a moment goes on as a job the page follows. */
+async function runToDisk(
+	from: string,
+	to: string,
+	move: boolean
+): Promise<{ to: string; jobId?: string }> {
+	const job = startJob(move ? MOVE_JOB : COPY_JOB, (emit) => runTransfer(emit, { from, to, move }));
+	await settled(job.id, QUICK_MS);
+	if (job.status === 'failed') throw new Error(job.error ?? 'failed');
+	return job.status === 'running' ? { to, jobId: job.id } : { to };
+}
+
 export const moveAction = (event: RequestEvent) =>
 	mutate(
 		event,
 		'move',
 		z.object({ from: absPath, dest: absPath }).strict(),
 		(d) => d.from,
-		async (d) => {
-			const to = joinPath(normalizePath(d.dest), baseName(d.from));
-			await agent.call('fs.rename', { from: d.from, to, overwrite: false });
-			return { to };
-		}
+		(d) => runToDisk(d.from, joinPath(normalizePath(d.dest), baseName(d.from)), true)
 	);
 
 export const copyAction = (event: RequestEvent) =>
 	mutate(
 		event,
 		'copy',
-		z.object({ from: absPath, to: absPath }).strict(),
+		z.object({ from: absPath, dest: absPath, name: nameField }).strict(),
 		(d) => d.from,
-		async (d) => {
-			await agent.call('fs.copy', { from: d.from, to: normalizePath(d.to) });
-		}
+		(d) => runToDisk(d.from, joinPath(normalizePath(d.dest), d.name), false)
 	);
 
 export const deleteAction = (event: RequestEvent) =>

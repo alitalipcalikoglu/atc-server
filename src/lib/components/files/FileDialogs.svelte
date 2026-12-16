@@ -1,6 +1,4 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
-	import type { ResolvablePath } from '#lib/paths.js';
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -9,10 +7,12 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
+	import FolderField from '#lib/components/app/FolderField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import {
 		ARCHIVE_FORMATS,
 		type ActiveDialog,
+		type FileJob,
 		type DialogKind,
 		archiveBase,
 		baseName,
@@ -27,7 +27,7 @@
 	import { formatBytes } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { FsEntry } from '#lib/shared/agent/ops.js';
-	import { localizeHref } from '#lib/paraglide/runtime.js';
+	import { href } from '#lib/href.js';
 
 	type Data = Record<string, unknown>;
 	type SearchResult = { path: string; type: string };
@@ -44,12 +44,25 @@
 		dir: string;
 		/** Entries ticked in the list; the compress dialog archives these. */
 		selection: readonly FsEntry[];
-		onjob: (kind: 'extract' | 'compress', jobId: string) => void;
+		onjob: (kind: FileJob, jobId: string) => void;
 		/** Prefix of the form action names on the page that embeds the manager. */
 		actionPrefix?: string;
 		/** Embedded on another page: the page whose actions the forms post to (`/files`). */
 		actionBase?: string;
 	} = $props();
+
+	// a copy next to its source needs another name; anywhere else it keeps its own
+	const copyName = (e: FsEntry, dest: string): string =>
+		dest === parentPath(e.path) ? `${e.name}-copy` : e.name;
+	function pickCopyDest(e: FsEntry, dest: string): void {
+		if (vals.name === copyName(e, vals.dest)) vals.name = copyName(e, dest);
+		vals.dest = dest;
+	}
+	/** A quick transfer is a toast; a long one goes on in the job dialog. */
+	function transferred(kind: 'copy' | 'move', data: Data, done: string): void {
+		if (typeof data.jobId === 'string') onjob(kind, data.jobId);
+		else toast.success(done);
+	}
 
 	const is = (kind: DialogKind): boolean => active?.kind === kind;
 	const entry = $derived(active?.entry);
@@ -57,7 +70,6 @@
 
 	let vals = $state<{
 		name: string;
-		to: string;
 		dest: string;
 		query: string;
 		mode: string;
@@ -67,7 +79,6 @@
 		format: ArchiveFormat;
 	}>({
 		name: '',
-		to: '',
 		dest: '',
 		query: '',
 		mode: '',
@@ -87,10 +98,18 @@
 			const e = a.entry;
 			results = null;
 			truncated = false;
-			vals.name = a.kind === 'rename' ? (e?.name ?? '') : '';
-			vals.to = e ? `${e.path}-copy` : '';
 			vals.dest =
-				a.kind === 'move' && e ? parentPath(e.path) : e ? joinPath(dir, archiveBase(e.name)) : '';
+				(a.kind === 'move' || a.kind === 'copy') && e
+					? parentPath(e.path)
+					: e
+						? joinPath(dir, archiveBase(e.name))
+						: '';
+			vals.name =
+				a.kind === 'rename'
+					? (e?.name ?? '')
+					: a.kind === 'copy' && e
+						? copyName(e, vals.dest)
+						: '';
 			vals.mode = e ? formatOctal(e.mode) : '';
 			vals.user = e?.user ?? '';
 			vals.group = e?.group ?? '';
@@ -130,7 +149,6 @@
 			? `${actionBase}?/${actionPrefix}${name}`
 			: `${page.url.search ? `${page.url.search}&` : '?'}/${actionPrefix}${name}`;
 	const formats = ARCHIVE_FORMATS.map((f) => ({ value: f, label: f }));
-	const href = (path: string) => resolve(localizeHref(path) as ResolvablePath);
 </script>
 
 {#if is('mkdir')}
@@ -216,17 +234,25 @@
 		action={act('copy')}
 		fields={{ from: entry.path }}
 		submitLabel={m.files_copy_submit()}
-		onsuccess={() => toast.success(m.files_copy_done({ name }))}
+		onsuccess={(data: Data) => transferred('copy', data, m.files_copy_done({ name }))}
 	>
 		{#snippet children(errors: Record<string, string>)}
+			<FolderField
+				id="files-copy-dest"
+				name="dest"
+				label={m.files_move_target()}
+				help={m.files_dest_help()}
+				value={vals.dest}
+				error={errors.dest}
+				onpick={(path: string) => pickCopyDest(entry, path)}
+			/>
 			<TextField
-				id="files-copy-to"
-				name="to"
-				label={m.files_copy_target()}
-				bind:value={vals.to}
-				error={errors.to}
+				id="files-copy-name"
+				name="name"
+				label={m.files_copy_name()}
+				bind:value={vals.name}
+				error={errors.name}
 				required
-				autofocus
 			/>
 		{/snippet}
 	</FormDialog>
@@ -240,17 +266,19 @@
 		action={act('move')}
 		fields={{ from: entry.path }}
 		submitLabel={m.files_move_submit()}
-		onsuccess={() => toast.success(m.files_move_done({ name, dest: vals.dest }))}
+		disabled={vals.dest === parentPath(entry.path)}
+		onsuccess={(data: Data) =>
+			transferred('move', data, m.files_move_done({ name, dest: vals.dest }))}
 	>
 		{#snippet children(errors: Record<string, string>)}
-			<TextField
+			<FolderField
 				id="files-move-dest"
 				name="dest"
 				label={m.files_move_target()}
-				bind:value={vals.dest}
+				help={m.files_dest_help()}
+				value={vals.dest}
 				error={errors.dest}
-				required
-				autofocus
+				onpick={(path: string) => (vals.dest = path)}
 			/>
 		{/snippet}
 	</FormDialog>

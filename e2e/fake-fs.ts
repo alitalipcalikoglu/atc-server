@@ -152,6 +152,7 @@ export function handleFs(op: string, p: P, emit: Emit): unknown {
 		case 'fs.mkdir':
 			mkdirs(str(p.path));
 			return { ok: true };
+		case 'fs.transfer':
 		case 'fs.rename': {
 			const from = str(p.from);
 			const to = str(p.to);
@@ -159,22 +160,15 @@ export function handleFs(op: string, p: P, emit: Emit): unknown {
 			if (!p.overwrite && tree.has(to)) throw new FsFail('conflict', `${to}: already exists`);
 			if (!tree.has(parentOf(to))) throw new FsFail('not_found', `${parentOf(to)}: not found`);
 			for (const k of [...tree.keys()].filter((k) => under(from, k))) {
-				tree.set(to + k.slice(from.length), tree.get(k)!);
-				tree.delete(k);
-			}
-			return { ok: true };
-		}
-		case 'fs.copy': {
-			const from = str(p.from);
-			const to = str(p.to);
-			need(from);
-			if (tree.has(to)) throw new FsFail('conflict', `${to}: already exists`);
-			if (!tree.has(parentOf(to))) throw new FsFail('not_found', `${parentOf(to)}: not found`);
-			for (const k of [...tree.keys()].filter((k) => under(from, k))) {
 				const n = tree.get(k)!;
-				tree.set(to + k.slice(from.length), { ...n, data: Buffer.from(n.data), mtime: tick() });
+				const copy = op === 'fs.transfer' && !p.move;
+				tree.set(
+					to + k.slice(from.length),
+					copy ? { ...n, data: Buffer.from(n.data), mtime: tick() } : n
+				);
+				if (!copy) tree.delete(k);
 			}
-			return { ok: true };
+			return op === 'fs.transfer' ? { ok: true, bytes: 0, files: 1 } : { ok: true };
 		}
 		case 'fs.delete': {
 			let deleted = 0;

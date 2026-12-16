@@ -1,6 +1,4 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
-	import type { ResolvablePath } from '#lib/paths.js';
 	import { enhance } from '$app/forms';
 	import { tick, untrack } from 'svelte';
 	import DownloadIcon from '@lucide/svelte/icons/download';
@@ -19,12 +17,11 @@
 	import { EDIT_MAX_BYTES, baseName, downloadHref, filesHref, parentPath } from '#lib/files.js';
 	import { formatBytes } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import type { PageProps } from './$types';
+	import { href } from '#lib/href.js';
 
 	let { data }: PageProps = $props();
 
-	const href = (path: string) => resolve(localizeHref(path) as ResolvablePath);
 	const name = $derived(baseName(data.path));
 	const back = $derived(href(data.back ?? filesHref(parentPath(data.path))));
 

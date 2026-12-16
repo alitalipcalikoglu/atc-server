@@ -178,6 +178,23 @@ ownTest('renames an item', async ({ own }, testInfo) => {
 	await expect(dialog).toBeVisible();
 });
 
+/** The destination picker: the disk first, then folder by folder; files are not listed. */
+async function pickFolder(page: Page, path: string): Promise<void> {
+	await page.getByRole('textbox', { name: 'Hedef klasör' }).click();
+	const picker = page.getByRole('dialog', { name: 'Hedef klasör seç' });
+	await expect(picker.getByRole('button', { name: /^usb 56 GB boş/ })).toBeVisible();
+	await picker.getByRole('button', { name: /^Bu sunucu/ }).click();
+	for (const part of path.split('/').filter(Boolean))
+		await picker.getByRole('button', { name: part, exact: true }).click();
+	await expect(picker.locator('[data-type="file"]')).toHaveCount(0);
+	// regression: the long path in the button pushed it out of the dialog
+	const choose = picker.getByRole('button', { name: 'Bu klasörü seç' });
+	const [inner, outer] = [await choose.boundingBox(), await picker.boundingBox()];
+	expect(inner!.x + inner!.width).toBeLessThanOrEqual(outer!.x + outer!.width - 16);
+	await choose.click();
+	await expect(picker).toHaveCount(0);
+}
+
 ownTest('copies and moves an item', async ({ own }, testInfo) => {
 	const { page } = own;
 	const root = base(testInfo.project.name);
@@ -185,13 +202,20 @@ ownTest('copies and moves an item', async ({ own }, testInfo) => {
 	await page.goto(dirUrl(root));
 	await menu(page, 'kopya-kaynak.txt', 'Kopyala…');
 	const dialog = page.getByRole('dialog');
-	await expect(dialog.getByLabel('Hedef yol')).toHaveValue(`${root}/kopya-kaynak.txt-copy`);
-	await dialog.getByLabel('Hedef yol').fill(`${root}/kopya-hedef.txt`);
+	// the folder is chosen, never typed; a copy beside its source gets another name
+	const dest = dialog.getByRole('textbox', { name: 'Hedef klasör' });
+	await expect(dest).toHaveValue(root);
+	await expect(dest).toHaveAttribute('readonly', '');
+	await expect(dialog.getByLabel('Yeni ad')).toHaveValue('kopya-kaynak.txt-copy');
+	await dialog.getByLabel('Yeni ad').fill('kopya-hedef.txt');
 	await dialog.getByRole('button', { name: 'Kopyala', exact: true }).click();
 	await expect(fileRow(page, 'kopya-hedef.txt')).toBeVisible();
 
 	await menu(page, 'kopya-hedef.txt', 'Taşı…');
-	await dialog.getByLabel('Hedef klasör').fill(`${root}/docs`);
+	const move = dialog.getByRole('button', { name: 'Taşı', exact: true });
+	await expect(move).toBeDisabled();
+	await pickFolder(page, `${root}/docs`);
+	await expect(dest).toHaveValue(`${root}/docs`);
 	await dialog.getByRole('button', { name: 'Taşı', exact: true }).click();
 	await expect(fileRow(page, 'kopya-hedef.txt')).toHaveCount(0);
 	await page.goto(dirUrl(`${root}/docs`));

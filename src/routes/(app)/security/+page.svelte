@@ -1,8 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
-	import { SvelteURLSearchParams } from 'svelte/reactivity';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
-	import TabList from '#lib/components/app/TabList.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
@@ -17,6 +13,7 @@
 	import SshTab from './SshTab.svelte';
 	import UsersTab from './UsersTab.svelte';
 	import type { PageProps } from './$types';
+	import PageTabs from '#lib/components/app/PageTabs.svelte';
 
 	let { data }: PageProps = $props();
 
@@ -25,10 +22,6 @@
 	let jobId = $state<string | null>(null);
 	let jobTitle = $state<string>(m.security_f2b_job_install());
 
-	function selectTab(tab: string): void {
-		// eslint-disable-next-line svelte/no-navigation-without-resolve -- same-page query change
-		void goto(`?${new SvelteURLSearchParams({ tab }).toString()}`, { reset: false });
-	}
 	function startJob(id: string, title: string): void {
 		jobTitle = title;
 		jobId = id;
@@ -41,53 +34,44 @@
 	{#snippet meta()}{m.security_desc()}{/snippet}
 </PageHeader>
 
-<Tabs.Root value={data.tab} onValueChange={selectTab}>
-	<TabList>
-		{#each SECURITY_TABS as t (t)}
-			<Tabs.Trigger value={t} class="tap h-9 flex-none">{tabLabels[t]()}</Tabs.Trigger>
-		{/each}
-	</TabList>
-	{#each SECURITY_TABS as t (t)}
-		<Tabs.Content value={t} class="flex flex-col gap-section">
-			{#if data.tab === t}
-				{#if t === 'overview'}
-					{#if data.firewall && data.ssh && data.fail2ban}
-						<OverviewTab
-							findings={data.findings}
-							firewall={data.firewall}
-							ssh={data.ssh}
-							fail2ban={data.fail2ban}
-						/>
-					{:else}
-						<FormError message={m.security_error_load()} />
-					{/if}
-				{:else if t === 'firewall'}
-					{#if data.firewall}
-						<FirewallTab firewall={data.firewall} bind:active />
-					{:else}
-						<FormError message={m.security_error_load()} />
-					{/if}
-				{:else if t === 'ssh'}
-					{#if data.ssh}
-						<SshTab ssh={data.ssh} bind:active />
-					{:else}
-						<FormError message={m.security_error_load()} />
-					{/if}
-				{:else if t === 'users'}
-					{#if data.users}
-						<UsersTab users={data.users} bind:active bind:keysUser />
-					{:else}
-						<FormError message={m.security_error_load()} />
-					{/if}
-				{:else if data.fail2ban}
-					<Fail2banTab fail2ban={data.fail2ban} bind:active />
-				{:else}
-					<FormError message={m.security_error_load()} />
-				{/if}
+<PageTabs tabs={SECURITY_TABS} labels={tabLabels} value={data.tab}>
+	{#snippet children(t: keyof typeof tabLabels)}
+		{#if t === 'overview'}
+			{#if data.firewall && data.ssh && data.fail2ban}
+				<OverviewTab
+					findings={data.findings}
+					firewall={data.firewall}
+					ssh={data.ssh}
+					fail2ban={data.fail2ban}
+				/>
+			{:else}
+				<FormError message={m.security_error_load()} />
 			{/if}
-		</Tabs.Content>
-	{/each}
-</Tabs.Root>
+		{:else if t === 'firewall'}
+			{#if data.firewall}
+				<FirewallTab firewall={data.firewall} bind:active />
+			{:else}
+				<FormError message={m.security_error_load()} />
+			{/if}
+		{:else if t === 'ssh'}
+			{#if data.ssh}
+				<SshTab ssh={data.ssh} bind:active />
+			{:else}
+				<FormError message={m.security_error_load()} />
+			{/if}
+		{:else if t === 'users'}
+			{#if data.users}
+				<UsersTab users={data.users} bind:active bind:keysUser />
+			{:else}
+				<FormError message={m.security_error_load()} />
+			{/if}
+		{:else if data.fail2ban}
+			<Fail2banTab fail2ban={data.fail2ban} bind:active />
+		{:else}
+			<FormError message={m.security_error_load()} />
+		{/if}
+	{/snippet}
+</PageTabs>
 
 <SecurityDialogs
 	bind:active

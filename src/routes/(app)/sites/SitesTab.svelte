@@ -1,22 +1,17 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
-	import type { ResolvablePath } from '#lib/paths.js';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import RocketIcon from '@lucide/svelte/icons/rocket';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
-	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { formatDate } from '#lib/format.js';
 	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import type { CaddyInfo } from '#lib/server/caddy/status.js';
 	import {
 		certTone,
@@ -32,6 +27,8 @@
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import RowMenu from '#lib/components/app/RowMenu.svelte';
 	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { href } from '#lib/href.js';
 
 	type Row = SiteView & { cert: CertState };
 
@@ -57,7 +54,6 @@
 		};
 		return labels[c.kind]();
 	};
-	const href = (path: string) => resolve(localizeHref(path) as ResolvablePath);
 
 	let query = $state('');
 	const visible = $derived(sites.filter((s) => matchesQuery(query, s.name, s.id, ...s.domains)));
@@ -93,82 +89,77 @@
 	/>
 {/snippet}
 
-<Card.Root>
-	<ListHeader title={m.sites_list_title()} description={m.sites_list_desc()}>
+<SectionCard title={m.sites_list_title()} description={m.sites_list_desc()} layout="stack">
+	{#snippet tools()}
 		{#if sites.length > 0}
 			<SearchField id="site-filter" label={m.sites_filter_label()} bind:value={query} />
 		{/if}
 		<RefreshButton scope="sites" />
 		<AddButton label={m.sites_new()} onclick={() => (active = { kind: 'create' })} />
-	</ListHeader>
-	<Card.Content class="flex flex-col gap-4">
-		{#if caddy}
-			<div class="flex min-w-0 flex-wrap items-center gap-2" data-testid="caddy-status">
-				<span class="text-sm font-medium">{m.sites_caddy_label()}</span>
-				{#if !caddy.reachable}
-					<StatusBadge tone="err" text={m.sites_caddy_unreachable()} />
-				{:else if caddy.running}
-					<StatusBadge tone="ok" text={m.sites_caddy_running()} />
-				{:else}
-					<StatusBadge tone="err" text={m.sites_caddy_stopped()} />
-				{/if}
-				{#if caddy.version}
-					<span class="text-sm text-muted-foreground">
-						{m.sites_caddy_version({ version: caddy.version })}
-					</span>
-				{/if}
-			</div>
-		{/if}
-		{#if sites.length === 0}
-			<EmptyState
-				icon={GlobeIcon}
-				title={m.sites_empty_title()}
-				description={m.sites_empty_desc()}
-			/>
-		{:else if visible.length === 0}
-			<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
-		{:else}
-			<RecordTable
-				label={m.sites_table_label()}
-				testid="sites-table"
-				items={visible}
-				rowKey={(s: Row) => s.id}
-				row={(s: Row) => ({ 'data-testid': 'site-row', 'data-id': s.id, 'data-name': s.name })}
-				columns={[
-					{ label: m.sites_col_site(), main: true, cell: siteCell },
-					{ label: m.sites_col_enabled(), cell: enabledCell }
-				]}
-			>
-				{#snippet actions(s: Row)}
-					<RowMenu label={m.sites_row_menu({ name: s.name })}>
+	{/snippet}
+
+	{#if caddy}
+		<div class="flex min-w-0 flex-wrap items-center gap-2" data-testid="caddy-status">
+			<span class="text-sm font-medium">{m.sites_caddy_label()}</span>
+			{#if !caddy.reachable}
+				<StatusBadge tone="err" text={m.sites_caddy_unreachable()} />
+			{:else if caddy.running}
+				<StatusBadge tone="ok" text={m.sites_caddy_running()} />
+			{:else}
+				<StatusBadge tone="err" text={m.sites_caddy_stopped()} />
+			{/if}
+			{#if caddy.version}
+				<span class="text-sm text-muted-foreground">
+					{m.sites_caddy_version({ version: caddy.version })}
+				</span>
+			{/if}
+		</div>
+	{/if}
+	{#if sites.length === 0}
+		<EmptyState icon={GlobeIcon} title={m.sites_empty_title()} description={m.sites_empty_desc()} />
+	{:else if visible.length === 0}
+		<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
+	{:else}
+		<RecordTable
+			label={m.sites_table_label()}
+			testid="sites-table"
+			items={visible}
+			rowKey={(s: Row) => s.id}
+			row={(s: Row) => ({ 'data-testid': 'site-row', 'data-id': s.id, 'data-name': s.name })}
+			columns={[
+				{ label: m.sites_col_site(), main: true, cell: siteCell },
+				{ label: m.sites_col_enabled(), cell: enabledCell }
+			]}
+		>
+			{#snippet actions(s: Row)}
+				<RowMenu label={m.sites_row_menu({ name: s.name })}>
+					<RowMenuItem
+						icon={PencilIcon}
+						label={m.sites_edit()}
+						onselect={() => (active = { kind: 'edit', site: s })}
+					/>
+					{#if s.kind === 'static'}
 						<RowMenuItem
-							icon={PencilIcon}
-							label={m.sites_edit()}
-							onselect={() => (active = { kind: 'edit', site: s })}
+							icon={RocketIcon}
+							label={m.sites_deploy()}
+							href={href(`/sites/${s.id}?tab=deploy`)}
 						/>
-						{#if s.kind === 'static'}
-							<RowMenuItem
-								icon={RocketIcon}
-								label={m.sites_deploy()}
-								href={href(`/sites/${s.id}?tab=deploy`)}
-							/>
-						{/if}
-						{#if s.tls === 'auto'}
-							<RowMenuItem
-								icon={ShieldCheckIcon}
-								label={m.sites_certificates()}
-								href={href(`/sites?tab=certificates&q=${encodeURIComponent(s.name)}`)}
-							/>
-						{/if}
+					{/if}
+					{#if s.tls === 'auto'}
 						<RowMenuItem
-							icon={Trash2Icon}
-							label={m.sites_delete()}
-							danger
-							onselect={() => (active = { kind: 'delete', site: s })}
+							icon={ShieldCheckIcon}
+							label={m.sites_certificates()}
+							href={href(`/sites?tab=certificates&q=${encodeURIComponent(s.name)}`)}
 						/>
-					</RowMenu>
-				{/snippet}
-			</RecordTable>
-		{/if}
-	</Card.Content>
-</Card.Root>
+					{/if}
+					<RowMenuItem
+						icon={Trash2Icon}
+						label={m.sites_delete()}
+						danger
+						onselect={() => (active = { kind: 'delete', site: s })}
+					/>
+				</RowMenu>
+			{/snippet}
+		</RecordTable>
+	{/if}
+</SectionCard>

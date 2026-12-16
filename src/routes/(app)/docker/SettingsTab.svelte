@@ -1,5 +1,4 @@
 <script lang="ts">
-	import * as Card from '#lib/components/ui/card/index.js';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
@@ -7,6 +6,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import type { ActiveDocker } from '#lib/docker.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	type Status = {
 		running: boolean;
@@ -35,40 +35,28 @@
 </script>
 
 <CardGrid>
-	<Card.Root>
-		<Card.Header>
-			<Card.Title><h2>{m.docker_daemon_title()}</h2></Card.Title>
-			<Card.Description>{m.docker_daemon_desc()}</Card.Description>
-		</Card.Header>
-		<Card.Content class="flex flex-col gap-4">
-			<div data-testid="daemon-status">
-				<StatusBadge
-					tone={status.running ? 'ok' : 'err'}
-					text={status.running ? m.docker_daemon_running() : m.docker_daemon_stopped()}
-				/>
-			</div>
-			<KeyValue {items} />
-		</Card.Content>
-	</Card.Root>
+	<SectionCard title={m.docker_daemon_title()} description={m.docker_daemon_desc()} layout="stack">
+		<div data-testid="daemon-status">
+			<StatusBadge
+				tone={status.running ? 'ok' : 'err'}
+				text={status.running ? m.docker_daemon_running() : m.docker_daemon_stopped()}
+			/>
+		</div>
+		<KeyValue {items} />
+	</SectionCard>
 
-	<Card.Root>
-		<Card.Header>
-			<Card.Title><h2>{m.docker_cleanup_title()}</h2></Card.Title>
-			<Card.Description>{m.docker_cleanup_desc()}</Card.Description>
-		</Card.Header>
-		<Card.Content>
-			<SettingRow label={m.docker_cleanup_label()} description={m.docker_cleanup_help()}>
-				{#snippet control()}
-					<Button
-						type="button"
-						variant="outline"
-						class="tap border-destructive/50 text-destructive hover:text-destructive"
-						onclick={() => (active = { kind: 'prune' })}
-					>
-						{m.docker_prune()}
-					</Button>
-				{/snippet}
-			</SettingRow>
-		</Card.Content>
-	</Card.Root>
+	<SectionCard title={m.docker_cleanup_title()} description={m.docker_cleanup_desc()}>
+		<SettingRow label={m.docker_cleanup_label()} description={m.docker_cleanup_help()}>
+			{#snippet control()}
+				<Button
+					type="button"
+					variant="outline"
+					class="tap border-destructive/50 text-destructive hover:text-destructive"
+					onclick={() => (active = { kind: 'prune' })}
+				>
+					{m.docker_prune()}
+				</Button>
+			{/snippet}
+		</SettingRow>
+	</SectionCard>
 </CardGrid>
