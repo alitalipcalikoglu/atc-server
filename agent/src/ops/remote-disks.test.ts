@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest';
+import { remoteDisk, type RemoteDisk } from '../../../src/lib/shared/agent/ops.ts';
+import { mountsWithin, parseMountPoints } from '../mounts.ts';
+import {
+	endpointOf,
+	failureLine,
+	locationOf,
+	mountArgs,
+	parseStatfs,
+	rcloneConf,
+	rcloneMountArgs,
+	unitArg,
+	unitFile
+} from './remote-disks.ts';
+
+type Of<K extends RemoteDisk['kind']> = Extract<RemoteDisk, { kind: K }>;
+const disk = <K extends RemoteDisk['kind']>(d: { kind: K } & Record<string, unknown>): Of<K> =>
+	remoteDisk.parse({ name: 'media', ...d }) as Of<K>;
+const smb = disk({
+	kind: 'smb',
+	host: 'nas.lan',
+	share: 'Ortak Dosyalar/video',
+	user: 'ali',
+	password: 'se,cr%et',
+	uid: 999
+});
+
+describe('remote disks', () => {
+	it('keeps the password out of the unit and the command line', () => {
+		const s3 = disk({
+			kind: 's3',
+			endpoint: 'https://s3.example.com',
+			bucket: 'data',
+			accessKey: 'AK',
+			secretKey: 'TOPSECRET'
+		});
+		for (const d of [smb, s3]) {
+			const text = unitFile(d);
+			expect(text).not.toContain('se,cr');
+			expect(text).not.toContain('TOPSECRET');
+			expect(text).toContain('StartLimitIntervalSec=0');
+		}
+		expect(mountArgs(smb, '/d', '/mnt/media').join(' ')).toContain('credentials=/d/credentials');
+	});
+	it('quotes unit arguments so that systemd expands nothing', () => {
+		expect(unitArg('a b')).toBe('"a b"');
+		expect(unitArg('100% $HOME "x" \\')).toBe('"100%% $$HOME \\"x\\" \\\\"');
+		expect(unitFile(smb)).toContain('"//nas.lan/Ortak Dosyalar/video"');
+	});
+	it('gives up on a dead server instead of hanging, and locks version 3 locally', () => {
+		const nfs = (version: string) =>
+			mountArgs(disk({ kind: 'nfs', host: 'n', path: '/e', version }), '/d', '/m').join(' ');
+		expect(nfs('4')).toContain('soft,vers=4,timeo=100');
+		expect(nfs('4')).not.toContain('nolock');
+		expect(nfs('3')).toContain('nolock');
+	});
+	it('writes the rclone remote with a host key file, and the prefix behind the bucket', () => {
+		const sftp = disk({ kind: 'sftp', host: 'h', user: 'u', path: 'in', password: 'p' });
+		const conf = rcloneConf(sftp, '/d', 'OBSCURED');
+		expect(conf).toContain('known_hosts_file = /d/known_hosts');
+		expect(conf).toContain('pass = OBSCURED');
+		const key = rcloneConf({ ...sftp, privateKey: 'K' }, '/d', '');
+		expect(key).toContain('key_file = /d/key');
+		expect(key).not.toContain('pass =');
+		const s3 = disk({
+			kind: 's3',
+			endpoint: 'http://h:9000',
+			bucket: 'b1',
+			prefix: '/x/y/',
+			accessKey: 'a',
+			secretKey: 's',
+			readOnly: true
+		});
+		const args = rcloneMountArgs(s3, '/d', '/mnt/media', '/c');
+		expect(args[1]).toBe('disk:b1/x/y');
+		expect(args).toContain('--read-only');
+		expect(endpointOf(s3)).toEqual({ host: 'h', port: 9000 });
+	});
+	it('a new password keeps the location, a new folder changes it', () => {
+		const dav = disk({ kind: 'webdav', url: 'https://h/a', user: 'u', password: 'p' });
+		expect(locationOf({ ...dav, password: 'q', readOnly: true })).toBe(locationOf(dav));
+		expect(locationOf({ ...dav, url: 'https://h/b' })).not.toBe(locationOf(dav));
+		expect(locationOf({ ...smb, share: 'x' })).not.toBe(locationOf(smb));
+	});
+	it('refuses values that could leave their line or option', () => {
+		const bad = (over: Record<string, unknown>) =>
+			remoteDisk.safeParse({ ...smb, ...over }).success;
+		expect(bad({})).toBe(true);
+		expect(bad({ password: 'a\nExecStart=x' })).toBe(false);
+		expect(bad({ host: 'a,b' })).toBe(false);
+		expect(bad({ host: '-oProxyCommand' })).toBe(false);
+		expect(bad({ name: '../etc' })).toBe(false);
+	});
+	it('reads sizes and leaves unknown ones empty', () => {
+		expect(parseStatfs('100 40 30 1024\n')).toEqual({
+			totalBytes: 102400,
+			usedBytes: 61440,
+			availableBytes: 30720
+		});
+		expect(parseStatfs('0 0 0 4096').totalBytes).toBeNull();
+		expect(parseStatfs('274877906944 274877906944 274877906944 4096').totalBytes).toBeNull();
+	});
+	it('picks the line that explains the failure', () => {
+		expect(
+			failureLine(
+				'mount error(13): Permission denied\nRefer to the mount.cifs(8) manual page (e.g. man mount.cifs)\n'
+			)
+		).toBe('mount error(13): Permission denied');
+		expect(failureLine('2026/12/17 00:00:00 CRITICAL: Failed to lsf: directory not found\n')).toBe(
+			'Failed to lsf: directory not found'
+		);
+	});
+});
+
+describe('mount table', () => {
+	it('finds the mounts inside a folder', () => {
+		const points = parseMountPoints(
+			'1 0 8:1 / / rw - ext4 /dev/sda rw\n2 1 0:5 / /mnt/a\\040b rw - cifs //x rw\n'
+		);
+		expect(points).toEqual(['/', '/mnt/a b']);
+		expect(mountsWithin(points, '/mnt')).toEqual(['/mnt/a b']);
+		expect(mountsWithin(points, '/mnt/a')).toEqual([]);
+		expect(mountsWithin(points, '/home')).toEqual([]);
+	});
+});

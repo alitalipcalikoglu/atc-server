@@ -1,0 +1,569 @@
+// Remote disks under /mnt/<name>: SMB and NFS through the kernel, SFTP, S3 and WebDAV through rclone.
+// Each disk is one systemd unit that mounts it, so systemd brings it back after a boot or a failure
+// and nothing else waits for it. Secrets sit in root-only files next to it, never on a command line.
+// The empty mount folder is immutable: while the disk is away nothing can be written to the local
+// disk by mistake. Research: docs/research/remote-disks.md.
+import { randomBytes } from 'node:crypto';
+import { chmod, cp, mkdir, readdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
+import { connect } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { exec, type ExecOptions } from '../exec.ts';
+import { log } from '../log.ts';
+import { mountPoints } from '../mounts.ts';
+import { defineOp, type OpContext } from './registry.ts';
+import { installRclone, RCLONE_BIN, rcloneVersion } from './rclone.ts';
+import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import type { RemoteDisk, RemoteDiskStatus } from '../../../src/lib/shared/agent/ops.ts';
+
+export const DISKS_DIR = '/etc/atc-server/disks';
+const CACHE_DIR = '/var/cache/atc-server/disks';
+const UNIT_DIR = '/etc/systemd/system';
+export const mountPath = (name: string): string => `/mnt/${name}`;
+export const unitName = (name: string): string => `atc-disk-${name}.service`;
+const confDir = (name: string): string => `${DISKS_DIR}/${name}`;
+const cacheDir = (name: string): string => `${CACHE_DIR}/${name}`;
+
+type Emit = OpContext['emit'];
+type Kernel = Extract<RemoteDisk, { kind: 'smb' | 'nfs' }>;
+type Rclone = Exclude<RemoteDisk, Kernel>;
+const isKernel = (d: RemoteDisk): d is Kernel => d.kind === 'smb' || d.kind === 'nfs';
+
+// ---- pure helpers (unit-tested) ------------------------------------------------------------------
+/** One argument of `ExecStart=`: quoted, with systemd's specifiers and variables switched off. */
+export const unitArg = (arg: string): string =>
+	`"${arg.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%').replace(/\$/g, '$$$$')}"`;
+
+const trimSlashes = (s: string): string => s.replace(/^\/+|\/+$/g, '');
+
+/** Arguments of `mount` for a kernel file system; the password is only in the credentials file. */
+export function mountArgs(d: Kernel, dir: string, target: string): string[] {
+	const common = [d.readOnly ? 'ro' : 'rw', 'nosuid', 'nodev', '_netdev', 'soft'];
+	if (d.kind === 'nfs')
+		return [
+			'-t',
+			'nfs',
+			'-o',
+			[
+				...common,
+				`vers=${d.version}`,
+				'timeo=100',
+				'retrans=3',
+				// version 3 locks through extra services on this server; without them it needs nolock
+				...(d.version === '3' ? ['nolock'] : [])
+			].join(','),
+			`${d.host}:${d.path}`,
+			target
+		];
+	return [
+		'-t',
+		'cifs',
+		'-o',
+		[
+			...common,
+			`credentials=${dir}/credentials`,
+			`port=${d.port}`,
+			`uid=${d.uid}`,
+			`gid=${d.gid}`,
+			'forceuid',
+			'forcegid',
+			'file_mode=0664',
+			'dir_mode=0775',
+			'iocharset=utf8',
+			'echo_interval=15'
+		].join(','),
+		`//${d.host}/${trimSlashes(d.share)}`,
+		target
+	];
+}
+
+/** The path behind the rclone remote `disk:`. */
+export function rclonePath(d: Rclone): string {
+	if (d.kind === 's3') return [d.bucket, trimSlashes(d.prefix)].filter(Boolean).join('/');
+	return d.kind === 'sftp' ? d.path : '';
+}
+
+/** rclone's config file; `obscured` is the password in rclone's own encoding. */
+export function rcloneConf(d: Rclone, dir: string, obscured: string): string {
+	const lines: Record<string, string> =
+		d.kind === 'sftp'
+			? {
+					type: 'sftp',
+					host: d.host,
+					port: String(d.port),
+					user: d.user,
+					known_hosts_file: `${dir}/known_hosts`,
+					...(d.privateKey ? { key_file: `${dir}/key` } : { pass: obscured }),
+					// no helper commands on the other side: many servers allow files only
+					shell_type: 'none'
+				}
+			: d.kind === 's3'
+				? {
+						type: 's3',
+						provider: 'Other',
+						endpoint: d.endpoint,
+						region: d.region,
+						access_key_id: d.accessKey,
+						secret_access_key: d.secretKey
+					}
+				: {
+						type: 'webdav',
+						url: d.url,
+						vendor: 'other',
+						...(d.user ? { user: d.user, pass: obscured } : {})
+					};
+	return `[disk]\n${Object.entries(lines)
+		.map(([k, v]) => `${k} = ${v}\n`)
+		.join('')}`;
+}
+
+const NET_FLAGS = ['--contimeout', '10s', '--timeout', '60s'];
+
+export function rcloneMountArgs(d: Rclone, dir: string, target: string, cache: string): string[] {
+	return [
+		'mount',
+		`disk:${rclonePath(d)}`,
+		target,
+		'--config',
+		`${dir}/rclone.conf`,
+		'--allow-other',
+		'--vfs-cache-mode',
+		'writes',
+		'--cache-dir',
+		cache,
+		'--vfs-cache-max-size',
+		'5G',
+		'--vfs-cache-min-free-space',
+		'1G',
+		// every listing is a paid request on S3
+		'--dir-cache-time',
+		d.kind === 's3' ? '5m' : '1m',
+		'--uid',
+		String(d.uid),
+		'--gid',
+		String(d.gid),
+		'--umask',
+		'002',
+		...NET_FLAGS,
+		...(d.readOnly ? ['--read-only'] : [])
+	];
+}
+
+export function unitFile(d: RemoteDisk): string {
+	const dir = confDir(d.name);
+	const target = mountPath(d.name);
+	const line = (cmd: string, args: readonly string[]) => [cmd, ...args.map(unitArg)].join(' ');
+	const service = isKernel(d)
+		? [
+				'Type=oneshot',
+				'RemainAfterExit=yes',
+				`ExecStart=${line('/usr/bin/mount', mountArgs(d, dir, target))}`,
+				`ExecStop=${line('/usr/bin/umount', ['-l', target])}`,
+				'Restart=on-failure'
+			]
+		: [
+				'Type=notify',
+				// a crashed rclone leaves a dead mount behind
+				`ExecStartPre=-${line('/usr/bin/umount', ['-l', target])}`,
+				`ExecStart=${line(RCLONE_BIN, rcloneMountArgs(d, dir, target, cacheDir(d.name)))}`,
+				`ExecStopPost=-${line('/usr/bin/umount', ['-l', target])}`,
+				'Restart=always'
+			];
+	return `# Written by ATC Server; changes are overwritten.
+[Unit]
+Description=ATC remote disk ${d.name}
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+${service.join('\n')}
+RestartSec=30
+TimeoutStartSec=60
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
+`;
+}
+
+/** Where a TCP connection tells whether the server is there. */
+export function endpointOf(d: RemoteDisk): { host: string; port: number } {
+	if (d.kind === 'nfs') return { host: d.host, port: 2049 };
+	if (d.kind === 'smb' || d.kind === 'sftp') return { host: d.host, port: d.port };
+	const u = new URL(d.kind === 's3' ? d.endpoint : d.url);
+	return { host: u.hostname, port: Number(u.port) || (u.protocol === 'https:' ? 443 : 80) };
+}
+
+/** The place the files live in; files that wait for their upload must never end up in another one. */
+export const locationOf = (d: RemoteDisk): string =>
+	JSON.stringify([
+		d.kind,
+		endpointOf(d),
+		d.kind === 'smb'
+			? d.share
+			: d.kind === 'nfs'
+				? d.path
+				: d.kind === 'webdav'
+					? d.url
+					: rclonePath(d)
+	]);
+
+/** `stat -f -c '%b %f %a %S'` → sizes; servers without a size report zero blocks. */
+export function parseStatfs(
+	text: string
+): Pick<RemoteDiskStatus, 'totalBytes' | 'usedBytes' | 'availableBytes'> {
+	const [blocks, free, avail, size] = text.trim().split(/\s+/).map(Number);
+	// 1 PiB is what rclone claims when the server does not tell
+	if (!blocks || !size || blocks * size >= 2 ** 50)
+		return { totalBytes: null, usedBytes: null, availableBytes: null };
+	return {
+		totalBytes: blocks * size,
+		usedBytes: (blocks - (free ?? 0)) * size,
+		availableBytes: (avail ?? 0) * size
+	};
+}
+
+/** The reason in the output of mount or rclone: the last line that says something. */
+export function failureLine(text: string): string | null {
+	const lines = text
+		.split('\n')
+		.map((l) =>
+			l
+				.replace(/^\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d\s+/, '')
+				.replace(/^<[^>]*>:\s*/, '')
+				.replace(/^(CRITICAL|ERROR|NOTICE|Failed to \w+)\s*:\s*/, '')
+				.trim()
+		)
+		.filter((l) => l && !/^(Refer to the |dmesg|Usage|Use "rclone)/i.test(l));
+	return lines.at(-1)?.slice(0, 500) ?? null;
+}
+
+// ---- helpers -------------------------------------------------------------------------------------
+export const remoteDiskNames = (): Promise<string[]> => readdir(DISKS_DIR).catch(() => []);
+const isMounted = async (path: string): Promise<boolean> => (await mountPoints()).includes(path);
+
+/** Runs a command and turns its failure into the server's own words. */
+async function attempt(cmd: string, args: readonly string[], opts: ExecOptions): Promise<string> {
+	try {
+		return (await exec(cmd, args, opts)).stdout;
+	} catch (e) {
+		const stderr = e instanceof AgentError && (e.detail as { stderr?: string })?.stderr;
+		throw new AgentError(
+			'exec_failed',
+			(stderr && failureLine(stderr)) || (e instanceof Error ? e.message : String(e))
+		);
+	}
+}
+
+async function aptInstall(pkg: string, emit: Emit): Promise<void> {
+	const r = await exec('dpkg-query', ['-W', '-f', '${db:Status-Status}', pkg], { okCodes: [0, 1] });
+	if (r.stdout === 'installed') return;
+	emit('log', { line: `installing ${pkg}` });
+	await exec('apt-get', ['update', '-qq'], { timeoutMs: 300_000, okCodes: [0, 100] });
+	await attempt(
+		'apt-get',
+		['install', '-y', '-qq', '--no-install-recommends', '-o', 'DPkg::Lock::Timeout=120', pkg],
+		{ timeoutMs: 600_000 }
+	);
+	// nfs-common brings rpcbind, which would listen on every address; a client does not need it
+	if (pkg === 'nfs-common')
+		await exec('systemctl', ['disable', '--now', 'rpcbind.socket', 'rpcbind.service'], {
+			okCodes: [0, 1, 5]
+		});
+}
+
+async function prepare(d: RemoteDisk, ctx: OpContext): Promise<void> {
+	if (d.kind === 'smb') return aptInstall('cifs-utils', ctx.emit);
+	if (d.kind === 'nfs') return aptInstall('nfs-common', ctx.emit);
+	await aptInstall('fuse3', ctx.emit);
+	if (!(await rcloneVersion())) await installRclone(ctx);
+}
+
+/** Host keys are learned on the first connection and kept: a changed server is refused later. */
+async function knownHosts(
+	d: Extract<RemoteDisk, { kind: 'sftp' }>,
+	previous: string | null
+): Promise<string> {
+	const label = d.port === 22 ? d.host : `[${d.host}]:${d.port}`;
+	if (previous?.split('\n').some((l) => l.startsWith(`${label} `))) return previous;
+	const r = await exec('ssh-keyscan', ['-T', '8', '-p', String(d.port), d.host], {
+		timeoutMs: 20_000,
+		okCodes: [0, 1]
+	});
+	const keys = r.stdout
+		.split('\n')
+		.filter((l) => l && !l.startsWith('#'))
+		.join('\n');
+	if (!keys) throw new AgentError('exec_failed', `${d.host}:${d.port}: no SSH server answers`);
+	return `${keys}\n`;
+}
+
+async function writeSecrets(d: RemoteDisk, dir: string, previousHosts: string | null) {
+	const put = (file: string, text: string) => writeFile(`${dir}/${file}`, text, { mode: 0o600 });
+	await mkdir(dir, { recursive: true, mode: 0o700 });
+	await chmod(dir, 0o700);
+	await put('disk.json', JSON.stringify({ ...endpointOf(d), location: locationOf(d) }));
+	if (d.kind === 'smb')
+		await put(
+			'credentials',
+			`username=${d.user}\npassword=${d.password}\n${d.domain ? `domain=${d.domain}\n` : ''}`
+		);
+	if (isKernel(d)) return;
+	if (d.kind === 'sftp') {
+		await put('known_hosts', await knownHosts(d, previousHosts));
+		if (d.privateKey) await put('key', `${d.privateKey.replace(/\r/g, '').trim()}\n`);
+	}
+	const password = d.kind === 's3' ? '' : d.password;
+	const obscured = password
+		? (await exec(RCLONE_BIN, ['obscure', '-'], { input: password })).stdout.trim()
+		: '';
+	await put('rclone.conf', rcloneConf(d, dir, obscured));
+}
+
+/** Connects once in a scratch folder: lists the folder and, unless read-only, writes a small file. */
+async function trial(d: RemoteDisk, emit: Emit, previousHosts: string | null): Promise<void> {
+	const dir = `/run/atc-server/disk-${randomBytes(6).toString('hex')}`;
+	const probe = `.atc-check-${randomBytes(4).toString('hex')}`;
+	await mkdir(dir, { recursive: true, mode: 0o700 });
+	try {
+		await writeSecrets(d, dir, previousHosts);
+		emit('log', { line: 'connecting' });
+		if (isKernel(d)) {
+			const target = `${dir}/mnt`;
+			await mkdir(target);
+			await attempt('mount', mountArgs(d, dir, target), { timeoutMs: 60_000 });
+			try {
+				await attempt('ls', [target], { timeoutMs: 30_000 });
+				if (!d.readOnly) {
+					emit('log', { line: 'writing a test file' });
+					await attempt('sh', ['-c', 'echo ok > "$1" && rm "$1"', 'sh', `${target}/${probe}`], {
+						timeoutMs: 30_000
+					});
+				}
+			} finally {
+				await exec('umount', ['-l', target], { okCodes: [0, 1, 32] });
+			}
+			return;
+		}
+		const flags = [
+			'--config',
+			`${dir}/rclone.conf`,
+			'--retries',
+			'1',
+			'--low-level-retries',
+			'2',
+			...NET_FLAGS
+		];
+		const base = rclonePath(d);
+		const opts = { timeoutMs: 60_000 };
+		await attempt(RCLONE_BIN, ['lsf', `disk:${base}`, '--max-depth', '1', ...flags], opts);
+		if (d.readOnly) return;
+		emit('log', { line: 'writing a test file' });
+		const file = `disk:${base && !base.endsWith('/') ? `${base}/` : base}${probe}`;
+		await attempt(RCLONE_BIN, ['rcat', file, ...flags], { ...opts, input: 'ok' });
+		await attempt(RCLONE_BIN, ['deletefile', file, ...flags], opts);
+	} finally {
+		// only plain files of ours are left: never walk into a mount that did not come off
+		if (!(await isMounted(`${dir}/mnt`))) await rm(dir, { recursive: true, force: true });
+	}
+}
+
+const systemctl = (args: string[], timeoutMs = 100_000) =>
+	exec('systemctl', args, { timeoutMs, okCodes: [0, 1, 3, 4, 5] });
+
+/** Creates the empty mount folder; `+i` is refused by some file systems, which is no reason to stop. */
+async function prepareFolder(path: string): Promise<void> {
+	if (await isMounted(path)) return;
+	await mkdir(path, { recursive: true, mode: 0o755 });
+	if ((await readdir(path)).length > 0)
+		throw new AgentError('conflict', `${path}: the folder is not empty`);
+	await exec('chattr', ['+i', path], { okCodes: [0, 1] });
+}
+
+async function unitError(name: string): Promise<string | null> {
+	const r = await exec(
+		'journalctl',
+		['-u', unitName(name), '-o', 'cat', '-n', '30', '--no-pager'],
+		{ okCodes: [0, 1] }
+	);
+	return failureLine(
+		r.stdout
+			.split('\n')
+			.filter((l) => !l.startsWith('atc-disk-') && !/ATC remote disk|^umount: /.test(l))
+			.join('\n')
+	);
+}
+
+async function restartAndWait(name: string): Promise<void> {
+	await systemctl(['reset-failed', unitName(name)]);
+	// --no-block and a poll of our own: the first failure is enough, systemd goes on trying
+	await systemctl(['restart', '--no-block', unitName(name)]);
+	const end = Date.now() + 70_000;
+	while (Date.now() < end) {
+		await sleep(500);
+		const r = await systemctl(['show', '-p', 'ActiveState,SubState', unitName(name)]);
+		if (/ActiveState=active/.test(r.stdout) && (await isMounted(mountPath(name)))) return;
+		if (/ActiveState=failed|SubState=auto-restart/.test(r.stdout)) break;
+	}
+	throw new AgentError(
+		'exec_failed',
+		(await unitError(name)) ?? 'the disk did not come up in time'
+	);
+}
+
+async function teardown(name: string): Promise<void> {
+	const path = mountPath(name);
+	await systemctl(['disable', '--now', unitName(name)]);
+	if (await isMounted(path)) await exec('umount', ['-l', path]);
+	await rm(`${UNIT_DIR}/${unitName(name)}`, { force: true });
+	await systemctl(['daemon-reload']);
+	await systemctl(['reset-failed', unitName(name)]);
+	if (await isMounted(path)) throw new AgentError('conflict', `${path}: still mounted`);
+	await exec('chattr', ['-i', path], { okCodes: [0, 1] });
+	// rmdir only removes an empty folder: data of the remote side can never be deleted here
+	await rmdir(path).catch(() => undefined);
+	await rm(confDir(name), { recursive: true, force: true });
+	await rm(cacheDir(name), { recursive: true, force: true });
+}
+
+function reachable(host: string, port: number): Promise<boolean> {
+	return new Promise((done) => {
+		const socket = connect({ host, port });
+		const end = (ok: boolean) => {
+			socket.destroy();
+			done(ok);
+		};
+		socket.setTimeout(4000, () => end(false));
+		socket.once('connect', () => end(true));
+		socket.once('error', () => end(false));
+	});
+}
+
+type SavedServer = { host: string; port: number; location: string };
+const savedServer = (name: string): Promise<SavedServer | null> =>
+	readFile(`${confDir(name)}/disk.json`, 'utf8').then(
+		(t) => JSON.parse(t) as SavedServer,
+		() => null
+	);
+
+/** Files in rclone's write cache that still wait for their upload. */
+async function pendingUploads(name: string): Promise<number> {
+	const r = await exec(
+		'grep',
+		['-rlE', '"Dirty": *true', '--include=*', `${cacheDir(name)}/vfsMeta`],
+		{ okCodes: [0, 1, 2] }
+	);
+	return r.stdout.split('\n').filter(Boolean).length;
+}
+
+async function statusOf(name: string): Promise<RemoteDiskStatus> {
+	const none = { totalBytes: null, usedBytes: null, availableBytes: null };
+	const pending = await pendingUploads(name);
+	const path = mountPath(name);
+	if (!(await isMounted(path))) {
+		const r = await systemctl(['show', '-p', 'ActiveState', unitName(name)]);
+		const trying = /ActiveState=(activating|deactivating)/.test(r.stdout);
+		return {
+			name,
+			state: trying ? 'connecting' : 'stopped',
+			...none,
+			pending,
+			error: await unitError(name)
+		};
+	}
+	const server = await savedServer(name);
+	if (server && !(await reachable(server.host, server.port)))
+		return { name, state: 'unreachable', ...none, pending, error: null };
+	// in children with a hard limit: a dead server blocks these calls, and with them a thread here
+	const limited = (args: string[]) =>
+		exec('timeout', ['-k', '1', '8', ...args], { timeoutMs: 12_000 }).catch(() => null);
+	// an answering server may still refuse (new host key, changed password): the folder must open
+	if (!(await limited(['ls', '-U', path])))
+		return { name, state: 'failing', ...none, pending, error: await unitError(name) };
+	const stat = await limited(['stat', '-f', '-c', '%b %f %a %S', path]);
+	return {
+		name,
+		state: 'connected',
+		...(stat ? parseStatfs(stat.stdout) : none),
+		pending,
+		error: null
+	};
+}
+
+// ---- ops -----------------------------------------------------------------------------------------
+defineOp('remotedisk.apply', async ({ disk, create }, ctx) => {
+	const { name } = disk;
+	const dir = confDir(name);
+	const unit = `${UNIT_DIR}/${unitName(name)}`;
+	const known = (await remoteDiskNames()).includes(name);
+	if (create && known) throw new AgentError('conflict', `${name}: already exists`);
+	if (create) {
+		const there = await readdir(mountPath(name)).catch(() => []);
+		if (there.length > 0 || (await isMounted(mountPath(name))))
+			throw new AgentError('conflict', `${mountPath(name)}: the folder is in use`);
+	}
+	const moved = known && (await savedServer(name))?.location !== locationOf(disk);
+	const waiting = moved ? await pendingUploads(name) : 0;
+	if (waiting > 0)
+		throw new AgentError(
+			'conflict',
+			`${waiting} files still wait for their upload to the current server`
+		);
+	await prepare(disk, ctx);
+	const hosts = await readFile(`${dir}/known_hosts`, 'utf8').catch(() => null);
+	await trial(disk, ctx.emit, hosts);
+
+	const backup = known ? `/run/atc-server/disk-old-${randomBytes(6).toString('hex')}` : null;
+	const oldUnit = await readFile(unit, 'utf8').catch(() => null);
+	if (backup) await cp(dir, backup, { recursive: true, mode: 0 });
+	try {
+		ctx.emit('log', { line: `mounting ${mountPath(name)}` });
+		if (known) await systemctl(['stop', unitName(name)]);
+		await rm(dir, { recursive: true, force: true });
+		await writeSecrets(disk, dir, hosts);
+		if (moved) await rm(cacheDir(name), { recursive: true, force: true });
+		await mkdir(cacheDir(name), { recursive: true, mode: 0o700 });
+		await writeFile(unit, unitFile(disk), { mode: 0o644 });
+		await systemctl(['daemon-reload']);
+		await prepareFolder(mountPath(name));
+		await systemctl(['enable', unitName(name)]);
+		await restartAndWait(name);
+	} catch (e) {
+		if (backup && oldUnit !== null) {
+			await systemctl(['stop', unitName(name)]);
+			await rm(dir, { recursive: true, force: true });
+			await cp(backup, dir, { recursive: true });
+			await chmod(dir, 0o700);
+			await writeFile(unit, oldUnit, { mode: 0o644 });
+			await systemctl(['daemon-reload']);
+			await systemctl(['restart', '--no-block', unitName(name)]);
+			ctx.emit('log', { line: 'the previous settings are back in use' });
+		} else await teardown(name);
+		throw e;
+	} finally {
+		if (backup) await rm(backup, { recursive: true, force: true });
+	}
+	log.info({ name, kind: disk.kind }, 'remote disk mounted');
+	return { ok: true as const };
+});
+
+defineOp('remotedisk.status', async ({ names }) => ({
+	disks: await Promise.all(names.map(statusOf))
+}));
+
+defineOp('remotedisk.reconnect', async ({ name }) => {
+	if (!(await remoteDiskNames()).includes(name))
+		throw new AgentError('not_found', `${name}: no such disk`);
+	// a mount that still holds files must not be taken down for a server that is not there
+	const server = await savedServer(name);
+	if (server && !(await reachable(server.host, server.port)))
+		throw new AgentError('exec_failed', `${server.host}:${server.port} does not answer`);
+	await restartAndWait(name);
+	return { ok: true as const };
+});
+
+defineOp('remotedisk.remove', async ({ name }) => {
+	await teardown(name);
+	log.info({ name }, 'remote disk removed');
+	return { ok: true as const };
+});

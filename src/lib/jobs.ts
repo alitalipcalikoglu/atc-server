@@ -19,6 +19,7 @@ const FIXED: Record<string, () => string> = {
 	'fail2ban.install': m.jobkind_fail2ban_install,
 	'runtime.install': m.jobkind_runtime_install,
 	'restic.install': m.jobkind_restic_install,
+	'rclone.install': m.jobkind_rclone_install,
 	'backup.run': m.jobkind_backup_run,
 	'backup.check': m.jobkind_backup_check,
 	'backup.restore': m.jobkind_backup_restore,
@@ -42,6 +43,8 @@ export function jobLabel(kind: string): string {
 			return m.jobkind_docker_recreate({ name: rest });
 		case 'docker.stack':
 			return m.jobkind_docker_stack({ name: rest });
+		case 'remotedisk.apply':
+			return m.jobkind_remotedisk({ name: rest });
 		case 'caddy.cert':
 			return m.jobkind_caddy_cert({ domain: rest });
 		case 'system.swap':

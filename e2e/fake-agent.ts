@@ -89,6 +89,9 @@ const fakeCerts = new Map(
 		.map((c) => [c.id, c])
 );
 
+/** Remote disk name → host: `wrong.test` refuses the password, `asleep.test` stops answering. */
+const fakeDisks = new Map<string, string>();
+
 const fakeUsers = new Map<
 	string,
 	{ name: string; uid: number; gid: number; home: string; shell: string; system: boolean }
@@ -192,6 +195,37 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 			});
 		case 'caddy.status':
 			return ok({ running: true, version: 'v2.fake', configLoaded: true });
+		case 'remotedisk.apply': {
+			const disk = p.disk as { name: string; host?: string; readOnly: boolean };
+			send({ id: frame.id, event: 'log', data: { line: 'connecting' } });
+			if (disk.host === 'wrong.test')
+				return fail('exec_failed', 'mount error(13): Permission denied');
+			fakeDisks.set(disk.name, disk.host ?? '');
+			return ok({ ok: true });
+		}
+		case 'remotedisk.status':
+			return ok({
+				disks: (p.names as string[]).map((name) => {
+					const host = fakeDisks.get(name);
+					const asleep = host === 'asleep.test' || host === 'rekeyed.test';
+					return {
+						name,
+						state: !asleep ? 'connected' : host === 'rekeyed.test' ? 'failing' : 'unreachable',
+						totalBytes: asleep ? null : 2e12,
+						usedBytes: asleep ? null : 5e11,
+						availableBytes: asleep ? null : 1.5e12,
+						pending: asleep ? 2 : 0,
+						error: host === 'rekeyed.test' ? 'knownhosts: key mismatch' : null
+					};
+				})
+			});
+		case 'remotedisk.reconnect':
+			if (fakeDisks.get(str(p.name)) === 'asleep.test')
+				return fail('exec_failed', 'asleep.test:445 does not answer');
+			return ok({ ok: true });
+		case 'remotedisk.remove':
+			fakeDisks.delete(str(p.name));
+			return ok({ ok: true });
 		case 'caddy.certs':
 			return ok({ certs: [...fakeCerts.values()] });
 		case 'caddy.cert.renew': {

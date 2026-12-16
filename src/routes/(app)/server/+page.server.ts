@@ -12,6 +12,12 @@ import {
 	swapAction,
 	timezoneAction
 } from '#lib/server/system-settings-actions.js';
+import { listRemoteDisks } from '#lib/server/remote-disks.js';
+import {
+	diskReconnectAction,
+	diskRemoveAction,
+	diskSaveAction
+} from '#lib/server/remote-disk-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 
@@ -23,13 +29,16 @@ export const load: PageServerLoad = async ({ url, depends }) => {
 	const requested = url.searchParams.get('tab');
 	const tab: ServerTab = TABS.find((t) => t === requested) ?? 'overview';
 	const agentUp = agentReady();
+	const [disks, remoteDisks] =
+		agentUp && tab === 'disks' ? await Promise.all([loadDisks(), listRemoteDisks()]) : [null, []];
 	return {
 		tab,
 		agentUp,
 		socketPath: config.AGENT_SOCKET,
 		stats: agentUp ? latestStats() : null,
 		info: agentUp && tab === 'overview' ? await loadInfo() : null,
-		disks: agentUp && tab === 'disks' ? await loadDisks() : null,
+		disks,
+		remoteDisks,
 		settings: agentUp && tab === 'settings' ? await loadSystemSettings() : null
 	};
 };
@@ -43,5 +52,8 @@ export const actions: Actions = {
 	swap: swapAction,
 	autoUpdates: autoUpdatesAction,
 	reboot: rebootAction,
-	poweroff: powerOffAction
+	poweroff: powerOffAction,
+	diskSave: diskSaveAction,
+	diskReconnect: diskReconnectAction,
+	diskRemove: diskRemoveAction
 };

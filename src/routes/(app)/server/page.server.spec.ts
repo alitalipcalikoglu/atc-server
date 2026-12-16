@@ -23,6 +23,13 @@ vi.mock('#lib/server/system-settings-actions.js', () => ({
 	powerOffAction: vi.fn()
 }));
 
+vi.mock('#lib/server/remote-disks.js', () => ({ listRemoteDisks: () => Promise.resolve([]) }));
+vi.mock('#lib/server/remote-disk-actions.js', () => ({
+	diskSaveAction: vi.fn(),
+	diskReconnectAction: vi.fn(),
+	diskRemoveAction: vi.fn()
+}));
+
 const { load } = await import('./+page.server.js');
 type Data = Exclude<Awaited<ReturnType<typeof load>>, void>;
 const run = async (query = '') =>

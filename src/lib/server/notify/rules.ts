@@ -7,6 +7,7 @@ import { loginAttempt } from '#lib/server/db/schema.js';
 import { agentReady, loadDisks, subscribeStats } from '#lib/server/monitor.js';
 import { listServices, updatesSummary, updateHooks } from '#lib/server/system.js';
 import { listCertRows } from '#lib/server/certs.js';
+import { listRemoteDisks } from '#lib/server/remote-disks.js';
 import { backupHooks } from '#lib/server/backups.js';
 import { refreshFindings } from '#lib/server/security-view.js';
 import { deployHooks } from '#lib/server/deploy-jobs.js';
@@ -60,6 +61,41 @@ export function evaluateDisks(
 		}
 	}
 	resolveMissing('disk.high', live, (k) => `Disk ${k} no longer mounted`, deps);
+}
+
+// ---- remote disks --------------------------------------------------------------------------------
+const away = new Map<string, number>();
+/** One missed minute is a hiccup (a reboot, a reconnect); the second in a row is an alert. */
+export function evaluateRemoteDisks(
+	disks: { name: string; mount: string; target: string; state: string; error: string | null }[],
+	deps: Deps = {}
+): void {
+	for (const d of disks) {
+		// unknown: the agent does not answer, which has its own alert
+		if (d.state === 'unknown') continue;
+		if (d.state === 'connected') {
+			away.delete(d.name);
+			resolve('disk.disconnected', d.name, { title: `Remote disk ${d.mount} is back` }, deps);
+			continue;
+		}
+		const misses = (away.get(d.name) ?? 0) + 1;
+		away.set(d.name, misses);
+		if (misses >= 2)
+			fire(
+				'disk.disconnected',
+				d.name,
+				{
+					severity: 'critical',
+					title: `Remote disk ${d.mount} is disconnected`,
+					body: d.error ?? `${d.target} does not answer`,
+					data: { mount: d.mount, target: d.target }
+				},
+				deps
+			);
+	}
+	const names = disks.map((d) => d.name);
+	for (const name of away.keys()) if (!names.includes(name)) away.delete(name);
+	resolveMissing('disk.disconnected', names, (k) => `Remote disk ${k} removed`, deps);
 }
 
 // ---- cpu / memory, sustained ---------------------------------------------------------------------
@@ -339,10 +375,19 @@ function startTimedRules(): void {
 		lastAgent = up;
 		return Promise.resolve();
 	});
+	schedule('rules.remote-disks', '* * * * *', async () => {
+		if (agentReady()) evaluateRemoteDisks(await listRemoteDisks());
+	});
 	schedule('rules.disks-services', '*/5 * * * *', async () => {
 		const rules = getRules();
 		const disks = await loadDisks();
-		if (disks) evaluateDisks(disks, rules);
+		const remote = agentReady() ? await listRemoteDisks() : [];
+		const sized = remote.flatMap(({ mount, usedBytes, totalBytes, availableBytes }) =>
+			usedBytes !== null && totalBytes !== null && availableBytes !== null
+				? [{ mount, usedBytes, totalBytes, availableBytes }]
+				: []
+		);
+		if (disks) evaluateDisks([...disks, ...sized], rules);
 		evaluateServices(await listServices().catch(() => []));
 		evaluateLogins(getDb(), rules, new Date());
 		if (agentReady()) await refreshFindings().catch(() => null);

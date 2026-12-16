@@ -15,7 +15,16 @@
 	const MAX_LINES = 2000;
 	type JobEnd = { status: 'ok' | 'failed'; error: string | null };
 
-	let { jobId = $bindable(null), title }: { jobId: string | null; title: string } = $props();
+	let {
+		jobId = $bindable(null),
+		title,
+		onend
+	}: {
+		jobId: string | null;
+		title: string;
+		/** Called once when the job ends, before the dialog is closed. */
+		onend?: (ok: boolean) => void;
+	} = $props();
 
 	let lines = $state.raw<LogRow[]>([]);
 	let end = $state<JobEnd | null>(null);
@@ -41,6 +50,7 @@
 				},
 				end: (data, close) => {
 					end = JSON.parse(data) as JobEnd;
+					onend?.(end.status === 'ok');
 					close();
 					void invalidateAll();
 					void jobsTray.refresh();

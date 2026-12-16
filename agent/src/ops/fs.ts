@@ -21,6 +21,7 @@ import {
 } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { defineOp, type OpContext } from './registry.ts';
+import { mountPoints, mountsWithin } from '../mounts.ts';
 import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { FsEntry } from '../../../src/lib/shared/agent/ops.ts';
@@ -241,8 +242,12 @@ export function isProtected(path: string): boolean {
 
 defineOp('fs.delete', async ({ paths, recursive }) => {
 	let deleted = 0;
+	const points = await mountPoints();
 	for (const p of paths) {
 		if (isProtected(p)) throw new AgentError('forbidden', `${p}: protected path`);
+		// a recursive delete walks into mounted disks and would empty a remote one
+		const [mounted] = mountsWithin(points, resolve(p));
+		if (mounted) throw new AgentError('forbidden', `${mounted}: a disk is mounted here`);
 		const st = await lstat(p).catch((e) => {
 			throw fsError(e, p);
 		});

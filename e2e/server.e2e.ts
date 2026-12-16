@@ -304,3 +304,98 @@ test('identity card shows the system, finds the public address and keeps a note'
 	await expect(card.getByRole('button', { name: 'Not ekle…' })).toBeVisible();
 	expect(auditActions()).toEqual(expect.arrayContaining(['server.note', 'server.publicIp']));
 });
+
+test('remote disks: refused, added, edited, not answering and removed', async ({ page }, t) => {
+	const name = `nas-${t.project.name}`;
+	await page.goto('/server?tab=disks');
+	const card = page.getByTestId('remote-disks');
+	await expect(card.getByRole('heading', { name: 'Uzak diskler' })).toBeVisible();
+	const add = card.getByRole('button', { name: 'Uzak disk ekle…' });
+	await add.click();
+	const dialog = page.getByRole('dialog');
+	// the fields follow the kind
+	for (const [kind, field] of [
+		['NFS', 'Paylaşılan klasör'],
+		['S3 uyumlu depo', 'Depo (bucket)'],
+		['WebDAV', 'Adres'],
+		['SFTP (SSH)', 'Giriş yöntemi'],
+		['SMB (Windows, NAS)', 'Paylaşım']
+	]) {
+		await dialog.getByRole('combobox', { name: 'Tür' }).click();
+		await page.getByRole('option', { name: kind }).click();
+		await expect(dialog.getByLabel(field, { exact: true })).toBeVisible();
+	}
+	await dialog.getByLabel('Ad', { exact: true }).fill('Büyük Harf');
+	await dialog.getByLabel('Sunucu adresi').fill('wrong.test');
+	await dialog.getByLabel('Paylaşım', { exact: true }).fill('ortak');
+	await dialog.getByLabel('Kullanıcı adı').fill('ali');
+	await dialog.getByLabel('Parola', { exact: true }).fill('gizli');
+	const submit = dialog.getByRole('button', { name: 'Dene ve ekle' });
+	await submit.click();
+	await expect(dialog).toContainText('Küçük harf, rakam ve tire kullanın');
+	await dialog.getByLabel('Ad', { exact: true }).fill(name);
+	await submit.click();
+	const job = page.getByTestId('job-dialog');
+	await expect(job).toContainText('Permission denied');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	const row = card.locator(`[data-testid="remote-disk"][data-name="${name}"]`);
+	await expect(row).toHaveCount(0);
+
+	// what was typed is still there after the failure
+	await add.click();
+	await expect(dialog.getByLabel('Paylaşım', { exact: true })).toHaveValue('ortak');
+	await dialog.getByLabel('Sunucu adresi').fill('nas.test');
+	await submit.click();
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	await expect(row).toContainText('Bağlı');
+	await expect(row).toContainText('//nas.test/ortak');
+	// regression: the amounts and the percentage share a line, on phones as well
+	const usage = row.getByText(/ \/ 1\.8 TB/).filter({ visible: true });
+	const bar = row.getByRole('progressbar').filter({ visible: true });
+	const top = (await usage.boundingBox())!.y;
+	expect((await bar.boundingBox())!.y - top).toBeLessThan(36);
+	await expect(page.locator('body')).not.toContainText('gizli');
+	const menu = async (item: string) => {
+		await row.getByRole('button').click();
+		await page.getByRole('menuitem', { name: item }).click();
+	};
+	await menu('Dosyalarda aç');
+	await expect(page).toHaveURL(new RegExp(`path=%2Fmnt%2F${name}`));
+	await page.goto('/server?tab=disks');
+
+	// regression: a server that answers but refuses the folder was shown as connected
+	await menu('Düzenle…');
+	await dialog.getByLabel('Sunucu adresi').fill('rekeyed.test');
+	await dialog.getByRole('button', { name: 'Dene ve kaydet' }).click();
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	await expect(row).toContainText('Klasör okunamıyor');
+	await expect(row).toContainText('knownhosts: key mismatch');
+
+	// the password is not sent back, and a blank one keeps it
+	await menu('Düzenle…');
+	await expect(dialog.getByLabel('Parola', { exact: true })).toHaveValue('');
+	await expect(dialog.getByTestId('rdisk-password-state')).toContainText('Ayarlı');
+	await dialog.getByLabel('Sunucu adresi').fill('asleep.test');
+	await dialog.getByRole('switch', { name: 'Salt okunur' }).click();
+	await dialog.getByRole('button', { name: 'Dene ve kaydet' }).click();
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	await expect(row).toContainText('Sunucu yanıt vermiyor');
+	await expect(row).toContainText('Salt okunur');
+	await expect(row).toContainText('2 dosya yüklenmeyi bekliyor');
+	await menu('Yeniden bağlan');
+	await expect(page.getByText('asleep.test:445 does not answer')).toBeVisible();
+	const o = await page.evaluate(() => [
+		document.documentElement.scrollWidth,
+		document.documentElement.clientWidth
+	]);
+	expect(o[0]).toBeLessThanOrEqual(o[1]);
+
+	await menu('Kaldır…');
+	const confirm = page.getByRole('alertdialog');
+	await expect(confirm).toContainText('yüklenmemiş 2 dosya kaybolur');
+	await confirm.getByRole('button', { name: 'Diski kaldır' }).click();
+	await expect(row).toHaveCount(0);
+});

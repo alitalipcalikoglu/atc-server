@@ -10,7 +10,8 @@ export const DEPENDENCY_IDS = [
 	'fail2ban',
 	'ufw',
 	'git',
-	'restic'
+	'restic',
+	'rclone'
 ] as const;
 /** System packages `install.sh` adds for the pieces above; each id is its apt package name. */
 export const SYSTEM_PACKAGE_IDS = [
@@ -29,10 +30,13 @@ export const SYSTEM_PACKAGE_IDS = [
 	'zip',
 	'libatomic1'
 ] as const;
-export type SystemPackageId = (typeof SYSTEM_PACKAGE_IDS)[number];
+/** Added by the panel when a remote disk needs them; listed only where they are installed. */
+export const ON_DEMAND_PACKAGE_IDS = ['cifs-utils', 'nfs-common', 'fuse3'] as const;
+export type SystemPackageId =
+	(typeof SYSTEM_PACKAGE_IDS)[number] | (typeof ON_DEMAND_PACKAGE_IDS)[number];
 export type DependencyId = (typeof DEPENDENCY_IDS)[number] | SystemPackageId;
 export const isSystemPackage = (id: string): id is SystemPackageId =>
-	(SYSTEM_PACKAGE_IDS as readonly string[]).includes(id);
+	[...SYSTEM_PACKAGE_IDS, ...ON_DEMAND_PACKAGE_IDS].some((p) => p === id);
 /** apt: a Debian package; release: a binary pinned to a release; panel: ships with the panel build. */
 export type DependencySource = 'apt' | 'release' | 'panel';
 export type DependencyState = 'running' | 'stopped' | 'installed' | 'missing';

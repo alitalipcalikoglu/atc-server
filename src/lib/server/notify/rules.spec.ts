@@ -7,6 +7,7 @@ import {
 	evaluateCerts,
 	evaluateDisks,
 	evaluateLogins,
+	evaluateRemoteDisks,
 	evaluateServices,
 	evaluateStats,
 	onBackupFinished,
@@ -55,6 +56,20 @@ describe('notification rules', () => {
 		openEvents(db)
 			.map((e) => `${e.kind}:${e.key}:${e.severity}`)
 			.sort();
+
+	it('announces a remote disk only after two missed checks, and closes when it is back', () => {
+		const disk = (state: string) => [
+			{ name: 'nas', mount: '/mnt/nas', target: '//nas/x', state, error: null }
+		];
+		const deps = { db, now: () => t0 };
+		evaluateRemoteDisks(disk('unreachable'), deps);
+		expect(open()).toEqual([]);
+		evaluateRemoteDisks(disk('unknown'), deps);
+		evaluateRemoteDisks(disk('connecting'), deps);
+		expect(open()).toEqual(['disk.disconnected:nas:critical']);
+		evaluateRemoteDisks(disk('connected'), deps);
+		expect(open()).toEqual([]);
+	});
 
 	it('fires and clears disk alerts with hysteresis and forgets unmounted disks', () => {
 		const G = 2 ** 30;

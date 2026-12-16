@@ -139,6 +139,90 @@ export const resticRepo = z.discriminatedUnion('kind', [
 	})
 ]);
 export type ResticRepo = z.infer<typeof resticRepo>;
+// ---- remote disks --------------------------------------------------------------------------------
+/** No control characters: these values end up in mount options, unit files and config files. */
+const plain = (max: number) =>
+	z
+		.string()
+		.max(max)
+		// eslint-disable-next-line no-control-regex
+		.regex(/^[^\x00-\x1f\x7f]*$/);
+/** Also the folder name under /mnt and the name of the systemd unit. */
+export const remoteDiskName = z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/);
+const netHost = z
+	.string()
+	.max(253)
+	.regex(/^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$/);
+const tcpPort = z.number().int().min(1).max(65535);
+const diskBase = {
+	name: remoteDiskName,
+	readOnly: z.boolean().default(false),
+	/** Who owns the files as seen on this server (NFS keeps the owners of its server). */
+	uid: z.number().int().min(0).max(65534).default(0),
+	gid: z.number().int().min(0).max(65534).default(0)
+};
+export const remoteDisk = z.discriminatedUnion('kind', [
+	z.object({
+		...diskBase,
+		kind: z.literal('smb'),
+		host: netHost,
+		port: tcpPort.default(445),
+		/** `share` or `share/folder`. */
+		share: plain(400).regex(/^[^/\\,][^\\]*$/),
+		user: plain(256),
+		password: plain(512),
+		domain: plain(256).default('')
+	}),
+	z.object({
+		...diskBase,
+		kind: z.literal('nfs'),
+		host: netHost,
+		path: absPath.and(plain(1000)),
+		version: z.enum(['4', '3']).default('4')
+	}),
+	z.object({
+		...diskBase,
+		kind: z.literal('sftp'),
+		host: netHost,
+		port: tcpPort.default(22),
+		user: plain(256).min(1),
+		path: plain(1000).default(''),
+		password: plain(512).default(''),
+		privateKey: z.string().max(20_000).default('')
+	}),
+	z.object({
+		...diskBase,
+		kind: z.literal('s3'),
+		endpoint: plain(500).regex(/^https?:\/\/[^\s/]+\/?$/),
+		region: plain(64).default('us-east-1'),
+		bucket: plain(200).regex(/^[A-Za-z0-9][A-Za-z0-9._-]+$/),
+		prefix: plain(500).default(''),
+		accessKey: plain(256).min(1),
+		secretKey: plain(512).min(1)
+	}),
+	z.object({
+		...diskBase,
+		kind: z.literal('webdav'),
+		url: plain(1000).regex(/^https?:\/\/\S+$/),
+		user: plain(256).default(''),
+		password: plain(512).default('')
+	})
+]);
+export type RemoteDisk = z.infer<typeof remoteDisk>;
+export const remoteDiskStatus = z.object({
+	name: remoteDiskName,
+	/** connecting: the unit keeps trying; unreachable: mounted, but the server does not answer;
+	 * failing: it answers but the folder cannot be read. */
+	state: z.enum(['connected', 'unreachable', 'failing', 'connecting', 'stopped']),
+	totalBytes: nonNeg.nullable(),
+	usedBytes: nonNeg.nullable(),
+	availableBytes: nonNeg.nullable(),
+	/** Files written here that the remote side has not received yet. */
+	pending: nonNeg,
+	error: z.string().nullable()
+});
+export type RemoteDiskStatus = z.infer<typeof remoteDiskStatus>;
+
 export const resticPolicy = z.object({
 	keepLast: nonNeg.default(3),
 	keepHourly: nonNeg.default(0),
@@ -1477,6 +1561,28 @@ export const ops = {
 	'restic.init': {
 		params: z.object({ repo: resticRepo }).strict(),
 		result: z.object({ ok: z.literal(true), id: z.string().nullable(), existed: z.boolean() })
+	},
+	'rclone.install': {
+		params: z.object({}).strict(),
+		result: z.object({ ok: z.literal(true), version: z.string() })
+	},
+	'remotedisk.apply': {
+		// Job: installs what is missing, tries the connection, then writes the unit and mounts; streams
+		// `log` { line }. Nothing is changed when the trial fails.
+		params: z.object({ disk: remoteDisk, create: z.boolean() }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'remotedisk.status': {
+		params: z.object({ names: z.array(remoteDiskName).max(200) }).strict(),
+		result: z.object({ disks: z.array(remoteDiskStatus) })
+	},
+	'remotedisk.reconnect': {
+		params: z.object({ name: remoteDiskName }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'remotedisk.remove': {
+		params: z.object({ name: remoteDiskName }).strict(),
+		result: z.object({ ok: z.literal(true) })
 	},
 	'restic.backup': {
 		// Job: streams `progress` { percent, filesDone, bytesDone, totalBytes } and `log` lines; the

@@ -124,7 +124,7 @@
 								from: d.version ?? '',
 								to: d.candidate ?? ''
 							})
-						: m.deps_upgrade_desc_release({ to: d.candidate ?? '' })}
+						: m.deps_upgrade_desc_release({ name: dependencyLabel(d.id), to: d.candidate ?? '' })}
 					confirmLabel={m.deps_upgrade_submit()}
 					onresult={(r: ActionOutcome) => onUpgrade(d, r)}
 				/>

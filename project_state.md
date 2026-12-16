@@ -119,3 +119,6 @@
 - 2026-12-16 — Faz 18 tamamlandı (Siteler › Sertifikalar). Caddy'de sertifika silme API'si yok: ajan alan adını `automatic_https.skip` listesine alır, dosyaları `atc-replaced` altına taşır, yapılandırmayı geri yükler ve yeni dosyayı bekler (`agent/src/ops/certs.ts`). Caddy günlüğünde "will retry" görülünce ya da 2 dakika dolunca eski sertifika geri konur. Süresi dolanı Caddy 14 gün sonra siler; panelden yalnızca kullanılmayan sertifika silinebilir. Uyarı kuralı yalnızca kullanılanlara bakar.
 - 2026-12-16 — Kullanıcı kararı: geliştirme sunucusundaki her şey (canlı siteler dahil) test içindir, denemede bozulması sorun değildir.
 - 2026-12-16 — v1.4.0: faz 17 ve 18.
+- 2026-12-17 — Faz 19 tamamlandı (uzak diskler). Plandan iki sapma: `.mount`/`.automount` yerine disk başına bir `atc-disk-<ad>.service` (kendiliğinden yeniden dener; açılışta başka servis bunu beklemez) ve SSHFS yerine rclone'un SFTP'si (parola ile yeniden bağlanma sshfs'te birlikte çalışmıyor). Bağlantı testi ayrı düğme değil, kaydetmenin ilk adımı. Araştırma: `docs/research/remote-disks.md`.
+- 2026-12-17 — Geliştirme sunucusunda beş demo disk var (`demo-smb|nfs|sftp|s3|dav`); sunucu tarafları aynı makinede: samba (yalnızca loopback), nfs-kernel-server (yalnızca 127.0.0.1'e açık paylaşım), `atc-demo-remote@{sftp,webdav,s3}.service`; veriler `/srv/atc-test`.
+- 2026-12-17 — v1.5.0: faz 19.

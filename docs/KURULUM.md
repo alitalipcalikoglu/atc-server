@@ -62,7 +62,7 @@ Betik sırasıyla şunları yapar:
 ```
 OK   atc-panel.service active
 OK   agent socket /run/atc-server/agent.sock
-OK   panel health :3900  ({"ok":true,"version":"1.4.0",...})
+OK   panel health :3900  ({"ok":true,"version":"1.5.0",...})
 
 Kurulum sihirbazı: https://panel.ornek.com/setup
 Kurulum anahtarı: XXXXXXXXXXXXXXXXXXXXXXXX
@@ -74,7 +74,7 @@ Anahtarı bir yere kopyala. Kaçırdıysan tekrar yazdırabilirsin:
 cd /opt/atc-server/current && sudo node scripts/setup.mjs --print-setup-token
 ```
 
-Seçenekler: `--port N` panelin iç portu (varsayılan 3900), `--release v1.4.0` belirli bir sürüm, `--no-ssl` alan adı var ama sertifika istenmiyor.
+Seçenekler: `--port N` panelin iç portu (varsayılan 3900), `--release v1.5.0` belirli bir sürüm, `--no-ssl` alan adı var ama sertifika istenmiyor.
 
 ## 5. Güvenlik duvarı
 
@@ -103,7 +103,7 @@ curl -s https://panel.ornek.com/api/health
 systemctl status atc-panel atc-agent --no-pager
 ```
 
-Sağlık yanıtı `{"ok":true,"version":"1.4.0","db":"ok","setup":"done",...}` olmalı, iki servis de `active (running)`.
+Sağlık yanıtı `{"ok":true,"version":"1.5.0","db":"ok","setup":"done",...}` olmalı, iki servis de `active (running)`.
 
 ## 8. Sonraki adımlar
 

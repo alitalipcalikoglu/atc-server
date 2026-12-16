@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-	assetFor,
-	exitMeaning,
-	findSum,
-	forgetArgs,
-	passwordArgs,
-	repoEnv,
-	toSnapshot
-} from './restic.ts';
+import { assetFor, exitMeaning, forgetArgs, passwordArgs, repoEnv, toSnapshot } from './restic.ts';
+import { findSum } from '../download.ts';
 
 describe('restic helpers', () => {
 	it('builds repository strings and env per backend', () => {

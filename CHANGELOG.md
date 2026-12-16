@@ -4,6 +4,16 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-17
+
+### Eklenenler
+- Sunucu › Diskler › Uzak diskler: SMB, NFS, SFTP, S3 ve WebDAV klasörleri `/mnt/<ad>` altına bağlanır. Bağlantı kaydetmeden önce denenir, sunucu yeniden başlayınca ya da bağlantı kopunca kendiliğinden yeniden kurulur. Durum, doluluk, yeniden bağlanma, düzenleme ve kaldırma aynı satırda. Parolalar veritabanında şifreli, sunucuda yalnızca root'un okuduğu dosyalarda durur.
+- Bildirim: uzak disk iki dakika yanıt vermezse ve geri gelince.
+- Ayarlar › Bağımlılıklar: uzak diskler için kurulan rclone, cifs-utils, nfs-common ve fuse3.
+
+### Düzeltmeler
+- Dosyalar: içinde bağlı bir disk olan klasör silinemez (silme, uzaktaki dosyaları da siliyordu).
+
 ## [1.4.0] - 2026-12-16
 
 ### Eklenenler

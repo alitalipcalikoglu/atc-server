@@ -1,6 +1,7 @@
 import os from 'node:os';
 import { access, readFile, stat, statfs, writeFile } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
+import { mountPath, remoteDiskNames } from './remote-disks.ts';
 import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { PROTOCOL_VERSION } from '../../../src/lib/shared/agent/protocol.ts';
@@ -156,7 +157,11 @@ export function parseMounts(text: string): { device: string; mount: string; fsty
 }
 
 defineOp('system.disks', async () => {
-	const mounts = parseMounts(await readFile('/proc/mounts', 'utf8'));
+	// the panel's remote disks have their own list; statfs on a dead one would hang here
+	const remote = new Set((await remoteDiskNames()).map(mountPath));
+	const mounts = parseMounts(await readFile('/proc/mounts', 'utf8')).filter(
+		(m) => !remote.has(m.mount)
+	);
 	const disks = await Promise.all(
 		mounts.map(async (m) => {
 			try {

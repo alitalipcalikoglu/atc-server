@@ -18,7 +18,8 @@ const pieceLabels: Record<Exclude<DependencyId, SystemPackageId>, () => string> 
 	fail2ban: m.deps_name_fail2ban,
 	ufw: m.deps_name_ufw,
 	git: m.deps_name_git,
-	restic: m.deps_name_restic
+	restic: m.deps_name_restic,
+	rclone: m.deps_name_rclone
 };
 /** A system package goes by its apt name. */
 export const dependencyLabel = (id: DependencyId): string =>
@@ -35,6 +36,10 @@ export const dependencyRoles: Record<DependencyId, () => string> = {
 	ufw: m.deps_role_ufw,
 	git: m.deps_role_git,
 	restic: m.deps_role_restic,
+	rclone: m.deps_role_rclone,
+	'cifs-utils': m.deps_role_cifs_utils,
+	'nfs-common': m.deps_role_nfs_common,
+	fuse3: m.deps_role_fuse3,
 	'build-essential': m.deps_role_build_essential,
 	python3: m.deps_role_python3,
 	'openssh-client': m.deps_role_openssh_client,

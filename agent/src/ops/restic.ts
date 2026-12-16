@@ -2,14 +2,12 @@
 // the repository password goes to a root-only tmp file (RESTIC_PASSWORD_FILE) and cloud keys into the
 // child's environment. Output is `--json` NDJSON; exit codes follow restic's table (3 = warning).
 // Research: docs/research/restic.md.
-import { createHash, randomBytes } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { access, chmod, mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { pipeline } from 'node:stream/promises';
-import { Readable } from 'node:stream';
 import { defineOp, type OpContext } from './registry.ts';
+import { downloadVerified, goArch } from '../download.ts';
 import { exec } from '../exec.ts';
 import { log } from '../log.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -132,17 +130,7 @@ export function toSnapshot(s: RawSnapshot): ResticSnapshot {
 
 /** The release asset name and the matching line in SHA256SUMS. */
 export function assetFor(machine: string): string {
-	const arch = machine === 'x86_64' ? 'amd64' : machine === 'aarch64' ? 'arm64' : null;
-	if (!arch) throw new AgentError('exec_failed', `unsupported architecture ${machine}`);
-	return `restic_${RESTIC_VERSION}_linux_${arch}.bz2`;
-}
-
-export function findSum(shasums: string, file: string): string | null {
-	for (const line of shasums.split('\n')) {
-		const m = /^([0-9a-f]{64})\s+\*?(\S+)/.exec(line.trim());
-		if (m && m[2] === file) return m[1]!;
-	}
-	return null;
+	return `restic_${RESTIC_VERSION}_linux_${goArch(machine)}.bz2`;
 }
 
 // ---- runner ------------------------------------------------------------------------------------
@@ -328,43 +316,10 @@ defineOp('restic.status', async () => {
 defineOp('restic.install', async (_p, ctx: OpContext) => {
 	const machine = (await exec('uname', ['-m'])).stdout.trim();
 	const file = assetFor(machine);
-	ctx.emit('log', { line: `downloading ${file}` });
-	const sums = await fetch(`${RELEASES}/SHA256SUMS`, { signal: ctx.signal });
-	if (!sums.ok) throw new AgentError('exec_failed', `SHA256SUMS: HTTP ${sums.status}`);
-	const expected = findSum(await sums.text(), file);
-	if (!expected) throw new AgentError('exec_failed', `${file} missing from SHA256SUMS`);
 	const binDir = RESTIC_BIN.slice(0, RESTIC_BIN.lastIndexOf('/'));
 	await mkdir(binDir, { recursive: true, mode: 0o755 });
 	const tmp = `${binDir}/.${file}.part`;
-	const res = await fetch(`${RELEASES}/${file}`, { signal: ctx.signal });
-	if (!res.ok || !res.body) throw new AgentError('exec_failed', `${file}: HTTP ${res.status}`);
-	const hash = createHash('sha256');
-	const total = Number(res.headers.get('content-length') ?? 0);
-	let got = 0;
-	let lastPct = -1;
-	const counter = new (await import('node:stream')).Transform({
-		transform(chunk: Buffer, _enc, cb) {
-			hash.update(chunk);
-			got += chunk.length;
-			const pct = total ? Math.floor((got / total) * 100) : 0;
-			if (pct !== lastPct && pct % 10 === 0) {
-				lastPct = pct;
-				ctx.emit('progress', { phase: 'download', pct });
-			}
-			cb(null, chunk);
-		}
-	});
-	await pipeline(
-		Readable.fromWeb(res.body as never),
-		counter,
-		createWriteStream(tmp, { mode: 0o600 })
-	);
-	const actual = hash.digest('hex');
-	if (actual !== expected) {
-		await rm(tmp, { force: true });
-		throw new AgentError('exec_failed', 'checksum mismatch', { expected, actual });
-	}
-	ctx.emit('log', { line: 'checksum ok' });
+	await downloadVerified(RELEASES, file, tmp, ctx);
 	const unpacked = `${binDir}/.restic.new`;
 	await exec('sh', ['-c', `bzip2 -dc "$1" > "$2"`, 'sh', tmp, unpacked], { timeoutMs: 120_000 });
 	await rm(tmp, { force: true });

@@ -359,3 +359,11 @@ export const pushSubscription = sqliteTable('push_subscription', {
 	createdAt: text('created_at').notNull(),
 	lastOkAt: text('last_ok_at')
 });
+
+/** Remote disks mounted by the agent under /mnt/<name>; the whole specification is encrypted. */
+export const remoteDisk = sqliteTable('remote_disk', {
+	name: text('name').primaryKey(),
+	configEnc: text('config_enc').notNull(),
+	createdAt: text('created_at').notNull(),
+	updatedAt: text('updated_at').notNull()
+});

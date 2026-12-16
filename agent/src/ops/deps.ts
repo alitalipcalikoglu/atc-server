@@ -7,7 +7,8 @@ import { AGENT_VERSION } from '../version.ts';
 import { defineOp } from './registry.ts';
 import { agentRequire, PM2_UNIT, unitActive as pm2UnitActive } from './pm2.ts';
 import { installedVersion as resticVersion, RESTIC_VERSION } from './restic.ts';
-import { SYSTEM_PACKAGE_IDS } from '../../../src/lib/deps.ts';
+import { rcloneVersion, RCLONE_VERSION } from './rclone.ts';
+import { ON_DEMAND_PACKAGE_IDS, SYSTEM_PACKAGE_IDS } from '../../../src/lib/deps.ts';
 import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
 
 type Item = OpResult<'deps.status'>['items'][number];
@@ -21,7 +22,11 @@ export const APT_DEPS: readonly { id: string; packages: readonly string[]; unit:
 		{ id: 'fail2ban', packages: ['fail2ban'], unit: 'fail2ban' },
 		{ id: 'ufw', packages: ['ufw'], unit: 'ufw' },
 		{ id: 'git', packages: ['git'], unit: null },
-		...SYSTEM_PACKAGE_IDS.map((id) => ({ id, packages: [id], unit: null }))
+		...[...SYSTEM_PACKAGE_IDS, ...ON_DEMAND_PACKAGE_IDS].map((id) => ({
+			id,
+			packages: [id],
+			unit: null
+		}))
 	];
 
 /** `dpkg-query -W -f '${Package}\t${db:Status-Status}\t${Version}\n'` → installed package versions. */
@@ -76,6 +81,7 @@ async function aptItems(): Promise<Item[]> {
 	for (const d of APT_DEPS) {
 		const pkg = d.packages.find((p) => installed.has(p)) ?? d.packages[0]!;
 		const version = installed.get(pkg) ?? null;
+		if (version === null && (ON_DEMAND_PACKAGE_IDS as readonly string[]).includes(d.id)) continue;
 		items.push({
 			id: d.id,
 			source: 'apt',
@@ -105,6 +111,7 @@ async function pm2Version(): Promise<string | null> {
 defineOp('deps.status', async ({ refresh }) => {
 	if (refresh) await exec('apt-get', ['update', '-qq'], { timeoutMs: 300_000 });
 	const restic = await resticVersion();
+	const rclone = await rcloneVersion();
 	const items: Item[] = [
 		{
 			id: 'agent',
@@ -146,7 +153,22 @@ defineOp('deps.status', async ({ refresh }) => {
 			candidate: RESTIC_VERSION,
 			unit: null,
 			active: null
-		}
+		},
+		// only there once a remote disk needed it
+		...(rclone === null
+			? []
+			: [
+					{
+						id: 'rclone',
+						source: 'release' as const,
+						package: null,
+						installed: true,
+						version: rclone,
+						candidate: RCLONE_VERSION,
+						unit: null,
+						active: null
+					}
+				])
 	];
 	return { items, checkedAt: new Date().toISOString() };
 });

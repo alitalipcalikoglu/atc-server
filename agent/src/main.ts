@@ -18,6 +18,8 @@ import './ops/panel.ts';
 import './ops/docker.ts';
 import './ops/security.ts';
 import './ops/restic.ts';
+import './ops/rclone.ts';
+import './ops/remote-disks.ts';
 import './ops/deps.ts';
 
 const socketPath = process.env.AGENT_SOCKET ?? '/run/atc-server/agent.sock';

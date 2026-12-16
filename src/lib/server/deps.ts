@@ -5,6 +5,7 @@
 import { agent } from '#lib/server/agent/client.js';
 import { Cached } from '#lib/server/cache.js';
 import { installRestic } from '#lib/server/backups.js';
+import { DISK_JOB, installRclone, RCLONE_JOB } from '#lib/server/remote-disks.js';
 import { jobHooks, runningJob, startJob, type Job } from '#lib/server/jobs.js';
 import { APT_JOB, runUpgrade } from '#lib/server/system.js';
 import { CURRENT_VERSION, peekUpdate } from '#lib/server/updates.js';
@@ -174,7 +175,9 @@ const depsCache = new Cached('deps.status', ['settings'], 30 * 60_000, () =>
 );
 // an apt upgrade or a restic install (from this tab or the backups page) changes the versions
 jobHooks.finished.push((j) => {
-	if (j.kind === APT_JOB || j.kind === RESTIC_JOB) depsCache.invalidate();
+	// and so does the first remote disk of a kind
+	if ([APT_JOB, RESTIC_JOB, RCLONE_JOB].includes(j.kind) || j.kind.startsWith(`${DISK_JOB}:`))
+		depsCache.invalidate();
 });
 async function depsStatus(refresh: boolean): Promise<OpResult<'deps.status'>> {
 	if (!refresh) return depsCache.get();
@@ -198,13 +201,13 @@ export async function loadDependencies(refresh = false): Promise<DependenciesDat
 	return {
 		items,
 		checkedAt: raw.checkedAt,
-		jobId: (runningJob(APT_JOB) ?? runningJob(RESTIC_JOB))?.id ?? null
+		jobId: (runningJob(APT_JOB) ?? runningJob(RESTIC_JOB) ?? runningJob(RCLONE_JOB))?.id ?? null
 	};
 }
 
 /** Starts the upgrade job of one dependency; the caller audits and follows the job. */
 export function upgradeDependency(item: DependencyView): Job {
-	if (item.source === 'release') return installRestic();
+	if (item.source === 'release') return item.id === 'rclone' ? installRclone() : installRestic();
 	if (item.source !== 'apt' || !item.package) throw new Error(`${item.id} is not upgradable here`);
 	const pkg = item.package;
 	return startJob(

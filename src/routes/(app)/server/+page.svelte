@@ -4,7 +4,6 @@
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import * as Progress from '#lib/components/ui/progress/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import TabList from '#lib/components/app/TabList.svelte';
 	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
@@ -16,6 +15,8 @@
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
+	import DiskUsage from './DiskUsage.svelte';
+	import RemoteDisksCard from './RemoteDisksCard.svelte';
 	import SettingsTab from './SettingsTab.svelte';
 	import StatTile from '#lib/components/app/StatTile.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -137,8 +138,6 @@
 				]
 			: []
 	);
-
-	const diskPercent = (used: number, total: number) => (total > 0 ? (used / total) * 100 : 0);
 </script>
 
 {#snippet mountCell(disk: Disk)}
@@ -149,21 +148,7 @@
 {/snippet}
 
 {#snippet usedCell(disk: Disk)}
-	{@const pct = diskPercent(disk.usedBytes, disk.totalBytes)}
-	<div class="flex flex-col gap-1.5">
-		<div class="flex flex-wrap justify-between gap-x-2 text-sm tabular-nums">
-			<span>
-				{m.disk_usage({
-					used: formatBytes(disk.usedBytes),
-					total: formatBytes(disk.totalBytes)
-				})}
-			</span>
-			<span class={pct >= 90 ? 'text-destructive' : pct >= 80 ? 'text-warning' : ''}>
-				{formatPercent(pct)}
-			</span>
-		</div>
-		<Progress.Root value={pct} aria-label={m.disk_usage_aria({ mount: disk.mount })} />
-	</div>
+	<DiskUsage used={disk.usedBytes} total={disk.totalBytes} mount={disk.mount} />
 {/snippet}
 
 <PageTitle section={m.nav_server()} />
@@ -364,6 +349,9 @@
 				{/if}
 			</Card.Content>
 		</Card.Root>
+		{#if data.agentUp && data.tab === 'disks'}
+			<RemoteDisksCard disks={data.remoteDisks} />
+		{/if}
 	</Tabs.Content>
 
 	<Tabs.Content value="settings" class="flex flex-col gap-section">

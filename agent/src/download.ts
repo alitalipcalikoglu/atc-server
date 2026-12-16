@@ -1,0 +1,67 @@
+// Pinned release binaries (restic, rclone): the release's SHA256SUMS names the expected sum, the
+// asset streams to disk with progress and is thrown away when the sum differs.
+import { createHash } from 'node:crypto';
+import { createWriteStream } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
+import type { OpContext } from './ops/registry.ts';
+
+/** `amd64` / `arm64`, as Go projects name their assets. */
+export function goArch(machine: string): 'amd64' | 'arm64' {
+	if (machine === 'x86_64') return 'amd64';
+	if (machine === 'aarch64') return 'arm64';
+	throw new AgentError('exec_failed', `unsupported architecture ${machine}`);
+}
+
+export function findSum(shasums: string, file: string): string | null {
+	for (const line of shasums.split('\n')) {
+		const m = /^([0-9a-f]{64})\s+\*?(\S+)/.exec(line.trim());
+		if (m && m[2] === file) return m[1]!;
+	}
+	return null;
+}
+
+/** Downloads `<base>/<file>` to `target` and checks it against `<base>/SHA256SUMS`. */
+export async function downloadVerified(
+	base: string,
+	file: string,
+	target: string,
+	ctx: Pick<OpContext, 'emit' | 'signal'>
+): Promise<void> {
+	ctx.emit('log', { line: `downloading ${file}` });
+	const sums = await fetch(`${base}/SHA256SUMS`, { signal: ctx.signal });
+	if (!sums.ok) throw new AgentError('exec_failed', `SHA256SUMS: HTTP ${sums.status}`);
+	const expected = findSum(await sums.text(), file);
+	if (!expected) throw new AgentError('exec_failed', `${file} missing from SHA256SUMS`);
+	const res = await fetch(`${base}/${file}`, { signal: ctx.signal });
+	if (!res.ok || !res.body) throw new AgentError('exec_failed', `${file}: HTTP ${res.status}`);
+	const hash = createHash('sha256');
+	const total = Number(res.headers.get('content-length') ?? 0);
+	let got = 0;
+	let lastPct = -1;
+	const counter = new Transform({
+		transform(chunk: Buffer, _enc, cb) {
+			hash.update(chunk);
+			got += chunk.length;
+			const pct = total ? Math.floor((got / total) * 100) : 0;
+			if (pct !== lastPct && pct % 10 === 0) {
+				lastPct = pct;
+				ctx.emit('progress', { phase: 'download', pct });
+			}
+			cb(null, chunk);
+		}
+	});
+	await pipeline(
+		Readable.fromWeb(res.body as never),
+		counter,
+		createWriteStream(target, { mode: 0o600 })
+	);
+	const actual = hash.digest('hex');
+	if (actual !== expected) {
+		await rm(target, { force: true });
+		throw new AgentError('exec_failed', 'checksum mismatch', { expected, actual });
+	}
+	ctx.emit('log', { line: 'checksum ok' });
+}
