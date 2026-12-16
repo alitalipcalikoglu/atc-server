@@ -164,7 +164,12 @@ const fakeState = {
 			scope: 'local',
 			internal: false,
 			subnet: '172.18.0.0/16',
-			containers: ['atc-pg', 'e2e-web'],
+			// long on purpose: the list must not squeeze the name column
+			containers: [
+				'atc-pg',
+				'e2e-web',
+				...Array.from({ length: 8 }, (_, i) => `e2e-network-member-${i}`)
+			],
 			builtin: false,
 			managed: true
 		},

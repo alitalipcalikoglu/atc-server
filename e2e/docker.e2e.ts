@@ -478,6 +478,16 @@ ownTest('creates a volume and a network and removes the network again', async ({
 	await page.getByRole('tab', { name: 'Ağlar' }).click();
 	await expect(page).toHaveURL(/tab=networks/);
 	await expect(row(page, 'network-row', 'bridge')).toContainText('Yerleşik');
+	// a long container list must not squeeze the name column: its badge stays inside the cell
+	const spill = await page.getByTestId('network-row').evaluateAll((rows) =>
+		rows.map((r) => {
+			const cell = r.querySelector('td');
+			const badge = cell?.querySelector('[data-slot=badge]');
+			if (!cell || !badge) return 0;
+			return badge.getBoundingClientRect().right - cell.getBoundingClientRect().right;
+		})
+	);
+	expect(Math.max(...spill)).toBeLessThanOrEqual(0);
 	// built-in and the panel's own network have no remove button at all
 	await expect(row(page, 'network-row', 'bridge').getByRole('button')).toHaveCount(0);
 	await expect(row(page, 'network-row', 'atc').getByRole('button')).toHaveCount(0);

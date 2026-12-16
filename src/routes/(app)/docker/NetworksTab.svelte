@@ -2,7 +2,6 @@
 	import NetworkIcon from '@lucide/svelte/icons/network';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
@@ -15,6 +14,7 @@
 	import AddButton from '#lib/components/app/AddButton.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
 	let {
 		networks,
@@ -30,6 +30,28 @@
 		networks.filter((n) => matchesQuery(query, n.name, n.driver, n.subnet, ...n.containers))
 	);
 </script>
+
+{#snippet networkCell(n: NetworkSummary)}
+	<RowTitle name={n.name}>
+		{#if n.builtin}
+			<StatusBadge tone="muted" text={m.docker_network_builtin()} />
+		{:else if n.managed}
+			<StatusBadge tone="info" text={m.docker_managed()} />
+		{/if}
+		{#if n.internal}
+			<StatusBadge tone="warn" text={m.docker_network_internal()} />
+		{/if}
+	</RowTitle>
+	<span class="text-sm text-muted-foreground">{n.driver}</span>
+{/snippet}
+
+{#snippet containersCell(n: NetworkSummary)}
+	{#if n.containers.length > 0}
+		<div class="min-w-48 break-words whitespace-normal lg:min-w-96">{n.containers.join(', ')}</div>
+	{:else}
+		<span class="text-muted-foreground">{m.docker_value_none()}</span>
+	{/if}
+{/snippet}
 
 <Card.Root>
 	<ListHeader title={m.docker_networks_title()} description={m.docker_networks_desc()}>
@@ -56,72 +78,47 @@
 		{:else if visible.length === 0}
 			<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
 		{:else}
-			<Table.Root aria-label={m.docker_networks_table()} data-testid="networks-table">
-				<Table.Header>
-					<Table.Row>
-						<Table.Head>{m.docker_col_network()}</Table.Head>
-						<Table.Head class="hidden md:table-cell">{m.docker_col_subnet()}</Table.Head>
-						<Table.Head class="hidden sm:table-cell">{m.docker_col_containers()}</Table.Head>
-						<Table.Head class="text-right">
-							<span class="sr-only">{m.docker_col_actions()}</span>
-						</Table.Head>
-					</Table.Row>
-				</Table.Header>
-				<Table.Body>
-					{#each visible as n (n.id)}
-						<Table.Row data-testid="network-row" data-name={n.name}>
-							<Table.Cell class="w-full max-w-0 min-w-0 pr-4">
-								<div class="flex min-w-0 flex-col gap-1.5">
-									<RowTitle name={n.name}>
-										{#if n.builtin}
-											<StatusBadge tone="muted" text={m.docker_network_builtin()} />
-										{:else if n.managed}
-											<StatusBadge tone="info" text={m.docker_managed()} />
-										{/if}
-										{#if n.internal}
-											<StatusBadge tone="warn" text={m.docker_network_internal()} />
-										{/if}
-									</RowTitle>
-									<span class="text-sm text-muted-foreground">{n.driver}</span>
-								</div>
-							</Table.Cell>
-							<Table.Cell class="hidden font-mono text-sm md:table-cell">
-								{n.subnet ?? m.docker_value_none()}
-							</Table.Cell>
-							<Table.Cell class="hidden text-sm sm:table-cell">
-								{#if n.containers.length > 0}
-									<span class="break-all">{n.containers.join(', ')}</span>
-								{:else}
-									<span class="text-muted-foreground">{m.docker_value_none()}</span>
-								{/if}
-							</Table.Cell>
-							<Table.Cell class="text-right whitespace-nowrap">
-								{#if !protectedNetwork(n)}
-									<Button
-										variant="ghost"
-										size="icon"
-										class="tap"
-										aria-label={m.docker_network_edit_label({ name: n.name })}
-										title={removable(n)
-											? m.docker_network_edit_label({ name: n.name })
-											: m.docker_error_network_in_use({ count: n.containers.length })}
-										disabled={!removable(n)}
-										onclick={() => (active = { kind: 'editNetwork', network: n })}
-									>
-										<PencilIcon />
-									</Button>
-									<DangerIconButton
-										label={m.docker_network_remove_label({ name: n.name })}
-										disabled={!removable(n)}
-										reason={m.docker_error_network_in_use({ count: n.containers.length })}
-										onclick={() => (active = { kind: 'removeNetwork', network: n })}
-									/>
-								{/if}
-							</Table.Cell>
-						</Table.Row>
-					{/each}
-				</Table.Body>
-			</Table.Root>
+			<RecordTable
+				label={m.docker_networks_table()}
+				testid="networks-table"
+				items={visible}
+				rowKey={(n: NetworkSummary) => n.id}
+				row={(n: NetworkSummary) => ({ 'data-testid': 'network-row', 'data-name': n.name })}
+				columns={[
+					{ label: m.docker_col_network(), main: true, cell: networkCell },
+					{
+						label: m.docker_col_subnet(),
+						hideBelow: 'md',
+						mono: true,
+						text: (n: NetworkSummary) => n.subnet ?? m.docker_value_none()
+					},
+					{ label: m.docker_col_containers(), hideBelow: 'sm', cell: containersCell }
+				]}
+			>
+				{#snippet actions(n: NetworkSummary)}
+					{#if !protectedNetwork(n)}
+						<Button
+							variant="ghost"
+							size="icon"
+							class="tap"
+							aria-label={m.docker_network_edit_label({ name: n.name })}
+							title={removable(n)
+								? m.docker_network_edit_label({ name: n.name })
+								: m.docker_error_network_in_use({ count: n.containers.length })}
+							disabled={!removable(n)}
+							onclick={() => (active = { kind: 'editNetwork', network: n })}
+						>
+							<PencilIcon />
+						</Button>
+						<DangerIconButton
+							label={m.docker_network_remove_label({ name: n.name })}
+							disabled={!removable(n)}
+							reason={m.docker_error_network_in_use({ count: n.containers.length })}
+							onclick={() => (active = { kind: 'removeNetwork', network: n })}
+						/>
+					{/if}
+				{/snippet}
+			</RecordTable>
 		{/if}
 	</Card.Content>
 </Card.Root>

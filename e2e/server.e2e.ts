@@ -185,7 +185,11 @@ test('settings tab shows the interfaces and changes swap, auto-updates and power
 	await expect(page.getByTestId('server-swap')).toHaveText('0 B');
 	await expect(page.getByText('Takas alanı yok')).toBeVisible();
 
-	const auto = page.getByRole('switch', { name: 'Güvenlik güncellemelerini kendiliğinden kur' });
+	const autoCard = page.getByTestId('auto-updates');
+	await expect(autoCard.getByTestId('auto-next')).toContainText('2026');
+	await expect(autoCard).toContainText('Sunucu kendiliğinden yeniden başlamaz');
+	await expect(autoCard).toContainText('Gerekiyor');
+	const auto = page.getByRole('switch', { name: 'Güvenlik yamalarını her gün kur' });
 	await expect(auto).toBeChecked();
 	await auto.click();
 	await expect(page.getByText('Otomatik güvenlik güncellemeleri kapatıldı')).toBeVisible();

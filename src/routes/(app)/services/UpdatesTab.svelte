@@ -7,7 +7,6 @@
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
@@ -21,6 +20,7 @@
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import CircleArrowUpIcon from '@lucide/svelte/icons/circle-arrow-up';
 	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
 	let { updates, upgradeJobId }: { updates: Updates; upgradeJobId: string | null } = $props();
 
@@ -116,7 +116,21 @@
 		const timer = setInterval(() => void check(), 3000);
 		return () => clearInterval(timer);
 	});
+
+	type Package = Updates['packages'][number];
 </script>
+
+{#snippet nameCell(pkg: Package)}
+	<div class="flex flex-wrap items-center gap-2">
+		<span class="font-mono break-all">{pkg.name}</span>
+		{#if pkg.security}
+			<StatusBadge tone="warn" text={m.updates_security()} />
+		{/if}
+	</div>
+	<div class="font-mono text-xs break-all text-muted-foreground md:hidden">
+		{pkg.current}
+	</div>
+{/snippet}
 
 {#if rebooting}
 	<Alert.Root role="status" data-testid="rebooting">
@@ -196,36 +210,26 @@
 			{#if updates.packages.length === 0}
 				<EmptyState title={m.updates_empty_title()} description={m.updates_empty_description()} />
 			{:else}
-				<Table.Root aria-label={m.updates_title()}>
-					<Table.Header>
-						<Table.Row>
-							<Table.Head>{m.updates_col_name()}</Table.Head>
-							<Table.Head class="hidden md:table-cell">{m.updates_col_current()}</Table.Head>
-							<Table.Head>{m.updates_col_candidate()}</Table.Head>
-						</Table.Row>
-					</Table.Header>
-					<Table.Body>
-						{#each updates.packages as pkg (pkg.name)}
-							<Table.Row data-testid="package-row">
-								<Table.Cell class="align-top">
-									<div class="flex flex-wrap items-center gap-2">
-										<span class="font-mono break-all">{pkg.name}</span>
-										{#if pkg.security}
-											<StatusBadge tone="warn" text={m.updates_security()} />
-										{/if}
-									</div>
-									<div class="font-mono text-xs break-all text-muted-foreground md:hidden">
-										{pkg.current}
-									</div>
-								</Table.Cell>
-								<Table.Cell class="hidden align-top font-mono md:table-cell">
-									{pkg.current}
-								</Table.Cell>
-								<Table.Cell class="align-top font-mono break-all">{pkg.candidate}</Table.Cell>
-							</Table.Row>
-						{/each}
-					</Table.Body>
-				</Table.Root>
+				<RecordTable
+					label={m.updates_title()}
+					items={updates.packages}
+					rowKey={(pkg: Package) => pkg.name}
+					row={() => ({ 'data-testid': 'package-row' })}
+					columns={[
+						{ label: m.updates_col_name(), main: true, cell: nameCell },
+						{
+							label: m.updates_col_current(),
+							hideBelow: 'md',
+							mono: true,
+							text: (pkg: Package) => pkg.current
+						},
+						{
+							label: m.updates_col_candidate(),
+							mono: true,
+							text: (pkg: Package) => pkg.candidate
+						}
+					]}
+				/>
 			{/if}
 		</Card.Content>
 	</Card.Root>

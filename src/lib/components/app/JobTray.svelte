@@ -4,13 +4,13 @@
 	import Loader2Icon from '@lucide/svelte/icons/loader-2';
 	import * as Popover from '#lib/components/ui/popover/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { formatDateTime } from '#lib/format.js';
 	import { jobLabel, sortJobs, type JobSummary } from '#lib/jobs.js';
 	import { jobsTray } from '#lib/jobs-tray.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
 	// Bottom-right indicator for background jobs ("this dialog can be closed"): a spinner while
 	// something runs, a red dot after a failure; the popover lists every job with its state and
@@ -43,7 +43,21 @@
 		logId = j.id;
 		open = false;
 	}
+
+	type JobItem = (typeof jobs)[number];
 </script>
+
+{#snippet job(j: JobItem)}
+	<div class="truncate text-sm font-medium">{jobLabel(j.kind)}</div>
+	<div class="text-xs text-muted-foreground">{formatDateTime(j.startedAt)}</div>
+	{#if j.error}
+		<div class="truncate text-xs text-destructive" title={j.error}>{j.error}</div>
+	{/if}
+{/snippet}
+
+{#snippet state(j: JobItem)}
+	<StatusBadge tone={tone(j)} text={text(j)} />
+{/snippet}
 
 {#if jobs.length > 0}
 	<div class="fixed right-4 bottom-4 z-40" data-testid="job-tray" data-running={running}>
@@ -77,27 +91,23 @@
 					<Popover.Description>{m.jobs_tray_desc()}</Popover.Description>
 				</Popover.Header>
 				<div class="max-h-80 overflow-y-auto px-2 pb-2">
-					<Table.Root aria-label={m.jobs_tray_title()}>
-						<Table.Body>
-							{#each jobs as j (j.id)}
-								<Table.Row data-testid="job-row">
-									<Table.Cell class="min-w-0">
-										<div class="truncate text-sm font-medium">{jobLabel(j.kind)}</div>
-										<div class="text-xs text-muted-foreground">{formatDateTime(j.startedAt)}</div>
-										{#if j.error}
-											<div class="truncate text-xs text-destructive" title={j.error}>{j.error}</div>
-										{/if}
-									</Table.Cell>
-									<Table.Cell><StatusBadge tone={tone(j)} text={text(j)} /></Table.Cell>
-									<Table.Cell class="text-right">
-										<Button variant="ghost" size="sm" class="tap" onclick={() => showLog(j)}>
-											{m.jobs_tray_log()}
-										</Button>
-									</Table.Cell>
-								</Table.Row>
-							{/each}
-						</Table.Body>
-					</Table.Root>
+					<RecordTable
+						headless
+						label={m.jobs_tray_title()}
+						items={jobs}
+						rowKey={(j: JobItem) => j.id}
+						row={() => ({ 'data-testid': 'job-row' })}
+						columns={[
+							{ label: m.jobs_tray_title(), main: true, cell: job },
+							{ label: m.apps_col_status(), cell: state }
+						]}
+					>
+						{#snippet actions(j: JobItem)}
+							<Button variant="ghost" size="sm" class="tap" onclick={() => showLog(j)}>
+								{m.jobs_tray_log()}
+							</Button>
+						{/snippet}
+					</RecordTable>
 				</div>
 			</Popover.Content>
 		</Popover.Root>

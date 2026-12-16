@@ -8,7 +8,6 @@
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import TabList from '#lib/components/app/TabList.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
@@ -32,6 +31,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 	import LogOutIcon from '@lucide/svelte/icons/log-out';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
 	let { data, form }: PageProps = $props();
 
@@ -39,7 +39,6 @@
 		'general',
 		'account',
 		'security',
-		'sessions',
 		'maintenance',
 		'dependencies',
 		'updates'
@@ -54,7 +53,6 @@
 		general: m.settings_tab_general,
 		account: m.settings_tab_account,
 		security: m.settings_tab_security,
-		sessions: m.settings_tab_sessions,
 		maintenance: m.settings_tab_maintenance,
 		dependencies: m.settings_tab_dependencies,
 		updates: m.settings_tab_updates
@@ -124,7 +122,22 @@
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- same-page query change
 		void goto(`?${params.toString()}`, { reset: false });
 	}
+
+	type Session = PageProps['data']['sessions'][number];
 </script>
+
+{#snippet deviceCell(s: Session)}
+	<div class="flex flex-wrap items-center gap-2">
+		<span>
+			{s.device
+				? m.sessions_device({ browser: s.device.browser, os: s.device.os })
+				: m.sessions_device_unknown()}
+		</span>
+		{#if s.id === data.currentSessionId}
+			<StatusBadge tone="info" text={m.sessions_current()} />
+		{/if}
+	</div>
+{/snippet}
 
 <PageTitle section="{m.nav_settings()} · {tabLabels[tab]()}" />
 
@@ -366,7 +379,7 @@
 		</CardGrid>
 	</Tabs.Content>
 
-	<Tabs.Content value="security">
+	<Tabs.Content value="security" class="flex flex-col gap-section">
 		<Card.Root>
 			<Card.Header>
 				<Card.Title><h2>{m.settings_security_title()}</h2></Card.Title>
@@ -427,15 +440,15 @@
 			</Card.Content>
 		</Card.Root>
 		{#if totpForm?.disabled}
-			<Alert.Root role="status" class="mt-section">
+			<Alert.Root role="status">
 				<CircleCheckIcon />
 				<Alert.Title>{m.settings_2fa_disabled()}</Alert.Title>
 			</Alert.Root>
 		{:else if totpForm?.error}
-			<div class="mt-section"><FormError message={totpForm.error} /></div>
+			<div><FormError message={totpForm.error} /></div>
 		{/if}
 		{#if totpForm?.secret}
-			<Card.Root class="mt-section" data-testid="totp-setup">
+			<Card.Root data-testid="totp-setup">
 				<Card.Header>
 					<Card.Title><h2>{m.settings_2fa_setup_title()}</h2></Card.Title>
 					<Card.Description>{m.totp_setup_intro()}</Card.Description>
@@ -486,7 +499,7 @@
 			</Card.Root>
 		{/if}
 		{#if codesForm?.codes}
-			<Card.Root class="mt-section">
+			<Card.Root>
 				<Card.Header>
 					<Card.Title>
 						<h2>
@@ -507,9 +520,6 @@
 				</Card.Content>
 			</Card.Root>
 		{/if}
-	</Tabs.Content>
-
-	<Tabs.Content value="sessions">
 		<Card.Root>
 			<Card.Header>
 				<Card.Title><h2>{m.settings_sessions_title()}</h2></Card.Title>
@@ -518,7 +528,7 @@
 					<RefreshButton scope="settings" />
 					{#if data.sessions.length > 1}
 						<ConfirmForm
-							action="?tab=sessions&/revokeOthers"
+							action="?tab=security&/revokeOthers"
 							iconComponent={LogOutIcon}
 							label={m.sessions_revoke_others()}
 							title={m.sessions_revoke_others_title()}
@@ -538,58 +548,44 @@
 						<Alert.Title>{m.sessions_revoked({ count: sessionsForm.revoked })}</Alert.Title>
 					</Alert.Root>
 				{/if}
-				<Table.Root>
-					<Table.Caption class="sr-only">{m.settings_sessions_title()}</Table.Caption>
-					<Table.Header>
-						<Table.Row>
-							<Table.Head>{m.sessions_col_device()}</Table.Head>
-							<Table.Head class="hidden md:table-cell">{m.sessions_col_ip()}</Table.Head>
-							<Table.Head class="hidden lg:table-cell">{m.sessions_col_created()}</Table.Head>
-							<Table.Head>{m.sessions_col_last_seen()}</Table.Head>
-							<Table.Head><span class="sr-only">{m.sessions_col_actions()}</span></Table.Head>
-						</Table.Row>
-					</Table.Header>
-					<Table.Body>
-						{#each data.sessions as s (s.id)}
-							<Table.Row>
-								<Table.Cell>
-									<div class="flex flex-wrap items-center gap-2">
-										<span>
-											{s.device
-												? m.sessions_device({ browser: s.device.browser, os: s.device.os })
-												: m.sessions_device_unknown()}
-										</span>
-										{#if s.id === data.currentSessionId}
-											<StatusBadge tone="info" text={m.sessions_current()} />
-										{/if}
-									</div>
-								</Table.Cell>
-								<Table.Cell class="hidden md:table-cell">{s.ip ?? '—'}</Table.Cell>
-								<Table.Cell class="hidden lg:table-cell">{formatDateTime(s.createdAt)}</Table.Cell>
-								<Table.Cell>{formatDateTime(s.lastSeenAt)}</Table.Cell>
-								<Table.Cell>
-									{#if s.id !== data.currentSessionId}
-										<ConfirmForm
-											action="?tab=sessions&/revokeSession"
-											fields={{ id: s.id }}
-											label={m.sessions_revoke()}
-											title={m.sessions_revoke_title()}
-											description={m.sessions_revoke_description({
-												device: s.device
-													? m.sessions_device({ browser: s.device.browser, os: s.device.os })
-													: m.sessions_device_unknown(),
-												ip: s.ip ?? '—'
-											})}
-											confirmLabel={m.sessions_revoke_confirm()}
-										>
-											{#snippet icon()}<XIcon />{/snippet}
-										</ConfirmForm>
-									{/if}
-								</Table.Cell>
-							</Table.Row>
-						{/each}
-					</Table.Body>
-				</Table.Root>
+				<RecordTable
+					label={m.settings_sessions_title()}
+					items={data.sessions}
+					rowKey={(s: Session) => s.id}
+					columns={[
+						{ label: m.sessions_col_device(), main: true, cell: deviceCell },
+						{ label: m.sessions_col_ip(), hideBelow: 'md', text: (s: Session) => s.ip ?? '—' },
+						{
+							label: m.sessions_col_created(),
+							hideBelow: 'lg',
+							text: (s: Session) => formatDateTime(s.createdAt)
+						},
+						{
+							label: m.sessions_col_last_seen(),
+							text: (s: Session) => formatDateTime(s.lastSeenAt)
+						}
+					]}
+				>
+					{#snippet actions(s: Session)}
+						{#if s.id !== data.currentSessionId}
+							<ConfirmForm
+								action="?tab=security&/revokeSession"
+								fields={{ id: s.id }}
+								label={m.sessions_revoke()}
+								title={m.sessions_revoke_title()}
+								description={m.sessions_revoke_description({
+									device: s.device
+										? m.sessions_device({ browser: s.device.browser, os: s.device.os })
+										: m.sessions_device_unknown(),
+									ip: s.ip ?? '—'
+								})}
+								confirmLabel={m.sessions_revoke_confirm()}
+							>
+								{#snippet icon()}<XIcon />{/snippet}
+							</ConfirmForm>
+						{/if}
+					{/snippet}
+				</RecordTable>
 			</Card.Content>
 		</Card.Root>
 	</Tabs.Content>

@@ -2,7 +2,6 @@
 	import { untrack } from 'svelte';
 	import { fetchDeployLog } from '#lib/apps.js';
 	import { page } from '$app/state';
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
 	import HistoryIcon from '@lucide/svelte/icons/history';
@@ -12,8 +11,6 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
@@ -25,6 +22,10 @@
 	import { postAction } from '#lib/post-action.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { deploySeconds, releaseLabel, shortCommit, splitDuration } from '#lib/sites.js';
+	import RowMenu from '#lib/components/app/RowMenu.svelte';
+	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
+	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
 	type Status = 'running' | 'ok' | 'failed' | 'rolled_back';
 	type Kind = 'git' | 'archive' | 'rollback';
@@ -160,6 +161,8 @@
 			: []
 	);
 	const act = (name: string): string => `${page.url.search ? `${page.url.search}&` : '?'}/${name}`;
+
+	type Orphan = NonNullable<typeof cleanup>['orphans'][number];
 </script>
 
 <Card.Root>
@@ -200,102 +203,85 @@
 				description={m.sites_releases_empty_desc()}
 			/>
 		{:else}
-			<Table.Root aria-label={m.sites_releases_table()} data-testid="releases-table">
-				<Table.Header>
-					<Table.Row>
-						<Table.Head>{m.sites_col_date()}</Table.Head>
-						<Table.Head class="hidden sm:table-cell">{m.sites_col_kind()}</Table.Head>
-						<Table.Head>{m.sites_col_status()}</Table.Head>
-						<Table.Head class="hidden md:table-cell">{m.sites_col_commit()}</Table.Head>
-						<Table.Head class="hidden md:table-cell">{m.sites_col_duration()}</Table.Head>
-						{#if cleanup}
-							<Table.Head class="hidden text-right sm:table-cell">{m.sites_col_size()}</Table.Head>
+			{#snippet date(r: Release)}{formatDateTime(r.startedAt)}
+				<div class="text-xs text-muted-foreground">{releaseLabel(r.releaseDir)}</div>{/snippet}
+			{#snippet status(r: Release)}<div class="flex flex-wrap gap-1.5">
+					<StatusBadge tone={statusTones[r.status]} text={statusLabels[r.status]()} />
+					{#if isCurrent(r)}
+						<span data-testid="release-current">
+							<StatusBadge tone="info" text={m.sites_release_current()} />
+						</span>
+					{/if}
+				</div>{/snippet}
+			{#snippet size(r: Release)}<span data-testid="release-size">
+					{#if r.onDisk}
+						{formatBytes(r.bytes ?? 0)}
+					{:else if r.releaseDir}
+						<span class="text-muted-foreground">{m.apps_release_off_disk()}</span>
+					{/if}
+				</span>{/snippet}
+			<RecordTable
+				label={m.sites_releases_table()}
+				testid="releases-table"
+				items={releases}
+				rowKey={(r: Release) => r.id}
+				row={(r: Release) => ({
+					'data-testid': 'release-row',
+					'data-status': r.status,
+					'data-current': isCurrent(r)
+				})}
+				columns={[
+					{ label: m.sites_col_date(), cell: date },
+					{
+						label: m.sites_col_kind(),
+						hideBelow: 'sm',
+						text: (r: Release) => kindLabels[r.kind]()
+					},
+					{ label: m.sites_col_status(), cell: status },
+					{
+						label: m.sites_col_commit(),
+						hideBelow: 'md',
+						mono: true,
+						text: (r: Release) => shortCommit(r.commit)
+					},
+					{ label: m.sites_col_duration(), hideBelow: 'md', text: duration },
+					...(cleanup
+						? [{ label: m.sites_col_size(), hideBelow: 'sm' as const, right: true, cell: size }]
+						: [])
+				]}
+			>
+				{#snippet actions(r: Release)}
+					<RowMenu label={m.sites_release_menu({ date: formatDateTime(r.startedAt) })}>
+						<RowMenuItem
+							icon={FileTextIcon}
+							label={m.sites_release_log()}
+							onselect={() => (logOf = r)}
+						/>
+						{#if onfiles && r.onDisk}
+							<RowMenuItem
+								icon={FolderOpenIcon}
+								label={m.apps_release_files()}
+								onselect={() => onfiles(r)}
+							/>
 						{/if}
-						<Table.Head class="text-right">
-							<span class="sr-only">{m.sites_col_actions()}</span>
-						</Table.Head>
-					</Table.Row>
-				</Table.Header>
-				<Table.Body>
-					{#each releases as r (r.id)}
-						<Table.Row data-testid="release-row" data-status={r.status} data-current={isCurrent(r)}>
-							<Table.Cell class="whitespace-nowrap">
-								{formatDateTime(r.startedAt)}
-								<div class="text-xs text-muted-foreground">{releaseLabel(r.releaseDir)}</div>
-							</Table.Cell>
-							<Table.Cell class="hidden whitespace-nowrap sm:table-cell">
-								{kindLabels[r.kind]()}
-							</Table.Cell>
-							<Table.Cell>
-								<div class="flex flex-wrap gap-1.5">
-									<StatusBadge tone={statusTones[r.status]} text={statusLabels[r.status]()} />
-									{#if isCurrent(r)}
-										<span data-testid="release-current">
-											<StatusBadge tone="info" text={m.sites_release_current()} />
-										</span>
-									{/if}
-								</div>
-							</Table.Cell>
-							<Table.Cell class="hidden font-mono text-xs md:table-cell">
-								{shortCommit(r.commit)}
-							</Table.Cell>
-							<Table.Cell class="hidden whitespace-nowrap md:table-cell">{duration(r)}</Table.Cell>
-							{#if cleanup}
-								<Table.Cell
-									class="hidden text-right whitespace-nowrap sm:table-cell"
-									data-testid="release-size"
-								>
-									{#if r.onDisk}
-										{formatBytes(r.bytes ?? 0)}
-									{:else if r.releaseDir}
-										<span class="text-muted-foreground">{m.apps_release_off_disk()}</span>
-									{/if}
-								</Table.Cell>
-							{/if}
-							<Table.Cell class="text-right whitespace-nowrap">
-								<DropdownMenu.Root>
-									<DropdownMenu.Trigger>
-										{#snippet child({ props })}
-											<Button
-												{...props}
-												variant="outline"
-												size="icon"
-												class="tap"
-												aria-label={m.sites_release_menu({ date: formatDateTime(r.startedAt) })}
-											>
-												<EllipsisIcon />
-											</Button>
-										{/snippet}
-									</DropdownMenu.Trigger>
-									<DropdownMenu.Content align="end">
-										<DropdownMenu.Item class="tap" onSelect={() => (logOf = r)}>
-											<FileTextIcon />{m.sites_release_log()}
-										</DropdownMenu.Item>
-										{#if onfiles && r.onDisk}
-											<DropdownMenu.Item class="tap" onSelect={() => onfiles(r)}>
-												<FolderOpenIcon />{m.apps_release_files()}
-											</DropdownMenu.Item>
-										{/if}
-										{#if canRollback(r)}
-											<DropdownMenu.Item class="tap" onSelect={() => (rollbackTo = r)}>
-												<Undo2Icon />{m.sites_release_rollback()}
-											</DropdownMenu.Item>
-										{/if}
-										{#if canDelete(r)}
-											<DropdownMenu.Item
-												class="tap text-destructive"
-												onSelect={() => (deleting = r)}
-											>
-												<Trash2Icon />{m.apps_release_delete()}
-											</DropdownMenu.Item>
-										{/if}
-									</DropdownMenu.Content>
-								</DropdownMenu.Root>
-							</Table.Cell>
-						</Table.Row>
-					{/each}
-				</Table.Body>
-			</Table.Root>
+						{#if canRollback(r)}
+							<RowMenuItem
+								icon={Undo2Icon}
+								label={m.sites_release_rollback()}
+								onselect={() => (rollbackTo = r)}
+							/>
+						{/if}
+						{#if canDelete(r)}
+							<RowMenuItem
+								icon={Trash2Icon}
+								label={m.apps_release_delete()}
+								danger
+								onselect={() => (deleting = r)}
+							/>
+						{/if}
+					</RowMenu>
+				{/snippet}
+			</RecordTable>
 		{/if}
 	</Card.Content>
 </Card.Root>
@@ -359,43 +345,34 @@
 			</Card.Action>
 		</Card.Header>
 		<Card.Content>
-			<Table.Root aria-label={m.apps_orphans_title()}>
-				<Table.Header>
-					<Table.Row>
-						<Table.Head>{m.files_col_name()}</Table.Head>
-						<Table.Head class="hidden sm:table-cell">{m.files_col_modified()}</Table.Head>
-						<Table.Head class="text-right">{m.sites_col_size()}</Table.Head>
-						<Table.Head class="text-right">
-							<span class="sr-only">{m.sites_col_actions()}</span>
-						</Table.Head>
-					</Table.Row>
-				</Table.Header>
-				<Table.Body>
-					{#each cleanup.orphans as d (d.path)}
-						<Table.Row data-testid="orphan-row" data-name={d.name}>
-							<Table.Cell class="font-mono text-xs break-all">{d.name}</Table.Cell>
-							<Table.Cell class="hidden whitespace-nowrap sm:table-cell">
-								{formatDateTime(d.mtime)}
-							</Table.Cell>
-							<Table.Cell class="text-right whitespace-nowrap">
-								{formatBytes(d.bytes ?? 0)}
-							</Table.Cell>
-							<Table.Cell class="text-right whitespace-nowrap">
-								<Button
-									variant="outline"
-									size="icon"
-									class="tap"
-									aria-label={m.apps_orphan_delete({ name: d.name })}
-									title={m.apps_orphan_delete({ name: d.name })}
-									onclick={() => (deleting = d)}
-								>
-									<Trash2Icon />
-								</Button>
-							</Table.Cell>
-						</Table.Row>
-					{/each}
-				</Table.Body>
-			</Table.Root>
+			<RecordTable
+				label={m.apps_orphans_title()}
+				items={cleanup.orphans}
+				rowKey={(d: Orphan) => d.path}
+				row={(d: Orphan) => ({ 'data-testid': 'orphan-row', 'data-name': d.name })}
+				columns={[
+					{
+						label: m.files_col_name(),
+						main: true,
+						mono: true,
+						wrap: true,
+						text: (d: Orphan) => d.name
+					},
+					{
+						label: m.files_col_modified(),
+						hideBelow: 'sm',
+						text: (d: Orphan) => formatDateTime(d.mtime)
+					},
+					{ label: m.sites_col_size(), right: true, text: (d: Orphan) => formatBytes(d.bytes ?? 0) }
+				]}
+			>
+				{#snippet actions(d: Orphan)}
+					<DangerIconButton
+						label={m.apps_orphan_delete({ name: d.name })}
+						onclick={() => (deleting = d)}
+					/>
+				{/snippet}
+			</RecordTable>
 		</Card.Content>
 	</Card.Root>
 {/if}

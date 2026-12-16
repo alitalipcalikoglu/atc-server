@@ -2,17 +2,13 @@
 	import { resolve } from '$app/paths';
 	import type { ResolvablePath } from '#lib/paths.js';
 	import DownloadIcon from '@lucide/svelte/icons/download';
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
@@ -26,6 +22,9 @@
 	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import AddButton from '#lib/components/app/AddButton.svelte';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import RowMenu from '#lib/components/app/RowMenu.svelte';
+	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
 
 	let {
 		stacks,
@@ -45,6 +44,31 @@
 	const visible = $derived(stacks.filter((s) => matchesQuery(query, s.name, ...s.services)));
 </script>
 
+{#snippet stackCell(s: StackSummary)}
+	<RowTitle name={s.name}>
+		<StatusBadge tone={tone(s)} text={summary(s)} />
+	</RowTitle>
+	<span class="text-sm break-all text-muted-foreground">
+		{s.services.join(', ')}
+	</span>
+{/snippet}
+
+{#snippet containersCell(s: StackSummary)}
+	<div class="flex flex-wrap gap-x-3 gap-y-1.5">
+		{#each s.containers as c (c.id)}
+			<a
+				class="tap inline-flex items-center gap-1.5 text-sm hover:underline"
+				href={href(`/docker/${c.id}`)}
+			>
+				<StatusBadge tone={stateTone(c.state)} text={stateLabel(c.state)} />
+				<span class="break-all">{c.name}</span>
+			</a>
+		{:else}
+			<span class="text-sm text-muted-foreground">{m.docker_value_none()}</span>
+		{/each}
+	</div>
+{/snippet}
+
 <Card.Root>
 	<ListHeader title={m.docker_stacks_title()} description={m.docker_stacks_desc()}>
 		{#if stacks.length > 0}
@@ -63,110 +87,60 @@
 		{:else if visible.length === 0}
 			<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
 		{:else}
-			<Table.Root aria-label={m.docker_stacks_table()} data-testid="stacks-table">
-				<Table.Header>
-					<Table.Row>
-						<Table.Head>{m.docker_col_stack()}</Table.Head>
-						<Table.Head class="hidden md:table-cell">{m.docker_col_containers()}</Table.Head>
-						<Table.Head class="hidden lg:table-cell">{m.docker_col_updated()}</Table.Head>
-						<Table.Head class="text-right">
-							<span class="sr-only">{m.docker_col_actions()}</span>
-						</Table.Head>
-					</Table.Row>
-				</Table.Header>
-				<Table.Body>
-					{#each visible as s (s.name)}
-						<Table.Row data-testid="stack-row" data-name={s.name}>
-							<Table.Cell class="w-full max-w-0 min-w-0 pr-4">
-								<div class="flex min-w-0 flex-col gap-1.5">
-									<RowTitle name={s.name}>
-										<StatusBadge tone={tone(s)} text={summary(s)} />
-									</RowTitle>
-									<span class="text-sm break-all text-muted-foreground">
-										{s.services.join(', ')}
-									</span>
-								</div>
-							</Table.Cell>
-							<Table.Cell class="hidden md:table-cell">
-								<div class="flex flex-wrap gap-x-3 gap-y-1.5">
-									{#each s.containers as c (c.id)}
-										<a
-											class="tap inline-flex items-center gap-1.5 text-sm hover:underline"
-											href={href(`/docker/${c.id}`)}
-										>
-											<StatusBadge tone={stateTone(c.state)} text={stateLabel(c.state)} />
-											<span class="break-all">{c.name}</span>
-										</a>
-									{:else}
-										<span class="text-sm text-muted-foreground">{m.docker_value_none()}</span>
-									{/each}
-								</div>
-							</Table.Cell>
-							<Table.Cell class="hidden text-sm whitespace-nowrap lg:table-cell">
-								{formatDateTime(s.updatedAt)}
-							</Table.Cell>
-							<Table.Cell class="text-right whitespace-nowrap">
-								<DropdownMenu.Root>
-									<DropdownMenu.Trigger>
-										{#snippet child({ props })}
-											<Button
-												{...props}
-												variant="outline"
-												size="icon"
-												class="tap"
-												aria-label={m.docker_row_menu({ name: s.name })}
-											>
-												<EllipsisIcon />
-											</Button>
-										{/snippet}
-									</DropdownMenu.Trigger>
-									<DropdownMenu.Content align="end">
-										<DropdownMenu.Item
-											class="tap"
-											onSelect={() => (active = { kind: 'editStack', stack: s })}
-										>
-											<PencilIcon />{m.docker_stack_edit()}
-										</DropdownMenu.Item>
-										<DropdownMenu.Item
-											class="tap"
-											onSelect={() => (active = { kind: 'stackVerb', stack: s, verb: 'up' })}
-										>
-											<PlayIcon />{m.docker_stack_up()}
-										</DropdownMenu.Item>
-										<DropdownMenu.Item
-											class="tap"
-											onSelect={() => (active = { kind: 'stackVerb', stack: s, verb: 'restart' })}
-										>
-											<RotateCwIcon />{m.docker_stack_restart()}
-										</DropdownMenu.Item>
-										<DropdownMenu.Item
-											class="tap"
-											onSelect={() => (active = { kind: 'stackVerb', stack: s, verb: 'pull' })}
-										>
-											<DownloadIcon />{m.docker_stack_pull()}
-										</DropdownMenu.Item>
-										<DropdownMenu.Item
-											class="tap"
-											disabled={s.containers.length === 0}
-											onSelect={() => (active = { kind: 'stackVerb', stack: s, verb: 'down' })}
-										>
-											<SquareIcon />{m.docker_stack_downverb()}
-										</DropdownMenu.Item>
-										<DropdownMenu.Separator />
-										<DropdownMenu.Item
-											class="tap"
-											variant="destructive"
-											onSelect={() => (active = { kind: 'deleteStack', stack: s })}
-										>
-											<Trash2Icon />{m.docker_stack_delete()}
-										</DropdownMenu.Item>
-									</DropdownMenu.Content>
-								</DropdownMenu.Root>
-							</Table.Cell>
-						</Table.Row>
-					{/each}
-				</Table.Body>
-			</Table.Root>
+			<RecordTable
+				label={m.docker_stacks_table()}
+				testid="stacks-table"
+				items={visible}
+				rowKey={(s: StackSummary) => s.name}
+				row={(s: StackSummary) => ({ 'data-testid': 'stack-row', 'data-name': s.name })}
+				columns={[
+					{ label: m.docker_col_stack(), main: true, cell: stackCell },
+					{ label: m.docker_col_containers(), hideBelow: 'md', cell: containersCell },
+					{
+						label: m.docker_col_updated(),
+						hideBelow: 'lg',
+						text: (s: StackSummary) => formatDateTime(s.updatedAt)
+					}
+				]}
+			>
+				{#snippet actions(s: StackSummary)}
+					<RowMenu label={m.docker_row_menu({ name: s.name })}>
+						<RowMenuItem
+							icon={PencilIcon}
+							label={m.docker_stack_edit()}
+							onselect={() => (active = { kind: 'editStack', stack: s })}
+						/>
+						<RowMenuItem
+							icon={PlayIcon}
+							label={m.docker_stack_up()}
+							onselect={() => (active = { kind: 'stackVerb', stack: s, verb: 'up' })}
+						/>
+						<RowMenuItem
+							icon={RotateCwIcon}
+							label={m.docker_stack_restart()}
+							onselect={() => (active = { kind: 'stackVerb', stack: s, verb: 'restart' })}
+						/>
+						<RowMenuItem
+							icon={DownloadIcon}
+							label={m.docker_stack_pull()}
+							onselect={() => (active = { kind: 'stackVerb', stack: s, verb: 'pull' })}
+						/>
+						<RowMenuItem
+							icon={SquareIcon}
+							label={m.docker_stack_downverb()}
+							disabled={s.containers.length === 0}
+							onselect={() => (active = { kind: 'stackVerb', stack: s, verb: 'down' })}
+						/>
+
+						<RowMenuItem
+							icon={Trash2Icon}
+							label={m.docker_stack_delete()}
+							danger
+							onselect={() => (active = { kind: 'deleteStack', stack: s })}
+						/>
+					</RowMenu>
+				{/snippet}
+			</RecordTable>
 		{/if}
 	</Card.Content>
 </Card.Root>

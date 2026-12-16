@@ -441,7 +441,16 @@ export const ops = {
 				})
 			),
 			swap: z.object({ totalBytes: nonNeg, usedBytes: nonNeg, file: z.string().nullable() }),
-			autoUpdates: z.object({ installed: z.boolean(), enabled: z.boolean() })
+			/** unattended-upgrades: its switch, its runs and whether a patch waits for a reboot. */
+			autoUpdates: z.object({
+				installed: z.boolean(),
+				enabled: z.boolean(),
+				lastRunAt: z.string().nullable(),
+				nextRunAt: z.string().nullable(),
+				/** It restarts the server by itself when a patch needs it (off by default). */
+				autoReboot: z.boolean(),
+				rebootRequired: z.boolean()
+			})
 		})
 	},
 	'system.setSwap': {

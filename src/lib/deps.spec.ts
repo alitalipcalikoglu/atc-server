@@ -1,7 +1,18 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { dependencyState, hasNewer } from './deps.js';
+import { DEPENDENCY_IDS, dependencyState, hasNewer, SYSTEM_PACKAGE_IDS } from './deps.js';
 
 describe('dependencies', () => {
+	it('lists every apt package the installer adds, and nothing it does not', () => {
+		const installs = readFileSync('install.sh', 'utf8').matchAll(/^\s*apt-get install (.+?)\s*>/gm);
+		const packages = [...installs].flatMap((i) =>
+			i[1].split(/\s+/).filter((w) => !w.startsWith('-'))
+		);
+		expect(packages.length).toBeGreaterThan(10);
+		const listed = [...DEPENDENCY_IDS, ...SYSTEM_PACKAGE_IDS] as string[];
+		expect(packages.filter((x) => !listed.includes(x))).toEqual([]);
+		expect(SYSTEM_PACKAGE_IDS.filter((x) => !packages.includes(x))).toEqual([]);
+	});
 	it('derives the row state from installation and service activity', () => {
 		expect(dependencyState({ installed: false, unit: 'caddy', active: null })).toBe('missing');
 		expect(dependencyState({ installed: true, unit: 'caddy', active: true })).toBe('running');

@@ -3,17 +3,13 @@
 	import type { ResolvablePath } from '#lib/paths.js';
 	import BoxIcon from '@lucide/svelte/icons/box';
 	import DatabaseIcon from '@lucide/svelte/icons/database';
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
@@ -33,6 +29,9 @@
 	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import AddButton from '#lib/components/app/AddButton.svelte';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import RowMenu from '#lib/components/app/RowMenu.svelte';
+	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
 
 	let {
 		containers,
@@ -46,6 +45,46 @@
 		containers.filter((c) => matchesQuery(query, c.name, c.image, c.id, c.stack))
 	);
 </script>
+
+{#snippet containerCell(c: ContainerSummary)}
+	{@const ports = formatPorts(c.ports)}
+	<RowTitle name={c.name} href={href(`/docker/${c.id}`)}>
+		<span data-testid="container-state" data-state={c.state}>
+			<StatusBadge tone={stateTone(c.state)} text={stateLabel(c.state)} />
+		</span>
+		{#if c.managed}
+			<StatusBadge tone="info" text={m.docker_managed()} />
+		{/if}
+		{#if c.stack}
+			<StatusBadge tone="muted" text={m.docker_in_stack({ name: c.stack })} />
+		{/if}
+	</RowTitle>
+	<div class="min-w-0 text-sm break-all text-muted-foreground">
+		{c.image}
+		{#if ports.length > 0}
+			<span class="whitespace-nowrap">· {ports.join(', ')}</span>
+		{/if}
+	</div>
+	{#if c.stats}
+		<span class="text-sm text-muted-foreground md:hidden">
+			{m.docker_usage({
+				cpu: formatPercent(c.stats.cpuPct),
+				memory: formatBytes(c.stats.memoryBytes)
+			})}
+		</span>
+	{/if}
+{/snippet}
+
+{#snippet usageCell(c: ContainerSummary)}
+	{#if c.stats}
+		{m.docker_usage({
+			cpu: formatPercent(c.stats.cpuPct),
+			memory: formatBytes(c.stats.memoryBytes)
+		})}
+	{:else}
+		<span class="text-muted-foreground">{m.docker_value_none()}</span>
+	{/if}
+{/snippet}
 
 <Card.Root>
 	<ListHeader title={m.docker_containers_title()} description={m.docker_containers_desc()}>
@@ -69,140 +108,67 @@
 		{:else if visible.length === 0}
 			<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
 		{:else}
-			<Table.Root aria-label={m.docker_containers_table()} data-testid="containers-table">
-				<Table.Header>
-					<Table.Row>
-						<Table.Head>{m.docker_col_container()}</Table.Head>
-						<Table.Head class="hidden md:table-cell">{m.docker_col_usage()}</Table.Head>
-						<Table.Head class="text-right">
-							<span class="sr-only">{m.docker_col_actions()}</span>
-						</Table.Head>
-					</Table.Row>
-				</Table.Header>
-				<Table.Body>
-					{#each visible as c (c.id)}
-						{@const ports = formatPorts(c.ports)}
-						<Table.Row data-testid="container-row" data-name={c.name}>
-							<Table.Cell class="w-full max-w-0 min-w-0 pr-4">
-								<div class="flex min-w-0 flex-col gap-1.5">
-									<RowTitle name={c.name} href={href(`/docker/${c.id}`)}>
-										<span data-testid="container-state" data-state={c.state}>
-											<StatusBadge tone={stateTone(c.state)} text={stateLabel(c.state)} />
-										</span>
-										{#if c.managed}
-											<StatusBadge tone="info" text={m.docker_managed()} />
-										{/if}
-										{#if c.stack}
-											<StatusBadge tone="muted" text={m.docker_in_stack({ name: c.stack })} />
-										{/if}
-									</RowTitle>
-									<div class="min-w-0 text-sm break-all text-muted-foreground">
-										{c.image}
-										{#if ports.length > 0}
-											<span class="whitespace-nowrap">· {ports.join(', ')}</span>
-										{/if}
-									</div>
-									{#if c.stats}
-										<span class="text-sm text-muted-foreground md:hidden">
-											{m.docker_usage({
-												cpu: formatPercent(c.stats.cpuPct),
-												memory: formatBytes(c.stats.memoryBytes)
-											})}
-										</span>
-									{/if}
-								</div>
-							</Table.Cell>
-							<Table.Cell class="hidden text-sm whitespace-nowrap md:table-cell">
-								{#if c.stats}
-									{m.docker_usage({
-										cpu: formatPercent(c.stats.cpuPct),
-										memory: formatBytes(c.stats.memoryBytes)
-									})}
-								{:else}
-									<span class="text-muted-foreground">{m.docker_value_none()}</span>
-								{/if}
-							</Table.Cell>
-							<Table.Cell class="text-right whitespace-nowrap">
-								<DropdownMenu.Root>
-									<DropdownMenu.Trigger>
-										{#snippet child({ props })}
-											<Button
-												{...props}
-												variant="outline"
-												size="icon"
-												class="tap"
-												aria-label={m.docker_row_menu({ name: c.name })}
-											>
-												<EllipsisIcon />
-											</Button>
-										{/snippet}
-									</DropdownMenu.Trigger>
-									<DropdownMenu.Content align="end">
-										<DropdownMenu.Item class="tap">
-											{#snippet child({ props })}
-												<a {...props} href={href(`/docker/${c.id}?tab=logs`)}>
-													<FileTextIcon />{m.docker_logs()}
-												</a>
-											{/snippet}
-										</DropdownMenu.Item>
-										<DropdownMenu.Item
-											class="tap"
-											onSelect={() => (active = { kind: 'restart', container: c })}
-										>
-											<RotateCwIcon />{m.docker_restart()}
-										</DropdownMenu.Item>
-										{#if isRunning(c.state)}
-											<DropdownMenu.Item
-												class="tap"
-												onSelect={() => (active = { kind: 'stop', container: c })}
-											>
-												<SquareIcon />{m.docker_stop()}
-											</DropdownMenu.Item>
-										{:else}
-											<DropdownMenu.Item
-												class="tap"
-												onSelect={() => (active = { kind: 'start', container: c })}
-											>
-												<PlayIcon />{m.docker_start()}
-											</DropdownMenu.Item>
-										{/if}
-										<DropdownMenu.Separator />
-										{#if c.managed}
-											<DropdownMenu.Item class="tap">
-												{#snippet child({ props })}
-													<a
-														{...props}
-														href={href(c.databaseId ? `/databases/${c.databaseId}` : '/databases')}
-													>
-														<DatabaseIcon />{m.docker_manage_in_databases()}
-													</a>
-												{/snippet}
-											</DropdownMenu.Item>
-										{:else}
-											{#if !c.stack}
-												<DropdownMenu.Item class="tap">
-													{#snippet child({ props })}
-														<a {...props} href={href(`/docker/${c.id}?edit=1`)}>
-															<PencilIcon />{m.docker_edit()}
-														</a>
-													{/snippet}
-												</DropdownMenu.Item>
-											{/if}
-											<DropdownMenu.Item
-												class="tap"
-												variant="destructive"
-												onSelect={() => (active = { kind: 'remove', container: c })}
-											>
-												<Trash2Icon />{m.docker_remove()}
-											</DropdownMenu.Item>
-										{/if}
-									</DropdownMenu.Content>
-								</DropdownMenu.Root>
-							</Table.Cell>
-						</Table.Row>
-					{/each}
-				</Table.Body>
-			</Table.Root>
+			<RecordTable
+				label={m.docker_containers_table()}
+				testid="containers-table"
+				items={visible}
+				rowKey={(c: ContainerSummary) => c.id}
+				row={(c: ContainerSummary) => ({ 'data-testid': 'container-row', 'data-name': c.name })}
+				columns={[
+					{ label: m.docker_col_container(), main: true, cell: containerCell },
+					{ label: m.docker_col_usage(), hideBelow: 'md', cell: usageCell }
+				]}
+			>
+				{#snippet actions(c: ContainerSummary)}
+					<RowMenu label={m.docker_row_menu({ name: c.name })}>
+						<RowMenuItem
+							icon={FileTextIcon}
+							label={m.docker_logs()}
+							href={href(`/docker/${c.id}?tab=logs`)}
+						/>
+						<RowMenuItem
+							icon={RotateCwIcon}
+							label={m.docker_restart()}
+							onselect={() => (active = { kind: 'restart', container: c })}
+						/>
+						{#if isRunning(c.state)}
+							<RowMenuItem
+								icon={SquareIcon}
+								label={m.docker_stop()}
+								onselect={() => (active = { kind: 'stop', container: c })}
+							/>
+						{:else}
+							<RowMenuItem
+								icon={PlayIcon}
+								label={m.docker_start()}
+								onselect={() => (active = { kind: 'start', container: c })}
+							/>
+						{/if}
+
+						{#if c.managed}
+							<RowMenuItem
+								icon={DatabaseIcon}
+								label={m.docker_manage_in_databases()}
+								href={href(c.databaseId ? `/databases/${c.databaseId}` : '/databases')}
+							/>
+						{:else}
+							{#if !c.stack}
+								<RowMenuItem
+									icon={PencilIcon}
+									label={m.docker_edit()}
+									href={href(`/docker/${c.id}?edit=1`)}
+								/>
+							{/if}
+							<RowMenuItem
+								icon={Trash2Icon}
+								label={m.docker_remove()}
+								danger
+								onselect={() => (active = { kind: 'remove', container: c })}
+							/>
+						{/if}
+					</RowMenu>
+				{/snippet}
+			</RecordTable>
 		{/if}
 	</Card.Content>
 </Card.Root>

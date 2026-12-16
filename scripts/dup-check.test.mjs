@@ -22,6 +22,20 @@ const CASES = [
 		at: 5
 	},
 	{
+		rule: 'raw-table',
+		file: 'src/routes/table/+page.svelte',
+		body: ["<script module>import * as Table from '#lib/components/ui/table/index.js';</script>"],
+		at: 5
+	},
+	{
+		rule: 'raw-row-menu',
+		file: 'src/routes/menu/+page.svelte',
+		body: [
+			"<script module>import * as M from '#lib/components/ui/dropdown-menu/index.js';</script>"
+		],
+		at: 5
+	},
+	{
 		rule: 'raw-element',
 		file: 'src/routes/raw/+page.svelte',
 		body: ['<select class="w-full"></select>'],

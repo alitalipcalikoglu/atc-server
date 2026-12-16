@@ -1,0 +1,103 @@
+<script lang="ts" generics="T">
+	// The one table of the panel: every list of records is drawn here, so row height, paddings,
+	// hidden phone columns and the actions column are the same on all pages.
+	import type { Snippet } from 'svelte';
+	import * as Table from '#lib/components/ui/table/index.js';
+	import SortHead from '#lib/components/app/SortHead.svelte';
+	import * as m from '#lib/paraglide/messages.js';
+	import type { HideBelow, RecordColumn } from '#lib/record-table.js';
+
+	let {
+		label,
+		testid,
+		items,
+		rowKey,
+		columns,
+		row,
+		actions,
+		headless = false
+	}: {
+		/** Accessible name of the table. */
+		label: string;
+		testid?: string;
+		items: readonly T[];
+		rowKey: (row: T) => string | number;
+		columns: readonly RecordColumn<T>[];
+		/** `data-*` attributes of a row. */
+		row?: (row: T) => Record<`data-${string}`, unknown>;
+		/** Buttons or the `RowMenu` at the end of a row. */
+		actions?: Snippet<[T]>;
+		/** Leave the header out (a short list in a dialog). */
+		headless?: boolean;
+	} = $props();
+
+	const hidden: Record<HideBelow, string> = {
+		sm: 'max-sm:hidden',
+		md: 'max-md:hidden',
+		lg: 'max-lg:hidden'
+	};
+	const headClass = (c: RecordColumn<T>) => [
+		c.hideBelow && hidden[c.hideBelow],
+		c.right && 'text-right'
+	];
+</script>
+
+<Table.Root aria-label={label} data-testid={testid}>
+	{#if !headless}
+		<Table.Header>
+			<Table.Row>
+				{#each columns as c (c.label)}
+					{#if c.sort}
+						<SortHead label={c.label} {...c.sort} class={headClass(c)} />
+					{:else}
+						<Table.Head class={headClass(c)}>
+							{#if c.head}{@render c.head()}{:else}{c.label}{/if}
+						</Table.Head>
+					{/if}
+				{/each}
+				{#if actions}
+					<Table.Head class="text-right">
+						<span class="sr-only">{m.table_actions()}</span>
+					</Table.Head>
+				{/if}
+			</Table.Row>
+		</Table.Header>
+	{/if}
+	<Table.Body>
+		{#each items as item (rowKey(item))}
+			<Table.Row {...row?.(item)}>
+				{#each columns as c (c.label)}
+					<Table.Cell
+						class={[
+							...headClass(c),
+							(c.right || c.sort) && 'tabular-nums',
+							// never narrower than a name with its badge: the table scrolls instead
+							c.main && 'w-full max-w-0 min-w-0 pr-4 sm:min-w-56',
+							c.wrap && 'whitespace-normal',
+							c.wrap && (c.main ? 'break-words' : 'break-all'),
+							c.truncate && 'max-w-xs truncate',
+							c.mono && 'font-mono',
+							c.muted && 'text-muted-foreground'
+						]}
+						title={c.title?.(item)}
+					>
+						{#if c.main}
+							<div class="flex min-w-0 flex-col gap-1.5">{@render content(c, item)}</div>
+						{:else}
+							{@render content(c, item)}
+						{/if}
+					</Table.Cell>
+				{/each}
+				{#if actions}
+					<Table.Cell class="text-right whitespace-nowrap">
+						<div class="flex items-center justify-end gap-1">{@render actions(item)}</div>
+					</Table.Cell>
+				{/if}
+			</Table.Row>
+		{/each}
+	</Table.Body>
+</Table.Root>
+
+{#snippet content(c: RecordColumn<T>, item: T)}
+	{#if c.cell}{@render c.cell(item)}{:else}{c.text?.(item) ?? ''}{/if}
+{/snippet}

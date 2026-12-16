@@ -5,7 +5,6 @@
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Progress from '#lib/components/ui/progress/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import TabList from '#lib/components/app/TabList.svelte';
 	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
@@ -33,6 +32,9 @@
 		type Stats
 	} from '#lib/shared/stats.js';
 	import type { PageProps } from './$types';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
+
+	type Disk = NonNullable<PageProps['data']['disks']>[number];
 
 	let { data }: PageProps = $props();
 
@@ -138,6 +140,31 @@
 
 	const diskPercent = (used: number, total: number) => (total > 0 ? (used / total) * 100 : 0);
 </script>
+
+{#snippet mountCell(disk: Disk)}
+	<div class="font-mono break-all">{disk.mount}</div>
+	<div class="text-xs text-muted-foreground sm:hidden">
+		{disk.device} · {disk.fstype}
+	</div>
+{/snippet}
+
+{#snippet usedCell(disk: Disk)}
+	{@const pct = diskPercent(disk.usedBytes, disk.totalBytes)}
+	<div class="flex flex-col gap-1.5">
+		<div class="flex flex-wrap justify-between gap-x-2 text-sm tabular-nums">
+			<span>
+				{m.disk_usage({
+					used: formatBytes(disk.usedBytes),
+					total: formatBytes(disk.totalBytes)
+				})}
+			</span>
+			<span class={pct >= 90 ? 'text-destructive' : pct >= 80 ? 'text-warning' : ''}>
+				{formatPercent(pct)}
+			</span>
+		</div>
+		<Progress.Root value={pct} aria-label={m.disk_usage_aria({ mount: disk.mount })} />
+	</div>
+{/snippet}
 
 <PageTitle section={m.nav_server()} />
 
@@ -309,60 +336,29 @@
 			</Card.Header>
 			<Card.Content>
 				{#if data.disks && data.disks.length > 0}
-					<Table.Root aria-label={m.disk_title()}>
-						<Table.Header>
-							<Table.Row>
-								<Table.Head>{m.disk_col_mount()}</Table.Head>
-								<Table.Head class="hidden sm:table-cell">{m.disk_col_device()}</Table.Head>
-								<Table.Head class="hidden sm:table-cell">{m.disk_col_type()}</Table.Head>
-								<Table.Head>{m.disk_col_used()}</Table.Head>
-								<Table.Head class="hidden text-right md:table-cell">
-									{m.disk_col_available()}
-								</Table.Head>
-							</Table.Row>
-						</Table.Header>
-						<Table.Body>
-							{#each data.disks as disk (disk.mount)}
-								{@const pct = diskPercent(disk.usedBytes, disk.totalBytes)}
-								<Table.Row data-testid="disk-row">
-									<Table.Cell class="align-top">
-										<div class="font-mono break-all">{disk.mount}</div>
-										<div class="text-xs text-muted-foreground sm:hidden">
-											{disk.device} · {disk.fstype}
-										</div>
-									</Table.Cell>
-									<Table.Cell class="hidden align-top font-mono sm:table-cell">
-										{disk.device}
-									</Table.Cell>
-									<Table.Cell class="hidden align-top sm:table-cell">{disk.fstype}</Table.Cell>
-									<Table.Cell class="min-w-40 align-top">
-										<div class="flex flex-col gap-1.5">
-											<div class="flex flex-wrap justify-between gap-x-2 text-sm tabular-nums">
-												<span>
-													{m.disk_usage({
-														used: formatBytes(disk.usedBytes),
-														total: formatBytes(disk.totalBytes)
-													})}
-												</span>
-												<span
-													class={pct >= 90 ? 'text-destructive' : pct >= 80 ? 'text-warning' : ''}
-												>
-													{formatPercent(pct)}
-												</span>
-											</div>
-											<Progress.Root
-												value={pct}
-												aria-label={m.disk_usage_aria({ mount: disk.mount })}
-											/>
-										</div>
-									</Table.Cell>
-									<Table.Cell class="hidden text-right align-top tabular-nums md:table-cell">
-										{formatBytes(disk.availableBytes)}
-									</Table.Cell>
-								</Table.Row>
-							{/each}
-						</Table.Body>
-					</Table.Root>
+					<RecordTable
+						label={m.disk_title()}
+						items={data.disks}
+						rowKey={(disk: Disk) => disk.mount}
+						row={() => ({ 'data-testid': 'disk-row' })}
+						columns={[
+							{ label: m.disk_col_mount(), cell: mountCell },
+							{
+								label: m.disk_col_device(),
+								hideBelow: 'sm',
+								mono: true,
+								text: (disk: Disk) => disk.device
+							},
+							{ label: m.disk_col_type(), hideBelow: 'sm', text: (disk: Disk) => disk.fstype },
+							{ label: m.disk_col_used(), cell: usedCell },
+							{
+								label: m.disk_col_available(),
+								hideBelow: 'md',
+								right: true,
+								text: (disk: Disk) => formatBytes(disk.availableBytes)
+							}
+						]}
+					/>
 				{:else}
 					<EmptyState title={m.disk_empty_title()} description={m.disk_empty_description()} />
 				{/if}

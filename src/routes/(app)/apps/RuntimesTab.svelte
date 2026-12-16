@@ -6,7 +6,6 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
@@ -18,6 +17,7 @@
 	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
 	type Runtime = { version: string; path: string; usedBy: number };
 	type Found = { version: string; lts: string | null; installed: boolean };
@@ -123,39 +123,35 @@
 		{:else if visible.length === 0}
 			<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
 		{:else}
-			<Table.Root aria-label={m.apps_runtime_table()} data-testid="runtimes-table">
-				<Table.Header>
-					<Table.Row>
-						<Table.Head>{m.apps_runtime_col_version()}</Table.Head>
-						<Table.Head class="hidden sm:table-cell">{m.apps_runtime_col_path()}</Table.Head>
-						<Table.Head>{m.apps_runtime_col_used()}</Table.Head>
-						<Table.Head class="text-right">
-							<span class="sr-only">{m.apps_col_actions()}</span>
-						</Table.Head>
-					</Table.Row>
-				</Table.Header>
-				<Table.Body>
-					{#each visible as r (r.version)}
-						<Table.Row data-testid="runtime-row" data-version={r.version}>
-							<Table.Cell class="font-mono whitespace-nowrap">{r.version}</Table.Cell>
-							<Table.Cell class="hidden font-mono text-sm break-all sm:table-cell">
-								{r.path}
-							</Table.Cell>
-							<Table.Cell class="whitespace-nowrap">
-								{m.apps_runtime_used({ count: r.usedBy })}
-							</Table.Cell>
-							<Table.Cell class="text-right whitespace-nowrap">
-								<DangerIconButton
-									label={m.apps_runtime_remove_label({ version: r.version })}
-									disabled={r.usedBy > 0}
-									reason={m.apps_runtime_in_use({ count: r.usedBy })}
-									onclick={() => (removing = r)}
-								/>
-							</Table.Cell>
-						</Table.Row>
-					{/each}
-				</Table.Body>
-			</Table.Root>
+			<RecordTable
+				label={m.apps_runtime_table()}
+				testid="runtimes-table"
+				items={visible}
+				rowKey={(r: Runtime) => r.version}
+				row={(r: Runtime) => ({ 'data-testid': 'runtime-row', 'data-version': r.version })}
+				columns={[
+					{ label: m.apps_runtime_col_version(), mono: true, text: (r: Runtime) => r.version },
+					{
+						label: m.apps_runtime_col_path(),
+						hideBelow: 'sm',
+						mono: true,
+						text: (r: Runtime) => r.path
+					},
+					{
+						label: m.apps_runtime_col_used(),
+						text: (r: Runtime) => m.apps_runtime_used({ count: r.usedBy })
+					}
+				]}
+			>
+				{#snippet actions(r: Runtime)}
+					<DangerIconButton
+						label={m.apps_runtime_remove_label({ version: r.version })}
+						disabled={r.usedBy > 0}
+						reason={m.apps_runtime_in_use({ count: r.usedBy })}
+						onclick={() => (removing = r)}
+					/>
+				{/snippet}
+			</RecordTable>
 		{/if}
 	</Card.Content>
 </Card.Root>

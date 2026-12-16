@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
 	cpuModel,
+	parseAutoReboot,
 	parseAutoUpgrades,
+	parseTimerNext,
 	parseIpAddr,
 	parseMounts,
 	parseProcSwaps,
@@ -98,5 +100,14 @@ describe('parseProcSwaps and parseAutoUpgrades', () => {
 		expect(parseProcSwaps('')).toEqual({ totalBytes: 0, usedBytes: 0, file: null });
 		expect(parseAutoUpgrades('APT::Periodic::Unattended-Upgrade "1";')).toBe(true);
 		expect(parseAutoUpgrades('APT::Periodic::Unattended-Upgrade "0";')).toBe(false);
+	});
+	it('reads whether patches restart the server and when the next run is', () => {
+		expect(parseAutoReboot('Unattended-Upgrade::Automatic-Reboot "true";')).toBe(true);
+		expect(parseAutoReboot('Unattended-Upgrade::Automatic-Reboot "false";')).toBe(false);
+		expect(parseAutoReboot('Unattended-Upgrade::Automatic-Reboot-Time "02:00";')).toBe(false);
+		expect(parseTimerNext('{"type":"t","data":1797479632411749}')).toBe('2026-12-17T03:53:52.411Z');
+		expect(parseTimerNext('{"type":"t","data":0}')).toBeNull();
+		expect(parseTimerNext('{"type":"t","data":18446744073709551615}')).toBeNull();
+		expect(parseTimerNext('')).toBeNull();
 	});
 });

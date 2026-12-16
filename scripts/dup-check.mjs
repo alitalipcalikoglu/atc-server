@@ -259,6 +259,11 @@ export function checkSource(path, text) {
 		// label-dash: a minus glyph before a text reads as a dash
 		if (/@lucide\/svelte\/icons\/(circle-)?minus'/.test(line))
 			add(i, 'label-dash', 'no minus icon: it reads as a dash in front of the label');
+		// raw-table, raw-row-menu: one component draws every table and every row menu
+		if (/components\/ui\/table\//.test(line) && !/\/(RecordTable|SortHead)\.svelte$/.test(p))
+			add(i, 'raw-table', 'hand-written table; use RecordTable');
+		if (/components\/ui\/dropdown-menu\//.test(line) && !/\/RowMenu(Item)?\.svelte$/.test(p))
+			add(i, 'raw-row-menu', 'hand-written menu; use RowMenu and RowMenuItem');
 		// confirm-native (script and markup)
 		if (scan && CONFIRM_CALL.test(line)) {
 			add(i, 'confirm-native', 'native confirm/alert/prompt; use the themed confirmDialog');

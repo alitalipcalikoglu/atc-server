@@ -5,7 +5,6 @@
 	import BellIcon from '@lucide/svelte/icons/bell';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -35,6 +34,7 @@
 	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import FilterTabs from '#lib/components/app/FilterTabs.svelte';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
 	let {
 		events,
@@ -63,6 +63,17 @@
 	const delivered = (e: EventView): string =>
 		e.delivery ? `${e.delivery.sent}/${e.delivery.queued}` : '-';
 </script>
+
+{#snippet eventCell(e: EventView)}
+	<span class="font-medium break-words">{e.title}</span>
+	<span class="text-sm text-muted-foreground">
+		{eventKindLabels[e.kind]()} · {formatDateTime(e.firedAt)}
+	</span>
+{/snippet}
+
+{#snippet severityShortCell(e: EventView)}
+	<StatusBadge tone={severityTone(e.severity)} text={severityLabels[e.severity]()} />
+{/snippet}
 
 <FilterTabs
 	value={severity}
@@ -146,39 +157,27 @@
 		{#if events.recent.length === 0}
 			<EmptyState icon={BellIcon} title={m.notif_recent_empty()} />
 		{:else}
-			<Table.Root aria-label={m.notif_recent_table()} data-testid="recent-events">
-				<Table.Header>
-					<Table.Row>
-						<Table.Head>{m.notif_col_event()}</Table.Head>
-						<Table.Head>{m.notif_col_severity_short()}</Table.Head>
-						<Table.Head class="hidden sm:table-cell">{m.notif_col_state()}</Table.Head>
-						<Table.Head class="hidden md:table-cell">{m.notif_col_delivered()}</Table.Head>
-					</Table.Row>
-				</Table.Header>
-				<Table.Body>
-					{#each events.recent as e (e.id)}
-						<Table.Row data-testid="recent-event" data-kind={e.kind} data-state={e.state}>
-							<Table.Cell class="whitespace-normal">
-								<div class="flex min-w-0 flex-col">
-									<span class="font-medium break-words">{e.title}</span>
-									<span class="text-sm text-muted-foreground">
-										{eventKindLabels[e.kind]()} · {formatDateTime(e.firedAt)}
-									</span>
-								</div>
-							</Table.Cell>
-							<Table.Cell>
-								<StatusBadge tone={severityTone(e.severity)} text={severityLabels[e.severity]()} />
-							</Table.Cell>
-							<Table.Cell class="hidden text-sm whitespace-nowrap sm:table-cell">
-								{eventStateLabels[e.state]()}
-							</Table.Cell>
-							<Table.Cell class="hidden text-sm whitespace-nowrap md:table-cell">
-								{delivered(e)}
-							</Table.Cell>
-						</Table.Row>
-					{/each}
-				</Table.Body>
-			</Table.Root>
+			<RecordTable
+				label={m.notif_recent_table()}
+				testid="recent-events"
+				items={events.recent}
+				rowKey={(e: EventView) => e.id}
+				row={(e: EventView) => ({
+					'data-testid': 'recent-event',
+					'data-kind': e.kind,
+					'data-state': e.state
+				})}
+				columns={[
+					{ label: m.notif_col_event(), main: true, wrap: true, cell: eventCell },
+					{ label: m.notif_col_severity_short(), cell: severityShortCell },
+					{
+						label: m.notif_col_state(),
+						hideBelow: 'sm',
+						text: (e: EventView) => eventStateLabels[e.state]()
+					},
+					{ label: m.notif_col_delivered(), hideBelow: 'md', text: (e: EventView) => delivered(e) }
+				]}
+			/>
 		{/if}
 	</Card.Content>
 </Card.Root>

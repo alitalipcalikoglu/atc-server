@@ -6,7 +6,6 @@
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
@@ -16,13 +15,15 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import { actionUrl } from '#lib/action-url.js';
-	import { formatBytes, formatZonedDateTime } from '#lib/format.js';
+	import { formatBytes, formatDateTime, formatZonedDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { postAction } from '#lib/post-action.js';
 	import type { SystemSettings } from '#lib/server/system-settings.js';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
 	let { settings }: { settings: SystemSettings } = $props();
 
+	const auto = $derived(settings.autoUpdates);
 	const act = (name: string): string => actionUrl(page.url.search, name);
 	const zoneOptions = $derived(settings.timezones.map((z) => ({ value: z, label: z })));
 	// the select starts from the saved zone and follows it after a save
@@ -83,7 +84,34 @@
 		if (res.ok) toast.success(enabled ? m.server_settings_ntp_on() : m.server_settings_ntp_off());
 		else toast.error(res.error);
 	}
+
+	type Iface = SystemSettings['network'][number];
 </script>
+
+{#snippet settingsColIfaceCell(n: Iface)}
+	<div class="flex flex-wrap items-center gap-2">
+		<span class="font-mono text-sm">{n.name}</span>
+		<StatusBadge
+			tone={n.state === 'up' ? 'ok' : 'muted'}
+			text={n.state === 'up' ? m.server_settings_iface_up() : m.server_settings_iface_down()}
+		/>
+	</div>
+	{#if n.mac}
+		<div class="font-mono text-xs text-muted-foreground">{n.mac}</div>
+	{/if}
+{/snippet}
+
+{#snippet settingsColAddressesCell(n: Iface)}
+	{#if n.ipv4.length + n.ipv6.length === 0}
+		<span class="text-muted-foreground">{m.docker_value_none()}</span>
+	{:else}
+		<div class="flex flex-col gap-0.5">
+			{#each [...n.ipv4, ...n.ipv6] as addr (addr)}
+				<span>{addr}</span>
+			{/each}
+		</div>
+	{/if}
+{/snippet}
 
 <CardGrid>
 	<Card.Root>
@@ -178,45 +206,21 @@
 			<Card.Description>{m.server_settings_network_desc()}</Card.Description>
 		</Card.Header>
 		<Card.Content>
-			<Table.Root aria-label={m.server_settings_network_title()} data-testid="network-table">
-				<Table.Header>
-					<Table.Row>
-						<Table.Head>{m.server_settings_col_iface()}</Table.Head>
-						<Table.Head>{m.server_settings_col_addresses()}</Table.Head>
-					</Table.Row>
-				</Table.Header>
-				<Table.Body>
-					{#each settings.network as n (n.name)}
-						<Table.Row data-iface={n.name}>
-							<Table.Cell>
-								<div class="flex flex-wrap items-center gap-2">
-									<span class="font-mono text-sm">{n.name}</span>
-									<StatusBadge
-										tone={n.state === 'up' ? 'ok' : 'muted'}
-										text={n.state === 'up'
-											? m.server_settings_iface_up()
-											: m.server_settings_iface_down()}
-									/>
-								</div>
-								{#if n.mac}
-									<div class="font-mono text-xs text-muted-foreground">{n.mac}</div>
-								{/if}
-							</Table.Cell>
-							<Table.Cell class="font-mono text-sm break-all">
-								{#if n.ipv4.length + n.ipv6.length === 0}
-									<span class="text-muted-foreground">{m.docker_value_none()}</span>
-								{:else}
-									<div class="flex flex-col gap-0.5">
-										{#each [...n.ipv4, ...n.ipv6] as addr (addr)}
-											<span>{addr}</span>
-										{/each}
-									</div>
-								{/if}
-							</Table.Cell>
-						</Table.Row>
-					{/each}
-				</Table.Body>
-			</Table.Root>
+			<RecordTable
+				label={m.server_settings_network_title()}
+				testid="network-table"
+				items={settings.network}
+				rowKey={(n: Iface) => n.name}
+				row={(n: Iface) => ({ 'data-iface': n.name })}
+				columns={[
+					{ label: m.server_settings_col_iface(), cell: settingsColIfaceCell },
+					{
+						label: m.server_settings_col_addresses(),
+						mono: true,
+						cell: settingsColAddressesCell
+					}
+				]}
+			/>
 		</Card.Content>
 	</Card.Root>
 
@@ -264,9 +268,18 @@
 					</div>
 				{/snippet}
 			</SettingRow>
+		</Card.Content>
+	</Card.Root>
+
+	<Card.Root data-testid="auto-updates">
+		<Card.Header>
+			<Card.Title><h2>{m.server_settings_auto_title()}</h2></Card.Title>
+			<Card.Description>{m.server_settings_auto_card_desc()}</Card.Description>
+		</Card.Header>
+		<Card.Content class="divide-y">
 			<SettingRow
 				label={m.server_settings_auto()}
-				description={settings.autoUpdates.installed
+				description={auto.installed
 					? m.server_settings_auto_desc()
 					: m.server_settings_auto_missing()}
 			>
@@ -274,12 +287,48 @@
 					<Switch
 						id="server-auto-updates"
 						aria-label={m.server_settings_auto()}
-						checked={settings.autoUpdates.enabled}
-						disabled={autoBusy || !settings.autoUpdates.installed}
+						checked={auto.enabled}
+						disabled={autoBusy || !auto.installed}
 						onCheckedChange={(v: boolean) => void toggleAutoUpdates(v)}
 					/>
 				{/snippet}
 			</SettingRow>
+			{#if auto.installed}
+				<SettingRow
+					label={m.server_settings_auto_last()}
+					description={m.server_settings_auto_last_desc()}
+				>
+					{#snippet control()}
+						<span class="text-sm tabular-nums">
+							{auto.lastRunAt ? formatDateTime(auto.lastRunAt) : m.server_settings_auto_never()}
+						</span>
+					{/snippet}
+				</SettingRow>
+				<SettingRow label={m.server_settings_auto_next()}>
+					{#snippet control()}
+						<span class="text-sm tabular-nums" data-testid="auto-next">
+							{auto.nextRunAt
+								? formatDateTime(auto.nextRunAt)
+								: m.server_settings_auto_not_planned()}
+						</span>
+					{/snippet}
+				</SettingRow>
+				<SettingRow
+					label={m.server_settings_auto_reboot()}
+					description={auto.autoReboot
+						? m.server_settings_auto_reboot_self()
+						: m.server_settings_auto_reboot_manual()}
+				>
+					{#snippet control()}
+						<StatusBadge
+							tone={auto.rebootRequired ? 'warn' : 'ok'}
+							text={auto.rebootRequired
+								? m.server_settings_auto_reboot_needed()
+								: m.server_settings_auto_reboot_none()}
+						/>
+					{/snippet}
+				</SettingRow>
+			{/if}
 		</Card.Content>
 	</Card.Root>
 

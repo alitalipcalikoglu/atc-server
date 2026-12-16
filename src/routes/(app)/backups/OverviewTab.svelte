@@ -5,7 +5,6 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import StatTile from '#lib/components/app/StatTile.svelte';
@@ -34,6 +33,7 @@
 	import EraserIcon from '@lucide/svelte/icons/eraser';
 	import { toast } from 'svelte-sonner';
 	import { page } from '$app/state';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
 	let { data, active = $bindable(null) }: { data: BackupData; active: ActiveBackup } = $props();
 	const ready = $derived(data.installed && data.repo !== null);
@@ -42,7 +42,37 @@
 	// the newest file run stands for "the last backup"; check/forget/restore rows are history
 	const last = $derived(data.lastFiles);
 	const toRepository = $derived(resolve(localizeHref('/backups?tab=repository') as ResolvablePath));
+
+	type Run = BackupData['runs'][number];
 </script>
+
+{#snippet runCell(r: Run)}
+	<span class="font-medium break-words">{runKindLabel(r.kind, names)}</span>
+	<span class="text-sm text-muted-foreground">{formatDateTime(r.startedAt)}</span>
+	<span class="text-sm text-muted-foreground md:hidden">
+		{m.backup_run_meta({
+			trigger: triggerLabels[r.trigger](),
+			duration: durationLabel(r.seconds)
+		})}
+	</span>
+	{#if r.error}
+		<span class="text-sm break-words text-destructive">{r.error}</span>
+	{/if}
+{/snippet}
+
+{#snippet statusCell(r: Run)}
+	<StatusBadge tone={runTone(r.status)} text={statusLabels[r.status]()} />
+{/snippet}
+
+{#snippet triggerCell(r: Run)}
+	<StatusBadge tone="muted" text={triggerLabels[r.trigger]()} icon={false} />
+{/snippet}
+
+{#snippet snapshotCell(r: Run)}
+	{#if r.snapshotId}<code class="text-sm">
+			{r.snapshotId.slice(0, 8)}
+		</code>{:else}-{/if}
+{/snippet}
 
 {#if !data.installed}
 	<Card.Root data-testid="restic-missing">
@@ -145,72 +175,47 @@
 					description={m.backup_runs_empty_desc()}
 				/>
 			{:else}
-				<Table.Root aria-label={m.backup_runs_table()} data-testid="runs-table">
-					<Table.Header>
-						<Table.Row>
-							<Table.Head>{m.backup_col_run()}</Table.Head>
-							<Table.Head>{m.backup_col_status()}</Table.Head>
-							<Table.Head class="hidden md:table-cell">{m.backup_col_trigger()}</Table.Head>
-							<Table.Head class="hidden md:table-cell">{m.backup_col_duration()}</Table.Head>
-							<Table.Head class="hidden lg:table-cell">{m.backup_col_size()}</Table.Head>
-							<Table.Head class="hidden lg:table-cell">{m.backup_col_snapshot()}</Table.Head>
-							<Table.Head class="text-right">
-								<span class="sr-only">{m.backup_col_actions()}</span>
-							</Table.Head>
-						</Table.Row>
-					</Table.Header>
-					<Table.Body>
-						{#each data.runs as r (r.id)}
-							<Table.Row data-testid="run-row" data-kind={r.kind} data-status={r.status}>
-								<Table.Cell class="w-full max-w-0 min-w-0 pr-4 whitespace-normal">
-									<div class="flex min-w-0 flex-col">
-										<span class="font-medium break-words">{runKindLabel(r.kind, names)}</span>
-										<span class="text-sm text-muted-foreground">{formatDateTime(r.startedAt)}</span>
-										<span class="text-sm text-muted-foreground md:hidden">
-											{m.backup_run_meta({
-												trigger: triggerLabels[r.trigger](),
-												duration: durationLabel(r.seconds)
-											})}
-										</span>
-										{#if r.error}
-											<span class="text-sm break-words text-destructive">{r.error}</span>
-										{/if}
-									</div>
-								</Table.Cell>
-								<Table.Cell>
-									<StatusBadge tone={runTone(r.status)} text={statusLabels[r.status]()} />
-								</Table.Cell>
-								<Table.Cell class="hidden md:table-cell">
-									<StatusBadge tone="muted" text={triggerLabels[r.trigger]()} icon={false} />
-								</Table.Cell>
-								<Table.Cell class="hidden text-sm whitespace-nowrap md:table-cell">
-									{durationLabel(r.seconds)}
-								</Table.Cell>
-								<Table.Cell class="hidden text-sm whitespace-nowrap lg:table-cell">
-									{r.bytes > 0 ? formatBytes(r.bytes) : '-'}
-								</Table.Cell>
-								<Table.Cell class="hidden lg:table-cell">
-									{#if r.snapshotId}<code class="text-sm">
-											{r.snapshotId.slice(0, 8)}
-										</code>{:else}-{/if}
-								</Table.Cell>
-								<Table.Cell class="text-right whitespace-nowrap">
-									<Button
-										variant="outline"
-										class="tap"
-										aria-label={m.backup_run_details_label({
-											kind: runKindLabel(r.kind, names),
-											time: formatDateTime(r.startedAt)
-										})}
-										onclick={() => (active = { kind: 'run-log', runId: r.id })}
-									>
-										{m.backup_run_details()}
-									</Button>
-								</Table.Cell>
-							</Table.Row>
-						{/each}
-					</Table.Body>
-				</Table.Root>
+				<RecordTable
+					label={m.backup_runs_table()}
+					testid="runs-table"
+					items={data.runs}
+					rowKey={(r: Run) => r.id}
+					row={(r: Run) => ({
+						'data-testid': 'run-row',
+						'data-kind': r.kind,
+						'data-status': r.status
+					})}
+					columns={[
+						{ label: m.backup_col_run(), main: true, wrap: true, cell: runCell },
+						{ label: m.backup_col_status(), cell: statusCell },
+						{ label: m.backup_col_trigger(), hideBelow: 'md', cell: triggerCell },
+						{
+							label: m.backup_col_duration(),
+							hideBelow: 'md',
+							text: (r: Run) => durationLabel(r.seconds)
+						},
+						{
+							label: m.backup_col_size(),
+							hideBelow: 'lg',
+							text: (r: Run) => (r.bytes > 0 ? formatBytes(r.bytes) : '-')
+						},
+						{ label: m.backup_col_snapshot(), hideBelow: 'lg', cell: snapshotCell }
+					]}
+				>
+					{#snippet actions(r: Run)}
+						<Button
+							variant="outline"
+							class="tap"
+							aria-label={m.backup_run_details_label({
+								kind: runKindLabel(r.kind, names),
+								time: formatDateTime(r.startedAt)
+							})}
+							onclick={() => (active = { kind: 'run-log', runId: r.id })}
+						>
+							{m.backup_run_details()}
+						</Button>
+					{/snippet}
+				</RecordTable>
 			{/if}
 		</Card.Content>
 	</Card.Root>

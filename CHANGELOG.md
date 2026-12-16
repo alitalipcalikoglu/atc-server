@@ -12,6 +12,12 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Ayarlar › Güncellemeler: sürüm notları uzadıkça denetim `Unterminated string in JSON` ile başarısız oluyordu; GitHub cevabı artık kesilmeden okunur.
 
 ### Değişenler
+- Bütün tablolar tek ortak bileşenle çiziliyor; satır yüksekliği, boşluklar ve satır menüleri her sayfada aynı. Uygulamalar ve diğer bağlantılı listelerin satırları Siteler listesindeki yüksekliğe indi.
+- Panel › Kurulum durumu: alan adı, HTTPS ve sertifika, web sunucusu, iki adımlı doğrulama, yedek deposu ve bildirim kanalı da denetleniyor; eksik adımın yanında ayar sayfasını açan düğme var.
+- Panel: uyarılar sayfanın en üstünde, çalışma süresi, yük ve disk kutularından önce.
+- Sunucu › Ayarlar: otomatik güvenlik güncellemeleri kendi kartında; ne yaptığı, son ve sonraki çalışma zamanı, yeniden başlatma gerekip gerekmediği yazıyor.
+- Ayarlar: Oturumlar sekmesi kalktı; oturumlar Güvenlik sekmesinde.
+- Ayarlar › Bağımlılıklar: kurulumun eklediği bütün sistem paketleri (derleyici, Python, SSH istemcisi, curl…) ayrı bir kartta listeleniyor.
 - Ayarlar: Görünüm sekmesi kalktı; tema, dil, tarih ve saat kartları Genel sekmesinde.
 - Uygulamalar listesi: her uygulama iki satır. İlkinde ad, durum, port ve Node sürümü; ikincisinde RAM, CPU, yeniden başlatma sayısı ve çevrimiçi süresi.
 

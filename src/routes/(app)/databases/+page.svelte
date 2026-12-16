@@ -4,7 +4,6 @@
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
@@ -21,6 +20,7 @@
 	import DatabaseDialogs from './DatabaseDialogs.svelte';
 	import type { PageProps } from './$types';
 	import AddButton from '#lib/components/app/AddButton.svelte';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
 	let { data }: PageProps = $props();
 	let active = $state<ActiveDatabase>(null);
@@ -30,7 +30,24 @@
 	);
 
 	const href = (path: string) => resolve(localizeHref(path) as ResolvablePath);
+
+	type Database = PageProps['data']['databases'][number];
 </script>
+
+{#snippet databaseCell(d: Database)}
+	<!-- one line on wide screens: keeps the row as tall as one with a button -->
+	<div class="md:py-1.5">
+		<RowTitle name={d.name} href={href(`/databases/${d.id}`)}>
+			<StatusBadge tone="info" text={engineTitle(d.engine, d.image)} />
+			<span data-testid="database-state" data-state={d.state ?? 'missing'}>
+				<StatusBadge tone={dbStateTone(d.state)} text={dbStateLabel(d.state)} />
+			</span>
+		</RowTitle>
+	</div>
+	<div class="min-w-0 text-sm break-all text-muted-foreground md:hidden">
+		{d.image} · {d.port ?? m.db_port_docker_only()}
+	</div>
+{/snippet}
 
 <PageTitle section={m.nav_databases()} />
 
@@ -66,40 +83,31 @@
 		{:else if visible.length === 0}
 			<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
 		{:else}
-			<Table.Root aria-label={m.db_table_label()} data-testid="databases-table">
-				<Table.Header>
-					<Table.Row>
-						<Table.Head>{m.db_col_database()}</Table.Head>
-						<Table.Head class="hidden md:table-cell">{m.db_col_image()}</Table.Head>
-						<Table.Head class="hidden md:table-cell">{m.db_col_port()}</Table.Head>
-					</Table.Row>
-				</Table.Header>
-				<Table.Body>
-					{#each visible as d (d.id)}
-						<Table.Row data-testid="database-row" data-id={d.id} data-name={d.name}>
-							<Table.Cell class="w-full max-w-0 min-w-0 pr-4">
-								<div class="flex min-w-0 flex-col gap-1.5">
-									<RowTitle name={d.name} href={href(`/databases/${d.id}`)}>
-										<StatusBadge tone="info" text={engineTitle(d.engine, d.image)} />
-										<span data-testid="database-state" data-state={d.state ?? 'missing'}>
-											<StatusBadge tone={dbStateTone(d.state)} text={dbStateLabel(d.state)} />
-										</span>
-									</RowTitle>
-									<div class="min-w-0 text-sm break-all text-muted-foreground md:hidden">
-										{d.image} · {d.port ?? m.db_port_docker_only()}
-									</div>
-								</div>
-							</Table.Cell>
-							<Table.Cell class="hidden text-sm md:table-cell">
-								<span class="font-mono break-all">{d.image}</span>
-							</Table.Cell>
-							<Table.Cell class="hidden text-sm whitespace-nowrap md:table-cell">
-								{d.port ?? m.db_port_docker_only()}
-							</Table.Cell>
-						</Table.Row>
-					{/each}
-				</Table.Body>
-			</Table.Root>
+			<RecordTable
+				label={m.db_table_label()}
+				testid="databases-table"
+				items={visible}
+				rowKey={(d: Database) => d.id}
+				row={(d: Database) => ({
+					'data-testid': 'database-row',
+					'data-id': d.id,
+					'data-name': d.name
+				})}
+				columns={[
+					{ label: m.db_col_database(), main: true, cell: databaseCell },
+					{
+						label: m.db_col_image(),
+						hideBelow: 'md',
+						mono: true,
+						text: (d: Database) => d.image
+					},
+					{
+						label: m.db_col_port(),
+						hideBelow: 'md',
+						text: (d: Database) => d.port ?? m.db_port_docker_only()
+					}
+				]}
+			/>
 		{/if}
 	</Card.Content>
 </Card.Root>

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
+	import type { ClassValue } from 'svelte/elements';
 	import * as Table from '#lib/components/ui/table/index.js';
 
 	// A sortable column header: the link carries the next sort state in the URL, so the order is
@@ -10,14 +11,14 @@
 		active,
 		order,
 		href,
-		class: className = ''
+		class: className
 	}: {
 		label: string;
 		/** Whether the table is currently sorted by this column. */
 		active: boolean;
 		order: 'asc' | 'desc';
 		href: string;
-		class?: string;
+		class?: ClassValue;
 	} = $props();
 </script>
 

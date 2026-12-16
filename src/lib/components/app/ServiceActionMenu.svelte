@@ -1,7 +1,5 @@
 <script lang="ts">
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { isActionAllowed, type ServiceAction } from '#lib/services.js';
 	import SquareIcon from '@lucide/svelte/icons/square';
@@ -12,6 +10,8 @@
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import type { Component } from 'svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
+	import RowMenu from '#lib/components/app/RowMenu.svelte';
+	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
 
 	let {
 		name,
@@ -74,26 +74,13 @@
 	</Button>
 {/if}
 {#if menuVerbs.length}
-	<DropdownMenu.Root>
-		<DropdownMenu.Trigger disabled={busy}>
-			{#snippet child({ props })}
-				<Button
-					{...props}
-					variant={compact ? 'secondary' : 'outline'}
-					size="icon"
-					class="tap"
-					aria-label={m.services_actions_menu({ name })}
-				>
-					<EllipsisIcon />
-				</Button>
-			{/snippet}
-		</DropdownMenu.Trigger>
-		<DropdownMenu.Content align="end">
-			{#each menuVerbs as verb (verb)}
-				<DropdownMenu.Item class="tap" onSelect={() => run(name, verb)}>
-					{labels[verb]()}
-				</DropdownMenu.Item>
-			{/each}
-		</DropdownMenu.Content>
-	</DropdownMenu.Root>
+	<RowMenu
+		label={m.services_actions_menu({ name })}
+		disabled={busy}
+		variant={compact ? 'secondary' : 'outline'}
+	>
+		{#each menuVerbs as verb (verb)}
+			<RowMenuItem icon={icons[verb]} label={labels[verb]()} onselect={() => run(name, verb)} />
+		{/each}
+	</RowMenu>
 {/if}

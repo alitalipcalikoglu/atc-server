@@ -12,6 +12,8 @@ import {
 	DEPENDENCY_IDS,
 	dependencyState,
 	hasNewer,
+	isSystemPackage,
+	SYSTEM_PACKAGE_IDS,
 	type DependencyId,
 	type DependencyView
 } from '#lib/deps.js';
@@ -28,7 +30,8 @@ type RawItem = OpResult<'deps.status'>['items'][number];
 const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 export const RESTIC_JOB = 'restic.install';
 
-const isId = (id: string): id is DependencyId => (DEPENDENCY_IDS as readonly string[]).includes(id);
+const isId = (id: string): id is DependencyId =>
+	(DEPENDENCY_IDS as readonly string[]).includes(id) || isSystemPackage(id);
 
 function toView(raw: RawItem): DependencyView | null {
 	if (!isId(raw.id)) return null;
@@ -150,7 +153,17 @@ const FAKE_ITEMS: RawItem[] = [
 		candidate: '0.20.0',
 		unit: null,
 		active: null
-	}
+	},
+	...SYSTEM_PACKAGE_IDS.map((id): RawItem => ({
+		id,
+		source: 'apt',
+		package: id,
+		installed: true,
+		version: '1.0-1ubuntu1',
+		candidate: '1.0-1ubuntu1',
+		unit: null,
+		active: null
+	}))
 ];
 let fakeUpgraded = false;
 

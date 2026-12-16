@@ -12,7 +12,27 @@ export const DEPENDENCY_IDS = [
 	'git',
 	'restic'
 ] as const;
-export type DependencyId = (typeof DEPENDENCY_IDS)[number];
+/** System packages `install.sh` adds for the pieces above; each id is its apt package name. */
+export const SYSTEM_PACKAGE_IDS = [
+	'build-essential',
+	'python3',
+	'openssh-client',
+	'curl',
+	'ca-certificates',
+	'gnupg',
+	'apt-transport-https',
+	'debian-keyring',
+	'debian-archive-keyring',
+	'rsync',
+	'xz-utils',
+	'unzip',
+	'zip',
+	'libatomic1'
+] as const;
+export type SystemPackageId = (typeof SYSTEM_PACKAGE_IDS)[number];
+export type DependencyId = (typeof DEPENDENCY_IDS)[number] | SystemPackageId;
+export const isSystemPackage = (id: string): id is SystemPackageId =>
+	(SYSTEM_PACKAGE_IDS as readonly string[]).includes(id);
 /** apt: a Debian package; release: a binary pinned to a release; panel: ships with the panel build. */
 export type DependencySource = 'apt' | 'release' | 'panel';
 export type DependencyState = 'running' | 'stopped' | 'installed' | 'missing';

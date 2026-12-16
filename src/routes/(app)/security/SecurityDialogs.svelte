@@ -5,7 +5,6 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
@@ -22,6 +21,7 @@
 	} from '#lib/security.js';
 	import { actionOptions, protoOptions, rootLoginLabel } from '#lib/security-labels.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
 	let {
 		active = $bindable(null),
@@ -117,6 +117,8 @@
 			if (!v) keysUser = null;
 		}
 	};
+
+	type Key = UserView['keyList'][number];
 </script>
 
 {#if active?.kind === 'firewall'}
@@ -472,40 +474,27 @@
 					{m.security_keys_empty()}
 				</p>
 			{:else}
-				<Table.Root aria-label={m.security_keys_list({ name: u.name })}>
-					<Table.Header>
-						<Table.Row>
-							<Table.Head>{m.security_col_key()}</Table.Head>
-							<Table.Head class="text-right">
-								<span class="sr-only">{m.security_col_actions()}</span>
-							</Table.Head>
-						</Table.Row>
-					</Table.Header>
-					<Table.Body>
-						{#each u.keyList as k (k.fingerprint)}
-							<Table.Row data-testid="key-row">
-								<Table.Cell class="w-full max-w-0 min-w-0 pr-4 whitespace-normal">
-									<div class="flex min-w-0 flex-col gap-1">
-										<div class="flex flex-wrap items-center gap-2">
-											<StatusBadge
-												tone="muted"
-												text={m.security_key_type({ type: k.type, bits: k.bits })}
-											/>
-											<span class="text-sm break-all">{k.comment}</span>
-										</div>
-										<code class="text-sm break-all">{k.fingerprint}</code>
-									</div>
-								</Table.Cell>
-								<Table.Cell class="text-right whitespace-nowrap">
-									<DangerIconButton
-										label={m.security_key_remove_label({ fingerprint: k.fingerprint })}
-										onclick={() => (active = { kind: 'removeKey', user: u, key: k })}
-									/>
-								</Table.Cell>
-							</Table.Row>
-						{/each}
-					</Table.Body>
-				</Table.Root>
+				{#snippet keyCell(k: Key)}
+					<div class="flex flex-wrap items-center gap-2">
+						<StatusBadge tone="muted" text={m.security_key_type({ type: k.type, bits: k.bits })} />
+						<span class="text-sm break-all">{k.comment}</span>
+					</div>
+					<code class="text-sm break-all">{k.fingerprint}</code>
+				{/snippet}
+				<RecordTable
+					label={m.security_keys_list({ name: u.name })}
+					items={u.keyList}
+					rowKey={(k: Key) => k.fingerprint}
+					row={() => ({ 'data-testid': 'key-row' })}
+					columns={[{ label: m.security_col_key(), main: true, wrap: true, cell: keyCell }]}
+				>
+					{#snippet actions(k: Key)}
+						<DangerIconButton
+							label={m.security_key_remove_label({ fingerprint: k.fingerprint })}
+							onclick={() => (active = { kind: 'removeKey', user: u, key: k })}
+						/>
+					{/snippet}
+				</RecordTable>
 			{/if}
 			<Dialog.Footer>
 				<Dialog.Close>

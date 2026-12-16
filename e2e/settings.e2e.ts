@@ -72,14 +72,14 @@ test('the date and time preference changes how every page shows dates', async ({
 	try {
 		await save('Europe/Istanbul', /Gün\.ay\.yıl/, /12 saat/);
 		// the sessions list is rendered on the server with the saved preference
-		await page.goto('/settings?tab=sessions');
+		await page.goto('/settings?tab=security');
 		await expect(page.getByRole('tabpanel')).toContainText(
 			/\d{2}\.\d{2}\.\d{4} \d{1,2}:\d{2} [AP]M GMT\+3/
 		);
 	} finally {
 		await save('UTC', /Yıl-ay-gün/, /24 saat/);
 	}
-	await page.goto('/settings?tab=sessions');
+	await page.goto('/settings?tab=security');
 	await expect(page.getByRole('tabpanel')).toContainText(/\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/);
 });
 
@@ -87,7 +87,7 @@ test('the sessions card keeps refresh and revoke side by side', async ({ page })
 	// a second session makes the "revoke others" button appear beside "refresh"
 	const other = injectSession();
 	try {
-		await page.goto('/settings?tab=sessions');
+		await page.goto('/settings?tab=security');
 		await expect(
 			page.getByRole('button', { name: 'Diğer tüm oturumları sonlandır…' })
 		).toBeVisible();
@@ -171,8 +171,16 @@ test('the dependencies tab lists versions and upgrades a package through a job',
 	page
 }, t) => {
 	await page.goto('/settings?tab=dependencies');
-	const rows = page.getByTestId('dependency-row');
+	const rows = page.getByTestId('dependencies').first().getByTestId('dependency-row');
 	await expect(rows).toHaveCount(10);
+	// everything the installer adds is listed too
+	const system = page.getByTestId('system-packages');
+	await expect(system.getByTestId('dependency-row')).toHaveCount(14);
+	await expect(system).toContainText('build-essential');
+	// regression: a record whose name is a link had a taller row than one without
+	const height = async (id: string) =>
+		(await page.locator(`[data-testid="dependency-row"][data-id="${id}"]`).boundingBox())!.height;
+	if (t.project.name === 'desktop') expect(await height('ufw')).toBe(await height('git'));
 	const caddyRow = page.locator('[data-testid="dependency-row"][data-id="caddy"]');
 	await expect(caddyRow.getByTestId('dependency-state')).toContainText('Çalışıyor');
 	await expect(page.locator('[data-testid="dependency-row"][data-id="fail2ban"]')).toHaveAttribute(

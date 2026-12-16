@@ -12,7 +12,6 @@
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import TerminalIcon from '@lucide/svelte/icons/terminal';
 	import DownloadIcon from '@lucide/svelte/icons/download';
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import FileIcon from '@lucide/svelte/icons/file';
 	import FilePlusIcon from '@lucide/svelte/icons/file-plus';
 	import FolderIcon from '@lucide/svelte/icons/folder';
@@ -30,11 +29,8 @@
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
-	import SortHead from '#lib/components/app/SortHead.svelte';
 	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
@@ -59,6 +55,9 @@
 	import FileDialogs from './FileDialogs.svelte';
 	import UploadDialog from './UploadDialog.svelte';
 	import type { RefreshScope } from '#lib/refresh.js';
+	import RowMenu from '#lib/components/app/RowMenu.svelte';
+	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
 	let {
 		data: given,
@@ -183,23 +182,25 @@
 	const mtimeText = (iso: string): string =>
 		now === null ? formatDateTime(iso) : relativeTime(iso, now);
 
-	const columns: { key: SortKey; label: () => string }[] = [
-		{ key: 'name', label: m.files_col_name },
-		{ key: 'size', label: m.files_col_size },
-		{ key: 'mtime', label: m.files_col_modified }
-	];
 	const sortPath = (key: SortKey): string =>
 		listPath(q.path, {
 			sort: key,
 			order: q.sort === key && q.order === 'asc' ? 'desc' : 'asc',
 			page: 1
 		});
+	const sorting = (key: SortKey) => ({
+		active: q.sort === key,
+		order: q.order,
+		href: href(sortPath(key))
+	});
 
 	function startJob(kind: 'extract' | 'compress', id: string): void {
 		jobKind = kind;
 		jobId = id;
 		selected = [];
 	}
+
+	type Entry = (typeof data.entries)[number];
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
@@ -295,160 +296,127 @@
 							description={m.files_empty_desc()}
 						/>
 					{:else}
-						<Table.Root aria-label={m.files_table_label()} data-testid="files-table">
-							<Table.Header>
-								<Table.Row>
-									<Table.Head class="w-10">
-										<Checkbox
-											aria-label={m.files_select_all()}
-											checked={allSelected}
-											onCheckedChange={(v: boolean) =>
-												(selected = v ? data.entries.map((e) => e.path) : [])}
+						{#snippet selectAll()}<Checkbox
+								aria-label={m.files_select_all()}
+								checked={allSelected}
+								onCheckedChange={(v: boolean) =>
+									(selected = v ? data.entries.map((e) => e.path) : [])}
+							/>{/snippet}
+						{#snippet select(e: Entry)}<Checkbox
+								aria-label={m.files_select_row({ name: e.name })}
+								checked={selected.includes(e.path)}
+								onCheckedChange={(v: boolean) => toggle(e.path, v)}
+							/>{/snippet}
+						{#snippet entryName(e: Entry)}<a
+								class="tap flex min-w-0 items-center gap-2 hover:underline"
+								href={href(openPath(e))}
+							>
+								{#if e.type === 'dir'}
+									<FolderIcon class="size-4 shrink-0 text-primary" aria-label={typeLabel(e)} />
+								{:else if e.type === 'symlink'}
+									<LinkIcon
+										class="size-4 shrink-0 text-muted-foreground"
+										aria-label={typeLabel(e)}
+									/>
+								{:else}
+									<FileIcon
+										class="size-4 shrink-0 text-muted-foreground"
+										aria-label={typeLabel(e)}
+									/>
+								{/if}
+								<span class="min-w-0 break-all">{e.name}</span>
+							</a>
+							<div class="text-xs text-muted-foreground sm:hidden">
+								{mtimeText(e.mtime)}
+							</div>{/snippet}
+						<RecordTable
+							label={m.files_table_label()}
+							testid="files-table"
+							items={data.entries}
+							rowKey={(e: Entry) => e.path}
+							row={(e: Entry) => ({
+								'data-testid': 'file-row',
+								'data-name': e.name,
+								'data-type': e.type
+							})}
+							columns={[
+								{ label: m.files_select_all(), head: selectAll, cell: select },
+								{ label: m.files_col_name(), main: true, sort: sorting('name'), cell: entryName },
+								{
+									label: m.files_col_size(),
+									sort: sorting('size'),
+									text: (e: Entry) => (e.type === 'dir' ? '' : formatBytes(e.size))
+								},
+								{
+									label: m.files_col_modified(),
+									hideBelow: 'sm',
+									sort: sorting('mtime'),
+									title: (e: Entry) => formatDateTime(e.mtime),
+									text: (e: Entry) => mtimeText(e.mtime)
+								},
+								{
+									label: m.files_col_owner(),
+									hideBelow: 'lg',
+									text: (e: Entry) => `${e.user}:${e.group}`
+								},
+								{
+									label: m.files_col_mode(),
+									hideBelow: 'lg',
+									mono: true,
+									text: (e: Entry) => formatMode(e.mode)
+								}
+							]}
+						>
+							{#snippet actions(e: Entry)}
+								{#if e.type === 'file'}
+									<Button
+										href={downloadHref(e.path)}
+										variant="ghost"
+										size="icon"
+										class="tap"
+										aria-label={m.files_download_named({ name: e.name })}
+									>
+										<DownloadIcon />
+									</Button>
+								{/if}
+								<RowMenu label={m.files_row_menu({ name: e.name })}>
+									<RowMenuItem
+										icon={PencilIcon}
+										label={m.files_rename()}
+										onselect={() => (active = { kind: 'rename', entry: e })}
+									/>
+									<RowMenuItem
+										icon={CopyIcon}
+										label={m.files_copy()}
+										onselect={() => (active = { kind: 'copy', entry: e })}
+									/>
+									<RowMenuItem
+										icon={FolderInputIcon}
+										label={m.files_move()}
+										onselect={() => (active = { kind: 'move', entry: e })}
+									/>
+									<RowMenuItem
+										icon={ShieldIcon}
+										label={m.files_perms()}
+										onselect={() => (active = { kind: 'perms', entry: e })}
+									/>
+									{#if e.type === 'file' && archiveKind(e.name)}
+										<RowMenuItem
+											icon={ArchiveRestoreIcon}
+											label={m.files_extract()}
+											onselect={() => (active = { kind: 'extract', entry: e })}
 										/>
-									</Table.Head>
-									{#each columns as col (col.key)}
-										<SortHead
-											label={col.label()}
-											active={q.sort === col.key}
-											order={q.order}
-											href={href(sortPath(col.key))}
-											class={col.key === 'mtime' ? 'hidden sm:table-cell' : ''}
-										/>
-									{/each}
-									<Table.Head class="hidden lg:table-cell">{m.files_col_owner()}</Table.Head>
-									<Table.Head class="hidden lg:table-cell">{m.files_col_mode()}</Table.Head>
-									<Table.Head class="text-right">
-										<span class="sr-only">{m.files_col_actions()}</span>
-									</Table.Head>
-								</Table.Row>
-							</Table.Header>
-							<Table.Body>
-								{#each data.entries as e (e.path)}
-									{@const kind = archiveKind(e.name)}
-									<Table.Row data-testid="file-row" data-name={e.name} data-type={e.type}>
-										<Table.Cell>
-											<Checkbox
-												aria-label={m.files_select_row({ name: e.name })}
-												checked={selected.includes(e.path)}
-												onCheckedChange={(v: boolean) => toggle(e.path, v)}
-											/>
-										</Table.Cell>
-										<Table.Cell class="min-w-0">
-											<a
-												class="tap flex min-w-0 items-center gap-2 hover:underline"
-												href={href(openPath(e))}
-											>
-												{#if e.type === 'dir'}
-													<FolderIcon
-														class="size-4 shrink-0 text-primary"
-														aria-label={typeLabel(e)}
-													/>
-												{:else if e.type === 'symlink'}
-													<LinkIcon
-														class="size-4 shrink-0 text-muted-foreground"
-														aria-label={typeLabel(e)}
-													/>
-												{:else}
-													<FileIcon
-														class="size-4 shrink-0 text-muted-foreground"
-														aria-label={typeLabel(e)}
-													/>
-												{/if}
-												<span class="min-w-0 break-all">{e.name}</span>
-											</a>
-											<div class="text-xs text-muted-foreground sm:hidden">
-												{mtimeText(e.mtime)}
-											</div>
-										</Table.Cell>
-										<Table.Cell class="whitespace-nowrap">
-											{e.type === 'dir' ? '' : formatBytes(e.size)}
-										</Table.Cell>
-										<Table.Cell
-											class="hidden whitespace-nowrap sm:table-cell"
-											title={formatDateTime(e.mtime)}
-										>
-											{mtimeText(e.mtime)}
-										</Table.Cell>
-										<Table.Cell class="hidden whitespace-nowrap lg:table-cell">
-											{e.user}:{e.group}
-										</Table.Cell>
-										<Table.Cell class="hidden font-mono text-xs whitespace-nowrap lg:table-cell">
-											{formatMode(e.mode)}
-										</Table.Cell>
-										<Table.Cell class="text-right whitespace-nowrap">
-											{#if e.type === 'file'}
-												<Button
-													href={downloadHref(e.path)}
-													variant="ghost"
-													size="icon"
-													class="tap"
-													aria-label={m.files_download_named({ name: e.name })}
-												>
-													<DownloadIcon />
-												</Button>
-											{/if}
-											<DropdownMenu.Root>
-												<DropdownMenu.Trigger>
-													{#snippet child({ props })}
-														<Button
-															{...props}
-															variant="outline"
-															size="icon"
-															class="tap"
-															aria-label={m.files_row_menu({ name: e.name })}
-														>
-															<EllipsisIcon />
-														</Button>
-													{/snippet}
-												</DropdownMenu.Trigger>
-												<DropdownMenu.Content align="end">
-													<DropdownMenu.Item
-														class="tap"
-														onSelect={() => (active = { kind: 'rename', entry: e })}
-													>
-														<PencilIcon />{m.files_rename()}
-													</DropdownMenu.Item>
-													<DropdownMenu.Item
-														class="tap"
-														onSelect={() => (active = { kind: 'copy', entry: e })}
-													>
-														<CopyIcon />{m.files_copy()}
-													</DropdownMenu.Item>
-													<DropdownMenu.Item
-														class="tap"
-														onSelect={() => (active = { kind: 'move', entry: e })}
-													>
-														<FolderInputIcon />{m.files_move()}
-													</DropdownMenu.Item>
-													<DropdownMenu.Item
-														class="tap"
-														onSelect={() => (active = { kind: 'perms', entry: e })}
-													>
-														<ShieldIcon />{m.files_perms()}
-													</DropdownMenu.Item>
-													{#if e.type === 'file' && kind}
-														<DropdownMenu.Item
-															class="tap"
-															onSelect={() => (active = { kind: 'extract', entry: e })}
-														>
-															<ArchiveRestoreIcon />{m.files_extract()}
-														</DropdownMenu.Item>
-													{/if}
-													<DropdownMenu.Separator />
-													<DropdownMenu.Item
-														class="tap"
-														variant="destructive"
-														onSelect={() => (active = { kind: 'delete', entry: e })}
-													>
-														<Trash2Icon />{m.files_delete()}
-													</DropdownMenu.Item>
-												</DropdownMenu.Content>
-											</DropdownMenu.Root>
-										</Table.Cell>
-									</Table.Row>
-								{/each}
-							</Table.Body>
-						</Table.Root>
+									{/if}
+
+									<RowMenuItem
+										icon={Trash2Icon}
+										label={m.files_delete()}
+										danger
+										onselect={() => (active = { kind: 'delete', entry: e })}
+									/>
+								</RowMenu>
+							{/snippet}
+						</RecordTable>
 						{#if pages > 1}
 							<nav
 								class="flex flex-wrap items-center justify-between gap-2"

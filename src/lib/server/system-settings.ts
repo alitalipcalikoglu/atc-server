@@ -29,7 +29,14 @@ const fakeState = {
 		usedBytes: 120 * 1024 ** 2,
 		file: '/swap.img'
 	} as SystemSettings['swap'],
-	autoUpdates: { installed: true, enabled: true }
+	autoUpdates: {
+		installed: true,
+		enabled: true,
+		lastRunAt: '2026-12-16T03:35:02.000Z',
+		nextRunAt: '2026-12-17T03:53:52.000Z',
+		autoReboot: false,
+		rebootRequired: true
+	}
 };
 const FAKE_ZONES = [
 	'Etc/UTC',

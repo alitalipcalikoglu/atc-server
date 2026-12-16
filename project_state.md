@@ -109,4 +109,8 @@
 - 2026-12-16 — Kullanıcının sekiz gerçek deposu geliştirme VM'ine panelden, depolara dokunmadan kuruldu ve tarayıcıda doğrulandı.
 - 2026-12-16 — Kapatılan sorular: Firefox giriş sorunu ve "yedeklerdeki plan tabinde" cümlesi takip edilmeyecek (kullanıcı). Ana sayfadaki yük kartının başlığı Ayarlar › Genel'deki uygulama adından gelir.
 - 2026-12-16 — Kullanıcı isteğiyle UX paketi: Docker imaj seçici (Hub arama + sürüm listesi, `docker.image.tags` ajan işlemi) ve birim seçici diyalogları, tüm textarea'lar 2 satır, yedek tetikleyici rozetleri ikonsuz, uygulama genel bakışta siteler düğmesi kart başlığında; uygulama ortam sekmesinde NODE_ENV çalışma modu (production/development/özel, `node_env` sütunu, göç 0010); dosya yöneticisinde “Bu dizinde terminal aç” (`/terminal?cwd=`); uygulama Dağıt sekmesinde package.json betikleri kartı (`npm run <betik>` işi, `apps.script` denetimi).
-
+- 2026-12-16 — Kullanıcı kararı: hiçbir etiket tire ya da eksi simgesiyle başlamaz (lint `label-dash`).
+- 2026-12-16 — Caddy yapılandırmasının sahibi panel: kurulum barındırılan siteleri içeren `/etc/caddy/atc.json` dosyasını ezmez, panel her açılışta siteleri yeniden uygular (`applyCaddyOnBoot`).
+- 2026-12-16 — Kullanıcı kararı: tekrar eden kod komponent olur. Bütün tablolar `RecordTable`, bütün satır menüleri `RowMenu`; elle yazılanı lint reddeder. Diğer tekrarların planı faz 20.
+- 2026-12-16 — Kullanıcı kararı: Görünüm ve Oturumlar sekmeleri yok (kartları Genel ve Güvenlik sekmelerinde); panel uyarısı ana sayfanın en üstünde; Bağımlılıklar `install.sh` paketlerinin hepsini gösterir (test iki listeyi karşılaştırır).
+- 2026-12-16 — Kullanıcı kararı: uzak disk protokolleri SMB, NFS, SSHFS, S3 ve WebDAV; iSCSI yok (faz 19). Sıradaki fazlar 17 → 18 → 19 → 20 → 21.

@@ -5,7 +5,6 @@
 	import { toast } from 'svelte-sonner';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
@@ -29,6 +28,7 @@
 	import EraserIcon from '@lucide/svelte/icons/eraser';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import ListHeader from '#lib/components/app/ListHeader.svelte';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
 	type Values = Record<string, number>;
 	let {
@@ -106,6 +106,26 @@
 			: kind === 'docker'
 				? m.maintenance_log_limit_docker({ mb: values.dockerLogsMaxMb })
 				: m.maintenance_log_limit_journal({ days: values.journalDays, mb: values.journalMaxMb });
+	type LogEntry = { kind: LogKind | 'restores'; label: string; bytes: number; limit: string };
+	/** The log files, and the finished restores that take disk space beside them. */
+	const logEntries = $derived<LogEntry[]>([
+		...LOG_KINDS.map((kind) => ({
+			kind,
+			label: logLabels[kind](),
+			bytes: logBytes(kind),
+			limit: logLimitText(kind)
+		})),
+		...(restores
+			? [
+					{
+						kind: 'restores' as const,
+						label: m.maintenance_restores(),
+						bytes: restores.bytes,
+						limit: m.maintenance_restores_limit({ count: restores.count })
+					}
+				]
+			: [])
+	]);
 	const fieldValue = (field: string) => form?.values?.[field] ?? String(values[field]);
 	const unit = (kind: RecordKind) =>
 		RECORD_LIMITS[kind].unit === 'days' ? m.maintenance_unit_days() : m.maintenance_unit_count();
@@ -123,6 +143,16 @@
 		else if (r.type === 'success' && typeof r.data?.error === 'string') toast.error(r.data.error);
 	}
 </script>
+
+{#snippet recordKind(s: RecordStatus)}
+	{labels[s.kind]()}
+	<div class="text-xs text-muted-foreground">{limitText(s)}</div>
+{/snippet}
+
+{#snippet logKind(l: LogEntry)}
+	{l.label}
+	<div class="text-xs text-muted-foreground md:hidden">{l.limit}</div>
+{/snippet}
 
 <Card.Root>
 	<Card.Header>
@@ -218,53 +248,47 @@
 		{/if}
 	</ListHeader>
 	<Card.Content>
-		<Table.Root aria-label={m.maintenance_records_title()}>
-			<Table.Header>
-				<Table.Row>
-					<Table.Head>{m.maintenance_col_kind()}</Table.Head>
-					<Table.Head class="hidden text-right sm:table-cell">
-						{m.maintenance_col_count()}
-					</Table.Head>
-					<Table.Head class="hidden md:table-cell">{m.maintenance_col_oldest()}</Table.Head>
-					<Table.Head class="text-right">{m.maintenance_col_stale()}</Table.Head>
-					<Table.Head class="text-right">
-						<span class="sr-only">{m.sites_col_actions()}</span>
-					</Table.Head>
-				</Table.Row>
-			</Table.Header>
-			<Table.Body>
-				{#each status as s (s.kind)}
-					<Table.Row data-testid="record-row" data-kind={s.kind} data-stale={s.stale}>
-						<Table.Cell class="max-sm:max-w-40 max-sm:whitespace-normal">
-							{labels[s.kind]()}
-							<div class="text-xs text-muted-foreground">{limitText(s)}</div>
-						</Table.Cell>
-						<Table.Cell class="hidden text-right whitespace-nowrap sm:table-cell">
-							{s.count}
-						</Table.Cell>
-						<Table.Cell class="hidden whitespace-nowrap md:table-cell">
-							{s.oldest ? formatDateTime(s.oldest) : '—'}
-						</Table.Cell>
-						<Table.Cell class="text-right whitespace-nowrap">{s.stale}</Table.Cell>
-						<Table.Cell class="text-right whitespace-nowrap">
-							{#if s.stale > 0}
-								<ConfirmForm
-									action="?tab=maintenance&/pruneRecords"
-									fields={{ kind: s.kind }}
-									label={m.maintenance_prune()}
-									title={m.maintenance_prune_title({ kind: labels[s.kind]() })}
-									description={m.maintenance_prune_desc({ count: s.stale, limit: limitText(s) })}
-									confirmLabel={m.maintenance_prune_confirm()}
-									onresult={report}
-								/>
-							{:else}
-								<span class="text-sm text-muted-foreground">{m.maintenance_clean()}</span>
-							{/if}
-						</Table.Cell>
-					</Table.Row>
-				{/each}
-			</Table.Body>
-		</Table.Root>
+		<RecordTable
+			label={m.maintenance_records_title()}
+			items={status}
+			rowKey={(s: RecordStatus) => s.kind}
+			row={(s: RecordStatus) => ({
+				'data-testid': 'record-row',
+				'data-kind': s.kind,
+				'data-stale': s.stale
+			})}
+			columns={[
+				{ label: m.maintenance_col_kind(), main: true, wrap: true, cell: recordKind },
+				{
+					label: m.maintenance_col_count(),
+					hideBelow: 'sm',
+					right: true,
+					text: (s: RecordStatus) => s.count
+				},
+				{
+					label: m.maintenance_col_oldest(),
+					hideBelow: 'md',
+					text: (s: RecordStatus) => (s.oldest ? formatDateTime(s.oldest) : '—')
+				},
+				{ label: m.maintenance_col_stale(), right: true, text: (s: RecordStatus) => s.stale }
+			]}
+		>
+			{#snippet actions(s: RecordStatus)}
+				{#if s.stale > 0}
+					<ConfirmForm
+						action="?tab=maintenance&/pruneRecords"
+						fields={{ kind: s.kind }}
+						label={m.maintenance_prune()}
+						title={m.maintenance_prune_title({ kind: labels[s.kind]() })}
+						description={m.maintenance_prune_desc({ count: s.stale, limit: limitText(s) })}
+						confirmLabel={m.maintenance_prune_confirm()}
+						onresult={report}
+					/>
+				{:else}
+					<span class="text-sm text-muted-foreground">{m.maintenance_clean()}</span>
+				{/if}
+			{/snippet}
+		</RecordTable>
 	</Card.Content>
 </Card.Root>
 
@@ -276,82 +300,58 @@
 		{#if logs === null}
 			<FormError message={m.maintenance_logs_unavailable()} />
 		{:else}
-			<Table.Root aria-label={m.maintenance_logs_title()}>
-				<Table.Header>
-					<Table.Row>
-						<Table.Head>{m.maintenance_col_kind()}</Table.Head>
-						<Table.Head class="text-right">{m.maintenance_col_size()}</Table.Head>
-						<Table.Head class="hidden md:table-cell">{m.maintenance_col_limit()}</Table.Head>
-						<Table.Head class="text-right">
-							<span class="sr-only">{m.sites_col_actions()}</span>
-						</Table.Head>
-					</Table.Row>
-				</Table.Header>
-				<Table.Body>
-					{#each LOG_KINDS as kind (kind)}
-						<Table.Row data-testid="log-row" data-kind={kind}>
-							<Table.Cell class="max-sm:max-w-40 max-sm:whitespace-normal">
-								{logLabels[kind]()}
-								<div class="text-xs text-muted-foreground md:hidden">{logLimitText(kind)}</div>
-							</Table.Cell>
-							<Table.Cell class="text-right whitespace-nowrap">
-								{formatBytes(logBytes(kind))}
-							</Table.Cell>
-							<Table.Cell class="hidden md:table-cell">{logLimitText(kind)}</Table.Cell>
-							<Table.Cell class="text-right whitespace-nowrap">
-								<ConfirmForm
-									action="?tab=maintenance&/clearLogs"
-									fields={{ target: kind }}
-									label={m.maintenance_log_clear()}
-									title={m.maintenance_log_clear_title({ kind: logLabels[kind]() })}
-									description={m.maintenance_log_clear_desc({ size: formatBytes(logBytes(kind)) })}
-									confirmLabel={m.maintenance_log_clear_confirm()}
-									onresult={reportLogClear}
-								/>
-							</Table.Cell>
-						</Table.Row>
-					{/each}
-					{#if restores}
-						<Table.Row data-testid="restores-row" data-count={restores.count}>
-							<Table.Cell class="max-sm:max-w-40 max-sm:whitespace-normal">
-								{m.maintenance_restores()}
-								<div class="text-xs text-muted-foreground md:hidden">
-									{m.maintenance_restores_limit({ count: restores.count })}
-								</div>
-							</Table.Cell>
-							<Table.Cell class="text-right whitespace-nowrap">
-								{formatBytes(restores.bytes)}
-							</Table.Cell>
-							<Table.Cell class="hidden md:table-cell">
-								{m.maintenance_restores_limit({ count: restores.count })}
-							</Table.Cell>
-							<Table.Cell class="text-right whitespace-nowrap">
-								{#if restores.count > 0}
-									<ConfirmForm
-										action="?tab=maintenance&/clearLogs"
-										fields={{ target: 'restores' }}
-										label={m.maintenance_log_clear()}
-										title={m.maintenance_restores_clear_title()}
-										description={m.maintenance_restores_clear_desc({
-											count: restores.count,
-											size: formatBytes(restores.bytes)
-										})}
-										confirmLabel={m.maintenance_log_clear_confirm()}
-										onresult={(r: ActionOutcome) => {
-											if (r.type === 'success' && r.data?.ok)
-												toast.success(
-													m.maintenance_restores_cleared({ count: Number(r.data.deleted ?? 0) })
-												);
-											else if (r.type === 'success' && typeof r.data?.error === 'string')
-												toast.error(r.data.error);
-										}}
-									/>
-								{/if}
-							</Table.Cell>
-						</Table.Row>
+			<RecordTable
+				label={m.maintenance_logs_title()}
+				items={logEntries}
+				rowKey={(l: LogEntry) => l.kind}
+				row={(l: LogEntry) =>
+					l.kind === 'restores'
+						? { 'data-testid': 'restores-row', 'data-count': restores?.count }
+						: { 'data-testid': 'log-row', 'data-kind': l.kind }}
+				columns={[
+					{ label: m.maintenance_col_kind(), main: true, wrap: true, cell: logKind },
+					{
+						label: m.maintenance_col_size(),
+						right: true,
+						text: (l: LogEntry) => formatBytes(l.bytes)
+					},
+					{ label: m.maintenance_col_limit(), hideBelow: 'md', text: (l: LogEntry) => l.limit }
+				]}
+			>
+				{#snippet actions(l: LogEntry)}
+					{#if l.kind !== 'restores'}
+						<ConfirmForm
+							action="?tab=maintenance&/clearLogs"
+							fields={{ target: l.kind }}
+							label={m.maintenance_log_clear()}
+							title={m.maintenance_log_clear_title({ kind: l.label })}
+							description={m.maintenance_log_clear_desc({ size: formatBytes(l.bytes) })}
+							confirmLabel={m.maintenance_log_clear_confirm()}
+							onresult={reportLogClear}
+						/>
+					{:else if restores && restores.count > 0}
+						<ConfirmForm
+							action="?tab=maintenance&/clearLogs"
+							fields={{ target: 'restores' }}
+							label={m.maintenance_log_clear()}
+							title={m.maintenance_restores_clear_title()}
+							description={m.maintenance_restores_clear_desc({
+								count: restores.count,
+								size: formatBytes(restores.bytes)
+							})}
+							confirmLabel={m.maintenance_log_clear_confirm()}
+							onresult={(r: ActionOutcome) => {
+								if (r.type === 'success' && r.data?.ok)
+									toast.success(
+										m.maintenance_restores_cleared({ count: Number(r.data.deleted ?? 0) })
+									);
+								else if (r.type === 'success' && typeof r.data?.error === 'string')
+									toast.error(r.data.error);
+							}}
+						/>
 					{/if}
-				</Table.Body>
-			</Table.Root>
+				{/snippet}
+			</RecordTable>
 		{/if}
 	</Card.Content>
 </Card.Root>

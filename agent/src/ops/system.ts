@@ -1,5 +1,5 @@
 import os from 'node:os';
-import { access, readFile, statfs, writeFile } from 'node:fs/promises';
+import { access, readFile, stat, statfs, writeFile } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -240,17 +240,61 @@ export function parseAutoUpgrades(text: string): boolean {
 	return /APT::Periodic::Unattended-Upgrade\s+"1"/.test(text);
 }
 
+/** `Unattended-Upgrade::Automatic-Reboot` in `apt-config dump`; absent means off. */
+export function parseAutoReboot(text: string): boolean {
+	return /^Unattended-Upgrade::Automatic-Reboot\s+"(true|1|yes)";/im.test(text);
+}
+/** `busctl -j` prints `{"type":"t","data":<microseconds>}`; a stopped timer answers 0. */
+export function parseTimerNext(text: string): string | null {
+	const us = Number(/"data"\s*:\s*(\d+)/.exec(text)?.[1] ?? 0);
+	// "never" is the largest 64-bit value, far outside what a date can hold
+	return us > 0 && us < 8.64e18 ? new Date(us / 1000).toISOString() : null;
+}
+const DAILY_TIMER = '/org/freedesktop/systemd1/unit/apt_2ddaily_2dupgrade_2etimer';
+const exists = (path: string): Promise<boolean> =>
+	access(path).then(
+		() => true,
+		() => false
+	);
+
+async function autoUpdates(): Promise<OpResult<'system.settings'>['autoUpdates']> {
+	const [auto, installed, conf, next, last, rebootRequired] = await Promise.all([
+		readFile(AUTO_UPGRADES, 'utf8').catch(() => ''),
+		exists('/usr/bin/unattended-upgrade'),
+		exec('apt-config', ['dump'], { timeoutMs: 10_000 }).catch(() => ({ stdout: '' })),
+		exec(
+			'busctl',
+			[
+				'-j',
+				'get-property',
+				'org.freedesktop.systemd1',
+				DAILY_TIMER,
+				'org.freedesktop.systemd1.Timer',
+				'NextElapseUSecRealtime'
+			],
+			{ timeoutMs: 10_000 }
+		).catch(() => ({ stdout: '' })),
+		stat('/var/lib/apt/periodic/unattended-upgrades-stamp').catch(() => null),
+		exists('/var/run/reboot-required')
+	]);
+	const enabled = parseAutoUpgrades(auto);
+	return {
+		installed,
+		enabled,
+		lastRunAt: last?.mtime.toISOString() ?? null,
+		nextRunAt: installed && enabled ? parseTimerNext(next.stdout) : null,
+		autoReboot: parseAutoReboot(conf.stdout),
+		rebootRequired
+	};
+}
+
 defineOp('system.settings', async () => {
-	const [td, zones, ip, swaps, auto, installed] = await Promise.all([
+	const [td, zones, ip, swaps, auto] = await Promise.all([
 		exec('timedatectl', ['show'], { timeoutMs: 10_000 }),
 		listTimezones().catch(() => [] as string[]),
 		exec('ip', ['-j', 'addr'], { timeoutMs: 10_000 }).catch(() => ({ stdout: '[]' })),
 		readFile('/proc/swaps', 'utf8').catch(() => ''),
-		readFile(AUTO_UPGRADES, 'utf8').catch(() => ''),
-		access('/usr/bin/unattended-upgrade').then(
-			() => true,
-			() => false
-		)
+		autoUpdates()
 	]);
 	const kv = parseTimedatectl(td.stdout);
 	return {
@@ -262,7 +306,7 @@ defineOp('system.settings', async () => {
 		timezones: zones,
 		network: parseIpAddr(ip.stdout),
 		swap: parseProcSwaps(swaps),
-		autoUpdates: { installed, enabled: parseAutoUpgrades(auto) }
+		autoUpdates: auto
 	};
 });
 

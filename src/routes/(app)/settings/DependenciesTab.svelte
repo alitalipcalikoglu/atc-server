@@ -5,20 +5,20 @@
 	import { toast } from 'svelte-sonner';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import {
-		dependencyLabels,
+		dependencyLabel,
 		dependencyRoles,
 		dependencySourceLabels,
 		dependencyStateLabels,
 		dependencyStateTones
 	} from '#lib/deps-labels.js';
 	import type { DependencyView } from '#lib/deps.js';
+	import { isSystemPackage } from '#lib/deps.js';
 	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localizeHref } from '#lib/paraglide/runtime.js';
@@ -27,6 +27,7 @@
 	import type { ActionOutcome } from '#lib/services.js';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import PackageSearchIcon from '@lucide/svelte/icons/package-search';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
 	let { data }: { data: DependenciesData } = $props();
 
@@ -49,11 +50,92 @@
 				? (r.data as { ok?: boolean; error?: string; jobId?: string } | undefined)
 				: undefined;
 		if (out?.ok && out.jobId) {
-			jobTitle = m.deps_job_title_for({ name: dependencyLabels[d.id]() });
+			jobTitle = m.deps_job_title_for({ name: dependencyLabel(d.id) });
 			jobId = out.jobId;
 		} else if (out?.error) toast.error(out.error);
 	}
+
+	type Dependency = DependenciesData['items'][number];
 </script>
+
+{#snippet dependencyCell(d: Dependency)}
+	{@const newer = d.installed && d.candidate !== null && d.candidate !== d.version}
+	<RowTitle name={dependencyLabel(d.id)} href={d.unit ? unitHref(d.unit) : undefined}>
+		<span data-testid="dependency-state">
+			<StatusBadge tone={dependencyStateTones[d.state]} text={dependencyStateLabels[d.state]()} />
+		</span>
+		{#if newer}
+			<StatusBadge tone="warn" text={m.deps_update_available()} />
+		{/if}
+	</RowTitle>
+	<span class="text-sm text-muted-foreground">{dependencyRoles[d.id]()}</span>
+	<span class="font-mono text-sm break-all sm:hidden">
+		{d.version ?? none()}
+		{#if newer}<span class="font-sans text-muted-foreground">
+				→ {d.candidate}
+			</span>{/if}
+	</span>
+{/snippet}
+
+{#snippet sourceCell(d: Dependency)}
+	{dependencySourceLabels[d.source]()}
+	{#if d.package}<code class="text-muted-foreground">{d.package}</code>{/if}
+{/snippet}
+
+{#snippet list(label: string, items: DependenciesData['items'])}
+	<RecordTable
+		{label}
+		testid="dependencies"
+		{items}
+		rowKey={(d: Dependency) => d.id}
+		row={(d: Dependency) => ({
+			'data-testid': 'dependency-row',
+			'data-id': d.id,
+			'data-state': d.state
+		})}
+		columns={[
+			{ label: m.deps_col_dependency(), main: true, wrap: true, cell: dependencyCell },
+			{
+				label: m.deps_col_version(),
+				hideBelow: 'sm',
+				mono: true,
+				text: (d: Dependency) => d.version ?? none()
+			},
+			{
+				label: m.deps_col_latest(),
+				hideBelow: 'sm',
+				mono: true,
+				text: (d: Dependency) => d.candidate ?? none()
+			},
+			{ label: m.deps_col_source(), hideBelow: 'md', cell: sourceCell }
+		]}
+	>
+		{#snippet actions(d: Dependency)}
+			{@const newer = d.installed && d.candidate !== null && d.candidate !== d.version}
+			{#if d.updatable && jobId === null}
+				<ConfirmForm
+					action="?tab=dependencies&/depsUpgrade"
+					fields={{ id: d.id }}
+					label={m.deps_upgrade()}
+					title={m.deps_upgrade_title({ name: dependencyLabel(d.id) })}
+					description={d.source === 'apt'
+						? m.deps_upgrade_desc_apt({
+								pkg: d.package ?? d.id,
+								from: d.version ?? '',
+								to: d.candidate ?? ''
+							})
+						: m.deps_upgrade_desc_release({ to: d.candidate ?? '' })}
+					confirmLabel={m.deps_upgrade_submit()}
+					onresult={(r: ActionOutcome) => onUpgrade(d, r)}
+				/>
+			{:else if d.source === 'panel' && newer}
+				<Button href="?tab=updates" variant="secondary" class="tap">
+					{m.deps_open_updates()}
+				</Button>
+			{/if}
+		{/snippet}
+	</RecordTable>
+{/snippet}
 
 <Card.Root>
 	<ListHeader title={m.deps_title()} description={m.deps_desc()}>
@@ -83,89 +165,25 @@
 		</form>
 	</ListHeader>
 	<Card.Content class="flex flex-col gap-4">
-		<Table.Root aria-label={m.deps_title()} data-testid="dependencies">
-			<Table.Header>
-				<Table.Row>
-					<Table.Head>{m.deps_col_dependency()}</Table.Head>
-					<Table.Head class="max-sm:hidden">{m.deps_col_version()}</Table.Head>
-					<Table.Head class="max-sm:hidden">{m.deps_col_latest()}</Table.Head>
-					<Table.Head class="max-md:hidden">{m.deps_col_source()}</Table.Head>
-					<Table.Head class="text-right">
-						<span class="sr-only">{m.apps_col_actions()}</span>
-					</Table.Head>
-				</Table.Row>
-			</Table.Header>
-			<Table.Body>
-				{#each data.items as d (d.id)}
-					{@const newer = d.installed && d.candidate !== null && d.candidate !== d.version}
-					<Table.Row data-testid="dependency-row" data-id={d.id} data-state={d.state}>
-						<Table.Cell class="w-full max-w-0 min-w-0 pr-4 whitespace-normal">
-							<div class="flex min-w-0 flex-col gap-1.5">
-								<RowTitle
-									name={dependencyLabels[d.id]()}
-									href={d.unit ? unitHref(d.unit) : undefined}
-								>
-									<span data-testid="dependency-state">
-										<StatusBadge
-											tone={dependencyStateTones[d.state]}
-											text={dependencyStateLabels[d.state]()}
-										/>
-									</span>
-									{#if newer}
-										<StatusBadge tone="warn" text={m.deps_update_available()} />
-									{/if}
-								</RowTitle>
-								<span class="text-sm text-muted-foreground">{dependencyRoles[d.id]()}</span>
-								<span class="font-mono text-sm break-all sm:hidden">
-									{d.version ?? none()}
-									{#if newer}<span class="font-sans text-muted-foreground">
-											→ {d.candidate}
-										</span>{/if}
-								</span>
-							</div>
-						</Table.Cell>
-						<Table.Cell class="font-mono text-sm whitespace-nowrap max-sm:hidden">
-							{d.version ?? none()}
-						</Table.Cell>
-						<Table.Cell class="font-mono text-sm whitespace-nowrap max-sm:hidden">
-							{d.candidate ?? none()}
-						</Table.Cell>
-						<Table.Cell class="text-sm whitespace-nowrap max-md:hidden">
-							{dependencySourceLabels[d.source]()}
-							{#if d.package}<code class="text-muted-foreground">{d.package}</code>{/if}
-						</Table.Cell>
-						<Table.Cell class="text-right whitespace-nowrap">
-							{#if d.updatable && jobId === null}
-								<ConfirmForm
-									action="?tab=dependencies&/depsUpgrade"
-									fields={{ id: d.id }}
-									label={m.deps_upgrade()}
-									title={m.deps_upgrade_title({ name: dependencyLabels[d.id]() })}
-									description={d.source === 'apt'
-										? m.deps_upgrade_desc_apt({
-												pkg: d.package ?? d.id,
-												from: d.version ?? '',
-												to: d.candidate ?? ''
-											})
-										: m.deps_upgrade_desc_release({ to: d.candidate ?? '' })}
-									confirmLabel={m.deps_upgrade_submit()}
-									onresult={(r: ActionOutcome) => onUpgrade(d, r)}
-								/>
-							{:else if d.source === 'panel' && newer}
-								<Button href="?tab=updates" variant="secondary" class="tap">
-									{m.deps_open_updates()}
-								</Button>
-							{/if}
-						</Table.Cell>
-					</Table.Row>
-				{/each}
-			</Table.Body>
-		</Table.Root>
+		{@render list(
+			m.deps_title(),
+			data.items.filter((d) => !isSystemPackage(d.id))
+		)}
 		<p class="text-sm text-muted-foreground">
 			{updates > 0 ? m.deps_summary_updates({ count: updates }) : m.deps_summary_current()}
 			{m.deps_checked_at({ time: formatDateTime(data.checkedAt) })}
 		</p>
 		<p class="text-sm text-muted-foreground">{m.deps_panel_note()}</p>
+	</Card.Content>
+</Card.Root>
+
+<Card.Root data-testid="system-packages">
+	<ListHeader title={m.deps_system_title()} description={m.deps_system_desc()} />
+	<Card.Content>
+		{@render list(
+			m.deps_system_title(),
+			data.items.filter((d) => isSystemPackage(d.id))
+		)}
 	</Card.Content>
 </Card.Root>
 

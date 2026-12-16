@@ -7,6 +7,7 @@ import { AGENT_VERSION } from '../version.ts';
 import { defineOp } from './registry.ts';
 import { agentRequire, PM2_UNIT, unitActive as pm2UnitActive } from './pm2.ts';
 import { installedVersion as resticVersion, RESTIC_VERSION } from './restic.ts';
+import { SYSTEM_PACKAGE_IDS } from '../../../src/lib/deps.ts';
 import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
 
 type Item = OpResult<'deps.status'>['items'][number];
@@ -19,7 +20,8 @@ export const APT_DEPS: readonly { id: string; packages: readonly string[]; unit:
 		{ id: 'docker', packages: ['docker-ce', 'docker.io'], unit: 'docker' },
 		{ id: 'fail2ban', packages: ['fail2ban'], unit: 'fail2ban' },
 		{ id: 'ufw', packages: ['ufw'], unit: 'ufw' },
-		{ id: 'git', packages: ['git'], unit: null }
+		{ id: 'git', packages: ['git'], unit: null },
+		...SYSTEM_PACKAGE_IDS.map((id) => ({ id, packages: [id], unit: null }))
 	];
 
 /** `dpkg-query -W -f '${Package}\t${db:Status-Status}\t${Version}\n'` → installed package versions. */

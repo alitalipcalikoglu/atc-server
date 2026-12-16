@@ -5,12 +5,12 @@
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import { breadcrumbs } from '#lib/files.js';
 	import { track } from '#lib/loading.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
 	type Entry = { name: string; path: string; type: 'dir' | 'file' };
 	let {
@@ -67,6 +67,21 @@
 	}
 </script>
 
+{#snippet entry(e: Entry)}
+	<button
+		type="button"
+		class="tap flex w-full items-center gap-2 px-1 text-left font-mono text-sm break-all hover:bg-muted"
+		onclick={() => (e.type === 'dir' ? void load(e.path) : pick(e.path))}
+	>
+		{#if e.type === 'dir'}
+			<FolderIcon class="size-4 shrink-0 text-muted-foreground" />
+		{:else}
+			<FileIcon class="size-4 shrink-0 text-muted-foreground" />
+		{/if}
+		{e.name}
+	</button>
+{/snippet}
+
 <Dialog.Root bind:open>
 	<Dialog.Content class="sm:max-w-lg">
 		<Dialog.Header>
@@ -100,28 +115,15 @@
 			{#if entries.length === 0 && !loading}
 				<EmptyState title={m.path_picker_empty()} />
 			{:else}
-				<Table.Root aria-label={m.path_picker_list()} data-testid="path-picker-list">
-					<Table.Body>
-						{#each entries as e (e.path)}
-							<Table.Row data-testid="path-picker-entry" data-type={e.type}>
-								<Table.Cell class="p-0">
-									<button
-										type="button"
-										class="tap flex w-full items-center gap-2 px-3 py-2 text-left font-mono text-sm break-all hover:bg-muted"
-										onclick={() => (e.type === 'dir' ? void load(e.path) : pick(e.path))}
-									>
-										{#if e.type === 'dir'}
-											<FolderIcon class="size-4 shrink-0 text-muted-foreground" />
-										{:else}
-											<FileIcon class="size-4 shrink-0 text-muted-foreground" />
-										{/if}
-										{e.name}
-									</button>
-								</Table.Cell>
-							</Table.Row>
-						{/each}
-					</Table.Body>
-				</Table.Root>
+				<RecordTable
+					headless
+					label={m.path_picker_list()}
+					testid="path-picker-list"
+					items={entries}
+					rowKey={(e: Entry) => e.path}
+					row={(e: Entry) => ({ 'data-testid': 'path-picker-entry', 'data-type': e.type })}
+					columns={[{ label: m.files_col_name(), main: true, cell: entry }]}
+				/>
 			{/if}
 		</div>
 		<Dialog.Footer>

@@ -4,7 +4,6 @@
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FileManager from '#lib/components/files/FileManager.svelte';
 	import { editHref } from '#lib/files.js';
@@ -13,6 +12,7 @@
 	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import type { ResolvablePath } from '#lib/paths.js';
 	import type { ConfigFile, FileListData } from '#lib/server/files-view.js';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
 	let {
 		appId,
@@ -44,36 +44,31 @@
 				description={m.apps_config_files_empty_desc()}
 			/>
 		{:else}
-			<Table.Root aria-label={m.apps_config_files_title()}>
-				<Table.Header>
-					<Table.Row>
-						<Table.Head>{m.files_col_name()}</Table.Head>
-						<Table.Head class="hidden sm:table-cell">{m.files_col_size()}</Table.Head>
-						<Table.Head class="hidden md:table-cell">{m.files_col_modified()}</Table.Head>
-						<Table.Head class="text-right">
-							<span class="sr-only">{m.files_col_actions()}</span>
-						</Table.Head>
-					</Table.Row>
-				</Table.Header>
-				<Table.Body>
-					{#each configFiles as f (f.path)}
-						<Table.Row data-config-file={f.name}>
-							<Table.Cell class="font-mono text-sm">{f.name}</Table.Cell>
-							<Table.Cell class="hidden whitespace-nowrap sm:table-cell">
-								{formatBytes(f.size)}
-							</Table.Cell>
-							<Table.Cell class="hidden whitespace-nowrap md:table-cell">
-								{formatDateTime(f.mtime)}
-							</Table.Cell>
-							<Table.Cell class="text-right">
-								<Button href={edit(f.path)} variant="secondary" class="tap">
-									<PencilIcon />{m.apps_config_files_edit()}
-								</Button>
-							</Table.Cell>
-						</Table.Row>
-					{/each}
-				</Table.Body>
-			</Table.Root>
+			<RecordTable
+				label={m.apps_config_files_title()}
+				items={configFiles}
+				rowKey={(f: ConfigFile) => f.path}
+				row={(f: ConfigFile) => ({ 'data-config-file': f.name })}
+				columns={[
+					{ label: m.files_col_name(), main: true, mono: true, text: (f: ConfigFile) => f.name },
+					{
+						label: m.files_col_size(),
+						hideBelow: 'sm',
+						text: (f: ConfigFile) => formatBytes(f.size)
+					},
+					{
+						label: m.files_col_modified(),
+						hideBelow: 'md',
+						text: (f: ConfigFile) => formatDateTime(f.mtime)
+					}
+				]}
+			>
+				{#snippet actions(f: ConfigFile)}
+					<Button href={edit(f.path)} variant="secondary" class="tap">
+						<PencilIcon />{m.apps_config_files_edit()}
+					</Button>
+				{/snippet}
+			</RecordTable>
 		{/if}
 	</Card.Content>
 </Card.Root>

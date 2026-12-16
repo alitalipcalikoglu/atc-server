@@ -4,7 +4,6 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import NumberField from '#lib/components/app/NumberField.svelte';
@@ -15,6 +14,7 @@
 	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import AddButton from '#lib/components/app/AddButton.svelte';
 	import { syncForm } from '#lib/form-sync.svelte.js';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
 	let { fail2ban, active = $bindable(null) }: { fail2ban: Fail2banView; active: ActiveSecurity } =
 		$props();
@@ -43,7 +43,15 @@
 		event.preventDefault();
 		active = { kind: 'f2bConfig', fields: { maxretry, findtime, bantime } };
 	}
+
+	type Ban = (typeof bans)[number];
+	type Jail = Fail2banView['jails'][number];
 </script>
+
+{#snippet ipCell(b: Ban)}
+	<span class="font-mono text-sm break-all">{b.ip}</span>
+	<span class="text-sm text-muted-foreground md:hidden">{b.jail}</span>
+{/snippet}
 
 {#if !fail2ban.installed}
 	<Card.Root data-testid="fail2ban-install">
@@ -90,28 +98,26 @@
 						description={m.security_f2b_jails_empty_desc()}
 					/>
 				{:else}
-					<Table.Root aria-label={m.security_f2b_jails_table()} data-testid="jails-table">
-						<Table.Header>
-							<Table.Row>
-								<Table.Head>{m.security_col_jail()}</Table.Head>
-								<Table.Head>{m.security_col_failed()}</Table.Head>
-								<Table.Head>{m.security_col_banned()}</Table.Head>
-							</Table.Row>
-						</Table.Header>
-						<Table.Body>
-							{#each fail2ban.jails as j (j.name)}
-								<Table.Row data-testid="jail-row" data-name={j.name}>
-									<Table.Cell class="font-medium">{j.name}</Table.Cell>
-									<Table.Cell class="text-sm tabular-nums">
-										{m.security_f2b_pair({ current: j.currentlyFailed, total: j.totalFailed })}
-									</Table.Cell>
-									<Table.Cell class="text-sm tabular-nums">
-										{m.security_f2b_pair({ current: j.currentlyBanned, total: j.totalBanned })}
-									</Table.Cell>
-								</Table.Row>
-							{/each}
-						</Table.Body>
-					</Table.Root>
+					<RecordTable
+						label={m.security_f2b_jails_table()}
+						testid="jails-table"
+						items={fail2ban.jails}
+						rowKey={(j: Jail) => j.name}
+						row={(j: Jail) => ({ 'data-testid': 'jail-row', 'data-name': j.name })}
+						columns={[
+							{ label: m.security_col_jail(), text: (j: Jail) => j.name },
+							{
+								label: m.security_col_failed(),
+								text: (j: Jail) =>
+									m.security_f2b_pair({ current: j.currentlyFailed, total: j.totalFailed })
+							},
+							{
+								label: m.security_col_banned(),
+								text: (j: Jail) =>
+									m.security_f2b_pair({ current: j.currentlyBanned, total: j.totalBanned })
+							}
+						]}
+					/>
 				{/if}
 			</Card.Content>
 		</Card.Root>
@@ -171,43 +177,31 @@
 					description={m.security_f2b_banned_empty_desc()}
 				/>
 			{:else}
-				<Table.Root aria-label={m.security_f2b_banned_table()} data-testid="banned-table">
-					<Table.Header>
-						<Table.Row>
-							<Table.Head>{m.security_col_ip()}</Table.Head>
-							<Table.Head class="hidden md:table-cell">{m.security_col_jail()}</Table.Head>
-							<Table.Head class="text-right">
-								<span class="sr-only">{m.security_col_actions()}</span>
-							</Table.Head>
-						</Table.Row>
-					</Table.Header>
-					<Table.Body>
-						{#each bans as b (`${b.jail}/${b.ip}`)}
-							<Table.Row data-testid="banned-row" data-ip={b.ip}>
-								<Table.Cell class="w-full max-w-0 min-w-0 pr-4 whitespace-normal">
-									<div class="flex min-w-0 flex-col">
-										<span class="font-mono text-sm break-all">{b.ip}</span>
-										<span class="text-sm text-muted-foreground md:hidden">{b.jail}</span>
-									</div>
-								</Table.Cell>
-								<Table.Cell class="hidden md:table-cell">{b.jail}</Table.Cell>
-								<Table.Cell class="text-right whitespace-nowrap">
-									<Button
-										type="button"
-										variant="ghost"
-										size="icon"
-										class="tap"
-										aria-label={m.security_unban_label({ ip: b.ip })}
-										title={m.security_unban()}
-										onclick={() => (active = { kind: 'unban', jail: b.jail, ip: b.ip })}
-									>
-										<ShieldOffIcon />
-									</Button>
-								</Table.Cell>
-							</Table.Row>
-						{/each}
-					</Table.Body>
-				</Table.Root>
+				<RecordTable
+					label={m.security_f2b_banned_table()}
+					testid="banned-table"
+					items={bans}
+					rowKey={(b: Ban) => `${b.jail}/${b.ip}`}
+					row={(b: Ban) => ({ 'data-testid': 'banned-row', 'data-ip': b.ip })}
+					columns={[
+						{ label: m.security_col_ip(), main: true, wrap: true, cell: ipCell },
+						{ label: m.security_col_jail(), hideBelow: 'md', text: (b: Ban) => b.jail }
+					]}
+				>
+					{#snippet actions(b: Ban)}
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon"
+							class="tap"
+							aria-label={m.security_unban_label({ ip: b.ip })}
+							title={m.security_unban()}
+							onclick={() => (active = { kind: 'unban', jail: b.jail, ip: b.ip })}
+						>
+							<ShieldOffIcon />
+						</Button>
+					{/snippet}
+				</RecordTable>
 			{/if}
 		</Card.Content>
 	</Card.Root>

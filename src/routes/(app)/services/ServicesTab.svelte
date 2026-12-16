@@ -2,7 +2,6 @@
 	import { resolve } from '$app/paths';
 	import type { ResolvablePath } from '#lib/paths.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
@@ -17,6 +16,7 @@
 	import { activeTone } from '#lib/services.js';
 	import { enabledLabel, stateLabel } from '#lib/service-labels.js';
 	import type { ServiceRow } from '#lib/server/system.js';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
 	let { services }: { services: readonly ServiceRow[] } = $props();
 
@@ -36,6 +36,19 @@
 		services.filter((s) => inScope(s) && matchesQuery(query, s.name, s.description))
 	);
 </script>
+
+{#snippet nameCell(svc: ServiceRow)}
+	<a
+		href={resolve(localizeHref(`/services/${encodeURIComponent(svc.name)}`) as ResolvablePath)}
+		class="font-mono break-all underline-offset-4 hover:underline"
+	>
+		{svc.name}
+	</a>
+{/snippet}
+
+{#snippet statusCell(svc: ServiceRow)}
+	<StatusBadge tone={activeTone(svc.active)} text={stateLabel(svc.active)} />
+{/snippet}
 
 <ServiceActionRunner>
 	{#snippet children(run, busy)}
@@ -59,53 +72,37 @@
 						description={m.services_empty_description()}
 					/>
 				{:else}
-					<Table.Root aria-label={m.services_title()}>
-						<Table.Header>
-							<Table.Row>
-								<Table.Head>{m.services_col_name()}</Table.Head>
-								<Table.Head class="hidden lg:table-cell">{m.services_col_description()}</Table.Head>
-								<Table.Head>{m.services_col_status()}</Table.Head>
-								<Table.Head class="hidden sm:table-cell">{m.services_col_enabled()}</Table.Head>
-								<Table.Head class="text-right">{m.services_col_actions()}</Table.Head>
-							</Table.Row>
-						</Table.Header>
-						<Table.Body>
-							{#each visible as svc (svc.name)}
-								<Table.Row data-testid="service-row" data-unit={svc.name}>
-									<Table.Cell class="align-middle">
-										<a
-											href={resolve(
-												localizeHref(`/services/${encodeURIComponent(svc.name)}`) as ResolvablePath
-											)}
-											class="font-mono break-all underline-offset-4 hover:underline"
-										>
-											{svc.name}
-										</a>
-									</Table.Cell>
-									<Table.Cell class="hidden align-middle text-muted-foreground lg:table-cell">
-										{svc.description}
-									</Table.Cell>
-									<Table.Cell class="align-middle">
-										<StatusBadge tone={activeTone(svc.active)} text={stateLabel(svc.active)} />
-									</Table.Cell>
-									<Table.Cell class="hidden align-middle sm:table-cell">
-										{enabledLabel(svc.enabled)}
-									</Table.Cell>
-									<Table.Cell class="align-middle">
-										<div class="flex items-center justify-end gap-1">
-											<ServiceActionMenu
-												name={svc.name}
-												active={svc.active}
-												enabled={svc.enabled}
-												{busy}
-												{run}
-											/>
-										</div>
-									</Table.Cell>
-								</Table.Row>
-							{/each}
-						</Table.Body>
-					</Table.Root>
+					<RecordTable
+						label={m.services_title()}
+						items={visible}
+						rowKey={(svc: ServiceRow) => svc.name}
+						row={(svc: ServiceRow) => ({ 'data-testid': 'service-row', 'data-unit': svc.name })}
+						columns={[
+							{ label: m.services_col_name(), main: true, cell: nameCell },
+							{
+								label: m.services_col_description(),
+								hideBelow: 'lg',
+								muted: true,
+								text: (svc: ServiceRow) => svc.description
+							},
+							{ label: m.services_col_status(), cell: statusCell },
+							{
+								label: m.services_col_enabled(),
+								hideBelow: 'sm',
+								text: (svc: ServiceRow) => enabledLabel(svc.enabled)
+							}
+						]}
+					>
+						{#snippet actions(svc: ServiceRow)}
+							<ServiceActionMenu
+								name={svc.name}
+								active={svc.active}
+								enabled={svc.enabled}
+								{busy}
+								{run}
+							/>
+						{/snippet}
+					</RecordTable>
 				{/if}
 			</Card.Content>
 		</Card.Root>

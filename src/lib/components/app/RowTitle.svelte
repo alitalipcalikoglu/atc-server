@@ -23,10 +23,11 @@
 
 <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
 	{#if href}
+		<!-- the pseudo element is the touch area: a taller link would make the row taller than one without -->
 		<!-- eslint-disable svelte/no-navigation-without-resolve -- callers pass a resolved href -->
 		<a
 			{href}
-			class="tap flex min-w-0 items-center gap-2 font-medium break-all hover:underline"
+			class="relative flex min-w-0 items-center gap-2 font-medium break-all before:absolute before:inset-x-0 before:-inset-y-2 hover:underline"
 			target={external ? '_blank' : undefined}
 			rel={external ? 'noopener' : undefined}
 			data-testid={testid}

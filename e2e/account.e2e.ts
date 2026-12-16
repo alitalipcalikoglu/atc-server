@@ -13,7 +13,7 @@ const NOTICE = 'Bu işlem için yeniden doğrulama gerekir';
 
 ownTest('settings never show a re-verification notice or prompt after sign-in', async ({ own }) => {
 	const { page } = own;
-	for (const tab of ['account', 'general', 'security', 'sessions']) {
+	for (const tab of ['account', 'general', 'security']) {
 		await page.goto(`/settings?tab=${tab}`);
 		await expect(page).toHaveURL(new RegExp(`/settings[?]tab=${tab}$`));
 		await expect(page.getByText(NOTICE)).toHaveCount(0);
@@ -139,7 +139,7 @@ ownTest(
 		const { page, session } = own;
 		const other = injectSession('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) Safari/605.1.15');
 		try {
-			await page.goto('/settings?tab=sessions');
+			await page.goto('/settings?tab=security');
 			await expect(page.getByRole('heading', { name: 'Açık oturumlar' })).toBeVisible();
 			await expect(page.getByText('Bu oturum')).toHaveCount(1);
 			const row = page.getByRole('row').filter({ hasText: other.ip });

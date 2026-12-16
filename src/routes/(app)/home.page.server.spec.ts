@@ -20,7 +20,9 @@ vi.mock('#lib/server/update-view.js', () => panel);
 vi.mock('#lib/server/backup-view.js', () => ({ backupAttention: () => ['failed'] }));
 vi.mock('#lib/server/self-usage.js', () => ({ selfUsage: () => Promise.resolve(null) }));
 vi.mock('#lib/server/config.js', () => ({ config: { AGENT_SOCKET: '/run/atc/agent.sock' } }));
-vi.mock('#lib/server/db/index.js', () => ({ isMigrated: () => true }));
+vi.mock('#lib/server/setup-status.js', () => ({
+	setupStatus: () => Promise.resolve({ checks: [] })
+}));
 
 const { load } = await import('./+page.server.js');
 type Data = {
@@ -34,7 +36,9 @@ type Data = {
 	install: { agentUp: boolean; agentSocketPath: string };
 };
 const run = async () =>
-	(await load({ depends: () => {} } as unknown as Parameters<typeof load>[0])) as unknown as Data;
+	(await load({ depends: () => {}, locals: { user: { id: 'u1' } } } as unknown as Parameters<
+		typeof load
+	>[0])) as unknown as Data;
 
 describe('home load', () => {
 	beforeEach(() => {

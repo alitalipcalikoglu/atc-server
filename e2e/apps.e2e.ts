@@ -211,7 +211,10 @@ ownTest('environment variables reject reserved keys and offer a restart', async 
 	const field = page.getByRole('textbox', { name: 'Değişkenler' });
 	await field.fill('PORT=80\nFOO=bar');
 	await page.getByRole('button', { name: 'Kaydet' }).click();
-	await expect(page.getByText('PORT panel tarafından ayarlanır')).toBeVisible();
+	// the help text says the same words, so look at the error itself
+	await expect(
+		page.getByRole('alert').filter({ hasText: 'PORT panel tarafından ayarlanır' })
+	).toBeVisible();
 	await expect(field).toHaveValue('PORT=80\nFOO=bar');
 
 	await field.fill('FOO=bar\nGREETING="hello world"');

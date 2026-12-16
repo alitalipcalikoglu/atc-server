@@ -63,14 +63,9 @@ export const load: PageServerLoad = async (event) => {
 	const tab = event.url.searchParams.get('tab');
 	const onUpdates = tab === 'updates';
 	// the first tab is also what a missing or unknown name shows
-	const onGeneral = ![
-		'account',
-		'security',
-		'sessions',
-		'maintenance',
-		'dependencies',
-		'updates'
-	].includes(tab ?? '');
+	const onGeneral = !['account', 'security', 'maintenance', 'dependencies', 'updates'].includes(
+		tab ?? ''
+	);
 	// the maintenance tab deletes records, so it sits behind the same guard
 	const onMaintenance = tab === 'maintenance';
 	// the dependencies tab reads the agent and starts upgrade jobs
@@ -91,7 +86,7 @@ export const load: PageServerLoad = async (event) => {
 		currentSessionId: locals.session!.id,
 		dateTime: loadDateTimePrefs(),
 		zones: onGeneral ? zoneOptions() : [],
-		sessions: (tab === 'sessions' ? listSessions(current.id) : []).map((s) => ({
+		sessions: (tab === 'security' ? listSessions(current.id) : []).map((s) => ({
 			id: s.id,
 			createdAt: s.createdAt,
 			lastSeenAt: s.lastSeenAt,

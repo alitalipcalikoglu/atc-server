@@ -30,6 +30,14 @@ test('home shows stat tiles and the setup status card', async ({ page }) => {
 	await expect(page.getByText('Veritabanı şeması')).toBeVisible();
 	await expect(page.getByText('Hazır')).toBeVisible();
 	// the panel's own footprint: units from their cgroups, disk of the installation
+	// the setup card names what is open and leads to the page that changes it
+	const check = (id: string) => page.locator(`[data-testid="setup-check"][data-id="${id}"]`);
+	await expect(page.getByTestId('setup-check')).toHaveCount(8);
+	await expect(check('database')).toHaveAttribute('data-state', 'ok');
+	await expect(check('domain')).toHaveAttribute('data-state', 'todo');
+	await expect(check('https')).toContainText('HTTPS kapalı');
+	await expect(check('domain').getByRole('link')).toHaveAttribute('href', '/sites?tab=panel');
+
 	const footprint = page.getByTestId('home-footprint');
 	await expect(footprint.getByRole('heading', { name: 'ATC Server yükü', level: 2 })).toBeVisible();
 	await expect(footprint).toContainText('62 MB bellek');

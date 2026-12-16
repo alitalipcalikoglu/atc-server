@@ -4,7 +4,6 @@
 	import { toast } from 'svelte-sonner';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
@@ -30,6 +29,7 @@
 	import { localizeHref } from '#lib/paraglide/runtime.js';
 	import type { ResolvablePath } from '#lib/paths.js';
 	import { releaseLabel } from '#lib/sites.js';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
 	type Site = { id: string; name: string; domains: string[]; enabled: boolean };
 
@@ -74,6 +74,18 @@
 	const act = (name: string): string => actionUrl(page.url.search, name);
 	const href = (path: string) => resolve(localizeHref(path) as ResolvablePath);
 </script>
+
+{#snippet siteCell(s: Site)}
+	{s.name}
+	{#if !s.enabled}
+		<StatusBadge tone="muted" text={m.sites_disabled()} />
+	{/if}
+{/snippet}
+
+{#snippet statusCell(proc: ProcessRow)}
+	{@const k = statusKey(proc)}
+	<StatusBadge tone={statusTone(k)} text={statusLabels[k]()} />
+{/snippet}
 
 <CardGrid>
 	<Card.Root>
@@ -145,27 +157,16 @@
 			{#if sites.length === 0}
 				<EmptyState title={m.apps_sites_empty_title()} description={m.apps_sites_empty_desc()} />
 			{:else}
-				<Table.Root aria-label={m.apps_sites_table()} data-testid="app-sites">
-					<Table.Header>
-						<Table.Row>
-							<Table.Head>{m.sites_col_site()}</Table.Head>
-							<Table.Head>{m.sites_field_domains()}</Table.Head>
-						</Table.Row>
-					</Table.Header>
-					<Table.Body>
-						{#each sites as s (s.id)}
-							<Table.Row>
-								<Table.Cell class="font-medium break-all">
-									{s.name}
-									{#if !s.enabled}
-										<StatusBadge tone="muted" text={m.sites_disabled()} />
-									{/if}
-								</Table.Cell>
-								<Table.Cell class="text-sm break-all">{s.domains.join(', ')}</Table.Cell>
-							</Table.Row>
-						{/each}
-					</Table.Body>
-				</Table.Root>
+				<RecordTable
+					label={m.apps_sites_table()}
+					testid="app-sites"
+					items={sites}
+					rowKey={(s: Site) => s.id}
+					columns={[
+						{ label: m.sites_col_site(), main: true, cell: siteCell },
+						{ label: m.sites_field_domains(), text: (s: Site) => s.domains.join(', ') }
+					]}
+				/>
 			{/if}
 		</Card.Content>
 	</Card.Root>
@@ -178,39 +179,44 @@
 			<Card.Description>{m.apps_processes_desc()}</Card.Description>
 		</Card.Header>
 		<Card.Content>
-			<Table.Root aria-label={m.apps_processes_title()} data-testid="app-processes">
-				<Table.Header>
-					<Table.Row>
-						<Table.Head>{m.apps_col_process()}</Table.Head>
-						<Table.Head>{m.apps_col_status()}</Table.Head>
-						<Table.Head class="max-sm:hidden">{m.apps_kv_pid()}</Table.Head>
-						<Table.Head class="text-right">{m.apps_kv_memory()}</Table.Head>
-						<Table.Head class="text-right max-sm:hidden">{m.apps_kv_cpu()}</Table.Head>
-						<Table.Head class="text-right max-sm:hidden">{m.apps_kv_restarts()}</Table.Head>
-					</Table.Row>
-				</Table.Header>
-				<Table.Body>
-					{#each processes as proc (proc.name)}
-						{@const k = statusKey(proc)}
-						<Table.Row data-process={proc.name}>
-							<Table.Cell class="font-mono text-sm break-all">{proc.name}</Table.Cell>
-							<Table.Cell><StatusBadge tone={statusTone(k)} text={statusLabels[k]()} /></Table.Cell>
-							<Table.Cell class="text-sm tabular-nums max-sm:hidden">
-								{proc.pid ?? none()}
-							</Table.Cell>
-							<Table.Cell class="text-right text-sm tabular-nums">
-								{formatBytes(proc.memoryBytes)}
-							</Table.Cell>
-							<Table.Cell class="text-right text-sm tabular-nums max-sm:hidden">
-								{formatPercent(proc.cpuPct)}
-							</Table.Cell>
-							<Table.Cell class="text-right text-sm tabular-nums max-sm:hidden">
-								{proc.restarts}
-							</Table.Cell>
-						</Table.Row>
-					{/each}
-				</Table.Body>
-			</Table.Root>
+			<RecordTable
+				label={m.apps_processes_title()}
+				testid="app-processes"
+				items={processes}
+				rowKey={(proc: ProcessRow) => proc.name}
+				row={(proc: ProcessRow) => ({ 'data-process': proc.name })}
+				columns={[
+					{
+						label: m.apps_col_process(),
+						main: true,
+						mono: true,
+						text: (proc: ProcessRow) => proc.name
+					},
+					{ label: m.apps_col_status(), cell: statusCell },
+					{
+						label: m.apps_kv_pid(),
+						hideBelow: 'sm',
+						text: (proc: ProcessRow) => proc.pid ?? none()
+					},
+					{
+						label: m.apps_kv_memory(),
+						right: true,
+						text: (proc: ProcessRow) => formatBytes(proc.memoryBytes)
+					},
+					{
+						label: m.apps_kv_cpu(),
+						hideBelow: 'sm',
+						right: true,
+						text: (proc: ProcessRow) => formatPercent(proc.cpuPct)
+					},
+					{
+						label: m.apps_kv_restarts(),
+						hideBelow: 'sm',
+						right: true,
+						text: (proc: ProcessRow) => proc.restarts
+					}
+				]}
+			/>
 		</Card.Content>
 	</Card.Root>
 {/if}

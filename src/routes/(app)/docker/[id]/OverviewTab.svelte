@@ -1,7 +1,6 @@
 <script lang="ts">
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
@@ -24,6 +23,7 @@
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
 	type Detail = {
 		created: string | null;
@@ -89,6 +89,8 @@
 		{ label: m.docker_kv_restart_policy(), value: detail.restartPolicy || none(), mono: true },
 		{ label: m.docker_kv_health(), value: healthLabel(detail.health) }
 	]);
+
+	type EnvVar = Detail['env'][number];
 </script>
 
 {#if container.state === 'restarting'}
@@ -158,24 +160,21 @@
 					description={m.docker_env_empty_desc()}
 				/>
 			{:else}
-				<Table.Root aria-label={m.docker_env_title()} data-testid="env-table">
-					<Table.Header>
-						<Table.Row>
-							<Table.Head>{m.docker_col_env_key()}</Table.Head>
-							<Table.Head>{m.docker_col_env_value()}</Table.Head>
-						</Table.Row>
-					</Table.Header>
-					<Table.Body>
-						{#each detail.env as e (e.key)}
-							<Table.Row data-env-key={e.key}>
-								<Table.Cell class="font-mono text-sm break-all">{e.key}</Table.Cell>
-								<Table.Cell class="font-mono text-sm break-all">
-									{e.secret && !reveal ? '••••••••' : e.value}
-								</Table.Cell>
-							</Table.Row>
-						{/each}
-					</Table.Body>
-				</Table.Root>
+				<RecordTable
+					label={m.docker_env_title()}
+					testid="env-table"
+					items={detail.env}
+					rowKey={(e: EnvVar) => e.key}
+					row={(e: EnvVar) => ({ 'data-env-key': e.key })}
+					columns={[
+						{ label: m.docker_col_env_key(), mono: true, text: (e: EnvVar) => e.key },
+						{
+							label: m.docker_col_env_value(),
+							mono: true,
+							text: (e: EnvVar) => (e.secret && !reveal ? '••••••••' : e.value)
+						}
+					]}
+				/>
 			{/if}
 		</Card.Content>
 	</Card.Root>

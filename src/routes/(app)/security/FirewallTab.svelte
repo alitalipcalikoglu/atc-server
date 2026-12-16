@@ -3,7 +3,6 @@
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -15,10 +14,24 @@
 	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import AddButton from '#lib/components/app/AddButton.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
 	let { firewall, active = $bindable(null) }: { firewall: FirewallView; active: ActiveSecurity } =
 		$props();
+
+	type Rule = FirewallView['rules'][number];
 </script>
+
+{#snippet toCell(r: Rule)}
+	<span class="font-mono text-sm break-all">{r.to}</span>
+	<span class="text-sm break-all text-muted-foreground md:hidden">
+		{r.from}{r.comment ? ` · ${r.comment}` : ''}
+	</span>
+{/snippet}
+
+{#snippet actionCell(r: Rule)}
+	<StatusBadge tone={actionTone(r.action)} text={actionLabel(r.action)} />
+{/snippet}
 
 {#if !firewall.installed}
 	<Card.Root data-testid="ufw-missing">
@@ -83,52 +96,40 @@
 							: m.security_rules_inactive_desc()}
 					/>
 				{:else}
-					<Table.Root aria-label={m.security_rules_table()} data-testid="rules-table">
-						<Table.Header>
-							<Table.Row>
-								<Table.Head>{m.security_col_num()}</Table.Head>
-								<Table.Head>{m.security_col_to()}</Table.Head>
-								<Table.Head>{m.security_col_action()}</Table.Head>
-								<Table.Head class="hidden md:table-cell">{m.security_col_from()}</Table.Head>
-								<Table.Head class="hidden md:table-cell">{m.security_col_comment()}</Table.Head>
-								<Table.Head class="hidden md:table-cell">{m.security_col_v6()}</Table.Head>
-								<Table.Head class="text-right">
-									<span class="sr-only">{m.security_col_actions()}</span>
-								</Table.Head>
-							</Table.Row>
-						</Table.Header>
-						<Table.Body>
-							{#each firewall.rules as r (r.num)}
-								<Table.Row data-testid="rule-row" data-num={r.num}>
-									<Table.Cell class="tabular-nums">{r.num}</Table.Cell>
-									<Table.Cell class="w-full max-w-0 min-w-0 pr-4 whitespace-normal">
-										<div class="flex min-w-0 flex-col">
-											<span class="font-mono text-sm break-all">{r.to}</span>
-											<span class="text-sm break-all text-muted-foreground md:hidden">
-												{r.from}{r.comment ? ` · ${r.comment}` : ''}
-											</span>
-										</div>
-									</Table.Cell>
-									<Table.Cell>
-										<StatusBadge tone={actionTone(r.action)} text={actionLabel(r.action)} />
-									</Table.Cell>
-									<Table.Cell class="hidden text-sm break-all md:table-cell">{r.from}</Table.Cell>
-									<Table.Cell class="hidden text-sm break-all md:table-cell">
-										{r.comment ?? ''}
-									</Table.Cell>
-									<Table.Cell class="hidden md:table-cell">
-										{r.v6 ? m.security_v6_yes() : ''}
-									</Table.Cell>
-									<Table.Cell class="text-right whitespace-nowrap">
-										<DangerIconButton
-											label={m.security_rule_delete_label({ to: r.to })}
-											onclick={() => (active = { kind: 'deleteRule', rule: r })}
-										/>
-									</Table.Cell>
-								</Table.Row>
-							{/each}
-						</Table.Body>
-					</Table.Root>
+					<RecordTable
+						label={m.security_rules_table()}
+						testid="rules-table"
+						items={firewall.rules}
+						rowKey={(r: Rule) => r.num}
+						row={(r: Rule) => ({ 'data-testid': 'rule-row', 'data-num': r.num })}
+						columns={[
+							{ label: m.security_col_num(), text: (r: Rule) => r.num },
+							{ label: m.security_col_to(), main: true, wrap: true, cell: toCell },
+							{ label: m.security_col_action(), cell: actionCell },
+							{
+								label: m.security_col_from(),
+								hideBelow: 'md',
+								text: (r: Rule) => r.from
+							},
+							{
+								label: m.security_col_comment(),
+								hideBelow: 'md',
+								text: (r: Rule) => r.comment ?? ''
+							},
+							{
+								label: m.security_col_v6(),
+								hideBelow: 'md',
+								text: (r: Rule) => (r.v6 ? m.security_v6_yes() : '')
+							}
+						]}
+					>
+						{#snippet actions(r: Rule)}
+							<DangerIconButton
+								label={m.security_rule_delete_label({ to: r.to })}
+								onclick={() => (active = { kind: 'deleteRule', rule: r })}
+							/>
+						{/snippet}
+					</RecordTable>
 				{/if}
 			</Card.Content>
 		</Card.Root>

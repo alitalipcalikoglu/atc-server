@@ -8,7 +8,6 @@
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
@@ -27,6 +26,7 @@
 		type TerminalStatus
 	} from '#lib/terminal-client.svelte.js';
 	import type { PageProps } from './$types';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
 	let { data }: PageProps = $props();
 
@@ -119,7 +119,14 @@
 		// a shell that exited (or was closed) leaves the list
 		if (client.status === 'exit' || client.status === 'closed') void invalidate(REFRESH.terminal);
 	});
+
+	type Session = PageProps['data']['sessions'][number];
 </script>
+
+{#snippet resumeStatusCell(s: Session)}
+	{@const state = sessionState(s)}
+	<StatusBadge tone={state.tone} text={state.text} />
+{/snippet}
 
 <PageTitle section={m.nav_terminal()} />
 
@@ -199,50 +206,55 @@
 			{/if}
 		</Card.Header>
 		<Card.Content>
-			<Table.Root aria-label={m.terminal_resume_title()}>
-				<Table.Header>
-					<Table.Row>
-						<Table.Head>{m.terminal_resume_started()}</Table.Head>
-						<Table.Head>{m.terminal_resume_status()}</Table.Head>
-						<Table.Head class="hidden sm:table-cell">{m.terminal_resume_user()}</Table.Head>
-						<Table.Head class="hidden sm:table-cell">{m.terminal_resume_id()}</Table.Head>
-						<Table.Head class="hidden sm:table-cell">{m.terminal_resume_cwd()}</Table.Head>
-						<Table.Head class="text-right">
-							<span class="sr-only">{m.terminal_resume_action()}</span>
-						</Table.Head>
-					</Table.Row>
-				</Table.Header>
-				<Table.Body>
-					{#each data.sessions as s (s.id)}
-						{@const state = sessionState(s)}
-						<Table.Row data-session-id={s.id} data-current={state.tone === 'ok'}>
-							<Table.Cell>{formatDateTime(s.startedAt)}</Table.Cell>
-							<Table.Cell><StatusBadge tone={state.tone} text={state.text} /></Table.Cell>
-							<Table.Cell class="hidden font-mono text-xs sm:table-cell">{s.user}</Table.Cell>
-							<Table.Cell class="hidden font-mono text-xs sm:table-cell">{s.id}</Table.Cell>
-							<Table.Cell class="hidden font-mono text-xs sm:table-cell">{s.cwd}</Table.Cell>
-							<Table.Cell>
-								<div class="flex flex-wrap items-center justify-end gap-2">
-									{#if state.tone !== 'ok'}
-										<Button variant="secondary" class="tap" onclick={() => start(s.id)}>
-											{m.terminal_resume_action()}
-										</Button>
-									{/if}
-									<ConfirmButton
-										label={m.terminal_resume_close()}
-										title={m.terminal_resume_close_title({ id: s.id })}
-										description={m.terminal_close_desc()}
-										confirmLabel={m.terminal_close_confirm()}
-										onconfirm={() => closeListed(s.id)}
-									>
-										{#snippet icon()}<XIcon />{/snippet}
-									</ConfirmButton>
-								</div>
-							</Table.Cell>
-						</Table.Row>
-					{/each}
-				</Table.Body>
-			</Table.Root>
+			<RecordTable
+				label={m.terminal_resume_title()}
+				items={data.sessions}
+				rowKey={(s: Session) => s.id}
+				row={(s: Session) => ({
+					'data-session-id': s.id,
+					'data-current': sessionState(s).tone === 'ok'
+				})}
+				columns={[
+					{ label: m.terminal_resume_started(), text: (s: Session) => formatDateTime(s.startedAt) },
+					{ label: m.terminal_resume_status(), cell: resumeStatusCell },
+					{
+						label: m.terminal_resume_user(),
+						hideBelow: 'sm',
+						mono: true,
+						text: (s: Session) => s.user
+					},
+					{
+						label: m.terminal_resume_id(),
+						hideBelow: 'sm',
+						mono: true,
+						text: (s: Session) => s.id
+					},
+					{
+						label: m.terminal_resume_cwd(),
+						hideBelow: 'sm',
+						mono: true,
+						text: (s: Session) => s.cwd
+					}
+				]}
+			>
+				{#snippet actions(s: Session)}
+					{@const state = sessionState(s)}
+					{#if state.tone !== 'ok'}
+						<Button variant="secondary" class="tap" onclick={() => start(s.id)}>
+							{m.terminal_resume_action()}
+						</Button>
+					{/if}
+					<ConfirmButton
+						label={m.terminal_resume_close()}
+						title={m.terminal_resume_close_title({ id: s.id })}
+						description={m.terminal_close_desc()}
+						confirmLabel={m.terminal_close_confirm()}
+						onconfirm={() => closeListed(s.id)}
+					>
+						{#snippet icon()}<XIcon />{/snippet}
+					</ConfirmButton>
+				{/snippet}
+			</RecordTable>
 		</Card.Content>
 	</Card.Root>
 {:else if client.status === 'idle'}

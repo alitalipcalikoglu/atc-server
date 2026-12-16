@@ -1,17 +1,12 @@
 <script lang="ts">
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import { toast } from 'svelte-sonner';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import ListHeader from '#lib/components/app/ListHeader.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
-	import SortHead from '#lib/components/app/SortHead.svelte';
 	import { formatBytes, formatPercent } from '#lib/format.js';
 	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -19,6 +14,9 @@
 	import type { ProcessRow } from '#lib/server/system.js';
 	import type { ActionOutcome } from '#lib/services.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import RowMenu from '#lib/components/app/RowMenu.svelte';
+	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
 
 	let {
 		processes,
@@ -42,20 +40,12 @@
 	let pending = $state<{ row: ProcessRow; signal: 'TERM' | 'KILL' } | null>(null);
 	let confirmOpen = $state(false);
 
-	const columns: { key: ProcessSort; label: () => string; class: string }[] = [
-		{ key: 'pid', label: m.processes_col_pid, class: '' },
-		{ key: 'user', label: m.processes_col_user, class: 'hidden md:table-cell' },
-		{ key: 'cpu', label: m.processes_col_cpu, class: 'text-right' },
-		{ key: 'mem', label: m.processes_col_mem, class: 'hidden text-right sm:table-cell' },
-		{ key: 'rss', label: m.processes_col_rss, class: 'hidden text-right md:table-cell' },
-		{ key: 'elapsed', label: m.processes_col_elapsed, class: 'hidden lg:table-cell' },
-		{ key: 'command', label: m.processes_col_command, class: '' }
-	];
 	// Clicking the active column flips the order; another column starts with its natural order.
 	const sortHref = (key: ProcessSort): string =>
 		`?tab=processes&sort=${key}&order=${
 			key === sort ? (order === 'asc' ? 'desc' : 'asc') : defaultOrder(key)
 		}`;
+	const sorting = (key: ProcessSort) => ({ active: sort === key, order, href: sortHref(key) });
 	const actionUrl = (verb: string): string => `?tab=processes&sort=${sort}&order=${order}&/${verb}`;
 
 	function ask(row: ProcessRow, signal: 'TERM' | 'KILL'): void {
@@ -79,6 +69,18 @@
 	}
 </script>
 
+{#snippet command(p: ProcessRow)}
+	<button
+		type="button"
+		class="tap font-mono whitespace-nowrap hover:underline"
+		title={m.processes_command_open()}
+		data-testid="process-command-cell"
+		onclick={() => (shown = p)}
+	>
+		{shortCommand(p.command)}
+	</button>
+{/snippet}
+
 <FormError message={error ?? undefined} />
 
 <Card.Root>
@@ -92,80 +94,55 @@
 		{:else if visible.length === 0}
 			<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
 		{:else}
-			<Table.Root aria-label={m.processes_title()}>
-				<Table.Header>
-					<Table.Row>
-						{#each columns as col (col.key)}
-							<SortHead
-								label={col.label()}
-								active={sort === col.key}
-								{order}
-								href={sortHref(col.key)}
-								class={col.class}
-							/>
-						{/each}
-						<Table.Head class="text-right">
-							<span class="sr-only">{m.processes_col_actions()}</span>
-						</Table.Head>
-					</Table.Row>
-				</Table.Header>
-				<Table.Body>
-					{#each visible as p (p.pid)}
-						<Table.Row data-testid="process-row" data-command={p.command}>
-							<Table.Cell class="tabular-nums">{p.pid}</Table.Cell>
-							<Table.Cell class="hidden md:table-cell">{p.user}</Table.Cell>
-							<Table.Cell class="text-right tabular-nums">{formatPercent(p.cpuPct)}</Table.Cell>
-							<Table.Cell class="hidden text-right tabular-nums sm:table-cell">
-								{formatPercent(p.memPct)}
-							</Table.Cell>
-							<Table.Cell class="hidden text-right tabular-nums md:table-cell">
-								{formatBytes(p.rssBytes)}
-							</Table.Cell>
-							<Table.Cell class="hidden tabular-nums lg:table-cell">{p.elapsed}</Table.Cell>
-							<Table.Cell>
-								<button
-									type="button"
-									class="tap font-mono whitespace-nowrap hover:underline"
-									title={m.processes_command_open()}
-									data-testid="process-command-cell"
-									onclick={() => (shown = p)}
-								>
-									{shortCommand(p.command)}
-								</button>
-							</Table.Cell>
-							<Table.Cell class="text-right">
-								<DropdownMenu.Root>
-									<DropdownMenu.Trigger>
-										{#snippet child({ props })}
-											<Button
-												{...props}
-												variant="outline"
-												size="icon"
-												class="tap"
-												aria-label={m.processes_row_menu({ pid: p.pid })}
-											>
-												<EllipsisIcon />
-											</Button>
-										{/snippet}
-									</DropdownMenu.Trigger>
-									<DropdownMenu.Content align="end">
-										<DropdownMenu.Item class="tap" onSelect={() => ask(p, 'TERM')}>
-											{m.processes_kill()}
-										</DropdownMenu.Item>
-										<DropdownMenu.Item
-											class="tap"
-											variant="destructive"
-											onSelect={() => ask(p, 'KILL')}
-										>
-											{m.processes_kill_force()}
-										</DropdownMenu.Item>
-									</DropdownMenu.Content>
-								</DropdownMenu.Root>
-							</Table.Cell>
-						</Table.Row>
-					{/each}
-				</Table.Body>
-			</Table.Root>
+			<RecordTable
+				label={m.processes_title()}
+				items={visible}
+				rowKey={(p: ProcessRow) => p.pid}
+				row={(p: ProcessRow) => ({ 'data-testid': 'process-row', 'data-command': p.command })}
+				columns={[
+					{ label: m.processes_col_pid(), sort: sorting('pid'), text: (p: ProcessRow) => p.pid },
+					{
+						label: m.processes_col_user(),
+						sort: sorting('user'),
+						hideBelow: 'md',
+						text: (p: ProcessRow) => p.user
+					},
+					{
+						label: m.processes_col_cpu(),
+						sort: sorting('cpu'),
+						right: true,
+						text: (p: ProcessRow) => formatPercent(p.cpuPct)
+					},
+					{
+						label: m.processes_col_mem(),
+						sort: sorting('mem'),
+						hideBelow: 'sm',
+						right: true,
+						text: (p: ProcessRow) => formatPercent(p.memPct)
+					},
+					{
+						label: m.processes_col_rss(),
+						sort: sorting('rss'),
+						hideBelow: 'md',
+						right: true,
+						text: (p: ProcessRow) => formatBytes(p.rssBytes)
+					},
+					{
+						label: m.processes_col_elapsed(),
+						sort: sorting('elapsed'),
+						hideBelow: 'lg',
+						text: (p: ProcessRow) => p.elapsed
+					},
+					{ label: m.processes_col_command(), sort: sorting('command'), cell: command }
+				]}
+			>
+				{#snippet actions(p: ProcessRow)}
+					<RowMenu label={m.processes_row_menu({ pid: p.pid })}>
+						<RowMenuItem label={m.processes_kill()} onselect={() => ask(p, 'TERM')} />
+						<RowMenuItem label={m.processes_kill_force()} danger onselect={() => ask(p, 'KILL')} />
+					</RowMenu>
+				{/snippet}
+			</RecordTable>
 		{/if}
 	</Card.Content>
 </Card.Root>

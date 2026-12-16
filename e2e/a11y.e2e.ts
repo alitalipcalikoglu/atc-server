@@ -35,7 +35,6 @@ const GROUPS: Record<string, string[]> = {
 		'general',
 		'account',
 		'security',
-		'sessions',
 		'maintenance',
 		'dependencies',
 		'updates'

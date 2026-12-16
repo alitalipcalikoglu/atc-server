@@ -39,6 +39,9 @@ ownTest(
 		await page.goto('/');
 		const warning = page.getByTestId('home-security');
 		await expect(warning).toContainText('3 güvenlik uyarısı');
+		// warnings come before the figures
+		const tile = (await page.getByText('Çalışma süresi', { exact: true }).boundingBox())!;
+		expect((await warning.boundingBox())!.y).toBeLessThan(tile.y);
 		await warning.getByRole('link', { name: 'Güvenlik sayfasını aç' }).click();
 		await expect(page).toHaveURL(/\/security$/);
 

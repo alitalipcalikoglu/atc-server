@@ -2,7 +2,7 @@ import { noHorizontalOverflow, stackedHeaderActions, tabListOverflow } from './a
 import { expect, test } from './fixtures';
 
 test('settings account, security and sessions fit the screen', async ({ page }) => {
-	for (const tab of ['account', 'security', 'sessions']) {
+	for (const tab of ['account', 'security']) {
 		await page.goto(`/settings?tab=${tab}`);
 		await expect(page.locator('h1')).toHaveCount(1);
 		const o = await noHorizontalOverflow(page);

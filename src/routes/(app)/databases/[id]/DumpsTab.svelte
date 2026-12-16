@@ -5,14 +5,11 @@
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
 	import UploadIcon from '@lucide/svelte/icons/upload';
 	import DownloadIcon from '@lucide/svelte/icons/download';
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import HistoryIcon from '@lucide/svelte/icons/history';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
@@ -22,6 +19,9 @@
 	import DumpUploadDialog from './DumpUploadDialog.svelte';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import RowMenu from '#lib/components/app/RowMenu.svelte';
+	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
 
 	type Dump = {
 		id: number;
@@ -60,6 +60,20 @@
 	};
 </script>
 
+{#snippet dumpCell(d: Dump)}
+	<span class="font-medium">{formatDateTime(d.createdAt)}</span>
+	<span class="font-mono text-sm break-all text-muted-foreground">{d.file}</span>
+	<div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+		<StatusBadge tone={dumpTone(d.status)} text={(statusLabels[d.status] ?? m.db_dump_running)()} />
+		<span class="text-sm text-muted-foreground sm:hidden">
+			{formatBytes(d.size)}
+		</span>
+	</div>
+	{#if d.error}
+		<span class="text-sm break-words text-destructive">{d.error}</span>
+	{/if}
+{/snippet}
+
 <Card.Root>
 	<Card.Header>
 		<Card.Title><h2>{m.db_dumps_title()}</h2></Card.Title>
@@ -80,96 +94,46 @@
 				description={m.db_dumps_empty_desc()}
 			/>
 		{:else}
-			<Table.Root aria-label={m.db_dumps_table()} data-testid="dumps-table">
-				<Table.Header>
-					<Table.Row>
-						<Table.Head>{m.db_col_dump()}</Table.Head>
-						<Table.Head class="hidden sm:table-cell">{m.db_col_size()}</Table.Head>
-						<Table.Head class="text-right">
-							<span class="sr-only">{m.docker_col_actions()}</span>
-						</Table.Head>
-					</Table.Row>
-				</Table.Header>
-				<Table.Body>
-					{#each dumps as d (d.id)}
-						<Table.Row data-testid="dump-row" data-id={d.id} data-status={d.status}>
-							<Table.Cell class="w-full max-w-0 min-w-0 pr-4">
-								<div class="flex min-w-0 flex-col gap-1.5">
-									<span class="font-medium">{formatDateTime(d.createdAt)}</span>
-									<span class="font-mono text-sm break-all text-muted-foreground">{d.file}</span>
-									<div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-										<StatusBadge
-											tone={dumpTone(d.status)}
-											text={(statusLabels[d.status] ?? m.db_dump_running)()}
-										/>
-										<span class="text-sm text-muted-foreground sm:hidden">
-											{formatBytes(d.size)}
-										</span>
-									</div>
-									{#if d.error}
-										<span class="text-sm break-words text-destructive">{d.error}</span>
-									{/if}
-								</div>
-							</Table.Cell>
-							<Table.Cell class="hidden text-sm whitespace-nowrap sm:table-cell">
-								{formatBytes(d.size)}
-							</Table.Cell>
-							<Table.Cell class="text-right whitespace-nowrap">
-								<DropdownMenu.Root>
-									<DropdownMenu.Trigger>
-										{#snippet child({ props })}
-											<Button
-												{...props}
-												variant="outline"
-												size="icon"
-												class="tap"
-												aria-label={m.db_dump_row_menu({ file: d.file })}
-											>
-												<EllipsisIcon />
-											</Button>
-										{/snippet}
-									</DropdownMenu.Trigger>
-									<DropdownMenu.Content align="end">
-										{#if d.status === 'ok'}
-											<DropdownMenu.Item class="tap">
-												{#snippet child({ props })}
-													<a
-														{...props}
-														href={resolve('/api/databases/[id]/dumps/[dumpId]', {
-															id: database.id,
-															dumpId: String(d.id)
-														})}
-														download={d.file}
-														data-sveltekit-reload
-													>
-														<DownloadIcon />{m.db_dump_download()}
-													</a>
-												{/snippet}
-											</DropdownMenu.Item>
-											<DropdownMenu.Item
-												class="tap"
-												onSelect={() => (active = { kind: 'restore', dump: d })}
-											>
-												<HistoryIcon />{m.db_restore()}
-											</DropdownMenu.Item>
-										{/if}
-										{#if d.status !== 'running'}
-											<DropdownMenu.Separator />
-											<DropdownMenu.Item
-												class="tap"
-												variant="destructive"
-												onSelect={() => (active = { kind: 'delete', dump: d })}
-											>
-												<Trash2Icon />{m.db_dump_delete()}
-											</DropdownMenu.Item>
-										{/if}
-									</DropdownMenu.Content>
-								</DropdownMenu.Root>
-							</Table.Cell>
-						</Table.Row>
-					{/each}
-				</Table.Body>
-			</Table.Root>
+			<RecordTable
+				label={m.db_dumps_table()}
+				testid="dumps-table"
+				items={dumps}
+				rowKey={(d: Dump) => d.id}
+				row={(d: Dump) => ({ 'data-testid': 'dump-row', 'data-id': d.id, 'data-status': d.status })}
+				columns={[
+					{ label: m.db_col_dump(), main: true, cell: dumpCell },
+					{ label: m.db_col_size(), hideBelow: 'sm', text: (d: Dump) => formatBytes(d.size) }
+				]}
+			>
+				{#snippet actions(d: Dump)}
+					<RowMenu label={m.db_dump_row_menu({ file: d.file })}>
+						{#if d.status === 'ok'}
+							<RowMenuItem
+								icon={DownloadIcon}
+								label={m.db_dump_download()}
+								href={resolve('/api/databases/[id]/dumps/[dumpId]', {
+									id: database.id,
+									dumpId: String(d.id)
+								})}
+								download={d.file}
+							/>
+							<RowMenuItem
+								icon={HistoryIcon}
+								label={m.db_restore()}
+								onselect={() => (active = { kind: 'restore', dump: d })}
+							/>
+						{/if}
+						{#if d.status !== 'running'}
+							<RowMenuItem
+								icon={Trash2Icon}
+								label={m.db_dump_delete()}
+								danger
+								onselect={() => (active = { kind: 'delete', dump: d })}
+							/>
+						{/if}
+					</RowMenu>
+				{/snippet}
+			</RecordTable>
 			{#if total > dumps.length}
 				<p class="text-sm text-muted-foreground" data-testid="dumps-capped">
 					{m.db_dumps_capped({ total, shown: dumps.length })}

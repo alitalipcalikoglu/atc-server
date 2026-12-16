@@ -5,10 +5,10 @@
 	import * as Card from '#lib/components/ui/card/index.js';
 	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
-	import Hint from '#lib/components/app/Hint.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
+	import SetupCard from './SetupCard.svelte';
 	import StatTile from '#lib/components/app/StatTile.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import WarnAlert from '#lib/components/app/WarnAlert.svelte';
@@ -37,25 +37,6 @@
 {#if !data.install.agentUp}
 	<AgentDownAlert path={data.install.agentSocketPath} />
 {/if}
-
-<CardGrid cols={3}>
-	<StatTile label={m.stat_uptime()} value={formatDuration(data.uptimeSeconds)} />
-	<StatTile
-		label={m.stat_load()}
-		value={data.load1.toFixed(2)}
-		hint={m.stat_load_hint({ cores: data.cores })}
-		tone={loadTone}
-	/>
-	<StatTile
-		label={m.stat_disk()}
-		value={`${data.disk.usedPercent}%`}
-		hint={m.stat_disk_hint({
-			free: formatBytes(data.disk.free),
-			total: formatBytes(data.disk.total)
-		})}
-		tone={diskTone}
-	/>
-</CardGrid>
 
 {#if data.securityFindings || data.backupIssues.length > 0 || data.openAlerts > 0 || data.panelUpdate}
 	<WarnAlert
@@ -116,59 +97,55 @@
 	</WarnAlert>
 {/if}
 
+<CardGrid cols={3}>
+	<StatTile label={m.stat_uptime()} value={formatDuration(data.uptimeSeconds)} />
+	<StatTile
+		label={m.stat_load()}
+		value={data.load1.toFixed(2)}
+		hint={m.stat_load_hint({ cores: data.cores })}
+		tone={loadTone}
+	/>
+	<StatTile
+		label={m.stat_disk()}
+		value={`${data.disk.usedPercent}%`}
+		hint={m.stat_disk_hint({
+			free: formatBytes(data.disk.free),
+			total: formatBytes(data.disk.total)
+		})}
+		tone={diskTone}
+	/>
+</CardGrid>
+
 <CardGrid>
-	<Card.Root>
-		<ListHeader title={m.install_title()} description={m.install_description()} />
-		<Card.Content class="divide-y">
-			<SettingRow label={m.install_db()}>
-				{#snippet control()}
-					<StatusBadge
-						tone={data.install.dbMigrated ? 'ok' : 'err'}
-						text={data.install.dbMigrated ? m.status_ready() : m.status_error()}
-					/>
-				{/snippet}
-			</SettingRow>
-			<SettingRow
-				label={m.install_agent()}
-				description={m.install_agent_path({ path: data.install.agentSocketPath })}
-			>
-				{#snippet control()}
-					<Hint text={m.hint_agent_socket()} />
-					<StatusBadge
-						tone={data.install.agentUp ? 'ok' : 'warn'}
-						text={data.install.agentUp ? m.server_agent_connected() : m.status_missing()}
-					/>
-				{/snippet}
-			</SettingRow>
-			{#if data.updates}
-				{@const updates = data.updates}
-				<div data-testid="home-updates">
-					<SettingRow
-						label={updates.count === 0
-							? m.home_updates_none()
-							: m.home_updates({ count: updates.count, security: updates.security })}
-						description={m.home_updates_desc()}
-					>
-						{#snippet control()}
-							<StatusBadge
-								tone={updates.count === 0 ? 'ok' : updates.security > 0 ? 'warn' : 'info'}
-								text={updates.count === 0
-									? m.home_updates_badge_ok()
-									: m.home_updates_badge_pending({ count: updates.count })}
-							/>
-							<Button
-								href={resolve(localizeHref('/services?tab=updates') as ResolvablePath)}
-								variant="secondary"
-								class="tap"
-							>
-								{m.home_updates_link()}
-							</Button>
-						{/snippet}
-					</SettingRow>
-				</div>
-			{/if}
-		</Card.Content>
-	</Card.Root>
+	<SetupCard setup={data.setup} agentSocketPath={data.install.agentSocketPath}>
+		{#if data.updates}
+			{@const updates = data.updates}
+			<div data-testid="home-updates">
+				<SettingRow
+					label={updates.count === 0
+						? m.home_updates_none()
+						: m.home_updates({ count: updates.count, security: updates.security })}
+					description={m.home_updates_desc()}
+				>
+					{#snippet control()}
+						<StatusBadge
+							tone={updates.count === 0 ? 'ok' : updates.security > 0 ? 'warn' : 'info'}
+							text={updates.count === 0
+								? m.home_updates_badge_ok()
+								: m.home_updates_badge_pending({ count: updates.count })}
+						/>
+						<Button
+							href={resolve(localizeHref('/services?tab=updates') as ResolvablePath)}
+							variant="secondary"
+							class="tap"
+						>
+							{m.home_updates_link()}
+						</Button>
+					{/snippet}
+				</SettingRow>
+			</div>
+		{/if}
+	</SetupCard>
 	{#if data.selfUsage}
 		{@const u = data.selfUsage}
 		{@const units = [

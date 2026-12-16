@@ -20,9 +20,9 @@
 	import type { DeploySource } from '#lib/apps.js';
 	import type { PackageScript } from '#lib/server/app-scripts.js';
 	import PlayIcon from '@lucide/svelte/icons/play';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { shortCommit } from '#lib/sites.js';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
 	type Step = { name: string; command: string; timeoutMs: number };
 
@@ -258,41 +258,41 @@
 		{#if scripts.length === 0}
 			<p class="text-sm text-muted-foreground">{m.apps_scripts_empty()}</p>
 		{:else}
-			<Table.Root aria-label={m.apps_scripts_title()}>
-				<Table.Header>
-					<Table.Row>
-						<Table.Head>{m.apps_scripts_col_name()}</Table.Head>
-						<Table.Head class="hidden sm:table-cell">{m.apps_scripts_col_command()}</Table.Head>
-						<Table.Head class="text-right">
-							<span class="sr-only">{m.sessions_col_actions()}</span>
-						</Table.Head>
-					</Table.Row>
-				</Table.Header>
-				<Table.Body>
-					{#each scripts as s (s.name)}
-						<Table.Row data-script={s.name}>
-							<Table.Cell class="font-mono text-sm">{s.name}</Table.Cell>
-							<Table.Cell
-								class="hidden max-w-xs truncate font-mono text-sm text-muted-foreground sm:table-cell"
-								title={s.command}
-							>
-								{s.command}
-							</Table.Cell>
-							<Table.Cell class="text-right">
-								<Button
-									type="button"
-									variant="outline"
-									size="sm"
-									class="tap"
-									onclick={() => (runningScript = s)}
-								>
-									<PlayIcon />{m.apps_scripts_run()}
-								</Button>
-							</Table.Cell>
-						</Table.Row>
-					{/each}
-				</Table.Body>
-			</Table.Root>
+			<RecordTable
+				label={m.apps_scripts_title()}
+				items={scripts}
+				rowKey={(s: PackageScript) => s.name}
+				row={(s: PackageScript) => ({ 'data-script': s.name })}
+				columns={[
+					{
+						label: m.apps_scripts_col_name(),
+						main: true,
+						mono: true,
+						text: (s: PackageScript) => s.name
+					},
+					{
+						label: m.apps_scripts_col_command(),
+						hideBelow: 'sm',
+						mono: true,
+						muted: true,
+						truncate: true,
+						title: (s: PackageScript) => s.command,
+						text: (s: PackageScript) => s.command
+					}
+				]}
+			>
+				{#snippet actions(s: PackageScript)}
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						class="tap"
+						onclick={() => (runningScript = s)}
+					>
+						<PlayIcon />{m.apps_scripts_run()}
+					</Button>
+				{/snippet}
+			</RecordTable>
 		{/if}
 	</Card.Content>
 </Card.Root>
