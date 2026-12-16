@@ -101,7 +101,7 @@ ownTest(
 		await createStatic(page, `Late ${project(t)}`, domain('expiring', t));
 		const valid = siteRow(page, `valid-${project(t)}`);
 		await expect(valid.getByTestId('site-cert')).toHaveAttribute('data-kind', 'valid');
-		await expect(valid.getByTestId('site-cert')).toContainText(/Geçerli · \d{4}-\d{2}-\d{2}/);
+		await expect(valid.getByTestId('site-cert')).toContainText(/HTTPS · \d{4}-\d{2}-\d{2} tarihine kadar/);
 		// 3 days left: renewal is overdue
 		const late = siteRow(page, `late-${project(t)}`);
 		await expect(late.getByTestId('site-cert')).toHaveAttribute('data-kind', 'renewal_due');

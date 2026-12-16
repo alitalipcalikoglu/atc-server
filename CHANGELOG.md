@@ -4,6 +4,9 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Değişenler
+- Uygulamalar listesi: her uygulama iki satır. İlkinde ad, durum, port ve Node sürümü; ikincisinde RAM, CPU, yeniden başlatma sayısı ve çevrimiçi süresi.
+
 ## [1.3.1] - 2026-12-16
 
 ### Güvenlik

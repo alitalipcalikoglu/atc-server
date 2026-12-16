@@ -88,6 +88,10 @@ ownTest('creates an app, validates the git address and lists the port', async ({
 	expect(await sideBySide(row.getByRole('link', { name }), row.getByTestId('app-status'))).toBe(
 		true
 	);
+	// port and Node version share that line; the usage of a running app is the only line below
+	if (t.project.name === 'desktop')
+		for (const part of ['app-port', 'app-node'])
+			expect(await sideBySide(row.getByRole('link', { name }), row.getByTestId(part))).toBe(true);
 	await expectNoOverflow(page);
 
 	// the search narrows the list by name or port and says so when nothing matches
@@ -191,7 +195,9 @@ ownTest('deploys from git, then shows the process and the release', async ({ own
 	await page.goto('/apps');
 	const row = appRow(page, id);
 	await expect(row.getByTestId('app-status')).toHaveAttribute('data-status', 'online');
-	await expect(row.getByTestId('app-usage')).toContainText('yeniden başlatma');
+	await expect(row.getByTestId('app-usage')).toHaveText(
+		/^\s*RAM .+ · CPU .+ · \d+ yeniden başlatma · .+ çevrimiçi\s*$/
+	);
 	await expectNoOverflow(page);
 });
 

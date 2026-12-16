@@ -69,23 +69,23 @@
 											<span data-testid="app-status" data-status={key}>
 												<StatusBadge tone={statusTone(key)} text={statusLabels[key]()} />
 											</span>
-										</RowTitle>
-										<div class="min-w-0 text-sm text-muted-foreground">
-											<span data-testid="app-port">{m.apps_port({ port: a.port })}</span>
-											<span class="whitespace-nowrap">
-												· {a.nodeVersion ?? m.apps_node_system()}
-											</span>
-										</div>
-										{#if a.process && key === 'online'}
-											<div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-												<span class="text-sm text-muted-foreground" data-testid="app-usage">
-													{m.apps_usage({
-														memory: formatBytes(a.process.memoryBytes),
-														cpu: formatPercent(a.process.cpuPct),
-														restarts: a.process.restarts,
-														uptime: formatDuration((a.process.uptimeMs ?? 0) / 1000)
-													})}
+											<span class="text-sm text-muted-foreground">
+												<span data-testid="app-port">{m.apps_port({ port: a.port })}</span>
+												<span class="whitespace-nowrap" data-testid="app-node">
+													· {a.nodeVersion
+														? m.apps_node_version({ version: a.nodeVersion })
+														: m.apps_node_default()}
 												</span>
+											</span>
+										</RowTitle>
+										{#if a.process && key === 'online'}
+											<div class="text-sm text-muted-foreground" data-testid="app-usage">
+												{m.apps_usage({
+													memory: formatBytes(a.process.memoryBytes),
+													cpu: formatPercent(a.process.cpuPct),
+													restarts: a.process.restarts,
+													uptime: formatDuration((a.process.uptimeMs ?? 0) / 1000)
+												})}
 											</div>
 										{/if}
 									</div>
