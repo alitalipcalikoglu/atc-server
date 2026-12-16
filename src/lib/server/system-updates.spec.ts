@@ -1,0 +1,51 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const call = vi.fn();
+vi.mock('#lib/server/agent/client.js', () => ({ agent: { call } }));
+vi.mock('#lib/server/agent/stream.js', () => ({ streamOp: vi.fn() }));
+vi.mock('#lib/server/monitor.js', () => ({ agentReady: () => true }));
+vi.mock('#lib/server/config.js', () => ({ config: { AGENT_SOCKET: '/nonexistent.sock' } }));
+vi.stubEnv('ATC_E2E_FAKE_STATS', '');
+
+const { listUpdates, updatesSummary, invalidateUpdatesCache } = await import('./system.js');
+const { bustScope } = await import('./cache.js');
+
+const updates = (n: number) => ({
+	packages: Array.from({ length: n }, (_, i) => ({
+		name: `p${i}`,
+		current: '1',
+		candidate: '2',
+		security: i === 0
+	})),
+	checkedAt: '2026-01-01T00:00:00.000Z',
+	rebootRequired: false
+});
+
+describe('apt updates cache', () => {
+	beforeEach(() => {
+		call.mockReset();
+		invalidateUpdatesCache();
+	});
+
+	it('serves the services tab and the home tile from one agent call', async () => {
+		call.mockResolvedValue(updates(2));
+		expect((await listUpdates(false)).packages).toHaveLength(2);
+		expect(await updatesSummary()).toEqual({ count: 2, security: 1 });
+		expect((await listUpdates(false)).packages).toHaveLength(2);
+		expect(call).toHaveBeenCalledTimes(1);
+		expect(call.mock.calls[0][1]).toEqual({ refresh: false });
+	});
+
+	it('a refresh replaces the cache and a scope bust empties it', async () => {
+		call.mockResolvedValueOnce(updates(2)).mockResolvedValueOnce(updates(3));
+		await listUpdates(false);
+		expect((await listUpdates(true)).packages).toHaveLength(3);
+		expect(call.mock.calls[1][1]).toEqual({ refresh: true });
+		expect(await updatesSummary()).toEqual({ count: 3, security: 1 });
+		expect(call).toHaveBeenCalledTimes(2);
+		expect(bustScope('services')).toContain('apt.updates');
+		call.mockResolvedValueOnce(updates(0));
+		expect(await updatesSummary()).toEqual({ count: 0, security: 0 });
+		expect(call).toHaveBeenCalledTimes(3);
+	});
+});

@@ -32,6 +32,7 @@ import {
 	getPlan,
 	getRepo,
 	listRestores,
+	lastRun,
 	listRuns,
 	RESTORE_DIR,
 	pruneRuns,
@@ -175,6 +176,19 @@ describe('backups', () => {
 				.run();
 		expect(listRuns(30, db).some((r) => r.kind === 'restore')).toBe(false);
 		expect(listRestores(db).map((r) => r.log)).toEqual(['/r/a']);
+	});
+
+	it('finds the last file backup behind a window full of database runs', () => {
+		const at = (d: number) => new Date(Date.UTC(2026, 0, d)).toISOString();
+		db.insert(backupRun)
+			.values({ kind: 'files', trigger: 'schedule', status: 'ok', startedAt: at(1) })
+			.run();
+		for (let i = 2; i < 40; i++)
+			db.insert(backupRun)
+				.values({ kind: 'db:x', trigger: 'schedule', status: 'ok', startedAt: at(i) })
+				.run();
+		expect(listRuns(30, db).some((r) => r.kind === 'files')).toBe(false);
+		expect(lastRun('files', db)?.startedAt).toBe(at(1));
 	});
 
 	it('forgets chosen snapshots in chunks, prunes once and records a forget run', async () => {

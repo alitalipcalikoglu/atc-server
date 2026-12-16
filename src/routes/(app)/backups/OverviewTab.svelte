@@ -40,7 +40,7 @@
 
 	const names = $derived(Object.fromEntries(data.databases.map((d) => [d.id, d.name])));
 	// the newest file run stands for "the last backup"; check/forget/restore rows are history
-	const last = $derived(data.runs.find((r) => r.kind === 'files') ?? null);
+	const last = $derived(data.lastFiles);
 	const toRepository = $derived(resolve(localizeHref('/backups?tab=repository') as ResolvablePath));
 </script>
 

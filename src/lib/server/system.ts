@@ -3,6 +3,7 @@
 import { agent } from '#lib/server/agent/client.js';
 import { streamOp } from '#lib/server/agent/stream.js';
 import { agentReady } from '#lib/server/monitor.js';
+import { Cached } from '#lib/server/cache.js';
 import {
 	FAKE_CHECKED_AT,
 	fakeFollow,
@@ -106,7 +107,10 @@ export function followJournal(
 
 // ---- apt ---------------------------------------------------------------------------------------
 const UPDATES_TTL_MS = 10 * 60_000;
-let cache: { at: number; value: Updates } | null = null;
+// shared by the home tile and the services updates tab; both "Yenile" buttons bust it
+const updatesCache = new Cached<Updates>('apt.updates', ['home', 'services'], UPDATES_TTL_MS, () =>
+	agent.call('apt.updates', { refresh: false }, { timeoutMs: 120_000 })
+);
 
 const fakeUpdates = (): Updates => ({
 	packages: fakePackages(),
@@ -114,10 +118,12 @@ const fakeUpdates = (): Updates => ({
 	rebootRequired: true
 });
 
+/** The cached list (10 min) or, with `refresh`, a new `apt update` + list that replaces it. */
 export async function listUpdates(refresh: boolean): Promise<Updates> {
 	if (fake()) return fakeUpdates();
-	const value = await agent.call('apt.updates', { refresh }, { timeoutMs: 120_000 });
-	cache = { at: Date.now(), value };
+	if (!refresh) return updatesCache.get();
+	const value = await agent.call('apt.updates', { refresh: true }, { timeoutMs: 120_000 });
+	updatesCache.set(value);
 	return value;
 }
 
@@ -130,16 +136,15 @@ export const summarize = (u: Updates): UpdatesSummary => ({
 export async function updatesSummary(): Promise<UpdatesSummary | null> {
 	if (fake()) return summarize(fakeUpdates());
 	if (!agentReady()) return null;
-	if (cache && Date.now() - cache.at < UPDATES_TTL_MS) return summarize(cache.value);
 	try {
-		return summarize(await listUpdates(false));
+		return summarize(await updatesCache.get());
 	} catch {
 		return null;
 	}
 }
 
 export function invalidateUpdatesCache(): void {
-	cache = null;
+	updatesCache.invalidate();
 }
 
 /** Upgrades everything, or only `packages` (`apt-get install` of the named packages). */

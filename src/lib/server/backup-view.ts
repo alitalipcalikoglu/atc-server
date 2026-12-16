@@ -73,6 +73,8 @@ export type BackupData = {
 	nextRuns: string[];
 	nextCheck: string | null;
 	runs: RunView[];
+	/** The newest file run (overview only); the "last backup" tile. */
+	lastFiles: RunView | null;
 	stats: { size: number; snapshots: number } | null;
 	snapshots: SnapshotView[] | null;
 	restores: RunView[];
@@ -149,6 +151,8 @@ export async function loadBackups(
 		tab === 'snapshots' && ready ? soft(listSnapshots(filterTags[filter])) : null
 	]);
 	const runs = tab === 'overview' ? listRuns(30).map(runView) : [];
+	// "the last backup" is the newest file run wherever it sits in the history, never the window
+	const lastFiles = tab === 'overview' ? lastRun('files') : undefined;
 	return {
 		installed: status?.installed === true,
 		version: status?.version ?? null,
@@ -159,6 +163,7 @@ export async function loadBackups(
 		nextRuns: upcoming(plan.cron, tab === 'plan' ? 2 : 1),
 		nextCheck: tab === 'plan' && plan.checkCron ? (upcoming(plan.checkCron, 1)[0] ?? null) : null,
 		runs: tab === 'overview' ? runs : [],
+		lastFiles: lastFiles ? runView(lastFiles) : null,
 		runsClearable: tab === 'overview' ? countClearableRuns() : 0,
 		snapshotFilter: filter,
 		stats: stats ? { size: stats.totalSize, snapshots: stats.snapshotsCount } : null,

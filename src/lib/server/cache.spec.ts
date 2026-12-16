@@ -1,0 +1,61 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Cached, bustScope, resetCaches } from './cache.js';
+
+describe('Cached', () => {
+	afterEach(() => {
+		resetCaches();
+		vi.useRealTimers();
+	});
+
+	it('serves the value within the TTL and loads again after it or on refresh', async () => {
+		vi.useFakeTimers();
+		let n = 0;
+		const c = new Cached('t', ['home'], 1000, () => Promise.resolve(++n));
+		expect(await c.get()).toBe(1);
+		expect(await c.get()).toBe(1);
+		vi.advanceTimersByTime(1001);
+		expect(await c.get()).toBe(2);
+		expect(await c.refresh()).toBe(3);
+		expect(c.peek()?.value).toBe(3);
+	});
+
+	it('shares one load between concurrent callers and keys by the arguments', async () => {
+		let n = 0;
+		const c = new Cached('t', ['home'], 1000, (k: string) => Promise.resolve(`${k}${++n}`));
+		const [a, b] = await Promise.all([c.get('x'), c.get('x')]);
+		expect(a).toBe('x1');
+		expect(b).toBe('x1');
+		expect(await c.get('y')).toBe('y2');
+		expect(c.peek('x')?.value).toBe('x1');
+		expect(c.peek('z')).toBeNull();
+	});
+
+	it('busting a scope empties only the caches of that scope', async () => {
+		let n = 0;
+		const home = new Cached('home-only', ['home'], 60_000, () => Promise.resolve(++n));
+		const both = new Cached('home+backups', ['home', 'backups'], 60_000, () =>
+			Promise.resolve(++n)
+		);
+		await home.get();
+		await both.get();
+		expect(bustScope('backups')).toEqual(['home+backups']);
+		expect(home.peek()).not.toBeNull();
+		expect(both.peek()).toBeNull();
+		// the registry also holds the caches of the other tests
+		expect(
+			bustScope('home')
+				.filter((n) => n !== 't')
+				.sort()
+		).toEqual(['home+backups', 'home-only']);
+	});
+
+	it('does not cache a failed load', async () => {
+		let n = 0;
+		const c = new Cached('t', ['home'], 1000, () =>
+			++n === 1 ? Promise.reject(new Error('down')) : Promise.resolve(n)
+		);
+		await expect(c.get()).rejects.toThrow('down');
+		expect(c.peek()).toBeNull();
+		expect(await c.get()).toBe(2);
+	});
+});

@@ -8,6 +8,7 @@ import {
 	clearableEvents,
 	getRules,
 	openEvents,
+	countOpenAlerts,
 	type EventRow,
 	type NotifyRules
 } from '#lib/server/notify/events.js';
@@ -162,5 +163,5 @@ export function loadNotifications(
 
 /** Open warning and critical events; what the panel home flags. */
 export function openAlertCount(): number {
-	return openEvents().filter((e) => e.severity !== 'info').length;
+	return countOpenAlerts();
 }

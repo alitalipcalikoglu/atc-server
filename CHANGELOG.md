@@ -5,6 +5,9 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Eklenenler
+- Kartlardaki "Yenile" düğmesi artık sunucu önbelleğini de ezer: önce kartın kapsamındaki önbellekler boşaltılır (`POST /api/refresh`), sonra veri yeniden çekilir; böylece bellekten gelen değerler istendiğinde anlık hâle gelir.
+- Yedekler › Genel bakış "Son yedekleme" kartı son 30 kayıt penceresinden değil doğrudan son dosya yedeğinden okunur (çok veritabanlı planlarda kart "hiç" diyebiliyordu).
+- Servisler › Güncellemeler sekmesi ana sayfayla aynı 10 dakikalık paket listesi önbelleğini kullanır; "Yenile" ve "Güncellemeleri kontrol et" listeyi yeniden çeker.
 - Sunucu › Ayarlar › "Kapat…" artık hesap parolasını yeniden sorar (alan `autocomplete=off`, tarayıcı doldurmaz); hatalı parola giriş sınırlayıcısına sayılır ve `server.poweroff.denied` olarak denetlenir.
 - Panel ana sayfası › "{uygulama adı} yükü" kartı (başlık Ayarlar › Genel'deki uygulama adını kullanır): panel, ajan ve Caddy servislerinin cgroup'tan okunan belleği ve işlemci payı (çalışmıyorsa rozet), kurulum + Node sürümleri / panel verisi / günlükler disk boyutları (beş dakika önbellek). Agent op'u `system.selfUsage`.
 - Docker › Ağlar: panelden eklenen ağ düzenlenir (ad ve iç ağ anahtarı); Docker ağı yerinde değiştiremediği için boş ağ silinip verilen adla yeniden oluşturulur (alınmış ad satır içinde reddedilir), bağlı kapsayıcı varken düğme devre dışı. Agent op'u `docker.network.update` (`newName`).

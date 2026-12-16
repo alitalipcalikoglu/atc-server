@@ -1,7 +1,7 @@
 // Alert events with identity. `fire(kind, key)` opens (or repeats) an event, `resolve(kind, key)`
 // closes it and announces the recovery, `notify(kind)` is a one-shot. Every announcement becomes
 // outbox rows for the channels whose filter matches; the outbox worker delivers them.
-import { and, desc, eq } from 'drizzle-orm';
+import { and, count, desc, eq, ne } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import {
 	notificationChannel,
@@ -221,6 +221,14 @@ export function resolveMissing(
 	for (const e of open)
 		if (!liveKeys.includes(e.key)) resolve(kind, e.key, { title: title(e.key) }, deps);
 }
+/** How many open events are warnings or worse (the home banner). */
+export const countOpenAlerts = (db: Db = getDb()): number =>
+	db
+		.select({ n: count() })
+		.from(notificationEvent)
+		.where(and(eq(notificationEvent.state, 'firing'), ne(notificationEvent.severity, 'info')))
+		.get()?.n ?? 0;
+
 /** Removes settled events older than `days`; open (firing) ones stay. Returns the count. */
 export function pruneEvents(days = 90, db: Db = getDb(), now = new Date()): number {
 	const cutoff = new Date(now.getTime() - days * 86_400_000).toISOString();

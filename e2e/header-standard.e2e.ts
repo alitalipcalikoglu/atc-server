@@ -47,15 +47,19 @@ for (const { url, add } of PAGES) {
 test('refresh fetches only the page data, never the layout', async ({ page }) => {
 	await page.goto('/apps');
 	const invalidated: string[] = [];
+	const busted: string[] = [];
 	page.on('request', (r) => {
 		const u = new URL(r.url());
 		if (u.pathname.endsWith('__data.json'))
 			invalidated.push(u.searchParams.get('x-sveltekit-invalidated') ?? '');
+		if (u.pathname === '/api/refresh' && r.method() === 'POST') busted.push(r.postData() ?? '');
 	});
 	await page.getByRole('button', { name: 'Yenile' }).first().click();
 	await expect.poll(() => invalidated.length).toBeGreaterThan(0);
 	// one bit per load in the route tree: the layouts stay 0, only the page is 1
 	expect(invalidated[0]).toMatch(/^0+1$/);
+	// the server caches of the card's scope were dropped before the data was fetched again
+	expect(busted).toEqual(['{"scope":"apps"}']);
 });
 
 test('detail page verbs sit in the overview card header', async ({ page }) => {
