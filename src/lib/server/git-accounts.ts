@@ -1,6 +1,6 @@
 // GitHub accounts: rows in `git_account` with the token encrypted at rest. The token is used only for
-// API calls (account check, repository and branch lists, deploy keys); clones keep using the app's
-// SSH deploy key. Device-flow sessions live in memory while the user authorises on github.com.
+// API calls (account check, repository and branch lists) and for cloning the apps picked from the
+// account (git-access.ts). Device-flow sessions live in memory while the user authorises on github.com.
 import { asc, eq } from 'drizzle-orm';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';

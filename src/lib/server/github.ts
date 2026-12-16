@@ -271,24 +271,6 @@ export async function listBranches(token: string, fullName: string): Promise<GhB
 	return rows.map((b) => ({ name: b.name, protected: b.protected }));
 }
 
-/** Adds a read-only deploy key; returns GitHub's key id. 404 = no admin rights or no such repo. */
-export async function addDeployKey(
-	token: string,
-	fullName: string,
-	key: { title: string; publicKey: string }
-): Promise<number> {
-	if (fake()) {
-		if (fullName === 'octocat/locked')
-			throw new GitHubError('not_found', 'Not Found (no admin rights)', 404);
-		return 101;
-	}
-	const { data } = await json<{ id: number }>(token, `${API}/repos/${fullName}/keys`, {
-		method: 'POST',
-		body: { title: key.title, key: key.publicKey, read_only: true }
-	});
-	return data.id;
-}
-
 export async function deleteDeployKey(token: string, fullName: string, id: number): Promise<void> {
 	if (fake()) return;
 	const res = await request(token, `${API}/repos/${fullName}/keys/${id}`, { method: 'DELETE' });

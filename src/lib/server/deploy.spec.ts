@@ -3,7 +3,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { encryptSecret } from './crypto.js';
 import { createDb, runMigrations } from './db/index.js';
+import { gitAccount } from './db/schema.js';
 import { appInput, createApp, getApp, listDeploys, setCurrentRelease } from './apps.js';
 import {
 	healthCheck,
@@ -279,6 +281,54 @@ describe('runDeploy', () => {
 		expect(lines).toContain("[app-shop] Error: Cannot find module '.prisma/client'");
 		expect(calls.filter((c) => c.op === 'pm2.start')).toHaveLength(2);
 		expect(getApp('shop', db)!.currentRelease).toBe('/srv/apps/shop/releases/old');
+	});
+	it('clones an account repository with its token, out of reach of the app user', async () => {
+		const db = freshDb();
+		const now2 = now().toISOString();
+		db.insert(gitAccount)
+			.values({
+				id: 'acme',
+				provider: 'github',
+				login: 'acme',
+				tokenEnc: encryptSecret('ghp_secret'),
+				tokenKind: 'pat',
+				scopes: 'repo',
+				status: 'ok',
+				createdAt: now2,
+				updatedAt: now2
+			})
+			.run();
+		const url = 'git@github.com:acme/shop.git';
+		const row = createApp(
+			appInput.parse({
+				name: 'Shop',
+				source: { kind: 'git', url, branch: 'main', accountId: 'acme', repo: 'acme/shop' },
+				script: 'index.js'
+			}),
+			db
+		);
+		const { agent, calls } = fakeAgent();
+		const lines: string[] = [];
+		const out = await runDeploy(
+			row,
+			{ kind: 'git', actor: 'admin', emit: (l) => lines.push(l) },
+			{ agent, db, fetch: okFetch, now, arch: 'x64', nodeExec: '/opt/node', settleMs: 0 }
+		);
+		expect(out).toMatchObject({ status: 'ok', commit: 'abc123' });
+		type Run = { user: string; env: Record<string, string>; steps: { args: string[] }[] };
+		const runs = calls.filter((c) => c.op === 'job.runSteps').map((c) => c.params as Run);
+		const token = Buffer.from('x-access-token:ghp_secret').toString('base64');
+		const holders = runs.filter((r) => JSON.stringify(r).includes(token));
+		expect(holders).toHaveLength(1);
+		expect(holders[0].user).not.toBe('app-shop');
+		expect(JSON.stringify(holders[0].steps)).not.toContain(token);
+		expect(holders[0].steps[0].args).toContain('https://github.com/acme/shop.git');
+		expect(lines.join()).not.toContain(token);
+		// the files belong to the app user before its own steps run
+		const owners = calls
+			.filter((c) => c.op === 'fs.chown')
+			.map((c) => c.params as { user: string });
+		expect(owners.at(-1)!.user).toBe('app-shop');
 	});
 	it('gives the recipe steps the variables of the app', async () => {
 		const db = freshDb();

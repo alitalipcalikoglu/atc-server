@@ -85,7 +85,7 @@ ownTest('adds a GitHub account, validates the token and checks it again', async 
 });
 
 ownTest(
-	'creates an app from a repository of the account and registers its key',
+	'creates an app from a repository of the account and adds no key to it',
 	async ({ own }, t) => {
 		const { page } = own;
 		const login = LOGINS[project(t)];
@@ -112,26 +112,8 @@ ownTest(
 		const id = /\/apps\/([\w-]+)\?/.exec(page.url())![1];
 		const repo = page.getByTestId('source-repo');
 		await expect(repo).toContainText('octocat/shop');
-		await expect(repo).toContainText('Anahtar GitHub deposuna eklendi');
-		await expect(page.getByTestId('deploy-key')).toContainText('ssh-ed25519');
+		await expect(page.getByTestId('deploy-key')).toHaveCount(0);
 		await expectNoOverflow(page);
-
-		// a repository the token cannot administer: the app exists, the key must be added by hand
-		await page.goto('/apps');
-		await page.getByRole('button', { name: 'Yeni uygulama…' }).click();
-		await dialog.getByLabel('Ad', { exact: true }).fill(`Locked ${project(t)}`);
-		await dialog.getByRole('combobox', { name: 'Depo' }).click();
-		await page.getByRole('option', { name: /octocat\/locked/ }).click();
-		await dialog.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
-		await expect(page.getByText('dağıtım anahtarı depoya eklenemedi')).toBeVisible();
-		await expect(page).toHaveURL(/\/apps\/[\w-]+\?tab=deploy$/);
-		const lockedId = /\/apps\/([\w-]+)\?/.exec(page.url())![1];
-		await page.getByRole('button', { name: 'Anahtarı depoya ekle' }).click();
-		await expect(
-			page.getByText('Depo bulunamadı ya da anahtarın bu depoda yönetici yetkisi yok.', {
-				exact: true
-			})
-		).toBeVisible();
 
 		// removing the account names the apps that were picked through it; they stay
 		await page.goto('/apps?tab=accounts');
@@ -139,11 +121,10 @@ ownTest(
 			.getByRole('button', { name: `${login} hesabını kaldır` })
 			.click();
 		const confirm = page.getByRole('alertdialog');
-		await expect(confirm).toContainText('2 uygulama');
+		await expect(confirm).toContainText('1 uygulama');
 		await confirm.getByRole('button', { name: 'Hesabı kaldır' }).click();
 		await expect(accountRow(page, login)).toHaveCount(0);
 		await deleteApp(page, id);
-		await deleteApp(page, lockedId);
 	}
 );
 

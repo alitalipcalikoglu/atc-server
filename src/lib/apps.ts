@@ -101,8 +101,6 @@ export type DeploySource =
 			publicKey: string;
 			/** `owner/name` when the repository was picked from a GitHub account. */
 			repo?: string | null;
-			/** Whether the deploy key is registered in that repository. */
-			keyRegistered?: boolean;
 	  }
 	| { kind: 'archive' }
 	| null;

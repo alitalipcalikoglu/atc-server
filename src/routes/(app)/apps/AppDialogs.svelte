@@ -67,9 +67,7 @@
 		action={act('create')}
 		submitLabel={m.apps_create_submit()}
 		onsuccess={(data: Record<string, unknown>) => {
-			if (typeof data.keyError === 'string')
-				toast.warning(m.apps_create_key_failed({ name: values.name, error: data.keyError }));
-			else toast.success(m.apps_create_done({ name: values.name }));
+			toast.success(m.apps_create_done({ name: values.name }));
 			void goto(resolve(localizeHref(`/apps/${String(data.id)}?tab=deploy`) as ResolvablePath));
 		}}
 	>

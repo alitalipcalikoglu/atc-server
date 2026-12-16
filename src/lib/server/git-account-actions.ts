@@ -2,21 +2,18 @@
 // account, start a device flow, register an app's deploy key in its repository.
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
-import { appSource, getApp, listApps, setAppSource, type AppRow } from '#lib/server/apps.js';
+import { appSource, listApps, type AppRow } from '#lib/server/apps.js';
 import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { parseForm } from '#lib/server/forms.js';
 import {
-	accountToken,
 	addGitAccount,
-	getGitAccount,
 	recheckGitAccount,
 	removeGitAccount,
 	startDeviceFlow,
 	summarizeAccount
 } from '#lib/server/git-accounts.js';
-import { addDeployKey, deleteDeployKey, GitHubError, TOKEN_RE } from '#lib/server/github.js';
-import { log } from '#lib/server/log.js';
+import { GitHubError, TOKEN_RE } from '#lib/server/github.js';
 import * as m from '#lib/paraglide/messages.js';
 
 export type GitOutcome =
@@ -120,7 +117,7 @@ export async function removeGitAccountAction(event: RequestEvent): Promise<GitOu
 	});
 }
 
-/** Apps whose source was picked from this account (they keep deploying with their SSH key). */
+/** Apps whose source was picked from this account (they deploy with its token). */
 export const appsUsingAccount = (id: string): AppRow[] =>
 	listApps().filter((a) => {
 		const s = appSource(a);
@@ -135,41 +132,4 @@ export function countAppsByAccount(rows: readonly AppRow[]): Map<string, number>
 			counts.set(s.accountId, (counts.get(s.accountId) ?? 0) + 1);
 	}
 	return counts;
-}
-
-/**
- * Registers the app's public deploy key in its GitHub repository (read-only) and remembers the key
- * id. Throws `GitHubError` when the token lacks admin rights on the repository.
- */
-export async function registerDeployKey(row: AppRow): Promise<void> {
-	const source = appSource(row);
-	if (source.kind !== 'git' || !source.accountId || !source.repo || !source.publicKey)
-		throw new Error('app has no GitHub repository');
-	const account = getGitAccount(source.accountId);
-	if (!account) throw new Error('account removed');
-	const id = await addDeployKey(accountToken(account), source.repo, {
-		title: `atc-server ${row.name}`,
-		publicKey: source.publicKey
-	});
-	setAppSource(row.id, { ...source, deployKeyId: id });
-}
-
-/** Best-effort removal of the key GitHub holds for a deleted app. */
-export async function unregisterDeployKey(row: AppRow): Promise<void> {
-	const source = appSource(row);
-	if (source.kind !== 'git' || !source.accountId || !source.repo || !source.deployKeyId) return;
-	const account = getGitAccount(source.accountId);
-	if (!account) return;
-	await deleteDeployKey(accountToken(account), source.repo, source.deployKeyId).catch(
-		(e: unknown) => log.warn({ err: e, app: row.id }, 'deploy key not removed from GitHub')
-	);
-}
-
-export async function registerKeyAction(event: RequestEvent): Promise<GitOutcome> {
-	requireSudo(event);
-	const row = event.params.id ? getApp(event.params.id) : undefined;
-	if (!row) return { kind: 'registerKey', ok: false, error: m.apps_error_invalid() };
-	return guarded(event, 'key.register', row.id, async () => {
-		await registerDeployKey(row);
-	});
 }

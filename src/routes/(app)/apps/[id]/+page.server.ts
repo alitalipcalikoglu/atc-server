@@ -37,7 +37,6 @@ import {
 import { fileActions } from '#lib/server/file-actions.js';
 import { configFiles, loadFileList } from '#lib/server/files-view.js';
 import { listPackageScripts } from '#lib/server/app-scripts.js';
-import { registerKeyAction } from '#lib/server/git-account-actions.js';
 import { listReleaseDirs, orphanDirs, totalBytes } from '#lib/server/release-dirs.js';
 import { listSites, parseDomains } from '#lib/server/sites.js';
 import { joinArgs, memoryToMb } from '#lib/apps.js';
@@ -123,9 +122,9 @@ export const load: PageServerLoad = async (event) => {
 						kind: 'git' as const,
 						url: source.url,
 						branch: source.branch,
-						publicKey: source.publicKey ?? '',
-						repo: source.accountId ? (source.repo ?? null) : null,
-						keyRegistered: source.deployKeyId !== undefined
+						// an account's repository is cloned with its token: there is no key to show
+						publicKey: source.accountId ? '' : (source.publicKey ?? ''),
+						repo: source.accountId ? (source.repo ?? null) : null
 					}
 				: { kind: 'archive' as const },
 		recipe: tab === 'deploy' ? appRecipe(row) : [],
@@ -195,7 +194,6 @@ export const actions: Actions = {
 	process: processAction,
 	flush: flushAction,
 	delete: deleteAppAction,
-	registerKey: registerKeyAction,
 	// the embedded file manager posts to fs_mkdir, fs_delete, … so they never collide with the app's
 	...fileActions('fs_')
 };

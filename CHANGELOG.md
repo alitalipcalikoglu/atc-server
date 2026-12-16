@@ -22,6 +22,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Metin alanları (`TextField`, `TextareaField`) yanlarına bir ikon düğmesi (`action`) alabilir.
 
 ### Değişenler
+- Uygulamalar: GitHub hesabından seçilen depolar hesabın erişim anahtarıyla indirilir; depoya dağıtım anahtarı eklenmez. Anahtar yalnızca panel hesabında kalır, uygulama hesapları göremez. Eski uygulamaların depodaki anahtarı ilk başarılı git dağıtımında kaldırılır.
 - Çok satırlı alanlar artık `rows` ile boyutlanır (içeriğe göre büyüme kaldırıldı) ve varsayılan iki satırdır: portlar, ortam değişkenleri, birimler, alan adları, paylaşılan yollar, bildirim test metni iki satırla açılır; compose ve ortam düzenleyicileri kendi yüksekliklerini korur.
 - Yedekler › Genel bakış: Başlatan sütunundaki etiketlerde tire simgesi yok (etiket, durum değil).
 - Uygulama › Genel bakış: "Siteler sayfası" düğmesi Bağlı siteler kartının başlık satırına, Yenile ile aynı biçimde ikon düğmesi olarak taşındı.

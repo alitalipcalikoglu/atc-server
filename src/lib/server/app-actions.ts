@@ -57,11 +57,7 @@ import {
 	orphanDirs,
 	removeReleaseDirs
 } from '#lib/server/release-dirs.js';
-import {
-	githubMessage,
-	registerDeployKey,
-	unregisterDeployKey
-} from '#lib/server/git-account-actions.js';
+import { accountAccess, dropDeployKey } from '#lib/server/git-access.js';
 import { getGitAccount, REPO_RE, repoSshUrl } from '#lib/server/git-accounts.js';
 import { JobConflictError } from '#lib/server/jobs.js';
 import { applyCaddy, listSites } from '#lib/server/sites.js';
@@ -259,17 +255,11 @@ export async function createAppAction(event: RequestEvent): Promise<AppOutcome> 
 			deleteAppRow(row.id);
 			throw err;
 		}
-		// the key can be created later from the deploy tab, so a failure here is not fatal
-		if (input.source.kind === 'git') await ensureDeployKey(row).catch(() => undefined);
-		// a repository picked from an account gets the key registered right away; when the token lacks
-		// admin rights the deploy tab still shows the key for the manual step
-		let keyError: string | null = null;
-		if (input.source.kind === 'git' && input.source.accountId) {
-			await registerDeployKey(ownApp(row.id)).catch((e: unknown) => {
-				keyError = githubMessage(e);
-			});
-		}
-		return { id, keyError };
+		// an account's repository is cloned with its token; any other address needs the app's own key,
+		// which can also be created later from the deploy tab, so a failure here is not fatal
+		if (input.source.kind === 'git' && !input.source.accountId)
+			await ensureDeployKey(row).catch(() => undefined);
+		return { id };
 	});
 }
 
@@ -400,7 +390,12 @@ export async function checkAction(event: RequestEvent): Promise<AppOutcome> {
 	let head: string | null;
 	try {
 		head = await Promise.race([
-			remoteHead(agent, { user: row.user, dir: row.dir, source }),
+			remoteHead(agent, {
+				user: row.user,
+				dir: row.dir,
+				source,
+				access: accountAccess(source)
+			}),
 			timeout
 		]);
 	} catch {
@@ -589,7 +584,7 @@ export async function deleteAppAction(event: RequestEvent): Promise<AppOutcome> 
 	const row = ownApp(parsed.data.id);
 	const attached = listSites().some((s) => s.appId === row.id);
 	return guarded(event, 'delete', row.id, async () => {
-		await unregisterDeployKey(row);
+		await dropDeployKey(row);
 		await destroyApp(row);
 		fakeSetProcess(pm2Name(row.id), null);
 		// attached sites were disabled by the row delete; Caddy must stop proxying to the dead port

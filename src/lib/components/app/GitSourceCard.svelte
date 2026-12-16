@@ -9,11 +9,9 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
-	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import type { DeploySource } from '#lib/apps.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { postAction } from '#lib/post-action.js';
 	import { copyText } from '#lib/clipboard.js';
 
 	let {
@@ -33,20 +31,8 @@
 	let saving = $state(false);
 	let error = $state<string | null>(null);
 	let fieldErrors = $state<Record<string, string>>({});
-	let registering = $state(false);
 
 	const act = (name: string): string => `${page.url.search ? `${page.url.search}&` : '?'}/${name}`;
-
-	async function registerKey(repo: string): Promise<void> {
-		registering = true;
-		try {
-			const r = await postAction(act('registerKey'), {});
-			if (r.ok) toast.success(m.apps_key_register_done({ repo }));
-			else toast.error(r.error);
-		} finally {
-			registering = false;
-		}
-	}
 
 	async function copyKey(key: string): Promise<void> {
 		try {
@@ -125,19 +111,6 @@
 				>
 					<GithubIcon class="size-4" />{git.repo}
 				</a>
-				{#if git.keyRegistered}
-					<StatusBadge tone="ok" text={m.apps_key_registered()} />
-				{:else}
-					<LoadingButton
-						type="button"
-						variant="secondary"
-						class="tap"
-						loading={registering}
-						onclick={() => void registerKey(git.repo!)}
-					>
-						{m.apps_key_register()}
-					</LoadingButton>
-				{/if}
 			</div>
 		{/if}
 		{#if git?.publicKey}

@@ -9,6 +9,7 @@ import { deploy } from '#lib/server/db/schema.js';
 import type { OpName, OpParams, OpResult } from '#lib/shared/agent/ops.js';
 import { splitArgs } from '#lib/server/argv.js';
 import { ENV_KEYS_VAR, envFileStep } from '#lib/server/env-file.js';
+import { accountAccess, dropDeployKey, type GitAccess } from '#lib/server/git-access.js';
 import {
 	INSPECT_STEP,
 	inspectStep,
@@ -296,22 +297,36 @@ export function parseLsRemote(text: string): string | null {
  */
 export async function remoteHead(
 	agent: AgentLike,
-	ctx: { user: string; dir: string; source: { url: string; branch: string } }
+	ctx: {
+		user: string;
+		dir: string;
+		source: { url: string; branch: string };
+		access?: GitAccess | null;
+	}
 ): Promise<string | null> {
 	let out = '';
 	const r = await agent.call(
 		'job.runSteps',
 		{
 			lockKey: `${ctx.dir}:ls-remote`,
-			user: ctx.user,
+			user: ctx.access?.user ?? ctx.user,
 			cwd: ctx.dir,
-			env: { GIT_SSH_COMMAND: gitSshCommand(ctx.dir), GIT_TERMINAL_PROMPT: '0' },
+			env: ctx.access?.env ?? {
+				GIT_SSH_COMMAND: gitSshCommand(ctx.dir),
+				GIT_TERMINAL_PROMPT: '0'
+			},
 			path: [],
 			steps: [
 				{
 					name: 'ls-remote',
 					cmd: 'git',
-					args: ['ls-remote', '--heads', '--', ctx.source.url, ctx.source.branch],
+					args: [
+						'ls-remote',
+						'--heads',
+						'--',
+						ctx.access?.url ?? ctx.source.url,
+						ctx.source.branch
+					],
 					timeoutMs: 30_000,
 					okCodes: [0]
 				}
@@ -457,6 +472,12 @@ export async function runDeploy(
 		emit,
 		signal: opts.signal
 	});
+	const chownRelease = (user: string) =>
+		d.agent.call(
+			'fs.chown',
+			{ path: releaseDir, user, group: user, recursive: true },
+			{ timeoutMs: 300_000 }
+		);
 	const switchTo = (dir: string) => runSteps('switch', switchSteps(row.dir, dir));
 	const base = pm2Name(row.id);
 	const planAgent = {
@@ -551,9 +572,24 @@ export async function runDeploy(
 		emit(`== deploy ${opts.kind} -> ${releaseDir}`);
 		if (opts.kind === 'git') {
 			if (source.kind !== 'git') throw new Error('app has no git source');
-			commit = await runSteps('deploy', cloneSteps(source, releaseDir), {
-				GIT_SSH_COMMAND: gitSshCommand(row.dir)
-			});
+			const access = accountAccess(source, d.db);
+			if (access) {
+				await d.agent.call('fs.mkdir', { path: releaseDir });
+				await chownRelease(access.user);
+				const clone = makeStepRunner({
+					agent: d.agent,
+					user: access.user,
+					dir: row.dir,
+					emit,
+					signal: opts.signal
+				});
+				const from = { url: access.url, branch: source.branch };
+				commit = await clone('deploy', cloneSteps(from, releaseDir), access.env);
+				await chownRelease(row.user);
+			} else
+				commit = await runSteps('deploy', cloneSteps(source, releaseDir), {
+					GIT_SSH_COMMAND: gitSshCommand(row.dir)
+				});
 		} else if (opts.kind === 'archive') {
 			if (!opts.archivePath) throw new Error('archive path missing');
 			await extractArchive(d.agent, opts.archivePath, releaseDir, row.user, emit, opts.signal);
@@ -588,6 +624,8 @@ export async function runDeploy(
 			emit(`-- healthy (${h.status}) after ${Math.round(h.ms / 1000)} s`);
 		}
 		setCurrentRelease(row.id, releaseDir, d.db);
+		// the clone went through the account: the key in the repository is no longer used
+		if (opts.kind === 'git') await dropDeployKey(row, d.db);
 		if (opts.kind !== 'rollback')
 			await runSteps('prune', [pruneStep()]).catch((e: Error) =>
 				emit(`-- prune skipped: ${e.message}`)
