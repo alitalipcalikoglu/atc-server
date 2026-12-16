@@ -17,10 +17,10 @@
 	--secondary: oklch(0.97 0 0);
 	--secondary-foreground: oklch(0.205 0 0);
 	--muted: oklch(0.97 0 0);
-	--muted-foreground: oklch(0.556 0 0);
+	--muted-foreground: oklch(0.52 0 0); /* 4.5:1 on --muted even at 12 px (badges) */
 	--accent: oklch(0.97 0 0);
 	--accent-foreground: oklch(0.205 0 0);
-	--destructive: oklch(0.577 0.245 27.325);
+	--destructive: oklch(0.48 0.22 27.325); /* readable on its 15 % tint (error badges) */
 	--border: oklch(0.922 0 0);
 	--input: oklch(0.922 0 0);
 	--ring: oklch(0.708 0 0);
@@ -137,9 +137,10 @@
 }
 
 :root {
-	--success: oklch(0.5 0.14 150);
-	--warning: oklch(0.52 0.12 65);
-	--info: oklch(0.5 0.15 255);
+	/* light tones are dark enough for 4.5:1 on their 15 % tints (badges, alerts, links in alerts) */
+	--success: oklch(0.46 0.14 150);
+	--warning: oklch(0.46 0.12 65);
+	--info: oklch(0.48 0.15 255);
 	--on-accent: oklch(1 0 0);
 }
 

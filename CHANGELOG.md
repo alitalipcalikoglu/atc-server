@@ -4,6 +4,13 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Eklenenler
+- Erişilebilirlik taraması `e2e/a11y.e2e.ts`: her sayfa ve sekme (giriş sayfası, uygulama ve site ayrıntıları dahil) açık ve koyu temada, masaüstü ve telefonda axe-core ile WCAG 2.2 AA'ya göre taranır; `serious`/`critical` ihlaller testi düşürür, hafif olanlar yazdırılır. Sürüm kontrol listesinin parçasıdır.
+
+### Düzeltilenler
+- Açık tema kontrastı: rozet, uyarı kutusu ve uyarı içi bağlantı metinleri 4.5:1'in altındaydı (ör. durum rozetleri 3.6–4.4:1). Sessiz metin, başarı, uyarı, bilgi ve hata tonları koyulaştırıldı; koyu tema değişmedi.
+- Tablolar: bağlantı içermeyen geniş bir tablo (ağ arayüzleri, kapsayıcı ayrıntısı) yalnızca fareyle kaydırılabiliyordu; tablo kabı artık odak alır ve klavyeyle kaydırılır.
+
 ## [1.2.0] - 2026-12-16
 
 ### Eklenenler
