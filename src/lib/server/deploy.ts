@@ -8,6 +8,7 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { deploy } from '#lib/server/db/schema.js';
 import type { OpName, OpParams, OpResult } from '#lib/shared/agent/ops.js';
 import { splitArgs } from '#lib/server/argv.js';
+import { ENV_KEYS_VAR, envFileStep } from '#lib/server/env-file.js';
 import {
 	INSPECT_STEP,
 	inspectStep,
@@ -96,9 +97,9 @@ type JobStep = {
 
 /** `npm ci` refuses a project without a lock file; such a release is installed with `npm install`. */
 const NPM_CI_SCRIPT = [
-	'if [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then exec npm ci; fi',
+	'if [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then exec npm ci "$@"; fi',
 	'echo "no package-lock.json: running npm install instead of npm ci"',
-	'exec npm install --no-audit --no-fund'
+	'exec npm install --no-audit --no-fund "$@"'
 ].join('\n');
 
 export function recipeToSteps(recipe: RecipeStep[], cwd: string): JobStep[] {
@@ -106,8 +107,8 @@ export function recipeToSteps(recipe: RecipeStep[], cwd: string): JobStep[] {
 		const [cmd, ...args] = splitArgs(r.command);
 		if (!cmd) throw new Error(`recipe step ${r.name}: empty command`);
 		const step = { name: r.name, cwd, timeoutMs: r.timeoutMs, okCodes: [0] };
-		if (cmd === 'npm' && args.length === 1 && args[0] === 'ci')
-			return { ...step, cmd: 'bash', args: ['-c', NPM_CI_SCRIPT] };
+		if (cmd === 'npm' && args[0] === 'ci')
+			return { ...step, cmd: 'bash', args: ['-c', NPM_CI_SCRIPT, 'npm-ci', ...args.slice(1)] };
 		return { ...step, cmd, args };
 	});
 }
@@ -206,7 +207,8 @@ const shq = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
 
 /**
  * Links every shared path of the app into the release: the first release that carries the path seeds
- * shared/ with it, a path nobody has yet becomes an empty directory, and the release copy is replaced by
+ * shared/ with it, a path nobody has yet becomes an empty directory (a database file is left for the app
+ * to create through the link), and the release copy is replaced by
  * a symlink so uploads and database files survive deploys and the pruning of old releases.
  */
 export function sharedSteps(dir: string, releaseDir: string, paths: string[]): JobStep[] {
@@ -217,7 +219,9 @@ export function sharedSteps(dir: string, releaseDir: string, paths: string[]): J
 		`  s=${shq(dir)}/shared/$p; r=${shq(releaseDir)}/$p`,
 		'  mkdir -p "$(dirname "$s")" "$(dirname "$r")"',
 		'  if [ ! -e "$s" ]; then',
-		'    if [ -e "$r" ] && [ ! -L "$r" ]; then mv -T "$r" "$s"; else mkdir -p "$s"; fi',
+		'    if [ -e "$r" ] && [ ! -L "$r" ]; then mv -T "$r" "$s"; else',
+		'      case "$p" in *.db|*.sqlite|*.sqlite3) ;; *) mkdir -p "$s";; esac',
+		'    fi',
 		'  fi',
 		'  rm -rf "$r"; ln -sfn "$s" "$r"',
 		'  echo "$p -> shared/$p"',
@@ -496,12 +500,15 @@ export async function runDeploy(
 					interpreter: entry.interpreter === 'none' ? 'none' : nodeBin,
 					args: entry.args,
 					nodeArgs: entry.nodeArgs,
-					env: { ...baseEnv, ...userEnv, ...entry.env },
+					// the panel's values are this server's own: they win over the repository's defaults
+					env: { ...baseEnv, ...entry.env, ...userEnv },
 					instances: entry.instances,
 					execMode: entry.execMode,
 					...(entry.maxMemory ? { maxMemoryRestart: entry.maxMemory } : {}),
 					logDir: `${row.dir}/logs`,
 					killTimeoutMs: 5000,
+					autorestart: entry.autorestart,
+					...(entry.cron ? { cronRestart: entry.cron } : {}),
 					replace: true
 				},
 				{ timeoutMs: 120_000 }
@@ -517,8 +524,10 @@ export async function runDeploy(
 				.call('pm2.describe', { name }, { timeoutMs: 15_000 })
 				.then((r) => r.processes ?? [])
 				.catch(() => []);
-			const bad = procs.find(
-				(p) => (p.status !== 'online' && p.status !== 'launching') || p.restarts > 0
+			const bad = procs.find((p) =>
+				p.scheduled
+					? p.status === 'errored'
+					: (p.status !== 'online' && p.status !== 'launching') || p.restarts > 0
 			);
 			if (!bad) continue;
 			const tail = await d.agent
@@ -542,19 +551,24 @@ export async function runDeploy(
 		emit(`== deploy ${opts.kind} -> ${releaseDir}`);
 		if (opts.kind === 'git') {
 			if (source.kind !== 'git') throw new Error('app has no git source');
-			commit = await runSteps(
-				'deploy',
-				[...cloneSteps(source, releaseDir), ...recipeToSteps(appRecipe(row), releaseDir)],
-				{ ...appEnv(row), GIT_SSH_COMMAND: gitSshCommand(row.dir) }
-			);
+			commit = await runSteps('deploy', cloneSteps(source, releaseDir), {
+				GIT_SSH_COMMAND: gitSshCommand(row.dir)
+			});
 		} else if (opts.kind === 'archive') {
 			if (!opts.archivePath) throw new Error('archive path missing');
 			await extractArchive(d.agent, opts.archivePath, releaseDir, row.user, emit, opts.signal);
-			await runSteps('deploy', recipeToSteps(appRecipe(row), releaseDir), appEnv(row));
 		} else {
 			emit(`-- rollback to ${releaseDir}`);
 		}
+		// before the recipe: its migrations and seeds must reach the kept database, not a copy
 		await runSteps('shared', sharedSteps(row.dir, releaseDir, appSharedPaths(row)));
+		const env = appEnv(row);
+		await runSteps('env', [envFileStep(nodeBin, releaseDir)], {
+			...env,
+			[ENV_KEYS_VAR]: Object.keys(env).join(',')
+		});
+		if (opts.kind !== 'rollback')
+			await runSteps('deploy', recipeToSteps(appRecipe(row), releaseDir), env);
 		await switchTo(releaseDir);
 		started = await startFor(releaseDir);
 		await verifyStarted(started);

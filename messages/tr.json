@@ -1060,7 +1060,7 @@
 	"apps_error_max_memory": "Bellek sınırı geçersiz.",
 	"apps_error_recipe": "Dağıtım adımları geçersiz: her adımın bir adı ve komutu olmalı.",
 	"apps_field_shared_paths": "Kalıcı yollar",
-	"apps_field_shared_paths_help": "Her satıra sürüm dizinine göre bir yol (uploads, data/app.db). Bu yollar shared/ altında tutulur ve her sürüme bağlanır; böylece yüklemeler ve veritabanı dosyaları dağıtımlar arasında korunur. Sürümde olmayan bir yol boş dizin olarak oluşturulur. İsteğe bağlı.",
+	"apps_field_shared_paths_help": "Her satıra sürüm dizinine göre bir yol (uploads, data/app.db). Bu yollar shared/ altında tutulur ve her sürüme bağlanır; böylece yüklemeler ve veritabanı dosyaları dağıtımlar arasında korunur. Sürümde olmayan bir yol boş dizin olarak oluşturulur; .db, .sqlite ve .sqlite3 dosyalarını uygulama ilk açılışta kendisi oluşturur. İsteğe bağlı.",
 	"apps_error_shared_paths": "Yollar geçersiz: yalnızca harf, rakam, nokta, tire ve / kullanılabilir; .. ve baştaki / yasaktır.",
 	"apps_group_app": "Uygulama",
 	"apps_group_app_desc": "Kaynak, giriş betiği, Node sürümü ve dağıtımlar arasında korunan yollar.",

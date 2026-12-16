@@ -82,7 +82,10 @@ export const entryName = (id: string, processName: string): string | null =>
 	processName.startsWith(`${pm2Name(id)}:`) ? processName.slice(pm2Name(id).length + 1) : null;
 
 /** One summary for an app that runs several pm2 processes (ecosystem entries): sums and the worst status. */
-export function aggregateProcesses(list: readonly AppProcess[]): AppProcess | null {
+export function aggregateProcesses(all: readonly AppProcess[]): AppProcess | null {
+	// a nightly job that has finished does not make the app stopped
+	const steady = all.filter((p) => !p.scheduled || p.status === 'errored');
+	const list = steady.length ? steady : all;
 	if (list.length === 0) return null;
 	if (list.length === 1) return list[0];
 	const worst = [...list].sort((a, b) => rank(a.status) - rank(b.status))[0];

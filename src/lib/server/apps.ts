@@ -68,7 +68,8 @@ export const sharedPath = z
 	}, 'path')
 	.transform((p) => p.replace(/\/+$/, ''));
 export const DEFAULT_RECIPE: RecipeStep[] = [
-	{ name: 'install', command: 'npm ci', timeoutMs: 600_000 },
+	// with dev packages: NODE_ENV=production would leave out the build tools; `prune` drops them again
+	{ name: 'install', command: 'npm ci --include=dev', timeoutMs: 600_000 },
 	{ name: 'build', command: 'npm run build --if-present', timeoutMs: 900_000 },
 	{ name: 'prune', command: 'npm prune --omit=dev', timeoutMs: 300_000 }
 ];

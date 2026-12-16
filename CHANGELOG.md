@@ -32,6 +32,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Uygulama › Dağıt: `package-lock.json` içermeyen projeler varsayılan `npm ci` adımında düşüyordu; kilit dosyası yoksa `npm install` çalışır ve günlükte yazar.
 - Kurulum: birkaç güncellemeden sonra pm2'nin çalıştığı sürüm dizini siliniyor, hiçbir uygulama başlatılamıyordu (`Cannot find module … ProcessContainerFork.js`). Kurulum bu dizini artık korur; eski kurulumlarda pm2'yi bir kez yeniden başlatır, uygulamalar kısa süre kapanıp açılır.
 - Uygulama › Dağıt: ortam değişkenleri yalnızca çalışan sürece veriliyordu; kurulum, derleme ve diğer dağıtım adımları da artık aynı değerlerle çalışır (derlemede `SESSION_SECRET is not set` gibi hatalar).
+- Uygulama › Dağıt: sürümde `.env` yoksa panel, ortam değişkenlerinden bir tane yazar (yalnızca uygulama hesabı okur); `node --env-file=.env`, dotenv ve Vite kullanan projeler değişmeden çalışır. Depoyla gelen `.env` dosyasına dokunulmaz.
+- Uygulama › Dağıt: `ecosystem.config` içindeki `cwd: __dirname` ve `path.join(__dirname, …)` yolları reddediliyordu; sürüm içindeki mutlak yollar artık kabul edilir. `cron_restart` ve `autorestart: false` uygulanır; işini bitirip kapanan zamanlanmış süreç dağıtımı düşürmez, uygulamayı durmuş göstermez.
+- Uygulama › Dağıt: varsayılan kurulum adımı `npm ci --include=dev`; production modunda derleme araçları kurulmadığı için derleme `vite: not found` ile düşüyordu.
+- Uygulama › Dağıt: kalıcı yollar dağıtım adımlarından önce bağlanır, böylece göçler korunan veritabanında çalışır; olmayan `.db`/`.sqlite` yolu dizin olarak oluşturulmaz. Paneldeki değişken, depodaki varsayılanı ezer.
 - Docker › Günlükler: temizleme ve otomatik kırpma günlük dosyasını sıfırlıyordu; Docker bundan sonra "son N satır" isteklerine hiç yanıt vermiyor ve işlemciyi doldurabiliyordu, sayfa açılmıyordu. Dosya artık boyutu korunarak boşaltılır, döndürülmüş kopyalar da silinir; panel son satırları dosyadan okur.
 - Docker: `latest` etiketi çok etiketli imajlarda da (nginx) sürüm listesinde yer alır.
 

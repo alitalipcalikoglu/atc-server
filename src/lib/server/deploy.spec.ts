@@ -101,7 +101,10 @@ describe('deploy helpers', () => {
 		expect(releaseName(new Date('2026-12-14T15:04:05.123Z'))).toBe('20261214-150405');
 	});
 	it('installs with npm ci only when the release has a lock file', () => {
-		const [step] = recipeToSteps([{ name: 'i', command: 'npm ci', timeoutMs: 1000 }], '/r');
+		const [step] = recipeToSteps(
+			[{ name: 'i', command: 'npm ci --include=dev', timeoutMs: 1000 }],
+			'/r'
+		);
 		const dir = mkdtempSync(join(tmpdir(), 'atc-npm-ci-'));
 		try {
 			// a stand-in npm that prints its arguments
@@ -112,9 +115,9 @@ describe('deploy helpers', () => {
 					env: { PATH: `${dir}:/usr/bin:/bin` },
 					encoding: 'utf8'
 				});
-			expect(run()).toContain('npm install --no-audit --no-fund');
+			expect(run()).toContain('npm install --no-audit --no-fund --include=dev');
 			writeFileSync(join(dir, 'package-lock.json'), '{}');
-			expect(run()).toBe('npm ci\n');
+			expect(run()).toBe('npm ci --include=dev\n');
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
@@ -153,10 +156,10 @@ describe('runDeploy', () => {
 			commit: 'abc123',
 			releaseDir: '/srv/apps/shop/releases/20261214-150000'
 		});
-		const steps = (
-			calls.find((c) => c.op === 'job.runSteps')!.params as { steps: { name: string }[] }
-		).steps.map((s) => s.name);
-		expect(steps).toEqual(['clone', 'commit', 'install', 'build', 'prune']);
+		const steps = calls
+			.filter((c) => c.op === 'job.runSteps')
+			.flatMap((c) => (c.params as { steps: { name: string }[] }).steps.map((s) => s.name));
+		expect(steps.slice(0, 6)).toEqual(['clone', 'commit', 'env-file', 'install', 'build', 'prune']);
 		const start = calls.find((c) => c.op === 'pm2.start')!.params as {
 			env: Record<string, string>;
 			interpreter: string;
@@ -234,7 +237,14 @@ describe('runDeploy', () => {
 		const runs = calls
 			.filter((c) => c.op === 'job.runSteps')
 			.map((c) => (c.params as { steps: { name: string; args: string[] }[] }).steps);
-		expect(runs.map((r) => r[0].name)).toEqual(['clone', 'shared', 'link', 'prune']);
+		expect(runs.map((r) => r[0].name)).toEqual([
+			'clone',
+			'shared',
+			'env-file',
+			'install',
+			'link',
+			'prune'
+		]);
 		const script = runs[1][0].args[1];
 		expect(script).toContain("for p in 'uploads' 'prisma/app.db'; do");
 		expect(script).toContain("s='/srv/apps/shop'/shared/$p");

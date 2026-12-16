@@ -187,7 +187,9 @@ export const pm2Process = z.object({
 	interpreter: z.string().nullable(),
 	outLog: z.string().nullable(),
 	errLog: z.string().nullable(),
-	version: z.string().nullable()
+	version: z.string().nullable(),
+	/** Runs on a schedule and exits by itself: stopped is its normal state. */
+	scheduled: z.boolean().optional()
 });
 export type Pm2Process = z.infer<typeof pm2Process>;
 
@@ -1143,6 +1145,9 @@ export const ops = {
 					.optional(),
 				logDir: absPath,
 				killTimeoutMs: z.number().int().min(1000).max(120_000).default(5000),
+				/** false: a one-shot process, not started again when it exits. */
+				autorestart: z.boolean().default(true),
+				cronRestart: z.string().max(100).optional(),
 				replace: z.boolean().default(true)
 			})
 			.strict(),

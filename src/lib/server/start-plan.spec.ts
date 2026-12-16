@@ -40,6 +40,34 @@ describe('parseEcosystem', () => {
 		});
 		expect(entries[2]).toMatchObject({ interpreter: 'none', execMode: 'fork' });
 	});
+	it('takes absolute paths inside the release and scheduled one-shot entries', () => {
+		const [web, backup, worker] = parseEcosystem(
+			{
+				apps: [
+					{ name: 'web', script: '/r/1/build/index.js', cwd: '/r/1' },
+					{
+						name: 'bk',
+						script: 'b.mjs',
+						cwd: '/r/1',
+						autorestart: false,
+						cron_restart: '15 3 * * *'
+					},
+					{ name: 'w', script: '/r/1/jobs/w.js', cwd: '/r/1/jobs' }
+				]
+			},
+			'/r/1'
+		);
+		expect(web).toMatchObject({
+			script: 'build/index.js',
+			cwd: null,
+			autorestart: true,
+			cron: null
+		});
+		expect(backup).toMatchObject({ autorestart: false, cron: '15 3 * * *' });
+		expect(worker).toMatchObject({ script: 'w.js', cwd: 'jobs' });
+		for (const bad of [{ script: '/etc/passwd' }, { script: 'a.js', cwd: '/r/2' }])
+			expect(() => parseEcosystem([bad], '/r/1')).toThrow(StartPlanError);
+	});
 	it('accepts a bare array and rejects escapes and foreign interpreters', () => {
 		expect(parseEcosystem([{ script: 'a.js' }])).toHaveLength(1);
 		expect(() => parseEcosystem({ apps: [] })).toThrow(StartPlanError);

@@ -28,6 +28,7 @@ type Pm2Env = Record<string, unknown> & {
 	pm_out_log_path?: string;
 	pm_err_log_path?: string;
 	version?: string;
+	autorestart?: boolean;
 };
 type Description = {
 	name: string;
@@ -151,7 +152,8 @@ export function toProcess(d: Description): Pm2Process {
 		interpreter: env.exec_interpreter ?? null,
 		outLog: env.pm_out_log_path ?? null,
 		errLog: env.pm_err_log_path ?? null,
-		version: env.version ?? null
+		version: env.version ?? null,
+		scheduled: env.autorestart === false
 	};
 }
 
@@ -225,7 +227,8 @@ defineOp('pm2.start', async (p) => {
 		error_file: `${p.logDir}/err.log`,
 		merge_logs: true,
 		kill_timeout: p.killTimeoutMs,
-		autorestart: true,
+		autorestart: p.autorestart,
+		...(p.cronRestart ? { cron_restart: p.cronRestart } : {}),
 		...(p.maxMemoryRestart ? { max_memory_restart: p.maxMemoryRestart } : {})
 	};
 	if (p.replace) {

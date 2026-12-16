@@ -1,7 +1,7 @@
 // What pm2 runs for an app: the start file the user typed, or, when it is left empty, the entries of
 // an ecosystem file found in the release (pm2's own format, one process per entry) or the
 // package.json `start` script. Pure helpers are exported for tests; the resolver asks the agent.
-import { dirname } from 'node:path';
+import { dirname, posix } from 'node:path';
 import { z } from 'zod';
 import { RESERVED_ENV, type AppRow } from '#lib/server/apps.js';
 import { splitArgs } from '#lib/server/argv.js';
@@ -29,6 +29,10 @@ export type StartEntry = {
 	execMode: 'fork' | 'cluster';
 	env: Record<string, string>;
 	maxMemory: string | null;
+	/** false: a job that exits by itself (usually with `cron`). */
+	autorestart: boolean;
+	/** Cron pattern that starts the process again. */
+	cron: string | null;
 };
 export type StartPlan = {
 	kind: 'script' | 'ecosystem' | 'package';
@@ -59,7 +63,10 @@ const ecosystemEntry = z
 		exec_mode: z.string().optional(),
 		env: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
 		env_production: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
-		max_memory_restart: z.union([z.string(), z.number()]).optional()
+		max_memory_restart: z.union([z.string(), z.number()]).optional(),
+		autorestart: z.boolean().optional(),
+		cron_restart: z.union([z.string().max(100), z.literal(0)]).nullish(),
+		cron: z.string().max(100).optional()
 	})
 	.loose();
 
@@ -83,8 +90,25 @@ const baseName = (script: string) =>
 		.pop()!
 		.replace(/\.[cm]?[jt]s$/, '');
 
+/** `cwd: __dirname` and `path.join(__dirname, …)` evaluate to paths inside the release: made relative. */
+function insideRelease(item: unknown, releaseDir: string): unknown {
+	if (!item || typeof item !== 'object') return item;
+	const e: Record<string, unknown> = { ...item };
+	const abs = (v: unknown): v is string => typeof v === 'string' && v.startsWith('/');
+	const cwd = abs(e.cwd)
+		? posix.normalize(e.cwd)
+		: posix.join(releaseDir, typeof e.cwd === 'string' ? e.cwd : '');
+	if (abs(e.script)) e.script = posix.relative(cwd, e.script);
+	if (abs(e.cwd)) {
+		const rel = posix.relative(releaseDir, cwd);
+		if (rel) e.cwd = rel;
+		else delete e.cwd;
+	}
+	return e;
+}
+
 /** The `apps` of an ecosystem file (already evaluated to JSON) as start entries. */
-export function parseEcosystem(raw: unknown): StartEntry[] {
+export function parseEcosystem(raw: unknown, releaseDir = '/'): StartEntry[] {
 	const list = Array.isArray(raw)
 		? raw
 		: ((raw as { apps?: unknown })?.apps ??
@@ -94,7 +118,7 @@ export function parseEcosystem(raw: unknown): StartEntry[] {
 	if (list.length > MAX_ENTRIES) throw new StartPlanError(`more than ${MAX_ENTRIES} apps`);
 	const used = new Set<string>();
 	return list.map((item, i) => {
-		const r = ecosystemEntry.safeParse(item);
+		const r = ecosystemEntry.safeParse(releaseDir === '/' ? item : insideRelease(item, releaseDir));
 		if (!r.success)
 			throw new StartPlanError(`apps[${i}]: ${r.error.issues[0]?.message ?? 'invalid'}`);
 		const e = r.data;
@@ -127,7 +151,9 @@ export function parseEcosystem(raw: unknown): StartEntry[] {
 			instances: cluster ? instances : 1,
 			execMode: cluster && interpreter !== 'none' ? 'cluster' : 'fork',
 			env: { ...dropReserved(e.env), ...dropReserved(e.env_production) },
-			maxMemory: mem && /^\d+[KMG]$/.test(mem) ? mem : null
+			maxMemory: mem && /^\d+[KMG]$/.test(mem) ? mem : null,
+			autorestart: e.autorestart ?? true,
+			cron: e.cron_restart || e.cron || null
 		};
 	});
 }
@@ -173,6 +199,8 @@ export function entryFromStart(argv: string[], nodeBin: string): StartEntry {
 		execMode: 'fork' as const,
 		env: {},
 		maxMemory: null,
+		autorestart: true,
+		cron: null,
 		interpreter: 'node' as const
 	};
 	if (argv[0] === 'node') {
@@ -205,7 +233,9 @@ export function planFromRow(
 				instances: row.instances,
 				execMode: row.execMode,
 				env: {},
-				maxMemory: row.maxMemory
+				maxMemory: row.maxMemory,
+				autorestart: true,
+				cron: null
 			}
 		]
 	};
@@ -253,7 +283,7 @@ export async function resolveStartPlan(
 		} catch {
 			throw new StartPlanError(`${file} could not be evaluated`);
 		}
-		return { kind: 'ecosystem', file, entries: parseEcosystem(json) };
+		return { kind: 'ecosystem', file, entries: parseEcosystem(json, releaseDir) };
 	}
 	if (await agent.exists(`${releaseDir}/package.json`)) {
 		const argv = parsePackageStart(await agent.read(`${releaseDir}/package.json`));

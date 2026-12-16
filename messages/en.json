@@ -1060,7 +1060,7 @@
 	"apps_error_max_memory": "The memory limit is invalid.",
 	"apps_error_recipe": "The deploy steps are invalid: every step needs a name and a command.",
 	"apps_field_shared_paths": "Persistent paths",
-	"apps_field_shared_paths_help": "One release-relative path per line (uploads, data/app.db). They live under shared/ and are linked into every release, so uploads and database files survive deploys. A path the release lacks is created as an empty directory. Optional.",
+	"apps_field_shared_paths_help": "One release-relative path per line (uploads, data/app.db). They live under shared/ and are linked into every release, so uploads and database files survive deploys. A path the release lacks is created as an empty directory; the app creates .db, .sqlite and .sqlite3 files itself on its first start. Optional.",
 	"apps_error_shared_paths": "Invalid paths: only letters, digits, dots, dashes and / are allowed; .. and a leading / are not.",
 	"apps_group_app": "Application",
 	"apps_group_app_desc": "Source, entry script, Node version and the paths kept across deploys.",
