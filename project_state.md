@@ -143,3 +143,5 @@
 - 2026-12-17 — Debian 12/13 ve Ubuntu 26.04 eklendi (faz 24). Denemeler systemd kapsayıcılarında, arm64. Bulunan hatalar: Ubuntu 24.04'te ilk bağlantıdan önce `/run/sshd` yok; Debian'da `ssh.service` reload başarısız, bu yüzden restart.
 - 2026-12-17 — Karar (kullanıcı): açılmış yedekten öğe öğe yerine geri yükleme yapılır; mevcut olanın yerine yedekteki geçer, bütün ilişkiler korunur (faz 25).
 - 2026-12-17 — Karar (kullanıcı): yalnızca panelden oluşturulanlar yedeklenir; panel dışında elle açılmış hiçbir şey (kapsayıcı, volume) yedeğe girmez.
+- 2026-12-17 — Karar (kullanıcı): bir kapsayıcıya ve yığındaki her uygulamaya ayrı ayrı web sitesi bağlanır, sitenin ayarı kapsayıcıdan kendiliğinden kaydedilir (faz 26, faz 25'ten önce).
+- 2026-12-17 — v1.9.0: işletim sistemi katmanı, Debian 12/13, Ubuntu 26.04, açılmış yedek uyarısı.

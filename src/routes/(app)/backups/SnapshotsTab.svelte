@@ -55,7 +55,9 @@
 {#snippet snapshotCell(s: SnapshotView)}
 	<div class="flex flex-col">
 		<code class="text-sm">{s.shortId}</code>
-		<Muted as="span">{formatDateTime(s.time)}</Muted>
+		<span class="break-normal">
+			<Muted as="span" data-testid="snapshot-time">{formatDateTime(s.time)}</Muted>
+		</span>
 	</div>
 {/snippet}
 

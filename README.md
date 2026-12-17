@@ -58,7 +58,7 @@ curl -fsSL https://raw.githubusercontent.com/alitalipcalikoglu/atc-server/main/i
   | sudo bash -s -- --domain panel.ornek.com --ssl --yes
 ```
 
-Belirli bir sürüm için `--release v1.8.0`, yerel bir kopyadan kurmak için `sudo ./install.sh --from /yol/kopya` kullanılır. Yeniden çalıştırmak güvenlidir: uygulama güncellenir, `/etc/atc-server` altındaki yapılandırma korunur.
+Belirli bir sürüm için `--release v1.9.0`, yerel bir kopyadan kurmak için `sudo ./install.sh --from /yol/kopya` kullanılır. Yeniden çalıştırmak güvenlidir: uygulama güncellenir, `/etc/atc-server` altındaki yapılandırma korunur.
 
 Adım adım anlatım, güvenlik duvarı ve sorun giderme: [docs/KURULUM.md](docs/KURULUM.md).
 

@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-17
+
 ### Eklenenler
 - Debian 12 ve 13 ile Ubuntu 26.04 desteklenir. `npm run test:os` paneli temiz sistemlere kurup sisteme özgü bütün işlemleri çalıştırır.
 - Yedekler › Anlık görüntüler: zaten açılmış bir dosya ya da veritabanı yedeği yeniden açılmak istenirse panel uyarır ve yerini gösterir. "Sil ve yeniden aç" önce yenisini açar, sonra eskisini siler.
@@ -11,6 +13,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Düzeltilenler
 - Arka plan işleri: pencerede işler arasında gezerken "Çıktı bekleniyor" yazısı bir an görünüp ekranı titretiyordu; biten işin rozeti de bir an "sürüyor" oluyordu.
+- Yedekler: telefonda anlık görüntünün saati ortadan bölünmez.
 - Yedekler: depodan ikinci kez alınan veritabanı yedeği aynı dosyayı gösteren ikinci bir satır açıyordu; birini silmek diğerini de bozuyordu.
 - Listeler: telefonda uzun kayıt adları ve site adresleri yandaki sütuna taşmaz, alt satıra geçer.
 - Siteler: HTTPS rozeti kısaldı ("HTTPS · tarih"); telefonda anahtarın altına girmez.
