@@ -32,16 +32,18 @@
 </script>
 
 {#snippet nameCell(r: RepoView)}
-	<span class="font-medium break-words">{r.name}</span>
+	<div class="flex flex-wrap items-baseline gap-x-2">
+		<span class="font-medium break-words">{r.name}</span>
+		{#if r.stats}
+			<span class="text-sm text-muted-foreground" data-testid="repo-size">
+				{m.backup_repo_size({
+					size: formatBytes(r.stats.size),
+					snapshots: r.stats.snapshots
+				})}
+			</span>
+		{/if}
+	</div>
 	<code class="text-sm break-all text-muted-foreground">{r.target}</code>
-	{#if r.stats}
-		<span class="text-sm text-muted-foreground">
-			{m.backup_repo_size({
-				size: formatBytes(r.stats.size),
-				snapshots: r.stats.snapshots
-			})}
-		</span>
-	{/if}
 	<div class="pt-1 sm:hidden">{@render lastCell(r)}</div>
 {/snippet}
 
