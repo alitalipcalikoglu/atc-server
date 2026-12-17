@@ -2,7 +2,13 @@
 // view models the components render, plus the attention check the panel home shows.
 import { listDatabaseNames } from '#lib/server/databases.js';
 import { Cached } from '#lib/server/cache.js';
-import { describeRepo, getRepo, listRepos, type BackupRepo } from '#lib/server/backup-repos.js';
+import {
+	describeRepo,
+	isDefaultRepo,
+	getRepo,
+	listRepos,
+	type BackupRepo
+} from '#lib/server/backup-repos.js';
 import {
 	filesSelection,
 	getPlan,
@@ -75,6 +81,8 @@ export type RepoView = {
 	mount: string | null;
 	target: string;
 	passwordless: boolean;
+	/** The server's own repository; it cannot be disconnected. */
+	isDefault: boolean;
 	scheduled: boolean;
 	/** The newest file backup in it. */
 	last: RunView | null;
@@ -225,6 +233,7 @@ export async function loadBackups(
 				...describeRepo(spec),
 				mount: spec.kind === 'local' ? (spec.mount ?? null) : null,
 				passwordless: spec.password === '',
+				isDefault: isDefaultRepo(spec),
 				last: last ? runView(last, names) : null,
 				stats: stats?.value
 					? {

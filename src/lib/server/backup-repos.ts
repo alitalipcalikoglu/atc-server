@@ -7,7 +7,7 @@ import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { backupRepo as table } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
-import { resticRepo, type ResticRepo } from '#lib/shared/agent/ops.js';
+import { DEFAULT_REPO_PATH, resticRepo, type ResticRepo } from '#lib/shared/agent/ops.js';
 
 export type BackupRepo = {
 	id: string;
@@ -42,14 +42,15 @@ function parse(row: typeof table.$inferSelect): BackupRepo[] {
 	}
 }
 
-/** In the order they were connected. */
+/** The server's own repository first, then in the order they were connected. */
 export const listRepos = (db: Db = getDb()): BackupRepo[] =>
 	db
 		.select()
 		.from(table)
 		.orderBy(sql`rowid`)
 		.all()
-		.flatMap(parse);
+		.flatMap(parse)
+		.sort((a, b) => Number(isDefaultRepo(b.spec)) - Number(isDefaultRepo(a.spec)));
 
 export function getRepo(id: string, db: Db = getDb()): BackupRepo | null {
 	const row = db.select().from(table).where(eq(table.id, id)).get();
@@ -57,6 +58,10 @@ export function getRepo(id: string, db: Db = getDb()): BackupRepo | null {
 }
 
 export const hasRepo = (db: Db = getDb()): boolean => listRepos(db).length > 0;
+
+/** The server's own repository: always there, never disconnected. */
+export const isDefaultRepo = (spec: ResticRepo): boolean =>
+	spec.kind === 'local' && spec.path === DEFAULT_REPO_PATH;
 
 /** `wanted`, or with a number behind it while another repository has that name. */
 export function freeName(wanted: string, taken: readonly string[]): string {

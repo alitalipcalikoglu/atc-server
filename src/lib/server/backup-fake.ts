@@ -69,6 +69,13 @@ export const fakeAgent: AgentLike = {
 					mount: null
 				} as OpResult<typeof op>;
 			}
+			case 'restic.wipe': {
+				const { repo } = params as OpParams<'restic.wipe'>;
+				openStore(repo);
+				const path = describeRepo(repo).target;
+				delete fakeState.repos[path];
+				return { ok: true, path } as OpResult<typeof op>;
+			}
 			case 'restic.open':
 				openStore((params as OpParams<'restic.open'>).repo);
 				return { ok: true, mount: null } as OpResult<typeof op>;

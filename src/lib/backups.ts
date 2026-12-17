@@ -179,7 +179,7 @@ export type ActiveBackup =
 	| { kind: 'check'; repo?: string }
 	| { kind: 'renameRepo'; repo: string; name: string }
 	| { kind: 'connect' }
-	| { kind: 'remove'; repo: string; name: string; target: string }
+	| { kind: 'remove'; repo: string; name: string; target: string; local: boolean }
 	| { kind: 'restore'; repo: string; snapshot: string; shortId: string }
 	| {
 			kind: 'pullDump';

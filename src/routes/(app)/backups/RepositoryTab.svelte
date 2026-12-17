@@ -34,6 +34,9 @@
 {#snippet nameCell(r: RepoView)}
 	<div class="flex flex-wrap items-baseline gap-x-2">
 		<span class="font-medium break-words">{r.name}</span>
+		{#if r.isDefault}
+			<StatusBadge tone="muted" text={m.backup_default_badge()} />
+		{/if}
 		{#if r.stats}
 			<span class="text-sm text-muted-foreground" data-testid="repo-size">
 				{m.backup_repo_size({
@@ -144,13 +147,21 @@
 								label={m.backup_repo_rename()}
 								onselect={() => (active = { kind: 'renameRepo', repo: r.id, name: r.name })}
 							/>
-							<RowMenuItem
-								icon={UnplugIcon}
-								label={m.backup_repo_remove()}
-								danger
-								onselect={() =>
-									(active = { kind: 'remove', repo: r.id, name: r.name, target: r.target })}
-							/>
+							{#if !r.isDefault}
+								<RowMenuItem
+									icon={UnplugIcon}
+									label={m.backup_repo_remove()}
+									danger
+									onselect={() =>
+										(active = {
+											kind: 'remove',
+											repo: r.id,
+											name: r.name,
+											target: r.target,
+											local: r.kind === 'local'
+										})}
+								/>
+							{/if}
 						</RowMenu>
 					{/snippet}
 				</ToastForm>

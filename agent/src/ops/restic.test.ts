@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
 	assetFor,
 	exitMeaning,
@@ -7,7 +10,8 @@ import {
 	pruneLine,
 	repoEnv,
 	repoFolder,
-	toSnapshot
+	toSnapshot,
+	wipeRepoFolder
 } from './restic.ts';
 import { findSum } from '../download.ts';
 
@@ -123,5 +127,32 @@ describe('passwordArgs', () => {
 	it('asks restic for an unencrypted repository only when the password is empty', () => {
 		expect(passwordArgs('')).toEqual(['--insecure-no-password']);
 		expect(passwordArgs('pw-12345678')).toEqual([]);
+	});
+});
+
+describe('wipeRepoFolder', () => {
+	let dir: string;
+	beforeEach(async () => {
+		dir = await mkdtemp(join(tmpdir(), 'wipe-'));
+		for (const d of ['data/00', 'index', 'keys', 'locks', 'snapshots'])
+			await mkdir(join(dir, 'repo', d), { recursive: true });
+		await writeFile(join(dir, 'repo', 'config'), 'x');
+	});
+	afterEach(() => rm(dir, { recursive: true, force: true }));
+
+	it('removes the repository with its folder', async () => {
+		await wipeRepoFolder(join(dir, 'repo'));
+		expect(await readdir(dir)).toEqual([]);
+	});
+	it('keeps every file that is not of the repository', async () => {
+		await writeFile(join(dir, 'repo', 'holiday.jpg'), 'x');
+		await wipeRepoFolder(join(dir, 'repo'));
+		expect(await readdir(join(dir, 'repo'))).toEqual(['holiday.jpg']);
+	});
+	it('touches nothing in a folder without a repository, nor the default one', async () => {
+		await mkdir(join(dir, 'other', 'data'), { recursive: true });
+		await expect(wipeRepoFolder(join(dir, 'other'))).rejects.toThrow('no backup repository');
+		expect(await readdir(join(dir, 'other'))).toEqual(['data']);
+		await expect(wipeRepoFolder('/var/backups/atc-restic')).rejects.toThrow('protected');
 	});
 });

@@ -1,9 +1,14 @@
 // Client state of the background-job tray: the job list from `/api/jobs`, refreshed quietly (no
 // global loader) when a job dialog opens or ends and every few seconds while something runs.
-import type { JobSummary } from '#lib/jobs.js';
+// It is also what tells the page that a job ended, whether its window is open or not.
+import { invalidateAll } from '$app/navigation';
+import { jobsEnded, type JobSummary } from '#lib/jobs.js';
 
 let jobs = $state.raw<JobSummary[]>([]);
 let loaded = $state(false);
+/** Lists are applied in the order they were asked for; a late one is dropped. */
+let asked = 0;
+let applied = 0;
 
 export const jobsTray = {
 	get jobs() {
@@ -24,11 +29,17 @@ export const jobsTray = {
 		}
 	},
 	async refresh(): Promise<void> {
+		const turn = ++asked;
 		try {
 			const res = await fetch('/api/jobs', { headers: { accept: 'application/json' } });
 			if (!res.ok) return;
-			jobs = ((await res.json()) as { jobs: JobSummary[] }).jobs;
+			const next = ((await res.json()) as { jobs: JobSummary[] }).jobs;
+			if (turn < applied) return;
+			applied = turn;
+			const ended = loaded && jobsEnded(jobs, next);
+			jobs = next;
 			loaded = true;
+			if (ended) void invalidateAll();
 		} catch {
 			/* offline or signed out: keep the last list */
 		}

@@ -11,6 +11,8 @@ import {
 	deleteRepo,
 	describeRepo,
 	getRepo,
+	hasRepo,
+	isDefaultRepo,
 	listRepos,
 	repoExcludes,
 	updateRepo,
@@ -34,9 +36,11 @@ import { schedule } from '#lib/server/scheduler.js';
 import { getSetting, setSetting, settingSchemas, type SettingValue } from '#lib/server/settings.js';
 import { chmodSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
+import * as m from '#lib/paraglide/messages.js';
 import { APPS_DIR } from '#lib/server/apps.js';
 import { SITES_DIR } from '#lib/server/sites.js';
 import {
+	DEFAULT_REPO_PATH,
 	type OpName,
 	type OpParams,
 	type OpResult,
@@ -71,6 +75,8 @@ const agentOf = (deps: { agent?: AgentLike }) => deps.agent ?? (fake() ? fakeAge
 // ---- settings ----------------------------------------------------------------------------------
 /** Forgets the connection; what is stored in the repository stays there. */
 export function removeRepo(id: string, db: Db = getDb()): void {
+	const repo = getRepo(id, db);
+	if (repo && isDefaultRepo(repo.spec)) throw new Error(m.backup_error_default_repo());
 	deleteRepo(id, db);
 	registerSchedules(db);
 }
@@ -584,6 +590,8 @@ export function installRestic(deps: Deps = {}): Job {
 				}
 			);
 			emit(`restic ${r.version} installed`);
+			const repo = await ensureDefaultRepo(deps);
+			if (repo) emit(`default repository ready: ${describeRepo(repo.spec).target}`);
 			return r;
 		},
 		{ exclusive: true }
@@ -612,6 +620,58 @@ export async function connectRepo(
 	return { existed: r.existed, repo };
 }
 export class RepoExistsError extends Error {}
+
+/** Deletes the files of a repository, then lets go of it; when they cannot be deleted it stays. */
+export function wipeRepo(repo: BackupRepo, deps: Deps = {}): Job {
+	const { db, a } = depsOf(deps);
+	return startJob(
+		'backup.wipe',
+		async (emit, signal) => {
+			if (isDefaultRepo(repo.spec)) throw new Error(m.backup_error_default_repo());
+			const { path } = await inTurn(repo, emit, signal, () => {
+				emit(`delete ${describeRepo(repo.spec).target}`);
+				return a.call('restic.wipe', { repo: repo.spec }, { timeoutMs: UNLIMITED_MS });
+			});
+			removeRepo(repo.id, db);
+			emit(`deleted ${path}; repository removed`);
+			return { path };
+		},
+		{ exclusive: true }
+	);
+}
+
+/**
+ * Creates the server's own repository when it is missing; null when it is there or restic is not.
+ * It has no password: it lies beside the data it protects, and a lost one would make it useless.
+ */
+export async function ensureDefaultRepo(deps: Deps = {}): Promise<BackupRepo | null> {
+	const { db, a } = depsOf(deps);
+	const missing = () => !listRepos(db).some((r) => isDefaultRepo(r.spec));
+	if (!missing() || !(await resticStatus(deps)).installed) return null;
+	const spec: ResticRepo = { kind: 'local', path: DEFAULT_REPO_PATH, password: '' };
+	const r = await a.call('restic.init', { repo: spec, setAside: true }, { timeoutMs: 180_000 });
+	if (r.movedTo) log.warn({ movedTo: r.movedTo }, 'backup repository with another password kept');
+	if (!missing()) return null;
+	// a server that already backs up elsewhere does not start filling its own disk unasked
+	const first = !hasRepo(db);
+	const repo = addRepo({ ...spec, mount: r.mount ?? undefined }, m.backup_default_name(), db);
+	if (!first) updateRepo(repo.id, { scheduled: false }, db);
+	registerSchedules(db);
+	return getRepo(repo.id, db);
+}
+
+/** At start the agent may still be coming up: tries a few times. */
+export async function ensureDefaultRepoOnBoot(waitMs = 10_000, tries = 6): Promise<void> {
+	for (let n = 1; n <= tries; n++) {
+		try {
+			await ensureDefaultRepo();
+			return;
+		} catch (e) {
+			if (n === tries) log.error({ err: e }, 'default backup repository not ready');
+			else await new Promise((r) => setTimeout(r, waitMs).unref());
+		}
+	}
+}
 
 /** Reaches and opens a repository; creates nothing, so a missing disk never gets an empty one. */
 export async function openRepo(

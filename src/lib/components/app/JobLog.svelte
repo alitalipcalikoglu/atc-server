@@ -1,7 +1,6 @@
 <script lang="ts">
 	// One background job: its state, its live output and the button that stops it. Used by the dialog
 	// of a job that was just started and by the window with all jobs.
-	import { invalidateAll } from '$app/navigation';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
@@ -64,12 +63,10 @@
 					lines = next.length > MAX_LINES ? next.slice(next.length - MAX_LINES) : next;
 				},
 				end: (data, close) => {
-					const known = jobsTray.jobs.find((j) => j.id === id)?.status;
 					end = JSON.parse(data) as JobEnd;
 					onend?.(end.status === 'ok');
 					close();
-					// looking at an old job changes nothing on the page
-					if (known === undefined || known === 'running') void invalidateAll();
+					// the tray sees the end and has the page load again
 					void jobsTray.refresh();
 				}
 			}

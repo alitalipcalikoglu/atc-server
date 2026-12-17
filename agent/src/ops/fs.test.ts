@@ -24,6 +24,12 @@ describe('fs helpers', () => {
 		expect(isProtected('/opt/atc-server/releases')).toBe(false);
 		expect(isProtected('/srv/site')).toBe(false);
 	});
+	it('protects the default backup repository, its files and its parents', () => {
+		for (const p of ['/var/backups/atc-restic', '/var/backups/atc-restic/data/00', '/var/backups'])
+			expect(isProtected(p)).toBe(true);
+		for (const p of ['/var/backups/atc-restic-old-1', '/var/backups/dpkg.status.0'])
+			expect(isProtected(p)).toBe(false);
+	});
 	it('detects binaries by NUL bytes', () => {
 		expect(looksBinary(Buffer.from('hello\n'))).toBe(false);
 		expect(looksBinary(Buffer.from([104, 0, 105]))).toBe(true);

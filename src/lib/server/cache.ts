@@ -58,8 +58,10 @@ export class Cached<T, A extends unknown[] = []> {
 		this.entries.set(keyOf(args), { at: Date.now(), value });
 	}
 
+	/** A load under way may have read the old state: it still answers its callers, but is not kept. */
 	invalidate(): void {
 		this.entries.clear();
+		this.pending.clear();
 	}
 
 	private fetch(force: boolean, args: A): Promise<T> {
@@ -68,12 +70,14 @@ export class Cached<T, A extends unknown[] = []> {
 		if (!force && hit && Date.now() - hit.at < this.ttlMs) return Promise.resolve(hit.value);
 		const running = this.pending.get(key);
 		if (running) return running;
-		const load = this.loader(...args)
+		const load: Promise<T> = this.loader(...args)
 			.then((value) => {
-				this.entries.set(key, { at: Date.now(), value });
+				if (this.pending.get(key) === load) this.entries.set(key, { at: Date.now(), value });
 				return value;
 			})
-			.finally(() => this.pending.delete(key));
+			.finally(() => {
+				if (this.pending.get(key) === load) this.pending.delete(key);
+			});
 		this.pending.set(key, load);
 		return load;
 	}

@@ -11,6 +11,7 @@ import {
 	freeName,
 	getRepo,
 	hasRepo,
+	isDefaultRepo,
 	listRepos,
 	updateRepo,
 	type BackupRepo
@@ -26,6 +27,7 @@ import {
 	listSnapshots,
 	openRepo,
 	removeRepo,
+	wipeRepo,
 	RepoExistsError,
 	scheduleRepo,
 	pullDatabaseDump,
@@ -147,14 +149,26 @@ export const testAction = (event: RequestEvent): Promise<Outcome> =>
 			: invalid('test', m.backup_error_wrong_password());
 	});
 
+/** Lets go of a repository; `wipe` deletes its files first, as a job. */
 export const removeAction = (event: RequestEvent): Promise<Outcome> =>
-	withRepo(event, 'remove', {}, (repo) =>
-		guarded(event, AREA, 'repo.remove', describeRepo(repo.spec).target, () => {
+	withRepo(event, 'remove', { wipe: z.enum(['', 'files']).default('') }, (repo, { wipe }) => {
+		const { target } = describeRepo(repo.spec);
+		if (isDefaultRepo(repo.spec)) return invalid('remove', m.backup_error_default_repo());
+		if (wipe)
+			return startAudited(
+				event,
+				AREA,
+				'repo.wipe',
+				target,
+				() => wipeRepo(repo),
+				m.backup_error_job_running()
+			);
+		return guarded(event, AREA, 'repo.remove', target, () => {
 			removeRepo(repo.id);
 			invalidateBackupCaches();
-			return { target: describeRepo(repo.spec).target };
-		})
-	);
+			return { target };
+		});
+	});
 
 export const renameRepoAction = (event: RequestEvent): Promise<Outcome> =>
 	withRepo(event, 'repoRename', { name: repoName.min(1) }, (repo, { name }) => {

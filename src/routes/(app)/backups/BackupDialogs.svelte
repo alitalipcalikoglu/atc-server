@@ -78,6 +78,11 @@
 		});
 	});
 	let newName = $state('');
+	/** Deleting the files of a repository is asked for anew every time. */
+	let wipe = $state<'files'[]>([]);
+	$effect(() => {
+		if (active?.kind === 'remove') wipe = [];
+	});
 	$effect(() => {
 		if (active?.kind === 'renameRepo') newName = active.name;
 	});
@@ -270,12 +275,24 @@
 		bind:open={dialogs.remove.open}
 		danger
 		title={m.backup_remove_title({ name: a.name })}
-		description={m.backup_remove_desc({ target: a.target })}
+		description={wipe.length
+			? m.backup_wipe_desc({ target: a.target })
+			: m.backup_remove_desc({ target: a.target })}
 		action={act('remove')}
 		fields={{ repo: a.repo }}
-		submitLabel={m.backup_remove_submit()}
-		onsuccess={() => toast.success(m.backup_removed())}
-	/>
+		submitLabel={wipe.length ? m.backup_wipe_submit() : m.backup_remove_submit()}
+		onsuccess={(d: Record<string, unknown>) =>
+			d.jobId ? onjob(jobOf(d), m.jobkind_backup_wipe()) : toast.success(m.backup_removed())}
+	>
+		{#if a.local}
+			<CheckboxList
+				id="repo-wipe"
+				name="wipe"
+				options={[{ value: 'files', label: m.backup_wipe_label() }]}
+				bind:selected={wipe}
+			/>
+		{/if}
+	</FormDialog>
 {:else if active?.kind === 'restore'}
 	{@const a = active}
 	<FormDialog

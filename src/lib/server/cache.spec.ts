@@ -49,6 +49,19 @@ describe('Cached', () => {
 		).toEqual(['home+backups', 'home-only']);
 	});
 
+	it('does not keep a load that began before the cache was dropped', async () => {
+		const done: ((v: string) => void)[] = [];
+		const c = new Cached('t', ['home'], 1000, () => new Promise<string>((r) => done.push(r)));
+		const old = c.get();
+		c.invalidate();
+		const fresh = c.get();
+		done[1]?.('new');
+		expect(await fresh).toBe('new');
+		done[0]?.('old');
+		expect(await old).toBe('old');
+		expect(c.peek()?.value).toBe('new');
+	});
+
 	it('does not cache a failed load', async () => {
 		let n = 0;
 		const c = new Cached('t', ['home'], 1000, () =>

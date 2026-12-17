@@ -3,6 +3,9 @@
 import { UNLIMITED_MS } from './protocol.ts';
 import { z } from 'zod';
 
+/** The repository every server has: a folder the panel never removes, moves or lets go of. */
+export const DEFAULT_REPO_PATH = '/var/backups/atc-restic';
+
 const nonNeg = z.number().int().nonnegative();
 export const unitName = z
 	.string()
@@ -1568,20 +1571,34 @@ export const ops = {
 		/**
 		 * `ownFolder`: a folder that already holds other files gets the repository in a folder of its
 		 * own; `path` is where it ended up. `path` and `mount` are null for repositories off this server.
+		 * `setAside`: a repository there that the password does not open is renamed, never deleted, and
+		 * a new one takes its place; `movedTo` is the old one's new path.
 		 */
-		params: z.object({ repo: resticRepo, ownFolder: z.boolean().optional() }).strict(),
+		params: z
+			.object({
+				repo: resticRepo,
+				ownFolder: z.boolean().optional(),
+				setAside: z.boolean().optional()
+			})
+			.strict(),
 		result: z.object({
 			ok: z.literal(true),
 			id: z.string().nullable(),
 			existed: z.boolean(),
 			path: z.string().nullable(),
-			mount: z.string().nullable()
+			mount: z.string().nullable(),
+			movedTo: z.string().optional()
 		})
 	},
 	'restic.open': {
 		/** Reaches the repository and opens it with its password; creates nothing. */
 		params: z.object({ repo: resticRepo }).strict(),
 		result: z.object({ ok: z.literal(true), mount: z.string().nullable() })
+	},
+	'restic.wipe': {
+		/** Deletes the files of a repository on a disk of this server; other files there stay. */
+		params: z.object({ repo: resticRepo }).strict(),
+		result: z.object({ ok: z.literal(true), path: z.string() })
 	},
 	'rclone.install': {
 		params: z.object({}).strict(),

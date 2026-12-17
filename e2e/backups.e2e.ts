@@ -73,15 +73,25 @@ ownTest('installs restic through a confirm and a job', async ({ own }, t) => {
 	await confirm.getByRole('button', { name: "restic'i kur", exact: true }).click();
 	await finishJob(page, 'restic 0.20.0 installed');
 	await expect(page.getByTestId('restic-missing')).toHaveCount(0);
-	await expect(page.getByTestId('no-repo')).toContainText('Yedek deposu yok');
 	expect(auditActions()).toContain('backups.install');
+
+	// the server's own repository comes with it and cannot be disconnected
+	await expect(page.getByTestId('no-repo')).toHaveCount(0);
+	await page.goto('/backups?tab=repository');
+	const own1 = page.getByTestId('repo-row');
+	await expect(own1).toContainText('/var/backups/atc-restic');
+	await expect(own1).toContainText('Varsayılan');
+	await page.getByRole('button', { name: 'Sunucu deposu işlemleri' }).click();
+	await expect(page.getByRole('menuitem', { name: 'Bağlantıyı test et' })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Bağlantıyı kaldır…' })).toHaveCount(0);
+	await page.keyboard.press('Escape');
 });
 
 ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake host state');
 	const { page } = own;
 	await page.goto('/backups?tab=repository');
-	await expect(page.getByTestId('repo-row')).toHaveCount(0);
+	await expect(page.getByTestId('repo-row')).toHaveCount(1);
 
 	await page.getByRole('button', { name: 'Depo ekle…' }).click();
 	const dialog = page.getByRole('dialog');
@@ -115,7 +125,7 @@ ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 	await dialog.getByLabel('Depo parolası', { exact: true }).fill(PASSWORD);
 	await dialog.getByRole('button', { name: 'Depoyu ekle' }).click();
 	await expect(page.getByText('Yeni depo oluşturuldu')).toBeVisible();
-	const card = page.getByTestId('repo-row');
+	const card = page.locator('[data-testid="repo-row"][data-name="srv"]');
 	await expect(card).toContainText('/srv');
 	await expect(card).not.toContainText(PASSWORD);
 
@@ -128,7 +138,7 @@ ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 	await expect(remove).toContainText('/srv');
 	await remove.getByRole('button', { name: 'Bağlantıyı kaldır' }).click();
 	await expect(page.getByText('Depo bağlantısı kaldırıldı')).toBeVisible();
-	await expect(page.getByTestId('repo-row')).toHaveCount(0);
+	await expect(card).toHaveCount(0);
 
 	// the repository now exists with PASSWORD: another one is rejected inline, the right one opens it
 	await connectLocal(page, 'another-password-2');
@@ -142,7 +152,11 @@ ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 	await wrong.getByLabel('Depo parolası', { exact: true }).fill(PASSWORD);
 	await wrong.getByRole('button', { name: 'Depoyu ekle' }).click();
 	await expect(page.getByText('Var olan depo açıldı')).toBeVisible();
-	await expect(page.getByTestId('repo-row')).toContainText('/srv');
+	await expect(card).toContainText('/srv');
+	// what follows uses the server's own repository
+	await repoMenu(page, 'srv', 'Bağlantıyı kaldır…');
+	await remove.getByRole('button', { name: 'Bağlantıyı kaldır' }).click();
+	await expect(card).toHaveCount(0);
 	expect(auditActions()).toEqual(
 		expect.arrayContaining(['backups.repo.connect', 'backups.repo.test', 'backups.repo.remove'])
 	);
@@ -459,7 +473,7 @@ ownTest('keeps several repositories and backs up to the chosen ones', async ({ o
 
 	await repoMenu(page, 'İkinci disk', 'Adını değiştir…');
 	const rename = page.getByRole('dialog');
-	await rename.getByLabel('Depo adı').fill('srv');
+	await rename.getByLabel('Depo adı').fill('Sunucu deposu');
 	await rename.getByRole('button', { name: 'Adı değiştir' }).click();
 	await expect(rename.getByText('Bu adda başka bir depo var.')).toBeVisible();
 	await rename.getByLabel('Depo adı').fill('USB disk');
@@ -477,7 +491,7 @@ ownTest('keeps several repositories and backs up to the chosen ones', async ({ o
 	await page.goto('/backups');
 	await page.getByRole('button', { name: 'Şimdi yedekle…' }).click();
 	const run = page.getByRole('dialog');
-	await expect(run.getByRole('checkbox', { name: 'srv' })).toBeChecked();
+	await expect(run.getByRole('checkbox', { name: 'Sunucu deposu' })).toBeChecked();
 	await expect(run.getByRole('checkbox', { name: 'USB disk' })).not.toBeChecked();
 	await run.getByRole('checkbox', { name: 'USB disk' }).click();
 	await run.getByRole('button', { name: 'Yedeklemeyi başlat' }).click();
@@ -493,28 +507,44 @@ ownTest('keeps several repositories and backs up to the chosen ones', async ({ o
 	await expect(page).toHaveURL(/repo=/);
 	await expect(page.getByTestId('snapshot-row')).toHaveCount(2);
 
+	// the window of the job is closed and its stream silent: the list still shows the new backup
+	const size = page.locator('[data-name="USB disk"]').getByTestId('repo-size');
 	await page.goto('/backups?tab=repository');
+	const before = (await size.textContent()) ?? '';
+	await page.route('**/api/jobs/*/stream', (r) =>
+		r.fulfill({ contentType: 'text/event-stream', body: '' })
+	);
+	await repoMenu(page, 'USB disk', 'Şimdi yedekle…');
+	await page.getByRole('dialog').getByRole('button', { name: 'Yedeklemeyi başlat' }).click();
+	await page.getByTestId('job-dialog').getByRole('button', { name: 'Kapat' }).click();
+	await expect(size).not.toHaveText(before, { timeout: 15_000 });
+	await page.unroute('**/api/jobs/*/stream');
+
+	// its files go only when that is asked for: the box starts empty every time
 	await repoMenu(page, 'USB disk', 'Bağlantıyı kaldır…');
-	await page.getByRole('alertdialog').getByRole('button', { name: 'Bağlantıyı kaldır' }).click();
+	const remove = page.getByRole('alertdialog');
+	const wipe = remove.getByRole('checkbox', { name: 'Yedek dosyalarını kalıcı olarak sil' });
+	await expect(wipe).not.toBeChecked();
+	await wipe.click();
+	await expect(remove).toContainText('geri alınamaz');
+	await remove.getByRole('button', { name: 'Vazgeç' }).click();
+	await repoMenu(page, 'USB disk', 'Bağlantıyı kaldır…');
+	await expect(wipe).not.toBeChecked();
+	await wipe.click();
+	await remove.getByRole('button', { name: 'Yedekleri sil ve kaldır' }).click();
+	await finishJob(page, 'deleted /home; repository removed');
 	await expect(rows).toHaveCount(1);
 	expect(auditActions()).toEqual(
-		expect.arrayContaining(['backups.repo.rename', 'backups.repo.schedule'])
+		expect.arrayContaining(['backups.repo.rename', 'backups.repo.schedule', 'backups.repo.wipe'])
 	);
 });
 
-ownTest('cleans up: schedule off, repository removed, database deleted', async ({ own }, t) => {
+ownTest('cleans up: schedule off, database deleted', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake host state');
 	const { page } = own;
 	await page.goto('/backups?tab=plan');
 	await page.getByRole('switch', { name: 'Zamanlanmış yedekleme' }).click();
 	await expect(page.getByText('Zamanlanmış yedekleme kapatıldı')).toBeVisible();
-
-	await page.goto('/backups?tab=repository');
-	await repoMenu(page, 'srv', 'Bağlantıyı kaldır…');
-	await page.getByRole('alertdialog').getByRole('button', { name: 'Bağlantıyı kaldır' }).click();
-	await expect(page.getByText('Depo bağlantısı kaldırıldı')).toBeVisible();
-	await page.goto('/backups');
-	await expect(page.getByTestId('no-repo')).toBeVisible();
 
 	await page.goto(`/databases/${DB_ID}?tab=settings`);
 	await page.getByRole('button', { name: 'Veritabanını sil…' }).click();

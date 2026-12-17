@@ -14,6 +14,19 @@ export type JobSummary = {
 	cancellable: boolean;
 };
 
+/** Did a job end between two lists? One that came and went unseen, or is gone, counts as well. */
+export function jobsEnded(
+	before: readonly Pick<JobSummary, 'id' | 'status'>[],
+	after: readonly Pick<JobSummary, 'id' | 'status'>[]
+): boolean {
+	const now = new Map(after.map((j) => [j.id, j.status]));
+	const known = new Set(before.map((j) => j.id));
+	return (
+		before.some((j) => j.status === 'running' && now.get(j.id) !== 'running') ||
+		after.some((j) => j.status !== 'running' && !known.has(j.id))
+	);
+}
+
 /** The error of a job the user stopped; not a failure. */
 export const JOB_STOPPED = 'stopped';
 const states: Record<JobSummary['status'], { tone: Tone; text: () => string }> = {
@@ -47,7 +60,8 @@ const FIXED: Record<string, () => string> = {
 	'backup.check': m.jobkind_backup_check,
 	'backup.restore': m.jobkind_backup_restore,
 	'backup.pull-dump': m.jobkind_backup_pull_dump,
-	'backup.forget': m.jobkind_backup_forget
+	'backup.forget': m.jobkind_backup_forget,
+	'backup.wipe': m.jobkind_backup_wipe
 };
 
 /** "docker.pull:nginx" → "İmaj indirme: nginx"; an unknown kind is shown as it is. */

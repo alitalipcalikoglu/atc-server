@@ -6,12 +6,17 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [1.7.1] - 2026-12-17
 
+### Eklenenler
+- Her sunucunun kendi yedek deposu vardır: `/var/backups/atc-restic`. Kendiliğinden kurulur, listede "Varsayılan" yazar ve bağlantısı kaldırılamaz. Klasör ve içindekiler Dosyalar sayfasından silinemez, taşınamaz, yeniden adlandırılamaz. Orada açılamayan eski bir depo varsa silinmez, `atc-restic-old-…` adıyla yanına alınır.
+- Yedekler › Depolar: bağlantı kaldırılırken "Yedek dosyalarını kalıcı olarak sil" seçilebilir; kutu her zaman işaretsiz gelir. İşaretlenirse önce dosyalar silinir, sonra depo listeden kalkar; silinemezse depo listede kalır. Klasördeki başka dosyalara dokunulmaz.
+
 ### Değişenler
 - Yedekler › Depolar: depo, sunucuya ekli disklerden seçilir; SFTP ve S3 bağlantı bilgisi burada artık sorulmaz. Yeni disk yalnızca Sunucu › Diskler sayfasından eklenir. Önceden bağlanmış SFTP ve S3 depoları çalışmaya devam eder.
 - Yedekler › Depolar: deponun boyutu ve anlık görüntü sayısı adının yanında yazar.
 
 ### Düzeltilenler
 - Sunucu › Ayarlar: takas alanının boyutu, dosyanın adı ne olursa olsun değiştirilebilir. Ubuntu kurulumunun oluşturduğu `/swap.img` için "not managed by the panel" hatası veriyordu.
+- Arka plana bırakılan iş bitince sayfa kendiliğinden yenilenir; eskiden yalnızca iş penceresi açıkken yenileniyordu. İş sürerken okunmaya başlanmış eski sayılar da artık saklanmaz.
 - Takas değişirken yeni dosya açılmadan eskisi kapatılmaz; disk ya da bellek yetmiyorsa hiçbir şey değişmeden nedeni yazılır.
 
 ## [1.7.0] - 2026-12-17

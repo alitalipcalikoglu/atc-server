@@ -22,7 +22,11 @@ import { parseTheme, THEME_COOKIE } from '#lib/server/theme.js';
 import { startSampler } from '#lib/server/metrics.js';
 import { applyCaddyOnBoot } from '#lib/server/sites.js';
 import { startScheduler } from '#lib/server/scheduler.js';
-import { closeInterruptedRuns, registerSchedules } from '#lib/server/backups.js';
+import {
+	closeInterruptedRuns,
+	ensureDefaultRepoOnBoot,
+	registerSchedules
+} from '#lib/server/backups.js';
 import { startNotifications } from '#lib/server/notify/index.js';
 import { startUpdateChecks } from '#lib/server/updates.js';
 import { loginPath } from '#lib/server/auth/next-page.js';
@@ -36,6 +40,7 @@ if (!building) {
 	startSampler();
 	closeInterruptedRuns();
 	registerSchedules();
+	void ensureDefaultRepoOnBoot();
 	startNotifications();
 	startUpdateChecks();
 	registerMaintenance();

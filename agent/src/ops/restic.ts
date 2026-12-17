@@ -3,12 +3,24 @@
 // child's environment. Output is `--json` NDJSON; exit codes follow restic's table (3 = warning).
 // Research: docs/research/restic.md.
 import { randomBytes } from 'node:crypto';
-import { access, chmod, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import {
+	access,
+	chmod,
+	mkdir,
+	readdir,
+	rename,
+	rm,
+	rmdir,
+	stat,
+	writeFile
+} from 'node:fs/promises';
+import { join } from 'node:path';
 import { constants } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { defineOp, type OpContext } from './registry.ts';
 import { downloadVerified, goArch } from '../download.ts';
 import { exec } from '../exec.ts';
+import { isProtected } from './fs.ts';
 import { mountOf, mountPoints } from '../mounts.ts';
 import { asWorker, workerCpus } from '../worker.ts';
 import { log } from '../log.ts';
@@ -380,7 +392,7 @@ defineOp('restic.open', async ({ repo }) => {
 	return { ok: true as const, mount: (await placeOf(repo)).mount };
 });
 
-defineOp('restic.init', async ({ repo: wanted, ownFolder }) => {
+defineOp('restic.init', async ({ repo: wanted, ownFolder, setAside }) => {
 	let repo = wanted;
 	if (ownFolder && repo.kind === 'local') {
 		const names = await readdir(repo.path).catch((e: NodeJS.ErrnoException) => {
@@ -406,10 +418,43 @@ defineOp('restic.init', async ({ repo: wanted, ownFolder }) => {
 	) {
 		// Make sure the password opens it.
 		const probe = await runRestic(['cat', 'config'], { repo, timeoutMs: 60_000 });
-		if (probe.code !== 0) throw failFrom(probe, 'restic cat config');
-		return { ok: true as const, id: null, existed: true, ...place };
+		if (probe.code === 0) return { ok: true as const, id: null, existed: true, ...place };
+		// only a password that does not fit: a repository that cannot be read stays where it is
+		if (!setAside || repo.kind !== 'local' || !/wrong password|no key found/i.test(probe.stderr))
+			throw failFrom(probe, 'restic cat config');
+		const movedTo = `${repo.path}-old-${Date.now()}`;
+		await rename(repo.path, movedTo);
+		const again = await runRestic(['init'], { repo, timeoutMs: 120_000 });
+		if (again.code !== 0) throw failFrom(again, 'restic init');
+		return { ok: true as const, id: null, existed: false, ...place, movedTo };
 	}
 	throw failFrom(r, 'restic init');
+});
+
+/** What restic itself puts in a repository folder; `config` goes last, so a cut-off wipe can go on. */
+const REPO_ENTRIES = ['snapshots', 'index', 'keys', 'locks', 'data', 'config'];
+
+/** Deletes the repository in `path` and nothing else; the folder goes too when nothing is left. */
+export async function wipeRepoFolder(
+	path: string,
+	remove = (p: string): Promise<unknown> => rm(p, { recursive: true, force: true })
+): Promise<void> {
+	if (isProtected(path)) throw new AgentError('forbidden', `${path}: protected path`);
+	if (!(await stat(join(path, 'config')).catch(() => null))?.isFile())
+		throw new AgentError('not_found', `${path}: no backup repository here`);
+	for (const name of REPO_ENTRIES) await remove(join(path, name));
+	// not empty, or the root of a disk: stays
+	await rmdir(path).catch(() => undefined);
+}
+
+defineOp('restic.wipe', async ({ repo }) => {
+	if (repo.kind !== 'local')
+		throw new AgentError('bad_request', 'only repositories on the disks of this server');
+	await assertReachable(repo);
+	await wipeRepoFolder(repo.path, (p) =>
+		exec('rm', ['-rf', '--', p], { timeoutMs: UNLIMITED_MS, worker: true })
+	);
+	return { ok: true as const, path: repo.path };
 });
 
 defineOp('restic.backup', async (p, ctx) => {

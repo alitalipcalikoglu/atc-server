@@ -25,6 +25,9 @@ import {
 	clearRuns,
 	countClearableRuns,
 	connectRepo,
+	ensureDefaultRepo,
+	removeRepo,
+	wipeRepo,
 	databaseStdin,
 	forgetSnapshots,
 	filesSelection,
@@ -207,6 +210,66 @@ describe('backups', () => {
 		expect(job.lines.at(-1)).toBe('removed 150 snapshots');
 		expect(listRuns(5, db).map((r) => [r.kind, r.status, r.log])).toEqual([
 			['forget', 'ok', 'removed 150 snapshots']
+		]);
+	});
+
+	it('deletes the files before the repository goes, and keeps it when that fails', async () => {
+		const { repo: added } = await connectRepo(repo, '', { db, agent: fakeAgent([]) });
+		let works = false;
+		const agent = {
+			call: () =>
+				works
+					? Promise.resolve({ ok: true, path: '/srv/backups/restic' })
+					: Promise.reject(new Error('the disk is not connected'))
+		} as unknown as AgentLike;
+		expect((await done(wipeRepo(added, { db, agent }))).status).toBe('failed');
+		expect(listRepos(db)).toHaveLength(1);
+		works = true;
+		expect((await done(wipeRepo(added, { db, agent }))).status).toBe('ok');
+		expect(listRepos(db)).toEqual([]);
+	});
+
+	it('gives every server a repository of its own that stays', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		const inner = fakeAgent(calls);
+		let installed = false;
+		const agent = {
+			call: (op: string, params: unknown, opts: unknown) =>
+				op === 'restic.status'
+					? Promise.resolve({ installed, version: null })
+					: inner.call(op as never, params as never, opts as never)
+		} as AgentLike;
+		expect(await ensureDefaultRepo({ db, agent })).toBeNull();
+		expect(listRepos(db)).toEqual([]);
+
+		installed = true;
+		const own = await ensureDefaultRepo({ db, agent });
+		expect(calls.at(-1)).toEqual({
+			op: 'restic.init',
+			params: {
+				repo: { kind: 'local', path: '/var/backups/atc-restic', password: '' },
+				setAside: true
+			}
+		});
+		expect(own?.scheduled).toBe(true);
+		expect(await ensureDefaultRepo({ db, agent })).toBeNull();
+		expect(() => removeRepo(own!.id, db)).toThrow();
+		expect(listRepos(db)).toHaveLength(1);
+	});
+
+	it('adds its own repository switched off when backups already go elsewhere', async () => {
+		const inner = fakeAgent([]);
+		const agent = {
+			call: (op: string, params: unknown, opts: unknown) =>
+				op === 'restic.status'
+					? Promise.resolve({ installed: true, version: null })
+					: inner.call(op as never, params as never, opts as never)
+		} as AgentLike;
+		await connectRepo(repo, 'NAS', { db, agent });
+		await ensureDefaultRepo({ db, agent });
+		expect(listRepos(db).map((r) => [describeRepo(r.spec).target, r.scheduled])).toEqual([
+			['/var/backups/atc-restic', false],
+			['/srv/backups/restic', true]
 		]);
 	});
 

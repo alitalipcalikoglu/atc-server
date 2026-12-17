@@ -22,7 +22,7 @@ import { defineOp, type OpContext } from './registry.ts';
 import { mountPoints, mountsWithin } from '../mounts.ts';
 import { exec } from '../exec.ts';
 import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
-import type { FsEntry } from '../../../src/lib/shared/agent/ops.ts';
+import { DEFAULT_REPO_PATH, type FsEntry } from '../../../src/lib/shared/agent/ops.ts';
 
 // ---- users/groups cache -----------------------------------------------------------------------
 let idCache: { users: Map<number, string>; groups: Map<number, string>; at: number } | null = null;
@@ -194,6 +194,8 @@ defineOp('fs.mkdir', async ({ path, mode }) => {
 });
 
 defineOp('fs.rename', async ({ from, to, overwrite }) => {
+	for (const p of [from, to])
+		if (isProtected(p)) throw new AgentError('forbidden', `${p}: protected path`);
 	if (!overwrite && (await lstat(to).catch(() => null)))
 		throw new AgentError('conflict', `${to}: already exists`);
 	await rename(from, to).catch((e) => {
@@ -223,8 +225,14 @@ const PROTECTED = new Set([
 	'/etc/atc-server',
 	'/var/lib/atc-server'
 ]);
+/** System roots, and the default backup repository with everything in it and above it. */
 export function isProtected(path: string): boolean {
-	return PROTECTED.has(resolve(path));
+	const p = resolve(path);
+	return (
+		PROTECTED.has(p) ||
+		`${p}/`.startsWith(`${DEFAULT_REPO_PATH}/`) ||
+		DEFAULT_REPO_PATH.startsWith(`${p}/`)
+	);
 }
 
 defineOp('fs.delete', async ({ paths, recursive }, ctx) => {
