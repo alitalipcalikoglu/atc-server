@@ -1,6 +1,5 @@
 <script lang="ts">
 	import FolderSearchIcon from '@lucide/svelte/icons/folder-search';
-	import { page } from '$app/state';
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
 	import FormError from '#lib/components/app/FormError.svelte';
@@ -13,7 +12,7 @@
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import TextareaField from '#lib/components/app/TextareaField.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import {
 		POLICY_FIELDS,
 		POLICY_MAX,
@@ -35,11 +34,11 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let { data }: { data: BackupData } = $props();
 
 	const plan = $derived(data.plan);
-	const act = (name: string): string => actionUrl(page.url.search, name);
 
 	// The plan is edited in three sections, each its own form and save button, all posting to the
 	// same action: a field that is not posted keeps its saved value.
@@ -198,7 +197,7 @@
 				/>
 			{:else}
 				<input type="hidden" name="cron" value={cron} />
-				<p class="text-sm text-muted-foreground" data-testid="cron-next">{cronHelp}</p>
+				<Muted data-testid="cron-next">{cronHelp}</Muted>
 			{/if}
 			<SelectField
 				id="plan-check-preset"
@@ -226,7 +225,7 @@
 			{:else}
 				<input type="hidden" name="checkCron" value={checkCron} />
 				{#if checkCron}
-					<p class="text-sm text-muted-foreground" data-testid="check-next">{checkHelp}</p>
+					<Muted data-testid="check-next">{checkHelp}</Muted>
 				{/if}
 			{/if}
 			<div class="flex justify-end">

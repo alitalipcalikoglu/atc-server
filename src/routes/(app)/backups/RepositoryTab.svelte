@@ -11,7 +11,7 @@
 	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import WarnAlert from '#lib/components/app/WarnAlert.svelte';
+	import Notice from '#lib/components/app/Notice.svelte';
 	import type { ActiveBackup } from '#lib/backups.js';
 	import { repoDisk, runState } from '#lib/backup-labels.js';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
@@ -20,6 +20,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import SwitchControl from '#lib/components/app/SwitchControl.svelte';
 	import { RowActions } from '#lib/row-actions.svelte.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let { data, active = $bindable(null) }: { data: BackupData; active: ActiveBackup } = $props();
 
@@ -38,12 +39,12 @@
 			<StatusBadge tone="muted" text={m.backup_default_badge()} />
 		{/if}
 		{#if r.stats}
-			<span class="text-sm text-muted-foreground" data-testid="repo-size">
+			<Muted as="span" data-testid="repo-size">
 				{m.backup_repo_size({
 					size: formatBytes(r.stats.size),
 					snapshots: r.stats.snapshots
 				})}
-			</span>
+			</Muted>
 		{/if}
 	</div>
 	<code class="text-sm break-all text-muted-foreground">{r.target}</code>
@@ -54,10 +55,10 @@
 	{#if r.last}
 		<div class="flex flex-col items-start gap-1">
 			<StatusBadge {...runState(r.last)} />
-			<span class="text-sm text-muted-foreground">{formatDateTime(r.last.startedAt)}</span>
+			<Muted as="span">{formatDateTime(r.last.startedAt)}</Muted>
 		</div>
 	{:else}
-		<span class="text-sm text-muted-foreground">{m.backup_stat_never()}</span>
+		<Muted as="span">{m.backup_stat_never()}</Muted>
 	{/if}
 {/snippet}
 
@@ -77,11 +78,11 @@
 {/snippet}
 
 {#if !data.installed}
-	<WarnAlert title={m.backup_repo_needs_restic()} testid="repo-needs-restic">
+	<Notice tone="warn" title={m.backup_repo_needs_restic()} testid="repo-needs-restic">
 		<a class="underline underline-offset-4" href={toOverview}>
 			{m.backup_repo_needs_restic_link()}
 		</a>
-	</WarnAlert>
+	</Notice>
 {/if}
 
 <SectionCard title={m.backup_repos_title()} description={m.backup_repos_desc()}>

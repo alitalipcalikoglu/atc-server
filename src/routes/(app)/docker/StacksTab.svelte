@@ -20,6 +20,7 @@
 	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { href } from '#lib/href.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
 		stacks,
@@ -57,7 +58,7 @@
 				<span class="break-all">{c.name}</span>
 			</a>
 		{:else}
-			<span class="text-sm text-muted-foreground">{m.docker_value_none()}</span>
+			<Muted as="span">{m.docker_value_none()}</Muted>
 		{/each}
 	</div>
 {/snippet}

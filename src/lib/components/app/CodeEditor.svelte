@@ -5,6 +5,7 @@
 	import { onMount, untrack } from 'svelte';
 	import type { EditorView } from '@codemirror/view';
 	import { Label } from '#lib/components/ui/label/index.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
 		id,
@@ -139,6 +140,6 @@
 	{#if error}
 		<p id="{id}-error" class="text-sm text-destructive">{error}</p>
 	{:else if help}
-		<p id="{id}-help" class="text-sm text-muted-foreground">{help}</p>
+		<Muted id="{id}-help">{help}</Muted>
 	{/if}
 </div>

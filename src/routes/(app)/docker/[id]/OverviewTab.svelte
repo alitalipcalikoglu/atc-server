@@ -1,5 +1,4 @@
 <script lang="ts">
-	import * as Alert from '#lib/components/ui/alert/index.js';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import ListIcon from '@lucide/svelte/icons/list';
@@ -21,6 +20,7 @@
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import SwitchField from '#lib/components/app/SwitchField.svelte';
+	import Notice from '#lib/components/app/Notice.svelte';
 
 	type Detail = {
 		created: string | null;
@@ -91,14 +91,11 @@
 </script>
 
 {#if container.state === 'restarting'}
-	<Alert.Root variant="destructive" data-testid="restart-loop">
-		<Alert.Title>{m.docker_loop_title()}</Alert.Title>
-		<Alert.Description>
-			{detail.exitCode === 0
-				? m.docker_loop_finished()
-				: m.docker_loop_failed({ code: detail.exitCode ?? 1 })}
-		</Alert.Description>
-	</Alert.Root>
+	<Notice tone="err" title={m.docker_loop_title()} testid="restart-loop">
+		{detail.exitCode === 0
+			? m.docker_loop_finished()
+			: m.docker_loop_failed({ code: detail.exitCode ?? 1 })}
+	</Notice>
 {/if}
 
 {#snippet envTools()}

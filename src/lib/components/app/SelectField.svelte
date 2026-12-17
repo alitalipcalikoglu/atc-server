@@ -1,6 +1,7 @@
 <script lang="ts">
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
 		id,
@@ -39,6 +40,6 @@
 	{#if error}
 		<p class="text-sm text-destructive">{error}</p>
 	{:else if help}
-		<p class="text-sm text-muted-foreground">{help}</p>
+		<Muted>{help}</Muted>
 	{/if}
 </div>

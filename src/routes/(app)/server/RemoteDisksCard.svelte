@@ -24,6 +24,7 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import FilesDialog from '#lib/components/files/FilesDialog.svelte';
 	import { RowActions } from '#lib/row-actions.svelte.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let { disks }: { disks: RemoteDiskView[] } = $props();
 
@@ -101,7 +102,7 @@
 			<DiskUsage used={d.usedBytes} total={d.totalBytes} mount={d.mount} />
 		</div>
 	{:else}
-		<span class="text-sm text-muted-foreground">{m.rdisk_usage_unknown()}</span>
+		<Muted as="span">{m.rdisk_usage_unknown()}</Muted>
 	{/if}
 {/snippet}
 

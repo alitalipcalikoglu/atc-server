@@ -12,6 +12,7 @@
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
 		networks,
@@ -36,7 +37,7 @@
 			<StatusBadge tone="warn" text={m.docker_network_internal()} />
 		{/if}
 	</RowTitle>
-	<span class="text-sm text-muted-foreground">{n.driver}</span>
+	<Muted as="span">{n.driver}</Muted>
 {/snippet}
 
 {#snippet containersCell(n: NetworkSummary)}

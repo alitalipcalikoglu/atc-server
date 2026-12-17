@@ -1,12 +1,11 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import { emptyAppValues, type AppValues } from '#lib/apps.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import AppFields from '../AppFields.svelte';
@@ -27,8 +26,6 @@
 	const send = new FormSubmit({
 		onok: () => toast.success(m.apps_settings_saved({ name: values.name }))
 	});
-
-	const act = (name: string): string => actionUrl(page.url.search, name);
 </script>
 
 <SectionCard title={m.apps_settings_title()} description={m.apps_settings_desc()}>

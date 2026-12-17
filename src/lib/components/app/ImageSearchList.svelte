@@ -6,6 +6,7 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import type { ImageHit } from '#lib/server/docker.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
 		term,
@@ -62,7 +63,7 @@
 
 {#if query}
 	<div class="flex min-w-0 flex-col gap-1.5" data-testid="image-search">
-		<div class="text-sm text-muted-foreground" aria-live="polite">
+		<Muted as="div" aria-live="polite">
 			{#if searching}
 				{m.docker_image_search_loading()}
 			{:else if failed}
@@ -72,7 +73,7 @@
 			{:else if hits.length > 0}
 				{m.docker_image_search_hint({ count: hits.length })}
 			{/if}
-		</div>
+		</Muted>
 		{#if hits.length > 0}
 			<ul
 				class="max-h-56 divide-y overflow-y-auto rounded-md border"

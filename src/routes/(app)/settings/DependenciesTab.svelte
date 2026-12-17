@@ -24,6 +24,7 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { href } from '#lib/href.js';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let { data }: { data: DependenciesData } = $props();
 
@@ -56,7 +57,7 @@
 			<StatusBadge tone="warn" text={m.deps_update_available()} />
 		{/if}
 	</RowTitle>
-	<span class="text-sm text-muted-foreground">{dependencyRoles[d.id]()}</span>
+	<Muted as="span">{dependencyRoles[d.id]()}</Muted>
 	<span class="font-mono text-sm break-all sm:hidden">
 		{d.version ?? none()}
 		{#if newer}<span class="font-sans text-muted-foreground">
@@ -144,11 +145,11 @@
 		m.deps_title(),
 		data.items.filter((d) => !isSystemPackage(d.id))
 	)}
-	<p class="text-sm text-muted-foreground">
+	<Muted>
 		{updates > 0 ? m.deps_summary_updates({ count: updates }) : m.deps_summary_current()}
 		{m.deps_checked_at({ time: formatDateTime(data.checkedAt) })}
-	</p>
-	<p class="text-sm text-muted-foreground">{m.deps_panel_note()}</p>
+	</Muted>
+	<Muted>{m.deps_panel_note()}</Muted>
 </SectionCard>
 
 <SectionCard

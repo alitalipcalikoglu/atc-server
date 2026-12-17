@@ -1,7 +1,5 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
-	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
@@ -19,6 +17,8 @@
 		type UpdateRunView
 	} from '#lib/updates.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import Notice from '#lib/components/app/Notice.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
 		updateId = $bindable(null),
@@ -99,9 +99,9 @@
 			<div class="flex flex-wrap items-center gap-2">
 				<StatusBadge tone={runStatusTones[status]} text={runStatusLabels[status]()} />
 				{#if run?.phase && !finished}
-					<span class="text-sm text-muted-foreground" data-testid="update-phase">
+					<Muted as="span" data-testid="update-phase">
 						{m.selfupdate_phase({ phase: phaseLabel(run.phase) })}
-					</span>
+					</Muted>
 				{/if}
 			</div>
 			{#if restarting && !finished}
@@ -110,13 +110,9 @@
 				</p>
 			{/if}
 			{#if status === 'done'}
-				<Alert.Root role="status" data-testid="update-done">
-					<CircleCheckIcon />
-					<Alert.Title>{m.selfupdate_done_title()}</Alert.Title>
-					<Alert.Description>
-						{m.selfupdate_done_version({ version: newVersion })}
-					</Alert.Description>
-				</Alert.Root>
+				<Notice tone="ok" title={m.selfupdate_done_title()} testid="update-done">
+					{m.selfupdate_done_version({ version: newVersion })}
+				</Notice>
 			{:else if keptPrevious(status)}
 				<div data-testid="update-failed">
 					<FormError
@@ -126,7 +122,7 @@
 				</div>
 			{/if}
 			{#if rows.length === 0}
-				<p class="text-sm text-muted-foreground">{m.selfupdate_log_waiting()}</p>
+				<Muted>{m.selfupdate_log_waiting()}</Muted>
 			{:else}
 				<LogView {rows} follow label={m.selfupdate_log()} class={DIALOG_LOG_CLASS} />
 			{/if}

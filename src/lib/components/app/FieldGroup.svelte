@@ -2,6 +2,7 @@
 	// A titled group of related fields inside a long form; the fields sit in a one- or two-column grid.
 	// Wrap a field in `<div class="sm:col-span-2">` to give it the full width of a two-column group.
 	import type { Snippet } from 'svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
 		id,
@@ -26,7 +27,7 @@
 	<div class="flex flex-col gap-1">
 		<h3 id="{id}-title" class="text-sm font-medium">{title}</h3>
 		{#if description}
-			<p class="text-sm text-muted-foreground">{description}</p>
+			<Muted>{description}</Muted>
 		{/if}
 	</div>
 	<div class={['grid min-w-0 gap-4', cols === 2 && 'sm:grid-cols-2']}>

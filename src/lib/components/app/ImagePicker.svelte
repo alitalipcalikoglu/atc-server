@@ -10,6 +10,7 @@
 	import ImageSearchList from '#lib/components/app/ImageSearchList.svelte';
 	import { fetchImageTags, imageRef, type HubTag } from '#lib/docker.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
 		id,
@@ -90,13 +91,13 @@
 	{#if error}
 		<p id="{id}-error" class="text-sm text-destructive">{error}</p>
 	{:else if help}
-		<p id="{id}-help" class="text-sm text-muted-foreground">{help}</p>
+		<Muted id="{id}-help">{help}</Muted>
 	{/if}
 	<ImageSearchList {term} selected={text} onpick={(n: string) => void pick(n)} />
 	{#if tagged}
 		<div class="flex min-w-0 flex-col gap-1.5" data-testid="image-tags">
 			{#if tagsFailed}
-				<p class="text-sm text-muted-foreground">{m.docker_tags_failed()}</p>
+				<Muted>{m.docker_tags_failed()}</Muted>
 			{:else}
 				<ComboboxField
 					id="{id}-tag"

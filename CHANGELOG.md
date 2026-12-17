@@ -6,6 +6,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Düzeltilenler
 - Yedekler: sayfa açıklaması her deponun şifreli olduğunu söylüyordu; yalnızca parolası olan depolar şifrelidir.
+- Onay pencereleri: panele ulaşılamadığında sayfanın yerine hata sayfası geliyordu; artık sayfa kalır, hata bildirim olarak görünür.
+
+### Değişenler
+- Anahtarlar, bilgi kutuları, açıklama yazıları, yeni parola alanları ve boş liste görünümleri her sayfada aynı ortak parçadan çizilir. Form içindeki anahtarlar ayar satırlarıyla aynı düzendedir.
 
 ## [1.7.1] - 2026-12-17
 

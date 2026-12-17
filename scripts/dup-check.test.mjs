@@ -352,6 +352,13 @@ describe('checkSource() unit cases', () => {
 			'raw-action'
 		]);
 		assert.deepEqual(at('<EmptyState title={m.filter_empty_title()} />'), ['raw-filter']);
+		assert.deepEqual(at('<Alert.Root role="status">'), ['raw-alert']);
+		assert.deepEqual(at('<p id="x" class="text-sm text-muted-foreground">{m.x()}</p>'), [
+			'raw-muted'
+		]);
+		assert.deepEqual(at('<form action={actionUrl(page.url.search, name)}></form>'), [
+			'raw-action-url'
+		]);
 		// files and API addresses have no language
 		assert.deepEqual(at('<link rel="manifest" href="/manifest.webmanifest" />'), []);
 		assert.deepEqual(at("<a href={resolve('/api/x')}>{m.x()}</a>"), []);

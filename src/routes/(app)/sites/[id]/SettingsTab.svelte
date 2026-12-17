@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
@@ -11,6 +10,7 @@
 	import SiteFields from '../SiteFields.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
+	import { act } from '#lib/action-url.js';
 
 	let { site, apps }: { site: SiteView; apps: readonly { id: string; name: string }[] } = $props();
 
@@ -18,8 +18,6 @@
 	const send = new FormSubmit({
 		onok: () => toast.success(m.sites_edit_done({ name: values.name }))
 	});
-
-	const act = (name: string): string => `${page.url.search ? `${page.url.search}&` : '?'}/${name}`;
 </script>
 
 <SectionCard title={m.sites_settings_title()} description={m.sites_edit_desc()}>

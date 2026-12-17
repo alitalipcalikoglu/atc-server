@@ -1,14 +1,13 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import {
 		ENGINE_IDS,
 		engineDefaultVersion,
@@ -23,25 +22,14 @@
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import { href } from '#lib/href.js';
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
+	import { dialogsOf } from '#lib/dialogs.js';
 
 	let { active = $bindable(null) }: { active: ActiveDatabase } = $props();
 
-	const shown = (kind: NonNullable<ActiveDatabase>['kind']) => ({
-		get open() {
-			return active?.kind === kind;
-		},
-		set open(v: boolean) {
-			if (!v && active?.kind === kind) active = null;
-		}
-	});
-	const dialogs = {
-		create: shown('create'),
-		restart: shown('restart'),
-		stop: shown('stop'),
-		start: shown('start'),
-		delete: shown('delete')
-	};
-	const act = (name: string): string => actionUrl(page.url.search, name);
+	const dialogs = dialogsOf(
+		() => active,
+		() => (active = null)
+	);
 
 	// ---- create form ----
 	let name = $state('');

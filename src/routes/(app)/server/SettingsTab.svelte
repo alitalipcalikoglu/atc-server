@@ -1,8 +1,6 @@
 <script lang="ts">
-	import { page } from '$app/state';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
-	import * as Alert from '#lib/components/ui/alert/index.js';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
@@ -11,7 +9,7 @@
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import { formatBytes, formatDateTime, formatZonedDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { SystemSettings } from '#lib/server/system-settings.js';
@@ -21,11 +19,11 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
 	import { RowActions } from '#lib/row-actions.svelte.js';
+	import Notice from '#lib/components/app/Notice.svelte';
 
 	let { settings }: { settings: SystemSettings } = $props();
 
 	const auto = $derived(settings.autoUpdates);
-	const act = (name: string): string => actionUrl(page.url.search, name);
 	const zoneOptions = $derived(settings.timezones.map((z) => ({ value: z, label: z })));
 	// the select starts from the saved zone and follows it after a save
 	let timezone = $derived(settings.timezone);
@@ -146,7 +144,7 @@
 		</SwitchRow>
 	</SectionCard>
 
-	<IdentityCard {settings} {act} />
+	<IdentityCard {settings} />
 
 	<SectionCard
 		title={m.server_settings_network_title()}
@@ -276,18 +274,16 @@
 		layout="stack"
 	>
 		{#if powering}
-			<Alert.Root role="status" data-testid="powering">
-				<Alert.Title>
-					{powering === 'reboot'
-						? m.server_settings_rebooting_title()
-						: m.server_settings_poweroff_title_done()}
-				</Alert.Title>
-				<Alert.Description>
-					{powering === 'reboot'
-						? m.server_settings_rebooting_desc()
-						: m.server_settings_poweroff_desc_done()}
-				</Alert.Description>
-			</Alert.Root>
+			<Notice
+				title={powering === 'reboot'
+					? m.server_settings_rebooting_title()
+					: m.server_settings_poweroff_title_done()}
+				testid="powering"
+			>
+				{powering === 'reboot'
+					? m.server_settings_rebooting_desc()
+					: m.server_settings_poweroff_desc_done()}
+			</Notice>
 		{/if}
 		<div class="flex flex-wrap gap-2">
 			<ConfirmButton

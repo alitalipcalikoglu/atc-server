@@ -136,3 +136,4 @@
 - 2026-12-17 — v1.7.0: faz 22, HTTPS anahtarı, dağıtım adımı anahtarları.
 - 2026-12-17 — Kullanıcı kararı: disk yalnızca Sunucu › Diskler sayfasından eklenir. Yedek deposu eklerken yalnızca sunucudaki disklerden biri seçilir; SFTP/S3 formları kaldırıldı, eski kayıtlar çalışır.
 - 2026-12-17 — Kullanıcı kararı: `/var/backups/atc-restic` her sunucuda varsayılan depodur, panelden hiçbir yolla silinemez. Parolasızdır (aynı diskte durur, kaybolan parola depoyu kullanılmaz yapar). Başka depo varken eklenirse zamanlanmış yedeğe dahil edilmez.
+- 2026-12-17 — Faz 20b ve 20c tamam: `RowActions` (satır işlemleri), `SwitchRow`/`SwitchField`/`SwitchControl` (`live` ile kendi kaydeder), `RecordTable` `empty`/`query`/`match`, `Notice`, `Muted`, `NewPasswordFields`, `TerminalStatusBadge`, `dialogsOf`, `act()`. Lint kuralları: `raw-switch`, `raw-action`, `raw-filter`, `raw-alert`, `raw-muted`, `raw-action-url`. Faz 20 bitti; sırada faz 21.

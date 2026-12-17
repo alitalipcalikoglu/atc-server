@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { page } from '$app/state';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
@@ -7,7 +6,7 @@
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import {
 		canControl,
 		canReload,
@@ -24,6 +23,7 @@
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { href } from '#lib/href.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	type Site = { id: string; name: string; domains: string[]; enabled: boolean };
 
@@ -65,7 +65,6 @@
 		},
 		{ label: m.apps_kv_node(), value: p?.interpreter ?? app.nodeVersion ?? none(), mono: true }
 	]);
-	const act = (name: string): string => actionUrl(page.url.search, name);
 </script>
 
 {#snippet siteCell(s: Site)}
@@ -128,7 +127,7 @@
 				{/if}
 			</div>
 		{:else}
-			<p class="text-sm text-muted-foreground">{m.apps_process_none()}</p>
+			<Muted>{m.apps_process_none()}</Muted>
 		{/if}
 	</SectionCard>
 	<SectionCard title={m.apps_sites_title()} description={m.apps_sites_desc()} layout="stack">

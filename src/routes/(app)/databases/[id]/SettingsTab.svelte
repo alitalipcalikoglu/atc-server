@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
@@ -8,8 +7,8 @@
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
-	import WarnAlert from '#lib/components/app/WarnAlert.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import Notice from '#lib/components/app/Notice.svelte';
+	import { act } from '#lib/action-url.js';
 	import { ENGINES, type ActiveDatabase, type DatabaseSummary } from '#lib/databases.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
@@ -22,7 +21,6 @@
 		active = $bindable(null)
 	}: { database: DatabaseSummary; active: ActiveDatabase } = $props();
 
-	const act = (name: string): string => actionUrl(page.url.search, name);
 	const hasUsers = $derived(ENGINES[database.engine].hasUsers);
 	// the form starts from the saved values and follows them after a save
 	let name = $derived(database.name);
@@ -98,7 +96,9 @@
 			bind:checked={expose}
 		/>
 		{#if rebuilds}
-			<WarnAlert title={m.db_settings_rebuild_title()}>{m.db_settings_rebuild_desc()}</WarnAlert>
+			<Notice tone="warn" title={m.db_settings_rebuild_title()}>
+				{m.db_settings_rebuild_desc()}
+			</Notice>
 		{/if}
 		<div class="flex justify-end">
 			<LoadingButton type="submit" loading={send.busy} class="tap">

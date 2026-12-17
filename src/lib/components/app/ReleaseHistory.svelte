@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { fetchDeployLog } from '#lib/apps.js';
-	import { page } from '$app/state';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
 	import HistoryIcon from '@lucide/svelte/icons/history';
@@ -25,6 +24,8 @@
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { RowActions } from '#lib/row-actions.svelte.js';
+	import Muted from '#lib/components/app/Muted.svelte';
+	import { act } from '#lib/action-url.js';
 
 	type Status = 'running' | 'ok' | 'failed' | 'rolled_back';
 	type Kind = 'git' | 'archive' | 'rollback';
@@ -157,7 +158,6 @@
 			? logText.text.split('\n').map((text, id) => ({ id, text }))
 			: []
 	);
-	const act = (name: string): string => `${page.url.search ? `${page.url.search}&` : '?'}/${name}`;
 
 	type Orphan = NonNullable<typeof cleanup>['orphans'][number];
 </script>
@@ -300,9 +300,9 @@
 				<p class="text-sm text-destructive">{m.job_error({ error: logOf.error })}</p>
 			{/if}
 			{#if logText === null}
-				<p class="text-sm text-muted-foreground" aria-busy="true">
+				<Muted aria-busy="true">
 					{m.sites_release_log_loading()}
-				</p>
+				</Muted>
 			{:else}
 				<LogView rows={logRows} label={m.job_log()} class={DIALOG_LOG_CLASS} />
 			{/if}

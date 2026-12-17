@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import CpuIcon from '@lucide/svelte/icons/cpu';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -10,12 +9,13 @@
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	type Runtime = { version: string; path: string; usedBy: number };
 	type Found = { version: string; lts: string | null; installed: boolean };
@@ -39,8 +39,6 @@
 	let found = $state<Found | null>(null);
 	let installing = $state(false);
 	let removing = $state<Runtime | null>(null);
-
-	const act = (name: string): string => actionUrl(page.url.search, name);
 </script>
 
 <SectionCard
@@ -87,7 +85,7 @@
 			{/if}
 		</div>
 	{/if}
-	<p class="text-sm text-muted-foreground">{m.apps_runtime_lts_hint()}</p>
+	<Muted>{m.apps_runtime_lts_hint()}</Muted>
 </SectionCard>
 
 <SectionCard title={m.apps_runtime_list_title()} description={m.apps_runtime_list_desc()}>

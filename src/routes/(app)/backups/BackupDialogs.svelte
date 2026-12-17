@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { fetchRunLog } from '#lib/backups.js';
 	import { goto } from '$app/navigation';
-	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -11,12 +10,12 @@
 	import CopyButton from '#lib/components/app/CopyButton.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
-	import WarnAlert from '#lib/components/app/WarnAlert.svelte';
+	import Notice from '#lib/components/app/Notice.svelte';
 	import { DIALOG_LOG_CLASS } from '#lib/dialog-size.js';
 	import LogView from '#lib/components/app/LogView.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import { generatePassword, type ActiveBackup } from '#lib/backups.js';
 	import {
 		durationLabel,
@@ -30,6 +29,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { href } from '#lib/href.js';
 	import FilesDialog from '#lib/components/files/FilesDialog.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
+	import { dialogsOf } from '#lib/dialogs.js';
 
 	let {
 		active = $bindable(null),
@@ -41,30 +42,10 @@
 		onjob: (jobId: string, title: string) => void;
 	} = $props();
 
-	type Kind = NonNullable<ActiveBackup>['kind'];
-	const shown = (kind: Kind) => ({
-		get open() {
-			return active?.kind === kind;
-		},
-		set open(v: boolean) {
-			if (!v && active?.kind === kind) active = null;
-		}
-	});
-	const dialogs = {
-		install: shown('install'),
-		run: shown('run'),
-		check: shown('check'),
-		connect: shown('connect'),
-		remove: shown('remove'),
-		renameRepo: shown('renameRepo'),
-		restore: shown('restore'),
-		browse: shown('browse'),
-		pullDump: shown('pullDump'),
-		deleteSnapshot: shown('deleteSnapshot'),
-		deleteAllSnapshots: shown('deleteAllSnapshots'),
-		log: shown('run-log')
-	};
-	const act = (name: string): string => actionUrl(page.url.search, name);
+	const dialogs = dialogsOf(
+		() => active,
+		() => (active = null)
+	);
 	const jobOf = (d: Record<string, unknown>): string => String(d.jobId);
 
 	// which repositories a backup or check runs on: the one whose menu was used, else the scheduled ones
@@ -201,12 +182,12 @@
 				value={path}
 				onpick={(p: string) => (path = p)}
 			/>
-			<p class="text-sm text-muted-foreground">
+			<Muted>
 				{m.backup_disk_missing()}
 				<a class="underline underline-offset-4" href={href('/server?tab=disks')}>
 					{m.backup_disk_missing_link()}
 				</a>
-			</p>
+			</Muted>
 			<TextField
 				id="repo-name"
 				name="name"
@@ -241,7 +222,9 @@
 			{#if password}
 				<FormError title={m.backup_password_warn_title()} message={m.backup_password_warn()} />
 			{:else}
-				<WarnAlert title={m.backup_password_none_title()}>{m.backup_password_none()}</WarnAlert>
+				<Notice tone="warn" title={m.backup_password_none_title()}>
+					{m.backup_password_none()}
+				</Notice>
 			{/if}
 		{/snippet}
 	</FormDialog>
@@ -349,7 +332,7 @@
 	/>
 {/if}
 
-<Dialog.Root bind:open={dialogs.log.open}>
+<Dialog.Root bind:open={dialogs['run-log'].open}>
 	<Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto" data-testid="run-dialog">
 		{#if runOf}
 			{@const r = runOf}
@@ -379,11 +362,11 @@
 						</Button>
 					</div>
 				{:else if logText === null}
-					<p class="text-sm text-muted-foreground" aria-busy="true">{m.backup_run_log_loading()}</p>
+					<Muted aria-busy="true">{m.backup_run_log_loading()}</Muted>
 				{:else if logRows.length > 0}
 					<LogView rows={logRows} label={m.backup_run_log()} class={DIALOG_LOG_CLASS} />
 				{:else}
-					<p class="text-sm text-muted-foreground">{m.backup_run_log_empty()}</p>
+					<Muted>{m.backup_run_log_empty()}</Muted>
 				{/if}
 				<div class="flex justify-end">
 					<Dialog.Close>

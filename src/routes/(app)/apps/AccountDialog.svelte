@@ -3,7 +3,6 @@
 	// user's own OAuth app (the panel shows the code, GitHub authorises, the server polls for the token).
 	import { onDestroy } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
-	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -12,9 +11,10 @@
 	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import type { DeviceState } from '#lib/git-accounts.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let { open = $bindable(false) }: { open: boolean } = $props();
 
@@ -32,7 +32,6 @@
 		{ value: 'pat' as const, label: m.git_accounts_mode_pat() },
 		{ value: 'device' as const, label: m.git_accounts_mode_device() }
 	];
-	const act = (name: string): string => actionUrl(page.url.search, name);
 
 	function stopPolling(): void {
 		if (timer) clearTimeout(timer);
@@ -133,7 +132,7 @@
 		{:else}
 			<input type="hidden" name="clientId" value={clientId} />
 			<div class="flex flex-col gap-3 rounded-md border p-4" data-testid="device-flow">
-				<p class="text-sm text-muted-foreground">{m.git_accounts_device_code()}</p>
+				<Muted>{m.git_accounts_device_code()}</Muted>
 				<p class="font-mono text-2xl font-semibold tracking-widest select-all">
 					{session.userCode}
 				</p>

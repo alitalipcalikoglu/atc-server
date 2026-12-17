@@ -1,15 +1,12 @@
 <script lang="ts">
-	import { page } from '$app/state';
-	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
-	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import WarnAlert from '#lib/components/app/WarnAlert.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import Notice from '#lib/components/app/Notice.svelte';
+	import { act } from '#lib/action-url.js';
 	import { invalidateAll } from '$app/navigation';
 	import { formatDateTime, formatDateTimeSeconds } from '#lib/format.js';
 	import { checkErrorText } from '#lib/update-labels.js';
@@ -28,7 +25,6 @@
 		onrun: (id: string) => void;
 	} = $props();
 
-	const act = (name: string): string => actionUrl(page.url.search, name);
 	const latest = $derived(data.check.available ? data.check.latest : null);
 	const last = $derived(data.last);
 	const running = $derived(last?.status === 'running');
@@ -96,25 +92,18 @@
 			/>{/if}{/snippet}
 
 	{#if last && last.status !== 'running'}
-		<Alert.Root
-			variant={keptPrevious(last.status) ? 'destructive' : 'default'}
-			role="status"
-			data-testid="update-last"
-		>
-			<CircleCheckIcon />
-			<Alert.Title>{lastText}</Alert.Title>
-			<Alert.Description>
-				{#if last.error}<span class="block">{last.error}</span>{/if}
-				<LoadingButton variant="secondary" class="tap mt-2" loading={dismissing} onclick={dismiss}>
-					{m.selfupdate_dismiss()}
-				</LoadingButton>
-			</Alert.Description>
-		</Alert.Root>
+		<Notice tone={keptPrevious(last.status) ? 'err' : 'ok'} title={lastText} testid="update-last">
+			{#if last.error}<span class="block">{last.error}</span>{/if}
+			<LoadingButton variant="secondary" class="tap mt-2" loading={dismissing} onclick={dismiss}>
+				{m.selfupdate_dismiss()}
+			</LoadingButton>
+		</Notice>
 	{/if}
 	<KeyValue {items} />
 	<FormError message={shownError ?? undefined} title={m.selfupdate_check_failed()} />
 	{#if latest}
-		<WarnAlert
+		<Notice
+			tone="warn"
 			title={m.selfupdate_available_title({ version: formatVersion(latest.version) })}
 			testid="update-available"
 		>
@@ -143,7 +132,7 @@
 					{m.selfupdate_github_link()}
 				</Button>
 			{/if}
-		</WarnAlert>
+		</Notice>
 	{/if}
 	<div class="flex flex-wrap gap-2">
 		{#if latest}

@@ -1,11 +1,10 @@
 <script lang="ts">
-	import { page } from '$app/state';
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import NumberField from '#lib/components/app/NumberField.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import {
 		HYSTERESIS_POINTS,
 		RULE_LIMITS,
@@ -20,8 +19,6 @@
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
 
 	let { rules }: { rules: NotifyRules } = $props();
-
-	const act = (name: string): string => actionUrl(page.url.search, name);
 
 	const labels: Record<
 		RuleNumber,

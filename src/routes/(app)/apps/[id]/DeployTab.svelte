@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
@@ -14,7 +13,7 @@
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import { commitState, moveStep, type RecipeDraft } from '#lib/apps.js';
 	import type { DeploySource } from '#lib/apps.js';
 	import type { PackageScript } from '#lib/server/app-scripts.js';
@@ -25,6 +24,7 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import SwitchControl from '#lib/components/app/SwitchControl.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	type Step = { name: string; command: string; timeoutMs: number; enabled?: boolean };
 
@@ -86,7 +86,6 @@
 	}
 
 	const verdict = $derived(checked ? commitState(checked.head, checked.deployed) : null);
-	const act = (name: string): string => actionUrl(page.url.search, name);
 </script>
 
 <GitSourceCard {source} description={m.apps_source_desc()} idPrefix="app" />
@@ -112,7 +111,7 @@
 		</form>
 	</div>
 	{#if !git}
-		<p class="text-sm text-muted-foreground">{m.apps_deploy_no_source()}</p>
+		<Muted>{m.apps_deploy_no_source()}</Muted>
 	{/if}
 	<FormError message={check.error ?? undefined} />
 	{#if checked && verdict}
@@ -130,9 +129,9 @@
 				<StatusBadge tone="muted" text={m.apps_check_unknown()} />
 			{/if}
 			{#if lastCommit}
-				<span class="text-sm text-muted-foreground">
+				<Muted as="span">
 					{m.apps_check_deployed({ commit: shortCommit(lastCommit) })}
-				</span>
+				</Muted>
 			{/if}
 		</div>
 	{/if}
@@ -141,7 +140,7 @@
 <SectionCard title={m.apps_recipe_title()} description={m.apps_recipe_desc()} layout="stack">
 	<FormError message={recipeSave.error ?? undefined} />
 	{#if steps.length === 0}
-		<p class="text-sm text-muted-foreground">{m.apps_recipe_empty()}</p>
+		<Muted>{m.apps_recipe_empty()}</Muted>
 	{/if}
 	<ol class="flex min-w-0 flex-col gap-4" aria-label={m.apps_recipe_title()}>
 		{#each steps as step, i (step.id)}
@@ -241,7 +240,7 @@
 	data-testid="app-scripts"
 >
 	{#if scripts.length === 0}
-		<p class="text-sm text-muted-foreground">{m.apps_scripts_empty()}</p>
+		<Muted>{m.apps_scripts_empty()}</Muted>
 	{:else}
 		<RecordTable
 			label={m.apps_scripts_title()}

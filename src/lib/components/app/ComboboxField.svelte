@@ -9,6 +9,7 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Popover from '#lib/components/ui/popover/index.js';
 	import { cn } from '#lib/utils.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	export type ComboboxOption = { value: string; label: string; hint?: string };
 
@@ -123,6 +124,6 @@
 	{#if error}
 		<p class="text-sm text-destructive">{error}</p>
 	{:else if help}
-		<p class="text-sm text-muted-foreground">{help}</p>
+		<Muted>{help}</Muted>
 	{/if}
 </div>

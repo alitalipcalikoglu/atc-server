@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -12,7 +11,7 @@
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import {
 		MIN_PASSWORD_LENGTH,
 		type ActiveSecurity,
@@ -22,6 +21,9 @@
 	import { actionOptions, protoOptions, rootLoginLabel } from '#lib/security-labels.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
+	import NewPasswordFields from '#lib/components/app/NewPasswordFields.svelte';
+	import { dialogsOf } from '#lib/dialogs.js';
 
 	let {
 		active = $bindable(null),
@@ -39,32 +41,10 @@
 		onjob: (jobId: string, title: string) => void;
 	} = $props();
 
-	type Kind = NonNullable<ActiveSecurity>['kind'];
-	const shown = (kind: Kind) => ({
-		get open() {
-			return active?.kind === kind;
-		},
-		set open(v: boolean) {
-			if (!v && active?.kind === kind) active = null;
-		}
-	});
-	const dialogs = {
-		firewall: shown('firewall'),
-		addRule: shown('addRule'),
-		deleteRule: shown('deleteRule'),
-		ssh: shown('ssh'),
-		password: shown('password'),
-		addUser: shown('addUser'),
-		deleteUser: shown('deleteUser'),
-		sudo: shown('sudo'),
-		addKey: shown('addKey'),
-		removeKey: shown('removeKey'),
-		f2bInstall: shown('f2bInstall'),
-		f2bConfig: shown('f2bConfig'),
-		ban: shown('ban'),
-		unban: shown('unban')
-	};
-	const act = (name: string): string => actionUrl(page.url.search, name);
+	const dialogs = dialogsOf(
+		() => active,
+		() => (active = null)
+	);
 
 	// add rule
 	let newUser = $state('');
@@ -241,32 +221,20 @@
 				bind:value={newUser}
 				required
 			/>
-			<TextField
-				id="new-user-password"
-				name="password"
-				type="password"
-				autocomplete="new-password"
+			<NewPasswordFields
+				idPrefix="new-user-"
 				label={m.security_field_password()}
+				confirmLabel={m.security_field_password_confirm()}
 				help={m.security_field_password_help({ min: MIN_PASSWORD_LENGTH })}
-				error={errors.password}
-				bind:value={newPassword}
-				required
-			/>
-			<TextField
-				id="new-user-confirm"
-				name="confirm"
-				type="password"
-				autocomplete="new-password"
-				label={m.security_field_password_confirm()}
-				error={errors.confirm}
-				bind:value={newConfirm}
-				required
+				{errors}
+				bind:password={newPassword}
+				bind:confirm={newConfirm}
 			/>
 			<div class="flex items-start gap-2">
 				<Checkbox id="new-user-sudo" name="sudo" value="true" class="mt-0.5" />
 				<div class="min-w-0">
 					<Label for="new-user-sudo">{m.security_field_sudo()}</Label>
-					<p class="text-sm text-muted-foreground">{m.security_field_sudo_help()}</p>
+					<Muted>{m.security_field_sudo_help()}</Muted>
 				</div>
 			</div>
 		{/snippet}
@@ -300,26 +268,14 @@
 		onsuccess={() => toast.success(m.security_password_done({ name: u.name }))}
 	>
 		{#snippet children(errors: Record<string, string>)}
-			<TextField
-				id="user-password"
-				name="password"
-				type="password"
-				autocomplete="new-password"
+			<NewPasswordFields
+				idPrefix="user-"
 				label={m.security_field_password()}
+				confirmLabel={m.security_field_password_confirm()}
 				help={m.security_field_password_help({ min: MIN_PASSWORD_LENGTH })}
-				error={errors.password}
-				bind:value={password}
-				required
-			/>
-			<TextField
-				id="user-password-confirm"
-				name="confirm"
-				type="password"
-				autocomplete="new-password"
-				label={m.security_field_password_confirm()}
-				error={errors.confirm}
-				bind:value={confirm}
-				required
+				{errors}
+				bind:password
+				bind:confirm
 			/>
 		{/snippet}
 	</FormDialog>
@@ -371,7 +327,7 @@
 				{#if errors.key}
 					<p class="text-sm text-destructive">{errors.key}</p>
 				{:else}
-					<p class="text-sm text-muted-foreground">{m.security_field_key_help()}</p>
+					<Muted>{m.security_field_key_help()}</Muted>
 				{/if}
 			</div>
 		{/snippet}
@@ -470,9 +426,9 @@
 				<Dialog.Description>{m.security_keys_desc()}</Dialog.Description>
 			</Dialog.Header>
 			{#if u.keyList.length === 0}
-				<p class="text-sm text-muted-foreground" data-testid="keys-empty">
+				<Muted data-testid="keys-empty">
 					{m.security_keys_empty()}
-				</p>
+				</Muted>
 			{:else}
 				{#snippet keyCell(k: Key)}
 					<div class="flex flex-wrap items-center gap-2">

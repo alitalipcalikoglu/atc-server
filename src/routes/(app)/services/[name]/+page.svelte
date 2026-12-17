@@ -22,6 +22,7 @@
 	import EraserIcon from '@lucide/svelte/icons/eraser';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { href } from '#lib/href.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let { data }: PageProps = $props();
 
@@ -87,7 +88,7 @@
 			<AgentDownAlert path={data.socketPath} />
 		{:else if data.service}
 			{#if isProtectedUnit(data.name)}
-				<p class="text-sm text-muted-foreground">{m.services_protected_hint()}</p>
+				<Muted>{m.services_protected_hint()}</Muted>
 			{/if}
 			<SectionCard title={m.services_detail_title()}>
 				{#snippet tools()}

@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import GithubIcon from '@lucide/svelte/icons/folder-git-2';
@@ -14,6 +13,8 @@
 	import { copyText } from '#lib/clipboard.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
+	import Muted from '#lib/components/app/Muted.svelte';
+	import { act } from '#lib/action-url.js';
 
 	let {
 		source,
@@ -31,8 +32,6 @@
 	let branch = $state(untrack(() => (source?.kind === 'git' ? source.branch : 'main')));
 	const send = new FormSubmit({ onok: () => toast.success(m.sites_source_saved()) });
 
-	const act = (name: string): string => `${page.url.search ? `${page.url.search}&` : '?'}/${name}`;
-
 	async function copyKey(key: string): Promise<void> {
 		try {
 			await copyText(key);
@@ -45,9 +44,9 @@
 
 <SectionCard title={m.sites_source_title()} {description} layout="stack">
 	{#if source?.kind === 'archive'}
-		<p class="text-sm text-muted-foreground">{m.sites_source_archive()}</p>
+		<Muted>{m.sites_source_archive()}</Muted>
 	{:else if !git}
-		<p class="text-sm text-muted-foreground">{m.sites_source_none()}</p>
+		<Muted>{m.sites_source_none()}</Muted>
 	{/if}
 	<form
 		method="POST"
@@ -96,7 +95,7 @@
 		{@const key = git.publicKey}
 		<div class="flex min-w-0 flex-col gap-2" data-testid="deploy-key">
 			<h3 class="text-sm font-medium">{m.sites_key_title()}</h3>
-			<p class="text-sm text-muted-foreground">{m.sites_key_desc()}</p>
+			<Muted>{m.sites_key_desc()}</Muted>
 			<pre
 				class="min-w-0 rounded-md border bg-muted p-3 font-mono text-xs break-all whitespace-pre-wrap">{key}</pre>
 			<div>

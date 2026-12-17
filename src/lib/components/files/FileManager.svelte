@@ -56,6 +56,7 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { href } from '#lib/href.js';
 	import SwitchField from '#lib/components/app/SwitchField.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
 		data: given,
@@ -236,7 +237,7 @@
 		</Breadcrumb.Root>
 
 		{#if loading && !data.dir}
-			<p class="text-sm text-muted-foreground" role="status">{m.common_loading()}…</p>
+			<Muted role="status">{m.common_loading()}…</Muted>
 		{:else if data.loadError}
 			<FormError title={m.files_load_failed()} message={data.loadError.message} />
 		{:else}
@@ -419,9 +420,9 @@
 							class="flex flex-wrap items-center justify-between gap-2"
 							aria-label={m.files_pages()}
 						>
-							<span class="text-sm text-muted-foreground">
+							<Muted as="span">
 								{m.files_page_of({ page: q.page, pages })}
-							</span>
+							</Muted>
 							<div class="flex gap-2">
 								{#if q.page > 1}
 									<Button

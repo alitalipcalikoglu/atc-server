@@ -28,6 +28,7 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { href } from '#lib/href.js';
 	import SwitchControl from '#lib/components/app/SwitchControl.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	type Row = SiteView & { cert: CertState };
 
@@ -111,9 +112,9 @@
 				<StatusBadge tone="err" text={m.sites_caddy_stopped()} />
 			{/if}
 			{#if caddy.version}
-				<span class="text-sm text-muted-foreground">
+				<Muted as="span">
 					{m.sites_caddy_version({ version: caddy.version })}
-				</span>
+				</Muted>
 			{/if}
 		</div>
 	{/if}

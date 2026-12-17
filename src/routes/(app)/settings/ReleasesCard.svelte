@@ -1,10 +1,9 @@
 <script lang="ts">
-	import { page } from '$app/state';
 	import PackageIcon from '@lucide/svelte/icons/package';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import { formatDateTime } from '#lib/format.js';
 	import { formatVersion } from '#lib/updates.js';
 	import type { UpdatesData } from '#lib/server/update-view.js';
@@ -75,7 +74,7 @@
 						{m.selfupdate_switch()}
 					</Button>
 					<ConfirmForm
-						action={actionUrl(page.url.search, 'updateRemoveRelease')}
+						action={act('updateRemoveRelease')}
 						fields={{ path: row.path }}
 						iconComponent={Trash2Icon}
 						label={m.selfupdate_release_remove_label({
@@ -99,7 +98,7 @@
 	danger
 	title={m.selfupdate_switch_title({ version: formatVersion(target?.version ?? '') })}
 	description={m.selfupdate_switch_desc()}
-	action={actionUrl(page.url.search, 'updateSwitch')}
+	action={act('updateSwitch')}
 	fields={{ path: target?.path ?? '' }}
 	submitLabel={m.selfupdate_switch_submit()}
 	onsuccess={(d: Record<string, unknown>) => {

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import * as Card from '#lib/components/ui/card/index.js';
 	import type { Tone } from './tone.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
 		label,
@@ -20,7 +21,7 @@
 
 <Card.Root size="sm" class="min-w-0">
 	<Card.Content class="flex min-w-0 flex-col gap-1">
-		<div class="text-sm text-muted-foreground">{label}</div>
+		<Muted as="div">{label}</Muted>
 		<div class={['truncate text-2xl font-semibold tabular-nums', toneClass[tone]]}>{value}</div>
 		{#if hint}
 			<div class="text-xs text-muted-foreground">{hint}</div>

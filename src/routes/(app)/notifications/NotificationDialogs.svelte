@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
@@ -12,7 +11,7 @@
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import TextareaField from '#lib/components/app/TextareaField.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import {
 		ALL_FIELD_NAMES,
 		DEFAULT_NTFY_URL,
@@ -30,32 +29,16 @@
 	import type { ChannelView } from '#lib/server/notification-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
+	import { dialogsOf } from '#lib/dialogs.js';
 
 	let { active = $bindable(null), channels }: { active: ActiveNotice; channels: ChannelView[] } =
 		$props();
 
-	type Kind = NonNullable<ActiveNotice>['kind'];
-	const shown = (kind: Kind) => ({
-		get open() {
-			return active?.kind === kind;
-		},
-		set open(v: boolean) {
-			if (!v && active?.kind === kind) active = null;
-		}
-	});
-	const dialogs = {
-		channel: {
-			get open() {
-				return active?.kind === 'add' || active?.kind === 'edit';
-			},
-			set open(v: boolean) {
-				if (!v && (active?.kind === 'add' || active?.kind === 'edit')) active = null;
-			}
-		},
-		delete: shown('delete'),
-		testEvent: shown('testEvent')
-	};
-	const act = (name: string): string => actionUrl(page.url.search, name);
+	const dialogs = dialogsOf(
+		() => active,
+		() => (active = null)
+	);
 
 	// channel form state: every opening starts from the channel being edited, or from defaults
 	let kind = $state<ChannelKind>('smtp');
@@ -109,7 +92,7 @@
 
 {#if active?.kind === 'add' || active?.kind === 'edit'}
 	<FormDialog
-		bind:open={dialogs.channel.open}
+		bind:open={dialogs[active.kind].open}
 		title={editing
 			? m.notif_channel_edit_title({ name: editing.name })
 			: m.notif_channel_add_title()}
@@ -256,7 +239,7 @@
 					</div>
 					<pre
 						class="max-w-full overflow-x-auto rounded-md border bg-muted/40 p-3 font-mono text-sm">{WEBHOOK_EXAMPLE}</pre>
-					<p class="text-sm text-muted-foreground">{m.notif_webhook_verify()}</p>
+					<Muted>{m.notif_webhook_verify()}</Muted>
 				</div>
 			{:else if kind === 'ntfy'}
 				<TextField
@@ -288,9 +271,9 @@
 					bind:value={secrets.token}
 				/>
 			{:else}
-				<p class="text-sm text-muted-foreground" data-testid="webpush-help">
+				<Muted data-testid="webpush-help">
 					{m.notif_webpush_help()}
-				</p>
+				</Muted>
 			{/if}
 			<SelectField
 				id="ch-severity"

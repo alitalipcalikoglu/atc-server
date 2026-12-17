@@ -2,7 +2,6 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
-	import * as Alert from '#lib/components/ui/alert/index.js';
 	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
@@ -32,6 +31,7 @@
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import PageTabs from '#lib/components/app/PageTabs.svelte';
+	import Notice from '#lib/components/app/Notice.svelte';
 
 	type Disk = NonNullable<PageProps['data']['disks']>[number];
 
@@ -220,9 +220,7 @@
 						onchange={(v: RangeValue) => navigate('range', v)}
 					/>
 					{#if historyFailed}
-						<Alert.Root variant="destructive" role="alert" class="w-auto">
-							<Alert.Title>{m.server_history_failed()}</Alert.Title>
-						</Alert.Root>
+						<Notice tone="err" title={m.server_history_failed()} />
 					{/if}
 				</div>
 

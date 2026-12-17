@@ -6,6 +6,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { SITE_KINDS, type SiteKind, type SiteValues } from '#lib/sites.js';
 	import SwitchField from '#lib/components/app/SwitchField.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
 		values = $bindable(),
@@ -52,7 +53,7 @@
 	{#if errors.domains}
 		<p class="text-sm text-destructive">{errors.domains}</p>
 	{:else}
-		<p class="text-sm text-muted-foreground">{m.sites_field_domains_help()}</p>
+		<Muted>{m.sites_field_domains_help()}</Muted>
 	{/if}
 </div>
 <div class="flex min-w-0 flex-col gap-1.5">
@@ -69,9 +70,9 @@
 		</Select.Content>
 	</Select.Root>
 	{#if savedKind && savedKind !== values.kind && (savedKind === 'static' || values.kind === 'static')}
-		<p class="text-sm text-muted-foreground">
+		<Muted>
 			{savedKind === 'static' ? m.sites_kind_from_static() : m.sites_kind_to_static()}
-		</p>
+		</Muted>
 	{/if}
 </div>
 {#if values.kind === 'proxy'}
@@ -105,7 +106,7 @@
 		{#if errors.appId}
 			<p class="text-sm text-destructive">{errors.appId}</p>
 		{:else if apps.length === 0}
-			<p class="text-sm text-muted-foreground">{m.sites_field_app_none()}</p>
+			<Muted>{m.sites_field_app_none()}</Muted>
 		{/if}
 	</div>
 {/if}

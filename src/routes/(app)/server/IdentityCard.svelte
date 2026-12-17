@@ -18,8 +18,9 @@
 	import type { SystemSettings } from '#lib/server/system-settings.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { RowActions } from '#lib/row-actions.svelte.js';
+	import { act } from '#lib/action-url.js';
 
-	let { settings, act }: { settings: SystemSettings; act: (name: string) => string } = $props();
+	let { settings }: { settings: SystemSettings } = $props();
 
 	const id = $derived(settings.identity);
 	const tone = $derived(id.supportEnd ? supportTone(id.supportEnd) : null);

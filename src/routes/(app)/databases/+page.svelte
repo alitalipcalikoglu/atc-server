@@ -1,6 +1,5 @@
 <script lang="ts">
 	import DatabaseIcon from '@lucide/svelte/icons/database';
-	import * as Alert from '#lib/components/ui/alert/index.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
@@ -16,6 +15,7 @@
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { href } from '#lib/href.js';
+	import Notice from '#lib/components/app/Notice.svelte';
 
 	let { data }: PageProps = $props();
 	let active = $state<ActiveDatabase>(null);
@@ -46,13 +46,10 @@
 </PageHeader>
 
 {#if !data.dockerReady}
-	<Alert.Root data-testid="docker-missing">
-		<Alert.Title>{m.db_no_docker_title()}</Alert.Title>
-		<Alert.Description>
-			{m.db_no_docker_desc()}
-			<a class="underline" href={href('/docker')}>{m.db_no_docker_link()}</a>
-		</Alert.Description>
-	</Alert.Root>
+	<Notice title={m.db_no_docker_title()} testid="docker-missing">
+		{m.db_no_docker_desc()}
+		<a class="underline" href={href('/docker')}>{m.db_no_docker_link()}</a>
+	</Notice>
 {/if}
 
 <SectionCard title={m.db_list_title()} description={m.db_list_desc()}>

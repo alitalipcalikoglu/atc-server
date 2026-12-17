@@ -4,7 +4,6 @@
 	import { page } from '$app/state';
 	import TerminalIcon from '@lucide/svelte/icons/square-terminal';
 	import XIcon from '@lucide/svelte/icons/x';
-	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
@@ -16,15 +15,14 @@
 	import type { Tone } from '#lib/components/app/tone.js';
 	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import {
-		TerminalClient,
-		type TerminalPaneApi,
-		type TerminalStatus
-	} from '#lib/terminal-client.svelte.js';
+	import { TerminalClient, type TerminalPaneApi } from '#lib/terminal-client.svelte.js';
 	import type { PageProps } from './$types';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { RowActions } from '#lib/row-actions.svelte.js';
+	import Notice from '#lib/components/app/Notice.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
+	import TerminalStatusBadge from '#lib/components/app/TerminalStatusBadge.svelte';
 
 	let { data }: PageProps = $props();
 
@@ -36,29 +34,6 @@
 	const cwd = $derived(page.url.searchParams.get('cwd') || undefined);
 	const userOptions = $derived(data.users.map((u) => ({ value: u, label: u })));
 
-	const statusTone: Record<TerminalStatus, Tone> = {
-		idle: 'muted',
-		connecting: 'info',
-		open: 'ok',
-		closed: 'muted',
-		error: 'err',
-		exit: 'warn',
-		gone: 'warn'
-	};
-	const statusText = $derived.by(() => {
-		switch (client.status) {
-			case 'connecting':
-				return m.terminal_status_connecting();
-			case 'open':
-				return m.terminal_status_open();
-			case 'error':
-				return m.terminal_status_error();
-			case 'exit':
-				return m.terminal_status_exit({ code: String(client.exitCode ?? 0) });
-			default:
-				return m.terminal_status_closed();
-		}
-	});
 	const active = $derived(client.status === 'open' || client.status === 'connecting');
 
 	function start(resume?: string): void {
@@ -125,20 +100,16 @@
 <PageHeader title={m.nav_terminal()}>
 	{#snippet meta()}{cwd ? m.terminal_cwd_desc({ path: cwd }) : m.terminal_desc()}{/snippet}
 	{#snippet badges()}
-		<StatusBadge tone={statusTone[client.status]} text={statusText} />
+		<TerminalStatusBadge {client} />
 	{/snippet}
 </PageHeader>
 
 {#if client.status === 'error'}
-	<Alert.Root variant="destructive">
-		<Alert.Description>
-			{m.terminal_error_prefix({ message: client.error ?? '' })}
-		</Alert.Description>
-	</Alert.Root>
+	<Notice tone="err">
+		{m.terminal_error_prefix({ message: client.error ?? '' })}
+	</Notice>
 {:else if client.status === 'gone'}
-	<Alert.Root>
-		<Alert.Description>{m.terminal_gone()}</Alert.Description>
-	</Alert.Root>
+	<Notice>{m.terminal_gone()}</Notice>
 {/if}
 
 <div class="flex min-w-0 flex-col gap-1.5">
@@ -167,7 +138,7 @@
 			{/if}
 		</div>
 	</div>
-	<p class="text-sm text-muted-foreground">{m.terminal_user_help()}</p>
+	<Muted>{m.terminal_user_help()}</Muted>
 </div>
 
 <!-- The newest shell left open earlier comes back; "Yeni oturum" opens a fresh one. -->

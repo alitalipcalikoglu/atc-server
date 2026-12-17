@@ -13,6 +13,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import type { LogRow } from '#lib/services.js';
 	import { createSseClient } from '#lib/sse-client.svelte.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	const MAX_LINES = 2000;
 	type JobEnd = { status: 'ok' | 'failed'; error: string | null };
@@ -99,7 +100,7 @@
 		<FormError message={m.job_error({ error: end.error ?? '' })} />
 	{/if}
 	{#if lines.length === 0 && end === null}
-		<p class="text-sm text-muted-foreground">{m.job_waiting()}</p>
+		<Muted>{m.job_waiting()}</Muted>
 	{/if}
 	<LogView rows={lines} follow label={m.job_log()} class={logClass} />
 </div>

@@ -12,6 +12,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import type { AppValues } from '#lib/apps.js';
 	import type { BranchOption, RepoOption } from '#lib/git-accounts.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	const SYSTEM = 'system';
 
@@ -151,7 +152,7 @@
 		{#if errors.nodeVersion}
 			<p class="text-sm text-destructive">{errors.nodeVersion}</p>
 		{:else}
-			<p class="text-sm text-muted-foreground">{m.apps_field_node_help()}</p>
+			<Muted>{m.apps_field_node_help()}</Muted>
 		{/if}
 	</div>
 	<div class={['flex min-w-0 flex-col gap-4', cols === 2 && 'sm:col-span-2']}>
@@ -168,9 +169,9 @@
 					/>
 				</div>
 				{#if values.sourceKind === 'archive'}
-					<p class="text-sm text-muted-foreground">{m.apps_source_archive_help()}</p>
+					<Muted>{m.apps_source_archive_help()}</Muted>
 				{:else if values.sourceKind === 'github'}
-					<p class="text-sm text-muted-foreground">{m.apps_source_github_help()}</p>
+					<Muted>{m.apps_source_github_help()}</Muted>
 				{/if}
 			</div>
 			{#if values.sourceKind === 'github'}
@@ -303,9 +304,9 @@
 				<Select.Item value="cluster" label={m.apps_exec_cluster()} />
 			</Select.Content>
 		</Select.Root>
-		<p class="text-sm text-muted-foreground">
+		<Muted>
 			{cluster ? m.apps_field_exec_help() : m.apps_field_exec_single()}
-		</p>
+		</Muted>
 	</div>
 	{#if mode === 'edit'}
 		<NumberField

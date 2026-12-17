@@ -5,6 +5,7 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { toggleNetwork } from '#lib/docker.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
 		id,
@@ -42,6 +43,6 @@
 	{#if error}
 		<p id="{id}-error" class="text-sm text-destructive">{error}</p>
 	{:else}
-		<p id="{id}-help" class="text-sm text-muted-foreground">{m.docker_field_networks_help()}</p>
+		<Muted id="{id}-help">{m.docker_field_networks_help()}</Muted>
 	{/if}
 </fieldset>

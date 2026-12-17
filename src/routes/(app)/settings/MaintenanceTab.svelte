@@ -1,8 +1,6 @@
 <script lang="ts">
 	// Settings › Maintenance: how long the panel keeps its own records and a way to prune them now.
 	import { enhance } from '$app/forms';
-	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
-	import * as Alert from '#lib/components/ui/alert/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
@@ -27,6 +25,8 @@
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { PageSubmit } from '#lib/form-submit.svelte.js';
+	import Notice from '#lib/components/app/Notice.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	type Values = Record<string, number>;
 	let {
@@ -161,13 +161,9 @@
 	>
 		<FormError message={form?.fieldErrors?._form} />
 		{#if form?.saved}
-			<Alert.Root role="status">
-				<CircleCheckIcon />
-				<Alert.Title>{m.maintenance_saved()}</Alert.Title>
-				{#if form.logsApplied === false}
-					<Alert.Description>{m.maintenance_logs_not_applied()}</Alert.Description>
-				{/if}
-			</Alert.Root>
+			<Notice tone="ok" title={m.maintenance_saved()}>
+				{#if form.logsApplied === false}{m.maintenance_logs_not_applied()}{/if}
+			</Notice>
 		{/if}
 		<FieldGroup
 			id="mt-records"
@@ -275,7 +271,7 @@
 					done={pruned}
 				/>
 			{:else}
-				<span class="text-sm text-muted-foreground">{m.maintenance_clean()}</span>
+				<Muted as="span">{m.maintenance_clean()}</Muted>
 			{/if}
 		{/snippet}
 	</RecordTable>

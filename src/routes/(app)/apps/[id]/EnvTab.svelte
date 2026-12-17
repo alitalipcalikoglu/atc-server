@@ -1,10 +1,8 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import InfoIcon from '@lucide/svelte/icons/info';
-	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
@@ -13,10 +11,12 @@
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import { NODE_ENV_PRESETS } from '#lib/apps.js';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
+	import Notice from '#lib/components/app/Notice.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
 		text,
@@ -41,8 +41,6 @@
 		}
 	});
 	let saved = $state(false);
-
-	const act = (name: string): string => actionUrl(page.url.search, name);
 </script>
 
 <SectionCard title={m.apps_env_title()} description={m.apps_env_desc()}>
@@ -86,13 +84,10 @@
 				aria-invalid={send.error ? true : undefined}
 				bind:value
 			/>
-			<p class="text-sm text-muted-foreground">{m.apps_env_help()}</p>
+			<Muted>{m.apps_env_help()}</Muted>
 		</div>
 		{#if saved}
-			<Alert.Root role="status">
-				<InfoIcon />
-				<Alert.Description>{m.apps_env_pending()}</Alert.Description>
-			</Alert.Root>
+			<Notice icon={InfoIcon}>{m.apps_env_pending()}</Notice>
 		{/if}
 		<div class="flex flex-wrap items-center gap-2">
 			<LoadingButton type="submit" class="tap" loading={send.busy}>

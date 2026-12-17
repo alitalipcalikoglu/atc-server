@@ -10,6 +10,7 @@
 	import AddButton from '#lib/components/app/AddButton.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
 		volumes,
@@ -26,7 +27,7 @@
 			text={v.inUse ? m.docker_in_use() : m.docker_unused()}
 		/>
 	</RowTitle>
-	<span class="text-sm text-muted-foreground">{v.driver}</span>
+	<Muted as="span">{v.driver}</Muted>
 {/snippet}
 
 <SectionCard title={m.docker_volumes_title()} description={m.docker_volumes_desc()}>

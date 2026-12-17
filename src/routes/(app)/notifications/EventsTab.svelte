@@ -28,6 +28,7 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { href } from '#lib/href.js';
 	import { RowActions } from '#lib/row-actions.svelte.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
 		events,
@@ -55,9 +56,9 @@
 
 {#snippet eventCell(e: EventView)}
 	<span class="font-medium break-words">{e.title}</span>
-	<span class="text-sm text-muted-foreground">
+	<Muted as="span">
 		{eventKindLabels[e.kind]()} · {formatDateTime(e.firedAt)}
-	</span>
+	</Muted>
 {/snippet}
 
 {#snippet severityShortCell(e: EventView)}
@@ -87,15 +88,15 @@
 					<div class="flex min-w-0 flex-1 basis-64 flex-col gap-1">
 						<div class="flex flex-wrap items-center gap-2">
 							<StatusBadge tone={severityTone(e.severity)} text={severityLabels[e.severity]()} />
-							<span class="text-sm text-muted-foreground">{eventKindLabels[e.kind]()}</span>
+							<Muted as="span">{eventKindLabels[e.kind]()}</Muted>
 						</div>
 						<div class="font-medium break-words">{e.title}</div>
 						{#if e.body}
 							<div class="text-sm break-words text-muted-foreground">{e.body}</div>
 						{/if}
-						<div class="text-sm text-muted-foreground">
+						<Muted as="div">
 							{m.notif_since({ time: formatDateTime(e.firedAt) })}
-						</div>
+						</Muted>
 					</div>
 					<Button
 						variant="outline"

@@ -18,9 +18,8 @@
 	import type { BackupData } from '#lib/server/backup-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import FilterTabs from '#lib/components/app/FilterTabs.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
-	import { page } from '$app/state';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import { SNAPSHOT_LIMIT } from '#lib/backups.js';
@@ -29,6 +28,7 @@
 	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { href } from '#lib/href.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	type SnapshotView = NonNullable<BackupData['snapshots']>[number];
 
@@ -55,7 +55,7 @@
 {#snippet snapshotCell(s: SnapshotView)}
 	<div class="flex flex-col">
 		<code class="text-sm">{s.shortId}</code>
-		<span class="text-sm text-muted-foreground">{formatDateTime(s.time)}</span>
+		<Muted as="span">{formatDateTime(s.time)}</Muted>
 	</div>
 {/snippet}
 
@@ -88,7 +88,7 @@
 					<div class="text-sm font-medium">
 						{m.backup_restore_row_title({ time: formatDateTime(r.startedAt) })}
 					</div>
-					<p class="text-sm text-muted-foreground">{m.backup_restore_row_desc()}</p>
+					<Muted>{m.backup_restore_row_desc()}</Muted>
 					<code class="text-sm break-all" data-testid="restore-path">{restorePath(r.log)}</code>
 				</div>
 				<div class="flex flex-wrap items-center gap-2">
@@ -105,7 +105,7 @@
 						{m.backup_restore_open()}
 					</Button>
 					<ConfirmForm
-						action={actionUrl(page.url.search, 'deleteRestore')}
+						action={act('deleteRestore')}
 						fields={{ id: String(r.id) }}
 						label={m.backup_restore_delete()}
 						title={m.backup_restore_delete_title()}
@@ -162,7 +162,7 @@
 			href={(f: string) => listHref({ tag: f })}
 		/>
 		{#if !data.snapshots && data.pending}
-			<p class="text-sm text-muted-foreground" aria-busy="true">{m.backup_snapshots_loading()}</p>
+			<Muted aria-busy="true">{m.backup_snapshots_loading()}</Muted>
 		{:else if !data.snapshots}
 			<p class="text-sm text-destructive" role="alert">{m.backup_snapshots_error()}</p>
 		{:else}
@@ -239,9 +239,9 @@
 				{/snippet}
 			</RecordTable>
 			{#if data.snapshots.length >= SNAPSHOT_LIMIT}
-				<p class="text-sm text-muted-foreground" data-testid="snapshots-capped">
+				<Muted data-testid="snapshots-capped">
 					{m.backup_snapshots_capped({ count: SNAPSHOT_LIMIT })}
-				</p>
+				</Muted>
 			{/if}
 		{/if}
 	{/if}

@@ -25,13 +25,13 @@
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EraserIcon from '@lucide/svelte/icons/eraser';
-	import { page } from '$app/state';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { href } from '#lib/href.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let { data, active = $bindable(null) }: { data: BackupData; active: ActiveBackup } = $props();
 	const ready = $derived(data.installed && data.repos.length > 0);
@@ -53,7 +53,7 @@
 
 {#snippet runCell(r: Run)}
 	<span class="font-medium break-words">{runKindLabel(r.kind, names)}</span>
-	<span class="text-sm text-muted-foreground">{formatDateTime(r.startedAt)}</span>
+	<Muted as="span">{formatDateTime(r.startedAt)}</Muted>
 	<span class="text-sm text-muted-foreground md:hidden">
 		{m.backup_run_meta({
 			trigger: triggerLabels[r.trigger](),
@@ -167,7 +167,7 @@
 			{/if}
 			{#if data.runs.length > 0}
 				<ConfirmForm
-					action={actionUrl(page.url.search, 'clearRuns')}
+					action={act('clearRuns')}
 					iconComponent={EraserIcon}
 					label={m.backup_runs_clear()}
 					title={m.backup_runs_clear_title()}

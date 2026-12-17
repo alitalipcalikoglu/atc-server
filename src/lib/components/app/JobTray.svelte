@@ -11,6 +11,7 @@
 	import { jobFailed, jobLabel, jobState, sortJobs } from '#lib/jobs.js';
 	import { jobsTray } from '#lib/jobs-tray.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	// Bottom-right indicator for background jobs: a spinner while something runs, a red dot after a
 	// failure. It opens a large window with every job beside the live output of the chosen one; on a
@@ -98,7 +99,7 @@
 								{jobLabel(j.kind)}
 							</span>
 							<span class="flex w-full flex-wrap items-center justify-between gap-2">
-								<span class="text-sm text-muted-foreground">{formatDateTime(j.startedAt)}</span>
+								<Muted as="span">{formatDateTime(j.startedAt)}</Muted>
 								<StatusBadge {...jobState(j)} />
 							</span>
 						</Button>
@@ -120,14 +121,14 @@
 					</Button>
 					<div>
 						<h3 class="text-base font-medium break-words">{jobLabel(shown.kind)}</h3>
-						<p class="text-sm text-muted-foreground">
+						<Muted>
 							{shown.finishedAt
 								? m.jobs_tray_span({
 										start: formatDateTime(shown.startedAt),
 										end: formatDateTime(shown.finishedAt)
 									})
 								: m.jobs_tray_since({ start: formatDateTime(shown.startedAt) })}
-						</p>
+						</Muted>
 					</div>
 					<JobLog jobId={shown.id} logClass="h-[58dvh] md:h-[60dvh]" />
 				</section>

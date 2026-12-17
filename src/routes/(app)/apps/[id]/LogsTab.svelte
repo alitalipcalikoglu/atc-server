@@ -1,12 +1,11 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { page } from '$app/state';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LogView from '#lib/components/app/LogView.svelte';
 	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { LogRow } from '#lib/services.js';
 	import { createSseClient } from '#lib/sse-client.svelte.js';
@@ -14,6 +13,7 @@
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import LiveLogSwitch from '#lib/components/app/LiveLogSwitch.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	/** The browser keeps this many lines per stream; older ones scroll away. */
 	const MAX_LINES = 2000;
@@ -77,7 +77,6 @@
 		{ value: 'out' as const, label: m.apps_logs_out() },
 		{ value: 'err' as const, label: m.apps_logs_err() }
 	];
-	const act = (name: string): string => actionUrl(page.url.search, name);
 </script>
 
 <SectionCard
@@ -110,9 +109,9 @@
 		/>
 		<LiveLogSwitch id="app-logs-live" bind:live connected={sse.connected} />
 	</div>
-	<span class="text-sm text-muted-foreground" data-testid="logs-count">
+	<Muted as="span" data-testid="logs-count">
 		{m.journal_count({ count: rows.length })}
-	</span>
+	</Muted>
 	{#if rows.length === 0 && !live}
 		<EmptyState title={m.apps_logs_empty_title()} description={m.apps_logs_empty_desc()} />
 	{:else}

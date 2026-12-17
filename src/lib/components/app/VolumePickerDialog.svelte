@@ -13,6 +13,7 @@
 	import { fetchVolumes, requestVolume, type VolumeOption } from '#lib/docker.js';
 	import { track } from '#lib/loading.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
 		open = $bindable(false),
@@ -83,13 +84,13 @@
 			<Dialog.Description>{m.docker_volume_pick_desc()}</Dialog.Description>
 		</Dialog.Header>
 		<div class="flex min-w-0 flex-col gap-4">
-			<div class="text-sm text-muted-foreground" aria-live="polite">
+			<Muted as="div" aria-live="polite">
 				{#if loading}
 					{m.docker_volume_pick_loading()}
 				{:else if failed}
 					{m.docker_volume_pick_failed()}
 				{/if}
-			</div>
+			</Muted>
 			{#if volumes.length > 0}
 				<ul
 					class="max-h-56 divide-y overflow-y-auto rounded-md border"

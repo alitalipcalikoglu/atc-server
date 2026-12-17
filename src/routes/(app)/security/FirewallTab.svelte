@@ -2,7 +2,7 @@
 	import FlameIcon from '@lucide/svelte/icons/flame';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import WarnAlert from '#lib/components/app/WarnAlert.svelte';
+	import Notice from '#lib/components/app/Notice.svelte';
 	import type { ActiveSecurity, FirewallView } from '#lib/security.js';
 	import { actionLabel, actionTone } from '#lib/security-labels.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -39,9 +39,9 @@
 	></SectionCard>
 {:else}
 	{#if firewall.active && !firewall.sshOpen}
-		<WarnAlert title={m.security_ssh_closed_title()} testid="ssh-closed">
+		<Notice tone="warn" title={m.security_ssh_closed_title()} testid="ssh-closed">
 			{m.security_ssh_closed_desc({ port: firewall.sshPort })}
-		</WarnAlert>
+		</Notice>
 	{/if}
 
 	<CardGrid>

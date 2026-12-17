@@ -2,6 +2,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
 		id,
@@ -28,9 +29,9 @@
 <div class="flex min-w-0 flex-col gap-1.5">
 	<div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3">
 		<Label for={id}>{label}</Label>
-		<span class="text-sm text-muted-foreground" data-testid="{id}-state">
+		<Muted as="span" data-testid="{id}-state">
 			{isSet ? m.secret_set_change() : m.secret_not_set()}
-		</span>
+		</Muted>
 	</div>
 	<Input
 		{id}
@@ -46,9 +47,9 @@
 	{#if error}
 		<p id="{id}-error" class="text-sm text-destructive">{error}</p>
 	{:else if help || isSet}
-		<p id="{id}-help" class="text-sm text-muted-foreground">
+		<Muted id="{id}-help">
 			{isSet ? m.secret_keep_help() : ''}
 			{help ?? ''}
-		</p>
+		</Muted>
 	{/if}
 </div>

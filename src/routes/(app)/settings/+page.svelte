@@ -1,9 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
-	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import XIcon from '@lucide/svelte/icons/x';
-	import * as Alert from '#lib/components/ui/alert/index.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import ComboboxField from '#lib/components/app/ComboboxField.svelte';
@@ -30,6 +28,8 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import PageTabs from '#lib/components/app/PageTabs.svelte';
 	import { PageSubmit } from '#lib/form-submit.svelte.js';
+	import Notice from '#lib/components/app/Notice.svelte';
+	import NewPasswordFields from '#lib/components/app/NewPasswordFields.svelte';
 
 	let { data, form }: PageProps = $props();
 
@@ -144,10 +144,7 @@
 						>
 							<FormError message={formError} />
 							{#if nameForm?.saved}
-								<Alert.Root role="status">
-									<CircleCheckIcon />
-									<Alert.Title>{m.settings_app_name_saved()}</Alert.Title>
-								</Alert.Root>
+								<Notice tone="ok" title={m.settings_app_name_saved()} />
 							{/if}
 							<TextField
 								id="appName"
@@ -190,10 +187,7 @@
 					>
 						<FormError message={dtForm?.fieldErrors?._form} />
 						{#if dtForm?.saved}
-							<Alert.Root role="status">
-								<CircleCheckIcon />
-								<Alert.Title>{m.settings_datetime_saved()}</Alert.Title>
-							</Alert.Root>
+							<Notice tone="ok" title={m.settings_datetime_saved()} />
 						{/if}
 						<ComboboxField
 							id="dt-zone"
@@ -241,10 +235,7 @@
 						use:enhance={usernameSend.enhance}
 					>
 						{#if usernameForm?.saved}
-							<Alert.Root role="status">
-								<CircleCheckIcon />
-								<Alert.Title>{m.settings_username_saved()}</Alert.Title>
-							</Alert.Root>
+							<Notice tone="ok" title={m.settings_username_saved()} />
 						{/if}
 						<TextField
 							id="username"
@@ -275,10 +266,7 @@
 					>
 						<FormError message={passwordForm?.fieldErrors?._form} />
 						{#if passwordForm?.saved}
-							<Alert.Root role="status">
-								<CircleCheckIcon />
-								<Alert.Title>{m.settings_password_saved()}</Alert.Title>
-							</Alert.Root>
+							<Notice tone="ok" title={m.settings_password_saved()} />
 						{/if}
 						<TextField
 							id="current"
@@ -289,24 +277,11 @@
 							autocomplete="current-password"
 							required
 						/>
-						<TextField
-							id="password"
-							name="password"
-							type="password"
+						<NewPasswordFields
 							label={m.account_new_password_label()}
+							confirmLabel={m.account_confirm_password_label()}
 							help={m.account_password_help()}
-							error={passwordForm?.fieldErrors?.password}
-							autocomplete="new-password"
-							required
-						/>
-						<TextField
-							id="confirm"
-							name="confirm"
-							type="password"
-							label={m.account_confirm_password_label()}
-							error={passwordForm?.fieldErrors?.confirm}
-							autocomplete="new-password"
-							required
+							errors={passwordForm?.fieldErrors}
 						/>
 						<div>
 							<LoadingButton type="submit" loading={passwordSend.busy}>
@@ -379,10 +354,7 @@
 				{/if}
 			</SectionCard>
 			{#if totpForm?.disabled}
-				<Alert.Root role="status">
-					<CircleCheckIcon />
-					<Alert.Title>{m.settings_2fa_disabled()}</Alert.Title>
-				</Alert.Root>
+				<Notice tone="ok" title={m.settings_2fa_disabled()} />
 			{:else if totpForm?.error}
 				<div><FormError message={totpForm.error} /></div>
 			{/if}
@@ -474,10 +446,7 @@
 
 				<FormError message={sessionsForm?.error} />
 				{#if sessionsForm?.revoked !== undefined}
-					<Alert.Root role="status">
-						<CircleCheckIcon />
-						<Alert.Title>{m.sessions_revoked({ count: sessionsForm.revoked })}</Alert.Title>
-					</Alert.Root>
+					<Notice tone="ok" title={m.sessions_revoked({ count: sessionsForm.revoked })} />
 				{/if}
 				<RecordTable
 					label={m.settings_sessions_title()}

@@ -4,8 +4,6 @@
 	import { untrack } from 'svelte';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
-	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
-	import * as Alert from '#lib/components/ui/alert/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LogView from '#lib/components/app/LogView.svelte';
@@ -20,6 +18,8 @@
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
+	import Notice from '#lib/components/app/Notice.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let { updates, upgradeJobId }: { updates: Updates; upgradeJobId: string | null } = $props();
 
@@ -118,37 +118,27 @@
 {/snippet}
 
 {#if rebooting}
-	<Alert.Root role="status" data-testid="rebooting">
-		<RotateCwIcon class="animate-spin motion-reduce:animate-none" />
-		<Alert.Title>{m.updates_rebooting_title()}</Alert.Title>
-		<Alert.Description>{m.updates_rebooting_description()}</Alert.Description>
-	</Alert.Root>
+	<Notice icon={RotateCwIcon} spin title={m.updates_rebooting_title()} testid="rebooting">
+		{m.updates_rebooting_description()}
+	</Notice>
 {:else}
 	<FormError message={refresh.error ?? undefined} />
 
 	{#if updates.rebootRequired}
-		<Alert.Root
-			role="status"
-			data-testid="reboot-required"
-			class="border-warning/30 bg-warning/15 text-warning *:data-[slot=alert-description]:text-warning/90"
-		>
-			<TriangleAlertIcon />
-			<Alert.Title>{m.updates_reboot_title()}</Alert.Title>
-			<Alert.Description>
-				<p>{m.updates_reboot_description()}</p>
-				<div class="mt-3">
-					<ConfirmForm
-						action="?tab=updates&/reboot"
-						label={m.updates_reboot_action()}
-						title={m.updates_reboot_confirm_title()}
-						description={m.updates_reboot_confirm_description()}
-						confirmLabel={m.updates_reboot_confirm()}
-						done={() => void (rebooting = true)}
-						failed={onRefused}
-					/>
-				</div>
-			</Alert.Description>
-		</Alert.Root>
+		<Notice tone="warn" title={m.updates_reboot_title()} testid="reboot-required">
+			<p>{m.updates_reboot_description()}</p>
+			<div class="mt-3">
+				<ConfirmForm
+					action="?tab=updates&/reboot"
+					label={m.updates_reboot_action()}
+					title={m.updates_reboot_confirm_title()}
+					description={m.updates_reboot_confirm_description()}
+					confirmLabel={m.updates_reboot_confirm()}
+					done={() => void (rebooting = true)}
+					failed={onRefused}
+				/>
+			</div>
+		</Notice>
 	{/if}
 
 	<SectionCard
@@ -214,16 +204,12 @@
 		>
 			<div><StatusBadge tone={jobTone} text={jobText} /></div>
 			{#if jobEnd?.status === 'ok'}
-				<Alert.Root role="status">
-					<Alert.Title>
-						{m.updates_job_done({ count: jobEnd.result?.upgraded ?? 0 })}
-					</Alert.Title>
-				</Alert.Root>
+				<Notice title={m.updates_job_done({ count: jobEnd.result?.upgraded ?? 0 })} />
 			{:else if jobEnd?.status === 'failed'}
 				<FormError message={m.updates_job_error({ error: jobEnd.error ?? '' })} />
 			{/if}
 			{#if jobLines.length === 0 && running}
-				<p class="text-sm text-muted-foreground">{m.updates_job_waiting()}</p>
+				<Muted>{m.updates_job_waiting()}</Muted>
 			{/if}
 			<LogView rows={jobLines} follow label={m.updates_job_log()} class="h-72" />
 		</SectionCard>

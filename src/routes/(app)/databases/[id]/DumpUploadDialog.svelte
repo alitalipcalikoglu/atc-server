@@ -10,6 +10,7 @@
 	import { formatBytes } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { putFile } from '#lib/upload.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
 		open = $bindable(false),
@@ -78,7 +79,7 @@
 						{m.db_upload_bad_ext({ exts: extensions.join(', ') })}
 					</p>
 				{:else if file}
-					<p class="text-sm text-muted-foreground">{formatBytes(file.size)}</p>
+					<Muted>{formatBytes(file.size)}</Muted>
 				{/if}
 			</div>
 			{#if busy}

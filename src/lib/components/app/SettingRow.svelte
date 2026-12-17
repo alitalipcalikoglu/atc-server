@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
 		label,
@@ -22,7 +23,7 @@
 			{#if badge}{@render badge()}{/if}
 		</div>
 		{#if description}
-			<p class="text-sm text-muted-foreground">{description}</p>
+			<Muted>{description}</Muted>
 		{/if}
 	</div>
 	<div class="flex min-w-0 items-center gap-2">{@render control()}</div>

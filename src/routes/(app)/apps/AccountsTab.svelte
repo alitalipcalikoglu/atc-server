@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { page } from '$app/state';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import { toast } from 'svelte-sonner';
 	import GithubIcon from '@lucide/svelte/icons/folder-git-2';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
@@ -18,6 +17,7 @@
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { RowActions } from '#lib/row-actions.svelte.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let { accounts, onadd }: { accounts: readonly GitAccountView[]; onadd: () => void } = $props();
 
@@ -48,7 +48,7 @@
 		</span>
 	</RowTitle>
 	{#if a.name}
-		<span class="text-sm text-muted-foreground">{a.name}</span>
+		<Muted as="span">{a.name}</Muted>
 	{/if}
 {/snippet}
 
@@ -132,7 +132,7 @@
 		danger
 		title={m.git_accounts_remove_title({ login: target.login })}
 		description={m.git_accounts_remove_desc({ apps: target.apps })}
-		action={actionUrl(page.url.search, 'removeAccount')}
+		action={act('removeAccount')}
 		fields={{ id: target.id }}
 		submitLabel={m.git_accounts_remove_submit()}
 		onsuccess={() => {

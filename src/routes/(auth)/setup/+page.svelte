@@ -8,6 +8,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 	import { PageSubmit } from '#lib/form-submit.svelte.js';
+	import Muted from '#lib/components/app/Muted.svelte';
+	import NewPasswordFields from '#lib/components/app/NewPasswordFields.svelte';
 
 	let { data, form }: PageProps = $props();
 
@@ -21,7 +23,7 @@
 
 <AuthCard {title} description={m.setup_progress({ step: data.step, total: 2 })}>
 	{#if data.step === 1}
-		<p class="text-sm text-muted-foreground">{m.setup_token_intro()}</p>
+		<Muted>{m.setup_token_intro()}</Muted>
 		<form method="POST" action="?/token" class="flex flex-col gap-4" use:enhance={send.enhance}>
 			<FormError message={form?.error} />
 			<TextField
@@ -52,26 +54,13 @@
 				autofocus
 				required
 			/>
-			<TextField
-				id="password"
-				name="password"
-				type="password"
+			<NewPasswordFields
 				label={m.account_new_password_label()}
+				confirmLabel={m.account_confirm_password_label()}
 				help={m.account_password_help()}
-				error={form?.fieldErrors?.password}
-				autocomplete="new-password"
-				required
+				errors={form?.fieldErrors}
 			/>
-			<TextField
-				id="confirm"
-				name="confirm"
-				type="password"
-				label={m.account_confirm_password_label()}
-				error={form?.fieldErrors?.confirm}
-				autocomplete="new-password"
-				required
-			/>
-			<p class="text-sm text-muted-foreground">{m.setup_2fa_note()}</p>
+			<Muted>{m.setup_2fa_note()}</Muted>
 			<div>
 				<LoadingButton type="submit" loading={send.busy}>{m.setup_finish()}</LoadingButton>
 			</div>

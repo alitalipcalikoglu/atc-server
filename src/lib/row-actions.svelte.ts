@@ -1,9 +1,8 @@
 // Sends form actions from click handlers (row verbs, switches, confirms): posts to the open page,
 // says which one is running and reports the outcome as a toast.
 import { SvelteSet } from 'svelte/reactivity';
-import { page } from '$app/state';
 import { toast } from 'svelte-sonner';
-import { actionUrl } from '#lib/action-url.js';
+import { act } from '#lib/action-url.js';
 import { postAction, type ActionResult } from '#lib/post-action.js';
 
 type Data = Record<string, unknown>;
@@ -35,7 +34,7 @@ export class RowActions {
 	): Promise<ActionResult> {
 		this.#running.add(key);
 		try {
-			const result = await postAction(actionUrl(page.url.search, name), fields);
+			const result = await postAction(act(name), fields);
 			if (result.ok) {
 				const text = done(result.data);
 				if (text) toast.success(text);

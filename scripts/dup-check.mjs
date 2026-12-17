@@ -141,7 +141,15 @@ const SHARED_PARTS = [
 		['SwitchControl']
 	],
 	[/\bpostAction\(/, 'raw-action', 'RowActions from #lib/row-actions.svelte.js', []],
-	[/\bm\.filter_empty_title\(/, 'raw-filter', '`query` and `match` of RecordTable', ['RecordTable']]
+	[
+		/\bm\.filter_empty_title\(/,
+		'raw-filter',
+		'`query` and `match` of RecordTable',
+		['RecordTable']
+	],
+	[/<Alert\.Root(?=[\s>]|$)/, 'raw-alert', 'Notice or FormError', ['Notice', 'FormError']],
+	[/<(?:p|span|div)\b[^>]*\sclass="text-sm text-muted-foreground"/, 'raw-muted', 'Muted', []],
+	[/\bactionUrl\(page\.url\.search\b/, 'raw-action-url', 'act() from #lib/action-url.js', []]
 ];
 function checkSharedParts(relPath, lines, add) {
 	const name = relPath.split('/').pop().replace('.svelte', '');

@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { page } from '$app/state';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import GitSourceCard from '#lib/components/app/GitSourceCard.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import type { DeploySource } from '#lib/apps.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { act } from '#lib/action-url.js';
 
 	let {
 		siteName,
@@ -21,8 +21,6 @@
 
 	const git = $derived(source?.kind === 'git' ? source : null);
 	let confirming = $state(false);
-
-	const act = (name: string): string => `${page.url.search ? `${page.url.search}&` : '?'}/${name}`;
 </script>
 
 <GitSourceCard {source} description={m.sites_source_desc()} idPrefix="site" />

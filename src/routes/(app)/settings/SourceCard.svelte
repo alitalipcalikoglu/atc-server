@@ -1,20 +1,18 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { page } from '$app/state';
-	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
-	import * as Alert from '#lib/components/ui/alert/index.js';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import SecretField from '#lib/components/app/SecretField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import type { UpdatesData } from '#lib/server/update-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
 	import { RowActions } from '#lib/row-actions.svelte.js';
+	import Notice from '#lib/components/app/Notice.svelte';
 
 	let { data }: { data: UpdatesData } = $props();
 
@@ -64,16 +62,13 @@
 >
 	<form
 		method="POST"
-		action={actionUrl(page.url.search, 'updateSource')}
+		action={act('updateSource')}
 		class="flex flex-col gap-4"
 		use:enhance={send.enhance}
 	>
 		<FormError message={send.error && !send.fieldErrors.repo ? send.error : undefined} />
 		{#if saved}
-			<Alert.Root role="status">
-				<CircleCheckIcon />
-				<Alert.Title>{m.selfupdate_source_saved()}</Alert.Title>
-			</Alert.Root>
+			<Notice tone="ok" title={m.selfupdate_source_saved()} />
 		{/if}
 		<TextField
 			id="update-repo"

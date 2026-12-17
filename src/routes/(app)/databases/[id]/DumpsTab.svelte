@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
 	import UploadIcon from '@lucide/svelte/icons/upload';
@@ -12,7 +11,7 @@
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import { dumpTone, ENGINES, UPLOAD_EXTENSIONS, type DatabaseSummary } from '#lib/databases.js';
 	import DumpUploadDialog from './DumpUploadDialog.svelte';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
@@ -21,6 +20,8 @@
 	import RowMenu from '#lib/components/app/RowMenu.svelte';
 	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
+	import { dialogsOf } from '#lib/dialogs.js';
 
 	type Dump = {
 		id: number;
@@ -42,16 +43,10 @@
 	let jobTitle = $state<string>(m.db_job_dump());
 	let uploadOpen = $state(false);
 
-	const act = (name: string): string => actionUrl(page.url.search, name);
-	const shown = (kind: 'dump' | 'restore' | 'delete') => ({
-		get open() {
-			return active?.kind === kind;
-		},
-		set open(v: boolean) {
-			if (!v && active?.kind === kind) active = null;
-		}
-	});
-	const dialogs = { dump: shown('dump'), restore: shown('restore'), delete: shown('delete') };
+	const dialogs = dialogsOf(
+		() => active,
+		() => (active = null)
+	);
 	const statusLabels: Record<string, () => string> = {
 		running: m.db_dump_running,
 		ok: m.db_dump_ok,
@@ -130,9 +125,9 @@
 		{/snippet}
 	</RecordTable>
 	{#if total > dumps.length}
-		<p class="text-sm text-muted-foreground" data-testid="dumps-capped">
+		<Muted data-testid="dumps-capped">
 			{m.db_dumps_capped({ total, shown: dumps.length })}
-		</p>
+		</Muted>
 	{/if}
 </SectionCard>
 

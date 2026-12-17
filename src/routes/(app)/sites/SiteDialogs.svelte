@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
@@ -14,6 +13,8 @@
 		type SiteView
 	} from '#lib/sites.js';
 	import SiteFields from './SiteFields.svelte';
+	import { dialogsOf } from '#lib/dialogs.js';
+	import { act } from '#lib/action-url.js';
 
 	let {
 		active = $bindable(null),
@@ -43,23 +44,11 @@
 		});
 	});
 
-	const shown = (kind: 'create' | 'edit' | 'toggle' | 'delete' | 'https') => ({
-		get open() {
-			return active?.kind === kind;
-		},
-		set open(v: boolean) {
-			if (!v && active?.kind === kind) active = null;
-		}
-	});
-	const dialogs = {
-		create: shown('create'),
-		edit: shown('edit'),
-		toggle: shown('toggle'),
-		delete: shown('delete'),
-		https: shown('https')
-	};
+	const dialogs = dialogsOf(
+		() => active,
+		() => (active = null)
+	);
 
-	const act = (name: string): string => `${page.url.search ? `${page.url.search}&` : '?'}/${name}`;
 	const site = $derived(active && active.kind !== 'create' ? active.site : null);
 	const target = $derived(active?.kind === 'https' ? sites.find((s) => s.id === chosen) : null);
 	const domains = $derived((target ?? site)?.domains.join(', ') ?? '');

@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import { emptyAppValues, type ActiveApp, type AppValues } from '#lib/apps.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import AppFields from './AppFields.svelte';
 	import { href } from '#lib/href.js';
+	import { dialogsOf } from '#lib/dialogs.js';
 
 	let {
 		active = $bindable(null),
@@ -35,24 +35,10 @@
 		});
 	});
 
-	type Kind = 'create' | 'restart' | 'reload' | 'stop' | 'start' | 'delete';
-	const shown = (kind: Kind) => ({
-		get open() {
-			return active?.kind === kind;
-		},
-		set open(v: boolean) {
-			if (!v && active?.kind === kind) active = null;
-		}
-	});
-	const dialogs = {
-		create: shown('create'),
-		restart: shown('restart'),
-		reload: shown('reload'),
-		stop: shown('stop'),
-		start: shown('start'),
-		delete: shown('delete')
-	};
-	const act = (name: string): string => actionUrl(page.url.search, name);
+	const dialogs = dialogsOf(
+		() => active,
+		() => (active = null)
+	);
 	const target = $derived(active && active.kind !== 'create' ? active.app : null);
 	const name = $derived(target?.name ?? '');
 </script>

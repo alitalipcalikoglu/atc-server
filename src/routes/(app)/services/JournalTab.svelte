@@ -22,6 +22,7 @@
 	import EraserIcon from '@lucide/svelte/icons/eraser';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import LiveLogSwitch from '#lib/components/app/LiveLogSwitch.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	type Filter = { unit?: string; priority?: number; grep?: string; lines: number; boot: boolean };
 	let {
@@ -163,7 +164,7 @@
 					{/each}
 				</Select.Content>
 			</Select.Root>
-			<p class="text-sm text-muted-foreground">{m.journal_filter_priority_help()}</p>
+			<Muted>{m.journal_filter_priority_help()}</Muted>
 		</div>
 		<TextField id="journal-grep" name="grep" label={m.journal_filter_grep()} bind:value={grep} />
 		<SelectField
@@ -181,7 +182,7 @@
 				<Checkbox id="journal-boot" class="mt-0.5" bind:checked={boot} />
 				<div class="min-w-0">
 					<Label for="journal-boot">{m.journal_filter_boot()}</Label>
-					<p class="text-sm text-muted-foreground">{m.journal_filter_boot_help()}</p>
+					<Muted>{m.journal_filter_boot_help()}</Muted>
 				</div>
 			</div>
 			<Button type="submit" class="tap">{m.action_apply()}</Button>
@@ -190,9 +191,9 @@
 
 	<div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
 		<LiveLogSwitch id="journal-live" bind:live connected={sse.connected} />
-		<span class="text-sm text-muted-foreground" data-testid="journal-count">
+		<Muted as="span" data-testid="journal-count">
 			{m.journal_count({ count: rows.length })}
-		</span>
+		</Muted>
 	</div>
 
 	{#if rows.length === 0 && !live}

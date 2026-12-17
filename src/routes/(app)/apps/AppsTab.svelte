@@ -19,6 +19,7 @@
 	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { href } from '#lib/href.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	let { apps, active = $bindable(null) }: { apps: readonly AppSummary[]; active: ActiveApp } =
 		$props();
@@ -32,22 +33,22 @@
 		<span data-testid="app-status" data-status={key}>
 			<StatusBadge tone={statusTone(key)} text={statusLabels[key]()} />
 		</span>
-		<span class="text-sm text-muted-foreground">
+		<Muted as="span">
 			<span data-testid="app-port">{m.apps_port({ port: a.port })}</span>
 			<span class="whitespace-nowrap" data-testid="app-node">
 				· {a.nodeVersion ? m.apps_node_version({ version: a.nodeVersion }) : m.apps_node_default()}
 			</span>
-		</span>
+		</Muted>
 	</RowTitle>
 	{#if a.process && key === 'online'}
-		<div class="text-sm text-muted-foreground" data-testid="app-usage">
+		<Muted as="div" data-testid="app-usage">
 			{m.apps_usage({
 				memory: formatBytes(a.process.memoryBytes),
 				cpu: formatPercent(a.process.cpuPct),
 				restarts: a.process.restarts,
 				uptime: formatDuration((a.process.uptimeMs ?? 0) / 1000)
 			})}
-		</div>
+		</Muted>
 	{/if}
 {/snippet}
 

@@ -1,11 +1,10 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { page } from '$app/state';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LogView from '#lib/components/app/LogView.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import { formatBytes } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { LogRow } from '#lib/services.js';
@@ -14,6 +13,7 @@
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import LiveLogSwitch from '#lib/components/app/LiveLogSwitch.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
 
 	/** The browser keeps this many lines; older ones scroll away. */
 	const MAX_LINES = 2000;
@@ -72,7 +72,7 @@
 	{#snippet tools()}
 		<RefreshButton scope="container" />
 		<ConfirmForm
-			action={actionUrl(page.url.search, 'logsClear')}
+			action={act('logsClear')}
 			fields={{ id }}
 			iconComponent={EraserIcon}
 			label={m.docker_logs_clear()}
@@ -88,9 +88,9 @@
 		<FormError message={m.docker_logs_failed()} />
 	{/if}
 	<div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
-		<span class="text-sm text-muted-foreground" data-testid="logs-count">
+		<Muted as="span" data-testid="logs-count">
 			{m.journal_count({ count: rows.length })}
-		</span>
+		</Muted>
 		<LiveLogSwitch id="docker-logs-live" bind:live connected={sse.connected} />
 	</div>
 	{#if rows.length === 0 && !live}

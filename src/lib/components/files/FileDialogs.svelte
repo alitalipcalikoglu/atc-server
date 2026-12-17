@@ -28,6 +28,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import type { FsEntry } from '#lib/shared/agent/ops.js';
 	import { href } from '#lib/href.js';
+	import Muted from '#lib/components/app/Muted.svelte';
+	import { dialogsOf } from '#lib/dialogs.js';
 
 	type Data = Record<string, unknown>;
 	type SearchResult = { path: string; type: string };
@@ -122,26 +124,10 @@
 		});
 	});
 
-	const shown = (kind: DialogKind) => ({
-		get open() {
-			return active?.kind === kind;
-		},
-		set open(v: boolean) {
-			if (!v && active?.kind === kind) active = null;
-		}
-	});
-	const dialogs = {
-		mkdir: shown('mkdir'),
-		touch: shown('touch'),
-		rename: shown('rename'),
-		copy: shown('copy'),
-		move: shown('move'),
-		delete: shown('delete'),
-		perms: shown('perms'),
-		extract: shown('extract'),
-		compress: shown('compress'),
-		search: shown('search')
-	};
+	const dialogs = dialogsOf(
+		() => active,
+		() => (active = null)
+	);
 
 	// the query stays in the action URL: the page reloads its data for the URL it ends up on
 	const act = (name: string): string =>
@@ -444,13 +430,13 @@
 			/>
 			{#if results}
 				<div class="grid min-w-0 gap-2" data-testid="search-results">
-					<p class="text-sm text-muted-foreground" role="status">
+					<Muted role="status">
 						{results.length
 							? m.files_search_count({ count: results.length })
 							: m.files_search_none()}
-					</p>
+					</Muted>
 					{#if truncated}
-						<p class="text-sm text-muted-foreground">{m.files_search_truncated()}</p>
+						<Muted>{m.files_search_truncated()}</Muted>
 					{/if}
 					<ul class="max-h-64 min-w-0 overflow-auto">
 						{#each results as r (r.path)}

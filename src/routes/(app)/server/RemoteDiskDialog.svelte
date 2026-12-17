@@ -1,14 +1,13 @@
 <script lang="ts">
 	// Add or edit a remote disk. The fields follow the kind; the server tries the connection first.
 	import { untrack } from 'svelte';
-	import { page } from '$app/state';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import NumberField from '#lib/components/app/NumberField.svelte';
 	import SecretField from '#lib/components/app/SecretField.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import TextareaField from '#lib/components/app/TextareaField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { diskKindLabels } from '#lib/remote-disk-labels.js';
 	import {
@@ -64,7 +63,7 @@
 	bind:open
 	title={disk ? m.rdisk_edit_title({ name: disk.name }) : m.rdisk_add_title()}
 	description={m.rdisk_dialog_desc()}
-	action={actionUrl(page.url.search, 'diskSave')}
+	action={act('diskSave')}
 	fields={{
 		mode: disk ? 'edit' : 'create',
 		readOnly: f.readOnly,

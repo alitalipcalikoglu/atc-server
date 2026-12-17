@@ -3,7 +3,6 @@
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
-	import * as Alert from '#lib/components/ui/alert/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
@@ -12,6 +11,7 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
+	import Notice from '#lib/components/app/Notice.svelte';
 
 	/** Time for the panel to restart (and Caddy to obtain a certificate) before the redirect. */
 	const COUNTDOWN_SECONDS = 5;
@@ -65,11 +65,10 @@
 	>
 		<FormError message={send.error ?? undefined} />
 		{#if restart}
-			<Alert.Root role="status" data-testid="panel-restart">
-				<Alert.Title>
-					{m.sites_panel_restarting({ seconds: restart.seconds, origin: restart.origin })}
-				</Alert.Title>
-			</Alert.Root>
+			<Notice
+				title={m.sites_panel_restarting({ seconds: restart.seconds, origin: restart.origin })}
+				testid="panel-restart"
+			/>
 		{/if}
 		<SettingRow label={m.sites_panel_current()} description={m.sites_panel_current_desc()}>
 			{#snippet control()}

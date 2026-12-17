@@ -8,7 +8,7 @@
 	import SetupCard from './SetupCard.svelte';
 	import StatTile from '#lib/components/app/StatTile.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import WarnAlert from '#lib/components/app/WarnAlert.svelte';
+	import Notice from '#lib/components/app/Notice.svelte';
 	import { issueTitles } from '#lib/backup-labels.js';
 	import { formatBytes, formatDuration } from '#lib/format.js';
 	import { formatVersion } from '#lib/updates.js';
@@ -36,7 +36,8 @@
 {/if}
 
 {#if data.securityFindings || data.backupIssues.length > 0 || data.openAlerts > 0 || data.panelUpdate}
-	<WarnAlert
+	<Notice
+		tone="warn"
 		title={data.securityFindings
 			? m.home_security_warnings({ count: data.securityFindings })
 			: data.backupIssues.length > 0
@@ -79,7 +80,7 @@
 				</a>
 			</div>
 		{/if}
-	</WarnAlert>
+	</Notice>
 {/if}
 
 <CardGrid cols={3}>

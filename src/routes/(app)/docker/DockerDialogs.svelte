@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import { fetchStackCompose } from '#lib/docker.js';
 	import * as Select from '#lib/components/ui/select/index.js';
@@ -7,7 +6,7 @@
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import TextareaField from '#lib/components/app/TextareaField.svelte';
-	import { actionUrl } from '#lib/action-url.js';
+	import { act } from '#lib/action-url.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import {
@@ -35,6 +34,8 @@
 	} from '#lib/docker-image.js';
 	import NetworkListField from '#lib/components/app/NetworkListField.svelte';
 	import CodeEditor from '#lib/components/app/CodeEditor.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
+	import { dialogsOf } from '#lib/dialogs.js';
 
 	let {
 		active = $bindable(null),
@@ -49,37 +50,10 @@
 		onjob: (jobId: string, title: string) => void;
 	} = $props();
 
-	type Kind = NonNullable<ActiveDocker>['kind'];
-	const shown = (kind: Kind) => ({
-		get open() {
-			return active?.kind === kind;
-		},
-		set open(v: boolean) {
-			if (!v && active?.kind === kind) active = null;
-		}
-	});
-	const dialogs = {
-		restart: shown('restart'),
-		stop: shown('stop'),
-		start: shown('start'),
-		remove: shown('remove'),
-		pull: shown('pull'),
-		create: shown('create'),
-		edit: shown('edit'),
-		removeImage: shown('removeImage'),
-		removeVolume: shown('removeVolume'),
-		createVolume: shown('createVolume'),
-		createNetwork: shown('createNetwork'),
-		removeNetwork: shown('removeNetwork'),
-		editNetwork: shown('editNetwork'),
-		createStack: shown('createStack'),
-		editStack: shown('editStack'),
-		stackVerb: shown('stackVerb'),
-		deleteStack: shown('deleteStack'),
-		prune: shown('prune'),
-		install: shown('install')
-	};
-	const act = (name: string): string => actionUrl(page.url.search, name);
+	const dialogs = dialogsOf(
+		() => active,
+		() => (active = null)
+	);
 
 	let image = $state('');
 	let volumePickerOpen = $state(false);
@@ -384,7 +358,7 @@
 				<Checkbox id="docker-network-internal" name="internal" value="1" class="mt-0.5" />
 				<div class="min-w-0">
 					<Label for="docker-network-internal">{m.docker_field_network_internal()}</Label>
-					<p class="text-sm text-muted-foreground">{m.docker_field_network_internal_help()}</p>
+					<Muted>{m.docker_field_network_internal_help()}</Muted>
 				</div>
 			</div>
 		{/snippet}
@@ -423,7 +397,7 @@
 				/>
 				<div class="min-w-0">
 					<Label for="docker-network-internal-edit">{m.docker_field_network_internal()}</Label>
-					<p class="text-sm text-muted-foreground">{m.docker_field_network_internal_help()}</p>
+					<Muted>{m.docker_field_network_internal_help()}</Muted>
 				</div>
 			</div>
 		{/snippet}
@@ -487,9 +461,9 @@
 	>
 		{#snippet children(errors: Record<string, string>)}
 			{#if !composeLoaded}
-				<p class="text-sm text-muted-foreground" aria-busy="true">
+				<Muted aria-busy="true">
 					{m.docker_stack_compose_loading()}
-				</p>
+				</Muted>
 			{/if}
 			<CodeEditor
 				id="docker-stack-compose-edit"
@@ -536,7 +510,7 @@
 			<Checkbox id="docker-stack-volumes" name="removeVolumes" value="1" class="mt-0.5" />
 			<div class="min-w-0">
 				<Label for="docker-stack-volumes">{m.docker_stack_delete_volumes()}</Label>
-				<p class="text-sm text-muted-foreground">{m.docker_stack_delete_volumes_help()}</p>
+				<Muted>{m.docker_stack_delete_volumes_help()}</Muted>
 			</div>
 		</div>
 	</FormDialog>
