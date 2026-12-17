@@ -73,6 +73,10 @@ ownTest('creates static sites and shows the Caddy and certificate status', async
 	await expect(blog).toContainText(`Blog ${project(t)}`);
 	await expect(blog.getByTestId('site-domain')).toHaveText(domain('blog', t));
 	await expect(blog).toContainText('Statik');
+	// the icon opens the live address in a new tab
+	const visit = blog.getByRole('link', { name: `Blog ${project(t)} sitesini yeni sekmede aç` });
+	await expect(visit).toHaveAttribute('href', `https://${domain('blog', t)}`);
+	await expect(visit).toHaveAttribute('target', '_blank');
 	// no certificate yet: overdue
 	await expect(blog.getByTestId('site-cert')).toHaveAttribute('data-kind', 'renewal_due');
 	await expect(blog.getByTestId('site-cert')).toContainText('Sertifika bekleniyor');
@@ -231,7 +235,7 @@ ownTest('deploys from git, from an archive, rolls back and deletes', async ({ ow
 	const id = `deploy-${project(t)}`;
 	await createStatic(page, `Deploy ${project(t)}`, domain('deploy', t));
 	await siteRow(page, id)
-		.getByRole('link', { name: `Deploy ${project(t)}` })
+		.getByRole('link', { name: `Deploy ${project(t)}`, exact: true })
 		.click();
 	await expect(page).toHaveURL(new RegExp(`/sites/${id}$`));
 	await expect(page.locator('h1')).toHaveText(`Deploy ${project(t)}`);

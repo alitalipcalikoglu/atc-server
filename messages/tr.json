@@ -1008,6 +1008,7 @@
 	"sites_cert_unknown": "Sertifika bilinmiyor",
 	"sites_enabled_switch": "{name} yayında",
 	"sites_row_menu": "{name} için işlemler",
+	"sites_visit": "{name} sitesini yeni sekmede aç",
 	"sites_edit": "Düzenle…",
 	"sites_deploy": "Dağıt…",
 	"sites_delete": "Siteyi sil…",

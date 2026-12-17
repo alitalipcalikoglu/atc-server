@@ -1008,6 +1008,7 @@
 	"sites_cert_unknown": "Certificate unknown",
 	"sites_enabled_switch": "{name} is live",
 	"sites_row_menu": "Actions for {name}",
+	"sites_visit": "Open {name} in a new tab",
 	"sites_edit": "Edit…",
 	"sites_deploy": "Deploy…",
 	"sites_delete": "Delete site…",

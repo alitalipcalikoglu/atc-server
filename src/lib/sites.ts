@@ -57,6 +57,12 @@ export function domainSummary(domains: readonly string[]): { first: string; more
 	return { first: domains[0] ?? '', more: Math.max(0, domains.length - 1) };
 }
 
+/** Public address of a site, or null while it is off or has only wildcard domains. */
+export function siteUrl(s: Pick<SiteView, 'domains' | 'tls' | 'enabled'>): string | null {
+	const domain = s.domains.find((d) => !d.startsWith('*.'));
+	return s.enabled && domain ? `${s.tls === 'auto' ? 'https' : 'http'}://${domain}` : null;
+}
+
 export const shortCommit = (commit: string | null): string => (commit ? commit.slice(0, 7) : '');
 
 /** Whole seconds between two ISO times, or null while unfinished or unparsable. */

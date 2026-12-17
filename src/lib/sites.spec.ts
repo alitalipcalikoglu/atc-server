@@ -7,6 +7,7 @@ import {
 	domainSummary,
 	releaseLabel,
 	shortCommit,
+	siteUrl,
 	splitDuration,
 	valuesOf,
 	type Cert,
@@ -104,5 +105,14 @@ describe('row helpers', () => {
 			enabled: true
 		};
 		expect(valuesOf(site)).toMatchObject({ domains: 'a.test\nb.test', tls: false, spa: true });
+	});
+
+	it('opens a site at its first real domain, with the scheme it is served on', () => {
+		const site = { domains: ['*.a.test', 'a.test', 'b.test'], tls: 'auto', enabled: true } as const;
+		const of = (o: object) => siteUrl({ ...site, domains: [...site.domains], ...o });
+		expect(of({})).toBe('https://a.test');
+		expect(of({ tls: 'none' })).toBe('http://a.test');
+		expect(of({ enabled: false })).toBeNull();
+		expect(of({ domains: ['*.a.test'] })).toBeNull();
 	});
 });

@@ -1,10 +1,12 @@
 <script lang="ts">
+	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import RocketIcon from '@lucide/svelte/icons/rocket';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import ShieldOffIcon from '@lucide/svelte/icons/shield-off';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -14,6 +16,7 @@
 	import {
 		certTone,
 		domainSummary,
+		siteUrl,
 		type CertKind,
 		type ActiveSite,
 		type CertState,
@@ -133,6 +136,21 @@
 		]}
 	>
 		{#snippet actions(s: Row)}
+			{@const url = siteUrl(s)}
+			{#if url}
+				<Button
+					href={url}
+					target="_blank"
+					rel="noopener noreferrer"
+					variant="ghost"
+					size="icon"
+					class="tap"
+					aria-label={m.sites_visit({ name: s.name })}
+					title={url}
+				>
+					<ExternalLinkIcon />
+				</Button>
+			{/if}
 			<RowMenu label={m.sites_row_menu({ name: s.name })}>
 				<RowMenuItem
 					icon={PencilIcon}

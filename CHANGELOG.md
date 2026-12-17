@@ -4,6 +4,9 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Eklenenler
+- Siteler: her satırda siteyi canlı adresinde, yeni sekmede açan simge vardır. Yayını kapalı sitelerde görünmez.
+
 ## [1.8.0] - 2026-12-17
 
 ### Eklenenler
