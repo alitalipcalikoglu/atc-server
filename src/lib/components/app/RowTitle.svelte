@@ -27,7 +27,7 @@
 		<!-- eslint-disable svelte/no-navigation-without-resolve -- callers pass a resolved href -->
 		<a
 			{href}
-			class="relative flex min-w-0 items-center gap-2 font-medium break-all before:absolute before:inset-x-0 before:-inset-y-2 hover:underline"
+			class="relative flex min-w-0 items-center gap-2 font-medium wrap-anywhere whitespace-normal before:absolute before:inset-x-0 before:-inset-y-2 hover:underline"
 			target={external ? '_blank' : undefined}
 			rel={external ? 'noopener' : undefined}
 			data-testid={testid}
@@ -36,7 +36,10 @@
 		</a>
 		<!-- eslint-enable svelte/no-navigation-without-resolve -->
 	{:else}
-		<span class="flex min-w-0 items-center gap-2 font-medium break-all" data-testid={testid}>
+		<span
+			class="flex min-w-0 items-center gap-2 font-medium wrap-anywhere whitespace-normal"
+			data-testid={testid}
+		>
 			{#if Icon}<Icon class="size-4 shrink-0" />{/if}{name}
 		</span>
 	{/if}

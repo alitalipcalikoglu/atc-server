@@ -65,11 +65,17 @@
 	{@const d = domainSummary(s.domains)}
 	<RowTitle name={s.name} href={s.kind === 'static' ? href(`/sites/${s.id}`) : undefined}>
 		<StatusBadge tone="info" text={kindLabels[s.kind]()} />
-		<span data-testid="site-cert" data-kind={s.cert.kind}>
+		<span
+			data-testid="site-cert"
+			data-kind={s.cert.kind}
+			title={s.cert.kind === 'valid' && s.cert.notAfter
+				? m.setup_https_until({ date: formatDate(s.cert.notAfter.slice(0, 10)) })
+				: undefined}
+		>
 			<StatusBadge tone={certTone(s.cert.kind)} text={certLabel(s.cert)} />
 		</span>
 	</RowTitle>
-	<div class="min-w-0 text-sm break-all text-muted-foreground">
+	<div class="min-w-0 text-sm wrap-anywhere whitespace-normal text-muted-foreground">
 		<span data-testid="site-domain">{d.first}</span>
 		{#if d.more > 0}
 			<span class="whitespace-nowrap" title={s.domains.slice(1).join(', ')}>
@@ -77,9 +83,9 @@
 			</span>
 		{/if}
 		{#if s.kind === 'proxy'}
-			<span class="whitespace-nowrap">→ {s.upstream}</span>
+			<span>→ {s.upstream}</span>
 		{:else if s.kind === 'app'}
-			<span class="whitespace-nowrap">→ {s.appName}</span>
+			<span>→ {s.appName}</span>
 		{/if}
 	</div>
 {/snippet}
@@ -137,58 +143,61 @@
 	>
 		{#snippet actions(s: Row)}
 			{@const url = siteUrl(s)}
-			{#if url}
-				<Button
-					href={url}
-					target="_blank"
-					rel="noopener noreferrer"
-					variant="ghost"
-					size="icon"
-					class="tap"
-					aria-label={m.sites_visit({ name: s.name })}
-					title={url}
-				>
-					<ExternalLinkIcon />
-				</Button>
-			{/if}
-			<RowMenu label={m.sites_row_menu({ name: s.name })}>
-				<RowMenuItem
-					icon={PencilIcon}
-					label={m.sites_edit()}
-					onselect={() => (active = { kind: 'edit', site: s })}
-				/>
-				{#if s.kind === 'static'}
-					<RowMenuItem
-						icon={RocketIcon}
-						label={m.sites_deploy()}
-						href={href(`/sites/${s.id}?tab=deploy`)}
-					/>
+			<!-- stacked on phones: side by side they squeeze the name column under its badges -->
+			<div class="flex items-center gap-1 max-sm:flex-col">
+				{#if url}
+					<Button
+						href={url}
+						target="_blank"
+						rel="noopener noreferrer"
+						variant="ghost"
+						size="icon"
+						class="tap"
+						aria-label={m.sites_visit({ name: s.name })}
+						title={url}
+					>
+						<ExternalLinkIcon />
+					</Button>
 				{/if}
-				{#if s.tls === 'auto'}
+				<RowMenu label={m.sites_row_menu({ name: s.name })}>
 					<RowMenuItem
-						icon={ShieldCheckIcon}
-						label={m.sites_certificates()}
-						href={href(`/sites?tab=certificates&q=${encodeURIComponent(s.name)}`)}
+						icon={PencilIcon}
+						label={m.sites_edit()}
+						onselect={() => (active = { kind: 'edit', site: s })}
 					/>
+					{#if s.kind === 'static'}
+						<RowMenuItem
+							icon={RocketIcon}
+							label={m.sites_deploy()}
+							href={href(`/sites/${s.id}?tab=deploy`)}
+						/>
+					{/if}
+					{#if s.tls === 'auto'}
+						<RowMenuItem
+							icon={ShieldCheckIcon}
+							label={m.sites_certificates()}
+							href={href(`/sites?tab=certificates&q=${encodeURIComponent(s.name)}`)}
+						/>
+						<RowMenuItem
+							icon={ShieldOffIcon}
+							label={m.sites_https_off()}
+							onselect={() => (active = { kind: 'https', site: s, on: false })}
+						/>
+					{:else if s.enabled}
+						<RowMenuItem
+							icon={ShieldCheckIcon}
+							label={m.sites_https_on()}
+							onselect={() => (active = { kind: 'https', site: s, on: true })}
+						/>
+					{/if}
 					<RowMenuItem
-						icon={ShieldOffIcon}
-						label={m.sites_https_off()}
-						onselect={() => (active = { kind: 'https', site: s, on: false })}
+						icon={Trash2Icon}
+						label={m.sites_delete()}
+						danger
+						onselect={() => (active = { kind: 'delete', site: s })}
 					/>
-				{:else if s.enabled}
-					<RowMenuItem
-						icon={ShieldCheckIcon}
-						label={m.sites_https_on()}
-						onselect={() => (active = { kind: 'https', site: s, on: true })}
-					/>
-				{/if}
-				<RowMenuItem
-					icon={Trash2Icon}
-					label={m.sites_delete()}
-					danger
-					onselect={() => (active = { kind: 'delete', site: s })}
-				/>
-			</RowMenu>
+				</RowMenu>
+			</div>
 		{/snippet}
 	</RecordTable>
 </SectionCard>

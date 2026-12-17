@@ -7,6 +7,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Eklenenler
 - Siteler: her satırda siteyi canlı adresinde, yeni sekmede açan simge vardır. Yayını kapalı sitelerde görünmez.
 
+### Düzeltilenler
+- Listeler: telefonda uzun kayıt adları ve site adresleri yandaki sütuna taşmaz, alt satıra geçer.
+- Siteler: HTTPS rozeti kısaldı ("HTTPS · tarih"); telefonda anahtarın altına girmez.
+
 ## [1.8.0] - 2026-12-17
 
 ### Eklenenler

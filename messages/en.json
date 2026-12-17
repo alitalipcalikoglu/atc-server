@@ -1001,7 +1001,7 @@
 	"sites_https_off_submit": "Turn off HTTPS",
 	"sites_https_off_done": "HTTPS turned off",
 	"certs_request": "Request a certificate…",
-	"sites_cert_valid": "HTTPS · until {date}",
+	"sites_cert_valid": "HTTPS · {date}",
 	"sites_cert_renewal_due": "Certificate pending",
 	"sites_cert_expired": "Certificate expired",
 	"sites_cert_none": "HTTPS off",

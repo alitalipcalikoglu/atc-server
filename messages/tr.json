@@ -1001,7 +1001,7 @@
 	"sites_https_off_submit": "HTTPS'i kapat",
 	"sites_https_off_done": "HTTPS kapatıldı",
 	"certs_request": "Sertifika iste…",
-	"sites_cert_valid": "HTTPS · {date} tarihine kadar",
+	"sites_cert_valid": "HTTPS · {date}",
 	"sites_cert_renewal_due": "Sertifika bekleniyor",
 	"sites_cert_expired": "Sertifika süresi doldu",
 	"sites_cert_none": "HTTPS kapalı",

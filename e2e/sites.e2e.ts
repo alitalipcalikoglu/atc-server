@@ -77,6 +77,15 @@ ownTest('creates static sites and shows the Caddy and certificate status', async
 	const visit = blog.getByRole('link', { name: `Blog ${project(t)} sitesini yeni sekmede aç` });
 	await expect(visit).toHaveAttribute('href', `https://${domain('blog', t)}`);
 	await expect(visit).toHaveAttribute('target', '_blank');
+	// nothing of the name column (badges, address) runs under the switch beside it
+	expect(
+		await page
+			.getByTestId('sites-table')
+			.locator('tbody td:first-child')
+			.evaluateAll((cells) =>
+				cells.filter((c) => c.scrollWidth > c.clientWidth).map((c) => c.textContent)
+			)
+	).toEqual([]);
 	// no certificate yet: overdue
 	await expect(blog.getByTestId('site-cert')).toHaveAttribute('data-kind', 'renewal_due');
 	await expect(blog.getByTestId('site-cert')).toContainText('Sertifika bekleniyor');
@@ -105,9 +114,7 @@ ownTest(
 		await createStatic(page, `Late ${project(t)}`, domain('expiring', t));
 		const valid = siteRow(page, `valid-${project(t)}`);
 		await expect(valid.getByTestId('site-cert')).toHaveAttribute('data-kind', 'valid');
-		await expect(valid.getByTestId('site-cert')).toContainText(
-			/HTTPS · \d{4}-\d{2}-\d{2} tarihine kadar/
-		);
+		await expect(valid.getByTestId('site-cert')).toContainText(/HTTPS · \d{4}-\d{2}-\d{2}$/);
 		// 3 days left: renewal is overdue
 		const late = siteRow(page, `late-${project(t)}`);
 		await expect(late.getByTestId('site-cert')).toHaveAttribute('data-kind', 'renewal_due');
