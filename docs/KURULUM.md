@@ -62,7 +62,7 @@ Betik sırasıyla şunları yapar:
 ```
 OK   atc-panel.service active
 OK   agent socket /run/atc-server/agent.sock
-OK   panel health :3900  ({"ok":true,"version":"1.7.0",...})
+OK   panel health :3900  ({"ok":true,"version":"1.7.1",...})
 
 Kurulum sihirbazı: https://panel.ornek.com/setup
 Kurulum anahtarı: XXXXXXXXXXXXXXXXXXXXXXXX
@@ -74,7 +74,7 @@ Anahtarı bir yere kopyala. Kaçırdıysan tekrar yazdırabilirsin:
 cd /opt/atc-server/current && sudo node scripts/setup.mjs --print-setup-token
 ```
 
-Seçenekler: `--port N` panelin iç portu (varsayılan 3900), `--release v1.7.0` belirli bir sürüm, `--no-ssl` alan adı var ama sertifika istenmiyor.
+Seçenekler: `--port N` panelin iç portu (varsayılan 3900), `--release v1.7.1` belirli bir sürüm, `--no-ssl` alan adı var ama sertifika istenmiyor.
 
 ## 5. Güvenlik duvarı
 
@@ -103,7 +103,7 @@ curl -s https://panel.ornek.com/api/health
 systemctl status atc-panel atc-agent --no-pager
 ```
 
-Sağlık yanıtı `{"ok":true,"version":"1.7.0","db":"ok","setup":"done",...}` olmalı, iki servis de `active (running)`.
+Sağlık yanıtı `{"ok":true,"version":"1.7.1","db":"ok","setup":"done",...}` olmalı, iki servis de `active (running)`.
 
 ## 8. Sonraki adımlar
 
@@ -111,7 +111,7 @@ Sağlık yanıtı `{"ok":true,"version":"1.7.0","db":"ok","setup":"done",...}` o
 - **Güvenlik**: güvenlik duvarı, SSH ayarları, fail2ban, yetkili anahtarlar.
 - **Siteler**: alan adı, statik site ya da ters vekil; panelin kendi adresini sonradan değiştirmek için **Siteler → Panel adresi**.
 - **Uygulamalar**: Node uygulamalarını Git deposundan, GitHub hesabından ya da arşivden dağıt; **Git hesapları** sekmesinden GitHub hesabı ekle.
-- **Yedekler**: gece yedeği saati kurulumda ayarlanır; uzak hedef ve geri yükleme buradan yapılır.
+- **Yedekler**: gece yedeği saati kurulumda ayarlanır; yedeklerin saklanacağı diskler ve geri yükleme buradan yönetilir. Yeni disk **Sunucu › Diskler** sayfasından eklenir, sonra **Yedekler › Depolar**'da seçilir.
 - **Ayarlar → Güncellemeler**: yeni sürüm çıktığında tek tıkla güncelleme; sağlık kontrolü geçmezse önceki sürüme otomatik dönülür.
 
 ## 9. Güncelleme ve yeniden kurulum

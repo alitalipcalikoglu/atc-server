@@ -56,7 +56,6 @@ const repoId = () => listRepos(state.db!)[0].id;
 const snapshots = () => Object.values(fakeRestic().repos).flatMap((r) => r.snapshots);
 const settle = () => new Promise((r) => setTimeout(r, 120));
 const local = (password = 'correct-horse-battery') => ({
-	kind: 'local',
 	path: '/srv/backups/restic',
 	password
 });
@@ -103,10 +102,17 @@ describe('backup actions', () => {
 	});
 
 	it('reports field errors for an invalid repository form', async () => {
-		const r = await connectAction(event({ ...local('short'), kind: 's3' }));
+		const r = await connectAction(event({ ...local('short'), path: '' }));
 		expect(r).toMatchObject({ ok: false });
 		const errors = (r as { fieldErrors: Record<string, string> }).fieldErrors;
-		expect(Object.keys(errors)).toEqual(expect.arrayContaining(['endpoint', 'bucket', 'password']));
+		expect(Object.keys(errors)).toEqual(expect.arrayContaining(['path', 'password']));
+		expect(listRepos(state.db!)).toEqual([]);
+	});
+
+	it('takes only folders on the disks of this server', async () => {
+		// remote disks are added on the Server page, never with a second set of credentials here
+		const fields = { ...local(), kind: 's3', endpoint: 'https://s3.example.com', bucket: 'b' };
+		expect(await connectAction(event(fields))).toMatchObject({ ok: false });
 		expect(listRepos(state.db!)).toEqual([]);
 	});
 

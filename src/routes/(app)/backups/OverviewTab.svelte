@@ -12,7 +12,7 @@
 	import { runTone } from '#lib/backups.js';
 	import {
 		durationLabel,
-		repoKindLabels,
+		repoDisk,
 		runErrorLabel,
 		runKindLabel,
 		runState,
@@ -140,12 +140,12 @@
 				? only.stats
 					? m.backup_stat_repo_hint_measured({
 							snapshots: only.stats.snapshots,
-							kind: repoKindLabels[only.kind](),
+							kind: repoDisk(only),
 							target: only.target,
 							time: formatDateTime(only.stats.at)
 						})
 					: m.backup_stat_repo_hint({
-							kind: repoKindLabels[only.kind](),
+							kind: repoDisk(only),
 							target: only.target
 						})
 				: m.backup_stat_repos_hint({ repos: data.repos.length, snapshots: total.snapshots })}

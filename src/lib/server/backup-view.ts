@@ -71,6 +71,8 @@ export type RepoView = {
 	id: string;
 	name: string;
 	kind: RepoKind;
+	/** Mount point of the disk; null on the system disk and off this server. */
+	mount: string | null;
 	target: string;
 	passwordless: boolean;
 	scheduled: boolean;
@@ -221,6 +223,7 @@ export async function loadBackups(
 				name,
 				scheduled,
 				...describeRepo(spec),
+				mount: spec.kind === 'local' ? (spec.mount ?? null) : null,
 				passwordless: spec.password === '',
 				last: last ? runView(last, names) : null,
 				stats: stats?.value

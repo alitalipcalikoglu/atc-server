@@ -27,16 +27,12 @@ export const filterLabels: Record<SnapshotFilter, () => string> = {
 	db: m.backup_filter_db
 };
 
-export const repoKindLabels: Record<RepoKind, () => string> = {
-	local: m.backup_repo_local,
-	sftp: m.backup_repo_sftp,
-	s3: m.backup_repo_s3
-};
-export const repoKindOptions = (): { value: RepoKind; label: string }[] =>
-	(Object.keys(repoKindLabels) as RepoKind[]).map((value) => ({
-		value,
-		label: repoKindLabels[value]()
-	}));
+/** The disk a repository is on. SFTP and S3 ones come from versions that connected them directly. */
+export function repoDisk(r: { kind: RepoKind; mount: string | null }): string {
+	if (r.kind === 'sftp') return m.backup_repo_sftp();
+	if (r.kind === 's3') return m.backup_repo_s3();
+	return r.mount ? (r.mount.split('/').at(-1) ?? r.mount) : m.path_picker_this_server();
+}
 
 const presetLabels: Record<CronPresetId, () => string> = {
 	nightly: m.backup_preset_nightly,

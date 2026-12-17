@@ -38,19 +38,12 @@ import {
 import { isValidCron } from '#lib/server/cron.js';
 import { getDatabase } from '#lib/server/databases.js';
 import { resticRepo } from '#lib/shared/agent/ops.js';
-import {
-	parseLines,
-	POLICY_FIELDS,
-	POLICY_MAX,
-	REPO_KINDS,
-	SNAPSHOT_FILTERS
-} from '#lib/backups.js';
+import { parseLines, POLICY_FIELDS, POLICY_MAX, SNAPSHOT_FILTERS } from '#lib/backups.js';
 import type { Job } from '#lib/server/jobs.js';
 import * as m from '#lib/paraglide/messages.js';
 
 const AREA = 'backups';
 
-const text = (max: number) => z.string().max(max).default('');
 const policyNumber = z.coerce.number().int().min(0).max(POLICY_MAX);
 const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
 const snapshotId = z.string().regex(/^[0-9a-f]{8,64}$/);
@@ -58,57 +51,10 @@ const snapshotId = z.string().regex(/^[0-9a-f]{8,64}$/);
 const repoId = z.string().regex(/^[a-z0-9]{1,16}$/);
 const repoName = z.string().trim().max(60);
 
+/** A folder on a disk of this server; disks themselves are added on the Server page only. */
 const repoForm = z
-	.object({
-		name: repoName.default(''),
-		kind: z.enum(REPO_KINDS),
-		path: text(500),
-		user: text(64),
-		host: text(253),
-		port: text(5),
-		keyFile: text(500),
-		knownHostsFile: text(500),
-		endpoint: text(253),
-		bucket: text(200),
-		prefix: text(200),
-		region: text(64),
-		accessKey: text(256),
-		secretKey: text(512),
-		password: text(512)
-	})
+	.object({ name: repoName.default(''), path: z.string().max(500), password: z.string().max(512) })
 	.strict();
-type RepoForm = z.infer<typeof repoForm>;
-
-const blank = <T>(v: string, value: T): T | undefined => (v.trim() === '' ? undefined : value);
-
-function repoCandidate(f: RepoForm): Record<string, unknown> {
-	switch (f.kind) {
-		case 'local':
-			return { kind: 'local', path: f.path.trim(), password: f.password };
-		case 'sftp':
-			return {
-				kind: 'sftp',
-				user: f.user.trim(),
-				host: f.host.trim(),
-				port: blank(f.port, Number(f.port)),
-				path: f.path.trim(),
-				keyFile: f.keyFile.trim(),
-				knownHostsFile: blank(f.knownHostsFile, f.knownHostsFile.trim()),
-				password: f.password
-			};
-		case 's3':
-			return {
-				kind: 's3',
-				endpoint: f.endpoint.trim(),
-				bucket: f.bucket.trim(),
-				prefix: blank(f.prefix, f.prefix.trim()),
-				region: blank(f.region, f.region.trim()),
-				accessKey: f.accessKey.trim(),
-				secretKey: f.secretKey,
-				password: f.password
-			};
-	}
-}
 
 const WRONG_PASSWORD = /wrong password|no key found/i;
 const notReady = async (kind: string): Promise<Outcome | null> =>
@@ -132,17 +78,17 @@ export async function connectAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
 	const parsed = await parseForm(event.request, repoForm);
 	if (!parsed.data) return invalid('connect', m.backup_error_invalid(), parsed.fieldErrors);
-	const candidate = resticRepo.safeParse(repoCandidate(parsed.data));
+	const candidate = resticRepo.safeParse({
+		kind: 'local',
+		path: parsed.data.path,
+		password: parsed.data.password
+	});
 	if (!candidate.success) {
 		const fieldErrors: Record<string, string> = {};
 		for (const issue of candidate.error.issues) {
 			const key = String(issue.path[0] ?? '_form');
 			fieldErrors[key] ??=
-				key === 'password'
-					? m.backup_error_password_short()
-					: key === 'port'
-						? m.backup_error_port()
-						: m.backup_error_field();
+				key === 'password' ? m.backup_error_password_short() : m.backup_error_folder();
 		}
 		return invalid('connect', m.backup_error_invalid(), fieldErrors);
 	}
@@ -160,8 +106,7 @@ export async function connectAction(event: RequestEvent): Promise<Outcome> {
 			});
 			invalidateBackupCaches();
 			return { existed: r.existed, name: r.repo.name };
-		},
-		{ kind: repo.kind }
+		}
 	);
 	if (!outcome.ok && WRONG_PASSWORD.test(outcome.error))
 		return invalid('connect', m.backup_error_wrong_password(), {

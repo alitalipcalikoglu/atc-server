@@ -134,3 +134,4 @@
 - 2026-12-17 — Kullanıcı kararı: HTTPS siteyi düzenlemeden açılır (satır menüsü ve Sertifikalar sekmesi). İlk sertifika alınamazsa HTTPS geri kapanır, çünkü Caddy http ziyaretçisini açılmayan https adresine yönlendirir.
 - 2026-12-17 — Kullanıcı kararı: dağıtım adımları silinmeden kapatılabilir (`recipe[].enabled`; yoksa açık sayılır). Anahtar basınca kaydedilir.
 - 2026-12-17 — v1.7.0: faz 22, HTTPS anahtarı, dağıtım adımı anahtarları.
+- 2026-12-17 — Kullanıcı kararı: disk yalnızca Sunucu › Diskler sayfasından eklenir. Yedek deposu eklerken yalnızca sunucudaki disklerden biri seçilir; SFTP/S3 formları kaldırıldı, eski kayıtlar çalışır.

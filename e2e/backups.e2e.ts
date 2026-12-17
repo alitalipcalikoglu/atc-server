@@ -24,11 +24,26 @@ async function finishJob(page: Page, expected: string): Promise<void> {
 	await expect(job).toHaveCount(0);
 }
 
+/** In the open dialog: the field is read-only, the disk comes first, then a folder on it. */
+async function pickFolder(page: Page, name: string): Promise<void> {
+	const field = page.getByLabel('Disk ve klasör');
+	await expect(field).toHaveValue('');
+	await expect(field).toHaveAttribute('readonly', '');
+	await field.click();
+	const picker = page.getByRole('dialog', { name: 'Hedef klasör seç' });
+	await picker.getByRole('button', { name: /^Bu sunucu/ }).click();
+	await picker.getByRole('button', { name, exact: true }).click();
+	await picker.getByRole('button', { name: 'Bu klasörü seç' }).click();
+	await expect(picker).toBeHidden();
+	await expect(field).toHaveValue(`/${name}`);
+}
+
 async function connectLocal(page: Page, password: string): Promise<void> {
-	await page.getByRole('button', { name: 'Depo bağla…' }).click();
+	await page.getByRole('button', { name: 'Depo ekle…' }).click();
 	const dialog = page.getByRole('dialog');
+	await pickFolder(page, 'srv');
 	await dialog.getByLabel('Depo parolası', { exact: true }).fill(password);
-	await dialog.getByRole('button', { name: 'Bağlan' }).click();
+	await dialog.getByRole('button', { name: 'Depoyu ekle' }).click();
 }
 
 async function repoMenu(page: Page, name: string, item: string): Promise<void> {
@@ -58,7 +73,7 @@ ownTest('installs restic through a confirm and a job', async ({ own }, t) => {
 	await confirm.getByRole('button', { name: "restic'i kur", exact: true }).click();
 	await finishJob(page, 'restic 0.20.0 installed');
 	await expect(page.getByTestId('restic-missing')).toHaveCount(0);
-	await expect(page.getByTestId('no-repo')).toContainText('Yedek deposu bağlı değil');
+	await expect(page.getByTestId('no-repo')).toContainText('Yedek deposu yok');
 	expect(auditActions()).toContain('backups.install');
 });
 
@@ -68,16 +83,14 @@ ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 	await page.goto('/backups?tab=repository');
 	await expect(page.getByTestId('repo-row')).toHaveCount(0);
 
-	await page.getByRole('button', { name: 'Depo bağla…' }).click();
+	await page.getByRole('button', { name: 'Depo ekle…' }).click();
 	const dialog = page.getByRole('dialog');
-	await expect(dialog.getByLabel('Dizin', { exact: true })).toBeVisible();
-	await dialog.getByRole('combobox', { name: 'Depo türü' }).click();
-	await page.getByRole('option', { name: 'S3 uyumlu' }).click();
-	await expect(dialog.getByLabel('Kova')).toBeVisible();
-	await expect(dialog.getByLabel('Gizli anahtar')).toHaveAttribute('type', 'password');
-	await expect(dialog.getByLabel('Dizin', { exact: true })).toHaveCount(0);
-	await dialog.getByRole('combobox', { name: 'Depo türü' }).click();
-	await page.getByRole('option', { name: 'Yerel dizin' }).click();
+	// only a folder on a disk the server has; other disks are added on the Server page
+	await expect(dialog.getByRole('combobox')).toHaveCount(0);
+	await expect(
+		dialog.getByRole('link', { name: 'Sunucu › Diskler sayfasından ekleyin' })
+	).toBeVisible();
+	await pickFolder(page, 'srv');
 
 	// the password is optional: empty shows the unencrypted warning, a generated one (32 chars)
 	// comes with the red "save it now" warning and a copy button
@@ -93,26 +106,26 @@ ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 	).toBeVisible();
 
 	await dialog.getByLabel('Depo parolası', { exact: true }).fill('short');
-	await dialog.getByRole('button', { name: 'Bağlan' }).click();
+	await dialog.getByRole('button', { name: 'Depoyu ekle' }).click();
 	await expect(
 		dialog.getByText('Parolayı boş bırakın ya da en az 8 karakter girin.')
 	).toBeVisible();
-	await expect(dialog.getByLabel('Dizin', { exact: true })).toHaveValue('/var/backups/atc-restic');
+	await expect(dialog.getByLabel('Disk ve klasör')).toHaveValue('/srv');
 
 	await dialog.getByLabel('Depo parolası', { exact: true }).fill(PASSWORD);
-	await dialog.getByRole('button', { name: 'Bağlan' }).click();
+	await dialog.getByRole('button', { name: 'Depoyu ekle' }).click();
 	await expect(page.getByText('Yeni depo oluşturuldu')).toBeVisible();
 	const card = page.getByTestId('repo-row');
-	await expect(card).toContainText('/var/backups/atc-restic');
+	await expect(card).toContainText('/srv');
 	await expect(card).not.toContainText(PASSWORD);
 
-	await repoMenu(page, 'atc-restic', 'Bağlantıyı test et');
-	await expect(page.getByText('atc-restic açıldı, bağlantı çalışıyor')).toBeVisible();
+	await repoMenu(page, 'srv', 'Bağlantıyı test et');
+	await expect(page.getByText('srv açıldı, bağlantı çalışıyor')).toBeVisible();
 
-	await repoMenu(page, 'atc-restic', 'Bağlantıyı kaldır…');
+	await repoMenu(page, 'srv', 'Bağlantıyı kaldır…');
 	const remove = page.getByRole('alertdialog');
 	await expect(remove).toContainText('Depodaki anlık görüntüler silinmez');
-	await expect(remove).toContainText('/var/backups/atc-restic');
+	await expect(remove).toContainText('/srv');
 	await remove.getByRole('button', { name: 'Bağlantıyı kaldır' }).click();
 	await expect(page.getByText('Depo bağlantısı kaldırıldı')).toBeVisible();
 	await expect(page.getByTestId('repo-row')).toHaveCount(0);
@@ -127,9 +140,9 @@ ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 		'another-password-2'
 	);
 	await wrong.getByLabel('Depo parolası', { exact: true }).fill(PASSWORD);
-	await wrong.getByRole('button', { name: 'Bağlan' }).click();
+	await wrong.getByRole('button', { name: 'Depoyu ekle' }).click();
 	await expect(page.getByText('Var olan depo açıldı')).toBeVisible();
-	await expect(page.getByTestId('repo-row')).toContainText('/var/backups/atc-restic');
+	await expect(page.getByTestId('repo-row')).toContainText('/srv');
 	expect(auditActions()).toEqual(
 		expect.arrayContaining(['backups.repo.connect', 'backups.repo.test', 'backups.repo.remove'])
 	);
@@ -435,27 +448,18 @@ ownTest('keeps several repositories and backs up to the chosen ones', async ({ o
 	ownTest.skip(isPhone(t), 'shared fake host state');
 	const { page } = own;
 	await page.goto('/backups?tab=repository');
-	await page.getByRole('button', { name: 'Depo bağla…' }).click();
-	const dialog = page.getByRole('dialog', { name: 'Depo bağla' });
-	// the first folder is taken, so a second repository starts without one: it is picked, disk first
-	const folder = dialog.getByLabel('Dizin', { exact: true });
-	await expect(folder).toHaveValue('');
-	await expect(folder).toHaveAttribute('readonly', '');
-	await folder.click();
-	const picker = page.getByRole('dialog', { name: 'Hedef klasör seç' });
-	await picker.getByRole('button', { name: /^Bu sunucu/ }).click();
-	await picker.getByRole('button', { name: 'srv', exact: true }).click();
-	await picker.getByRole('button', { name: 'Bu klasörü seç' }).click();
-	await expect(folder).toHaveValue('/srv');
+	await page.getByRole('button', { name: 'Depo ekle…' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Depo ekle' });
+	await pickFolder(page, 'home');
 	await dialog.getByLabel('Depo adı').fill('İkinci disk');
-	await dialog.getByRole('button', { name: 'Bağlan' }).click();
+	await dialog.getByRole('button', { name: 'Depoyu ekle' }).click();
 	await expect(page.getByText('Yeni depo oluşturuldu')).toBeVisible();
 	const rows = page.getByTestId('repo-row');
 	await expect(rows).toHaveCount(2);
 
 	await repoMenu(page, 'İkinci disk', 'Adını değiştir…');
 	const rename = page.getByRole('dialog');
-	await rename.getByLabel('Depo adı').fill('atc-restic');
+	await rename.getByLabel('Depo adı').fill('srv');
 	await rename.getByRole('button', { name: 'Adı değiştir' }).click();
 	await expect(rename.getByText('Bu adda başka bir depo var.')).toBeVisible();
 	await rename.getByLabel('Depo adı').fill('USB disk');
@@ -473,11 +477,11 @@ ownTest('keeps several repositories and backs up to the chosen ones', async ({ o
 	await page.goto('/backups');
 	await page.getByRole('button', { name: 'Şimdi yedekle…' }).click();
 	const run = page.getByRole('dialog');
-	await expect(run.getByRole('checkbox', { name: 'atc-restic' })).toBeChecked();
+	await expect(run.getByRole('checkbox', { name: 'srv' })).toBeChecked();
 	await expect(run.getByRole('checkbox', { name: 'USB disk' })).not.toBeChecked();
 	await run.getByRole('checkbox', { name: 'USB disk' }).click();
 	await run.getByRole('button', { name: 'Yedeklemeyi başlat' }).click();
-	await finishJob(page, '== USB disk (/srv)');
+	await finishJob(page, '== USB disk (/home)');
 	await expect(page.locator('[data-testid="run-row"][data-kind="files"]')).toHaveCount(2);
 	await expect(page.getByTestId('runs-table')).toContainText('USB disk');
 
@@ -506,7 +510,7 @@ ownTest('cleans up: schedule off, repository removed, database deleted', async (
 	await expect(page.getByText('Zamanlanmış yedekleme kapatıldı')).toBeVisible();
 
 	await page.goto('/backups?tab=repository');
-	await repoMenu(page, 'atc-restic', 'Bağlantıyı kaldır…');
+	await repoMenu(page, 'srv', 'Bağlantıyı kaldır…');
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Bağlantıyı kaldır' }).click();
 	await expect(page.getByText('Depo bağlantısı kaldırıldı')).toBeVisible();
 	await page.goto('/backups');
@@ -532,11 +536,10 @@ ownTest(
 		}
 		await page.goto('/backups?tab=repository');
 		// the button needs restic, which the other project installs in the shared fake host
-		const connect = page.getByRole('button', { name: 'Depo bağla…' });
+		const connect = page.getByRole('button', { name: 'Depo ekle…' });
 		if ((await connect.count()) === 0) return;
 		await connect.click();
-		await page.getByRole('dialog').getByRole('combobox', { name: 'Depo türü' }).click();
-		await page.getByRole('option', { name: 'S3 uyumlu' }).click();
+		await expect(page.getByRole('dialog')).toBeVisible();
 		await expectNoOverflow(page);
 	}
 );

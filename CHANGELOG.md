@@ -4,6 +4,11 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-17
+
+### Değişenler
+- Yedekler › Depolar: depo, sunucuya ekli disklerden seçilir; SFTP ve S3 bağlantı bilgisi burada artık sorulmaz. Yeni disk yalnızca Sunucu › Diskler sayfasından eklenir. Önceden bağlanmış SFTP ve S3 depoları çalışmaya devam eder.
+
 ## [1.7.0] - 2026-12-17
 
 ### Eklenenler

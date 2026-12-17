@@ -14,14 +14,12 @@
 	import WarnAlert from '#lib/components/app/WarnAlert.svelte';
 	import { DIALOG_LOG_CLASS } from '#lib/dialog-size.js';
 	import LogView from '#lib/components/app/LogView.svelte';
-	import SelectField from '#lib/components/app/SelectField.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import { actionUrl } from '#lib/action-url.js';
 	import { generatePassword, type ActiveBackup } from '#lib/backups.js';
 	import {
 		durationLabel,
-		repoKindOptions,
 		runErrorLabel,
 		runKindLabel,
 		runState,
@@ -42,9 +40,6 @@
 		data: BackupData;
 		onjob: (jobId: string, title: string) => void;
 	} = $props();
-
-	/** Offered for the first repository; a second one belongs on another disk. */
-	const FIRST_FOLDER = '/var/backups/atc-restic';
 
 	type Kind = NonNullable<ActiveBackup>['kind'];
 	const shown = (kind: Kind) => ({
@@ -89,19 +84,7 @@
 
 	// connect form
 	let repoName = $state('');
-	let kind = $state('local');
 	let path = $state('');
-	let user = $state('');
-	let host = $state('');
-	let port = $state('22');
-	let keyFile = $state('');
-	let knownHostsFile = $state('');
-	let endpoint = $state('');
-	let bucket = $state('');
-	let prefix = $state('');
-	let region = $state('');
-	let accessKey = $state('');
-	let secretKey = $state('');
 	let password = $state('');
 
 	// every opening starts with empty fields
@@ -109,20 +92,8 @@
 		const k = active?.kind;
 		untrack(() => {
 			if (k !== 'connect') return;
-			kind = 'local';
 			repoName = '';
-			path = data.repos.some((r) => r.target === FIRST_FOLDER) ? '' : FIRST_FOLDER;
-			user = '';
-			host = '';
-			port = '22';
-			keyFile = '';
-			knownHostsFile = '';
-			endpoint = '';
-			bucket = '';
-			prefix = '';
-			region = '';
-			accessKey = '';
-			secretKey = '';
+			path = '';
 			password = '';
 		});
 	});
@@ -216,13 +187,21 @@
 			toast.success(d.existed ? m.backup_connect_existing() : m.backup_connect_created())}
 	>
 		{#snippet children(errors: Record<string, string>)}
-			<SelectField
-				id="repo-kind"
-				name="kind"
-				label={m.backup_connect_kind()}
-				options={repoKindOptions()}
-				bind:value={kind}
+			<FolderField
+				id="repo-path"
+				name="path"
+				label={m.backup_field_path()}
+				help={m.backup_field_path_help()}
+				error={errors.path}
+				value={path}
+				onpick={(p: string) => (path = p)}
 			/>
+			<p class="text-sm text-muted-foreground">
+				{m.backup_disk_missing()}
+				<a class="underline underline-offset-4" href={href('/server?tab=disks')}>
+					{m.backup_disk_missing_link()}
+				</a>
+			</p>
 			<TextField
 				id="repo-name"
 				name="name"
@@ -232,120 +211,6 @@
 				error={errors.name}
 				bind:value={repoName}
 			/>
-			{#if kind === 'local'}
-				<FolderField
-					id="repo-path"
-					name="path"
-					label={m.backup_field_path()}
-					help={m.backup_field_path_help()}
-					error={errors.path}
-					value={path}
-					onpick={(p: string) => (path = p)}
-				/>
-			{:else if kind === 'sftp'}
-				<TextField
-					id="repo-user"
-					name="user"
-					label={m.backup_field_user()}
-					error={errors.user}
-					bind:value={user}
-					required
-				/>
-				<TextField
-					id="repo-host"
-					name="host"
-					label={m.backup_field_host()}
-					error={errors.host}
-					bind:value={host}
-					required
-				/>
-				<TextField
-					id="repo-port"
-					name="port"
-					label={m.backup_field_port()}
-					inputmode="numeric"
-					error={errors.port}
-					bind:value={port}
-				/>
-				<TextField
-					id="repo-path"
-					name="path"
-					label={m.backup_field_remote_path()}
-					error={errors.path}
-					bind:value={path}
-					required
-				/>
-				<TextField
-					id="repo-key-file"
-					name="keyFile"
-					label={m.backup_field_key_file()}
-					help={m.backup_field_key_file_help()}
-					error={errors.keyFile}
-					bind:value={keyFile}
-					required
-				/>
-				<TextField
-					id="repo-known-hosts"
-					name="knownHostsFile"
-					label={m.backup_field_known_hosts()}
-					help={m.backup_field_known_hosts_help()}
-					error={errors.knownHostsFile}
-					bind:value={knownHostsFile}
-				/>
-			{:else}
-				<TextField
-					id="repo-endpoint"
-					name="endpoint"
-					label={m.backup_field_endpoint()}
-					help={m.backup_field_endpoint_help()}
-					error={errors.endpoint}
-					bind:value={endpoint}
-					required
-				/>
-				<TextField
-					id="repo-bucket"
-					name="bucket"
-					label={m.backup_field_bucket()}
-					error={errors.bucket}
-					bind:value={bucket}
-					required
-				/>
-				<TextField
-					id="repo-prefix"
-					name="prefix"
-					label={m.backup_field_prefix()}
-					help={m.backup_field_optional()}
-					error={errors.prefix}
-					bind:value={prefix}
-				/>
-				<TextField
-					id="repo-region"
-					name="region"
-					label={m.backup_field_region()}
-					help={m.backup_field_region_help()}
-					error={errors.region}
-					bind:value={region}
-				/>
-				<TextField
-					id="repo-access-key"
-					name="accessKey"
-					label={m.backup_field_access_key()}
-					autocomplete="off"
-					error={errors.accessKey}
-					bind:value={accessKey}
-					required
-				/>
-				<TextField
-					id="repo-secret-key"
-					name="secretKey"
-					type="password"
-					label={m.backup_field_secret_key()}
-					autocomplete="off"
-					error={errors.secretKey}
-					bind:value={secretKey}
-					required
-				/>
-			{/if}
 			<TextField
 				id="repo-password"
 				name="password"

@@ -4,13 +4,12 @@
 	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlayIcon from '@lucide/svelte/icons/play';
-	import PlugIcon from '@lucide/svelte/icons/plug';
 	import PlugZapIcon from '@lucide/svelte/icons/plug-zap';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import UnplugIcon from '@lucide/svelte/icons/unplug';
 	import { Switch } from '#lib/components/ui/switch/index.js';
+	import AddButton from '#lib/components/app/AddButton.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
-	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import RowMenu from '#lib/components/app/RowMenu.svelte';
 	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
@@ -19,7 +18,7 @@
 	import WarnAlert from '#lib/components/app/WarnAlert.svelte';
 	import { actionUrl } from '#lib/action-url.js';
 	import type { ActiveBackup } from '#lib/backups.js';
-	import { repoKindLabels, runState } from '#lib/backup-labels.js';
+	import { repoDisk, runState } from '#lib/backup-labels.js';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
 	import { href } from '#lib/href.js';
 	import type { BackupData, RepoView } from '#lib/server/backup-view.js';
@@ -89,11 +88,7 @@
 <SectionCard title={m.backup_repos_title()} description={m.backup_repos_desc()}>
 	{#snippet tools()}
 		{#if data.installed}
-			<HeaderIconButton
-				label={m.backup_connect()}
-				icon={PlugIcon}
-				onclick={() => (active = { kind: 'connect' })}
-			/>
+			<AddButton label={m.backup_connect()} onclick={() => (active = { kind: 'connect' })} />
 		{/if}
 	{/snippet}
 
@@ -113,9 +108,9 @@
 			columns={[
 				{ label: m.backup_col_repo(), main: true, wrap: true, cell: nameCell },
 				{
-					label: m.backup_repo_kind(),
+					label: m.backup_col_disk(),
 					hideBelow: 'lg',
-					text: (r: RepoView) => repoKindLabels[r.kind]()
+					text: repoDisk
 				},
 				{ label: m.backup_stat_last(), hideBelow: 'sm', cell: lastCell },
 				{ label: m.backup_col_scheduled(), cell: scheduledCell }
