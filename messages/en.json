@@ -2183,7 +2183,7 @@
 	"security_col_key": "Key",
 	"security_user_meta": "UID {uid} · {count} keys",
 	"security_user_uid": "UID {uid}",
-	"backup_desc": "Panel data, sites, apps and databases are backed up to an encrypted restic repository.",
+	"backup_desc": "Panel data, sites, apps and databases are backed up with restic. Repositories with a password are encrypted.",
 	"backup_tab_overview": "Overview",
 	"backup_tab_snapshots": "Snapshots",
 	"backup_tab_plan": "Plan",

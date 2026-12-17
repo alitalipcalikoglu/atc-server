@@ -4,6 +4,9 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Düzeltilenler
+- Yedekler: sayfa açıklaması her deponun şifreli olduğunu söylüyordu; yalnızca parolası olan depolar şifrelidir.
+
 ## [1.7.1] - 2026-12-17
 
 ### Eklenenler

@@ -2183,7 +2183,7 @@
 	"security_col_key": "Anahtar",
 	"security_user_meta": "UID {uid} · {count} anahtar",
 	"security_user_uid": "UID {uid}",
-	"backup_desc": "Panel verileri, siteler, uygulamalar ve veritabanları şifreli bir restic deposuna yedeklenir.",
+	"backup_desc": "Panel verileri, siteler, uygulamalar ve veritabanları restic ile yedeklenir. Parolası olan depolar şifrelidir.",
 	"backup_tab_overview": "Genel bakış",
 	"backup_tab_snapshots": "Anlık görüntüler",
 	"backup_tab_plan": "Plan",
