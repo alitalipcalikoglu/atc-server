@@ -26,7 +26,8 @@ export type SetupFacts = {
 	tls: boolean;
 	cert: CertState;
 	twoFactor: boolean;
-	backupRepo: boolean;
+	/** The schedule is on and a repository takes part in it. */
+	backupScheduled: boolean;
 	enabledChannels: number;
 };
 
@@ -50,7 +51,7 @@ export function setupChecks(f: SetupFacts): SetupCheck[] {
 		domain: [done(f.domain !== null), '/sites?tab=panel'],
 		https: [httpsState(f), '/sites?tab=panel'],
 		twoFactor: [done(f.twoFactor), '/settings?tab=security'],
-		backup: [done(f.backupRepo), '/backups?tab=repository'],
+		backup: [done(f.backupScheduled), '/backups?tab=plan'],
 		notifications: [done(f.enabledChannels > 0), '/notifications?tab=channels']
 	};
 	return SETUP_CHECK_IDS.map((id) => ({

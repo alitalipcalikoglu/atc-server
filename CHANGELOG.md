@@ -15,6 +15,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Yedekler › Depolar: deponun boyutu ve anlık görüntü sayısı adının yanında yazar.
 
 ### Düzeltilenler
+- Ana sayfa: kurulum listesi artık yedek deposunun varlığını değil, zamanlanmış yedeğin açık olup olmadığını gösterir.
 - Sunucu › Ayarlar: takas alanının boyutu, dosyanın adı ne olursa olsun değiştirilebilir. Ubuntu kurulumunun oluşturduğu `/swap.img` için "not managed by the panel" hatası veriyordu.
 - Arka plana bırakılan iş bitince sayfa kendiliğinden yenilenir; eskiden yalnızca iş penceresi açıkken yenileniyordu. İş sürerken okunmaya başlanmış eski sayılar da artık saklanmaz.
 - Takas değişirken yeni dosya açılmadan eskisi kapatılmaz; disk ya da bellek yetmiyorsa hiçbir şey değişmeden nedeni yazılır.

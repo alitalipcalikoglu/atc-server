@@ -295,7 +295,7 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 	// the log of a run opens in a dialog
 	await page
 		.locator('[data-testid="run-row"][data-kind="files"]')
-		.getByRole('button', { name: /ayrıntıları/ })
+		.getByRole('button', { name: /^Ayrıntılar: / })
 		.click();
 	await expect(page.getByTestId('run-dialog')).toContainText('unchanged 1188');
 	// the repository tile says when restic measured it (the value is cached between loads)

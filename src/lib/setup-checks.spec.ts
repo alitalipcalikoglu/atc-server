@@ -9,7 +9,7 @@ const READY: SetupFacts = {
 	tls: true,
 	cert: { kind: 'valid', notAfter: '2027-03-01T00:00:00.000Z' },
 	twoFactor: true,
-	backupRepo: true,
+	backupScheduled: true,
 	enabledChannels: 1
 };
 const states = (f: Partial<SetupFacts>) =>
@@ -37,10 +37,15 @@ describe('setup checks', () => {
 		expect(s.caddy).toBe('unknown');
 	});
 	it('every open row that a page can fix links to it', () => {
-		const open = setupChecks({ ...READY, twoFactor: false, backupRepo: false, enabledChannels: 0 });
+		const open = setupChecks({
+			...READY,
+			twoFactor: false,
+			backupScheduled: false,
+			enabledChannels: 0
+		});
 		expect(open.filter((r) => r.state === 'todo').map((r) => r.href)).toEqual([
 			'/settings?tab=security',
-			'/backups?tab=repository',
+			'/backups?tab=plan',
 			'/notifications?tab=channels'
 		]);
 	});

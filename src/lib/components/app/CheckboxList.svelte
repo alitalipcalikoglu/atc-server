@@ -26,7 +26,7 @@
 </script>
 
 {#if name}<input type="hidden" {name} value={selected.join(',')} />{/if}
-<div class="grid gap-x-4 sm:grid-cols-2">
+<div class={['grid gap-x-4', options.length > 1 && 'sm:grid-cols-2']}>
 	{#each options as o (o.value)}
 		<div class="flex min-h-9 min-w-0 items-center gap-2">
 			<Checkbox
