@@ -81,7 +81,13 @@ export function runtimeUsage(
 	return out;
 }
 
-export type RecipeDraft = { id: number; name: string; command: string; timeoutMs: number };
+export type RecipeDraft = {
+	id: number;
+	name: string;
+	command: string;
+	timeoutMs: number;
+	enabled: boolean;
+};
 
 /** Moves the step at `index` by `delta` places (clamped); returns a new list. */
 export function moveStep<T>(list: readonly T[], index: number, delta: -1 | 1): T[] {

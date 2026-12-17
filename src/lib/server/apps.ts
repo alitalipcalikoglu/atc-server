@@ -54,7 +54,9 @@ export const recipeStep = z.object({
 	name: z.string().trim().min(1).max(64),
 	/** Shell words; run through the app user's shell-free argv split. */
 	command: z.string().trim().min(1).max(500),
-	timeoutMs: z.number().int().min(1000).max(3_600_000).default(600_000)
+	timeoutMs: z.number().int().min(1000).max(3_600_000).default(600_000),
+	/** false: kept in the list, left out of deploys. */
+	enabled: z.boolean().optional()
 });
 export type RecipeStep = z.infer<typeof recipeStep>;
 /** A release-relative path without `.`/`..` segments, made of [A-Za-z0-9_.-] segments only. */

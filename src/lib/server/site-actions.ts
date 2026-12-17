@@ -9,7 +9,7 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import { getDb } from '#lib/server/db/index.js';
 import { site } from '#lib/server/db/schema.js';
 import { parseForm } from '#lib/server/forms.js';
-import { removeUnusedCerts, renewCert, tlsDomains } from '#lib/server/certs.js';
+import { firstCerts, removeUnusedCerts, renewCert, tlsDomains } from '#lib/server/certs.js';
 import { invalid as refused, startAudited, type Outcome } from '#lib/server/action-kit.js';
 import { domainSchema } from '#lib/server/caddy/config.js';
 import { panelDomainInput, setPanelDomain } from '#lib/server/panel-domain.js';
@@ -20,6 +20,7 @@ import {
 	deleteSite,
 	getSite,
 	setSiteEnabled,
+	setSiteTls,
 	siteInput,
 	SiteError,
 	slugSchema,
@@ -164,6 +165,30 @@ export async function toggleSiteAction(event: RequestEvent): Promise<SiteOutcome
 		setSiteEnabled(id, enabled === '1');
 		try {
 			await applyCaddy();
+		} catch (err) {
+			restoreSite(id, previous);
+			throw err;
+		}
+	});
+}
+
+/** Switches HTTPS of one site; switching it on goes on as a job that follows the certificate. */
+export async function httpsAction(event: RequestEvent): Promise<SiteOutcome> {
+	requireSudo(event);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ id: slugSchema, value: z.enum(['0', '1']) }).strict()
+	);
+	if (!parsed.data) return invalid('https');
+	const { id, value } = parsed.data;
+	const on = value === '1';
+	const previous = getSite(id);
+	if (!previous || (on && !previous.enabled)) return invalid('https');
+	return guarded(event, on ? 'https_on' : 'https_off', id, async () => {
+		setSiteTls(id, on ? 'auto' : 'none');
+		try {
+			await applyCaddy();
+			return on ? { jobId: firstCerts(previous).id } : undefined;
 		} catch (err) {
 			restoreSite(id, previous);
 			throw err;

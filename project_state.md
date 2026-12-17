@@ -131,3 +131,6 @@
 - 2026-12-17 — Kullanıcı kararı: panelden başlatılan hiçbir iş ve kendiliğinden çalışan hiçbir görev sunucuyu kilitlemez. Ağır işlemler `agent/src/worker.ts` (`asWorker`, `exec(..., { worker: true })`) ile çalışır; ajanın kendi yaptığı ağır iş `WORKER_OPS` listesindedir ve ayrı süreçte koşar. Docker'ın kendi derlemeleri dockerd içinde çalıştığı için bu sınırın dışındadır.
 - 2026-12-17 — Faz 22: yedek depoları `backup_repo` tablosunda (`src/lib/server/backup-repos.ts`); eski tek depo geçişte `main` kimliğini alır. Dolu klasörde depo `atc-restic` alt klasöründe açılır. Depo, diskinin bağlama noktasını hatırlar; disk bağlı değilken hiçbir restic işlemi başlamaz.
 - 2026-12-17 — Kullanıcı kararı: menü, sekme, düğme, etiket yazıları seçilmez (tek kural `src/routes/layout.css`); logo ve ad ana sayfaya bağlıdır (`Brand.svelte`).
+- 2026-12-17 — Kullanıcı kararı: HTTPS siteyi düzenlemeden açılır (satır menüsü ve Sertifikalar sekmesi). İlk sertifika alınamazsa HTTPS geri kapanır, çünkü Caddy http ziyaretçisini açılmayan https adresine yönlendirir.
+- 2026-12-17 — Kullanıcı kararı: dağıtım adımları silinmeden kapatılabilir (`recipe[].enabled`; yoksa açık sayılır). Anahtar basınca kaydedilir.
+- 2026-12-17 — v1.7.0: faz 22, HTTPS anahtarı, dağıtım adımı anahtarları.

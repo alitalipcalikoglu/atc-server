@@ -31,11 +31,11 @@
 		{#if t === 'sites'}
 			<SitesTab sites={data.sites} caddy={data.caddy} bind:active />
 		{:else if t === 'certificates'}
-			<CertificatesTab certs={data.certs} />
+			<CertificatesTab certs={data.certs} sites={data.sites} bind:active />
 		{:else if t === 'panel'}
 			<PanelTab panel={data.panel} />
 		{/if}
 	{/snippet}
 </PageTabs>
 
-<SiteDialogs bind:active apps={data.apps} />
+<SiteDialogs bind:active apps={data.apps} sites={data.sites} />

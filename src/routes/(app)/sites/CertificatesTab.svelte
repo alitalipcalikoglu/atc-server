@@ -7,6 +7,7 @@
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import AddButton from '#lib/components/app/AddButton.svelte';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
@@ -23,10 +24,19 @@
 	import { formatDate } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { postAction } from '#lib/post-action.js';
-	import { certTone } from '#lib/sites.js';
+	import { certTone, type ActiveSite, type SiteView } from '#lib/sites.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
-	let { certs }: { certs: readonly CertRow[] | null } = $props();
+	let {
+		certs,
+		sites,
+		active = $bindable(null)
+	}: {
+		certs: readonly CertRow[] | null;
+		sites: readonly SiteView[];
+		active: ActiveSite;
+	} = $props();
+	const plain = $derived(sites.some((s) => s.enabled && s.tls === 'none'));
 
 	// the row menu of a site opens the page with its name in the search box
 	let query = $state(page.url.searchParams.get('q') ?? '');
@@ -95,6 +105,12 @@
 			<SearchField id="cert-filter" label={m.certs_filter()} bind:value={query} />
 		{/if}
 		<RefreshButton scope="sites" />
+		{#if plain}
+			<AddButton
+				label={m.certs_request()}
+				onclick={() => (active = { kind: 'https', site: null, on: true })}
+			/>
+		{/if}
 		{#if unused.length > 0}
 			<ConfirmButton
 				label={m.certs_clean()}

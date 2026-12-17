@@ -124,6 +124,16 @@ ownTest('deploys from git, then shows the process and the release', async ({ own
 	await expect(page.getByText('Dağıtım adımları kaydedildi')).toBeVisible();
 	await expectNoOverflow(page);
 
+	// a step can be switched off instead of removed; that is saved at once and the deploy skips it
+	await steps.nth(2).getByRole('switch', { name: 'prune adımı dağıtımda çalışsın' }).click();
+	await expect(steps.nth(2)).toHaveAttribute('data-enabled', 'false');
+	await expect(page.getByRole('button', { name: 'Adımları kaydet' })).toBeEnabled();
+	await page.reload();
+	await expect(steps).toHaveCount(4);
+	await expect(
+		steps.nth(2).getByRole('switch', { name: 'prune adımı dağıtımda çalışsın' })
+	).not.toBeChecked();
+
 	await page.getByRole('button', { name: "Git'ten dağıt…" }).click();
 	const confirm = page.getByRole('dialog');
 	await expect(confirm).toContainText('Önceki sürüm geri alma için saklanır');
@@ -131,6 +141,8 @@ ownTest('deploys from git, then shows the process and the release', async ({ own
 	const job = page.getByTestId('job-dialog');
 	await expect(job).toContainText('deadbeef');
 	await expect(job).toContainText('fake: npm test');
+	await expect(job).toContainText('prune: switched off, skipped');
+	await expect(job).not.toContainText('fake: npm prune');
 	await expect(job).toContainText('Tamamlandı');
 	await job.getByRole('button', { name: 'Kapat' }).click();
 

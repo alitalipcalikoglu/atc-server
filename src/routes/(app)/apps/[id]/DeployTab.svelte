@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
@@ -8,6 +8,7 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Switch } from '#lib/components/ui/switch/index.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import GitSourceCard from '#lib/components/app/GitSourceCard.svelte';
@@ -25,7 +26,7 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 
-	type Step = { name: string; command: string; timeoutMs: number };
+	type Step = { name: string; command: string; timeoutMs: number; enabled?: boolean };
 
 	let {
 		appName,
@@ -66,11 +67,23 @@
 	let checked = $state<{ head: string | null; deployed: string | null } | null>(null);
 
 	let counter = 0;
-	let steps = $state<RecipeDraft[]>(untrack(() => recipe.map((r) => ({ ...r, id: counter++ }))));
+	let steps = $state<RecipeDraft[]>(
+		untrack(() => recipe.map((r) => ({ ...r, enabled: r.enabled !== false, id: counter++ })))
+	);
 	const recipeSave = new FormSubmit({ onok: () => toast.success(m.apps_recipe_saved()) });
 	const recipeJson = $derived(
-		JSON.stringify(steps.map(({ name, command, timeoutMs }) => ({ name, command, timeoutMs })))
+		JSON.stringify(
+			steps.map(({ name, command, timeoutMs, enabled }) => ({ name, command, timeoutMs, enabled }))
+		)
 	);
+
+	let recipeForm: HTMLFormElement | undefined = $state();
+	/** A switch applies at once: a deploy right after it must not run the old list. */
+	async function setEnabled(step: RecipeDraft, on: boolean): Promise<void> {
+		step.enabled = on;
+		await tick();
+		recipeForm?.requestSubmit();
+	}
 
 	const verdict = $derived(checked ? commitState(checked.head, checked.deployed) : null);
 	const act = (name: string): string => actionUrl(page.url.search, name);
@@ -133,9 +146,18 @@
 	<ol class="flex min-w-0 flex-col gap-4" aria-label={m.apps_recipe_title()}>
 		{#each steps as step, i (step.id)}
 			<li
-				class="grid min-w-0 gap-3 rounded-md border p-3 sm:grid-cols-[1fr_2fr_auto]"
+				class="grid min-w-0 gap-3 rounded-md border p-3 sm:grid-cols-[auto_1fr_2fr_auto]"
+				data-enabled={step.enabled}
 				data-testid="recipe-step"
 			>
+				<div class="flex h-9 items-center self-end">
+					<Switch
+						bind:checked={() => step.enabled, (on) => void setEnabled(step, on)}
+						disabled={recipeSave.busy}
+						aria-label={m.apps_recipe_enabled({ name: step.name })}
+						title={step.enabled ? m.apps_recipe_on() : m.apps_recipe_off()}
+					/>
+				</div>
 				<TextField
 					id="recipe-name-{step.id}"
 					name="step-name-{step.id}"
@@ -191,11 +213,19 @@
 			variant="secondary"
 			class="tap"
 			onclick={() =>
-				(steps = [...steps, { id: counter++, name: '', command: '', timeoutMs: 600_000 }])}
+				(steps = [
+					...steps,
+					{ id: counter++, name: '', command: '', timeoutMs: 600_000, enabled: true }
+				])}
 		>
 			<PlusIcon />{m.apps_recipe_add()}
 		</Button>
-		<form method="POST" action={act('recipe')} use:enhance={recipeSave.enhance}>
+		<form
+			bind:this={recipeForm}
+			method="POST"
+			action={act('recipe')}
+			use:enhance={recipeSave.enhance}
+		>
 			<input type="hidden" name="recipe" value={recipeJson} />
 			<LoadingButton type="submit" variant="secondary" class="tap" loading={recipeSave.busy}>
 				{m.apps_recipe_save()}

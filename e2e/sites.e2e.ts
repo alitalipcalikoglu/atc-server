@@ -427,3 +427,50 @@ ownTest(
 		await expectNoOverflow(page);
 	}
 );
+
+ownTest('HTTPS is switched from the list and from the certificates tab', async ({ own }, t) => {
+	const { page } = own;
+	const create = async (name: string, d: string) => {
+		const dialog = await openCreate(page);
+		await fill(dialog, { name, domains: d });
+		await dialog.getByRole('switch', { name: 'Otomatik HTTPS' }).click();
+		await dialog.getByRole('button', { name: 'Siteyi oluştur' }).click();
+		await expect(dialog).toBeHidden();
+	};
+	const finish = async (text: string, state: string) => {
+		const job = page.getByTestId('job-dialog');
+		await expect(job).toContainText(text);
+		await expect(job).toContainText(state);
+		await job.getByRole('button', { name: 'Kapat' }).click();
+	};
+	await create(`Https ${project(t)}`, domain('https', t));
+	const plain = siteRow(page, `https-${project(t)}`);
+	await expect(plain.getByTestId('site-cert')).toHaveAttribute('data-kind', 'none');
+
+	await rowMenu(plain, "HTTPS'i aç…");
+	const dialog = page.getByRole('dialog');
+	await expect(dialog).toContainText(domain('https', t));
+	await dialog.getByRole('button', { name: "HTTPS'i aç" }).click();
+	await finish('Asking for a new certificate', 'Tamamlandı');
+	await expect(plain.getByTestId('site-cert')).not.toHaveAttribute('data-kind', 'none');
+
+	await rowMenu(plain, "HTTPS'i kapat…");
+	await page.getByRole('alertdialog').getByRole('button', { name: "HTTPS'i kapat" }).click();
+	await expect(page.getByText('HTTPS kapatıldı')).toBeVisible();
+	await expect(plain.getByTestId('site-cert')).toHaveAttribute('data-kind', 'none');
+
+	// a refused certificate must not leave the site redirecting to an address that does not open
+	await create(`Refused ${project(t)}`, `refused-plain-${project(t)}.example.test`);
+	await page.goto('/sites?tab=certificates');
+	await page.getByRole('button', { name: 'Sertifika iste…' }).click();
+	const request = page.getByRole('dialog');
+	await request.getByRole('combobox', { name: 'Site' }).click();
+	await page.getByRole('option', { name: `Refused ${project(t)}` }).click();
+	await expect(request).toContainText(`refused-https-${project(t)}`);
+	await request.getByRole('button', { name: "HTTPS'i aç" }).click();
+	await finish('HTTPS is off again', 'Başarısız');
+	await page.goto('/sites');
+	const refused = siteRow(page, `refused-${project(t)}`);
+	await expect(refused.getByTestId('site-cert')).toHaveAttribute('data-kind', 'none');
+	await expectNoOverflow(page);
+});

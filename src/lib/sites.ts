@@ -126,4 +126,8 @@ export const valuesOf = (s: SiteView): SiteValues => ({
 
 /** The dialog currently open on the sites list. */
 export type ActiveSite =
-	{ kind: 'create' } | { kind: 'edit' | 'toggle' | 'delete'; site: SiteView } | null;
+	| { kind: 'create' }
+	/** Without a site the dialog asks which one. */
+	| { kind: 'https'; site: SiteView | null; on: boolean }
+	| { kind: 'edit' | 'toggle' | 'delete'; site: SiteView }
+	| null;

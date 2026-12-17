@@ -146,8 +146,10 @@ const PRUNE_SCRIPT = [
 
 const NPM_SCRIPTS: Record<string, string> = { ci: INSTALL_SCRIPT, prune: PRUNE_SCRIPT };
 
+const stepRuns = (r: RecipeStep): boolean => r.enabled !== false;
+
 export function recipeToSteps(recipe: RecipeStep[], cwd: string): JobStep[] {
-	return recipe.map((r) => {
+	return recipe.filter(stepRuns).map((r) => {
 		const [cmd, ...args] = splitArgs(r.command);
 		if (!cmd) throw new Error(`recipe step ${r.name}: empty command`);
 		const step = { name: r.name, cwd, timeoutMs: r.timeoutMs, okCodes: [0] };
@@ -637,8 +639,11 @@ export async function runDeploy(
 			...env,
 			[ENV_KEYS_VAR]: Object.keys(env).join(',')
 		});
-		if (opts.kind !== 'rollback')
-			await runSteps('deploy', recipeToSteps(appRecipe(row), releaseDir), env);
+		if (opts.kind !== 'rollback') {
+			const recipe = appRecipe(row);
+			for (const r of recipe) if (!stepRuns(r)) emit(`-- ${r.name}: switched off, skipped`);
+			await runSteps('deploy', recipeToSteps(recipe, releaseDir), env);
+		}
 		await switchTo(releaseDir);
 		started = await startFor(releaseDir);
 		await verifyStarted(started);

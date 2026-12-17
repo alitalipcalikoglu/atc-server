@@ -8,6 +8,7 @@ import { currentPanelDomain } from '#lib/server/panel-domain.js';
 import {
 	createSiteAction,
 	deleteSiteAction,
+	httpsAction,
 	panelDomainAction,
 	removeCertsAction,
 	renewCertAction,
@@ -60,6 +61,7 @@ export const actions: Actions = {
 	create: createSiteAction,
 	update: updateSiteAction,
 	toggle: toggleSiteAction,
+	https: httpsAction,
 	delete: deleteSiteAction,
 	panel: panelDomainAction,
 	renewCert: renewCertAction,

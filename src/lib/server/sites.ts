@@ -199,6 +199,10 @@ export function setSiteEnabled(id: string, enabled: boolean, db: Db = getDb()): 
 		.run();
 }
 
+export function setSiteTls(id: string, tls: SiteRow['tls'], db: Db = getDb()): void {
+	db.update(site).set({ tls, updatedAt: new Date().toISOString() }).where(eq(site.id, id)).run();
+}
+
 export function deleteSite(id: string, db: Db = getDb()): void {
 	db.delete(site).where(eq(site.id, id)).run();
 }

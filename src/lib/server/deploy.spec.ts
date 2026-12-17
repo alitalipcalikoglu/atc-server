@@ -96,6 +96,9 @@ describe('deploy helpers', () => {
 		expect(recipeToSteps([{ name: 'i', command: 'npm test', timeoutMs: 1000 }], '/r')).toEqual([
 			{ name: 'i', cmd: 'npm', args: ['test'], cwd: '/r', timeoutMs: 1000, okCodes: [0] }
 		]);
+		const off = { name: 'x', command: 'npm run x', timeoutMs: 1000, enabled: false };
+		const on = { name: 'i', command: 'npm test', timeoutMs: 1000, enabled: true };
+		expect(recipeToSteps([off, on], '/r').map((s) => s.name)).toEqual(['i']);
 		expect(nodeBinFor({ nodeVersion: 'v22.12.0' }, 'x64')).toBe(
 			'/opt/atc-server/runtimes/node-v22.12.0-linux-x64/bin/node'
 		);

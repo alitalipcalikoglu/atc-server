@@ -4,9 +4,13 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-17
+
 ### Eklenenler
 - Yedekler › Depolar: istediğiniz kadar yedek deposu bağlanır; yerel klasör, takılı ya da uzak disk, SFTP ve S3. Klasör diskten başlayarak seçilir. Zamanlanmış yedek, açık olan her depoya sırayla alınır; biri başarısız olursa diğerleri sürer. Var olan depo kendiliğinden listeye geçer.
 - Şimdi yedekle ve Depoyu doğrula: hangi depolar için çalışacağı seçilir.
+- Siteler: satır menüsünden "HTTPS'i aç…" ve "HTTPS'i kapat…"; Sertifikalar sekmesinde "Sertifika iste…". Sertifikanın alınışı canlı izlenir; alınamazsa HTTPS kendiliğinden kapanır ve site http ile açılmaya devam eder.
+- Uygulama › Dağıtım: her adımın başında bir anahtar. Kapatılan adım listede kalır, dağıtımda atlanır.
 - Uzun işler durdurulabilir: yedekleme, geri yükleme, kopyalama, arşivleme, silme.
 
 ### Değişenler

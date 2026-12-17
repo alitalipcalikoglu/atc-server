@@ -3,6 +3,7 @@
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import RocketIcon from '@lucide/svelte/icons/rocket';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
+	import ShieldOffIcon from '@lucide/svelte/icons/shield-off';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
@@ -150,6 +151,17 @@
 							icon={ShieldCheckIcon}
 							label={m.sites_certificates()}
 							href={href(`/sites?tab=certificates&q=${encodeURIComponent(s.name)}`)}
+						/>
+						<RowMenuItem
+							icon={ShieldOffIcon}
+							label={m.sites_https_off()}
+							onselect={() => (active = { kind: 'https', site: s, on: false })}
+						/>
+					{:else if s.enabled}
+						<RowMenuItem
+							icon={ShieldCheckIcon}
+							label={m.sites_https_on()}
+							onselect={() => (active = { kind: 'https', site: s, on: true })}
 						/>
 					{/if}
 					<RowMenuItem

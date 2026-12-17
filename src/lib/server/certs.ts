@@ -4,7 +4,15 @@ import { agent } from '#lib/server/agent/client.js';
 import { getCaddyInfo } from '#lib/server/caddy/status.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
-import { listSites, panelSite, parseDomains } from '#lib/server/sites.js';
+import {
+	applyCaddy,
+	listSites,
+	panelSite,
+	parseDomains,
+	setSiteTls,
+	type SiteRow
+} from '#lib/server/sites.js';
+import { certStatus } from '#lib/sites.js';
 import { certRows, type CertRow, type TlsDomain } from '#lib/certs.js';
 import type { PanelSite } from '#lib/server/caddy/config.js';
 
@@ -25,21 +33,54 @@ export async function listCertRows(): Promise<CertRow[] | null> {
 	return certs && certRows(certs, tlsDomains(), Date.now());
 }
 
+/** Asks for a certificate of `domain` and waits for it; rejects with the issuer's reason. */
+async function askCert(
+	domain: string,
+	emit: (line: string) => void
+): Promise<{ notAfter: string }> {
+	return agent.call(
+		'caddy.cert.renew',
+		{ domain },
+		{
+			timeoutMs: 5 * 60_000,
+			onEvent: (event, data) => {
+				if (event === 'log') emit(String((data as { line?: string }).line ?? ''));
+			}
+		}
+	);
+}
+
 export function renewCert(domain: string): Job {
 	return startJob(
 		`${CERT_JOB}:${domain}`,
+		async (emit) => ({ ok: true, notAfter: (await askCert(domain, emit)).notAfter }),
+		{ exclusive: true }
+	);
+}
+
+/**
+ * Follows the certificates of a site whose HTTPS was just switched on. When one is refused, HTTPS is
+ * switched off again: Caddy sends visitors to https, so without a certificate the site would be gone.
+ */
+export function firstCerts(row: Pick<SiteRow, 'id' | 'domains'>): Job {
+	const domains = parseDomains(row);
+	return startJob(
+		`${CERT_JOB}:${domains[0]}`,
 		async (emit) => {
-			const r = await agent.call(
-				'caddy.cert.renew',
-				{ domain },
-				{
-					timeoutMs: 5 * 60_000,
-					onEvent: (event, data) => {
-						if (event === 'log') emit(String((data as { line?: string }).line ?? ''));
-					}
+			const { certs } = await getCaddyInfo();
+			try {
+				for (const domain of domains) {
+					const state = certStatus({ tls: 'auto', domains: [domain], certs, now: Date.now() });
+					if (state.kind === 'valid') emit(`${domain} already has a certificate`);
+					else await askCert(domain, emit);
 				}
-			);
-			return { ok: true, notAfter: r.notAfter };
+			} catch (e) {
+				setSiteTls(row.id, 'none');
+				await applyCaddy();
+				emit('HTTPS is off again; the site stays reachable over http');
+				throw e;
+			}
+			return { ok: true };
 		},
 		{ exclusive: true }
 	);

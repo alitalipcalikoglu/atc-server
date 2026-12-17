@@ -3,14 +3,33 @@
 	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
+	import JobDialog from '#lib/components/app/JobDialog.svelte';
+	import SelectField from '#lib/components/app/SelectField.svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import { emptySiteValues, valuesOf, type ActiveSite, type SiteValues } from '#lib/sites.js';
+	import {
+		emptySiteValues,
+		valuesOf,
+		type ActiveSite,
+		type SiteValues,
+		type SiteView
+	} from '#lib/sites.js';
 	import SiteFields from './SiteFields.svelte';
 
 	let {
 		active = $bindable(null),
-		apps
-	}: { active: ActiveSite; apps: readonly { id: string; name: string }[] } = $props();
+		apps,
+		sites
+	}: {
+		active: ActiveSite;
+		apps: readonly { id: string; name: string }[];
+		sites: readonly SiteView[];
+	} = $props();
+
+	// HTTPS: the sites that can get it, the chosen one and the job that follows its certificate
+	const plain = $derived(sites.filter((s) => s.enabled && s.tls === 'none'));
+	let chosen = $state('');
+	let job = $state<string | null>(null);
+	let jobDomain = $state('');
 
 	let values = $state<SiteValues>(emptySiteValues());
 
@@ -19,11 +38,12 @@
 		const a = active;
 		if (!a) return;
 		untrack(() => {
-			values = a.kind === 'create' ? emptySiteValues() : valuesOf(a.site);
+			if (a.kind === 'https') chosen = a.site?.id ?? plain[0]?.id ?? '';
+			else values = a.kind === 'create' ? emptySiteValues() : valuesOf(a.site);
 		});
 	});
 
-	const shown = (kind: 'create' | 'edit' | 'toggle' | 'delete') => ({
+	const shown = (kind: 'create' | 'edit' | 'toggle' | 'delete' | 'https') => ({
 		get open() {
 			return active?.kind === kind;
 		},
@@ -35,12 +55,14 @@
 		create: shown('create'),
 		edit: shown('edit'),
 		toggle: shown('toggle'),
-		delete: shown('delete')
+		delete: shown('delete'),
+		https: shown('https')
 	};
 
 	const act = (name: string): string => `${page.url.search ? `${page.url.search}&` : '?'}/${name}`;
 	const site = $derived(active && active.kind !== 'create' ? active.site : null);
-	const domains = $derived(site?.domains.join(', ') ?? '');
+	const target = $derived(active?.kind === 'https' ? sites.find((s) => s.id === chosen) : null);
+	const domains = $derived((target ?? site)?.domains.join(', ') ?? '');
 	const enabling = $derived(site ? !site.enabled : false);
 </script>
 
@@ -89,6 +111,32 @@
 					: m.sites_disable_done({ name: site.name })
 			)}
 	/>
+{:else if active?.kind === 'https'}
+	{@const a = active}
+	<FormDialog
+		bind:open={dialogs.https.open}
+		danger={!a.on}
+		title={a.on ? m.sites_https_on_title() : m.sites_https_off_title()}
+		description={a.on ? m.sites_https_on_desc({ domains }) : m.sites_https_off_desc({ domains })}
+		action={act('https')}
+		fields={{ value: a.on ? '1' : '0', ...(a.site && { id: a.site.id }) }}
+		submitLabel={a.on ? m.sites_https_on_submit() : m.sites_https_off_submit()}
+		onsuccess={(d: Record<string, unknown>) => {
+			if (typeof d.jobId !== 'string') return void toast.success(m.sites_https_off_done());
+			jobDomain = target?.domains[0] ?? '';
+			job = d.jobId;
+		}}
+	>
+		{#if !a.site}
+			<SelectField
+				id="https-site"
+				name="id"
+				label={m.sites_col_site()}
+				options={plain.map((s) => ({ value: s.id, label: s.name }))}
+				bind:value={chosen}
+			/>
+		{/if}
+	</FormDialog>
 {:else if active?.kind === 'delete' && site}
 	<FormDialog
 		bind:open={dialogs.delete.open}
@@ -103,3 +151,5 @@
 		onsuccess={() => toast.success(m.sites_delete_done({ name: site.name }))}
 	/>
 {/if}
+
+<JobDialog bind:jobId={job} title={m.jobkind_caddy_cert({ domain: jobDomain })} />
