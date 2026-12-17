@@ -38,7 +38,8 @@ import { fileActions } from '#lib/server/file-actions.js';
 import { configFiles, loadFileList } from '#lib/server/files-view.js';
 import { listPackageScripts } from '#lib/server/app-scripts.js';
 import { listReleaseDirs, orphanDirs, totalBytes } from '#lib/server/release-dirs.js';
-import { listSites, parseDomains } from '#lib/server/sites.js';
+import { linkedSite } from '#lib/server/container-sites.js';
+import { listSites } from '#lib/server/sites.js';
 import { joinArgs, memoryToMb } from '#lib/apps.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
@@ -114,7 +115,7 @@ export const load: PageServerLoad = async (event) => {
 			tab === 'overview'
 				? listSites()
 						.filter((s) => s.appId === row.id)
-						.map((s) => ({ id: s.id, name: s.name, domains: parseDomains(s), enabled: s.enabled }))
+						.map(linkedSite)
 				: [],
 		source:
 			source.kind === 'git'

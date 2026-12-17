@@ -40,7 +40,10 @@ const fakeState = {
 				labels: { 'atc.managed': 'true' },
 				ports: [{ ip: '127.0.0.1', host: 5432, container: 5432, proto: 'tcp' }],
 				managed: true,
-				composeProject: null
+				composeProject: null,
+				addresses: [],
+				hostNetwork: false,
+				imageUpdate: false
 			}
 		],
 		[
@@ -55,7 +58,10 @@ const fakeState = {
 				labels: {},
 				ports: [],
 				managed: false,
-				composeProject: null
+				composeProject: null,
+				addresses: [],
+				hostNetwork: false,
+				imageUpdate: false
 			}
 		],
 		[
@@ -70,7 +76,10 @@ const fakeState = {
 				labels: {},
 				ports: [{ ip: '127.0.0.1', host: 8080, container: 80, proto: 'tcp' }],
 				managed: false,
-				composeProject: null
+				composeProject: null,
+				addresses: [],
+				hostNetwork: false,
+				imageUpdate: false
 			}
 		],
 		[
@@ -85,7 +94,10 @@ const fakeState = {
 				labels: {},
 				ports: [],
 				managed: false,
-				composeProject: null
+				composeProject: null,
+				addresses: [],
+				hostNetwork: false,
+				imageUpdate: false
 			}
 		]
 	]),
@@ -215,6 +227,9 @@ export function fakeAddManaged(spec: {
 	containerPort: number;
 	labels: Record<string, string>;
 	composeProject?: string;
+	/** A port inside that is not published. */
+	exposed?: number;
+	imageUpdate?: boolean;
 }): void {
 	const id = `fake${(++fakeSeq).toString(16).padStart(8, '0')}`;
 	fakeState.containers.set(id, {
@@ -227,9 +242,14 @@ export function fakeAddManaged(spec: {
 		labels: { 'atc.managed': spec.composeProject ? 'false' : 'true', ...spec.labels },
 		ports: spec.port
 			? [{ ip: '127.0.0.1', host: spec.port, container: spec.containerPort, proto: 'tcp' }]
-			: [],
+			: spec.exposed
+				? [{ ip: null, host: null, container: spec.exposed, proto: 'tcp' }]
+				: [],
 		managed: !spec.composeProject,
-		composeProject: spec.composeProject ?? null
+		composeProject: spec.composeProject ?? null,
+		addresses: ['172.18.0.9'],
+		hostNetwork: false,
+		imageUpdate: spec.imageUpdate ?? false
 	});
 	if (!spec.volume) return;
 	if (!fakeState.volumes.some((v) => v.name === spec.volume))
@@ -774,8 +794,16 @@ export function fakeComposeUp(project: string, services: string[]): void {
 				port: null,
 				containerPort: 80,
 				labels: { 'com.docker.compose.project': project, 'com.docker.compose.service': svc },
-				composeProject: project
+				composeProject: project,
+				exposed: /^(db|postgres|redis|cache)$/.test(svc) ? 5432 : 80,
+				// a service of this name plays the part of one with a newer image on disk
+				imageUpdate: svc === 'outdated'
 			});
+}
+/** What an update does: no container of the project runs an old image any more. */
+export function fakeImagesCurrent(project: string): void {
+	for (const c of fakeState.containers.values())
+		if (c.composeProject === project) c.imageUpdate = false;
 }
 export function fakeComposeDown(project: string): void {
 	for (const c of [...fakeState.containers.values()])

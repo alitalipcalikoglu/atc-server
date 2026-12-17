@@ -15,7 +15,8 @@ import {
 	toggleSiteAction,
 	updateSiteAction
 } from '#lib/server/site-actions.js';
-import { listSites, parseDomains } from '#lib/server/sites.js';
+import { containerTargets } from '#lib/server/container-sites.js';
+import { listSites, parseDomains, siteView } from '#lib/server/sites.js';
 import { certStatus } from '#lib/sites.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
@@ -35,22 +36,14 @@ export const load: PageServerLoad = async (event) => {
 	const caddy = tab === 'sites' ? await getCaddyInfo() : null;
 	const now = Date.now();
 	const sites = listSites().map((s) => ({
-		id: s.id,
-		name: s.name,
-		domains: parseDomains(s),
-		kind: s.kind,
-		upstream: s.upstream ?? '',
-		appId: s.appId ?? '',
-		appName: s.appId ? (names.get(s.appId) ?? s.appId) : '',
-		tls: s.tls,
-		spa: s.spa,
-		enabled: s.enabled,
+		...siteView(s, s.appId ? (names.get(s.appId) ?? s.appId) : ''),
 		cert: certStatus({ tls: s.tls, domains: parseDomains(s), certs: caddy?.certs ?? null, now })
 	}));
 	return {
 		tab,
 		apps,
 		sites,
+		targets: tab === 'sites' ? await containerTargets() : [],
 		caddy,
 		certs: tab === 'certificates' ? await listCertRows() : null,
 		panel: { ...currentPanelDomain(), origin: config.ORIGIN ?? '' }

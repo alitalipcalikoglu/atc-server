@@ -82,8 +82,8 @@ export const splitDuration = (seconds: number): { minutes: number; seconds: numb
 export const releaseLabel = (releaseDir: string | null): string =>
 	releaseDir ? (releaseDir.split('/').filter(Boolean).pop() ?? releaseDir) : '';
 
-export type SiteKind = 'static' | 'proxy' | 'app';
-export const SITE_KINDS: readonly SiteKind[] = ['static', 'proxy', 'app'];
+export type SiteKind = 'static' | 'app' | 'container' | 'proxy';
+export const SITE_KINDS: readonly SiteKind[] = ['static', 'app', 'container', 'proxy'];
 
 /** A site as the pages show it. */
 export type SiteView = {
@@ -94,9 +94,14 @@ export type SiteView = {
 	upstream: string;
 	appId: string;
 	appName: string;
+	/** `containerRef` of the container and the port inside it. */
+	container: string;
+	containerPort: string;
 	tls: 'auto' | 'none';
 	spa: boolean;
 	enabled: boolean;
+	/** The container is not running: visitors get "unavailable". */
+	unreachable: boolean;
 };
 
 /** Form state of the site dialog and the settings tab (domains stay one text block). */
@@ -106,6 +111,8 @@ export type SiteValues = {
 	kind: SiteKind;
 	upstream: string;
 	appId: string;
+	container: string;
+	containerPort: string;
 	tls: boolean;
 	spa: boolean;
 };
@@ -116,6 +123,8 @@ export const emptySiteValues = (): SiteValues => ({
 	kind: 'static',
 	upstream: '',
 	appId: '',
+	container: '',
+	containerPort: '',
 	tls: true,
 	spa: false
 });
@@ -126,6 +135,8 @@ export const valuesOf = (s: SiteView): SiteValues => ({
 	kind: s.kind,
 	upstream: s.upstream,
 	appId: s.appId,
+	container: s.container,
+	containerPort: s.containerPort,
 	tls: s.tls === 'auto',
 	spa: s.spa
 });

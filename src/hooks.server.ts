@@ -20,6 +20,7 @@ import { randomBytes } from 'node:crypto';
 import { cspFor, mergeKitScriptSrc } from '#lib/server/security/csp.js';
 import { parseTheme, THEME_COOKIE } from '#lib/server/theme.js';
 import { startSampler } from '#lib/server/metrics.js';
+import { startContainerSites } from '#lib/server/container-sites.js';
 import { applyCaddyOnBoot } from '#lib/server/sites.js';
 import { startScheduler } from '#lib/server/scheduler.js';
 import {
@@ -45,7 +46,10 @@ if (!building) {
 	startUpdateChecks();
 	registerMaintenance();
 	startScheduler();
-	if (process.env.NODE_ENV === 'production' && isSetupDone()) void applyCaddyOnBoot();
+	if (process.env.NODE_ENV === 'production' && isSetupDone()) {
+		void applyCaddyOnBoot();
+		startContainerSites();
+	}
 }
 
 // The locale cookie is written here (not by paraglide in the browser) so `secure` follows SESSION_SECURE.

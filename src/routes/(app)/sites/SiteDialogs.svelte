@@ -12,17 +12,22 @@
 		type SiteValues,
 		type SiteView
 	} from '#lib/sites.js';
-	import SiteFields from './SiteFields.svelte';
+	import SiteCreateDialog from '#lib/components/app/SiteCreateDialog.svelte';
+	import SiteFields from '#lib/components/app/SiteFields.svelte';
+	import type { SiteTarget } from '#lib/docker.js';
+	import { showSiteWarning } from '#lib/site-warning.js';
 	import { dialogsOf } from '#lib/dialogs.js';
 	import { act } from '#lib/action-url.js';
 
 	let {
 		active = $bindable(null),
 		apps,
+		targets,
 		sites
 	}: {
 		active: ActiveSite;
 		apps: readonly { id: string; name: string }[];
+		targets: readonly SiteTarget[];
 		sites: readonly SiteView[];
 	} = $props();
 
@@ -40,7 +45,7 @@
 		if (!a) return;
 		untrack(() => {
 			if (a.kind === 'https') chosen = a.site?.id ?? plain[0]?.id ?? '';
-			else values = a.kind === 'create' ? emptySiteValues() : valuesOf(a.site);
+			else if (a.kind !== 'create') values = valuesOf(a.site);
 		});
 	});
 
@@ -56,18 +61,7 @@
 </script>
 
 {#if active?.kind === 'create'}
-	<FormDialog
-		bind:open={dialogs.create.open}
-		title={m.sites_create_title()}
-		description={m.sites_create_desc()}
-		action={act('create')}
-		submitLabel={m.sites_create_submit()}
-		onsuccess={() => toast.success(m.sites_create_done({ name: values.name }))}
-	>
-		{#snippet children(errors: Record<string, string>)}
-			<SiteFields bind:values {apps} {errors} idPrefix="sites-create" />
-		{/snippet}
-	</FormDialog>
+	<SiteCreateDialog bind:open={dialogs.create.open} {apps} {targets} />
 {:else if active?.kind === 'edit' && site}
 	<FormDialog
 		bind:open={dialogs.edit.open}
@@ -76,10 +70,20 @@
 		action={act('update')}
 		fields={{ id: site.id }}
 		submitLabel={m.action_save()}
-		onsuccess={() => toast.success(m.sites_edit_done({ name: values.name }))}
+		onsuccess={(d: Record<string, unknown>) => {
+			toast.success(m.sites_edit_done({ name: values.name }));
+			showSiteWarning(d.warning);
+		}}
 	>
 		{#snippet children(errors: Record<string, string>)}
-			<SiteFields bind:values {apps} {errors} idPrefix="sites-edit" savedKind={site.kind} />
+			<SiteFields
+				bind:values
+				{apps}
+				{targets}
+				{errors}
+				idPrefix="sites-edit"
+				savedKind={site.kind}
+			/>
 		{/snippet}
 	</FormDialog>
 {:else if active?.kind === 'toggle' && site}

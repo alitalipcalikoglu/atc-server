@@ -72,6 +72,13 @@ export type ContainerSummary = {
 	stack: string | null;
 	ports: readonly { ip?: string | null; host: number | null; container: number; proto: string }[];
 	stats: { cpuPct: number; memoryBytes: number } | null;
+	/** Null when no site can be bound to it (a database). */
+	target: SiteTarget | null;
+	sites: readonly LinkedSite[];
+	/** A newer image than the one it runs is on disk. */
+	imageUpdate: boolean;
+	/** Created in the panel: it can be recreated with everything it was created with. */
+	own: boolean;
 };
 export type ImageSummary = {
 	id: string;
@@ -101,7 +108,10 @@ export type StackSummary = {
 	name: string;
 	updatedAt: string;
 	services: readonly string[];
-	containers: readonly { id: string; name: string; state: string }[];
+	containers: readonly Pick<
+		ContainerSummary,
+		'id' | 'name' | 'state' | 'target' | 'sites' | 'imageUpdate'
+	>[];
 };
 export const RESTART_POLICIES = ['unless-stopped', 'always', 'on-failure', 'no'] as const;
 export type RestartPolicy = (typeof RESTART_POLICIES)[number];
@@ -116,10 +126,60 @@ export type ContainerForm = {
 	restartPolicy: RestartPolicy;
 	networks: string[];
 };
-export const STACK_VERBS = ['up', 'down', 'pull', 'restart'] as const;
+export const STACK_VERBS = ['up', 'down', 'update', 'restart'] as const;
 export type StackVerb = (typeof STACK_VERBS)[number];
 /** Label compose puts on every container of a project. */
 export const COMPOSE_LABEL = 'com.docker.compose.project';
+const SERVICE_LABEL = 'com.docker.compose.service';
+const ONE_OFF_LABEL = 'com.docker.compose.oneoff';
+
+/** `<compose project>/<service>` or a container name. */
+export const CONTAINER_REF =
+	/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}(\/[A-Za-z0-9][A-Za-z0-9_.-]{0,127})?$/;
+
+/**
+ * What a site remembers of its container. Compose may give the container of a service another name
+ * and always gives it another id, so a service is remembered by its project and name.
+ */
+export function containerRef(c: { name: string; labels: Record<string, string> }): string {
+	const project = c.labels[COMPOSE_LABEL];
+	const service = c.labels[SERVICE_LABEL];
+	return project && service && c.labels[ONE_OFF_LABEL] !== 'True'
+		? `${project}/${service}`
+		: c.name;
+}
+
+/** Ports of programs that do not speak HTTP: databases, caches, queues, mail, remote shells. */
+const NOT_WEB = new Set([
+	21, 22, 25, 53, 110, 143, 389, 465, 587, 636, 993, 995, 1433, 1521, 1883, 2181, 3306, 3389, 4222,
+	5432, 5672, 6379, 6432, 8883, 9042, 9092, 11211, 26379, 27017, 33060
+]);
+/** Offered first when an image exposes several ports. */
+const USUAL_WEB = [80, 8080, 3000, 8000, 5000, 8888];
+
+/**
+ * Ports a site can be opened on, the likeliest first; null for a container that only serves
+ * something else (a database). Empty when nothing is known: the port is then typed in.
+ */
+export function webPorts(ports: readonly { container: number; proto: string }[]): number[] | null {
+	const tcp = [...new Set(ports.filter((p) => p.proto === 'tcp').map((p) => p.container))];
+	const web = tcp.filter((p) => !NOT_WEB.has(p));
+	if (tcp.length > 0 && web.length === 0) return null;
+	const rank = (p: number) => USUAL_WEB.indexOf(p) + 1 || (p === 443 || p === 8443 ? 99 : 50);
+	return web.sort((a, b) => rank(a) - rank(b) || a - b);
+}
+
+/** A container a site can be bound to. */
+export type SiteTarget = { ref: string; name: string; ports: number[] };
+/** A site that shows a container to the outside. */
+export type LinkedSite = {
+	id: string;
+	name: string;
+	domains: string[];
+	enabled: boolean;
+	url: string | null;
+};
+
 export const STACK_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
 /** Docker refuses to combine these two with any other network. */
@@ -198,7 +258,23 @@ export type ActiveDocker =
 	| { kind: 'stackVerb'; stack: StackSummary; verb: StackVerb }
 	| { kind: 'deleteStack'; stack: StackSummary }
 	| { kind: 'prune' }
+	/** Bind a site to one of these: a container, or the services of a stack. */
+	| { kind: 'addSite'; targets: readonly SiteTarget[] }
+	/** Pull the image again and recreate the container from it. */
+	| { kind: 'update'; container: ContainerSummary }
 	| { kind: 'install' };
+
+/** The services of a stack a site can be bound to. */
+export function stackTargets(s: StackSummary): SiteTarget[] {
+	const out = new Map<string, SiteTarget>();
+	for (const { target } of s.containers) if (target) out.set(target.ref, target);
+	return [...out.values()];
+}
+
+/** The sites of all services of a stack, each once. */
+export const stackSites = (s: StackSummary): LinkedSite[] => [
+	...new Map(s.containers.flatMap((c) => c.sites).map((x) => [x.id, x])).values()
+];
 
 export type StateKey = 'running' | 'restarting' | 'paused' | 'created' | 'exited' | 'dead';
 

@@ -16,7 +16,7 @@ export const siteSchema = z.object({
 	kind: z.enum(['static', 'proxy']),
 	/** static: document root. */
 	root: z.string().startsWith('/').optional(),
-	/** proxy: host:port, usually 127.0.0.1:<port>. */
+	/** proxy: host:port, usually 127.0.0.1:<port>; without one the site answers 503. */
 	upstream: z
 		.string()
 		.regex(/^[a-z0-9.-]+:\d{1,5}$/)
@@ -75,7 +75,9 @@ function siteRoute(site: Site): Route {
 	const handle =
 		site.kind === 'static'
 			? staticHandlers(site.root ?? '/', site.spa)
-			: [ENCODE, proxyHandler(site.upstream ?? '127.0.0.1:0', { websocketFriendly: true })];
+			: site.upstream
+				? [ENCODE, proxyHandler(site.upstream, { websocketFriendly: true })]
+				: [{ handler: 'static_response', status_code: 503, headers: { 'Retry-After': ['10'] } }];
 	return { '@id': `site-${site.id}`, match: [{ host: site.domains }], handle, terminal: true };
 }
 

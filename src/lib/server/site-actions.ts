@@ -19,6 +19,7 @@ import {
 	createSite,
 	deleteSite,
 	getSite,
+	parseDomains,
 	setSiteEnabled,
 	setSiteTls,
 	siteInput,
@@ -27,20 +28,34 @@ import {
 	updateSite,
 	type SiteRow
 } from '#lib/server/sites.js';
+import { checkContainer, probeSite, resolveContainerSites } from '#lib/server/container-sites.js';
 import * as m from '#lib/paraglide/messages.js';
 
 export type SiteOutcome =
 	| { kind: string; ok: true; id?: string }
 	| { kind: string; ok: false; error: string; fieldErrors?: Record<string, string> };
 
-const FIELDS = new Set(['id', 'name', 'domains', 'kind', 'upstream', 'appId', 'tls', 'spa']);
+const FIELDS = new Set([
+	'id',
+	'name',
+	'domains',
+	'kind',
+	'upstream',
+	'appId',
+	'container',
+	'containerPort',
+	'tls',
+	'spa'
+]);
 const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 const fieldMessage: Record<string, () => string> = {
 	name: m.sites_error_name,
 	domains: m.sites_error_domains,
 	upstream: m.sites_error_upstream,
-	appId: m.sites_error_app
+	appId: m.sites_error_app,
+	container: m.sites_error_container,
+	containerPort: m.sites_error_container_port
 };
 
 const invalid = (kind: string, fieldErrors: Record<string, string> = {}): SiteOutcome => ({
@@ -87,6 +102,23 @@ async function readSiteForm(event: RequestEvent, kind: string) {
 	return { ok: true as const, id, input: result.data };
 }
 
+/** What the visitor would meet on a site just bound to a container; null when all is well. */
+async function containerWarning(id: string): Promise<string | null> {
+	const row = getSite(id);
+	if (row?.kind !== 'container') return null;
+	if (!row.upstream) return m.sites_container_warn_stopped({ name: row.container ?? '' });
+	const domains = parseDomains(row);
+	const answer = await probeSite(row.upstream, domains, row.tls === 'auto');
+	if (answer.kind === 'silent')
+		return m.sites_container_warn_silent({ port: row.containerPort ?? 0 });
+	if (answer.kind === 'redirect')
+		return m.sites_container_warn_redirect({
+			to: answer.to,
+			address: `${row.tls === 'auto' ? 'https' : 'http'}://${domains[0]}`
+		});
+	return null;
+}
+
 async function guarded(
 	event: RequestEvent,
 	kind: string,
@@ -118,16 +150,18 @@ export async function createSiteAction(event: RequestEvent): Promise<SiteOutcome
 	const input = read.input;
 	let id = '';
 	return guarded(event, 'create', input.name, async () => {
+		if (input.kind === 'container') await checkContainer(input.container);
 		const row = createSite(input);
 		id = row.id;
 		try {
 			if (row.kind === 'static') await provisionSite(row);
+			if (row.kind === 'container') await resolveContainerSites();
 			await applyCaddy();
 		} catch (err) {
 			restoreSite(id, undefined);
 			throw err;
 		}
-		return { id };
+		return { id, warning: await containerWarning(id) };
 	});
 }
 
@@ -140,14 +174,19 @@ export async function updateSiteAction(event: RequestEvent): Promise<SiteOutcome
 	if (!id.success) return invalid('update');
 	const previous = getSite(id.data);
 	return guarded(event, 'update', id.data, async () => {
+		// a container that is gone for now may stay chosen
+		if (input.kind === 'container' && input.container !== previous?.container)
+			await checkContainer(input.container);
 		const row = updateSite(id.data, input);
 		try {
 			if (row.kind === 'static' && previous?.kind !== 'static') await provisionSite(row);
+			if (row.kind === 'container') await resolveContainerSites();
 			await applyCaddy();
 		} catch (err) {
 			restoreSite(id.data, previous);
 			throw err;
 		}
+		return { warning: await containerWarning(id.data) };
 	});
 }
 

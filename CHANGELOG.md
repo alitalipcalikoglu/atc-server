@@ -4,6 +4,18 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Eklenenler
+- Docker: bir kapsayıcıya ya da yığının her servisine "Site ekle…" ile alan adı bağlanır. Dışarıya port açmak gerekmez; kapsayıcı yeniden oluşturulup adresi değişse de site çalışmaya devam eder. Bağlı siteler kapsayıcılarda, yığınlarda ve durdurma, silme onaylarında görünür.
+- Siteler: yeni "Docker" türü. Program ziyaretçiyi başka bir adrese yönlendiriyorsa (WordPress'in site adresi gibi) panel bunu site eklenirken söyler.
+- Docker: indirilmiş daha yeni bir imajı olan kapsayıcı ve yığınlarda "Güncelleme hazır" rozeti. Panelden oluşturulan kapsayıcılar da tek adımda güncellenir.
+
+### Değişenler
+- Yığınlar: "İmajları çek" yerine "Güncellemeleri indir ve uygula…". Yeni imajlar indirilir ve yalnızca imajı değişen kapsayıcılar yeniden oluşturulur; eskiden indirilen imaj, yığın yeniden başlatılana kadar kullanılmıyordu.
+
+### Düzeltilenler
+- Docker: imajın yeni sürümü indirilince kapsayıcının yanında imaj adı yerine uzun bir kimlik görünüyordu.
+- Kapsayıcı konsolu: içinde kabuk olmayan imajlarda konsolun neden açılmadığı açıklanır.
+
 ## [1.10.0] - 2026-12-17
 
 ### Eklenenler

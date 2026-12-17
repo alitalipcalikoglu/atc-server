@@ -30,6 +30,8 @@
 
 	{#if !running}
 		<Notice>{m.docker_console_stopped()}</Notice>
+	{:else if client.status === 'exit' && (client.exitCode === 126 || client.exitCode === 127)}
+		<Notice tone="warn">{m.docker_console_no_shell()}</Notice>
 	{/if}
 	<TerminalPanel
 		{client}

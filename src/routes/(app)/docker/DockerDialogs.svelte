@@ -12,12 +12,15 @@
 	import {
 		PRUNE_KINDS,
 		RESTART_POLICIES,
+		stackSites,
 		type ActiveDocker,
 		type PruneImpact,
 		type PruneKind,
 		type RestartPolicy,
 		type StackVerb
 	} from '#lib/docker.js';
+	import SiteCreateDialog from '#lib/components/app/SiteCreateDialog.svelte';
+	import SitesDownNotice from '#lib/components/app/SitesDownNotice.svelte';
 	import { restartLabels } from '#lib/docker-labels.js';
 	import { formatBytes } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -100,13 +103,13 @@
 	const verbTitles: Record<StackVerb, (o: { name: string }) => string> = {
 		up: m.docker_stack_up_title,
 		down: m.docker_stack_down_title,
-		pull: m.docker_stack_pull_title,
+		update: m.docker_update_title,
 		restart: m.docker_stack_restart_title
 	};
 	const verbSubmits: Record<StackVerb, () => string> = {
 		up: m.docker_stack_up_submit,
 		down: m.docker_stack_down_submit,
-		pull: m.docker_stack_pull_submit,
+		update: m.docker_update_submit,
 		restart: m.docker_stack_restart_submit
 	};
 	const pruneLabels: Record<PruneKind, () => string> = {
@@ -486,13 +489,17 @@
 		title={verbTitles[verb]({ name: st.name })}
 		description={verb === 'down'
 			? m.docker_stack_down_desc({ count: st.containers.length })
-			: m.docker_stack_verb_desc({ services: st.services.join(', ') })}
+			: verb === 'update'
+				? m.docker_stack_update_desc()
+				: m.docker_stack_verb_desc({ services: st.services.join(', ') })}
 		action={act('stackVerb')}
 		fields={{ name: st.name, verb }}
 		submitLabel={verbSubmits[verb]()}
 		onsuccess={(data: Record<string, unknown>) =>
 			onjob(String(data.jobId), m.docker_job_stack({ name: st.name }))}
-	/>
+	>
+		{#if verb === 'down'}<SitesDownNotice sites={stackSites(st)} />{/if}
+	</FormDialog>
 {:else if active?.kind === 'deleteStack'}
 	{@const st = active.stack}
 	<FormDialog
@@ -506,6 +513,7 @@
 		onsuccess={(data: Record<string, unknown>) =>
 			onjob(String(data.jobId), m.docker_job_stack({ name: st.name }))}
 	>
+		<SitesDownNotice sites={stackSites(st)} />
 		<div class="flex items-start gap-3">
 			<Checkbox id="docker-stack-volumes" name="removeVolumes" value="1" class="mt-0.5" />
 			<div class="min-w-0">
@@ -564,7 +572,9 @@
 		fields={{ id: c.id, action: 'stop' }}
 		submitLabel={m.docker_stop_submit()}
 		onsuccess={() => toast.success(m.docker_stop_done({ name: c.name }))}
-	/>
+	>
+		<SitesDownNotice sites={c.sites} />
+	</FormDialog>
 {:else if active?.kind === 'remove'}
 	{@const c = active.container}
 	<FormDialog
@@ -576,6 +586,27 @@
 		fields={{ id: c.id, action: 'remove' }}
 		submitLabel={m.docker_remove_submit()}
 		onsuccess={() => toast.success(m.docker_remove_done({ name: c.name }))}
+	>
+		<SitesDownNotice sites={c.sites} />
+	</FormDialog>
+{:else if active?.kind === 'addSite'}
+	<SiteCreateDialog
+		bind:open={dialogs.addSite.open}
+		action="createSite"
+		targets={active.targets}
+		containerOnly
+	/>
+{:else if active?.kind === 'update'}
+	{@const c = active.container}
+	<FormDialog
+		bind:open={dialogs.update.open}
+		title={m.docker_update_title({ name: c.name })}
+		description={m.docker_update_desc({ image: c.image })}
+		action={act('update')}
+		fields={{ id: c.id }}
+		submitLabel={m.docker_update_submit()}
+		onsuccess={(data: Record<string, unknown>) =>
+			onjob(String(data.jobId), m.docker_job_edit({ name: c.name }))}
 	/>
 {:else if active?.kind === 'removeImage'}
 	{@const i = active.image}

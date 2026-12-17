@@ -12,7 +12,8 @@ import {
 	removeNetworkAction,
 	updateNetworkAction,
 	removeVolumeAction,
-	statusFor
+	statusFor,
+	updateContainerAction
 } from '#lib/server/docker-actions.js';
 import {
 	containerSummaries,
@@ -29,6 +30,7 @@ import {
 	stackVerbAction,
 	updateStackAction
 } from '#lib/server/stack-actions.js';
+import { createSiteAction } from '#lib/server/site-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 
@@ -62,6 +64,8 @@ export const load: PageServerLoad = async (event) => {
 export const actions: Actions = {
 	install: installAction,
 	container: containerActionAction,
+	update: updateContainerAction,
+	createSite: createSiteAction,
 	pull: pullAction,
 	create: createContainerAction,
 	removeImage: removeImageAction,

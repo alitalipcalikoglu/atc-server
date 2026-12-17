@@ -628,3 +628,95 @@ ownTest('opens a shell inside a running container from the console tab', async (
 	await page.keyboard.press('Enter');
 	await expect(term.locator('.xterm-rows')).toContainText(/icerden[\s\S]*icerden/);
 });
+
+ownTest('binds sites to the services of a stack and follows them', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake engine state');
+	const { page } = own;
+	const stack = () => row(page, 'stack-row', 'site-stack');
+	const dialog = page.getByRole('dialog');
+	const confirm = page.getByRole('alertdialog');
+	const job = page.getByTestId('job-dialog');
+	const closeJob = async () => {
+		await expect(job).toContainText('Tamamlandı');
+		await job.getByRole('button', { name: 'Kapat' }).click();
+	};
+	await page.goto('/docker?tab=stacks');
+	await page.getByRole('button', { name: 'Yığın oluştur…' }).click();
+	await dialog.getByLabel('Yığın adı').fill('site-stack');
+	await setCompose(
+		dialog,
+		'services:\n  web:\n    image: nginx\n  outdated:\n    image: caddy\n  db:\n    image: mariadb\n'
+	);
+	await dialog.getByRole('button', { name: 'Oluştur ve başlat' }).click();
+	await expect(job).toContainText('site-stack-db-1 Started');
+	await closeJob();
+
+	// the database is not offered; the port of the image is filled in
+	await rowMenu(stack(), 'Site ekle…');
+	await expect(dialog.getByLabel('Tür')).toHaveCount(0);
+	await dialog.getByRole('combobox', { name: 'Kapsayıcı' }).click();
+	await expect(page.getByRole('option')).toHaveText(['site-stack/web', 'site-stack/outdated']);
+	await page.getByRole('option', { name: 'site-stack/web' }).click();
+	await expect(dialog.getByLabel('Kapsayıcının portu')).toHaveValue('80');
+	await dialog.getByLabel('Ad', { exact: true }).fill('Moved');
+	await dialog.getByLabel('Alan adları').fill('moved-shop.example.test');
+	await dialog.getByRole('button', { name: 'Siteyi oluştur' }).click();
+	await expect(dialog).toBeHidden();
+	// the program sends visitors elsewhere: said at once, with what to set
+	const warning = page.locator('[data-sonner-toast]', { hasText: 'http://localhost:8090' });
+	await expect(warning).toContainText('https://moved-shop.example.test');
+	await warning.getByRole('button', { name: /close/i }).click();
+	await expect(stack().getByTestId('linked-site')).toHaveAttribute(
+		'href',
+		'https://moved-shop.example.test'
+	);
+
+	// updating pulls and recreates, and the badge goes
+	await expect(stack()).toContainText('Güncelleme hazır');
+	await rowMenu(stack(), 'Güncellemeleri indir ve uygula…');
+	await expect(dialog).toContainText('Yalnızca imajı değişen');
+	await dialog.getByRole('button', { name: 'Güncelle', exact: true }).click();
+	await expect(job).toContainText('docker compose -p site-stack pull');
+	await expect(job).toContainText('docker compose -p site-stack up');
+	await closeJob();
+	await expect(stack()).not.toContainText('Güncelleme hazır');
+
+	// the container shows its site, the database offers none
+	await page.goto('/docker');
+	const web = row(page, 'container-row', 'site-stack-web-1');
+	await expect(web.getByTestId('linked-site')).toBeVisible();
+	await row(page, 'container-row', 'site-stack-db-1')
+		.getByRole('button', { name: /için işlemler$/ })
+		.click();
+	await expect(page.getByRole('menuitem', { name: 'Günlükler' })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Site ekle…' })).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await web.getByRole('link', { name: 'site-stack-web-1' }).click();
+	await expect(page.getByTestId('container-sites')).toContainText('moved-shop.example.test');
+	await expectNoOverflow(page);
+
+	// stopping names the site; the sites page says why it does not answer
+	await page.goto('/docker?tab=stacks');
+	await rowMenu(stack(), 'Durdur…');
+	await expect(confirm.getByTestId('sites-down')).toContainText('moved-shop.example.test');
+	await confirm.getByRole('button', { name: 'Durdur', exact: true }).click();
+	await expect(job).toContainText('site-stack-web-1 Removed');
+	await closeJob();
+	await page.goto('/sites');
+	const site = row(page, 'site-row', 'Moved');
+	await expect(site).toContainText('site-stack/web:80');
+	await expect(site).toContainText('Kapsayıcı çalışmıyor');
+	// a container that is gone stays chosen while something else is edited
+	await rowMenu(site, 'Düzenle…');
+	await expect(dialog.getByRole('combobox', { name: 'Kapsayıcı' })).toContainText('site-stack/web');
+	await dialog.getByRole('button', { name: 'Kaydet' }).click();
+	await expect(page.locator('[data-sonner-toast]', { hasText: 'şu an çalışmıyor' })).toBeVisible();
+	await expect(dialog).toBeHidden();
+	await rowMenu(site, 'Siteyi sil…');
+	await confirm.getByRole('button', { name: 'Siteyi sil' }).click();
+	await expect(site).toHaveCount(0);
+	await page.goto('/docker?tab=stacks');
+	await rowMenu(stack(), 'Sil…');
+	await confirm.getByRole('button', { name: 'Yığını sil' }).click();
+	await expect(job).toContainText('Removed site-stack');
+});

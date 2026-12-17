@@ -7,12 +7,21 @@
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { valuesOf, type SiteValues, type SiteView } from '#lib/sites.js';
-	import SiteFields from '../SiteFields.svelte';
+	import SiteFields from '#lib/components/app/SiteFields.svelte';
+	import type { SiteTarget } from '#lib/docker.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import { act } from '#lib/action-url.js';
 
-	let { site, apps }: { site: SiteView; apps: readonly { id: string; name: string }[] } = $props();
+	let {
+		site,
+		apps,
+		targets
+	}: {
+		site: SiteView;
+		apps: readonly { id: string; name: string }[];
+		targets: readonly SiteTarget[];
+	} = $props();
 
 	let values = $state<SiteValues>(untrack(() => valuesOf(site)));
 	const send = new FormSubmit({
@@ -32,6 +41,7 @@
 		<SiteFields
 			bind:values
 			{apps}
+			{targets}
 			errors={send.fieldErrors}
 			idPrefix="site-settings"
 			savedKind={site.kind}

@@ -1,6 +1,8 @@
 <script lang="ts">
 	import BoxIcon from '@lucide/svelte/icons/box';
 	import DatabaseIcon from '@lucide/svelte/icons/database';
+	import DownloadIcon from '@lucide/svelte/icons/download';
+	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlayIcon from '@lucide/svelte/icons/play';
@@ -8,6 +10,7 @@
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import SearchField from '#lib/components/app/SearchField.svelte';
+	import SiteLinks from '#lib/components/app/SiteLinks.svelte';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import {
@@ -48,6 +51,9 @@
 		{#if c.stack}
 			<StatusBadge tone="muted" text={m.docker_in_stack({ name: c.stack })} />
 		{/if}
+		{#if c.imageUpdate}
+			<StatusBadge tone="info" text={m.docker_image_update()} />
+		{/if}
 	</RowTitle>
 	<div class="min-w-0 text-sm break-all text-muted-foreground">
 		{c.image}
@@ -55,6 +61,7 @@
 			<span class="whitespace-nowrap">· {ports.join(', ')}</span>
 		{/if}
 	</div>
+	<SiteLinks sites={c.sites} />
 	{#if c.stats}
 		<span class="text-sm text-muted-foreground md:hidden">
 			{m.docker_usage({
@@ -98,7 +105,13 @@
 			description: m.docker_containers_empty_desc()
 		}}
 		{query}
-		match={(c: ContainerSummary) => [c.name, c.image, c.id, c.stack]}
+		match={(c: ContainerSummary) => [
+			c.name,
+			c.image,
+			c.id,
+			c.stack,
+			...c.sites.flatMap((s) => s.domains)
+		]}
 		rowKey={(c: ContainerSummary) => c.id}
 		row={(c: ContainerSummary) => ({ 'data-testid': 'container-row', 'data-name': c.name })}
 		columns={[
@@ -107,7 +120,22 @@
 		]}
 	>
 		{#snippet actions(c: ContainerSummary)}
+			{@const target = c.target}
 			<RowMenu label={m.docker_row_menu({ name: c.name })}>
+				{#if target}
+					<RowMenuItem
+						icon={GlobeIcon}
+						label={m.docker_site_add()}
+						onselect={() => (active = { kind: 'addSite', targets: [target] })}
+					/>
+				{/if}
+				{#if c.own}
+					<RowMenuItem
+						icon={DownloadIcon}
+						label={m.docker_update()}
+						onselect={() => (active = { kind: 'update', container: c })}
+					/>
+				{/if}
 				<RowMenuItem
 					icon={FileTextIcon}
 					label={m.docker_logs()}

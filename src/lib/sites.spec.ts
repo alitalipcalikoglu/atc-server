@@ -100,6 +100,9 @@ describe('row helpers', () => {
 			upstream: '',
 			appId: '',
 			appName: '',
+			container: '',
+			containerPort: '',
+			unreachable: false,
 			tls: 'none',
 			spa: true,
 			enabled: true

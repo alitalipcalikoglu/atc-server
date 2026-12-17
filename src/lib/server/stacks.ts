@@ -6,7 +6,13 @@ import { agent } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
 import { getDb } from '#lib/server/db/index.js';
 import { stack } from '#lib/server/db/schema.js';
-import { fakeCompose, fakeComposeDown, fakeComposeUp } from '#lib/server/docker.js';
+import {
+	fakeCompose,
+	fakeComposeDown,
+	fakeComposeUp,
+	fakeImagesCurrent
+} from '#lib/server/docker.js';
+import { followContainers } from '#lib/server/container-sites.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
 
@@ -18,7 +24,7 @@ const lineOf = (data: unknown): string =>
 export const STACK_FILE = 'compose.yaml';
 export const STACK_JOB = 'docker.stack';
 export const MAX_COMPOSE_BYTES = 256 * 1024;
-export type StackVerb = 'up' | 'down' | 'pull' | 'restart';
+export type StackVerb = 'up' | 'down' | 'update' | 'restart';
 export type StackRow = typeof stack.$inferSelect;
 
 const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
@@ -189,29 +195,39 @@ export async function updateStack(row: StackRow, yaml: string): Promise<void> {
 export function stackJob(row: StackRow, verb: StackVerb, removeVolumes = false): Job {
 	return startJob(
 		`${STACK_JOB}:${row.name}`,
-		async (emit) => {
-			emit(`docker compose -p ${row.name} ${verb}${removeVolumes ? ' -v' : ''}`);
-			if (fake()) {
-				const services = composeServices(fakeCompose().get(row.name) ?? '');
-				if (verb === 'up' || verb === 'restart') {
-					if (verb === 'restart') fakeComposeDown(row.name);
-					for (const s of services) emit(`Container ${row.name}-${s}-1 Started`);
-					fakeComposeUp(row.name, services);
-				} else if (verb === 'down') {
-					for (const s of services) emit(`Container ${row.name}-${s}-1 Removed`);
-					fakeComposeDown(row.name);
-				} else for (const s of services) emit(`${s} Pulled`);
-				return { ok: true };
-			}
-			await agent.call(
-				'docker.compose',
-				{ project: row.name, dir: row.dir, file: STACK_FILE, verb, removeVolumes },
-				{ timeoutMs: 30 * 60_000, onEvent: (_event, data) => emit(lineOf(data)) }
-			);
-			return { ok: true };
-		},
+		(emit) => runStack(row, verb, removeVolumes, emit).finally(followContainers),
 		{ exclusive: true }
 	);
+}
+
+async function runStack(
+	row: StackRow,
+	verb: StackVerb,
+	removeVolumes: boolean,
+	emit: (line: string) => void
+): Promise<{ ok: true }> {
+	// new images only take effect once the containers are recreated; `up` touches just the changed ones
+	const steps = verb === 'update' ? (['pull', 'up'] as const) : ([verb] as const);
+	for (const step of steps) {
+		emit(`docker compose -p ${row.name} ${step}${removeVolumes ? ' -v' : ''}`);
+		if (!fake())
+			await agent.call(
+				'docker.compose',
+				{ project: row.name, dir: row.dir, file: STACK_FILE, verb: step, removeVolumes },
+				{ timeoutMs: 30 * 60_000, onEvent: (_event, data) => emit(lineOf(data)) }
+			);
+	}
+	if (fake()) fakeStack(row.name, verb, emit);
+	return { ok: true };
+}
+
+function fakeStack(name: string, verb: StackVerb, emit: (line: string) => void): void {
+	const services = composeServices(fakeCompose().get(name) ?? '');
+	if (verb === 'down' || verb === 'restart') fakeComposeDown(name);
+	if (verb === 'up' || verb === 'restart') fakeComposeUp(name, services);
+	if (verb === 'update') fakeImagesCurrent(name);
+	const done = { up: 'Started', restart: 'Started', down: 'Removed', update: 'Pulled' }[verb];
+	for (const s of services) emit(`Container ${name}-${s}-1 ${done}`);
 }
 
 /** `down` (optionally with volumes), then the directory and the row go. */
@@ -237,6 +253,7 @@ export function deleteStack(row: StackRow, removeVolumes: boolean): Job {
 			}
 			getDb().delete(stack).where(eq(stack.name, row.name)).run();
 			emit(`Removed ${row.name}`);
+			await followContainers();
 			return { ok: true };
 		},
 		{ exclusive: true }

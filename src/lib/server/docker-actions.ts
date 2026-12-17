@@ -9,6 +9,7 @@ import {
 	createNetwork,
 	createVolume,
 	dockerStatus,
+	inspectContainer,
 	installDocker,
 	listContainers,
 	listImages,
@@ -26,6 +27,7 @@ import {
 import { parseForm } from '#lib/server/forms.js';
 import { clearLogs } from '#lib/server/log-maintenance.js';
 import {
+	containerForm,
 	imageInUse,
 	IMAGE_REF,
 	networksCombine,
@@ -37,6 +39,7 @@ import {
 	textareaLines
 } from '#lib/docker.js';
 import { appPorts, containerPorts, portListening } from '#lib/server/host-ports.js';
+import { followContainers } from '#lib/server/container-sites.js';
 import { splitArgs } from '#lib/server/argv.js';
 import { dockerName } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -92,6 +95,7 @@ export async function containerActionAction(event: RequestEvent): Promise<Outcom
 		row.name,
 		async () => {
 			await containerAction(row.id, action);
+			await followContainers();
 			return { name: row.name };
 		},
 		{ id: row.id }
@@ -302,6 +306,31 @@ export async function editContainerAction(event: RequestEvent): Promise<Outcome>
 		() => recreateContainer({ id: row.id, name: row.name }, input),
 		m.docker_error_create_running(),
 		{ id: row.id, image: f.image }
+	);
+}
+
+/** Pulls the image again and recreates the container with the settings it has. */
+export async function updateContainerAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ id: containerRef }).strict());
+	const row = (await listContainers(true).catch(() => [])).find((c) => c.id === parsed.data?.id);
+	if (!row) return invalid('update', m.docker_error_not_found());
+	// only what the panel created can be recreated without losing a setting
+	if (row.labels['atc.kind'] !== 'container' || row.composeProject)
+		return invalid('update', m.docker_error_managed({ name: row.name }));
+	const form = containerForm(await inspectContainer(row.id));
+	const fields = await parseContainerFields({ ...form, networks: form.networks.join(',') }, row);
+	if ('fieldErrors' in fields)
+		return invalid('update', Object.values(fields.fieldErrors)[0] ?? m.docker_error_invalid());
+	const input = { name: row.name, ...fields.input };
+	return startAudited(
+		event,
+		AREA,
+		'container.update',
+		row.name,
+		() => recreateContainer({ id: row.id, name: row.name }, input),
+		m.docker_error_create_running(),
+		{ image: form.image }
 	);
 }
 

@@ -210,6 +210,26 @@ const before = {
 			await job((await action('/docker?/stackVerb', { name: 'os-stack', verb })).jobId);
 		await until(() => stackPage() === 'kept', 'the volume lost its data');
 	},
+	'site on a container': async () => {
+		// no published port: the panel has to find the address, also after the container got a new one
+		const bare = STACK.replace(/ +ports:.*\n/, '');
+		const { jobId } = await action('/docker?/createStack', { name: 'os-inner', compose: bare });
+		await job(jobId);
+		await site('stack-site', { kind: 'container', container: 'os-inner/web', containerPort: '80' });
+		await shows('stack-site.test', 'nginx');
+		const verb = async (v) =>
+			job((await action('/docker?/stackVerb', { name: 'os-inner', verb: v })).jobId);
+		await verb('down');
+		must((await visit('stack-site.test')).status === 503, 'a stopped container still answers');
+		await verb('up');
+		await shows('stack-site.test', 'nginx');
+		await verb('update');
+		// changed behind the panel's back
+		sh('docker rm -f os-inner-web-1');
+		await until(async () => (await visit('stack-site.test')).status === 503, 'not noticed');
+		await verb('up');
+		await shows('stack-site.test', 'nginx');
+	},
 	backup: async () => {
 		if (!(await page('/backups')).installed) await job((await action('/backups?/install')).jobId);
 		const [repo] = (await page('/backups?tab=repository')).repos;
@@ -264,11 +284,13 @@ const after = {
 		await answers('os-postgres', 'in the backup');
 		for (const e of ['mariadb', 'redis', 'valkey']) await answers(`os-${e}`, 'kept');
 	},
-	'stack after a restart': () => until(() => stackPage() === 'kept', 'the stack does not answer'),
+	'stack after a restart': async () => {
+		await until(() => stackPage() === 'kept', 'the stack does not answer');
+		await shows('stack-site.test', 'nginx');
+	},
 	'removing everything': async () => {
-		await job(
-			(await action('/docker?/deleteStack', { name: 'os-stack', removeVolumes: '1' })).jobId
-		);
+		for (const name of ['os-stack', 'os-inner'])
+			await job((await action('/docker?/deleteStack', { name, removeVolumes: '1' })).jobId);
 		for (const s of (await page('/sites')).sites) await action('/sites?/delete', { id: s.id });
 		for (const a of (await page('/apps')).apps) await action('/apps?/delete', { id: a.id });
 		for (const d of (await page('/databases')).databases)

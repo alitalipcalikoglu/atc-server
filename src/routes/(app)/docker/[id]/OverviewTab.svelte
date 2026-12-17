@@ -1,6 +1,8 @@
 <script lang="ts">
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
+	import DownloadIcon from '@lucide/svelte/icons/download';
+	import LinkedSitesCard from '#lib/components/app/LinkedSitesCard.svelte';
 	import ListIcon from '@lucide/svelte/icons/list';
 	import {
 		isRunning,
@@ -113,6 +115,13 @@
 					onclick={() => (active = { kind: 'edit', container, form })}
 				/>
 			{/if}
+			{#if container.own}
+				<HeaderIconButton
+					label={m.docker_update()}
+					icon={DownloadIcon}
+					onclick={() => (active = { kind: 'update', container })}
+				/>
+			{/if}
 			{#if isRunning(container.state)}
 				<HeaderIconButton
 					label={m.docker_stop()}
@@ -135,6 +144,17 @@
 
 		<KeyValue {items} />
 	</SectionCard>
+
+	{#if container.target || container.sites.length > 0}
+		{@const target = container.target}
+		<LinkedSitesCard
+			sites={container.sites}
+			description={m.docker_sites_desc()}
+			empty={{ title: m.docker_sites_empty_title(), description: m.docker_sites_empty_desc() }}
+			testid="container-sites"
+			onadd={target ? () => (active = { kind: 'addSite', targets: [target] }) : undefined}
+		/>
+	{/if}
 
 	<SectionCard
 		title={m.docker_env_title()}

@@ -33,7 +33,10 @@ describe('groupByProject', () => {
 			labels: {},
 			ports: [],
 			managed: false,
-			composeProject
+			composeProject,
+			addresses: [],
+			hostNetwork: false,
+			imageUpdate: false
 		});
 		const g = groupByProject([c('a-web-1', 'a'), c('a-db-1', 'a'), c('loose', null)]);
 		expect([...g.keys()]).toEqual(['a']);

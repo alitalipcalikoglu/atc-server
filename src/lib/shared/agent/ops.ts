@@ -69,7 +69,13 @@ export const dockerContainer = z.object({
 	labels: z.record(z.string(), z.string()),
 	ports: z.array(dockerPort),
 	managed: z.boolean(),
-	composeProject: z.string().nullable()
+	composeProject: z.string().nullable(),
+	/** Addresses on the networks it is attached to right now; empty while stopped. */
+	addresses: z.array(z.string()),
+	/** Shares the network of the server: its ports are the server's ports. */
+	hostNetwork: z.boolean(),
+	/** The image on disk is newer than the one the container was created from. */
+	imageUpdate: z.boolean()
 });
 export type DockerContainer = z.infer<typeof dockerContainer>;
 export const dockerNetwork = z.object({

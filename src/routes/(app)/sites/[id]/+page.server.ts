@@ -14,7 +14,8 @@ import {
 	siteSource
 } from '#lib/server/site-deploy.js';
 import { deleteSiteAction, updateSiteAction } from '#lib/server/site-actions.js';
-import { getSite, parseDomains } from '#lib/server/sites.js';
+import { containerTargets } from '#lib/server/container-sites.js';
+import { getSite, siteView } from '#lib/server/sites.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { Actions, PageServerLoad } from './$types';
@@ -24,7 +25,7 @@ const TABS = ['deploy', 'releases', 'settings'] as const;
 
 const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-export const load: PageServerLoad = (event) => {
+export const load: PageServerLoad = async (event) => {
 	event.depends(REFRESH.site);
 	requireSudo(event);
 	const row = getSite(event.params.id);
@@ -40,18 +41,8 @@ export const load: PageServerLoad = (event) => {
 	return {
 		tab,
 		apps,
-		site: {
-			id: row.id,
-			name: row.name,
-			domains: parseDomains(row),
-			kind: row.kind,
-			upstream: row.upstream ?? '',
-			appId: row.appId ?? '',
-			appName: '',
-			tls: row.tls,
-			spa: row.spa,
-			enabled: row.enabled
-		},
+		site: siteView(row),
+		targets: tab === 'settings' ? await containerTargets() : [],
 		source:
 			source?.kind === 'git'
 				? {

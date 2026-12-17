@@ -44,7 +44,8 @@
 	const kindLabels: Record<SiteKind, () => string> = {
 		static: m.sites_kind_static,
 		proxy: m.sites_kind_proxy,
-		app: m.sites_kind_app
+		app: m.sites_kind_app,
+		container: m.sites_kind_container
 	};
 	const certLabel = (c: CertState): string => {
 		const labels: Record<CertKind, () => string> = {
@@ -74,6 +75,9 @@
 		>
 			<StatusBadge tone={certTone(s.cert.kind)} text={certLabel(s.cert)} />
 		</span>
+		{#if s.unreachable && s.enabled}
+			<StatusBadge tone="err" text={m.sites_container_unreachable()} />
+		{/if}
 	</RowTitle>
 	<div class="min-w-0 text-sm wrap-anywhere whitespace-normal text-muted-foreground">
 		<span data-testid="site-domain">{d.first}</span>
@@ -86,6 +90,8 @@
 			<span>→ {s.upstream}</span>
 		{:else if s.kind === 'app'}
 			<span>→ {s.appName}</span>
+		{:else if s.kind === 'container'}
+			<span>→ {s.container}:{s.containerPort}</span>
 		{/if}
 	</div>
 {/snippet}
@@ -133,7 +139,7 @@
 		items={sites}
 		empty={{ icon: GlobeIcon, title: m.sites_empty_title(), description: m.sites_empty_desc() }}
 		{query}
-		match={(s: Row) => [s.name, s.id, ...s.domains]}
+		match={(s: Row) => [s.name, s.id, s.container, ...s.domains]}
 		rowKey={(s: Row) => s.id}
 		row={(s: Row) => ({ 'data-testid': 'site-row', 'data-id': s.id, 'data-name': s.name })}
 		columns={[

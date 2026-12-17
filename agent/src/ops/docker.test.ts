@@ -7,6 +7,7 @@ import {
 	createBody,
 	negotiateApi,
 	parseMultiplexed,
+	isImageId,
 	toContainer
 } from './docker.ts';
 import { dockerSources } from '../os/apt.ts';
@@ -47,6 +48,13 @@ describe('docker helpers', () => {
 		expect(lines).toEqual(['out:hello', 'err:oops', 'out:world']);
 	});
 
+	it('tells the id of an image whose name moved on from a name', () => {
+		expect(isImageId(`sha256:${'a1'.repeat(32)}`)).toBe(true);
+		expect(isImageId('a1b2c3d4e5f6')).toBe(true);
+		expect(isImageId('nginx:1.27')).toBe(false);
+		expect(isImageId('ghcr.io/x/y@sha256:abc')).toBe(false);
+	});
+
 	it('maps containers and computes stats like docker stats', () => {
 		const c = toContainer({
 			Id: 'abcdef1234567890',
@@ -59,13 +67,16 @@ describe('docker helpers', () => {
 			Ports: [
 				{ IP: '127.0.0.1', PrivatePort: 5432, PublicPort: 5432, Type: 'tcp' },
 				{ PrivatePort: 9000, Type: 'tcp' }
-			]
+			],
+			NetworkSettings: { Networks: { atc: { IPAddress: '172.18.0.4' }, gone: { IPAddress: '' } } }
 		});
 		expect(c).toMatchObject({
 			id: 'abcdef123456',
 			name: 'atc-pg',
 			managed: true,
-			composeProject: 'shop'
+			composeProject: 'shop',
+			addresses: ['172.18.0.4'],
+			hostNetwork: false
 		});
 		expect(c.ports).toEqual([
 			{ ip: '127.0.0.1', host: 5432, container: 5432, proto: 'tcp' },

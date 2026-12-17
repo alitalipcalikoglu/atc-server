@@ -17,6 +17,8 @@ import {
 	readCompose,
 	type StackRow
 } from '#lib/server/stacks.js';
+import { linkedSites, siteTarget } from '#lib/server/container-sites.js';
+import { listSites, type SiteRow } from '#lib/server/sites.js';
 import { Cached } from '#lib/server/cache.js';
 import {
 	imageInUse,
@@ -34,6 +36,7 @@ export type { DockerStatus };
 
 export function summarizeContainer(
 	c: DockerContainer,
+	sites: readonly SiteRow[],
 	stats?: { cpuPct: number; memoryBytes: number }
 ): ContainerSummary {
 	return {
@@ -47,7 +50,11 @@ export function summarizeContainer(
 		databaseId: c.labels['atc.database'] ?? null,
 		stack: c.composeProject,
 		ports: c.ports,
-		stats: stats ? { cpuPct: stats.cpuPct, memoryBytes: stats.memoryBytes } : null
+		stats: stats ? { cpuPct: stats.cpuPct, memoryBytes: stats.memoryBytes } : null,
+		target: siteTarget(c),
+		sites: linkedSites(c, sites),
+		imageUpdate: c.imageUpdate,
+		own: c.labels['atc.kind'] === 'container'
 	};
 }
 
@@ -58,7 +65,10 @@ export async function containerSummaries(): Promise<ContainerSummary[]> {
 		list.filter((c) => c.state === 'running').map((c) => c.id)
 	).catch(() => []);
 	const byId = new Map(stats.map((s) => [s.id, s]));
-	return list.map((c) => summarizeContainer(c, byId.get(c.id) ?? byId.get(c.id.slice(0, 12))));
+	const sites = listSites();
+	return list.map((c) =>
+		summarizeContainer(c, sites, byId.get(c.id) ?? byId.get(c.id.slice(0, 12)))
+	);
 }
 
 export async function imageSummaries(): Promise<ImageSummary[]> {
@@ -107,6 +117,7 @@ export const stackCompose = (row: StackRow): Promise<string> =>
 /** Stacks with their service names and the containers running under the project. */
 export async function stackSummaries(): Promise<StackSummary[]> {
 	const rows = listStacks();
+	const sites = listSites();
 	const grouped = groupByProject(await listContainers(true).catch(() => []));
 	return Promise.all(
 		rows.map(async (row) => {
@@ -115,11 +126,7 @@ export async function stackSummaries(): Promise<StackSummary[]> {
 				name: row.name,
 				updatedAt: row.updatedAt,
 				services: composeServices(compose),
-				containers: (grouped.get(row.name) ?? []).map((c) => ({
-					id: c.id,
-					name: c.name,
-					state: c.state
-				}))
+				containers: (grouped.get(row.name) ?? []).map((c) => summarizeContainer(c, sites))
 			};
 		})
 	);

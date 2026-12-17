@@ -55,7 +55,7 @@
 				onjob={(id: string) => (jobId = id)}
 			/>
 		{:else}
-			<SettingsTab site={data.site} apps={data.apps} />
+			<SettingsTab site={data.site} apps={data.apps} targets={data.targets} />
 		{/if}
 	{/snippet}
 </PageTabs>

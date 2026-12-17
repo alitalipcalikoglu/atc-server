@@ -38,4 +38,4 @@
 	{/snippet}
 </PageTabs>
 
-<SiteDialogs bind:active apps={data.apps} sites={data.sites} />
+<SiteDialogs bind:active apps={data.apps} targets={data.targets} sites={data.sites} />

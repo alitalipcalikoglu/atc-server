@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.js';
-	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
-	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
+	import LinkedSitesCard from '#lib/components/app/LinkedSitesCard.svelte';
+	import type { LinkedSite } from '#lib/docker.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -22,10 +22,7 @@
 	import { releaseLabel } from '#lib/sites.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
-	import { href } from '#lib/href.js';
 	import Muted from '#lib/components/app/Muted.svelte';
-
-	type Site = { id: string; name: string; domains: string[]; enabled: boolean };
 
 	let {
 		app,
@@ -38,7 +35,7 @@
 		/** Every pm2 process of the app; more than one when it runs from an ecosystem file. */
 		processes: readonly ProcessRow[];
 		currentRelease: string | null;
-		sites: readonly Site[];
+		sites: readonly LinkedSite[];
 		active: ActiveApp;
 	} = $props();
 
@@ -66,13 +63,6 @@
 		{ label: m.apps_kv_node(), value: p?.interpreter ?? app.nodeVersion ?? none(), mono: true }
 	]);
 </script>
-
-{#snippet siteCell(s: Site)}
-	{s.name}
-	{#if !s.enabled}
-		<StatusBadge tone="muted" text={m.sites_disabled()} />
-	{/if}
-{/snippet}
 
 {#snippet statusCell(proc: ProcessRow)}
 	{@const k = statusKey(proc)}
@@ -130,23 +120,12 @@
 			<Muted>{m.apps_process_none()}</Muted>
 		{/if}
 	</SectionCard>
-	<SectionCard title={m.apps_sites_title()} description={m.apps_sites_desc()} layout="stack">
-		{#snippet tools()}
-			<HeaderIconButton label={m.apps_sites_open()} icon={GlobeIcon} href={href('/sites')} />
-		{/snippet}
-
-		<RecordTable
-			label={m.apps_sites_table()}
-			testid="app-sites"
-			items={sites}
-			empty={{ title: m.apps_sites_empty_title(), description: m.apps_sites_empty_desc() }}
-			rowKey={(s: Site) => s.id}
-			columns={[
-				{ label: m.sites_col_site(), main: true, cell: siteCell },
-				{ label: m.sites_field_domains(), text: (s: Site) => s.domains.join(', ') }
-			]}
-		/>
-	</SectionCard>
+	<LinkedSitesCard
+		{sites}
+		description={m.apps_sites_desc()}
+		empty={{ title: m.apps_sites_empty_title(), description: m.apps_sites_empty_desc() }}
+		testid="app-sites"
+	/>
 </CardGrid>
 
 {#if processes.length > 1}

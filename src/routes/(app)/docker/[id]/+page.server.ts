@@ -4,12 +4,20 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import {
 	clearContainerLogsAction,
 	containerActionAction,
-	editContainerAction
+	editContainerAction,
+	updateContainerAction
 } from '#lib/server/docker-actions.js';
-import { containerLogs, inspectContainer, networkNames } from '#lib/server/docker.js';
+import {
+	containerLogs,
+	inspectContainer,
+	listContainers,
+	networkNames
+} from '#lib/server/docker.js';
 import { summarizeContainer } from '#lib/server/docker-view.js';
-import { COMPOSE_LABEL, containerForm, formatPorts, splitEnv } from '#lib/docker.js';
+import { containerForm, formatPorts, splitEnv } from '#lib/docker.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
+import { listSites } from '#lib/server/sites.js';
+import { createSiteAction } from '#lib/server/site-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 
@@ -24,11 +32,13 @@ export const load: PageServerLoad = async (event) => {
 		.catch('overview')
 		.parse(event.url.searchParams.get('tab') ?? undefined);
 	const id = event.params.id;
-	const [detail, networks] = await Promise.all([
+	const [detail, networks, all] = await Promise.all([
 		inspectContainer(id).catch(() => null),
-		networkNames().catch(() => [])
+		networkNames().catch(() => []),
+		listContainers(true).catch(() => [])
 	]);
-	if (!detail) redirect(303, localizeHref('/docker'));
+	const row = all.find((c) => c.id === detail?.id);
+	if (!detail || !row) redirect(303, localizeHref('/docker'));
 	const lines = tab === 'logs' ? await containerLogs(id, LOG_LINES).catch(() => null) : null;
 	return {
 		tab,
@@ -36,19 +46,7 @@ export const load: PageServerLoad = async (event) => {
 		editOpen: event.url.searchParams.get('edit') === '1',
 		networks,
 		form: containerForm(detail),
-		// the inspect answer carries everything the summary needs: no second listing of every container
-		container: summarizeContainer({
-			id: detail.id,
-			name: detail.name,
-			image: detail.image,
-			state: detail.state,
-			status: detail.status,
-			created: '',
-			labels: detail.labels,
-			ports: detail.ports,
-			managed: detail.labels['atc.managed'] === 'true',
-			composeProject: detail.labels[COMPOSE_LABEL] ?? null
-		}),
+		container: summarizeContainer(row, listSites()),
 		detail: {
 			created: detail.created,
 			startedAt: detail.startedAt,
@@ -66,6 +64,8 @@ export const load: PageServerLoad = async (event) => {
 
 export const actions: Actions = {
 	container: containerActionAction,
+	update: updateContainerAction,
+	createSite: createSiteAction,
 	edit: editContainerAction,
 	logsClear: clearContainerLogsAction
 };

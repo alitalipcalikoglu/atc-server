@@ -13,6 +13,8 @@ import { config } from '#lib/server/config.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { app, site } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
+import { CONTAINER_REF } from '#lib/docker.js';
+import type { SiteView } from '#lib/sites.js';
 
 export type SiteRow = typeof site.$inferSelect;
 export const SITES_DIR = '/srv/sites';
@@ -63,7 +65,7 @@ export const siteInput = z
 	.object({
 		name: z.string().trim().min(1).max(80),
 		domains: domainsField,
-		kind: z.enum(['static', 'proxy', 'app']),
+		kind: z.enum(['static', 'proxy', 'app', 'container']),
 		upstream: z
 			.string()
 			.trim()
@@ -71,6 +73,17 @@ export const siteInput = z
 			.optional()
 			.or(z.literal('').transform(() => undefined)),
 		appId: slugSchema.optional().or(z.literal('').transform(() => undefined)),
+		container: z
+			.string()
+			.trim()
+			.regex(CONTAINER_REF)
+			.optional()
+			.or(z.literal('').transform(() => undefined)),
+		containerPort: z
+			.literal('')
+			.transform(() => undefined)
+			.or(z.coerce.number().int().min(1).max(65_535))
+			.optional(),
 		tls: z.enum(['auto', 'none']).default('auto'),
 		spa: z.boolean().default(false)
 	})
@@ -79,6 +92,9 @@ export const siteInput = z
 			ctx.addIssue({ code: 'custom', path: ['upstream'], message: 'required' });
 		if (v.kind === 'app' && !v.appId)
 			ctx.addIssue({ code: 'custom', path: ['appId'], message: 'required' });
+		if (v.kind === 'container')
+			for (const path of ['container', 'containerPort'] as const)
+				if (!v[path]) ctx.addIssue({ code: 'custom', path: [path], message: 'required' });
 	});
 export type SiteInput = z.infer<typeof siteInput>;
 
@@ -137,6 +153,12 @@ function checkApp(input: SiteInput, db: Db): void {
 	if (!found) throw new SiteError('appId', 'not found');
 }
 
+/** The address itself is filled in by `syncContainerSites`. */
+const containerColumns = (input: SiteInput) => ({
+	container: input.kind === 'container' ? (input.container ?? null) : null,
+	containerPort: input.kind === 'container' ? (input.containerPort ?? null) : null
+});
+
 function uniqueId(base: string, rows: SiteRow[]): string {
 	const ids = new Set(rows.map((r) => r.id));
 	if (!ids.has(base)) return base;
@@ -159,6 +181,7 @@ export function createSite(input: SiteInput, db: Db = getDb()): SiteRow {
 		root: input.kind === 'static' ? `${SITES_DIR}/${id}/current` : null,
 		upstream: input.kind === 'proxy' ? (input.upstream ?? null) : null,
 		appId: input.kind === 'app' ? (input.appId ?? null) : null,
+		...containerColumns(input),
 		tls: input.tls,
 		spa: input.spa,
 		enabled: true,
@@ -183,6 +206,7 @@ export function updateSite(id: string, input: SiteInput, db: Db = getDb()): Site
 			root: input.kind === 'static' ? (existing.root ?? `${SITES_DIR}/${id}/current`) : null,
 			upstream: input.kind === 'proxy' ? (input.upstream ?? null) : null,
 			appId: input.kind === 'app' ? (input.appId ?? null) : null,
+			...containerColumns(input),
 			tls: input.tls,
 			spa: input.spa,
 			updatedAt: new Date().toISOString()
@@ -206,6 +230,23 @@ export function setSiteTls(id: string, tls: SiteRow['tls'], db: Db = getDb()): v
 export function deleteSite(id: string, db: Db = getDb()): void {
 	db.delete(site).where(eq(site.id, id)).run();
 }
+
+/** A row as the pages show it. */
+export const siteView = (r: SiteRow, appName = ''): SiteView => ({
+	id: r.id,
+	name: r.name,
+	domains: parseDomains(r),
+	kind: r.kind,
+	upstream: r.kind === 'proxy' ? (r.upstream ?? '') : '',
+	appId: r.appId ?? '',
+	appName,
+	container: r.container ?? '',
+	containerPort: r.containerPort ? String(r.containerPort) : '',
+	tls: r.tls,
+	spa: r.spa,
+	enabled: r.enabled,
+	unreachable: r.kind === 'container' && !r.upstream
+});
 
 /** Rows -> generator input; app sites proxy to 127.0.0.1:<app port> and drop out when the app is gone. */
 export function toCaddySites(
@@ -232,6 +273,16 @@ export function toCaddySites(
 				domains,
 				kind: 'proxy',
 				upstream: r.upstream,
+				tls: r.tls,
+				spa: false,
+				enabled: r.enabled
+			});
+		else if (r.kind === 'container')
+			out.push({
+				id: r.id,
+				domains,
+				kind: 'proxy',
+				upstream: r.upstream ?? undefined,
 				tls: r.tls,
 				spa: false,
 				enabled: r.enabled

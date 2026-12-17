@@ -42,17 +42,6 @@
 		const q = new SvelteURLSearchParams({ job: jobId, name: c.name });
 		void goto(`${href('/docker')}?${q.toString()}`);
 	}
-
-	function selectTab(tab: string): void {
-		const target = `?${new SvelteURLSearchParams({ tab }).toString()}`;
-		// the console tab runs under the relaxed terminal Content-Security-Policy, so entering and
-		// leaving it loads a fresh document instead of a client-side navigation
-		if (tab === 'console' || data.tab === 'console') {
-			window.location.assign(target);
-			return;
-		}
-		void goto(target, { reset: false });
-	}
 </script>
 
 <PageTitle section={`${c.name} · ${tabLabels[data.tab]()} · ${m.nav_docker()}`} />
@@ -62,13 +51,16 @@
 		<span data-testid="container-state" data-state={c.state}>
 			<StatusBadge tone={stateTone(c.state)} text={stateLabel(c.state)} />
 		</span>
+		{#if c.imageUpdate}
+			<StatusBadge tone="info" text={m.docker_image_update()} />
+		{/if}
 	{/snippet}
 	{#snippet meta()}
 		<span class="break-all">{c.image}</span>
 	{/snippet}
 </PageHeader>
 
-<PageTabs {tabs} labels={tabLabels} value={data.tab} onselect={selectTab}>
+<PageTabs {tabs} labels={tabLabels} value={data.tab}>
 	{#snippet children(t: keyof typeof tabLabels)}
 		{#if t === 'overview'}
 			<OverviewTab container={c} detail={data.detail} {editable} form={data.form} bind:active />

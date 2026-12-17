@@ -1,5 +1,6 @@
 <script lang="ts">
 	import DownloadIcon from '@lucide/svelte/icons/download';
+	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlayIcon from '@lucide/svelte/icons/play';
@@ -7,9 +8,17 @@
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import SearchField from '#lib/components/app/SearchField.svelte';
+	import SiteLinks from '#lib/components/app/SiteLinks.svelte';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import { isRunning, stateTone, type ActiveDocker, type StackSummary } from '#lib/docker.js';
+	import {
+		isRunning,
+		stackSites,
+		stackTargets,
+		stateTone,
+		type ActiveDocker,
+		type StackSummary
+	} from '#lib/docker.js';
 	import { stateLabel } from '#lib/docker-labels.js';
 	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -41,10 +50,14 @@
 {#snippet stackCell(s: StackSummary)}
 	<RowTitle name={s.name}>
 		<StatusBadge tone={tone(s)} text={summary(s)} />
+		{#if s.containers.some((c) => c.imageUpdate)}
+			<StatusBadge tone="info" text={m.docker_image_update()} />
+		{/if}
 	</RowTitle>
 	<span class="text-sm break-all text-muted-foreground">
 		{s.services.join(', ')}
 	</span>
+	<SiteLinks sites={stackSites(s)} />
 {/snippet}
 
 {#snippet containersCell(s: StackSummary)}
@@ -85,7 +98,7 @@
 			description: m.docker_stacks_empty_desc()
 		}}
 		{query}
-		match={(s: StackSummary) => [s.name, ...s.services]}
+		match={(s: StackSummary) => [s.name, ...s.services, ...stackSites(s).flatMap((x) => x.domains)]}
 		rowKey={(s: StackSummary) => s.name}
 		row={(s: StackSummary) => ({ 'data-testid': 'stack-row', 'data-name': s.name })}
 		columns={[
@@ -106,6 +119,12 @@
 					onselect={() => (active = { kind: 'editStack', stack: s })}
 				/>
 				<RowMenuItem
+					icon={GlobeIcon}
+					label={m.docker_site_add()}
+					disabled={stackTargets(s).length === 0}
+					onselect={() => (active = { kind: 'addSite', targets: stackTargets(s) })}
+				/>
+				<RowMenuItem
 					icon={PlayIcon}
 					label={m.docker_stack_up()}
 					onselect={() => (active = { kind: 'stackVerb', stack: s, verb: 'up' })}
@@ -117,8 +136,9 @@
 				/>
 				<RowMenuItem
 					icon={DownloadIcon}
-					label={m.docker_stack_pull()}
-					onselect={() => (active = { kind: 'stackVerb', stack: s, verb: 'pull' })}
+					label={m.docker_update()}
+					disabled={s.containers.length === 0}
+					onselect={() => (active = { kind: 'stackVerb', stack: s, verb: 'update' })}
 				/>
 				<RowMenuItem
 					icon={SquareIcon}

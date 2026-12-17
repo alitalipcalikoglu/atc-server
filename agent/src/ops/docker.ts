@@ -81,14 +81,20 @@ type RawPort = { IP?: string; PrivatePort: number; PublicPort?: number; Type: st
 type RawContainer = {
 	Id: string;
 	Names?: string[];
+	/** The name it was created with, or the image id once that name points to another image. */
 	Image: string;
+	ImageID?: string;
 	State: string;
 	Status: string;
 	Created: number;
 	Labels?: Record<string, string>;
 	Ports?: RawPort[];
 	Mounts?: { Type: string; Name?: string }[];
+	HostConfig?: { NetworkMode?: string };
+	NetworkSettings?: { Networks?: Record<string, { IPAddress?: string } | null> };
 };
+
+export const isImageId = (image: string): boolean => /^(sha256:)?[0-9a-f]{12,64}$/.test(image);
 
 export function toContainer(c: RawContainer): DockerContainer {
 	const labels = c.Labels ?? {};
@@ -107,7 +113,12 @@ export function toContainer(c: RawContainer): DockerContainer {
 			proto: p.Type
 		})),
 		managed: labels[MANAGED_LABEL] === 'true',
-		composeProject: labels[COMPOSE_LABEL] ?? null
+		composeProject: labels[COMPOSE_LABEL] ?? null,
+		addresses: Object.values(c.NetworkSettings?.Networks ?? {}).flatMap((n) =>
+			n?.IPAddress ? [n.IPAddress] : []
+		),
+		hostNetwork: c.HostConfig?.NetworkMode === 'host',
+		imageUpdate: false
 	};
 }
 
@@ -402,10 +413,23 @@ defineOp('docker.install', async (_p, ctx) => {
 });
 
 // ---- containers --------------------------------------------------------------------------------
+/** The engine lists a bare image id once the name moved to a newer image: show the name again. */
+async function withImage(raw: RawContainer): Promise<DockerContainer> {
+	const c = toContainer(raw);
+	if (!isImageId(raw.Image)) return c;
+	const image = await inspect(raw.Id).then(
+		(d) => d.Config.Image,
+		() => raw.Image
+	);
+	if (isImageId(image)) return c;
+	const now = await localImage(image).catch(() => null);
+	return { ...c, image, imageUpdate: now !== null && now.Id !== raw.ImageID };
+}
+
 defineOp('docker.containers', async ({ all, managed }) => {
 	const filters = managed ? JSON.stringify({ label: [`${MANAGED_LABEL}=true`] }) : undefined;
 	const list = json<RawContainer[]>(await api('GET', `/containers/json?${q({ all, filters })}`));
-	return { containers: list.map(toContainer) };
+	return { containers: await Promise.all(list.map(withImage)) };
 });
 
 type RawInspect = {
@@ -799,6 +823,7 @@ defineOp('docker.image.tags', async ({ name, limit }) => {
 });
 
 type RawImage = {
+	Id: string;
 	Architecture?: string;
 	Config?: Parameters<typeof readConfig>[0] & { Env?: string[] | null };
 };

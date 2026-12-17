@@ -105,11 +105,15 @@ export const site = sqliteTable(
 		name: text('name').notNull(),
 		/** JSON array of lowercase domains. */
 		domains: text('domains').notNull(),
-		kind: text('kind', { enum: ['static', 'proxy', 'app'] }).notNull(),
+		kind: text('kind', { enum: ['static', 'proxy', 'app', 'container'] }).notNull(),
 		/** static: document root (the `current` release symlink). */
 		root: text('root'),
-		/** proxy: host:port. */
+		/** proxy: host:port. container: the address found last, null while the container is not running. */
 		upstream: text('upstream'),
+		/** container: `<compose project>/<service>` or a container name (src/lib/docker.ts containerRef). */
+		container: text('container'),
+		/** container: the port the program listens on inside it. */
+		containerPort: integer('container_port'),
 		/** app: the hosted app whose PORT is proxied. */
 		appId: text('app_id').references(() => app.id, { onDelete: 'set null' }),
 		tls: text('tls', { enum: ['auto', 'none'] })
