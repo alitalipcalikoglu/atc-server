@@ -157,7 +157,7 @@ describe('deploy helpers', () => {
 		};
 		const kept = (pm: string) => `this project uses ${pm}: dev packages are kept`;
 		expect(run({ 'pnpm-lock.yaml': '' })).toEqual([
-			'pnpm install --frozen-lockfile --prod=false',
+			'pnpm install --frozen-lockfile --no-prod',
 			kept('pnpm')
 		]);
 		expect(run({ 'yarn.lock': '# yarn lockfile v1' })[0]).toBe(
@@ -170,7 +170,7 @@ describe('deploy helpers', () => {
 		expect(run({ 'bun.lock': '{}' })[0]).toBe('bun install --frozen-lockfile');
 		const pkg = JSON.stringify({ packageManager: 'pnpm@9.1.0' }, null, 2);
 		expect(run({ 'package.json': pkg, 'package-lock.json': '{}' })[0]).toBe(
-			'pnpm install --no-frozen-lockfile --prod=false'
+			'pnpm install --no-frozen-lockfile --no-prod'
 		);
 		expect(run({ 'package-lock.json': '{}' })).toEqual([
 			'npm ci --include=dev',

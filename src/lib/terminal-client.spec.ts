@@ -52,7 +52,7 @@ describe('TerminalClient', () => {
 		g.window = { location: { protocol: 'http:', host: 'panel.test' } };
 		try {
 			FakeSocket.instances = [];
-			const client = new TerminalClient(() => undefined);
+			const client = new TerminalClient();
 			client.connect({ cols: 80, rows: 24 });
 			const [first] = FakeSocket.instances;
 			first.onmessage?.({ data: JSON.stringify({ t: 'opened', id: 'a' }) });

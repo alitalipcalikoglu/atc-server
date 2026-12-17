@@ -145,3 +145,4 @@
 - 2026-12-17 — Karar (kullanıcı): yalnızca panelden oluşturulanlar yedeklenir; panel dışında elle açılmış hiçbir şey (kapsayıcı, volume) yedeğe girmez.
 - 2026-12-17 — Karar (kullanıcı): bir kapsayıcıya ve yığındaki her uygulamaya ayrı ayrı web sitesi bağlanır, sitenin ayarı kapsayıcıdan kendiliğinden kaydedilir (faz 26, faz 25'ten önce).
 - 2026-12-17 — v1.9.0: işletim sistemi katmanı, Debian 12/13, Ubuntu 26.04, açılmış yedek uyarısı.
+- 2026-12-17 — Karar (kullanıcı): panel eklenen depoyu kendisi tanır (Node sürümü, env, kalıcı yollar, anlaşılır hata açıklaması); faz 27 olarak sıraya alındı. Sıra: genişletilmiş `test:os` → 26 → 25 → 27.

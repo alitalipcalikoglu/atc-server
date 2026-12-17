@@ -8,7 +8,6 @@
 		label,
 		icon: Icon,
 		href,
-		reload = false,
 		onclick,
 		loading = false,
 		disabled = false,
@@ -19,8 +18,6 @@
 		label: string;
 		icon: Component;
 		href?: string;
-		/** Full page load instead of client navigation: pages with their own CSP (terminal) need it. */
-		reload?: boolean;
 		onclick?: () => void;
 		loading?: boolean;
 		disabled?: boolean;
@@ -35,7 +32,6 @@
 	size="icon"
 	class="tap"
 	{href}
-	data-sveltekit-reload={reload ? '' : undefined}
 	{onclick}
 	{loading}
 	{disabled}

@@ -695,7 +695,12 @@ export const ops = {
 				/** The unix account the shell runs as; root when left out. */
 				user: unixName.optional(),
 				/** A shell inside this Docker container (`docker exec -it`) instead of a host shell. */
-				container: dockerId.optional()
+				container: dockerId.optional(),
+				/** Variables for the shell, and folders that come first in its PATH. */
+				env: z
+					.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().max(8192))
+					.optional(),
+				path: z.array(absPath).max(10).optional()
 			})
 			.strict(),
 		result: z.object({ id: z.string() })

@@ -149,7 +149,9 @@ const SHARED_PARTS = [
 	],
 	[/<Alert\.Root(?=[\s>]|$)/, 'raw-alert', 'Notice or FormError', ['Notice', 'FormError']],
 	[/<(?:p|span|div)\b[^>]*\sclass="text-sm text-muted-foreground"/, 'raw-muted', 'Muted', []],
-	[/\bactionUrl\(page\.url\.search\b/, 'raw-action-url', 'act() from #lib/action-url.js', []]
+	[/\bactionUrl\(page\.url\.search\b/, 'raw-action-url', 'act() from #lib/action-url.js', []],
+	// a dialog closes itself: without the way back it never opens a second time
+	[/(?:^|\s)open=\{/, 'one-way-open', 'bind:open={() => …, (v) => …}', []]
 ];
 function checkSharedParts(relPath, lines, add) {
 	const name = relPath.split('/').pop().replace('.svelte', '');

@@ -13,11 +13,14 @@
 
 	let {
 		appId,
+		appUser,
 		files,
 		configFiles,
 		hasRelease
 	}: {
 		appId: string;
+		/** The app's own account: a terminal opened here runs as it. */
+		appUser: string;
 		files: FileListData;
 		/** package.json, .env and the ecosystem file of the current release, when present. */
 		configFiles: ConfigFile[];
@@ -65,4 +68,4 @@
 	</RecordTable>
 </SectionCard>
 
-<FileManager data={files} {base} actionPrefix="fs_" scope="app" />
+<FileManager data={files} {base} actionPrefix="fs_" scope="app" user={appUser} />

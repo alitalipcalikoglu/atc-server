@@ -158,7 +158,14 @@
 	/>
 {/if}
 
-<Dialog.Root open={shown !== null} onOpenChange={(v) => (v ? null : (shown = null))}>
+<Dialog.Root
+	bind:open={
+		() => shown !== null,
+		(v) => {
+			if (!v) shown = null;
+		}
+	}
+>
 	<Dialog.Content class="sm:max-w-2xl">
 		<Dialog.Header>
 			<Dialog.Title>{m.processes_command_title({ pid: shown?.pid ?? 0 })}</Dialog.Title>

@@ -1,6 +1,6 @@
 // What pm2 runs for an app: the start file the user typed, or, when it is left empty, the entries of
 // an ecosystem file found in the release (pm2's own format, one process per entry) or the
-// package.json `start` script. Pure helpers are exported for tests; the resolver asks the agent.
+// package.json `start` script, or what the build left behind. Pure helpers are exported for tests; the resolver asks the agent.
 import { dirname, posix } from 'node:path';
 import { z } from 'zod';
 import { RESERVED_ENV, type AppRow } from '#lib/server/apps.js';
@@ -18,7 +18,7 @@ const MAX_ENTRIES = 10;
 export type StartEntry = {
 	/** Process name suffix (`<pm2Name>:<name>`); the plain app name for a single-script app. */
 	name: string;
-	/** Relative to `cwd`; absolute only for the panel's own npm shim. */
+	/** Relative to `cwd`; absolute only for npm and the panel's own file server. */
 	script: string;
 	args: string[];
 	nodeArgs: string[];
@@ -35,7 +35,7 @@ export type StartEntry = {
 	cron: string | null;
 };
 export type StartPlan = {
-	kind: 'script' | 'ecosystem' | 'package';
+	kind: 'script' | 'ecosystem' | 'package' | 'build';
 	/** The file the entries came from, relative to the release directory. */
 	file: string | null;
 	entries: StartEntry[];
@@ -190,28 +190,62 @@ export function parsePackageStart(text: string): string[] | null {
 export const npmCli = (nodeBin: string) =>
 	`${dirname(dirname(nodeBin))}/lib/node_modules/npm/bin/npm-cli.js`;
 
+const singleEntry = {
+	name: 'start',
+	cwd: null,
+	instances: 1,
+	execMode: 'fork' as const,
+	env: {},
+	maxMemory: null,
+	autorestart: true,
+	cron: null,
+	interpreter: 'node' as const
+};
+
+/** Servers that frameworks build: the file to run and a file that tells the output apart. */
+const BUILT_SERVERS = [
+	{ script: 'build/index.js', mark: 'build/handler.js' }, // SvelteKit, adapter-node
+	{ script: '.output/server/index.mjs', mark: '.output/nitro.json' }, // Nuxt and others on Nitro
+	{ script: 'dist/server/entry.mjs', mark: 'dist/client' } // Astro, Node adapter
+];
+/** Folders that static builds end up in. */
+const BUILT_SITES = ['dist', 'build', 'out', '.output/public', '_site'];
+
+/** A project without a start script is run by what its build produced: a server, else plain files. */
+export async function planFromBuild(
+	releaseDir: string,
+	staticServer: string,
+	exists: PlanAgent['exists']
+): Promise<StartPlan | null> {
+	const has = (file: string) => exists(`${releaseDir}/${file}`);
+	for (const { script, mark } of BUILT_SERVERS)
+		if ((await has(script)) && (await has(mark)))
+			return {
+				kind: 'build',
+				file: script,
+				entries: [{ ...singleEntry, script, args: [], nodeArgs: [] }]
+			};
+	for (const dir of BUILT_SITES)
+		if (await has(`${dir}/index.html`))
+			return {
+				kind: 'build',
+				file: `${dir}/index.html`,
+				entries: [{ ...singleEntry, script: staticServer, args: [dir], nodeArgs: [] }]
+			};
+	return null;
+}
+
 /** `node [flags] script [args]` runs the script directly; anything else runs through `npm start`. */
 export function entryFromStart(argv: string[], nodeBin: string): StartEntry {
-	const base = {
-		name: 'start',
-		cwd: null,
-		instances: 1,
-		execMode: 'fork' as const,
-		env: {},
-		maxMemory: null,
-		autorestart: true,
-		cron: null,
-		interpreter: 'node' as const
-	};
 	if (argv[0] === 'node') {
 		const nodeArgs: string[] = [];
 		let i = 1;
 		while (i < argv.length && argv[i].startsWith('-')) nodeArgs.push(argv[i++]);
 		const script = argv[i];
 		if (script && relPath.safeParse(script).success)
-			return { ...base, script, args: argv.slice(i + 1), nodeArgs };
+			return { ...singleEntry, script, args: argv.slice(i + 1), nodeArgs };
 	}
-	return { ...base, script: npmCli(nodeBin), args: ['start'], nodeArgs: [] };
+	return { ...singleEntry, script: npmCli(nodeBin), args: ['start'], nodeArgs: [] };
 }
 
 /** The plan for an app whose start file is set: one process, as before. */
@@ -265,12 +299,13 @@ export type PlanAgent = {
 	inspect: (file: string) => Promise<string | null>;
 };
 
-/** Resolves the plan for a release: the row's script, else an ecosystem file, else `npm start`. */
+/** Resolves the plan for a release: the row's script, else an ecosystem file, else `npm start`, else the build. */
 export async function resolveStartPlan(
 	row: Pick<AppRow, 'script' | 'args' | 'instances' | 'execMode' | 'maxMemory'>,
 	releaseDir: string,
 	nodeBin: string,
-	agent: PlanAgent
+	agent: PlanAgent,
+	staticServer: string
 ): Promise<StartPlan> {
 	const own = planFromRow(row);
 	if (own) return own;
@@ -290,8 +325,10 @@ export async function resolveStartPlan(
 		if (argv)
 			return { kind: 'package', file: 'package.json', entries: [entryFromStart(argv, nodeBin)] };
 	}
+	const built = await planFromBuild(releaseDir, staticServer, agent.exists);
+	if (built) return built;
 	throw new StartPlanError(
-		'no start file: set one in the app settings or add ecosystem.config.cjs or a package.json start script'
+		'no start file: set one in the app settings or add ecosystem.config.cjs or a package.json start script; the build left no server or index.html either'
 	);
 }
 

@@ -103,32 +103,32 @@ ownTest(
 	}
 );
 
-// Regression: the terminal needs its own Content-Security-Policy (xterm sets style attributes).
-// Reaching it through a client-side navigation kept the previous document's stricter policy and
-// the console filled with CSP violations, so entering and leaving the page loads a fresh document.
-ownTest(
-	'reaching the terminal from the sidebar loads a fresh document with its own CSP',
-	async ({ own }) => {
-		const { page } = own;
-		await page.goto('/server');
-		const nav = await openNav(page);
-		await nav.getByRole('link', { name: 'Terminal' }).click();
-		await expect(page).toHaveURL(/\/terminal$/);
-		await expect(page.getByTestId('terminal')).toContainText('fake$');
-		await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
-		// Leaving goes back to the strict policy, again through a full load.
-		const nav2 = await openNav(page);
-		await nav2.getByRole('link', { name: 'Sunucu' }).click();
-		await expect(page).toHaveURL(/\/server$/);
-		const csp = await page.evaluate(() =>
-			fetch(location.href).then((r) => r.headers.get('content-security-policy'))
-		);
-		expect(csp).not.toContain("style-src-attr 'unsafe-inline'");
-		await page.goto('/terminal');
-		await page.getByRole('button', { name: 'Oturumu kapat…' }).click();
-		await page.getByRole('button', { name: 'Kapat', exact: true }).click();
-	}
-);
+// xterm builds style sheets and style attributes; the strict policy of the panel must let its own through.
+ownTest('runs under the same strict CSP as every page, colours included', async ({ own }) => {
+	const { page } = own;
+	const blocked: string[] = [];
+	page.on('console', (msg) => {
+		if (/Content Security Policy/i.test(msg.text())) blocked.push(msg.text());
+	});
+	await page.goto('/server');
+	const nav = await openNav(page);
+	await nav.getByRole('link', { name: 'Terminal' }).click();
+	await expect(page).toHaveURL(/\/terminal$/);
+	// on phones the menu lay over the page it led to
+	await expect(page.locator('[data-slot="sidebar"][data-mobile="true"]')).toHaveCount(0);
+	const term = page.getByTestId('terminal');
+	await expect(term).toContainText('fake$');
+	await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
+	const csp = await page.evaluate(() =>
+		fetch(location.href).then((r) => r.headers.get('content-security-policy'))
+	);
+	expect(csp).not.toContain('unsafe-inline');
+	// the theme's sheet is applied: light text on the dark pane
+	await expect(term.locator('.xterm-rows')).toHaveCSS('color', 'rgb(230, 232, 238)');
+	expect(blocked).toEqual([]);
+	await page.getByRole('button', { name: 'Oturumu kapat…' }).click();
+	await page.getByRole('button', { name: 'Kapat', exact: true }).click();
+});
 
 ownTest('opens a new shell as the selected user and lists it', async ({ own }) => {
 	const { page } = own;
@@ -175,10 +175,24 @@ ownTest('the file manager opens a shell in the directory it shows', async ({ own
 	const dir = `/srv/e2e-${testInfo.project.name}`;
 	await page.goto(`/files?path=${encodeURIComponent(dir)}`);
 	await page.getByTestId('files-terminal').click();
-	await expect(page).toHaveURL(/\/terminal\?cwd=/);
-	await expect(page.getByText(`Yeni kabuk ${dir} dizininde açılır.`)).toBeVisible();
-	const term = page.getByTestId('terminal');
-	await expect(term.locator('.xterm-rows')).toContainText(`at ${dir}`, { timeout: 15_000 });
-	await page.getByRole('button', { name: 'Oturumu kapat…' }).click();
-	await page.getByRole('button', { name: 'Kapat', exact: true }).click();
+	// in a dialog on the same page, which Escape (vim, less…) does not close
+	await expect(page).toHaveURL(/\/files\?path=/);
+	const dialog = page.getByTestId('terminal-dialog');
+	await expect(dialog).toContainText('root terminali');
+	const rows = dialog.locator('.xterm-rows');
+	await expect(rows).toContainText(`at ${dir}`, { timeout: 15_000 });
+	await page.keyboard.press('Escape');
+	await page.keyboard.type('echo pencerede');
+	await page.keyboard.press('Enter');
+	await expect(rows).toContainText(/pencerede[\s\S]*pencerede/);
+	await page.keyboard.type('exit');
+	await page.keyboard.press('Enter');
+	await expect(dialog.getByText(/Kabuk çıktı/)).toBeVisible();
+	await dialog.getByRole('button', { name: 'Pencereden çık' }).click();
+	await expect(dialog).toBeHidden();
+	// and it opens again
+	await page.getByTestId('files-terminal').click();
+	await expect(rows).toContainText(`at ${dir}`, { timeout: 15_000 });
+	await page.keyboard.type('exit');
+	await page.keyboard.press('Enter');
 });

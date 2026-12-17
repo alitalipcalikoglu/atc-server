@@ -1,0 +1,7 @@
+# Start file of a terminal opened for an app's account. The system's own start files may set PATH anew,
+# so the app's Node (ATC_SHELL_PATH, given by the panel) goes in front of it afterwards.
+[ -r /etc/profile ] && . /etc/profile
+[ -r "$HOME/.bashrc" ] && . "$HOME/.bashrc"
+PATH="$ATC_SHELL_PATH:$PATH"
+export PATH
+unset ATC_SHELL_PATH

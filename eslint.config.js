@@ -46,7 +46,7 @@ export default defineConfig(
 		}
 	},
 	{
-		files: ['scripts/**/*.mjs', 'server/**/*.mjs'],
+		files: ['scripts/**/*.mjs', 'server/**/*.mjs', 'install/**/*.mjs'],
 		extends: [ts.configs.disableTypeChecked],
 		languageOptions: { parserOptions: { projectService: false } }
 	}

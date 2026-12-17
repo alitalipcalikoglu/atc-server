@@ -95,9 +95,16 @@ async function recordCommit(releaseDir: string, run: StepRunner): Promise<void> 
 	if (head && /^[0-9a-f]{40}$/.test(head)) setReleaseCommit(releaseDir, head);
 }
 
+/** What a shell of the app works with: its own Node and package managers, and its variables. */
+export const appShell = (row: AppRow): { env: Record<string, string>; path: string[] } => ({
+	env: { NODE_ENV: row.nodeEnv, PORT: String(row.port), ...appEnv(row) },
+	// `pm2` is the panel's own (install/script-bin/pm2): the real one is out of an app's reach
+	path: [...appPath(nodeBinFor(row)), `${INSTALL_DIR}/script-bin`]
+});
+
 /** Runs `npm run <script>` in the current release as a job; one script per app at a time. */
 export function startScript(row: AppRow, releaseDir: string, script: string): Job {
-	const nodeBin = nodeBinFor(row);
+	const shell = appShell(row);
 	return startJob(
 		scriptJobKind(row.id),
 		async (emit) => {
@@ -109,15 +116,13 @@ export function startScript(row: AppRow, releaseDir: string, script: string): Jo
 				user: row.user,
 				dir: row.dir,
 				env: {
-					NODE_ENV: row.nodeEnv,
-					PORT: String(row.port),
-					...appEnv(row),
+					...shell.env,
 					...gitEnv,
 					// `pm2` in a script hands restart and stop over to the panel (install/script-bin/pm2)
 					ATC_PM2_REQUEST: request,
 					NPM_CONFIG_SCRIPT_SHELL: `${INSTALL_DIR}/script-shell`
 				},
-				path: [...appPath(nodeBin), `${INSTALL_DIR}/script-bin`],
+				path: shell.path,
 				emit
 			});
 			const step = { cwd: releaseDir, timeoutMs: 30_000, okCodes: [0] };

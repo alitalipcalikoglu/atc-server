@@ -33,24 +33,30 @@ export interface TerminalPaneApi {
 	focus(): void;
 }
 
+/** What a new shell runs as and where. */
+export type ShellTarget = { user?: string; container?: string; cwd?: string };
+
 export class TerminalClient {
 	status = $state<TerminalStatus>('idle');
 	sessionId = $state<string | null>(null);
 	exitCode = $state<number | null>(null);
 	error = $state<string | null>(null);
 	#ws: WebSocket | null = null;
-	#onOutput: (bytes: Uint8Array) => void;
+	/** Where the output goes; set once the terminal is on the screen. */
+	pane: TerminalPaneApi | null = null;
+	/** A shell is open or being opened. */
+	readonly active = $derived(this.status === 'open' || this.status === 'connecting');
 
-	constructor(onOutput: (bytes: Uint8Array) => void) {
-		this.#onOutput = onOutput;
+	/** Opens a new shell on a clean screen, or continues `resume`. */
+	start(opts: ShellTarget, resume?: string): void {
+		if (!this.pane) return;
+		this.pane.reset();
+		this.connect(this.pane.size(), resume, resume ? {} : opts);
+		this.pane.focus();
 	}
 
 	/** Opens a new shell (as `user`, root by default, or inside `container`), or resumes `resume`. */
-	connect(
-		size: { cols: number; rows: number },
-		resume?: string,
-		opts: { user?: string; container?: string; cwd?: string } = {}
-	): void {
+	connect(size: { cols: number; rows: number }, resume?: string, opts: ShellTarget = {}): void {
 		this.disconnect();
 		this.status = 'connecting';
 		this.error = null;
@@ -79,7 +85,7 @@ export class TerminalClient {
 		ws.onmessage = (ev) => {
 			if (this.#ws !== ws) return;
 			const frame = JSON.parse(String(ev.data)) as Frame;
-			if (frame.t === 'out') this.#onOutput(fromBase64(frame.d));
+			if (frame.t === 'out') this.pane?.write(fromBase64(frame.d));
 			else if (frame.t === 'opened') {
 				this.sessionId = frame.id;
 				this.status = 'open';

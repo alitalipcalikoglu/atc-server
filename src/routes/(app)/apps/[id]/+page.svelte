@@ -105,6 +105,7 @@
 		{:else if t === 'files' && data.files}
 			<FilesTab
 				appId={data.app.id}
+				appUser={data.app.user}
 				files={data.files}
 				configFiles={data.configFiles}
 				hasRelease={data.app.currentRelease !== null}

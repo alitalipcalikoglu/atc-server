@@ -23,6 +23,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
+	import MenuAutoClose from '#lib/components/app/MenuAutoClose.svelte';
 	import LocaleSwitch from '#lib/components/app/LocaleSwitch.svelte';
 	import ThemeToggle from '#lib/components/app/ThemeToggle.svelte';
 	import { deLocalizeHref } from '#lib/paraglide/runtime.js';
@@ -51,11 +52,6 @@
 	];
 
 	const pathname = $derived(deLocalizeHref(page.url.pathname));
-	// The terminal page runs under its own Content-Security-Policy, so entering and leaving it must
-	// load a fresh document instead of a client-side navigation.
-	function fullReload(path: string): boolean {
-		return path === '/terminal' || isActive('/terminal');
-	}
 	function isActive(path: string): boolean {
 		return path === '/' ? pathname === '/' : pathname === path || pathname.startsWith(`${path}/`);
 	}
@@ -63,9 +59,10 @@
 
 <GlobalLoader />
 <Sidebar.Provider>
+	<MenuAutoClose />
 	<Sidebar.Root>
 		<Sidebar.Header>
-			<Brand name={data.appName} reload={fullReload('/')} />
+			<Brand name={data.appName} />
 		</Sidebar.Header>
 		<Sidebar.Content>
 			<Sidebar.Group>
@@ -81,7 +78,6 @@
 												{...props}
 												href={href(item.path!)}
 												aria-current={isActive(item.path!) ? 'page' : undefined}
-												data-sveltekit-reload={fullReload(item.path!) ? '' : undefined}
 											>
 												<item.icon />
 												<span>{item.label()}</span>
@@ -127,7 +123,7 @@
 		<div class="flex h-12 items-center gap-2 border-b px-4 md:hidden">
 			<Sidebar.Trigger class="size-9" aria-label={m.sidebar_toggle()} />
 			<Separator orientation="vertical" class="h-5" />
-			<Brand name={data.appName} icon={false} reload={fullReload('/')} />
+			<Brand name={data.appName} icon={false} />
 		</div>
 		<PageShell>
 			{@render children()}

@@ -57,7 +57,7 @@
 
 <PageTitle section={`${c.name} · ${tabLabels[data.tab]()} · ${m.nav_docker()}`} />
 
-<PageHeader title={c.name} back={href('/docker')} backReload={data.tab === 'console'}>
+<PageHeader title={c.name} back={href('/docker')}>
 	{#snippet badges()}
 		<span data-testid="container-state" data-state={c.state}>
 			<StatusBadge tone={stateTone(c.state)} text={stateLabel(c.state)} />

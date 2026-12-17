@@ -3,6 +3,7 @@ ARG BASE
 FROM $BASE
 ENV container=docker DEBIAN_FRONTEND=noninteractive
 RUN apt-get update -qq && apt-get install -y -qq systemd systemd-sysv dbus openssh-server curl ca-certificates e2fsprogs kmod >/dev/null
-RUN systemctl mask systemd-udevd.service systemd-logind.service getty.target console-getty.service
+# sysctl settings are the host's: nothing in here may set them at boot
+RUN systemctl mask systemd-sysctl.service systemd-udevd.service systemd-logind.service getty.target console-getty.service
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]

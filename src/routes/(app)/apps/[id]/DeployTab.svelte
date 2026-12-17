@@ -281,7 +281,12 @@
 </SectionCard>
 
 <FormDialog
-	open={runningScript !== null}
+	bind:open={
+		() => runningScript !== null,
+		(v) => {
+			if (!v) runningScript = null;
+		}
+	}
 	title={m.apps_scripts_confirm_title({ name: runningScript?.name ?? '' })}
 	description={m.apps_scripts_confirm_desc({
 		command: runningScript?.command ?? '',

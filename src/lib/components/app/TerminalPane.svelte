@@ -5,6 +5,7 @@
 	import '@xterm/xterm/css/xterm.css';
 	import type { Terminal } from '@xterm/xterm';
 	import type { FitAddon } from '@xterm/addon-fit';
+	import { openWith, xtermDocument } from '#lib/xterm-document.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { TerminalClient, TerminalPaneApi } from '#lib/terminal-client.svelte.js';
 
@@ -36,7 +37,9 @@
 				import('@xterm/addon-web-links')
 			]);
 			if (disposed || !host) return;
+			const doc = xtermDocument();
 			term = new Terminal({
+				documentOverride: doc,
 				cursorBlink: true,
 				fontSize: 14,
 				fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
@@ -52,7 +55,8 @@
 			fit = new FitAddon();
 			term.loadAddon(fit);
 			term.loadAddon(new WebLinksAddon());
-			term.open(host);
+			const [opening, at] = [term, host];
+			openWith(doc, () => opening.open(at));
 			term.onData((d) => client.input(d));
 			term.onResize(({ cols, rows }) => client.resize(cols, rows));
 			observer = new ResizeObserver(() => fit?.fit());

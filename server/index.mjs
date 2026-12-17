@@ -24,8 +24,8 @@ function originAllowed(req) {
 	return origin === `${proto}://${host}`;
 }
 
-async function authorize(req) {
-	const res = await fetch(`http://127.0.0.1:${PORT}/api/terminal/auth`, {
+async function ask(req, path) {
+	const res = await fetch(`http://127.0.0.1:${PORT}/api/terminal/${path}`, {
 		headers: {
 			cookie: req.headers.cookie ?? '',
 			'x-forwarded-for': req.socket.remoteAddress ?? ''
@@ -35,6 +35,13 @@ async function authorize(req) {
 	if (!res.ok) return null;
 	return res.json();
 }
+const authorize = (req) => ask(req, 'auth');
+/** The variables and PATH of an app's account; nothing for any other one. */
+const shellOf = async (req, user) => {
+	const shell = await ask(req, `env?user=${encodeURIComponent(user)}`);
+	if (!shell) throw new Error('sign-in required');
+	return shell;
+};
 
 server.on('upgrade', (req, socket, head) => {
 	const url = new URL(req.url ?? '/', 'http://localhost');
@@ -50,14 +57,14 @@ server.on('upgrade', (req, socket, head) => {
 				return socket.destroy();
 			}
 			wss.handleUpgrade(req, socket, head, (ws) =>
-				bridge(ws, auth, url.searchParams.get('session'))
+				bridge(ws, req, url.searchParams.get('session'))
 			);
 		})
 		.catch(() => socket.destroy());
 });
 
 /** Browser ↔ agent bridge. Messages are JSON; terminal bytes travel base64 in `d`. */
-function bridge(ws, auth, resumeId) {
+function bridge(ws, req, resumeId) {
 	const agent = connectAgent(AGENT_SOCKET);
 	let sessionId = resumeId;
 	const send = (o) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(o));
@@ -98,6 +105,7 @@ function bridge(ws, auth, resumeId) {
 					cols: m.cols,
 					rows: m.rows,
 					...(m.cwd ? { cwd: m.cwd } : {}),
+					...(m.user && !m.container ? await shellOf(req, m.user) : {}),
 					...(m.user ? { user: m.user } : {}),
 					...(m.container ? { container: m.container } : {})
 				});
@@ -112,7 +120,6 @@ function bridge(ws, auth, resumeId) {
 	});
 	ws.on('close', () => agent.close());
 	ws.on('error', () => agent.close());
-	void auth;
 }
 
 server.listen(PORT, HOST, () => console.log(`Listening on http://${HOST}:${PORT}`));

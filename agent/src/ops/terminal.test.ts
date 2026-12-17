@@ -87,6 +87,9 @@ describe('shellCommand', () => {
 		expect(shellCommand({ shell: '/usr/sbin/nologin', uid: 1001 }, undefined).file).toBe(
 			'/bin/bash'
 		);
+		expect(shellCommand({ shell: '/usr/sbin/nologin', uid: 1001 }, undefined, true).args[0]).toBe(
+			'--rcfile'
+		);
 		const inside = shellCommand({ shell: '/bin/bash', uid: 0 }, 'abc123');
 		expect(inside.file).toBe('/usr/bin/docker');
 		expect(inside.args.slice(0, 3)).toEqual(['exec', '-it', 'abc123']);

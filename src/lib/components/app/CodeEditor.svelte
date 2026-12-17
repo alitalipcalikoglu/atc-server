@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { cspNonce } from '#lib/csp-nonce.js';
 	// A code editor field (CodeMirror, loaded on demand): line numbers, highlighting for the given
 	// language, theme colours. The value also sits in a hidden textarea under `name`, so a plain form
 	// post carries it, and the editor content is labelled by the field label for assistive tech.
@@ -49,7 +50,7 @@
 			]);
 			if (cancelled || !host) return;
 			// the style sheets CodeMirror builds at runtime pass the CSP through the response nonce
-			const nonce = document.querySelector('meta[name="csp-nonce"]')?.getAttribute('content') ?? '';
+			const nonce = cspNonce();
 			const theme = EditorView.theme({
 				'&': { fontSize: '0.875rem', minHeight: `${rows * 1.5}rem` },
 				'.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.5' },

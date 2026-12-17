@@ -17,7 +17,7 @@ describe('pwa', () => {
 		expect(manifest('A very long application name').short_name).toBe('ATC');
 		for (const p of ['/manifest.webmanifest', '/service-worker.js', '/icons/icon-192.png'])
 			expect(isPublicPath(p), p).toBe(true);
-		expect(cspFor('/')).toContain("manifest-src 'self'");
-		expect(cspFor('/')).toContain("worker-src 'self'");
+		expect(cspFor()).toContain("manifest-src 'self'");
+		expect(cspFor()).toContain("worker-src 'self'");
 	});
 });

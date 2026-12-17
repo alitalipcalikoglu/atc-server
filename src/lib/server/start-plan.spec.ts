@@ -4,6 +4,7 @@ import {
 	entryFromStart,
 	parseEcosystem,
 	parsePackageStart,
+	planFromBuild,
 	planFromRow,
 	processNames,
 	resolveStartPlan,
@@ -114,17 +115,17 @@ describe('resolveStartPlan', () => {
 			inspect: () =>
 				Promise.resolve('[{"name":"web","script":"s.js"},{"name":"w","script":"w.js"}]')
 		};
-		const eco = await resolveStartPlan(row, '/r', '/n/bin/node', agent);
+		const eco = await resolveStartPlan(row, '/r', '/n/bin/node', agent, '/i/static-server.mjs');
 		expect(eco.kind).toBe('ecosystem');
 		expect(processNames('app-x', eco)).toEqual(['app-x:web', 'app-x:w']);
 		delete files['/r/ecosystem.config.cjs'];
-		const pkg = await resolveStartPlan(row, '/r', '/n/bin/node', agent);
+		const pkg = await resolveStartPlan(row, '/r', '/n/bin/node', agent, '/i/static-server.mjs');
 		expect(pkg).toMatchObject({ kind: 'package', entries: [{ script: 'app.js' }] });
 		expect(processNames('app-x', pkg)).toEqual(['app-x']);
 		delete files['/r/package.json'];
-		await expect(resolveStartPlan(row, '/r', '/n/bin/node', agent)).rejects.toThrow(
-			/no start file/
-		);
+		await expect(
+			resolveStartPlan(row, '/r', '/n/bin/node', agent, '/i/static-server.mjs')
+		).rejects.toThrow(/no start file/);
 	});
 	it('reports an ecosystem file that does not evaluate to JSON', async () => {
 		const agent = {
@@ -132,9 +133,56 @@ describe('resolveStartPlan', () => {
 			read: () => Promise.resolve(''),
 			inspect: () => Promise.resolve('ran inspect')
 		};
-		await expect(resolveStartPlan(row, '/r', '/n/bin/node', agent)).rejects.toThrow(
-			/could not be evaluated/
+		await expect(
+			resolveStartPlan(row, '/r', '/n/bin/node', agent, '/i/static-server.mjs')
+		).rejects.toThrow(/could not be evaluated/);
+	});
+});
+
+describe('planFromBuild', () => {
+	const plan = (...files: string[]) =>
+		planFromBuild('/r', '/i/static-server.mjs', (p) =>
+			Promise.resolve(files.some((f) => `/r/${f}` === p))
 		);
+	it('runs the server a framework built', async () => {
+		expect((await plan('build/index.js', 'build/handler.js'))?.entries[0].script).toBe(
+			'build/index.js'
+		);
+		expect(
+			(await plan('.output/server/index.mjs', '.output/nitro.json', '.output/public/index.html'))
+				?.entries[0].script
+		).toBe('.output/server/index.mjs');
+	});
+	it('serves the files of a static build', async () => {
+		expect(await plan('dist/index.html')).toMatchObject({
+			kind: 'build',
+			file: 'dist/index.html',
+			entries: [{ script: '/i/static-server.mjs', args: ['dist'] }]
+		});
+	});
+	it('does not take any build/index.js for a server, nor an unbuilt project', async () => {
+		expect(await plan('build/index.js')).toBeNull();
+		expect(await plan('index.html', 'public/index.html')).toBeNull();
+	});
+	it('lets a start script win over the build', async () => {
+		const files: Record<string, string> = {
+			'/r/package.json': '{"scripts":{"start":"node app.js"}}',
+			'/r/dist/index.html': ''
+		};
+		const row = {
+			script: '',
+			args: '[]',
+			instances: 1,
+			execMode: 'fork' as const,
+			maxMemory: null
+		};
+		const agent = {
+			exists: (p: string) => Promise.resolve(p in files),
+			read: (p: string) => Promise.resolve(files[p]),
+			inspect: () => Promise.resolve(null)
+		};
+		const resolved = await resolveStartPlan(row, '/r', '/n/bin/node', agent, '/i/s.mjs');
+		expect(resolved.kind).toBe('package');
 	});
 });
 

@@ -1,0 +1,285 @@
+// Runs inside a throw-away system (run.sh) after exercise.mjs: uses the features of the panel for
+// real, through the panel. `features.mjs before` sets everything up, `features.mjs after` looks at it
+// again after a restart of the whole system.
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { action, job, must, page, run, sh, shows, until, upload, visit } from './panel.mjs';
+
+const PASSWORD = 'Os-test-2026-panel';
+const node = '/opt/atc-server/runtime/node/bin/node';
+
+/** Public projects, installed as they are: a wrong page is as bad as none. */
+const PROJECTS = [
+	{
+		id: 'git-express',
+		repo: 'https://github.com/render-examples/express-hello-world.git',
+		branch: 'main',
+		text: 'Hello from Render'
+	},
+	{
+		id: 'git-sveltekit',
+		repo: 'https://github.com/render-examples/sveltekit.git',
+		branch: 'main',
+		text: 'SvelteKit'
+	},
+	{
+		id: 'git-next',
+		repo: 'https://github.com/render-examples/nextjs-hello-world.git',
+		branch: 'main',
+		text: 'Hello World.'
+	},
+	{
+		id: 'git-pnpm',
+		repo: 'https://github.com/antfu/vitesse-nuxt.git',
+		branch: 'main',
+		text: 'Vitesse'
+	},
+	{
+		id: 'git-astro',
+		repo: 'https://github.com/withastro/blog-tutorial-demo.git',
+		branch: 'complete',
+		text: 'Astro'
+	}
+];
+const STATIC = {
+	repo: 'https://github.com/mdn/beginner-html-site-styled.git',
+	branch: 'main',
+	text: 'Mozilla is cool'
+};
+
+function zip(name, files) {
+	const dir = `/root/os-test/${name}`;
+	rmSync(dir, { recursive: true, force: true });
+	mkdirSync(dir, { recursive: true });
+	for (const [file, text] of Object.entries(files)) writeFileSync(`${dir}/${file}`, text);
+	rmSync(`${dir}.zip`, { force: true });
+	sh(`cd ${dir} && zip -qr ../${name}.zip .`);
+	return `${dir}.zip`;
+}
+const appZip = (version) =>
+	zip(`app-${version}`, {
+		'package.json': JSON.stringify({
+			name: 'os-test',
+			version: '1.0.0',
+			scripts: {
+				start: 'node server.js',
+				build: "node -e \"require('fs').writeFileSync('built', 'yes')\""
+			},
+			dependencies: { 'is-odd': '3.0.1' }
+		}),
+		'server.js': `const odd = require('is-odd');
+require('http').createServer((q, r) => r.end(['${version}', process.env.GREETING, odd(3), require('fs').existsSync('built')].join(' '))).listen(process.env.PORT);`
+	});
+const releases = async (path) =>
+	(await page(`${path}?tab=releases`)).releases.filter((d) => d.status === 'ok');
+const site = (name, fields) =>
+	action('/sites?/create', { name, domains: `${name}.test`, tls: 'none', ...fields });
+
+const ENGINES = {
+	postgres: {
+		write: (c, d, v) =>
+			`docker exec ${c} psql -U ${d.dbUser} -d ${d.dbName} -qc "create table if not exists t(v text); truncate t; insert into t values ('${v}')"`,
+		read: (c, d) => `docker exec ${c} psql -U ${d.dbUser} -d ${d.dbName} -Atc "select v from t"`
+	},
+	mariadb: {
+		write: (c, d, v) =>
+			`docker exec ${c} sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" ${d.dbName} -e "create table if not exists t(v text); delete from t; insert into t values (\\"${v}\\")"'`,
+		read: (c, d) =>
+			`docker exec ${c} sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" ${d.dbName} -Ne "select v from t"'`
+	},
+	redis: { cli: 'redis-cli' },
+	valkey: { cli: 'valkey-cli' }
+};
+const password = async (id) => (await page(`/databases/${id}?tab=connection`)).connection.password;
+async function data(id) {
+	const { database } = await page(`/databases/${id}`);
+	const c = database.containerName;
+	const e = ENGINES[database.engine];
+	if (!e.cli)
+		return { write: (v) => sh(e.write(c, database, v)), read: () => sh(e.read(c, database)) };
+	const cli = `docker exec -e REDISCLI_AUTH='${await password(id)}' ${c} ${e.cli}`;
+	return { write: (v) => sh(`${cli} set t ${v}`), read: () => sh(`${cli} get t`) };
+}
+const answers = async (id, value) => {
+	const d = await data(id);
+	await until(() => d.read() === value, `${id} does not hold "${value}"`, 90_000);
+};
+const dumps = async (id) => (await page(`/databases/${id}?tab=dumps`)).dumps;
+
+const STACK = `services:
+  web:
+    image: nginx:alpine
+    restart: unless-stopped
+    ports: ["127.0.0.1:8099:80"]
+    volumes: ["content:/usr/share/nginx/html"]
+  cache:
+    image: redis:8-alpine
+    restart: unless-stopped
+volumes:
+  content:
+`;
+const stackPage = () => sh('curl -fsS http://127.0.0.1:8099/');
+
+const before = {
+	setup: async () => {
+		const out = sh(
+			`cd /opt/atc-server/current && ${node} scripts/setup.mjs --print-setup-token; cat /var/lib/atc-server/setup-token`
+		);
+		await action('/setup?/token', { token: out.split('\n').at(-1).trim() });
+		await action('/setup?/account', { username: 'ostest', password: PASSWORD, confirm: PASSWORD });
+		must((await page('/')).username, 'not signed in after the setup');
+	},
+	'static site (zip)': async () => {
+		const { id } = await site('zip-site', { kind: 'static' });
+		for (const v of ['first', 'second'])
+			await upload(
+				`/api/sites/${id}/archive?name=s.zip`,
+				zip(`site-${v}`, { 'index.html': `<h1>${v}</h1>` })
+			);
+		await shows('zip-site.test', 'second');
+		const old = (await releases(`/sites/${id}`)).at(-1);
+		await job((await action(`/sites/${id}?/rollback`, { releaseDir: old.releaseDir })).jobId);
+		await shows('zip-site.test', 'first');
+		await action('/sites?/toggle', { id, enabled: '0' });
+		must(
+			!(await visit('zip-site.test')).body.includes('first'),
+			'a switched-off site still answers'
+		);
+		await action('/sites?/toggle', { id, enabled: '1' });
+		await shows('zip-site.test', 'first');
+	},
+	'static site (GitHub)': async () => {
+		const { id } = await site('git-site', { kind: 'static' });
+		await action(`/sites/${id}?/source`, { url: STATIC.repo, branch: STATIC.branch });
+		await job((await action(`/sites/${id}?/deploy`)).jobId);
+		await shows('git-site.test', STATIC.text);
+	},
+	'app (zip)': async () => {
+		const { id } = await action('/apps?/create', { name: 'zip-app', sourceKind: 'archive' });
+		await action(`/apps/${id}?/env`, { env: 'GREETING=merhaba' });
+		for (const v of ['v1', 'v2']) await upload(`/api/apps/${id}/archive?name=a.zip`, appZip(v));
+		await site('zip-app', { kind: 'app', appId: id });
+		await shows('zip-app.test', 'v2 merhaba true true');
+		const old = (await releases(`/apps/${id}`)).at(-1);
+		await job((await action(`/apps/${id}?/rollback`, { releaseDir: old.releaseDir })).jobId);
+		await shows('zip-app.test', 'v1 merhaba true true');
+		await action('/apps?/process', { id, action: 'stop' });
+		must((await visit('zip-app.test')).status >= 500, 'a stopped app still answers');
+		await action('/apps?/process', { id, action: 'start' });
+		await shows('zip-app.test', 'v1 merhaba');
+	},
+	...Object.fromEntries(
+		PROJECTS.map((p) => [
+			p.id,
+			async () => {
+				const { id } = await action('/apps?/create', {
+					name: p.id,
+					sourceKind: 'git',
+					url: p.repo,
+					branch: p.branch
+				});
+				const { jobId } = await action(`/apps/${id}?/deploy`);
+				await job(jobId, 1_500_000);
+				await site(p.id, { kind: 'app', appId: id });
+				await shows(`${p.id}.test`, p.text);
+				return `${p.repo.replace('https://github.com/', '')} ${(await releases(`/apps/${id}`))[0].commit?.slice(0, 8) ?? ''}`;
+			}
+		])
+	),
+	...Object.fromEntries(
+		Object.keys(ENGINES).map((engine) => [
+			engine,
+			async () => {
+				const { id, jobId } = await action('/databases?/create', { name: `os-${engine}`, engine });
+				await job(jobId);
+				const d = await data(id);
+				await until(() => (d.write('kept'), true), `${engine} takes no data`, 90_000);
+				await job((await action(`/databases/${id}?/dump`, { id })).jobId);
+				d.write('lost');
+				const dump = (await dumps(id)).find((x) => x.status === 'ok');
+				await job((await action(`/databases/${id}?/restore`, { id, dumpId: dump.id })).jobId);
+				await answers(id, 'kept');
+			}
+		])
+	),
+	'docker stack': async () => {
+		const { jobId } = await action('/docker?/createStack', { name: 'os-stack', compose: STACK });
+		if (jobId) await job(jobId);
+		await until(() => stackPage().includes('nginx'), 'the stack does not answer');
+		sh(`docker exec os-stack-web-1 sh -c 'echo kept > /usr/share/nginx/html/index.html'`);
+		for (const verb of ['down', 'up', 'restart'])
+			await job((await action('/docker?/stackVerb', { name: 'os-stack', verb })).jobId);
+		await until(() => stackPage() === 'kept', 'the volume lost its data');
+	},
+	backup: async () => {
+		if (!(await page('/backups')).installed) await job((await action('/backups?/install')).jobId);
+		const [repo] = (await page('/backups?tab=repository')).repos;
+		const pg = await data('os-postgres');
+		pg.write('in the backup');
+		await job((await action('/backups?/run', { repos: repo.id })).jobId);
+		const { snapshots } = await until(async () => {
+			const p = await page('/backups?tab=snapshots');
+			return p.snapshots?.length >= 5 && p;
+		}, 'the files and four databases are not all in the repository');
+		const files = snapshots.find((s) => s.tags.includes('files'));
+		await job((await action('/backups?/restore', { repo: repo.id, snapshot: files.id })).jobId);
+		const at = (await page('/backups?tab=snapshots')).restores[0].log.split('\n')[0];
+		sh(
+			`diff -r /etc/atc-server ${at}/etc/atc-server && cmp /etc/caddy/Caddyfile ${at}/etc/caddy/Caddyfile`
+		);
+		must(
+			sh(`head -c 15 ${at}/var/lib/atc-server/backup/panel.db`) === 'SQLite format 3',
+			'no panel database'
+		);
+		pg.write('after the backup');
+		const db = snapshots.find((s) => s.tags.includes('db:os-postgres'));
+		const pull = { repo: repo.id, snapshot: db.id, databaseId: 'os-postgres' };
+		await job((await action('/backups?/pullDump', pull)).jobId);
+		const dump = (await dumps('os-postgres')).find((d) => d.file.startsWith('restic-'));
+		await job(
+			(await action('/databases/os-postgres?/restore', { id: 'os-postgres', dumpId: dump.id }))
+				.jobId
+		);
+		await answers('os-postgres', 'in the backup');
+		await job((await action('/backups?/check', { repos: repo.id })).jobId);
+	}
+};
+
+const after = {
+	'sites after a restart': async () => {
+		await shows('zip-site.test', 'first', '/', 180_000);
+		await shows('git-site.test', STATIC.text);
+	},
+	'apps after a restart': async () => {
+		await shows('zip-app.test', 'v1 merhaba true true', '/', 180_000);
+		const down = [];
+		for (const p of PROJECTS) await shows(`${p.id}.test`, p.text).catch(() => down.push(p.id));
+		must(down.length === 0, `not answering: ${down.join(', ')}`);
+	},
+	'databases after a restart': async () => {
+		await answers('os-postgres', 'in the backup');
+		for (const e of ['mariadb', 'redis', 'valkey']) await answers(`os-${e}`, 'kept');
+	},
+	'stack after a restart': () => until(() => stackPage() === 'kept', 'the stack does not answer'),
+	'panel after a restart': async () => must((await page('/')).username, 'the session is gone'),
+	'removing everything': async () => {
+		await job(
+			(await action('/docker?/deleteStack', { name: 'os-stack', removeVolumes: '1' })).jobId
+		);
+		for (const s of (await page('/sites')).sites) await action('/sites?/delete', { id: s.id });
+		for (const a of (await page('/apps')).apps) await action('/apps?/delete', { id: a.id });
+		for (const d of (await page('/databases')).databases)
+			await action(`/databases/${d.id}?/delete`, { id: d.id });
+		const left = sh(
+			'ls /srv/apps /srv/sites; docker ps -aq; docker volume ls -q; grep -c "^app-" /etc/passwd || true'
+		);
+		must(
+			left
+				.split('\n')
+				.filter((l) => l && !l.startsWith('/srv'))
+				.join() === '0',
+			`left behind: ${left}`
+		);
+	}
+};
+
+await run({ before, after }[process.argv[2]]);

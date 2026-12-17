@@ -359,6 +359,9 @@ describe('checkSource() unit cases', () => {
 		assert.deepEqual(at('<form action={actionUrl(page.url.search, name)}></form>'), [
 			'raw-action-url'
 		]);
+		assert.deepEqual(at('<FormDialog\n\topen={picked !== null}\n/>'), ['one-way-open']);
+		assert.deepEqual(at('<FormDialog bind:open={asking} />'), []);
+		assert.deepEqual(at('<FormDialog\n\tbind:open={\n\t\t() => a !== null,'), []);
 		// files and API addresses have no language
 		assert.deepEqual(at('<link rel="manifest" href="/manifest.webmanifest" />'), []);
 		assert.deepEqual(at("<a href={resolve('/api/x')}>{m.x()}</a>"), []);

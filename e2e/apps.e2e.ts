@@ -157,6 +157,23 @@ ownTest('deploys from git, then shows the process and the release', async ({ own
 	await expect(job).toContainText('fake: npm run build');
 	await expect(job).toContainText('Tamamlandı');
 	await job.getByRole('button', { name: 'Kapat' }).click();
+	// the next one opens as well: the same script again, after a cancel, and another one
+	const run = (name: string) =>
+		scripts.locator(`[data-script="${name}"]`).getByRole('button', { name: 'Çalıştır…' }).click();
+	await run('build');
+	await runDialog.getByRole('button', { name: 'Vazgeç' }).click();
+	await expect(runDialog).toBeHidden();
+	await run('build');
+	await runDialog.getByRole('button', { name: 'Çalıştır', exact: true }).click();
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	const other = (await scripts
+		.locator('[data-script]:not([data-script="build"])')
+		.first()
+		.getAttribute('data-script'))!;
+	await run(other);
+	await expect(page.getByRole('dialog', { name: `${other} betiğini çalıştır` })).toBeVisible();
+	await page.keyboard.press('Escape');
 
 	// the remote head moved on from the deployed commit
 	await page.getByRole('button', { name: 'Uzak dalı kontrol et' }).click();
@@ -386,6 +403,15 @@ ownTest(
 		// The Files tab is confined to the app directory, lists the release's config files and
 		// opens them in the editor, which comes back to the tab.
 		await page.getByRole('tab', { name: 'Dosyalar' }).click();
+		await expect(page).toHaveURL(/\?tab=files$/);
+		// a terminal opens on the page, as the app's own account
+		await page.getByTestId('files-terminal').click();
+		const shell = page.getByTestId('terminal-dialog');
+		await expect(shell.locator('.xterm-rows')).toContainText(`as app-${id}`, { timeout: 15_000 });
+		await page.keyboard.type('exit');
+		await page.keyboard.press('Enter');
+		await expect(shell.getByText(/Kabuk çıktı/)).toBeVisible();
+		await shell.getByRole('button', { name: 'Pencereden çık' }).click();
 		await expect(page).toHaveURL(/\?tab=files$/);
 		const config = page.getByTestId('app-config-files');
 		await expect(config.locator('[data-config-file="ecosystem.config.cjs"]')).toBeVisible();

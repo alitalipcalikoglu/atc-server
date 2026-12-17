@@ -9,63 +9,46 @@
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
-	import SelectField from '#lib/components/app/SelectField.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import TerminalPane from '#lib/components/app/TerminalPane.svelte';
+	import TerminalPanel from '#lib/components/app/TerminalPanel.svelte';
 	import type { Tone } from '#lib/components/app/tone.js';
 	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { TerminalClient, type TerminalPaneApi } from '#lib/terminal-client.svelte.js';
+	import { TerminalClient } from '#lib/terminal-client.svelte.js';
 	import type { PageProps } from './$types';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { RowActions } from '#lib/row-actions.svelte.js';
-	import Notice from '#lib/components/app/Notice.svelte';
-	import Muted from '#lib/components/app/Muted.svelte';
 	import TerminalStatusBadge from '#lib/components/app/TerminalStatusBadge.svelte';
 
 	let { data }: PageProps = $props();
 
-	let pane: TerminalPaneApi | null = null;
-	const client = new TerminalClient((bytes) => pane?.write(bytes));
+	const client = new TerminalClient();
 	// the account a *new* shell runs as; resumed shells keep their own
-	let user = $state('root');
+	// svelte-ignore state_referenced_locally
+	const newest = page.url.searchParams.has('cwd') ? undefined : data.sessions[0];
+	// svelte-ignore state_referenced_locally
+	let user = $state(newest && data.users.includes(newest.user) ? newest.user : 'root');
 	// `?cwd=/path` (the file manager's "terminal here" button) opens a fresh shell in that directory
 	const cwd = $derived(page.url.searchParams.get('cwd') || undefined);
-	const userOptions = $derived(data.users.map((u) => ({ value: u, label: u })));
-
-	const active = $derived(client.status === 'open' || client.status === 'connecting');
-
-	function start(resume?: string): void {
-		if (!pane) return;
-		pane.reset();
-		// the select follows the shell on screen, so a resumed shell shows the account it runs as
-		const resumedUser = resume ? data.sessions.find((s) => s.id === resume)?.user : undefined;
-		if (resumedUser && data.users.includes(resumedUser)) user = resumedUser;
-		client.connect(pane.size(), resume, {
-			user: resume ? undefined : user,
-			cwd: resume ? undefined : cwd
-		});
-		pane.focus();
-	}
-
-	function closeSession(): void {
-		client.close();
-		void invalidate(REFRESH.terminal);
+	/** Continues a listed shell; the select follows it and shows the account it runs as. */
+	function resume(s: Session): void {
+		if (data.users.includes(s.user)) user = s.user;
+		client.start({}, s.id);
 	}
 
 	const verbs = new RowActions();
 	/** Closes every waiting (detached) shell; the one attached here and those open elsewhere stay. */
 	const closeOthers = () =>
-		verbs.run('closeAll', { keep: active ? (client.sessionId ?? '') : '' }, (data) =>
+		verbs.run('closeAll', { keep: client.active ? (client.sessionId ?? '') : '' }, (data) =>
 			m.terminal_closed_all({ count: Number(data.count ?? 0) })
 		);
 
 	const waiting = $derived(
-		data.sessions.filter((s) => !s.attached && !(active && s.id === client.sessionId)).length
+		data.sessions.filter((s) => !s.attached && !(client.active && s.id === client.sessionId)).length
 	);
 	const sessionState = (s: (typeof data.sessions)[number]): { tone: Tone; text: string } =>
-		active && s.id === client.sessionId
+		client.active && s.id === client.sessionId
 			? { tone: 'ok', text: m.terminal_session_here() }
 			: s.attached
 				? { tone: 'info', text: m.terminal_session_elsewhere() }
@@ -104,50 +87,14 @@
 	{/snippet}
 </PageHeader>
 
-{#if client.status === 'error'}
-	<Notice tone="err">
-		{m.terminal_error_prefix({ message: client.error ?? '' })}
-	</Notice>
-{:else if client.status === 'gone'}
-	<Notice>{m.terminal_gone()}</Notice>
-{/if}
-
-<div class="flex min-w-0 flex-col gap-1.5">
-	<div class="flex min-w-0 flex-wrap items-end gap-3">
-		<div class="w-full max-w-xs">
-			<SelectField
-				id="terminal-user"
-				name="user"
-				label={m.terminal_user_label()}
-				options={userOptions}
-				bind:value={user}
-			/>
-		</div>
-		<div class="flex flex-wrap items-center gap-2">
-			<Button variant={active ? 'secondary' : 'default'} class="tap" onclick={() => start()}>
-				{m.terminal_new()}
-			</Button>
-			{#if active}
-				<ConfirmButton
-					label={m.terminal_close()}
-					title={m.terminal_close_title()}
-					description={m.terminal_close_desc()}
-					confirmLabel={m.terminal_close_confirm()}
-					onconfirm={closeSession}
-				/>
-			{/if}
-		</div>
-	</div>
-	<Muted>{m.terminal_user_help()}</Muted>
-</div>
-
 <!-- The newest shell left open earlier comes back; "Yeni oturum" opens a fresh one. -->
-<TerminalPane
+<TerminalPanel
 	{client}
-	onready={(api: TerminalPaneApi) => {
-		pane = api;
-		start(cwd ? undefined : data.sessions[0]?.id);
-	}}
+	users={data.users}
+	bind:user
+	{cwd}
+	resume={newest?.id}
+	onclosed={() => void invalidate(REFRESH.terminal)}
 />
 
 {#if data.sessions.length}
@@ -200,7 +147,7 @@
 			{#snippet actions(s: Session)}
 				{@const state = sessionState(s)}
 				{#if state.tone !== 'ok'}
-					<Button variant="secondary" class="tap" onclick={() => start(s.id)}>
+					<Button variant="secondary" class="tap" onclick={() => resume(s)}>
 						{m.terminal_resume_action()}
 					</Button>
 				{/if}

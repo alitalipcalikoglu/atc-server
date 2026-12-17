@@ -7,31 +7,22 @@
 const KIT_ANNOUNCER_STYLE_HASH = "'sha256-S8qMpvofolR8Mpjy4kQvEm7m1q8clzU4dfDH0AmvZjo='";
 
 /**
- * Content-Security-Policy directives as a function of the route. `nonce` is the per-response value
- * the page carries in `<meta name="csp-nonce">`: the code editor (CodeMirror) hands it to the style
- * sheets it builds at runtime, so inline styles stay blocked for everything else.
+ * Content-Security-Policy of every page. `nonce` is the per-response value the page carries in
+ * `<meta name="csp-nonce">`: the code editor (CodeMirror) and the terminal (xterm.js) hand it to the
+ * style sheets they build at runtime, so inline styles stay blocked for everything else.
  */
-export function cspFor(pathname: string, host?: string, nonce?: string): string {
-	// xterm.js needs inline styles: the terminal route and the container detail page (console tab).
-	const terminal = /^(\/en)?\/(terminal(\/|$)|docker\/[^/]+$)/.test(pathname);
+export function cspFor(host?: string, nonce?: string): string {
 	const directives: Record<string, string[]> = {
 		'default-src': ["'self'"],
 		'script-src': ["'self'"],
-		'style-src': terminal
-			? ["'self'", "'unsafe-inline'"]
-			: nonce
-				? ["'self'", `'nonce-${nonce}'`]
-				: ["'self'"],
-		// xterm.js sets style attributes on its rows; only the terminal route allows that.
-		'style-src-attr': terminal
-			? ["'unsafe-inline'"]
-			: ["'unsafe-hashes'", KIT_ANNOUNCER_STYLE_HASH],
+		'style-src': nonce ? ["'self'", `'nonce-${nonce}'`] : ["'self'"],
+		'style-src-attr': ["'unsafe-hashes'", KIT_ANNOUNCER_STYLE_HASH],
 		'img-src': ["'self'", 'data:'],
 		'font-src': ["'self'"],
 		'manifest-src': ["'self'"],
 		'worker-src': ["'self'"],
-		// Older WebKit does not treat 'self' as covering ws:/wss:, so the terminal route names the socket origin.
-		'connect-src': terminal && host ? ["'self'", `ws://${host}`, `wss://${host}`] : ["'self'"],
+		// Older WebKit does not treat 'self' as covering ws:/wss:, so the terminal's socket origin is named.
+		'connect-src': host ? ["'self'", `ws://${host}`, `wss://${host}`] : ["'self'"],
 		'frame-ancestors': ["'none'"],
 		'base-uri': ["'self'"],
 		'form-action': ["'self'"]

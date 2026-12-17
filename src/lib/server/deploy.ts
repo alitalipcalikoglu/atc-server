@@ -127,7 +127,7 @@ const INSTALL_SCRIPT = [
 	...DETECT_PM,
 	'[ "$pm" = npm ] || echo "this project uses $pm: installing with $pm instead of npm"',
 	'case "$pm" in',
-	'pnpm) if [ -f pnpm-lock.yaml ]; then exec pnpm install --frozen-lockfile --prod=false; fi; exec pnpm install --no-frozen-lockfile --prod=false;;',
+	'pnpm) if [ -f pnpm-lock.yaml ]; then exec pnpm install --frozen-lockfile --no-prod; fi; exec pnpm install --no-frozen-lockfile --no-prod;;',
 	'yarn) if [ -f yarn.lock ] && ! grep -q "^__metadata:" yarn.lock; then exec yarn install --frozen-lockfile --production=false; fi',
 	'  if [ -f yarn.lock ]; then exec yarn install --immutable; fi; exec yarn install;;',
 	'bun) if [ -f bun.lock ] || [ -f bun.lockb ]; then exec bun install --frozen-lockfile; fi; exec bun install;;',
@@ -534,7 +534,13 @@ export async function runDeploy(
 	};
 	/** Starts every entry of the release's plan and drops processes of the app that it no longer has. */
 	const startFor = async (dir: string): Promise<string[]> => {
-		const plan: StartPlan = await resolveStartPlan(row, dir, nodeBin, planAgent);
+		const plan: StartPlan = await resolveStartPlan(
+			row,
+			dir,
+			nodeBin,
+			planAgent,
+			`${INSTALL_DIR}/static-server.mjs`
+		);
 		const names = processNames(base, plan);
 		emit(
 			`-- start: ${plan.kind === 'script' ? row.script : `${plan.file} (${plan.entries.map((e) => e.name).join(', ')})`}`

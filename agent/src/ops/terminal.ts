@@ -11,6 +11,7 @@ import { log } from '../log.ts';
 const SCROLLBACK_BYTES = 256 * 1024;
 const DETACHED_TTL_MS = 10 * 60_000;
 const MAX_SESSIONS = 20;
+const SHELL_RC = '/opt/atc-server/current/install/terminal-rc';
 
 type Session = {
 	id: string;
@@ -62,7 +63,8 @@ setInterval(() => {
 /** The pty's program: a host login shell for `account`, or a shell inside `container`. */
 export function shellCommand(
 	account: { shell: string; uid: number },
-	container: string | undefined
+	container: string | undefined,
+	ownPath = false
 ): { file: string; args: string[]; shell: string } {
 	if (container)
 		return {
@@ -77,6 +79,8 @@ export function shellCommand(
 			],
 			shell: 'sh'
 		};
+	// a login shell may set PATH anew, so one with its own folders starts through the panel's file
+	if (ownPath) return { file: '/bin/bash', args: ['--rcfile', SHELL_RC], shell: '/bin/bash' };
 	const shell =
 		account.shell && !account.shell.endsWith('nologin') && !account.shell.endsWith('/false')
 			? account.shell
@@ -84,14 +88,14 @@ export function shellCommand(
 	return { file: shell, args: ['-l'], shell };
 }
 
-defineOp('terminal.open', async ({ cols, rows, cwd, user, container }) => {
+defineOp('terminal.open', async ({ cols, rows, cwd, user, container, env, path }) => {
 	if (sessions.size >= MAX_SESSIONS)
 		throw new AgentError('conflict', `at most ${MAX_SESSIONS} terminal sessions`);
 	const name = user ?? 'root';
 	// the shell runs as the chosen account: its uid/gid, home and login shell from passwd
 	const account = parsePasswd(await readFile('/etc/passwd', 'utf8')).find((u) => u.name === name);
 	if (!account) throw new AgentError('not_found', `user ${name} not found`);
-	const program = shellCommand(account, container);
+	const program = shellCommand(account, container, Boolean(path?.length));
 	const shell = program.shell;
 	const id = randomUUID();
 	const dir = container ? '/' : (cwd ?? account.home);
@@ -107,6 +111,8 @@ defineOp('terminal.open', async ({ cols, rows, cwd, user, container }) => {
 		cwd: dir,
 		...asUser,
 		env: {
+			...(container ? {} : env),
+			...(path?.length ? { ATC_SHELL_PATH: path.join(':') } : {}),
 			TERM: 'xterm-256color',
 			HOME: account.home,
 			USER: name,

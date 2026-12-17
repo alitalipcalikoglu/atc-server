@@ -178,13 +178,14 @@
 </Dialog.Root>
 
 <AlertDialog.Root
-	open={conflict !== null}
-	onOpenChange={(v) => {
-		if (!v && conflict) {
-			conflict.resolve(false);
+	bind:open={
+		() => conflict !== null,
+		(v) => {
+			if (v) return;
+			conflict?.resolve(false);
 			conflict = null;
 		}
-	}}
+	}
 >
 	<AlertDialog.Content>
 		<AlertDialog.Header>

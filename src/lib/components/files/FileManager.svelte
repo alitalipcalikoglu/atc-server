@@ -56,6 +56,7 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { href } from '#lib/href.js';
 	import SwitchField from '#lib/components/app/SwitchField.svelte';
+	import TerminalDialog from '#lib/components/app/TerminalDialog.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
@@ -63,7 +64,8 @@
 		base = '/files',
 		actionPrefix = '',
 		scope,
-		start
+		start,
+		user = 'root'
 	}: {
 		/** The listing the page loaded; not needed when `start` is given. */
 		data?: FileListData;
@@ -75,7 +77,12 @@
 		actionPrefix?: string;
 		/** Embedded mode: the directory to open; the listing is fetched and browsed in place. */
 		start?: string;
+		/** The account a terminal opened here runs as. */
+		user?: string;
 	} = $props();
+
+	/** The folder a terminal was asked for; the dialog closes by forgetting it. */
+	let shellAt = $state<string | null>(null);
 
 	// the mode is fixed when the manager mounts
 	// svelte-ignore state_referenced_locally
@@ -252,8 +259,7 @@
 						<HeaderIconButton
 							label={m.files_open_terminal()}
 							icon={TerminalIcon}
-							href={href(`/terminal?cwd=${encodeURIComponent(q.path)}`)}
-							reload
+							onclick={() => (shellAt = q.path)}
 							testid="files-terminal"
 						/>
 					{/if}
@@ -462,4 +468,17 @@
 		actionBase={embedded ? base : undefined}
 	/>
 	<JobDialog bind:jobId title={jobTitles[jobKind]()} />
+{/if}
+
+{#if shellAt !== null}
+	<TerminalDialog
+		bind:open={
+			() => shellAt !== null,
+			(v) => {
+				if (!v) shellAt = null;
+			}
+		}
+		{user}
+		cwd={shellAt}
+	/>
 {/if}
