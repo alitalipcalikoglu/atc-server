@@ -146,3 +146,6 @@
 - 2026-12-17 — Karar (kullanıcı): bir kapsayıcıya ve yığındaki her uygulamaya ayrı ayrı web sitesi bağlanır, sitenin ayarı kapsayıcıdan kendiliğinden kaydedilir (faz 26, faz 25'ten önce).
 - 2026-12-17 — v1.9.0: işletim sistemi katmanı, Debian 12/13, Ubuntu 26.04, açılmış yedek uyarısı.
 - 2026-12-17 — Karar (kullanıcı): panel eklenen depoyu kendisi tanır (Node sürümü, env, kalıcı yollar, anlaşılır hata açıklaması); faz 27 olarak sıraya alındı. Sıra: genişletilmiş `test:os` → 26 → 25 → 27.
+- 2026-12-17 — Genişletilmiş `test:os` beş sistemde geçti (22.04, 24.04, 26.04, Debian 12, 13). Bulunan ve düzeltilen panel hataları: start betiği olmayan projeler, pnpm 12'nin `--prod=false` seçeneğini reddetmesi, açılışta panelin ajandan önce başlaması. Projeler dal ile kurulur (panel commit sabitlemez), kurulan commit çıktıya yazılır.
+- 2026-12-17 — Karar (kullanıcı): terminal tek bileşendir (`TerminalPanel`); Dosyalar'daki simge sayfadan ayrılmadan pencere açar, uygulamada uygulamanın hesabıyla. Terminal için CSP istisnası yoktur (`src/lib/xterm-csp.ts`).
+- 2026-12-17 — v1.10.0: terminal penceresi, uygulama Node'u terminalde, derleme çıktısından başlatma, kapsamlı sistem denemesi.

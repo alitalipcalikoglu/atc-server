@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-17
+
 ### Eklenenler
 - Uygulamalar: package.json içinde start betiği olmayan projeler de açılır. Panel derleme çıktısını tanır: SvelteKit, Nuxt ve Astro sunucularını başlatır, yalnızca dosya üreten projelerin (Astro, Vite, Next.js dışa aktarımı…) klasörünü yayınlar.
 - `npm run test:os` her işletim sisteminde siteleri, uygulamaları, GitHub'daki açık projeleri, veritabanlarını, Docker yığınlarını ve yedekleri de dener; sistemi yeniden başlatıp hepsine bir daha bakar.
@@ -13,6 +15,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Terminal ve kapsayıcı konsolu da öbür sayfalarla aynı sıkı içerik güvenliği politikasıyla (CSP) çalışır.
 
 ### Düzeltilenler
+- Sunucu yeniden başlarken panel ajandan önce açılırsa ilk başlatması hata veriyor ve panel birkaç saniye geç geliyordu.
 - Telefonda menüden bir sayfa seçilince menü kendiliğinden kapanır.
 - Terminal: bir uygulamanın hesabıyla açılan terminalde `node`, `npm`, `pnpm`, `yarn` ve `bun` bulunmuyordu. Artık uygulamanın kendi Node sürümü ve ortam değişkenleriyle açılır.
 - Uygulamalar: pnpm 12 kullanan projelerin paket kurulumu `unexpected value 'false' for '--prod'` hatasıyla bitiyordu.

@@ -41,7 +41,14 @@ Listede yalnızca sıfırdan kurulumu denenmiş sürümler vardır; başka bir s
 | Debian 12 | Temiz sistem (kapsayıcı), arm64 | 17.12.2026 |
 | Debian 13 | Temiz sistem (kapsayıcı), arm64 | 17.12.2026 |
 
-Her denemede panel sıfırdan kurulur; güvenlik duvarı, SSH portu, otomatik yamalar, sistem dili, kullanıcılar, fail2ban, paket güncelleme ve Docker kurulumu gerçekten çalıştırılır: `npm run test:os`. Kurulum betiği amd64'ü de destekler, ancak bu denemeler arm64 üzerinde yapılmıştır.
+Deneme (`npm run test:os`) her sistemde aynıdır ve panelin kendi formlarını kullanır:
+
+- **Sistem:** kurulum, güvenlik duvarı, SSH portu, otomatik yamalar, dil, kullanıcılar, fail2ban, paket güncelleme, Docker kurulumu.
+- **Siteler ve uygulamalar:** zip ile yayınlama, eski sürüme dönme, durdurma ve başlatma; GitHub'daki açık projelerin değiştirilmeden kurulması (düz HTML, Express, SvelteKit, Next.js, pnpm ile Nuxt, Astro).
+- **Veriler:** PostgreSQL, MariaDB, Redis ve Valkey'de yedek alıp geri yükleme; Docker yığını ve volume'u; yedek deposundan dosya ve veritabanı geri alma.
+- **Yeniden başlatma:** sistem kapanıp açılınca hepsinin kendiliğinden gelmesi, ardından silinince geride bir şey kalmaması.
+
+Kapsayıcıda denenemeyenler yalnızca Ubuntu 22.04 sanal sunucusunda denenmiştir: DNS ayarı, takas alanı, diskler ve uzak diskler. Kurulum betiği amd64'ü de destekler, ancak bütün denemeler arm64 üzerinde yapılmıştır.
 
 ## Kurulum
 

@@ -22,7 +22,7 @@ Panel, işletim sistemine özgü her şeyi tek bir yerden sorar: `agent/src/os/`
 2. **Liste:** Profili `index.ts` içindeki `PLATFORMS` dizisine ekleyin.
 3. **Kurulum betiği:** `install.sh` içindeki "operating system" bölümüne aynı `id` ile bir satır ekleyin: desteklenen sürümler, paketleri ve Caddy'yi kuran işlevler. Sürüm listesi profildekiyle aynı olmalıdır; test karşılaştırır.
 4. **Testler:** `npm run test:unit`. `os.test.ts` yeni profili kendiliğinden sınar. Yeni sürücünün çıktı ayrıştırıcıları için gerçek çıktılarla ayrıca test yazın.
-5. **Temiz sistem denemesi:** `npm run test:os -- debian:13` (Docker gerekir). Sistemi temiz bir kapsayıcıda açar, paneli kurar ve sisteme özgü bütün değişiklikleri gerçekten yapar. Yeni sistemin `apt` dışındaki bir paket yöneticisi varsa `scripts/os-test/Dockerfile` da uyarlanır.
+5. **Temiz sistem denemesi:** `npm run test:os -- debian:13` (Docker gerekir). Sistemi temiz bir kapsayıcıda açar, paneli kurar ve sisteme özgü bütün değişiklikleri gerçekten yapar. Ardından panelin özelliklerini (siteler, uygulamalar, GitHub projeleri, veritabanları, Docker, yedek) kullanır, sistemi yeniden başlatıp hepsine bir daha bakar; bu bölüm (`scripts/os-test/features.mjs`) her sistemde aynıdır. Bir sistem yaklaşık 10 dakika sürer. Yeni sistemin `apt` dışındaki bir paket yöneticisi varsa `scripts/os-test/Dockerfile` da uyarlanır.
 6. **Gerçek makine:** Temiz bir sanal makineye kurun ve uygunluk denetimini çalıştırın. Hiçbir şeyi değiştirmez:
 
    ```bash

@@ -245,6 +245,11 @@ const before = {
 };
 
 const after = {
+	'panel after a restart': async () => {
+		await until(() => page('/').then((p) => p.username), 'the panel does not answer');
+		for (const unit of ['atc-agent', 'atc-panel', 'pm2-root'])
+			must(sh(`systemctl show -P NRestarts ${unit}`) === '0', `${unit} failed at its first start`);
+	},
 	'sites after a restart': async () => {
 		await shows('zip-site.test', 'first', '/', 180_000);
 		await shows('git-site.test', STATIC.text);
@@ -260,7 +265,6 @@ const after = {
 		for (const e of ['mariadb', 'redis', 'valkey']) await answers(`os-${e}`, 'kept');
 	},
 	'stack after a restart': () => until(() => stackPage() === 'kept', 'the stack does not answer'),
-	'panel after a restart': async () => must((await page('/')).username, 'the session is gone'),
 	'removing everything': async () => {
 		await job(
 			(await action('/docker?/deleteStack', { name: 'os-stack', removeVolumes: '1' })).jobId
