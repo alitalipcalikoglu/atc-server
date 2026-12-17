@@ -1,5 +1,4 @@
 <script lang="ts">
-	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
 	import ServiceActionMenu from '#lib/components/app/ServiceActionMenu.svelte';
@@ -63,41 +62,38 @@
 					onchange={(v: Scope) => (scope = v)}
 				/>
 			</div>
-			{#if visible.length === 0}
-				<EmptyState title={m.services_empty_title()} description={m.services_empty_description()} />
-			{:else}
-				<RecordTable
-					label={m.services_title()}
-					items={visible}
-					rowKey={(svc: ServiceRow) => svc.name}
-					row={(svc: ServiceRow) => ({ 'data-testid': 'service-row', 'data-unit': svc.name })}
-					columns={[
-						{ label: m.services_col_name(), main: true, cell: nameCell },
-						{
-							label: m.services_col_description(),
-							hideBelow: 'lg',
-							muted: true,
-							text: (svc: ServiceRow) => svc.description
-						},
-						{ label: m.services_col_status(), cell: statusCell },
-						{
-							label: m.services_col_enabled(),
-							hideBelow: 'sm',
-							text: (svc: ServiceRow) => enabledLabel(svc.enabled)
-						}
-					]}
-				>
-					{#snippet actions(svc: ServiceRow)}
-						<ServiceActionMenu
-							name={svc.name}
-							active={svc.active}
-							enabled={svc.enabled}
-							{busy}
-							{run}
-						/>
-					{/snippet}
-				</RecordTable>
-			{/if}
+			<RecordTable
+				label={m.services_title()}
+				items={visible}
+				empty={{ title: m.services_empty_title(), description: m.services_empty_description() }}
+				rowKey={(svc: ServiceRow) => svc.name}
+				row={(svc: ServiceRow) => ({ 'data-testid': 'service-row', 'data-unit': svc.name })}
+				columns={[
+					{ label: m.services_col_name(), main: true, cell: nameCell },
+					{
+						label: m.services_col_description(),
+						hideBelow: 'lg',
+						muted: true,
+						text: (svc: ServiceRow) => svc.description
+					},
+					{ label: m.services_col_status(), cell: statusCell },
+					{
+						label: m.services_col_enabled(),
+						hideBelow: 'sm',
+						text: (svc: ServiceRow) => enabledLabel(svc.enabled)
+					}
+				]}
+			>
+				{#snippet actions(svc: ServiceRow)}
+					<ServiceActionMenu
+						name={svc.name}
+						active={svc.active}
+						enabled={svc.enabled}
+						{busy}
+						{run}
+					/>
+				{/snippet}
+			</RecordTable>
 		</SectionCard>
 	{/snippet}
 </ServiceActionRunner>

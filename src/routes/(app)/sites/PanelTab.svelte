@@ -3,7 +3,6 @@
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
@@ -12,6 +11,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
+	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
 
 	/** Time for the panel to restart (and Caddy to obtain a certificate) before the redirect. */
 	const COUNTDOWN_SECONDS = 5;
@@ -87,12 +87,14 @@
 			bind:value={domain}
 			inputmode="url"
 		/>
-		<input type="hidden" name="tls" value={tls ? '1' : '0'} />
-		<SettingRow label={m.sites_field_tls()} description={m.sites_panel_tls_desc()}>
-			{#snippet control()}
-				<Switch id="panel-tls" bind:checked={tls} aria-label={m.sites_field_tls()} />
-			{/snippet}
-		</SettingRow>
+		<SwitchRow
+			id="panel-tls"
+			name="tls"
+			values={['1', '0']}
+			label={m.sites_field_tls()}
+			description={m.sites_panel_tls_desc()}
+			bind:checked={tls}
+		/>
 		<div>
 			<LoadingButton
 				type="button"

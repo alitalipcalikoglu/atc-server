@@ -1,23 +1,19 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
-	import { toast } from 'svelte-sonner';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LogView from '#lib/components/app/LogView.svelte';
-	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { actionUrl } from '#lib/action-url.js';
 	import { formatBytes } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { ActionOutcome } from '#lib/services.js';
 	import type { LogRow } from '#lib/services.js';
 	import { createSseClient } from '#lib/sse-client.svelte.js';
 	import EraserIcon from '@lucide/svelte/icons/eraser';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import LiveLogSwitch from '#lib/components/app/LiveLogSwitch.svelte';
 
 	/** The browser keeps this many lines; older ones scroll away. */
 	const MAX_LINES = 2000;
@@ -83,14 +79,8 @@
 			title={m.docker_logs_clear_title({ name })}
 			description={m.docker_logs_clear_desc()}
 			confirmLabel={m.docker_logs_clear_confirm()}
-			onresult={(r: ActionOutcome) => {
-				if (r.type === 'success' && r.data?.ok)
-					toast.success(
-						m.docker_logs_cleared({ size: formatBytes(Number(r.data.freedBytes ?? 0)) })
-					);
-				else if (r.type === 'success' && typeof r.data?.error === 'string')
-					toast.error(r.data.error);
-			}}
+			done={(data: Record<string, unknown>) =>
+				m.docker_logs_cleared({ size: formatBytes(Number(data.freedBytes ?? 0)) })}
 		/>
 	{/snippet}
 
@@ -101,16 +91,7 @@
 		<span class="text-sm text-muted-foreground" data-testid="logs-count">
 			{m.journal_count({ count: rows.length })}
 		</span>
-		<div class="flex min-h-9 items-center gap-2">
-			<Switch id="docker-logs-live" bind:checked={live} />
-			<Label for="docker-logs-live">{m.journal_live()}</Label>
-			{#if live}
-				<StatusBadge
-					tone={sse.connected ? 'ok' : 'warn'}
-					text={sse.connected ? m.journal_live_connected() : m.journal_live_reconnecting()}
-				/>
-			{/if}
-		</div>
+		<LiveLogSwitch id="docker-logs-live" bind:live connected={sse.connected} />
 	</div>
 	{#if rows.length === 0 && !live}
 		<EmptyState title={m.docker_logs_empty_title()} description={m.docker_logs_empty_desc()} />

@@ -1,7 +1,9 @@
 <script lang="ts">
 	import type { Component, Snippet } from 'svelte';
 	import { enhance } from '$app/forms';
-	import type { ActionOutcome } from '#lib/services.js';
+	import { toast } from 'svelte-sonner';
+	import { FormSubmit, PageSubmit } from '#lib/form-submit.svelte.js';
+	import type { Done } from '#lib/row-actions.svelte.js';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
 
 	let {
@@ -11,7 +13,8 @@
 		title,
 		description,
 		confirmLabel,
-		onresult,
+		done,
+		failed,
 		open = $bindable(false),
 		trigger = true,
 		icon,
@@ -25,8 +28,13 @@
 		title: string;
 		description: string;
 		confirmLabel: string;
-		/** Called with the action result, right before the page data is refreshed. */
-		onresult?: (result: ActionOutcome) => void;
+		/**
+		 * What a success says, as a toast; called before the page data is fetched again, which may
+		 * remove this very form. Without `done` and `failed` the answer is in the page's `form`.
+		 */
+		done?: Done;
+		/** Shows the error somewhere else than in a toast. */
+		failed?: (error: string, data: Record<string, unknown> | undefined) => void;
 		open?: boolean;
 		trigger?: boolean;
 		icon?: Snippet;
@@ -35,19 +43,19 @@
 	} = $props();
 
 	let form: HTMLFormElement | undefined = $state();
+	const own = new FormSubmit({
+		refresh: 'always',
+		onok: (data) => {
+			const text = done?.(data);
+			if (text) toast.success(text);
+		},
+		onerror: (error, data) => (failed ? failed(error, data) : toast.error(error))
+	});
+	const inPage = new PageSubmit();
+	const send = $derived(done || failed ? own : inPage);
 </script>
 
-<form
-	bind:this={form}
-	method="POST"
-	{action}
-	use:enhance={() =>
-		async ({ result, update }) => {
-			// report first: the refreshed data may remove this very form (nothing left to clear)
-			onresult?.(result);
-			await update({ reset: false });
-		}}
->
+<form bind:this={form} method="POST" {action} use:enhance={(input) => send.enhance(input)}>
 	{#each Object.entries(fields) as [name, value] (name)}
 		<input type="hidden" {name} {value} />
 	{/each}

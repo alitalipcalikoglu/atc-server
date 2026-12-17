@@ -6,23 +6,22 @@
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import LogView from '#lib/components/app/LogView.svelte';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
-	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import { formatBytes } from '#lib/format.js';
 	import { toLogRow } from '#lib/journal.js';
-	import { reportLogClear as reportClear } from '#lib/log-clear.js';
+	import { clearedText } from '#lib/log-clear.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { JOURNAL_LINE_OPTIONS, JOURNAL_MAX_CLIENT_LINES, type LogRow } from '#lib/services.js';
 	import { createSseClient } from '#lib/sse-client.svelte.js';
 	import type { JournalEntry } from '#lib/shared/agent/ops.js';
 	import EraserIcon from '@lucide/svelte/icons/eraser';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import LiveLogSwitch from '#lib/components/app/LiveLogSwitch.svelte';
 
 	type Filter = { unit?: string; priority?: number; grep?: string; lines: number; boot: boolean };
 	let {
@@ -139,7 +138,7 @@
 				size: journalBytes === null ? '?' : formatBytes(journalBytes)
 			})}
 			confirmLabel={m.journal_clear_confirm()}
-			onresult={reportClear}
+			done={clearedText}
 		/>
 	{/snippet}
 
@@ -190,16 +189,7 @@
 	</form>
 
 	<div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
-		<div class="flex min-h-9 items-center gap-2">
-			<Switch id="journal-live" bind:checked={live} />
-			<Label for="journal-live">{m.journal_live()}</Label>
-			{#if live}
-				<StatusBadge
-					tone={sse.connected ? 'ok' : 'warn'}
-					text={sse.connected ? m.journal_live_connected() : m.journal_live_reconnecting()}
-				/>
-			{/if}
-		</div>
+		<LiveLogSwitch id="journal-live" bind:live connected={sse.connected} />
 		<span class="text-sm text-muted-foreground" data-testid="journal-count">
 			{m.journal_count({ count: rows.length })}
 		</span>

@@ -2,8 +2,6 @@
 	// Add or edit a remote disk. The fields follow the kind; the server tries the connection first.
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import NumberField from '#lib/components/app/NumberField.svelte';
 	import SecretField from '#lib/components/app/SecretField.svelte';
@@ -20,6 +18,7 @@
 		type RemoteDiskView,
 		type SecretField as Secret
 	} from '#lib/remote-disks.js';
+	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
 
 	let {
 		open = $bindable(false),
@@ -303,17 +302,11 @@
 				/>
 			</div>
 		{/if}
-		<div class="flex min-w-0 items-start justify-between gap-4">
-			<div class="min-w-0">
-				<Label for="rdisk-readonly">{m.rdisk_readonly()}</Label>
-				<p class="text-sm text-muted-foreground">{m.rdisk_readonly_help()}</p>
-			</div>
-			<Switch
-				id="rdisk-readonly"
-				bind:checked={
-					() => f.readOnly === 'true', (v: boolean) => (f.readOnly = v ? 'true' : 'false')
-				}
-			/>
-		</div>
+		<SwitchRow
+			id="rdisk-readonly"
+			label={m.rdisk_readonly()}
+			description={m.rdisk_readonly_help()}
+			bind:checked={() => f.readOnly === 'true', (on) => (f.readOnly = String(on))}
+		/>
 	{/snippet}
 </FormDialog>

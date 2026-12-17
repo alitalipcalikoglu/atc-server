@@ -1,16 +1,12 @@
 <script lang="ts">
-	import { toast } from 'svelte-sonner';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
-	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import { formatBytes, formatPercent } from '#lib/format.js';
-	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { defaultOrder, shortCommand, type ProcessSort, type SortOrder } from '#lib/processes.js';
 	import type { ProcessRow } from '#lib/server/system.js';
-	import type { ActionOutcome } from '#lib/services.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import RowMenu from '#lib/components/app/RowMenu.svelte';
@@ -30,7 +26,6 @@
 	} = $props();
 
 	let query = $state('');
-	const visible = $derived(processes.filter((p) => matchesQuery(query, p.pid, p.user, p.command)));
 
 	let error = $state<string | null>(null);
 	/** The row whose full command line is open in the dialog. */
@@ -52,19 +47,14 @@
 		confirmOpen = true;
 	}
 
-	function killed(result: ActionOutcome): void {
-		const p = pending;
-		if (!p) return;
-		const data =
-			result.type === 'success' ? (result.data as { ok?: boolean; error?: string }) : null;
-		if (data?.ok) {
-			error = null;
-			toast.success(
-				m.processes_kill_done({ command: p.row.command, pid: p.row.pid, signal: p.signal })
-			);
-		} else if (result.type !== 'redirect') {
-			error = data?.error ?? m.services_error_invalid();
-		}
+	function killed(): string | void {
+		error = null;
+		if (pending)
+			return m.processes_kill_done({
+				command: pending.row.command,
+				pid: pending.row.pid,
+				signal: pending.signal
+			});
 	}
 </script>
 
@@ -92,61 +82,58 @@
 		<RefreshButton scope="services" />
 	{/snippet}
 
-	{#if processes.length === 0}
-		<EmptyState title={m.processes_empty_title()} description={m.processes_empty_description()} />
-	{:else if visible.length === 0}
-		<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
-	{:else}
-		<RecordTable
-			label={m.processes_title()}
-			items={visible}
-			rowKey={(p: ProcessRow) => p.pid}
-			row={(p: ProcessRow) => ({ 'data-testid': 'process-row', 'data-command': p.command })}
-			columns={[
-				{ label: m.processes_col_pid(), sort: sorting('pid'), text: (p: ProcessRow) => p.pid },
-				{
-					label: m.processes_col_user(),
-					sort: sorting('user'),
-					hideBelow: 'md',
-					text: (p: ProcessRow) => p.user
-				},
-				{
-					label: m.processes_col_cpu(),
-					sort: sorting('cpu'),
-					right: true,
-					text: (p: ProcessRow) => formatPercent(p.cpuPct)
-				},
-				{
-					label: m.processes_col_mem(),
-					sort: sorting('mem'),
-					hideBelow: 'sm',
-					right: true,
-					text: (p: ProcessRow) => formatPercent(p.memPct)
-				},
-				{
-					label: m.processes_col_rss(),
-					sort: sorting('rss'),
-					hideBelow: 'md',
-					right: true,
-					text: (p: ProcessRow) => formatBytes(p.rssBytes)
-				},
-				{
-					label: m.processes_col_elapsed(),
-					sort: sorting('elapsed'),
-					hideBelow: 'lg',
-					text: (p: ProcessRow) => p.elapsed
-				},
-				{ label: m.processes_col_command(), sort: sorting('command'), cell: command }
-			]}
-		>
-			{#snippet actions(p: ProcessRow)}
-				<RowMenu label={m.processes_row_menu({ pid: p.pid })}>
-					<RowMenuItem label={m.processes_kill()} onselect={() => ask(p, 'TERM')} />
-					<RowMenuItem label={m.processes_kill_force()} danger onselect={() => ask(p, 'KILL')} />
-				</RowMenu>
-			{/snippet}
-		</RecordTable>
-	{/if}
+	<RecordTable
+		label={m.processes_title()}
+		items={processes}
+		empty={{ title: m.processes_empty_title(), description: m.processes_empty_description() }}
+		{query}
+		match={(p: ProcessRow) => [p.pid, p.user, p.command]}
+		rowKey={(p: ProcessRow) => p.pid}
+		row={(p: ProcessRow) => ({ 'data-testid': 'process-row', 'data-command': p.command })}
+		columns={[
+			{ label: m.processes_col_pid(), sort: sorting('pid'), text: (p: ProcessRow) => p.pid },
+			{
+				label: m.processes_col_user(),
+				sort: sorting('user'),
+				hideBelow: 'md',
+				text: (p: ProcessRow) => p.user
+			},
+			{
+				label: m.processes_col_cpu(),
+				sort: sorting('cpu'),
+				right: true,
+				text: (p: ProcessRow) => formatPercent(p.cpuPct)
+			},
+			{
+				label: m.processes_col_mem(),
+				sort: sorting('mem'),
+				hideBelow: 'sm',
+				right: true,
+				text: (p: ProcessRow) => formatPercent(p.memPct)
+			},
+			{
+				label: m.processes_col_rss(),
+				sort: sorting('rss'),
+				hideBelow: 'md',
+				right: true,
+				text: (p: ProcessRow) => formatBytes(p.rssBytes)
+			},
+			{
+				label: m.processes_col_elapsed(),
+				sort: sorting('elapsed'),
+				hideBelow: 'lg',
+				text: (p: ProcessRow) => p.elapsed
+			},
+			{ label: m.processes_col_command(), sort: sorting('command'), cell: command }
+		]}
+	>
+		{#snippet actions(p: ProcessRow)}
+			<RowMenu label={m.processes_row_menu({ pid: p.pid })}>
+				<RowMenuItem label={m.processes_kill()} onselect={() => ask(p, 'TERM')} />
+				<RowMenuItem label={m.processes_kill_force()} danger onselect={() => ask(p, 'KILL')} />
+			</RowMenu>
+		{/snippet}
+	</RecordTable>
 </SectionCard>
 
 {#if pending}
@@ -166,7 +153,8 @@
 		confirmLabel={p.signal === 'TERM'
 			? m.processes_kill_confirm()
 			: m.processes_kill_force_confirm()}
-		onresult={killed}
+		done={killed}
+		failed={(message: string) => (error = message)}
 	/>
 {/if}
 

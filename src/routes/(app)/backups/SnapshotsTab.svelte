@@ -18,10 +18,8 @@
 	import type { BackupData } from '#lib/server/backup-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import FilterTabs from '#lib/components/app/FilterTabs.svelte';
-	import type { ActionOutcome } from '#lib/services.js';
 	import { actionUrl } from '#lib/action-url.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
-	import { toast } from 'svelte-sonner';
 	import { page } from '$app/state';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
@@ -113,11 +111,7 @@
 						title={m.backup_restore_delete_title()}
 						description={m.backup_restore_delete_desc({ path: restorePath(r.log) })}
 						confirmLabel={m.backup_restore_delete_confirm()}
-						onresult={(res: ActionOutcome) => {
-							if (res.type === 'success' && res.data?.ok) toast.success(m.backup_restore_deleted());
-							else if (res.type === 'success' && typeof res.data?.error === 'string')
-								toast.error(res.data.error);
-						}}
+						done={() => m.backup_restore_deleted()}
 					/>
 				</div>
 			</div>
@@ -171,17 +165,16 @@
 			<p class="text-sm text-muted-foreground" aria-busy="true">{m.backup_snapshots_loading()}</p>
 		{:else if !data.snapshots}
 			<p class="text-sm text-destructive" role="alert">{m.backup_snapshots_error()}</p>
-		{:else if data.snapshots.length === 0}
-			<EmptyState
-				icon={ArchiveIcon}
-				title={m.backup_snapshots_empty_title()}
-				description={m.backup_snapshots_empty_desc()}
-			/>
 		{:else}
 			<RecordTable
 				label={m.backup_snapshots_table()}
 				testid="snapshots-table"
 				items={data.snapshots}
+				empty={{
+					icon: ArchiveIcon,
+					title: m.backup_snapshots_empty_title(),
+					description: m.backup_snapshots_empty_desc()
+				}}
 				rowKey={(s: SnapshotView) => s.id}
 				row={(s: SnapshotView) => ({
 					'data-testid': 'snapshot-row',

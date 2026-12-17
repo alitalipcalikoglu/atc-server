@@ -1,24 +1,20 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
-	import { toast } from 'svelte-sonner';
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
-	import { invalidateAll } from '$app/navigation';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import SecretField from '#lib/components/app/SecretField.svelte';
-	import SettingRow from '#lib/components/app/SettingRow.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import { actionUrl } from '#lib/action-url.js';
-	import { postAction } from '#lib/post-action.js';
-	import type { SourceFlag } from '#lib/updates.js';
 	import type { UpdatesData } from '#lib/server/update-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
+	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
+	import { RowActions } from '#lib/row-actions.svelte.js';
 
 	let { data }: { data: UpdatesData } = $props();
 
@@ -35,15 +31,11 @@
 		}
 	});
 	let saved = $state(false);
-	let pending = $state<SourceFlag | null>(null);
 
-	async function removeToken(): Promise<void> {
-		const res = await postAction(actionUrl(page.url.search, 'updateTokenClear'), {});
-		if (res.ok) {
-			toast.success(m.selfupdate_token_removed());
-			await invalidateAll();
-		} else toast.error(res.error);
-	}
+	const verbs = new RowActions();
+	const removeToken = async (): Promise<void> => {
+		await verbs.run('updateTokenClear', {}, () => m.selfupdate_token_removed());
+	};
 
 	const toggles = $derived([
 		{
@@ -63,17 +55,6 @@
 			off: m.selfupdate_auto_off()
 		}
 	]);
-
-	async function toggle(t: (typeof toggles)[number], value: boolean): Promise<void> {
-		pending = t.flag;
-		const res = await postAction(actionUrl(page.url.search, 'updateFlag'), {
-			flag: t.flag,
-			value: String(value)
-		});
-		pending = null;
-		if (res.ok) toast.success(value ? t.on : t.off);
-		else toast.error(res.error);
-	}
 </script>
 
 <SectionCard
@@ -129,15 +110,16 @@
 	</form>
 	<div class="divide-y border-t">
 		{#each toggles as t (t.flag)}
-			<SettingRow label={t.label} description={t.description}>
-				{#snippet control()}
-					<Switch
-						bind:checked={() => t.value, (v) => void toggle(t, v)}
-						disabled={pending !== null}
-						aria-label={t.label}
-					/>
-				{/snippet}
-			</SettingRow>
+			<SwitchRow
+				label={t.label}
+				description={t.description}
+				checked={t.value}
+				live={{
+					action: 'updateFlag',
+					fields: (on) => ({ flag: t.flag, value: String(on) }),
+					done: (on) => (on ? t.on : t.off)
+				}}
+			/>
 		{/each}
 	</div>
 </SectionCard>

@@ -1,7 +1,6 @@
 <script lang="ts">
 	// Every certificate Caddy holds, with its dates and what uses it; a domain that still waits for
 	// its first one is listed too. Used ones can be replaced, unused ones removed.
-	import { toast } from 'svelte-sonner';
 	import { page } from '$app/state';
 	import BrushCleaningIcon from '@lucide/svelte/icons/brush-cleaning';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
@@ -18,14 +17,12 @@
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import { actionUrl } from '#lib/action-url.js';
 	import type { CertRow } from '#lib/certs.js';
-	import { matchesQuery } from '#lib/filter.js';
 	import { formatDate } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { postAction } from '#lib/post-action.js';
 	import { certTone, type ActiveSite, type SiteView } from '#lib/sites.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { RowActions } from '#lib/row-actions.svelte.js';
 
 	let {
 		certs,
@@ -41,7 +38,6 @@
 	// the row menu of a site opens the page with its name in the search box
 	let query = $state(page.url.searchParams.get('q') ?? '');
 	const rows = $derived(certs ?? []);
-	const visible = $derived(rows.filter((c) => matchesQuery(query, c.domain, c.issuer, ...c.sites)));
 	const unused = $derived(rows.filter((c) => !c.used));
 
 	// the row stays set after its dialog closed: the confirm runs after the close
@@ -51,7 +47,6 @@
 	let jobId = $state<string | null>(null);
 	let jobDomain = $state('');
 
-	const act = (name: string): string => actionUrl(page.url.search, name);
 	const day = (iso: string): string => formatDate(iso.slice(0, 10));
 	const stateText = (c: CertRow): string => {
 		if (c.daysLeft === null) return m.certs_state_waiting();
@@ -61,19 +56,19 @@
 	const usedBy = (c: CertRow): string =>
 		[...(c.panel ? [m.certs_used_panel()] : []), ...c.sites].join(', ');
 
-	async function renew(c: CertRow): Promise<void> {
-		const res = await postAction(act('renewCert'), { domain: c.domain });
-		if (res.ok && typeof res.data.jobId === 'string') {
+	const verbs = new RowActions();
+	const renew = async (c: CertRow): Promise<void> => {
+		await verbs.run('renewCert', { domain: c.domain }, (data) => {
+			if (typeof data.jobId !== 'string') return;
 			jobDomain = c.domain;
-			jobId = res.data.jobId;
-		} else if (!res.ok) toast.error(res.error);
-	}
-
-	async function remove(id: string): Promise<void> {
-		const res = await postAction(act('removeCerts'), { id });
-		if (res.ok) toast.success(m.certs_removed({ count: Number(res.data.count) }));
-		else toast.error(res.error);
-	}
+			jobId = data.jobId;
+		});
+	};
+	const remove = async (id: string): Promise<void> => {
+		await verbs.run('removeCerts', { id }, (data) =>
+			m.certs_removed({ count: Number(data.count) })
+		);
+	};
 </script>
 
 {#snippet certCell(c: CertRow)}
@@ -101,9 +96,7 @@
 
 <SectionCard title={m.certs_title()} description={m.certs_desc()} layout="stack">
 	{#snippet tools()}
-		{#if rows.length > 0}
-			<SearchField id="cert-filter" label={m.certs_filter()} bind:value={query} />
-		{/if}
+		<SearchField count={rows.length} id="cert-filter" label={m.certs_filter()} bind:value={query} />
 		<RefreshButton scope="sites" />
 		{#if plain}
 			<AddButton
@@ -128,18 +121,17 @@
 
 	{#if certs === null}
 		<EmptyState title={m.certs_error_title()} description={m.certs_error_desc()} />
-	{:else if rows.length === 0}
-		<EmptyState
-			icon={ShieldCheckIcon}
-			title={m.certs_empty_title()}
-			description={m.certs_empty_desc()}
-		/>
-	{:else if visible.length === 0}
-		<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
 	{:else}
 		<RecordTable
 			label={m.certs_title()}
-			items={visible}
+			items={rows}
+			{query}
+			match={(c: CertRow) => [c.domain, c.issuer, ...c.sites]}
+			empty={{
+				icon: ShieldCheckIcon,
+				title: m.certs_empty_title(),
+				description: m.certs_empty_desc()
+			}}
 			rowKey={(c: CertRow) => c.id ?? `waiting ${c.domain}`}
 			row={(c: CertRow) => ({ 'data-testid': 'cert-row', 'data-domain': c.domain })}
 			columns={[

@@ -26,8 +26,6 @@
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
@@ -57,6 +55,7 @@
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { href } from '#lib/href.js';
+	import SwitchField from '#lib/components/app/SwitchField.svelte';
 
 	let {
 		data: given,
@@ -284,13 +283,13 @@
 							</Button>
 						{/if}
 					{/if}
-					<div class="flex min-h-9 items-center gap-2 sm:ml-auto">
-						<Switch
+					<div class="sm:ml-auto">
+						<SwitchField
 							id="files-hidden"
+							label={m.files_show_hidden()}
 							checked={q.hidden}
-							onCheckedChange={(v: boolean) => navigate(listPath(q.path, { hidden: v, page: 1 }))}
+							onchange={(on: boolean) => navigate(listPath(q.path, { hidden: on, page: 1 }))}
 						/>
-						<Label for="files-hidden">{m.files_show_hidden()}</Label>
 					</div>
 				</div>
 				{#if data.entries.length === 0}

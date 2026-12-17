@@ -22,7 +22,7 @@
 		/** Impact text: what disappears, what restarts, what is kept. */
 		description: string;
 		confirmLabel: string;
-		onconfirm: () => void | Promise<void>;
+		onconfirm: () => unknown;
 		/** Bound by callers that open the dialog from a menu item instead of the trigger. */
 		open?: boolean;
 		/** Set false to render only the dialog; the caller opens it through `open`. */

@@ -1,9 +1,6 @@
 <script lang="ts">
 	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
-	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import ListIcon from '@lucide/svelte/icons/list';
 	import {
@@ -23,6 +20,7 @@
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import SwitchField from '#lib/components/app/SwitchField.svelte';
 
 	type Detail = {
 		created: string | null;
@@ -104,10 +102,7 @@
 {/if}
 
 {#snippet envTools()}
-	<div class="flex items-center gap-2">
-		<Label for="env-reveal" class="text-sm font-normal">{m.docker_env_reveal()}</Label>
-		<Switch id="env-reveal" bind:checked={reveal} />
-	</div>
+	<SwitchField id="env-reveal" label={m.docker_env_reveal()} bind:checked={reveal} />
 {/snippet}
 
 <CardGrid>
@@ -149,28 +144,25 @@
 		description={m.docker_env_desc()}
 		tools={detail.env.some((e) => e.secret) ? envTools : undefined}
 	>
-		{#if detail.env.length === 0}
-			<EmptyState
-				icon={ListIcon}
-				title={m.docker_env_empty_title()}
-				description={m.docker_env_empty_desc()}
-			/>
-		{:else}
-			<RecordTable
-				label={m.docker_env_title()}
-				testid="env-table"
-				items={detail.env}
-				rowKey={(e: EnvVar) => e.key}
-				row={(e: EnvVar) => ({ 'data-env-key': e.key })}
-				columns={[
-					{ label: m.docker_col_env_key(), mono: true, text: (e: EnvVar) => e.key },
-					{
-						label: m.docker_col_env_value(),
-						mono: true,
-						text: (e: EnvVar) => (e.secret && !reveal ? '••••••••' : e.value)
-					}
-				]}
-			/>
-		{/if}
+		<RecordTable
+			label={m.docker_env_title()}
+			testid="env-table"
+			items={detail.env}
+			empty={{
+				icon: ListIcon,
+				title: m.docker_env_empty_title(),
+				description: m.docker_env_empty_desc()
+			}}
+			rowKey={(e: EnvVar) => e.key}
+			row={(e: EnvVar) => ({ 'data-env-key': e.key })}
+			columns={[
+				{ label: m.docker_col_env_key(), mono: true, text: (e: EnvVar) => e.key },
+				{
+					label: m.docker_col_env_value(),
+					mono: true,
+					text: (e: EnvVar) => (e.secret && !reveal ? '••••••••' : e.value)
+				}
+			]}
+		/>
 	</SectionCard>
 </CardGrid>

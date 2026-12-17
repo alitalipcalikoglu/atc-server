@@ -8,7 +8,6 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import GitSourceCard from '#lib/components/app/GitSourceCard.svelte';
@@ -25,6 +24,7 @@
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
+	import SwitchControl from '#lib/components/app/SwitchControl.svelte';
 
 	type Step = { name: string; command: string; timeoutMs: number; enabled?: boolean };
 
@@ -151,11 +151,12 @@
 				data-testid="recipe-step"
 			>
 				<div class="flex h-9 items-center self-end">
-					<Switch
-						bind:checked={() => step.enabled, (on) => void setEnabled(step, on)}
+					<SwitchControl
+						checked={step.enabled}
 						disabled={recipeSave.busy}
-						aria-label={m.apps_recipe_enabled({ name: step.name })}
+						label={m.apps_recipe_enabled({ name: step.name })}
 						title={step.enabled ? m.apps_recipe_on() : m.apps_recipe_off()}
+						onchange={(on: boolean) => void setEnabled(step, on)}
 					/>
 				</div>
 				<TextField

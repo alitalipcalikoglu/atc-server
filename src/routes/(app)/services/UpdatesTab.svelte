@@ -7,14 +7,13 @@
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
-	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LogView from '#lib/components/app/LogView.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { Updates } from '#lib/server/system.js';
-	import type { ActionOutcome, LogRow } from '#lib/services.js';
+	import type { LogRow } from '#lib/services.js';
 	import { createSseClient } from '#lib/sse-client.svelte.js';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import CircleArrowUpIcon from '@lucide/svelte/icons/circle-arrow-up';
@@ -77,27 +76,14 @@
 				: m.updates_job_failed()
 	);
 
-	function onUpgrade(result: ActionOutcome): void {
-		const data =
-			result.type === 'success'
-				? (result.data as { ok?: boolean; error?: string; jobId?: string })
-				: null;
-		if (result.type === 'redirect') return;
-		if (data?.ok && data.jobId) {
-			refresh.error = null;
-			jobId = data.jobId;
-		} else {
-			refresh.error = data?.error ?? m.services_error_invalid();
-			if (data?.jobId) jobId = data.jobId;
-		}
+	function onUpgrade(data: Record<string, unknown>): void {
+		refresh.error = null;
+		jobId = String(data.jobId);
 	}
-
-	function onReboot(result: ActionOutcome): void {
-		const data =
-			result.type === 'success' ? (result.data as { ok?: boolean; error?: string }) : null;
-		if (result.type === 'redirect') return;
-		if (data?.ok) rebooting = true;
-		else refresh.error = data?.error ?? m.services_error_invalid();
+	function onRefused(error: string, data: Record<string, unknown> | undefined): void {
+		refresh.error = error;
+		// another upgrade is already running: follow it
+		if (typeof data?.jobId === 'string') jobId = data.jobId;
 	}
 
 	// After a reboot request: wait for the panel to go away and come back, then reload.
@@ -157,7 +143,8 @@
 						title={m.updates_reboot_confirm_title()}
 						description={m.updates_reboot_confirm_description()}
 						confirmLabel={m.updates_reboot_confirm()}
-						onresult={onReboot}
+						done={() => void (rebooting = true)}
+						failed={onRefused}
 					/>
 				</div>
 			</Alert.Description>
@@ -189,35 +176,33 @@
 					title={m.updates_upgrade_title()}
 					description={m.updates_upgrade_description({ count: updates.packages.length })}
 					confirmLabel={m.updates_upgrade_confirm()}
-					onresult={onUpgrade}
+					done={onUpgrade}
+					failed={onRefused}
 				/>
 			{/if}
 		{/snippet}
 
-		{#if updates.packages.length === 0}
-			<EmptyState title={m.updates_empty_title()} description={m.updates_empty_description()} />
-		{:else}
-			<RecordTable
-				label={m.updates_title()}
-				items={updates.packages}
-				rowKey={(pkg: Package) => pkg.name}
-				row={() => ({ 'data-testid': 'package-row' })}
-				columns={[
-					{ label: m.updates_col_name(), main: true, cell: nameCell },
-					{
-						label: m.updates_col_current(),
-						hideBelow: 'md',
-						mono: true,
-						text: (pkg: Package) => pkg.current
-					},
-					{
-						label: m.updates_col_candidate(),
-						mono: true,
-						text: (pkg: Package) => pkg.candidate
-					}
-				]}
-			/>
-		{/if}
+		<RecordTable
+			label={m.updates_title()}
+			items={updates.packages}
+			empty={{ title: m.updates_empty_title(), description: m.updates_empty_description() }}
+			rowKey={(pkg: Package) => pkg.name}
+			row={() => ({ 'data-testid': 'package-row' })}
+			columns={[
+				{ label: m.updates_col_name(), main: true, cell: nameCell },
+				{
+					label: m.updates_col_current(),
+					hideBelow: 'md',
+					mono: true,
+					text: (pkg: Package) => pkg.current
+				},
+				{
+					label: m.updates_col_candidate(),
+					mono: true,
+					text: (pkg: Package) => pkg.candidate
+				}
+			]}
+		/>
 	</SectionCard>
 
 	{#if jobId}

@@ -7,7 +7,6 @@
 	import HistoryIcon from '@lucide/svelte/icons/history';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import Undo2Icon from '@lucide/svelte/icons/undo-2';
-	import { toast } from 'svelte-sonner';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
@@ -18,7 +17,6 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import type { Tone } from '#lib/components/app/tone.js';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
-	import { postAction } from '#lib/post-action.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { deploySeconds, releaseLabel, shortCommit, splitDuration } from '#lib/sites.js';
 	import RowMenu from '#lib/components/app/RowMenu.svelte';
@@ -26,6 +24,7 @@
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { RowActions } from '#lib/row-actions.svelte.js';
 
 	type Status = 'running' | 'ok' | 'failed' | 'rolled_back';
 	type Kind = 'git' | 'archive' | 'rollback';
@@ -88,24 +87,22 @@
 	const canDelete = (r: Release): boolean =>
 		cleanup !== null && r.status !== 'running' && r.releaseDir !== null && !isCurrent(r);
 
+	const verbs = new RowActions();
 	async function removeOne(): Promise<void> {
-		if (!deleting) return;
-		const label = deletingLabel;
-		const res = await postAction(act('deleteRelease'), { releaseDir: deletingDir });
+		const release = deletingLabel;
+		await verbs.run('deleteRelease', { releaseDir: deletingDir }, () =>
+			m.apps_release_deleted({ release })
+		);
 		deleting = null;
-		if (res.ok) toast.success(m.apps_release_deleted({ release: label }));
-		else toast.error(res.error);
 	}
-	async function removeFailed(): Promise<void> {
-		const res = await postAction(act('deleteFailedReleases'), {});
-		if (res.ok) toast.success(m.apps_release_failed_deleted({ count: Number(res.data.records) }));
-		else toast.error(res.error);
-	}
-	async function removeOrphans(): Promise<void> {
-		const res = await postAction(act('deleteOrphanDirs'), {});
-		if (res.ok) toast.success(m.apps_orphans_deleted({ count: Number(res.data.dirs) }));
-		else toast.error(res.error);
-	}
+	const removeFailed = () =>
+		verbs.run('deleteFailedReleases', {}, (data) =>
+			m.apps_release_failed_deleted({ count: Number(data.records) })
+		);
+	const removeOrphans = () =>
+		verbs.run('deleteOrphanDirs', {}, (data) =>
+			m.apps_orphans_deleted({ count: Number(data.dirs) })
+		);
 
 	let logOf = $state<Release | null>(null);
 	let rollbackTo = $state<Release | null>(null);
@@ -186,7 +183,7 @@
 				size: formatBytes(cleanup.failed.bytes)
 			})}
 			confirmLabel={m.apps_release_delete_confirm()}
-			onconfirm={removeFailed}
+			onconfirm={() => void removeFailed()}
 		/>
 	{/if}{/snippet}
 <SectionCard
@@ -336,7 +333,7 @@
 					size: formatBytes(cleanup.orphans.reduce((a, d) => a + (d.bytes ?? 0), 0))
 				})}
 				confirmLabel={m.apps_release_delete_confirm()}
-				onconfirm={removeOrphans}
+				onconfirm={() => void removeOrphans()}
 			/>
 		{/snippet}
 

@@ -9,7 +9,6 @@
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
-	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -85,58 +84,55 @@
 			<UploadIcon />{m.db_upload()}
 		</Button>
 	</div>
-	{#if dumps.length === 0}
-		<EmptyState
-			icon={ArchiveIcon}
-			title={m.db_dumps_empty_title()}
-			description={m.db_dumps_empty_desc()}
-		/>
-	{:else}
-		<RecordTable
-			label={m.db_dumps_table()}
-			testid="dumps-table"
-			items={dumps}
-			rowKey={(d: Dump) => d.id}
-			row={(d: Dump) => ({ 'data-testid': 'dump-row', 'data-id': d.id, 'data-status': d.status })}
-			columns={[
-				{ label: m.db_col_dump(), main: true, cell: dumpCell },
-				{ label: m.db_col_size(), hideBelow: 'sm', text: (d: Dump) => formatBytes(d.size) }
-			]}
-		>
-			{#snippet actions(d: Dump)}
-				<RowMenu label={m.db_dump_row_menu({ file: d.file })}>
-					{#if d.status === 'ok'}
-						<RowMenuItem
-							icon={DownloadIcon}
-							label={m.db_dump_download()}
-							href={resolve('/api/databases/[id]/dumps/[dumpId]', {
-								id: database.id,
-								dumpId: String(d.id)
-							})}
-							download={d.file}
-						/>
-						<RowMenuItem
-							icon={HistoryIcon}
-							label={m.db_restore()}
-							onselect={() => (active = { kind: 'restore', dump: d })}
-						/>
-					{/if}
-					{#if d.status !== 'running'}
-						<RowMenuItem
-							icon={Trash2Icon}
-							label={m.db_dump_delete()}
-							danger
-							onselect={() => (active = { kind: 'delete', dump: d })}
-						/>
-					{/if}
-				</RowMenu>
-			{/snippet}
-		</RecordTable>
-		{#if total > dumps.length}
-			<p class="text-sm text-muted-foreground" data-testid="dumps-capped">
-				{m.db_dumps_capped({ total, shown: dumps.length })}
-			</p>
-		{/if}
+	<RecordTable
+		label={m.db_dumps_table()}
+		testid="dumps-table"
+		items={dumps}
+		empty={{
+			icon: ArchiveIcon,
+			title: m.db_dumps_empty_title(),
+			description: m.db_dumps_empty_desc()
+		}}
+		rowKey={(d: Dump) => d.id}
+		row={(d: Dump) => ({ 'data-testid': 'dump-row', 'data-id': d.id, 'data-status': d.status })}
+		columns={[
+			{ label: m.db_col_dump(), main: true, cell: dumpCell },
+			{ label: m.db_col_size(), hideBelow: 'sm', text: (d: Dump) => formatBytes(d.size) }
+		]}
+	>
+		{#snippet actions(d: Dump)}
+			<RowMenu label={m.db_dump_row_menu({ file: d.file })}>
+				{#if d.status === 'ok'}
+					<RowMenuItem
+						icon={DownloadIcon}
+						label={m.db_dump_download()}
+						href={resolve('/api/databases/[id]/dumps/[dumpId]', {
+							id: database.id,
+							dumpId: String(d.id)
+						})}
+						download={d.file}
+					/>
+					<RowMenuItem
+						icon={HistoryIcon}
+						label={m.db_restore()}
+						onselect={() => (active = { kind: 'restore', dump: d })}
+					/>
+				{/if}
+				{#if d.status !== 'running'}
+					<RowMenuItem
+						icon={Trash2Icon}
+						label={m.db_dump_delete()}
+						danger
+						onselect={() => (active = { kind: 'delete', dump: d })}
+					/>
+				{/if}
+			</RowMenu>
+		{/snippet}
+	</RecordTable>
+	{#if total > dumps.length}
+		<p class="text-sm text-muted-foreground" data-testid="dumps-capped">
+			{m.db_dumps_capped({ total, shown: dumps.length })}
+		</p>
 	{/if}
 </SectionCard>
 

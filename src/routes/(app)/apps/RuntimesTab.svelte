@@ -5,14 +5,12 @@
 	import CpuIcon from '@lucide/svelte/icons/cpu';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
-	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import { actionUrl } from '#lib/action-url.js';
-	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
@@ -26,7 +24,6 @@
 		$props();
 
 	let query = $state('');
-	const visible = $derived(runtimes.filter((r) => matchesQuery(query, r.version, r.path)));
 	let range = $state('');
 	const search = new FormSubmit({
 		refresh: 'never',
@@ -95,51 +92,51 @@
 
 <SectionCard title={m.apps_runtime_list_title()} description={m.apps_runtime_list_desc()}>
 	{#snippet tools()}
-		{#if runtimes.length > 0}
-			<SearchField id="runtime-filter" label={m.apps_runtime_filter_label()} bind:value={query} />
-		{/if}
+		<SearchField
+			count={runtimes.length}
+			id="runtime-filter"
+			label={m.apps_runtime_filter_label()}
+			bind:value={query}
+		/>
 		<RefreshButton scope="apps" />
 	{/snippet}
 
-	{#if runtimes.length === 0}
-		<EmptyState
-			icon={CpuIcon}
-			title={m.apps_runtime_empty_title()}
-			description={m.apps_runtime_empty_desc()}
-		/>
-	{:else if visible.length === 0}
-		<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
-	{:else}
-		<RecordTable
-			label={m.apps_runtime_table()}
-			testid="runtimes-table"
-			items={visible}
-			rowKey={(r: Runtime) => r.version}
-			row={(r: Runtime) => ({ 'data-testid': 'runtime-row', 'data-version': r.version })}
-			columns={[
-				{ label: m.apps_runtime_col_version(), mono: true, text: (r: Runtime) => r.version },
-				{
-					label: m.apps_runtime_col_path(),
-					hideBelow: 'sm',
-					mono: true,
-					text: (r: Runtime) => r.path
-				},
-				{
-					label: m.apps_runtime_col_used(),
-					text: (r: Runtime) => m.apps_runtime_used({ count: r.usedBy })
-				}
-			]}
-		>
-			{#snippet actions(r: Runtime)}
-				<DangerIconButton
-					label={m.apps_runtime_remove_label({ version: r.version })}
-					disabled={r.usedBy > 0}
-					reason={m.apps_runtime_in_use({ count: r.usedBy })}
-					onclick={() => (removing = r)}
-				/>
-			{/snippet}
-		</RecordTable>
-	{/if}
+	<RecordTable
+		label={m.apps_runtime_table()}
+		testid="runtimes-table"
+		items={runtimes}
+		empty={{
+			icon: CpuIcon,
+			title: m.apps_runtime_empty_title(),
+			description: m.apps_runtime_empty_desc()
+		}}
+		{query}
+		match={(r: Runtime) => [r.version, r.path]}
+		rowKey={(r: Runtime) => r.version}
+		row={(r: Runtime) => ({ 'data-testid': 'runtime-row', 'data-version': r.version })}
+		columns={[
+			{ label: m.apps_runtime_col_version(), mono: true, text: (r: Runtime) => r.version },
+			{
+				label: m.apps_runtime_col_path(),
+				hideBelow: 'sm',
+				mono: true,
+				text: (r: Runtime) => r.path
+			},
+			{
+				label: m.apps_runtime_col_used(),
+				text: (r: Runtime) => m.apps_runtime_used({ count: r.usedBy })
+			}
+		]}
+	>
+		{#snippet actions(r: Runtime)}
+			<DangerIconButton
+				label={m.apps_runtime_remove_label({ version: r.version })}
+				disabled={r.usedBy > 0}
+				reason={m.apps_runtime_in_use({ count: r.usedBy })}
+				onclick={() => (removing = r)}
+			/>
+		{/snippet}
+	</RecordTable>
 </SectionCard>
 
 {#if found}

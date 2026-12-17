@@ -1,8 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { toast } from 'svelte-sonner';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
@@ -16,12 +14,13 @@
 	import { actionUrl } from '#lib/action-url.js';
 	import { formatBytes, formatDateTime, formatZonedDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { postAction } from '#lib/post-action.js';
 	import type { SystemSettings } from '#lib/server/system-settings.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import IdentityCard from './IdentityCard.svelte';
 	import PatchRunsCard from './PatchRunsCard.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
+	import { RowActions } from '#lib/row-actions.svelte.js';
 
 	let { settings }: { settings: SystemSettings } = $props();
 
@@ -40,8 +39,7 @@
 	const serverClock = $derived(
 		formatZonedDateTime(new Date(now + skew).toISOString(), settings.timezone)
 	);
-	let ntpBusy = $state(false);
-	let autoBusy = $state(false);
+	const verbs = new RowActions();
 	let swapOpen = $state(false);
 	let swapGb = $state('');
 	let swapJobId = $state<string | null>(null);
@@ -49,40 +47,17 @@
 	let poweroffOpen = $state(false);
 	const swapGbNow = $derived(Math.round(settings.swap.totalBytes / 1024 ** 3));
 
-	async function toggleAutoUpdates(enabled: boolean): Promise<void> {
-		autoBusy = true;
-		const res = await postAction(act('autoUpdates'), { enabled: String(enabled) });
-		autoBusy = false;
-		if (res.ok) toast.success(enabled ? m.server_settings_auto_on() : m.server_settings_auto_off());
-		else toast.error(res.error);
-	}
-
-	async function removeSwap(): Promise<void> {
-		const res = await postAction(act('swap'), { sizeGb: '0' });
-		if (res.ok && typeof res.data.jobId === 'string') swapJobId = res.data.jobId;
-		else if (!res.ok) toast.error(res.error);
-	}
-
-	async function power(kind: 'reboot' | 'poweroff'): Promise<void> {
-		const res = await postAction(act(kind), {});
-		if (res.ok) powering = kind;
-		else toast.error(res.error);
-	}
-
-	async function saveTimezone(event: SubmitEvent): Promise<void> {
+	const removeSwap = () =>
+		verbs.run('swap', { sizeGb: '0' }, (data) => {
+			if (typeof data.jobId === 'string') swapJobId = data.jobId;
+		});
+	const power = (kind: 'reboot' | 'poweroff') => verbs.run(kind, {}, () => void (powering = kind));
+	function saveTimezone(event: SubmitEvent): void {
 		event.preventDefault();
 		const zone = timezone;
-		const res = await postAction(act('timezone'), { timezone: zone });
-		if (res.ok) toast.success(m.server_settings_timezone_saved({ timezone: zone }));
-		else toast.error(res.error);
-	}
-
-	async function toggleNtp(enabled: boolean): Promise<void> {
-		ntpBusy = true;
-		const res = await postAction(act('ntp'), { enabled: String(enabled) });
-		ntpBusy = false;
-		if (res.ok) toast.success(enabled ? m.server_settings_ntp_on() : m.server_settings_ntp_off());
-		else toast.error(res.error);
+		void verbs.run('timezone', { timezone: zone }, () =>
+			m.server_settings_timezone_saved({ timezone: zone })
+		);
 	}
 
 	type Iface = SystemSettings['network'][number];
@@ -147,7 +122,17 @@
 				</Button>
 			</div>
 		</form>
-		<SettingRow label={m.server_settings_ntp()} description={m.server_settings_ntp_desc()}>
+		<SwitchRow
+			id="server-ntp"
+			label={m.server_settings_ntp()}
+			description={m.server_settings_ntp_desc()}
+			checked={settings.ntp}
+			live={{
+				action: 'ntp',
+				fields: (on) => ({ enabled: String(on) }),
+				done: (on) => (on ? m.server_settings_ntp_on() : m.server_settings_ntp_off())
+			}}
+		>
 			{#snippet badge()}
 				<StatusBadge
 					tone={settings.ntpSynchronized ? 'ok' : settings.ntp ? 'info' : 'warn'}
@@ -158,18 +143,7 @@
 							: m.server_settings_ntp_disabled()}
 				/>
 			{/snippet}
-			{#snippet control()}
-				<div class="flex items-center gap-3">
-					<Switch
-						id="server-ntp"
-						aria-label={m.server_settings_ntp()}
-						checked={settings.ntp}
-						disabled={ntpBusy}
-						onCheckedChange={(v: boolean) => void toggleNtp(v)}
-					/>
-				</div>
-			{/snippet}
-		</SettingRow>
+		</SwitchRow>
 	</SectionCard>
 
 	<IdentityCard {settings} {act} />
@@ -246,22 +220,20 @@
 		layout="rows"
 		data-testid="auto-updates"
 	>
-		<SettingRow
+		<SwitchRow
+			id="server-auto-updates"
 			label={m.server_settings_auto()}
 			description={auto.installed
 				? m.server_settings_auto_desc()
 				: m.server_settings_auto_missing()}
-		>
-			{#snippet control()}
-				<Switch
-					id="server-auto-updates"
-					aria-label={m.server_settings_auto()}
-					checked={auto.enabled}
-					disabled={autoBusy || !auto.installed}
-					onCheckedChange={(v: boolean) => void toggleAutoUpdates(v)}
-				/>
-			{/snippet}
-		</SettingRow>
+			checked={auto.enabled}
+			disabled={!auto.installed}
+			live={{
+				action: 'autoUpdates',
+				fields: (on) => ({ enabled: String(on) }),
+				done: (on) => (on ? m.server_settings_auto_on() : m.server_settings_auto_off())
+			}}
+		/>
 		{#if auto.installed}
 			<SettingRow
 				label={m.server_settings_auto_last()}

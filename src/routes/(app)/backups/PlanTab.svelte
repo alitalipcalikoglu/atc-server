@@ -3,7 +3,6 @@
 	import { page } from '$app/state';
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
@@ -12,7 +11,6 @@
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import NumberField from '#lib/components/app/NumberField.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
-	import SettingRow from '#lib/components/app/SettingRow.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import TextareaField from '#lib/components/app/TextareaField.svelte';
 	import { actionUrl } from '#lib/action-url.js';
@@ -33,10 +31,10 @@
 	import { formatDateTime } from '#lib/format.js';
 	import type { BackupData, PlanView } from '#lib/server/backup-view.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import ToastForm from './ToastForm.svelte';
 	import { syncForm } from '#lib/form-sync.svelte.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
+	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
 
 	let { data }: { data: BackupData } = $props();
 
@@ -141,45 +139,27 @@
 		description={m.backup_schedule_desc()}
 		layout="rows"
 	>
-		<ToastForm
-			action={act('planFlag')}
-			fields={{ flag: 'enabled', value: String(!plan.enabled) }}
-			onsuccess={(saved: Record<string, unknown>) =>
-				toast.success(saved.value ? m.backup_schedule_on() : m.backup_schedule_off())}
-		>
-			{#snippet children({ busy: pending, submit }: { busy: boolean; submit: () => void })}
-				<SettingRow
-					label={m.backup_schedule_switch()}
-					description={m.backup_schedule_switch_desc()}
-				>
-					{#snippet control()}
-						<Switch
-							bind:checked={() => plan.enabled, () => submit()}
-							disabled={pending}
-							aria-label={m.backup_schedule_switch()}
-						/>
-					{/snippet}
-				</SettingRow>
-			{/snippet}
-		</ToastForm>
+		<SwitchRow
+			label={m.backup_schedule_switch()}
+			description={m.backup_schedule_switch_desc()}
+			checked={plan.enabled}
+			live={{
+				action: 'planFlag',
+				fields: (on) => ({ flag: 'enabled', value: String(on) }),
+				done: (on) => (on ? m.backup_schedule_on() : m.backup_schedule_off())
+			}}
+		/>
 		{#each flags as f (f.flag)}
-			<ToastForm
-				action={act('planFlag')}
-				fields={{ flag: f.flag, value: String(!flagValue(plan, f.flag)) }}
-				onsuccess={() => toast.success(m.backup_source_saved({ name: f.label() }))}
-			>
-				{#snippet children({ busy: pending, submit }: { busy: boolean; submit: () => void })}
-					<SettingRow label={f.label()} description={f.desc()}>
-						{#snippet control()}
-							<Switch
-								bind:checked={() => flagValue(plan, f.flag), () => submit()}
-								disabled={pending}
-								aria-label={f.label()}
-							/>
-						{/snippet}
-					</SettingRow>
-				{/snippet}
-			</ToastForm>
+			<SwitchRow
+				label={f.label()}
+				description={f.desc()}
+				checked={flagValue(plan, f.flag)}
+				live={{
+					action: 'planFlag',
+					fields: (on) => ({ flag: f.flag, value: String(on) }),
+					done: () => m.backup_source_saved({ name: f.label() })
+				}}
+			/>
 		{/each}
 	</SectionCard>
 

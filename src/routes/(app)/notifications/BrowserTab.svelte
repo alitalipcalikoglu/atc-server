@@ -1,23 +1,21 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
-	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import BellOffIcon from '@lucide/svelte/icons/bell-off';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import CopyButton from '#lib/components/app/CopyButton.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
-	import { actionUrl } from '#lib/action-url.js';
 	import { shortUserAgent, urlBase64ToBytes } from '#lib/notifications.js';
 	import { formatDateTime } from '#lib/format.js';
-	import { postAction } from '#lib/post-action.js';
 	import type { PushView } from '#lib/server/notification-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
+	import { RowActions } from '#lib/row-actions.svelte.js';
 
 	let { push }: { push: PushView } = $props();
 
@@ -105,12 +103,9 @@
 		busy = false;
 	}
 
+	const verbs = new RowActions();
 	async function removeRow(id: string, host: string): Promise<void> {
-		busyId = id;
-		const r = await postAction(actionUrl(page.url.search, 'pushRemove'), { id });
-		busyId = null;
-		if (r.ok) toast.success(m.notif_push_removed({ host }));
-		else toast.error(r.error);
+		await verbs.run('pushRemove', { id }, () => m.notif_push_removed({ host }), { key: id });
 		await refresh();
 	}
 
@@ -127,18 +122,16 @@
 
 <SectionCard title={m.notif_push_title()} description={m.notif_push_desc()} layout="rows">
 	<div data-testid="push-state" data-state={pushState}>
-		<SettingRow label={m.notif_push_switch()} description={stateText}>
-			{#snippet control()}
-				<Switch
-					bind:checked={() => pushState === 'on', (v) => void toggle(v)}
-					disabled={busy ||
-						pushState === 'checking' ||
-						pushState === 'unsupported' ||
-						pushState === 'denied'}
-					aria-label={m.notif_push_switch()}
-				/>
-			{/snippet}
-		</SettingRow>
+		<SwitchRow
+			label={m.notif_push_switch()}
+			description={stateText}
+			checked={pushState === 'on'}
+			disabled={busy ||
+				pushState === 'checking' ||
+				pushState === 'unsupported' ||
+				pushState === 'denied'}
+			onchange={(on: boolean) => void toggle(on)}
+		/>
 	</div>
 	<SettingRow label={m.notif_push_key()} description={m.notif_push_key_desc()}>
 		{#snippet control()}

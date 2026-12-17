@@ -14,12 +14,10 @@
 		dependencyStateLabels,
 		dependencyStateTones
 	} from '#lib/deps-labels.js';
-	import type { DependencyView } from '#lib/deps.js';
 	import { isSystemPackage } from '#lib/deps.js';
 	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { DependenciesData } from '#lib/server/deps.js';
-	import type { ActionOutcome } from '#lib/services.js';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import PackageSearchIcon from '@lucide/svelte/icons/package-search';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
@@ -44,17 +42,6 @@
 	const updates = $derived(
 		data.items.filter((d) => d.candidate && d.candidate !== d.version).length
 	);
-
-	function onUpgrade(d: DependencyView, r: ActionOutcome): void {
-		const out =
-			r.type === 'success'
-				? (r.data as { ok?: boolean; error?: string; jobId?: string } | undefined)
-				: undefined;
-		if (out?.ok && out.jobId) {
-			jobTitle = m.deps_job_title_for({ name: dependencyLabel(d.id) });
-			jobId = out.jobId;
-		} else if (out?.error) toast.error(out.error);
-	}
 
 	type Dependency = DependenciesData['items'][number];
 </script>
@@ -127,7 +114,10 @@
 							})
 						: m.deps_upgrade_desc_release({ name: dependencyLabel(d.id), to: d.candidate ?? '' })}
 					confirmLabel={m.deps_upgrade_submit()}
-					onresult={(r: ActionOutcome) => onUpgrade(d, r)}
+					done={(data: Record<string, unknown>) => {
+						jobTitle = m.deps_job_title_for({ name: dependencyLabel(d.id) });
+						jobId = String(data.jobId);
+					}}
 				/>
 			{:else if d.source === 'panel' && newer}
 				<Button href="?tab=updates" variant="secondary" class="tap">

@@ -1,8 +1,8 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
@@ -12,10 +12,10 @@
 	import { actionUrl } from '#lib/action-url.js';
 	import { ENGINES, type ActiveDatabase, type DatabaseSummary } from '#lib/databases.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { postAction } from '#lib/post-action.js';
-	import type { ActionOutcome } from '#lib/services.js';
+	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
 
 	let {
 		database,
@@ -29,9 +29,6 @@
 	let dbName = $derived(database.dbName ?? '');
 	let dbUser = $derived(database.dbUser ?? '');
 	let expose = $derived(database.port !== null);
-	let busy = $state(false);
-	let error = $state<string | null>(null);
-	let fieldErrors = $state<Record<string, string>>({});
 	let jobId = $state<string | null>(null);
 	let jobTitle = $state(m.db_job_update());
 	const rebuilds = $derived(
@@ -39,40 +36,36 @@
 			expose !== (database.port !== null)
 	);
 
-	async function save(event: SubmitEvent): Promise<void> {
-		event.preventDefault();
-		busy = true;
-		error = null;
-		fieldErrors = {};
-		const res = await postAction(act('update'), {
-			id: database.id,
-			name,
-			dbName: hasUsers ? dbName : '',
-			dbUser: hasUsers ? dbUser : '',
-			expose: String(expose)
-		});
-		busy = false;
-		if (!res.ok) {
-			error = res.error;
-			fieldErrors = res.fieldErrors;
-			return;
+	const send = new FormSubmit({
+		onok: (data) => {
+			if (typeof data.jobId === 'string') {
+				jobTitle = m.db_job_update();
+				jobId = data.jobId;
+			} else if (data.unchanged) toast.info(m.db_settings_unchanged());
+			else toast.success(m.db_settings_saved());
 		}
-		if (typeof res.data.jobId === 'string') {
-			jobTitle = m.db_job_update();
-			jobId = res.data.jobId;
-		} else if (res.data.unchanged) toast.info(m.db_settings_unchanged());
-		else toast.success(m.db_settings_saved());
-	}
+	});
 </script>
 
 <SectionCard title={m.db_settings_title()} description={m.db_settings_desc()}>
-	<form onsubmit={save} class="flex flex-col gap-4" data-testid="db-settings-form">
-		<FormError message={error ?? undefined} />
+	<form
+		method="POST"
+		action={act('update')}
+		class="flex flex-col gap-4"
+		data-testid="db-settings-form"
+		use:enhance={send.enhance}
+	>
+		<input type="hidden" name="id" value={database.id} />
+		{#if !hasUsers}
+			<input type="hidden" name="dbName" value="" />
+			<input type="hidden" name="dbUser" value="" />
+		{/if}
+		<FormError message={send.error ?? undefined} />
 		<TextField
 			id="db-settings-name"
 			name="name"
 			label={m.db_field_name()}
-			error={fieldErrors.name}
+			error={send.fieldErrors.name}
 			bind:value={name}
 			required
 		/>
@@ -84,7 +77,7 @@
 				help={database.engine === 'mariadb'
 					? m.db_error_dbname_fixed()
 					: m.db_settings_ident_help()}
-				error={fieldErrors.dbName}
+				error={send.fieldErrors.dbName}
 				readonly={database.engine === 'mariadb'}
 				bind:value={dbName}
 			/>
@@ -93,20 +86,22 @@
 				name="dbUser"
 				label={m.db_field_dbuser()}
 				help={m.db_settings_ident_help()}
-				error={fieldErrors.dbUser}
+				error={send.fieldErrors.dbUser}
 				bind:value={dbUser}
 			/>
 		{/if}
-		<SettingRow label={m.db_field_expose()} description={m.db_field_expose_help()}>
-			{#snippet control()}
-				<Switch id="db-settings-expose" aria-label={m.db_field_expose()} bind:checked={expose} />
-			{/snippet}
-		</SettingRow>
+		<SwitchRow
+			id="db-settings-expose"
+			name="expose"
+			label={m.db_field_expose()}
+			description={m.db_field_expose_help()}
+			bind:checked={expose}
+		/>
 		{#if rebuilds}
 			<WarnAlert title={m.db_settings_rebuild_title()}>{m.db_settings_rebuild_desc()}</WarnAlert>
 		{/if}
 		<div class="flex justify-end">
-			<LoadingButton type="submit" loading={busy} class="tap">
+			<LoadingButton type="submit" loading={send.busy} class="tap">
 				{m.db_settings_save()}
 			</LoadingButton>
 		</div>
@@ -123,12 +118,9 @@
 				title={m.db_password_confirm_title()}
 				description={m.db_password_confirm_desc({ name: database.name })}
 				confirmLabel={m.db_password_confirm()}
-				onresult={(r: ActionOutcome) => {
-					if (r.type === 'success' && typeof r.data?.jobId === 'string') {
-						jobTitle = m.db_job_password();
-						jobId = r.data.jobId;
-					} else if (r.type === 'success' && typeof r.data?.error === 'string')
-						toast.error(r.data.error);
+				done={(data: Record<string, unknown>) => {
+					jobTitle = m.db_job_password();
+					jobId = String(data.jobId);
 				}}
 			/>
 		{/snippet}

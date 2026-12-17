@@ -1,6 +1,4 @@
 <script lang="ts">
-	import { page } from '$app/state';
-	import { toast } from 'svelte-sonner';
 	import BellIcon from '@lucide/svelte/icons/bell';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
@@ -8,15 +6,12 @@
 	import Trash2Icon from '@lucide/svelte/icons/trash';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import { actionUrl } from '#lib/action-url.js';
 	import { deliveryState, deliveryTone, type ActiveNotice } from '#lib/notifications.js';
 	import { channelKindIcons } from '#lib/notification-icons.js';
 	import { channelKindLabels, deliveryText, severityLabels } from '#lib/notification-labels.js';
-	import { postAction } from '#lib/post-action.js';
 	import type { ChannelView } from '#lib/server/notification-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
@@ -25,39 +20,27 @@
 	import RowMenu from '#lib/components/app/RowMenu.svelte';
 	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import SwitchControl from '#lib/components/app/SwitchControl.svelte';
+	import { RowActions } from '#lib/row-actions.svelte.js';
 
 	let { channels, active = $bindable(null) }: { channels: ChannelView[]; active: ActiveNotice } =
 		$props();
 
-	const act = (name: string): string => actionUrl(page.url.search, name);
-	let busyId = $state<string | null>(null);
-
-	async function run(c: ChannelView, name: string, fields: Record<string, string> = {}) {
-		busyId = c.id;
-		const r = await postAction(act(name), { id: c.id, ...fields });
-		busyId = null;
-		return r;
-	}
-	async function toggle(c: ChannelView, value: boolean): Promise<void> {
-		const r = await run(c, 'channelFlag', { value: String(value) });
-		if (r.ok)
-			toast.success(
-				value
-					? m.notif_channel_enabled({ name: c.name })
-					: m.notif_channel_disabled({ name: c.name })
-			);
-		else toast.error(r.error);
-	}
-	async function test(c: ChannelView): Promise<void> {
-		const r = await run(c, 'channelTest');
-		if (r.ok) toast.success(m.notif_test_sent({ kind: channelKindLabels[c.kind]() }));
-		else toast.error(r.error);
-	}
-	async function retry(c: ChannelView): Promise<void> {
-		const r = await run(c, 'channelRetry');
-		if (r.ok) toast.success(m.notif_retry_done({ name: c.name, count: Number(r.data.count) }));
-		else toast.error(r.error);
-	}
+	const verbs = new RowActions();
+	const test = (c: ChannelView) =>
+		verbs.run(
+			'channelTest',
+			{ id: c.id },
+			() => m.notif_test_sent({ kind: channelKindLabels[c.kind]() }),
+			{ key: c.id }
+		);
+	const retry = (c: ChannelView) =>
+		verbs.run(
+			'channelRetry',
+			{ id: c.id },
+			(data) => m.notif_retry_done({ name: c.name, count: Number(data.count) }),
+			{ key: c.id }
+		);
 </script>
 
 {#snippet channelCell(c: ChannelView)}
@@ -79,10 +62,16 @@
 {/snippet}
 
 {#snippet enabledCell(c: ChannelView)}
-	<Switch
-		bind:checked={() => c.enabled, (v) => void toggle(c, v)}
-		disabled={busyId === c.id}
-		aria-label={m.notif_channel_enabled_label({ name: c.name })}
+	<SwitchControl
+		checked={c.enabled}
+		disabled={verbs.busy(c.id)}
+		label={m.notif_channel_enabled_label({ name: c.name })}
+		live={{
+			action: 'channelFlag',
+			fields: (on) => ({ id: c.id, value: String(on) }),
+			done: (on) =>
+				on ? m.notif_channel_enabled({ name: c.name }) : m.notif_channel_disabled({ name: c.name })
+		}}
 	/>
 {/snippet}
 

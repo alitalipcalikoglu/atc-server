@@ -1,14 +1,13 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import NumberField from '#lib/components/app/NumberField.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
-	import SettingRow from '#lib/components/app/SettingRow.svelte';
 	import type { ActiveSecurity, SshView } from '#lib/security.js';
 	import { rootLoginOptions } from '#lib/security-labels.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { syncForm } from '#lib/form-sync.svelte.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
 
 	let { ssh, active = $bindable(null) }: { ssh: SshView; active: ActiveSecurity } = $props();
 
@@ -50,19 +49,14 @@
 
 <SectionCard title={m.security_ssh_title()} description={m.security_ssh_desc()}>
 	<div class="divide-y">
-		<SettingRow
+		<SwitchRow
 			label={m.security_ssh_password()}
 			description={ssh.sudoUsersWithKeys.length > 0
 				? m.security_ssh_password_help({ users: ssh.sudoUsersWithKeys.join(', ') })
 				: m.security_ssh_password_nokeys()}
-		>
-			{#snippet control()}
-				<Switch
-					bind:checked={() => ssh.passwordAuthentication, togglePassword}
-					aria-label={m.security_ssh_password()}
-				/>
-			{/snippet}
-		</SettingRow>
+			checked={ssh.passwordAuthentication}
+			onchange={togglePassword}
+		/>
 	</div>
 	<form class="mt-4 flex flex-col gap-4" onsubmit={review} data-testid="ssh-form">
 		<NumberField

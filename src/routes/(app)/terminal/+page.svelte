@@ -2,7 +2,6 @@
 	import { invalidate } from '$app/navigation';
 	import { REFRESH } from '#lib/refresh.js';
 	import { page } from '$app/state';
-	import { toast } from 'svelte-sonner';
 	import TerminalIcon from '@lucide/svelte/icons/square-terminal';
 	import XIcon from '@lucide/svelte/icons/x';
 	import * as Alert from '#lib/components/ui/alert/index.js';
@@ -15,9 +14,7 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TerminalPane from '#lib/components/app/TerminalPane.svelte';
 	import type { Tone } from '#lib/components/app/tone.js';
-	import { actionUrl } from '#lib/action-url.js';
 	import { formatDateTime } from '#lib/format.js';
-	import { postAction } from '#lib/post-action.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import {
 		TerminalClient,
@@ -27,6 +24,7 @@
 	import type { PageProps } from './$types';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { RowActions } from '#lib/row-actions.svelte.js';
 
 	let { data }: PageProps = $props();
 
@@ -81,14 +79,12 @@
 		void invalidate(REFRESH.terminal);
 	}
 
+	const verbs = new RowActions();
 	/** Closes every waiting (detached) shell; the one attached here and those open elsewhere stay. */
-	async function closeOthers(): Promise<void> {
-		const res = await postAction(actionUrl(page.url.search, 'closeAll'), {
-			keep: active ? (client.sessionId ?? '') : ''
-		});
-		if (res.ok) toast.success(m.terminal_closed_all({ count: Number(res.data.count ?? 0) }));
-		else toast.error(res.error);
-	}
+	const closeOthers = () =>
+		verbs.run('closeAll', { keep: active ? (client.sessionId ?? '') : '' }, (data) =>
+			m.terminal_closed_all({ count: Number(data.count ?? 0) })
+		);
 
 	const waiting = $derived(
 		data.sessions.filter((s) => !s.attached && !(active && s.id === client.sessionId)).length
@@ -101,11 +97,7 @@
 				: { tone: 'muted', text: m.terminal_session_detached() };
 
 	/** Closes a listed shell without attaching to it first. */
-	async function closeListed(id: string): Promise<void> {
-		const res = await postAction(actionUrl(page.url.search, 'close'), { id });
-		if (res.ok) toast.success(m.terminal_resume_closed());
-		else toast.error(res.error);
-	}
+	const closeListed = (id: string) => verbs.run('close', { id }, () => m.terminal_resume_closed());
 
 	// Once a connection settles the list has changed: the new shell is attached and the previous
 	// one detaches when its socket closes, which lands a little later, so refresh twice.

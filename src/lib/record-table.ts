@@ -1,7 +1,15 @@
-import type { Snippet } from 'svelte';
+import type { Component, Snippet } from 'svelte';
 
 /** Screen width below which a column is left out. */
 export type HideBelow = 'sm' | 'md' | 'lg';
+
+/** What a table without records shows. */
+export interface EmptyInfo {
+	title: string;
+	description?: string;
+	icon?: Component<{ class?: string }>;
+	action?: Snippet;
+}
 
 /** One column of `RecordTable`. The header and the cells take their layout from the same entry. */
 export interface RecordColumn<T> {

@@ -8,7 +8,6 @@
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import { actionUrl } from '#lib/action-url.js';
 	import { emptyAppValues, type AppValues } from '#lib/apps.js';
-	import type { ActionOutcome } from '#lib/services.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import AppFields from '../AppFields.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
@@ -63,9 +62,6 @@
 		title={m.apps_delete_title({ name: app.name })}
 		description={m.apps_delete_desc({ user: app.user, dir: app.dir })}
 		confirmLabel={m.apps_delete_submit()}
-		onresult={(r: ActionOutcome) => {
-			if (r.type === 'success' && r.data?.ok === false)
-				toast.error(typeof r.data.error === 'string' ? r.data.error : m.apps_error_invalid());
-		}}
+		failed={(error: string) => toast.error(error)}
 	/>
 </SectionCard>

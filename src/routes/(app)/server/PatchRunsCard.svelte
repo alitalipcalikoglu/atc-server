@@ -4,7 +4,6 @@
 	import ListIcon from '@lucide/svelte/icons/list';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -110,37 +109,34 @@
 			</Button>
 		</div>
 	{/if}
-	{#if runs.length === 0}
-		<EmptyState title={m.patches_empty_title()} description={m.patches_empty_desc()} />
-	{:else}
-		<RecordTable
-			label={m.patches_title()}
-			items={visible}
-			rowKey={(r: PatchRun) => r.startedAt}
-			row={(r: PatchRun) => ({ 'data-testid': 'patch-run', 'data-result': r.result })}
-			columns={[{ label: m.patches_col_run(), main: true, wrap: true, cell: runCell }]}
-		>
-			{#snippet actions(r: PatchRun)}
-				{#if hasDetail(r)}
-					<Button
-						variant="ghost"
-						size="icon"
-						class="tap"
-						aria-label={m.patches_details({ time: formatDateTime(r.startedAt) })}
-						onclick={() => (shown = r)}
-					>
-						<ListIcon />
-					</Button>
-				{/if}
-			{/snippet}
-		</RecordTable>
-		{#if runs.length > FIRST}
-			<div>
-				<Button variant="secondary" class="tap" onclick={() => (all = !all)}>
-					{all ? m.patches_show_less() : m.patches_show_all({ count: runs.length })}
+	<RecordTable
+		label={m.patches_title()}
+		items={visible}
+		empty={{ title: m.patches_empty_title(), description: m.patches_empty_desc() }}
+		rowKey={(r: PatchRun) => r.startedAt}
+		row={(r: PatchRun) => ({ 'data-testid': 'patch-run', 'data-result': r.result })}
+		columns={[{ label: m.patches_col_run(), main: true, wrap: true, cell: runCell }]}
+	>
+		{#snippet actions(r: PatchRun)}
+			{#if hasDetail(r)}
+				<Button
+					variant="ghost"
+					size="icon"
+					class="tap"
+					aria-label={m.patches_details({ time: formatDateTime(r.startedAt) })}
+					onclick={() => (shown = r)}
+				>
+					<ListIcon />
 				</Button>
-			</div>
-		{/if}
+			{/if}
+		{/snippet}
+	</RecordTable>
+	{#if runs.length > FIRST}
+		<div>
+			<Button variant="secondary" class="tap" onclick={() => (all = !all)}>
+				{all ? m.patches_show_less() : m.patches_show_all({ count: runs.length })}
+			</Button>
+		</div>
 	{/if}
 </SectionCard>
 

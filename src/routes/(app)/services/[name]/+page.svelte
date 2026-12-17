@@ -14,7 +14,7 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
 	import { toLogRow } from '#lib/journal.js';
-	import { reportLogClear } from '#lib/log-clear.js';
+	import { clearedText } from '#lib/log-clear.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { enabledLabel, resultLabel, stateLabel } from '#lib/service-labels.js';
 	import { activeTone, isProtectedUnit } from '#lib/services.js';
@@ -120,7 +120,7 @@
 							size: data.journalBytes === null ? '?' : formatBytes(data.journalBytes)
 						})}
 						confirmLabel={m.journal_clear_confirm()}
-						onresult={reportLogClear}
+						done={clearedText}
 					/>
 				{/snippet}
 

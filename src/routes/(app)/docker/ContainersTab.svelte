@@ -7,7 +7,6 @@
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -20,7 +19,6 @@
 	} from '#lib/docker.js';
 	import { stateLabel } from '#lib/docker-labels.js';
 	import { formatBytes, formatPercent } from '#lib/format.js';
-	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import AddButton from '#lib/components/app/AddButton.svelte';
@@ -36,9 +34,6 @@
 	}: { containers: readonly ContainerSummary[]; active: ActiveDocker } = $props();
 
 	let query = $state('');
-	const visible = $derived(
-		containers.filter((c) => matchesQuery(query, c.name, c.image, c.id, c.stack))
-	);
 </script>
 
 {#snippet containerCell(c: ContainerSummary)}
@@ -83,86 +78,82 @@
 
 <SectionCard title={m.docker_containers_title()} description={m.docker_containers_desc()}>
 	{#snippet tools()}
-		{#if containers.length > 0}
-			<SearchField
-				id="container-filter"
-				label={m.docker_containers_filter_label()}
-				bind:value={query}
-			/>
-		{/if}
+		<SearchField
+			count={containers.length}
+			id="container-filter"
+			label={m.docker_containers_filter_label()}
+			bind:value={query}
+		/>
 		<RefreshButton scope="docker" />
 		<AddButton label={m.docker_create()} onclick={() => (active = { kind: 'create' })} />
 	{/snippet}
 
-	{#if containers.length === 0}
-		<EmptyState
-			icon={BoxIcon}
-			title={m.docker_containers_empty_title()}
-			description={m.docker_containers_empty_desc()}
-		/>
-	{:else if visible.length === 0}
-		<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
-	{:else}
-		<RecordTable
-			label={m.docker_containers_table()}
-			testid="containers-table"
-			items={visible}
-			rowKey={(c: ContainerSummary) => c.id}
-			row={(c: ContainerSummary) => ({ 'data-testid': 'container-row', 'data-name': c.name })}
-			columns={[
-				{ label: m.docker_col_container(), main: true, cell: containerCell },
-				{ label: m.docker_col_usage(), hideBelow: 'md', cell: usageCell }
-			]}
-		>
-			{#snippet actions(c: ContainerSummary)}
-				<RowMenu label={m.docker_row_menu({ name: c.name })}>
+	<RecordTable
+		label={m.docker_containers_table()}
+		testid="containers-table"
+		items={containers}
+		empty={{
+			icon: BoxIcon,
+			title: m.docker_containers_empty_title(),
+			description: m.docker_containers_empty_desc()
+		}}
+		{query}
+		match={(c: ContainerSummary) => [c.name, c.image, c.id, c.stack]}
+		rowKey={(c: ContainerSummary) => c.id}
+		row={(c: ContainerSummary) => ({ 'data-testid': 'container-row', 'data-name': c.name })}
+		columns={[
+			{ label: m.docker_col_container(), main: true, cell: containerCell },
+			{ label: m.docker_col_usage(), hideBelow: 'md', cell: usageCell }
+		]}
+	>
+		{#snippet actions(c: ContainerSummary)}
+			<RowMenu label={m.docker_row_menu({ name: c.name })}>
+				<RowMenuItem
+					icon={FileTextIcon}
+					label={m.docker_logs()}
+					href={href(`/docker/${c.id}?tab=logs`)}
+				/>
+				<RowMenuItem
+					icon={RotateCwIcon}
+					label={m.docker_restart()}
+					onselect={() => (active = { kind: 'restart', container: c })}
+				/>
+				{#if isRunning(c.state)}
 					<RowMenuItem
-						icon={FileTextIcon}
-						label={m.docker_logs()}
-						href={href(`/docker/${c.id}?tab=logs`)}
+						icon={SquareIcon}
+						label={m.docker_stop()}
+						onselect={() => (active = { kind: 'stop', container: c })}
 					/>
+				{:else}
 					<RowMenuItem
-						icon={RotateCwIcon}
-						label={m.docker_restart()}
-						onselect={() => (active = { kind: 'restart', container: c })}
+						icon={PlayIcon}
+						label={m.docker_start()}
+						onselect={() => (active = { kind: 'start', container: c })}
 					/>
-					{#if isRunning(c.state)}
-						<RowMenuItem
-							icon={SquareIcon}
-							label={m.docker_stop()}
-							onselect={() => (active = { kind: 'stop', container: c })}
-						/>
-					{:else}
-						<RowMenuItem
-							icon={PlayIcon}
-							label={m.docker_start()}
-							onselect={() => (active = { kind: 'start', container: c })}
-						/>
-					{/if}
+				{/if}
 
-					{#if c.managed}
+				{#if c.managed}
+					<RowMenuItem
+						icon={DatabaseIcon}
+						label={m.docker_manage_in_databases()}
+						href={href(c.databaseId ? `/databases/${c.databaseId}` : '/databases')}
+					/>
+				{:else}
+					{#if !c.stack}
 						<RowMenuItem
-							icon={DatabaseIcon}
-							label={m.docker_manage_in_databases()}
-							href={href(c.databaseId ? `/databases/${c.databaseId}` : '/databases')}
-						/>
-					{:else}
-						{#if !c.stack}
-							<RowMenuItem
-								icon={PencilIcon}
-								label={m.docker_edit()}
-								href={href(`/docker/${c.id}?edit=1`)}
-							/>
-						{/if}
-						<RowMenuItem
-							icon={Trash2Icon}
-							label={m.docker_remove()}
-							danger
-							onselect={() => (active = { kind: 'remove', container: c })}
+							icon={PencilIcon}
+							label={m.docker_edit()}
+							href={href(`/docker/${c.id}?edit=1`)}
 						/>
 					{/if}
-				</RowMenu>
-			{/snippet}
-		</RecordTable>
-	{/if}
+					<RowMenuItem
+						icon={Trash2Icon}
+						label={m.docker_remove()}
+						danger
+						onselect={() => (active = { kind: 'remove', container: c })}
+					/>
+				{/if}
+			</RowMenu>
+		{/snippet}
+	</RecordTable>
 </SectionCard>

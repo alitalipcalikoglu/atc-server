@@ -4,7 +4,6 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
-	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import NumberField from '#lib/components/app/NumberField.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
@@ -88,33 +87,30 @@
 					text={fail2ban.active ? m.security_f2b_active() : m.security_f2b_inactive()}
 				/>
 			</div>
-			{#if fail2ban.jails.length === 0}
-				<EmptyState
-					title={m.security_f2b_jails_empty_title()}
-					description={m.security_f2b_jails_empty_desc()}
-				/>
-			{:else}
-				<RecordTable
-					label={m.security_f2b_jails_table()}
-					testid="jails-table"
-					items={fail2ban.jails}
-					rowKey={(j: Jail) => j.name}
-					row={(j: Jail) => ({ 'data-testid': 'jail-row', 'data-name': j.name })}
-					columns={[
-						{ label: m.security_col_jail(), text: (j: Jail) => j.name },
-						{
-							label: m.security_col_failed(),
-							text: (j: Jail) =>
-								m.security_f2b_pair({ current: j.currentlyFailed, total: j.totalFailed })
-						},
-						{
-							label: m.security_col_banned(),
-							text: (j: Jail) =>
-								m.security_f2b_pair({ current: j.currentlyBanned, total: j.totalBanned })
-						}
-					]}
-				/>
-			{/if}
+			<RecordTable
+				label={m.security_f2b_jails_table()}
+				testid="jails-table"
+				items={fail2ban.jails}
+				empty={{
+					title: m.security_f2b_jails_empty_title(),
+					description: m.security_f2b_jails_empty_desc()
+				}}
+				rowKey={(j: Jail) => j.name}
+				row={(j: Jail) => ({ 'data-testid': 'jail-row', 'data-name': j.name })}
+				columns={[
+					{ label: m.security_col_jail(), text: (j: Jail) => j.name },
+					{
+						label: m.security_col_failed(),
+						text: (j: Jail) =>
+							m.security_f2b_pair({ current: j.currentlyFailed, total: j.totalFailed })
+					},
+					{
+						label: m.security_col_banned(),
+						text: (j: Jail) =>
+							m.security_f2b_pair({ current: j.currentlyBanned, total: j.totalBanned })
+					}
+				]}
+			/>
 		</SectionCard>
 
 		<SectionCard title={m.security_f2b_config_title()} description={m.security_f2b_config_desc()}>
@@ -160,37 +156,34 @@
 			{/if}
 		{/snippet}
 
-		{#if bans.length === 0}
-			<EmptyState
-				title={m.security_f2b_banned_empty_title()}
-				description={m.security_f2b_banned_empty_desc()}
-			/>
-		{:else}
-			<RecordTable
-				label={m.security_f2b_banned_table()}
-				testid="banned-table"
-				items={bans}
-				rowKey={(b: Ban) => `${b.jail}/${b.ip}`}
-				row={(b: Ban) => ({ 'data-testid': 'banned-row', 'data-ip': b.ip })}
-				columns={[
-					{ label: m.security_col_ip(), main: true, wrap: true, cell: ipCell },
-					{ label: m.security_col_jail(), hideBelow: 'md', text: (b: Ban) => b.jail }
-				]}
-			>
-				{#snippet actions(b: Ban)}
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
-						class="tap"
-						aria-label={m.security_unban_label({ ip: b.ip })}
-						title={m.security_unban()}
-						onclick={() => (active = { kind: 'unban', jail: b.jail, ip: b.ip })}
-					>
-						<ShieldOffIcon />
-					</Button>
-				{/snippet}
-			</RecordTable>
-		{/if}
+		<RecordTable
+			label={m.security_f2b_banned_table()}
+			testid="banned-table"
+			items={bans}
+			empty={{
+				title: m.security_f2b_banned_empty_title(),
+				description: m.security_f2b_banned_empty_desc()
+			}}
+			rowKey={(b: Ban) => `${b.jail}/${b.ip}`}
+			row={(b: Ban) => ({ 'data-testid': 'banned-row', 'data-ip': b.ip })}
+			columns={[
+				{ label: m.security_col_ip(), main: true, wrap: true, cell: ipCell },
+				{ label: m.security_col_jail(), hideBelow: 'md', text: (b: Ban) => b.jail }
+			]}
+		>
+			{#snippet actions(b: Ban)}
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon"
+					class="tap"
+					aria-label={m.security_unban_label({ ip: b.ip })}
+					title={m.security_unban()}
+					onclick={() => (active = { kind: 'unban', jail: b.jail, ip: b.ip })}
+				>
+					<ShieldOffIcon />
+				</Button>
+			{/snippet}
+		</RecordTable>
 	</SectionCard>
 {/if}

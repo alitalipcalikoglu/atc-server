@@ -15,9 +15,9 @@
 	import { formatDate, formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { supportTone } from '#lib/patches.js';
-	import { postAction } from '#lib/post-action.js';
 	import type { SystemSettings } from '#lib/server/system-settings.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { RowActions } from '#lib/row-actions.svelte.js';
 
 	let { settings, act }: { settings: SystemSettings; act: (name: string) => string } = $props();
 
@@ -29,15 +29,12 @@
 	let hostname = $state('');
 	let noteOpen = $state(false);
 	let note = $state('');
-	let asking = $state(false);
 
-	async function askPublicIp(): Promise<void> {
-		asking = true;
-		const res = await postAction(act('publicIp'), {});
-		asking = false;
-		if (res.ok) toast.success(m.identity_ip_found({ ip: String(res.data.ip) }));
-		else toast.error(m.identity_ip_failed({ error: res.error }));
-	}
+	const verbs = new RowActions();
+	const askPublicIp = () =>
+		verbs.run('publicIp', {}, (data) => m.identity_ip_found({ ip: String(data.ip) }), {
+			failed: (error) => toast.error(m.identity_ip_failed({ error }))
+		});
 </script>
 
 <SectionCard
@@ -93,14 +90,14 @@
 					<HeaderIconButton
 						label={m.identity_ip_again()}
 						icon={RefreshCwIcon}
-						loading={asking}
+						loading={verbs.busy()}
 						onclick={() => void askPublicIp()}
 					/>
 				{:else}
 					<LoadingButton
 						variant="secondary"
 						class="tap"
-						loading={asking}
+						loading={verbs.busy()}
 						onclick={() => void askPublicIp()}
 					>
 						{m.identity_ip_ask()}

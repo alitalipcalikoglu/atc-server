@@ -6,14 +6,12 @@
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { isRunning, stateTone, type ActiveDocker, type StackSummary } from '#lib/docker.js';
 	import { stateLabel } from '#lib/docker-labels.js';
 	import { formatDateTime } from '#lib/format.js';
-	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import AddButton from '#lib/components/app/AddButton.svelte';
@@ -37,7 +35,6 @@
 			: m.docker_stack_running({ running: running(s), total: s.containers.length });
 
 	let query = $state('');
-	const visible = $derived(stacks.filter((s) => matchesQuery(query, s.name, ...s.services)));
 </script>
 
 {#snippet stackCell(s: StackSummary)}
@@ -67,75 +64,75 @@
 
 <SectionCard title={m.docker_stacks_title()} description={m.docker_stacks_desc()}>
 	{#snippet tools()}
-		{#if stacks.length > 0}
-			<SearchField id="stack-filter" label={m.docker_stacks_filter_label()} bind:value={query} />
-		{/if}
+		<SearchField
+			count={stacks.length}
+			id="stack-filter"
+			label={m.docker_stacks_filter_label()}
+			bind:value={query}
+		/>
 		<RefreshButton scope="docker" />
 		<AddButton label={m.docker_stack_create()} onclick={() => (active = { kind: 'createStack' })} />
 	{/snippet}
 
-	{#if stacks.length === 0}
-		<EmptyState
-			icon={LayersIcon}
-			title={m.docker_stacks_empty_title()}
-			description={m.docker_stacks_empty_desc()}
-		/>
-	{:else if visible.length === 0}
-		<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
-	{:else}
-		<RecordTable
-			label={m.docker_stacks_table()}
-			testid="stacks-table"
-			items={visible}
-			rowKey={(s: StackSummary) => s.name}
-			row={(s: StackSummary) => ({ 'data-testid': 'stack-row', 'data-name': s.name })}
-			columns={[
-				{ label: m.docker_col_stack(), main: true, cell: stackCell },
-				{ label: m.docker_col_containers(), hideBelow: 'md', cell: containersCell },
-				{
-					label: m.docker_col_updated(),
-					hideBelow: 'lg',
-					text: (s: StackSummary) => formatDateTime(s.updatedAt)
-				}
-			]}
-		>
-			{#snippet actions(s: StackSummary)}
-				<RowMenu label={m.docker_row_menu({ name: s.name })}>
-					<RowMenuItem
-						icon={PencilIcon}
-						label={m.docker_stack_edit()}
-						onselect={() => (active = { kind: 'editStack', stack: s })}
-					/>
-					<RowMenuItem
-						icon={PlayIcon}
-						label={m.docker_stack_up()}
-						onselect={() => (active = { kind: 'stackVerb', stack: s, verb: 'up' })}
-					/>
-					<RowMenuItem
-						icon={RotateCwIcon}
-						label={m.docker_stack_restart()}
-						onselect={() => (active = { kind: 'stackVerb', stack: s, verb: 'restart' })}
-					/>
-					<RowMenuItem
-						icon={DownloadIcon}
-						label={m.docker_stack_pull()}
-						onselect={() => (active = { kind: 'stackVerb', stack: s, verb: 'pull' })}
-					/>
-					<RowMenuItem
-						icon={SquareIcon}
-						label={m.docker_stack_downverb()}
-						disabled={s.containers.length === 0}
-						onselect={() => (active = { kind: 'stackVerb', stack: s, verb: 'down' })}
-					/>
+	<RecordTable
+		label={m.docker_stacks_table()}
+		testid="stacks-table"
+		items={stacks}
+		empty={{
+			icon: LayersIcon,
+			title: m.docker_stacks_empty_title(),
+			description: m.docker_stacks_empty_desc()
+		}}
+		{query}
+		match={(s: StackSummary) => [s.name, ...s.services]}
+		rowKey={(s: StackSummary) => s.name}
+		row={(s: StackSummary) => ({ 'data-testid': 'stack-row', 'data-name': s.name })}
+		columns={[
+			{ label: m.docker_col_stack(), main: true, cell: stackCell },
+			{ label: m.docker_col_containers(), hideBelow: 'md', cell: containersCell },
+			{
+				label: m.docker_col_updated(),
+				hideBelow: 'lg',
+				text: (s: StackSummary) => formatDateTime(s.updatedAt)
+			}
+		]}
+	>
+		{#snippet actions(s: StackSummary)}
+			<RowMenu label={m.docker_row_menu({ name: s.name })}>
+				<RowMenuItem
+					icon={PencilIcon}
+					label={m.docker_stack_edit()}
+					onselect={() => (active = { kind: 'editStack', stack: s })}
+				/>
+				<RowMenuItem
+					icon={PlayIcon}
+					label={m.docker_stack_up()}
+					onselect={() => (active = { kind: 'stackVerb', stack: s, verb: 'up' })}
+				/>
+				<RowMenuItem
+					icon={RotateCwIcon}
+					label={m.docker_stack_restart()}
+					onselect={() => (active = { kind: 'stackVerb', stack: s, verb: 'restart' })}
+				/>
+				<RowMenuItem
+					icon={DownloadIcon}
+					label={m.docker_stack_pull()}
+					onselect={() => (active = { kind: 'stackVerb', stack: s, verb: 'pull' })}
+				/>
+				<RowMenuItem
+					icon={SquareIcon}
+					label={m.docker_stack_downverb()}
+					disabled={s.containers.length === 0}
+					onselect={() => (active = { kind: 'stackVerb', stack: s, verb: 'down' })}
+				/>
 
-					<RowMenuItem
-						icon={Trash2Icon}
-						label={m.docker_stack_delete()}
-						danger
-						onselect={() => (active = { kind: 'deleteStack', stack: s })}
-					/>
-				</RowMenu>
-			{/snippet}
-		</RecordTable>
-	{/if}
+				<RowMenuItem
+					icon={Trash2Icon}
+					label={m.docker_stack_delete()}
+					danger
+					onselect={() => (active = { kind: 'deleteStack', stack: s })}
+				/>
+			</RowMenu>
+		{/snippet}
+	</RecordTable>
 </SectionCard>

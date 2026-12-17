@@ -4,7 +4,6 @@
 	import { toast } from 'svelte-sonner';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import CheckboxList from '#lib/components/app/CheckboxList.svelte';
 	import CopyButton from '#lib/components/app/CopyButton.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
@@ -30,6 +29,7 @@
 	import { EVENT_KINDS, type ChannelKind, type Severity } from '#lib/shared/notify.js';
 	import type { ChannelView } from '#lib/server/notification-view.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
 
 	let { active = $bindable(null), channels }: { active: ActiveNotice; channels: ChannelView[] } =
 		$props();
@@ -161,12 +161,13 @@
 					bind:value={text.port}
 					required
 				/>
-				<input type="hidden" name="secure" value={String(secure)} />
-				<div class="flex min-w-0 items-center justify-between gap-3">
-					<Label for="ch-secure">{m.notif_field_secure()}</Label>
-					<Switch id="ch-secure" bind:checked={secure} />
-				</div>
-				<p class="-mt-2 text-sm text-muted-foreground">{m.notif_field_secure_help()}</p>
+				<SwitchRow
+					id="ch-secure"
+					name="secure"
+					label={m.notif_field_secure()}
+					description={m.notif_field_secure_help()}
+					bind:checked={secure}
+				/>
 				<TextField
 					id="ch-user"
 					name="user"
@@ -311,11 +312,12 @@
 					<p class="text-sm text-destructive">{errors.events}</p>
 				{/if}
 			</fieldset>
-			<input type="hidden" name="enabled" value={String(enabled)} />
-			<div class="flex min-w-0 items-center justify-between gap-3">
-				<Label for="ch-enabled">{m.notif_field_enabled()}</Label>
-				<Switch id="ch-enabled" bind:checked={enabled} />
-			</div>
+			<SwitchRow
+				id="ch-enabled"
+				name="enabled"
+				label={m.notif_field_enabled()}
+				bind:checked={enabled}
+			/>
 		{/snippet}
 	</FormDialog>
 {:else if active?.kind === 'delete'}

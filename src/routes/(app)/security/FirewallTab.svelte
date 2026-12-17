@@ -1,9 +1,6 @@
 <script lang="ts">
 	import FlameIcon from '@lucide/svelte/icons/flame';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
-	import { Switch } from '#lib/components/ui/switch/index.js';
-	import EmptyState from '#lib/components/app/EmptyState.svelte';
-	import SettingRow from '#lib/components/app/SettingRow.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import WarnAlert from '#lib/components/app/WarnAlert.svelte';
 	import type { ActiveSecurity, FirewallView } from '#lib/security.js';
@@ -14,6 +11,7 @@
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
 
 	let { firewall, active = $bindable(null) }: { firewall: FirewallView; active: ActiveSecurity } =
 		$props();
@@ -48,9 +46,11 @@
 
 	<CardGrid>
 		<SectionCard title={m.security_firewall_title()} description={m.security_firewall_desc()}>
-			<SettingRow
+			<SwitchRow
 				label={m.security_firewall_switch()}
 				description={m.security_firewall_switch_desc({ port: firewall.sshPort })}
+				checked={firewall.active}
+				onchange={(on: boolean) => (active = { kind: 'firewall', enable: on })}
 			>
 				{#snippet badge()}
 					<StatusBadge
@@ -58,13 +58,7 @@
 						text={firewall.active ? m.security_state_on() : m.security_state_off()}
 					/>
 				{/snippet}
-				{#snippet control()}
-					<Switch
-						bind:checked={() => firewall.active, (v) => (active = { kind: 'firewall', enable: v })}
-						aria-label={m.security_firewall_switch()}
-					/>
-				{/snippet}
-			</SettingRow>
+			</SwitchRow>
 		</SectionCard>
 
 		<SectionCard title={m.security_rules_title()} description={m.security_rules_desc()}>
@@ -73,50 +67,47 @@
 				<AddButton label={m.security_rule_add()} onclick={() => (active = { kind: 'addRule' })} />
 			{/snippet}
 
-			{#if firewall.rules.length === 0}
-				<EmptyState
-					icon={FlameIcon}
-					title={m.security_rules_empty_title()}
-					description={firewall.active
+			<RecordTable
+				label={m.security_rules_table()}
+				testid="rules-table"
+				items={firewall.rules}
+				empty={{
+					icon: FlameIcon,
+					title: m.security_rules_empty_title(),
+					description: firewall.active
 						? m.security_rules_empty_desc()
-						: m.security_rules_inactive_desc()}
-				/>
-			{:else}
-				<RecordTable
-					label={m.security_rules_table()}
-					testid="rules-table"
-					items={firewall.rules}
-					rowKey={(r: Rule) => r.num}
-					row={(r: Rule) => ({ 'data-testid': 'rule-row', 'data-num': r.num })}
-					columns={[
-						{ label: m.security_col_num(), text: (r: Rule) => r.num },
-						{ label: m.security_col_to(), main: true, wrap: true, cell: toCell },
-						{ label: m.security_col_action(), cell: actionCell },
-						{
-							label: m.security_col_from(),
-							hideBelow: 'md',
-							text: (r: Rule) => r.from
-						},
-						{
-							label: m.security_col_comment(),
-							hideBelow: 'md',
-							text: (r: Rule) => r.comment ?? ''
-						},
-						{
-							label: m.security_col_v6(),
-							hideBelow: 'md',
-							text: (r: Rule) => (r.v6 ? m.security_v6_yes() : '')
-						}
-					]}
-				>
-					{#snippet actions(r: Rule)}
-						<DangerIconButton
-							label={m.security_rule_delete_label({ to: r.to })}
-							onclick={() => (active = { kind: 'deleteRule', rule: r })}
-						/>
-					{/snippet}
-				</RecordTable>
-			{/if}
+						: m.security_rules_inactive_desc()
+				}}
+				rowKey={(r: Rule) => r.num}
+				row={(r: Rule) => ({ 'data-testid': 'rule-row', 'data-num': r.num })}
+				columns={[
+					{ label: m.security_col_num(), text: (r: Rule) => r.num },
+					{ label: m.security_col_to(), main: true, wrap: true, cell: toCell },
+					{ label: m.security_col_action(), cell: actionCell },
+					{
+						label: m.security_col_from(),
+						hideBelow: 'md',
+						text: (r: Rule) => r.from
+					},
+					{
+						label: m.security_col_comment(),
+						hideBelow: 'md',
+						text: (r: Rule) => r.comment ?? ''
+					},
+					{
+						label: m.security_col_v6(),
+						hideBelow: 'md',
+						text: (r: Rule) => (r.v6 ? m.security_v6_yes() : '')
+					}
+				]}
+			>
+				{#snippet actions(r: Rule)}
+					<DangerIconButton
+						label={m.security_rule_delete_label({ to: r.to })}
+						onclick={() => (active = { kind: 'deleteRule', rule: r })}
+					/>
+				{/snippet}
+			</RecordTable>
 		</SectionCard>
 	</CardGrid>
 {/if}

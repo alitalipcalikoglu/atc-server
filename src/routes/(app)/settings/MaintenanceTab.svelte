@@ -2,7 +2,6 @@
 	// Settings › Maintenance: how long the panel keeps its own records and a way to prune them now.
 	import { enhance } from '$app/forms';
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
-	import { toast } from 'svelte-sonner';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
@@ -19,9 +18,8 @@
 		type RecordKind
 	} from '#lib/maintenance.js';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
-	import { reportLogClear } from '#lib/log-clear.js';
+	import { clearedText } from '#lib/log-clear.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { ActionOutcome } from '#lib/services.js';
 	import type { LogUsage } from '#lib/server/log-maintenance.js';
 	import type { RecordStatus } from '#lib/server/maintenance.js';
 	import EraserIcon from '@lucide/svelte/icons/eraser';
@@ -137,11 +135,8 @@
 	const send = new PageSubmit();
 	const totalStale = $derived(status.reduce((a, s) => a + s.stale, 0));
 
-	function report(r: ActionOutcome): void {
-		if (r.type === 'success' && r.data?.ok)
-			toast.success(m.maintenance_pruned({ count: Number(r.data.deleted ?? 0) }));
-		else if (r.type === 'success' && typeof r.data?.error === 'string') toast.error(r.data.error);
-	}
+	const pruned = (data: Record<string, unknown>): string =>
+		m.maintenance_pruned({ count: Number(data.deleted ?? 0) });
 </script>
 
 {#snippet recordKind(s: RecordStatus)}
@@ -238,7 +233,7 @@
 				title={m.maintenance_prune_all_title()}
 				description={m.maintenance_prune_all_desc({ count: totalStale })}
 				confirmLabel={m.maintenance_prune_confirm()}
-				onresult={report}
+				done={pruned}
 			/>
 		{/if}
 	{/snippet}
@@ -277,7 +272,7 @@
 					title={m.maintenance_prune_title({ kind: labels[s.kind]() })}
 					description={m.maintenance_prune_desc({ count: s.stale, limit: limitText(s) })}
 					confirmLabel={m.maintenance_prune_confirm()}
-					onresult={report}
+					done={pruned}
 				/>
 			{:else}
 				<span class="text-sm text-muted-foreground">{m.maintenance_clean()}</span>
@@ -325,7 +320,7 @@
 						title={m.maintenance_log_clear_title({ kind: l.label })}
 						description={m.maintenance_log_clear_desc({ size: formatBytes(l.bytes) })}
 						confirmLabel={m.maintenance_log_clear_confirm()}
-						onresult={reportLogClear}
+						done={clearedText}
 					/>
 				{:else if restores && restores.count > 0}
 					<ConfirmForm
@@ -338,14 +333,8 @@
 							size: formatBytes(restores.bytes)
 						})}
 						confirmLabel={m.maintenance_log_clear_confirm()}
-						onresult={(r: ActionOutcome) => {
-							if (r.type === 'success' && r.data?.ok)
-								toast.success(
-									m.maintenance_restores_cleared({ count: Number(r.data.deleted ?? 0) })
-								);
-							else if (r.type === 'success' && typeof r.data?.error === 'string')
-								toast.error(r.data.error);
-						}}
+						done={(data: Record<string, unknown>) =>
+							m.maintenance_restores_cleared({ count: Number(data.deleted ?? 0) })}
 					/>
 				{/if}
 			{/snippet}

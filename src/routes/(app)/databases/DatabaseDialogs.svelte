@@ -5,8 +5,6 @@
 	import { toast } from 'svelte-sonner';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
@@ -24,6 +22,7 @@
 	import ConnectionPanel from './ConnectionPanel.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import { href } from '#lib/href.js';
+	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
 
 	let { active = $bindable(null) }: { active: ActiveDatabase } = $props();
 
@@ -179,14 +178,13 @@
 					bind:value={dbUser}
 				/>
 			{/if}
-			<div class="flex min-w-0 items-start justify-between gap-4">
-				<div class="min-w-0">
-					<Label for="db-create-expose">{m.db_field_expose()}</Label>
-					<p class="text-sm text-muted-foreground">{m.db_field_expose_help()}</p>
-				</div>
-				<input type="hidden" name="expose" value={String(expose)} />
-				<Switch id="db-create-expose" bind:checked={expose} />
-			</div>
+			<SwitchRow
+				id="db-create-expose"
+				name="expose"
+				label={m.db_field_expose()}
+				description={m.db_field_expose_help()}
+				bind:checked={expose}
+			/>
 		{/snippet}
 	</FormDialog>
 {:else if active && (active.kind === 'restart' || active.kind === 'start')}

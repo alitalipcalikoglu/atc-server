@@ -1,12 +1,10 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { toast } from 'svelte-sonner';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
-	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { actionUrl } from '#lib/action-url.js';
@@ -21,7 +19,6 @@
 	} from '#lib/apps.js';
 	import { statusLabels } from '#lib/apps-labels.js';
 	import { formatBytes, formatDuration, formatPercent } from '#lib/format.js';
-	import type { ActionOutcome } from '#lib/services.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { releaseLabel } from '#lib/sites.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
@@ -117,12 +114,7 @@
 						title={m.apps_stop_title({ name: app.name })}
 						description={m.apps_stop_desc()}
 						confirmLabel={m.apps_stop_submit()}
-						onresult={(r: ActionOutcome) => {
-							if (r.type === 'success' && r.data?.ok)
-								toast.success(m.apps_stop_done({ name: app.name }));
-							else if (r.type === 'success' && typeof r.data?.error === 'string')
-								toast.error(r.data.error);
-						}}
+						done={() => m.apps_stop_done({ name: app.name })}
 					/>
 				{:else}
 					<Button
@@ -144,20 +136,17 @@
 			<HeaderIconButton label={m.apps_sites_open()} icon={GlobeIcon} href={href('/sites')} />
 		{/snippet}
 
-		{#if sites.length === 0}
-			<EmptyState title={m.apps_sites_empty_title()} description={m.apps_sites_empty_desc()} />
-		{:else}
-			<RecordTable
-				label={m.apps_sites_table()}
-				testid="app-sites"
-				items={sites}
-				rowKey={(s: Site) => s.id}
-				columns={[
-					{ label: m.sites_col_site(), main: true, cell: siteCell },
-					{ label: m.sites_field_domains(), text: (s: Site) => s.domains.join(', ') }
-				]}
-			/>
-		{/if}
+		<RecordTable
+			label={m.apps_sites_table()}
+			testid="app-sites"
+			items={sites}
+			empty={{ title: m.apps_sites_empty_title(), description: m.apps_sites_empty_desc() }}
+			rowKey={(s: Site) => s.id}
+			columns={[
+				{ label: m.sites_col_site(), main: true, cell: siteCell },
+				{ label: m.sites_field_domains(), text: (s: Site) => s.domains.join(', ') }
+			]}
+		/>
 	</SectionCard>
 </CardGrid>
 

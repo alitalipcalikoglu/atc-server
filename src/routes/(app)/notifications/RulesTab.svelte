@@ -2,11 +2,9 @@
 	import { page } from '$app/state';
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import NumberField from '#lib/components/app/NumberField.svelte';
-	import SettingRow from '#lib/components/app/SettingRow.svelte';
 	import { actionUrl } from '#lib/action-url.js';
 	import {
 		HYSTERESIS_POINTS,
@@ -15,11 +13,11 @@
 		type RuleFlag,
 		type RuleNumber
 	} from '#lib/notifications.js';
-	import { postAction } from '#lib/post-action.js';
 	import type { NotifyRules } from '#lib/server/notify/events.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
+	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
 
 	let { rules }: { rules: NotifyRules } = $props();
 
@@ -73,21 +71,11 @@
 		failedLogins: ''
 	});
 	const send = new FormSubmit({ onok: () => toast.success(m.notif_rules_saved()) });
-	let flagBusy = $state<RuleFlag | null>(null);
 
 	// the saved rules refresh the form
 	$effect(() => {
 		for (const k of RULE_NUMBERS) values[k] = String(rules[k]);
 	});
-
-	async function setFlag(flag: RuleFlag, value: boolean): Promise<void> {
-		flagBusy = flag;
-		const r = await postAction(act('ruleFlag'), { flag, value: String(value) });
-		flagBusy = null;
-		if (r.ok)
-			toast.success(m.notif_flag_saved({ name: flags.find((f) => f.flag === flag)!.label() }));
-		else toast.error(r.error);
-	}
 </script>
 
 <SectionCard
@@ -127,14 +115,15 @@
 
 <SectionCard title={m.notif_flags_title()} description={m.notif_flags_desc()} layout="rows">
 	{#each flags as f (f.flag)}
-		<SettingRow label={f.label()} description={f.desc()}>
-			{#snippet control()}
-				<Switch
-					bind:checked={() => rules[f.flag], (v) => void setFlag(f.flag, v)}
-					disabled={flagBusy === f.flag}
-					aria-label={f.label()}
-				/>
-			{/snippet}
-		</SettingRow>
+		<SwitchRow
+			label={f.label()}
+			description={f.desc()}
+			checked={rules[f.flag]}
+			live={{
+				action: 'ruleFlag',
+				fields: (on) => ({ flag: f.flag, value: String(on) }),
+				done: () => m.notif_flag_saved({ name: f.label() })
+			}}
+		/>
 	{/each}
 </SectionCard>

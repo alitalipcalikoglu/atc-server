@@ -1,8 +1,6 @@
 <script lang="ts">
 	// Folders of other machines and clouds mounted under /mnt: state, usage, add, edit, reconnect,
 	// remove.
-	import { toast } from 'svelte-sonner';
-	import { page } from '$app/state';
 	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
 	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
@@ -10,7 +8,6 @@
 	import UnplugIcon from '@lucide/svelte/icons/unplug';
 	import AddButton from '#lib/components/app/AddButton.svelte';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
-	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import RowMenu from '#lib/components/app/RowMenu.svelte';
@@ -18,15 +15,15 @@
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import type { Tone } from '#lib/components/app/tone.js';
-	import { actionUrl } from '#lib/action-url.js';
+
 	import { diskKindLabels } from '#lib/remote-disk-labels.js';
 	import type { RemoteDiskView } from '#lib/remote-disks.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { postAction } from '#lib/post-action.js';
 	import DiskUsage from './DiskUsage.svelte';
 	import RemoteDiskDialog from './RemoteDiskDialog.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import FilesDialog from '#lib/components/files/FilesDialog.svelte';
+	import { RowActions } from '#lib/row-actions.svelte.js';
 
 	let { disks }: { disks: RemoteDiskView[] } = $props();
 
@@ -58,9 +55,7 @@
 	let removeOpen = $state(false);
 	let browsed = $state<RemoteDiskView | null>(null);
 	let browseOpen = $state(false);
-	let reconnecting = $state<string | null>(null);
-
-	const act = (name: string): string => actionUrl(page.url.search, name);
+	const verbs = new RowActions();
 
 	function openForm(disk: RemoteDiskView | null): void {
 		if (failedFor !== (disk?.name ?? '')) formKey += 1;
@@ -68,26 +63,21 @@
 		edited = disk;
 		formOpen = true;
 	}
-	async function reconnect(d: RemoteDiskView): Promise<void> {
-		reconnecting = d.name;
-		const res = await postAction(act('diskReconnect'), { name: d.name });
-		reconnecting = null;
-		if (res.ok) toast.success(m.rdisk_reconnected({ name: d.name }));
-		else toast.error(res.error);
-	}
-	async function remove(name: string): Promise<void> {
-		const res = await postAction(act('diskRemove'), { name });
-		if (res.ok) toast.success(m.rdisk_removed({ name }));
-		else toast.error(res.error);
-	}
+	const reconnect = (d: RemoteDiskView) =>
+		verbs.run('diskReconnect', { name: d.name }, () => m.rdisk_reconnected({ name: d.name }), {
+			key: d.name
+		});
+	const remove = async (name: string): Promise<void> => {
+		await verbs.run('diskRemove', { name }, () => m.rdisk_removed({ name }));
+	};
 </script>
 
 {#snippet diskCell(d: RemoteDiskView)}
 	<RowTitle name={d.mount}>
 		<span data-testid="remote-disk-state" data-state={d.state}>
 			<StatusBadge
-				tone={reconnecting === d.name ? 'warn' : tones[d.state]}
-				text={reconnecting === d.name ? m.rdisk_state_connecting() : states[d.state]()}
+				tone={verbs.busy(d.name) ? 'warn' : tones[d.state]}
+				text={verbs.busy(d.name) ? m.rdisk_state_connecting() : states[d.state]()}
 			/>
 		</span>
 		{#if d.readOnly}<StatusBadge tone="muted" text={m.rdisk_readonly()} />{/if}
@@ -120,52 +110,45 @@
 		<AddButton label={m.rdisk_add()} onclick={() => openForm(null)} />
 	{/snippet}
 
-	{#if disks.length === 0}
-		<EmptyState
-			icon={HardDriveIcon}
-			title={m.rdisk_empty_title()}
-			description={m.rdisk_empty_desc()}
-		/>
-	{:else}
-		<RecordTable
-			label={m.rdisk_title()}
-			items={disks}
-			rowKey={(d: RemoteDiskView) => d.name}
-			row={(d: RemoteDiskView) => ({ 'data-testid': 'remote-disk', 'data-name': d.name })}
-			columns={[
-				{ label: m.disk_col_mount(), main: true, wrap: true, cell: diskCell },
-				{ label: m.disk_col_used(), hideBelow: 'md', cell: usageCell }
-			]}
-		>
-			{#snippet actions(d: RemoteDiskView)}
-				<RowMenu label={m.sites_row_menu({ name: d.name })}>
-					<RowMenuItem
-						icon={FolderOpenIcon}
-						label={m.apps_open()}
-						onselect={() => {
-							browsed = d;
-							browseOpen = true;
-						}}
-					/>
-					<RowMenuItem
-						icon={RotateCwIcon}
-						label={m.rdisk_reconnect()}
-						onselect={() => void reconnect(d)}
-					/>
-					<RowMenuItem icon={PencilIcon} label={m.rdisk_edit()} onselect={() => openForm(d)} />
-					<RowMenuItem
-						icon={UnplugIcon}
-						label={m.rdisk_remove()}
-						danger
-						onselect={() => {
-							target = d;
-							removeOpen = true;
-						}}
-					/>
-				</RowMenu>
-			{/snippet}
-		</RecordTable>
-	{/if}
+	<RecordTable
+		label={m.rdisk_title()}
+		items={disks}
+		empty={{ icon: HardDriveIcon, title: m.rdisk_empty_title(), description: m.rdisk_empty_desc() }}
+		rowKey={(d: RemoteDiskView) => d.name}
+		row={(d: RemoteDiskView) => ({ 'data-testid': 'remote-disk', 'data-name': d.name })}
+		columns={[
+			{ label: m.disk_col_mount(), main: true, wrap: true, cell: diskCell },
+			{ label: m.disk_col_used(), hideBelow: 'md', cell: usageCell }
+		]}
+	>
+		{#snippet actions(d: RemoteDiskView)}
+			<RowMenu label={m.sites_row_menu({ name: d.name })}>
+				<RowMenuItem
+					icon={FolderOpenIcon}
+					label={m.apps_open()}
+					onselect={() => {
+						browsed = d;
+						browseOpen = true;
+					}}
+				/>
+				<RowMenuItem
+					icon={RotateCwIcon}
+					label={m.rdisk_reconnect()}
+					onselect={() => void reconnect(d)}
+				/>
+				<RowMenuItem icon={PencilIcon} label={m.rdisk_edit()} onselect={() => openForm(d)} />
+				<RowMenuItem
+					icon={UnplugIcon}
+					label={m.rdisk_remove()}
+					danger
+					onselect={() => {
+						target = d;
+						removeOpen = true;
+					}}
+				/>
+			</RowMenu>
+		{/snippet}
+	</RecordTable>
 </SectionCard>
 
 {#key formKey}

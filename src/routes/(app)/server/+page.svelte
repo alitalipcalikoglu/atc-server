@@ -5,7 +5,6 @@
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
-	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import MetricChart from '#lib/components/app/MetricChart.svelte';
@@ -291,33 +290,30 @@
 					<RefreshButton scope="server" />
 				{/snippet}
 
-				{#if data.disks && data.disks.length > 0}
-					<RecordTable
-						label={m.disk_title()}
-						items={data.disks}
-						rowKey={(disk: Disk) => disk.mount}
-						row={() => ({ 'data-testid': 'disk-row' })}
-						columns={[
-							{ label: m.disk_col_mount(), cell: mountCell },
-							{
-								label: m.disk_col_device(),
-								hideBelow: 'sm',
-								mono: true,
-								text: (disk: Disk) => disk.device
-							},
-							{ label: m.disk_col_type(), hideBelow: 'sm', text: (disk: Disk) => disk.fstype },
-							{ label: m.disk_col_used(), cell: usedCell },
-							{
-								label: m.disk_col_available(),
-								hideBelow: 'md',
-								right: true,
-								text: (disk: Disk) => formatBytes(disk.availableBytes)
-							}
-						]}
-					/>
-				{:else}
-					<EmptyState title={m.disk_empty_title()} description={m.disk_empty_description()} />
-				{/if}
+				<RecordTable
+					label={m.disk_title()}
+					items={data.disks ?? []}
+					empty={{ title: m.disk_empty_title(), description: m.disk_empty_description() }}
+					rowKey={(disk: Disk) => disk.mount}
+					row={() => ({ 'data-testid': 'disk-row' })}
+					columns={[
+						{ label: m.disk_col_mount(), cell: mountCell },
+						{
+							label: m.disk_col_device(),
+							hideBelow: 'sm',
+							mono: true,
+							text: (disk: Disk) => disk.device
+						},
+						{ label: m.disk_col_type(), hideBelow: 'sm', text: (disk: Disk) => disk.fstype },
+						{ label: m.disk_col_used(), cell: usedCell },
+						{
+							label: m.disk_col_available(),
+							hideBelow: 'md',
+							right: true,
+							text: (disk: Disk) => formatBytes(disk.availableBytes)
+						}
+					]}
+				/>
 			</SectionCard>
 			{#if data.agentUp && data.tab === 'disks'}
 				<RemoteDisksCard disks={data.remoteDisks} />

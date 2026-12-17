@@ -346,6 +346,12 @@ describe('checkSource() unit cases', () => {
 		assert.deepEqual(at("<a href={resolve('/apps')}>{m.x()}</a>"), ['app-link']);
 		assert.deepEqual(at('<form use:enhance={() => {'), ['raw-submit']);
 		assert.deepEqual(at('<form use:enhance={forms.time.enhance}>'), []);
+		assert.deepEqual(at('<Switch checked={x} aria-label={m.x()} />'), ['raw-switch']);
+		assert.deepEqual(at('<SwitchRow label={m.x()} bind:checked={x} />'), []);
+		assert.deepEqual(at("<script>\nconst r = await postAction(act('x'), {});\n</script>"), [
+			'raw-action'
+		]);
+		assert.deepEqual(at('<EmptyState title={m.filter_empty_title()} />'), ['raw-filter']);
 		// files and API addresses have no language
 		assert.deepEqual(at('<link rel="manifest" href="/manifest.webmanifest" />'), []);
 		assert.deepEqual(at("<a href={resolve('/api/x')}>{m.x()}</a>"), []);

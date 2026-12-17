@@ -2,7 +2,6 @@
 	import DatabaseIcon from '@lucide/svelte/icons/database';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
-	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
@@ -10,7 +9,6 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { dbStateTone, type ActiveDatabase, engineTitle } from '#lib/databases.js';
 	import { dbStateLabel } from '#lib/databases-labels.js';
-	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import DatabaseDialogs from './DatabaseDialogs.svelte';
 	import type { PageProps } from './$types';
@@ -22,9 +20,6 @@
 	let { data }: PageProps = $props();
 	let active = $state<ActiveDatabase>(null);
 	let query = $state('');
-	const visible = $derived(
-		data.databases.filter((d) => matchesQuery(query, d.name, d.id, d.image, d.port))
-	);
 
 	type Database = PageProps['data']['databases'][number];
 </script>
@@ -62,9 +57,12 @@
 
 <SectionCard title={m.db_list_title()} description={m.db_list_desc()}>
 	{#snippet tools()}
-		{#if data.databases.length > 0}
-			<SearchField id="database-filter" label={m.db_filter_label()} bind:value={query} />
-		{/if}
+		<SearchField
+			count={data.databases.length}
+			id="database-filter"
+			label={m.db_filter_label()}
+			bind:value={query}
+		/>
 		<RefreshButton scope="databases" />
 		<AddButton
 			label={m.db_new()}
@@ -73,37 +71,34 @@
 		/>
 	{/snippet}
 
-	{#if data.databases.length === 0}
-		<EmptyState icon={DatabaseIcon} title={m.db_empty_title()} description={m.db_empty_desc()} />
-	{:else if visible.length === 0}
-		<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
-	{:else}
-		<RecordTable
-			label={m.db_table_label()}
-			testid="databases-table"
-			items={visible}
-			rowKey={(d: Database) => d.id}
-			row={(d: Database) => ({
-				'data-testid': 'database-row',
-				'data-id': d.id,
-				'data-name': d.name
-			})}
-			columns={[
-				{ label: m.db_col_database(), main: true, cell: databaseCell },
-				{
-					label: m.db_col_image(),
-					hideBelow: 'md',
-					mono: true,
-					text: (d: Database) => d.image
-				},
-				{
-					label: m.db_col_port(),
-					hideBelow: 'md',
-					text: (d: Database) => d.port ?? m.db_port_docker_only()
-				}
-			]}
-		/>
-	{/if}
+	<RecordTable
+		label={m.db_table_label()}
+		testid="databases-table"
+		items={data.databases}
+		empty={{ icon: DatabaseIcon, title: m.db_empty_title(), description: m.db_empty_desc() }}
+		{query}
+		match={(d: Database) => [d.name, d.id, d.image, d.port]}
+		rowKey={(d: Database) => d.id}
+		row={(d: Database) => ({
+			'data-testid': 'database-row',
+			'data-id': d.id,
+			'data-name': d.name
+		})}
+		columns={[
+			{ label: m.db_col_database(), main: true, cell: databaseCell },
+			{
+				label: m.db_col_image(),
+				hideBelow: 'md',
+				mono: true,
+				text: (d: Database) => d.image
+			},
+			{
+				label: m.db_col_port(),
+				hideBelow: 'md',
+				text: (d: Database) => d.port ?? m.db_port_docker_only()
+			}
+		]}
+	/>
 </SectionCard>
 
 <DatabaseDialogs bind:active />

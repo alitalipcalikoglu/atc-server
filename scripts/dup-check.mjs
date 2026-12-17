@@ -133,7 +133,15 @@ const SHARED_PARTS = [
 		'app-link',
 		'href() from #lib/href.js',
 		[]
-	]
+	],
+	[
+		/<Switch(?=[\s>]|$)/,
+		'raw-switch',
+		'SwitchRow, SwitchField or SwitchControl',
+		['SwitchControl']
+	],
+	[/\bpostAction\(/, 'raw-action', 'RowActions from #lib/row-actions.svelte.js', []],
+	[/\bm\.filter_empty_title\(/, 'raw-filter', '`query` and `match` of RecordTable', ['RecordTable']]
 ];
 function checkSharedParts(relPath, lines, add) {
 	const name = relPath.split('/').pop().replace('.svelte', '');

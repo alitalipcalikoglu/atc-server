@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { toast } from 'svelte-sonner';
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -13,12 +12,12 @@
 	import { actionUrl } from '#lib/action-url.js';
 	import { invalidateAll } from '$app/navigation';
 	import { formatDateTime, formatDateTimeSeconds } from '#lib/format.js';
-	import { postAction } from '#lib/post-action.js';
 	import { checkErrorText } from '#lib/update-labels.js';
 	import { formatVersion, keptPrevious } from '#lib/updates.js';
 	import type { UpdatesData } from '#lib/server/update-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { RowActions } from '#lib/row-actions.svelte.js';
 
 	let {
 		data,
@@ -53,33 +52,23 @@
 		checkError ?? (data.check.error ? checkErrorText(data.check.error) : null)
 	);
 
+	const verbs = new RowActions();
 	async function check(): Promise<void> {
-		checking = true;
 		checkError = null;
-		const res = await postAction(act('updateCheck'), {});
-		checking = false;
-		if (!res.ok) {
-			checkError = res.error;
-			// the failed check is still a check: its time and server-side error land in the card
-			await invalidateAll();
-			return;
-		}
-		const version = typeof res.data.version === 'string' ? formatVersion(res.data.version) : '';
-		toast.success(
-			res.data.available
-				? m.selfupdate_check_found({ version })
-				: res.data.found
-					? m.selfupdate_check_current()
-					: m.selfupdate_check_none()
+		const res = await verbs.run(
+			'updateCheck',
+			{},
+			(data) => {
+				const version = typeof data.version === 'string' ? formatVersion(data.version) : '';
+				if (data.available) return m.selfupdate_check_found({ version });
+				return data.found ? m.selfupdate_check_current() : m.selfupdate_check_none();
+			},
+			{ failed: (error) => (checkError = error) }
 		);
+		// the failed check is still a check: its time and server-side error land in the card
+		if (!res.ok) await invalidateAll();
 	}
-
-	async function dismiss(): Promise<void> {
-		dismissing = true;
-		const res = await postAction(act('updateClear'), {});
-		dismissing = false;
-		if (!res.ok) toast.error(res.error);
-	}
+	const dismiss = () => verbs.run('updateClear', {}, () => undefined);
 	const lastText = $derived.by((): string => {
 		if (!last) return '';
 		const version = formatVersion(last.version);

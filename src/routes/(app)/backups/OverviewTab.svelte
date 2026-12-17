@@ -25,11 +25,9 @@
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
-	import type { ActionOutcome } from '#lib/services.js';
 	import { actionUrl } from '#lib/action-url.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EraserIcon from '@lucide/svelte/icons/eraser';
-	import { toast } from 'svelte-sonner';
 	import { page } from '$app/state';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
@@ -175,67 +173,60 @@
 					title={m.backup_runs_clear_title()}
 					description={m.backup_runs_clear_desc({ count: data.runsClearable })}
 					confirmLabel={m.backup_runs_clear_confirm()}
-					onresult={(r: ActionOutcome) => {
-						if (r.type === 'success' && r.data?.ok)
-							toast.success(m.backup_runs_cleared({ count: Number(r.data.deleted ?? 0) }));
-						else if (r.type === 'success' && typeof r.data?.error === 'string')
-							toast.error(r.data.error);
-					}}
+					done={(data: Record<string, unknown>) =>
+						m.backup_runs_cleared({ count: Number(data.deleted ?? 0) })}
 				/>
 			{/if}
 		{/snippet}
 
-		{#if data.runs.length === 0}
-			<EmptyState
-				icon={ArchiveIcon}
-				title={m.backup_runs_empty_title()}
-				description={m.backup_runs_empty_desc()}
-			/>
-		{:else}
-			<RecordTable
-				label={m.backup_runs_table()}
-				testid="runs-table"
-				items={data.runs}
-				rowKey={(r: Run) => r.id}
-				row={(r: Run) => ({
-					'data-testid': 'run-row',
-					'data-kind': r.kind,
-					'data-status': r.status
-				})}
-				columns={[
-					{ label: m.backup_col_run(), main: true, wrap: true, cell: runCell },
-					...(data.repos.length > 1
-						? [{ label: m.backup_col_repo(), hideBelow: 'md' as const, cell: repoCell }]
-						: []),
-					{ label: m.backup_col_status(), cell: statusCell },
-					{ label: m.backup_col_trigger(), hideBelow: 'md', cell: triggerCell },
-					{
-						label: m.backup_col_duration(),
-						hideBelow: 'md',
-						text: (r: Run) => durationLabel(r.seconds)
-					},
-					{
-						label: m.backup_col_size(),
-						hideBelow: 'lg',
-						text: (r: Run) => (r.bytes > 0 ? formatBytes(r.bytes) : '-')
-					},
-					{ label: m.backup_col_snapshot(), hideBelow: 'lg', cell: snapshotCell }
-				]}
-			>
-				{#snippet actions(r: Run)}
-					<Button
-						variant="outline"
-						class="tap"
-						aria-label={m.backup_run_details_label({
-							kind: runKindLabel(r.kind, names),
-							time: formatDateTime(r.startedAt)
-						})}
-						onclick={() => (active = { kind: 'run-log', runId: r.id })}
-					>
-						{m.backup_run_details()}
-					</Button>
-				{/snippet}
-			</RecordTable>
-		{/if}
+		<RecordTable
+			label={m.backup_runs_table()}
+			testid="runs-table"
+			items={data.runs}
+			empty={{
+				icon: ArchiveIcon,
+				title: m.backup_runs_empty_title(),
+				description: m.backup_runs_empty_desc()
+			}}
+			rowKey={(r: Run) => r.id}
+			row={(r: Run) => ({
+				'data-testid': 'run-row',
+				'data-kind': r.kind,
+				'data-status': r.status
+			})}
+			columns={[
+				{ label: m.backup_col_run(), main: true, wrap: true, cell: runCell },
+				...(data.repos.length > 1
+					? [{ label: m.backup_col_repo(), hideBelow: 'md' as const, cell: repoCell }]
+					: []),
+				{ label: m.backup_col_status(), cell: statusCell },
+				{ label: m.backup_col_trigger(), hideBelow: 'md', cell: triggerCell },
+				{
+					label: m.backup_col_duration(),
+					hideBelow: 'md',
+					text: (r: Run) => durationLabel(r.seconds)
+				},
+				{
+					label: m.backup_col_size(),
+					hideBelow: 'lg',
+					text: (r: Run) => (r.bytes > 0 ? formatBytes(r.bytes) : '-')
+				},
+				{ label: m.backup_col_snapshot(), hideBelow: 'lg', cell: snapshotCell }
+			]}
+		>
+			{#snippet actions(r: Run)}
+				<Button
+					variant="outline"
+					class="tap"
+					aria-label={m.backup_run_details_label({
+						kind: runKindLabel(r.kind, names),
+						time: formatDateTime(r.startedAt)
+					})}
+					onclick={() => (active = { kind: 'run-log', runId: r.id })}
+				>
+					{m.backup_run_details()}
+				</Button>
+			{/snippet}
+		</RecordTable>
 	</SectionCard>
 {/if}

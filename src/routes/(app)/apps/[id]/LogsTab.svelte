@@ -1,23 +1,19 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
-	import { toast } from 'svelte-sonner';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LogView from '#lib/components/app/LogView.svelte';
 	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
-	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { actionUrl } from '#lib/action-url.js';
-	import type { ActionOutcome } from '#lib/services.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { LogRow } from '#lib/services.js';
 	import { createSseClient } from '#lib/sse-client.svelte.js';
 	import EraserIcon from '@lucide/svelte/icons/eraser';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import LiveLogSwitch from '#lib/components/app/LiveLogSwitch.svelte';
 
 	/** The browser keeps this many lines per stream; older ones scroll away. */
 	const MAX_LINES = 2000;
@@ -98,12 +94,7 @@
 			title={m.apps_logs_flush_title({ name: appName })}
 			description={m.apps_logs_flush_desc()}
 			confirmLabel={m.apps_logs_flush_submit()}
-			onresult={(r: ActionOutcome) => {
-				if (r.type === 'success' && r.data?.ok)
-					toast.success(m.apps_logs_flushed({ name: appName }));
-				else if (r.type === 'success' && typeof r.data?.error === 'string')
-					toast.error(r.data.error);
-			}}
+			done={() => m.apps_logs_flushed({ name: appName })}
 		/>
 	{/snippet}
 
@@ -117,16 +108,7 @@
 			label={m.apps_logs_stream()}
 			onchange={(v: Stream) => (stream = v)}
 		/>
-		<div class="flex min-h-9 items-center gap-2">
-			<Switch id="app-logs-live" bind:checked={live} />
-			<Label for="app-logs-live">{m.journal_live()}</Label>
-			{#if live}
-				<StatusBadge
-					tone={sse.connected ? 'ok' : 'warn'}
-					text={sse.connected ? m.journal_live_connected() : m.journal_live_reconnecting()}
-				/>
-			{/if}
-		</div>
+		<LiveLogSwitch id="app-logs-live" bind:live connected={sse.connected} />
 	</div>
 	<span class="text-sm text-muted-foreground" data-testid="logs-count">
 		{m.journal_count({ count: rows.length })}

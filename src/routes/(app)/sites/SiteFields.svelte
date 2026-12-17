@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { SITE_KINDS, type SiteKind, type SiteValues } from '#lib/sites.js';
+	import SwitchField from '#lib/components/app/SwitchField.svelte';
 
 	let {
 		values = $bindable(),
@@ -109,15 +109,19 @@
 		{/if}
 	</div>
 {/if}
-<div class="flex min-h-9 items-center gap-2">
-	<input type="hidden" name="tls" value={values.tls ? 'auto' : 'none'} />
-	<Switch id="{idPrefix}-tls" bind:checked={values.tls} />
-	<Label for="{idPrefix}-tls">{m.sites_field_tls()}</Label>
-</div>
+<SwitchField
+	id="{idPrefix}-tls"
+	name="tls"
+	values={['auto', 'none']}
+	label={m.sites_field_tls()}
+	bind:checked={values.tls}
+/>
 {#if values.kind === 'static'}
-	<div class="flex min-h-9 items-center gap-2">
-		<input type="hidden" name="spa" value={values.spa ? '1' : '0'} />
-		<Switch id="{idPrefix}-spa" bind:checked={values.spa} />
-		<Label for="{idPrefix}-spa">{m.sites_field_spa()}</Label>
-	</div>
+	<SwitchField
+		id="{idPrefix}-spa"
+		name="spa"
+		values={['1', '0']}
+		label={m.sites_field_spa()}
+		bind:checked={values.spa}
+	/>
 {/if}

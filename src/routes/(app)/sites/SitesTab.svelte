@@ -5,13 +5,10 @@
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import ShieldOffIcon from '@lucide/svelte/icons/shield-off';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import { Switch } from '#lib/components/ui/switch/index.js';
-	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { formatDate } from '#lib/format.js';
-	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { CaddyInfo } from '#lib/server/caddy/status.js';
 	import {
@@ -30,6 +27,7 @@
 	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { href } from '#lib/href.js';
+	import SwitchControl from '#lib/components/app/SwitchControl.svelte';
 
 	type Row = SiteView & { cert: CertState };
 
@@ -57,7 +55,6 @@
 	};
 
 	let query = $state('');
-	const visible = $derived(sites.filter((s) => matchesQuery(query, s.name, s.id, ...s.domains)));
 </script>
 
 {#snippet siteCell(s: Row)}
@@ -84,17 +81,21 @@
 {/snippet}
 
 {#snippet enabledCell(s: Row)}
-	<Switch
-		bind:checked={() => s.enabled, () => (active = { kind: 'toggle', site: s })}
-		aria-label={m.sites_enabled_switch({ name: s.name })}
+	<SwitchControl
+		checked={s.enabled}
+		label={m.sites_enabled_switch({ name: s.name })}
+		onchange={() => (active = { kind: 'toggle', site: s })}
 	/>
 {/snippet}
 
 <SectionCard title={m.sites_list_title()} description={m.sites_list_desc()} layout="stack">
 	{#snippet tools()}
-		{#if sites.length > 0}
-			<SearchField id="site-filter" label={m.sites_filter_label()} bind:value={query} />
-		{/if}
+		<SearchField
+			count={sites.length}
+			id="site-filter"
+			label={m.sites_filter_label()}
+			bind:value={query}
+		/>
 		<RefreshButton scope="sites" />
 		<AddButton label={m.sites_new()} onclick={() => (active = { kind: 'create' })} />
 	{/snippet}
@@ -116,62 +117,59 @@
 			{/if}
 		</div>
 	{/if}
-	{#if sites.length === 0}
-		<EmptyState icon={GlobeIcon} title={m.sites_empty_title()} description={m.sites_empty_desc()} />
-	{:else if visible.length === 0}
-		<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
-	{:else}
-		<RecordTable
-			label={m.sites_table_label()}
-			testid="sites-table"
-			items={visible}
-			rowKey={(s: Row) => s.id}
-			row={(s: Row) => ({ 'data-testid': 'site-row', 'data-id': s.id, 'data-name': s.name })}
-			columns={[
-				{ label: m.sites_col_site(), main: true, cell: siteCell },
-				{ label: m.sites_col_enabled(), cell: enabledCell }
-			]}
-		>
-			{#snippet actions(s: Row)}
-				<RowMenu label={m.sites_row_menu({ name: s.name })}>
+	<RecordTable
+		label={m.sites_table_label()}
+		testid="sites-table"
+		items={sites}
+		empty={{ icon: GlobeIcon, title: m.sites_empty_title(), description: m.sites_empty_desc() }}
+		{query}
+		match={(s: Row) => [s.name, s.id, ...s.domains]}
+		rowKey={(s: Row) => s.id}
+		row={(s: Row) => ({ 'data-testid': 'site-row', 'data-id': s.id, 'data-name': s.name })}
+		columns={[
+			{ label: m.sites_col_site(), main: true, cell: siteCell },
+			{ label: m.sites_col_enabled(), cell: enabledCell }
+		]}
+	>
+		{#snippet actions(s: Row)}
+			<RowMenu label={m.sites_row_menu({ name: s.name })}>
+				<RowMenuItem
+					icon={PencilIcon}
+					label={m.sites_edit()}
+					onselect={() => (active = { kind: 'edit', site: s })}
+				/>
+				{#if s.kind === 'static'}
 					<RowMenuItem
-						icon={PencilIcon}
-						label={m.sites_edit()}
-						onselect={() => (active = { kind: 'edit', site: s })}
+						icon={RocketIcon}
+						label={m.sites_deploy()}
+						href={href(`/sites/${s.id}?tab=deploy`)}
 					/>
-					{#if s.kind === 'static'}
-						<RowMenuItem
-							icon={RocketIcon}
-							label={m.sites_deploy()}
-							href={href(`/sites/${s.id}?tab=deploy`)}
-						/>
-					{/if}
-					{#if s.tls === 'auto'}
-						<RowMenuItem
-							icon={ShieldCheckIcon}
-							label={m.sites_certificates()}
-							href={href(`/sites?tab=certificates&q=${encodeURIComponent(s.name)}`)}
-						/>
-						<RowMenuItem
-							icon={ShieldOffIcon}
-							label={m.sites_https_off()}
-							onselect={() => (active = { kind: 'https', site: s, on: false })}
-						/>
-					{:else if s.enabled}
-						<RowMenuItem
-							icon={ShieldCheckIcon}
-							label={m.sites_https_on()}
-							onselect={() => (active = { kind: 'https', site: s, on: true })}
-						/>
-					{/if}
+				{/if}
+				{#if s.tls === 'auto'}
 					<RowMenuItem
-						icon={Trash2Icon}
-						label={m.sites_delete()}
-						danger
-						onselect={() => (active = { kind: 'delete', site: s })}
+						icon={ShieldCheckIcon}
+						label={m.sites_certificates()}
+						href={href(`/sites?tab=certificates&q=${encodeURIComponent(s.name)}`)}
 					/>
-				</RowMenu>
-			{/snippet}
-		</RecordTable>
-	{/if}
+					<RowMenuItem
+						icon={ShieldOffIcon}
+						label={m.sites_https_off()}
+						onselect={() => (active = { kind: 'https', site: s, on: false })}
+					/>
+				{:else if s.enabled}
+					<RowMenuItem
+						icon={ShieldCheckIcon}
+						label={m.sites_https_on()}
+						onselect={() => (active = { kind: 'https', site: s, on: true })}
+					/>
+				{/if}
+				<RowMenuItem
+					icon={Trash2Icon}
+					label={m.sites_delete()}
+					danger
+					onselect={() => (active = { kind: 'delete', site: s })}
+				/>
+			</RowMenu>
+		{/snippet}
+	</RecordTable>
 </SectionCard>

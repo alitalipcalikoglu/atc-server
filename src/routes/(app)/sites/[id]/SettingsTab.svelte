@@ -6,7 +6,6 @@
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
-	import type { ActionOutcome } from '#lib/services.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { valuesOf, type SiteValues, type SiteView } from '#lib/sites.js';
 	import SiteFields from '../SiteFields.svelte';
@@ -58,9 +57,6 @@
 			dir: `/srv/sites/${site.id}`
 		})}
 		confirmLabel={m.sites_delete_submit()}
-		onresult={(r: ActionOutcome) => {
-			if (r.type === 'success' && r.data?.ok === false)
-				toast.error(typeof r.data.error === 'string' ? r.data.error : m.sites_error_invalid());
-		}}
+		failed={(error: string) => toast.error(error)}
 	/>
 </SectionCard>

@@ -1,12 +1,9 @@
 <script lang="ts">
-	import { page } from '$app/state';
-	import { toast } from 'svelte-sonner';
 	import BellIcon from '@lucide/svelte/icons/bell';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import { actionUrl } from '#lib/action-url.js';
 	import {
 		SEVERITY_FILTERS,
 		severityTone,
@@ -20,9 +17,7 @@
 		severityLabels
 	} from '#lib/notification-labels.js';
 	import { formatDateTime } from '#lib/format.js';
-	import { postAction } from '#lib/post-action.js';
 	import type { EventView } from '#lib/server/notification-view.js';
-	import type { ActionOutcome } from '#lib/services.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import FlaskConicalIcon from '@lucide/svelte/icons/flask-conical';
 	import EraserIcon from '@lucide/svelte/icons/eraser';
@@ -32,6 +27,7 @@
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { href } from '#lib/href.js';
+	import { RowActions } from '#lib/row-actions.svelte.js';
 
 	let {
 		events,
@@ -45,14 +41,14 @@
 
 	const filterHref = (f: SeverityFilter) =>
 		href(f === 'all' ? '/notifications?tab=events' : `/notifications?tab=events&severity=${f}`);
-	let busyId = $state<number | null>(null);
-	async function markResolved(e: EventView): Promise<void> {
-		busyId = e.id;
-		const r = await postAction(actionUrl(page.url.search, 'eventResolve'), { id: String(e.id) });
-		busyId = null;
-		if (r.ok) toast.success(m.notif_event_resolved({ title: e.title }));
-		else toast.error(r.error);
-	}
+	const verbs = new RowActions();
+	const markResolved = (e: EventView) =>
+		verbs.run(
+			'eventResolve',
+			{ id: String(e.id) },
+			() => m.notif_event_resolved({ title: e.title }),
+			{ key: String(e.id) }
+		);
 	const delivered = (e: EventView): string =>
 		e.delivery ? `${e.delivery.sent}/${e.delivery.queued}` : '-';
 </script>
@@ -104,7 +100,7 @@
 					<Button
 						variant="outline"
 						class="tap"
-						disabled={busyId === e.id}
+						disabled={verbs.busy(String(e.id))}
 						onclick={() => void markResolved(e)}
 					>
 						{m.notif_event_resolve()}
@@ -131,39 +127,32 @@
 				title={m.notif_events_clear_title()}
 				description={m.notif_events_clear_desc({ count: events.clearable })}
 				confirmLabel={m.notif_events_clear_confirm()}
-				onresult={(r: ActionOutcome) => {
-					if (r.type === 'success' && r.data?.ok)
-						toast.success(m.notif_events_cleared({ count: Number(r.data.deleted ?? 0) }));
-					else if (r.type === 'success' && typeof r.data?.error === 'string')
-						toast.error(r.data.error);
-				}}
+				done={(data: Record<string, unknown>) =>
+					m.notif_events_cleared({ count: Number(data.deleted ?? 0) })}
 			/>
 		{/if}
 	{/snippet}
 
-	{#if events.recent.length === 0}
-		<EmptyState icon={BellIcon} title={m.notif_recent_empty()} />
-	{:else}
-		<RecordTable
-			label={m.notif_recent_table()}
-			testid="recent-events"
-			items={events.recent}
-			rowKey={(e: EventView) => e.id}
-			row={(e: EventView) => ({
-				'data-testid': 'recent-event',
-				'data-kind': e.kind,
-				'data-state': e.state
-			})}
-			columns={[
-				{ label: m.notif_col_event(), main: true, wrap: true, cell: eventCell },
-				{ label: m.notif_col_severity_short(), cell: severityShortCell },
-				{
-					label: m.notif_col_state(),
-					hideBelow: 'sm',
-					text: (e: EventView) => eventStateLabels[e.state]()
-				},
-				{ label: m.notif_col_delivered(), hideBelow: 'md', text: (e: EventView) => delivered(e) }
-			]}
-		/>
-	{/if}
+	<RecordTable
+		label={m.notif_recent_table()}
+		testid="recent-events"
+		items={events.recent}
+		empty={{ icon: BellIcon, title: m.notif_recent_empty() }}
+		rowKey={(e: EventView) => e.id}
+		row={(e: EventView) => ({
+			'data-testid': 'recent-event',
+			'data-kind': e.kind,
+			'data-state': e.state
+		})}
+		columns={[
+			{ label: m.notif_col_event(), main: true, wrap: true, cell: eventCell },
+			{ label: m.notif_col_severity_short(), cell: severityShortCell },
+			{
+				label: m.notif_col_state(),
+				hideBelow: 'sm',
+				text: (e: EventView) => eventStateLabels[e.state]()
+			},
+			{ label: m.notif_col_delivered(), hideBelow: 'md', text: (e: EventView) => delivered(e) }
+		]}
+	/>
 </SectionCard>
