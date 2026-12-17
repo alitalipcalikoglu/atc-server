@@ -261,6 +261,53 @@ const before = {
 		);
 		await answers('os-postgres', 'in the backup');
 		await job((await action('/backups?/check', { repos: repo.id })).jobId);
+	},
+	'restore in place': async () => {
+		const [opened] = (await page('/backups?tab=snapshots')).restores;
+		const contents = `/backups/restores/${opened.id}`;
+		const { items } = await page(contents);
+		const blocked = items.filter((i) => i.blocked);
+		must(blocked.length === 0, `cannot be restored: ${JSON.stringify(blocked)}`);
+		const place = async (kind, id) =>
+			job((await action(`${contents}?/place`, { kind, id })).jobId, 900_000);
+
+		// things that changed since
+		const zipSite = items.find((i) => i.kind === 'site' && i.name === 'zip-site').id;
+		await upload(
+			`/api/sites/${zipSite}/archive?name=s.zip`,
+			zip('site-later', { 'index.html': 'later' })
+		);
+		await shows('zip-site.test', 'later');
+		await place('site', zipSite);
+		await shows('zip-site.test', 'first');
+		(await data('os-mariadb')).write('later');
+		await place('database', 'os-mariadb');
+		await answers('os-mariadb', 'kept');
+		sh(`docker exec os-stack-web-1 sh -c 'echo later > /usr/share/nginx/html/index.html'`);
+		await place('docker', 'stack:os-stack');
+		await until(() => stackPage() === 'kept', 'the stack does not show what was in the backup');
+
+		// things that are gone, with the sites that led to them
+		const { sites } = await page('/sites');
+		for (const name of ['zip-app', 'stack-site'])
+			await action('/sites?/delete', { id: sites.find((x) => x.name === name).id });
+		await action('/apps?/delete', { id: 'zip-app' });
+		await place('app', 'zip-app');
+		await shows('zip-app.test', 'v1 merhaba true true', '/', 120_000);
+		const gone = { name: 'os-inner', removeVolumes: '1' };
+		await job((await action('/docker?/deleteStack', gone)).jobId);
+		await place('docker', 'stack:os-inner');
+		await shows('stack-site.test', 'nginx');
+		for (const e of ['postgres', 'valkey']) {
+			await action(`/databases/os-${e}?/delete`, { id: `os-${e}` });
+			await place('database', `os-${e}`);
+		}
+		await answers('os-postgres', 'in the backup');
+		await answers('os-valkey', 'kept');
+		const left = sh(
+			'ls -d /var/lib/docker/atc-restore-* /srv/*/*.before-* /srv/*/*.restoring-* 2>/dev/null || true'
+		);
+		must(left === '', `left behind: ${left}`);
 	}
 };
 

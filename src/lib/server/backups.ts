@@ -29,6 +29,7 @@ import {
 } from '#lib/server/databases.js';
 import { SNAPSHOT_LIMIT, type RunError } from '#lib/backups.js';
 import { formatBytes } from '#lib/format.js';
+import { encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { backupRun, dbDump } from '#lib/server/db/schema.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
@@ -39,8 +40,18 @@ import { getSetting, setSetting, settingSchemas, type SettingValue } from '#lib/
 import { chmodSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import * as m from '#lib/paraglide/messages.js';
-import { APPS_DIR } from '#lib/server/apps.js';
-import { SITES_DIR } from '#lib/server/sites.js';
+import { APPS_DIR, listApps } from '#lib/server/apps.js';
+import { listSites, SITES_DIR } from '#lib/server/sites.js';
+import { currentSiteRelease } from '#lib/server/site-deploy.js';
+import { inspectContainer, listContainers, listVolumes } from '#lib/server/docker.js';
+import { listStacks } from '#lib/server/stacks.js';
+import {
+	dockerSources,
+	dumpStdin,
+	serviceTag,
+	sourceTag,
+	type DockerSource
+} from '#lib/server/backup-docker.js';
 import {
 	DEFAULT_REPO_PATH,
 	type OpName,
@@ -68,11 +79,14 @@ export type AgentLike = {
 const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 export const DEFAULT_PLAN: BackupPlan = settingSchemas.backup_plan.parse({});
 export const PANEL_COPY = () => `${config.DATA_DIR}/backup/panel.db`;
+/** Infixes of the folders a restore in place works with (restore-item.ts). */
+export const RESTORING = '.restoring-';
+export const SET_ASIDE = '.before-';
 export const RESTORE_DIR = () => `${config.DATA_DIR}/restores`;
 /** Hooks other modules (notifications) attach to. */
 export const backupHooks: { finished: ((run: BackupRunRow) => void)[] } = { finished: [] };
 
-const agentOf = (deps: { agent?: AgentLike }) => deps.agent ?? (fake() ? fakeAgent : agent);
+export const agentOf = (deps: { agent?: AgentLike }) => deps.agent ?? (fake() ? fakeAgent : agent);
 
 // ---- settings ----------------------------------------------------------------------------------
 /** Forgets the connection; what is stored in the repository stays there. */
@@ -97,7 +111,9 @@ export function setPlan(plan: BackupPlan, db: Db = getDb()): void {
 // ---- what gets backed up -----------------------------------------------------------------------
 export function filesSelection(
 	plan: BackupPlan,
-	repos: readonly BackupRepo[] = []
+	repos: readonly BackupRepo[] = [],
+	/** Directories of the releases that are live. */
+	live: readonly string[] = []
 ): { paths: string[]; exclude: string[] } {
 	const paths = ['/etc/atc-server', '/etc/caddy'];
 	if (plan.includeData) paths.push(config.DATA_DIR);
@@ -110,15 +126,45 @@ export function filesSelection(
 		`${config.DATA_DIR}/panel.db-*`,
 		`${config.DATA_DIR}/dumps`,
 		`${config.DATA_DIR}/restores`,
+		`${config.DATA_DIR}/restore-view`,
+		// a restore in place is running: what it set aside is not part of the server
+		...[APPS_DIR, SITES_DIR, `${config.DATA_DIR}/stacks`].flatMap((dir) => [
+			`${dir}/*${RESTORING}*`,
+			`${dir}/*${SET_ASIDE}*`
+		]),
+		// of the releases only the live ones; a `!` pattern takes back what an earlier one left out
+		`${APPS_DIR}/*/releases/*`,
+		`${SITES_DIR}/*/releases/*`,
+		...live.map((dir) => `!${dir}`),
+		// after the live releases, or their modules would come along: the last match counts
 		'**/node_modules',
 		'**/.cache',
 		'**/.npm',
-		`${APPS_DIR}/*/releases`,
-		`${SITES_DIR}/*/releases`,
 		...repoExcludes(repos),
 		...plan.exclude
 	];
 	return { paths: [...new Set(paths)], exclude };
+}
+
+/** The live release of every app and static site. */
+export function liveReleases(db: Db = getDb()): string[] {
+	return [
+		...listApps(db).map((a) => a.currentRelease),
+		...listSites(db).map((s) => (s.kind === 'static' ? currentSiteRelease(s.id, db) : null))
+	].filter((dir) => dir !== null);
+}
+
+/** The stacks and containers of the panel that hold data; none without a running Docker. */
+export async function listDockerSources(db: Db = getDb()): Promise<DockerSource[]> {
+	const stacks = listStacks(db);
+	const containers = (await listContainers(true)).filter(
+		(c) => stacks.some((s) => s.name === c.composeProject) || c.labels['atc.kind'] === 'container'
+	);
+	if (stacks.length === 0 && containers.length === 0) return [];
+	const details = await Promise.all(
+		containers.map(async (c) => [c.name, await inspectContainer(c.id)] as const)
+	);
+	return dockerSources(stacks, containers, await listVolumes(), new Map(details));
 }
 
 /** The restic stdin command for a managed database dump through `docker exec`. */
@@ -292,7 +338,12 @@ export async function snapshotPanelDb(db: Db = getDb(), target = PANEL_COPY()): 
 /** 4 KB pages per step. */
 const COPY_PAGES = 500;
 
-type Deps = { db?: Db; agent?: AgentLike; now?: () => Date };
+type Deps = {
+	db?: Db;
+	agent?: AgentLike;
+	now?: () => Date;
+	docker?: (db: Db) => Promise<DockerSource[]>;
+};
 const depsOf = (deps: Deps) => ({
 	db: deps.db ?? getDb(),
 	a: agentOf(deps),
@@ -301,7 +352,7 @@ const depsOf = (deps: Deps) => ({
 
 /** One operation per repository at a time; the next one waits instead of failing on restic's lock. */
 const queues = new Map<string, Promise<unknown>>();
-async function inTurn<T>(
+export async function inTurn<T>(
 	repo: BackupRepo,
 	emit: (line: string) => void,
 	signal: AbortSignal,
@@ -328,7 +379,7 @@ async function inTurn<T>(
 }
 
 /** Runs `work` with a run record that is closed whatever happens. */
-async function recorded<T>(
+export async function recorded<T>(
 	{ db, now, signal }: { db: Db; now: () => Date; signal: AbortSignal },
 	repoId: string,
 	kind: string,
@@ -346,7 +397,9 @@ async function recorded<T>(
 }
 
 /** Progress of restic as job lines: every tenth percent once, and what restic itself says. */
-function progressLines(emit: (line: string) => void): (event: string, data: unknown) => void {
+export function progressLines(
+	emit: (line: string) => void
+): (event: string, data: unknown) => void {
 	let last = -1;
 	return (_event, data) => {
 		const p = data as { percent?: number; bytesDone?: number; totalBytes?: number; line?: string };
@@ -367,6 +420,7 @@ type Run = {
 	emit: (line: string) => void;
 	signal: AbortSignal;
 	trigger: BackupRunRow['trigger'];
+	docker: DockerSource[];
 };
 const chosen = (db: Db, ids: readonly string[] | undefined): BackupRepo[] => {
 	const repos = listRepos(db).filter((r) => (ids ? ids.includes(r.id) : r.scheduled));
@@ -387,7 +441,7 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 		params: Pick<OpParams<'restic.backup'>, 'paths' | 'exclude' | 'tags'> &
 			Partial<OpParams<'restic.backup'>>,
 		files: boolean
-	) => {
+	): Promise<boolean> => {
 		try {
 			await recorded(run, repo.id, kind, trigger, async () => {
 				// also finds out at once that the disk or server is away, before anything is read
@@ -415,7 +469,7 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 						status: r.warnings.length ? 'warning' : 'ok',
 						snapshotId: r.snapshotId,
 						bytes: r.totalBytesProcessed,
-						files: files ? r.totalFilesProcessed : 1,
+						files: params.stdinCommand ? 1 : r.totalFilesProcessed,
 						log: [
 							`new ${r.filesNew}, changed ${r.filesChanged}, unchanged ${r.filesUnmodified}, added ${r.dataAdded} bytes`,
 							...r.warnings.slice(0, 5)
@@ -424,16 +478,18 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 				};
 			});
 			saved++;
+			return true;
 		} catch (e) {
 			emit(`${label} failed: ${message(e)}`);
 			failed.push(label);
 			signal.throwIfAborted();
 			// nothing else can be written to a repository that does not open
 			if (files && !(await reachable(repo, run))) throw new Unreachable(failed);
+			return false;
 		}
 	};
 
-	const { paths, exclude } = filesSelection(plan, listRepos(db));
+	const { paths, exclude } = filesSelection(plan, listRepos(db), liveReleases(db));
 	await attempt('files', 'files', { paths, exclude, tags: ['files'] }, true);
 	for (const row of plan.includeDatabases ? listDatabases(db) : []) {
 		const s = databaseStdin(row);
@@ -450,6 +506,35 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 			},
 			false
 		);
+	}
+	for (const source of run.docker) {
+		const tag = sourceTag(source);
+		const dumped = new Set<string>();
+		for (const d of source.databases) {
+			const s = dumpStdin(d);
+			const ok = await attempt(
+				tag,
+				`docker ${source.name}/${d.service}`,
+				{
+					paths: [],
+					exclude: [],
+					tags: ['docker', tag, serviceTag(d.service)],
+					stdinCommand: s.command,
+					stdinFilename: s.filename
+				},
+				false
+			);
+			if (ok) for (const v of d.volumes) dumped.add(v);
+		}
+		// a database that gave no dump is copied as it is: better than nothing
+		const paths = source.volumes.filter((v) => !dumped.has(v.name)).map((v) => v.path);
+		if (paths.length > 0)
+			await attempt(
+				tag,
+				`docker ${source.name}`,
+				{ paths, exclude: [], tags: ['docker', tag] },
+				false
+			);
 	}
 	// retention is skipped when nothing was saved: there is nothing new to keep
 	if (saved > 0) {
@@ -515,8 +600,17 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 		'backup.run',
 		async (emit, signal) => {
 			const repos = chosen(db, deps.repoIds);
-			if (getPlan(db).includeData && !fake()) emit(`panel db copy: ${await snapshotPanelDb(db)}`);
-			const run: Run = { db, a, now, emit, signal, trigger };
+			const { includeData, includeDocker } = getPlan(db);
+			const docker = includeDocker
+				? await (deps.docker ?? listDockerSources)(db).catch((e: unknown) => {
+						emit(`docker skipped: ${message(e)}`);
+						return [];
+					})
+				: [];
+			// travels in the copy of the panel database: a restore has to know what belongs together
+			setSetting('docker_sources_enc', encryptSecret(JSON.stringify(docker)), db);
+			if (includeData) emit(`panel db copy: ${await snapshotPanelDb(db)}`);
+			const run: Run = { db, a, now, emit, signal, trigger, docker };
 			try {
 				await eachRepo(repos, run, 'backup', (repo) => backupTo(repo, run));
 			} finally {
@@ -792,6 +886,7 @@ export async function deleteRestore(run: BackupRunRow, deps: Deps = {}): Promise
 	await agentOf(deps)
 		.call('fs.delete', { paths: [dir], recursive: true }, { timeoutMs: 600_000 })
 		.catch(() => undefined);
+	rmSync(`${config.DATA_DIR}/restore-view/${run.id}.db`, { force: true });
 	db.delete(backupRun).where(eq(backupRun.id, run.id)).run();
 	return dir;
 }

@@ -423,6 +423,62 @@ describe('backups', () => {
 		expect(runs[2].bytes).toBe(100);
 	});
 
+	it('dumps the databases of a stack and copies the rest; a failed dump falls back to the files', async () => {
+		const source = {
+			kind: 'stack' as const,
+			name: 'shop',
+			volumes: [
+				{ name: 'shop_db', path: '/v/shop_db' },
+				{ name: 'shop_html', path: '/v/shop_html' }
+			],
+			databases: [
+				{
+					service: 'db',
+					containerName: 'shop-db-1',
+					engine: 'mysql' as const,
+					volumes: ['shop_db']
+				}
+			]
+		};
+		const docker = () => Promise.resolve([source]);
+		const calls: { op: string; params: unknown }[] = [];
+		const agent = fakeAgent(calls);
+		await connectRepo(repo, '', { db, agent });
+		setPlan({ ...getPlan(db), includeData: false }, db);
+		const backups = () =>
+			calls.splice(0).flatMap((c) => {
+				const p = c.params as { tags: string[]; paths: string[] };
+				return c.op === 'restic.backup' && p.tags[0] === 'docker'
+					? [[p.tags[2] ?? '', p.paths]]
+					: [];
+			});
+		await done(runBackup('manual', { db, agent, docker }));
+		expect(backups()).toEqual([
+			['service:db', []],
+			['', ['/v/shop_html']]
+		]);
+		const refusing: AgentLike = {
+			call: (op, params, options) =>
+				(params as { tags?: string[] }).tags?.[2]
+					? Promise.reject(new Error('Access denied'))
+					: agent.call(op, params, options)
+		};
+		await done(runBackup('manual', { db, agent: refusing, docker }));
+		expect(backups()).toEqual([['', ['/v/shop_db', '/v/shop_html']]]);
+		setPlan({ ...getPlan(db), includeDocker: false }, db);
+		await done(runBackup('manual', { db, agent, docker }));
+		expect(backups()).toEqual([]);
+	});
+
+	it('takes the live release along, without its modules', () => {
+		const { exclude } = filesSelection(getPlan(db), [], ['/srv/apps/shop/releases/2']);
+		const at = (p: string) => exclude.indexOf(p);
+		expect(at('/srv/apps/*/releases/*')).toBeGreaterThan(-1);
+		// restic follows the last pattern that matches
+		expect(at('!/srv/apps/shop/releases/2')).toBeGreaterThan(at('/srv/apps/*/releases/*'));
+		expect(at('**/node_modules')).toBeGreaterThan(at('!/srv/apps/shop/releases/2'));
+	});
+
 	it('marks failures, keeps going and fails the job only when everything failed', async () => {
 		const calls: { op: string; params: unknown }[] = [];
 		await connectRepo(repo, '', { db, agent: fakeAgent(calls) });

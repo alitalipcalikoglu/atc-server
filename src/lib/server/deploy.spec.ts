@@ -338,6 +338,8 @@ describe('runDeploy', () => {
 		expect(out.status).toBe('rolled_back');
 		expect(out.error).toBe('process app-shop restarted 16 times right after start (errored)');
 		expect(lines).toContain("[app-shop] Error: Cannot find module '.prisma/client'");
+		// never the errors of an earlier start
+		expect(calls.find((c) => c.op === 'pm2.logs')!.params).toMatchObject({ sinceStart: true });
 		expect(calls.filter((c) => c.op === 'pm2.start')).toHaveLength(2);
 		expect(getApp('shop', db)!.currentRelease).toBe('/srv/apps/shop/releases/old');
 	});

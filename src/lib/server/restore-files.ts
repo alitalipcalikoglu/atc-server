@@ -1,0 +1,284 @@
+// Sites and apps out of an opened backup: folder, record and what is linked to them.
+import { and, desc, eq } from 'drizzle-orm';
+import { installRuntime, listRuntimes } from '#lib/server/app-runtime.js';
+import {
+	allocatePort,
+	appSource,
+	destroyApp,
+	getApp,
+	lastOkCommit,
+	listApps,
+	provisionApp,
+	removeProcesses,
+	setReleaseCommit,
+	type AppRow
+} from '#lib/server/apps.js';
+import type { Archive } from '#lib/server/archive.js';
+import { type AgentLike } from '#lib/server/backups.js';
+import { followContainers } from '#lib/server/container-sites.js';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import { app, deploy, site } from '#lib/server/db/schema.js';
+import { getGitAccount } from '#lib/server/git-accounts.js';
+import { follow } from '#lib/server/jobs.js';
+import { bringFolder, exists, type RestoreContext } from '#lib/server/restore-context.js';
+import { currentSiteRelease, provisionSite, siteDir, siteSource } from '#lib/server/site-deploy.js';
+import {
+	applyCaddy,
+	domainConflicts,
+	getSite,
+	listSites,
+	parseDomains,
+	type SiteRow
+} from '#lib/server/sites.js';
+import * as m from '#lib/paraglide/messages.js';
+
+type Target = 'app' | 'site';
+const deploysOf = (kind: Target, id: string, db: Db) =>
+	db
+		.select()
+		.from(deploy)
+		.where(and(eq(deploy.targetKind, kind), eq(deploy.targetId, id)))
+		.all();
+
+/** Replaces the deploy records of a target; returns the step that puts the old ones back. */
+function replaceDeploys(
+	kind: Target,
+	id: string,
+	rows: (typeof deploy.$inferSelect)[],
+	db: Db
+): () => void {
+	const before = deploysOf(kind, id, db);
+	const clear = () =>
+		db
+			.delete(deploy)
+			.where(and(eq(deploy.targetKind, kind), eq(deploy.targetId, id)))
+			.run();
+	clear();
+	// new numbers: the old ones may be taken by now
+	for (const row of rows)
+		db.insert(deploy)
+			.values({ ...row, id: undefined })
+			.run();
+	return () => {
+		clear();
+		for (const row of before) db.insert(deploy).values(row).run();
+	};
+}
+/** The record of the release the backup brings; the others have no files any more. */
+const liveDeploy = (kind: Target, id: string, releaseDir: string | null, db: Db) =>
+	releaseDir === null
+		? []
+		: db
+				.select()
+				.from(deploy)
+				.where(
+					and(
+						eq(deploy.targetKind, kind),
+						eq(deploy.targetId, id),
+						eq(deploy.status, 'ok'),
+						eq(deploy.releaseDir, releaseDir)
+					)
+				)
+				.orderBy(desc(deploy.id))
+				.limit(1)
+				.all();
+
+/** Writes a record whether it exists or not, without breaking the links that point at it. */
+export function putRow<T extends { id: string }>(
+	write: { insert: (row: T) => void; update: (row: T) => void; remove: (id: string) => void },
+	current: T | undefined,
+	next: T
+): () => void {
+	if (current) write.update(next);
+	else write.insert(next);
+	return () => (current ? write.update(current) : write.remove(next.id));
+}
+const siteTable = (db: Db) => ({
+	insert: (row: SiteRow) => void db.insert(site).values(row).run(),
+	update: (row: SiteRow) => void db.update(site).set(row).where(eq(site.id, row.id)).run(),
+	remove: (id: string) => void db.delete(site).where(eq(site.id, id)).run()
+});
+const appTable = (db: Db) => ({
+	insert: (row: AppRow) => void db.insert(app).values(row).run(),
+	update: (row: AppRow) => void db.update(app).set(row).where(eq(app.id, row.id)).run(),
+	remove: (id: string) => void db.delete(app).where(eq(app.id, id)).run()
+});
+
+/** Why the files of the live release cannot be had; null when they are there or can be fetched. */
+async function filesMissing(
+	archive: Pick<Archive, 'root'>,
+	releaseDir: string | null,
+	isGit: boolean,
+	a: AgentLike
+): Promise<string | null> {
+	if (releaseDir === null || isGit) return null;
+	return (await exists(a, `${archive.root}${releaseDir}`)) ? null : m.restore_error_no_release();
+}
+
+/** Why a site of the backup cannot be restored right now. */
+export async function siteBlocked(
+	archive: Archive,
+	row: SiteRow,
+	a: AgentLike,
+	db: Db = getDb()
+): Promise<string | null> {
+	const taken = domainConflicts(parseDomains(row), listSites(db), row.id);
+	if (taken.length) return m.restore_error_domain({ domains: taken.join(', ') });
+	if (row.kind === 'app' && (!row.appId || !getApp(row.appId, db)))
+		return m.restore_error_app_first();
+	if (row.kind !== 'static') return null;
+	const git = siteSource(row)?.kind === 'git';
+	return filesMissing(archive, currentSiteRelease(row.id, archive.db), git, a);
+}
+
+const siteFromArchive = (archive: Archive, row: SiteRow): SiteRow => ({
+	...row,
+	// the address of a container is looked up again
+	upstream: row.kind === 'container' ? null : row.upstream,
+	deployKeyEnc: row.deployKeyEnc && archive.secret(row.deployKeyEnc)
+});
+
+export async function restoreSite(ctx: RestoreContext, id: string): Promise<void> {
+	const { archive, db, a, undo, emit } = ctx;
+	const saved = getSite(id, archive.db);
+	if (!saved) throw new Error(m.restore_error_gone());
+	const blocked = await siteBlocked(archive, saved, a, db);
+	if (blocked) throw new Error(blocked);
+	const row = siteFromArchive(archive, saved);
+	const isStatic = row.kind === 'static';
+	const release = isStatic ? currentSiteRelease(id, archive.db) : null;
+	const hasRelease = release !== null && (await exists(a, `${archive.root}${release}`));
+
+	// taken back last, when files and records are the old ones again
+	undo.add('web server', () => applyCaddy(db));
+	if (isStatic) {
+		const folder = await bringFolder(ctx, siteDir(id));
+		await folder.put();
+		await provisionSite(row, a);
+	}
+	emit('-- record');
+	undo.add('record', putRow(siteTable(db), getSite(id, db), row));
+	undo.add(
+		'releases',
+		replaceDeploys('site', id, hasRelease ? liveDeploy('site', id, release, archive.db) : [], db)
+	);
+	if (release !== null && !hasRelease) {
+		emit(`-- ${m.restore_note_fetch()}`);
+		const r = await ctx.runners.site(row, { kind: 'git', actor: ctx.actor }, emit);
+		if (r.status !== 'ok') throw new Error(r.error ?? r.status);
+	}
+	await applyCaddy(db);
+	if (row.kind === 'container') await followContainers();
+}
+
+/**
+ * Sites that led to an app or a container when the backup was made: one that lost its link gets it
+ * back, one that is gone returns. A site that leads somewhere else by now is left alone.
+ */
+export async function restoreLinkedSites(
+	ctx: RestoreContext,
+	linked: (row: SiteRow) => boolean
+): Promise<void> {
+	const { archive, db, undo, emit } = ctx;
+	const rows = listSites(archive.db).filter(linked);
+	if (rows.length === 0) return;
+	undo.add('web server', () => applyCaddy(db));
+	for (const saved of rows) {
+		const current = getSite(saved.id, db);
+		if (current) {
+			if (current.kind === 'app' && saved.kind === 'app' && current.appId === null)
+				undo.add(
+					`link of ${saved.name}`,
+					putRow(siteTable(db), current, { ...current, appId: saved.appId })
+				);
+			continue;
+		}
+		const taken = domainConflicts(parseDomains(saved), listSites(db), saved.id);
+		if (taken.length) {
+			emit(`-- ${m.restore_note_site_skipped({ name: saved.name, domains: taken.join(', ') })}`);
+			continue;
+		}
+		emit(`-- ${m.restore_note_site({ name: saved.name })}`);
+		undo.add(
+			`site ${saved.name}`,
+			putRow(siteTable(db), undefined, siteFromArchive(archive, saved))
+		);
+	}
+	await applyCaddy(db);
+	await followContainers();
+}
+
+/** Why an app of the backup cannot be restored right now. */
+export async function appBlocked(
+	archive: Archive,
+	row: AppRow,
+	a: AgentLike,
+	db: Db = getDb()
+): Promise<string | null> {
+	const source = appSource(row);
+	const missing = await filesMissing(archive, row.currentRelease, source.kind === 'git', a);
+	if (missing) return missing;
+	const needsAccount =
+		source.kind === 'git' && source.accountId !== undefined && source.repo !== undefined;
+	return needsAccount && !getGitAccount(source.accountId!, db)
+		? m.restore_error_account_first({ id: source.accountId! })
+		: null;
+}
+
+export async function restoreApp(ctx: RestoreContext, id: string): Promise<void> {
+	const { archive, db, a, undo, emit, actor } = ctx;
+	const saved = getApp(id, archive.db);
+	if (!saved) throw new Error(m.restore_error_gone());
+	const blocked = await appBlocked(archive, saved, a, db);
+	if (blocked) throw new Error(blocked);
+	const current = getApp(id, db);
+	const others = listApps(db).filter((r) => r.id !== id);
+	const busy = others.some((r) => r.port === saved.port);
+	const port = busy ? allocatePort(others.map((r) => r.port)) : saved.port;
+	if (busy) emit(`-- ${m.restore_note_port({ old: saved.port, port })}`);
+	const release = saved.currentRelease;
+	const hasRelease = release !== null && (await exists(a, `${archive.root}${release}`));
+	const row: AppRow = {
+		...saved,
+		port,
+		envEnc: archive.secret(saved.envEnc),
+		deployKeyEnc: saved.deployKeyEnc && archive.secret(saved.deployKeyEnc),
+		// set again by the deploy below
+		currentRelease: null
+	};
+	if (row.nodeVersion && !(await listRuntimes()).some((r) => r.version === row.nodeVersion)) {
+		emit(`-- Node ${row.nodeVersion}`);
+		await follow(installRuntime(row.nodeVersion), emit);
+	}
+
+	const folder = await bringFolder(ctx, row.dir);
+	if (current?.currentRelease)
+		undo.add('start again', async () => {
+			const r = await ctx.runners.app(
+				current,
+				{ kind: 'rollback', actor, releaseDir: current.currentRelease! },
+				emit
+			);
+			if (r.status !== 'ok') throw new Error(r.error ?? r.status);
+		});
+	emit('-- stop');
+	await removeProcesses(id, a);
+	await folder.put();
+	undo.add('processes', () => (current ? removeProcesses(id, a) : destroyApp(row, db, a)));
+	undo.add('record', putRow(appTable(db), current, row));
+	const live = hasRelease ? liveDeploy('app', id, release, archive.db) : [];
+	undo.add('releases', replaceDeploys('app', id, live, db));
+	await provisionApp(row, a);
+	if (release !== null) {
+		const commit = live[0]?.commit ?? lastOkCommit(id, 'app', archive.db);
+		if (!hasRelease) emit(`-- ${m.restore_note_fetch()}`);
+		const r = await ctx.runners.app(
+			row,
+			hasRelease ? { kind: 'restore', actor, releaseDir: release } : { kind: 'git', actor },
+			emit
+		);
+		if (r.status !== 'ok') throw new Error(r.error ?? r.status);
+		if (hasRelease && commit) setReleaseCommit(release, commit, db);
+	}
+	await restoreLinkedSites(ctx, (s) => s.kind === 'app' && s.appId === id);
+}

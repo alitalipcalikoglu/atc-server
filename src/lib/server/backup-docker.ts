@@ -1,0 +1,174 @@
+// What of Docker goes into a backup: the volumes of the panel's stacks and of the containers created
+// in the panel. Whatever was set up by hand next to the panel is not touched. Files of a running
+// database cannot be copied as they are, so a database the panel recognises is dumped instead.
+import { COMPOSE_LABEL, containerForm, SERVICE_LABEL } from '#lib/docker.js';
+import type { ContainerCreateInput } from '#lib/server/docker.js';
+import type { DockerContainer, OpResult } from '#lib/shared/agent/ops.js';
+
+type DockerVolume = OpResult<'docker.volumes'>['volumes'][number];
+
+/** A database that is asked for a dump; its password is read inside its own container. */
+export type DockerDatabase = {
+	/** Compose service, or the container's own name. */
+	service: string;
+	containerName: string;
+	engine: DockerEngine;
+	/** Volumes that hold nothing but what the dump holds. */
+	volumes: string[];
+};
+export type DockerSource = {
+	kind: 'stack' | 'container';
+	name: string;
+	volumes: { name: string; path: string }[];
+	databases: DockerDatabase[];
+	/** How to create a single container again; a stack has its compose file. */
+	spec?: ContainerCreateInput;
+};
+export type DockerEngine = 'postgres' | 'mysql';
+
+/** The engine by what the image is called; variants of the official images keep the name in theirs. */
+export function engineOf(image: string): DockerEngine | null {
+	const name = (image.split('@')[0] ?? '').split('/').at(-1)?.replace(/:.*$/, '') ?? '';
+	if (/^(postgres|postgis|pgvector|timescaledb)([-_].*)?$/.test(name)) return 'postgres';
+	if (/^(mysql|mariadb|percona)([-_].*)?$/.test(name)) return 'mysql';
+	return null;
+}
+const DATA_DIRS: Record<DockerEngine, RegExp> = {
+	postgres: /^\/var\/lib\/postgresql(\/|$)/,
+	mysql: /^\/var\/lib\/mysql(\/|$)/
+};
+
+/** Sets `user`, MYSQL_PWD and `what` (what that user may dump). */
+const MYSQL_LOGIN = [
+	// a variable, or the file its *_FILE twin names; the MariaDB name first, then the MySQL one
+	'val() { for n in "MARIADB_$1" "MYSQL_$1"; do',
+	'eval "v=\\${$n:-}; f=\\${${n}_FILE:-}"',
+	'[ -z "$v" ] && [ -n "$f" ] && v="$(cat "$f")"',
+	'[ -n "$v" ] && { printf %s "$v"; return; }',
+	'done; return 0; }',
+	'user=root; what=--all-databases; MYSQL_PWD="$(val ROOT_PASSWORD)"',
+	// a random root password is known to nobody: the application's own user dumps its own database
+	'if [ -z "$MYSQL_PWD$(val ALLOW_EMPTY_ROOT_PASSWORD)$(val ALLOW_EMPTY_PASSWORD)" ] && [ -n "$(val USER)" ]; then',
+	'user="$(val USER)"; what="--databases $(val DATABASE)"; MYSQL_PWD="$(val PASSWORD)"; fi',
+	'export MYSQL_PWD'
+];
+/** Shell lines run inside the database's container, so no password ever leaves it. */
+export const DUMP_SCRIPT: Record<DockerEngine, string> = {
+	postgres: 'exec pg_dumpall -U "${POSTGRES_USER:-postgres}" --clean --if-exists',
+	mysql: [
+		...MYSQL_LOGIN,
+		'bin="$(command -v mariadb-dump || command -v mysqldump)"',
+		'exec "$bin" -u"$user" --single-transaction --no-tablespaces --routines --events --triggers $what'
+	].join('\n')
+};
+
+/** The other way round; `file` is fed to its standard input. A single error fails the whole load. */
+export const LOAD_SCRIPT: Record<DockerEngine, string> = {
+	// the role that loads the dump cannot drop or create itself
+	postgres: [
+		'u="${POSTGRES_USER:-postgres}"',
+		'grep -vxE "(DROP ROLE IF EXISTS|CREATE ROLE) \\"?$u\\"?;" |',
+		'psql -q -v ON_ERROR_STOP=1 -U "$u" -d postgres >/dev/null'
+	].join('\n'),
+	mysql: [
+		...MYSQL_LOGIN,
+		'bin="$(command -v mariadb || command -v mysql)"',
+		// accounts that came with the dump count only after this
+		'{ cat; [ "$user" = root ] && echo "FLUSH PRIVILEGES;"; true; } | "$bin" -u"$user"'
+	].join('\n')
+};
+/** Over TCP: while an image sets a new database up, it answers on its socket only. */
+export const READY_SCRIPT: Record<DockerEngine, string> = {
+	postgres: 'pg_isready -q -h 127.0.0.1',
+	mysql:
+		'bin="$(command -v mariadb-admin || command -v mysqladmin)"; "$bin" -h127.0.0.1 ping >/dev/null 2>&1'
+};
+
+export function dumpStdin(d: DockerDatabase): { command: string[]; filename: string } {
+	return {
+		command: ['docker', 'exec', d.containerName, 'sh', '-c', DUMP_SCRIPT[d.engine]],
+		filename: `docker/${d.service}.sql`
+	};
+}
+
+const isOwn = (c: DockerContainer): boolean =>
+	c.labels['atc.kind'] === 'container' && !c.composeProject;
+
+type Detail = OpResult<'docker.container.inspect'>;
+
+/** What `createContainer` needs to build the same container again. */
+export function specOf(c: Detail): ContainerCreateInput {
+	const form = containerForm(c);
+	const published = c.ports.filter((p) => p.host !== null);
+	return {
+		name: c.name,
+		image: c.image,
+		cmd: c.cmd,
+		env: Object.fromEntries(
+			c.env
+				.filter((e) => !c.imageEnv.includes(e))
+				.map((e) => [e.slice(0, e.indexOf('=')), e.slice(e.indexOf('=') + 1)])
+		),
+		// a port bound on IPv4 and IPv6 is listed twice
+		ports: [...new Map(published.map((p) => [`${p.host}/${p.proto}`, p])).values()].map((p) => ({
+			container: p.container,
+			host: p.host!,
+			proto: p.proto === 'udp' ? ('udp' as const) : ('tcp' as const)
+		})),
+		volumes: c.mounts
+			.filter((x) => x.type === 'volume')
+			.map((x) => ({ name: x.source, path: x.destination })),
+		restartPolicy: form.restartPolicy,
+		networks: form.networks
+	};
+}
+
+/** `details`: container name → what the engine says about it. */
+export function dockerSources(
+	stacks: readonly { name: string }[],
+	containers: readonly DockerContainer[],
+	volumes: readonly DockerVolume[],
+	details: ReadonlyMap<string, Detail>
+): DockerSource[] {
+	const pathOf = new Map(volumes.map((v) => [v.name, v.mountpoint]));
+	const mounted = (c: DockerContainer) =>
+		(details.get(c.name)?.mounts ?? []).filter((x) => x.type === 'volume' && pathOf.has(x.source));
+	const databasesOf = (list: readonly DockerContainer[]): DockerDatabase[] =>
+		list.flatMap((c) => {
+			const engine = engineOf(c.image);
+			// files of a stopped database are complete: they are copied like any other volume
+			if (!engine || c.state !== 'running') return [];
+			const own = mounted(c).filter((x) => DATA_DIRS[engine].test(x.destination));
+			return own.length === 0
+				? []
+				: [
+						{
+							service: c.labels[SERVICE_LABEL] ?? c.name,
+							containerName: c.name,
+							engine,
+							volumes: own.map((x) => x.source)
+						}
+					];
+		});
+	const sources: DockerSource[] = [
+		...stacks.map((s) => ({
+			kind: 'stack' as const,
+			name: s.name,
+			// by label, so that a stack that is down is covered as well; a volume made by hand has none
+			volumes: volumes.filter((v) => v.labels[COMPOSE_LABEL] === s.name),
+			databases: databasesOf(containers.filter((c) => c.composeProject === s.name))
+		})),
+		...containers.filter(isOwn).map((c) => ({
+			kind: 'container' as const,
+			name: c.name,
+			volumes: volumes.filter((v) => mounted(c).some((x) => x.source === v.name)),
+			databases: databasesOf([c]),
+			...(details.has(c.name) ? { spec: specOf(details.get(c.name)!) } : {})
+		}))
+	].map((s) => ({ ...s, volumes: s.volumes.map((v) => ({ name: v.name, path: v.mountpoint })) }));
+	return sources;
+}
+
+/** The run kind and the first tag of everything that belongs to a source. */
+export const sourceTag = (s: Pick<DockerSource, 'kind' | 'name'>): string => `${s.kind}:${s.name}`;
+export const serviceTag = (service: string): string => `service:${service}`;

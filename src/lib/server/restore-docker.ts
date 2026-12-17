@@ -1,0 +1,429 @@
+// Databases, stacks and single containers out of an opened backup. Data is prepared first, then the
+// old container goes and its volumes are set aside; they are deleted only once the new one answers.
+import { eq } from 'drizzle-orm';
+import { COMPOSE_LABEL, SERVICE_LABEL } from '#lib/docker.js';
+import type { Archive } from '#lib/server/archive.js';
+import {
+	LOAD_SCRIPT,
+	READY_SCRIPT,
+	serviceTag,
+	sourceTag,
+	specOf,
+	type DockerDatabase,
+	type DockerSource
+} from '#lib/server/backup-docker.js';
+import { databaseStdin, dbTag, progressLines } from '#lib/server/backups.js';
+import {
+	answers,
+	containerNameFor,
+	DUMPS_DIR,
+	getDatabase,
+	listDatabases,
+	provisionDatabase,
+	pullWithProgress,
+	restoreDatabase,
+	volumeFor,
+	type DatabaseRow
+} from '#lib/server/databases.js';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import { database, stack } from '#lib/server/db/schema.js';
+import {
+	inspectContainer,
+	listContainers,
+	listVolumes,
+	placeContainer,
+	type ContainerCreateInput
+} from '#lib/server/docker.js';
+import { follow } from '#lib/server/jobs.js';
+import { bringFolder, exists, remove, type RestoreContext } from '#lib/server/restore-context.js';
+import { putRow, restoreLinkedSites } from '#lib/server/restore-files.js';
+import { getSetting } from '#lib/server/settings.js';
+import { STACK_FILE, STACKS_DIR, stackJob, type StackRow } from '#lib/server/stacks.js';
+import type { DockerContainer, ResticSnapshot } from '#lib/shared/agent/ops.js';
+import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import * as m from '#lib/paraglide/messages.js';
+
+const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
+const withTags = (snapshots: readonly ResticSnapshot[], ...tags: string[]) =>
+	snapshots.find((s) => tags.every((t) => s.tags.includes(t)));
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const WAIT_TRIES = 180;
+async function until(what: string, test: () => Promise<boolean>, ms = 1000): Promise<void> {
+	for (let i = 0; i < WAIT_TRIES; i++) {
+		if (await test()) return;
+		await sleep(ms);
+	}
+	throw new Error(m.restore_error_no_answer({ name: what }));
+}
+
+/** Stops a container before it goes, so that a database closes its files. */
+async function takeAway(ctx: RestoreContext, name: string): Promise<void> {
+	for (const action of ['stop', 'remove'] as const)
+		await ctx.a
+			.call('docker.container.action', { id: name, action, timeoutSec: 60 }, { timeoutMs: 180_000 })
+			.catch(() => undefined);
+}
+
+// ---- databases ---------------------------------------------------------------------------------
+/** Why a database of the backup cannot be restored right now. */
+export function databaseBlocked(
+	row: DatabaseRow,
+	snapshots: readonly ResticSnapshot[],
+	containers: readonly DockerContainer[],
+	db: Db = getDb()
+): string | null {
+	if (!withTags(snapshots, dbTag(row.id))) return m.restore_error_no_dump();
+	const other = listDatabases(db).find(
+		(r) => r.id !== row.id && r.port !== null && r.port === row.port
+	);
+	if (other) return m.restore_error_port({ port: row.port!, name: other.name });
+	// a container of this name that the panel has no record of belongs to somebody else
+	const stranger =
+		!getDatabase(row.id, db) && containers.some((c) => c.name === containerNameFor(row.id));
+	return stranger ? m.restore_error_container({ name: containerNameFor(row.id) }) : null;
+}
+
+export async function restoreDatabaseItem(ctx: RestoreContext, id: string): Promise<void> {
+	const { archive, db, a, undo, emit, stamp } = ctx;
+	const saved = getDatabase(id, archive.db);
+	if (!saved) throw new Error(m.restore_error_gone());
+	const blocked = databaseBlocked(saved, ctx.snapshots, await listContainers(true), db);
+	if (blocked) throw new Error(blocked);
+	const current = getDatabase(id, db);
+	const taken = new Set((await listVolumes()).map((v) => v.name));
+	const row: DatabaseRow = {
+		...saved,
+		passwordEnc: archive.secret(saved.passwordEnc),
+		rootPasswordEnc: saved.rootPasswordEnc && archive.secret(saved.rootPasswordEnc),
+		// never the volume that is in use: it stays untouched until the restored one answers
+		volume: taken.has(volumeFor(id)) ? `${volumeFor(id)}-${stamp}` : volumeFor(id)
+	};
+
+	const { filename } = databaseStdin(row);
+	const path = `${DUMPS_DIR()}/${id}/restore-${stamp}${filename.slice(filename.lastIndexOf('.'))}`;
+	await a.call('fs.mkdir', { path: `${DUMPS_DIR()}/${id}` }).catch(() => undefined);
+	const dropDump = () => remove(a, path).catch(() => undefined);
+	undo.add('temporary dump', dropDump);
+	ctx.finish.push(dropDump);
+	const snapshot = withTags(ctx.snapshots, dbTag(id))!.id;
+	emit(`-- dump ${snapshot.slice(0, 8)}`);
+	await ctx.restic.call(
+		'restic.dump',
+		{ repo: ctx.repo!.spec, snapshot, path: `/${filename}`, outFile: path },
+		{ timeoutMs: UNLIMITED_MS }
+	);
+
+	const dropVolume = (name: string) =>
+		a.call('docker.volume.remove', { name }, { timeoutMs: 60_000 }).catch(() => undefined);
+	if (current) {
+		undo.add('old database', async () => {
+			await follow(provisionDatabase(current, { agent: a }), emit);
+		});
+		emit(`-- stop ${current.containerName}`);
+		await takeAway(ctx, current.containerName);
+		if (current.volume !== row.volume) ctx.finish.push(() => dropVolume(current.volume));
+	}
+	const write = {
+		insert: (r: DatabaseRow) => void db.insert(database).values(r).run(),
+		update: (r: DatabaseRow) => void db.update(database).set(r).where(eq(database.id, r.id)).run(),
+		remove: (key: string) => void db.delete(database).where(eq(database.id, key)).run()
+	};
+	undo.add('record', putRow(write, current, row));
+	undo.add('new database', async () => {
+		await takeAway(ctx, row.containerName);
+		await dropVolume(row.volume);
+	});
+	await follow(provisionDatabase(row, { agent: a }), emit);
+	emit('-- load');
+	const dump = {
+		id: 0,
+		databaseId: id,
+		path,
+		size: 0,
+		status: 'ok' as const,
+		error: null,
+		createdAt: '',
+		finishedAt: null
+	};
+	await follow(restoreDatabase(row, dump, { agent: a }), emit);
+	if (!(await answers(row, a))) throw new Error(m.restore_error_no_answer({ name: row.name }));
+}
+
+// ---- stacks and containers ---------------------------------------------------------------------
+/** What the backup knew about Docker; empty for backups made before it was part of them. */
+export function archivedSources(archive: Pick<Archive, 'db' | 'reveal'>): DockerSource[] {
+	const value = getSetting('docker_sources_enc', archive.db);
+	return value ? (JSON.parse(archive.reveal(value)) as DockerSource[]) : [];
+}
+type Definition =
+	| { kind: 'stack'; name: string; dir: string }
+	| { kind: 'container'; name: string; spec: ContainerCreateInput };
+
+export function dockerBlocked(
+	source: DockerSource,
+	snapshots: readonly ResticSnapshot[],
+	containers: readonly DockerContainer[],
+	db: Db = getDb()
+): string | null {
+	const tag = sourceTag(source);
+	const files = snapshots.some(
+		(s) => s.tags.includes(tag) && !s.tags.some((t) => t.startsWith('service:'))
+	);
+	const dumped = source.databases.filter((d) => withTags(snapshots, tag, serviceTag(d.service)));
+	const covered = new Set(dumped.flatMap((d) => d.volumes));
+	if (!files && source.volumes.some((v) => !covered.has(v.name))) return m.restore_error_no_data();
+	if (source.kind === 'container') {
+		if (!source.spec) return m.restore_error_no_data();
+		const there = containers.find((c) => c.name === source.name);
+		const own = there?.labels['atc.kind'] === 'container' && !there.composeProject;
+		return there && !own ? m.restore_error_container({ name: source.name }) : null;
+	}
+	const known = db.select().from(stack).where(eq(stack.name, source.name)).get();
+	const stranger = !known && containers.some((c) => c.composeProject === source.name);
+	return stranger ? m.restore_error_container({ name: source.name }) : null;
+}
+
+const compose = (
+	ctx: RestoreContext,
+	d: { name: string; dir: string },
+	verb: 'up' | 'create' | 'down'
+) =>
+	ctx.a.call(
+		'docker.compose',
+		{ project: d.name, dir: d.dir, file: STACK_FILE, verb, removeVolumes: false },
+		{
+			timeoutMs: 30 * 60_000,
+			onEvent: (_e, data) => ctx.emit(String((data as { line?: string }).line ?? ''))
+		}
+	);
+async function create(ctx: RestoreContext, d: Definition): Promise<void> {
+	if (d.kind === 'stack') return void (await compose(ctx, d, 'create'));
+	for (const name of new Set(['atc', ...d.spec.networks]))
+		await ctx.a.call('docker.network.ensure', { name }, { timeoutMs: 60_000 });
+	await pullWithProgress(ctx.a, d.spec.image, ctx.emit);
+	await placeContainer(d.spec, false, ctx.a);
+}
+const start = (ctx: RestoreContext, name: string) =>
+	ctx.a.call(
+		'docker.container.action',
+		{ id: name, action: 'start', timeoutSec: 30 },
+		{ timeoutMs: 120_000 }
+	);
+const up = (ctx: RestoreContext, d: Definition) =>
+	d.kind === 'stack' ? compose(ctx, d, 'up') : start(ctx, d.name);
+const down = (ctx: RestoreContext, d: Definition) =>
+	d.kind === 'stack' ? compose(ctx, d, 'down') : takeAway(ctx, d.name);
+
+const containersOf = async (d: Pick<Definition, 'kind' | 'name'>) =>
+	(await listContainers(true)).filter((c) =>
+		d.kind === 'stack' ? c.composeProject === d.name : c.name === d.name
+	);
+/** Volumes that belong to the definition on this server, by name. */
+async function volumesOf(source: DockerSource): Promise<Map<string, string>> {
+	const names = new Set(source.volumes.map((v) => v.name));
+	return new Map(
+		(await listVolumes())
+			.filter((v) => names.has(v.name) || v.labels[COMPOSE_LABEL] === source.name)
+			.map((v) => [v.name, v.mountpoint])
+	);
+}
+
+/** A volume another container works with cannot be exchanged underneath it. */
+async function assertNotShared(
+	own: readonly DockerContainer[],
+	volumes: ReadonlyMap<string, string>
+): Promise<void> {
+	for (const c of await listContainers(true)) {
+		if (own.some((o) => o.id === c.id)) continue;
+		const shared = (await inspectContainer(c.id)).mounts.find(
+			(x) => x.type === 'volume' && volumes.has(x.source)
+		);
+		if (shared) throw new Error(m.restore_error_shared({ volume: shared.source, name: c.name }));
+	}
+}
+
+/** Puts a folder in place of what a volume holds. */
+async function fillVolume(ctx: RestoreContext, mountpoint: string, from: string): Promise<void> {
+	if (await exists(ctx.a, mountpoint)) await remove(ctx.a, mountpoint);
+	await ctx.a.call(
+		'fs.transfer',
+		{ from, to: mountpoint, move: true },
+		{ timeoutMs: UNLIMITED_MS }
+	);
+}
+
+async function loadDump(ctx: RestoreContext, d: DockerDatabase, name: string, file: string) {
+	const run = (script: string, stdinFile?: string) =>
+		ctx.a.call(
+			'docker.exec',
+			{ id: name, cmd: ['sh', '-c', script], env: [], stdinFile, timeoutMs: UNLIMITED_MS },
+			{
+				timeoutMs: UNLIMITED_MS,
+				onEvent: (e, data) => e === 'log' && ctx.emit(String((data as { line: string }).line))
+			}
+		);
+	await start(ctx, name);
+	await until(name, () =>
+		run(READY_SCRIPT[d.engine]).then(
+			(r) => r.exitCode === 0,
+			() => false
+		)
+	);
+	ctx.emit(`-- load ${d.service}`);
+	const r = await run(LOAD_SCRIPT[d.engine], file);
+	if (r.exitCode !== 0) throw new Error(`${d.service}: load exited with ${r.exitCode}`);
+}
+
+/** Everything that should run does, and no health check says otherwise. */
+export const settledDown = (list: readonly Pick<DockerContainer, 'state' | 'status'>[]): boolean =>
+	list.length > 0 &&
+	list.every(
+		(c) =>
+			(c.state === 'running' && !/\((health: starting|unhealthy)\)/.test(c.status)) ||
+			// a helper that does its work once and ends
+			(c.state === 'exited' && /^Exited \(0\)/.test(c.status))
+	);
+
+export async function restoreDockerItem(ctx: RestoreContext, id: string): Promise<void> {
+	const { archive, db, a, undo, emit, stamp } = ctx;
+	const source = archivedSources(archive).find((s) => sourceTag(s) === id);
+	if (!source) throw new Error(m.restore_error_gone());
+	const blocked = dockerBlocked(source, ctx.snapshots, await listContainers(true), db);
+	if (blocked) throw new Error(blocked);
+	const { name } = source;
+	const dir = `${STACKS_DIR()}/${name}`;
+	const next: Definition =
+		source.kind === 'stack'
+			? { kind: 'stack', name, dir }
+			: { kind: 'container', name, spec: source.spec! };
+	const currentRow = db.select().from(stack).where(eq(stack.name, name)).get();
+	const putStack = () => {
+		const saved = archive.db.select().from(stack).where(eq(stack.name, name)).get();
+		const row: StackRow = saved ?? { name, dir, createdAt: stamp, updatedAt: stamp };
+		if (currentRow) return;
+		db.insert(stack)
+			.values({ ...row, dir })
+			.run();
+		undo.add('record', () => db.delete(stack).where(eq(stack.name, name)).run());
+	};
+	if (fake()) {
+		if (source.kind === 'stack') {
+			putStack();
+			await follow(stackJob({ name, dir, createdAt: '', updatedAt: '' }, 'up'), emit);
+		}
+		return;
+	}
+
+	// 1. everything out of the repository, on the disk the volumes are on
+	const before = await volumesOf(source);
+	const anyPath = [...before.values()][0] ?? source.volumes[0]?.path;
+	const dockerRoot = anyPath?.split('/volumes/')[0] ?? '/var/lib/docker';
+	const work = `${dockerRoot}/atc-restore-${stamp}`;
+	await a.call('fs.mkdir', { path: work, mode: 0o700 });
+	// not undone before the old volumes are back: they wait in here
+	const aside = new Map<string, string>();
+	undo.add('temporary files', () => {
+		// the only copy of the old data: never deleted while a volume still misses it
+		if (aside.size > 0) throw new Error(m.restore_error_kept({ path: `${work}/before` }));
+		return remove(a, work);
+	});
+	ctx.finish.push(() => remove(a, work));
+	const tag = sourceTag(source);
+	const files = ctx.snapshots.find(
+		(s) => s.tags.includes(tag) && !s.tags.some((t) => t.startsWith('service:'))
+	);
+	if (files) {
+		emit(`-- files ${files.id.slice(0, 8)}`);
+		await ctx.restic.call(
+			'restic.restore',
+			{ repo: ctx.repo!.spec, snapshot: files.id, target: `${work}/files`, include: [] },
+			{ timeoutMs: UNLIMITED_MS, onEvent: progressLines(emit) }
+		);
+	}
+	const dumps: { database: DockerDatabase; file: string }[] = [];
+	for (const d of source.databases) {
+		const snapshot = withTags(ctx.snapshots, tag, serviceTag(d.service));
+		if (!snapshot) continue;
+		const file = `${work}/${d.service}.sql`;
+		emit(`-- dump ${d.service} ${snapshot.id.slice(0, 8)}`);
+		await ctx.restic.call(
+			'restic.dump',
+			{
+				repo: ctx.repo!.spec,
+				snapshot: snapshot.id,
+				path: `/docker/${d.service}.sql`,
+				outFile: file
+			},
+			{ timeoutMs: UNLIMITED_MS }
+		);
+		dumps.push({ database: d, file });
+	}
+	const folder = source.kind === 'stack' ? await bringFolder(ctx, dir) : null;
+	if (folder && !folder.found) throw new Error(m.restore_error_no_data());
+
+	// 2. the current one goes; its volumes move aside
+	const there = await containersOf(source);
+	await assertNotShared(there, before);
+	const old: Definition | null =
+		source.kind === 'stack'
+			? currentRow
+				? { kind: 'stack', name, dir }
+				: null
+			: there.length > 0
+				? { kind: 'container', name, spec: specOf(await inspectContainer(there[0].id)) }
+				: null;
+	undo.add('old containers', async () => {
+		for (const v of (await volumesOf(source)).keys())
+			if (aside.has(v) || !before.has(v)) await a.call('docker.volume.remove', { name: v });
+		if (old) await create(ctx, old);
+		const now = await volumesOf(source);
+		for (const [v, path] of aside) {
+			if (!now.has(v)) await a.call('docker.volume.create', { name: v });
+			await fillVolume(ctx, before.get(v)!, path);
+			aside.delete(v);
+		}
+		if (old) await up(ctx, old);
+	});
+	if (old) {
+		emit('-- stop');
+		await down(ctx, old);
+	}
+	await a.call('fs.mkdir', { path: `${work}/before`, mode: 0o700 });
+	for (const [v, path] of before) {
+		emit(`-- set aside volume ${v}`);
+		await a.call('fs.rename', { from: path, to: `${work}/before/${v}`, overwrite: false });
+		// from here on the data is there and nowhere else
+		aside.set(v, `${work}/before/${v}`);
+		await a.call('docker.volume.remove', { name: v }, { timeoutMs: 60_000 });
+	}
+
+	// 3. the one from the backup
+	if (folder) {
+		await folder.put();
+		putStack();
+	}
+	undo.add('new containers', () => down(ctx, next));
+	await create(ctx, next);
+	const made = await volumesOf(source);
+	for (const v of source.volumes) {
+		const from = `${work}/files${v.path}`;
+		if (!made.has(v.name) || !(await exists(a, from))) continue;
+		emit(`-- fill volume ${v.name}`);
+		await fillVolume(ctx, made.get(v.name)!, from);
+	}
+	for (const { database: d, file } of dumps) {
+		const own = (await containersOf(next)).find((c) =>
+			next.kind === 'stack' ? c.labels[SERVICE_LABEL] === d.service : true
+		);
+		if (!own) throw new Error(m.restore_error_no_answer({ name: d.service }));
+		await loadDump(ctx, d, own.name, file);
+	}
+	await up(ctx, next);
+	await until(name, async () => settledDown(await containersOf(next)));
+	await restoreLinkedSites(
+		ctx,
+		(s) =>
+			s.kind === 'container' &&
+			(source.kind === 'stack' ? (s.container ?? '').startsWith(`${name}/`) : s.container === name)
+	);
+}

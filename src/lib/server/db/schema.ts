@@ -178,7 +178,7 @@ export const deploy = sqliteTable(
 		id: integer('id').primaryKey({ autoIncrement: true }),
 		targetKind: text('target_kind', { enum: ['app', 'site'] }).notNull(),
 		targetId: text('target_id').notNull(),
-		kind: text('kind', { enum: ['git', 'archive', 'rollback'] }).notNull(),
+		kind: text('kind', { enum: ['git', 'archive', 'rollback', 'restore'] }).notNull(),
 		status: text('status', { enum: ['running', 'ok', 'failed', 'rolled_back'] }).notNull(),
 		actor: text('actor').notNull(),
 		startedAt: text('started_at').notNull(),

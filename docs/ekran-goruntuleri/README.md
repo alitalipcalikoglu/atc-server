@@ -1,0 +1,135 @@
+# Ekran görüntüleri
+
+Örnek verilerle dolu bir panelden alınmıştır. `npm run screenshots` hepsini yeniden üretir.
+
+## Panel
+
+![Panel](panel.webp)
+
+## Sunucu
+
+![Sunucu](sunucu.webp)
+
+## Sunucu › Ayarlar
+
+![Sunucu › Ayarlar](sunucu-ayarlar.webp)
+
+## Servisler
+
+![Servisler](servisler.webp)
+
+## Servisler › Günlük
+
+![Servisler › Günlük](servisler-gunluk.webp)
+
+## Terminal
+
+![Terminal](terminal.webp)
+
+## Dosyalar
+
+![Dosyalar](dosyalar.webp)
+
+## Siteler
+
+![Siteler](siteler.webp)
+
+## Siteler › Yeni site
+
+![Siteler › Yeni site](siteler-yeni.webp)
+
+## Uygulamalar
+
+![Uygulamalar](uygulamalar.webp)
+
+## Uygulamalar › Yeni uygulama
+
+![Uygulamalar › Yeni uygulama](uygulamalar-yeni.webp)
+
+## Uygulama ayrıntısı
+
+![Uygulama ayrıntısı](uygulama.webp)
+
+## Uygulama › Dağıtım
+
+![Uygulama › Dağıtım](uygulama-dagitim.webp)
+
+## Uygulama › Sürümler
+
+![Uygulama › Sürümler](uygulama-surumler.webp)
+
+## Docker
+
+![Docker](docker.webp)
+
+## Docker › Kapsayıcı oluştur
+
+![Docker › Kapsayıcı oluştur](docker-kapsayici-olustur.webp)
+
+## Docker › Yığınlar
+
+![Docker › Yığınlar](docker-yiginlar.webp)
+
+## Docker › Yığın oluştur
+
+![Docker › Yığın oluştur](docker-yigin-olustur.webp)
+
+## Veritabanları
+
+![Veritabanları](veritabanlari.webp)
+
+## Veritabanları › Yeni
+
+![Veritabanları › Yeni](veritabanlari-yeni.webp)
+
+## Veritabanı › Yedekler
+
+![Veritabanı › Yedekler](veritabani-yedekler.webp)
+
+## Güvenlik
+
+![Güvenlik](guvenlik.webp)
+
+## Güvenlik › Güvenlik duvarı
+
+![Güvenlik › Güvenlik duvarı](guvenlik-duvari.webp)
+
+## Güvenlik › Kural ekle
+
+![Güvenlik › Kural ekle](guvenlik-kural-ekle.webp)
+
+## Yedekler
+
+![Yedekler](yedekler.webp)
+
+## Yedekler › Anlık görüntüler
+
+![Yedekler › Anlık görüntüler](yedekler-anlik-goruntuler.webp)
+
+## Yedekler › Plan
+
+![Yedekler › Plan](yedekler-plan.webp)
+
+## Yedeğin içindekiler
+
+![Yedeğin içindekiler](yedekler-icindekiler.webp)
+
+## Yedekten geri yükleme
+
+![Yedekten geri yükleme](yedekler-geri-yukle.webp)
+
+## Bildirimler
+
+![Bildirimler](bildirimler.webp)
+
+## Bildirimler › Kanal ekle
+
+![Bildirimler › Kanal ekle](bildirimler-kanal-ekle.webp)
+
+## Ayarlar
+
+![Ayarlar](ayarlar.webp)
+
+## Ayarlar › Güncellemeler
+
+![Ayarlar › Güncellemeler](ayarlar-guncellemeler.webp)

@@ -643,6 +643,31 @@ export type ContainerCreateInput = {
 	networks: string[];
 };
 export const DOCKER_RECREATE_JOB = 'docker.recreate';
+/** Creates a container with the panel's label; the image and the networks are there already. */
+export function placeContainer(
+	input: ContainerCreateInput,
+	start = true,
+	a: Pick<typeof agent, 'call'> = agent
+): Promise<{ id: string }> {
+	return a.call(
+		'docker.container.create',
+		{
+			name: input.name,
+			image: input.image,
+			env: input.env,
+			...(input.cmd?.length ? { cmd: input.cmd } : {}),
+			labels: { 'atc.kind': 'container' },
+			ports: input.ports,
+			volumes: input.volumes,
+			binds: [],
+			network: input.networks[0],
+			extraNetworks: input.networks.slice(1),
+			restartPolicy: input.restartPolicy,
+			start
+		},
+		{ timeoutMs: 180_000 }
+	);
+}
 /** Pulls the image if needed and creates + starts a panel-managed container, as a job. */
 export function createContainer(input: ContainerCreateInput): Job {
 	return startJob(
@@ -682,24 +707,7 @@ export function createContainer(input: ContainerCreateInput): Job {
 				}
 			);
 			emit(`Creating ${input.name}`);
-			const r = await agent.call(
-				'docker.container.create',
-				{
-					name: input.name,
-					image: input.image,
-					env: input.env,
-					...(input.cmd?.length ? { cmd: input.cmd } : {}),
-					labels: { 'atc.kind': 'container' },
-					ports: input.ports,
-					volumes: input.volumes,
-					binds: [],
-					network: input.networks[0],
-					extraNetworks: input.networks.slice(1),
-					restartPolicy: input.restartPolicy,
-					start: true
-				},
-				{ timeoutMs: 180_000 }
-			);
+			const r = await placeContainer(input);
 			emit(`Started ${input.name} (${r.id})`);
 			return { ok: true, id: r.id };
 		},
@@ -755,24 +763,7 @@ export function recreateContainer(
 				{ timeoutMs: 120_000 }
 			);
 			emit(`Creating ${current.name}`);
-			const r = await agent.call(
-				'docker.container.create',
-				{
-					name: current.name,
-					image: input.image,
-					env: input.env,
-					...(input.cmd?.length ? { cmd: input.cmd } : {}),
-					labels: { 'atc.kind': 'container' },
-					ports: input.ports,
-					volumes: input.volumes,
-					binds: [],
-					network: input.networks[0],
-					extraNetworks: input.networks.slice(1),
-					restartPolicy: input.restartPolicy,
-					start: true
-				},
-				{ timeoutMs: 180_000 }
-			);
+			const r = await placeContainer({ ...input, name: current.name });
 			emit(`Started ${current.name} (${r.id})`);
 			return { ok: true, id: r.id };
 		},

@@ -48,6 +48,7 @@ export type PlanView = {
 	includeApps: boolean;
 	includeSites: boolean;
 	includeDatabases: boolean;
+	includeDocker: boolean;
 	extraPaths: string[];
 	exclude: string[];
 	policy: PolicyValues;
@@ -128,6 +129,7 @@ export function planView(plan: BackupPlan): PlanView {
 		includeApps: plan.includeApps,
 		includeSites: plan.includeSites,
 		includeDatabases: plan.includeDatabases,
+		includeDocker: plan.includeDocker,
 		extraPaths: plan.extraPaths,
 		exclude: plan.exclude,
 		policy: { ...plan.policy }
@@ -175,7 +177,12 @@ function runView(
 	};
 }
 
-const filterTags: Record<SnapshotFilter, string[]> = { all: [], files: ['files'], db: ['db'] };
+const filterTags: Record<SnapshotFilter, string[]> = {
+	all: [],
+	files: ['files'],
+	db: ['db'],
+	docker: ['docker']
+};
 
 // Both restic reads walk the repository (minutes on a big one), so they live in the cache: every
 // finished run, the repository actions and the card's "Yenile" drop them; the TTL only bounds drift
@@ -193,7 +200,7 @@ const statsCache = new Cached(
 	RESTIC_TTL_MS,
 	byId((repo) => repoStats(repo))
 );
-const snapshotsCache = new Cached(
+export const snapshotsCache = new Cached(
 	'restic.snapshots',
 	['backups'],
 	RESTIC_TTL_MS,

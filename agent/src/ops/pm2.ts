@@ -1,6 +1,6 @@
 // pm2 through its programmatic API. The daemon belongs to pm2-root.service; the agent never starts one
 // (pm2.connect would otherwise spawn a daemon inside the agent's cgroup). Every call has a timeout.
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { defineOp, type OpContext } from './registry.ts';
 import { exec } from '../exec.ts';
 import { resolveGroup, resolveUser } from './fs.ts';
@@ -200,6 +200,9 @@ defineOp('pm2.describe', async ({ name }) => ({
 	)
 }));
 
+/** Where the error log of a process ended when it was last started here: what follows is of this start. */
+const errLogStart = new Map<string, number>();
+
 defineOp('pm2.start', async (p) => {
 	await resolveUser(p.user); // fail early with not_found
 	const gid = await resolveGroup(p.user).catch(() => undefined);
@@ -237,6 +240,8 @@ defineOp('pm2.start', async (p) => {
 		);
 		if (existing.length) await call('delete', (a) => cb1((cb) => a.delete(p.name, cb)));
 	}
+	const before = await stat(opts.error_file as string).catch(() => null);
+	errLogStart.set(p.name, before?.size ?? 0);
 	// `start` resolves with the raw child process, not a description: re-describe for the normalized shape.
 	await call('start', (a) => cb2<Description[]>((cb) => a.start(opts, cb)), 60_000);
 	const procs = await call('describe', (a) => cb2<Description[]>((cb) => a.describe(p.name, cb)));
@@ -273,21 +278,33 @@ defineOp('pm2.flush', async ({ name }) => {
 	return { ok: true as const };
 });
 
-export async function tailLines(file: string | null, lines: number): Promise<string[]> {
+/** The last lines of a file; with `from`, only of what was written after that many bytes. */
+export async function tailLines(file: string | null, lines: number, from = 0): Promise<string[]> {
 	if (!file) return [];
-	const r = await exec('tail', ['-n', String(lines), '--', file], {
+	const size = from > 0 ? ((await stat(file).catch(() => null))?.size ?? 0) : 0;
+	// smaller than it was: the log was rotated since, so everything in it is new
+	const args = from > 0 && size >= from ? ['-c', `+${from + 1}`] : ['-n', String(lines)];
+	const r = await exec('tail', [...args, '--', file], {
 		okCodes: [0, 1],
 		maxOutputBytes: 16 * 1024 * 1024
 	}).catch(() => null);
-	return r ? r.stdout.split('\n').filter((l) => l.length > 0) : [];
+	return r
+		? r.stdout
+				.split('\n')
+				.filter((l) => l.length > 0)
+				.slice(-lines)
+		: [];
 }
 
-defineOp('pm2.logs', async ({ name, lines }) => {
+defineOp('pm2.logs', async ({ name, lines, sinceStart }) => {
 	const [d] = (await call('describe', (a) => cb2<Description[]>((cb) => a.describe(name, cb)))).map(
 		toProcess
 	);
 	if (!d) throw new AgentError('not_found', `pm2 process ${name} not found`);
-	const [out, err] = await Promise.all([tailLines(d.outLog, lines), tailLines(d.errLog, lines)]);
+	const [out, err] = await Promise.all([
+		tailLines(d.outLog, lines),
+		tailLines(d.errLog, lines, sinceStart ? errLogStart.get(name) : 0)
+	]);
 	return { out, err };
 });
 

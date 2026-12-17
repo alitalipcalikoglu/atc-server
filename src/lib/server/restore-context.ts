@@ -1,0 +1,75 @@
+// What every restore in place works with, and the folder swap sites, apps and stacks share.
+import { agent } from '#lib/server/agent/client.js';
+import type { Archive } from '#lib/server/archive.js';
+import type { BackupRepo } from '#lib/server/backup-repos.js';
+import { RESTORING, SET_ASIDE, type AgentLike } from '#lib/server/backups.js';
+import type { Db } from '#lib/server/db/index.js';
+import { defaultRunners, type Runners } from '#lib/server/deploy-jobs.js';
+import type { Undo } from '#lib/server/undo.js';
+import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
+import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+
+export type RestoreContext = {
+	archive: Archive;
+	db: Db;
+	/** Files, processes and containers of this server. */
+	a: AgentLike;
+	/** restic; another stand-in than `a` in the E2E runs. */
+	restic: AgentLike;
+	repo: BackupRepo | null;
+	/** The database and Docker snapshots taken in the same backup. */
+	snapshots: ResticSnapshot[];
+	actor: string;
+	/** Makes the names of temporary folders unique. */
+	stamp: string;
+	emit: (line: string) => void;
+	undo: Undo;
+	/** Runs after everything succeeded: what was set aside is deleted. */
+	finish: (() => Promise<unknown>)[];
+	runners: Runners;
+};
+export const defaultAgent: AgentLike = agent;
+export { defaultRunners };
+
+export const exists = (a: AgentLike, path: string): Promise<boolean> =>
+	a.call('fs.stat', { path }, { timeoutMs: 20_000 }).then(
+		() => true,
+		() => false
+	);
+export const remove = (a: AgentLike, path: string): Promise<unknown> =>
+	a.call('fs.delete', { paths: [path], recursive: true }, { timeoutMs: UNLIMITED_MS });
+
+/**
+ * Copies a folder out of the backup next to its place; `put` then sets the current one aside and
+ * moves the copy in, so the place is empty for a moment only. False when the backup has no such folder.
+ */
+export async function bringFolder(
+	ctx: RestoreContext,
+	dir: string
+): Promise<{ found: boolean; put: () => Promise<void> }> {
+	const { a, undo, emit, archive, stamp } = ctx;
+	const from = `${archive.root}${dir}`;
+	const fresh = `${dir}${RESTORING}${stamp}`;
+	const aside = `${dir}${SET_ASIDE}${stamp}`;
+	const found = await exists(a, from);
+	if (found) {
+		emit(`-- copy ${from}`);
+		undo.add(`remove ${fresh}`, () => remove(a, fresh).catch(() => undefined));
+		await a.call('fs.transfer', { from, to: fresh, move: false }, { timeoutMs: UNLIMITED_MS });
+	}
+	return {
+		found,
+		put: async () => {
+			if (await exists(a, dir)) {
+				emit(`-- set aside ${dir}`);
+				await a.call('fs.rename', { from: dir, to: aside, overwrite: false });
+				undo.add(`bring back ${dir}`, () =>
+					a.call('fs.rename', { from: aside, to: dir, overwrite: false })
+				);
+				ctx.finish.push(() => remove(a, aside));
+			}
+			undo.add(`remove ${dir}`, () => remove(a, dir).catch(() => undefined));
+			if (found) await a.call('fs.rename', { from: fresh, to: dir, overwrite: false });
+		}
+	};
+}

@@ -169,6 +169,17 @@ export function settled(id: string, ms: number): Promise<void> {
 	});
 }
 
+/** Waits for a job started by another one: its lines go to `emit`, its failure is thrown. */
+export function follow(job: Job, emit: (line: string) => void): Promise<unknown> {
+	return new Promise((done, fail) => {
+		observeJob(job.id, (e) => {
+			if (e.type === 'line') emit(e.line);
+			else if (e.status === 'ok') done(e.result);
+			else fail(new Error(e.error ?? e.status));
+		});
+	});
+}
+
 /** Test hook. */
 export function resetJobs(): void {
 	jobs.clear();

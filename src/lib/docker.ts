@@ -130,7 +130,7 @@ export const STACK_VERBS = ['up', 'down', 'update', 'restart'] as const;
 export type StackVerb = (typeof STACK_VERBS)[number];
 /** Label compose puts on every container of a project. */
 export const COMPOSE_LABEL = 'com.docker.compose.project';
-const SERVICE_LABEL = 'com.docker.compose.service';
+export const SERVICE_LABEL = 'com.docker.compose.service';
 const ONE_OFF_LABEL = 'com.docker.compose.oneoff';
 
 /** `<compose project>/<service>` or a container name. */

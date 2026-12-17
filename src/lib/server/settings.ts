@@ -26,6 +26,8 @@ export const settingSchemas = {
 		includeApps: z.boolean().default(true),
 		includeSites: z.boolean().default(true),
 		includeDatabases: z.boolean().default(true),
+		/** Volumes and databases of the panel's stacks and containers. */
+		includeDocker: z.boolean().default(true),
 		extraPaths: z
 			.array(z.string().regex(/^\/[^\0]*$/))
 			.max(50)
@@ -66,6 +68,8 @@ export const settingSchemas = {
 		journalDays: z.number().int().min(1).max(3650).default(30),
 		journalMaxMb: z.number().int().min(64).max(65_536).default(1024)
 	}),
+	/** Encrypted JSON of what the last backup found in Docker; a restore reads it out of that backup. */
+	docker_sources_enc: z.string().min(1),
 	/** Alert rules: thresholds and pacing. */
 	notify_rules: z.object({
 		diskPercent: z.number().int().min(50).max(99).default(90),

@@ -61,13 +61,14 @@ export type DeployDeps = {
 	/** How long a started process must stay online before the deploy counts as started (default 3 s). */
 	settleMs?: number;
 };
-export type DeployKind = 'git' | 'archive' | 'rollback';
+/** `restore`: the files of `releaseDir` came out of a backup; everything else runs as in a deploy. */
+export type DeployKind = 'git' | 'archive' | 'rollback' | 'restore';
 export type DeployOptions = {
 	kind: DeployKind;
 	actor: string;
 	/** archive: an archive already uploaded under <dir>/uploads. */
 	archivePath?: string;
-	/** rollback: the release directory to switch back to. */
+	/** rollback, restore: the release directory to start. */
 	releaseDir?: string;
 	emit?: (line: string) => void;
 	signal?: AbortSignal;
@@ -490,8 +491,7 @@ export async function runDeploy(
 	};
 	const startedAt = d.now().toISOString();
 	const previous = row.currentRelease;
-	const releaseDir =
-		opts.kind === 'rollback' ? opts.releaseDir! : `${row.dir}/releases/${releaseName(d.now())}`;
+	const releaseDir = opts.releaseDir ?? `${row.dir}/releases/${releaseName(d.now())}`;
 	const [inserted] = d.db
 		.insert(deploy)
 		.values({
@@ -604,7 +604,7 @@ export async function runDeploy(
 			);
 			if (!bad) continue;
 			const tail = await d.agent
-				.call('pm2.logs', { name, lines: 30 }, { timeoutMs: 15_000 })
+				.call('pm2.logs', { name, lines: 30, sinceStart: true }, { timeoutMs: 15_000 })
 				.then((r) => r.err)
 				.catch(() => [] as string[]);
 			for (const line of tail) emit(`[${name}] ${line}`);
@@ -636,7 +636,7 @@ export async function runDeploy(
 			if (!opts.archivePath) throw new Error('archive path missing');
 			await extractArchive(d.agent, opts.archivePath, releaseDir, row.user, emit, opts.signal);
 		} else {
-			emit(`-- rollback to ${releaseDir}`);
+			emit(`-- ${opts.kind} to ${releaseDir}`);
 		}
 		// before the recipe: its migrations and seeds must reach the kept database, not a copy
 		await runSteps('shared', sharedSteps(row.dir, releaseDir, appSharedPaths(row)));

@@ -6,7 +6,7 @@ import * as m from '#lib/paraglide/messages.js';
 export const BACKUP_TABS = ['overview', 'snapshots', 'plan', 'repository'] as const;
 export type BackupTab = (typeof BACKUP_TABS)[number];
 
-export const SNAPSHOT_FILTERS = ['all', 'files', 'db'] as const;
+export const SNAPSHOT_FILTERS = ['all', 'files', 'db', 'docker'] as const;
 export type SnapshotFilter = (typeof SNAPSHOT_FILTERS)[number];
 
 export const REPO_KINDS = ['local', 'sftp', 's3'] as const;
@@ -124,9 +124,22 @@ export const parseLines = (text: string): string[] =>
 		.map((l) => l.trim())
 		.filter((l) => l !== '');
 
-export type SnapshotKind = { kind: 'files' } | { kind: 'db'; id: string } | { kind: 'other' };
+export type SnapshotKind =
+	| { kind: 'files' }
+	| { kind: 'db'; id: string }
+	| { kind: 'docker'; name: string; service: string | null }
+	| { kind: 'other' };
+/** The stack or container a `docker` snapshot belongs to: `stack:<name>` or `container:<name>`. */
+const dockerName = (tag: string): string | undefined => /^(?:stack|container):(.+)$/.exec(tag)?.[1];
 export function snapshotKind(tags: readonly string[]): SnapshotKind {
 	if (tags.includes('files')) return { kind: 'files' };
+	const name = tags.map(dockerName).find(Boolean);
+	if (name)
+		return {
+			kind: 'docker',
+			name,
+			service: tags.find((t) => t.startsWith('service:'))?.slice(8) ?? null
+		};
 	const db = tags.find((t) => t.startsWith('db:'));
 	return db ? { kind: 'db', id: db.slice(3) } : { kind: 'other' };
 }
@@ -134,11 +147,17 @@ export function snapshotKind(tags: readonly string[]): SnapshotKind {
 export type RunKind =
 	| { kind: 'files' | 'forget' | 'check' | 'restore' }
 	| { kind: 'db'; id: string }
+	| { kind: 'docker'; name: string }
+	| { kind: 'place'; name: string }
 	| { kind: 'other' };
-/** `backup_run.kind`: files | db:<id> | forget | check | restore. */
+/** `backup_run.kind`: files | db:<id> | stack:<name> | container:<name> | place:<item> | forget | check | restore. */
 export function runKind(kind: string): RunKind {
 	if (kind === 'files' || kind === 'forget' || kind === 'check' || kind === 'restore')
 		return { kind };
+	// the last part is the name: place:site:<id>, place:docker:stack:<name>
+	if (kind.startsWith('place:')) return { kind: 'place', name: kind.split(':').at(-1)! };
+	const docker = dockerName(kind);
+	if (docker) return { kind: 'docker', name: docker };
 	return kind.startsWith('db:') ? { kind: 'db', id: kind.slice(3) } : { kind: 'other' };
 }
 

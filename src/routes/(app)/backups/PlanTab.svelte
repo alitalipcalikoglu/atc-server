@@ -109,14 +109,15 @@
 		keepYearly: [m.backup_policy_yearly, m.backup_policy_yearly_help]
 	};
 	const flags: {
-		flag: 'includeData' | 'includeApps' | 'includeSites' | 'includeDatabases';
+		flag: 'includeData' | 'includeApps' | 'includeSites' | 'includeDatabases' | 'includeDocker';
 		label: () => string;
 		desc: () => string;
 	}[] = [
 		{ flag: 'includeData', label: m.backup_src_data, desc: m.backup_src_data_desc },
 		{ flag: 'includeApps', label: m.backup_src_apps, desc: m.backup_src_apps_desc },
 		{ flag: 'includeSites', label: m.backup_src_sites, desc: m.backup_src_sites_desc },
-		{ flag: 'includeDatabases', label: m.backup_src_databases, desc: m.backup_src_databases_desc }
+		{ flag: 'includeDatabases', label: m.backup_src_databases, desc: m.backup_src_databases_desc },
+		{ flag: 'includeDocker', label: m.backup_src_docker, desc: m.backup_src_docker_desc }
 	];
 	const flagValue = (p: PlanView, f: (typeof flags)[number]['flag']): boolean => p[f];
 	const cronHelp = $derived(

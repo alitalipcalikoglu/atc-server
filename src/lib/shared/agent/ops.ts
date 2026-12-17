@@ -119,7 +119,7 @@ export const sshKey = z.object({
 	comment: z.string()
 });
 export type SshKey = z.infer<typeof sshKey>;
-export const resticTag = z.string().regex(/^[a-z0-9][a-z0-9:_.-]{0,60}$/);
+export const resticTag = z.string().regex(/^[a-z0-9][A-Za-z0-9:_.-]{0,150}$/);
 /** Empty = unencrypted repository (restic `--insecure-no-password`); otherwise at least 8 characters. */
 export const repoPassword = z
 	.string()
@@ -1183,7 +1183,8 @@ export const ops = {
 					.string()
 					.regex(/^[A-Za-z0-9._-]+\.ya?ml$/)
 					.default('compose.yaml'),
-				verb: z.enum(['up', 'down', 'pull', 'restart', 'ps', 'config']),
+				/** `create`: the containers and volumes are made but nothing starts. */
+				verb: z.enum(['up', 'create', 'down', 'pull', 'restart', 'ps', 'config']),
 				removeVolumes: z.boolean().default(false)
 			})
 			.strict(),
@@ -1379,7 +1380,12 @@ export const ops = {
 	'pm2.save': { params: z.object({}).strict(), result: z.object({ ok: z.literal(true) }) },
 	'pm2.logs': {
 		params: z
-			.object({ name: pm2Name, lines: z.number().int().min(1).max(5000).default(200) })
+			.object({
+				name: pm2Name,
+				lines: z.number().int().min(1).max(5000).default(200),
+				/** Leaves out the errors of earlier starts. */
+				sinceStart: z.boolean().optional()
+			})
 			.strict(),
 		result: z.object({ out: z.array(z.string()), err: z.array(z.string()) })
 	},
@@ -1683,7 +1689,7 @@ export const ops = {
 			.object({
 				repo: resticRepo,
 				paths: z.array(absPath).max(50).default([]),
-				exclude: z.array(z.string().max(300)).max(100).default([]),
+				exclude: z.array(z.string().max(300)).max(1000).default([]),
 				tags: z.array(resticTag).max(10).default([]),
 				stdinCommand: z.array(z.string().max(2000)).min(1).max(50).optional(),
 				/** Secrets for the stdin command: written to a root-only file whose path replaces the

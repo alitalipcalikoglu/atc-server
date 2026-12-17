@@ -1,0 +1,119 @@
+// The contents page of an opened backup: what is in it, whether it is on the server now and what
+// stands in the way of putting it back.
+import { withArchive } from '#lib/server/archive.js';
+import { listApps } from '#lib/server/apps.js';
+import { getRun, type BackupRunRow } from '#lib/server/backups.js';
+import { snapshotsCache } from '#lib/server/backup-view.js';
+import { sourceTag } from '#lib/server/backup-docker.js';
+import { listDatabases } from '#lib/server/databases.js';
+import { listContainers } from '#lib/server/docker.js';
+import { listStacks } from '#lib/server/stacks.js';
+import { listSites, parseDomains } from '#lib/server/sites.js';
+import { defaultAgent } from '#lib/server/restore-context.js';
+import { archivedSources, databaseBlocked, dockerBlocked } from '#lib/server/restore-docker.js';
+import { appBlocked, siteBlocked } from '#lib/server/restore-files.js';
+import { sameBackup } from '#lib/server/restore-item.js';
+import { panelPartSize } from '#lib/server/restore-panel.js';
+import { archiveRoot } from '#lib/server/archive.js';
+import { engineTitle } from '#lib/databases.js';
+import { PANEL_PARTS, type ArchiveView, type RestoreItem } from '#lib/restore.js';
+import type { PanelPart } from '#lib/restore.js';
+import * as m from '#lib/paraglide/messages.js';
+
+const partNames: Record<PanelPart, () => string> = {
+	settings: m.restore_part_settings,
+	git: m.restore_part_git,
+	notifications: m.restore_part_notifications
+};
+const partDetails: Record<PanelPart, () => string> = {
+	settings: m.restore_part_settings_desc,
+	git: m.restore_part_git_desc,
+	notifications: m.restore_part_notifications_desc
+};
+
+/** An opened backup whose folder is still there. */
+export function openedBackup(id: number): BackupRunRow | null {
+	const run = getRun(id);
+	return run?.kind === 'restore' && run.status === 'ok' ? run : null;
+}
+
+export async function loadArchive(run: BackupRunRow): Promise<ArchiveView> {
+	const a = defaultAgent;
+	const [all, containers] = await Promise.all([
+		run.repoId ? snapshotsCache.get(run.repoId).catch(() => null) : null,
+		listContainers(true).catch(() => [])
+	]);
+	const snapshots = sameBackup(all ?? [], run.snapshotId ?? '');
+	return withArchive(run, async (archive) => {
+		const now = {
+			site: new Set(listSites().map((r) => r.id)),
+			app: new Set(listApps().map((r) => r.id)),
+			database: new Set(listDatabases().map((r) => r.id)),
+			docker: new Set([
+				...listStacks().map((r) => `stack:${r.name}`),
+				...containers.map((c) => `container:${c.name}`)
+			])
+		};
+		const items: RestoreItem[] = [];
+		for (const r of listSites(archive.db))
+			items.push({
+				kind: 'site',
+				id: r.id,
+				name: r.name,
+				detail: parseDomains(r).join(', '),
+				exists: now.site.has(r.id),
+				blocked: await siteBlocked(archive, r, a)
+			});
+		for (const r of listApps(archive.db))
+			items.push({
+				kind: 'app',
+				id: r.id,
+				name: r.name,
+				detail: m.restore_app_detail({ port: r.port }),
+				exists: now.app.has(r.id),
+				blocked: await appBlocked(archive, r, a)
+			});
+		for (const r of listDatabases(archive.db))
+			items.push({
+				kind: 'database',
+				id: r.id,
+				name: r.name,
+				detail: engineTitle(r.engine, r.image),
+				exists: now.database.has(r.id),
+				blocked: databaseBlocked(r, snapshots, containers)
+			});
+		for (const s of archivedSources(archive)) {
+			const id = sourceTag(s);
+			items.push({
+				kind: 'docker',
+				id,
+				name: s.name,
+				detail:
+					s.kind === 'stack'
+						? s.volumes.length > 0
+							? m.restore_stack_detail({ volumes: s.volumes.length })
+							: m.restore_stack_plain()
+						: (s.spec?.image ?? ''),
+				exists: now.docker.has(id),
+				blocked: dockerBlocked(s, snapshots, containers)
+			});
+		}
+		for (const part of PANEL_PARTS)
+			if (panelPartSize(part, archive.db) > 0)
+				items.push({
+					kind: 'panel',
+					id: part,
+					name: partNames[part](),
+					detail: partDetails[part](),
+					exists: true,
+					blocked: null
+				});
+		return {
+			runId: run.id,
+			takenAt: all?.find((s) => s.id === run.snapshotId)?.time ?? null,
+			openedAt: run.startedAt,
+			path: archiveRoot(run),
+			items
+		};
+	});
+}

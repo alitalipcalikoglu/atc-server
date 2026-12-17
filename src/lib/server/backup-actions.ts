@@ -259,7 +259,8 @@ const FLAGS = [
 	'includeData',
 	'includeApps',
 	'includeSites',
-	'includeDatabases'
+	'includeDatabases',
+	'includeDocker'
 ] as const;
 
 /** A single boolean of the plan (the schedule switch, a source switch): applied on change. */

@@ -327,11 +327,15 @@ export function onBackupFinished(
 			? 'File backup'
 			: run.kind.startsWith('db:')
 				? `Database backup ${run.kind.slice(3)}`
-				: run.kind === 'check'
-					? 'Backup check'
-					: run.kind === 'restore'
-						? 'Restore'
-						: 'Retention';
+				: /^(stack|container):/.test(run.kind)
+					? `Docker backup ${run.kind.split(':')[1]}`
+					: run.kind.startsWith('place:')
+						? `Restore in place of ${run.kind.split(':').at(-1)}`
+						: run.kind === 'check'
+							? 'Backup check'
+							: run.kind === 'restore'
+								? 'Restore'
+								: 'Retention';
 	notify(
 		'backup.finished',
 		{

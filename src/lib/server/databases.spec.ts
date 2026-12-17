@@ -75,7 +75,7 @@ describe('managed databases', () => {
 		expect(
 			containerSpec({ engine: 'postgres', dbName: 'shop', dbUser: 'fatality' }, secrets).healthcheck
 				.test
-		).toEqual(['pg_isready', '-U', 'fatality', '-d', 'shop']);
+		).toEqual(['pg_isready', '-h', '127.0.0.1', '-U', 'fatality', '-d', 'shop']);
 		expect(
 			containerSpec({ engine: 'mariadb', dbName: 'shop', dbUser: 'shop' }, secrets).env
 				.MARIADB_ROOT_PASSWORD
@@ -125,16 +125,21 @@ describe('managed databases', () => {
 				ops[op].params.parse(params);
 				if (op === 'docker.container.create') return Promise.resolve({ ok: true, id: 'abc' });
 				if (op === 'docker.exec') return Promise.resolve({ ok: true, exitCode: 0, bytes: 777 });
+				// still setting itself up at the first look
+				if (op === 'docker.container.inspect')
+					return Promise.resolve({ health: calls.at(-2) === op ? 'healthy' : 'starting' });
 				return Promise.resolve({ ok: true });
 			})
 		} as never;
-		const job = provisionDatabase(row, { agent });
+		const job = provisionDatabase(row, { agent, waitMs: 0 });
 		await settle();
 		expect(getJob(job.id)?.status).toBe('ok');
 		expect(calls).toEqual([
 			'docker.network.ensure',
 			'docker.image.pull',
-			'docker.container.create'
+			'docker.container.create',
+			'docker.container.inspect',
+			'docker.container.inspect'
 		]);
 		const dump = dumpDatabase(row, { db, agent, now: () => new Date('2026-12-14T18:00:00Z') });
 		await settle();

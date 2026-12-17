@@ -46,11 +46,11 @@ export type DeployJobOptions = {
 	releaseDir?: string;
 };
 
-type Runners = {
+export type Runners = {
 	app: (row: AppRow, opts: DeployJobOptions, emit: (l: string) => void) => Promise<DeployOutcome>;
 	site: (row: SiteRow, opts: DeployJobOptions, emit: (l: string) => void) => Promise<DeployOutcome>;
 };
-const defaultRunners: Runners = {
+export const defaultRunners: Runners = {
 	app: async (row, opts, emit) => {
 		// E2E: no app listens on the port and no pm2 runs, so the health check answers 200 and the
 		// in-process process table learns about the app the way pm2.start would have told it

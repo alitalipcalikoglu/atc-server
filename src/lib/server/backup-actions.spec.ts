@@ -1,10 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { rmSync } from 'node:fs';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';
 import { createDb, runMigrations } from './db/index.js';
 
 const state = vi.hoisted(() => ({
 	db: null as ReturnType<typeof createDb> | null,
-	audits: [] as { action: string; detail?: unknown }[]
+	audits: [] as { action: string; detail?: unknown }[],
+	// a backup writes the copy of the panel database there
+	dir: `${process.env.TMPDIR ?? '/tmp'}/atc-backup-actions-${process.pid}`
 }));
 vi.mock('#lib/server/auth/guard.js', () => ({ requireSudo: () => undefined }));
 vi.mock('#lib/server/audit.js', () => ({
@@ -15,7 +18,7 @@ vi.mock('#lib/server/config.js', async (importActual) => ({
 	config: {
 		...(await importActual<typeof import('./config.js')>()).config,
 		APP_KEY: Buffer.alloc(32, 7).toString('base64'),
-		DATA_DIR: '/var/lib/atc-test'
+		DATA_DIR: state.dir
 	}
 }));
 vi.mock('#lib/server/db/index.js', async (importActual) => ({
@@ -52,6 +55,8 @@ function event(fields: Record<string, string> = {}) {
 		getClientAddress: () => '127.0.0.1'
 	} as unknown as RequestEvent;
 }
+afterAll(() => rmSync(state.dir, { recursive: true, force: true }));
+
 const repoId = () => listRepos(state.db!)[0].id;
 const snapshots = () => Object.values(fakeRestic().repos).flatMap((r) => r.snapshots);
 const settle = () => new Promise((r) => setTimeout(r, 120));

@@ -5,6 +5,15 @@
 
 Ubuntu ve Debian sunucular için tarayıcıdan yönetilen kontrol paneli. Tek komutla kurulur; siteler, Node ve Docker uygulamaları, veritabanları, güvenlik duvarı ve SSH, yedekler, bildirimler ve panelin kendi güncellemeleri web arayüzünden yönetilir. Arayüz Türkçe ve İngilizcedir; telefonda da çalışır.
 
+![Panel ana sayfası](docs/ekran-goruntuleri/panel.webp)
+
+| | |
+| --- | --- |
+| ![Siteler](docs/ekran-goruntuleri/siteler.webp) | ![Uygulama ayrıntısı](docs/ekran-goruntuleri/uygulama.webp) |
+| ![Docker](docs/ekran-goruntuleri/docker.webp) | ![Yedeğin içindekiler](docs/ekran-goruntuleri/yedekler-icindekiler.webp) |
+
+Bütün sayfalar ve pencereler: [ekran görüntüleri](docs/ekran-goruntuleri/README.md).
+
 ## Özellikler
 
 | Sayfa | Neler yapılır |
@@ -17,7 +26,7 @@ Ubuntu ve Debian sunucular için tarayıcıdan yönetilen kontrol paneli. Tek ko
 | **Docker** | Kapsayıcılar, imajlar, birimler, ağlar ve Compose yığınları; imaj arama, konsol, günlük |
 | **Veritabanları** | PostgreSQL, MariaDB, Redis ve Valkey: kurma, bağlantı bilgisi, yedek alma ve geri yükleme |
 | **Güvenlik** | Güvenlik duvarı, SSH ayarları, Fail2ban, kullanıcılar ve anahtarlar, bulgu listesi |
-| **Yedekler** | Zamanlanmış yedek (restic), birden çok depo, anlık görüntüden geri yükleme |
+| **Yedekler** | Zamanlanmış yedek (restic), birden çok depo; bir siteyi, uygulamayı, veritabanını ya da Docker yığınını yedekten tek tıkla yerine geri yükleme |
 | **Bildirimler** | E-posta, Telegram, ntfy, webhook ve tarayıcı bildirimi |
 
 Uzun işler (yedek, dağıtım, kopyalama) arka planda düşük öncelikle çalışır; siteler ve panel bu sırada yanıt vermeye devam eder.
@@ -45,7 +54,7 @@ Deneme (`npm run test:os`) her sistemde aynıdır ve panelin kendi formlarını 
 
 - **Sistem:** kurulum, güvenlik duvarı, SSH portu, otomatik yamalar, dil, kullanıcılar, fail2ban, paket güncelleme, Docker kurulumu.
 - **Siteler ve uygulamalar:** zip ile yayınlama, eski sürüme dönme, durdurma ve başlatma; GitHub'daki açık projelerin değiştirilmeden kurulması (düz HTML, Express, SvelteKit, Next.js, pnpm ile Nuxt, Astro).
-- **Veriler:** PostgreSQL, MariaDB, Redis ve Valkey'de yedek alıp geri yükleme; Docker yığını ve volume'u; yedek deposundan dosya ve veritabanı geri alma.
+- **Veriler:** PostgreSQL, MariaDB, Redis ve Valkey'de yedek alıp geri yükleme; Docker yığını ve volume'u; yedek deposundan dosya ve veritabanı geri alma; değişen ya da silinen site, uygulama, veritabanı ve Docker yığınını yedekten yerine geri yükleme.
 - **Yeniden başlatma:** sistem kapanıp açılınca hepsinin kendiliğinden gelmesi, ardından silinince geride bir şey kalmaması.
 
 Kapsayıcıda denenemeyenler yalnızca Ubuntu 22.04 sanal sunucusunda denenmiştir: DNS ayarı, takas alanı, diskler ve uzak diskler. Kurulum betiği amd64'ü de destekler, ancak bütün denemeler arm64 üzerinde yapılmıştır.

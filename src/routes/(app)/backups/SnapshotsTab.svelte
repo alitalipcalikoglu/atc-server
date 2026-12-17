@@ -47,9 +47,9 @@
 		return href(`/backups?tab=snapshots${other}${filter}`);
 	};
 	const restorePath = (log: string) => log.split('\n')[0] ?? log;
-	// the bare `db` tag only groups the filter; the `db:<name>` tag beside it says which database
+	// the bare `db` and `docker` tags only group the filter; the tag beside them says which one
 	const visibleTags = (tags: string[]): string[] =>
-		tags.filter((t) => t !== 'db' || !tags.some((x) => x.startsWith('db:')));
+		tags.filter((t) => (t !== 'db' && t !== 'docker') || tags.length === 1);
 </script>
 
 {#snippet snapshotCell(s: SnapshotView)}
@@ -105,6 +105,9 @@
 						onclick={() => (active = { kind: 'browse', path: restorePath(r.log) })}
 					>
 						{m.backup_restore_open()}
+					</Button>
+					<Button variant="outline" class="tap" href={href(`/backups/restores/${r.id}`)}>
+						{m.restore_contents()}
 					</Button>
 					<ConfirmForm
 						action={act('deleteRestore')}

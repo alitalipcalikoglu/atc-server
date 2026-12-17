@@ -1,0 +1,499 @@
+import {
+	cpSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { OpParams, ResticSnapshot } from '#lib/shared/agent/ops.js';
+import { createDb, runMigrations, type Db } from './db/index.js';
+
+const KEY = Buffer.alloc(32, 7).toString('base64');
+const OTHER_KEY = Buffer.alloc(32, 9).toString('base64');
+type State = {
+	root: string;
+	db: Db | null;
+	call: (op: string, params: unknown) => Promise<unknown>;
+};
+const state = vi.hoisted((): State => ({
+	root: '',
+	db: null,
+	call: () => Promise.reject(new Error('not set'))
+}));
+vi.mock('#lib/server/config.js', async (importActual) => ({
+	config: {
+		...(await importActual<typeof import('./config.js')>()).config,
+		APP_KEY: Buffer.alloc(32, 7).toString('base64'),
+		get DATA_DIR() {
+			return `${state.root}/data`;
+		}
+	}
+}));
+vi.mock('#lib/server/db/index.js', async (importActual) => ({
+	...(await importActual<typeof import('./db/index.js')>()),
+	getDb: () => state.db
+}));
+vi.mock('#lib/server/agent/client.js', () => ({
+	agent: { call: (op: string, params: unknown) => state.call(op, params) }
+}));
+
+import { createApp, getApp } from './apps.js';
+import { upgradeCopy } from './archive.js';
+import { addRepo } from './backup-repos.js';
+import { listRuns, type BackupRunRow } from './backups.js';
+import { decryptSecret, encryptSecret } from './crypto.js';
+import { app, backupRun, deploy, setting, site, stack } from './db/schema.js';
+import type { DeployOutcome } from './deploy.js';
+import { follow, resetJobs } from './jobs.js';
+import { restoreItem, sameBackup } from './restore-item.js';
+import { settledDown } from './restore-docker.js';
+import { setSetting } from './settings.js';
+import { getSite } from './sites.js';
+
+/** A server in a folder: the file operations are real, Docker is a list. */
+const world = {
+	containers: [] as string[],
+	volumes: [] as string[],
+	failUp: 0,
+	calls: [] as string[]
+};
+const real = (p: string) => (p.startsWith(state.root) ? p : `${state.root}/disk${p}`);
+const put = (path: string, text: string) => {
+	mkdirSync(dirname(real(path)), { recursive: true });
+	writeFileSync(real(path), text);
+};
+const read = (path: string) => (existsSync(real(path)) ? readFileSync(real(path), 'utf8') : null);
+const volumeDir = (v: string) => `/var/lib/docker/volumes/${v}/_data`;
+
+async function call(op: string, params: unknown): Promise<unknown> {
+	await Promise.resolve();
+	world.calls.push(op);
+	switch (op) {
+		case 'fs.stat':
+			if (!existsSync(real((params as { path: string }).path))) throw new Error('not found');
+			return {};
+		case 'fs.read':
+			return { content: readFileSync(real((params as { path: string }).path), 'utf8') };
+		case 'fs.mkdir':
+			mkdirSync(real((params as { path: string }).path), { recursive: true });
+			return {};
+		case 'fs.delete':
+			for (const p of (params as OpParams<'fs.delete'>).paths) rmSync(real(p), { recursive: true });
+			return {};
+		case 'fs.rename': {
+			const p = params as OpParams<'fs.rename'>;
+			if (existsSync(real(p.to))) throw new Error('exists');
+			renameSync(real(p.from), real(p.to));
+			return {};
+		}
+		case 'fs.transfer': {
+			const p = params as OpParams<'fs.transfer'>;
+			if (existsSync(real(p.to))) throw new Error('exists');
+			mkdirSync(dirname(real(p.to)), { recursive: true });
+			if (p.move) renameSync(real(p.from), real(p.to));
+			else cpSync(real(p.from), real(p.to), { recursive: true });
+			return {};
+		}
+		case 'users.list':
+			return { users: [] };
+		case 'pm2.list':
+			return { processes: [] };
+		case 'caddy.config.load':
+			return { warnings: [] };
+		case 'docker.containers':
+			return {
+				containers: world.containers.map((name) => ({
+					id: name,
+					name,
+					image: 'nginx',
+					state: 'running',
+					status: 'Up',
+					labels: { 'com.docker.compose.service': 'web' },
+					composeProject: 'shop',
+					ports: [],
+					addresses: []
+				}))
+			};
+		case 'docker.container.inspect':
+			return { mounts: [] };
+		case 'docker.volumes':
+			return {
+				volumes: world.volumes.map((name) => ({
+					name,
+					mountpoint: volumeDir(name),
+					labels: { 'com.docker.compose.project': 'shop' }
+				}))
+			};
+		case 'docker.volume.remove': {
+			const { name } = params as { name: string };
+			world.volumes = world.volumes.filter((v) => v !== name);
+			rmSync(real(dirname(volumeDir(name))), { recursive: true, force: true });
+			return {};
+		}
+		case 'docker.compose': {
+			const { verb } = params as { verb: string };
+			if (verb === 'down') world.containers = [];
+			else {
+				if (!world.volumes.includes('shop_data')) {
+					world.volumes.push('shop_data');
+					put(`${volumeDir('shop_data')}/fresh`, 'made by the image');
+				}
+				if (verb === 'up') {
+					if (world.failUp-- > 0) throw new Error('port is already allocated');
+					world.containers = ['shop-web-1'];
+				}
+			}
+			return {};
+		}
+		case 'restic.snapshots':
+			return { snapshots };
+		case 'restic.restore': {
+			const { target } = params as { target: string };
+			put(`${target}${volumeDir('shop_data')}/file`, 'volume of the backup');
+			return {};
+		}
+		default:
+			return {};
+	}
+}
+
+const snap = (id: string, time: string, tags: string[], hostname = 'me') =>
+	({ id, shortId: id, time, tags, hostname, paths: [], summary: null }) as ResticSnapshot;
+const snapshots = [
+	snap('files1', '2026-12-01T03:00:00Z', ['files']),
+	snap('stack1', '2026-12-01T03:05:00Z', ['docker', 'stack:shop']),
+	snap('files2', '2026-12-02T03:00:00Z', ['files']),
+	snap('stack2', '2026-12-02T03:05:00Z', ['docker', 'stack:shop']),
+	snap('foreign', '2026-12-01T03:06:00Z', ['db', 'db:x'], 'another')
+];
+
+const ROOT = '/opened';
+let db: Db;
+let saved: Db;
+let run: BackupRunRow;
+const NOW = '2026-12-01T00:00:00.000Z';
+const siteRow = (patch: Partial<typeof site.$inferInsert> = {}): typeof site.$inferInsert => ({
+	id: 'home',
+	name: 'Home',
+	domains: '["home.test"]',
+	kind: 'static',
+	root: '/srv/sites/home/current',
+	createdAt: NOW,
+	updatedAt: NOW,
+	...patch
+});
+const deployRow = (
+	kind: 'site' | 'app',
+	id: string,
+	releaseDir: string,
+	commit: string | null
+) => ({
+	targetKind: kind,
+	targetId: id,
+	kind: 'archive' as const,
+	status: 'ok' as const,
+	actor: 'admin',
+	startedAt: NOW,
+	releaseDir,
+	commit
+});
+const outcome = (patch: Partial<DeployOutcome> = {}): DeployOutcome => ({
+	id: 1,
+	status: 'ok',
+	releaseDir: null,
+	commit: null,
+	error: null,
+	...patch
+});
+
+beforeEach(() => {
+	state.root = mkdtempSync(join(tmpdir(), 'atc-place-'));
+	state.call = call;
+	db = createDb(':memory:');
+	runMigrations(db);
+	state.db = db;
+	saved = createDb(real(`${ROOT}${state.root}/data/backup/panel.db`));
+	runMigrations(saved);
+	put(`${ROOT}/etc/atc-server/panel.env`, `PORT=3900\nAPP_KEY=${OTHER_KEY}\n`);
+	const repo = addRepo({ kind: 'local', path: '/r', password: '' }, 'r', db);
+	run = db
+		.insert(backupRun)
+		.values({
+			kind: 'restore',
+			repoId: repo.id,
+			trigger: 'manual',
+			status: 'ok',
+			startedAt: NOW,
+			snapshotId: 'files1',
+			log: ROOT
+		})
+		.returning()
+		.get();
+	Object.assign(world, { containers: [], volumes: [], failUp: 0, calls: [] });
+});
+afterEach(() => {
+	resetJobs();
+	rmSync(state.root, { recursive: true, force: true });
+});
+
+const ok = { app: () => Promise.resolve(outcome()), site: () => Promise.resolve(outcome()) };
+async function place(
+	kind: Parameters<typeof restoreItem>[1]['kind'],
+	id: string,
+	runners: Parameters<typeof restoreItem>[3] = {}
+): Promise<string[]> {
+	saved.$client.close();
+	const lines: string[] = [];
+	await follow(restoreItem(run, { kind, id }, 'admin', { runners: ok, ...runners }), (l) =>
+		lines.push(l)
+	);
+	return lines;
+}
+const leftovers = (dir: string) =>
+	readdirSync(real(dirname(dir))).filter((f) => /\.(restoring|before)-/.test(f));
+
+describe('what belongs to one backup', () => {
+	it('is everything of this server up to the next file snapshot', () => {
+		expect(sameBackup(snapshots, 'files1').map((s) => s.id)).toEqual(['stack1']);
+		expect(sameBackup(snapshots, 'files2').map((s) => s.id)).toEqual(['stack2']);
+		expect(sameBackup(snapshots, 'gone')).toEqual([]);
+	});
+	it('refuses a backup of a newer panel', () => {
+		saved.$client
+			.prepare('insert into __drizzle_migrations (hash, created_at) values (?, ?)')
+			.run('future', 9_999_999_999_999);
+		expect(() => upgradeCopy(saved)).toThrow();
+	});
+});
+
+describe('a site', () => {
+	const release = '/srv/sites/home/releases/1';
+	beforeEach(() => {
+		saved.insert(site).values(siteRow()).run();
+		saved
+			.insert(deploy)
+			.values(deployRow('site', 'home', release, null))
+			.run();
+	});
+
+	it('takes the place of the current one, files, record and release', async () => {
+		put(`${ROOT}${release}/index.html`, 'from the backup');
+		db.insert(site)
+			.values(siteRow({ domains: '["new.test"]', spa: true }))
+			.run();
+		put('/srv/sites/home/releases/2/index.html', 'current');
+		await place('site', 'home');
+		expect(read(`${release}/index.html`)).toBe('from the backup');
+		expect(existsSync(real('/srv/sites/home/releases/2'))).toBe(false);
+		expect(getSite('home', db)).toMatchObject({ domains: '["home.test"]', spa: false });
+		expect(db.select().from(deploy).all()).toMatchObject([{ releaseDir: release }]);
+		// the opened backup itself stays as it was
+		expect(read(`${ROOT}${release}/index.html`)).toBe('from the backup');
+		expect(leftovers('/srv/sites/home')).toEqual([]);
+		expect(listRuns(1, db)[0]).toMatchObject({ kind: 'place:site:home', status: 'ok' });
+	});
+
+	it('does nothing while its domain belongs to another site', async () => {
+		put(`${ROOT}${release}/index.html`, 'x');
+		db.insert(site)
+			.values(siteRow({ id: 'other', name: 'Other' }))
+			.run();
+		await expect(place('site', 'home')).rejects.toThrow('home.test');
+		expect(getSite('home', db)).toBeUndefined();
+		expect(existsSync(real('/srv/sites/home'))).toBe(false);
+	});
+
+	it('cannot come from an old backup without its files', async () => {
+		await expect(place('site', 'home')).rejects.toThrow('1.12.0');
+	});
+
+	it('is fetched from Git when the files are missing; a failed fetch changes nothing', async () => {
+		const source = JSON.stringify({
+			kind: 'git',
+			url: 'https://example.com/a.git',
+			branch: 'main'
+		});
+		saved.update(site).set({ source }).run();
+		db.insert(site)
+			.values(siteRow({ name: 'Current' }))
+			.run();
+		put('/srv/sites/home/releases/2/index.html', 'current');
+		const site_ = vi.fn(() => Promise.resolve(outcome({ status: 'failed', error: 'no route' })));
+		await expect(place('site', 'home', { runners: { ...ok, site: site_ } })).rejects.toThrow(
+			'no route'
+		);
+		expect(site_).toHaveBeenCalledOnce();
+		expect(read('/srv/sites/home/releases/2/index.html')).toBe('current');
+		expect(getSite('home', db)?.name).toBe('Current');
+		expect(listRuns(1, db)[0]).toMatchObject({ status: 'failed', error: 'no route' });
+	});
+});
+
+describe('an app', () => {
+	const input = (name: string) => ({
+		name,
+		nodeVersion: null,
+		nodeEnv: 'production',
+		source: { kind: 'archive' as const },
+		script: 'server.js',
+		args: [],
+		execMode: 'fork' as const,
+		instances: 1,
+		env: { TOKEN: name },
+		recipe: [],
+		sharedPaths: [],
+		healthPath: null,
+		healthTimeoutMs: 1000,
+		maxMemory: null
+	});
+	const release = '/srv/apps/shop/releases/1';
+	beforeEach(() => {
+		createApp(input('shop'), saved);
+		saved
+			.update(app)
+			.set({ currentRelease: release, envEnc: encryptSecret('{"TOKEN":"saved"}', OTHER_KEY) })
+			.run();
+		saved
+			.insert(deploy)
+			.values(deployRow('app', 'shop', release, 'abc123'))
+			.run();
+		saved
+			.insert(site)
+			.values(siteRow({ kind: 'app', appId: 'shop', root: null }))
+			.run();
+		put(`${ROOT}${release}/server.js`, 'saved');
+	});
+
+	it('comes back on a free port with its variables, commit and sites', async () => {
+		createApp(input('another'), db);
+		const start = vi.fn<(typeof ok)['app']>(() => Promise.resolve(outcome()));
+		await place('app', 'shop', { runners: { ...ok, app: start } });
+		const row = getApp('shop', db)!;
+		expect(row.port).toBe(4001);
+		expect(decryptSecret(row.envEnc, KEY)).toBe('{"TOKEN":"saved"}');
+		expect(start.mock.calls[0].slice(0, 2)).toMatchObject([
+			{ id: 'shop' },
+			{ kind: 'restore', releaseDir: release }
+		]);
+		expect(getSite('home', db)?.appId).toBe('shop');
+		expect(db.select().from(deploy).all()).toMatchObject([{ commit: 'abc123' }]);
+	});
+
+	it('is the old one again when the restored one does not start', async () => {
+		createApp(input('shop'), db);
+		db.update(app).set({ name: 'Current', currentRelease: '/srv/apps/shop/releases/9' }).run();
+		db.insert(site)
+			.values(siteRow({ kind: 'app', appId: 'shop', root: null }))
+			.run();
+		put('/srv/apps/shop/releases/9/server.js', 'current');
+		const kinds: string[] = [];
+		const start = (_row: unknown, o: { kind: string }) => {
+			kinds.push(o.kind);
+			return Promise.resolve(
+				o.kind === 'restore' ? outcome({ status: 'failed', error: 'unhealthy' }) : outcome()
+			);
+		};
+		await expect(place('app', 'shop', { runners: { ...ok, app: start } })).rejects.toThrow(
+			'unhealthy'
+		);
+		expect(kinds).toEqual(['restore', 'rollback']);
+		expect(read('/srv/apps/shop/releases/9/server.js')).toBe('current');
+		expect(existsSync(real(release))).toBe(false);
+		expect(getApp('shop', db)?.name).toBe('Current');
+		// its site never lost the link
+		expect(getSite('home', db)?.appId).toBe('shop');
+	});
+});
+
+describe('a stack', () => {
+	const file = (root = '') => `${root}${state.root}/data/stacks/shop/compose.yaml`;
+	beforeEach(() => {
+		const row = { name: 'shop', dir: dirname(file()), createdAt: NOW, updatedAt: NOW };
+		saved.insert(stack).values(row).run();
+		const source = {
+			kind: 'stack',
+			name: 'shop',
+			volumes: [{ name: 'shop_data', path: volumeDir('shop_data') }],
+			databases: []
+		};
+		setSetting('docker_sources_enc', encryptSecret(JSON.stringify([source]), OTHER_KEY), saved);
+		put(file(ROOT), 'compose of the backup');
+	});
+	const current = () => {
+		db.insert(stack)
+			.values({ name: 'shop', dir: dirname(file()), createdAt: NOW, updatedAt: NOW })
+			.run();
+		put(file(), 'current compose');
+		put(`${volumeDir('shop_data')}/file`, 'current data');
+		Object.assign(world, { containers: ['shop-web-1'], volumes: ['shop_data'] });
+	};
+
+	it('comes back with its volumes', async () => {
+		await place('docker', 'stack:shop');
+		expect(read(`${volumeDir('shop_data')}/file`)).toBe('volume of the backup');
+		expect(read(`${volumeDir('shop_data')}/fresh`)).toBeNull();
+		expect(read(file())).toBe('compose of the backup');
+		expect(world.containers).toEqual(['shop-web-1']);
+		expect(db.select().from(stack).all()).toHaveLength(1);
+	});
+
+	it('brings the old data back when the new containers do not start', async () => {
+		current();
+		world.failUp = 1;
+		await expect(place('docker', 'stack:shop')).rejects.toThrow('already allocated');
+		expect(read(`${volumeDir('shop_data')}/file`)).toBe('current data');
+		expect(read(file())).toBe('current compose');
+		expect(world.containers).toEqual(['shop-web-1']);
+	});
+
+	it('never deletes the old data while it is nowhere else', async () => {
+		current();
+		// neither the new nor the old one starts, and the volume cannot be made again
+		world.failUp = 1;
+		let rollingBack = false;
+		state.call = (op, params) => {
+			if (op === 'docker.compose' && rollingBack)
+				return Promise.reject(new Error('docker is down'));
+			const done = call(op, params);
+			if (op === 'docker.compose' && (params as { verb: string }).verb === 'up') rollingBack = true;
+			return done;
+		};
+		await expect(place('docker', 'stack:shop')).rejects.toThrow('atc-restore-');
+		const work = /\/var\/lib\/docker\/atc-restore-[^/]+/.exec(listRuns(1, db)[0].error ?? '')![0];
+		expect(read(`${work}/before/shop_data/file`)).toBe('current data');
+	});
+});
+
+it('counts a helper that ended well as running, an unhealthy container not', () => {
+	const c = (s: string, status: string) => ({ state: s, status });
+	expect(settledDown([c('running', 'Up 3 seconds'), c('exited', 'Exited (0) 1 second ago')])).toBe(
+		true
+	);
+	expect(settledDown([c('running', 'Up 3 seconds (health: starting)')])).toBe(false);
+	expect(settledDown([c('exited', 'Exited (1) 1 second ago')])).toBe(false);
+	expect(settledDown([])).toBe(false);
+});
+
+describe('panel data', () => {
+	it('brings the settings back and leaves what is not in the backup', async () => {
+		setSetting('app_name', 'Saved', saved);
+		setSetting('app_name', 'Current', db);
+		setSetting('server_note', 'kept', db);
+		await place('panel', 'settings');
+		const rows = Object.fromEntries(
+			db
+				.select()
+				.from(setting)
+				.all()
+				.map((r) => [r.key, r.value])
+		);
+		expect(rows).toMatchObject({ app_name: '"Saved"', server_note: '"kept"' });
+	});
+});

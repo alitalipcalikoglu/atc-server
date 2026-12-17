@@ -28,7 +28,7 @@
 	import { act } from '#lib/action-url.js';
 
 	type Status = 'running' | 'ok' | 'failed' | 'rolled_back';
-	type Kind = 'git' | 'archive' | 'rollback';
+	type Kind = 'git' | 'archive' | 'rollback' | 'restore';
 	type Release = {
 		id: number;
 		kind: Kind;
@@ -111,7 +111,8 @@
 	const kindLabels: Record<Kind, () => string> = {
 		git: m.sites_release_kind_git,
 		archive: m.sites_release_kind_archive,
-		rollback: m.sites_release_kind_rollback
+		rollback: m.sites_release_kind_rollback,
+		restore: m.sites_release_kind_restore
 	};
 	const statusLabels: Record<Status, () => string> = {
 		running: m.sites_release_status_running,

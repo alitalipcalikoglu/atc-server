@@ -4,6 +4,21 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-18
+
+### Eklenenler
+- Yedekler: açılmış bir yedeğin "İçindekiler" sayfası siteleri, uygulamaları, veritabanlarını, Docker yığın ve kapsayıcılarını ve panel ayarlarını listeler. "Geri yükle…" seçileni dosyaları, kaydı ve bağlantılarıyla yerine koyar. Şimdiki hali önce kenara alınır; geri gelen çalışmazsa eski hali döner, çalışırsa eskisi silinir.
+- Yedekler: uygulamaların ve sitelerin yayındaki sürümü de yedeğe girer; eskiden yalnızca yüklenen dosyalar ve ayarlar alınıyordu.
+- Yedekler: panelden açılan yığın ve kapsayıcıların birimleri yedeklenir. İçlerindeki PostgreSQL, MySQL ve MariaDB çalışırken kopyalanmaz, tutarlı bir döküm olarak alınır. Panel dışında oluşturulanlara dokunulmaz.
+
+### Değişenler
+- Panel koyu temayla açılır. Açık temayı seçenlerin tercihi korunur.
+- Yedekler: anlık görüntüdeki "Geri yükle…" artık "Yedeği aç…" adını taşır; yedeği ayrı bir klasöre açar ve sunucudaki hiçbir şeyi değiştirmez.
+
+### Düzeltilenler
+- Veritabanları: oluşturma işi, veritabanı gerçekten yanıt verene kadar bekler. Eskiden erken "tamamlandı" deniyor, hemen alınan yedek başarısız olabiliyordu.
+- Dağıtım: başlayamayan uygulamanın çıktısında yalnızca bu başlatmanın hataları görünür; eski günlük satırları karışmaz.
+
 ## [1.11.0] - 2026-12-17
 
 ### Eklenenler

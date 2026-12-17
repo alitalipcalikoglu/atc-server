@@ -97,9 +97,12 @@ export function containerSpec(
 					POSTGRES_INITDB_ARGS: '--data-checksums'
 				},
 				healthcheck: {
+					// over TCP: while the image sets the data directory up, it answers on its socket only;
 					// without -d pg_isready connects to a database named after the user, which logs a FATAL every 10 s
 					test: [
 						'pg_isready',
+						'-h',
+						'127.0.0.1',
 						'-U',
 						row.dbUser ?? 'postgres',
 						'-d',
@@ -392,7 +395,7 @@ export function listDumps(databaseId: string, limit = 20, db: Db = getDb()): Dum
 
 // ---- containers --------------------------------------------------------------------------------
 /** Pulls the image and creates + starts the container as a job (pulling takes minutes). */
-async function pullWithProgress(
+export async function pullWithProgress(
 	a: AgentLike,
 	image: string,
 	emit: (line: string) => void
@@ -415,7 +418,10 @@ async function pullWithProgress(
 	);
 }
 
-export function provisionDatabase(row: DatabaseRow, deps: { agent?: AgentLike } = {}): Job {
+export function provisionDatabase(
+	row: DatabaseRow,
+	deps: { agent?: AgentLike; waitMs?: number } = {}
+): Job {
 	const a = deps.agent ?? agent;
 	return startJob(
 		provisionJobKind(row.id),
@@ -456,6 +462,11 @@ export function provisionDatabase(row: DatabaseRow, deps: { agent?: AgentLike } 
 				{ timeoutMs: 180_000 }
 			);
 			emit(`started ${row.containerName} (${r.id})`);
+			// the first start sets the data directory up; a dump or an app would fail until then
+			emit('== waiting until it answers');
+			if (!(await answers(row, a, deps.waitMs)))
+				throw new Error(`${row.name} started but does not answer; see the log of its container`);
+			emit('== done');
 			return { ok: true, id: r.id };
 		},
 		{ exclusive: true }
@@ -664,6 +675,24 @@ async function recreateContainer(
 }
 
 const HEALTH_TRIES = 180;
+/** Waits until the health check of the database's container passes; false when it never does. */
+export async function answers(
+	row: Pick<DatabaseRow, 'containerName'>,
+	a: AgentLike = agent,
+	waitMs = 1000
+): Promise<boolean> {
+	if (fake()) return true;
+	for (let i = 0; i < HEALTH_TRIES; i++) {
+		const { health } = await a.call(
+			'docker.container.inspect',
+			{ id: row.containerName },
+			{ timeoutMs: 20_000 }
+		);
+		if (health === 'healthy') return true;
+		await sleep(waitMs);
+	}
+	return false;
+}
 
 /**
  * Pulls the image again and, when it changed, recreates the container from it on the same volume.
@@ -699,19 +728,10 @@ export function upgradeDatabase(
 			await recreateContainer(a, row, row, secretsOf(row), emit);
 			if (fake()) return { ok: true, changed: true };
 			emit('== waiting until it answers');
-			for (let i = 0; i < HEALTH_TRIES; i++) {
-				const { health } = await a.call(
-					'docker.container.inspect',
-					{ id: row.containerName },
-					{ timeoutMs: 20_000 }
-				);
-				if (health === 'healthy') {
-					emit('== done');
-					return { ok: true, changed: true };
-				}
-				await sleep(deps.waitMs ?? 1000);
-			}
-			throw new Error(`the new version does not answer; the dump taken before it: ${path}`);
+			if (!(await answers(row, a, deps.waitMs)))
+				throw new Error(`the new version does not answer; the dump taken before it: ${path}`);
+			emit('== done');
+			return { ok: true, changed: true };
 		},
 		{ exclusive: true }
 	);

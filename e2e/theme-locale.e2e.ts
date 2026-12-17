@@ -1,26 +1,26 @@
 import { expect, openNav, test } from './fixtures';
 
-test('theme toggle flips the html class and persists after reload', async ({ page }) => {
+test('the panel is dark until the light theme is picked, which persists', async ({ page }) => {
 	await page.goto('/settings');
 	const html = page.locator('html');
-	await expect(html).not.toHaveClass(/dark/);
-	await page.getByRole('main').getByRole('button', { name: 'Koyu temaya geç' }).click();
-	await expect(html).toHaveClass(/dark/);
-	await page.reload();
 	await expect(html).toHaveClass(/dark/);
 	await page.getByRole('main').getByRole('button', { name: 'Açık temaya geç' }).click();
 	await expect(html).not.toHaveClass(/dark/);
 	await page.reload();
 	await expect(html).not.toHaveClass(/dark/);
+	await page.getByRole('main').getByRole('button', { name: 'Koyu temaya geç' }).click();
+	await expect(html).toHaveClass(/dark/);
+	await page.reload();
+	await expect(html).toHaveClass(/dark/);
 });
 
 test('theme toggle works from the sidebar footer', async ({ page }) => {
 	await page.goto('/');
 	const nav = await openNav(page);
-	await nav.getByRole('button', { name: 'Koyu temaya geç' }).click();
-	await expect(page.locator('html')).toHaveClass(/dark/);
+	await nav.getByRole('button', { name: 'Açık temaya geç' }).click();
+	await expect(page.locator('html')).not.toHaveClass(/dark/);
 	await page.goto('/');
-	await expect(page.locator('html')).toHaveClass(/dark/);
+	await expect(page.locator('html')).not.toHaveClass(/dark/);
 });
 
 test('locale switch moves to /en and translates the navigation', async ({ page }) => {

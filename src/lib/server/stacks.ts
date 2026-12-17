@@ -4,7 +4,7 @@
 import { eq } from 'drizzle-orm';
 import { agent } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
-import { getDb } from '#lib/server/db/index.js';
+import { getDb, type Db } from '#lib/server/db/index.js';
 import { stack } from '#lib/server/db/schema.js';
 import {
 	fakeCompose,
@@ -38,8 +38,8 @@ export class StackError extends Error {
 	}
 }
 
-export function listStacks(): StackRow[] {
-	return getDb().select().from(stack).orderBy(stack.name).all();
+export function listStacks(db: Db = getDb()): StackRow[] {
+	return db.select().from(stack).orderBy(stack.name).all();
 }
 
 export function getStack(name: string): StackRow {

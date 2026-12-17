@@ -418,21 +418,24 @@ export function listDeploys(
 // ---- server-side provisioning -------------------------------------------------------------------
 
 /** Creates the unix user and the directory layout; idempotent. */
-export async function provisionApp(row: AppRow): Promise<void> {
-	const users = (await agent.call('users.list', {})).users;
+export async function provisionApp(
+	row: AppRow,
+	a: Pick<typeof agent, 'call'> = agent
+): Promise<void> {
+	const users = (await a.call('users.list', {})).users;
 	if (!users.some((u) => u.name === row.user)) {
-		await agent.call(
+		await a.call(
 			'users.create',
 			{ name: row.user, home: row.dir, shell: '/usr/sbin/nologin', system: true },
 			{ timeoutMs: 60_000 }
 		);
 	}
 	for (const sub of ['', '/releases', '/shared', '/shared/.ssh', '/logs', '/uploads']) {
-		await agent.call('fs.mkdir', { path: `${row.dir}${sub}` }).catch(() => undefined);
+		await a.call('fs.mkdir', { path: `${row.dir}${sub}` }).catch(() => undefined);
 	}
-	await agent.call('fs.chown', { path: row.dir, user: row.user, group: row.user, recursive: true });
-	await agent.call('fs.chmod', { path: row.dir, mode: 0o755, recursive: false });
-	await agent.call('fs.chmod', { path: `${row.dir}/shared/.ssh`, mode: 0o700, recursive: false });
+	await a.call('fs.chown', { path: row.dir, user: row.user, group: row.user, recursive: true });
+	await a.call('fs.chmod', { path: row.dir, mode: 0o755, recursive: false });
+	await a.call('fs.chmod', { path: `${row.dir}/shared/.ssh`, mode: 0o700, recursive: false });
 }
 
 /** Generates the app's deploy key once and stores the public half in the source. */
@@ -445,20 +448,32 @@ export async function ensureDeployKey(row: AppRow, db: Db = getDb()): Promise<st
 	return pub;
 }
 
-/** Removes the process, the directory and the user. */
-export async function destroyApp(row: AppRow, db: Db = getDb()): Promise<void> {
-	const names = await agent
+/** Takes every pm2 process of the app away; its files stay. */
+export async function removeProcesses(
+	id: string,
+	a: Pick<typeof agent, 'call'> = agent
+): Promise<void> {
+	const names = await a
 		.call('pm2.list', {}, { timeoutMs: 15_000 })
-		.then((r) => r.processes.map((p) => p.name).filter((n) => ownsProcess(row.id, n)))
-		.catch(() => [pm2Name(row.id)]);
+		.then((r) => r.processes.map((p) => p.name).filter((n) => ownsProcess(id, n)))
+		.catch(() => [pm2Name(id)]);
 	for (const name of names)
-		await agent
+		await a
 			.call('pm2.action', { name, action: 'delete' }, { timeoutMs: 60_000 })
 			.catch(() => undefined);
-	await agent
+}
+
+/** Removes the process, the directory and the user. */
+export async function destroyApp(
+	row: AppRow,
+	db: Db = getDb(),
+	a: Pick<typeof agent, 'call'> = agent
+): Promise<void> {
+	await removeProcesses(row.id, a);
+	await a
 		.call('users.delete', { name: row.user, removeHome: false }, { timeoutMs: 60_000 })
 		.catch(() => undefined);
-	await agent
+	await a
 		.call('fs.delete', { paths: [row.dir], recursive: true }, { timeoutMs: UNLIMITED_MS })
 		.catch(() => undefined);
 	deleteAppRow(row.id, db);

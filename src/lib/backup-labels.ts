@@ -24,7 +24,8 @@ export const tabLabels: Record<BackupTab, () => string> = {
 export const filterLabels: Record<SnapshotFilter, () => string> = {
 	all: m.backup_filter_all,
 	files: m.backup_filter_files,
-	db: m.backup_filter_db
+	db: m.backup_filter_db,
+	docker: m.backup_filter_docker
 };
 
 /** The disk a repository is on. SFTP and S3 ones come from versions that connected them directly. */
@@ -91,6 +92,10 @@ export function runKindLabel(kind: string, names: DbNames): string {
 			return m.backup_kind_files();
 		case 'db':
 			return m.backup_kind_db({ name: names[k.id] ?? k.id });
+		case 'docker':
+			return m.backup_kind_docker({ name: k.name });
+		case 'place':
+			return m.backup_kind_place({ name: k.name });
 		case 'forget':
 			return m.backup_kind_forget();
 		case 'check':
@@ -105,6 +110,9 @@ export function runKindLabel(kind: string, names: DbNames): string {
 export function tagLabel(tag: string, names: DbNames): string {
 	if (tag === 'files') return m.backup_kind_files();
 	if (tag.startsWith('db:')) return m.backup_kind_db({ name: names[tag.slice(3)] ?? tag.slice(3) });
+	const docker = runKind(tag);
+	if (docker.kind === 'docker') return m.backup_kind_docker({ name: docker.name });
+	if (tag.startsWith('service:')) return m.backup_kind_db({ name: tag.slice(8) });
 	return tag;
 }
 

@@ -1,0 +1,163 @@
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { DockerContainer } from '#lib/shared/agent/ops.js';
+import { DUMP_SCRIPT, dockerSources, dumpStdin, engineOf } from './backup-docker.js';
+
+const container = (
+	name: string,
+	image: string,
+	labels: Record<string, string>,
+	state = 'running'
+): DockerContainer => ({
+	id: name,
+	name,
+	image,
+	state,
+	status: '',
+	created: '',
+	labels,
+	ports: [],
+	managed: false,
+	composeProject: labels['com.docker.compose.project'] ?? null,
+	addresses: [],
+	hostNetwork: false,
+	imageUpdate: false
+});
+const service = (stack: string, name: string, image: string, state?: string) =>
+	container(
+		`${stack}-${name}-1`,
+		image,
+		{ 'com.docker.compose.project': stack, 'com.docker.compose.service': name },
+		state
+	);
+const volume = (name: string, stack?: string) => ({
+	name,
+	driver: 'local',
+	mountpoint: `/v/${name}`,
+	created: null,
+	labels: (stack ? { 'com.docker.compose.project': stack } : {}) as Record<string, string>,
+	inUse: true
+});
+const mount = (source: string, destination: string) => ({ type: 'volume', source, destination });
+
+describe('what of Docker is backed up', () => {
+	it('knows a database by its image', () => {
+		expect(engineOf('postgres:18')).toBe('postgres');
+		expect(engineOf('registry.example.com:5000/x/postgis:16-3.4')).toBe('postgres');
+		expect(engineOf('mariadb@sha256:abc')).toBe('mysql');
+		expect(engineOf('postgres-exporter:1')).toBe('postgres');
+		expect(engineOf('wordpress:latest')).toBeNull();
+	});
+
+	const volumes = [volume('shop_db', 'shop'), volume('shop_html', 'shop'), volume('mine')];
+	const detail = (name: string, mounts: ReturnType<typeof mount>[]) => ({
+		id: name,
+		name,
+		image: 'x/notes',
+		state: 'running',
+		status: '',
+		created: '',
+		startedAt: null,
+		exitCode: null,
+		restartPolicy: 'always',
+		env: ['PATH=/bin', 'URL=http://a/?b=c'],
+		imageEnv: ['PATH=/bin'],
+		cmd: [],
+		labels: {},
+		ports: [
+			{ ip: '127.0.0.1', host: 8080, container: 80, proto: 'tcp' },
+			{ ip: '::1', host: 8080, container: 80, proto: 'tcp' },
+			{ ip: null, host: null, container: 443, proto: 'tcp' }
+		],
+		mounts,
+		networks: ['atc'],
+		tty: false,
+		health: null
+	});
+	const mounts = new Map([
+		['shop-db-1', detail('shop-db-1', [mount('shop_db', '/var/lib/mysql')])],
+		['shop-web-1', detail('shop-web-1', [mount('shop_html', '/var/www/html')])],
+		['notes', detail('notes', [mount('mine', '/data')])],
+		['by-hand', detail('by-hand', [mount('mine', '/data')])]
+	]);
+	const all = (state = 'running') => [
+		service('shop', 'db', 'mariadb:lts', state),
+		service('shop', 'web', 'wordpress:latest', state),
+		container('notes', 'x/notes', { 'atc.kind': 'container' }),
+		container('by-hand', 'x/notes', {})
+	];
+
+	it('takes stacks and panel containers, and nothing made by hand', () => {
+		const got = dockerSources([{ name: 'shop' }], all(), volumes, mounts);
+		expect(got.map((s) => [s.kind, s.name, s.volumes.map((v) => v.name)])).toEqual([
+			['stack', 'shop', ['shop_db', 'shop_html']],
+			['container', 'notes', ['mine']]
+		]);
+		expect(got[0].databases).toEqual([
+			{ service: 'db', containerName: 'shop-db-1', engine: 'mysql', volumes: ['shop_db'] }
+		]);
+		// a single container has no compose file: its settings come along
+		expect(got[1].spec).toEqual({
+			name: 'notes',
+			image: 'x/notes',
+			cmd: [],
+			env: { URL: 'http://a/?b=c' },
+			ports: [{ container: 80, host: 8080, proto: 'tcp' }],
+			volumes: [{ name: 'mine', path: '/data' }],
+			restartPolicy: 'always',
+			networks: ['atc']
+		});
+		expect(dockerSources([], [all()[3]], [volume('mine')], mounts)).toEqual([]);
+	});
+	it('copies the files of a stopped database, and the volumes of a stack that is down', () => {
+		expect(dockerSources([{ name: 'shop' }], all('exited'), volumes, mounts)[0].databases).toEqual(
+			[]
+		);
+		expect(dockerSources([{ name: 'shop' }], [], volumes, mounts)[0].volumes).toHaveLength(2);
+	});
+	it('does not count an image that only sounds like a database', () => {
+		const exporter = service('shop', 'metrics', 'postgres-exporter:1');
+		expect(dockerSources([{ name: 'shop' }], [exporter], [], new Map())[0].databases).toEqual([]);
+	});
+	it('reads the password inside the container', () => {
+		const { command } = dumpStdin({
+			service: 'db',
+			containerName: 'shop-db-1',
+			engine: 'mysql',
+			volumes: []
+		});
+		expect(command.slice(0, 5)).toEqual(['docker', 'exec', 'shop-db-1', 'sh', '-c']);
+		expect(command[5]).toContain('MYSQL_PWD');
+	});
+});
+
+describe('which login dumps a MySQL or MariaDB', () => {
+	let dir: string;
+	beforeEach(() => {
+		dir = mkdtempSync(join(tmpdir(), 'atc-dump-'));
+		writeFileSync(join(dir, 'mariadb-dump'), '#!/bin/sh\necho "$MYSQL_PWD $*"\n');
+		chmodSync(join(dir, 'mariadb-dump'), 0o755);
+		writeFileSync(join(dir, 'secret'), 'from-file');
+	});
+	afterEach(() => rmSync(dir, { recursive: true, force: true }));
+	const run = (env: Record<string, string>) =>
+		spawnSync('sh', ['-c', DUMP_SCRIPT.mysql], {
+			env: { PATH: `${dir}:/usr/bin:/bin`, ...env },
+			encoding: 'utf8'
+		}).stdout.trim();
+
+	it('is root when its password is known, also from a file', () => {
+		expect(run({ MYSQL_ROOT_PASSWORD: 'a b$c' })).toMatch(/^a b\$c -uroot .*--all-databases$/);
+		expect(run({ MARIADB_ROOT_PASSWORD_FILE: join(dir, 'secret') })).toMatch(/^from-file -uroot /);
+		expect(run({ MYSQL_ALLOW_EMPTY_PASSWORD: '1', MYSQL_USER: 'u' })).toMatch(/^-uroot /);
+	});
+	it('is the application when the root password was made up by the image', () => {
+		const env = { MYSQL_USER: 'wp', MYSQL_PASSWORD: 'pw', MYSQL_DATABASE: 'blog' };
+		expect(run({ ...env, MYSQL_RANDOM_ROOT_PASSWORD: '1' })).toMatch(
+			/^pw -uwp .*--databases blog$/
+		);
+	});
+});

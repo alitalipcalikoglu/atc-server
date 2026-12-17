@@ -59,6 +59,7 @@ const FIXED: Record<string, () => string> = {
 	'backup.run': m.jobkind_backup_run,
 	'backup.check': m.jobkind_backup_check,
 	'backup.restore': m.jobkind_backup_restore,
+	'backup.restore-item': m.jobkind_backup_restore_item,
 	'backup.pull-dump': m.jobkind_backup_pull_dump,
 	'backup.forget': m.jobkind_backup_forget,
 	'backup.wipe': m.jobkind_backup_wipe
