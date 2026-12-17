@@ -118,7 +118,6 @@ export const settingSchemas = {
 					prerelease: z.boolean(),
 					downloadUrl: z.string(),
 					sha256: z.string().nullable(),
-					signatureUrl: z.string().nullable().default(null),
 					htmlUrl: z.string()
 				})
 				.nullable(),

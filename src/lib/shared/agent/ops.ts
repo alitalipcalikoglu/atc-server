@@ -1228,10 +1228,6 @@ export const ops = {
 							.string()
 							.regex(/^[0-9a-f]{64}$/)
 							.optional(),
-						/** The Ed25519 signature of the archive (`<asset>.sig`). */
-						signatureUrl: z.url().max(2000).optional(),
-						/** Refuse an archive without a signature (the official repository signs every release). */
-						requireSignature: z.boolean().optional(),
 						/** Sent as `Authorization: Bearer` from a root-only file, never on argv. */
 						token: z.string().max(500).optional()
 					}),

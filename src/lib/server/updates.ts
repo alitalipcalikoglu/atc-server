@@ -40,8 +40,6 @@ export type ReleaseInfo = {
 	/** Release asset (tar.gz) or GitHub's tarball endpoint. */
 	downloadUrl: string;
 	sha256: string | null;
-	/** `<asset>.sig`, the Ed25519 signature of the archive. */
-	signatureUrl: string | null;
 	htmlUrl: string;
 };
 
@@ -132,7 +130,6 @@ export function toReleaseInfo(r: GhRelease): ReleaseInfo {
 		prerelease: r.prerelease,
 		downloadUrl: asset ? asset.url : r.tarball_url,
 		sha256: null,
-		signatureUrl: (asset && r.assets.find((a) => a.name === `${asset.name}.sig`)?.url) ?? null,
 		htmlUrl: r.html_url
 	};
 }
@@ -187,7 +184,6 @@ export async function checkForUpdate(
 			prerelease: false,
 			downloadUrl: 'https://example.invalid/release.tar.gz',
 			sha256: null,
-			signatureUrl: null,
 			htmlUrl: 'https://example.invalid/releases/v9.9.9'
 		};
 		const at = Date.now();
@@ -429,8 +425,6 @@ export async function startUpdate(
 				kind: 'url',
 				url: target.downloadUrl,
 				sha256: target.sha256 ?? undefined,
-				signatureUrl: target.signatureUrl ?? undefined,
-				requireSignature: source.repo === DEFAULT_SOURCE.repo,
 				token: token(source) ?? undefined
 			}
 		},

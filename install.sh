@@ -2,8 +2,7 @@
 # ATC Server installer for Ubuntu 22.04 / 24.04 / 26.04 and Debian 12 / 13 (amd64, arm64). Run as root.
 #   curl -fsSL <url>/install.sh | sudo bash -s -- [--release vX.Y.Z] [--repo owner/name] [--token-file f]
 #   sudo ./install.sh --from /path/to/checkout [--yes] [--port N] [--domain example.com]
-# The release is a GitHub release asset atc-server-<version>.tar.gz (+ .sha256 and the Ed25519
-# signature .sig: required from the official repository, checked against RELEASE_KEY). A private
+# The release is a GitHub release asset atc-server-<version>.tar.gz (+ optional .sha256). A private
 # repository needs a token: --token-file <file> or ATC_GITHUB_TOKEN in the environment.
 # Idempotent: re-running updates the app and keeps /etc/atc-server.
 set -euo pipefail
@@ -19,11 +18,6 @@ RELEASE="${ATC_RELEASE:-latest}"
 TOKEN="${ATC_GITHUB_TOKEN:-${GITHUB_TOKEN:-}}"
 FROM=""
 SETUP_ARGS=()
-OFFICIAL_REPO=alitalipcalikoglu/atc-server
-# install/release-key.pub, repeated here because this file runs on its own (curl | bash)
-RELEASE_KEY='-----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEA+7MD2bBRWQfpcpUPfB/eN/JdeRvblCrLav+Lopwq7K8=
------END PUBLIC KEY-----'
 
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31mHATA:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -129,7 +123,6 @@ else
 	hdr=$(mktemp); chmod 600 "$hdr"
 	[ -n "$TOKEN" ] && printf 'Authorization: Bearer %s\n' "$TOKEN" > "$hdr"
 	sha_url=""
-	sig_url=""
 	if [ -z "$RELEASE_URL" ]; then
 		if [ "$RELEASE" = latest ]; then api="https://api.github.com/repos/$REPO/releases/latest"
 		else api="https://api.github.com/repos/$REPO/releases/tags/$RELEASE"; fi
@@ -141,11 +134,9 @@ else
 			const a = (r.assets ?? []).find((x) => /^atc-server-.*\.tar\.gz$/.test(x.name));
 			if (!a) process.exit(2);
 			const s = (r.assets ?? []).find((x) => x.name === a.name + ".sha256");
-			const g = (r.assets ?? []).find((x) => x.name === a.name + ".sig");
-			process.stdout.write(a.url + "\n" + (s ? s.url : "") + "\n" + r.tag_name + "\n" + (g ? g.url : ""));' ) \
+			process.stdout.write(a.url + "\n" + (s ? s.url : "") + "\n" + r.tag_name);' ) \
 			|| die "sürümde atc-server-<sürüm>.tar.gz dosyası yok."
 		sha_url=$(printf '%s' "$RELEASE_URL" | sed -n 2p)
-		sig_url=$(printf '%s' "$RELEASE_URL" | sed -n 4p)
 		log "Sürüm: $(printf '%s' "$RELEASE_URL" | sed -n 3p)"
 		RELEASE_URL=$(printf '%s' "$RELEASE_URL" | sed -n 1p)
 	fi
@@ -156,17 +147,6 @@ else
 		want=$(curl -fsSL -H "@$hdr" -H "Accept: application/octet-stream" "$sha_url" | awk '{print $1}')
 		echo "$want  $stage/release.tar.gz" | sha256sum -c --quiet || die "sha256 uyuşmuyor."
 		log "sha256 doğrulandı"
-	fi
-	if [ -n "$sig_url" ]; then
-		curl -fsSL -H "@$hdr" -H "Accept: application/octet-stream" -o "$stage/release.sig" "$sig_url" \
-			|| die "imza indirilemedi."
-		printf '%s\n' "$RELEASE_KEY" > "$stage/release-key.pub"
-		openssl pkeyutl -verify -pubin -inkey "$stage/release-key.pub" -rawin -in "$stage/release.tar.gz" \
-			-sigfile "$stage/release.sig" >/dev/null 2>&1 || die "sürüm imzası geçersiz: paket ATC Server'ın yayımladığı paket değil."
-		rm -f "$stage/release.sig" "$stage/release-key.pub"
-		log "imza doğrulandı"
-	elif [ "$REPO" = "$OFFICIAL_REPO" ] && [ -z "${ATC_RELEASE_URL:-}" ]; then
-		die "sürümde imza (.sig) yok; imzasız paket kurulmaz."
 	fi
 	rm -f "$hdr"
 	tar -xzf "$stage/release.tar.gz" -C "$stage" --strip-components=1 && rm -f "$stage/release.tar.gz"
