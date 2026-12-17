@@ -9,8 +9,10 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import {
 	COMPRESS_JOB,
 	COPY_JOB,
+	DELETE_JOB,
 	EXTRACT_JOB,
 	MOVE_JOB,
+	PERMS_JOB,
 	runCompress,
 	runExtract,
 	runTransfer
@@ -19,6 +21,7 @@ import { parseForm } from '#lib/server/forms.js';
 import { settled, startJob } from '#lib/server/jobs.js';
 import { ARCHIVE_FORMATS, baseName, joinPath, normalizePath, parentPath } from '#lib/files.js';
 import { absPath } from '#lib/shared/agent/ops.js';
+import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import * as m from '#lib/paraglide/messages.js';
 
 const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -117,17 +120,22 @@ export const renameAction = (event: RequestEvent) =>
 	);
 
 const QUICK_MS = 1500;
-/** Copies or moves; what is not finished within a moment goes on as a job the page follows. */
-async function runToDisk(
-	from: string,
-	to: string,
-	move: boolean
-): Promise<{ to: string; jobId?: string }> {
-	const job = startJob(move ? MOVE_JOB : COPY_JOB, (emit) => runTransfer(emit, { from, to, move }));
+/** Work that is not finished within a moment goes on as a job the page follows. */
+async function quickOrJob(
+	kind: string,
+	run: Parameters<typeof startJob>[1]
+): Promise<{ jobId?: string }> {
+	const job = startJob(kind, run, { cancellable: true });
 	await settled(job.id, QUICK_MS);
 	if (job.status === 'failed') throw new Error(job.error ?? 'failed');
-	return job.status === 'running' ? { to, jobId: job.id } : { to };
+	return job.status === 'running' ? { jobId: job.id } : {};
 }
+const runToDisk = async (from: string, to: string, move: boolean) => ({
+	to,
+	...(await quickOrJob(move ? MOVE_JOB : COPY_JOB, (emit, signal) =>
+		runTransfer(emit, { from, to, move }, signal)
+	))
+});
 
 export const moveAction = (event: RequestEvent) =>
 	mutate(
@@ -153,9 +161,15 @@ export const deleteAction = (event: RequestEvent) =>
 		'delete',
 		z.object({ path: absPath, recursive: flag }).strict(),
 		(d) => d.path,
-		async (d) => {
-			await agent.call('fs.delete', { paths: [d.path], recursive: d.recursive === '1' });
-		}
+		(d) =>
+			quickOrJob(DELETE_JOB, (emit, signal) => {
+				emit(d.path);
+				return agent.call(
+					'fs.delete',
+					{ paths: [d.path], recursive: d.recursive === '1' },
+					{ timeoutMs: UNLIMITED_MS, signal }
+				);
+			})
 	);
 
 export const permsAction = (event: RequestEvent) =>
@@ -175,15 +189,17 @@ export const permsAction = (event: RequestEvent) =>
 			})
 			.strict(),
 		(d) => d.path,
-		async (d) => {
-			const recursive = d.recursive === '1';
-			if (recursive || d.mode !== d.origMode) {
-				await agent.call('fs.chmod', { path: d.path, mode: parseInt(d.mode, 8), recursive });
-			}
-			if (recursive || d.user !== d.origUser || d.group !== d.origGroup) {
-				await agent.call('fs.chown', { path: d.path, user: d.user, group: d.group, recursive });
-			}
-		}
+		(d) =>
+			quickOrJob(PERMS_JOB, async (emit, signal) => {
+				const { path, user, group } = d;
+				const recursive = d.recursive === '1';
+				const opts = { timeoutMs: UNLIMITED_MS, signal };
+				emit(path);
+				if (recursive || d.mode !== d.origMode)
+					await agent.call('fs.chmod', { path, mode: parseInt(d.mode, 8), recursive }, opts);
+				if (recursive || user !== d.origUser || group !== d.origGroup)
+					await agent.call('fs.chown', { path, user, group, recursive }, opts);
+			})
 	);
 
 export const extractAction = (event: RequestEvent) =>
@@ -198,7 +214,9 @@ export const extractAction = (event: RequestEvent) =>
 				dest: normalizePath(d.dest),
 				stripTop: d.stripTop === '1'
 			};
-			const job = startJob(EXTRACT_JOB, (emit) => runExtract(emit, params));
+			const job = startJob(EXTRACT_JOB, (emit, signal) => runExtract(emit, params, signal), {
+				cancellable: true
+			});
 			return { jobId: job.id };
 		}
 	);
@@ -220,8 +238,10 @@ export const compressAction = (event: RequestEvent) =>
 		(d) => {
 			const paths = z.array(absPath).min(1).max(1000).parse(JSON.parse(d.paths));
 			const archive = joinPath(d.dir, `${d.name}.${d.format}`);
-			const job = startJob(COMPRESS_JOB, (emit) =>
-				runCompress(emit, { paths, archive, format: d.format })
+			const job = startJob(
+				COMPRESS_JOB,
+				(emit, signal) => runCompress(emit, { paths, archive, format: d.format }, signal),
+				{ cancellable: true }
 			);
 			return { jobId: job.id, archive };
 		}

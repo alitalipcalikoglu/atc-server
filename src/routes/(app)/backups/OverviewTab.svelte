@@ -13,7 +13,9 @@
 	import {
 		durationLabel,
 		repoKindLabels,
+		runErrorLabel,
 		runKindLabel,
+		runState,
 		statusLabels,
 		triggerLabels
 	} from '#lib/backup-labels.js';
@@ -34,11 +36,18 @@
 	import { href } from '#lib/href.js';
 
 	let { data, active = $bindable(null) }: { data: BackupData; active: ActiveBackup } = $props();
-	const ready = $derived(data.installed && data.repo !== null);
+	const ready = $derived(data.installed && data.repos.length > 0);
 
 	const names = $derived(Object.fromEntries(data.databases.map((d) => [d.id, d.name])));
 	// the newest file run stands for "the last backup"; check/forget/restore rows are history
 	const last = $derived(data.lastFiles);
+	// one repository is described in full; several are added up, the Repository tab has each of them
+	const only = $derived(data.repos.length === 1 ? data.repos[0] : undefined);
+	const measured = $derived(data.repos.flatMap((r) => (r.stats ? [r.stats] : [])));
+	const total = $derived({
+		size: measured.reduce((sum, s) => sum + s.size, 0),
+		snapshots: measured.reduce((sum, s) => sum + s.snapshots, 0)
+	});
 	const toRepository = $derived(href('/backups?tab=repository'));
 
 	type Run = BackupData['runs'][number];
@@ -53,13 +62,20 @@
 			duration: durationLabel(r.seconds)
 		})}
 	</span>
+	{#if r.repo && data.repos.length > 1}
+		<span class="text-sm break-words text-muted-foreground md:hidden">{r.repo}</span>
+	{/if}
 	{#if r.error}
-		<span class="text-sm break-words text-destructive">{r.error}</span>
+		<span class="text-sm break-words text-destructive">{runErrorLabel(r.error)}</span>
 	{/if}
 {/snippet}
 
+{#snippet repoCell(r: Run)}
+	<span class="block max-w-40 truncate" title={r.repo}>{r.repo || '-'}</span>
+{/snippet}
+
 {#snippet statusCell(r: Run)}
-	<StatusBadge tone={runTone(r.status)} text={statusLabels[r.status]()} />
+	<StatusBadge {...runState(r)} />
 {/snippet}
 
 {#snippet triggerCell(r: Run)}
@@ -82,7 +98,7 @@
 			{m.backup_install()}
 		</Button>
 	</SectionCard>
-{:else if !data.repo}
+{:else if data.repos.length === 0}
 	<Card.Root data-testid="no-repo">
 		<Card.Content>
 			<EmptyState
@@ -115,19 +131,24 @@
 		/>
 		<StatTile
 			label={m.backup_stat_repo()}
-			value={data.stats ? formatBytes(data.stats.size) : m.backup_stat_unknown()}
-			hint={data.stats
-				? m.backup_stat_repo_hint_measured({
-						snapshots: data.stats.snapshots,
-						kind: repoKindLabels[data.repo.kind](),
-						target: data.repo.target,
-						time: formatDateTime(data.stats.at)
-					})
-				: m.backup_stat_repo_hint({
-						snapshots: 0,
-						kind: repoKindLabels[data.repo.kind](),
-						target: data.repo.target
-					})}
+			value={measured.length
+				? formatBytes(total.size)
+				: data.pending
+					? m.backup_stat_measuring()
+					: m.backup_stat_unknown()}
+			hint={only
+				? only.stats
+					? m.backup_stat_repo_hint_measured({
+							snapshots: only.stats.snapshots,
+							kind: repoKindLabels[only.kind](),
+							target: only.target,
+							time: formatDateTime(only.stats.at)
+						})
+					: m.backup_stat_repo_hint({
+							kind: repoKindLabels[only.kind](),
+							target: only.target
+						})
+				: m.backup_stat_repos_hint({ repos: data.repos.length, snapshots: total.snapshots })}
 		/>
 	</CardGrid>
 
@@ -183,6 +204,9 @@
 				})}
 				columns={[
 					{ label: m.backup_col_run(), main: true, wrap: true, cell: runCell },
+					...(data.repos.length > 1
+						? [{ label: m.backup_col_repo(), hideBelow: 'md' as const, cell: repoCell }]
+						: []),
 					{ label: m.backup_col_status(), cell: statusCell },
 					{ label: m.backup_col_trigger(), hideBelow: 'md', cell: triggerCell },
 					{

@@ -1,7 +1,7 @@
 // Gathers the facts behind the home page's setup card. The Caddy calls are cached: the card is a
 // glance, "Yenile" and the sites page ask again.
 import { and, count, eq } from 'drizzle-orm';
-import { getRepo } from '#lib/server/backups.js';
+import { hasRepo } from '#lib/server/backup-repos.js';
 import { Cached } from '#lib/server/cache.js';
 import { getCaddyInfo } from '#lib/server/caddy/status.js';
 import { getDb, isMigrated } from '#lib/server/db/index.js';
@@ -49,7 +49,7 @@ export async function setupStatus(userId: number, agentUp: boolean): Promise<Set
 			tls: panel.tls,
 			cert,
 			twoFactor: twoFactor !== undefined,
-			backupRepo: getRepo() !== null,
+			backupRepo: hasRepo(),
 			enabledChannels: channels
 		}),
 		domain: panel.domain,

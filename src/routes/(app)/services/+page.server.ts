@@ -151,7 +151,7 @@ export const actions: Actions = {
 		requireSudo(event);
 		const actor = event.locals.user!.username;
 		try {
-			const job = startJob(APT_JOB, runUpgrade, { exclusive: true });
+			const job = startJob(APT_JOB, (emit) => runUpgrade(emit), { exclusive: true });
 			audit(actor, 'apt.upgrade', job.id, undefined, event.getClientAddress());
 			return { kind: 'upgrade' as const, ok: true as const, jobId: job.id };
 		} catch (err) {

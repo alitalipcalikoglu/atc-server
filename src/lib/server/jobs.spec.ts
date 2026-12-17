@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+	cancelJob,
 	getJob,
 	JOB_MAX_LINES,
 	JobConflictError,
@@ -12,6 +13,7 @@ import {
 } from './jobs.js';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
+import { JOB_STOPPED, jobFailed } from '#lib/jobs.js';
 
 describe('jobs registry', () => {
 	beforeEach(() => resetJobs());
@@ -102,5 +104,22 @@ describe('jobs registry', () => {
 		} finally {
 			jobHooks.finished.splice(jobHooks.finished.indexOf(hook), 1);
 		}
+	});
+
+	it('stops a job that allows it, and no other', async () => {
+		const wait = (_: unknown, signal: AbortSignal) =>
+			new Promise<void>((_ok, reject) =>
+				signal.addEventListener('abort', () => reject(new Error('gone')))
+			);
+		const job = startJob('long', wait, { cancellable: true });
+		const fixed = startJob('fixed', wait);
+		await tick();
+		expect(cancelJob(fixed.id)).toBe(false);
+		expect(cancelJob('nope')).toBe(false);
+		expect(cancelJob(job.id)).toBe(true);
+		await tick();
+		expect([job.status, job.error]).toEqual(['failed', JOB_STOPPED]);
+		expect(cancelJob(job.id)).toBe(false);
+		expect(jobFailed(job)).toBe(false);
 	});
 });

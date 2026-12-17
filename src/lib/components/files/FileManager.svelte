@@ -147,7 +147,9 @@
 		extract: m.files_job_extract_title,
 		compress: m.files_job_compress_title,
 		copy: m.files_job_copy_title,
-		move: m.files_job_move_title
+		move: m.files_job_move_title,
+		delete: m.jobkind_files_delete,
+		perms: m.jobkind_files_perms
 	};
 	let selected = $state<string[]>([]);
 	// relative times need the browser clock; the server renders the absolute date

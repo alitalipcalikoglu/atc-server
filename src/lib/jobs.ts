@@ -1,5 +1,6 @@
 // Pure helpers of the background-job tray: a job's kind string (see the server modules that call
 // `startJob`) mapped to a human label, and the shape the `/api/jobs` list returns.
+import type { Tone } from '#lib/components/app/tone.js';
 import * as m from '#lib/paraglide/messages.js';
 
 export type JobSummary = {
@@ -9,12 +10,32 @@ export type JobSummary = {
 	startedAt: string;
 	finishedAt: string | null;
 	error: string | null;
+	/** The user may stop it. */
+	cancellable: boolean;
 };
+
+/** The error of a job the user stopped; not a failure. */
+export const JOB_STOPPED = 'stopped';
+const states: Record<JobSummary['status'], { tone: Tone; text: () => string }> = {
+	running: { tone: 'info', text: m.job_running },
+	ok: { tone: 'ok', text: m.job_ok },
+	failed: { tone: 'err', text: m.job_failed }
+};
+export const jobFailed = (j: Pick<JobSummary, 'status' | 'error'>): boolean =>
+	j.status === 'failed' && j.error !== JOB_STOPPED;
+/** Badge of a job. */
+export function jobState(j: Pick<JobSummary, 'status' | 'error'>): { tone: Tone; text: string } {
+	if (j.status === 'failed' && !jobFailed(j)) return { tone: 'muted', text: m.job_stopped() };
+	const { tone, text } = states[j.status];
+	return { tone, text: text() };
+}
 
 const FIXED: Record<string, () => string> = {
 	'apt.upgrade': m.jobkind_apt_upgrade,
 	'files.copy': m.jobkind_files_copy,
 	'files.move': m.jobkind_files_move,
+	'files.delete': m.jobkind_files_delete,
+	'files.perms': m.jobkind_files_perms,
 	'files.extract': m.jobkind_files_extract,
 	'files.compress': m.jobkind_files_compress,
 	'docker.install': m.jobkind_docker_install,

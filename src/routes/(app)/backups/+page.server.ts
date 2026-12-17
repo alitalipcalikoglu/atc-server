@@ -8,6 +8,8 @@ import {
 	planFlagAction,
 	pullDumpAction,
 	removeAction,
+	renameRepoAction,
+	scheduleRepoAction,
 	clearRunsAction,
 	deleteAllSnapshotsAction,
 	deleteRestoreAction,
@@ -32,7 +34,8 @@ export const load: PageServerLoad = async (event) => {
 		.enum(SNAPSHOT_FILTERS)
 		.catch('all')
 		.parse(event.url.searchParams.get('tag') ?? undefined);
-	return { tab, tag, ...(await loadBackups(tab, tag)) };
+	const repo = event.url.searchParams.get('repo') ?? undefined;
+	return { tab, tag, ...(await loadBackups(tab, tag, repo)) };
 };
 
 export const actions: Actions = {
@@ -40,6 +43,8 @@ export const actions: Actions = {
 	connect: connectAction,
 	test: testAction,
 	remove: removeAction,
+	repoRename: renameRepoAction,
+	repoSchedule: scheduleRepoAction,
 	plan: planAction,
 	planFlag: planFlagAction,
 	run: runAction,

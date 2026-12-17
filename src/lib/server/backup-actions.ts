@@ -7,18 +7,27 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import { guarded, invalid, startAudited, type Outcome } from '#lib/server/action-kit.js';
 import { parseForm } from '#lib/server/forms.js';
 import {
-	clearRepo,
+	describeRepo,
+	freeName,
+	getRepo,
+	hasRepo,
+	listRepos,
+	updateRepo,
+	type BackupRepo
+} from '#lib/server/backup-repos.js';
+import {
 	clearRuns,
 	connectRepo,
-	dbTag,
 	deleteRestore,
-	describeRepo,
 	forgetSnapshots,
 	getPlan,
-	getRepo,
 	getRun,
 	installRestic,
 	listSnapshots,
+	openRepo,
+	removeRepo,
+	RepoExistsError,
+	scheduleRepo,
 	pullDatabaseDump,
 	resticStatus,
 	restoreFiles,
@@ -36,6 +45,7 @@ import {
 	REPO_KINDS,
 	SNAPSHOT_FILTERS
 } from '#lib/backups.js';
+import type { Job } from '#lib/server/jobs.js';
 import * as m from '#lib/paraglide/messages.js';
 
 const AREA = 'backups';
@@ -45,8 +55,12 @@ const policyNumber = z.coerce.number().int().min(0).max(POLICY_MAX);
 const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
 const snapshotId = z.string().regex(/^[0-9a-f]{8,64}$/);
 
+const repoId = z.string().regex(/^[a-z0-9]{1,16}$/);
+const repoName = z.string().trim().max(60);
+
 const repoForm = z
 	.object({
+		name: repoName.default(''),
 		kind: z.enum(REPO_KINDS),
 		path: text(500),
 		user: text(64),
@@ -135,16 +149,17 @@ export async function connectAction(event: RequestEvent): Promise<Outcome> {
 	const repo = candidate.data;
 	const blocked = await notReady('connect');
 	if (blocked) return blocked;
-	if (getRepo()) return invalid('connect', m.backup_error_repo_exists());
 	const outcome = await guarded(
 		event,
 		AREA,
 		'repo.connect',
 		describeRepo(repo).target,
 		async () => {
-			const r = await connectRepo(repo);
+			const r = await connectRepo(repo, parsed.data.name).catch((e: unknown) => {
+				throw e instanceof RepoExistsError ? new Error(m.backup_error_repo_exists()) : e;
+			});
 			invalidateBackupCaches();
-			return { existed: r.existed };
+			return { existed: r.existed, name: r.repo.name };
 		},
 		{ kind: repo.kind }
 	);
@@ -155,30 +170,73 @@ export async function connectAction(event: RequestEvent): Promise<Outcome> {
 	return outcome;
 }
 
-export async function testAction(event: RequestEvent): Promise<Outcome> {
+/** Parses a form that names one repository, finds it and hands it to `work`. */
+async function withRepo<S extends z.ZodRawShape>(
+	event: RequestEvent,
+	kind: string,
+	shape: S,
+	work: (repo: BackupRepo, data: z.output<z.ZodObject<S>>) => Promise<Outcome> | Outcome
+): Promise<Outcome> {
 	requireSudo(event);
-	const repo = getRepo();
-	if (!repo) return invalid('test', m.backup_error_no_repo());
-	const outcome = await guarded(event, AREA, 'repo.test', describeRepo(repo).target, async () => ({
-		existed: (await connectRepo(repo)).existed
-	}));
-	return outcome.ok || !WRONG_PASSWORD.test(outcome.error)
-		? outcome
-		: invalid('test', m.backup_error_wrong_password());
+	const parsed = await parseForm(event.request, z.object({ ...shape, repo: repoId }).strict());
+	if (!parsed.data) return invalid(kind, m.backup_error_invalid(), parsed.fieldErrors);
+	const data = parsed.data as z.output<z.ZodObject<S>> & { repo: string };
+	const repo = getRepo(data.repo);
+	return repo ? work(repo, data) : invalid(kind, m.backup_error_repo_gone());
 }
 
-export async function removeAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const parsed = await parseForm(event.request, z.object({}).strict());
-	if (!parsed.data) return invalid('remove', m.backup_error_invalid());
-	const repo = getRepo();
-	if (!repo) return invalid('remove', m.backup_error_no_repo());
-	return guarded(event, AREA, 'repo.remove', describeRepo(repo).target, () => {
-		clearRepo();
-		invalidateBackupCaches();
-		return { target: describeRepo(repo).target };
+export const testAction = (event: RequestEvent): Promise<Outcome> =>
+	withRepo(event, 'test', {}, async (repo) => {
+		const outcome = await guarded(
+			event,
+			AREA,
+			'repo.test',
+			describeRepo(repo.spec).target,
+			async () => {
+				await openRepo(repo);
+				return { name: repo.name };
+			}
+		);
+		return outcome.ok || !WRONG_PASSWORD.test(outcome.error)
+			? outcome
+			: invalid('test', m.backup_error_wrong_password());
 	});
-}
+
+export const removeAction = (event: RequestEvent): Promise<Outcome> =>
+	withRepo(event, 'remove', {}, (repo) =>
+		guarded(event, AREA, 'repo.remove', describeRepo(repo.spec).target, () => {
+			removeRepo(repo.id);
+			invalidateBackupCaches();
+			return { target: describeRepo(repo.spec).target };
+		})
+	);
+
+export const renameRepoAction = (event: RequestEvent): Promise<Outcome> =>
+	withRepo(event, 'repoRename', { name: repoName.min(1) }, (repo, { name }) => {
+		const taken = listRepos().flatMap((r) => (r.id === repo.id ? [] : [r.name]));
+		if (freeName(name, taken) !== name)
+			return invalid('repoRename', m.backup_error_invalid(), { name: m.backup_error_repo_name() });
+		return guarded(event, AREA, 'repo.rename', name, () => {
+			updateRepo(repo.id, { name });
+			return { name };
+		});
+	});
+
+/** Whether the scheduled backups and checks include the repository: applied on change. */
+export const scheduleRepoAction = (event: RequestEvent): Promise<Outcome> =>
+	withRepo(event, 'repoSchedule', { value: bool }, (repo, { value }) =>
+		guarded(
+			event,
+			AREA,
+			'repo.schedule',
+			repo.name,
+			() => {
+				scheduleRepo(repo.id, value);
+				return { name: repo.name, value };
+			},
+			{ value }
+		)
+	);
 
 // The plan tab saves one section at a time (schedule, scope, retention): every field is optional
 // and a missing one keeps its saved value. The preset selects are posted too but not stored.
@@ -252,7 +310,7 @@ export async function planFlagAction(event: RequestEvent): Promise<Outcome> {
 	);
 	if (!parsed.data) return invalid('planFlag', m.backup_error_invalid());
 	const { flag, value } = parsed.data;
-	if (flag === 'enabled' && value && !getRepo())
+	if (flag === 'enabled' && value && !hasRepo())
 		return invalid('planFlag', m.backup_error_no_repo());
 	return guarded(
 		event,
@@ -267,105 +325,111 @@ export async function planFlagAction(event: RequestEvent): Promise<Outcome> {
 	);
 }
 
-async function readyJob(kind: string): Promise<Outcome | null> {
+/** A job on the repositories ticked in the dialog. */
+async function onRepos(
+	event: RequestEvent,
+	kind: 'run' | 'check',
+	start: (repoIds: string[]) => Job
+): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ repos: z.string().max(2000) }).strict());
+	if (!parsed.data) return invalid(kind, m.backup_error_invalid());
 	const blocked = await notReady(kind);
 	if (blocked) return blocked;
-	return getRepo() ? null : invalid(kind, m.backup_error_no_repo());
-}
-
-export async function runAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const blocked = await readyJob('run');
-	if (blocked) return blocked;
+	const wanted = parsed.data.repos.split(',');
+	const repos = listRepos().filter((r) => wanted.includes(r.id));
+	if (repos.length === 0)
+		return invalid(kind, hasRepo() ? m.backup_error_repo_none() : m.backup_error_no_repo());
 	return startAudited(
 		event,
 		AREA,
-		'run',
-		'manual',
-		() => runBackup('manual'),
+		kind,
+		repos.map((r) => r.name).join(', '),
+		() => start(repos.map((r) => r.id)),
 		m.backup_error_job_running()
 	);
 }
+export const runAction = (event: RequestEvent): Promise<Outcome> =>
+	onRepos(event, 'run', (repoIds) => runBackup('manual', { repoIds }));
+export const checkAction = (event: RequestEvent): Promise<Outcome> =>
+	onRepos(event, 'check', (repoIds) => runCheck('manual', { repoIds }));
 
-export async function checkAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const blocked = await readyJob('check');
-	if (blocked) return blocked;
-	return startAudited(
-		event,
-		AREA,
-		'check',
-		'repository',
-		() => runCheck('manual'),
-		m.backup_error_job_running()
-	);
-}
+/** The same for one snapshot, which must still be in the repository. */
+const withSnapshot = <S extends z.ZodRawShape>(
+	event: RequestEvent,
+	kind: string,
+	tags: string[],
+	shape: S,
+	work: (
+		repo: BackupRepo,
+		snap: { id: string; shortId: string },
+		data: z.output<z.ZodObject<S>>
+	) => Promise<Outcome> | Outcome
+): Promise<Outcome> =>
+	withRepo(event, kind, { ...shape, snapshot: snapshotId }, async (repo, data) => {
+		const blocked = await notReady(kind);
+		if (blocked) return blocked;
+		const { snapshot } = data as { snapshot: string };
+		const snap = (await listSnapshots(repo, tags).catch(() => [])).find(
+			(s) => s.id === snapshot || s.shortId === snapshot
+		);
+		return snap
+			? work(repo, snap, data as z.output<z.ZodObject<S>>)
+			: invalid(kind, m.backup_error_snapshot_gone());
+	});
 
-export async function restoreAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const parsed = await parseForm(event.request, z.object({ snapshot: snapshotId }).strict());
-	if (!parsed.data) return invalid('restore', m.backup_error_invalid());
-	const blocked = await readyJob('restore');
-	if (blocked) return blocked;
-	const snap = (await listSnapshots(['files']).catch(() => [])).find(
-		(s) => s.id === parsed.data.snapshot || s.shortId === parsed.data.snapshot
+export const restoreAction = (event: RequestEvent): Promise<Outcome> =>
+	withSnapshot(event, 'restore', ['files'], {}, (repo, snap) =>
+		startAudited(
+			event,
+			AREA,
+			'restore',
+			snap.shortId,
+			() => restoreFiles(repo, snap.id, []),
+			m.backup_error_job_running()
+		)
 	);
-	if (!snap) return invalid('restore', m.backup_error_snapshot_gone());
-	return startAudited(
-		event,
-		AREA,
-		'restore',
-		snap.shortId,
-		() => restoreFiles(snap.id, []),
-		m.backup_error_job_running()
-	);
-}
 
 /** Forgets one snapshot (by id) and prunes the repository as a job. */
-export async function deleteSnapshotAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const parsed = await parseForm(event.request, z.object({ snapshot: snapshotId }).strict());
-	if (!parsed.data) return invalid('deleteSnapshot', m.backup_error_invalid());
-	const blocked = await readyJob('deleteSnapshot');
-	if (blocked) return blocked;
-	const snap = (await listSnapshots([]).catch(() => [])).find(
-		(s) => s.id === parsed.data.snapshot || s.shortId === parsed.data.snapshot
+export const deleteSnapshotAction = (event: RequestEvent): Promise<Outcome> =>
+	withSnapshot(event, 'deleteSnapshot', [], {}, (repo, snap) =>
+		startAudited(
+			event,
+			AREA,
+			'snapshot.delete',
+			snap.shortId,
+			() => forgetSnapshots(repo, [snap.id]),
+			m.backup_error_job_running()
+		)
 	);
-	if (!snap) return invalid('deleteSnapshot', m.backup_error_snapshot_gone());
-	return startAudited(
-		event,
-		AREA,
-		'snapshot.delete',
-		snap.shortId,
-		() => forgetSnapshots([snap.id]),
-		m.backup_error_job_running()
-	);
-}
 
 /** Forgets every listed snapshot and prunes; restores and dump files are untouched. */
-export async function deleteAllSnapshotsAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const parsed = await parseForm(
-		event.request,
-		z.object({ filter: z.enum(SNAPSHOT_FILTERS).default('all') }).strict()
-	);
-	if (!parsed.data) return invalid('deleteAllSnapshots', m.backup_error_invalid());
-	const blocked = await readyJob('deleteAllSnapshots');
-	if (blocked) return blocked;
-	// the same filter the list was under, so what is shown is what goes
-	const { filter } = parsed.data;
-	const all = await listSnapshots(filter === 'all' ? [] : [filter]).catch(() => []);
-	if (all.length === 0) return invalid('deleteAllSnapshots', m.backup_error_snapshot_gone());
-	return startAudited(
+export const deleteAllSnapshotsAction = (event: RequestEvent): Promise<Outcome> =>
+	withRepo(
 		event,
-		AREA,
-		'snapshots.delete',
-		filter,
-		() => forgetSnapshots(all.map((s) => s.id)),
-		m.backup_error_job_running(),
-		{ count: all.length, filter }
+		'deleteAllSnapshots',
+		{ filter: z.enum(SNAPSHOT_FILTERS).default('all') },
+		// the same filter the list was under, so what is shown is what goes
+		async (repo, { filter }) => {
+			const blocked = await notReady('deleteAllSnapshots');
+			if (blocked) return blocked;
+			const all = await listSnapshots(repo, filter === 'all' ? [] : [filter]).catch(() => []);
+			if (all.length === 0) return invalid('deleteAllSnapshots', m.backup_error_snapshot_gone());
+			return startAudited(
+				event,
+				AREA,
+				'snapshots.delete',
+				`${repo.name}: ${filter}`,
+				() =>
+					forgetSnapshots(
+						repo,
+						all.map((s) => s.id)
+					),
+				m.backup_error_job_running(),
+				{ count: all.length, filter }
+			);
+		}
 	);
-}
 
 /** Empties the run history; running jobs and successful restores keep their records. */
 export async function clearRunsAction(event: RequestEvent): Promise<Outcome> {
@@ -389,30 +453,23 @@ export async function deleteRestoreAction(event: RequestEvent): Promise<Outcome>
 	}));
 }
 
-export async function pullDumpAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const parsed = await parseForm(
-		event.request,
-		z
-			.object({ snapshot: snapshotId, databaseId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/) })
-			.strict()
-	);
-	if (!parsed.data) return invalid('pullDump', m.backup_error_invalid());
-	const blocked = await readyJob('pullDump');
-	if (blocked) return blocked;
-	const row = getDatabase(parsed.data.databaseId);
-	if (!row) return invalid('pullDump', m.backup_error_database_gone());
-	const snap = (await listSnapshots([dbTag(row.id)]).catch(() => [])).find(
-		(s) => s.id === parsed.data.snapshot || s.shortId === parsed.data.snapshot
-	);
-	if (!snap) return invalid('pullDump', m.backup_error_snapshot_gone());
-	return startAudited(
+export const pullDumpAction = (event: RequestEvent): Promise<Outcome> =>
+	withSnapshot(
 		event,
-		AREA,
-		'dump.pull',
-		row.name,
-		() => pullDatabaseDump(row, snap.id),
-		m.backup_error_job_running(),
-		{ databaseId: row.id }
+		'pullDump',
+		['db'],
+		{ databaseId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/) },
+		(repo, snap, { databaseId }) => {
+			const row = getDatabase(databaseId);
+			if (!row) return invalid('pullDump', m.backup_error_database_gone());
+			return startAudited(
+				event,
+				AREA,
+				'dump.pull',
+				row.name,
+				() => pullDatabaseDump(repo, row, snap.id),
+				m.backup_error_job_running(),
+				{ databaseId: row.id }
+			);
+		}
 	);
-}

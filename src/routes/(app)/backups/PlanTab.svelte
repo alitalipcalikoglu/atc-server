@@ -144,8 +144,8 @@
 		<ToastForm
 			action={act('planFlag')}
 			fields={{ flag: 'enabled', value: String(!plan.enabled) }}
-			onsuccess={() =>
-				toast.success(plan.enabled ? m.backup_schedule_on() : m.backup_schedule_off())}
+			onsuccess={(saved: Record<string, unknown>) =>
+				toast.success(saved.value ? m.backup_schedule_on() : m.backup_schedule_off())}
 		>
 			{#snippet children({ busy: pending, submit }: { busy: boolean; submit: () => void })}
 				<SettingRow

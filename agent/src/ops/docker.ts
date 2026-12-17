@@ -7,8 +7,9 @@ import { access, createWriteStream, createReadStream, existsSync } from 'node:fs
 import { constants } from 'node:fs';
 import { writeFile, mkdir, chmod, stat } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
-import { defineOp, type OpContext } from './registry.ts';
+import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
+import { stream } from './stream.ts';
 import { log } from '../log.ts';
 import { tailJsonLog, type LogRecord } from '../json-log.ts';
 import { readConfig, registryConfig } from '../registry-config.ts';
@@ -378,62 +379,9 @@ defineOp('docker.status', async () => {
 	}
 });
 
-function streamExec(
-	cmd: string,
-	args: string[],
-	ctx: OpContext,
-	timeoutMs: number
-): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const child = spawn(cmd, args, {
-			env: {
-				PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
-				DEBIAN_FRONTEND: 'noninteractive',
-				LC_ALL: 'C.UTF-8',
-				HOME: '/root'
-			},
-			stdio: ['ignore', 'pipe', 'pipe'],
-			detached: true
-		});
-		ctx.emit('log', { line: `$ ${cmd} ${args.join(' ')}` });
-		const kill = () => {
-			if (child.pid) {
-				try {
-					process.kill(-child.pid, 'SIGTERM');
-				} catch {
-					/* gone */
-				}
-			}
-		};
-		const timer = setTimeout(kill, timeoutMs);
-		ctx.signal.addEventListener('abort', kill, { once: true });
-		for (const s of [child.stdout, child.stderr]) {
-			let buf = '';
-			s.setEncoding('utf8');
-			s.on('data', (c: string) => {
-				buf += c;
-				let nl: number;
-				while ((nl = buf.indexOf('\n')) >= 0) {
-					ctx.emit('log', { line: buf.slice(0, nl).replace(/\r$/, '') });
-					buf = buf.slice(nl + 1);
-				}
-			});
-			s.on('end', () => buf && ctx.emit('log', { line: buf }));
-		}
-		child.on('error', (e) => {
-			clearTimeout(timer);
-			reject(new AgentError('exec_failed', `${cmd}: ${e.message}`));
-		});
-		child.on('close', (code) => {
-			clearTimeout(timer);
-			resolve(code ?? 1);
-		});
-	});
-}
-
 defineOp('docker.install', async (_p, ctx) => {
 	const step = async (cmd: string, args: string[], timeoutMs = 600_000) => {
-		const code = await streamExec(cmd, args, ctx, timeoutMs);
+		const code = await stream(cmd, args, ctx, timeoutMs);
 		if (code !== 0) throw new AgentError('exec_failed', `${cmd} exited with ${code}`, { code });
 	};
 	const osRelease = await exec('sh', [
@@ -1238,7 +1186,7 @@ defineOp('docker.compose', async ({ project, dir, file, verb, removeVolumes }, c
 		const r = await exec(DOCKER_BIN, [...base, ...args], { timeoutMs: 60_000, cwd: dir });
 		return { ok: true as const, output: r.stdout.slice(0, 256 * 1024) };
 	}
-	const code = await streamExec(DOCKER_BIN, [...base, ...args], ctx, 30 * 60_000);
+	const code = await stream(DOCKER_BIN, [...base, ...args], ctx, 30 * 60_000);
 	if (code !== 0)
 		throw new AgentError('exec_failed', `docker compose ${verb} exited with ${code}`, { code });
 	return { ok: true as const, output: '' };

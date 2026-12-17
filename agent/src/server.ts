@@ -3,6 +3,7 @@ import { createServer, type Server, type Socket } from 'node:net';
 import { chmod, chown, mkdir, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { getOp } from './ops/registry.ts';
+import { runInWorker, WORKER_OPS } from './worker-process.ts';
 import { isOpName } from '../../src/lib/shared/agent/ops.ts';
 import {
 	AgentError,
@@ -81,14 +82,14 @@ export async function handleLine(
 	inflight.set(id, ac);
 	const started = process.hrtime.bigint();
 	try {
-		const result: unknown = await (def.handler as (a: unknown, c: unknown) => Promise<unknown>)(
-			p.data,
-			{
-				id,
-				emit: (event: 'log' | 'progress', data: unknown) => send(sock, { id, event, data }),
-				signal: ac.signal
-			}
-		);
+		const ctx = {
+			id,
+			emit: (event: 'log' | 'progress', data: unknown) => send(sock, { id, event, data }),
+			signal: ac.signal
+		};
+		const result: unknown = WORKER_OPS.has(op)
+			? await runInWorker(op, p.data, ctx)
+			: await (def.handler as (a: unknown, c: unknown) => Promise<unknown>)(p.data, ctx);
 		const checked = def.result.safeParse(result);
 		if (!checked.success) {
 			log.error({ op, issues: checked.error.issues }, 'op returned a result that fails its schema');

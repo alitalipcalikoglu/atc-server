@@ -2,27 +2,81 @@
 	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import PencilIcon from '@lucide/svelte/icons/pencil';
+	import PlayIcon from '@lucide/svelte/icons/play';
+	import PlugIcon from '@lucide/svelte/icons/plug';
+	import PlugZapIcon from '@lucide/svelte/icons/plug-zap';
+	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
+	import UnplugIcon from '@lucide/svelte/icons/unplug';
+	import { Switch } from '#lib/components/ui/switch/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
-	import KeyValue from '#lib/components/app/KeyValue.svelte';
-	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
+	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import RowMenu from '#lib/components/app/RowMenu.svelte';
+	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import WarnAlert from '#lib/components/app/WarnAlert.svelte';
 	import { actionUrl } from '#lib/action-url.js';
 	import type { ActiveBackup } from '#lib/backups.js';
-	import { repoKindLabels } from '#lib/backup-labels.js';
-	import type { BackupData } from '#lib/server/backup-view.js';
+	import { repoKindLabels, runState } from '#lib/backup-labels.js';
+	import { formatBytes, formatDateTime } from '#lib/format.js';
+	import { href } from '#lib/href.js';
+	import type { BackupData, RepoView } from '#lib/server/backup-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import ToastForm from './ToastForm.svelte';
-	import PlugIcon from '@lucide/svelte/icons/plug';
-	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
-	import SectionCard from '#lib/components/app/SectionCard.svelte';
-	import { href } from '#lib/href.js';
 
 	let { data, active = $bindable(null) }: { data: BackupData; active: ActiveBackup } = $props();
 
 	const act = (name: string): string => actionUrl(page.url.search, name);
 	const toOverview = $derived(href('/backups'));
 </script>
+
+{#snippet nameCell(r: RepoView)}
+	<span class="font-medium break-words">{r.name}</span>
+	<code class="text-sm break-all text-muted-foreground">{r.target}</code>
+	{#if r.stats}
+		<span class="text-sm text-muted-foreground">
+			{m.backup_repo_size({
+				size: formatBytes(r.stats.size),
+				snapshots: r.stats.snapshots
+			})}
+		</span>
+	{/if}
+	<div class="pt-1 sm:hidden">{@render lastCell(r)}</div>
+{/snippet}
+
+{#snippet lastCell(r: RepoView)}
+	{#if r.last}
+		<div class="flex flex-col items-start gap-1">
+			<StatusBadge {...runState(r.last)} />
+			<span class="text-sm text-muted-foreground">{formatDateTime(r.last.startedAt)}</span>
+		</div>
+	{:else}
+		<span class="text-sm text-muted-foreground">{m.backup_stat_never()}</span>
+	{/if}
+{/snippet}
+
+{#snippet scheduledCell(r: RepoView)}
+	<ToastForm
+		action={act('repoSchedule')}
+		fields={{ repo: r.id, value: String(!r.scheduled) }}
+		onsuccess={(saved: Record<string, unknown>) =>
+			toast.success(
+				saved.value
+					? m.backup_repo_scheduled_on({ name: r.name })
+					: m.backup_repo_scheduled_off({ name: r.name })
+			)}
+	>
+		{#snippet children({ busy, submit }: { busy: boolean; submit: () => void })}
+			<Switch
+				bind:checked={() => r.scheduled, () => submit()}
+				disabled={busy}
+				aria-label={m.backup_repo_scheduled_label({ name: r.name })}
+			/>
+		{/snippet}
+	</ToastForm>
+{/snippet}
 
 {#if !data.installed}
 	<WarnAlert title={m.backup_repo_needs_restic()} testid="repo-needs-restic">
@@ -32,9 +86,9 @@
 	</WarnAlert>
 {/if}
 
-<SectionCard title={m.backup_repo_title()} description={m.backup_repo_desc()} layout="stack">
+<SectionCard title={m.backup_repos_title()} description={m.backup_repos_desc()}>
 	{#snippet tools()}
-		{#if data.installed && data.repo === null}
+		{#if data.installed}
 			<HeaderIconButton
 				label={m.backup_connect()}
 				icon={PlugIcon}
@@ -43,48 +97,67 @@
 		{/if}
 	{/snippet}
 
-	{#if !data.repo}
+	{#if data.repos.length === 0}
 		<EmptyState
 			icon={HardDriveIcon}
 			title={m.backup_repo_empty_title()}
 			description={m.backup_repo_empty_desc()}
 		/>
 	{:else}
-		<div data-testid="repo-card">
-			<KeyValue
-				items={[
-					{ label: m.backup_repo_kind(), value: repoKindLabels[data.repo.kind]() },
-					{ label: m.backup_repo_target(), value: data.repo.target, mono: true },
-					{
-						label: m.backup_repo_password(),
-						value: data.repo.passwordless ? m.backup_secret_none() : m.backup_secret_set()
-					},
-					...(data.repo.kind === 'local'
-						? []
-						: [{ label: m.backup_repo_credentials(), value: m.backup_secret_set() }])
-				]}
-			/>
-		</div>
-		<p class="text-sm text-muted-foreground">{m.backup_repo_change_help()}</p>
-		<div class="flex flex-wrap items-center gap-2">
-			<ToastForm
-				action={act('test')}
-				onsuccess={(r: Record<string, unknown>) =>
-					toast.success(r.existed ? m.backup_repo_test_ok() : m.backup_repo_test_created())}
-			>
-				{#snippet children({ busy }: { busy: boolean })}
-					<LoadingButton type="submit" variant="secondary" loading={busy} class="tap">
-						{m.backup_repo_test()}
-					</LoadingButton>
-				{/snippet}
-			</ToastForm>
-			<Button
-				variant="outline"
-				class="tap border-destructive/50 text-destructive hover:text-destructive"
-				onclick={() => (active = { kind: 'remove' })}
-			>
-				{m.backup_repo_remove()}
-			</Button>
-		</div>
+		<RecordTable
+			label={m.backup_repos_title()}
+			testid="repos-table"
+			items={data.repos}
+			rowKey={(r: RepoView) => r.id}
+			row={(r: RepoView) => ({ 'data-testid': 'repo-row', 'data-name': r.name })}
+			columns={[
+				{ label: m.backup_col_repo(), main: true, wrap: true, cell: nameCell },
+				{
+					label: m.backup_repo_kind(),
+					hideBelow: 'lg',
+					text: (r: RepoView) => repoKindLabels[r.kind]()
+				},
+				{ label: m.backup_stat_last(), hideBelow: 'sm', cell: lastCell },
+				{ label: m.backup_col_scheduled(), cell: scheduledCell }
+			]}
+		>
+			{#snippet actions(r: RepoView)}
+				<ToastForm
+					action={act('test')}
+					fields={{ repo: r.id }}
+					onsuccess={() => toast.success(m.backup_repo_test_ok({ name: r.name }))}
+				>
+					{#snippet children({ busy, submit }: { busy: boolean; submit: () => void })}
+						<RowMenu label={m.backup_repo_menu({ name: r.name })} disabled={busy}>
+							<RowMenuItem icon={PlugZapIcon} label={m.backup_repo_test()} onselect={submit} />
+							{#if data.installed}
+								<RowMenuItem
+									icon={PlayIcon}
+									label={m.backup_run()}
+									onselect={() => (active = { kind: 'run', repo: r.id })}
+								/>
+								<RowMenuItem
+									icon={ShieldCheckIcon}
+									label={m.backup_check()}
+									onselect={() => (active = { kind: 'check', repo: r.id })}
+								/>
+							{/if}
+							<RowMenuItem
+								icon={PencilIcon}
+								label={m.backup_repo_rename()}
+								onselect={() => (active = { kind: 'renameRepo', repo: r.id, name: r.name })}
+							/>
+							<RowMenuItem
+								icon={UnplugIcon}
+								label={m.backup_repo_remove()}
+								danger
+								onselect={() =>
+									(active = { kind: 'remove', repo: r.id, name: r.name, target: r.target })}
+							/>
+						</RowMenu>
+					{/snippet}
+				</ToastForm>
+			{/snippet}
+		</RecordTable>
 	{/if}
 </SectionCard>

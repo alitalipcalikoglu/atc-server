@@ -1,8 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { assetFor, exitMeaning, forgetArgs, passwordArgs, repoEnv, toSnapshot } from './restic.ts';
+import {
+	assetFor,
+	exitMeaning,
+	forgetArgs,
+	passwordArgs,
+	pruneLine,
+	repoEnv,
+	repoFolder,
+	toSnapshot
+} from './restic.ts';
 import { findSum } from '../download.ts';
 
 describe('restic helpers', () => {
+	it('says what a cleanup did instead of passing on its JSON', () => {
+		const summary = { message_type: 'summary', blobs: { remove_total: 19, remaining: 3584 } };
+		expect(pruneLine(summary)).toBe('prune: removed 19 blobs, 3584 remain');
+		expect(pruneLine({ message_type: 'status' })).toBeNull();
+	});
+	it('keeps a repository out of a folder that holds other files', () => {
+		expect(repoFolder('/mnt/nas', [])).toBe('/mnt/nas');
+		expect(repoFolder('/mnt/nas', ['config', 'data', 'keys'])).toBe('/mnt/nas');
+		expect(repoFolder('/mnt/nas', ['photos'])).toBe('/mnt/nas/atc-restic');
+		expect(repoFolder('/', ['etc'])).toBe('/atc-restic');
+	});
+
 	it('builds repository strings and env per backend', () => {
 		expect(
 			repoEnv({ kind: 'local', path: '/srv/backups/restic', password: 'pw-12345678' })

@@ -14,7 +14,7 @@ export type DialogKind =
 	| 'compress'
 	| 'search';
 /** File work that runs as a job the page follows. */
-export type FileJob = 'extract' | 'compress' | 'copy' | 'move';
+export type FileJob = 'extract' | 'compress' | 'copy' | 'move' | 'delete' | 'perms';
 export type ActiveDialog = { kind: DialogKind; entry?: FsEntry } | null;
 
 /** Largest file the text editor opens; bigger ones are download-only (form bodies stay far below the 512 kB body limit). */

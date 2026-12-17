@@ -10,7 +10,8 @@ import {
 	reconnectRemoteDisk,
 	removeRemoteDisk
 } from '#lib/server/remote-disks.js';
-import { DISK_KINDS, diskFromForm } from '#lib/remote-disks.js';
+import { reposOnDisk } from '#lib/server/backup-repos.js';
+import { DISK_KINDS, diskFromForm, diskMount } from '#lib/remote-disks.js';
 import { remoteDiskName } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -98,4 +99,9 @@ async function withName(
 export const diskReconnectAction = (event: RequestEvent): Promise<Outcome> =>
 	withName(event, 'reconnect', reconnectRemoteDisk);
 export const diskRemoveAction = (event: RequestEvent): Promise<Outcome> =>
-	withName(event, 'remove', removeRemoteDisk);
+	withName(event, 'remove', async (name) => {
+		const used = reposOnDisk(diskMount(name));
+		if (used.length)
+			throw new Error(m.rdisk_error_has_repo({ names: used.map((r) => r.name).join(', ') }));
+		await removeRemoteDisk(name);
+	});

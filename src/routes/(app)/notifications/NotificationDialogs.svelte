@@ -5,6 +5,7 @@
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
+	import CheckboxList from '#lib/components/app/CheckboxList.svelte';
 	import CopyButton from '#lib/components/app/CopyButton.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import NumberField from '#lib/components/app/NumberField.svelte';
@@ -26,12 +27,7 @@
 		eventKindOptions,
 		severityOptions
 	} from '#lib/notification-labels.js';
-	import {
-		EVENT_KINDS,
-		type ChannelKind,
-		type EventKind,
-		type Severity
-	} from '#lib/shared/notify.js';
+	import { EVENT_KINDS, type ChannelKind, type Severity } from '#lib/shared/notify.js';
 	import type { ChannelView } from '#lib/server/notification-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 
@@ -108,9 +104,6 @@
 	});
 
 	const isSet = (field: string): boolean => editing?.secretsSet[field] === true;
-	const toggleKind = (k: EventKind, on: boolean): void => {
-		selected = on ? [...new Set([...selected, k])] : selected.filter((x) => x !== k);
-	};
 	const kindOptions = eventKindOptions();
 </script>
 
@@ -313,20 +306,7 @@
 					<Checkbox id="ch-kinds-all" bind:checked={allKinds} />
 					<Label for="ch-kinds-all">{m.notif_kinds_all()}</Label>
 				</div>
-				<div class="grid gap-x-4 sm:grid-cols-2">
-					{#each kindOptions as o (o.value)}
-						<div class="flex min-h-9 items-center gap-2">
-							<Checkbox
-								id="ch-kind-{o.value}"
-								disabled={allKinds}
-								bind:checked={
-									() => allKinds || selected.includes(o.value), (v) => toggleKind(o.value, v)
-								}
-							/>
-							<Label for="ch-kind-{o.value}">{o.label}</Label>
-						</div>
-					{/each}
-				</div>
+				<CheckboxList id="ch-kind" options={kindOptions} all={allKinds} bind:selected />
 				{#if errors.events}
 					<p class="text-sm text-destructive">{errors.events}</p>
 				{/if}

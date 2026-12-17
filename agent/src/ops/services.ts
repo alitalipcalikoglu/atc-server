@@ -2,8 +2,8 @@
 import { readFile, access } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { defineOp, type OpContext } from './registry.ts';
-import { exec } from '../exec.ts';
-import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { exec, execLines } from '../exec.ts';
+import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
 import type { JournalEntry } from '../../../src/lib/shared/agent/ops.ts';
 
 const SYSTEMCTL_ENV = { SYSTEMD_COLORS: '0', SYSTEMD_PAGER: '' };
@@ -273,7 +273,7 @@ const rebootRequired = () =>
 		() => false
 	);
 defineOp('apt.updates', async ({ refresh }) => {
-	if (refresh) await exec('apt-get', ['update', '-qq'], { timeoutMs: 300_000 });
+	if (refresh) await exec('apt-get', ['update', '-qq'], { timeoutMs: 300_000, worker: true });
 	const r = await exec('apt', ['list', '--upgradable'], { env: { LC_ALL: 'C.UTF-8' } });
 	return {
 		packages: parseAptList(r.stdout),
@@ -281,69 +281,35 @@ defineOp('apt.updates', async ({ refresh }) => {
 		rebootRequired: await rebootRequired()
 	};
 });
-defineOp(
-	'apt.upgrade',
-	(p, ctx: OpContext) =>
-		new Promise((resolve, reject) => {
-			const args = [
-				'-y',
-				'-o',
-				'Dpkg::Options::=--force-confdef',
-				'-o',
-				'Dpkg::Options::=--force-confold',
-				p.packages?.length ? 'install' : 'upgrade',
-				...(p.packages ?? [])
-			];
-			const child = spawn('apt-get', args, {
-				env: {
-					PATH: '/usr/sbin:/usr/bin:/sbin:/bin',
-					DEBIAN_FRONTEND: 'noninteractive',
-					LC_ALL: 'C.UTF-8',
-					HOME: '/root'
-				},
-				stdio: ['ignore', 'pipe', 'pipe'],
-				detached: true
-			});
-			let upgraded = 0;
-			let tail = '';
-			const onLine = (line: string) => {
+defineOp('apt.upgrade', async ({ packages }, ctx: OpContext) => {
+	let upgraded = 0;
+	let tail = '';
+	const code = await execLines(
+		'apt-get',
+		[
+			'-y',
+			'-o',
+			'Dpkg::Options::=--force-confdef',
+			'-o',
+			'Dpkg::Options::=--force-confold',
+			packages?.length ? 'install' : 'upgrade',
+			...(packages ?? [])
+		],
+		{
+			timeoutMs: UNLIMITED_MS,
+			signal: ctx.signal,
+			worker: { quiet: false },
+			onLine: (line) => {
 				if (/^Unpacking /.test(line)) upgraded++;
+				tail = (tail + line + '\n').slice(-4000);
 				ctx.emit('log', { line });
-			};
-			for (const stream of [child.stdout, child.stderr]) {
-				let buf = '';
-				stream.setEncoding('utf8');
-				stream.on('data', (c: string) => {
-					buf += c;
-					let nl: number;
-					while ((nl = buf.indexOf('\n')) >= 0) {
-						const line = buf.slice(0, nl);
-						buf = buf.slice(nl + 1);
-						tail = (tail + line + '\n').slice(-4000);
-						onLine(line);
-					}
-				});
 			}
-			child.on('error', (e) => reject(new AgentError('exec_failed', `apt-get: ${e.message}`)));
-			child.on('close', (code) => {
-				if (code === 0)
-					void rebootRequired().then((rb) =>
-						resolve({ ok: true as const, upgraded, rebootRequired: rb })
-					);
-				else
-					reject(
-						new AgentError('exec_failed', `apt-get exited with ${code}`, { code, stderr: tail })
-					);
-			});
-			ctx.signal.addEventListener(
-				'abort',
-				() => {
-					if (child.pid) process.kill(-child.pid, 'SIGTERM');
-				},
-				{ once: true }
-			);
-		})
-);
+		}
+	);
+	if (code !== 0)
+		throw new AgentError('exec_failed', `apt-get exited with ${code}`, { code, stderr: tail });
+	return { ok: true as const, upgraded, rebootRequired: await rebootRequired() };
+});
 defineOp('system.reboot', async () => {
 	await exec('systemctl', ['reboot', '--no-wall'], { timeoutMs: 10_000 });
 	return { ok: true as const };

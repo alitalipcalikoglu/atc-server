@@ -18,7 +18,6 @@ export const settingSchemas = {
 	/** The address the internet sees, as last asked by the user. */
 	public_ip: z.object({ ip: z.string().max(45), checkedAt: z.string() }),
 	/** Encrypted JSON of the restic repository spec (see `backups.ts`). */
-	backup_repo_enc: z.string().min(1),
 	backup_plan: z.object({
 		enabled: z.boolean().default(false),
 		/** 5-field cron in the server's local time. */

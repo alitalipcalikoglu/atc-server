@@ -1,6 +1,7 @@
 // In-memory registry of long-running jobs (apt upgrade now; deploys later). A job collects lines
 // (capped), can be observed by any number of subscribers, and keeps its result after it ends.
 import { randomUUID } from 'node:crypto';
+import { JOB_STOPPED } from '#lib/jobs.js';
 
 export const JOB_MAX_LINES = 2000;
 const KEEP_FINISHED = 20;
@@ -18,6 +19,8 @@ export type Job = {
 	dropped: number;
 	result: unknown;
 	error: string | null;
+	/** The user may stop it (cancelJob). */
+	cancellable: boolean;
 };
 
 export type JobEvent =
@@ -35,6 +38,7 @@ export class JobConflictError extends Error {
 }
 
 const jobs = new Map<string, Job>();
+const stops = new Map<string, AbortController>();
 const listeners = new Map<string, Set<(e: JobEvent) => void>>();
 
 function prune(): void {
@@ -51,28 +55,30 @@ export const getJob = (id: string): Job | undefined => jobs.get(id);
 
 /** Every retained job without its lines, for the background-job tray. */
 export const listJobs = (): Omit<Job, 'lines' | 'dropped' | 'result'>[] =>
-	[...jobs.values()].map(({ id, kind, startedAt, finishedAt, status, error }) => ({
+	[...jobs.values()].map(({ id, kind, startedAt, finishedAt, status, error, cancellable }) => ({
 		id,
 		kind,
 		startedAt,
 		finishedAt,
 		status,
-		error
+		error,
+		cancellable
 	}));
 export const runningJob = (kind: string): Job | undefined =>
 	[...jobs.values()].find((j) => j.kind === kind && j.status === 'running');
 
-/**
- * Starts `run` in the background and returns the job at once. `emit` appends an output line.
- * With `exclusive`, throws JobConflictError while another job of the same kind is running.
- */
 /** Called with every job that ends (ok or failed); caches keyed on what a job changes drop here. */
 export const jobHooks: { finished: ((job: Job) => void)[] } = { finished: [] };
 
+/**
+ * Starts `run` in the background and returns the job at once. `emit` appends an output line.
+ * `run` gets a signal that fires when a `cancellable` job is stopped.
+ * With `exclusive`, throws JobConflictError while another job of the same kind is running.
+ */
 export function startJob(
 	kind: string,
-	run: (emit: (line: string) => void) => Promise<unknown>,
-	opts: { exclusive?: boolean } = {}
+	run: (emit: (line: string) => void, signal: AbortSignal) => Promise<unknown>,
+	opts: { exclusive?: boolean; cancellable?: boolean } = {}
 ): Job {
 	const running = runningJob(kind);
 	if (opts.exclusive && running) throw new JobConflictError(kind, running.id);
@@ -85,9 +91,12 @@ export function startJob(
 		lines: [],
 		dropped: 0,
 		result: null,
-		error: null
+		error: null,
+		cancellable: opts.cancellable ?? false
 	};
 	jobs.set(job.id, job);
+	const controller = new AbortController();
+	if (job.cancellable) stops.set(job.id, controller);
 	const emit = (line: string): void => {
 		if (job.status !== 'running') return;
 		job.lines.push(line);
@@ -100,8 +109,12 @@ export function startJob(
 	const finish = (status: 'ok' | 'failed', result: unknown, error: string | null): void => {
 		job.status = status;
 		job.result = result;
+		// what a stopped job threw on its way out says nothing: the user stopped it
+		if (status === 'failed' && controller.signal.aborted) error = JOB_STOPPED;
 		job.error = error;
 		job.finishedAt = new Date().toISOString();
+		job.cancellable = false;
+		stops.delete(job.id);
 		notify(job.id, { type: 'end', status, result, error });
 		for (const fn of jobHooks.finished) {
 			try {
@@ -113,12 +126,20 @@ export function startJob(
 		prune();
 	};
 	void Promise.resolve()
-		.then(() => run(emit))
+		.then(() => run(emit, controller.signal))
 		.then(
 			(result) => finish('ok', result ?? null, null),
 			(err: unknown) => finish('failed', null, err instanceof Error ? err.message : String(err))
 		);
 	return job;
+}
+
+/** Asks a running job to stop; false when it has ended or cannot be stopped. */
+export function cancelJob(id: string): boolean {
+	const stop = stops.get(id);
+	if (!stop) return false;
+	stop.abort();
+	return true;
 }
 
 /** Replays existing lines to `fn`, then follows. Returns the unsubscribe function. */
@@ -151,5 +172,6 @@ export function settled(id: string, ms: number): Promise<void> {
 /** Test hook. */
 export function resetJobs(): void {
 	jobs.clear();
+	stops.clear();
 	listeners.clear();
 }

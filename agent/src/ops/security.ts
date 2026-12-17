@@ -4,9 +4,9 @@
 // docs/research/security-misc.md.
 import { access, mkdir, readFile, writeFile, chmod, chown, rename, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
-import { spawn } from 'node:child_process';
-import { defineOp, type OpContext } from './registry.ts';
+import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
+import { stream } from './stream.ts';
 import { log } from '../log.ts';
 import { parsePasswd } from './users.ts';
 import { invalidateIds } from './fs.ts';
@@ -226,58 +226,6 @@ async function writeRootFile(path: string, content: string, mode = 0o644): Promi
 	await writeFile(tmp, content, { mode });
 	await chmod(tmp, mode);
 	await rename(tmp, path);
-}
-
-function streamExec(
-	cmd: string,
-	args: string[],
-	ctx: OpContext,
-	timeoutMs: number
-): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const child = spawn(cmd, args, {
-			env: {
-				PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
-				DEBIAN_FRONTEND: 'noninteractive',
-				LC_ALL: 'C.UTF-8',
-				HOME: '/root'
-			},
-			stdio: ['ignore', 'pipe', 'pipe'],
-			detached: true
-		});
-		ctx.emit('log', { line: `$ ${cmd} ${args.join(' ')}` });
-		const kill = () => {
-			if (child.pid) {
-				try {
-					process.kill(-child.pid, 'SIGTERM');
-				} catch {
-					/* gone */
-				}
-			}
-		};
-		const timer = setTimeout(kill, timeoutMs);
-		ctx.signal.addEventListener('abort', kill, { once: true });
-		for (const s of [child.stdout, child.stderr]) {
-			let buf = '';
-			s.setEncoding('utf8');
-			s.on('data', (c: string) => {
-				buf += c;
-				let nl: number;
-				while ((nl = buf.indexOf('\n')) >= 0) {
-					ctx.emit('log', { line: buf.slice(0, nl).replace(/\r$/, '') });
-					buf = buf.slice(nl + 1);
-				}
-			});
-		}
-		child.on('error', (e) => {
-			clearTimeout(timer);
-			reject(new AgentError('exec_failed', `${cmd}: ${e.message}`));
-		});
-		child.on('close', (code) => {
-			clearTimeout(timer);
-			resolve(code ?? 1);
-		});
-	});
 }
 
 // ---- users (extra) -----------------------------------------------------------------------------
@@ -537,7 +485,7 @@ defineOp('fail2ban.status', async () => {
 
 defineOp('fail2ban.install', async (_p, ctx) => {
 	const step = async (cmd: string, args: string[], timeoutMs = 900_000) => {
-		const code = await streamExec(cmd, args, ctx, timeoutMs);
+		const code = await stream(cmd, args, ctx, timeoutMs);
 		if (code !== 0) throw new AgentError('exec_failed', `${cmd} exited with ${code}`, { code });
 	};
 	await step('apt-get', ['update', '-qq']);

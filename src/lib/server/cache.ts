@@ -39,6 +39,21 @@ export class Cached<T, A extends unknown[] = []> {
 		return this.entries.get(keyOf(args)) ?? null;
 	}
 
+	/**
+	 * The value when it is there within `ms`, else null while it keeps loading for the next request:
+	 * a page never waits for a slow source.
+	 */
+	async within(ms: number, ...args: A): Promise<{ value: T; at: number } | null> {
+		let timer: NodeJS.Timeout | undefined;
+		const late = new Promise<null>((done) => (timer = setTimeout(() => done(null), ms)));
+		try {
+			const value = await Promise.race([this.get(...args).then((v) => ({ v })), late]);
+			return value && { value: value.v, at: this.peek(...args)?.at ?? Date.now() };
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
 	set(value: T, ...args: A): void {
 		this.entries.set(keyOf(args), { at: Date.now(), value });
 	}

@@ -4,6 +4,12 @@ import { z } from 'zod';
 
 export const PROTOCOL_VERSION = 1;
 
+/**
+ * For work that may take as long as it needs (a first backup, a copy to a slow disk): it runs in the
+ * background and can be stopped, so no clock ends it. Two weeks only clean up what never ends.
+ */
+export const UNLIMITED_MS = 14 * 86_400_000;
+
 export const agentErrorCode = z.enum([
 	'bad_request', // malformed frame or params failed validation
 	'unknown_op',

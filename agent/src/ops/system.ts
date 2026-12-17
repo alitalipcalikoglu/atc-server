@@ -433,7 +433,11 @@ defineOp('system.selfUsage', async ({ units, paths }) => {
 		Promise.all(units.map(unitUsage)),
 		Promise.all(
 			paths.map(async (path) => {
-				const r = await exec('du', ['-sb', '--', path], { timeoutMs: 300_000, okCodes: [0, 1] });
+				const r = await exec('du', ['-sb', '--', path], {
+					timeoutMs: 300_000,
+					worker: true,
+					okCodes: [0, 1]
+				});
 				return { path, bytes: Number(r.stdout.split('\t')[0] ?? 0) || 0 };
 			})
 		)

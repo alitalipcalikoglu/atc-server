@@ -142,6 +142,8 @@ export function runKind(kind: string): RunKind {
 	return kind.startsWith('db:') ? { kind: 'db', id: kind.slice(3) } : { kind: 'other' };
 }
 
+/** What the panel itself writes as the error of a run; anything else is the tool's own message. */
+export type RunError = 'interrupted' | 'stopped';
 export type RunStatus = 'running' | 'ok' | 'warning' | 'failed';
 export const runTone = (s: RunStatus): Tone =>
 	s === 'ok' ? 'ok' : s === 'warning' ? 'warn' : s === 'failed' ? 'err' : 'info';
@@ -173,16 +175,31 @@ export function backupIssues(input: {
 export type ActiveBackup =
 	| null
 	| { kind: 'install' }
-	| { kind: 'run' }
-	| { kind: 'check' }
+	| { kind: 'run'; repo?: string }
+	| { kind: 'check'; repo?: string }
+	| { kind: 'renameRepo'; repo: string; name: string }
 	| { kind: 'connect' }
-	| { kind: 'remove' }
-	| { kind: 'restore'; snapshot: string; shortId: string }
-	| { kind: 'pullDump'; snapshot: string; shortId: string; databaseId: string; name: string }
+	| { kind: 'remove'; repo: string; name: string; target: string }
+	| { kind: 'restore'; repo: string; snapshot: string; shortId: string }
+	| {
+			kind: 'pullDump';
+			repo: string;
+			snapshot: string;
+			shortId: string;
+			databaseId: string;
+			name: string;
+	  }
 	| { kind: 'run-log'; runId: number }
 	| { kind: 'browse'; path: string }
-	| { kind: 'deleteSnapshot'; snapshot: string; shortId: string; label: string; time: string }
-	| { kind: 'deleteAllSnapshots'; count: number; filter: SnapshotFilter };
+	| {
+			kind: 'deleteSnapshot';
+			repo: string;
+			snapshot: string;
+			shortId: string;
+			label: string;
+			time: string;
+	  }
+	| { kind: 'deleteAllSnapshots'; repo: string; count: number; filter: SnapshotFilter };
 
 /** restic lists this many of the newest snapshots per host and path set. */
 export const SNAPSHOT_LIMIT = 200;

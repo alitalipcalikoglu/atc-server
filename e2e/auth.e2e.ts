@@ -26,18 +26,21 @@ test.describe('signed out', () => {
 		await expect(target).toHaveValue('/apps/some-app?tab=files');
 	});
 
-	// regression: a lost connection replaced the form with an error page
-	test('a request that cannot be sent leaves the form as it was typed', async ({ page }) => {
-		await page.goto('/login');
-		await page.getByLabel('Kullanıcı adı').fill('admin');
-		await page.getByLabel('Parola').fill('x');
-		await page.route('**/login*', (r) =>
-			r.request().method() === 'POST' ? r.abort() : r.continue()
-		);
-		await page.getByRole('button', { name: 'Giriş yap' }).click();
-		await expect(page.getByText(/İstek gönderilemedi/)).toBeVisible();
-		await expect(page.getByLabel('Kullanıcı adı')).toHaveValue('admin');
-		await expect(page.getByRole('button', { name: 'Giriş yap' })).toBeEnabled();
+	test.describe('with a lost connection', () => {
+		test.use({ requestsFail: true });
+		// regression: a lost connection replaced the form with an error page
+		test('a request that cannot be sent leaves the form as it was typed', async ({ page }) => {
+			await page.goto('/login');
+			await page.getByLabel('Kullanıcı adı').fill('admin');
+			await page.getByLabel('Parola').fill('x');
+			await page.route(/\/login/, (r) =>
+				r.request().method() === 'POST' ? r.abort() : r.continue()
+			);
+			await page.getByRole('button', { name: 'Giriş yap' }).click();
+			await expect(page.getByText(/İstek gönderilemedi/)).toBeVisible();
+			await expect(page.getByLabel('Kullanıcı adı')).toHaveValue('admin');
+			await expect(page.getByRole('button', { name: 'Giriş yap' })).toBeEnabled();
+		});
 	});
 
 	test('the login page is reachable in English and keeps the locale in redirects', async ({
@@ -109,7 +112,8 @@ test.describe('signed out', () => {
 		await dialog.getByRole('button', { name: 'Çıkış yap', exact: true }).click();
 		await expect(page).toHaveURL(/\/login$/);
 		await page.goto('/');
-		await expect(page).toHaveURL(/\/login\?next=%2F$/);
+		// the home page needs no return address
+		await expect(page).toHaveURL(/\/login$/);
 		expect(auditActions()).toContain('auth.logout');
 	});
 

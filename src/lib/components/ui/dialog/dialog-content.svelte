@@ -8,7 +8,7 @@
 	import DialogPortal from "./dialog-portal.svelte";
 	import type { Snippet } from "svelte";
 	import type { ComponentProps } from "svelte";
-	import { DIALOG_SIZES, DIALOG_SIZE_CLASSES, type DialogSize } from "#lib/dialog-size.js";
+	import { DIALOG_PHONE_FULL_CLASS, DIALOG_SIZES, DIALOG_SIZE_CLASSES, type DialogSize } from "#lib/dialog-size.js";
 	import * as m from "#lib/paraglide/messages.js";
 
 	let {
@@ -19,6 +19,7 @@
 		showCloseButton = true,
 		resizable = true,
 		size = $bindable("sm"),
+		phoneFull = false,
 		...restProps
 	}: WithoutChildrenOrChild<DialogPrimitive.ContentProps> & {
 		portalProps?: WithoutChildrenOrChild<ComponentProps<typeof DialogPortal>>;
@@ -28,6 +29,8 @@
 		resizable?: boolean;
 		/** The current preset size; panes inside follow it through `group-data-[size=…]` variants. */
 		size?: DialogSize;
+		/** Fill the whole screen on phones: logs and other content that needs the room. */
+		phoneFull?: boolean;
 	} = $props();
 	const sizeLabels: Record<DialogSize, () => string> = {
 		sm: m.dialog_size_small,
@@ -49,7 +52,8 @@
 			"group max-h-[calc(100dvh-2rem)] overflow-y-auto bg-popover text-popover-foreground data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 ring-foreground/10 grid max-w-[calc(100%_-_2rem)] gap-6 rounded-xl p-6 text-sm ring-1 duration-100 sm:max-w-md fixed top-1/2 left-1/2 z-50 w-full -translate-x-1/2 -translate-y-1/2 outline-none",
 			className,
 			// after the caller's class so a chosen size overrides a dialog's own width
-			size !== "sm" && DIALOG_SIZE_CLASSES[size]
+			size !== "sm" && DIALOG_SIZE_CLASSES[size],
+			phoneFull && DIALOG_PHONE_FULL_CLASS
 		)}
 		{...restProps}
 	>

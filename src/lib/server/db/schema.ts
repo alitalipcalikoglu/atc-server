@@ -264,6 +264,18 @@ export const dbDump = sqliteTable(
 	(t) => [index('db_dump_database_idx').on(t.databaseId, t.id)]
 );
 
+/** Where backups go: any number of restic repositories; the whole specification is encrypted. */
+export const backupRepo = sqliteTable('backup_repo', {
+	id: text('id').primaryKey(),
+	/** Empty: named after its target (the repository that existed before there could be several). */
+	name: text('name').notNull(),
+	configEnc: text('config_enc').notNull(),
+	/** Part of the scheduled backups and checks. */
+	scheduled: integer('scheduled', { mode: 'boolean' }).notNull().default(true),
+	createdAt: text('created_at').notNull(),
+	updatedAt: text('updated_at').notNull()
+});
+
 /** restic runs started by the scheduler or by hand (phase 11). */
 export const backupRun = sqliteTable(
 	'backup_run',
@@ -271,6 +283,8 @@ export const backupRun = sqliteTable(
 		id: integer('id').primaryKey({ autoIncrement: true }),
 		/** files | db:<database id> | forget | check | restore */
 		kind: text('kind').notNull(),
+		/** The repository; kept after its connection is removed. */
+		repoId: text('repo_id'),
 		trigger: text('trigger', { enum: ['schedule', 'manual'] }).notNull(),
 		status: text('status', { enum: ['running', 'ok', 'warning', 'failed'] }).notNull(),
 		startedAt: text('started_at').notNull(),
@@ -281,7 +295,10 @@ export const backupRun = sqliteTable(
 		log: text('log').notNull().default(''),
 		error: text('error')
 	},
-	(t) => [index('backup_run_started_idx').on(t.startedAt)]
+	(t) => [
+		index('backup_run_started_idx').on(t.startedAt),
+		index('backup_run_kind_idx').on(t.kind, t.startedAt)
+	]
 );
 
 /** Notification channels (phase 12). `config_enc` is the encrypted JSON config of the channel. */

@@ -2,6 +2,7 @@
 // two deploys of the same checkout never overlap. Output streams line by line to the caller.
 import { spawn } from 'node:child_process';
 import { defineOp, type OpContext } from './registry.ts';
+import { asWorker } from '../worker.ts';
 import { resolveGroup, resolveUser } from './fs.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 
@@ -67,12 +68,14 @@ function runStep(
 		const started = Date.now();
 		let status: StepResult['status'] = 'ok';
 		let child: ReturnType<typeof spawn>;
+		// a build may use every free processor, but never at the cost of the running services
+		const run = asWorker(step.cmd, step.args, { quiet: false, uid: opts.uid, gid: opts.gid });
+		const own = run.cmd === step.cmd ? { uid: opts.uid, gid: opts.gid } : {};
 		try {
-			child = spawn(step.cmd, step.args, {
+			child = spawn(run.cmd, run.args, {
 				cwd: step.cwd ?? opts.cwd,
 				env: opts.env,
-				uid: opts.uid,
-				gid: opts.gid,
+				...own,
 				stdio: ['ignore', 'pipe', 'pipe'],
 				detached: true
 			});
@@ -125,8 +128,11 @@ function runStep(
 			opts.onLine('err', `${step.cmd}: ${e.message}`);
 			status = 'failed';
 		});
-		child.on('close', (code) => {
+		child.on('close', (code, signal) => {
 			clearTimeout(timer);
+			// nobody here sends SIGKILL without saying so: the kernel ended it at the memory limit
+			if (signal === 'SIGKILL' && status === 'ok')
+				opts.onLine('err', 'killed: the step needed more memory than background work may use');
 			opts.signal.removeEventListener('abort', onAbort);
 			if (status === 'ok' && !step.okCodes.includes(code ?? -1)) status = 'failed';
 			resolve({ name: step.name, code, ms: Date.now() - started, status });

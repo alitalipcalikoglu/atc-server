@@ -15,6 +15,14 @@ export const jobsTray = {
 	get running() {
 		return jobs.filter((j) => j.status === 'running').length;
 	},
+	/** Asks the server to stop a job; its end arrives through its stream. */
+	async cancel(id: string): Promise<boolean> {
+		try {
+			return (await fetch(`/api/jobs/${id}/cancel`, { method: 'POST' })).ok;
+		} catch {
+			return false;
+		}
+	},
 	async refresh(): Promise<void> {
 		try {
 			const res = await fetch('/api/jobs', { headers: { accept: 'application/json' } });

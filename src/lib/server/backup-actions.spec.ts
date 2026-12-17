@@ -30,11 +30,14 @@ import {
 	planAction,
 	planFlagAction,
 	removeAction,
+	renameRepoAction,
 	restoreAction,
 	runAction,
 	testAction
 } from './backup-actions.js';
-import { fakeRestic, getPlan, getRepo } from './backups.js';
+import { fakeRestic } from './backup-fake.js';
+import { listRepos } from './backup-repos.js';
+import { getPlan } from './backups.js';
 import { resetJobs } from './jobs.js';
 import { stopScheduler } from './scheduler.js';
 
@@ -49,6 +52,8 @@ function event(fields: Record<string, string> = {}) {
 		getClientAddress: () => '127.0.0.1'
 	} as unknown as RequestEvent;
 }
+const repoId = () => listRepos(state.db!)[0].id;
+const snapshots = () => Object.values(fakeRestic().repos).flatMap((r) => r.snapshots);
 const settle = () => new Promise((r) => setTimeout(r, 120));
 const local = (password = 'correct-horse-battery') => ({
 	kind: 'local',
@@ -78,9 +83,7 @@ describe('backup actions', () => {
 		state.audits.length = 0;
 		Object.assign(fakeRestic(), {
 			installed: true,
-			initialized: false,
-			password: null,
-			snapshots: []
+			repos: {}
 		});
 	});
 	afterEach(() => {
@@ -104,26 +107,26 @@ describe('backup actions', () => {
 		expect(r).toMatchObject({ ok: false });
 		const errors = (r as { fieldErrors: Record<string, string> }).fieldErrors;
 		expect(Object.keys(errors)).toEqual(expect.arrayContaining(['endpoint', 'bucket', 'password']));
-		expect(getRepo(state.db!)).toBeNull();
+		expect(listRepos(state.db!)).toEqual([]);
 	});
 
 	it('connects a repository without leaking secrets into the audit log', async () => {
 		const r = await connectAction(event(local()));
 		expect(r).toMatchObject({ ok: true, existed: false });
-		expect(getRepo(state.db!)).toMatchObject({ kind: 'local' });
+		expect(listRepos(state.db!)).toMatchObject([{ spec: { kind: 'local' } }]);
 		expect(JSON.stringify(state.audits)).not.toContain('correct-horse');
 		expect(await connectAction(event(local()))).toMatchObject({ ok: false });
 	});
 
 	it('maps a wrong password on re-open to the password field', async () => {
 		await connectAction(event(local()));
-		await removeAction(event());
-		expect(getRepo(state.db!)).toBeNull();
+		await removeAction(event({ repo: repoId() }));
+		expect(listRepos(state.db!)).toEqual([]);
 		const r = await connectAction(event(local('another-password-1')));
 		expect(r).toMatchObject({ ok: false });
 		expect((r as { fieldErrors: Record<string, string> }).fieldErrors.password).toBeTruthy();
 		expect(await connectAction(event(local()))).toMatchObject({ ok: true, existed: true });
-		expect(await testAction(event())).toMatchObject({ ok: true });
+		expect(await testAction(event({ repo: repoId() }))).toMatchObject({ ok: true });
 	});
 
 	it('validates and saves the plan', async () => {
@@ -167,7 +170,7 @@ describe('backup actions', () => {
 
 	it('accepts an empty repository password (unencrypted repository)', async () => {
 		expect(await connectAction(event(local('')))).toMatchObject({ ok: true });
-		expect(getRepo(state.db!)?.password).toBe('');
+		expect(listRepos(state.db!)[0]?.spec.password).toBe('');
 		expect((await connectAction(event(local('short')))) as { ok: boolean }).toMatchObject({
 			ok: false
 		});
@@ -191,19 +194,38 @@ describe('backup actions', () => {
 		});
 	});
 
+	it('renames a repository, never to the name of another one', async () => {
+		await connectAction(event({ ...local(), name: 'Evdeki NAS' }));
+		await connectAction(event({ ...local(), path: '/mnt/usb', name: '' }));
+		const [first, second] = listRepos(state.db!);
+		expect([first.name, second.name]).toEqual(['Evdeki NAS', 'usb']);
+		expect(await renameRepoAction(event({ repo: second.id, name: 'Evdeki NAS' }))).toMatchObject({
+			ok: false
+		});
+		expect(await renameRepoAction(event({ repo: second.id, name: 'USB disk' }))).toMatchObject({
+			ok: true
+		});
+		expect(listRepos(state.db!)[1].name).toBe('USB disk');
+		expect(await renameRepoAction(event({ repo: 'gone', name: 'x' }))).toMatchObject({ ok: false });
+	});
+
 	it('runs a backup and a check as jobs, then restores a file snapshot', async () => {
-		expect(await runAction(event())).toMatchObject({ ok: false });
+		expect(await runAction(event({ repos: '' }))).toMatchObject({ ok: false });
 		await connectAction(event(local()));
-		const run = await runAction(event());
+		const run = await runAction(event({ repos: repoId() }));
 		expect(run).toMatchObject({ ok: true });
 		expect(run.ok && typeof run.jobId).toBe('string');
 		await settle();
-		expect(fakeRestic().snapshots.some((s) => s.tags.includes('files'))).toBe(true);
-		expect(await checkAction(event())).toMatchObject({ ok: true });
+		expect(snapshots().some((s) => s.tags.includes('files'))).toBe(true);
+		expect(await checkAction(event({ repos: repoId() }))).toMatchObject({ ok: true });
 		await settle();
-		const snap = fakeRestic().snapshots.find((s) => s.tags.includes('files'))!;
-		expect(await restoreAction(event({ snapshot: 'deadbeef' }))).toMatchObject({ ok: false });
-		expect(await restoreAction(event({ snapshot: snap.id }))).toMatchObject({ ok: true });
+		const snap = snapshots().find((s) => s.tags.includes('files'))!;
+		expect(await restoreAction(event({ repo: repoId(), snapshot: 'deadbeef' }))).toMatchObject({
+			ok: false
+		});
+		expect(await restoreAction(event({ repo: repoId(), snapshot: snap.id }))).toMatchObject({
+			ok: true
+		});
 		await settle();
 		expect(state.audits.map((a) => a.action)).toEqual(
 			expect.arrayContaining(['backups.run', 'backups.check', 'backups.restore'])

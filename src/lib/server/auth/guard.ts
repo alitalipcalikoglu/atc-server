@@ -1,5 +1,5 @@
 import { error, redirect, type RequestEvent } from '@sveltejs/kit';
-import { localizeHref } from '#lib/paraglide/runtime.js';
+import { loginPath } from './next-page.js';
 import { sudoActive } from './sessions.js';
 
 /** Guard for sensitive actions: a live session (password + TOTP at sign-in) passes; otherwise sign in again. */
@@ -11,7 +11,7 @@ export function requireSudo(event: Pick<RequestEvent, 'locals' | 'url'>): void {
 	);
 	const query = params.toString();
 	const next = event.url.pathname + (query ? `?${query}` : '');
-	redirect(303, `${localizeHref('/login')}?next=${encodeURIComponent(next)}`);
+	redirect(303, loginPath(next));
 }
 
 /** API variant: 403 JSON instead of a redirect, for fetch/XHR callers. */

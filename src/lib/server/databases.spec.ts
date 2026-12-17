@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ops, type OpName } from '#lib/shared/agent/ops.js';
 import { createDb, runMigrations } from './db/index.js';
 import {
 	allocateDbPort,
@@ -117,8 +118,10 @@ describe('managed databases', () => {
 		const row = createDatabase(databaseInput.parse({ name: 'Shop', engine: 'postgres' }), db);
 		const calls: string[] = [];
 		const agent = {
-			call: vi.fn((op: string) => {
+			call: vi.fn((op: OpName, params: unknown) => {
 				calls.push(op);
+				// what the real agent would refuse must not pass here either
+				ops[op].params.parse(params);
 				if (op === 'docker.container.create') return Promise.resolve({ ok: true, id: 'abc' });
 				if (op === 'docker.exec') return Promise.resolve({ ok: true, exitCode: 0, bytes: 777 });
 				return Promise.resolve({ ok: true });

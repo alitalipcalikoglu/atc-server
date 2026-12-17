@@ -110,3 +110,26 @@ test('the global loader shows while a page loads and is idle once the data is co
 	await expect(page.getByTestId('process-row')).toHaveCount(8);
 	await page.unroute('**/services/__data.json**');
 });
+
+test('logo and name lead home; text of controls cannot be selected', async ({ page }, t) => {
+	await page.goto('/docker');
+	const brand = page.getByTestId('brand').filter({ visible: true });
+	await brand.click();
+	await expect(page).toHaveURL(/\/$/);
+	const selectable = (selector: string) =>
+		page
+			.locator(selector)
+			.filter({ visible: true })
+			.first()
+			.evaluate((el) => getComputedStyle(el).userSelect);
+	await page.goto('/backups?tab=plan');
+	for (const s of ['[data-testid="brand"]', '[role="tab"], [data-slot="tabs-trigger"]', 'label'])
+		expect(await selectable(s), s).toBe('none');
+	expect(await selectable('main button')).toBe('none');
+	// what is read stays selectable
+	expect(await selectable('h1')).not.toBe('none');
+	if (t.project.name === 'phone') await page.locator('[data-sidebar="trigger"]').first().click();
+	expect(await selectable('[data-sidebar="sidebar"]')).toBe('none');
+	await page.goto('/server');
+	expect(await selectable('[data-slot="badge"]')).toBe('none');
+});

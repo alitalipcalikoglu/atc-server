@@ -1,5 +1,6 @@
 import { startServer } from './server.ts';
 import { log } from './log.ts';
+import { prepareWorkers, workerMain } from './worker-process.ts';
 import { AGENT_VERSION } from './version.ts';
 import './ops/system.ts';
 import './ops/patches.ts';
@@ -23,6 +24,14 @@ import './ops/rclone.ts';
 import './ops/remote-disks.ts';
 import './ops/deps.ts';
 
+// `--worker <op>`: this process is one background operation, not the agent
+const workerOp = process.argv[2] === '--worker' ? process.argv[3] : undefined;
+if (workerOp !== undefined) process.exit(await workerMain(workerOp));
+
+// File requests wait for their disk on these threads. With the default four, one dead network disk
+// would stop every other request; read by libuv when the first of them starts.
+process.env.UV_THREADPOOL_SIZE ??= '32';
+
 const socketPath = process.env.AGENT_SOCKET ?? '/run/atc-server/agent.sock';
 const gidRaw = process.env.AGENT_SOCKET_GID;
 const gid = gidRaw ? Number(gidRaw) : undefined;
@@ -31,6 +40,7 @@ if (gidRaw && (!Number.isInteger(gid) || gid! < 0)) {
 	process.exit(2);
 }
 
+await prepareWorkers();
 const server = await startServer({ socketPath, gid });
 log.info({ version: AGENT_VERSION, uid: process.getuid?.() }, 'atc-agent started');
 

@@ -4,10 +4,25 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Eklenenler
+- Yedekler › Depolar: istediğiniz kadar yedek deposu bağlanır; yerel klasör, takılı ya da uzak disk, SFTP ve S3. Klasör diskten başlayarak seçilir. Zamanlanmış yedek, açık olan her depoya sırayla alınır; biri başarısız olursa diğerleri sürer. Var olan depo kendiliğinden listeye geçer.
+- Şimdi yedekle ve Depoyu doğrula: hangi depolar için çalışacağı seçilir.
+- Uzun işler durdurulabilir: yedekleme, geri yükleme, kopyalama, arşivleme, silme.
+
 ### Değişenler
+- Ağır işler (yedekleme, kopyalama, arşiv, silme, uygulama derlemesi, paket kurulumu) ayrı, düşük öncelikli işçilerde çalışır. Ne kadar sürerlerse sürsünler siteler, veritabanları ve panel önceliklidir; belleğin en çok dörtte üçünü kullanabilirler.
+- Yedekleme, geri yükleme ve veritabanı dökümünde süre sınırı yok.
+- Arka plan işleri büyük bir pencerede açılır: solda liste, sağda seçilen işin canlı çıktısı; telefonda tam ekran.
+- Ana sayfadan girişe yönlenince adres sade `/login` olur.
+- Menüdeki logo ve ad ana sayfaya götürür. Menü, sekme, düğme ve etiket yazıları seçilmez.
 - Bütün formlar tek ortak koddan gönderilir.
 
 ### Düzeltilenler
+- Yedekler: diski bağlı olmayan bir depoya yedek alınmaz; önceden yedek, sunucunun kendi diskine yazılabilirdi.
+- Yedekler: yavaş bir depo sayfanın açılmasını bekletiyordu.
+- Yedekler › Plan: zamanlama açılınca "kapatıldı" yazıyordu.
+- Panel yeniden başlayınca yarıda kalan yedek sonsuza kadar "çalışıyor" görünüyordu.
+- Giriş ve kurulum sayfalarında bildirimler görünmüyordu.
 - Formlar: sunucuya ulaşılamadığında bazı formlar hiçbir şey göstermiyor, giriş ve ayar formları hata sayfasına dönüp yazılanı siliyordu. Artık hepsi nedeni söyler ve yazılan yerinde kalır.
 
 ## [1.6.0] - 2026-12-17

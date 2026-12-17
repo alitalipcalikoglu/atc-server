@@ -22,9 +22,10 @@ import { parseTheme, THEME_COOKIE } from '#lib/server/theme.js';
 import { startSampler } from '#lib/server/metrics.js';
 import { applyCaddyOnBoot } from '#lib/server/sites.js';
 import { startScheduler } from '#lib/server/scheduler.js';
-import { registerSchedules } from '#lib/server/backups.js';
+import { closeInterruptedRuns, registerSchedules } from '#lib/server/backups.js';
 import { startNotifications } from '#lib/server/notify/index.js';
 import { startUpdateChecks } from '#lib/server/updates.js';
+import { loginPath } from '#lib/server/auth/next-page.js';
 import { registerMaintenance } from '#lib/server/maintenance.js';
 
 if (!building) {
@@ -33,6 +34,7 @@ if (!building) {
 	pruneLoginAttempts();
 	ensureSetupToken();
 	startSampler();
+	closeInterruptedRuns();
 	registerSchedules();
 	startNotifications();
 	startUpdateChecks();
@@ -107,9 +109,9 @@ const handleAuth: Handle = ({ event, resolve }) => {
 			});
 		}
 		// Before the first user exists everything leads to the wizard.
-		const target = isSetupDone() ? localizeHref('/login') : localizeHref('/setup');
+		if (!isSetupDone()) return redirectTo(localizeHref('/setup'));
 		const next = event.request.method === 'GET' ? pathname + event.url.search : '/';
-		return redirectTo(isSetupDone() ? `${target}?next=${encodeURIComponent(next)}` : target);
+		return redirectTo(loginPath(next));
 	}
 	if (found && isGuestOnlyPath(pathname)) return redirectTo(localizeHref('/'));
 	return resolve(event);

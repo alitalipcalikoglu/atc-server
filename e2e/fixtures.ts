@@ -25,8 +25,10 @@ function awaitHydration(page: Page): void {
 }
 
 /** Every test fails on console errors (CSP violations included) and uncaught page errors. */
-export const test = base.extend<{ page: Page }>({
-	page: async ({ page }, use) => {
+export const test = base.extend<{ page: Page; requestsFail: boolean }>({
+	/** The test cuts requests off itself: what the browser and the framework log about it is fine. */
+	requestsFail: [false, { option: true }],
+	page: async ({ page, requestsFail }, use) => {
 		awaitHydration(page);
 		const problems: string[] = [];
 		page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
@@ -35,7 +37,11 @@ export const test = base.extend<{ page: Page }>({
 				problems.push(`console.error: ${msg.text()}`);
 		});
 		await use(page);
-		expect(problems, 'console errors and page errors').toEqual([]);
+		const cut = /net::ERR_FAILED|TypeError: Failed to fetch/;
+		expect(
+			problems.filter((p) => !(requestsFail && cut.test(p))),
+			'console errors and page errors'
+		).toEqual([]);
 	}
 });
 

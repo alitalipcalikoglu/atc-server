@@ -1,6 +1,7 @@
 <script lang="ts">
 	import './layout.css';
 	import AppHead from '#lib/components/app/AppHead.svelte';
+	import Toaster from '#lib/components/app/Toaster.svelte';
 	import { DEFAULT_APP_NAME } from '#lib/brand.js';
 	import { setDateTimePrefs } from '#lib/datetime-prefs.svelte.js';
 	import type { LayoutProps } from './$types';
@@ -23,3 +24,5 @@
 <AppHead appName={DEFAULT_APP_NAME} />
 
 {@render children()}
+<!-- here and not in the signed-in layout: signing in and the first setup report with toasts too -->
+<Toaster theme={data.theme} />

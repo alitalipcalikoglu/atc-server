@@ -58,8 +58,8 @@
 		if (vals.name === copyName(e, vals.dest)) vals.name = copyName(e, dest);
 		vals.dest = dest;
 	}
-	/** A quick transfer is a toast; a long one goes on in the job dialog. */
-	function transferred(kind: 'copy' | 'move', data: Data, done: string): void {
+	/** Quick work is a toast; what takes longer goes on in the job dialog. */
+	function settled(kind: FileJob, data: Data, done: string): void {
 		if (typeof data.jobId === 'string') onjob(kind, data.jobId);
 		else toast.success(done);
 	}
@@ -234,7 +234,7 @@
 		action={act('copy')}
 		fields={{ from: entry.path }}
 		submitLabel={m.files_copy_submit()}
-		onsuccess={(data: Data) => transferred('copy', data, m.files_copy_done({ name }))}
+		onsuccess={(data: Data) => settled('copy', data, m.files_copy_done({ name }))}
 	>
 		{#snippet children(errors: Record<string, string>)}
 			<FolderField
@@ -267,8 +267,7 @@
 		fields={{ from: entry.path }}
 		submitLabel={m.files_move_submit()}
 		disabled={vals.dest === parentPath(entry.path)}
-		onsuccess={(data: Data) =>
-			transferred('move', data, m.files_move_done({ name, dest: vals.dest }))}
+		onsuccess={(data: Data) => settled('move', data, m.files_move_done({ name, dest: vals.dest }))}
 	>
 		{#snippet children(errors: Record<string, string>)}
 			<FolderField
@@ -295,7 +294,7 @@
 		action={act('delete')}
 		fields={{ path: entry.path, recursive: entry.type === 'dir' ? '1' : '0' }}
 		submitLabel={m.files_delete_confirm()}
-		onsuccess={() => toast.success(m.files_delete_done({ name }))}
+		onsuccess={(data: Data) => settled('delete', data, m.files_delete_done({ name }))}
 	/>
 {/if}
 
@@ -312,7 +311,7 @@
 			origGroup: entry.group
 		}}
 		submitLabel={m.files_perms_submit()}
-		onsuccess={() => toast.success(m.files_perms_done({ name }))}
+		onsuccess={(data: Data) => settled('perms', data, m.files_perms_done({ name }))}
 	>
 		{#snippet children(errors: Record<string, string>)}
 			<TextField

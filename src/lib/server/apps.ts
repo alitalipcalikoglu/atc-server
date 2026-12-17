@@ -9,6 +9,7 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { app, deploy, site } from '#lib/server/db/schema.js';
 import { generateDeployKey } from '#lib/server/deploy.js';
 import { slugify } from '#lib/server/sites.js';
+import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 
 export type AppRow = typeof app.$inferSelect;
 export type DeployRow = typeof deploy.$inferSelect;
@@ -456,7 +457,7 @@ export async function destroyApp(row: AppRow, db: Db = getDb()): Promise<void> {
 		.call('users.delete', { name: row.user, removeHome: false }, { timeoutMs: 60_000 })
 		.catch(() => undefined);
 	await agent
-		.call('fs.delete', { paths: [row.dir], recursive: true }, { timeoutMs: 300_000 })
+		.call('fs.delete', { paths: [row.dir], recursive: true }, { timeoutMs: UNLIMITED_MS })
 		.catch(() => undefined);
 	deleteAppRow(row.id, db);
 }

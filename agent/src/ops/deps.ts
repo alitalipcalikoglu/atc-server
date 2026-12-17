@@ -109,7 +109,7 @@ async function pm2Version(): Promise<string | null> {
 }
 
 defineOp('deps.status', async ({ refresh }) => {
-	if (refresh) await exec('apt-get', ['update', '-qq'], { timeoutMs: 300_000 });
+	if (refresh) await exec('apt-get', ['update', '-qq'], { timeoutMs: 300_000, worker: true });
 	const restic = await resticVersion();
 	const rclone = await rcloneVersion();
 	const items: Item[] = [

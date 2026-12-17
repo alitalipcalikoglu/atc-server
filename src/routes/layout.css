@@ -242,3 +242,23 @@ html {
 		width: 100%;
 	}
 }
+
+/* Controls are pressed, not read: a drag or a double tap must not mark their text. One rule for the
+   menu, tabs, buttons, badges and field labels of every page. */
+[data-slot='sidebar'],
+[data-slot='sidebar-container'],
+[data-sidebar='sidebar'],
+[data-slot='badge'],
+[data-slot='button'],
+[data-slot='label'],
+[data-slot='tabs-list'],
+[data-slot='tabs-trigger'],
+[data-testid='brand'],
+button,
+label,
+[role='tab'],
+[role='menuitem'],
+[role='radio'] {
+	-webkit-user-select: none;
+	user-select: none;
+}

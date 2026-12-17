@@ -81,7 +81,10 @@ defineOp('runtime.install', async ({ version }, ctx: OpContext) => {
 	const staging = `${dest}.staging`;
 	await rm(staging, { recursive: true, force: true });
 	await mkdir(staging, { recursive: true });
-	await exec('tar', ['-xJf', tmp, '-C', staging, '--strip-components=1'], { timeoutMs: 300_000 });
+	await exec('tar', ['-xJf', tmp, '-C', staging, '--strip-components=1'], {
+		timeoutMs: 300_000,
+		worker: true
+	});
 	await rm(tmp, { force: true });
 	await rename(staging, dest);
 	await chmod(dest, 0o755);

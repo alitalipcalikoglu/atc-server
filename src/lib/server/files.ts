@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
 import { formatBytes } from '#lib/format.js';
 import { absPath } from '#lib/shared/agent/ops.js';
+import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 
 export const pathParam = absPath;
 
@@ -61,7 +62,7 @@ export function downloadStream(path: string): ReadableStream<Uint8Array> {
 					'fs.download',
 					{ path },
 					{
-						timeoutMs: 6 * 3600_000,
+						timeoutMs: UNLIMITED_MS,
 						signal: controller.signal,
 						onEvent: (event, data) => {
 							if (cancelled || event !== 'log') return;
@@ -138,11 +139,13 @@ const LINE_EVENT = (event: string, data: unknown, emit: (line: string) => void):
 /** Job body for kind `files.extract`: runs fs.extract and forwards its log and progress lines. */
 export async function runExtract(
 	emit: (line: string) => void,
-	params: { archive: string; dest: string; stripTop: boolean }
+	params: { archive: string; dest: string; stripTop: boolean },
+	signal?: AbortSignal
 ): Promise<{ ok: true; entries: number; bytes: number }> {
 	emit(`${params.archive} -> ${params.dest}`);
 	return agent.call('fs.extract', params, {
-		timeoutMs: 6 * 3600_000,
+		timeoutMs: UNLIMITED_MS,
+		signal,
 		onEvent: (event, data) => LINE_EVENT(event, data, emit)
 	});
 }
@@ -150,11 +153,13 @@ export async function runExtract(
 /** Job body for kind `files.compress`. */
 export async function runCompress(
 	emit: (line: string) => void,
-	params: { paths: string[]; archive: string; format: 'zip' | 'tar.gz' }
+	params: { paths: string[]; archive: string; format: 'zip' | 'tar.gz' },
+	signal?: AbortSignal
 ): Promise<{ ok: true; size: number }> {
 	emit(`${params.paths.length} -> ${params.archive}`);
 	return agent.call('fs.compress', params, {
-		timeoutMs: 6 * 3600_000,
+		timeoutMs: UNLIMITED_MS,
+		signal,
 		onEvent: (event, data) => LINE_EVENT(event, data, emit)
 	});
 }
@@ -162,12 +167,14 @@ export async function runCompress(
 /** Job body for kinds `files.copy` and `files.move`: one line per changed percentage. */
 export async function runTransfer(
 	emit: (line: string) => void,
-	params: { from: string; to: string; move: boolean }
+	params: { from: string; to: string; move: boolean },
+	signal?: AbortSignal
 ): Promise<{ ok: true; bytes: number; files: number }> {
 	emit(`${params.from} -> ${params.to}`);
 	let last = -1;
 	return agent.call('fs.transfer', params, {
-		timeoutMs: 24 * 3600_000,
+		timeoutMs: UNLIMITED_MS,
+		signal,
 		onEvent: (event, data) => {
 			if (event !== 'progress') return;
 			const { bytes, total } = data as { bytes: number; total: number };
@@ -179,6 +186,8 @@ export async function runTransfer(
 	});
 }
 
+export const DELETE_JOB = 'files.delete';
+export const PERMS_JOB = 'files.perms';
 export const COPY_JOB = 'files.copy';
 export const MOVE_JOB = 'files.move';
 export const EXTRACT_JOB = 'files.extract';

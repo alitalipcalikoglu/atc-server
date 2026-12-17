@@ -3,14 +3,16 @@
 // child's environment. Output is `--json` NDJSON; exit codes follow restic's table (3 = warning).
 // Research: docs/research/restic.md.
 import { randomBytes } from 'node:crypto';
-import { access, chmod, mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { access, chmod, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { defineOp, type OpContext } from './registry.ts';
 import { downloadVerified, goArch } from '../download.ts';
 import { exec } from '../exec.ts';
+import { mountOf, mountPoints } from '../mounts.ts';
+import { asWorker, workerCpus } from '../worker.ts';
 import { log } from '../log.ts';
-import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
 import type {
 	OpResult,
 	ResticPolicy,
@@ -133,9 +135,25 @@ export function assetFor(machine: string): string {
 	return `restic_${RESTIC_VERSION}_linux_${goArch(machine)}.bz2`;
 }
 
+/** What a cleanup did, as a sentence; its progress messages say nothing. */
+export function pruneLine(j: { message_type?: string; blobs?: unknown }): string | null {
+	if (j.message_type !== 'summary') return null;
+	const b = j.blobs as { remove_total?: number; remaining?: number } | undefined;
+	return b ? `prune: removed ${b.remove_total ?? 0} blobs, ${b.remaining ?? 0} remain` : null;
+}
+
+export const OWN_FOLDER = 'atc-restic';
+/** The folder of a repository on a disk: the chosen one when it is empty or is a repository. */
+export function repoFolder(path: string, names: readonly string[]): string {
+	const isRepo = names.includes('config') && names.includes('keys');
+	return names.length === 0 || isRepo ? path : `${path === '/' ? '' : path}/${OWN_FOLDER}`;
+}
+
 // ---- runner ------------------------------------------------------------------------------------
 type RunOptions = {
 	repo: ResticRepo;
+	/** A page waits for it: run at normal priority. Everything else is a background worker. */
+	foreground?: boolean;
 	/** Extra secret file written next to the password file; `{envFile}` in args becomes its path. */
 	envFile?: Record<string, string>;
 	timeoutMs: number;
@@ -163,7 +181,18 @@ async function passwordEnv(dir: string, password: string): Promise<Record<string
 	return { RESTIC_PASSWORD_FILE: pwFile };
 }
 
+/** Refuses to work on a disk that is not there; a dead one is found out here and not hours later. */
+async function assertReachable(repo: ResticRepo): Promise<void> {
+	if (repo.kind !== 'local' || !repo.mount) return;
+	if (!(await mountPoints()).includes(repo.mount))
+		throw new AgentError('conflict', `${repo.mount}: the disk is not connected`);
+	await exec('stat', ['-f', '--', repo.mount], { timeoutMs: 15_000 }).catch(() => {
+		throw new AgentError('conflict', `${repo.mount}: the disk does not answer`);
+	});
+}
+
 async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
+	await assertReachable(o.repo);
 	const { repository, env, args: repoArgs } = repoEnv(o.repo);
 	const dir = `${RESTIC_RUN}/restic-${randomBytes(6).toString('hex')}`;
 	await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -182,25 +211,32 @@ async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
 	}
 	try {
 		return await new Promise<RunResult>((resolve, reject) => {
-			const child = spawn(
-				RESTIC_BIN,
-				['--json', '--retry-lock', '5m', ...repoArgs, ...passwordArgs(o.repo.password), ...args],
-				{
-					env: {
-						PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
-						HOME: '/root',
-						LANG: 'C.UTF-8',
-						RESTIC_REPOSITORY: repository,
-						...pwEnv,
-						RESTIC_CACHE_DIR: RESTIC_CACHE,
-						RESTIC_PROGRESS_FPS: '1',
-						TMPDIR: '/var/tmp',
-						...env
-					},
-					stdio: ['ignore', 'pipe', 'pipe'],
-					detached: true
-				}
-			);
+			const all = [
+				'--json',
+				// a page must not wait for a backup or a cleanup that holds the lock
+				...(o.foreground ? ['--no-lock'] : ['--retry-lock', '5m']),
+				...repoArgs,
+				...passwordArgs(o.repo.password),
+				...args
+			];
+			const run = o.foreground ? { cmd: RESTIC_BIN, args: all } : asWorker(RESTIC_BIN, all);
+			const child = spawn(run.cmd, run.args, {
+				env: {
+					PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+					HOME: '/root',
+					LANG: 'C.UTF-8',
+					RESTIC_REPOSITORY: repository,
+					...pwEnv,
+					RESTIC_CACHE_DIR: RESTIC_CACHE,
+					RESTIC_PROGRESS_FPS: '1',
+					TMPDIR: '/var/tmp',
+					GOMAXPROCS: String(workerCpus()),
+					RESTIC_READ_CONCURRENCY: '1',
+					...env
+				},
+				stdio: ['ignore', 'pipe', 'pipe'],
+				detached: true
+			});
 			let stdout = '';
 			let stderr = '';
 			let exitError: RunResult['exitError'] = null;
@@ -225,7 +261,9 @@ async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
 					const line = outBuf.slice(0, nl).trim();
 					outBuf = outBuf.slice(nl + 1);
 					if (!line) continue;
-					if (stdout.length < 16 * 1024 * 1024) stdout += line + '\n';
+					// progress arrives every second, for days if need be
+					if (!line.startsWith('{"message_type":"status"') && stdout.length < 16 * 1024 * 1024)
+						stdout += line + '\n';
 					if (o.onJson && line.startsWith('{')) {
 						try {
 							o.onJson(JSON.parse(line) as Record<string, unknown>);
@@ -330,12 +368,36 @@ defineOp('restic.install', async (_p, ctx: OpContext) => {
 	return { ok: true as const, version };
 });
 
-defineOp('restic.init', async ({ repo }) => {
+/** Where a local repository lives; nulls for the others. */
+async function placeOf(repo: ResticRepo) {
+	if (repo.kind !== 'local') return { path: null, mount: null };
+	return { path: repo.path, mount: mountOf(await mountPoints(), repo.path) };
+}
+
+defineOp('restic.open', async ({ repo }) => {
+	const r = await runRestic(['cat', 'config'], { repo, foreground: true, timeoutMs: 120_000 });
+	if (r.code !== 0) throw failFrom(r, 'restic cat config');
+	return { ok: true as const, mount: (await placeOf(repo)).mount };
+});
+
+defineOp('restic.init', async ({ repo: wanted, ownFolder }) => {
+	let repo = wanted;
+	if (ownFolder && repo.kind === 'local') {
+		const names = await readdir(repo.path).catch((e: NodeJS.ErrnoException) => {
+			if (e.code === 'ENOENT') return [];
+			throw new AgentError(
+				'bad_request',
+				`${wanted.kind === 'local' ? wanted.path : ''}: ${e.message}`
+			);
+		});
+		repo = { ...repo, path: repoFolder(repo.path, names) };
+	}
+	const place = await placeOf(repo);
 	const r = await runRestic(['init'], { repo, timeoutMs: 120_000 });
 	if (r.code === 0) {
 		const line = r.stdout.split('\n').find((l) => l.includes('"initialized"'));
 		const id = line ? ((JSON.parse(line) as { id?: string }).id ?? null) : null;
-		return { ok: true as const, id, existed: false };
+		return { ok: true as const, id, existed: false, ...place };
 	}
 	if (
 		/already (exists|initialized)|config file already exists/i.test(
@@ -345,7 +407,7 @@ defineOp('restic.init', async ({ repo }) => {
 		// Make sure the password opens it.
 		const probe = await runRestic(['cat', 'config'], { repo, timeoutMs: 60_000 });
 		if (probe.code !== 0) throw failFrom(probe, 'restic cat config');
-		return { ok: true as const, id: null, existed: true };
+		return { ok: true as const, id: null, existed: true, ...place };
 	}
 	throw failFrom(r, 'restic init');
 });
@@ -373,7 +435,7 @@ defineOp('restic.backup', async (p, ctx) => {
 	const r = await runRestic(args, {
 		repo: p.repo,
 		envFile: p.stdinEnv,
-		timeoutMs: 24 * 3_600_000,
+		timeoutMs: UNLIMITED_MS,
 		signal: ctx.signal,
 		onJson: (j) => {
 			if (j.message_type === 'status') {
@@ -414,7 +476,7 @@ defineOp('restic.backup', async (p, ctx) => {
 defineOp('restic.snapshots', async ({ repo, tags, limit }) => {
 	const args = ['snapshots', '--latest', String(limit)];
 	for (const t of tags) args.push('--tag', t);
-	const r = await runRestic(args, { repo, timeoutMs: 300_000 });
+	const r = await runRestic(args, { repo, foreground: true, timeoutMs: 300_000 });
 	if (r.code !== 0) throw failFrom(r, 'restic snapshots');
 	const list = JSON.parse(r.stdout.trim() || '[]') as RawSnapshot[];
 	return { snapshots: list.map(toSnapshot).sort((a, b) => (a.time < b.time ? 1 : -1)) };
@@ -431,11 +493,11 @@ defineOp('restic.forget', async ({ repo, policy, tags, prune, dryRun }, ctx) => 
 	let kept = 0;
 	const r = await runRestic(args, {
 		repo,
-		timeoutMs: 12 * 3_600_000,
+		timeoutMs: UNLIMITED_MS,
 		signal: ctx.signal,
 		onJson: (j) => {
-			if (j.message_type === 'summary' || j.message_type === 'status')
-				ctx.emit('log', { line: JSON.stringify(j).slice(0, 300) });
+			const line = pruneLine(j);
+			if (line) ctx.emit('log', { line });
 		},
 		onStderr: (line) => ctx.emit('log', { line })
 	});
@@ -461,11 +523,11 @@ defineOp('restic.forget-snapshots', async ({ repo, snapshots, prune }, ctx) => {
 	if (prune) args.push('--prune');
 	const r = await runRestic(args, {
 		repo,
-		timeoutMs: 12 * 3_600_000,
+		timeoutMs: UNLIMITED_MS,
 		signal: ctx.signal,
 		onJson: (j) => {
-			if (j.message_type === 'summary' || j.message_type === 'status')
-				ctx.emit('log', { line: JSON.stringify(j).slice(0, 300) });
+			const line = pruneLine(j);
+			if (line) ctx.emit('log', { line });
 		},
 		onStderr: (line) => ctx.emit('log', { line })
 	});
@@ -481,7 +543,7 @@ defineOp('restic.check', async ({ repo, readDataSubset }, ctx) => {
 		{};
 	const r = await runRestic(args, {
 		repo,
-		timeoutMs: 12 * 3_600_000,
+		timeoutMs: UNLIMITED_MS,
 		signal: ctx.signal,
 		onJson: (j) => {
 			if (j.message_type === 'summary') summary = j;
@@ -508,7 +570,7 @@ defineOp('restic.restore', async ({ repo, snapshot, target, include }, ctx) => {
 	let lastPct = -1;
 	const r = await runRestic(args, {
 		repo,
-		timeoutMs: 24 * 3_600_000,
+		timeoutMs: UNLIMITED_MS,
 		signal: ctx.signal,
 		onJson: (j) => {
 			if (j.message_type === 'status') {
@@ -534,7 +596,8 @@ defineOp('restic.restore', async ({ repo, snapshot, target, include }, ctx) => {
 	};
 });
 
-defineOp('restic.dump', async ({ repo, snapshot, path, outFile }) => {
+defineOp('restic.dump', async ({ repo, snapshot, path, outFile }, ctx) => {
+	await assertReachable(repo);
 	// `dump` writes raw bytes to stdout: run it through a shell redirect so nothing is buffered here.
 	const { repository, env, args: repoArgs } = repoEnv(repo);
 	const dir = `${RESTIC_RUN}/restic-${randomBytes(6).toString('hex')}`;
@@ -554,7 +617,9 @@ defineOp('restic.dump', async ({ repo, snapshot, path, outFile }) => {
 				path
 			],
 			{
-				timeoutMs: 6 * 3_600_000,
+				timeoutMs: UNLIMITED_MS,
+				signal: ctx.signal,
+				worker: true,
 				env: {
 					RESTIC_REPOSITORY: repository,
 					...pwEnv,
@@ -575,8 +640,8 @@ defineOp('restic.stats', async ({ repo }) => {
 	// raw-data gives the on-disk size and the snapshot count, restore-size the logical size and
 	// file count; the two walks run side by side
 	const [r, files] = await Promise.all([
-		runRestic(['stats', '--mode', 'raw-data'], { repo, timeoutMs: 600_000 }),
-		runRestic(['stats', '--mode', 'restore-size'], { repo, timeoutMs: 600_000 })
+		runRestic(['stats', '--no-lock', '--mode', 'raw-data'], { repo, timeoutMs: 600_000 }),
+		runRestic(['stats', '--no-lock', '--mode', 'restore-size'], { repo, timeoutMs: 600_000 })
 	]);
 	if (r.code !== 0) throw failFrom(r, 'restic stats');
 	const j = JSON.parse(r.stdout.split('\n').find((l) => l.startsWith('{')) ?? '{}') as {

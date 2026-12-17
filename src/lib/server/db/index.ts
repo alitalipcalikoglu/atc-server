@@ -14,6 +14,9 @@ export function createDb(url: string) {
 	if (url !== ':memory:') mkdirSync(dirname(url), { recursive: true });
 	const client = new Database(url);
 	client.pragma('journal_mode = WAL');
+	// safe with WAL: the file stays consistent. FULL waits for the disk on every write, which stops the
+	// whole panel for seconds while a backup or a copy keeps the disk busy.
+	client.pragma('synchronous = NORMAL');
 	client.pragma('foreign_keys = ON');
 	return drizzle(client, { schema });
 }

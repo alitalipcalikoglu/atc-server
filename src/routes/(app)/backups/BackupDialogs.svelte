@@ -6,6 +6,8 @@
 	import { toast } from 'svelte-sonner';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import CheckboxList from '#lib/components/app/CheckboxList.svelte';
+	import FolderField from '#lib/components/app/FolderField.svelte';
 	import CopyButton from '#lib/components/app/CopyButton.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
@@ -16,12 +18,13 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import { actionUrl } from '#lib/action-url.js';
-	import { generatePassword, runTone, type ActiveBackup } from '#lib/backups.js';
+	import { generatePassword, type ActiveBackup } from '#lib/backups.js';
 	import {
 		durationLabel,
 		repoKindOptions,
+		runErrorLabel,
 		runKindLabel,
-		statusLabels,
+		runState,
 		triggerLabels
 	} from '#lib/backup-labels.js';
 	import { formatDateTime } from '#lib/format.js';
@@ -40,6 +43,9 @@
 		onjob: (jobId: string, title: string) => void;
 	} = $props();
 
+	/** Offered for the first repository; a second one belongs on another disk. */
+	const FIRST_FOLDER = '/var/backups/atc-restic';
+
 	type Kind = NonNullable<ActiveBackup>['kind'];
 	const shown = (kind: Kind) => ({
 		get open() {
@@ -55,6 +61,7 @@
 		check: shown('check'),
 		connect: shown('connect'),
 		remove: shown('remove'),
+		renameRepo: shown('renameRepo'),
 		restore: shown('restore'),
 		browse: shown('browse'),
 		pullDump: shown('pullDump'),
@@ -65,7 +72,23 @@
 	const act = (name: string): string => actionUrl(page.url.search, name);
 	const jobOf = (d: Record<string, unknown>): string => String(d.jobId);
 
+	// which repositories a backup or check runs on: the one whose menu was used, else the scheduled ones
+	let targets = $state<string[]>([]);
+	$effect(() => {
+		const a = active;
+		if (a?.kind !== 'run' && a?.kind !== 'check') return;
+		untrack(() => {
+			const scheduled = data.repos.filter((r) => r.scheduled);
+			targets = a.repo ? [a.repo] : (scheduled.length ? scheduled : data.repos).map((r) => r.id);
+		});
+	});
+	let newName = $state('');
+	$effect(() => {
+		if (active?.kind === 'renameRepo') newName = active.name;
+	});
+
 	// connect form
+	let repoName = $state('');
 	let kind = $state('local');
 	let path = $state('');
 	let user = $state('');
@@ -87,7 +110,8 @@
 		untrack(() => {
 			if (k !== 'connect') return;
 			kind = 'local';
-			path = '/var/backups/atc-restic';
+			repoName = '';
+			path = data.repos.some((r) => r.target === FIRST_FOLDER) ? '' : FIRST_FOLDER;
 			user = '';
 			host = '';
 			port = '22';
@@ -131,6 +155,22 @@
 	const dumpsHref = (id: string) => href(`/databases/${id}?tab=dumps`);
 </script>
 
+{#snippet targetFields()}
+	{#if data.repos.length > 1}
+		<fieldset class="min-w-0">
+			<legend class="mb-1 text-sm font-medium">{m.backup_repos_title()}</legend>
+			<CheckboxList
+				id="repo-target"
+				name="repos"
+				options={data.repos.map((r) => ({ value: r.id, label: r.name }))}
+				bind:selected={targets}
+			/>
+		</fieldset>
+	{:else}
+		<input type="hidden" name="repos" value={targets.join(',')} />
+	{/if}
+{/snippet}
+
 {#if active?.kind === 'install'}
 	<FormDialog
 		bind:open={dialogs.install.open}
@@ -151,7 +191,9 @@
 		action={act('run')}
 		submitLabel={m.backup_run_submit()}
 		onsuccess={(d: Record<string, unknown>) => onjob(jobOf(d), m.backup_job_run())}
-	/>
+	>
+		{@render targetFields()}
+	</FormDialog>
 {:else if active?.kind === 'check'}
 	<FormDialog
 		bind:open={dialogs.check.open}
@@ -160,7 +202,9 @@
 		action={act('check')}
 		submitLabel={m.backup_check_submit()}
 		onsuccess={(d: Record<string, unknown>) => onjob(jobOf(d), m.backup_job_check())}
-	/>
+	>
+		{@render targetFields()}
+	</FormDialog>
 {:else if active?.kind === 'connect'}
 	<FormDialog
 		bind:open={dialogs.connect.open}
@@ -179,15 +223,24 @@
 				options={repoKindOptions()}
 				bind:value={kind}
 			/>
+			<TextField
+				id="repo-name"
+				name="name"
+				label={m.backup_field_name()}
+				help={m.backup_field_name_help()}
+				maxlength={60}
+				error={errors.name}
+				bind:value={repoName}
+			/>
 			{#if kind === 'local'}
-				<TextField
+				<FolderField
 					id="repo-path"
 					name="path"
 					label={m.backup_field_path()}
 					help={m.backup_field_path_help()}
 					error={errors.path}
-					bind:value={path}
-					required
+					value={path}
+					onpick={(p: string) => (path = p)}
 				/>
 			{:else if kind === 'sftp'}
 				<TextField
@@ -322,13 +375,39 @@
 			{/if}
 		{/snippet}
 	</FormDialog>
-{:else if active?.kind === 'remove' && data.repo}
+{:else if active?.kind === 'renameRepo'}
+	{@const a = active}
+	<FormDialog
+		bind:open={dialogs.renameRepo.open}
+		title={m.backup_repo_rename_title({ name: a.name })}
+		description={m.backup_repo_rename_desc()}
+		action={act('repoRename')}
+		fields={{ repo: a.repo }}
+		submitLabel={m.backup_repo_rename_submit()}
+		onsuccess={() => toast.success(m.backup_repo_renamed())}
+	>
+		{#snippet children(errors: Record<string, string>)}
+			<TextField
+				id="repo-new-name"
+				name="name"
+				label={m.backup_field_name()}
+				maxlength={60}
+				error={errors.name}
+				bind:value={newName}
+				required
+				autofocus
+			/>
+		{/snippet}
+	</FormDialog>
+{:else if active?.kind === 'remove'}
+	{@const a = active}
 	<FormDialog
 		bind:open={dialogs.remove.open}
 		danger
-		title={m.backup_remove_title()}
-		description={m.backup_remove_desc({ target: data.repo.target })}
+		title={m.backup_remove_title({ name: a.name })}
+		description={m.backup_remove_desc({ target: a.target })}
 		action={act('remove')}
+		fields={{ repo: a.repo }}
 		submitLabel={m.backup_remove_submit()}
 		onsuccess={() => toast.success(m.backup_removed())}
 	/>
@@ -339,7 +418,7 @@
 		title={m.backup_restore_title({ id: a.shortId })}
 		description={m.backup_restore_desc()}
 		action={act('restore')}
-		fields={{ snapshot: a.snapshot }}
+		fields={{ repo: a.repo, snapshot: a.snapshot }}
 		submitLabel={m.backup_restore_submit()}
 		onsuccess={(d: Record<string, unknown>) => onjob(jobOf(d), m.backup_job_restore())}
 	/>
@@ -351,7 +430,7 @@
 		title={m.backup_snapshot_delete_title({ id: a.shortId })}
 		description={m.backup_snapshot_delete_desc({ label: a.label, time: a.time })}
 		action={act('deleteSnapshot')}
-		fields={{ snapshot: a.snapshot }}
+		fields={{ repo: a.repo, snapshot: a.snapshot }}
 		submitLabel={m.backup_snapshot_delete_submit()}
 		onsuccess={(d: Record<string, unknown>) => onjob(jobOf(d), m.backup_job_forget())}
 	/>
@@ -363,7 +442,7 @@
 		title={m.backup_snapshots_delete_all_title()}
 		description={m.backup_snapshots_delete_all_desc({ count: a.count })}
 		action={act('deleteAllSnapshots')}
-		fields={{ filter: a.filter }}
+		fields={{ repo: a.repo, filter: a.filter }}
 		submitLabel={m.backup_snapshots_delete_all_submit()}
 		onsuccess={(d: Record<string, unknown>) => onjob(jobOf(d), m.backup_job_forget())}
 	/>
@@ -374,7 +453,7 @@
 		title={m.backup_pull_title({ name: a.name })}
 		description={m.backup_pull_desc({ id: a.shortId, name: a.name })}
 		action={act('pullDump')}
-		fields={{ snapshot: a.snapshot, databaseId: a.databaseId }}
+		fields={{ repo: a.repo, snapshot: a.snapshot, databaseId: a.databaseId }}
 		submitLabel={m.backup_pull_submit()}
 		onsuccess={(d: Record<string, unknown>) => {
 			onjob(jobOf(d), m.backup_job_pull());
@@ -403,8 +482,8 @@
 				</Dialog.Description>
 			</Dialog.Header>
 			<div class="grid min-w-0 gap-4">
-				<div><StatusBadge tone={runTone(r.status)} text={statusLabels[r.status]()} /></div>
-				<FormError message={r.error ?? undefined} />
+				<div><StatusBadge {...runState(r)} /></div>
+				<FormError message={r.error ? runErrorLabel(r.error) : undefined} />
 				{#if r.kind === 'restore' && r.log}
 					<div class="flex min-w-0 flex-wrap items-center gap-2">
 						<code class="min-w-0 flex-1 text-sm break-all">{r.log}</code>

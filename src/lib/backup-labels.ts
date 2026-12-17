@@ -5,10 +5,12 @@ import type {
 	CronPresetId,
 	RepoKind,
 	RetentionPresetId,
+	RunError,
 	RunStatus,
 	SnapshotFilter
 } from '#lib/backups.js';
-import { runKind } from '#lib/backups.js';
+import { runKind, runTone } from '#lib/backups.js';
+import type { Tone } from '#lib/components/app/tone.js';
 import { formatDuration } from '#lib/format.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -122,3 +124,19 @@ export const durationLabel = (seconds: number | null): string =>
 		: seconds < 60
 			? m.backup_duration_seconds({ seconds })
 			: formatDuration(seconds);
+
+/** The error of a run: the panel's own two in the user's language, everything else as restic said it. */
+const runErrors: Record<RunError, () => string> = {
+	interrupted: m.backup_run_interrupted,
+	stopped: m.backup_run_stopped
+};
+export const runErrorLabel = (error: string): string =>
+	error in runErrors ? runErrors[error as RunError]() : error;
+/** Badge of a run; one the user stopped did not fail. */
+export const runState = (r: {
+	status: RunStatus;
+	error: string | null;
+}): { tone: Tone; text: string } =>
+	r.error === ('stopped' satisfies RunError)
+		? { tone: 'muted', text: m.job_stopped() }
+		: { tone: runTone(r.status), text: statusLabels[r.status]() };

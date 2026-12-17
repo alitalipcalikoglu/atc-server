@@ -72,9 +72,14 @@ ownTest('installs docker from the empty state through a job', async ({ own, base
 	await tray.getByRole('button', { name: 'Arka plan işleri' }).click();
 	const row = page.getByTestId('job-row').filter({ hasText: 'Docker kurulumu' });
 	await expect(row).toContainText('Tamamlandı');
-	await row.getByRole('button', { name: 'Günlük…' }).click();
-	await expect(page.getByTestId('job-dialog')).toContainText('docker 29.10.2 installed');
-	await page.getByTestId('job-dialog').getByRole('button', { name: 'Kapat' }).click();
+	await row.click();
+	const jobs = page.getByTestId('jobs-window');
+	await expect(jobs.getByTestId('job-detail')).toContainText('docker 29.10.2 installed');
+	// large on a desktop, the whole screen on a phone
+	const [box, view] = [(await jobs.boundingBox())!, page.viewportSize()!];
+	expect(box.width).toBeGreaterThanOrEqual(view.width < 640 ? view.width : view.width * 0.9);
+	expect(box.height).toBeGreaterThan(view.height * (view.width < 640 ? 0.99 : 0.6));
+	await jobs.getByRole('button', { name: 'Pencereden çık' }).click();
 
 	// the reload after the job shows the tabs
 	await expect(page.getByRole('tab', { name: 'Kapsayıcılar' })).toBeVisible();

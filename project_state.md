@@ -128,3 +128,6 @@
 - 2026-12-17 — Demo yığınlar (panelden kuruldu): `demo-wordpress` (8090), `demo-postgres-adminer` (8091), `demo-whoami-redis` (8092); portlar yalnızca 127.0.0.1.
 - 2026-12-17 — v1.6.0: faz 20a (ilk yarı), hedef seçici, diskler arası aktarım, giriş sonrası 404 düzeltmesi.
 - 2026-12-17 — Faz 20a tamam: formlar `src/lib/form-submit.svelte.ts` üzerinden gönderilir (`FormSubmit`: cevabı form gösterir; `PageSubmit`: cevap sayfanın `form` verisinde); lint kuralı `raw-submit`.
+- 2026-12-17 — Kullanıcı kararı: panelden başlatılan hiçbir iş ve kendiliğinden çalışan hiçbir görev sunucuyu kilitlemez. Ağır işlemler `agent/src/worker.ts` (`asWorker`, `exec(..., { worker: true })`) ile çalışır; ajanın kendi yaptığı ağır iş `WORKER_OPS` listesindedir ve ayrı süreçte koşar. Docker'ın kendi derlemeleri dockerd içinde çalıştığı için bu sınırın dışındadır.
+- 2026-12-17 — Faz 22: yedek depoları `backup_repo` tablosunda (`src/lib/server/backup-repos.ts`); eski tek depo geçişte `main` kimliğini alır. Dolu klasörde depo `atc-restic` alt klasöründe açılır. Depo, diskinin bağlama noktasını hatırlar; disk bağlı değilken hiçbir restic işlemi başlamaz.
+- 2026-12-17 — Kullanıcı kararı: menü, sekme, düğme, etiket yazıları seçilmez (tek kural `src/routes/layout.css`); logo ve ad ana sayfaya bağlıdır (`Brand.svelte`).

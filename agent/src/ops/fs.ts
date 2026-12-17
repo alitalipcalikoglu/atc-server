@@ -21,7 +21,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { defineOp, type OpContext } from './registry.ts';
 import { mountPoints, mountsWithin } from '../mounts.ts';
 import { exec } from '../exec.ts';
-import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
 import type { FsEntry } from '../../../src/lib/shared/agent/ops.ts';
 
 // ---- users/groups cache -----------------------------------------------------------------------
@@ -227,7 +227,7 @@ export function isProtected(path: string): boolean {
 	return PROTECTED.has(resolve(path));
 }
 
-defineOp('fs.delete', async ({ paths, recursive }) => {
+defineOp('fs.delete', async ({ paths, recursive }, ctx) => {
 	let deleted = 0;
 	const points = await mountPoints();
 	for (const p of paths) {
@@ -242,16 +242,28 @@ defineOp('fs.delete', async ({ paths, recursive }) => {
 			const n = await readdir(p);
 			if (n.length) throw new AgentError('conflict', `${p}: directory not empty`);
 		}
-		await rm(p, { recursive, force: false }).catch((e) => {
-			throw fsError(e, p);
-		});
+		// a big folder goes in a worker: millions of small deletes would keep this process and the disk busy
+		if (recursive && st.isDirectory() && !st.isSymbolicLink())
+			await exec('rm', ['-rf', '--', p], {
+				timeoutMs: UNLIMITED_MS,
+				worker: true,
+				signal: ctx.signal
+			});
+		else
+			await rm(p, { recursive, force: false }).catch((e) => {
+				throw fsError(e, p);
+			});
 		deleted++;
 	}
 	return { ok: true as const, deleted };
 });
 
 defineOp('fs.chmod', async ({ path, mode, recursive }) => {
-	if (recursive) await exec('chmod', ['-R', mode.toString(8), '--', path], { timeoutMs: 120_000 });
+	if (recursive)
+		await exec('chmod', ['-R', mode.toString(8), '--', path], {
+			timeoutMs: UNLIMITED_MS,
+			worker: true
+		});
 	else
 		await chmod(path, mode).catch((e) => {
 			throw fsError(e, path);
@@ -264,7 +276,8 @@ defineOp('fs.chown', async ({ path, user, group, recursive }) => {
 	const gid = group ? await resolveGroup(group) : -1;
 	if (recursive)
 		await exec('chown', ['-R', group ? `${uid}:${gid}` : String(uid), '--', path], {
-			timeoutMs: 120_000
+			timeoutMs: UNLIMITED_MS,
+			worker: true
 		});
 	else
 		await chown(path, uid, gid).catch((e) => {
@@ -422,7 +435,9 @@ defineOp('fs.extract', async ({ archive, dest, stripTop }, ctx: OpContext) => {
 			? parseUnzipList(
 					(
 						await exec('unzip', ['-l', '--', archive], {
-							timeoutMs: 600_000,
+							timeoutMs: UNLIMITED_MS,
+							worker: true,
+							signal: ctx.signal,
 							maxOutputBytes: 64 * 1024 * 1024
 						})
 					).stdout
@@ -430,7 +445,9 @@ defineOp('fs.extract', async ({ archive, dest, stripTop }, ctx: OpContext) => {
 			: parseTarList(
 					(
 						await exec('tar', ['-tvf', archive], {
-							timeoutMs: 600_000,
+							timeoutMs: UNLIMITED_MS,
+							worker: true,
+							signal: ctx.signal,
 							maxOutputBytes: 64 * 1024 * 1024
 						})
 					).stdout
@@ -449,7 +466,11 @@ defineOp('fs.extract', async ({ archive, dest, stripTop }, ctx: OpContext) => {
 		kind === 'zip'
 			? ['-o', '-q', '--', archive, '-d', dest]
 			: ['-xf', archive, '-C', dest, ...(top ? ['--strip-components=1'] : [])];
-	await exec(kind === 'zip' ? 'unzip' : 'tar', args, { timeoutMs: 3600_000 });
+	await exec(kind === 'zip' ? 'unzip' : 'tar', args, {
+		timeoutMs: UNLIMITED_MS,
+		worker: true,
+		signal: ctx.signal
+	});
 	if (kind === 'zip' && top) {
 		// unzip has no strip option: move the single top folder's content up.
 		const inner = join(dest, top);
@@ -460,7 +481,7 @@ defineOp('fs.extract', async ({ archive, dest, stripTop }, ctx: OpContext) => {
 	return { ok: true as const, entries: listing.names.length, bytes: listing.bytes };
 });
 
-defineOp('fs.compress', async ({ paths, archive, format }) => {
+defineOp('fs.compress', async ({ paths, archive, format }, ctx: OpContext) => {
 	if (await lstat(archive).catch(() => null))
 		throw new AgentError('conflict', `${archive}: already exists`);
 	const cwd = dirname(paths[0]!);
@@ -469,20 +490,31 @@ defineOp('fs.compress', async ({ paths, archive, format }) => {
 			throw new AgentError('bad_request', 'all paths must share one parent directory');
 		return basename(p);
 	});
-	if (format === 'zip')
-		await exec('zip', ['-r', '-q', '-y', '--', archive, ...rel], { cwd, timeoutMs: 3600_000 });
-	else await exec('tar', ['-czf', archive, '-C', cwd, '--', ...rel], { timeoutMs: 3600_000 });
+	const run = { cwd, timeoutMs: UNLIMITED_MS, worker: true, signal: ctx.signal } as const;
+	try {
+		if (format === 'zip') await exec('zip', ['-r', '-q', '-y', '--', archive, ...rel], run);
+		else await exec('tar', ['-czf', archive, '-C', cwd, '--', ...rel], run);
+	} catch (e) {
+		// half an archive must not look like a finished one
+		await rm(archive, { force: true }).catch(() => undefined);
+		throw e;
+	}
 	const st = await stat(archive);
 	await utimes(archive, new Date(), new Date());
 	return { ok: true as const, size: st.size };
 });
 
 defineOp('fs.du', async ({ path, files }) => {
-	const r = await exec('du', ['-sb', '--', path], { timeoutMs: 600_000, okCodes: [0, 1] });
+	const r = await exec('du', ['-sb', '--', path], {
+		timeoutMs: 600_000,
+		worker: true,
+		okCodes: [0, 1]
+	});
 	const bytes = Number(r.stdout.split('\t')[0] ?? 0);
 	if (files === false) return { bytes, files: 0 };
 	const f = await exec('find', [path, '-type', 'f', '-printf', '.'], {
 		timeoutMs: 600_000,
+		worker: true,
 		maxOutputBytes: 64 * 1024 * 1024,
 		okCodes: [0, 1]
 	});
@@ -493,7 +525,7 @@ defineOp('fs.search', async ({ path, query, limit }) => {
 	const r = await exec(
 		'find',
 		[path, '-iname', `*${query.replace(/[*?[\]]/g, '\\$&')}*`, '-not', '-path', '*/node_modules/*'],
-		{ timeoutMs: 120_000, maxOutputBytes: 64 * 1024 * 1024, okCodes: [0, 1] }
+		{ timeoutMs: 120_000, worker: true, maxOutputBytes: 64 * 1024 * 1024, okCodes: [0, 1] }
 	);
 	const all = r.stdout.split('\n').filter(Boolean);
 	return { matches: all.slice(0, limit), truncated: all.length > limit };

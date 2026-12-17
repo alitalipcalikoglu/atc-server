@@ -15,6 +15,7 @@ import type { AgentLike } from '#lib/server/deploy.js';
 import { fakeAddManaged, fakeRemoveManaged } from '#lib/server/docker.js';
 import { engineRepo, ENGINES, IMAGE_TAG, UPLOAD_EXTENSIONS } from '#lib/databases.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
+import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 
 export type DatabaseRow = typeof database.$inferSelect;
 export type DumpRow = typeof dbDump.$inferSelect;
@@ -807,9 +808,9 @@ export function dumpDatabase(
 					emit(`$ docker exec ${row.containerName} ${cmd.join(' ')} > ${path}`);
 					const r = await a.call(
 						'docker.exec',
-						{ id: row.containerName, cmd, env, stdoutFile: path, timeoutMs: 6 * 3_600_000 },
+						{ id: row.containerName, cmd, env, stdoutFile: path, timeoutMs: UNLIMITED_MS },
 						{
-							timeoutMs: 6 * 3_600_000 + 60_000,
+							timeoutMs: UNLIMITED_MS,
 							onEvent: (e, d) => e === 'log' && emit(String((d as { line: string }).line))
 						}
 					);
@@ -862,10 +863,10 @@ export function restoreDatabase(
 					cmd: rc.cmd,
 					env: rc.env,
 					stdinFile: dump.path,
-					timeoutMs: 6 * 3_600_000
+					timeoutMs: UNLIMITED_MS
 				},
 				{
-					timeoutMs: 6 * 3_600_000 + 60_000,
+					timeoutMs: UNLIMITED_MS,
 					onEvent: (e, d) => e === 'log' && emit(String((d as { line: string }).line))
 				}
 			);
@@ -913,9 +914,9 @@ async function restoreRdb(
 		const lines: string[] = [];
 		const r = await a.call(
 			'docker.exec',
-			{ id: row.containerName, cmd, env, stdinFile, timeoutMs: 6 * 3_600_000 },
+			{ id: row.containerName, cmd, env, stdinFile, timeoutMs: UNLIMITED_MS },
 			{
-				timeoutMs: 6 * 3_600_000 + 60_000,
+				timeoutMs: UNLIMITED_MS,
 				onEvent: (e, d) => {
 					if (e !== 'log') return;
 					const line = String((d as { line: string }).line);

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PageShell from '#lib/components/app/PageShell.svelte';
+	import Brand from '#lib/components/app/Brand.svelte';
 	import GlobalLoader from '#lib/components/app/GlobalLoader.svelte';
 	import JobTray from '#lib/components/app/JobTray.svelte';
 	import { page } from '$app/state';
@@ -24,7 +25,6 @@
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import LocaleSwitch from '#lib/components/app/LocaleSwitch.svelte';
 	import ThemeToggle from '#lib/components/app/ThemeToggle.svelte';
-	import Toaster from '#lib/components/app/Toaster.svelte';
 	import { deLocalizeHref } from '#lib/paraglide/runtime.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { LayoutProps } from './$types';
@@ -65,10 +65,7 @@
 <Sidebar.Provider>
 	<Sidebar.Root>
 		<Sidebar.Header>
-			<div class="flex h-9 items-center gap-2 px-2 text-base font-semibold" data-testid="brand">
-				<ServerIcon class="size-5" aria-hidden="true" />
-				<span class="truncate">{data.appName}</span>
-			</div>
+			<Brand name={data.appName} reload={fullReload('/')} />
 		</Sidebar.Header>
 		<Sidebar.Content>
 			<Sidebar.Group>
@@ -130,12 +127,11 @@
 		<div class="flex h-12 items-center gap-2 border-b px-4 md:hidden">
 			<Sidebar.Trigger class="size-9" aria-label={m.sidebar_toggle()} />
 			<Separator orientation="vertical" class="h-5" />
-			<span class="truncate font-semibold" data-testid="brand">{data.appName}</span>
+			<Brand name={data.appName} icon={false} reload={fullReload('/')} />
 		</div>
 		<PageShell>
 			{@render children()}
 		</PageShell>
 	</Sidebar.Inset>
 	<JobTray />
-	<Toaster theme={data.theme} />
 </Sidebar.Provider>

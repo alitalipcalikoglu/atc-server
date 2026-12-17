@@ -1,11 +1,21 @@
-// Backups: one restic repository (local / SFTP / S3) chosen in the panel, a cron plan that backs up
-// the panel data, hosted apps, sites and managed databases, retention per tag group and a weekly
-// check. Runs are recorded in `backup_run`; the repository spec is encrypted at rest with APP_KEY.
-// Under ATC_E2E_FAKE_STATS=1 an in-memory fake stands in for the agent.
-import { and, desc, eq, ne, notInArray } from 'drizzle-orm';
+// Backups: a cron plan that backs up the panel data, hosted apps, sites and managed databases to
+// every chosen repository (backup-repos.ts), retention per tag group and a weekly check. Runs are
+// recorded in `backup_run`. All of it happens in background jobs without a time limit; the agent runs
+// restic as a low-priority worker. Under ATC_E2E_FAKE_STATS=1 backup-fake.ts stands in for the agent.
+import { and, desc, eq, isNull, ne, notInArray, or } from 'drizzle-orm';
 import { agent } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
-import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
+import { fakeAgent } from '#lib/server/backup-fake.js';
+import {
+	addRepo,
+	deleteRepo,
+	describeRepo,
+	getRepo,
+	listRepos,
+	repoExcludes,
+	updateRepo,
+	type BackupRepo
+} from '#lib/server/backup-repos.js';
 import {
 	listDatabases,
 	dumpCommand,
@@ -13,32 +23,27 @@ import {
 	DUMPS_DIR,
 	type DatabaseRow
 } from '#lib/server/databases.js';
-import { SNAPSHOT_LIMIT } from '#lib/backups.js';
+import { SNAPSHOT_LIMIT, type RunError } from '#lib/backups.js';
+import { formatBytes } from '#lib/format.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { backupRun, dbDump } from '#lib/server/db/schema.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import { log } from '#lib/server/log.js';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
 import { schedule } from '#lib/server/scheduler.js';
-import {
-	deleteSetting,
-	getSetting,
-	setSetting,
-	settingSchemas,
-	type SettingValue
-} from '#lib/server/settings.js';
-import { mkdirSync, rmSync } from 'node:fs';
+import { getSetting, setSetting, settingSchemas, type SettingValue } from '#lib/server/settings.js';
+import { chmodSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { APPS_DIR } from '#lib/server/apps.js';
 import { SITES_DIR } from '#lib/server/sites.js';
 import {
-	resticRepo,
 	type OpName,
 	type OpParams,
 	type OpResult,
 	type ResticRepo,
 	type ResticSnapshot
 } from '#lib/shared/agent/ops.js';
+import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 
 export type BackupPlan = SettingValue<'backup_plan'>;
 export type BackupRunRow = typeof backupRun.$inferSelect;
@@ -61,161 +66,17 @@ export const RESTORE_DIR = () => `${config.DATA_DIR}/restores`;
 /** Hooks other modules (notifications) attach to. */
 export const backupHooks: { finished: ((run: BackupRunRow) => void)[] } = { finished: [] };
 
-// ---- fake --------------------------------------------------------------------------------------
-const fakeState = {
-	installed: false,
-	version: '0.20.0',
-	initialized: false,
-	password: null as string | null,
-	snapshots: [] as ResticSnapshot[],
-	failNext: null as string | null
-};
-export function fakeRestic(): typeof fakeState {
-	return fakeState;
-}
-function fakeSnapshot(tags: string[], paths: string[]): ResticSnapshot {
-	const id = Math.random().toString(16).slice(2).padEnd(64, '0');
-	return {
-		id,
-		shortId: id.slice(0, 8),
-		time: new Date().toISOString(),
-		hostname: 'fake',
-		paths,
-		tags,
-		summary: {
-			totalBytesProcessed: 1_048_576 * (tags.includes('files') ? 48 : 3),
-			totalFilesProcessed: tags.includes('files') ? 1200 : 1,
-			dataAdded: 262_144
-		}
-	};
-}
-const fakeAgent: AgentLike = {
-	async call(op, params, opts) {
-		await new Promise((r) => setTimeout(r, 20));
-		if (fakeState.failNext) {
-			const msg = fakeState.failNext;
-			fakeState.failNext = null;
-			throw new Error(msg);
-		}
-		switch (op) {
-			case 'restic.status':
-				return {
-					installed: fakeState.installed,
-					version: fakeState.installed ? fakeState.version : null
-				} as OpResult<typeof op>;
-			case 'restic.install':
-				opts?.onEvent?.('progress', { phase: 'download', pct: 100 });
-				fakeState.installed = true;
-				return { ok: true, version: fakeState.version } as OpResult<typeof op>;
-			case 'restic.init': {
-				const { repo } = params as OpParams<'restic.init'>;
-				const existed = fakeState.initialized;
-				if (existed && fakeState.password !== repo.password)
-					throw new Error('wrong password or no key found');
-				fakeState.initialized = true;
-				fakeState.password = repo.password;
-				return { ok: true, id: existed ? null : 'fake-repo', existed } as OpResult<typeof op>;
-			}
-			case 'restic.backup': {
-				const p = params as OpParams<'restic.backup'>;
-				opts?.onEvent?.('progress', { percent: 50, filesDone: 600, bytesDone: 1, totalBytes: 2 });
-				const s = fakeSnapshot(
-					p.tags,
-					p.stdinCommand ? [`/${p.stdinFilename ?? 'stdin'}`] : p.paths
-				);
-				fakeState.snapshots.unshift(s);
-				return {
-					ok: true,
-					snapshotId: s.id,
-					filesNew: 10,
-					filesChanged: 2,
-					filesUnmodified: 1188,
-					dataAdded: 262_144,
-					totalBytesProcessed: s.summary!.totalBytesProcessed,
-					totalFilesProcessed: s.summary!.totalFilesProcessed,
-					durationSec: 1.5,
-					warnings: []
-				} as OpResult<typeof op>;
-			}
-			case 'restic.snapshots': {
-				const p = params as OpParams<'restic.snapshots'>;
-				const list = fakeState.snapshots.filter((s) => p.tags.every((t) => s.tags.includes(t)));
-				return { snapshots: list } as OpResult<typeof op>;
-			}
-			case 'restic.forget':
-				return { ok: true, removed: 0, kept: fakeState.snapshots.length } as OpResult<typeof op>;
-			case 'fs.du':
-				return { bytes: 3 * 1024 * 1024, files: 42 } as OpResult<typeof op>;
-			case 'restic.forget-snapshots': {
-				const ids = (params as OpParams<'restic.forget-snapshots'>).snapshots;
-				const before = fakeState.snapshots.length;
-				fakeState.snapshots = fakeState.snapshots.filter(
-					(s) => !ids.some((id) => s.id === id || s.id.startsWith(id))
-				);
-				opts?.onEvent?.('log', {
-					line: `removed ${before - fakeState.snapshots.length} snapshots`
-				});
-				return { ok: true, removed: before - fakeState.snapshots.length } as OpResult<typeof op>;
-			}
-			case 'restic.check':
-				opts?.onEvent?.('log', { line: 'no errors were found' });
-				return { ok: true, errors: 0, suggestPrune: false, suggestRepairIndex: false } as OpResult<
-					typeof op
-				>;
-			case 'restic.restore':
-				return { ok: true, filesRestored: 1200, bytesRestored: 50_331_648 } as OpResult<typeof op>;
-			case 'restic.dump':
-				return { ok: true, bytes: 3_145_728 } as OpResult<typeof op>;
-			case 'restic.stats':
-				return {
-					totalSize: 50_331_648,
-					totalFileCount: 1200,
-					snapshotsCount: fakeState.snapshots.length,
-					rawSize: 12_582_912
-				} as OpResult<typeof op>;
-			case 'restic.unlock':
-				return { ok: true } as OpResult<typeof op>;
-			default:
-				return { ok: true } as OpResult<typeof op>;
-		}
-	}
-};
 const agentOf = (deps: { agent?: AgentLike }) => deps.agent ?? (fake() ? fakeAgent : agent);
 
 // ---- settings ----------------------------------------------------------------------------------
-export function getRepo(db: Db = getDb()): ResticRepo | null {
-	const enc = getSetting('backup_repo_enc', db);
-	if (!enc) return null;
-	try {
-		return resticRepo.parse(JSON.parse(decryptSecret(enc)));
-	} catch (e) {
-		log.error({ err: e }, 'backup repository setting unreadable');
-		return null;
-	}
-}
-export function setRepo(repo: ResticRepo, db: Db = getDb()): void {
-	setSetting('backup_repo_enc', encryptSecret(JSON.stringify(resticRepo.parse(repo))), db);
-}
-export function clearRepo(db: Db = getDb()): void {
-	deleteSetting('backup_repo_enc', db);
+/** Forgets the connection; what is stored in the repository stays there. */
+export function removeRepo(id: string, db: Db = getDb()): void {
+	deleteRepo(id, db);
 	registerSchedules(db);
 }
-/** Repository description without secrets, for the UI. */
-export function describeRepo(repo: ResticRepo): { kind: ResticRepo['kind']; target: string } {
-	switch (repo.kind) {
-		case 'local':
-			return { kind: 'local', target: repo.path };
-		case 'sftp':
-			return {
-				kind: 'sftp',
-				target: `${repo.user}@${repo.host}:${repo.port}${repo.path.startsWith('/') ? '' : '/~/'}${repo.path}`
-			};
-		case 's3':
-			return {
-				kind: 's3',
-				target: `${repo.endpoint}/${repo.bucket}${repo.prefix ? `/${repo.prefix}` : ''}`
-			};
-	}
+export function scheduleRepo(id: string, scheduled: boolean, db: Db = getDb()): void {
+	updateRepo(id, { scheduled }, db);
+	registerSchedules(db);
 }
 export function getPlan(db: Db = getDb()): BackupPlan {
 	return getSetting('backup_plan', db) ?? DEFAULT_PLAN;
@@ -226,7 +87,10 @@ export function setPlan(plan: BackupPlan, db: Db = getDb()): void {
 }
 
 // ---- what gets backed up -----------------------------------------------------------------------
-export function filesSelection(plan: BackupPlan): { paths: string[]; exclude: string[] } {
+export function filesSelection(
+	plan: BackupPlan,
+	repos: readonly BackupRepo[] = []
+): { paths: string[]; exclude: string[] } {
 	const paths = ['/etc/atc-server', '/etc/caddy'];
 	if (plan.includeData) paths.push(config.DATA_DIR);
 	if (plan.includeApps) paths.push(APPS_DIR);
@@ -243,6 +107,7 @@ export function filesSelection(plan: BackupPlan): { paths: string[]; exclude: st
 		'**/.npm',
 		`${APPS_DIR}/*/releases`,
 		`${SITES_DIR}/*/releases`,
+		...repoExcludes(repos),
 		...plan.exclude
 	];
 	return { paths: [...new Set(paths)], exclude };
@@ -329,24 +194,53 @@ export function listRestores(db: Db = getDb()): BackupRunRow[] {
 		.all();
 }
 export function listRuns(limit = 50, db: Db = getDb()): BackupRunRow[] {
-	return db.select().from(backupRun).orderBy(desc(backupRun.startedAt)).limit(limit).all();
+	return db
+		.select()
+		.from(backupRun)
+		.orderBy(desc(backupRun.startedAt), desc(backupRun.id))
+		.limit(limit)
+		.all();
 }
 export function getRun(id: number, db: Db = getDb()): BackupRunRow | undefined {
 	return db.select().from(backupRun).where(eq(backupRun.id, id)).get();
 }
-export function lastRun(kind: string, db: Db = getDb()): BackupRunRow | undefined {
+/**
+ * The newest run of a kind, of one repository when `repoId` is given. One the user stopped is left
+ * out: it says nothing about the state of the backups.
+ */
+export function lastRun(kind: string, db: Db = getDb(), repoId?: string): BackupRunRow | undefined {
 	return db
 		.select()
 		.from(backupRun)
-		.where(eq(backupRun.kind, kind))
-		.orderBy(desc(backupRun.startedAt))
+		.where(
+			and(
+				eq(backupRun.kind, kind),
+				or(isNull(backupRun.error), ne(backupRun.error, STOPPED)),
+				repoId === undefined ? undefined : eq(backupRun.repoId, repoId)
+			)
+		)
+		.orderBy(desc(backupRun.startedAt), desc(backupRun.id))
 		.limit(1)
 		.get();
 }
-function openRun(db: Db, kind: string, trigger: BackupRunRow['trigger'], now: Date): BackupRunRow {
+/** Runs that were cut off by a restart of the panel: their end will never be written otherwise. */
+export function closeInterruptedRuns(db: Db = getDb(), now = new Date()): number {
+	return db
+		.update(backupRun)
+		.set({ status: 'failed', error: INTERRUPTED, finishedAt: now.toISOString() })
+		.where(eq(backupRun.status, 'running'))
+		.run().changes;
+}
+function openRun(
+	db: Db,
+	repoId: string,
+	kind: string,
+	trigger: BackupRunRow['trigger'],
+	now: Date
+): BackupRunRow {
 	return db
 		.insert(backupRun)
-		.values({ kind, trigger, status: 'running', startedAt: now.toISOString() })
+		.values({ repoId, kind, trigger, status: 'running', startedAt: now.toISOString() })
 		.returning()
 		.get();
 }
@@ -371,202 +265,303 @@ function closeRun(
 	}
 	return row;
 }
+/** Errors the panel writes itself; the labels are in backup-labels.ts. */
+const INTERRUPTED: RunError = 'interrupted';
+const STOPPED: RunError = 'stopped';
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** The consistent SQLite copy restic reads instead of the live file. */
-export function snapshotPanelDb(db: Db = getDb(), target = PANEL_COPY()): string {
+/**
+ * The consistent SQLite copy restic reads instead of the live file. It is made in small steps with
+ * pauses: copying a large database in one go would stop the panel until it is done.
+ */
+export async function snapshotPanelDb(db: Db = getDb(), target = PANEL_COPY()): Promise<string> {
 	mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
-	rmSync(target, { force: true }); // VACUUM INTO refuses an existing file
-	db.$client.exec(`VACUUM INTO '${target.replaceAll("'", "''")}'`);
+	rmSync(target, { force: true });
+	await db.$client.backup(target, { progress: () => COPY_PAGES });
+	chmodSync(target, 0o600);
 	return target;
 }
+/** 4 KB pages per step. */
+const COPY_PAGES = 500;
 
 type Deps = { db?: Db; agent?: AgentLike; now?: () => Date };
+const depsOf = (deps: Deps) => ({
+	db: deps.db ?? getDb(),
+	a: agentOf(deps),
+	now: deps.now ?? (() => new Date())
+});
 
-/** Backs up files and every managed database, then applies retention. One run at a time. */
-export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps = {}): Job {
-	const db = deps.db ?? getDb();
-	const a = agentOf(deps);
-	const now = deps.now ?? (() => new Date());
-	return startJob(
-		'backup.run',
-		async (emit) => {
-			const repo = getRepo(db);
-			if (!repo) throw new Error('no backup repository configured');
-			const plan = getPlan(db);
-			const results: { kind: string; status: BackupRunRow['status'] }[] = [];
-			const progress = (_e: string, d: unknown) => {
-				const p = d as { percent?: number; bytesDone?: number; totalBytes?: number; line?: string };
-				if (typeof p.line === 'string') emit(p.line);
-				else if (typeof p.percent === 'number' && p.percent % 10 === 0)
-					emit(`  ${p.percent}% (${p.bytesDone ?? 0}/${p.totalBytes ?? 0} bytes)`);
-			};
+/** One operation per repository at a time; the next one waits instead of failing on restic's lock. */
+const queues = new Map<string, Promise<unknown>>();
+async function inTurn<T>(
+	repo: BackupRepo,
+	emit: (line: string) => void,
+	signal: AbortSignal,
+	work: () => Promise<T>
+): Promise<T> {
+	const before = queues.get(repo.id);
+	const run = (async () => {
+		if (before) {
+			emit(`${repo.name}: waiting for the operation that is running on it`);
+			await Promise.race([
+				before,
+				new Promise((done) => signal.addEventListener('abort', done, { once: true }))
+			]);
+		}
+		signal.throwIfAborted();
+		return work();
+	})();
+	const tail = Promise.allSettled([before, run]);
+	queues.set(repo.id, tail);
+	void tail.then(() => {
+		if (queues.get(repo.id) === tail) queues.delete(repo.id);
+	});
+	return run;
+}
 
-			// 1. files
-			const filesRun = openRun(db, 'files', trigger, now());
-			try {
-				const { paths, exclude } = filesSelection(plan);
-				if (plan.includeData && !fake()) emit(`panel db copy: ${snapshotPanelDb(db)}`);
-				emit(`backup files: ${paths.join(' ')}`);
+/** Runs `work` with a run record that is closed whatever happens. */
+async function recorded<T>(
+	{ db, now, signal }: { db: Db; now: () => Date; signal: AbortSignal },
+	repoId: string,
+	kind: string,
+	trigger: BackupRunRow['trigger'],
+	work: () => Promise<{ result: T; record: Parameters<typeof closeRun>[2] }>
+): Promise<{ result: T; status: BackupRunRow['status'] }> {
+	const run = openRun(db, repoId, kind, trigger, now());
+	try {
+		const { result, record } = await work();
+		return { result, status: closeRun(db, run, { status: 'ok', ...record }, now()).status };
+	} catch (e) {
+		closeRun(db, run, { status: 'failed', error: signal.aborted ? STOPPED : message(e) }, now());
+		throw e;
+	}
+}
+
+/** Progress of restic as job lines: every tenth percent once, and what restic itself says. */
+function progressLines(emit: (line: string) => void): (event: string, data: unknown) => void {
+	let last = -1;
+	return (_event, data) => {
+		const p = data as { percent?: number; bytesDone?: number; totalBytes?: number; line?: string };
+		if (typeof p.line === 'string') emit(p.line);
+		else if (typeof p.percent === 'number') {
+			const step = Math.floor(p.percent / 5) * 5;
+			if (step === last) return;
+			last = step;
+			emit(`  ${step}% (${formatBytes(p.bytesDone ?? 0)} / ${formatBytes(p.totalBytes ?? 0)})`);
+		}
+	};
+}
+
+type Run = {
+	db: Db;
+	a: AgentLike;
+	now: () => Date;
+	emit: (line: string) => void;
+	signal: AbortSignal;
+	trigger: BackupRunRow['trigger'];
+};
+const chosen = (db: Db, ids: readonly string[] | undefined): BackupRepo[] => {
+	const repos = listRepos(db).filter((r) => (ids ? ids.includes(r.id) : r.scheduled));
+	if (repos.length === 0) throw new Error('no backup repository configured');
+	return repos;
+};
+
+/** Files, databases and retention of one repository; returns what failed. */
+async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
+	const { db, a, emit, signal, trigger } = run;
+	const plan = getPlan(db);
+	const unlimited = { timeoutMs: UNLIMITED_MS, signal };
+	const failed: string[] = [];
+	let saved = 0;
+	const attempt = async (
+		kind: string,
+		label: string,
+		params: Pick<OpParams<'restic.backup'>, 'paths' | 'exclude' | 'tags'> &
+			Partial<OpParams<'restic.backup'>>,
+		files: boolean
+	) => {
+		try {
+			await recorded(run, repo.id, kind, trigger, async () => {
+				// also finds out at once that the disk or server is away, before anything is read
+				if (files) await openRepo(repo, { db, agent: a }, signal);
+				emit(`${label}: ${params.paths.join(' ') || 'dump'}`);
 				const r = await a.call(
 					'restic.backup',
 					{
-						repo,
-						paths,
-						exclude,
-						tags: ['files'],
+						repo: getRepo(repo.id, db)?.spec ?? repo.spec,
 						stdinCommand: undefined,
 						stdinEnv: undefined,
 						stdinFilename: undefined,
-						host: undefined
+						host: undefined,
+						...params
 					},
-					{ timeoutMs: 24 * 3_600_000, onEvent: progress }
+					{ ...unlimited, onEvent: progressLines(emit) }
 				);
 				for (const w of r.warnings.slice(0, 20)) emit(`  warning: ${w}`);
-				const status = r.warnings.length ? 'warning' : 'ok';
-				closeRun(
-					db,
-					filesRun,
-					{
-						status,
+				emit(
+					`${label}: snapshot ${r.snapshotId?.slice(0, 8) ?? '-'} (${r.totalFilesProcessed} files, ${formatBytes(r.totalBytesProcessed)}, ${formatBytes(r.dataAdded)} new)`
+				);
+				return {
+					result: r,
+					record: {
+						status: r.warnings.length ? 'warning' : 'ok',
 						snapshotId: r.snapshotId,
 						bytes: r.totalBytesProcessed,
-						files: r.totalFilesProcessed,
-						log: `new ${r.filesNew}, changed ${r.filesChanged}, unchanged ${r.filesUnmodified}, added ${r.dataAdded} bytes`
-					},
-					now()
-				);
-				emit(
-					`files: snapshot ${r.snapshotId?.slice(0, 8) ?? '-'} (${r.totalFilesProcessed} files, ${r.totalBytesProcessed} bytes)`
-				);
-				results.push({ kind: 'files', status });
-			} catch (e) {
-				closeRun(db, filesRun, { status: 'failed', error: message(e) }, now());
-				emit(`files failed: ${message(e)}`);
-				results.push({ kind: 'files', status: 'failed' });
-			}
-
-			// 2. databases
-			if (plan.includeDatabases) {
-				for (const row of listDatabases(db)) {
-					const run = openRun(db, dbTag(row.id), trigger, now());
-					try {
-						const s = databaseStdin(row);
-						emit(`backup database ${row.name}`);
-						const r = await a.call(
-							'restic.backup',
-							{
-								repo,
-								paths: [],
-								exclude: [],
-								tags: ['db', dbTag(row.id)],
-								stdinCommand: s.command,
-								stdinEnv: s.env,
-								stdinFilename: s.filename,
-								host: undefined
-							},
-							{ timeoutMs: 6 * 3_600_000, onEvent: progress }
-						);
-						closeRun(
-							db,
-							run,
-							{
-								status: r.warnings.length ? 'warning' : 'ok',
-								snapshotId: r.snapshotId,
-								bytes: r.totalBytesProcessed,
-								files: 1,
-								log: r.warnings.slice(0, 5).join('\n')
-							},
-							now()
-						);
-						emit(
-							`db ${row.name}: snapshot ${r.snapshotId?.slice(0, 8) ?? '-'} (${r.totalBytesProcessed} bytes)`
-						);
-						results.push({ kind: dbTag(row.id), status: 'ok' });
-					} catch (e) {
-						closeRun(db, run, { status: 'failed', error: message(e) }, now());
-						emit(`db ${row.name} failed: ${message(e)}`);
-						results.push({ kind: dbTag(row.id), status: 'failed' });
+						files: files ? r.totalFilesProcessed : 1,
+						log: [
+							`new ${r.filesNew}, changed ${r.filesChanged}, unchanged ${r.filesUnmodified}, added ${r.dataAdded} bytes`,
+							...r.warnings.slice(0, 5)
+						].join('\n')
 					}
-				}
-			}
+				};
+			});
+			saved++;
+		} catch (e) {
+			emit(`${label} failed: ${message(e)}`);
+			failed.push(label);
+			signal.throwIfAborted();
+			// nothing else can be written to a repository that does not open
+			if (files && !(await reachable(repo, run))) throw new Unreachable(failed);
+		}
+	};
 
-			// 3. retention (skipped when everything failed: nothing new to keep)
-			if (results.some((r) => r.status !== 'failed')) {
-				const run = openRun(db, 'forget', trigger, now());
-				try {
-					emit('apply retention');
-					const r = await a.call(
-						'restic.forget',
-						{ repo, policy: plan.policy, tags: [], prune: true, dryRun: false },
-						{ timeoutMs: 12 * 3_600_000, onEvent: progress }
-					);
-					closeRun(db, run, { status: 'ok', log: `kept ${r.kept}, removed ${r.removed}` }, now());
-					emit(`retention: kept ${r.kept}, removed ${r.removed}`);
-				} catch (e) {
-					closeRun(db, run, { status: 'failed', error: message(e) }, now());
-					emit(`retention failed: ${message(e)}`);
-				}
+	const { paths, exclude } = filesSelection(plan, listRepos(db));
+	await attempt('files', 'files', { paths, exclude, tags: ['files'] }, true);
+	for (const row of plan.includeDatabases ? listDatabases(db) : []) {
+		const s = databaseStdin(row);
+		await attempt(
+			dbTag(row.id),
+			`db ${row.name}`,
+			{
+				paths: [],
+				exclude: [],
+				tags: ['db', dbTag(row.id)],
+				stdinCommand: s.command,
+				stdinEnv: s.env,
+				stdinFilename: s.filename
+			},
+			false
+		);
+	}
+	// retention is skipped when nothing was saved: there is nothing new to keep
+	if (saved > 0) {
+		emit('apply retention');
+		await recorded(run, repo.id, 'forget', trigger, async () => {
+			const r = await a.call(
+				'restic.forget',
+				{ repo: repo.spec, policy: plan.policy, tags: [], prune: true, dryRun: false },
+				{ ...unlimited, onEvent: progressLines(emit) }
+			);
+			emit(`retention: kept ${r.kept}, removed ${r.removed}`);
+			return { result: r, record: { log: `kept ${r.kept}, removed ${r.removed}` } };
+		}).catch((e: unknown) => emit(`retention failed: ${message(e)}`));
+		signal.throwIfAborted();
+	}
+	return saved === 0 ? failed : [];
+}
+class Unreachable extends Error {
+	constructor(readonly failed: string[]) {
+		super(failed.join(', '));
+	}
+}
+const reachable = (repo: BackupRepo, { db, a, signal }: Run): Promise<boolean> =>
+	openRepo(repo, { db, agent: a }, signal).then(
+		() => true,
+		() => false
+	);
+
+/** Runs `work` for every repository in turn; one that fails does not stop the others. */
+async function eachRepo(
+	repos: readonly BackupRepo[],
+	run: Pick<Run, 'emit' | 'signal'>,
+	what: string,
+	work: (repo: BackupRepo) => Promise<string[]>
+): Promise<void> {
+	const failed: string[] = [];
+	for (const repo of repos) {
+		run.emit(`== ${repo.name} (${describeRepo(repo.spec).target})`);
+		try {
+			const parts = await inTurn(repo, run.emit, run.signal, () => work(repo));
+			if (parts.length) failed.push(`${repo.name} (${parts.join(', ')})`);
+		} catch (e) {
+			if (run.signal.aborted) throw new Error(STOPPED, { cause: e });
+			run.emit(`${repo.name} failed: ${message(e)}`);
+			failed.push(`${repo.name} (${message(e)})`);
+		}
+	}
+	if (failed.length) throw new Error(`${what} failed: ${failed.join('; ')}`);
+}
+
+type Targets = {
+	/** Which repositories; without it the scheduled ones. */
+	repoIds?: readonly string[];
+};
+
+/**
+ * Backs up files and every managed database to each repository, one after another, then applies
+ * retention there. It runs in the background for as long as it takes; one run at a time.
+ */
+export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets = {}): Job {
+	const { db, a, now } = depsOf(deps);
+	return startJob(
+		'backup.run',
+		async (emit, signal) => {
+			const repos = chosen(db, deps.repoIds);
+			if (getPlan(db).includeData && !fake()) emit(`panel db copy: ${await snapshotPanelDb(db)}`);
+			const run: Run = { db, a, now, emit, signal, trigger };
+			try {
+				await eachRepo(repos, run, 'backup', (repo) => backupTo(repo, run));
+			} finally {
+				// the run records themselves do not grow without bound
+				const pruned = pruneRuns(db);
+				if (pruned > 0) emit(`run history: removed ${pruned} old records`);
 			}
-			// 4. the run records themselves do not grow without bound
-			const pruned = pruneRuns(db);
-			if (pruned > 0) emit(`run history: removed ${pruned} old records`);
-			const failed = results.filter((r) => r.status === 'failed');
-			if (failed.length === results.length)
-				throw new Error(`backup failed: ${failed.map((f) => f.kind).join(', ')}`);
-			return { results };
+			return { repos: repos.length };
 		},
-		{ exclusive: true }
+		{ exclusive: true, cancellable: true }
 	);
 }
 
 /** Weekly structure check with a rotating read-data subset so every pack is read once in 12 weeks. */
-export function runCheck(trigger: BackupRunRow['trigger'], deps: Deps = {}): Job {
-	const db = deps.db ?? getDb();
-	const a = agentOf(deps);
-	const now = deps.now ?? (() => new Date());
+export function runCheck(trigger: BackupRunRow['trigger'], deps: Deps & Targets = {}): Job {
+	const { db, a, now } = depsOf(deps);
 	return startJob(
 		'backup.check',
-		async (emit) => {
-			const repo = getRepo(db);
-			if (!repo) throw new Error('no backup repository configured');
+		async (emit, signal) => {
+			const repos = chosen(db, deps.repoIds);
 			const week = Math.floor(now().getTime() / (7 * 86_400_000));
 			const subset = `${(week % 12) + 1}/12`;
-			const run = openRun(db, 'check', trigger, now());
-			try {
-				emit(`restic check --read-data-subset=${subset}`);
-				const r = await a.call(
-					'restic.check',
-					{ repo, readDataSubset: subset },
-					{
-						timeoutMs: 12 * 3_600_000,
-						onEvent: (_e, d) => emit(String((d as { line?: string }).line ?? ''))
+			await eachRepo(repos, { emit, signal }, 'check', async (repo) => {
+				const { result } = await recorded(
+					{ db, now, signal },
+					repo.id,
+					'check',
+					trigger,
+					async () => {
+						emit(`restic check --read-data-subset=${subset}`);
+						const r = await a.call(
+							'restic.check',
+							{ repo: repo.spec, readDataSubset: subset },
+							{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
+						);
+						return {
+							result: r,
+							record: {
+								status: r.errors
+									? 'failed'
+									: r.suggestPrune || r.suggestRepairIndex
+										? 'warning'
+										: 'ok',
+								log: `errors ${r.errors}${r.suggestPrune ? ', prune suggested' : ''}${r.suggestRepairIndex ? ', repair-index suggested' : ''}`,
+								error: r.errors ? `${r.errors} errors` : null
+							}
+						};
 					}
 				);
-				const status = r.errors
-					? 'failed'
-					: r.suggestPrune || r.suggestRepairIndex
-						? 'warning'
-						: 'ok';
-				closeRun(
-					db,
-					run,
-					{
-						status,
-						log: `errors ${r.errors}${r.suggestPrune ? ', prune suggested' : ''}${r.suggestRepairIndex ? ', repair-index suggested' : ''}`,
-						error: r.errors ? `${r.errors} errors` : null
-					},
-					now()
-				);
-				if (r.errors) throw new Error(`check found ${r.errors} errors`);
-				return r;
-			} catch (e) {
-				if (run.status === 'running')
-					closeRun(db, run, { status: 'failed', error: message(e) }, now());
-				throw e;
-			}
+				return result.errors ? [`${result.errors} errors`] : [];
+			});
 		},
-		{ exclusive: true }
+		{ exclusive: true, cancellable: true }
 	);
 }
 
@@ -597,86 +592,97 @@ export function installRestic(deps: Deps = {}): Job {
 
 export const resticStatus = (deps: Deps = {}) => agentOf(deps).call('restic.status', {});
 
-/** Saves the repo and initialises it (or verifies the password when it already exists). */
+/** Creates the repository (or opens the one that is there with its password) and stores it. */
 export async function connectRepo(
-	repo: ResticRepo,
+	spec: ResticRepo,
+	name = '',
 	deps: Deps = {}
-): Promise<{ existed: boolean }> {
-	const db = deps.db ?? getDb();
-	const r = await agentOf(deps).call('restic.init', { repo }, { timeoutMs: 180_000 });
-	setRepo(repo, db);
+): Promise<{ existed: boolean; repo: BackupRepo }> {
+	const { db, a } = depsOf(deps);
+	const r = await a.call('restic.init', { repo: spec, ownFolder: true }, { timeoutMs: 180_000 });
+	const placed: ResticRepo =
+		spec.kind === 'local'
+			? { ...spec, path: r.path ?? spec.path, mount: r.mount ?? undefined }
+			: spec;
+	const { target } = describeRepo(placed);
+	if (listRepos(db).some((x) => describeRepo(x.spec).target === target))
+		throw new RepoExistsError();
+	const repo = addRepo(placed, name, db);
 	registerSchedules(db);
-	return { existed: r.existed };
+	return { existed: r.existed, repo };
+}
+export class RepoExistsError extends Error {}
+
+/** Reaches and opens a repository; creates nothing, so a missing disk never gets an empty one. */
+export async function openRepo(
+	repo: BackupRepo,
+	deps: Deps = {},
+	signal?: AbortSignal
+): Promise<void> {
+	const { db, a } = depsOf(deps);
+	const r = await a.call('restic.open', { repo: repo.spec }, { timeoutMs: 180_000, signal });
+	// repositories connected before disks were remembered
+	if (repo.spec.kind === 'local' && !repo.spec.mount && r.mount)
+		updateRepo(repo.id, { spec: { ...repo.spec, mount: r.mount } }, db);
 }
 
 export async function listSnapshots(
+	repo: BackupRepo,
 	tags: string[] = [],
 	deps: Deps = {}
 ): Promise<ResticSnapshot[]> {
-	const db = deps.db ?? getDb();
-	const repo = getRepo(db);
-	if (!repo) return [];
-	return (
-		await agentOf(deps).call(
-			'restic.snapshots',
-			{ repo, tags, limit: SNAPSHOT_LIMIT },
-			{ timeoutMs: 300_000 }
-		)
-	).snapshots;
+	const r = await agentOf(deps).call(
+		'restic.snapshots',
+		{ repo: repo.spec, tags, limit: SNAPSHOT_LIMIT },
+		{ timeoutMs: 300_000 }
+	);
+	return r.snapshots;
 }
 
-export const repoStats = async (deps: Deps = {}) => {
-	const repo = getRepo(deps.db ?? getDb());
-	return repo ? agentOf(deps).call('restic.stats', { repo }, { timeoutMs: 600_000 }) : null;
-};
+export const repoStats = (repo: BackupRepo, deps: Deps = {}) =>
+	agentOf(deps).call('restic.stats', { repo: repo.spec }, { timeoutMs: 600_000 });
 
 /** Restores a file snapshot (optionally only some paths) under DATA_DIR/restores/<snapshot>/. */
-export function restoreFiles(snapshot: string, include: string[], deps: Deps = {}): Job {
-	const db = deps.db ?? getDb();
-	const a = agentOf(deps);
-	const now = deps.now ?? (() => new Date());
+export function restoreFiles(
+	repo: BackupRepo,
+	snapshot: string,
+	include: string[],
+	deps: Deps = {}
+): Job {
+	const { db, a, now } = depsOf(deps);
 	return startJob(
 		'backup.restore',
-		async (emit) => {
-			const repo = getRepo(db);
-			if (!repo) throw new Error('no backup repository configured');
+		async (emit, signal) => {
 			const target = `${RESTORE_DIR()}/${snapshot.slice(0, 8)}-${now().toISOString().replace(/[:.]/g, '-')}`;
-			const run = openRun(db, 'restore', 'manual', now());
-			try {
-				emit(`restore ${snapshot.slice(0, 8)} → ${target}`);
-				const r = await a.call(
-					'restic.restore',
-					{ repo, snapshot, target, include },
-					{
-						timeoutMs: 24 * 3_600_000,
-						onEvent: (_e, d) => {
-							const p = d as { percent?: number; line?: string };
-							if (p.line) emit(p.line);
-							else if (typeof p.percent === 'number' && p.percent % 10 === 0)
-								emit(`  ${p.percent}%`);
+			const { result } = await inTurn(repo, emit, signal, () =>
+				recorded({ db, now, signal }, repo.id, 'restore', 'manual', async () => {
+					emit(`restore ${snapshot.slice(0, 8)} → ${target}`);
+					const r = await a.call(
+						'restic.restore',
+						{ repo: repo.spec, snapshot, target, include },
+						{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
+					);
+					return {
+						result: r,
+						record: {
+							snapshotId: snapshot,
+							bytes: r.bytesRestored,
+							files: r.filesRestored,
+							log: target
 						}
-					}
-				);
-				closeRun(
-					db,
-					run,
-					{
-						status: 'ok',
-						snapshotId: snapshot,
-						bytes: r.bytesRestored,
-						files: r.filesRestored,
-						log: target
-					},
-					now()
-				);
-				emit(`restored ${r.filesRestored} files (${r.bytesRestored} bytes) to ${target}`);
-				return { ...r, target };
-			} catch (e) {
-				closeRun(db, run, { status: 'failed', error: message(e) }, now());
+					};
+				})
+			).catch(async (e: unknown) => {
+				// half a restore is of no use and nothing would list it
+				await a
+					.call('fs.delete', { paths: [target], recursive: true }, { timeoutMs: UNLIMITED_MS })
+					.catch(() => undefined);
 				throw e;
-			}
+			});
+			emit(`restored ${result.filesRestored} files (${result.bytesRestored} bytes) to ${target}`);
+			return { ...result, target };
 		},
-		{ exclusive: true }
+		{ exclusive: true, cancellable: true }
 	);
 }
 
@@ -723,63 +729,57 @@ export async function clearRestores(
 }
 
 /** Forgets the given snapshots and prunes the repository, as a job with a `forget` run record. */
-export function forgetSnapshots(ids: string[], deps: Deps = {}): Job {
-	const db = deps.db ?? getDb();
-	const a = agentOf(deps);
-	const now = deps.now ?? (() => new Date());
+export function forgetSnapshots(repo: BackupRepo, ids: string[], deps: Deps = {}): Job {
+	const { db, a, now } = depsOf(deps);
 	return startJob(
 		'backup.forget',
-		async (emit) => {
-			const repo = getRepo(db);
-			if (!repo) throw new Error('no backup repository configured');
-			const run = openRun(db, 'forget', 'manual', now());
-			try {
-				let removed = 0;
-				for (let i = 0; i < ids.length; i += 100) {
-					const chunk = ids.slice(i, i + 100);
-					emit(`restic forget ${chunk.map((s) => s.slice(0, 8)).join(' ')}`);
-					const r = await a.call(
-						'restic.forget-snapshots',
-						{ repo, snapshots: chunk, prune: i + 100 >= ids.length },
-						{
-							timeoutMs: 12 * 3_600_000,
-							onEvent: (_e, d) => emit(String((d as { line?: string }).line ?? ''))
-						}
-					);
-					removed += r.removed;
-				}
-				closeRun(db, run, { status: 'ok', log: `removed ${removed} snapshots` }, now());
-				emit(`removed ${removed} snapshots`);
-				return { removed };
-			} catch (e) {
-				closeRun(db, run, { status: 'failed', error: message(e) }, now());
-				throw e;
-			}
+		async (emit, signal) => {
+			const { result: removed } = await inTurn(repo, emit, signal, () =>
+				recorded({ db, now, signal }, repo.id, 'forget', 'manual', async () => {
+					let n = 0;
+					for (let i = 0; i < ids.length; i += 100) {
+						const chunk = ids.slice(i, i + 100);
+						emit(`restic forget ${chunk.map((s) => s.slice(0, 8)).join(' ')}`);
+						const r = await a.call(
+							'restic.forget-snapshots',
+							{ repo: repo.spec, snapshots: chunk, prune: i + 100 >= ids.length },
+							{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
+						);
+						n += r.removed;
+					}
+					return { result: n, record: { log: `removed ${n} snapshots` } };
+				})
+			);
+			emit(`removed ${removed} snapshots`);
+			return { removed };
 		},
-		{ exclusive: true }
+		{ exclusive: true, cancellable: true }
 	);
 }
 
 /** Pulls a database dump out of a snapshot into the dumps folder so the Databases page can restore it. */
-export function pullDatabaseDump(row: DatabaseRow, snapshot: string, deps: Deps = {}): Job {
-	const db = deps.db ?? getDb();
-	const a = agentOf(deps);
-	const now = deps.now ?? (() => new Date());
+export function pullDatabaseDump(
+	repo: BackupRepo,
+	row: DatabaseRow,
+	snapshot: string,
+	deps: Deps = {}
+): Job {
+	const { db, a, now } = depsOf(deps);
 	return startJob(
 		'backup.pull-dump',
-		async (emit) => {
-			const repo = getRepo(db);
-			if (!repo) throw new Error('no backup repository configured');
+		async (emit, signal) => {
 			const s = databaseStdin(row);
 			const ext = s.filename.slice(s.filename.lastIndexOf('.') + 1);
 			const outFile = `${DUMPS_DIR()}/${row.id}/restic-${snapshot.slice(0, 8)}.${ext}`;
 			await a.call('fs.mkdir', { path: `${DUMPS_DIR()}/${row.id}` }).catch(() => undefined);
-			emit(`restic dump ${snapshot.slice(0, 8)} ${s.filename} → ${outFile}`);
-			const r = await a.call(
-				'restic.dump',
-				{ repo, snapshot, path: `/${s.filename}`, outFile },
-				{ timeoutMs: 6 * 3_600_000 }
-			);
+			const r = await inTurn(repo, emit, signal, () => {
+				emit(`restic dump ${snapshot.slice(0, 8)} ${s.filename} → ${outFile}`);
+				return a.call(
+					'restic.dump',
+					{ repo: repo.spec, snapshot, path: `/${s.filename}`, outFile },
+					{ timeoutMs: UNLIMITED_MS, signal }
+				);
+			});
 			const dump = db
 				.insert(dbDump)
 				.values({
@@ -795,14 +795,14 @@ export function pullDatabaseDump(row: DatabaseRow, snapshot: string, deps: Deps 
 			emit(`dump ready (${r.bytes} bytes)`);
 			return { dumpId: dump.id, path: outFile, bytes: r.bytes };
 		},
-		{ exclusive: true }
+		{ exclusive: true, cancellable: true }
 	);
 }
 
 // ---- schedule ----------------------------------------------------------------------------------
 export function registerSchedules(db: Db = getDb()): void {
 	const plan = getPlan(db);
-	const configured = getRepo(db) !== null;
+	const configured = listRepos(db).some((r) => r.scheduled);
 	schedule('backup', plan.enabled && configured ? plan.cron : '', () => {
 		try {
 			return Promise.resolve(runBackup('schedule', { db }));

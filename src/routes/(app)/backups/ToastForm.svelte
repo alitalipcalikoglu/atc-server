@@ -16,6 +16,7 @@
 		action: string;
 		/** Hidden inputs submitted with the form. */
 		fields?: Record<string, string>;
+		/** Runs before the page data is fetched again: read the answer, not the page. */
 		onsuccess?: (data: Data) => void;
 		/** The controls; receives whether a request is running and a submit trigger. */
 		children: Snippet<[{ busy: boolean; submit: () => void }]>;

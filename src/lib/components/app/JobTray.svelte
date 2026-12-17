@@ -1,28 +1,30 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
 	import ListChecksIcon from '@lucide/svelte/icons/list-checks';
 	import Loader2Icon from '@lucide/svelte/icons/loader-2';
-	import * as Popover from '#lib/components/ui/popover/index.js';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import JobDialog from '#lib/components/app/JobDialog.svelte';
+	import JobLog from '#lib/components/app/JobLog.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { formatDateTime } from '#lib/format.js';
-	import { jobLabel, sortJobs, type JobSummary } from '#lib/jobs.js';
+	import { jobFailed, jobLabel, jobState, sortJobs } from '#lib/jobs.js';
 	import { jobsTray } from '#lib/jobs-tray.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
-	// Bottom-right indicator for background jobs ("this dialog can be closed"): a spinner while
-	// something runs, a red dot after a failure; the popover lists every job with its state and
-	// opens the usual job dialog for the log.
+	// Bottom-right indicator for background jobs: a spinner while something runs, a red dot after a
+	// failure. It opens a large window with every job beside the live output of the chosen one; on a
+	// phone the window fills the screen and shows either the list or one job.
 	const POLL_MS = 4000;
 	let open = $state(false);
-	let logId = $state<string | null>(null);
-	let logTitle = $state('');
+	let picked = $state<string | null>(null);
 
 	const jobs = $derived(sortJobs(jobsTray.jobs));
 	const running = $derived(jobsTray.running);
-	const failed = $derived(jobs.some((j) => j.status === 'failed'));
+	const failed = $derived(jobs.some(jobFailed));
+	// the job on top when the window opened stays shown while others start or end
+	let first = $state<string | null>(null);
+	const shown = $derived(jobs.find((j) => j.id === (picked ?? first)) ?? jobs[0]);
 
 	onMount(() => void jobsTray.refresh());
 	$effect(() => {
@@ -31,87 +33,105 @@
 		return () => clearInterval(t);
 	});
 
-	const tone = (j: JobSummary) =>
-		j.status === 'running' ? 'info' : j.status === 'ok' ? 'ok' : 'err';
-	const text = (j: JobSummary) =>
-		j.status === 'running' ? m.job_running() : j.status === 'ok' ? m.job_ok() : m.job_failed();
 	const label = $derived(
 		running > 0 ? m.jobs_tray_running({ count: running }) : m.jobs_tray_label()
 	);
-	function showLog(j: JobSummary): void {
-		logTitle = jobLabel(j.kind);
-		logId = j.id;
-		open = false;
+	function show(): void {
+		picked = null;
+		first = jobs[0]?.id ?? null;
+		open = true;
 	}
-
-	type JobItem = (typeof jobs)[number];
 </script>
-
-{#snippet job(j: JobItem)}
-	<div class="truncate text-sm font-medium">{jobLabel(j.kind)}</div>
-	<div class="text-xs text-muted-foreground">{formatDateTime(j.startedAt)}</div>
-	{#if j.error}
-		<div class="truncate text-xs text-destructive" title={j.error}>{j.error}</div>
-	{/if}
-{/snippet}
-
-{#snippet state(j: JobItem)}
-	<StatusBadge tone={tone(j)} text={text(j)} />
-{/snippet}
 
 {#if jobs.length > 0}
 	<div class="fixed right-4 bottom-4 z-40" data-testid="job-tray" data-running={running}>
-		<Popover.Root bind:open>
-			<Popover.Trigger>
-				{#snippet child({ props })}
-					<Button
-						{...props}
-						variant={running > 0 ? 'default' : 'secondary'}
-						size="icon"
-						class="tap relative size-11 rounded-full shadow-lg"
-						aria-label={label}
-						title={label}
-					>
-						{#if running > 0}
-							<Loader2Icon class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-						{:else}
-							<ListChecksIcon aria-hidden="true" />
-						{/if}
-						{#if failed && running === 0}
-							<span
-								class="absolute -top-0.5 -right-0.5 size-3 rounded-full bg-destructive ring-2 ring-background"
-							></span>
-						{/if}
-					</Button>
-				{/snippet}
-			</Popover.Trigger>
-			<Popover.Content align="end" class="w-[min(24rem,calc(100vw-2rem))] p-0">
-				<Popover.Header class="px-4 pt-4">
-					<Popover.Title>{m.jobs_tray_title()}</Popover.Title>
-					<Popover.Description>{m.jobs_tray_desc()}</Popover.Description>
-				</Popover.Header>
-				<div class="max-h-80 overflow-y-auto px-2 pb-2">
-					<RecordTable
-						headless
-						label={m.jobs_tray_title()}
-						items={jobs}
-						rowKey={(j: JobItem) => j.id}
-						row={() => ({ 'data-testid': 'job-row' })}
-						columns={[
-							{ label: m.jobs_tray_title(), main: true, cell: job },
-							{ label: m.apps_col_status(), cell: state }
-						]}
-					>
-						{#snippet actions(j: JobItem)}
-							<Button variant="ghost" size="sm" class="tap" onclick={() => showLog(j)}>
-								{m.jobs_tray_log()}
-							</Button>
-						{/snippet}
-					</RecordTable>
-				</div>
-			</Popover.Content>
-		</Popover.Root>
+		<Button
+			variant={running > 0 ? 'default' : 'secondary'}
+			size="icon"
+			class="tap relative size-11 rounded-full shadow-lg"
+			aria-label={label}
+			title={label}
+			aria-haspopup="dialog"
+			onclick={show}
+		>
+			{#if running > 0}
+				<Loader2Icon class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+			{:else}
+				<ListChecksIcon aria-hidden="true" />
+			{/if}
+			{#if failed && running === 0}
+				<span
+					class="absolute -top-0.5 -right-0.5 size-3 rounded-full bg-destructive ring-2 ring-background"
+				></span>
+			{/if}
+		</Button>
 	</div>
 {/if}
 
-<JobDialog bind:jobId={logId} title={logTitle} />
+<Dialog.Root bind:open>
+	<Dialog.Content data-testid="jobs-window" size="lg" phoneFull>
+		<Dialog.Header>
+			<Dialog.Title>{m.jobs_tray_title()}</Dialog.Title>
+			<Dialog.Description>{m.jobs_tray_desc()}</Dialog.Description>
+		</Dialog.Header>
+		<div class="grid min-w-0 gap-6 md:grid-cols-[18rem_minmax(0,1fr)]">
+			<ul
+				class={[
+					'flex min-w-0 flex-col gap-1 md:max-h-[72dvh] md:overflow-y-auto',
+					picked !== null && 'max-md:hidden'
+				]}
+				aria-label={m.jobs_tray_title()}
+			>
+				{#each jobs as j (j.id)}
+					<li>
+						<Button
+							variant="ghost"
+							class={[
+								'tap h-auto w-full min-w-0 flex-col items-start gap-1.5 px-3 py-2.5 text-left font-normal',
+								shown?.id === j.id && 'md:bg-muted'
+							]}
+							aria-current={shown?.id === j.id ? 'true' : undefined}
+							data-testid="job-row"
+							onclick={() => (picked = j.id)}
+						>
+							<span class="w-full text-sm font-medium break-words whitespace-normal">
+								{jobLabel(j.kind)}
+							</span>
+							<span class="flex w-full flex-wrap items-center justify-between gap-2">
+								<span class="text-sm text-muted-foreground">{formatDateTime(j.startedAt)}</span>
+								<StatusBadge {...jobState(j)} />
+							</span>
+						</Button>
+					</li>
+				{/each}
+			</ul>
+			{#if shown}
+				<section
+					class={['flex min-w-0 flex-col gap-3', picked === null && 'max-md:hidden']}
+					aria-label={jobLabel(shown.kind)}
+					data-testid="job-detail"
+				>
+					<Button
+						variant="secondary"
+						class="tap self-start md:hidden"
+						onclick={() => (picked = null)}
+					>
+						<ArrowLeftIcon />{m.jobs_tray_back()}
+					</Button>
+					<div>
+						<h3 class="text-base font-medium break-words">{jobLabel(shown.kind)}</h3>
+						<p class="text-sm text-muted-foreground">
+							{shown.finishedAt
+								? m.jobs_tray_span({
+										start: formatDateTime(shown.startedAt),
+										end: formatDateTime(shown.finishedAt)
+									})
+								: m.jobs_tray_since({ start: formatDateTime(shown.startedAt) })}
+						</p>
+					</div>
+					<JobLog jobId={shown.id} logClass="h-[58dvh] md:h-[60dvh]" />
+				</section>
+			{/if}
+		</div>
+	</Dialog.Content>
+</Dialog.Root>

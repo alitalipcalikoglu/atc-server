@@ -2,11 +2,10 @@
 // view models the components render, plus the attention check the panel home shows.
 import { listDatabaseNames } from '#lib/server/databases.js';
 import { Cached } from '#lib/server/cache.js';
+import { describeRepo, getRepo, listRepos, type BackupRepo } from '#lib/server/backup-repos.js';
 import {
-	describeRepo,
 	filesSelection,
 	getPlan,
-	getRepo,
 	lastRun,
 	listRestores,
 	listRuns,
@@ -46,6 +45,8 @@ export type PlanView = {
 export type RunView = {
 	id: number;
 	kind: string;
+	/** Name of the repository; empty for one that is no longer connected. */
+	repo: string;
 	trigger: 'schedule' | 'manual';
 	status: RunStatus;
 	startedAt: string;
@@ -66,10 +67,24 @@ export type SnapshotView = {
 	tags: string[];
 	bytes: number | null;
 };
+export type RepoView = {
+	id: string;
+	name: string;
+	kind: RepoKind;
+	target: string;
+	passwordless: boolean;
+	scheduled: boolean;
+	/** The newest file backup in it. */
+	last: RunView | null;
+	/** Size and snapshot count as restic measured them; null when that is unknown. */
+	stats: { size: number; snapshots: number; at: string } | null;
+};
 export type BackupData = {
 	installed: boolean;
 	version: string | null;
-	repo: { kind: RepoKind; target: string; passwordless: boolean } | null;
+	repos: RepoView[];
+	/** Something is still being read from a repository; the page asks again in a moment. */
+	pending: boolean;
 	plan: PlanView;
 	databases: { id: string; name: string }[];
 	selection: { paths: string[]; exclude: string[] };
@@ -78,8 +93,8 @@ export type BackupData = {
 	runs: RunView[];
 	/** The newest file run (overview only); the "last backup" tile. */
 	lastFiles: RunView | null;
-	/** Repository size and count, and when restic measured them (cached). */
-	stats: { size: number; snapshots: number; at: string } | null;
+	/** Snapshots: the repository they are listed from. */
+	repoId: string | null;
 	snapshots: SnapshotView[] | null;
 	restores: RunView[];
 	/** Overview: how many records "clear history" removes (the table shows a window of 30). */
@@ -122,10 +137,14 @@ export function upcoming(expr: string, count: number, from = new Date()): string
 	}
 }
 
-function runView(row: ReturnType<typeof listRuns>[number]): RunView {
+function runView(
+	row: ReturnType<typeof listRuns>[number],
+	names: ReadonlyMap<string, string>
+): RunView {
 	return {
 		id: row.id,
 		kind: row.kind,
+		repo: names.get(row.repoId ?? '') ?? '',
 		trigger: row.trigger,
 		status: row.status,
 		startedAt: row.startedAt,
@@ -146,10 +165,26 @@ const filterTags: Record<SnapshotFilter, string[]> = { all: [], files: ['files']
 // finished run, the repository actions and the card's "Yenile" drop them; the TTL only bounds drift
 // from changes made outside the panel.
 const RESTIC_TTL_MS = 6 * 60 * 60_000;
-const statsCache = new Cached('restic.stats', ['backups'], RESTIC_TTL_MS, () => repoStats());
-const snapshotsCache = new Cached('restic.snapshots', ['backups'], RESTIC_TTL_MS, () =>
-	listSnapshots()
+const byId = <T>(read: (repo: BackupRepo) => Promise<T>) => {
+	return async (id: string): Promise<T | null> => {
+		const repo = getRepo(id);
+		return repo && read(repo);
+	};
+};
+const statsCache = new Cached(
+	'restic.stats',
+	['backups'],
+	RESTIC_TTL_MS,
+	byId((repo) => repoStats(repo))
 );
+const snapshotsCache = new Cached(
+	'restic.snapshots',
+	['backups'],
+	RESTIC_TTL_MS,
+	byId((repo) => listSnapshots(repo))
+);
+/** How long a page waits for a repository before it is shown without its numbers. */
+const PAGE_WAIT_MS = 1500;
 export function invalidateBackupCaches(): void {
 	statsCache.invalidate();
 	snapshotsCache.invalidate();
@@ -159,44 +194,67 @@ backupHooks.finished.push(() => invalidateBackupCaches());
 /** Loads only what the tab shows. */
 export async function loadBackups(
 	tab: BackupTab,
-	filter: SnapshotFilter = 'all'
+	filter: SnapshotFilter = 'all',
+	wantedRepo?: string
 ): Promise<BackupData> {
 	// the plan tab shows nothing of restic itself
 	const status = tab === 'plan' ? null : await soft(resticStatus());
-	const repo = getRepo();
+	const installed = status?.installed === true;
+	const repos = listRepos();
+	const names = new Map(repos.map((r) => [r.id, r.name]));
 	const plan = getPlan();
-	const ready = status?.installed === true && repo !== null;
-	const databases = listDatabaseNames();
-	const [stats, all] = await Promise.all([
-		tab === 'overview' && ready ? soft(statsCache.get()) : null,
-		tab === 'snapshots' && ready ? soft(snapshotsCache.get()) : null
-	]);
+	const measured = tab === 'overview' || tab === 'repository';
+	const current = repos.find((r) => r.id === wantedRepo) ?? repos[0];
+	let pending = false;
+	// a repository that cannot be read shows no numbers; one that is slow shows them later
+	const read = async <T>(cache: Cached<T, [string]>, id: string) => {
+		const hit = await cache.within(PAGE_WAIT_MS, id).catch(() => undefined);
+		if (hit === null) pending = true;
+		return hit ?? null;
+	};
+	const views = await Promise.all(
+		repos.map(async ({ id, name, scheduled, spec }): Promise<RepoView> => {
+			const stats = installed && measured ? await read(statsCache, id) : null;
+			const last = measured ? lastRun('files', undefined, id) : undefined;
+			return {
+				id,
+				name,
+				scheduled,
+				...describeRepo(spec),
+				passwordless: spec.password === '',
+				last: last ? runView(last, names) : null,
+				stats: stats?.value
+					? {
+							size: stats.value.totalSize,
+							snapshots: stats.value.snapshotsCount,
+							at: new Date(stats.at).toISOString()
+						}
+					: null
+			};
+		})
+	);
 	// one cached list for every filter; the tags are on the rows
+	const all =
+		tab === 'snapshots' && installed && current ? await read(snapshotsCache, current.id) : null;
 	const tags = filterTags[filter];
-	const snapshots = all ? all.filter((s) => tags.every((t) => s.tags.includes(t))) : null;
-	const runs = tab === 'overview' ? listRuns(30).map(runView) : [];
+	const snapshots = all?.value?.filter((s) => tags.every((t) => s.tags.includes(t))) ?? null;
 	// "the last backup" is the newest file run wherever it sits in the history, never the window
 	const lastFiles = tab === 'overview' ? lastRun('files') : undefined;
 	return {
-		installed: status?.installed === true,
+		installed,
 		version: status?.version ?? null,
-		repo: repo && { ...describeRepo(repo), passwordless: repo.password === '' },
+		repos: views,
+		pending,
 		plan: planView(plan),
-		databases,
-		selection: filesSelection(plan),
+		databases: listDatabaseNames(),
+		selection: filesSelection(plan, repos),
 		nextRuns: upcoming(plan.cron, tab === 'plan' ? 2 : 1),
 		nextCheck: tab === 'plan' && plan.checkCron ? (upcoming(plan.checkCron, 1)[0] ?? null) : null,
-		runs: tab === 'overview' ? runs : [],
-		lastFiles: lastFiles ? runView(lastFiles) : null,
+		runs: tab === 'overview' ? listRuns(30).map((r) => runView(r, names)) : [],
+		lastFiles: lastFiles ? runView(lastFiles, names) : null,
 		runsClearable: tab === 'overview' ? countClearableRuns() : 0,
 		snapshotFilter: filter,
-		stats: stats
-			? {
-					size: stats.totalSize,
-					snapshots: stats.snapshotsCount,
-					at: new Date(statsCache.peek()?.at ?? Date.now()).toISOString()
-				}
-			: null,
+		repoId: current?.id ?? null,
 		snapshots: snapshots
 			? snapshots
 					.map((s) => ({
@@ -211,17 +269,24 @@ export async function loadBackups(
 					.sort((a, b) => b.time.localeCompare(a.time))
 			: null,
 		// not from the run window: a restore stays listed until its directory is deleted
-		restores: tab === 'snapshots' ? listRestores().map(runView) : []
+		restores: tab === 'snapshots' ? listRestores().map((r) => runView(r, names)) : []
 	};
 }
 
-/** What the panel home flags about backups; empty when everything is fine or nothing is set up. */
+/**
+ * What the panel home flags about backups; empty when everything is fine or nothing is set up.
+ * Every repository counts for itself: a good copy on one disk does not hide a failed one elsewhere.
+ */
 export function backupAttention(now = new Date()): BackupIssue[] {
-	const last = lastRun('files');
-	return backupIssues({
-		enabled: getPlan().enabled,
-		hasRepo: getRepo() !== null,
-		last: last ? { status: last.status, startedAt: last.startedAt } : null,
-		now
+	const { enabled } = getPlan();
+	const issues = listRepos().flatMap((repo) => {
+		const last = lastRun('files', undefined, repo.id);
+		return backupIssues({
+			enabled: enabled && repo.scheduled,
+			hasRepo: true,
+			last: last ? { status: last.status, startedAt: last.startedAt } : null,
+			now
+		});
 	});
+	return issues.includes('failed') ? ['failed'] : issues.slice(0, 1);
 }

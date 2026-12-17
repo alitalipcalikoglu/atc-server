@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { invalidate } from '$app/navigation';
+	import { REFRESH } from '#lib/refresh.js';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
@@ -14,6 +16,14 @@
 	import PageTabs from '#lib/components/app/PageTabs.svelte';
 
 	let { data }: PageProps = $props();
+
+	// a slow repository does not hold up the page: what is still being read is asked for again
+	const PENDING_RETRY_MS = 3000;
+	$effect(() => {
+		if (!data.pending) return;
+		const t = setTimeout(() => void invalidate(REFRESH.backups), PENDING_RETRY_MS);
+		return () => clearTimeout(t);
+	});
 
 	let active = $state<ActiveBackup>(null);
 	let jobId = $state<string | null>(null);

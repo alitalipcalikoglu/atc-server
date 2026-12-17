@@ -1,5 +1,6 @@
 // Every privileged operation the agent offers: name, params schema, result schema.
 // The panel client and the agent server both import this file, so the two sides cannot drift.
+import { UNLIMITED_MS } from './protocol.ts';
 import { z } from 'zod';
 
 const nonNeg = z.number().int().nonnegative();
@@ -114,7 +115,16 @@ export const repoPassword = z
 	.max(512)
 	.refine((p) => p === '' || p.length >= 8, 'empty or at least 8 characters');
 export const resticRepo = z.discriminatedUnion('kind', [
-	z.object({ kind: z.literal('local'), path: absPath, password: repoPassword }),
+	z.object({
+		kind: z.literal('local'),
+		path: absPath,
+		/**
+		 * The disk the folder is on when that is not the system disk. While it is not mounted nothing
+		 * runs: the empty mount folder would take the backup onto the server's own disk.
+		 */
+		mount: absPath.optional(),
+		password: repoPassword
+	}),
 	z.object({
 		kind: z.literal('sftp'),
 		user: z.string().regex(/^[a-z_][a-z0-9_.-]{0,31}$/),
@@ -1097,12 +1107,7 @@ export const ops = {
 				env: z.array(z.string().max(8192)).max(50).default([]),
 				stdoutFile: absPath.optional(),
 				stdinFile: absPath.optional(),
-				timeoutMs: z
-					.number()
-					.int()
-					.min(1000)
-					.max(6 * 3_600_000)
-					.default(600_000)
+				timeoutMs: z.number().int().min(1000).max(UNLIMITED_MS).default(600_000)
 			})
 			.strict(),
 		result: z.object({ ok: z.literal(true), exitCode: z.number().int(), bytes: nonNeg })
@@ -1560,8 +1565,23 @@ export const ops = {
 		result: z.object({ ok: z.literal(true), version: z.string() })
 	},
 	'restic.init': {
+		/**
+		 * `ownFolder`: a folder that already holds other files gets the repository in a folder of its
+		 * own; `path` is where it ended up. `path` and `mount` are null for repositories off this server.
+		 */
+		params: z.object({ repo: resticRepo, ownFolder: z.boolean().optional() }).strict(),
+		result: z.object({
+			ok: z.literal(true),
+			id: z.string().nullable(),
+			existed: z.boolean(),
+			path: z.string().nullable(),
+			mount: z.string().nullable()
+		})
+	},
+	'restic.open': {
+		/** Reaches the repository and opens it with its password; creates nothing. */
 		params: z.object({ repo: resticRepo }).strict(),
-		result: z.object({ ok: z.literal(true), id: z.string().nullable(), existed: z.boolean() })
+		result: z.object({ ok: z.literal(true), mount: z.string().nullable() })
 	},
 	'rclone.install': {
 		params: z.object({}).strict(),

@@ -9,6 +9,8 @@ import { listServices, updatesSummary, updateHooks } from '#lib/server/system.js
 import { listCertRows } from '#lib/server/certs.js';
 import { listRemoteDisks } from '#lib/server/remote-disks.js';
 import { backupHooks } from '#lib/server/backups.js';
+import { getRepo } from '#lib/server/backup-repos.js';
+import type { RunError } from '#lib/backups.js';
 import { refreshFindings } from '#lib/server/security-view.js';
 import { deployHooks } from '#lib/server/deploy-jobs.js';
 import { schedule } from '#lib/server/scheduler.js';
@@ -306,6 +308,7 @@ export function onDeployFinished(
 export function onBackupFinished(
 	run: {
 		kind: string;
+		repoId?: string | null;
 		status: string;
 		error: string | null;
 		bytes: number;
@@ -316,6 +319,9 @@ export function onBackupFinished(
 	const rules = getRules(deps.db);
 	if (!rules.notifyBackups || run.status === 'running') return;
 	if (run.kind === 'forget' && run.status === 'ok') return;
+	// the user stopped it and knows
+	if (run.error === ('stopped' satisfies RunError)) return;
+	const repo = run.repoId ? getRepo(run.repoId, deps.db)?.name : undefined;
 	const label =
 		run.kind === 'files'
 			? 'File backup'
@@ -329,7 +335,8 @@ export function onBackupFinished(
 	notify(
 		'backup.finished',
 		{
-			key: run.kind,
+			// one repository that works again says nothing about another one
+			key: run.repoId ? `${run.repoId}:${run.kind}` : run.kind,
 			severity: run.status === 'ok' ? 'info' : run.status === 'warning' ? 'warning' : 'critical',
 			title:
 				run.status === 'ok'
@@ -337,8 +344,14 @@ export function onBackupFinished(
 					: run.status === 'warning'
 						? `${label} completed with warnings`
 						: `${label} failed`,
-			body: run.error ?? '',
-			data: { kind: run.kind, status: run.status, bytes: run.bytes, snapshotId: run.snapshotId }
+			body: [repo, run.error].filter(Boolean).join(': '),
+			data: {
+				kind: run.kind,
+				repo: repo ?? null,
+				status: run.status,
+				bytes: run.bytes,
+				snapshotId: run.snapshotId
+			}
 		},
 		deps
 	);

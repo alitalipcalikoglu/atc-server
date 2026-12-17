@@ -41,8 +41,13 @@
 	}: { data: BackupData; tag: string; active: ActiveBackup } = $props();
 
 	const names = $derived(Object.fromEntries(data.databases.map((d) => [d.id, d.name])));
-	const filterHref = (f: string) =>
-		href(f === 'all' ? '/backups?tab=snapshots' : `/backups?tab=snapshots&tag=${f}`);
+	const repo = $derived(data.repoId ?? '');
+	const listHref = (wanted: { repo?: string; tag?: string }) => {
+		const next = { repo, tag, ...wanted };
+		const other = next.repo && next.repo !== data.repos[0]?.id ? `&repo=${next.repo}` : '';
+		const filter = next.tag === 'all' ? '' : `&tag=${next.tag}`;
+		return href(`/backups?tab=snapshots${other}${filter}`);
+	};
 	const restorePath = (log: string) => log.split('\n')[0] ?? log;
 	// the bare `db` tag only groups the filter; the `db:<name>` tag beside it says which database
 	const visibleTags = (tags: string[]): string[] =>
@@ -133,6 +138,7 @@
 				onclick={() =>
 					(active = {
 						kind: 'deleteAllSnapshots',
+						repo,
 						count: data.snapshots?.length ?? 0,
 						filter: data.snapshotFilter
 					})}
@@ -140,20 +146,30 @@
 		{/if}
 	{/snippet}
 
-	{#if !data.installed || !data.repo}
+	{#if !data.installed || data.repos.length === 0}
 		<EmptyState
 			icon={ArchiveIcon}
 			title={m.backup_no_repo_title()}
 			description={m.backup_no_repo_desc()}
 		/>
 	{:else}
+		{#if data.repos.length > 1}
+			<FilterTabs
+				value={repo}
+				options={data.repos.map((r) => ({ value: r.id, label: r.name }))}
+				label={m.backup_col_repo()}
+				href={(id: string) => listHref({ repo: id })}
+			/>
+		{/if}
 		<FilterTabs
 			value={tag as SnapshotFilter}
 			options={SNAPSHOT_FILTERS.map((f) => ({ value: f, label: filterLabels[f]() }))}
 			label={m.backup_filter_label()}
-			href={filterHref}
+			href={(f: string) => listHref({ tag: f })}
 		/>
-		{#if !data.snapshots}
+		{#if !data.snapshots && data.pending}
+			<p class="text-sm text-muted-foreground" aria-busy="true">{m.backup_snapshots_loading()}</p>
+		{:else if !data.snapshots}
 			<p class="text-sm text-destructive" role="alert">{m.backup_snapshots_error()}</p>
 		{:else if data.snapshots.length === 0}
 			<EmptyState
@@ -191,7 +207,8 @@
 							<RowMenuItem
 								icon={HistoryIcon}
 								label={m.backup_snapshot_restore()}
-								onselect={() => (active = { kind: 'restore', snapshot: s.id, shortId: s.shortId })}
+								onselect={() =>
+									(active = { kind: 'restore', repo, snapshot: s.id, shortId: s.shortId })}
 							/>
 						{:else if kind.kind === 'db' && dbName}
 							<RowMenuItem
@@ -200,6 +217,7 @@
 								onselect={() =>
 									(active = {
 										kind: 'pullDump',
+										repo,
 										snapshot: s.id,
 										shortId: s.shortId,
 										databaseId: kind.id,
@@ -215,6 +233,7 @@
 							onselect={() =>
 								(active = {
 									kind: 'deleteSnapshot',
+									repo,
 									snapshot: s.id,
 									shortId: s.shortId,
 									label: visibleTags(s.tags)

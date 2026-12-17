@@ -1,6 +1,7 @@
 // The only way the agent runs external programs: argv arrays, no shell, clean env,
 // a timeout that kills the whole process group, bounded output.
 import { spawn } from 'node:child_process';
+import { asWorker, type WorkerOptions } from './worker.ts';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 
 export type ExecOptions = {
@@ -9,6 +10,10 @@ export type ExecOptions = {
 	input?: string;
 	env?: Record<string, string>;
 	maxOutputBytes?: number;
+	/** Heavy work: run as a background worker (worker.ts) that never holds up the server. */
+	worker?: WorkerOptions | true;
+	/** Ends the command when the caller gives up. */
+	signal?: AbortSignal;
 	/** Exit codes that are not failures (e.g. grep's 1). */
 	okCodes?: readonly number[];
 };
@@ -34,8 +39,11 @@ export function exec(
 	const timeoutMs = opts.timeoutMs ?? 30_000;
 	const maxOut = opts.maxOutputBytes ?? 8 * 1024 * 1024;
 	const okCodes = opts.okCodes ?? [0];
+	const run = opts.worker
+		? asWorker(cmd, args, opts.worker === true ? {} : opts.worker)
+		: { cmd, args };
 	return new Promise((resolve, reject) => {
-		const child = spawn(cmd, args, {
+		const child = spawn(run.cmd, run.args, {
 			cwd: opts.cwd,
 			env: { ...BASE_ENV, ...opts.env },
 			stdio: ['pipe', 'pipe', 'pipe'],
@@ -59,10 +67,16 @@ export function exec(
 			setTimeout(() => killGroup('SIGKILL'), 3000).unref();
 			finish(new AgentError('timeout', `${cmd} timed out after ${timeoutMs} ms`));
 		}, timeoutMs);
+		const onAbort = () => {
+			killGroup('SIGTERM');
+			finish(new AgentError('cancelled', `${cmd} cancelled`));
+		};
+		opts.signal?.addEventListener('abort', onAbort, { once: true });
 		const finish = (err: Error | null, res?: ExecResult) => {
 			if (settled) return;
 			settled = true;
 			clearTimeout(timer);
+			opts.signal?.removeEventListener('abort', onAbort);
 			if (err) reject(err);
 			else resolve(res!);
 		};
@@ -94,5 +108,60 @@ export function exec(
 		});
 		if (opts.input !== undefined) child.stdin.end(opts.input);
 		else child.stdin.end();
+	});
+}
+
+/** Runs a long command line by line; resolves with the exit code, also after a timeout or an abort. */
+export function execLines(
+	cmd: string,
+	args: readonly string[],
+	opts: {
+		timeoutMs: number;
+		signal: AbortSignal;
+		onLine: (line: string) => void;
+		worker?: WorkerOptions;
+	}
+): Promise<number> {
+	const run = opts.worker ? asWorker(cmd, args, opts.worker) : { cmd, args };
+	return new Promise((resolve, reject) => {
+		const child = spawn(run.cmd, run.args, {
+			env: BASE_ENV,
+			stdio: ['ignore', 'pipe', 'pipe'],
+			detached: true
+		});
+		const kill = () => {
+			try {
+				if (child.pid) process.kill(-child.pid, 'SIGTERM');
+			} catch {
+				/* already gone */
+			}
+		};
+		const timer = setTimeout(kill, opts.timeoutMs);
+		const settle = () => {
+			clearTimeout(timer);
+			opts.signal.removeEventListener('abort', kill);
+		};
+		opts.signal.addEventListener('abort', kill, { once: true });
+		for (const s of [child.stdout, child.stderr]) {
+			let buf = '';
+			s.setEncoding('utf8');
+			s.on('data', (c: string) => {
+				buf += c;
+				let nl: number;
+				while ((nl = buf.indexOf('\n')) >= 0) {
+					opts.onLine(buf.slice(0, nl).replace(/\r$/, ''));
+					buf = buf.slice(nl + 1);
+				}
+			});
+			s.on('end', () => buf && opts.onLine(buf));
+		}
+		child.on('error', (e) => {
+			settle();
+			reject(new AgentError('exec_failed', `${cmd}: ${e.message}`));
+		});
+		child.on('close', (code) => {
+			settle();
+			resolve(code ?? 1);
+		});
 	});
 }

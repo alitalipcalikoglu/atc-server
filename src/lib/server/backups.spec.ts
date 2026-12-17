@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -17,7 +17,7 @@ vi.mock('./config.js', async () => {
 
 import { createDb, MIGRATIONS_FOLDER } from './db/index.js';
 import { backupRun, database } from './db/schema.js';
-import { resetJobs, type Job } from './jobs.js';
+import { cancelJob, resetJobs, type Job } from './jobs.js';
 import { stopScheduler, scheduledTasks } from './scheduler.js';
 import { encryptSecret } from './crypto.js';
 import {
@@ -27,21 +27,22 @@ import {
 	connectRepo,
 	databaseStdin,
 	forgetSnapshots,
-	describeRepo,
 	filesSelection,
 	getPlan,
-	getRepo,
 	listRestores,
 	lastRun,
 	listRuns,
 	RESTORE_DIR,
 	pruneRuns,
 	registerSchedules,
+	closeInterruptedRuns,
 	runBackup,
+	runCheck,
 	setPlan,
 	snapshotPanelDb,
 	type AgentLike
 } from './backups.js';
+import { describeRepo, listRepos, updateRepo } from './backup-repos.js';
 
 const repo = { kind: 'local' as const, path: '/srv/backups/restic', password: 'secret-password' };
 const done = (job: Job) =>
@@ -193,10 +194,10 @@ describe('backups', () => {
 
 	it('forgets chosen snapshots in chunks, prunes once and records a forget run', async () => {
 		const calls: { op: string; params: unknown }[] = [];
-		await connectRepo(repo, { db, agent: fakeAgent(calls) });
+		await connectRepo(repo, '', { db, agent: fakeAgent(calls) });
 		calls.length = 0;
 		const ids = Array.from({ length: 150 }, (_, i) => `${i.toString(16).padStart(8, '0')}abcdef00`);
-		const job = await done(forgetSnapshots(ids, { db, agent: fakeAgent(calls) }));
+		const job = await done(forgetSnapshots(listRepos(db)[0], ids, { db, agent: fakeAgent(calls) }));
 		expect(job.status).toBe('ok');
 		const forget = calls.filter((c) => c.op === 'restic.forget-snapshots');
 		expect(forget.map((c) => (c.params as { snapshots: string[] }).snapshots.length)).toEqual([
@@ -211,10 +212,10 @@ describe('backups', () => {
 
 	it('stores the repository encrypted and describes it without secrets', async () => {
 		const calls: { op: string; params: unknown }[] = [];
-		expect(getRepo(db)).toBeNull();
-		await connectRepo(repo, { db, agent: fakeAgent(calls) });
-		expect(calls[0]).toEqual({ op: 'restic.init', params: { repo } });
-		expect(getRepo(db)).toEqual(repo);
+		expect(listRepos(db)).toEqual([]);
+		await connectRepo(repo, '', { db, agent: fakeAgent(calls) });
+		expect(calls[0]).toEqual({ op: 'restic.init', params: { repo, ownFolder: true } });
+		expect(listRepos(db)).toMatchObject([{ name: 'restic', scheduled: true, spec: repo }]);
 		expect(describeRepo(repo)).toEqual({ kind: 'local', target: '/srv/backups/restic' });
 		expect(
 			describeRepo({
@@ -229,9 +230,9 @@ describe('backups', () => {
 			})
 		).toEqual({ kind: 's3', target: 'https://s3.example.com/b/p' });
 		// the raw setting is not plaintext
-		const raw = db.$client
-			.prepare("select value from setting where key='backup_repo_enc'")
-			.get() as { value: string };
+		const raw = db.$client.prepare('select config_enc as value from backup_repo').get() as {
+			value: string;
+		};
 		expect(raw.value).not.toContain('secret-password');
 		expect(encryptSecret('x')).not.toBe('x');
 	});
@@ -284,7 +285,7 @@ describe('backups', () => {
 
 	it('runs files + databases + retention and records every run', async () => {
 		const calls: { op: string; params: unknown }[] = [];
-		await connectRepo(repo, { db, agent: fakeAgent(calls) });
+		await connectRepo(repo, '', { db, agent: fakeAgent(calls) });
 		db.insert(database)
 			.values({
 				id: 'db1',
@@ -322,7 +323,7 @@ describe('backups', () => {
 
 	it('marks failures, keeps going and fails the job only when everything failed', async () => {
 		const calls: { op: string; params: unknown }[] = [];
-		await connectRepo(repo, { db, agent: fakeAgent(calls) });
+		await connectRepo(repo, '', { db, agent: fakeAgent(calls) });
 		setPlan({ ...getPlan(db), includeData: false, includeDatabases: false }, db);
 		const job = await done(
 			runBackup('schedule', { db, agent: fakeAgent(calls, new Set(['restic.backup'])) })
@@ -339,7 +340,7 @@ describe('backups', () => {
 			{ name: 'backup', expr: '', valid: false },
 			{ name: 'backup.check', expr: '', valid: false }
 		]);
-		await connectRepo(repo, { db, agent: fakeAgent([]) });
+		await connectRepo(repo, '', { db, agent: fakeAgent([]) });
 		setPlan({ ...getPlan(db), enabled: true, cron: '15 2 * * *' }, db);
 		expect(scheduledTasks()).toEqual([
 			{ name: 'backup', expr: '15 2 * * *', valid: true },
@@ -347,12 +348,139 @@ describe('backups', () => {
 		]);
 	});
 
-	it('writes a consistent copy of the panel database', () => {
+	const two = async (agent: AgentLike) => {
+		await connectRepo(repo, 'first', { db, agent });
+		await connectRepo({ ...repo, path: '/mnt/nas/atc' }, 'second', { db, agent });
+		setPlan({ ...getPlan(db), includeData: false, includeDatabases: false }, db);
+		return listRepos(db);
+	};
+
+	it('backs up to every scheduled repository; a failing one does not stop the next', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		const agent = fakeAgent(calls);
+		const [first, second] = await two(agent);
+		const flaky: AgentLike = {
+			call: (op, params, options) =>
+				op === 'restic.open' && (params as { repo: { path: string } }).repo.path === repo.path
+					? Promise.reject(new Error('/mnt/x: the disk is not connected'))
+					: agent.call(op, params, options)
+		};
+		calls.length = 0;
+		const job = await done(runBackup('schedule', { db, agent: flaky }));
+		expect(job.status).toBe('failed');
+		expect(job.error).toContain('first');
+		expect(job.error).not.toContain('second');
+		expect(listRuns(10, db).map((r) => [r.repoId, r.kind, r.status])).toEqual([
+			[second.id, 'forget', 'ok'],
+			[second.id, 'files', 'ok'],
+			[first.id, 'files', 'failed']
+		]);
+		// neither repository ends up inside the other one's backup
+		const sent = calls.find((c) => c.op === 'restic.backup')!.params as { exclude: string[] };
+		expect(sent.exclude).toEqual(expect.arrayContaining([repo.path, '/mnt/nas/atc']));
+		expect(lastRun('files', db, first.id)?.status).toBe('failed');
+		expect(lastRun('files', db, second.id)?.status).toBe('ok');
+	});
+
+	it('leaves out a repository that is not scheduled unless it is asked for', async () => {
+		const agent = fakeAgent([]);
+		const [first, second] = await two(agent);
+		updateRepo(first.id, { scheduled: false }, db);
+		await done(runBackup('schedule', { db, agent }));
+		expect(new Set(listRuns(10, db).map((r) => r.repoId))).toEqual(new Set([second.id]));
+		await done(runCheck('manual', { db, agent, repoIds: [first.id] }));
+		expect(lastRun('check', db)?.repoId).toBe(first.id);
+	});
+
+	it('refuses the same target twice and tells repositories with one name apart', async () => {
+		const agent = fakeAgent([]);
+		await connectRepo(repo, '', { db, agent });
+		await expect(connectRepo(repo, 'other', { db, agent })).rejects.toThrow();
+		await connectRepo({ ...repo, path: '/mnt/a/restic' }, '', { db, agent });
+		expect(listRepos(db).map((r) => r.name)).toEqual(['restic', 'restic 2']);
+	});
+
+	it('remembers the disk and the folder the agent chose', async () => {
+		const inner = fakeAgent([]);
+		const agent: AgentLike = {
+			call: (op, params, options) =>
+				op === 'restic.init'
+					? Promise.resolve({
+							ok: true,
+							id: 'x',
+							existed: false,
+							path: '/mnt/nas/atc-restic',
+							mount: '/mnt/nas'
+						} as never)
+					: inner.call(op, params, options)
+		};
+		const { repo: saved } = await connectRepo({ ...repo, path: '/mnt/nas' }, '', { db, agent });
+		expect(saved).toMatchObject({
+			name: 'nas',
+			spec: { path: '/mnt/nas/atc-restic', mount: '/mnt/nas' }
+		});
+	});
+
+	it('stops when asked and records it as stopped', async () => {
+		const inner = fakeAgent([]);
+		const agent: AgentLike = {
+			call: (op, params, options) =>
+				op === 'restic.backup'
+					? new Promise((_, reject) =>
+							options?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+						)
+					: inner.call(op, params, options)
+		};
+		await two(agent);
+		const job = runBackup('manual', { db, agent });
+		await new Promise((r) => setTimeout(r, 30));
+		expect(cancelJob(job.id)).toBe(true);
+		expect((await done(job)).status).toBe('failed');
+		expect(listRuns(10, db).map((r) => [r.kind, r.status, r.error])).toEqual([
+			['files', 'failed', 'stopped']
+		]);
+	});
+
+	it('closes the runs a restart of the panel cut off', () => {
+		db.insert(backupRun)
+			.values({ kind: 'files', trigger: 'schedule', status: 'running', startedAt: '2026-01-01' })
+			.run();
+		expect(closeInterruptedRuns(db)).toBe(1);
+		expect(lastRun('files', db)).toMatchObject({ status: 'failed', error: 'interrupted' });
+		expect(closeInterruptedRuns(db)).toBe(0);
+	});
+
+	it('moves the single repository of earlier versions into the list', () => {
+		const old = createDb(':memory:');
+		const files = readdirSync(MIGRATIONS_FOLDER)
+			.filter((f) => f.endsWith('.sql'))
+			.sort();
+		const run = (f: string) =>
+			old.$client.exec(
+				readFileSync(join(MIGRATIONS_FOLDER, f), 'utf8').replaceAll('--> statement-breakpoint', '')
+			);
+		files.filter((f) => f < '0012').forEach(run);
+		const enc = encryptSecret(JSON.stringify(repo));
+		old.$client
+			.prepare('insert into setting (key, value, updated_at) values (?, ?, ?)')
+			.run('backup_repo_enc', JSON.stringify(enc), '2026-01-01');
+		old.$client
+			.prepare(
+				"insert into backup_run (kind, trigger, status, started_at) values ('files','manual','ok','2026-01-01')"
+			)
+			.run();
+		files.filter((f) => f.startsWith('0012')).forEach(run);
+		expect(listRepos(old)).toEqual([{ id: 'main', name: 'restic', scheduled: true, spec: repo }]);
+		expect(lastRun('files', old, 'main')?.status).toBe('ok');
+		expect(old.$client.prepare('select count(*) as n from setting').get()).toEqual({ n: 0 });
+	});
+
+	it('writes a consistent copy of the panel database', async () => {
 		const dir = mkdtempSync(join(tmpdir(), 'atc-bk-'));
 		try {
-			const copy = snapshotPanelDb(db, join(dir, 'sub', 'panel.db'));
+			const copy = await snapshotPanelDb(db, join(dir, 'sub', 'panel.db'));
 			expect(statSync(copy).size).toBeGreaterThan(0);
-			snapshotPanelDb(db, copy); // overwrites
+			await snapshotPanelDb(db, copy); // overwrites
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
