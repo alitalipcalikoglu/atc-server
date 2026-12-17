@@ -1,6 +1,7 @@
 import os from 'node:os';
 import { access, readFile, stat, statfs, writeFile } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
+import { hostSettings, parseRebootTime, patchTime } from './host-settings.ts';
 import { mountPath, remoteDiskNames } from './remote-disks.ts';
 import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -263,7 +264,7 @@ const exists = (path: string): Promise<boolean> =>
 	);
 
 async function autoUpdates(): Promise<OpResult<'system.settings'>['autoUpdates']> {
-	const [auto, installed, conf, next, last, rebootRequired] = await Promise.all([
+	const [auto, installed, conf, next, last, rebootRequired, time] = await Promise.all([
 		readFile(AUTO_UPGRADES, 'utf8').catch(() => ''),
 		exists('/usr/bin/unattended-upgrade'),
 		exec('apt-config', ['dump'], { timeoutMs: 10_000 }).catch(() => ({ stdout: '' })),
@@ -280,7 +281,8 @@ async function autoUpdates(): Promise<OpResult<'system.settings'>['autoUpdates']
 			{ timeoutMs: 10_000 }
 		).catch(() => ({ stdout: '' })),
 		stat('/var/lib/apt/periodic/unattended-upgrades-stamp').catch(() => null),
-		exists('/var/run/reboot-required')
+		exists('/var/run/reboot-required'),
+		patchTime()
 	]);
 	const enabled = parseAutoUpgrades(auto);
 	return {
@@ -288,7 +290,9 @@ async function autoUpdates(): Promise<OpResult<'system.settings'>['autoUpdates']
 		enabled,
 		lastRunAt: last?.mtime.toISOString() ?? null,
 		nextRunAt: installed && enabled ? parseTimerNext(next.stdout) : null,
+		time,
 		autoReboot: parseAutoReboot(conf.stdout),
+		rebootTime: parseRebootTime(conf.stdout),
 		rebootRequired
 	};
 }
@@ -339,13 +343,14 @@ async function identity(): Promise<OpResult<'system.settings'>['identity']> {
 }
 
 defineOp('system.settings', async () => {
-	const [td, zones, ip, swaps, auto, self] = await Promise.all([
+	const [td, zones, ip, swaps, auto, self, host] = await Promise.all([
 		exec('timedatectl', ['show'], { timeoutMs: 10_000 }),
 		listTimezones().catch(() => [] as string[]),
 		exec('ip', ['-j', 'addr'], { timeoutMs: 10_000 }).catch(() => ({ stdout: '[]' })),
 		readFile('/proc/swaps', 'utf8').catch(() => ''),
 		autoUpdates(),
-		identity()
+		identity(),
+		hostSettings()
 	]);
 	const kv = parseTimedatectl(td.stdout);
 	return {
@@ -358,7 +363,8 @@ defineOp('system.settings', async () => {
 		network: parseIpAddr(ip.stdout),
 		swap: parseProcSwaps(swaps),
 		autoUpdates: auto,
-		identity: self
+		identity: self,
+		...host
 	};
 });
 

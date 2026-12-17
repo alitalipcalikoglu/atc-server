@@ -10,11 +10,15 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import { act } from '#lib/action-url.js';
-	import { formatBytes, formatDateTime, formatZonedDateTime } from '#lib/format.js';
+	import { formatBytes, formatZonedDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { SystemSettings } from '#lib/server/system-settings.js';
-	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import InlineSave from '#lib/components/app/InlineSave.svelte';
+	import SelectField from '#lib/components/app/SelectField.svelte';
+	import { localeOptions, swappinessOptions } from '#lib/host-settings.js';
+	import AutoUpdatesCard from './AutoUpdatesCard.svelte';
 	import IdentityCard from './IdentityCard.svelte';
+	import NetworkCard from './NetworkCard.svelte';
 	import PatchRunsCard from './PatchRunsCard.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
@@ -27,6 +31,8 @@
 	const zoneOptions = $derived(settings.timezones.map((z) => ({ value: z, label: z })));
 	// the select starts from the saved zone and follows it after a save
 	let timezone = $derived(settings.timezone);
+	let locale = $derived(settings.locale.current);
+	let swappiness = $derived(String(settings.swappiness));
 	// the clock ticks from the server's time at load, so it stays right whatever the browser's clock says
 	const skew = $derived(Date.parse(settings.localTime) - Date.now());
 	let now = $state(Date.now());
@@ -50,41 +56,7 @@
 			if (typeof data.jobId === 'string') swapJobId = data.jobId;
 		});
 	const power = (kind: 'reboot' | 'poweroff') => verbs.run(kind, {}, () => void (powering = kind));
-	function saveTimezone(event: SubmitEvent): void {
-		event.preventDefault();
-		const zone = timezone;
-		void verbs.run('timezone', { timezone: zone }, () =>
-			m.server_settings_timezone_saved({ timezone: zone })
-		);
-	}
-
-	type Iface = SystemSettings['network'][number];
 </script>
-
-{#snippet settingsColIfaceCell(n: Iface)}
-	<div class="flex flex-wrap items-center gap-2">
-		<span class="font-mono text-sm">{n.name}</span>
-		<StatusBadge
-			tone={n.state === 'up' ? 'ok' : 'muted'}
-			text={n.state === 'up' ? m.server_settings_iface_up() : m.server_settings_iface_down()}
-		/>
-	</div>
-	{#if n.mac}
-		<div class="font-mono text-xs text-muted-foreground">{n.mac}</div>
-	{/if}
-{/snippet}
-
-{#snippet settingsColAddressesCell(n: Iface)}
-	{#if n.ipv4.length + n.ipv6.length === 0}
-		<span class="text-muted-foreground">{m.docker_value_none()}</span>
-	{:else}
-		<div class="flex flex-col gap-0.5">
-			{#each [...n.ipv4, ...n.ipv6] as addr (addr)}
-				<span>{addr}</span>
-			{/each}
-		</div>
-	{/if}
-{/snippet}
 
 <CardGrid>
 	<SectionCard
@@ -100,26 +72,24 @@
 				<span class="text-sm tabular-nums" data-testid="server-local-time">{serverClock}</span>
 			{/snippet}
 		</SettingRow>
-		<form onsubmit={saveTimezone} class="flex flex-col gap-3 sm:flex-row sm:items-start">
-			<div class="min-w-0 flex-1">
-				<ComboboxField
-					id="server-timezone"
-					name="timezone"
-					label={m.server_settings_timezone()}
-					help={m.server_settings_timezone_help()}
-					options={zoneOptions}
-					placeholder={m.server_settings_timezone_search()}
-					emptyText={m.server_settings_timezone_empty()}
-					bind:value={timezone}
-				/>
-			</div>
-			<!-- label (14 px) + gap (6 px): the button sits level with the select, above its help line -->
-			<div class="sm:pt-5">
-				<Button type="submit" class="tap" disabled={timezone === settings.timezone}>
-					{m.server_settings_timezone_save()}
-				</Button>
-			</div>
-		</form>
+		<InlineSave
+			action="timezone"
+			fields={{ timezone }}
+			changed={timezone !== settings.timezone}
+			submitLabel={m.server_settings_timezone_save()}
+			done={() => m.server_settings_timezone_saved({ timezone })}
+		>
+			<ComboboxField
+				id="server-timezone"
+				name="timezone"
+				label={m.server_settings_timezone()}
+				help={m.server_settings_timezone_help()}
+				options={zoneOptions}
+				placeholder={m.server_settings_timezone_search()}
+				emptyText={m.server_settings_timezone_empty()}
+				bind:value={timezone}
+			/>
+		</InlineSave>
 		<SwitchRow
 			id="server-ntp"
 			label={m.server_settings_ntp()}
@@ -142,30 +112,30 @@
 				/>
 			{/snippet}
 		</SwitchRow>
+		<InlineSave
+			action="locale"
+			fields={{ locale }}
+			changed={locale !== settings.locale.current}
+			submitLabel={m.server_settings_locale_save()}
+			done={() => m.server_settings_locale_saved({ locale })}
+		>
+			<ComboboxField
+				id="server-locale"
+				name="locale"
+				label={m.server_settings_locale()}
+				help={m.server_settings_locale_help()}
+				options={localeOptions(settings.locale.all)}
+				placeholder={m.server_settings_locale_search()}
+				emptyText={m.server_settings_locale_empty()}
+				bind:value={locale}
+			/>
+		</InlineSave>
 	</SectionCard>
 
 	<IdentityCard {settings} />
 
-	<SectionCard
-		title={m.server_settings_network_title()}
-		description={m.server_settings_network_desc()}
-	>
-		<RecordTable
-			label={m.server_settings_network_title()}
-			testid="network-table"
-			items={settings.network}
-			rowKey={(n: Iface) => n.name}
-			row={(n: Iface) => ({ 'data-iface': n.name })}
-			columns={[
-				{ label: m.server_settings_col_iface(), cell: settingsColIfaceCell },
-				{
-					label: m.server_settings_col_addresses(),
-					mono: true,
-					cell: settingsColAddressesCell
-				}
-			]}
-		/>
-	</SectionCard>
+	<NetworkCard {settings} />
+	<AutoUpdatesCard {auto} />
 
 	<SectionCard
 		title={m.server_settings_memory_title()}
@@ -210,62 +180,22 @@
 				</div>
 			{/snippet}
 		</SettingRow>
-	</SectionCard>
-
-	<SectionCard
-		title={m.server_settings_auto_title()}
-		description={m.server_settings_auto_card_desc()}
-		layout="rows"
-		data-testid="auto-updates"
-	>
-		<SwitchRow
-			id="server-auto-updates"
-			label={m.server_settings_auto()}
-			description={auto.installed
-				? m.server_settings_auto_desc()
-				: m.server_settings_auto_missing()}
-			checked={auto.enabled}
-			disabled={!auto.installed}
-			live={{
-				action: 'autoUpdates',
-				fields: (on) => ({ enabled: String(on) }),
-				done: (on) => (on ? m.server_settings_auto_on() : m.server_settings_auto_off())
-			}}
-		/>
-		{#if auto.installed}
-			<SettingRow
-				label={m.server_settings_auto_last()}
-				description={m.server_settings_auto_last_desc()}
-			>
-				{#snippet control()}
-					<span class="text-sm tabular-nums">
-						{auto.lastRunAt ? formatDateTime(auto.lastRunAt) : m.server_settings_auto_never()}
-					</span>
-				{/snippet}
-			</SettingRow>
-			<SettingRow label={m.server_settings_auto_next()}>
-				{#snippet control()}
-					<span class="text-sm tabular-nums" data-testid="auto-next">
-						{auto.nextRunAt ? formatDateTime(auto.nextRunAt) : m.server_settings_auto_not_planned()}
-					</span>
-				{/snippet}
-			</SettingRow>
-			<SettingRow
-				label={m.server_settings_auto_reboot()}
-				description={auto.autoReboot
-					? m.server_settings_auto_reboot_self()
-					: m.server_settings_auto_reboot_manual()}
-			>
-				{#snippet control()}
-					<StatusBadge
-						tone={auto.rebootRequired ? 'warn' : 'ok'}
-						text={auto.rebootRequired
-							? m.server_settings_auto_reboot_needed()
-							: m.server_settings_auto_reboot_none()}
-					/>
-				{/snippet}
-			</SettingRow>
-		{/if}
+		<InlineSave
+			action="swappiness"
+			fields={{ value: swappiness }}
+			changed={swappiness !== String(settings.swappiness)}
+			submitLabel={m.server_settings_swappiness_save()}
+			done={() => m.server_settings_swappiness_saved()}
+		>
+			<SelectField
+				id="server-swappiness"
+				name="value"
+				label={m.server_settings_swappiness()}
+				help={m.server_settings_swappiness_help()}
+				options={swappinessOptions(settings.swappiness)}
+				bind:value={swappiness}
+			/>
+		</InlineSave>
 	</SectionCard>
 
 	<SectionCard

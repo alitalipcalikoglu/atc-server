@@ -4,6 +4,13 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-17
+
+### Eklenenler
+- Sunucu › Ayarlar: DNS sunucuları panelden ayarlanır. Her adres önce denenir; yanıt vermeyen varsa hiçbir şey değişmez, kayıttan sonra adlar çözülemezse eski ayara dönülür. Boş bırakılırsa ağın verdiği sunucular kullanılır.
+- Sunucu › Ayarlar: güvenlik yamalarının saati seçilir. İstenirse sunucu, bir yama gerektirdiğinde seçilen saatte kendiliğinden yeniden başlar (kapalı gelir).
+- Sunucu › Ayarlar: takas alanının ne kadar kullanılacağı ve sistem dili seçilir. Dil kurulu değilse önce kurulur.
+
 ### Düzeltilenler
 - Yedekler: sayfa açıklaması her deponun şifreli olduğunu söylüyordu; yalnızca parolası olan depolar şifrelidir.
 - Onay pencereleri: panele ulaşılamadığında sayfanın yerine hata sayfası geliyordu; artık sayfa kalır, hata bildirim olarak görünür.

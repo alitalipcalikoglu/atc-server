@@ -121,7 +121,7 @@ test('history endpoint validates the range', async ({ request }) => {
 test('settings tab changes the time zone, NTP and hostname', async ({ page }, t) => {
 	test.skip(t.project.name === 'phone', 'shared fake host state');
 	await page.goto('/server?tab=settings');
-	await expect(page.getByRole('heading', { name: 'Saat ve zaman dilimi' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Saat, zaman dilimi ve dil' })).toBeVisible();
 	await expect(page.getByTestId('server-local-time')).toContainText('UTC');
 	await page.getByRole('combobox', { name: 'Zaman dilimi' }).click();
 	await page.getByRole('textbox', { name: 'Zaman dilimi ara…' }).fill('istan');
@@ -153,6 +153,69 @@ test('settings tab changes the time zone, NTP and hostname', async ({ page }, t)
 	await page.getByRole('option', { name: 'Etc/UTC' }).click();
 	await page.getByRole('button', { name: 'Zaman dilimini kaydet' }).click();
 	await expect(page.getByText('Zaman dilimi Etc/UTC olarak ayarlandı')).toBeVisible();
+});
+
+test('settings tab changes DNS, the patch time, use of swap and the system language', async ({
+	page
+}, t) => {
+	test.skip(t.project.name === 'phone', 'shared fake host state');
+	await page.goto('/server?tab=settings');
+	const dns = page.getByTestId('server-dns');
+	await expect(dns).toHaveText('10.211.55.1');
+	const dialog = page.getByRole('dialog');
+	const setDns = async (servers: string) => {
+		await page.getByRole('button', { name: "DNS'i değiştir…" }).click();
+		await dialog.getByLabel('DNS sunucuları').fill(servers);
+		await dialog.getByRole('button', { name: 'Dene ve kaydet' }).click();
+	};
+	await setDns('dns.google');
+	await expect(dialog.getByText('Geçerli IP adresleri girin, en çok 4')).toBeVisible();
+	// a server that does not answer changes nothing
+	await dialog.getByLabel('DNS sunucuları').fill('1.1.1.1, 192.0.2.1');
+	await dialog.getByRole('button', { name: 'Dene ve kaydet' }).click();
+	await expect(dialog.getByText('Yanıt vermeyen DNS sunucusu: 192.0.2.1')).toBeVisible();
+	await dialog.getByRole('button', { name: 'Vazgeç' }).click();
+	await expect(dns).toHaveText('10.211.55.1');
+	await setDns('1.1.1.1\n8.8.8.8');
+	await expect(page.getByText('DNS sunucuları kaydedildi')).toBeVisible();
+	await expect(dns).toHaveText('1.1.1.1, 8.8.8.8');
+	await setDns('');
+	await expect(dns).toHaveText('10.211.55.1');
+
+	const pick = async (field: string, option: string) => {
+		await page.getByLabel(field, { exact: true }).click();
+		await page.getByRole('option', { name: option }).click();
+	};
+	await expect(page.getByLabel('Yeniden başlatma saati')).toHaveCount(0);
+	await pick('Yamaların saati', '03:30');
+	await page.getByRole('switch', { name: 'Gerekirse sunucuyu yeniden başlat' }).click();
+	await pick('Yeniden başlatma saati', '05:00');
+	await page.getByRole('button', { name: 'Saatleri kaydet' }).click();
+	await expect(page.getByText('Yama saatleri kaydedildi')).toBeVisible();
+	await page.reload();
+	await expect(page.getByLabel('Yamaların saati', { exact: true })).toContainText('03:30');
+	await expect(page.getByLabel('Yeniden başlatma saati')).toContainText('05:00');
+	// the other tests expect a server that does not restart by itself
+	await page.getByRole('switch', { name: 'Gerekirse sunucuyu yeniden başlat' }).click();
+	await pick('Yamaların saati', '06:00');
+	await page.getByRole('button', { name: 'Saatleri kaydet' }).click();
+	await expect(page.getByTestId('auto-updates')).toContainText('kendiliğinden yeniden başlamaz');
+
+	const save = page.getByRole('button', { name: 'Kullanımı kaydet' });
+	await expect(save).toBeDisabled();
+	await pick('Takas kullanımı', 'Az: yalnızca bellek dolmaya yaklaşınca (10)');
+	await save.click();
+	await expect(page.getByText('Takas kullanımı değiştirildi')).toBeVisible();
+	await expect(save).toBeDisabled();
+
+	await page.getByRole('combobox', { name: 'Sistem dili' }).click();
+	await page.getByRole('textbox', { name: 'Dil ara…' }).fill('türk');
+	await page.getByRole('option', { name: /tr_TR/ }).click();
+	await page.getByRole('button', { name: 'Dili kaydet' }).click();
+	await expect(page.getByText('Sistem dili tr_TR.UTF-8 oldu')).toBeVisible();
+	expect(auditActions()).toEqual(
+		expect.arrayContaining(['server.dns', 'server.patchTime', 'server.swappiness', 'server.locale'])
+	);
 });
 
 test('settings tab shows the interfaces and changes swap, auto-updates and power', async ({

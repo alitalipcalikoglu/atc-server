@@ -4,6 +4,7 @@ import { AgentError } from '#lib/shared/agent/protocol.js';
 import { agent } from '#lib/server/agent/client.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
+import * as m from '#lib/paraglide/messages.js';
 import type { PatchRun } from '#lib/patches.js';
 import { publicIp, serverNote, type PublicIp } from '#lib/server/server-identity.js';
 import { listUpdates } from '#lib/server/system.js';
@@ -43,7 +44,9 @@ const fakeState = {
 		enabled: true,
 		lastRunAt: '2026-12-16T03:35:02.000Z',
 		nextRunAt: '2026-12-17T03:53:52.000Z',
+		time: '06:00' as string | null,
 		autoReboot: false,
+		rebootTime: null as string | null,
 		rebootRequired: true
 	},
 	identity: {
@@ -53,6 +56,12 @@ const fakeState = {
 		virtualization: 'kvm',
 		vendor: 'QEMU',
 		product: 'Standard PC'
+	},
+	dns: { available: true, own: [] as string[], network: ['10.211.55.1'] },
+	swappiness: 60,
+	locale: {
+		current: 'en_US.UTF-8',
+		all: ['C.UTF-8', 'en_US.UTF-8', 'de_DE.UTF-8', 'tr_TR.UTF-8']
 	}
 };
 const FAKE_RUNS: PatchRun[] = [
@@ -113,6 +122,45 @@ export async function loadSystemSettings(): Promise<SystemSettings | null> {
 	} catch {
 		return null;
 	}
+}
+
+/** Saves the DNS servers; those that do not answer are refused by name. */
+export async function setDns(servers: string[]): Promise<void> {
+	// 192.0.2.0/24 is the documentation range: the fake host's servers that never answer
+	const silent = servers.filter((s) => s.startsWith('192.0.2.'));
+	const r = fake()
+		? { ok: silent.length === 0, silent }
+		: await agent.call('system.setDns', { servers }, { timeoutMs: 120_000 });
+	if (r.silent.length > 0)
+		throw new Error(m.server_settings_dns_silent({ servers: r.silent.join(', ') }));
+	if (!r.ok) throw new Error(m.server_settings_dns_reverted());
+	if (fake()) fakeState.dns.own = servers;
+}
+
+export async function setPatchTime(p: {
+	time: string;
+	reboot: boolean;
+	rebootTime: string;
+}): Promise<void> {
+	if (fake()) {
+		Object.assign(fakeState.autoUpdates, {
+			time: p.time,
+			autoReboot: p.reboot,
+			rebootTime: p.rebootTime
+		});
+		return;
+	}
+	await agent.call('system.setPatchTime', p, { timeoutMs: 120_000 });
+}
+
+export async function setSwappiness(value: number): Promise<void> {
+	if (fake()) fakeState.swappiness = value;
+	else await agent.call('system.setSwappiness', { value });
+}
+
+export async function setLocale(locale: string): Promise<void> {
+	if (fake()) fakeState.locale.current = locale;
+	else await agent.call('system.setLocale', { locale }, { timeoutMs: 360_000 });
 }
 
 export async function setTimezone(timezone: string): Promise<void> {

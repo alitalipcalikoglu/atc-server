@@ -14,6 +14,10 @@ vi.mock('#lib/server/system-settings.js', () => settings);
 vi.mock('#lib/server/system-settings-actions.js', () => ({
 	timezoneAction: vi.fn(),
 	ntpAction: vi.fn(),
+	dnsAction: vi.fn(),
+	patchTimeAction: vi.fn(),
+	swappinessAction: vi.fn(),
+	localeAction: vi.fn(),
 	hostnameAction: vi.fn(),
 	noteAction: vi.fn(),
 	publicIpAction: vi.fn(),

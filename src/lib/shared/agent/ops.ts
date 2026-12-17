@@ -47,6 +47,8 @@ export const fsEntry = z.object({
 export type FsEntry = z.infer<typeof fsEntry>;
 export const unixName = z.string().regex(/^[a-z_][a-z0-9_-]{0,31}$/);
 /** RFC 1123 host name: dot-separated labels of lowercase letters, digits and inner dashes. */
+export const HOUR_MINUTE_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const LOCALE_RE = /^[A-Za-z]{1,8}(?:_[A-Z]{2})?(?:\.(?:UTF-8|utf8))?(?:@[a-z]+)?$/;
 export const HOSTNAME_RE =
 	/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 export const dockerId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/);
@@ -544,8 +546,11 @@ export const ops = {
 				enabled: z.boolean(),
 				lastRunAt: z.string().nullable(),
 				nextRunAt: z.string().nullable(),
+				/** Daily start (HH:MM, server time); null when the schedule is not a daily time. */
+				time: z.string().nullable(),
 				/** It restarts the server by itself when a patch needs it (off by default). */
 				autoReboot: z.boolean(),
+				rebootTime: z.string().nullable(),
 				rebootRequired: z.boolean()
 			}),
 			/** What this machine is: the distribution with its support dates, and the hardware or host. */
@@ -559,7 +564,16 @@ export const ops = {
 				virtualization: z.string().nullable(),
 				vendor: z.string().nullable(),
 				product: z.string().nullable()
-			})
+			}),
+			dns: z.object({
+				/** systemd-resolved answers for this host, so its servers can be set. */
+				available: z.boolean(),
+				/** Set from the panel; empty: the network's own are used. */
+				own: z.array(z.string()),
+				network: z.array(z.string())
+			}),
+			swappiness: z.number().int(),
+			locale: z.object({ current: z.string(), all: z.array(z.string()) })
 		})
 	},
 	/** The runs of unattended-upgrades, newest first: what each installed and what it left out. */
@@ -629,6 +643,31 @@ export const ops = {
 			),
 			paths: z.array(z.object({ path: z.string(), bytes: nonNeg }))
 		})
+	},
+	'system.setDns': {
+		// Every server is asked before anything is saved, and the host afterwards; on a failure the
+		// previous servers are back. `silent`: the ones that did not answer. Empty list: the network's.
+		params: z.object({ servers: z.array(z.union([z.ipv4(), z.ipv6()])).max(4) }).strict(),
+		result: z.object({ ok: z.boolean(), silent: z.array(z.string()) })
+	},
+	'system.setPatchTime': {
+		params: z
+			.object({
+				time: z.string().regex(HOUR_MINUTE_RE),
+				reboot: z.boolean(),
+				rebootTime: z.string().regex(HOUR_MINUTE_RE)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'system.setSwappiness': {
+		params: z.object({ value: z.number().int().min(0).max(100) }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'system.setLocale': {
+		// Generates the locale when it is missing (a minute on a slow disk).
+		params: z.object({ locale: z.string().regex(LOCALE_RE) }).strict(),
+		result: z.object({ ok: z.literal(true) })
 	},
 	'system.setTimezone': {
 		params: z

@@ -3,13 +3,17 @@ import { agentReady, latestStats, loadDisks, loadInfo } from '#lib/server/monito
 import { loadSystemSettings } from '#lib/server/system-settings.js';
 import {
 	autoUpdatesAction,
+	dnsAction,
 	hostnameAction,
+	localeAction,
 	noteAction,
 	publicIpAction,
 	ntpAction,
+	patchTimeAction,
 	powerOffAction,
 	rebootAction,
 	swapAction,
+	swappinessAction,
 	timezoneAction
 } from '#lib/server/system-settings-actions.js';
 import { listRemoteDisks } from '#lib/server/remote-disks.js';
@@ -46,6 +50,10 @@ export const load: PageServerLoad = async ({ url, depends }) => {
 export const actions: Actions = {
 	timezone: timezoneAction,
 	ntp: ntpAction,
+	locale: localeAction,
+	dns: dnsAction,
+	patchTime: patchTimeAction,
+	swappiness: swappinessAction,
 	hostname: hostnameAction,
 	note: noteAction,
 	publicIp: publicIpAction,

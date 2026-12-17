@@ -1,5 +1,6 @@
 // Form actions of the Server › Settings tab: timezone, NTP and hostname. Each one is audited
 // as `server.<kind>` and needs a live sudo session.
+import { isIP } from 'node:net';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -8,9 +9,13 @@ import { parseForm } from '#lib/server/forms.js';
 import {
 	powerOff,
 	setAutoUpdates,
+	setDns,
 	setHostname,
+	setLocale,
 	setNtp,
+	setPatchTime,
 	setSwap,
+	setSwappiness,
 	setTimezone
 } from '#lib/server/system-settings.js';
 import { reboot } from '#lib/server/system.js';
@@ -19,7 +24,7 @@ import { getUserById } from '#lib/server/auth/users.js';
 import { verifyHash } from '#lib/server/security/password.js';
 import { audit } from '#lib/server/audit.js';
 import { loginByUsername } from '#lib/server/security/ratelimit.js';
-import { HOSTNAME_RE } from '#lib/shared/agent/ops.js';
+import { HOSTNAME_RE, HOUR_MINUTE_RE, LOCALE_RE } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';
 
 const AREA = 'server';
@@ -36,6 +41,76 @@ export async function timezoneAction(event: RequestEvent): Promise<Outcome> {
 		await setTimezone(timezone);
 		return { timezone };
 	});
+}
+
+const MAX_DNS = 4;
+/** Addresses separated by commas, spaces or lines; null when one is no usable address. */
+export function dnsList(text: string): string[] | null {
+	const list = [...new Set(text.split(/[\s,;]+/).filter(Boolean))];
+	// 127.0.0.53 is systemd-resolved itself: it would ask itself for ever
+	const bad = (s: string) =>
+		!isIP(s) || s.includes('%') || /^(0\.0\.0\.0|::|127\.0\.0\.5[34])$/.test(s);
+	return list.length > MAX_DNS || list.some(bad) ? null : list;
+}
+
+/** Empty: back to the servers the network hands out. */
+export async function dnsAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ servers: z.string().max(400) }).strict()
+	);
+	const servers = parsed.data ? dnsList(parsed.data.servers) : null;
+	if (!servers)
+		return invalid('dns', m.server_settings_error_invalid(), {
+			servers: m.server_settings_dns_error({ max: MAX_DNS })
+		});
+	return guarded(event, AREA, 'dns', servers.join(' ') || 'network', async () => {
+		await setDns(servers);
+		return { servers };
+	});
+}
+
+export async function patchTimeAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const time = z.string().regex(HOUR_MINUTE_RE);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ time, reboot: z.enum(['true', 'false']), rebootTime: time }).strict()
+	);
+	if (!parsed.data) return invalid('patchTime', m.server_settings_error_invalid());
+	const p = { ...parsed.data, reboot: parsed.data.reboot === 'true' };
+	return guarded(event, AREA, 'patchTime', p.time, () => setPatchTime(p), p);
+}
+
+export async function swappinessAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(
+		event.request,
+		z
+			.object({
+				value: z
+					.string()
+					.regex(/^\d{1,3}$/)
+					.transform(Number)
+					.pipe(z.number().max(100))
+			})
+			.strict()
+	);
+	if (!parsed.data) return invalid('swappiness', m.server_settings_error_invalid());
+	const { value } = parsed.data;
+	return guarded(event, AREA, 'swappiness', String(value), () => setSwappiness(value));
+}
+
+export async function localeAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ locale: z.string().regex(LOCALE_RE) }).strict()
+	);
+	if (!parsed.data) return invalid('locale', m.server_settings_error_invalid());
+	const { locale } = parsed.data;
+	return guarded(event, AREA, 'locale', locale, () => setLocale(locale));
 }
 
 export async function ntpAction(event: RequestEvent): Promise<Outcome> {
