@@ -90,6 +90,7 @@
 	// ---- after creation: provision job, then the credentials once ----
 	type Created = { id: string; info: ConnectionInfo };
 	let jobId = $state<string | null>(null);
+	let jobTitle = $state<string>(m.db_job_provision());
 	let created = $state<Created | null>(null);
 	let creds = $state(false);
 	let wasRunning = false;
@@ -117,6 +118,7 @@
 		submitLabel={m.db_create_submit()}
 		onsuccess={(data: Record<string, unknown>) => {
 			created = { id: String(data.id), info: data.info as ConnectionInfo };
+			jobTitle = m.db_job_provision();
 			jobId = String(data.jobId);
 		}}
 	>
@@ -219,9 +221,23 @@
 			void goto(href('/databases'));
 		}}
 	/>
+{:else if active?.kind === 'upgrade'}
+	{@const d = active.database}
+	<FormDialog
+		bind:open={dialogs.upgrade.open}
+		title={m.docker_update_title({ name: d.name })}
+		description={m.db_upgrade_desc({ image: d.image })}
+		action={act('upgrade')}
+		fields={{ id: d.id }}
+		submitLabel={m.docker_update_submit()}
+		onsuccess={(data: Record<string, unknown>) => {
+			jobTitle = m.db_job_upgrade({ name: d.name });
+			jobId = String(data.jobId);
+		}}
+	/>
 {/if}
 
-<JobDialog bind:jobId title={m.db_job_provision()} />
+<JobDialog bind:jobId title={jobTitle} />
 
 <Dialog.Root bind:open={() => creds, closeCreds}>
 	<Dialog.Content

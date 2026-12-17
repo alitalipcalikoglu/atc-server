@@ -10,6 +10,7 @@
 	import { dbStateLabel } from '#lib/databases-labels.js';
 	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import DownloadIcon from '@lucide/svelte/icons/download';
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import PlayIcon from '@lucide/svelte/icons/play';
@@ -48,6 +49,11 @@
 		<RefreshButton scope="database" />
 		{#if key !== 'missing'}
 			{#if key === 'running'}
+				<HeaderIconButton
+					label={m.docker_update()}
+					icon={DownloadIcon}
+					onclick={() => (active = { kind: 'upgrade', database })}
+				/>
 				<HeaderIconButton
 					label={m.db_stop()}
 					icon={SquareIcon}

@@ -59,6 +59,8 @@ export type DatabaseSummary = {
 	port: number | null;
 	/** Docker state of the container; null when the container does not exist. */
 	state: string | null;
+	/** A newer image than the one it runs is on disk. */
+	imageUpdate: boolean;
 	/** Database and user names (engines with users); the detail page sends them for the settings form. */
 	dbName?: string | null;
 	dbUser?: string | null;
@@ -67,7 +69,7 @@ export type DatabaseSummary = {
 export type ActiveDatabase =
 	| null
 	| { kind: 'create' }
-	| { kind: 'restart' | 'stop' | 'start'; database: DatabaseSummary }
+	| { kind: 'restart' | 'stop' | 'start' | 'upgrade'; database: DatabaseSummary }
 	| { kind: 'delete'; database: DatabaseSummary };
 
 /** File extensions a restorable upload may carry, per engine (lowercase, without the dot). */

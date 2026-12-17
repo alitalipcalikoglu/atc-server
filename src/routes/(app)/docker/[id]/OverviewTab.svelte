@@ -145,17 +145,6 @@
 		<KeyValue {items} />
 	</SectionCard>
 
-	{#if container.target || container.sites.length > 0}
-		{@const target = container.target}
-		<LinkedSitesCard
-			sites={container.sites}
-			description={m.docker_sites_desc()}
-			empty={{ title: m.docker_sites_empty_title(), description: m.docker_sites_empty_desc() }}
-			testid="container-sites"
-			onadd={target ? () => (active = { kind: 'addSite', targets: [target] }) : undefined}
-		/>
-	{/if}
-
 	<SectionCard
 		title={m.docker_env_title()}
 		description={m.docker_env_desc()}
@@ -183,3 +172,14 @@
 		/>
 	</SectionCard>
 </CardGrid>
+
+{#if container.target || container.sites.length > 0}
+	{@const target = container.target}
+	<LinkedSitesCard
+		sites={container.sites}
+		description={m.docker_sites_desc()}
+		empty={{ title: m.docker_sites_empty_title(), description: m.docker_sites_empty_desc() }}
+		testid="container-sites"
+		onadd={target ? () => (active = { kind: 'addSite', targets: [target] }) : undefined}
+	/>
+{/if}

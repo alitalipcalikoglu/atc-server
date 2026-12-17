@@ -35,6 +35,9 @@
 		<span data-testid="database-state" data-state={d.state ?? 'missing'}>
 			<StatusBadge tone={dbStateTone(d.state)} text={dbStateLabel(d.state)} />
 		</span>
+		{#if d.imageUpdate}
+			<StatusBadge tone="info" text={m.docker_image_update()} />
+		{/if}
 	{/snippet}
 </PageHeader>
 

@@ -13,7 +13,7 @@ export const load: PageServerLoad = async (event) => {
 		dockerStatus().catch(() => null),
 		listContainers(true).catch(() => [])
 	]);
-	const states = new Map(containers.map((c) => [c.name, c.state]));
+	const byName = new Map(containers.map((c) => [c.name, c]));
 	const databases: DatabaseSummary[] = listDatabases().map((d) => ({
 		id: d.id,
 		name: d.name,
@@ -21,7 +21,8 @@ export const load: PageServerLoad = async (event) => {
 		image: d.image,
 		containerName: d.containerName,
 		port: d.port,
-		state: states.get(d.containerName) ?? null
+		state: byName.get(d.containerName)?.state ?? null,
+		imageUpdate: byName.get(d.containerName)?.imageUpdate ?? false
 	}));
 	return { databases, dockerReady: status?.installed === true && status.running };
 };

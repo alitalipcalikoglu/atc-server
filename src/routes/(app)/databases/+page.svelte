@@ -31,6 +31,9 @@
 			<StatusBadge tone="info" text={engineTitle(d.engine, d.image)} />
 			<span data-testid="database-state" data-state={d.state ?? 'missing'}>
 				<StatusBadge tone={dbStateTone(d.state)} text={dbStateLabel(d.state)} />
+				{#if d.imageUpdate}
+					<StatusBadge tone="info" text={m.docker_image_update()} />
+				{/if}
 			</span>
 		</RowTitle>
 	</div>

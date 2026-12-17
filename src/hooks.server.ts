@@ -46,8 +46,9 @@ if (!building) {
 	startUpdateChecks();
 	registerMaintenance();
 	startScheduler();
-	if (process.env.NODE_ENV === 'production' && isSetupDone()) {
-		void applyCaddyOnBoot();
+	if (process.env.NODE_ENV === 'production') {
+		if (isSetupDone()) void applyCaddyOnBoot();
+		// not only after the setup: the first container site may come before the panel starts again
 		startContainerSites();
 	}
 }

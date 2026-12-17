@@ -9,10 +9,10 @@ import { config } from '#lib/server/config.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { database, dbDump } from '#lib/server/db/schema.js';
-import { startJob, type Job } from '#lib/server/jobs.js';
+import { settled, startJob, type Job } from '#lib/server/jobs.js';
 import { slugify } from '#lib/server/sites.js';
 import type { AgentLike } from '#lib/server/deploy.js';
-import { fakeAddManaged, fakeRemoveManaged } from '#lib/server/docker.js';
+import { fakeAddManaged, fakeRemoveManaged, listContainers } from '#lib/server/docker.js';
 import { engineRepo, ENGINES, IMAGE_TAG, UPLOAD_EXTENSIONS } from '#lib/databases.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
@@ -392,6 +392,29 @@ export function listDumps(databaseId: string, limit = 20, db: Db = getDb()): Dum
 
 // ---- containers --------------------------------------------------------------------------------
 /** Pulls the image and creates + starts the container as a job (pulling takes minutes). */
+async function pullWithProgress(
+	a: AgentLike,
+	image: string,
+	emit: (line: string) => void
+): Promise<void> {
+	emit(`pulling ${image}`);
+	let last = '';
+	await a.call(
+		'docker.image.pull',
+		{ image },
+		{
+			timeoutMs: 30 * 60_000,
+			onEvent: (event, data) => {
+				if (event !== 'progress') return;
+				const p = data as { status: string; id?: string };
+				const line = p.id ? `${p.id}: ${p.status}` : p.status;
+				if (line !== last) emit(line);
+				last = line;
+			}
+		}
+	);
+}
+
 export function provisionDatabase(row: DatabaseRow, deps: { agent?: AgentLike } = {}): Job {
 	const a = deps.agent ?? agent;
 	return startJob(
@@ -411,22 +434,7 @@ export function provisionDatabase(row: DatabaseRow, deps: { agent?: AgentLike } 
 				return { ok: true };
 			}
 			await a.call('docker.network.ensure', { name: 'atc' }, { timeoutMs: 60_000 });
-			emit(`pulling ${row.image}`);
-			let last = '';
-			await a.call(
-				'docker.image.pull',
-				{ image: row.image },
-				{
-					timeoutMs: 30 * 60_000,
-					onEvent: (event, data) => {
-						if (event !== 'progress') return;
-						const p = data as { status: string; id?: string };
-						const line = p.id ? `${p.id}: ${p.status}` : p.status;
-						if (line !== last) emit(line);
-						last = line;
-					}
-				}
-			);
+			await pullWithProgress(a, row.image, emit);
 			const spec = containerSpec(row, secretsOf(row));
 			const engine = ENGINES[row.engine];
 			const r = await a.call(
@@ -653,6 +661,60 @@ async function recreateContainer(
 		{ timeoutMs: 180_000 }
 	);
 	emit(`started ${next.containerName} (${r.id})`);
+}
+
+const HEALTH_TRIES = 180;
+
+/**
+ * Pulls the image again and, when it changed, recreates the container from it on the same volume.
+ * A dump is taken first: a newer engine may rewrite its files so that the old one cannot read them.
+ */
+export function upgradeDatabase(
+	row: DatabaseRow,
+	deps: { db?: Db; agent?: AgentLike; containers?: typeof listContainers; waitMs?: number } = {}
+): Job {
+	const a = deps.agent ?? agent;
+	const own = async () =>
+		(await (deps.containers ?? listContainers)(true)).find((c) => c.name === row.containerName);
+	return startJob(
+		updateJobKind(row.id),
+		async (emit) => {
+			if (fake()) emit(`pulling ${row.image}`);
+			else await pullWithProgress(a, row.image, emit);
+			const current = await own();
+			if (!current) throw new Error(`${row.containerName} not found`);
+			if (!current.imageUpdate) {
+				emit('== already up to date');
+				return { ok: true, changed: false };
+			}
+			if (current.state !== 'running')
+				throw new Error('start the database first: a dump is needed');
+			emit('== dump before the update');
+			const dump = dumpDatabase(row, { db: deps.db, agent: deps.agent });
+			await settled(dump.id, 24 * 60 * 60_000);
+			if (dump.status !== 'ok')
+				throw new Error(`nothing was changed, the dump failed: ${dump.error}`);
+			const { path } = dump.result as { path: string };
+			emit(path);
+			await recreateContainer(a, row, row, secretsOf(row), emit);
+			if (fake()) return { ok: true, changed: true };
+			emit('== waiting until it answers');
+			for (let i = 0; i < HEALTH_TRIES; i++) {
+				const { health } = await a.call(
+					'docker.container.inspect',
+					{ id: row.containerName },
+					{ timeoutMs: 20_000 }
+				);
+				if (health === 'healthy') {
+					emit('== done');
+					return { ok: true, changed: true };
+				}
+				await sleep(deps.waitMs ?? 1000);
+			}
+			throw new Error(`the new version does not answer; the dump taken before it: ${path}`);
+		},
+		{ exclusive: true }
+	);
 }
 
 /** The SQL that sets the application user's password (postgres, mariadb); key/value stores have none. */

@@ -1883,6 +1883,8 @@
 	"db_error_dump_running": "A backup of this database is already running.",
 	"db_error_dump_missing": "Backup not found.",
 	"db_error_restore_running": "This database is already being restored.",
+	"db_upgrade_desc": "The current version of {image} is downloaded. If it is newer, the database is dumped first and the database is restarted with the same data; connected apps cannot connect for a short time. The dump stays on the Dumps tab.",
+	"db_job_upgrade": "Updating {name}",
 	"db_job_provision": "Setting up the database",
 	"db_job_dump": "Taking the backup",
 	"db_job_restore": "Restoring the backup",

@@ -11,6 +11,7 @@ import {
 	dumpDatabase,
 	listDumps,
 	provisionDatabase,
+	upgradeDatabase,
 	restoreCommand,
 	secretsOf,
 	uploadExtension,
@@ -141,6 +142,58 @@ describe('managed databases', () => {
 		const rows = listDumps(row.id, 10, db);
 		expect(rows[0]).toMatchObject({ status: 'ok', size: 777 });
 		expect(rows[0].path).toMatch(/\/dumps\/shop\/20261214T180000Z\.dump$/);
+	});
+});
+
+describe('updating the image of a database', () => {
+	afterEach(resetJobs);
+
+	async function upgrade(o: { imageUpdate: boolean; dumpExit?: number; health?: string }) {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		const row = createDatabase(databaseInput.parse({ name: 'Shop', engine: 'postgres' }), db);
+		const calls: string[] = [];
+		const agent = {
+			call: (op: string, params: { action?: string }) => {
+				calls.push(params.action ?? op);
+				if (op === 'docker.exec') return Promise.resolve({ exitCode: o.dumpExit ?? 0, bytes: 5 });
+				if (op === 'docker.container.inspect')
+					return Promise.resolve({ health: o.health ?? 'healthy' });
+				return Promise.resolve({ id: 'x' });
+			}
+		} as never;
+		const containers = () =>
+			Promise.resolve([
+				{ name: row.containerName, state: 'running', imageUpdate: o.imageUpdate }
+			] as never);
+		const job = upgradeDatabase(row, { db, agent, containers, waitMs: 0 });
+		await vi.waitFor(() => expect(job.status).not.toBe('running'));
+		return { job, calls, dumps: listDumps(row.id, 10, db) };
+	}
+
+	it('dumps first, then recreates the container and waits for it', async () => {
+		const { job, calls, dumps } = await upgrade({ imageUpdate: true });
+		expect(job.status).toBe('ok');
+		expect(dumps[0].status).toBe('ok');
+		expect(calls.filter((c) => c !== 'fs.mkdir')).toEqual([
+			'docker.image.pull',
+			'docker.exec',
+			'remove',
+			'docker.container.create',
+			'docker.container.inspect'
+		]);
+	});
+	it('touches nothing when the image is current or the dump fails', async () => {
+		const current = await upgrade({ imageUpdate: false });
+		expect(current.job.result).toEqual({ ok: true, changed: false });
+		expect(current.calls).toEqual(['docker.image.pull']);
+		const failed = await upgrade({ imageUpdate: true, dumpExit: 1 });
+		expect(failed.job.status).toBe('failed');
+		expect(failed.calls).not.toContain('remove');
+	});
+	it('names the dump when the new version does not answer', async () => {
+		const { job, dumps } = await upgrade({ imageUpdate: true, health: 'starting' });
+		expect(job.error).toContain(dumps[0].path);
 	});
 });
 

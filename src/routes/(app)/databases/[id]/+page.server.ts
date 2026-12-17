@@ -8,7 +8,8 @@ import {
 	ownDatabase,
 	restoreAction,
 	passwordAction,
-	updateDatabaseAction
+	updateDatabaseAction,
+	upgradeAction
 } from '#lib/server/database-actions.js';
 import { connectionInfo, countDumps, listDumps, secretsOf } from '#lib/server/databases.js';
 
@@ -40,6 +41,7 @@ export const load: PageServerLoad = async (event) => {
 			containerName: row.containerName,
 			port: row.port,
 			state: container?.state ?? null,
+			imageUpdate: container?.imageUpdate ?? false,
 			dbName: row.dbName,
 			dbUser: row.dbUser
 		},
@@ -71,6 +73,7 @@ export const actions: Actions = {
 	restore: restoreAction,
 	deleteDump: deleteDumpAction,
 	update: updateDatabaseAction,
+	upgrade: upgradeAction,
 	password: passwordAction,
 	delete: deleteDatabaseAction
 };

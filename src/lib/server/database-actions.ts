@@ -25,6 +25,7 @@ import {
 	rotatePassword,
 	secretsOf,
 	updateDatabase,
+	upgradeDatabase,
 	updateJobKind
 } from '#lib/server/databases.js';
 import { containerAction, dockerStatus } from '#lib/server/docker.js';
@@ -112,6 +113,23 @@ export async function controlAction(event: RequestEvent): Promise<Outcome> {
 	return guarded(event, AREA, action, row.id, async () => {
 		await containerAction(row.containerName, action);
 	}).then((o) => ({ ...o, kind: action }));
+}
+
+export async function upgradeAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ id: idSchema }).strict());
+	if (!parsed.data) return invalid('upgrade', m.db_error_invalid());
+	const row = ownDatabase(parsed.data.id);
+	if (runningJob(dumpJobKind(row.id))) return invalid('upgrade', m.db_error_dump_running());
+	return startAudited(
+		event,
+		AREA,
+		'upgrade',
+		row.id,
+		() => upgradeDatabase(row),
+		m.db_error_update_running(),
+		{ image: row.image }
+	);
 }
 
 export async function dumpAction(event: RequestEvent): Promise<Outcome> {

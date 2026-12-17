@@ -1883,6 +1883,8 @@
 	"db_error_dump_running": "Bu veritabanının yedeği zaten alınıyor.",
 	"db_error_dump_missing": "Yedek bulunamadı.",
 	"db_error_restore_running": "Bu veritabanı zaten geri yükleniyor.",
+	"db_upgrade_desc": "{image} imajının güncel hali indirilir. Daha yeniyse önce veritabanının yedeği alınır, sonra veritabanı aynı verilerle yeniden başlatılır; bağlı uygulamalar kısa süre bağlanamaz. Yedek, Yedekler sekmesinde kalır.",
+	"db_job_upgrade": "{name} güncelleniyor",
 	"db_job_provision": "Veritabanı kuruluyor",
 	"db_job_dump": "Yedek alınıyor",
 	"db_job_restore": "Yedek geri yükleniyor",
