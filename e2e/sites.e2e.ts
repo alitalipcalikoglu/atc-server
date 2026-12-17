@@ -466,7 +466,7 @@ ownTest('HTTPS is switched from the list and from the certificates tab', async (
 	const request = page.getByRole('dialog');
 	await request.getByRole('combobox', { name: 'Site' }).click();
 	await page.getByRole('option', { name: `Refused ${project(t)}` }).click();
-	await expect(request).toContainText(`refused-https-${project(t)}`);
+	await expect(request).toContainText(`refused-plain-${project(t)}`);
 	await request.getByRole('button', { name: "HTTPS'i aç" }).click();
 	await finish('HTTPS is off again', 'Başarısız');
 	await page.goto('/sites');
