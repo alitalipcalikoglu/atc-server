@@ -1,9 +1,9 @@
 import { startServer } from './server.ts';
 import { log } from './log.ts';
 import { prepareWorkers, workerMain } from './worker-process.ts';
+import { checkOs } from './os/check.ts';
 import { AGENT_VERSION } from './version.ts';
 import './ops/system.ts';
-import './ops/patches.ts';
 import './ops/stats.ts';
 import './ops/services.ts';
 import './ops/terminal.ts';
@@ -23,6 +23,9 @@ import './ops/restic.ts';
 import './ops/rclone.ts';
 import './ops/remote-disks.ts';
 import './ops/deps.ts';
+
+// `--check-os`: does the profile of this operating system fit the machine?
+if (process.argv[2] === '--check-os') process.exit((await checkOs(console.log)) ? 0 : 1);
 
 // `--worker <op>`: this process is one background operation, not the agent
 const workerOp = process.argv[2] === '--worker' ? process.argv[3] : undefined;

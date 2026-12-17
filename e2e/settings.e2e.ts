@@ -180,7 +180,7 @@ test('the dependencies tab lists versions and upgrades a package through a job',
 	// regression: a record whose name is a link had a taller row than one without
 	const height = async (id: string) =>
 		(await page.locator(`[data-testid="dependency-row"][data-id="${id}"]`).boundingBox())!.height;
-	if (t.project.name === 'desktop') expect(await height('ufw')).toBe(await height('git'));
+	if (t.project.name === 'desktop') expect(await height('firewall')).toBe(await height('git'));
 	const caddyRow = page.locator('[data-testid="dependency-row"][data-id="caddy"]');
 	await expect(caddyRow.getByTestId('dependency-state')).toContainText('Çalışıyor');
 	await expect(page.locator('[data-testid="dependency-row"][data-id="fail2ban"]')).toHaveAttribute(

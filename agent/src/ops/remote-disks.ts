@@ -9,6 +9,9 @@ import { connect } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { exec, type ExecOptions } from '../exec.ts';
 import { log } from '../log.ts';
+import { platform } from '../os/index.ts';
+import type { Step } from '../os/types.ts';
+import type { OnDemandPackageId } from '../../../src/lib/deps.ts';
 import { mountPoints } from '../mounts.ts';
 import { defineOp, type OpContext } from './registry.ts';
 import { installRclone, RCLONE_BIN, rcloneVersion } from './rclone.ts';
@@ -255,27 +258,26 @@ async function attempt(cmd: string, args: readonly string[], opts: ExecOptions):
 	}
 }
 
-async function aptInstall(pkg: string, emit: Emit): Promise<void> {
-	const r = await exec('dpkg-query', ['-W', '-f', '${db:Status-Status}', pkg], { okCodes: [0, 1] });
-	if (r.stdout === 'installed') return;
-	emit('log', { line: `installing ${pkg}` });
-	await exec('apt-get', ['update', '-qq'], { timeoutMs: 300_000, okCodes: [0, 100] });
-	await attempt(
-		'apt-get',
-		['install', '-y', '-qq', '--no-install-recommends', '-o', 'DPkg::Lock::Timeout=120', pkg],
-		{ timeoutMs: 600_000 }
-	);
-	// nfs-common brings rpcbind, which would listen on every address; a client does not need it
-	if (pkg === 'nfs-common')
+async function ensurePackage(id: OnDemandPackageId, emit: Emit): Promise<void> {
+	const { packages, packageNames } = platform();
+	const names = packageNames[id];
+	if (!names || (await packages.installed(names)).size > 0) return;
+	const step: Step = async (cmd, args, opts) => void (await attempt(cmd, args, opts ?? {}));
+	emit('log', { line: `installing ${names[0]}` });
+	// a repository that does not answer must not stop a package another one has
+	await packages.refresh(step).catch(() => undefined);
+	await packages.install(names.slice(0, 1), step, { recommended: false });
+	// the NFS client brings rpcbind, which would listen on every address; a client does not need it
+	if (id === 'nfs-common')
 		await exec('systemctl', ['disable', '--now', 'rpcbind.socket', 'rpcbind.service'], {
 			okCodes: [0, 1, 5]
 		});
 }
 
 async function prepare(d: RemoteDisk, ctx: OpContext): Promise<void> {
-	if (d.kind === 'smb') return aptInstall('cifs-utils', ctx.emit);
-	if (d.kind === 'nfs') return aptInstall('nfs-common', ctx.emit);
-	await aptInstall('fuse3', ctx.emit);
+	if (d.kind === 'smb') return ensurePackage('cifs-utils', ctx.emit);
+	if (d.kind === 'nfs') return ensurePackage('nfs-common', ctx.emit);
+	await ensurePackage('fuse3', ctx.emit);
 	if (!(await rcloneVersion())) await installRclone(ctx);
 }
 

@@ -49,7 +49,7 @@
 
 {#snippet dependencyCell(d: Dependency)}
 	{@const newer = d.installed && d.candidate !== null && d.candidate !== d.version}
-	<RowTitle name={dependencyLabel(d.id)} href={d.unit ? unitHref(d.unit) : undefined}>
+	<RowTitle name={dependencyLabel(d)} href={d.unit ? unitHref(d.unit) : undefined}>
 		<span data-testid="dependency-state">
 			<StatusBadge tone={dependencyStateTones[d.state]} text={dependencyStateLabels[d.state]()} />
 		</span>
@@ -106,17 +106,17 @@
 					action="?tab=dependencies&/depsUpgrade"
 					fields={{ id: d.id }}
 					label={m.deps_upgrade()}
-					title={m.deps_upgrade_title({ name: dependencyLabel(d.id) })}
-					description={d.source === 'apt'
-						? m.deps_upgrade_desc_apt({
+					title={m.deps_upgrade_title({ name: dependencyLabel(d) })}
+					description={d.source === 'package'
+						? m.deps_upgrade_desc_package({
 								pkg: d.package ?? d.id,
 								from: d.version ?? '',
 								to: d.candidate ?? ''
 							})
-						: m.deps_upgrade_desc_release({ name: dependencyLabel(d.id), to: d.candidate ?? '' })}
+						: m.deps_upgrade_desc_release({ name: dependencyLabel(d), to: d.candidate ?? '' })}
 					confirmLabel={m.deps_upgrade_submit()}
 					done={(data: Record<string, unknown>) => {
-						jobTitle = m.deps_job_title_for({ name: dependencyLabel(d.id) });
+						jobTitle = m.deps_job_title_for({ name: dependencyLabel(d) });
 						jobId = String(data.jobId);
 					}}
 				/>

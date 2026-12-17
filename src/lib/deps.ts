@@ -8,12 +8,13 @@ export const DEPENDENCY_IDS = [
 	'caddy',
 	'docker',
 	'fail2ban',
-	'ufw',
+	'firewall',
 	'git',
 	'restic',
 	'rclone'
 ] as const;
-/** System packages `install.sh` adds for the pieces above; each id is its apt package name. */
+/** System packages `install.sh` adds for the pieces above; each id is its package name on Debian and Ubuntu;
+ * what another system calls it is in its profile (agent/src/os). */
 export const SYSTEM_PACKAGE_IDS = [
 	'build-essential',
 	'python3',
@@ -32,13 +33,24 @@ export const SYSTEM_PACKAGE_IDS = [
 ] as const;
 /** Added by the panel when a remote disk needs them; listed only where they are installed. */
 export const ON_DEMAND_PACKAGE_IDS = ['cifs-utils', 'nfs-common', 'fuse3'] as const;
-export type SystemPackageId =
-	(typeof SYSTEM_PACKAGE_IDS)[number] | (typeof ON_DEMAND_PACKAGE_IDS)[number];
+export type OnDemandPackageId = (typeof ON_DEMAND_PACKAGE_IDS)[number];
+export type SystemPackageId = (typeof SYSTEM_PACKAGE_IDS)[number] | OnDemandPackageId;
+/** Dependencies that come from the system's package manager. */
+export const PACKAGED_IDS = [
+	'caddy',
+	'docker',
+	'fail2ban',
+	'firewall',
+	'git',
+	...SYSTEM_PACKAGE_IDS,
+	...ON_DEMAND_PACKAGE_IDS
+] as const;
+export type PackagedId = (typeof PACKAGED_IDS)[number];
 export type DependencyId = (typeof DEPENDENCY_IDS)[number] | SystemPackageId;
 export const isSystemPackage = (id: string): id is SystemPackageId =>
 	[...SYSTEM_PACKAGE_IDS, ...ON_DEMAND_PACKAGE_IDS].some((p) => p === id);
-/** apt: a Debian package; release: a binary pinned to a release; panel: ships with the panel build. */
-export type DependencySource = 'apt' | 'release' | 'panel';
+/** package: from the system's package manager; release: a binary pinned to a release; panel: ships with the panel build. */
+export type DependencySource = 'package' | 'release' | 'panel';
 export type DependencyState = 'running' | 'stopped' | 'installed' | 'missing';
 
 export type DependencyView = {
@@ -47,7 +59,7 @@ export type DependencyView = {
 	package: string | null;
 	installed: boolean;
 	version: string | null;
-	/** Newest version known locally (apt candidate, pinned release, cached panel check). */
+	/** Newest version known locally (package candidate, pinned release, cached panel check). */
 	candidate: string | null;
 	unit: string | null;
 	active: boolean | null;
@@ -66,7 +78,7 @@ export function dependencyState(d: {
 	return 'installed';
 }
 
-/** Whether `candidate` names a different version than `version` (apt versions compare as strings:
+/** Whether `candidate` names a different version than `version` (package versions compare as strings:
  * the candidate equals the installed string exactly when nothing newer is known). */
 export function hasNewer(version: string | null, candidate: string | null): boolean {
 	if (!version || !candidate) return false;

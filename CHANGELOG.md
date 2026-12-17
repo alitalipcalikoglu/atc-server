@@ -10,6 +10,13 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Düzeltilenler
 - Listeler: telefonda uzun kayıt adları ve site adresleri yandaki sütuna taşmaz, alt satıra geçer.
 - Siteler: HTTPS rozeti kısaldı ("HTTPS · tarih"); telefonda anahtarın altına girmez.
+- Güvenlik › Güvenlik duvarı: kaynak adresi yazılmadan kural eklemek `Wrong number of arguments` hatası veriyordu.
+
+### Değişenler
+- İşletim sistemine özgü her şey (paketler, güvenlik duvarı, otomatik yamalar, diller, Docker deposu) tek bir katmanda toplandı; yeni bir işletim sistemi tek profil dosyasıyla eklenebilir. Adımlar: `docs/YENI-ISLETIM-SISTEMI.md`. Ubuntu'da panel aynı çalışır.
+- Kurulum ve `npm run doctor` sonunda sunucunun panelin gereksinimlerine uyduğu denetlenir.
+- Paket kurulumları, o sırada başka bir paket işlemi sürüyorsa hata vermek yerine iki dakikaya kadar bekler.
+- Ayarlar › Bağımlılıklar: `ufw` satırı "Güvenlik duvarı" adıyla görünür; paketin adı kaynak sütunundadır.
 
 ## [1.8.0] - 2026-12-17
 

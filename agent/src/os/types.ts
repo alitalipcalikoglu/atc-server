@@ -1,0 +1,106 @@
+// What an operating system has to answer for. Everything the agent needs from a distribution goes
+// through this contract; the ops never name a package manager, a firewall or a path of one system.
+// Adding a system: docs/YENI-ISLETIM-SISTEMI.md.
+//
+// Taken for granted everywhere, so not part of the contract: Linux with systemd (systemctl,
+// journalctl, timedatectl, hostnamectl, localectl), OpenSSH, shadow-utils and util-linux.
+import type { PackagedId } from '../../../src/lib/deps.ts';
+import type { OsRelease } from './release.ts';
+import type { FirewallRule, OpParams, OpResult } from '../../../src/lib/shared/agent/ops.ts';
+
+/** Runs one command of a job and fails when it fails; where its output goes is the caller's choice. */
+export type Step = (
+	cmd: string,
+	args: readonly string[],
+	opts?: { timeoutMs?: number; env?: Record<string, string> }
+) => Promise<void>;
+
+export type PackageUpdate = OpResult<'packages.updates'>['packages'][number];
+
+export interface PackageManager {
+	/** Its name as an administrator knows it ("apt"). */
+	readonly name: string;
+	/** Reads the package lists of the repositories again. */
+	refresh(step?: Step): Promise<void>;
+	/** Installed version of each name; a name that is not installed is left out. */
+	installed(names: readonly string[]): Promise<Map<string, string>>;
+	/** Newest known version of each name; null when no repository has it. */
+	candidates(names: readonly string[]): Promise<Map<string, string | null>>;
+	updates(): Promise<PackageUpdate[]>;
+	/** Never asks a question and keeps configuration files that were changed by hand. */
+	install(names: readonly string[], step: Step, opts?: { recommended?: boolean }): Promise<void>;
+	/** Everything, or only `names`; resolves with the number of packages replaced. */
+	upgrade(
+		names: readonly string[] | undefined,
+		run: { onLine: (line: string) => void; signal: AbortSignal }
+	): Promise<number>;
+}
+
+export interface Firewall {
+	/** Its name as an administrator knows it ("ufw"). */
+	readonly name: string;
+	readonly unit: string;
+	status(): Promise<Omit<OpResult<'firewall.status'>, 'sshPort' | 'tool'>>;
+	/**
+	 * Lets SSH on `sshPort` and the web ports 80 and 443 in BEFORE it starts to refuse, or the
+	 * administrator is locked out. Rules that already cover a port are not doubled.
+	 */
+	enable(sshPort: number): Promise<void>;
+	disable(): Promise<void>;
+	/** Lets a TCP port in. */
+	allow(port: number, comment: string): Promise<void>;
+	add(rule: OpParams<'firewall.rule.add'>): Promise<void>;
+	/** By the number that `status` gave it, checked against the rules of this moment. */
+	remove(num: FirewallRule['num']): Promise<void>;
+}
+
+/** Security patches that the system installs by itself once a day. */
+export interface AutoUpdates {
+	state(): Promise<Omit<OpResult<'system.settings'>['autoUpdates'], 'rebootRequired'>>;
+	setEnabled(enabled: boolean): Promise<void>;
+	/** Must not start a run right away when the chosen time is already over today. */
+	setSchedule(schedule: OpParams<'system.setPatchTime'>): Promise<void>;
+	/** Past runs, newest first. */
+	runs(): Promise<OpResult<'system.patchRuns'>['runs']>;
+}
+
+export interface Locales {
+	/** Every UTF-8 locale that can be made on this system. */
+	supported: () => Promise<string[]>;
+	/** Makes one that is not installed yet. */
+	generate(locale: string): Promise<void>;
+}
+
+export type SupportDates = Pick<
+	OpResult<'system.settings'>['identity'],
+	'supportEnd' | 'extendedSupportEnd' | 'extendedSupportName'
+>;
+
+export interface Platform {
+	/** `ID` of /etc/os-release. */
+	readonly id: string;
+	/** `VERSION_ID`s the installer accepts; install.sh holds the same list (compared by a test). */
+	readonly versions: readonly string[];
+	readonly packages: PackageManager;
+	/**
+	 * Package names behind the panel's dependencies. The first one installed counts; the first one
+	 * is what gets installed. Null: this system does not need it.
+	 */
+	readonly packageNames: Readonly<Record<PackagedId, readonly string[] | null>>;
+	/** Everything fail2ban needs to read the journal. */
+	readonly fail2banPackages: readonly string[];
+	/** Adds Docker's own repository and installs the engine with buildx and compose. */
+	installDocker(step: Step, log: (line: string) => void): Promise<void>;
+	readonly firewall: Firewall;
+	/** Null: the system has none the panel can manage; the page says so. */
+	readonly autoUpdates: AutoUpdates | null;
+	/** Null: only the installed locales can be chosen. */
+	readonly locales: Locales | null;
+	readonly ssh: { readonly unit: string; readonly socket: string | null };
+	/** Members may use sudo. */
+	readonly adminGroup: string;
+	/** Login accounts its cloud images come with; never created or deleted by the panel. */
+	readonly reservedUsers: readonly string[];
+	rebootRequired: () => Promise<boolean>;
+	supportDates(release: OsRelease): Promise<SupportDates>;
+}

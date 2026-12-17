@@ -1,0 +1,112 @@
+// Daily security patches of the Debian family: unattended-upgrades, started by apt's systemd timer.
+// Each setting is a file of its own beside the distribution's; removing it restores the default.
+import { stat, utimes } from 'node:fs/promises';
+import { exec } from '../exec.ts';
+import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { exists, read, write } from './files.ts';
+import { readPatchRuns } from './patch-log.ts';
+import type { AutoUpdates } from './types.ts';
+
+const PROGRAM = '/usr/bin/unattended-upgrade';
+const AUTO_UPGRADES = '/etc/apt/apt.conf.d/20auto-upgrades';
+export function parseAutoUpgrades(text: string): boolean {
+	return /APT::Periodic::Unattended-Upgrade\s+"1"/.test(text);
+}
+
+/** `Unattended-Upgrade::Automatic-Reboot` in `apt-config dump`; absent means off. */
+export function parseAutoReboot(text: string): boolean {
+	return /^Unattended-Upgrade::Automatic-Reboot\s+"(true|1|yes)";/im.test(text);
+}
+/** `busctl -j` prints `{"type":"t","data":<microseconds>}`; a stopped timer answers 0. */
+export function parseTimerNext(text: string): string | null {
+	const us = Number(/"data"\s*:\s*(\d+)/.exec(text)?.[1] ?? 0);
+	// "never" is the largest 64-bit value, far outside what a date can hold
+	return us > 0 && us < 8.64e18 ? new Date(us / 1000).toISOString() : null;
+}
+const DAILY_TIMER = '/org/freedesktop/systemd1/unit/apt_2ddaily_2dupgrade_2etimer';
+const TIMER = 'apt-daily-upgrade.timer';
+const TIMER_CONF = `/etc/systemd/system/${TIMER}.d/atc-server.conf`;
+const TIMER_STAMP = `/var/lib/systemd/timers/stamp-${TIMER}`;
+// apt reads its directory in name order: after the distribution's 50unattended-upgrades
+const REBOOT_CONF = '/etc/apt/apt.conf.d/99zz-atc-server';
+
+/** `OnCalendar=*-*-* 06:00:00` of `systemctl show`; any other schedule is not a daily time. */
+export const parseDailyTime = (text: string): string | null =>
+	/OnCalendar=\*-\*-\* (\d\d:\d\d):00 /.exec(text)?.[1] ?? null;
+/** `Automatic-Reboot-Time "04:00"` of `apt-config dump`; "now" (the default) is no time. */
+export const parseRebootTime = (text: string): string | null =>
+	/^Unattended-Upgrade::Automatic-Reboot-Time\s+"(\d\d:\d\d)";/im.exec(text)?.[1] ?? null;
+export const timerConf = (time: string): string =>
+	`# Written by ATC Server (Server > Settings)\n[Timer]\nOnCalendar=\nOnCalendar=*-*-* ${time}:00\nRandomizedDelaySec=10m\n`;
+export const rebootConf = (reboot: boolean, time: string): string =>
+	`// Written by ATC Server (Server > Settings)\nUnattended-Upgrade::Automatic-Reboot "${String(reboot)}";\nUnattended-Upgrade::Automatic-Reboot-Time "${time}";\n`;
+
+const patchTime = (): Promise<string | null> =>
+	exec('systemctl', ['show', TIMER, '-p', 'TimersCalendar'], { timeoutMs: 10_000 }).then(
+		(r) => parseDailyTime(r.stdout),
+		() => null
+	);
+
+export const unattendedUpgrades: AutoUpdates = {
+	state: async () => {
+		const [auto, installed, conf, next, last, time] = await Promise.all([
+			read(AUTO_UPGRADES),
+			exists(PROGRAM),
+			exec('apt-config', ['dump'], { timeoutMs: 10_000 }).catch(() => ({ stdout: '' })),
+			exec(
+				'busctl',
+				[
+					'-j',
+					'get-property',
+					'org.freedesktop.systemd1',
+					DAILY_TIMER,
+					'org.freedesktop.systemd1.Timer',
+					'NextElapseUSecRealtime'
+				],
+				{ timeoutMs: 10_000 }
+			).catch(() => ({ stdout: '' })),
+			stat('/var/lib/apt/periodic/unattended-upgrades-stamp').catch(() => null),
+			patchTime()
+		]);
+		const enabled = parseAutoUpgrades(auto);
+		return {
+			installed,
+			enabled,
+			lastRunAt: last?.mtime.toISOString() ?? null,
+			nextRunAt: installed && enabled ? parseTimerNext(next.stdout) : null,
+			time,
+			autoReboot: parseAutoReboot(conf.stdout),
+			rebootTime: parseRebootTime(conf.stdout)
+		};
+	},
+	setEnabled: async (enabled) => {
+		if (!(await exists(PROGRAM)))
+			throw new AgentError('not_found', 'unattended-upgrades is not installed');
+		const v = enabled ? '1' : '0';
+		await write(
+			AUTO_UPGRADES,
+			`APT::Periodic::Update-Package-Lists "${v}";\nAPT::Periodic::Unattended-Upgrade "${v}";\n`
+		);
+	},
+	setSchedule: async ({ time, reboot, rebootTime }) => {
+		await write(TIMER_CONF, timerConf(time));
+		await write(REBOOT_CONF, rebootConf(reboot, rebootTime));
+		const state = await exec('systemctl', ['is-active', TIMER], {
+			timeoutMs: 10_000,
+			okCodes: [0, 3, 4]
+		});
+		await exec('systemctl', ['daemon-reload'], { timeoutMs: 60_000 });
+		if (state.stdout.trim() === 'active') {
+			// The timer is persistent: a time earlier today would count as missed and run at once.
+			// Its stamp says "ran just now", so the next run is the next chosen time.
+			await exec('systemctl', ['stop', TIMER], { timeoutMs: 30_000 });
+			try {
+				const now = new Date();
+				await utimes(TIMER_STAMP, now, now).catch(() => write(TIMER_STAMP, ''));
+			} finally {
+				await exec('systemctl', ['start', TIMER], { timeoutMs: 30_000 });
+			}
+		}
+	},
+	runs: readPatchRuns
+};

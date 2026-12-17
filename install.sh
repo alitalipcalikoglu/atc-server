@@ -40,8 +40,31 @@ done
 
 [ "$(id -u)" = 0 ] || die "root olarak çalıştırın (sudo)."
 . /etc/os-release
-[ "${ID:-}" = ubuntu ] || die "yalnızca Ubuntu desteklenir (bulunan: ${ID:-?})."
-case "${VERSION_ID:-}" in 22.04|24.04) ;; *) die "Ubuntu 22.04 veya 24.04 gerekir (bulunan: $VERSION_ID)." ;; esac
+
+# ---- operating system ---------------------------------------------------------------------------
+# All this script knows about a distribution. The agent's half is agent/src/os/<id>.ts; a test keeps
+# the two lists of versions equal. Adding a system: docs/YENI-ISLETIM-SISTEMI.md.
+apt_packages() {
+	export DEBIAN_FRONTEND=noninteractive
+	apt-get update -qq
+	apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg libatomic1 rsync xz-utils build-essential python3 unzip zip git openssh-client debian-keyring debian-archive-keyring apt-transport-https >/dev/null
+}
+apt_caddy() {
+	curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+	curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
+	apt-get update -qq
+	apt-get install -y -qq caddy >/dev/null
+}
+
+case "${ID:-}" in
+	ubuntu) OS_VERSIONS="22.04 24.04"; install_packages() { apt_packages; }; install_caddy() { apt_caddy; } ;;
+	*) die "bu işletim sistemi desteklenmiyor: ${PRETTY_NAME:-${ID:-bilinmiyor}}. Desteklenenler: Ubuntu 22.04 ve 24.04." ;;
+esac
+case " $OS_VERSIONS " in
+	*" ${VERSION_ID:-} "*) ;;
+	*) die "bu sürüm desteklenmiyor: ${PRETTY_NAME:-$ID}. Desteklenen sürümler: $OS_VERSIONS." ;;
+esac
+
 case "$(uname -m)" in
 	x86_64) NODE_ARCH=x64 ;;
 	aarch64) NODE_ARCH=arm64 ;;
@@ -49,16 +72,10 @@ case "$(uname -m)" in
 esac
 
 log "Paketler"
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg libatomic1 rsync xz-utils build-essential python3 unzip zip git openssh-client debian-keyring debian-archive-keyring apt-transport-https >/dev/null
-
+install_packages
 if ! command -v caddy >/dev/null; then
-	log "Caddy (resmi apt deposu)"
-	curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
-	curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
-	apt-get update -qq
-	apt-get install -y -qq caddy >/dev/null
+	log "Caddy (resmi paket deposu)"
+	install_caddy
 fi
 
 log "Kullanıcı ve dizinler"

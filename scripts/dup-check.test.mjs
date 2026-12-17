@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { checkSource, run } from './dup-check.mjs';
+import { checkMessageKeys, checkOsWords, checkSource, run } from './dup-check.mjs';
 
 // Shared 4-line header; every violating fixture puts its violation on line 5.
 const HEADER = [
@@ -511,5 +511,17 @@ describe('checkSource() unit cases', () => {
 	test('literal text inside a script block is not ui-literal', () => {
 		const lines = ['<script>', "  const s = '<p>Kaydet</p>';", '</script>'];
 		assert.deepEqual(checkSource('src/a.svelte', lines.join('\n')), []);
+	});
+
+	test('os-specific: one system belongs to agent/src/os', () => {
+		const rules = (path, text) => checkOsWords(path, text).map((f) => f.rule);
+		const call = "await exec('apt-get', ['update']);";
+		assert.deepEqual(rules('agent/src/ops/a.ts', call), ['os-specific']);
+		assert.deepEqual(rules('agent/src/ops/a.ts', "read('/etc/apt/x')"), ['os-specific']);
+		assert.deepEqual(rules('agent/src/os/apt.ts', call), []);
+		assert.deepEqual(rules('agent/src/ops/a.ts', '// apt-get, on Ubuntu'), []);
+		const text = (value) => checkMessageKeys('messages/tr.json', `\t"a": "${value}"`).length;
+		assert.equal(text("Ubuntu'nun yamaları"), 1);
+		assert.equal(text('Sistemin yamaları'), 0);
 	});
 });

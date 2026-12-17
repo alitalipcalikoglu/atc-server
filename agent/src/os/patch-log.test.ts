@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { joinPatchRuns, parsePatchHistory } from './patches.ts';
+import { joinPatchRuns, parsePatchHistory } from './patch-log.ts';
 
 const iso = (local: string) => new Date(local).toISOString();
 const START = 'INFO Starting unattended upgrades script';

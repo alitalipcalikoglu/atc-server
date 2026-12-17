@@ -43,7 +43,7 @@ describe('apt updates cache', () => {
 		expect(call.mock.calls[1][1]).toEqual({ refresh: true });
 		expect(await updatesSummary()).toEqual({ count: 3, security: 1 });
 		expect(call).toHaveBeenCalledTimes(2);
-		expect(bustScope('services')).toContain('apt.updates');
+		expect(bustScope('services')).toContain('packages.updates');
 		call.mockResolvedValueOnce(updates(0));
 		expect(await updatesSummary()).toEqual({ count: 0, security: 0 });
 		expect(call).toHaveBeenCalledTimes(3);

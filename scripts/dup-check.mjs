@@ -488,8 +488,39 @@ export function checkMessageKeys(path, text) {
 				message: `"${m[1]}" is already defined on line ${seen.get(m[1])}`
 			});
 		else seen.set(m[1], i + 1);
+		// package names such as debian-keyring explain themselves
+		if (/\b(?:Ubuntu|Debian|Fedora)\b/.test(line) && !m[1].startsWith('deps_role_'))
+			out.push({
+				path,
+				line: i + 1,
+				rule: 'os-specific',
+				message: 'names one operating system; word it for all of them or pass the name in'
+			});
 	});
 	return out;
+}
+
+// os-specific: one distribution's programs, files and names belong to agent/src/os (the agent asks
+// platform()), and no text of the panel names a distribution.
+const OS_WORDS =
+	/'(?:apt|apt-get|apt-cache|apt-config|apt-mark|dpkg|dpkg-query|ufw|unattended-upgrades?|locale-gen|dnf|yum|rpm|firewall-cmd|zypper|pacman|apk)'|\/etc\/(?:apt|yum\.repos\.d|default\/locale|locale\.conf|sysconfig)\b|\/var\/(?:lib|log)\/(?:apt|dpkg|unattended-upgrades)\b|\/usr\/share\/(?:distro-info|i18n)\b|\b(?:ubuntu|debian|fedora|rhel|centos|rocky|alpine)\b/i;
+export function checkOsWords(path, text) {
+	const p = norm(path);
+	if (!p.startsWith('agent/src/') || p.startsWith('agent/src/os/') || /\.test\.ts$/.test(p))
+		return [];
+	const lines = text.split(/\r?\n/);
+	return lines.flatMap((line, i) =>
+		OS_WORDS.test(line) && !isComment(line.trim()) && !allowed(lines, i, 'os-specific')
+			? [
+					{
+						path,
+						line: i + 1,
+						rule: 'os-specific',
+						message: 'belongs to one operating system; ask platform() and put it in agent/src/os'
+					}
+				]
+			: []
+	);
 }
 
 export function run(rootDir) {
@@ -502,6 +533,10 @@ export function run(rootDir) {
 		if (existsSync(join(rootDir, rel)))
 			out.push(...checkMessageKeys(rel, readFileSync(join(rootDir, rel), 'utf8')));
 	}
+	const agentFiles = [];
+	walk(rootDir, join(rootDir, 'agent/src'), agentFiles);
+	for (const abs of agentFiles.sort())
+		out.push(...checkOsWords(norm(relative(rootDir, abs)), readFileSync(abs, 'utf8')));
 	for (const abs of files.sort()) {
 		const rel = norm(relative(rootDir, abs));
 		out.push(...checkSource(rel, readFileSync(abs, 'utf8')));

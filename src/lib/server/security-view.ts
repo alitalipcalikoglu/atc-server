@@ -69,6 +69,7 @@ export type SecurityData = {
 
 function toFirewallView(fw: FirewallStatus): FirewallView {
 	return {
+		tool: fw.tool,
 		installed: fw.installed,
 		active: fw.active,
 		sshPort: fw.sshPort,

@@ -5,11 +5,12 @@
 import http from 'node:http';
 import { access, createWriteStream, createReadStream, existsSync } from 'node:fs';
 import { constants } from 'node:fs';
-import { writeFile, mkdir, chmod, stat } from 'node:fs/promises';
+import { writeFile, mkdir, stat } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
-import { stream } from './stream.ts';
+import { platform } from '../os/index.ts';
+import { jobStep, stream } from './stream.ts';
 import { log } from '../log.ts';
 import { tailJsonLog, type LogRecord } from '../json-log.ts';
 import { readConfig, registryConfig } from '../registry-config.ts';
@@ -231,19 +232,6 @@ export function composeDangers(config: unknown, projectDir: string): string[] {
 	return out;
 }
 
-/** The deb822 apt source for Docker's official repository. */
-export function dockerSources(codename: string, arch: string): string {
-	return [
-		'Types: deb',
-		'URIs: https://download.docker.com/linux/ubuntu',
-		`Suites: ${codename}`,
-		'Components: stable',
-		`Architectures: ${arch}`,
-		'Signed-By: /etc/apt/keyrings/docker.asc',
-		''
-	].join('\n');
-}
-
 // ---- engine client -----------------------------------------------------------------------------
 type Resp = { status: number; body: string; headers: http.IncomingHttpHeaders };
 let apiVersion: string | null = null;
@@ -380,64 +368,9 @@ defineOp('docker.status', async () => {
 });
 
 defineOp('docker.install', async (_p, ctx) => {
-	const step = async (cmd: string, args: string[], timeoutMs = 600_000) => {
-		const code = await stream(cmd, args, ctx, timeoutMs);
-		if (code !== 0) throw new AgentError('exec_failed', `${cmd} exited with ${code}`, { code });
-	};
-	const osRelease = await exec('sh', [
-		'-c',
-		'. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}"'
-	]);
-	const codename = osRelease.stdout.trim();
-	const arch = (await exec('dpkg', ['--print-architecture'])).stdout.trim();
-	if (!/^[a-z]+$/.test(codename) || !/^[a-z0-9]+$/.test(arch))
-		throw new AgentError('exec_failed', `unsupported platform ${codename}/${arch}`);
-	// 1. conflicting distro packages (ignore "not installed")
-	await step('apt-get', [
-		'remove',
-		'-y',
-		'-qq',
-		'docker.io',
-		'docker-compose',
-		'docker-compose-v2',
-		'docker-doc',
-		'podman-docker',
-		'containerd',
-		'runc'
-	]).catch(() => undefined);
-	// 2. repo key + deb822 source
-	await mkdir('/etc/apt/keyrings', { recursive: true, mode: 0o755 });
-	await step(
-		'curl',
-		['-fsSL', 'https://download.docker.com/linux/ubuntu/gpg', '-o', '/etc/apt/keyrings/docker.asc'],
-		120_000
-	);
-	await chmod('/etc/apt/keyrings/docker.asc', 0o644);
-	await writeFile('/etc/apt/sources.list.d/docker.sources', dockerSources(codename, arch), {
-		mode: 0o644
-	});
-	ctx.emit('log', { line: 'wrote /etc/apt/sources.list.d/docker.sources' });
-	// 3. install
-	await step('apt-get', ['update', '-qq']);
-	await step(
-		'apt-get',
-		[
-			'install',
-			'-y',
-			'-qq',
-			'-o',
-			'Dpkg::Options::=--force-confdef',
-			'-o',
-			'Dpkg::Options::=--force-confold',
-			'docker-ce',
-			'docker-ce-cli',
-			'containerd.io',
-			'docker-buildx-plugin',
-			'docker-compose-plugin'
-		],
-		1_800_000
-	);
-	// 4. default bind address: published ports stay on loopback unless Caddy fronts them
+	const step = jobStep(ctx);
+	await platform().installDocker(step, (line) => ctx.emit('log', { line }));
+	// default bind address: published ports stay on loopback unless Caddy fronts them
 	if (!existsSync('/etc/docker/daemon.json')) {
 		await mkdir('/etc/docker', { recursive: true });
 		await writeFile(
@@ -453,9 +386,9 @@ defineOp('docker.install', async (_p, ctx) => {
 			) + '\n',
 			{ mode: 0o644 }
 		);
-		await step('systemctl', ['restart', 'docker'], 120_000);
+		await step('systemctl', ['restart', 'docker'], { timeoutMs: 120_000 });
 	}
-	await step('systemctl', ['enable', '--now', 'docker'], 120_000);
+	await step('systemctl', ['enable', '--now', 'docker'], { timeoutMs: 120_000 });
 	apiVersion = null;
 	let ver: string | null;
 	try {

@@ -1,7 +1,9 @@
 import os from 'node:os';
-import { access, readFile, stat, statfs, writeFile } from 'node:fs/promises';
+import { readFile, statfs, writeFile } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
-import { hostSettings, parseRebootTime, patchTime } from './host-settings.ts';
+import { hostSettings } from './host-settings.ts';
+import { autoUpdates, platform } from '../os/index.ts';
+import { osRelease } from '../os/release.ts';
 import { mountPath, remoteDiskNames } from './remote-disks.ts';
 import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -19,19 +21,6 @@ defineOp('agent.ping', () =>
 		uptimeSec: Math.floor((Date.now() - startedAt) / 1000)
 	})
 );
-
-function parseOsRelease(text: string): { id: string; name: string; version: string } {
-	const kv = new Map<string, string>();
-	for (const line of text.split('\n')) {
-		const m = /^([A-Z_]+)=(.*)$/.exec(line.trim());
-		if (m) kv.set(m[1]!, m[2]!.replace(/^"(.*)"$/, '$1'));
-	}
-	return {
-		id: kv.get('ID') ?? 'linux',
-		name: kv.get('NAME') ?? 'Linux',
-		version: kv.get('VERSION_ID') ?? ''
-	};
-}
 
 function parseMeminfo(text: string): Record<string, number> {
 	const out: Record<string, number> = {};
@@ -84,8 +73,8 @@ export function cpuModel(fromOs: string | undefined, cpuinfo: string): string {
 }
 
 defineOp('system.info', async () => {
-	const [osRelease, meminfo, cpuinfo] = await Promise.all([
-		readFile('/etc/os-release', 'utf8').catch(() => ''),
+	const release = osRelease();
+	const [meminfo, cpuinfo] = await Promise.all([
 		readFile('/proc/meminfo', 'utf8').catch(() => ''),
 		readFile('/proc/cpuinfo', 'utf8').catch(() => '')
 	]);
@@ -95,7 +84,11 @@ defineOp('system.info', async () => {
 	const cpus = os.cpus();
 	return {
 		hostname: os.hostname(),
-		os: parseOsRelease(osRelease),
+		os: {
+			id: release.ID ?? 'linux',
+			name: release.NAME ?? 'Linux',
+			version: release.VERSION_ID ?? ''
+		},
 		kernel: os.release(),
 		arch: os.arch(),
 		uptimeSec,
@@ -241,76 +234,6 @@ export function parseProcSwaps(text: string): OpResult<'system.settings'>['swap'
 	return { totalBytes, usedBytes, file };
 }
 
-const AUTO_UPGRADES = '/etc/apt/apt.conf.d/20auto-upgrades';
-export function parseAutoUpgrades(text: string): boolean {
-	return /APT::Periodic::Unattended-Upgrade\s+"1"/.test(text);
-}
-
-/** `Unattended-Upgrade::Automatic-Reboot` in `apt-config dump`; absent means off. */
-export function parseAutoReboot(text: string): boolean {
-	return /^Unattended-Upgrade::Automatic-Reboot\s+"(true|1|yes)";/im.test(text);
-}
-/** `busctl -j` prints `{"type":"t","data":<microseconds>}`; a stopped timer answers 0. */
-export function parseTimerNext(text: string): string | null {
-	const us = Number(/"data"\s*:\s*(\d+)/.exec(text)?.[1] ?? 0);
-	// "never" is the largest 64-bit value, far outside what a date can hold
-	return us > 0 && us < 8.64e18 ? new Date(us / 1000).toISOString() : null;
-}
-const DAILY_TIMER = '/org/freedesktop/systemd1/unit/apt_2ddaily_2dupgrade_2etimer';
-const exists = (path: string): Promise<boolean> =>
-	access(path).then(
-		() => true,
-		() => false
-	);
-
-async function autoUpdates(): Promise<OpResult<'system.settings'>['autoUpdates']> {
-	const [auto, installed, conf, next, last, rebootRequired, time] = await Promise.all([
-		readFile(AUTO_UPGRADES, 'utf8').catch(() => ''),
-		exists('/usr/bin/unattended-upgrade'),
-		exec('apt-config', ['dump'], { timeoutMs: 10_000 }).catch(() => ({ stdout: '' })),
-		exec(
-			'busctl',
-			[
-				'-j',
-				'get-property',
-				'org.freedesktop.systemd1',
-				DAILY_TIMER,
-				'org.freedesktop.systemd1.Timer',
-				'NextElapseUSecRealtime'
-			],
-			{ timeoutMs: 10_000 }
-		).catch(() => ({ stdout: '' })),
-		stat('/var/lib/apt/periodic/unattended-upgrades-stamp').catch(() => null),
-		exists('/var/run/reboot-required'),
-		patchTime()
-	]);
-	const enabled = parseAutoUpgrades(auto);
-	return {
-		installed,
-		enabled,
-		lastRunAt: last?.mtime.toISOString() ?? null,
-		nextRunAt: installed && enabled ? parseTimerNext(next.stdout) : null,
-		time,
-		autoReboot: parseAutoReboot(conf.stdout),
-		rebootTime: parseRebootTime(conf.stdout),
-		rebootRequired
-	};
-}
-
-/** distro-info's CSV → the support dates of one release; unknown releases have none. */
-export function parseSupportDates(
-	csv: string,
-	series: string
-): { supportEnd: string | null; extendedSupportEnd: string | null } {
-	const [head, ...rows] = csv.split('\n').map((l) => l.trim().split(','));
-	const row = series ? rows.find((r) => r[head?.indexOf('series') ?? -1] === series) : undefined;
-	const date = (column: string): string | null => {
-		const value = row?.[head?.indexOf(column) ?? -1];
-		return value && /^\d{4}-\d\d-\d\d$/.test(value) ? value : null;
-	};
-	return { supportEnd: date('eol-server') ?? date('eol'), extendedSupportEnd: date('eol-esm') };
-}
-
 /** Firmware fields that board makers leave at their template value say nothing. */
 export function dmiValue(text: string): string | null {
 	const v = text.trim();
@@ -322,33 +245,44 @@ export function dmiValue(text: string): string | null {
 
 async function identity(): Promise<OpResult<'system.settings'>['identity']> {
 	const read = (path: string) => readFile(path, 'utf8').catch(() => '');
-	const [release, csv, vendor, product, virt] = await Promise.all([
-		read('/etc/os-release'),
-		read('/usr/share/distro-info/ubuntu.csv'),
+	const release = osRelease();
+	const [support, vendor, product, virt] = await Promise.all([
+		platform().supportDates(release),
 		read('/sys/class/dmi/id/sys_vendor'),
 		read('/sys/class/dmi/id/product_name'),
 		// exits with 1 and prints "none" on a physical machine
 		exec('systemd-detect-virt', [], { timeoutMs: 10_000, okCodes: [0, 1] }).catch(() => null)
 	]);
-	const field = (key: string) =>
-		new RegExp(`^${key}="?([^"\\n]*)"?$`, 'm').exec(release)?.[1]?.trim() ?? '';
 	const kind = virt?.stdout.trim() ?? '';
 	return {
-		os: field('PRETTY_NAME') || `${field('NAME')} ${field('VERSION_ID')}`.trim() || 'Linux',
-		...parseSupportDates(csv, field('VERSION_CODENAME')),
+		os:
+			release.PRETTY_NAME || `${release.NAME ?? ''} ${release.VERSION_ID ?? ''}`.trim() || 'Linux',
+		...support,
 		virtualization: kind && kind !== 'none' ? kind : null,
 		vendor: dmiValue(vendor),
 		product: dmiValue(product)
 	};
 }
 
+/** What the page shows for a system without automatic patches. */
+const NO_AUTO_UPDATES = {
+	installed: false,
+	enabled: false,
+	lastRunAt: null,
+	nextRunAt: null,
+	time: null,
+	autoReboot: false,
+	rebootTime: null
+};
+
 defineOp('system.settings', async () => {
-	const [td, zones, ip, swaps, auto, self, host] = await Promise.all([
+	const [td, zones, ip, swaps, auto, rebootRequired, self, host] = await Promise.all([
 		exec('timedatectl', ['show'], { timeoutMs: 10_000 }),
 		listTimezones().catch(() => [] as string[]),
 		exec('ip', ['-j', 'addr'], { timeoutMs: 10_000 }).catch(() => ({ stdout: '[]' })),
 		readFile('/proc/swaps', 'utf8').catch(() => ''),
-		autoUpdates(),
+		platform().autoUpdates?.state() ?? NO_AUTO_UPDATES,
+		platform().rebootRequired(),
 		identity(),
 		hostSettings()
 	]);
@@ -362,7 +296,7 @@ defineOp('system.settings', async () => {
 		timezones: zones,
 		network: parseIpAddr(ip.stdout),
 		swap: parseProcSwaps(swaps),
-		autoUpdates: auto,
+		autoUpdates: { ...auto, rebootRequired },
 		identity: self,
 		...host
 	};
@@ -439,16 +373,18 @@ defineOp('system.setSwap', async ({ sizeBytes }) => {
 });
 
 defineOp('system.setAutoUpdates', async ({ enabled }) => {
-	await access('/usr/bin/unattended-upgrade').catch(() => {
-		throw new AgentError('not_found', 'unattended-upgrades is not installed');
-	});
-	const v = enabled ? '1' : '0';
-	await writeFile(
-		AUTO_UPGRADES,
-		`APT::Periodic::Update-Package-Lists "${v}";\nAPT::Periodic::Unattended-Upgrade "${v}";\n`
-	);
+	await autoUpdates().setEnabled(enabled);
 	return { ok: true as const };
 });
+
+defineOp('system.setPatchTime', async (schedule) => {
+	await autoUpdates().setSchedule(schedule);
+	return { ok: true as const };
+});
+
+defineOp('system.patchRuns', async () => ({
+	runs: (await platform().autoUpdates?.runs()) ?? []
+}));
 
 const CGROUP = '/sys/fs/cgroup/system.slice';
 const cpuSamples = new Map<string, { at: number; usec: number }>();

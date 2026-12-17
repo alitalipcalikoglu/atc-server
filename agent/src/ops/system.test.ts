@@ -3,16 +3,14 @@ import {
 	cpuModel,
 	fstabWithSwap,
 	nextSwapFile,
-	parseAutoReboot,
-	parseAutoUpgrades,
-	parseTimerNext,
 	parseIpAddr,
 	parseMounts,
 	parseProcSwaps,
-	parseSupportDates,
 	dmiValue,
 	parseTimedatectl
 } from './system.ts';
+import { parseAutoReboot, parseAutoUpgrades, parseTimerNext } from '../os/unattended-upgrades.ts';
+import { parseSupportDates } from '../os/distro-info.ts';
 
 describe('parseMounts', () => {
 	it('keeps real filesystems and skips pseudo/snap mounts', () => {

@@ -115,7 +115,8 @@
 				: id.extendedSupportEnd
 					? m.identity_support_extended({
 							date: formatDate(id.supportEnd),
-							extended: formatDate(id.extendedSupportEnd)
+							extended: formatDate(id.extendedSupportEnd),
+							plan: id.extendedSupportName ?? ''
 						})
 					: m.identity_support({ date: formatDate(id.supportEnd) })
 			: undefined}

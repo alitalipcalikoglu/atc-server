@@ -32,10 +32,10 @@
 
 {#if !firewall.installed}
 	<SectionCard
-		title={m.security_ufw_missing_title()}
+		title={m.security_firewall_missing_title({ tool: firewall.tool })}
 		icon={FlameIcon}
-		description={m.security_ufw_missing_desc()}
-		data-testid="ufw-missing"
+		description={m.security_firewall_missing_desc({ tool: firewall.tool })}
+		data-testid="firewall-missing"
 	></SectionCard>
 {:else}
 	{#if firewall.active && !firewall.sshOpen}

@@ -112,6 +112,8 @@ export type RuleView = {
 	coversSsh: boolean;
 };
 export type FirewallView = {
+	/** Name of the firewall program ("ufw"). */
+	tool: string;
 	installed: boolean;
 	active: boolean;
 	sshPort: number;

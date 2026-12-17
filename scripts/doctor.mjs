@@ -1,6 +1,6 @@
 // Prints the health of an installation; exit 1 when something is wrong. Safe to run as any user.
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { APP_DIR, CONF_DIR, readEnv } from './lib/env.mjs';
 
 const panelEnv = readEnv('panel');
@@ -46,5 +46,15 @@ try {
 	ok(`panel health :${port}`, res.ok && body.ok === true, JSON.stringify(body));
 } catch (e) {
 	ok(`panel health :${port}`, false, e.message);
+}
+// the agent asks this machine everything the panel will ask; only root may
+if (process.getuid?.() === 0) {
+	const check = spawnSync(
+		process.execPath,
+		[`${APP_DIR}/current/build-agent/agent.mjs`, '--check-os'],
+		{ encoding: 'utf8', timeout: 120_000 }
+	);
+	process.stdout.write(check.stdout ?? '');
+	if (check.status !== 0) bad++;
 }
 process.exit(bad ? 1 : 0);

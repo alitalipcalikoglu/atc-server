@@ -95,6 +95,7 @@ const fakeAgent: AgentLike = {
 		switch (op) {
 			case 'firewall.status':
 				return {
+					tool: 'ufw',
 					installed: f.firewall.installed,
 					active: f.firewall.active,
 					defaultIncoming: f.firewall.active ? 'deny' : null,

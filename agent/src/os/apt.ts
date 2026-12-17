@@ -1,0 +1,211 @@
+// apt and dpkg: the package manager of the Debian family.
+import { chmod, mkdir, writeFile } from 'node:fs/promises';
+import { exec, execLines } from '../exec.ts';
+import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
+import { osRelease } from './release.ts';
+import type { PackageManager, PackageUpdate, Platform, Step } from './types.ts';
+
+/** debconf must not ask: nobody is there to answer. */
+const env = { DEBIAN_FRONTEND: 'noninteractive' };
+/** New configuration files where nobody touched the old one, the administrator's otherwise. */
+const KEEP_CONFIG = [
+	'-o',
+	'Dpkg::Options::=--force-confdef',
+	'-o',
+	'Dpkg::Options::=--force-confold'
+];
+/** The daily patches may hold the lock for a moment. */
+const WAIT_FOR_LOCK = ['-o', 'DPkg::Lock::Timeout=120'];
+
+/** `dpkg-query -W -f '${Package}\t${db:Status-Status}\t${Version}\n'` → installed package versions. */
+export function parseDpkgQuery(text: string): Map<string, string> {
+	const out = new Map<string, string>();
+	for (const line of text.split('\n')) {
+		const [name, status, version] = line.split('\t');
+		if (name && status === 'installed' && version) out.set(name, version.trim());
+	}
+	return out;
+}
+
+/** `apt-cache policy <pkg>…` → candidate version per package (null for "(none)" or unknown). */
+export function parseAptPolicy(text: string): Map<string, string | null> {
+	const out = new Map<string, string | null>();
+	let current: string | null = null;
+	for (const line of text.split('\n')) {
+		const head = /^(\S+):$/.exec(line);
+		if (head) {
+			current = head[1]!;
+			continue;
+		}
+		const cand = /^\s+Candidate:\s*(\S+)/.exec(line);
+		if (cand && current) out.set(current, cand[1] === '(none)' ? null : cand[1]!);
+	}
+	return out;
+}
+
+/** `apt list --upgradable` → the waiting updates; the suite tells the security ones. */
+export function parseAptList(text: string): PackageUpdate[] {
+	const out: PackageUpdate[] = [];
+	for (const line of text.split('\n')) {
+		// name/suite candidate arch [upgradable from: current]
+		const m = /^([^/\s]+)\/(\S+)\s+(\S+)\s+\S+\s+\[upgradable from:\s*([^\]]+)\]/.exec(line);
+		if (m)
+			out.push({
+				name: m[1]!,
+				candidate: m[3]!,
+				current: m[4]!.trim(),
+				security: /-security/.test(m[2]!)
+			});
+	}
+	return out;
+}
+
+export const apt: PackageManager = {
+	name: 'apt',
+	refresh: async (step) => {
+		if (step) await step('apt-get', ['update', '-qq'], { timeoutMs: 600_000, env });
+		else await exec('apt-get', ['update', '-qq'], { timeoutMs: 300_000, worker: true, env });
+	},
+	// dpkg-query exits 1 when a name is unknown but still prints the rest
+	installed: async (names) =>
+		parseDpkgQuery(
+			(
+				await exec(
+					'dpkg-query',
+					['-W', '-f', '${Package}\t${db:Status-Status}\t${Version}\n', ...names],
+					{ okCodes: [0, 1] }
+				)
+			).stdout
+		),
+	candidates: async (names) =>
+		parseAptPolicy((await exec('apt-cache', ['policy', ...names], { timeoutMs: 60_000 })).stdout),
+	updates: async () => parseAptList((await exec('apt', ['list', '--upgradable'])).stdout),
+	install: async (names, step, { recommended = true } = {}) => {
+		await step(
+			'apt-get',
+			[
+				'install',
+				'-y',
+				'-qq',
+				...(recommended ? [] : ['--no-install-recommends']),
+				...WAIT_FOR_LOCK,
+				...KEEP_CONFIG,
+				...names
+			],
+			{ timeoutMs: 1_800_000, env }
+		);
+	},
+	upgrade: async (names, { onLine, signal }) => {
+		let upgraded = 0;
+		let tail = '';
+		const code = await execLines(
+			'apt-get',
+			['-y', ...KEEP_CONFIG, names?.length ? 'install' : 'upgrade', ...(names ?? [])],
+			{
+				timeoutMs: UNLIMITED_MS,
+				signal,
+				env,
+				worker: { quiet: false },
+				onLine: (line) => {
+					if (/^Unpacking /.test(line)) upgraded++;
+					tail = (tail + line + '\n').slice(-4000);
+					onLine(line);
+				}
+			}
+		);
+		if (code !== 0)
+			throw new AgentError('exec_failed', `apt-get exited with ${code}`, { code, stderr: tail });
+		return upgraded;
+	}
+};
+
+/** Docker ships as docker-ce from its own repository or as docker.io from the distribution. */
+export const DEBIAN_PACKAGE_NAMES: Platform['packageNames'] = {
+	caddy: ['caddy'],
+	docker: ['docker-ce', 'docker.io'],
+	fail2ban: ['fail2ban'],
+	firewall: ['ufw'],
+	git: ['git'],
+	'build-essential': ['build-essential'],
+	python3: ['python3'],
+	'openssh-client': ['openssh-client'],
+	curl: ['curl'],
+	'ca-certificates': ['ca-certificates'],
+	gnupg: ['gnupg'],
+	'apt-transport-https': ['apt-transport-https'],
+	'debian-keyring': ['debian-keyring'],
+	'debian-archive-keyring': ['debian-archive-keyring'],
+	rsync: ['rsync'],
+	'xz-utils': ['xz-utils'],
+	unzip: ['unzip'],
+	zip: ['zip'],
+	libatomic1: ['libatomic1'],
+	'cifs-utils': ['cifs-utils'],
+	'nfs-common': ['nfs-common'],
+	fuse3: ['fuse3']
+};
+
+const KEYRING = '/etc/apt/keyrings/docker.asc';
+const SOURCES = '/etc/apt/sources.list.d/docker.sources';
+/** The deb822 apt source for Docker's official repository. */
+export function dockerSources(distro: string, codename: string, arch: string): string {
+	return [
+		'Types: deb',
+		`URIs: https://download.docker.com/linux/${distro}`,
+		`Suites: ${codename}`,
+		'Components: stable',
+		`Architectures: ${arch}`,
+		`Signed-By: ${KEYRING}`,
+		''
+	].join('\n');
+}
+
+/** `distro`: the name of the system in Docker's repository ("ubuntu", "debian"). */
+export async function installDockerFromApt(
+	distro: string,
+	step: Step,
+	log: (line: string) => void
+): Promise<void> {
+	const release = osRelease();
+	const codename = release.UBUNTU_CODENAME || release.VERSION_CODENAME || '';
+	const arch = (await exec('dpkg', ['--print-architecture'])).stdout.trim();
+	if (!/^[a-z]+$/.test(codename) || !/^[a-z0-9]+$/.test(arch))
+		throw new AgentError('exec_failed', `unsupported platform ${codename}/${arch}`);
+	// 1. conflicting distro packages (ignore "not installed")
+	await step(
+		'apt-get',
+		[
+			'remove',
+			'-y',
+			'-qq',
+			'docker.io',
+			'docker-compose',
+			'docker-compose-v2',
+			'docker-doc',
+			'podman-docker',
+			'containerd',
+			'runc'
+		],
+		{ env }
+	).catch(() => undefined);
+	// 2. repository key and source
+	await mkdir('/etc/apt/keyrings', { recursive: true, mode: 0o755 });
+	await step('curl', ['-fsSL', `https://download.docker.com/linux/${distro}/gpg`, '-o', KEYRING], {
+		timeoutMs: 120_000
+	});
+	await chmod(KEYRING, 0o644);
+	await writeFile(SOURCES, dockerSources(distro, codename, arch), { mode: 0o644 });
+	log(`wrote ${SOURCES}`);
+	// 3. the engine
+	await apt.refresh(step);
+	await apt.install(
+		[
+			'docker-ce',
+			'docker-ce-cli',
+			'containerd.io',
+			'docker-buildx-plugin',
+			'docker-compose-plugin'
+		],
+		step
+	);
+}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { mergeServices, parseAptList, parseJournalLines, parsePs, parseShow } from './services.ts';
+import { mergeServices, parseJournalLines, parsePs, parseShow } from './services.ts';
+import { parseAptList } from '../os/apt.ts';
 
 describe('services parsers', () => {
 	it('merges list-units with unit-file states and drops templates', () => {

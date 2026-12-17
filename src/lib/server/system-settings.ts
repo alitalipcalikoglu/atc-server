@@ -53,6 +53,7 @@ const fakeState = {
 		os: 'Ubuntu 22.04.5 LTS',
 		supportEnd: '2027-06-01',
 		extendedSupportEnd: '2032-04-21',
+		extendedSupportName: 'Ubuntu Pro',
 		virtualization: 'kvm',
 		vendor: 'QEMU',
 		product: 'Standard PC'

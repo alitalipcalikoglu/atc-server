@@ -1,6 +1,6 @@
-// Settings › Dependencies: the panel's own dependencies (Caddy, Docker, pm2, Node, restic, ufw,
+// Settings › Dependencies: the panel's own dependencies (Caddy, Docker, pm2, Node, restic, the firewall,
 // fail2ban, git, the agent and the panel itself) with versions, service state and the newest version
-// known locally; per-row upgrades through the apt job or the restic installer. Under
+// known locally; per-row upgrades through the package job or the restic installer. Under
 // ATC_E2E_FAKE_STATS=1 a fixed list stands in for the agent.
 import { agent } from '#lib/server/agent/client.js';
 import { Cached } from '#lib/server/cache.js';
@@ -97,7 +97,7 @@ const FAKE_ITEMS: RawItem[] = [
 	},
 	{
 		id: 'caddy',
-		source: 'apt',
+		source: 'package',
 		package: 'caddy',
 		installed: true,
 		version: '2.10.0',
@@ -107,7 +107,7 @@ const FAKE_ITEMS: RawItem[] = [
 	},
 	{
 		id: 'docker',
-		source: 'apt',
+		source: 'package',
 		package: 'docker-ce',
 		installed: true,
 		version: '5:28.3.2-1~ubuntu.22.04~jammy',
@@ -117,7 +117,7 @@ const FAKE_ITEMS: RawItem[] = [
 	},
 	{
 		id: 'fail2ban',
-		source: 'apt',
+		source: 'package',
 		package: 'fail2ban',
 		installed: true,
 		version: '0.11.2-6',
@@ -126,8 +126,8 @@ const FAKE_ITEMS: RawItem[] = [
 		active: false
 	},
 	{
-		id: 'ufw',
-		source: 'apt',
+		id: 'firewall',
+		source: 'package',
 		package: 'ufw',
 		installed: true,
 		version: '0.36.1-4ubuntu0.1',
@@ -137,7 +137,7 @@ const FAKE_ITEMS: RawItem[] = [
 	},
 	{
 		id: 'git',
-		source: 'apt',
+		source: 'package',
 		package: 'git',
 		installed: true,
 		version: '1:2.34.1-1ubuntu1.15',
@@ -157,7 +157,7 @@ const FAKE_ITEMS: RawItem[] = [
 	},
 	...SYSTEM_PACKAGE_IDS.map((id): RawItem => ({
 		id,
-		source: 'apt',
+		source: 'package',
 		package: id,
 		installed: true,
 		version: '1.0-1ubuntu1',
@@ -168,12 +168,12 @@ const FAKE_ITEMS: RawItem[] = [
 ];
 let fakeUpgraded = false;
 
-// `deps.status` queries apt and the release APIs (up to 90 s): cached for the tab, dropped by its
+// `deps.status` queries the package manager and the release APIs (up to 90 s): cached for the tab, dropped by its
 // "Yenile", by "Kontrol et" (which also refreshes the package index) and after an upgrade job.
 const depsCache = new Cached('deps.status', ['settings'], 30 * 60_000, () =>
 	agent.call('deps.status', { refresh: false }, { timeoutMs: 90_000 })
 );
-// an apt upgrade or a restic install (from this tab or the backups page) changes the versions
+// a package upgrade or a restic install (from this tab or the backups page) changes the versions
 jobHooks.finished.push((j) => {
 	// and so does the first remote disk of a kind
 	if ([APT_JOB, RESTIC_JOB, RCLONE_JOB].includes(j.kind) || j.kind.startsWith(`${DISK_JOB}:`))
@@ -208,7 +208,8 @@ export async function loadDependencies(refresh = false): Promise<DependenciesDat
 /** Starts the upgrade job of one dependency; the caller audits and follows the job. */
 export function upgradeDependency(item: DependencyView): Job {
 	if (item.source === 'release') return item.id === 'rclone' ? installRclone() : installRestic();
-	if (item.source !== 'apt' || !item.package) throw new Error(`${item.id} is not upgradable here`);
+	if (item.source !== 'package' || !item.package)
+		throw new Error(`${item.id} is not upgradable here`);
 	const pkg = item.package;
 	return startJob(
 		APT_JOB,

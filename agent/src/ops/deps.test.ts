@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseAptPolicy, parseDpkgQuery } from './deps.ts';
+import { parseAptPolicy, parseDpkgQuery } from '../os/apt.ts';
 
 describe('deps parsers', () => {
 	it('reads installed versions from dpkg-query and skips removed packages', () => {

@@ -1,16 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { dnsConf, localeKey, ownDns, parseDns, parseLang } from './host-settings.ts';
 import {
-	dnsConf,
-	localeKey,
-	ownDns,
 	parseDailyTime,
-	parseDns,
-	parseLang,
 	parseRebootTime,
-	parseSupportedLocales,
 	rebootConf,
 	timerConf
-} from './host-settings.ts';
+} from '../os/unattended-upgrades.ts';
+import { parseSupportedLocales } from '../os/locale-gen.ts';
 
 describe('host settings', () => {
 	it('reads the DNS servers of the host and of its links', () => {
@@ -44,7 +40,9 @@ describe('host settings', () => {
 			parseSupportedLocales('tr_TR.UTF-8 UTF-8\ntr_TR ISO-8859-9\nen_IN UTF-8\n# x\n')
 		).toEqual(['tr_TR.UTF-8', 'en_IN']);
 		expect(localeKey('tr_TR.UTF-8')).toBe(localeKey('tr_TR.utf8'));
-		expect(parseLang('LC_TIME=x\nLANG="tr_TR.UTF-8"\n')).toBe('tr_TR.UTF-8');
+		expect(parseLang('   System Locale: LANG=tr_TR.UTF-8\n                  LC_TIME=x\n')).toBe(
+			'tr_TR.UTF-8'
+		);
 		expect(parseLang('')).toBe('C.UTF-8');
 	});
 });

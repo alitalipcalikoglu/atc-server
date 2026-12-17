@@ -470,7 +470,7 @@ export const ops = {
 			.strict(),
 		result: z.object({ ended: z.literal(true) })
 	},
-	'apt.updates': {
+	'packages.updates': {
 		params: z.object({ refresh: z.boolean().default(false) }).strict(),
 		result: z.object({
 			packages: z.array(
@@ -486,15 +486,15 @@ export const ops = {
 		})
 	},
 	'deps.status': {
-		// The panel's own dependencies: apt packages (installed version from dpkg, candidate from
-		// apt-cache, so it is only as fresh as the last `apt-get update`; `refresh` runs one first),
+		// The panel's own dependencies: system packages (the newest version is only as fresh as
+		// the last refresh of the package lists; `refresh` runs one first),
 		// the restic binary against the pinned release, and the pieces that ship with the panel.
 		params: z.object({ refresh: z.boolean().default(false) }).strict(),
 		result: z.object({
 			items: z.array(
 				z.object({
 					id: z.string(),
-					source: z.enum(['apt', 'release', 'panel']),
+					source: z.enum(['package', 'release', 'panel']),
 					package: z.string().nullable(),
 					installed: z.boolean(),
 					version: z.string().nullable(),
@@ -506,12 +506,13 @@ export const ops = {
 			checkedAt: z.string()
 		})
 	},
-	'apt.upgrade': {
+	'packages.upgrade': {
 		// Long: streams `log` lines ({ line }) and ends with the summary.
 		params: z
 			.object({
 				packages: z
-					.array(z.string().regex(/^[a-z0-9][a-z0-9+.-]+$/))
+					// no leading or trailing dash: the first is an option, the second means "remove" to apt
+					.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9+._-]*[A-Za-z0-9+]$/))
 					.max(500)
 					.optional()
 			})
@@ -540,7 +541,7 @@ export const ops = {
 				})
 			),
 			swap: z.object({ totalBytes: nonNeg, usedBytes: nonNeg, file: z.string().nullable() }),
-			/** unattended-upgrades: its switch, its runs and whether a patch waits for a reboot. */
+			/** The system's automatic security patches: their switch, its runs and whether a patch waits for a reboot. */
 			autoUpdates: z.object({
 				installed: z.boolean(),
 				enabled: z.boolean(),
@@ -558,8 +559,9 @@ export const ops = {
 				os: z.string(),
 				/** End of the free security updates (YYYY-MM-DD). */
 				supportEnd: z.string().nullable(),
-				/** End of the updates with an Ubuntu Pro subscription. */
+				/** End of the updates with a paid or extra subscription, and its name. */
 				extendedSupportEnd: z.string().nullable(),
+				extendedSupportName: z.string().nullable(),
 				/** `systemd-detect-virt`: "kvm", "vmware"…; null on a physical machine. */
 				virtualization: z.string().nullable(),
 				vendor: z.string().nullable(),
@@ -576,7 +578,7 @@ export const ops = {
 			locale: z.object({ current: z.string(), all: z.array(z.string()) })
 		})
 	},
-	/** The runs of unattended-upgrades, newest first: what each installed and what it left out. */
+	/** The runs of the automatic security patches, newest first: what each installed and what it left out. */
 	'system.patchRuns': {
 		params: z.object({}).strict(),
 		result: z.object({
@@ -584,7 +586,7 @@ export const ops = {
 				z.object({
 					startedAt: z.string(),
 					/**
-					 * `download`: apt's separate daily step that only fetches the packages; it logs a start
+					 * `download`: a separate daily step that only fetches the packages; it logs a start
 					 * and nothing else. `unknown`: an installation began and has no outcome (cut short).
 					 */
 					result: z.enum(['installed', 'nothing', 'download', 'failed', 'unknown']),
@@ -1497,10 +1499,12 @@ export const ops = {
 		params: z.object({ name: unixName }).strict(),
 		result: z.object({ groups: z.array(z.string()), sudo: z.boolean() })
 	},
-	// ---- firewall (ufw), ssh, fail2ban -------------------------------------------------------
+	// ---- firewall, ssh, fail2ban -------------------------------------------------------
 	'firewall.status': {
 		params: z.object({}).strict(),
 		result: z.object({
+			/** Name of the firewall program ("ufw"). */
+			tool: z.string(),
 			installed: z.boolean(),
 			active: z.boolean(),
 			defaultIncoming: z.string().nullable(),

@@ -21,7 +21,7 @@ import type { ProcessSort, SortOrder } from '#lib/processes.js';
 import type { JournalEntry, OpParams, OpResult } from '#lib/shared/agent/ops.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 
-/** Job kind of the (single) running apt upgrade. */
+/** Job kind of the (single) running package upgrade; stored in old job and audit records. */
 export const APT_JOB = 'apt.upgrade';
 
 /** Runs after an apt upgrade finished (ok or not): the alert rules re-read the update summary. */
@@ -40,7 +40,7 @@ export type JournalFilter = {
 	lines: number;
 	boot: boolean;
 };
-export type Updates = OpResult<'apt.updates'>;
+export type Updates = OpResult<'packages.updates'>;
 export type UpdatesSummary = { count: number; security: number };
 
 // ---- services ----------------------------------------------------------------------------------
@@ -113,8 +113,11 @@ export function followJournal(
 // ---- apt ---------------------------------------------------------------------------------------
 const UPDATES_TTL_MS = 10 * 60_000;
 // shared by the home tile and the services updates tab; both "Yenile" buttons bust it
-const updatesCache = new Cached<Updates>('apt.updates', ['home', 'services'], UPDATES_TTL_MS, () =>
-	agent.call('apt.updates', { refresh: false }, { timeoutMs: 120_000 })
+const updatesCache = new Cached<Updates>(
+	'packages.updates',
+	['home', 'services'],
+	UPDATES_TTL_MS,
+	() => agent.call('packages.updates', { refresh: false }, { timeoutMs: 120_000 })
 );
 
 const fakeUpdates = (): Updates => ({
@@ -123,11 +126,11 @@ const fakeUpdates = (): Updates => ({
 	rebootRequired: true
 });
 
-/** The cached list (10 min) or, with `refresh`, a new `apt update` + list that replaces it. */
+/** The cached list (10 min) or, with `refresh`, newly read package lists that replaces it. */
 export async function listUpdates(refresh: boolean): Promise<Updates> {
 	if (fake()) return fakeUpdates();
 	if (!refresh) return updatesCache.get();
-	const value = await agent.call('apt.updates', { refresh: true }, { timeoutMs: 120_000 });
+	const value = await agent.call('packages.updates', { refresh: true }, { timeoutMs: 120_000 });
 	updatesCache.set(value);
 	return value;
 }
@@ -152,14 +155,14 @@ export function invalidateUpdatesCache(): void {
 	updatesCache.invalidate();
 }
 
-/** Upgrades everything, or only `packages` (`apt-get install` of the named packages). */
+/** Upgrades everything, or only the named `packages`. */
 export async function runUpgrade(
 	emit: (line: string) => void,
 	packages?: string[]
 ): Promise<{ ok: true; upgraded: number; rebootRequired: boolean }> {
 	try {
 		if (fake()) return await fakeUpgrade(emit);
-		return await agent.call('apt.upgrade', packages?.length ? { packages } : {}, {
+		return await agent.call('packages.upgrade', packages?.length ? { packages } : {}, {
 			timeoutMs: 60 * 60_000,
 			onEvent: (event, data) => {
 				if (event !== 'log') return;

@@ -25,7 +25,6 @@ const BASE_ENV: Record<string, string> = {
 	LANG: 'C.UTF-8',
 	LC_ALL: 'C.UTF-8',
 	HOME: '/root',
-	DEBIAN_FRONTEND: 'noninteractive',
 	SYSTEMD_COLORS: '0',
 	SYSTEMD_PAGER: '',
 	SYSTEMD_URLIFY: '0'
@@ -119,13 +118,14 @@ export function execLines(
 		timeoutMs: number;
 		signal: AbortSignal;
 		onLine: (line: string) => void;
+		env?: Record<string, string>;
 		worker?: WorkerOptions;
 	}
 ): Promise<number> {
 	const run = opts.worker ? asWorker(cmd, args, opts.worker) : { cmd, args };
 	return new Promise((resolve, reject) => {
 		const child = spawn(run.cmd, run.args, {
-			env: BASE_ENV,
+			env: { ...BASE_ENV, ...opts.env },
 			stdio: ['ignore', 'pipe', 'pipe'],
 			detached: true
 		});

@@ -84,6 +84,8 @@ npx playwright test  # uçtan uca testler
 
 Uçtan uca testler sahte bir sunucuya karşı çalışır; bulundukları makinede bir şey değiştirmez.
 
+Başka bir işletim sistemine uyarlamak için: [docs/YENI-ISLETIM-SISTEMI.md](docs/YENI-ISLETIM-SISTEMI.md).
+
 Değişiklikler için [CHANGELOG.md](CHANGELOG.md), plan ve kararlar için [plan.md](plan.md) ve [project_state.md](project_state.md) dosyalarına bakın.
 
 ## Lisans

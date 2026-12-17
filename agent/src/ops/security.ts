@@ -1,75 +1,23 @@
-// Host access controls: ufw rules, sshd settings and authorized keys, fail2ban. Everything goes
-// through execFile with argv arrays; the lockout guards (ssh allow before `ufw enable`, no password
-// login off without a sudo user that has a key) live here, not in the UI. Research:
+// Host access controls: the firewall, sshd settings and authorized keys, fail2ban. Everything goes
+// through execFile with argv arrays; the lockout guards (SSH allowed before the firewall starts, no
+// password login off without a sudo user that has a key) live in the agent, not in the UI. Research:
 // docs/research/security-misc.md.
-import { access, mkdir, readFile, writeFile, chmod, chown, rename, stat } from 'node:fs/promises';
-import { constants } from 'node:fs';
+import { mkdir, readFile, writeFile, chmod, chown, rename } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
-import { stream } from './stream.ts';
+import { exists, hasProgram } from '../os/files.ts';
+import { platform } from '../os/index.ts';
+import { jobStep } from './stream.ts';
 import { log } from '../log.ts';
 import { parsePasswd } from './users.ts';
 import { invalidateIds } from './fs.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
-import type {
-	FirewallRule,
-	OpParams,
-	OpResult,
-	SshConfig
-} from '../../../src/lib/shared/agent/ops.ts';
+import type { OpParams, OpResult, SshConfig } from '../../../src/lib/shared/agent/ops.ts';
 
 export const SSHD_DROPIN = '/etc/ssh/sshd_config.d/10-atc.conf';
 export const JAIL_FILE = '/etc/fail2ban/jail.d/atc.local';
 
-const exists = (p: string) =>
-	access(p, constants.F_OK).then(
-		() => true,
-		() => false
-	);
-const bin = async (name: string) =>
-	(await exists(`/usr/sbin/${name}`)) || (await exists(`/usr/bin/${name}`));
-
 // ---- pure parsers (unit-tested) ------------------------------------------------------------------
-/** `ufw status numbered` lines: `[ 1] 22/tcp   ALLOW IN   Anywhere   # ssh`. */
-export function parseUfwNumbered(text: string): FirewallRule[] {
-	const rules: FirewallRule[] = [];
-	for (const raw of text.split('\n')) {
-		const m =
-			/^\[\s*(\d+)\]\s+(.+?)\s{2,}(ALLOW|DENY|REJECT|LIMIT)\s+(IN|OUT|FWD)?\s*(.+?)\s*$/.exec(raw);
-		if (!m) continue;
-		let from = m[5]!;
-		let comment: string | null = null;
-		const c = from.indexOf('#');
-		if (c >= 0) {
-			comment = from.slice(c + 1).trim();
-			from = from.slice(0, c).trim();
-		}
-		const to = m[2]!.trim();
-		const v6 = / \(v6\)$/.test(to) || / \(v6\)$/.test(from);
-		rules.push({
-			num: Number(m[1]),
-			to: to.replace(/ \(v6\)$/, ''),
-			action: m[3]!,
-			direction: m[4] ?? 'IN',
-			from: from.replace(/ \(v6\)$/, ''),
-			v6,
-			comment
-		});
-	}
-	return rules;
-}
-
-/** `ufw status verbose` header lines. */
-export function parseUfwVerbose(text: string): {
-	active: boolean;
-	defaultIncoming: string | null;
-	defaultOutgoing: string | null;
-} {
-	const active = /^Status:\s+active/m.test(text);
-	const d = /^Default:\s+(\w+)\s+\(incoming\),\s+(\w+)\s+\(outgoing\)/m.exec(text);
-	return { active, defaultIncoming: d?.[1] ?? null, defaultOutgoing: d?.[2] ?? null };
-}
-
 /** `sshd -T` output: lowercase `key value` lines. */
 /** sshd -T prints the legacy spelling `without-password`; the panel only knows `prohibit-password`. */
 function normalizeRootLogin(value: string | undefined): string {
@@ -248,104 +196,44 @@ defineOp('users.groups', async ({ name }) => {
 
 defineOp('users.setSudo', async ({ name, sudo }) => {
 	if (name === 'root') throw new AgentError('forbidden', 'root is always privileged');
-	if (sudo) await exec('usermod', ['-aG', 'sudo', '--', name], { timeoutMs: 15_000 });
-	else await exec('gpasswd', ['-d', name, 'sudo'], { timeoutMs: 15_000, okCodes: [0, 3] });
+	const group = platform().adminGroup;
+	if (sudo) await exec('usermod', ['-aG', group, '--', name], { timeoutMs: 15_000 });
+	else await exec('gpasswd', ['-d', name, group], { timeoutMs: 15_000, okCodes: [0, 3] });
 	invalidateIds();
 	return { ok: true as const };
 });
 
 // ---- firewall ----------------------------------------------------------------------------------
-async function ufwStatus(): Promise<OpResult<'firewall.status'>> {
-	const installed = await bin('ufw');
+async function firewallStatus(): Promise<OpResult<'firewall.status'>> {
+	const { firewall } = platform();
 	const sshPort = (await sshdConfig().catch(() => ({ port: 22 }))).port;
-	if (!installed)
-		return {
-			installed: false,
-			active: false,
-			defaultIncoming: null,
-			defaultOutgoing: null,
-			rules: [],
-			sshPort
-		};
-	const verbose = parseUfwVerbose(
-		(await exec('ufw', ['status', 'verbose'], { timeoutMs: 15_000 })).stdout
-	);
-	const rules = verbose.active
-		? parseUfwNumbered((await exec('ufw', ['status', 'numbered'], { timeoutMs: 15_000 })).stdout)
-		: [];
-	return { installed: true, ...verbose, rules, sshPort };
+	return { tool: firewall.name, ...(await firewall.status()), sshPort };
 }
 
-defineOp('firewall.status', ufwStatus);
-
-/** The allow rules added before `ufw enable`: SSH and the web ports Caddy serves the panel and the
- * sites on. Without 80/443 the first enable locked the browser out while SSH stayed open. A port an
- * existing ALLOW IN rule already covers (`80/tcp` and `443/tcp` added by hand, or an older
- * `80,443/tcp`) is skipped, so toggling the firewall never leaves duplicate rules behind. */
-export function enableAllowRules(
-	sshPort: number,
-	existing: readonly FirewallRule[] = []
-): string[][] {
-	const covered = (port: number) =>
-		existing.some((r) => r.action === 'ALLOW' && r.direction === 'IN' && ruleCovers(r.to, port));
-	const rules: string[][] = [];
-	if (!covered(sshPort)) rules.push(['allow', `${sshPort}/tcp`, 'comment', 'ssh (atc)']);
-	const web = [80, 443].filter((p) => !covered(p));
-	if (web.length === 2) rules.push(['allow', '80,443/tcp', 'comment', 'web (atc)']);
-	else for (const p of web) rules.push(['allow', `${p}/tcp`, 'comment', 'web (atc)']);
-	return rules;
-}
-
-/** Whether a ufw "To" spec (`80/tcp`, `80,443/tcp`, `8000:8100/tcp`, `Anywhere`) includes a port. */
-export function ruleCovers(to: string, port: number): boolean {
-	const spec = to.split('/')[0]!.split(' ')[0]!;
-	if (spec === 'Anywhere') return true;
-	return spec.split(',').some((part) => {
-		const [a, b] = part.split(':').map(Number);
-		return b === undefined ? a === port : a! <= port && port <= b;
-	});
-}
+defineOp('firewall.status', firewallStatus);
 
 defineOp('firewall.set', async ({ active }) => {
-	if (!(await bin('ufw'))) throw new AgentError('not_found', 'ufw is not installed');
+	const { firewall } = platform();
+	if (!(await firewall.status()).installed)
+		throw new AgentError('not_found', `${firewall.name} is not installed`);
 	if (active) {
-		const port = (await sshdConfig()).port;
-		const existing = parseUfwNumbered(
-			(await exec('ufw', ['status', 'numbered'], { timeoutMs: 15_000 })).stdout
-		);
-		for (const args of enableAllowRules(port, existing))
-			await exec('ufw', args, { timeoutMs: 30_000 });
-		await exec('ufw', ['default', 'deny', 'incoming'], { timeoutMs: 30_000 });
-		await exec('ufw', ['default', 'allow', 'outgoing'], { timeoutMs: 30_000 });
-		await exec('ufw', ['--force', 'enable'], { timeoutMs: 60_000 });
-		log.warn({ port }, 'ufw enabled');
+		const { port } = await sshdConfig();
+		await firewall.enable(port);
+		log.warn({ port }, 'firewall enabled');
 	} else {
-		await exec('ufw', ['disable'], { timeoutMs: 60_000 });
-		log.warn('ufw disabled');
+		await firewall.disable();
+		log.warn('firewall disabled');
 	}
-	return { ok: true as const, active: (await ufwStatus()).active };
+	return { ok: true as const, active: (await firewall.status()).active };
 });
 
-defineOp('firewall.rule.add', async ({ action, port, proto, from, comment }) => {
-	const args: string[] = [action];
-	if (from) args.push('from', from, 'to', 'any', 'port', port);
-	else args.push(port);
-	if (proto !== 'any') args.push('proto', proto);
-	else if (port.includes(',') || port.includes(':'))
-		throw new AgentError('bad_request', 'multiport rules need a protocol');
-	if (comment) args.push('comment', comment);
-	await exec('ufw', args, { timeoutMs: 30_000 });
+defineOp('firewall.rule.add', async (rule) => {
+	await platform().firewall.add(rule);
 	return { ok: true as const };
 });
 
 defineOp('firewall.rule.delete', async ({ num }) => {
-	// Re-read right before deleting: numbers shift after every change.
-	const rules = parseUfwNumbered(
-		(await exec('ufw', ['status', 'numbered'], { timeoutMs: 15_000 })).stdout
-	);
-	const rule = rules.find((r) => r.num === num);
-	if (!rule) throw new AgentError('not_found', `rule ${num} not found`);
-	await exec('ufw', ['--force', 'delete', String(num)], { timeoutMs: 30_000 });
+	await platform().firewall.remove(num);
 	return { ok: true as const };
 });
 
@@ -356,6 +244,7 @@ defineOp('ssh.config', async () => ({
 }));
 
 defineOp('ssh.config.set', async (p) => {
+	const { firewall, ssh } = platform();
 	const current = await sshdConfig();
 	const next = {
 		port: p.port ?? current.port,
@@ -379,20 +268,18 @@ defineOp('ssh.config.set', async (p) => {
 		throw new AgentError('bad_request', `sshd rejected the config: ${test.stderr.trim()}`);
 	}
 	if (next.port !== current.port) {
-		// Keep the door open on the new port before reloading when ufw is active.
-		const fw = await ufwStatus();
-		if (fw.active)
-			await exec('ufw', ['allow', `${next.port}/tcp`, 'comment', 'ssh (atc)'], {
-				timeoutMs: 30_000
-			}).catch(() => undefined);
-		// Ubuntu 22.10+ socket activation: the unit listens on the configured port only after a daemon-reload.
+		// keep the door open on the new port before sshd moves there
+		if ((await firewall.status()).active)
+			await firewall.allow(next.port, 'ssh (atc)').catch(() => undefined);
+		// socket activation: the socket listens on the configured port only after a daemon-reload
 		await exec('systemctl', ['daemon-reload'], { timeoutMs: 30_000 }).catch(() => undefined);
-		await exec('systemctl', ['restart', 'ssh.socket'], {
-			timeoutMs: 30_000,
-			okCodes: [0, 1, 5]
-		}).catch(() => undefined);
+		if (ssh.socket)
+			await exec('systemctl', ['restart', ssh.socket], {
+				timeoutMs: 30_000,
+				okCodes: [0, 1, 5]
+			}).catch(() => undefined);
 	}
-	await exec('systemctl', ['reload-or-restart', 'ssh.service'], { timeoutMs: 30_000 });
+	await exec('systemctl', ['reload-or-restart', ssh.unit], { timeoutMs: 30_000 });
 	log.warn(next, 'sshd settings changed');
 	return { ...(await sshdConfig()), sudoUsersWithKeys: withKeys };
 });
@@ -461,7 +348,7 @@ async function waitForFail2ban(maxMs = 15_000): Promise<void> {
 }
 
 defineOp('fail2ban.status', async () => {
-	const installed = await bin('fail2ban-client');
+	const installed = await hasProgram('fail2ban-client');
 	const config = parseJailLocal(await readFile(JAIL_FILE, 'utf8').catch(() => ''));
 	if (!installed) return { installed: false, active: false, config, jails: [] };
 	const active =
@@ -484,12 +371,10 @@ defineOp('fail2ban.status', async () => {
 });
 
 defineOp('fail2ban.install', async (_p, ctx) => {
-	const step = async (cmd: string, args: string[], timeoutMs = 900_000) => {
-		const code = await stream(cmd, args, ctx, timeoutMs);
-		if (code !== 0) throw new AgentError('exec_failed', `${cmd} exited with ${code}`, { code });
-	};
-	await step('apt-get', ['update', '-qq']);
-	await step('apt-get', ['install', '-y', '-qq', 'fail2ban', 'python3-systemd']);
+	const step = jobStep(ctx);
+	const { packages, fail2banPackages } = platform();
+	await packages.refresh(step);
+	await packages.install(fail2banPackages, step);
 	const port = (await sshdConfig()).port;
 	if (!(await exists(JAIL_FILE))) {
 		await mkdir('/etc/fail2ban/jail.d', { recursive: true });
@@ -499,8 +384,8 @@ defineOp('fail2ban.install', async (_p, ctx) => {
 		);
 		ctx.emit('log', { line: `wrote ${JAIL_FILE}` });
 	}
-	await step('systemctl', ['enable', '--now', 'fail2ban'], 60_000);
-	await step('systemctl', ['restart', 'fail2ban'], 60_000);
+	await step('systemctl', ['enable', '--now', 'fail2ban'], { timeoutMs: 60_000 });
+	await step('systemctl', ['restart', 'fail2ban'], { timeoutMs: 60_000 });
 	await waitForFail2ban();
 	ctx.emit('log', { line: 'fail2ban is answering' });
 	return { ok: true as const };
@@ -526,5 +411,3 @@ defineOp('fail2ban.ban', async ({ jail, ip, unban }) => {
 	});
 	return { ok: true as const };
 });
-
-void stat;

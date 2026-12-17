@@ -2,6 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
+import { platform } from '../os/index.ts';
 import { invalidateIds } from './fs.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 
@@ -14,9 +15,10 @@ const PROTECTED_USERS = new Set([
 	'systemd-network',
 	'systemd-resolve',
 	'messagebus',
-	'sshd',
-	'ubuntu'
+	'sshd'
 ]);
+const isProtected = (name: string): boolean =>
+	PROTECTED_USERS.has(name) || platform().reservedUsers.includes(name);
 
 export function parsePasswd(text: string) {
 	const out: {
@@ -46,7 +48,7 @@ export function parsePasswd(text: string) {
 defineOp('users.list', async () => ({ users: parsePasswd(await readFile('/etc/passwd', 'utf8')) }));
 
 defineOp('users.create', async ({ name, home, shell, system }) => {
-	if (PROTECTED_USERS.has(name)) throw new AgentError('forbidden', `${name} is reserved`);
+	if (isProtected(name)) throw new AgentError('forbidden', `${name} is reserved`);
 	const existing = parsePasswd(await readFile('/etc/passwd', 'utf8')).find((u) => u.name === name);
 	if (existing) throw new AgentError('conflict', `user ${name} already exists`);
 	await exec(
@@ -71,7 +73,7 @@ defineOp('users.create', async ({ name, home, shell, system }) => {
 });
 
 defineOp('users.delete', async ({ name, removeHome }) => {
-	if (PROTECTED_USERS.has(name)) throw new AgentError('forbidden', `${name} is reserved`);
+	if (isProtected(name)) throw new AgentError('forbidden', `${name} is reserved`);
 	await exec('pkill', ['-KILL', '-u', name], { okCodes: [0, 1] });
 	await exec('userdel', [...(removeHome ? ['--remove'] : []), '--', name], { timeoutMs: 60_000 });
 	invalidateIds();

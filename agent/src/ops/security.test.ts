@@ -1,17 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
-	enableAllowRules,
 	jailLocal,
 	parseJailList,
 	parseJailLocal,
 	parseJailStatus,
 	parseKeygenLine,
 	parseSshdT,
-	parseUfwNumbered,
-	parseUfwVerbose,
-	ruleCovers,
 	sshdDropin
 } from './security.ts';
+import {
+	addRuleArgs,
+	enableAllowRules,
+	parseUfwNumbered,
+	parseUfwVerbose,
+	ruleCovers
+} from '../os/ufw.ts';
 
 describe('security parsers', () => {
 	it('parses ufw status numbered with v6 copies and comments', () => {
@@ -145,5 +148,16 @@ describe('enableAllowRules', () => {
 		expect(ruleCovers('22/tcp (v6)', 22)).toBe(true);
 		expect(ruleCovers('Anywhere', 1)).toBe(true);
 		expect(ruleCovers('80/tcp', 443)).toBe(false);
+	});
+});
+
+describe('addRuleArgs', () => {
+	it('uses the grammar ufw accepts with and without a source address', () => {
+		const rule = { action: 'allow', port: '8080', proto: 'tcp', comment: 'my app' } as const;
+		expect(addRuleArgs(rule)).toEqual(['allow', '8080/tcp', 'comment', 'my app']);
+		expect(addRuleArgs({ ...rule, proto: 'any', comment: undefined })).toEqual(['allow', '8080']);
+		expect(addRuleArgs({ ...rule, from: '10.0.0.0/8', comment: undefined }).join(' ')).toBe(
+			'allow from 10.0.0.0/8 to any port 8080 proto tcp'
+		);
 	});
 });

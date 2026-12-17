@@ -1,9 +1,9 @@
-// systemd services, processes, journal, apt and reboot. Everything through execFile with argv arrays.
-import { readFile, access } from 'node:fs/promises';
+// systemd services, processes, journal, package updates and reboot. Everything through execFile with argv arrays.
 import { spawn } from 'node:child_process';
 import { defineOp, type OpContext } from './registry.ts';
-import { exec, execLines } from '../exec.ts';
-import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
+import { exec } from '../exec.ts';
+import { platform } from '../os/index.ts';
+import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { JournalEntry } from '../../../src/lib/shared/agent/ops.ts';
 
 const SYSTEMCTL_ENV = { SYSTEMD_COLORS: '0', SYSTEMD_PAGER: '' };
@@ -251,72 +251,25 @@ defineOp(
 		})
 );
 
-// ---- apt ---------------------------------------------------------------------------------------
-export function parseAptList(text: string) {
-	const out: { name: string; current: string; candidate: string; security: boolean }[] = [];
-	for (const line of text.split('\n')) {
-		// name/suite candidate arch [upgradable from: current]
-		const m = /^([^/\s]+)\/(\S+)\s+(\S+)\s+\S+\s+\[upgradable from:\s*([^\]]+)\]/.exec(line);
-		if (m)
-			out.push({
-				name: m[1]!,
-				candidate: m[3]!,
-				current: m[4]!.trim(),
-				security: /-security/.test(m[2]!)
-			});
-	}
-	return out;
-}
-const rebootRequired = () =>
-	access('/run/reboot-required').then(
-		() => true,
-		() => false
-	);
-defineOp('apt.updates', async ({ refresh }) => {
-	if (refresh) await exec('apt-get', ['update', '-qq'], { timeoutMs: 300_000, worker: true });
-	const r = await exec('apt', ['list', '--upgradable'], { env: { LC_ALL: 'C.UTF-8' } });
+// ---- packages ---------------------------------------------------------------------------------------
+defineOp('packages.updates', async ({ refresh }) => {
+	const { packages, rebootRequired } = platform();
+	if (refresh) await packages.refresh();
 	return {
-		packages: parseAptList(r.stdout),
+		packages: await packages.updates(),
 		checkedAt: new Date().toISOString(),
 		rebootRequired: await rebootRequired()
 	};
 });
-defineOp('apt.upgrade', async ({ packages }, ctx: OpContext) => {
-	let upgraded = 0;
-	let tail = '';
-	const code = await execLines(
-		'apt-get',
-		[
-			'-y',
-			'-o',
-			'Dpkg::Options::=--force-confdef',
-			'-o',
-			'Dpkg::Options::=--force-confold',
-			packages?.length ? 'install' : 'upgrade',
-			...(packages ?? [])
-		],
-		{
-			timeoutMs: UNLIMITED_MS,
-			signal: ctx.signal,
-			worker: { quiet: false },
-			onLine: (line) => {
-				if (/^Unpacking /.test(line)) upgraded++;
-				tail = (tail + line + '\n').slice(-4000);
-				ctx.emit('log', { line });
-			}
-		}
-	);
-	if (code !== 0)
-		throw new AgentError('exec_failed', `apt-get exited with ${code}`, { code, stderr: tail });
+defineOp('packages.upgrade', async ({ packages: names }, ctx: OpContext) => {
+	const { packages, rebootRequired } = platform();
+	const upgraded = await packages.upgrade(names, {
+		onLine: (line) => ctx.emit('log', { line }),
+		signal: ctx.signal
+	});
 	return { ok: true as const, upgraded, rebootRequired: await rebootRequired() };
 });
 defineOp('system.reboot', async () => {
 	await exec('systemctl', ['reboot', '--no-wall'], { timeoutMs: 10_000 });
 	return { ok: true as const };
 });
-
-export async function readRebootRequiredPackages(): Promise<string[]> {
-	return (await readFile('/run/reboot-required.pkgs', 'utf8').catch(() => ''))
-		.split('\n')
-		.filter(Boolean);
-}

@@ -60,7 +60,7 @@
 		data-testid="fail2ban-install"
 	>
 		<ul class="list-disc space-y-1 pl-5 text-sm">
-			<li>{m.security_f2b_install_item_apt()}</li>
+			<li>{m.security_f2b_install_item_package()}</li>
 			<li>{m.security_f2b_install_item_jail()}</li>
 			<li>{m.security_f2b_install_item_defaults()}</li>
 		</ul>

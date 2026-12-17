@@ -308,7 +308,7 @@ ownTest('installs fail2ban as a job, saves its settings, bans and unbans', async
 	await page.goto('/security?tab=fail2ban');
 	const card = page.getByTestId('fail2ban-install');
 	await expect(card).toContainText('fail2ban kurulu değil');
-	await expect(card).toContainText('apt');
+	await expect(card).toContainText('paket deposundan kurulur');
 	await expectNoOverflow(page);
 
 	await page.getByRole('button', { name: "fail2ban'ı kur…" }).click();

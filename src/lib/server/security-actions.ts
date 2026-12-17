@@ -61,11 +61,17 @@ export async function firewallAction(event: RequestEvent): Promise<Outcome> {
 	if (!parsed.data) return invalid('firewall', m.security_error_invalid());
 	const { active } = parsed.data;
 	const status = await firewallStatus().catch(() => null);
-	if (!status?.installed) return invalid('firewall', m.security_error_ufw_missing());
-	return guarded(event, AREA, active ? 'firewall.enable' : 'firewall.disable', 'ufw', async () => {
-		await setFirewall(active);
-		return { active, sshPort: status.sshPort };
-	}).then((o) => ({ ...o, kind: 'firewall' }));
+	if (!status?.installed) return invalid('firewall', m.security_error_firewall_missing());
+	return guarded(
+		event,
+		AREA,
+		active ? 'firewall.enable' : 'firewall.disable',
+		status.tool,
+		async () => {
+			await setFirewall(active);
+			return { active, sshPort: status.sshPort };
+		}
+	).then((o) => ({ ...o, kind: 'firewall' }));
 }
 
 export async function addRuleAction(event: RequestEvent): Promise<Outcome> {

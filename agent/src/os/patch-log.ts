@@ -4,7 +4,6 @@
 import { readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
-import { defineOp } from './registry.ts';
 import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
 
 export type PatchRun = OpResult<'system.patchRuns'>['runs'][number];
@@ -162,7 +161,7 @@ async function readRotated(path: string, parts: number): Promise<string> {
 	return texts.join('\n\n');
 }
 
-defineOp('system.patchRuns', async () => {
+export async function readPatchRuns(): Promise<PatchRun[]> {
 	const [log, history] = await Promise.all([readRotated(LOG, 6), readRotated(HISTORY, 6)]);
-	return { runs: joinPatchRuns(log, history) };
-});
+	return joinPatchRuns(log, history);
+}

@@ -5,11 +5,11 @@ import {
 	composeDangers,
 	computeStats,
 	createBody,
-	dockerSources,
 	negotiateApi,
 	parseMultiplexed,
 	toContainer
 } from './docker.ts';
+import { dockerSources } from '../os/apt.ts';
 
 function frame(type: number, text: string): Buffer {
 	const data = Buffer.from(text, 'utf8');
@@ -136,7 +136,7 @@ describe('docker helpers', () => {
 	});
 
 	it('writes the deb822 source', () => {
-		expect(dockerSources('noble', 'arm64')).toContain(
+		expect(dockerSources('ubuntu', 'noble', 'arm64')).toContain(
 			'Suites: noble\nComponents: stable\nArchitectures: arm64'
 		);
 	});

@@ -16,14 +16,14 @@ const pieceLabels: Record<Exclude<DependencyId, SystemPackageId>, () => string> 
 	caddy: m.deps_name_caddy,
 	docker: m.deps_name_docker,
 	fail2ban: m.deps_name_fail2ban,
-	ufw: m.deps_name_ufw,
+	firewall: m.deps_name_firewall,
 	git: m.deps_name_git,
 	restic: m.deps_name_restic,
 	rclone: m.deps_name_rclone
 };
-/** A system package goes by its apt name. */
-export const dependencyLabel = (id: DependencyId): string =>
-	isSystemPackage(id) ? id : pieceLabels[id]();
+/** A system package goes by the name this system gives it. */
+export const dependencyLabel = (d: { id: DependencyId; package: string | null }): string =>
+	isSystemPackage(d.id) ? (d.package ?? d.id) : pieceLabels[d.id]();
 /** What the dependency does, shown under its name. */
 export const dependencyRoles: Record<DependencyId, () => string> = {
 	panel: m.deps_role_panel,
@@ -33,7 +33,7 @@ export const dependencyRoles: Record<DependencyId, () => string> = {
 	caddy: m.deps_role_caddy,
 	docker: m.deps_role_docker,
 	fail2ban: m.deps_role_fail2ban,
-	ufw: m.deps_role_ufw,
+	firewall: m.deps_role_firewall,
 	git: m.deps_role_git,
 	restic: m.deps_role_restic,
 	rclone: m.deps_role_rclone,
@@ -68,7 +68,7 @@ export const dependencyStateTones: Record<DependencyState, Tone> = {
 	missing: 'muted'
 };
 export const dependencySourceLabels: Record<DependencySource, () => string> = {
-	apt: m.deps_source_apt,
+	package: m.deps_source_package,
 	release: m.deps_source_release,
 	panel: m.deps_source_panel
 };
