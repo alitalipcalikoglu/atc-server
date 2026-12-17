@@ -10,6 +10,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Yedekler › Depolar: depo, sunucuya ekli disklerden seçilir; SFTP ve S3 bağlantı bilgisi burada artık sorulmaz. Yeni disk yalnızca Sunucu › Diskler sayfasından eklenir. Önceden bağlanmış SFTP ve S3 depoları çalışmaya devam eder.
 - Yedekler › Depolar: deponun boyutu ve anlık görüntü sayısı adının yanında yazar.
 
+### Düzeltilenler
+- Sunucu › Ayarlar: takas alanının boyutu, dosyanın adı ne olursa olsun değiştirilebilir. Ubuntu kurulumunun oluşturduğu `/swap.img` için "not managed by the panel" hatası veriyordu.
+- Takas değişirken yeni dosya açılmadan eskisi kapatılmaz; disk ya da bellek yetmiyorsa hiçbir şey değişmeden nedeni yazılır.
+
 ## [1.7.0] - 2026-12-17
 
 ### Eklenenler

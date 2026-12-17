@@ -141,7 +141,7 @@ export function setSwap(sizeBytes: number): Job {
 			emit(
 				sizeBytes === 0
 					? 'swapoff + remove swap file'
-					: `fallocate ${sizeBytes} bytes, mkswap, swapon`
+					: `new swap file of ${sizeBytes} bytes on, then the old one off`
 			);
 			if (fake()) {
 				fakeState.swap = {

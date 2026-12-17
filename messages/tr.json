@@ -251,7 +251,7 @@
 	"server_settings_swap_none_desc": "Takas alanı yok; bellek dolunca süreçler sonlandırılır.",
 	"server_settings_swap_change": "Boyutu değiştir…",
 	"server_settings_swap_title": "Takas alanını ayarla",
-	"server_settings_swap_dialog_desc": "Takas dosyası yeniden oluşturulur: mevcut dosya kapatılır, yeni boyutta ayrılır ve /etc/fstab'a yazılır. Büyük boyutlar birkaç dakika sürebilir.",
+	"server_settings_swap_dialog_desc": "Yeni boyutta bir takas dosyası açılır, sonra eskisi kapatılıp silinir ve /etc/fstab güncellenir. Diskte yeni dosya kadar boş yer gerekir; takas doluysa birkaç dakika sürebilir.",
 	"server_settings_swap_size": "Boyut",
 	"server_settings_swap_size_help": "Genelde bellek kadar; en az 1 GB.",
 	"server_settings_swap_submit": "Takas alanını ayarla",

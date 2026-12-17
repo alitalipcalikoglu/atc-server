@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
 	cpuModel,
+	fstabWithSwap,
+	nextSwapFile,
 	parseAutoReboot,
 	parseAutoUpgrades,
 	parseTimerNext,
@@ -87,6 +89,23 @@ describe('parseIpAddr', () => {
 			}
 		]);
 		expect(parseIpAddr('nope')).toEqual([]);
+	});
+});
+
+describe('replacing the swap file', () => {
+	it('never reuses the name that is on, whatever the installer called it', () => {
+		expect(nextSwapFile(null)).toBe('/swapfile');
+		expect(nextSwapFile('/swap.img')).toBe('/swapfile');
+		expect(nextSwapFile('/swapfile')).toBe('/swapfile2');
+		expect(nextSwapFile('/swapfile2')).toBe('/swapfile');
+	});
+	it('swaps the fstab line and keeps every other one', () => {
+		const other = '# /swap.img was here\nUUID=1 / ext4 defaults 0 1\nUUID=2 none swap sw 0 0';
+		const fstab = `${other}\n/swap.img\tnone\tswap\tsw\t0\t0\n`;
+		expect(fstabWithSwap(fstab, ['/swap.img', '/swapfile'], '/swapfile')).toBe(
+			`${other}\n/swapfile none swap sw 0 0\n`
+		);
+		expect(fstabWithSwap(fstab, ['/swap.img', null], null)).toBe(`${other}\n`);
 	});
 });
 

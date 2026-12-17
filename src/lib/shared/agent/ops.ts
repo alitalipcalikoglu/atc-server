@@ -586,7 +586,7 @@ export const ops = {
 		})
 	},
 	'system.setSwap': {
-		// Creates or resizes /swapfile (fallocate + mkswap + swapon + fstab); 0 removes it. Slow on big sizes.
+		// Replaces the swap file (new one on, old one off, fstab); 0 removes it. Slow on big sizes.
 		params: z
 			.object({
 				sizeBytes: z

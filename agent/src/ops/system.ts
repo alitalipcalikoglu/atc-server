@@ -362,31 +362,73 @@ defineOp('system.settings', async () => {
 	};
 });
 
-const SWAP_FILE = '/swapfile';
+/** Where the next swap file goes: never the name in use, so the old one can stay on meanwhile. */
+export const nextSwapFile = (current: string | null): string =>
+	current === '/swapfile' ? '/swapfile2' : '/swapfile';
+
+/** fstab without the swap lines of `drop`, plus one for `add`. */
+export function fstabWithSwap(fstab: string, drop: (string | null)[], add: string | null): string {
+	const kept = fstab
+		.split('\n')
+		.filter((l) => !drop.includes(l.trim().split(/\s+/)[0] ?? ''))
+		.join('\n')
+		.replace(/\n+$/, '');
+	return `${kept}\n${add ? `${add} none swap sw 0 0\n` : ''}`;
+}
+
+/** Left free on the disk and in memory by a swap change. */
+const SWAP_MARGIN = 512 * 1024 ** 2;
+const mb = (bytes: number): string => `${Math.round(bytes / 1024 ** 2)} MB`;
+const swapOff = (file: string) => exec('swapoff', [file], { timeoutMs: 25 * 60_000 });
+const removeFile = (file: string) => exec('rm', ['-f', file], { timeoutMs: 60_000 });
+
+// Any swap file can be replaced, whatever the installer called it; a swap partition is left alone.
+// The new file is in use before the old one is turned off: its pages need somewhere to go, and a
+// failure leaves the server with the swap it had.
 defineOp('system.setSwap', async ({ sizeBytes }) => {
 	const current = parseProcSwaps(await readFile('/proc/swaps', 'utf8').catch(() => ''));
-	// only a swap *file* is managed here; a swap partition is left alone
-	if (current.file && current.file !== SWAP_FILE && sizeBytes > 0)
-		throw new AgentError('conflict', `swap file ${current.file} is not managed by the panel`);
-	const file = current.file ?? SWAP_FILE;
-	if (current.file) await exec('swapoff', [file], { timeoutMs: 600_000 });
-	const fstab = await readFile('/etc/fstab', 'utf8').catch(() => '');
-	const withoutLine = fstab
-		.split('\n')
-		.filter((l) => !l.trim().startsWith(file + ' ') && !l.trim().startsWith(file + '\t'))
-		.join('\n');
-	if (sizeBytes === 0) {
-		await exec('rm', ['-f', file], { timeoutMs: 60_000 });
-		await writeFile('/etc/fstab', withoutLine.endsWith('\n') ? withoutLine : withoutLine + '\n');
-		return { ok: true as const, totalBytes: 0 };
+	const old = current.file;
+	const next = sizeBytes > 0 ? nextSwapFile(old) : null;
+	if (next) {
+		const disk = await statfs('/');
+		const free = disk.bavail * disk.bsize;
+		if (free < sizeBytes + SWAP_MARGIN)
+			throw new AgentError(
+				'conflict',
+				`not enough disk space: ${mb(sizeBytes + SWAP_MARGIN)} needed, ${mb(free)} free`
+			);
+		await removeFile(next);
+		try {
+			await exec('fallocate', ['-l', String(sizeBytes), next], { timeoutMs: 600_000 });
+			await exec('chmod', ['600', next], { timeoutMs: 10_000 });
+			await exec('mkswap', [next], { timeoutMs: 120_000 });
+			await exec('swapon', [next], { timeoutMs: 120_000 });
+		} catch (e) {
+			await removeFile(next);
+			throw e;
+		}
+	} else if (old) {
+		const free = parseMeminfo(await readFile('/proc/meminfo', 'utf8')).MemAvailable ?? 0;
+		if (free < current.usedBytes + SWAP_MARGIN)
+			throw new AgentError(
+				'conflict',
+				`not enough free memory to turn swap off: ${mb(current.usedBytes)} of swap is in use, ${mb(free)} of memory is free`
+			);
 	}
-	await exec('rm', ['-f', file], { timeoutMs: 60_000 });
-	await exec('fallocate', ['-l', String(sizeBytes), file], { timeoutMs: 600_000 });
-	await exec('chmod', ['600', file], { timeoutMs: 10_000 });
-	await exec('mkswap', [file], { timeoutMs: 120_000 });
-	await exec('swapon', [file], { timeoutMs: 120_000 });
-	const line = `${file} none swap sw 0 0`;
-	await writeFile('/etc/fstab', `${withoutLine.replace(/\n+$/, '')}\n${line}\n`);
+	if (old) {
+		try {
+			await swapOff(old);
+		} catch (e) {
+			if (next) {
+				await swapOff(next);
+				await removeFile(next);
+			}
+			throw e;
+		}
+	}
+	const fstab = await readFile('/etc/fstab', 'utf8').catch(() => '');
+	await writeFile('/etc/fstab', fstabWithSwap(fstab, [old, next], next));
+	if (old) await removeFile(old);
 	return { ok: true as const, totalBytes: sizeBytes };
 });
 

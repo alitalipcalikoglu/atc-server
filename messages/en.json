@@ -251,7 +251,7 @@
 	"server_settings_swap_none_desc": "No swap; processes are killed when memory runs out.",
 	"server_settings_swap_change": "Change size…",
 	"server_settings_swap_title": "Set swap space",
-	"server_settings_swap_dialog_desc": "The swap file is recreated: the current one is turned off, a new one is allocated at the given size and written to /etc/fstab. Large sizes take a few minutes.",
+	"server_settings_swap_dialog_desc": "A swap file of the new size is turned on, then the old one is turned off and deleted and /etc/fstab is updated. The disk needs free space for the new file; it can take a few minutes when swap is in use.",
 	"server_settings_swap_size": "Size",
 	"server_settings_swap_size_help": "Usually as much as memory; at least 1 GB.",
 	"server_settings_swap_submit": "Set swap",

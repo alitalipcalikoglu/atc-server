@@ -62,13 +62,13 @@ describe('apps', () => {
 				name: 'Shop',
 				source: { kind: 'archive' },
 				script: 'index.js',
-				env: { SECRET: 's3' }
+				env: { SECRET: 'a-long-secret-value' }
 			}),
 			db
 		);
 		expect(a).toMatchObject({ id: 'shop', user: 'app-shop', dir: '/srv/apps/shop', port: 4000 });
-		expect(a.envEnc).not.toContain('s3');
-		expect(appEnv(a)).toEqual({ SECRET: 's3' });
+		expect(a.envEnc).not.toContain('a-long-secret-value');
+		expect(appEnv(a)).toEqual({ SECRET: 'a-long-secret-value' });
 		const b = createApp(
 			appInput.parse({ name: 'shop', source: { kind: 'archive' }, script: 'index.js' }),
 			db

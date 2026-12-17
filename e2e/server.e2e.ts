@@ -172,7 +172,7 @@ test('settings tab shows the interfaces and changes swap, auto-updates and power
 	await dialog.getByLabel('Boyut', { exact: true }).fill('8');
 	await dialog.getByRole('button', { name: 'Takas alanını ayarla' }).click();
 	const job = page.getByTestId('job-dialog');
-	await expect(job).toContainText('fallocate');
+	await expect(job).toContainText('new swap file');
 	await expect(job).toContainText('Tamamlandı');
 	await job.getByRole('button', { name: 'Kapat' }).click();
 	await expect(page.getByTestId('server-swap')).toHaveText('8.0 GB');
