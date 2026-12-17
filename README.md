@@ -1,10 +1,31 @@
 # ATC Server
 
-Ubuntu sunucular için tarayıcıdan yönetilen kontrol paneli. Tek komutla kurulur; siteler, Node ve Docker uygulamaları, veritabanları, güvenlik duvarı ve SSH, yedekler, bildirimler ve panelin kendi güncellemeleri web arayüzünden yönetilir.
+[![Son sürüm](https://img.shields.io/github/v/release/alitalipcalikoglu/atc-server?label=s%C3%BCr%C3%BCm)](https://github.com/alitalipcalikoglu/atc-server/releases/latest)
+[![Lisans: MIT](https://img.shields.io/badge/lisans-MIT-blue)](LICENSE)
+
+Ubuntu sunucular için tarayıcıdan yönetilen kontrol paneli. Tek komutla kurulur; siteler, Node ve Docker uygulamaları, veritabanları, güvenlik duvarı ve SSH, yedekler, bildirimler ve panelin kendi güncellemeleri web arayüzünden yönetilir. Arayüz Türkçe ve İngilizcedir; telefonda da çalışır.
+
+## Özellikler
+
+| Sayfa | Neler yapılır |
+| --- | --- |
+| **Sunucu** | Canlı işlemci, bellek, disk ve ağ kullanımı; uzak disk bağlama (SMB, NFS, SFTP, S3, WebDAV); saat, dil, DNS, takas alanı ve otomatik güvenlik yamaları |
+| **Servisler** | systemd servisleri, süreçler, sistem günlüğü, paket güncellemeleri |
+| **Terminal ve Dosyalar** | Tarayıcıda kabuk; dosya yükleme, düzenleme, kopyalama, taşıma, arşivleme |
+| **Siteler** | Statik site, ters vekil ya da uygulama yayınlama; otomatik HTTPS, sertifika takibi, eski sürüme dönme |
+| **Uygulamalar** | Node uygulamaları: GitHub hesabından, Git deposundan ya da arşivden dağıtım; npm, pnpm, Yarn ve Bun; uygulama başına Node sürümü, ortam değişkenleri, canlı günlük |
+| **Docker** | Kapsayıcılar, imajlar, birimler, ağlar ve Compose yığınları; imaj arama, konsol, günlük |
+| **Veritabanları** | PostgreSQL, MariaDB, Redis ve Valkey: kurma, bağlantı bilgisi, yedek alma ve geri yükleme |
+| **Güvenlik** | Güvenlik duvarı, SSH ayarları, Fail2ban, kullanıcılar ve anahtarlar, bulgu listesi |
+| **Yedekler** | Zamanlanmış yedek (restic), birden çok depo, anlık görüntüden geri yükleme |
+| **Bildirimler** | E-posta, Telegram, ntfy, webhook ve tarayıcı bildirimi |
+
+Uzun işler (yedek, dağıtım, kopyalama) arka planda düşük öncelikle çalışır; siteler ve panel bu sırada yanıt vermeye devam eder.
 
 ## Gereksinimler
 
 - Ubuntu 22.04 veya 24.04 (amd64 / arm64), root erişimi
+- En az 1 GB RAM, 10 GB disk
 - Dışarıdan erişim için 80 ve 443 portları açık
 - İsteğe bağlı: sunucuya yönlendirilmiş bir alan adı (otomatik HTTPS için)
 
@@ -23,7 +44,9 @@ curl -fsSL https://raw.githubusercontent.com/alitalipcalikoglu/atc-server/main/i
   | sudo bash -s -- --domain panel.ornek.com --ssl --yes
 ```
 
-Belirli bir sürüm için `--release v1.0.0`, yerel bir kopyadan kurmak için `sudo ./install.sh --from /yol/kopya` kullanılır. Yeniden çalıştırmak güvenlidir: uygulama güncellenir, `/etc/atc-server` altındaki yapılandırma korunur.
+Belirli bir sürüm için `--release v1.8.0`, yerel bir kopyadan kurmak için `sudo ./install.sh --from /yol/kopya` kullanılır. Yeniden çalıştırmak güvenlidir: uygulama güncellenir, `/etc/atc-server` altındaki yapılandırma korunur.
+
+Adım adım anlatım, güvenlik duvarı ve sorun giderme: [docs/KURULUM.md](docs/KURULUM.md).
 
 ## İlk açılış
 
@@ -48,17 +71,21 @@ Terminalden: aynı kurulum komutunu yeniden çalıştırmak yeterlidir.
 
 ## Geliştirme
 
+Node 26 veya üstü gerekir.
+
 ```bash
 npm install
 npm run dev          # http://localhost:5173
-npm run check        # svelte-check
+npm run check        # tür denetimi (panel ve ajan)
 npm run lint         # prettier + eslint + dup-check
-npx vitest run       # birim testleri
+npm run test:unit    # birim testleri
 npx playwright test  # uçtan uca testler
 ```
 
-Değişiklikler için `CHANGELOG.md`, plan ve kararlar için `plan.md` ve `project_state.md` dosyalarına bakın.
+Uçtan uca testler sahte bir sunucuya karşı çalışır; bulundukları makinede bir şey değiştirmez.
+
+Değişiklikler için [CHANGELOG.md](CHANGELOG.md), plan ve kararlar için [plan.md](plan.md) ve [project_state.md](project_state.md) dosyalarına bakın.
 
 ## Lisans
 
-MIT. Ayrıntı için `LICENSE` dosyasına bakın.
+MIT. Ayrıntı için [LICENSE](LICENSE) dosyasına bakın.
