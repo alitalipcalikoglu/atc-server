@@ -4,22 +4,23 @@ import { deleteSessionRow, injectSession, useSession, type InjectedSession } fro
 /** The browser logs every 4xx response of an XHR (e.g. the upload 409 the UI handles) as a console error. */
 const EXPECTED_4XX = /^Failed to load resource: the server responded with a status of 4\d\d/;
 
+const hydrated = (page: Page) => page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+
 /**
  * Navigations resolve only after the app has hydrated (the root layout sets `data-hydrated`), so a
  * `fill()` right after `goto()` never races the client takeover under load.
  */
 function awaitHydration(page: Page): void {
-	const hydrated = () => page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 	const goto = page.goto.bind(page);
 	page.goto = async (url, options) => {
 		const response = await goto(url, options);
-		await hydrated();
+		await hydrated(page);
 		return response;
 	};
 	const reload = page.reload.bind(page);
 	page.reload = async (options) => {
 		const response = await reload(options);
-		await hydrated();
+		await hydrated(page);
 		return response;
 	};
 }
@@ -49,6 +50,8 @@ export { expect };
 
 /** On phones the navigation lives in an off-canvas sheet; open it when the trigger is visible. */
 export async function openNav(page: Page): Promise<Locator> {
+	// a link or a form may just have loaded a new document, which `goto()` knows nothing of
+	await hydrated(page);
 	const trigger = page.locator('[data-sidebar="trigger"]');
 	// by width, not visibility: before the stylesheet applies the desktop trigger is visible too
 	if ((page.viewportSize()?.width ?? 1280) < 768) {
