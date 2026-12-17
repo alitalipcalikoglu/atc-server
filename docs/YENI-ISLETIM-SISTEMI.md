@@ -6,7 +6,8 @@ Panel, işletim sistemine özgü her şeyi tek bir yerden sorar: `agent/src/os/`
 | --- | --- |
 | `types.ts` | Sözleşme: bir işletim sisteminin yanıtlaması gereken her şey (`Platform`) |
 | `index.ts` | Desteklenen sistemlerin listesi (`PLATFORMS`) ve çalışan sistemin bulunması |
-| `ubuntu.ts` | Örnek profil |
+| `ubuntu.ts`, `debian.ts` | Profiller |
+| `sshd.ts` | SSH sunucusu: ayar okuma ve yeniden başlatma, her sistemde ortak |
 | `apt.ts`, `ufw.ts`, `unattended-upgrades.ts`, `locale-gen.ts`, `distro-info.ts` | Debian ailesinin sürücüleri |
 | `os.test.ts` | Her profilin geçmek zorunda olduğu ortak testler |
 | `check.ts` | Gerçek makinede uygunluk denetimi (`--check-os`) |
@@ -21,15 +22,16 @@ Panel, işletim sistemine özgü her şeyi tek bir yerden sorar: `agent/src/os/`
 2. **Liste:** Profili `index.ts` içindeki `PLATFORMS` dizisine ekleyin.
 3. **Kurulum betiği:** `install.sh` içindeki "operating system" bölümüne aynı `id` ile bir satır ekleyin: desteklenen sürümler, paketleri ve Caddy'yi kuran işlevler. Sürüm listesi profildekiyle aynı olmalıdır; test karşılaştırır.
 4. **Testler:** `npm run test:unit`. `os.test.ts` yeni profili kendiliğinden sınar. Yeni sürücünün çıktı ayrıştırıcıları için gerçek çıktılarla ayrıca test yazın.
-5. **Gerçek makine:** Temiz bir sanal makineye kurun ve uygunluk denetimini çalıştırın. Hiçbir şeyi değiştirmez:
+5. **Temiz sistem denemesi:** `npm run test:os -- debian:13` (Docker gerekir). Sistemi temiz bir kapsayıcıda açar, paneli kurar ve sisteme özgü bütün değişiklikleri gerçekten yapar. Yeni sistemin `apt` dışındaki bir paket yöneticisi varsa `scripts/os-test/Dockerfile` da uyarlanır.
+6. **Gerçek makine:** Temiz bir sanal makineye kurun ve uygunluk denetimini çalıştırın. Hiçbir şeyi değiştirmez:
 
    ```bash
    sudo /opt/atc-server/runtime/node/bin/node /opt/atc-server/current/build-agent/agent.mjs --check-os
    ```
 
    Bütün satırlar `OK` olmalıdır. Kurulum betiği aynı denetimi sonunda kendisi de çalıştırır.
-6. **Elle deneme:** Değişiklik yapan işlemleri panelden deneyin: paket güncelleme, Docker ve fail2ban kurulumu, güvenlik duvarını açma (SSH bağlantısı kopmamalı), SSH portu, otomatik yama saati, sistem dili, uzak disk ekleme.
-7. **Belgeler:** README ve `docs/KURULUM.md` gereksinimlerine sistemi yalnızca 5. ve 6. adım geçtikten sonra yazın.
+7. **Elle deneme:** Değişiklik yapan işlemleri panelden deneyin: paket güncelleme, Docker ve fail2ban kurulumu, güvenlik duvarını açma (SSH bağlantısı kopmamalı), SSH portu, otomatik yama saati, sistem dili, uzak disk ekleme.
+8. **Belgeler:** Sistemi README'deki "Desteklenen işletim sistemleri" tablosuna ve `docs/KURULUM.md` gereksinimlerine yalnızca deneme geçtikten sonra, denendiği ortam ve tarihle yazın.
 
 ## Kurallar
 

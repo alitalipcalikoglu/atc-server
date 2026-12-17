@@ -33,6 +33,10 @@ import {
 	filesSelection,
 	getPlan,
 	listRestores,
+	pullDatabaseDump,
+	pulledDumps,
+	restoredSnapshots,
+	restoreFiles,
 	lastRun,
 	listRuns,
 	RESTORE_DIR,
@@ -100,6 +104,29 @@ function fakeAgent(
 		}
 	};
 }
+
+const addDatabase = (db: ReturnType<typeof createDb>) =>
+	db
+		.insert(database)
+		.values({
+			id: 'db1',
+			name: 'shop',
+			engine: 'postgres',
+			version: '18',
+			image: 'postgres:18',
+			containerName: 'atc-db-db1',
+			volume: 'atc-db-db1',
+			port: 5001,
+			dbName: 'shop',
+			dbUser: 'shop',
+			passwordEnc: encryptSecret('pw'),
+			rootPasswordEnc: null,
+			status: 'running',
+			createdAt: new Date().toISOString(),
+			updatedAt: new Date().toISOString()
+		} as never)
+		.returning()
+		.get();
 
 describe('backups', () => {
 	let db: ReturnType<typeof createDb>;
@@ -180,6 +207,36 @@ describe('backups', () => {
 				.run();
 		expect(listRuns(30, db).some((r) => r.kind === 'restore')).toBe(false);
 		expect(listRestores(db).map((r) => r.log)).toEqual(['/r/a']);
+	});
+
+	it('opens a snapshot again before it deletes the copy it replaces', async () => {
+		const snap = 'abcdef0123456789';
+		const stored = { id: 'r1', name: '', scheduled: true, spec: repo } as never;
+		const at = (s: number) => () => new Date(Date.UTC(2026, 0, 1, 0, 0, s));
+		const opened = () => restoredSnapshots(db).get(snap) ?? [];
+		const calls: { op: string; params: unknown }[] = [];
+		const deps = { db, agent: fakeAgent(calls) };
+		await done(restoreFiles(stored, snap, [], { ...deps, now: at(1) }));
+		const first = opened()[0].log;
+		// a failed second try leaves the first copy alone
+		const broken = { db, agent: fakeAgent([], new Set(['restic.restore'])), now: at(2) };
+		await done(restoreFiles(stored, snap, [], broken, opened()));
+		expect(opened().map((r) => r.log)).toEqual([first]);
+		calls.length = 0;
+		await done(restoreFiles(stored, snap, [], { ...deps, now: at(3) }, opened()));
+		expect(calls.map((c) => c.op)).toEqual(['restic.restore', 'fs.delete']);
+		expect(calls[1].params).toEqual({ paths: [first], recursive: true });
+		expect(opened()).toHaveLength(1);
+		expect(opened()[0].log).not.toBe(first);
+
+		// two backups taken out of one snapshot never share a file
+		const row = addDatabase(db);
+		const pulled = () => pulledDumps(db).get('abcdef01') ?? [];
+		await done(pullDatabaseDump(stored, row, snap, { ...deps, now: at(4) }));
+		await done(pullDatabaseDump(stored, row, snap, { ...deps, now: at(5) }));
+		expect(new Set(pulled().map((d) => d.path)).size).toBe(2);
+		await done(pullDatabaseDump(stored, row, snap, { ...deps, now: at(6) }, pulled()));
+		expect(pulled()).toHaveLength(1);
 	});
 
 	it('finds the last file backup behind a window full of database runs', () => {
@@ -349,25 +406,7 @@ describe('backups', () => {
 	it('runs files + databases + retention and records every run', async () => {
 		const calls: { op: string; params: unknown }[] = [];
 		await connectRepo(repo, '', { db, agent: fakeAgent(calls) });
-		db.insert(database)
-			.values({
-				id: 'db1',
-				name: 'shop',
-				engine: 'postgres',
-				version: '18',
-				image: 'postgres:18',
-				containerName: 'atc-db-db1',
-				volume: 'atc-db-db1',
-				port: 5001,
-				dbName: 'shop',
-				dbUser: 'shop',
-				passwordEnc: encryptSecret('pw'),
-				rootPasswordEnc: null,
-				status: 'running',
-				createdAt: new Date().toISOString(),
-				updatedAt: new Date().toISOString()
-			} as never)
-			.run();
+		addDatabase(db);
 		setPlan({ ...getPlan(db), includeData: false }, db);
 		const job = await done(runBackup('manual', { db, agent: fakeAgent(calls) }));
 		expect(job.status).toBe('ok');

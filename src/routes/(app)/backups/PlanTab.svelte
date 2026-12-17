@@ -100,13 +100,13 @@
 		const values = retentionPresetPolicy(id);
 		if (values) for (const f of POLICY_FIELDS) policy[f] = String(values[f]);
 	};
-	const policyLabels: Record<PolicyField, () => string> = {
-		keepLast: m.backup_policy_last,
-		keepHourly: m.backup_policy_hourly,
-		keepDaily: m.backup_policy_daily,
-		keepWeekly: m.backup_policy_weekly,
-		keepMonthly: m.backup_policy_monthly,
-		keepYearly: m.backup_policy_yearly
+	const policyTexts: Record<PolicyField, [label: () => string, help: () => string]> = {
+		keepLast: [m.backup_policy_last, m.backup_policy_last_help],
+		keepHourly: [m.backup_policy_hourly, m.backup_policy_hourly_help],
+		keepDaily: [m.backup_policy_daily, m.backup_policy_daily_help],
+		keepWeekly: [m.backup_policy_weekly, m.backup_policy_weekly_help],
+		keepMonthly: [m.backup_policy_monthly, m.backup_policy_monthly_help],
+		keepYearly: [m.backup_policy_yearly, m.backup_policy_yearly_help]
 	};
 	const flags: {
 		flag: 'includeData' | 'includeApps' | 'includeSites' | 'includeDatabases';
@@ -343,7 +343,8 @@
 					<NumberField
 						id="plan-{f}"
 						name={f}
-						label={policyLabels[f]()}
+						label={policyTexts[f][0]()}
+						help={policyTexts[f][1]()}
 						error={forms.retention.fieldErrors[f]}
 						min={0}
 						max={POLICY_MAX}

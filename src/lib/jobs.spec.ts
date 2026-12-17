@@ -7,7 +7,7 @@ describe('job tray helpers', () => {
 		expect(jobLabel('docker.pull:nginx:1.27')).toBe('İmaj indirme: nginx:1.27');
 		expect(jobLabel('deploy:site:abc')).toBe('Site dağıtımı');
 		expect(jobLabel('deploy:app:abc')).toBe('Uygulama dağıtımı');
-		expect(jobLabel('db.dump:x1')).toBe('Veritabanı dökümü');
+		expect(jobLabel('db.dump:x1')).toBe('Veritabanı yedeği');
 		expect(jobLabel('something.new')).toBe('something.new');
 	});
 	it('notices every job that ended between two lists', () => {

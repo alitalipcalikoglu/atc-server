@@ -14,6 +14,8 @@ import {
 	getPlan,
 	lastRun,
 	listRestores,
+	pulledDumps,
+	restoredSnapshots,
 	listRuns,
 	listSnapshots,
 	repoStats,
@@ -31,6 +33,8 @@ import {
 	type PolicyValues,
 	type RepoKind,
 	type RunStatus,
+	snapshotKind,
+	type OpenedCopy,
 	type SnapshotFilter
 } from '#lib/backups.js';
 
@@ -72,6 +76,8 @@ export type SnapshotView = {
 	paths: string[];
 	tags: string[];
 	bytes: number | null;
+	/** The copy that was taken out of it already: a restored folder or a backup of the database. */
+	opened: OpenedCopy | null;
 };
 export type RepoView = {
 	id: string;
@@ -201,6 +207,21 @@ export function invalidateBackupCaches(): void {
 }
 backupHooks.finished.push(() => invalidateBackupCaches());
 
+/** Which snapshots have a copy on this server, asked once for the whole list. */
+function openedCopies(): (s: { id: string; tags: string[] }) => OpenedCopy | null {
+	const files = restoredSnapshots();
+	const dumps = pulledDumps();
+	return ({ id, tags }) => {
+		const kind = snapshotKind(tags);
+		if (kind.kind === 'db') {
+			const d = dumps.get(id.slice(0, 8))?.find((x) => x.databaseId === kind.id);
+			return d ? { path: d.path, at: d.createdAt } : null;
+		}
+		const r = files.get(id)?.[0];
+		return r ? { path: r.log.split('\n')[0] ?? '', at: r.startedAt } : null;
+	};
+}
+
 /** Loads only what the tab shows. */
 export async function loadBackups(
 	tab: BackupTab,
@@ -250,6 +271,7 @@ export async function loadBackups(
 		tab === 'snapshots' && installed && current ? await read(snapshotsCache, current.id) : null;
 	const tags = filterTags[filter];
 	const snapshots = all?.value?.filter((s) => tags.every((t) => s.tags.includes(t))) ?? null;
+	const openedOf = snapshots ? openedCopies() : () => null;
 	// "the last backup" is the newest file run wherever it sits in the history, never the window
 	const lastFiles = tab === 'overview' ? lastRun('files') : undefined;
 	return {
@@ -276,7 +298,8 @@ export async function loadBackups(
 						hostname: s.hostname,
 						paths: s.paths,
 						tags: s.tags,
-						bytes: s.summary?.totalBytesProcessed ?? null
+						bytes: s.summary?.totalBytesProcessed ?? null,
+						opened: openedOf(s)
 					}))
 					.sort((a, b) => b.time.localeCompare(a.time))
 			: null,

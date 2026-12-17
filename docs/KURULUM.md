@@ -1,10 +1,10 @@
 # Sıfır sunucuya kurulum
 
-Bu belge, yeni açılmış bir Ubuntu sunucusuna ATC Server'ın baştan sona kurulumunu anlatır. Komutların tamamı sunucuda çalıştırılır. Süre: yaklaşık 5 dakika.
+Bu belge, yeni açılmış bir Ubuntu ya da Debian sunucusuna ATC Server'ın baştan sona kurulumunu anlatır. Komutların tamamı sunucuda çalıştırılır. Süre: yaklaşık 5 dakika.
 
 ## 1. Gereksinimler
 
-- Ubuntu 22.04 veya 24.04, amd64 ya da arm64 (Hetzner, DigitalOcean, AWS, Oracle, ev sunucusu fark etmez)
+- Ubuntu 22.04, 24.04, 26.04 ya da Debian 12, 13; amd64 ya da arm64 (Hetzner, DigitalOcean, AWS, Oracle, ev sunucusu fark etmez)
 - root erişimi ya da `sudo` yetkili bir kullanıcı
 - En az 1 GB RAM, 10 GB disk
 - Dışarıdan erişim için 22, 80 ve 443 portları açık (sağlayıcının güvenlik grubu / bulut güvenlik duvarı dahil)

@@ -1,11 +1,12 @@
 // The operating system this agent runs on.
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { osRelease, type OsRelease } from './release.ts';
+import { debian } from './debian.ts';
 import { ubuntu } from './ubuntu.ts';
 import type { AutoUpdates, Platform } from './types.ts';
 
 /** Every supported system; a new one is added here and nowhere else in the agent. */
-export const PLATFORMS: readonly Platform[] = [ubuntu];
+export const PLATFORMS: readonly Platform[] = [ubuntu, debian];
 
 /**
  * By `ID` alone. A relative (`ID_LIKE`) is not taken for the system it resembles: its repositories

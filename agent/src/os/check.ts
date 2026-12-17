@@ -5,6 +5,7 @@ import { PACKAGED_IDS } from '../../../src/lib/deps.ts';
 import { exec } from '../exec.ts';
 import { exists, hasProgram, read } from './files.ts';
 import { platform } from './index.ts';
+import { sshd } from './sshd.ts';
 import { osRelease } from './release.ts';
 
 /** Programs the ops run that are no dependency of their own. */
@@ -75,6 +76,7 @@ export async function checkOs(print: (line: string) => void): Promise<boolean> {
 		const r = await exec('systemctl', ['show', os.ssh.unit, '-p', 'LoadState', '--value']);
 		return r.stdout.trim() === 'loaded' ? null : r.stdout.trim();
 	});
+	await check('sshd settings', () => answers(sshd(['-T'])));
 	await check('sshd drop-in folder', async () => {
 		const included = /^\s*Include\s+\/etc\/ssh\/sshd_config\.d\//m.test(
 			await read('/etc/ssh/sshd_config')

@@ -16,7 +16,7 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import { act } from '#lib/action-url.js';
-	import { generatePassword, type ActiveBackup } from '#lib/backups.js';
+	import { generatePassword, type ActiveBackup, type OpenedCopy } from '#lib/backups.js';
 	import {
 		durationLabel,
 		runErrorLabel,
@@ -109,6 +109,8 @@
 			.filter((l) => l !== '')
 			.map((text, id) => ({ id, text }))
 	);
+	const again = (opened: OpenedCopy | null): Record<string, string> =>
+		opened ? { replace: '1' } : {};
 	const dumpsHref = (id: string) => href(`/databases/${id}?tab=dumps`);
 </script>
 
@@ -278,13 +280,28 @@
 	</FormDialog>
 {:else if active?.kind === 'restore'}
 	{@const a = active}
+	{#snippet openRestored()}
+		<Button
+			variant="outline"
+			class="tap"
+			onclick={() => (active = { kind: 'browse', path: a.opened?.path ?? '' })}
+		>
+			{m.backup_restore_open()}
+		</Button>
+	{/snippet}
 	<FormDialog
 		bind:open={dialogs.restore.open}
-		title={m.backup_restore_title({ id: a.shortId })}
-		description={m.backup_restore_desc()}
+		danger={a.opened !== null}
+		title={a.opened
+			? m.backup_restore_again_title({ id: a.shortId })
+			: m.backup_restore_title({ id: a.shortId })}
+		description={a.opened
+			? m.backup_restore_again_desc({ time: formatDateTime(a.opened.at), path: a.opened.path })
+			: m.backup_restore_desc()}
 		action={act('restore')}
-		fields={{ repo: a.repo, snapshot: a.snapshot }}
-		submitLabel={m.backup_restore_submit()}
+		fields={{ repo: a.repo, snapshot: a.snapshot, ...again(a.opened) }}
+		submitLabel={a.opened ? m.backup_again_submit() : m.backup_restore_submit()}
+		extraActions={a.opened ? openRestored : undefined}
 		onsuccess={(d: Record<string, unknown>) => onjob(jobOf(d), m.backup_job_restore())}
 	/>
 {:else if active?.kind === 'deleteSnapshot'}
@@ -313,13 +330,28 @@
 	/>
 {:else if active?.kind === 'pullDump'}
 	{@const a = active}
+	{#snippet openPulled()}
+		<Button variant="outline" class="tap" href={dumpsHref(a.databaseId)}>
+			{m.backup_pull_open()}
+		</Button>
+	{/snippet}
 	<FormDialog
 		bind:open={dialogs.pullDump.open}
-		title={m.backup_pull_title({ name: a.name })}
-		description={m.backup_pull_desc({ id: a.shortId, name: a.name })}
+		danger={a.opened !== null}
+		title={a.opened
+			? m.backup_pull_again_title({ name: a.name })
+			: m.backup_pull_title({ name: a.name })}
+		description={a.opened
+			? m.backup_pull_again_desc({
+					name: a.name,
+					time: formatDateTime(a.opened.at),
+					file: a.opened.path.split('/').pop() ?? ''
+				})
+			: m.backup_pull_desc({ id: a.shortId, name: a.name })}
 		action={act('pullDump')}
-		fields={{ repo: a.repo, snapshot: a.snapshot, databaseId: a.databaseId }}
-		submitLabel={m.backup_pull_submit()}
+		fields={{ repo: a.repo, snapshot: a.snapshot, databaseId: a.databaseId, ...again(a.opened) }}
+		submitLabel={a.opened ? m.backup_again_submit() : m.backup_pull_submit()}
+		extraActions={a.opened ? openPulled : undefined}
 		onsuccess={(d: Record<string, unknown>) => {
 			onjob(jobOf(d), m.backup_job_pull());
 			toast.success(m.backup_pull_started({ name: a.name }), {

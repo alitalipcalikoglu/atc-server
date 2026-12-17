@@ -9,7 +9,7 @@ import type { Platform } from './types.ts';
 
 export const ubuntu: Platform = {
 	id: 'ubuntu',
-	versions: ['22.04', '24.04'],
+	versions: ['22.04', '24.04', '26.04'],
 	packages: apt,
 	packageNames: DEBIAN_PACKAGE_NAMES,
 	fail2banPackages: ['fail2ban', 'python3-systemd'],
@@ -18,7 +18,7 @@ export const ubuntu: Platform = {
 	autoUpdates: unattendedUpgrades,
 	locales: localeGen,
 	// 22.10 and later start sshd through the socket
-	ssh: { unit: 'ssh.service', socket: 'ssh.socket' },
+	ssh: { unit: 'ssh.service', socket: 'ssh.socket', runtimeDir: '/run/sshd' },
 	adminGroup: 'sudo',
 	reservedUsers: ['ubuntu'],
 	rebootRequired: () => exists('/run/reboot-required'),

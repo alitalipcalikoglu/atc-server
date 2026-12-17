@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { dnsConf, localeKey, ownDns, parseDns, parseLang } from './host-settings.ts';
+import {
+	dnsConf,
+	localeKey,
+	ownDns,
+	parseDns,
+	parseResolvConf,
+	parseLang
+} from './host-settings.ts';
 import {
 	parseDailyTime,
 	parseRebootTime,
@@ -17,6 +24,11 @@ describe('host settings', () => {
 			links: ['10.0.0.1', 'fe80::1%2']
 		});
 		expect(parseDns('')).toEqual({ global: [], links: [] });
+	});
+	it('reads the servers of a host without systemd-resolved', () => {
+		expect(
+			parseResolvConf('# x\nsearch lan\nnameserver 10.0.0.1\nnameserver 10.0.0.1\nnameserver ::1\n')
+		).toEqual(['10.0.0.1', '::1']);
 	});
 	it('reads back the servers it wrote, and replaces those set elsewhere', () => {
 		const conf = dnsConf(['1.1.1.1', '2606:4700::1111']);

@@ -13,7 +13,6 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import type { LogRow } from '#lib/services.js';
 	import { createSseClient } from '#lib/sse-client.svelte.js';
-	import Muted from '#lib/components/app/Muted.svelte';
 
 	const MAX_LINES = 2000;
 	type JobEnd = { status: 'ok' | 'failed'; error: string | null };
@@ -34,14 +33,28 @@
 	let end = $state<JobEnd | null>(null);
 	let stopping = $state(false);
 	let counter = 0;
+	/** The rows belong to the job or connection before; the first line of the new one replaces them. */
+	let stale = false;
+	let waiting = $state(false);
+	/** Output comes within a moment; only a later one is worth saying that it is awaited. */
+	const PATIENCE_MS = 400;
+	function fresh(): LogRow[] {
+		const kept = stale ? [] : lines;
+		stale = false;
+		return kept;
+	}
 	const sse = createSseClient();
-	const stoppable = $derived(
-		end === null && jobsTray.jobs.some((j) => j.id === jobId && j.cancellable)
+	const listed = $derived(jobsTray.jobs.find((j) => j.id === jobId));
+	// an ended job shows its state at once, not "running" until the stream says so
+	const job = $derived(
+		end ??
+			(listed && listed.status !== 'running' ? listed : { status: 'running' as const, error: null })
 	);
+	const stoppable = $derived(job.status === 'running' && listed?.cancellable === true);
 	const badge = $derived(
-		stopping && end === null
+		stopping && job.status === 'running'
 			? { tone: 'warn' as const, text: m.job_stopping() }
-			: jobState(end ?? { status: 'running', error: null })
+			: jobState(job)
 	);
 
 	// a caller may read the id from a list that is fetched again and again: only a new id counts
@@ -50,20 +63,26 @@
 		const id = current;
 		untrack(() => {
 			end = null;
-			lines = [];
+			stale = true;
+			waiting = false;
 			stopping = false;
 		});
+		const patience = setTimeout(() => {
+			lines = fresh();
+			waiting = true;
+		}, PATIENCE_MS);
 		// the tray shows the new job at once and its final state when it ends
 		void jobsTray.refresh();
-		return sse.start(() => `/api/jobs/${id}/stream`, {
+		const close = sse.start(() => `/api/jobs/${id}/stream`, {
 			// the server replays every retained line on (re)connect
-			onopen: () => (lines = []),
+			onopen: () => (stale = true),
 			events: {
 				line: (data) => {
-					const next = [...lines, { id: counter++, text: JSON.parse(data) as string }];
+					const next = [...fresh(), { id: counter++, text: JSON.parse(data) as string }];
 					lines = next.length > MAX_LINES ? next.slice(next.length - MAX_LINES) : next;
 				},
 				end: (data, close) => {
+					lines = fresh();
 					end = JSON.parse(data) as JobEnd;
 					onend?.(end.status === 'ok');
 					close();
@@ -72,6 +91,10 @@
 				}
 			}
 		});
+		return () => {
+			clearTimeout(patience);
+			close();
+		};
 	});
 
 	async function stop(): Promise<void> {
@@ -96,11 +119,14 @@
 			/>
 		{/if}
 	</div>
-	{#if end && jobFailed(end)}
-		<FormError message={m.job_error({ error: end.error ?? '' })} />
+	{#if jobFailed(job)}
+		<FormError message={m.job_error({ error: job.error ?? '' })} />
 	{/if}
-	{#if lines.length === 0 && end === null}
-		<Muted>{m.job_waiting()}</Muted>
-	{/if}
-	<LogView rows={lines} follow label={m.job_log()} class={logClass} />
+	<LogView
+		rows={lines}
+		follow
+		label={m.job_log()}
+		empty={waiting && job.status === 'running' ? m.job_waiting() : undefined}
+		class={logClass}
+	/>
 </div>

@@ -2,7 +2,7 @@
 // every chosen repository (backup-repos.ts), retention per tag group and a weekly check. Runs are
 // recorded in `backup_run`. All of it happens in background jobs without a time limit; the agent runs
 // restic as a low-priority worker. Under ATC_E2E_FAKE_STATS=1 backup-fake.ts stands in for the agent.
-import { and, desc, eq, isNull, ne, notInArray, or } from 'drizzle-orm';
+import { and, desc, eq, isNull, like, ne, notInArray, or } from 'drizzle-orm';
 import { agent } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
 import { fakeAgent } from '#lib/server/backup-fake.js';
@@ -19,11 +19,13 @@ import {
 	type BackupRepo
 } from '#lib/server/backup-repos.js';
 import {
+	deleteDump,
 	listDatabases,
 	dumpCommand,
 	secretsOf,
 	DUMPS_DIR,
-	type DatabaseRow
+	type DatabaseRow,
+	type DumpRow
 } from '#lib/server/databases.js';
 import { SNAPSHOT_LIMIT, type RunError } from '#lib/backups.js';
 import { formatBytes } from '#lib/format.js';
@@ -702,18 +704,49 @@ export async function listSnapshots(
 export const repoStats = (repo: BackupRepo, deps: Deps = {}) =>
 	agentOf(deps).call('restic.stats', { repo: repo.spec }, { timeoutMs: 600_000 });
 
-/** Restores a file snapshot (optionally only some paths) under DATA_DIR/restores/<snapshot>/. */
+const shortId = (snapshot: string): string => snapshot.slice(0, 8);
+/** A name of its own for every copy taken out of a snapshot: two never share a file. */
+const copyName = (snapshot: string, at: Date): string =>
+	`${shortId(snapshot)}-${at.toISOString().replace(/[:.]/g, '-')}`;
+
+/** File snapshots that are restored already: snapshot id → its restores, newest first. */
+export function restoredSnapshots(db: Db = getDb()): Map<string, BackupRunRow[]> {
+	return Map.groupBy(
+		listRestores(db).filter((r) => r.snapshotId !== null),
+		(r) => r.snapshotId!
+	);
+}
+/** Dumps taken out of snapshots: short snapshot id → the database's backups, newest first. */
+export function pulledDumps(db: Db = getDb()): Map<string, DumpRow[]> {
+	const idOf = (d: DumpRow) => /\/restic-([0-9a-f]{8})[^/]*$/.exec(d.path)?.[1] ?? '';
+	const rows = db
+		.select()
+		.from(dbDump)
+		.where(and(eq(dbDump.status, 'ok'), like(dbDump.path, '%/restic-%')))
+		.orderBy(desc(dbDump.id))
+		.all();
+	return Map.groupBy(
+		rows.filter((d) => idOf(d) !== ''),
+		idOf
+	);
+}
+
+/**
+ * Restores a file snapshot (optionally only some paths) under DATA_DIR/restores/<snapshot>/. The
+ * restores it replaces go only after the new one is complete.
+ */
 export function restoreFiles(
 	repo: BackupRepo,
 	snapshot: string,
 	include: string[],
-	deps: Deps = {}
+	deps: Deps = {},
+	replaces: BackupRunRow[] = []
 ): Job {
 	const { db, a, now } = depsOf(deps);
 	return startJob(
 		'backup.restore',
 		async (emit, signal) => {
-			const target = `${RESTORE_DIR()}/${snapshot.slice(0, 8)}-${now().toISOString().replace(/[:.]/g, '-')}`;
+			const target = `${RESTORE_DIR()}/${copyName(snapshot, now())}`;
 			const { result } = await inTurn(repo, emit, signal, () =>
 				recorded({ db, now, signal }, repo.id, 'restore', 'manual', async () => {
 					emit(`restore ${snapshot.slice(0, 8)} → ${target}`);
@@ -740,6 +773,7 @@ export function restoreFiles(
 				throw e;
 			});
 			emit(`restored ${result.filesRestored} files (${result.bytesRestored} bytes) to ${target}`);
+			for (const old of replaces) emit(`deleted ${await deleteRestore(old, { db, agent: a })}`);
 			return { ...result, target };
 		},
 		{ exclusive: true, cancellable: true }
@@ -817,12 +851,16 @@ export function forgetSnapshots(repo: BackupRepo, ids: string[], deps: Deps = {}
 	);
 }
 
-/** Pulls a database dump out of a snapshot into the dumps folder so the Databases page can restore it. */
+/**
+ * Pulls a database dump out of a snapshot into the dumps folder so the Databases page can restore
+ * it. The dumps it replaces go only after the new one is complete.
+ */
 export function pullDatabaseDump(
 	repo: BackupRepo,
 	row: DatabaseRow,
 	snapshot: string,
-	deps: Deps = {}
+	deps: Deps = {},
+	replaces: DumpRow[] = []
 ): Job {
 	const { db, a, now } = depsOf(deps);
 	return startJob(
@@ -830,7 +868,7 @@ export function pullDatabaseDump(
 		async (emit, signal) => {
 			const s = databaseStdin(row);
 			const ext = s.filename.slice(s.filename.lastIndexOf('.') + 1);
-			const outFile = `${DUMPS_DIR()}/${row.id}/restic-${snapshot.slice(0, 8)}.${ext}`;
+			const outFile = `${DUMPS_DIR()}/${row.id}/restic-${copyName(snapshot, now())}.${ext}`;
 			await a.call('fs.mkdir', { path: `${DUMPS_DIR()}/${row.id}` }).catch(() => undefined);
 			const r = await inTurn(repo, emit, signal, () => {
 				emit(`restic dump ${snapshot.slice(0, 8)} ${s.filename} → ${outFile}`);
@@ -839,6 +877,10 @@ export function pullDatabaseDump(
 					{ repo: repo.spec, snapshot, path: `/${s.filename}`, outFile },
 					{ timeoutMs: UNLIMITED_MS, signal }
 				);
+			}).catch(async (e: unknown) => {
+				// half a dump is of no use and nothing would list it
+				await a.call('fs.delete', { paths: [outFile], recursive: false }).catch(() => undefined);
+				throw e;
 			});
 			const dump = db
 				.insert(dbDump)
@@ -853,6 +895,10 @@ export function pullDatabaseDump(
 				.returning()
 				.get();
 			emit(`dump ready (${r.bytes} bytes)`);
+			for (const old of replaces) {
+				await deleteDump(old, db, a);
+				emit(`deleted ${old.path}`);
+			}
 			return { dumpId: dump.id, path: outFile, bytes: r.bytes };
 		},
 		{ exclusive: true, cancellable: true }

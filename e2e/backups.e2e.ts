@@ -169,9 +169,9 @@ ownTest('edits the plan with validation, switches and a retention summary', asyn
 	await expectNoOverflow(page);
 
 	// without a run the home page flags a scheduled plan only after the switch is on
-	await page.getByRole('switch', { name: 'Zamanlanmış yedekleme' }).click();
-	await expect(page.getByText('Zamanlanmış yedekleme açıldı')).toBeVisible();
-	await expect(page.getByRole('switch', { name: 'Zamanlanmış yedekleme' })).toBeChecked();
+	await page.getByRole('switch', { name: 'Otomatik yedek' }).click();
+	await expect(page.getByText('Otomatik yedek açıldı')).toBeVisible();
+	await expect(page.getByRole('switch', { name: 'Otomatik yedek' })).toBeChecked();
 	await page.getByRole('switch', { name: 'Siteler' }).click();
 	await expect(page.getByText('Siteler kaynağı güncellendi')).toBeVisible();
 	await expect(page.getByRole('switch', { name: 'Siteler' })).not.toBeChecked();
@@ -271,7 +271,7 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 	const confirm = page.getByRole('dialog');
 	await expect(confirm).toContainText('/etc/atc-server');
 	await expect(confirm).toContainText('/srv/extra');
-	await expect(confirm).toContainText('1 veritabanının dökümü');
+	await expect(confirm).toContainText('1 veritabanının yedeği');
 	await confirm.getByRole('button', { name: 'Yedeklemeyi başlat' }).click();
 	const job = page.getByTestId('job-dialog');
 	await expect(job).toContainText('retention: kept 2, removed 0');
@@ -348,15 +348,69 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 	await expect(page).toHaveURL(/\/backups/);
 	await browse.getByRole('button', { name: 'Pencereden çık' }).click();
 
+	// a snapshot that is open already says so; opening it again replaces the copy
+	const firstPath = (await result.getByTestId('restore-path').textContent()) ?? '';
+	await fileRow.getByRole('button', { name: /anlık görüntüsü için işlemler/ }).click();
+	await page.getByRole('menuitem', { name: 'Geri yükle…' }).click();
+	const reopen = page.getByRole('alertdialog');
+	await expect(reopen).toContainText('zaten açılmış');
+	await expect(reopen).toContainText(firstPath);
+	await expect(reopen.getByRole('button', { name: 'Dosyalarda aç…' })).toBeVisible();
+	await expectNoOverflow(page);
+	await reopen.getByRole('button', { name: 'Sil ve yeniden aç' }).click();
+	await finishJob(page, `deleted ${firstPath}`);
+	await expect(page.getByTestId('restore-result')).toHaveCount(1);
+	await expect(page.getByTestId('restore-path')).not.toHaveText(firstPath);
+
+	// moving between the jobs of the window never flashes a waiting text or a wrong state
+	if (page.viewportSize()!.width >= 768) {
+		await page.getByTestId('job-tray').getByRole('button').click();
+		const detail = page.getByTestId('job-detail');
+		// the window opens with an animation; places are compared once it stands still
+		await page
+			.getByTestId('jobs-window')
+			.evaluate((el) => Promise.all(el.getAnimations().map((x) => x.finished)));
+		await expect(detail.getByTestId('log-row').first()).toBeVisible();
+		await detail.evaluate((el) => {
+			const seen: string[] = [];
+			Object.assign(window, { seen });
+			new MutationObserver(() => seen.push((el as HTMLElement).innerText)).observe(el, {
+				childList: true,
+				characterData: true,
+				subtree: true
+			});
+		});
+		const pane = detail.getByTestId('log-view');
+		const top = (await pane.boundingBox())!.y;
+		for (const i of [1, 0, 1]) {
+			await page.getByTestId('job-row').nth(i).click();
+			await expect(page.getByTestId('job-row').nth(i)).toHaveAttribute('aria-current', 'true');
+			await expect(detail.getByTestId('log-row').first()).toBeVisible();
+			expect((await pane.boundingBox())!.y).toBe(top);
+		}
+		const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+		expect(seen.length).toBeGreaterThan(0);
+		expect(seen.filter((t) => /Çıktı bekleniyor|Sürüyor/.test(t))).toEqual([]);
+		await page.getByRole('button', { name: 'Pencereden çık' }).click();
+	}
+
 	// the dump of a database snapshot lands in the database's dump list
 	await dbRow.getByRole('button', { name: /anlık görüntüsü için işlemler/ }).click();
-	await page.getByRole('menuitem', { name: 'Dökümü çek…' }).click();
+	await page.getByRole('menuitem', { name: 'Veritabanının yedeklerine ekle…' }).click();
 	const pull = page.getByRole('dialog');
-	await expect(pull).toContainText(DB_ID);
-	await pull.getByRole('button', { name: 'Dökümü çek', exact: true }).click();
-	await expect(page.getByText(`${DB_ID} dökümü çekiliyor`)).toBeVisible();
+	await expect(pull).toContainText(`Veritabanları › ${DB_ID} › Yedekler`);
+	await pull.getByRole('button', { name: 'Yedeklere ekle', exact: true }).click();
+	await expect(page.getByText(`${DB_ID} yedeği depodan alınıyor`)).toBeVisible();
 	await finishJob(page, 'dump ready');
+	await dbRow.getByRole('button', { name: /anlık görüntüsü için işlemler/ }).click();
+	await page.getByRole('menuitem', { name: 'Veritabanının yedeklerine ekle…' }).click();
+	await expect(reopen).toContainText('zaten ekli');
+	await expect(reopen).toContainText('restic-');
+	await expect(reopen.getByRole('link', { name: 'Yedeklere git' })).toBeVisible();
+	await reopen.getByRole('button', { name: 'Sil ve yeniden aç' }).click();
+	await finishJob(page, 'deleted ');
 	await page.goto(`/databases/${DB_ID}?tab=dumps`);
+	await expect(page.getByTestId('dump-row')).toHaveCount(1);
 	await expect(page.getByTestId('dump-row')).toContainText('restic-');
 	// a key/value store restores too: file swap, a start without AOF, AOF back on, normal start
 	await page
@@ -480,10 +534,10 @@ ownTest('keeps several repositories and backs up to the chosen ones', async ({ o
 	await rename.getByRole('button', { name: 'Adı değiştir' }).click();
 	await expect(page.locator('[data-testid="repo-row"][data-name="USB disk"]')).toBeVisible();
 
-	const scheduled = page.getByRole('switch', { name: 'USB disk: zamanlanmış yedeklere dahil' });
+	const scheduled = page.getByRole('switch', { name: 'USB disk: otomatik yedek' });
 	await expect(scheduled).toBeChecked();
 	await scheduled.click();
-	await expect(page.getByText('USB disk zamanlanmış yedeklerden çıkarıldı')).toBeVisible();
+	await expect(page.getByText('USB disk otomatik yedeklerden çıkarıldı')).toBeVisible();
 	await expect(scheduled).not.toBeChecked();
 	await expectNoOverflow(page);
 
@@ -543,8 +597,8 @@ ownTest('cleans up: schedule off, database deleted', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake host state');
 	const { page } = own;
 	await page.goto('/backups?tab=plan');
-	await page.getByRole('switch', { name: 'Zamanlanmış yedekleme' }).click();
-	await expect(page.getByText('Zamanlanmış yedekleme kapatıldı')).toBeVisible();
+	await page.getByRole('switch', { name: 'Otomatik yedek' }).click();
+	await expect(page.getByText('Otomatik yedek kapatıldı')).toBeVisible();
 
 	await page.goto(`/databases/${DB_ID}?tab=settings`);
 	await page.getByRole('button', { name: 'Veritabanını sil…' }).click();

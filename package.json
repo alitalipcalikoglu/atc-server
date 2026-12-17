@@ -10,6 +10,7 @@
 	},
 	"scripts": {
 		"backup": "node scripts/backup.mjs",
+		"test:os": "bash scripts/os-test/run.sh",
 		"build": "vite build && node scripts/build-agent.mjs",
 		"build:agent": "node scripts/build-agent.mjs",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && tsc -p agent/tsconfig.json",

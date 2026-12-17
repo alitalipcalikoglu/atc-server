@@ -5,15 +5,24 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Eklenenler
+- Debian 12 ve 13 ile Ubuntu 26.04 desteklenir. `npm run test:os` paneli temiz sistemlere kurup sisteme özgü bütün işlemleri çalıştırır.
+- Yedekler › Anlık görüntüler: zaten açılmış bir dosya ya da veritabanı yedeği yeniden açılmak istenirse panel uyarır ve yerini gösterir. "Sil ve yeniden aç" önce yenisini açar, sonra eskisini siler.
 - Siteler: her satırda siteyi canlı adresinde, yeni sekmede açan simge vardır. Yayını kapalı sitelerde görünmez.
 
 ### Düzeltilenler
+- Arka plan işleri: pencerede işler arasında gezerken "Çıktı bekleniyor" yazısı bir an görünüp ekranı titretiyordu; biten işin rozeti de bir an "sürüyor" oluyordu.
+- Yedekler: depodan ikinci kez alınan veritabanı yedeği aynı dosyayı gösteren ikinci bir satır açıyordu; birini silmek diğerini de bozuyordu.
 - Listeler: telefonda uzun kayıt adları ve site adresleri yandaki sütuna taşmaz, alt satıra geçer.
 - Siteler: HTTPS rozeti kısaldı ("HTTPS · tarih"); telefonda anahtarın altına girmez.
+- Ubuntu 24.04: sunucuya henüz SSH ile bağlanılmamışken SSH ayarları okunamıyor, bu yüzden güvenlik duvarı açılamıyor ve fail2ban kurulamıyordu.
+- fail2ban kurulumu, servis henüz açılırken yeniden başlatıldığı için ara sıra hatayla bitiyordu.
+- SSH ayarı uygulanamazsa eski ayara dönülür.
 - Güvenlik › Güvenlik duvarı: kaynak adresi yazılmadan kural eklemek `Wrong number of arguments` hatası veriyordu.
 
 ### Değişenler
-- İşletim sistemine özgü her şey (paketler, güvenlik duvarı, otomatik yamalar, diller, Docker deposu) tek bir katmanda toplandı; yeni bir işletim sistemi tek profil dosyasıyla eklenebilir. Adımlar: `docs/YENI-ISLETIM-SISTEMI.md`. Ubuntu'da panel aynı çalışır.
+- İşletim sistemine özgü her şey (paketler, güvenlik duvarı, otomatik yamalar, diller, Docker deposu) tek bir katmanda toplandı; yeni bir işletim sistemi bir profil dosyası ve kurulum betiğinde bir satırla eklenir. Adımlar: `docs/YENI-ISLETIM-SISTEMI.md`. Ubuntu'da panel aynı çalışır.
+- Yedekler › Anlık görüntüler: "Dökümü çek" işleminin adı "Veritabanının yedeklerine ekle" oldu; pencere yedeğin hangi sayfada listeleneceğini yazar. Panel her yerde "döküm" yerine "yedek" der.
+- Yedekler: "Zamanlanmış" sütununun adı "Otomatik yedek" oldu; saklama kuralının her alanı neyi koruduğunu yazar.
 - Kurulum ve `npm run doctor` sonunda sunucunun panelin gereksinimlerine uyduğu denetlenir.
 - Paket kurulumları, o sırada başka bir paket işlemi sürüyorsa hata vermek yerine iki dakikaya kadar bekler.
 - Ayarlar › Bağımlılıklar: `ufw` satırı "Güvenlik duvarı" adıyla görünür; paketin adı kaynak sütunundadır.

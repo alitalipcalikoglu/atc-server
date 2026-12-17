@@ -172,6 +172,9 @@ export function backupIssues(input: {
 	return fresh ? [] : ['stale'];
 }
 
+/** What was taken out of a snapshot and is still on this server. */
+export type OpenedCopy = { path: string; at: string };
+
 export type ActiveBackup =
 	| null
 	| { kind: 'install' }
@@ -180,7 +183,13 @@ export type ActiveBackup =
 	| { kind: 'renameRepo'; repo: string; name: string }
 	| { kind: 'connect' }
 	| { kind: 'remove'; repo: string; name: string; target: string; local: boolean }
-	| { kind: 'restore'; repo: string; snapshot: string; shortId: string }
+	| {
+			kind: 'restore';
+			repo: string;
+			snapshot: string;
+			shortId: string;
+			opened: OpenedCopy | null;
+	  }
 	| {
 			kind: 'pullDump';
 			repo: string;
@@ -188,6 +197,7 @@ export type ActiveBackup =
 			shortId: string;
 			databaseId: string;
 			name: string;
+			opened: OpenedCopy | null;
 	  }
 	| { kind: 'run-log'; runId: number }
 	| { kind: 'browse'; path: string }

@@ -71,6 +71,7 @@
 		<div class="flex flex-wrap justify-end gap-2">
 			{#if danger}
 				<AlertDialog.Cancel>{cancelLabel}</AlertDialog.Cancel>
+				{#if extraActions}{@render extraActions()}{/if}
 				<LoadingButton
 					type="submit"
 					loading={send.busy}

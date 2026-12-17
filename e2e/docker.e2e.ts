@@ -52,7 +52,7 @@ ownTest('installs docker from the empty state through a job', async ({ own, base
 	await expect(page.locator('h1')).toHaveText('Docker');
 	const card = page.getByTestId('docker-install');
 	await expect(card).toContainText('Docker kurulu değil');
-	await expect(card).toContainText('resmi apt deposu');
+	await expect(card).toContainText('resmi paket deposu');
 	await expect(card).toContainText('127.0.0.1');
 	await expect(card).toContainText('atc adlı köprü ağı');
 	await expectNoOverflow(page);

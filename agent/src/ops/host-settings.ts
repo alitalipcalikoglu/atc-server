@@ -28,6 +28,10 @@ export function parseDns(text: string): { global: string[]; links: string[] } {
 	}
 	return { global, links };
 }
+/** `nameserver` lines of /etc/resolv.conf. */
+export const parseResolvConf = (text: string): string[] => [
+	...new Set([...text.matchAll(/^nameserver\s+(\S+)/gm)].map((m) => m[1]!))
+];
 /** The empty `DNS=` drops servers set elsewhere; `~.` sends every name to ours, not to the link's. */
 export const dnsConf = (servers: readonly string[]): string =>
 	`# Written by ATC Server (Server > Settings)\n[Resolve]\nDNS=\nDNS=${servers.join(' ')}\nDomains=~.\n`;
@@ -42,9 +46,11 @@ async function dns(): Promise<Settings['dns']> {
 	]);
 	const own = ownDns(conf);
 	const { global, links } = parseDns(status.stdout);
+	// another program that writes resolv.conf would make the setting a lie
+	if (!target.startsWith('/run/systemd/resolve/'))
+		return { available: false, own: [], network: parseResolvConf(await read('/etc/resolv.conf')) };
 	return {
-		// another program that writes resolv.conf would make the setting a lie
-		available: target.startsWith('/run/systemd/resolve/'),
+		available: true,
 		own,
 		network: own.length > 0 ? links : [...new Set([...global, ...links])]
 	};

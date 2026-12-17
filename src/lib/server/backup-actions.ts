@@ -31,6 +31,8 @@ import {
 	RepoExistsError,
 	scheduleRepo,
 	pullDatabaseDump,
+	pulledDumps,
+	restoredSnapshots,
 	resticStatus,
 	restoreFiles,
 	runBackup,
@@ -337,17 +339,24 @@ const withSnapshot = <S extends z.ZodRawShape>(
 			: invalid(kind, m.backup_error_snapshot_gone());
 	});
 
+/** Sent by the dialog that says the snapshot is open already: delete that copy, open a new one. */
+const replace = z.literal('1').optional();
+
 export const restoreAction = (event: RequestEvent): Promise<Outcome> =>
-	withSnapshot(event, 'restore', ['files'], {}, (repo, snap) =>
-		startAudited(
+	withSnapshot(event, 'restore', ['files'], { replace }, (repo, snap, data) => {
+		const opened = restoredSnapshots().get(snap.id) ?? [];
+		if (opened.length > 0 && !data.replace)
+			return invalid('restore', m.backup_error_already_open({ path: opened[0].log }));
+		return startAudited(
 			event,
 			AREA,
 			'restore',
 			snap.shortId,
-			() => restoreFiles(repo, snap.id, []),
-			m.backup_error_job_running()
-		)
-	);
+			() => restoreFiles(repo, snap.id, [], {}, opened),
+			m.backup_error_job_running(),
+			{ replaced: opened.length }
+		);
+	});
 
 /** Forgets one snapshot (by id) and prunes the repository as a job. */
 export const deleteSnapshotAction = (event: RequestEvent): Promise<Outcome> =>
@@ -417,18 +426,23 @@ export const pullDumpAction = (event: RequestEvent): Promise<Outcome> =>
 		event,
 		'pullDump',
 		['db'],
-		{ databaseId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/) },
-		(repo, snap, { databaseId }) => {
+		{ databaseId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/), replace },
+		(repo, snap, { databaseId, replace: again }) => {
 			const row = getDatabase(databaseId);
 			if (!row) return invalid('pullDump', m.backup_error_database_gone());
+			const opened = (pulledDumps().get(snap.id.slice(0, 8)) ?? []).filter(
+				(d) => d.databaseId === row.id
+			);
+			if (opened.length > 0 && !again)
+				return invalid('pullDump', m.backup_error_already_open({ path: opened[0].path }));
 			return startAudited(
 				event,
 				AREA,
 				'dump.pull',
 				row.name,
-				() => pullDatabaseDump(repo, row, snap.id),
+				() => pullDatabaseDump(repo, row, snap.id, {}, opened),
 				m.backup_error_job_running(),
-				{ databaseId: row.id }
+				{ databaseId: row.id, replaced: opened.length }
 			);
 		}
 	);

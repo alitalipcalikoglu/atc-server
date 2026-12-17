@@ -171,23 +171,17 @@ export async function installDockerFromApt(
 	const arch = (await exec('dpkg', ['--print-architecture'])).stdout.trim();
 	if (!/^[a-z]+$/.test(codename) || !/^[a-z0-9]+$/.test(arch))
 		throw new AgentError('exec_failed', `unsupported platform ${codename}/${arch}`);
-	// 1. conflicting distro packages (ignore "not installed")
-	await step(
-		'apt-get',
-		[
-			'remove',
-			'-y',
-			'-qq',
-			'docker.io',
-			'docker-compose',
-			'docker-compose-v2',
-			'docker-doc',
-			'podman-docker',
-			'containerd',
-			'runc'
-		],
-		{ env }
-	).catch(() => undefined);
+	// 1. the distribution's own packages conflict; apt refuses the whole command for one unknown name
+	const old = await apt.installed([
+		'docker.io',
+		'docker-compose',
+		'docker-compose-v2',
+		'docker-doc',
+		'podman-docker',
+		'containerd',
+		'runc'
+	]);
+	if (old.size > 0) await step('apt-get', ['remove', '-y', '-qq', ...old.keys()], { env });
 	// 2. repository key and source
 	await mkdir('/etc/apt/keyrings', { recursive: true, mode: 0o755 });
 	await step('curl', ['-fsSL', `https://download.docker.com/linux/${distro}/gpg`, '-o', KEYRING], {

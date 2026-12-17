@@ -96,7 +96,12 @@ export interface Platform {
 	readonly autoUpdates: AutoUpdates | null;
 	/** Null: only the installed locales can be chosen. */
 	readonly locales: Locales | null;
-	readonly ssh: { readonly unit: string; readonly socket: string | null };
+	readonly ssh: {
+		readonly unit: string;
+		readonly socket: string | null;
+		/** The folder sshd wants to exist even for reading its settings. */
+		readonly runtimeDir: string;
+	};
 	/** Members may use sudo. */
 	readonly adminGroup: string;
 	/** Login accounts its cloud images come with; never created or deleted by the panel. */

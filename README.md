@@ -3,7 +3,7 @@
 [![Son sürüm](https://img.shields.io/github/v/release/alitalipcalikoglu/atc-server?label=s%C3%BCr%C3%BCm)](https://github.com/alitalipcalikoglu/atc-server/releases/latest)
 [![Lisans: MIT](https://img.shields.io/badge/lisans-MIT-blue)](LICENSE)
 
-Ubuntu sunucular için tarayıcıdan yönetilen kontrol paneli. Tek komutla kurulur; siteler, Node ve Docker uygulamaları, veritabanları, güvenlik duvarı ve SSH, yedekler, bildirimler ve panelin kendi güncellemeleri web arayüzünden yönetilir. Arayüz Türkçe ve İngilizcedir; telefonda da çalışır.
+Ubuntu ve Debian sunucular için tarayıcıdan yönetilen kontrol paneli. Tek komutla kurulur; siteler, Node ve Docker uygulamaları, veritabanları, güvenlik duvarı ve SSH, yedekler, bildirimler ve panelin kendi güncellemeleri web arayüzünden yönetilir. Arayüz Türkçe ve İngilizcedir; telefonda da çalışır.
 
 ## Özellikler
 
@@ -24,10 +24,24 @@ Uzun işler (yedek, dağıtım, kopyalama) arka planda düşük öncelikle çal�
 
 ## Gereksinimler
 
-- Ubuntu 22.04 veya 24.04 (amd64 / arm64), root erişimi
+- [Desteklenen bir işletim sistemi](#desteklenen-işletim-sistemleri) (amd64 / arm64), root erişimi
 - En az 1 GB RAM, 10 GB disk
 - Dışarıdan erişim için 80 ve 443 portları açık
 - İsteğe bağlı: sunucuya yönlendirilmiş bir alan adı (otomatik HTTPS için)
+
+## Desteklenen işletim sistemleri
+
+Listede yalnızca sıfırdan kurulumu denenmiş sürümler vardır; başka bir sistemde kurulum hiçbir şeye dokunmadan durur.
+
+| İşletim sistemi | Denendiği ortam | Son deneme |
+| --- | --- | --- |
+| Ubuntu 22.04 LTS | Sanal sunucu ve temiz sistem, arm64 | 17.12.2026 |
+| Ubuntu 24.04 LTS | Temiz sistem (kapsayıcı), arm64 | 17.12.2026 |
+| Ubuntu 26.04 LTS | Temiz sistem (kapsayıcı), arm64 | 17.12.2026 |
+| Debian 12 | Temiz sistem (kapsayıcı), arm64 | 17.12.2026 |
+| Debian 13 | Temiz sistem (kapsayıcı), arm64 | 17.12.2026 |
+
+Her denemede panel sıfırdan kurulur; güvenlik duvarı, SSH portu, otomatik yamalar, sistem dili, kullanıcılar, fail2ban, paket güncelleme ve Docker kurulumu gerçekten çalıştırılır: `npm run test:os`. Kurulum betiği amd64'ü de destekler, ancak bu denemeler arm64 üzerinde yapılmıştır.
 
 ## Kurulum
 

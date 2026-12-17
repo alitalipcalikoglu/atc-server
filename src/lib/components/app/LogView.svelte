@@ -2,14 +2,22 @@
 	import { tick, untrack } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 	import type { LogRow } from '#lib/services.js';
 
 	let {
 		rows,
 		follow = false,
 		label,
+		empty,
 		class: className = 'max-h-96'
-	}: { rows: readonly LogRow[]; follow?: boolean; label: string; class?: string } = $props();
+	}: {
+		rows: readonly LogRow[];
+		follow?: boolean;
+		label: string;
+		/** Shown inside the pane while there are no rows, so nothing moves when they come. */ empty?: string;
+		class?: string;
+	} = $props();
 
 	let box: HTMLDivElement | undefined = $state();
 	let paused = $state(false);
@@ -24,6 +32,15 @@
 		await tick();
 		if (box) box.scrollTop = box.scrollHeight;
 	}
+
+	// Another log in the same pane starts at its end again: its rows are all newer than the last one's.
+	let newest = -1;
+	$effect(() => {
+		const start = rows[0]?.id;
+		const last = rows.at(-1)?.id ?? newest;
+		if (start !== undefined && start > newest) paused = false;
+		newest = last;
+	});
 
 	// Follow mode keeps the newest line in view until the user scrolls up.
 	$effect(() => {
@@ -55,6 +72,7 @@
 		data-testid="log-view"
 		class={['min-h-32 overflow-auto rounded-md border bg-muted/30 p-2', className]}
 	>
+		{#if rows.length === 0 && empty}<Muted>{empty}</Muted>{/if}
 		{#each rows as row (row.id)}
 			<div
 				data-testid="log-row"

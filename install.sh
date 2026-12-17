@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ATC Server installer for Ubuntu 22.04 / 24.04 (amd64, arm64). Run as root.
+# ATC Server installer for Ubuntu 22.04 / 24.04 / 26.04 and Debian 12 / 13 (amd64, arm64). Run as root.
 #   curl -fsSL <url>/install.sh | sudo bash -s -- [--release vX.Y.Z] [--repo owner/name] [--token-file f]
 #   sudo ./install.sh --from /path/to/checkout [--yes] [--port N] [--domain example.com]
 # The release is a GitHub release asset atc-server-<version>.tar.gz (+ optional .sha256). A private
@@ -49,6 +49,11 @@ apt_packages() {
 	apt-get update -qq
 	apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg libatomic1 rsync xz-utils build-essential python3 unzip zip git openssh-client debian-keyring debian-archive-keyring apt-transport-https >/dev/null
 }
+# What the panel manages but a minimal system may lack. Only on the first installation: later the
+# administrator may have removed one on purpose.
+apt_extras() {
+	apt-get install -y -qq --no-install-recommends sudo ufw locales unattended-upgrades distro-info-data iproute2 dbus openssh-server >/dev/null
+}
 apt_caddy() {
 	curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
 	curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
@@ -57,9 +62,14 @@ apt_caddy() {
 }
 
 case "${ID:-}" in
-	ubuntu) OS_VERSIONS="22.04 24.04"; install_packages() { apt_packages; }; install_caddy() { apt_caddy; } ;;
-	*) die "bu işletim sistemi desteklenmiyor: ${PRETTY_NAME:-${ID:-bilinmiyor}}. Desteklenenler: Ubuntu 22.04 ve 24.04." ;;
+	ubuntu) OS_VERSIONS="22.04 24.04 26.04" ;;
+	debian) OS_VERSIONS="12 13" ;;
+	*) die "bu işletim sistemi desteklenmiyor: ${PRETTY_NAME:-${ID:-bilinmiyor}}. Desteklenenler: Ubuntu 22.04, 24.04, 26.04 ve Debian 12, 13." ;;
 esac
+# a system with another package manager brings its own three functions
+install_packages() { apt_packages; }
+install_extras() { apt_extras; }
+install_caddy() { apt_caddy; }
 case " $OS_VERSIONS " in
 	*" ${VERSION_ID:-} "*) ;;
 	*) die "bu sürüm desteklenmiyor: ${PRETTY_NAME:-$ID}. Desteklenen sürümler: $OS_VERSIONS." ;;
@@ -73,6 +83,7 @@ esac
 
 log "Paketler"
 install_packages
+[ -e "$APP_DIR/current" ] || install_extras
 if ! command -v caddy >/dev/null; then
 	log "Caddy (resmi paket deposu)"
 	install_caddy

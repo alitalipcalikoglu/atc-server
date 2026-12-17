@@ -10,5 +10,8 @@ export function parseSupportDates(
 		const value = row?.[head?.indexOf(column) ?? -1];
 		return value && /^\d{4}-\d\d-\d\d$/.test(value) ? value : null;
 	};
-	return { supportEnd: date('eol-server') ?? date('eol'), extendedSupportEnd: date('eol-esm') };
+	return {
+		supportEnd: date('eol-server') ?? date('eol-lts') ?? date('eol'),
+		extendedSupportEnd: date('eol-esm')
+	};
 }

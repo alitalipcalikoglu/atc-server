@@ -11,6 +11,7 @@ vi.mock('../exec.ts', () => ({
 	execLines: () => Promise.resolve(0)
 }));
 const { findPlatform, PLATFORMS } = await import('./index.ts');
+const { restartSsh } = await import('./sshd.ts');
 const { parseOsRelease } = await import('./release.ts');
 
 const installer = readFileSync(new URL('../../../install.sh', import.meta.url), 'utf8');
@@ -33,6 +34,13 @@ it('every system is listed once', () => {
 	expect(new Set(PLATFORMS.map((p) => p.id)).size).toBe(PLATFORMS.length);
 });
 
+it('restarts SSH, never reloads it: the unit of Debian fails to', async () => {
+	await restartSsh(true);
+	expect(ran.at(-1)).toMatch(/^systemctl restart \S+\.service$/);
+	expect(ran.some((c) => c.startsWith('systemctl try-restart '))).toBe(true);
+	expect(ran.join()).not.toMatch(/ reload/);
+});
+
 // The contract: a new profile passes all of this before it meets a real machine (--check-os).
 describe.each(PLATFORMS.map((p) => [p.id, p] as const))('%s', (id, os) => {
 	it('is accepted by the installer in the same versions', () => {
@@ -50,6 +58,9 @@ describe.each(PLATFORMS.map((p) => [p.id, p] as const))('%s', (id, os) => {
 	it('names units, not programs', () => {
 		expect(os.ssh.unit).toMatch(/\.service$/);
 		if (os.ssh.socket) expect(os.ssh.socket).toMatch(/\.socket$/);
+	});
+	it('keeps what sshd needs to run under /run', () => {
+		expect(os.ssh.runtimeDir).toMatch(/^\/run\/\w+$/);
 	});
 	it('lets SSH and the web in before the firewall starts to refuse', async () => {
 		await os.firewall.enable(2222);

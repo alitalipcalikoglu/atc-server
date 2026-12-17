@@ -7,6 +7,7 @@ import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
 import { exists, hasProgram } from '../os/files.ts';
 import { platform } from '../os/index.ts';
+import { restartSsh, sshd } from '../os/sshd.ts';
 import { jobStep } from './stream.ts';
 import { log } from '../log.ts';
 import { parsePasswd } from './users.ts';
@@ -122,7 +123,7 @@ export function parseJailLocal(text: string): OpParams<'fail2ban.config.set'> | 
 
 // ---- helpers ---------------------------------------------------------------------------------------
 async function sshdConfig(): Promise<Omit<SshConfig, 'sudoUsersWithKeys'>> {
-	return parseSshdT((await exec('sshd', ['-T'], { timeoutMs: 15_000 })).stdout);
+	return parseSshdT((await sshd(['-T'])).stdout);
 }
 
 async function sudoUsers(): Promise<string[]> {
@@ -244,7 +245,7 @@ defineOp('ssh.config', async () => ({
 }));
 
 defineOp('ssh.config.set', async (p) => {
-	const { firewall, ssh } = platform();
+	const { firewall } = platform();
 	const current = await sshdConfig();
 	const next = {
 		port: p.port ?? current.port,
@@ -261,25 +262,24 @@ defineOp('ssh.config.set', async (p) => {
 	await mkdir('/etc/ssh/sshd_config.d', { recursive: true });
 	const previous = await readFile(SSHD_DROPIN, 'utf8').catch(() => null);
 	await writeRootFile(SSHD_DROPIN, sshdDropin(next));
-	const test = await exec('sshd', ['-t'], { timeoutMs: 15_000, okCodes: [0, 255] });
+	const restore = () => writeRootFile(SSHD_DROPIN, previous ?? '');
+	const test = await sshd(['-t'], { okCodes: [0, 255] });
 	if (test.code !== 0) {
-		if (previous === null) await writeRootFile(SSHD_DROPIN, '');
-		else await writeRootFile(SSHD_DROPIN, previous);
+		await restore();
 		throw new AgentError('bad_request', `sshd rejected the config: ${test.stderr.trim()}`);
 	}
-	if (next.port !== current.port) {
-		// keep the door open on the new port before sshd moves there
-		if ((await firewall.status()).active)
-			await firewall.allow(next.port, 'ssh (atc)').catch(() => undefined);
-		// socket activation: the socket listens on the configured port only after a daemon-reload
-		await exec('systemctl', ['daemon-reload'], { timeoutMs: 30_000 }).catch(() => undefined);
-		if (ssh.socket)
-			await exec('systemctl', ['restart', ssh.socket], {
-				timeoutMs: 30_000,
-				okCodes: [0, 1, 5]
-			}).catch(() => undefined);
+	const portChanged = next.port !== current.port;
+	// keep the door open on the new port before sshd moves there
+	if (portChanged && (await firewall.status()).active)
+		await firewall.allow(next.port, 'ssh (atc)').catch(() => undefined);
+	try {
+		await restartSsh(portChanged);
+	} catch (e) {
+		// nobody may be locked out: back to the settings that worked
+		await restore();
+		await restartSsh(portChanged).catch(() => undefined);
+		throw e;
 	}
-	await exec('systemctl', ['reload-or-restart', ssh.unit], { timeoutMs: 30_000 });
 	log.warn(next, 'sshd settings changed');
 	return { ...(await sshdConfig()), sudoUsersWithKeys: withKeys };
 });
@@ -384,7 +384,10 @@ defineOp('fail2ban.install', async (_p, ctx) => {
 		);
 		ctx.emit('log', { line: `wrote ${JAIL_FILE}` });
 	}
-	await step('systemctl', ['enable', '--now', 'fail2ban'], { timeoutMs: 60_000 });
+	await step('systemctl', ['enable', 'fail2ban'], { timeoutMs: 60_000 });
+	// the package has just started it; stopped before it answers, it hangs until systemd kills it
+	const up = await exec('systemctl', ['is-active', 'fail2ban'], { okCodes: [0, 3, 4] });
+	if (up.code === 0) await waitForFail2ban();
 	await step('systemctl', ['restart', 'fail2ban'], { timeoutMs: 60_000 });
 	await waitForFail2ban();
 	ctx.emit('log', { line: 'fail2ban is answering' });

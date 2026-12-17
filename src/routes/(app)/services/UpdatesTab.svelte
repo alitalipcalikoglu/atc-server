@@ -19,7 +19,6 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import Notice from '#lib/components/app/Notice.svelte';
-	import Muted from '#lib/components/app/Muted.svelte';
 
 	let { updates, upgradeJobId }: { updates: Updates; upgradeJobId: string | null } = $props();
 
@@ -208,10 +207,13 @@
 			{:else if jobEnd?.status === 'failed'}
 				<FormError message={m.updates_job_error({ error: jobEnd.error ?? '' })} />
 			{/if}
-			{#if jobLines.length === 0 && running}
-				<Muted>{m.updates_job_waiting()}</Muted>
-			{/if}
-			<LogView rows={jobLines} follow label={m.updates_job_log()} class="h-72" />
+			<LogView
+				rows={jobLines}
+				follow
+				label={m.updates_job_log()}
+				empty={running ? m.job_waiting() : undefined}
+				class="h-72"
+			/>
 		</SectionCard>
 	{/if}
 {/if}

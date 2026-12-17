@@ -201,7 +201,13 @@
 								icon={HistoryIcon}
 								label={m.backup_snapshot_restore()}
 								onselect={() =>
-									(active = { kind: 'restore', repo, snapshot: s.id, shortId: s.shortId })}
+									(active = {
+										kind: 'restore',
+										repo,
+										snapshot: s.id,
+										shortId: s.shortId,
+										opened: s.opened
+									})}
 							/>
 						{:else if kind.kind === 'db' && dbName}
 							<RowMenuItem
@@ -214,7 +220,8 @@
 										snapshot: s.id,
 										shortId: s.shortId,
 										databaseId: kind.id,
-										name: dbName
+										name: dbName,
+										opened: s.opened
 									})}
 							/>
 						{/if}
