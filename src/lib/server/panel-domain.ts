@@ -17,6 +17,12 @@ export type PanelDomainInput = z.infer<typeof panelDomainInput>;
 
 export const RESTART_DELAY_MS = 1500;
 
+/** 30 days: long enough to count, and a domain that loses HTTPS is not locked out for a year. */
+export const HSTS_SECONDS = 30 * 24 * 60 * 60;
+let leaving = false;
+/** HTTPS was just switched off: until the restart, browsers are told to forget that they need it. */
+export const leavingHttps = (): boolean => leaving;
+
 /** The origin the browser must use after the change. */
 export function nextOrigin(input: PanelDomainInput, fallbackHost: string): string {
 	if (!input.domain) return `http://${fallbackHost}`;
@@ -49,6 +55,7 @@ export async function setPanelDomain(
 	const next: PanelSite = { domain, port: current.port, tls };
 	await (deps.apply ?? applyCaddy)(db, next);
 	await a.call('panel.config.set', { domain, tls, fallbackHost }, { timeoutMs: 15_000 });
+	leaving = current.tls && !tls;
 	await a.call('panel.restart', { delayMs: RESTART_DELAY_MS });
 	return { origin, changed: true };
 }

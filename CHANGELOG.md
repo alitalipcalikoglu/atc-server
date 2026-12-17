@@ -4,6 +4,21 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Eklenenler
+- Ayarlar › Güvenlik: oturum süresi seçilir: 1 gün, 7 gün, 30 gün, 4 ay ya da süresiz. Panel bu süre boyunca kullanılmazsa yeniden giriş istenir; yeni süre açık oturumlara da uygulanır.
+- Güvenlik: Docker portları tüm adreslere açıksa (compose'da `0.0.0.0:8080:80` gibi) güvenlik duvarı sekmesi ve bulgu listesi uyarır. Docker bu bağlantıları duvar kurallarından önce geçirir.
+- Sürüm paketleri imzalıdır. Kurulum ve panelden güncelleme imzayı denetler; resmi depodan gelen imzasız ya da başka anahtarla imzalanmış paket kurulmaz.
+
+### Değişenler
+- Parola değişince bu tarayıcı dışındaki tüm oturumlar kapanır.
+- Başka bir siteden gönderilen değişiklik istekleri JSON dahil reddedilir; eskiden yalnızca form gönderimleri denetleniyordu.
+- HTTPS ile açılan panel tarayıcıya yalnızca HTTPS kullanmasını söyler (HSTS, 30 gün).
+
+### Düzeltilenler
+- Oturum kapatıldığında, sonlandırıldığında ya da süresi dolduğunda açık terminal ve canlı akışlar birkaç saniye içinde kesilir ve o oturumun kabuğu kapanır. Eskiden bağlantı açık kalıyordu.
+- Güvenlik duvarında bir kural silinince IPv6 eşi de silinir; eskiden port IPv6 üzerinden açık kalıyordu.
+- `//` ile başlayan adresler sunucu hatası yerine giriş sayfasına ya da 404'e gider.
+
 ## [1.12.0] - 2026-12-18
 
 ### Eklenenler

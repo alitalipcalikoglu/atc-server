@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # Self-update runner. Started by the agent as a transient systemd unit so that restarting the agent
 # and the panel does not kill it. Writes its state to $STATE as JSON and its output to $LOG.
-#   update.sh --id <id> (--from <dir> | --url <tarball> [--sha256 <hex>]) [--token-file <f>]
+#   update.sh --id <id> (--from <dir> | --url <tarball> [--sha256 <hex>] [--sig-url <url>]
+#             [--require-signature]) [--token-file <f>]
+# A signature is checked against install/release-key.pub of the release that is running now.
 #   update.sh --id <id> --switch <release dir>      # roll back / forward to an existing release
 set -uo pipefail
-APP_DIR=/opt/atc-server
+# the ATC_* paths are for scripts/update-signature.test.mjs
+APP_DIR=${ATC_APP_DIR:-/opt/atc-server}
 CONF_DIR=/etc/atc-server
-RUN_DIR=/run/atc-server
-LOG_DIR=/var/log/atc-server
-ID="" FROM="" URL="" SHA="" TOKEN_FILE="" SWITCH=""
+RUN_DIR=${ATC_RUN_DIR:-/run/atc-server}
+LOG_DIR=${ATC_LOG_DIR:-/var/log/atc-server}
+ID="" FROM="" URL="" SHA="" TOKEN_FILE="" SWITCH="" SIG_URL="" REQUIRE_SIG=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--id) ID="$2"; shift 2 ;;
@@ -17,6 +20,8 @@ while [ $# -gt 0 ]; do
 		--sha256) SHA="$2"; shift 2 ;;
 		--token-file) TOKEN_FILE="$2"; shift 2 ;;
 		--switch) SWITCH="$2"; shift 2 ;;
+		--sig-url) SIG_URL="$2"; shift 2 ;;
+		--require-signature) REQUIRE_SIG=1; shift ;;
 		*) echo "unknown argument: $1" >&2; exit 2 ;;
 	esac
 done
@@ -89,6 +94,19 @@ if [ -n "$URL" ]; then
 	if [ -n "$SHA" ]; then
 		echo "$SHA  $TAR" | sha256sum -c --quiet || fail "checksum mismatch"
 		log "checksum ok"
+	fi
+	if [ -n "$SIG_URL" ]; then
+		AUTH=(); [ -n "$TOKEN_FILE" ] && [ -s "$TOKEN_FILE" ] && AUTH=(-H "@$TOKEN_FILE")
+		curl -fsSL --retry 3 -m 60 "${AUTH[@]}" -H "Accept: application/octet-stream" -o "$TAR.sig" "$SIG_URL" || fail "signature download failed"
+		# the copy of this script runs from /run, so the key comes from the running release
+		KEY="$PREV/install/release-key.pub"
+		[ -s "$KEY" ] || fail "no release key at $KEY"
+		openssl pkeyutl -verify -pubin -inkey "$KEY" -rawin -in "$TAR" -sigfile "$TAR.sig" >/dev/null 2>&1 \
+			|| fail "signature check failed: the package was not published by ATC Server"
+		rm -f "$TAR.sig"
+		log "signature ok"
+	elif [ "$REQUIRE_SIG" = 1 ]; then
+		fail "the release has no signature; an unsigned package is not installed"
 	fi
 	tar -xzf "$TAR" -C "$FROM" --strip-components=1 || fail "archive extraction failed"
 	rm -f "$TAR"

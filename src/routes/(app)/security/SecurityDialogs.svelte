@@ -178,7 +178,7 @@
 		bind:open={dialogs.deleteRule.open}
 		danger
 		title={m.security_rule_delete_title({ to: r.to })}
-		description={r.coversSsh && !r.v6
+		description={r.coversSsh
 			? m.security_rule_delete_ssh_desc({ port: sshPort })
 			: m.security_rule_delete_desc({ action: r.action.toLowerCase(), from: r.from })}
 		action={act('deleteRule')}

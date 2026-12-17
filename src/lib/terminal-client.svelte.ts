@@ -7,6 +7,7 @@ type Frame =
 	| { t: 'out'; d: string }
 	| { t: 'exit'; code: number }
 	| { t: 'gone' }
+	| { t: 'signedout' }
 	| { t: 'err'; m: string };
 
 const encoder = new TextEncoder();
@@ -93,6 +94,9 @@ export class TerminalClient {
 			} else if (frame.t === 'exit') {
 				this.exitCode = frame.code;
 				this.status = 'exit';
+			} else if (frame.t === 'signedout') {
+				// leads to the sign-in page, and back here afterwards
+				window.location.reload();
 			} else if (frame.t === 'gone') {
 				this.status = 'gone';
 				this.sessionId = null;

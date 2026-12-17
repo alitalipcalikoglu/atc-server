@@ -83,6 +83,21 @@ export function addRuleArgs(rule: OpParams<'firewall.rule.add'>): string[] {
 	return [action, ...what, ...(comment ? ['comment', comment] : [])];
 }
 
+/**
+ * A rule for any address is two rules in ufw, one for IPv4 and its copy for IPv6: both go, or the
+ * port stays open over the other one. Highest number first, since the ones after it move up.
+ */
+export function numbersToDelete(rules: readonly FirewallRule[], num: number): number[] {
+	const rule = rules.find((r) => r.num === num);
+	if (!rule) return [];
+	const twin = rules.find(
+		(r) =>
+			r.v6 !== rule.v6 &&
+			(['to', 'action', 'direction', 'from', 'comment'] as const).every((k) => r[k] === rule[k])
+	);
+	return [rule.num, ...(twin ? [twin.num] : [])].sort((a, b) => b - a);
+}
+
 const run = (args: readonly string[], timeoutMs = 30_000) => exec('ufw', args, { timeoutMs });
 const currentRules = async (): Promise<FirewallRule[]> =>
 	parseUfwNumbered((await run(['status', 'numbered'], 15_000)).stdout);
@@ -120,8 +135,8 @@ export const ufw: Firewall = {
 		await run(addRuleArgs({ action, port, proto, from, comment }));
 	},
 	remove: async (num) => {
-		if (!(await currentRules()).some((r) => r.num === num))
-			throw new AgentError('not_found', `rule ${num} not found`);
-		await run(['--force', 'delete', String(num)]);
+		const numbers = numbersToDelete(await currentRules(), num);
+		if (!numbers.length) throw new AgentError('not_found', `rule ${num} not found`);
+		for (const n of numbers) await run(['--force', 'delete', String(n)]);
 	}
 };

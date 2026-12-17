@@ -5,6 +5,7 @@ import {
 	toggleNetwork,
 	envNames,
 	formatPorts,
+	openToInternet,
 	imageInUse,
 	imageName,
 	isRunning,
@@ -143,4 +144,29 @@ describe('container networks', () => {
 		expect(networksCombine(['atc', 'shared'])).toBe(true);
 		expect(networksCombine(['atc', 'none'])).toBe(false);
 	});
+});
+
+// Docker forwards published ports before ufw is asked
+it('finds the running containers whose ports are open on every address', () => {
+	const at = (ip: string | null, state = 'running') => ({
+		name: `c-${ip}`,
+		state,
+		ports: [{ ip, host: 8080, container: 80, proto: 'tcp' }]
+	});
+	const found = openToInternet([
+		at('0.0.0.0'),
+		at('::'),
+		at('127.0.0.1'),
+		at('::1'),
+		at('0.0.0.0', 'exited'),
+		{
+			name: 'inside',
+			state: 'running',
+			ports: [{ ip: null, host: null, container: 5432, proto: 'tcp' }]
+		}
+	]);
+	expect(found).toEqual([
+		{ name: 'c-0.0.0.0', ports: ['8080→80'] },
+		{ name: 'c-::', ports: ['8080→80'] }
+	]);
 });

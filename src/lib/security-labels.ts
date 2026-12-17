@@ -12,6 +12,7 @@ export const tabLabels: Record<SecurityTab, () => string> = {
 export const findingTitles: Record<SecurityFindingCode, () => string> = {
 	firewall_off: m.security_finding_firewall_off,
 	firewall_missing: m.security_finding_firewall_missing,
+	docker_ports_open: m.security_finding_docker_ports,
 	ssh_password_on: m.security_finding_ssh_password_on,
 	ssh_root_password: m.security_finding_ssh_root_password,
 	fail2ban_missing: m.security_finding_fail2ban_missing,
@@ -20,6 +21,7 @@ export const findingTitles: Record<SecurityFindingCode, () => string> = {
 export const findingDescriptions: Record<SecurityFindingCode, () => string> = {
 	firewall_off: m.security_finding_firewall_off_desc,
 	firewall_missing: m.security_finding_firewall_missing_desc,
+	docker_ports_open: m.security_finding_docker_ports_desc,
 	ssh_password_on: m.security_finding_ssh_password_on_desc,
 	ssh_root_password: m.security_finding_ssh_root_password_desc,
 	fail2ban_missing: m.security_finding_fail2ban_missing_desc,

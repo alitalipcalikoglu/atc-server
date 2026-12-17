@@ -12,9 +12,24 @@ import {
 	addRuleArgs,
 	enableAllowRules,
 	parseUfwNumbered,
+	numbersToDelete,
 	parseUfwVerbose,
 	ruleCovers
 } from '../os/ufw.ts';
+
+// regression: deleting a rule left its IPv6 copy, so the port stayed open
+it('deletes a rule together with its copy for the other address family', () => {
+	const rules = parseUfwNumbered(`[ 1] 22/tcp       ALLOW IN    Anywhere
+[ 2] 8080/tcp     ALLOW IN    Anywhere      # dev
+[ 3] 8080/tcp     ALLOW IN    203.0.113.0/24
+[ 4] 22/tcp (v6)  ALLOW IN    Anywhere (v6)
+[ 5] 8080/tcp (v6)  ALLOW IN    Anywhere (v6) # dev
+`);
+	expect(numbersToDelete(rules, 2)).toEqual([5, 2]);
+	expect(numbersToDelete(rules, 5)).toEqual([5, 2]);
+	expect(numbersToDelete(rules, 3)).toEqual([3]);
+	expect(numbersToDelete(rules, 9)).toEqual([]);
+});
 
 describe('security parsers', () => {
 	it('parses ufw status numbered with v6 copies and comments', () => {

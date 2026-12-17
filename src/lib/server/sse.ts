@@ -6,6 +6,48 @@ export type SseSender = {
 	close: () => void;
 };
 
+/** How soon an open stream or terminal notices that its session is over. */
+export const SESSION_CHECK_MS = 3000;
+
+/** Passes an event stream on until `open()` says no: signing out also ends what is already open. */
+export function whileOpen(
+	body: ReadableStream<Uint8Array>,
+	open: () => boolean,
+	checkMs = SESSION_CHECK_MS
+): ReadableStream<Uint8Array> {
+	const reader = body.getReader();
+	let timer: ReturnType<typeof setInterval>;
+	return new ReadableStream<Uint8Array>({
+		start(controller) {
+			timer = setInterval(() => {
+				if (open()) return;
+				clearInterval(timer);
+				// the pending read ends with it, and so closes this stream
+				void reader.cancel();
+			}, checkMs);
+			const pump = async (): Promise<void> => {
+				try {
+					for (;;) {
+						const { done, value } = await reader.read();
+						if (done) break;
+						controller.enqueue(value);
+					}
+					controller.close();
+				} catch {
+					// cancelled by the browser, or the source failed: there is nobody to tell
+				} finally {
+					clearInterval(timer);
+				}
+			};
+			void pump();
+		},
+		cancel(reason) {
+			clearInterval(timer);
+			return reader.cancel(reason);
+		}
+	});
+}
+
 /**
  * `setup` wires the producer and returns its cleanup. Keepalive comments every 25 s.
  * Never `Readable.toWeb`/`ReadableStream.from`: see the known-pitfalls note on toWebStream.

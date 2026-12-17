@@ -86,6 +86,12 @@ describe('updates', () => {
 			rel('v1.0.5', {
 				assets: [
 					{
+						name: 'atc-server-1.0.5.tar.gz.sig',
+						url: 'https://api.github.com/repos/x/y/releases/assets/2',
+						browser_download_url: '',
+						size: 64
+					},
+					{
 						name: 'atc-server-1.0.5.tar.gz',
 						url: 'https://api.github.com/repos/x/y/releases/assets/1',
 						browser_download_url:
@@ -97,7 +103,8 @@ describe('updates', () => {
 		);
 		expect(info).toMatchObject({
 			version: '1.0.5',
-			downloadUrl: 'https://api.github.com/repos/x/y/releases/assets/1'
+			downloadUrl: 'https://api.github.com/repos/x/y/releases/assets/1',
+			signatureUrl: 'https://api.github.com/repos/x/y/releases/assets/2'
 		});
 	});
 
@@ -150,6 +157,7 @@ describe('updates', () => {
 				prerelease: false,
 				downloadUrl: 'https://api.github.com/repos/me/panel/releases/assets/9',
 				sha256: 'a'.repeat(64),
+				signatureUrl: 'https://api.github.com/repos/me/panel/releases/assets/10',
 				htmlUrl: ''
 			},
 			{ agent: a, db }
@@ -162,6 +170,9 @@ describe('updates', () => {
 					kind: 'url',
 					url: 'https://api.github.com/repos/me/panel/releases/assets/9',
 					sha256: 'a'.repeat(64),
+					signatureUrl: 'https://api.github.com/repos/me/panel/releases/assets/10',
+					// only the official repository is held to its key
+					requireSignature: false,
 					token: 'tok'
 				}
 			}

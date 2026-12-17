@@ -14,7 +14,8 @@ const PUBLIC_PREFIX = ['/_app/', '/favicon', '/icons/'];
 
 /** Path without locale prefix and trailing slash. */
 export function normalizePath(pathname: string): string {
-	let path = deLocalizeHref(pathname);
+	// `//host` would read as another server's address
+	let path = deLocalizeHref(pathname.replace(/^\/+/, '/'));
 	if (path.length > 1) path = path.replace(/\/+$/, '');
 	return path || '/';
 }
@@ -23,6 +24,13 @@ export function normalizePath(pathname: string): string {
 export function isPublicPath(pathname: string): boolean {
 	const path = normalizePath(pathname);
 	return PUBLIC_EXACT.has(path) || PUBLIC_PREFIX.some((p) => path.startsWith(p));
+}
+
+/** A request that may change something and that another site made the browser send. */
+export function isForeignWrite(request: Request, origin: string): boolean {
+	if (/^(GET|HEAD|OPTIONS)$/.test(request.method)) return false;
+	const from = request.headers.get('origin');
+	return from !== null && from !== origin;
 }
 
 /** Pages a signed-in user is sent away from. */

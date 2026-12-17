@@ -44,6 +44,17 @@
 		</Notice>
 	{/if}
 
+	{#if firewall.active && firewall.dockerOpen.length > 0}
+		<Notice tone="warn" title={m.security_finding_docker_ports()} testid="docker-open">
+			<p>{m.security_docker_open_desc()}</p>
+			<ul>
+				{#each firewall.dockerOpen as c (c.name)}
+					<li><code>{c.name}</code> · {c.ports.join(', ')}</li>
+				{/each}
+			</ul>
+		</Notice>
+	{/if}
+
 	<CardGrid>
 		<SectionCard title={m.security_firewall_title()} description={m.security_firewall_desc()}>
 			<SwitchRow

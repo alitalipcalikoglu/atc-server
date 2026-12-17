@@ -2,11 +2,42 @@ import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, lt, ne } from 'drizzle-orm';
 import { getDb, type Db } from '../db/index.js';
 import { session, user } from '../db/schema.js';
+import { getSetting, setSetting } from '../settings.js';
+import { DEFAULT_SESSION_DAYS, type SessionDays } from '#lib/session-lifetime.js';
 
 export const SESSION_COOKIE = 'atc_session';
 export const SESSION_MAX_PER_USER = 5;
-export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const SESSION_TOUCH_MS = 5 * 60 * 1000;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const NEVER = new Date('9999-12-31T00:00:00.000Z');
+
+export const sessionDays = (database: Db = getDb()): SessionDays =>
+	getSetting('session_days', database) ?? DEFAULT_SESSION_DAYS;
+
+const expiryAfter = (from: number, days: SessionDays): Date =>
+	days === 0 ? NEVER : new Date(from + days * DAY_MS);
+
+/** Applies to the sessions that are open too, counted from their last use. */
+export function setSessionDays(days: SessionDays, database: Db = getDb()): void {
+	setSetting('session_days', days, database);
+	for (const s of database.select().from(session).all())
+		database
+			.update(session)
+			.set({ expiresAt: expiryAfter(Date.parse(s.lastSeenAt), days).toISOString() })
+			.where(eq(session.id, s.id))
+			.run();
+}
+
+/** Whether the session is still open; unlike `validateSession` this does not count as a use. */
+export function sessionOpen(id: string, database: Db = getDb(), now = Date.now()): boolean {
+	const row = database
+		.select({ expiresAt: session.expiresAt })
+		.from(session)
+		.where(eq(session.id, id))
+		.get();
+	return !!row && Date.parse(row.expiresAt) > now;
+}
 
 export interface SessionInfo {
 	id: string;
@@ -41,7 +72,7 @@ export function createSession(
 	now = Date.now()
 ): NewSession {
 	const token = randomBytes(32).toString('base64url');
-	const expiresAt = new Date(now + SESSION_TTL_MS);
+	const expiresAt = expiryAfter(now, sessionDays(database));
 	database.transaction((tx) => {
 		tx.insert(session)
 			.values({
@@ -67,12 +98,17 @@ export function createSession(
 	return { token, expiresAt };
 }
 
-/** Resolve a cookie token. Slides `last_seen_at` at most once per 5 minutes. */
+/**
+ * Resolve a cookie token. Slides `last_seen_at` at most once per 5 minutes; `touched` says that it
+ * did, and the cookie has to follow.
+ */
 export function validateSession(
 	token: string | undefined,
 	database: Db = getDb(),
-	now = Date.now()
-): { user: SessionUser; session: SessionInfo } | null {
+	now = Date.now(),
+	/** False for a check that is no use of the panel. */
+	touch = true
+): { user: SessionUser; session: SessionInfo; touched: boolean } | null {
 	if (!token) return null;
 	const id = hashToken(token);
 	const row = database
@@ -90,11 +126,12 @@ export function validateSession(
 		return null;
 	}
 	let info: SessionInfo = row.s;
-	if (now - Date.parse(row.s.lastSeenAt) >= SESSION_TOUCH_MS) {
+	const touched = touch && now - Date.parse(row.s.lastSeenAt) >= SESSION_TOUCH_MS;
+	if (touched) {
 		info = {
 			...row.s,
 			lastSeenAt: new Date(now).toISOString(),
-			expiresAt: new Date(now + SESSION_TTL_MS).toISOString()
+			expiresAt: expiryAfter(now, sessionDays(database)).toISOString()
 		};
 		database
 			.update(session)
@@ -102,7 +139,7 @@ export function validateSession(
 			.where(eq(session.id, id))
 			.run();
 	}
-	return { user: row.u, session: info };
+	return { user: row.u, session: info, touched };
 }
 
 export function deleteSession(id: string, database: Db = getDb()): void {

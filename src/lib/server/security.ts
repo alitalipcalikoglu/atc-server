@@ -1,6 +1,7 @@
 // Host access controls for the Security page: ufw firewall, sshd settings and authorized keys,
 // fail2ban and the shell users (password / sudo). Thin, typed wrappers over the agent ops with an
 // in-process fake under ATC_E2E_FAKE_STATS=1 so the UI can be tested without root.
+import type { SecurityFindingCode } from '#lib/security.js';
 import { agent } from '#lib/server/agent/client.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import type {
@@ -403,21 +404,17 @@ export function installFail2ban(d: Deps = {}): Job {
 }
 
 /** A short list of what is wrong, for the Security overview and the home page warning. */
-export type SecurityFinding =
-	| 'firewall_off'
-	| 'firewall_missing'
-	| 'ssh_password_on'
-	| 'ssh_root_password'
-	| 'fail2ban_missing'
-	| 'fail2ban_inactive';
+export type SecurityFinding = SecurityFindingCode;
 export function securityFindings(
 	fw: FirewallStatus,
 	ssh: SshConfig,
-	f2b: Fail2banStatus
+	f2b: Fail2banStatus,
+	dockerOpen: readonly unknown[] = []
 ): SecurityFinding[] {
 	const out: SecurityFinding[] = [];
 	if (!fw.installed) out.push('firewall_missing');
 	else if (!fw.active) out.push('firewall_off');
+	else if (dockerOpen.length) out.push('docker_ports_open');
 	if (ssh.passwordAuthentication) out.push('ssh_password_on');
 	if (ssh.permitRootLogin === 'yes') out.push('ssh_root_password');
 	if (!f2b.installed) out.push('fail2ban_missing');

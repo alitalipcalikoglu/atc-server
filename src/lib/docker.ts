@@ -315,6 +315,26 @@ export function formatPorts(
 	return [...seen];
 }
 
+/**
+ * Containers whose ports are published on every address. Docker forwards those before the firewall
+ * rules are asked, so its "deny" does not cover them.
+ */
+export function openToInternet(
+	containers: readonly {
+		name: string;
+		state: string;
+		ports: readonly { ip: string | null; host: number | null; container: number; proto: string }[];
+	}[]
+): { name: string; ports: string[] }[] {
+	return containers
+		.filter((c) => c.state === 'running')
+		.map((c) => ({
+			name: c.name,
+			ports: formatPorts(c.ports.filter((p) => !/^(127\.|::1$)/.test(p.ip ?? '')))
+		}))
+		.filter((c) => c.ports.length > 0);
+}
+
 /** Image shown in lists: its first tag, or the short id for an untagged one. */
 export const imageName = (tags: readonly string[], id: string): string => tags[0] ?? id;
 

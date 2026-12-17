@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { getDb, type Db } from './db/index.js';
 import { setting } from './db/schema.js';
 import { CLOCKS, DATE_STYLES } from '#lib/datetime.js';
+import { SESSION_DAYS } from '#lib/session-lifetime.js';
 
 /** One zod schema per setting key. Unknown keys are rejected at compile time. */
 export const settingSchemas = {
@@ -13,6 +14,8 @@ export const settingSchemas = {
 		dateStyle: z.enum(DATE_STYLES).default('ymd'),
 		clock: z.enum(CLOCKS).default('24')
 	}),
+	/** Days without use after which a sign-in ends (0 = never). */
+	session_days: z.literal(SESSION_DAYS),
 	/** The owner's own words about this server (Server › Settings › Identity). */
 	server_note: z.string().trim().min(1).max(500),
 	/** The address the internet sees, as last asked by the user. */
@@ -115,6 +118,7 @@ export const settingSchemas = {
 					prerelease: z.boolean(),
 					downloadUrl: z.string(),
 					sha256: z.string().nullable(),
+					signatureUrl: z.string().nullable().default(null),
 					htmlUrl: z.string()
 				})
 				.nullable(),

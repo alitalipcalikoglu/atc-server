@@ -8,6 +8,7 @@ export type SecurityTab = (typeof SECURITY_TABS)[number];
 export type SecurityFindingCode =
 	| 'firewall_off'
 	| 'firewall_missing'
+	| 'docker_ports_open'
 	| 'ssh_password_on'
 	| 'ssh_root_password'
 	| 'fail2ban_missing'
@@ -18,6 +19,7 @@ export type Severity = 'high' | 'medium' | 'low';
 export const FINDING_META: Record<SecurityFindingCode, { severity: Severity; tab: SecurityTab }> = {
 	firewall_off: { severity: 'high', tab: 'firewall' },
 	firewall_missing: { severity: 'high', tab: 'firewall' },
+	docker_ports_open: { severity: 'medium', tab: 'firewall' },
 	ssh_password_on: { severity: 'medium', tab: 'ssh' },
 	ssh_root_password: { severity: 'high', tab: 'ssh' },
 	fail2ban_missing: { severity: 'medium', tab: 'fail2ban' },
@@ -119,6 +121,8 @@ export type FirewallView = {
 	sshPort: number;
 	sshOpen: boolean;
 	rules: readonly RuleView[];
+	/** Containers the internet reaches past the firewall, each with its open ports. */
+	dockerOpen: readonly { name: string; ports: readonly string[] }[];
 };
 export type SshView = {
 	port: number;

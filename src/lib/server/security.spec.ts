@@ -114,5 +114,7 @@ describe('security adapter', () => {
 			'firewall_off',
 			'ssh_password_on'
 		]);
+		const on = { ...(await firewallStatus()), active: true };
+		expect(securityFindings(on, await sshConfig(), st, [{}])).toContain('docker_ports_open');
 	});
 });

@@ -5,6 +5,7 @@
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import ComboboxField from '#lib/components/app/ComboboxField.svelte';
+	import InlineSave from '#lib/components/app/InlineSave.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -21,6 +22,7 @@
 	import UpdatesTab from './UpdatesTab.svelte';
 	import { CLOCKS, DATE_STYLES, formatInstant, SAMPLE_INSTANT } from '#lib/datetime.js';
 	import { formatDateTime } from '#lib/format.js';
+	import { SESSION_DAYS } from '#lib/session-lifetime.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 	import LogOutIcon from '@lucide/svelte/icons/log-out';
@@ -105,6 +107,17 @@
 				{ timeOnly: true }
 			)
 		})
+	}));
+
+	let lifetime = $derived(String(data.sessionDays));
+	const lifetimeOptions = SESSION_DAYS.map((days) => ({
+		value: String(days),
+		label:
+			days === 0
+				? m.sessions_lifetime_never()
+				: days === 120
+					? m.sessions_lifetime_months({ count: 4 })
+					: m.sessions_lifetime_days({ count: days })
 	}));
 
 	type Session = PageProps['data']['sessions'][number];
@@ -448,6 +461,22 @@
 				{#if sessionsForm?.revoked !== undefined}
 					<Notice tone="ok" title={m.sessions_revoked({ count: sessionsForm.revoked })} />
 				{/if}
+				<InlineSave
+					action="sessionDays"
+					fields={{ days: lifetime }}
+					changed={lifetime !== String(data.sessionDays)}
+					submitLabel={m.sessions_lifetime_save()}
+					done={() => m.sessions_lifetime_saved()}
+				>
+					<SelectField
+						id="session-days"
+						name="days"
+						label={m.sessions_lifetime()}
+						help={m.sessions_lifetime_help()}
+						options={lifetimeOptions}
+						bind:value={lifetime}
+					/>
+				</InlineSave>
 				<RecordTable
 					label={m.settings_sessions_title()}
 					items={data.sessions}

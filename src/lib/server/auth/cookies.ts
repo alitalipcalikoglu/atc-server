@@ -12,8 +12,12 @@ export function cookieOptions(maxAgeSeconds?: number) {
 	};
 }
 
+/** Browsers keep a cookie for 400 days at most; every visit renews it. */
+const COOKIE_MAX_MS = 400 * 24 * 60 * 60 * 1000;
+
 export function setSessionCookie(cookies: Cookies, token: string, expiresAt: Date): void {
-	cookies.set(SESSION_COOKIE, token, { ...cookieOptions(), expires: expiresAt });
+	const expires = new Date(Math.min(expiresAt.getTime(), Date.now() + COOKIE_MAX_MS));
+	cookies.set(SESSION_COOKIE, token, { ...cookieOptions(), expires });
 }
 
 export function clearSessionCookie(cookies: Cookies): void {

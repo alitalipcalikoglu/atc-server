@@ -7,17 +7,24 @@ import {
 	localizeHref
 } from '#lib/paraglide/runtime.js';
 import { paraglideMiddleware } from '#lib/paraglide/server.js';
-import { SESSION_COOKIE, validateSession } from '#lib/server/auth/sessions.js';
-import { clearSessionCookie } from '#lib/server/auth/cookies.js';
+import { SESSION_COOKIE, sessionOpen, validateSession } from '#lib/server/auth/sessions.js';
+import { clearSessionCookie, setSessionCookie } from '#lib/server/auth/cookies.js';
 import { pruneLoginAttempts } from '#lib/server/auth/login.js';
 import { ensureSetupToken } from '#lib/server/auth/setup.js';
 import { isSetupDone } from '#lib/server/auth/users.js';
 import { config } from '#lib/server/config.js';
 import { migrateOnBoot } from '#lib/server/db/index.js';
 import { applyDateTimePrefs } from '#lib/server/datetime-prefs.js';
-import { isGuestOnlyPath, isPublicPath, normalizePath } from '#lib/server/security/routes.js';
+import {
+	isForeignWrite,
+	isGuestOnlyPath,
+	isPublicPath,
+	normalizePath
+} from '#lib/server/security/routes.js';
 import { randomBytes } from 'node:crypto';
 import { cspFor, mergeKitScriptSrc } from '#lib/server/security/csp.js';
+import { HSTS_SECONDS, leavingHttps } from '#lib/server/panel-domain.js';
+import { whileOpen } from '#lib/server/sse.js';
 import { parseTheme, THEME_COOKIE } from '#lib/server/theme.js';
 import { startSampler } from '#lib/server/metrics.js';
 import { startContainerSites } from '#lib/server/container-sites.js';
@@ -89,6 +96,8 @@ const handleThemeAndHeaders: Handle = async ({ event, resolve }) => {
 		'Content-Security-Policy',
 		mergeKitScriptSrc(cspFor(event.url.host, nonce), headers.get('Content-Security-Policy'))
 	);
+	if (event.url.protocol === 'https:')
+		headers.set('Strict-Transport-Security', `max-age=${leavingHttps() ? 0 : HSTS_SECONDS}`);
 	headers.set('X-Content-Type-Options', 'nosniff');
 	headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
 	headers.set('X-Frame-Options', 'DENY');
@@ -100,14 +109,21 @@ function redirectTo(location: string): Response {
 	return new Response(null, { status: 303, headers: { location, 'Cache-Control': 'no-store' } });
 }
 
-const handleAuth: Handle = ({ event, resolve }) => {
+const handleAuth: Handle = async ({ event, resolve }) => {
+	// SvelteKit checks form posts only; a JSON body is refused here too
+	if (isForeignWrite(event.request, event.url.origin))
+		return new Response('Cross-site request refused', { status: 403 });
 	const token = event.cookies.get(SESSION_COOKIE);
-	const found = building ? null : validateSession(token);
+	const { pathname } = event.url;
+	// what server/index.mjs asks for an open terminal; its answer does not reach the browser's cookies
+	const own = normalizePath(pathname).startsWith('/api/terminal/');
+	const found = building ? null : validateSession(token, undefined, undefined, !own);
 	event.locals.user = found?.user ?? null;
 	event.locals.session = found?.session ?? null;
 	if (token && !found) clearSessionCookie(event.cookies);
+	if (token && found?.touched)
+		setSessionCookie(event.cookies, token, new Date(found.session.expiresAt));
 
-	const pathname = event.url.pathname;
 	if (!found && !isPublicPath(pathname)) {
 		if (normalizePath(pathname).startsWith('/api/')) {
 			return new Response(JSON.stringify({ error: 'unauthorized' }), {
@@ -121,7 +137,14 @@ const handleAuth: Handle = ({ event, resolve }) => {
 		return redirectTo(loginPath(next));
 	}
 	if (found && isGuestOnlyPath(pathname)) return redirectTo(localizeHref('/'));
-	return resolve(event);
+	const response = await resolve(event);
+	if (!found || !response.body) return response;
+	if (!response.headers.get('content-type')?.startsWith('text/event-stream')) return response;
+	const { id } = found.session;
+	return new Response(
+		whileOpen(response.body, () => sessionOpen(id)),
+		response
+	);
 };
 
 export const handle: Handle = sequence(handleParaglide, handleThemeAndHeaders, handleAuth);

@@ -6,10 +6,13 @@ import {
 	describeUserAgent,
 	listSessions,
 	revokeOtherSessions,
+	sessionDays,
+	setSessionDays,
 	revokeSession
 } from '#lib/server/auth/sessions.js';
 import { getUserById, recoveryHashes, USERNAME_RE } from '#lib/server/auth/users.js';
 import { audit } from '#lib/server/audit.js';
+import { SESSION_DAYS } from '#lib/session-lifetime.js';
 import { applyDateTimePrefs, loadDateTimePrefs } from '#lib/server/datetime-prefs.js';
 import { CLOCKS, DATE_STYLES, validZone, zoneOptions } from '#lib/datetime.js';
 import { getDb } from '#lib/server/db/index.js';
@@ -86,6 +89,7 @@ export const load: PageServerLoad = async (event) => {
 		currentSessionId: locals.session!.id,
 		dateTime: loadDateTimePrefs(),
 		zones: onGeneral ? zoneOptions() : [],
+		sessionDays: sessionDays(),
 		sessions: (tab === 'security' ? listSessions(current.id) : []).map((s) => ({
 			id: s.id,
 			createdAt: s.createdAt,
@@ -393,6 +397,8 @@ export const actions: Actions = {
 			.set({ passwordHash: await hashPassword(password), updatedAt: new Date().toISOString() })
 			.where(eq(user.id, row.id))
 			.run();
+		// whoever knew the old password may be signed in with it
+		revokeOtherSessions(row.id, locals.session!.id);
 		audit(row.username, 'account.password.update', undefined, undefined, getClientAddress());
 		return { kind: 'password' as const, saved: true as const };
 	},
@@ -489,6 +495,19 @@ export const actions: Actions = {
 			getClientAddress()
 		);
 		return { kind: 'codes' as const, codes };
+	},
+
+	sessionDays: async (event) => {
+		requireSudo(event);
+		const { request, locals, getClientAddress } = event;
+		const days = z.coerce.number().pipe(z.literal(SESSION_DAYS));
+		const parsed = await parseForm(request, z.object({ days }).strict());
+		if (!parsed.data)
+			return { kind: 'sessionDays' as const, ok: false as const, error: m.error_form_invalid() };
+		setSessionDays(parsed.data.days);
+		const { username } = locals.user!;
+		audit(username, 'settings.session_days', 'session_days', parsed.data, getClientAddress());
+		return { kind: 'sessionDays' as const, ok: true as const };
 	},
 
 	revokeSession: async (event) => {

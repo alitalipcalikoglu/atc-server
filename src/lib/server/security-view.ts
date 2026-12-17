@@ -1,6 +1,8 @@
 // Read side of the Security page: one loader per tab that turns the agent answers into the plain
 // view models the components render, plus the findings count the panel home shows.
 import type { RequestEvent } from '@sveltejs/kit';
+import { openToInternet } from '#lib/docker.js';
+import { listContainers } from '#lib/server/docker.js';
 import { jobHooks } from '#lib/server/jobs.js';
 import {
 	FAIL2BAN_INSTALL_JOB,
@@ -51,12 +53,13 @@ export const invalidateFindings = (): void => findingsCache.invalidate();
 
 /** What is wrong right now; `null` when the host cannot be queried. */
 export async function findingsNow(): Promise<SecurityFindingCode[] | null> {
-	const [fw, ssh, f2b] = await Promise.all([
+	const [fw, ssh, f2b, open] = await Promise.all([
 		soft(firewallStatus()),
 		soft(sshConfig()),
-		soft(fail2banStatus())
+		soft(fail2banStatus()),
+		dockerOpen()
 	]);
-	return fw && ssh && f2b ? securityFindings(fw, ssh, f2b) : null;
+	return fw && ssh && f2b ? securityFindings(fw, ssh, f2b, open) : null;
 }
 
 export type SecurityData = {
@@ -67,13 +70,18 @@ export type SecurityData = {
 	fail2ban: Fail2banView | null;
 };
 
-function toFirewallView(fw: FirewallStatus): FirewallView {
+/** None without Docker, and none when it does not answer: the page works without it. */
+const dockerOpen = async (): Promise<FirewallView['dockerOpen']> =>
+	openToInternet((await soft(listContainers(false))) ?? []);
+
+function toFirewallView(fw: FirewallStatus, open: FirewallView['dockerOpen']): FirewallView {
 	return {
 		tool: fw.tool,
 		installed: fw.installed,
 		active: fw.active,
 		sshPort: fw.sshPort,
 		sshOpen: sshAllowed(fw.rules, fw.sshPort),
+		dockerOpen: open,
 		rules: fw.rules.map((r) => ({
 			num: r.num,
 			to: r.to,
@@ -104,15 +112,16 @@ export async function usersView(): Promise<UserView[] | null> {
 /** Loads only what the tab shows; the overview needs all three status sources. */
 export async function loadSecurity(tab: SecurityTab): Promise<SecurityData> {
 	const all = tab === 'overview';
-	const [fw, ssh, f2b, users] = await Promise.all([
+	const [fw, ssh, f2b, users, open] = await Promise.all([
 		all || tab === 'firewall' ? soft(firewallStatus()) : null,
 		all || tab === 'ssh' ? soft(sshConfig()) : null,
 		all || tab === 'fail2ban' ? soft(fail2banStatus()) : null,
-		tab === 'users' ? usersView() : null
+		tab === 'users' ? usersView() : null,
+		all || tab === 'firewall' ? dockerOpen() : []
 	]);
 	return {
-		findings: all && fw && ssh && f2b ? securityFindings(fw, ssh, f2b) : [],
-		firewall: fw && toFirewallView(fw),
+		findings: all && fw && ssh && f2b ? securityFindings(fw, ssh, f2b, open) : [],
+		firewall: fw && toFirewallView(fw, open),
 		ssh: ssh && { ...ssh },
 		users,
 		fail2ban: f2b && { ...f2b }

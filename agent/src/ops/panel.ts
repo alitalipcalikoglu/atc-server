@@ -129,6 +129,8 @@ defineOp('panel.update.start', async ({ source }) => {
 	else {
 		args.push('--url', source.url);
 		if (source.sha256) args.push('--sha256', source.sha256);
+		if (source.signatureUrl) args.push('--sig-url', source.signatureUrl);
+		if (source.requireSignature) args.push('--require-signature');
 		if (source.token) {
 			const tokenFile = `${UPDATE_RUN_DIR}/update-${id}.token`;
 			await writeFile(tokenFile, `Authorization: Bearer ${source.token}\n`, { mode: 0o600 });

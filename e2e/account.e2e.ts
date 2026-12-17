@@ -1,4 +1,12 @@
-import { readAdmin, writeAdmin, sessionExists, injectSession, deleteSessionRow } from './auth';
+import {
+	deleteSessionRow,
+	injectSession,
+	ownAccount,
+	readAdmin,
+	sessionExists,
+	withDb,
+	writeAdmin
+} from './auth';
 import { expect, ownTest } from './fixtures';
 
 // These tests change the shared administrator (password, username, recovery codes), so they run
@@ -22,8 +30,9 @@ ownTest('settings never show a re-verification notice or prompt after sign-in', 
 
 ownTest('changing the password validates and applies without a second code', async ({ own }) => {
 	ownTest.setTimeout(150_000);
-	const { page } = own;
+	const { page, session } = own;
 	const admin = readAdmin();
+	const account = ownAccount(session.id);
 	const next = 'Another-Strong-Pass-77';
 	const fill = async (current: string, password: string, confirm: string) => {
 		await page.getByLabel('Mevcut parola').fill(current);
@@ -32,6 +41,14 @@ ownTest('changing the password validates and applies without a second code', asy
 		await page.getByRole('button', { name: 'Parolayı değiştir' }).click();
 	};
 
+	const other = injectSession();
+	withDb((db) =>
+		db
+			.prepare(
+				'update session set user_id = (select user_id from session where id = ?) where id = ?'
+			)
+			.run(session.id, other.id)
+	);
 	await page.goto('/settings?tab=account');
 
 	await fill('wrong-current-password', next, next);
@@ -43,33 +60,32 @@ ownTest('changing the password validates and applies without a second code', asy
 
 	await fill(admin.password, next, next);
 	await expect(page.getByRole('status').filter({ hasText: 'Parola değiştirildi.' })).toBeVisible();
-	// Restore, so later tests and logins keep working.
-	await fill(next, admin.password, admin.password);
-	await expect(page.getByRole('status').filter({ hasText: 'Parola değiştirildi.' })).toBeVisible();
+	// whoever signed in with the old password is out, this browser stays
+	expect(sessionExists(other.id)).toBe(false);
+	await page.reload();
+	await expect(page.getByLabel('Mevcut parola')).toBeVisible();
+	account.remove();
 });
 
 ownTest('the username can be changed and is validated', async ({ own }) => {
-	const { page } = own;
-	const admin = readAdmin();
+	const { page, session } = own;
+	const account = ownAccount(session.id);
+	const renamed = `${account.username}-new`;
 	await page.goto('/settings?tab=account');
 	const field = page.getByLabel('Kullanıcı adı');
-	await expect(field).toHaveValue(admin.username);
+	await expect(field).toHaveValue(account.username);
 	await field.fill('A B');
 	await page.getByRole('button', { name: 'Kaydet' }).click();
 	await expect(page.getByText(/3-32 karakter olmalı/)).toBeVisible();
 	await expect(field).toHaveValue('a b');
-	await field.fill('e2e-renamed');
+	await field.fill(renamed);
 	await page.getByRole('button', { name: 'Kaydet' }).click();
 	await expect(
 		page.getByRole('status').filter({ hasText: 'Kullanıcı adı kaydedildi.' })
 	).toBeVisible();
 	await page.reload();
-	await expect(page.getByTestId('current-user').first()).toHaveText('e2e-renamed');
-	await field.fill(admin.username);
-	await page.getByRole('button', { name: 'Kaydet' }).click();
-	await expect(
-		page.getByRole('status').filter({ hasText: 'Kullanıcı adı kaydedildi.' })
-	).toBeVisible();
+	await expect(page.getByTestId('current-user').first()).toHaveText(renamed);
+	account.remove();
 });
 
 ownTest(
@@ -122,7 +138,6 @@ ownTest(
 		await expect(second.page.getByRole('alert')).toContainText('Kod geçersiz veya süresi dolmuş.');
 		await second.context.close();
 		// Drop the session the first login created.
-		const { withDb } = await import('./auth');
 		withDb((db) =>
 			db
 				.prepare(
@@ -175,5 +190,33 @@ ownTest(
 		} finally {
 			deleteSessionRow(other.id);
 		}
+	}
+);
+
+ownTest(
+	'the session length is chosen in the settings and covers open sessions',
+	async ({ own }) => {
+		const { page, session } = own;
+		const daysLeft = () =>
+			withDb((db) => {
+				const row = db.prepare('select expires_at from session where id = ?').get(session.id);
+				return (Date.parse((row as { expires_at: string }).expires_at) - Date.now()) / 86_400_000;
+			});
+		const choose = async (name: string) => {
+			await page.getByLabel('Oturum süresi').click();
+			await page.getByRole('option', { name, exact: true }).click();
+			await page.getByRole('button', { name: 'Süreyi kaydet' }).click();
+			await expect(page.getByRole('button', { name: 'Süreyi kaydet' })).toBeDisabled();
+		};
+		await page.goto('/settings?tab=security');
+		await expect(page.getByLabel('Oturum süresi')).toContainText('30 gün');
+		await choose('4 ay');
+		await expect.poll(daysLeft).toBeGreaterThan(119);
+		await choose('Süresiz');
+		await expect.poll(daysLeft).toBeGreaterThan(100_000);
+		await choose('30 gün');
+		await expect.poll(daysLeft).toBeLessThan(31);
+		await page.reload();
+		await expect(page.getByLabel('Oturum süresi')).toContainText('30 gün');
 	}
 );

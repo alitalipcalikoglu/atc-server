@@ -8,11 +8,14 @@ import {
 	listSessions,
 	revokeOtherSessions,
 	SESSION_TOUCH_MS,
-	SESSION_TTL_MS,
+	sessionOpen,
+	setSessionDays,
 	sudoActive,
 	validateSession
 } from './sessions.js';
 
+const DAY = 24 * 60 * 60 * 1000;
+const SESSION_TTL_MS = 30 * DAY;
 let db: Db;
 let userId: number;
 
@@ -67,6 +70,28 @@ describe('sessions', () => {
 		const { token } = createSession(userId, {}, db, t0);
 		expect(validateSession(token, db, t0 + SESSION_TTL_MS + 1)).toBeNull();
 		expect(db.select().from(session).all()).toHaveLength(0);
+	});
+
+	it('ends after the chosen time, for the sessions that are open too', () => {
+		const t0 = Date.now();
+		const { token } = createSession(userId, {}, db, t0);
+		setSessionDays(1, db);
+		expect(sessionOpen(hashToken(token), db, t0 + DAY - 1000)).toBe(true);
+		expect(sessionOpen(hashToken(token), db, t0 + DAY + 1000)).toBe(false);
+		setSessionDays(0, db);
+		const never = createSession(userId, {}, db, t0);
+		for (const x of [token, never.token])
+			expect(validateSession(x, db, t0 + 5000 * DAY)?.touched).toBe(true);
+	});
+
+	it('a check that is no use does not prolong the session', () => {
+		const t0 = Date.now();
+		const { token } = createSession(userId, {}, db, t0);
+		const later = t0 + DAY;
+		const seen = validateSession(token, db, later, false)!;
+		expect(seen.touched).toBe(false);
+		expect(Date.parse(seen.session.lastSeenAt)).toBe(t0);
+		expect(validateSession(token, db, later)!.touched).toBe(true);
 	});
 
 	it('treats every live session as verified and asks for no second code', () => {

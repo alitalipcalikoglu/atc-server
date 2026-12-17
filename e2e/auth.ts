@@ -117,6 +117,35 @@ export function injectSession(
 	return { token, id, ip };
 }
 
+/**
+ * Moves a session to an account of its own with the administrator's password. What changes the
+ * account (a new password ends every other session) then leaves the parallel tests alone.
+ */
+export function ownAccount(sessionId: string): { username: string; remove: () => void } {
+	// sorts after the administrator, whom the helpers above take with `limit 1`
+	const username = `zz-${randomBytes(4).toString('hex')}`;
+	withDb((db) => {
+		const { lastInsertRowid } = db
+			.prepare(
+				`insert into user (username, password_hash, created_at, updated_at)
+				 select ?, password_hash, created_at, updated_at from user order by id limit 1`
+			)
+			.run(username);
+		db.prepare('update session set user_id = ? where id = ?').run(lastInsertRowid, sessionId);
+	});
+	return {
+		username,
+		remove: () =>
+			withDb((db) => {
+				const { user_id } = db
+					.prepare('select user_id from session where id = ?')
+					.get(sessionId) as { user_id: number };
+				db.prepare('delete from session where user_id = ?').run(user_id);
+				db.prepare('delete from user where id = ?').run(user_id);
+			})
+	};
+}
+
 export function deleteSessionRow(id: string): void {
 	withDb((db) => db.prepare('delete from session where id = ?').run(id));
 }
