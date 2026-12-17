@@ -37,6 +37,7 @@ function input(s: Session, text: string): void {
 			const cmd = s.line.trim();
 			s.line = '';
 			if (cmd.startsWith('echo ')) output(s, cmd.slice(5) + '\r\n');
+			else if (cmd === 'orange') output(s, '\x1b[38;2;255;100;0mturuncu\x1b[0m\r\n');
 			else if (cmd === 'exit') return s.exit?.(0);
 			else if (cmd) output(s, `fake: ${cmd}: command not found\r\n`);
 			output(s, PROMPT);

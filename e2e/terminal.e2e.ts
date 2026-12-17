@@ -125,6 +125,14 @@ ownTest('runs under the same strict CSP as every page, colours included', async 
 	expect(csp).not.toContain('unsafe-inline');
 	// the theme's sheet is applied: light text on the dark pane
 	await expect(term.locator('.xterm-rows')).toHaveCSS('color', 'rgb(230, 232, 238)');
+	// and so are colours outside the palette, which xterm sets as style attributes
+	await term.click();
+	await page.keyboard.type('orange');
+	await page.keyboard.press('Enter');
+	await expect(term.locator('.xterm-rows span', { hasText: 'turuncu' })).toHaveCSS(
+		'color',
+		'rgb(255, 100, 0)'
+	);
 	expect(blocked).toEqual([]);
 	await page.getByRole('button', { name: 'Oturumu kapat…' }).click();
 	await page.getByRole('button', { name: 'Kapat', exact: true }).click();
