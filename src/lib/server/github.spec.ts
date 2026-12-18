@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { errorFor, parseBody, parseNextLink, TOKEN_RE } from './github.js';
+import { deviceCodeError, errorFor, parseBody, parseNextLink, TOKEN_RE } from './github.js';
 
 describe('github client helpers', () => {
 	it('follows the next link of a paginated answer', () => {
@@ -34,6 +34,15 @@ describe('github client helpers', () => {
 				)
 			)
 		).toMatchObject({ code: 'validation', message: 'Validation Failed: key is already in use' });
+	});
+	it('names an unknown client ID and a switched-off device flow when GitHub refuses one', () => {
+		const res = (status: number, text: string) => ({ status, headers: new Headers(), text });
+		expect(deviceCodeError(res(404, '{"error":"Not Found"}'))?.code).toBe('client_id_unknown');
+		expect(
+			deviceCodeError(res(400, '{"error":"device_flow_disabled","error_description":"x"}'))?.code
+		).toBe('device_flow_disabled');
+		expect(deviceCodeError(res(200, '{"device_code":"d","user_code":"u"}'))).toBeNull();
+		expect(deviceCodeError(res(401, ''))?.code).toBe('unauthorized');
 	});
 	it('accepts the three user token shapes only', () => {
 		expect(TOKEN_RE.test('ghp_' + 'a'.repeat(36))).toBe(true);

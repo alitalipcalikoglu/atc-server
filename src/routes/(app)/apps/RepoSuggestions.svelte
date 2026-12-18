@@ -7,6 +7,7 @@
 	import { RowActions } from '#lib/row-actions.svelte.js';
 	import type { RepoProfile } from '#lib/server/repo-profile.js';
 	import CheckboxList from '#lib/components/app/CheckboxList.svelte';
+	import JobLog from '#lib/components/app/JobLog.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
@@ -38,6 +39,23 @@
 			: !!values.url && !!values.branch
 	);
 
+	// the Node version the repository asks for, downloaded now instead of at the first deploy
+	let nodeJob = $state<string | null>(null);
+	async function installNode(version: string): Promise<void> {
+		await verbs.run(
+			'install',
+			{ version },
+			(data) => {
+				const id = (data as { jobId?: unknown }).jobId;
+				nodeJob = typeof id === 'string' && id ? id : null;
+			},
+			{ failed: (e) => (error = e) }
+		);
+	}
+	function nodeInstalled(ok: boolean): void {
+		if (ok && found?.node) found.node = { ...found.node, installed: true };
+	}
+
 	async function inspect(): Promise<void> {
 		error = null;
 		const fields = {
@@ -54,6 +72,7 @@
 
 	function take(f: Found): void {
 		found = f;
+		nodeJob = null;
 		env = (f.profile?.env ?? []).map((e) => ({
 			key: e.key,
 			value: e.secret ? generatePassword(48) : e.example,
@@ -114,6 +133,23 @@
 					{m.apps_inspect_node_any()}
 				{/if}
 			</p>
+			{#if nodeJob}
+				<!-- the download stays in view when it ends: what was done, and that it went well -->
+				<JobLog jobId={nodeJob} onend={(ok: boolean) => nodeInstalled(ok)} logClass="h-40" />
+			{:else if found.node?.version && !found.node.installed}
+				{@const version = found.node.version}
+				<div>
+					<LoadingButton
+						type="button"
+						variant="secondary"
+						class="tap"
+						loading={verbs.busy('install')}
+						onclick={() => void installNode(version)}
+					>
+						{m.apps_inspect_node_install({ version })}
+					</LoadingButton>
+				</div>
+			{/if}
 			<p class="text-sm">
 				{m.apps_inspect_pm({ name: p.packageManager.name, source: p.packageManager.source })}
 			</p>

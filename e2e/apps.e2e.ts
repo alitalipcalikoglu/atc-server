@@ -772,3 +772,26 @@ ownTest(
 		await expect(page.getByLabel('Kalıcı yollar')).toHaveValue('uploads');
 	}
 );
+
+ownTest(
+	'offers to download the Node version the repository asks for, in one click',
+	async ({ own }, t) => {
+		const { page } = own;
+		// a version of its own per project: the fake server keeps what was downloaded
+		const major = t.project.name === 'desktop' ? 19 : 17;
+		const dialog = await openCreate(page);
+		await dialog.getByLabel('Depo adresi').fill(`https://github.com/acme/node-${major}.git`);
+		await dialog.getByRole('button', { name: 'Depoyu incele' }).click();
+		const found = dialog.getByTestId('repo-suggestions');
+		const node = found.getByTestId('inspect-node');
+		await expect(node).toContainText('ilk dağıtımda indirilir');
+		await found.getByRole('button', { name: `Node v${major}.11.0'ı şimdi indir` }).click();
+		await expect(found.getByTestId('log-row').filter({ hasText: 'verified sha256' })).toBeVisible();
+		await expect(node).toHaveText(
+			`Depo Node ${major} istiyor (.nvmrc). Sunucuda kurulu v${major}.11.0 kullanılacak.`
+		);
+		await expect(found.getByRole('button', { name: /şimdi indir/ })).toHaveCount(0);
+		await expectNoOverflow(page);
+		expect(auditActions()).toContain('apps.runtime.install');
+	}
+);

@@ -46,7 +46,8 @@ function fakeProbe(url: string): ProbeResult {
 		ok: true,
 		profile: profileRepo(['package-lock.json', 'public/uploads/.gitkeep'], {
 			'package.json': '{"scripts":{"start":"node server.js"}}',
-			'.nvmrc': '22\n',
+			// E2E: `node-<major>` in the address asks for that version (one the server lacks)
+			'.nvmrc': `${/node-(\d+)/.exec(url)?.[1] ?? '22'}\n`,
 			'.env.example':
 				'DATABASE_URL=file:./data/app.db\nSESSION_SECRET=\nMAIL_FROM=noreply@example.com\n'
 		})

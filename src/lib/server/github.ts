@@ -20,7 +20,16 @@ const BODY_CAP = 8 * 1024 * 1024;
 const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
 export type GitHubErrorCode =
-	'unauthorized' | 'forbidden' | 'not_found' | 'rate_limited' | 'validation' | 'network' | 'other';
+	| 'unauthorized'
+	| 'forbidden'
+	| 'not_found'
+	| 'rate_limited'
+	| 'validation'
+	| 'network'
+	/** The device flow: GitHub does not know the OAuth app's client ID, or the app has it off. */
+	| 'client_id_unknown'
+	| 'device_flow_disabled'
+	| 'other';
 export class GitHubError extends Error {
 	constructor(
 		public readonly code: GitHubErrorCode,
@@ -279,6 +288,19 @@ export async function deleteDeployKey(token: string, fullName: string, id: numbe
 }
 
 // ---- OAuth device flow ---------------------------------------------------------------------------
+/**
+ * Why GitHub refused to start a device flow, or null when it did not. Its 404 means it does not
+ * know the client ID: read as any other 404 it said "repository not found".
+ */
+export function deviceCodeError(
+	res: Pick<SafeResponse, 'status' | 'headers' | 'text'>
+): GitHubError | null {
+	if (res.status === 404) return new GitHubError('client_id_unknown', 'unknown client ID', 404);
+	if (/device_flow_disabled/.test(res.text))
+		return new GitHubError('device_flow_disabled', 'device flow is off', res.status);
+	return res.status === 200 ? null : errorFor(res);
+}
+
 export async function requestDeviceCode(clientId: string): Promise<DeviceCode> {
 	if (fake()) {
 		fakeDevicePolls = 0;
@@ -295,7 +317,8 @@ export async function requestDeviceCode(clientId: string): Promise<DeviceCode> {
 		body: { client_id: clientId, scope: DEVICE_SCOPE },
 		accept: 'application/json'
 	});
-	if (res.status !== 200) throw errorFor(res);
+	const refused = deviceCodeError(res);
+	if (refused) throw refused;
 	const d = JSON.parse(res.text) as {
 		device_code?: string;
 		user_code?: string;

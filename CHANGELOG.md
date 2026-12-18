@@ -5,6 +5,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Eklenenler
+- Uygulamalar: "Depoyu incele" deponun istediği Node sürümü sunucuda yoksa "Node vX'i şimdi indir" düğmesini gösteriyor. İndirme pencereden çıkmadan yapılıyor, günlüğü öneri kutusunda akıyor; bitince sürüm kurulu olarak seçiliyor.
 - Güvenlik › fail2ban: açma/kapama anahtarı. Kapatınca hizmet durur ve açılışta başlamaz, yasaklar kalkar; ayarlar ve paket korunur, yeniden açmak için kurulum gerekmez.
 - Uygulamalar: yeni uygulama penceresinde "Depoyu incele" düğmesi var. Panel depoyu geçici bir klasöre çekip okur, depoya bir şey yazmaz. İstenen Node sürümünü `.nvmrc`, `.node-version`, `.tool-versions`, `volta` ya da `engines` alanından alır. Örnek ortam dosyasındaki değişkenleri doldurulmuş olarak gösterir; parola ve anahtarlar için rastgele değer üretir. SQLite dosyalarını ve yükleme klasörlerini kalıcı yol olarak önerir. Her önerinin hangi dosyadan geldiği yazar ve değiştirilebilir.
 - Uygulamalar: seçilen Node sürümü sunucuda yoksa dağıtım onu önce indirir.
@@ -20,6 +21,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Uygulamalar: başlangıç dosyası, başlatma argümanları ve kalıcı yollar "Gelişmiş ayarlar" düğmesinin arkasında. Panel bunları depodan bulduğu için çoğu uygulama onlara gerek duymaz. Bir alanda hata varsa bölüm kendiliğinden açılır. Dağıtım sekmesindeki dağıtım adımları da "N adımı göster" ile açılır.
 
 ### Düzeltilenler
+- GitHub hesabı ekleme: "GitHub ile yetkilendir"de GitHub istemci kimliğini tanımadığında panel "Depo bulunamadı ya da anahtarın bu depoda yönetici yetkisi yok" diyordu. Artık kimliğin tanınmadığını ya da uygulamada cihaz onayının kapalı olduğunu açıkça söylüyor.
 - Onay pencereleri: tehlikeli işlemlerin onay penceresinde "Vazgeç" de işlemi çalıştırıyordu (örneğin yedeğin içindekilerinden geri yükleme). Bu, panelin tüm onay pencerelerinde düzeltildi.
 - Güvenlik › SSH: root girişi "Yalnızca anahtar" olarak kaydedilirken root'un anahtarı olup olmadığına bakılmıyordu. Anahtar yoksa artık kaydedilmiyor ve alanın altında nedeni yazıyor; ajan da aynı denetimi yapıyor.
 - Giriş: panelde HTTPS kapalıyken giriş ekranı `https://` ile açıldığında (ya da önünde Cloudflare gibi bir vekil varken) giriş yapılamıyor, ekranda "İstek gönderilemedi" yazıyordu. Panel artık kendi alan adından gelen isteği adres `http` ya da `https` olsun kabul ediyor; başka sitelerden gelen istekler yine reddediliyor. Reddedilen bir istekte "sunucuya ulaşılamıyor" yerine gerçek neden yazıyor.

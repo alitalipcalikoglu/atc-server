@@ -36,6 +36,10 @@ export function githubMessage(err: unknown): string {
 			return m.git_error_validation({ message: err.message });
 		case 'network':
 			return m.git_error_network({ message: err.message });
+		case 'client_id_unknown':
+			return m.git_error_client_id_unknown();
+		case 'device_flow_disabled':
+			return m.git_error_device_flow_disabled();
 		default:
 			return m.git_error_other({ message: err.message });
 	}
