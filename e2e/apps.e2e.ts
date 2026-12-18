@@ -25,10 +25,17 @@ async function openCreate(page: Page): Promise<Locator> {
 }
 
 /** Creates an app with a git source and lands on its deploy tab; returns its id. */
+/** Opens the closed "Gelişmiş ayarlar" part of the app form (start file, arguments, persistent paths). */
+async function openAdvanced(scope: Page | Locator): Promise<void> {
+	const button = scope.getByRole('button', { name: 'Gelişmiş ayarlar' });
+	if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
+}
+
 async function createApp(page: Page, name: string): Promise<string> {
 	const dialog = await openCreate(page);
 	await dialog.getByLabel('Ad', { exact: true }).fill(name);
 	await dialog.getByLabel('Depo adresi').fill(GIT);
+	await openAdvanced(dialog);
 	await dialog.getByLabel('Başlangıç dosyası').fill('server.js');
 	await dialog.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
 	await expect(page).toHaveURL(/\/apps\/[\w-]+\?tab=deploy$/);
@@ -114,6 +121,8 @@ ownTest('deploys from git, then shows the process and the release', async ({ own
 	await expect(page.getByTestId('check-result')).toContainText('aaaaaaa');
 
 	// recipe editor: add a step, save, it runs in the deploy
+	// the steps are closed until asked for
+	await page.getByTestId('recipe').getByRole('button', { name: '3 adımı göster' }).click();
 	await page.getByRole('button', { name: 'Adım ekle' }).click();
 	const steps = page.getByTestId('recipe-step');
 	await expect(steps).toHaveCount(4);
@@ -129,6 +138,7 @@ ownTest('deploys from git, then shows the process and the release', async ({ own
 	await expect(steps.nth(2)).toHaveAttribute('data-enabled', 'false');
 	await expect(page.getByRole('button', { name: 'Adımları kaydet' })).toBeEnabled();
 	await page.reload();
+	await page.getByTestId('recipe').getByRole('button', { name: '4 adımı göster' }).click();
 	await expect(steps).toHaveCount(4);
 	await expect(
 		steps.nth(2).getByRole('switch', { name: 'prune adımı dağıtımda çalışsın' })
@@ -353,12 +363,14 @@ ownTest('settings save, offer cluster mode and the app can be deleted', async ({
 	await expect(page.getByRole('combobox', { name: 'Çalışma kipi' })).toBeEnabled();
 	await page.getByRole('combobox', { name: 'Çalışma kipi' }).click();
 	await page.getByRole('option', { name: 'Küme (cluster)' }).click();
+	await openAdvanced(page);
 	await page.getByLabel('Başlangıç dosyası').fill('build/index.js');
 	await page.getByLabel('Argümanlar').fill('--flag "two words"');
 	await page.getByLabel('Bellek sınırı').fill('512');
 	await page.getByRole('button', { name: 'Kaydet' }).click();
 	await expect(page.getByText(`Cfg ${project(t)} ayarları kaydedildi`)).toBeVisible();
 	await page.reload();
+	await openAdvanced(page);
 	await expect(page.getByLabel('Örnek sayısı')).toHaveValue('2');
 	await expect(page.getByLabel('Başlangıç dosyası')).toHaveValue('build/index.js');
 	await expect(page.getByLabel('Argümanlar')).toHaveValue('--flag "two words"');
@@ -388,6 +400,7 @@ ownTest(
 		await dialog.getByLabel('Ad', { exact: true }).fill(name);
 		await dialog.getByLabel('Depo adresi').fill('git@github.com:acme/workers.git');
 		// the start file is optional: the release's ecosystem file decides
+		await openAdvanced(dialog);
 		await expect(dialog.getByLabel('Başlangıç dosyası')).toHaveValue('');
 		await dialog.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
 		await expect(page).toHaveURL(/\/apps\/[\w-]+\?tab=deploy$/);
@@ -669,6 +682,7 @@ ownTest(
 		await expect(mode).toBeEnabled();
 		await page.getByLabel('Örnek sayısı').fill('1');
 
+		await openAdvanced(page);
 		const paths = page.getByLabel('Kalıcı yollar');
 		await paths.fill('../etc\nuploads');
 		await page.getByRole('button', { name: 'Kaydet' }).click();
@@ -677,6 +691,7 @@ ownTest(
 		await page.getByRole('button', { name: 'Kaydet' }).click();
 		await expect(page.getByText(`Grouped ${project(t)} ayarları kaydedildi`)).toBeVisible();
 		await page.reload();
+		await openAdvanced(page);
 		await expect(page.getByLabel('Kalıcı yollar')).toHaveValue('uploads\nprisma/app.db');
 		await noHorizontalOverflow(page);
 	}
@@ -725,6 +740,7 @@ ownTest(
 		const id = /\/apps\/([\w-]+)\?/.exec(page.url())![1];
 		await page.goto(`/apps/${id}?tab=settings`);
 		await expect(page.getByRole('combobox', { name: 'Node sürümü' })).toContainText('v22.11.0');
+		await openAdvanced(page);
 		await expect(page.getByLabel('Kalıcı yollar')).toHaveValue('data');
 		await page.goto(`/apps/${id}?tab=env`);
 		const vars = page.getByRole('textbox', { name: 'Değişkenler' });
@@ -752,6 +768,7 @@ ownTest(
 		await expect(page.getByText('uploads artık kalıcı')).toBeVisible();
 		await expect(page.getByTestId('release-writes')).toHaveCount(0);
 		await page.goto(`/apps/${id}?tab=settings`);
+		await openAdvanced(page);
 		await expect(page.getByLabel('Kalıcı yollar')).toHaveValue('uploads');
 	}
 );

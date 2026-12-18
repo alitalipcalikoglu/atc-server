@@ -22,6 +22,7 @@
 	import { shortCommit } from '#lib/sites.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import Disclosure from '#lib/components/app/Disclosure.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import SwitchControl from '#lib/components/app/SwitchControl.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
@@ -70,6 +71,11 @@
 	let steps = $state<RecipeDraft[]>(
 		untrack(() => recipe.map((r) => ({ ...r, enabled: r.enabled !== false, id: counter++ })))
 	);
+	// most apps never need their steps changed: closed unless saving them failed
+	let recipeOpen = $state(false);
+	$effect(() => {
+		if (recipeSave.error) recipeOpen = true;
+	});
 	const recipeSave = new FormSubmit({ onok: () => toast.success(m.apps_recipe_saved()) });
 	const recipeJson = $derived(
 		JSON.stringify(
@@ -139,99 +145,105 @@
 
 <SectionCard title={m.apps_recipe_title()} description={m.apps_recipe_desc()} layout="stack">
 	<FormError message={recipeSave.error ?? undefined} />
-	{#if steps.length === 0}
-		<Muted>{m.apps_recipe_empty()}</Muted>
-	{/if}
-	<ol class="flex min-w-0 flex-col gap-4" aria-label={m.apps_recipe_title()}>
-		{#each steps as step, i (step.id)}
-			<li
-				class="grid min-w-0 gap-3 rounded-md border p-3 sm:grid-cols-[auto_1fr_2fr_auto]"
-				data-enabled={step.enabled}
-				data-testid="recipe-step"
-			>
-				<div class="flex h-9 items-center self-end">
-					<SwitchControl
-						checked={step.enabled}
-						disabled={recipeSave.busy}
-						label={m.apps_recipe_enabled({ name: step.name })}
-						title={step.enabled ? m.apps_recipe_on() : m.apps_recipe_off()}
-						onchange={(on: boolean) => void setEnabled(step, on)}
+	<Disclosure
+		label={m.apps_recipe_show({ count: steps.length })}
+		bind:open={recipeOpen}
+		testid="recipe"
+	>
+		{#if steps.length === 0}
+			<Muted>{m.apps_recipe_empty()}</Muted>
+		{/if}
+		<ol class="flex min-w-0 flex-col gap-4" aria-label={m.apps_recipe_title()}>
+			{#each steps as step, i (step.id)}
+				<li
+					class="grid min-w-0 gap-3 rounded-md border p-3 sm:grid-cols-[auto_1fr_2fr_auto]"
+					data-enabled={step.enabled}
+					data-testid="recipe-step"
+				>
+					<div class="flex h-9 items-center self-end">
+						<SwitchControl
+							checked={step.enabled}
+							disabled={recipeSave.busy}
+							label={m.apps_recipe_enabled({ name: step.name })}
+							title={step.enabled ? m.apps_recipe_on() : m.apps_recipe_off()}
+							onchange={(on: boolean) => void setEnabled(step, on)}
+						/>
+					</div>
+					<TextField
+						id="recipe-name-{step.id}"
+						name="step-name-{step.id}"
+						label={m.apps_recipe_name()}
+						bind:value={step.name}
 					/>
-				</div>
-				<TextField
-					id="recipe-name-{step.id}"
-					name="step-name-{step.id}"
-					label={m.apps_recipe_name()}
-					bind:value={step.name}
-				/>
-				<TextField
-					id="recipe-command-{step.id}"
-					name="step-command-{step.id}"
-					label={m.apps_recipe_command()}
-					bind:value={step.command}
-				/>
-				<div class="flex items-end gap-1">
-					<Button
-						type="button"
-						variant="outline"
-						size="icon"
-						class="tap"
-						disabled={i === 0}
-						aria-label={m.apps_recipe_up({ name: step.name })}
-						onclick={() => (steps = moveStep(steps, i, -1))}
-					>
-						<ArrowUpIcon />
-					</Button>
-					<Button
-						type="button"
-						variant="outline"
-						size="icon"
-						class="tap"
-						disabled={i === steps.length - 1}
-						aria-label={m.apps_recipe_down({ name: step.name })}
-						onclick={() => (steps = moveStep(steps, i, 1))}
-					>
-						<ArrowDownIcon />
-					</Button>
-					<Button
-						type="button"
-						variant="outline"
-						size="icon"
-						class="tap"
-						aria-label={m.apps_recipe_remove({ name: step.name })}
-						onclick={() => (steps = steps.filter((s) => s.id !== step.id))}
-					>
-						<XIcon />
-					</Button>
-				</div>
-			</li>
-		{/each}
-	</ol>
-	<div class="flex flex-wrap items-center gap-2">
-		<Button
-			type="button"
-			variant="secondary"
-			class="tap"
-			onclick={() =>
-				(steps = [
-					...steps,
-					{ id: counter++, name: '', command: '', timeoutMs: 600_000, enabled: true }
-				])}
-		>
-			<PlusIcon />{m.apps_recipe_add()}
-		</Button>
-		<form
-			bind:this={recipeForm}
-			method="POST"
-			action={act('recipe')}
-			use:enhance={recipeSave.enhance}
-		>
-			<input type="hidden" name="recipe" value={recipeJson} />
-			<LoadingButton type="submit" variant="secondary" class="tap" loading={recipeSave.busy}>
-				{m.apps_recipe_save()}
-			</LoadingButton>
-		</form>
-	</div>
+					<TextField
+						id="recipe-command-{step.id}"
+						name="step-command-{step.id}"
+						label={m.apps_recipe_command()}
+						bind:value={step.command}
+					/>
+					<div class="flex items-end gap-1">
+						<Button
+							type="button"
+							variant="outline"
+							size="icon"
+							class="tap"
+							disabled={i === 0}
+							aria-label={m.apps_recipe_up({ name: step.name })}
+							onclick={() => (steps = moveStep(steps, i, -1))}
+						>
+							<ArrowUpIcon />
+						</Button>
+						<Button
+							type="button"
+							variant="outline"
+							size="icon"
+							class="tap"
+							disabled={i === steps.length - 1}
+							aria-label={m.apps_recipe_down({ name: step.name })}
+							onclick={() => (steps = moveStep(steps, i, 1))}
+						>
+							<ArrowDownIcon />
+						</Button>
+						<Button
+							type="button"
+							variant="outline"
+							size="icon"
+							class="tap"
+							aria-label={m.apps_recipe_remove({ name: step.name })}
+							onclick={() => (steps = steps.filter((s) => s.id !== step.id))}
+						>
+							<XIcon />
+						</Button>
+					</div>
+				</li>
+			{/each}
+		</ol>
+		<div class="flex flex-wrap items-center gap-2">
+			<Button
+				type="button"
+				variant="secondary"
+				class="tap"
+				onclick={() =>
+					(steps = [
+						...steps,
+						{ id: counter++, name: '', command: '', timeoutMs: 600_000, enabled: true }
+					])}
+			>
+				<PlusIcon />{m.apps_recipe_add()}
+			</Button>
+			<form
+				bind:this={recipeForm}
+				method="POST"
+				action={act('recipe')}
+				use:enhance={recipeSave.enhance}
+			>
+				<input type="hidden" name="recipe" value={recipeJson} />
+				<LoadingButton type="submit" variant="secondary" class="tap" loading={recipeSave.busy}>
+					{m.apps_recipe_save()}
+				</LoadingButton>
+			</form>
+		</div>
+	</Disclosure>
 </SectionCard>
 
 <SectionCard

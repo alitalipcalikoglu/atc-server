@@ -1,11 +1,26 @@
 // Runs inside a throw-away system (run.sh) after exercise.mjs: uses the features of the panel for
 // real, through the panel. `features.mjs before` sets everything up, `features.mjs after` looks at it
 // again after a restart of the whole system.
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { action, job, must, page, run, sh, shows, until, upload, visit } from './panel.mjs';
 
 const PASSWORD = 'Os-test-2026-panel';
 const node = '/opt/atc-server/runtime/node/bin/node';
+
+/** The form fields the "Depoyu incele" suggestions fill in, as the create dialog posts them. */
+function suggested(seen) {
+	if (!seen.profile) throw new Error(`inspect: ${seen.reason}`);
+	const fields = {};
+	if (seen.node?.version) fields.nodeVersion = seen.node.version;
+	const env = seen.profile.env
+		.map((v) => [v.key, v.secret ? randomBytes(24).toString('hex') : v.example])
+		.filter(([, value]) => value !== '');
+	if (env.length) fields.env = env.map(([k, v]) => `${k}=${JSON.stringify(v)}`).join('\n');
+	if (seen.profile.sharedPaths.length)
+		fields.sharedPaths = seen.profile.sharedPaths.map((x) => x.path).join('\n');
+	return fields;
+}
 
 /** Public projects, installed as they are: a wrong page is as bad as none. */
 const PROJECTS = [
@@ -171,11 +186,13 @@ const before = {
 		PROJECTS.map((p) => [
 			p.id,
 			async () => {
+				// as a person would: read the repository first and take what it suggests, nothing else
+				const source = { sourceKind: 'git', url: p.repo, branch: p.branch };
+				const seen = await action('/apps?/inspect', source);
 				const { id } = await action('/apps?/create', {
 					name: p.id,
-					sourceKind: 'git',
-					url: p.repo,
-					branch: p.branch
+					...source,
+					...suggested(seen)
 				});
 				const { jobId } = await action(`/apps/${id}?/deploy`);
 				await job(jobId, 1_500_000);

@@ -9,6 +9,7 @@
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import TextareaField from '#lib/components/app/TextareaField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
+	import Disclosure from '#lib/components/app/Disclosure.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { AppValues } from '#lib/apps.js';
 	import type { BranchOption, RepoOption } from '#lib/git-accounts.js';
@@ -115,6 +116,12 @@
 			? [...runtimes, values.nodeVersion]
 			: runtimes
 	);
+
+	// rarely needed: closed unless one of them has a problem to show
+	let advanced = $state(false);
+	$effect(() => {
+		if (errors.script || errors.args || errors.sharedPaths) advanced = true;
+	});
 </script>
 
 <FieldGroup
@@ -242,37 +249,6 @@
 			{/if}
 		{/if}
 	</div>
-	<TextField
-		id="{idPrefix}-script"
-		name="script"
-		label={m.apps_field_script()}
-		help={m.apps_field_script_help()}
-		error={errors.script}
-		bind:value={values.script}
-	/>
-	{#if mode === 'edit'}
-		<TextField
-			id="{idPrefix}-args"
-			name="args"
-			label={m.apps_field_args()}
-			help={m.apps_field_args_help()}
-			error={errors.args}
-			bind:value={values.args}
-		/>
-	{/if}
-	{#if mode === 'edit'}
-		<div class={cols === 2 ? 'sm:col-span-2' : ''}>
-			<TextareaField
-				id="{idPrefix}-shared-paths"
-				name="sharedPaths"
-				label={m.apps_field_shared_paths()}
-				help={m.apps_field_shared_paths_help()}
-				error={errors.sharedPaths}
-				mono
-				bind:value={values.sharedPaths}
-			/>
-		</div>
-	{/if}
 </FieldGroup>
 
 <FieldGroup
@@ -357,3 +333,49 @@
 		/>
 	{/if}
 </FieldGroup>
+
+<Disclosure
+	label={m.apps_advanced()}
+	bind:open={advanced}
+	testid="app-advanced"
+	class="border-t pt-6"
+>
+	<FieldGroup
+		id="{idPrefix}-advanced"
+		title={m.apps_group_advanced()}
+		description={m.apps_group_advanced_desc()}
+		{cols}
+	>
+		<TextField
+			id="{idPrefix}-script"
+			name="script"
+			label={m.apps_field_script()}
+			help={m.apps_field_script_help()}
+			error={errors.script}
+			bind:value={values.script}
+		/>
+		{#if mode === 'edit'}
+			<TextField
+				id="{idPrefix}-args"
+				name="args"
+				label={m.apps_field_args()}
+				help={m.apps_field_args_help()}
+				error={errors.args}
+				bind:value={values.args}
+			/>
+		{/if}
+		{#if mode === 'edit'}
+			<div class={cols === 2 ? 'sm:col-span-2' : ''}>
+				<TextareaField
+					id="{idPrefix}-shared-paths"
+					name="sharedPaths"
+					label={m.apps_field_shared_paths()}
+					help={m.apps_field_shared_paths_help()}
+					error={errors.sharedPaths}
+					mono
+					bind:value={values.sharedPaths}
+				/>
+			</div>
+		{/if}
+	</FieldGroup>
+</Disclosure>

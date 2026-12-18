@@ -93,6 +93,7 @@ test('app and site detail pages have no serious axe violations', async ({ page }
 	const dialog = page.getByRole('dialog');
 	await dialog.getByLabel('Ad', { exact: true }).fill(`A11y ${project(t)}`);
 	await dialog.getByLabel('Depo adresi').fill('git@github.com:acme/a11y.git');
+	await dialog.getByRole('button', { name: 'Gelişmiş ayarlar' }).click();
 	await dialog.getByLabel('Başlangıç dosyası').fill('server.js');
 	await dialog.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
 	await expect(page).toHaveURL(/\/apps\/[\w-]+\?tab=deploy$/);

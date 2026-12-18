@@ -10,6 +10,9 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Uygulamalar: başarısız bir dağıtımın ya da işin günlüğünün üstünde nedenin açıklaması var. Panel günlükten eksik ortam değişkenini, uymayan Node sürümünü, package.json ile uyuşmayan kilit dosyasını, biten belleği ya da diski, dolu portu, porta yanıt vermeyen uygulamayı, bulunamayan paketi ve erişilemeyen depoyu tanır; her biri için ne yapılacağını yazar.
 - Uygulamalar: çalışan uygulama sürüm klasörüne dosya yazdıysa Genel bakış sekmesi "Bu dosyalar sonraki dağıtımda kaybolur" der. Klasörleri yeni dosya sayısıyla listeler; "Kalıcı yap…" o klasörü dosyaları silmeden shared/ altına taşır ve her sürüme bağlar.
 
+### Değişenler
+- Uygulamalar: başlangıç dosyası, başlatma argümanları ve kalıcı yollar "Gelişmiş ayarlar" düğmesinin arkasında. Panel bunları depodan bulduğu için çoğu uygulama onlara gerek duymaz. Bir alanda hata varsa bölüm kendiliğinden açılır. Dağıtım sekmesindeki dağıtım adımları da "N adımı göster" ile açılır.
+
 ## [1.13.0] - 2026-12-18
 
 ### Eklenenler
