@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-18
+
 ### Eklenenler
 - Panel › Kurulum durumu: açık satırlar sayfa değiştirmeden pencerede ayarlanıyor. Otomatik yedek (aç/kapat ve zamanlama), iki adımlı doğrulama (QR kodu ve kurtarma kodları), bildirim kanalı ekleme (eklenince bildirimden "Test gönder") ve Caddy (durum, başlat/yeniden başlat, ayrıntılar). Pencereler, ilgili sayfadaki kart ve formların aynısını gösteriyor.
 - Güvenlik › Kullanıcılar › Anahtar ekle: pencere iki sekmeli. "Manuel"de açık anahtarı yapıştırırsınız; "Otomatik"te sunucu bir Ed25519 anahtar çifti üretir, açık anahtarı kullanıcıya ekler, gizli anahtarı bir kez indirmeniz için verir. Gizli anahtar sunucuda saklanmaz, günlüğe ve denetim kaydına yazılmaz. Pencere, dosyayı yerine koyma, isteğe bağlı parola koyma ve bağlanma komutlarını macOS/Linux ve Windows için gösterir.

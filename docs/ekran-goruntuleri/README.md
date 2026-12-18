@@ -62,6 +62,10 @@
 
 ![Docker](docker.webp)
 
+## Docker › Kapsayıcı günlükleri
+
+![Docker › Kapsayıcı günlükleri](docker-gunlukler.webp)
+
 ## Docker › Kapsayıcı oluştur
 
 ![Docker › Kapsayıcı oluştur](docker-kapsayici-olustur.webp)
@@ -133,3 +137,23 @@
 ## Ayarlar › Güncellemeler
 
 ![Ayarlar › Güncellemeler](ayarlar-guncellemeler.webp)
+
+## Ayarlar › Sürüm notları
+
+![Ayarlar › Sürüm notları](ayarlar-surum-notlari.webp)
+
+## Panel › İki adımlı doğrulama
+
+![Panel › İki adımlı doğrulama](panel-iki-adimli.webp)
+
+## Panel › Güncellemeler
+
+![Panel › Güncellemeler](panel-guncellemeler.webp)
+
+## Panel › Bildirim kanalı
+
+![Panel › Bildirim kanalı](panel-bildirim-kanali.webp)
+
+## Güvenlik › Anahtar ekle
+
+![Güvenlik › Anahtar ekle](guvenlik-anahtar-ekle.webp)
