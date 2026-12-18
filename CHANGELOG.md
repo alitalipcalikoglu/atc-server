@@ -4,6 +4,11 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.18.6] - 2026-12-18
+
+### Düzeltilenler
+- Kaydırma çubukları daha ince ve temaya uygun: koyu temada koyu gri, açık temada açık gri. Sayfa temasını tarayıcıya bildiriyor; iPhone ve Mac'in kendi çizdiği kaydırma göstergeleri ve form denetimleri de temaya uyuyor.
+
 ### Geliştirme
 - Erişilebilirlik taraması telefon görünümünde yalnızca varsayılan koyu temada; iki tema masaüstünde taranıyor.
 

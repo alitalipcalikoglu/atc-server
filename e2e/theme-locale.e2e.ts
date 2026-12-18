@@ -4,10 +4,14 @@ test('the panel is dark until the light theme is picked, which persists', async 
 	await page.goto('/settings');
 	const html = page.locator('html');
 	await expect(html).toHaveClass(/dark/);
+	// the browser and the phone draw their own scroll indicators and controls for this theme
+	const scheme = () => html.evaluate((el) => getComputedStyle(el).colorScheme);
+	expect(await scheme()).toBe('dark');
 	await page.getByRole('main').getByRole('button', { name: 'Açık temaya geç' }).click();
 	await expect(html).not.toHaveClass(/dark/);
 	await page.reload();
 	await expect(html).not.toHaveClass(/dark/);
+	expect(await scheme()).toBe('light');
 	await page.getByRole('main').getByRole('button', { name: 'Koyu temaya geç' }).click();
 	await expect(html).toHaveClass(/dark/);
 	await page.reload();
