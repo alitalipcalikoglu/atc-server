@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-12-18
+
 ### Eklenenler
 - Panel uygulama olarak (PWA): Ayarlar › Genel › "Uygulama olarak kullan" kartı. Tarayıcı yükleme öneriyorsa "Uygulamayı yükle…" düğmesi, iPhone ve iPad'de Safari adımları, diğer tarayıcılarda menüdeki yükleme ögesi gösteriliyor. Panel HTTP ile açıksa yükleme, güncelleme ve bildirimlerin neden HTTPS istediği yazıyor.
 - Yeni sürüm uyarısı: panel güncellenince açık sayfalarda "Panelin yeni sürümü hazır · Yenile" çıkıyor. Yeni sürüm ancak "Yenile"ye basınca devreye giriyor; doldurulan bir form kendiliğinden kaybolmuyor.

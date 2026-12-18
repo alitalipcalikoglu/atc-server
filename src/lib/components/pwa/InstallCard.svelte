@@ -1,7 +1,6 @@
 <script lang="ts">
 	// Installing the panel as an app: the browser's own install dialog where it offers one, the
 	// Safari steps on iPhone and iPad, the browser menu otherwise, and why HTTP is not enough.
-	import SmartphoneIcon from '@lucide/svelte/icons/smartphone';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -22,7 +21,7 @@
 	}
 </script>
 
-<SectionCard icon={SmartphoneIcon} title={m.pwa_title()} description={m.pwa_description()}>
+<SectionCard title={m.pwa_title()} description={m.pwa_description()}>
 	<div class="flex flex-col gap-3" data-testid="pwa-install">
 		{#if !pwa.secure}
 			<Notice tone="warn" title={m.pwa_https_title()} testid="pwa-https">
