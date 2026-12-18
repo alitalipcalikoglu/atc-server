@@ -374,11 +374,18 @@
 	<FormDialog
 		bind:open={dialogs.f2bConfig.open}
 		title={m.security_f2b_config_confirm_title()}
-		description={m.security_f2b_config_confirm_desc({
-			maxretry: f.maxretry,
-			findtime: f.findtime,
-			bantime: f.bantime
-		})}
+		description={[
+			m.security_f2b_config_confirm_desc({
+				maxretry: f.maxretry,
+				findtime: f.findtime,
+				bantime: f.bantime
+			}),
+			f.ignoreip
+				? m.security_f2b_config_confirm_ignore({ list: f.ignoreip.split('\n').join(', ') })
+				: ''
+		]
+			.filter(Boolean)
+			.join(' ')}
 		action={act('f2bConfig')}
 		fields={f}
 		submitLabel={m.security_f2b_config_confirm_submit()}

@@ -66,7 +66,7 @@
 				<FormError message={m.security_error_load()} />
 			{/if}
 		{:else if data.fail2ban}
-			<Fail2banTab fail2ban={data.fail2ban} bind:active />
+			<Fail2banTab fail2ban={data.fail2ban} clientIp={data.clientIp} bind:active />
 		{:else}
 			<FormError message={m.security_error_load()} />
 		{/if}

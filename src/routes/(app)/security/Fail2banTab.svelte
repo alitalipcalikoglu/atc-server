@@ -7,6 +7,8 @@
 	import NumberField from '#lib/components/app/NumberField.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
+	import TextareaField from '#lib/components/app/TextareaField.svelte';
+	import { isIpAddress } from '#lib/security.js';
 	import type { ActiveSecurity, Fail2banView } from '#lib/security.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import AddButton from '#lib/components/app/AddButton.svelte';
@@ -15,32 +17,48 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
 
-	let { fail2ban, active = $bindable(null) }: { fail2ban: Fail2banView; active: ActiveSecurity } =
-		$props();
+	let {
+		fail2ban,
+		clientIp,
+		active = $bindable(null)
+	}: { fail2ban: Fail2banView; clientIp: string; active: ActiveSecurity } = $props();
 
 	let maxretry = $state('');
 	let findtime = $state('');
 	let bantime = $state('');
+	let ignoreip = $state('');
+	const savedIgnore = $derived((fail2ban.config?.ignoreip ?? []).join('\n'));
 	syncForm(
 		() => fail2ban.config,
 		(c) => {
 			maxretry = String(c?.maxretry ?? 5);
 			findtime = c?.findtime ?? '10m';
 			bantime = c?.bantime ?? '1h';
+			ignoreip = (c?.ignoreip ?? []).join('\n');
 		}
 	);
+	const ignoreList = $derived(ignoreip.split(/[\s,]+/).filter(Boolean));
 	const changed = $derived(
 		maxretry !== String(fail2ban.config?.maxretry ?? 5) ||
 			findtime !== (fail2ban.config?.findtime ?? '10m') ||
-			bantime !== (fail2ban.config?.bantime ?? '1h')
+			bantime !== (fail2ban.config?.bantime ?? '1h') ||
+			ignoreList.join('\n') !== savedIgnore
 	);
+	// the address this page is opened from, offered while it is not on the list
+	const mine = $derived(isIpAddress(clientIp) && !ignoreList.includes(clientIp) ? clientIp : null);
+	function addMine(): void {
+		if (mine) ignoreip = [...ignoreList, mine].join('\n');
+	}
 	const bans = $derived(
 		fail2ban.jails.flatMap((j) => j.bannedIps.map((ip) => ({ jail: j.name, ip })))
 	);
 
 	function review(event: SubmitEvent): void {
 		event.preventDefault();
-		active = { kind: 'f2bConfig', fields: { maxretry, findtime, bantime } };
+		active = {
+			kind: 'f2bConfig',
+			fields: { maxretry, findtime, bantime, ignoreip: ignoreList.join('\n') }
+		};
 	}
 
 	type Ban = (typeof bans)[number];
@@ -148,6 +166,24 @@
 					bind:value={bantime}
 					required
 				/>
+				<div class="flex min-w-0 flex-col gap-2">
+					<TextareaField
+						id="f2b-ignoreip"
+						name="ignoreip"
+						label={m.security_f2b_ignoreip()}
+						help={m.security_f2b_ignoreip_help()}
+						rows={3}
+						mono
+						bind:value={ignoreip}
+					/>
+					{#if mine}
+						<div>
+							<Button type="button" variant="secondary" class="tap" onclick={addMine}>
+								{m.security_f2b_ignoreip_mine({ ip: mine })}
+							</Button>
+						</div>
+					{/if}
+				</div>
 				<div>
 					<Button type="submit" class="tap" disabled={!changed}>{m.security_f2b_save()}</Button>
 				</div>

@@ -124,9 +124,25 @@ describe('security parsers', () => {
 			totalBanned: 7,
 			bannedIps: ['198.51.100.7', '203.0.113.9']
 		});
-		const text = jailLocal({ maxretry: 5, findtime: '10m', bantime: '1h' }, 2222);
+		const text = jailLocal({ maxretry: 5, findtime: '10m', bantime: '1h', ignoreip: [] }, 2222);
 		expect(text).toContain('port     = 2222');
-		expect(parseJailLocal(text)).toEqual({ maxretry: 5, findtime: '10m', bantime: '1h' });
+		expect(text).not.toContain('ignoreip');
+		expect(parseJailLocal(text)).toEqual({
+			maxretry: 5,
+			findtime: '10m',
+			bantime: '1h',
+			ignoreip: []
+		});
+		// the never-banned list keeps fail2ban's loopback default and reads back without it
+		const kept = {
+			maxretry: 5,
+			findtime: '10m',
+			bantime: '1h',
+			ignoreip: ['2.57.121.112', '10.0.0.0/24']
+		};
+		const withList = jailLocal(kept, 22);
+		expect(withList).toContain('ignoreip = 127.0.0.1/8 ::1 2.57.121.112 10.0.0.0/24');
+		expect(parseJailLocal(withList)).toEqual(kept);
 		expect(parseJailLocal('')).toBeNull();
 	});
 });

@@ -202,7 +202,33 @@ describe('security actions', () => {
 		expect(
 			await fail2banConfigAction(event({ maxretry: '3', findtime: '5m', bantime: '2h' }))
 		).toMatchObject({ ok: true });
-		expect(fakeSecurity().fail2ban.config).toEqual({ maxretry: 3, findtime: '5m', bantime: '2h' });
+		expect(fakeSecurity().fail2ban.config).toEqual({
+			maxretry: 3,
+			findtime: '5m',
+			bantime: '2h',
+			ignoreip: []
+		});
+		// the never-banned list: addresses and networks only, and one banned now is let in
+		const badList = await fail2banConfigAction(
+			event({ maxretry: '3', findtime: '5m', bantime: '2h', ignoreip: '10.0.0.1\nnot-an-ip' })
+		);
+		expect(badList).toMatchObject({ ok: false });
+		expect((badList as { fieldErrors?: Record<string, string> }).fieldErrors?.ignoreip).toContain(
+			'not-an-ip'
+		);
+		fakeSecurity().fail2ban.banned.push('2.57.121.112');
+		expect(
+			await fail2banConfigAction(
+				event({
+					maxretry: '3',
+					findtime: '5m',
+					bantime: '2h',
+					ignoreip: '2.57.121.112\n10.0.0.0/24, 2.57.121.112'
+				})
+			)
+		).toMatchObject({ ok: true });
+		expect(fakeSecurity().fail2ban.config?.ignoreip).toEqual(['2.57.121.112', '10.0.0.0/24']);
+		expect(fakeSecurity().fail2ban.banned).not.toContain('2.57.121.112');
 		expect(await banAction(event({ jail: 'sshd', ip: 'bad', unban: 'false' }))).toMatchObject({
 			ok: false
 		});

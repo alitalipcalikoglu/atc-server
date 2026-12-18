@@ -108,9 +108,12 @@ export function jailLocal(c: OpParams<'fail2ban.config.set'>, sshPort: number): 
 		`maxretry = ${c.maxretry}`,
 		`findtime = ${c.findtime}`,
 		`bantime  = ${c.bantime}`,
+		...(c.ignoreip.length ? [`ignoreip = ${[...LOOPBACK, ...c.ignoreip].join(' ')}`] : []),
 		''
 	].join('\n');
 }
+/** fail2ban's own default for `ignoreip`; written first so setting the option keeps it. */
+const LOOPBACK = ['127.0.0.1/8', '::1'];
 
 export function parseJailLocal(text: string): OpParams<'fail2ban.config.set'> | null {
 	const get = (k: string) => new RegExp(`^${k}\\s*=\\s*(\\S+)`, 'm').exec(text)?.[1];
@@ -118,7 +121,10 @@ export function parseJailLocal(text: string): OpParams<'fail2ban.config.set'> | 
 	const findtime = get('findtime');
 	const bantime = get('bantime');
 	if (!maxretry || !findtime || !bantime) return null;
-	return { maxretry: Number(maxretry), findtime, bantime };
+	const ignoreip = (/^ignoreip\s*=\s*(.*)$/m.exec(text)?.[1] ?? '')
+		.split(/[\s,]+/)
+		.filter((ip) => ip && !LOOPBACK.includes(ip));
+	return { maxretry: Number(maxretry), findtime, bantime, ignoreip };
 }
 
 // ---- helpers ---------------------------------------------------------------------------------------
@@ -396,7 +402,7 @@ defineOp('fail2ban.install', async (_p, ctx) => {
 		await mkdir('/etc/fail2ban/jail.d', { recursive: true });
 		await writeRootFile(
 			JAIL_FILE,
-			jailLocal({ maxretry: 5, findtime: '10m', bantime: '1h' }, port)
+			jailLocal({ maxretry: 5, findtime: '10m', bantime: '1h', ignoreip: [] }, port)
 		);
 		ctx.emit('log', { line: `wrote ${JAIL_FILE}` });
 	}
@@ -435,6 +441,9 @@ defineOp('fail2ban.config.set', async (c) => {
 		exec('systemctl', ['restart', 'fail2ban'], { timeoutMs: 60_000 })
 	);
 	await waitForFail2ban();
+	// an address put on the list is let in now, not only from its next ban on
+	for (const ip of c.ignoreip.filter((a) => !a.includes('/')))
+		await exec('fail2ban-client', ['unban', ip], { timeoutMs: 15_000, okCodes: [0, 255] });
 	return { ok: true as const };
 });
 

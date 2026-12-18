@@ -19,7 +19,12 @@ export type ShellUser = OpResult<'users.list'>['users'][number] & {
 import type { AgentLike } from '#lib/server/agent/client.js';
 export type { AgentLike };
 export const FAIL2BAN_INSTALL_JOB = 'fail2ban.install';
-export const DEFAULT_FAIL2BAN: Fail2banConfig = { maxretry: 5, findtime: '10m', bantime: '1h' };
+export const DEFAULT_FAIL2BAN: Fail2banConfig = {
+	maxretry: 5,
+	findtime: '10m',
+	bantime: '1h',
+	ignoreip: []
+};
 
 const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
@@ -263,6 +268,9 @@ const fakeAgent: AgentLike = {
 			}
 			case 'fail2ban.config.set':
 				f.fail2ban.config = params as Fail2banConfig;
+				f.fail2ban.banned = f.fail2ban.banned.filter(
+					(ip) => !(params as Fail2banConfig).ignoreip.includes(ip)
+				);
 				return { ok: true } as OpResult<typeof op>;
 			case 'fail2ban.ban': {
 				const p = params as OpParams<'fail2ban.ban'>;

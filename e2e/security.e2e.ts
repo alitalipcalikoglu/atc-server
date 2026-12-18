@@ -377,6 +377,27 @@ ownTest('installs fail2ban as a job, saves its settings, bans and unbans', async
 	await expect(page.getByText('fail2ban ayarları kaydedildi')).toBeVisible();
 	await expect(page.getByLabel('Yasak süresi')).toHaveValue('2h');
 
+	// addresses that are never banned: checked one by one, and the page's own address in one click
+	const never = page.getByLabel("Asla yasaklanmayacak IP'ler");
+	// the saved settings come back with the page's refresh: typing before it would be reset
+	await expect(page.getByRole('button', { name: 'Kaydet…' })).toBeDisabled();
+	await never.fill('2.57.121.112\n10.0.0.300');
+	await page.getByRole('button', { name: 'Kaydet…' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Kaydet', exact: true }).click();
+	await expect(page.getByRole('dialog').getByRole('alert')).toContainText(
+		'"10.0.0.300" geçerli bir IP'
+	);
+	await page.getByRole('dialog').getByRole('button', { name: 'Vazgeç' }).click();
+	await never.fill('2.57.121.112');
+	await page.getByRole('button', { name: /^Benim IP'mi ekle/ }).click();
+	await expect(page.getByRole('button', { name: /^Benim IP'mi ekle/ })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Kaydet…' }).click();
+	await expect(page.getByRole('dialog')).toContainText('Asla yasaklanmayacak: 2.57.121.112, ');
+	await page.getByRole('dialog').getByRole('button', { name: 'Kaydet', exact: true }).click();
+	await expect(page.getByText('fail2ban ayarları kaydedildi').first()).toBeVisible();
+	await expect(never).toHaveValue(/^2\.57\.121\.112\n\S+$/);
+	await expectNoOverflow(page);
+
 	await page.getByRole('button', { name: 'IP yasakla…' }).click();
 	const ban = page.getByRole('dialog');
 	await ban.getByLabel('IP adresi').fill('999.1.1.1');

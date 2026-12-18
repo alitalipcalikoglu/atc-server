@@ -28,7 +28,8 @@ export const load: PageServerLoad = async (event) => {
 		.enum(SECURITY_TABS)
 		.catch('overview')
 		.parse(event.url.searchParams.get('tab') ?? undefined);
-	return { tab, ...(await loadSecurity(tab)) };
+	// the fail2ban never-banned list offers the address this page is opened from
+	return { tab, clientIp: event.getClientAddress(), ...(await loadSecurity(tab)) };
 };
 
 // every action changes what the home banner counts: the cached findings are dropped after it

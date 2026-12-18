@@ -344,7 +344,19 @@ export async function fail2banConfigAction(event: RequestEvent): Promise<Outcome
 					.min(1, m.security_error_maxretry())
 					.max(20, m.security_error_maxretry()),
 				findtime: z.string().trim().regex(FINDTIME_SPEC, m.security_error_duration()),
-				bantime: z.string().trim().regex(BANTIME_SPEC, m.security_error_duration())
+				bantime: z.string().trim().regex(BANTIME_SPEC, m.security_error_duration()),
+				ignoreip: z
+					.string()
+					.max(4000)
+					.default('')
+					.transform((s) => [...new Set(s.split(/[\s,]+/).filter(Boolean))])
+					.superRefine((list, ctx) => {
+						const bad = list.find((ip) => !isAddressOrCidr(ip));
+						if (bad)
+							ctx.addIssue({ code: 'custom', message: m.security_error_ignoreip({ value: bad }) });
+						else if (list.length > 50)
+							ctx.addIssue({ code: 'custom', message: m.security_error_ignoreip_many() });
+					})
 			})
 			.strict()
 	);

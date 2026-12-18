@@ -270,7 +270,9 @@ export type ResticSnapshot = z.infer<typeof resticSnapshot>;
 export const fail2banConfig = z.object({
 	maxretry: z.number().int().min(1).max(100),
 	findtime: z.string().regex(/^\d+[smhd]?$/),
-	bantime: z.string().regex(/^-?\d+[smhdw]?$/)
+	bantime: z.string().regex(/^-?\d+[smhdw]?$/),
+	/** Addresses and networks never banned (`ignoreip`); the loopbacks are always added. */
+	ignoreip: z.array(z.string().regex(/^[0-9A-Fa-f:.]{2,45}(\/\d{1,3})?$/)).max(50)
 });
 /** `app-<id>` or `app-<id>:<entry>` for one entry of an ecosystem file. */
 export const pm2Name = z

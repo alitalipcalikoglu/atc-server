@@ -142,7 +142,7 @@ export type JailView = {
 export type Fail2banView = {
 	installed: boolean;
 	active: boolean;
-	config: { maxretry: number; findtime: string; bantime: string } | null;
+	config: { maxretry: number; findtime: string; bantime: string; ignoreip: string[] } | null;
 	jails: readonly JailView[];
 };
 
@@ -163,6 +163,9 @@ export type ActiveSecurity =
 	| { kind: 'removeKey'; user: UserView; key: KeyView }
 	| { kind: 'f2bInstall' }
 	| { kind: 'f2bActive'; enable: boolean }
-	| { kind: 'f2bConfig'; fields: { maxretry: string; findtime: string; bantime: string } }
+	| {
+			kind: 'f2bConfig';
+			fields: { maxretry: string; findtime: string; bantime: string; ignoreip: string };
+	  }
 	| { kind: 'ban' }
 	| { kind: 'unban'; jail: string; ip: string };
