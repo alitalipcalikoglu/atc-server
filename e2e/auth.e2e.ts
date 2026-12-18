@@ -203,22 +203,26 @@ test.describe('signed out', () => {
 	});
 });
 
-ownTest('sign-out from the sidebar deletes the session and the cookie', async ({ own }) => {
-	const { page, session } = own;
-	await page.goto('/');
-	await expect(page.locator('h1')).toHaveText('Panel');
-	expect(sessionExists(session.id)).toBe(true);
-	const nav = await openNav(page);
-	await nav.getByRole('button', { name: 'Çıkış yap…' }).click();
-	await page
-		.getByRole('alertdialog')
-		.getByRole('button', { name: 'Çıkış yap', exact: true })
-		.click();
-	await expect(page).toHaveURL(/\/login$/);
-	expect(sessionExists(session.id)).toBe(false);
-	await page.goto('/settings');
-	await expect(page).toHaveURL(/\/login\?next=/);
-});
+ownTest(
+	'sign-out from the sidebar deletes the session and the cookie',
+	{ tag: '@phone' },
+	async ({ own }) => {
+		const { page, session } = own;
+		await page.goto('/');
+		await expect(page.locator('h1')).toHaveText('Panel');
+		expect(sessionExists(session.id)).toBe(true);
+		const nav = await openNav(page);
+		await nav.getByRole('button', { name: 'Çıkış yap…' }).click();
+		await page
+			.getByRole('alertdialog')
+			.getByRole('button', { name: 'Çıkış yap', exact: true })
+			.click();
+		await expect(page).toHaveURL(/\/login$/);
+		expect(sessionExists(session.id)).toBe(false);
+		await page.goto('/settings');
+		await expect(page).toHaveURL(/\/login\?next=/);
+	}
+);
 
 ownTest('a forged or unknown session cookie is rejected and cleared', async ({ own, baseURL }) => {
 	const { page } = own;

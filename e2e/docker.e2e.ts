@@ -110,37 +110,41 @@ ownTest(
 	}
 );
 
-ownTest('lists containers with state, ports and the managed label', async ({ own }) => {
-	const { page } = own;
-	await page.goto('/docker');
-	await expect(page.locator('h1')).toHaveText('Docker');
-	await expect(page.locator('h1')).toHaveCount(1);
-	const pg = row(page, 'container-row', 'atc-pg');
-	await expect(pg).toContainText('postgres:18');
-	await expect(pg).toContainText('5432→5432');
-	await expect(pg).toContainText('Panel yönetiyor');
-	await expect(pg.getByTestId('container-state')).toHaveAttribute('data-state', 'running');
-	await expect(row(page, 'container-row', 'legacy-web')).toBeVisible();
-	expect(
-		await sideBySide(pg.getByRole('link', { name: 'atc-pg' }), pg.getByTestId('container-state'))
-	).toBe(true);
-	await expectNoOverflow(page);
+ownTest(
+	'lists containers with state, ports and the managed label',
+	{ tag: '@phone' },
+	async ({ own }) => {
+		const { page } = own;
+		await page.goto('/docker');
+		await expect(page.locator('h1')).toHaveText('Docker');
+		await expect(page.locator('h1')).toHaveCount(1);
+		const pg = row(page, 'container-row', 'atc-pg');
+		await expect(pg).toContainText('postgres:18');
+		await expect(pg).toContainText('5432→5432');
+		await expect(pg).toContainText('Panel yönetiyor');
+		await expect(pg.getByTestId('container-state')).toHaveAttribute('data-state', 'running');
+		await expect(row(page, 'container-row', 'legacy-web')).toBeVisible();
+		expect(
+			await sideBySide(pg.getByRole('link', { name: 'atc-pg' }), pg.getByTestId('container-state'))
+		).toBe(true);
+		await expectNoOverflow(page);
 
-	// the header search narrows the list by name or image
-	const search = page.getByRole('searchbox', { name: 'Kapsayıcı ara' });
-	await search.fill('legacy');
-	await expect(page.getByTestId('container-row')).toHaveCount(1);
-	await search.fill('no-such-container');
-	await expect(page.getByText('Eşleşen kayıt yok')).toBeVisible();
-	await search.fill('');
-	await expect(pg).toBeVisible();
+		// the header search narrows the list by name or image
+		const search = page.getByRole('searchbox', { name: 'Kapsayıcı ara' });
+		await search.fill('legacy');
+		await expect(page.getByTestId('container-row')).toHaveCount(1);
+		await search.fill('no-such-container');
+		await expect(page.getByText('Eşleşen kayıt yok')).toBeVisible();
+		await search.fill('');
+		await expect(pg).toBeVisible();
 
-	// a managed database container is managed from the Databases page, never deleted here
-	await pg.getByRole('button', { name: /için işlemler$/ }).click();
-	await expect(page.getByRole('menuitem', { name: 'Veritabanlarında yönet' })).toBeVisible();
-	await expect(page.getByRole('menuitem', { name: 'Sil…', exact: true })).toHaveCount(0);
-	await page.keyboard.press('Escape');
-});
+		// a managed database container is managed from the Databases page, never deleted here
+		await pg.getByRole('button', { name: /için işlemler$/ }).click();
+		await expect(page.getByRole('menuitem', { name: 'Veritabanlarında yönet' })).toBeVisible();
+		await expect(page.getByRole('menuitem', { name: 'Sil…', exact: true })).toHaveCount(0);
+		await page.keyboard.press('Escape');
+	}
+);
 
 ownTest('stops and starts a container through a confirm', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake engine state');
@@ -164,30 +168,34 @@ ownTest('stops and starts a container through a confirm', async ({ own }, t) => 
 	);
 });
 
-ownTest('shows a container, its overview and its logs with a live stream', async ({ own }) => {
-	const { page } = own;
-	await page.goto('/docker');
-	await row(page, 'container-row', 'atc-pg').getByRole('link', { name: 'atc-pg' }).click();
-	await expect(page).toHaveURL(/\/docker\/c0ffee000001$/);
-	await expect(page.locator('h1')).toHaveText('atc-pg');
-	await expect(page.getByText('unless-stopped')).toBeVisible();
-	await expect(page.getByText('atc-pg-data → /var/lib/postgresql')).toBeVisible();
-	// environment variables are listed, secret-looking values stay hidden
-	const env = page.getByTestId('env-table');
-	await expect(env).toContainText('POSTGRES_PASSWORD');
-	await expect(env).not.toContainText('***');
-	await expectNoOverflow(page);
+ownTest(
+	'shows a container, its overview and its logs with a live stream',
+	{ tag: '@phone' },
+	async ({ own }) => {
+		const { page } = own;
+		await page.goto('/docker');
+		await row(page, 'container-row', 'atc-pg').getByRole('link', { name: 'atc-pg' }).click();
+		await expect(page).toHaveURL(/\/docker\/c0ffee000001$/);
+		await expect(page.locator('h1')).toHaveText('atc-pg');
+		await expect(page.getByText('unless-stopped')).toBeVisible();
+		await expect(page.getByText('atc-pg-data → /var/lib/postgresql')).toBeVisible();
+		// environment variables are listed, secret-looking values stay hidden
+		const env = page.getByTestId('env-table');
+		await expect(env).toContainText('POSTGRES_PASSWORD');
+		await expect(env).not.toContainText('***');
+		await expectNoOverflow(page);
 
-	await page.getByRole('tab', { name: 'Günlükler' }).click();
-	await expect(page).toHaveURL(/tab=logs/);
-	await expect(page.getByTestId('log-view')).toContainText('database system is ready');
-	await expect(page.getByTestId('log-view')).toContainText('checkpoint starting');
-	await expectNoOverflow(page);
+		await page.getByRole('tab', { name: 'Günlükler' }).click();
+		await expect(page).toHaveURL(/tab=logs/);
+		await expect(page.getByTestId('log-view')).toContainText('database system is ready');
+		await expect(page.getByTestId('log-view')).toContainText('checkpoint starting');
+		await expectNoOverflow(page);
 
-	await page.getByRole('switch', { name: 'Canlı akış' }).click();
-	await expect(page.getByTestId('log-view')).toContainText('tick 1');
-	await expectNoOverflow(page);
-});
+		await page.getByRole('switch', { name: 'Canlı akış' }).click();
+		await expect(page.getByTestId('log-view')).toContainText('tick 1');
+		await expectNoOverflow(page);
+	}
+);
 
 ownTest('the list opens a container log live in a dialog', async ({ own }) => {
 	const { page } = own;
@@ -326,25 +334,29 @@ ownTest(
 	}
 );
 
-ownTest('every docker tab fits the screen without sideways scrolling', async ({ own }) => {
-	const { page } = own;
-	for (const tab of ['containers', 'images', 'volumes', 'settings']) {
-		await page.goto(`/docker?tab=${tab}`);
+ownTest(
+	'every docker tab fits the screen without sideways scrolling',
+	{ tag: '@phone' },
+	async ({ own }) => {
+		const { page } = own;
+		for (const tab of ['containers', 'images', 'volumes', 'settings']) {
+			await page.goto(`/docker?tab=${tab}`);
+			await expect(page.locator('h1')).toHaveCount(1);
+			await expectNoOverflow(page);
+		}
+		await page.goto('/docker/c0ffee000001?tab=logs');
 		await expect(page.locator('h1')).toHaveCount(1);
 		await expectNoOverflow(page);
+		// the container log can be emptied from the header
+		await page.getByRole('button', { name: 'Günlükleri temizle…' }).click();
+		const clear = page.getByRole('alertdialog');
+		await expect(clear).toContainText('günlükleri temizlensin mi?');
+		await clear.getByRole('button', { name: 'Temizle', exact: true }).click();
+		await expect(clear).toHaveCount(0);
+		await expect(page.getByText('Kapsayıcı günlüğü temizlendi, 1.0 MB boşaltıldı')).toBeVisible();
+		expect(auditActions()).toContain('docker.logs.clear');
 	}
-	await page.goto('/docker/c0ffee000001?tab=logs');
-	await expect(page.locator('h1')).toHaveCount(1);
-	await expectNoOverflow(page);
-	// the container log can be emptied from the header
-	await page.getByRole('button', { name: 'Günlükleri temizle…' }).click();
-	const clear = page.getByRole('alertdialog');
-	await expect(clear).toContainText('günlükleri temizlensin mi?');
-	await clear.getByRole('button', { name: 'Temizle', exact: true }).click();
-	await expect(clear).toHaveCount(0);
-	await expect(page.getByText('Kapsayıcı günlüğü temizlendi, 1.0 MB boşaltıldı')).toBeVisible();
-	expect(auditActions()).toContain('docker.logs.clear');
-});
+);
 
 ownTest('creates a container from an image with ports, env and a volume', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake engine state');

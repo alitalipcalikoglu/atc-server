@@ -14,7 +14,7 @@ test('the panel is dark until the light theme is picked, which persists', async 
 	await expect(html).toHaveClass(/dark/);
 });
 
-test('theme toggle works from the sidebar footer', async ({ page }) => {
+test('theme toggle works from the sidebar footer', { tag: '@phone' }, async ({ page }) => {
 	await page.goto('/');
 	const nav = await openNav(page);
 	await nav.getByRole('button', { name: 'Açık temaya geç' }).click();
@@ -23,16 +23,23 @@ test('theme toggle works from the sidebar footer', async ({ page }) => {
 	await expect(page.locator('html')).not.toHaveClass(/dark/);
 });
 
-test('locale switch moves to /en and translates the navigation', async ({ page }) => {
-	await page.goto('/');
-	let nav = await openNav(page);
-	await expect(nav.getByRole('link', { name: 'Ayarlar' })).toBeVisible();
-	await nav.getByRole('link', { name: 'en', exact: true }).click();
-	await expect(page).toHaveURL(/\/en\/?$/);
-	await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-	nav = await openNav(page);
-	await expect(nav.getByRole('link', { name: 'Settings' })).toBeVisible();
-	await expect(nav.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/en/settings');
-	await expect(page).toHaveTitle(/^Panel · /);
-	await expect(page.getByText('Uptime')).toBeVisible();
-});
+test(
+	'locale switch moves to /en and translates the navigation',
+	{ tag: '@phone' },
+	async ({ page }) => {
+		await page.goto('/');
+		let nav = await openNav(page);
+		await expect(nav.getByRole('link', { name: 'Ayarlar' })).toBeVisible();
+		await nav.getByRole('link', { name: 'en', exact: true }).click();
+		await expect(page).toHaveURL(/\/en\/?$/);
+		await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+		nav = await openNav(page);
+		await expect(nav.getByRole('link', { name: 'Settings' })).toBeVisible();
+		await expect(nav.getByRole('link', { name: 'Settings' })).toHaveAttribute(
+			'href',
+			'/en/settings'
+		);
+		await expect(page).toHaveTitle(/^Panel · /);
+		await expect(page.getByText('Uptime')).toBeVisible();
+	}
+);

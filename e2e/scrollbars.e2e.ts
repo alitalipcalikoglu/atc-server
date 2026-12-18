@@ -4,7 +4,7 @@ import { expect, openNav, test } from './fixtures';
 // with real scrollbars, where the dialog scroll lock would otherwise pad the body sideways.
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
-test('opening a dialog does not shift the page sideways', async ({ page }) => {
+test('opening a dialog does not shift the page sideways', { tag: '@phone' }, async ({ page }) => {
 	await page.goto('/settings?tab=account');
 	const widthOf = () =>
 		page

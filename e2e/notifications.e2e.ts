@@ -365,6 +365,7 @@ ownTest('deletes a channel only after the confirm', async ({ own }, t) => {
 
 ownTest(
 	'every notifications tab and dialog fits the screen without sideways scrolling',
+	{ tag: '@phone' },
 	async ({ own }) => {
 		const { page } = own;
 		for (const tab of ['channels', 'rules', 'events', 'browser']) {

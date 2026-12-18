@@ -56,55 +56,59 @@ ownTest('the sites pages open right after sign-in without a second code', async 
 	await expect(own.page).not.toHaveURL(/\/(sudo|login)/);
 });
 
-ownTest('creates static sites and shows the Caddy and certificate status', async ({ own }, t) => {
-	const { page } = own;
-	await createStatic(page, `Blog ${project(t)}`, domain('blog', t));
-	await createStatic(
-		page,
-		`Multi ${project(t)}`,
-		`${domain('multi', t)}\n${domain('www-multi', t)}`
-	);
+ownTest(
+	'creates static sites and shows the Caddy and certificate status',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		await createStatic(page, `Blog ${project(t)}`, domain('blog', t));
+		await createStatic(
+			page,
+			`Multi ${project(t)}`,
+			`${domain('multi', t)}\n${domain('www-multi', t)}`
+		);
 
-	await expect(page.locator('h1')).toHaveText('Siteler');
-	await expect(page.getByTestId('caddy-status')).toContainText('Çalışıyor');
-	await expect(page.getByTestId('caddy-status')).toContainText('Sürüm v2.fake');
+		await expect(page.locator('h1')).toHaveText('Siteler');
+		await expect(page.getByTestId('caddy-status')).toContainText('Çalışıyor');
+		await expect(page.getByTestId('caddy-status')).toContainText('Sürüm v2.fake');
 
-	const blog = siteRow(page, `blog-${project(t)}`);
-	await expect(blog).toContainText(`Blog ${project(t)}`);
-	await expect(blog.getByTestId('site-domain')).toHaveText(domain('blog', t));
-	await expect(blog).toContainText('Statik');
-	// the icon opens the live address in a new tab
-	const visit = blog.getByRole('link', { name: `Blog ${project(t)} sitesini yeni sekmede aç` });
-	await expect(visit).toHaveAttribute('href', `https://${domain('blog', t)}`);
-	await expect(visit).toHaveAttribute('target', '_blank');
-	// nothing of the name column (badges, address) runs under the switch beside it
-	expect(
-		await page
-			.getByTestId('sites-table')
-			.locator('tbody td:first-child')
-			.evaluateAll((cells) =>
-				cells.filter((c) => c.scrollWidth > c.clientWidth).map((c) => c.textContent)
-			)
-	).toEqual([]);
-	// no certificate yet: overdue
-	await expect(blog.getByTestId('site-cert')).toHaveAttribute('data-kind', 'renewal_due');
-	await expect(blog.getByTestId('site-cert')).toContainText('Sertifika bekleniyor');
+		const blog = siteRow(page, `blog-${project(t)}`);
+		await expect(blog).toContainText(`Blog ${project(t)}`);
+		await expect(blog.getByTestId('site-domain')).toHaveText(domain('blog', t));
+		await expect(blog).toContainText('Statik');
+		// the icon opens the live address in a new tab
+		const visit = blog.getByRole('link', { name: `Blog ${project(t)} sitesini yeni sekmede aç` });
+		await expect(visit).toHaveAttribute('href', `https://${domain('blog', t)}`);
+		await expect(visit).toHaveAttribute('target', '_blank');
+		// nothing of the name column (badges, address) runs under the switch beside it
+		expect(
+			await page
+				.getByTestId('sites-table')
+				.locator('tbody td:first-child')
+				.evaluateAll((cells) =>
+					cells.filter((c) => c.scrollWidth > c.clientWidth).map((c) => c.textContent)
+				)
+		).toEqual([]);
+		// no certificate yet: overdue
+		await expect(blog.getByTestId('site-cert')).toHaveAttribute('data-kind', 'renewal_due');
+		await expect(blog.getByTestId('site-cert')).toContainText('Sertifika bekleniyor');
 
-	// the second domain shows as "+1"
-	await expect(siteRow(page, `multi-${project(t)}`)).toContainText('+1');
+		// the second domain shows as "+1"
+		await expect(siteRow(page, `multi-${project(t)}`)).toContainText('+1');
 
-	// the header search narrows by name or domain and says so when nothing matches
-	const search = page.getByRole('searchbox', { name: 'Site ara' });
-	await search.fill(domain('www-multi', t));
-	await expect(page.getByTestId('site-row')).toHaveCount(1);
-	await search.fill('no-such-site-xyz');
-	await expect(page.getByText('Eşleşen kayıt yok')).toBeVisible();
-	await search.fill('');
-	await expect(blog).toBeVisible();
+		// the header search narrows by name or domain and says so when nothing matches
+		const search = page.getByRole('searchbox', { name: 'Site ara' });
+		await search.fill(domain('www-multi', t));
+		await expect(page.getByTestId('site-row')).toHaveCount(1);
+		await search.fill('no-such-site-xyz');
+		await expect(page.getByText('Eşleşen kayıt yok')).toBeVisible();
+		await search.fill('');
+		await expect(blog).toBeVisible();
 
-	await expectNoOverflow(page);
-	await expect(page.locator('h1')).toHaveCount(1);
-});
+		await expectNoOverflow(page);
+		await expect(page.locator('h1')).toHaveCount(1);
+	}
+);
 
 ownTest(
 	'certificate badges: valid with its end date, overdue, none without TLS',
@@ -172,169 +176,177 @@ ownTest('creates a proxy site after fixing the upstream', async ({ own }, t) => 
 	await page.keyboard.press('Escape');
 });
 
-ownTest('takes a site offline and back with a confirm, and edits it', async ({ own }, t) => {
-	const { page } = own;
-	await createStatic(page, `Toggle ${project(t)}`, domain('toggle', t));
-	const row = siteRow(page, `toggle-${project(t)}`);
-	const sw = row.getByRole('switch');
-	await expect(sw).toBeChecked();
+ownTest(
+	'takes a site offline and back with a confirm, and edits it',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		await createStatic(page, `Toggle ${project(t)}`, domain('toggle', t));
+		const row = siteRow(page, `toggle-${project(t)}`);
+		const sw = row.getByRole('switch');
+		await expect(sw).toBeChecked();
 
-	await sw.click();
-	const confirm = page.getByRole('alertdialog');
-	await expect(confirm).toContainText('site trafiği durur');
-	await expect(confirm).toContainText(domain('toggle', t));
-	await confirm.getByRole('button', { name: 'Vazgeç' }).click();
-	await expect(sw).toBeChecked();
+		await sw.click();
+		const confirm = page.getByRole('alertdialog');
+		await expect(confirm).toContainText('site trafiği durur');
+		await expect(confirm).toContainText(domain('toggle', t));
+		await confirm.getByRole('button', { name: 'Vazgeç' }).click();
+		await expect(sw).toBeChecked();
 
-	await sw.click();
-	await confirm.getByRole('button', { name: 'Yayından kaldır' }).click();
-	await expect(confirm).toBeHidden();
-	await expect(sw).not.toBeChecked();
+		await sw.click();
+		await confirm.getByRole('button', { name: 'Yayından kaldır' }).click();
+		await expect(confirm).toBeHidden();
+		await expect(sw).not.toBeChecked();
 
-	await sw.click();
-	await expect(confirm).toContainText('yeniden yanıt vermeye başlar');
-	await confirm.getByRole('button', { name: 'Yayına al' }).click();
-	await expect(sw).toBeChecked();
+		await sw.click();
+		await expect(confirm).toContainText('yeniden yanıt vermeye başlar');
+		await confirm.getByRole('button', { name: 'Yayına al' }).click();
+		await expect(sw).toBeChecked();
 
-	await rowMenu(row, 'Düzenle…');
-	const dialog = page.getByRole('dialog');
-	await expect(dialog.getByLabel('Ad', { exact: true })).toHaveValue(`Toggle ${project(t)}`);
-	await dialog.getByLabel('Ad', { exact: true }).fill(`Renamed ${project(t)}`);
-	await dialog
-		.getByLabel('Alan adları')
-		.fill(`${domain('toggle', t)}\n${domain('toggle-alias', t)}`);
-	await dialog.getByRole('button', { name: 'Kaydet' }).click();
-	await expect(dialog).toBeHidden();
-	await expect(row).toContainText(`Renamed ${project(t)}`);
-	await expect(row).toContainText('+1');
-
-	// the kind of an existing site can change, and change back; the dialog says what happens to its files
-	const switchTo = async (from: string, kind: string, note: string, target?: string) => {
 		await rowMenu(row, 'Düzenle…');
-		const select = dialog.getByRole('combobox', { name: 'Tür' });
-		await expect(select).toContainText(from);
-		await select.click();
-		await page.getByRole('option', { name: kind, exact: true }).click();
-		await expect(dialog).toContainText(note);
-		if (target) await dialog.getByLabel('Hedef adres').fill(target);
+		const dialog = page.getByRole('dialog');
+		await expect(dialog.getByLabel('Ad', { exact: true })).toHaveValue(`Toggle ${project(t)}`);
+		await dialog.getByLabel('Ad', { exact: true }).fill(`Renamed ${project(t)}`);
+		await dialog
+			.getByLabel('Alan adları')
+			.fill(`${domain('toggle', t)}\n${domain('toggle-alias', t)}`);
 		await dialog.getByRole('button', { name: 'Kaydet' }).click();
 		await expect(dialog).toBeHidden();
-	};
-	await switchTo('Statik', 'Proxy', 'Yüklü dosyalar sunucuda kalır', '127.0.0.1:3000');
-	await expect(row).toContainText('127.0.0.1:3000');
-	await switchTo('Proxy', 'Statik', 'ilk dağıtıma kadar boş kalır');
-	await expect(row).not.toContainText('127.0.0.1:3000');
+		await expect(row).toContainText(`Renamed ${project(t)}`);
+		await expect(row).toContainText('+1');
 
-	// the settings tab of a static site offers the same; a site without deploys belongs to the list
-	await page.goto(`/sites/toggle-${project(t)}?tab=settings`);
-	await page.getByRole('combobox', { name: 'Tür' }).click();
-	await page.getByRole('option', { name: 'Proxy', exact: true }).click();
-	await expect(page.getByText('Yüklü dosyalar sunucuda kalır')).toBeVisible();
-	await page.getByLabel('Hedef adres').fill('127.0.0.1:3001');
-	await page.getByRole('button', { name: 'Kaydet' }).click();
-	await expect(page).toHaveURL(/\/sites$/);
-	await expect(row).toContainText('127.0.0.1:3001');
-	await expectNoOverflow(page);
-});
+		// the kind of an existing site can change, and change back; the dialog says what happens to its files
+		const switchTo = async (from: string, kind: string, note: string, target?: string) => {
+			await rowMenu(row, 'Düzenle…');
+			const select = dialog.getByRole('combobox', { name: 'Tür' });
+			await expect(select).toContainText(from);
+			await select.click();
+			await page.getByRole('option', { name: kind, exact: true }).click();
+			await expect(dialog).toContainText(note);
+			if (target) await dialog.getByLabel('Hedef adres').fill(target);
+			await dialog.getByRole('button', { name: 'Kaydet' }).click();
+			await expect(dialog).toBeHidden();
+		};
+		await switchTo('Statik', 'Proxy', 'Yüklü dosyalar sunucuda kalır', '127.0.0.1:3000');
+		await expect(row).toContainText('127.0.0.1:3000');
+		await switchTo('Proxy', 'Statik', 'ilk dağıtıma kadar boş kalır');
+		await expect(row).not.toContainText('127.0.0.1:3000');
 
-ownTest('deploys from git, from an archive, rolls back and deletes', async ({ own }, t) => {
-	const { page } = own;
-	const id = `deploy-${project(t)}`;
-	await createStatic(page, `Deploy ${project(t)}`, domain('deploy', t));
-	await siteRow(page, id)
-		.getByRole('link', { name: `Deploy ${project(t)}`, exact: true })
-		.click();
-	await expect(page).toHaveURL(new RegExp(`/sites/${id}$`));
-	await expect(page.locator('h1')).toHaveText(`Deploy ${project(t)}`);
-	await expect(page).toHaveTitle(/Dağıtım/);
+		// the settings tab of a static site offers the same; a site without deploys belongs to the list
+		await page.goto(`/sites/toggle-${project(t)}?tab=settings`);
+		await page.getByRole('combobox', { name: 'Tür' }).click();
+		await page.getByRole('option', { name: 'Proxy', exact: true }).click();
+		await expect(page.getByText('Yüklü dosyalar sunucuda kalır')).toBeVisible();
+		await page.getByLabel('Hedef adres').fill('127.0.0.1:3001');
+		await page.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(page).toHaveURL(/\/sites$/);
+		await expect(row).toContainText('127.0.0.1:3001');
+		await expectNoOverflow(page);
+	}
+);
 
-	// no source yet: git deploy is disabled
-	await expect(page.getByRole('button', { name: "Git'ten dağıt…" })).toBeDisabled();
-	await page.getByLabel('Depo adresi').fill('not a url');
-	await page.getByRole('button', { name: 'Kaynağı kaydet' }).click();
-	await expect(page.getByText('Geçerli bir git adresi girin.')).toBeVisible();
-	await page.getByLabel('Depo adresi').fill('git@github.com:acme/blog.git');
-	await page.getByLabel('Dal').fill('main');
-	await page.getByRole('button', { name: 'Kaynağı kaydet' }).click();
-	const key = page.getByTestId('deploy-key');
-	await expect(key).toContainText('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5FAKEKEY');
-	await expect(key).toContainText('salt okunur');
-	await expect(key.getByRole('button', { name: 'Anahtarı kopyala' })).toBeVisible();
-	await expectNoOverflow(page);
+ownTest(
+	'deploys from git, from an archive, rolls back and deletes',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		const id = `deploy-${project(t)}`;
+		await createStatic(page, `Deploy ${project(t)}`, domain('deploy', t));
+		await siteRow(page, id)
+			.getByRole('link', { name: `Deploy ${project(t)}`, exact: true })
+			.click();
+		await expect(page).toHaveURL(new RegExp(`/sites/${id}$`));
+		await expect(page.locator('h1')).toHaveText(`Deploy ${project(t)}`);
+		await expect(page).toHaveTitle(/Dağıtım/);
 
-	// deploy from git: confirm, then the job dialog streams the log
-	await page.getByRole('button', { name: "Git'ten dağıt…" }).click();
-	const confirm = page.getByRole('dialog');
-	await expect(confirm).toContainText('Önceki sürüm geri alma için saklanır');
-	await confirm.getByRole('button', { name: 'Dağıt', exact: true }).click();
-	const job = page.getByTestId('job-dialog');
-	await expect(job).toContainText('deadbeef');
-	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+		// no source yet: git deploy is disabled
+		await expect(page.getByRole('button', { name: "Git'ten dağıt…" })).toBeDisabled();
+		await page.getByLabel('Depo adresi').fill('not a url');
+		await page.getByRole('button', { name: 'Kaynağı kaydet' }).click();
+		await expect(page.getByText('Geçerli bir git adresi girin.')).toBeVisible();
+		await page.getByLabel('Depo adresi').fill('git@github.com:acme/blog.git');
+		await page.getByLabel('Dal').fill('main');
+		await page.getByRole('button', { name: 'Kaynağı kaydet' }).click();
+		const key = page.getByTestId('deploy-key');
+		await expect(key).toContainText('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5FAKEKEY');
+		await expect(key).toContainText('salt okunur');
+		await expect(key.getByRole('button', { name: 'Anahtarı kopyala' })).toBeVisible();
+		await expectNoOverflow(page);
 
-	await page.getByRole('tab', { name: 'Sürümler' }).click();
-	await expect(page).toHaveURL(/tab=releases/);
-	const rows = page.getByTestId('release-row');
-	await expect(rows).toHaveCount(1);
-	await expect(rows.first()).toContainText('Başarılı');
-	await expect(rows.first()).toContainText('deadbee');
-	await expect(rows.first().getByTestId('release-current')).toBeVisible();
+		// deploy from git: confirm, then the job dialog streams the log
+		await page.getByRole('button', { name: "Git'ten dağıt…" }).click();
+		const confirm = page.getByRole('dialog');
+		await expect(confirm).toContainText('Önceki sürüm geri alma için saklanır');
+		await confirm.getByRole('button', { name: 'Dağıt', exact: true }).click();
+		const job = page.getByTestId('job-dialog');
+		await expect(job).toContainText('deadbeef');
+		await expect(job).toContainText('Tamamlandı');
+		await job.getByRole('button', { name: 'Kapat' }).click();
 
-	// archive upload; a second later so the release directories differ
-	await page.waitForTimeout(1100);
-	await page.getByRole('tab', { name: 'Dağıtım' }).click();
-	await page.getByRole('button', { name: 'Arşiv yükle ve dağıt…' }).click();
-	await page.getByTestId('archive-input').setInputFiles({
-		name: 'site.zip',
-		mimeType: 'application/zip',
-		buffer: Buffer.from('PK-fake')
-	});
-	await expect(page.getByTestId('job-dialog')).toContainText('extracted 1 entry');
-	await expect(page.getByTestId('job-dialog')).toContainText('Tamamlandı');
-	await page.getByTestId('job-dialog').getByRole('button', { name: 'Kapat' }).click();
+		await page.getByRole('tab', { name: 'Sürümler' }).click();
+		await expect(page).toHaveURL(/tab=releases/);
+		const rows = page.getByTestId('release-row');
+		await expect(rows).toHaveCount(1);
+		await expect(rows.first()).toContainText('Başarılı');
+		await expect(rows.first()).toContainText('deadbee');
+		await expect(rows.first().getByTestId('release-current')).toBeVisible();
 
-	await page.getByRole('tab', { name: 'Sürümler' }).click();
-	await expect(rows).toHaveCount(2);
-	await expect(rows.first()).toContainText('Arşiv');
-	await expect(rows.first().getByTestId('release-current')).toBeVisible();
-	await expect(rows.nth(1).getByTestId('release-current')).toHaveCount(0);
+		// archive upload; a second later so the release directories differ
+		await page.waitForTimeout(1100);
+		await page.getByRole('tab', { name: 'Dağıtım' }).click();
+		await page.getByRole('button', { name: 'Arşiv yükle ve dağıt…' }).click();
+		await page.getByTestId('archive-input').setInputFiles({
+			name: 'site.zip',
+			mimeType: 'application/zip',
+			buffer: Buffer.from('PK-fake')
+		});
+		await expect(page.getByTestId('job-dialog')).toContainText('extracted 1 entry');
+		await expect(page.getByTestId('job-dialog')).toContainText('Tamamlandı');
+		await page.getByTestId('job-dialog').getByRole('button', { name: 'Kapat' }).click();
 
-	// the log of the git release is stored
-	await rowMenu(rows.nth(1), 'Günlüğü göster…');
-	await expect(page.getByTestId('release-log-dialog')).toContainText('deadbeef');
-	await page.getByTestId('release-log-dialog').getByRole('button', { name: 'Kapat' }).click();
+		await page.getByRole('tab', { name: 'Sürümler' }).click();
+		await expect(rows).toHaveCount(2);
+		await expect(rows.first()).toContainText('Arşiv');
+		await expect(rows.first().getByTestId('release-current')).toBeVisible();
+		await expect(rows.nth(1).getByTestId('release-current')).toHaveCount(0);
 
-	// roll back to it: confirm names the impact, a rollback row becomes the current one
-	await page.waitForTimeout(1100);
-	await rowMenu(rows.nth(1), 'Geri al…');
-	const rollback = page.getByRole('dialog');
-	await expect(rollback).toContainText('hemen');
-	await expect(rollback).toContainText('Dosyalar silinmez');
-	await rollback.getByRole('button', { name: 'Geri al', exact: true }).click();
-	await expect(page.getByTestId('job-dialog')).toContainText('Tamamlandı');
-	await page.getByTestId('job-dialog').getByRole('button', { name: 'Kapat' }).click();
-	await expect(rows).toHaveCount(3);
-	await expect(rows.first()).toContainText('Geri alma');
-	await expect(rows.first().getByTestId('release-current')).toBeVisible();
-	await expectNoOverflow(page);
+		// the log of the git release is stored
+		await rowMenu(rows.nth(1), 'Günlüğü göster…');
+		await expect(page.getByTestId('release-log-dialog')).toContainText('deadbeef');
+		await page.getByTestId('release-log-dialog').getByRole('button', { name: 'Kapat' }).click();
 
-	// settings: same form as the dialog, then delete from the danger zone
-	await page.getByRole('tab', { name: 'Ayarlar' }).click();
-	await expect(page).toHaveURL(/tab=settings/);
-	await page.getByLabel('Ad', { exact: true }).fill(`Deploy renamed ${project(t)}`);
-	await page.getByRole('switch', { name: /Tek sayfa uygulaması/ }).click();
-	await page.getByRole('button', { name: 'Kaydet' }).click();
-	await expect(page.getByRole('heading', { name: `Deploy renamed ${project(t)}` })).toBeVisible();
-	await expectNoOverflow(page);
+		// roll back to it: confirm names the impact, a rollback row becomes the current one
+		await page.waitForTimeout(1100);
+		await rowMenu(rows.nth(1), 'Geri al…');
+		const rollback = page.getByRole('dialog');
+		await expect(rollback).toContainText('hemen');
+		await expect(rollback).toContainText('Dosyalar silinmez');
+		await rollback.getByRole('button', { name: 'Geri al', exact: true }).click();
+		await expect(page.getByTestId('job-dialog')).toContainText('Tamamlandı');
+		await page.getByTestId('job-dialog').getByRole('button', { name: 'Kapat' }).click();
+		await expect(rows).toHaveCount(3);
+		await expect(rows.first()).toContainText('Geri alma');
+		await expect(rows.first().getByTestId('release-current')).toBeVisible();
+		await expectNoOverflow(page);
 
-	await page.getByRole('button', { name: 'Siteyi sil…' }).click();
-	const del = page.getByRole('alertdialog');
-	await expect(del).toContainText(domain('deploy', t));
-	await expect(del).toContainText(`/srv/sites/${id}`);
-	await del.getByRole('button', { name: 'Siteyi sil', exact: true }).click();
-	await expect(page).toHaveURL(/\/sites$/);
-	await expect(siteRow(page, id)).toHaveCount(0);
-});
+		// settings: same form as the dialog, then delete from the danger zone
+		await page.getByRole('tab', { name: 'Ayarlar' }).click();
+		await expect(page).toHaveURL(/tab=settings/);
+		await page.getByLabel('Ad', { exact: true }).fill(`Deploy renamed ${project(t)}`);
+		await page.getByRole('switch', { name: /Tek sayfa uygulaması/ }).click();
+		await page.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(page.getByRole('heading', { name: `Deploy renamed ${project(t)}` })).toBeVisible();
+		await expectNoOverflow(page);
+
+		await page.getByRole('button', { name: 'Siteyi sil…' }).click();
+		const del = page.getByRole('alertdialog');
+		await expect(del).toContainText(domain('deploy', t));
+		await expect(del).toContainText(`/srv/sites/${id}`);
+		await del.getByRole('button', { name: 'Siteyi sil', exact: true }).click();
+		await expect(page).toHaveURL(/\/sites$/);
+		await expect(siteRow(page, id)).toHaveCount(0);
+	}
+);
 
 ownTest('deletes a site from the list with a confirm', async ({ own }, t) => {
 	const { page } = own;
@@ -356,6 +368,7 @@ ownTest('deletes a site from the list with a confirm', async ({ own }, t) => {
 
 ownTest(
 	'the panel address tab validates, confirms and shows the restart countdown',
+	{ tag: '@phone' },
 	async ({ own }, t) => {
 		const { page } = own;
 		await page.goto('/sites');
@@ -386,6 +399,7 @@ ownTest(
 
 ownTest(
 	'certificates: dates and use, reissue, retry and removal of unused ones',
+	{ tag: '@phone' },
 	async ({ own }, t) => {
 		const { page } = own;
 		await createStatic(
@@ -439,49 +453,53 @@ ownTest(
 	}
 );
 
-ownTest('HTTPS is switched from the list and from the certificates tab', async ({ own }, t) => {
-	const { page } = own;
-	const create = async (name: string, d: string) => {
-		const dialog = await openCreate(page);
-		await fill(dialog, { name, domains: d });
-		await dialog.getByRole('switch', { name: 'Otomatik HTTPS' }).click();
-		await dialog.getByRole('button', { name: 'Siteyi oluştur' }).click();
-		await expect(dialog).toBeHidden();
-	};
-	const finish = async (text: string, state: string) => {
-		const job = page.getByTestId('job-dialog');
-		await expect(job).toContainText(text);
-		await expect(job).toContainText(state);
-		await job.getByRole('button', { name: 'Kapat' }).click();
-	};
-	await create(`Https ${project(t)}`, domain('https', t));
-	const plain = siteRow(page, `https-${project(t)}`);
-	await expect(plain.getByTestId('site-cert')).toHaveAttribute('data-kind', 'none');
+ownTest(
+	'HTTPS is switched from the list and from the certificates tab',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		const create = async (name: string, d: string) => {
+			const dialog = await openCreate(page);
+			await fill(dialog, { name, domains: d });
+			await dialog.getByRole('switch', { name: 'Otomatik HTTPS' }).click();
+			await dialog.getByRole('button', { name: 'Siteyi oluştur' }).click();
+			await expect(dialog).toBeHidden();
+		};
+		const finish = async (text: string, state: string) => {
+			const job = page.getByTestId('job-dialog');
+			await expect(job).toContainText(text);
+			await expect(job).toContainText(state);
+			await job.getByRole('button', { name: 'Kapat' }).click();
+		};
+		await create(`Https ${project(t)}`, domain('https', t));
+		const plain = siteRow(page, `https-${project(t)}`);
+		await expect(plain.getByTestId('site-cert')).toHaveAttribute('data-kind', 'none');
 
-	await rowMenu(plain, "HTTPS'i aç…");
-	const dialog = page.getByRole('dialog');
-	await expect(dialog).toContainText(domain('https', t));
-	await dialog.getByRole('button', { name: "HTTPS'i aç" }).click();
-	await finish('Asking for a new certificate', 'Tamamlandı');
-	await expect(plain.getByTestId('site-cert')).not.toHaveAttribute('data-kind', 'none');
+		await rowMenu(plain, "HTTPS'i aç…");
+		const dialog = page.getByRole('dialog');
+		await expect(dialog).toContainText(domain('https', t));
+		await dialog.getByRole('button', { name: "HTTPS'i aç" }).click();
+		await finish('Asking for a new certificate', 'Tamamlandı');
+		await expect(plain.getByTestId('site-cert')).not.toHaveAttribute('data-kind', 'none');
 
-	await rowMenu(plain, "HTTPS'i kapat…");
-	await page.getByRole('alertdialog').getByRole('button', { name: "HTTPS'i kapat" }).click();
-	await expect(page.getByText('HTTPS kapatıldı')).toBeVisible();
-	await expect(plain.getByTestId('site-cert')).toHaveAttribute('data-kind', 'none');
+		await rowMenu(plain, "HTTPS'i kapat…");
+		await page.getByRole('alertdialog').getByRole('button', { name: "HTTPS'i kapat" }).click();
+		await expect(page.getByText('HTTPS kapatıldı')).toBeVisible();
+		await expect(plain.getByTestId('site-cert')).toHaveAttribute('data-kind', 'none');
 
-	// a refused certificate must not leave the site redirecting to an address that does not open
-	await create(`Refused ${project(t)}`, `refused-plain-${project(t)}.example.test`);
-	await page.goto('/sites?tab=certificates');
-	await page.getByRole('button', { name: 'Sertifika iste…' }).click();
-	const request = page.getByRole('dialog');
-	await request.getByRole('combobox', { name: 'Site' }).click();
-	await page.getByRole('option', { name: `Refused ${project(t)}` }).click();
-	await expect(request).toContainText(`refused-plain-${project(t)}`);
-	await request.getByRole('button', { name: "HTTPS'i aç" }).click();
-	await finish('HTTPS is off again', 'Başarısız');
-	await page.goto('/sites');
-	const refused = siteRow(page, `refused-${project(t)}`);
-	await expect(refused.getByTestId('site-cert')).toHaveAttribute('data-kind', 'none');
-	await expectNoOverflow(page);
-});
+		// a refused certificate must not leave the site redirecting to an address that does not open
+		await create(`Refused ${project(t)}`, `refused-plain-${project(t)}.example.test`);
+		await page.goto('/sites?tab=certificates');
+		await page.getByRole('button', { name: 'Sertifika iste…' }).click();
+		const request = page.getByRole('dialog');
+		await request.getByRole('combobox', { name: 'Site' }).click();
+		await page.getByRole('option', { name: `Refused ${project(t)}` }).click();
+		await expect(request).toContainText(`refused-plain-${project(t)}`);
+		await request.getByRole('button', { name: "HTTPS'i aç" }).click();
+		await finish('HTTPS is off again', 'Başarısız');
+		await page.goto('/sites');
+		const refused = siteRow(page, `refused-${project(t)}`);
+		await expect(refused.getByTestId('site-cert')).toHaveAttribute('data-kind', 'none');
+		await expectNoOverflow(page);
+	}
+);

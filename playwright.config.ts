@@ -2,6 +2,9 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 
+/** What the phone project runs: the layout suites by file name, the rest by the `@phone` tag. */
+const PHONE_TESTS = /layout\.e2e|a11y\.e2e|header-standard\.e2e|@phone/;
+
 const PORT = Number(process.env.PW_PORT ?? 4173);
 const dataDir = resolve('test-results/e2e-data');
 
@@ -60,7 +63,11 @@ export default defineConfig({
 		{
 			// Pixel 7 is a Chromium device (390 px wide class); no WebKit needed.
 			name: 'phone',
-			use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } }
+			use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } },
+			// The phone run checks what differs on a phone: the layout files whole, and every other test
+			// tagged `@phone` (sideways overflow, the menu sheet, phone-only branches). Flows that look the
+			// same at any width run on the desktop only. A new test that asserts phone layout gets the tag.
+			grep: PHONE_TESTS
 		},
 		// Real WebKit projects: only meaningful against a remote macOS browser server (PW_WS).
 		...(remoteWs

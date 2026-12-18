@@ -17,32 +17,36 @@ async function pick(page: Page, unit: string, item: string): Promise<void> {
 	await page.getByRole('menuitem', { name: item, exact: true }).click();
 }
 
-test('services table renders and the filter and scope narrow it', async ({ page }) => {
-	await page.goto('/services');
-	await expect(page.locator('h1')).toHaveText('Servisler');
-	await expect(page).toHaveTitle('Servisler · Servisler · ATC Server');
-	const rows = page.getByTestId('service-row');
-	await expect(rows).toHaveCount(7);
-	await expect(row(page, 'caddy.service')).toContainText('Çalışıyor');
-	await expect(row(page, 'backup-nightly.service')).toContainText('Başarısız');
+test(
+	'services table renders and the filter and scope narrow it',
+	{ tag: '@phone' },
+	async ({ page }) => {
+		await page.goto('/services');
+		await expect(page.locator('h1')).toHaveText('Servisler');
+		await expect(page).toHaveTitle('Servisler · Servisler · ATC Server');
+		const rows = page.getByTestId('service-row');
+		await expect(rows).toHaveCount(7);
+		await expect(row(page, 'caddy.service')).toContainText('Çalışıyor');
+		await expect(row(page, 'backup-nightly.service')).toContainText('Başarısız');
 
-	await page.getByRole('searchbox', { name: 'Servis ara' }).fill('caddy');
-	await expect(rows).toHaveCount(1);
-	await page.getByRole('searchbox', { name: 'Servis ara' }).fill('');
-	await page.getByRole('radio', { name: 'Çalışanlar' }).click();
-	await expect(rows).toHaveCount(5);
-	await expect(row(page, 'rsync.service')).toHaveCount(0);
-	await page.getByRole('radio', { name: 'Çalışmayanlar' }).click();
-	await expect(rows).toHaveCount(2);
-	await expect(row(page, 'backup-nightly.service')).toContainText('Başarısız');
-	await expect(row(page, 'rsync.service')).toBeVisible();
-	await expect(row(page, 'caddy.service')).toHaveCount(0);
-	await page.getByRole('radio', { name: 'Tümü' }).click();
-	await expect(rows).toHaveCount(7);
+		await page.getByRole('searchbox', { name: 'Servis ara' }).fill('caddy');
+		await expect(rows).toHaveCount(1);
+		await page.getByRole('searchbox', { name: 'Servis ara' }).fill('');
+		await page.getByRole('radio', { name: 'Çalışanlar' }).click();
+		await expect(rows).toHaveCount(5);
+		await expect(row(page, 'rsync.service')).toHaveCount(0);
+		await page.getByRole('radio', { name: 'Çalışmayanlar' }).click();
+		await expect(rows).toHaveCount(2);
+		await expect(row(page, 'backup-nightly.service')).toContainText('Başarısız');
+		await expect(row(page, 'rsync.service')).toBeVisible();
+		await expect(row(page, 'caddy.service')).toHaveCount(0);
+		await page.getByRole('radio', { name: 'Tümü' }).click();
+		await expect(rows).toHaveCount(7);
 
-	const o = await noHorizontalOverflow(page);
-	expect(o.scroll).toBeLessThanOrEqual(o.client);
-});
+		const o = await noHorizontalOverflow(page);
+		expect(o.scroll).toBeLessThanOrEqual(o.client);
+	}
+);
 
 test('protected units offer no stop or disable action', async ({ page }) => {
 	await page.goto('/services');
@@ -64,7 +68,7 @@ ownTest('restart asks for confirmation, then shows a toast', async ({ own }) => 
 	await expect(page.getByText('caddy.service yeniden başlatıldı')).toBeVisible();
 });
 
-ownTest('stop and start flip the service state', async ({ own }, testInfo) => {
+ownTest('stop and start flip the service state', { tag: '@phone' }, async ({ own }, testInfo) => {
 	ownTest.skip(testInfo.project.name !== 'desktop', 'mutates shared fake state');
 	const { page } = own;
 	await page.goto('/services');
@@ -75,78 +79,84 @@ ownTest('stop and start flip the service state', async ({ own }, testInfo) => {
 	await expect(row(page, 'cron.service')).toContainText('Çalışıyor');
 });
 
-test('service detail shows the fields and the unit journal', async ({ page }) => {
-	await page.goto('/services');
-	await page.getByRole('link', { name: 'caddy.service' }).click();
-	await expect(page).toHaveURL(/\/services\/caddy\.service$/);
-	await expect(page.locator('h1')).toHaveText('caddy.service');
-	await expect(page.getByText('Ana süreç (PID)')).toBeVisible();
-	await expect(page.getByText('/etc/systemd/system/caddy.service')).toBeVisible();
-	// Restart stands beside the menu; the menu holds the rest.
-	await expect(page.getByRole('button', { name: 'Yeniden başlat…' })).toBeVisible();
-	await page.getByRole('button', { name: 'caddy.service için işlemler' }).click();
-	await expect(page.getByRole('menuitem', { name: 'Yeniden başlat…' })).toHaveCount(0);
-	await expect(page.getByRole('menuitem', { name: 'Durdur…' })).toBeVisible();
-	await page.keyboard.press('Escape');
-	const rows = page.getByTestId('log-row');
-	const before = await rows.count();
-	expect(before).toBeGreaterThan(10);
-	// the unit's journal follows live here, with the Services › Journal part itself
-	await page.getByRole('switch', { name: 'Canlı akış' }).click();
-	await expect(page.getByText('Canlı', { exact: true })).toBeVisible();
-	await expect.poll(() => rows.count(), { timeout: 10_000 }).toBeGreaterThan(before);
-	await expect(rows.last()).toContainText('live entry');
-	await page.getByRole('switch', { name: 'Canlı akış' }).click();
-	await page.getByRole('link', { name: 'Günlükte aç' }).click();
-	await expect(page).toHaveURL(/tab=journal&unit=caddy\.service/);
-	const o = await noHorizontalOverflow(page);
-	expect(o.scroll).toBeLessThanOrEqual(o.client);
-});
+test(
+	'service detail shows the fields and the unit journal',
+	{ tag: '@phone' },
+	async ({ page }) => {
+		await page.goto('/services');
+		await page.getByRole('link', { name: 'caddy.service' }).click();
+		await expect(page).toHaveURL(/\/services\/caddy\.service$/);
+		await expect(page.locator('h1')).toHaveText('caddy.service');
+		await expect(page.getByText('Ana süreç (PID)')).toBeVisible();
+		await expect(page.getByText('/etc/systemd/system/caddy.service')).toBeVisible();
+		// Restart stands beside the menu; the menu holds the rest.
+		await expect(page.getByRole('button', { name: 'Yeniden başlat…' })).toBeVisible();
+		await page.getByRole('button', { name: 'caddy.service için işlemler' }).click();
+		await expect(page.getByRole('menuitem', { name: 'Yeniden başlat…' })).toHaveCount(0);
+		await expect(page.getByRole('menuitem', { name: 'Durdur…' })).toBeVisible();
+		await page.keyboard.press('Escape');
+		const rows = page.getByTestId('log-row');
+		const before = await rows.count();
+		expect(before).toBeGreaterThan(10);
+		// the unit's journal follows live here, with the Services › Journal part itself
+		await page.getByRole('switch', { name: 'Canlı akış' }).click();
+		await expect(page.getByText('Canlı', { exact: true })).toBeVisible();
+		await expect.poll(() => rows.count(), { timeout: 10_000 }).toBeGreaterThan(before);
+		await expect(rows.last()).toContainText('live entry');
+		await page.getByRole('switch', { name: 'Canlı akış' }).click();
+		await page.getByRole('link', { name: 'Günlükte aç' }).click();
+		await expect(page).toHaveURL(/tab=journal&unit=caddy\.service/);
+		const o = await noHorizontalOverflow(page);
+		expect(o.scroll).toBeLessThanOrEqual(o.client);
+	}
+);
 
 test('an unknown unit is a 404', async ({ request }) => {
 	expect((await request.get('/services/nope.service')).status()).toBe(404);
 });
 
-test('processes tab sorts by any column through the URL and shows the full command on request', async ({
-	page
-}) => {
-	await page.goto('/services?tab=processes');
-	const rows = page.getByTestId('process-row');
-	await expect(rows).toHaveCount(8);
-	await expect(rows.first()).toHaveAttribute('data-command', 'ffmpeg');
-	await expect(page.locator('th[aria-sort="descending"]')).toContainText('İşlemci');
-	// the active column flips its order; another column starts with its natural order
-	await page.getByRole('link', { name: 'İşlemci' }).click();
-	await expect(page).toHaveURL(/sort=cpu&order=asc/);
-	await expect(rows.first()).toHaveAttribute('data-command', 'cron');
-	await expect(page.locator('th[aria-sort="ascending"]')).toContainText('İşlemci');
-	await page.getByRole('link', { name: 'PID' }).click();
-	await expect(page).toHaveURL(/sort=pid&order=asc/);
-	const pids = (await rows.locator('td:first-child').allInnerTexts()).map(Number);
-	expect(pids).toEqual([...pids].sort((a, b) => a - b));
+test(
+	'processes tab sorts by any column through the URL and shows the full command on request',
+	{ tag: '@phone' },
+	async ({ page }) => {
+		await page.goto('/services?tab=processes');
+		const rows = page.getByTestId('process-row');
+		await expect(rows).toHaveCount(8);
+		await expect(rows.first()).toHaveAttribute('data-command', 'ffmpeg');
+		await expect(page.locator('th[aria-sort="descending"]')).toContainText('İşlemci');
+		// the active column flips its order; another column starts with its natural order
+		await page.getByRole('link', { name: 'İşlemci' }).click();
+		await expect(page).toHaveURL(/sort=cpu&order=asc/);
+		await expect(rows.first()).toHaveAttribute('data-command', 'cron');
+		await expect(page.locator('th[aria-sort="ascending"]')).toContainText('İşlemci');
+		await page.getByRole('link', { name: 'PID' }).click();
+		await expect(page).toHaveURL(/sort=pid&order=asc/);
+		const pids = (await rows.locator('td:first-child').allInnerTexts()).map(Number);
+		expect(pids).toEqual([...pids].sort((a, b) => a - b));
 
-	// long commands are cut to ten characters; the cell opens the full line in a dialog
-	const row = page.locator('[data-testid="process-row"][data-command="atc-agent-worker"]');
-	await expect(row).toHaveCount(1);
-	const cell = row.getByTestId('process-command-cell');
-	await expect(cell).toHaveText('atc-agent-…');
-	await cell.click();
-	const dialog = page.getByRole('dialog');
-	await expect(dialog.getByTestId('process-command')).toContainText(
-		'atc-agent-worker node /opt/atc/agent/index.js'
-	);
-	await page.keyboard.press('Escape');
-	await expect(dialog).toHaveCount(0);
+		// long commands are cut to ten characters; the cell opens the full line in a dialog
+		const row = page.locator('[data-testid="process-row"][data-command="atc-agent-worker"]');
+		await expect(row).toHaveCount(1);
+		const cell = row.getByTestId('process-command-cell');
+		await expect(cell).toHaveText('atc-agent-…');
+		await cell.click();
+		const dialog = page.getByRole('dialog');
+		await expect(dialog.getByTestId('process-command')).toContainText(
+			'atc-agent-worker node /opt/atc/agent/index.js'
+		);
+		await page.keyboard.press('Escape');
+		await expect(dialog).toHaveCount(0);
 
-	// the header search narrows by command, user or pid
-	await page.getByRole('searchbox', { name: 'Süreç ara' }).fill('atc-agent-worker');
-	await expect(rows).toHaveCount(1);
-	await page.getByRole('searchbox', { name: 'Süreç ara' }).fill('');
-	await page.getByRole('button', { name: 'Yenile' }).click();
-	await expect(rows).toHaveCount(8);
-	const o = await noHorizontalOverflow(page);
-	expect(o.scroll).toBeLessThanOrEqual(o.client);
-});
+		// the header search narrows by command, user or pid
+		await page.getByRole('searchbox', { name: 'Süreç ara' }).fill('atc-agent-worker');
+		await expect(rows).toHaveCount(1);
+		await page.getByRole('searchbox', { name: 'Süreç ara' }).fill('');
+		await page.getByRole('button', { name: 'Yenile' }).click();
+		await expect(rows).toHaveCount(8);
+		const o = await noHorizontalOverflow(page);
+		expect(o.scroll).toBeLessThanOrEqual(o.client);
+	}
+);
 
 test('terminate opens a confirm dialog that can be cancelled', async ({ page }) => {
 	await page.goto('/services?tab=processes');
@@ -159,33 +169,37 @@ test('terminate opens a confirm dialog that can be cancelled', async ({ page }) 
 	await expect(page.getByTestId('process-row')).toHaveCount(8);
 });
 
-test('journal tab filters by unit and priority and tints errors', async ({ page }) => {
-	await page.goto('/services?tab=journal');
-	const rows = page.getByTestId('log-row');
-	await expect(rows).toHaveCount(100);
-	await page.getByRole('textbox', { name: 'Servis' }).fill('ssh.service');
-	await page.getByRole('button', { name: 'Uygula', exact: true }).click();
-	await expect(page).toHaveURL(/unit=ssh\.service/);
-	await expect(rows).toHaveCount(75);
+test(
+	'journal tab filters by unit and priority and tints errors',
+	{ tag: '@phone' },
+	async ({ page }) => {
+		await page.goto('/services?tab=journal');
+		const rows = page.getByTestId('log-row');
+		await expect(rows).toHaveCount(100);
+		await page.getByRole('textbox', { name: 'Servis' }).fill('ssh.service');
+		await page.getByRole('button', { name: 'Uygula', exact: true }).click();
+		await expect(page).toHaveURL(/unit=ssh\.service/);
+		await expect(rows).toHaveCount(75);
 
-	// the whole journal can be cleared from the header; the confirm names its size
-	await page.getByRole('button', { name: 'Günlüğü temizle…' }).click();
-	const clear = page.getByRole('alertdialog');
-	await expect(clear).toContainText('48 MB');
-	await clear.getByRole('button', { name: 'Temizle', exact: true }).click();
-	await expect(clear).toHaveCount(0);
-	await expect(page.getByText('Günlük temizlendi, 1.0 MB boşaltıldı')).toBeVisible();
+		// the whole journal can be cleared from the header; the confirm names its size
+		await page.getByRole('button', { name: 'Günlüğü temizle…' }).click();
+		const clear = page.getByRole('alertdialog');
+		await expect(clear).toContainText('48 MB');
+		await clear.getByRole('button', { name: 'Temizle', exact: true }).click();
+		await expect(clear).toHaveCount(0);
+		await expect(page.getByText('Günlük temizlendi, 1.0 MB boşaltıldı')).toBeVisible();
 
-	await page.goto('/services?tab=journal&priority=3&lines=2000');
-	await expect(rows.first()).toBeVisible();
-	const errors = await rows.count();
-	expect(errors).toBeGreaterThan(0);
-	expect(errors).toBeLessThan(40);
-	await expect(rows.first().locator('strong')).toHaveText('Hata');
-	await expect(rows.first()).toHaveClass(/text-destructive/);
-	const o = await noHorizontalOverflow(page);
-	expect(o.scroll).toBeLessThanOrEqual(o.client);
-});
+		await page.goto('/services?tab=journal&priority=3&lines=2000');
+		await expect(rows.first()).toBeVisible();
+		const errors = await rows.count();
+		expect(errors).toBeGreaterThan(0);
+		expect(errors).toBeLessThan(40);
+		await expect(rows.first().locator('strong')).toHaveText('Hata');
+		await expect(rows.first()).toHaveClass(/text-destructive/);
+		const o = await noHorizontalOverflow(page);
+		expect(o.scroll).toBeLessThanOrEqual(o.client);
+	}
+);
 
 test('journal live toggle appends new entries', async ({ page }) => {
 	await page.goto('/services?tab=journal&unit=cron.service');
@@ -210,27 +224,33 @@ test('updates tab lists the packages with the security badge', async ({ page }) 
 	await expect(page.getByTestId('reboot-required')).toBeVisible();
 });
 
-ownTest('upgrade runs as a job and streams its output to completion', async ({ own }, testInfo) => {
-	ownTest.skip(testInfo.project.name !== 'desktop', 'one apt job at a time on shared fake state');
-	const { page } = own;
-	await page.goto('/services?tab=updates');
-	await page.getByRole('button', { name: 'Tümünü yükselt…' }).click();
-	const dialog = page.getByRole('alertdialog');
-	await expect(dialog).toContainText('4 paket yükseltilir');
-	await dialog.getByRole('button', { name: 'Yükselt' }).click();
-	const job = page.getByTestId('upgrade-job');
-	await expect(job).toBeVisible();
-	await expect(job.getByTestId('log-row').filter({ hasText: 'Setting up openssl' })).toBeVisible();
-	await expect(job.getByText('Tamamlandı', { exact: true })).toBeVisible();
-	await expect(job).toContainText('Yükseltme tamamlandı: 4 paket yükseltildi.');
-	expect(await job.getByTestId('log-row').count()).toBeGreaterThanOrEqual(5);
-	// the output sits above the pending updates
-	const outputTop = (await job.boundingBox())!.y;
-	const listTop = (await page
-		.getByRole('heading', { name: 'Bekleyen güncellemeler' })
-		.boundingBox())!.y;
-	expect(outputTop).toBeLessThan(listTop);
-});
+ownTest(
+	'upgrade runs as a job and streams its output to completion',
+	{ tag: '@phone' },
+	async ({ own }, testInfo) => {
+		ownTest.skip(testInfo.project.name !== 'desktop', 'one apt job at a time on shared fake state');
+		const { page } = own;
+		await page.goto('/services?tab=updates');
+		await page.getByRole('button', { name: 'Tümünü yükselt…' }).click();
+		const dialog = page.getByRole('alertdialog');
+		await expect(dialog).toContainText('4 paket yükseltilir');
+		await dialog.getByRole('button', { name: 'Yükselt' }).click();
+		const job = page.getByTestId('upgrade-job');
+		await expect(job).toBeVisible();
+		await expect(
+			job.getByTestId('log-row').filter({ hasText: 'Setting up openssl' })
+		).toBeVisible();
+		await expect(job.getByText('Tamamlandı', { exact: true })).toBeVisible();
+		await expect(job).toContainText('Yükseltme tamamlandı: 4 paket yükseltildi.');
+		expect(await job.getByTestId('log-row').count()).toBeGreaterThanOrEqual(5);
+		// the output sits above the pending updates
+		const outputTop = (await job.boundingBox())!.y;
+		const listTop = (await page
+			.getByRole('heading', { name: 'Bekleyen güncellemeler' })
+			.boundingBox())!.y;
+		expect(outputTop).toBeLessThan(listTop);
+	}
+);
 
 test('reboot confirm opens and cancels without rebooting', async ({ page }) => {
 	await page.goto('/services?tab=updates');
@@ -255,7 +275,7 @@ test('home shows the pending updates and opens the updates part in a dialog', as
 	await expect(page).toHaveURL(/\/$/);
 });
 
-test('sidebar item Servisler opens the page', async ({ page }) => {
+test('sidebar item Servisler opens the page', { tag: '@phone' }, async ({ page }) => {
 	await page.goto('/');
 	const nav = await openNav(page);
 	await nav.getByRole('link', { name: 'Servisler', exact: true }).click();

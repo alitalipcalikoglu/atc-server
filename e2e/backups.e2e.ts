@@ -725,6 +725,7 @@ ownTest('cleans up: schedule off, database deleted', async ({ own }, t) => {
 
 ownTest(
 	'every backups tab and dialog fits the screen without sideways scrolling',
+	{ tag: '@phone' },
 	async ({ own }) => {
 		const { page } = own;
 		for (const tab of ['overview', 'snapshots', 'plan', 'repository']) {

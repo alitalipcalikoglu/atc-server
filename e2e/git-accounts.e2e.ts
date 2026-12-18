@@ -56,36 +56,41 @@ async function deleteApp(page: Page, id: string): Promise<void> {
 	await expect(appRow(page, id)).toHaveCount(0);
 }
 
-ownTest('adds a GitHub account, validates the token and checks it again', async ({ own }, t) => {
-	const { page } = own;
-	const login = LOGINS[project(t)];
-	await page.goto('/apps?tab=accounts');
-	await expect(page.locator('h1')).toHaveText('Uygulamalar');
-	await expectNoOverflow(page);
+ownTest(
+	'adds a GitHub account, validates the token and checks it again',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		const login = LOGINS[project(t)];
+		await page.goto('/apps?tab=accounts');
+		await expect(page.locator('h1')).toHaveText('Uygulamalar');
+		await expectNoOverflow(page);
 
-	await page.getByRole('button', { name: 'Hesap ekle…' }).click();
-	const dialog = page.getByRole('dialog');
-	await expect(dialog).toContainText('Metadata: read');
-	await dialog.getByLabel('Kişisel erişim anahtarı').fill('not-a-token');
-	await dialog.getByRole('button', { name: 'Hesabı ekle' }).click();
-	await expect(dialog.getByText('ghp_, github_pat_ ya da gho_').first()).toBeVisible();
-	// a well-formed token GitHub does not know
-	await dialog.getByLabel('Kişisel erişim anahtarı').fill('ghp_' + 'z'.repeat(36));
-	await dialog.getByRole('button', { name: 'Hesabı ekle' }).click();
-	await expect(dialog.getByText('geçersiz ya da süresi dolmuş').first()).toBeVisible();
-	await dialog.getByLabel('Kişisel erişim anahtarı').fill(TOKENS[project(t)]);
-	await dialog.getByRole('button', { name: 'Hesabı ekle' }).click();
-	await expect(page.getByText(`${login} eklendi`)).toBeVisible();
+		await page.getByRole('button', { name: 'Hesap ekle…' }).click();
+		const dialog = page.getByRole('dialog');
+		await expect(dialog).toContainText('Metadata: read');
+		await dialog.getByLabel('Kişisel erişim anahtarı').fill('not-a-token');
+		await dialog.getByRole('button', { name: 'Hesabı ekle' }).click();
+		await expect(dialog.getByText('ghp_, github_pat_ ya da gho_').first()).toBeVisible();
+		// a well-formed token GitHub does not know
+		await dialog.getByLabel('Kişisel erişim anahtarı').fill('ghp_' + 'z'.repeat(36));
+		await dialog.getByRole('button', { name: 'Hesabı ekle' }).click();
+		await expect(dialog.getByText('geçersiz ya da süresi dolmuş').first()).toBeVisible();
+		await dialog.getByLabel('Kişisel erişim anahtarı').fill(TOKENS[project(t)]);
+		await dialog.getByRole('button', { name: 'Hesabı ekle' }).click();
+		await expect(page.getByText(`${login} eklendi`)).toBeVisible();
 
-	const row = accountRow(page, login);
-	await expect(row).toContainText('Geçerli');
-	await expectNoOverflow(page);
-	await row.getByRole('button', { name: `${login} hesabını yeniden doğrula` }).click();
-	await expect(page.getByText(`${login} doğrulandı`)).toBeVisible();
-});
+		const row = accountRow(page, login);
+		await expect(row).toContainText('Geçerli');
+		await expectNoOverflow(page);
+		await row.getByRole('button', { name: `${login} hesabını yeniden doğrula` }).click();
+		await expect(page.getByText(`${login} doğrulandı`)).toBeVisible();
+	}
+);
 
 ownTest(
 	'creates an app from a repository of the account and adds no key to it',
+	{ tag: '@phone' },
 	async ({ own }, t) => {
 		const { page } = own;
 		const login = LOGINS[project(t)];

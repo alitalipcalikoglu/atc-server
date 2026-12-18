@@ -149,37 +149,41 @@ test('the app icon shows the number of open alerts', async ({ page }) => {
 	}
 });
 
-test('the phone menu fills the screen on every page and its list scrolls', async ({ page }, t) => {
-	test.skip(t.project.name !== 'phone', 'phone menu');
-	const menuBox = async () => {
-		const menu = await openNav(page);
-		await whenStill(menu);
-		return menu.evaluate((el) => {
-			const list = el.querySelector('[data-slot="sidebar-content"]') as HTMLElement;
-			list.scrollTop = 1000;
-			return {
-				height: el.getBoundingClientRect().height,
-				screen: innerHeight,
-				overflows: list.scrollHeight > list.clientHeight,
-				scrolled: list.scrollTop > 0
-			};
-		});
-	};
-	for (const path of ['/notifications', '/server']) {
-		await page.goto(path);
-		const b = await menuBox();
-		expect(b.height).toBe(b.screen);
+test(
+	'the phone menu fills the screen on every page and its list scrolls',
+	{ tag: '@phone' },
+	async ({ page }, t) => {
+		test.skip(t.project.name !== 'phone', 'phone menu');
+		const menuBox = async () => {
+			const menu = await openNav(page);
+			await whenStill(menu);
+			return menu.evaluate((el) => {
+				const list = el.querySelector('[data-slot="sidebar-content"]') as HTMLElement;
+				list.scrollTop = 1000;
+				return {
+					height: el.getBoundingClientRect().height,
+					screen: innerHeight,
+					overflows: list.scrollHeight > list.clientHeight,
+					scrolled: list.scrollTop > 0
+				};
+			});
+		};
+		for (const path of ['/notifications', '/server']) {
+			await page.goto(path);
+			const b = await menuBox();
+			expect(b.height).toBe(b.screen);
+		}
+		// a short screen: the list is longer than the menu and scrolls inside it
+		await page.setViewportSize({ width: 390, height: 420 });
+		await page.goto('/notifications');
+		const short = await menuBox();
+		expect(short.height).toBe(420);
+		expect(short.overflows).toBe(true);
+		expect(short.scrolled).toBe(true);
 	}
-	// a short screen: the list is longer than the menu and scrolls inside it
-	await page.setViewportSize({ width: 390, height: 420 });
-	await page.goto('/notifications');
-	const short = await menuBox();
-	expect(short.height).toBe(420);
-	expect(short.overflows).toBe(true);
-	expect(short.scrolled).toBe(true);
-});
+);
 
-test('the menu title shows the running release', async ({ page }) => {
+test('the menu title shows the running release', { tag: '@phone' }, async ({ page }) => {
 	const { version } = JSON.parse(
 		readFileSync(resolve(import.meta.dirname, '../package.json'), 'utf8')
 	) as { version: string };

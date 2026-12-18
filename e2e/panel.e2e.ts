@@ -61,48 +61,52 @@ test('health endpoint reports ok', async ({ request }) => {
 	expect(body.uptime).toBeGreaterThanOrEqual(0);
 });
 
-test('navigation: only Panel, Server, Services, Terminal, Files, Sites, Apps, Docker, Databases, Security, Backups, Notifications and Settings are links, none is disabled', async ({
-	page
-}) => {
-	await page.goto('/');
-	const nav = await openNav(page);
-	await expect(nav.locator('[data-sidebar="content"]').getByRole('link')).toHaveText([
-		'Panel',
-		'Sunucu',
-		'Servisler',
-		'Terminal',
-		'Dosyalar',
-		'Siteler',
-		'Uygulamalar',
-		'Docker',
-		'Veritabanları',
-		'Güvenlik',
-		'Yedekler',
-		'Bildirimler',
-		'Ayarlar'
-	]);
-	await expect(nav.getByRole('button', { disabled: true })).toHaveCount(0);
-});
+test(
+	'navigation: only Panel, Server, Services, Terminal, Files, Sites, Apps, Docker, Databases, Security, Backups, Notifications and Settings are links, none is disabled',
+	{ tag: '@phone' },
+	async ({ page }) => {
+		await page.goto('/');
+		const nav = await openNav(page);
+		await expect(nav.locator('[data-sidebar="content"]').getByRole('link')).toHaveText([
+			'Panel',
+			'Sunucu',
+			'Servisler',
+			'Terminal',
+			'Dosyalar',
+			'Siteler',
+			'Uygulamalar',
+			'Docker',
+			'Veritabanları',
+			'Güvenlik',
+			'Yedekler',
+			'Bildirimler',
+			'Ayarlar'
+		]);
+		await expect(nav.getByRole('button', { disabled: true })).toHaveCount(0);
+	}
+);
 
-test('interactive elements are at least 36 px tall and fields are 16 px on phones', async ({
-	page
-}, testInfo) => {
-	await page.goto('/settings');
-	const nav = await openNav(page);
-	const targets = [
-		...(await nav.getByRole('link').all()),
-		...(await nav.getByRole('button').all()),
-		...(await page.getByRole('main').getByRole('tab').all()),
-		...(await page.getByRole('main').getByRole('button').all())
-	];
-	for (const t of targets) {
-		const box = await t.boundingBox();
-		if (box) expect(box.height, await t.innerText()).toBeGreaterThanOrEqual(35.5);
+test(
+	'interactive elements are at least 36 px tall and fields are 16 px on phones',
+	{ tag: '@phone' },
+	async ({ page }, testInfo) => {
+		await page.goto('/settings');
+		const nav = await openNav(page);
+		const targets = [
+			...(await nav.getByRole('link').all()),
+			...(await nav.getByRole('button').all()),
+			...(await page.getByRole('main').getByRole('tab').all()),
+			...(await page.getByRole('main').getByRole('button').all())
+		];
+		for (const t of targets) {
+			const box = await t.boundingBox();
+			if (box) expect(box.height, await t.innerText()).toBeGreaterThanOrEqual(35.5);
+		}
+		if (testInfo.project.name === 'phone') {
+			const size = await page
+				.getByLabel('Uygulama adı')
+				.evaluate((el) => getComputedStyle(el).fontSize);
+			expect(size).toBe('16px');
+		}
 	}
-	if (testInfo.project.name === 'phone') {
-		const size = await page
-			.getByLabel('Uygulama adı')
-			.evaluate((el) => getComputedStyle(el).fontSize);
-		expect(size).toBe('16px');
-	}
-});
+);

@@ -4,6 +4,9 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Geliştirme
+- Uçtan uca testlerde telefon görünümü yalnızca ekran düzenini sınayan testleri koşuyor; genişlikten bağımsız akışlar bir kez, masaüstünde koşuyor. Tam test süresi kısaldı.
+
 ## [1.18.4] - 2026-12-18
 
 ### Eklenenler

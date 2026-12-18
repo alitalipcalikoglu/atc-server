@@ -107,41 +107,45 @@ ownTest(
 );
 
 // xterm builds style sheets and style attributes; the strict policy of the panel must let its own through.
-ownTest('runs under the same strict CSP as every page, colours included', async ({ own }) => {
-	const { page } = own;
-	const blocked: string[] = [];
-	page.on('console', (msg) => {
-		if (/Content Security Policy/i.test(msg.text())) blocked.push(msg.text());
-	});
-	await page.goto('/server');
-	const nav = await openNav(page);
-	await nav.getByRole('link', { name: 'Terminal' }).click();
-	await expect(page).toHaveURL(/\/terminal$/);
-	// on phones the menu lay over the page it led to
-	await expect(page.locator('[data-slot="sidebar"][data-mobile="true"]')).toHaveCount(0);
-	// a shell of its own: a resumed waiting one may be closed by a parallel "Tümünü kapat"
-	await page.getByRole('button', { name: 'Yeni oturum' }).click();
-	const term = page.getByTestId('terminal');
-	await expect(term).toContainText('fake$');
-	await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
-	const csp = await page.evaluate(() =>
-		fetch(location.href).then((r) => r.headers.get('content-security-policy'))
-	);
-	expect(csp).not.toContain('unsafe-inline');
-	// the theme's sheet is applied: light text on the dark pane
-	await expect(term.locator('.xterm-rows')).toHaveCSS('color', 'rgb(230, 232, 238)');
-	// and so are colours outside the palette, which xterm sets as style attributes
-	await term.click();
-	await page.keyboard.type('orange');
-	await page.keyboard.press('Enter');
-	await expect(term.locator('.xterm-rows span', { hasText: 'turuncu' })).toHaveCSS(
-		'color',
-		'rgb(255, 100, 0)'
-	);
-	expect(blocked).toEqual([]);
-	await page.getByRole('button', { name: 'Oturumu kapat…' }).click();
-	await page.getByRole('button', { name: 'Kapat', exact: true }).click();
-});
+ownTest(
+	'runs under the same strict CSP as every page, colours included',
+	{ tag: '@phone' },
+	async ({ own }) => {
+		const { page } = own;
+		const blocked: string[] = [];
+		page.on('console', (msg) => {
+			if (/Content Security Policy/i.test(msg.text())) blocked.push(msg.text());
+		});
+		await page.goto('/server');
+		const nav = await openNav(page);
+		await nav.getByRole('link', { name: 'Terminal' }).click();
+		await expect(page).toHaveURL(/\/terminal$/);
+		// on phones the menu lay over the page it led to
+		await expect(page.locator('[data-slot="sidebar"][data-mobile="true"]')).toHaveCount(0);
+		// a shell of its own: a resumed waiting one may be closed by a parallel "Tümünü kapat"
+		await page.getByRole('button', { name: 'Yeni oturum' }).click();
+		const term = page.getByTestId('terminal');
+		await expect(term).toContainText('fake$');
+		await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
+		const csp = await page.evaluate(() =>
+			fetch(location.href).then((r) => r.headers.get('content-security-policy'))
+		);
+		expect(csp).not.toContain('unsafe-inline');
+		// the theme's sheet is applied: light text on the dark pane
+		await expect(term.locator('.xterm-rows')).toHaveCSS('color', 'rgb(230, 232, 238)');
+		// and so are colours outside the palette, which xterm sets as style attributes
+		await term.click();
+		await page.keyboard.type('orange');
+		await page.keyboard.press('Enter');
+		await expect(term.locator('.xterm-rows span', { hasText: 'turuncu' })).toHaveCSS(
+			'color',
+			'rgb(255, 100, 0)'
+		);
+		expect(blocked).toEqual([]);
+		await page.getByRole('button', { name: 'Oturumu kapat…' }).click();
+		await page.getByRole('button', { name: 'Kapat', exact: true }).click();
+	}
+);
 
 ownTest('opens a new shell as the selected user and lists it', async ({ own }) => {
 	const { page } = own;

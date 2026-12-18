@@ -22,73 +22,77 @@ ownTest('the databases pages open right after sign-in without a second code', as
 	await expect(own.page).not.toHaveURL(/\/(sudo|login)/);
 });
 
-ownTest('creates a database, shows the password once and lands on its page', async ({ own }, t) => {
-	const { page } = own;
-	await page.goto('/databases');
-	await expect(page.locator('h1')).toHaveText('Veritabanları');
-	await expect(page.locator('h1')).toHaveCount(1);
-	await expectNoOverflow(page);
+ownTest(
+	'creates a database, shows the password once and lands on its page',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		await page.goto('/databases');
+		await expect(page.locator('h1')).toHaveText('Veritabanları');
+		await expect(page.locator('h1')).toHaveCount(1);
+		await expectNoOverflow(page);
 
-	await page.getByRole('button', { name: 'Yeni veritabanı…' }).click();
-	const dialog = page.getByRole('dialog');
-	await expect(dialog.getByLabel('Veritabanı adı')).toBeVisible();
-	// the engine decides which fields exist
-	await dialog.getByRole('combobox', { name: 'Motor' }).click();
-	await page.getByRole('option', { name: 'Valkey' }).click();
-	await expect(dialog.getByLabel('Veritabanı adı')).toHaveCount(0);
-	// the version list follows the engine and is read from Docker Hub; the pinned default is selected
-	await expect(dialog.getByRole('combobox', { name: 'Sürüm' })).toHaveText('9');
-	await dialog.getByRole('combobox', { name: 'Sürüm' }).click();
-	await expect(page.getByRole('option')).toHaveText(['9', '8.1', '8.0']);
-	await page.keyboard.press('Escape');
-	await dialog.getByRole('combobox', { name: 'Motor' }).click();
-	await page.getByRole('option', { name: 'PostgreSQL' }).click();
-	await expect(dialog.getByLabel('Kullanıcı adı')).toBeVisible();
-	await expect(dialog.getByRole('combobox', { name: 'Sürüm' })).toHaveText('18');
-	await dialog.getByRole('combobox', { name: 'Sürüm' }).click();
-	await expect(page.getByRole('option')).toHaveText(['18', '17', '16', '15']);
-	await page.getByRole('option', { name: '18' }).click();
+		await page.getByRole('button', { name: 'Yeni veritabanı…' }).click();
+		const dialog = page.getByRole('dialog');
+		await expect(dialog.getByLabel('Veritabanı adı')).toBeVisible();
+		// the engine decides which fields exist
+		await dialog.getByRole('combobox', { name: 'Motor' }).click();
+		await page.getByRole('option', { name: 'Valkey' }).click();
+		await expect(dialog.getByLabel('Veritabanı adı')).toHaveCount(0);
+		// the version list follows the engine and is read from Docker Hub; the pinned default is selected
+		await expect(dialog.getByRole('combobox', { name: 'Sürüm' })).toHaveText('9');
+		await dialog.getByRole('combobox', { name: 'Sürüm' }).click();
+		await expect(page.getByRole('option')).toHaveText(['9', '8.1', '8.0']);
+		await page.keyboard.press('Escape');
+		await dialog.getByRole('combobox', { name: 'Motor' }).click();
+		await page.getByRole('option', { name: 'PostgreSQL' }).click();
+		await expect(dialog.getByLabel('Kullanıcı adı')).toBeVisible();
+		await expect(dialog.getByRole('combobox', { name: 'Sürüm' })).toHaveText('18');
+		await dialog.getByRole('combobox', { name: 'Sürüm' }).click();
+		await expect(page.getByRole('option')).toHaveText(['18', '17', '16', '15']);
+		await page.getByRole('option', { name: '18' }).click();
 
-	await dialog.getByLabel('Ad', { exact: true }).fill(idOf(t));
-	await dialog.getByLabel('Veritabanı adı').fill('Bad Name');
-	await dialog.getByRole('button', { name: 'Veritabanını oluştur' }).click();
-	await expect(
-		dialog.getByText('Küçük harf, rakam ve alt çizgi kullanın; harfle başlayın.')
-	).toBeVisible();
-	await expect(dialog.getByLabel('Ad', { exact: true })).toHaveValue(idOf(t));
-	await expect(dialog.getByRole('combobox', { name: 'Sürüm' })).toHaveText('18');
-	await dialog.getByLabel('Veritabanı adı').fill('shop');
-	await dialog.getByRole('button', { name: 'Veritabanını oluştur' }).click();
+		await dialog.getByLabel('Ad', { exact: true }).fill(idOf(t));
+		await dialog.getByLabel('Veritabanı adı').fill('Bad Name');
+		await dialog.getByRole('button', { name: 'Veritabanını oluştur' }).click();
+		await expect(
+			dialog.getByText('Küçük harf, rakam ve alt çizgi kullanın; harfle başlayın.')
+		).toBeVisible();
+		await expect(dialog.getByLabel('Ad', { exact: true })).toHaveValue(idOf(t));
+		await expect(dialog.getByRole('combobox', { name: 'Sürüm' })).toHaveText('18');
+		await dialog.getByLabel('Veritabanı adı').fill('shop');
+		await dialog.getByRole('button', { name: 'Veritabanını oluştur' }).click();
 
-	const job = page.getByTestId('job-dialog');
-	await expect(job).toContainText(`created atc-db-${idOf(t)}`);
-	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+		const job = page.getByTestId('job-dialog');
+		await expect(job).toContainText(`created atc-db-${idOf(t)}`);
+		await expect(job).toContainText('Tamamlandı');
+		await job.getByRole('button', { name: 'Kapat' }).click();
 
-	// the password is shown in the open exactly once
-	const creds = page.getByTestId('credentials-dialog');
-	await expect(creds).toBeVisible();
-	const password = (await creds.getByTestId('conn-password').textContent())!.trim();
-	expect(password.length).toBeGreaterThan(20);
-	await expect(creds.getByTestId('conn-url-host')).toContainText(`127.0.0.1:5`);
-	await expect(creds.getByTestId('conn-user')).toHaveText(`e2e_${project(t)}`);
-	await creds.getByRole('button', { name: 'Tamam, kaydettim' }).click();
-	await expect(page).toHaveURL(new RegExp(`/databases/${idOf(t)}$`));
-	await expect(page.locator('h1')).toHaveText(idOf(t));
-	expect(auditActions()).toContain('databases.create');
+		// the password is shown in the open exactly once
+		const creds = page.getByTestId('credentials-dialog');
+		await expect(creds).toBeVisible();
+		const password = (await creds.getByTestId('conn-password').textContent())!.trim();
+		expect(password.length).toBeGreaterThan(20);
+		await expect(creds.getByTestId('conn-url-host')).toContainText(`127.0.0.1:5`);
+		await expect(creds.getByTestId('conn-user')).toHaveText(`e2e_${project(t)}`);
+		await creds.getByRole('button', { name: 'Tamam, kaydettim' }).click();
+		await expect(page).toHaveURL(new RegExp(`/databases/${idOf(t)}$`));
+		await expect(page.locator('h1')).toHaveText(idOf(t));
+		expect(auditActions()).toContain('databases.create');
 
-	// later the password is masked until asked for
-	await page.getByRole('tab', { name: 'Bağlantı' }).click();
-	const info = page.getByTestId('connection-info');
-	await expect(info.getByTestId('conn-password')).toHaveText('••••••••');
-	await expect(info.getByTestId('conn-url-docker')).not.toContainText(password);
-	await info.getByRole('button', { name: 'Göster' }).click();
-	await expect(info.getByTestId('conn-password')).toHaveText(password);
-	await expect(info.getByTestId('conn-url-docker')).toContainText(`atc-db-${idOf(t)}:5432`);
-	await expectNoOverflow(page);
-});
+		// later the password is masked until asked for
+		await page.getByRole('tab', { name: 'Bağlantı' }).click();
+		const info = page.getByTestId('connection-info');
+		await expect(info.getByTestId('conn-password')).toHaveText('••••••••');
+		await expect(info.getByTestId('conn-url-docker')).not.toContainText(password);
+		await info.getByRole('button', { name: 'Göster' }).click();
+		await expect(info.getByTestId('conn-password')).toHaveText(password);
+		await expect(info.getByTestId('conn-url-docker')).toContainText(`atc-db-${idOf(t)}:5432`);
+		await expectNoOverflow(page);
+	}
+);
 
-ownTest('lists the database and walks its tabs', async ({ own }, t) => {
+ownTest('lists the database and walks its tabs', { tag: '@phone' }, async ({ own }, t) => {
 	const { page } = own;
 	await page.goto('/databases');
 	const row = page.locator(`[data-testid="database-row"][data-id="${idOf(t)}"]`);
@@ -125,75 +129,79 @@ ownTest('restarts the database after a confirm', async ({ own }, t) => {
 	await expect(page.getByTestId('database-state')).toHaveAttribute('data-state', 'running');
 });
 
-ownTest('takes a backup, restores it after a confirm and downloads it', async ({ own }, t) => {
-	const { page } = own;
-	await page.goto(`/databases/${idOf(t)}?tab=dumps`);
-	await expect(page.getByText('Yedek yok')).toBeVisible();
+ownTest(
+	'takes a backup, restores it after a confirm and downloads it',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		await page.goto(`/databases/${idOf(t)}?tab=dumps`);
+		await expect(page.getByText('Yedek yok')).toBeVisible();
 
-	await page.getByRole('button', { name: 'Yedek al…' }).click();
-	await page.getByRole('dialog').getByRole('button', { name: 'Yedek al', exact: true }).click();
-	const job = page.getByTestId('job-dialog');
-	await expect(job).toContainText('pg_dump');
-	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+		await page.getByRole('button', { name: 'Yedek al…' }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Yedek al', exact: true }).click();
+		const job = page.getByTestId('job-dialog');
+		await expect(job).toContainText('pg_dump');
+		await expect(job).toContainText('Tamamlandı');
+		await job.getByRole('button', { name: 'Kapat' }).click();
 
-	const dump = page.getByTestId('dump-row');
-	await expect(dump).toHaveCount(1);
-	await expect(dump).toHaveAttribute('data-status', 'ok');
-	await expect(dump).toContainText('Tamamlandı');
-	await expectNoOverflow(page);
+		const dump = page.getByTestId('dump-row');
+		await expect(dump).toHaveCount(1);
+		await expect(dump).toHaveAttribute('data-status', 'ok');
+		await expect(dump).toContainText('Tamamlandı');
+		await expectNoOverflow(page);
 
-	await dump.getByRole('button', { name: /için işlemler$/ }).click();
-	const [download] = await Promise.all([
-		page.waitForEvent('download'),
-		page.getByRole('menuitem', { name: 'İndir' }).click()
-	]);
-	expect(download.suggestedFilename()).toMatch(/\.dump$/);
+		await dump.getByRole('button', { name: /için işlemler$/ }).click();
+		const [download] = await Promise.all([
+			page.waitForEvent('download'),
+			page.getByRole('menuitem', { name: 'İndir' }).click()
+		]);
+		expect(download.suggestedFilename()).toMatch(/\.dump$/);
 
-	await dump.getByRole('button', { name: /için işlemler$/ }).click();
-	await page.getByRole('menuitem', { name: 'Geri yükle…' }).click();
-	const confirm = page.getByRole('alertdialog');
-	await expect(confirm).toContainText('üzerine yazılır');
-	await expect(confirm).toContainText('geri alınamaz');
-	await confirm.getByRole('button', { name: 'Geri yükle', exact: true }).click();
-	const restore = page.getByTestId('job-dialog');
-	await expect(restore).toContainText('pg_restore');
-	await expect(restore).toContainText('Tamamlandı');
-	await restore.getByRole('button', { name: 'Kapat' }).click();
-	expect(auditActions()).toEqual(expect.arrayContaining(['databases.dump', 'databases.restore']));
+		await dump.getByRole('button', { name: /için işlemler$/ }).click();
+		await page.getByRole('menuitem', { name: 'Geri yükle…' }).click();
+		const confirm = page.getByRole('alertdialog');
+		await expect(confirm).toContainText('üzerine yazılır');
+		await expect(confirm).toContainText('geri alınamaz');
+		await confirm.getByRole('button', { name: 'Geri yükle', exact: true }).click();
+		const restore = page.getByTestId('job-dialog');
+		await expect(restore).toContainText('pg_restore');
+		await expect(restore).toContainText('Tamamlandı');
+		await restore.getByRole('button', { name: 'Kapat' }).click();
+		expect(auditActions()).toEqual(expect.arrayContaining(['databases.dump', 'databases.restore']));
 
-	await dump.getByRole('button', { name: /için işlemler$/ }).click();
-	await page.getByRole('menuitem', { name: 'Sil…', exact: true }).click();
-	await page.getByRole('alertdialog').getByRole('button', { name: 'Yedeği sil' }).click();
-	await expect(page.getByText('Yedek silindi')).toBeVisible();
-	await expect(page.getByTestId('dump-row')).toHaveCount(0);
+		await dump.getByRole('button', { name: /için işlemler$/ }).click();
+		await page.getByRole('menuitem', { name: 'Sil…', exact: true }).click();
+		await page.getByRole('alertdialog').getByRole('button', { name: 'Yedeği sil' }).click();
+		await expect(page.getByText('Yedek silindi')).toBeVisible();
+		await expect(page.getByTestId('dump-row')).toHaveCount(0);
 
-	// an uploaded dump joins the list as a finished, restorable backup
-	await page.getByRole('button', { name: 'Yedek yükle…' }).click();
-	const upload = page.getByRole('dialog');
-	await upload.getByLabel('Yedek dosyası').setInputFiles({
-		name: 'notes.txt',
-		mimeType: 'text/plain',
-		buffer: Buffer.from('nope')
-	});
-	await expect(upload.getByText('Dosya uzantısı şunlardan biri olmalı')).toBeVisible();
-	await expect(upload.getByRole('button', { name: 'Yükle', exact: true })).toBeDisabled();
-	await upload.getByLabel('Yedek dosyası').setInputFiles({
-		name: 'from-laptop.dump',
-		mimeType: 'application/octet-stream',
-		buffer: Buffer.from('PGDMP fake')
-	});
-	await upload.getByRole('button', { name: 'Yükle', exact: true }).click();
-	await expect(page.getByText('from-laptop.dump yüklendi')).toBeVisible();
-	const uploaded = page.getByTestId('dump-row');
-	await expect(uploaded).toHaveCount(1);
-	await expect(uploaded).toHaveAttribute('data-status', 'ok');
-	await expect(uploaded).toContainText('upload-from-laptop.dump');
-	await uploaded.getByRole('button', { name: /için işlemler$/ }).click();
-	await expect(page.getByRole('menuitem', { name: 'Geri yükle…' })).toBeVisible();
-	await page.keyboard.press('Escape');
-	expect(auditActions()).toEqual(expect.arrayContaining(['databases.dump.upload']));
-});
+		// an uploaded dump joins the list as a finished, restorable backup
+		await page.getByRole('button', { name: 'Yedek yükle…' }).click();
+		const upload = page.getByRole('dialog');
+		await upload.getByLabel('Yedek dosyası').setInputFiles({
+			name: 'notes.txt',
+			mimeType: 'text/plain',
+			buffer: Buffer.from('nope')
+		});
+		await expect(upload.getByText('Dosya uzantısı şunlardan biri olmalı')).toBeVisible();
+		await expect(upload.getByRole('button', { name: 'Yükle', exact: true })).toBeDisabled();
+		await upload.getByLabel('Yedek dosyası').setInputFiles({
+			name: 'from-laptop.dump',
+			mimeType: 'application/octet-stream',
+			buffer: Buffer.from('PGDMP fake')
+		});
+		await upload.getByRole('button', { name: 'Yükle', exact: true }).click();
+		await expect(page.getByText('from-laptop.dump yüklendi')).toBeVisible();
+		const uploaded = page.getByTestId('dump-row');
+		await expect(uploaded).toHaveCount(1);
+		await expect(uploaded).toHaveAttribute('data-status', 'ok');
+		await expect(uploaded).toContainText('upload-from-laptop.dump');
+		await uploaded.getByRole('button', { name: /için işlemler$/ }).click();
+		await expect(page.getByRole('menuitem', { name: 'Geri yükle…' })).toBeVisible();
+		await page.keyboard.press('Escape');
+		expect(auditActions()).toEqual(expect.arrayContaining(['databases.dump.upload']));
+	}
+);
 
 ownTest('changes the database settings and rebuilds the container', async ({ own }, t) => {
 	const { page } = own;

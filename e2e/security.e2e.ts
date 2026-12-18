@@ -494,18 +494,22 @@ ownTest('the overview shows what is left after the fixes', async ({ own }, t) =>
 	await expect(page.getByTestId('home-security')).toContainText('1 güvenlik uyarısı');
 });
 
-ownTest('every security tab fits the screen without sideways scrolling', async ({ own }) => {
-	const { page } = own;
-	for (const tab of ['overview', 'firewall', 'ssh', 'users', 'fail2ban']) {
-		await page.goto(`/security?tab=${tab}`);
-		await expect(page.locator('h1')).toHaveCount(1);
+ownTest(
+	'every security tab fits the screen without sideways scrolling',
+	{ tag: '@phone' },
+	async ({ own }) => {
+		const { page } = own;
+		for (const tab of ['overview', 'firewall', 'ssh', 'users', 'fail2ban']) {
+			await page.goto(`/security?tab=${tab}`);
+			await expect(page.locator('h1')).toHaveCount(1);
+			await expectNoOverflow(page);
+		}
+		await page.goto('/security?tab=users');
+		await userMenu(page, 'atc', 'SSH anahtarları…');
+		await expect(page.getByTestId('keys-dialog')).toBeVisible();
 		await expectNoOverflow(page);
 	}
-	await page.goto('/security?tab=users');
-	await userMenu(page, 'atc', 'SSH anahtarları…');
-	await expect(page.getByTestId('keys-dialog')).toBeVisible();
-	await expectNoOverflow(page);
-});
+);
 
 ownTest('creates and deletes a shell user with confirms', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake host state');

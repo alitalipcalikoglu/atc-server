@@ -63,262 +63,281 @@ ownTest('the apps pages open right after sign-in without a second code', async (
 	await expect(own.page).not.toHaveURL(/\/(sudo|login)/);
 });
 
-ownTest('creates an app, validates the git address and lists the port', async ({ own }, t) => {
-	const { page } = own;
-	const name = `Shop ${project(t)}`;
-	const dialog = await openCreate(page);
-	await expect(page.locator('h1')).toHaveText('Uygulamalar');
-	await expect(page.locator('h1')).toHaveCount(1);
+ownTest(
+	'creates an app, validates the git address and lists the port',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		const name = `Shop ${project(t)}`;
+		const dialog = await openCreate(page);
+		await expect(page.locator('h1')).toHaveText('Uygulamalar');
+		await expect(page.locator('h1')).toHaveCount(1);
 
-	await dialog.getByLabel('Ad', { exact: true }).fill(name);
-	await dialog.getByLabel('Depo adresi').fill('not a url');
-	await dialog.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
-	await expect(dialog.getByText('Geçerli bir git adresi girin.')).toBeVisible();
-	// the typed values survive the failed submit
-	await expect(dialog.getByLabel('Ad', { exact: true })).toHaveValue(name);
+		await dialog.getByLabel('Ad', { exact: true }).fill(name);
+		await dialog.getByLabel('Depo adresi').fill('not a url');
+		await dialog.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
+		await expect(dialog.getByText('Geçerli bir git adresi girin.')).toBeVisible();
+		// the typed values survive the failed submit
+		await expect(dialog.getByLabel('Ad', { exact: true })).toHaveValue(name);
 
-	await dialog.getByLabel('Depo adresi').fill(GIT);
-	await dialog.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
-	await expect(page).toHaveURL(new RegExp(`/apps/shop-${project(t)}\\?tab=deploy$`));
-	await expect(page.locator('h1')).toHaveText(name);
-	// the deploy key was generated at creation
-	await expect(page.getByTestId('deploy-key')).toContainText('ssh-ed25519');
-	await expectNoOverflow(page);
+		await dialog.getByLabel('Depo adresi').fill(GIT);
+		await dialog.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
+		await expect(page).toHaveURL(new RegExp(`/apps/shop-${project(t)}\\?tab=deploy$`));
+		await expect(page.locator('h1')).toHaveText(name);
+		// the deploy key was generated at creation
+		await expect(page.getByTestId('deploy-key')).toContainText('ssh-ed25519');
+		await expectNoOverflow(page);
 
-	await page.goto('/apps');
-	const row = appRow(page, `shop-${project(t)}`);
-	await expect(row).toContainText(name);
-	await expect(row.getByTestId('app-port')).toHaveText(/^Port 4\d{3}$/);
-	await expect(row.getByTestId('app-status')).toHaveAttribute('data-status', 'none');
-	await expect(row).toContainText('Dağıtılmadı');
-	// the status badge sits on the name's line, not under it
-	expect(await sideBySide(row.getByRole('link', { name }), row.getByTestId('app-status'))).toBe(
-		true
-	);
-	// port and Node version share that line; the usage of a running app is the only line below
-	if (t.project.name === 'desktop')
-		for (const part of ['app-port', 'app-node'])
-			expect(await sideBySide(row.getByRole('link', { name }), row.getByTestId(part))).toBe(true);
-	await expectNoOverflow(page);
-
-	// the search narrows the list by name or port and says so when nothing matches
-	const search = page.getByRole('searchbox', { name: 'Uygulama ara' });
-	await search.fill('no-such-app-xyz');
-	await expect(page.getByTestId('app-row')).toHaveCount(0);
-	await expect(page.getByText('Eşleşen kayıt yok')).toBeVisible();
-	await search.fill(name.toLowerCase());
-	await expect(row).toBeVisible();
-	await search.fill('');
-});
-
-ownTest('deploys from git, then shows the process and the release', async ({ own }, t) => {
-	const { page } = own;
-	const id = await createApp(page, `Deploy ${project(t)}`);
-
-	// nothing deployed yet: the remote head is compared with no commit
-	await page.getByRole('button', { name: 'Uzak dalı kontrol et' }).click();
-	await expect(page.getByTestId('check-result')).toContainText('Henüz dağıtım yok');
-	await expect(page.getByTestId('check-result')).toContainText('aaaaaaa');
-
-	// recipe editor: add a step, save, it runs in the deploy
-	// the steps are closed until asked for
-	await page.getByTestId('recipe').getByRole('button', { name: '3 adımı göster' }).click();
-	await page.getByRole('button', { name: 'Adım ekle' }).click();
-	const steps = page.getByTestId('recipe-step');
-	await expect(steps).toHaveCount(4);
-	await steps.last().getByLabel('Adım adı').fill('test');
-	await steps.last().getByLabel('Komut').fill('npm test');
-	// on phones the creation toast can sit over the button, so click without hit testing
-	await page.getByRole('button', { name: 'Adımları kaydet' }).dispatchEvent('click');
-	await expect(page.getByText('Dağıtım adımları kaydedildi')).toBeVisible();
-	await expectNoOverflow(page);
-
-	// a step can be switched off instead of removed; that is saved at once and the deploy skips it
-	await steps.nth(2).getByRole('switch', { name: 'prune adımı dağıtımda çalışsın' }).click();
-	await expect(steps.nth(2)).toHaveAttribute('data-enabled', 'false');
-	await expect(page.getByRole('button', { name: 'Adımları kaydet' })).toBeEnabled();
-	await page.reload();
-	await page.getByTestId('recipe').getByRole('button', { name: '4 adımı göster' }).click();
-	await expect(steps).toHaveCount(4);
-	await expect(
-		steps.nth(2).getByRole('switch', { name: 'prune adımı dağıtımda çalışsın' })
-	).not.toBeChecked();
-
-	await page.getByRole('button', { name: "Git'ten dağıt…" }).click();
-	const confirm = page.getByRole('dialog');
-	await expect(confirm).toContainText('Önceki sürüm geri alma için saklanır');
-	await confirm.getByRole('button', { name: 'Dağıt', exact: true }).click();
-	const job = page.getByTestId('job-dialog');
-	await expect(job).toContainText('deadbeef');
-	await expect(job).toContainText('fake: npm test');
-	await expect(job).toContainText('prune: switched off, skipped');
-	await expect(job).not.toContainText('fake: npm prune');
-	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
-
-	// the release's package.json scripts are listed and run as a job after a confirm
-	const scripts = page.getByTestId('app-scripts');
-	await expect(scripts.locator('[data-script]')).toHaveCount(3);
-	await expect(scripts.locator('[data-script="build"]')).toContainText('vite build');
-	await scripts.locator('[data-script="build"]').getByRole('button', { name: 'Çalıştır…' }).click();
-	const runDialog = page.getByRole('dialog', { name: 'build betiğini çalıştır' });
-	await expect(runDialog).toContainText('“vite build” komutu');
-	await runDialog.getByRole('button', { name: 'Çalıştır', exact: true }).click();
-	await expect(job).toContainText('fake: npm run build');
-	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
-	// the next one opens as well: the same script again, after a cancel, and another one
-	const run = (name: string) =>
-		scripts.locator(`[data-script="${name}"]`).getByRole('button', { name: 'Çalıştır…' }).click();
-	await run('build');
-	await runDialog.getByRole('button', { name: 'Vazgeç' }).click();
-	await expect(runDialog).toBeHidden();
-	await run('build');
-	await runDialog.getByRole('button', { name: 'Çalıştır', exact: true }).click();
-	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
-	const other = (await scripts
-		.locator('[data-script]:not([data-script="build"])')
-		.first()
-		.getAttribute('data-script'))!;
-	await run(other);
-	await expect(page.getByRole('dialog', { name: `${other} betiğini çalıştır` })).toBeVisible();
-	await page.keyboard.press('Escape');
-
-	// the remote head moved on from the deployed commit
-	await page.getByRole('button', { name: 'Uzak dalı kontrol et' }).click();
-	await expect(page.getByTestId('check-result')).toHaveAttribute('data-state', 'behind');
-	await expect(page.getByTestId('check-result')).toContainText('Yeni commit var: aaaaaaa');
-
-	await page.getByRole('tab', { name: 'Genel bakış' }).click();
-	await expect(page).toHaveURL(/tab=overview/);
-	await expect(page.getByTestId('process-status')).toHaveAttribute('data-status', 'online');
-	await expect(page.getByTestId('process-status')).toContainText('Çalışıyor');
-	// the process card and the linked-sites card share a row on wide screens
-	const cards = [
-		page.getByRole('heading', { name: 'Süreç', exact: true }),
-		page.getByRole('heading', { name: 'Bağlı siteler' })
-	];
-	expect(await sideBySide(cards[0], cards[1])).toBe(t.project.name === 'desktop');
-	await expect(page.getByText('Bellek')).toBeVisible();
-	await expectNoOverflow(page);
-
-	await page.getByRole('tab', { name: 'Sürümler' }).click();
-	const rows = page.getByTestId('release-row');
-	await expect(rows).toHaveCount(1);
-	await expect(rows.first()).toContainText('Başarılı');
-	await expect(rows.first()).toContainText('deadbee');
-	await expect(rows.first().getByTestId('release-current')).toBeVisible();
-	await rowMenu(rows.first(), 'Günlüğü göster…');
-	const logDialog = page.getByTestId('release-log-dialog');
-	await expect(logDialog).toContainText('deadbeef');
-	// the log dialog grows through three preset sizes (phones are full width: no switch there)
-	await expect(logDialog).toHaveAttribute('data-size', 'sm');
-	const sizes = logDialog.getByRole('group', { name: 'Pencere boyutu' });
-	if (t.project.name === 'phone') {
-		await expect(sizes).toBeHidden();
-	} else {
-		await expect(sizes.getByRole('button')).toHaveText(['S', 'M', 'L']);
-		await sizes.getByRole('button', { name: 'Büyük' }).click();
-		await expect(logDialog).toHaveAttribute('data-size', 'lg');
-		await expect(sizes.getByRole('button', { name: 'Büyük' })).toHaveAttribute(
-			'aria-pressed',
-			'true'
+		await page.goto('/apps');
+		const row = appRow(page, `shop-${project(t)}`);
+		await expect(row).toContainText(name);
+		await expect(row.getByTestId('app-port')).toHaveText(/^Port 4\d{3}$/);
+		await expect(row.getByTestId('app-status')).toHaveAttribute('data-status', 'none');
+		await expect(row).toContainText('Dağıtılmadı');
+		// the status badge sits on the name's line, not under it
+		expect(await sideBySide(row.getByRole('link', { name }), row.getByTestId('app-status'))).toBe(
+			true
 		);
-		await sizes.getByRole('button', { name: 'Orta' }).click();
-		await expect(logDialog).toHaveAttribute('data-size', 'md');
+		// port and Node version share that line; the usage of a running app is the only line below
+		if (t.project.name === 'desktop')
+			for (const part of ['app-port', 'app-node'])
+				expect(await sideBySide(row.getByRole('link', { name }), row.getByTestId(part))).toBe(true);
+		await expectNoOverflow(page);
+
+		// the search narrows the list by name or port and says so when nothing matches
+		const search = page.getByRole('searchbox', { name: 'Uygulama ara' });
+		await search.fill('no-such-app-xyz');
+		await expect(page.getByTestId('app-row')).toHaveCount(0);
+		await expect(page.getByText('Eşleşen kayıt yok')).toBeVisible();
+		await search.fill(name.toLowerCase());
+		await expect(row).toBeVisible();
+		await search.fill('');
 	}
-	await logDialog.getByRole('button', { name: 'Kapat' }).click();
-	await expectNoOverflow(page);
+);
 
-	await page.goto('/apps');
-	const row = appRow(page, id);
-	await expect(row.getByTestId('app-status')).toHaveAttribute('data-status', 'online');
-	await expect(row.getByTestId('app-usage')).toHaveText(
-		/^\s*RAM .+ · CPU .+ · \d+ yeniden başlatma · .+ çevrimiçi\s*$/
-	);
-	await expectNoOverflow(page);
-});
+ownTest(
+	'deploys from git, then shows the process and the release',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		const id = await createApp(page, `Deploy ${project(t)}`);
 
-ownTest('environment variables reject reserved keys and offer a restart', async ({ own }, t) => {
-	const { page } = own;
-	const id = await createApp(page, `Env ${project(t)}`);
-	await deployFromGit(page);
-	await page.goto(`/apps/${id}?tab=env`);
-	await expect(page.locator('h1')).toHaveText(`Env ${project(t)}`);
+		// nothing deployed yet: the remote head is compared with no commit
+		await page.getByRole('button', { name: 'Uzak dalı kontrol et' }).click();
+		await expect(page.getByTestId('check-result')).toContainText('Henüz dağıtım yok');
+		await expect(page.getByTestId('check-result')).toContainText('aaaaaaa');
 
-	const field = page.getByRole('textbox', { name: 'Değişkenler' });
-	await field.fill('PORT=80\nFOO=bar');
-	await page.getByRole('button', { name: 'Kaydet' }).click();
-	// the help text says the same words, so look at the error itself
-	await expect(
-		page.getByRole('alert').filter({ hasText: 'PORT panel tarafından ayarlanır' })
-	).toBeVisible();
-	await expect(field).toHaveValue('PORT=80\nFOO=bar');
+		// recipe editor: add a step, save, it runs in the deploy
+		// the steps are closed until asked for
+		await page.getByTestId('recipe').getByRole('button', { name: '3 adımı göster' }).click();
+		await page.getByRole('button', { name: 'Adım ekle' }).click();
+		const steps = page.getByTestId('recipe-step');
+		await expect(steps).toHaveCount(4);
+		await steps.last().getByLabel('Adım adı').fill('test');
+		await steps.last().getByLabel('Komut').fill('npm test');
+		// on phones the creation toast can sit over the button, so click without hit testing
+		await page.getByRole('button', { name: 'Adımları kaydet' }).dispatchEvent('click');
+		await expect(page.getByText('Dağıtım adımları kaydedildi')).toBeVisible();
+		await expectNoOverflow(page);
 
-	await field.fill('FOO=bar\nGREETING="hello world"');
-	await page.getByRole('button', { name: 'Kaydet' }).click();
-	await expect(
-		page.getByText('Değişiklik bir sonraki dağıtımda ya da yeniden başlatmada')
-	).toBeVisible();
-	await expectNoOverflow(page);
+		// a step can be switched off instead of removed; that is saved at once and the deploy skips it
+		await steps.nth(2).getByRole('switch', { name: 'prune adımı dağıtımda çalışsın' }).click();
+		await expect(steps.nth(2)).toHaveAttribute('data-enabled', 'false');
+		await expect(page.getByRole('button', { name: 'Adımları kaydet' })).toBeEnabled();
+		await page.reload();
+		await page.getByTestId('recipe').getByRole('button', { name: '4 adımı göster' }).click();
+		await expect(steps).toHaveCount(4);
+		await expect(
+			steps.nth(2).getByRole('switch', { name: 'prune adımı dağıtımda çalışsın' })
+		).not.toBeChecked();
 
-	await page.getByRole('button', { name: 'Şimdi yeniden başlat…' }).click();
-	const confirm = page.getByRole('dialog');
-	await expect(confirm).toContainText('Dosyalar, sürümler ve ayarlar korunur');
-	await confirm.getByRole('button', { name: 'Yeniden başlat', exact: true }).click();
-	await expect(page.getByText(`Env ${project(t)} yeniden başlatıldı`)).toBeVisible();
+		await page.getByRole('button', { name: "Git'ten dağıt…" }).click();
+		const confirm = page.getByRole('dialog');
+		await expect(confirm).toContainText('Önceki sürüm geri alma için saklanır');
+		await confirm.getByRole('button', { name: 'Dağıt', exact: true }).click();
+		const job = page.getByTestId('job-dialog');
+		await expect(job).toContainText('deadbeef');
+		await expect(job).toContainText('fake: npm test');
+		await expect(job).toContainText('prune: switched off, skipped');
+		await expect(job).not.toContainText('fake: npm prune');
+		await expect(job).toContainText('Tamamlandı');
+		await job.getByRole('button', { name: 'Kapat' }).click();
 
-	// stored (encrypted) and shown again after a reload
-	await page.goto(`/apps/${id}?tab=env`);
-	await expect(page.getByRole('textbox', { name: 'Değişkenler' })).toHaveValue(
-		'FOO=bar\nGREETING="hello world"'
-	);
+		// the release's package.json scripts are listed and run as a job after a confirm
+		const scripts = page.getByTestId('app-scripts');
+		await expect(scripts.locator('[data-script]')).toHaveCount(3);
+		await expect(scripts.locator('[data-script="build"]')).toContainText('vite build');
+		await scripts
+			.locator('[data-script="build"]')
+			.getByRole('button', { name: 'Çalıştır…' })
+			.click();
+		const runDialog = page.getByRole('dialog', { name: 'build betiğini çalıştır' });
+		await expect(runDialog).toContainText('“vite build” komutu');
+		await runDialog.getByRole('button', { name: 'Çalıştır', exact: true }).click();
+		await expect(job).toContainText('fake: npm run build');
+		await expect(job).toContainText('Tamamlandı');
+		await job.getByRole('button', { name: 'Kapat' }).click();
+		// the next one opens as well: the same script again, after a cancel, and another one
+		const run = (name: string) =>
+			scripts.locator(`[data-script="${name}"]`).getByRole('button', { name: 'Çalıştır…' }).click();
+		await run('build');
+		await runDialog.getByRole('button', { name: 'Vazgeç' }).click();
+		await expect(runDialog).toBeHidden();
+		await run('build');
+		await runDialog.getByRole('button', { name: 'Çalıştır', exact: true }).click();
+		await expect(job).toContainText('Tamamlandı');
+		await job.getByRole('button', { name: 'Kapat' }).click();
+		const other = (await scripts
+			.locator('[data-script]:not([data-script="build"])')
+			.first()
+			.getAttribute('data-script'))!;
+		await run(other);
+		await expect(page.getByRole('dialog', { name: `${other} betiğini çalıştır` })).toBeVisible();
+		await page.keyboard.press('Escape');
 
-	// NODE_ENV comes from the run mode: a preset or a custom value, kept across reloads
-	const mode = page.getByRole('combobox', { name: 'Çalışma modu' });
-	await expect(mode).toContainText('production');
-	await mode.click();
-	await page.getByRole('option', { name: 'Özel değer' }).click();
-	await page.getByLabel('Özel NODE_ENV').fill('not valid!');
-	await page.getByRole('button', { name: 'Kaydet' }).click();
-	await expect(page.getByText('Geçerli bir NODE_ENV değeri girin.')).toBeVisible();
-	await page.getByLabel('Özel NODE_ENV').fill('staging');
-	await page.getByRole('button', { name: 'Kaydet' }).click();
-	await expect(page.getByText('Ortam değişkenleri kaydedildi')).toBeVisible();
-	await page.goto(`/apps/${id}?tab=env`);
-	await expect(page.getByRole('combobox', { name: 'Çalışma modu' })).toContainText('Özel değer');
-	await expect(page.getByLabel('Özel NODE_ENV')).toHaveValue('staging');
-});
+		// the remote head moved on from the deployed commit
+		await page.getByRole('button', { name: 'Uzak dalı kontrol et' }).click();
+		await expect(page.getByTestId('check-result')).toHaveAttribute('data-state', 'behind');
+		await expect(page.getByTestId('check-result')).toContainText('Yeni commit var: aaaaaaa');
 
-ownTest('logs show the last lines, follow live and can be cleared', async ({ own }, t) => {
-	const { page } = own;
-	const id = await createApp(page, `Logs ${project(t)}`);
-	await deployFromGit(page);
-	await page.goto(`/apps/${id}?tab=logs`);
+		await page.getByRole('tab', { name: 'Genel bakış' }).click();
+		await expect(page).toHaveURL(/tab=overview/);
+		await expect(page.getByTestId('process-status')).toHaveAttribute('data-status', 'online');
+		await expect(page.getByTestId('process-status')).toContainText('Çalışıyor');
+		// the process card and the linked-sites card share a row on wide screens
+		const cards = [
+			page.getByRole('heading', { name: 'Süreç', exact: true }),
+			page.getByRole('heading', { name: 'Bağlı siteler' })
+		];
+		expect(await sideBySide(cards[0], cards[1])).toBe(t.project.name === 'desktop');
+		await expect(page.getByText('Bellek')).toBeVisible();
+		await expectNoOverflow(page);
 
-	const rows = page.getByTestId('log-row');
-	await expect(rows.first()).toContainText(`app-${id} listening on port 4000`);
-	await expect(rows.nth(1)).toContainText('GET / 200');
+		await page.getByRole('tab', { name: 'Sürümler' }).click();
+		const rows = page.getByTestId('release-row');
+		await expect(rows).toHaveCount(1);
+		await expect(rows.first()).toContainText('Başarılı');
+		await expect(rows.first()).toContainText('deadbee');
+		await expect(rows.first().getByTestId('release-current')).toBeVisible();
+		await rowMenu(rows.first(), 'Günlüğü göster…');
+		const logDialog = page.getByTestId('release-log-dialog');
+		await expect(logDialog).toContainText('deadbeef');
+		// the log dialog grows through three preset sizes (phones are full width: no switch there)
+		await expect(logDialog).toHaveAttribute('data-size', 'sm');
+		const sizes = logDialog.getByRole('group', { name: 'Pencere boyutu' });
+		if (t.project.name === 'phone') {
+			await expect(sizes).toBeHidden();
+		} else {
+			await expect(sizes.getByRole('button')).toHaveText(['S', 'M', 'L']);
+			await sizes.getByRole('button', { name: 'Büyük' }).click();
+			await expect(logDialog).toHaveAttribute('data-size', 'lg');
+			await expect(sizes.getByRole('button', { name: 'Büyük' })).toHaveAttribute(
+				'aria-pressed',
+				'true'
+			);
+			await sizes.getByRole('button', { name: 'Orta' }).click();
+			await expect(logDialog).toHaveAttribute('data-size', 'md');
+		}
+		await logDialog.getByRole('button', { name: 'Kapat' }).click();
+		await expectNoOverflow(page);
 
-	// the error stream is empty
-	await page.getByRole('radio', { name: 'Hatalar' }).click();
-	await expect(page.getByText('Günlük boş')).toBeVisible();
-	await page.getByRole('radio', { name: 'Çıktı' }).click();
+		await page.goto('/apps');
+		const row = appRow(page, id);
+		await expect(row.getByTestId('app-status')).toHaveAttribute('data-status', 'online');
+		await expect(row.getByTestId('app-usage')).toHaveText(
+			/^\s*RAM .+ · CPU .+ · \d+ yeniden başlatma · .+ çevrimiçi\s*$/
+		);
+		await expectNoOverflow(page);
+	}
+);
 
-	await page.getByRole('switch', { name: 'Canlı akış' }).click();
-	await expect(rows.filter({ hasText: 'tick 1' }).first()).toBeVisible();
-	await expectNoOverflow(page);
-	await page.getByRole('switch', { name: 'Canlı akış' }).click();
+ownTest(
+	'environment variables reject reserved keys and offer a restart',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		const id = await createApp(page, `Env ${project(t)}`);
+		await deployFromGit(page);
+		await page.goto(`/apps/${id}?tab=env`);
+		await expect(page.locator('h1')).toHaveText(`Env ${project(t)}`);
 
-	await page.getByRole('button', { name: 'Günlükleri temizle…' }).click();
-	const confirm = page.getByRole('alertdialog');
-	await expect(confirm).toContainText('yeniden başlamaz');
-	await confirm.getByRole('button', { name: 'Günlükleri temizle', exact: true }).click();
-	await expect(page.getByText(`Logs ${project(t)} günlükleri temizlendi`)).toBeVisible();
-	// the confirm closes on its own once the action is sent
-	await expect(confirm).toHaveCount(0);
-});
+		const field = page.getByRole('textbox', { name: 'Değişkenler' });
+		await field.fill('PORT=80\nFOO=bar');
+		await page.getByRole('button', { name: 'Kaydet' }).click();
+		// the help text says the same words, so look at the error itself
+		await expect(
+			page.getByRole('alert').filter({ hasText: 'PORT panel tarafından ayarlanır' })
+		).toBeVisible();
+		await expect(field).toHaveValue('PORT=80\nFOO=bar');
+
+		await field.fill('FOO=bar\nGREETING="hello world"');
+		await page.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(
+			page.getByText('Değişiklik bir sonraki dağıtımda ya da yeniden başlatmada')
+		).toBeVisible();
+		await expectNoOverflow(page);
+
+		await page.getByRole('button', { name: 'Şimdi yeniden başlat…' }).click();
+		const confirm = page.getByRole('dialog');
+		await expect(confirm).toContainText('Dosyalar, sürümler ve ayarlar korunur');
+		await confirm.getByRole('button', { name: 'Yeniden başlat', exact: true }).click();
+		await expect(page.getByText(`Env ${project(t)} yeniden başlatıldı`)).toBeVisible();
+
+		// stored (encrypted) and shown again after a reload
+		await page.goto(`/apps/${id}?tab=env`);
+		await expect(page.getByRole('textbox', { name: 'Değişkenler' })).toHaveValue(
+			'FOO=bar\nGREETING="hello world"'
+		);
+
+		// NODE_ENV comes from the run mode: a preset or a custom value, kept across reloads
+		const mode = page.getByRole('combobox', { name: 'Çalışma modu' });
+		await expect(mode).toContainText('production');
+		await mode.click();
+		await page.getByRole('option', { name: 'Özel değer' }).click();
+		await page.getByLabel('Özel NODE_ENV').fill('not valid!');
+		await page.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(page.getByText('Geçerli bir NODE_ENV değeri girin.')).toBeVisible();
+		await page.getByLabel('Özel NODE_ENV').fill('staging');
+		await page.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(page.getByText('Ortam değişkenleri kaydedildi')).toBeVisible();
+		await page.goto(`/apps/${id}?tab=env`);
+		await expect(page.getByRole('combobox', { name: 'Çalışma modu' })).toContainText('Özel değer');
+		await expect(page.getByLabel('Özel NODE_ENV')).toHaveValue('staging');
+	}
+);
+
+ownTest(
+	'logs show the last lines, follow live and can be cleared',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		const id = await createApp(page, `Logs ${project(t)}`);
+		await deployFromGit(page);
+		await page.goto(`/apps/${id}?tab=logs`);
+
+		const rows = page.getByTestId('log-row');
+		await expect(rows.first()).toContainText(`app-${id} listening on port 4000`);
+		await expect(rows.nth(1)).toContainText('GET / 200');
+
+		// the error stream is empty
+		await page.getByRole('radio', { name: 'Hatalar' }).click();
+		await expect(page.getByText('Günlük boş')).toBeVisible();
+		await page.getByRole('radio', { name: 'Çıktı' }).click();
+
+		await page.getByRole('switch', { name: 'Canlı akış' }).click();
+		await expect(rows.filter({ hasText: 'tick 1' }).first()).toBeVisible();
+		await expectNoOverflow(page);
+		await page.getByRole('switch', { name: 'Canlı akış' }).click();
+
+		await page.getByRole('button', { name: 'Günlükleri temizle…' }).click();
+		const confirm = page.getByRole('alertdialog');
+		await expect(confirm).toContainText('yeniden başlamaz');
+		await confirm.getByRole('button', { name: 'Günlükleri temizle', exact: true }).click();
+		await expect(page.getByText(`Logs ${project(t)} günlükleri temizlendi`)).toBeVisible();
+		// the confirm closes on its own once the action is sent
+		await expect(confirm).toHaveCount(0);
+	}
+);
 
 ownTest('restarts and stops a running app after a confirm', async ({ own }, t) => {
 	const { page } = own;
@@ -352,47 +371,52 @@ ownTest('restarts and stops a running app after a confirm', async ({ own }, t) =
 	await expect(row.getByTestId('app-status')).toHaveAttribute('data-status', 'online');
 });
 
-ownTest('settings save, offer cluster mode and the app can be deleted', async ({ own }, t) => {
-	const { page } = own;
-	const id = await createApp(page, `Cfg ${project(t)}`);
-	await page.goto(`/apps/${id}?tab=settings`);
+ownTest(
+	'settings save, offer cluster mode and the app can be deleted',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		const id = await createApp(page, `Cfg ${project(t)}`);
+		await page.goto(`/apps/${id}?tab=settings`);
 
-	// the mode is always shown; with one instance it is fixed to fork
-	await expect(page.getByRole('combobox', { name: 'Çalışma kipi' })).toBeDisabled();
-	await page.getByLabel('Örnek sayısı').fill('2');
-	await expect(page.getByRole('combobox', { name: 'Çalışma kipi' })).toBeEnabled();
-	await page.getByRole('combobox', { name: 'Çalışma kipi' }).click();
-	await page.getByRole('option', { name: 'Küme (cluster)' }).click();
-	await openAdvanced(page);
-	await page.getByLabel('Başlangıç dosyası').fill('build/index.js');
-	await page.getByLabel('Argümanlar').fill('--flag "two words"');
-	await page.getByLabel('Bellek sınırı').fill('512');
-	await page.getByRole('button', { name: 'Kaydet' }).click();
-	await expect(page.getByText(`Cfg ${project(t)} ayarları kaydedildi`)).toBeVisible();
-	await page.reload();
-	await openAdvanced(page);
-	await expect(page.getByLabel('Örnek sayısı')).toHaveValue('2');
-	await expect(page.getByLabel('Başlangıç dosyası')).toHaveValue('build/index.js');
-	await expect(page.getByLabel('Argümanlar')).toHaveValue('--flag "two words"');
-	await expect(page.getByLabel('Bellek sınırı')).toHaveValue('512');
+		// the mode is always shown; with one instance it is fixed to fork
+		await expect(page.getByRole('combobox', { name: 'Çalışma kipi' })).toBeDisabled();
+		await page.getByLabel('Örnek sayısı').fill('2');
+		await expect(page.getByRole('combobox', { name: 'Çalışma kipi' })).toBeEnabled();
+		await page.getByRole('combobox', { name: 'Çalışma kipi' }).click();
+		await page.getByRole('option', { name: 'Küme (cluster)' }).click();
+		await openAdvanced(page);
+		await page.getByLabel('Başlangıç dosyası').fill('build/index.js');
+		await page.getByLabel('Argümanlar').fill('--flag "two words"');
+		await page.getByLabel('Bellek sınırı').fill('512');
+		await page.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(page.getByText(`Cfg ${project(t)} ayarları kaydedildi`)).toBeVisible();
+		await page.reload();
+		await openAdvanced(page);
+		await expect(page.getByLabel('Örnek sayısı')).toHaveValue('2');
+		await expect(page.getByLabel('Başlangıç dosyası')).toHaveValue('build/index.js');
+		await expect(page.getByLabel('Argümanlar')).toHaveValue('--flag "two words"');
+		await expect(page.getByLabel('Bellek sınırı')).toHaveValue('512');
 
-	await page.getByLabel('Başlangıç dosyası').fill('/etc/passwd');
-	await page.getByRole('button', { name: 'Kaydet' }).click();
-	await expect(page.getByText('Sürüm dizinine göre bir yol yazın').first()).toBeVisible();
-	await expectNoOverflow(page);
+		await page.getByLabel('Başlangıç dosyası').fill('/etc/passwd');
+		await page.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(page.getByText('Sürüm dizinine göre bir yol yazın').first()).toBeVisible();
+		await expectNoOverflow(page);
 
-	await page.getByRole('button', { name: 'Uygulamayı sil…' }).click();
-	const del = page.getByRole('alertdialog');
-	await expect(del).toContainText(`app-${id}`);
-	await expect(del).toContainText(`/srv/apps/${id}`);
-	await expect(del).toContainText('devre dışı bırakılır');
-	await del.getByRole('button', { name: 'Uygulamayı sil', exact: true }).click();
-	await expect(page).toHaveURL(/\/apps$/);
-	await expect(appRow(page, id)).toHaveCount(0);
-});
+		await page.getByRole('button', { name: 'Uygulamayı sil…' }).click();
+		const del = page.getByRole('alertdialog');
+		await expect(del).toContainText(`app-${id}`);
+		await expect(del).toContainText(`/srv/apps/${id}`);
+		await expect(del).toContainText('devre dışı bırakılır');
+		await del.getByRole('button', { name: 'Uygulamayı sil', exact: true }).click();
+		await expect(page).toHaveURL(/\/apps$/);
+		await expect(appRow(page, id)).toHaveCount(0);
+	}
+);
 
 ownTest(
 	'an app without a start file runs every entry of its ecosystem file',
+	{ tag: '@phone' },
 	async ({ own }, t) => {
 		const { page } = own;
 		const name = `Workers ${project(t)}`;
@@ -497,87 +521,92 @@ ownTest('deletes an app from the list with a confirm', async ({ own }, t) => {
 	await expect(row).toHaveCount(0);
 });
 
-ownTest('Node versions: find, install as a job and remove', async ({ own }, t) => {
-	const { page } = own;
-	// the two projects share one runtime list, so each installs its own major
-	const major = project(t) === 'desktop' ? '22' : '23';
-	const version = `v${major}.11.0`;
-	await page.goto('/apps');
-	await page.getByRole('tab', { name: 'Node sürümleri' }).click();
-	await expect(page).toHaveURL(/tab=runtimes/);
-	await expect(page.getByRole('button', { name: 'Yeni uygulama…' })).toHaveCount(0);
-	await expect(page.getByTestId('runtimes-table')).toContainText('v26.15.0');
-	await expectNoOverflow(page);
+ownTest(
+	'Node versions: find, install as a job and remove',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		// the two projects share one runtime list, so each installs its own major
+		const major = project(t) === 'desktop' ? '22' : '23';
+		const version = `v${major}.11.0`;
+		await page.goto('/apps');
+		await page.getByRole('tab', { name: 'Node sürümleri' }).click();
+		await expect(page).toHaveURL(/tab=runtimes/);
+		await expect(page.getByRole('button', { name: 'Yeni uygulama…' })).toHaveCount(0);
+		await expect(page.getByTestId('runtimes-table')).toContainText('v26.15.0');
+		await expectNoOverflow(page);
 
-	await page.getByLabel('Sürüm', { exact: true }).fill('lts/*');
-	await page.getByRole('button', { name: 'Sürümü bul' }).click();
-	await expect(page.getByText('v24, 24.x ya da 24.11 gibi').first()).toBeVisible();
+		await page.getByLabel('Sürüm', { exact: true }).fill('lts/*');
+		await page.getByRole('button', { name: 'Sürümü bul' }).click();
+		await expect(page.getByText('v24, 24.x ya da 24.11 gibi').first()).toBeVisible();
 
-	// an LTS line is marked, a short-lived one is offered with a warning (ranges: unit tests)
-	const found = page.getByTestId('runtime-found');
-	await page.getByLabel('Sürüm', { exact: true }).fill('24');
-	await page.getByRole('button', { name: 'Sürümü bul' }).click();
-	await expect(found).toContainText('v24.11.0 bulundu.');
-	await expect(found).toContainText('LTS');
-	await expect(found.getByTestId('node-not-lts')).toHaveCount(0);
-	await page.getByLabel('Sürüm', { exact: true }).fill('25');
-	await page.getByRole('button', { name: 'Sürümü bul' }).click();
-	await expect(found).toContainText('v25.11.0 bulundu.');
-	await expect(found.getByTestId('node-not-lts')).toContainText('v25.11.0 bir LTS sürümü değil');
+		// an LTS line is marked, a short-lived one is offered with a warning (ranges: unit tests)
+		const found = page.getByTestId('runtime-found');
+		await page.getByLabel('Sürüm', { exact: true }).fill('24');
+		await page.getByRole('button', { name: 'Sürümü bul' }).click();
+		await expect(found).toContainText('v24.11.0 bulundu.');
+		await expect(found).toContainText('LTS');
+		await expect(found.getByTestId('node-not-lts')).toHaveCount(0);
+		await page.getByLabel('Sürüm', { exact: true }).fill('25');
+		await page.getByRole('button', { name: 'Sürümü bul' }).click();
+		await expect(found).toContainText('v25.11.0 bulundu.');
+		await expect(found.getByTestId('node-not-lts')).toContainText('v25.11.0 bir LTS sürümü değil');
 
-	await page.getByLabel('Sürüm', { exact: true }).fill(`v${major}`);
-	await page.getByRole('button', { name: 'Sürümü bul' }).click();
-	await expect(found).toContainText(`${version} bulundu.`);
-	// 22 is an LTS line, 23 is not
-	await expect(found.getByTestId('node-not-lts')).toHaveCount(major === '22' ? 0 : 1);
-	await page.getByRole('button', { name: `${version} kur…` }).click();
-	const confirm = page.getByRole('dialog');
-	await expect(confirm).toContainText('birkaç dakika sürebilir');
-	await confirm.getByRole('button', { name: 'Kur', exact: true }).click();
-	const job = page.getByTestId('job-dialog');
-	await expect(job).toContainText('verified sha256');
-	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
-	const row = page.locator(`[data-testid="runtime-row"][data-version="${version}"]`);
-	await expect(row).toBeVisible();
-	// the installed list has a header search like every other list
-	const search = page.getByRole('searchbox', { name: 'Sürüm ara' });
-	await search.fill('no-such-version');
-	await expect(page.getByTestId('runtime-row')).toHaveCount(0);
-	await expect(page.getByText('Eşleşen kayıt yok')).toBeVisible();
-	await search.fill(version);
-	await expect(row).toBeVisible();
-	await search.fill('');
-	await expect(row).toContainText('0 uygulama');
-	await expectNoOverflow(page);
+		await page.getByLabel('Sürüm', { exact: true }).fill(`v${major}`);
+		await page.getByRole('button', { name: 'Sürümü bul' }).click();
+		await expect(found).toContainText(`${version} bulundu.`);
+		// 22 is an LTS line, 23 is not
+		await expect(found.getByTestId('node-not-lts')).toHaveCount(major === '22' ? 0 : 1);
+		await page.getByRole('button', { name: `${version} kur…` }).click();
+		const confirm = page.getByRole('dialog');
+		await expect(confirm).toContainText('birkaç dakika sürebilir');
+		await confirm.getByRole('button', { name: 'Kur', exact: true }).click();
+		const job = page.getByTestId('job-dialog');
+		await expect(job).toContainText('verified sha256');
+		await expect(job).toContainText('Tamamlandı');
+		await job.getByRole('button', { name: 'Kapat' }).click();
+		const row = page.locator(`[data-testid="runtime-row"][data-version="${version}"]`);
+		await expect(row).toBeVisible();
+		// the installed list has a header search like every other list
+		const search = page.getByRole('searchbox', { name: 'Sürüm ara' });
+		await search.fill('no-such-version');
+		await expect(page.getByTestId('runtime-row')).toHaveCount(0);
+		await expect(page.getByText('Eşleşen kayıt yok')).toBeVisible();
+		await search.fill(version);
+		await expect(row).toBeVisible();
+		await search.fill('');
+		await expect(row).toContainText('0 uygulama');
+		await expectNoOverflow(page);
 
-	// a version an app uses cannot be removed
-	const id = await createApp(page, `Pinned ${project(t)}`);
-	await page.goto(`/apps/${id}?tab=settings`);
-	await page.getByRole('combobox', { name: 'Node sürümü' }).click();
-	await page.getByRole('option', { name: version }).click();
-	await page.getByRole('button', { name: 'Kaydet' }).click();
-	await expect(page.getByText(`Pinned ${project(t)} ayarları kaydedildi`)).toBeVisible();
-	await page.goto('/apps?tab=runtimes');
-	await expect(row).toContainText('1 uygulama');
-	await expect(row.getByRole('button', { name: `${version} sürümünü kaldır` })).toBeDisabled();
+		// a version an app uses cannot be removed
+		const id = await createApp(page, `Pinned ${project(t)}`);
+		await page.goto(`/apps/${id}?tab=settings`);
+		await page.getByRole('combobox', { name: 'Node sürümü' }).click();
+		await page.getByRole('option', { name: version }).click();
+		await page.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(page.getByText(`Pinned ${project(t)} ayarları kaydedildi`)).toBeVisible();
+		await page.goto('/apps?tab=runtimes');
+		await expect(row).toContainText('1 uygulama');
+		await expect(row.getByRole('button', { name: `${version} sürümünü kaldır` })).toBeDisabled();
 
-	// free again: remove it
-	await page.goto(`/apps/${id}?tab=settings`);
-	await page.getByRole('combobox', { name: 'Node sürümü' }).click();
-	await page.getByRole('option', { name: 'Sistem varsayılanı' }).click();
-	await page.getByRole('button', { name: 'Kaydet' }).click();
-	await expect(page.getByText(`Pinned ${project(t)} ayarları kaydedildi`)).toBeVisible();
-	await page.goto('/apps?tab=runtimes');
-	await row.getByRole('button', { name: `${version} sürümünü kaldır` }).click();
-	const remove = page.getByRole('alertdialog');
-	await expect(remove).toContainText(`/opt/atc-server/runtimes/${version}`);
-	await remove.getByRole('button', { name: 'Sürümü kaldır' }).click();
-	await expect(row).toHaveCount(0);
-});
+		// free again: remove it
+		await page.goto(`/apps/${id}?tab=settings`);
+		await page.getByRole('combobox', { name: 'Node sürümü' }).click();
+		await page.getByRole('option', { name: 'Sistem varsayılanı' }).click();
+		await page.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(page.getByText(`Pinned ${project(t)} ayarları kaydedildi`)).toBeVisible();
+		await page.goto('/apps?tab=runtimes');
+		await row.getByRole('button', { name: `${version} sürümünü kaldır` }).click();
+		const remove = page.getByRole('alertdialog');
+		await expect(remove).toContainText(`/opt/atc-server/runtimes/${version}`);
+		await remove.getByRole('button', { name: 'Sürümü kaldır' }).click();
+		await expect(row).toHaveCount(0);
+	}
+);
 
 ownTest(
 	'the releases tab tracks release directories: browses, removes failed and unrecorded ones',
+	{ tag: '@phone' },
 	async ({ own }, t) => {
 		const { page } = own;
 		// the first deploy fails (no release to fall back to) and leaves its directory behind
@@ -669,6 +698,7 @@ ownTest(
 
 ownTest(
 	'the settings tab groups the fields, always shows the mode and keeps persistent paths',
+	{ tag: '@phone' },
 	async ({ own }, t) => {
 		const { page } = own;
 		const id = await createApp(page, `Grouped ${project(t)}`);
@@ -713,6 +743,7 @@ ownTest(
 
 ownTest(
 	'reads the repository before the app is added and takes its Node version, variables and paths',
+	{ tag: '@phone' },
 	async ({ own }, t) => {
 		const { page } = own;
 		const name = `Profiled ${project(t)}`;
@@ -767,6 +798,7 @@ ownTest(
 
 ownTest(
 	'warns about files written into the release and makes their folder persistent',
+	{ tag: '@phone' },
 	async ({ own }, t) => {
 		const { page } = own;
 		const id = await createApp(page, `Uploads writes ${project(t)}`);
@@ -790,6 +822,7 @@ ownTest(
 
 ownTest(
 	'offers to download the Node version the repository asks for, in one click',
+	{ tag: '@phone' },
 	async ({ own }, t) => {
 		const { page } = own;
 		// a version of its own per project: the fake server keeps what was downloaded
@@ -813,6 +846,7 @@ ownTest(
 
 ownTest(
 	'a disk limit needs quota switched on, then shows its use and warns near the limit',
+	{ tag: '@phone' },
 	async ({ own }, t) => {
 		// quota is one switch for the whole (fake) server: the phone run would find it on
 		ownTest.skip(t.project.name !== 'desktop', 'shared fake quota state');
