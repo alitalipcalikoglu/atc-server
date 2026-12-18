@@ -1,6 +1,6 @@
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { auditActions, noHorizontalOverflow, sideBySide, tabListOverflow } from './auth';
-import { expect, ownTest } from './fixtures';
+import { expect, ownTest, whenStill } from './fixtures';
 
 // The Docker pages run on the in-process fake engine (ATC_E2E_FAKE_STATS=1) that every test file and
 // both Playwright projects share. Flows that change it (stop, delete, prune, pull) therefore run on
@@ -336,6 +336,7 @@ ownTest('creates a container from an image with ports, env and a volume', async 
 	await expect(volumes.getByTestId('volume-option').first()).toBeVisible();
 	await expect(volumes.getByRole('button', { name: 'Ekle', exact: true })).toBeDisabled();
 	// the button sits in the input's row, not beside the help text under it
+	await whenStill(volumes);
 	const field = (await volumes.getByLabel('Yeni birim adı').boundingBox())!;
 	const button = (await volumes
 		.getByRole('button', { name: 'Oluştur', exact: true })

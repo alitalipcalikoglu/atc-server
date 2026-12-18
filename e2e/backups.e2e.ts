@@ -1,6 +1,6 @@
 import type { Page, TestInfo } from '@playwright/test';
 import { auditActions, noHorizontalOverflow } from './auth';
-import { expect, ownTest } from './fixtures';
+import { expect, ownTest, whenStill } from './fixtures';
 
 // The Backups page runs on the in-process fake restic (ATC_E2E_FAKE_STATS=1) that every test file and
 // both Playwright projects share: not installed at first, a repository that remembers its password,
@@ -411,9 +411,7 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 		await page.getByTestId('job-tray').getByRole('button').click();
 		const detail = page.getByTestId('job-detail');
 		// the window opens with an animation; places are compared once it stands still
-		await page
-			.getByTestId('jobs-window')
-			.evaluate((el) => Promise.all(el.getAnimations().map((x) => x.finished)));
+		await whenStill(page.getByTestId('jobs-window'));
 		await expect(detail.getByTestId('log-row').first()).toBeVisible();
 		await detail.evaluate((el) => {
 			const seen: string[] = [];

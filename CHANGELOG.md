@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.16.1] - 2026-12-18
+
 ### Değişenler
 - Yedekler: ilk kurulumda plan hazır seçeneklerle geliyor: otomatik yedek açık, her gece 03:00; doğrulama haftalık Pazar 05:00; saklama kuralı "Dengeli" (son 7 yedek, 4 haftalık, 6 aylık). Önceden varsayılanlar hiçbir hazır seçeneğe uymadığı için "Özel" görünüyordu.
 - Ayarlar › Güvenlik: oturumlar solda, iki adımlı doğrulama sağda.

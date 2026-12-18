@@ -48,6 +48,13 @@ export const test = base.extend<{ page: Page; requestsFail: boolean }>({
 
 export { expect };
 
+/** Waits until a window has finished its opening animation: places measured midway are off. */
+export async function whenStill(locator: Locator): Promise<void> {
+	await locator.evaluate((el) =>
+		Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished))
+	);
+}
+
 /** On phones the navigation lives in an off-canvas sheet; open it when the trigger is visible. */
 export async function openNav(page: Page): Promise<Locator> {
 	// a link or a form may just have loaded a new document, which `goto()` knows nothing of
