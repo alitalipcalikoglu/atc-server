@@ -10,8 +10,9 @@
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
-	import DiskUsage from './DiskUsage.svelte';
+	import DiskUsage from '#lib/components/app/DiskUsage.svelte';
 	import RemoteDisksCard from './RemoteDisksCard.svelte';
+	import QuotaCard from './QuotaCard.svelte';
 	import SettingsTab from './SettingsTab.svelte';
 	import StatTile from '#lib/components/app/StatTile.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -315,6 +316,9 @@
 			</SectionCard>
 			{#if data.agentUp && data.tab === 'disks'}
 				<RemoteDisksCard disks={data.remoteDisks} />
+			{/if}
+			{#if data.quota}
+				<QuotaCard quota={data.quota} />
 			{/if}
 		{:else if t === 'settings'}
 			{#if !data.agentUp || !data.settings}

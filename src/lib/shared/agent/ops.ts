@@ -1602,6 +1602,47 @@ export const ops = {
 			)
 		})
 	},
+	// ---- disk limits (user quota) ---------------------------------------------------------
+	'quota.status': {
+		// The file system holding /srv/apps: `on` enforces limits; `off` can be switched on with
+		// quota.enable; `unsupported` says why not (a container, XFS needing a boot option, a
+		// file system without user quota).
+		params: z.object({}).strict(),
+		result: z.object({
+			mount: z.string(),
+			fstype: z.string(),
+			tools: z.boolean(),
+			state: z.enum(['on', 'off', 'unsupported']),
+			reason: z.enum(['container', 'xfs', 'fstype']).optional()
+		})
+	},
+	'quota.enable': {
+		// Job: installs `quota`, adds journaled user quota to the mount's fstab line (backup kept,
+		// restored if the remount refuses), remounts, quotacheck, quotaon; streams `log`.
+		params: z.object({}).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'quota.set': {
+		// Hard block limit of a user; null removes it.
+		params: z
+			.object({
+				user: z.string().regex(/^[a-z_][a-z0-9_-]{0,31}$/),
+				limitMb: z
+					.number()
+					.int()
+					.min(1)
+					.max(64 * 1024 * 1024)
+					.nullable()
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'quota.usage': {
+		params: z.object({}).strict(),
+		result: z.object({
+			users: z.record(z.string(), z.object({ usedKb: nonNeg, limitKb: nonNeg, files: nonNeg }))
+		})
+	},
 	'fail2ban.install': {
 		// Job: apt install + /etc/fail2ban/jail.d/atc.local for sshd on the live port; streams `log`.
 		params: z.object({}).strict(),

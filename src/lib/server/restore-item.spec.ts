@@ -351,7 +351,8 @@ describe('an app', () => {
 		sharedPaths: [],
 		healthPath: null,
 		healthTimeoutMs: 1000,
-		maxMemory: null
+		maxMemory: null,
+		diskLimitMb: null
 	});
 	const release = '/srv/apps/shop/releases/1';
 	beforeEach(() => {

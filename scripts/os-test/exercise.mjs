@@ -91,6 +91,21 @@ const steps = {
 		const { active, jails } = await call('fail2ban.status');
 		must(active && jails.some((j) => j.name === 'sshd'), 'the SSH jail does not run');
 	},
+	quota: async () => {
+		// a container cannot remount its root: the panel says so and changes nothing
+		const before = sh('cat /etc/fstab 2>/dev/null || true');
+		const status = await call('quota.status');
+		must(
+			status.state === 'unsupported' && status.reason === 'container',
+			`quota status: ${JSON.stringify(status)}`
+		);
+		const refused = await call('quota.enable').then(
+			() => false,
+			(e) => /conflict/.test(String(e))
+		);
+		must(refused, 'quota.enable did not refuse inside a container');
+		must(sh('cat /etc/fstab 2>/dev/null || true') === before, '/etc/fstab changed');
+	},
 	packages: async () => {
 		await call('packages.updates', { refresh: true });
 		await call('packages.upgrade', {});

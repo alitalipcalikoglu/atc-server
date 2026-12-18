@@ -145,6 +145,9 @@ export type AppValues = {
 	healthPath: string;
 	healthTimeoutSec: string;
 	maxMemoryMb: string;
+	/** Disk limit as typed, in `diskLimitUnit`; empty = none. */
+	diskLimit: string;
+	diskLimitUnit: 'MB' | 'GB';
 	/** One release-relative path per line. */
 	sharedPaths: string;
 	/** Create form: KEY="value" lines taken from the repository's example file. */
@@ -166,6 +169,8 @@ export const emptyAppValues = (): AppValues => ({
 	healthPath: '/',
 	healthTimeoutSec: '30',
 	maxMemoryMb: '',
+	diskLimit: '',
+	diskLimitUnit: 'GB',
 	sharedPaths: '',
 	env: ''
 });
@@ -176,6 +181,26 @@ export function memoryToMb(max: string | null): string {
 	if (!m) return '';
 	const n = Number(m[1]);
 	return String(m[2] === 'G' ? n * 1024 : m[2] === 'K' ? Math.max(1, Math.round(n / 1024)) : n);
+}
+
+/** A stored disk limit (MiB) as the form shows it: whole gigabytes in GB, anything else in MB. */
+export function diskLimitValue(mb: number | null): {
+	diskLimit: string;
+	diskLimitUnit: 'MB' | 'GB';
+} {
+	if (!mb) return { diskLimit: '', diskLimitUnit: 'GB' };
+	return mb % 1024 === 0
+		? { diskLimit: String(mb / 1024), diskLimitUnit: 'GB' }
+		: { diskLimit: String(mb), diskLimitUnit: 'MB' };
+}
+
+/** What the form posts → MiB; null for an empty field, NaN for something that is no number. */
+export function diskLimitMb(value: string | number | null, unit: string): number | null {
+	// a number input bound in the browser holds a number (or null when emptied)
+	const v = String(value ?? '').trim();
+	if (!v) return null;
+	if (!/^\d+$/.test(v)) return NaN;
+	return Number(v) * (unit === 'MB' ? 1 : 1024);
 }
 
 /** The log of a deploy (GET /api/deploys/:id/log); empty when it cannot be read. */

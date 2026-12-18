@@ -75,6 +75,7 @@
 				currentRelease={data.app.currentRelease}
 				sites={data.sites}
 				writes={data.writes}
+				disk={data.disk}
 				bind:active
 			/>
 		{:else if t === 'deploy'}
@@ -119,7 +120,12 @@
 				onrestart={() => (active = { kind: 'restart', app: data.app })}
 			/>
 		{:else if data.settings}
-			<SettingsTab app={data.app} settings={data.settings} runtimes={data.runtimes} />
+			<SettingsTab
+				app={data.app}
+				settings={data.settings}
+				runtimes={data.runtimes}
+				diskUsedBytes={data.disk?.usedBytes ?? null}
+			/>
 		{/if}
 	{/snippet}
 </PageTabs>

@@ -19,7 +19,7 @@
 	import { diskKindLabels } from '#lib/remote-disk-labels.js';
 	import type { RemoteDiskView } from '#lib/remote-disks.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import DiskUsage from './DiskUsage.svelte';
+	import DiskUsage from '#lib/components/app/DiskUsage.svelte';
 	import RemoteDiskDialog from './RemoteDiskDialog.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import FilesDialog from '#lib/components/files/FilesDialog.svelte';

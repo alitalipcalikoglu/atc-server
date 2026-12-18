@@ -19,6 +19,7 @@ import './ops/runtime.ts';
 import './ops/panel.ts';
 import './ops/docker.ts';
 import './ops/security.ts';
+import './ops/quota.ts';
 import { installedVersion as resticVersion, installRestic } from './ops/restic.ts';
 import './ops/rclone.ts';
 import './ops/remote-disks.ts';

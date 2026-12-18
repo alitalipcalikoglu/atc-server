@@ -1,0 +1,1 @@
+ALTER TABLE `app` ADD `disk_limit_mb` integer;

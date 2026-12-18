@@ -8,6 +8,7 @@ import {
 	evaluateDisks,
 	evaluateLogins,
 	evaluateRemoteDisks,
+	evaluateAppDisks,
 	evaluateServices,
 	evaluateStats,
 	onBackupFinished,
@@ -68,6 +69,31 @@ describe('notification rules', () => {
 		evaluateRemoteDisks(disk('connecting'), deps);
 		expect(open()).toEqual(['disk.disconnected:nas:critical']);
 		evaluateRemoteDisks(disk('connected'), deps);
+		expect(open()).toEqual([]);
+	});
+
+	it('warns at 80 % of an app disk limit, is critical at 95 % and closes below 75 %', () => {
+		const M = 2 ** 20;
+		const deps = { db, now: () => t0 };
+		const shop = (used: number) => ({
+			id: 'shop',
+			name: 'Shop',
+			usedBytes: used * M,
+			limitBytes: 100 * M
+		});
+		evaluateAppDisks([shop(79)], deps);
+		expect(open()).toEqual([]);
+		evaluateAppDisks([shop(81)], deps);
+		expect(open()).toEqual(['app.disk:shop:warning']);
+		evaluateAppDisks([shop(96)], deps);
+		expect(open()).toEqual(['app.disk:shop:critical']);
+		evaluateAppDisks([shop(77)], deps); // between 75 and 80: stays open
+		expect(open()).toHaveLength(1);
+		evaluateAppDisks([shop(70)], deps);
+		expect(open()).toEqual([]);
+		evaluateAppDisks([shop(90)], deps);
+		// the limit taken away (or the app deleted) closes it
+		evaluateAppDisks([], deps);
 		expect(open()).toEqual([]);
 	});
 

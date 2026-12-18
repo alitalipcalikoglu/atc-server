@@ -7,6 +7,7 @@ export const EVENT_KINDS = [
 	'agent.down',
 	'disk.high',
 	'disk.disconnected',
+	'app.disk',
 	'cpu.high',
 	'memory.high',
 	'service.failed',

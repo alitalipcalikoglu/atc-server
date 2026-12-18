@@ -19,6 +19,7 @@ import {
 	setTimezone
 } from '#lib/server/system-settings.js';
 import { reboot } from '#lib/server/system.js';
+import { enableQuota } from '#lib/server/disk-quota.js';
 import { lookupPublicIp, saveServerNote } from '#lib/server/server-identity.js';
 import { getUserById } from '#lib/server/auth/users.js';
 import { verifyHash } from '#lib/server/security/password.js';
@@ -244,4 +245,17 @@ export async function powerOffAction(event: RequestEvent): Promise<Outcome> {
 		await powerOff();
 		return {};
 	});
+}
+
+/** Switches on the user quota that app disk limits need, as a job. */
+export function quotaEnableAction(event: RequestEvent): Outcome {
+	requireSudo(event);
+	return startAudited(
+		event,
+		AREA,
+		'quotaEnable',
+		'quota',
+		() => enableQuota(),
+		m.server_quota_running()
+	);
 }

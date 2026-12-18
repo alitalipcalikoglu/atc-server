@@ -24,6 +24,7 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
+	import DiskUsage from '#lib/components/app/DiskUsage.svelte';
 
 	let {
 		app,
@@ -31,6 +32,7 @@
 		currentRelease,
 		sites,
 		writes,
+		disk = null,
 		active = $bindable(null)
 	}: {
 		app: AppSummary;
@@ -40,6 +42,8 @@
 		sites: readonly LinkedSite[];
 		/** Folders the running app writes into its release (lost on the next deploy). */
 		writes: readonly { path: string; files: number }[];
+		/** Use against the app's disk limit, when it has one and quota counts it. */
+		disk?: { usedBytes: number; limitBytes: number } | null;
 		active: ActiveApp;
 	} = $props();
 
@@ -103,6 +107,19 @@
 			<StatusBadge tone={statusTone(key)} text={statusLabels[key]()} />
 		</div>
 		<KeyValue {items} />
+		{#if disk}
+			{@const pct = disk.limitBytes > 0 ? (disk.usedBytes / disk.limitBytes) * 100 : 0}
+			<div class="flex min-w-0 flex-col gap-1.5" data-testid="app-disk">
+				<span class="text-sm font-medium">{m.apps_disk_title()}</span>
+				<DiskUsage used={disk.usedBytes} total={disk.limitBytes} mount={app.name} />
+				{#if pct >= 80}
+					<Notice
+						tone={pct >= 95 ? 'err' : 'warn'}
+						title={m.apps_disk_nearly_full({ percent: Math.round(pct) })}
+					/>
+				{/if}
+			</div>
+		{/if}
 		{#if canControl(key)}
 			<div class="flex flex-wrap items-center gap-2">
 				<Button

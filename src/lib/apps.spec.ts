@@ -5,6 +5,8 @@ import {
 	commitState,
 	joinArgs,
 	memoryToMb,
+	diskLimitMb,
+	diskLimitValue,
 	moveStep,
 	runtimeUsage,
 	statusKey,
@@ -92,5 +94,16 @@ describe('memoryToMb', () => {
 		expect(memoryToMb('2G')).toBe('2048');
 		expect(memoryToMb('2048K')).toBe('2');
 		expect(memoryToMb(null)).toBe('');
+	});
+	it('shows a disk limit in whole gigabytes when it is one, and reads the form back', () => {
+		expect(diskLimitValue(null)).toEqual({ diskLimit: '', diskLimitUnit: 'GB' });
+		expect(diskLimitValue(2048)).toEqual({ diskLimit: '2', diskLimitUnit: 'GB' });
+		expect(diskLimitValue(500)).toEqual({ diskLimit: '500', diskLimitUnit: 'MB' });
+		expect(diskLimitMb('', 'GB')).toBeNull();
+		expect(diskLimitMb(' 2 ', 'GB')).toBe(2048);
+		expect(diskLimitMb('500', 'MB')).toBe(500);
+		expect(diskLimitMb('1.5', 'GB')).toBeNaN();
+		expect(diskLimitMb(3, 'GB')).toBe(3072);
+		expect(diskLimitMb(null, 'GB')).toBeNull();
 	});
 });

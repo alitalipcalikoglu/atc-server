@@ -67,6 +67,33 @@ import { satisfies } from '#lib/shared/node-range.js';
 import { applyCaddy, listSites } from '#lib/server/sites.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
+import { diskLimitMb } from '#lib/apps.js';
+import { quotaStatus, setDiskLimit, type QuotaStatus } from '#lib/server/disk-quota.js';
+
+/** Why a disk limit cannot be set on this server, or null when it can (or nothing changes). */
+export async function diskLimitProblem(
+	next: number | null,
+	current: number | null,
+	status: () => Promise<QuotaStatus> = quotaStatus
+): Promise<string | null> {
+	if (next === current || next === null) return null;
+	const s = await status().catch(() => null);
+	if (s?.state === 'on') return null;
+	if (s?.state === 'unsupported')
+		return s.reason === 'container'
+			? m.apps_error_disk_limit_container()
+			: s.reason === 'xfs'
+				? m.apps_error_disk_limit_xfs()
+				: m.apps_error_disk_limit_fstype({ fstype: s.fstype });
+	return m.apps_error_disk_limit_off();
+}
+
+/** Puts a changed limit on the app user; a limit removed while quota is off needs nothing. */
+async function applyDiskLimit(user: string, next: number | null, current: number | null) {
+	if (next === current) return;
+	if (next === null && (await quotaStatus().catch(() => null))?.state !== 'on') return;
+	await setDiskLimit(user, next);
+}
 
 export type AppOutcome =
 	| { kind: string; ok: true; [key: string]: unknown }
@@ -94,6 +121,7 @@ const fieldMessage: Record<string, () => string> = {
 	healthPath: m.apps_error_health_path,
 	healthTimeoutSec: m.apps_error_health_timeout,
 	maxMemoryMb: m.apps_error_max_memory,
+	diskLimit: m.apps_error_disk_limit,
 	recipe: m.apps_error_recipe,
 	sharedPaths: m.apps_error_shared_paths,
 	env: m.apps_error_env
@@ -105,6 +133,7 @@ function formField(path: readonly PropertyKey[]): string {
 	if (head === 'source') return String(sub ?? 'url');
 	if (head === 'healthTimeoutMs') return 'healthTimeoutSec';
 	if (head === 'maxMemory') return 'maxMemoryMb';
+	if (head === 'diskLimitMb') return 'diskLimit';
 	return String(head ?? '_form');
 }
 
@@ -170,6 +199,8 @@ const FORM_FIELDS = new Set([
 	'healthPath',
 	'healthTimeoutSec',
 	'maxMemoryMb',
+	'diskLimit',
+	'diskLimitUnit',
 	'env',
 	'id'
 ]);
@@ -195,7 +226,8 @@ function inputOf(row: AppRow): Omit<AppInput, 'source'> {
 		sharedPaths: appSharedPaths(row),
 		healthPath: row.healthPath,
 		healthTimeoutMs: row.healthTimeoutMs,
-		maxMemory: row.maxMemory
+		maxMemory: row.maxMemory,
+		diskLimitMb: row.diskLimitMb
 	};
 }
 
@@ -233,6 +265,8 @@ function overlay(raw: Record<string, string>, base: Partial<AppInput>): unknown 
 		const mb = num(raw.maxMemoryMb);
 		input.maxMemory = mb === undefined ? null : `${mb}M`;
 	}
+	if (raw.diskLimit !== undefined)
+		input.diskLimitMb = diskLimitMb(raw.diskLimit, raw.diskLimitUnit ?? 'GB');
 	return input;
 }
 
@@ -251,12 +285,15 @@ export async function createAppAction(event: RequestEvent): Promise<AppOutcome> 
 		if (!REPO_RE.test(input.source.repo ?? ''))
 			return invalid('create', { repo: m.apps_error_repo() });
 	}
+	const diskProblem = await diskLimitProblem(input.diskLimitMb, null);
+	if (diskProblem) return invalid('create', { diskLimit: diskProblem });
 	let id = '';
 	return guarded(event, 'create', input.name, async () => {
 		const row = createApp(input);
 		id = row.id;
 		try {
 			await provisionApp(row);
+			await applyDiskLimit(row.user, input.diskLimitMb, null);
 		} catch (err) {
 			deleteAppRow(row.id);
 			throw err;
@@ -276,7 +313,12 @@ export async function updateAppAction(event: RequestEvent): Promise<AppOutcome> 
 	const row = ownApp(event.params.id ?? raw.id);
 	const result = appInput.omit({ source: true }).safeParse(overlay(raw, inputOf(row)));
 	if (!result.success) return invalid('update', issueErrors(result.error));
-	return guarded(event, 'update', row.id, () => {
+	const next = result.data.diskLimitMb;
+	const diskProblem = await diskLimitProblem(next, row.diskLimitMb);
+	if (diskProblem) return invalid('update', { diskLimit: diskProblem });
+	return guarded(event, 'update', row.id, async () => {
+		// the limit first: a refused limit leaves the saved settings as they were
+		await applyDiskLimit(row.user, next, row.diskLimitMb);
 		updateApp(row.id, result.data);
 	});
 }

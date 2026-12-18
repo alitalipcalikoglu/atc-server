@@ -8,6 +8,9 @@ import { agentReady, loadDisks, subscribeStats } from '#lib/server/monitor.js';
 import { listServices, updatesSummary, updateHooks } from '#lib/server/system.js';
 import { listCertRows } from '#lib/server/certs.js';
 import { listRemoteDisks } from '#lib/server/remote-disks.js';
+import { quotaUsage } from '#lib/server/disk-quota.js';
+import { HYSTERESIS_POINTS } from '#lib/notifications.js';
+import { listApps } from '#lib/server/apps.js';
 import { backupHooks } from '#lib/server/backups.js';
 import { getRepo } from '#lib/server/backup-repos.js';
 import type { RunError } from '#lib/backups.js';
@@ -63,6 +66,48 @@ export function evaluateDisks(
 		}
 	}
 	resolveMissing('disk.high', live, (k) => `Disk ${k} no longer mounted`, deps);
+}
+
+// ---- app disk limits -----------------------------------------------------------------------------
+/** Fill level of an app's disk limit at which it warns, and at which it is critical. */
+export const APP_DISK_WARN = 80;
+export const APP_DISK_CRITICAL = 95;
+
+/**
+ * Apps with a disk limit: a warning from 80 %, critical from 95 %, closed 5 points below the
+ * warning; an app that lost its limit (or was deleted) closes its alert.
+ */
+export function evaluateAppDisks(
+	apps: { id: string; name: string; usedBytes: number; limitBytes: number }[],
+	deps: Deps = {}
+): void {
+	const live = new Set<string>();
+	for (const a of apps) {
+		if (a.limitBytes <= 0) continue;
+		live.add(a.id);
+		const p = Math.round((a.usedBytes / a.limitBytes) * 100);
+		const data = { app: a.name, usedBytes: a.usedBytes, limitBytes: a.limitBytes, percent: p };
+		if (p >= APP_DISK_WARN)
+			fire(
+				'app.disk',
+				a.id,
+				{
+					severity: p >= APP_DISK_CRITICAL ? 'critical' : 'warning',
+					title: `App ${a.name} has used ${p}% of its disk limit`,
+					body: `${(a.usedBytes / 2 ** 20).toFixed(0)} MiB of ${(a.limitBytes / 2 ** 20).toFixed(0)} MiB`,
+					data
+				},
+				deps
+			);
+		else if (p <= APP_DISK_WARN - HYSTERESIS_POINTS)
+			resolve(
+				'app.disk',
+				a.id,
+				{ title: `App ${a.name} back to ${p}% of its disk limit`, data },
+				deps
+			);
+	}
+	resolveMissing('app.disk', [...live], (k) => `App ${k} has no disk limit any more`, deps);
 }
 
 // ---- remote disks --------------------------------------------------------------------------------
@@ -391,6 +436,21 @@ function startTimedRules(): void {
 		if (lastAgent !== null && up !== lastAgent) evaluateAgent(up);
 		lastAgent = up;
 		return Promise.resolve();
+	});
+	schedule('rules.app-disks', '*/5 * * * *', async () => {
+		const limited = listApps().filter((a) => a.diskLimitMb);
+		if (!agentReady() || !limited.length) return evaluateAppDisks([]);
+		const users = await quotaUsage().catch(() => null);
+		// quota cannot be read (switched off, agent busy): keep what is open
+		if (!users) return;
+		evaluateAppDisks(
+			limited.flatMap((a) => {
+				const u = users[a.user];
+				return u
+					? [{ id: a.id, name: a.name, usedBytes: u.usedKb * 1024, limitBytes: u.limitKb * 1024 }]
+					: [];
+			})
+		);
 	});
 	schedule('rules.remote-disks', '* * * * *', async () => {
 		if (agentReady()) evaluateRemoteDisks(await listRemoteDisks());

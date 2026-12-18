@@ -45,6 +45,8 @@ describe('diagnose', () => {
 		).toEqual({ code: 'memory' });
 		expect(diagnose('-- build: failed (exit 137, 80 s)')?.code).toBe('memory');
 		expect(diagnose('npm error nospc ENOSPC: no space left on device')?.code).toBe('disk');
+		expect(diagnose('npm error code EDQUOT\nnpm error syscall write')?.code).toBe('disk_limit');
+		expect(diagnose('tar: x: Cannot write: Disk quota exceeded')?.code).toBe('disk_limit');
 		expect(diagnose('Error: listen EADDRINUSE: address already in use :::4003')).toEqual({
 			code: 'port_busy',
 			port: '4003'

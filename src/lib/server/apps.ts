@@ -162,6 +162,14 @@ export const appInput = z.object({
 		.string()
 		.regex(/^\d+[KMG]$/)
 		.nullable()
+		.default(null),
+	/** MiB; at least 16 (a release and its node_modules need room), at most 64 TiB. */
+	diskLimitMb: z
+		.number()
+		.int()
+		.min(16)
+		.max(64 * 1024 * 1024)
+		.nullable()
 		.default(null)
 });
 export type AppInput = z.infer<typeof appInput>;
@@ -251,6 +259,7 @@ export function createApp(input: AppInput, db: Db = getDb()): AppRow {
 			healthPath: input.healthPath,
 			healthTimeoutMs: input.healthTimeoutMs,
 			maxMemory: input.maxMemory,
+			diskLimitMb: input.diskLimitMb,
 			createdAt: now,
 			updatedAt: now
 		})
@@ -281,6 +290,7 @@ export function updateApp(
 			healthPath: input.healthPath,
 			healthTimeoutMs: input.healthTimeoutMs,
 			maxMemory: input.maxMemory,
+			diskLimitMb: input.diskLimitMb,
 			updatedAt: new Date().toISOString()
 		})
 		.where(eq(app.id, id))

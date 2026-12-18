@@ -15,11 +15,13 @@
 	let {
 		app,
 		settings,
-		runtimes
+		runtimes,
+		diskUsedBytes = null
 	}: {
 		app: { id: string; name: string; user: string; dir: string };
 		settings: Omit<AppValues, 'sourceKind' | 'url' | 'branch'>;
 		runtimes: readonly string[];
+		diskUsedBytes?: number | null;
 	} = $props();
 
 	let values = $state<AppValues>(untrack(() => ({ ...emptyAppValues(), ...settings })));
@@ -42,6 +44,7 @@
 			errors={send.fieldErrors}
 			idPrefix="app-settings"
 			mode="edit"
+			{diskUsedBytes}
 		/>
 		<div>
 			<LoadingButton type="submit" class="tap" loading={send.busy}>

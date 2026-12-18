@@ -13,6 +13,7 @@ import {
 	powerOffAction,
 	rebootAction,
 	swapAction,
+	quotaEnableAction,
 	swappinessAction,
 	timezoneAction
 } from '#lib/server/system-settings-actions.js';
@@ -24,6 +25,7 @@ import {
 } from '#lib/server/remote-disk-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
+import { quotaStatus } from '#lib/server/disk-quota.js';
 
 const TABS = ['overview', 'disks', 'settings'] as const;
 type ServerTab = (typeof TABS)[number];
@@ -33,8 +35,10 @@ export const load: PageServerLoad = async ({ url, depends }) => {
 	const requested = url.searchParams.get('tab');
 	const tab: ServerTab = TABS.find((t) => t === requested) ?? 'overview';
 	const agentUp = agentReady();
-	const [disks, remoteDisks] =
-		agentUp && tab === 'disks' ? await Promise.all([loadDisks(), listRemoteDisks()]) : [null, []];
+	const [disks, remoteDisks, quota] =
+		agentUp && tab === 'disks'
+			? await Promise.all([loadDisks(), listRemoteDisks(), quotaStatus().catch(() => null)])
+			: [null, [], null];
 	return {
 		tab,
 		agentUp,
@@ -43,6 +47,7 @@ export const load: PageServerLoad = async ({ url, depends }) => {
 		info: agentUp && tab === 'overview' ? await loadInfo() : null,
 		disks,
 		remoteDisks,
+		quota,
 		settings: agentUp && tab === 'settings' ? await loadSystemSettings() : null
 	};
 };
@@ -63,5 +68,6 @@ export const actions: Actions = {
 	poweroff: powerOffAction,
 	diskSave: diskSaveAction,
 	diskReconnect: diskReconnectAction,
-	diskRemove: diskRemoveAction
+	diskRemove: diskRemoveAction,
+	quotaEnable: quotaEnableAction
 };

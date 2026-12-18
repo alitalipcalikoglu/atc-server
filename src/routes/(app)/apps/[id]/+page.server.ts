@@ -1,4 +1,5 @@
 import { releaseWrites } from '#lib/server/release-writes.js';
+import { userDiskUse } from '#lib/server/disk-quota.js';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
@@ -42,7 +43,7 @@ import { listPackageScripts } from '#lib/server/app-scripts.js';
 import { listReleaseDirs, orphanDirs, totalBytes } from '#lib/server/release-dirs.js';
 import { linkedSite } from '#lib/server/container-sites.js';
 import { listSites } from '#lib/server/sites.js';
-import { joinArgs, memoryToMb } from '#lib/apps.js';
+import { diskLimitValue, joinArgs, memoryToMb } from '#lib/apps.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 
@@ -114,6 +115,10 @@ export const load: PageServerLoad = async (event) => {
 			...summarizeProcess(x)
 		})),
 		writes: tab === 'overview' ? await releaseWrites(row).catch(() => []) : [],
+		disk:
+			(tab === 'overview' || tab === 'settings') && row.diskLimitMb
+				? await userDiskUse(row.user)
+				: null,
 		sites:
 			tab === 'overview'
 				? listSites()
@@ -176,6 +181,7 @@ export const load: PageServerLoad = async (event) => {
 						healthPath: row.healthPath ?? '',
 						healthTimeoutSec: String(Math.round(row.healthTimeoutMs / 1000)),
 						maxMemoryMb: memoryToMb(row.maxMemory),
+						...diskLimitValue(row.diskLimitMb),
 						sharedPaths: appSharedPaths(row).join('\n')
 					}
 				: null,

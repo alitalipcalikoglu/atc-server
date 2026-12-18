@@ -8,6 +8,7 @@ export type Diagnosis =
 	| { code: 'lockfile' }
 	| { code: 'memory' }
 	| { code: 'disk' }
+	| { code: 'disk_limit' }
 	| { code: 'port_busy'; port: string }
 	| { code: 'not_listening' }
 	| { code: 'module_missing'; name: string }
@@ -48,6 +49,8 @@ const RULES: ((log: string) => Diagnosis | null)[] = [
 		)
 			? { code: 'lockfile' }
 			: null,
+	// the app's own limit (kernel quota), not the server's disk
+	(log) => (/EDQUOT|Disk quota exceeded/i.test(log) ? { code: 'disk_limit' } : null),
 	(log) => (/ENOSPC|No space left on device/.test(log) ? { code: 'disk' } : null),
 	(log) =>
 		/JavaScript heap out of memory|ENOMEM|Allocation failed|exit 137\b|SIGKILL|^Killed$/m.test(log)

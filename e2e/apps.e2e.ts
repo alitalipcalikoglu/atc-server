@@ -795,3 +795,52 @@ ownTest(
 		expect(auditActions()).toContain('apps.runtime.install');
 	}
 );
+
+ownTest(
+	'a disk limit needs quota switched on, then shows its use and warns near the limit',
+	async ({ own }, t) => {
+		// quota is one switch for the whole (fake) server: the phone run would find it on
+		ownTest.skip(t.project.name !== 'desktop', 'shared fake quota state');
+		const { page } = own;
+		const id = await createApp(page, `Full disk ${project(t)}`);
+		await page.goto(`/apps/${id}?tab=settings`);
+		const limit = page.getByLabel('Disk sınırı', { exact: true });
+		await limit.fill('1');
+		await page.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(page.getByText('Disk sınırları bu sunucuda henüz açık değil')).toBeVisible();
+
+		await page.goto('/server?tab=disks');
+		const card = page.getByTestId('quota-card');
+		await expect(card).toContainText('Kapalı');
+		await card.getByRole('button', { name: 'Disk sınırlarını aç…' }).click();
+		const confirm = page.getByRole('alertdialog');
+		await expect(confirm).toContainText('/etc/fstab');
+		await confirm.getByRole('button', { name: 'Disk sınırlarını aç', exact: true }).click();
+		const job = page.getByTestId('job-dialog');
+		await expect(job).toContainText('user quota is on for /');
+		await job.getByRole('button', { name: 'Kapat' }).click();
+		await expect(card).toContainText('Açık');
+		await expectNoOverflow(page);
+
+		await page.goto(`/apps/${id}?tab=settings`);
+		await limit.fill('200');
+		await page.getByRole('combobox', { name: 'Birim' }).click();
+		await page.getByRole('option', { name: 'MB', exact: true }).click();
+		await page.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(page.getByText(`Full disk ${project(t)} ayarları kaydedildi`)).toBeVisible();
+		await page.reload();
+		await expect(limit).toHaveValue('200');
+		await expect(page.getByRole('combobox', { name: 'Birim' })).toHaveText('MB');
+		// below what the app already takes (190 MB of 200): allowed, but said
+		await limit.fill('100');
+		await expect(page.getByTestId('app-settings-disk-limit-warning')).toContainText(
+			'bu sınırla yeni dosya yazamaz'
+		);
+
+		await page.goto(`/apps/${id}`);
+		const disk = page.getByTestId('app-disk');
+		await expect(disk).toContainText('190 MB / 200 MB');
+		await expect(disk).toContainText('Disk sınırının %95');
+		expect(auditActions()).toContain('server.quotaEnable');
+	}
+);

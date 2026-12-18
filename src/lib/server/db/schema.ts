@@ -165,6 +165,8 @@ export const app = sqliteTable('app', {
 	healthPath: text('health_path'),
 	healthTimeoutMs: integer('health_timeout_ms').notNull().default(30_000),
 	maxMemory: text('max_memory'),
+	/** Hard disk limit of the app user (kernel user quota), in MiB; null = none. */
+	diskLimitMb: integer('disk_limit_mb'),
 	/** Release directory currently linked as `current`. */
 	currentRelease: text('current_release'),
 	createdAt: text('created_at').notNull(),

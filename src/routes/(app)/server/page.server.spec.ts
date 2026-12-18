@@ -24,10 +24,12 @@ vi.mock('#lib/server/system-settings-actions.js', () => ({
 	swapAction: vi.fn(),
 	autoUpdatesAction: vi.fn(),
 	rebootAction: vi.fn(),
-	powerOffAction: vi.fn()
+	powerOffAction: vi.fn(),
+	quotaEnableAction: vi.fn()
 }));
 
 vi.mock('#lib/server/remote-disks.js', () => ({ listRemoteDisks: () => Promise.resolve([]) }));
+vi.mock('#lib/server/disk-quota.js', () => ({ quotaStatus: () => Promise.resolve(null) }));
 vi.mock('#lib/server/remote-disk-actions.js', () => ({
 	diskSaveAction: vi.fn(),
 	diskReconnectAction: vi.fn(),

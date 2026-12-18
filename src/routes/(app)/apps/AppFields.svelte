@@ -1,4 +1,6 @@
 <script lang="ts">
+	import SizeField from '#lib/components/app/SizeField.svelte';
+	import { formatBytes } from '#lib/format.js';
 	import { untrack } from 'svelte';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
@@ -11,7 +13,7 @@
 	import TextField from '#lib/components/app/TextField.svelte';
 	import Disclosure from '#lib/components/app/Disclosure.svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { AppValues } from '#lib/apps.js';
+	import { diskLimitMb, type AppValues } from '#lib/apps.js';
 	import type { BranchOption, RepoOption } from '#lib/git-accounts.js';
 	import Muted from '#lib/components/app/Muted.svelte';
 	import RepoSuggestions from './RepoSuggestions.svelte';
@@ -24,7 +26,8 @@
 		accounts = [],
 		errors = {},
 		idPrefix,
-		mode
+		mode,
+		diskUsedBytes = null
 	}: {
 		values: AppValues;
 		/** Installed Node versions. */
@@ -36,7 +39,18 @@
 		idPrefix: string;
 		/** A new app picks its source; an existing one has more settings and keeps its source. */
 		mode: 'create' | 'edit';
+		/** What the app's user takes on disk now, when quota counts it (edit mode). */
+		diskUsedBytes?: number | null;
 	} = $props();
+
+	// a limit under what is already there is allowed, but the app can then write nothing more
+	const diskWarning = $derived.by(() => {
+		const mb = diskLimitMb(values.diskLimit, values.diskLimitUnit);
+		if (diskUsedBytes === null || mb === null || Number.isNaN(mb)) return undefined;
+		return mb * 1024 * 1024 < diskUsedBytes
+			? m.apps_field_disk_limit_below({ used: formatBytes(diskUsedBytes) })
+			: undefined;
+	});
 
 	const sourceOptions = $derived([
 		...(accounts.length ? [{ value: 'github' as const, label: m.apps_source_github() }] : []),
@@ -302,6 +316,16 @@
 			bind:value={values.maxMemoryMb}
 		/>
 	{/if}
+	<SizeField
+		id="{idPrefix}-disk-limit"
+		name="diskLimit"
+		label={m.apps_field_disk_limit()}
+		help={m.apps_field_disk_limit_help()}
+		error={errors.diskLimit}
+		warning={diskWarning}
+		bind:value={values.diskLimit}
+		bind:unit={values.diskLimitUnit}
+	/>
 </FieldGroup>
 
 <FieldGroup
