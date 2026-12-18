@@ -82,6 +82,8 @@ export async function processOutbox(
 	const nowFn = deps.now ?? (() => new Date());
 	const stats = { sent: 0, failed: 0, dead: 0 };
 	try {
+		// a removed event's rows (their key became null): it is not sent any more
+		db.$client.prepare(`delete from notification_outbox where event_id is null`).run();
 		const rows = dueRows(db, nowFn());
 		if (!rows.length) return stats;
 		const channels = new Map(
@@ -187,6 +189,20 @@ export function channelDelivery(db: Db = getDb()): Map<string, ChannelDelivery> 
 	return new Map(
 		rows.map((r) => [r.channelId, { pending: r.pending ?? 0, dead: r.dead ?? 0 }] as const)
 	);
+}
+
+/** Drops a channel's waiting and dead rows unsent; returns how many. Sent rows stay as history. */
+export function clearChannelQueue(channelId: string, db: Db = getDb()): number {
+	return db
+		.delete(notificationOutbox)
+		.where(
+			and(
+				eq(notificationOutbox.channelId, channelId),
+				or(eq(notificationOutbox.status, 'pending'), eq(notificationOutbox.status, 'dead'))
+			)
+		)
+		.returning({ id: notificationOutbox.id })
+		.all().length;
 }
 
 /** Puts a channel's dead and retrying rows back in the queue, due now; returns how many. */

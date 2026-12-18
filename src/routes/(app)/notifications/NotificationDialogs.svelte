@@ -54,6 +54,22 @@
 		onsuccess={(d: Record<string, unknown>) =>
 			toast.success(m.notif_channel_deleted({ name: String(d.name) }))}
 	/>
+{:else if active?.kind === 'clear'}
+	<FormDialog
+		bind:open={dialogs.clear.open}
+		danger
+		title={m.notif_clear_title({ name: active.name })}
+		description={m.notif_clear_desc({
+			name: active.name,
+			pending: active.pending,
+			dead: active.dead
+		})}
+		action={act('channelClear')}
+		fields={{ id: active.id }}
+		submitLabel={m.notif_clear_submit()}
+		onsuccess={(d: Record<string, unknown>) =>
+			toast.success(m.notif_clear_done({ name: String(d.name), count: Number(d.count) }))}
+	/>
 {:else if active?.kind === 'testEvent'}
 	<FormDialog
 		bind:open={dialogs.testEvent.open}

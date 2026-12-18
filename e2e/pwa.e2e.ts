@@ -1,4 +1,4 @@
-import { rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test as base, type Page } from '@playwright/test';
 import { withDb } from './auth';
@@ -177,4 +177,30 @@ test('the phone menu fills the screen on every page and its list scrolls', async
 	expect(short.height).toBe(420);
 	expect(short.overflows).toBe(true);
 	expect(short.scrolled).toBe(true);
+});
+
+test('the menu title shows the running release', async ({ page }) => {
+	const { version } = JSON.parse(
+		readFileSync(resolve(import.meta.dirname, '../package.json'), 'utf8')
+	) as { version: string };
+	await page.goto('/server');
+	const nav = await openNav(page);
+	await expect(nav.getByTestId('menu-version')).toHaveText(`Menü - v${version}`);
+});
+
+test('only the app launch draws the launch screen; a refresh does not', async ({ page }) => {
+	const manifest = (await (await page.request.get('/manifest.webmanifest')).json()) as {
+		start_url: string;
+		shortcuts: { url: string }[];
+	};
+	expect(manifest.start_url).toBe('/?launch=pwa');
+	expect(manifest.shortcuts.every((s) => s.url.endsWith('?launch=pwa'))).toBe(true);
+	await page.goto('/server?launch=pwa');
+	await hydrated(page);
+	await expect(page.locator('.splash')).toHaveCount(1);
+	// the mark leaves the address, so a refresh is a plain page
+	await expect(page).toHaveURL(/\/server$/);
+	await page.reload();
+	await hydrated(page);
+	await expect(page.locator('.splash')).toHaveCount(0);
 });

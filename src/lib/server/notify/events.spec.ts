@@ -10,6 +10,7 @@ import {
 	resolveMissing,
 	openEvents,
 	openAlertCount,
+	clearEvents,
 	getRules
 } from './events.js';
 import { digest, nextRetry, processOutbox, type Sender } from './outbox.js';
@@ -47,6 +48,49 @@ describe('notification events', () => {
 		channel(db, 'critical-only', { minSeverity: 'critical' });
 		channel(db, 'deploys', { events: '["deploy.finished"]' });
 		channel(db, 'off', { enabled: false });
+	});
+
+	it('clearing the history takes the waiting deliveries of settled events too', () => {
+		fire(
+			'disk.high',
+			'/',
+			{ severity: 'warning', title: 'Disk / at 91%' },
+			{ db, now: () => at(0) }
+		);
+		notify(
+			'deploy.finished',
+			{ key: 'a', severity: 'info', title: 'Deployed' },
+			{ db, now: () => at(1) }
+		);
+		const open = outbox(db).filter((r) => r.channelId === 'all').length;
+		expect(open).toBe(2);
+		// a waiting row of an event removed earlier
+		db.$client
+			.prepare(
+				`update notification_outbox set event_id = null where id = (select max(id) from notification_outbox)`
+			)
+			.run();
+		expect(clearEvents(db)).toBe(1);
+		const left = outbox(db);
+		// only the open alert's delivery stays, still waiting to be sent
+		expect(left).toHaveLength(1);
+		expect(left[0]).toMatchObject({ status: 'pending' });
+		expect(openAlertCount(db)).toBe(1);
+	});
+
+	it('does not send, and stops counting, deliveries whose event was removed', async () => {
+		fire(
+			'disk.high',
+			'/',
+			{ severity: 'warning', title: 'Disk / at 91%' },
+			{ db, now: () => at(0) }
+		);
+		db.$client.prepare(`update notification_outbox set event_id = null`).run();
+		const sent: Message[] = [];
+		const send: Sender = (_c, m) => (sent.push(m), Promise.resolve({ ok: true as const }));
+		await processOutbox(send, { db, now: () => at(5) });
+		expect(sent).toHaveLength(0);
+		expect(outbox(db)).toHaveLength(0);
 	});
 
 	it('filters channels by kind and severity', () => {

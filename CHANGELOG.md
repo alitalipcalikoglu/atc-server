@@ -4,6 +4,16 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.18.4] - 2026-12-18
+
+### Eklenenler
+- Bildirim kanalı menüsünde "Bekleyenleri temizle…": kanalda gönderilmeyi bekleyen ve gönderilemeyen bildirimler, kaç tane olduğunu söyleyen bir onaydan sonra gönderilmeden silinir. Kanalın ayarları ve olay geçmişi kalır.
+- Menü başlığında çalışan sürüm yazıyor ("Menü - v1.18.4").
+
+### Düzeltilenler
+- "Olayları temizle" silinen olayların bekleyen gönderimlerini de siliyor; olayı silinmiş gönderimler kuyruktan kendiliğinden atılıyor (kanallarda kalan "bekliyor" etiketi kalkıyor).
+- Kurulu uygulamada açılış ekranı yalnızca uygulama açılırken görünüyor; sayfa yenilenince ya da aşağı çekip yenileyince artık görünmüyor (uygulama kapanıp açılıyormuş gibi duruyordu).
+
 ## [1.18.3] - 2026-12-18
 
 ### Düzeltilenler

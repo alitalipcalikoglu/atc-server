@@ -12,7 +12,7 @@ describe('pwa', () => {
 			short_name: 'My Panel',
 			display: 'standalone',
 			scope: '/',
-			start_url: '/'
+			start_url: '/?launch=pwa'
 		});
 		expect((m.icons as { purpose?: string }[]).some((i) => i.purpose === 'maskable')).toBe(true);
 		expect(manifest('A very long application name').short_name).toBe('ATC');
@@ -25,10 +25,10 @@ describe('pwa', () => {
 	it('offers shortcuts to the main pages on the app icon', () => {
 		const shortcuts = manifest('Panel').shortcuts as { name: string; url: string }[];
 		expect(shortcuts.map((s) => s.url)).toEqual([
-			'/server',
-			'/apps',
-			'/notifications',
-			'/terminal'
+			'/server?launch=pwa',
+			'/apps?launch=pwa',
+			'/notifications?launch=pwa',
+			'/terminal?launch=pwa'
 		]);
 		expect(shortcuts.every((s) => s.name.length > 0)).toBe(true);
 	});

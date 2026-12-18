@@ -8,6 +8,9 @@
 	import { pwa, startPwa } from '#lib/pwa.svelte.js';
 	import { repairPush } from '#lib/push-client.js';
 	import { untrack } from 'svelte';
+	import { replaceState } from '$app/navigation';
+	import { page } from '$app/state';
+	import { withoutLaunch } from '#lib/pwa-launch.js';
 	import { DEFAULT_APP_NAME } from '#lib/brand.js';
 	import { setDateTimePrefs } from '#lib/datetime-prefs.svelte.js';
 	import type { LayoutProps } from './$types';
@@ -27,6 +30,11 @@
 	});
 
 	$effect(() => untrack(startPwa));
+	// the launch mark leaves the address once the first page is up: a refresh shows no launch screen
+	$effect(() => {
+		if (data.launch)
+			untrack(() => void replaceState(withoutLaunch(new URL(page.url.href)), page.state));
+	});
 	// signed in: a push subscription made with an old key (reinstalled panel) is made again
 	$effect(() => {
 		if (data.username) untrack(() => void repairPush());
@@ -36,7 +44,9 @@
 </script>
 
 <AppHead appName={DEFAULT_APP_NAME} />
-<SplashScreen />
+{#if data.launch}
+	<SplashScreen />
+{/if}
 <UpdateBanner />
 <PullToRefresh />
 

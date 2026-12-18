@@ -19,6 +19,7 @@
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import RowMenu from '#lib/components/app/RowMenu.svelte';
 	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
+	import EraserIcon from '@lucide/svelte/icons/eraser';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import SwitchControl from '#lib/components/app/SwitchControl.svelte';
 	import { RowActions } from '#lib/row-actions.svelte.js';
@@ -130,6 +131,19 @@
 							icon={RotateCwIcon}
 							label={m.notif_channel_retry()}
 							onselect={() => void retry(c)}
+						/>
+						<RowMenuItem
+							icon={EraserIcon}
+							label={m.notif_channel_clear()}
+							danger
+							onselect={() =>
+								(active = {
+									kind: 'clear',
+									id: c.id,
+									name: c.name,
+									pending: c.pending,
+									dead: c.dead
+								})}
 						/>
 					{/if}
 					<RowMenuItem

@@ -288,6 +288,63 @@ ownTest('lists and removes browser subscriptions', async ({ own }, t) => {
 	expect(auditActions()).toContain('notify.push.remove');
 });
 
+ownTest(
+	'clears a channel queue only after the confirm, keeping the channel',
+	async ({ own }, t) => {
+		ownTest.skip(isPhone(t), 'shared channel state');
+		const { page } = own;
+		const id = withDb(
+			(db) =>
+				(
+					db.prepare(`select id from notification_channel where name = 'Hook 2'`).get() as {
+						id: string;
+					}
+				).id
+		);
+		withDb((db) => {
+			const ev = db
+				.prepare(
+					`insert into notification_event (kind, key, severity, state, title, fired_at)
+				 values ('test', 'e2e-clear', 'info', 'resolved', 'Kuyruk testi', ?)`
+				)
+				.run(new Date().toISOString()).lastInsertRowid;
+			const row = db.prepare(
+				`insert into notification_outbox (event_id, channel_id, payload, status, attempts, next_at, last_error, created_at)
+			 values (?, ?, '{}', ?, ?, ?, 'HTTP 400', ?)`
+			);
+			const later = new Date(Date.now() + 3_600_000).toISOString();
+			const now = new Date().toISOString();
+			row.run(ev, id, 'pending', 1, later, now);
+			row.run(ev, id, 'dead', 5, later, now);
+		});
+		// earlier tests may have left rows waiting on this channel too
+		const q = withDb(
+			(db) =>
+				db
+					.prepare(
+						`select sum(status = 'pending') as pending, sum(status = 'dead') as dead from notification_outbox where channel_id = ?`
+					)
+					.get(id) as { pending: number; dead: number }
+		);
+		await page.goto('/notifications');
+		await openRowMenu(page, 'Hook 2', 'Bekleyenleri temizle…');
+		const confirm = page.getByRole('alertdialog');
+		await expect(confirm).toContainText(
+			`bekleyen ${q.pending} ve gönderilemeyen ${q.dead} bildirim`
+		);
+		await confirm.getByRole('button', { name: 'Kuyruğu temizle' }).click();
+		await expect(
+			page.getByText(`Hook 2 kanalı: ${q.pending + q.dead} bildirim kuyruktan silindi`)
+		).toBeVisible();
+		await expect(page.getByTestId('channel-row')).toContainText('Hook 2');
+		await expect(page.getByTestId('channel-row')).not.toContainText('bekliyor');
+		await page.getByRole('button', { name: 'Hook 2 kanalı işlemleri' }).click();
+		await expect(page.getByRole('menuitem', { name: 'Bekleyenleri temizle…' })).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		expect(auditActions()).toContain('notify.channel.clear');
+	}
+);
+
 ownTest('deletes a channel only after the confirm', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared channel state');
 	const { page } = own;

@@ -2,6 +2,7 @@
 // dynamically so the name follows the `app_name` setting and the texts the visitor's language;
 // `cache-control: no-cache` keeps installs in step with them.
 import { appName } from '#lib/brand.js';
+import { launchUrl } from '#lib/pwa-launch.js';
 import { getSetting } from '#lib/server/settings.js';
 import { getLocale, locales } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -20,7 +21,8 @@ export function manifest(name = appName(getSetting('app_name'))): Record<string,
 		name,
 		short_name: name.length > 12 ? 'ATC' : name,
 		description: 'Server control panel',
-		start_url: '/',
+		// the launch mark: only the app's first page draws the launch screen
+		start_url: launchUrl('/'),
 		scope: '/',
 		display: 'standalone',
 		background_color: '#0f172a',
@@ -33,7 +35,7 @@ export function manifest(name = appName(getSetting('app_name'))): Record<string,
 		],
 		shortcuts: SHORTCUTS.map((s) => ({
 			name: s.name(),
-			url: s.url,
+			url: launchUrl(s.url),
 			icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }]
 		}))
 	};

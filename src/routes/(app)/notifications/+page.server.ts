@@ -3,6 +3,7 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import {
 	channelDeleteAction,
 	channelFlagAction,
+	channelClearAction,
 	channelRetryAction,
 	channelSaveAction,
 	channelTestAction,
@@ -38,6 +39,7 @@ export const actions: Actions = {
 	channelTest: channelTestAction,
 	channelDelete: channelDeleteAction,
 	channelRetry: channelRetryAction,
+	channelClear: channelClearAction,
 	rulesSave: rulesSaveAction,
 	ruleFlag: ruleFlagAction,
 	eventResolve: eventResolveAction,

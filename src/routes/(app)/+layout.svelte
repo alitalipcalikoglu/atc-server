@@ -66,7 +66,9 @@
 		</Sidebar.Header>
 		<Sidebar.Content>
 			<Sidebar.Group>
-				<Sidebar.GroupLabel>{m.nav_group_main()}</Sidebar.GroupLabel>
+				<Sidebar.GroupLabel data-testid="menu-version">
+					{m.nav_group_main({ version: data.version ?? '' })}
+				</Sidebar.GroupLabel>
 				<Sidebar.GroupContent>
 					<Sidebar.Menu>
 						{#each items as item (item.label())}

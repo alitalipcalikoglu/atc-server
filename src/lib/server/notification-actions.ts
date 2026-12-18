@@ -19,7 +19,12 @@ import {
 import { channelConfigs, decryptConfig } from '#lib/server/notify/channels/index.js';
 import { removeSubscription } from '#lib/server/notify/channels/webpush.js';
 import { clearEvents, getRules, notify, resolve } from '#lib/server/notify/events.js';
-import { channelDelivery, eventDeliveries, retryChannel } from '#lib/server/notify/outbox.js';
+import {
+	channelDelivery,
+	clearChannelQueue,
+	eventDeliveries,
+	retryChannel
+} from '#lib/server/notify/outbox.js';
 import { notificationEvent } from '#lib/server/db/schema.js';
 import { CHANNEL_KINDS, EVENT_KINDS, SEVERITIES, type ChannelKind } from '#lib/shared/notify.js';
 import {
@@ -267,6 +272,19 @@ export async function channelRetryAction(event: RequestEvent): Promise<Outcome> 
 		count: retryChannel(row.id)
 	}));
 }
+export async function channelClearAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, idForm);
+	if (!parsed.data) return invalid('channelClear', m.notif_error_invalid());
+	const row = getChannel(parsed.data.id);
+	if (!row) return invalid('channelClear', m.notif_error_channel_gone());
+	if (retryChannelPreview(row.id) === 0) return invalid('channelClear', m.notif_error_clear_none());
+	return guarded(event, AREA, 'channel.clear', row.name, () => ({
+		name: row.name,
+		count: clearChannelQueue(row.id)
+	}));
+}
+
 /** Rows a retry would touch, so "nothing to retry" is reported instead of a silent success. */
 const retryChannelPreview = (id: string): number => {
 	const d = channelDelivery().get(id);

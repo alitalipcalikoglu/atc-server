@@ -262,11 +262,16 @@ export const openAlertCount = (db: Db = getDb()): number =>
 			.get() as { n: number }
 	).n;
 
-/** Removes every settled event (resolved and one-shot) and the delivery rows that pointed at them. */
+/**
+ * Removes every settled event (resolved and one-shot) and all its delivery rows, the ones still
+ * waiting for a retry too: a cleared event is not sent later. Rows whose event went earlier (the
+ * key is set to null then) go with them. Open alerts and their deliveries stay.
+ */
 export function clearEvents(db: Db = getDb()): number {
 	db.$client
 		.prepare(
-			`delete from notification_outbox where status != 'pending' and event_id in (select id from notification_event where state != 'firing')`
+			`delete from notification_outbox where event_id in (select id from notification_event where state != 'firing')
+			 or event_id is null`
 		)
 		.run();
 	return db.$client.prepare(`delete from notification_event where state != 'firing'`).run().changes;

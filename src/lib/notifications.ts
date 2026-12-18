@@ -107,6 +107,7 @@ export type ActiveNotice =
 	| { kind: 'add' }
 	| { kind: 'edit'; id: string }
 	| { kind: 'delete'; id: string; name: string; pending: number }
+	| { kind: 'clear'; id: string; name: string; pending: number; dead: number }
 	| { kind: 'testEvent' };
 
 export type DeliveryState = 'dead' | 'pending' | 'error' | 'ok' | 'idle';
