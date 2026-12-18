@@ -316,6 +316,12 @@ test('settings tab proves the security patching run by run', async ({ page }) =>
 	const card = page.getByTestId('patch-runs');
 	await expect(card).toContainText('1 yama bekliyor');
 	await expect(card.getByTestId('patches-pending')).toContainText('openssl');
+	// the pending patches open the Services › Updates part in a dialog, on this page
+	await card.getByRole('button', { name: 'Güncellemeleri aç…' }).click();
+	const updates = page.getByTestId('updates-dialog');
+	await expect(updates.getByRole('button', { name: 'Tümünü yükselt…' })).toBeVisible();
+	await updates.getByRole('button', { name: 'Kapat' }).last().click();
+	await expect(page).toHaveURL(/\/server\?tab=settings/);
 	const runs = card.getByTestId('patch-run');
 	await expect(runs).toHaveCount(4);
 	await expect(runs.nth(0)).toContainText('Yeni yama yoktu');

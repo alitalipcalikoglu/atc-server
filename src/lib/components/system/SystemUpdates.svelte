@@ -1,4 +1,7 @@
 <script lang="ts">
+	// Pending package updates, the upgrade job and the reboot notice: Services › Updates and the
+	// dialogs of the panel home and Server › Settings show this one part; it posts to /services.
+	import { routeAction } from '#lib/action-url.js';
 	import { cameBack, readHealth } from '#lib/restart-wait.js';
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
@@ -125,7 +128,7 @@
 			<p>{m.updates_reboot_description()}</p>
 			<div class="mt-3">
 				<ConfirmForm
-					action="?tab=updates&/reboot"
+					action={routeAction('/services', 'reboot')}
 					label={m.updates_reboot_action()}
 					title={m.updates_reboot_confirm_title()}
 					description={m.updates_reboot_confirm_description()}
@@ -170,7 +173,11 @@
 		layout="stack"
 	>
 		{#snippet tools()}
-			<form method="POST" action="?tab=updates&/refreshUpdates" use:enhance={refresh.enhance}>
+			<form
+				method="POST"
+				action={routeAction('/services', 'refreshUpdates')}
+				use:enhance={refresh.enhance}
+			>
 				<HeaderIconButton
 					type="submit"
 					label={m.action_refresh()}
@@ -180,7 +187,7 @@
 			</form>
 			{#if updates.packages.length > 0 && !running}
 				<ConfirmForm
-					action="?tab=updates&/upgrade"
+					action={routeAction('/services', 'upgrade')}
 					iconComponent={CircleArrowUpIcon}
 					label={m.updates_upgrade_all()}
 					title={m.updates_upgrade_title()}

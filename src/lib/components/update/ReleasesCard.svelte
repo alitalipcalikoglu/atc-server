@@ -7,7 +7,7 @@
 	import ViewDialog from '#lib/components/app/ViewDialog.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import { act } from '#lib/action-url.js';
+	import { routeAction } from '#lib/action-url.js';
 	import { formatDateTime } from '#lib/format.js';
 	import { formatVersion } from '#lib/updates.js';
 	import type { UpdatesData } from '#lib/server/update-view.js';
@@ -94,7 +94,7 @@
 						onclick={() => ask(row)}
 					/>
 					<ConfirmForm
-						action={act('updateRemoveRelease')}
+						action={routeAction('/settings', 'updateRemoveRelease')}
 						fields={{ path: row.path }}
 						iconComponent={Trash2Icon}
 						label={m.selfupdate_release_remove_label({
@@ -118,7 +118,7 @@
 	danger
 	title={m.selfupdate_switch_title({ version: formatVersion(target?.version ?? '') })}
 	description={m.selfupdate_switch_desc()}
-	action={act('updateSwitch')}
+	action={routeAction('/settings', 'updateSwitch')}
 	fields={{ path: target?.path ?? '' }}
 	submitLabel={m.selfupdate_switch_submit()}
 	onsuccess={(d: Record<string, unknown>) => {

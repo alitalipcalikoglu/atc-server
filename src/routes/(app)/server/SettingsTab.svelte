@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { SystemUpdatesView } from '#lib/server/system-updates-view.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
@@ -25,7 +26,10 @@
 	import { RowActions } from '#lib/row-actions.svelte.js';
 	import Notice from '#lib/components/app/Notice.svelte';
 
-	let { settings }: { settings: SystemSettings } = $props();
+	let {
+		settings,
+		updatesView
+	}: { settings: SystemSettings; updatesView: SystemUpdatesView | null } = $props();
 
 	const auto = $derived(settings.autoUpdates);
 	const zoneOptions = $derived(settings.timezones.map((z) => ({ value: z, label: z })));
@@ -236,7 +240,7 @@
 </CardGrid>
 
 {#if auto.installed}
-	<PatchRunsCard runs={settings.patchRuns} pending={settings.pendingPatches} />
+	<PatchRunsCard runs={settings.patchRuns} pending={settings.pendingPatches} {updatesView} />
 {/if}
 
 <FormDialog

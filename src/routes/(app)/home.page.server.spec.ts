@@ -8,7 +8,7 @@ const monitor = vi.hoisted(() => ({
 }));
 vi.mock('#lib/server/monitor.js', () => monitor);
 vi.mock('#lib/server/system.js', () => ({
-	updatesSummary: () => Promise.resolve({ count: 3, security: 1 }),
+	summarize: () => ({ count: 3, security: 1 }),
 	getService: () => Promise.resolve({ active: 'active' })
 }));
 vi.mock('#lib/server/backups.js', () => ({
@@ -18,12 +18,18 @@ vi.mock('#lib/server/auth/users.js', () => ({
 	getUserById: () => ({ totpEnabled: false }),
 	twoFactorSummary: () => ({ totpEnabled: false, recoveryRemaining: 0 })
 }));
+vi.mock('#lib/server/system-updates-view.js', () => ({
+	systemUpdatesView: () => Promise.resolve({ updates: { packages: [] }, upgradeJobId: null })
+}));
 vi.mock('#lib/server/security-view.js', () => ({
 	cachedFindings: () => Promise.resolve(['firewall_off', 'ssh_password_on'])
 }));
 const alerts = vi.hoisted(() => ({ openAlertCount: vi.fn() }));
 vi.mock('#lib/server/notification-view.js', () => alerts);
-const panel = vi.hoisted(() => ({ updateAttention: vi.fn() }));
+const panel = vi.hoisted(() => ({
+	updateAttention: vi.fn(),
+	loadUpdates: vi.fn(() => Promise.resolve({ current: '1.0.0' }))
+}));
 vi.mock('#lib/server/update-view.js', () => panel);
 vi.mock('#lib/server/backup-view.js', () => ({
 	backupAttention: () => ['failed'],

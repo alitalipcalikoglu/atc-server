@@ -10,9 +10,14 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Ayarlar › Güncellemeler › Kurulu sürümler: her satırda sürüm notları ikonu. Notlar o sürümün kendi klasöründeki CHANGELOG'dan okunur; GitHub'a gitmez, özel depoda da çalışır.
 
 ### Değişenler
+- Panel ve Sunucu › Ayarlar: "Güncellemeleri aç…" bekleyen paket güncellemelerini sayfa değiştirmeden pencerede açıyor; pencerede Servisler › Güncellemeler bölümünün aynısı var (paket listesi, "Tümünü yükselt", yeniden başlatma uyarısı).
+- Panel: "Sürüm güncellemelerini aç…" panelin sürüm durumunu ve "Güncellemeyi başlat" düğmesini pencerede gösteriyor.
 - Kurulu sürümler: "Bu sürüme dön" düğmesi ikon oldu.
 - Anahtar ekleme penceresi orta boyda açılıyor; komutların soldaki boşluğu kalktı.
 - Sürüm notlarında başlıklar ve maddeler biçimli gösteriliyor (önceden ham Markdown).
+
+### Düzeltilenler
+- Ayarlar › Güncellemeler: panel güncellemesi sürerken ilerleme penceresi kapatılınca geri açılamıyordu. Kartta artık "güncelleme sürüyor" notu ve "İlerlemeyi göster…" düğmesi var.
 
 ## [1.16.1] - 2026-12-18
 

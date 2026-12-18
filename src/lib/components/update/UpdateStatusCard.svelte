@@ -7,7 +7,7 @@
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
-	import { act } from '#lib/action-url.js';
+	import { routeAction } from '#lib/action-url.js';
 	import { invalidateAll } from '$app/navigation';
 	import { formatDateTime, formatDateTimeSeconds } from '#lib/format.js';
 	import { checkErrorText } from '#lib/update-labels.js';
@@ -53,7 +53,7 @@
 	async function check(): Promise<void> {
 		checkError = null;
 		const res = await verbs.run(
-			'updateCheck',
+			routeAction('/settings', 'updateCheck'),
 			{},
 			(data) => {
 				const version = typeof data.version === 'string' ? formatVersion(data.version) : '';
@@ -65,7 +65,7 @@
 		// the failed check is still a check: its time and server-side error land in the card
 		if (!res.ok) await invalidateAll();
 	}
-	const dismiss = () => verbs.run('updateClear', {}, () => undefined);
+	const dismiss = () => verbs.run(routeAction('/settings', 'updateClear'), {}, () => undefined);
 	const lastText = $derived.by((): string => {
 		if (!last) return '';
 		const version = formatVersion(last.version);
@@ -98,6 +98,18 @@
 			<LoadingButton variant="secondary" class="tap mt-2" loading={dismissing} onclick={dismiss}>
 				{m.selfupdate_dismiss()}
 			</LoadingButton>
+		</Notice>
+	{/if}
+	{#if last && running}
+		<!-- the progress dialog can be closed while the run goes on; this brings it back -->
+		<Notice
+			tone="info"
+			title={m.selfupdate_running_title({ version: formatVersion(last.version) })}
+			testid="update-running"
+		>
+			<Button variant="secondary" class="tap mt-2" onclick={() => onrun(last.id)}>
+				{m.selfupdate_show_progress()}
+			</Button>
 		</Notice>
 	{/if}
 	<KeyValue {items} />
@@ -155,7 +167,7 @@
 		bind:open={confirmOpen}
 		title={m.selfupdate_start_title({ version })}
 		description={m.selfupdate_start_desc()}
-		action={act('updateStart')}
+		action={routeAction('/settings', 'updateStart')}
 		fields={{ tag: latest.tag }}
 		submitLabel={m.selfupdate_start_submit()}
 		onsuccess={(d: Record<string, unknown>) => {

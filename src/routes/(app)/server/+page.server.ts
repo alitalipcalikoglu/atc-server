@@ -1,6 +1,7 @@
 import { config } from '#lib/server/config.js';
 import { agentReady, latestStats, loadDisks, loadInfo } from '#lib/server/monitor.js';
 import { loadSystemSettings } from '#lib/server/system-settings.js';
+import { systemUpdatesView } from '#lib/server/system-updates-view.js';
 import {
 	autoUpdatesAction,
 	dnsAction,
@@ -48,7 +49,8 @@ export const load: PageServerLoad = async ({ url, depends }) => {
 		disks,
 		remoteDisks,
 		quota,
-		settings: agentUp && tab === 'settings' ? await loadSystemSettings() : null
+		settings: agentUp && tab === 'settings' ? await loadSystemSettings() : null,
+		updatesView: agentUp && tab === 'settings' ? await systemUpdatesView() : null
 	};
 };
 

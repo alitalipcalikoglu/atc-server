@@ -324,7 +324,7 @@
 			{#if !data.agentUp || !data.settings}
 				<AgentDownAlert path={data.socketPath} />
 			{:else}
-				<SettingsTab settings={data.settings} />
+				<SettingsTab settings={data.settings} updatesView={data.updatesView} />
 			{/if}
 		{/if}
 	{/snippet}

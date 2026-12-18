@@ -319,6 +319,8 @@ export const startUpdateChecks = (): void => {
 const fakeState = {
 	/** The next started run ends rolled back (steered by the e2e/failing repository). */
 	failNext: false,
+	/** The next started run takes seconds, not 1.5 s (e2e/slow): time to close and reopen its dialog. */
+	slowNext: false,
 	updates: new Map<string, UpdateStatus>(),
 	releases: [
 		{
@@ -348,6 +350,8 @@ const fakeAgent: AgentLike = {
 			fakeState.updates.set(id, st);
 			const failing = fakeState.failNext;
 			fakeState.failNext = false;
+			const duration = fakeState.slowNext ? 8000 : 1500;
+			fakeState.slowNext = false;
 			setTimeout(() => {
 				const p = params as OpParams<'panel.update.start'>;
 				if (failing) {
@@ -376,7 +380,7 @@ const fakeAgent: AgentLike = {
 						installedAt: new Date().toISOString()
 					});
 				fakeState.current = release;
-			}, 1500);
+			}, duration);
 			return { ok: true, id } as OpResult<typeof op>;
 		}
 		if (op === 'panel.update.status') {
@@ -413,6 +417,7 @@ export async function startUpdate(
 	const db = deps.db ?? getDb();
 	const source = getSource(db);
 	if (fake() && source.repo === 'e2e/failing') fakeState.failNext = true;
+	if (fake() && source.repo === 'e2e/slow') fakeState.slowNext = true;
 	const r = await agentOf(deps).call(
 		'panel.update.start',
 		{

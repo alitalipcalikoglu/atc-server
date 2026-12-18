@@ -20,7 +20,7 @@
 	import ThemeToggle from '#lib/components/app/ThemeToggle.svelte';
 	import DependenciesTab from './DependenciesTab.svelte';
 	import MaintenanceTab from './MaintenanceTab.svelte';
-	import UpdatesTab from './UpdatesTab.svelte';
+	import PanelUpdates from '#lib/components/update/PanelUpdates.svelte';
 	import { CLOCKS, DATE_STYLES, formatInstant, SAMPLE_INSTANT } from '#lib/datetime.js';
 	import { formatDateTime } from '#lib/format.js';
 	import { SESSION_DAYS } from '#lib/session-lifetime.js';
@@ -404,7 +404,7 @@
 			{/if}
 		{:else if t === 'updates'}
 			{#if data.updates}
-				<UpdatesTab data={data.updates} />
+				<PanelUpdates data={data.updates} />
 			{/if}
 		{/if}
 	{/snippet}

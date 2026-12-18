@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { SystemUpdatesView } from '#lib/server/system-updates-view.js';
+	import SystemUpdatesDialog from '#lib/components/system/SystemUpdatesDialog.svelte';
 	// Proof that the daily security patching works: every run with what it installed and what it
 	// left out, and the patches that still wait.
 	import ListIcon from '@lucide/svelte/icons/list';
@@ -12,12 +14,14 @@
 	import { nameList, type KeptPackage, type PatchRun } from '#lib/patches.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
-	import { href } from '#lib/href.js';
 
 	let {
 		runs,
-		pending
+		pending,
+		updatesView = null
 	}: {
+		/** The pending updates for the dialog that installs them. */
+		updatesView?: SystemUpdatesView | null;
 		runs: PatchRun[];
 		/** Names of the security patches not installed yet; null when apt could not be asked. */
 		pending: string[] | null;
@@ -54,6 +58,7 @@
 	const hasDetail = (r: PatchRun): boolean =>
 		r.packages.length > 0 || r.kept.length > 0 || r.error !== null;
 	type Package = PatchRun['packages'][number];
+	let updatesOpen = $state(false);
 </script>
 
 {#snippet runCell(r: PatchRun)}
@@ -104,9 +109,11 @@
 			<p class="min-w-0 flex-1 basis-56 text-sm" data-testid="patches-pending">
 				{m.patches_pending_names({ names: nameList(pending, 8) })}
 			</p>
-			<Button variant="secondary" class="tap" href={href('/services?tab=updates')}>
-				{m.patches_open_updates()}
-			</Button>
+			{#if updatesView}
+				<Button variant="secondary" class="tap" onclick={() => (updatesOpen = true)}>
+					{m.home_updates_link()}
+				</Button>
+			{/if}
 		</div>
 	{/if}
 	<RecordTable
@@ -189,3 +196,6 @@
 		{/if}
 	</Dialog.Content>
 </Dialog.Root>
+{#if updatesView}
+	<SystemUpdatesDialog bind:open={updatesOpen} view={updatesView} />
+{/if}

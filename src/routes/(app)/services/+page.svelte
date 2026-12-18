@@ -9,7 +9,7 @@
 	import JournalTab from './JournalTab.svelte';
 	import ProcessesTab from './ProcessesTab.svelte';
 	import ServicesTab from './ServicesTab.svelte';
-	import UpdatesTab from './UpdatesTab.svelte';
+	import SystemUpdates from '#lib/components/system/SystemUpdates.svelte';
 	import type { PageProps } from './$types';
 	import PageTabs from '#lib/components/app/PageTabs.svelte';
 
@@ -60,7 +60,7 @@
 				journalBytes={data.journalBytes}
 			/>
 		{:else if data.tab === 'updates' && data.updates}
-			<UpdatesTab updates={data.updates} upgradeJobId={data.upgradeJobId} />
+			<SystemUpdates updates={data.updates} upgradeJobId={data.upgradeJobId} />
 		{/if}
 	{/if}
 </PageTabs>

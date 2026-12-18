@@ -234,13 +234,17 @@ test('reboot confirm opens and cancels without rebooting', async ({ page }) => {
 	await expect(page.getByTestId('rebooting')).toHaveCount(0);
 });
 
-test('home shows the pending updates line linking to the updates tab', async ({ page }) => {
+test('home shows the pending updates and opens the updates part in a dialog', async ({ page }) => {
 	await page.goto('/');
 	await expect(page.getByTestId('home-updates')).toContainText(
 		'Güncellemeler: 4 paket (1 güvenlik)'
 	);
-	await page.getByRole('link', { name: 'Güncellemeleri aç' }).click();
-	await expect(page).toHaveURL(/\/services\?tab=updates/);
+	await page.getByRole('button', { name: 'Güncellemeleri aç…' }).click();
+	// the Services › Updates part itself: its package list and its upgrade button
+	const dialog = page.getByTestId('updates-dialog');
+	await expect(dialog.getByRole('heading', { name: 'Bekleyen güncellemeler' })).toBeVisible();
+	await expect(dialog.getByRole('button', { name: 'Tümünü yükselt…' })).toBeVisible();
+	await expect(page).toHaveURL(/\/$/);
 });
 
 test('sidebar item Servisler opens the page', async ({ page }) => {

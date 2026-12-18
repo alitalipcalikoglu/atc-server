@@ -30,6 +30,9 @@ vi.mock('#lib/server/system-settings-actions.js', () => ({
 
 vi.mock('#lib/server/remote-disks.js', () => ({ listRemoteDisks: () => Promise.resolve([]) }));
 vi.mock('#lib/server/disk-quota.js', () => ({ quotaStatus: () => Promise.resolve(null) }));
+vi.mock('#lib/server/system-updates-view.js', () => ({
+	systemUpdatesView: () => Promise.resolve({ updates: { packages: [] }, upgradeJobId: null })
+}));
 vi.mock('#lib/server/remote-disk-actions.js', () => ({
 	diskSaveAction: vi.fn(),
 	diskReconnectAction: vi.fn(),

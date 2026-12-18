@@ -11,6 +11,8 @@
 	import ViewDialog from '#lib/components/app/ViewDialog.svelte';
 	import ChannelFormDialog from '#lib/components/notify/ChannelFormDialog.svelte';
 	import ServiceDialog from '#lib/components/service/ServiceDialog.svelte';
+	import SystemUpdatesDialog from '#lib/components/system/SystemUpdatesDialog.svelte';
+	import PanelUpdates from '#lib/components/update/PanelUpdates.svelte';
 	import { toast } from 'svelte-sonner';
 	import { routeAction } from '#lib/action-url.js';
 	import { RowActions } from '#lib/row-actions.svelte.js';
@@ -38,6 +40,8 @@
 	let twoFactorOpen = $state(false);
 	let channelOpen = $state(false);
 	let caddyOpen = $state(false);
+	let updatesOpen = $state(false);
+	let panelUpdateOpen = $state(false);
 	const verbs = new RowActions();
 	// a channel added here can be tried at once, from the toast that names it
 	function channelSaved(d: Record<string, unknown>): void {
@@ -105,9 +109,11 @@
 				{#if data.securityFindings || data.backupIssues.length > 0 || data.openAlerts > 0}
 					{m.home_update_available({ version: formatVersion(data.panelUpdate.version) })}.
 				{/if}
-				<a class="underline underline-offset-4" href={href('/settings?tab=updates')}>
-					{m.home_update_link()}
-				</a>
+				{#if data.panelUpdates}
+					<Button variant="secondary" class="tap mt-2" onclick={() => (panelUpdateOpen = true)}>
+						{m.home_update_link()}
+					</Button>
+				{/if}
 			</div>
 		{/if}
 	</Notice>
@@ -159,9 +165,11 @@
 								? m.home_updates_badge_ok()
 								: m.home_updates_badge_pending({ count: updates.count })}
 						/>
-						<Button href={href('/services?tab=updates')} variant="secondary" class="tap">
-							{m.home_updates_link()}
-						</Button>
+						{#if data.updatesView}
+							<Button variant="secondary" class="tap" onclick={() => (updatesOpen = true)}>
+								{m.home_updates_link()}
+							</Button>
+						{/if}
 					{/snippet}
 				</SettingRow>
 			</div>
@@ -235,4 +243,19 @@
 <ChannelFormDialog bind:open={channelOpen} onsaved={channelSaved} />
 {#if data.caddy}
 	<ServiceDialog bind:open={caddyOpen} name={data.caddy.name} service={data.caddy.service} />
+{/if}
+{#if data.updatesView}
+	<SystemUpdatesDialog bind:open={updatesOpen} view={data.updatesView} />
+{/if}
+{#if data.panelUpdates}
+	<ViewDialog
+		bind:open={panelUpdateOpen}
+		title={m.settings_tab_updates()}
+		size="lg"
+		testid="panel-update-dialog"
+	>
+		<div class="flex min-w-0 flex-col gap-section">
+			<PanelUpdates data={data.panelUpdates} full={false} />
+		</div>
+	</ViewDialog>
 {/if}

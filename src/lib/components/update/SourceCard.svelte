@@ -5,7 +5,7 @@
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import SecretField from '#lib/components/app/SecretField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
-	import { act } from '#lib/action-url.js';
+	import { routeAction } from '#lib/action-url.js';
 	import type { UpdatesData } from '#lib/server/update-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
@@ -32,7 +32,9 @@
 
 	const verbs = new RowActions();
 	const removeToken = async (): Promise<void> => {
-		await verbs.run('updateTokenClear', {}, () => m.selfupdate_token_removed());
+		await verbs.run(routeAction('/settings', 'updateTokenClear'), {}, () =>
+			m.selfupdate_token_removed()
+		);
 	};
 
 	const toggles = $derived([
@@ -62,7 +64,7 @@
 >
 	<form
 		method="POST"
-		action={act('updateSource')}
+		action={routeAction('/settings', 'updateSource')}
 		class="flex flex-col gap-4"
 		use:enhance={send.enhance}
 	>
@@ -110,7 +112,7 @@
 				description={t.description}
 				checked={t.value}
 				live={{
-					action: 'updateFlag',
+					action: routeAction('/settings', 'updateFlag'),
 					fields: (on) => ({ flag: t.flag, value: String(on) }),
 					done: (on) => (on ? t.on : t.off)
 				}}

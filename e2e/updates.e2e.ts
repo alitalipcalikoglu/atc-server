@@ -81,10 +81,12 @@ ownTest(
 		// the home page shows the cached result in its single amber alert
 		await page.goto('/');
 		await expect(page.getByTestId('home-update')).toContainText('Yeni sürüm v9.9.9 hazır');
-		await expect(page.getByTestId('home-update').getByRole('link')).toHaveAttribute(
-			'href',
-			'/settings?tab=updates'
-		);
+		// the version update opens on the panel home: the Settings › Updates status part itself
+		await page.getByRole('button', { name: 'Sürüm güncellemelerini aç…' }).click();
+		const dialog = page.getByTestId('panel-update-dialog');
+		await expect(dialog).toContainText('v9.9.9');
+		await expect(dialog.getByRole('button', { name: 'Güncellemeyi başlat…' })).toBeVisible();
+		await expect(page).toHaveURL(/\/$/);
 	}
 );
 
@@ -277,6 +279,37 @@ ownTest('a run that rolls back is reported with the previous release live', asyn
 	await expect(last).toContainText('v9.9.9 güncellemesi geri alındı. Önceki sürüm çalışıyor.');
 	await expect(last).toContainText('previous release restored');
 	await last.getByRole('button', { name: 'Tamam' }).click();
+	await expect(page.getByTestId('update-last')).toHaveCount(0);
+});
+
+ownTest('a closed progress dialog comes back from the running update', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared update state');
+	const { page } = own;
+	await page.goto('/settings?tab=updates');
+	await saveRepo(page, 'e2e/slow');
+	await checkNow(page);
+	await page.getByRole('button', { name: 'Güncellemeyi başlat…' }).click();
+	await page
+		.getByRole('dialog')
+		.getByRole('button', { name: 'Güncellemeyi başlat', exact: true })
+		.click();
+	const dialog = page.getByTestId('update-dialog');
+	await expect(dialog.getByText('Sürüyor')).toBeVisible();
+	// closed while the run goes on: the card says so and brings the same progress back
+	await page.keyboard.press('Escape');
+	await expect(dialog).toHaveCount(0);
+	const running = page.getByTestId('update-running');
+	await expect(running).toContainText('v9.9.9 sürümüne güncelleme sürüyor');
+	await expect(page.getByRole('button', { name: 'Güncellemeyi başlat…' })).toBeDisabled();
+	await running.getByRole('button', { name: 'İlerlemeyi göster…' }).click();
+	await expect(dialog.getByText('==> building')).toBeVisible();
+	await expect(dialog.getByTestId('update-done')).toContainText('Güncelleme tamamlandı', {
+		timeout: 20_000
+	});
+	await dialog.getByRole('button', { name: 'Yenile' }).click();
+	await page.waitForLoadState('load');
+	await expect(page.getByTestId('update-running')).toHaveCount(0);
+	await page.getByTestId('update-last').getByRole('button', { name: 'Tamam' }).click();
 	await expect(page.getByTestId('update-last')).toHaveCount(0);
 });
 

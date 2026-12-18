@@ -6,8 +6,9 @@ import { getPlan } from '#lib/server/backups.js';
 import { getUserById, twoFactorSummary } from '#lib/server/auth/users.js';
 import { openAlertCount } from '#lib/server/notification-view.js';
 import { cachedFindings } from '#lib/server/security-view.js';
-import { getService, updatesSummary } from '#lib/server/system.js';
-import { updateAttention } from '#lib/server/update-view.js';
+import { getService, summarize } from '#lib/server/system.js';
+import { systemUpdatesView } from '#lib/server/system-updates-view.js';
+import { loadUpdates, updateAttention } from '#lib/server/update-view.js';
 import { setupStatus } from '#lib/server/setup-status.js';
 import { selfUsage } from '#lib/server/self-usage.js';
 import type { PageServerLoad } from './$types';
@@ -22,7 +23,7 @@ export const load: PageServerLoad = async ({ depends, locals }) => {
 	// the agent reads are independent and mostly cached: in parallel, the slowest one sets the pace
 	const [disk, updates, findings, usage, setup, caddy] = await Promise.all([
 		rootDisk(),
-		agentUp ? updatesSummary() : null,
+		agentUp ? systemUpdatesView() : null,
 		agentUp ? cachedFindings().catch(() => null) : null,
 		agentUp ? selfUsage() : null,
 		setupStatus(locals.user!.id, agentUp),
@@ -30,15 +31,20 @@ export const load: PageServerLoad = async ({ depends, locals }) => {
 		agentUp ? getService(CADDY_UNIT).catch(() => null) : null
 	]);
 
+	const panelUpdate = updateAttention();
 	return {
 		uptimeSeconds: stats ? stats.uptimeSec : Math.floor(os.uptime()),
 		load1: stats ? stats.loadavg[0] : (os.loadavg()[0] ?? 0),
 		cores: stats ? stats.cpu.cores.length : os.availableParallelism(),
 		disk,
-		updates,
+		updates: updates ? summarize(updates.updates) : null,
+		// the updates dialog shows the Services › Updates part with this
+		updatesView: updates,
 		backupIssues: backupAttention(),
 		openAlerts: openAlertCount(),
-		panelUpdate: updateAttention(),
+		panelUpdate,
+		// the version update dialog shows the Settings › Updates status part with this
+		panelUpdates: panelUpdate ? await loadUpdates() : null,
 		securityFindings: findings?.length ?? null,
 		selfUsage: usage,
 		setup,
