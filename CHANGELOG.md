@@ -4,6 +4,11 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.18.3] - 2026-12-18
+
+### Düzeltilenler
+- Tarayıcı bildirimleri: iPhone ve Mac'te (Apple bildirim servisi) gönderimler "BadWebPushTopic" ile reddediliyordu. Aynı olayın yeni bildiriminin eskisinin yerine geçmesini sağlayan konu değeri artık her servisin kabul ettiği biçimde.
+
 ## [1.18.2] - 2026-12-18
 
 ### Düzeltilenler

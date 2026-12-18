@@ -1,5 +1,6 @@
 // Web push to the admin's browsers. VAPID keys are generated once and kept encrypted in the
 // `vapid_keys_enc` setting; subscriptions live in `push_subscription` and are dropped on 404/410.
+import { createHash } from 'node:crypto';
 import { generateVAPIDKeys, sendNotification, WebPushError } from 'web-push';
 import { eq } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -106,6 +107,19 @@ export function vapidSubject(panelUrl: string | null | undefined): string {
 	return 'mailto:admin@localhost';
 }
 
+/**
+ * The `Topic` header that lets a newer message of the same event replace an older one. Apple decodes
+ * it as base64url and refuses a value that does not decode (BadWebPushTopic), so it is the base64url
+ * of 18 bytes of a hash: 24 characters, no padding, valid everywhere (RFC 8030: at most 32).
+ */
+export function pushTopic(kind: string, key: string): string {
+	return createHash('sha256')
+		.update(`${kind}:${key}`)
+		.digest()
+		.subarray(0, 18)
+		.toString('base64url');
+}
+
 /** What the push service said, short and on one line: `HTTP 400 (BadJwtToken)`. */
 export function pushRefusal(status: number, body: string | undefined): string {
 	let reason = (body ?? '').trim();
@@ -140,7 +154,7 @@ export const webpushChannel: ChannelAdapter<'webpush'> = {
 						vapidDetails: { subject, publicKey: keys.publicKey, privateKey: keys.privateKey },
 						TTL: m.severity === 'critical' ? 86_400 : 3600,
 						urgency: m.severity === 'critical' ? 'high' : 'normal',
-						topic: `${m.kind}-${m.key}`.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || undefined,
+						topic: pushTopic(m.kind, m.key),
 						timeout: 10_000
 					}
 				);

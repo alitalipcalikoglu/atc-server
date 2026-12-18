@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { checkTarget, isPublicAddress, pinnedLookup, UnsafeTargetError } from './safe-fetch.js';
 import { escapeHtml, mailHtml, plainText, subject, telegramHtml, truncate } from './render.js';
 import { sign, webhookBody } from './channels/webhook.js';
-import { pushPayload, pushRefusal, vapidSubject } from './channels/webpush.js';
+import { pushPayload, pushRefusal, pushTopic, vapidSubject } from './channels/webpush.js';
 import { channelConfigs } from './channels/types.js';
 import { digest } from './outbox.js';
 import type { Message } from '#lib/shared/notify.js';
@@ -148,5 +148,19 @@ describe('browser push payload', () => {
 			'HTTP 403 (the key in the authorization header does not match)'
 		);
 		expect(pushRefusal(400, '')).toBe('HTTP 400');
+	});
+
+	it('gives every event a topic Apple accepts: 24 base64url characters that decode', () => {
+		for (const [kind, key] of [
+			['test', 'test'],
+			['disk.full', '/var/lib/docker'],
+			['backup.failed', 'x'.repeat(300)]
+		]) {
+			const t = pushTopic(kind, key);
+			expect(t).toMatch(/^[A-Za-z0-9_-]{24}$/);
+			expect(Buffer.from(t, 'base64url').toString('base64url')).toBe(t);
+			expect(pushTopic(kind, key)).toBe(t);
+		}
+		expect(pushTopic('test', 'a')).not.toBe(pushTopic('test', 'b'));
 	});
 });
