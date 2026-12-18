@@ -1,4 +1,6 @@
 <script lang="ts">
+	import ContainerLogs from '#lib/components/docker/ContainerLogs.svelte';
+	import ViewDialog from '#lib/components/app/ViewDialog.svelte';
 	import { toast } from 'svelte-sonner';
 	import { fetchStackCompose } from '#lib/docker.js';
 	import * as Select from '#lib/components/ui/select/index.js';
@@ -265,16 +267,7 @@
 	/>
 {/snippet}
 
-{#if active?.kind === 'install'}
-	<FormDialog
-		bind:open={dialogs.install.open}
-		title={m.docker_install_confirm_title()}
-		description={m.docker_install_confirm_desc()}
-		action={act('install')}
-		submitLabel={m.docker_install_submit()}
-		onsuccess={(data: Record<string, unknown>) => onjob(String(data.jobId), m.docker_job_install())}
-	/>
-{:else if active?.kind === 'create'}
+{#if active?.kind === 'create'}
 	<FormDialog
 		bind:open={dialogs.create.open}
 		title={m.docker_create_title()}
@@ -673,4 +666,18 @@
 
 {#if active?.kind === 'create' || active?.kind === 'edit'}
 	<VolumePickerDialog bind:open={volumePickerOpen} onpick={appendVolume} />
+{/if}
+
+{#if active?.kind === 'logs'}
+	{@const c = active.container}
+	<ViewDialog
+		bind:open={() => true, (v) => !v && (active = null)}
+		title={m.docker_logs_dialog_title({ name: c.name })}
+		size="lg"
+		testid="container-logs-dialog"
+	>
+		<div class="flex min-w-0 flex-col gap-section">
+			<ContainerLogs id={c.id} name={c.name} />
+		</div>
+	</ViewDialog>
 {/if}

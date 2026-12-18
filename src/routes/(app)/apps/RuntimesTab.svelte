@@ -1,4 +1,5 @@
 <script lang="ts">
+	import NodeLtsNote from '#lib/components/apps/NodeLtsNote.svelte';
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
 	import CpuIcon from '@lucide/svelte/icons/cpu';
@@ -74,10 +75,8 @@
 				{found.installed
 					? m.apps_runtime_found_installed({ version: found.version })
 					: m.apps_runtime_found({ version: found.version })}
-				{#if found.lts}
-					<span class="text-muted-foreground">{m.apps_runtime_lts({ version: found.lts })}</span>
-				{/if}
 			</p>
+			<NodeLtsNote version={found.version} lts={found.lts !== null} />
 			{#if !found.installed}
 				<Button type="button" class="tap" onclick={() => (installing = true)}>
 					{m.apps_runtime_install({ version: found.version })}

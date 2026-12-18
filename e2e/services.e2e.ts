@@ -88,7 +88,15 @@ test('service detail shows the fields and the unit journal', async ({ page }) =>
 	await expect(page.getByRole('menuitem', { name: 'Yeniden başlat…' })).toHaveCount(0);
 	await expect(page.getByRole('menuitem', { name: 'Durdur…' })).toBeVisible();
 	await page.keyboard.press('Escape');
-	expect(await page.getByTestId('log-row').count()).toBeGreaterThan(10);
+	const rows = page.getByTestId('log-row');
+	const before = await rows.count();
+	expect(before).toBeGreaterThan(10);
+	// the unit's journal follows live here, with the Services › Journal part itself
+	await page.getByRole('switch', { name: 'Canlı akış' }).click();
+	await expect(page.getByText('Canlı', { exact: true })).toBeVisible();
+	await expect.poll(() => rows.count(), { timeout: 10_000 }).toBeGreaterThan(before);
+	await expect(rows.last()).toContainText('live entry');
+	await page.getByRole('switch', { name: 'Canlı akış' }).click();
 	await page.getByRole('link', { name: 'Günlükte aç' }).click();
 	await expect(page).toHaveURL(/tab=journal&unit=caddy\.service/);
 	const o = await noHorizontalOverflow(page);

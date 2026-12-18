@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DockerSetup from '#lib/components/docker/DockerSetup.svelte';
 	import DatabaseIcon from '@lucide/svelte/icons/database';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
@@ -49,11 +50,10 @@
 </PageHeader>
 
 {#if !data.dockerReady}
-	<Notice title={m.db_no_docker_title()} testid="docker-missing">
-		{m.db_no_docker_desc()}
-		<a class="underline" href={href('/docker')}>{m.db_no_docker_link()}</a>
-	</Notice>
+	<Notice title={m.db_no_docker_title()} testid="docker-missing">{m.db_no_docker_desc()}</Notice>
 {/if}
+<!-- databases run in Docker: it is set up right here, with the Docker page's own part -->
+<DockerSetup installed={data.dockerInstalled} ready={data.dockerReady} />
 
 <SectionCard title={m.db_list_title()} description={m.db_list_desc()}>
 	{#snippet tools()}

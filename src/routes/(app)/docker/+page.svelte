@@ -12,7 +12,7 @@
 	import ImagesTab from './ImagesTab.svelte';
 	import NetworksTab from './NetworksTab.svelte';
 	import StacksTab from './StacksTab.svelte';
-	import InstallCard from './InstallCard.svelte';
+	import DockerSetup from '#lib/components/docker/DockerSetup.svelte';
 	import SettingsTab from './SettingsTab.svelte';
 	import VolumesTab from './VolumesTab.svelte';
 	import type { PageProps } from './$types';
@@ -31,7 +31,7 @@
 	};
 	let active = $state<ActiveDocker>(null);
 	let jobId = $state<string | null>(null);
-	let jobTitle = $state<string>(m.docker_job_install());
+	let jobTitle = $state<string>('');
 
 	const installed = $derived(data.status?.installed === true);
 	const ready = $derived(installed && data.status?.running === true);
@@ -62,11 +62,8 @@
 	{#snippet meta()}{m.docker_desc()}{/snippet}
 </PageHeader>
 
-{#if !installed}
-	<InstallCard onopen={() => (active = { kind: 'install' })} />
-{:else if !ready}
-	<InstallCard stopped />
-{:else}
+<DockerSetup {installed} {ready} />
+{#if ready}
 	<PageTabs {tabs} labels={tabLabels} value={data.tab}>
 		{#snippet children(t: keyof typeof tabLabels)}
 			{#if t === 'containers'}

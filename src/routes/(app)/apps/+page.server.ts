@@ -1,3 +1,4 @@
+import { quotaStatus } from '#lib/server/disk-quota.js';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
@@ -40,14 +41,17 @@ export const load: PageServerLoad = async (event) => {
 	const rows = listApps();
 	// only the apps tab asks pm2 (a pm2 that cannot be asked leaves the status "unknown" instead of
 	// failing the page); the runtime list feeds the runtimes tab and the create form's version picker
-	const [processes, runtimes] = await Promise.all([
+	const [processes, runtimes, quota] = await Promise.all([
 		tab === 'apps' ? appProcesses(rows.map((a) => a.id)).catch(() => null) : null,
-		tab === 'accounts' ? ([] as Runtime[]) : listRuntimes().catch(() => [] as Runtime[])
+		tab === 'accounts' ? ([] as Runtime[]) : listRuntimes().catch(() => [] as Runtime[]),
+		// the create form offers to turn disk limits on when they are off
+		tab === 'apps' ? quotaStatus().catch(() => null) : null
 	]);
 	const usage = runtimeUsage(rows);
 	const accounts = listGitAccounts();
 	const appsByAccount = countAppsByAccount(rows);
 	return {
+		quota,
 		tab,
 		accounts: accounts.map((a) => ({
 			...summarizeAccount(a),

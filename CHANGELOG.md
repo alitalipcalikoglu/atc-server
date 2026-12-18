@@ -10,6 +10,12 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Ayarlar › Güncellemeler › Kurulu sürümler: her satırda sürüm notları ikonu. Notlar o sürümün kendi klasöründeki CHANGELOG'dan okunur; GitHub'a gitmez, özel depoda da çalışır.
 
 ### Değişenler
+- Servis sayfası: birimin günlüğü "Canlı akış" ile sayfada canlı izlenebiliyor (Servisler › Günlük'teki parçanın aynısı).
+- Docker › Kapsayıcılar: satır menüsündeki "Günlükler…" kapsayıcının günlüğünü sayfadan çıkmadan, canlı olarak pencerede açıyor.
+- Veritabanları: Docker kurulu değilse Docker'ı bu sayfadan kurabilirsiniz; Docker sayfasındaki kurulum kartının aynısı.
+- Yedekler › Depo ekle: "Uzak disk ekle…" Sunucu › Diskler'deki formu depo penceresinin üstünde açıyor; disk bağlanınca depo penceresine dönülüyor.
+- Uygulama ayarları ve yeni uygulama: disk sınırları sunucuda kapalıyken alanın altında "Disk sınırlarını aç…" var; Sunucu › Diskler'deki kota kartı pencerede açılıyor.
+- Depoyu incele ve Node sürümleri: deponun istediği aralığı karşılayan en yakın, hâlâ desteklenen LTS sürümü öneriliyor (örneğin ">=22.17" için v22). Aralıkta LTS yoksa en yeni kararlı sürüm bir uyarıyla öneriliyor; LTS sürümlerin yanında "LTS" etiketi var.
 - Panel ve Sunucu › Ayarlar: "Güncellemeleri aç…" bekleyen paket güncellemelerini sayfa değiştirmeden pencerede açıyor; pencerede Servisler › Güncellemeler bölümünün aynısı var (paket listesi, "Tümünü yükselt", yeniden başlatma uyarısı).
 - Panel: "Sürüm güncellemelerini aç…" panelin sürüm durumunu ve "Güncellemeyi başlat" düğmesini pencerede gösteriyor.
 - Kurulu sürümler: "Bu sürüme dön" düğmesi ikon oldu.
@@ -17,6 +23,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Sürüm notlarında başlıklar ve maddeler biçimli gösteriliyor (önceden ham Markdown).
 
 ### Düzeltilenler
+- Depoyu incele, Node'un ön sürümlerini (ör. v27.0.0-alpha) öneriyordu ve "Şimdi indir" bu sürümle "bilgiler geçersiz" hatası veriyordu. Ön sürümler artık hiç önerilmiyor.
 - Ayarlar › Güncellemeler: panel güncellemesi sürerken ilerleme penceresi kapatılınca geri açılamıyordu. Kartta artık "güncelleme sürüyor" notu ve "İlerlemeyi göster…" düğmesi var.
 
 ## [1.16.1] - 2026-12-18

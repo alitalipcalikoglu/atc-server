@@ -138,8 +138,8 @@
 				{/if}
 				<RowMenuItem
 					icon={FileTextIcon}
-					label={m.docker_logs()}
-					href={href(`/docker/${c.id}?tab=logs`)}
+					label={m.docker_logs_open()}
+					onselect={() => (active = { kind: 'logs', container: c })}
 				/>
 				<RowMenuItem
 					icon={RotateCwIcon}

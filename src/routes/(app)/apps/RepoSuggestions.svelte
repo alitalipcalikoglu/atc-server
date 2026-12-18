@@ -1,4 +1,5 @@
 <script lang="ts">
+	import NodeLtsNote from '#lib/components/apps/NodeLtsNote.svelte';
 	// Create form: reads the repository and fills in what it asks for (Node version, variables of
 	// its example env file, paths that have to outlive a release). Every suggestion names its file
 	// and stays editable; nothing is saved before the form is.
@@ -16,7 +17,13 @@
 
 	let { values = $bindable(), idPrefix }: { values: AppValues; idPrefix: string } = $props();
 
-	type NodeChoice = { range: string; source: string; version: string | null; installed: boolean };
+	type NodeChoice = {
+		range: string;
+		source: string;
+		version: string | null;
+		installed: boolean;
+		lts: boolean;
+	};
 	type Found = { profile: RepoProfile | null; node: NodeChoice | null; reason: string | null };
 
 	const verbs = new RowActions();
@@ -133,6 +140,9 @@
 					{m.apps_inspect_node_any()}
 				{/if}
 			</p>
+			{#if found.node?.version}
+				<NodeLtsNote version={found.node.version} lts={found.node.lts} />
+			{/if}
 			{#if nodeJob}
 				<!-- the download stays in view when it ends: what was done, and that it went well -->
 				<JobLog jobId={nodeJob} onend={(ok: boolean) => nodeInstalled(ok)} logClass="h-40" />

@@ -262,7 +262,8 @@ export type ActiveDocker =
 	| { kind: 'addSite'; targets: readonly SiteTarget[] }
 	/** Pull the image again and recreate the container from it. */
 	| { kind: 'update'; container: ContainerSummary }
-	| { kind: 'install' };
+	/** The container's log, live, without leaving the list. */
+	| { kind: 'logs'; container: ContainerSummary };
 
 /** The services of a stack a site can be bound to. */
 export function stackTargets(s: StackSummary): SiteTarget[] {

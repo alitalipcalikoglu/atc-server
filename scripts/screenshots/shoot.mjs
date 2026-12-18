@@ -26,6 +26,12 @@ const SHOTS = [
 	['uygulama-dagitim', 'Uygulama › Dağıtım', '/apps/blog?tab=deploy'],
 	['uygulama-surumler', 'Uygulama › Sürümler', '/apps/blog?tab=releases'],
 	['docker', 'Docker', '/docker'],
+	[
+		'docker-gunlukler',
+		'Docker › Kapsayıcı günlükleri',
+		'/docker',
+		['için işlemler', 'menuitem:Günlükler…']
+	],
 	['docker-kapsayici-olustur', 'Docker › Kapsayıcı oluştur', '/docker', 'Kapsayıcı oluştur…'],
 	['docker-yiginlar', 'Docker › Yığınlar', '/docker?tab=stacks'],
 	['docker-yigin-olustur', 'Docker › Yığın oluştur', '/docker?tab=stacks', 'Yığın oluştur…'],
@@ -46,6 +52,7 @@ const SHOTS = [
 	['ayarlar-guncellemeler', 'Ayarlar › Güncellemeler', '/settings?tab=updates'],
 	['ayarlar-surum-notlari', 'Ayarlar › Sürüm notları', '/settings?tab=updates', 'sürüm notları'],
 	['panel-iki-adimli', 'Panel › İki adımlı doğrulama', '/', 'Ayarla: İki adımlı doğrulama'],
+	['panel-guncellemeler', 'Panel › Güncellemeler', '/', 'Güncellemeleri aç…'],
 	['panel-bildirim-kanali', 'Panel › Bildirim kanalı', '/', 'Ayarla: Bildirim kanalı'],
 	[
 		'guvenlik-anahtar-ekle',

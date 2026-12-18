@@ -1,10 +1,13 @@
 <script lang="ts">
+	// A container's log with the live switch and the clear button: the container page's Logs tab
+	// and the Docker list's log dialog. Without loaded lines (`logs` undefined) it starts live: the
+	// stream replays the recent tail first. Clearing posts to the container page.
 	import { untrack } from 'svelte';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LogView from '#lib/components/app/LogView.svelte';
-	import { act } from '#lib/action-url.js';
+	import { routeAction } from '#lib/action-url.js';
 	import { formatBytes } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { LogRow } from '#lib/services.js';
@@ -22,8 +25,12 @@
 		id,
 		name,
 		logs
-	}: { id: string; name: string; logs: { stream: 'out' | 'err'; line: string }[] | null } =
-		$props();
+	}: {
+		id: string;
+		name: string;
+		/** Lines loaded with the page; null when they could not be read, undefined to start live. */
+		logs?: { stream: 'out' | 'err'; line: string }[] | null;
+	} = $props();
 
 	let counter = 0;
 	let rows = $state.raw<LogRow[]>([]);
@@ -41,7 +48,7 @@
 		const l = logs;
 		untrack(() => {
 			rows = (l ?? []).map(toRow);
-			live = false;
+			live = l === undefined;
 		});
 	});
 
@@ -72,7 +79,7 @@
 	{#snippet tools()}
 		<RefreshButton scope="container" />
 		<ConfirmForm
-			action={act('logsClear')}
+			action={routeAction(`/docker/${id}`, 'logsClear')}
 			fields={{ id }}
 			iconComponent={EraserIcon}
 			label={m.docker_logs_clear()}
@@ -91,7 +98,7 @@
 		<Muted as="span" data-testid="logs-count">
 			{m.journal_count({ count: rows.length })}
 		</Muted>
-		<LiveLogSwitch id="docker-logs-live" bind:live connected={sse.connected} />
+		<LiveLogSwitch id={`docker-logs-live-${id}`} bind:live connected={sse.connected} />
 	</div>
 	{#if rows.length === 0 && !live}
 		<EmptyState title={m.docker_logs_empty_title()} description={m.docker_logs_empty_desc()} />

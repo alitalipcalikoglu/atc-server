@@ -125,6 +125,7 @@
 				settings={data.settings}
 				runtimes={data.runtimes}
 				diskUsedBytes={data.disk?.usedBytes ?? null}
+				quota={data.quota}
 			/>
 		{/if}
 	{/snippet}

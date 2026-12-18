@@ -1,11 +1,10 @@
 <script lang="ts">
+	import JournalLog from '#lib/components/journal/JournalLog.svelte';
 	import ServiceDetails from '#lib/components/service/ServiceDetails.svelte';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
-	import EmptyState from '#lib/components/app/EmptyState.svelte';
-	import LogView from '#lib/components/app/LogView.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
@@ -13,7 +12,6 @@
 	import ServiceActionRunner from '#lib/components/app/ServiceActionRunner.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { formatBytes } from '#lib/format.js';
-	import { toLogRow } from '#lib/journal.js';
 	import { clearedText } from '#lib/log-clear.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { stateLabel } from '#lib/service-labels.js';
@@ -30,7 +28,6 @@
 	const journalHref = $derived(
 		`${href('/services')}?${new SvelteURLSearchParams({ tab: 'journal', unit: data.name })}`
 	);
-	const rows = $derived(data.journal.map((e, i) => toLogRow(e, i)));
 </script>
 
 <PageTitle section={`${data.name} · ${m.nav_services()}`} />
@@ -71,7 +68,7 @@
 			</SectionCard>
 			<SectionCard
 				title={m.services_detail_journal_title()}
-				description={m.services_detail_journal_description({ count: rows.length })}
+				description={m.services_detail_journal_description({ count: data.journal.length })}
 				layout="stack"
 			>
 				{#snippet tools()}
@@ -89,11 +86,12 @@
 					/>
 				{/snippet}
 
-				{#if rows.length === 0}
-					<EmptyState title={m.journal_empty_title()} description={m.journal_empty_description()} />
-				{:else}
-					<LogView {rows} follow label={m.journal_list_label()} class="max-h-96" />
-				{/if}
+				<JournalLog
+					entries={data.journal}
+					unit={data.name}
+					id="service-journal-live"
+					logClass="h-96 max-h-[60vh]"
+				/>
 				<div>
 					<Button href={journalHref} variant="secondary" class="tap">
 						{m.services_detail_journal_open()}

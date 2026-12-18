@@ -1,5 +1,5 @@
 import { releaseWrites } from '#lib/server/release-writes.js';
-import { userDiskUse } from '#lib/server/disk-quota.js';
+import { userDiskUse, quotaStatus } from '#lib/server/disk-quota.js';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
@@ -185,7 +185,9 @@ export const load: PageServerLoad = async (event) => {
 						sharedPaths: appSharedPaths(row).join('\n')
 					}
 				: null,
-		runtimes: tab === 'settings' ? (await listRuntimes().catch(() => [])).map((r) => r.version) : []
+		runtimes:
+			tab === 'settings' ? (await listRuntimes().catch(() => [])).map((r) => r.version) : [],
+		quota: tab === 'settings' ? await quotaStatus().catch(() => null) : null
 	};
 };
 

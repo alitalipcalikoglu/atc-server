@@ -12,7 +12,7 @@
 	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
 	import DiskUsage from '#lib/components/app/DiskUsage.svelte';
 	import RemoteDisksCard from './RemoteDisksCard.svelte';
-	import QuotaCard from './QuotaCard.svelte';
+	import QuotaCard from '#lib/components/disk/QuotaCard.svelte';
 	import SettingsTab from './SettingsTab.svelte';
 	import StatTile from '#lib/components/app/StatTile.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';

@@ -7,21 +7,17 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
-	import EmptyState from '#lib/components/app/EmptyState.svelte';
-	import LogView from '#lib/components/app/LogView.svelte';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import { formatBytes } from '#lib/format.js';
-	import { toLogRow } from '#lib/journal.js';
 	import { clearedText } from '#lib/log-clear.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { JOURNAL_LINE_OPTIONS, JOURNAL_MAX_CLIENT_LINES, type LogRow } from '#lib/services.js';
-	import { createSseClient } from '#lib/sse-client.svelte.js';
+	import { JOURNAL_LINE_OPTIONS } from '#lib/services.js';
+	import JournalLog from '#lib/components/journal/JournalLog.svelte';
 	import type { JournalEntry } from '#lib/shared/agent/ops.js';
 	import EraserIcon from '@lucide/svelte/icons/eraser';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
-	import LiveLogSwitch from '#lib/components/app/LiveLogSwitch.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 
 	type Filter = { unit?: string; priority?: number; grep?: string; lines: number; boot: boolean };
@@ -76,55 +72,6 @@
 		if (boot) params.set('boot', '1');
 		void goto(`?${params.toString()}`, { reset: false });
 	}
-
-	// ---- rows and the live stream -------------------------------------------------------------
-	let counter = 0;
-	let rows = $state.raw<LogRow[]>([]);
-	let lastCursor: string | null = null;
-	let live = $state(false);
-	const sse = createSseClient();
-
-	// a new server result (new filter or reload) replaces the list and stops the live stream
-	$effect(() => {
-		const list = entries;
-		const c = cursor;
-		untrack(() => {
-			rows = list.map((e) => toLogRow(e, counter++));
-			lastCursor = c;
-			live = false;
-		});
-	});
-
-	$effect(() => {
-		if (!live) return;
-		const { unit: u, priority: p } = untrack(() => filter);
-		return sse.start(
-			() => {
-				const q = new SvelteURLSearchParams();
-				if (u) q.set('unit', u);
-				if (p !== undefined) q.set('priority', String(p));
-				if (lastCursor) q.set('cursor', lastCursor);
-				return `/api/journal/stream?${q.toString()}`;
-			},
-			{
-				events: {
-					entry: (data) => {
-						try {
-							const entry = JSON.parse(data) as JournalEntry;
-							lastCursor = entry.cursor;
-							const next = [...rows, toLogRow(entry, counter++)];
-							rows =
-								next.length > JOURNAL_MAX_CLIENT_LINES
-									? next.slice(next.length - JOURNAL_MAX_CLIENT_LINES)
-									: next;
-						} catch {
-							// a malformed frame is skipped
-						}
-					}
-				}
-			}
-		);
-	});
 </script>
 
 <SectionCard title={m.journal_title()} description={m.journal_description()} layout="stack">
@@ -189,16 +136,5 @@
 		</div>
 	</form>
 
-	<div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
-		<LiveLogSwitch id="journal-live" bind:live connected={sse.connected} />
-		<Muted as="span" data-testid="journal-count">
-			{m.journal_count({ count: rows.length })}
-		</Muted>
-	</div>
-
-	{#if rows.length === 0 && !live}
-		<EmptyState title={m.journal_empty_title()} description={m.journal_empty_description()} />
-	{:else}
-		<LogView {rows} follow label={m.journal_list_label()} class="h-[60vh] min-h-64" />
-	{/if}
+	<JournalLog {entries} {cursor} unit={filter.unit} priority={filter.priority} id="journal-live" />
 </SectionCard>

@@ -513,9 +513,23 @@ ownTest('Node versions: find, install as a job and remove', async ({ own }, t) =
 	await page.getByRole('button', { name: 'Sürümü bul' }).click();
 	await expect(page.getByText('v24, 24.x ya da 24.11 gibi').first()).toBeVisible();
 
+	// an LTS line is marked, a short-lived one is offered with a warning (ranges: unit tests)
+	const found = page.getByTestId('runtime-found');
+	await page.getByLabel('Sürüm', { exact: true }).fill('24');
+	await page.getByRole('button', { name: 'Sürümü bul' }).click();
+	await expect(found).toContainText('v24.11.0 bulundu.');
+	await expect(found).toContainText('LTS');
+	await expect(found.getByTestId('node-not-lts')).toHaveCount(0);
+	await page.getByLabel('Sürüm', { exact: true }).fill('25');
+	await page.getByRole('button', { name: 'Sürümü bul' }).click();
+	await expect(found).toContainText('v25.11.0 bulundu.');
+	await expect(found.getByTestId('node-not-lts')).toContainText('v25.11.0 bir LTS sürümü değil');
+
 	await page.getByLabel('Sürüm', { exact: true }).fill(`v${major}`);
 	await page.getByRole('button', { name: 'Sürümü bul' }).click();
-	await expect(page.getByTestId('runtime-found')).toContainText(`${version} bulundu.`);
+	await expect(found).toContainText(`${version} bulundu.`);
+	// 22 is an LTS line, 23 is not
+	await expect(found.getByTestId('node-not-lts')).toHaveCount(major === '22' ? 0 : 1);
 	await page.getByRole('button', { name: `${version} kur…` }).click();
 	const confirm = page.getByRole('dialog');
 	await expect(confirm).toContainText('birkaç dakika sürebilir');
@@ -718,6 +732,7 @@ ownTest(
 		await expect(found.getByTestId('inspect-node')).toHaveText(
 			'Depo Node 22 istiyor (.nvmrc). v22.11.0 seçildi; ilk dağıtımda indirilir.'
 		);
+		await expect(found.getByTestId('node-not-lts')).toHaveCount(0);
 		await expect(found).toContainText('Paketler npm ile kurulur (package-lock.json).');
 		await expect(found.getByRole('textbox', { name: 'DATABASE_URL', exact: true })).toHaveValue(
 			'file:./data/app.db'
@@ -809,8 +824,10 @@ ownTest(
 		await page.getByRole('button', { name: 'Kaydet' }).click();
 		await expect(page.getByText('Disk sınırları bu sunucuda henüz açık değil')).toBeVisible();
 
-		await page.goto('/server?tab=disks');
-		const card = page.getByTestId('quota-card');
+		// turned on right here, with Server › Disks' own quota card in a dialog
+		const off = page.getByTestId('disk-limit-quota-off');
+		await off.getByRole('button', { name: 'Disk sınırlarını aç…' }).click();
+		const card = page.getByTestId('quota-dialog').getByTestId('quota-card');
 		await expect(card).toContainText('Kapalı');
 		await card.getByRole('button', { name: 'Disk sınırlarını aç…' }).click();
 		const confirm = page.getByRole('alertdialog');
@@ -819,10 +836,12 @@ ownTest(
 		const job = page.getByTestId('job-dialog');
 		await expect(job).toContainText('user quota is on for /');
 		await job.getByRole('button', { name: 'Kapat' }).click();
-		await expect(card).toContainText('Açık');
+		await expect(page).toHaveURL(new RegExp(`/apps/${id}\\?tab=settings`));
+		// on now: the offer is gone and the typed limit is still in the field
+		await expect(off).toHaveCount(0);
+		await page.keyboard.press('Escape');
 		await expectNoOverflow(page);
 
-		await page.goto(`/apps/${id}?tab=settings`);
 		await limit.fill('200');
 		await page.getByRole('combobox', { name: 'Birim' }).click();
 		await page.getByRole('option', { name: 'MB', exact: true }).click();

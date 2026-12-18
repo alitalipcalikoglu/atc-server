@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { QuotaStatus } from '#lib/server/disk-quota.js';
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
@@ -16,8 +17,10 @@
 		app,
 		settings,
 		runtimes,
-		diskUsedBytes = null
+		diskUsedBytes = null,
+		quota = null
 	}: {
+		quota?: QuotaStatus | null;
 		app: { id: string; name: string; user: string; dir: string };
 		settings: Omit<AppValues, 'sourceKind' | 'url' | 'branch'>;
 		runtimes: readonly string[];
@@ -45,6 +48,7 @@
 			idPrefix="app-settings"
 			mode="edit"
 			{diskUsedBytes}
+			{quota}
 		/>
 		<div>
 			<LoadingButton type="submit" class="tap" loading={send.busy}>

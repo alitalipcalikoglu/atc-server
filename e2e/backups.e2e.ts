@@ -97,9 +97,7 @@ ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 	const dialog = page.getByRole('dialog');
 	// only a folder on a disk the server has; other disks are added on the Server page
 	await expect(dialog.getByRole('combobox')).toHaveCount(0);
-	await expect(
-		dialog.getByRole('link', { name: 'Sunucu › Diskler sayfasından ekleyin' })
-	).toBeVisible();
+	await expect(dialog.getByRole('button', { name: 'Uzak disk ekle…' })).toBeVisible();
 	await pickFolder(page, 'srv');
 
 	// the password is optional: empty shows the unencrypted warning, a generated one (32 chars)
@@ -673,6 +671,40 @@ ownTest('keeps several repositories and backs up to the chosen ones', async ({ o
 	expect(auditActions()).toEqual(
 		expect.arrayContaining(['backups.repo.rename', 'backups.repo.schedule', 'backups.repo.wipe'])
 	);
+});
+
+ownTest('the repository dialog adds a remote disk with the disks page form', async ({ own }, t) => {
+	ownTest.skip(t.project.name === 'phone', 'one remote disk list for both projects');
+	const { page } = own;
+	const name = `bk-nas-${t.project.name}`;
+	await page.goto('/backups?tab=repository');
+	await page.getByRole('button', { name: 'Depo ekle…' }).click();
+	const connect = page.getByRole('dialog').filter({ hasText: 'Depo parolası' });
+	await connect.getByRole('button', { name: 'Uzak disk ekle…' }).click();
+	// Server › Disks' own form opens over the repository dialog
+	const disk = page.getByRole('dialog').filter({ hasText: 'Dene ve ekle' });
+	await disk.getByLabel('Ad', { exact: true }).fill(name);
+	await disk.getByLabel('Sunucu adresi').fill('nas.test');
+	await disk.getByLabel('Paylaşım', { exact: true }).fill('ortak');
+	await disk.getByLabel('Kullanıcı adı').fill('ali');
+	await disk.getByLabel('Parola', { exact: true }).fill('gizli');
+	await disk.getByRole('button', { name: 'Dene ve ekle' }).click();
+	const job = page.getByTestId('job-dialog');
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	// back in the repository dialog, on the same page
+	await expect(connect).toBeVisible();
+	await expect(page).toHaveURL(/\/backups/);
+	await connect.getByRole('button', { name: 'Vazgeç' }).click();
+
+	// the disk is the disks page's own
+	await page.goto('/server?tab=disks');
+	const row = page.locator(`[data-testid="remote-disk"][data-name="${name}"]`);
+	await expect(row).toContainText('Bağlı');
+	await row.getByRole('button').click();
+	await page.getByRole('menuitem', { name: 'Kaldır…' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Diski kaldır' }).click();
+	await expect(row).toHaveCount(0);
 });
 
 ownTest('cleans up: schedule off, database deleted', async ({ own }, t) => {

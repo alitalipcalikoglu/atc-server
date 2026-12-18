@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { QuotaStatus } from '#lib/server/disk-quota.js';
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { toast } from 'svelte-sonner';
@@ -13,8 +14,10 @@
 	let {
 		active = $bindable(null),
 		runtimes,
-		accounts
+		accounts,
+		quota = null
 	}: {
+		quota?: QuotaStatus | null;
 		active: ActiveApp;
 		runtimes: readonly string[];
 		accounts: readonly { id: string; login: string }[];
@@ -56,7 +59,15 @@
 		}}
 	>
 		{#snippet children(errors: Record<string, string>)}
-			<AppFields bind:values {runtimes} {accounts} {errors} idPrefix="apps-create" mode="create" />
+			<AppFields
+				bind:values
+				{runtimes}
+				{accounts}
+				{errors}
+				{quota}
+				idPrefix="apps-create"
+				mode="create"
+			/>
 		{/snippet}
 	</FormDialog>
 {:else if target && (active?.kind === 'restart' || active?.kind === 'reload' || active?.kind === 'start')}

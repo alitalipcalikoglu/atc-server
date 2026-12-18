@@ -9,7 +9,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import DockerDialogs from '../DockerDialogs.svelte';
 	import ConsoleTab from './ConsoleTab.svelte';
-	import LogsTab from './LogsTab.svelte';
+	import ContainerLogs from '#lib/components/docker/ContainerLogs.svelte';
 	import OverviewTab from './OverviewTab.svelte';
 	import type { PageProps } from './$types';
 	import PageTabs from '#lib/components/app/PageTabs.svelte';
@@ -65,7 +65,7 @@
 		{#if t === 'overview'}
 			<OverviewTab container={c} detail={data.detail} {editable} form={data.form} bind:active />
 		{:else if t === 'logs'}
-			<LogsTab id={c.id} name={c.name} logs={data.logs} />
+			<ContainerLogs id={c.id} name={c.name} logs={data.logs} />
 		{:else}
 			<ConsoleTab id={c.id} running={isRunning(c.state)} />
 		{/if}

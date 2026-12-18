@@ -693,13 +693,23 @@ export async function inspectAction(event: RequestEvent): Promise<AppOutcome> {
 	const { profile } = probed;
 	let node = null;
 	if (profile.node) {
-		// a runtime that is already here is preferred over a download
+		// the recommended release (nearest supported LTS); one of its line already here is used instead
+		// of a download. Without an answer from nodejs.org, the newest installed match is used.
+		const range = profile.node.range;
+		const pick = await resolveRuntime(range).catch(() => null);
+		const major = (v: string) => v.split('.')[0];
 		const here = (await listRuntimes().catch(() => []))
 			.map((rt) => rt.version)
-			.filter((v) => satisfies(v, profile.node!.range))
+			.filter((v) => satisfies(v, range) && (!pick?.version || major(v) === major(pick.version)))
 			.sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))[0];
-		const version = here ?? (await resolveRuntime(profile.node.range).catch(() => null))?.version;
-		node = { ...profile.node, version: version ?? null, installed: !!here };
+		const version = here ?? pick?.version ?? null;
+		node = {
+			...profile.node,
+			version,
+			installed: !!here,
+			// not an LTS release: the panel says so before it is installed
+			lts: pick ? pick.lts !== null : version !== null && Number(major(version).slice(1)) % 2 === 0
+		};
 	}
 	return { kind: 'inspect', ok: true, reason: null, profile, node };
 }

@@ -88,6 +88,28 @@ ownTest('installs docker from the empty state through a job', async ({ own, base
 	expect(auditActions()).toContain('docker.install');
 });
 
+ownTest(
+	'the databases page installs docker with the docker page part',
+	async ({ own, baseURL }, t) => {
+		ownTest.skip(isPhone(t), 'shared fake engine state');
+		const { page } = own;
+		await page.context().addCookies([{ name: 'atc_e2e_docker', value: 'off', url: baseURL! }]);
+		await page.goto('/databases');
+		await expect(page.getByTestId('docker-missing')).toContainText('Docker hazır değil');
+		await expect(page.getByTestId('docker-install')).toContainText('Docker kurulu değil');
+		await page.getByRole('button', { name: "Docker'ı kur…" }).click();
+		await page
+			.getByRole('dialog')
+			.getByRole('button', { name: "Docker'ı kur", exact: true })
+			.click();
+		const job = page.getByTestId('job-dialog');
+		await expect(job).toContainText('docker 29.10.2 installed');
+		await expect(job).toContainText('Tamamlandı');
+		await job.getByRole('button', { name: 'Kapat' }).click();
+		await expect(page).toHaveURL(/\/databases$/);
+	}
+);
+
 ownTest('lists containers with state, ports and the managed label', async ({ own }) => {
 	const { page } = own;
 	await page.goto('/docker');
@@ -165,6 +187,23 @@ ownTest('shows a container, its overview and its logs with a live stream', async
 	await page.getByRole('switch', { name: 'Canlı akış' }).click();
 	await expect(page.getByTestId('log-view')).toContainText('tick 1');
 	await expectNoOverflow(page);
+});
+
+ownTest('the list opens a container log live in a dialog', async ({ own }) => {
+	const { page } = own;
+	await page.goto('/docker');
+	const db = row(page, 'container-row', 'atc-pg');
+	await db.getByRole('button', { name: /için işlemler$/ }).click();
+	await page.getByRole('menuitem', { name: 'Günlükler…' }).click();
+	// the container page's own log part: it starts live with the recent tail
+	const dialog = page.getByTestId('container-logs-dialog');
+	await expect(dialog).toContainText('atc-pg günlükleri');
+	await expect(dialog.getByRole('switch', { name: 'Canlı akış' })).toBeChecked();
+	await expect(dialog.getByTestId('log-view')).toContainText('tick 1');
+	await expect(dialog.getByRole('button', { name: 'Günlükleri temizle…' })).toBeVisible();
+	await expect(page).toHaveURL(/\/docker$/);
+	await dialog.getByRole('button', { name: 'Kapat' }).last().click();
+	await expect(dialog).toHaveCount(0);
 });
 
 ownTest('pulls an image as a job and deletes an unused one', async ({ own }, t) => {
@@ -689,7 +728,7 @@ ownTest('binds sites to the services of a stack and follows them', async ({ own 
 	await row(page, 'container-row', 'site-stack-db-1')
 		.getByRole('button', { name: /için işlemler$/ })
 		.click();
-	await expect(page.getByRole('menuitem', { name: 'Günlükler' })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Günlükler…' })).toBeVisible();
 	await expect(page.getByRole('menuitem', { name: 'Site ekle…' })).toHaveCount(0);
 	await page.keyboard.press('Escape');
 	await web.getByRole('link', { name: 'site-stack-web-1' }).click();

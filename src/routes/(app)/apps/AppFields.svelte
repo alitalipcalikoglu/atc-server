@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Button } from '#lib/components/ui/button/index.js';
 	import SizeField from '#lib/components/app/SizeField.svelte';
 	import { formatBytes } from '#lib/format.js';
 	import { untrack } from 'svelte';
@@ -16,6 +17,8 @@
 	import { diskLimitMb, type AppValues } from '#lib/apps.js';
 	import type { BranchOption, RepoOption } from '#lib/git-accounts.js';
 	import Muted from '#lib/components/app/Muted.svelte';
+	import QuotaDialog from '#lib/components/disk/QuotaDialog.svelte';
+	import type { QuotaStatus } from '#lib/server/disk-quota.js';
 	import RepoSuggestions from './RepoSuggestions.svelte';
 
 	const SYSTEM = 'system';
@@ -27,8 +30,11 @@
 		errors = {},
 		idPrefix,
 		mode,
-		diskUsedBytes = null
+		diskUsedBytes = null,
+		quota = null
 	}: {
+		/** The server's disk quota: off offers to turn it on here, before a limit is refused. */
+		quota?: QuotaStatus | null;
 		values: AppValues;
 		/** Installed Node versions. */
 		runtimes: readonly string[];
@@ -136,6 +142,7 @@
 	$effect(() => {
 		if (errors.script || errors.args || errors.sharedPaths) advanced = true;
 	});
+	let quotaOpen = $state(false);
 </script>
 
 <FieldGroup
@@ -326,6 +333,18 @@
 		bind:value={values.diskLimit}
 		bind:unit={values.diskLimitUnit}
 	/>
+	{#if quota?.state === 'off'}
+		<div class="flex min-w-0 flex-wrap items-center gap-3" data-testid="disk-limit-quota-off">
+			<Muted as="span">{m.apps_disk_limit_quota_off()}</Muted>
+			<Button type="button" variant="secondary" class="tap" onclick={() => (quotaOpen = true)}>
+				{m.apps_disk_limit_quota_open()}
+			</Button>
+		</div>
+	{/if}
+	<!-- outside the condition: turning quota on must not take its job dialog away -->
+	{#if quota}
+		<QuotaDialog bind:open={quotaOpen} {quota} />
+	{/if}
 </FieldGroup>
 
 <FieldGroup

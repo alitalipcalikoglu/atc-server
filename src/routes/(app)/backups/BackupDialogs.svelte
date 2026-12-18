@@ -1,4 +1,6 @@
 <script lang="ts">
+	import JobDialog from '#lib/components/app/JobDialog.svelte';
+	import RemoteDiskDialog from '#lib/components/disk/RemoteDiskDialog.svelte';
 	import { fetchRunLog } from '#lib/backups.js';
 	import { goto } from '$app/navigation';
 	import { untrack } from 'svelte';
@@ -112,6 +114,10 @@
 	const again = (opened: OpenedCopy | null): Record<string, string> =>
 		opened ? { replace: '1' } : {};
 	const dumpsHref = (id: string) => href(`/databases/${id}?tab=dumps`);
+	let diskOpen = $state(false);
+	let diskKey = $state(0);
+	let diskJob = $state<string | null>(null);
+	let diskJobName = $state('');
 </script>
 
 {#snippet targetFields()}
@@ -184,12 +190,30 @@
 				value={path}
 				onpick={(p: string) => (path = p)}
 			/>
-			<Muted>
-				{m.backup_disk_missing()}
-				<a class="underline underline-offset-4" href={href('/server?tab=disks')}>
-					{m.backup_disk_missing_link()}
-				</a>
-			</Muted>
+			<div class="flex min-w-0 flex-wrap items-center gap-3">
+				<Muted as="span">{m.backup_disk_missing()}</Muted>
+				<Button type="button" variant="secondary" class="tap" onclick={() => (diskOpen = true)}>
+					{m.rdisk_add()}
+				</Button>
+			</div>
+			<!-- Server › Disks' own form, nested here; the mount runs as a job -->
+			{#key diskKey}
+				<RemoteDiskDialog
+					bind:open={diskOpen}
+					disk={null}
+					onstarted={(id: string, name: string) => {
+						diskJobName = name;
+						diskJob = id;
+					}}
+				/>
+			{/key}
+			<JobDialog
+				bind:jobId={diskJob}
+				title={m.jobkind_remotedisk({ name: diskJobName })}
+				onend={(ok: boolean) => {
+					if (ok) diskKey += 1;
+				}}
+			/>
 			<TextField
 				id="repo-name"
 				name="name"

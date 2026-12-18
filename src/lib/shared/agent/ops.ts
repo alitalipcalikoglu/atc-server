@@ -1872,7 +1872,8 @@ export const ops = {
 		result: z.object({ ok: z.literal(true) })
 	},
 	'runtime.resolve': {
-		// Latest release that satisfies a semver range (from nodejs.org/dist/index.json; cached 1 h).
+		// The release to install for a range (`pickNodeRelease`: nearest supported LTS, else the newest
+		// stable one with lts null), from nodejs.org/dist/index.json, cached 1 h.
 		params: z.object({ range: z.string().max(64) }).strict(),
 		result: z.object({ version: z.string().nullable(), lts: z.string().nullable() })
 	}

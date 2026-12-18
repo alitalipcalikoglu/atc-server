@@ -7,6 +7,7 @@ import { streamOp } from '#lib/server/agent/stream.js';
 import { ownsProcess, pm2Name, type AppRow } from '#lib/server/apps.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
+import { pickNodeRelease, type NodeRelease } from '#lib/shared/node-range.js';
 
 export type AppProcess = OpResult<'pm2.describe'>['processes'][number];
 export type AppAction = 'restart' | 'reload' | 'stop' | 'delete';
@@ -18,6 +19,21 @@ const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
 // ---- fake state --------------------------------------------------------------------------------
 const fakeProcesses = new Map<string, AppProcess>();
+// what nodejs.org lists, pre-release and lines past their end included
+const FAKE_DIST: NodeRelease[] = [
+	{ version: 'v27.0.0-alpha.0.4.0', lts: false, date: new Date().toISOString() },
+	{ version: 'v26.15.0', lts: false, date: new Date().toISOString() },
+	// v16.11.0 … v25.11.0: even lines are LTS; 22 and up still get releases
+	...Array.from({ length: 10 }, (_, i): NodeRelease => {
+		const major = 25 - i;
+		return {
+			version: `v${major}.11.0`,
+			lts: major % 2 === 0 ? `lts-${major}` : false,
+			date: major >= 22 ? new Date().toISOString() : '2025-03-01'
+		};
+	})
+];
+
 const fakeRuntimes: Runtime[] = [
 	{
 		version: 'v26.15.0',
@@ -219,10 +235,7 @@ export async function listRuntimes(): Promise<Runtime[]> {
 export async function resolveRuntime(
 	range: string
 ): Promise<{ version: string | null; lts: string | null }> {
-	if (fake()) {
-		const major = /^v?(\d+)/.exec(range)?.[1];
-		return { version: major ? `v${major}.11.0` : 'v26.15.0', lts: 'v24.11.0' };
-	}
+	if (fake()) return pickNodeRelease(FAKE_DIST, range);
 	return agent.call('runtime.resolve', { range }, { timeoutMs: 30_000 });
 }
 

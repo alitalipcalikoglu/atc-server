@@ -8,7 +8,11 @@ import { pipeline } from 'node:stream/promises';
 import { defineOp, type OpContext } from './registry.ts';
 import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
-import { satisfies } from '../../../src/lib/shared/node-range.ts';
+import {
+	pickNodeRelease,
+	satisfies,
+	type NodeRelease
+} from '../../../src/lib/shared/node-range.ts';
 
 export const RUNTIMES_DIR = process.env.ATC_RUNTIMES_DIR ?? '/opt/atc-server/runtimes';
 const DIST = 'https://nodejs.org/dist';
@@ -99,18 +103,15 @@ defineOp('runtime.remove', async ({ version }) => {
 
 export { satisfies };
 
-type DistEntry = { version: string; lts: string | false };
-let distCache: { at: number; list: DistEntry[] } | null = null;
+let distCache: { at: number; list: NodeRelease[] } | null = null;
 
 defineOp('runtime.resolve', async ({ range }) => {
 	if (!distCache || Date.now() - distCache.at > 3600_000) {
 		const r = await fetch(`${DIST}/index.json`, { signal: AbortSignal.timeout(30_000) });
 		if (!r.ok) throw new AgentError('exec_failed', `nodejs.org index: HTTP ${r.status}`);
-		distCache = { at: Date.now(), list: (await r.json()) as DistEntry[] };
+		distCache = { at: Date.now(), list: (await r.json()) as NodeRelease[] };
 	}
-	const list = distCache.list.filter((e) => satisfies(e.version, range));
-	const lts = list.find((e) => e.lts !== false);
-	return { version: list[0]?.version ?? null, lts: lts?.version ?? null };
+	return pickNodeRelease(distCache.list, range);
 });
 
 export async function readEngines(dir: string): Promise<string | null> {

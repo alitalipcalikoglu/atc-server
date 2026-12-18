@@ -46,6 +46,7 @@
 	bind:active
 	runtimes={data.runtimes.map((r) => r.version)}
 	accounts={data.accounts.filter((a) => a.status === 'ok')}
+	quota={data.quota}
 />
 <AccountDialog bind:open={addingAccount} />
 <JobDialog bind:jobId title={m.apps_runtime_job_title()} />

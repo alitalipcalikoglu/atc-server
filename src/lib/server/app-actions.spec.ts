@@ -29,7 +29,7 @@ describe('diskLimitProblem', () => {
 	});
 	it('needs quota on to set a limit, and says why it cannot be', async () => {
 		expect(await diskLimitProblem(1024, null, status('on'))).toBeNull();
-		expect(await diskLimitProblem(1024, null, status('off'))).toContain('Sunucu › Diskler');
+		expect(await diskLimitProblem(1024, null, status('off'))).toContain('Disk sınırlarını aç…');
 		expect(await diskLimitProblem(1024, null, status('unsupported', 'container'))).toContain(
 			'kapsayıcı'
 		);
@@ -39,7 +39,7 @@ describe('diskLimitProblem', () => {
 		);
 		// the agent does not answer: treated as off, never as on
 		expect(await diskLimitProblem(1024, null, () => Promise.reject(new Error('down')))).toContain(
-			'Sunucu › Diskler'
+			'Disk sınırlarını aç…'
 		);
 	});
 });
