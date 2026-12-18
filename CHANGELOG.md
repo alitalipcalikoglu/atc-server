@@ -4,6 +4,9 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Geliştirme
+- Erişilebilirlik taraması telefon görünümünde yalnızca varsayılan koyu temada; iki tema masaüstünde taranıyor.
+
 ## [1.18.5] - 2026-12-18
 
 ### Değişenler

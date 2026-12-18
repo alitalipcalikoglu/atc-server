@@ -3,12 +3,17 @@ import type { Page, TestInfo } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 // Accessibility sweep: every page and tab of the panel is checked with axe-core against WCAG 2.2 AA
-// in both themes and on both projects. Only serious and critical violations fail; moderate and
+// in both themes on the desktop and in the default dark theme on the phone (colours and contrast are
+// the same at any width; the phone pass catches what the narrow layout changes). Only serious and
+// critical violations fail; moderate and
 // minor ones are printed so they can be picked up without blocking a release.
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const FAILING = new Set(['serious', 'critical']);
 const project = (t: TestInfo) => t.project.name;
+/** The themes a project scans: both on the desktop, the default one on the phone. */
+const themes = (t: TestInfo) =>
+	project(t) === 'phone' ? (['dark'] as const) : (['light', 'dark'] as const);
 
 const tabs = (path: string, names: readonly string[]) => [
 	path,
@@ -78,7 +83,7 @@ const report = (found: Found[]) => found.map((f) => `[${f.theme}] ${f.url}: ${f.
 for (const [name, urls] of Object.entries(GROUPS)) {
 	test(`${name} pages have no serious axe violations in either theme`, async ({ page }) => {
 		const found: Found[] = [];
-		for (const theme of ['light', 'dark'] as const) {
+		for (const theme of themes(test.info())) {
 			await withTheme(page, theme);
 			for (const url of urls) await scan(page, url, theme, found);
 		}
@@ -112,7 +117,7 @@ test('app and site detail pages have no serious axe violations', async ({ page }
 
 	const found: Found[] = [];
 	try {
-		for (const theme of ['light', 'dark'] as const) {
+		for (const theme of themes(test.info())) {
 			await withTheme(page, theme);
 			const urls = [
 				...tabs(`/apps/${appId}`, [
@@ -157,7 +162,7 @@ test('the login page has no serious axe violations', async ({ browser }) => {
 	const page = await context.newPage();
 	const found: Found[] = [];
 	try {
-		for (const theme of ['light', 'dark'] as const) {
+		for (const theme of themes(test.info())) {
 			await withTheme(page, theme);
 			await page.goto('/login');
 			await expect(page.getByRole('button', { name: 'Giriş yap' })).toBeVisible();
