@@ -4,14 +4,7 @@
 import type { SecurityFindingCode } from '#lib/security.js';
 import { agent } from '#lib/server/agent/client.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
-import type {
-	FirewallRule,
-	OpName,
-	OpParams,
-	OpResult,
-	SshConfig,
-	SshKey
-} from '#lib/shared/agent/ops.js';
+import type { FirewallRule, OpParams, OpResult, SshConfig, SshKey } from '#lib/shared/agent/ops.js';
 
 export type FirewallStatus = OpResult<'firewall.status'>;
 export type Fail2banStatus = OpResult<'fail2ban.status'>;
@@ -23,13 +16,8 @@ export type ShellUser = OpResult<'users.list'>['users'][number] & {
 	keys: number;
 	keyList: OpResult<'ssh.keys.list'>['keys'];
 };
-export type AgentLike = {
-	call<N extends OpName>(
-		op: N,
-		params: OpParams<N>,
-		opts?: { timeoutMs?: number; onEvent?: (event: string, data: unknown) => void }
-	): Promise<OpResult<N>>;
-};
+import type { AgentLike } from '#lib/server/agent/client.js';
+export type { AgentLike };
 export const FAIL2BAN_INSTALL_JOB = 'fail2ban.install';
 export const DEFAULT_FAIL2BAN: Fail2banConfig = { maxretry: 5, findtime: '10m', bantime: '1h' };
 

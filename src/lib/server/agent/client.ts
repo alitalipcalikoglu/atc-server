@@ -6,6 +6,19 @@ import { AgentError, MAX_FRAME_BYTES, serverFrame } from '#lib/shared/agent/prot
 import { config } from '#lib/server/config.js';
 import { log } from '#lib/server/log.js';
 
+/** What code that calls the agent needs of it: tests pass a fake with this shape. */
+export type AgentLike = {
+	call<N extends OpName>(
+		op: N,
+		params: OpParams<N>,
+		opts?: {
+			timeoutMs?: number;
+			onEvent?: (event: string, data: unknown) => void;
+			signal?: AbortSignal;
+		}
+	): Promise<OpResult<N>>;
+};
+
 type Pending = {
 	resolve: (v: unknown) => void;
 	reject: (e: Error) => void;

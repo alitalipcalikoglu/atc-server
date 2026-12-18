@@ -6,7 +6,6 @@ import { eq } from 'drizzle-orm';
 import { agent as realAgent } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { deploy } from '#lib/server/db/schema.js';
-import type { OpName, OpParams, OpResult } from '#lib/shared/agent/ops.js';
 import { splitArgs } from '#lib/server/argv.js';
 import { ENV_KEYS_VAR, envFileStep } from '#lib/server/env-file.js';
 import {
@@ -40,17 +39,8 @@ import {
 export const RUNTIMES_DIR = '/opt/atc-server/runtimes';
 const LOG_CAP = 512 * 1024;
 
-export type AgentLike = {
-	call<N extends OpName>(
-		op: N,
-		params: OpParams<N>,
-		opts?: {
-			timeoutMs?: number;
-			onEvent?: (event: string, data: unknown) => void;
-			signal?: AbortSignal;
-		}
-	): Promise<OpResult<N>>;
-};
+import type { AgentLike } from '#lib/server/agent/client.js';
+export type { AgentLike };
 export type DeployDeps = {
 	agent: AgentLike;
 	fetch: typeof fetch;
@@ -622,6 +612,16 @@ export async function runDeploy(
 	let started: string[];
 	try {
 		emit(`== deploy ${opts.kind} -> ${releaseDir}`);
+		// a version picked from the repository may not be on this server yet
+		if (row.nodeVersion && !(await d.agent.call('fs.stat', { path: nodeBin }).catch(() => null))) {
+			emit(`-- Node ${row.nodeVersion} is not installed: downloading it`);
+			await d.agent.call(
+				'runtime.install',
+				{ version: row.nodeVersion },
+				{ timeoutMs: 15 * 60_000, signal: opts.signal }
+			);
+			emit(`-- Node ${row.nodeVersion} installed`);
+		}
 		if (opts.kind === 'git') {
 			if (source.kind !== 'git') throw new Error('app has no git source');
 			const access = accountAccess(source, d.db);

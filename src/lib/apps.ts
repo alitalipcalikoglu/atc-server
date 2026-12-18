@@ -147,6 +147,8 @@ export type AppValues = {
 	maxMemoryMb: string;
 	/** One release-relative path per line. */
 	sharedPaths: string;
+	/** Create form: KEY="value" lines taken from the repository's example file. */
+	env?: string;
 };
 
 export const emptyAppValues = (): AppValues => ({
@@ -164,7 +166,8 @@ export const emptyAppValues = (): AppValues => ({
 	healthPath: '/',
 	healthTimeoutSec: '30',
 	maxMemoryMb: '',
-	sharedPaths: ''
+	sharedPaths: '',
+	env: ''
 });
 
 /** `512M` -> `512`; other units are shown in whole megabytes. */

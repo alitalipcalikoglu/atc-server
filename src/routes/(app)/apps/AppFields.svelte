@@ -13,6 +13,7 @@
 	import type { AppValues } from '#lib/apps.js';
 	import type { BranchOption, RepoOption } from '#lib/git-accounts.js';
 	import Muted from '#lib/components/app/Muted.svelte';
+	import RepoSuggestions from './RepoSuggestions.svelte';
 
 	const SYSTEM = 'system';
 
@@ -255,6 +256,9 @@
 			error={errors.args}
 			bind:value={values.args}
 		/>
+	{/if}
+	{#if mode === 'create' && values.sourceKind !== 'archive'}
+		<RepoSuggestions bind:values {idPrefix} />
 	{/if}
 	{#if mode === 'edit'}
 		<div class={cols === 2 ? 'sm:col-span-2' : ''}>

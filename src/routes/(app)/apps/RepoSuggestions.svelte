@@ -1,0 +1,155 @@
+<script lang="ts">
+	// Create form: reads the repository and fills in what it asks for (Node version, variables of
+	// its example env file, paths that have to outlive a release). Every suggestion names its file
+	// and stays editable; nothing is saved before the form is.
+	import type { AppValues } from '#lib/apps.js';
+	import { generatePassword } from '#lib/backups.js';
+	import { RowActions } from '#lib/row-actions.svelte.js';
+	import type { RepoProfile } from '#lib/server/repo-profile.js';
+	import CheckboxList from '#lib/components/app/CheckboxList.svelte';
+	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
+	import Notice from '#lib/components/app/Notice.svelte';
+	import TextField from '#lib/components/app/TextField.svelte';
+	import * as m from '#lib/paraglide/messages.js';
+
+	let { values = $bindable(), idPrefix }: { values: AppValues; idPrefix: string } = $props();
+
+	type NodeChoice = { range: string; source: string; version: string | null; installed: boolean };
+	type Found = { profile: RepoProfile | null; node: NodeChoice | null; reason: string | null };
+
+	const verbs = new RowActions();
+	let error = $state<string | null>(null);
+	let found = $state<Found | null>(null);
+	let env = $state<{ key: string; value: string; help: string }[]>([]);
+	let shared = $state<string[]>([]);
+
+	// what the form sends: the hidden fields follow the edited suggestions
+	$effect(() => {
+		values.env = env.map((e) => `${e.key}=${JSON.stringify(e.value)}`).join('\n');
+	});
+	$effect(() => {
+		values.sharedPaths = shared.join('\n');
+	});
+
+	const ready = $derived(
+		values.sourceKind === 'github'
+			? !!values.repo && !!values.branch
+			: !!values.url && !!values.branch
+	);
+
+	async function inspect(): Promise<void> {
+		error = null;
+		const fields = {
+			sourceKind: values.sourceKind,
+			url: values.url,
+			branch: values.branch,
+			accountId: values.accountId,
+			repo: values.repo
+		};
+		await verbs.run('inspect', fields, (data) => void take(data as unknown as Found), {
+			failed: (e) => (error = e)
+		});
+	}
+
+	function take(f: Found): void {
+		found = f;
+		env = (f.profile?.env ?? []).map((e) => ({
+			key: e.key,
+			value: e.secret ? generatePassword(48) : e.example,
+			help: e.secret
+				? m.apps_inspect_env_secret({ source: e.source })
+				: m.apps_inspect_from({ source: e.source })
+		}));
+		shared = (f.profile?.sharedPaths ?? []).map((p) => p.path);
+		if (f.node?.version) values.nodeVersion = f.node.version;
+	}
+</script>
+
+<div class="flex min-w-0 flex-col gap-3" data-testid="repo-suggestions">
+	<div class="flex flex-wrap items-center gap-3">
+		<LoadingButton
+			type="button"
+			variant="outline"
+			class="tap"
+			loading={verbs.busy()}
+			disabled={!ready}
+			onclick={() => void inspect()}
+		>
+			{m.apps_inspect()}
+		</LoadingButton>
+		<Muted>{m.apps_inspect_help()}</Muted>
+	</div>
+	{#if error}
+		<Notice tone="err" title={error} />
+	{:else if found && !found.profile}
+		<Notice
+			tone="warn"
+			title={found.reason === 'needs_key'
+				? m.apps_inspect_needs_key()
+				: m.apps_inspect_unreachable()}
+		/>
+	{:else if found?.profile}
+		{@const p = found.profile}
+		<div class="flex min-w-0 flex-col gap-4 rounded-md border p-4">
+			{#if !p.isNode}
+				<Notice tone="warn" title={m.apps_inspect_not_node()} />
+			{/if}
+			<p class="text-sm" data-testid="inspect-node">
+				{#if found.node?.version}
+					{found.node.installed
+						? m.apps_inspect_node_installed({
+								range: found.node.range,
+								source: found.node.source,
+								version: found.node.version
+							})
+						: m.apps_inspect_node_download({
+								range: found.node.range,
+								source: found.node.source,
+								version: found.node.version
+							})}
+				{:else if found.node}
+					{m.apps_inspect_node_none({ range: found.node.range, source: found.node.source })}
+				{:else}
+					{m.apps_inspect_node_any()}
+				{/if}
+			</p>
+			<p class="text-sm">
+				{m.apps_inspect_pm({ name: p.packageManager.name, source: p.packageManager.source })}
+			</p>
+			{#if env.length}
+				<div class="flex min-w-0 flex-col gap-3">
+					<span class="text-sm font-medium">{m.apps_inspect_env()}</span>
+					{#each env as e, i (e.key)}
+						<TextField
+							id="{idPrefix}-env-{i}"
+							name=""
+							label={e.key}
+							help={e.help}
+							bind:value={e.value}
+						/>
+					{/each}
+				</div>
+			{/if}
+			{#if p.sharedPaths.length}
+				<div class="flex min-w-0 flex-col gap-1.5">
+					<span class="text-sm font-medium">{m.apps_field_shared_paths()}</span>
+					<CheckboxList
+						id="{idPrefix}-shared"
+						options={p.sharedPaths.map((s) => ({
+							value: s.path,
+							label: m.apps_inspect_shared_item({ path: s.path, source: s.source })
+						}))}
+						bind:selected={shared}
+					/>
+					<Muted>{m.apps_inspect_shared_help()}</Muted>
+				</div>
+			{/if}
+			{#if !env.length && !p.sharedPaths.length}
+				<Muted>{m.apps_inspect_nothing()}</Muted>
+			{/if}
+		</div>
+	{/if}
+	<input type="hidden" name="env" value={values.env ?? ''} />
+	<input type="hidden" name="sharedPaths" value={values.sharedPaths} />
+</div>

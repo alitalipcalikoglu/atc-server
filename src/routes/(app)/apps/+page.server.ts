@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
 	createAppAction,
+	inspectAction,
 	deleteAppAction,
 	installRuntimeAction,
 	processAction,
@@ -78,6 +79,7 @@ export const load: PageServerLoad = async (event) => {
 
 export const actions: Actions = {
 	create: createAppAction,
+	inspect: inspectAction,
 	process: processAction,
 	delete: deleteAppAction,
 	resolve: resolveRuntimeAction,

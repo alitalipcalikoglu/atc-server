@@ -18,18 +18,13 @@ import {
 	settingSchemas,
 	type SettingValue
 } from '#lib/server/settings.js';
-import type { OpName, OpParams, OpResult } from '#lib/shared/agent/ops.js';
+import type { OpParams, OpResult } from '#lib/shared/agent/ops.js';
 
 export type UpdateSource = SettingValue<'update_source'>;
 export type UpdateStatus = OpResult<'panel.update.status'>;
 export type Releases = OpResult<'panel.releases'>;
-export type AgentLike = {
-	call<N extends OpName>(
-		op: N,
-		params: OpParams<N>,
-		opts?: { timeoutMs?: number }
-	): Promise<OpResult<N>>;
-};
+import type { AgentLike } from '#lib/server/agent/client.js';
+export type { AgentLike };
 export type ReleaseInfo = {
 	version: string;
 	tag: string;

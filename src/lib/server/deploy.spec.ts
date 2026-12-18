@@ -24,7 +24,7 @@ function freshDb() {
 }
 
 /** Records calls; `fail` makes one op throw, `stepFail` makes the named job step fail. */
-function fakeAgent(opts: { stepFail?: string; crash?: boolean } = {}) {
+function fakeAgent(opts: { stepFail?: string; crash?: boolean; missing?: string } = {}) {
 	const calls: { op: string; params: unknown }[] = [];
 	const agent: AgentLike = {
 		call: ((
@@ -33,6 +33,8 @@ function fakeAgent(opts: { stepFail?: string; crash?: boolean } = {}) {
 			o?: { onEvent?: (e: string, d: unknown) => void }
 		) => {
 			calls.push({ op, params });
+			if (op === 'fs.stat' && params.path === opts.missing)
+				return Promise.reject(new Error('not found'));
 			if (op === 'job.runSteps') {
 				const steps = params.steps as { name: string }[];
 				const results = [];
@@ -277,6 +279,48 @@ describe('runDeploy', () => {
 			expect(listDeploys('shop', 5, db)[0]).toMatchObject({ status: 'rolled_back' });
 		}
 	);
+	// the version a repository asks for may not be on the server yet
+	it('downloads the Node version of the app before the deploy when it is missing', async () => {
+		const db = freshDb();
+		const row = createApp(
+			appInput.parse({
+				name: 'Api',
+				source: { kind: 'git', url: 'git@github.com:acme/api.git', branch: 'main' },
+				script: 'index.js',
+				nodeVersion: 'v22.11.0'
+			}),
+			db
+		);
+		const bin = '/opt/atc-server/runtimes/node-v22.11.0-linux-x64/bin/node';
+		const { agent, calls } = fakeAgent({ missing: bin });
+		const out = await runDeploy(
+			row,
+			{ kind: 'git', actor: 'admin' },
+			{ agent, db, fetch: okFetch, now, arch: 'x64', nodeExec: '/opt/node', settleMs: 0 }
+		);
+		expect(out.status).toBe('ok');
+		const ops = calls.map((c) => c.op);
+		expect(ops.indexOf('runtime.install')).toBeGreaterThan(-1);
+		expect(ops.indexOf('runtime.install')).toBeLessThan(ops.indexOf('job.runSteps'));
+		expect(calls.find((c) => c.op === 'runtime.install')?.params).toEqual({ version: 'v22.11.0' });
+		// installed: the next deploy does not download it again
+		const again = fakeAgent();
+		await runDeploy(
+			row,
+			{ kind: 'git', actor: 'admin' },
+			{
+				agent: again.agent,
+				db,
+				fetch: okFetch,
+				now,
+				arch: 'x64',
+				nodeExec: '/opt/node',
+				settleMs: 0
+			}
+		);
+		expect(again.calls.some((c) => c.op === 'runtime.install')).toBe(false);
+	});
+
 	it('links shared paths into the release before switching to it', async () => {
 		const db = freshDb();
 		const row = createApp(

@@ -60,6 +60,8 @@ import {
 import { accountAccess, dropDeployKey, removeMirror } from '#lib/server/git-access.js';
 import { getGitAccount, REPO_RE, repoSshUrl } from '#lib/server/git-accounts.js';
 import { JobConflictError } from '#lib/server/jobs.js';
+import { probeRepo } from '#lib/server/repo-probe.js';
+import { satisfies } from '#lib/shared/node-range.js';
 import { applyCaddy, listSites } from '#lib/server/sites.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -166,11 +168,12 @@ const FORM_FIELDS = new Set([
 	'healthPath',
 	'healthTimeoutSec',
 	'maxMemoryMb',
+	'env',
 	'id'
 ]);
 
 async function readRaw(event: RequestEvent): Promise<Record<string, string> | null> {
-	const parsed = await parseForm(event.request, z.record(z.string(), z.string().max(2000)));
+	const parsed = await parseForm(event.request, z.record(z.string(), z.string().max(65_536)));
 	if (!parsed.data || Object.keys(parsed.data).some((k) => !FORM_FIELDS.has(k))) return null;
 	return parsed.data;
 }
@@ -218,6 +221,7 @@ function overlay(raw: Record<string, string>, base: Partial<AppInput>): unknown 
 		input.execMode = instances > 1 && raw.execMode === 'cluster' ? 'cluster' : 'fork';
 	if (raw.nodeVersion !== undefined) input.nodeVersion = raw.nodeVersion || null;
 	if (raw.sharedPaths !== undefined) input.sharedPaths = parseSharedPaths(raw.sharedPaths);
+	if (raw.env !== undefined) input.env = parseEnvText(raw.env);
 	if (raw.healthPath !== undefined) input.healthPath = raw.healthPath.trim() || null;
 	if (raw.healthTimeoutSec !== undefined) {
 		const s = num(raw.healthTimeoutSec);
@@ -600,6 +604,51 @@ const rangeSchema = z
 	.string()
 	.trim()
 	.regex(/^v?\d{1,3}(\.(\d{1,3}|x)){0,2}$/);
+
+const inspectSchema = z
+	.object({
+		sourceKind: z.enum(['git', 'github']),
+		url: z.string().max(500).default(''),
+		branch: branchName,
+		accountId: z.string().max(64).default(''),
+		repo: z.string().max(140).default('')
+	})
+	.strict();
+
+/**
+ * Reads the repository of the create form and says what it needs: Node version, variables and
+ * the paths that have to outlive a release. Nothing is saved; the form takes the suggestions.
+ */
+export async function inspectAction(event: RequestEvent): Promise<AppOutcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, inspectSchema);
+	if (!parsed.data) return invalid('inspect');
+	const f = parsed.data;
+	const github = f.sourceKind === 'github';
+	if (github && (!getGitAccount(f.accountId) || !REPO_RE.test(f.repo)))
+		return { kind: 'inspect', ok: false, error: m.apps_error_repo() };
+	const url = github ? repoSshUrl(f.repo) : f.url;
+	if (!gitUrl.safeParse(url).success)
+		return { kind: 'inspect', ok: false, error: m.apps_error_url() };
+	const source = github
+		? ({ kind: 'git', url, branch: f.branch, accountId: f.accountId, repo: f.repo } as const)
+		: ({ kind: 'git', url, branch: f.branch } as const);
+	const probed = await probeRepo(agent, source, accountAccess(source));
+	if (!probed.ok)
+		return { kind: 'inspect', ok: true, reason: probed.reason, profile: null, node: null };
+	const { profile } = probed;
+	let node = null;
+	if (profile.node) {
+		// a runtime that is already here is preferred over a download
+		const here = (await listRuntimes().catch(() => []))
+			.map((rt) => rt.version)
+			.filter((v) => satisfies(v, profile.node!.range))
+			.sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))[0];
+		const version = here ?? (await resolveRuntime(profile.node.range).catch(() => null))?.version;
+		node = { ...profile.node, version: version ?? null, installed: !!here };
+	}
+	return { kind: 'inspect', ok: true, reason: null, profile, node };
+}
 
 export async function resolveRuntimeAction(event: RequestEvent): Promise<AppOutcome> {
 	requireSudo(event);

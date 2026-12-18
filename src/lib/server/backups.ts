@@ -54,9 +54,7 @@ import {
 } from '#lib/server/backup-docker.js';
 import {
 	DEFAULT_REPO_PATH,
-	type OpName,
 	type OpParams,
-	type OpResult,
 	type ResticRepo,
 	type ResticSnapshot
 } from '#lib/shared/agent/ops.js';
@@ -64,17 +62,8 @@ import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 
 export type BackupPlan = SettingValue<'backup_plan'>;
 export type BackupRunRow = typeof backupRun.$inferSelect;
-export type AgentLike = {
-	call<N extends OpName>(
-		op: N,
-		params: OpParams<N>,
-		opts?: {
-			timeoutMs?: number;
-			onEvent?: (event: string, data: unknown) => void;
-			signal?: AbortSignal;
-		}
-	): Promise<OpResult<N>>;
-};
+import type { AgentLike } from '#lib/server/agent/client.js';
+export type { AgentLike };
 
 const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 export const DEFAULT_PLAN: BackupPlan = settingSchemas.backup_plan.parse({});

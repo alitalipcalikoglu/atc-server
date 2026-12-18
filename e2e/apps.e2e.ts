@@ -679,3 +679,55 @@ ownTest(
 		await noHorizontalOverflow(page);
 	}
 );
+
+ownTest(
+	'reads the repository before the app is added and takes its Node version, variables and paths',
+	async ({ own }, t) => {
+		const { page } = own;
+		const name = `Profiled ${project(t)}`;
+		const dialog = await openCreate(page);
+		await dialog.getByLabel('Ad', { exact: true }).fill(name);
+		const inspect = dialog.getByRole('button', { name: 'Depoyu incele' });
+		await expect(inspect).toBeDisabled();
+
+		// an address read with the server's key can only be read after the app exists
+		await dialog.getByLabel('Depo adresi').fill(GIT);
+		await inspect.click();
+		await expect(dialog.getByText('sunucunun SSH anahtarıyla okunur')).toBeVisible();
+
+		await dialog.getByLabel('Depo adresi').fill('https://github.com/acme/web.git');
+		await inspect.click();
+		const found = dialog.getByTestId('repo-suggestions');
+		await expect(found.getByTestId('inspect-node')).toHaveText(
+			'Depo Node 22 istiyor (.nvmrc). v22.11.0 seçildi; ilk dağıtımda indirilir.'
+		);
+		await expect(found).toContainText('Paketler npm ile kurulur (package-lock.json).');
+		await expect(found.getByRole('textbox', { name: 'DATABASE_URL', exact: true })).toHaveValue(
+			'file:./data/app.db'
+		);
+		await expect(found.getByRole('textbox', { name: 'MAIL_FROM', exact: true })).toHaveValue(
+			'noreply@example.com'
+		);
+		// a secret gets a fresh value, never the example's blank
+		await expect(found.getByRole('textbox', { name: 'SESSION_SECRET', exact: true })).toHaveValue(
+			/^[A-Za-z0-9]{48}$/
+		);
+		await expect(found.getByText('Rastgele üretildi · .env.example')).toBeVisible();
+		await expect(found.getByLabel('data · .env.example › DATABASE_URL')).toBeChecked();
+		await found.getByLabel('public/uploads · public/uploads/.gitkeep').uncheck();
+		await found.getByRole('textbox', { name: 'MAIL_FROM', exact: true }).fill('panel@example.org');
+		await expectNoOverflow(page);
+
+		await dialog.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
+		await expect(page).toHaveURL(/\/apps\/[\w-]+\?tab=deploy$/);
+		const id = /\/apps\/([\w-]+)\?/.exec(page.url())![1];
+		await page.goto(`/apps/${id}?tab=settings`);
+		await expect(page.getByRole('combobox', { name: 'Node sürümü' })).toContainText('v22.11.0');
+		await expect(page.getByLabel('Kalıcı yollar')).toHaveValue('data');
+		await page.goto(`/apps/${id}?tab=env`);
+		const vars = page.getByRole('textbox', { name: 'Değişkenler' });
+		await expect(vars).toHaveValue(
+			/^DATABASE_URL=file:\.\/data\/app\.db\nSESSION_SECRET=\w{48}\nMAIL_FROM=panel@example\.org$/
+		);
+	}
+);

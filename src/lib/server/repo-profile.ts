@@ -1,0 +1,200 @@
+// What a repository says about running it, read before the app is added: the Node version it asks
+// for, the variables its example env file lists and the paths that have to outlive a release. Pure:
+// it gets the file list and the contents of the few files `PROFILE_FILES` names, so every rule is
+// a unit test. Rules are general; none knows a particular project.
+import { parseEnvText, RESERVED_ENV } from '#lib/server/apps.js';
+
+/** Read from the repository root when present (the probe sends at most these). */
+export const PROFILE_FILES = [
+	'package.json',
+	'.nvmrc',
+	'.node-version',
+	'.tool-versions',
+	'.env.example',
+	'.env.sample',
+	'.env.template',
+	'.env.dist',
+	'.env.defaults',
+	'example.env',
+	'.gitignore',
+	'prisma/schema.prisma'
+] as const;
+
+const ENV_EXAMPLES = PROFILE_FILES.filter((f) => /env/.test(f));
+
+export type Suggestion<T> = T & { source: string };
+export type EnvSuggestion = Suggestion<{
+	key: string;
+	/** The example's value; '' when it gives none. */
+	example: string;
+	/** Looks like a key or a password: a fresh random value is offered. */
+	secret: boolean;
+}>;
+export type RepoProfile = {
+	/** What the repository asks for: a version range, not yet a release. */
+	node: Suggestion<{ range: string }> | null;
+	packageManager: Suggestion<{ name: 'npm' | 'pnpm' | 'yarn' | 'bun' }>;
+	env: EnvSuggestion[];
+	sharedPaths: Suggestion<{ path: string }>[];
+	/** A Node project at all: without package.json the app has nothing to run. */
+	isNode: boolean;
+};
+
+const SECRET_KEY = /(SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE|SALT|(^|_)KEY$|(^|_)KEYS$)/i;
+/** `changeme`, `your-secret-here`, `xxx`, `<secret>`: a value meant to be replaced. */
+const PLACEHOLDER =
+	/^(|changeme|change[-_ ]?me|secret|password|xxx+|\*+|<.*>|\[.*\]|your[-_ ].*|.*here)$/i;
+/** Folder names that hold what users upload or what the app stores. */
+const DATA_DIRS = /^(uploads?|storage|data|db|database|var|files|media|attachments|userdata)$/i;
+const DB_FILE = /\.(db|sqlite3?)$/i;
+
+/** `20`, `v20.11.1`, `lts/iron`, `>=18 <21` → a semver range, or null when it names none. */
+export function nodeRange(spec: string): string | null {
+	const s = spec.trim().replace(/^v(?=\d)/, '');
+	if (!s || /^(lts\/|node$|latest$|stable$|system$)/i.test(s)) return null;
+	return /^[\d.x*^~<>=|\s-]+$/i.test(s) ? s : null;
+}
+
+function nodeOf(files: Record<string, string>): RepoProfile['node'] {
+	for (const f of ['.nvmrc', '.node-version'] as const) {
+		const line = files[f]?.split('\n').find((l) => l.trim() && !l.trim().startsWith('#'));
+		const range = line ? nodeRange(line) : null;
+		if (range) return { range, source: f };
+	}
+	const tool = files['.tool-versions']
+		?.split('\n')
+		.map((l) => l.trim().split(/\s+/))
+		.find(([name]) => name === 'nodejs' || name === 'node');
+	const toolRange = tool?.[1] ? nodeRange(tool[1]) : null;
+	if (toolRange) return { range: toolRange, source: '.tool-versions' };
+	const pkg = packageJson(files);
+	const volta = typeof pkg?.volta?.node === 'string' ? nodeRange(pkg.volta.node) : null;
+	if (volta) return { range: volta, source: 'package.json › volta.node' };
+	const engines = typeof pkg?.engines?.node === 'string' ? nodeRange(pkg.engines.node) : null;
+	if (engines) return { range: engines, source: 'package.json › engines.node' };
+	return null;
+}
+
+type Pkg = {
+	packageManager?: unknown;
+	engines?: { node?: unknown };
+	volta?: { node?: unknown };
+};
+function packageJson(files: Record<string, string>): Pkg | null {
+	try {
+		const v: unknown = JSON.parse(files['package.json'] ?? '');
+		return v && typeof v === 'object' ? v : null;
+	} catch {
+		return null;
+	}
+}
+
+/** Same order as the deploy's install step (deploy.ts): `packageManager`, then the lock file. */
+function packageManagerOf(
+	paths: ReadonlySet<string>,
+	files: Record<string, string>
+): RepoProfile['packageManager'] {
+	const field = packageJson(files)?.packageManager;
+	const named = typeof field === 'string' ? /^(npm|pnpm|yarn|bun)@/.exec(field)?.[1] : undefined;
+	if (named)
+		return {
+			name: named as 'npm' | 'pnpm' | 'yarn' | 'bun',
+			source: 'package.json › packageManager'
+		};
+	for (const [file, name] of [
+		['pnpm-lock.yaml', 'pnpm'],
+		['yarn.lock', 'yarn'],
+		['bun.lock', 'bun'],
+		['bun.lockb', 'bun'],
+		['package-lock.json', 'npm']
+	] as const)
+		if (paths.has(file)) return { name, source: file };
+	return { name: 'npm', source: 'package.json' };
+}
+
+function envOf(files: Record<string, string>): EnvSuggestion[] {
+	const out = new Map<string, EnvSuggestion>();
+	for (const source of ENV_EXAMPLES) {
+		const text = files[source];
+		if (text === undefined) continue;
+		for (const [key, example] of Object.entries(parseEnvText(text))) {
+			if (RESERVED_ENV.has(key) || out.has(key)) continue;
+			out.set(key, {
+				key,
+				example,
+				secret: SECRET_KEY.test(key) && PLACEHOLDER.test(example.trim()),
+				source
+			});
+		}
+	}
+	return [...out.values()];
+}
+
+/** `file:./data/app.db`, `sqlite:///var/app.sqlite`, `./db.sqlite` → `data/app.db` …, else null. */
+export function sqlitePath(value: string, base = ''): string | null {
+	const raw = value.trim().replace(/^(file:|sqlite3?:(\/\/)?)/i, '');
+	if (!DB_FILE.test(raw.split('?')[0]) || raw.startsWith('/') || raw.includes('://')) return null;
+	const parts: string[] = base ? base.split('/') : [];
+	for (const seg of raw.split('?')[0].split('/')) {
+		if (seg === '' || seg === '.') continue;
+		if (seg === '..') {
+			if (!parts.length) return null;
+			parts.pop();
+		} else parts.push(seg);
+	}
+	return parts.length ? parts.join('/') : null;
+}
+
+/** A database file's folder, or the file itself at the root: SQLite writes its journal beside it. */
+const keepFor = (file: string): string =>
+	file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : file;
+
+function sharedOf(
+	paths: ReadonlySet<string>,
+	files: Record<string, string>,
+	env: EnvSuggestion[]
+): RepoProfile['sharedPaths'] {
+	const out = new Map<string, string>();
+	const add = (path: string, source: string) => {
+		if (path && !out.has(path)) out.set(path, source);
+	};
+	for (const e of env) {
+		const file = sqlitePath(e.example);
+		if (file) add(keepFor(file), `${e.source} › ${e.key}`);
+	}
+	const prisma = files['prisma/schema.prisma'];
+	if (prisma && /provider\s*=\s*"sqlite"/.test(prisma)) {
+		const url = /url\s*=\s*"([^"]+)"/.exec(prisma)?.[1];
+		const file = url ? sqlitePath(url, 'prisma') : null;
+		if (file) add(keepFor(file), 'prisma/schema.prisma');
+	}
+	for (const raw of files['.gitignore']?.split('\n') ?? []) {
+		const line = raw
+			.trim()
+			.replace(/^\//, '')
+			.replace(/\/\*?$/, '');
+		if (!line || line.startsWith('#') || line.startsWith('!') || /[*?[\]]/.test(line)) continue;
+		const segs = line.split('/');
+		if (segs.some((s) => s === '..' || s === '.')) continue;
+		if (DB_FILE.test(line)) add(keepFor(line), '.gitignore');
+		else if (DATA_DIRS.test(segs[segs.length - 1])) add(line, '.gitignore');
+	}
+	// a data folder the repository ships with a placeholder (`uploads/.gitkeep`)
+	for (const p of paths) {
+		const m = /^((?:[\w.-]+\/)*?([\w.-]+))\/\.(gitkeep|keep)$/.exec(p);
+		if (m && DATA_DIRS.test(m[2])) add(m[1], p);
+	}
+	return [...out].map(([path, source]) => ({ path, source }));
+}
+
+export function profileRepo(list: readonly string[], files: Record<string, string>): RepoProfile {
+	const paths = new Set(list);
+	const env = envOf(files);
+	return {
+		node: nodeOf(files),
+		packageManager: packageManagerOf(paths, files),
+		env,
+		sharedPaths: sharedOf(paths, files, env),
+		isNode: 'package.json' in files
+	};
+}

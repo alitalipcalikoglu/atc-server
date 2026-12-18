@@ -4,6 +4,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Eklenenler
+- Uygulamalar: yeni uygulama penceresinde "Depoyu incele" düğmesi var. Panel depoyu geçici bir klasöre çekip okur, depoya bir şey yazmaz. İstenen Node sürümünü `.nvmrc`, `.node-version`, `.tool-versions`, `volta` ya da `engines` alanından alır. Örnek ortam dosyasındaki değişkenleri doldurulmuş olarak gösterir; parola ve anahtarlar için rastgele değer üretir. SQLite dosyalarını ve yükleme klasörlerini kalıcı yol olarak önerir. Her önerinin hangi dosyadan geldiği yazar ve değiştirilebilir.
+- Uygulamalar: seçilen Node sürümü sunucuda yoksa dağıtım onu önce indirir.
+
 ## [1.13.0] - 2026-12-18
 
 ### Eklenenler
