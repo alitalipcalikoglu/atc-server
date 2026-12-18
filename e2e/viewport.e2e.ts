@@ -1,0 +1,62 @@
+import { expect, openNav, test, whenStill } from './fixtures';
+
+// The installed app on iOS gets the screen height as `--app-h` (src/lib/pwa-viewport.ts): windows are
+// centred on it and the menu reaches it, whatever height the window reports.
+test(
+	'windows centre on and the menu fills the app height',
+	{ tag: '@phone' },
+	async ({ page }, t) => {
+		test.skip(t.project.name !== 'phone', 'the phone menu sheet');
+		await page.goto('/notifications');
+		const nav = await openNav(page);
+		await page.evaluate(() => document.documentElement.style.setProperty('--app-h', '700px'));
+		await whenStill(nav);
+		expect((await nav.boundingBox())?.height).toBe(700);
+		await page.keyboard.press('Escape');
+		await page.goto('/notifications');
+		await page.evaluate(() => document.documentElement.style.setProperty('--app-h', '700px'));
+		await page.getByRole('button', { name: 'Kanal ekle…' }).first().click();
+		const dialog = page.getByRole('dialog');
+		await whenStill(dialog);
+		const box = (await dialog.boundingBox())!;
+		expect(Math.abs(box.y + box.height / 2 - 350)).toBeLessThanOrEqual(1);
+		// without the variable (every other browser) the window stays centred on the viewport
+		await page.evaluate(() => document.documentElement.style.removeProperty('--app-h'));
+		const vh = page.viewportSize()!.height;
+		await expect
+			.poll(async () => {
+				const b = (await dialog.boundingBox())!;
+				return Math.round(b.y + b.height / 2);
+			})
+			.toBe(Math.round(vh / 2));
+	}
+);
+
+test(
+	'a window taller than the screen scrolls its body, not the frame',
+	{ tag: '@phone' },
+	async ({ page }) => {
+		await page.setViewportSize({ width: 390, height: 420 });
+		await page.goto('/notifications');
+		await page.getByRole('button', { name: 'Kanal ekle…' }).first().click();
+		const dialog = page.getByRole('dialog');
+		await whenStill(dialog);
+		const r = await dialog.evaluate((el) => {
+			const body = el.querySelector('[data-slot="dialog-body"]') as HTMLElement;
+			body.scrollTop = 10_000;
+			const box = el.getBoundingClientRect();
+			return {
+				top: box.top,
+				bottom: box.bottom,
+				frameScrolls: el.scrollHeight > el.clientHeight + 1,
+				bodyScrolled: body.scrollTop > 0,
+				touch: getComputedStyle(body).touchAction
+			};
+		});
+		expect(r.top).toBeGreaterThanOrEqual(0);
+		expect(r.bottom).toBeLessThanOrEqual(420);
+		expect(r.frameScrolls).toBe(false);
+		expect(r.bodyScrolled).toBe(true);
+		expect(r.touch).toBe('pan-y');
+	}
+);

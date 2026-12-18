@@ -240,10 +240,7 @@
 <JobDialog bind:jobId title={jobTitle} />
 
 <Dialog.Root bind:open={() => creds, closeCreds}>
-	<Dialog.Content
-		class="max-h-[calc(100dvh-2rem)] overflow-y-auto"
-		data-testid="credentials-dialog"
-	>
+	<Dialog.Content data-testid="credentials-dialog">
 		<Dialog.Header>
 			<Dialog.Title>{m.db_creds_title()}</Dialog.Title>
 			<Dialog.Description>{m.db_creds_desc()}</Dialog.Description>

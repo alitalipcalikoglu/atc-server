@@ -26,7 +26,7 @@
 </script>
 
 <Dialog.Root bind:open>
-	<Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+	<Dialog.Content class="sm:max-w-lg">
 		<Dialog.Header>
 			<Dialog.Title>{m.docker_image_pick_title()}</Dialog.Title>
 			<Dialog.Description>{m.docker_image_pick_desc()}</Dialog.Description>

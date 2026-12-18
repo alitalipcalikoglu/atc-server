@@ -389,7 +389,7 @@
 {/if}
 
 <Dialog.Root bind:open={dialogs['run-log'].open}>
-	<Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto" data-testid="run-dialog">
+	<Dialog.Content data-testid="run-dialog">
 		{#if runOf}
 			{@const r = runOf}
 			<Dialog.Header>

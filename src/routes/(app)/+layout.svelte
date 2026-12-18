@@ -62,7 +62,21 @@
 	<MenuAutoClose />
 	<Sidebar.Root>
 		<Sidebar.Header>
-			<Brand name={data.appName} />
+			<!-- the panel's name, and signing out at the end of the same row -->
+			<div class="flex min-w-0 items-center justify-between gap-2">
+				<Brand name={data.appName} />
+				<ConfirmForm
+					ghost
+					neutral
+					action="/logout"
+					label={m.auth_logout()}
+					title={m.auth_logout_title()}
+					description={m.auth_logout_description()}
+					confirmLabel={m.auth_logout_confirm()}
+				>
+					{#snippet icon()}<LogOutIcon />{/snippet}
+				</ConfirmForm>
+			</div>
 		</Sidebar.Header>
 		<Sidebar.Content>
 			<Sidebar.Group>
@@ -100,24 +114,15 @@
 			</Sidebar.Group>
 		</Sidebar.Content>
 		<Sidebar.Footer>
-			<div class="flex min-w-0 flex-wrap items-center justify-between gap-2 px-2">
+			<!-- who is signed in, then language and theme at the end of the same row -->
+			<div class="flex min-w-0 items-center justify-between gap-2 px-2">
 				<span class="min-w-0 truncate text-sm font-medium" data-testid="current-user">
 					{data.username}
 				</span>
-				<ConfirmForm
-					ghost
-					action="/logout"
-					label={m.auth_logout()}
-					title={m.auth_logout_title()}
-					description={m.auth_logout_description()}
-					confirmLabel={m.auth_logout_confirm()}
-				>
-					{#snippet icon()}<LogOutIcon />{/snippet}
-				</ConfirmForm>
-			</div>
-			<div class="flex items-center justify-between gap-2 px-2">
-				<LocaleSwitch />
-				<ThemeToggle />
+				<div class="flex shrink-0 items-center gap-1">
+					<LocaleSwitch />
+					<ThemeToggle />
+				</div>
 			</div>
 		</Sidebar.Footer>
 	</Sidebar.Root>

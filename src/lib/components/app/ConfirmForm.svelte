@@ -19,7 +19,8 @@
 		trigger = true,
 		icon,
 		iconComponent,
-		ghost = false
+		ghost = false,
+		neutral = false
 	}: {
 		action: string;
 		/** Hidden inputs submitted with the form. */
@@ -40,6 +41,8 @@
 		icon?: Snippet;
 		iconComponent?: Component;
 		ghost?: boolean;
+		/** See ConfirmButton: a ghost icon in the text colour. */
+		neutral?: boolean;
 	} = $props();
 
 	let form: HTMLFormElement | undefined = $state();
@@ -69,6 +72,7 @@
 		{icon}
 		{iconComponent}
 		{ghost}
+		{neutral}
 		onconfirm={() => form?.requestSubmit()}
 	/>
 </form>

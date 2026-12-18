@@ -42,7 +42,7 @@
 			class={cn(
 				"w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden",
 				// the whole visible screen, whatever the page holds; the list scrolls inside
-				"top-0 bottom-0 h-dvh max-h-dvh overflow-hidden",
+				"top-0 bottom-0 h-[var(--app-h,100dvh)] max-h-[var(--app-h,100dvh)] overflow-hidden",
 				className
 			)}
 			{side}

@@ -14,7 +14,8 @@
 		trigger = true,
 		icon,
 		iconComponent: IconComponent,
-		ghost = false
+		ghost = false,
+		neutral = false
 	}: {
 		/** Trigger label; a button that opens a dialog ends with an ellipsis. */
 		label: string;
@@ -33,6 +34,8 @@
 		iconComponent?: Component;
 		/** Icon trigger without the outline (toolbar/sidebar rows of ghost icon buttons). */
 		ghost?: boolean;
+		/** Ghost icon in the text colour instead of red: an everyday action such as signing out. */
+		neutral?: boolean;
 	} = $props();
 </script>
 
@@ -47,7 +50,9 @@
 						variant={ghost ? 'ghost' : 'outline'}
 						size="icon"
 						class={ghost
-							? 'tap text-destructive hover:text-destructive'
+							? neutral
+								? 'tap'
+								: 'tap text-destructive hover:text-destructive'
 							: 'tap border-destructive/50 text-destructive hover:text-destructive'}
 						aria-label={label}
 						title={label}

@@ -4,8 +4,17 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.18.5] - 2026-12-18
+
+### Değişenler
+- Sol menü: çıkış simgesi beyaz ve uygulama adının satırında en sağda; en altta kullanıcı adı, aynı satırın sonunda dil ve tema düğmeleri.
+
+### Düzeltilenler
+- Kurulu uygulamada (iPhone) pencereler durum çubuğunun altına girmiyor; çentik ile alt çizgi arasındaki alanda ortalanıyor ve o alandan uzun olanların içi kayıyor. Telefonda tam ekran açılan pencerelerin içeriği çentiğin altından başlıyor.
+- iPhone'da kurulu uygulamada klavye bir kez açıldıktan sonra ekran yüksekliği kısa okunuyordu (pencereler yukarıda, menü kısa kalıyordu); yükseklik artık ekranın kendisinden alınıyor.
+
 ### Geliştirme
-- Uçtan uca testlerde telefon görünümü yalnızca ekran düzenini sınayan testleri koşuyor; genişlikten bağımsız akışlar bir kez, masaüstünde koşuyor. Tam test süresi kısaldı.
+- Uçtan uca testlerde telefon görünümü yalnızca ekran düzenini sınayan testleri koşuyor; genişlikten bağımsız akışlar bir kez, masaüstünde koşuyor.
 
 ## [1.18.4] - 2026-12-18
 

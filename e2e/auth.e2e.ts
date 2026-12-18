@@ -234,3 +234,32 @@ ownTest('a forged or unknown session cookie is rejected and cleared', async ({ o
 	await page.goto('/settings');
 	await expect(page).toHaveURL(/\/login\?next=/);
 });
+
+test(
+	'the menu signs out from the name row and keeps the user, language and theme in one row',
+	{
+		tag: '@phone'
+	},
+	async ({ page }) => {
+		await page.goto('/server');
+		const nav = await openNav(page);
+		const sameRow = (a: { y: number; height: number }, b: { y: number; height: number }) =>
+			Math.abs(a.y + a.height / 2 - (b.y + b.height / 2)) <= 4;
+		const brand = (await nav.getByTestId('brand').boundingBox())!;
+		const logout = nav.getByRole('button', { name: 'Çıkış yap…' });
+		const out = (await logout.boundingBox())!;
+		expect(sameRow(brand, out)).toBe(true);
+		expect(out.x).toBeGreaterThan(brand.x);
+		// in the text colour, not red
+		const colours = await logout.evaluate((el) => ({
+			icon: getComputedStyle(el).color,
+			text: getComputedStyle(el.closest('[data-sidebar="sidebar"]') ?? document.body).color
+		}));
+		expect(colours.icon).toBe(colours.text);
+		const user = (await nav.getByTestId('current-user').boundingBox())!;
+		const locales = nav.locator('nav').last();
+		expect(sameRow(user, (await locales.boundingBox())!)).toBe(true);
+		const theme = nav.getByRole('button', { name: /temaya geç/ });
+		expect(sameRow(user, (await theme.boundingBox())!)).toBe(true);
+	}
+);

@@ -486,7 +486,7 @@
 {/if}
 
 <Dialog.Root bind:open={keysOpen.open}>
-	<Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto" data-testid="keys-dialog">
+	<Dialog.Content data-testid="keys-dialog">
 		{#if keysOf}
 			{@const u = keysOf}
 			<Dialog.Header>

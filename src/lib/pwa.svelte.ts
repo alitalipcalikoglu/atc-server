@@ -1,6 +1,7 @@
 // Client side of the installable panel: the waiting new version ("Reload" banner), the browser's
 // install prompt, standalone detection and the icon badge. `startPwa()` runs once in the root
 // layout; components read `pwa`.
+import { trackAppHeight } from '#lib/pwa-viewport.js';
 
 type InstallPrompt = Event & {
 	prompt: () => Promise<void>;
@@ -98,6 +99,8 @@ export function startPwa(): () => void {
 		/iPad|iPhone|iPod/.test(navigator.userAgent) ||
 		(navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1);
 	secure = window.isSecureContext;
+	// iOS reports a short window in the installed app once the keyboard was open: use the screen
+	const stopHeight = standalone && ios ? trackAppHeight(document.documentElement) : () => undefined;
 
 	const onPrompt = (e: Event) => {
 		// keep the browser's own mini bar away; the settings card offers the install
@@ -127,6 +130,7 @@ export function startPwa(): () => void {
 	}
 	return () => {
 		started = false;
+		stopHeight();
 		standaloneQuery.removeEventListener('change', readStandalone);
 		window.removeEventListener('beforeinstallprompt', onPrompt);
 		window.removeEventListener('appinstalled', onInstalled);

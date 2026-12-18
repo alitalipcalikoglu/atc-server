@@ -31,7 +31,7 @@
 		}
 	}
 >
-	<Dialog.Content data-testid="update-dialog" class="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+	<Dialog.Content data-testid="update-dialog">
 		<Dialog.Header>
 			<Dialog.Title>{title}</Dialog.Title>
 			<Dialog.Description>{m.selfupdate_progress_desc()}</Dialog.Description>

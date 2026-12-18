@@ -24,7 +24,7 @@
 </script>
 
 <Dialog.Root bind:open>
-	<Dialog.Content {size} class="max-h-[calc(100dvh-2rem)] overflow-y-auto" data-testid={testid}>
+	<Dialog.Content {size} data-testid={testid}>
 		<Dialog.Header>
 			<Dialog.Title>{title}</Dialog.Title>
 			{#if description}<Dialog.Description>{description}</Dialog.Description>{/if}

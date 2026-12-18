@@ -113,7 +113,7 @@
 	</AlertDialog.Root>
 {:else}
 	<Dialog.Root bind:open>
-		<Dialog.Content {size} class="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+		<Dialog.Content {size}>
 			<Dialog.Header>
 				<Dialog.Title>{title}</Dialog.Title>
 				<Dialog.Description>{description}</Dialog.Description>

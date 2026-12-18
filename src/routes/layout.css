@@ -271,6 +271,18 @@ body {
 
 /* Installed app (standalone): the iOS status bar is translucent and the screen has notches, so the
    page keeps clear of the safe areas; in a browser tab every inset is 0. */
+:root {
+	/* Where windows sit: centred between the phone's bars and never taller than the room between
+	   them. --app-h is the real screen height in the installed app on iOS (pwa-viewport.ts); in a
+	   browser tab the insets are 0 and this is the plain viewport. */
+	--dialog-mid: calc(
+		(var(--app-h, 100dvh) + env(safe-area-inset-top) - env(safe-area-inset-bottom)) / 2
+	);
+	--dialog-max: calc(
+		var(--app-h, 100dvh) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 2rem
+	);
+}
+
 @media (display-mode: standalone) {
 	body {
 		padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)

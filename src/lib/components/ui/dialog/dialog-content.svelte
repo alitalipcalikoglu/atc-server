@@ -8,7 +8,7 @@
 	import DialogPortal from "./dialog-portal.svelte";
 	import type { Snippet } from "svelte";
 	import type { ComponentProps } from "svelte";
-	import { DIALOG_PHONE_FULL_CLASS, DIALOG_SIZES, DIALOG_SIZE_CLASSES, type DialogSize } from "#lib/dialog-size.js";
+	import { DIALOG_PHONE_FULL_BODY_CLASS, DIALOG_PHONE_FULL_CLASS, DIALOG_SIZES, DIALOG_SIZE_CLASSES, type DialogSize } from "#lib/dialog-size.js";
 	import * as m from "#lib/paraglide/messages.js";
 
 	let {
@@ -49,7 +49,9 @@
 		data-size={size}
 		{onInteractOutside}
 		class={cn(
-			"group max-h-[calc(100dvh-2rem)] overflow-y-auto bg-popover text-popover-foreground data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 ring-foreground/10 grid max-w-[calc(100%_-_2rem)] gap-6 rounded-xl p-6 text-sm ring-1 duration-100 sm:max-w-md fixed top-1/2 left-1/2 z-50 w-full -translate-x-1/2 -translate-y-1/2 outline-none",
+			// the frame: centred between the phone's bars (--dialog-mid/--dialog-max, layout.css); it
+			// does not scroll itself, the body below does (iOS does not scroll a moving, transformed box)
+			"group flex flex-col overflow-hidden max-h-(--dialog-max) bg-popover text-popover-foreground data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 ring-foreground/10 max-w-[calc(100%_-_2rem)] rounded-xl text-sm ring-1 duration-100 sm:max-w-md fixed top-(--dialog-mid) left-1/2 z-50 w-full -translate-x-1/2 -translate-y-1/2 outline-none",
 			className,
 			// after the caller's class so a chosen size overrides a dialog's own width
 			size !== "sm" && DIALOG_SIZE_CLASSES[size],
@@ -57,6 +59,13 @@
 		)}
 		{...restProps}
 	>
+		<div
+			class={cn(
+				"grid min-h-0 gap-6 overflow-y-auto overscroll-contain p-6 touch-pan-y",
+				phoneFull && DIALOG_PHONE_FULL_BODY_CLASS
+			)}
+			data-slot="dialog-body"
+		>
 		<!-- the size switch and the close button sit in their own top row, above the header -->
 		<div class="-mt-3 -mb-4 flex min-h-7 items-center justify-end gap-1" data-slot="dialog-controls">
 			{#if resizable}
@@ -94,5 +103,6 @@
 			{/if}
 		</div>
 		{@render children?.()}
+		</div>
 	</DialogPrimitive.Content>
 </DialogPortal>
