@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-18
+
 ### Eklenenler
 - Güvenlik › fail2ban: "Asla yasaklanmayacak IP'ler" alanı (fail2ban `ignoreip`). Her satıra bir IP ya da ağ (10.0.0.0/24) yazılır; listedeki adresler kaç kez yanlış giriş yapsa da yasaklanmaz, şu an yasaklıysa kaydedince yasakları kalkar. "Benim IP'mi ekle" düğmesi paneli açtığınız adresi tek tıkla ekler.
 
