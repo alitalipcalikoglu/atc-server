@@ -7,6 +7,7 @@
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
+	import type { DialogSize } from '#lib/dialog-size.js';
 
 	type Data = Record<string, unknown>;
 
@@ -23,8 +24,11 @@
 		cancelLabel = m.action_cancel(),
 		onsuccess,
 		children,
-		extraActions
+		extraActions,
+		size = 'sm'
 	}: {
+		/** The size the dialog opens at; the S/M/L switch still changes it. */
+		size?: DialogSize;
 		/** Buttons between cancel and submit (a secondary verb such as a search). */
 		extraActions?: Snippet;
 		open?: boolean;
@@ -109,7 +113,7 @@
 	</AlertDialog.Root>
 {:else}
 	<Dialog.Root bind:open>
-		<Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+		<Dialog.Content {size} class="max-h-[calc(100dvh-2rem)] overflow-y-auto">
 			<Dialog.Header>
 				<Dialog.Title>{title}</Dialog.Title>
 				<Dialog.Description>{description}</Dialog.Description>

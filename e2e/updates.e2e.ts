@@ -134,8 +134,22 @@ ownTest('rolls back to an installed release after the confirm', async ({ own }, 
 	const { page } = own;
 	await page.goto('/settings?tab=updates');
 	const rows = page.getByTestId('release-row');
-	await expect(rows.filter({ hasText: 'v9.9.9' }).getByRole('button')).toHaveCount(0);
-	await rows.filter({ hasText: CURRENT }).getByRole('button', { name: 'Bu sürüme dön…' }).click();
+	// the active release offers its notes only; an older one also going back and deleting
+	await expect(rows.filter({ hasText: 'v9.9.9' }).getByRole('button')).toHaveCount(1);
+	await rows
+		.filter({ hasText: CURRENT })
+		.getByRole('button', { name: `${CURRENT} sürüm notları` })
+		.click();
+	const notes = page.getByTestId('release-notes-dialog');
+	await expect(notes.getByRole('heading', { name: `${CURRENT} sürüm notları` })).toBeVisible();
+	// the notes come from the release's own CHANGELOG.md section, not from GitHub
+	await expect(notes.getByLabel('Sürüm notları')).toContainText('###');
+	await notes.getByRole('button', { name: 'Kapat' }).click();
+	await expect(notes).toHaveCount(0);
+	await rows
+		.filter({ hasText: CURRENT })
+		.getByRole('button', { name: `${CURRENT} sürümüne dön…` })
+		.click();
 	const confirm = page.getByRole('alertdialog');
 	await expect(confirm).toContainText(`${CURRENT} sürümüne dönülsün mü?`);
 	await expect(confirm).toContainText('Verileriniz ve ayarlarınız korunur');
@@ -151,7 +165,9 @@ ownTest('rolls back to an installed release after the confirm', async ({ own }, 
 	await page.getByTestId('update-last').getByRole('button', { name: 'Tamam' }).click();
 	await expect(page.getByTestId('update-last')).toHaveCount(0);
 	await expect(rows.filter({ hasText: CURRENT })).toContainText('Aktif');
-	await expect(rows.filter({ hasText: 'v9.9.9' })).toContainText('Bu sürüme dön…');
+	await expect(
+		rows.filter({ hasText: 'v9.9.9' }).getByRole('button', { name: 'v9.9.9 sürümüne dön…' })
+	).toBeVisible();
 
 	// the active release has no delete button; an installed one is removed after the confirm
 	await expect(

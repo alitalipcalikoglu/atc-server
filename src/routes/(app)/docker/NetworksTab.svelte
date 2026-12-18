@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RowIconButton from '#lib/components/app/RowIconButton.svelte';
 	import NetworkIcon from '@lucide/svelte/icons/network';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
@@ -8,7 +9,6 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import AddButton from '#lib/components/app/AddButton.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
@@ -89,19 +89,13 @@
 	>
 		{#snippet actions(n: NetworkSummary)}
 			{#if !protectedNetwork(n)}
-				<Button
-					variant="ghost"
-					size="icon"
-					class="tap"
-					aria-label={m.docker_network_edit_label({ name: n.name })}
-					title={removable(n)
-						? m.docker_network_edit_label({ name: n.name })
-						: m.docker_error_network_in_use({ count: n.containers.length })}
+				<RowIconButton
+					icon={PencilIcon}
+					label={m.docker_network_edit_label({ name: n.name })}
 					disabled={!removable(n)}
+					reason={m.docker_error_network_in_use({ count: n.containers.length })}
 					onclick={() => (active = { kind: 'editNetwork', network: n })}
-				>
-					<PencilIcon />
-				</Button>
+				/>
 				<DangerIconButton
 					label={m.docker_network_remove_label({ name: n.name })}
 					disabled={!removable(n)}

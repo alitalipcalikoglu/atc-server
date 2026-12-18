@@ -1,6 +1,10 @@
 <script lang="ts">
 	import PackageIcon from '@lucide/svelte/icons/package';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import FileTextIcon from '@lucide/svelte/icons/file-text';
+	import Undo2Icon from '@lucide/svelte/icons/undo-2';
+	import ReleaseNotes from '#lib/components/app/ReleaseNotes.svelte';
+	import RowIconButton from '#lib/components/app/RowIconButton.svelte';
+	import ViewDialog from '#lib/components/app/ViewDialog.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { act } from '#lib/action-url.js';
@@ -22,12 +26,19 @@
 		onrun: (id: string) => void;
 	} = $props();
 
-	type Row = { path: string; version: string; installedAt: string };
+	type Row = { path: string; version: string; installedAt: string; notes: string };
 	const releases = $derived(data.releases);
 	const busy = $derived(data.last?.status === 'running');
 
 	let open = $state(false);
 	let target = $state<Row | null>(null);
+	let notesOpen = $state(false);
+	let notesOf = $state<Row | null>(null);
+
+	function showNotes(row: Row): void {
+		notesOf = row;
+		notesOpen = true;
+	}
 
 	function ask(row: Row): void {
 		target = row;
@@ -68,11 +79,20 @@
 	>
 		{#snippet actions(row: Row)}
 			{@const active = row.path === releases?.current}
-			{#if !active}
-				<div class="inline-flex items-center gap-2">
-					<Button variant="secondary" class="tap" disabled={busy} onclick={() => ask(row)}>
-						{m.selfupdate_switch()}
-					</Button>
+			{@const version = formatVersion(row.version)}
+			<div class="inline-flex items-center gap-1">
+				<RowIconButton
+					icon={FileTextIcon}
+					label={m.selfupdate_notes_open({ version })}
+					onclick={() => showNotes(row)}
+				/>
+				{#if !active}
+					<RowIconButton
+						icon={Undo2Icon}
+						label={m.selfupdate_switch({ version })}
+						disabled={busy}
+						onclick={() => ask(row)}
+					/>
 					<ConfirmForm
 						action={act('updateRemoveRelease')}
 						fields={{ path: row.path }}
@@ -87,8 +107,8 @@
 						confirmLabel={m.selfupdate_release_remove_confirm()}
 						done={() => m.selfupdate_release_removed({ version: formatVersion(row.version) })}
 					/>
-				</div>
-			{/if}
+				{/if}
+			</div>
 		{/snippet}
 	</RecordTable>
 </SectionCard>
@@ -105,3 +125,11 @@
 		if (typeof d.updateId === 'string') onrun(d.updateId);
 	}}
 />
+
+<ViewDialog
+	bind:open={notesOpen}
+	title={m.selfupdate_notes_title({ version: formatVersion(notesOf?.version ?? '') })}
+	testid="release-notes-dialog"
+>
+	<ReleaseNotes notes={notesOf?.notes ?? ''} tall />
+</ViewDialog>

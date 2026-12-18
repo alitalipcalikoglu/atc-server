@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
 	addKeyAction,
+	generateKeyAction,
 	addRuleAction,
 	addUserAction,
 	banAction,
@@ -43,6 +44,7 @@ export const actions: Actions = {
 	deleteUser: refreshingFindings(deleteUserAction),
 	sudo: refreshingFindings(sudoAction),
 	addKey: refreshingFindings(addKeyAction),
+	generateKey: refreshingFindings(generateKeyAction),
 	removeKey: refreshingFindings(removeKeyAction),
 	f2bInstall: refreshingFindings(installFail2banAction),
 	f2bActive: refreshingFindings(fail2banActiveAction),

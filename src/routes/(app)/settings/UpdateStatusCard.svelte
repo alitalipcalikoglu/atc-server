@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ReleaseNotes from '#lib/components/app/ReleaseNotes.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
@@ -114,13 +115,9 @@
 				})}
 				{#if latest.prerelease}· {m.selfupdate_prerelease()}{/if}
 			</span>
-			<!-- A scrollable region must be reachable by keyboard. -->
-			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-			<pre
-				class="mt-2 max-h-56 overflow-auto rounded-md border bg-background p-3 font-sans text-sm whitespace-pre-wrap text-foreground"
-				tabindex="0"
-				aria-label={m.selfupdate_notes()}
-				data-testid="update-notes">{latest.notes || m.selfupdate_no_notes()}</pre>
+			<div class="mt-2">
+				<ReleaseNotes notes={latest.notes} testid="update-notes" />
+			</div>
 			{#if latest.htmlUrl}
 				<Button
 					href={latest.htmlUrl}

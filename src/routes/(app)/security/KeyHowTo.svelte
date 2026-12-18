@@ -4,13 +4,14 @@
 	import CommandBlock from '#lib/components/app/CommandBlock.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 	import * as m from '#lib/paraglide/messages.js';
+	import { sshConnectCommand } from '#lib/security.js';
 
 	let { user, port }: { user: string; port: number } = $props();
 
-	const connect = $derived(`ssh ${port === 22 ? '' : `-p ${port} `}${user}@${page.url.hostname}`);
+	const connect = $derived(sshConnectCommand(user, page.url.hostname, port));
 </script>
 
-<ol class="flex min-w-0 list-decimal flex-col gap-3 pl-5 text-sm" data-testid="key-howto">
+<ol class="flex min-w-0 flex-col gap-3 text-sm" data-testid="key-howto">
 	<li class="flex min-w-0 flex-col gap-2">
 		<span>{m.security_key_howto_make()}</span>
 		<CommandBlock command="ssh-keygen -t ed25519" label={m.security_key_howto_make_label()} />

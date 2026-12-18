@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RowIconButton from '#lib/components/app/RowIconButton.svelte';
 	import ShieldAlertIcon from '@lucide/svelte/icons/shield-alert';
 	import ShieldOffIcon from '@lucide/svelte/icons/shield-off';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -215,17 +216,12 @@
 			]}
 		>
 			{#snippet actions(b: Ban)}
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon"
-					class="tap"
-					aria-label={m.security_unban_label({ ip: b.ip })}
+				<RowIconButton
+					icon={ShieldOffIcon}
+					label={m.security_unban_label({ ip: b.ip })}
 					title={m.security_unban()}
 					onclick={() => (active = { kind: 'unban', jail: b.jail, ip: b.ip })}
-				>
-					<ShieldOffIcon />
-				</Button>
+				/>
 			{/snippet}
 		</RecordTable>
 	</SectionCard>

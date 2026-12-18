@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RowIconButton from '#lib/components/app/RowIconButton.svelte';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
@@ -6,7 +7,6 @@
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import ShieldOffIcon from '@lucide/svelte/icons/shield-off';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -152,18 +152,13 @@
 			<!-- stacked on phones: side by side they squeeze the name column under its badges -->
 			<div class="flex items-center gap-1 max-sm:flex-col">
 				{#if url}
-					<Button
+					<RowIconButton
+						icon={ExternalLinkIcon}
 						href={url}
-						target="_blank"
-						rel="noopener noreferrer"
-						variant="ghost"
-						size="icon"
-						class="tap"
-						aria-label={m.sites_visit({ name: s.name })}
+						external
+						label={m.sites_visit({ name: s.name })}
 						title={url}
-					>
-						<ExternalLinkIcon />
-					</Button>
+					/>
 				{/if}
 				<RowMenu label={m.sites_row_menu({ name: s.name })}>
 					<RowMenuItem

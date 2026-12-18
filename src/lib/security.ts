@@ -169,3 +169,21 @@ export type ActiveSecurity =
 	  }
 	| { kind: 'ban' }
 	| { kind: 'unban'; jail: string; ip: string };
+
+/** Name of a key file the panel makes: `id_ed25519_<host>_<user>`, safe as a file name anywhere. */
+export function keyFileName(host: string, user: string): string {
+	const safe = (s: string) =>
+		s.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|-+$/g, '') || 'server';
+	return `id_ed25519_${safe(host)}_${safe(user)}`;
+}
+
+/** The `ssh` line that connects as `user`; `keyFile` adds `-i` for a key outside the default names. */
+export function sshConnectCommand(
+	user: string,
+	host: string,
+	port: number,
+	keyFile?: string
+): string {
+	const key = keyFile ? `-i ${keyFile} ` : '';
+	return `ssh ${key}${port === 22 ? '' : `-p ${port} `}${user}@${host}`;
+}

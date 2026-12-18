@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';
 
-const audits: { action: string; target?: string }[] = [];
+const audits: { action: string; target?: string; all: string }[] = [];
 vi.mock('#lib/server/auth/guard.js', () => ({ requireSudo: () => undefined }));
 vi.mock('#lib/server/audit.js', () => ({
-	audit: (_actor: string, action: string, target?: string) => audits.push({ action, target })
+	audit: (_actor: string, action: string, target?: string, ...rest: unknown[]) =>
+		audits.push({ action, target, all: JSON.stringify([action, target, ...rest]) })
 }));
 
 import {
 	addKeyAction,
+	generateKeyAction,
 	addRuleAction,
 	banAction,
 	deleteRuleAction,
@@ -168,6 +170,20 @@ describe('security actions', () => {
 		expect(await sudoAction(event({ name: 'deploy', sudo: 'false' }))).toMatchObject({ ok: true });
 		expect(await sudoAction(event({ name: 'atc', sudo: 'false' }))).toMatchObject({ ok: false });
 		expect(await sudoAction(event({ name: 'root', sudo: 'false' }))).toMatchObject({ ok: false });
+	});
+
+	it('makes a key pair, adds the public half and hands the private half back only', async () => {
+		const out = (await generateKeyAction(event({ user: 'deploy' }))) as Record<string, unknown>;
+		expect(out).toMatchObject({ ok: true, fileName: 'id_ed25519_x_deploy' });
+		expect(out.privateKey).toMatch(/^-----BEGIN OPENSSH PRIVATE KEY-----/);
+		const keys = fakeSecurity().keys.deploy;
+		expect(keys).toHaveLength(1);
+		expect(keys[0].fingerprint).toBe(out.fingerprint);
+		expect(audits).toEqual([
+			expect.objectContaining({ action: 'security.ssh.key.generate', target: 'deploy' })
+		]);
+		expect(audits[0].all).not.toContain('PRIVATE KEY');
+		expect(await generateKeyAction(event({ user: 'nobody-here' }))).toMatchObject({ ok: false });
 	});
 
 	it('adds and removes keys and refuses a lockout', async () => {

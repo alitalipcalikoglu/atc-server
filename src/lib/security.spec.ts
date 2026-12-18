@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+	keyFileName,
+	sshConnectCommand,
 	canRevokeSudo,
 	isAddressOrCidr,
 	isIpAddress,
@@ -53,5 +55,22 @@ describe('guards', () => {
 		expect(wouldLockOut(true, ['atc'], 'atc')).toBe(false);
 		expect(wouldLockOut(false, ['atc'], 'atc')).toBe(true);
 		expect(wouldLockOut(false, ['atc', 'ops'], 'atc')).toBe(false);
+	});
+});
+
+describe('keyFileName', () => {
+	it('names the file after the server and the user, safe on every system', () => {
+		expect(keyFileName('panel.example.com', 'deploy')).toBe('id_ed25519_panel.example.com_deploy');
+		expect(keyFileName('10.0.0.5', 'root')).toBe('id_ed25519_10.0.0.5_root');
+		expect(keyFileName('[::1]', 'a b')).toBe('id_ed25519_1_a-b');
+	});
+});
+
+describe('sshConnectCommand', () => {
+	it('adds the port only when it is not 22 and the key file when one is given', () => {
+		expect(sshConnectCommand('deploy', 'h', 22)).toBe('ssh deploy@h');
+		expect(sshConnectCommand('deploy', 'h', 2222, '~/.ssh/k')).toBe(
+			'ssh -i ~/.ssh/k -p 2222 deploy@h'
+		);
 	});
 });

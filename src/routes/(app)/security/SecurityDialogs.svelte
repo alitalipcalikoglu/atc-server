@@ -1,5 +1,7 @@
 <script lang="ts">
 	import KeyHowTo from './KeyHowTo.svelte';
+	import KeyGenerated from './KeyGenerated.svelte';
+	import PageTabs from '#lib/components/app/PageTabs.svelte';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -59,8 +61,16 @@
 	// password
 	let password = $state('');
 	let confirm = $state('');
-	// key
+	// key: pasted (manual) or made by the server (auto), whose private half is shown once
+	const KEY_TABS = ['manual', 'auto'] as const;
+	type KeyTab = (typeof KEY_TABS)[number];
+	const keyTabLabels: Record<KeyTab, () => string> = {
+		manual: m.security_key_tab_manual,
+		auto: m.security_key_tab_auto
+	};
 	let keyText = $state('');
+	let keyTab = $state<KeyTab>('manual');
+	let generated = $state<{ fileName: string; privateKey: string } | null>(null);
 	// ban
 	let banIp = $state('');
 	let banJail = $state('');
@@ -81,7 +91,11 @@
 				password = '';
 				confirm = '';
 			}
-			if (kind === 'addKey') keyText = '';
+			if (kind === 'addKey') {
+				keyText = '';
+				keyTab = 'manual';
+				generated = null;
+			}
 			if (kind === 'ban') {
 				banIp = '';
 				banJail = jails[0]?.name ?? '';
@@ -306,32 +320,65 @@
 	{@const u = active.user}
 	<FormDialog
 		bind:open={dialogs.addKey.open}
+		size="md"
 		title={m.security_key_add_title({ name: u.name })}
 		description={m.security_key_add_desc({ name: u.name })}
-		action={act('addKey')}
+		action={act(keyTab === 'manual' ? 'addKey' : 'generateKey')}
 		fields={{ user: u.name }}
-		submitLabel={m.security_key_add_submit()}
-		onsuccess={() => toast.success(m.security_key_added({ name: u.name }))}
+		submitLabel={keyTab === 'manual'
+			? m.security_key_add_submit()
+			: m.security_key_generate_submit()}
+		keepOpen={keyTab === 'auto'}
+		disabled={generated !== null}
+		cancelLabel={generated ? m.job_close() : undefined}
+		onsuccess={(d: Record<string, unknown>) => {
+			if (keyTab === 'manual') {
+				toast.success(m.security_key_added({ name: u.name }));
+				return;
+			}
+			if (typeof d.fileName === 'string' && typeof d.privateKey === 'string')
+				generated = { fileName: d.fileName, privateKey: d.privateKey };
+			toast.success(m.security_key_generated({ name: u.name }));
+		}}
 	>
 		{#snippet children(errors: Record<string, string>)}
-			<KeyHowTo user={u.name} port={sshPort} />
-			<div class="flex min-w-0 flex-col gap-1.5">
-				<Label for="key-text">{m.security_field_key()}</Label>
-				<Textarea
-					id="key-text"
-					name="key"
-					rows={4}
-					class="tap font-mono"
-					required
-					aria-invalid={errors.key ? true : undefined}
-					bind:value={keyText}
-				/>
-				{#if errors.key}
-					<p class="text-sm text-destructive">{errors.key}</p>
-				{:else}
-					<Muted>{m.security_field_key_help()}</Muted>
-				{/if}
-			</div>
+			<PageTabs
+				tabs={KEY_TABS}
+				labels={keyTabLabels}
+				value={keyTab}
+				onselect={(t: KeyTab) => {
+					// a made key stays on screen until the dialog closes: it is shown only once
+					if (!generated) keyTab = t;
+				}}
+			>
+				{#snippet children(t: KeyTab)}
+					{#if t === 'manual'}
+						<KeyHowTo user={u.name} port={sshPort} />
+						<div class="flex min-w-0 flex-col gap-1.5">
+							<Label for="key-text">{m.security_field_key()}</Label>
+							<Textarea
+								id="key-text"
+								name="key"
+								rows={4}
+								class="tap font-mono"
+								required
+								aria-invalid={errors.key ? true : undefined}
+								bind:value={keyText}
+							/>
+							{#if errors.key}
+								<p class="text-sm text-destructive">{errors.key}</p>
+							{:else}
+								<Muted>{m.security_field_key_help()}</Muted>
+							{/if}
+						</div>
+					{:else if generated}
+						<KeyGenerated user={u.name} port={sshPort} {...generated} />
+					{:else}
+						<p class="text-sm">{m.security_key_auto_intro({ name: u.name })}</p>
+						<Muted>{m.security_key_auto_note()}</Muted>
+					{/if}
+				{/snippet}
+			</PageTabs>
 		{/snippet}
 	</FormDialog>
 {:else if active?.kind === 'removeKey'}

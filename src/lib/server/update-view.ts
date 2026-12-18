@@ -8,7 +8,9 @@ import {
 	peekUpdate,
 	updateStatus
 } from '#lib/server/updates.js';
-import { cleanNotes, type UpdateRunView } from '#lib/updates.js';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { changelogSection, cleanNotes, type UpdateRunView } from '#lib/updates.js';
 
 export type ReleaseView = {
 	version: string;
@@ -32,13 +34,27 @@ export type UpdatesData = {
 	/** Installed releases; null when the agent could not be asked. */
 	releases: {
 		current: string | null;
-		items: { path: string; version: string; installedAt: string }[];
+		/** `notes`: the version's section of the CHANGELOG.md that release shipped with. */
+		items: { path: string; version: string; installedAt: string; notes: string }[];
 	} | null;
 	/** The run recorded before the panel restarted, with its state read once. */
 	last: UpdateRunView | null;
 };
 
 const soft = <T>(work: Promise<T>): Promise<T | null> => work.catch(() => null);
+
+/**
+ * A release's own notes, read from the CHANGELOG.md in its directory: no network, private
+ * repositories and checkout installs included. The fake releases of the tests read this checkout's.
+ */
+export async function releaseNotes(path: string, version: string): Promise<string> {
+	const dir = process.env.ATC_E2E_FAKE_STATS === '1' ? process.cwd() : path;
+	try {
+		return changelogSection(await readFile(join(dir, 'CHANGELOG.md'), 'utf8'), version);
+	} catch {
+		return '';
+	}
+}
 
 export async function loadLastRun(): Promise<UpdateRunView | null> {
 	const state = lastUpdate();
@@ -83,7 +99,17 @@ export async function loadUpdates(): Promise<UpdatesData> {
 				: null,
 			error: peek?.error ?? null
 		},
-		releases: releases ? { current: releases.current, items: releases.releases } : null,
+		releases: releases
+			? {
+					current: releases.current,
+					items: await Promise.all(
+						releases.releases.map(async (r) => ({
+							...r,
+							notes: await releaseNotes(r.path, r.version)
+						}))
+					)
+				}
+			: null,
 		last
 	};
 }

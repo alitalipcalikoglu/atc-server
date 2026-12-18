@@ -5,6 +5,8 @@ import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { guarded, invalid, startAudited, type Outcome } from '#lib/server/action-kit.js';
 import { parseForm } from '#lib/server/forms.js';
+import { generateEd25519 } from '#lib/server/ssh-keygen.js';
+import { keyFileName } from '#lib/security.js';
 import {
 	addFirewallRule,
 	addKey,
@@ -268,6 +270,29 @@ export async function addKeyAction(event: RequestEvent): Promise<Outcome> {
 	return outcome.ok
 		? outcome
 		: invalid('addKey', m.security_error_invalid(), { key: m.security_error_key() });
+}
+
+/**
+ * Makes a key pair here, adds its public half for the user and hands the private half back once:
+ * it is in this response only, never stored, logged or audited (the audit records the fingerprint).
+ */
+export async function generateKeyAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ user: unixName }).strict());
+	if (!parsed.data) return invalid('generateKey', m.security_error_invalid());
+	const { user } = parsed.data;
+	if (!(await knownUser(user))) return invalid('generateKey', m.security_error_user_gone());
+	const host = event.url.hostname;
+	const made = generateEd25519(`${user}@${host}`);
+	return guarded(event, AREA, 'ssh.key.generate', user, async () => {
+		const added = await addKey(user, made.publicKey);
+		return {
+			user,
+			fingerprint: added.fingerprint,
+			privateKey: made.privateKey,
+			fileName: keyFileName(host, user)
+		};
+	});
 }
 
 export async function removeKeyAction(event: RequestEvent): Promise<Outcome> {

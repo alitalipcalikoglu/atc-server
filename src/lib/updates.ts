@@ -42,6 +42,17 @@ export function cleanNotes(notes: string): string {
 	return t.length > NOTES_MAX ? `${t.slice(0, NOTES_MAX)}…` : t;
 }
 
+/** The notes of one version in a Keep a Changelog file (`## [1.2.3] - date` up to the next `## `). */
+export function changelogSection(text: string, version: string): string {
+	const want = version.replace(/^v/, '');
+	const lines = text.replace(/\r\n/g, '\n').split('\n');
+	const start = lines.findIndex((l) => l.startsWith(`## [${want}]`));
+	if (start < 0) return '';
+	const rest = lines.slice(start + 1);
+	const end = rest.findIndex((l) => l.startsWith('## '));
+	return cleanNotes((end < 0 ? rest : rest.slice(0, end)).join('\n'));
+}
+
 /** Where the progress dialog stands after one poll attempt. */
 export type PollOutcome = { kind: 'status'; run: UpdateRunView } | { kind: 'restarting' };
 

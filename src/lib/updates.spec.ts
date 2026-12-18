@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	changelogSection,
 	cleanNotes,
 	formatVersion,
 	isFinished,
@@ -61,5 +62,26 @@ describe('updates helpers', () => {
 				log: ['x']
 			}
 		});
+	});
+});
+
+describe('changelogSection', () => {
+	const log = [
+		'# Changes',
+		'## [Unreleased]',
+		'## [1.2.0] - 2026-12-01',
+		'### Added',
+		'- two',
+		'',
+		'## [1.1.0] - 2026-11-01',
+		'- one'
+	].join('\r\n');
+	it("takes one version's notes up to the next version", () => {
+		expect(changelogSection(log, '1.2.0')).toBe('### Added\n- two');
+		expect(changelogSection(log, 'v1.1.0')).toBe('- one');
+	});
+	it('is empty for a version the file does not list', () => {
+		expect(changelogSection(log, '1.0.0')).toBe('');
+		expect(changelogSection(log, '1.2')).toBe('');
 	});
 });
