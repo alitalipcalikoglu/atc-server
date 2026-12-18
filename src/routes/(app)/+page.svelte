@@ -6,6 +6,14 @@
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
 	import SetupCard from './SetupCard.svelte';
+	import BackupPlanDialog from '#lib/components/backup/BackupPlanDialog.svelte';
+	import TwoFactorCards from '#lib/components/account/TwoFactorCards.svelte';
+	import ViewDialog from '#lib/components/app/ViewDialog.svelte';
+	import ChannelFormDialog from '#lib/components/notify/ChannelFormDialog.svelte';
+	import ServiceDialog from '#lib/components/service/ServiceDialog.svelte';
+	import { toast } from 'svelte-sonner';
+	import { routeAction } from '#lib/action-url.js';
+	import { RowActions } from '#lib/row-actions.svelte.js';
 	import StatTile from '#lib/components/app/StatTile.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
@@ -25,6 +33,28 @@
 		data.disk.usedPercent >= 90 ? 'err' : data.disk.usedPercent >= 80 ? 'warn' : 'ok'
 	);
 	const loadTone = $derived(data.load1 > data.cores ? 'warn' : 'ok');
+	// setup rows fixed here in a dialog, with the same parts as their own pages
+	let backupOpen = $state(false);
+	let twoFactorOpen = $state(false);
+	let channelOpen = $state(false);
+	let caddyOpen = $state(false);
+	const verbs = new RowActions();
+	// a channel added here can be tried at once, from the toast that names it
+	function channelSaved(d: Record<string, unknown>): void {
+		const name = String(d.name);
+		const id = typeof d.id === 'string' ? d.id : null;
+		toast.success(m.notif_channel_created({ name }), {
+			action: id
+				? {
+						label: m.notif_channel_test(),
+						onClick: () =>
+							void verbs.run(routeAction('/notifications', 'channelTest'), { id }, (r) =>
+								m.notif_test_sent({ kind: String(r.kind) })
+							)
+					}
+				: undefined
+		});
+	}
 </script>
 
 <PageTitle section={m.nav_panel()} />
@@ -103,7 +133,16 @@
 </CardGrid>
 
 <CardGrid>
-	<SetupCard setup={data.setup} agentSocketPath={data.install.agentSocketPath}>
+	<SetupCard
+		setup={data.setup}
+		agentSocketPath={data.install.agentSocketPath}
+		dialogs={{
+			backup: () => (backupOpen = true),
+			twoFactor: () => (twoFactorOpen = true),
+			notifications: () => (channelOpen = true),
+			...(data.caddy ? { caddy: () => (caddyOpen = true) } : {})
+		}}
+	>
 		{#if data.updates}
 			{@const updates = data.updates}
 			<div data-testid="home-updates">
@@ -188,3 +227,12 @@
 		</SectionCard>
 	{/if}
 </CardGrid>
+
+<BackupPlanDialog bind:open={backupOpen} plan={data.backupPlan} />
+<ViewDialog bind:open={twoFactorOpen} title={m.setup_2fa_dialog_title()} testid="two-factor-dialog">
+	<TwoFactorCards security={data.security} />
+</ViewDialog>
+<ChannelFormDialog bind:open={channelOpen} onsaved={channelSaved} />
+{#if data.caddy}
+	<ServiceDialog bind:open={caddyOpen} name={data.caddy.name} service={data.caddy.service} />
+{/if}

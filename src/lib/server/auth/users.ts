@@ -88,3 +88,11 @@ export async function verifySecondFactor(
 		.run();
 	return res.changes > 0 ? 'totp' : null;
 }
+
+/** What the two-step cards show for an account (Settings › Security, the panel home's dialog). */
+export function twoFactorSummary(row: UserRow): {
+	totpEnabled: boolean;
+	recoveryRemaining: number;
+} {
+	return { totpEnabled: row.totpEnabled, recoveryRemaining: recoveryHashes(row).length };
+}

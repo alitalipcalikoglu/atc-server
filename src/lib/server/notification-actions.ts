@@ -178,9 +178,12 @@ export async function channelSaveAction(event: RequestEvent): Promise<Outcome> {
 		row ? 'channel.update' : 'channel.create',
 		d.name,
 		() => {
-			if (row) updateChannel(row.id, { ...common, config: cfg });
-			else createChannel({ kind: d.kind, config: cfg, ...common });
-			return { name: d.name, created: !row };
+			if (row) {
+				updateChannel(row.id, { ...common, config: cfg });
+				return { id: row.id, name: d.name, created: false };
+			}
+			const made = createChannel({ kind: d.kind, config: cfg, ...common });
+			return { id: made.id, name: d.name, created: true };
 		},
 		{ kind: d.kind }
 	);

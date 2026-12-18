@@ -9,8 +9,11 @@
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 
 	let {
+		action = '?/action',
 		children
 	}: {
+		/** The `action` form action that runs the verb; another page's when shown in a dialog. */
+		action?: string;
 		children: Snippet<[(unit: string, verb: ServiceAction) => void, boolean]>;
 	} = $props();
 
@@ -70,7 +73,7 @@
 </script>
 
 <!-- hidden carrier form: an empty block element would still claim a gap slot in the page's flex column -->
-<form bind:this={form} method="POST" action="?/action" class="hidden" use:enhance={send.enhance}>
+<form bind:this={form} method="POST" {action} class="hidden" use:enhance={send.enhance}>
 	<input type="hidden" name="unit" value={submitted.unit} />
 	<input type="hidden" name="verb" value={submitted.verb} />
 </form>

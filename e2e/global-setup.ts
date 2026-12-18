@@ -87,9 +87,18 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
 	await expect(page.locator('h1')).toHaveText('Panel');
 
 	// Settings › Security enables it: QR + key, a wrong code is refused, the right one shows the
-	// recovery codes once.
-	const enableTotp = async (): Promise<{ secret: string; counter: number; codes: string[] }> => {
-		await page.goto('/settings?tab=security');
+	// recovery codes once. The panel home's setup card does the same in a dialog with the same cards.
+	const enableTotp = async (
+		via: 'settings' | 'home'
+	): Promise<{ secret: string; counter: number; codes: string[] }> => {
+		if (via === 'home') {
+			await page.goto('/');
+			await page
+				.locator('[data-testid="setup-check"][data-id="twoFactor"]')
+				.getByRole('button', { name: 'Ayarla: İki adımlı doğrulama' })
+				.click();
+			await expect(page.getByTestId('two-factor-dialog')).toBeVisible();
+		} else await page.goto('/settings?tab=security');
 		const row = page.getByTestId('totp-row');
 		await expect(page.getByTestId('totp-state')).toContainText('Devre dışı');
 		await row.getByRole('button', { name: 'Etkinleştir' }).click();
@@ -109,9 +118,11 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
 		const codes = await page.getByTestId('recovery-codes').locator('li').allInnerTexts();
 		expect(codes).toHaveLength(10);
 		await expect(page.getByTestId('totp-state')).toContainText('Etkin');
+		if (via === 'home') await expect(page).toHaveURL(/\/$/);
 		return { secret, counter, codes };
 	};
-	await enableTotp();
+	await enableTotp('home');
+	await page.goto('/settings?tab=security');
 
 	// Turned off again, the password alone signs in; a fresh browser context checks that.
 	await page.getByRole('button', { name: 'Devre dışı bırak…' }).click();
@@ -129,7 +140,7 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
 	await plain.close();
 
 	// Enabled again for the suites: they sign in with password + code.
-	const { secret, counter, codes: recoveryCodes } = await enableTotp();
+	const { secret, counter, codes: recoveryCodes } = await enableTotp('settings');
 
 	expect(problems, 'console errors and page errors during setup').toEqual([]);
 	recordTotpCounter(counter);

@@ -262,6 +262,46 @@ ownTest('edits the plan with validation, switches and a retention summary', asyn
 	);
 });
 
+ownTest(
+	"the panel home sets the backup plan in a dialog, with the plan page's parts",
+	async ({ own }, t) => {
+		ownTest.skip(isPhone(t), 'shared fake host state');
+		const { page } = own;
+		await page.goto('/backups?tab=plan');
+		const pageSwitch = page.getByRole('switch', { name: 'Otomatik yedek' });
+		await pageSwitch.click();
+		await expect(page.getByText('Otomatik yedek kapatıldı')).toBeVisible();
+
+		// off: the home's setup row opens the dialog instead of sending to the backups page
+		await page.goto('/');
+		const row = page.locator('[data-testid="setup-check"][data-id="backup"]');
+		await expect(row).toHaveAttribute('data-state', 'todo');
+		await row.getByRole('button', { name: 'Ayarla: Otomatik yedek' }).click();
+		const dialog = page.getByTestId('backup-plan-dialog');
+		await expect(dialog.getByRole('heading', { name: 'Yedek planı' })).toBeVisible();
+		await expect(page).toHaveURL(/\/$/);
+		// the same switch and schedule form as Backups › Plan
+		await expect(dialog.getByTestId('plan-time-form')).toBeVisible();
+		await dialog.getByRole('combobox', { name: 'Sıklık' }).click();
+		await page.getByRole('option', { name: 'Haftalık Pazar 04:00' }).click();
+		await dialog.getByRole('button', { name: 'Zamanlamayı kaydet' }).click();
+		await expect(page.getByText('Zamanlama kaydedildi')).toBeVisible();
+		await dialog.getByRole('switch', { name: 'Otomatik yedek' }).click();
+		await expect(page.getByText('Otomatik yedek açıldı')).toBeVisible();
+		await expect(dialog.getByRole('switch', { name: 'Otomatik yedek' })).toBeChecked();
+		await expect(page).toHaveURL(/\/$/);
+
+		// saved for the plan page too; the nightly preset goes back for the next tests
+		await page.goto('/backups?tab=plan');
+		await expect(pageSwitch).toBeChecked();
+		await expect(page.getByRole('combobox', { name: 'Sıklık' })).toHaveText('Haftalık Pazar 04:00');
+		await page.getByRole('combobox', { name: 'Sıklık' }).click();
+		await page.getByRole('option', { name: 'Her gece 03:00' }).click();
+		await page.getByRole('button', { name: 'Zamanlamayı kaydet' }).click();
+		await expect(page.getByText('Zamanlama kaydedildi')).toBeVisible();
+	}
+);
+
 ownTest('backs up files and a database, then lists, restores and pulls', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake host state');
 	const { page } = own;

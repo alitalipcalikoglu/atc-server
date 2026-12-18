@@ -10,7 +10,7 @@ import {
 	setSessionDays,
 	revokeSession
 } from '#lib/server/auth/sessions.js';
-import { getUserById, recoveryHashes, USERNAME_RE } from '#lib/server/auth/users.js';
+import { USERNAME_RE, getUserById, twoFactorSummary } from '#lib/server/auth/users.js';
 import { audit } from '#lib/server/audit.js';
 import { SESSION_DAYS } from '#lib/session-lifetime.js';
 import { applyDateTimePrefs, loadDateTimePrefs } from '#lib/server/datetime-prefs.js';
@@ -85,7 +85,7 @@ export const load: PageServerLoad = async (event) => {
 			? { values: getMaintenance(), status: recordStatus(), logs, restores }
 			: null,
 		account: { username: current.username },
-		security: { totpEnabled: row.totpEnabled, recoveryRemaining: recoveryHashes(row).length },
+		security: twoFactorSummary(row),
 		currentSessionId: locals.session!.id,
 		dateTime: loadDateTimePrefs(),
 		zones: onGeneral ? zoneOptions() : [],
@@ -409,7 +409,7 @@ export const actions: Actions = {
 		if (!parsed.data) return { kind: 'totp' as const, error: m.error_form_invalid() };
 		const row = getUserById(event.locals.user!.id)!;
 		if (row.totpEnabled) return { kind: 'totp' as const, error: m.settings_2fa_already_enabled() };
-		return totpSetup(row.username, generateTotpSecret());
+		return { ...(await totpSetup(row.username, generateTotpSecret())), ok: true as const };
 	},
 
 	totpEnable: async (event) => {
@@ -450,7 +450,7 @@ export const actions: Actions = {
 			.where(eq(user.id, row.id))
 			.run();
 		audit(row.username, 'account.totp.enable', undefined, undefined, getClientAddress());
-		return { kind: 'codes' as const, codes, enabled: true as const };
+		return { kind: 'codes' as const, codes, enabled: true as const, ok: true as const };
 	},
 
 	totpDisable: async (event) => {
@@ -470,7 +470,7 @@ export const actions: Actions = {
 			.where(eq(user.id, locals.user!.id))
 			.run();
 		audit(locals.user!.username, 'account.totp.disable', undefined, undefined, getClientAddress());
-		return { kind: 'totp' as const, disabled: true as const };
+		return { kind: 'totp' as const, disabled: true as const, ok: true as const };
 	},
 
 	regenerateCodes: async (event) => {
@@ -494,7 +494,7 @@ export const actions: Actions = {
 			undefined,
 			getClientAddress()
 		);
-		return { kind: 'codes' as const, codes };
+		return { kind: 'codes' as const, codes, ok: true as const };
 	},
 
 	sessionDays: async (event) => {

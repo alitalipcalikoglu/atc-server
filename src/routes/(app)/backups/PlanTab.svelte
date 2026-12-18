@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { cronPreview } from '#lib/cron-preview.svelte.js';
+	import BackupPlanSwitch from '#lib/components/backup/BackupPlanSwitch.svelte';
+	import BackupTimeForm from '#lib/components/backup/BackupTimeForm.svelte';
 	import FolderSearchIcon from '@lucide/svelte/icons/folder-search';
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
@@ -11,51 +12,39 @@
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import NumberField from '#lib/components/app/NumberField.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
-	import TextField from '#lib/components/app/TextField.svelte';
 	import TextareaField from '#lib/components/app/TextareaField.svelte';
 	import { act } from '#lib/action-url.js';
 	import {
 		POLICY_FIELDS,
 		POLICY_MAX,
-		checkPresetCron,
-		checkPresetFor,
-		presetCron,
-		presetFor,
 		retentionPresetFor,
 		retentionPresetPolicy,
 		retentionSummary,
 		type PolicyField,
 		type PolicyValues
 	} from '#lib/backups.js';
-	import { checkPresetOptions, presetOptions, retentionPresetOptions } from '#lib/backup-labels.js';
-	import { formatDateTime } from '#lib/format.js';
+	import { retentionPresetOptions } from '#lib/backup-labels.js';
 	import type { BackupData, PlanView } from '#lib/server/backup-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { syncForm } from '#lib/form-sync.svelte.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
-	import Muted from '#lib/components/app/Muted.svelte';
 
 	let { data }: { data: BackupData } = $props();
 
 	const plan = $derived(data.plan);
 
-	// The plan is edited in three sections, each its own form and save button, all posting to the
+	// The plan is edited in sections (the time one is BackupTimeForm), each its own form and save button, all posting to the
 	// same action: a field that is not posted keeps its saved value.
-	type Section = 'time' | 'scope' | 'retention';
+	type Section = 'scope' | 'retention';
 	const section = (done: () => string): FormSubmit =>
 		new FormSubmit({ onok: () => toast.success(done()) });
 	const forms: Record<Section, FormSubmit> = {
-		time: section(m.backup_time_saved),
 		scope: section(m.backup_scope_saved),
 		retention: section(m.backup_retention_saved)
 	};
 
-	let cron = $state('');
-	let preset = $state('custom');
-	let checkCron = $state('');
-	let checkPreset = $state('custom');
 	let extraPaths = $state('');
 	let exclude = $state('');
 	// which textarea the path picker appends to
@@ -83,10 +72,6 @@
 	syncForm(
 		() => plan,
 		(p) => {
-			cron = p.cron;
-			preset = presetFor(p.cron);
-			checkCron = p.checkCron;
-			checkPreset = checkPresetFor(p.checkCron);
 			extraPaths = p.extraPaths.join('\n');
 			exclude = p.exclude.join('\n');
 			for (const f of POLICY_FIELDS) policy[f] = String(p.policy[f]);
@@ -121,31 +106,6 @@
 		{ flag: 'includeDocker', label: m.backup_src_docker, desc: m.backup_src_docker_desc }
 	];
 	const flagValue = (p: PlanView, f: (typeof flags)[number]['flag']): boolean => p[f];
-	// the next runs follow the form while it is edited, before it is saved
-	const runsPreview = cronPreview(
-		() => cron,
-		() => ({ expr: plan.cron, runs: data.nextRuns }),
-		2
-	);
-	const checkPreview = cronPreview(
-		() => checkCron,
-		() => ({ expr: plan.checkCron, runs: data.nextCheck ? [data.nextCheck] : [] }),
-		1
-	);
-	const cronHelp = $derived(
-		!runsPreview.valid
-			? m.backup_cron_invalid_preview()
-			: runsPreview.runs.length > 0
-				? m.backup_cron_next({ times: runsPreview.runs.map(formatDateTime).join(', ') })
-				: m.backup_cron_help()
-	);
-	const checkHelp = $derived(
-		!checkPreview.valid
-			? m.backup_cron_invalid_preview()
-			: checkPreview.runs[0]
-				? m.backup_check_cron_next({ time: formatDateTime(checkPreview.runs[0]) })
-				: m.backup_check_cron_help()
-	);
 	const names = $derived(data.databases.map((d) => d.name));
 </script>
 
@@ -155,16 +115,7 @@
 		description={m.backup_schedule_desc()}
 		layout="rows"
 	>
-		<SwitchRow
-			label={m.backup_schedule_switch()}
-			description={m.backup_schedule_switch_desc()}
-			checked={plan.enabled}
-			live={{
-				action: 'planFlag',
-				fields: (on) => ({ flag: 'enabled', value: String(on) }),
-				done: (on) => (on ? m.backup_schedule_on() : m.backup_schedule_off())
-			}}
-		/>
+		<BackupPlanSwitch enabled={plan.enabled} />
 		{#each flags as f (f.flag)}
 			<SwitchRow
 				label={f.label()}
@@ -180,77 +131,12 @@
 	</SectionCard>
 
 	<SectionCard title={m.backup_time_title()} description={m.backup_time_desc()}>
-		<form
-			method="POST"
-			action={act('plan')}
-			class="flex flex-col gap-4"
-			data-testid="plan-time-form"
-			use:enhance={forms.time.enhance}
-		>
-			<FormError message={forms.time.error ?? undefined} />
-			<SelectField
-				id="plan-preset"
-				name="cronPreset"
-				label={m.backup_preset_label()}
-				options={presetOptions()}
-				bind:value={
-					() => preset,
-					(v) => {
-						preset = v;
-						const c = presetCron(v);
-						if (c) cron = c;
-					}
-				}
-			/>
-			{#if preset === 'custom'}
-				<TextField
-					id="plan-cron"
-					name="cron"
-					label={m.backup_cron_label()}
-					help={cronHelp}
-					error={forms.time.fieldErrors.cron}
-					bind:value={cron}
-					required
-				/>
-			{:else}
-				<input type="hidden" name="cron" value={cron} />
-				<Muted data-testid="cron-next">{cronHelp}</Muted>
-			{/if}
-			<SelectField
-				id="plan-check-preset"
-				name="checkPreset"
-				label={m.backup_check_preset_label()}
-				options={checkPresetOptions()}
-				bind:value={
-					() => checkPreset,
-					(v) => {
-						checkPreset = v;
-						const c = checkPresetCron(v);
-						if (c !== undefined) checkCron = c;
-					}
-				}
-			/>
-			{#if checkPreset === 'custom'}
-				<TextField
-					id="plan-check-cron"
-					name="checkCron"
-					label={m.backup_check_cron_label()}
-					help={checkHelp}
-					error={forms.time.fieldErrors.checkCron}
-					bind:value={checkCron}
-				/>
-			{:else}
-				<input type="hidden" name="checkCron" value={checkCron} />
-				{#if checkCron}
-					<Muted data-testid="check-next">{checkHelp}</Muted>
-				{/if}
-			{/if}
-			<div class="flex justify-end">
-				<LoadingButton type="submit" loading={forms.time.busy} class="tap">
-					{m.backup_time_save()}
-				</LoadingButton>
-			</div>
-		</form>
+		<BackupTimeForm
+			cron={plan.cron}
+			checkCron={plan.checkCron}
+			nextRuns={data.nextRuns}
+			nextCheck={data.nextCheck}
+		/>
 	</SectionCard>
 
 	<SectionCard

@@ -15,8 +15,15 @@
 	let {
 		setup,
 		agentSocketPath,
+		dialogs = {},
 		children
-	}: { setup: SetupStatus; agentSocketPath: string; children?: Snippet } = $props();
+	}: {
+		setup: SetupStatus;
+		agentSocketPath: string;
+		/** Rows fixed in a dialog on this page instead of on their own page. */
+		dialogs?: Partial<Record<SetupCheckId, () => void>>;
+		children?: Snippet;
+	} = $props();
 
 	const tones: Record<SetupState, Tone> = {
 		ok: 'ok',
@@ -84,7 +91,16 @@
 			<SettingRow label={labels[c.id]()} description={helps[c.id]()}>
 				{#snippet control()}
 					<StatusBadge tone={tones[c.state]} text={badge(c)} />
-					{#if c.href}
+					{#if c.state !== 'ok' && dialogs[c.id]}
+						<Button
+							variant="secondary"
+							class="tap"
+							aria-label={m.setup_open_label({ name: labels[c.id]() })}
+							onclick={dialogs[c.id]}
+						>
+							{m.setup_open_dialog()}
+						</Button>
+					{:else if c.href}
 						<Button
 							href={href(c.href)}
 							variant="secondary"

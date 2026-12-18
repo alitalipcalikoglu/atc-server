@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TwoFactorCards from '#lib/components/account/TwoFactorCards.svelte';
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
 	import XIcon from '@lucide/svelte/icons/x';
@@ -63,9 +64,6 @@
 	const passwordSend = new PageSubmit({ reset: true });
 	const usernameForm = $derived(form?.kind === 'username' ? form : undefined);
 	const passwordForm = $derived(form?.kind === 'password' ? form : undefined);
-	const codesForm = $derived(form?.kind === 'codes' ? form : undefined);
-	const totpForm = $derived(form?.kind === 'totp' ? form : undefined);
-	const totpSend = new PageSubmit();
 	const sessionsForm = $derived(form?.kind === 'sessions' ? form : undefined);
 	const nameForm = $derived(form?.kind === 'name' ? form : undefined);
 	const nameValue = $derived(nameForm?.values?.appName ?? data.appName);
@@ -386,141 +384,7 @@
 						{/snippet}
 					</RecordTable>
 				</SectionCard>
-				<div class="flex min-w-0 flex-col gap-section">
-					<SectionCard
-						title={m.settings_security_title()}
-						description={m.settings_security_description()}
-						layout="rows"
-					>
-						<SettingRow label={m.settings_2fa_label()} description={m.settings_2fa_description()}>
-							{#snippet badge()}
-								<span data-testid="totp-state">
-									<StatusBadge
-										tone={data.security.totpEnabled ? 'ok' : 'warn'}
-										text={data.security.totpEnabled ? m.status_enabled() : m.status_disabled()}
-									/>
-								</span>
-							{/snippet}
-							{#snippet control()}
-								<div class="flex flex-wrap items-center justify-end gap-2" data-testid="totp-row">
-									{#if data.security.totpEnabled}
-										<ConfirmForm
-											action="?tab=security&/totpDisable"
-											label={m.settings_2fa_disable_action()}
-											title={m.settings_2fa_disable_title()}
-											description={m.settings_2fa_disable_description({
-												count: data.security.recoveryRemaining
-											})}
-											confirmLabel={m.settings_2fa_disable_confirm()}
-										/>
-									{:else}
-										<form
-											method="POST"
-											action="?tab=security&/totpBegin"
-											use:enhance={totpSend.enhance}
-										>
-											<LoadingButton type="submit" variant="secondary" loading={totpSend.busy}>
-												{m.settings_2fa_enable_action()}
-											</LoadingButton>
-										</form>
-									{/if}
-								</div>
-							{/snippet}
-						</SettingRow>
-						{#if data.security.totpEnabled}
-							<SettingRow
-								label={m.settings_recovery_label()}
-								description={m.settings_recovery_description({
-									count: data.security.recoveryRemaining
-								})}
-							>
-								{#snippet control()}
-									<ConfirmForm
-										action="?tab=security&/regenerateCodes"
-										label={m.settings_recovery_action()}
-										title={m.settings_recovery_confirm_title()}
-										description={m.settings_recovery_confirm_description({
-											count: data.security.recoveryRemaining
-										})}
-										confirmLabel={m.settings_recovery_confirm()}
-									/>
-								{/snippet}
-							</SettingRow>
-						{/if}
-					</SectionCard>
-					{#if totpForm?.disabled}
-						<Notice tone="ok" title={m.settings_2fa_disabled()} />
-					{:else if totpForm?.error}
-						<div><FormError message={totpForm.error} /></div>
-					{/if}
-					{#if totpForm?.secret}
-						<SectionCard
-							title={m.settings_2fa_setup_title()}
-							description={m.totp_setup_intro()}
-							layout="stack"
-							data-testid="totp-setup"
-						>
-							<div
-								class="mx-auto size-48 overflow-hidden rounded-md border"
-								role="img"
-								aria-label={m.totp_qr_label()}
-								data-testid="totp-qr"
-							>
-								<!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG generated server-side from our own otpauth URI -->
-								{@html totpForm.qrSvg}
-							</div>
-							<TextField
-								id="totp-secret"
-								name="secret-shown"
-								label={m.totp_secret_label()}
-								help={m.totp_secret_help()}
-								value={totpForm.secret}
-								readonly
-							/>
-							<form
-								method="POST"
-								action="?tab=security&/totpEnable"
-								class="flex flex-col gap-4"
-								use:enhance={totpSend.enhance}
-							>
-								<input type="hidden" name="secret" value={totpForm.secret} />
-								<TextField
-									id="totp-code"
-									name="code"
-									label={m.auth_totp_code_label()}
-									help={m.auth_totp_code_help()}
-									error={totpForm.fieldErrors?.code}
-									autocomplete="one-time-code"
-									inputmode="numeric"
-									maxlength={8}
-									required
-								/>
-								<div>
-									<LoadingButton type="submit" loading={totpSend.busy}>
-										{m.totp_verify_submit()}
-									</LoadingButton>
-								</div>
-							</form>
-						</SectionCard>
-					{/if}
-					{#if codesForm?.codes}
-						<SectionCard
-							title={codesForm.enabled
-								? m.settings_2fa_enabled_title()
-								: m.settings_new_codes_title()}
-							description={m.settings_new_codes_description()}
-						>
-							<ul
-								class="grid grid-cols-2 gap-2 rounded-md border p-3 font-mono text-sm"
-								data-testid="recovery-codes"
-							>
-								{#each codesForm.codes as code (code)}
-									<li>{code}</li>
-								{/each}
-							</ul>
-						</SectionCard>
-					{/if}
-				</div>
+				<TwoFactorCards security={data.security} />
 			</CardGrid>
 		{:else if t === 'maintenance'}
 			{#if data.maintenance}

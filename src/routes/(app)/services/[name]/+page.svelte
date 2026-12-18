@@ -1,10 +1,10 @@
 <script lang="ts">
+	import ServiceDetails from '#lib/components/service/ServiceDetails.svelte';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
-	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import LogView from '#lib/components/app/LogView.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
@@ -12,11 +12,11 @@
 	import ServiceActionMenu from '#lib/components/app/ServiceActionMenu.svelte';
 	import ServiceActionRunner from '#lib/components/app/ServiceActionRunner.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import { formatBytes, formatDateTime } from '#lib/format.js';
+	import { formatBytes } from '#lib/format.js';
 	import { toLogRow } from '#lib/journal.js';
 	import { clearedText } from '#lib/log-clear.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { enabledLabel, resultLabel, stateLabel } from '#lib/service-labels.js';
+	import { stateLabel } from '#lib/service-labels.js';
 	import { activeTone, isProtectedUnit } from '#lib/services.js';
 	import type { PageProps } from './$types';
 	import EraserIcon from '@lucide/svelte/icons/eraser';
@@ -30,43 +30,7 @@
 	const journalHref = $derived(
 		`${href('/services')}?${new SvelteURLSearchParams({ tab: 'journal', unit: data.name })}`
 	);
-	const dash = '—';
 	const rows = $derived(data.journal.map((e, i) => toLogRow(e, i)));
-	const items = $derived(
-		data.service
-			? [
-					{ label: m.services_detail_description(), value: data.service.description || dash },
-					{ label: m.services_detail_load(), value: data.service.load, mono: true },
-					{ label: m.services_detail_active(), value: stateLabel(data.service.active) },
-					{ label: m.services_detail_sub(), value: data.service.sub, mono: true },
-					{ label: m.services_detail_enabled(), value: enabledLabel(data.service.enabled) },
-					{
-						label: m.services_detail_pid(),
-						value: data.service.mainPid > 0 ? String(data.service.mainPid) : dash,
-						mono: true
-					},
-					{
-						label: m.services_detail_started(),
-						value: data.service.startedAt ? formatDateTime(data.service.startedAt) : dash
-					},
-					{
-						label: m.services_detail_memory(),
-						value: data.service.memoryBytes === null ? dash : formatBytes(data.service.memoryBytes)
-					},
-					{
-						label: m.services_detail_cpu(),
-						value: data.service.cpuNs === null ? dash : `${(data.service.cpuNs / 1e9).toFixed(1)} s`
-					},
-					{ label: m.services_detail_restarts(), value: String(data.service.restarts) },
-					{
-						label: m.services_detail_fragment(),
-						value: data.service.fragmentPath || dash,
-						mono: true
-					},
-					{ label: m.services_detail_result(), value: resultLabel(data.service.result) }
-				]
-			: []
-	);
 </script>
 
 <PageTitle section={`${data.name} · ${m.nav_services()}`} />
@@ -103,7 +67,7 @@
 						{run}
 					/>
 				{/snippet}
-				<KeyValue {items} />
+				<ServiceDetails service={data.service} />
 			</SectionCard>
 			<SectionCard
 				title={m.services_detail_journal_title()}

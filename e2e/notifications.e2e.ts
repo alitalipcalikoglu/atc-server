@@ -33,6 +33,41 @@ ownTest(
 );
 
 ownTest(
+	'the panel home adds a channel in the same dialog and tests it from the toast',
+	async ({ own }, t) => {
+		ownTest.skip(isPhone(t), 'shared channel state');
+		const { page } = own;
+		await page.goto('/');
+		const row = page.locator('[data-testid="setup-check"][data-id="notifications"]');
+		await expect(row).toHaveAttribute('data-state', 'todo');
+		await row.getByRole('button', { name: 'Ayarla: Bildirim kanalı' }).click();
+		const dialog = page.getByRole('dialog');
+		await dialog.getByRole('combobox', { name: 'Kanal türü' }).click();
+		await page.getByRole('option', { name: 'Webhook' }).click();
+		await expect(dialog.getByTestId('webhook-help')).toContainText('X-ATC-Signature-256');
+		await dialog.getByLabel('Ad', { exact: true }).fill('Home hook');
+		await dialog.getByLabel('Adres', { exact: true }).fill('https://hooks.example.com/home');
+		await dialog.getByLabel('İmza anahtarı').fill(SECRET);
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		const toast = page
+			.locator('[data-sonner-toast]')
+			.filter({ hasText: 'Home hook kanalı eklendi' });
+		await expect(toast).toBeVisible();
+		await expect(row).toHaveAttribute('data-state', 'ok');
+		await expect(page).toHaveURL(/\/$/);
+		await toast.getByRole('button', { name: 'Test gönder' }).click();
+		await expect(page.getByText('Webhook kanalı testi gönderildi')).toBeVisible();
+		await expect.poll(() => auditActions()).toContain('notify.channel.test');
+
+		// gone again: the next test starts without channels
+		await page.goto('/notifications');
+		await openRowMenu(page, 'Home hook', 'Sil…');
+		await page.getByRole('alertdialog').getByRole('button', { name: 'Kanalı sil' }).click();
+		await expect(page.getByText('Home hook kanalı silindi')).toBeVisible();
+	}
+);
+
+ownTest(
 	'adds a webhook channel with validation, tests, edits and disables it',
 	async ({ own }, t) => {
 		ownTest.skip(isPhone(t), 'shared channel state');
