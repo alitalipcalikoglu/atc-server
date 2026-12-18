@@ -28,7 +28,7 @@
 		onkeydown?: (event: KeyboardEvent) => void;
 		/** One icon button beside the field (a picker that fills it). */
 		action?: Snippet;
-		type?: 'text' | 'password';
+		type?: 'text' | 'password' | 'date';
 		inputmode?: HTMLInputAttributes['inputmode'];
 		maxlength?: number;
 		readonly?: boolean;

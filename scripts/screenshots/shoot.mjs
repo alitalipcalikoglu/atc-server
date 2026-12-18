@@ -63,6 +63,13 @@ const SHOTS = [
 	['bildirimler-kanal-ekle', 'Bildirimler › Kanal ekle', '/notifications', 'Kanal ekle…'],
 	['ayarlar', 'Ayarlar', '/settings'],
 	['ayarlar-guncellemeler', 'Ayarlar › Güncellemeler', '/settings?tab=updates'],
+	['ayarlar-denetim', 'Ayarlar › Denetim günlüğü', '/settings?tab=audit'],
+	[
+		'ayarlar-denetim-ayrinti',
+		'Ayarlar › Denetim kaydı ayrıntısı',
+		'/settings?tab=audit',
+		'ayrıntısı'
+	],
 	['ayarlar-surum-notlari', 'Ayarlar › Sürüm notları', '/settings?tab=updates', 'sürüm notları'],
 	['panel-iki-adimli', 'Panel › İki adımlı doğrulama', '/', 'Ayarla: İki adımlı doğrulama'],
 	['panel-guncellemeler', 'Panel › Güncellemeler', '/', 'Güncellemeleri aç…'],

@@ -39,8 +39,8 @@
 | 31 | İç işler (faz tablosu, performans bütçesi) | tamam (2026-12-18) |
 | 32 | Git push ile otomatik dağıtım | tamam (2026-12-19) |
 | 33 | Erişilebilirlik izleme | tamam (2026-12-19) |
-| 34 | Denetim kaydı ekranı | sürüyor |
-| 35 | Uygulama başına kaynak geçmişi | bekliyor |
+| 34 | Denetim günlüğü ekranı | tamam (2026-12-19) |
+| 35 | Uygulama başına kaynak geçmişi | sürüyor |
 | 36 | Site ayarları | bekliyor |
 | 37 | Zamanlanmış görevler | bekliyor |
 | 38 | DNS sağlayıcı + joker sertifika | bekliyor |
@@ -198,4 +198,5 @@
 - 2026-12-18 — **Performans bütçesi (faz 31):** ölçülen aktarılan JS (brotli): Panel/Uygulamalar/Bildirimler/Dosyalar 212–226 KB (104–121 dosya), Sunucu 407 KB (162 dosya), Terminal 246 KB (en büyük dosya xterm 69 KB). Sınırlar biraz üstünde (`e2e/budget.e2e.ts`), tek dosya ≤ 80 KB. Genel kuraldaki vitrin bütçesi (120 KB) yönetim paneline uygulanmaz.
 - 2026-12-19 — **Otomatik dağıtım (faz 32):** `deploy_hook` tablosu (hedef başına bir satır, rastgele URL kimliği, şifreli gizli değer). `/hooks/deploy/<id>` oturumsuz açık; kimlik doğrulama imzayla: GitHub `X-Hub-Signature-256`, Gitea/Forgejo/Gogs `X-Gitea-Signature`, GitLab `X-Gitlab-Token` (sabit zamanlı). Bilinmeyen kimlik hatalı imzayla aynı yanıtı alır. Hatalı imza adres başına 10/10 dk'da kilit; imzalı çağrı hedef başına 30/dk. Gövde ≤ 2 MiB. Çapraz site yazma denetimi `/hooks/`'ta uygulanmaz (çerez taşımaz). Dağıtım sürerken gelen push bellekte sıraya alınır, iş bitince yeniden başlar. GitHub'a ekleme `repo` kapsamıyla (repo webhook'ları dahil); kaynak değişince eski depodaki webhook kaldırılır.
 - 2026-12-19 — **Erişilebilirlik izleme (faz 33):** `uptime_check` (hedef başına bir satır, `syncChecks` her siteye ve uygulamaya kendiliğinden açar, hedefle silinir) + `uptime_sample` (30 gün). Site kendi alan adından, uygulama `127.0.0.1:<port>` + sağlık yolundan; adres yalnız bu listeden seçilebilir (SSRF izin listesi). Varsayılan başarı: 500'ün altındaki her yanıt (404 veren API, 401 veren korumalı site ayaktadır); beklenen durum kodu ve aranan metin isteğe bağlı. Art arda 2 başarısızlıkta `site.down` (kritik), ilk başarıda çözülür; izleme durdurulunca açık uyarı çözülür. Zamanlayıcı `rules.uptime` her dakika, aralığı dolanları 6'şar paralel çalıştırır; E2E sahte modunda kendiliğinden çalışmaz, alan adı `down` ile başlayan site 503 döner.
+- 2026-12-19 — **Denetim günlüğü (faz 34):** ad "Denetim günlüğü" (Bakım sekmesindeki mevcut terim; plandaki "denetim kaydı" yerine, tek terim kuralı). Ayarlar'da sekme, `requireSudo` arkasında. Bölüm = eylemin ilk parçası (`src/lib/audit.ts` `AUDIT_AREAS`), eşleşmeyen "Diğer". Süzgeçler URL'de (bozuk değer atılır), sayfa 50, `audit_log_at_idx` üzerinden. CSV en çok 100 000 satır; `= + - @` ile başlayan hücreler `'` ile etkisizleştirilir; dışa aktarma da denetim günlüğüne yazılır. Sayfalama için `ListPagination` (URL bağlantılı önceki/sonraki).
 

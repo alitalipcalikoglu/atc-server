@@ -42,7 +42,8 @@ const GROUPS: Record<string, string[]> = {
 		'security',
 		'maintenance',
 		'dependencies',
-		'updates'
+		'updates',
+		'audit'
 	])
 };
 

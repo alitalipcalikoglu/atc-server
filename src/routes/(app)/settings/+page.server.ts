@@ -52,6 +52,7 @@ import { generateTotpSecret, totpQrSvg, totpUri, verifyTotp } from '#lib/server/
 import { encryptSecret } from '#lib/server/crypto.js';
 import { appName } from '#lib/brand.js';
 import * as m from '#lib/paraglide/messages.js';
+import { auditActors, listAudit, parseAuditFilter } from '#lib/server/audit-view.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 
@@ -66,14 +67,22 @@ export const load: PageServerLoad = async (event) => {
 	const tab = event.url.searchParams.get('tab');
 	const onUpdates = tab === 'updates';
 	// the first tab is also what a missing or unknown name shows
-	const onGeneral = !['account', 'security', 'maintenance', 'dependencies', 'updates'].includes(
-		tab ?? ''
-	);
+	const onGeneral = ![
+		'account',
+		'security',
+		'maintenance',
+		'dependencies',
+		'updates',
+		'audit'
+	].includes(tab ?? '');
 	// the maintenance tab deletes records, so it sits behind the same guard
 	const onMaintenance = tab === 'maintenance';
 	// the dependencies tab reads the agent and starts upgrade jobs
 	const onDependencies = tab === 'dependencies';
-	if (onUpdates || onMaintenance || onDependencies) requireSudo(event);
+	// who did what from where: as sensitive as the actions themselves
+	const onAudit = tab === 'audit';
+	if (onUpdates || onMaintenance || onDependencies || onAudit) requireSudo(event);
+	const auditFilter = onAudit ? parseAuditFilter(event.url.searchParams) : null;
 	// the two disk walks of the maintenance tab run side by side
 	const [logs, restores] = onMaintenance
 		? await Promise.all([logUsage().catch(() => null), restoresUsage().catch(() => null)])
@@ -83,6 +92,19 @@ export const load: PageServerLoad = async (event) => {
 		dependencies: onDependencies ? await loadDependencies().catch(() => null) : null,
 		maintenance: onMaintenance
 			? { values: getMaintenance(), status: recordStatus(), logs, restores }
+			: null,
+		audit: auditFilter
+			? {
+					...listAudit(auditFilter),
+					actors: auditActors(),
+					filter: {
+						area: auditFilter.area,
+						actor: auditFilter.actor,
+						q: auditFilter.q,
+						from: auditFilter.from,
+						to: auditFilter.to
+					}
+				}
 			: null,
 		account: { username: current.username },
 		security: twoFactorSummary(row),

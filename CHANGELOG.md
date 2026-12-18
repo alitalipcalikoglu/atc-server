@@ -5,6 +5,9 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Eklenenler
+- Denetim günlüğü (Ayarlar › Denetim günlüğü): panelden yapılan her değişikliğin kimin tarafından, ne zaman, hangi adresten yapıldığı listelenir.
+- Bölüm, kişi, metin ve tarih aralığına göre süzülebilir; süzgeç adreste tutulur, bağlantısı paylaşılabilir. Liste 50'şer kayıtlık sayfalara bölünür.
+- Kaydın ayrıntısı pencerede açılır. Süzülmüş liste CSV olarak indirilir; hücreler bir tablo programında formül olarak çalışmaz.
 - Erişilebilirlik izleme (Siteler › İzleme): her site kendi alan adından, her uygulama sunucudaki kendi portundan düzenli olarak denenir. Sıklık 1, 5 ya da 15 dakika seçilebilir.
 - Art arda iki başarısız denemede "yanıt vermiyor" bildirimi, ilk başarılı denemede "düzeldi" bildirimi gider.
 - Son 24 saat, 7 gün ve 30 gün için erişilebilirlik yüzdesi ve yanıt süresi grafiği gösterilir. Yanıt vermeyen siteler site listesinde işaretlenir.

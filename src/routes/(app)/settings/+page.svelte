@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AuditTab from './AuditTab.svelte';
 	import TwoFactorCards from '#lib/components/account/TwoFactorCards.svelte';
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
@@ -42,7 +43,8 @@
 		'security',
 		'maintenance',
 		'dependencies',
-		'updates'
+		'updates',
+		'audit'
 	] as const;
 	type Tab = (typeof TABS)[number];
 
@@ -56,7 +58,8 @@
 		security: m.settings_tab_security,
 		maintenance: m.settings_tab_maintenance,
 		dependencies: m.settings_tab_dependencies,
-		updates: m.settings_tab_updates
+		updates: m.settings_tab_updates,
+		audit: m.settings_tab_audit
 	};
 
 	const nameSend = new PageSubmit();
@@ -403,6 +406,10 @@
 				<DependenciesTab data={data.dependencies} />
 			{:else if tab === 'dependencies'}
 				<FormError message={m.deps_unavailable()} />
+			{/if}
+		{:else if t === 'audit'}
+			{#if data.audit}
+				<AuditTab audit={data.audit} />
 			{/if}
 		{:else if t === 'updates'}
 			{#if data.updates}
