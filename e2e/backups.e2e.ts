@@ -168,10 +168,15 @@ ownTest('edits the plan with validation, switches and a retention summary', asyn
 	await page.goto('/backups?tab=plan');
 	await expectNoOverflow(page);
 
-	// without a run the home page flags a scheduled plan only after the switch is on
-	await page.getByRole('switch', { name: 'Otomatik yedek' }).click();
+	// a fresh server backs up nightly: the plan is on before anyone touches it
+	const plan = page.getByRole('switch', { name: 'Otomatik yedek' });
+	await expect(plan).toBeChecked();
+	await plan.click();
+	await expect(page.getByText('Otomatik yedek kapatıldı')).toBeVisible();
+	await expect(plan).not.toBeChecked();
+	await plan.click();
 	await expect(page.getByText('Otomatik yedek açıldı')).toBeVisible();
-	await expect(page.getByRole('switch', { name: 'Otomatik yedek' })).toBeChecked();
+	await expect(plan).toBeChecked();
 	await page.getByRole('switch', { name: 'Siteler' }).click();
 	await expect(page.getByText('Siteler kaynağı güncellendi')).toBeVisible();
 	await expect(page.getByRole('switch', { name: 'Siteler' })).not.toBeChecked();

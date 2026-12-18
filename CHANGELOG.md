@@ -11,6 +11,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Sunucu › Diskler: "Disk sınırları" kartı. Kotayı yeniden başlatmadan tek işle açıyor: quota paketi, /etc/fstab'a kullanıcı kotası (eski dosya yanında saklanır, bağlama reddederse geri konur), yeniden bağlama ve ilk sayım. Kapsayıcıda, XFS'te ve kotasız dosya sistemlerinde nedenini söylüyor ve hiçbir şeyi değiştirmiyor.
 - Dağıtım hatası açıklaması: uygulama kendi disk sınırına ulaştığında "Uygulamanın disk sınırı doldu" diyor (sunucu diski dolu uyarısından ayrı).
 
+### Değişenler
+- Yedekler: otomatik yedek planı yeni kurulumda açık geliyor (her gece 03:30, sunucudaki varsayılan yerel depoya). Planı hiç kaydetmemiş sunucularda güncellemeden sonra da açık olur; kapatmak için Yedekler › Plan'daki anahtar yeterli.
+- Ayarlar › Güvenlik: iki adımlı doğrulama ve oturumlar kartları geniş ekranda yan yana duruyor.
+
 ## [1.15.0] - 2026-12-18
 
 ### Eklenenler

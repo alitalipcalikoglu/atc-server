@@ -22,7 +22,8 @@ export const settingSchemas = {
 	public_ip: z.object({ ip: z.string().max(45), checkedAt: z.string() }),
 	/** Encrypted JSON of the restic repository spec (see `backups.ts`). */
 	backup_plan: z.object({
-		enabled: z.boolean().default(false),
+		/** On from the start: a fresh server backs up nightly into the default local repository. */
+		enabled: z.boolean().default(true),
 		/** 5-field cron in the server's local time. */
 		cron: z.string().trim().min(9).max(60).default('30 3 * * *'),
 		includeData: z.boolean().default(true),

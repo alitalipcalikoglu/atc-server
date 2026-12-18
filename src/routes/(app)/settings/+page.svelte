@@ -305,217 +305,223 @@
 				</SectionCard>
 			</CardGrid>
 		{:else if t === 'security'}
-			<SectionCard
-				title={m.settings_security_title()}
-				description={m.settings_security_description()}
-				layout="rows"
-			>
-				<SettingRow label={m.settings_2fa_label()} description={m.settings_2fa_description()}>
-					{#snippet badge()}
-						<span data-testid="totp-state">
-							<StatusBadge
-								tone={data.security.totpEnabled ? 'ok' : 'warn'}
-								text={data.security.totpEnabled ? m.status_enabled() : m.status_disabled()}
-							/>
-						</span>
-					{/snippet}
-					{#snippet control()}
-						<div class="flex flex-wrap items-center justify-end gap-2" data-testid="totp-row">
-							{#if data.security.totpEnabled}
-								<ConfirmForm
-									action="?tab=security&/totpDisable"
-									label={m.settings_2fa_disable_action()}
-									title={m.settings_2fa_disable_title()}
-									description={m.settings_2fa_disable_description({
-										count: data.security.recoveryRemaining
-									})}
-									confirmLabel={m.settings_2fa_disable_confirm()}
-								/>
-							{:else}
-								<form
-									method="POST"
-									action="?tab=security&/totpBegin"
-									use:enhance={totpSend.enhance}
-								>
-									<LoadingButton type="submit" variant="secondary" loading={totpSend.busy}>
-										{m.settings_2fa_enable_action()}
-									</LoadingButton>
-								</form>
-							{/if}
-						</div>
-					{/snippet}
-				</SettingRow>
-				{#if data.security.totpEnabled}
-					<SettingRow
-						label={m.settings_recovery_label()}
-						description={m.settings_recovery_description({
-							count: data.security.recoveryRemaining
-						})}
+			<CardGrid>
+				<div class="flex min-w-0 flex-col gap-section">
+					<SectionCard
+						title={m.settings_security_title()}
+						description={m.settings_security_description()}
+						layout="rows"
 					>
-						{#snippet control()}
-							<ConfirmForm
-								action="?tab=security&/regenerateCodes"
-								label={m.settings_recovery_action()}
-								title={m.settings_recovery_confirm_title()}
-								description={m.settings_recovery_confirm_description({
+						<SettingRow label={m.settings_2fa_label()} description={m.settings_2fa_description()}>
+							{#snippet badge()}
+								<span data-testid="totp-state">
+									<StatusBadge
+										tone={data.security.totpEnabled ? 'ok' : 'warn'}
+										text={data.security.totpEnabled ? m.status_enabled() : m.status_disabled()}
+									/>
+								</span>
+							{/snippet}
+							{#snippet control()}
+								<div class="flex flex-wrap items-center justify-end gap-2" data-testid="totp-row">
+									{#if data.security.totpEnabled}
+										<ConfirmForm
+											action="?tab=security&/totpDisable"
+											label={m.settings_2fa_disable_action()}
+											title={m.settings_2fa_disable_title()}
+											description={m.settings_2fa_disable_description({
+												count: data.security.recoveryRemaining
+											})}
+											confirmLabel={m.settings_2fa_disable_confirm()}
+										/>
+									{:else}
+										<form
+											method="POST"
+											action="?tab=security&/totpBegin"
+											use:enhance={totpSend.enhance}
+										>
+											<LoadingButton type="submit" variant="secondary" loading={totpSend.busy}>
+												{m.settings_2fa_enable_action()}
+											</LoadingButton>
+										</form>
+									{/if}
+								</div>
+							{/snippet}
+						</SettingRow>
+						{#if data.security.totpEnabled}
+							<SettingRow
+								label={m.settings_recovery_label()}
+								description={m.settings_recovery_description({
 									count: data.security.recoveryRemaining
 								})}
-								confirmLabel={m.settings_recovery_confirm()}
-							/>
-						{/snippet}
-					</SettingRow>
-				{/if}
-			</SectionCard>
-			{#if totpForm?.disabled}
-				<Notice tone="ok" title={m.settings_2fa_disabled()} />
-			{:else if totpForm?.error}
-				<div><FormError message={totpForm.error} /></div>
-			{/if}
-			{#if totpForm?.secret}
-				<SectionCard
-					title={m.settings_2fa_setup_title()}
-					description={m.totp_setup_intro()}
-					layout="stack"
-					data-testid="totp-setup"
-				>
-					<div
-						class="mx-auto size-48 overflow-hidden rounded-md border"
-						role="img"
-						aria-label={m.totp_qr_label()}
-						data-testid="totp-qr"
-					>
-						<!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG generated server-side from our own otpauth URI -->
-						{@html totpForm.qrSvg}
-					</div>
-					<TextField
-						id="totp-secret"
-						name="secret-shown"
-						label={m.totp_secret_label()}
-						help={m.totp_secret_help()}
-						value={totpForm.secret}
-						readonly
-					/>
-					<form
-						method="POST"
-						action="?tab=security&/totpEnable"
-						class="flex flex-col gap-4"
-						use:enhance={totpSend.enhance}
-					>
-						<input type="hidden" name="secret" value={totpForm.secret} />
-						<TextField
-							id="totp-code"
-							name="code"
-							label={m.auth_totp_code_label()}
-							help={m.auth_totp_code_help()}
-							error={totpForm.fieldErrors?.code}
-							autocomplete="one-time-code"
-							inputmode="numeric"
-							maxlength={8}
-							required
-						/>
-						<div>
-							<LoadingButton type="submit" loading={totpSend.busy}>
-								{m.totp_verify_submit()}
-							</LoadingButton>
-						</div>
-					</form>
-				</SectionCard>
-			{/if}
-			{#if codesForm?.codes}
-				<SectionCard
-					title={codesForm.enabled ? m.settings_2fa_enabled_title() : m.settings_new_codes_title()}
-					description={m.settings_new_codes_description()}
-				>
-					<ul
-						class="grid grid-cols-2 gap-2 rounded-md border p-3 font-mono text-sm"
-						data-testid="recovery-codes"
-					>
-						{#each codesForm.codes as code (code)}
-							<li>{code}</li>
-						{/each}
-					</ul>
-				</SectionCard>
-			{/if}
-			<SectionCard
-				title={m.settings_sessions_title()}
-				description={m.settings_sessions_description()}
-				layout="stack"
-			>
-				{#snippet tools()}
-					<RefreshButton scope="settings" />
-					{#if data.sessions.length > 1}
-						<ConfirmForm
-							action="?tab=security&/revokeOthers"
-							iconComponent={LogOutIcon}
-							label={m.sessions_revoke_others()}
-							title={m.sessions_revoke_others_title()}
-							description={m.sessions_revoke_others_description({
-								count: data.sessions.length - 1
-							})}
-							confirmLabel={m.sessions_revoke_confirm()}
-						/>
+							>
+								{#snippet control()}
+									<ConfirmForm
+										action="?tab=security&/regenerateCodes"
+										label={m.settings_recovery_action()}
+										title={m.settings_recovery_confirm_title()}
+										description={m.settings_recovery_confirm_description({
+											count: data.security.recoveryRemaining
+										})}
+										confirmLabel={m.settings_recovery_confirm()}
+									/>
+								{/snippet}
+							</SettingRow>
+						{/if}
+					</SectionCard>
+					{#if totpForm?.disabled}
+						<Notice tone="ok" title={m.settings_2fa_disabled()} />
+					{:else if totpForm?.error}
+						<div><FormError message={totpForm.error} /></div>
 					{/if}
-				{/snippet}
-
-				<FormError message={sessionsForm?.error} />
-				{#if sessionsForm?.revoked !== undefined}
-					<Notice tone="ok" title={m.sessions_revoked({ count: sessionsForm.revoked })} />
-				{/if}
-				<InlineSave
-					action="sessionDays"
-					fields={{ days: lifetime }}
-					changed={lifetime !== String(data.sessionDays)}
-					submitLabel={m.sessions_lifetime_save()}
-					done={() => m.sessions_lifetime_saved()}
+					{#if totpForm?.secret}
+						<SectionCard
+							title={m.settings_2fa_setup_title()}
+							description={m.totp_setup_intro()}
+							layout="stack"
+							data-testid="totp-setup"
+						>
+							<div
+								class="mx-auto size-48 overflow-hidden rounded-md border"
+								role="img"
+								aria-label={m.totp_qr_label()}
+								data-testid="totp-qr"
+							>
+								<!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG generated server-side from our own otpauth URI -->
+								{@html totpForm.qrSvg}
+							</div>
+							<TextField
+								id="totp-secret"
+								name="secret-shown"
+								label={m.totp_secret_label()}
+								help={m.totp_secret_help()}
+								value={totpForm.secret}
+								readonly
+							/>
+							<form
+								method="POST"
+								action="?tab=security&/totpEnable"
+								class="flex flex-col gap-4"
+								use:enhance={totpSend.enhance}
+							>
+								<input type="hidden" name="secret" value={totpForm.secret} />
+								<TextField
+									id="totp-code"
+									name="code"
+									label={m.auth_totp_code_label()}
+									help={m.auth_totp_code_help()}
+									error={totpForm.fieldErrors?.code}
+									autocomplete="one-time-code"
+									inputmode="numeric"
+									maxlength={8}
+									required
+								/>
+								<div>
+									<LoadingButton type="submit" loading={totpSend.busy}>
+										{m.totp_verify_submit()}
+									</LoadingButton>
+								</div>
+							</form>
+						</SectionCard>
+					{/if}
+					{#if codesForm?.codes}
+						<SectionCard
+							title={codesForm.enabled
+								? m.settings_2fa_enabled_title()
+								: m.settings_new_codes_title()}
+							description={m.settings_new_codes_description()}
+						>
+							<ul
+								class="grid grid-cols-2 gap-2 rounded-md border p-3 font-mono text-sm"
+								data-testid="recovery-codes"
+							>
+								{#each codesForm.codes as code (code)}
+									<li>{code}</li>
+								{/each}
+							</ul>
+						</SectionCard>
+					{/if}
+				</div>
+				<SectionCard
+					title={m.settings_sessions_title()}
+					description={m.settings_sessions_description()}
+					layout="stack"
 				>
-					<SelectField
-						id="session-days"
-						name="days"
-						label={m.sessions_lifetime()}
-						help={m.sessions_lifetime_help()}
-						options={lifetimeOptions}
-						bind:value={lifetime}
-					/>
-				</InlineSave>
-				<RecordTable
-					label={m.settings_sessions_title()}
-					items={data.sessions}
-					rowKey={(s: Session) => s.id}
-					columns={[
-						{ label: m.sessions_col_device(), main: true, cell: deviceCell },
-						{ label: m.sessions_col_ip(), hideBelow: 'md', text: (s: Session) => s.ip ?? '—' },
-						{
-							label: m.sessions_col_created(),
-							hideBelow: 'lg',
-							text: (s: Session) => formatDateTime(s.createdAt)
-						},
-						{
-							label: m.sessions_col_last_seen(),
-							text: (s: Session) => formatDateTime(s.lastSeenAt)
-						}
-					]}
-				>
-					{#snippet actions(s: Session)}
-						{#if s.id !== data.currentSessionId}
+					{#snippet tools()}
+						<RefreshButton scope="settings" />
+						{#if data.sessions.length > 1}
 							<ConfirmForm
-								action="?tab=security&/revokeSession"
-								fields={{ id: s.id }}
-								label={m.sessions_revoke()}
-								title={m.sessions_revoke_title()}
-								description={m.sessions_revoke_description({
-									device: s.device
-										? m.sessions_device({ browser: s.device.browser, os: s.device.os })
-										: m.sessions_device_unknown(),
-									ip: s.ip ?? '—'
+								action="?tab=security&/revokeOthers"
+								iconComponent={LogOutIcon}
+								label={m.sessions_revoke_others()}
+								title={m.sessions_revoke_others_title()}
+								description={m.sessions_revoke_others_description({
+									count: data.sessions.length - 1
 								})}
 								confirmLabel={m.sessions_revoke_confirm()}
-							>
-								{#snippet icon()}<XIcon />{/snippet}
-							</ConfirmForm>
+							/>
 						{/if}
 					{/snippet}
-				</RecordTable>
-			</SectionCard>
+
+					<FormError message={sessionsForm?.error} />
+					{#if sessionsForm?.revoked !== undefined}
+						<Notice tone="ok" title={m.sessions_revoked({ count: sessionsForm.revoked })} />
+					{/if}
+					<InlineSave
+						action="sessionDays"
+						fields={{ days: lifetime }}
+						changed={lifetime !== String(data.sessionDays)}
+						submitLabel={m.sessions_lifetime_save()}
+						done={() => m.sessions_lifetime_saved()}
+					>
+						<SelectField
+							id="session-days"
+							name="days"
+							label={m.sessions_lifetime()}
+							help={m.sessions_lifetime_help()}
+							options={lifetimeOptions}
+							bind:value={lifetime}
+						/>
+					</InlineSave>
+					<RecordTable
+						label={m.settings_sessions_title()}
+						items={data.sessions}
+						rowKey={(s: Session) => s.id}
+						columns={[
+							{ label: m.sessions_col_device(), main: true, cell: deviceCell },
+							{ label: m.sessions_col_ip(), hideBelow: 'md', text: (s: Session) => s.ip ?? '—' },
+							{
+								label: m.sessions_col_created(),
+								hideBelow: 'lg',
+								text: (s: Session) => formatDateTime(s.createdAt)
+							},
+							{
+								label: m.sessions_col_last_seen(),
+								text: (s: Session) => formatDateTime(s.lastSeenAt)
+							}
+						]}
+					>
+						{#snippet actions(s: Session)}
+							{#if s.id !== data.currentSessionId}
+								<ConfirmForm
+									action="?tab=security&/revokeSession"
+									fields={{ id: s.id }}
+									label={m.sessions_revoke()}
+									title={m.sessions_revoke_title()}
+									description={m.sessions_revoke_description({
+										device: s.device
+											? m.sessions_device({ browser: s.device.browser, os: s.device.os })
+											: m.sessions_device_unknown(),
+										ip: s.ip ?? '—'
+									})}
+									confirmLabel={m.sessions_revoke_confirm()}
+								>
+									{#snippet icon()}<XIcon />{/snippet}
+								</ConfirmForm>
+							{/if}
+						{/snippet}
+					</RecordTable>
+				</SectionCard>
+			</CardGrid>
 		{:else if t === 'maintenance'}
 			{#if data.maintenance}
 				<MaintenanceTab

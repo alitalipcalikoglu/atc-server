@@ -13,6 +13,9 @@ ownTest('opens a root shell, echoes input and closes after a confirm', async ({ 
 	await page.goto('/terminal');
 	await expect(page.locator('h1')).toHaveText('Terminal');
 	await expect(page).toHaveTitle('Terminal · ATC Server');
+	// regression (flaky): the page resumes the newest waiting shell, which the other project's
+	// "Tümünü kapat" may be closing at that moment; a shell of its own is attached and never closed
+	await page.getByRole('button', { name: 'Yeni oturum' }).click();
 	await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
 	const term = page.getByTestId('terminal');
 	await expect(term).toContainText('fake$');
@@ -116,6 +119,8 @@ ownTest('runs under the same strict CSP as every page, colours included', async 
 	await expect(page).toHaveURL(/\/terminal$/);
 	// on phones the menu lay over the page it led to
 	await expect(page.locator('[data-slot="sidebar"][data-mobile="true"]')).toHaveCount(0);
+	// a shell of its own: a resumed waiting one may be closed by a parallel "Tümünü kapat"
+	await page.getByRole('button', { name: 'Yeni oturum' }).click();
 	const term = page.getByTestId('terminal');
 	await expect(term).toContainText('fake$');
 	await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
@@ -142,7 +147,7 @@ ownTest('opens a new shell as the selected user and lists it', async ({ own }) =
 	const { page } = own;
 	await page.goto('/terminal');
 	const term = page.getByTestId('terminal');
-	await expect(term).toContainText('fake$');
+	// no wait on the resumed shell: a parallel "Tümünü kapat" may close it; this test opens its own
 	await page.getByRole('combobox', { name: 'Kullanıcı' }).click();
 	await page.getByRole('option', { name: 'deploy' }).click();
 	await page.getByRole('button', { name: 'Yeni oturum' }).click();
@@ -163,6 +168,9 @@ ownTest('opens a new shell as the selected user and lists it', async ({ own }) =
 ownTest('a shell that exits leaves the session list', async ({ own }) => {
 	const { page } = own;
 	await page.goto('/terminal');
+	// a shell of its own: a resumed waiting one may be closed by a parallel "Tümünü kapat"
+	await page.getByRole('button', { name: 'Yeni oturum' }).click();
+	await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
 	const term = page.getByTestId('terminal');
 	await expect(term).toContainText('fake$');
 	const banner = (await term.locator('.xterm-rows').textContent()) ?? '';
