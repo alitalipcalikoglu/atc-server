@@ -8,6 +8,9 @@ import { expect, ownTest, test } from './fixtures';
 // /offline: the fixed offline screen the service worker keeps (no data)
 const PUBLIC = new Set(['/login', '/login/totp', '/setup', '/theme', '/api/health', '/offline']);
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+// push-service webhooks: no session by design, the signature is the key. Unsigned they refuse
+// with 401 (POST) or 405 (any other method); deploy-hooks.spec.ts covers the signature itself.
+const SIGNED = new Set(['/hooks/deploy/1']);
 
 const routes = readdirSync('src/routes', { recursive: true, encoding: 'utf8' })
 	.filter((f) => /\+(page\.svelte|page\.server\.ts|server\.ts)$/.test(f))
@@ -37,6 +40,7 @@ test.describe('without a session', () => {
 						});
 						const to = res.headers().location ?? '';
 						if (res.status() === 401 || (res.status() === 303 && /\/login/.test(to))) continue;
+						if (SIGNED.has(r.url) && (res.status() === 401 || res.status() === 405)) continue;
 						// the language prefix of the home page loses its slash first
 						if (res.status() === 308 && to.endsWith('/en')) continue;
 						answered.push(`${method} ${url} → ${res.status()} ${to}`);
