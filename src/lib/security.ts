@@ -129,6 +129,7 @@ export type SshView = {
 	permitRootLogin: string;
 	passwordAuthentication: boolean;
 	sudoUsersWithKeys: readonly string[];
+	rootHasKey: boolean;
 };
 export type JailView = {
 	name: string;
@@ -161,6 +162,7 @@ export type ActiveSecurity =
 	| { kind: 'addKey'; user: UserView }
 	| { kind: 'removeKey'; user: UserView; key: KeyView }
 	| { kind: 'f2bInstall' }
+	| { kind: 'f2bActive'; enable: boolean }
 	| { kind: 'f2bConfig'; fields: { maxretry: string; findtime: string; bantime: string } }
 	| { kind: 'ban' }
 	| { kind: 'unban'; jail: string; ip: string };

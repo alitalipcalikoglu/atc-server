@@ -12,6 +12,8 @@
 		class: className,
 		variant = "outline",
 		size = "default",
+		// inside a form a button without a type submits it: "Vazgeç" ran the action it should cancel
+		type = "button",
 		...restProps
 	}: AlertDialogPrimitive.CancelProps & {
 		variant?: ButtonVariant;
@@ -23,5 +25,6 @@
 	bind:ref
 	data-slot="alert-dialog-cancel"
 	class={cn(buttonVariants({ variant, size }), "", className)}
+	{type}
 	{...restProps}
 />

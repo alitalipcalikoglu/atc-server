@@ -7,6 +7,7 @@ import {
 	banAction,
 	deleteRuleAction,
 	deleteUserAction,
+	fail2banActiveAction,
 	fail2banConfigAction,
 	firewallAction,
 	installFail2banAction,
@@ -43,6 +44,7 @@ export const actions: Actions = {
 	addKey: refreshingFindings(addKeyAction),
 	removeKey: refreshingFindings(removeKeyAction),
 	f2bInstall: refreshingFindings(installFail2banAction),
+	f2bActive: refreshingFindings(fail2banActiveAction),
 	f2bConfig: refreshingFindings(fail2banConfigAction),
 	ban: refreshingFindings(banAction)
 };

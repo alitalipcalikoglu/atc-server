@@ -19,6 +19,7 @@ import {
 	listShellUsers,
 	removeKey,
 	setFail2banConfig,
+	setFail2banActive,
 	setFirewall,
 	setSshConfig,
 	setUserPassword,
@@ -161,6 +162,11 @@ export async function sshAction(event: RequestEvent): Promise<Outcome> {
 		})
 	};
 	if (Object.keys(patch).length === 0) return invalid('ssh', m.security_error_no_change());
+	// "key only" for root without a key of root's: root could not get in at all; said, not saved
+	if (patch.permitRootLogin === 'prohibit-password' && !current.rootHasKey)
+		return invalid('ssh', m.security_error_root_no_key(), {
+			permitRootLogin: m.security_error_root_no_key()
+		});
 	if (patch.passwordAuthentication === false && current.sudoUsersWithKeys.length === 0)
 		return invalid('ssh', m.security_error_no_key(), {
 			passwordAuthentication: m.security_error_no_key()
@@ -177,6 +183,10 @@ export async function sshAction(event: RequestEvent): Promise<Outcome> {
 		patch
 	);
 	// the agent's own lockout guard answers with this wording
+	if (!outcome.ok && outcome.error.includes('root has no authorized key'))
+		return invalid('ssh', m.security_error_root_no_key(), {
+			permitRootLogin: m.security_error_root_no_key()
+		});
 	if (!outcome.ok && outcome.error.includes('authorized key'))
 		return invalid('ssh', m.security_error_no_key(), {
 			passwordAuthentication: m.security_error_no_key()
@@ -301,6 +311,25 @@ export function installFail2banAction(event: RequestEvent): Outcome {
 		installFail2ban,
 		m.security_error_install_running()
 	);
+}
+
+export async function fail2banActiveAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ active: bool }).strict());
+	if (!parsed.data) return invalid('f2bActive', m.security_error_invalid());
+	const { active } = parsed.data;
+	const status = await fail2banStatus().catch(() => null);
+	if (!status?.installed) return invalid('f2bActive', m.security_error_f2b_missing());
+	return guarded(
+		event,
+		AREA,
+		active ? 'fail2ban.enable' : 'fail2ban.disable',
+		'fail2ban',
+		async () => {
+			await setFail2banActive(active);
+			return { active };
+		}
+	).then((o) => ({ ...o, kind: 'f2bActive' }));
 }
 
 export async function fail2banConfigAction(event: RequestEvent): Promise<Outcome> {

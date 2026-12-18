@@ -109,7 +109,9 @@ export const sshConfig = z.object({
 	passwordAuthentication: z.boolean(),
 	pubkeyAuthentication: z.boolean(),
 	/** Users with sudo rights that have at least one authorized key (lockout guard input). */
-	sudoUsersWithKeys: z.array(z.string())
+	sudoUsersWithKeys: z.array(z.string()),
+	/** root has an authorized key: "key only" root login lets someone in. */
+	rootHasKey: z.boolean()
 });
 export type SshConfig = z.infer<typeof sshConfig>;
 export const sshKey = z.object({
@@ -1602,6 +1604,12 @@ export const ops = {
 		// Job: apt install + /etc/fail2ban/jail.d/atc.local for sshd on the live port; streams `log`.
 		params: z.object({}).strict(),
 		result: z.object({ ok: z.literal(true) })
+	},
+	'fail2ban.set': {
+		// Starts it and turns it on at boot, or stops it and keeps it off; jail.local and the
+		// package stay, so turning it on again needs no install.
+		params: z.object({ active: z.boolean() }).strict(),
+		result: z.object({ ok: z.literal(true), active: z.boolean() })
 	},
 	'fail2ban.config.set': {
 		params: fail2banConfig.strict(),

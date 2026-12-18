@@ -13,6 +13,7 @@
 	import { syncForm } from '#lib/form-sync.svelte.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
 
 	let { fail2ban, active = $bindable(null) }: { fail2ban: Fail2banView; active: ActiveSecurity } =
 		$props();
@@ -87,6 +88,12 @@
 					text={fail2ban.active ? m.security_f2b_active() : m.security_f2b_inactive()}
 				/>
 			</div>
+			<SwitchRow
+				label={m.security_f2b_switch()}
+				description={m.security_f2b_switch_desc()}
+				checked={fail2ban.active}
+				onchange={(on: boolean) => (active = { kind: 'f2bActive', enable: on })}
+			/>
 			<RecordTable
 				label={m.security_f2b_jails_table()}
 				testid="jails-table"
@@ -129,7 +136,7 @@
 					id="f2b-findtime"
 					name="findtime"
 					label={m.security_f2b_findtime()}
-					help={m.security_f2b_time_help()}
+					help={m.security_f2b_findtime_help()}
 					bind:value={findtime}
 					required
 				/>
@@ -137,7 +144,7 @@
 					id="f2b-bantime"
 					name="bantime"
 					label={m.security_f2b_bantime()}
-					help={m.security_f2b_time_help()}
+					help={m.security_f2b_bantime_help()}
 					bind:value={bantime}
 					required
 				/>

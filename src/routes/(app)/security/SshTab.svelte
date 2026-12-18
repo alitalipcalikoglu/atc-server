@@ -23,8 +23,16 @@
 	);
 	const changed = $derived(port !== String(ssh.port) || root !== ssh.permitRootLogin);
 
+	// "key only" for root needs a key of root's: said at the field, nothing is saved
+	let refusedRoot = $state<string | null>(null);
+	const rootError = $derived(refusedRoot === root ? m.security_error_root_no_key() : undefined);
+
 	function review(event: SubmitEvent): void {
 		event.preventDefault();
+		if (root === 'prohibit-password' && root !== ssh.permitRootLogin && !ssh.rootHasKey) {
+			refusedRoot = root;
+			return;
+		}
 		active = {
 			kind: 'ssh',
 			fields: {
@@ -75,6 +83,7 @@
 			label={m.security_ssh_root()}
 			help={m.security_ssh_root_help()}
 			options={rootLoginOptions()}
+			error={rootError}
 			bind:value={root}
 		/>
 		<div>

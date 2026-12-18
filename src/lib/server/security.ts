@@ -26,7 +26,7 @@ const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 // ---- fake --------------------------------------------------------------------------------------
 type FakeState = {
 	firewall: { installed: boolean; active: boolean; rules: FirewallRule[] };
-	ssh: Omit<SshConfig, 'sudoUsersWithKeys'>;
+	ssh: Omit<SshConfig, 'sudoUsersWithKeys' | 'rootHasKey'>;
 	keys: Record<string, SshKey[]>;
 	users: { name: string; uid: number; sudo: boolean }[];
 	fail2ban: {
@@ -134,16 +134,32 @@ const fakeAgent: AgentLike = {
 				return { ok: true } as OpResult<typeof op>;
 			}
 			case 'ssh.config':
-				return { ...f.ssh, sudoUsersWithKeys: fakeSudoWithKeys() } as OpResult<typeof op>;
+				return {
+					...f.ssh,
+					sudoUsersWithKeys: fakeSudoWithKeys(),
+					rootHasKey: (f.keys.root?.length ?? 0) > 0
+				} as OpResult<typeof op>;
 			case 'ssh.config.set': {
 				const p = params as SshConfigPatch;
 				if (p.passwordAuthentication === false && fakeSudoWithKeys().length === 0)
 					throw new Error('no sudo user has an authorized key; password login stays on');
+				if (
+					p.permitRootLogin === 'prohibit-password' &&
+					f.ssh.permitRootLogin !== 'prohibit-password' &&
+					!(f.keys.root?.length ?? 0)
+				)
+					throw new Error(
+						'root has no authorized key; key-only root login would let nobody in as root'
+					);
 				f.ssh = {
 					...f.ssh,
 					...Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined))
 				};
-				return { ...f.ssh, sudoUsersWithKeys: fakeSudoWithKeys() } as OpResult<typeof op>;
+				return {
+					...f.ssh,
+					sudoUsersWithKeys: fakeSudoWithKeys(),
+					rootHasKey: (f.keys.root?.length ?? 0) > 0
+				} as OpResult<typeof op>;
 			}
 			case 'ssh.keys.list': {
 				const p = params as OpParams<'ssh.keys.list'>;
@@ -238,6 +254,13 @@ const fakeAgent: AgentLike = {
 					config: f.fail2ban.config ?? DEFAULT_FAIL2BAN
 				};
 				return { ok: true } as OpResult<typeof op>;
+			case 'fail2ban.set': {
+				const p = params as OpParams<'fail2ban.set'>;
+				f.fail2ban.active = p.active;
+				// stopping fail2ban lifts its bans
+				if (!p.active) f.fail2ban.banned = [];
+				return { ok: true, active: p.active } as OpResult<typeof op>;
+			}
 			case 'fail2ban.config.set':
 				f.fail2ban.config = params as Fail2banConfig;
 				return { ok: true } as OpResult<typeof op>;
@@ -367,6 +390,8 @@ export const setUserSudo = (name: string, sudo: boolean, d: Deps = {}) =>
 // ---- fail2ban ----------------------------------------------------------------------------------
 export const fail2banStatus = (d: Deps = {}) =>
 	agentOf(d).call('fail2ban.status', {}, { timeoutMs: 30_000 });
+export const setFail2banActive = (active: boolean, d: Deps = {}) =>
+	agentOf(d).call('fail2ban.set', { active }, { timeoutMs: 120_000 });
 export const setFail2banConfig = (c: Fail2banConfig, d: Deps = {}) =>
 	agentOf(d).call('fail2ban.config.set', c, { timeoutMs: 120_000 });
 export const banIp = (jail: string, ip: string, unban: boolean, d: Deps = {}) =>

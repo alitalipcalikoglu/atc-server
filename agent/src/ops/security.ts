@@ -26,7 +26,7 @@ function normalizeRootLogin(value: string | undefined): string {
 	return value;
 }
 
-export function parseSshdT(text: string): Omit<SshConfig, 'sudoUsersWithKeys'> {
+export function parseSshdT(text: string): Omit<SshConfig, 'sudoUsersWithKeys' | 'rootHasKey'> {
 	const map = new Map<string, string>();
 	for (const line of text.split('\n')) {
 		const i = line.indexOf(' ');
@@ -122,7 +122,7 @@ export function parseJailLocal(text: string): OpParams<'fail2ban.config.set'> | 
 }
 
 // ---- helpers ---------------------------------------------------------------------------------------
-async function sshdConfig(): Promise<Omit<SshConfig, 'sudoUsersWithKeys'>> {
+async function sshdConfig(): Promise<Omit<SshConfig, 'sudoUsersWithKeys' | 'rootHasKey'>> {
 	return parseSshdT((await sshd(['-T'])).stdout);
 }
 
@@ -168,6 +168,10 @@ async function sudoUsersWithKeys(): Promise<string[]> {
 		if (keys.length) out.push(u);
 	}
 	return out;
+}
+
+async function rootHasKey(): Promise<boolean> {
+	return (await listKeys('root').catch(() => [])).length > 0;
 }
 
 async function writeRootFile(path: string, content: string, mode = 0o644): Promise<void> {
@@ -241,7 +245,8 @@ defineOp('firewall.rule.delete', async ({ num }) => {
 // ---- ssh ---------------------------------------------------------------------------------------
 defineOp('ssh.config', async () => ({
 	...(await sshdConfig()),
-	sudoUsersWithKeys: await sudoUsersWithKeys()
+	sudoUsersWithKeys: await sudoUsersWithKeys(),
+	rootHasKey: await rootHasKey()
 }));
 
 defineOp('ssh.config.set', async (p) => {
@@ -258,6 +263,17 @@ defineOp('ssh.config.set', async (p) => {
 			'forbidden',
 			'no sudo user has an authorized key; password login stays on',
 			{ reason: 'no_keys' }
+		);
+	const rootKey = await rootHasKey();
+	if (
+		p.permitRootLogin === 'prohibit-password' &&
+		current.permitRootLogin !== 'prohibit-password' &&
+		!rootKey
+	)
+		throw new AgentError(
+			'forbidden',
+			'root has no authorized key; key-only root login would let nobody in as root',
+			{ reason: 'no_root_key' }
 		);
 	await mkdir('/etc/ssh/sshd_config.d', { recursive: true });
 	const previous = await readFile(SSHD_DROPIN, 'utf8').catch(() => null);
@@ -281,7 +297,7 @@ defineOp('ssh.config.set', async (p) => {
 		throw e;
 	}
 	log.warn(next, 'sshd settings changed');
-	return { ...(await sshdConfig()), sudoUsersWithKeys: withKeys };
+	return { ...(await sshdConfig()), sudoUsersWithKeys: withKeys, rootHasKey: rootKey };
 });
 
 defineOp('ssh.keys.list', async ({ user }) => ({ keys: await listKeys(user) }));
@@ -392,6 +408,20 @@ defineOp('fail2ban.install', async (_p, ctx) => {
 	await waitForFail2ban();
 	ctx.emit('log', { line: 'fail2ban is answering' });
 	return { ok: true as const };
+});
+
+defineOp('fail2ban.set', async ({ active }) => {
+	if (!(await hasProgram('fail2ban-client')))
+		throw new AgentError('not_found', 'fail2ban is not installed');
+	if (active) {
+		await exec('systemctl', ['enable', '--now', 'fail2ban'], { timeoutMs: 60_000 });
+		await waitForFail2ban();
+	} else {
+		await exec('systemctl', ['disable', '--now', 'fail2ban'], { timeoutMs: 60_000 });
+	}
+	log.warn({ active }, 'fail2ban switched');
+	const now = await exec('systemctl', ['is-active', 'fail2ban'], { okCodes: [0, 3] });
+	return { ok: true as const, active: now.stdout.trim() === 'active' };
 });
 
 defineOp('fail2ban.config.set', async (c) => {

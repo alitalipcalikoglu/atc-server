@@ -111,6 +111,29 @@ describe('security actions', () => {
 			)
 		).toMatchObject({ ok: true });
 		expect(fakeSecurity().ssh).toMatchObject({ port: 2222, permitRootLogin: 'no' });
+
+		// "key only" for root is checked against root's own keys, not left to the user
+		const rootless = await sshAction(
+			event({ port: '2222', permitRootLogin: 'prohibit-password', passwordAuthentication: 'true' })
+		);
+		expect(rootless).toMatchObject({ ok: false });
+		expect((rootless as { fieldErrors: Record<string, string> }).fieldErrors).toHaveProperty(
+			'permitRootLogin'
+		);
+		expect(fakeSecurity().ssh.permitRootLogin).toBe('no');
+		fakeSecurity().keys.root = [
+			{ type: 'ED25519', fingerprint: 'SHA256:root', bits: 256, comment: 'root@laptop' }
+		];
+		expect(
+			await sshAction(
+				event({
+					port: '2222',
+					permitRootLogin: 'prohibit-password',
+					passwordAuthentication: 'true'
+				})
+			)
+		).toMatchObject({ ok: true });
+		expect(fakeSecurity().ssh.permitRootLogin).toBe('prohibit-password');
 	});
 
 	it('checks the password length and confirmation', async () => {

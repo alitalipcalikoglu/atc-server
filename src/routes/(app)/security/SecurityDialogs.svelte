@@ -1,4 +1,5 @@
 <script lang="ts">
+	import KeyHowTo from './KeyHowTo.svelte';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -313,6 +314,7 @@
 		onsuccess={() => toast.success(m.security_key_added({ name: u.name }))}
 	>
 		{#snippet children(errors: Record<string, string>)}
+			<KeyHowTo user={u.name} port={sshPort} />
 			<div class="flex min-w-0 flex-col gap-1.5">
 				<Label for="key-text">{m.security_field_key()}</Label>
 				<Textarea
@@ -354,6 +356,18 @@
 		submitLabel={m.security_f2b_install_submit()}
 		onsuccess={(data: Record<string, unknown>) =>
 			onjob(String(data.jobId), m.security_f2b_job_install())}
+	/>
+{:else if active?.kind === 'f2bActive'}
+	{@const enable = active.enable}
+	<FormDialog
+		bind:open={dialogs.f2bActive.open}
+		danger={!enable}
+		title={enable ? m.security_f2b_enable_title() : m.security_f2b_disable_title()}
+		description={enable ? m.security_f2b_enable_desc() : m.security_f2b_disable_desc()}
+		action={act('f2bActive')}
+		fields={{ active: String(enable) }}
+		submitLabel={enable ? m.security_f2b_enable_submit() : m.security_f2b_disable_submit()}
+		onsuccess={() => toast.success(enable ? m.security_f2b_enabled() : m.security_f2b_disabled())}
 	/>
 {:else if active?.kind === 'f2bConfig'}
 	{@const f = active.fields}

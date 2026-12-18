@@ -5,17 +5,23 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Eklenenler
+- Güvenlik › fail2ban: açma/kapama anahtarı. Kapatınca hizmet durur ve açılışta başlamaz, yasaklar kalkar; ayarlar ve paket korunur, yeniden açmak için kurulum gerekmez.
 - Uygulamalar: yeni uygulama penceresinde "Depoyu incele" düğmesi var. Panel depoyu geçici bir klasöre çekip okur, depoya bir şey yazmaz. İstenen Node sürümünü `.nvmrc`, `.node-version`, `.tool-versions`, `volta` ya da `engines` alanından alır. Örnek ortam dosyasındaki değişkenleri doldurulmuş olarak gösterir; parola ve anahtarlar için rastgele değer üretir. SQLite dosyalarını ve yükleme klasörlerini kalıcı yol olarak önerir. Her önerinin hangi dosyadan geldiği yazar ve değiştirilebilir.
 - Uygulamalar: seçilen Node sürümü sunucuda yoksa dağıtım onu önce indirir.
 - Uygulamalar: başarısız bir dağıtımın ya da işin günlüğünün üstünde nedenin açıklaması var. Panel günlükten eksik ortam değişkenini, uymayan Node sürümünü, package.json ile uyuşmayan kilit dosyasını, biten belleği ya da diski, dolu portu, porta yanıt vermeyen uygulamayı, bulunamayan paketi ve erişilemeyen depoyu tanır; her biri için ne yapılacağını yazar.
 - Uygulamalar: çalışan uygulama sürüm klasörüne dosya yazdıysa Genel bakış sekmesi "Bu dosyalar sonraki dağıtımda kaybolur" der. Klasörleri yeni dosya sayısıyla listeler; "Kalıcı yap…" o klasörü dosyaları silmeden shared/ altına taşır ve her sürüme bağlar.
 
 ### Değişenler
+- Yedekler › Plan: sıklık ya da cron değiştikçe "Sonraki çalışmalar" ve "Sonraki doğrulama" kaydetmeden önce güncelleniyor (sunucunun saatine göre hesaplanır); geçersiz bir cron yazarken bu hemen söyleniyor.
+- Güvenlik › fail2ban: "Bulma süresi"nin adı "Hata sayma süresi" oldu; üç ayarın her biri ne anlama geldiğini örnekle anlatıyor.
+- Güvenlik › Kullanıcılar: "Anahtar ekle" penceresi anahtarın nasıl üretileceğini adım adım anlatıyor. Anahtar üretme, açık anahtarı gösterme (macOS/Linux ve Windows PowerShell) ve bağlanma komutları kopyalama düğmesiyle veriliyor; bağlanma komutunda kullanıcı adı, sunucu adresi ve SSH portu hazır yazılı.
 - Güncellemeler: yükseltme çıktısı kartı bekleyen güncellemeler listesinin üstünde.
 - Kurulum: yedekleme aracı restic artık kurulumla birlikte gelir (sabit sürüm, sha256 özeti denetlenerek indirilir); Yedekler sayfasında ayrıca kurmak gerekmez. İndirme kurulum sırasında başarısız olursa sayfadaki "restic'i kur" düğmesi yedek yol olarak kalır. Güncellemeler de eksikse kurar.
 - Uygulamalar: başlangıç dosyası, başlatma argümanları ve kalıcı yollar "Gelişmiş ayarlar" düğmesinin arkasında. Panel bunları depodan bulduğu için çoğu uygulama onlara gerek duymaz. Bir alanda hata varsa bölüm kendiliğinden açılır. Dağıtım sekmesindeki dağıtım adımları da "N adımı göster" ile açılır.
 
 ### Düzeltilenler
+- Onay pencereleri: tehlikeli işlemlerin onay penceresinde "Vazgeç" de işlemi çalıştırıyordu (örneğin yedeğin içindekilerinden geri yükleme). Bu, panelin tüm onay pencerelerinde düzeltildi.
+- Güvenlik › SSH: root girişi "Yalnızca anahtar" olarak kaydedilirken root'un anahtarı olup olmadığına bakılmıyordu. Anahtar yoksa artık kaydedilmiyor ve alanın altında nedeni yazıyor; ajan da aynı denetimi yapıyor.
 - Giriş: panelde HTTPS kapalıyken giriş ekranı `https://` ile açıldığında (ya da önünde Cloudflare gibi bir vekil varken) giriş yapılamıyor, ekranda "İstek gönderilemedi" yazıyordu. Panel artık kendi alan adından gelen isteği adres `http` ya da `https` olsun kabul ediyor; başka sitelerden gelen istekler yine reddediliyor. Reddedilen bir istekte "sunucuya ulaşılamıyor" yerine gerçek neden yazıyor.
 - Güncellemeler: sunucu yeniden başlatıldıktan sonra panel yeniden yanıt verse de ekran "Sunucu yeniden başlatılıyor"da kalıyordu, sayfayı elle yenilemek gerekiyordu. Ekran artık panelin ne zamandır açık olduğuna bakıyor; yeniden başlatmadan sonra açılmış bir panel görünce sayfayı kendisi yeniliyor.
 - Ana sayfa: panelin alan adı eklendikten sonra sertifika alındığı halde kurulum kartı birkaç dakika "Sertifika bekleniyor" diyordu; sertifika görünmüyorsa kart Caddy'ye yeniden soruyor.

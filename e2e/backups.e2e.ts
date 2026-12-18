@@ -183,8 +183,18 @@ ownTest('edits the plan with validation, switches and a retention summary', asyn
 	await page.getByRole('option', { name: 'Her gece 03:00' }).click();
 	await expect(page.getByLabel('Yedekleme zamanı (cron)')).toHaveCount(0);
 	await expect(page.getByTestId('cron-next')).toContainText('Sonraki çalışmalar:');
+	// the next runs follow the choice before it is saved (times: the test server's zone may differ)
+	const nightly = await page.getByTestId('cron-next').innerText();
+	await page.getByRole('combobox', { name: 'Sıklık' }).click();
+	await page.getByRole('option', { name: 'Haftalık Pazar 04:00' }).click();
+	await expect(page.getByTestId('cron-next')).not.toHaveText(nightly);
 	await page.getByRole('combobox', { name: 'Sıklık' }).click();
 	await page.getByRole('option', { name: 'Özel' }).click();
+	await page.getByLabel('Yedekleme zamanı (cron)').fill('every day');
+	await expect(page.getByText('Bu cron ifadesi geçerli değil')).toBeVisible();
+	await page.getByLabel('Yedekleme zamanı (cron)').fill('15 2 * * *');
+	await expect(page.getByText('Bu cron ifadesi geçerli değil')).toHaveCount(0);
+	await expect(page.getByText(/Sonraki çalışmalar:/)).toBeVisible();
 	await page.getByLabel('Yedekleme zamanı (cron)').fill('every day');
 	await page.getByRole('button', { name: 'Zamanlamayı kaydet' }).click();
 	await expect(page.getByText('Geçerli bir 5 alanlı cron girin')).toBeVisible();
@@ -373,8 +383,16 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 	const item = page.locator(`[data-testid="restore-item"][data-id="${DB_ID}"]`);
 	await expect(item).toContainText('Sunucuda var');
 	await expectNoOverflow(page);
+	// regression: "Vazgeç" sat in the form without a type, so it submitted it and restored anyway
+	const placed = () => auditActions().filter((x) => x === 'backups.place').length;
+	const before = placed();
 	await item.getByRole('button', { name: 'Geri yükle…' }).click();
 	const place = page.getByRole('alertdialog');
+	await place.getByRole('button', { name: 'Vazgeç' }).click();
+	await expect(place).toHaveCount(0);
+	await expect(page.getByTestId('job-dialog')).toHaveCount(0);
+	expect(placed()).toBe(before);
+	await item.getByRole('button', { name: 'Geri yükle…' }).click();
 	await expect(place).toContainText('Yedekten sonra yapılan değişiklikler kaybolur');
 	await place.getByRole('button', { name: 'Geri yükle', exact: true }).click();
 	await finishJob(page, '== done');

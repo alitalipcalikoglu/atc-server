@@ -173,10 +173,18 @@ ownTest('refuses to turn password login off without a key, then allows it', asyn
 	await userMenu(page, 'atc', 'SSH anahtarları…');
 	await page.getByRole('button', { name: 'Anahtar ekle…' }).click();
 	const add = page.getByRole('dialog').last();
-	await add.getByLabel('Açık anahtar').fill('this is not a key, not even close');
+	// how to make the key on one's own computer, each command with a copy button
+	const howto = add.getByTestId('key-howto');
+	await expect(howto).toContainText('ssh-keygen -t ed25519');
+	await expect(howto).toContainText('cat ~/.ssh/id_ed25519.pub');
+	await expect(howto).toContainText('Get-Content $env:USERPROFILE\\.ssh\\id_ed25519.pub');
+	await expect(howto).toContainText(`atc@${new URL(page.url()).hostname}`);
+	await expect(howto.getByRole('button', { name: /kopyala/i })).toHaveCount(4);
+	await expectNoOverflow(page);
+	await add.getByLabel('Açık anahtar', { exact: true }).fill('this is not a key, not even close');
 	await add.getByRole('button', { name: 'Anahtarı ekle' }).click();
 	await expect(add.getByText('Geçerli bir açık anahtar girin')).toBeVisible();
-	await add.getByLabel('Açık anahtar').fill(KEY);
+	await add.getByLabel('Açık anahtar', { exact: true }).fill(KEY);
 	await add.getByRole('button', { name: 'Anahtarı ekle' }).click();
 	await expect(page.getByText('atc için anahtar eklendi')).toBeVisible();
 	await expect(page.getByTestId('keys-dialog')).toContainText('ci@e2e');
@@ -241,6 +249,29 @@ ownTest('changes the ssh port after a confirm that names the effects', async ({ 
 	await page.getByRole('dialog').getByRole('button', { name: 'Kaydet ve yeniden yükle' }).click();
 	await expect(page.getByText('SSH ayarları kaydedildi').last()).toBeVisible();
 	await expect(page.getByLabel('SSH portu')).toHaveValue('22');
+});
+
+// regression: "Yalnızca anahtar" for root was saved without root having any key
+ownTest('refuses key-only root login while root has no key, at the field', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake host state');
+	const { page } = own;
+	await page.goto('/security?tab=ssh');
+	const save = page.getByRole('button', { name: 'Kaydet…' });
+	const rootLogin = page.getByRole('combobox', { name: 'Root girişi' });
+	// root login off (nothing needs a key for that)
+	await rootLogin.click();
+	await page.getByRole('option', { name: 'Kapalı' }).click();
+	await save.click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Kaydet ve yeniden yükle' }).click();
+	await expect(page.getByText('SSH ayarları kaydedildi')).toBeVisible();
+	// key only: root has no key, so it is said at the field and nothing is asked or saved
+	await rootLogin.click();
+	await page.getByRole('option', { name: 'Yalnızca anahtar' }).click();
+	await save.click();
+	await expect(page.getByText('Kaydedilmedi: root kullanıcısının anahtarı yok')).toBeVisible();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await page.reload();
+	await expect(rootLogin).toContainText('Kapalı');
 });
 
 ownTest('changes a password and a sudo right with confirms', async ({ own }, t) => {
@@ -363,6 +394,25 @@ ownTest('installs fail2ban as a job, saves its settings, bans and unbans', async
 	await unban.getByRole('button', { name: 'Yasağı kaldır', exact: true }).click();
 	await expect(page.getByText('203.0.113.9 yasağı kaldırıldı')).toBeVisible();
 	await expect(page.getByTestId('banned-row')).toHaveCount(0);
+
+	// each setting says what it means
+	await expect(page.getByText('10 dakika içinde 5 yanlış giriş yapan IP yasaklanır')).toBeVisible();
+	// regression: once on, fail2ban could not be switched off
+	const onOff = page.getByRole('switch', { name: 'fail2ban açık' });
+	await onOff.click();
+	const off = page.getByRole('alertdialog');
+	await expect(off).toContainText('Şu anki yasaklar kalkar');
+	await off.getByRole('button', { name: "fail2ban'ı kapat" }).click();
+	await expect(page.getByText('fail2ban kapatıldı')).toBeVisible();
+	await expect(page.getByTestId('f2b-state')).toContainText('Durdu');
+	await expect(onOff).not.toBeChecked();
+	await onOff.click();
+	await page.getByRole('dialog').getByRole('button', { name: "fail2ban'ı aç" }).click();
+	await expect(page.getByText('fail2ban açıldı')).toBeVisible();
+	await expect(page.getByTestId('f2b-state')).toContainText('Çalışıyor');
+	expect(auditActions()).toEqual(
+		expect.arrayContaining(['security.fail2ban.disable', 'security.fail2ban.enable'])
+	);
 	expect(auditActions()).toEqual(
 		expect.arrayContaining([
 			'security.fail2ban.install',

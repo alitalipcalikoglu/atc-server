@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { cronPreview } from '#lib/cron-preview.svelte.js';
 	import FolderSearchIcon from '@lucide/svelte/icons/folder-search';
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
@@ -120,15 +121,30 @@
 		{ flag: 'includeDocker', label: m.backup_src_docker, desc: m.backup_src_docker_desc }
 	];
 	const flagValue = (p: PlanView, f: (typeof flags)[number]['flag']): boolean => p[f];
+	// the next runs follow the form while it is edited, before it is saved
+	const runsPreview = cronPreview(
+		() => cron,
+		() => ({ expr: plan.cron, runs: data.nextRuns }),
+		2
+	);
+	const checkPreview = cronPreview(
+		() => checkCron,
+		() => ({ expr: plan.checkCron, runs: data.nextCheck ? [data.nextCheck] : [] }),
+		1
+	);
 	const cronHelp = $derived(
-		data.nextRuns.length > 0
-			? m.backup_cron_next({ times: data.nextRuns.map(formatDateTime).join(', ') })
-			: m.backup_cron_help()
+		!runsPreview.valid
+			? m.backup_cron_invalid_preview()
+			: runsPreview.runs.length > 0
+				? m.backup_cron_next({ times: runsPreview.runs.map(formatDateTime).join(', ') })
+				: m.backup_cron_help()
 	);
 	const checkHelp = $derived(
-		data.nextCheck
-			? m.backup_check_cron_next({ time: formatDateTime(data.nextCheck) })
-			: m.backup_check_cron_help()
+		!checkPreview.valid
+			? m.backup_cron_invalid_preview()
+			: checkPreview.runs[0]
+				? m.backup_check_cron_next({ time: formatDateTime(checkPreview.runs[0]) })
+				: m.backup_check_cron_help()
 	);
 	const names = $derived(data.databases.map((d) => d.name));
 </script>
