@@ -43,7 +43,16 @@ const SHOTS = [
 	['bildirimler', 'Bildirimler', '/notifications'],
 	['bildirimler-kanal-ekle', 'Bildirimler › Kanal ekle', '/notifications', 'Kanal ekle…'],
 	['ayarlar', 'Ayarlar', '/settings'],
-	['ayarlar-guncellemeler', 'Ayarlar › Güncellemeler', '/settings?tab=updates']
+	['ayarlar-guncellemeler', 'Ayarlar › Güncellemeler', '/settings?tab=updates'],
+	['ayarlar-surum-notlari', 'Ayarlar › Sürüm notları', '/settings?tab=updates', 'sürüm notları'],
+	['panel-iki-adimli', 'Panel › İki adımlı doğrulama', '/', 'Ayarla: İki adımlı doğrulama'],
+	['panel-bildirim-kanali', 'Panel › Bildirim kanalı', '/', 'Ayarla: Bildirim kanalı'],
+	[
+		'guvenlik-anahtar-ekle',
+		'Güvenlik › Anahtar ekle',
+		'/security?tab=users',
+		['root için işlemler', 'menuitem:SSH anahtarları…', 'Anahtar ekle…']
+	]
 ];
 
 const only = process.argv.slice(2);
@@ -73,10 +82,17 @@ for (const [name, title, path, opens] of SHOTS) {
 	if (only.length > 0 && !only.includes(name)) continue;
 	try {
 		await open(path === 'contents' ? contents : path);
-		if (opens) {
-			await page.getByRole('button', { name: opens }).first().click();
-			await page.locator('[role=dialog],[role=alertdialog]').first().waitFor();
+		// what opens the window: a button, or a few steps (`menuitem:` for a menu entry)
+		const steps = opens ? [opens].flat() : [];
+		for (const [i, step] of steps.entries()) {
+			const [role, name] = step.startsWith('menuitem:')
+				? ['menuitem', step.slice('menuitem:'.length)]
+				: ['button', step];
+			// the page's first match; later steps act in what the previous one opened
+			const target = page.getByRole(role, { name });
+			await (i === 0 ? target.first() : target.last()).click();
 		}
+		if (opens) await page.locator('[role=dialog],[role=alertdialog]').first().waitFor();
 		// live pages never go quiet: streamed parts and animations get a moment
 		await page.waitForTimeout(2500);
 		const png = await page.screenshot();

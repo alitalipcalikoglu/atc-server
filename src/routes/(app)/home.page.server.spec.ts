@@ -8,7 +8,15 @@ const monitor = vi.hoisted(() => ({
 }));
 vi.mock('#lib/server/monitor.js', () => monitor);
 vi.mock('#lib/server/system.js', () => ({
-	updatesSummary: () => Promise.resolve({ count: 3, security: 1 })
+	updatesSummary: () => Promise.resolve({ count: 3, security: 1 }),
+	getService: () => Promise.resolve({ active: 'active' })
+}));
+vi.mock('#lib/server/backups.js', () => ({
+	getPlan: () => ({ enabled: true, cron: '0 3 * * *', checkCron: '0 5 * * 0' })
+}));
+vi.mock('#lib/server/auth/users.js', () => ({
+	getUserById: () => ({ totpEnabled: false }),
+	twoFactorSummary: () => ({ totpEnabled: false, recoveryRemaining: 0 })
 }));
 vi.mock('#lib/server/security-view.js', () => ({
 	cachedFindings: () => Promise.resolve(['firewall_off', 'ssh_password_on'])
@@ -17,7 +25,10 @@ const alerts = vi.hoisted(() => ({ openAlertCount: vi.fn() }));
 vi.mock('#lib/server/notification-view.js', () => alerts);
 const panel = vi.hoisted(() => ({ updateAttention: vi.fn() }));
 vi.mock('#lib/server/update-view.js', () => panel);
-vi.mock('#lib/server/backup-view.js', () => ({ backupAttention: () => ['failed'] }));
+vi.mock('#lib/server/backup-view.js', () => ({
+	backupAttention: () => ['failed'],
+	upcoming: () => ['2026-12-19T03:00:00.000Z']
+}));
 vi.mock('#lib/server/self-usage.js', () => ({ selfUsage: () => Promise.resolve(null) }));
 vi.mock('#lib/server/config.js', () => ({ config: { AGENT_SOCKET: '/run/atc/agent.sock' } }));
 vi.mock('#lib/server/setup-status.js', () => ({
@@ -62,6 +73,18 @@ describe('home load', () => {
 		expect(data.install.agentUp).toBe(true);
 		expect(data.securityFindings).toBe(2);
 		expect(data.backupIssues).toEqual(['failed']);
+		// what the setup card's dialogs show, read once with the page
+		const dialogs = data as unknown as {
+			backupPlan: { enabled: boolean; nextRuns: string[] };
+			security: { totpEnabled: boolean };
+			caddy: { name: string } | null;
+		};
+		expect(dialogs.backupPlan).toMatchObject({
+			enabled: true,
+			nextRuns: ['2026-12-19T03:00:00.000Z']
+		});
+		expect(dialogs.security.totpEnabled).toBe(false);
+		expect(dialogs.caddy?.name).toBe('caddy.service');
 		expect(data.openAlerts).toBe(0);
 		expect(data.uptimeSeconds).toBe(stats.uptimeSec);
 		expect(data.cores).toBe(stats.cpu.cores.length);

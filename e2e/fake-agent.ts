@@ -4,12 +4,14 @@
 // for the caddy / panel / job.runSteps ops behind the sites page.
 // Every other op answers unknown_op.
 import { createServer, type Server, type Socket } from 'node:net';
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DATA_DIR } from './auth';
 import { FsFail, handleFs } from './fake-fs';
 
 export const SOCKET_PATH = resolve(DATA_DIR, 'agent.sock');
+/** A test that needs Caddy down creates this file (the agent runs in another process). */
+export const CADDY_DOWN_FILE = resolve(DATA_DIR, 'caddy-down');
 const PROMPT = 'fake$ ';
 
 type Session = {
@@ -195,7 +197,7 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 				}))
 			});
 		case 'caddy.status':
-			return ok({ running: true, version: 'v2.fake', configLoaded: true });
+			return ok({ running: !existsSync(CADDY_DOWN_FILE), version: 'v2.fake', configLoaded: true });
 		case 'system.disks':
 			return ok({
 				disks: ['/', '/mnt/usb'].map((mount, i) => ({

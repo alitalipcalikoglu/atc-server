@@ -1,5 +1,7 @@
+import { rmSync, writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { noHorizontalOverflow } from './auth';
+import { CADDY_DOWN_FILE } from './fake-agent';
 import { expect, openNav, ownTest, test } from './fixtures';
 
 // The web server runs with ATC_E2E_FAKE_STATS=1: services, processes, journal and apt are the
@@ -260,4 +262,36 @@ test('the hidden action form of the services list takes no space', async ({ page
 	await expect(form).toHaveCount(1);
 	await expect(form).toBeHidden();
 	expect(await form.evaluate((el) => getComputedStyle(el).display)).toBe('none');
+});
+
+test("the panel home starts a stopped Caddy in a dialog with the service page's parts", async ({
+	page
+}, t) => {
+	test.skip(t.project.name === 'phone', 'shared fake host state');
+	writeFileSync(CADDY_DOWN_FILE, '');
+	try {
+		await page.goto('/');
+		// the home caches Caddy's state: the setup card's refresh asks again
+		await page.getByTestId('home-footprint').getByRole('button', { name: 'Yenile' }).click();
+		const row = page.locator('[data-testid="setup-check"][data-id="caddy"]');
+		await expect(row).toHaveAttribute('data-state', 'error');
+		await row.getByRole('button', { name: 'Ayarla: Web sunucusu (Caddy)' }).click();
+		const dialog = page.getByTestId('service-dialog');
+		await expect(dialog.getByRole('heading', { name: 'caddy.service' })).toBeVisible();
+		await expect(dialog).toContainText('Caddy web server');
+		await expect(dialog.getByRole('link', { name: 'Servis sayfasını aç' })).toHaveAttribute(
+			'href',
+			'/services/caddy.service'
+		);
+		// the same verbs as the service page: restart asks first
+		await dialog.getByRole('button', { name: 'Yeniden başlat…' }).click();
+		await page
+			.getByRole('alertdialog')
+			.getByRole('button', { name: 'Yeniden başlat', exact: true })
+			.click();
+		await expect(page.getByText('caddy.service yeniden başlatıldı')).toBeVisible();
+		await expect(page).toHaveURL(/\/$/);
+	} finally {
+		rmSync(CADDY_DOWN_FILE, { force: true });
+	}
 });

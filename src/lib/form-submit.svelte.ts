@@ -61,6 +61,8 @@ export class FormSubmit {
 		return async ({ result, update }) => {
 			this.busy = false;
 			if (result.type === 'redirect') return update({ reset: false });
+			// `navigate: false` everywhere: a dialog that posts to another page's action (the panel
+			// home's setup dialogs) stays where it is instead of following the result to that page
 			const answer = readResult(result);
 			if (answer.ok) onok?.(answer.data);
 			else {
@@ -70,7 +72,7 @@ export class FormSubmit {
 			}
 			// an `error` result must not reach update(): it would replace the page with the error page
 			if (result.type !== 'error' && (refresh === 'always' || (refresh === 'ok' && answer.ok)))
-				await update({ reset: false });
+				await update({ reset: false, navigate: false });
 		};
 	};
 }
@@ -91,7 +93,7 @@ export class PageSubmit {
 			// update() would replace the page, and what was typed, with the error page
 			if (result.type === 'error')
 				toast.error(result.status === 403 ? m.form_refused() : m.form_send_failed());
-			else await update({ reset: this.#reset });
+			else await update({ reset: this.#reset, navigate: false });
 			this.busy = false;
 		};
 	};

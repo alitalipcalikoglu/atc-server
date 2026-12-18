@@ -37,7 +37,7 @@ describe('form submit', () => {
 		const form = new FormSubmit({ onok: (d) => order.push(String(d.id)) });
 		const update = await answer(form, ok);
 		expect(order).toEqual(['x']);
-		expect(update).toHaveBeenCalledWith({ reset: false });
+		expect(update).toHaveBeenCalledWith({ reset: false, navigate: false });
 	});
 	it('keeps the errors until the next attempt and does not refresh', async () => {
 		const form = new FormSubmit();
@@ -56,7 +56,13 @@ describe('form submit', () => {
 		expect(await answer(new PageSubmit(), down)).not.toHaveBeenCalled();
 	});
 	it('a page form empties its fields only when asked to', async () => {
-		expect(await answer(new PageSubmit(), ok)).toHaveBeenCalledWith({ reset: false });
-		expect(await answer(new PageSubmit({ reset: true }), ok)).toHaveBeenCalledWith({ reset: true });
+		expect(await answer(new PageSubmit(), ok)).toHaveBeenCalledWith({
+			reset: false,
+			navigate: false
+		});
+		expect(await answer(new PageSubmit({ reset: true }), ok)).toHaveBeenCalledWith({
+			reset: true,
+			navigate: false
+		});
 	});
 });
