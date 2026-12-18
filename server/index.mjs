@@ -2,6 +2,7 @@
 // SvelteKit has no WebSocket support, so the upgrade is handled here; auth is delegated to the app
 // (GET /api/terminal/auth with the browser's cookies) so session logic lives in one place.
 import http from 'node:http';
+import { existsSync, readFileSync } from 'node:fs';
 import { WebSocketServer } from 'ws';
 import { handler } from '../build/handler.js';
 import { connectAgent } from './agent.mjs';
@@ -13,8 +14,27 @@ const AGENT_SOCKET = process.env.AGENT_SOCKET ?? '/run/atc-server/agent.sock';
 const ORIGIN = process.env.ORIGIN;
 const SHUTDOWN_MS = Number(process.env.SHUTDOWN_TIMEOUT ?? 10) * 1000;
 
+// E2E seam (fake engine only): while `$DATA_DIR/e2e-next-worker` exists the service worker comes with
+// other bytes, as the next release brings it, so the update test needs no second build. A file and
+// not a cookie: browsers send no cookies with the worker script.
+const nextWorker =
+	process.env.ATC_E2E_FAKE_STATS === '1'
+		? (req, res) => {
+				if (
+					req.url !== '/service-worker.js' ||
+					!existsSync(`${process.env.DATA_DIR}/e2e-next-worker`)
+				)
+					return false;
+				const body = `${readFileSync(new URL('../build/client/service-worker.js', import.meta.url), 'utf8')}\n// next build\n`;
+				res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' });
+				res.end(body);
+				return true;
+			}
+		: () => false;
+
 const server = http.createServer((req, res) => {
 	withClientAddress(req.headers, req.socket.remoteAddress);
+	if (nextWorker(req, res)) return;
 	handler(req, res);
 });
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });

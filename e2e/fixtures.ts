@@ -4,7 +4,8 @@ import { deleteSessionRow, injectSession, useSession, type InjectedSession } fro
 /** The browser logs every 4xx response of an XHR (e.g. the upload 409 the UI handles) as a console error. */
 const EXPECTED_4XX = /^Failed to load resource: the server responded with a status of 4\d\d/;
 
-const hydrated = (page: Page) => page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+export const hydrated = (page: Page) =>
+	page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 
 /**
  * Navigations resolve only after the app has hydrated (the root layout sets `data-hydrated`), so a

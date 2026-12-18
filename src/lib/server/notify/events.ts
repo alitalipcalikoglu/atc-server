@@ -254,6 +254,14 @@ export const clearableEvents = (db: Db = getDb()): number =>
 			.prepare(`select count(*) as n from notification_event where state != 'firing'`)
 			.get() as { n: number }
 	).n;
+/** Alerts still open: the number on the installed app's icon. */
+export const openAlertCount = (db: Db = getDb()): number =>
+	(
+		db.$client
+			.prepare(`select count(*) as n from notification_event where state = 'firing'`)
+			.get() as { n: number }
+	).n;
+
 /** Removes every settled event (resolved and one-shot) and the delivery rows that pointed at them. */
 export function clearEvents(db: Db = getDb()): number {
 	db.$client

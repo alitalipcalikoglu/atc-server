@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { manifest } from './pwa.js';
+import { manifest, offlinePage } from './pwa.js';
+import { pullAction, pullDistance } from '#lib/pull.js';
 import { isPublicPath } from './security/routes.js';
 import { cspFor } from './security/csp.js';
 
@@ -19,5 +20,37 @@ describe('pwa', () => {
 			expect(isPublicPath(p), p).toBe(true);
 		expect(cspFor()).toContain("manifest-src 'self'");
 		expect(cspFor()).toContain("worker-src 'self'");
+	});
+
+	it('offers shortcuts to the main pages on the app icon', () => {
+		const shortcuts = manifest('Panel').shortcuts as { name: string; url: string }[];
+		expect(shortcuts.map((s) => s.url)).toEqual([
+			'/server',
+			'/apps',
+			'/notifications',
+			'/terminal'
+		]);
+		expect(shortcuts.every((s) => s.name.length > 0)).toBe(true);
+	});
+
+	it('builds an offline screen without data, inline script or style, in every language', () => {
+		const html = offlinePage('<My> Panel');
+		expect(html).toContain('<title>&#60;My&#62; Panel</title>');
+		expect(html).toContain('data-locale="tr"');
+		expect(html).toContain('data-locale="en"');
+		expect(html).toContain('Sunucuya ulaşılamıyor');
+		expect(html).toContain('The server cannot be reached');
+		expect(html).not.toMatch(/<script>|<style|style=/);
+		expect(html).toContain('<script src="/offline/offline.js" defer>');
+		for (const p of ['/offline', '/offline/offline.js', '/offline/offline.css'])
+			expect(isPublicPath(p), p).toBe(true);
+	});
+
+	it('refreshes the data after a short pull and the page after a long one', () => {
+		expect(pullAction(pullDistance(100))).toBeNull(); // 50 counted
+		expect(pullAction(pullDistance(130))).toBe('refresh'); // 65
+		expect(pullAction(pullDistance(260))).toBe('reload'); // 130
+		expect(pullDistance(-40)).toBe(0);
+		expect(pullDistance(1000)).toBe(160);
 	});
 });

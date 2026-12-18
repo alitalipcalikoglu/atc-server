@@ -11,7 +11,8 @@ const gitignorePath = path.resolve(import.meta.dirname, '.gitignore');
 export default defineConfig(
 	includeIgnoreFile(gitignorePath),
 	// Vendored shadcn-svelte sources (re-added with the CLI), not linted.
-	{ ignores: ['src/lib/components/ui/**'] },
+	// static/: plain browser files served as they are (the offline screen), outside the TS project
+	{ ignores: ['src/lib/components/ui/**', 'static/**'] },
 	js.configs.recommended,
 	ts.configs.recommendedTypeChecked,
 	svelte.configs.recommended,

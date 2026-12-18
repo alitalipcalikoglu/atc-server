@@ -5,7 +5,8 @@ import { expect, ownTest, test } from './fixtures';
 // Nothing answers without a session, whatever is added to src/routes later: every page, its form
 // actions and every API method are asked without a cookie and with a made-up one.
 
-const PUBLIC = new Set(['/login', '/login/totp', '/setup', '/theme', '/api/health']);
+// /offline: the fixed offline screen the service worker keeps (no data)
+const PUBLIC = new Set(['/login', '/login/totp', '/setup', '/theme', '/api/health', '/offline']);
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 
 const routes = readdirSync('src/routes', { recursive: true, encoding: 'utf8' })

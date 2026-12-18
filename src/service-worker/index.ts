@@ -1,11 +1,23 @@
-// Panel service worker: web push display and a small versioned cache (icons precached, build
-// files cached on first use). Pages, API responses and streams are never cached.
+// Panel service worker: web push display, the icon badge, the offline screen and a small versioned
+// cache (icons and the offline screen precached, build files cached on first use). Pages, API
+// responses and streams are never cached. A new version waits until the page's "Reload" banner
+// sends `skip-waiting`.
 import { self } from '$app/service-worker';
 import { version } from '$app/env';
 import { immutable } from '$app/manifest';
 
 const CACHE = `atc-${version}`;
-const PRECACHE = ['/icons/icon-192.png', '/icons/icon-512.png', '/icons/maskable-512.png'];
+const OFFLINE = '/offline';
+const PRECACHE = [
+	'/icons/icon-192.png',
+	'/icons/icon-512.png',
+	'/icons/maskable-512.png',
+	OFFLINE,
+	'/offline/offline.css',
+	'/offline/offline.js'
+];
+/** Answers Caddy gives while the panel behind it is down or restarting. */
+const UNREACHABLE = new Set([502, 504]);
 const immutablePaths = new Set(immutable.map((f) => f.path));
 
 self.addEventListener('install', (event) => {
@@ -17,6 +29,8 @@ self.addEventListener('activate', (event) => {
 		caches
 			.keys()
 			.then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+			// pages are fetched while the worker starts, not after it
+			.then(() => self.registration.navigationPreload?.enable())
 			.then(() => self.clients.claim())
 	);
 });
@@ -25,9 +39,25 @@ self.addEventListener('message', (event) => {
 	if ((event.data as { type?: string } | null)?.type === 'skip-waiting') void self.skipWaiting();
 });
 
+/** The page itself always comes from the server; only when it cannot, the offline screen does. */
+async function navigate(event: FetchEvent): Promise<Response> {
+	try {
+		const preloaded = (await event.preloadResponse) as Response | undefined;
+		const res = preloaded ?? (await fetch(event.request));
+		if (!UNREACHABLE.has(res.status)) return res;
+	} catch {
+		// no connection: the offline screen below
+	}
+	return (await caches.match(OFFLINE, { cacheName: CACHE })) ?? Response.error();
+}
+
 self.addEventListener('fetch', (event) => {
 	const url = new URL(event.request.url);
 	if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
+	if (event.request.mode === 'navigate') {
+		event.respondWith(navigate(event));
+		return;
+	}
 	if (!immutablePaths.has(url.pathname) && !PRECACHE.includes(url.pathname)) return;
 	event.respondWith(
 		caches.open(CACHE).then(async (cache) => {
@@ -47,6 +77,8 @@ type PushPayload = {
 	url?: string;
 	severity?: string;
 	at?: string;
+	/** Open alerts, shown on the installed app's icon. */
+	badge?: number;
 };
 
 self.addEventListener('push', (event) => {
@@ -56,6 +88,10 @@ self.addEventListener('push', (event) => {
 	} catch {
 		p.body = event.data?.text() ?? '';
 	}
+	const badge = (self.navigator as Navigator & { setAppBadge?: (n?: number) => Promise<void> })
+		.setAppBadge;
+	if (typeof p.badge === 'number' && badge)
+		void badge.call(self.navigator, p.badge).catch(() => undefined);
 	event.waitUntil(
 		self.registration.showNotification(p.title, {
 			body: p.body,

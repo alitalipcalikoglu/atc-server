@@ -119,6 +119,7 @@
 	}));
 
 	type Session = PageProps['data']['sessions'][number];
+	import InstallCard from '#lib/components/pwa/InstallCard.svelte';
 </script>
 
 {#snippet deviceCell(s: Session)}
@@ -185,6 +186,7 @@
 							{#snippet control()}<LocaleSwitch />{/snippet}
 						</SettingRow>
 					</SectionCard>
+					<InstallCard />
 				</div>
 				<SectionCard
 					title={m.settings_datetime_title()}

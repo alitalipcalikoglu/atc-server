@@ -2,6 +2,11 @@
 	import './layout.css';
 	import AppHead from '#lib/components/app/AppHead.svelte';
 	import Toaster from '#lib/components/app/Toaster.svelte';
+	import UpdateBanner from '#lib/components/pwa/UpdateBanner.svelte';
+	import SplashScreen from '#lib/components/pwa/SplashScreen.svelte';
+	import PullToRefresh from '#lib/components/pwa/PullToRefresh.svelte';
+	import { pwa, startPwa } from '#lib/pwa.svelte.js';
+	import { untrack } from 'svelte';
 	import { DEFAULT_APP_NAME } from '#lib/brand.js';
 	import { setDateTimePrefs } from '#lib/datetime-prefs.svelte.js';
 	import type { LayoutProps } from './$types';
@@ -19,9 +24,16 @@
 	$effect(() => {
 		document.documentElement.dataset.hydrated = '';
 	});
+
+	$effect(() => untrack(startPwa));
+	// open alerts on the installed app's icon (push messages update it while the app is closed)
+	$effect(() => pwa.setBadge(data.openAlerts));
 </script>
 
 <AppHead appName={DEFAULT_APP_NAME} />
+<SplashScreen />
+<UpdateBanner />
+<PullToRefresh />
 
 {@render children()}
 <!-- here and not in the signed-in layout: signing in and the first setup report with toasts too -->

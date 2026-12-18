@@ -1,0 +1,1 @@
+CREATE INDEX `notification_event_state_idx` ON `notification_event` (`state`);

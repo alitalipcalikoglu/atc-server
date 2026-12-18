@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { checkTarget, isPublicAddress, pinnedLookup, UnsafeTargetError } from './safe-fetch.js';
 import { escapeHtml, mailHtml, plainText, subject, telegramHtml, truncate } from './render.js';
 import { sign, webhookBody } from './channels/webhook.js';
+import { pushPayload } from './channels/webpush.js';
 import { channelConfigs } from './channels/types.js';
 import { digest } from './outbox.js';
 import type { Message } from '#lib/shared/notify.js';
@@ -117,5 +118,24 @@ describe('pinnedLookup', () => {
 		lookup('ntfy.sh', undefined, (...a) => seen.push(a));
 		expect(seen[0]).toEqual([null, [{ address: '159.203.148.75', family: 4 }]]);
 		expect(seen[1]).toEqual([null, '2606:4700::1', 6]);
+	});
+});
+
+describe('browser push payload', () => {
+	it('carries the open alert count for the app icon badge', () => {
+		const msg = {
+			kind: 'disk.high',
+			key: '/',
+			severity: 'warning',
+			state: 'firing',
+			title: 'Disk / at 91%',
+			body: '',
+			at: '2026-12-18T10:00:00.000Z'
+		} as unknown as Message;
+		const ctx = { appName: 'ATC', panelUrl: 'https://panel.example', hostname: 'h' };
+		const p = JSON.parse(pushPayload(msg, ctx, 3)) as { badge: number; url: string };
+		expect(p.badge).toBe(3);
+		expect(p.url).toBe('https://panel.example/notifications');
+		expect((JSON.parse(pushPayload(msg, ctx)) as { badge: number }).badge).toBe(0);
 	});
 });

@@ -10,6 +10,7 @@ import { checkTarget, UnsafeTargetError } from '#lib/server/notify/safe-fetch.js
 import { plainText } from '#lib/server/notify/render.js';
 import { log } from '#lib/server/log.js';
 import type { ChannelAdapter } from './types.js';
+import { openAlertCount } from '#lib/server/notify/events.js';
 
 export const PUSH_HOSTS = [
 	'fcm.googleapis.com',
@@ -76,7 +77,8 @@ export const listSubscriptions = (db: Db = getDb()) => db.select().from(pushSubs
 
 export function pushPayload(
 	m: Parameters<ChannelAdapter<'webpush'>['send']>[1],
-	ctx: Parameters<ChannelAdapter<'webpush'>['send']>[2]
+	ctx: Parameters<ChannelAdapter<'webpush'>['send']>[2],
+	badge = 0
 ): string {
 	const body = m.digest
 		? m.digest.map((d) => d.title).join('\n')
@@ -87,7 +89,9 @@ export function pushPayload(
 		tag: `${m.kind}:${m.key}`,
 		url: ctx.panelUrl ? `${ctx.panelUrl}/notifications` : '/notifications',
 		severity: m.severity,
-		at: m.at
+		at: m.at,
+		// open alerts, shown on the installed app's icon
+		badge
 	});
 }
 
@@ -99,7 +103,7 @@ export const webpushChannel: ChannelAdapter<'webpush'> = {
 		const keys = vapidKeys(db);
 		const subject =
 			ctx.panelUrl && ctx.panelUrl.startsWith('https://') ? ctx.panelUrl : 'mailto:admin@localhost';
-		const payload = pushPayload(m, ctx);
+		const payload = pushPayload(m, ctx, openAlertCount(db));
 		let delivered = 0;
 		const errors: string[] = [];
 		for (const s of subs) {

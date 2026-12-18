@@ -9,6 +9,7 @@ import {
 	resolve,
 	resolveMissing,
 	openEvents,
+	openAlertCount,
 	getRules
 } from './events.js';
 import { digest, nextRetry, processOutbox, type Sender } from './outbox.js';
@@ -96,6 +97,7 @@ describe('notification events', () => {
 		);
 		expect(d.announced).toBe(true); // repeat after 60 min since the last announcement at +20
 		expect(openEvents(db)).toHaveLength(1);
+		expect(openAlertCount(db)).toBe(1); // the app icon badge
 		const r = resolve('disk.high', '/', { title: 'Disk / back to 70%' }, { db, now: () => at(90) });
 		expect(r?.state).toBe('resolved');
 		const last = outbox(db).at(-1)!;
@@ -106,6 +108,7 @@ describe('notification events', () => {
 		});
 		expect(resolve('disk.high', '/', { title: 'again' }, { db })).toBeNull();
 		expect(openEvents(db)).toHaveLength(0);
+		expect(openAlertCount(db)).toBe(0);
 	});
 
 	it('resolves events whose key disappeared and records one-shots', () => {

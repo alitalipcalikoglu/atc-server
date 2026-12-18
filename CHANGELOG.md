@@ -4,6 +4,16 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Eklenenler
+- Panel uygulama olarak (PWA): Ayarlar › Genel › "Uygulama olarak kullan" kartı. Tarayıcı yükleme öneriyorsa "Uygulamayı yükle…" düğmesi, iPhone ve iPad'de Safari adımları, diğer tarayıcılarda menüdeki yükleme ögesi gösteriliyor. Panel HTTP ile açıksa yükleme, güncelleme ve bildirimlerin neden HTTPS istediği yazıyor.
+- Yeni sürüm uyarısı: panel güncellenince açık sayfalarda "Panelin yeni sürümü hazır · Yenile" çıkıyor. Yeni sürüm ancak "Yenile"ye basınca devreye giriyor; doldurulan bir form kendiliğinden kaybolmuyor.
+- Sunucuya ulaşılamıyor ekranı: bağlantı kesilince ya da panel yeniden başlarken sunucudan hiçbir veri içermeyen bir ekran çıkıyor ve bağlantı gelince sayfa kendiliğinden geri açılıyor. Cihazda sayfa ya da veri saklanmıyor; önbellekte yalnızca panelin kendi dosyaları ve simgeler var.
+- Yüklü uygulamada: simgede açık uyarı sayısı (bildirim gelince uygulama kapalıyken de güncelleniyor), simgeye basılı tutunca Sunucu, Uygulamalar, Bildirimler ve Terminal kısayolları, açılış ekranı, iPhone çentiği ve alt çubuk için güvenli alan, sayfanın en üstünde aşağı çekip yenileme (kısa çekiş verileri, uzun çekiş sayfayı yeniler).
+
+### Düzeltilenler
+- Varsayılan yedek deposu, panel açılışı ile restic kurulumu aynı anda depoyu oluşturmaya kalkınca açılamaz hale gelebiliyordu ("config or key … is damaged"). Aynı yere yapılan depo oluşturmaları artık sırayla yapılıyor; ikincisi hazır depoyu bulup parolasını doğruluyor. Debian 13 sistem testinde bulundu.
+- Testlerde uygulama dağıtımı, sahte motorda çökecek süreç olmadığı halde her seferinde 3 saniye bekliyordu; tam E2E turu yaklaşık bir dakika kısaldı.
+
 ## [1.17.0] - 2026-12-18
 
 ### Eklenenler

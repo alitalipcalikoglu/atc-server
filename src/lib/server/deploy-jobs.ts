@@ -58,7 +58,8 @@ export const defaultRunners: Runners = {
 		const outcome = await runDeploy(
 			row,
 			{ ...opts, emit },
-			fake ? { fetch: () => Promise.resolve(new Response(null, { status: 200 })) } : {}
+			// nothing can crash right after the start either, so the settle wait is skipped
+			fake ? { fetch: () => Promise.resolve(new Response(null, { status: 200 })), settleMs: 0 } : {}
 		);
 		if (fake && outcome.status === 'ok') {
 			const names = outcome.processNames ?? [];

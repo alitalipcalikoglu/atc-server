@@ -345,7 +345,9 @@ export const notificationEvent = sqliteTable(
 	},
 	(t) => [
 		index('notification_event_open_idx').on(t.kind, t.key, t.state),
-		index('notification_event_fired_idx').on(t.firedAt)
+		index('notification_event_fired_idx').on(t.firedAt),
+		// the open-alert count behind the app icon badge
+		index('notification_event_state_idx').on(t.state)
 	]
 );
 

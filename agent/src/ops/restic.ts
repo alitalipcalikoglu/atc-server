@@ -24,6 +24,7 @@ import { isProtected } from './fs.ts';
 import { mountOf, mountPoints } from '../mounts.ts';
 import { asWorker, workerCpus } from '../worker.ts';
 import { log } from '../log.ts';
+import { oneAtATime } from '../one-at-a-time.ts';
 import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
 import type {
 	OpResult,
@@ -410,6 +411,14 @@ defineOp('restic.init', async ({ repo: wanted, ownFolder, setAside }) => {
 		});
 		repo = { ...repo, path: repoFolder(repo.path, names) };
 	}
+	const target = repo;
+	// two `restic init` at once each write a key, and the config of the second one does not open
+	// with the first key: the repository is lost. The panel start and the restic install both create
+	// the default repository, so inits of one place wait for each other; the later one finds it ready.
+	return oneAtATime(`init:${repoEnv(target).repository}`, () => initRepo(target, setAside));
+});
+
+async function initRepo(repo: ResticRepo, setAside: boolean | undefined) {
 	const place = await placeOf(repo);
 	const r = await runRestic(['init'], { repo, timeoutMs: 120_000 });
 	if (r.code === 0) {
@@ -435,7 +444,7 @@ defineOp('restic.init', async ({ repo: wanted, ownFolder, setAside }) => {
 		return { ok: true as const, id: null, existed: false, ...place, movedTo };
 	}
 	throw failFrom(r, 'restic init');
-});
+}
 
 /** What restic itself puts in a repository folder; `config` goes last, so a cut-off wipe can go on. */
 const REPO_ENTRIES = ['snapshots', 'index', 'keys', 'locks', 'data', 'config'];
