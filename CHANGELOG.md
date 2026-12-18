@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-18
+
 ### Eklenenler
 - Uygulamalar: isteğe bağlı disk sınırı (Ayarlar sekmesi, MB ya da GB). Sınır Linux'un kullanıcı kotasıyla uygulanır: uygulamanın bütün dosyaları (sürümler, kalıcı yollar, günlükler) sınırı geçemez. Genel bakışta doluluk çubuğu; %80'de uyarı, %95'te kritik uyarı ve "Uygulama disk sınırı dolmak üzere" bildirimi. Sınır mevcut kullanımın altına çekilirken alan uyarıyor.
 - Sunucu › Diskler: "Disk sınırları" kartı. Kotayı yeniden başlatmadan tek işle açıyor: quota paketi, /etc/fstab'a kullanıcı kotası (eski dosya yanında saklanır, bağlama reddederse geri konur), yeniden bağlama ve ilk sayım. Kapsayıcıda, XFS'te ve kotasız dosya sistemlerinde nedenini söylüyor ve hiçbir şeyi değiştirmiyor.
