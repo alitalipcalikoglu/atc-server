@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-18
+
 ### Eklenenler
 - Uygulamalar: "Depoyu incele" deponun istediği Node sürümü sunucuda yoksa "Node vX'i şimdi indir" düğmesini gösteriyor. İndirme pencereden çıkmadan yapılıyor, günlüğü öneri kutusunda akıyor; bitince sürüm kurulu olarak seçiliyor.
 - Güvenlik › fail2ban: açma/kapama anahtarı. Kapatınca hizmet durur ve açılışta başlamaz, yasaklar kalkar; ayarlar ve paket korunur, yeniden açmak için kurulum gerekmez.
