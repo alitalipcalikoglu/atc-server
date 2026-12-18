@@ -4,6 +4,14 @@ import { getDb, type Db } from './db/index.js';
 import { setting } from './db/schema.js';
 import { CLOCKS, DATE_STYLES } from '#lib/datetime.js';
 import { SESSION_DAYS } from '#lib/session-lifetime.js';
+import { CHECK_PRESETS, CRON_PRESETS, RETENTION_PRESETS } from '#lib/backups.js';
+
+// a fresh server starts on presets the plan page names: nightly 03:00, check Sunday 05:00, balanced
+const preset = <T extends { id: string }>(list: readonly T[], id: string): T =>
+	list.find((p) => p.id === id)!;
+const DEFAULT_CRON = preset(CRON_PRESETS, 'nightly').cron;
+const DEFAULT_CHECK_CRON = preset(CHECK_PRESETS, 'weekly').cron;
+const DEFAULT_POLICY = preset(RETENTION_PRESETS, 'balanced').policy;
 
 /** One zod schema per setting key. Unknown keys are rejected at compile time. */
 export const settingSchemas = {
@@ -25,7 +33,7 @@ export const settingSchemas = {
 		/** On from the start: a fresh server backs up nightly into the default local repository. */
 		enabled: z.boolean().default(true),
 		/** 5-field cron in the server's local time. */
-		cron: z.string().trim().min(9).max(60).default('30 3 * * *'),
+		cron: z.string().trim().min(9).max(60).default(DEFAULT_CRON),
 		includeData: z.boolean().default(true),
 		includeApps: z.boolean().default(true),
 		includeSites: z.boolean().default(true),
@@ -39,23 +47,16 @@ export const settingSchemas = {
 		exclude: z.array(z.string().max(300)).max(100).default([]),
 		policy: z
 			.object({
-				keepLast: z.number().int().min(0).default(3),
-				keepHourly: z.number().int().min(0).default(0),
-				keepDaily: z.number().int().min(0).default(7),
-				keepWeekly: z.number().int().min(0).default(4),
-				keepMonthly: z.number().int().min(0).default(12),
-				keepYearly: z.number().int().min(0).default(3)
+				keepLast: z.number().int().min(0).default(DEFAULT_POLICY.keepLast),
+				keepHourly: z.number().int().min(0).default(DEFAULT_POLICY.keepHourly),
+				keepDaily: z.number().int().min(0).default(DEFAULT_POLICY.keepDaily),
+				keepWeekly: z.number().int().min(0).default(DEFAULT_POLICY.keepWeekly),
+				keepMonthly: z.number().int().min(0).default(DEFAULT_POLICY.keepMonthly),
+				keepYearly: z.number().int().min(0).default(DEFAULT_POLICY.keepYearly)
 			})
-			.default({
-				keepLast: 3,
-				keepHourly: 0,
-				keepDaily: 7,
-				keepWeekly: 4,
-				keepMonthly: 12,
-				keepYearly: 3
-			}),
+			.default({ ...DEFAULT_POLICY }),
 		/** Weekly structure check with a rotating read-data subset; empty = off. */
-		checkCron: z.string().trim().max(60).default('30 5 * * 0')
+		checkCron: z.string().trim().max(60).default(DEFAULT_CHECK_CRON)
 	}),
 	/** Record retention applied by the nightly maintenance run (Settings › Maintenance). */
 	maintenance: z.object({

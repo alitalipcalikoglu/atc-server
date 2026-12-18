@@ -4,6 +4,13 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Değişenler
+- Yedekler: ilk kurulumda plan hazır seçeneklerle geliyor: otomatik yedek açık, her gece 03:00; doğrulama haftalık Pazar 05:00; saklama kuralı "Dengeli" (son 7 yedek, 4 haftalık, 6 aylık). Önceden varsayılanlar hiçbir hazır seçeneğe uymadığı için "Özel" görünüyordu.
+- Ayarlar › Güvenlik: oturumlar solda, iki adımlı doğrulama sağda.
+
+### Düzeltilenler
+- Panel ziyaretçinin adresi yerine Caddy'nin adresini (127.0.0.1) görüyordu: fail2ban'deki "Benim IP'mi ekle" 127.0.0.1 öneriyordu; oturum listesi, denetim kaydı ve giriş denemesi sınırları da herkesi aynı adres sayıyordu. Artık Caddy'nin ilettiği gerçek adres kullanılıyor.
+
 ## [1.16.0] - 2026-12-18
 
 ### Eklenenler

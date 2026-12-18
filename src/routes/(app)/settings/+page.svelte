@@ -306,6 +306,86 @@
 			</CardGrid>
 		{:else if t === 'security'}
 			<CardGrid>
+				<SectionCard
+					title={m.settings_sessions_title()}
+					description={m.settings_sessions_description()}
+					layout="stack"
+				>
+					{#snippet tools()}
+						<RefreshButton scope="settings" />
+						{#if data.sessions.length > 1}
+							<ConfirmForm
+								action="?tab=security&/revokeOthers"
+								iconComponent={LogOutIcon}
+								label={m.sessions_revoke_others()}
+								title={m.sessions_revoke_others_title()}
+								description={m.sessions_revoke_others_description({
+									count: data.sessions.length - 1
+								})}
+								confirmLabel={m.sessions_revoke_confirm()}
+							/>
+						{/if}
+					{/snippet}
+
+					<FormError message={sessionsForm?.error} />
+					{#if sessionsForm?.revoked !== undefined}
+						<Notice tone="ok" title={m.sessions_revoked({ count: sessionsForm.revoked })} />
+					{/if}
+					<InlineSave
+						action="sessionDays"
+						fields={{ days: lifetime }}
+						changed={lifetime !== String(data.sessionDays)}
+						submitLabel={m.sessions_lifetime_save()}
+						done={() => m.sessions_lifetime_saved()}
+					>
+						<SelectField
+							id="session-days"
+							name="days"
+							label={m.sessions_lifetime()}
+							help={m.sessions_lifetime_help()}
+							options={lifetimeOptions}
+							bind:value={lifetime}
+						/>
+					</InlineSave>
+					<RecordTable
+						label={m.settings_sessions_title()}
+						items={data.sessions}
+						rowKey={(s: Session) => s.id}
+						columns={[
+							{ label: m.sessions_col_device(), main: true, cell: deviceCell },
+							{ label: m.sessions_col_ip(), hideBelow: 'md', text: (s: Session) => s.ip ?? '—' },
+							{
+								label: m.sessions_col_created(),
+								hideBelow: 'lg',
+								text: (s: Session) => formatDateTime(s.createdAt)
+							},
+							{
+								label: m.sessions_col_last_seen(),
+								text: (s: Session) => formatDateTime(s.lastSeenAt)
+							}
+						]}
+					>
+						{#snippet actions(s: Session)}
+							{#if s.id !== data.currentSessionId}
+								<ConfirmForm
+									action="?tab=security&/revokeSession"
+									fields={{ id: s.id }}
+									label={m.sessions_revoke()}
+									title={m.sessions_revoke_title()}
+									description={m.sessions_revoke_description({
+										device: s.device
+											? m.sessions_device({ browser: s.device.browser, os: s.device.os })
+											: m.sessions_device_unknown(),
+										ip: s.ip ?? '—'
+									})}
+									confirmLabel={m.sessions_revoke_confirm()}
+								>
+									{#snippet icon()}<XIcon />{/snippet}
+								</ConfirmForm>
+							{/if}
+						{/snippet}
+					</RecordTable>
+				</SectionCard>
 				<div class="flex min-w-0 flex-col gap-section">
 					<SectionCard
 						title={m.settings_security_title()}
@@ -441,86 +521,6 @@
 						</SectionCard>
 					{/if}
 				</div>
-				<SectionCard
-					title={m.settings_sessions_title()}
-					description={m.settings_sessions_description()}
-					layout="stack"
-				>
-					{#snippet tools()}
-						<RefreshButton scope="settings" />
-						{#if data.sessions.length > 1}
-							<ConfirmForm
-								action="?tab=security&/revokeOthers"
-								iconComponent={LogOutIcon}
-								label={m.sessions_revoke_others()}
-								title={m.sessions_revoke_others_title()}
-								description={m.sessions_revoke_others_description({
-									count: data.sessions.length - 1
-								})}
-								confirmLabel={m.sessions_revoke_confirm()}
-							/>
-						{/if}
-					{/snippet}
-
-					<FormError message={sessionsForm?.error} />
-					{#if sessionsForm?.revoked !== undefined}
-						<Notice tone="ok" title={m.sessions_revoked({ count: sessionsForm.revoked })} />
-					{/if}
-					<InlineSave
-						action="sessionDays"
-						fields={{ days: lifetime }}
-						changed={lifetime !== String(data.sessionDays)}
-						submitLabel={m.sessions_lifetime_save()}
-						done={() => m.sessions_lifetime_saved()}
-					>
-						<SelectField
-							id="session-days"
-							name="days"
-							label={m.sessions_lifetime()}
-							help={m.sessions_lifetime_help()}
-							options={lifetimeOptions}
-							bind:value={lifetime}
-						/>
-					</InlineSave>
-					<RecordTable
-						label={m.settings_sessions_title()}
-						items={data.sessions}
-						rowKey={(s: Session) => s.id}
-						columns={[
-							{ label: m.sessions_col_device(), main: true, cell: deviceCell },
-							{ label: m.sessions_col_ip(), hideBelow: 'md', text: (s: Session) => s.ip ?? '—' },
-							{
-								label: m.sessions_col_created(),
-								hideBelow: 'lg',
-								text: (s: Session) => formatDateTime(s.createdAt)
-							},
-							{
-								label: m.sessions_col_last_seen(),
-								text: (s: Session) => formatDateTime(s.lastSeenAt)
-							}
-						]}
-					>
-						{#snippet actions(s: Session)}
-							{#if s.id !== data.currentSessionId}
-								<ConfirmForm
-									action="?tab=security&/revokeSession"
-									fields={{ id: s.id }}
-									label={m.sessions_revoke()}
-									title={m.sessions_revoke_title()}
-									description={m.sessions_revoke_description({
-										device: s.device
-											? m.sessions_device({ browser: s.device.browser, os: s.device.os })
-											: m.sessions_device_unknown(),
-										ip: s.ip ?? '—'
-									})}
-									confirmLabel={m.sessions_revoke_confirm()}
-								>
-									{#snippet icon()}<XIcon />{/snippet}
-								</ConfirmForm>
-							{/if}
-						{/snippet}
-					</RecordTable>
-				</SectionCard>
 			</CardGrid>
 		{:else if t === 'maintenance'}
 			{#if data.maintenance}

@@ -502,7 +502,7 @@ describe('backups', () => {
 		setPlan({ ...getPlan(db), enabled: true, cron: '15 2 * * *' }, db);
 		expect(scheduledTasks()).toEqual([
 			{ name: 'backup', expr: '15 2 * * *', valid: true },
-			{ name: 'backup.check', expr: '30 5 * * 0', valid: true }
+			{ name: 'backup.check', expr: '0 5 * * 0', valid: true }
 		]);
 	});
 

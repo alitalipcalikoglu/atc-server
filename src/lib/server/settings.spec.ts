@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { audit } from './audit.js';
 import { createDb, runMigrations, type Db } from './db/index.js';
 import { auditLog } from './db/schema.js';
-import { getSetting, setSetting } from './settings.js';
+import { getSetting, setSetting, settingSchemas } from './settings.js';
+import { checkPresetFor, presetFor, retentionPresetFor } from '#lib/backups.js';
 
 let db: Db;
 
@@ -54,5 +55,15 @@ describe('audit service', () => {
 			ip: '127.0.0.1'
 		});
 		expect(rows[1]).toMatchObject({ target: null, detail: null, ip: null });
+	});
+});
+
+describe('backup plan defaults', () => {
+	it('start on: nightly 03:00, a weekly check on Sunday 05:00 and the balanced retention', () => {
+		const plan = settingSchemas.backup_plan.parse({});
+		expect(plan.enabled).toBe(true);
+		expect(presetFor(plan.cron)).toBe('nightly');
+		expect(checkPresetFor(plan.checkCron)).toBe('weekly');
+		expect(retentionPresetFor(plan.policy)).toBe('balanced');
 	});
 });

@@ -131,7 +131,10 @@ writeEnv(
 		`AGENT_SOCKET=/run/atc-server/agent.sock`,
 		`APP_KEY=${appKey}`,
 		`BACKUP_CRON=${backupCron}`,
-		`LOG_LEVEL=${panel.LOG_LEVEL ?? 'info'}`
+		`LOG_LEVEL=${panel.LOG_LEVEL ?? 'info'}`,
+		"# the visitor's address, as Caddy passes it on (server/client-address.mjs)",
+		'ADDRESS_HEADER=x-forwarded-for',
+		'XFF_DEPTH=1'
 	],
 	0o640,
 	gid

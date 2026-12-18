@@ -5,6 +5,7 @@ import http from 'node:http';
 import { WebSocketServer } from 'ws';
 import { handler } from '../build/handler.js';
 import { connectAgent } from './agent.mjs';
+import { forwardedAddress, withClientAddress } from './client-address.mjs';
 
 const HOST = process.env.HOST ?? '127.0.0.1';
 const PORT = Number(process.env.PORT ?? 3900);
@@ -12,7 +13,10 @@ const AGENT_SOCKET = process.env.AGENT_SOCKET ?? '/run/atc-server/agent.sock';
 const ORIGIN = process.env.ORIGIN;
 const SHUTDOWN_MS = Number(process.env.SHUTDOWN_TIMEOUT ?? 10) * 1000;
 
-const server = http.createServer(handler);
+const server = http.createServer((req, res) => {
+	withClientAddress(req.headers, req.socket.remoteAddress);
+	handler(req, res);
+});
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
 function originAllowed(req) {
@@ -28,7 +32,7 @@ async function ask(req, path) {
 	const res = await fetch(`http://127.0.0.1:${PORT}/api/terminal/${path}`, {
 		headers: {
 			cookie: req.headers.cookie ?? '',
-			'x-forwarded-for': req.socket.remoteAddress ?? ''
+			'x-forwarded-for': forwardedAddress(req.headers, req.socket.remoteAddress)
 		},
 		signal: AbortSignal.timeout(5000)
 	});
