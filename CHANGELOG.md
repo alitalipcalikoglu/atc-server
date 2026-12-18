@@ -4,6 +4,11 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.18.1] - 2026-12-18
+
+### Düzeltilenler
+- Panel sürüm güncellemesi: ilerleme penceresi kapatılınca güncelleme artık öteki işler gibi sağ alttaki iş tepsisine düşüyor. Başka bir sayfaya geçince ya da Panel ana sayfasındaki pencere kapanınca da kaybolmuyor; tepsiden aynı ilerleme (aşama, günlük, sonuç) açılıyor. Biten güncelleme sonucu ile birlikte birkaç saat tepside kalıyor.
+
 ## [1.18.0] - 2026-12-18
 
 ### Eklenenler

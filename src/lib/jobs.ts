@@ -27,6 +27,17 @@ export function jobsEnded(
 	);
 }
 
+/**
+ * The panel's own update runs in the agent, not in the job registry; the tray lists it under this
+ * kind with the id `panel-update:<run id>` and shows its progress instead of a job log.
+ */
+export const PANEL_UPDATE_KIND = 'panel.update';
+const PANEL_UPDATE_PREFIX = 'panel-update:';
+export const panelUpdateJobId = (runId: string): string => `${PANEL_UPDATE_PREFIX}${runId}`;
+/** The update run behind a tray entry, or null for an ordinary job. */
+export const panelUpdateRunId = (jobId: string): string | null =>
+	jobId.startsWith(PANEL_UPDATE_PREFIX) ? jobId.slice(PANEL_UPDATE_PREFIX.length) : null;
+
 /** The error of a job the user stopped; not a failure. */
 export const JOB_STOPPED = 'stopped';
 const states: Record<JobSummary['status'], { tone: Tone; text: () => string }> = {
@@ -44,6 +55,7 @@ export function jobState(j: Pick<JobSummary, 'status' | 'error'>): { tone: Tone;
 }
 
 const FIXED: Record<string, () => string> = {
+	[PANEL_UPDATE_KIND]: m.jobkind_panel_update,
 	'apt.upgrade': m.jobkind_apt_upgrade,
 	'files.copy': m.jobkind_files_copy,
 	'files.move': m.jobkind_files_move,

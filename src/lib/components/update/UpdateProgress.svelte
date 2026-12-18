@@ -1,0 +1,119 @@
+<script lang="ts">
+	// Progress of one panel update run: status, phase, outcome and the live log. Polls the run every
+	// UPDATE_POLL_MS; while the panel restarts the request fails, which is shown as "restarting" and
+	// the polling goes on until the new panel answers. Shown in the update window and in the job tray.
+	import { untrack } from 'svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import FormError from '#lib/components/app/FormError.svelte';
+	import { DIALOG_LOG_CLASS } from '#lib/dialog-size.js';
+	import LogView from '#lib/components/app/LogView.svelte';
+	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
+	import Notice from '#lib/components/app/Notice.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
+	import { phaseLabel, runStatusLabels, runStatusTones } from '#lib/update-labels.js';
+	import {
+		formatVersion,
+		isFinished,
+		keptPrevious,
+		pollOutcome,
+		releaseVersion,
+		UPDATE_POLL_MS,
+		type UpdateRunView
+	} from '#lib/updates.js';
+	import * as m from '#lib/paraglide/messages.js';
+
+	let {
+		updateId,
+		onfinish,
+		logClass = DIALOG_LOG_CLASS
+	}: {
+		updateId: string;
+		/** Called once when the run reached a final state. */
+		onfinish?: () => void;
+		logClass?: string;
+	} = $props();
+
+	let run = $state<UpdateRunView | null>(null);
+	let restarting = $state(false);
+
+	$effect(() => {
+		const id = updateId;
+		untrack(() => {
+			run = null;
+			restarting = false;
+		});
+		let stopped = false;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const poll = async (): Promise<void> => {
+			let outcome: ReturnType<typeof pollOutcome>;
+			try {
+				const res = await fetch(`/api/updates/${id}`, { cache: 'no-store' });
+				outcome = pollOutcome(res.status, res.ok ? await res.json() : null);
+			} catch {
+				outcome = { kind: 'restarting' };
+			}
+			if (stopped) return;
+			if (outcome.kind === 'restarting') {
+				restarting = true;
+			} else {
+				restarting = false;
+				run = outcome.run;
+				if (isFinished(outcome.run.status)) {
+					onfinish?.();
+					return;
+				}
+			}
+			timer = setTimeout(() => void poll(), UPDATE_POLL_MS);
+		};
+		void poll();
+		return () => {
+			stopped = true;
+			clearTimeout(timer);
+		};
+	});
+
+	const rows = $derived((run?.log ?? []).map((text, id) => ({ id, text })));
+	const status = $derived(run?.status ?? 'running');
+	const finished = $derived(isFinished(status));
+	const newVersion = $derived(
+		formatVersion(run?.release ? releaseVersion(run.release) : (run?.version ?? ''))
+	);
+</script>
+
+<div class="grid min-w-0 gap-4">
+	<div class="flex flex-wrap items-center gap-2">
+		<StatusBadge tone={runStatusTones[status]} text={runStatusLabels[status]()} />
+		{#if run?.phase && !finished}
+			<Muted as="span" data-testid="update-phase">
+				{m.selfupdate_phase({ phase: phaseLabel(run.phase) })}
+			</Muted>
+		{/if}
+	</div>
+	{#if restarting && !finished}
+		<p class="text-sm" role="status" data-testid="update-restarting">
+			{m.selfupdate_restarting()}
+		</p>
+	{/if}
+	{#if status === 'done'}
+		<Notice tone="ok" title={m.selfupdate_done_title()} testid="update-done">
+			{m.selfupdate_done_version({ version: newVersion })}
+		</Notice>
+	{:else if keptPrevious(status)}
+		<div data-testid="update-failed">
+			<FormError
+				title={m.selfupdate_failed_title()}
+				message={`${run?.error ?? ''} ${m.selfupdate_failed_live()}`.trim()}
+			/>
+		</div>
+	{/if}
+	{#if rows.length === 0}
+		<Muted>{m.selfupdate_log_waiting()}</Muted>
+	{:else}
+		<LogView {rows} follow label={m.selfupdate_log()} class={logClass} />
+	{/if}
+	{#if status === 'done'}
+		<div class="flex justify-end">
+			<Button class="tap" onclick={() => location.reload()}>{m.selfupdate_reload()}</Button>
+		</div>
+	{/if}
+</div>

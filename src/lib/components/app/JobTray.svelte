@@ -6,9 +6,10 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import JobLog from '#lib/components/app/JobLog.svelte';
+	import UpdateProgress from '#lib/components/update/UpdateProgress.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { formatDateTime } from '#lib/format.js';
-	import { jobFailed, jobLabel, jobState, sortJobs } from '#lib/jobs.js';
+	import { jobFailed, jobLabel, jobState, panelUpdateRunId, sortJobs } from '#lib/jobs.js';
 	import { jobsTray } from '#lib/jobs-tray.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import Muted from '#lib/components/app/Muted.svelte';
@@ -26,6 +27,7 @@
 	// the job on top when the window opened stays shown while others start or end
 	let first = $state<string | null>(null);
 	const shown = $derived(jobs.find((j) => j.id === (picked ?? first)) ?? jobs[0]);
+	const panelRun = $derived(shown ? panelUpdateRunId(shown.id) : null);
 
 	onMount(() => void jobsTray.refresh());
 	$effect(() => {
@@ -130,7 +132,12 @@
 								: m.jobs_tray_since({ start: formatDateTime(shown.startedAt) })}
 						</Muted>
 					</div>
-					<JobLog jobId={shown.id} logClass="h-[58dvh] md:h-[60dvh]" />
+					{#if panelRun}
+						<!-- the panel's own update: its progress, as in the update window -->
+						<UpdateProgress updateId={panelRun} logClass="h-[50dvh] md:h-[54dvh]" />
+					{:else}
+						<JobLog jobId={shown.id} logClass="h-[58dvh] md:h-[60dvh]" />
+					{/if}
 				</section>
 			{/if}
 		</div>

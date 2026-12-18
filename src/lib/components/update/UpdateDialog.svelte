@@ -1,24 +1,11 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	// The window of a panel update. Closing it does not stop anything: the run goes on in the
+	// background and the job tray shows it (with this same progress) until it ends.
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import FormError from '#lib/components/app/FormError.svelte';
-	import { DIALOG_LOG_CLASS } from '#lib/dialog-size.js';
-	import LogView from '#lib/components/app/LogView.svelte';
-	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import { phaseLabel, runStatusLabels, runStatusTones } from '#lib/update-labels.js';
-	import {
-		formatVersion,
-		isFinished,
-		keptPrevious,
-		pollOutcome,
-		releaseVersion,
-		UPDATE_POLL_MS,
-		type UpdateRunView
-	} from '#lib/updates.js';
+	import UpdateProgress from '#lib/components/update/UpdateProgress.svelte';
+	import { jobsTray } from '#lib/jobs-tray.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import Notice from '#lib/components/app/Notice.svelte';
-	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
 		updateId = $bindable(null),
@@ -31,62 +18,16 @@
 		/** Called once when the run reached a final state. */
 		onfinish?: () => void;
 	} = $props();
-
-	let run = $state<UpdateRunView | null>(null);
-	let restarting = $state(false);
-
-	// Polls the run every UPDATE_POLL_MS. While the panel restarts the request fails; that is shown as
-	// "restarting" and the polling simply goes on until the new panel answers.
-	$effect(() => {
-		const id = updateId;
-		if (!id) return;
-		untrack(() => {
-			run = null;
-			restarting = false;
-		});
-		let stopped = false;
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const poll = async (): Promise<void> => {
-			let outcome: ReturnType<typeof pollOutcome>;
-			try {
-				const res = await fetch(`/api/updates/${id}`, { cache: 'no-store' });
-				outcome = pollOutcome(res.status, res.ok ? await res.json() : null);
-			} catch {
-				outcome = { kind: 'restarting' };
-			}
-			if (stopped) return;
-			if (outcome.kind === 'restarting') {
-				restarting = true;
-			} else {
-				restarting = false;
-				run = outcome.run;
-				if (isFinished(outcome.run.status)) {
-					onfinish?.();
-					return;
-				}
-			}
-			timer = setTimeout(() => void poll(), UPDATE_POLL_MS);
-		};
-		void poll();
-		return () => {
-			stopped = true;
-			clearTimeout(timer);
-		};
-	});
-
-	const rows = $derived((run?.log ?? []).map((text, id) => ({ id, text })));
-	const status = $derived(run?.status ?? 'running');
-	const finished = $derived(isFinished(status));
-	const newVersion = $derived(
-		formatVersion(run?.release ? releaseVersion(run.release) : (run?.version ?? ''))
-	);
 </script>
 
 <Dialog.Root
 	bind:open={
 		() => updateId !== null,
 		(v) => {
-			if (!v) updateId = null;
+			if (v) return;
+			updateId = null;
+			// the run is now a background job: the tray picks it up at once
+			void jobsTray.refresh();
 		}
 	}
 >
@@ -95,47 +36,15 @@
 			<Dialog.Title>{title}</Dialog.Title>
 			<Dialog.Description>{m.selfupdate_progress_desc()}</Dialog.Description>
 		</Dialog.Header>
-		<div class="grid min-w-0 gap-4">
-			<div class="flex flex-wrap items-center gap-2">
-				<StatusBadge tone={runStatusTones[status]} text={runStatusLabels[status]()} />
-				{#if run?.phase && !finished}
-					<Muted as="span" data-testid="update-phase">
-						{m.selfupdate_phase({ phase: phaseLabel(run.phase) })}
-					</Muted>
-				{/if}
-			</div>
-			{#if restarting && !finished}
-				<p class="text-sm" role="status" data-testid="update-restarting">
-					{m.selfupdate_restarting()}
-				</p>
-			{/if}
-			{#if status === 'done'}
-				<Notice tone="ok" title={m.selfupdate_done_title()} testid="update-done">
-					{m.selfupdate_done_version({ version: newVersion })}
-				</Notice>
-			{:else if keptPrevious(status)}
-				<div data-testid="update-failed">
-					<FormError
-						title={m.selfupdate_failed_title()}
-						message={`${run?.error ?? ''} ${m.selfupdate_failed_live()}`.trim()}
-					/>
-				</div>
-			{/if}
-			{#if rows.length === 0}
-				<Muted>{m.selfupdate_log_waiting()}</Muted>
-			{:else}
-				<LogView {rows} follow label={m.selfupdate_log()} class={DIALOG_LOG_CLASS} />
-			{/if}
-			<div class="flex flex-wrap justify-end gap-2">
-				<Dialog.Close>
-					{#snippet child({ props })}
-						<Button {...props} variant="secondary" class="tap">{m.job_close()}</Button>
-					{/snippet}
-				</Dialog.Close>
-				{#if status === 'done'}
-					<Button class="tap" onclick={() => location.reload()}>{m.selfupdate_reload()}</Button>
-				{/if}
-			</div>
+		{#if updateId}
+			<UpdateProgress {updateId} {onfinish} />
+		{/if}
+		<div class="flex flex-wrap justify-end gap-2">
+			<Dialog.Close>
+				{#snippet child({ props })}
+					<Button {...props} variant="secondary" class="tap">{m.job_close()}</Button>
+				{/snippet}
+			</Dialog.Close>
 		</div>
 	</Dialog.Content>
 </Dialog.Root>

@@ -1,7 +1,10 @@
 // The background-job tray: every job the registry still holds (running first, newest after),
-// without their lines. Auth comes from the hooks like every other /api route.
+// without their lines, plus the panel's own update while it runs. Auth comes from the hooks like
+// every other /api route.
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { listJobs } from '#lib/server/jobs.js';
+import { panelUpdateJobs } from '#lib/server/panel-update-job.js';
 
-export const GET: RequestHandler = () => json({ jobs: listJobs() });
+export const GET: RequestHandler = async () =>
+	json({ jobs: [...(await panelUpdateJobs()), ...listJobs()] });

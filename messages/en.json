@@ -3238,5 +3238,6 @@
 	"pwa_offline_retry": "Try now",
 	"pwa_pull_refresh": "Release to refresh",
 	"pwa_pull_reload": "Release to reload the page",
-	"pwa_pull_more": "Pull to refresh"
+	"pwa_pull_more": "Pull to refresh",
+	"jobkind_panel_update": "Panel update"
 }

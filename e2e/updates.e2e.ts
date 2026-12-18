@@ -282,6 +282,42 @@ ownTest('a run that rolls back is reported with the previous release live', asyn
 	await expect(page.getByTestId('update-last')).toHaveCount(0);
 });
 
+ownTest('a closed update goes to the job tray and shows its progress there', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared update state');
+	const { page } = own;
+	await page.goto('/settings?tab=updates');
+	await saveRepo(page, 'e2e/slow');
+	await checkNow(page);
+	await page.getByRole('button', { name: 'Güncellemeyi başlat…' }).click();
+	await page
+		.getByRole('dialog')
+		.getByRole('button', { name: 'Güncellemeyi başlat', exact: true })
+		.click();
+	const dialog = page.getByTestId('update-dialog');
+	await expect(dialog.getByText('Sürüyor')).toBeVisible();
+	await dialog.getByRole('button', { name: 'Kapat' }).click();
+	await expect(dialog).toHaveCount(0);
+	// on another page too: the tray runs it like every other background job
+	await page.goto('/server');
+	const tray = page.getByTestId('job-tray');
+	await expect(tray).toHaveAttribute('data-running', '1');
+	await tray.getByRole('button').click();
+	const jobs = page.getByTestId('jobs-window');
+	await expect(jobs.getByTestId('job-row').filter({ hasText: 'Panel güncellemesi' })).toBeVisible();
+	const detail = jobs.getByTestId('job-detail');
+	await expect(detail.getByText('==> building')).toBeVisible();
+	await expect(detail.getByTestId('update-done')).toContainText('Güncelleme tamamlandı', {
+		timeout: 20_000
+	});
+	await expect(jobs.getByTestId('job-row').filter({ hasText: 'Panel güncellemesi' })).toContainText(
+		'Tamamlandı'
+	);
+	await page.keyboard.press('Escape');
+	await page.goto('/settings?tab=updates');
+	await page.getByTestId('update-last').getByRole('button', { name: 'Tamam' }).click();
+	await expect(page.getByTestId('update-last')).toHaveCount(0);
+});
+
 ownTest('a closed progress dialog comes back from the running update', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared update state');
 	const { page } = own;

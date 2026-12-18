@@ -3238,5 +3238,6 @@
 	"pwa_offline_retry": "Şimdi dene",
 	"pwa_pull_refresh": "Yenilemek için bırakın",
 	"pwa_pull_reload": "Sayfayı baştan yüklemek için bırakın",
-	"pwa_pull_more": "Yenilemek için çekin"
+	"pwa_pull_more": "Yenilemek için çekin",
+	"jobkind_panel_update": "Panel güncellemesi"
 }
