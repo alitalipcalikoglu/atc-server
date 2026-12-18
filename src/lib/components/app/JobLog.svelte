@@ -4,6 +4,7 @@
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
+	import DeployDiagnosis from '#lib/components/app/DeployDiagnosis.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LogView from '#lib/components/app/LogView.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -121,6 +122,7 @@
 	</div>
 	{#if jobFailed(job)}
 		<FormError message={m.job_error({ error: job.error ?? '' })} />
+		<DeployDiagnosis log={lines.map((l) => l.text).join('\n')} error={job.error} />
 	{/if}
 	<LogView
 		rows={lines}

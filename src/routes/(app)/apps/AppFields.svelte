@@ -237,6 +237,9 @@
 					required
 				/>
 			{/if}
+			{#if values.sourceKind !== 'archive'}
+				<RepoSuggestions bind:values {idPrefix} />
+			{/if}
 		{/if}
 	</div>
 	<TextField
@@ -256,9 +259,6 @@
 			error={errors.args}
 			bind:value={values.args}
 		/>
-	{/if}
-	{#if mode === 'create' && values.sourceKind !== 'archive'}
-		<RepoSuggestions bind:values {idPrefix} />
 	{/if}
 	{#if mode === 'edit'}
 		<div class={cols === 2 ? 'sm:col-span-2' : ''}>

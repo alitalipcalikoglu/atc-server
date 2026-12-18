@@ -28,6 +28,7 @@ import {
 	envSchema,
 	getApp,
 	gitUrl,
+	sharedPath,
 	listApps,
 	lastOkCommit,
 	listDeploySummaries,
@@ -61,6 +62,7 @@ import { accountAccess, dropDeployKey, removeMirror } from '#lib/server/git-acce
 import { getGitAccount, REPO_RE, repoSshUrl } from '#lib/server/git-accounts.js';
 import { JobConflictError } from '#lib/server/jobs.js';
 import { probeRepo } from '#lib/server/repo-probe.js';
+import { persistWrite } from '#lib/server/release-writes.js';
 import { satisfies } from '#lib/shared/node-range.js';
 import { applyCaddy, listSites } from '#lib/server/sites.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
@@ -571,6 +573,16 @@ export async function processAction(event: RequestEvent): Promise<AppOutcome> {
 	return guarded(event, action, row.id, async () => {
 		await appAction(row, action === 'start' ? 'restart' : action);
 	});
+}
+
+/** Moves a folder the app writes into its release under shared/, so deploys keep it. */
+export async function persistAction(event: RequestEvent): Promise<AppOutcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ path: sharedPath }).strict());
+	if (!parsed.data) return invalid('persist');
+	const row = ownApp(event.params.id);
+	const { path } = parsed.data;
+	return guarded(event, 'persist', `${row.id}:${path}`, () => persistWrite(row, path));
 }
 
 export async function flushAction(event: RequestEvent): Promise<AppOutcome> {

@@ -1,3 +1,4 @@
+import { releaseWrites } from '#lib/server/release-writes.js';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
@@ -10,6 +11,7 @@ import {
 	runScriptAction,
 	envAction,
 	flushAction,
+	persistAction,
 	ownApp,
 	processAction,
 	recipeAction,
@@ -111,6 +113,7 @@ export const load: PageServerLoad = async (event) => {
 			name: entryName(row.id, x.name) ?? x.name,
 			...summarizeProcess(x)
 		})),
+		writes: tab === 'overview' ? await releaseWrites(row).catch(() => []) : [],
 		sites:
 			tab === 'overview'
 				? listSites()
@@ -194,6 +197,7 @@ export const actions: Actions = {
 	deleteOrphanDirs: deleteOrphanDirsAction,
 	process: processAction,
 	flush: flushAction,
+	persist: persistAction,
 	delete: deleteAppAction,
 	// the embedded file manager posts to fs_mkdir, fs_delete, … so they never collide with the app's
 	...fileActions('fs_')

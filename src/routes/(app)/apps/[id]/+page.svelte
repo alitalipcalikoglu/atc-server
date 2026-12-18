@@ -74,6 +74,7 @@
 				processes={data.processes}
 				currentRelease={data.app.currentRelease}
 				sites={data.sites}
+				writes={data.writes}
 				bind:active
 			/>
 		{:else if t === 'deploy'}

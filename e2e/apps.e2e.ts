@@ -565,6 +565,8 @@ ownTest(
 		const job = page.getByTestId('job-dialog');
 		await expect(job).toContainText('repository not found');
 		await expect(job).toContainText('Başarısız');
+		// above the raw log: what went wrong and what to do
+		await expect(job.getByTestId('deploy-diagnosis')).toContainText('Depoya erişilemedi');
 		await job.getByRole('button', { name: 'Kapat' }).click();
 
 		// then a working source deploys fine (a second later: release names carry the second)
@@ -729,5 +731,27 @@ ownTest(
 		await expect(vars).toHaveValue(
 			/^DATABASE_URL=file:\.\/data\/app\.db\nSESSION_SECRET=\w{48}\nMAIL_FROM=panel@example\.org$/
 		);
+	}
+);
+
+ownTest(
+	'warns about files written into the release and makes their folder persistent',
+	async ({ own }, t) => {
+		const { page } = own;
+		const id = await createApp(page, `Uploads writes ${project(t)}`);
+		await deployFromGit(page);
+		await page.goto(`/apps/${id}`);
+		const warn = page.getByTestId('release-writes');
+		await expect(warn).toContainText('Bu dosyalar sonraki dağıtımda kaybolur');
+		await expect(warn).toContainText('uploads · 3 yeni dosya');
+		await expectNoOverflow(page);
+		await warn.getByRole('button', { name: 'Kalıcı yap…' }).click();
+		const confirm = page.getByRole('alertdialog');
+		await expect(confirm).toContainText('Dosyalar silinmez');
+		await confirm.getByRole('button', { name: 'Kalıcı yap', exact: true }).click();
+		await expect(page.getByText('uploads artık kalıcı')).toBeVisible();
+		await expect(page.getByTestId('release-writes')).toHaveCount(0);
+		await page.goto(`/apps/${id}?tab=settings`);
+		await expect(page.getByLabel('Kalıcı yollar')).toHaveValue('uploads');
 	}
 );

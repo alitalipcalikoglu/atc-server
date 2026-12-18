@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DeployDiagnosis from '#lib/components/app/DeployDiagnosis.svelte';
 	import { untrack } from 'svelte';
 	import { fetchDeployLog } from '#lib/apps.js';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
@@ -299,6 +300,7 @@
 		<div class="grid min-w-0 gap-4">
 			{#if logOf?.error}
 				<p class="text-sm text-destructive">{m.job_error({ error: logOf.error })}</p>
+				<DeployDiagnosis log={logText?.text ?? ''} error={logOf.error} />
 			{/if}
 			{#if logText === null}
 				<Muted aria-busy="true">
