@@ -10,6 +10,8 @@
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import GitSourceCard from '#lib/components/app/GitSourceCard.svelte';
+	import AutoDeployCard from '#lib/components/app/AutoDeployCard.svelte';
+	import type { HookView } from '#lib/server/deploy-hook-actions.js';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
@@ -36,6 +38,7 @@
 		recipe,
 		scripts,
 		lastCommit,
+		hook,
 		onjob,
 		onarchive
 	}: {
@@ -46,6 +49,7 @@
 		/** package.json scripts of the current release; [] without a release or a package.json. */
 		scripts: readonly PackageScript[];
 		lastCommit: string | null;
+		hook: HookView | null;
 		/** Opens the job dialog; `title` names a job that is not a deploy. */
 		onjob: (jobId: string, title?: string) => void;
 		onarchive: () => void;
@@ -95,6 +99,8 @@
 </script>
 
 <GitSourceCard {source} description={m.apps_source_desc()} idPrefix="app" />
+
+{#if hook}<AutoDeployCard {hook} branch={git?.branch ?? null} />{/if}
 
 <SectionCard title={m.apps_deploy_title()} description={m.apps_deploy_desc()} layout="stack">
 	<div class="flex flex-wrap items-center gap-2">

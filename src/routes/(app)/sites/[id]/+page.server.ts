@@ -18,6 +18,7 @@ import { containerTargets } from '#lib/server/container-sites.js';
 import { getSite, siteView } from '#lib/server/sites.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
+import { deployHookActions, hookView } from '#lib/server/deploy-hook-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 
@@ -55,6 +56,7 @@ export const load: PageServerLoad = async (event) => {
 					? { kind: 'archive' as const }
 					: null,
 		current: currentSiteRelease(row.id),
+		hook: tab === 'deploy' ? hookView('site', row.id, event.url.origin) : null,
 		releases:
 			tab === 'releases'
 				? listDeploySummaries(row.id, 20, undefined, 'site').map((d) => ({
@@ -109,6 +111,10 @@ function startSiteDeploy(
 export const actions: Actions = {
 	update: updateSiteAction,
 	delete: deleteSiteAction,
+	...deployHookActions('site', (event) => {
+		const row = ownSite(event.params.id ?? '');
+		return { id: row.id, source: siteSource(row) };
+	}),
 
 	source: async (event) => {
 		requireSudo(event);

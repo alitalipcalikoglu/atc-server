@@ -1,0 +1,122 @@
+// Page actions of the "Automatic deploy" card, shared by the app and the static site pages.
+import type { RequestEvent } from '@sveltejs/kit';
+import { requireSudo } from '#lib/server/auth/guard.js';
+import { audit } from '#lib/server/audit.js';
+import type { AppSource } from '#lib/server/apps.js';
+import type { DeployTarget } from '#lib/server/deploy-jobs.js';
+import {
+	canInstallOnGitHub,
+	disableHook,
+	enableHook,
+	getHookFor,
+	hookPath,
+	installOnGitHub,
+	removeFromGitHub,
+	rotateSecret,
+	type HookResult
+} from '#lib/server/deploy-hooks.js';
+import { githubMessage } from '#lib/server/git-account-actions.js';
+import * as m from '#lib/paraglide/messages.js';
+
+/** What the card shows; the secret is never part of it. */
+export type HookView = {
+	enabled: boolean;
+	url: string;
+	/** The webhook was added to the GitHub repository by the panel. */
+	onGitHub: boolean;
+	/** The source was picked from a connected GitHub account, so the panel can add the webhook. */
+	canGitHub: boolean;
+	lastAt: string | null;
+	lastResult: HookResult | null;
+	lastCommit: string | null;
+};
+
+export function hookView(kind: DeployTarget, targetId: string, origin: string): HookView {
+	const row = getHookFor(kind, targetId);
+	return {
+		enabled: row !== undefined,
+		url: row ? origin + hookPath(row.id) : '',
+		onGitHub: row?.githubHookId != null,
+		canGitHub: canInstallOnGitHub(kind, targetId),
+		lastAt: row?.lastAt ?? null,
+		lastResult: (row?.lastResult as HookResult | null | undefined) ?? null,
+		lastCommit: row?.lastCommit ?? null
+	};
+}
+
+type Outcome =
+	{ kind: string; ok: true; [key: string]: unknown } | { kind: string; ok: false; error: string };
+
+/**
+ * The four actions for one kind of target. `target` resolves the page's record (redirecting away
+ * when it does not exist) and returns its id and deploy source.
+ */
+export function deployHookActions(
+	kind: DeployTarget,
+	target: (event: RequestEvent) => { id: string; source: AppSource | null }
+) {
+	const prefix = kind === 'app' ? 'apps' : 'site';
+	const actor = (event: RequestEvent) => event.locals.user!.username;
+	const log = (event: RequestEvent, action: string, id: string) =>
+		audit(actor(event), `${prefix}.autodeploy.${action}`, id, undefined, event.getClientAddress());
+
+	return {
+		hookEnable: (event: RequestEvent): Outcome => {
+			requireSudo(event);
+			const { id, source } = target(event);
+			if (source?.kind !== 'git')
+				return { kind: 'hookEnable', ok: false, error: m.autodeploy_no_git() };
+			const { row, secret } = enableHook(kind, id);
+			log(event, 'enable', id);
+			return { kind: 'hookEnable', ok: true, url: event.url.origin + hookPath(row.id), secret };
+		},
+		hookDisable: async (event: RequestEvent): Promise<Outcome> => {
+			requireSudo(event);
+			const { id, source } = target(event);
+			try {
+				await removeFromGitHub(kind, id, source);
+			} catch (err) {
+				return { kind: 'hookDisable', ok: false, error: githubMessage(err) };
+			}
+			disableHook(kind, id);
+			log(event, 'disable', id);
+			return { kind: 'hookDisable', ok: true };
+		},
+		hookRotate: async (event: RequestEvent): Promise<Outcome> => {
+			requireSudo(event);
+			const { id } = target(event);
+			const row = getHookFor(kind, id);
+			if (!row) return { kind: 'hookRotate', ok: false, error: m.autodeploy_error_off() };
+			const secret = rotateSecret(kind, id);
+			// a webhook the panel added gets the new secret too, or its deliveries would be refused
+			if (row.githubHookId !== null) {
+				try {
+					await installOnGitHub(kind, id, event.url.origin);
+				} catch (err) {
+					return { kind: 'hookRotate', ok: false, error: githubMessage(err) };
+				}
+			}
+			log(event, 'rotate', id);
+			return {
+				kind: 'hookRotate',
+				ok: true,
+				url: event.url.origin + hookPath(row.id),
+				secret,
+				onGitHub: row.githubHookId !== null
+			};
+		},
+		hookGitHub: async (event: RequestEvent): Promise<Outcome> => {
+			requireSudo(event);
+			const { id } = target(event);
+			if (!getHookFor(kind, id))
+				return { kind: 'hookGitHub', ok: false, error: m.autodeploy_error_off() };
+			try {
+				await installOnGitHub(kind, id, event.url.origin);
+			} catch (err) {
+				return { kind: 'hookGitHub', ok: false, error: githubMessage(err) };
+			}
+			log(event, 'github', id);
+			return { kind: 'hookGitHub', ok: true };
+		}
+	};
+}

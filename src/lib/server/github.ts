@@ -287,6 +287,37 @@ export async function deleteDeployKey(token: string, fullName: string, id: numbe
 	if (res.status !== 204 && res.status !== 404) throw errorFor(res);
 }
 
+// ---- webhooks -----------------------------------------------------------------------------------
+let fakeHookId = 1000;
+/** Adds a push webhook to the repository (the `repo` scope covers repository webhooks). */
+export async function createPushHook(
+	token: string,
+	fullName: string,
+	hook: { url: string; secret: string }
+): Promise<number> {
+	if (fake()) {
+		if (!fakeTokenOk(token)) throw new GitHubError('unauthorized', 'Bad credentials');
+		return ++fakeHookId;
+	}
+	const { data } = await json<{ id: number }>(token, `${API}/repos/${fullName}/hooks`, {
+		method: 'POST',
+		body: {
+			name: 'web',
+			active: true,
+			events: ['push'],
+			config: { url: hook.url, content_type: 'json', secret: hook.secret, insecure_ssl: '0' }
+		}
+	});
+	return data.id;
+}
+
+export async function deletePushHook(token: string, fullName: string, id: number): Promise<void> {
+	if (fake()) return;
+	const res = await request(token, `${API}/repos/${fullName}/hooks/${id}`, { method: 'DELETE' });
+	// a hook someone already removed on GitHub is not an error
+	if (res.status !== 204 && res.status !== 404) throw errorFor(res);
+}
+
 // ---- OAuth device flow ---------------------------------------------------------------------------
 /**
  * Why GitHub refused to start a device flow, or null when it did not. Its 404 means it does not

@@ -1,0 +1,359 @@
+// Automatic deploy on a git push. The push service (GitHub, Gitea, Forgejo, GitLab) calls
+// `/hooks/deploy/<id>`; the request is accepted only with a valid signature made with the target's
+// secret. A push to the deployed branch starts the same git deploy as the "Deploy from git" button;
+// one that arrives while a deploy runs is queued (the next deploy takes the newest commit), and the
+// commit already running is not deployed twice.
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { AUTO_DEPLOY_ACTOR } from '#lib/apps.js';
+import { appSource, getApp, lastOkCommit, type AppSource } from '#lib/server/apps.js';
+import { audit } from '#lib/server/audit.js';
+import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import { deployHook } from '#lib/server/db/schema.js';
+import { deployJobKind, startDeploy, type DeployTarget } from '#lib/server/deploy-jobs.js';
+import { accountToken, getGitAccount } from '#lib/server/git-accounts.js';
+import { createPushHook, deletePushHook } from '#lib/server/github.js';
+import { jobHooks, JobConflictError, runningJob } from '#lib/server/jobs.js';
+import { log } from '#lib/server/log.js';
+import { RateLimiter } from '#lib/server/security/ratelimit.js';
+import { siteSource } from '#lib/server/site-deploy.js';
+import { getSite } from '#lib/server/sites.js';
+
+export type DeployHookRow = typeof deployHook.$inferSelect;
+export type HookResult = 'started' | 'queued' | 'skipped' | 'ignored' | 'refused';
+
+/** The actor deploys started by a push are recorded under (the deploy history translates it). */
+const HOOK_ACTOR = AUTO_DEPLOY_ACTOR;
+/** GitHub caps push payloads at 25 MB but a push of a few commits is a few KB. */
+export const HOOK_BODY_CAP = 2 * 1024 * 1024;
+export const hookPath = (id: string) => `/hooks/deploy/${id}`;
+
+const newId = () => randomBytes(18).toString('base64url');
+const newSecret = () => randomBytes(32).toString('base64url');
+
+// ---- storage -------------------------------------------------------------------------------------
+
+export function getHookFor(
+	kind: DeployTarget,
+	targetId: string,
+	db: Db = getDb()
+): DeployHookRow | undefined {
+	return db
+		.select()
+		.from(deployHook)
+		.where(and(eq(deployHook.targetKind, kind), eq(deployHook.targetId, targetId)))
+		.get();
+}
+
+export const getHook = (id: string, db: Db = getDb()): DeployHookRow | undefined =>
+	db.select().from(deployHook).where(eq(deployHook.id, id)).get();
+
+/** Turns automatic deploys on; returns the row and the secret, shown to the user this once. */
+export function enableHook(
+	kind: DeployTarget,
+	targetId: string,
+	db: Db = getDb()
+): { row: DeployHookRow; secret: string } {
+	const existing = getHookFor(kind, targetId, db);
+	if (existing) return { row: existing, secret: decryptSecret(existing.secretEnc) };
+	const secret = newSecret();
+	const row: DeployHookRow = {
+		id: newId(),
+		targetKind: kind,
+		targetId,
+		secretEnc: encryptSecret(secret),
+		githubHookId: null,
+		lastAt: null,
+		lastResult: null,
+		lastCommit: null,
+		createdAt: new Date().toISOString()
+	};
+	db.insert(deployHook).values(row).run();
+	return { row, secret };
+}
+
+/** A new secret; the old one stops working at once. */
+export function rotateSecret(kind: DeployTarget, targetId: string, db: Db = getDb()): string {
+	const row = getHookFor(kind, targetId, db);
+	if (!row) throw new Error('automatic deploy is off');
+	const secret = newSecret();
+	db.update(deployHook)
+		.set({ secretEnc: encryptSecret(secret) })
+		.where(eq(deployHook.id, row.id))
+		.run();
+	return secret;
+}
+
+export const hookSecret = (row: Pick<DeployHookRow, 'secretEnc'>): string =>
+	decryptSecret(row.secretEnc);
+
+/** Removes the hook row (and nothing on GitHub: `removeFromGitHub` does that first). */
+export function disableHook(kind: DeployTarget, targetId: string, db: Db = getDb()): void {
+	db.delete(deployHook)
+		.where(and(eq(deployHook.targetKind, kind), eq(deployHook.targetId, targetId)))
+		.run();
+	queued.delete(deployJobKind(kind, targetId));
+}
+
+/**
+ * Removes automatic deploys of a target that is being deleted: the GitHub webhook when the panel
+ * added one (best effort: an unreachable GitHub does not stop the delete), then the row.
+ */
+export async function dropHook(
+	kind: DeployTarget,
+	targetId: string,
+	source: AppSource | null
+): Promise<void> {
+	await removeFromGitHub(kind, targetId, source).catch((err: unknown) =>
+		log.warn({ err, target: `${kind}:${targetId}` }, 'GitHub webhook not removed')
+	);
+	disableHook(kind, targetId);
+}
+
+function record(id: string, result: HookResult, commit: string | null, db: Db = getDb()): void {
+	db.update(deployHook)
+		.set({ lastAt: new Date().toISOString(), lastResult: result, lastCommit: commit })
+		.where(eq(deployHook.id, id))
+		.run();
+}
+
+// ---- GitHub --------------------------------------------------------------------------------------
+
+/** The source of a target, or null when it has none (archive-only site). */
+export function targetSource(kind: DeployTarget, targetId: string): AppSource | null {
+	if (kind === 'app') {
+		const row = getApp(targetId);
+		return row ? appSource(row) : null;
+	}
+	const row = getSite(targetId);
+	return row ? siteSource(row) : null;
+}
+
+/** GitHub repository and token when the source was picked from a connected account. */
+function githubRepo(source: AppSource | null): { repo: string; token: string } | null {
+	if (source?.kind !== 'git' || !source.accountId || !source.repo) return null;
+	const account = getGitAccount(source.accountId);
+	return account ? { repo: source.repo, token: accountToken(account) } : null;
+}
+
+export const canInstallOnGitHub = (kind: DeployTarget, targetId: string): boolean =>
+	githubRepo(targetSource(kind, targetId)) !== null;
+
+/** Adds the webhook to the GitHub repository with the hook's URL and secret. */
+export async function installOnGitHub(
+	kind: DeployTarget,
+	targetId: string,
+	origin: string,
+	db: Db = getDb()
+): Promise<void> {
+	const row = getHookFor(kind, targetId, db);
+	if (!row) throw new Error('automatic deploy is off');
+	const gh = githubRepo(targetSource(kind, targetId));
+	if (!gh) throw new Error('the source was not picked from a GitHub account');
+	if (row.githubHookId !== null) await deletePushHook(gh.token, gh.repo, row.githubHookId);
+	const id = await createPushHook(gh.token, gh.repo, {
+		url: origin + hookPath(row.id),
+		secret: hookSecret(row)
+	});
+	db.update(deployHook).set({ githubHookId: id }).where(eq(deployHook.id, row.id)).run();
+}
+
+/** Removes the webhook the panel added on GitHub; a missing account or hook is not an error. */
+export async function removeFromGitHub(
+	kind: DeployTarget,
+	targetId: string,
+	source: AppSource | null = targetSource(kind, targetId),
+	db: Db = getDb()
+): Promise<void> {
+	const row = getHookFor(kind, targetId, db);
+	if (row?.githubHookId == null) return;
+	const gh = githubRepo(source);
+	if (gh) await deletePushHook(gh.token, gh.repo, row.githubHookId);
+	db.update(deployHook).set({ githubHookId: null }).where(eq(deployHook.id, row.id)).run();
+}
+
+// ---- verification (pure) -------------------------------------------------------------------------
+
+function sameHex(expected: Buffer, given: string): boolean {
+	if (!/^[0-9a-f]+$/i.test(given)) return false;
+	const got = Buffer.from(given, 'hex');
+	return got.length === expected.length && timingSafeEqual(got, expected);
+}
+
+/**
+ * Whether the request was signed with the secret: GitHub `X-Hub-Signature-256: sha256=<hex>`,
+ * Gitea/Forgejo/Gogs `X-Gitea-Signature: <hex>`, GitLab `X-Gitlab-Token: <secret>`.
+ */
+export function verifySignature(body: Buffer, secret: string, headers: Headers): boolean {
+	const mac = createHmac('sha256', secret).update(body).digest();
+	const hub = headers.get('x-hub-signature-256');
+	if (hub !== null) return hub.startsWith('sha256=') && sameHex(mac, hub.slice(7));
+	const gitea = headers.get('x-gitea-signature') ?? headers.get('x-gogs-signature');
+	if (gitea !== null) return sameHex(mac, gitea);
+	const token = headers.get('x-gitlab-token');
+	if (token !== null) {
+		// hashed first so the comparison takes the same time whatever the length
+		const a = createHash('sha256').update(token).digest();
+		const b = createHash('sha256').update(secret).digest();
+		return timingSafeEqual(a, b);
+	}
+	return false;
+}
+
+const pushSchema = z.object({
+	ref: z.string().max(300),
+	after: z.string().regex(/^[0-9a-f]{40,64}$/),
+	deleted: z.boolean().optional()
+});
+
+export type HookEvent =
+	| { kind: 'ping' }
+	| { kind: 'push'; branch: string | null; commit: string; deleted: boolean }
+	| { kind: 'other'; name: string };
+
+/** The event a request carries, from the provider's event header and the JSON (or form) body. */
+export function parseEvent(headers: Headers, body: Buffer): HookEvent {
+	const name = (
+		headers.get('x-github-event') ??
+		headers.get('x-gitea-event') ??
+		headers.get('x-gogs-event') ??
+		headers.get('x-gitlab-event') ??
+		''
+	).toLowerCase();
+	if (name === 'ping') return { kind: 'ping' };
+	if (name !== 'push' && name !== 'push hook') return { kind: 'other', name: name || 'unknown' };
+	const type = headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+	let text = body.toString('utf8');
+	// GitHub's "application/x-www-form-urlencoded" content type sends the JSON as `payload=`
+	if (type === 'application/x-www-form-urlencoded')
+		text = new URLSearchParams(text).get('payload') ?? '';
+	let json: unknown;
+	try {
+		json = JSON.parse(text);
+	} catch {
+		return { kind: 'other', name: 'invalid' };
+	}
+	const parsed = pushSchema.safeParse(json);
+	if (!parsed.success) return { kind: 'other', name: 'invalid' };
+	const { ref, after, deleted } = parsed.data;
+	const branch = ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : null;
+	return { kind: 'push', branch, commit: after, deleted: deleted === true || /^0+$/.test(after) };
+}
+
+// ---- receiving -----------------------------------------------------------------------------------
+
+/** Wrong signatures per address: ten in ten minutes lock the address out for ten minutes. */
+const badSignatures = new RateLimiter(10, 10 * 60_000, 10 * 60_000);
+/** Signed requests per hook: a runaway sender cannot queue deploys without end. */
+const perHook = new RateLimiter(30, 60_000);
+
+/** Targets that got a push while their deploy ran; deployed again when it ends. */
+const queued = new Set<string>();
+
+function start(kind: DeployTarget, targetId: string): 'started' | 'queued' {
+	const jobKind = deployJobKind(kind, targetId);
+	if (runningJob(jobKind)) {
+		queued.add(jobKind);
+		return 'queued';
+	}
+	try {
+		startDeploy(kind, targetId, { kind: 'git', actor: HOOK_ACTOR });
+		return 'started';
+	} catch (err) {
+		if (!(err instanceof JobConflictError)) throw err;
+		queued.add(jobKind);
+		return 'queued';
+	}
+}
+
+jobHooks.finished.push((job) => {
+	if (!queued.delete(job.kind)) return;
+	const [, kind, targetId] = job.kind.split(':') as [string, DeployTarget, string];
+	if (!getHookFor(kind, targetId)) return;
+	try {
+		startDeploy(kind, targetId, { kind: 'git', actor: HOOK_ACTOR });
+	} catch (err) {
+		log.error({ err, target: job.kind }, 'queued automatic deploy failed to start');
+	}
+});
+
+export type HookReply = { status: number; body: Record<string, unknown> };
+
+/** Handles one call to `/hooks/deploy/<id>`. */
+export function receiveHook(
+	id: string,
+	headers: Headers,
+	body: Buffer,
+	ip: string,
+	db: Db = getDb()
+): HookReply {
+	const wait = badSignatures.blockedFor(ip);
+	if (wait > 0)
+		return { status: 429, body: { error: 'too many failed attempts', retryAfter: wait } };
+	const row = getHook(id, db);
+	// an unknown id answers like a bad signature, so ids cannot be probed
+	if (!row || !verifySignature(body, hookSecret(row), headers)) {
+		badSignatures.fail(ip);
+		return { status: 401, body: { error: 'invalid signature' } };
+	}
+	if (perHook.blockedFor(row.id) > 0) return { status: 429, body: { error: 'too many requests' } };
+	perHook.fail(row.id);
+
+	const event = parseEvent(headers, body);
+	if (event.kind === 'ping') {
+		record(row.id, 'ignored', null, db);
+		return { status: 200, body: { result: 'pong' } };
+	}
+	if (event.kind === 'other')
+		return { status: 202, body: { result: 'ignored', event: event.name } };
+
+	const kind = row.targetKind;
+	const source = targetSource(kind, row.targetId);
+	if (source?.kind !== 'git') {
+		record(row.id, 'refused', event.commit, db);
+		return { status: 409, body: { result: 'refused', error: 'the target has no git source' } };
+	}
+	if (event.deleted || event.branch !== source.branch) {
+		record(row.id, 'ignored', event.commit, db);
+		return { status: 202, body: { result: 'ignored', branch: event.branch } };
+	}
+	const jobKind = deployJobKind(kind, row.targetId);
+	if (!runningJob(jobKind) && lastOkCommit(row.targetId, kind, db) === event.commit) {
+		record(row.id, 'skipped', event.commit, db);
+		return { status: 202, body: { result: 'skipped', reason: 'already deployed' } };
+	}
+	const result = start(kind, row.targetId);
+	record(row.id, result, event.commit, db);
+	audit(
+		HOOK_ACTOR,
+		`deploy.auto.${result}`,
+		`${kind}:${row.targetId}`,
+		{ commit: event.commit },
+		ip,
+		db
+	);
+	return { status: 202, body: { result } };
+}
+
+/** Reads a request body up to the cap; null when it is larger. */
+export async function readCapped(request: Request, cap = HOOK_BODY_CAP): Promise<Buffer | null> {
+	const declared = Number(request.headers.get('content-length') ?? '0');
+	if (declared > cap) return null;
+	if (!request.body) return Buffer.alloc(0);
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	const reader = request.body.getReader();
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		size += value.byteLength;
+		if (size > cap) {
+			await reader.cancel();
+			return null;
+		}
+		chunks.push(value);
+	}
+	return Buffer.concat(chunks);
+}

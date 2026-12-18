@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { AUTO_DEPLOY_ACTOR } from '#lib/apps.js';
 	import DeployDiagnosis from '#lib/components/app/DeployDiagnosis.svelte';
 	import { untrack } from 'svelte';
 	import { fetchDeployLog } from '#lib/apps.js';
@@ -232,7 +233,10 @@
 				{
 					label: m.sites_col_kind(),
 					hideBelow: 'sm',
-					text: (r: Release) => kindLabels[r.kind]()
+					text: (r: Release) =>
+						r.kind === 'git' && r.actor === AUTO_DEPLOY_ACTOR
+							? m.sites_release_kind_auto()
+							: kindLabels[r.kind]()
 				},
 				{ label: m.sites_col_status(), cell: status },
 				{

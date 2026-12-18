@@ -44,6 +44,7 @@ import { listReleaseDirs, orphanDirs, totalBytes } from '#lib/server/release-dir
 import { linkedSite } from '#lib/server/container-sites.js';
 import { listSites } from '#lib/server/sites.js';
 import { diskLimitValue, joinArgs, memoryToMb } from '#lib/apps.js';
+import { deployHookActions, hookView } from '#lib/server/deploy-hook-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 
@@ -138,6 +139,7 @@ export const load: PageServerLoad = async (event) => {
 				: { kind: 'archive' as const },
 		recipe: tab === 'deploy' ? appRecipe(row) : [],
 		lastCommit: tab === 'deploy' ? lastOkCommit(row.id, 'app') : null,
+		hook: tab === 'deploy' ? hookView('app', row.id, event.url.origin) : null,
 		releases:
 			tab === 'releases'
 				? deploys.map((d) => ({
@@ -207,6 +209,10 @@ export const actions: Actions = {
 	flush: flushAction,
 	persist: persistAction,
 	delete: deleteAppAction,
+	...deployHookActions('app', (event) => {
+		const row = ownApp(event.params.id ?? '');
+		return { id: row.id, source: appSource(row) };
+	}),
 	// the embedded file manager posts to fs_mkdir, fs_delete, … so they never collide with the app's
 	...fileActions('fs_')
 };

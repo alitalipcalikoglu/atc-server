@@ -217,3 +217,6 @@ export async function fetchDeployLog(id: number): Promise<string> {
 
 /** The two NODE_ENV values offered as presets; anything else is a custom value. */
 export const NODE_ENV_PRESETS = ['production', 'development'] as const;
+
+/** The actor of deploys a git push started (`src/lib/server/deploy-hooks.ts`). */
+export const AUTO_DEPLOY_ACTOR = 'auto-deploy';

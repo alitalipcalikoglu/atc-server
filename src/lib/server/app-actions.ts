@@ -51,6 +51,7 @@ import { startAudited } from '#lib/server/action-kit.js';
 import { listPackageScripts, startScript } from '#lib/server/app-scripts.js';
 import { startDeploy } from '#lib/server/deploy-jobs.js';
 import { remoteHead, splitArgs } from '#lib/server/deploy.js';
+import { dropHook, removeFromGitHub } from '#lib/server/deploy-hooks.js';
 import { parseForm } from '#lib/server/forms.js';
 import {
 	isReleaseDir,
@@ -418,6 +419,9 @@ export async function sourceAction(event: RequestEvent): Promise<AppOutcome> {
 	}
 	return guarded(event, 'source', row.id, async () => {
 		const before = appSource(row);
+		// the account link goes with this source: a webhook the panel added to the old repository goes too
+		if (before.kind === 'git' && before.url !== parsed.data.url)
+			await removeFromGitHub('app', row.id, before).catch(() => undefined);
 		setAppSource(row.id, {
 			kind: 'git',
 			url: parsed.data.url,
@@ -643,6 +647,7 @@ export async function deleteAppAction(event: RequestEvent): Promise<AppOutcome> 
 	const attached = listSites().some((s) => s.appId === row.id);
 	return guarded(event, 'delete', row.id, async () => {
 		await dropDeployKey(row);
+		await dropHook('app', row.id, appSource(row));
 		await destroyApp(row);
 		await removeMirror(row.id, agent);
 		fakeSetProcess(pm2Name(row.id), null);

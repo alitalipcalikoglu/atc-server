@@ -43,6 +43,7 @@
 			<DeployTab
 				siteName={data.site.name}
 				source={data.source}
+				hook={data.hook}
 				onjob={(id: string) => (jobId = id)}
 				onarchive={() => (archiving = true)}
 			/>

@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.js';
 	import GitSourceCard from '#lib/components/app/GitSourceCard.svelte';
+	import AutoDeployCard from '#lib/components/app/AutoDeployCard.svelte';
+	import type { HookView } from '#lib/server/deploy-hook-actions.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import type { DeploySource } from '#lib/apps.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -10,11 +12,13 @@
 	let {
 		siteName,
 		source,
+		hook,
 		onjob,
 		onarchive
 	}: {
 		siteName: string;
 		source: DeploySource;
+		hook: HookView | null;
 		onjob: (jobId: string) => void;
 		onarchive: () => void;
 	} = $props();
@@ -24,6 +28,8 @@
 </script>
 
 <GitSourceCard {source} description={m.sites_source_desc()} idPrefix="site" />
+
+{#if hook}<AutoDeployCard {hook} branch={git?.branch ?? null} />{/if}
 
 <SectionCard
 	title={m.sites_deploy_title()}

@@ -37,8 +37,8 @@
 | 29 | PWA | tamam (v1.18.0) |
 | 30 | Sayfa yerine pencere | tamam (v1.17.0) |
 | 31 | İç işler (faz tablosu, performans bütçesi) | tamam (2026-12-18) |
-| 32 | Git push ile otomatik dağıtım | sürüyor |
-| 33 | Erişilebilirlik izleme | bekliyor |
+| 32 | Git push ile otomatik dağıtım | tamam (2026-12-19) |
+| 33 | Erişilebilirlik izleme | sürüyor |
 | 34 | Denetim kaydı ekranı | bekliyor |
 | 35 | Uygulama başına kaynak geçmişi | bekliyor |
 | 36 | Site ayarları | bekliyor |
@@ -196,4 +196,5 @@
 - 2026-12-18 — **Telefon a11y tek tema (kullanıcı onayı):** axe taraması masaüstünde iki temada, telefonda yalnızca varsayılan koyu temada (renk/kontrast genişlikten bağımsız). Telefon ayrımının ölçülen kazancı küçük kaldı (telefon ~233 → 177 sn): kalan telefon testleri en ağırları.
 - 2026-12-18 — **Sonraki işler (kullanıcı onayı):** onaylandı: (1) git push ile otomatik dağıtım, site/uygulama erişilebilirlik izleme (HTTP kontrolü, yanıt süresi, çöktü/düzeldi bildirimi), denetim kaydı ekranı, uygulama başına kaynak geçmişi; (2) site ayarları: www/çıplak alan yönlendirmesi + özel yönlendirmeler, parola koruması, IP kısıtı, bakım sayfası, özel başlıklar; (5) DNS sağlayıcı bağlantısı + joker sertifika; (6) faz tablosu düzeltmesi + performans bütçesi testi. Reddedildi: (4) passkey, API anahtarı, çok kullanıcı. (3) zamanlanmış görevler ayrıntılı anlatımdan sonra onaylandı. Fazlar 31–38 (`plan.md`).
 - 2026-12-18 — **Performans bütçesi (faz 31):** ölçülen aktarılan JS (brotli): Panel/Uygulamalar/Bildirimler/Dosyalar 212–226 KB (104–121 dosya), Sunucu 407 KB (162 dosya), Terminal 246 KB (en büyük dosya xterm 69 KB). Sınırlar biraz üstünde (`e2e/budget.e2e.ts`), tek dosya ≤ 80 KB. Genel kuraldaki vitrin bütçesi (120 KB) yönetim paneline uygulanmaz.
+- 2026-12-19 — **Otomatik dağıtım (faz 32):** `deploy_hook` tablosu (hedef başına bir satır, rastgele URL kimliği, şifreli gizli değer). `/hooks/deploy/<id>` oturumsuz açık; kimlik doğrulama imzayla: GitHub `X-Hub-Signature-256`, Gitea/Forgejo/Gogs `X-Gitea-Signature`, GitLab `X-Gitlab-Token` (sabit zamanlı). Bilinmeyen kimlik hatalı imzayla aynı yanıtı alır. Hatalı imza adres başına 10/10 dk'da kilit; imzalı çağrı hedef başına 30/dk. Gövde ≤ 2 MiB. Çapraz site yazma denetimi `/hooks/`'ta uygulanmaz (çerez taşımaz). Dağıtım sürerken gelen push bellekte sıraya alınır, iş bitince yeniden başlar. GitHub'a ekleme `repo` kapsamıyla (repo webhook'ları dahil); kaynak değişince eski depodaki webhook kaldırılır.
 

@@ -1,6 +1,7 @@
+import { createHmac } from 'node:crypto';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { noHorizontalOverflow } from './auth';
-import { expect, ownTest } from './fixtures';
+import { expect, hydrated, ownTest } from './fixtures';
 
 // The sites pages talk to the fake agent (caddy.*, job.runSteps, fs.*, panel.*). Both Playwright
 // projects share one database and one agent, so every test names its sites and domains after its
@@ -503,3 +504,84 @@ ownTest(
 		await expectNoOverflow(page);
 	}
 );
+
+ownTest('deploys on a signed git push and stops when turned off', async ({ own }, t) => {
+	const { page } = own;
+	const id = `hook-${project(t)}`;
+	await createStatic(page, `Hook ${project(t)}`, domain('hook', t));
+	await page.goto(`/sites/${id}?tab=deploy`);
+	await hydrated(page);
+	const card = page.getByTestId('autodeploy');
+	const toggle = card.getByRole('switch', { name: 'Push gelince dağıt' });
+	// no git source yet: nothing to deploy on a push
+	await expect(toggle).toBeDisabled();
+	await page.getByLabel('Depo adresi').fill('git@github.com:acme/hook.git');
+	await page.getByLabel('Dal').fill('main');
+	await page.getByRole('button', { name: 'Kaynağı kaydet' }).click();
+	await expect(page.getByTestId('deploy-key')).toBeVisible();
+	await expect(card).toContainText('Yalnızca main dalına');
+
+	// turning it on says what happens, then shows the address and the secret once
+	await toggle.click();
+	const confirm = page.getByRole('dialog');
+	await expect(confirm).toContainText('yalnızca bir kez gösterilir');
+	await confirm.getByRole('button', { name: 'Aç', exact: true }).click();
+	const shown = page.getByTestId('autodeploy-secret');
+	await expect(shown).toContainText('yalnızca şimdi gösteriliyor');
+	const [url, secret] = await shown.locator('code').allTextContents();
+	expect(url).toMatch(/\/hooks\/deploy\/[A-Za-z0-9_-]{24}$/);
+	expect(secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
+	await shown.getByRole('button', { name: 'Kapat' }).first().click();
+	await expect(page.getByTestId('autodeploy-last')).toContainText('Henüz çağrı gelmedi');
+	await expect(page.locator('code', { hasText: secret })).toHaveCount(0);
+	await expect(page.getByText('application/json').first()).toBeVisible();
+
+	// the push service's call: signed, from no session
+	const body = JSON.stringify({ ref: 'refs/heads/main', after: 'c'.repeat(40), commits: [] });
+	const hmac = (key: string) => createHmac('sha256', key).update(body).digest('hex');
+	const send = (signature: string) =>
+		page.request.post(new URL(url).pathname, {
+			data: body,
+			headers: {
+				'content-type': 'application/json',
+				'x-github-event': 'push',
+				'x-hub-signature-256': `sha256=${signature}`,
+				cookie: ''
+			}
+		});
+	expect((await send(hmac('wrong'))).status()).toBe(401);
+	const ok = await send(hmac(secret));
+	expect(ok.status()).toBe(202);
+	expect(await ok.json()).toEqual({ result: 'started' });
+
+	// the deploy ran like one from the button and is listed as started by a push
+	await page.goto(`/sites/${id}?tab=releases`);
+	const rows = page.getByTestId('release-row');
+	await expect
+		.poll(async () => {
+			await page.reload();
+			return rows.first().textContent();
+		})
+		.toContain('Başarılı');
+	await expect(rows.first()).toContainText('Git (push ile)');
+	await page.goto(`/sites/${id}?tab=deploy`);
+	await expect(page.getByTestId('autodeploy-last')).toContainText('Dağıtım başladı');
+	await expect(page.getByTestId('autodeploy-last')).toContainText('cccccc');
+	await hydrated(page);
+
+	// turned off: the address stops working
+	await card.getByRole('switch', { name: 'Push gelince dağıt' }).click();
+	const off = page.getByRole('alertdialog');
+	await expect(off).toContainText('Sürümler ve dağıtım geçmişi kalır');
+	await off.getByRole('button', { name: 'Otomatik dağıtımı kapat', exact: true }).click();
+	await expect(card.getByRole('switch', { name: 'Push gelince dağıt' })).not.toBeChecked();
+	expect((await send(hmac(secret))).status()).toBe(401);
+
+	await page.goto(`/sites/${id}?tab=settings`);
+	await page.getByRole('button', { name: 'Siteyi sil…' }).click();
+	await page
+		.getByRole('alertdialog')
+		.getByRole('button', { name: 'Siteyi sil', exact: true })
+		.click();
+	await expect(page).toHaveURL(/\/sites$/);
+});

@@ -1,5 +1,8 @@
 import { deLocalizeHref } from '#lib/paraglide/runtime.js';
 
+/** Calls from push services: signed with a per-target secret, never sent with a session cookie. */
+const HOOKS_PREFIX = '/hooks/';
+
 const PUBLIC_EXACT = new Set([
 	'/login',
 	'/login/totp',
@@ -11,7 +14,7 @@ const PUBLIC_EXACT = new Set([
 	'/offline',
 	'/service-worker.js'
 ]);
-const PUBLIC_PREFIX = ['/_app/', '/favicon', '/icons/', '/offline/'];
+const PUBLIC_PREFIX = ['/_app/', '/favicon', '/icons/', '/offline/', HOOKS_PREFIX];
 
 /** Path without locale prefix and trailing slash. */
 export function normalizePath(pathname: string): string {
@@ -49,6 +52,8 @@ function isSimpleBody(request: Request): boolean {
  */
 export function isForeignWrite(request: Request, origin: string): boolean {
 	if (/^(GET|HEAD|OPTIONS)$/.test(request.method)) return false;
+	// a signed webhook carries no cookie a forged request could ride on
+	if (normalizePath(new URL(request.url).pathname).startsWith(HOOKS_PREFIX)) return false;
 	const from = request.headers.get('origin');
 	if (from === null) return isSimpleBody(request);
 	if (from === origin) return false;

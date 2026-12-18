@@ -1,4 +1,4 @@
-import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 export const setting = sqliteTable('setting', {
 	key: text('key').primaryKey(),
@@ -194,6 +194,30 @@ export const deploy = sqliteTable(
 		error: text('error')
 	},
 	(t) => [index('deploy_target_idx').on(t.targetKind, t.targetId, t.startedAt)]
+);
+
+/**
+ * Automatic deploy of an app or a static site on a git push: the push service calls
+ * `/hooks/deploy/<id>` signed with the secret. One row per target.
+ */
+export const deployHook = sqliteTable(
+	'deploy_hook',
+	{
+		/** Random URL id (base64url), not the target's own id. */
+		id: text('id').primaryKey(),
+		targetKind: text('target_kind', { enum: ['app', 'site'] }).notNull(),
+		targetId: text('target_id').notNull(),
+		/** Encrypted shared secret (HMAC key; GitLab sends it as a token). */
+		secretEnc: text('secret_enc').notNull(),
+		/** Id of the webhook the panel created on GitHub, to remove it again. */
+		githubHookId: integer('github_hook_id'),
+		lastAt: text('last_at'),
+		/** started | queued | skipped | ignored | refused */
+		lastResult: text('last_result'),
+		lastCommit: text('last_commit'),
+		createdAt: text('created_at').notNull()
+	},
+	(t) => [uniqueIndex('deploy_hook_target_idx').on(t.targetKind, t.targetId)]
 );
 
 /** A GitHub account the panel may browse repositories with; the token is encrypted with APP_KEY. */

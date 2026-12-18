@@ -14,7 +14,8 @@ describe('route protection matrix', () => {
 		'/en/login',
 		'/en/login/totp',
 		'/en/setup',
-		'/en/api/health'
+		'/en/api/health',
+		'/hooks/deploy/abcdefghijklmnopqrstuvwx'
 	])('%s is public', (path) => {
 		expect(isPublicPath(path)).toBe(true);
 	});
@@ -32,7 +33,9 @@ describe('route protection matrix', () => {
 		'/setup/extra',
 		'/api/other',
 		'/_apps/x',
-		'/api/health/x'
+		'/api/health/x',
+		'/hooksx/deploy/x',
+		'/api/hooks/deploy/x'
 	])('%s is protected', (path) => {
 		expect(isPublicPath(path)).toBe(false);
 	});
@@ -72,6 +75,18 @@ describe('isForeignWrite', () => {
 	const post = (headers: Record<string, string>, method = 'POST') =>
 		new Request('http://panel.example.com/login', { method, headers });
 	const form = { 'content-type': 'application/x-www-form-urlencoded' };
+
+	it('takes signed webhook calls, which carry no session cookie, in any content type', () => {
+		const hook = (type: string) =>
+			new Request('http://panel.example.com/hooks/deploy/abcdefghijklmnop', {
+				method: 'POST',
+				headers: { 'content-type': type }
+			});
+		expect(isForeignWrite(hook('application/x-www-form-urlencoded'), ORIGIN)).toBe(false);
+		expect(isForeignWrite(hook('application/json'), ORIGIN)).toBe(false);
+		// a form post anywhere else from another site is still refused
+		expect(isForeignWrite(post(form), ORIGIN)).toBe(true);
+	});
 
 	it('takes writes from the panel itself', () => {
 		expect(

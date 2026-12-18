@@ -83,6 +83,7 @@
 				appName={data.app.name}
 				appUser={data.app.user}
 				source={data.source}
+				hook={data.hook}
 				recipe={data.recipe}
 				scripts={data.scripts}
 				lastCommit={data.lastCommit}

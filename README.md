@@ -22,7 +22,7 @@ Bütün sayfalar ve pencereler: [ekran görüntüleri](docs/ekran-goruntuleri/RE
 | **Servisler** | systemd servisleri, süreçler, sistem günlüğü, paket güncellemeleri |
 | **Terminal ve Dosyalar** | Tarayıcıda kabuk; dosya yükleme, düzenleme, kopyalama, taşıma, arşivleme |
 | **Siteler** | Statik site, ters vekil ya da uygulama yayınlama; otomatik HTTPS, sertifika takibi, eski sürüme dönme |
-| **Uygulamalar** | Node uygulamaları: GitHub hesabından, Git deposundan ya da arşivden dağıtım; npm, pnpm, Yarn ve Bun; uygulama başına Node sürümü, ortam değişkenleri, canlı günlük |
+| **Uygulamalar** | Node uygulamaları: GitHub hesabından, Git deposundan ya da arşivden dağıtım; push gelince otomatik dağıtım (GitHub, GitLab, Gitea); npm, pnpm, Yarn ve Bun; uygulama başına Node sürümü, ortam değişkenleri, canlı günlük |
 | **Docker** | Kapsayıcılar, imajlar, birimler, ağlar ve Compose yığınları; imaj arama, konsol, günlük |
 | **Veritabanları** | PostgreSQL, MariaDB, Redis ve Valkey: kurma, bağlantı bilgisi, yedek alma ve geri yükleme |
 | **Güvenlik** | Güvenlik duvarı, SSH ayarları, Fail2ban, kullanıcılar ve anahtarlar, bulgu listesi |

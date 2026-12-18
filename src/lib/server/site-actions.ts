@@ -13,7 +13,8 @@ import { firstCerts, removeUnusedCerts, renewCert, tlsDomains } from '#lib/serve
 import { invalid as refused, startAudited, type Outcome } from '#lib/server/action-kit.js';
 import { domainSchema } from '#lib/server/caddy/config.js';
 import { panelDomainInput, setPanelDomain } from '#lib/server/panel-domain.js';
-import { provisionSite, siteDir } from '#lib/server/site-deploy.js';
+import { provisionSite, siteDir, siteSource } from '#lib/server/site-deploy.js';
+import { dropHook } from '#lib/server/deploy-hooks.js';
 import {
 	applyCaddy,
 	createSite,
@@ -249,6 +250,7 @@ export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome
 			restoreSite(previous.id, previous);
 			throw err;
 		}
+		await dropHook('site', previous.id, siteSource(previous));
 		// The files go last: a refused config keeps the site and its releases. A proxy or app site may
 		// have been static before, so this does not depend on the kind; most have no directory.
 		await agent

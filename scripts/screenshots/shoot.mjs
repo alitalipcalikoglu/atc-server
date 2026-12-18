@@ -24,6 +24,12 @@ const SHOTS = [
 	['uygulamalar-yeni', 'Uygulamalar › Yeni uygulama', '/apps', 'Yeni uygulama…'],
 	['uygulama', 'Uygulama ayrıntısı', '/apps/blog'],
 	['uygulama-dagitim', 'Uygulama › Dağıtım', '/apps/blog?tab=deploy'],
+	[
+		'uygulama-otomatik-dagitim',
+		'Uygulama › Otomatik dağıtım',
+		'/apps/blog?tab=deploy',
+		'switch:Push gelince dağıt'
+	],
 	['uygulama-surumler', 'Uygulama › Sürümler', '/apps/blog?tab=releases'],
 	['docker', 'Docker', '/docker'],
 	[
@@ -89,11 +95,11 @@ for (const [name, title, path, opens] of SHOTS) {
 	if (only.length > 0 && !only.includes(name)) continue;
 	try {
 		await open(path === 'contents' ? contents : path);
-		// what opens the window: a button, or a few steps (`menuitem:` for a menu entry)
+		// what opens the window: a button, or a few steps (`menuitem:` a menu entry, `switch:` a switch)
 		const steps = opens ? [opens].flat() : [];
 		for (const [i, step] of steps.entries()) {
-			const [role, name] = step.startsWith('menuitem:')
-				? ['menuitem', step.slice('menuitem:'.length)]
+			const [role, name] = /^(menuitem|switch):/.test(step)
+				? [step.slice(0, step.indexOf(':')), step.slice(step.indexOf(':') + 1)]
 				: ['button', step];
 			// the page's first match; later steps act in what the previous one opened
 			const target = page.getByRole(role, { name });
