@@ -15,7 +15,9 @@ export default defineConfig({
 			},
 			adapter: adapter(),
 			// Hashes for the inline hydration script; the full policy is assembled in src/hooks.server.ts.
-			csp: { mode: 'hash', directives: { 'script-src': ['self'] } }
+			csp: { mode: 'hash', directives: { 'script-src': ['self'] } },
+			// the origin of every write is checked in src/hooks.server.ts (isForeignWrite), by host
+			csrf: { trustedOrigins: ['*'] }
 		}),
 
 		paraglideVitePlugin({

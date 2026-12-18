@@ -801,6 +801,7 @@
 	"files_perms": "İzinler…",
 	"files_extract": "Çıkart…",
 	"files_delete": "Sil…",
+	"form_refused": "Panel bu isteği kabul etmedi: tarayıcıdaki adres panelin adresiyle uyuşmuyor. Paneli kendi alan adından ya da IP adresinden açıp yeniden deneyin.",
 	"form_send_failed": "İstek gönderilemedi. Sunucuya ulaşılamıyor olabilir, yeniden deneyin.",
 	"files_error_invalid": "Girilen değerler geçersiz.",
 	"files_error_field": "Bu değer geçersiz.",

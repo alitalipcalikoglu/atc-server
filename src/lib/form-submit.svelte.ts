@@ -21,7 +21,12 @@ type Options = {
 export function readResult(
 	result: ActionResult
 ): { ok: true; data: Data } | { ok: false; error: string; fieldErrors: Record<string, string> } {
-	if (result.type === 'error') return { ok: false, error: m.form_send_failed(), fieldErrors: {} };
+	if (result.type === 'error')
+		return {
+			ok: false,
+			error: result.status === 403 ? m.form_refused() : m.form_send_failed(),
+			fieldErrors: {}
+		};
 	const data = result.type === 'redirect' ? undefined : (result.data as Data | undefined);
 	if (result.type === 'success' && data?.ok === true) return { ok: true, data };
 	const fields = data?.fieldErrors;
@@ -84,7 +89,8 @@ export class PageSubmit {
 		this.busy = true;
 		return async ({ result, update }) => {
 			// update() would replace the page, and what was typed, with the error page
-			if (result.type === 'error') toast.error(m.form_send_failed());
+			if (result.type === 'error')
+				toast.error(result.status === 403 ? m.form_refused() : m.form_send_failed());
 			else await update({ reset: this.#reset });
 			this.busy = false;
 		};

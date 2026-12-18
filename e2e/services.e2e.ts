@@ -214,6 +214,12 @@ ownTest('upgrade runs as a job and streams its output to completion', async ({ o
 	await expect(job.getByText('Tamamlandı', { exact: true })).toBeVisible();
 	await expect(job).toContainText('Yükseltme tamamlandı: 4 paket yükseltildi.');
 	expect(await job.getByTestId('log-row').count()).toBeGreaterThanOrEqual(5);
+	// the output sits above the pending updates
+	const outputTop = (await job.boundingBox())!.y;
+	const listTop = (await page
+		.getByRole('heading', { name: 'Bekleyen güncellemeler' })
+		.boundingBox())!.y;
+	expect(outputTop).toBeLessThan(listTop);
 });
 
 test('reboot confirm opens and cancels without rebooting', async ({ page }) => {

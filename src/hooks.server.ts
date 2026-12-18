@@ -112,7 +112,10 @@ function redirectTo(location: string): Response {
 const handleAuth: Handle = async ({ event, resolve }) => {
 	// SvelteKit checks form posts only; a JSON body is refused here too
 	if (isForeignWrite(event.request, event.url.origin))
-		return new Response('Cross-site request refused', { status: 403 });
+		return new Response(JSON.stringify({ message: 'Cross-site request refused' }), {
+			status: 403,
+			headers: { 'content-type': 'application/json' }
+		});
 	const token = event.cookies.get(SESSION_COOKIE);
 	const { pathname } = event.url;
 	// what server/index.mjs asks for an open terminal; its answer does not reach the browser's cookies

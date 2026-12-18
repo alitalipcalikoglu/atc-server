@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isGuestOnlyPath, isPublicPath, safeNext } from './routes.js';
+import { isForeignWrite, isGuestOnlyPath, isPublicPath, safeNext } from './routes.js';
 
 describe('route protection matrix', () => {
 	it.each([
@@ -64,5 +64,51 @@ describe('safeNext', () => {
 			expect(safeNext(bad)).toBe('/');
 		}
 		expect(safeNext('//x', '/fallback')).toBe('/fallback');
+	});
+});
+
+describe('isForeignWrite', () => {
+	const ORIGIN = 'http://panel.example.com';
+	const post = (headers: Record<string, string>, method = 'POST') =>
+		new Request('http://panel.example.com/login', { method, headers });
+	const form = { 'content-type': 'application/x-www-form-urlencoded' };
+
+	it('takes writes from the panel itself', () => {
+		expect(
+			isForeignWrite(post({ ...form, origin: ORIGIN, host: 'panel.example.com' }), ORIGIN)
+		).toBe(false);
+	});
+
+	it('takes the panel opened as https while ORIGIN says http (a proxy in front, or by hand)', () => {
+		expect(
+			isForeignWrite(
+				post({ ...form, origin: 'https://panel.example.com', host: 'panel.example.com' }),
+				ORIGIN
+			)
+		).toBe(false);
+	});
+
+	it('refuses another site, another port and odd schemes', () => {
+		for (const origin of [
+			'https://evil.example',
+			'http://panel.example.com.evil.example',
+			'http://panel.example.com:8080',
+			'null',
+			'file://panel.example.com'
+		])
+			expect(
+				isForeignWrite(post({ ...form, origin, host: 'panel.example.com' }), ORIGIN),
+				origin
+			).toBe(true);
+		// no host to compare with: only the exact origin passes
+		expect(isForeignWrite(post({ ...form, origin: 'https://panel.example.com' }), ORIGIN)).toBe(
+			true
+		);
+	});
+
+	it('refuses a form post without an origin, as SvelteKit did; reads never count', () => {
+		expect(isForeignWrite(post(form), ORIGIN)).toBe(true);
+		expect(isForeignWrite(post({ 'content-type': 'application/json' }), ORIGIN)).toBe(false);
+		expect(isForeignWrite(post({ origin: 'https://evil.example' }, 'GET'), ORIGIN)).toBe(false);
 	});
 });

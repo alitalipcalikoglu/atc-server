@@ -363,7 +363,8 @@ defineOp('restic.status', async () => {
 	return { installed: version !== null, version };
 });
 
-defineOp('restic.install', async (_p, ctx: OpContext) => {
+/** Downloads the pinned restic release, checks its sum and puts it in place; the version. */
+export async function installRestic(ctx: Pick<OpContext, 'emit' | 'signal'>): Promise<string> {
 	const machine = (await exec('uname', ['-m'])).stdout.trim();
 	const file = assetFor(machine);
 	const binDir = RESTIC_BIN.slice(0, RESTIC_BIN.lastIndexOf('/'));
@@ -377,8 +378,13 @@ defineOp('restic.install', async (_p, ctx: OpContext) => {
 	await rename(unpacked, RESTIC_BIN);
 	const version = (await installedVersion()) ?? RESTIC_VERSION;
 	log.info({ version }, 'restic installed');
-	return { ok: true as const, version };
-});
+	return version;
+}
+
+defineOp('restic.install', async (_p, ctx: OpContext) => ({
+	ok: true as const,
+	version: await installRestic(ctx)
+}));
 
 /** Where a local repository lives; nulls for the others. */
 async function placeOf(repo: ResticRepo) {

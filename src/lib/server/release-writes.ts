@@ -11,8 +11,8 @@ import { app, deploy } from '#lib/server/db/schema.js';
 import { makeStepRunner, sharedSteps, type AgentLike } from '#lib/server/deploy.js';
 
 const MAX_FILES = 2000;
-/** What builds, package managers and frameworks keep inside a release on purpose. */
-const SKIP = [
+/** Anywhere in a release: what package managers, frameworks and build tools keep there on purpose. */
+const SKIP_NAMES = [
 	'node_modules',
 	'.git',
 	'.next',
@@ -23,8 +23,45 @@ const SKIP = [
 	'.turbo',
 	'.vite',
 	'.parcel-cache',
-	'.astro'
+	'.astro',
+	'package-lock.json',
+	'npm-shrinkwrap.json',
+	'pnpm-lock.yaml',
+	'yarn.lock',
+	'bun.lock',
+	'bun.lockb'
 ];
+/**
+ * At the release root: build output and source. An app that rebuilds itself rewrites them, and
+ * keeping them across deploys would break the next one; runtime data does not live there.
+ */
+const SKIP_TOP = ['build', 'dist', 'out', 'src'];
+
+/** `find` arguments: the files under the release newer than `since`, minus the paths above. */
+export function writesFindArgs(since: string): string[] {
+	const tests = [
+		...SKIP_NAMES.map((n) => ['-name', n]),
+		...SKIP_TOP.map((n) => ['-path', `./${n}`]),
+		// symlinks are the paths already kept under shared/
+		['-type', 'l']
+	];
+	const prune = tests.flatMap((t, i) => (i ? ['-o', ...t] : t));
+	return [
+		'.',
+		'-xdev',
+		'(',
+		...prune,
+		')',
+		'-prune',
+		'-o',
+		'-type',
+		'f',
+		'-newermt',
+		since,
+		'-print'
+	];
+}
+
 /** SQLite keeps these beside the database: they go with it. */
 const COMPANION = /-(wal|shm|journal)$/;
 
@@ -87,7 +124,6 @@ export async function releaseWrites(
 	if (fake())
 		// E2E: an app named "… writes" keeps its uploads in the release
 		return /writes/i.test(row.name) && !kept.has('uploads') ? [{ path: 'uploads', files: 3 }] : [];
-	const prune = SKIP.flatMap((n, i) => [...(i ? ['-o'] : []), '-name', n]);
 	let out = '';
 	const r = await (deps.agent ?? defaultAgent)
 		.call(
@@ -101,25 +137,8 @@ export async function releaseWrites(
 				steps: [
 					{
 						name: 'writes',
-						// symlinks are the paths already kept under shared/
 						cmd: 'find',
-						args: [
-							'.',
-							'-xdev',
-							'(',
-							...prune,
-							'-o',
-							'-type',
-							'l',
-							')',
-							'-prune',
-							'-o',
-							'-type',
-							'f',
-							'-newermt',
-							since,
-							'-print'
-						],
+						args: writesFindArgs(since),
 						timeoutMs: 20_000,
 						okCodes: [0, 1]
 					}

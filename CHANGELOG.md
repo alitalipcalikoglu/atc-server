@@ -11,7 +11,15 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Uygulamalar: çalışan uygulama sürüm klasörüne dosya yazdıysa Genel bakış sekmesi "Bu dosyalar sonraki dağıtımda kaybolur" der. Klasörleri yeni dosya sayısıyla listeler; "Kalıcı yap…" o klasörü dosyaları silmeden shared/ altına taşır ve her sürüme bağlar.
 
 ### Değişenler
+- Güncellemeler: yükseltme çıktısı kartı bekleyen güncellemeler listesinin üstünde.
+- Kurulum: yedekleme aracı restic artık kurulumla birlikte gelir (sabit sürüm, sha256 özeti denetlenerek indirilir); Yedekler sayfasında ayrıca kurmak gerekmez. İndirme kurulum sırasında başarısız olursa sayfadaki "restic'i kur" düğmesi yedek yol olarak kalır. Güncellemeler de eksikse kurar.
 - Uygulamalar: başlangıç dosyası, başlatma argümanları ve kalıcı yollar "Gelişmiş ayarlar" düğmesinin arkasında. Panel bunları depodan bulduğu için çoğu uygulama onlara gerek duymaz. Bir alanda hata varsa bölüm kendiliğinden açılır. Dağıtım sekmesindeki dağıtım adımları da "N adımı göster" ile açılır.
+
+### Düzeltilenler
+- Giriş: panelde HTTPS kapalıyken giriş ekranı `https://` ile açıldığında (ya da önünde Cloudflare gibi bir vekil varken) giriş yapılamıyor, ekranda "İstek gönderilemedi" yazıyordu. Panel artık kendi alan adından gelen isteği adres `http` ya da `https` olsun kabul ediyor; başka sitelerden gelen istekler yine reddediliyor. Reddedilen bir istekte "sunucuya ulaşılamıyor" yerine gerçek neden yazıyor.
+- Güncellemeler: sunucu yeniden başlatıldıktan sonra panel yeniden yanıt verse de ekran "Sunucu yeniden başlatılıyor"da kalıyordu, sayfayı elle yenilemek gerekiyordu. Ekran artık panelin ne zamandır açık olduğuna bakıyor; yeniden başlatmadan sonra açılmış bir panel görünce sayfayı kendisi yeniliyor.
+- Ana sayfa: panelin alan adı eklendikten sonra sertifika alındığı halde kurulum kartı birkaç dakika "Sertifika bekleniyor" diyordu; sertifika görünmüyorsa kart Caddy'ye yeniden soruyor.
+- Uygulamalar: sürüm klasörüne yazılan dosyalar uyarısı, uygulamanın kendini yeniden derlediği durumda derleme çıktısını, kaynak klasörünü ve kilit dosyalarını da "kaybolacak" sayıyordu; bunlar artık sayılmıyor.
 
 ## [1.13.0] - 2026-12-18
 

@@ -178,6 +178,9 @@ systemctl daemon-reload
 log "Yapılandırma"
 (cd "$release" && node scripts/setup.mjs --install "${SETUP_ARGS[@]}")
 
+log "Yedekleme aracı (restic)"
+node "$release/build-agent/agent.mjs" --install-tools || log "restic indirilemedi; Yedekler sayfasından kurulabilir"
+
 log "Servisler"
 systemctl enable --now atc-agent atc-panel >/dev/null
 # a pm2 daemon started by hand or from another checkout forks apps with its own files, which the app

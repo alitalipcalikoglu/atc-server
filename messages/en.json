@@ -801,6 +801,7 @@
 	"files_perms": "Permissions…",
 	"files_extract": "Extract…",
 	"files_delete": "Delete…",
+	"form_refused": "The panel refused this request: the address in the browser does not match the panel's address. Open the panel at its own domain or IP address and try again.",
 	"form_send_failed": "The request could not be sent. The server may be unreachable, try again.",
 	"files_error_invalid": "The values entered are not valid.",
 	"files_error_field": "This value is not valid.",

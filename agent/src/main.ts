@@ -19,13 +19,29 @@ import './ops/runtime.ts';
 import './ops/panel.ts';
 import './ops/docker.ts';
 import './ops/security.ts';
-import './ops/restic.ts';
+import { installedVersion as resticVersion, installRestic } from './ops/restic.ts';
 import './ops/rclone.ts';
 import './ops/remote-disks.ts';
 import './ops/deps.ts';
 
 // `--check-os`: does the profile of this operating system fit the machine?
 if (process.argv[2] === '--check-os') process.exit((await checkOs(console.log)) ? 0 : 1);
+
+// `--install-tools`: run by install.sh; backups have no alternative to restic, so it comes with the
+// panel (a pinned release, checked against its SHA256SUMS) instead of waiting for a button
+if (process.argv[2] === '--install-tools') {
+	const have = await resticVersion();
+	const version =
+		have ??
+		(await installRestic({
+			emit: (event, data) => {
+				if (event === 'log') console.log((data as { line: string }).line);
+			},
+			signal: new AbortController().signal
+		}));
+	console.log(`restic ${version}${have ? ' (already installed)' : ''}`);
+	process.exit(0);
+}
 
 // `--worker <op>`: this process is one background operation, not the agent
 const workerOp = process.argv[2] === '--worker' ? process.argv[3] : undefined;

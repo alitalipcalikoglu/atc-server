@@ -105,10 +105,8 @@ const steps = {
 		const missing = (await call('deps.status', { refresh: false })).items
 			.filter((i) => !i.installed)
 			.map((i) => i.id);
-		must(
-			missing.every((id) => id === 'restic'),
-			`missing: ${missing}`
-		);
+		// restic comes with the installation: backups have no alternative to it
+		must(missing.length === 0, `missing: ${missing}`);
 	}
 };
 

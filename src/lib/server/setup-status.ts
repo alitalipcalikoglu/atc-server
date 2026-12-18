@@ -19,18 +19,40 @@ export type SetupStatus = {
 	enabledChannels: number;
 };
 
+/** A certificate not seen yet is asked for again this often: Caddy gets it seconds after a change. */
+export const CERT_RECHECK_MS = 15_000;
+
+/**
+ * Whether a cached Caddy answer is too old to say "waiting for a certificate": the panel restarts
+ * right after its domain changes, so the first answer is read before the certificate exists.
+ */
+export function recheckCert(
+	cert: { kind: string; notAfter: string | null },
+	cachedAt: number | null,
+	now: number
+): boolean {
+	const waiting = cert.kind === 'renewal_due' && cert.notAfter === null;
+	return waiting && cachedAt !== null && now - cachedAt >= CERT_RECHECK_MS;
+}
+
 const caddyCache = new Cached('home.caddy', ['home', 'sites'], 5 * 60_000, () => getCaddyInfo());
 
 export async function setupStatus(userId: number, agentUp: boolean): Promise<SetupStatus> {
 	const db = getDb();
-	const caddy = agentUp ? await caddyCache.get() : null;
+	let caddy = agentUp ? await caddyCache.get() : null;
 	const panel = panelSite();
-	const cert = certStatus({
-		tls: panel.domain && panel.tls ? 'auto' : 'none',
-		domains: panel.domain ? [panel.domain] : [],
-		certs: caddy?.certs ?? null,
-		now: Date.now()
-	});
+	const certOf = (c: typeof caddy) =>
+		certStatus({
+			tls: panel.domain && panel.tls ? 'auto' : 'none',
+			domains: panel.domain ? [panel.domain] : [],
+			certs: c?.certs ?? null,
+			now: Date.now()
+		});
+	let cert = certOf(caddy);
+	if (agentUp && recheckCert(cert, caddyCache.peek()?.at ?? null, Date.now())) {
+		caddy = await caddyCache.refresh();
+		cert = certOf(caddy);
+	}
 	const channels = db
 		.select({ n: count() })
 		.from(notificationChannel)

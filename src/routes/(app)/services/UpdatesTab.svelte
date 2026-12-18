@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { cameBack, readHealth } from '#lib/restart-wait.js';
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import { untrack } from 'svelte';
@@ -85,17 +86,13 @@
 		if (typeof data?.jobId === 'string') jobId = data.jobId;
 	}
 
-	// After a reboot request: wait for the panel to go away and come back, then reload.
+	// After a reboot request: reload once a panel answers that started after the request.
 	$effect(() => {
 		if (!rebooting) return;
-		let sawDown = false;
+		const since = Date.now();
 		const check = async (): Promise<void> => {
-			try {
-				const res = await fetch('/api/health', { cache: 'no-store' });
-				if (res.ok && sawDown) location.reload();
-			} catch {
-				sawDown = true;
-			}
+			const answer = await readHealth();
+			if (answer && cameBack(answer, since, Date.now())) location.reload();
 		};
 		const timer = setInterval(() => void check(), 3000);
 		return () => clearInterval(timer);
@@ -138,6 +135,30 @@
 				/>
 			</div>
 		</Notice>
+	{/if}
+
+	<!-- the output of a running or finished upgrade comes first: it is what the page is about now -->
+	{#if jobId}
+		<SectionCard
+			title={m.updates_job_title()}
+			description={m.updates_job_description()}
+			layout="stack"
+			data-testid="upgrade-job"
+		>
+			<div><StatusBadge tone={jobTone} text={jobText} /></div>
+			{#if jobEnd?.status === 'ok'}
+				<Notice title={m.updates_job_done({ count: jobEnd.result?.upgraded ?? 0 })} />
+			{:else if jobEnd?.status === 'failed'}
+				<FormError message={m.updates_job_error({ error: jobEnd.error ?? '' })} />
+			{/if}
+			<LogView
+				rows={jobLines}
+				follow
+				label={m.updates_job_log()}
+				empty={running ? m.job_waiting() : undefined}
+				class="h-72"
+			/>
+		</SectionCard>
 	{/if}
 
 	<SectionCard
@@ -193,27 +214,4 @@
 			]}
 		/>
 	</SectionCard>
-
-	{#if jobId}
-		<SectionCard
-			title={m.updates_job_title()}
-			description={m.updates_job_description()}
-			layout="stack"
-			data-testid="upgrade-job"
-		>
-			<div><StatusBadge tone={jobTone} text={jobText} /></div>
-			{#if jobEnd?.status === 'ok'}
-				<Notice title={m.updates_job_done({ count: jobEnd.result?.upgraded ?? 0 })} />
-			{:else if jobEnd?.status === 'failed'}
-				<FormError message={m.updates_job_error({ error: jobEnd.error ?? '' })} />
-			{/if}
-			<LogView
-				rows={jobLines}
-				follow
-				label={m.updates_job_log()}
-				empty={running ? m.job_waiting() : undefined}
-				class="h-72"
-			/>
-		</SectionCard>
-	{/if}
 {/if}

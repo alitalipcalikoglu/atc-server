@@ -67,6 +67,40 @@ test('a request another site makes the browser send changes nothing', async ({ r
 	}
 });
 
+// regression: with HTTPS off in the panel, the login page opened as https:// (the same host) could
+// not sign in; SvelteKit refused the post and the page said the server was unreachable
+test("a write from the panel's own host counts as its own, whatever the scheme", async ({
+	playwright,
+	baseURL
+}) => {
+	// signed out: a signed-in browser is sent away from the login page
+	const request = await playwright.request.newContext({ baseURL, storageState: undefined });
+	const own = new URL(baseURL!);
+	const res = await request.fetch('/login', {
+		method: 'POST',
+		headers: {
+			origin: `https://${own.host}`,
+			accept: 'application/json',
+			'x-sveltekit-action': 'true'
+		},
+		form: { username: 'nobody-here', password: 'wrong-password-1' }
+	});
+	expect(res.status()).toBe(200);
+	// the login itself answered (wrong password), nothing refused it
+	expect(await res.text()).toContain('Kullanıcı adı veya parola hatalı');
+	// another site's address is still refused, as a form post without any origin
+	const refused: Record<string, string>[] = [{ origin: 'https://elsewhere.example' }, {}];
+	for (const headers of refused) {
+		const other = await request.fetch('/login', {
+			method: 'POST',
+			headers,
+			form: { username: 'x' }
+		});
+		expect(other.status()).toBe(403);
+	}
+	await request.dispose();
+});
+
 // regression: a terminal stayed connected after the session was revoked
 ownTest('a revoked session ends its open terminal', async ({ own }) => {
 	const { page, session } = own;
