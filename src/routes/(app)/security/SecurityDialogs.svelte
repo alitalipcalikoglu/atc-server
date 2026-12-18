@@ -342,43 +342,43 @@
 		}}
 	>
 		{#snippet children(errors: Record<string, string>)}
-			<PageTabs
-				tabs={KEY_TABS}
-				labels={keyTabLabels}
-				value={keyTab}
-				onselect={(t: KeyTab) => {
-					// a made key stays on screen until the dialog closes: it is shown only once
-					if (!generated) keyTab = t;
-				}}
-			>
-				{#snippet children(t: KeyTab)}
-					{#if t === 'manual'}
-						<KeyHowTo user={u.name} port={sshPort} />
-						<div class="flex min-w-0 flex-col gap-1.5">
-							<Label for="key-text">{m.security_field_key()}</Label>
-							<Textarea
-								id="key-text"
-								name="key"
-								rows={4}
-								class="tap font-mono"
-								required
-								aria-invalid={errors.key ? true : undefined}
-								bind:value={keyText}
-							/>
-							{#if errors.key}
-								<p class="text-sm text-destructive">{errors.key}</p>
-							{:else}
-								<Muted>{m.security_field_key_help()}</Muted>
-							{/if}
-						</div>
-					{:else if generated}
-						<KeyGenerated user={u.name} port={sshPort} {...generated} />
-					{:else}
-						<p class="text-sm">{m.security_key_auto_intro({ name: u.name })}</p>
-						<Muted>{m.security_key_auto_note()}</Muted>
-					{/if}
-				{/snippet}
-			</PageTabs>
+			<!-- a made key stays alone on screen until the dialog closes: it is shown only once -->
+			{#if generated}
+				<KeyGenerated user={u.name} port={sshPort} {...generated} />
+			{:else}
+				<PageTabs
+					tabs={KEY_TABS}
+					labels={keyTabLabels}
+					value={keyTab}
+					onselect={(t: KeyTab) => (keyTab = t)}
+				>
+					{#snippet children(t: KeyTab)}
+						{#if t === 'manual'}
+							<KeyHowTo user={u.name} port={sshPort} />
+							<div class="flex min-w-0 flex-col gap-1.5">
+								<Label for="key-text">{m.security_field_key()}</Label>
+								<Textarea
+									id="key-text"
+									name="key"
+									rows={4}
+									class="tap font-mono"
+									required
+									aria-invalid={errors.key ? true : undefined}
+									bind:value={keyText}
+								/>
+								{#if errors.key}
+									<p class="text-sm text-destructive">{errors.key}</p>
+								{:else}
+									<Muted>{m.security_field_key_help()}</Muted>
+								{/if}
+							</div>
+						{:else}
+							<p class="text-sm">{m.security_key_auto_intro({ name: u.name })}</p>
+							<Muted>{m.security_key_auto_note()}</Muted>
+						{/if}
+					{/snippet}
+				</PageTabs>
+			{/if}
 		{/snippet}
 	</FormDialog>
 {:else if active?.kind === 'removeKey'}

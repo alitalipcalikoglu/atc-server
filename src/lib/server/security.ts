@@ -1,6 +1,7 @@
 // Host access controls for the Security page: ufw firewall, sshd settings and authorized keys,
 // fail2ban and the shell users (password / sudo). Thin, typed wrappers over the agent ops with an
 // in-process fake under ATC_E2E_FAKE_STATS=1 so the UI can be tested without root.
+import { createHash } from 'node:crypto';
 import type { SecurityFindingCode } from '#lib/security.js';
 import { agent } from '#lib/server/agent/client.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
@@ -176,9 +177,17 @@ const fakeAgent: AgentLike = {
 					p.key.trim()
 				);
 				if (!m) throw new Error('not a valid public key');
+				// as ssh-keygen -l: the SHA-256 of the key blob (every ed25519 blob starts alike)
+				const fingerprint = `SHA256:${createHash('sha256')
+					.update(Buffer.from(m[2], 'base64'))
+					.digest('base64')
+					.replace(/=+$/, '')}`;
+				// like the agent: the same key twice is refused
+				if ((f.keys[p.user] ?? []).some((k) => k.fingerprint === fingerprint))
+					throw new Error('key already present');
 				const key: SshKey = {
 					type: m[1] === 'ssh-rsa' ? 'RSA' : m[1] === 'ssh-ed25519' ? 'ED25519' : 'ECDSA',
-					fingerprint: `SHA256:fake${m[2].slice(0, 20)}`,
+					fingerprint,
 					bits: m[1] === 'ssh-rsa' ? 3072 : 256,
 					comment: m[3] ?? ''
 				};

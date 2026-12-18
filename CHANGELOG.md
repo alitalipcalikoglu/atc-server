@@ -4,6 +4,15 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Eklenenler
+- Güvenlik › Kullanıcılar › Anahtar ekle: pencere iki sekmeli. "Manuel"de açık anahtarı yapıştırırsınız; "Otomatik"te sunucu bir Ed25519 anahtar çifti üretir, açık anahtarı kullanıcıya ekler, gizli anahtarı bir kez indirmeniz için verir. Gizli anahtar sunucuda saklanmaz, günlüğe ve denetim kaydına yazılmaz. Pencere, dosyayı yerine koyma, isteğe bağlı parola koyma ve bağlanma komutlarını macOS/Linux ve Windows için gösterir.
+- Ayarlar › Güncellemeler › Kurulu sürümler: her satırda sürüm notları ikonu. Notlar o sürümün kendi klasöründeki CHANGELOG'dan okunur; GitHub'a gitmez, özel depoda da çalışır.
+
+### Değişenler
+- Kurulu sürümler: "Bu sürüme dön" düğmesi ikon oldu.
+- Anahtar ekleme penceresi orta boyda açılıyor; komutların soldaki boşluğu kalktı.
+- Sürüm notlarında başlıklar ve maddeler biçimli gösteriliyor (önceden ham Markdown).
+
 ## [1.16.1] - 2026-12-18
 
 ### Değişenler

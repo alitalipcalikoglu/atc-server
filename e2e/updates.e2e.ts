@@ -69,8 +69,8 @@ ownTest(
 		await expect(card).toContainText('v9.9.9 yayınlandı');
 		await expect(card).toContainText('Fake release');
 		const notes = page.getByTestId('update-notes');
-		await expect(notes).toContainText('- fake notes');
-		expect(await notes.evaluate((el) => el.tagName)).toBe('PRE');
+		// the Markdown bullets become a list; the notes are text, never HTML
+		await expect(notes.getByRole('listitem')).toHaveText(['fake notes', 'second fake note']);
 		await expect(card.getByRole('link', { name: "GitHub'da aç" })).toHaveAttribute(
 			'href',
 			'https://example.invalid/releases/v9.9.9'
@@ -143,7 +143,9 @@ ownTest('rolls back to an installed release after the confirm', async ({ own }, 
 	const notes = page.getByTestId('release-notes-dialog');
 	await expect(notes.getByRole('heading', { name: `${CURRENT} sürüm notları` })).toBeVisible();
 	// the notes come from the release's own CHANGELOG.md section, not from GitHub
-	await expect(notes.getByLabel('Sürüm notları')).toContainText('###');
+	await expect(
+		notes.getByLabel('Sürüm notları').locator('[data-notes-heading]').first()
+	).toBeVisible();
 	await notes.getByRole('button', { name: 'Kapat' }).click();
 	await expect(notes).toHaveCount(0);
 	await rows

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { auditActions, noHorizontalOverflow } from './auth';
 import { expect, ownTest } from './fixtures';
@@ -180,6 +181,9 @@ ownTest('refuses to turn password login off without a key, then allows it', asyn
 	await expect(howto).toContainText('Get-Content $env:USERPROFILE\\.ssh\\id_ed25519.pub');
 	await expect(howto).toContainText(`atc@${new URL(page.url()).hostname}`);
 	await expect(howto.getByRole('button', { name: /kopyala/i })).toHaveCount(4);
+	// opens at the medium size, the steps start at the dialog's edge
+	await expect(add).toHaveAttribute('data-size', 'md');
+	expect(await howto.evaluate((el) => getComputedStyle(el).paddingLeft)).toBe('0px');
 	await expectNoOverflow(page);
 	await add.getByLabel('Açık anahtar', { exact: true }).fill('this is not a key, not even close');
 	await add.getByRole('button', { name: 'Anahtarı ekle' }).click();
@@ -188,6 +192,40 @@ ownTest('refuses to turn password login off without a key, then allows it', asyn
 	await add.getByRole('button', { name: 'Anahtarı ekle' }).click();
 	await expect(page.getByText('atc için anahtar eklendi')).toBeVisible();
 	await expect(page.getByTestId('keys-dialog')).toContainText('ci@e2e');
+
+	// automatic: the server makes the pair, adds the public half, the private half is downloaded once
+	await page.getByRole('button', { name: 'Anahtar ekle…' }).click();
+	const auto = page.getByRole('dialog').last();
+	await auto.getByRole('tab', { name: 'Otomatik' }).click();
+	await expect(auto).toContainText('gizli anahtarı bir kez indirirsiniz');
+	await auto.getByRole('button', { name: 'Anahtar üret' }).click();
+	await expect(page.getByText('atc için anahtar üretildi ve eklendi')).toBeVisible();
+	const made = auto.getByTestId('key-generated');
+	await expect(made).toContainText('Gizli anahtarı şimdi indirin');
+	const host = new URL(page.url()).hostname;
+	await expect(made).toContainText(`ssh -i ~/.ssh/id_ed25519_${host}_atc`);
+	const [download] = await Promise.all([
+		page.waitForEvent('download'),
+		made.getByRole('button', { name: 'Gizli anahtarı indir' }).click()
+	]);
+	expect(download.suggestedFilename()).toBe(`id_ed25519_${host}_atc`);
+	const file = await download.path();
+	expect(readFileSync(file, 'utf8')).toMatch(/^-----BEGIN OPENSSH PRIVATE KEY-----\n/);
+	// the made key stays on screen: no second key, no switching tabs until the dialog closes
+	await expect(auto.getByRole('button', { name: 'Anahtar üret' })).toBeDisabled();
+	await expect(auto.getByRole('tab')).toHaveCount(0);
+	await auto.getByRole('button', { name: 'Kapat' }).last().click();
+	await expect(page.getByTestId('keys-dialog')).toContainText(`atc@${host}`);
+	expect(auditActions()).toContain('security.ssh.key.generate');
+	// removed again: the lockout check below needs atc down to one key
+	await page
+		.getByTestId('keys-dialog')
+		.getByRole('row')
+		.filter({ hasText: `atc@${host}` })
+		.getByRole('button', { name: /anahtarını kaldır$/ })
+		.click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Anahtarı kaldır' }).click();
+	await expect(page.getByTestId('keys-dialog')).not.toContainText(`atc@${host}`);
 	await page.getByTestId('keys-dialog').getByRole('button', { name: 'Kapat' }).first().click();
 
 	await page.goto('/security?tab=ssh');

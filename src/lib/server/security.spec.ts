@@ -17,6 +17,7 @@ import {
 	banIp
 } from './security.js';
 import { resetJobs } from './jobs.js';
+import { generateEd25519 } from './ssh-keygen.js';
 
 describe('security adapter', () => {
 	beforeEach(() => {
@@ -87,6 +88,16 @@ describe('security adapter', () => {
 			sudoUsersWithKeys: ['atc']
 		});
 		expect((await sshConfig()).port).toBe(2222);
+	});
+
+	// regression: the fake took the first 20 characters as the fingerprint, the same for every
+	// ed25519 key, so a second key broke the key list (each_key_duplicate)
+	it('fingerprints keys like ssh-keygen and refuses the same key twice', async () => {
+		const one = generateEd25519('a@x');
+		const two = generateEd25519('b@x');
+		expect((await addKey('deploy', one.publicKey)).fingerprint).toBe(one.fingerprint);
+		expect((await addKey('deploy', two.publicKey)).fingerprint).toBe(two.fingerprint);
+		await expect(addKey('deploy', one.publicKey)).rejects.toThrow(/already present/);
 	});
 
 	it('lists shell users with sudo and key counts, installs fail2ban and bans', async () => {

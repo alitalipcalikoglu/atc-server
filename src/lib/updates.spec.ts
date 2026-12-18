@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	notesBlocks,
 	changelogSection,
 	cleanNotes,
 	formatVersion,
@@ -83,5 +84,15 @@ describe('changelogSection', () => {
 	it('is empty for a version the file does not list', () => {
 		expect(changelogSection(log, '1.0.0')).toBe('');
 		expect(changelogSection(log, '1.2')).toBe('');
+	});
+});
+
+describe('notesBlocks', () => {
+	it('reads headings, bullet lists with wrapped lines and plain text', () => {
+		expect(notesBlocks('### Added\n- one\n  more\n- two\n\nSee <b>x</b>')).toEqual([
+			{ kind: 'heading', text: 'Added' },
+			{ kind: 'list', items: ['one more', 'two'] },
+			{ kind: 'text', text: 'See <b>x</b>' }
+		]);
 	});
 });

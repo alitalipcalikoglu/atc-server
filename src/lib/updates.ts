@@ -42,6 +42,30 @@ export function cleanNotes(notes: string): string {
 	return t.length > NOTES_MAX ? `${t.slice(0, NOTES_MAX)}…` : t;
 }
 
+export type NotesBlock =
+	| { kind: 'heading'; text: string }
+	| { kind: 'list'; items: string[] }
+	| { kind: 'text'; text: string };
+
+/** Release notes split into headings, bullet lists and plain lines; nothing is read as HTML. */
+export function notesBlocks(notes: string): NotesBlock[] {
+	const blocks: NotesBlock[] = [];
+	for (const raw of notes.split('\n')) {
+		const line = raw.trimEnd();
+		if (!line.trim()) continue;
+		const heading = /^#{1,6}\s+(.*)$/.exec(line);
+		const item = /^\s*[-*]\s+(.*)$/.exec(line);
+		const last = blocks.at(-1);
+		if (heading) blocks.push({ kind: 'heading', text: heading[1] });
+		else if (item && last?.kind === 'list') last.items.push(item[1]);
+		else if (item) blocks.push({ kind: 'list', items: [item[1]] });
+		else if (/^\s+\S/.test(line) && last?.kind === 'list')
+			last.items[last.items.length - 1] += ` ${line.trim()}`;
+		else blocks.push({ kind: 'text', text: line.trim() });
+	}
+	return blocks;
+}
+
 /** The notes of one version in a Keep a Changelog file (`## [1.2.3] - date` up to the next `## `). */
 export function changelogSection(text: string, version: string): string {
 	const want = version.replace(/^v/, '');
