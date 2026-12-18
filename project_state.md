@@ -9,7 +9,7 @@
 | 2 | İzleme | tamam (2026-12-14) |
 | 3 | Servisler ve sistem | tamam (2026-12-14) |
 | 4 | Terminal + dosyalar | tamam (2026-12-14) |
-| 5 | Caddy + alan adları | bekliyor |
+| 5 | Caddy + alan adları | tamam (2026-12-14) |
 | 6 | Node uygulamaları (pm2) | tamam (2026-12-14) |
 | 7 | Statik siteler | tamam (2026-12-14) |
 | 8 | Docker | tamam (2026-12-14) |
@@ -20,6 +20,30 @@
 | 13 | Kendini güncelleme + sürüm | tamam (2026-12-14, v1.0.0) |
 | 14 | Git hesapları + esnek başlangıç | tamam (2026-12-15) |
 | 15 | Geri bildirim taraması + Docker yönetimi + sunucu ayarları | tamam (2026-12-15) |
+| 16 | Ortak tablo | tamam (v1.3.2) |
+| 17 | Sunucu kimliği + yama kayıtları | tamam |
+| 18 | Sertifika yönetimi | tamam |
+| 19 | Uzak diskler | tamam |
+| 20 | Tekrar eden kod → komponent | tamam |
+| 21 | Sunucu ayarları, yeni kartlar | tamam |
+| 22 | Arka plan işçileri + çoklu yedek deposu | tamam |
+| 23 | İşletim sistemi katmanı | tamam |
+| 24 | Debian + yeni Ubuntu | tamam |
+| 25 | Yedekten yerine geri yükleme | tamam |
+| 26 | Docker: site bağlama + imaj güncelleme | tamam |
+| 26b | Güvenlik sıkılaştırma | tamam |
+| 27 | Depoyu tanıyan uygulama kurulumu | tamam |
+| 28 | Uygulama disk sınırı | tamam |
+| 29 | PWA | tamam (v1.18.0) |
+| 30 | Sayfa yerine pencere | tamam (v1.17.0) |
+| 31 | İç işler (faz tablosu, performans bütçesi) | tamam (2026-12-18) |
+| 32 | Git push ile otomatik dağıtım | sürüyor |
+| 33 | Erişilebilirlik izleme | bekliyor |
+| 34 | Denetim kaydı ekranı | bekliyor |
+| 35 | Uygulama başına kaynak geçmişi | bekliyor |
+| 36 | Site ayarları | bekliyor |
+| 37 | Zamanlanmış görevler | bekliyor |
+| 38 | DNS sağlayıcı + joker sertifika | bekliyor |
 
 ## Karar kaydı
 
@@ -170,4 +194,6 @@
 - 2026-12-18 — Test süresi incelemesi: tam kapı ~14 dk, bunun ~11 dk'sı E2E (2 çekirdek, tek işçi, testler tek veritabanını ve sahte sunucuyu paylaştığı için paralel değil). Sabit beklemeler toplam ~7 sn; sessiz zaman aşımı yok. Bulunan israf: sahte motorda her uygulama dağıtımının 3 sn bekleme süresi (18 dağıtım ≈ 54 sn) kaldırıldı. En büyük kalem her testin masaüstü + telefonda iki kez koşması (telefon ~233 sn).
 - 2026-12-18 — **Telefon E2E kapsamı (kullanıcı onayı):** telefon projesi yalnızca `layout`, `a11y`, `header-standard` dosyalarının tamamını ve öteki dosyalarda `@phone` etiketli testleri koşar (yana taşma, menü çekmecesi, telefona özgü dallar; 229 → 83 test). Ekran genişliğinden bağımsız akışlar yalnızca masaüstünde koşar. Telefon düzenini sınayan her yeni test `{ tag: '@phone' }` alır (`playwright.config.ts` `PHONE_TESTS`).
 - 2026-12-18 — **Telefon a11y tek tema (kullanıcı onayı):** axe taraması masaüstünde iki temada, telefonda yalnızca varsayılan koyu temada (renk/kontrast genişlikten bağımsız). Telefon ayrımının ölçülen kazancı küçük kaldı (telefon ~233 → 177 sn): kalan telefon testleri en ağırları.
+- 2026-12-18 — **Sonraki işler (kullanıcı onayı):** onaylandı: (1) git push ile otomatik dağıtım, site/uygulama erişilebilirlik izleme (HTTP kontrolü, yanıt süresi, çöktü/düzeldi bildirimi), denetim kaydı ekranı, uygulama başına kaynak geçmişi; (2) site ayarları: www/çıplak alan yönlendirmesi + özel yönlendirmeler, parola koruması, IP kısıtı, bakım sayfası, özel başlıklar; (5) DNS sağlayıcı bağlantısı + joker sertifika; (6) faz tablosu düzeltmesi + performans bütçesi testi. Reddedildi: (4) passkey, API anahtarı, çok kullanıcı. (3) zamanlanmış görevler ayrıntılı anlatımdan sonra onaylandı. Fazlar 31–38 (`plan.md`).
+- 2026-12-18 — **Performans bütçesi (faz 31):** ölçülen aktarılan JS (brotli): Panel/Uygulamalar/Bildirimler/Dosyalar 212–226 KB (104–121 dosya), Sunucu 407 KB (162 dosya), Terminal 246 KB (en büyük dosya xterm 69 KB). Sınırlar biraz üstünde (`e2e/budget.e2e.ts`), tek dosya ≤ 80 KB. Genel kuraldaki vitrin bütçesi (120 KB) yönetim paneline uygulanmaz.
 

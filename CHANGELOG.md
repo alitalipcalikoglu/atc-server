@@ -4,6 +4,9 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Geliştirme
+- Performans bütçesi testi (`npm run test:budget`, tam testte de koşar): sayfaların yüklediği JavaScript (sıkıştırılmış) sabit sınırların altında kalmalı; aşılırsa test en büyük dosyaları sayar.
+
 ## [1.18.6] - 2026-12-18
 
 ### Düzeltilenler
