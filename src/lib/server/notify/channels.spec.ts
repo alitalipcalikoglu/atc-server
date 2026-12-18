@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { checkTarget, isPublicAddress, pinnedLookup, UnsafeTargetError } from './safe-fetch.js';
 import { escapeHtml, mailHtml, plainText, subject, telegramHtml, truncate } from './render.js';
 import { sign, webhookBody } from './channels/webhook.js';
-import { pushPayload } from './channels/webpush.js';
+import { pushPayload, pushRefusal, vapidSubject } from './channels/webpush.js';
 import { channelConfigs } from './channels/types.js';
 import { digest } from './outbox.js';
 import type { Message } from '#lib/shared/notify.js';
@@ -137,5 +137,16 @@ describe('browser push payload', () => {
 		expect(p.badge).toBe(3);
 		expect(p.url).toBe('https://panel.example/notifications');
 		expect((JSON.parse(pushPayload(msg, ctx)) as { badge: number }).badge).toBe(0);
+	});
+
+	it('signs with a bare https origin and says why a push service refused', () => {
+		expect(vapidSubject('https://panel.example:8443/x/')).toBe('https://panel.example:8443');
+		expect(vapidSubject('http://10.0.0.5:3900')).toBe('mailto:admin@localhost');
+		expect(vapidSubject(null)).toBe('mailto:admin@localhost');
+		expect(pushRefusal(400, '{"reason":"BadJwtToken"}')).toBe('HTTP 400 (BadJwtToken)');
+		expect(pushRefusal(403, 'the key in the authorization header does\nnot match')).toBe(
+			'HTTP 403 (the key in the authorization header does not match)'
+		);
+		expect(pushRefusal(400, '')).toBe('HTTP 400');
 	});
 });

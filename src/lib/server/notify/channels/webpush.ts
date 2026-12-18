@@ -95,14 +95,38 @@ export function pushPayload(
 	});
 }
 
+/** The VAPID `sub` claim: a bare https origin (Apple refuses paths and odd forms), else mailto. */
+export function vapidSubject(panelUrl: string | null | undefined): string {
+	try {
+		const u = new URL(panelUrl ?? '');
+		if (u.protocol === 'https:') return u.origin;
+	} catch {
+		/* not set */
+	}
+	return 'mailto:admin@localhost';
+}
+
+/** What the push service said, short and on one line: `HTTP 400 (BadJwtToken)`. */
+export function pushRefusal(status: number, body: string | undefined): string {
+	let reason = (body ?? '').trim();
+	try {
+		const j = JSON.parse(reason) as { reason?: unknown; message?: unknown; error?: unknown };
+		const r = j.reason ?? j.message ?? j.error;
+		if (typeof r === 'string') reason = r;
+	} catch {
+		/* plain text */
+	}
+	reason = reason.replace(/\s+/g, ' ').slice(0, 160);
+	return reason ? `HTTP ${status} (${reason})` : `HTTP ${status}`;
+}
+
 export const webpushChannel: ChannelAdapter<'webpush'> = {
 	async send(_config, m, ctx) {
 		const db = getDb();
 		const subs = listSubscriptions(db);
 		if (!subs.length) return { ok: false, error: 'no browser is subscribed', permanent: true };
 		const keys = vapidKeys(db);
-		const subject =
-			ctx.panelUrl && ctx.panelUrl.startsWith('https://') ? ctx.panelUrl : 'mailto:admin@localhost';
+		const subject = vapidSubject(ctx.panelUrl);
 		const payload = pushPayload(m, ctx, openAlertCount(db));
 		let delivered = 0;
 		const errors: string[] = [];
@@ -135,7 +159,7 @@ export const webpushChannel: ChannelAdapter<'webpush'> = {
 				} else
 					errors.push(
 						e instanceof WebPushError
-							? `HTTP ${e.statusCode}`
+							? pushRefusal(e.statusCode, e.body)
 							: e instanceof Error
 								? e.message
 								: String(e)

@@ -14,6 +14,8 @@ import { UnsafeTargetError } from '#lib/server/notify/safe-fetch.js';
 const subscription = z
 	.object({
 		endpoint: z.url().max(2000),
+		// PushSubscription.toJSON() carries it (the service worker posts the whole object)
+		expirationTime: z.number().nullable().optional(),
 		keys: z
 			.object({ p256dh: z.string().min(20).max(200), auth: z.string().min(10).max(100) })
 			.strict()

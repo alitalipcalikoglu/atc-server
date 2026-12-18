@@ -163,6 +163,13 @@ export function shortUserAgent(ua: string): string {
 	return ua.length > 40 ? `${ua.slice(0, 37)}...` : ua;
 }
 
+/** True when a subscription was made with this application server key. */
+export function sameKey(made: ArrayBuffer | null, key: Uint8Array): boolean {
+	if (!made || made.byteLength !== key.length) return false;
+	const a = new Uint8Array(made);
+	return a.every((b, i) => b === key[i]);
+}
+
 /** The base64url VAPID public key as the bytes `pushManager.subscribe` wants. */
 export function urlBase64ToBytes(value: string): Uint8Array<ArrayBuffer> {
 	const padded = value + '='.repeat((4 - (value.length % 4)) % 4);

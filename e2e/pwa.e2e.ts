@@ -2,7 +2,7 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test as base, type Page } from '@playwright/test';
 import { withDb } from './auth';
-import { expect, hydrated, test } from './fixtures';
+import { expect, hydrated, openNav, test, whenStill } from './fixtures';
 
 // The installed panel: what the service worker keeps, the offline screen, the "Reload" banner of a
 // new version, the install card and the icon badge.
@@ -147,4 +147,34 @@ test('the app icon shows the number of open alerts', async ({ page }) => {
 	} finally {
 		withDb((db) => db.prepare(`delete from notification_event where key = ?`).run(key));
 	}
+});
+
+test('the phone menu fills the screen on every page and its list scrolls', async ({ page }, t) => {
+	test.skip(t.project.name !== 'phone', 'phone menu');
+	const menuBox = async () => {
+		const menu = await openNav(page);
+		await whenStill(menu);
+		return menu.evaluate((el) => {
+			const list = el.querySelector('[data-slot="sidebar-content"]') as HTMLElement;
+			list.scrollTop = 1000;
+			return {
+				height: el.getBoundingClientRect().height,
+				screen: innerHeight,
+				overflows: list.scrollHeight > list.clientHeight,
+				scrolled: list.scrollTop > 0
+			};
+		});
+	};
+	for (const path of ['/notifications', '/server']) {
+		await page.goto(path);
+		const b = await menuBox();
+		expect(b.height).toBe(b.screen);
+	}
+	// a short screen: the list is longer than the menu and scrolls inside it
+	await page.setViewportSize({ width: 390, height: 420 });
+	await page.goto('/notifications');
+	const short = await menuBox();
+	expect(short.height).toBe(420);
+	expect(short.overflows).toBe(true);
+	expect(short.scrolled).toBe(true);
 });

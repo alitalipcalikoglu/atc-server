@@ -41,6 +41,8 @@
 			data-mobile="true"
 			class={cn(
 				"w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden",
+				// the whole visible screen, whatever the page holds; the list scrolls inside
+				"top-0 bottom-0 h-dvh max-h-dvh overflow-hidden",
 				className
 			)}
 			{side}
@@ -49,7 +51,7 @@
 				<Sheet.Title>Sidebar</Sheet.Title>
 				<Sheet.Description>Displays the mobile sidebar.</Sheet.Description>
 			</Sheet.Header>
-			<div class="flex h-full w-full flex-col">
+			<div class="flex h-full min-h-0 w-full flex-col">
 				{@render children?.()}
 			</div>
 		</Sheet.Content>

@@ -7,6 +7,7 @@ import {
 	endpointHost,
 	kindsValue,
 	parseKinds,
+	sameKey,
 	secretFields,
 	severityTone,
 	SEVERITIES_DESC,
@@ -76,5 +77,15 @@ describe('notification helpers', () => {
 	it('decodes a base64url VAPID key', () => {
 		expect([...urlBase64ToBytes('AQID')]).toEqual([1, 2, 3]);
 		expect([...urlBase64ToBytes('-_8')]).toEqual([251, 255]);
+	});
+});
+
+describe('push subscription key', () => {
+	it('tells a subscription made with the panel key from one made with another', () => {
+		const key = new Uint8Array([4, 1, 2, 3]);
+		expect(sameKey(new Uint8Array([4, 1, 2, 3]).buffer, key)).toBe(true);
+		expect(sameKey(new Uint8Array([4, 1, 2, 9]).buffer, key)).toBe(false);
+		expect(sameKey(new Uint8Array([4, 1, 2]).buffer, key)).toBe(false);
+		expect(sameKey(null, key)).toBe(false);
 	});
 });

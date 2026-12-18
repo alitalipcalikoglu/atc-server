@@ -4,6 +4,14 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.18.2] - 2026-12-18
+
+### Düzeltilenler
+- Tarayıcı bildirimleri: panel yeniden kurulduğunda ya da anahtarları yenilendiğinde tarayıcıda kalan eski abonelik yeniden kullanılıyordu; test bildirimi her cihazda "HTTP 400" ile reddediliyordu. Eski anahtarla yapılmış abonelik artık kendiliğinden yenileniyor (panel açılınca ya da Bildirimler sayfasında), yeniden açıp kapatmak gerekmiyor.
+- Tarayıcı bildirimleri: abonelik tarayıcı tarafından yenilendiğinde gönderilen kayıt reddediliyordu; artık kabul ediliyor.
+- Tarayıcı bildirimleri: bir gönderim reddedilince hatada yalnızca "HTTP 400" değil, bildirim servisinin verdiği neden de yazıyor. İmza konusu artık yalın https adresi.
+- Telefonda sol menü sayfanın içeriği ne olursa olsun ekranın tamamı yüksekliğinde açılıyor; menü ekrana sığmazsa kendi içinde kayıyor. Kurulu uygulamada menü çentik ve durum çubuğunun altında kalmıyor.
+
 ## [1.18.1] - 2026-12-18
 
 ### Düzeltilenler

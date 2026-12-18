@@ -256,9 +256,15 @@ ownTest('lists and removes browser subscriptions', async ({ own }, t) => {
 	await expect(page.getByTestId('push-state')).not.toHaveAttribute('data-state', 'checking');
 
 	// a real subscription needs the browser's permission prompt: add one through the API instead
+	// as PushSubscription.toJSON() gives it, expirationTime included (the service worker posts that)
 	const res = await page.request.post('/api/push', {
-		data: { endpoint: ENDPOINT, keys: { p256dh: 'p'.repeat(40), auth: 'a'.repeat(16) } }
+		data: {
+			endpoint: ENDPOINT,
+			expirationTime: null,
+			keys: { p256dh: 'p'.repeat(40), auth: 'a'.repeat(16) }
+		}
 	});
+	expect(await res.text()).not.toContain('invalid subscription');
 	if (!res.ok()) {
 		withDb((db) =>
 			db

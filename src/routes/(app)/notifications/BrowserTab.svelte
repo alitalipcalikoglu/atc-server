@@ -8,7 +8,14 @@
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
-	import { shortUserAgent, urlBase64ToBytes } from '#lib/notifications.js';
+	import { shortUserAgent } from '#lib/notifications.js';
+	import {
+		dropPush,
+		pushSubscription,
+		pushSupported,
+		repairPush,
+		savePush
+	} from '#lib/push-client.js';
 	import { formatDateTime } from '#lib/format.js';
 	import type { PushView } from '#lib/server/notification-view.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -24,16 +31,13 @@
 	let busy = $state(false);
 	let busyId = $state<string | null>(null);
 
-	const supported = (): boolean =>
-		'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-
 	async function currentSubscription(): Promise<PushSubscription | null> {
 		const reg = await navigator.serviceWorker.ready;
 		return reg.pushManager.getSubscription();
 	}
 
 	async function refresh(): Promise<void> {
-		if (!supported()) {
+		if (!pushSupported()) {
 			pushState = 'unsupported';
 			return;
 		}
@@ -42,6 +46,7 @@
 			return;
 		}
 		try {
+			await repairPush();
 			const sub = await currentSubscription();
 			if (!sub) {
 				pushState = 'off';
@@ -62,30 +67,14 @@
 			pushState = permission === 'denied' ? 'denied' : 'off';
 			return;
 		}
-		const reg = await navigator.serviceWorker.ready;
-		const sub =
-			(await reg.pushManager.getSubscription()) ??
-			(await reg.pushManager.subscribe({
-				userVisibleOnly: true,
-				applicationServerKey: urlBase64ToBytes(push.publicKey)
-			}));
-		const json = sub.toJSON();
-		const res = await fetch('/api/push', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys })
-		});
-		if (!res.ok) throw new Error(m.notif_push_error());
+		const sub = await pushSubscription(push.publicKey, true);
+		if (!sub || !(await savePush(sub))) throw new Error(m.notif_push_error());
 		toast.success(m.notif_push_on_done());
 	}
 	async function unsubscribe(): Promise<void> {
 		const sub = await currentSubscription();
 		if (sub) {
-			await fetch('/api/push', {
-				method: 'DELETE',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ endpoint: sub.endpoint })
-			});
+			await dropPush(sub.endpoint);
 			await sub.unsubscribe();
 		}
 		toast.success(m.notif_push_off_done());

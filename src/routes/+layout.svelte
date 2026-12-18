@@ -6,6 +6,7 @@
 	import SplashScreen from '#lib/components/pwa/SplashScreen.svelte';
 	import PullToRefresh from '#lib/components/pwa/PullToRefresh.svelte';
 	import { pwa, startPwa } from '#lib/pwa.svelte.js';
+	import { repairPush } from '#lib/push-client.js';
 	import { untrack } from 'svelte';
 	import { DEFAULT_APP_NAME } from '#lib/brand.js';
 	import { setDateTimePrefs } from '#lib/datetime-prefs.svelte.js';
@@ -26,6 +27,10 @@
 	});
 
 	$effect(() => untrack(startPwa));
+	// signed in: a push subscription made with an old key (reinstalled panel) is made again
+	$effect(() => {
+		if (data.username) untrack(() => void repairPush());
+	});
 	// open alerts on the installed app's icon (push messages update it while the app is closed)
 	$effect(() => pwa.setBadge(data.openAlerts));
 </script>

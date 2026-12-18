@@ -284,7 +284,9 @@ body {
 		bottom: env(safe-area-inset-bottom);
 		height: auto;
 	}
-	[data-slot='sheet-content'] {
+	/* the phone menu is a sheet whose slot the sidebar renames: both selectors */
+	[data-slot='sheet-content'],
+	[data-slot='sidebar'][data-mobile='true'] {
 		padding-top: env(safe-area-inset-top);
 		padding-bottom: env(safe-area-inset-bottom);
 	}
