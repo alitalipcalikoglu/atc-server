@@ -5,6 +5,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Eklenenler
+- Erişilebilirlik izleme (Siteler › İzleme): her site kendi alan adından, her uygulama sunucudaki kendi portundan düzenli olarak denenir. Sıklık 1, 5 ya da 15 dakika seçilebilir.
+- Art arda iki başarısız denemede "yanıt vermiyor" bildirimi, ilk başarılı denemede "düzeldi" bildirimi gider.
+- Son 24 saat, 7 gün ve 30 gün için erişilebilirlik yüzdesi ve yanıt süresi grafiği gösterilir. Yanıt vermeyen siteler site listesinde işaretlenir.
+- Her izleme için adres (yalnızca sitenin kendi alan adları ya da uygulamanın kendi portu), zaman aşımı, beklenen durum kodu ve sayfada aranacak metin ayarlanabilir. "Şimdi dene" ve izlemeyi durdur/başlat eklendi.
 - Otomatik dağıtım: uygulama ve statik site Dağıtım sekmesinde "Push gelince dağıt". Depoya izlenen dala push gelince dağıtım kendiliğinden başlar. Panel imzalı bir webhook adresi ve bir kez gösterilen gizli değer verir; GitHub, GitLab, Gitea ve Forgejo desteklenir. Depo bağlı bir GitHub hesabından seçildiyse webhook tek tıkla depoya eklenir.
 - Dağıtım sürerken gelen push sıraya alınır ve bitince en son commit dağıtılır; zaten dağıtılmış commit yeniden dağıtılmaz. Diğer dallar ve silinen dallar yok sayılır.
 - Sürümler listesinde push ile başlayan dağıtımlar "Git (push ile)" diye görünür. Son çağrının sonucu kartta görünür; gizli değer yenilenebilir.

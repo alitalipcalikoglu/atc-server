@@ -6,7 +6,7 @@
 	import { formatBytes, formatPercent, formatRate } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 
-	export type MetricFormat = 'percent' | 'bytes' | 'rate' | 'number';
+	export type MetricFormat = 'percent' | 'bytes' | 'rate' | 'number' | 'ms';
 	export type MetricSeries = { key: string; label: string; color: string };
 	export type MetricRow = { at: string; [key: string]: number | string };
 
@@ -38,7 +38,8 @@
 		percent: formatPercent,
 		bytes: formatBytes,
 		rate: formatRate,
-		number: (v) => String(Math.round(v * 100) / 100)
+		number: (v) => String(Math.round(v * 100) / 100),
+		ms: (v) => m.uptime_ms({ ms: Math.round(v) })
 	};
 	const fmt = $derived(formatters[format]);
 

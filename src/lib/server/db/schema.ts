@@ -220,6 +220,56 @@ export const deployHook = sqliteTable(
 	(t) => [uniqueIndex('deploy_hook_target_idx').on(t.targetKind, t.targetId)]
 );
 
+/**
+ * Uptime check of a site (through its domain) or an app (on its local port); one per target,
+ * created for every target by `syncChecks` (src/lib/server/uptime.ts).
+ */
+export const uptimeCheck = sqliteTable('uptime_check', {
+	/** `site:<id>` or `app:<id>`. */
+	id: text('id').primaryKey(),
+	targetKind: text('target_kind', { enum: ['site', 'app'] }).notNull(),
+	targetId: text('target_id').notNull(),
+	url: text('url').notNull(),
+	intervalMin: integer('interval_min').notNull().default(5),
+	timeoutMs: integer('timeout_ms').notNull().default(10_000),
+	/** Expected HTTP status; null = any 2xx or 3xx. */
+	expectStatus: integer('expect_status'),
+	/** Text the page must contain; null = not checked. */
+	keyword: text('keyword'),
+	enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+	state: text('state', { enum: ['unknown', 'up', 'down'] })
+		.notNull()
+		.default('unknown'),
+	/** Failed checks in a row. */
+	failures: integer('failures').notNull().default(0),
+	/** When the state last changed. */
+	since: text('since'),
+	lastAt: text('last_at'),
+	lastStatus: integer('last_status'),
+	lastMs: integer('last_ms'),
+	lastError: text('last_error'),
+	createdAt: text('created_at').notNull()
+});
+
+/** One run of an uptime check; kept 30 days. */
+export const uptimeSample = sqliteTable(
+	'uptime_sample',
+	{
+		id: integer('id').primaryKey({ autoIncrement: true }),
+		checkId: text('check_id')
+			.notNull()
+			.references(() => uptimeCheck.id, { onDelete: 'cascade' }),
+		at: text('at').notNull(),
+		ok: integer('ok', { mode: 'boolean' }).notNull(),
+		ms: integer('ms').notNull(),
+		status: integer('status')
+	},
+	(t) => [
+		index('uptime_sample_check_at_idx').on(t.checkId, t.at),
+		index('uptime_sample_at_idx').on(t.at)
+	]
+);
+
 /** A GitHub account the panel may browse repositories with; the token is encrypted with APP_KEY. */
 export const gitAccount = sqliteTable('git_account', {
 	/** Slug of the login. */

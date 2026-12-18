@@ -120,6 +120,13 @@
       "when": 1797631789400,
       "tag": "0016_deploy_hook",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1797632997278,
+      "tag": "0017_uptime",
+      "breakpoints": true
     }
   ]
 }

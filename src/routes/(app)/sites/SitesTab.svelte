@@ -33,7 +33,7 @@
 	import SwitchControl from '#lib/components/app/SwitchControl.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 
-	type Row = SiteView & { cert: CertState };
+	type Row = SiteView & { cert: CertState; down: boolean };
 
 	let {
 		sites,
@@ -77,6 +77,9 @@
 		</span>
 		{#if s.unreachable && s.enabled}
 			<StatusBadge tone="err" text={m.sites_container_unreachable()} />
+		{/if}
+		{#if s.down && s.enabled}
+			<span data-testid="site-down"><StatusBadge tone="err" text={m.uptime_state_down()} /></span>
 		{/if}
 	</RowTitle>
 	<div class="min-w-0 text-sm wrap-anywhere whitespace-normal text-muted-foreground">

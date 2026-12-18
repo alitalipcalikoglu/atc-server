@@ -585,3 +585,68 @@ ownTest('deploys on a signed git push and stops when turned off', async ({ own }
 		.click();
 	await expect(page).toHaveURL(/\/sites$/);
 });
+
+ownTest(
+	'monitors sites: a site that stops responding is flagged, configured and paused',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		const id = `watch-${project(t)}`;
+		await createStatic(page, `Watch ${project(t)}`, `down-${project(t)}.example.test`);
+		await page.goto('/sites?tab=monitor');
+		await hydrated(page);
+		await expect(page).toHaveTitle(/İzleme/);
+		const row = page.locator(`[data-testid=uptime-row][data-id="site:${id}"]`);
+		await expect(row).toContainText(`https://down-${project(t)}.example.test/`);
+		await expect(row.getByTestId('uptime-state')).toHaveAttribute('data-state', 'unknown');
+		await expectNoOverflow(page);
+
+		// one failure is not an outage; the second one is
+		await rowMenu(row, 'Şimdi dene');
+		await expect(page.getByText(`Watch ${project(t)} yanıt vermedi: HTTP 503`)).toBeVisible();
+		await expect(row.getByTestId('uptime-state')).toHaveAttribute('data-state', 'unknown');
+		await rowMenu(row, 'Şimdi dene');
+		await expect(row.getByTestId('uptime-state')).toHaveAttribute('data-state', 'down');
+		await expect(row).toContainText('Yanıt vermiyor');
+		await page.goto('/sites');
+		await expect(siteRow(page, id).getByTestId('site-down')).toContainText('Yanıt vermiyor');
+
+		// the address stays on the site's own domains; a 503 can be what the site should answer
+		await page.goto('/sites?tab=monitor');
+		await hydrated(page);
+		await rowMenu(row, 'Ayarla…');
+		const edit = page.getByRole('dialog');
+		await edit.getByLabel('Adres').fill('https://evil.example.test/');
+		await edit.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(edit).toContainText('alan adlarından biriyle başlamalı');
+		await edit.getByLabel('Adres').fill(`https://down-${project(t)}.example.test/health`);
+		await edit.getByLabel('Beklenen durum kodu').fill('503');
+		await edit.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(edit).toBeHidden();
+		await rowMenu(row, 'Şimdi dene');
+		await expect(row.getByTestId('uptime-state')).toHaveAttribute('data-state', 'up');
+		await expect(row).toContainText('/health');
+
+		// the history: uptime of the period and the response time chart
+		await rowMenu(row, 'Geçmişi göster…');
+		const history = page.getByTestId('uptime-history');
+		await expect(history).toContainText('Son 24 saat: %');
+		await expect(history.getByRole('img', { name: 'Yanıt süresi grafiği' })).toBeVisible();
+		await expect(history.getByRole('img', { name: 'Başarılı denemeler grafiği' })).toBeVisible();
+		await history.getByRole('radio', { name: 'Son 7 gün' }).click();
+		await expect(history).toContainText('Son 7 gün: %');
+		await history.getByRole('button', { name: 'Kapat' }).first().click();
+
+		await rowMenu(row, 'İzlemeyi durdur');
+		await expect(row.getByTestId('uptime-state')).toHaveAttribute('data-state', 'off');
+		await expectNoOverflow(page);
+
+		await page.goto('/sites');
+		await rowMenu(siteRow(page, id), 'Siteyi sil…');
+		await page
+			.getByRole('alertdialog')
+			.getByRole('button', { name: 'Siteyi sil', exact: true })
+			.click();
+		await expect(siteRow(page, id)).toHaveCount(0);
+	}
+);

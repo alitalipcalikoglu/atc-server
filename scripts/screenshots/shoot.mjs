@@ -52,6 +52,13 @@ const SHOTS = [
 	['yedekler-plan', 'Yedekler › Plan', '/backups?tab=plan'],
 	['yedekler-icindekiler', 'Yedeğin içindekiler', 'contents'],
 	['yedekler-geri-yukle', 'Yedekten geri yükleme', 'contents', 'Geri yükle…'],
+	['siteler-izleme', 'Siteler › İzleme', '/sites?tab=monitor'],
+	[
+		'siteler-izleme-gecmis',
+		'Siteler › İzleme geçmişi',
+		'/sites?tab=monitor',
+		['Blog için işlemler', 'menuitem:Geçmişi göster…']
+	],
 	['bildirimler', 'Bildirimler', '/notifications'],
 	['bildirimler-kanal-ekle', 'Bildirimler › Kanal ekle', '/notifications', 'Kanal ekle…'],
 	['ayarlar', 'Ayarlar', '/settings'],

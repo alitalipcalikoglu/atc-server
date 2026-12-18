@@ -11,6 +11,7 @@ export const EVENT_KINDS = [
 	'cpu.high',
 	'memory.high',
 	'service.failed',
+	'site.down',
 	'cert.late',
 	'deploy.finished',
 	'backup.finished',

@@ -136,5 +136,34 @@ await run({
 			fill('15m', 900_000, 2880);
 		})();
 		db.close();
+	},
+	// a month of uptime checks (the sample domains do not resolve, so the real ones would all fail)
+	uptime: async () => {
+		await page('/sites?tab=monitor');
+		const require = createRequire('/opt/atc-server/current/package.json');
+		const db = require('better-sqlite3')('/var/lib/atc-server/panel.db');
+		const checks = db.prepare('select id from uptime_check').all();
+		const add = db.prepare(
+			'insert into uptime_sample (check_id, at, ok, ms, status) values (?, ?, ?, ?, ?)'
+		);
+		const now = Date.now();
+		db.transaction(() => {
+			db.exec('delete from uptime_sample');
+			for (const [n, { id }] of checks.entries()) {
+				const base = 60 + n * 35;
+				for (let i = 2880; i > 0; i--) {
+					const at = now - i * 900_000;
+					// one short outage of the second check, two days ago
+					const ok = !(n === 1 && i >= 192 && i < 196);
+					const ms = Math.round(base + (randomBytes(1)[0] / 255) * base * 0.8);
+					add.run(id, new Date(at).toISOString(), ok ? 1 : 0, ok ? ms : 10_000, ok ? 200 : null);
+				}
+			}
+			db.prepare(
+				`update uptime_check set state = 'up', failures = 0, interval_min = 15, last_at = ?,
+				last_ms = 92, last_status = 200, last_error = null, since = ?`
+			).run(new Date(now).toISOString(), new Date(now - 47 * 3_600_000).toISOString());
+		})();
+		db.close();
 	}
 });

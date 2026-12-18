@@ -17,6 +17,7 @@ import type { RunError } from '#lib/backups.js';
 import { refreshFindings } from '#lib/server/security-view.js';
 import { deployHooks } from '#lib/server/deploy-jobs.js';
 import { schedule } from '#lib/server/scheduler.js';
+import { runDueChecks } from '#lib/server/uptime.js';
 import {
 	fire,
 	getRules,
@@ -423,6 +424,8 @@ export function startRules(): void {
 }
 
 function startTimedRules(): void {
+	// sites and apps answer on their own schedule (1/5/15 minutes); the task picks the due checks
+	schedule('rules.uptime', '* * * * *', () => runDueChecks());
 	let lastAgent: boolean | null = null;
 	subscribeStats((s) => {
 		try {

@@ -38,8 +38,8 @@
 | 30 | Sayfa yerine pencere | tamam (v1.17.0) |
 | 31 | İç işler (faz tablosu, performans bütçesi) | tamam (2026-12-18) |
 | 32 | Git push ile otomatik dağıtım | tamam (2026-12-19) |
-| 33 | Erişilebilirlik izleme | sürüyor |
-| 34 | Denetim kaydı ekranı | bekliyor |
+| 33 | Erişilebilirlik izleme | tamam (2026-12-19) |
+| 34 | Denetim kaydı ekranı | sürüyor |
 | 35 | Uygulama başına kaynak geçmişi | bekliyor |
 | 36 | Site ayarları | bekliyor |
 | 37 | Zamanlanmış görevler | bekliyor |
@@ -197,4 +197,5 @@
 - 2026-12-18 — **Sonraki işler (kullanıcı onayı):** onaylandı: (1) git push ile otomatik dağıtım, site/uygulama erişilebilirlik izleme (HTTP kontrolü, yanıt süresi, çöktü/düzeldi bildirimi), denetim kaydı ekranı, uygulama başına kaynak geçmişi; (2) site ayarları: www/çıplak alan yönlendirmesi + özel yönlendirmeler, parola koruması, IP kısıtı, bakım sayfası, özel başlıklar; (5) DNS sağlayıcı bağlantısı + joker sertifika; (6) faz tablosu düzeltmesi + performans bütçesi testi. Reddedildi: (4) passkey, API anahtarı, çok kullanıcı. (3) zamanlanmış görevler ayrıntılı anlatımdan sonra onaylandı. Fazlar 31–38 (`plan.md`).
 - 2026-12-18 — **Performans bütçesi (faz 31):** ölçülen aktarılan JS (brotli): Panel/Uygulamalar/Bildirimler/Dosyalar 212–226 KB (104–121 dosya), Sunucu 407 KB (162 dosya), Terminal 246 KB (en büyük dosya xterm 69 KB). Sınırlar biraz üstünde (`e2e/budget.e2e.ts`), tek dosya ≤ 80 KB. Genel kuraldaki vitrin bütçesi (120 KB) yönetim paneline uygulanmaz.
 - 2026-12-19 — **Otomatik dağıtım (faz 32):** `deploy_hook` tablosu (hedef başına bir satır, rastgele URL kimliği, şifreli gizli değer). `/hooks/deploy/<id>` oturumsuz açık; kimlik doğrulama imzayla: GitHub `X-Hub-Signature-256`, Gitea/Forgejo/Gogs `X-Gitea-Signature`, GitLab `X-Gitlab-Token` (sabit zamanlı). Bilinmeyen kimlik hatalı imzayla aynı yanıtı alır. Hatalı imza adres başına 10/10 dk'da kilit; imzalı çağrı hedef başına 30/dk. Gövde ≤ 2 MiB. Çapraz site yazma denetimi `/hooks/`'ta uygulanmaz (çerez taşımaz). Dağıtım sürerken gelen push bellekte sıraya alınır, iş bitince yeniden başlar. GitHub'a ekleme `repo` kapsamıyla (repo webhook'ları dahil); kaynak değişince eski depodaki webhook kaldırılır.
+- 2026-12-19 — **Erişilebilirlik izleme (faz 33):** `uptime_check` (hedef başına bir satır, `syncChecks` her siteye ve uygulamaya kendiliğinden açar, hedefle silinir) + `uptime_sample` (30 gün). Site kendi alan adından, uygulama `127.0.0.1:<port>` + sağlık yolundan; adres yalnız bu listeden seçilebilir (SSRF izin listesi). Varsayılan başarı: 500'ün altındaki her yanıt (404 veren API, 401 veren korumalı site ayaktadır); beklenen durum kodu ve aranan metin isteğe bağlı. Art arda 2 başarısızlıkta `site.down` (kritik), ilk başarıda çözülür; izleme durdurulunca açık uyarı çözülür. Zamanlayıcı `rules.uptime` her dakika, aralığı dolanları 6'şar paralel çalıştırır; E2E sahte modunda kendiliğinden çalışmaz, alan adı `down` ile başlayan site 503 döner.
 

@@ -18,10 +18,17 @@ import {
 import { containerTargets } from '#lib/server/container-sites.js';
 import { listSites, parseDomains, siteView } from '#lib/server/sites.js';
 import { certStatus } from '#lib/sites.js';
+import { listChecks } from '#lib/server/uptime.js';
+import {
+	monitorRunAction,
+	monitorSaveAction,
+	monitorToggleAction,
+	uptimeViews
+} from '#lib/server/uptime-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 
-const TABS = ['sites', 'certificates', 'panel'] as const;
+const TABS = ['sites', 'monitor', 'certificates', 'panel'] as const;
 
 export const load: PageServerLoad = async (event) => {
 	event.depends(REFRESH.sites);
@@ -35,7 +42,16 @@ export const load: PageServerLoad = async (event) => {
 	const names = new Map(apps.map((a) => [a.id, a.name]));
 	const caddy = tab === 'sites' ? await getCaddyInfo() : null;
 	const now = Date.now();
+	// the site rows flag the ones their uptime check found not responding
+	const down = new Set(
+		tab === 'sites'
+			? listChecks()
+					.filter((c) => c.targetKind === 'site' && c.enabled && c.state === 'down')
+					.map((c) => c.targetId)
+			: []
+	);
 	const sites = listSites().map((s) => ({
+		down: down.has(s.id),
 		...siteView(s, s.appId ? (names.get(s.appId) ?? s.appId) : ''),
 		cert: certStatus({ tls: s.tls, domains: parseDomains(s), certs: caddy?.certs ?? null, now })
 	}));
@@ -46,6 +62,7 @@ export const load: PageServerLoad = async (event) => {
 		targets: tab === 'sites' ? await containerTargets() : [],
 		caddy,
 		certs: tab === 'certificates' ? await listCertRows() : null,
+		uptime: tab === 'monitor' ? uptimeViews() : [],
 		panel: { ...currentPanelDomain(), origin: config.ORIGIN ?? '' }
 	};
 };
@@ -58,5 +75,8 @@ export const actions: Actions = {
 	delete: deleteSiteAction,
 	panel: panelDomainAction,
 	renewCert: renewCertAction,
-	removeCerts: removeCertsAction
+	removeCerts: removeCertsAction,
+	monitorSave: monitorSaveAction,
+	monitorRun: monitorRunAction,
+	monitorToggle: monitorToggleAction
 };
