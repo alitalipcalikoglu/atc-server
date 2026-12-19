@@ -4,6 +4,23 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Değişenler
+- Panel ve ajan sunucudan daha az kaynak alır:
+  - Docker kapsayıcı istatistikleri tek yerden, en çok dört kapsayıcı aynı anda okunarak toplanır ve 20 saniye boyunca bütün okuyuculara aynı sonuç verilir. pm2 süreç listesi de birkaç saniye paylaşılır; süreç başlatılıp durdurulunca hemen tazelenir.
+  - İzleme oranları (24 saat, 7 gün, 30 gün) ve haftalık/aylık grafikler saatlik özetlerden okunur. Ham ölçümler 2 gün, özetler 30 gün saklanır. Kontrol sıklığı arttıkça sayfa yavaşlamaz; mevcut ölçümler güncellemede özete aktarılır.
+  - İzleme kontrolleri altı işçilik bir havuzda çalışır: yavaş yanıt veren bir hedef diğer kontrolleri bekletmez.
+  - Bellek uyarısı bütün uygulamalar için tek sorgu çalıştırır. Görev listesi her görevin yalnız son çalışmasını, çıktısı olmadan okur.
+  - Önbellekler sınırlı: en az kullanılan kayıt önce atılır, süresi dolanlar dakikada bir silinir.
+  - Yavaş bir tarayıcıya canlı akışlar bellekte birikmez: metriklerde yalnız en yeni ölçüm bekler; geride kalan günlük akışı kapanır ve yeniden bağlanınca baştan gönderilir.
+  - Panelin vazgeçtiği (zaman aşımına uğrayan) ajan işi ajanda da durdurulur. Büyük dizin listesi, disk kullanımı, imaj listesi gibi ağır okumaların en çok dördü aynı anda çalışır; hafif işler bunları beklemez.
+  - Dosya yöneticisi büyük dizinlerde yalnız gösterilen sayfadaki dosyaların bilgisini okur (adla sıralıyken).
+  - Uygulama, Docker ve sunucu sayfalarındaki birbirinden bağımsız okumalar aynı anda yapılır.
+- Tarayıcı tarafı:
+  - Grafik kütüphanesi ilk grafik çizilirken, terminal görünümünün stili terminal açılırken yüklenir.
+  - Uzun günlüklerde görünmeyen satırlar çizilmez.
+  - Arka plandaki sekmede yenilemeler durur; canlı akışlar 30 saniye sonra kapanır ve sekmeye dönülünce yeniden açılır.
+- Geliştirme: `npm run budget` panelin ve ajanın boştaki bellek, işlemci ve veritabanı boyutunu ölçer ve `scripts/resource-budget.json` sınırlarıyla karşılaştırır.
+
 ## [1.20.0] - 2026-12-19
 
 ### Eklenenler
