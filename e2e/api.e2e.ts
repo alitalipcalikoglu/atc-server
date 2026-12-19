@@ -64,9 +64,9 @@ ownTest(
 		expect(((await containers.json()) as { name: string }[]).map((c) => c.name)).toContain(
 			'legacy-web'
 		);
-		const restart = await api.post('containers/legacy-web/restart');
+		const restart = await api.post('containers/e2e-web/restart');
 		expect(restart.status()).toBe(200);
-		expect(await restart.json()).toMatchObject({ ok: true, name: 'legacy-web' });
+		expect(await restart.json()).toMatchObject({ ok: true, name: 'e2e-web' });
 		const missing = await api.post('containers/no-such/restart');
 		expect(missing.status()).toBe(400);
 		expect((await api.get('nowhere')).status()).toBe(404);
