@@ -1,5 +1,7 @@
 // Caddy sites: rows in the `site` table, rendered into one Caddy config and loaded atomically through
 // the agent. The panel's own route comes from ORIGIN. Pure helpers are exported for tests.
+import { listRules, removeRule } from '#lib/server/vpn/store.js';
+import { panelAccess, siteAccess, type SiteAccess } from '#lib/server/vpn/caddy.js';
 import { certFilesForCaddy, ensureWildcards } from '#lib/server/dns/wildcard.js';
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -231,6 +233,7 @@ export function setSiteTls(id: string, tls: SiteRow['tls'], db: Db = getDb()): v
 }
 
 export function deleteSite(id: string, db: Db = getDb()): void {
+	removeRule('site', id, db);
 	db.delete(site).where(eq(site.id, id)).run();
 }
 
@@ -254,9 +257,15 @@ export const siteView = (r: SiteRow, appName = ''): SiteView => ({
 /** Rows -> generator input; app sites proxy to 127.0.0.1:<app port> and drop out when the app is gone. */
 export function toCaddySites(
 	rows: SiteRow[],
-	apps: Pick<typeof app.$inferSelect, 'id' | 'port'>[]
+	apps: Pick<typeof app.$inferSelect, 'id' | 'port'>[],
+	access: (r: SiteRow) => SiteAccess = () => ({ vpn: null, ownCert: false })
 ): CaddySite[] {
 	const ports = new Map(apps.map((a) => [a.id, a.port]));
+	// a public site carries no VPN fields at all
+	const vpnOf = (r: SiteRow): Partial<SiteAccess> => {
+		const a = access(r);
+		return a.vpn === null ? {} : { vpn: a.vpn, ...(a.ownCert ? { ownCert: true } : {}) };
+	};
 	const out: CaddySite[] = [];
 	for (const r of rows) {
 		const domains = parseDomains(r);
@@ -269,7 +278,8 @@ export function toCaddySites(
 				tls: r.tls,
 				spa: r.spa,
 				enabled: r.enabled,
-				...(r.rules ? { rules: siteRules(r) } : {})
+				...(r.rules ? { rules: siteRules(r) } : {}),
+				...vpnOf(r)
 			});
 		else if (r.kind === 'proxy' && r.upstream)
 			out.push({
@@ -280,7 +290,8 @@ export function toCaddySites(
 				tls: r.tls,
 				spa: false,
 				enabled: r.enabled,
-				...(r.rules ? { rules: siteRules(r) } : {})
+				...(r.rules ? { rules: siteRules(r) } : {}),
+				...vpnOf(r)
 			});
 		else if (r.kind === 'container')
 			out.push({
@@ -291,7 +302,8 @@ export function toCaddySites(
 				tls: r.tls,
 				spa: false,
 				enabled: r.enabled,
-				...(r.rules ? { rules: siteRules(r) } : {})
+				...(r.rules ? { rules: siteRules(r) } : {}),
+				...vpnOf(r)
 			});
 		else if (r.kind === 'app' && r.appId && ports.has(r.appId))
 			out.push({
@@ -302,7 +314,8 @@ export function toCaddySites(
 				tls: r.tls,
 				spa: false,
 				enabled: r.enabled,
-				...(r.rules ? { rules: siteRules(r) } : {})
+				...(r.rules ? { rules: siteRules(r) } : {}),
+				...vpnOf(r)
 			});
 	}
 	return out;
@@ -313,7 +326,11 @@ export function buildCaddyConfig(
 	panel: PanelSite = panelSite()
 ): Record<string, unknown> {
 	const apps = db.select({ id: app.id, port: app.port }).from(app).all();
-	return generateCaddyConfig(panel, toCaddySites(listSites(db), apps), loadedCerts(db));
+	return generateCaddyConfig(
+		{ ...panel, vpn: panelAccess(db) },
+		toCaddySites(listSites(db), apps, siteAccess(db)),
+		loadedCerts(db)
+	);
 }
 
 /** Where the agent wrote each wildcard certificate (written before every config load). */
@@ -343,6 +360,11 @@ export async function applyCaddy(
 	const r = await agent.call('caddy.config.load', { config: cfg }, { timeoutMs: 60_000 });
 	if (r.warnings.length)
 		log.warn({ warnings: r.warnings }, 'caddy accepted the config with warnings');
+	// a site or app change can move a port that a VPN-only rule keeps closed
+	if (listRules(db).length)
+		await import('#lib/server/vpn/apply.js')
+			.then((m) => m.applyVpn(db))
+			.catch((err: unknown) => log.warn({ err }, 'VPN guards not updated'));
 	return r.warnings;
 }
 

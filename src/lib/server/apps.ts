@@ -1,6 +1,7 @@
 // Hosted Node apps: one row per app, one unix user, one directory under /srv/apps/<id> with
 // releases/, shared/ and logs/. Secrets (env, deploy key) are encrypted at rest. Pure helpers are
 // exported for tests; everything that touches the server goes through the agent.
+import { removeRule } from '#lib/server/vpn/store.js';
 import { removeUsage } from '#lib/server/usage.js';
 import { and, asc, desc, eq, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
@@ -337,6 +338,7 @@ export function deleteAppRow(id: string, db: Db = getDb()): void {
 	db.delete(deploy).where(eq(deploy.targetId, id)).run();
 	// the resource history went with the app row before it moved to the shared usage table
 	removeUsage('app', id, db);
+	removeRule('app', id, db);
 	db.delete(app).where(eq(app.id, id)).run();
 }
 

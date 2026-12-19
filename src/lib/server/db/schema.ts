@@ -665,3 +665,36 @@ export const dnsCert = sqliteTable('dns_cert', {
 	error: text('error'),
 	createdAt: text('created_at').notNull()
 });
+
+/** A WireGuard device (phone, laptop…). Its private key is never stored: shown once when made. */
+export const vpnDevice = sqliteTable(
+	'vpn_device',
+	{
+		id: text('id').primaryKey(),
+		name: text('name').notNull(),
+		publicKey: text('public_key').notNull(),
+		/** Pre-shared key (the server needs it for the peer), encrypted with APP_KEY. */
+		pskEnc: text('psk_enc').notNull(),
+		/** The device's address in the VPN subnet. */
+		address: text('address').notNull(),
+		enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+		createdAt: text('created_at').notNull()
+	},
+	(t) => [uniqueIndex('vpn_device_address_idx').on(t.address)]
+);
+
+/**
+ * "Only through the VPN" for one target: a site, an app, the panel, SSH or a port (`8080/tcp`).
+ * `devices` is a JSON array of device ids; null = every device.
+ */
+export const vpnRule = sqliteTable(
+	'vpn_rule',
+	{
+		id: text('id').primaryKey(),
+		kind: text('kind', { enum: ['site', 'app', 'panel', 'ssh', 'port'] }).notNull(),
+		target: text('target').notNull(),
+		devices: text('devices'),
+		createdAt: text('created_at').notNull()
+	},
+	(t) => [uniqueIndex('vpn_rule_target_idx').on(t.kind, t.target)]
+);

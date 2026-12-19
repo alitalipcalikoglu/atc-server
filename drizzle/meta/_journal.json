@@ -218,6 +218,13 @@
       "when": 1797659586558,
       "tag": "0030_uptime_hour",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1797662741402,
+      "tag": "0031_vpn",
+      "breakpoints": true
     }
   ]
 }

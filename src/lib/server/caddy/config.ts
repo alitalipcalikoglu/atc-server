@@ -61,11 +61,33 @@ export const siteSchema = z.object({
 	/** static: serve index.html for unknown paths (single-page apps). */
 	spa: z.boolean().default(false),
 	enabled: z.boolean().default(true),
-	rules: siteRulesSchema.optional()
+	rules: siteRulesSchema.optional(),
+	/** Only through the VPN: the device addresses let in (empty = nobody); absent = public. */
+	vpn: z.array(z.string()).nullable().optional(),
+	/** The panel gets this site's certificate itself (DNS challenge); Caddy only serves it. */
+	ownCert: z.boolean().optional()
 });
 export type Site = z.infer<typeof siteSchema>;
 
-export type PanelSite = { domain: string | null; port: number; tls: boolean };
+export type PanelSite = {
+	domain: string | null;
+	port: number;
+	tls: boolean;
+	/** Only through the VPN: the device addresses let in. */
+	vpn?: string[] | null;
+};
+
+/**
+ * The first route of a VPN-only site: everyone but the listed VPN addresses gets 403. The peer
+ * address is what counts (remote_ip), never a forwarded header.
+ */
+function vpnRoutes(vpn: readonly string[] | null | undefined): Route[] {
+	if (vpn === null || vpn === undefined) return [];
+	const deny = { handler: 'static_response', status_code: 403, body: 'Forbidden' };
+	return vpn.length
+		? [{ match: [{ not: [{ remote_ip: { ranges: vpn.map((a) => `${a}/32`) } }] }], handle: [deny] }]
+		: [{ handle: [deny] }];
+}
 
 export const CADDY_ADMIN_LISTEN = 'unix//run/caddy/admin.sock|0600';
 /** Keeps proxied WebSockets (the root terminal) open across config reloads. */
@@ -268,7 +290,7 @@ function siteRoute(site: Site): Route {
 			: site.upstream
 				? [ENCODE, proxyHandler(site.upstream, { websocketFriendly: true })]
 				: [{ handler: 'static_response', status_code: 503, headers: { 'Retry-After': ['10'] } }];
-	const rules = site.rules ? ruleRoutes(site.rules) : [];
+	const rules = [...vpnRoutes(site.vpn), ...(site.rules ? ruleRoutes(site.rules) : [])];
 	const handle = rules.length
 		? [{ handler: 'subroute', routes: [...rules, { handle: own }] }]
 		: own;
@@ -298,17 +320,24 @@ export function generateCaddyConfig(
 	const active = sites.filter((s) => s.enabled);
 	const routes: Route[] = active.flatMap((s) => [...canonicalRoutes(s), siteRoute(s)]);
 	const panelUpstream = `127.0.0.1:${panel.port}`;
+	const panelHandle = (): Route[] => {
+		const proxy = proxyHandler(panelUpstream, { websocketFriendly: true });
+		const guard = vpnRoutes(panel.vpn);
+		return guard.length
+			? [{ handler: 'subroute', routes: [...guard, { handle: [proxy] }] }]
+			: [proxy];
+	};
 	if (panel.domain)
 		routes.unshift({
 			'@id': 'panel',
 			match: [{ host: [panel.domain] }],
-			handle: [proxyHandler(panelUpstream, { websocketFriendly: true })],
+			handle: panelHandle(),
 			terminal: true
 		});
 	else
 		routes.push({
 			'@id': 'panel',
-			handle: [proxyHandler(panelUpstream, { websocketFriendly: true })],
+			handle: panelHandle(),
 			terminal: true
 		});
 
@@ -328,7 +357,7 @@ export function generateCaddyConfig(
 		...new Set(
 			active
 				.filter((s) => s.tls === 'auto')
-				.flatMap((s) => s.domains.filter((d) => d.startsWith('*.')))
+				.flatMap((s) => s.domains.filter((d) => d.startsWith('*.') || s.ownCert))
 		)
 	];
 	if (skip.length || wildcards.length)

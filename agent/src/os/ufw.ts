@@ -4,7 +4,7 @@ import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { FirewallRule, OpParams } from '../../../src/lib/shared/agent/ops.ts';
 import { hasProgram } from './files.ts';
-import type { Firewall } from './types.ts';
+import type { Firewall, TaggedRule } from './types.ts';
 
 /** `ufw status numbered` lines: `[ 1] 22/tcp   ALLOW IN   Anywhere   # ssh`. */
 export function parseUfwNumbered(text: string): FirewallRule[] {
@@ -98,6 +98,24 @@ export function numbersToDelete(rules: readonly FirewallRule[], num: number): nu
 	return [rule.num, ...(twin ? [twin.num] : [])].sort((a, b) => b - a);
 }
 
+/** ufw arguments of a tagged rule (`insert 1` when it goes to the top of a non-empty list). */
+export function taggedRuleArgs(r: TaggedRule, tag: string, atTop: boolean): string[] {
+	const head = atTop ? ['insert', '1', r.action] : [r.action];
+	const where = r.iface
+		? [
+				'in',
+				'on',
+				r.iface,
+				'to',
+				'any',
+				'port',
+				String(r.port),
+				...(r.proto === 'any' ? [] : ['proto', r.proto])
+			]
+		: [r.proto === 'any' ? String(r.port) : `${r.port}/${r.proto}`];
+	return [...head, ...where, 'comment', tag];
+}
+
 const run = (args: readonly string[], timeoutMs = 30_000) => exec('ufw', args, { timeoutMs });
 const currentRules = async (): Promise<FirewallRule[]> =>
 	parseUfwNumbered((await run(['status', 'numbered'], 15_000)).stdout);
@@ -138,5 +156,17 @@ export const ufw: Firewall = {
 		const numbers = numbersToDelete(await currentRules(), num);
 		if (!numbers.length) throw new AgentError('not_found', `rule ${num} not found`);
 		for (const n of numbers) await run(['--force', 'delete', String(n)]);
+	},
+	setTagged: async (tag, rules) => {
+		// highest number first: deleting one moves only the ones after it
+		const old = (await currentRules())
+			.filter((r) => r.comment === tag)
+			.map((r) => r.num)
+			.sort((a, b) => b - a);
+		for (const n of old) await run(['--force', 'delete', String(n)]);
+		// inserted at the top one by one, so the last goes first: reversed to keep the given order
+		for (const r of rules.filter((x) => x.first).reverse())
+			await run(taggedRuleArgs(r, tag, (await currentRules()).length > 0));
+		for (const r of rules.filter((x) => !x.first)) await run(taggedRuleArgs(r, tag, false));
 	}
 };

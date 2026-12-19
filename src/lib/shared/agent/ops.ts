@@ -1,5 +1,6 @@
 // Every privileged operation the agent offers: name, params schema, result schema.
 // The panel client and the agent server both import this file, so the two sides cannot drift.
+import { ipv4, peerStatus, VPN_MAX_DEVICES, vpnSubnet, wgKey } from '../vpn.ts';
 import { SORT_KEYS } from '../fs-sort.ts';
 import { UNLIMITED_MS } from './protocol.ts';
 import { z } from 'zod';
@@ -1780,6 +1781,68 @@ export const ops = {
 		result: z.object({
 			users: z.record(z.string(), z.object({ usedKb: nonNeg, limitKb: nonNeg, files: nonNeg }))
 		})
+	},
+	'vpn.status': {
+		params: z.object({}).strict(),
+		result: z.object({
+			/** `wg` and dnsmasq are on the server. */
+			installed: z.boolean(),
+			/** The wg0 interface is up. */
+			active: z.boolean(),
+			dnsActive: z.boolean(),
+			port: z.number().int().nullable(),
+			peers: z.array(peerStatus).max(VPN_MAX_DEVICES * 2)
+		})
+	},
+	'vpn.install': {
+		// Job: installs wireguard-tools and dnsmasq-base (the binary, no service of its own); streams `log`.
+		params: z.object({}).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'vpn.apply': {
+		/**
+		 * Brings the server to this state: the wg0 interface with these devices (or down), the
+		 * private DNS, and the guards that keep VPN-only ports closed to everything but wg0 (a ufw
+		 * rule pair per port, a DOCKER-USER drop per published container port). The guards stay
+		 * while the VPN is off: a VPN-only service is then closed, never open. The keys travel in the
+		 * frame only: the agent writes them to root-only files, never to argv or a log.
+		 */
+		params: z
+			.object({
+				enabled: z.boolean(),
+				privateKey: wgKey,
+				address: ipv4,
+				subnet: vpnSubnet,
+				port: z.number().int().min(1).max(65535),
+				peers: z
+					.array(z.object({ publicKey: wgKey, presharedKey: wgKey, address: ipv4 }).strict())
+					.max(VPN_MAX_DEVICES),
+				dns: z
+					.object({
+						enabled: z.boolean(),
+						names: z.array(z.string().regex(/^[a-z0-9.-]{1,253}$/)).max(1000)
+					})
+					.strict(),
+				guards: z
+					.array(
+						z
+							.object({
+								port: z.number().int().min(1).max(65535),
+								proto: z.enum(['tcp', 'udp']),
+								/** `docker`: a published container port (DOCKER-USER), `host`: ufw. */
+								via: z.enum(['host', 'docker'])
+							})
+							.strict()
+					)
+					.max(500)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), active: z.boolean() })
+	},
+	'vpn.remove': {
+		// Stops and removes wg0, the private DNS and every guard (the VPN is taken out entirely).
+		params: z.object({}).strict(),
+		result: z.object({ ok: z.literal(true) })
 	},
 	'fail2ban.install': {
 		// Job: apt install + /etc/fail2ban/jail.d/atc.local for sshd on the live port; streams `log`.

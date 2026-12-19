@@ -54,7 +54,22 @@ export interface Firewall {
 	add(rule: OpParams<'firewall.rule.add'>): Promise<void>;
 	/** By the number that `status` gave it, checked against the rules of this moment. */
 	remove(num: FirewallRule['num']): Promise<void>;
+	/**
+	 * Replaces every rule carrying the comment `tag` with `rules`. `first` rules go to the top, in
+	 * the given order, ahead of anything the administrator added (a guard that closes a port must
+	 * win over a broader allow).
+	 */
+	setTagged(tag: string, rules: readonly TaggedRule[]): Promise<void>;
 }
+
+export type TaggedRule = {
+	action: 'allow' | 'deny';
+	port: number;
+	proto: 'tcp' | 'udp' | 'any';
+	/** Only traffic coming in on this interface. */
+	iface?: string;
+	first?: boolean;
+};
 
 /** Security patches that the system installs by itself once a day. */
 export interface AutoUpdates {
@@ -91,6 +106,8 @@ export interface Platform {
 	readonly packageNames: Readonly<Record<PackagedId, readonly string[] | null>>;
 	/** Everything fail2ban needs to read the journal. */
 	readonly fail2banPackages: readonly string[];
+	/** WireGuard's tools and dnsmasq's binary (no service of its own) for the private DNS. */
+	readonly vpnPackages: readonly string[];
 	/** Adds Docker's own repository and installs the engine with buildx and compose. */
 	installDocker(step: Step, log: (line: string) => void): Promise<void>;
 	readonly firewall: Firewall;

@@ -25,6 +25,7 @@ import './ops/rclone.ts';
 import './ops/remote-disks.ts';
 import './ops/deps.ts';
 import './ops/tasks.ts';
+import { restoreDockerGuards } from './ops/vpn.ts';
 
 // `--check-os`: does the profile of this operating system fit the machine?
 if (process.argv[2] === '--check-os') process.exit((await checkOs(console.log)) ? 0 : 1);
@@ -62,6 +63,7 @@ if (gidRaw && (!Number.isInteger(gid) || gid! < 0)) {
 }
 
 await prepareWorkers();
+await restoreDockerGuards();
 const server = await startServer({ socketPath, gid });
 log.info({ version: AGENT_VERSION, uid: process.getuid?.() }, 'atc-agent started');
 

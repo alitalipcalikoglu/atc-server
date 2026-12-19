@@ -1,0 +1,188 @@
+import { createPrivateKey, createPublicKey, diffieHellman } from 'node:crypto';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
+import { generateCaddyConfig } from '#lib/server/caddy/config.js';
+import { wgKey } from '#lib/shared/vpn.js';
+import { allowedAddresses, vpnGuards, vpnNames } from './access.js';
+import { wgKeyPair } from './keys.js';
+import {
+	addDevice,
+	getRule,
+	listDevices,
+	removeDevice,
+	ruleDevices,
+	saveRule,
+	setupVpn,
+	updateVpn
+} from './store.js';
+
+// raw X25519 keys back into Node key objects, to prove the pair belongs together
+const der = (raw: string, kind: 'private' | 'public') => {
+	const prefix =
+		kind === 'private' ? '302e020100300506032b656e04220420' : '302a300506032b656e032100';
+	const buf = Buffer.concat([Buffer.from(prefix, 'hex'), Buffer.from(raw, 'base64')]);
+	return kind === 'private'
+		? createPrivateKey({ key: buf, format: 'der', type: 'pkcs8' })
+		: createPublicKey({ key: buf, format: 'der', type: 'spki' });
+};
+
+let db: Db;
+beforeEach(() => {
+	db = createDb(':memory:');
+	runMigrations(db);
+});
+
+describe('vpn keys', () => {
+	it('makes WireGuard key pairs that agree with each other', () => {
+		const a = wgKeyPair();
+		const b = wgKeyPair();
+		expect(wgKey.safeParse(a.privateKey).success).toBe(true);
+		expect(wgKey.safeParse(a.publicKey).success).toBe(true);
+		const ab = diffieHellman({
+			privateKey: der(a.privateKey, 'private'),
+			publicKey: der(b.publicKey, 'public')
+		});
+		const ba = diffieHellman({
+			privateKey: der(b.privateKey, 'private'),
+			publicKey: der(a.publicKey, 'public')
+		});
+		expect(ab.equals(ba)).toBe(true);
+	});
+});
+
+describe('vpn devices and rules', () => {
+	it('hands out addresses after the server and drops a removed device from its rules', () => {
+		const vpn = setupVpn(
+			{ port: 51820, subnet: '10.88.0.0/24', endpoint: 'vpn.test', dns: true },
+			db
+		);
+		const one = addDevice('Laptop', vpn, db)!;
+		const two = addDevice('Phone', vpn, db)!;
+		expect([one.device.address, two.device.address]).toEqual(['10.88.0.2', '10.88.0.3']);
+		// the private key is handed out, never stored
+		expect(JSON.stringify(listDevices(db))).not.toContain(one.privateKey);
+		saveRule('site', 's1', [one.device.id, two.device.id], db);
+		removeDevice(one.device.id, db);
+		expect(ruleDevices(getRule('site', 's1', db)!)).toEqual([two.device.id]);
+		expect(addDevice('Tablet', vpn, db)!.device.address).toBe('10.88.0.2');
+	});
+
+	it('lets nobody in while the VPN is off, and only the chosen enabled devices while on', () => {
+		const vpn = setupVpn(
+			{ port: 51820, subnet: '10.88.0.0/24', endpoint: 'vpn.test', dns: false },
+			db
+		);
+		const one = addDevice('Laptop', vpn, db)!.device;
+		const two = addDevice('Phone', vpn, db)!.device;
+		const devices = listDevices(db);
+		expect(allowedAddresses({ devices: null }, devices, vpn)).toEqual([one.address, two.address]);
+		expect(allowedAddresses({ devices: JSON.stringify([two.id]) }, devices, vpn)).toEqual([
+			two.address
+		]);
+		expect(allowedAddresses({ devices: null }, devices, updateVpn({ enabled: false }, db))).toEqual(
+			[]
+		);
+	});
+});
+
+describe('vpn access', () => {
+	const rule = (kind: 'site' | 'app' | 'ssh' | 'port' | 'panel', target: string) => ({
+		id: `${kind}-${target}`,
+		kind,
+		target,
+		devices: null,
+		createdAt: ''
+	});
+
+	it('closes the ports behind VPN-only sites and apps outside wg0', () => {
+		const guards = vpnGuards({
+			rules: [rule('app', 'a1'), rule('site', 'c'), rule('ssh', ''), rule('port', '9000/udp')],
+			sites: [
+				{ id: 's-app', kind: 'app', appId: 'a1', upstream: null, container: null },
+				{ id: 'c', kind: 'container', appId: null, upstream: null, container: 'web' },
+				{ id: 'pub', kind: 'proxy', appId: null, upstream: '127.0.0.1:7000', container: null }
+			],
+			apps: [{ id: 'a1', port: 3001 }],
+			containers: [
+				{
+					name: 'web',
+					ports: [
+						{ host: 8080, proto: 'tcp' },
+						{ host: null, proto: 'tcp' }
+					]
+				}
+			],
+			sshPort: 2222
+		});
+		expect(guards).toEqual([
+			{ port: 3001, proto: 'tcp', via: 'host' },
+			{ port: 2222, proto: 'tcp', via: 'host' },
+			{ port: 9000, proto: 'udp', via: 'host' },
+			{ port: 8080, proto: 'tcp', via: 'docker' }
+		]);
+	});
+
+	it('names VPN-only sites for the private DNS, a site of a VPN-only app included', () => {
+		const names = vpnNames(
+			[
+				{ id: 's1', kind: 'app', appId: 'a1', domains: ['app.example.com'], enabled: true },
+				{ id: 's2', kind: 'static', appId: null, domains: ['*.intra.example.com'], enabled: true },
+				{ id: 's3', kind: 'static', appId: null, domains: ['public.example.com'], enabled: true }
+			],
+			[rule('app', 'a1'), rule('site', 's2'), rule('panel', '')],
+			'panel.example.com'
+		);
+		expect(names).toEqual(['app.example.com', 'intra.example.com', 'panel.example.com']);
+	});
+
+	// the user's request: a VPN-only site answers 403 to everyone but the chosen VPN addresses
+	it('gives Caddy a 403 route for everyone but the allowed VPN addresses', () => {
+		const cfg = generateCaddyConfig(
+			{ domain: 'panel.example.com', port: 3900, tls: true, vpn: [] },
+			[
+				{
+					id: 'intra',
+					domains: ['intra.example.com'],
+					kind: 'static',
+					root: '/srv',
+					tls: 'auto',
+					spa: false,
+					enabled: true,
+					vpn: ['10.88.0.2'],
+					ownCert: true
+				},
+				{
+					id: 'pub',
+					domains: ['pub.example.com'],
+					kind: 'static',
+					root: '/srv',
+					tls: 'auto',
+					spa: false,
+					enabled: true
+				}
+			]
+		);
+		const text = JSON.stringify(cfg);
+		expect(text).toContain('"remote_ip":{"ranges":["10.88.0.2/32"]}');
+		const server = (
+			cfg as {
+				apps: {
+					http: {
+						servers: {
+							atc: {
+								routes: { '@id': string; handle: unknown[] }[];
+								automatic_https: { skip_certificates: string[] };
+							};
+						};
+					};
+				};
+			}
+		).apps.http.servers.atc;
+		const pub = server.routes.find((r) => r['@id'] === 'site-pub')!;
+		expect(JSON.stringify(pub)).not.toContain('remote_ip');
+		// an empty list lets nobody in: the panel answers 403 to all until a device is chosen
+		const panel = server.routes.find((r) => r['@id'] === 'panel')!;
+		expect(JSON.stringify(panel)).toContain('"status_code":403');
+		expect(server.automatic_https.skip_certificates).toEqual(['intra.example.com']);
+	});
+});

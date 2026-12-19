@@ -1,0 +1,100 @@
+// Who may reach what: the VPN addresses each rule lets in, the sites Caddy closes to everyone
+// else, the names the private DNS answers, and the ports closed outside wg0. Pure over the rows
+// it is given, so the Caddy generator and the tests share it.
+import type { OpParams } from '#lib/shared/agent/ops.js';
+import type { VpnDeviceRow, VpnRuleRow, VpnSettings } from './store.js';
+import { ruleDevices } from './store.js';
+
+export type Guard = OpParams<'vpn.apply'>['guards'][number];
+
+/**
+ * The device addresses a rule lets in. With the VPN off nobody matches: a VPN-only service stays
+ * closed, it never opens to the internet.
+ */
+export function allowedAddresses(
+	rule: Pick<VpnRuleRow, 'devices'>,
+	devices: readonly VpnDeviceRow[],
+	vpn: Pick<VpnSettings, 'enabled'> | undefined
+): string[] {
+	if (!vpn?.enabled) return [];
+	const ids = ruleDevices(rule);
+	return devices
+		.filter((d) => d.enabled && (ids === null || ids.includes(d.id)))
+		.map((d) => d.address);
+}
+
+type SiteLike = { id: string; kind: string; appId: string | null };
+
+/** The rule that closes a site: its own, else the one of the app it serves. */
+export function siteRule(site: SiteLike, rules: readonly VpnRuleRow[]): VpnRuleRow | undefined {
+	return (
+		rules.find((r) => r.kind === 'site' && r.target === site.id) ??
+		(site.kind === 'app' && site.appId
+			? rules.find((r) => r.kind === 'app' && r.target === site.appId)
+			: undefined)
+	);
+}
+
+/** A port rule's target: `8080/tcp`. */
+export const PORT_TARGET = /^(\d{1,5})\/(tcp|udp)$/;
+export function parsePortTarget(t: string): { port: number; proto: 'tcp' | 'udp' } | null {
+	const m = PORT_TARGET.exec(t);
+	const port = Number(m?.[1]);
+	return m && port >= 1 && port <= 65535 ? { port, proto: m[2] as 'tcp' | 'udp' } : null;
+}
+
+/**
+ * The ports to close outside wg0. An app's port, the port behind a proxy site on this server, the
+ * published ports of a container site, SSH and any port rule; the same port only once.
+ */
+export function vpnGuards(o: {
+	rules: readonly VpnRuleRow[];
+	sites: readonly (SiteLike & { upstream: string | null; container: string | null })[];
+	apps: readonly { id: string; port: number }[];
+	containers: readonly { name: string; ports: readonly { host: number | null; proto: string }[] }[];
+	sshPort: number;
+}): Guard[] {
+	const out = new Map<string, Guard>();
+	const add = (port: number, proto: 'tcp' | 'udp', via: Guard['via']) =>
+		out.set(`${via}:${port}/${proto}`, { port, proto, via });
+	const appPort = new Map(o.apps.map((a) => [a.id, a.port]));
+	for (const r of o.rules) {
+		if (r.kind === 'app') {
+			const p = appPort.get(r.target);
+			if (p) add(p, 'tcp', 'host');
+		} else if (r.kind === 'ssh') add(o.sshPort, 'tcp', 'host');
+		else if (r.kind === 'port') {
+			const p = parsePortTarget(r.target);
+			if (p) add(p.port, p.proto, 'host');
+		}
+	}
+	for (const s of o.sites) {
+		if (!siteRule(s, o.rules)) continue;
+		if (s.kind === 'app' && s.appId) {
+			const p = appPort.get(s.appId);
+			if (p) add(p, 'tcp', 'host');
+		} else if (s.kind === 'proxy' && s.upstream) {
+			const m = /^(127\.0\.0\.1|localhost):(\d+)$/.exec(s.upstream);
+			if (m) add(Number(m[2]), 'tcp', 'host');
+		} else if (s.kind === 'container' && s.container) {
+			const c = o.containers.find((x) => x.name === s.container);
+			for (const p of c?.ports ?? [])
+				if (p.host) add(p.host, p.proto === 'udp' ? 'udp' : 'tcp', 'docker');
+		}
+	}
+	return [...out.values()];
+}
+
+/** The names the private DNS points at the server's VPN address: every VPN-only site's. */
+export function vpnNames(
+	sites: readonly (SiteLike & { domains: readonly string[]; enabled: boolean })[],
+	rules: readonly VpnRuleRow[],
+	panelDomain: string | null
+): string[] {
+	const names = new Set<string>();
+	for (const s of sites)
+		if (s.enabled && siteRule(s, rules))
+			for (const d of s.domains) names.add(d.replace(/^\*\./, ''));
+	if (panelDomain && rules.some((r) => r.kind === 'panel')) names.add(panelDomain);
+	return [...names].sort();
+}

@@ -1,5 +1,6 @@
 // Wildcard certificates: which names need one (the `*.` domains of the enabled HTTPS sites), the
 // stored certificates, getting one as a job, the files Caddy loads and the daily renewal.
+import { siteAccess } from '#lib/server/vpn/caddy.js';
 import { eq } from 'drizzle-orm';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -24,11 +25,18 @@ export type DnsCertRow = typeof dnsCert.$inferSelect;
 export const isWildcard = (domain: string): boolean => domain.startsWith('*.');
 
 /** Every wildcard name an enabled HTTPS site serves. */
+/**
+ * The names the panel certifies itself: wildcards, and the names of VPN-only sites (they may have
+ * no public record for Caddy's own challenge) while a DNS provider is connected.
+ */
 export function wantedWildcards(db: Db = getDb()): string[] {
 	const out = new Set<string>();
+	const access = siteAccess(db);
 	for (const s of listSites(db))
-		if (s.enabled && s.tls === 'auto')
-			for (const d of parseDomains(s)) if (isWildcard(d)) out.add(d);
+		if (s.enabled && s.tls === 'auto') {
+			const own = access(s).ownCert;
+			for (const d of parseDomains(s)) if (isWildcard(d) || own) out.add(d);
+		}
 	return [...out].sort();
 }
 

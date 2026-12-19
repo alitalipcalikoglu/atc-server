@@ -107,6 +107,18 @@ export const settingSchemas = {
 	}),
 	/** Encrypted JSON { publicKey, privateKey } for web push. */
 	vapid_keys_enc: z.string().min(1),
+	/** WireGuard: set when the VPN was set up. The private key is encrypted with APP_KEY. */
+	vpn: z.object({
+		enabled: z.boolean(),
+		port: z.number().int().min(1).max(65535),
+		subnet: z.string(),
+		/** The address devices reach the server at (public IP or hostname). */
+		endpoint: z.string().min(1).max(253),
+		privateKeyEnc: z.string(),
+		publicKey: z.string(),
+		/** Private DNS on the VPN address. */
+		dns: z.boolean()
+	}),
 	/** Where self-updates come from. */
 	update_source: z.object({
 		repo: z
