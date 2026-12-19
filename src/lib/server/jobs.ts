@@ -6,6 +6,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { JOB_STOPPED } from '#lib/jobs.js';
 import { detached } from '#lib/server/page-read.js';
+import * as m from '#lib/paraglide/messages.js';
 
 export const JOB_MAX_LINES = 2000;
 const KEEP_FINISHED = 20;
@@ -30,6 +31,14 @@ export type Job = {
 export type JobEvent =
 	| { type: 'line'; line: string }
 	| { type: 'end'; status: Exclude<JobStatus, 'running'>; result: unknown; error: string | null };
+
+/** Too many heavy jobs are already waiting: a new one is refused instead of joining the line. */
+export class HeavyQueueFullError extends Error {
+	constructor() {
+		super(m.jobs_heavy_queue_full({ max: HEAVY_QUEUE_MAX }));
+		this.name = 'HeavyQueueFullError';
+	}
+}
 
 export class JobConflictError extends Error {
 	constructor(
@@ -118,12 +127,16 @@ export const jobHooks: { finished: ((job: Job) => void)[] } = { finished: [] };
 // stopped while it waits. A job started from inside a heavy one (a store update that backs its stack
 // up first) is part of that work and never waits for a slot its parent holds.
 export const HEAVY_JOB_MAX = 2;
+/** Heavy jobs that may wait for a slot; one more is refused (a burst of webhooks or clicks). */
+export const HEAVY_QUEUE_MAX = 16;
 const HEAVY_JOB =
-	/^(deploy:|backup\.(run|restore|restore-item|check|pull-dump)\b|docker\.(pull|stack|create|recreate)\b|store\.(install|update)\b|files\.(compress|extract|copy|move)\b|apt\.upgrade\b)/;
+	/^(deploy:|backup\.(run|restore|restore-item|check|pull-dump|forget|wipe)\b|db\.(dump|restore)\b|app\.script\b|runtime\.install\b|docker\.(pull|stack|create|recreate)\b|store\.(install|update)\b|files\.(compress|extract|copy|move)\b|apt\.upgrade\b)/;
 export const isHeavyJob = (kind: string): boolean => HEAVY_JOB.test(kind);
 const insideHeavy = new AsyncLocalStorage<true>();
 let heavyRunning = 0;
 const heavyWaiting: (() => void)[] = [];
+/** Heavy jobs started but not yet in line (they ask for a slot on the next turn). */
+let heavyPending = 0;
 
 function heavySlot(emit: (line: string) => void, signal: AbortSignal): Promise<void> {
 	if (heavyRunning < HEAVY_JOB_MAX) {
@@ -149,7 +162,7 @@ function heavySlot(emit: (line: string) => void, signal: AbortSignal): Promise<v
 /** Heavy jobs running and waiting for a slot (the Server page). */
 export const heavyJobs = (): { running: number; waiting: number } => ({
 	running: heavyRunning,
-	waiting: heavyWaiting.length
+	waiting: heavyWaiting.length + heavyPending
 });
 function freeHeavySlot(): void {
 	// the slot passes straight to the next in line
@@ -166,6 +179,7 @@ async function inSlot<T>(
 	run: () => Promise<T>
 ): Promise<T> {
 	if (!isHeavyJob(kind) || insideHeavy.getStore()) return run();
+	heavyPending = Math.max(0, heavyPending - 1);
 	await heavySlot(emit, signal);
 	try {
 		return await insideHeavy.run(true, run);
@@ -181,6 +195,12 @@ export function startJob(
 ): Job {
 	const running = runningJob(kind);
 	if (opts.exclusive && running) throw new JobConflictError(kind, running.id);
+	if (isHeavyJob(kind) && !insideHeavy.getStore()) {
+		// counted at once: a burst started in one turn cannot slip past the limit
+		if (heavyRunning + heavyWaiting.length + heavyPending >= HEAVY_JOB_MAX + HEAVY_QUEUE_MAX)
+			throw new HeavyQueueFullError();
+		heavyPending++;
+	}
 	const job: Job = {
 		id: randomUUID(),
 		kind,
@@ -291,6 +311,23 @@ export function settled(id: string, ms: number): Promise<void> {
 	});
 }
 
+/** How long an action waits for its job before the page follows it in the job window instead. */
+export const QUICK_MS = 1500;
+
+/**
+ * Work that may take long runs as a job; the action waits a moment for it. Finished: nothing more to
+ * say (a failure is thrown, as if it ran in the request). Still running: its id, and `inTray` so the
+ * page opens the job window on it, where it shows its progress and can be stopped.
+ */
+export async function handOver(
+	job: Job,
+	ms = QUICK_MS
+): Promise<{ jobId?: string; inTray?: true }> {
+	await settled(job.id, ms);
+	if (job.status === 'failed') throw new Error(job.error ?? 'failed');
+	return job.status === 'running' ? { jobId: job.id, inTray: true } : {};
+}
+
 /** Waits for a job started by another one: its lines go to `emit`, its failure is thrown. */
 export function follow(job: Job, emit: (line: string) => void): Promise<unknown> {
 	return new Promise((done, fail) => {
@@ -305,6 +342,7 @@ export function follow(job: Job, emit: (line: string) => void): Promise<unknown>
 /** Test hook. */
 export function resetJobs(): void {
 	heavyRunning = 0;
+	heavyPending = 0;
 	heavyWaiting.length = 0;
 	jobs.clear();
 	stops.clear();

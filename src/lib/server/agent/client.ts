@@ -7,6 +7,15 @@ import { ops, type OpName, type OpParams, type OpResult } from '#lib/shared/agen
 import { AgentError, MAX_FRAME_BYTES, serverFrame } from '#lib/shared/agent/protocol.js';
 import { config } from '#lib/server/config.js';
 import { log } from '#lib/server/log.js';
+import * as m from '#lib/paraglide/messages.js';
+import { agentCallTimes } from '#lib/server/self-stats.js';
+
+/** The agent refused an op because another one changes the same resource: said for the page. */
+export function resourceBusyText(detail: unknown): string | null {
+	const r = (detail as { resource?: unknown } | null | undefined)?.resource;
+	if (typeof r !== 'string') return null;
+	return m.agent_error_resource_busy({ name: r.slice(r.indexOf(':') + 1) });
+}
 
 /** What code that calls the agent needs of it: tests pass a fake with this shape. */
 export type AgentLike = {
@@ -100,7 +109,11 @@ class AgentClient {
 		if (frame.data.ok) p.resolve(frame.data.result);
 		else
 			p.reject(
-				new AgentError(frame.data.error.code, frame.data.error.message, frame.data.error.detail)
+				new AgentError(
+					frame.data.error.code,
+					resourceBusyText(frame.data.error.detail) ?? frame.data.error.message,
+					frame.data.error.detail
+				)
 			);
 	}
 
@@ -130,6 +143,7 @@ class AgentClient {
 		opts = { ...opts, signal: opts.signal ?? pageReadSignal() };
 		const sock = await this.connect();
 		const id = randomUUID();
+		const sent = performance.now();
 		const onAbort = () => {
 			const p = this.pending.get(id);
 			if (!p) return;
@@ -155,6 +169,9 @@ class AgentClient {
 			sock.write(JSON.stringify({ id, op, params }) + '\n');
 		}).finally(() => opts.signal?.removeEventListener('abort', onAbort));
 		const result = def.result.parse(raw) as OpResult<N>;
+		// ordinary calls only: streams and long work (builds, backups) are slow by design
+		if (!opts.onEvent && (opts.timeoutMs ?? DEFAULT_TIMEOUT_MS) <= DEFAULT_TIMEOUT_MS)
+			agentCallTimes.add(performance.now() - sent);
 		for (const hook of agentHooks.done) hook(op);
 		return result;
 	}

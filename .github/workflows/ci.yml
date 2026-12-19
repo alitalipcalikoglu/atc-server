@@ -87,6 +87,9 @@ jobs:
           sudo "$(command -v node)" scripts/backup.mjs
           archive=$(sudo sh -c 'ls -1t /var/backups/atc-server/atc-*.tar.gz' | head -1)
           sudo "$(command -v node)" scripts/restore.mjs "$archive" --verify
+      # a real restore: data changed after the backup comes back, the panel restarts healthy
+      - name: Real restore
+        run: sudo "$(command -v node)" scripts/restore-check.mjs
       - name: Short load test
         run: sudo "$(command -v node)" scripts/soak.mjs --minutes 5 --workers 10 --streams 5 --temp-user --json soak.json
       - name: Resource budget

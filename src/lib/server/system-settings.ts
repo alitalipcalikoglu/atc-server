@@ -159,9 +159,20 @@ export async function setSwappiness(value: number): Promise<void> {
 	else await agent.call('system.setSwappiness', { value });
 }
 
-export async function setLocale(locale: string): Promise<void> {
-	if (fake()) fakeState.locale.current = locale;
-	else await agent.call('system.setLocale', { locale }, { timeoutMs: 360_000 });
+export const LOCALE_JOB = 'system.locale';
+
+/** Generates and sets the system language: `locale-gen` can take minutes, so it runs as a job. */
+export function setLocale(locale: string): Job {
+	return startJob(
+		LOCALE_JOB,
+		async (emit, signal) => {
+			emit(`locale-gen ${locale}`);
+			if (fake()) fakeState.locale.current = locale;
+			else await agent.call('system.setLocale', { locale }, { timeoutMs: 360_000, signal });
+			emit(`LANG=${locale}`);
+		},
+		{ exclusive: true, cancellable: true }
+	);
 }
 
 export async function setTimezone(timezone: string): Promise<void> {

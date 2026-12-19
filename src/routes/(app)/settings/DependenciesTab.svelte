@@ -30,7 +30,10 @@
 
 	const check = new FormSubmit({
 		refresh: 'always',
-		onok: () => toast.success(m.deps_checked()),
+		// a slow check goes on in the job window, which says when it is done
+		onok: (data) => {
+			if (data.jobId === undefined) toast.success(m.deps_checked());
+		},
 		onerror: (error) => toast.error(error)
 	});
 	// a job still running when the page loads (the user navigated away) is followed again

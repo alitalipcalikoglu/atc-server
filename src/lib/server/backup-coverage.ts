@@ -44,6 +44,8 @@ export const TABLE_COVERAGE: Record<string, Coverage> = {
 	session: local,
 	login_attempt: local,
 	metric_sample: local,
+	schedule_state: local,
+	self_sample: local,
 	uptime_sample: local,
 	uptime_hour: local,
 	task_run: local,

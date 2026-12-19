@@ -10,7 +10,7 @@ import { guarded, invalid, startAudited, type Outcome } from '#lib/server/action
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { app } from '#lib/server/db/schema.js';
 import { parseForm } from '#lib/server/forms.js';
-import { startJob, type Job } from '#lib/server/jobs.js';
+import { handOver, startJob, type Job } from '#lib/server/jobs.js';
 import { qrSvg } from '#lib/server/qr.js';
 import { firewallStatus } from '#lib/server/security.js';
 import { applyCaddy, getSite, panelSite } from '#lib/server/sites.js';
@@ -19,7 +19,7 @@ import { clientConf, parseSubnet, VPN_CONNECTED_SECONDS } from '#lib/shared/vpn.
 import { deviceFileName, VPN_RULE_KINDS, type VpnDeviceFile } from '#lib/vpn.js';
 import * as m from '#lib/paraglide/messages.js';
 import { allowedAddresses, PORT_TARGET } from './access.js';
-import { applyVpn, vpnAgent } from './apply.js';
+import { startVpnApply, vpnAgent } from './apply.js';
 import {
 	addDevice,
 	forgetVpn,
@@ -62,10 +62,18 @@ async function endpointError(host: string): Promise<string | null> {
 	return problem === null ? null : endpointProblemText[problem]();
 }
 
-/** The VPN, its devices and every guard on the server, then Caddy (which closes VPN-only sites). */
-async function applyAll(db: Db = getDb()): Promise<void> {
-	await applyVpn(db);
-	await applyCaddy(db, panelSite(), { vpn: false });
+/**
+ * The VPN, its devices and every guard on the server, then Caddy (which closes VPN-only sites), as a
+ * job: a quick one answers in the request, a slow one goes on in the job window. `undo` puts the
+ * change back when it fails.
+ */
+function applyAll(db: Db = getDb(), undo?: () => void): Promise<{ jobId?: string; inTray?: true }> {
+	return handOver(
+		startVpnApply(db, {
+			then: () => applyCaddy(db, panelSite(), { vpn: false }),
+			...(undo ? { undo } : {})
+		})
+	);
 }
 
 async function deviceFile(
@@ -141,13 +149,8 @@ export async function vpnSetupAction(event: RequestEvent): Promise<Outcome> {
 		'wg0',
 		async () => {
 			setupVpn(input);
-			try {
-				await applyAll();
-			} catch (err) {
-				// nothing half set up stays behind: the form can be sent again
-				forgetVpn();
-				throw err;
-			}
+			// nothing half set up stays behind: the form can be sent again
+			return applyAll(getDb(), forgetVpn);
 		},
 		{ port: input.port, subnet: input.subnet, endpoint: input.endpoint, dns: input.dns }
 	);
@@ -168,7 +171,7 @@ export async function vpnSettingsAction(event: RequestEvent): Promise<Outcome> {
 		'wg0',
 		async () => {
 			updateVpn(patch);
-			await applyAll();
+			return applyAll();
 		},
 		patch
 	);
@@ -182,8 +185,7 @@ export async function vpnEnabledAction(event: RequestEvent): Promise<Outcome> {
 	const { enabled } = p.data;
 	return guarded(event, AREA, enabled ? 'enable' : 'disable', 'wg0', async () => {
 		updateVpn({ enabled });
-		await applyAll();
-		return { enabled };
+		return { ...(await applyAll()), enabled };
 	});
 }
 
@@ -214,13 +216,8 @@ export async function vpnDeviceAddAction(event: RequestEvent): Promise<Outcome> 
 	return guarded(event, AREA, 'device.add', name, async () => {
 		const made = addDevice(name, vpn);
 		if (!made) throw new Error(m.vpn_error_full());
-		try {
-			await applyAll();
-		} catch (err) {
-			removeDevice(made.device.id);
-			throw err;
-		}
-		return { file: await deviceFile(made.device, made.privateKey, made.psk, vpn) };
+		const followed = await applyAll(getDb(), () => removeDevice(made.device.id));
+		return { ...followed, file: await deviceFile(made.device, made.privateKey, made.psk, vpn) };
 	});
 }
 
@@ -233,8 +230,8 @@ export async function vpnDeviceRenewAction(event: RequestEvent): Promise<Outcome
 	return guarded(event, AREA, 'device.renew', d.name, async () => {
 		const made = renewDevice(d.id);
 		if (!made) throw new Error(m.vpn_error_device_gone());
-		await applyAll();
-		return { file: await deviceFile(made.device, made.privateKey, made.psk, vpn) };
+		const followed = await applyAll();
+		return { ...followed, file: await deviceFile(made.device, made.privateKey, made.psk, vpn) };
 	});
 }
 
@@ -246,8 +243,7 @@ export async function vpnDeviceEnabledAction(event: RequestEvent): Promise<Outco
 	const { enabled } = p.data;
 	return guarded(event, AREA, enabled ? 'device.enable' : 'device.disable', d.name, async () => {
 		setDeviceEnabled(d.id, enabled);
-		await applyAll();
-		return { enabled, name: d.name };
+		return { ...(await applyAll()), enabled, name: d.name };
 	});
 }
 
@@ -258,8 +254,7 @@ export async function vpnDeviceRemoveAction(event: RequestEvent): Promise<Outcom
 	if (!d) return invalid('vpnDeviceRemove', m.vpn_error_device_gone());
 	return guarded(event, AREA, 'device.remove', d.name, async () => {
 		removeDevice(d.id);
-		await applyAll();
-		return { name: d.name };
+		return { ...(await applyAll()), name: d.name };
 	});
 }
 
@@ -347,8 +342,7 @@ export async function vpnRuleSaveAction(event: RequestEvent): Promise<Outcome> {
 		`${kind}:${target}`,
 		async () => {
 			saveRule(kind, target, devices, db);
-			await applyAll(db);
-			return { kind, target };
+			return { ...(await applyAll(db)), kind, target };
 		},
 		{ devices: devices ?? 'all' }
 	);
@@ -366,8 +360,7 @@ export async function vpnRuleRemoveAction(event: RequestEvent): Promise<Outcome>
 	const { kind, target } = p.data;
 	return guarded(event, AREA, 'rule.remove', `${kind}:${target}`, async () => {
 		removeRule(kind, target);
-		await applyAll();
-		return { kind, target };
+		return { ...(await applyAll()), kind, target };
 	});
 }
 

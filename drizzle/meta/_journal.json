@@ -253,6 +253,20 @@
       "when": 1797685251521,
       "tag": "0035_store_sources",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1797709928627,
+      "tag": "0036_schedule_state",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1797710096991,
+      "tag": "0037_self_sample",
+      "breakpoints": true
     }
   ]
 }

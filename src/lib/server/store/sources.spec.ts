@@ -233,7 +233,9 @@ describe('catalogs going away (migration 0035)', () => {
 			entries: { tag: string }[];
 		};
 		const full = structuredClone(journal);
-		journal.entries = journal.entries.filter((e) => !e.tag.startsWith('0035_'));
+		// the database as it was before 0035: later migrations are not there yet either (drizzle
+		// never runs a migration older than the last one applied)
+		journal.entries = journal.entries.filter((e) => e.tag < '0035_');
 		writeFileSync(join(folder, 'meta/_journal.json'), JSON.stringify(journal));
 		const old = createDb(':memory:');
 		runMigrations(old, folder);

@@ -55,6 +55,7 @@ export const eventKindLabels: Record<EventKind, () => string> = {
 	'update.available': m.notif_event_update_available,
 	'store.update': m.notif_event_store_update,
 	'db.integrity': m.notif_event_db_integrity,
+	'schedule.interrupted': m.notif_event_schedule_interrupted,
 	'login.failed': m.notif_event_login_failed,
 	test: m.notif_event_test
 };

@@ -1,11 +1,13 @@
 // Form-action bodies shared by /sites and /sites/[id]: parse, mutate the `site` row, push the whole
 // Caddy config, audit. A Caddy rejection (or a failed provisioning) restores the previous row, so the
 // database never describes a config the proxy refused.
-import { deployRunning } from '#lib/server/deploy-jobs.js';
+import { deleteJobKind, deployRunning } from '#lib/server/deploy-jobs.js';
 import { pointAtServer } from '#lib/server/dns/records.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
+import { handOver, runningJob, startJob } from '#lib/server/jobs.js';
+import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { getDb } from '#lib/server/db/index.js';
@@ -267,21 +269,39 @@ export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome
 	// a deploy still writes the site's next release: deleting under it leaves a half
 	if (deployRunning('site', previous.id))
 		return { kind: 'delete', ok: false, error: m.sites_delete_busy() };
-	return guarded(event, 'delete', previous.id, async () => {
-		deleteSite(previous.id);
-		try {
-			await applyCaddy();
-		} catch (err) {
-			restoreSite(previous.id, previous);
-			throw err;
-		}
-		await dropHook('site', previous.id, siteSource(previous));
-		// The files go last: a refused config keeps the site and its releases. A proxy or app site may
-		// have been static before, so this does not depend on the kind; most have no directory.
-		await agent
-			.call('fs.delete', { paths: [siteDir(previous.id)], recursive: true }, { timeoutMs: 120_000 })
-			.catch(() => undefined);
-	});
+	if (runningJob(deleteJobKind('site', previous.id)))
+		return { kind: 'delete', ok: false, error: m.sites_delete_running() };
+	return guarded(event, 'delete', previous.id, () =>
+		handOver(
+			startJob(
+				deleteJobKind('site', previous.id),
+				async (emit, signal) => {
+					emit(`removing ${previous.id} from Caddy`);
+					deleteSite(previous.id);
+					try {
+						await applyCaddy();
+					} catch (err) {
+						restoreSite(previous.id, previous);
+						throw err;
+					}
+					await dropHook('site', previous.id, siteSource(previous));
+					// The files go last: a refused config keeps the site and its releases. A proxy or app site
+					// may have been static before, so this does not depend on the kind; most have no directory.
+					emit(`deleting ${siteDir(previous.id)}`);
+					await agent
+						.call(
+							'fs.delete',
+							{ paths: [siteDir(previous.id)], recursive: true },
+							{ timeoutMs: UNLIMITED_MS, signal }
+						)
+						.catch((err: unknown) => {
+							if (signal.aborted) throw err;
+						});
+				},
+				{ exclusive: true, cancellable: true }
+			)
+		)
+	);
 }
 
 export type PanelOutcome =

@@ -318,7 +318,13 @@ export const selfUsageSchema = z.object({
 	uptimeSec: nonNeg,
 	/** Milliseconds; null in the first minute. */
 	loopDelayP99Ms: z.number().nonnegative().nullable(),
-	loopDelayMaxMs: z.number().nonnegative().nullable()
+	loopDelayMaxMs: z.number().nonnegative().nullable(),
+	/** Share of one core over the last minute, in percent; null in the first minute. */
+	cpuPct: z.number().nonnegative().nullable().optional(),
+	fds: z.number().int().nonnegative().nullable().optional(),
+	/** How long heavy ops waited for a slot over the last minute (the agent), and how many there were. */
+	opWaitP95Ms: z.number().nonnegative().nullable().optional(),
+	opWaits: z.number().int().nonnegative().optional()
 });
 export type SelfUsage = z.infer<typeof selfUsageSchema>;
 

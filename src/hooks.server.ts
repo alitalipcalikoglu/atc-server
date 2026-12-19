@@ -15,7 +15,8 @@ import { pruneLoginAttempts } from '#lib/server/auth/login.js';
 import { ensureSetupToken } from '#lib/server/auth/setup.js';
 import { isSetupDone } from '#lib/server/auth/users.js';
 import { config } from '#lib/server/config.js';
-import { migrateOnBoot } from '#lib/server/db/index.js';
+import { getDb, migrateOnBoot } from '#lib/server/db/index.js';
+import { turnOnIncrementalVacuum } from '#lib/server/db/care.js';
 import { applyDateTimePrefs } from '#lib/server/datetime-prefs.js';
 import {
 	isForeignWrite,
@@ -37,6 +38,9 @@ import { syncTasksOnBoot } from '#lib/server/tasks.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { watchLoopDelay } from '#lib/shared/node/self-usage.js';
 import { startScheduler } from '#lib/server/scheduler.js';
+import { dbLedger } from '#lib/server/schedule-ledger.js';
+import { requestWindow } from '#lib/server/self-stats.js';
+import { startSelfSampler } from '#lib/server/self.js';
 import {
 	closeInterruptedRuns,
 	ensureDefaultRepoOnBoot,
@@ -55,10 +59,14 @@ import '#lib/server/deploy-hooks.js';
 
 if (!building) {
 	migrateOnBoot();
+	// once per install: before any request is served, so the rewrite holds nobody up
+	const vacuumMs = turnOnIncrementalVacuum(getDb());
+	if (vacuumMs !== null) log.info({ ms: vacuumMs }, 'database incremental vacuum turned on');
 	applyDateTimePrefs();
 	void pruneLoginAttempts().catch(() => undefined);
 	ensureSetupToken();
 	watchLoopDelay();
+	startSelfSampler();
 	startSampler();
 	closeInterruptedRuns();
 	interruptOnBoot();
@@ -69,13 +77,16 @@ if (!building) {
 	startNotifications();
 	startUpdateChecks();
 	registerMaintenance();
-	startScheduler({
-		load: () => {
-			const at = getSetting('scheduler_tick');
-			return at ? new Date(at) : null;
+	startScheduler(
+		{
+			load: () => {
+				const at = getSetting('scheduler_tick');
+				return at ? new Date(at) : null;
+			},
+			save: (at) => setSetting('scheduler_tick', at.toISOString())
 		},
-		save: (at) => setSetting('scheduler_tick', at.toISOString())
-	});
+		dbLedger()
+	);
 	if (process.env.NODE_ENV === 'production') {
 		if (isSetupDone()) {
 			void applyCaddyOnBoot();
@@ -183,7 +194,22 @@ const handleAuth: Handle = async ({ event, resolve }) => {
 	);
 };
 
-export const handle: Handle = sequence(handleParaglide, handleThemeAndHeaders, handleAuth);
+/** Times every page and REST API answer for the Server page (streams are left out). */
+const handleTiming: Handle = async ({ event, resolve }) => {
+	const t = performance.now();
+	const response = await resolve(event);
+	requestWindow(event.url.pathname, response.headers.get('content-type'))?.add(
+		performance.now() - t
+	);
+	return response;
+};
+
+export const handle: Handle = sequence(
+	handleTiming,
+	handleParaglide,
+	handleThemeAndHeaders,
+	handleAuth
+);
 
 /** A page read the browser gave up on fails on purpose: nothing to log. Other crashes are logged. */
 export const handleError: HandleServerError = (caught) => {

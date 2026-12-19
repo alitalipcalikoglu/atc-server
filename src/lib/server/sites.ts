@@ -395,8 +395,9 @@ async function applyCaddyNow(db: Db, panel: PanelSite, opts: { vpn?: boolean }):
 		log.warn({ warnings: r.warnings }, 'caddy accepted the config with warnings');
 	// a site or app change can move a port that a VPN-only rule keeps closed
 	if (opts.vpn !== false && listRules(db).length)
+		// as a job: the site's save does not wait for the firewall, the job window shows the result
 		await import('#lib/server/vpn/apply.js')
-			.then((m) => m.applyVpn(db))
+			.then((m) => m.startVpnApply(db))
 			.catch((err: unknown) => log.warn({ err }, 'VPN guards not updated'));
 	return r.warnings;
 }

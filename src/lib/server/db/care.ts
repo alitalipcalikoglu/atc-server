@@ -1,9 +1,13 @@
-// Nightly care of the panel's SQLite file, so it stays small and fast however long the panel
-// runs: the write-ahead log is folded back and truncated, free pages left by prunes are handed
-// back to the disk a slice at a time, and once a week a quick integrity check runs (a failure is
-// a critical alert). The first night turns on incremental vacuum with one full VACUUM, only while
-// the file is small enough for that to be quick.
+// Care of the panel's SQLite file, so it stays small and fast however long the panel runs. Nightly:
+// the write-ahead log is folded back and truncated, free pages left by prunes are handed back to the
+// disk a slice at a time, and once a week a quick integrity check runs (a failure is a critical
+// alert). Incremental vacuum is turned on once, with one full VACUUM, when the panel starts: before it
+// serves a request, so the rewrite holds nobody up. Every step is timed: the longest time a step held
+// the panel's event loop is kept for the Server page; the integrity check runs on its own thread with
+// its own read-only connection and holds nothing up at all.
+import { createRequire } from 'node:module';
 import { setImmediate as nextTurn } from 'node:timers/promises';
+import { Worker } from 'node:worker_threads';
 import type { Db } from './index.js';
 import { fire, resolve } from '#lib/server/notify/events.js';
 
@@ -18,36 +22,74 @@ export const FULL_VACUUM_MAX_BYTES = 256 * 1024 * 1024;
 export type DbCare = {
 	/** Pages folded back from the write-ahead log. */
 	checkpointed: number;
-	/** Incremental vacuum was turned on tonight (one full VACUUM). */
-	converted: boolean;
 	/** Free pages handed back to the disk. */
 	freed: number;
 	/** The weekly check's answer: 'ok', the problems found, or null when it did not run. */
 	check: string | null;
+	/** How long each step took, in ms; the first two held the event loop, the check did not. */
+	ms: { checkpoint: number; vacuumStepMax: number; check: number | null };
 };
 
 const num = (db: Db, pragma: string): number => Number(db.$client.pragma(pragma, { simple: true }));
 
-export async function careForDb(db: Db, now = new Date(), freeMin = FREE_MIN): Promise<DbCare> {
-	const wal = db.$client.pragma('wal_checkpoint(TRUNCATE)') as { checkpointed: number }[];
-	const out: DbCare = {
-		checkpointed: Math.max(0, wal[0]?.checkpointed ?? 0),
-		converted: false,
-		freed: 0,
-		check: null
-	};
-	const size = num(db, 'page_count') * num(db, 'page_size');
-	// 0 none, 1 full, 2 incremental
-	if (num(db, 'auto_vacuum') !== 2 && size <= FULL_VACUUM_MAX_BYTES) {
+const timed = <T>(fn: () => T): [T, number] => {
+	const t = performance.now();
+	const value = fn();
+	return [value, Math.round((performance.now() - t) * 10) / 10];
+};
+
+/**
+ * Turns on incremental vacuum (one full VACUUM) on a file still without it, small enough to rewrite
+ * quickly. Called when the panel starts, before it serves requests; the time it took, or null.
+ */
+export function turnOnIncrementalVacuum(db: Db): number | null {
+	if (num(db, 'auto_vacuum') === 2) return null;
+	if (num(db, 'page_count') * num(db, 'page_size') > FULL_VACUUM_MAX_BYTES) return null;
+	const [, ms] = timed(() => {
 		db.$client.pragma('auto_vacuum = INCREMENTAL');
 		db.$client.exec('VACUUM');
-		out.converted = true;
-	}
+	});
+	return ms;
+}
+
+/** `PRAGMA quick_check` on a thread of its own with a read-only connection: the panel goes on. */
+export function quickCheckAside(file: string): Promise<string[]> {
+	const sqlite = createRequire(import.meta.url).resolve('better-sqlite3');
+	const code = `
+		const { parentPort, workerData } = require('node:worker_threads');
+		const Database = require(workerData.sqlite);
+		const db = new Database(workerData.file, { readonly: true, fileMustExist: true });
+		try {
+			parentPort.postMessage(db.pragma('quick_check').map((r) => r.quick_check));
+		} finally {
+			db.close();
+		}`;
+	return new Promise((done, fail) => {
+		const w = new Worker(code, { eval: true, workerData: { sqlite, file } });
+		w.once('message', (rows: string[]) => done(rows));
+		w.once('error', fail);
+		w.once('exit', (c) => {
+			if (c !== 0) fail(new Error(`quick_check thread ended with ${c}`));
+		});
+	});
+}
+
+export async function careForDb(db: Db, now = new Date(), freeMin = FREE_MIN): Promise<DbCare> {
+	const [wal, checkpointMs] = timed(
+		() => db.$client.pragma('wal_checkpoint(TRUNCATE)') as { checkpointed: number }[]
+	);
+	const out: DbCare = {
+		checkpointed: Math.max(0, wal[0]?.checkpointed ?? 0),
+		freed: 0,
+		check: null,
+		ms: { checkpoint: checkpointMs, vacuumStepMax: 0, check: null }
+	};
 	if (num(db, 'auto_vacuum') === 2) {
 		const free = num(db, 'freelist_count');
 		if (free >= Math.max(freeMin, num(db, 'page_count') * FREE_SHARE))
 			for (let left = free; left > 0;) {
-				db.$client.pragma(`incremental_vacuum(${VACUUM_STEP})`);
+				const [, stepMs] = timed(() => db.$client.pragma(`incremental_vacuum(${VACUUM_STEP})`));
+				out.ms.vacuumStepMax = Math.max(out.ms.vacuumStepMax, stepMs);
 				const after = num(db, 'freelist_count');
 				out.freed += left - after;
 				if (after >= left) break;
@@ -56,8 +98,15 @@ export async function careForDb(db: Db, now = new Date(), freeMin = FREE_MIN): P
 			}
 	}
 	if (now.getDay() === 0) {
-		const rows = db.$client.pragma('quick_check') as { quick_check: string }[];
-		const problems = rows.map((r) => r.quick_check).filter((r) => r !== 'ok');
+		const t = performance.now();
+		const file = db.$client.name;
+		// an in-memory database (tests) has no file another connection could open
+		const rows =
+			file === ':memory:' || file === ''
+				? (db.$client.pragma('quick_check') as { quick_check: string }[]).map((r) => r.quick_check)
+				: await quickCheckAside(file);
+		out.ms.check = Math.round(performance.now() - t);
+		const problems = rows.filter((r) => r !== 'ok');
 		out.check = problems.length === 0 ? 'ok' : problems.slice(0, 5).join('; ');
 		if (problems.length === 0)
 			resolve('db.integrity', 'panel', { title: 'Panel database passed its check' }, { db });

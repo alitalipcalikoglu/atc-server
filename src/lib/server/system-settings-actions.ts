@@ -6,11 +6,13 @@ import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { guarded, invalid, startAudited, type Outcome } from '#lib/server/action-kit.js';
 import { parseForm } from '#lib/server/forms.js';
+import { handOver, runningJob } from '#lib/server/jobs.js';
 import {
 	powerOff,
 	setAutoUpdates,
 	setDns,
 	setHostname,
+	LOCALE_JOB,
 	setLocale,
 	setNtp,
 	setPatchTime,
@@ -111,7 +113,8 @@ export async function localeAction(event: RequestEvent): Promise<Outcome> {
 	);
 	if (!parsed.data) return invalid('locale', m.server_settings_error_invalid());
 	const { locale } = parsed.data;
-	return guarded(event, AREA, 'locale', locale, () => setLocale(locale));
+	if (runningJob(LOCALE_JOB)) return invalid('locale', m.server_settings_locale_running());
+	return guarded(event, AREA, 'locale', locale, () => handOver(setLocale(locale)));
 }
 
 export async function ntpAction(event: RequestEvent): Promise<Outcome> {

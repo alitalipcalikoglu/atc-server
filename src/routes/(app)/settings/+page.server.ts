@@ -34,8 +34,13 @@ import { restoresUsage } from '#lib/server/backups.js';
 import { applyLogLimits, logUsage } from '#lib/server/log-maintenance.js';
 import { LOG_KINDS, LOG_LIMITS, RECORD_KINDS, RECORD_LIMITS } from '#lib/maintenance.js';
 import { DEPENDENCY_IDS } from '#lib/deps.js';
-import { loadDependencies, upgradeDependency } from '#lib/server/deps.js';
-import { JobConflictError } from '#lib/server/jobs.js';
+import {
+	checkDependencies,
+	DEPS_CHECK_JOB,
+	loadDependencies,
+	upgradeDependency
+} from '#lib/server/deps.js';
+import { handOver, JobConflictError, runningJob } from '#lib/server/jobs.js';
 import { errMessage } from '#lib/server/action-kit.js';
 import {
 	checkAction,
@@ -330,8 +335,10 @@ export const actions: Actions = {
 		},
 	depsCheck: async (event) => {
 		requireSudo(event);
+		if (runningJob(DEPS_CHECK_JOB))
+			return { kind: 'deps' as const, ok: false as const, error: m.deps_check_running() };
 		try {
-			await loadDependencies(true);
+			const followed = await handOver(checkDependencies());
 			audit(
 				event.locals.user!.username,
 				'settings.deps.check',
@@ -339,7 +346,7 @@ export const actions: Actions = {
 				undefined,
 				event.getClientAddress()
 			);
-			return { kind: 'deps' as const, ok: true as const };
+			return { kind: 'deps' as const, ok: true as const, ...followed };
 		} catch (err) {
 			return { kind: 'deps' as const, ok: false as const, error: errMessage(err) };
 		}

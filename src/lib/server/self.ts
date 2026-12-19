@@ -1,11 +1,29 @@
-// What ATC Server itself costs the machine, for the Server page: the panel's and the agent's
-// memory and event loop delay, the panel database on disk, and the heavy jobs at work or waiting.
+// What ATC Server itself costs the machine, for the Server page: the panel's and the agent's memory,
+// CPU, open files and event loop delay, how long pages, API calls and agent calls took over the last
+// minute, the cache hit rate, the panel database on disk and its last care, the heavy jobs at work
+// or waiting, and the last day of CPU and memory (one row a minute, kept 7 days).
 import { stat } from 'node:fs/promises';
+import { gte, lt, sql } from 'drizzle-orm';
 import { agent } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
+import { deleteInChunks } from '#lib/server/db/chunked.js';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import { selfSample } from '#lib/server/db/schema.js';
 import { heavyJobs } from '#lib/server/jobs.js';
+import { log } from '#lib/server/log.js';
+import { agentCallTimes, apiTimes, cacheHitRate, pageTimes } from '#lib/server/self-stats.js';
+import { getSetting, type SettingValue } from '#lib/server/settings.js';
 import { selfUsage } from '#lib/shared/node/self-usage.js';
+import type { MinuteFigures } from '#lib/shared/node/minute-window.js';
 import type { SelfUsage } from '#lib/shared/agent/ops.js';
+
+export type SelfPoint = {
+	at: string;
+	panelCpu: number;
+	agentCpu: number | null;
+	panelRss: number;
+	agentRss: number | null;
+};
 
 export type SelfView = {
 	panel: SelfUsage;
@@ -15,6 +33,13 @@ export type SelfView = {
 	walBytes: number | null;
 	heavyRunning: number;
 	heavyWaiting: number;
+	pages: MinuteFigures;
+	api: MinuteFigures;
+	agentCalls: MinuteFigures;
+	cache: { hits: number; misses: number; pct: number | null };
+	dbCare: SettingValue<'db_care'> | null;
+	/** The last 24 hours in 15-minute averages. */
+	history: SelfPoint[];
 };
 
 const size = (path: string) =>
@@ -23,12 +48,36 @@ const size = (path: string) =>
 		() => null
 	);
 
-export async function loadSelf(): Promise<SelfView> {
-	const db = config.DATABASE_URL;
+const BUCKET_S = 15 * 60;
+const KEEP_MS = 7 * 86_400_000;
+
+/** The last day in 15-minute averages: averaged in SQL, a few dozen rows leave the database. */
+export function selfHistory(db: Db = getDb(), now = Date.now()): SelfPoint[] {
+	const since = new Date(now - 86_400_000).toISOString();
+	// cast after the division: a bound number is a real in SQLite, the division would not floor
+	const bucket = sql<number>`cast(cast(strftime('%s', ${selfSample.at}) as integer) / ${BUCKET_S} as integer)`;
+	return db
+		.select({
+			bucket,
+			panelCpu: sql<number>`round(avg(${selfSample.panelCpu}), 1)`,
+			agentCpu: sql<number | null>`round(avg(${selfSample.agentCpu}), 1)`,
+			panelRss: sql<number>`cast(avg(${selfSample.panelRss}) as integer)`,
+			agentRss: sql<number | null>`cast(avg(${selfSample.agentRss}) as integer)`
+		})
+		.from(selfSample)
+		.where(gte(selfSample.at, since))
+		.groupBy(bucket)
+		.orderBy(bucket)
+		.all()
+		.map(({ bucket: b, ...p }) => ({ at: new Date(b * BUCKET_S * 1000).toISOString(), ...p }));
+}
+
+export async function loadSelf(db: Db = getDb()): Promise<SelfView> {
+	const file = config.DATABASE_URL;
 	const [ping, dbBytes, walBytes] = await Promise.all([
 		agent.call('agent.ping', {}, { timeoutMs: 3000 }).catch(() => null),
-		size(db),
-		size(`${db}-wal`)
+		size(file),
+		size(`${file}-wal`)
 	]);
 	const heavy = heavyJobs();
 	return {
@@ -37,6 +86,49 @@ export async function loadSelf(): Promise<SelfView> {
 		dbBytes,
 		walBytes,
 		heavyRunning: heavy.running,
-		heavyWaiting: heavy.waiting
+		heavyWaiting: heavy.waiting,
+		pages: pageTimes.lastMinute,
+		api: apiTimes.lastMinute,
+		agentCalls: agentCallTimes.lastMinute,
+		cache: cacheHitRate(),
+		dbCare: getSetting('db_care', db) ?? null,
+		history: selfHistory(db)
 	};
+}
+
+/** One row for the minute just past; nothing in the first minute (no CPU figure yet). */
+export async function sampleSelf(db: Db = getDb(), now = new Date()): Promise<boolean> {
+	const panel = selfUsage();
+	if (panel.cpuPct === null || panel.cpuPct === undefined) return false;
+	const usage = await agent
+		.call('agent.ping', {}, { timeoutMs: 3000 })
+		.then((r) => r.usage ?? null)
+		.catch(() => null);
+	const at = new Date(Math.floor(now.getTime() / 60_000) * 60_000).toISOString();
+	db.insert(selfSample)
+		.values({
+			at,
+			panelCpu: panel.cpuPct,
+			panelRss: panel.rssBytes,
+			agentCpu: usage?.cpuPct ?? null,
+			agentRss: usage?.rssBytes ?? null
+		})
+		.onConflictDoNothing()
+		.run();
+	return true;
+}
+
+/** Rows past a week go, a slice at a time. */
+export const pruneSelf = (db: Db = getDb(), now = Date.now()): Promise<number> =>
+	deleteInChunks(db, selfSample, lt(selfSample.at, new Date(now - KEEP_MS).toISOString()));
+
+let timer: ReturnType<typeof setInterval> | null = null;
+export function startSelfSampler(): void {
+	if (timer) return;
+	timer = setInterval(() => {
+		sampleSelf().catch((err: unknown) =>
+			log.warn({ err: (err as Error).message }, 'self sample not written')
+		);
+	}, 60_000);
+	timer.unref();
 }

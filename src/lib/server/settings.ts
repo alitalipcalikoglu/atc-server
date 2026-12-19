@@ -92,6 +92,18 @@ export const settingSchemas = {
 	/** When each backup repository was last pruned (repository id → ISO time). */
 	/** The scheduler's last minute tick: minutes after it are caught up on boot. */
 	scheduler_tick: z.iso.datetime(),
+	/** The last night's database care: what it did and how long each step took (ms). */
+	db_care: z.object({
+		at: z.iso.datetime(),
+		checkpointed: z.number(),
+		freed: z.number(),
+		check: z.string().nullable(),
+		ms: z.object({
+			checkpoint: z.number(),
+			vacuumStepMax: z.number(),
+			check: z.number().nullable()
+		})
+	}),
 	restic_pruned_at: z.record(z.string().max(64), z.string().max(40)),
 	/** Alert rules: thresholds and pacing. */
 	notify_rules: z.object({

@@ -757,3 +757,31 @@ export const storeTemplate = sqliteTable('store_template', {
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()
 });
+
+/**
+ * The panel's own scheduled tasks, one row each: when the last run started and ended and how. A row
+ * still `running` when the panel starts belongs to a run the panel's end cut short.
+ */
+export const scheduleState = sqliteTable('schedule_state', {
+	task: text('task').primaryKey(),
+	/** `running`, `ok`, `failed` or `interrupted`. */
+	status: text('status').notNull(),
+	startedAt: text('started_at').notNull(),
+	finishedAt: text('finished_at'),
+	error: text('error'),
+	runs: integer('runs').notNull().default(0),
+	failures: integer('failures').notNull().default(0),
+	interruptions: integer('interruptions').notNull().default(0)
+});
+
+/** What the panel and the agent cost the machine, one row a minute (kept 7 days). */
+export const selfSample = sqliteTable('self_sample', {
+	/** ISO minute. */
+	at: text('at').primaryKey(),
+	/** Share of one core over the minute, in percent. */
+	panelCpu: real('panel_cpu').notNull(),
+	panelRss: integer('panel_rss').notNull(),
+	/** Null when the agent did not answer. */
+	agentCpu: real('agent_cpu'),
+	agentRss: integer('agent_rss')
+});

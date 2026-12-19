@@ -11,12 +11,16 @@ import { runningJob, startJob, type Job } from '#lib/server/jobs.js';
 import { runSiteDeploy, siteDir } from '#lib/server/site-deploy.js';
 import { getSite, type SiteRow } from '#lib/server/sites.js';
 import { z } from 'zod';
+import * as m from '#lib/paraglide/messages.js';
 
 export type DeployTarget = 'app' | 'site';
 export const deployJobKind = (target: DeployTarget, id: string) => `deploy:${target}:${id}`;
 /** The deploy of a site or an app that is running now, if any. */
 export const deployRunning = (target: DeployTarget, id: string): Job | undefined =>
 	runningJob(deployJobKind(target, id));
+
+/** The job that deletes a site or an app (and everything it holds). */
+export const deleteJobKind = (target: DeployTarget, id: string) => `${target}.delete:${id}`;
 
 export const archiveName = z
 	.string()
@@ -103,6 +107,8 @@ export function startDeploy(
 ): Job {
 	const row = target === 'app' ? getApp(id) : getSite(id);
 	if (!row) throw new Error(`${target} not found`);
+	// its files are being deleted: a deploy would write into what goes away
+	if (runningJob(deleteJobKind(target, id))) throw new Error(m.deploy_error_deleting());
 	return startJob(
 		deployJobKind(target, id),
 		async (emit) => {

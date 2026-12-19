@@ -4,6 +4,7 @@ import { SvelteSet } from 'svelte/reactivity';
 import { toast } from 'svelte-sonner';
 import { act } from '#lib/action-url.js';
 import { postAction, type ActionResult } from '#lib/post-action.js';
+import { followJob } from '#lib/jobs-tray.svelte.js';
 
 type Data = Record<string, unknown>;
 
@@ -37,7 +38,8 @@ export class RowActions {
 			const result = await postAction(act(name), fields);
 			if (result.ok) {
 				const text = done(result.data);
-				if (text) toast.success(text);
+				// work that goes on as a job: its window says when it is done, not a toast now
+				if (!followJob(result.data) && text) toast.success(text);
 			} else failed(result.error);
 			return result;
 		} finally {

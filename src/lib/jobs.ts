@@ -79,7 +79,10 @@ const FIXED: Record<string, () => string> = {
 	'backup.restore-item': m.jobkind_backup_restore_item,
 	'backup.pull-dump': m.jobkind_backup_pull_dump,
 	'backup.forget': m.jobkind_backup_forget,
-	'backup.wipe': m.jobkind_backup_wipe
+	'backup.wipe': m.jobkind_backup_wipe,
+	'system.locale': m.jobkind_system_locale,
+	'deps.check': m.jobkind_deps_check,
+	'vpn.apply': m.jobkind_vpn_apply
 };
 
 /** "docker.pull:nginx" → "İmaj indirme: nginx"; an unknown kind is shown as it is. */
@@ -104,6 +107,12 @@ export function jobLabel(kind: string): string {
 			return m.jobkind_caddy_cert({ domain: rest });
 		case 'system.swap':
 			return m.jobkind_system_swap();
+		case 'app.delete':
+			return m.jobkind_app_delete({ name: rest });
+		case 'site.delete':
+			return m.jobkind_site_delete({ name: rest });
+		case 'app.script':
+			return m.jobkind_app_script();
 		case 'db.dump':
 			return m.jobkind_db_dump();
 		case 'db.restore':

@@ -1048,14 +1048,20 @@ export function pullDatabaseDump(
 export function registerSchedules(db: Db = getDb()): void {
 	const plan = getPlan(db);
 	const configured = listRepos(db).some((r) => r.scheduled);
-	schedule('backup', plan.enabled && configured ? plan.cron : '', () => {
-		try {
-			return Promise.resolve(runBackup('schedule', { db }));
-		} catch (e) {
-			log.warn({ err: e }, 'scheduled backup skipped');
-			return Promise.resolve();
-		}
-	});
+	// a backup cut short is not started again on its own: the admin is told and decides
+	schedule(
+		'backup',
+		plan.enabled && configured ? plan.cron : '',
+		() => {
+			try {
+				return Promise.resolve(runBackup('schedule', { db }));
+			} catch (e) {
+				log.warn({ err: e }, 'scheduled backup skipped');
+				return Promise.resolve();
+			}
+		},
+		{ rerun: false }
+	);
 	schedule(
 		'backup.check',
 		plan.enabled && configured && plan.checkCron ? plan.checkCron : '',

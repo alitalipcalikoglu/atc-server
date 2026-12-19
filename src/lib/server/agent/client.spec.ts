@@ -14,7 +14,7 @@ vi.mock('#lib/server/config.js', () => ({
 	}
 }));
 
-import { agent } from './client.js';
+import { agent, resourceBusyText } from './client.js';
 import { asPageRead } from '#lib/server/page-read.js';
 
 let server: Server;
@@ -60,5 +60,12 @@ describe('agent client', () => {
 				expect.objectContaining({ op: 'agent.cancel', params: { id: asked?.id } })
 			)
 		);
+	});
+
+	// a second restart of a unit was refused by the agent with an English message on a Turkish page
+	it('says which resource is busy in the page language', () => {
+		expect(resourceBusyText({ resource: 'service:nginx' })).toContain('nginx');
+		expect(resourceBusyText({ resource: 'service:nginx' })).not.toContain('service:');
+		expect(resourceBusyText(undefined)).toBeNull();
 	});
 });

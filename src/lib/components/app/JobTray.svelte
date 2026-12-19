@@ -11,7 +11,7 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { formatDateTime } from '#lib/format.js';
 	import { jobFailed, jobLabel, jobState, panelUpdateRunId, sortJobs } from '#lib/jobs.js';
-	import { jobsTray } from '#lib/jobs-tray.svelte.js';
+	import { jobsTray, trayWindow } from '#lib/jobs-tray.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import Muted from '#lib/components/app/Muted.svelte';
 
@@ -19,20 +19,19 @@
 	// failure. It opens a large window with every job beside the live output of the chosen one; on a
 	// phone the window fills the screen and shows either the list or one job.
 	const POLL_MS = 4000;
-	let open = $state(false);
-	let picked = $state<string | null>(null);
 
 	const jobs = $derived(sortJobs(jobsTray.jobs));
 	const running = $derived(jobsTray.running);
 	const failed = $derived(jobs.some(jobFailed));
 	// the job on top when the window opened stays shown while others start or end
-	let first = $state<string | null>(null);
-	const shown = $derived(jobs.find((j) => j.id === (picked ?? first)) ?? jobs[0]);
+	const shown = $derived(
+		jobs.find((j) => j.id === (trayWindow.picked ?? trayWindow.first)) ?? jobs[0]
+	);
 	const panelRun = $derived(shown ? panelUpdateRunId(shown.id) : null);
 
 	onMount(() => void jobsTray.refresh());
 	$effect(() => {
-		if (running === 0 && !open) return;
+		if (running === 0 && !trayWindow.open) return;
 		return everyVisible(() => void jobsTray.refresh(), POLL_MS);
 	});
 
@@ -40,9 +39,9 @@
 		running > 0 ? m.jobs_tray_running({ count: running }) : m.jobs_tray_label()
 	);
 	function show(): void {
-		picked = null;
-		first = jobs[0]?.id ?? null;
-		open = true;
+		trayWindow.picked = null;
+		trayWindow.first = jobs[0]?.id ?? null;
+		trayWindow.open = true;
 	}
 </script>
 
@@ -71,7 +70,7 @@
 	</div>
 {/if}
 
-<Dialog.Root bind:open>
+<Dialog.Root bind:open={trayWindow.open}>
 	<Dialog.Content data-testid="jobs-window" size="lg" phoneFull>
 		<Dialog.Header>
 			<Dialog.Title>{m.jobs_tray_title()}</Dialog.Title>
@@ -81,7 +80,7 @@
 			<ul
 				class={[
 					'flex min-w-0 flex-col gap-1 md:max-h-[72dvh] md:overflow-y-auto',
-					picked !== null && 'max-md:hidden'
+					trayWindow.picked !== null && 'max-md:hidden'
 				]}
 				aria-label={m.jobs_tray_title()}
 			>
@@ -95,7 +94,7 @@
 							]}
 							aria-current={shown?.id === j.id ? 'true' : undefined}
 							data-testid="job-row"
-							onclick={() => (picked = j.id)}
+							onclick={() => (trayWindow.picked = j.id)}
 						>
 							<span class="w-full text-sm font-medium break-words whitespace-normal">
 								{jobLabel(j.kind)}
@@ -110,14 +109,14 @@
 			</ul>
 			{#if shown}
 				<section
-					class={['flex min-w-0 flex-col gap-3', picked === null && 'max-md:hidden']}
+					class={['flex min-w-0 flex-col gap-3', trayWindow.picked === null && 'max-md:hidden']}
 					aria-label={jobLabel(shown.kind)}
 					data-testid="job-detail"
 				>
 					<Button
 						variant="secondary"
 						class="tap self-start md:hidden"
-						onclick={() => (picked = null)}
+						onclick={() => (trayWindow.picked = null)}
 					>
 						<ArrowLeftIcon />{m.jobs_tray_back()}
 					</Button>

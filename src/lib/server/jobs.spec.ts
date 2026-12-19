@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+	handOver,
+	HeavyQueueFullError,
+	HEAVY_QUEUE_MAX,
+	heavyJobs,
 	cancelJob,
 	getJob,
 	HEAVY_JOB_MAX,
@@ -162,6 +166,58 @@ describe('jobs registry', () => {
 		expect(getJob(parent.id)!.status).toBe('ok');
 		expect(inner).toBe(true);
 		expect(most).toBe(HEAVY_JOB_MAX);
+	});
+
+	// database dumps, prunes, app scripts and runtime installs ran beside the heavy jobs unlimited
+	it('counts dumps, restores, prunes, scripts and runtime installs as heavy', () => {
+		for (const kind of [
+			'db.dump:1',
+			'db.restore:1',
+			'backup.forget',
+			'backup.wipe',
+			'app.script:7',
+			'runtime.install'
+		])
+			expect(isHeavyJob(kind)).toBe(true);
+		expect(isHeavyJob('db.password:1')).toBe(false);
+	});
+
+	// a burst of pushes queued heavy jobs without limit
+	it('refuses a heavy job when the line of waiting ones is full', async () => {
+		const gates: (() => void)[] = [];
+		const hold = () => new Promise<void>((r) => gates.push(r));
+		for (let n = 0; n < HEAVY_JOB_MAX + HEAVY_QUEUE_MAX; n++) startJob(`docker.pull:q${n}`, hold);
+		// refused in the same turn: the burst is counted before any of it is in line
+		expect(() => startJob('docker.pull:one-more', hold)).toThrow(HeavyQueueFullError);
+		await tick();
+		expect(heavyJobs()).toEqual({ running: HEAVY_JOB_MAX, waiting: HEAVY_QUEUE_MAX });
+		// light jobs are not in the line
+		expect(() => startJob('caddy.cert:x', () => Promise.resolve())).not.toThrow();
+		while (gates.length || heavyJobs().running) {
+			gates.shift()?.();
+			await tick();
+		}
+	});
+
+	// app delete, locale, dependency check and VPN apply waited in the request for minutes
+	it('hands slow work over to the job window, answers quick work in the request', async () => {
+		expect(
+			await handOver(
+				startJob('quick', () => Promise.resolve()),
+				50
+			)
+		).toEqual({});
+		await expect(
+			handOver(
+				startJob('broken', () => Promise.reject(new Error('no'))),
+				50
+			)
+		).rejects.toThrow('no');
+		let finish = (): void => undefined;
+		const slow = startJob('slow', () => new Promise<void>((r) => (finish = r)));
+		expect(await handOver(slow, 20)).toEqual({ jobId: slow.id, inTray: true });
+		finish();
+		await tick();
 	});
 
 	it('lets a waiting heavy job be stopped before it starts', async () => {

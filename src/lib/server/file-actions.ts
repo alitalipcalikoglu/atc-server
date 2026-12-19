@@ -19,7 +19,7 @@ import {
 	runTransfer
 } from '#lib/server/files.js';
 import { parseForm } from '#lib/server/forms.js';
-import { settled, startJob } from '#lib/server/jobs.js';
+import { handOver, startJob } from '#lib/server/jobs.js';
 import { ARCHIVE_FORMATS, baseName, joinPath, normalizePath, parentPath } from '#lib/files.js';
 import { absPath } from '#lib/shared/agent/ops.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
@@ -146,17 +146,14 @@ function pathJob(kind: string, paths: readonly string[], run: Parameters<typeof 
 	}
 }
 
-const QUICK_MS = 1500;
 /** Work that is not finished within a moment goes on as a job the page follows. */
 async function quickOrJob(
 	kind: string,
 	paths: readonly string[],
 	run: Parameters<typeof startJob>[1]
 ): Promise<{ jobId?: string }> {
-	const job = pathJob(kind, paths, run);
-	await settled(job.id, QUICK_MS);
-	if (job.status === 'failed') throw new Error(job.error ?? 'failed');
-	return job.status === 'running' ? { jobId: job.id } : {};
+	const { jobId } = await handOver(pathJob(kind, paths, run));
+	return jobId ? { jobId } : {};
 }
 const runToDisk = async (from: string, to: string, move: boolean) => ({
 	to,

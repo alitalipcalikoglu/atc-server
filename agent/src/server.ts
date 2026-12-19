@@ -3,6 +3,7 @@ import { createServer, type Server, type Socket } from 'node:net';
 import { chmod, chown, mkdir, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { getOp } from './ops/registry.ts';
+import { claimResources, resourcesOf } from './resource-lock.ts';
 import { heavy, HEAVY_OPS } from './limiter.ts';
 import { runInWorker, WORKER_OPS } from './worker-process.ts';
 import { isOpName } from '../../src/lib/shared/agent/ops.ts';
@@ -80,6 +81,19 @@ export async function handleLine(
 		});
 		return;
 	}
+	const claim = claimResources(resourcesOf(op, p.data));
+	if (typeof claim !== 'function') {
+		send(sock, {
+			id,
+			ok: false,
+			error: {
+				code: 'conflict',
+				message: `another operation on ${claim.busy} is running`,
+				detail: { resource: claim.busy }
+			}
+		});
+		return;
+	}
 	const ac = new AbortController();
 	inflight.set(id, ac);
 	const started = process.hrtime.bigint();
@@ -111,6 +125,7 @@ export async function handleLine(
 		const e = toAgentError(err);
 		send(sock, { id, ok: false, error: { code: e.code, message: e.message, detail: e.detail } });
 	} finally {
+		claim();
 		inflight.delete(id);
 		const ms = Number(process.hrtime.bigint() - started) / 1e6;
 		// Routine ops (stats every 5 s) stay out of the journal; slow ones are worth a line.

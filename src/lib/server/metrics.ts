@@ -34,10 +34,17 @@ const BUCKET_MS = { '1m': 60_000, '15m': 900_000 } as const;
 export type Point = Omit<MetricSample, 'id' | 'bucket'>;
 export const toPoint: (s: Stats) => Point = statsToPoint;
 
-/** Average of points, timestamped at the bucket start. */
-export function average(points: Point[], at: string): Point {
-	const n = points.length;
-	const avg = (k: keyof Omit<Point, 'at'>) => points.reduce((a, p) => a + p[k], 0) / n;
+/**
+ * Average of points, timestamped at the bucket start. With `weights` (the time each point stands
+ * for) it is weighted by time: samples 5 s apart and 15 s apart in one bucket would otherwise
+ * count a quiet stretch three times as much as a busy one.
+ */
+export function average(points: Point[], at: string, weights?: number[]): Point {
+	const w = (i: number) => (weights ? (weights[i] ?? 0) : 1);
+	const total = points.reduce((a, _p, i) => a + w(i), 0) || points.length;
+	const avg = (k: keyof Omit<Point, 'at'>) =>
+		points.reduce((a, p, i) => a + p[k] * (weights && total ? w(i) : 1), 0) /
+		(weights && total ? total : points.length);
 	return {
 		at,
 		cpuPct: Math.round(avg('cpuPct') * 10) / 10,
@@ -52,6 +59,10 @@ export function average(points: Point[], at: string): Point {
 		processes: Math.round(avg('processes'))
 	};
 }
+
+/** The time a raw sample stands for, from the gap to the one before it (unknown: the usual 5 s). */
+export const sampleSpan = (gapMs: number | null): number =>
+	gapMs === null || gapMs <= 0 ? SAMPLE_MS : Math.min(gapMs, BUSY_SAMPLE_MS);
 
 export const bucketStart = (iso: string, ms: number) =>
 	new Date(Math.floor(Date.parse(iso) / ms) * ms).toISOString();
@@ -80,18 +91,26 @@ export function rollup(db: Db, from: 'raw' | '1m', to: '1m' | '15m', now = Date.
 		)
 		.orderBy(asc(metricSample.at))
 		.all();
-	const groups = new Map<string, Point[]>();
+	const groups = new Map<string, { pts: Point[]; weights: number[] }>();
+	let prev: number | null = null;
 	for (const r of rows) {
 		const k = bucketStart(r.at, size);
+		const t = Date.parse(r.at);
+		// a raw sample stands for the time since the one before it (at most the longest planned
+		// interval: a gap while the panel was down is not the sample's); a minute row for a minute
+		const weight = from === 'raw' ? sampleSpan(prev === null ? null : t - prev) : 1;
+		prev = t;
 		const group = groups.get(k);
-		if (group) group.push(r);
-		else groups.set(k, [r]);
+		if (group) {
+			group.pts.push(r);
+			group.weights.push(weight);
+		} else groups.set(k, { pts: [r], weights: [weight] });
 	}
 	let n = 0;
 	db.transaction((tx) => {
-		for (const [at, pts] of groups) {
+		for (const [at, { pts, weights }] of groups) {
 			tx.insert(metricSample)
-				.values({ ...average(pts, at), bucket: to })
+				.values({ ...average(pts, at, weights), bucket: to })
 				.run();
 			n++;
 		}

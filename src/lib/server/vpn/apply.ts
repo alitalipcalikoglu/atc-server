@@ -10,6 +10,7 @@ import { listSites, panelSite, parseDomains } from '#lib/server/sites.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
 import { vpnGuards, vpnNames } from './access.js';
 import { fakeVpnAgent } from './fake.js';
+import { startJob, type Job } from '#lib/server/jobs.js';
 import {
 	devicePsk,
 	getVpn,
@@ -60,11 +61,45 @@ export async function vpnState(vpn: VpnSettings, db: Db = getDb()): Promise<OpPa
  * other firewall change, and each reads the state when its turn comes: an apply that started
  * earlier can never land last with the devices it read before a change.
  */
-export function applyVpn(db: Db = getDb(), a: AgentLike = vpnAgent()): Promise<boolean> {
+export function applyVpn(
+	db: Db = getDb(),
+	a: AgentLike = vpnAgent(),
+	signal?: AbortSignal
+): Promise<boolean> {
 	return firewallTurn(async () => {
 		const vpn = getVpn(db);
 		if (!vpn) return false;
-		const r = await a.call('vpn.apply', await vpnState(vpn, db), { timeoutMs: 180_000 });
+		const r = await a.call('vpn.apply', await vpnState(vpn, db), {
+			timeoutMs: 180_000,
+			...(signal ? { signal } : {})
+		});
 		return r.active;
 	});
+}
+
+export const VPN_APPLY_JOB = 'vpn.apply';
+
+/**
+ * The VPN apply as a job the page can follow and stop (it may wait for other firewall work and take
+ * minutes): `then` runs after it (Caddy), `undo` puts the change back when either fails.
+ */
+export function startVpnApply(
+	db: Db = getDb(),
+	{ then, undo }: { then?: (signal: AbortSignal) => Promise<unknown>; undo?: () => void } = {}
+): Job {
+	return startJob(
+		VPN_APPLY_JOB,
+		async (emit, signal) => {
+			emit('applying the VPN devices and their firewall guards');
+			try {
+				await applyVpn(db, vpnAgent(), signal);
+				await then?.(signal);
+			} catch (err) {
+				undo?.();
+				throw err;
+			}
+			emit('applied');
+		},
+		{ cancellable: true }
+	);
 }

@@ -60,7 +60,8 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 | 41 | REST API ve API anahtarları | yapıldı 2026-12-19 (Ayarlar › API; `/api/v1`, 18 uç nokta, OpenAPI 3.1) |
 | 42 | Uygulama mağazası | yapıldı 2026-12-19 (`/store`: 6 yerleşik şablon, kurulu/güncelle/kaldır, şablonlarım, kataloglar) |
 | 44 | Canlı durum etiketleri | bitti (2026-12-19) |
-| 45 | Dayanıklılık ve kaynak verimliliği | sürüyor: 45a–n, p 1.28.0 ile yayınlandı (yarış durumu düzeltmeleri ve `docs/research/eszamanlilik-raporu.md` dahil); 45o: ARM64 VM 24 saatlik koşu 2026-12-19 başladı, ardından 72 saatlik; AMD64 uzun test yapılmadı (sunucu yok) |
+| 45 | Dayanıklılık ve kaynak verimliliği | sürüyor: 45a–n, p 1.28.0 ile yayınlandı (yarış durumu düzeltmeleri ve `docs/research/eszamanlilik-raporu.md` dahil); 45o: 46k'ye taşındı (24 saatlik koşu 12. dakikada durduruldu, faz 46 kodu üzerinde yeniden başlayacak); AMD64 uzun test yapılmadı (sunucu yok) |
+| 46 | Dayanıklılık 2 | sürüyor (2026-12-19): 46a–k |
 
 ## Karar kaydı
 
@@ -247,6 +248,7 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 - 2026-12-19 — **Kullanıcı kararı (faz 44):** durum güncellemeleri yoklamayla değil, işlem cevabındaki yeni durumla (yerinde, mikro düzeyde) ve kendiliğinden değişimler için olay akışıyla (systemd D-Bus, docker events, panel olayları → tek SSE) yapılır.
 - 2026-12-19 — **Kullanıcı istedi (faz 45):** 15 maddelik dayanıklılık/kaynak listesi; hedef hafif ve bağımsız mimariyi korumak, yeni bağımlılık yok. Sıra: 1.25.0 → 44 → 45. Gerçek AMD64 sunucuda 24/72 saatlik test kullanıcı erişimi gerektirir; o zamana kadar AMD64 kapsamı GitHub Actions ile.
 - 2026-12-19 — **Kullanıcı kararı (test kriterleri, faz 45):** ARM64 demo VM: 24 ve 72 saatlik dayanıklılık, performans ve kaynak testleri. AMD64 GitHub Actions: kurulum, güncelleme, geri yükleme, uyumluluk ve kısa yük testleri. Gerçek AMD64 sunucuda uzun test: sunucu sağlanana kadar açık madde; sürümleri ve diğer işleri engellemez, ama yapılmadıkça başarılı işaretlenmez ("yapılmadı (sunucu yok)").
+- 2026-12-19 — **Kullanıcı istedi (faz 46):** 11 maddelik ikinci dayanıklılık listesi (plan.md faz 46). Uzun koşular faz 46 yayınlandıktan sonra başlar; başlamış 24 saatlik koşu bu yüzden durduruldu.
 - 2026-12-19 — Yük testinde bellek artışı yalnızca 30 dakika ve daha uzun koşularda değerlendirilir; kısa koşular yığının oturmasını ölçer (CI 5 dk koşusu ajanda 28,8 MB gösterdi). Uzun koşular yalnızca sürümden sonra başlar, çünkü her kapı paneli yeniden kurar.
 - 2026-12-19: Faz 44 uygulaması: ajanda tek `events.follow` işlemi (PID 1 günlüğü, `docker events`, pm2 günlüğü, 15 sn'de bir `wg latest-handshakes`); panel yalnız bir tarayıcı dinlerken akışı açar (son dinleyiciden 30 sn sonra kapatır). Denetim kaydı ve biten işler kapsam olayı yayımlar (`auditArea` tek sözlük). İstemci: birim durumları yerinde (`live.unit`), diğerleri kapsamlı `invalidate`; kendi işleminin yankısı atlanır.
 - 2026-12-19: Kullanıcı canlıda VPN cihazının bağlanmadığını bildirdi: bağlantı adresi Cloudflare proxy'li panel alan adıydı (172.67.x). Düzeltme: genel IP önerilir; Cloudflare/özel/çözülmeyen adres reddedilir ve uyarılır. Tanılama satırı 45p olarak sırada.

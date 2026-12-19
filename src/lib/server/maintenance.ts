@@ -18,6 +18,8 @@ import {
 	notificationOutbox
 } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
+import { setSetting } from '#lib/server/settings.js';
+import { pruneSelf } from '#lib/server/self.js';
 import { applyLogLimits } from '#lib/server/log-maintenance.js';
 import { getMaintenance, type MaintenanceSettings } from '#lib/server/maintenance-settings.js';
 import { prune as pruneMetrics } from '#lib/server/metrics.js';
@@ -261,10 +263,15 @@ export function registerMaintenance(): void {
 	schedule('maintenance.prune', MAINTENANCE_CRON, async () => {
 		const r = await runMaintenance();
 		if (Object.values(r).some((n) => n > 0)) log.info(r, 'maintenance prune');
+		// the panel's own minute rows: a week is kept
+		await pruneSelf().catch((err: unknown) =>
+			log.warn({ err: (err as Error).message }, 'self samples not pruned')
+		);
 		try {
 			const care = await careForDb(getDb());
-			if (care.converted || care.freed > 0 || (care.check && care.check !== 'ok'))
-				log.info(care, 'maintenance database');
+			// the times are kept for the Server page: a step that held the event loop long is seen
+			setSetting('db_care', { at: new Date().toISOString(), ...care });
+			log.info(care, 'maintenance database');
 		} catch (err) {
 			log.warn({ err: (err as Error).message }, 'maintenance database skipped');
 		}

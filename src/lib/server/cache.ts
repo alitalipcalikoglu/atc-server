@@ -3,6 +3,7 @@
 // (src/lib/refresh.ts): a card's RefreshButton busts its scope through POST /api/refresh before
 // it reloads the page data, so "Yenile" always shows the current state, and the jobs that change
 // the underlying data bust the entries they stale. Values are keyed by the loader's arguments.
+import { noteCache } from '#lib/server/self-stats.js';
 import { detached } from '#lib/server/page-read.js';
 import type { RefreshScope } from '#lib/refresh.js';
 
@@ -101,12 +102,15 @@ export class Cached<T, A extends unknown[] = []> {
 		const key = keyOf(args);
 		const hit = this.entries.get(key);
 		if (!force && hit && Date.now() - hit.at < this.ttlMs) {
+			noteCache(true);
 			// used again: it is the newest for the LRU order
 			this.entries.delete(key);
 			this.entries.set(key, hit);
 			return Promise.resolve(hit.value);
 		}
 		const running = this.pending.get(key);
+		// joining a load under way is a hit too: the source is asked once
+		noteCache(!force && running !== undefined);
 		if (running) return running;
 		// one load answers every caller (and `within` keeps it going for the next request): it
 		// belongs to no single request, so a request that is given up does not cancel it

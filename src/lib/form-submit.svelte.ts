@@ -1,6 +1,7 @@
 // The one way a form is sent: `use:enhance={x.enhance}`.
 // FormSubmit  the action answers `{ ok, error?, fieldErrors? }` and the form shows it itself.
 // PageSubmit  the answer arrives through the page's `form` prop; only "busy" is tracked.
+import { followJob } from '#lib/jobs-tray.svelte.js';
 import { live } from '#lib/live.svelte.js';
 import type { ActionResult, SubmitFunction } from '$app/forms';
 import { toast } from 'svelte-sonner';
@@ -86,8 +87,10 @@ export class FormSubmit {
 		// `navigate: false` everywhere: a dialog that posts to another page's action (the panel
 		// home's setup dialogs) stays where it is instead of following the result to that page
 		const answer = readResult(result);
-		if (answer.ok) onok?.(answer.data);
-		else {
+		if (answer.ok) {
+			followJob(answer.data);
+			onok?.(answer.data);
+		} else {
 			this.error = answer.error;
 			this.fieldErrors = answer.fieldErrors;
 			onerror?.(answer.error, result.type === 'error' ? undefined : result.data);

@@ -50,7 +50,7 @@ import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { startAudited } from '#lib/server/action-kit.js';
 import { appWorkRunning, listPackageScripts, startScript } from '#lib/server/app-scripts.js';
-import { startDeploy } from '#lib/server/deploy-jobs.js';
+import { deleteJobKind, startDeploy } from '#lib/server/deploy-jobs.js';
 import { remoteHead, restartCurrent, splitArgs } from '#lib/server/deploy.js';
 import { syncTasks } from '#lib/server/tasks.js';
 import { dropHook, removeFromGitHub } from '#lib/server/deploy-hooks.js';
@@ -63,7 +63,7 @@ import {
 } from '#lib/server/release-dirs.js';
 import { accountAccess, dropDeployKey, removeMirror } from '#lib/server/git-access.js';
 import { getGitAccount, REPO_RE, repoSshUrl } from '#lib/server/git-accounts.js';
-import { JobConflictError } from '#lib/server/jobs.js';
+import { handOver, JobConflictError, runningJob, startJob } from '#lib/server/jobs.js';
 import { probeRepo } from '#lib/server/repo-probe.js';
 import { persistWrite } from '#lib/server/release-writes.js';
 import { satisfies } from '#lib/shared/node-range.js';
@@ -661,18 +661,29 @@ export async function deleteAppAction(event: RequestEvent): Promise<AppOutcome> 
 	const row = ownApp(parsed.data.id);
 	// a deploy or a script still writes into the app's folder: deleting under it leaves a half
 	if (appWorkRunning(row.id)) return { kind: 'delete', ok: false, error: m.apps_delete_busy() };
+	if (runningJob(deleteJobKind('app', row.id)))
+		return { kind: 'delete', ok: false, error: m.apps_delete_running() };
 	const attached = listSites().some((s) => s.appId === row.id);
-	return guarded(event, 'delete', row.id, async () => {
-		await dropDeployKey(row);
-		await dropHook('app', row.id, appSource(row));
-		await destroyApp(row);
-		await removeMirror(row.id, agent);
-		fakeSetProcess(pm2Name(row.id), null);
-		// the app's scheduled tasks went with its row; their timers go too
-		await syncTasks().catch(() => undefined);
-		// attached sites were disabled by the row delete; Caddy must stop proxying to the dead port
-		if (attached) await applyCaddy().catch(() => undefined);
-	});
+	// the files of a big app take minutes: the work goes on as a job the page can follow and stop
+	return guarded(event, 'delete', row.id, () =>
+		handOver(
+			startJob(
+				deleteJobKind('app', row.id),
+				async (emit, signal) => {
+					await dropDeployKey(row);
+					await dropHook('app', row.id, appSource(row));
+					await destroyApp(row, undefined, undefined, { emit, signal });
+					await removeMirror(row.id, agent);
+					fakeSetProcess(pm2Name(row.id), null);
+					// the app's scheduled tasks went with its row; their timers go too
+					await syncTasks().catch(() => undefined);
+					// attached sites were disabled by the row delete; Caddy must stop proxying to the dead port
+					if (attached) await applyCaddy().catch(() => undefined);
+				},
+				{ exclusive: true, cancellable: true }
+			)
+		)
+	);
 }
 
 // ---- Node runtimes -------------------------------------------------------------------------------

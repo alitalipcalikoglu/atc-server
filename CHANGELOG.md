@@ -4,6 +4,33 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Değişenler
+
+- Uygulama silme, site silme, sistem dilini değiştirme, bağımlılık sürümlerini denetleme ve VPN uygulama artık isteğin içinde beklemiyor; arka plan işi olarak çalışıyor. İş 1,5 saniyede biterse sonuç hemen geliyor. Bitmezse sağ alttaki iş penceresi o işle açılıyor: orada günlüğü ve durumu görülüyor, iş durdurulabiliyor. Durdurulan bir uygulama silme işleminde kayıt kalıyor; silme yeniden çalıştırılınca kalan iş tamamlanıyor. Silinmekte olan bir site ya da uygulama için dağıtım başlatılamıyor.
+- Site kaydedildikten sonra yapılan VPN koruma güncellemesi artık kaydı bekletmiyor; arka planda iş olarak çalışıyor.
+- Ağır işlere veritabanı yedeği ve geri yüklemesi, yedek deposu budama ve silme, uygulama betikleri ve Node sürümü kurulumu da eklendi. Böylece bunlar da aynı anda en fazla 2 ağır iş kuralına uyuyor. Sırada en fazla 16 ağır iş bekleyebiliyor; fazlası, sıra dolu denerek reddediliyor. Aynı anda gelen bir istek yığını da bu sınırı aşamıyor.
+- Ajan, aynı kapsayıcıya, Docker yığınına, pm2 uygulamasına ya da systemd servisine aynı anda iki değiştirici komut çalıştırmıyor. İkinci komut, hangi kaynağın meşgul olduğu söylenerek reddediliyor.
+- Panel veritabanının bakımı: tam VACUUM artık gece değil, panel açılırken ve henüz hiçbir isteğe cevap vermeden bir kez yapılıyor. Haftalık bütünlük denetimi kendi iş parçacığında, ayrı bir salt okunur bağlantıyla çalışıyor; panel o sırada beklemiyor. WAL checkpoint ve boş sayfa iadesi adımlarının süreleri ölçülüyor ve Sunucu sayfasında gösteriliyor.
+- Metrik ortalamaları artık zamana göre ağırlıklı. Makine yoğunken örnekler 15 saniyede, sakinken 5 saniyede bir alınıyor. Düz ortalamada sakin dönem üç kat sayılıyor ve yoğunluk olduğundan düşük görünüyordu.
+- Panelin zamanlanmış görevlerinin son başlangıç, bitiş, sonuç ve hata bilgileri ile çalışma, hata ve kesilme sayıları kalıcı olarak tutuluyor. Panel bir görevin ortasında kapanırsa bir sonraki açılışta bu fark ediliyor. Güvenle tekrarlanabilen görevler (budama, denetimler) hemen yeniden çalışıyor. Zamanlanmış yedek ise kendiliğinden tekrarlanmıyor; yöneticiye "Zamanlanmış panel görevi yarıda kesildi" bildirimi gidiyor.
+- Sunucu sayfasındaki "ATC Server" kartına yeni bilgiler eklendi:
+  - panelin ve ajanın işlemci kullanımı ve açık dosya sayısı;
+  - son dakikadaki sayfa ve REST API yanıt süreleri;
+  - ajan çağrılarının süresi ve ağır okumaların ajanda sırada bekleme süresi;
+  - önbellek isabet oranı ve son veritabanı bakımı;
+  - son 24 saatin işlemci ve bellek grafikleri. Geçmiş, dakikada bir satır olarak 7 gün saklanıyor.
+- Yük testi:
+  - Senaryolar ayrıldı: geçerli istekler, hatalı anahtar ve aşırı büyük gövde, bir de ikisi birlikte.
+  - Hatalı istekler ayrı bir istemci adresinden geliyor ve geçerli isteklerin IP engeline takılmasına yol açmıyor.
+  - Geçerli API istekleri anahtar başına dakikada 120 istek sınırının altında, bir anahtar havuzundan gönderiliyor. Eskiden ölçülen API isteklerinin yarısı 429 cevabıydı.
+  - Gecikme yalnızca başarılı cevaplardan ölçülüyor.
+  - Her sayfa, API ucu ve akış için en az başarılı cevap sayısı aranıyor.
+  - Bellek artışı, ilk 3 dakikalık ısınmadan sonrası için değerlendiriliyor. Ajanın heap kullanımı da izleniyor; heap büyürse sızıntı sayılıyor.
+- GitHub Actions'ta gerçek geri yükleme denetimi:
+  - yedekten sonra veri değiştirilip bir satır siliniyor;
+  - yedek geri yükleniyor ve panel yeniden başlıyor;
+  - eski verinin geri geldiği ve panelin sağlıklı açıldığı doğrulanıyor.
+
 ## [1.28.0] - 2026-12-19
 
 ### Düzeltilenler (yarış durumları)

@@ -3,6 +3,8 @@
 // repeats, and a task still running from its previous match is skipped with a log line. Minutes
 // the tick did not see (the event loop was held, the panel restarted during an update) are caught
 // up, up to CATCH_UP_MS back: a task that matched in them runs once, late, instead of not at all.
+// Every run's start and end is written down (a `Ledger`): a run the panel's end cut short is found
+// on the next start; a task that is safe to repeat runs again at once, any other is reported.
 import { log } from '#lib/server/log.js';
 import { cronMatches, minuteKey, parseCron, type Cron } from '#lib/server/cron.js';
 
@@ -13,7 +15,28 @@ type Task = {
 	run: () => Promise<unknown>;
 	running: boolean;
 	lastKey: string | null;
+	/** Running it again after a run was cut short does no harm (checks, prunes). */
+	rerun: boolean;
 };
+
+/** Where runs are written down, so a run cut short by the panel's end is known on the next start. */
+export type Ledger = {
+	started(task: string, at: Date): void;
+	finished(task: string, at: Date, error: string | null): void;
+	/** The tasks whose last run never ended, now marked as interrupted. */
+	interrupted(): string[];
+	/** A task cut short that is not repeated on its own: the admin is told. */
+	cutShort(task: string): void;
+};
+const noLedger: Ledger = {
+	started: () => undefined,
+	finished: () => undefined,
+	interrupted: () => [],
+	cutShort: () => undefined
+};
+let ledger: Ledger = noLedger;
+/** Tasks cut short at the last end of the panel, handled once they are registered. */
+const cut = new Set<string>();
 const tasks = new Map<string, Task>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let lastTick: Date | null = null;
@@ -22,7 +45,13 @@ export const CATCH_UP_MS = 6 * 3600_000;
 const MINUTE = 60_000;
 
 /** Registers or replaces a task; an invalid or empty expression disables it. */
-export function schedule(name: string, expr: string, run: () => Promise<unknown>): void {
+export function schedule(
+	name: string,
+	expr: string,
+	run: () => Promise<unknown>,
+	/** false for a task whose repeat after a cut-short run could do harm: it is reported instead. */
+	{ rerun = true }: { rerun?: boolean } = {}
+): void {
 	let cron: Cron | null = null;
 	try {
 		cron = expr.trim() ? parseCron(expr) : null;
@@ -36,7 +65,8 @@ export function schedule(name: string, expr: string, run: () => Promise<unknown>
 		expr,
 		run,
 		running: prev?.running ?? false,
-		lastKey: prev?.lastKey ?? null
+		lastKey: prev?.lastKey ?? null,
+		rerun
 	});
 }
 
@@ -75,14 +105,48 @@ export function tick(now = new Date(), since: Date | null = null): string[] {
 			log.warn({ task: t.name }, 'scheduled task still running, skipped');
 			continue;
 		}
-		t.running = true;
+		begin(t, now);
 		started.push(t.name);
-		void t
-			.run()
-			.catch((e: unknown) => log.error({ task: t.name, err: e }, 'scheduled task failed'))
-			.finally(() => (t.running = false));
+	}
+	// runs the panel's last end cut short: once their task is registered, repeated or reported
+	for (const name of [...cut]) {
+		const t = tasks.get(name);
+		if (!t) continue;
+		cut.delete(name);
+		if (!t.rerun) {
+			log.warn({ task: name }, 'scheduled task was cut short by the panel stopping');
+			note(() => ledger.cutShort(name));
+		} else if (!t.running) {
+			log.info({ task: name }, 'scheduled task cut short last time, running it again');
+			begin(t, now);
+			started.push(name);
+		}
 	}
 	return started;
+}
+
+/** Writing a run down must never stop the run or the tick. */
+function note(fn: () => void): void {
+	try {
+		fn();
+	} catch (e) {
+		log.warn({ err: (e as Error).message }, 'scheduled run not written down');
+	}
+}
+
+function begin(t: Task, now: Date): void {
+	t.running = true;
+	note(() => ledger.started(t.name, now));
+	void t
+		.run()
+		.then(
+			() => note(() => ledger.finished(t.name, new Date(), null)),
+			(e: unknown) => {
+				log.error({ task: t.name, err: e }, 'scheduled task failed');
+				note(() => ledger.finished(t.name, new Date(), e instanceof Error ? e.message : String(e)));
+			}
+		)
+		.finally(() => (t.running = false));
 }
 
 /**
@@ -93,10 +157,17 @@ export function startScheduler(
 	saved: { load: () => Date | null; save: (at: Date) => void } = {
 		load: () => null,
 		save: () => undefined
-	}
+	},
+	runs: Ledger = noLedger
 ): void {
 	if (timer) return;
+	ledger = runs;
 	lastTick = saved.load();
+	try {
+		for (const name of ledger.interrupted()) cut.add(name);
+	} catch (e) {
+		log.warn({ err: (e as Error).message }, 'interrupted scheduled runs not read');
+	}
 	const next = (): void => {
 		timer = setTimeout(
 			() => {
@@ -125,4 +196,6 @@ export function stopScheduler(): void {
 	timer = null;
 	lastTick = null;
 	tasks.clear();
+	cut.clear();
+	ledger = noLedger;
 }

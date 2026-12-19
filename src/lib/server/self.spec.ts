@@ -1,0 +1,39 @@
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('#lib/server/agent/client.js', () => ({
+	agent: {
+		call: vi.fn(() => Promise.resolve({ usage: { rssBytes: 50_000_000, cpuPct: 0.4 } }))
+	}
+}));
+vi.mock('#lib/shared/node/self-usage.js', () => ({
+	selfUsage: () => ({ rssBytes: 60_000_000, cpuPct: 1.5 })
+}));
+
+import { createDb, runMigrations } from './db/index.js';
+import { selfSample } from './db/schema.js';
+import { pruneSelf, sampleSelf, selfHistory } from './self.js';
+
+describe('panel self history', () => {
+	it('writes a row a minute and gives the last day in 15-minute averages', async () => {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		const now = Date.parse('2026-12-19T12:00:00Z');
+		expect(await sampleSelf(db, new Date(now - 60_000))).toBe(true);
+		// the same minute twice keeps one row
+		expect(await sampleSelf(db, new Date(now - 59_000))).toBe(true);
+		db.insert(selfSample)
+			.values({ at: new Date(now - 30 * 60_000).toISOString(), panelCpu: 3.5, panelRss: 1 })
+			.run();
+		db.insert(selfSample)
+			.values({ at: new Date(now - 2 * 86_400_000).toISOString(), panelCpu: 9, panelRss: 1 })
+			.run();
+		const h = selfHistory(db, now);
+		expect(h).toHaveLength(2);
+		expect(h[1]).toMatchObject({ panelCpu: 1.5, agentCpu: 0.4, agentRss: 50_000_000 });
+		expect(h[0]).toMatchObject({ panelCpu: 3.5, agentCpu: null });
+		expect(h.every((p) => Date.parse(p.at) % (15 * 60_000) === 0)).toBe(true);
+		// a week is kept
+		expect(await pruneSelf(db, now + 6 * 86_400_000)).toBe(1);
+		expect(db.select().from(selfSample).all()).toHaveLength(2);
+	});
+});

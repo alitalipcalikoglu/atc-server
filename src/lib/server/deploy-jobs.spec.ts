@@ -1,8 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDb, runMigrations } from './db/index.js';
 import { createSite, siteInput } from './sites.js';
-import { JobConflictError, getJob, resetJobs, type Job } from './jobs.js';
-import { archiveName, archivePath, startDeploy, uploadAndDeploy } from './deploy-jobs.js';
+import { JobConflictError, getJob, resetJobs, startJob, type Job } from './jobs.js';
+import * as m from '#lib/paraglide/messages.js';
+import {
+	archiveName,
+	archivePath,
+	deleteJobKind,
+	startDeploy,
+	uploadAndDeploy
+} from './deploy-jobs.js';
 import type { DeployOutcome } from './deploy.js';
 
 const db = createDb(':memory:');
@@ -65,6 +72,17 @@ describe('deploy jobs', () => {
 		const job = startDeploy('site', 'blog', { kind: 'git', actor: 'admin' }, runners);
 		await settle();
 		expect(getJob(job.id)).toMatchObject({ status: 'failed', error: 'health check failed' });
+	});
+
+	// a deploy started while the site was being deleted wrote into the folder that went away
+	it('refuses a deploy while the site is being deleted', async () => {
+		let finish = (): void => undefined;
+		startJob(deleteJobKind('site', 'blog'), () => new Promise<void>((r) => (finish = r)));
+		expect(() => startDeploy('site', 'blog', { kind: 'git', actor: 'admin' })).toThrow(
+			m.deploy_error_deleting()
+		);
+		finish();
+		await settle();
 	});
 
 	it('rejects an unknown target', () => {

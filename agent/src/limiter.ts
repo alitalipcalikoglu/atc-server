@@ -5,6 +5,7 @@
 // (the panel gave up on it) leaves the line without running.
 import type { OpName } from '../../src/lib/shared/agent/ops.ts';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
+import { opWait } from '../../src/lib/shared/node/self-usage.ts';
 
 export const HEAVY_OPS: ReadonlySet<OpName> = new Set<OpName>([
 	'fs.list',
@@ -47,6 +48,7 @@ export class Limiter {
 
 	/** Runs `fn` when a slot is free; rejects without running when `signal` aborts first. */
 	async run<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+		const asked = performance.now();
 		if (this.running >= this.max) {
 			if (this.waiting.length >= this.maxWaiting)
 				throw new AgentError('busy', 'too many heavy operations are waiting');
@@ -65,6 +67,8 @@ export class Limiter {
 				this.waiting.push(go);
 			});
 		}
+		// the wait for a slot, 0 when one was free: the Server page shows its last minute
+		opWait.add(performance.now() - asked);
 		this.running++;
 		try {
 			return await fn();

@@ -532,14 +532,27 @@ export async function removeProcesses(
 export async function destroyApp(
 	row: AppRow,
 	db: Db = getDb(),
-	a: Pick<typeof agent, 'call'> = agent
+	a: Pick<typeof agent, 'call'> = agent,
+	{ emit = () => undefined, signal }: { emit?: (line: string) => void; signal?: AbortSignal } = {}
 ): Promise<void> {
+	emit('stopping the processes');
 	await removeProcesses(row.id, a);
+	emit(`removing the user ${row.user}`);
 	await a
 		.call('users.delete', { name: row.user, removeHome: false }, { timeoutMs: 60_000 })
 		.catch(() => undefined);
+	emit(`deleting ${row.dir}`);
+	// stopped here, the record stays: deleting the app again finishes the work
 	await a
-		.call('fs.delete', { paths: [row.dir], recursive: true }, { timeoutMs: UNLIMITED_MS })
-		.catch(() => undefined);
+		.call(
+			'fs.delete',
+			{ paths: [row.dir], recursive: true },
+			{ timeoutMs: UNLIMITED_MS, ...(signal ? { signal } : {}) }
+		)
+		.catch((err: unknown) => {
+			if (signal?.aborted) throw err;
+		});
+	signal?.throwIfAborted();
 	deleteAppRow(row.id, db);
+	emit('removed the record');
 }

@@ -179,14 +179,39 @@ jobHooks.finished.push((j) => {
 	if ([APT_JOB, RESTIC_JOB, RCLONE_JOB].includes(j.kind) || j.kind.startsWith(`${DISK_JOB}:`))
 		depsCache.invalidate();
 });
-async function depsStatus(refresh: boolean): Promise<OpResult<'deps.status'>> {
+async function depsStatus(
+	refresh: boolean,
+	signal?: AbortSignal
+): Promise<OpResult<'deps.status'>> {
 	if (!refresh) return depsCache.get();
-	const value = await agent.call('deps.status', { refresh: true }, { timeoutMs: 360_000 });
+	const value = await agent.call(
+		'deps.status',
+		{ refresh: true },
+		{ timeoutMs: 360_000, ...(signal ? { signal } : {}) }
+	);
 	depsCache.set(value);
 	return value;
 }
 
-export async function loadDependencies(refresh = false): Promise<DependenciesData> {
+export const DEPS_CHECK_JOB = 'deps.check';
+
+/** Reads every version again (`apt update` first): a job, as a slow mirror takes minutes. */
+export function checkDependencies(): Job {
+	return startJob(
+		DEPS_CHECK_JOB,
+		async (emit, signal) => {
+			emit('apt-get update');
+			await loadDependencies(true, signal);
+			emit('versions read');
+		},
+		{ exclusive: true, cancellable: true }
+	);
+}
+
+export async function loadDependencies(
+	refresh = false,
+	signal?: AbortSignal
+): Promise<DependenciesData> {
 	// the fake "finds" the caddy update again on every refresh, so each E2E run starts the same
 	if (fake() && refresh) fakeUpgraded = false;
 	const raw = fake()
@@ -196,7 +221,7 @@ export async function loadDependencies(refresh = false): Promise<DependenciesDat
 				),
 				checkedAt: new Date().toISOString()
 			}
-		: await depsStatus(refresh);
+		: await depsStatus(refresh, signal);
 	const items = [panelItem(), ...raw.items.map(toView).filter((v) => v !== null)];
 	return {
 		items,

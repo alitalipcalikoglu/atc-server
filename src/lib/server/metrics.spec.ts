@@ -3,6 +3,7 @@ import { createDb, runMigrations } from './db/index.js';
 import { metricSample } from './db/schema.js';
 import {
 	average,
+	sampleSpan,
 	bucketStart,
 	history,
 	prune,
@@ -53,6 +54,41 @@ describe('metrics', () => {
 			cpuPct: 20
 		});
 	});
+	// a minute sampled every 5 s while quiet and every 15 s while busy averaged the quiet part 3×
+	it('weights samples by the time each stands for', () => {
+		const quiet = Array.from({ length: 6 }, (_, i) =>
+			toPoint(stats(`2026-01-01T00:00:${String(5 + i * 5).padStart(2, '0')}.000Z`, 10))
+		);
+		const busy = [45, 60].map((s) =>
+			toPoint(stats(new Date(Date.parse('2026-01-01T00:00:00.000Z') + s * 1000).toISOString(), 100))
+		);
+		const weights = [5_000, 5_000, 5_000, 5_000, 5_000, 5_000, 15_000, 15_000];
+		// 30 s at 10 % and 30 s at 100 %: 55 %, not the 32.5 % of a plain mean
+		expect(average([...quiet, ...busy], '2026-01-01T00:00:00.000Z', weights).cpuPct).toBe(55);
+		expect(sampleSpan(null)).toBe(5_000);
+		expect(sampleSpan(15_000)).toBe(15_000);
+		// the panel was down for an hour: the next sample does not stand for that hour
+		expect(sampleSpan(3_600_000)).toBe(15_000);
+	});
+
+	it('weights by time in the rollup itself', () => {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		const base = Date.parse('2026-01-01T00:00:00.000Z');
+		const at = (s: number, cpu: number) =>
+			db
+				.insert(metricSample)
+				.values({ ...toPoint(stats(new Date(base + s * 1000).toISOString(), cpu)), bucket: 'raw' })
+				.run();
+		for (let s = 0; s < 30; s += 5) at(s, 10);
+		at(45, 100);
+		at(59, 100);
+		rollup(db, 'raw', '1m', base + 90_000);
+		const [m] = history('24h', db, base + 90_000);
+		// 6 quiet samples (5 s each, the first one unknown = 5 s) and two busy ones of 15 s and 14 s
+		expect(m.cpuPct).toBeCloseTo((6 * 5 * 10 + 15 * 100 + 14 * 100) / (30 + 29), 0);
+	});
+
 	it('rolls raw samples into 1m and 15m buckets, leaving the current bucket open, and prunes', async () => {
 		const db = createDb(':memory:');
 		runMigrations(db);
