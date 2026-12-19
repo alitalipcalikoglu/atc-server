@@ -184,6 +184,12 @@ export async function safeFetch(
 		timeoutMs?: number;
 		/** Body cap; the default suits notification targets, API list pages need more. */
 		maxBytes?: number;
+		/**
+		 * A 3xx answer is never followed (its target is not checked against the policy). `refuse`
+		 * (default) throws; `return` hands it back as an answer, for callers that only judge the
+		 * status, such as uptime checks.
+		 */
+		redirects?: 'refuse' | 'return';
 	},
 	policy: TargetPolicy = {}
 ): Promise<SafeResponse> {
@@ -218,7 +224,7 @@ export async function safeFetch(
 				}
 			}
 		}
-		if (res.status >= 300 && res.status < 400)
+		if (res.status >= 300 && res.status < 400 && init.redirects !== 'return')
 			throw new UnsafeTargetError(`redirect to ${res.headers.get('location') ?? '?'} refused`);
 		return { status: res.status, headers: res.headers as unknown as Headers, text, truncated };
 	} catch (e) {

@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createDb, runMigrations } from './db/index.js';
@@ -21,6 +23,7 @@ vi.mock('#lib/server/notify/events.js', () => ({
 import { site, uptimeCheck, uptimeSample } from './db/schema.js';
 import { createSite, siteInput } from './sites.js';
 import {
+	realProbe,
 	getCheck,
 	isDue,
 	judge,
@@ -97,6 +100,27 @@ describe('judging an answer', () => {
 		expect(judge({ expectStatus: null, keyword: 'Welcome' }, 200, 'Oops')).toBe(
 			'keyword not found'
 		);
+	});
+
+	// regression (user report): judge() took a 3xx as up but safeFetch threw on it, so a healthy
+	// site that redirects (http → https, / → /login) was marked down
+	it('takes a redirecting site as up without following it', async () => {
+		const srv = createServer((req, res) => {
+			res.writeHead(301, { location: 'https://example.test/login' }).end();
+		});
+		await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+		try {
+			const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`;
+			const check = { url, timeoutMs: 3000, expectStatus: null, keyword: null };
+			const row = check as unknown as Parameters<typeof realProbe>[0];
+			expect(await realProbe(row)).toMatchObject({ ok: true, status: 301, error: null });
+			const keyword = { ...check, keyword: 'Welcome' } as unknown as typeof row;
+			const r = await realProbe(keyword);
+			expect(r.ok).toBe(false);
+			expect(r.error).toContain('redirect to https://example.test/login');
+		} finally {
+			srv.close();
+		}
 	});
 
 	it('counts as down only after two failures in a row and as up after one success', () => {

@@ -162,10 +162,15 @@ export function setCheckEnabled(id: string, on: boolean, db: Db = getDb()): void
 export function judge(
 	check: Pick<UptimeCheckRow, 'expectStatus' | 'keyword'>,
 	status: number,
-	body: string
+	body: string,
+	location: string | null = null
 ): string | null {
 	const statusOk = check.expectStatus === null ? status < 500 : status === check.expectStatus;
 	if (!statusOk) return `HTTP ${status}`;
+	// the keyword is on the page the redirect leads to, which is not fetched: say so instead of
+	// "keyword not found"
+	if (check.keyword && status >= 300 && status < 400)
+		return `HTTP ${status} redirect to ${location ?? '?'}; point the check at the final address to look for the keyword`;
 	if (check.keyword && !body.includes(check.keyword)) return 'keyword not found';
 	return null;
 }
@@ -184,11 +189,13 @@ export const realProbe: Prober = async (check) => {
 				method: 'GET',
 				timeoutMs: check.timeoutMs,
 				maxBytes: check.keyword ? KEYWORD_BYTES : 1024,
-				headers: { accept: 'text/html,*/*' }
+				headers: { accept: 'text/html,*/*' },
+				// a site that redirects (http → https, / → /login) is up: judge the 3xx, do not follow it
+				redirects: 'return'
 			},
 			{ allowHttp: true, allowPrivate: true }
 		);
-		const problem = judge(check, res.status, res.text);
+		const problem = judge(check, res.status, res.text, res.headers.get('location'));
 		return { ok: problem === null, status: res.status, ms: ms(), error: problem };
 	} catch (e) {
 		return { ok: false, status: null, ms: ms(), error: errText(e) };
