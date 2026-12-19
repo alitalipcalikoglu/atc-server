@@ -1,5 +1,5 @@
 // WireGuard pieces shared by the panel and the agent: IPv4 subnet arithmetic, the three config
-// texts (the server's wg-quick file, the peer set for `wg syncconf`, a device's file), the
+// texts (the server's wg-quick file, a device's file), the
 // `wg show dump` parser and the private DNS file. Pure: no I/O.
 import { z } from 'zod';
 
@@ -94,18 +94,6 @@ export function serverConf(o: {
 	return [
 		'# Written by ATC Server; changes here are replaced.',
 		`[Interface]\nAddress = ${o.address}/${bits}\nListenPort = ${o.port}\nPrivateKey = ${o.privateKey}\n`,
-		...o.peers.map(peerBlock)
-	].join('\n');
-}
-
-/** The same peers in `wg` format, for `wg syncconf` (changes devices without dropping the link). */
-export function syncConf(o: {
-	privateKey: string;
-	port: number;
-	peers: readonly VpnPeer[];
-}): string {
-	return [
-		`[Interface]\nListenPort = ${o.port}\nPrivateKey = ${o.privateKey}\n`,
 		...o.peers.map(peerBlock)
 	].join('\n');
 }

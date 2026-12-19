@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { taggedRuleArgs } from '../os/ufw.ts';
-import { dockerGuardArgs, taggedDockerRules, vpnFirewallRules, VPN_TAG } from './vpn.ts';
+import { exec } from '../exec.ts';
+import { dockerGuardArgs, syncArgs, taggedDockerRules, vpnFirewallRules, VPN_TAG } from './vpn.ts';
 
 const KEY = 'yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=';
 const base = {
@@ -58,5 +59,19 @@ describe('vpn guards', () => {
 			'-A DOCKER-USER -j RETURN'
 		].join('\n');
 		expect(taggedDockerRules(listing)).toEqual([['-D', ...add.slice(1)]]);
+	});
+});
+
+describe('wg syncconf', () => {
+	// regression: `wg syncconf wg0 /dev/stdin` exited with 1 on every device change, because a
+	// child's stdin from Node is a socket that cannot be opened as /dev/stdin
+	it('reads the stripped file through a pipe, never /dev/stdin', async () => {
+		const args = syncArgs('wg0');
+		expect(args.join(' ')).not.toContain('/dev/stdin');
+		expect(args.at(-1)).toBe('wg0');
+		// the same shell shape with stand-ins for wg and wg-quick
+		const script = args[1]!.replace('wg syncconf "$1"', 'cat').replace('wg-quick strip', 'echo');
+		const r = await exec('bash', ['-c', script, 'atc-vpn', 'wg0']);
+		expect(r.stdout.trim()).toBe('wg0');
 	});
 });

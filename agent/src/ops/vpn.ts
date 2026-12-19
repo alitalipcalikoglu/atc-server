@@ -12,13 +12,7 @@ import { log } from '../log.ts';
 import type { TaggedRule } from '../os/types.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { OpParams } from '../../../src/lib/shared/agent/ops.ts';
-import {
-	VPN_INTERFACE,
-	dnsmasqConf,
-	parseDump,
-	serverConf,
-	syncConf
-} from '../../../src/lib/shared/vpn.ts';
+import { VPN_INTERFACE, dnsmasqConf, parseDump, serverConf } from '../../../src/lib/shared/vpn.ts';
 
 const WG_DIR = '/etc/wireguard';
 const WG_CONF = `${WG_DIR}/${VPN_INTERFACE}.conf`;
@@ -164,6 +158,17 @@ defineOp('vpn.install', async (_p, ctx) => {
 	return { ok: true as const };
 });
 
+/**
+ * `wg syncconf` fed from the file just written, as wg-quick(8) shows. Not `/dev/stdin`: Node hands a
+ * child its stdin as a socket, which `wg` cannot open (it failed with exit 1 on every device change).
+ */
+export const syncArgs = (iface: string): string[] => [
+	'-c',
+	'wg syncconf "$1" <(wg-quick strip "$1")',
+	'atc-vpn',
+	iface
+];
+
 defineOp('vpn.apply', async (p) => {
 	if (!(await hasProgram('wg'))) throw new AgentError('not_found', 'WireGuard is not installed');
 	if (p.enabled) {
@@ -173,10 +178,7 @@ defineOp('vpn.apply', async (p) => {
 		await writeSecretFile(WG_CONF, next, 0o600);
 		if ((await linkUp()) && linkShape(before) === linkShape(next))
 			// devices changed only: the link stays up for everyone else
-			await exec('wg', ['syncconf', VPN_INTERFACE, '/dev/stdin'], {
-				input: syncConf(p),
-				timeoutMs: 15_000
-			});
+			await exec('bash', syncArgs(VPN_INTERFACE), { timeoutMs: 15_000 });
 		else {
 			await systemctl(['enable', WG_UNIT]);
 			await systemctl(['restart', WG_UNIT]);

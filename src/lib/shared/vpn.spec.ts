@@ -9,7 +9,6 @@ import {
 	parseDump,
 	parseSubnet,
 	serverConf,
-	syncConf,
 	wgKey
 } from './vpn.js';
 
@@ -49,7 +48,7 @@ describe('vpn subnet', () => {
 });
 
 describe('vpn config texts', () => {
-	it('writes the server, sync and device files', () => {
+	it('writes the server and device files', () => {
 		const server = serverConf({
 			privateKey: KEY,
 			address: '10.88.0.1',
@@ -59,8 +58,6 @@ describe('vpn config texts', () => {
 		});
 		expect(server).toContain('Address = 10.88.0.1/24');
 		expect(server).toContain('AllowedIPs = 10.88.0.2/32');
-		const sync = syncConf({ privateKey: KEY, port: 51820, peers: [PEER] });
-		expect(sync).not.toContain('Address');
 		const device = clientConf({
 			privateKey: KEY,
 			address: '10.88.0.2',
