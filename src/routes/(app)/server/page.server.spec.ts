@@ -31,8 +31,12 @@ vi.mock('#lib/server/system-settings-actions.js', () => ({
 
 vi.mock('#lib/server/remote-disks.js', () => ({ listRemoteDisks: () => Promise.resolve([]) }));
 vi.mock('#lib/server/disk-quota.js', () => ({ quotaStatus: () => Promise.resolve(null) }));
+const order = vi.hoisted(() => [] as string[]);
 vi.mock('#lib/server/system-updates-view.js', () => ({
-	systemUpdatesView: () => Promise.resolve({ updates: { packages: [] }, upgradeJobId: null })
+	systemUpdatesView: () => {
+		order.push('updates');
+		return Promise.resolve({ updates: { packages: [] }, upgradeJobId: null });
+	}
 }));
 // the tasks tab reads the database: the page's other tabs are tested here
 vi.mock('#lib/server/task-actions.js', () => ({
@@ -116,5 +120,22 @@ describe('/server load', () => {
 		expect(monitor.loadInfo).not.toHaveBeenCalled();
 		const overview = await run();
 		expect(overview.settings).toBeNull();
+	});
+
+	// regression (user report): the settings tab waited for the settings before it asked for the
+	// update list; the two agent reads now run side by side
+	it('settings tab: starts both reads before either answers', async () => {
+		monitor.agentReady.mockReturnValue(true);
+		order.length = 0;
+		let answer!: (v: unknown) => void;
+		settings.loadSystemSettings.mockImplementation(() => {
+			order.push('settings');
+			return new Promise((ok) => (answer = ok));
+		});
+		const page = run('?tab=settings');
+		await new Promise((r) => setTimeout(r, 0));
+		expect(order).toEqual(['settings', 'updates']);
+		answer({});
+		expect((await page).updatesView).not.toBeNull();
 	});
 });

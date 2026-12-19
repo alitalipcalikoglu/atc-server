@@ -45,6 +45,10 @@ export const load: PageServerLoad = async (event) => {
 		agentUp && tab === 'disks'
 			? await Promise.all([loadDisks(), listRemoteDisks(), quotaStatus().catch(() => null)])
 			: [null, [], null];
+	const [settings, updatesView] =
+		agentUp && tab === 'settings'
+			? await Promise.all([loadSystemSettings(), systemUpdatesView()])
+			: [null, null];
 	return {
 		tab,
 		agentUp,
@@ -55,8 +59,8 @@ export const load: PageServerLoad = async (event) => {
 		remoteDisks,
 		quota,
 		tasks: tab === 'tasks' ? await loadTasks() : null,
-		settings: agentUp && tab === 'settings' ? await loadSystemSettings() : null,
-		updatesView: agentUp && tab === 'settings' ? await systemUpdatesView() : null
+		settings,
+		updatesView
 	};
 };
 

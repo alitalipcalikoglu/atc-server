@@ -64,15 +64,29 @@ export const load: PageServerLoad = async (event) => {
 		.enum(TABS)
 		.catch('overview')
 		.parse(event.url.searchParams.get('tab') ?? undefined);
-	const list = await appProcessList(row).catch(() => undefined);
+	// the agent reads below are independent: they run side by side, each only for its tab
+	const none = Promise.resolve(null);
+	const listing = appProcessList(row).catch(() => undefined);
+	const [list, releaseDirs, files, config, scripts, writes, disk] = await Promise.all([
+		listing,
+		// what the deploys left on disk: sizes per release, leftovers without a record, failed attempts
+		tab === 'releases' ? listReleaseDirs(row.dir).catch(() => []) : Promise.resolve([]),
+		// the Files tab browses the app directory only and opens at the current release
+		tab === 'files' ? loadFileList(event.url, row.dir, row.currentRelease) : none,
+		tab === 'files' && row.currentRelease ? configFiles(row.currentRelease) : Promise.resolve([]),
+		// the Deploy tab lists the release's package.json scripts with a run button each
+		tab === 'deploy' && row.currentRelease
+			? listPackageScripts(row.currentRelease)
+			: Promise.resolve([]),
+		tab === 'overview' ? releaseWrites(row).catch(() => []) : Promise.resolve([]),
+		(tab === 'overview' || tab === 'settings') && row.diskLimitMb ? userDiskUse(row.user) : none
+	]);
 	const p = list === undefined ? undefined : aggregateProcesses(list);
 	const source = appSource(row);
 	// the releases tab needs every record for the cleanup counts, but never the logs
 	const allDeploys =
 		tab === 'releases' ? listDeploySummaries(row.id, ALL_DEPLOYS, undefined, 'app') : [];
 	const deploys = allDeploys.slice(0, RELEASES_SHOWN);
-	// what the deploys left on disk: sizes per release, leftovers without a record, failed attempts
-	const releaseDirs = tab === 'releases' ? await listReleaseDirs(row.dir).catch(() => []) : [];
 	const dirOf = (path: string | null) => releaseDirs.find((d) => d.path === path);
 	const failed = allDeploys.filter((d) => d.status === 'failed');
 	const failedDirs = new Set(
@@ -86,14 +100,10 @@ export const load: PageServerLoad = async (event) => {
 		tab === 'releases' && releaseParam && RELEASE_NAME_RE.test(releaseParam)
 			? releaseDirs.find((d) => d.name === releaseParam)
 			: undefined;
-	const releaseFiles = openDir ? await loadFileList(event.url, openDir.path) : null;
-	const logs = tab === 'logs' ? await appLogs(row, LOG_LINES, list).catch(() => null) : null;
-	// the Files tab browses the app directory only and opens at the current release
-	const files = tab === 'files' ? await loadFileList(event.url, row.dir, row.currentRelease) : null;
-	const config = tab === 'files' && row.currentRelease ? await configFiles(row.currentRelease) : [];
-	// the Deploy tab lists the release's package.json scripts with a run button each
-	const scripts =
-		tab === 'deploy' && row.currentRelease ? await listPackageScripts(row.currentRelease) : [];
+	const [releaseFiles, logs] = await Promise.all([
+		openDir ? loadFileList(event.url, openDir.path) : none,
+		tab === 'logs' ? appLogs(row, LOG_LINES, list).catch(() => null) : none
+	]);
 	return {
 		tab,
 		files,
@@ -116,11 +126,8 @@ export const load: PageServerLoad = async (event) => {
 			name: entryName(row.id, x.name) ?? x.name,
 			...summarizeProcess(x)
 		})),
-		writes: tab === 'overview' ? await releaseWrites(row).catch(() => []) : [],
-		disk:
-			(tab === 'overview' || tab === 'settings') && row.diskLimitMb
-				? await userDiskUse(row.user)
-				: null,
+		writes,
+		disk,
 		sites:
 			tab === 'overview'
 				? listSites()

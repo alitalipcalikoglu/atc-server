@@ -48,15 +48,19 @@ export const load: PageServerLoad = async (event) => {
 	const ready = status?.installed === true && status.running;
 	// a stopped or unreachable engine shows its own state instead of failing the page
 	const guard = <T>(work: Promise<T>, fallback: T): Promise<T> => work.catch(() => fallback);
+	// the containers tab needs the network names too, for the create dialog: read side by side
+	const [containers, networkNamesList] =
+		ready && tab === 'containers'
+			? await Promise.all([guard(containerSummaries(), []), guard(networkNames(), [])])
+			: [[], []];
 	return {
 		tab,
 		status,
-		containers: ready && tab === 'containers' ? await guard(containerSummaries(), []) : [],
+		containers,
 		images: ready && tab === 'images' ? await guard(imageSummaries(), []) : [],
 		volumes: ready && tab === 'volumes' ? await guard(volumeSummaries(), []) : [],
 		networks: ready && tab === 'networks' ? await guard(networkSummaries(), []) : [],
-		// the containers tab needs only the network names, for the create dialog
-		networkNames: ready && tab === 'containers' ? await guard(networkNames(), []) : [],
+		networkNames: networkNamesList,
 		stacks: ready && tab === 'stacks' ? await guard(stackSummaries(), []) : [],
 		impact: ready && tab === 'settings' ? await guard(pruneImpact(), null) : null,
 		dnsReady: dnsSettings() !== null
