@@ -187,7 +187,7 @@
 		columns={[
 			{ label: m.store_col_template(), main: true, wrap: true, cell: nameCell },
 			{ label: m.store_col_version(), text: (t: OwnTemplateView) => t.version },
-			{ label: m.store_col_source(), hideBelow: 'md', wrap: true, cell: sourceCell },
+			{ label: m.store_col_source(), hideBelow: 'md', wrap: true, wide: true, cell: sourceCell },
 			{
 				label: m.store_col_category(),
 				hideBelow: 'md',

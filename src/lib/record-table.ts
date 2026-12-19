@@ -25,6 +25,8 @@ export interface RecordColumn<T> {
 	muted?: boolean;
 	/** Long values break into lines instead of widening the table. */
 	wrap?: boolean;
+	/** A cell of several lines (an address, a date): keeps a readable width beside a `main` column. */
+	wide?: boolean;
 	/** One line of limited width ending in "…"; pair it with `title`. */
 	truncate?: boolean;
 	title?: (row: T) => string;

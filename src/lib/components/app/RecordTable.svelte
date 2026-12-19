@@ -50,7 +50,8 @@
 	};
 	const headClass = (c: RecordColumn<T>) => [
 		c.hideBelow && hidden[c.hideBelow],
-		c.right && 'text-right'
+		c.right && 'text-right',
+		c.wide && 'min-w-64 max-w-sm'
 	];
 </script>
 
@@ -91,7 +92,8 @@
 								// never narrower than a name with its badge: the table scrolls instead
 								c.main && 'w-full max-w-0 min-w-0 pr-4 sm:min-w-56',
 								c.wrap && 'whitespace-normal',
-								c.wrap && (c.main ? 'break-words' : 'break-all'),
+								// a wide cell breaks between words; a part that must break anywhere (an address) says so itself
+								c.wrap && (c.main || c.wide ? 'break-words' : 'break-all'),
 								c.truncate && 'max-w-xs truncate',
 								c.mono && 'font-mono',
 								c.muted && 'text-muted-foreground'

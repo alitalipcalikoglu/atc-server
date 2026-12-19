@@ -333,6 +333,9 @@ ownTest(
 		await rowMenu(tpl, 'Kaynağı şimdi denetle');
 		await expect(page.getByText('notes: kaynakta yeni sürüm var')).toBeVisible();
 		await expect(tpl).toContainText('Kaynakta yeni sürüm');
+		// regression: the source column was squeezed by the name column, dates broke mid-number
+		const sourceCell = tpl.locator('td').nth(2);
+		expect((await sourceCell.boundingBox())!.width).toBeGreaterThanOrEqual(256);
 		await rowMenu(tpl, 'Yeni sürümü incele…');
 		const review = page.getByRole('dialog');
 		await expect(review).toContainText('notes kaynaktaki sürüme güncellensin mi?');
