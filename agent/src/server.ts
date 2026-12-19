@@ -13,6 +13,7 @@ import {
 	type ServerFrame
 } from '../../src/lib/shared/agent/protocol.ts';
 import { log } from './log.ts';
+import { withSignal } from './cancel.ts';
 
 export type ServerOptions = {
 	socketPath: string;
@@ -89,9 +90,11 @@ export async function handleLine(
 			signal: ac.signal
 		};
 		const run = (): Promise<unknown> =>
-			WORKER_OPS.has(op)
-				? runInWorker(op, p.data, ctx)
-				: (def.handler as (a: unknown, c: unknown) => Promise<unknown>)(p.data, ctx);
+			withSignal(ac.signal, () =>
+				WORKER_OPS.has(op)
+					? runInWorker(op, p.data, ctx)
+					: (def.handler as (a: unknown, c: unknown) => Promise<unknown>)(p.data, ctx)
+			);
 		const result: unknown = HEAVY_OPS.has(op) ? await heavy.run(run, ac.signal) : await run();
 		const checked = def.result.safeParse(result);
 		if (!checked.success) {

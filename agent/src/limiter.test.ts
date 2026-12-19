@@ -30,4 +30,14 @@ describe('Limiter', () => {
 		expect(await Promise.all([b, d])).toEqual(['b', 'd']);
 		expect(l.active).toBe(0);
 	});
+
+	it('refuses new work at once when the waiting line is full', async () => {
+		const l = new Limiter(1, 1);
+		let release = (): void => {};
+		const first = l.run(() => new Promise<string>((r) => (release = () => r('a'))));
+		const second = l.run(() => Promise.resolve('b'));
+		await expect(l.run(() => Promise.resolve('c'))).rejects.toMatchObject({ code: 'busy' });
+		release();
+		expect(await Promise.all([first, second])).toEqual(['a', 'b']);
+	});
 });

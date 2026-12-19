@@ -1,7 +1,17 @@
 // Scheduled tasks: each is a systemd service (the command, as its user, in the background-work
 // slice) started by a timer. A small recorder notes each run's start and end with systemd's
 // invocation id, so the panel can list the runs and read each one's output from the journal.
-import { chmod, chown, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import {
+	chmod,
+	chown,
+	open,
+	readdir,
+	readFile,
+	rename,
+	rm,
+	stat,
+	writeFile
+} from 'node:fs/promises';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -44,7 +54,8 @@ else
 	st=$(printf '%s' "\${EXIT_STATUS:-}" | tr -cd 'A-Za-z0-9')
 	printf '{"inv":"%s","event":"stop","at":"%s","result":"%s","status":"%s"}\\n' "$inv" "$now" "$res" "$st" >> "$f"
 fi
-tail -n 400 "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+# append only; trimmed (a new file) once it passes 64 KiB, so the agent can read just the new lines
+if [ "$(wc -c < "$f")" -gt 65536 ]; then tail -n 300 "$f" > "$f.tmp" && mv "$f.tmp" "$f"; fi
 `;
 
 /** Single quotes for the shell: everything literal, a quote closed, escaped and reopened. */
@@ -255,11 +266,61 @@ defineOp('tasks.sync', async (p) => {
 	return { problems };
 });
 
+/** Where the next read of a run log starts: the file (device:inode) and a byte offset in it. */
+export type RunCursor = { file: string; offset: number };
+
+/**
+ * The runs a log holds past `cursor`, and the cursor for next time. Only the new bytes are read;
+ * a trimmed log is a new file (another inode) and is read whole. The cursor stops at the start of
+ * a run that has not ended, so its start and end are read together later (systemd never runs two
+ * of one unit at once, so only the newest run can be open).
+ */
+export async function readRunLog(
+	id: string,
+	path: string,
+	cursor: RunCursor | undefined
+): Promise<{ runs: RunRecord[]; cursor: RunCursor | null }> {
+	const st = await stat(path).catch(() => null);
+	if (!st) return { runs: [], cursor: null };
+	const file = `${st.dev}:${st.ino}`;
+	const from = cursor && cursor.file === file && cursor.offset <= st.size ? cursor.offset : 0;
+	if (from === st.size) return { runs: [], cursor: { file, offset: from } };
+	const fh = await open(path, 'r');
+	let buf: Buffer;
+	try {
+		buf = Buffer.alloc(st.size - from);
+		const { bytesRead } = await fh.read(buf, 0, buf.length, from);
+		buf = buf.subarray(0, bytesRead);
+	} finally {
+		await fh.close();
+	}
+	// a line still being written waits for the next read
+	const end = buf.lastIndexOf(0x0a) + 1;
+	let open_: { at: number; inv: string } | null = null;
+	let pos = 0;
+	while (pos < end) {
+		const nl = buf.indexOf(0x0a, pos);
+		const line = buf.subarray(pos, nl).toString('utf8');
+		const m = /"inv":"([0-9a-f]{32})","event":"(start|stop)"/.exec(line);
+		if (m?.[2] === 'start') open_ = { at: pos, inv: m[1]! };
+		else if (m?.[2] === 'stop' && open_?.inv === m[1]) open_ = null;
+		pos = nl + 1;
+	}
+	const runs = parseRunLog(id, buf.subarray(0, end).toString('utf8')).filter(
+		(r) => r.inv !== open_?.inv
+	);
+	return { runs, cursor: { file, offset: from + (open_ ? open_.at : end) } };
+}
+
 defineOp('tasks.runs', async (p) => {
 	const runs: RunRecord[] = [];
-	for (const id of p.ids)
-		runs.push(...parseRunLog(id, await readFile(`${RUN_DIR}/${id}.jsonl`, 'utf8').catch(() => '')));
-	return { runs };
+	const cursors: Record<string, RunCursor> = {};
+	for (const id of p.ids) {
+		const r = await readRunLog(id, `${RUN_DIR}/${id}.jsonl`, p.cursors?.[id]);
+		runs.push(...r.runs);
+		if (r.cursor) cursors[id] = r.cursor;
+	}
+	return { runs, cursors };
 });
 
 /** The last lines a run printed, at most 16 KiB. */

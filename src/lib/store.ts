@@ -172,6 +172,22 @@ export type StoreItem = {
 	installed: number;
 };
 
+/** Templates on one page of the store. */
+export const STORE_PAGE_SIZE = 24;
+
+/** One page of the store as the server searched and filtered it. */
+export type StorePage = {
+	items: StoreItem[];
+	/** Matches over all pages. */
+	total: number;
+	/** Templates in the store, before search and filter. */
+	all: number;
+	page: number;
+	pages: number;
+	/** Categories that have at least one template. */
+	categories: StoreCategory[];
+};
+
 export type StoreInstallView = {
 	stack: string;
 	ref: string;

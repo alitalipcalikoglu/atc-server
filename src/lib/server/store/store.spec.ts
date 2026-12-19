@@ -6,6 +6,7 @@ import {
 	fillIn,
 	newerVersion,
 	ownTemplateView,
+	STORE_PAGE_SIZE,
 	TEMPLATE_STARTER,
 	templateSchema,
 	type StoreTemplate
@@ -15,14 +16,17 @@ import {
 	builtinCount,
 	builtinTemplates,
 	envFile,
+	findTemplate,
 	panelValues,
-	resolveAnswers
+	resolveAnswers,
+	searchStore
 } from './store.js';
 import {
 	addCatalog,
 	loadCatalog,
 	parseCatalog,
 	refreshCatalog,
+	removeOwnTemplate,
 	saveOwnTemplate,
 	sha256Hex,
 	SourceError,
@@ -198,5 +202,37 @@ describe('catalogs and own templates', () => {
 		const own = allTemplates(db).filter((t) => t.source === 'custom');
 		expect(own.map((t) => t.template.id).sort()).toEqual(['mine-2', 'other']);
 		expect(() => saveOwnTemplate(tpl({ id: 'other' }), 'mine-2', db)).toThrow(SourceError);
+	});
+});
+
+describe('store listing', () => {
+	it('searches, filters and pages on the server, sending one page only', () => {
+		for (let i = 0; i < 40; i++)
+			saveOwnTemplate(tpl({ id: `own-${i}`, name: `Own ${i}`, category: 'other' }), null, db);
+		const all = builtinCount() + 40;
+		const first = searchStore('tr', { q: '', category: null, page: 1 }, db);
+		expect(first).toMatchObject({ all, total: all, page: 1 });
+		expect(first.items).toHaveLength(STORE_PAGE_SIZE);
+		expect(first.pages).toBe(Math.ceil(all / STORE_PAGE_SIZE));
+		const last = searchStore('tr', { q: '', category: null, page: 999 }, db);
+		expect(last.page).toBe(first.pages); // past the end shows the last page
+		const other = searchStore('tr', { q: '', category: 'other', page: 1 }, db);
+		expect(other.items.every((i) => i.category === 'other')).toBe(true);
+		expect(other.total).toBeGreaterThanOrEqual(40);
+		const hit = searchStore('tr', { q: 'GHOST', category: null, page: 1 }, db);
+		expect(hit.items.map((i) => i.id)).toEqual(['ghost']);
+		expect(hit.categories).toContain('other');
+		expect(searchStore('tr', { q: 'nothing-like-this', category: null, page: 1 }, db).total).toBe(
+			0
+		);
+	});
+
+	it('finds one template by reference and sees changes to the sources at once', () => {
+		expect(findTemplate('builtin/ghost', db)?.template.name).toBe('Ghost');
+		expect(findTemplate('custom/mine', db)).toBeUndefined();
+		saveOwnTemplate(tpl({ id: 'mine' }), null, db);
+		expect(findTemplate('custom/mine', db)?.template.id).toBe('mine');
+		removeOwnTemplate('mine', db);
+		expect(findTemplate('custom/mine', db)).toBeUndefined();
 	});
 });

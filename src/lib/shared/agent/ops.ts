@@ -50,6 +50,8 @@ export type FsEntry = z.infer<typeof fsEntry>;
 export const unixName = z.string().regex(/^[a-z_][a-z0-9_-]{0,31}$/);
 /** A scheduled task: also its unit name `atc-task-<id>`. */
 export const TASK_ID = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/);
+/** A position in a task's run log: the file (device:inode) and a byte offset. */
+const RUN_CURSOR = z.object({ file: z.string().max(64), offset: z.number().int().min(0) }).strict();
 /** RFC 1123 host name: dot-separated labels of lowercase letters, digits and inner dashes. */
 export const HOUR_MINUTE_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 export const LOCALE_RE = /^[A-Za-z]{1,8}(?:_[A-Z]{2})?(?:\.(?:UTF-8|utf8))?(?:@[a-z]+)?$/;
@@ -1569,8 +1571,15 @@ export const ops = {
 		result: z.object({ problems: z.array(z.object({ id: z.string(), error: z.string() })) })
 	},
 	'tasks.runs': {
-		params: z.object({ ids: z.array(TASK_ID).max(500) }).strict(),
+		params: z
+			.object({
+				ids: z.array(TASK_ID).max(500),
+				/** Where the last read of each log stopped: only what came after is read and sent. */
+				cursors: z.record(TASK_ID, RUN_CURSOR).optional()
+			})
+			.strict(),
 		result: z.object({
+			cursors: z.record(z.string(), RUN_CURSOR).default({}),
 			runs: z.array(
 				z.object({
 					id: z.string(),

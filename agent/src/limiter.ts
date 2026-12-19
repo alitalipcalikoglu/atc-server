@@ -25,12 +25,17 @@ export const HEAVY_OPS: ReadonlySet<OpName> = new Set<OpName>([
 	'system.processes'
 ]);
 export const HEAVY_PARALLEL = 4;
+/** Heavy ops that may wait for a slot; past it a new one is refused at once instead of piling up. */
+export const HEAVY_QUEUE_MAX = 64;
 
 export class Limiter {
 	private running = 0;
 	private readonly waiting: (() => void)[] = [];
 
-	constructor(private readonly max: number) {}
+	constructor(
+		private readonly max: number,
+		private readonly maxWaiting = Infinity
+	) {}
 
 	get active(): number {
 		return this.running;
@@ -42,6 +47,8 @@ export class Limiter {
 	/** Runs `fn` when a slot is free; rejects without running when `signal` aborts first. */
 	async run<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
 		if (this.running >= this.max) {
+			if (this.waiting.length >= this.maxWaiting)
+				throw new AgentError('busy', 'too many heavy operations are waiting');
 			await new Promise<void>((resolve, reject) => {
 				const go = () => {
 					signal?.removeEventListener('abort', drop);
@@ -67,4 +74,4 @@ export class Limiter {
 	}
 }
 
-export const heavy = new Limiter(HEAVY_PARALLEL);
+export const heavy = new Limiter(HEAVY_PARALLEL, HEAVY_QUEUE_MAX);

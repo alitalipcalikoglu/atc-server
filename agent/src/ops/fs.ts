@@ -25,6 +25,7 @@ import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol
 import { DEFAULT_REPO_PATH, FS_LIST_MAX, type FsEntry } from '../../../src/lib/shared/agent/ops.ts';
 import { sortEntries } from '../../../src/lib/shared/fs-sort.ts';
 import { mapLimit } from '../../../src/lib/shared/limit.ts';
+import { throwIfCancelled } from '../cancel.ts';
 
 // ---- users/groups cache -----------------------------------------------------------------------
 let idCache: { users: Map<number, string>; groups: Map<number, string>; at: number } | null = null;
@@ -123,6 +124,7 @@ defineOp('fs.list', async (p) => {
 				}))
 			: (
 					await mapLimit(shown, LIST_STAT_PARALLEL, async (d) => {
+						throwIfCancelled();
 						const st = await lstat(join(path, d.name)).catch(() => null);
 						return st
 							? {
@@ -135,9 +137,10 @@ defineOp('fs.list', async (p) => {
 					})
 				).filter((k) => k !== null);
 	const page = sortEntries(keys, sort, order).slice(offset, offset + limit);
-	const entries = await mapLimit(page, LIST_STAT_PARALLEL, (k) =>
-		entry(join(path, k.name)).catch(() => null)
-	);
+	const entries = await mapLimit(page, LIST_STAT_PARALLEL, (k) => {
+		throwIfCancelled();
+		return entry(join(path, k.name)).catch(() => null);
+	});
 	return {
 		path,
 		total: keys.length,

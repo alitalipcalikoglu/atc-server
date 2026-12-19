@@ -15,12 +15,17 @@ const state = vi.hoisted(() => ({
 		finishedAt: string;
 		result: string;
 		code: number;
-	}[]
+	}[],
+	agentCursors: Object.fromEntries<{ file: string; offset: number }>([]),
+	sentCursors: [] as Record<string, unknown>[]
 }));
 vi.mock('#lib/server/agent/client.js', () => ({
 	agent: {
-		call: (op: string) =>
-			Promise.resolve(op === 'tasks.runs' ? { runs: state.agentRuns } : { output: '' })
+		call: (op: string, params: { cursors?: Record<string, unknown> }) => {
+			if (op !== 'tasks.runs') return Promise.resolve({ output: '' });
+			state.sentCursors.push(params.cursors ?? {});
+			return Promise.resolve({ runs: state.agentRuns, cursors: state.agentCursors });
+		}
 	}
 }));
 vi.mock('#lib/server/db/index.js', async (importActual) => ({
@@ -155,6 +160,18 @@ describe('task runs', () => {
 		state.agentRuns.push(run(RUNS_KEPT + 10));
 		expect(await collectRuns()).toBe(1);
 		expect(state.notified).toHaveLength(RUNS_KEPT + 11);
+	});
+
+	it('asks the agent only for what its run logs gained since the last look', async () => {
+		process.env.ATC_E2E_FAKE_STATS = '0';
+		const t = createTask({ ...input, name: 'Cursor' });
+		state.agentRuns = [];
+		state.sentCursors = [];
+		state.agentCursors = { [t.id]: { file: '1:42', offset: 300 } };
+		await collectRuns();
+		state.agentCursors = { [t.id]: { file: '1:42', offset: 420 } };
+		await collectRuns();
+		expect(state.sentCursors).toEqual([{}, { [t.id]: { file: '1:42', offset: 300 } }]);
 	});
 
 	it('gives each task its own id', () => {

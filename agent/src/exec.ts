@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process';
 import { asWorker, type WorkerOptions } from './worker.ts';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
+import { currentSignal } from './cancel.ts';
 
 export type ExecOptions = {
 	timeoutMs?: number;
@@ -12,7 +13,7 @@ export type ExecOptions = {
 	maxOutputBytes?: number;
 	/** Heavy work: run as a background worker (worker.ts) that never holds up the server. */
 	worker?: WorkerOptions | true;
-	/** Ends the command when the caller gives up. */
+	/** Ends the command when the caller gives up; defaults to the signal of the op being served. */
 	signal?: AbortSignal;
 	/** Exit codes that are not failures (e.g. grep's 1). */
 	okCodes?: readonly number[];
@@ -38,6 +39,8 @@ export function exec(
 	const timeoutMs = opts.timeoutMs ?? 30_000;
 	const maxOut = opts.maxOutputBytes ?? 8 * 1024 * 1024;
 	const okCodes = opts.okCodes ?? [0];
+	const signal = opts.signal ?? currentSignal();
+	if (signal?.aborted) return Promise.reject(new AgentError('cancelled', `${cmd} cancelled`));
 	const run = opts.worker
 		? asWorker(cmd, args, opts.worker === true ? {} : opts.worker)
 		: { cmd, args };
@@ -70,12 +73,12 @@ export function exec(
 			killGroup('SIGTERM');
 			finish(new AgentError('cancelled', `${cmd} cancelled`));
 		};
-		opts.signal?.addEventListener('abort', onAbort, { once: true });
+		signal?.addEventListener('abort', onAbort, { once: true });
 		const finish = (err: Error | null, res?: ExecResult) => {
 			if (settled) return;
 			settled = true;
 			clearTimeout(timer);
-			opts.signal?.removeEventListener('abort', onAbort);
+			signal?.removeEventListener('abort', onAbort);
 			if (err) reject(err);
 			else resolve(res!);
 		};

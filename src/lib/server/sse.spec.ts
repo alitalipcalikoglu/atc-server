@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { sseResponse, whileOpen } from './sse.js';
 
 describe('sseResponse', () => {
@@ -93,5 +93,30 @@ describe('whileOpen', () => {
 		const res = sseResponse(new Request('http://panel.test/api/x'), () => () => void stopped++);
 		await whileOpen(res.body!, () => true, 10).cancel();
 		expect(stopped).toBe(1);
+	});
+
+	it('holds no buffer of its own: a reader that stops reading makes the source hit its limit', async () => {
+		let sent = 0;
+		let closedBySource = false;
+		const res = sseResponse(
+			new Request('http://x/'),
+			(sse) => {
+				const t = setInterval(() => {
+					sent++;
+					sse.send('line', 'x'.repeat(1000));
+				}, 1);
+				return () => {
+					clearInterval(t);
+					closedBySource = true;
+				};
+			},
+			{ maxQueued: 16 * 1024 }
+		);
+		const reader = whileOpen(res.body!, () => true, 1000).getReader();
+		await reader.read(); // the first byte, then the client stalls
+		await vi.waitFor(() => expect(closedBySource).toBe(true), { timeout: 3000 });
+		// what was produced before the end is bounded by the limit, not by time
+		expect(sent).toBeLessThan(40);
+		await reader.cancel();
 	});
 });

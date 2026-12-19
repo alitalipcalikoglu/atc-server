@@ -59,3 +59,30 @@ describe('RateLimiter sliding window without lock', () => {
 		expect(longestBlock([], 0)).toBe(0);
 	});
 });
+
+describe('RateLimiter memory', () => {
+	it('drops addresses whose window and lock are over, without a timer', () => {
+		const l = new RateLimiter(3, 60_000, 120_000);
+		const t0 = 1_000_000;
+		for (let i = 0; i < 500; i++) l.fail(`10.0.${i >> 8}.${i & 255}`, t0);
+		for (let i = 0; i < 3; i++) l.fail('203.0.113.9', t0); // locked
+		expect(l.size).toBe(501);
+		// the window is over for the 500, the lock still holds for the one
+		l.fail('198.51.100.1', t0 + 61_000);
+		expect(l.size).toBe(2);
+		expect(l.blockedFor('203.0.113.9', t0 + 61_000)).toBeGreaterThan(0);
+		l.fail('198.51.100.2', t0 + 200_000);
+		expect(l.size).toBe(1);
+	});
+
+	it('keeps at most its key cap, the least recently seen going first', () => {
+		const l = new RateLimiter(2, 60_000, 0, 100);
+		for (let i = 0; i < 1000; i++) l.fail(`k${i}`, 1000 + i);
+		expect(l.size).toBe(100);
+		l.fail('k950', 3000); // seen again: it moves to the back
+		for (let i = 0; i < 99; i++) l.fail(`n${i}`, 3001);
+		expect(l.blockedFor('k950', 3002)).toBeGreaterThan(0);
+		expect(l.blockedFor('k900', 3002)).toBe(0);
+		expect(l.size).toBe(100);
+	});
+});

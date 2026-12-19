@@ -298,20 +298,42 @@ function announce(row: TaskRow, ok: boolean, r: Finished, output: string, db: Db
 		);
 }
 
+/**
+ * Where the agent stopped reading each task's run log: the next look gets only what was added
+ * since. Kept in memory; after a restart the first look reads the logs whole (the checks below
+ * skip what is stored already).
+ */
+const runCursors = new Map<string, { file: string; offset: number }>();
+
 /** The minute task: stores the runs that ended since the last look, with their output. */
 export async function collectRuns(db: Db = getDb()): Promise<number> {
 	if (fake()) return 0;
 	const rows = listTasks(db);
 	if (rows.length === 0) return 0;
 	const byId = new Map(rows.map((t) => [t.id, t]));
-	const { runs } = await agent.call('tasks.runs', { ids: rows.map((t) => t.id) });
+	const { runs, cursors } = await agent.call('tasks.runs', {
+		ids: rows.map((t) => t.id),
+		cursors: Object.fromEntries(
+			rows.flatMap((t) => {
+				const c = runCursors.get(t.id);
+				return c ? [[t.id, c]] : [];
+			})
+		)
+	});
+	const advance = (): void => {
+		runCursors.clear();
+		for (const [id, c] of Object.entries(cursors)) runCursors.set(id, c);
+	};
 	// a run that ended before the newest recorded one was taken already, even if the history no
 	// longer keeps it (the agent's log lists more runs than the history keeps)
 	const done = runs.filter((r) => {
 		const until = byId.get(r.id)?.collectedUntil;
 		return r.finishedAt && (!until || r.finishedAt >= until);
 	});
-	if (done.length === 0) return 0;
+	if (done.length === 0) {
+		advance();
+		return 0;
+	}
 	const known = new Set(
 		db
 			.select({ inv: taskRun.inv })
@@ -335,6 +357,8 @@ export async function collectRuns(db: Db = getDb()): Promise<number> {
 		recordRun(row, r, output, db);
 		added++;
 	}
+	// only once every run is stored: a failure above reads the same lines again next minute
+	advance();
 	return added;
 }
 

@@ -1,13 +1,46 @@
-/** In-memory sliding-window limiter with an optional lock once the limit is hit. */
+/** How often, at most, a limiter drops keys whose window and lock are over. */
+export const SWEEP_MS = 60_000;
+/** Keys one limiter keeps; past it the least recently seen go first. */
+export const MAX_KEYS = 10_000;
+
+/**
+ * In-memory sliding-window limiter with an optional lock once the limit is hit. It needs no timer:
+ * recording a hit sweeps out expired keys (at most once a minute), and the number of keys is capped,
+ * so addresses that came once and never again do not stay in memory on a server open to the
+ * internet.
+ */
 export class RateLimiter {
 	private readonly hits = new Map<string, number[]>();
 	private readonly locks = new Map<string, number>();
+	private lastSweep = 0;
 
 	constructor(
 		private readonly limit: number,
 		private readonly windowMs: number,
-		private readonly lockMs = 0
+		private readonly lockMs = 0,
+		private readonly maxKeys = MAX_KEYS
 	) {}
+
+	/** Keys held now (hits and locks), for tests and the budget check. */
+	get size(): number {
+		return this.hits.size + this.locks.size;
+	}
+
+	/** Drops every key whose hits are all outside the window and whose lock is over. */
+	sweep(now = Date.now()): void {
+		this.lastSweep = now;
+		for (const [key, list] of this.hits)
+			if ((list[list.length - 1] ?? 0) <= now - this.windowMs) this.hits.delete(key);
+		for (const [key, until] of this.locks) if (until <= now) this.locks.delete(key);
+	}
+
+	/** Map order is insertion order: deleting before setting keeps the oldest-seen key first. */
+	private static cap<V>(map: Map<string, V>, max: number): void {
+		for (const key of map.keys()) {
+			if (map.size <= max) return;
+			map.delete(key);
+		}
+	}
 
 	private prune(key: string, now: number): number[] {
 		const list = (this.hits.get(key) ?? []).filter((t) => t > now - this.windowMs);
@@ -32,13 +65,18 @@ export class RateLimiter {
 
 	/** Record a failure; locks the key when the limit is reached. */
 	fail(key: string, now = Date.now()): void {
+		if (now - this.lastSweep >= SWEEP_MS) this.sweep(now);
 		const list = this.prune(key, now);
 		list.push(now);
+		this.hits.delete(key);
 		this.hits.set(key, list);
 		if (this.lockMs > 0 && list.length >= this.limit) {
+			this.locks.delete(key);
 			this.locks.set(key, now + this.lockMs);
 			this.hits.delete(key);
 		}
+		RateLimiter.cap(this.hits, this.maxKeys);
+		RateLimiter.cap(this.locks, this.maxKeys);
 	}
 
 	reset(key: string): void {

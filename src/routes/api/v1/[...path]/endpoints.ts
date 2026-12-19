@@ -1,6 +1,7 @@
 // The REST API, v1: one table of endpoints. Writes run the very form actions the pages post to
 // (same checks, same jobs, same audit lines, with "API: <key name>" as the actor); reads return the
 // fields documented by the zod schemas below, from which /api/v1/openapi.json is made.
+import { API_PAGE_DEFAULT, API_PAGE_MAX } from '#lib/server/api/http.js';
 import { hostname } from 'node:os';
 import { isActionFailure, isHttpError, isRedirect, type RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
@@ -31,6 +32,8 @@ export type Endpoint = {
 	query?: z.ZodObject;
 	body?: z.ZodObject;
 	response: z.ZodType;
+	/** A list: answers one page of it (`pageQuery`), the total and the next page in headers. */
+	paged?: true;
 	handle: (ctx: {
 		event: RequestEvent;
 		params: Record<string, string>;
@@ -51,6 +54,13 @@ export class ApiFailure extends Error {
 }
 
 const id = z.object({ id: z.string().min(1).max(200) });
+/** The page of a list endpoint; the answer says the total in X-Total-Count. */
+export const pageQuery = z
+	.object({
+		limit: z.coerce.number().int().min(1).max(API_PAGE_MAX).default(API_PAGE_DEFAULT),
+		offset: z.coerce.number().int().min(0).max(1_000_000).default(0)
+	})
+	.strict();
 const nullable = <T extends z.ZodType>(t: T) => t.nullable();
 
 /** Runs a page's form action with these fields, as if the page had posted them. */
@@ -217,6 +227,8 @@ export const ENDPOINTS: Endpoint[] = [
 	{
 		method: 'GET',
 		path: '/sites',
+		query: pageQuery,
+		paged: true,
 		scope: 'sites:read',
 		summary: 'Every site',
 		response: z.array(siteOut),
@@ -247,6 +259,8 @@ export const ENDPOINTS: Endpoint[] = [
 	{
 		method: 'GET',
 		path: '/apps',
+		query: pageQuery,
+		paged: true,
 		scope: 'apps:read',
 		summary: 'Every app with its processes',
 		response: z.array(appOut),
@@ -278,6 +292,8 @@ export const ENDPOINTS: Endpoint[] = [
 	{
 		method: 'GET',
 		path: '/containers',
+		query: pageQuery,
+		paged: true,
 		scope: 'docker:read',
 		summary: 'Every Docker container',
 		response: z.array(containerOut),

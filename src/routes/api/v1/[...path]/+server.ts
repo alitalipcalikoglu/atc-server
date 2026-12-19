@@ -2,6 +2,7 @@
 import { json, type RequestEvent } from '@sveltejs/kit';
 import { scopeAllows } from '#lib/api.js';
 import { apiError } from '#lib/server/api/auth.js';
+import { pageOf, readLimited } from '#lib/server/api/http.js';
 import { log } from '#lib/server/log.js';
 import { ApiFailure, ENDPOINTS, type Endpoint } from './endpoints.js';
 import { openApi } from './openapi.js';
@@ -34,8 +35,8 @@ function find(
 }
 
 async function readBody(event: RequestEvent): Promise<unknown> {
-	const text = await event.request.text();
-	if (text.length > BODY_MAX) throw new ApiFailure(413, 'body_too_large');
+	const text = await readLimited(event.request, BODY_MAX);
+	if (text === null) throw new ApiFailure(413, 'body_too_large');
 	if (text.trim() === '') return {};
 	try {
 		return JSON.parse(text);
@@ -81,6 +82,10 @@ async function handle(event: RequestEvent): Promise<Response> {
 			query: q.data,
 			body
 		});
+		if (e.paged && Array.isArray(out)) {
+			const page = pageOf(out, q.data as { limit: number; offset: number }, event.url);
+			return json(page.items, { headers: { 'cache-control': 'no-store', ...page.headers } });
+		}
 		return json(out, { headers: { 'cache-control': 'no-store' } });
 	} catch (err) {
 		if (err instanceof ApiFailure)

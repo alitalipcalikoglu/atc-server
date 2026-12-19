@@ -2,7 +2,7 @@
 // installed as compose stacks. The answers live in the stack's `.env` (0600) and, encrypted with
 // APP_KEY, in `store_install`, so an update can write the file again with the template's new version.
 import { randomBytes } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { stack, storeCatalog, storeInstall, storeTemplate } from '#lib/server/db/schema.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
@@ -35,6 +35,10 @@ import {
 	templateSchema,
 	type StoreInstallView,
 	type StoreItem,
+	type StoreCategory,
+	type StorePage,
+	STORE_CATEGORIES,
+	STORE_PAGE_SIZE,
 	type StoreSource,
 	type StoreTemplate
 } from '#lib/store.js';
@@ -67,57 +71,132 @@ export const builtinCount = (): number => Object.keys(builtinJson).length;
 
 export type SourcedTemplate = { source: StoreSource; sourceName: string; template: StoreTemplate };
 
-/** Every template of every source, built-in first. */
-export function allTemplates(db: Db = getDb(), builtinName = 'ATC Server'): SourcedTemplate[] {
-	const out: SourcedTemplate[] = builtinTemplates().map((template) => ({
+type Parsed = { key: string; list: SourcedTemplate[]; byRef: Map<string, SourcedTemplate> };
+/** Parsed and checked templates per database, until a catalog or an own template changes. */
+const parsedCache = new WeakMap<Db, Parsed>();
+
+/**
+ * What the cached list was built from: the catalogs' fetch times and the own templates' count and
+ * last change. A handful of small columns, so a page load costs one cheap query instead of parsing
+ * and checking every catalog again (up to 20 × 200 templates).
+ */
+function sourcesKey(db: Db): string {
+	const catalogs = db
+		.select({ id: storeCatalog.id, name: storeCatalog.name, at: storeCatalog.fetchedAt })
+		.from(storeCatalog)
+		.orderBy(storeCatalog.id)
+		.all();
+	const own = db
+		.select({ n: sql<number>`count(*)`, at: sql<string | null>`max(${storeTemplate.updatedAt})` })
+		.from(storeTemplate)
+		.get();
+	return JSON.stringify([catalogs, own?.n ?? 0, own?.at ?? null]);
+}
+
+function parsed(db: Db): Parsed {
+	const key = sourcesKey(db);
+	const hit = parsedCache.get(db);
+	if (hit?.key === key) return hit;
+	const list: SourcedTemplate[] = builtinTemplates().map((template) => ({
 		source: 'builtin',
-		sourceName: builtinName,
+		sourceName: '',
 		template
 	}));
 	for (const r of db.select().from(storeTemplate).all()) {
 		const t = templateSchema.safeParse(JSON.parse(r.template));
-		if (t.success) out.push({ source: 'custom', sourceName: '', template: t.data });
+		if (t.success) list.push({ source: 'custom', sourceName: '', template: t.data });
 	}
 	for (const c of db.select().from(storeCatalog).all()) {
 		for (const raw of JSON.parse(c.templates) as unknown[]) {
 			const t = templateSchema.safeParse(raw);
-			if (t.success) out.push({ source: `catalog:${c.id}`, sourceName: c.name, template: t.data });
+			if (t.success) list.push({ source: `catalog:${c.id}`, sourceName: c.name, template: t.data });
 		}
 	}
-	return out;
+	const byRef = new Map(list.map((t) => [templateRef(t.source, t.template.id), t]));
+	const fresh = { key, list, byRef };
+	parsedCache.set(db, fresh);
+	return fresh;
+}
+
+/** Every template of every source, built-in first. */
+export function allTemplates(db: Db = getDb(), builtinName = 'ATC Server'): SourcedTemplate[] {
+	return parsed(db).list.map((t) =>
+		t.source === 'builtin' ? { ...t, sourceName: builtinName } : t
+	);
 }
 
 export const templateRef = (source: StoreSource, id: string): string => `${source}/${id}`;
 
+/** One template by its reference, without listing the others. */
 export function findTemplate(ref: string, db: Db = getDb()): SourcedTemplate | undefined {
-	return allTemplates(db).find((t) => templateRef(t.source, t.template.id) === ref);
+	return parsed(db).byRef.get(ref);
 }
 
-export function storeItems(locale: string, db: Db = getDb(), builtinName?: string): StoreItem[] {
+function itemOf(
+	{ source, sourceName, template: t }: SourcedTemplate,
+	locale: string,
+	installed: number
+): StoreItem {
+	return {
+		ref: templateRef(source, t.id),
+		source,
+		sourceName,
+		id: t.id,
+		name: t.name,
+		description: localText(t.description, locale),
+		category: t.category,
+		version: t.version,
+		color: t.color,
+		website: t.website ?? null,
+		fields: t.fields,
+		hasWeb: Boolean(t.web),
+		domainRequired: t.web?.domain === 'required',
+		installed
+	};
+}
+
+function installCounts(db: Db): Map<string, number> {
 	const counts = new Map<string, number>();
 	for (const i of db.select().from(storeInstall).all()) {
 		const ref = templateRef(i.source as StoreSource, i.templateId);
 		counts.set(ref, (counts.get(ref) ?? 0) + 1);
 	}
-	return allTemplates(db, builtinName).map(({ source, sourceName, template: t }) => {
-		const ref = templateRef(source, t.id);
-		return {
-			ref,
-			source,
-			sourceName,
-			id: t.id,
-			name: t.name,
-			description: localText(t.description, locale),
-			category: t.category,
-			version: t.version,
-			color: t.color,
-			website: t.website ?? null,
-			fields: t.fields,
-			hasWeb: Boolean(t.web),
-			domainRequired: t.web?.domain === 'required',
-			installed: counts.get(ref) ?? 0
-		};
-	});
+	return counts;
+}
+
+export type StoreQuery = { q: string; category: StoreCategory | null; page: number };
+
+/** One page of the store, searched and filtered on the server: only that page is sent. */
+export function searchStore(
+	locale: string,
+	{ q, category, page }: StoreQuery,
+	db: Db = getDb(),
+	builtinName = 'ATC Server'
+): StorePage {
+	const list = parsed(db).list;
+	const categories = STORE_CATEGORIES.filter((c) => list.some((t) => t.template.category === c));
+	const needle = q.trim().toLocaleLowerCase(locale);
+	const hits = list.filter(
+		({ template: t }) =>
+			(category === null || t.category === category) &&
+			(needle === '' ||
+				`${t.id} ${t.name} ${localText(t.description, locale)}`
+					.toLocaleLowerCase(locale)
+					.includes(needle))
+	);
+	const pages = Math.max(1, Math.ceil(hits.length / STORE_PAGE_SIZE));
+	const at = Math.min(Math.max(1, page), pages);
+	const counts = installCounts(db);
+	const items = hits
+		.slice((at - 1) * STORE_PAGE_SIZE, at * STORE_PAGE_SIZE)
+		.map((t) =>
+			itemOf(
+				t.source === 'builtin' ? { ...t, sourceName: builtinName } : t,
+				locale,
+				counts.get(templateRef(t.source, t.template.id)) ?? 0
+			)
+		);
+	return { items, total: hits.length, all: list.length, page: at, pages, categories };
 }
 
 // ---- installs ----------------------------------------------------------------------------------

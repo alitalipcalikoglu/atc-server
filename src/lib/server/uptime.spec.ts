@@ -1,3 +1,4 @@
+import type { Db } from '#lib/server/db/index.js';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -37,7 +38,8 @@ import {
 	pruneSamples,
 	rollupHours,
 	runCheck,
-	runDueChecks,
+	runDueChecks as queueDueChecks,
+	uptimeSettled,
 	setCheckEnabled,
 	siteUrl,
 	syncChecks,
@@ -78,6 +80,13 @@ beforeEach(() => {
 	);
 	blog = addCheck({ kind: 'site', target: 'blog' }).add();
 });
+
+/** Queues the due checks and waits for the pool, as the tests read the results right after. */
+async function runDueChecks(prober: Prober, db: Db, now: Date): Promise<number> {
+	const n = await queueDueChecks(prober, db, now);
+	await uptimeSettled();
+	return n;
+}
 
 describe('targets', () => {
 	// user request: nothing is monitored unless the user adds it
@@ -409,6 +418,31 @@ describe('history', () => {
 		expect(uptimeHistory(blog, '7d', state.db!, now).map((p) => p.up)).toEqual([0, 75]);
 	});
 
+	// regression: the range started at the full hour before it, so the day's share held up to 59
+	// minutes more than a day
+	it('counts exactly the range, not from the hour before it', () => {
+		syncChecks();
+		const now = new Date('2026-12-19T12:40:00Z');
+		const add = (iso: string, ok: boolean) =>
+			state
+				.db!.insert(uptimeSample)
+				.values({ checkId: blog, at: iso, ok, ms: 10, status: ok ? 200 : null })
+				.run();
+		add('2026-12-18T12:20:00.000Z', false); // 24 h 20 min ago: outside the day
+		add('2026-12-18T12:50:00.000Z', true); // 23 h 50 min ago: inside
+		add('2026-12-19T12:30:00.000Z', true);
+		add('2026-12-12T12:10:00.000Z', false); // 7 d 30 min ago: outside the week, same hour
+		add('2026-12-12T12:50:00.000Z', true); // inside the week
+		rollupHours(state.db!, now);
+		pruneSamples(state.db!, now);
+		const p = uptimePercents(state.db!, now).get(blog)!;
+		expect(p['24h']).toBe(100);
+		// the week's first hour is gone to its sum (1 ok of 2): weighted by the 20 of its 60 minutes
+		// inside, then the day's hour (1 of 2) and the hour in progress (1 of 1): 7/3 of 11/3
+		expect(p['7d']).toBe(63.64);
+		expect(p['30d']).toBe(60);
+	});
+
 	// regression (user report): the uptime of 7 and 30 days was counted from every sample on each
 	// page load; it now reads hour sums, so its cost does not follow how often the checks run
 	it('keeps the range cost flat however often a check runs', () => {
@@ -462,5 +496,34 @@ describe('history', () => {
 		expect(most).toBe(6);
 		// with fixed groups nothing past the first six could start while the slow one ran
 		expect(startedBesideSlow).toBeGreaterThan(5);
+	});
+
+	// regression: the minute task waited for every probe, so one slow target made the scheduler skip
+	// the next minute for all of them, and the interval counted from the end of a slow probe
+	it('never holds the minute task for a slow probe, and counts the interval from the start', async () => {
+		for (let i = 0; i < 3; i++)
+			addCheck({ kind: 'url', target: '', url: `https://t${i}.example.com/` }).add();
+		let release = (): void => {};
+		const prober: Prober = async (c) => {
+			if (c.url.includes('t0.')) await new Promise<void>((r) => (release = r));
+			return { ok: true, status: 200, ms: 5, error: null };
+		};
+		const t0 = new Date();
+		const first = await Promise.race([
+			queueDueChecks(prober, state.db!, t0),
+			new Promise<'held'>((r) => setTimeout(() => r('held'), 500))
+		]);
+		expect(first).not.toBe('held');
+		const queued = first as number;
+		expect(queued).toBeGreaterThanOrEqual(3);
+		// at the next due time the slow one is still going: it is not queued twice
+		await new Promise((r) => setTimeout(r, 20));
+		const next = new Date(t0.getTime() + 86_400_000);
+		const again = await queueDueChecks(prober, state.db!, next);
+		expect(again).toBe(queued - 1);
+		release();
+		await uptimeSettled();
+		const slow = listChecks(state.db!).find((c) => c.url.includes('t0.'))!;
+		expect(Date.parse(slow.lastAt!)).toBeLessThanOrEqual(t0.getTime() + 100);
 	});
 });

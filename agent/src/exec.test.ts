@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { exec } from './exec.ts';
+import { withSignal } from './cancel.ts';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 
 describe('exec', () => {
@@ -27,5 +28,18 @@ describe('exec', () => {
 	it('passes a clean environment', async () => {
 		const r = await exec('sh', ['-c', 'echo "$DATABASE_URL-$LANG"'], { env: {} });
 		expect(r.stdout.trim()).toBe('-C.UTF-8');
+	});
+
+	it('stops a command when the op it runs for is cancelled, without being handed the signal', async () => {
+		const ac = new AbortController();
+		const started = Date.now();
+		const run = withSignal(ac.signal, () => exec('sleep', ['5']));
+		setTimeout(() => ac.abort(), 50);
+		await expect(run).rejects.toMatchObject({ code: 'cancelled' });
+		expect(Date.now() - started).toBeLessThan(2000);
+		ac.abort();
+		await expect(withSignal(ac.signal, () => exec('true', []))).rejects.toMatchObject({
+			code: 'cancelled'
+		});
 	});
 });

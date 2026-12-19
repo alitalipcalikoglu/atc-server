@@ -9,43 +9,54 @@ export type SseSender = {
 /** How soon an open stream or terminal notices that its session is over. */
 export const SESSION_CHECK_MS = 3000;
 
-/** Passes an event stream on until `open()` says no: signing out also ends what is already open. */
+/**
+ * Passes an event stream on until `open()` says no: signing out also ends what is already open.
+ * It reads from the source only when its own reader asks (no buffer of its own), so a slow client
+ * fills the source's queue and the source's limit (`sseResponse`) applies.
+ */
 export function whileOpen(
 	body: ReadableStream<Uint8Array>,
 	open: () => boolean,
 	checkMs = SESSION_CHECK_MS
 ): ReadableStream<Uint8Array> {
 	const reader = body.getReader();
-	let timer: ReturnType<typeof setInterval>;
-	return new ReadableStream<Uint8Array>({
-		start(controller) {
-			timer = setInterval(() => {
-				if (open()) return;
-				clearInterval(timer);
-				// the pending read ends with it, and so closes this stream
-				void reader.cancel();
-			}, checkMs);
-			const pump = async (): Promise<void> => {
+	let timer: ReturnType<typeof setInterval> | undefined;
+	const stop = (): void => clearInterval(timer);
+	return new ReadableStream<Uint8Array>(
+		{
+			start() {
+				timer = setInterval(() => {
+					if (open()) return;
+					stop();
+					// the pending read ends with it, and so closes this stream
+					void reader.cancel();
+				}, checkMs);
+			},
+			async pull(controller) {
 				try {
-					for (;;) {
-						const { done, value } = await reader.read();
-						if (done) break;
-						controller.enqueue(value);
-					}
-					controller.close();
+					const { done, value } = await reader.read();
+					if (done) {
+						stop();
+						controller.close();
+					} else controller.enqueue(value);
 				} catch {
 					// cancelled by the browser, or the source failed: there is nobody to tell
-				} finally {
-					clearInterval(timer);
+					stop();
+					try {
+						controller.close();
+					} catch {
+						// already closed
+					}
 				}
-			};
-			void pump();
+			},
+			cancel(reason) {
+				stop();
+				return reader.cancel(reason);
+			}
 		},
-		cancel(reason) {
-			clearInterval(timer);
-			return reader.cancel(reason);
-		}
-	});
+		// nothing read ahead: one chunk at a time, when the consumer wants it
+		{ highWaterMark: 0 }
+	);
 }
 
 /** Bytes a stream may hold for a client that reads slowly; past it the stream acts (see below). */

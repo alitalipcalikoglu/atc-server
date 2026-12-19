@@ -2,7 +2,6 @@
 // (on its local port, past the proxy) is requested on a schedule. Two failures in a row mark the
 // target down and fire a notification; the first success marks it up again and resolves it. Each
 // check is kept as a sample for the response time chart and the uptime percentages (30 days).
-import { mapLimit } from '#lib/shared/limit.js';
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -408,12 +407,13 @@ async function probeAndStore(
 	db: Db,
 	now: () => Date
 ): Promise<ProbeResult> {
+	// the check counts from when it started: a slow answer does not push the next one back
+	const at = now().toISOString();
 	const result = await prober(start);
 	// the state is taken after the probe: a sync or a settings change during it is not overwritten
 	const row = getCheck(start.id, db);
 	if (!row) return result;
 	if (!row.enabled || !row.targetOn || probeSettings(row) !== probeSettings(start)) return result;
-	const at = now().toISOString();
 	const next = nextState(row, result.ok);
 	const changed = next.state !== row.state;
 	db.insert(uptimeSample)
@@ -459,19 +459,63 @@ export const isDue = (
 	(row.lastAt === null ||
 		now.getTime() - Date.parse(row.lastAt) >= row.intervalMin * 60_000 - 5_000);
 
-/** The minute task: runs every due check, a few at a time; removes old samples once an hour. */
-export async function runDueChecks(
+/**
+ * Checks waiting for a worker or running: PARALLEL workers take them in order. The pool outlives
+ * the minute task, so a slow target never makes the scheduler skip a minute for the others; a
+ * check still queued or running is not queued again.
+ */
+type Queued = { id: string; prober: Prober; db: Db; now: Date };
+const waiting: Queued[] = [];
+const pending = new Set<string>();
+let workers = 0;
+let idle: Promise<void> = Promise.resolve();
+let wake: (() => void) | null = null;
+
+function pump(): void {
+	while (workers < PARALLEL && waiting.length > 0) {
+		const q = waiting.shift()!;
+		workers++;
+		// read again: the row may have changed while it waited
+		const row = getCheck(q.id, q.db);
+		const run = row && isDue(row, q.now) ? runCheck(row, q.prober, q.db) : Promise.resolve();
+		void run
+			.catch(() => undefined)
+			.finally(() => {
+				workers--;
+				pending.delete(q.id);
+				pump();
+				if (workers === 0 && waiting.length === 0) {
+					wake?.();
+					wake = null;
+				}
+			});
+	}
+}
+
+/** Resolves once every queued check has run (tests, shutdown). */
+export const uptimeSettled = (): Promise<void> => idle;
+
+/**
+ * The minute task: queues every due check for the worker pool and returns at once; sums finished
+ * hours and removes old samples once an hour. Returns how many checks it queued.
+ */
+export function runDueChecks(
 	prober: Prober = defaultProber,
 	db: Db = getDb(),
 	now = new Date()
 ): Promise<number> {
 	syncChecks(db);
-	const due = listChecks(db).filter((r) => isDue(r, now));
-	// a pool of PARALLEL workers: a slow target holds up one worker, not a whole group
-	await mapLimit(due, PARALLEL, (r) => runCheck(r, prober, db));
+	const due = listChecks(db).filter((r) => isDue(r, now) && !pending.has(r.id));
+	if (due.length > 0 && workers === 0 && waiting.length === 0)
+		idle = new Promise((r) => (wake = r));
+	for (const r of due) {
+		pending.add(r.id);
+		waiting.push({ id: r.id, prober, db, now });
+	}
+	pump();
 	rollupHours(db, now);
 	if (now.getMinutes() === 7) pruneSamples(db, now);
-	return due.length;
+	return Promise.resolve(due.length);
 }
 
 const HOUR = 3_600_000;
@@ -543,9 +587,11 @@ const BUCKET_MS: Record<UptimeRange, number> = {
 };
 
 /**
- * Share of successful checks in each range, null when there was no check in it: the finished hours
- * from their sums, the hour in progress from its samples. The cost follows the number of checks and
- * hours, never how often the checks ran.
+ * Share of successful checks in each range, null when there was no check in it. The range is exact:
+ * the whole hours inside it from their sums, the hour in progress from its samples, and the part of
+ * the first hour that falls inside it from its samples while they are kept (the day), else from that
+ * hour's sum weighted by the part inside. The cost follows the number of checks and hours, never
+ * how often the checks ran.
  */
 export function uptimePercents(
 	db: Db = getDb(),
@@ -566,8 +612,20 @@ export function uptimePercents(
 			.all()
 			.map((r) => [r.checkId, r])
 	);
+	const add = (
+		sums: Map<string, { n: number; ok: number }>,
+		id: string,
+		n: number,
+		ok: number
+	): void => {
+		const s = sums.get(id) ?? { n: 0, ok: 0 };
+		sums.set(id, { n: s.n + n, ok: s.ok + ok });
+	};
+	const rawFrom = now.getTime() - KEEP_RAW_DAYS * 86_400_000;
 	for (const range of UPTIME_RANGES) {
-		const since = hourStart(now.getTime() - RANGE_MS[range]);
+		const start = now.getTime() - RANGE_MS[range];
+		const firstHour = Math.ceil(start / HOUR) * HOUR;
+		const since = new Date(firstHour).toISOString();
 		const rows = db
 			.select({
 				checkId: uptimeHour.checkId,
@@ -579,9 +637,31 @@ export function uptimePercents(
 			.groupBy(uptimeHour.checkId)
 			.all();
 		const sums = new Map(rows.map((r) => [r.checkId, { n: r.n, ok: r.ok }]));
-		for (const [id, l] of live) {
-			const s = sums.get(id) ?? { n: 0, ok: 0 };
-			sums.set(id, { n: s.n + l.n, ok: s.ok + l.ok });
+		for (const [id, l] of live) add(sums, id, l.n, l.ok);
+		if (firstHour > start && firstHour <= Date.parse(current)) {
+			if (start >= rawFrom)
+				for (const r of db
+					.select({
+						checkId: uptimeSample.checkId,
+						n: sql<number>`count(*)`,
+						ok: sql<number>`sum(${uptimeSample.ok})`
+					})
+					.from(uptimeSample)
+					.where(
+						and(gte(uptimeSample.at, new Date(start).toISOString()), lt(uptimeSample.at, since))
+					)
+					.groupBy(uptimeSample.checkId)
+					.all())
+					add(sums, r.checkId, r.n, r.ok);
+			else {
+				const part = (firstHour - start) / HOUR;
+				for (const h of db
+					.select({ checkId: uptimeHour.checkId, n: uptimeHour.n, ok: uptimeHour.ok })
+					.from(uptimeHour)
+					.where(eq(uptimeHour.at, hourStart(start)))
+					.all())
+					add(sums, h.checkId, h.n * part, h.ok * part);
+			}
 		}
 		for (const [id, s] of sums) {
 			const entry = out.get(id) ?? { '24h': null, '7d': null, '30d': null };

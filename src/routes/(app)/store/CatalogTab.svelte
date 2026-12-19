@@ -1,7 +1,10 @@
 <script lang="ts">
 	// Store › Apps: every template of every source as a tile; "Install…" asks its questions.
 	import PackageIcon from '@lucide/svelte/icons/package';
+	import { untrack } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import ListPagination from '#lib/components/app/ListPagination.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FilterTabs from '#lib/components/app/FilterTabs.svelte';
@@ -11,53 +14,90 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import StoreTile from '#lib/components/store/StoreTile.svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import { STORE_CATEGORIES, type StoreCategory, type StoreItem } from '#lib/store.js';
+	import {
+		STORE_CATEGORIES,
+		type StoreCategory,
+		type StoreItem,
+		type StorePage
+	} from '#lib/store.js';
 	import { categoryLabels, sourceLabel } from '#lib/components/store/labels.js';
 	import InstallDialog from './InstallDialog.svelte';
 
-	let { items, stacks }: { items: StoreItem[]; stacks: string[] } = $props();
+	let { catalog, stacks }: { catalog: StorePage; stacks: string[] } = $props();
 
 	type Filter = 'all' | StoreCategory;
 	const filter = $derived.by((): Filter => {
 		const c = page.url.searchParams.get('category');
 		return STORE_CATEGORIES.find((x) => x === c) ?? 'all';
 	});
-	const used = $derived(STORE_CATEGORIES.filter((c) => items.some((i) => i.category === c)));
-	let query = $state('');
-	const shown = $derived(
-		items.filter(
-			(i) =>
-				(filter === 'all' || i.category === filter) &&
-				(query.trim() === '' ||
-					`${i.name} ${i.description}`.toLowerCase().includes(query.trim().toLowerCase()))
-		)
-	);
-	const href = (c: Filter): string => (c === 'all' ? '?tab=catalog' : `?tab=catalog&category=${c}`);
+	// search and filter run on the server: only the page shown travels
+	let query = $state(page.url.searchParams.get('q') ?? '');
+	const link = (opts: { category?: Filter; q?: string; page?: number }): string => {
+		const c = opts.category ?? filter;
+		const q = (opts.q ?? page.url.searchParams.get('q') ?? '').trim();
+		const n = opts.page ?? 1;
+		const pairs: [string, string][] = [
+			['tab', 'catalog'],
+			...(c !== 'all' ? [['category', c] as [string, string]] : []),
+			...(q !== '' ? [['q', q] as [string, string]] : []),
+			...(n > 1 ? [['page', String(n)] as [string, string]] : [])
+		];
+		return `?${new URLSearchParams(pairs).toString()}`;
+	};
+	const href = (c: Filter): string => link({ category: c });
+	// typing searches after a short pause, one request per pause; Enter searches at once
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const search = (now = false): void => {
+		clearTimeout(timer);
+		const q = query.trim();
+		if (q === (page.url.searchParams.get('q') ?? '').trim()) return;
+		timer = setTimeout(
+			() => void goto(link({ q }), { reset: false, replace: true }),
+			now ? 0 : 300
+		);
+	};
+	$effect(() => {
+		void query;
+		untrack(() => search());
+	});
 
 	let installing = $state<StoreItem | null>(null);
 </script>
 
 <SectionCard title={m.store_catalog_title()} description={m.store_catalog_desc()} layout="stack">
 	{#snippet tools()}
-		<SearchField
-			id="store-search"
-			label={m.store_search_label()}
-			count={items.length}
-			bind:value={query}
-		/>
+		<form
+			method="GET"
+			class="contents"
+			onsubmit={(e) => {
+				e.preventDefault();
+				search(true);
+			}}
+		>
+			<input type="hidden" name="tab" value="catalog" />
+			{#if filter !== 'all'}
+				<input type="hidden" name="category" value={filter} />
+			{/if}
+			<SearchField
+				id="store-search"
+				label={m.store_search_label()}
+				count={catalog.all}
+				bind:value={query}
+			/>
+		</form>
 	{/snippet}
-	{#if used.length > 1}
+	{#if catalog.categories.length > 1}
 		<FilterTabs
 			value={filter}
 			options={[
 				{ value: 'all' as Filter, label: m.store_category_all() },
-				...used.map((c) => ({ value: c, label: categoryLabels[c]() }))
+				...catalog.categories.map((c) => ({ value: c, label: categoryLabels[c]() }))
 			]}
 			label={m.store_category_label()}
 			{href}
 		/>
 	{/if}
-	{#if shown.length === 0}
+	{#if catalog.items.length === 0}
 		<EmptyState
 			icon={PackageIcon}
 			title={m.store_catalog_empty_title()}
@@ -65,7 +105,7 @@
 		/>
 	{:else}
 		<ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="store-items">
-			{#each shown as item (item.ref)}
+			{#each catalog.items as item (item.ref)}
 				<li
 					class="flex min-w-0 flex-col gap-3 rounded-lg border p-4"
 					data-testid="store-item"
@@ -104,6 +144,12 @@
 				</li>
 			{/each}
 		</ul>
+		<ListPagination
+			page={catalog.page}
+			pages={catalog.pages}
+			total={catalog.total}
+			href={(p: number) => link({ page: p })}
+		/>
 	{/if}
 </SectionCard>
 

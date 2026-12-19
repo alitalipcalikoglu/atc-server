@@ -8,6 +8,20 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Uygulama mağazasına 16 yeni uygulama: Ghost, Vaultwarden, Umami, Matomo, Wiki.js, Paperless-ngx, FreshRSS, Jellyfin, Metabase, Directus, NocoDB, code-server, listmonk, ntfy, Stirling-PDF, Mealie. Yeni kategoriler: Analiz, Verimlilik, Medya, İletişim.
 - Bağlantılarını kendi adresinden kuran uygulamalarda (Ghost, Vaultwarden, Nextcloud, Paperless-ngx, Directus, code-server) alan adı artık zorunlu; bu uygulamalar alan adı olmadan kurulamıyor. Şablonlar bunu `web.domain: "required"` ile bildirir.
 
+### Değişenler
+- REST API'nin liste uçları (`/sites`, `/apps`, `/containers`) artık sayfa sayfa yanıt veriyor: `limit` (varsayılan 100, en çok 500) ve `offset`; toplam kayıt `X-Total-Count`, sonraki sayfa `Link` başlığında. Yanıt yine düz bir dizi.
+- Uygulama mağazasında arama, kategori süzgeci ve sayfalama sunucuda yapılıyor; sayfaya yalnız gösterilen 24 uygulama gidiyor. Katalog şablonları bir kez ayrıştırılıp doğrulanıyor ve katalog ya da kendi şablonların değişene kadar bellekte tutuluyor; kurulumda şablon doğrudan bulunuyor.
+- Uptime kontrolleri dakika görevini artık beklemiyor: sırası gelen kontroller kalıcı bir işçi havuzuna alınıyor, yavaş bir hedef diğerlerinin dakikasını kaçırmasına yol açmıyor. Aralık kontrolün başladığı andan sayılıyor.
+- Docker kapsayıcıları ve uygulamaların CPU/bellek özetleri tek SQL sorgusuyla (GROUP BY) çıkarılıyor; eski kayıtlar 500'lük dilimlerle siliniyor.
+- Zamanlanmış görev geçmişi her dakika baştan okunmuyor: ajan yalnız son okunan konumdan sonra eklenen satırları gönderiyor.
+
+### Düzeltilenler
+- Oturum denetimli olay akışlarında (SSE) yavaş bağlanan bir istemci için tutulan veri 256 KB sınırını aşabiliyordu; akış artık istemci okudukça ilerliyor.
+- Zaman aşımı ya da iptal sonrası ajan, dosya listeleme, disk kullanımı, arama ve Docker istekleri gibi ağır işleri de durduruyor. Bekleyen ağır iş kuyruğu en çok 64 işle sınırlı; fazlası hemen "meşgul" yanıtı alıyor.
+- Giriş ve API istek sınırlayıcıları süresi dolan adresleri dakikada bir temizliyor ve en çok 10 000 adres tutuyor; internete açık sunucularda bellek artık birikmiyor.
+- Uptime oranları tam olarak son 24 saat / 7 gün / 30 günü kapsıyor; önceden başlangıç bir önceki tam saate yuvarlandığı için 59 dakikaya kadar fazla veri sayılıyordu.
+- REST API istek gövdesinin boyutu okunurken denetleniyor; 64 KB'ı aşan gövde belleğe alınmadan reddediliyor.
+
 ## [1.23.0] - 2026-12-19
 
 ### Eklenenler

@@ -1,7 +1,7 @@
 // CPU and memory over time of what runs on the server (hosted apps, Docker containers): one sample
 // a minute, rolled into 15-minute averages for the week view. Every kind uses the same table, the
 // same rollup and the same retention; only what is sampled differs (app-usage.ts, container-usage.ts).
-import { and, desc, eq, gte, inArray, lt } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { usageSample } from '#lib/server/db/schema.js';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
@@ -22,6 +22,9 @@ const RANGE: Record<UsageRange, { bucket: '1m' | '15m'; ms: number }> = {
 	'7d': { bucket: '15m', ms: 7 * 86_400_000 }
 };
 
+/** Rows per INSERT or DELETE: big writes go in slices, so one never holds the database long. */
+export const WRITE_CHUNK = 500;
+
 /** Stores one minute sample per running target. */
 export function storeSamples(
 	kind: UsageKind,
@@ -31,14 +34,24 @@ export function storeSamples(
 ): void {
 	if (samples.length === 0) return;
 	const iso = new Date(Math.floor(at.getTime() / MINUTE) * MINUTE).toISOString();
-	db.insert(usageSample)
-		.values(samples.map((s) => ({ ...s, kind, bucket: '1m' as const, at: iso })))
-		.run();
+	for (let i = 0; i < samples.length; i += WRITE_CHUNK)
+		db.insert(usageSample)
+			.values(
+				samples
+					.slice(i, i + WRITE_CHUNK)
+					.map((s) => ({ ...s, kind, bucket: '1m' as const, at: iso }))
+			)
+			.run();
 }
+
+/** The quarter hour an ISO minute (`…THH:MM:00.000Z`) falls in, computed by SQLite. */
+const quarterOf = sql`substr(${usageSample.at}, 1, 14) || printf('%02d', (cast(substr(${usageSample.at}, 15, 2) as integer) / 15) * 15) || ':00.000Z'`;
 
 /**
  * Averages every finished quarter hour that has no 15-minute row yet, then removes what is past
- * its retention. Runs each minute; only the first minute of a quarter finds work.
+ * its retention. Runs each minute; only the first minute of a quarter finds work. The averaging is
+ * one INSERT … SELECT … GROUP BY inside SQLite: no sample passes through the panel's memory, however
+ * many apps and containers there are.
  */
 export function rollup(db: Db = getDb(), now = new Date()): void {
 	const current = Math.floor(now.getTime() / QUARTER) * QUARTER;
@@ -50,54 +63,25 @@ export function rollup(db: Db = getDb(), now = new Date()): void {
 		.limit(1)
 		.get()?.at;
 	const from = last ? Date.parse(last) + QUARTER : current - 2 * KEEP_MINUTES_MS;
-	const rows = db
-		.select()
-		.from(usageSample)
-		.where(
-			and(
-				eq(usageSample.bucket, '1m'),
-				gte(usageSample.at, new Date(from).toISOString()),
-				lt(usageSample.at, new Date(current).toISOString())
-			)
-		)
-		.all();
-	const groups = new Map<
-		string,
-		{ kind: UsageKind; target: string; at: string; cpu: number; mem: number; n: number }
-	>();
-	for (const r of rows) {
-		const at = new Date(Math.floor(Date.parse(r.at) / QUARTER) * QUARTER).toISOString();
-		const key = `${r.kind} ${r.target} ${at}`;
-		const g = groups.get(key) ?? { kind: r.kind, target: r.target, at, cpu: 0, mem: 0, n: 0 };
-		g.cpu += r.cpuPct;
-		g.mem += r.memBytes;
-		g.n++;
-		groups.set(key, g);
-	}
-	if (groups.size > 0)
-		db.insert(usageSample)
-			.values(
-				[...groups.values()].map((g) => ({
-					kind: g.kind,
-					target: g.target,
-					bucket: '15m' as const,
-					at: g.at,
-					cpuPct: g.cpu / g.n,
-					memBytes: Math.round(g.mem / g.n)
-				}))
-			)
-			.run();
+	if (from < current)
+		db.run(sql`
+			INSERT INTO ${usageSample} (kind, target, bucket, at, cpu_pct, mem_bytes)
+			SELECT kind, target, '15m', ${quarterOf} AS q, avg(cpu_pct), cast(round(avg(mem_bytes)) AS integer)
+			FROM ${usageSample}
+			WHERE bucket = '1m' AND at >= ${new Date(from).toISOString()} AND at < ${new Date(current).toISOString()}
+			GROUP BY kind, target, q`);
 	const days = getMaintenance(db).metricsDays;
-	const older = (bucket: '1m' | '15m', ms: number) =>
-		db
-			.delete(usageSample)
-			.where(
-				and(
-					eq(usageSample.bucket, bucket),
-					lt(usageSample.at, new Date(now.getTime() - ms).toISOString())
-				)
-			)
-			.run();
+	const older = (bucket: '1m' | '15m', ms: number): void => {
+		const before = new Date(now.getTime() - ms).toISOString();
+		// in slices, so a long backlog (a server that was off for days) never locks the database long
+		for (;;) {
+			const gone = db.run(sql`
+				DELETE FROM ${usageSample} WHERE id IN (
+					SELECT id FROM ${usageSample} WHERE bucket = ${bucket} AND at < ${before} LIMIT ${WRITE_CHUNK}
+				)`).changes;
+			if (gone < WRITE_CHUNK) break;
+		}
+	};
 	older('1m', KEEP_MINUTES_MS);
 	older('15m', days * 86_400_000);
 }

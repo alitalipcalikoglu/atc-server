@@ -16,6 +16,13 @@ import { log } from '../log.ts';
 import { tailJsonLog, type LogRecord } from '../json-log.ts';
 import { readConfig, registryConfig } from '../registry-config.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { currentSignal } from '../cancel.ts';
+
+/** A fetch signal that ends at the timeout or when the op is cancelled. */
+const withTimeout = (ms: number): AbortSignal => {
+	const op = currentSignal();
+	return op ? AbortSignal.any([AbortSignal.timeout(ms), op]) : AbortSignal.timeout(ms);
+};
 import type { DockerContainer, OpParams, OpResult } from '../../../src/lib/shared/agent/ops.ts';
 
 export const DOCKER_SOCKET = process.env.DOCKER_SOCKET ?? '/var/run/docker.sock';
@@ -253,6 +260,10 @@ function rawRequest(
 	path: string,
 	opts: { body?: unknown; socketPath?: string; timeoutMs?: number } = {}
 ): Promise<http.IncomingMessage> {
+	// the op's cancel signal ends the request (and so a body still being read)
+	const signal = currentSignal();
+	if (signal?.aborted)
+		return Promise.reject(new AgentError('cancelled', 'docker request cancelled'));
 	return new Promise((resolve, reject) => {
 		const data = opts.body === undefined ? undefined : JSON.stringify(opts.body);
 		const req = http.request(
@@ -266,17 +277,20 @@ function rawRequest(
 						? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) }
 						: {})
 				},
-				timeout: opts.timeoutMs ?? 60_000
+				timeout: opts.timeoutMs ?? 60_000,
+				signal
 			},
 			resolve
 		);
 		req.on('timeout', () => req.destroy(new Error('docker timeout')));
 		req.on('error', (e: NodeJS.ErrnoException) =>
 			reject(
-				new AgentError(
-					e.code === 'ENOENT' || e.code === 'ECONNREFUSED' ? 'not_found' : 'exec_failed',
-					`docker: ${e.message}`
-				)
+				signal?.aborted
+					? new AgentError('cancelled', 'docker request cancelled')
+					: new AgentError(
+							e.code === 'ENOENT' || e.code === 'ECONNREFUSED' ? 'not_found' : 'exec_failed',
+							`docker: ${e.message}`
+						)
 			)
 		);
 		if (data !== undefined) req.write(data);
@@ -287,14 +301,19 @@ function rawRequest(
 async function readAll(res: http.IncomingMessage, max = 32 * 1024 * 1024): Promise<string> {
 	const chunks: Buffer[] = [];
 	let n = 0;
-	for await (const c of res) {
-		const b = c as Buffer;
-		n += b.length;
-		if (n > max) {
-			res.destroy();
-			throw new AgentError('exec_failed', 'docker response too large');
+	try {
+		for await (const c of res) {
+			const b = c as Buffer;
+			n += b.length;
+			if (n > max) {
+				res.destroy();
+				throw new AgentError('exec_failed', 'docker response too large');
+			}
+			chunks.push(b);
 		}
-		chunks.push(b);
+	} catch (e) {
+		if (currentSignal()?.aborted) throw new AgentError('cancelled', 'docker request cancelled');
+		throw e;
 	}
 	return Buffer.concat(chunks).toString('utf8');
 }
@@ -819,7 +838,7 @@ defineOp('docker.image.tags', async ({ name, limit }) => {
 		.split('/')
 		.map(encodeURIComponent)
 		.join('/');
-	const signal = AbortSignal.timeout(20_000);
+	const signal = withTimeout(20_000);
 	return { tags: await hubTags(repo, limit, (url) => fetch(url, { signal })) };
 });
 
@@ -835,7 +854,7 @@ const localImage = async (ref: string): Promise<RawImage> =>
 
 defineOp('docker.image.config', async ({ image }) => {
 	const arch = process.arch === 'x64' ? 'amd64' : process.arch;
-	const signal = AbortSignal.timeout(20_000);
+	const signal = withTimeout(20_000);
 	try {
 		return await registryConfig(image, arch, (url, headers) => fetch(url, { headers, signal }));
 	} catch (e) {

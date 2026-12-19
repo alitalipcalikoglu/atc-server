@@ -1,8 +1,12 @@
+import { appendFile, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import {
 	parseCrontab,
 	parseRunLog,
+	readRunLog,
 	RECORDER_SCRIPT,
 	serviceUnit,
 	shellQuote,
@@ -125,5 +129,44 @@ describe('scheduled task units', () => {
 				command: '~/backup.sh'
 			}
 		]);
+	});
+});
+
+describe('readRunLog', () => {
+	const inv = (n: number): string => n.toString(16).padStart(32, '0');
+	const start = (n: number): string =>
+		`{"inv":"${inv(n)}","event":"start","at":"2026-12-19T10:0${n}:00Z"}\n`;
+	const stop = (n: number): string =>
+		`{"inv":"${inv(n)}","event":"stop","at":"2026-12-19T10:0${n}:30Z","result":"success","status":"0"}\n`;
+
+	it('reads only what was added, holds an unfinished run back and rereads a trimmed log', async () => {
+		const dir = await mkdtemp(join(tmpdir(), 'runlog-'));
+		const f = join(dir, 't.jsonl');
+		try {
+			await writeFile(f, start(1) + stop(1) + start(2));
+			const a = await readRunLog('t', f, undefined);
+			expect(a.runs.map((r) => r.inv)).toEqual([inv(1)]);
+			// nothing new: nothing read
+			const same = await readRunLog('t', f, a.cursor!);
+			expect(same.runs).toEqual([]);
+			await appendFile(f, stop(2) + start(3).slice(0, 20)); // the last line is half written
+			const b = await readRunLog('t', f, a.cursor!);
+			expect(b.runs).toEqual([
+				expect.objectContaining({ inv: inv(2), startedAt: '2026-12-19T10:02:00Z', code: 0 })
+			]);
+			await appendFile(f, start(3).slice(20) + stop(3));
+			const c = await readRunLog('t', f, b.cursor!);
+			expect(c.runs.map((r) => r.inv)).toEqual([inv(3)]);
+			// trimmed by the recorder: a new file, read whole
+			await writeFile(`${f}.tmp`, stop(3) + start(4) + stop(4));
+			await rename(`${f}.tmp`, f);
+			const d = await readRunLog('t', f, c.cursor!);
+			// the end of run 3 is there again without its start; the panel already stored it
+			expect(d.runs.map((r) => r.inv)).toEqual([inv(3), inv(4)]);
+			await rm(f);
+			expect(await readRunLog('t', f, d.cursor!)).toEqual({ runs: [], cursor: null });
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
 	});
 });

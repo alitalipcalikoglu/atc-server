@@ -129,3 +129,33 @@ describe('container usage', () => {
 		}
 	});
 });
+
+describe('usage rollup at scale', () => {
+	it('averages many targets inside SQLite and removes a long backlog in slices', () => {
+		const targets = Array.from({ length: 1200 }, (_, i) => `c${i}`);
+		for (let i = 0; i < 15; i++)
+			storeSamples(
+				'container',
+				targets.map((target, n) => ({ target, cpuPct: n % 2 ? 20 : 40, memBytes: (n + 1) * MB })),
+				minute(i)
+			);
+		rollup(state.db!, minute(16));
+		const quarters = state
+			.db!.select()
+			.from(usageSample)
+			.all()
+			.filter((r) => r.bucket === '15m');
+		expect(quarters).toHaveLength(1200);
+		expect(quarters.find((r) => r.target === 'c1')).toMatchObject({
+			kind: 'container',
+			at: '2026-12-19T10:00:00.000Z',
+			cpuPct: 20,
+			memBytes: 2 * MB
+		});
+		// 18 000 minute samples past their two days: removed in slices, none left behind
+		rollup(state.db!, new Date(T0 + 3 * 86_400_000));
+		const left = state.db!.select().from(usageSample).all();
+		expect(left.every((r) => r.bucket === '15m')).toBe(true);
+		expect(left).toHaveLength(1200);
+	});
+});

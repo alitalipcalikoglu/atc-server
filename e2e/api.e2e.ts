@@ -64,6 +64,16 @@ ownTest(
 		expect(((await containers.json()) as { name: string }[]).map((c) => c.name)).toContain(
 			'legacy-web'
 		);
+		// lists come a page at a time; the total and the next page are in headers
+		const total = Number(containers.headers()['x-total-count']);
+		expect(total).toBeGreaterThanOrEqual(3);
+		const one = await api.get('containers?limit=1&offset=1');
+		expect((await one.json()) as unknown[]).toHaveLength(1);
+		expect(one.headers()['link']).toContain('offset=2');
+		expect((await api.get('containers?limit=0')).status()).toBe(400);
+		// a body over the limit is refused
+		const big = await api.post('containers/e2e-web/restart', { data: 'x'.repeat(70 * 1024) });
+		expect(big.status()).toBe(413);
 		const restart = await api.post('containers/e2e-web/restart');
 		expect(restart.status()).toBe(200);
 		expect(await restart.json()).toMatchObject({ ok: true, name: 'e2e-web' });
