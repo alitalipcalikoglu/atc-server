@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const calls = vi.hoisted(() => [] as string[]);
-vi.mock('#lib/server/agent/client.js', async (importActual) => {
-	const { agentHooks } = await importActual<typeof import('./agent/client.js')>();
+vi.mock('#lib/server/agent/client.js', async () => {
+	const { agentHooks } = await import('./agent/hooks.js');
 	return {
-		agentHooks,
 		agent: {
 			call: (op: string) => {
 				calls.push(op);

@@ -1,6 +1,7 @@
 // Panel-side client for the root agent. One lazily opened socket, request/response by id.
 import { createConnection, type Socket } from 'node:net';
 import { randomUUID } from 'node:crypto';
+import { agentHooks } from '#lib/server/agent/hooks.js';
 import { ops, type OpName, type OpParams, type OpResult } from '#lib/shared/agent/ops.js';
 import { AgentError, MAX_FRAME_BYTES, serverFrame } from '#lib/shared/agent/protocol.js';
 import { config } from '#lib/server/config.js';
@@ -165,8 +166,5 @@ class AgentClient {
 		}
 	}
 }
-
-/** Called after every op that succeeded: caches of what an op changes drop their reading. */
-export const agentHooks: { done: ((op: OpName) => void)[] } = { done: [] };
 
 export const agent = new AgentClient();

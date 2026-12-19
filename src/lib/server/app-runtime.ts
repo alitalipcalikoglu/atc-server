@@ -2,7 +2,8 @@
 // agent keeps under /opt/atc-server/runtimes. Under ATC_E2E_FAKE_STATS=1 everything is an
 // in-memory fake so the UI can be exercised without pm2.
 import type { ProcessSummary } from '#lib/apps.js';
-import { agent, agentHooks } from '#lib/server/agent/client.js';
+import { agent } from '#lib/server/agent/client.js';
+import { agentHooks } from '#lib/server/agent/hooks.js';
 import { Cached } from '#lib/server/cache.js';
 import { streamOp } from '#lib/server/agent/stream.js';
 import { appEnv, appOfProcess, ownsProcess, pm2Name, type AppRow } from '#lib/server/apps.js';
