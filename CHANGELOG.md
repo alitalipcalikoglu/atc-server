@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.26.0] - 2026-12-19
+
 ### Eklenenler
 
 - Durum etiketleri sayfa yenilenmeden güncellenir. Bir işlemin cevabı yeni durumu taşır ve servisin başlığı, liste satırı ve penceresi aynı anda değişir. Sunucuda kendiliğinden olan değişiklikler (başladıktan hemen sonra çöken bir servis, dışarıdan durdurulan bir konteyner, pm2'nin yeniden başlattığı bir uygulama, bağlanan ya da kopan bir VPN cihazı, durumu değişen bir erişilebilirlik denetimi, biten bir iş, başka bir sekmede ya da başka bir yöneticinin yaptığı bir değişiklik) açık sayfalara tek bir olay akışıyla gelir; yalnız etkilenen bölüm yenilenir. Yoklama yapılmaz. Tarayıcıda açık panel sayfası yoksa ajan hiçbir şeyi izlemez.
