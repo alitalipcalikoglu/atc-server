@@ -102,6 +102,26 @@
 
 ![Docker › Yığın oluştur](docker-yigin-olustur.webp)
 
+## Uygulama mağazası
+
+![Uygulama mağazası](magaza.webp)
+
+## Uygulama mağazası › Kur
+
+![Uygulama mağazası › Kur](magaza-kur.webp)
+
+## Uygulama mağazası › Kurulu
+
+![Uygulama mağazası › Kurulu](magaza-kurulu.webp)
+
+## Uygulama mağazası › Şablonlarım
+
+![Uygulama mağazası › Şablonlarım](magaza-sablonlar.webp)
+
+## Uygulama mağazası › Şablon
+
+![Uygulama mağazası › Şablon](magaza-sablon-duzenle.webp)
+
 ## Veritabanları
 
 ![Veritabanları](veritabanlari.webp)

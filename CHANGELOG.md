@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.23.0] - 2026-12-19
+
 ### Eklenenler
 - Uygulama mağazası (yeni menü öğesi):
   - Yerleşik şablonlar: WordPress, Nextcloud, n8n, Grafana, Gitea, Uptime Kuma. Her uygulama kendi Docker Compose yığını olarak kurulur; veriler adlandırılmış birimlerde durur ve Docker yedeğine girer.
