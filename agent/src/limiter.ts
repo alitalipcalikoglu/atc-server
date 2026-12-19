@@ -1,0 +1,70 @@
+// Heavy reads the panel asks for on demand (directory walks, disk usage, image and volume lists,
+// container stats, repository stats, package lists) run at most HEAVY_PARALLEL at a time; the rest
+// wait in order. Light ops (status, metrics, process control) never wait behind them, so a page that
+// asks for a big directory cannot slow the minute tasks or a click. A waiting op that is cancelled
+// (the panel gave up on it) leaves the line without running.
+import type { OpName } from '../../src/lib/shared/agent/ops.ts';
+import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
+
+export const HEAVY_OPS: ReadonlySet<OpName> = new Set<OpName>([
+	'fs.list',
+	'fs.du',
+	'fs.search',
+	'docker.containers',
+	'docker.images',
+	'docker.volumes',
+	'docker.networks',
+	'docker.stats',
+	'docker.image.search',
+	'restic.snapshots',
+	'restic.stats',
+	'packages.updates',
+	'deps.status',
+	'logs.usage',
+	'quota.usage',
+	'system.processes'
+]);
+export const HEAVY_PARALLEL = 4;
+
+export class Limiter {
+	private running = 0;
+	private readonly waiting: (() => void)[] = [];
+
+	constructor(private readonly max: number) {}
+
+	get active(): number {
+		return this.running;
+	}
+	get queued(): number {
+		return this.waiting.length;
+	}
+
+	/** Runs `fn` when a slot is free; rejects without running when `signal` aborts first. */
+	async run<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+		if (this.running >= this.max) {
+			await new Promise<void>((resolve, reject) => {
+				const go = () => {
+					signal?.removeEventListener('abort', drop);
+					resolve();
+				};
+				const drop = () => {
+					const i = this.waiting.indexOf(go);
+					if (i >= 0) this.waiting.splice(i, 1);
+					reject(new AgentError('cancelled', 'cancelled while waiting'));
+				};
+				if (signal?.aborted) return drop();
+				signal?.addEventListener('abort', drop, { once: true });
+				this.waiting.push(go);
+			});
+		}
+		this.running++;
+		try {
+			return await fn();
+		} finally {
+			this.running--;
+			this.waiting.shift()?.();
+		}
+	}
+}
+
+export const heavy = new Limiter(HEAVY_PARALLEL);

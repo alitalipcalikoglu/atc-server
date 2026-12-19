@@ -141,6 +141,11 @@ class AgentClient {
 			const timer = setTimeout(() => {
 				this.pending.delete(id);
 				reject(new AgentError('timeout', `agent op ${op} timed out`));
+				// the agent stops the work too, instead of finishing it for nobody
+				if (this.socket === sock && !sock.destroyed)
+					sock.write(
+						JSON.stringify({ id: randomUUID(), op: 'agent.cancel', params: { id } }) + '\n'
+					);
 			}, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
 			this.pending.set(id, { resolve, reject, onEvent: opts.onEvent, timer });
 			sock.write(JSON.stringify({ id, op, params }) + '\n');
