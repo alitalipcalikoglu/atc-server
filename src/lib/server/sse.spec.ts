@@ -13,6 +13,60 @@ describe('sseResponse', () => {
 		expect(new TextDecoder().decode(first.value)).toBe(': connected\n\n');
 		await reader.cancel();
 	});
+
+	// regression (user report): a slow client let every event pile up in the panel's memory
+	it('keeps only the newest sample for a lagging client and ends a lagging log stream', async () => {
+		let send!: (event: string, data: unknown) => void;
+		const res = sseResponse(
+			new Request('http://panel.test/api/x'),
+			(s) => {
+				send = s.send;
+				return () => {};
+			},
+			{ latest: ['stats'], maxQueued: 200 }
+		);
+		const big = 'x'.repeat(150);
+		for (let i = 0; i < 50; i++) send('stats', { i, big });
+		const text = await new Response(
+			new ReadableStream({
+				async start(c) {
+					const r = res.body!.getReader();
+					// read what is queued now, then stop
+					for (let n = 0; n < 4; n++) {
+						const { value, done } = await Promise.race([
+							r.read(),
+							new Promise<{ done: true; value: undefined }>((ok) =>
+								setTimeout(() => ok({ done: true, value: undefined }), 50)
+							)
+						]);
+						if (done) break;
+						c.enqueue(value);
+					}
+					c.close();
+					await r.cancel();
+				}
+			})
+		).text();
+		const seen = [...text.matchAll(/"i":(\d+)/g)].map((x) => Number(x[1]));
+		// the first went out, the ones in between were replaced, the newest came last
+		expect(seen[0]).toBe(0);
+		expect(seen.at(-1)).toBe(49);
+		expect(seen.length).toBeLessThan(5);
+
+		let logSend!: (event: string, data: unknown) => void;
+		const logs = sseResponse(
+			new Request('http://panel.test/api/y'),
+			(s) => {
+				logSend = s.send;
+				return () => {};
+			},
+			{ maxQueued: 200 }
+		);
+		for (let i = 0; i < 50; i++) logSend('line', { i, big });
+		const all = await new Response(logs.body).text();
+		// the stream ended instead of holding 50 lines: the client reconnects and gets the replay
+		expect([...all.matchAll(/event: line/g)].length).toBeLessThan(5);
+	});
 });
 
 // regression: live streams went on after their session was revoked

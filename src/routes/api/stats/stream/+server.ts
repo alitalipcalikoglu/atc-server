@@ -4,8 +4,12 @@ import { latestStats, subscribeStats } from '#lib/server/monitor.js';
 import { sseResponse } from '#lib/server/sse.js';
 
 export const GET: RequestHandler = ({ request }) =>
-	sseResponse(request, ({ send }) => {
-		const now = latestStats();
-		if (now) send('stats', now);
-		return subscribeStats((s) => send('stats', s));
-	});
+	sseResponse(
+		request,
+		({ send }) => {
+			const now = latestStats();
+			if (now) send('stats', now);
+			return subscribeStats((s) => send('stats', s));
+		},
+		{ latest: ['stats'] }
+	);

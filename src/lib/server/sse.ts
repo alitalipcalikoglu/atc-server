@@ -48,59 +48,97 @@ export function whileOpen(
 	});
 }
 
+/** Bytes a stream may hold for a client that reads slowly; past it the stream acts (see below). */
+export const SSE_MAX_QUEUED = 256 * 1024;
+
+export type SseOptions = {
+	/**
+	 * Events of which only the newest matters (a metric sample): while the client lags, the newest
+	 * waits and replaces the older one instead of piling up. Other events never wait in memory: past
+	 * the limit the stream ends, and the client's reconnect gets the lines replayed by the endpoint.
+	 */
+	latest?: readonly string[];
+	maxQueued?: number;
+};
+
 /**
  * `setup` wires the producer and returns its cleanup. Keepalive comments every 25 s.
  * Never `Readable.toWeb`/`ReadableStream.from`: see the known-pitfalls note on toWebStream.
  */
 export function sseResponse(
 	request: RequestEvent['request'],
-	setup: (sender: SseSender) => () => void
+	setup: (sender: SseSender) => () => void,
+	opts: SseOptions = {}
 ): Response {
 	let cleanup = (): void => {};
-	const stream = new ReadableStream<Uint8Array>({
-		start(controller) {
-			const enc = new TextEncoder();
-			let closed = false;
-			const write = (text: string): void => {
-				if (closed) return;
-				try {
-					controller.enqueue(enc.encode(text));
-				} catch {
+	let flush = (): void => {};
+	const latest = new Set(opts.latest ?? []);
+	const stream = new ReadableStream<Uint8Array>(
+		{
+			start(controller) {
+				const enc = new TextEncoder();
+				let closed = false;
+				const write = (text: string): void => {
+					if (closed) return;
+					try {
+						controller.enqueue(enc.encode(text));
+					} catch {
+						closed = true;
+					}
+				};
+				/** The newest event of each `latest` kind that waits for the client to catch up. */
+				const waiting = new Map<string, string>();
+				const full = (): boolean => (controller.desiredSize ?? 1) <= 0;
+				flush = () => {
+					for (const [event, text] of waiting) {
+						if (full()) return;
+						waiting.delete(event);
+						write(text);
+					}
+				};
+				// Flush the headers at once: without a first byte the browser's EventSource stays in
+				// "connecting" until the first event or keepalive (an idle unit showed "reconnecting" for
+				// up to 25 s).
+				write(': connected\n\n');
+				const keepalive = setInterval(() => write(': keepalive\n\n'), 25_000);
+				let teardown = (): void => {};
+				const end = (): void => {
+					if (closed) return;
 					closed = true;
-				}
-			};
-			// Flush the headers at once: without a first byte the browser's EventSource stays in
-			// "connecting" until the first event or keepalive (an idle unit showed "reconnecting" for
-			// up to 25 s).
-			write(': connected\n\n');
-			const keepalive = setInterval(() => write(': keepalive\n\n'), 25_000);
-			let teardown = (): void => {};
-			const end = (): void => {
-				if (closed) return;
-				closed = true;
-				clearInterval(keepalive);
-				teardown();
-			};
-			cleanup = end;
-			const close = (): void => {
-				end();
-				try {
-					controller.close();
-				} catch {
-					// already closed by the cancel path
-				}
-			};
-			teardown = setup({
-				send: (event, data) => write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
-				close
-			});
-			if (closed) teardown();
-			request.signal.addEventListener('abort', close, { once: true });
+					clearInterval(keepalive);
+					teardown();
+				};
+				cleanup = end;
+				const close = (): void => {
+					end();
+					try {
+						controller.close();
+					} catch {
+						// already closed by the cancel path
+					}
+				};
+				teardown = setup({
+					send: (event, data) => {
+						const text = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+						if (!full()) return write(text);
+						if (latest.has(event)) return void waiting.set(event, text);
+						// a client this far behind reconnects and gets the endpoint's replay instead
+						close();
+					},
+					close
+				});
+				if (closed) teardown();
+				request.signal.addEventListener('abort', close, { once: true });
+			},
+			pull() {
+				flush();
+			},
+			cancel() {
+				cleanup();
+			}
 		},
-		cancel() {
-			cleanup();
-		}
-	});
+		{ highWaterMark: opts.maxQueued ?? SSE_MAX_QUEUED, size: (chunk) => chunk.byteLength }
+	);
 	return new Response(stream, {
 		headers: {
 			'content-type': 'text/event-stream',
