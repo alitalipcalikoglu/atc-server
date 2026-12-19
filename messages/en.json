@@ -3323,6 +3323,7 @@
 	"uptime_state_down": "Not responding",
 	"uptime_state_unknown": "Not tried yet",
 	"uptime_state_off": "Monitoring paused",
+	"uptime_state_unpublished": "Site not published",
 	"uptime_percent": "{value}%",
 	"uptime_ms": "{ms} ms",
 	"uptime_history": "Show history…",

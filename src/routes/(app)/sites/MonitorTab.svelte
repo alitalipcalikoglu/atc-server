@@ -47,13 +47,15 @@
 	let points = $state<MetricRow[] | null>(null);
 
 	const stateText = (c: UptimeView): string =>
-		!c.enabled
-			? m.uptime_state_off()
-			: c.state === 'up'
-				? m.uptime_state_up()
-				: c.state === 'down'
-					? m.uptime_state_down()
-					: m.uptime_state_unknown();
+		!c.targetOn
+			? m.uptime_state_unpublished()
+			: !c.enabled
+				? m.uptime_state_off()
+				: c.state === 'up'
+					? m.uptime_state_up()
+					: c.state === 'down'
+						? m.uptime_state_down()
+						: m.uptime_state_unknown();
 	const percent = (v: number | null): string =>
 		v === null ? m.docker_value_none() : m.uptime_percent({ value: v });
 	const intervalOptions = UPTIME_INTERVALS.map((v) => ({
@@ -100,7 +102,10 @@
 			icon={false}
 			text={c.kind === 'site' ? m.uptime_kind_site() : m.uptime_kind_app()}
 		/>
-		<span data-testid="uptime-state" data-state={c.enabled ? c.state : 'off'}>
+		<span
+			data-testid="uptime-state"
+			data-state={!c.targetOn ? 'unpublished' : c.enabled ? c.state : 'off'}
+		>
 			<StatusBadge tone={uptimeTone(c)} text={stateText(c)} />
 		</span>
 	</RowTitle>
@@ -155,7 +160,7 @@
 			<RowMenu label={m.sites_row_menu({ name: c.name })}>
 				<RowMenuItem icon={ChartLineIcon} label={m.uptime_history()} onselect={() => show(c)} />
 				<RowMenuItem icon={PencilIcon} label={m.uptime_edit()} onselect={() => (editing = c)} />
-				{#if c.enabled}
+				{#if c.enabled && c.targetOn}
 					<RowMenuItem
 						icon={RefreshCwIcon}
 						label={m.uptime_run()}

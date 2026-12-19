@@ -3323,6 +3323,7 @@
 	"uptime_state_down": "Yanıt vermiyor",
 	"uptime_state_unknown": "Henüz denenmedi",
 	"uptime_state_off": "İzleme durduruldu",
+	"uptime_state_unpublished": "Site yayında değil",
 	"uptime_percent": "%{value}",
 	"uptime_ms": "{ms} ms",
 	"uptime_history": "Geçmişi göster…",

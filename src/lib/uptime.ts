@@ -13,6 +13,8 @@ export type UptimeView = {
 	name: string;
 	url: string;
 	enabled: boolean;
+	/** The target is on; a site that is not published is not checked. */
+	targetOn: boolean;
 	state: UptimeState;
 	since: string | null;
 	lastAt: string | null;
@@ -25,5 +27,11 @@ export type UptimeView = {
 	percent: Record<UptimeRange, number | null>;
 };
 
-export const uptimeTone = (v: Pick<UptimeView, 'enabled' | 'state'>): Tone =>
-	!v.enabled ? 'muted' : v.state === 'up' ? 'ok' : v.state === 'down' ? 'err' : 'info';
+export const uptimeTone = (v: Pick<UptimeView, 'enabled' | 'targetOn' | 'state'>): Tone =>
+	!v.enabled || !v.targetOn
+		? 'muted'
+		: v.state === 'up'
+			? 'ok'
+			: v.state === 'down'
+				? 'err'
+				: 'info';

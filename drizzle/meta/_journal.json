@@ -155,6 +155,13 @@
       "when": 1797638593563,
       "tag": "0021_start_after_deploy",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1797644785878,
+      "tag": "0022_uptime_target_sync",
+      "breakpoints": true
     }
   ]
 }

@@ -54,12 +54,12 @@ export function syncChecks(db: Db = getDb()): void {
 		want.set(checkId('site', s.id), { kind: 'site', id: s.id, url: siteUrl(s), on: s.enabled });
 	for (const a of listApps(db))
 		want.set(checkId('app', a.id), { kind: 'app', id: a.id, url: appUrl(a), on: true });
-	const have = db.select({ id: uptimeCheck.id }).from(uptimeCheck).all();
-	for (const { id } of have)
+	const have = new Map(listChecks(db).map((r) => [r.id, r]));
+	for (const id of have.keys())
 		if (!want.has(id)) db.delete(uptimeCheck).where(eq(uptimeCheck.id, id)).run();
-	const known = new Set(have.map((r) => r.id));
-	for (const [id, t] of want)
-		if (!known.has(id))
+	for (const [id, t] of want) {
+		const row = have.get(id);
+		if (!row) {
 			db.insert(uptimeCheck)
 				.values({
 					id,
@@ -67,9 +67,41 @@ export function syncChecks(db: Db = getDb()): void {
 					targetId: t.id,
 					url: t.url,
 					enabled: t.on,
+					targetOn: t.on,
 					createdAt: now
 				})
 				.run();
+			continue;
+		}
+		// the address follows the target (a new domain, port or https) unless the user set it; a
+		// user's address that no longer belongs to the target (domain removed, port changed) too
+		const follow = !row.urlCustom || urlProblem(row, row.url, db) !== null;
+		const url = follow ? t.url : row.url;
+		const urlCustom = follow ? false : row.urlCustom;
+		if (url === row.url && t.on === row.targetOn && urlCustom === row.urlCustom) continue;
+		// another address or a target switched off: the old state says nothing about it any more
+		const reset = url !== row.url || !t.on;
+		db.update(uptimeCheck)
+			.set({
+				url,
+				urlCustom,
+				targetOn: t.on,
+				...(reset ? { state: 'unknown' as const, failures: 0, since: null } : {})
+			})
+			.where(eq(uptimeCheck.id, id))
+			.run();
+		if (reset && row.state === 'down')
+			resolve(
+				'site.down',
+				id,
+				{
+					title: t.on
+						? `${t.url} is now checked instead of ${row.url}`
+						: `${row.url} is not published`
+				},
+				{ db }
+			);
+	}
 }
 
 export const listChecks = (db: Db = getDb()): UptimeCheckRow[] =>
@@ -128,10 +160,24 @@ export function urlProblem(
 		: 'host';
 }
 
+/** The address a check uses when the user has not set one. */
+function autoUrl(row: Pick<UptimeCheckRow, 'targetKind' | 'targetId'>, db: Db): string | null {
+	if (row.targetKind === 'site') {
+		const site = listSites(db).find((s) => s.id === row.targetId);
+		return site ? siteUrl(site) : null;
+	}
+	const app = listApps(db).find((a) => a.id === row.targetId);
+	return app ? appUrl(app) : null;
+}
+
 export function updateCheck(input: CheckInput, db: Db = getDb()): void {
+	const row = getCheck(input.id, db);
+	if (!row) return;
 	db.update(uptimeCheck)
 		.set({
 			url: input.url,
+			urlCustom: input.url !== autoUrl(row, db),
+			...(input.url !== row.url ? { state: 'unknown' as const, failures: 0, since: null } : {}),
 			intervalMin: input.interval,
 			timeoutMs: input.timeout * 1000,
 			expectStatus: input.expectStatus,
@@ -233,14 +279,37 @@ function targetName(row: UptimeCheckRow, db: Db): string {
 	return listApps(db).find((a) => a.id === row.targetId)?.name ?? row.targetId;
 }
 
-/** Runs one check, stores the sample and the new state, and notifies on a change. */
-export async function runCheck(
+/** Checks being run now: the minute task and "check now" share one run instead of racing. */
+const inFlight = new Map<string, Promise<ProbeResult>>();
+
+/**
+ * Runs one check, stores the sample and the new state, and notifies on a change. A check that is
+ * already running is not started again: the caller gets that run's result.
+ */
+export function runCheck(
 	row: UptimeCheckRow,
 	prober: Prober = defaultProber,
 	db: Db = getDb(),
 	now: () => Date = () => new Date()
 ): Promise<ProbeResult> {
-	const result = await prober(row);
+	const running = inFlight.get(row.id);
+	if (running) return running;
+	const run = probeAndStore(row, prober, db, now).finally(() => inFlight.delete(row.id));
+	inFlight.set(row.id, run);
+	return run;
+}
+
+async function probeAndStore(
+	start: UptimeCheckRow,
+	prober: Prober,
+	db: Db,
+	now: () => Date
+): Promise<ProbeResult> {
+	const result = await prober(start);
+	// the state is taken after the probe: a sync or a settings change during it is not overwritten
+	const row = getCheck(start.id, db);
+	if (!row) return result;
+	if (row.url !== start.url || !row.enabled || !row.targetOn) return result;
 	const at = now().toISOString();
 	const next = nextState(row, result.ok);
 	const changed = next.state !== row.state;
@@ -279,10 +348,11 @@ export async function runCheck(
 
 /** Whether a check is due at `now`: never ran, or its interval passed (a few seconds of slack). */
 export const isDue = (
-	row: Pick<UptimeCheckRow, 'enabled' | 'lastAt' | 'intervalMin'>,
+	row: Pick<UptimeCheckRow, 'enabled' | 'targetOn' | 'lastAt' | 'intervalMin'>,
 	now: Date
 ): boolean =>
 	row.enabled &&
+	row.targetOn &&
 	(row.lastAt === null ||
 		now.getTime() - Date.parse(row.lastAt) >= row.intervalMin * 60_000 - 5_000);
 

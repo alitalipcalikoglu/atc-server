@@ -35,6 +35,7 @@ export function uptimeViews(): UptimeView[] {
 			name: names.get(c.id) ?? c.targetId,
 			url: c.url,
 			enabled: c.enabled,
+			targetOn: c.targetOn,
 			state: c.state,
 			since: c.since,
 			lastAt: c.lastAt,

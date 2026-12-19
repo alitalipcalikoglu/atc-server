@@ -234,6 +234,10 @@ export const uptimeCheck = sqliteTable('uptime_check', {
 	targetKind: text('target_kind', { enum: ['site', 'app'] }).notNull(),
 	targetId: text('target_id').notNull(),
 	url: text('url').notNull(),
+	/** The user set the address; otherwise it follows the target (domain, port) on every sync. */
+	urlCustom: integer('url_custom', { mode: 'boolean' }).notNull().default(false),
+	/** The target is on (a site that is not published is not checked); set by every sync. */
+	targetOn: integer('target_on', { mode: 'boolean' }).notNull().default(true),
 	intervalMin: integer('interval_min').notNull().default(5),
 	timeoutMs: integer('timeout_ms').notNull().default(10_000),
 	/** Expected HTTP status; null = any 2xx or 3xx. */

@@ -24,6 +24,7 @@ import { site, uptimeCheck, uptimeSample } from './db/schema.js';
 import { createSite, siteInput } from './sites.js';
 import {
 	realProbe,
+	updateCheck,
 	getCheck,
 	isDue,
 	judge,
@@ -66,6 +67,42 @@ describe('targets', () => {
 		state.db!.delete(site).where(eq(site.id, 'blog')).run();
 		syncChecks();
 		expect(listChecks()).toEqual([]);
+	});
+
+	// regression (user report): a check kept its first address after the site's domain changed and
+	// went on checking a site that was taken offline
+	it('follows a changed domain and an unpublished site, but keeps an address the user set', () => {
+		syncChecks();
+		state.db!.update(uptimeCheck).set({ state: 'down', failures: 3 }).run();
+		state.db!.update(site).set({ domains: '["new.test","www.new.test"]' }).run();
+		syncChecks();
+		expect(getCheck('site:blog')).toMatchObject({
+			url: 'https://new.test/',
+			state: 'unknown',
+			failures: 0
+		});
+		expect(state.resolved).toHaveLength(1);
+
+		const input = { id: 'site:blog', url: 'https://www.new.test/health', interval: 5, timeout: 10 };
+		updateCheck({ ...input, expectStatus: null, keyword: null });
+		state.db!.update(site).set({ domains: '["www.new.test","new.test"]' }).run();
+		syncChecks();
+		expect(getCheck('site:blog')).toMatchObject({
+			url: 'https://www.new.test/health',
+			urlCustom: true
+		});
+		// the user's address left the site: back to the site's own
+		state.db!.update(site).set({ domains: '["other.test"]' }).run();
+		syncChecks();
+		expect(getCheck('site:blog')).toMatchObject({ url: 'https://other.test/', urlCustom: false });
+
+		state.db!.update(site).set({ enabled: false }).run();
+		syncChecks();
+		expect(getCheck('site:blog')).toMatchObject({ targetOn: false, enabled: true });
+		expect(isDue(getCheck('site:blog')!, new Date())).toBe(false);
+		state.db!.update(site).set({ enabled: true }).run();
+		syncChecks();
+		expect(isDue(getCheck('site:blog')!, new Date())).toBe(true);
 	});
 
 	it('only takes the site own domains and the app own port as addresses', () => {
@@ -135,15 +172,17 @@ describe('judging an answer', () => {
 
 	it('is due when it never ran or its interval passed', () => {
 		const now = new Date('2026-12-19T10:00:00Z');
-		expect(isDue({ enabled: true, lastAt: null, intervalMin: 5 }, now)).toBe(true);
-		expect(isDue({ enabled: true, lastAt: '2026-12-19T09:57:00Z', intervalMin: 5 }, now)).toBe(
+		expect(isDue({ enabled: true, targetOn: true, lastAt: null, intervalMin: 5 }, now)).toBe(true);
+		expect(
+			isDue({ enabled: true, targetOn: true, lastAt: '2026-12-19T09:57:00Z', intervalMin: 5 }, now)
+		).toBe(false);
+		// a tick a few seconds early still runs it
+		expect(
+			isDue({ enabled: true, targetOn: true, lastAt: '2026-12-19T09:55:03Z', intervalMin: 5 }, now)
+		).toBe(true);
+		expect(isDue({ enabled: false, targetOn: true, lastAt: null, intervalMin: 1 }, now)).toBe(
 			false
 		);
-		// a tick a few seconds early still runs it
-		expect(isDue({ enabled: true, lastAt: '2026-12-19T09:55:03Z', intervalMin: 5 }, now)).toBe(
-			true
-		);
-		expect(isDue({ enabled: false, lastAt: null, intervalMin: 1 }, now)).toBe(false);
 	});
 });
 
@@ -164,6 +203,30 @@ describe('running checks', () => {
 			{ kind: 'site.down', key: 'site:blog', title: 'Blog is responding again' }
 		]);
 		expect(state.db!.select().from(uptimeSample).all()).toHaveLength(5);
+	});
+
+	// regression (user report): the minute task and "check now" ran the same check side by side
+	it('runs a check once when it is started twice at the same time', async () => {
+		syncChecks();
+		let calls = 0;
+		let release!: () => void;
+		const gate = new Promise<void>((r) => (release = r));
+		const slow = async () => {
+			calls++;
+			await gate;
+			return { ok: false, status: 503, ms: 5, error: 'HTTP 503' };
+		};
+		const row = getCheck('site:blog')!;
+		const a = runCheck(row, slow);
+		const b = runCheck(row, slow);
+		release();
+		expect(await a).toEqual(await b);
+		expect(calls).toBe(1);
+		expect(state.db!.select().from(uptimeSample).all()).toHaveLength(1);
+		expect(getCheck('site:blog')!.failures).toBe(1);
+		// after it ended, a new run starts again
+		await runCheck(getCheck('site:blog')!, slow);
+		expect(calls).toBe(2);
 	});
 
 	it('runs only due checks, and pausing a down check resolves its alert', async () => {
