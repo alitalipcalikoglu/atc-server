@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.20.1] - 2026-12-19
+
 ### Değişenler
 - Panel ve ajan sunucudan daha az kaynak alır:
   - Docker kapsayıcı istatistikleri tek yerden, en çok dört kapsayıcı aynı anda okunarak toplanır ve 20 saniye boyunca bütün okuyuculara aynı sonuç verilir. pm2 süreç listesi de birkaç saniye paylaşılır; süreç başlatılıp durdurulunca hemen tazelenir.
