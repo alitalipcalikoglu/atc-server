@@ -1,1 +1,4 @@
+# active: RELEASE_SIGNING_KEY
 atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEVZnHK8/o3ITu6B9r0xUPymTLw5N5pkgWOzXlGooln
+# next: RELEASE_SIGNING_KEY_NEXT
+atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMHZkF2bEBR8IP2Di/PnqlzRdc54e2+UptpgUZ2nM4eJ

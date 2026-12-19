@@ -84,11 +84,70 @@ export type TargetPolicy = {
 export const DNS_TIMEOUT_MS = 10_000;
 
 /**
- * The host's addresses, or a refusal once `ms` have passed. The system resolver cannot be stopped;
- * the caller stops waiting for it, so a name server that does not answer cannot hold an uptime
- * check or a notification past its own time.
+ * Name lookups that run at once. A lookup is the system resolver on a libuv thread, shared with
+ * file and crypto work, and cannot be cancelled: one past its caller's timeout keeps its thread
+ * until the resolver gives up. Bounded, so a burst of names that never resolve cannot take the
+ * process's threads.
+ */
+export const MAX_LOOKUPS = 2;
+/** Names waiting for a lookup; past it a check fails at once instead of queueing. */
+export const MAX_WAITING_LOOKUPS = 64;
+
+type Pending = { promise: Promise<string[]>; waiters: number };
+const pending = new Map<string, Pending>();
+let running = 0;
+const queue: (() => void)[] = [];
+
+const nextLookup = () => {
+	const go = queue.shift();
+	if (go) go();
+	else running--;
+};
+
+/** Lookups running and names waiting for one (for tests and self monitoring). */
+export function lookupLoad(): { running: number; names: number } {
+	return { running, names: pending.size };
+}
+
+/**
+ * One lookup per name, however many wait for it; it starts when a slot is free and is skipped when
+ * every caller gave up while it waited.
+ */
+function sharedLookup(host: string): Pending {
+	const known = pending.get(host);
+	if (known) return known;
+	if (pending.size >= MAX_WAITING_LOOKUPS)
+		throw new UnsafeTargetError(`too many names are being resolved; ${host} was not looked up`);
+	const entry: Pending = { promise: Promise.resolve([]), waiters: 0 };
+	entry.promise = (async () => {
+		const waited = running >= MAX_LOOKUPS;
+		if (waited) await new Promise<void>((go) => queue.push(go));
+		else running++;
+		try {
+			if (waited && entry.waiters === 0)
+				throw new UnsafeTargetError(`resolving ${host} was given up`);
+			const found = await lookup(host, { all: true }).catch(() => {
+				throw new UnsafeTargetError(`cannot resolve ${host}`);
+			});
+			return found.map((r) => r.address);
+		} finally {
+			pending.delete(host);
+			nextLookup();
+		}
+	})();
+	// a caller that gave up does not see the rejection; nobody may be left to catch it
+	entry.promise.catch(() => undefined);
+	pending.set(host, entry);
+	return entry;
+}
+
+/**
+ * The addresses of `host`, or an error once `ms` passed: a name server that does not answer cannot
+ * hold a check or a notification past its own time.
  */
 async function resolveWithin(host: string, ms: number): Promise<string[]> {
+	const entry = sharedLookup(host);
+	entry.waiters++;
 	let timer: NodeJS.Timeout | undefined;
 	const late = new Promise<never>((_, fail) => {
 		timer = setTimeout(
@@ -97,15 +156,10 @@ async function resolveWithin(host: string, ms: number): Promise<string[]> {
 		);
 	});
 	try {
-		const found = await Promise.race([
-			lookup(host, { all: true }).catch(() => {
-				throw new UnsafeTargetError(`cannot resolve ${host}`);
-			}),
-			late
-		]);
-		return found.map((r) => r.address);
+		return await Promise.race([entry.promise, late]);
 	} finally {
 		clearTimeout(timer);
+		entry.waiters--;
 	}
 }
 

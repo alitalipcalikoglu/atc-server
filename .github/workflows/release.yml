@@ -1,7 +1,8 @@
 # A pushed version tag becomes a GitHub release: the archive is built here, its SHA-256 written and
 # it is signed with the release key, which lives only in this repository's secrets
 # (RELEASE_SIGNING_KEY, made by scripts/release-key.mjs). install.sh and the panel's self-update
-# install nothing without both.
+# install nothing without both. Only a commit of main whose CI run passed in full is signed: a tag on
+# anything else stops here.
 name: release
 
 on:
@@ -10,13 +11,25 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   release:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # the CI run of the commit may still be going when the tag arrives
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The commit is on main
+        run: |
+          git fetch -q origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "$GITHUB_SHA is not on main"; exit 1; }
+      - name: CI passed for the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-passed.sh "$GITHUB_SHA" 90
       - name: Version and notes
         id: v
         run: |
@@ -34,15 +47,19 @@ jobs:
       - name: Sign
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          RELEASE_SIGNING_KEY_NEXT: ${{ secrets.RELEASE_SIGNING_KEY_NEXT }}
         run: |
-          [ -n "$RELEASE_SIGNING_KEY" ] || { echo "RELEASE_SIGNING_KEY is not set"; exit 1; }
+          # the key marked active in install/release-signing.pub, from the secret it names
+          slot=$(sed -n 's/^# active: //p' install/release-signing.pub)
+          case "$slot" in RELEASE_SIGNING_KEY | RELEASE_SIGNING_KEY_NEXT) ;; *) echo "no active key slot: $slot"; exit 1 ;; esac
+          [ -n "${!slot}" ] || { echo "$slot is not set"; exit 1; }
           name="dist/atc-server-${{ steps.v.outputs.version }}.tar.gz"
           umask 077
           key="$RUNNER_TEMP/release-key"
-          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key"
+          printf '%s\n' "${!slot}" > "$key"
           ssh-keygen -Y sign -q -f "$key" -n atc-server-release "$name"
           rm -f "$key"
-          # checked against the public key the releases carry, as install.sh and update.sh check it
+          # checked against the keys the releases carry, as install.sh and update.sh check it
           ssh-keygen -Y verify -f install/release-signing.pub -I atc-server-release -n atc-server-release \
             -s "$name.sig" < "$name"
       - name: Publish

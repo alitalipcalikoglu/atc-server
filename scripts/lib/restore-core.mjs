@@ -131,9 +131,21 @@ export async function restorePanel(archiveDir, deps) {
 		deps.start();
 		throw new RestoreFailed(e, true);
 	}
-	// 2. from here a failure goes back to that copy
-	writeFileSync(marker, JSON.stringify({ before, at: new Date().toISOString() }), { mode: 0o600 });
-	flush(deps.backupDir);
+	// 2. from here a failure goes back to that copy. A marker that cannot be written (the disk is
+	// full) means nothing changed yet: the panel starts again as it was
+	try {
+		at(deps, 'marker');
+		writeFileSync(marker, JSON.stringify({ before, at: new Date().toISOString() }), {
+			mode: 0o600
+		});
+		flush(deps.backupDir);
+	} catch (e) {
+		if (e instanceof Crash) throw e;
+		rmSync(marker, { force: true });
+		rmSync(before, { recursive: true, force: true });
+		deps.start();
+		throw new RestoreFailed(e, true);
+	}
 	try {
 		at(deps, 'database');
 		putDatabase(join(archiveDir, 'panel.db'), deps.db, deps.owner);
@@ -158,8 +170,8 @@ export const pendingRestore = (backupDir) => {
 };
 
 /**
- * Puts the state from before the unfinished restore back and starts the panel; true when it answers.
- * Nothing to do (no marker): true.
+ * Puts the state from before the unfinished restore back and starts the panel; true when it answers
+ * (the marker goes then, and only then). Nothing to do (no marker): true.
  */
 export async function undoRestore(deps) {
 	const pending = pendingRestore(deps.backupDir);
@@ -171,7 +183,9 @@ export async function undoRestore(deps) {
 	copyTree(join(pending.before, 'etc'), deps.confDir, true);
 	deps.start();
 	const ok = await deps.healthy();
-	rmSync(join(deps.backupDir, MARKER), { force: true });
+	// kept while the panel does not answer: the way back can be tried again (`--undo`), and doctor
+	// keeps saying a restore is unfinished
+	if (ok) rmSync(join(deps.backupDir, MARKER), { force: true });
 	return ok;
 }
 

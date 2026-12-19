@@ -63,6 +63,7 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 | 45 | Dayanıklılık ve kaynak verimliliği | sürüyor: 45a–n, p 1.28.0 ile yayınlandı (yarış durumu düzeltmeleri ve `docs/research/eszamanlilik-raporu.md` dahil); 45o: 46k'ye taşındı (24 saatlik koşu 12. dakikada durduruldu, faz 46 kodu üzerinde yeniden başlayacak); AMD64 uzun test yapılmadı (sunucu yok) |
 | 46 | Dayanıklılık 2 | 46a–j bitti (2026-12-20, 1.29.0 ile yayınlanıyor; 30 dk yük testi geçti, ajan RSS artışı ısınma: heap düz, `docs/research/eszamanlilik-raporu.md` 8.2); 46k: 24 ve 72 saatlik VM koşuları 1.29.0 üzerinde sürecek; AMD64 uzun test yapılmadı (sunucu yok) |
 | 47 | Dayanıklılık 3 | bitti (2026-12-20, 1.30.0, ilk imzalı sürüm): 47a–o; 24/72 saatlik koşular kullanıcı onayını bekliyor |
+| 48 | Dayanıklılık 4 | sürüyor (2026-12-20): 48a–i |
 
 ## Karar kaydı
 

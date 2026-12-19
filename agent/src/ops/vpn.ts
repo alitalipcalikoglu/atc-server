@@ -193,12 +193,22 @@ defineOp('vpn.status', async () => {
 	const active = installed && (await linkUp());
 	const dnsActive =
 		(await exec('systemctl', ['is-active', DNS_UNIT], { okCodes: [0, 3, 4] })).code === 0;
-	if (!active) return { installed, active, dnsActive, port: null, peers: [] };
+	const configured =
+		active || dnsActive || (await firstExisting([WG_CONF, DNS_UNIT_FILE])) !== null;
+	if (!active) return { installed, active, configured, dnsActive, port: null, peers: [] };
 	const dump = (await exec('wg', ['show', VPN_INTERFACE, 'dump'], { timeoutMs: 10_000 })).stdout;
 	// the first line holds the interface's private key: only its port is read
 	const port = Number(dump.split('\n')[0]?.split('\t')[2]) || null;
 	const packets = port ? await portPackets(port) : null;
-	return { installed, active, dnsActive, port, portPackets: packets, peers: parseDump(dump) };
+	return {
+		installed,
+		active,
+		configured,
+		dnsActive,
+		port,
+		portPackets: packets,
+		peers: parseDump(dump)
+	};
 });
 
 defineOp('vpn.install', async (_p, ctx) => {

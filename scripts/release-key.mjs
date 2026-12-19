@@ -1,35 +1,78 @@
-// Makes the release signing key: the private half goes straight from memory to the repository's
-// GitHub Actions secret RELEASE_SIGNING_KEY (through gh's standard input, never a file, an argument
-// or the output); the public half is written to install/release-signing.pub, which every release
-// carries and install.sh embeds. Once only; --rotate makes a new one (releases signed with the old
-// key then no longer install as updates).
-//   GH_TOKEN=… node scripts/release-key.mjs [--repo owner/name] [--rotate]
+// The release signing keys (scripts/lib/release-keys.mjs). A private half goes straight from memory
+// to a GitHub Actions secret of the repository (through gh's standard input, never a file, an
+// argument or the output); the public halves are written to install/release-signing.pub, which every
+// release carries, and into install.sh, which a first installation checks with.
+//   GH_TOKEN=… node scripts/release-key.mjs --init       the first active and next keys
+//   GH_TOKEN=… node scripts/release-key.mjs --add-next   a next key beside the active one
+//   GH_TOKEN=… node scripts/release-key.mjs --rotate     next becomes active, a new next key
+// After --add-next or --rotate the change is released like any other: installations take the new
+// list with that release (signed still by a key they trust). Steps: docs/surum-imzasi.md.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { allowedSigner, ed25519KeyPair } from './lib/ssh-key.mjs';
+import {
+	embedSigners,
+	formatSigners,
+	parseSigners,
+	rotated,
+	SLOTS,
+	withNext
+} from './lib/release-keys.mjs';
 
 const PUB = 'install/release-signing.pub';
 const args = process.argv.slice(2);
 const at = args.indexOf('--repo');
 const repo = at >= 0 ? args[at + 1] : 'alitalipcalikoglu/atc-server';
-if (existsSync(PUB) && !args.includes('--rotate')) {
-	console.error(`${PUB} exists; pass --rotate to make a new key`);
-	process.exit(1);
+const mode = ['--init', '--add-next', '--rotate'].find((m) => args.includes(m));
+if (!mode) {
+	console.error('usage: release-key.mjs --init | --add-next | --rotate [--repo owner/name]');
+	process.exit(2);
 }
-const { privateKey, publicKey } = ed25519KeyPair();
-const gh = spawnSync('gh', ['secret', 'set', 'RELEASE_SIGNING_KEY', '--repo', repo], {
-	input: privateKey,
-	stdio: ['pipe', 'ignore', 'inherit']
-});
-if (gh.status !== 0) {
-	console.error('gh secret set failed; nothing written');
-	process.exit(1);
+
+/** A new key; its private half set as the secret `slot`. Returns the allowed-signers line. */
+function newKey(slot) {
+	const { privateKey, publicKey } = ed25519KeyPair();
+	const gh = spawnSync('gh', ['secret', 'set', slot, '--repo', repo], {
+		input: privateKey,
+		stdio: ['pipe', 'ignore', 'inherit']
+	});
+	if (gh.status !== 0) {
+		console.error(`gh secret set ${slot} failed; nothing written`);
+		process.exit(1);
+	}
+	return allowedSigner(publicKey);
 }
-writeFileSync(PUB, `${allowedSigner(publicKey)}\n`);
-// install.sh carries the same line for a first installation, before any release is on the machine
-const install = readFileSync('install.sh', 'utf8').replace(
-	/^RELEASE_SIGNER_LINE=.*$/m,
-	`RELEASE_SIGNER_LINE='${allowedSigner(publicKey)}'`
+
+let entries;
+if (mode === '--init') {
+	if (existsSync(PUB)) {
+		console.error(`${PUB} exists; use --add-next or --rotate`);
+		process.exit(1);
+	}
+	entries = [{ role: 'active', slot: SLOTS[0], line: newKey(SLOTS[0]) }];
+	entries = withNext(entries, newKey(SLOTS[1]));
+} else {
+	const now = parseSigners(readFileSync(PUB, 'utf8'));
+	if (mode === '--add-next') {
+		const slot = SLOTS.find((s) => !now.some((e) => e.slot === s));
+		if (!slot || now.some((e) => e.role === 'next')) {
+			console.error('there is a next key already; --rotate to use it');
+			process.exit(1);
+		}
+		entries = withNext(now, newKey(slot));
+	} else {
+		const active = now.find((e) => e.role === 'active');
+		if (!active || !now.some((e) => e.role === 'next')) {
+			console.error('no next key to rotate to; --add-next first');
+			process.exit(1);
+		}
+		// the retired key's secret is overwritten by the new next key
+		entries = rotated(now, newKey(active.slot));
+	}
+}
+const text = formatSigners(entries);
+writeFileSync(PUB, text);
+writeFileSync('install.sh', embedSigners(readFileSync('install.sh', 'utf8'), text));
+console.log(
+	`${mode.slice(2)} done on ${repo}: active ${entries[0].slot}${entries[1] ? `, next ${entries[1].slot}` : ''}; ${PUB} and install.sh updated`
 );
-writeFileSync('install.sh', install);
-console.log(`release signing key set on ${repo}; public key in ${PUB} and install.sh`);

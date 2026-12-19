@@ -23,13 +23,13 @@ notes=$(awk -v v="$version" '/^## \[/{p = ($0 ~ "^## \\[" v "\\]")} p' CHANGELOG
 git rev-parse "$tag" >/dev/null 2>&1 || git tag -a "$tag" -m "ATC Server $version"
 [ -n "$notes" ] || { echo "the CHANGELOG.md section of $version is empty" >&2; exit 1; }
 git push origin "$tag"
-echo "tag $tag pushed; waiting for the release workflow to publish the signed release"
-for _ in $(seq 1 60); do
+echo "tag $tag pushed; the release workflow waits for its CI run, then publishes the signed release"
+for _ in $(seq 1 600); do
 	if gh release view "$tag" --json assets -q '.assets[].name' 2>/dev/null | grep -q "^$name.sig\$"; then
 		gh release view "$tag" --json url -q .url
 		exit 0
 	fi
 	sleep 10
 done
-echo "the release workflow did not publish $tag within 10 minutes: gh run list --workflow release.yml" >&2
+echo "the release workflow did not publish $tag within 100 minutes: gh run list --workflow release.yml" >&2
 exit 1

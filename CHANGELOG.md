@@ -4,6 +4,32 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Güvenlik
+
+- Sürüm imzası için anahtar geçişi:
+  - Sunucular artık iki anahtara güveniyor: sürümleri imzalayan etkin anahtar ve yedek anahtar. İkisinin de özel yarısı yalnızca GitHub'da duruyor.
+  - Etkin anahtar kaybolur ya da değişmesi gerekirse `scripts/release-key.mjs --rotate` yedeği etkin yapıyor, yeni bir yedek ekliyor ve eski anahtarı listeden çıkarıyor.
+  - Sunucular, güncellemeyle yeni listeyi alırken hiçbir sürümü reddetmiyor; değişimden sonraki sürüm, zaten güvendikleri anahtarla imzalanıyor.
+  - Ayrıntılar `docs/surum-imzasi.md`'de.
+- Yayın iş akışı artık yalnızca `main` dalındaki ve CI çalışmasının tüm adımlarından geçmiş bir commit'i imzalayıp yayınlıyor. Testleri başarısız olan ya da `main`'de olmayan bir commit'e konan etiket yayınlanmıyor.
+
+### Değişenler
+
+- Komut satırından kurulum ve güncelleme, geçişten sonraki her hatada geri dönüyor: systemd birimleri, yapılandırma, servislerin yeniden başlatılması, Caddy ve sağlık denetimi. Önceki sürümün birimleri, Caddy ayarı ve `/etc/atc-server` içeriği geri konuyor; yeni sürüm şemayı değiştirdiyse veritabanı da güncelleme öncesine dönüyor. Önceden bu ara adımlardan birinde hata olursa betik geri dönmeden duruyordu.
+- Kurulum artık eski sürümleri ancak yeni sürüm sağlıklı açıldıktan sonra temizliyor; o anda kullanılan ve geri dönülecek sürüm hiç silinmiyor. Önceden budama geçişten hemen sonra yapılıyordu: başarısız kurulumlar biriktiğinde geri dönülecek sürümün klasörü silinebiliyor ve kurulum yarım kalmış yeni sürümde takılıyordu.
+- Kurulum ve güncellemenin sağlık denetimi artık panel ve veritabanının yanında şunlara da bakıyor: root ajanı yeni sürümle cevap veriyor mu, temel bir yönetim işlemini yapabiliyor mu ve Caddy çalışıyor mu. Bu ayrıntılı denetim (`/api/health?deep=1`) yalnızca sunucunun kendisinden istenebiliyor.
+- Kurulum, güncelleme (panelden ya da komut satırından) ve `npm run restore` ortak bir sistem kilidi kullanıyor. Biri sürerken başlatılan ikincisi hemen duruyor; iki işlem aynı anda etkin sürümü ya da veritabanını değiştiremiyor.
+- `npm run restore`:
+  - Geri yükleme kaydı yazılamazsa (disk dolu) panel eski hâliyle yeniden açılıyor; önceden kapalı kalıyordu.
+  - Geri alma sonrasında panel sağlıklı açılmazsa yarım kalan geri yükleme kaydı silinmiyor. `npm run restore -- --undo` yeniden denenebiliyor, `npm run doctor` durumu göstermeye devam ediyor.
+- VPN:
+  - Aynı erişim kuralı, cihaz ya da ayar iki kez art arda değiştirildiğinde, başarısız olan eski işlemin geri alması daha yeni değişikliği artık ezmiyor. Geri alma, yalnızca kendi yazdığı değer hâlâ yerindeyse çalışıyor.
+  - İlk VPN kurulumu yarıda kalırsa sunucuda oluşmuş WireGuard yapılandırması, DNS birimi ve güvenlik duvarı kuralları da temizleniyor. Panel çökmüşse bu temizlik bir sonraki açılışta yapılıyor.
+- Alan adı çözümlemesi (uptime denetimleri, bildirimler):
+  - Aynı anda en fazla 2 çözümleme çalışıyor; aynı ad için süren tek çözümleme paylaşılıyor.
+  - En fazla 64 ad bekleyebiliyor. Çözümleme bir iş parçacığında sürüyor ve iptal edilemiyor; bu sınırlar sayesinde cevap vermeyen DNS sunucuları sürecin iş parçacıklarını tüketemiyor.
+  - Artık kimsenin beklemediği bir çözümleme hiç başlatılmıyor.
+
 ## [1.30.0] - 2026-12-20
 
 ### Güvenlik

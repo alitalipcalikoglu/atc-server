@@ -170,52 +170,97 @@ export const removeRule = (kind: VpnRuleKind, target: string, db: Db = getDb()):
 		.run();
 
 // ---- undo ----------------------------------------------------------------------------------------
-// A change is written first and applied after; when the apply fails or is stopped, these put back
-// what the change touched (and only that: another change made meanwhile stays), so the page and the
-// server agree on the access policy again.
+// A change is written first and applied after; when the apply fails or is stopped, its undo puts
+// back what the change touched, and only while the change is still what is there: a newer change
+// made to the same rule, device or setting meanwhile is the one that counts and is never undone.
 
-/** Puts the VPN settings named back as they are now. */
-export function undoSettings(keys: readonly (keyof VpnSettings)[], db: Db = getDb()): () => void {
-	const before = getVpn(db);
+/**
+ * Runs `change` between two reads of what it touches; the undo puts the first read back only while
+ * a read still equals the second (compared as JSON, in one synchronous step).
+ */
+function undoable<T>(read: () => T, change: () => void, put: (before: T) => void): () => void {
+	const before = read();
+	change();
+	const after = JSON.stringify(read());
 	return () => {
-		const now = getVpn(db);
-		if (!before || !now) return;
-		setSetting('vpn', { ...now, ...Object.fromEntries(keys.map((k) => [k, before[k]])) }, db);
+		if (JSON.stringify(read()) === after) put(before);
 	};
 }
 
-/** Puts a device back as it is now (its keys, its state, the rules that name it), or removes it. */
-export function undoDevice(id: string, db: Db = getDb()): () => void {
-	const row = getDevice(id, db);
-	const named = new Set(
-		listRules(db)
-			.filter((r) => ruleDevices(r)?.includes(id))
-			.map((r) => r.id)
-	);
-	return () =>
+/** Changes VPN settings; the undo puts the named ones back. */
+export function changeSettings(
+	keys: readonly (keyof VpnSettings)[],
+	change: () => void,
+	db: Db = getDb()
+): () => void {
+	const pick = () => {
+		const v = getVpn(db);
+		return v ? Object.fromEntries(keys.map((k) => [k, v[k]])) : null;
+	};
+	return undoable(pick, change, (before) => {
+		const now = getVpn(db);
+		if (before && now) setSetting('vpn', { ...now, ...before }, db);
+	});
+}
+
+/** Changes a device (or adds it: `id` of the new one); the undo puts it back as it was or removes it. */
+export function changeDevice(id: () => string, change: () => void, db: Db = getDb()): () => void {
+	let key = '';
+	const read = () => {
+		const row = key ? (getDevice(key, db) ?? null) : null;
+		const named = key
+			? listRules(db)
+					.filter((r) => ruleDevices(r)?.includes(key))
+					.map((r) => r.id)
+			: [];
+		return { row, named };
+	};
+	// the id of a device that does not exist yet is known once the change made it
+	let before: ReturnType<typeof read> | null = null;
+	try {
+		key = id();
+		before = read();
+	} catch {
+		before = { row: null, named: [] };
+	}
+	change();
+	key ||= id();
+	const after = JSON.stringify(read());
+	return () => {
+		if (JSON.stringify(read()) !== after || !before) return;
+		const { row, named } = before;
 		db.transaction(() => {
 			if (!row) {
-				removeDevice(id, db);
+				removeDevice(key, db);
 				return;
 			}
 			db.insert(vpnDevice).values(row).onConflictDoUpdate({ target: vpnDevice.id, set: row }).run();
 			for (const r of listRules(db)) {
 				const ids = ruleDevices(r);
-				if (named.has(r.id) && ids && !ids.includes(id))
+				if (named.includes(r.id) && ids && !ids.includes(key))
 					db.update(vpnRule)
-						.set({ devices: JSON.stringify([...ids, id]) })
+						.set({ devices: JSON.stringify([...ids, key]) })
 						.where(eq(vpnRule.id, r.id))
 						.run();
 			}
 		});
+	};
 }
 
-/** Puts a rule back as it is now, or removes it when there is none. */
-export function undoRule(kind: VpnRuleKind, target: string, db: Db = getDb()): () => void {
-	const row = getRule(kind, target, db);
-	return () =>
-		db.transaction(() => {
-			removeRule(kind, target, db);
-			if (row) db.insert(vpnRule).values(row).run();
-		});
+/** Changes a rule; the undo puts it back as it was, or removes it when there was none. */
+export function changeRule(
+	kind: VpnRuleKind,
+	target: string,
+	change: () => void,
+	db: Db = getDb()
+): () => void {
+	return undoable(
+		() => getRule(kind, target, db) ?? null,
+		change,
+		(row) =>
+			db.transaction(() => {
+				removeRule(kind, target, db);
+				if (row) db.insert(vpnRule).values(row).run();
+			})
+	);
 }

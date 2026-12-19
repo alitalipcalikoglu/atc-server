@@ -1839,6 +1839,11 @@ export const ops = {
 			installed: z.boolean(),
 			/** The wg0 interface is up. */
 			active: z.boolean(),
+			/**
+			 * Something of the VPN is on the server (its configuration, interface or DNS); false only
+			 * when nothing is. Older agents leave it out.
+			 */
+			configured: z.boolean().optional(),
 			dnsActive: z.boolean(),
 			port: z.number().int().nullable(),
 			/**

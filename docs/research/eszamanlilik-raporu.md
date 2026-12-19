@@ -355,3 +355,17 @@ Kullanıcının 15 maddelik incelemesinden. Her biri regresyon testli.
 | Komut satırı kurulum | Sağlık denetimi kurulumu durdurmuyordu | Ön deneme (veritabanı kopyası, ayrı port), sonra sağlık denetimi ve otomatik geri dönüş |
 | Komut satırı geri yükleme | Mevcut veritabanı siliniyordu | Kenara kopya, atomik değiştirme, hata ve kesintide geri alma (`--undo`) |
 | Sürüm paketi | İmza yoktu; SHA-256 yoksa kurulum sürüyordu | GitHub Actions imzalıyor, kurulum imza ve SHA-256 olmadan durur |
+
+## 10. Faz 48: ikinci inceleme (2026-12-20)
+
+| Konu | Sorun | Çözüm |
+|---|---|---|
+| İmza anahtarı | Tek anahtar; değişince sunucular yeni sürümleri reddederdi | Etkin + yedek anahtar listesi, `--rotate` ile zincir kopmadan geçiş |
+| Yayın iş akışı | CI'dan bağımsız imzalıyordu | `main` üzerinde ve CI'ı başarılı commit şartı |
+| Kurulum ara adımları | Geçişten sonra birim, ayar, servis ya da Caddy hatası geri dönmeden durduruyordu | EXIT tuzağı: her hatada önceki sürüm, ayarlar, birimler ve gerekirse veritabanı |
+| Sağlık denetimi | Yalnızca panel ve SQLite | Ajan sürümü, `system.info`, Caddy (`?deep=1`, yalnızca loopback) |
+| Geri yükleme kaydı | Yazılamazsa panel kapalı kalıyordu; sağlıksız geri almada siliniyordu | Panel yeniden açılır; kayıt yalnızca sağlıklı geri almada silinir |
+| Ortak kilit | Kurulum, güncelleme ve geri yükleme aynı anda çalışabiliyordu | `/run/lock/atc-server-admin.lock` (flock); alt süreç kilidi devralır |
+| VPN geri alma | Eski işlemin geri alması daha yeni değişikliği ezebiliyordu | Karşılaştır-ve-yaz: yalnızca kendi yazdığı değer duruyorsa geri koyar |
+| Yarım VPN kurulumu | Sunucudaki WireGuard artığı kalıyordu | Panelde VPN yokken sunucuda bir parça varsa `vpn.remove`; açılışta da |
+| DNS | Zaman aşımına uğrayan çözümleme iş parçacığını tutmaya devam ediyordu | En fazla 2 eşzamanlı çözümleme, ad başına tek çözümleme, 64 bekleme sınırı |

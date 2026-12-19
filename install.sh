@@ -13,9 +13,15 @@ APP_DIR=/opt/atc-server
 CONF_DIR=/etc/atc-server
 DATA_DIR=/var/lib/atc-server
 PANEL_USER=atc-panel
-# The public half of the release signing key (install/release-signing.pub, written by
-# scripts/release-key.mjs; a test keeps the two equal).
-RELEASE_SIGNER_LINE='atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEVZnHK8/o3ITu6B9r0xUPymTLw5N5pkgWOzXlGooln'
+# The release signing keys a first installation trusts: the same text as install/release-signing.pub
+# (an OpenSSH allowed-signers file; scripts/release-key.mjs writes both, a test keeps them equal).
+RELEASE_SIGNERS="$(cat <<'SIGNERS'
+# active: RELEASE_SIGNING_KEY
+atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEVZnHK8/o3ITu6B9r0xUPymTLw5N5pkgWOzXlGooln
+# next: RELEASE_SIGNING_KEY_NEXT
+atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMHZkF2bEBR8IP2Di/PnqlzRdc54e2+UptpgUZ2nM4eJ
+SIGNERS
+)"
 REPO="${ATC_REPO:-alitalipcalikoglu/atc-server}"
 RELEASE="${ATC_RELEASE:-latest}"
 TOKEN="${ATC_GITHUB_TOKEN:-${GITHUB_TOKEN:-}}"
@@ -42,6 +48,14 @@ while [ $# -gt 0 ]; do
 done
 
 [ "$(id -u)" = 0 ] || die "root olarak çalıştırın (sudo)."
+# One installation, update or restore at a time: they all change the release in use or the database
+# (install/update.sh and scripts/restore.mjs take the same lock; one started by another holds it).
+ADMIN_LOCK=/run/lock/atc-server-admin.lock
+if [ "${ATC_ADMIN_LOCK_HELD:-}" != 1 ]; then
+	exec 9>"$ADMIN_LOCK"
+	flock -n 9 || die "başka bir kurulum, güncelleme ya da geri yükleme sürüyor; bitince yeniden deneyin."
+	export ATC_ADMIN_LOCK_HELD=1
+fi
 . /etc/os-release
 
 # ---- operating system ---------------------------------------------------------------------------
@@ -150,7 +164,7 @@ else
 	echo "$want  $stage/release.tar.gz" | sha256sum -c --quiet || die "SHA-256 uyuşmuyor; kurulmaz."
 	log "SHA-256 doğrulandı"
 	get -m 60 -o "$stage/release.tar.gz.sig" "$sig_url" || die "imza indirilemedi."
-	printf '%s\n' "$RELEASE_SIGNER_LINE" > "$stage/allowed_signers"
+	printf '%s\n' "$RELEASE_SIGNERS" > "$stage/allowed_signers"
 	ssh-keygen -Y verify -f "$stage/allowed_signers" -I atc-server-release -n atc-server-release \
 		-s "$stage/release.tar.gz.sig" < "$stage/release.tar.gz" >/dev/null 2>&1 \
 		|| die "sürüm imzası doğrulanamadı; kurulmaz."
@@ -173,10 +187,12 @@ PREV="$(readlink -f "$APP_DIR/current" 2>/dev/null || true)"
 ATC_UPDATE_LIB=1 . "$stage/install/update.sh"
 DB="$(db_path "$CONF_DIR")"
 SNAPSHOT=""
-# The panel's /api/health on <port> answers ok with <version>, and the sign-in page renders.
-answers() { # answers <port> <version>
+# The panel's /api/health on <port> answers ok with <version>, and the sign-in page renders. With
+# `deep` the agent (same version, a management operation) and Caddy must answer too; a release before
+# 1.31 ignores it.
+answers() { # answers <port> <version> [deep]
 	local body
-	body="$(curl -fsS -m 3 "http://127.0.0.1:$1/api/health" 2>/dev/null || true)"
+	body="$(curl -fsS -m 10 "http://127.0.0.1:$1/api/health${3:+?deep=1}" 2>/dev/null || true)"
 	printf '%s' "$body" | grep -q '"ok":true' && printf '%s' "$body" | grep -q "\"version\":\"$2\"" &&
 		[ "$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$1/login")" -lt 500 ]
 }
@@ -213,10 +229,65 @@ if [ -n "$PREV" ] && [ -f "$DB" ]; then
 	db_snapshot "$PREV" "$DB" "$SNAPSHOT" || die "geri alma için veritabanı kopyası alınamadı; etkin sürüm değişmedi."
 	prune_snapshots /var/backups/atc-server 3
 fi
+# From the switch on, any failure (units, configuration, services, Caddy, health) goes back to the
+# release that ran: its units, its Caddy override, the configuration from before and, when the new
+# release changed the schema, the database.
+CONF_BEFORE=""
+CADDY_BEFORE=""
+if [ -n "$PREV" ]; then
+	CONF_BEFORE="$(mktemp -d "$DATA_DIR/.conf-before.XXXXXX")"
+	cp -a "$CONF_DIR/." "$CONF_BEFORE/"
+	CADDY_BEFORE="$CONF_BEFORE/.caddy-override.conf"
+	cp -a /etc/systemd/system/caddy.service.d/atc.conf "$CADDY_BEFORE" 2>/dev/null || CADDY_BEFORE=""
+fi
+switch_back() {
+	local rc=$? prev_version
+	trap - EXIT
+	set +e
+	[ "$rc" = 0 ] && { [ -n "$CONF_BEFORE" ] && rm -rf "$CONF_BEFORE"; return 0; }
+	if [ -z "$PREV" ] || [ ! -d "$PREV" ]; then
+		journalctl -u atc-panel -n 30 --no-pager >&2
+		exit "$rc"
+	fi
+	prev_version="$(node -p "require('$PREV/package.json').version" 2>/dev/null || echo ?)"
+	log "$version kurulamadı; $prev_version sürümüne dönülüyor"
+	journalctl -u atc-panel -n 30 --no-pager >&2
+	ln -sfn "$PREV" "$APP_DIR/current"
+	install -m 0644 "$PREV/install/atc-agent.service" /etc/systemd/system/atc-agent.service
+	install -m 0644 "$PREV/install/atc-panel.service" /etc/systemd/system/atc-panel.service
+	install -m 0644 "$PREV/install/pm2-root.service" /etc/systemd/system/pm2-root.service 2>/dev/null
+	[ -n "$CADDY_BEFORE" ] && install -m 0644 "$CADDY_BEFORE" /etc/systemd/system/caddy.service.d/atc.conf
+	cp -a "$CONF_BEFORE/." "$CONF_DIR/" && rm -f "$CONF_DIR/.caddy-override.conf"
+	systemctl daemon-reload
+	# the new release's migrations may have changed the schema the old one reads
+	if [ -n "$SNAPSHOT" ] && schema_changed "$PREV" "$release"; then
+		systemctl stop atc-panel
+		stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+		db_restore "$SNAPSHOT" "$DB" "$stamp" && log "veritabanı güncelleme öncesine döndü; yenisi $DB.failed-$stamp" \
+			|| log "veritabanı geri yüklenemedi; kopya: $SNAPSHOT"
+	fi
+	systemctl restart atc-agent atc-panel
+	systemctl restart caddy
+	if healthy "$prev_version"; then
+		rm -rf "$CONF_BEFORE"
+		printf '\033[1;31mHATA:\033[0m %s\n' "$version kurulamadı; $prev_version sürümüne dönüldü." >&2
+	else
+		printf '\033[1;31mHATA:\033[0m %s\n' "$version kurulamadı ve $prev_version da açılamadı (journalctl -u atc-panel); önceki ayarlar: $CONF_BEFORE" >&2
+	fi
+	exit "$rc"
+}
+panel_port="$(sed -n 's/^PORT=//p' "$CONF_DIR/panel.env" 2>/dev/null | head -1)"
+panel_port="${panel_port:-3900}"
+healthy() { # healthy <version> [deep]
+	for _ in $(seq 1 45); do sleep 2; answers "$panel_port" "$1" "${2:-}" && return 0; done
+	return 1
+}
+# scripts/install-rollback-check.sh fails a step on purpose
+fail_point() { [ "${ATC_FAIL_AFTER_SWITCH:-}" != "$1" ] || die "test: $1 failed on purpose"; }
+trap switch_back EXIT
 mv "$stage" "$release"
 ln -sfn "$release" "$APP_DIR/current"
 
-bash "$release/install/prune-releases.sh" "$APP_DIR"
 
 log "systemd birimleri"
 install -m 0644 "$release/install/atc-agent.service" /etc/systemd/system/atc-agent.service
@@ -229,9 +300,11 @@ caddy_verb=reload-or-restart
 cmp -s "$release/install/caddy-override.conf" "$caddy_unit" || caddy_verb=restart
 install -m 0644 "$release/install/caddy-override.conf" "$caddy_unit"
 systemctl daemon-reload
+fail_point units
 
 log "Yapılandırma"
 (cd "$release" && node scripts/setup.mjs --install "${SETUP_ARGS[@]}")
+fail_point config
 
 log "Yedekleme aracı (restic)"
 node "$release/build-agent/agent.mjs" --install-tools || log "restic indirilemedi; Yedekler sayfasından kurulabilir"
@@ -255,34 +328,17 @@ systemctl restart atc-agent atc-panel
 systemctl enable caddy >/dev/null 2>&1 || true
 # a reload keeps the hosted sites answering; a new unit file needs a restart
 systemctl "$caddy_verb" caddy || systemctl restart caddy
+fail_point services
 
-# ---- the new panel must answer; otherwise back to the release that ran -----------------------------
+# ---- the new panel, its agent and Caddy must answer; otherwise back to the release that ran ------
 panel_port="$(sed -n 's/^PORT=//p' "$CONF_DIR/panel.env" | head -1)"
 panel_port="${panel_port:-3900}"
-healthy() { # healthy <version>
-	for _ in $(seq 1 45); do sleep 2; answers "$panel_port" "$1" && return 0; done
-	return 1
-}
-if ! healthy "$version"; then
-	journalctl -u atc-panel -n 30 --no-pager >&2 || true
-	[ -n "$PREV" ] && [ -d "$PREV" ] || die "panel $version sağlıklı açılmadı (journalctl -u atc-panel)."
-	prev_version="$(node -p "require('$PREV/package.json').version" 2>/dev/null || echo ?)"
-	log "Panel $version sağlıklı açılmadı; $prev_version sürümüne dönülüyor"
-	install -m 0644 "$PREV/install/atc-agent.service" /etc/systemd/system/atc-agent.service
-	install -m 0644 "$PREV/install/atc-panel.service" /etc/systemd/system/atc-panel.service
-	systemctl daemon-reload
-	ln -sfn "$PREV" "$APP_DIR/current"
-	# the new release's migrations may have changed the schema the old one reads
-	if [ -n "$SNAPSHOT" ] && schema_changed "$PREV" "$release"; then
-		systemctl stop atc-panel
-		stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-		db_restore "$SNAPSHOT" "$DB" "$stamp" && log "veritabanı güncelleme öncesine döndü; yenisi $DB.failed-$stamp" \
-			|| log "veritabanı geri yüklenemedi; kopya: $SNAPSHOT"
-	fi
-	systemctl restart atc-agent atc-panel
-	healthy "$prev_version" || die "$version sağlıklı açılmadı ve $prev_version da açılamadı (journalctl -u atc-panel)."
-	die "$version sağlıklı açılmadı; $prev_version sürümüne dönüldü."
-fi
+healthy "$version" deep || die "panel $version sağlıklı açılmadı (journalctl -u atc-panel)."
+trap - EXIT
+[ -n "$CONF_BEFORE" ] && rm -rf "$CONF_BEFORE"
+# only now: until the new release answered, the one before is the way back (an update that calls
+# this may still switch back to it after its own check, so it stays too)
+bash "$release/install/prune-releases.sh" "$APP_DIR" 3 ${PREV:+"$PREV"}
 log "Panel $version sağlıklı"
 (cd "$release" && node scripts/doctor.mjs) || true
 (cd "$release" && node scripts/setup.mjs --print-setup-token)

@@ -69,7 +69,14 @@ export function applyVpn(
 ): Promise<boolean> {
 	return firewallTurn(async () => {
 		const vpn = getVpn(db);
-		if (!vpn) return false;
+		if (!vpn) {
+			// none in the panel: what a first setup cut short left on the server goes too, so the
+			// server holds no VPN, no firewall rule and no DNS for it
+			const s = await a.call('vpn.status', {}, signal ? { signal } : {}).catch(() => null);
+			if (s?.configured)
+				await a.call('vpn.remove', {}, { timeoutMs: 120_000, ...(signal ? { signal } : {}) });
+			return false;
+		}
 		const r = await a.call('vpn.apply', await vpnState(vpn, db), {
 			timeoutMs: 180_000,
 			...(signal ? { signal } : {})

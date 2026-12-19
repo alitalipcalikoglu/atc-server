@@ -52,7 +52,7 @@ Betik sırasıyla şunları yapar:
 1. Sistem paketlerini kurar (curl, git, build araçları, rsync…).
 2. `/opt/atc-server/runtime` altına izole bir Node sürümü indirir; sistemin Node'u kullanılmaz.
 3. Caddy'yi kurar ve paneli 80/443'te yayınlar.
-4. En son GitHub sürümünü (`atc-server-<sürüm>.tar.gz`) indirir, SHA-256 özetini doğrular, `/opt/atc-server/releases/<sürüm>` altına açar.
+4. En son GitHub sürümünü (`atc-server-<sürüm>.tar.gz`) indirir. Paketin SHA-256 özetini ve yayıncı imzasını doğrular, ikisi de tutarsa `/opt/atc-server/releases/<sürüm>` altına açar. İmzası olmayan ya da tutmayan paket kurulmaz. Ayrıntılar: [Sürüm imzası](surum-imzasi.md).
 5. `atc-panel` ve `atc-agent` systemd servislerini kurar ve başlatır; panel `127.0.0.1:3900`'de, agent root yetkisiyle bir unix soketinde çalışır.
 6. Yapılandırmayı `/etc/atc-server/` altına yazar, veritabanı göçlerini çalıştırır.
 7. Sağlık kontrolü yapar ve ekrana **panel adresini ve tek kullanımlık kurulum anahtarını** yazar.
@@ -117,6 +117,14 @@ Sağlık yanıtı `{"ok":true,"version":"1.9.0","db":"ok","setup":"done",...}` o
 ## 9. Güncelleme ve yeniden kurulum
 
 Aynı kurulum komutunu tekrar çalıştırmak güvenlidir: uygulama son sürüme güncellenir, `/etc/atc-server` ve `/var/lib/atc-server` korunur. Normal güncellemeyi panelden yapmak yeterlidir.
+
+Kurulum ve güncelleme, çalışan sürümü korur:
+
+- Yeni sürüm önce veritabanının bir kopyasıyla ayrı bir portta denenir. Açılmazsa etkin sürüm hiç değişmez.
+- Geçişten sonraki adımlardan biri başarısız olursa önceki sürüme, önceki ayarlara ve gerekirse güncelleme öncesi veritabanına dönülür. Bu adımlar systemd birimleri, yapılandırma, servislerin yeniden başlatılması ve Caddy'dir.
+- Sağlık denetiminde panelin yanında root ajanının aynı sürümle cevap vermesi, temel bir yönetim işlemini yapabilmesi ve Caddy'nin çalışması da aranır.
+
+Kurulum, güncelleme ve `npm run restore` aynı anda yalnızca bir tane çalışır. İkincisi "başka bir kurulum, güncelleme ya da geri yükleme sürüyor" diyerek hemen durur.
 
 ## 10. Önemli yollar
 

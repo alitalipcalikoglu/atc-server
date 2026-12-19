@@ -244,3 +244,44 @@ test('keeps the last three copies of the state before a restore', async () => {
 		rmSync(m.root, { recursive: true, force: true });
 	}
 });
+
+// the marker could not be written (the disk full): the panel stayed stopped
+test('a marker that cannot be written starts the panel as it was', async () => {
+	const m = machine();
+	try {
+		await assert.rejects(
+			restorePanel(m.archive, {
+				...m.deps,
+				fault: (step) => {
+					if (step === 'marker') throw new Error('ENOSPC: no space left on device');
+				}
+			}),
+			(e) => e instanceof RestoreFailed && e.undone
+		);
+		assert.deepEqual(m.state(), m.old);
+		assert.deepEqual(readdirSync(m.deps.backupDir), []);
+	} finally {
+		rmSync(m.root, { recursive: true, force: true });
+	}
+});
+
+// the marker went even when the panel did not come back: nothing said the restore was unfinished
+test('keeps the marker while the way back leaves the panel unhealthy', async () => {
+	const m = machine();
+	try {
+		const down = { ...m.deps, healthy: async () => false };
+		await assert.rejects(
+			restorePanel(m.archive, down),
+			(e) => e instanceof RestoreFailed && !e.undone
+		);
+		assert.ok(pendingRestore(m.deps.backupDir));
+		assert.equal(await undoRestore(down), false);
+		assert.ok(pendingRestore(m.deps.backupDir));
+		// once it answers, the way back finishes
+		assert.equal(await undoRestore(m.deps), true);
+		assert.equal(pendingRestore(m.deps.backupDir), null);
+		assert.deepEqual(m.state(), m.old);
+	} finally {
+		rmSync(m.root, { recursive: true, force: true });
+	}
+});

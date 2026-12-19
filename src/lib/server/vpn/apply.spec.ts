@@ -9,6 +9,11 @@ import type { OpParams } from '#lib/shared/agent/ops.js';
 import { applyVpn, startVpnApply } from './apply.js';
 import {
 	addDevice,
+	forgetVpn,
+	changeDevice,
+	changeRule,
+	changeSettings,
+	setDeviceEnabled,
 	getVpn,
 	listDevices,
 	listRules,
@@ -16,9 +21,6 @@ import {
 	removeRule,
 	saveRule,
 	setupVpn,
-	undoDevice,
-	undoRule,
-	undoSettings,
 	updateVpn
 } from './store.js';
 import { follow } from '#lib/server/jobs.js';
@@ -74,32 +76,105 @@ describe('a VPN change that cannot be applied', () => {
 		const phone = addDevice('Telefon', vpn, db)!.device;
 		saveRule('port', '8080/tcp', [laptop.id, phone.id], db);
 		// a rule changed, then put back
-		let undo = undoRule('port', '8080/tcp', db);
-		saveRule('port', '8080/tcp', [laptop.id], db);
+		let undo = changeRule(
+			'port',
+			'8080/tcp',
+			() => saveRule('port', '8080/tcp', [laptop.id], db),
+			db
+		);
 		undo();
 		expect(listRules(db).map((r) => r.devices)).toEqual([JSON.stringify([laptop.id, phone.id])]);
 		// a rule removed, then back
-		undo = undoRule('port', '8080/tcp', db);
-		removeRule('port', '8080/tcp', db);
+		undo = changeRule('port', '8080/tcp', () => removeRule('port', '8080/tcp', db), db);
 		undo();
 		expect(listRules(db)).toHaveLength(1);
 		// a new rule taken away again
-		undo = undoRule('ssh', '', db);
-		saveRule('ssh', '', null, db);
+		undo = changeRule('ssh', '', () => saveRule('ssh', '', null, db), db);
 		undo();
 		expect(listRules(db).map((r) => r.kind)).toEqual(['port']);
 		// a device removed comes back with the rules that named it
-		undo = undoDevice(phone.id, db);
-		removeDevice(phone.id, db);
+		undo = changeDevice(
+			() => phone.id,
+			() => removeDevice(phone.id, db),
+			db
+		);
 		undo();
 		expect(listDevices(db).map((d) => d.id)).toEqual([laptop.id, phone.id]);
 		expect(listRules(db)[0].devices).toContain(phone.id);
 		// settings: only the fields the change set; another change made meanwhile stays
-		undo = undoSettings(['port'], db);
-		updateVpn({ port: 51999 }, db);
+		undo = changeSettings(['port'], () => updateVpn({ port: 51999 }, db), db);
 		updateVpn({ endpoint: 'other.test' }, db);
 		undo();
 		expect(getVpn(db)).toMatchObject({ port: 51820, endpoint: 'other.test' });
+	});
+
+	// two admins changed the same rule: the first one's failed apply put its old value back over the
+	// second one's newer change
+	it('never undoes a newer change made to the same rule, device or setting meanwhile', () => {
+		const vpn = setup();
+		const laptop = addDevice('Laptop', vpn, db)!.device;
+		const phone = addDevice('Telefon', vpn, db)!.device;
+		saveRule('port', '8080/tcp', null, db);
+		const first = changeRule(
+			'port',
+			'8080/tcp',
+			() => saveRule('port', '8080/tcp', [laptop.id], db),
+			db
+		);
+		const second = changeRule(
+			'port',
+			'8080/tcp',
+			() => saveRule('port', '8080/tcp', [phone.id], db),
+			db
+		);
+		first();
+		expect(listRules(db)[0].devices).toBe(JSON.stringify([phone.id]));
+		// the newer one's own undo still works
+		second();
+		expect(listRules(db)[0].devices).toBe(JSON.stringify([laptop.id]));
+		const off = changeDevice(
+			() => phone.id,
+			() => setDeviceEnabled(phone.id, false, db),
+			db
+		);
+		setDeviceEnabled(phone.id, true, db);
+		off();
+		expect(listDevices(db).find((d) => d.id === phone.id)?.enabled).toBe(true);
+		const port = changeSettings(['port'], () => updateVpn({ port: 51999 }, db), db);
+		updateVpn({ port: 51777 }, db);
+		port();
+		expect(getVpn(db)?.port).toBe(51777);
+		// a device added and then removed by someone else is not added back
+		let made = '';
+		const add = changeDevice(
+			() => made,
+			() => (made = addDevice('Tablet', vpn, db)!.device.id),
+			db
+		);
+		removeDevice(made, db);
+		add();
+		expect(listDevices(db).map((d) => d.name)).not.toContain('Tablet');
+	});
+
+	// a first setup cut short: the panel forgot it, the server kept a half-made wg0 and its rules
+	it('clears what a first setup cut short left on the server', async () => {
+		setup();
+		const ops: string[] = [];
+		let configured = true;
+		fakeAgent.call.mockImplementation((op: string) => {
+			ops.push(op);
+			if (op === 'vpn.apply') return Promise.reject(new Error('wg-quick: failed'));
+			if (op === 'vpn.status') return Promise.resolve({ configured });
+			if (op === 'vpn.remove') return ((configured = false), Promise.resolve({ ok: true }));
+			return Promise.reject(new Error(op));
+		});
+		const job = startVpnApply(db, { undo: () => forgetVpn(db) });
+		await expect(follow(job, () => undefined)).rejects.toThrow('wg-quick: failed');
+		expect(ops).toEqual(['vpn.apply', 'vpn.status', 'vpn.remove']);
+		// nothing left: the next apply (the one at start) leaves the server alone
+		ops.length = 0;
+		await applyVpn(db, fakeAgent);
+		expect(ops).toEqual(['vpn.status']);
 	});
 
 	// stopped or failed half way, the server kept half of the new state
@@ -113,8 +188,11 @@ describe('a VPN change that cannot be applied', () => {
 				? Promise.reject(new Error('ufw: rule refused'))
 				: Promise.resolve({ ok: true, active: true });
 		});
-		const undo = undoDevice(laptop.id, db);
-		removeDevice(laptop.id, db);
+		const undo = changeDevice(
+			() => laptop.id,
+			() => removeDevice(laptop.id, db),
+			db
+		);
 		const caddy: string[] = [];
 		const job = startVpnApply(db, {
 			then: () => (caddy.push('caddy'), Promise.resolve()),

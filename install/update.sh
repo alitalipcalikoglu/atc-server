@@ -110,6 +110,15 @@ LOG="$LOG_DIR/update-$ID.log"
 exec >>"$LOG" 2>&1
 PREV="$(readlink -f "$APP_DIR/current" || true)"
 PHASE=start
+# one installation, update or restore at a time (install.sh and scripts/restore.mjs take it too);
+# the installer this runs sees it held
+if [ "${ATC_ADMIN_LOCK_HELD:-}" != 1 ]; then
+	exec 9>/run/lock/atc-server-admin.lock
+	if ! flock -n 9; then
+		ID_BUSY=1
+	fi
+	export ATC_ADMIN_LOCK_HELD=1
+fi
 state() { # state <status> <phase> [error]
 	printf '{"id":"%s","status":"%s","phase":"%s","previous":"%s","release":"%s","error":%s,"at":"%s"}\n' \
 		"$ID" "$1" "$2" "$PREV" "${RELEASE:-}" "$(printf '%s' "${3:-}" | python3 -c 'import json,sys; s=sys.stdin.read(); print(json.dumps(s) if s else "null")')" \
@@ -118,11 +127,11 @@ state() { # state <status> <phase> [error]
 log() { printf '%s ==> %s\n' "$(date -u +%H:%M:%S)" "$*"; }
 fail() { log "FAILED: $*"; state failed "$PHASE" "$*"; exit 1; }
 port() { sed -n 's/^PORT=//p' "$CONF_DIR/panel.env" 2>/dev/null | head -1; }
-health() { # health <expected version>
+health() { # health <expected version> [deep: the agent of that version and Caddy answer too]
 	local p; p="$(port)"; p="${p:-3900}"
 	for _ in $(seq 1 45); do
 		sleep 2
-		local body; body="$(curl -fsS -m 3 "http://127.0.0.1:$p/api/health" 2>/dev/null || true)"
+		local body; body="$(curl -fsS -m 10 "http://127.0.0.1:$p/api/health${2:+?deep=1}" 2>/dev/null || true)"
 		if printf '%s' "$body" | grep -q '"ok":true' && printf '%s' "$body" | grep -q "\"version\":\"$1\""; then return 0; fi
 	done
 	return 1
@@ -156,6 +165,7 @@ roll_back() {
 	systemctl restart atc-agent atc-panel
 }
 ROLLED_DB=""
+[ -z "${ID_BUSY:-}" ] || fail "another installation, update or restore is running"
 state running "$PHASE"
 
 # ---- switch to an existing release (rollback) ---------------------------------------------------
@@ -254,7 +264,7 @@ case "$FROM" in "$APP_DIR"/releases/.download.*) rm -rf "$FROM" ;; esac
 
 # ---- verify, roll back when the new panel does not answer -------------------------------------------
 PHASE=verify; state running "$PHASE"
-if health "$NEW_VERSION"; then
+if health "$NEW_VERSION" deep; then
 	state done "$PHASE"
 	log "update to $NEW_VERSION verified"
 	exit 0

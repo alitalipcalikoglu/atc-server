@@ -4,7 +4,7 @@
 //             failure puts the previous state back (scripts/lib/restore-core.mjs)
 //   --undo    finishes the way back from a restore that did not end (a crash, a power cut)
 import { mkdirSync, mkdtempSync, rmSync, existsSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { CONF_DIR, readEnv } from './lib/env.mjs';
@@ -17,6 +17,23 @@ const args = process.argv.slice(2);
 const [archive] = args.filter((a) => !a.startsWith('--'));
 const verifyOnly = args.includes('--verify');
 const undo = args.includes('--undo');
+
+// One installation, update or restore at a time (install.sh and install/update.sh take the same
+// lock): this one runs again under `flock`, which holds it until it ends. A check only reads.
+const ADMIN_LOCK = '/run/lock/atc-server-admin.lock';
+const BUSY = 75;
+if (!verifyOnly && process.env.ATC_ADMIN_LOCK_HELD !== '1') {
+	const r = spawnSync(
+		'flock',
+		['-n', '-E', String(BUSY), ADMIN_LOCK, process.execPath, ...process.argv.slice(1)],
+		{ stdio: 'inherit', env: { ...process.env, ATC_ADMIN_LOCK_HELD: '1' } }
+	);
+	if (r.status === BUSY)
+		console.error(
+			'Başka bir kurulum, güncelleme ya da geri yükleme sürüyor; bitince yeniden deneyin.'
+		);
+	process.exit(r.status ?? 1);
+}
 
 const panel = readEnv('panel');
 const base = `http://127.0.0.1:${panel.PORT ?? '3900'}`;
