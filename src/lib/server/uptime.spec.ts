@@ -35,6 +35,7 @@ import {
 	listChecks,
 	nextState,
 	pruneSamples,
+	rollupHours,
 	runCheck,
 	runDueChecks,
 	setCheckEnabled,
@@ -388,6 +389,7 @@ describe('history', () => {
 		add(4, true, 200);
 		add(3 * 24 * 60, false, 0);
 		add(40 * 24 * 60, true, 50);
+		rollupHours(state.db!, now);
 		expect(uptimePercents(state.db!, now).get(blog)).toEqual({
 			'24h': 75,
 			'7d': 60,
@@ -397,6 +399,42 @@ describe('history', () => {
 		// the four recent ones share one 5-minute bucket: failures are left out of the average
 		expect(points).toEqual([{ at: '2026-12-19T11:55:00.000Z', ms: 200, up: 75 }]);
 		pruneSamples(state.db!, now);
-		expect(state.db!.select().from(uptimeSample).all()).toHaveLength(5);
+		// samples go after two days, the hours stay: the ranges read the same
+		expect(state.db!.select().from(uptimeSample).all()).toHaveLength(4);
+		expect(uptimePercents(state.db!, now).get(blog)).toEqual({
+			'24h': 75,
+			'7d': 60,
+			'30d': 60
+		});
+		expect(uptimeHistory(blog, '7d', state.db!, now).map((p) => p.up)).toEqual([0, 75]);
+	});
+
+	// regression (user report): the uptime of 7 and 30 days was counted from every sample on each
+	// page load; it now reads hour sums, so its cost does not follow how often the checks run
+	it('keeps the range cost flat however often a check runs', () => {
+		syncChecks();
+		const now = new Date('2026-12-19T12:30:00Z');
+		const rows = [];
+		for (let m = 1; m <= 30 * 24 * 60; m++)
+			rows.push({
+				checkId: blog,
+				at: new Date(now.getTime() - m * 60_000).toISOString(),
+				ok: m % 100 !== 0,
+				ms: 50,
+				status: 200
+			});
+		for (let i = 0; i < rows.length; i += 5_000)
+			state
+				.db!.insert(uptimeSample)
+				.values(rows.slice(i, i + 5_000))
+				.run();
+		rollupHours(state.db!, now);
+		pruneSamples(state.db!, now);
+		const raw = state.db!.select().from(uptimeSample).all().length;
+		expect(raw).toBeLessThanOrEqual(2 * 24 * 60 + 60);
+		const t = performance.now();
+		for (let i = 0; i < 20; i++) uptimePercents(state.db!, now);
+		expect((performance.now() - t) / 20).toBeLessThan(20);
+		expect(uptimePercents(state.db!, now).get(blog)?.['30d']).toBeCloseTo(99, 0);
 	});
 });

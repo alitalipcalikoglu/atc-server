@@ -292,6 +292,27 @@ export const uptimeSample = sqliteTable(
 	]
 );
 
+/**
+ * One hour of a check, summed from its samples: long ranges (uptime of 7 and 30 days, the week and
+ * month charts) read these, so their cost follows the hours, not how often the check ran.
+ */
+export const uptimeHour = sqliteTable(
+	'uptime_hour',
+	{
+		checkId: text('check_id')
+			.notNull()
+			.references(() => uptimeCheck.id, { onDelete: 'cascade' }),
+		/** Hour start. */
+		at: text('at').notNull(),
+		/** Checks run in the hour, and how many succeeded. */
+		n: integer('n').notNull(),
+		ok: integer('ok').notNull(),
+		/** Sum of the response times of the successful ones. */
+		msSum: integer('ms_sum').notNull()
+	},
+	(t) => [primaryKey({ columns: [t.checkId, t.at] }), index('uptime_hour_at_idx').on(t.at)]
+);
+
 /** A command the server runs on a schedule: a systemd service + timer written by the agent. */
 export const task = sqliteTable('task', {
 	/** Slug; the unit is `atc-task-<id>`. */

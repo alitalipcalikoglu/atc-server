@@ -3,11 +3,11 @@
 // target down and fire a notification; the first success marks it up again and resolves it. Each
 // check is kept as a sample for the response time chart and the uptime percentages (30 days).
 import { randomUUID } from 'node:crypto';
-import { and, eq, gte, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { listApps, type AppRow } from '#lib/server/apps.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { uptimeCheck, uptimeSample } from '#lib/server/db/schema.js';
+import { uptimeCheck, uptimeHour, uptimeSample } from '#lib/server/db/schema.js';
 import { fire, resolve } from '#lib/server/notify/events.js';
 import { safeFetch } from '#lib/server/notify/safe-fetch.js';
 import { listSites, parseDomains, type SiteRow } from '#lib/server/sites.js';
@@ -468,13 +468,63 @@ export async function runDueChecks(
 	const due = listChecks(db).filter((r) => isDue(r, now));
 	for (let i = 0; i < due.length; i += PARALLEL)
 		await Promise.all(due.slice(i, i + PARALLEL).map((r) => runCheck(r, prober, db)));
+	rollupHours(db, now);
 	if (now.getMinutes() === 7) pruneSamples(db, now);
 	return due.length;
 }
 
+const HOUR = 3_600_000;
+const hourStart = (t: number): string => new Date(Math.floor(t / HOUR) * HOUR).toISOString();
+/** The hour key of a sample's ISO time, in SQL (the times are UTC ISO strings). */
+const hourOf = sql`substr(${uptimeSample.at}, 1, 13) || ':00:00.000Z'`;
+
+/**
+ * Sums every finished hour that has no row yet. Runs with the minute task; only the first run of an
+ * hour finds work, and it reads that hour's samples only.
+ */
+export function rollupHours(db: Db = getDb(), now = new Date()): void {
+	const current = hourStart(now.getTime());
+	const last = db
+		.select({ at: uptimeHour.at })
+		.from(uptimeHour)
+		.orderBy(desc(uptimeHour.at))
+		.limit(1)
+		.get()?.at;
+	// the first run starts at the oldest sample
+	const oldest = last
+		? null
+		: db.select({ at: uptimeSample.at }).from(uptimeSample).orderBy(uptimeSample.at).limit(1).get()
+				?.at;
+	const from = last
+		? new Date(Date.parse(last) + HOUR).toISOString()
+		: oldest
+			? hourStart(Date.parse(oldest))
+			: current;
+	if (from >= current) return;
+	db.run(sql`insert or ignore into ${uptimeHour} (check_id, at, n, ok, ms_sum)
+		select ${uptimeSample.checkId}, ${hourOf}, count(*), sum(${uptimeSample.ok}),
+			sum(case when ${uptimeSample.ok} then ${uptimeSample.ms} else 0 end)
+		from ${uptimeSample}
+		where ${uptimeSample.at} >= ${from} and ${uptimeSample.at} < ${current}
+		group by ${uptimeSample.checkId}, ${hourOf}`);
+}
+
+/** Samples are kept two days (the day chart and the hour in progress); hours as long as the history. */
+export const KEEP_RAW_DAYS = 2;
+
 export function pruneSamples(db: Db = getDb(), now = new Date()): void {
-	const cutoff = new Date(now.getTime() - KEEP_DAYS * 86_400_000).toISOString();
+	const raw = new Date(now.getTime() - KEEP_RAW_DAYS * 86_400_000).toISOString();
+	// a sample goes only once its hour was summed
+	const summed = db
+		.select({ at: uptimeHour.at })
+		.from(uptimeHour)
+		.orderBy(desc(uptimeHour.at))
+		.limit(1)
+		.get()?.at;
+	const cutoff = summed && summed < raw ? summed : raw;
 	db.delete(uptimeSample).where(lt(uptimeSample.at, cutoff)).run();
+	const hours = new Date(now.getTime() - (KEEP_DAYS + 1) * 86_400_000).toISOString();
+	db.delete(uptimeHour).where(lt(uptimeHour.at, hours)).run();
 }
 
 // ---- reading -------------------------------------------------------------------------------------
@@ -491,28 +541,51 @@ const BUCKET_MS: Record<UptimeRange, number> = {
 	'30d': 21_600_000
 };
 
-/** Share of successful checks in each range, null when there was no check in it. */
+/**
+ * Share of successful checks in each range, null when there was no check in it: the finished hours
+ * from their sums, the hour in progress from its samples. The cost follows the number of checks and
+ * hours, never how often the checks ran.
+ */
 export function uptimePercents(
 	db: Db = getDb(),
 	now = new Date()
 ): Map<string, Record<UptimeRange, number | null>> {
 	const out = new Map<string, Record<UptimeRange, number | null>>();
-	for (const range of UPTIME_RANGES) {
-		const since = new Date(now.getTime() - RANGE_MS[range]).toISOString();
-		const rows = db
+	const current = hourStart(now.getTime());
+	const live = new Map(
+		db
 			.select({
 				checkId: uptimeSample.checkId,
-				total: sql<number>`count(*)`,
+				n: sql<number>`count(*)`,
 				ok: sql<number>`sum(${uptimeSample.ok})`
 			})
 			.from(uptimeSample)
-			.where(gte(uptimeSample.at, since))
+			.where(gte(uptimeSample.at, current))
 			.groupBy(uptimeSample.checkId)
+			.all()
+			.map((r) => [r.checkId, r])
+	);
+	for (const range of UPTIME_RANGES) {
+		const since = hourStart(now.getTime() - RANGE_MS[range]);
+		const rows = db
+			.select({
+				checkId: uptimeHour.checkId,
+				n: sql<number>`sum(${uptimeHour.n})`,
+				ok: sql<number>`sum(${uptimeHour.ok})`
+			})
+			.from(uptimeHour)
+			.where(and(gte(uptimeHour.at, since), lt(uptimeHour.at, current)))
+			.groupBy(uptimeHour.checkId)
 			.all();
-		for (const r of rows) {
-			const entry = out.get(r.checkId) ?? { '24h': null, '7d': null, '30d': null };
-			entry[range] = r.total > 0 ? Math.round((r.ok / r.total) * 10_000) / 100 : null;
-			out.set(r.checkId, entry);
+		const sums = new Map(rows.map((r) => [r.checkId, { n: r.n, ok: r.ok }]));
+		for (const [id, l] of live) {
+			const s = sums.get(id) ?? { n: 0, ok: 0 };
+			sums.set(id, { n: s.n + l.n, ok: s.ok + l.ok });
+		}
+		for (const [id, s] of sums) {
+			const entry = out.get(id) ?? { '24h': null, '7d': null, '30d': null };
+			entry[range] = s.n > 0 ? Math.round((s.ok / s.n) * 10_000) / 100 : null;
+			out.set(id, entry);
 		}
 	}
 	return out;
@@ -527,28 +600,47 @@ export function uptimeHistory(
 	db: Db = getDb(),
 	now = new Date()
 ): UptimePoint[] {
-	const since = new Date(now.getTime() - RANGE_MS[range]).toISOString();
-	const rows = db
-		.select({ at: uptimeSample.at, ok: uptimeSample.ok, ms: uptimeSample.ms })
-		.from(uptimeSample)
-		.where(and(eq(uptimeSample.checkId, id), gte(uptimeSample.at, since)))
-		.orderBy(uptimeSample.at)
-		.all();
 	const size = BUCKET_MS[range];
 	const buckets = new Map<number, { n: number; ok: number; ms: number }>();
-	for (const r of rows) {
-		const key = Math.floor(Date.parse(r.at) / size) * size;
+	const add = (at: string, n: number, ok: number, ms: number) => {
+		const key = Math.floor(Date.parse(at) / size) * size;
 		const b = buckets.get(key) ?? { n: 0, ok: 0, ms: 0 };
-		b.n++;
-		if (r.ok) {
-			b.ok++;
-			b.ms += r.ms;
-		}
+		b.n += n;
+		b.ok += ok;
+		b.ms += ms;
 		buckets.set(key, b);
-	}
-	return [...buckets.entries()].map(([key, b]) => ({
-		at: new Date(key).toISOString(),
-		ms: b.ok > 0 ? Math.round(b.ms / b.ok) : 0,
-		up: Math.round((b.ok / b.n) * 100)
-	}));
+	};
+	const current = hourStart(now.getTime());
+	// the day chart (5-minute points) reads the samples; the week and month the hours, then the
+	// samples of the hour in progress
+	const rawSince =
+		range === '24h' ? new Date(now.getTime() - RANGE_MS[range]).toISOString() : current;
+	if (range !== '24h')
+		for (const h of db
+			.select()
+			.from(uptimeHour)
+			.where(
+				and(
+					eq(uptimeHour.checkId, id),
+					gte(uptimeHour.at, hourStart(now.getTime() - RANGE_MS[range])),
+					lt(uptimeHour.at, current)
+				)
+			)
+			.orderBy(uptimeHour.at)
+			.all())
+			add(h.at, h.n, h.ok, h.msSum);
+	for (const r of db
+		.select({ at: uptimeSample.at, ok: uptimeSample.ok, ms: uptimeSample.ms })
+		.from(uptimeSample)
+		.where(and(eq(uptimeSample.checkId, id), gte(uptimeSample.at, rawSince)))
+		.orderBy(uptimeSample.at)
+		.all())
+		add(r.at, 1, r.ok ? 1 : 0, r.ok ? r.ms : 0);
+	return [...buckets.entries()]
+		.sort((a, b) => a[0] - b[0])
+		.map(([key, b]) => ({
+			at: new Date(key).toISOString(),
+			ms: b.ok > 0 ? Math.round(b.ms / b.ok) : 0,
+			up: Math.round((b.ok / b.n) * 100)
+		}));
 }

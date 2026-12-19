@@ -211,6 +211,13 @@
       "when": 1797656593836,
       "tag": "0029_drop_app_usage_sample",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1797659586558,
+      "tag": "0030_uptime_hour",
+      "breakpoints": true
     }
   ]
 }
