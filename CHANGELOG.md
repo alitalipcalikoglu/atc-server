@@ -4,6 +4,11 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Eklenenler
+
+- Sunucu sayfasının genel bakış sekmesine "ATC Server" kartı eklendi. Kart panelin ve ajanın bellek kullanımını ve çalışma süresini, son bir dakikadaki olay döngüsü gecikmelerini, panel veritabanının ve yazma günlüğünün boyutunu, çalışan ve sırada bekleyen ağır işleri gösteriyor.
+- VPN cihazları kartına bağlantı tanılaması eklendi. Etkin bir cihaz hiç bağlanmadıysa panel nedenini söylüyor. Sunucuya VPN portundan hiç paket ulaşmadıysa, sağlayıcının güvenlik duvarında portun açılmasını ve cihazdaki adresin denetlenmesini öneriyor. Paket ulaştığı hâlde el sıkışma olmadıysa, cihaz yapılandırmasının eski olabileceğini ve QR kodunun yenilenmesini öneriyor.
+
 ### Değişenler
 
 - Ağır işler (derleme ve dağıtım, yedekleme ve geri yükleme, imaj çekme, yığın kurma, büyük dosya işlemleri, sistem güncellemesi) aynı anda en fazla iki tane çalışıyor. Sonrakiler sırayla bekliyor; bekleyen iş, günlüğünde neden beklediğini yazıyor ve beklerken durdurulabiliyor. Başka bir ağır işin içinden başlatılan iş (mağaza güncellemesinden önce alınan yedek gibi) sıra beklemiyor.

@@ -9,6 +9,7 @@ import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { PROTOCOL_VERSION } from '../../../src/lib/shared/agent/protocol.ts';
 import { AGENT_VERSION } from '../version.ts';
+import { selfUsage } from '../../../src/lib/shared/node/self-usage.ts';
 import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
 
 const startedAt = Date.now();
@@ -18,7 +19,8 @@ defineOp('agent.ping', () =>
 		version: AGENT_VERSION,
 		protocol: PROTOCOL_VERSION,
 		pid: process.pid,
-		uptimeSec: Math.floor((Date.now() - startedAt) / 1000)
+		uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
+		usage: selfUsage()
 	})
 );
 

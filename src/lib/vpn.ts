@@ -48,6 +48,8 @@ export type VpnView = {
 	/** Why devices cannot reach the saved address (a Cloudflare-proxied domain…), or null. */
 	endpointProblem: EndpointProblem | null;
 	firewallActive: boolean;
+	/** Packets let in on the VPN port since boot; null where the firewall counter is not readable. */
+	portPackets: number | null;
 	devices: VpnDeviceView[];
 	rules: VpnRuleView[];
 	targets: { sites: { id: string; name: string }[]; apps: { id: string; name: string }[] };
@@ -87,6 +89,22 @@ export type VpnAccessView = {
 };
 
 export type EndpointProblem = 'cloudflare' | 'private' | 'unresolved';
+
+/**
+ * Why enabled devices that never connected did not: nothing reaches the server's port (a firewall
+ * in front of the server, or the device dials a wrong address), or packets arrive but the device
+ * never completes a handshake (its configuration is old). Null when there is nothing to explain,
+ * or the address itself is the known problem (its own warning says so).
+ */
+export type VpnDiagnosis = { kind: 'noPackets' | 'noHandshake'; names: string[] };
+export function vpnDiagnosis(
+	v: Pick<VpnView, 'active' | 'portPackets' | 'endpointProblem' | 'devices'>
+): VpnDiagnosis | null {
+	if (!v.active || v.endpointProblem || v.portPackets === null) return null;
+	const names = v.devices.filter((d) => d.enabled && !d.lastHandshake).map((d) => d.name);
+	if (names.length === 0) return null;
+	return { kind: v.portPackets === 0 ? 'noPackets' : 'noHandshake', names };
+}
 
 /** Why devices cannot reach the VPN at an address, as a sentence (the form and the VPN tab). */
 export const endpointProblemText: Record<EndpointProblem, () => string> = {

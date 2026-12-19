@@ -35,6 +35,7 @@ import { applyCaddyOnBoot, applyVpnOnBoot } from '#lib/server/sites.js';
 import { applyVpn } from '#lib/server/vpn/apply.js';
 import { syncTasksOnBoot } from '#lib/server/tasks.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
+import { watchLoopDelay } from '#lib/shared/node/self-usage.js';
 import { startScheduler } from '#lib/server/scheduler.js';
 import {
 	closeInterruptedRuns,
@@ -57,6 +58,7 @@ if (!building) {
 	applyDateTimePrefs();
 	void pruneLoginAttempts().catch(() => undefined);
 	ensureSetupToken();
+	watchLoopDelay();
 	startSampler();
 	closeInterruptedRuns();
 	interruptOnBoot();

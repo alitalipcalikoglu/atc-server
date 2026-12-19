@@ -156,6 +156,38 @@ export async function restoreDockerGuards(): Promise<void> {
 	}
 }
 
+/**
+ * Packets let in by the ufw rules for `port`/udp, from `iptables -L ufw-user-input -v -n -x`
+ * (columns: packets, bytes, target, protocol…, then `udp dpt:<port>`).
+ */
+export function portPacketCount(listing: string, port: number): number {
+	let n = 0;
+	for (const line of listing.split('\n')) {
+		const cols = line.trim().split(/\s+/);
+		if (cols[2] === 'ACCEPT' && cols[3] === 'udp' && new RegExp(`\\bdpt:${port}\\b`).test(line))
+			n += Number(cols[0]) || 0;
+	}
+	return n;
+}
+
+async function portPackets(port: number): Promise<number | null> {
+	let seen = false;
+	let n = 0;
+	for (const [cmd, chain] of [
+		['iptables', 'ufw-user-input'],
+		['ip6tables', 'ufw6-user-input']
+	] as const) {
+		const r = await exec(cmd, ['-L', chain, '-v', '-n', '-x'], {
+			okCodes: [0, 1, 3],
+			timeoutMs: 5_000
+		}).catch(() => null);
+		if (!r || r.code !== 0) continue;
+		seen = true;
+		n += portPacketCount(r.stdout, port);
+	}
+	return seen ? n : null;
+}
+
 defineOp('vpn.status', async () => {
 	const installed = (await hasProgram('wg')) && (await hasProgram('dnsmasq'));
 	const active = installed && (await linkUp());
@@ -165,7 +197,8 @@ defineOp('vpn.status', async () => {
 	const dump = (await exec('wg', ['show', VPN_INTERFACE, 'dump'], { timeoutMs: 10_000 })).stdout;
 	// the first line holds the interface's private key: only its port is read
 	const port = Number(dump.split('\n')[0]?.split('\t')[2]) || null;
-	return { installed, active, dnsActive, port, peers: parseDump(dump) };
+	const packets = port ? await portPackets(port) : null;
+	return { installed, active, dnsActive, port, portPackets: packets, peers: parseDump(dump) };
 });
 
 defineOp('vpn.install', async (_p, ctx) => {

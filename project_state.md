@@ -60,7 +60,7 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 | 41 | REST API ve API anahtarları | yapıldı 2026-12-19 (Ayarlar › API; `/api/v1`, 18 uç nokta, OpenAPI 3.1) |
 | 42 | Uygulama mağazası | yapıldı 2026-12-19 (`/store`: 6 yerleşik şablon, kurulu/güncelle/kaldır, şablonlarım, kataloglar) |
 | 44 | Canlı durum etiketleri | bitti (2026-12-19) |
-| 45 | Dayanıklılık ve kaynak verimliliği | sırada (44'ten sonra) |
+| 45 | Dayanıklılık ve kaynak verimliliği | sürüyor: 45a–e, g–l, p yazıldı ve test edildi; 45f, m, n, o (yük testi, CI, uzun koşu) sırada |
 
 ## Karar kaydı
 
@@ -252,3 +252,6 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 - 2026-12-19: Kullanıcı kuralı: kayıt listesi gösteren her kartta yenile ikonu (yalnız kartın kapsamı). dup-check `card-refresh` kuralı (SectionCard içinde RecordTable/DataTable/ListRows varsa RefreshButton şart; adlı `tools` parçacığı da sayılır). Paylaşılan kartlar `refreshScope` alır.
 - 2026-12-19: Kullanıcı kuralı: panelin kurduğu her sistem paketi Bağımlılıklar listesinde (agent/src/os/packages.test.ts denetler); her yeni özellikte liste gözden geçirilir.
 - 2026-12-19: Sırada: sayfa değişince eski sayfa verisi isteklerinin iptali (tarayıcı + sunucu yükleyici/ajan çağrısı; POST işlemleri ve paylaşılan önbellek iptal edilmez). En sonda: eşzamanlılık ve yarış durumu raporu (docs/research/), kullanıcı isteyince gösterilecek.
+- 2026-12-19: 45j için ağır iş sınırı 2 seçildi. Ajan işçileri zaten ayrı slice'ta, nice 19, ionice -c3, IOWeight=10 ile çalışıyor; eklenen, panel tarafındaki sıradır. Bir ağır işin içinden başlatılan iş sırayı atlar (kilitlenme olmasın).
+- 2026-12-19: 45h: restic `prune` her depoda haftada bir (`restic_pruned_at`); `forget` her yedekte. 45l: zamanlayıcı son 6 saatte kaçırdığı dakikaları telafi eder; son tık `scheduler_tick` ayarında tutulur.
+- 2026-12-19: 45p: VPN tanılaması, ufw kuralının paket sayacına bakar. 0 paket: sağlayıcı güvenlik duvarı ya da yanlış adres; paket var ama el sıkışma yok: cihaz yapılandırması eski.

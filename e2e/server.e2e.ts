@@ -10,6 +10,11 @@ test('server page renders with one h1, a title and no horizontal overflow', asyn
 	await expect(page).toHaveTitle('Genel bakış · Sunucu · ATC Server');
 	await expect(page.getByRole('heading', { name: 'Sistem', level: 2 })).toBeVisible();
 	await expect(page.getByText('atc-demo')).toBeVisible();
+	// what ATC Server itself costs: panel and agent memory, loop delay, database, heavy jobs
+	await expect(page.getByRole('heading', { name: 'ATC Server', level: 2 })).toBeVisible();
+	await expect(page.getByText('Panel veritabanı')).toBeVisible();
+	await expect(page.getByText('0 çalışıyor · 0 sırada')).toBeVisible();
+	await expect(page.getByText("Gecikmelerin %99'u 22 ms altında, en fazla 34 ms")).toBeVisible();
 	const overflow = await page.evaluate(() => ({
 		scroll: document.documentElement.scrollWidth,
 		client: document.documentElement.clientWidth

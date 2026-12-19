@@ -72,6 +72,7 @@ export async function loadVpn(
 		suggestedEndpoint: vpn ? '' : await suggestEndpoint(db),
 		endpointProblem: vpn ? await endpointProblem(vpn.endpoint) : null,
 		firewallActive: fw?.active ?? false,
+		portPackets: status?.portPackets ?? null,
 		devices: listDevices(db).map((d) => {
 			const p = peers.get(d.publicKey);
 			const at = p?.latestHandshake ? p.latestHandshake * 1000 : 0;

@@ -135,7 +135,19 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 	const str = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
 	switch (frame.op) {
 		case 'agent.ping':
-			return ok({ pong: true, version: 'fake', uptimeMs: 1 });
+			return ok({
+				version: 'fake',
+				protocol: 1,
+				pid: process.pid,
+				uptimeSec: 3600,
+				usage: {
+					rssBytes: 48_000_000,
+					heapUsedBytes: 21_000_000,
+					uptimeSec: 3600,
+					loopDelayP99Ms: 21.5,
+					loopDelayMaxMs: 34
+				}
+			});
 		case 'terminal.open': {
 			const id = `fake-${++counter}`;
 			const container = str(p.container);

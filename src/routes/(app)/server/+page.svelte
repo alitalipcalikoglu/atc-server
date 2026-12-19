@@ -9,6 +9,7 @@
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import SelfCard from './SelfCard.svelte';
 	import MetricChart from '#lib/components/app/MetricChart.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
@@ -285,6 +286,9 @@
 						<KeyValue items={infoItems} />
 					</SectionCard>
 				{/if}
+			{/if}
+			{#if data.self}
+				<SelfCard self={data.self} />
 			{/if}
 		{:else if t === 'disks'}
 			{#if !data.agentUp}

@@ -30,6 +30,7 @@ import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 import { quotaStatus } from '#lib/server/disk-quota.js';
 import { vpnActions } from '#lib/server/vpn/actions.js';
+import { loadSelf } from '#lib/server/self.js';
 import { loadVpn } from '#lib/server/vpn/view.js';
 
 const TABS = ['overview', 'disks', 'tasks', 'vpn', 'settings'] as const;
@@ -57,6 +58,7 @@ export const load: PageServerLoad = async (event) => {
 		socketPath: config.AGENT_SOCKET,
 		stats: agentUp ? latestStats() : null,
 		info: agentUp && tab === 'overview' ? await loadInfo() : null,
+		self: tab === 'overview' ? await loadSelf() : null,
 		disks,
 		remoteDisks,
 		quota,

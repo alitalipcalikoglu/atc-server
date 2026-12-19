@@ -10,7 +10,8 @@ import {
 	syncArgs,
 	taggedDockerRules,
 	vpnFirewallRules,
-	VPN_TAG
+	VPN_TAG,
+	portPacketCount
 } from './vpn.ts';
 
 const KEY = 'yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=';
@@ -95,4 +96,19 @@ it('picks the resolver list that exists; a dangling link does not count', async 
 	writeFileSync(etc, 'nameserver 192.0.2.1\n');
 	expect(await firstExisting([dangling, etc])).toBe(etc);
 	expect(await firstExisting([dangling])).toBeNull();
+});
+
+describe('vpn port packets', () => {
+	// a phone that never connected: the panel tells whether its packets reach the server at all
+	it('counts the packets ufw let in on the VPN port', () => {
+		const listing = [
+			'Chain ufw-user-input (1 references)',
+			'    pkts      bytes target     prot opt in     out     source               destination',
+			'      12      1776 ACCEPT     udp  --  *      *       0.0.0.0/0            0.0.0.0/0            udp dpt:51820',
+			'       3       180 ACCEPT     tcp  --  *      *       0.0.0.0/0            0.0.0.0/0            tcp dpt:22',
+			'       5       300 ACCEPT     udp  --  *      *       0.0.0.0/0            0.0.0.0/0            udp dpt:518200'
+		].join('\n');
+		expect(portPacketCount(listing, 51820)).toBe(12);
+		expect(portPacketCount(listing, 53)).toBe(0);
+	});
 });

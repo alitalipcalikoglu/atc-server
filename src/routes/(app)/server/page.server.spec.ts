@@ -8,7 +8,10 @@ const monitor = vi.hoisted(() => ({
 	loadInfo: vi.fn()
 }));
 vi.mock('#lib/server/monitor.js', () => monitor);
-vi.mock('#lib/server/config.js', () => ({ config: { AGENT_SOCKET: '/run/atc/agent.sock' } }));
+vi.mock('#lib/server/config.js', () => ({
+	config: { AGENT_SOCKET: '/run/atc/agent.sock', LOG_LEVEL: 'silent' }
+}));
+vi.mock('#lib/server/self.js', () => ({ loadSelf: vi.fn(() => Promise.resolve(null)) }));
 vi.mock('#lib/server/auth/guard.js', () => ({ requireSudo: vi.fn() }));
 const settings = vi.hoisted(() => ({ loadSystemSettings: vi.fn() }));
 vi.mock('#lib/server/system-settings.js', () => settings);

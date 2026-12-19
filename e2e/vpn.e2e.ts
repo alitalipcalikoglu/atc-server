@@ -121,6 +121,11 @@ ownTest(
 		await page.getByRole('button', { name: 'Dosyayı aldım, kapat' }).click();
 		const phone = page.locator('[data-testid="vpn-device-row"][data-name="Telefon"]');
 		await expect(phone.getByTestId('vpn-device-state')).toContainText('Hiç bağlanmadı');
+		// packets reach the port (the laptop connected): the phone's configuration is to blame
+		await expect(page.getByText('Bağlanamayan cihazlar')).toBeVisible();
+		await expect(
+			page.getByText(/Telefon hiç bağlanmadı, ama sunucuya VPN portundan paket ulaşıyor/)
+		).toBeVisible();
 
 		// disabling a device asks first and says what happens
 		await phone.getByRole('button', { name: 'Telefon için işlemler' }).click();

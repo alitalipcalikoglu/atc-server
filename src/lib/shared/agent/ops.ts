@@ -311,6 +311,17 @@ export type Pm2Process = z.infer<typeof pm2Process>;
 /** Most entries one listing returns. */
 export const FS_LIST_MAX = 2000;
 
+/** What a process of ATC Server costs itself (memory, event loop delay over the last minute). */
+export const selfUsageSchema = z.object({
+	rssBytes: nonNeg,
+	heapUsedBytes: nonNeg,
+	uptimeSec: nonNeg,
+	/** Milliseconds; null in the first minute. */
+	loopDelayP99Ms: z.number().nonnegative().nullable(),
+	loopDelayMaxMs: z.number().nonnegative().nullable()
+});
+export type SelfUsage = z.infer<typeof selfUsageSchema>;
+
 export const ops = {
 	'agent.cancel': {
 		// Aborts an in-flight op on the same connection (its OpContext.signal fires). Handled by the server itself.
@@ -323,7 +334,9 @@ export const ops = {
 			version: z.string(),
 			protocol: z.number().int(),
 			pid: nonNeg,
-			uptimeSec: nonNeg
+			uptimeSec: nonNeg,
+			/** Optional: an agent older than the panel during an update does not send it. */
+			usage: selfUsageSchema.optional()
 		})
 	},
 	'system.info': {
@@ -1823,6 +1836,12 @@ export const ops = {
 			active: z.boolean(),
 			dnsActive: z.boolean(),
 			port: z.number().int().nullable(),
+			/**
+			 * Packets the firewall let in on the VPN port since boot (its ufw rule's counter); null
+			 * where it cannot be read. 0 with a device that never connected: nothing reaches the
+			 * server, so a firewall in front of it (the provider's) or a wrong address is to blame.
+			 */
+			portPackets: nonNeg.nullable().optional(),
 			peers: z.array(peerStatus).max(VPN_MAX_DEVICES * 2)
 		})
 	},

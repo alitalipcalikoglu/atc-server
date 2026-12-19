@@ -42,6 +42,7 @@
 	import {
 		VPN_RULE_KINDS,
 		endpointProblemText,
+		vpnDiagnosis,
 		type VpnDeviceFile as DeviceFile,
 		type VpnDeviceView,
 		type VpnRuleKind,
@@ -122,6 +123,7 @@
 			: r.kind === 'ssh'
 				? m.vpn_target_ssh()
 				: m.vpn_target_named({ kind: kindLabels[r.kind](), name: r.name });
+	const diagnosis = $derived(vpnDiagnosis(vpn));
 	const deviceNames = $derived(new Map(vpn.devices.map((d) => [d.id, d.name])));
 	const whoText = (r: VpnRuleView): string =>
 		r.devices === null
@@ -253,6 +255,17 @@
 	</SectionCard>
 
 	<SectionCard title={m.vpn_devices_title()} description={m.vpn_devices_desc()}>
+		{#if diagnosis && vpn.settings}
+			<Notice tone="warn" title={m.vpn_diag_title()}>
+				{diagnosis.kind === 'noPackets'
+					? m.vpn_diag_no_packets({
+							names: diagnosis.names.join(', '),
+							port: vpn.settings.port,
+							endpoint: vpn.settings.endpoint
+						})
+					: m.vpn_diag_no_handshake({ names: diagnosis.names.join(', ') })}
+			</Notice>
+		{/if}
 		{#snippet tools()}
 			<RefreshButton scope="server" />
 			<AddButton

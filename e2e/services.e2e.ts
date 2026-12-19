@@ -346,6 +346,8 @@ ownTest(
 		page.on('request', (r) => {
 			if (r.url().includes('__data.json')) reads.push(r.url());
 		});
+		// the start action refreshes the page once itself; the live status can show before it returns
+		const ownRefresh = page.waitForResponse((r) => r.url().includes('__data.json'));
 		const menu = page.getByRole('button', { name: 'flaky.service için işlemler' });
 		const start = page.getByRole('button', { name: 'Başlat', exact: true });
 		if (await start.count()) await start.first().click();
@@ -354,6 +356,7 @@ ownTest(
 			await page.getByRole('menuitem', { name: 'Başlat', exact: true }).click();
 		}
 		await expect(header).toContainText('Çalışıyor');
+		await ownRefresh;
 		const afterStart = reads.length;
 		// the failure comes from the server's own stream: no request, no reload
 		await expect(header).toContainText('Başarısız', { timeout: 10_000 });

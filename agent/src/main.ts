@@ -3,6 +3,7 @@ import { log } from './log.ts';
 import { prepareWorkers, workerMain } from './worker-process.ts';
 import { checkOs } from './os/check.ts';
 import { AGENT_VERSION } from './version.ts';
+import { watchLoopDelay } from '../../src/lib/shared/node/self-usage.ts';
 import './ops/system.ts';
 import './ops/stats.ts';
 import './ops/services.ts';
@@ -65,6 +66,7 @@ if (gidRaw && (!Number.isInteger(gid) || gid! < 0)) {
 
 await prepareWorkers();
 await restoreDockerGuards();
+watchLoopDelay();
 const server = await startServer({ socketPath, gid });
 log.info({ version: AGENT_VERSION, uid: process.getuid?.() }, 'atc-agent started');
 

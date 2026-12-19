@@ -23,6 +23,8 @@ export const fakeVpnAgent: AgentLike = {
 					active: on,
 					dnsActive: on && !!a?.dns.enabled,
 					port: on ? (a?.port ?? null) : null,
+					// the first device connected: packets reach the port
+					portPackets: on ? 420 : null,
 					peers: on
 						? (a?.peers ?? []).map((p, i) => ({
 								publicKey: p.publicKey,

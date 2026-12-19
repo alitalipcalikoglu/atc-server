@@ -146,6 +146,11 @@ function heavySlot(emit: (line: string) => void, signal: AbortSignal): Promise<v
 		heavyWaiting.push(go);
 	});
 }
+/** Heavy jobs running and waiting for a slot (the Server page). */
+export const heavyJobs = (): { running: number; waiting: number } => ({
+	running: heavyRunning,
+	waiting: heavyWaiting.length
+});
 function freeHeavySlot(): void {
 	// the slot passes straight to the next in line
 	const next = heavyWaiting.shift();
