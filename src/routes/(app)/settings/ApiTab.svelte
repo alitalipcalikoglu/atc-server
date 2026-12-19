@@ -154,10 +154,8 @@
 	</RecordTable>
 </SectionCard>
 
+<!-- dup-check: allow card-refresh (the endpoint list ships with the panel, it never changes) -->
 <SectionCard title={m.api_docs_title()} description={m.api_docs_desc()} layout="stack">
-	{#snippet tools()}
-		<RefreshButton scope="settings" />
-	{/snippet}
 	<CommandBlock command={api.base} label={m.api_docs_copy_base()} />
 	<Muted>{m.api_docs_auth()}</Muted>
 	<CommandBlock command={curl('atc_…')} label={m.api_docs_copy_curl()} />

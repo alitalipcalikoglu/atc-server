@@ -89,7 +89,8 @@ await run({
 		await action('/server?/vpnSetup', {
 			port: '51820',
 			subnet: '10.88.0.0/24',
-			endpoint: 'vpn.example.com',
+			// a public address: a domain that does not resolve is refused (devices could not reach it)
+			endpoint: '1.2.3.4',
 			dns: 'true'
 		});
 		for (const name of ['Dizüstü', 'Telefon', 'Ofis'])
