@@ -277,7 +277,11 @@ ownTest(
 		await expect(key.getByRole('button', { name: 'Anahtarı kopyala' })).toBeVisible();
 		await expectNoOverflow(page);
 
-		// deploy from git: confirm, then the job dialog streams the log
+		// deploy from git: confirm, then the job dialog streams the log (on a phone the toasts of the
+		// steps before sit over the button)
+		// toasts pause while the pointer rests on them: move it away, then let them go
+		await page.mouse.move(0, 0);
+		await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 15_000 });
 		await page.getByRole('button', { name: "Git'ten dağıt…" }).click();
 		const confirm = page.getByRole('dialog');
 		await expect(confirm).toContainText('Önceki sürüm geri alma için saklanır');
@@ -665,17 +669,26 @@ ownTest(
 		await page.goto(`/sites/${id}?tab=access`);
 		await hydrated(page);
 		await expect(page).toHaveTitle(/Erişim ve yönlendirme/);
+		// user request: an icon right of the tabs opens the site in a new tab
+		const visit = page.getByTestId('site-visit');
+		await expect(visit).toHaveAttribute(
+			'href',
+			new RegExp(`^https?://${bare.replace(/\./g, '\\.')}$`)
+		);
+		await expect(visit).toHaveAttribute('target', '_blank');
 
 		// a www redirect needs both names; a broken line is named and nothing is saved
 		await page.getByRole('button', { name: 'Düzenle…' }).first().click();
 		let dialog = page.getByRole('dialog');
 		await dialog.getByRole('combobox', { name: 'Alan adı yönlendirmesi' }).click();
-		await page.getByRole('option', { name: /^www'lu adrese yönlendir/ }).click();
+		// user request: short options that fit the field, the full effect under it
+		await page.getByRole('option', { name: 'root → www', exact: true }).click();
+		await expect(dialog.getByText('adresine gelen ziyaretçi www.')).toBeVisible();
 		await dialog.getByLabel('Özel yönlendirmeler').fill('/old /new\n/x {env.APP_KEY}');
 		await dialog.getByRole('button', { name: 'Kaydet' }).click();
 		await expect(dialog).toContainText('hem çıplak ad hem de www');
 		await dialog.getByRole('combobox', { name: 'Alan adı yönlendirmesi' }).click();
-		await page.getByRole('option', { name: 'Alan adı yönlendirmesi yok' }).click();
+		await page.getByRole('option', { name: 'Yönlendirme yok', exact: true }).click();
 		await dialog.getByRole('button', { name: 'Kaydet' }).click();
 		await expect(dialog).toContainText('Satır 2: hedef');
 		await dialog

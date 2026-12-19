@@ -9,7 +9,8 @@
 	import LogView from '#lib/components/app/LogView.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { DIALOG_LOG_CLASS } from '#lib/dialog-size.js';
-	import { jobFailed, jobState } from '#lib/jobs.js';
+	import { JOB_INTERRUPTED, jobFailed, jobState } from '#lib/jobs.js';
+	import Notice from '#lib/components/app/Notice.svelte';
 	import { jobsTray } from '#lib/jobs-tray.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { LogRow } from '#lib/services.js';
@@ -123,6 +124,8 @@
 	{#if jobFailed(job)}
 		<FormError message={m.job_error({ error: job.error ?? '' })} />
 		<DeployDiagnosis log={lines.map((l) => l.text).join('\n')} error={job.error} />
+	{:else if job.status === 'failed' && job.error === JOB_INTERRUPTED}
+		<Notice tone="warn" title={m.job_interrupted_desc()} testid="job-interrupted" />
 	{/if}
 	<LogView
 		rows={lines}

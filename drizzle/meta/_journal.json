@@ -162,6 +162,13 @@
       "when": 1797644785878,
       "tag": "0022_uptime_target_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1797645126737,
+      "tag": "0023_durable_jobs",
+      "breakpoints": true
     }
   ]
 }

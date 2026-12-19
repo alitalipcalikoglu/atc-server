@@ -33,30 +33,30 @@
 	});
 </script>
 
-<SectionCard title={m.apps_settings_title()} description={m.apps_settings_desc()}>
-	<form
-		method="POST"
-		action={act('update')}
-		class="flex min-w-0 flex-col gap-4"
-		use:enhance={send.enhance}
-	>
-		<FormError message={send.error ?? undefined} />
-		<AppFields
-			bind:values
-			{runtimes}
-			errors={send.fieldErrors}
-			idPrefix="app-settings"
-			mode="edit"
-			{diskUsedBytes}
-			{quota}
-		/>
-		<div>
-			<LoadingButton type="submit" class="tap" loading={send.busy}>
-				{send.busy ? m.action_saving() : m.action_save()}
-			</LoadingButton>
-		</div>
-	</form>
-</SectionCard>
+<!-- each group of settings is its own card, two to a row; one form saves them all -->
+<form
+	method="POST"
+	action={act('update')}
+	class="flex min-w-0 flex-col gap-section"
+	use:enhance={send.enhance}
+>
+	<FormError message={send.error ?? undefined} />
+	<AppFields
+		bind:values
+		{runtimes}
+		errors={send.fieldErrors}
+		idPrefix="app-settings"
+		mode="edit"
+		cards
+		{diskUsedBytes}
+		{quota}
+	/>
+	<div>
+		<LoadingButton type="submit" class="tap" loading={send.busy}>
+			{send.busy ? m.action_saving() : m.action_save()}
+		</LoadingButton>
+	</div>
+</form>
 
 <SectionCard title={m.apps_danger_title()} description={m.apps_danger_desc()}>
 	<ConfirmForm

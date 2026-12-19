@@ -139,6 +139,12 @@ describe('site rules in the Caddy config', () => {
 		const page = maintenancePage('Back at <b>5</b>\n{env.APP_KEY}');
 		expect(page).toContain('<p>Back at &lt;b&gt;5&lt;/b&gt;</p><p>&#123;env.APP_KEY&#125;</p>');
 		expect(page).not.toContain('{env');
-		expect(maintenancePage('')).toContain('maintenance');
+		// user request: a full-screen page in Turkish and English, nothing loaded from elsewhere
+		const plain = maintenancePage('');
+		expect(plain).toContain('Kısa bir aradayız');
+		expect(plain).toContain('scheduled maintenance');
+		expect(plain).not.toMatch(/https?:\/\/|<script|<link/);
+		// the only Caddy placeholder is the host name
+		expect(plain.match(/\{[a-z][a-z0-9_.]*\}/g)).toEqual(['{http.request.host}']);
 	});
 });

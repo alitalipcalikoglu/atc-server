@@ -1,4 +1,12 @@
-import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import {
+	index,
+	integer,
+	primaryKey,
+	real,
+	sqliteTable,
+	text,
+	uniqueIndex
+} from 'drizzle-orm/sqlite-core';
 
 export const setting = sqliteTable('setting', {
 	key: text('key').primaryKey(),
@@ -542,4 +550,52 @@ export const remoteDisk = sqliteTable('remote_disk', {
 	configEnc: text('config_enc').notNull(),
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()
+});
+
+/**
+ * Background jobs (deploys, backups, copies, upgrades…), kept across panel restarts: the job tray
+ * and job windows read them after a restart; a job that was running when the panel stopped ends
+ * as interrupted on the next boot.
+ */
+export const job = sqliteTable(
+	'job',
+	{
+		id: text('id').primaryKey(),
+		kind: text('kind').notNull(),
+		status: text('status', { enum: ['running', 'ok', 'failed'] }).notNull(),
+		startedAt: text('started_at').notNull(),
+		finishedAt: text('finished_at'),
+		error: text('error'),
+		/** JSON of what the job returned; null when it returned nothing or it did not serialize. */
+		result: text('result'),
+		/** Lines dropped from the front past the line cap. */
+		dropped: integer('dropped').notNull().default(0)
+	},
+	(t) => [index('job_started_idx').on(t.startedAt), index('job_status_idx').on(t.status)]
+);
+
+/** Output lines of a job, in order; the newest JOB_MAX_LINES are kept. */
+export const jobLine = sqliteTable(
+	'job_line',
+	{
+		jobId: text('job_id')
+			.notNull()
+			.references(() => job.id, { onDelete: 'cascade' }),
+		seq: integer('seq').notNull(),
+		line: text('line').notNull()
+	},
+	(t) => [primaryKey({ columns: [t.jobId, t.seq] })]
+);
+
+/**
+ * Work waiting to start, kept across restarts: a deploy pushed while the previous one ran. One row
+ * per key (a second push to the same target does not queue a second deploy).
+ */
+export const jobQueue = sqliteTable('job_queue', {
+	key: text('key').primaryKey(),
+	/** The registered handler that starts it. */
+	handler: text('handler').notNull(),
+	/** JSON parameters, checked by the handler's schema. */
+	payload: text('payload').notNull(),
+	createdAt: text('created_at').notNull()
 });

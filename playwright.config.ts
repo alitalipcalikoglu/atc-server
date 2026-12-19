@@ -24,6 +24,10 @@ if (process.env.TEST_WORKER_INDEX === undefined) {
 export default defineConfig({
 	testDir: 'e2e',
 	testMatch: '**/*.e2e.ts',
+	// Every suite shares one fake server (one test database, one restic repository, one pm2 list,
+	// the installed Node versions): run in parallel, a suite counts another's objects. One worker,
+	// whatever the core count (Playwright's default grew to two on a 4-core machine).
+	workers: 1,
 	outputDir: 'test-results/artifacts',
 	globalSetup: './e2e/global-setup.ts',
 	globalTeardown: './e2e/global-teardown.ts',

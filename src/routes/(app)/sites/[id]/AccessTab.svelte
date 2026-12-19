@@ -5,6 +5,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
+	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
@@ -65,11 +66,19 @@
 			value: c,
 			label:
 				c === 'none'
-					? canonicalLabels.none()
+					? m.siterules_canonical_option_none()
 					: c === 'www'
-						? m.siterules_canonical_www_example({ from: example, to: `www.${example}` })
-						: m.siterules_canonical_apex_example({ from: `www.${example}`, to: example })
+						? m.siterules_canonical_option_www()
+						: m.siterules_canonical_option_apex()
 		}))
+	);
+	// the short options fit the field; what the chosen one does, with this site's names, goes under it
+	const canonicalHelp = $derived(
+		form.canonical === 'www'
+			? m.siterules_canonical_www_example({ from: example, to: `www.${example}` })
+			: form.canonical === 'apex'
+				? m.siterules_canonical_apex_example({ from: `www.${example}`, to: example })
+				: m.siterules_canonical_none_help()
 	);
 	const done = (text: string) => () => {
 		dialog = null;
@@ -77,95 +86,97 @@
 	};
 </script>
 
-<SectionCard title={m.siterules_redirects_title()} description={m.siterules_redirects_desc()}>
-	<SettingRow
-		label={m.siterules_redirects_label()}
-		description={`${canonicalLabels[rules.canonical]()} · ${m.siterules_redirects_count({ count: count(rules.redirects) })}`}
-	>
-		{#snippet control()}
-			<Button variant="secondary" class="tap" onclick={() => edit('redirects')}>
-				{m.siterules_edit()}
-			</Button>
-		{/snippet}
-	</SettingRow>
-	<SettingRow
-		label={m.siterules_headers_label()}
-		description={m.siterules_headers_count({ count: count(rules.headers) })}
-	>
-		{#snippet control()}
-			<Button variant="secondary" class="tap" onclick={() => edit('headers')}>
-				{m.siterules_edit()}
-			</Button>
-		{/snippet}
-	</SettingRow>
-</SectionCard>
-
-<SectionCard title={m.siterules_access_title()} description={m.siterules_access_desc()}>
-	<SettingRow label={m.siterules_auth_label()} description={m.siterules_auth_desc()}>
-		{#snippet badge()}
-			<span data-testid="site-auth">
-				{#if rules.authUser}
-					<StatusBadge tone="ok" text={m.siterules_auth_on({ user: rules.authUser })} />
-				{:else}
-					<StatusBadge tone="muted" text={m.siterules_auth_off()} />
-				{/if}
-			</span>
-		{/snippet}
-		{#snippet control()}
-			<div class="flex flex-wrap items-center justify-end gap-2">
-				<Button variant="secondary" class="tap" onclick={() => edit('auth')}>
-					{rules.authUser ? m.siterules_auth_change() : m.siterules_auth_set()}
+<CardGrid cols={3}>
+	<SectionCard title={m.siterules_redirects_title()} description={m.siterules_redirects_desc()}>
+		<SettingRow
+			label={m.siterules_redirects_label()}
+			description={`${canonicalLabels[rules.canonical]()} · ${m.siterules_redirects_count({ count: count(rules.redirects) })}`}
+		>
+			{#snippet control()}
+				<Button variant="secondary" class="tap" onclick={() => edit('redirects')}>
+					{m.siterules_edit()}
 				</Button>
-				{#if rules.authUser}
-					<ConfirmForm
-						action={act('rulesAuthClear')}
-						label={m.siterules_auth_clear()}
-						title={m.siterules_auth_clear_title()}
-						description={m.siterules_auth_clear_desc({ domains: site.domains.join(', ') })}
-						confirmLabel={m.siterules_auth_clear_submit()}
-						done={() => m.siterules_auth_cleared()}
-						failed={(error: string) => toast.error(error)}
-					/>
-				{/if}
-			</div>
-		{/snippet}
-	</SettingRow>
-	<SettingRow
-		label={m.siterules_allow_label()}
-		description={rules.allow
-			? m.siterules_allow_count({ count: count(rules.allow) })
-			: m.siterules_allow_everyone()}
-	>
-		{#snippet control()}
-			<Button variant="secondary" class="tap" onclick={() => edit('allow')}>
-				{m.siterules_edit()}
-			</Button>
-		{/snippet}
-	</SettingRow>
-</SectionCard>
+			{/snippet}
+		</SettingRow>
+		<SettingRow
+			label={m.siterules_headers_label()}
+			description={m.siterules_headers_count({ count: count(rules.headers) })}
+		>
+			{#snippet control()}
+				<Button variant="secondary" class="tap" onclick={() => edit('headers')}>
+					{m.siterules_edit()}
+				</Button>
+			{/snippet}
+		</SettingRow>
+	</SectionCard>
 
-<SectionCard title={m.siterules_maintenance_title()} description={m.siterules_maintenance_desc()}>
-	<div data-testid="site-maintenance">
-		<SwitchRow
-			label={m.siterules_maintenance_switch()}
-			description={m.siterules_maintenance_switch_desc()}
-			checked={rules.maintenance.on}
-			onchange={() => (dialog = 'maintenance')}
-		/>
-	</div>
-	<SettingRow
-		label={m.siterules_message_label()}
-		description={rules.maintenance.message
-			? short(rules.maintenance.message)
-			: m.siterules_message_default()}
-	>
-		{#snippet control()}
-			<Button variant="secondary" class="tap" onclick={() => edit('message')}>
-				{m.siterules_edit()}
-			</Button>
-		{/snippet}
-	</SettingRow>
-</SectionCard>
+	<SectionCard title={m.siterules_access_title()} description={m.siterules_access_desc()}>
+		<SettingRow label={m.siterules_auth_label()} description={m.siterules_auth_desc()}>
+			{#snippet badge()}
+				<span data-testid="site-auth">
+					{#if rules.authUser}
+						<StatusBadge tone="ok" text={m.siterules_auth_on({ user: rules.authUser })} />
+					{:else}
+						<StatusBadge tone="muted" text={m.siterules_auth_off()} />
+					{/if}
+				</span>
+			{/snippet}
+			{#snippet control()}
+				<div class="flex flex-wrap items-center justify-end gap-2">
+					<Button variant="secondary" class="tap" onclick={() => edit('auth')}>
+						{rules.authUser ? m.siterules_auth_change() : m.siterules_auth_set()}
+					</Button>
+					{#if rules.authUser}
+						<ConfirmForm
+							action={act('rulesAuthClear')}
+							label={m.siterules_auth_clear()}
+							title={m.siterules_auth_clear_title()}
+							description={m.siterules_auth_clear_desc({ domains: site.domains.join(', ') })}
+							confirmLabel={m.siterules_auth_clear_submit()}
+							done={() => m.siterules_auth_cleared()}
+							failed={(error: string) => toast.error(error)}
+						/>
+					{/if}
+				</div>
+			{/snippet}
+		</SettingRow>
+		<SettingRow
+			label={m.siterules_allow_label()}
+			description={rules.allow
+				? m.siterules_allow_count({ count: count(rules.allow) })
+				: m.siterules_allow_everyone()}
+		>
+			{#snippet control()}
+				<Button variant="secondary" class="tap" onclick={() => edit('allow')}>
+					{m.siterules_edit()}
+				</Button>
+			{/snippet}
+		</SettingRow>
+	</SectionCard>
+
+	<SectionCard title={m.siterules_maintenance_title()} description={m.siterules_maintenance_desc()}>
+		<div data-testid="site-maintenance">
+			<SwitchRow
+				label={m.siterules_maintenance_switch()}
+				description={m.siterules_maintenance_switch_desc()}
+				checked={rules.maintenance.on}
+				onchange={() => (dialog = 'maintenance')}
+			/>
+		</div>
+		<SettingRow
+			label={m.siterules_message_label()}
+			description={rules.maintenance.message
+				? short(rules.maintenance.message)
+				: m.siterules_message_default()}
+		>
+			{#snippet control()}
+				<Button variant="secondary" class="tap" onclick={() => edit('message')}>
+					{m.siterules_edit()}
+				</Button>
+			{/snippet}
+		</SettingRow>
+	</SectionCard>
+</CardGrid>
 
 <FormDialog
 	bind:open={dialogs.redirects.open}
@@ -181,7 +192,7 @@
 			name="canonical"
 			label={m.siterules_canonical_label()}
 			options={canonicalOptions}
-			help={m.siterules_canonical_help()}
+			help={canonicalHelp}
 			error={errors.canonical}
 			bind:value={form.canonical}
 		/>

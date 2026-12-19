@@ -11,7 +11,8 @@ import { appSource, getApp, lastOkCommit, type AppSource } from '#lib/server/app
 import { audit } from '#lib/server/audit.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { deployHook } from '#lib/server/db/schema.js';
+import { deployHook, jobQueue } from '#lib/server/db/schema.js';
+import { enqueue, registerQueueHandler, startQueued } from '#lib/server/job-queue.js';
 import { deployJobKind, startDeploy, type DeployTarget } from '#lib/server/deploy-jobs.js';
 import { accountToken, getGitAccount } from '#lib/server/git-accounts.js';
 import { createPushHook, deletePushHook } from '#lib/server/github.js';
@@ -94,7 +95,9 @@ export function disableHook(kind: DeployTarget, targetId: string, db: Db = getDb
 	db.delete(deployHook)
 		.where(and(eq(deployHook.targetKind, kind), eq(deployHook.targetId, targetId)))
 		.run();
-	queued.delete(deployJobKind(kind, targetId));
+	db.delete(jobQueue)
+		.where(eq(jobQueue.key, deployJobKind(kind, targetId)))
+		.run();
 }
 
 /**
@@ -249,34 +252,34 @@ const badSignatures = new RateLimiter(10, 10 * 60_000, 10 * 60_000);
 /** Signed requests per hook: a runaway sender cannot queue deploys without end. */
 const perHook = new RateLimiter(30, 60_000);
 
-/** Targets that got a push while their deploy ran; deployed again when it ends. */
-const queued = new Set<string>();
+/** A push that arrives while its target deploys waits here (in the database) for that deploy. */
+const QUEUE_HANDLER = 'deploy-hook';
+const queuedTarget = z.object({ kind: z.enum(['app', 'site']), targetId: z.string().max(200) });
+
+registerQueueHandler(QUEUE_HANDLER, queuedTarget, ({ kind, targetId }) => {
+	// the hook may have been switched off while the push waited
+	if (getHookFor(kind, targetId)) start(kind, targetId);
+});
 
 function start(kind: DeployTarget, targetId: string): 'started' | 'queued' {
 	const jobKind = deployJobKind(kind, targetId);
-	if (runningJob(jobKind)) {
-		queued.add(jobKind);
+	const wait = (): 'queued' => {
+		enqueue(jobKind, QUEUE_HANDLER, { kind, targetId });
 		return 'queued';
-	}
+	};
+	if (runningJob(jobKind)) return wait();
 	try {
 		startDeploy(kind, targetId, { kind: 'git', actor: HOOK_ACTOR });
 		return 'started';
 	} catch (err) {
 		if (!(err instanceof JobConflictError)) throw err;
-		queued.add(jobKind);
-		return 'queued';
+		return wait();
 	}
 }
 
+// the next deploy of a target starts when its current one ends (the newest commit is taken then)
 jobHooks.finished.push((job) => {
-	if (!queued.delete(job.kind)) return;
-	const [, kind, targetId] = job.kind.split(':') as [string, DeployTarget, string];
-	if (!getHookFor(kind, targetId)) return;
-	try {
-		startDeploy(kind, targetId, { kind: 'git', actor: HOOK_ACTOR });
-	} catch (err) {
-		log.error({ err, target: job.kind }, 'queued automatic deploy failed to start');
-	}
+	if (job.kind.startsWith('deploy:')) startQueued(job.kind);
 });
 
 export type HookReply = { status: number; body: Record<string, unknown> };

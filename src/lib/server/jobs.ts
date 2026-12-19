@@ -1,5 +1,7 @@
-// In-memory registry of long-running jobs (apt upgrade now; deploys later). A job collects lines
+// Registry of long-running jobs (deploys, backups, copies, upgrades…). A job collects lines
 // (capped), can be observed by any number of subscribers, and keeps its result after it ends.
+// Running jobs live in memory; with a store (the panel database, set on boot) every job and its
+// lines are also kept, so the tray and job windows still show them after a restart.
 import { randomUUID } from 'node:crypto';
 import { JOB_STOPPED } from '#lib/jobs.js';
 
@@ -37,6 +39,33 @@ export class JobConflictError extends Error {
 	}
 }
 
+/** Where jobs are kept beyond this process; see `job-store.ts`. */
+export type JobStore = {
+	insert(job: Job): void;
+	/** Lines `from`… (0-based sequence numbers) of a running job; keeps the newest `max`. */
+	append(id: string, from: number, lines: readonly string[], max: number): void;
+	finish(job: Job): void;
+	get(id: string): Job | undefined;
+	/** The newest jobs, newest first. */
+	list(limit: number): Job[];
+};
+let store: JobStore | null = null;
+/** Sets (or with null removes) the store; the panel sets the database store on boot. */
+export const setJobStore = (s: JobStore | null): void => {
+	store = s;
+};
+const stored = <T>(fn: (s: JobStore) => T): T | undefined => {
+	if (!store) return undefined;
+	try {
+		return fn(store);
+	} catch {
+		// the job bookkeeping in memory goes on when the database cannot be written
+		return undefined;
+	}
+};
+/** Lines are written in batches, not one statement per line. */
+const FLUSH_MS = 300;
+
 const jobs = new Map<string, Job>();
 const stops = new Map<string, AbortController>();
 const listeners = new Map<string, Set<(e: JobEvent) => void>>();
@@ -51,19 +80,25 @@ function prune(): void {
 
 const notify = (id: string, e: JobEvent): void => listeners.get(id)?.forEach((fn) => fn(e));
 
-export const getJob = (id: string): Job | undefined => jobs.get(id);
+export const getJob = (id: string): Job | undefined => jobs.get(id) ?? stored((s) => s.get(id));
 
 /** Every retained job without its lines, for the background-job tray. */
-export const listJobs = (): Omit<Job, 'lines' | 'dropped' | 'result'>[] =>
-	[...jobs.values()].map(({ id, kind, startedAt, finishedAt, status, error, cancellable }) => ({
-		id,
-		kind,
-		startedAt,
-		finishedAt,
-		status,
-		error,
-		cancellable
-	}));
+export const listJobs = (): Omit<Job, 'lines' | 'dropped' | 'result'>[] => {
+	const live = [...jobs.values()];
+	const seen = new Set(live.map((j) => j.id));
+	const kept = (stored((s) => s.list(KEEP_FINISHED)) ?? []).filter((j) => !seen.has(j.id));
+	return [...kept.reverse(), ...live].map(
+		({ id, kind, startedAt, finishedAt, status, error, cancellable }) => ({
+			id,
+			kind,
+			startedAt,
+			finishedAt,
+			status,
+			error,
+			cancellable
+		})
+	);
+};
 export const runningJob = (kind: string): Job | undefined =>
 	[...jobs.values()].find((j) => j.kind === kind && j.status === 'running');
 
@@ -95,10 +130,28 @@ export function startJob(
 		cancellable: opts.cancellable ?? false
 	};
 	jobs.set(job.id, job);
+	stored((s) => s.insert(job));
 	const controller = new AbortController();
 	if (job.cancellable) stops.set(job.id, controller);
+	// lines not written yet, and the sequence number of the first of them
+	let pending: string[] = [];
+	let written = 0;
+	let timer: ReturnType<typeof setTimeout> | null = null;
+	const flush = (): void => {
+		if (timer) clearTimeout(timer);
+		timer = null;
+		if (!pending.length) return;
+		const batch = pending;
+		pending = [];
+		stored((s) => s.append(job.id, written, batch, JOB_MAX_LINES));
+		written += batch.length;
+	};
 	const emit = (line: string): void => {
 		if (job.status !== 'running') return;
+		if (store) {
+			pending.push(line);
+			timer ??= setTimeout(flush, FLUSH_MS);
+		}
 		job.lines.push(line);
 		if (job.lines.length > JOB_MAX_LINES) {
 			job.lines.splice(0, job.lines.length - JOB_MAX_LINES);
@@ -115,6 +168,8 @@ export function startJob(
 		job.finishedAt = new Date().toISOString();
 		job.cancellable = false;
 		stops.delete(job.id);
+		flush();
+		stored((s) => s.finish(job));
 		notify(job.id, { type: 'end', status, result, error });
 		for (const fn of jobHooks.finished) {
 			try {
@@ -144,7 +199,7 @@ export function cancelJob(id: string): boolean {
 
 /** Replays existing lines to `fn`, then follows. Returns the unsubscribe function. */
 export function observeJob(id: string, fn: (e: JobEvent) => void): (() => void) | null {
-	const job = jobs.get(id);
+	const job = getJob(id);
 	if (!job) return null;
 	for (const line of job.lines) fn({ type: 'line', line });
 	if (job.status !== 'running') {

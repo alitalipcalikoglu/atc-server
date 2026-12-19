@@ -489,14 +489,12 @@ ownTest(
 		await expect(page.getByRole('combobox', { name: 'Çalışma kipi' })).toBeEnabled();
 		await page.getByRole('combobox', { name: 'Çalışma kipi' }).click();
 		await page.getByRole('option', { name: 'Küme (cluster)' }).click();
-		await openAdvanced(page);
 		await page.getByLabel('Başlangıç dosyası').fill('build/index.js');
 		await page.getByLabel('Argümanlar').fill('--flag "two words"');
 		await page.getByLabel('Bellek sınırı').fill('512');
 		await page.getByRole('button', { name: 'Kaydet' }).click();
 		await expect(page.getByText(`Cfg ${project(t)} ayarları kaydedildi`)).toBeVisible();
 		await page.reload();
-		await openAdvanced(page);
 		await expect(page.getByLabel('Örnek sayısı')).toHaveValue('2');
 		await expect(page.getByLabel('Başlangıç dosyası')).toHaveValue('build/index.js');
 		await expect(page.getByLabel('Argümanlar')).toHaveValue('--flag "two words"');
@@ -837,13 +835,16 @@ ownTest(
 		const { page } = own;
 		const id = await createApp(page, `Grouped ${project(t)}`);
 		await page.goto(`/apps/${id}?tab=settings`);
-		for (const title of ['Uygulama', 'Süreç', 'Sağlık denetimi'])
-			await expect(page.getByRole('group', { name: title })).toBeVisible();
-		// the groups after the first are separated by a rule
-		const borders = await page
-			.getByRole('group')
-			.evaluateAll((els) => els.map((e) => getComputedStyle(e).borderTopWidth));
-		expect(borders.slice(0, 3)).toEqual(['0px', '1px', '1px']);
+		// user request: every group is its own card, two to a row on a wide screen
+		const card = (name: string) => page.getByRole('heading', { name, exact: true });
+		for (const name of ['Uygulama', 'Süreç', 'Sağlık denetimi', 'Gelişmiş'])
+			await expect(card(name)).toBeVisible();
+		if (t.project.name === 'desktop') {
+			expect(await sideBySide(card('Uygulama'), card('Süreç'))).toBe(true);
+			expect(await sideBySide(card('Sağlık denetimi'), card('Gelişmiş'))).toBe(true);
+		}
+		// nothing is folded away on this page
+		await expect(page.getByRole('button', { name: 'Gelişmiş ayarlar' })).toHaveCount(0);
 		// the port and the state badge share the title's line (on phones the row may wrap)
 		if (t.project.name === 'desktop')
 			expect(
@@ -860,7 +861,6 @@ ownTest(
 		await expect(mode).toBeEnabled();
 		await page.getByLabel('Örnek sayısı').fill('1');
 
-		await openAdvanced(page);
 		const paths = page.getByLabel('Kalıcı yollar');
 		await paths.fill('../etc\nuploads');
 		await page.getByRole('button', { name: 'Kaydet' }).click();
@@ -869,7 +869,6 @@ ownTest(
 		await page.getByRole('button', { name: 'Kaydet' }).click();
 		await expect(page.getByText(`Grouped ${project(t)} ayarları kaydedildi`)).toBeVisible();
 		await page.reload();
-		await openAdvanced(page);
 		await expect(page.getByLabel('Kalıcı yollar')).toHaveValue('uploads\nprisma/app.db');
 		await noHorizontalOverflow(page);
 	}
@@ -920,7 +919,6 @@ ownTest(
 		const id = /\/apps\/([\w-]+)\?/.exec(page.url())![1];
 		await page.goto(`/apps/${id}?tab=settings`);
 		await expect(page.getByRole('combobox', { name: 'Node sürümü' })).toContainText('v22.11.0');
-		await openAdvanced(page);
 		await expect(page.getByLabel('Kalıcı yollar')).toHaveValue('data');
 		await page.goto(`/apps/${id}?tab=env`);
 		const vars = page.getByRole('textbox', { name: 'Değişkenler' });
@@ -949,7 +947,6 @@ ownTest(
 		await expect(page.getByText('uploads artık kalıcı')).toBeVisible();
 		await expect(page.getByTestId('release-writes')).toHaveCount(0);
 		await page.goto(`/apps/${id}?tab=settings`);
-		await openAdvanced(page);
 		await expect(page.getByLabel('Kalıcı yollar')).toHaveValue('uploads');
 	}
 );

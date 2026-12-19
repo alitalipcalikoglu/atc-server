@@ -1,4 +1,7 @@
 <script lang="ts">
+	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
+	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
+	import { siteUrl } from '#lib/sites.js';
 	import ArchiveDialog from '#lib/components/app/ArchiveDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
@@ -23,6 +26,8 @@
 	};
 	let jobId = $state<string | null>(null);
 	let archiving = $state(false);
+	// the site as a visitor opens it; none for a site that is off or has no domain
+	const visitUrl = $derived(siteUrl(data.site));
 </script>
 
 <PageTitle section={`${data.site.name} · ${tabLabels[data.tab]()} · ${m.nav_sites()}`} />
@@ -39,6 +44,18 @@
 </PageHeader>
 
 <PageTabs tabs={data.tabs} labels={tabLabels} value={data.tab}>
+	{#snippet buttons()}
+		{#if visitUrl}
+			<HeaderIconButton
+				icon={ExternalLinkIcon}
+				href={visitUrl}
+				external
+				label={m.sites_visit({ name: data.site.name })}
+				title={visitUrl}
+				testid="site-visit"
+			/>
+		{/if}
+	{/snippet}
 	{#snippet children(t: keyof typeof tabLabels)}
 		{#if t === 'deploy'}
 			<DeployTab

@@ -4,6 +4,56 @@
 #   update.sh --id <id> (--from <dir> | --url <tarball> [--sha256 <hex>]) [--token-file <f>]
 #   update.sh --id <id> --switch <release dir>      # roll back / forward to an existing release
 set -uo pipefail
+
+# ---- database side of the rollback (a test sources these with ATC_UPDATE_LIB=1) -------------------
+# An update whose release
+# brings new migrations changes the schema when the new panel boots; rolling back only the code
+# would leave the old release on a schema it may not read. So before the swap the database is
+# copied, and a rollback after a schema change puts that copy back (the new one is kept aside).
+
+# The panel database file.
+db_path() { # db_path <conf dir>
+	local p; p="$(sed -n 's/^DATABASE_URL=//p' "$1/panel.env" 2>/dev/null | head -1)"
+	printf '%s\n' "${p:-/var/lib/atc-server/panel.db}"
+}
+
+# The migrations a release carries, one tag per line.
+migration_tags() { # migration_tags <release dir>
+	python3 -c 'import json,sys; print("\n".join(e["tag"] for e in json.load(open(sys.argv[1]))["entries"]))' \
+		"$1/drizzle/meta/_journal.json" 2>/dev/null
+}
+
+# Succeeds when the new release has a migration the previous one does not.
+schema_changed() { # schema_changed <previous release> <new release>
+	local new; new="$(comm -13 <(migration_tags "$1" | sort) <(migration_tags "$2" | sort))"
+	[ -n "$new" ]
+}
+
+# A consistent copy of a live SQLite database (VACUUM INTO), made with the release's own driver.
+db_snapshot() { # db_snapshot <release dir> <db> <out>
+	rm -f "$3"
+	(cd "$1" && node -e 'const D=require("better-sqlite3");const d=new D(process.argv[1],{readonly:true});d.exec("VACUUM INTO "+JSON.stringify(process.argv[2]).replace(/^"|"$/g,"'"'"'"));d.close()' "$2" "$3") &&
+		chmod 0600 "$3"
+}
+
+# Puts a snapshot back in place of the database; the current one is kept as <db>.failed-<stamp>.
+db_restore() { # db_restore <snapshot> <db> <stamp>
+	local owner group s
+	owner="$(stat -c %U "$2" 2>/dev/null || echo root)"
+	group="$(stat -c %G "$2" 2>/dev/null || echo root)"
+	for s in "" -wal -shm; do
+		if [ -e "$2$s" ]; then mv "$2$s" "$2.failed-$3$s" || return 1; fi
+	done
+	install -m 0644 -o "$owner" -g "$group" "$1" "$2"
+}
+
+# Keeps the newest <n> pre-update snapshots.
+prune_snapshots() { # prune_snapshots <dir> <n>
+	ls -1t "$1"/pre-update-*.db 2>/dev/null | tail -n +"$(($2 + 1))" | xargs -r rm -f
+}
+
+[ "${ATC_UPDATE_LIB:-}" = 1 ] && return 0
+
 APP_DIR=/opt/atc-server
 CONF_DIR=/etc/atc-server
 RUN_DIR=/run/atc-server
@@ -52,6 +102,27 @@ units_from() { # units_from <release dir>
 }
 version_of() { node -p "require('$1/package.json').version" 2>/dev/null || echo unknown; }
 export PATH="$APP_DIR/runtime/node/bin:$PATH"
+DB="$(db_path "$CONF_DIR")"
+SNAPSHOT=""
+SCHEMA_CHANGED=0
+# rolls the code back to $PREV and, when the new release changed the schema, the database too;
+# echoes what was done for the state message
+roll_back() {
+	units_from "$PREV"; ln -sfn "$PREV" "$APP_DIR/current"
+	if [ "$SCHEMA_CHANGED" = 1 ] && [ -n "$SNAPSHOT" ] && [ -s "$SNAPSHOT" ]; then
+		systemctl stop atc-panel
+		local stamp; stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+		if db_restore "$SNAPSHOT" "$DB" "$stamp"; then
+			log "database restored to its state before the update; the new one is kept as $DB.failed-$stamp"
+			ROLLED_DB="; database restored to its state before the update"
+		else
+			log "database restore failed; the snapshot is $SNAPSHOT"
+			ROLLED_DB="; database restore failed, snapshot kept at $SNAPSHOT"
+		fi
+	fi
+	systemctl restart atc-agent atc-panel
+}
+ROLLED_DB=""
 state running "$PHASE"
 
 # ---- switch to an existing release (rollback) ---------------------------------------------------
@@ -60,6 +131,10 @@ if [ -n "$SWITCH" ]; then
 	[ -d "$RELEASE/server" ] || fail "release not found: $RELEASE"
 	PHASE=switch; state running "$PHASE"
 	log "switching $PREV -> $RELEASE"
+	# a manual switch keeps the database: say when it is newer than the release can know
+	if [ -n "$PREV" ] && schema_changed "$RELEASE" "$PREV"; then
+		log "note: the database has migrations $(version_of "$RELEASE") does not know; it reads it only if they just added tables or columns. The snapshots before each update are in /var/backups/atc-server (pre-update-*.db)."
+	fi
 	units_from "$RELEASE"
 	ln -sfn "$RELEASE" "$APP_DIR/current"
 	(cd "$RELEASE" && node scripts/setup.mjs --install --yes >/dev/null 2>&1) || log "setup refresh skipped"
@@ -73,6 +148,12 @@ fi
 PHASE=backup; state running "$PHASE"
 if [ -n "$PREV" ] && [ -f "$PREV/scripts/backup.mjs" ]; then
 	(cd "$PREV" && node scripts/backup.mjs) && log "panel database backed up" || fail "backup failed"
+fi
+if [ -n "$PREV" ] && [ -f "$DB" ]; then
+	SNAPSHOT="/var/backups/atc-server/pre-update-$ID.db"
+	install -d -m 0750 /var/backups/atc-server
+	db_snapshot "$PREV" "$DB" "$SNAPSHOT" && log "database snapshot for a rollback: $SNAPSHOT" || fail "database snapshot failed"
+	prune_snapshots /var/backups/atc-server 3
 fi
 
 # ---- fetch source --------------------------------------------------------------------------------
@@ -96,6 +177,10 @@ fi
 [ -f "$FROM/package.json" ] || fail "no package.json in $FROM"
 [ -f "$FROM/install.sh" ] || fail "no install.sh in $FROM"
 NEW_VERSION="$(version_of "$FROM")"
+if [ -n "$PREV" ] && schema_changed "$PREV" "$FROM"; then
+	SCHEMA_CHANGED=1
+	log "the new release changes the database schema; a rollback restores the database too"
+fi
 log "updating $(version_of "$PREV") -> $NEW_VERSION"
 
 # ---- build + swap through the installer (it stages, builds, swaps, restarts) -----------------------
@@ -105,8 +190,8 @@ if ! bash "$FROM/install.sh" --from "$FROM" --yes; then
 	CUR="$(readlink -f "$APP_DIR/current" || true)"
 	if [ "$CUR" != "$PREV" ] && [ -n "$PREV" ]; then
 		log "installer failed after the swap; rolling back"
-		units_from "$PREV"; ln -sfn "$PREV" "$APP_DIR/current"; systemctl restart atc-agent atc-panel
-		state rolled_back "$PHASE" "installer failed; previous release restored"
+		roll_back
+		state rolled_back "$PHASE" "installer failed; previous release restored$ROLLED_DB"
 	else
 		state failed "$PHASE" "installer failed; previous release still live"
 	fi
@@ -124,7 +209,7 @@ if health "$NEW_VERSION"; then
 fi
 log "new panel unhealthy; rolling back to $PREV"
 if [ -n "$PREV" ] && [ -d "$PREV" ]; then
-	units_from "$PREV"; ln -sfn "$PREV" "$APP_DIR/current"; systemctl restart atc-agent atc-panel
-	if health "$(version_of "$PREV")"; then state rolled_back "$PHASE" "new release failed the health check; previous release restored"; exit 1; fi
+	roll_back
+	if health "$(version_of "$PREV")"; then state rolled_back "$PHASE" "new release failed the health check; previous release restored$ROLLED_DB"; exit 1; fi
 fi
 fail "new release failed the health check and rollback did not recover"

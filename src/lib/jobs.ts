@@ -40,15 +40,19 @@ export const panelUpdateRunId = (jobId: string): string | null =>
 
 /** The error of a job the user stopped; not a failure. */
 export const JOB_STOPPED = 'stopped';
+/** The error of a job that was running when the panel stopped. */
+export const JOB_INTERRUPTED = 'interrupted';
 const states: Record<JobSummary['status'], { tone: Tone; text: () => string }> = {
 	running: { tone: 'info', text: m.job_running },
 	ok: { tone: 'ok', text: m.job_ok },
 	failed: { tone: 'err', text: m.job_failed }
 };
 export const jobFailed = (j: Pick<JobSummary, 'status' | 'error'>): boolean =>
-	j.status === 'failed' && j.error !== JOB_STOPPED;
+	j.status === 'failed' && j.error !== JOB_STOPPED && j.error !== JOB_INTERRUPTED;
 /** Badge of a job. */
 export function jobState(j: Pick<JobSummary, 'status' | 'error'>): { tone: Tone; text: string } {
+	if (j.status === 'failed' && j.error === JOB_INTERRUPTED)
+		return { tone: 'warn', text: m.job_interrupted() };
 	if (j.status === 'failed' && !jobFailed(j)) return { tone: 'muted', text: m.job_stopped() };
 	const { tone, text } = states[j.status];
 	return { tone, text: text() };

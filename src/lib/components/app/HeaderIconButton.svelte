@@ -13,7 +13,9 @@
 		disabled = false,
 		type = 'button',
 		form,
-		testid
+		testid,
+		external = false,
+		title
 	}: {
 		label: string;
 		icon: Component;
@@ -24,6 +26,10 @@
 		type?: 'button' | 'submit';
 		form?: string;
 		testid?: string;
+		/** `href` opens in a new tab. */
+		external?: boolean;
+		/** The tooltip, when it should say more than the label (e.g. the address a link opens). */
+		title?: string;
 	} = $props();
 </script>
 
@@ -38,7 +44,9 @@
 	{type}
 	{form}
 	aria-label={label}
-	title={label}
+	title={title ?? label}
+	target={external ? '_blank' : undefined}
+	rel={external ? 'noopener noreferrer' : undefined}
 	data-testid={testid}
 >
 	{#if !loading}<Icon />{/if}

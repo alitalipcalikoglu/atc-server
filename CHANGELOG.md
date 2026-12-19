@@ -31,11 +31,19 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Hatalı imzalar adres başına sınırlanır; her çağrı denetim kaydına yazılır. Uygulama ya da site silinince webhook da kaldırılır.
 
 ### Değişenler
+- Uygulama sayfasının Ayarlar sekmesinde Uygulama, Süreç, Sağlık denetimi ve Gelişmiş ayrı kartlar oldu, ikişer yan yana duruyor; Gelişmiş artık kapalı bir bölüm değil. Yeni uygulama penceresi aynı alanları tek sütunda göstermeye devam ediyor (aynı bileşen, `cards` seçeneği).
+- Site sayfasında "Erişim ve yönlendirme" ile "Ayarlar" sekmelerindeki kartlar artık yan yana duruyor (geniş ekranda; telefonda alt alta).
+- Site sayfasında sekmelerin sağındaki simge, siteyi yeni sekmede açıyor.
+- Yönlendirme penceresinde alan adı yönlendirmesi seçenekleri kısaldı ("root → www", "www → root"); seçilen seçeneğin sitenin kendi adlarıyla yazılmış tam açıklaması alanın altında görünüyor.
+- Sitenin bakım sayfası yeniden tasarlandı: tam ekran, Türkçe ve İngilizce, dışarıdan hiçbir şey yüklemeyen sade bir sayfa. Sahibin yazdığı metin varsayılan satırların yerine geçiyor; sitenin adı altta yazıyor.
+- Arka plan işleri (dağıtım, yedekleme, kopyalama, güncelleme…) artık panel veritabanında tutuluyor. İş tepsisi ve iş pencereleri, günlükleri ve sonuçlarıyla birlikte, panel yeniden başladıktan sonra da görünüyor (son 200 iş, iş başına son 2000 satır). Panel yeniden başladığında süren işler "Yarıda kesildi" olarak bitiyor; bağlı dağıtım ve veritabanı dökümü kayıtları da "çalışıyor"da takılı kalmıyor. Yarıda kesilen iş kendiliğinden tekrarlanmıyor.
 - Uygulama sayfasında Yeniden başlat, Yeniden yükle, Durdur ve Başlat artık simge düğmeleri olarak sekme satırının sağında duruyor ve her sekmede görünüyor. Genel bakış'ta "Çalışma ortamı…" ilk sırada. Sekme bileşeni (`PageTabs`) bunun için `buttons` alanı aldı; başka sayfalar da aynı yeri kullanabilir.
 - Uygulamanın Dağıtım sekmesinde dağıtım adımları artık açık geliyor; görmek için düğmeye basmak gerekmiyor.
 - Dağıtım adımlarının sonunda sabit bir "Başlat (pm2)" satırı var: son dağıtımda neyin başlatıldığını (ör. `package.json`, `ecosystem.config.cjs (web, worker)`) ve neyin hangi sırayla arandığını gösterir. Satırdaki "Dağıtımdan sonra başlat" anahtarı kapatılırsa dağıtım kurar, derler ve yeni sürümü bağlar ama uygulamayı başlatmaz; başlatma Genel bakış'tan yapılır. Geri alma ve yedekten dönme her zaman başlatır.
 
 ### Düzeltilenler
+- Bir dağıtım sürerken webhook'tan gelen ve beklemeye alınan dağıtım yalnızca bellekte tutuluyordu; panel yeniden başlarsa kayboluyordu. Bekleyen işler artık kalıcı bir kuyrukta: açılışta sırayla başlatılıyor ve aynı hedefe gelen ikinci push ikinci bir kayıt açmıyor.
+- Panel güncellemesi sağlık denetiminden geçemeyip eski sürüme döndüğünde veritabanı yeni sürümün şemasında kalıyordu; geriye uyumsuz bir migration eski sürümü açılmaz bırakabilirdi. Güncellemeden hemen önce veritabanının tutarlı bir kopyası alınıyor (`/var/backups/atc-server/pre-update-<kimlik>.db`, son 3'ü tutulur). Yeni sürüm yeni migration getirdiyse geri dönüşte bu kopya yerine konuyor. Yeni şemalı veritabanı silinmiyor, `panel.db.failed-<zaman>` adıyla kenarda kalıyor. Bu koruma, onu içeren sürümden yapılan ilk güncellemeyle birlikte devreye girer.
 - Çalışma süresi kontrolleri, sitenin alan adı, uygulamanın portu ya da sitenin yayın durumu değişince güncellenmiyordu; eski adresi denemeye ve yayından kaldırılmış siteyi kontrol etmeye devam ediyordu. Artık her eşitlemede hedefin kendi adresini izliyor; adres değişince durum sıfırlanıyor. Kullanıcının elle girdiği adres korunuyor, ama hedefe artık ait değilse otomatik adrese dönülüyor. Yayında olmayan site "Site yayında değil" olarak görünüyor ve denenmiyor.
 - Dakikalık görev ile "Şimdi kontrol et" aynı kontrolü aynı anda çalıştırabiliyordu (çift örnek, durum ve bildirim yarışı). Çalışan bir kontrol yeniden başlatılmıyor; ikinci çağrı süren denemenin sonucunu alıyor. Deneme sırasında adresi ya da ayarı değişen kontrolün sonucu yazılmıyor.
 - Çalışma süresi kontrolü yönlendirme yapan (ör. http → https, / → /login) sağlıklı bir siteyi kapalı sayıyordu: denetim 3xx cevabı başarılı kabul ediyor ama istek bu cevapta hata veriyordu. 3xx artık izlenmeden başarılı sayılıyor; anahtar kelime aranan bir kontrolde ise hangi adrese yönlendirdiği yazılıyor.
@@ -47,6 +55,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Uygulamayı Genel bakış'tan yeniden başlatmak ya da durdurduktan sonra başlatmak artık Ortam sekmesinde kaydedilen değişkenleri uygular. Önceden düz bir `pm2 restart` yapılıyordu ve yeni değerler ancak bir sonraki dağıtımda sürece geçiyordu. Yeniden başlatma artık dağıtımın son adımıyla aynı şekilde (aynı başlangıç dosyası kuralı, güncel ortam, bellek sınırı ve örnek sayısı) şu anki sürümü başlatır; kod çekmez, kurmaz, derlemez. Onay pencereleri bunu ve başlatılacak dosyanın nasıl bulunduğunu açıkça yazıyor.
 
 ### Geliştirme
+- E2E tek işçiyle çalışıyor; sayı çekirdek sayısından bağımsız. 4 çekirdekli makinede Playwright varsayılanı 2 işçiye çıkmıştı ve ortak sahte sunucuyu paylaşan dosyalar aynı anda koşup birbirinin nesnelerini sayıyordu.
 - Grafik ve izleme dönem adları (1 saat, 24 saat, 7 gün, 30 gün) tek yerden geliyor; Sunucu, İzleme ve uygulama grafikleri aynı adları kullanıyor.
 - Performans bütçesi testi (`npm run test:budget`, tam testte de koşar): sayfaların yüklediği JavaScript (sıkıştırılmış) sabit sınırların altında kalmalı; aşılırsa test en büyük dosyaları sayar.
 

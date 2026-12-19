@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createDb, runMigrations } from './db/index.js';
+import { resumeQueueOnBoot } from './job-queue.js';
 
 const state = vi.hoisted(() => ({
 	db: null as ReturnType<typeof createDb> | null,
@@ -231,6 +232,18 @@ describe('receiveHook', () => {
 		state.running.clear();
 		for (const fn of state.finished) fn({ kind: 'deploy:site:blog' });
 		expect(state.started).toHaveLength(2);
+	});
+
+	// regression (user report): queued pushes lived in memory and a panel restart lost them
+	it('deploys a push that waited for a running deploy after a panel restart', () => {
+		const { row, secret } = enableHook('site', 'blog');
+		expect(githubPush(row.id, secret, push('main')).body.result).toBe('started');
+		expect(githubPush(row.id, secret, push('main', OTHER)).body.result).toBe('queued');
+		// the panel stops: the running deploy is gone, the queued push is in the database
+		state.running.clear();
+		expect(resumeQueueOnBoot()).toBe(1);
+		expect(state.started.map((s) => s.id)).toEqual(['blog', 'blog']);
+		expect(resumeQueueOnBoot()).toBe(0);
 	});
 
 	it('answers pings and refuses targets without a git source', () => {

@@ -40,6 +40,11 @@ import { startNotifications } from '#lib/server/notify/index.js';
 import { startUpdateChecks } from '#lib/server/updates.js';
 import { loginPath } from '#lib/server/auth/next-page.js';
 import { registerMaintenance } from '#lib/server/maintenance.js';
+import { setJobStore } from '#lib/server/jobs.js';
+import { dbJobStore, interruptOnBoot } from '#lib/server/job-store.js';
+import { resumeQueueOnBoot } from '#lib/server/job-queue.js';
+// registers its queue handler: queued pushes start again after a restart
+import '#lib/server/deploy-hooks.js';
 
 if (!building) {
 	migrateOnBoot();
@@ -48,6 +53,9 @@ if (!building) {
 	ensureSetupToken();
 	startSampler();
 	closeInterruptedRuns();
+	interruptOnBoot();
+	setJobStore(dbJobStore());
+	resumeQueueOnBoot();
 	registerSchedules();
 	void ensureDefaultRepoOnBoot();
 	startNotifications();
