@@ -1,0 +1,36 @@
+{
+	"id": "freshrss",
+	"name": "FreshRSS",
+	"description": {
+		"en": "RSS and Atom feed reader that fetches the news for you, with mobile app support.",
+		"tr": "Haberleri sizin için toplayan RSS/Atom okuyucu; mobil uygulama desteğiyle."
+	},
+	"category": "productivity",
+	"version": "1.0.0",
+	"color": "#0062be",
+	"website": "https://freshrss.org",
+	"fields": [
+		{
+			"key": "TIMEZONE",
+			"label": {
+				"en": "Time zone",
+				"tr": "Saat dilimi"
+			},
+			"help": {
+				"en": "E.g. Europe/Istanbul.",
+				"tr": "Ör. Europe/Istanbul."
+			},
+			"type": "text",
+			"required": true,
+			"default": "Europe/Istanbul"
+		}
+	],
+	"web": {
+		"service": "freshrss",
+		"port": 80
+	},
+	"notes": {
+		"en": "Open the site; the setup wizard creates the first user (choose SQLite).",
+		"tr": "Siteyi açın; kurulum sihirbazı ilk kullanıcıyı oluşturur (SQLite seçin)."
+	}
+}

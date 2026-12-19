@@ -47,6 +47,16 @@ ownTest('the store lists the built-in apps by category and search @phone', async
 	const o = await noHorizontalOverflow(page);
 	expect(o.scroll).toBeLessThanOrEqual(o.client);
 	if (isPhone(t)) return;
+	// an app that builds its links from its domain cannot be installed without one
+	await page.goto('/store');
+	await page.getByLabel('Uygulama ara').fill('ghost');
+	await items.filter({ hasText: 'Ghost' }).getByRole('button', { name: 'Kur…' }).click();
+	const dialog = page.getByRole('dialog');
+	const domain = dialog.getByRole('textbox', { name: 'Alan adı' });
+	await expect(domain).toHaveAttribute('required', '');
+	await dialog.getByRole('button', { name: 'Kur', exact: true }).click();
+	expect(await domain.evaluate((el) => (el as HTMLInputElement).validity.valueMissing)).toBe(true);
+	await dialog.getByRole('button', { name: 'Vazgeç' }).click();
 	// every tab opens
 	for (const tab of ['Kurulu', 'Şablonlarım', 'Kataloglar']) {
 		await page.getByRole('tab', { name: tab }).click();

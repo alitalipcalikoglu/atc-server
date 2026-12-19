@@ -56,6 +56,8 @@ export async function storeInstallAction(event: RequestEvent): Promise<Outcome> 
 	const fieldErrors: Record<string, string> = {};
 	if (!STACK_NAME.test(stack)) fieldErrors.stack = m.docker_stack_error_name();
 	if (domain && !isDomain(domain)) fieldErrors.domain = m.store_error_domain();
+	if (!domain && found.template.web?.domain === 'required')
+		fieldErrors.domain = m.store_error_domain_required();
 	const answers = Object.fromEntries(
 		found.template.fields.map((f) => [f.key, get(`field_${f.key}`)])
 	);

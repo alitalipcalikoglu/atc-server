@@ -1,0 +1,36 @@
+{
+	"id": "ghost",
+	"name": "Ghost",
+	"description": {
+		"en": "Publishing platform for blogs and newsletters, with members and paid subscriptions.",
+		"tr": "Blog ve bülten yayın platformu; üyelik ve ücretli abonelikle."
+	},
+	"category": "cms",
+	"version": "1.0.0",
+	"color": "#15171a",
+	"website": "https://ghost.org",
+	"fields": [
+		{
+			"key": "DB_PASSWORD",
+			"label": {
+				"en": "Database password",
+				"tr": "Veritabanı parolası"
+			},
+			"help": {
+				"en": "Left empty, a strong one is made.",
+				"tr": "Boş bırakılırsa güçlü bir parola üretilir."
+			},
+			"type": "password",
+			"generate": true
+		}
+	],
+	"web": {
+		"service": "ghost",
+		"port": 2368,
+		"domain": "required"
+	},
+	"notes": {
+		"en": "Open ${ATC_URL}/ghost to create the owner account. Set up mail in Ghost to send newsletters.",
+		"tr": "Sahip hesabını oluşturmak için ${ATC_URL}/ghost adresini açın. Bülten göndermek için Ghost'ta e-posta ayarını yapın."
+	}
+}

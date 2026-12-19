@@ -1,0 +1,48 @@
+{
+	"id": "umami",
+	"name": "Umami",
+	"description": {
+		"en": "Simple, cookie-free website analytics.",
+		"tr": "Çerezsiz, sade web sitesi analitiği."
+	},
+	"category": "analytics",
+	"version": "1.0.0",
+	"color": "#111827",
+	"website": "https://umami.is",
+	"fields": [
+		{
+			"key": "DB_PASSWORD",
+			"label": {
+				"en": "Database password",
+				"tr": "Veritabanı parolası"
+			},
+			"help": {
+				"en": "Left empty, a strong one is made.",
+				"tr": "Boş bırakılırsa güçlü bir parola üretilir."
+			},
+			"type": "password",
+			"generate": true
+		},
+		{
+			"key": "APP_SECRET",
+			"label": {
+				"en": "Application secret",
+				"tr": "Uygulama gizli anahtarı"
+			},
+			"help": {
+				"en": "Left empty, one is made.",
+				"tr": "Boş bırakılırsa üretilir."
+			},
+			"type": "password",
+			"generate": true
+		}
+	],
+	"web": {
+		"service": "umami",
+		"port": 3000
+	},
+	"notes": {
+		"en": "Sign in as admin with the password umami and change it at once.",
+		"tr": "admin kullanıcı adı ve umami parolasıyla girin, parolayı hemen değiştirin."
+	}
+}

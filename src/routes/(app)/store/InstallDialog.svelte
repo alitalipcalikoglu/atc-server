@@ -79,7 +79,8 @@
 					id="store-domain"
 					name="domain"
 					label={m.store_domain()}
-					help={m.store_domain_help()}
+					help={shown.domainRequired ? m.store_domain_help_required() : m.store_domain_help()}
+					required={shown.domainRequired}
 					placeholder={m.store_domain_placeholder()}
 					maxlength={253}
 					error={errors.domain}

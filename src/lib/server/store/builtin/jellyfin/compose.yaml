@@ -1,0 +1,14 @@
+services:
+  jellyfin:
+    image: jellyfin/jellyfin:10.11
+    restart: unless-stopped
+    volumes:
+      - config:/config
+      - cache:/cache
+      - media:/media
+    expose:
+      - '8096'
+volumes:
+  config:
+  cache:
+  media:

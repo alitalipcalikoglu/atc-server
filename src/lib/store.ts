@@ -11,6 +11,10 @@ export const STORE_CATEGORIES = [
 	'monitoring',
 	'development',
 	'security',
+	'analytics',
+	'productivity',
+	'media',
+	'communication',
 	'other'
 ] as const;
 export type StoreCategory = (typeof STORE_CATEGORIES)[number];
@@ -84,7 +88,9 @@ export const templateSchema = z
 		web: z
 			.object({
 				service: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/),
-				port: z.number().int().min(1).max(65535)
+				port: z.number().int().min(1).max(65535),
+				/** `required`: the app only works at its own domain (it builds its links from it). */
+				domain: z.enum(['optional', 'required']).default('optional')
 			})
 			.strict()
 			.optional(),
@@ -162,6 +168,7 @@ export type StoreItem = {
 	website: string | null;
 	fields: StoreField[];
 	hasWeb: boolean;
+	domainRequired: boolean;
 	installed: number;
 };
 

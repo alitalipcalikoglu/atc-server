@@ -9,6 +9,10 @@ export const categoryLabels: Record<StoreCategory, () => string> = {
 	monitoring: m.store_category_monitoring,
 	development: m.store_category_development,
 	security: m.store_category_security,
+	analytics: m.store_category_analytics,
+	productivity: m.store_category_productivity,
+	media: m.store_category_media,
+	communication: m.store_category_communication,
 	other: m.store_category_other
 };
 

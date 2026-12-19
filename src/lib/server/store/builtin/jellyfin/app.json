@@ -1,0 +1,21 @@
+{
+	"id": "jellyfin",
+	"name": "Jellyfin",
+	"description": {
+		"en": "Media server for your films, series and music, with apps for TVs and phones.",
+		"tr": "Filmleriniz, dizileriniz ve müziğiniz için medya sunucusu; TV ve telefon uygulamalarıyla."
+	},
+	"category": "media",
+	"version": "1.0.0",
+	"color": "#aa5cc3",
+	"website": "https://jellyfin.org",
+	"fields": [],
+	"web": {
+		"service": "jellyfin",
+		"port": 8096
+	},
+	"notes": {
+		"en": "Open the site to create the administrator. Put media into the volume ${ATC_STACK}_media (Docker › Volumes shows its folder); it is /media inside Jellyfin.",
+		"tr": "Yöneticiyi oluşturmak için siteyi açın. Medyayı ${ATC_STACK}_media birimine koyun (klasörünü Docker › Birimler gösterir); Jellyfin içinde /media olarak görünür."
+	}
+}

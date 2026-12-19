@@ -1,6 +1,8 @@
 services:
   gitea:
     image: gitea/gitea:1.25
+    expose:
+      - '3000'
     restart: unless-stopped
     environment:
       GITEA__server__DOMAIN: ${ATC_DOMAIN}

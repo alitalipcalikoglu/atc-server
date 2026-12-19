@@ -12,14 +12,20 @@
 	"fields": [
 		{
 			"key": "ADMIN_USER",
-			"label": { "en": "Administrator user name", "tr": "Yönetici kullanıcı adı" },
+			"label": {
+				"en": "Administrator user name",
+				"tr": "Yönetici kullanıcı adı"
+			},
 			"type": "text",
 			"required": true,
 			"default": "admin"
 		},
 		{
 			"key": "ADMIN_PASSWORD",
-			"label": { "en": "Administrator password", "tr": "Yönetici parolası" },
+			"label": {
+				"en": "Administrator password",
+				"tr": "Yönetici parolası"
+			},
 			"help": {
 				"en": "Left empty, a strong one is made and shown after the install.",
 				"tr": "Boş bırakılırsa güçlü bir parola üretilir ve kurulumdan sonra gösterilir."
@@ -29,7 +35,10 @@
 		},
 		{
 			"key": "DB_PASSWORD",
-			"label": { "en": "Database password", "tr": "Veritabanı parolası" },
+			"label": {
+				"en": "Database password",
+				"tr": "Veritabanı parolası"
+			},
 			"help": {
 				"en": "Left empty, a strong one is made.",
 				"tr": "Boş bırakılırsa güçlü bir parola üretilir."
@@ -38,9 +47,13 @@
 			"generate": true
 		}
 	],
-	"web": { "service": "app", "port": 80 },
+	"web": {
+		"service": "app",
+		"port": 80,
+		"domain": "required"
+	},
 	"notes": {
-		"en": "Sign in as ${ADMIN_USER}. The first start takes a few minutes. Nextcloud answers only at the site's domain; add one if you did not.",
-		"tr": "${ADMIN_USER} olarak giriş yapın. İlk açılış birkaç dakika sürer. Nextcloud yalnız sitenin alan adında yanıt verir; eklemediyseniz ekleyin."
+		"en": "Sign in as ${ADMIN_USER}. The first start takes a few minutes.",
+		"tr": "${ADMIN_USER} olarak giriş yapın. İlk açılış birkaç dakika sürer."
 	}
 }

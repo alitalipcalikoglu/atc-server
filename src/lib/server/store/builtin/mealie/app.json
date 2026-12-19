@@ -1,0 +1,36 @@
+{
+	"id": "mealie",
+	"name": "Mealie",
+	"description": {
+		"en": "Recipe manager and meal planner that imports recipes from any website.",
+		"tr": "Her siteden tarif alan tarif yöneticisi ve yemek planlayıcı."
+	},
+	"category": "productivity",
+	"version": "1.0.0",
+	"color": "#e58325",
+	"website": "https://mealie.io",
+	"fields": [
+		{
+			"key": "TIMEZONE",
+			"label": {
+				"en": "Time zone",
+				"tr": "Saat dilimi"
+			},
+			"help": {
+				"en": "E.g. Europe/Istanbul.",
+				"tr": "Ör. Europe/Istanbul."
+			},
+			"type": "text",
+			"required": true,
+			"default": "Europe/Istanbul"
+		}
+	],
+	"web": {
+		"service": "mealie",
+		"port": 9000
+	},
+	"notes": {
+		"en": "Sign in with changeme@example.com and MyPassword, then change both at once.",
+		"tr": "changeme@example.com ve MyPassword ile girin, ikisini de hemen değiştirin."
+	}
+}

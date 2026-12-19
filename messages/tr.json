@@ -4062,5 +4062,11 @@
 	"store_error_install_gone": "Kurulu uygulama bulunamadı; sayfayı yenileyin",
 	"store_error_limit": "Sınıra ulaşıldı; kullanılmayanları kaldırın",
 	"store_domain_placeholder": "app.example.com",
-	"store_catalog_url_placeholder": "https://raw.githubusercontent.com/…/catalog.json"
+	"store_catalog_url_placeholder": "https://raw.githubusercontent.com/…/catalog.json",
+	"store_category_analytics": "Analiz",
+	"store_category_productivity": "Verimlilik",
+	"store_category_media": "Medya",
+	"store_category_communication": "İletişim",
+	"store_error_domain_required": "Bu uygulama yalnız kendi alan adında çalışır; bir alan adı girin",
+	"store_domain_help_required": "Gerekli: uygulama bağlantılarını bu adresten kurar. Alan adı bu sunucuyu göstermeli; HTTPS sitesi otomatik açılır."
 }

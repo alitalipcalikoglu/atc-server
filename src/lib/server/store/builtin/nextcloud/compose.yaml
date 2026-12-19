@@ -1,6 +1,8 @@
 services:
   app:
     image: nextcloud:32-apache
+    expose:
+      - '80'
     restart: unless-stopped
     environment:
       POSTGRES_HOST: db

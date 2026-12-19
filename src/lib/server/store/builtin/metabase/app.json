@@ -1,0 +1,35 @@
+{
+	"id": "metabase",
+	"name": "Metabase",
+	"description": {
+		"en": "Questions, charts and dashboards over your databases, without SQL if you like.",
+		"tr": "Veritabanlarınız üzerinde soru, grafik ve panolar; isterseniz SQL'siz."
+	},
+	"category": "analytics",
+	"version": "1.0.0",
+	"color": "#509ee3",
+	"website": "https://www.metabase.com",
+	"fields": [
+		{
+			"key": "DB_PASSWORD",
+			"label": {
+				"en": "Database password",
+				"tr": "Veritabanı parolası"
+			},
+			"help": {
+				"en": "Left empty, a strong one is made.",
+				"tr": "Boş bırakılırsa güçlü bir parola üretilir."
+			},
+			"type": "password",
+			"generate": true
+		}
+	],
+	"web": {
+		"service": "metabase",
+		"port": 3000
+	},
+	"notes": {
+		"en": "Open the site to create the administrator. Metabase needs about 1 GB of memory; the first start takes a few minutes.",
+		"tr": "Yöneticiyi oluşturmak için siteyi açın. Metabase yaklaşık 1 GB bellek ister; ilk açılış birkaç dakika sürer."
+	}
+}

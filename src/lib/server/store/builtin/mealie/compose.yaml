@@ -1,0 +1,14 @@
+services:
+  mealie:
+    image: ghcr.io/mealie-recipes/mealie:latest
+    restart: unless-stopped
+    environment:
+      ALLOW_SIGNUP: 'false'
+      TZ: ${TIMEZONE}
+      BASE_URL: ${ATC_URL}
+    volumes:
+      - data:/app/data
+    expose:
+      - '9000'
+volumes:
+  data:

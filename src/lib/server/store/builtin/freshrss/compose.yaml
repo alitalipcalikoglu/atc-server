@@ -1,0 +1,15 @@
+services:
+  freshrss:
+    image: freshrss/freshrss:1
+    restart: unless-stopped
+    environment:
+      TZ: ${TIMEZONE}
+      CRON_MIN: '*/20'
+    volumes:
+      - data:/var/www/FreshRSS/data
+      - extensions:/var/www/FreshRSS/extensions
+    expose:
+      - '80'
+volumes:
+  data:
+  extensions:

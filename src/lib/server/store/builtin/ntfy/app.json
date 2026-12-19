@@ -1,0 +1,55 @@
+{
+	"id": "ntfy",
+	"name": "ntfy",
+	"description": {
+		"en": "Push notifications to phones and desktops over plain HTTP, from scripts and servers.",
+		"tr": "Betiklerden ve sunuculardan telefona ve masaüstüne, düz HTTP ile anlık bildirim."
+	},
+	"category": "communication",
+	"version": "1.0.0",
+	"color": "#317f6f",
+	"website": "https://ntfy.sh",
+	"fields": [
+		{
+			"key": "ACCESS",
+			"label": {
+				"en": "Access without an account",
+				"tr": "Hesapsız erişim"
+			},
+			"type": "select",
+			"required": true,
+			"default": "deny-all",
+			"options": [
+				{
+					"value": "deny-all",
+					"label": {
+						"en": "None: every user needs an account",
+						"tr": "Yok: her kullanıcının hesabı olmalı"
+					}
+				},
+				{
+					"value": "read-only",
+					"label": {
+						"en": "Read only",
+						"tr": "Yalnız okuma"
+					}
+				},
+				{
+					"value": "read-write",
+					"label": {
+						"en": "Read and write (anyone can publish)",
+						"tr": "Okuma ve yazma (herkes gönderebilir)"
+					}
+				}
+			]
+		}
+	],
+	"web": {
+		"service": "ntfy",
+		"port": 80
+	},
+	"notes": {
+		"en": "Add users in the container's console (Docker › container › Console): ntfy user add --role=admin <name>.",
+		"tr": "Kullanıcıları kapsayıcının konsolunda ekleyin (Docker › kapsayıcı › Konsol): ntfy user add --role=admin <ad>."
+	}
+}

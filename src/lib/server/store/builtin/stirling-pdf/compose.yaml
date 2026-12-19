@@ -1,0 +1,14 @@
+services:
+  stirling-pdf:
+    image: stirlingtools/stirling-pdf:latest
+    restart: unless-stopped
+    environment:
+      LANGS: tr_TR
+    volumes:
+      - configs:/configs
+      - tessdata:/usr/share/tessdata
+    expose:
+      - '8080'
+volumes:
+  configs:
+  tessdata:

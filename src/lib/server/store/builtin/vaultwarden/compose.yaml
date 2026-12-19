@@ -1,0 +1,14 @@
+services:
+  vaultwarden:
+    image: vaultwarden/server:1.34.3
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${ATC_URL}
+      SIGNUPS_ALLOWED: ${SIGNUPS}
+      ADMIN_TOKEN: ${ADMIN_TOKEN}
+    volumes:
+      - data:/data
+    expose:
+      - '80'
+volumes:
+  data:

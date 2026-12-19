@@ -1,0 +1,21 @@
+{
+	"id": "stirling-pdf",
+	"name": "Stirling-PDF",
+	"description": {
+		"en": "PDF tools in the browser: merge, split, compress, convert, OCR, sign.",
+		"tr": "Tarayıcıda PDF araçları: birleştirme, bölme, sıkıştırma, dönüştürme, OCR, imza."
+	},
+	"category": "productivity",
+	"version": "1.0.0",
+	"color": "#c0392b",
+	"website": "https://www.stirlingpdf.com",
+	"fields": [],
+	"web": {
+		"service": "stirling-pdf",
+		"port": 8080
+	},
+	"notes": {
+		"en": "It has no sign-in: limit it to VPN users or keep it off the internet. It needs about 1 GB of memory.",
+		"tr": "Girişi yoktur: yalnız VPN kullanıcılarına açın ya da internete kapalı tutun. Yaklaşık 1 GB bellek ister."
+	}
+}

@@ -1,6 +1,8 @@
 services:
   wordpress:
     image: wordpress:6-apache
+    expose:
+      - '80'
     restart: unless-stopped
     environment:
       WORDPRESS_DB_HOST: db

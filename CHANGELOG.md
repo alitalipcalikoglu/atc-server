@@ -4,6 +4,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Eklenenler
+- Uygulama mağazasına 16 yeni uygulama: Ghost, Vaultwarden, Umami, Matomo, Wiki.js, Paperless-ngx, FreshRSS, Jellyfin, Metabase, Directus, NocoDB, code-server, listmonk, ntfy, Stirling-PDF, Mealie. Yeni kategoriler: Analiz, Verimlilik, Medya, İletişim.
+- Bağlantılarını kendi adresinden kuran uygulamalarda (Ghost, Vaultwarden, Nextcloud, Paperless-ngx, Directus, code-server) alan adı artık zorunlu; bu uygulamalar alan adı olmadan kurulamıyor. Şablonlar bunu `web.domain: "required"` ile bildirir.
+
 ## [1.23.0] - 2026-12-19
 
 ### Eklenenler

@@ -114,6 +114,7 @@ export function storeItems(locale: string, db: Db = getDb(), builtinName?: strin
 			website: t.website ?? null,
 			fields: t.fields,
 			hasWeb: Boolean(t.web),
+			domainRequired: t.web?.domain === 'required',
 			installed: counts.get(ref) ?? 0
 		};
 	});

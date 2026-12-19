@@ -1,0 +1,35 @@
+{
+	"id": "nocodb",
+	"name": "NocoDB",
+	"description": {
+		"en": "Spreadsheet-like databases with forms, views and an API.",
+		"tr": "Formlu, görünümlü ve API'li, tablo gibi kullanılan veritabanları."
+	},
+	"category": "productivity",
+	"version": "1.0.0",
+	"color": "#3366ff",
+	"website": "https://nocodb.com",
+	"fields": [
+		{
+			"key": "JWT_SECRET",
+			"label": {
+				"en": "Session secret",
+				"tr": "Oturum gizli anahtarı"
+			},
+			"help": {
+				"en": "Left empty, one is made.",
+				"tr": "Boş bırakılırsa üretilir."
+			},
+			"type": "password",
+			"generate": true
+		}
+	],
+	"web": {
+		"service": "nocodb",
+		"port": 8080
+	},
+	"notes": {
+		"en": "Open the site; the first account to sign up becomes the owner.",
+		"tr": "Siteyi açın; ilk kayıt olan hesap sahip olur."
+	}
+}

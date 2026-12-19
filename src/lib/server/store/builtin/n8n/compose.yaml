@@ -1,6 +1,8 @@
 services:
   n8n:
     image: n8nio/n8n:2
+    expose:
+      - '5678'
     restart: unless-stopped
     environment:
       GENERIC_TIMEZONE: ${TIMEZONE}

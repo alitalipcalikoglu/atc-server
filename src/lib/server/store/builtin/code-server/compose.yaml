@@ -1,0 +1,17 @@
+services:
+  code-server:
+    image: lscr.io/linuxserver/code-server:latest
+    restart: unless-stopped
+    environment:
+      PUID: '1000'
+      PGID: '1000'
+      TZ: ${TIMEZONE}
+      PASSWORD: ${PASSWORD}
+      DEFAULT_WORKSPACE: /config/workspace
+      PROXY_DOMAIN: ${ATC_DOMAIN}
+    volumes:
+      - config:/config
+    expose:
+      - '8443'
+volumes:
+  config:

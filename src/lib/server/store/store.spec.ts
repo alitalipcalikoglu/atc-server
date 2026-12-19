@@ -63,8 +63,14 @@ describe('built-in templates', () => {
 				expect(t.compose.includes(`\${${f.key}}`), `${t.id} uses ${f.key}`).toBe(true);
 		}
 		expect(builtinTemplates().map((t) => t.id)).toEqual(
-			expect.arrayContaining(['wordpress', 'nextcloud', 'n8n', 'grafana'])
+			expect.arrayContaining(['wordpress', 'nextcloud', 'n8n', 'grafana', 'ghost', 'vaultwarden'])
 		);
+		for (const t of builtinTemplates()) {
+			// the web port is declared, so a site finds it even when the image does not expose it
+			if (t.web) expect(t.compose, t.id).toContain(`- '${t.web.port}'`);
+			// an app that needs its domain reads it; one that reads it without needing it copes with ''
+			if (t.web?.domain === 'required') expect(t.compose, t.id).toMatch(/\$\{ATC_(URL|DOMAIN)\}/);
+		}
 	});
 
 	it('the editor starter is a valid template', () => {

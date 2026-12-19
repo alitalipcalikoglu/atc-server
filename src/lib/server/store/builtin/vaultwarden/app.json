@@ -1,0 +1,62 @@
+{
+	"id": "vaultwarden",
+	"name": "Vaultwarden",
+	"description": {
+		"en": "Password manager server that works with the Bitwarden apps and browser extensions.",
+		"tr": "Bitwarden uygulamaları ve tarayıcı eklentileriyle çalışan parola yöneticisi sunucusu."
+	},
+	"category": "security",
+	"version": "1.0.0",
+	"color": "#175ddc",
+	"website": "https://github.com/dani-garcia/vaultwarden",
+	"fields": [
+		{
+			"key": "SIGNUPS",
+			"label": {
+				"en": "Sign-up",
+				"tr": "Kayıt olma"
+			},
+			"type": "select",
+			"required": true,
+			"default": "true",
+			"options": [
+				{
+					"value": "true",
+					"label": {
+						"en": "Open: create your account, then close it in the admin page",
+						"tr": "Açık: hesabınızı açın, sonra yönetim sayfasından kapatın"
+					}
+				},
+				{
+					"value": "false",
+					"label": {
+						"en": "Closed: users are invited from the admin page",
+						"tr": "Kapalı: kullanıcılar yönetim sayfasından davet edilir"
+					}
+				}
+			]
+		},
+		{
+			"key": "ADMIN_TOKEN",
+			"label": {
+				"en": "Admin page token",
+				"tr": "Yönetim sayfası anahtarı"
+			},
+			"help": {
+				"en": "Left empty, a strong one is made and shown after the install.",
+				"tr": "Boş bırakılırsa güçlü bir parola üretilir ve kurulumdan sonra gösterilir."
+			},
+			"type": "password",
+			"generate": true
+		}
+	],
+	"web": {
+		"service": "vaultwarden",
+		"port": 80,
+		"domain": "required"
+	},
+	"notes": {
+		"en": "Create your account at ${ATC_URL}. The admin page is ${ATC_URL}/admin; sign in there with the admin page token. Consider VPN-only access.",
+		"tr": "Hesabınızı ${ATC_URL} adresinde oluşturun. Yönetim sayfası ${ATC_URL}/admin; oraya yönetim sayfası anahtarıyla girilir. Yalnız VPN üzerinden erişimi düşünün."
+	}
+}

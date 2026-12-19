@@ -4062,5 +4062,11 @@
 	"store_error_install_gone": "Installed app not found; reload the page",
 	"store_error_limit": "The limit is reached; remove unused ones",
 	"store_domain_placeholder": "app.example.com",
-	"store_catalog_url_placeholder": "https://raw.githubusercontent.com/…/catalog.json"
+	"store_catalog_url_placeholder": "https://raw.githubusercontent.com/…/catalog.json",
+	"store_category_analytics": "Analytics",
+	"store_category_productivity": "Productivity",
+	"store_category_media": "Media",
+	"store_category_communication": "Communication",
+	"store_error_domain_required": "This app only works at its own domain; enter one",
+	"store_domain_help_required": "Required: the app builds its links from this address. The domain must point at this server; an HTTPS site opens automatically."
 }

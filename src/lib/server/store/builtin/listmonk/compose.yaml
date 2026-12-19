@@ -1,0 +1,37 @@
+services:
+  app:
+    image: listmonk/listmonk:v5.0.0
+    restart: unless-stopped
+    command:
+      - sh
+      - -c
+      - ./listmonk --install --idempotent --yes --config '' && ./listmonk --upgrade --yes --config '' && ./listmonk --config ''
+    environment:
+      LISTMONK_app__address: 0.0.0.0:9000
+      LISTMONK_db__host: db
+      LISTMONK_db__port: '5432'
+      LISTMONK_db__user: listmonk
+      LISTMONK_db__password: ${DB_PASSWORD}
+      LISTMONK_db__database: listmonk
+      LISTMONK_db__ssl_mode: disable
+      LISTMONK_ADMIN_USER: ${ADMIN_USER}
+      LISTMONK_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      TZ: ${TIMEZONE}
+    volumes:
+      - uploads:/listmonk/uploads
+    expose:
+      - '9000'
+    depends_on:
+      - db
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: listmonk
+      POSTGRES_USER: listmonk
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - db:/var/lib/postgresql/data
+volumes:
+  uploads:
+  db:

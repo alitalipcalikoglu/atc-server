@@ -1,0 +1,46 @@
+services:
+  webserver:
+    image: ghcr.io/paperless-ngx/paperless-ngx:2.18
+    restart: unless-stopped
+    environment:
+      PAPERLESS_URL: ${ATC_URL}
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_DBHOST: db
+      PAPERLESS_DBUSER: paperless
+      PAPERLESS_DBNAME: paperless
+      PAPERLESS_DBPASS: ${DB_PASSWORD}
+      PAPERLESS_SECRET_KEY: ${SECRET_KEY}
+      PAPERLESS_ADMIN_USER: ${ADMIN_USER}
+      PAPERLESS_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      PAPERLESS_OCR_LANGUAGE: ${OCR_LANGUAGE}
+      PAPERLESS_OCR_LANGUAGES: tur
+      PAPERLESS_TIME_ZONE: ${TIMEZONE}
+    volumes:
+      - data:/usr/src/paperless/data
+      - media:/usr/src/paperless/media
+      - consume:/usr/src/paperless/consume
+    expose:
+      - '8000'
+    depends_on:
+      - db
+      - broker
+  broker:
+    image: redis:8-alpine
+    restart: unless-stopped
+    volumes:
+      - redis:/data
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: paperless
+      POSTGRES_USER: paperless
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - db:/var/lib/postgresql/data
+volumes:
+  data:
+  media:
+  consume:
+  redis:
+  db:

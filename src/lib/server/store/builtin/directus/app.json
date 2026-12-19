@@ -1,0 +1,71 @@
+{
+	"id": "directus",
+	"name": "Directus",
+	"description": {
+		"en": "Headless CMS and instant REST/GraphQL API over a PostgreSQL database, with an admin app.",
+		"tr": "PostgreSQL üzerinde başsız CMS ve hazır REST/GraphQL API; yönetim uygulamasıyla."
+	},
+	"category": "development",
+	"version": "1.0.0",
+	"color": "#6644ff",
+	"website": "https://directus.io",
+	"fields": [
+		{
+			"key": "ADMIN_EMAIL",
+			"label": {
+				"en": "Administrator e-mail",
+				"tr": "Yönetici e-postası"
+			},
+			"type": "email",
+			"required": true
+		},
+		{
+			"key": "ADMIN_PASSWORD",
+			"label": {
+				"en": "Administrator password",
+				"tr": "Yönetici parolası"
+			},
+			"help": {
+				"en": "Left empty, a strong one is made and shown after the install.",
+				"tr": "Boş bırakılırsa güçlü bir parola üretilir ve kurulumdan sonra gösterilir."
+			},
+			"type": "password",
+			"generate": true
+		},
+		{
+			"key": "DB_PASSWORD",
+			"label": {
+				"en": "Database password",
+				"tr": "Veritabanı parolası"
+			},
+			"help": {
+				"en": "Left empty, a strong one is made.",
+				"tr": "Boş bırakılırsa güçlü bir parola üretilir."
+			},
+			"type": "password",
+			"generate": true
+		},
+		{
+			"key": "SECRET",
+			"label": {
+				"en": "Secret key",
+				"tr": "Gizli anahtar"
+			},
+			"help": {
+				"en": "Left empty, one is made.",
+				"tr": "Boş bırakılırsa üretilir."
+			},
+			"type": "password",
+			"generate": true
+		}
+	],
+	"web": {
+		"service": "directus",
+		"port": 8055,
+		"domain": "required"
+	},
+	"notes": {
+		"en": "Sign in at ${ATC_URL} with ${ADMIN_EMAIL}.",
+		"tr": "${ATC_URL} adresinde ${ADMIN_EMAIL} ile giriş yapın."
+	}
+}

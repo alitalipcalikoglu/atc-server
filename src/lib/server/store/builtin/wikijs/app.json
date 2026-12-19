@@ -1,0 +1,35 @@
+{
+	"id": "wikijs",
+	"name": "Wiki.js",
+	"description": {
+		"en": "Wiki with a visual and a Markdown editor, search and page permissions.",
+		"tr": "Görsel ve Markdown düzenleyicili, aramalı ve sayfa izinli wiki."
+	},
+	"category": "productivity",
+	"version": "1.0.0",
+	"color": "#1976d2",
+	"website": "https://js.wiki",
+	"fields": [
+		{
+			"key": "DB_PASSWORD",
+			"label": {
+				"en": "Database password",
+				"tr": "Veritabanı parolası"
+			},
+			"help": {
+				"en": "Left empty, a strong one is made.",
+				"tr": "Boş bırakılırsa güçlü bir parola üretilir."
+			},
+			"type": "password",
+			"generate": true
+		}
+	],
+	"web": {
+		"service": "wiki",
+		"port": 3000
+	},
+	"notes": {
+		"en": "Open the site; the first page creates the administrator.",
+		"tr": "Siteyi açın; ilk sayfa yöneticiyi oluşturur."
+	}
+}

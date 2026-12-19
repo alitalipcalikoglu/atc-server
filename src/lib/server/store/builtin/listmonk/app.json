@@ -1,0 +1,72 @@
+{
+	"id": "listmonk",
+	"name": "listmonk",
+	"description": {
+		"en": "Newsletter and mailing list manager with campaigns, templates and statistics.",
+		"tr": "Kampanya, şablon ve istatistikleriyle bülten ve e-posta listesi yöneticisi."
+	},
+	"category": "communication",
+	"version": "1.0.0",
+	"color": "#0055d4",
+	"website": "https://listmonk.app",
+	"fields": [
+		{
+			"key": "ADMIN_USER",
+			"label": {
+				"en": "Administrator user name",
+				"tr": "Yönetici kullanıcı adı"
+			},
+			"type": "text",
+			"required": true,
+			"default": "admin"
+		},
+		{
+			"key": "ADMIN_PASSWORD",
+			"label": {
+				"en": "Administrator password",
+				"tr": "Yönetici parolası"
+			},
+			"help": {
+				"en": "Left empty, a strong one is made and shown after the install.",
+				"tr": "Boş bırakılırsa güçlü bir parola üretilir ve kurulumdan sonra gösterilir."
+			},
+			"type": "password",
+			"generate": true
+		},
+		{
+			"key": "TIMEZONE",
+			"label": {
+				"en": "Time zone",
+				"tr": "Saat dilimi"
+			},
+			"help": {
+				"en": "E.g. Europe/Istanbul.",
+				"tr": "Ör. Europe/Istanbul."
+			},
+			"type": "text",
+			"required": true,
+			"default": "Europe/Istanbul"
+		},
+		{
+			"key": "DB_PASSWORD",
+			"label": {
+				"en": "Database password",
+				"tr": "Veritabanı parolası"
+			},
+			"help": {
+				"en": "Left empty, a strong one is made.",
+				"tr": "Boş bırakılırsa güçlü bir parola üretilir."
+			},
+			"type": "password",
+			"generate": true
+		}
+	],
+	"web": {
+		"service": "app",
+		"port": 9000
+	},
+	"notes": {
+		"en": "Sign in as ${ADMIN_USER}, then set the root URL and an SMTP server under Settings.",
+		"tr": "${ADMIN_USER} olarak giriş yapın; sonra Ayarlar'da kök adresi ve SMTP sunucusunu girin."
+	}
+}

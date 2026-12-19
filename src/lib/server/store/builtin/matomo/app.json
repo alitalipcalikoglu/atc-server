@@ -1,0 +1,35 @@
+{
+	"id": "matomo",
+	"name": "Matomo",
+	"description": {
+		"en": "Full web analytics that keeps the data on your server.",
+		"tr": "Verileri kendi sunucunuzda tutan kapsamlı web analitiği."
+	},
+	"category": "analytics",
+	"version": "1.0.0",
+	"color": "#3152a0",
+	"website": "https://matomo.org",
+	"fields": [
+		{
+			"key": "DB_PASSWORD",
+			"label": {
+				"en": "Database password",
+				"tr": "Veritabanı parolası"
+			},
+			"help": {
+				"en": "Left empty, a strong one is made.",
+				"tr": "Boş bırakılırsa güçlü bir parola üretilir."
+			},
+			"type": "password",
+			"generate": true
+		}
+	],
+	"web": {
+		"service": "matomo",
+		"port": 80
+	},
+	"notes": {
+		"en": "Open the site; the setup wizard finds the database settings filled in and creates the first administrator.",
+		"tr": "Siteyi açın; kurulum sihirbazı veritabanı ayarlarını dolu bulur ve ilk yöneticiyi oluşturur."
+	}
+}
