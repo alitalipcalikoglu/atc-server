@@ -2,7 +2,6 @@
 	// The drawing part of MetricChart, in its own chunk: layerchart loads with the first chart shown.
 	import { AreaChart } from 'layerchart';
 	import { ChartTooltip } from '#lib/components/ui/chart/index.js';
-	import type { MetricSeries } from './MetricChart.svelte';
 
 	let {
 		rows,
@@ -12,7 +11,7 @@
 		axisFormat
 	}: {
 		rows: { at: Date; [key: string]: number | string | Date }[];
-		series: readonly MetricSeries[];
+		series: readonly { key: string; label: string; color: string }[];
 		fmt: (v: number) => string;
 		max?: number;
 		axisFormat: (d: Date) => string;

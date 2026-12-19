@@ -21,8 +21,14 @@ const MB = 1024 * 1024;
 const cgroup = (unit) => `/sys/fs/cgroup/system.slice/${unit}.service`;
 const read = (path) => readFileSync(path, 'utf8');
 const field = (text, key) => Number(new RegExp(`^${key} (\\d+)$`, 'm').exec(text)?.[1] ?? NaN);
-const mainPid = (unit) => Number(read(`${cgroup(unit)}/cgroup.procs`).trim().split('\n')[0]);
-const rss = (pid) => field(read(`/proc/${pid}/status`).replace(/:\s+/g, ' ').replace(/ kB/g, ''), 'VmRSS') * 1024;
+const mainPid = (unit) =>
+	Number(
+		read(`${cgroup(unit)}/cgroup.procs`)
+			.trim()
+			.split('\n')[0]
+	);
+const rss = (pid) =>
+	field(read(`/proc/${pid}/status`).replace(/:\s+/g, ' ').replace(/ kB/g, ''), 'VmRSS') * 1024;
 const cpuUsec = (unit) => field(read(`${cgroup(unit)}/cpu.stat`), 'usage_usec');
 const anon = (unit) => field(read(`${cgroup(unit)}/memory.stat`), 'anon');
 

@@ -31,7 +31,7 @@ describe('agent client', () => {
 			s.on('data', (d) => {
 				buf += d.toString();
 				for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) {
-					frames.push(JSON.parse(buf.slice(0, i)));
+					frames.push(JSON.parse(buf.slice(0, i)) as (typeof frames)[number]);
 					buf = buf.slice(i + 1);
 				}
 			});
