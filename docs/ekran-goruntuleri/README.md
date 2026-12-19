@@ -186,6 +186,10 @@
 
 ![Ayarlar › DNS](ayarlar-dns.webp)
 
+## Ayarlar › API
+
+![Ayarlar › API](ayarlar-api.webp)
+
 ## Ayarlar › Denetim günlüğü
 
 ![Ayarlar › Denetim günlüğü](ayarlar-denetim.webp)

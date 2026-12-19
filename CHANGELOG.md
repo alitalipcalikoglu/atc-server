@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.22.0] - 2026-12-19
+
 ### Eklenenler
 - REST API (`/api/v1`) ve API anahtarları (Ayarlar › API):
   - Anahtar başına bölüm bazında okuma ya da yazma izni (sunucu, siteler, uygulamalar, Docker, yedekler, işler), isteğe bağlı geçerlilik süresi ve izinli IP adresleri/aralıkları. Anahtar bir kez gösterilir; panel yalnız özetini (SHA-256) saklar. Son kullanım zamanı ve adresi listede görünür; iptal onaylıdır.
