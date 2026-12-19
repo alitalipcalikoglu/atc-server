@@ -42,16 +42,26 @@ for (const [path, budget] of Object.entries(BUDGETS)) {
 	});
 }
 
-/** Whether a page fetched the chart library (it names itself in its code). */
-async function loadsCharts(page: import('@playwright/test').Page, path: string): Promise<boolean> {
+/** Whether a page fetched a script or stylesheet whose text holds `mark`. */
+async function fetches(
+	page: import('@playwright/test').Page,
+	path: string,
+	kind: 'script' | 'stylesheet',
+	mark: string
+): Promise<boolean> {
 	const bodies: Promise<string>[] = [];
-	page.on('response', (r) => {
-		if (r.request().resourceType() === 'script') bodies.push(r.text().catch(() => ''));
-	});
+	const seen = (r: import('@playwright/test').Response) => {
+		if (r.request().resourceType() === kind) bodies.push(r.text().catch(() => ''));
+	};
+	page.on('response', seen);
 	await page.goto(path);
 	await page.waitForLoadState('networkidle');
-	return (await Promise.all(bodies)).some((b) => b.includes('LayerChart'));
+	page.off('response', seen);
+	return (await Promise.all(bodies)).some((b) => b.includes(mark));
 }
+/** The chart library names itself in its code. */
+const loadsCharts = (page: import('@playwright/test').Page, path: string) =>
+	fetches(page, path, 'script', 'LayerChart');
 
 // regression (user report): every page that could show a chart loaded the chart library (about
 // 75 KB compressed) with its first paint, even on tabs without a chart
@@ -60,4 +70,11 @@ test('the chart library loads only with a chart', async ({ page }, t) => {
 	expect(await loadsCharts(page, '/server?tab=settings')).toBe(false);
 	expect(await loadsCharts(page, '/apps')).toBe(false);
 	expect(await loadsCharts(page, '/server')).toBe(true);
+});
+
+// regression (user report): the terminal's stylesheet came with every page that can open one
+test('the terminal stylesheet loads only with a terminal', async ({ page }, t) => {
+	test.skip(t.project.name !== 'desktop', 'measured once');
+	expect(await fetches(page, '/files', 'stylesheet', '.xterm-helpers')).toBe(false);
+	expect(await fetches(page, '/terminal', 'stylesheet', '.xterm-helpers')).toBe(true);
 });

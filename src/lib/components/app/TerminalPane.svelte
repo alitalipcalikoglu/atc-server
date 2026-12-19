@@ -2,7 +2,6 @@
 	// The xterm surface shared by the terminal page and the container console: it owns the
 	// terminal instance and addons, the parent owns the TerminalClient and decides what to open.
 	import { onMount } from 'svelte';
-	import '@xterm/xterm/css/xterm.css';
 	import type { Terminal } from '@xterm/xterm';
 	import type { FitAddon } from '@xterm/addon-fit';
 	import { openUnderCsp } from '#lib/xterm-csp.js';
@@ -30,11 +29,13 @@
 		let disposed = false;
 		let observer: ResizeObserver | null = null;
 		void (async () => {
-			// xterm touches `window` on import, so it is loaded only in the browser.
+			// xterm touches `window` on import, so it is loaded only in the browser; its stylesheet
+			// comes with it, so pages that only might open a terminal never fetch either.
 			const [{ Terminal }, { FitAddon }, { WebLinksAddon }] = await Promise.all([
 				import('@xterm/xterm'),
 				import('@xterm/addon-fit'),
-				import('@xterm/addon-web-links')
+				import('@xterm/addon-web-links'),
+				import('@xterm/xterm/css/xterm.css')
 			]);
 			if (disposed || !host) return;
 			term = new Terminal({
