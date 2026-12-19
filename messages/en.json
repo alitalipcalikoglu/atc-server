@@ -1263,6 +1263,7 @@
 	"apps_config_files_no_release": "Nothing deployed yet",
 	"apps_config_files_empty_desc": "After the first deploy package.json, .env and ecosystem.config.cjs/js/json are listed here.",
 	"apps_config_files_edit": "Edit",
+	"apps_config_files_shared": "Persistent (shared)",
 	"apps_list_title": "Apps",
 	"apps_list_desc": "Every app runs as its own unix user on its own port.",
 	"apps_table_label": "Apps",

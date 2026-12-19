@@ -1,5 +1,10 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+	inspectStep,
 	parsePackageScripts,
 	entryFromStart,
 	parseEcosystem,
@@ -198,5 +203,30 @@ describe('parsePackageScripts', () => {
 		]);
 		expect(parsePackageScripts('{}')).toEqual([]);
 		expect(() => parsePackageScripts('nope')).toThrow(StartPlanError);
+	});
+});
+
+describe('a persistent ecosystem file', () => {
+	// regression (user report): an ecosystem file made persistent is a link into shared/; evaluated
+	// through the link its __dirname was shared/, its paths left the release and the start failed
+	// with "apps[0]: relative path"
+	it('is evaluated where its link sits, so its paths stay in the release', () => {
+		const root = mkdtempSync(join(tmpdir(), 'atc-eco-'));
+		try {
+			const release = join(root, 'releases', 'r1');
+			mkdirSync(release, { recursive: true });
+			mkdirSync(join(root, 'shared'));
+			writeFileSync(
+				join(root, 'shared', 'ecosystem.config.cjs'),
+				"const p=require('path');module.exports={apps:[{name:'web',cwd:__dirname,script:p.join(__dirname,'build/index.js')}]};"
+			);
+			symlinkSync('../../shared/ecosystem.config.cjs', join(release, 'ecosystem.config.cjs'));
+			const step = inspectStep(join(release, 'ecosystem.config.cjs'));
+			const out = execFileSync(process.execPath, step.args, { cwd: release, encoding: 'utf8' });
+			const entries = parseEcosystem(JSON.parse(out), release);
+			expect(entries[0]).toMatchObject({ name: 'web', script: 'build/index.js' });
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 });

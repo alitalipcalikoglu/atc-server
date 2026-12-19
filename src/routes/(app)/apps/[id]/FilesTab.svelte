@@ -1,4 +1,5 @@
 <script lang="ts">
+	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import FileCogIcon from '@lucide/svelte/icons/file-cog';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -31,6 +32,15 @@
 	const edit = (path: string) => href(editHref(path, base));
 </script>
 
+{#snippet nameCell(f: ConfigFile)}
+	<span class="flex min-w-0 flex-wrap items-center gap-2">
+		<span class="font-mono">{f.name}</span>
+		{#if f.shared}
+			<StatusBadge tone="info" text={m.apps_config_files_shared()} />
+		{/if}
+	</span>
+{/snippet}
+
 <SectionCard
 	title={m.apps_config_files_title()}
 	description={m.apps_config_files_desc()}
@@ -47,7 +57,7 @@
 		rowKey={(f: ConfigFile) => f.path}
 		row={(f: ConfigFile) => ({ 'data-config-file': f.name })}
 		columns={[
-			{ label: m.files_col_name(), main: true, mono: true, text: (f: ConfigFile) => f.name },
+			{ label: m.files_col_name(), main: true, cell: nameCell },
 			{
 				label: m.files_col_size(),
 				hideBelow: 'sm',

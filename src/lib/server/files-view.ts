@@ -1,5 +1,6 @@
 // The file manager's page data: one directory listing (sorted, paged) plus the files an app's
 // release carries for configuration. Used by the Files page and by an app's Files tab.
+import { posix } from 'node:path';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
 import { Cached } from '#lib/server/cache.js';
@@ -86,7 +87,15 @@ export async function loadFileList(
 	return base;
 }
 
-export type ConfigFile = { name: string; path: string; size: number; mtime: string };
+export type ConfigFile = {
+	name: string;
+	/** Where the file is read and written: the link's target for a file kept under shared/. */
+	path: string;
+	size: number;
+	mtime: string;
+	/** Kept across deploys: the release holds a link into the app's shared/ folder. */
+	shared: boolean;
+};
 
 /** The configuration files present in a release directory, in the fixed order of the candidates. */
 export async function configFiles(releaseDir: string): Promise<ConfigFile[]> {
@@ -94,7 +103,15 @@ export async function configFiles(releaseDir: string): Promise<ConfigFile[]> {
 		CONFIG_FILE_NAMES.map(async (name): Promise<ConfigFile | null> => {
 			const path = joinPath(releaseDir, name);
 			const st = await agent.call('fs.stat', { path }).catch(() => null);
-			return st && st.type === 'file' ? { name, path, size: st.size, mtime: st.mtime } : null;
+			if (st?.type === 'file') return { name, path, size: st.size, mtime: st.mtime, shared: false };
+			// a file made persistent is a link into shared/: list and edit what it points at, so saving
+			// it does not replace the link with a copy that the next deploy drops
+			if (st?.type !== 'symlink' || !st.target) return null;
+			const target = posix.resolve(releaseDir, st.target);
+			const real = await agent.call('fs.stat', { path: target }).catch(() => null);
+			return real?.type === 'file'
+				? { name, path: target, size: real.size, mtime: real.mtime, shared: true }
+				: null;
 		})
 	);
 	return found.filter((f): f is ConfigFile => f !== null);

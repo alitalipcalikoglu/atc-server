@@ -284,7 +284,9 @@ export function inspectStep(file: string) {
 	return {
 		name: INSPECT_STEP,
 		cmd: 'node',
-		args: ['-e', INSPECT_SCRIPT, file],
+		// a file made persistent is a link into shared/: evaluated through the link, its __dirname is
+		// the release (where its paths point), not shared/
+		args: ['--preserve-symlinks', '--preserve-symlinks-main', '-e', INSPECT_SCRIPT, file],
 		timeoutMs: 30_000,
 		okCodes: [0]
 	};

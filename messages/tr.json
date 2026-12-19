@@ -1263,6 +1263,7 @@
 	"apps_config_files_no_release": "Henüz dağıtım yapılmadı",
 	"apps_config_files_empty_desc": "İlk dağıtımdan sonra package.json, .env ve ecosystem.config.cjs/js/json burada listelenir.",
 	"apps_config_files_edit": "Düzenle",
+	"apps_config_files_shared": "Kalıcı (shared)",
 	"apps_list_title": "Uygulamalar",
 	"apps_list_desc": "Her uygulama kendi unix kullanıcısıyla ve ayrı bir portta çalışır.",
 	"apps_table_label": "Uygulamalar",
