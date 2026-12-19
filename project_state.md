@@ -62,7 +62,7 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 | 44 | Canlı durum etiketleri | bitti (2026-12-19) |
 | 45 | Dayanıklılık ve kaynak verimliliği | sürüyor: 45a–n, p 1.28.0 ile yayınlandı (yarış durumu düzeltmeleri ve `docs/research/eszamanlilik-raporu.md` dahil); 45o: 46k'ye taşındı (24 saatlik koşu 12. dakikada durduruldu, faz 46 kodu üzerinde yeniden başlayacak); AMD64 uzun test yapılmadı (sunucu yok) |
 | 46 | Dayanıklılık 2 | 46a–j bitti (2026-12-20, 1.29.0 ile yayınlanıyor; 30 dk yük testi geçti, ajan RSS artışı ısınma: heap düz, `docs/research/eszamanlilik-raporu.md` 8.2); 46k: 24 ve 72 saatlik VM koşuları 1.29.0 üzerinde sürecek; AMD64 uzun test yapılmadı (sunucu yok) |
-| 47 | Dayanıklılık 3 | sürüyor (2026-12-20): 47a–o; 24/72 saatlik koşular faz 47 yayınından sonra |
+| 47 | Dayanıklılık 3 | bitti (2026-12-20, 1.30.0, ilk imzalı sürüm): 47a–o; 24/72 saatlik koşular kullanıcı onayını bekliyor |
 
 ## Karar kaydı
 
@@ -261,3 +261,4 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 - 2026-12-19: 45p: VPN tanılaması, ufw kuralının paket sayacına bakar. 0 paket: sağlayıcı güvenlik duvarı ya da yanlış adres; paket var ama el sıkışma yok: cihaz yapılandırması eski.
 - 2026-12-20: Faz 46a–j tamam. **Kararlar:** istek içindeki uzun işlemler `handOver` ile işe devrediliyor (1,5 sn içinde biten anında cevaplanır); ajan kaynak kilidi beklemez, reddeder (birikme ve kilitlenme yok); `quick_check` ayrı süreç yerine worker thread (ek bağımlılık yok); tam VACUUM gece değil açılışta (≤ 256 MB); zamanlanmış yedek yarıda kalırsa kendiliğinden tekrarlanmaz, bildirim gider; ajan RSS artışı ısınma olarak değerlendirildi (30 dk testte heap 20–33 MB'ta düz), yük testi belleği ilk 3 dakikadan sonra ve heap üzerinden de değerlendirir; CI'da kaynak bütçesi yük testinden önce ölçülür.
 - 2026-12-20: Faz 47 başladı (kullanıcının 15 maddelik listesi). **Kullanıcı kararı (2026-12-18 kararının yerine):** sürüm paketleri imzalanır; imza anahtarı yalnızca GitHub Actions gizli değeri olarak durur, paketi GitHub Actions üretir ve imzalar, kurulum betiği imzayı `ssh-keygen -Y verify` ile doğrular (yeni bağımlılık yok); imza ya da SHA-256 yoksa kurulmaz. 24 saatlik koşu 30. dakikada durduruldu (faz 47 her kapıda VM'ye yeniden kurulum yapıyor); faz 47 yayınından sonra yeniden başlar.
+- 2026-12-20: **Kullanıcı kararı:** 24 ve 72 saatlik koşular kullanıcı onay verene kadar başlatılmaz.

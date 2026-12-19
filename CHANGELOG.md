@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.30.0] - 2026-12-20
+
 ### Güvenlik
 
 - Sürüm paketleri artık yayıncı imzalı. Paketi GitHub Actions oluşturuyor ve imzalıyor; imza anahtarı yalnızca GitHub'da gizli değer olarak duruyor. Kurulum betiği ve panelin kendi güncellemesi, paketi hem SHA-256 hem imzayla doğruluyor. İkisinden biri yoksa ya da tutmazsa paket kurulmuyor. Doğrulama OpenSSH'nin `ssh-keygen` aracıyla yapılıyor; yeni bağımlılık yok. 1.29.0 ve öncesi imzasız olduğundan bu sürümler artık `install.sh --release` ile kurulamıyor.
