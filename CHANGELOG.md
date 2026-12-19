@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.25.0] - 2026-12-19
+
 ### Eklenenler
 
 - Uygulama mağazasında **Kaynaktan ekle**: Docker Hub bağlantısı ya da imaj adı, herhangi bir herkese açık Git deposu (GitHub, GitLab, Gitea, Codeberg…; deponun içindeki bir compose dosyası da olur) ya da compose dosyası adresi verilir. Panel kaynağı okur, değişkenlerden soruları, yayımlanan porttan ya da imajın kayıt bilgisinden web servisini ve portunu çıkarır; şablon kaydedilmeden önce düzenleyicide açılır.
