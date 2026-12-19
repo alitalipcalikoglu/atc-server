@@ -318,6 +318,45 @@ describe('running checks', () => {
 		expect(calls).toBe(2);
 	});
 
+	// regression (user report): a check that ran while its expected status, keyword or timeout was
+	// changed recorded the answer judged by the old settings
+	it('does not record an answer taken with settings changed since', async () => {
+		syncChecks();
+		let release!: () => void;
+		const gate = new Promise<void>((r) => (release = r));
+		const slow = async () => {
+			await gate;
+			return { ok: false, status: 404, ms: 5, error: 'HTTP 404' };
+		};
+		const a = runCheck(getCheck(blog)!, slow);
+		state.db!.update(uptimeCheck).set({ expectStatus: 404 }).where(eq(uptimeCheck.id, blog)).run();
+		// "check now" after the change does not join the old probe: it asks again
+		let fresh = 0;
+		const b = runCheck(getCheck(blog)!, () => {
+			fresh++;
+			return Promise.resolve({ ok: true, status: 404, ms: 5, error: null });
+		});
+		release();
+		await a;
+		expect((await b).ok).toBe(true);
+		expect(fresh).toBe(1);
+		const samples = state.db!.select().from(uptimeSample).all();
+		expect(samples.map((s) => s.ok)).toEqual([true]);
+		expect(getCheck(blog)!.failures).toBe(0);
+		for (const change of [{ keyword: 'Welcome' }, { timeoutMs: 3_000 }]) {
+			let go!: () => void;
+			const wait = new Promise<void>((r) => (go = r));
+			const run = runCheck(getCheck(blog)!, async () => {
+				await wait;
+				return { ok: false, status: 500, ms: 5, error: 'HTTP 500' };
+			});
+			state.db!.update(uptimeCheck).set(change).where(eq(uptimeCheck.id, blog)).run();
+			go();
+			await run;
+		}
+		expect(state.db!.select().from(uptimeSample).all()).toHaveLength(1);
+	});
+
 	it('runs only due checks, and pausing a down check resolves its alert', async () => {
 		const now = new Date();
 		expect(await runDueChecks(down, state.db!, now)).toBe(1);

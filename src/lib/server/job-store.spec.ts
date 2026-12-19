@@ -10,7 +10,16 @@ vi.mock('#lib/server/db/index.js', async (importActual) => ({
 
 import { JOB_INTERRUPTED } from '#lib/jobs.js';
 import { deploy, jobQueue } from './db/schema.js';
-import { enqueue, isQueued, registerQueueHandler, resumeQueueOnBoot } from './job-queue.js';
+import {
+	enqueue,
+	isQueued,
+	QUEUE_MAX_ATTEMPTS,
+	queueBackoffMs,
+	registerQueueHandler,
+	resumeQueueOnBoot,
+	retryQueued,
+	startQueued
+} from './job-queue.js';
 import { dbJobStore, interruptOnBoot } from './job-store.js';
 import { getJob, listJobs, resetJobs, setJobStore, startJob } from './jobs.js';
 import { z } from 'zod';
@@ -89,7 +98,7 @@ describe('jobs kept across a restart', () => {
 describe('queued work', () => {
 	it('is kept once per key and starts after a restart', () => {
 		const started: string[] = [];
-		registerQueueHandler('test', z.object({ id: z.string() }), ({ id }) => started.push(id));
+		registerQueueHandler('test', z.object({ id: z.string() }), ({ id }) => void started.push(id));
 		expect(enqueue('deploy:site:blog', 'test', { id: 'blog' })).toBe(true);
 		// a second push to the same target is the same work
 		expect(enqueue('deploy:site:blog', 'test', { id: 'blog' })).toBe(false);
@@ -100,9 +109,66 @@ describe('queued work', () => {
 		expect(isQueued('deploy:site:blog')).toBe(false);
 	});
 
+	// regression (user report): the entry left the table before its handler ran, so a start that
+	// failed (or a crash in between) lost the queued work
+	it('keeps an entry whose start failed and tries it again later, up to a limit', () => {
+		let fails = 2;
+		const started: string[] = [];
+		registerQueueHandler('flaky', z.object({ id: z.string() }), ({ id }) => {
+			if (fails-- > 0) throw new Error('agent not ready');
+			started.push(id);
+		});
+		const t0 = new Date('2026-12-19T10:00:00Z');
+		enqueue('deploy:app:shop', 'flaky', { id: 'shop' });
+		expect(startQueued('deploy:app:shop', undefined, t0)).toBe(false);
+		const row = state.db!.select().from(jobQueue).get()!;
+		expect(row).toMatchObject({ status: 'waiting', attempts: 1, lastError: 'agent not ready' });
+		// not before its wait is over
+		expect(retryQueued(undefined, t0)).toBe(0);
+		expect(retryQueued(undefined, new Date(t0.getTime() + queueBackoffMs(1)))).toBe(0);
+		expect(state.db!.select().from(jobQueue).get()).toMatchObject({ attempts: 2 });
+		expect(retryQueued(undefined, new Date(t0.getTime() + 60 * 60_000))).toBe(1);
+		expect(started).toEqual(['shop']);
+		expect(isQueued('deploy:app:shop')).toBe(false);
+
+		registerQueueHandler('broken', z.object({}), () => {
+			throw new Error('always');
+		});
+		enqueue('k2', 'broken', {});
+		for (let i = 0; i < QUEUE_MAX_ATTEMPTS; i++) startQueued('k2');
+		expect(isQueued('k2')).toBe(false);
+	});
+
+	it('keeps an entry its handler says must still wait, and starts one left half-started at boot', () => {
+		let busy = true;
+		const started: string[] = [];
+		registerQueueHandler('busy', z.object({ id: z.string() }), ({ id }) => {
+			if (busy) return 'wait';
+			started.push(id);
+			return 'started';
+		});
+		enqueue('deploy:site:blog', 'busy', { id: 'blog' });
+		expect(startQueued('deploy:site:blog')).toBe(false);
+		expect(state.db!.select().from(jobQueue).get()).toMatchObject({
+			status: 'waiting',
+			attempts: 0
+		});
+		// the panel stopped while the entry was being started
+		state.db!.update(jobQueue).set({ status: 'starting' }).run();
+		busy = false;
+		restart();
+		expect(resumeQueueOnBoot()).toBe(1);
+		expect(started).toEqual(['blog']);
+		expect(isQueued('deploy:site:blog')).toBe(false);
+	});
+
 	it('drops an entry whose parameters do not fit its handler', () => {
 		const started: unknown[] = [];
-		registerQueueHandler('strict', z.object({ id: z.string() }).strict(), (p) => started.push(p));
+		registerQueueHandler(
+			'strict',
+			z.object({ id: z.string() }).strict(),
+			(p) => void started.push(p)
+		);
 		enqueue('k', 'strict', { id: 1 });
 		expect(resumeQueueOnBoot()).toBe(0);
 		expect(started).toEqual([]);

@@ -258,7 +258,8 @@ const queuedTarget = z.object({ kind: z.enum(['app', 'site']), targetId: z.strin
 
 registerQueueHandler(QUEUE_HANDLER, queuedTarget, ({ kind, targetId }) => {
 	// the hook may have been switched off while the push waited
-	if (getHookFor(kind, targetId)) start(kind, targetId);
+	if (!getHookFor(kind, targetId)) return 'gone';
+	return start(kind, targetId) === 'started' ? 'started' : 'wait';
 });
 
 function start(kind: DeployTarget, targetId: string): 'started' | 'queued' {

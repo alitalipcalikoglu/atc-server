@@ -88,3 +88,42 @@ test('only the newest pre-update snapshots are kept', () => {
 		rmSync(tmp, { recursive: true, force: true });
 	}
 });
+
+/** A release whose newest drizzle snapshot expects these tables and columns. */
+function releaseWithSchema(dir, tables) {
+	release(dir, ['0000_init']);
+	const snap = {
+		tables: Object.fromEntries(
+			Object.entries(tables).map(([name, cols]) => [
+				name,
+				{ name, columns: Object.fromEntries(cols.map((c) => [c, { name: c }])) }
+			])
+		)
+	};
+	writeFileSync(join(dir, 'drizzle/meta/0000_snapshot.json'), JSON.stringify(snap));
+	return dir;
+}
+
+// regression (user report): a manual switch to an older release kept a database a newer release
+// had changed in a way the older one cannot read, and the panel did not start
+test('a manual switch reads the schema the older release expects from the database', () => {
+	const tmp = mkdtempSync(join(tmpdir(), 'atc-upd-'));
+	try {
+		const db = join(tmp, 'panel.db');
+		const live = new Database(db);
+		// the newer release added a table and a column, and dropped app.note
+		live.exec(
+			'CREATE TABLE app (id TEXT, name TEXT, port INTEGER); CREATE TABLE dns_cert (name TEXT)'
+		);
+		live.close();
+		const fits = releaseWithSchema(join(tmp, 'fits'), { app: ['id', 'name'] });
+		const old = releaseWithSchema(join(tmp, 'old'), { app: ['id', 'name', 'note'], job: ['id'] });
+		assert.equal(sh('schema_missing "$1" "$2"', fits, db), '');
+		assert.deepEqual(sh('schema_missing "$1" "$2"', old, db).split('\n'), [
+			'column app.note',
+			'table job'
+		]);
+	} finally {
+		rmSync(tmp, { recursive: true, force: true });
+	}
+});

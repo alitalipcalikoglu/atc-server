@@ -247,6 +247,10 @@ function recordRun(row: TaskRow, r: Finished, output: string, db: Db): void {
 		})
 		.onConflictDoNothing()
 		.run();
+	if (r.finishedAt && (!row.collectedUntil || r.finishedAt > row.collectedUntil)) {
+		db.update(task).set({ collectedUntil: r.finishedAt }).where(eq(task.id, row.id)).run();
+		row.collectedUntil = r.finishedAt;
+	}
 	// the oldest runs beyond the kept number go
 	const keep = db
 		.select({ id: taskRun.id })
@@ -301,7 +305,12 @@ export async function collectRuns(db: Db = getDb()): Promise<number> {
 	if (rows.length === 0) return 0;
 	const byId = new Map(rows.map((t) => [t.id, t]));
 	const { runs } = await agent.call('tasks.runs', { ids: rows.map((t) => t.id) });
-	const done = runs.filter((r) => r.finishedAt);
+	// a run that ended before the newest recorded one was taken already, even if the history no
+	// longer keeps it (the agent's log lists more runs than the history keeps)
+	const done = runs.filter((r) => {
+		const until = byId.get(r.id)?.collectedUntil;
+		return r.finishedAt && (!until || r.finishedAt >= until);
+	});
 	if (done.length === 0) return 0;
 	const known = new Set(
 		db

@@ -9,6 +9,12 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Site › Erişim ve yönlendirme sekmesinde DNS kayıtları kartı: sitenin her alan adının sağlayıcıda nereyi gösterdiği (bu sunucu, başka bir adres, Cloudflare proxy, takma ad, kayıt yok, bölgesi sağlayıcıda değil) ve sunucunun genel adresi. Bu sunucuyu göstermeyen bir ad onayla buraya yönlendirilir (IPv4 için A, IPv6 için AAAA; proxy kapalı; adın diğer adres kayıtları silinir, takma ada dokunulmaz).
 - Yeni site penceresinde DNS sağlayıcı bağlıysa "Alan adlarını DNS'te bu sunucuya yönlendir" anahtarı (Docker'dan site eklerken de); yönlendirilemeyen ad nedeniyle birlikte bildirilir, site yine oluşur.
 
+### Düzeltilenler
+- Zamanlanmış görevler: ajanın çalışma günlüğü geçmişin sakladığından (son 50) daha çok çalışma tutar; geçmişten düşen eski bir çalışma dakikada bir yeniymiş gibi yeniden alınıyor ve yeniden bildirilebiliyordu. Her görev artık kaydettiği en son çalışmanın bitiş zamanını kalıcı tutar; ondan eski bir çalışma bir daha alınmaz.
+- İş kuyruğu: bekleyen iş, başlatılmadan önce kuyruktan siliniyordu; başlatma hata verirse ya da panel tam o anda kapanırsa iş kayboluyordu. Kayıt artık iş başlayınca silinir. Başlatılırken kalan kayıt açılışta yeniden başlatılır, hata veren iş artan aralıklarla (1, 2, 4… dakika) beş kez daha denenir.
+- Elle eski sürüme geçiş: daha yeni bir sürümün değiştirdiği veritabanını eski sürümün okuyup okuyamayacağı geçişten önce denetlenir; eski sürümün beklediği bir tablo ya da sütun yoksa geçiş hiçbir şey değişmeden reddedilir. Geçilen sürüm sağlıklı açılmazsa çalışan sürüme otomatik dönülür.
+- İzleme: kontrol sürerken beklenen HTTP kodu, aranacak metin ya da zaman aşımı değiştirilirse eski ayarlarla alınan sonuç kaydediliyordu. Sonuç artık yalnız ayarlar aynı kaldıysa kaydedilir; değişiklikten sonra "Şimdi kontrol et" eski kontrolü beklemeden yeni ayarlarla sorar.
+
 ## [1.19.0] - 2026-12-19
 
 ### Eklenenler

@@ -355,6 +355,23 @@ function targetName(row: UptimeCheckRow, db: Db): string {
 /** Checks being run now: the minute task and "check now" share one run instead of racing. */
 const inFlight = new Map<string, Promise<ProbeResult>>();
 
+/** Everything a probe's answer depends on: a result taken with other settings is not recorded. */
+export const probeSettings = (
+	c: Pick<
+		UptimeCheckRow,
+		'url' | 'targetKind' | 'expectStatus' | 'keyword' | 'timeoutMs' | 'enabled' | 'targetOn'
+	>
+): string =>
+	JSON.stringify([
+		c.url,
+		c.targetKind,
+		c.expectStatus,
+		c.keyword,
+		c.timeoutMs,
+		c.enabled,
+		c.targetOn
+	]);
+
 /**
  * Runs one check, stores the sample and the new state, and notifies on a change. A check that is
  * already running is not started again: the caller gets that run's result.
@@ -365,10 +382,12 @@ export function runCheck(
 	db: Db = getDb(),
 	now: () => Date = () => new Date()
 ): Promise<ProbeResult> {
-	const running = inFlight.get(row.id);
+	// a probe with the same settings already going is shared; after a change a new one starts
+	const key = `${row.id}\n${probeSettings(row)}`;
+	const running = inFlight.get(key);
 	if (running) return running;
-	const run = probeAndStore(row, prober, db, now).finally(() => inFlight.delete(row.id));
-	inFlight.set(row.id, run);
+	const run = probeAndStore(row, prober, db, now).finally(() => inFlight.delete(key));
+	inFlight.set(key, run);
 	return run;
 }
 
@@ -382,7 +401,7 @@ async function probeAndStore(
 	// the state is taken after the probe: a sync or a settings change during it is not overwritten
 	const row = getCheck(start.id, db);
 	if (!row) return result;
-	if (row.url !== start.url || !row.enabled || !row.targetOn) return result;
+	if (!row.enabled || !row.targetOn || probeSettings(row) !== probeSettings(start)) return result;
 	const at = now().toISOString();
 	const next = nextState(row, result.ok);
 	const changed = next.state !== row.state;

@@ -6,7 +6,22 @@ const state = vi.hoisted(() => ({
 	db: null as ReturnType<typeof createDb> | null,
 	fired: [] as string[],
 	resolved: [] as string[],
-	notified: [] as string[]
+	notified: [] as string[],
+	/** What the agent's run log lists (oldest first, like the file). */
+	agentRuns: [] as {
+		id: string;
+		inv: string;
+		startedAt: string;
+		finishedAt: string;
+		result: string;
+		code: number;
+	}[]
+}));
+vi.mock('#lib/server/agent/client.js', () => ({
+	agent: {
+		call: (op: string) =>
+			Promise.resolve(op === 'tasks.runs' ? { runs: state.agentRuns } : { output: '' })
+	}
 }));
 vi.mock('#lib/server/db/index.js', async (importActual) => ({
 	...(await importActual<typeof import('./db/index.js')>()),
@@ -19,7 +34,14 @@ vi.mock('#lib/server/notify/events.js', () => ({
 }));
 
 import { TASK_PRESETS, taskPresetFor } from '#lib/tasks.js';
-import { createTask, cronToCalendars, RUNS_KEPT, startTask, taskRuns } from './tasks.js';
+import {
+	collectRuns,
+	createTask,
+	cronToCalendars,
+	RUNS_KEPT,
+	startTask,
+	taskRuns
+} from './tasks.js';
 import { nextRuns } from './task-actions.js';
 
 const input = {
@@ -103,6 +125,36 @@ describe('task runs', () => {
 		const quiet = createTask({ ...input, name: 'Quiet', notify: 'never', command: 'exit 2' });
 		await startTask(quiet);
 		expect(state.fired).toEqual([]);
+	});
+
+	// regression (user report): the agent's log keeps more runs than the history; a run the history
+	// had already let go was taken again as new, and announced again, every minute
+	it('never takes again a run it recorded, even after the history let it go', async () => {
+		process.env.ATC_E2E_FAKE_STATS = '0';
+		const loud = createTask({ ...input, name: 'Loud', notify: 'always' });
+		const run = (i: number) => {
+			const at = new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString();
+			return {
+				id: loud.id,
+				inv: `inv${i}`,
+				startedAt: at,
+				finishedAt: at,
+				result: 'success',
+				code: 0
+			};
+		};
+		state.agentRuns = Array.from({ length: RUNS_KEPT + 10 }, (_, i) => run(i));
+		expect(await collectRuns()).toBe(RUNS_KEPT + 10);
+		expect(taskRuns(loud.id)).toHaveLength(RUNS_KEPT);
+		expect(state.notified).toHaveLength(RUNS_KEPT + 10);
+		// the next minutes: nothing new, nothing announced again
+		expect(await collectRuns()).toBe(0);
+		expect(await collectRuns()).toBe(0);
+		expect(state.notified).toHaveLength(RUNS_KEPT + 10);
+		// a new run is taken
+		state.agentRuns.push(run(RUNS_KEPT + 10));
+		expect(await collectRuns()).toBe(1);
+		expect(state.notified).toHaveLength(RUNS_KEPT + 11);
 	});
 
 	it('gives each task its own id', () => {

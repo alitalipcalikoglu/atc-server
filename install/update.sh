@@ -47,6 +47,30 @@ db_restore() { # db_restore <snapshot> <db> <stamp>
 	install -m 0644 -o "$owner" -g "$group" "$1" "$2"
 }
 
+# The tables and columns a release's code expects (its newest drizzle snapshot) that the database
+# lacks, one per line; nothing when the release can read the database. A newer database that only
+# added tables or columns fits an older release; one where a migration dropped or renamed something
+# that release still uses does not.
+schema_missing() { # schema_missing <release dir> <db>
+	python3 -I - "$1/drizzle/meta" "$2" <<'PY'
+import json, sqlite3, sys
+meta, path = sys.argv[1], sys.argv[2]
+entries = json.load(open(f"{meta}/_journal.json"))["entries"]
+if not entries:
+    sys.exit(0)
+snap = json.load(open(f"{meta}/{entries[-1]['idx']:04d}_snapshot.json"))
+db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+for table in snap["tables"].values():
+    have = {r[1] for r in db.execute(f"PRAGMA table_info(\"{table['name']}\")")}
+    if not have:
+        print(f"table {table['name']}")
+        continue
+    for col in table["columns"].values():
+        if col["name"] not in have:
+            print(f"column {table['name']}.{col['name']}")
+PY
+}
+
 # Keeps the newest <n> pre-update snapshots.
 prune_snapshots() { # prune_snapshots <dir> <n>
 	ls -1t "$1"/pre-update-*.db 2>/dev/null | tail -n +"$(($2 + 1))" | xargs -r rm -f
@@ -131,9 +155,14 @@ if [ -n "$SWITCH" ]; then
 	[ -d "$RELEASE/server" ] || fail "release not found: $RELEASE"
 	PHASE=switch; state running "$PHASE"
 	log "switching $PREV -> $RELEASE"
-	# a manual switch keeps the database: say when it is newer than the release can know
+	# a manual switch keeps the database: one the release cannot read is refused before anything moves
 	if [ -n "$PREV" ] && schema_changed "$RELEASE" "$PREV"; then
-		log "note: the database has migrations $(version_of "$RELEASE") does not know; it reads it only if they just added tables or columns. The snapshots before each update are in /var/backups/atc-server (pre-update-*.db)."
+		missing="$(schema_missing "$RELEASE" "$DB")" || fail "the database schema could not be compared with $(version_of "$RELEASE")"
+		if [ -n "$missing" ]; then
+			log "the database lacks what $(version_of "$RELEASE") reads: $(printf '%s' "$missing" | tr '\n' ',' | sed 's/,$//')"
+			fail "the database was changed by a newer release and $(version_of "$RELEASE") cannot read it; restore a snapshot from before that update (/var/backups/atc-server/pre-update-*.db) first"
+		fi
+		log "the database has migrations $(version_of "$RELEASE") does not know; they only added tables or columns, so it reads it"
 	fi
 	units_from "$RELEASE"
 	ln -sfn "$RELEASE" "$APP_DIR/current"
@@ -141,6 +170,12 @@ if [ -n "$SWITCH" ]; then
 	systemctl restart atc-agent atc-panel
 	PHASE=verify; state running "$PHASE"
 	if health "$(version_of "$RELEASE")"; then state done "$PHASE"; log "switched to $(version_of "$RELEASE")"; exit 0; fi
+	# the release did not come up: back to the one that ran (the database was not touched)
+	if [ -n "$PREV" ] && [ "$PREV" != "$RELEASE" ]; then
+		log "panel did not come back healthy on $RELEASE; switching back to $PREV"
+		roll_back
+		if health "$(version_of "$PREV")"; then state rolled_back "$PHASE" "$(version_of "$RELEASE") did not start; switched back to $(version_of "$PREV")"; exit 1; fi
+	fi
 	fail "panel did not come back healthy on $RELEASE"
 fi
 

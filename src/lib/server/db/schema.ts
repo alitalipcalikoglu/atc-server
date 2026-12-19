@@ -312,6 +312,11 @@ export const task = sqliteTable('task', {
 		.notNull()
 		.default('fail'),
 	enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+	/**
+	 * End time of the newest run already recorded: runs that ended before it are never taken again,
+	 * even when the history kept fewer runs than the agent's log still lists.
+	 */
+	collectedUntil: text('collected_until'),
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()
 });
@@ -603,5 +608,14 @@ export const jobQueue = sqliteTable('job_queue', {
 	handler: text('handler').notNull(),
 	/** JSON parameters, checked by the handler's schema. */
 	payload: text('payload').notNull(),
+	/** `starting` while its handler runs: an entry left so by a crash is started again at boot. */
+	status: text('status', { enum: ['waiting', 'starting'] })
+		.notNull()
+		.default('waiting'),
+	/** Failed starts so far; the entry is given up after a few. */
+	attempts: integer('attempts').notNull().default(0),
+	/** When a failed start is tried again (null: when its target's running job ends). */
+	nextAt: text('next_at'),
+	lastError: text('last_error'),
 	createdAt: text('created_at').notNull()
 });

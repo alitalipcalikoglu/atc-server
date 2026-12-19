@@ -1,6 +1,7 @@
 // Rule evaluators: pure `evaluate*` functions turn facts into fire/resolve calls, and `startRules()`
 // wires them to the sampler (cpu/memory/agent), the minute scheduler (disks, services, certs,
 // logins, updates) and the deploy/backup hooks. Thresholds live in the `notify_rules` setting.
+import { retryQueued } from '#lib/server/job-queue.js';
 import { and, eq, gte } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { loginAttempt } from '#lib/server/db/schema.js';
@@ -432,6 +433,7 @@ function startTimedRules(): void {
 	schedule('rules.uptime', '* * * * *', () => runDueChecks());
 	// finished runs of the scheduled tasks, with their output and a word when one failed
 	schedule('tasks.collect', '* * * * *', () => collectRuns());
+	schedule('queue.retry', '* * * * *', () => Promise.resolve(retryQueued()));
 	schedule('tasks.prune', '17 3 * * *', () => Promise.resolve(pruneRuns()));
 	let lastAgent: boolean | null = null;
 	subscribeStats((s) => {
