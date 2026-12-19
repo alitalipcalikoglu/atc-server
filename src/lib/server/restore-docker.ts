@@ -26,7 +26,7 @@ import {
 	type DatabaseRow
 } from '#lib/server/databases.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { database, stack } from '#lib/server/db/schema.js';
+import { database, site, stack, storeInstall, storeTemplate } from '#lib/server/db/schema.js';
 import {
 	inspectContainer,
 	listContainers,
@@ -284,6 +284,42 @@ export const settledDown = (list: readonly Pick<DockerContainer, 'state' | 'stat
 			(c.state === 'exited' && /^Exited \(0\)/.test(c.status))
 	);
 
+/**
+ * A stack installed from the store comes back as a store app: its record (answers re-encrypted for
+ * this server) and, for an own template this server lacks, the template, so it stays updatable. A
+ * record already here is kept; the site made at install is linked only while it exists.
+ */
+export function putStoreLink(
+	ctx: Pick<RestoreContext, 'archive' | 'db' | 'undo'>,
+	name: string
+): void {
+	const { archive, db, undo } = ctx;
+	const saved = archive.db.select().from(storeInstall).where(eq(storeInstall.stack, name)).get();
+	if (!saved || db.select().from(storeInstall).where(eq(storeInstall.stack, name)).get()) return;
+	if (saved.source === 'custom') {
+		const own = archive.db
+			.select()
+			.from(storeTemplate)
+			.where(eq(storeTemplate.id, saved.templateId))
+			.get();
+		if (own) {
+			const added = db.insert(storeTemplate).values(own).onConflictDoNothing().run().changes;
+			if (added)
+				undo.add('record', () =>
+					db.delete(storeTemplate).where(eq(storeTemplate.id, own.id)).run()
+				);
+		}
+	}
+	const siteId =
+		saved.siteId && db.select().from(site).where(eq(site.id, saved.siteId)).get()
+			? saved.siteId
+			: null;
+	db.insert(storeInstall)
+		.values({ ...saved, siteId, valuesEnc: archive.secret(saved.valuesEnc) })
+		.run();
+	undo.add('record', () => db.delete(storeInstall).where(eq(storeInstall.stack, name)).run());
+}
+
 export async function restoreDockerItem(ctx: RestoreContext, id: string): Promise<void> {
 	const { archive, db, a, undo, emit, stamp } = ctx;
 	const source = archivedSources(archive).find((s) => sourceTag(s) === id);
@@ -300,11 +336,13 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 	const putStack = () => {
 		const saved = archive.db.select().from(stack).where(eq(stack.name, name)).get();
 		const row: StackRow = saved ?? { name, dir, createdAt: stamp, updatedAt: stamp };
-		if (currentRow) return;
-		db.insert(stack)
-			.values({ ...row, dir })
-			.run();
-		undo.add('record', () => db.delete(stack).where(eq(stack.name, name)).run());
+		if (!currentRow) {
+			db.insert(stack)
+				.values({ ...row, dir })
+				.run();
+			undo.add('record', () => db.delete(stack).where(eq(stack.name, name)).run());
+		}
+		putStoreLink(ctx, name);
 	};
 	if (fake()) {
 		if (source.kind === 'stack') {

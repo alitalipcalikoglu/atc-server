@@ -1,6 +1,9 @@
 // Read side of the Backups page: one loader per tab that turns the backup service into the plain
 // view models the components render, plus the attention check the panel home shows.
 import { listDatabaseNames } from '#lib/server/databases.js';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import { storeInstall } from '#lib/server/db/schema.js';
+import { listStacks } from '#lib/server/stacks.js';
 import { Cached } from '#lib/server/cache.js';
 import {
 	describeRepo,
@@ -104,6 +107,8 @@ export type BackupData = {
 	pending: boolean;
 	plan: PlanView;
 	databases: { id: string; name: string }[];
+	/** Stacks the Docker part takes; a store app by the name it was installed under. */
+	stacks: { name: string; store: string | null }[];
 	selection: { paths: string[]; exclude: string[] };
 	nextRuns: string[];
 	nextCheck: string | null;
@@ -288,6 +293,7 @@ export async function loadBackups(
 		pending,
 		plan: planView(plan),
 		databases: listDatabaseNames(),
+		stacks: tab === 'plan' ? stackNames() : [],
 		selection: filesSelection(plan, repos),
 		nextRuns: upcoming(plan.cron, tab === 'plan' ? 2 : 1),
 		nextCheck: tab === 'plan' && plan.checkCron ? (upcoming(plan.checkCron, 1)[0] ?? null) : null,
@@ -331,4 +337,15 @@ export function backupAttention(now = new Date()): BackupIssue[] {
 		});
 	});
 	return issues.includes('failed') ? ['failed'] : issues.slice(0, 1);
+}
+
+function stackNames(db: Db = getDb()): BackupData['stacks'] {
+	const store = new Map(
+		db
+			.select({ stack: storeInstall.stack, name: storeInstall.name })
+			.from(storeInstall)
+			.all()
+			.map((r) => [r.stack, r.name])
+	);
+	return listStacks(db).map((s) => ({ name: s.name, store: store.get(s.name) ?? null }));
 }

@@ -49,12 +49,26 @@ import { upgradeCopy } from './archive.js';
 import { addRepo } from './backup-repos.js';
 import { listRuns, type BackupRunRow } from './backups.js';
 import { decryptSecret, encryptSecret } from './crypto.js';
-import { app, backupRun, deploy, setting, site, stack } from './db/schema.js';
+import {
+	app,
+	backupRun,
+	deploy,
+	dnsCert,
+	setting,
+	site,
+	stack,
+	storeInstall,
+	storeTemplate,
+	task,
+	uptimeCheck,
+	vpnDevice,
+	vpnRule
+} from './db/schema.js';
 import type { DeployOutcome } from './deploy.js';
 import { follow, resetJobs } from './jobs.js';
 import { restoreItem, sameBackup } from './restore-item.js';
 import { settledDown } from './restore-docker.js';
-import { setSetting } from './settings.js';
+import { getSetting, setSetting } from './settings.js';
 import { getSite } from './sites.js';
 
 /** A server in a folder: the file operations are real, Docker is a list. */
@@ -152,6 +166,10 @@ async function call(op: string, params: unknown): Promise<unknown> {
 			}
 			return {};
 		}
+		case 'tasks.sync':
+			return { problems: [] };
+		case 'vpn.apply':
+			return { active: true };
 		case 'restic.snapshots':
 			return { snapshots };
 		case 'restic.restore': {
@@ -445,6 +463,38 @@ describe('a stack', () => {
 		expect(db.select().from(stack).all()).toHaveLength(1);
 	});
 
+	// a store app restored as a bare stack could no longer be updated from its template
+	it('comes back as a store app, with its own template and answers readable here', async () => {
+		const tpl = { id: 'wiki', template: '{}', createdAt: NOW, updatedAt: NOW };
+		saved.insert(storeTemplate).values(tpl).run();
+		saved
+			.insert(storeInstall)
+			.values({
+				stack: 'shop',
+				source: 'custom',
+				templateId: 'wiki',
+				name: 'Wiki',
+				color: '#123456',
+				version: '1.0.0',
+				valuesEnc: encryptSecret('{"A":"b"}', OTHER_KEY),
+				siteId: 'gone',
+				createdAt: NOW,
+				updatedAt: NOW
+			})
+			.run();
+		await place('docker', 'stack:shop');
+		const row = db.select().from(storeInstall).get()!;
+		expect(row).toMatchObject({ stack: 'shop', templateId: 'wiki', siteId: null });
+		expect(decryptSecret(row.valuesEnc)).toBe('{"A":"b"}');
+		expect(
+			db
+				.select()
+				.from(storeTemplate)
+				.all()
+				.map((t) => t.id)
+		).toEqual(['wiki']);
+	});
+
 	it('brings the old data back when the new containers do not start', async () => {
 		current();
 		world.failUp = 1;
@@ -496,5 +546,134 @@ describe('panel data', () => {
 				.map((r) => [r.key, r.value])
 		);
 		expect(rows).toMatchObject({ app_name: '"Saved"', server_note: '"kept"' });
+	});
+
+	it('brings uptime checks back with a fresh state', async () => {
+		saved
+			.insert(uptimeCheck)
+			.values({
+				id: 'u1',
+				targetKind: 'url',
+				targetId: '',
+				name: 'Shop',
+				url: 'https://shop.test/',
+				state: 'down',
+				failures: 4,
+				createdAt: NOW
+			})
+			.run();
+		await place('panel', 'uptime');
+		expect(db.select().from(uptimeCheck).get()).toMatchObject({
+			id: 'u1',
+			state: 'unknown',
+			failures: 0
+		});
+	});
+
+	it('brings tasks back, but not those of an app this server lacks', async () => {
+		const row = (id: string, appId: string | null) => ({
+			id,
+			name: id,
+			command: 'true',
+			user: 'atc',
+			appId,
+			cwd: '/tmp',
+			schedule: '0 3 * * *',
+			collectedUntil: NOW,
+			createdAt: NOW,
+			updatedAt: NOW
+		});
+		// the backup's own app is not needed here: only that this server has no app of that id
+		saved.$client.pragma('foreign_keys = OFF');
+		saved
+			.insert(task)
+			.values([row('plain', null), row('of-app', 'gone')])
+			.run();
+		await place('panel', 'tasks');
+		expect(db.select().from(task).all()).toMatchObject([{ id: 'plain', collectedUntil: null }]);
+		expect(world.calls).toContain('tasks.sync');
+	});
+
+	it('brings the VPN back without the rules that could lock the admin out', async () => {
+		setSetting(
+			'vpn',
+			{
+				enabled: true,
+				port: 51820,
+				subnet: '10.8.0.0/24',
+				endpoint: 'vpn.test',
+				privateKeyEnc: encryptSecret('server-key', OTHER_KEY),
+				publicKey: 'PUB',
+				dns: false
+			},
+			saved
+		);
+		saved
+			.insert(vpnDevice)
+			.values({
+				id: 'd1',
+				name: 'Phone',
+				publicKey: 'P1',
+				pskEnc: encryptSecret('psk', OTHER_KEY),
+				address: '10.8.0.2',
+				createdAt: NOW
+			})
+			.run();
+		saved
+			.insert(vpnRule)
+			.values([
+				{ id: 'r1', kind: 'ssh', target: 'ssh', devices: null, createdAt: NOW },
+				{ id: 'r2', kind: 'panel', target: 'panel', devices: null, createdAt: NOW },
+				{ id: 'r3', kind: 'port', target: '8080/tcp', devices: '["d1","gone"]', createdAt: NOW }
+			])
+			.run();
+		await place('panel', 'vpn');
+		expect(decryptSecret(getSetting('vpn', db)!.privateKeyEnc)).toBe('server-key');
+		expect(decryptSecret(db.select().from(vpnDevice).get()!.pskEnc)).toBe('psk');
+		expect(db.select().from(vpnRule).all()).toMatchObject([{ id: 'r3', devices: '["d1"]' }]);
+	});
+
+	it('brings the DNS provider and the certificates of the sites here back, readable', async () => {
+		db.insert(site)
+			.values(siteRow({ domains: '["*.shop.test"]', tls: 'auto', enabled: true }))
+			.run();
+		setSetting(
+			'dns_provider',
+			{ kind: 'cloudflare', tokenEnc: encryptSecret('cf', OTHER_KEY), zones: [], checkedAt: NOW },
+			saved
+		);
+		saved
+			.insert(dnsCert)
+			.values([
+				{ name: '*.shop.test', keyEnc: encryptSecret('key', OTHER_KEY), createdAt: NOW },
+				{ name: '*.elsewhere.test', keyEnc: encryptSecret('key', OTHER_KEY), createdAt: NOW }
+			])
+			.run();
+		await place('panel', 'dns');
+		expect(decryptSecret(getSetting('dns_provider', db)!.tokenEnc)).toBe('cf');
+		const certs = db.select().from(dnsCert).all();
+		expect(certs.map((c) => c.name)).toEqual(['*.shop.test']);
+		expect(decryptSecret(certs[0].keyEnc!)).toBe('key');
+	});
+
+	it('brings own store templates back with their sources', async () => {
+		db.insert(storeTemplate)
+			.values({ id: 'kept', template: '{}', createdAt: NOW, updatedAt: NOW })
+			.run();
+		saved
+			.insert(storeTemplate)
+			.values({ id: 'wiki', template: '{}', source: '{"x":1}', createdAt: NOW, updatedAt: NOW })
+			.run();
+		await place('panel', 'templates');
+		expect(
+			db
+				.select()
+				.from(storeTemplate)
+				.all()
+				.map((t) => [t.id, t.source])
+		).toEqual([
+			['kept', null],
+			['wiki', '{"x":1}']
+		]);
 	});
 });

@@ -235,6 +235,7 @@ ownTest('edits the plan with validation, switches and a retention summary', asyn
 	await expect(page.getByText('Kapsam kaydedildi')).toBeVisible();
 	await expect(page.getByLabel('Ek yollar')).toHaveValue('/srv/extra');
 	await expect(page.getByTestId('selection')).toContainText('/srv/extra');
+	await expect(page.getByTestId('selection')).toContainText('Yedeklenen Docker yığınları');
 
 	// retention section: a preset fills the numbers, a hand edit makes it "Özel", the sentence follows
 	await page.getByRole('combobox', { name: 'Hazır kural' }).click();

@@ -2,8 +2,20 @@
 export const RESTORE_KINDS = ['site', 'app', 'database', 'docker', 'panel'] as const;
 export type RestoreKind = (typeof RESTORE_KINDS)[number];
 
-/** Parts of the panel itself that can be brought back; users and passwords are not among them. */
-export const PANEL_PARTS = ['settings', 'git', 'notifications'] as const;
+/**
+ * Parts of the panel itself that can be brought back; users, passwords and API keys are not among
+ * them (nobody is locked out, no old key works again).
+ */
+export const PANEL_PARTS = [
+	'settings',
+	'git',
+	'notifications',
+	'uptime',
+	'tasks',
+	'vpn',
+	'dns',
+	'templates'
+] as const;
 export type PanelPart = (typeof PANEL_PARTS)[number];
 
 export type RestoreItem = {

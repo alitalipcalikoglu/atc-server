@@ -44,7 +44,7 @@ import { APPS_DIR, listApps } from '#lib/server/apps.js';
 import { listSites, SITES_DIR } from '#lib/server/sites.js';
 import { currentSiteRelease } from '#lib/server/site-deploy.js';
 import { inspectContainer, listContainers, listVolumes } from '#lib/server/docker.js';
-import { listStacks } from '#lib/server/stacks.js';
+import { listStacks, STACKS_DIR } from '#lib/server/stacks.js';
 import {
 	dockerSources,
 	dumpStdin,
@@ -332,6 +332,8 @@ type Deps = {
 	agent?: AgentLike;
 	now?: () => Date;
 	docker?: (db: Db) => Promise<DockerSource[]>;
+	/** Writes the consistent copy of the panel database; returns where. */
+	copyPanel?: (db: Db) => Promise<string>;
 };
 const depsOf = (deps: Deps) => ({
 	db: deps.db ?? getDb(),
@@ -410,7 +412,14 @@ type Run = {
 	signal: AbortSignal;
 	trigger: BackupRunRow['trigger'];
 	docker: DockerSource[];
+	/** A backup of one stack only (before a store update); else everything the plan says. */
+	stack?: string;
 };
+/**
+ * Snapshots of a one-stack backup carry it, so retention keeps them in a group of their own: a
+ * newer partial snapshot never takes the place of the night's full one.
+ */
+export const PARTIAL_TAG = 'partial';
 const chosen = (db: Db, ids: readonly string[] | undefined): BackupRepo[] => {
 	const repos = listRepos(db).filter((r) => (ids ? ids.includes(r.id) : r.scheduled));
 	if (repos.length === 0) throw new Error('no backup repository configured');
@@ -478,9 +487,16 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 		}
 	};
 
-	const { paths, exclude } = filesSelection(plan, listRepos(db), liveReleases(db));
-	await attempt('files', 'files', { paths, exclude, tags: ['files'] }, true);
-	for (const row of plan.includeDatabases ? listDatabases(db) : []) {
+	const partial = run.stack ? [PARTIAL_TAG] : [];
+	// one stack: the panel's records and keys (a restore reads them) and the stack's own folder
+	const { paths, exclude } = run.stack
+		? {
+				paths: ['/etc/atc-server', dirname(PANEL_COPY()), `${STACKS_DIR()}/${run.stack}`],
+				exclude: []
+			}
+		: filesSelection(plan, listRepos(db), liveReleases(db));
+	await attempt('files', 'files', { paths, exclude, tags: ['files', ...partial] }, true);
+	for (const row of plan.includeDatabases && !run.stack ? listDatabases(db) : []) {
 		const s = databaseStdin(row);
 		await attempt(
 			dbTag(row.id),
@@ -507,7 +523,7 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 				{
 					paths: [],
 					exclude: [],
-					tags: ['docker', tag, serviceTag(d.service)],
+					tags: ['docker', tag, serviceTag(d.service), ...partial],
 					stdinCommand: s.command,
 					stdinFilename: s.filename
 				},
@@ -521,7 +537,7 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 			await attempt(
 				tag,
 				`docker ${source.name}`,
-				{ paths, exclude: [], tags: ['docker', tag] },
+				{ paths, exclude: [], tags: ['docker', tag, ...partial] },
 				false
 			);
 	}
@@ -577,6 +593,8 @@ async function eachRepo(
 type Targets = {
 	/** Which repositories; without it the scheduled ones. */
 	repoIds?: readonly string[];
+	/** Only this Docker stack, with the panel's records (whatever the plan includes). */
+	stack?: string;
 };
 
 /**
@@ -590,16 +608,21 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 		async (emit, signal) => {
 			const repos = chosen(db, deps.repoIds);
 			const { includeData, includeDocker } = getPlan(db);
-			const docker = includeDocker
-				? await (deps.docker ?? listDockerSources)(db).catch((e: unknown) => {
-						emit(`docker skipped: ${message(e)}`);
-						return [];
-					})
-				: [];
+			const { stack } = deps;
+			const all =
+				includeDocker || stack
+					? await (deps.docker ?? listDockerSources)(db).catch((e: unknown) => {
+							emit(`docker skipped: ${message(e)}`);
+							return [];
+						})
+					: [];
+			const docker = stack ? all.filter((s) => s.kind === 'stack' && s.name === stack) : all;
+			if (stack && docker.length === 0) throw new Error(`stack ${stack} not found`);
 			// travels in the copy of the panel database: a restore has to know what belongs together
 			setSetting('docker_sources_enc', encryptSecret(JSON.stringify(docker)), db);
-			if (includeData) emit(`panel db copy: ${await snapshotPanelDb(db)}`);
-			const run: Run = { db, a, now, emit, signal, trigger, docker };
+			if (includeData || stack)
+				emit(`panel db copy: ${await (deps.copyPanel ?? snapshotPanelDb)(db)}`);
+			const run: Run = { db, a, now, emit, signal, trigger, docker, stack };
 			try {
 				await eachRepo(repos, run, 'backup', (repo) => backupTo(repo, run));
 			} finally {

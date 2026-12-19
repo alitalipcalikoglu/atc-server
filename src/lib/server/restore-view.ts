@@ -23,12 +23,22 @@ import * as m from '#lib/paraglide/messages.js';
 const partNames: Record<PanelPart, () => string> = {
 	settings: m.restore_part_settings,
 	git: m.restore_part_git,
-	notifications: m.restore_part_notifications
+	notifications: m.restore_part_notifications,
+	uptime: m.restore_part_uptime,
+	tasks: m.restore_part_tasks,
+	vpn: m.restore_part_vpn,
+	dns: m.restore_part_dns,
+	templates: m.restore_part_templates
 };
 const partDetails: Record<PanelPart, () => string> = {
 	settings: m.restore_part_settings_desc,
 	git: m.restore_part_git_desc,
-	notifications: m.restore_part_notifications_desc
+	notifications: m.restore_part_notifications_desc,
+	uptime: m.restore_part_uptime_desc,
+	tasks: m.restore_part_tasks_desc,
+	vpn: m.restore_part_vpn_desc,
+	dns: m.restore_part_dns_desc,
+	templates: m.restore_part_templates_desc
 };
 
 /** An opened backup whose folder is still there. */

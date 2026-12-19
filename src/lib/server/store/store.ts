@@ -394,7 +394,7 @@ export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]
 }
 
 /**
- * Backs up first when asked (every repository), then writes the new template version with the kept
+ * Backs up first when asked (the stack and the panel's records, to every repository), then writes the new template version with the kept
  * answers and pulls and starts it. A failed backup stops the update before anything changes.
  */
 export function updateInstall(row: InstallRow, backupFirst: boolean, db: Db = getDb()): Job {
@@ -407,7 +407,11 @@ export function updateInstall(row: InstallRow, backupFirst: boolean, db: Db = ge
 		async (emit) => {
 			if (backupFirst) {
 				emit('== backup');
-				await follow(runBackup('manual', { repoIds: listRepos(db).map((r) => r.id) }), emit);
+				// the stack and the panel's records: enough to come back to, without copying the server
+				await follow(
+					runBackup('manual', { repoIds: listRepos(db).map((r) => r.id), stack: row.stack }),
+					emit
+				);
 			}
 			const { values } = resolveAnswers(t, {}, readValues(row));
 			const env = envFile({

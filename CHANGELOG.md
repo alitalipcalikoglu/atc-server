@@ -9,8 +9,13 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Uygulama mağazasında **Kaynaktan ekle**: Docker Hub bağlantısı ya da imaj adı, herhangi bir herkese açık Git deposu (GitHub, GitLab, Gitea, Codeberg…; deponun içindeki bir compose dosyası da olur) ya da compose dosyası adresi verilir. Panel kaynağı okur, değişkenlerden soruları, yayımlanan porttan ya da imajın kayıt bilgisinden web servisini ve portunu çıkarır; şablon kaydedilmeden önce düzenleyicide açılır.
 - İçe aktarılan şablonlar kaynaklarında izlenir: Git deposunun izlenen dalı ya da adresteki dosya her gece okunur. Compose dosyası değiştiyse şablon "Kaynakta yeni sürüm" olarak işaretlenir, bildirim gider; "Yeni sürümü incele…" farkı satır satır gösterir, onaylanınca yeni değişkenler soru olarak eklenir, sürüm bir artar ve kurulu uygulamalara güncelleme sunulur. "Kaynağı şimdi denetle" geceyi beklemeden okur.
 
+- Yedekten geri yüklemede "Panel kayıtları"na yeni parçalar: çalışma süresi denetimleri, zamanlanmış görevler, VPN (sunucu anahtarı, cihazlar, site/uygulama/port kuralları), DNS sağlayıcısı (anahtar ve bu sunucudaki sitelerin joker sertifikaları) ve mağaza şablonlarım. Kilitlenmemek için panel ve SSH VPN kuralları, eski anahtarlar yeniden çalışmasın diye API anahtarları geri alınmaz.
+- Yedek planı sayfasındaki "Bir sonraki yedeklemede alınacaklar" kutusu Docker yığınlarını da listeler; mağazadan kurulanlar mağaza adlarıyla görünür.
+
 ### Değişenler
 
+- Mağazadan kurulmuş bir yığın yedekten geri yüklenince mağaza kaydı da gelir (gerekirse kendi şablonuyla): uygulama mağazada görünmeye ve güncellenebilmeye devam eder.
+- Mağaza güncellemesinden önce alınan yedek artık tüm sunucuyu değil yalnızca o yığını ve panel kayıtlarını alır. Bu kısmi yedekler ayrı etiketlenir; saklama kuralı gecelik tam yedeği bunların yüzünden silmez.
 - Kaynaktan alınan compose dosyası şablona uygun hale getirilir: `container_name` kaldırılır (iki kurulum çakışmasın), `./data` gibi klasör bağlamaları ve `${UPLOAD_LOCATION}` gibi klasör değişkenleri adlandırılmış Docker birimine dönüşür (yedeğe girer), web portu sunucuda yayımlanmaz ve siteye bağlanır. Derleme (`build:`), depodaki dosyaları bağlama ve yığının kendi `.env` dosyası dışındaki ortam dosyaları açıkça belirtilerek reddedilir.
 
 ### Kaldırılanlar

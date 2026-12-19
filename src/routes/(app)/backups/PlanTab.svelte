@@ -216,6 +216,20 @@
 							: m.backup_selection_off()
 					},
 					{
+						label: m.backup_selection_stacks(),
+						value: plan.includeDocker
+							? data.stacks.length > 0
+								? data.stacks
+										.map((s) =>
+											s.store
+												? m.backup_selection_store_app({ name: s.store, stack: s.name })
+												: s.name
+										)
+										.join(', ')
+								: m.backup_selection_stacks_none()
+							: m.backup_selection_off()
+					},
+					{
 						label: m.backup_selection_excludes(),
 						value: data.selection.exclude.join(', '),
 						mono: true

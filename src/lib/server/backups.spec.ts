@@ -470,6 +470,36 @@ describe('backups', () => {
 		expect(backups()).toEqual([]);
 	});
 
+	// a store update backed up the whole server first: every repo and every database, for one app
+	it('backs up one stack with the panel records only, apart from the full backups', async () => {
+		const stackOf = (name: string) => ({
+			kind: 'stack' as const,
+			name,
+			volumes: [{ name: `${name}_data`, path: `/v/${name}_data` }],
+			databases: []
+		});
+		const docker = () => Promise.resolve([stackOf('shop'), stackOf('blog')]);
+		const calls: { op: string; params: unknown }[] = [];
+		const agent = fakeAgent(calls);
+		await connectRepo(repo, '', { db, agent });
+		setPlan({ ...getPlan(db), includeDocker: false }, db);
+		addDatabase(db);
+		const copyPanel = () => Promise.resolve('/var/lib/atc-test/backup/panel.db');
+		await done(runBackup('manual', { db, agent, docker, copyPanel, stack: 'shop' }));
+		const backups = calls
+			.filter((c) => c.op === 'restic.backup')
+			.map((c) => c.params as { tags: string[]; paths: string[] });
+		expect(backups.map((b) => [b.tags, b.paths])).toEqual([
+			[
+				['files', 'partial'],
+				['/etc/atc-server', '/var/lib/atc-test/backup', '/var/lib/atc-test/stacks/shop']
+			],
+			[['docker', 'stack:shop', 'partial'], ['/v/shop_data']]
+		]);
+		const gone = await done(runBackup('manual', { db, agent, docker, copyPanel, stack: 'gone' }));
+		expect([gone.status, gone.error]).toEqual(['failed', 'stack gone not found']);
+	});
+
 	it('takes the live release along, without its modules', () => {
 		const { exclude } = filesSelection(getPlan(db), [], ['/srv/apps/shop/releases/2']);
 		const at = (p: string) => exclude.indexOf(p);
