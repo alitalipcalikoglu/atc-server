@@ -45,16 +45,24 @@ export const appUrl = (row: Pick<AppRow, 'port' | 'healthPath'>): string =>
 	`http://127.0.0.1:${row.port}${row.healthPath ?? '/'}`;
 
 /** Where a site or an app is reached now, and whether it is on; null when it is gone. */
+/** The sites and apps by id, read once for a whole pass over the checks. */
+type Targets = { sites: Map<string, SiteRow>; apps: Map<string, AppRow> };
+const loadTargets = (db: Db): Targets => ({
+	sites: new Map(listSites(db).map((s) => [s.id, s])),
+	apps: new Map(listApps(db).map((a) => [a.id, a]))
+});
+
 function targetNow(
 	row: Pick<UptimeCheckRow, 'targetKind' | 'targetId'>,
-	db: Db
+	db: Db,
+	targets: Targets = loadTargets(db)
 ): { url: string; on: boolean; name: string } | null {
 	if (row.targetKind === 'site') {
-		const s = listSites(db).find((x) => x.id === row.targetId);
+		const s = row.targetId ? targets.sites.get(row.targetId) : undefined;
 		return s ? { url: siteUrl(s), on: s.enabled, name: s.name } : null;
 	}
 	if (row.targetKind === 'app') {
-		const a = listApps(db).find((x) => x.id === row.targetId);
+		const a = row.targetId ? targets.apps.get(row.targetId) : undefined;
 		return a ? { url: appUrl(a), on: true, name: a.name } : null;
 	}
 	return null;
@@ -66,9 +74,10 @@ function targetNow(
  * not run while the site is not published. An address check is left as it is.
  */
 export function syncChecks(db: Db = getDb()): void {
+	const targets = loadTargets(db);
 	for (const row of listChecks(db)) {
 		if (row.targetKind === 'url') continue;
-		const t = targetNow(row, db);
+		const t = targetNow(row, db, targets);
 		if (!t) {
 			db.delete(uptimeCheck).where(eq(uptimeCheck.id, row.id)).run();
 			if (row.state === 'down')
@@ -78,7 +87,7 @@ export function syncChecks(db: Db = getDb()): void {
 		const id = row.id;
 		// the address follows the target (a new domain, port or https) unless the user set it; a
 		// user's address that no longer belongs to the target (domain removed, port changed) too
-		const follow = !row.urlCustom || urlProblem(row, row.url, db) !== null;
+		const follow = !row.urlCustom || urlProblem(row, row.url, db, targets) !== null;
 		const url = follow ? t.url : row.url;
 		const urlCustom = follow ? false : row.urlCustom;
 		if (url === row.url && t.on === row.targetOn && urlCustom === row.urlCustom) continue;
@@ -158,7 +167,8 @@ export type NewCheckInput = z.infer<typeof newCheckInput>;
 export function urlProblem(
 	check: Pick<UptimeCheckRow, 'targetKind' | 'targetId'>,
 	url: string,
-	db: Db = getDb()
+	db: Db = getDb(),
+	targets: Targets = loadTargets(db)
 ): 'invalid' | 'host' | null {
 	let u: URL;
 	try {
@@ -170,10 +180,10 @@ export function urlProblem(
 	// any address: whether it is public is checked on every request (private ones are refused)
 	if (check.targetKind === 'url') return null;
 	if (check.targetKind === 'site') {
-		const site = listSites(db).find((s) => s.id === check.targetId);
+		const site = check.targetId ? targets.sites.get(check.targetId) : undefined;
 		return site && parseDomains(site).includes(u.hostname.toLowerCase()) ? null : 'host';
 	}
-	const app = listApps(db).find((a) => a.id === check.targetId);
+	const app = check.targetId ? targets.apps.get(check.targetId) : undefined;
 	return app && u.protocol === 'http:' && u.hostname === '127.0.0.1' && u.port === String(app.port)
 		? null
 		: 'host';

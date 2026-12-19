@@ -1,0 +1,19 @@
+// Bounded concurrency for work over many items (container stats, file stats, checks): at most
+// `limit` run at once, the next starts as soon as one ends, results keep the input order. Used by
+// the panel and the agent alike, so heavy fan-outs never grow with the number of items.
+export async function mapLimit<T, R>(
+	items: readonly T[],
+	limit: number,
+	fn: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+	const out = new Array<R>(items.length);
+	let next = 0;
+	const worker = async (): Promise<void> => {
+		while (next < items.length) {
+			const i = next++;
+			out[i] = await fn(items[i], i);
+		}
+	};
+	await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), items.length) }, worker));
+	return out;
+}

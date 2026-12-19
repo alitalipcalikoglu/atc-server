@@ -2,9 +2,10 @@
 // agent keeps under /opt/atc-server/runtimes. Under ATC_E2E_FAKE_STATS=1 everything is an
 // in-memory fake so the UI can be exercised without pm2.
 import type { ProcessSummary } from '#lib/apps.js';
-import { agent } from '#lib/server/agent/client.js';
+import { agent, agentHooks } from '#lib/server/agent/client.js';
+import { Cached } from '#lib/server/cache.js';
 import { streamOp } from '#lib/server/agent/stream.js';
-import { appEnv, ownsProcess, pm2Name, type AppRow } from '#lib/server/apps.js';
+import { appEnv, appOfProcess, ownsProcess, pm2Name, type AppRow } from '#lib/server/apps.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 import { pickNodeRelease, type NodeRelease } from '#lib/shared/node-range.js';
@@ -120,10 +121,25 @@ export function aggregateProcesses(all: readonly AppProcess[]): AppProcess | nul
 	};
 }
 
-async function allProcesses(): Promise<AppProcess[]> {
-	if (fake()) return [...fakeProcesses.values()];
-	return (await agent.call('pm2.list', {}, { timeoutMs: 15_000 })).processes;
-}
+/**
+ * pm2's process list, read once for everyone asking within a few seconds (the minute samples, the
+ * apps list, an app page): pm2 answers from its daemon, and each `jlist` costs it a full walk.
+ * Any op that starts, stops or replaces processes drops the reading at once.
+ */
+const pm2List = new Cached(
+	'pm2.list',
+	['apps', 'app'],
+	3_000,
+	async () => (await agent.call('pm2.list', {}, { timeoutMs: 15_000 })).processes
+);
+const PM2_CHANGES = new Set(['pm2.start', 'pm2.action', 'pm2.flush']);
+agentHooks.done.push((op) => {
+	if (PM2_CHANGES.has(op)) pm2List.invalidate();
+});
+
+// the E2E fake changes in memory and costs nothing to read: never cached
+const allProcesses = (): Promise<AppProcess[]> =>
+	fake() ? Promise.resolve([...fakeProcesses.values()]) : pm2List.get();
 
 /** Every pm2 process of the app (one, or one per ecosystem entry), entry names first. */
 export async function appProcessList(row: Pick<AppRow, 'id'>): Promise<AppProcess[]> {
@@ -140,10 +156,13 @@ export async function appProcess(row: Pick<AppRow, 'id'>): Promise<AppProcess | 
 export async function appProcesses(
 	ids: readonly string[]
 ): Promise<Map<string, AppProcess | null>> {
-	const all = await allProcesses();
-	return new Map(
-		ids.map((id) => [id, aggregateProcesses(all.filter((p) => ownsProcess(id, p.name)))])
-	);
+	// one pass over the list: each process goes to the app its name belongs to
+	const byApp = new Map<string, AppProcess[]>();
+	for (const p of await allProcesses()) {
+		const id = appOfProcess(p.name);
+		if (id !== null) byApp.set(id, [...(byApp.get(id) ?? []), p]);
+	}
+	return new Map(ids.map((id) => [id, aggregateProcesses(byApp.get(id) ?? [])]));
 }
 
 export type RuntimeEnv = { process: string; entry: string | null; pid: number; env: string[] };

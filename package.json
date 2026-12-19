@@ -12,6 +12,7 @@
 		"backup": "node scripts/backup.mjs",
 		"test:os": "bash scripts/os-test/run.sh",
 		"screenshots": "bash scripts/screenshots/run.sh",
+		"budget": "node scripts/resource-budget.mjs",
 		"build": "vite build && node scripts/build-agent.mjs",
 		"build:agent": "node scripts/build-agent.mjs",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && tsc -p agent/tsconfig.json",

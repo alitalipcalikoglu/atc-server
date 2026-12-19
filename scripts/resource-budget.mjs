@@ -1,0 +1,77 @@
+// Measures what the panel and the agent take from the server they manage, on an installed system:
+// memory (the services' cgroups: their own memory, children included, and the main process RSS),
+// CPU over a quiet window (the minute tasks included) and the database size. Compares the result with
+// scripts/resource-budget.json and fails naming each item over its limit.
+//   node scripts/resource-budget.mjs [--seconds 120] [--json]
+// Needs root (cgroup files, the database file) and a running installation.
+import { readFileSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const limits = JSON.parse(readFileSync(join(here, 'resource-budget.json'), 'utf8'));
+const arg = (name, fallback) => {
+	const i = process.argv.indexOf(name);
+	return i >= 0 ? process.argv[i + 1] : fallback;
+};
+const seconds = Number(arg('--seconds', '120'));
+const UNITS = { panel: 'atc-panel', agent: 'atc-agent' };
+const MB = 1024 * 1024;
+
+const cgroup = (unit) => `/sys/fs/cgroup/system.slice/${unit}.service`;
+const read = (path) => readFileSync(path, 'utf8');
+const field = (text, key) => Number(new RegExp(`^${key} (\\d+)$`, 'm').exec(text)?.[1] ?? NaN);
+const mainPid = (unit) => Number(read(`${cgroup(unit)}/cgroup.procs`).trim().split('\n')[0]);
+const rss = (pid) => field(read(`/proc/${pid}/status`).replace(/:\s+/g, ' ').replace(/ kB/g, ''), 'VmRSS') * 1024;
+const cpuUsec = (unit) => field(read(`${cgroup(unit)}/cpu.stat`), 'usage_usec');
+const anon = (unit) => field(read(`${cgroup(unit)}/memory.stat`), 'anon');
+
+function dbBytes() {
+	const env = read('/etc/atc-server/panel.env');
+	const path = /^DATABASE_URL=(.+)$/m.exec(env)?.[1]?.trim() ?? '/var/lib/atc-server/panel.db';
+	return ['', '-wal'].reduce((n, s) => {
+		try {
+			return n + statSync(path + s).size;
+		} catch {
+			return n;
+		}
+	}, 0);
+}
+
+const start = Object.fromEntries(Object.entries(UNITS).map(([k, u]) => [k, cpuUsec(u)]));
+const peak = { panel: 0, agent: 0 };
+const t0 = Date.now();
+while (Date.now() - t0 < seconds * 1000) {
+	for (const [k, u] of Object.entries(UNITS)) peak[k] = Math.max(peak[k], anon(u));
+	await new Promise((r) => setTimeout(r, 2000));
+}
+const elapsed = (Date.now() - t0) * 1000;
+const result = {};
+for (const [k, u] of Object.entries(UNITS))
+	result[k] = {
+		memoryMb: Math.round((peak[k] / MB) * 10) / 10,
+		rssMb: Math.round((rss(mainPid(u)) / MB) * 10) / 10,
+		cpuPercent: Math.round(((cpuUsec(u) - start[k]) / elapsed) * 1000) / 10
+	};
+result.databaseMb = Math.round((dbBytes() / MB) * 10) / 10;
+
+const over = [];
+for (const k of Object.keys(UNITS))
+	for (const [m, limit] of Object.entries(limits[k]))
+		if (result[k][m] > limit) over.push(`${k}.${m} ${result[k][m]} > ${limit}`);
+if (result.databaseMb > limits.databaseMb)
+	over.push(`databaseMb ${result.databaseMb} > ${limits.databaseMb}`);
+
+if (process.argv.includes('--json')) console.log(JSON.stringify(result));
+else {
+	for (const k of Object.keys(UNITS))
+		console.log(
+			`${k.padEnd(6)} memory ${result[k].memoryMb} MB (rss ${result[k].rssMb} MB)  cpu ${result[k].cpuPercent}% over ${seconds} s`
+		);
+	console.log(`db     ${result.databaseMb} MB`);
+}
+if (over.length) {
+	console.error(`over budget: ${over.join('; ')}`);
+	process.exit(1);
+}
+console.log('BUDGET: ok');

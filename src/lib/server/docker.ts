@@ -393,10 +393,11 @@ export function followContainerLogs(id: string, onLine: (l: LogLine) => void): (
 	return stream.close;
 }
 
-export async function containerStats(ids?: string[]): Promise<ContainerStats[]> {
+/** Every running container's stats, from the engine. */
+async function readStats(): Promise<ContainerStats[]> {
 	if (fake())
 		return [...fakeState.containers.values()]
-			.filter((c) => c.state === 'running' && (!ids || ids.includes(c.id)))
+			.filter((c) => c.state === 'running')
 			.map((c) => ({
 				id: c.id,
 				cpuPct: 1.5,
@@ -405,7 +406,22 @@ export async function containerStats(ids?: string[]): Promise<ContainerStats[]> 
 				netRx: 1024,
 				netTx: 2048
 			}));
-	return (await agent.call('docker.stats', { ids }, { timeoutMs: 30_000 })).stats;
+	return (await agent.call('docker.stats', {}, { timeoutMs: 30_000 })).stats;
+}
+
+/**
+ * The one collector of container stats: the Docker page, the container pages and the minute
+ * history sample all read the same reading, taken at most every 20 seconds, so more viewers or more
+ * pages never ask the engine more often.
+ */
+const statsCache = new Cached('docker.stats', ['docker'], 20_000, readStats);
+
+/** Stats of the running containers (`ids`: only these, by full or short id). */
+export async function containerStats(ids?: string[]): Promise<ContainerStats[]> {
+	const all = await statsCache.get();
+	if (!ids) return all;
+	const wanted = new Set(ids.flatMap((id) => [id, id.slice(0, 12)]));
+	return all.filter((s) => wanted.has(s.id) || wanted.has(s.id.slice(0, 12)));
 }
 
 // ---- images / volumes / prune ------------------------------------------------------------------

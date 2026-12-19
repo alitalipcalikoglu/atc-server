@@ -2,6 +2,7 @@
 // the host, so only the agent talks to it). Panel-managed containers carry `atc.managed=true` and
 // publish ports on 127.0.0.1 only; user compose projects go through the `docker compose` CLI after
 // the normalized config has been checked for root-equivalent settings. Research: docs/research/docker.md.
+import { mapLimit } from '../../../src/lib/shared/limit.ts';
 import http from 'node:http';
 import { access, createWriteStream, createReadStream, existsSync } from 'node:fs';
 import { constants } from 'node:fs';
@@ -973,26 +974,28 @@ defineOp('docker.logs.follow', async ({ id, tail }, ctx) => {
 	return { ended: true as const };
 });
 
+const STATS_PARALLEL = 4;
+
 defineOp('docker.stats', async ({ ids }) => {
 	const running =
 		ids ?? json<RawContainer[]>(await api('GET', '/containers/json')).map((c) => c.Id.slice(0, 12));
-	const stats = await Promise.all(
-		running.map(async (id) => {
-			try {
-				const s = json<RawStats>(
-					await api(
-						'GET',
-						`/containers/${encodeURIComponent(id)}/stats?${q({ stream: false, 'one-shot': true })}`,
-						undefined,
-						15_000
-					)
-				);
-				return { id, ...computeStats(s) };
-			} catch {
-				return null;
-			}
-		})
-	);
+	// each one-shot stats call makes the engine read the container's cgroup for a moment; a few at a
+	// time keep that flat however many containers run
+	const stats = await mapLimit(running, STATS_PARALLEL, async (id) => {
+		try {
+			const s = json<RawStats>(
+				await api(
+					'GET',
+					`/containers/${encodeURIComponent(id)}/stats?${q({ stream: false, 'one-shot': true })}`,
+					undefined,
+					15_000
+				)
+			);
+			return { id, ...computeStats(s) };
+		} catch {
+			return null;
+		}
+	});
 	return { stats: stats.filter((s): s is NonNullable<typeof s> => s !== null) };
 });
 

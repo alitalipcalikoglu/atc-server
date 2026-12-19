@@ -1,7 +1,7 @@
 // CPU and memory over time of what runs on the server (hosted apps, Docker containers): one sample
 // a minute, rolled into 15-minute averages for the week view. Every kind uses the same table, the
 // same rollup and the same retention; only what is sampled differs (app-usage.ts, container-usage.ts).
-import { and, desc, eq, gte, lt } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lt } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { usageSample } from '#lib/server/db/schema.js';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
@@ -126,27 +126,30 @@ export function usageHistory(
 		.map((r) => ({ at: r.at, cpu: Math.round(r.cpu * 10) / 10, mem: r.mem }));
 }
 
-/** The memory of the minute samples since `since`, oldest first. */
-export const recentMemory = (
+/** The memory of each target's minute samples since `since`, oldest first, in one query. */
+export function recentMemory(
 	kind: UsageKind,
-	target: string,
+	targets: readonly string[],
 	since: string,
 	db: Db = getDb()
-): number[] =>
-	db
-		.select({ mem: usageSample.memBytes })
+): Map<string, number[]> {
+	const out = new Map<string, number[]>();
+	const rows = db
+		.select({ target: usageSample.target, mem: usageSample.memBytes })
 		.from(usageSample)
 		.where(
 			and(
 				eq(usageSample.kind, kind),
-				eq(usageSample.target, target),
+				inArray(usageSample.target, [...targets]),
 				eq(usageSample.bucket, '1m'),
 				gte(usageSample.at, since)
 			)
 		)
 		.orderBy(usageSample.at)
-		.all()
-		.map((r) => r.mem);
+		.all();
+	for (const r of rows) out.set(r.target, [...(out.get(r.target) ?? []), r.mem]);
+	return out;
+}
 
 /** Forgets the history of a target that is gone (an app deleted, a container removed). */
 export function removeUsage(kind: UsageKind, target: string, db: Db = getDb()): void {

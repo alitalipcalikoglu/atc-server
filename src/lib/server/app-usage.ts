@@ -27,10 +27,18 @@ export function evaluateMemory(
 	now = new Date()
 ): void {
 	const since = new Date(now.getTime() - (MEMORY_WINDOW + 0.5) * MINUTE).toISOString();
-	for (const app of apps) {
-		const limit = memoryLimit(app);
-		if (limit === null) continue;
-		const recent = recentMemory('app', app.id, since, db);
+	const limited = apps.filter((a) => memoryLimit(a) !== null);
+	if (limited.length === 0) return;
+	// one query for every app with a limit, grouped here
+	const memory = recentMemory(
+		'app',
+		limited.map((a) => a.id),
+		since,
+		db
+	);
+	for (const app of limited) {
+		const limit = memoryLimit(app) as number;
+		const recent = memory.get(app.id) ?? [];
 		const latest = recent.at(-1);
 		if (latest === undefined) continue;
 		const pct = Math.round((latest / limit) * 100);

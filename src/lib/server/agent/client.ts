@@ -145,7 +145,9 @@ class AgentClient {
 			this.pending.set(id, { resolve, reject, onEvent: opts.onEvent, timer });
 			sock.write(JSON.stringify({ id, op, params }) + '\n');
 		}).finally(() => opts.signal?.removeEventListener('abort', onAbort));
-		return def.result.parse(raw) as OpResult<N>;
+		const result = def.result.parse(raw) as OpResult<N>;
+		for (const hook of agentHooks.done) hook(op);
+		return result;
 	}
 
 	/** True when the agent answers a ping; never throws. */
@@ -158,5 +160,8 @@ class AgentClient {
 		}
 	}
 }
+
+/** Called after every op that succeeded: caches of what an op changes drop their reading. */
+export const agentHooks: { done: ((op: OpName) => void)[] } = { done: [] };
 
 export const agent = new AgentClient();
