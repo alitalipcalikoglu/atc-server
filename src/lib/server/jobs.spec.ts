@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
 	cancelJob,
 	getJob,
+	HEAVY_JOB_MAX,
+	isHeavyJob,
 	JOB_MAX_LINES,
 	JobConflictError,
 	observeJob,
@@ -121,5 +123,66 @@ describe('jobs registry', () => {
 		expect([job.status, job.error]).toEqual(['failed', JOB_STOPPED]);
 		expect(cancelJob(job.id)).toBe(false);
 		expect(jobFailed(job)).toBe(false);
+	});
+	// builds, backups and pulls started together all loaded the disk and CPU at once
+	it('runs at most a few heavy jobs at once, the rest in order; work inside one never waits', async () => {
+		expect(isHeavyJob('deploy:app:shop')).toBe(true);
+		expect(isHeavyJob('backup.run')).toBe(true);
+		expect(isHeavyJob('caddy.cert:x')).toBe(false);
+		const gates: (() => void)[] = [];
+		let running = 0;
+		let most = 0;
+		const heavy = (n: number) =>
+			startJob(`docker.pull:img${n}`, async () => {
+				running++;
+				most = Math.max(most, running);
+				await new Promise<void>((r) => gates.push(r));
+				running--;
+			});
+		const all = [1, 2, 3, 4].map(heavy);
+		for (let i = 0; i < 5; i++) await tick();
+		expect(most).toBe(HEAVY_JOB_MAX);
+		expect(getJob(all[3].id)!.lines[0]).toMatch(/^waiting/);
+		// a heavy job started inside a running one does not wait for a slot
+		let inner = false;
+		const parent = startJob('store.update:x', async () => {
+			const child = startJob('backup.run', () => {
+				inner = true;
+				return Promise.resolve();
+			});
+			await new Promise((r) => setTimeout(r, 5));
+			return child.id;
+		});
+		while (gates.length) {
+			gates.shift()!();
+			for (let i = 0; i < 5; i++) await tick();
+		}
+		await new Promise((r) => setTimeout(r, 20));
+		expect(all.map((j) => getJob(j.id)!.status)).toEqual(['ok', 'ok', 'ok', 'ok']);
+		expect(getJob(parent.id)!.status).toBe('ok');
+		expect(inner).toBe(true);
+		expect(most).toBe(HEAVY_JOB_MAX);
+	});
+
+	it('lets a waiting heavy job be stopped before it starts', async () => {
+		const gates: (() => void)[] = [];
+		for (let n = 0; n < HEAVY_JOB_MAX; n++)
+			startJob(`docker.pull:i${n}`, () => new Promise<void>((r) => gates.push(r)));
+		let ran = false;
+		const waiting = startJob(
+			'docker.pull:late',
+			() => {
+				ran = true;
+				return Promise.resolve();
+			},
+			{ cancellable: true }
+		);
+		await tick();
+		expect(cancelJob(waiting.id)).toBe(true);
+		await tick();
+		expect(getJob(waiting.id)).toMatchObject({ status: 'failed', error: JOB_STOPPED });
+		for (const g of gates) g();
+		await new Promise((r) => setTimeout(r, 10));
+		expect(ran).toBe(false);
 	});
 });

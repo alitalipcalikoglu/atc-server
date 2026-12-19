@@ -89,6 +89,10 @@ export const settingSchemas = {
 	}),
 	/** Encrypted JSON of what the last backup found in Docker; a restore reads it out of that backup. */
 	docker_sources_enc: z.string().min(1),
+	/** When each backup repository was last pruned (repository id → ISO time). */
+	/** The scheduler's last minute tick: minutes after it are caught up on boot. */
+	scheduler_tick: z.iso.datetime(),
+	restic_pruned_at: z.record(z.string().max(64), z.string().max(40)),
 	/** Alert rules: thresholds and pacing. */
 	notify_rules: z.object({
 		diskPercent: z.number().int().min(50).max(99).default(90),

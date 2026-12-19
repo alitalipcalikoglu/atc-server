@@ -4,6 +4,18 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Değişenler
+
+- Ağır işler (derleme ve dağıtım, yedekleme ve geri yükleme, imaj çekme, yığın kurma, büyük dosya işlemleri, sistem güncellemesi) aynı anda en fazla iki tane çalışıyor. Sonrakiler sırayla bekliyor; bekleyen iş, günlüğünde neden beklediğini yazıyor ve beklerken durdurulabiliyor. Başka bir ağır işin içinden başlatılan iş (mağaza güncellemesinden önce alınan yedek gibi) sıra beklemiyor.
+- Mağazanın günlük imaj denetimi, birkaç kurulumun ortak kullandığı imajı kayıt deposuna bir kez soruyor.
+- Tek yığının yedeği (mağaza güncellemesinden önce alınan yedek) yalnızca o yığının kapsayıcılarını inceliyor. Kapsayıcılar en fazla dörderli gruplar hâlinde inceleniyor.
+- Yedek deposundaki ağır budama (`prune`) her yedekten sonra değil, her depo için haftada bir yapılıyor. Saklama kuralı (`forget`) her yedekte uygulanmaya devam ediyor.
+- Kaynak ölçümleri, makine yoğunken (işlemci %90'ın üzerinde ya da yük çekirdek sayısının iki katından fazla) ve canlı grafik açık değilken 5 yerine 15 saniyede bir alınıyor. Ölçümler artık üst üste binmiyor; bir sonraki ölçüm, önceki bittikten sonra zamanlanıyor.
+
+### Düzeltilenler
+
+- Zamanlanmış görevler, panelin kaçırdığı dakikaları telafi ediyor. Panel o dakikada yeniden başlıyor olsa (örneğin bir güncelleme sırasında) ya da bir süre yanıt veremese bile, son altı saat içinde zamanı gelmiş görevler (gece bakımı, yedek, mağaza denetimi) gün boyunca atlanmıyor; bir kez, gecikmeli olarak çalışıyor.
+
 ### Eklenenler
 
 - Panel veritabanına gece bakımı eklendi. Her gece yazma günlüğü (WAL) ana dosyaya işlenip sıfırlanıyor ve silinen kayıtların bıraktığı boş alan diske geri veriliyor. Haftada bir hızlı bütünlük denetimi yapılıyor; denetim hata bulursa "Panel veritabanında bütünlük hatası" adlı kritik bir bildirim gönderiliyor. İlk gece, dosya küçükse, boş alanın parça parça geri verilebilmesi için dosya bir kez yeniden yazılıyor.

@@ -143,17 +143,45 @@ export function liveReleases(db: Db = getDb()): string[] {
 	].filter((dir) => dir !== null);
 }
 
-/** The stacks and containers of the panel that hold data; none without a running Docker. */
-export async function listDockerSources(db: Db = getDb()): Promise<DockerSource[]> {
-	const stacks = listStacks(db);
-	const containers = (await listContainers(true)).filter(
-		(c) => stacks.some((s) => s.name === c.composeProject) || c.labels['atc.kind'] === 'container'
+/** Containers inspected at once while the sources are read. */
+const INSPECT_PARALLEL = 4;
+
+/**
+ * The stacks and containers of the panel that hold data; none without a running Docker. With
+ * `only`, just that stack and its containers are inspected (a backup before a store update).
+ */
+export async function listDockerSources(db: Db = getDb(), only?: string): Promise<DockerSource[]> {
+	const stacks = listStacks(db).filter((s) => only === undefined || s.name === only);
+	const containers = (await listContainers(true)).filter((c) =>
+		only === undefined
+			? stacks.some((s) => s.name === c.composeProject) || c.labels['atc.kind'] === 'container'
+			: c.composeProject === only
 	);
 	if (stacks.length === 0 && containers.length === 0) return [];
-	const details = await Promise.all(
-		containers.map(async (c) => [c.name, await inspectContainer(c.id)] as const)
-	);
+	const details: (readonly [string, Awaited<ReturnType<typeof inspectContainer>>])[] = [];
+	for (let i = 0; i < containers.length; i += INSPECT_PARALLEL)
+		details.push(
+			...(await Promise.all(
+				containers
+					.slice(i, i + INSPECT_PARALLEL)
+					.map(async (c) => [c.name, await inspectContainer(c.id)] as const)
+			))
+		);
 	return dockerSources(stacks, containers, await listVolumes(), new Map(details));
+}
+
+/** Pruning a repository rewrites its packs: once a week is enough, `forget` runs every time. */
+export const PRUNE_EVERY_MS = 7 * 86_400_000;
+export function pruneDue(db: Db, repoId: string, now: Date): boolean {
+	const last = getSetting('restic_pruned_at', db)?.[repoId];
+	return !last || now.getTime() - Date.parse(last) >= PRUNE_EVERY_MS;
+}
+function markPruned(db: Db, repoId: string, now: Date): void {
+	setSetting(
+		'restic_pruned_at',
+		{ ...getSetting('restic_pruned_at', db), [repoId]: now.toISOString() },
+		db
+	);
 }
 
 /** The restic stdin command for a managed database dump through `docker exec`. */
@@ -331,7 +359,7 @@ type Deps = {
 	db?: Db;
 	agent?: AgentLike;
 	now?: () => Date;
-	docker?: (db: Db) => Promise<DockerSource[]>;
+	docker?: (db: Db, only?: string) => Promise<DockerSource[]>;
 	/** Writes the consistent copy of the panel database; returns where. */
 	copyPanel?: (db: Db) => Promise<string>;
 };
@@ -543,13 +571,15 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 	}
 	// retention is skipped when nothing was saved: there is nothing new to keep
 	if (saved > 0) {
-		emit('apply retention');
+		const prune = pruneDue(run.db, repo.id, run.now());
+		emit(prune ? 'apply retention and prune' : 'apply retention');
 		await recorded(run, repo.id, 'forget', trigger, async () => {
 			const r = await a.call(
 				'restic.forget',
-				{ repo: repo.spec, policy: plan.policy, tags: [], prune: true, dryRun: false },
+				{ repo: repo.spec, policy: plan.policy, tags: [], prune, dryRun: false },
 				{ ...unlimited, onEvent: progressLines(emit) }
 			);
+			if (prune) markPruned(run.db, repo.id, run.now());
 			emit(`retention: kept ${r.kept}, removed ${r.removed}`);
 			return { result: r, record: { log: `kept ${r.kept}, removed ${r.removed}` } };
 		}).catch((e: unknown) => emit(`retention failed: ${message(e)}`));
@@ -611,7 +641,7 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 			const { stack } = deps;
 			const all =
 				includeDocker || stack
-					? await (deps.docker ?? listDockerSources)(db).catch((e: unknown) => {
+					? await (deps.docker ?? listDockerSources)(db, stack).catch((e: unknown) => {
 							emit(`docker skipped: ${message(e)}`);
 							return [];
 						})

@@ -462,11 +462,14 @@ export function composeImages(compose: string): string[] {
 	return [...out];
 }
 
+/** Images asked about in one agent call; the agent asks the registries one image at a time. */
+const IMAGES_PER_CALL = 25;
+
 /**
  * The daily look at the store: reads the sources own templates were imported from (a changed compose
- * file waits for the admin), then
- * asks the registry, with HEAD requests only, whether the tags of each install have newer images
- * than the ones pulled. One install at a time; a failing registry only leaves that install as it was.
+ * file waits for the admin), then asks the registries, with HEAD requests only, whether the tags of
+ * the installs have newer images than the ones pulled. An image several installs share is asked
+ * about once; a failing registry only leaves the installs that use it as they were.
  */
 export async function checkStoreUpdates(
 	db: Db = getDb(),
@@ -476,16 +479,24 @@ export async function checkStoreUpdates(
 		agent.call('docker.image.updates', { images }, { timeoutMs: 120_000 })
 ): Promise<{ checked: number; updates: number }> {
 	await sources(db).catch(() => undefined);
+	const installs = listInstalls(db).map((row) => {
+		const t = findTemplate(templateRef(row.source as StoreSource, row.templateId), db)?.template;
+		return { row, images: t ? composeImages(t.compose).slice(0, 50) : [] };
+	});
+	const unique = [...new Set(installs.flatMap((i) => i.images))];
+	const answers = new Map<string, OpResult<'docker.image.updates'>['images'][number]>();
+	for (let i = 0; i < unique.length; i += IMAGES_PER_CALL) {
+		const r = await ask(unique.slice(i, i + IMAGES_PER_CALL)).catch(() => null);
+		for (const a of r?.images ?? []) answers.set(a.image, a);
+	}
 	let checked = 0;
 	let updates = 0;
-	for (const row of listInstalls(db)) {
-		const t = findTemplate(templateRef(row.source as StoreSource, row.templateId), db)?.template;
-		const images = t ? composeImages(t.compose).slice(0, 50) : [];
-		if (images.length === 0) continue;
-		const r = await ask(images).catch(() => null);
-		if (!r) continue;
+	for (const { row, images } of installs) {
 		// a registry that did not answer says nothing about its image
-		const known = r.images.filter((i) => i.error === null);
+		const known = images.flatMap((i) => {
+			const a = answers.get(i);
+			return a && a.error === null ? [a] : [];
+		});
 		if (known.length === 0) continue;
 		const update = known.some((i) => i.update);
 		checked++;

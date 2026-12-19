@@ -14,6 +14,20 @@ export type Range = RangeValue;
 export const RANGES: readonly Range[] = RANGE_VALUES;
 
 export const SAMPLE_MS = 5_000;
+/** The pause between samples while the machine is busy and no one watches the live charts. */
+export const BUSY_SAMPLE_MS = 15_000;
+
+/**
+ * How long to wait before the next sample: the usual 5 s, or 15 s while the machine is busy (CPU
+ * over 90 % or a load above twice the cores) and no page shows live figures: the sampler then
+ * stays out of the way of the work, and the minute averages still have several samples each.
+ */
+export function nextSampleMs(s: Stats | null, watching: boolean): number {
+	if (!s || watching) return SAMPLE_MS;
+	const cores = Math.max(1, s.cpu.cores.length);
+	const busy = s.cpu.usagePct >= 90 || (s.loadavg[0] ?? 0) > 2 * cores;
+	return busy ? BUSY_SAMPLE_MS : SAMPLE_MS;
+}
 const RETENTION_MS = { raw: 2 * 3600_000, '1m': 48 * 3600_000, '15m': 30 * 86_400_000 } as const;
 const BUCKET_MS = { '1m': 60_000, '15m': 900_000 } as const;
 
@@ -168,7 +182,15 @@ async function tick(): Promise<void> {
 
 export function startSampler(): void {
 	if (timer) return;
-	void tick();
-	timer = setInterval(() => void tick(), SAMPLE_MS);
+	// the next sample is timed from the end of the last one: a slow agent never piles them up
+	const loop = (): void => {
+		void tick()
+			.catch((err: unknown) => log.warn({ err }, 'metrics sample failed'))
+			.finally(() => {
+				timer = setTimeout(loop, nextSampleMs(latestStats, listeners.size > 0));
+				timer.unref();
+			});
+	};
+	timer = setTimeout(loop, 0);
 	timer.unref();
 }

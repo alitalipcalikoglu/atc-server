@@ -263,4 +263,43 @@ describe('image updates', () => {
 		await checkStoreUpdates(db, new Date(), refresh, ask);
 		expect(db.select().from(storeInstall).get()!.imageUpdate).toBe(false);
 	});
+
+	// the daily check asked the registry again for every install that used the same image
+	it('asks about an image several installs share once', async () => {
+		const at = new Date().toISOString();
+		for (const name of ['blog-a', 'blog-b']) {
+			db.insert(stack)
+				.values({ name, dir: `/x/${name}`, createdAt: at, updatedAt: at })
+				.run();
+			db.insert(storeInstall)
+				.values({
+					stack: name,
+					source: 'builtin',
+					templateId: 'ghost',
+					name: 'Ghost',
+					color: '#000000',
+					version: '1.0.0',
+					valuesEnc: 'x',
+					createdAt: at,
+					updatedAt: at
+				})
+				.run();
+		}
+		const asked: string[] = [];
+		const ask = (images: string[]) => {
+			asked.push(...images);
+			return Promise.resolve({
+				images: images.map((image) => ({
+					image,
+					local: 'sha256:a',
+					remote: 'sha256:a',
+					update: false,
+					error: null
+				}))
+			});
+		};
+		const r = await checkStoreUpdates(db, new Date(), () => Promise.resolve(0), ask);
+		expect(r.checked).toBeGreaterThanOrEqual(2);
+		expect(asked.filter((i) => i === 'ghost:6')).toHaveLength(1);
+	});
 });

@@ -56,4 +56,23 @@ describe('cron', () => {
 		expect(runs).toBe(2);
 		stopScheduler();
 	});
+	// a nightly task whose minute fell in a panel restart (an update at 03:29) did not run that day
+	it('catches up the minutes it did not tick, each task once', async () => {
+		stopScheduler();
+		const ran: string[] = [];
+		schedule('night', '30 3 * * *', () => (ran.push('night'), Promise.resolve()));
+		schedule('minute', '* * * * *', () => (ran.push('minute'), Promise.resolve()));
+		schedule('noon', '0 12 * * *', () => (ran.push('noon'), Promise.resolve()));
+		expect(tick(at('2026-12-14T03:33:01'), at('2026-12-14T03:28:01')).sort()).toEqual([
+			'minute',
+			'night'
+		]);
+		await new Promise((r) => setTimeout(r, 0));
+		// only the last CATCH_UP_MS: yesterday's 03:30 is not run again, today's 12:00 is
+		expect(tick(at('2026-12-15T12:30:01'), at('2026-12-14T03:00:00')).sort()).toEqual([
+			'minute',
+			'noon'
+		]);
+		stopScheduler();
+	});
 });

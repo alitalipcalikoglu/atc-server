@@ -9,7 +9,10 @@ import {
 	rollup,
 	toPoint,
 	type Point,
-	type Stats
+	type Stats,
+	nextSampleMs,
+	SAMPLE_MS,
+	BUSY_SAMPLE_MS
 } from './metrics.js';
 
 const stats = (at: string, cpu: number): Stats => ({
@@ -70,5 +73,17 @@ describe('metrics', () => {
 		await prune(db, base + 3 * 3600_000);
 		expect(history('1h', db, base + 3 * 3600_000)).toHaveLength(0);
 		expect(history('7d', db, base + 3 * 3600_000)).toHaveLength(1);
+	});
+	it('samples less often while the machine is busy and no one watches', () => {
+		const stats = (usagePct: number, load: number) =>
+			({ cpu: { usagePct, cores: [0, 0] }, loadavg: [load, 0, 0] }) as unknown as Parameters<
+				typeof nextSampleMs
+			>[0];
+		expect(nextSampleMs(null, false)).toBe(SAMPLE_MS);
+		expect(nextSampleMs(stats(20, 1), false)).toBe(SAMPLE_MS);
+		expect(nextSampleMs(stats(95, 1), false)).toBe(BUSY_SAMPLE_MS);
+		expect(nextSampleMs(stats(20, 5), false)).toBe(BUSY_SAMPLE_MS);
+		// a page with live charts keeps the usual pace
+		expect(nextSampleMs(stats(95, 5), true)).toBe(SAMPLE_MS);
 	});
 });

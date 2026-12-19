@@ -413,6 +413,12 @@ describe('backups', () => {
 		const ops = calls.map((c) => c.op);
 		expect(ops.filter((o) => o === 'restic.backup')).toHaveLength(2);
 		expect(ops.at(-1)).toBe('restic.forget');
+		// the first run prunes; the next one in the same week only forgets
+		const prunes = () =>
+			calls
+				.filter((c) => c.op === 'restic.forget')
+				.map((c) => (c.params as { prune: boolean }).prune);
+		expect(prunes()).toEqual([true]);
 		const runs = listRuns(10, db);
 		expect(runs.map((r) => [r.kind, r.status, r.trigger])).toEqual([
 			['forget', 'ok', 'manual'],
@@ -421,6 +427,12 @@ describe('backups', () => {
 		]);
 		expect(runs[2].snapshotId).toMatch(/^filessnap/);
 		expect(runs[2].bytes).toBe(100);
+		// pruning rewrote the repository after every backup: now once a week
+		await done(runBackup('manual', { db, agent: fakeAgent(calls) }));
+		expect(prunes()).toEqual([true, false]);
+		const week = new Date(Date.now() + 7 * 86_400_000 + 1000);
+		await done(runBackup('manual', { db, agent: fakeAgent(calls), now: () => week }));
+		expect(prunes()).toEqual([true, false, true]);
 	});
 
 	it('dumps the databases of a stack and copies the rest; a failed dump falls back to the files', async () => {

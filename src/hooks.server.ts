@@ -34,6 +34,7 @@ import { startContainerSites } from '#lib/server/container-sites.js';
 import { applyCaddyOnBoot, applyVpnOnBoot } from '#lib/server/sites.js';
 import { applyVpn } from '#lib/server/vpn/apply.js';
 import { syncTasksOnBoot } from '#lib/server/tasks.js';
+import { getSetting, setSetting } from '#lib/server/settings.js';
 import { startScheduler } from '#lib/server/scheduler.js';
 import {
 	closeInterruptedRuns,
@@ -66,7 +67,13 @@ if (!building) {
 	startNotifications();
 	startUpdateChecks();
 	registerMaintenance();
-	startScheduler();
+	startScheduler({
+		load: () => {
+			const at = getSetting('scheduler_tick');
+			return at ? new Date(at) : null;
+		},
+		save: (at) => setSetting('scheduler_tick', at.toISOString())
+	});
 	if (process.env.NODE_ENV === 'production') {
 		if (isSetupDone()) {
 			void applyCaddyOnBoot();
