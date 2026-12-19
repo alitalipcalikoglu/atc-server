@@ -8,16 +8,17 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import DeployTab from './DeployTab.svelte';
 	import SettingsTab from './SettingsTab.svelte';
+	import AccessTab from './AccessTab.svelte';
 	import type { PageProps } from './$types';
 	import PageTabs from '#lib/components/app/PageTabs.svelte';
 	import { href } from '#lib/href.js';
 
 	let { data }: PageProps = $props();
 
-	const tabs = ['deploy', 'releases', 'settings'] as const;
 	const tabLabels = {
 		deploy: m.sites_tab_deploy,
 		releases: m.sites_tab_releases,
+		access: m.sites_tab_access,
 		settings: m.sites_tab_settings
 	};
 	let jobId = $state<string | null>(null);
@@ -37,7 +38,7 @@
 	{/snippet}
 </PageHeader>
 
-<PageTabs {tabs} labels={tabLabels} value={data.tab}>
+<PageTabs tabs={data.tabs} labels={tabLabels} value={data.tab}>
 	{#snippet children(t: keyof typeof tabLabels)}
 		{#if t === 'deploy'}
 			<DeployTab
@@ -55,6 +56,10 @@
 				rollbackDescription={(release: string) => m.sites_rollback_desc({ release })}
 				onjob={(id: string) => (jobId = id)}
 			/>
+		{:else if t === 'access'}
+			{#if data.rules}
+				<AccessTab site={data.site} rules={data.rules} />
+			{/if}
 		{:else}
 			<SettingsTab site={data.site} apps={data.apps} targets={data.targets} />
 		{/if}

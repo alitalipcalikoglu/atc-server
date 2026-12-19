@@ -3,6 +3,7 @@
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
+import { siteRules } from '#lib/server/site-rules.js';
 import {
 	generateCaddyConfig,
 	domainSchema,
@@ -265,7 +266,8 @@ export function toCaddySites(
 				root: r.root ?? `${SITES_DIR}/${r.id}/current`,
 				tls: r.tls,
 				spa: r.spa,
-				enabled: r.enabled
+				enabled: r.enabled,
+				...(r.rules ? { rules: siteRules(r) } : {})
 			});
 		else if (r.kind === 'proxy' && r.upstream)
 			out.push({
@@ -275,7 +277,8 @@ export function toCaddySites(
 				upstream: r.upstream,
 				tls: r.tls,
 				spa: false,
-				enabled: r.enabled
+				enabled: r.enabled,
+				...(r.rules ? { rules: siteRules(r) } : {})
 			});
 		else if (r.kind === 'container')
 			out.push({
@@ -285,7 +288,8 @@ export function toCaddySites(
 				upstream: r.upstream ?? undefined,
 				tls: r.tls,
 				spa: false,
-				enabled: r.enabled
+				enabled: r.enabled,
+				...(r.rules ? { rules: siteRules(r) } : {})
 			});
 		else if (r.kind === 'app' && r.appId && ports.has(r.appId))
 			out.push({
@@ -295,7 +299,8 @@ export function toCaddySites(
 				upstream: `127.0.0.1:${ports.get(r.appId)}`,
 				tls: r.tls,
 				spa: false,
-				enabled: r.enabled
+				enabled: r.enabled,
+				...(r.rules ? { rules: siteRules(r) } : {})
 			});
 	}
 	return out;

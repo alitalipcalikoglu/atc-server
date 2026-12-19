@@ -41,8 +41,8 @@
 | 33 | Erişilebilirlik izleme | tamam (2026-12-19) |
 | 34 | Denetim günlüğü ekranı | tamam (2026-12-19) |
 | 35 | Uygulama başına kaynak geçmişi | tamam (2026-12-19) |
-| 36 | Site ayarları | sürüyor |
-| 37 | Zamanlanmış görevler | bekliyor |
+| 36 | Site ayarları | tamam (2026-12-19) |
+| 37 | Zamanlanmış görevler | sürüyor |
 | 38 | DNS sağlayıcı + joker sertifika | bekliyor |
 
 ## Karar kaydı
@@ -201,4 +201,5 @@
 - 2026-12-19 — **Denetim günlüğü (faz 34):** ad "Denetim günlüğü" (Bakım sekmesindeki mevcut terim; plandaki "denetim kaydı" yerine, tek terim kuralı). Ayarlar'da sekme, `requireSudo` arkasında. Bölüm = eylemin ilk parçası (`src/lib/audit.ts` `AUDIT_AREAS`), eşleşmeyen "Diğer". Süzgeçler URL'de (bozuk değer atılır), sayfa 50, `audit_log_at_idx` üzerinden. CSV en çok 100 000 satır; `= + - @` ile başlayan hücreler `'` ile etkisizleştirilir; dışa aktarma da denetim günlüğüne yazılır. Sayfalama için `ListPagination` (URL bağlantılı önceki/sonraki).
 - 2026-12-19 — **Genel yükleme çubuğu (kullanıcı bildirdi):** `FormSubmit`/`PageSubmit` hiç `track` etmiyordu; artık tıklamadan sayfa verisi yeniden gelene kadar `begin()` ile izleniyor ve düğme o süre `busy`. `FormDialog` pencereyi `onsettled`'de (yenilemeden sonra) kapatıyor, `ConfirmButton` `onconfirm` bir söz döndürürse pencereyi o bitene kadar dönen düğmeyle açık tutuyor (`ConfirmForm` bunu `onend` ile sağlıyor). Kullanıcının başlattığı tüm `fetch` okumaları `track` içinde; zamanlayıcı yoklamaları ve yazarken önizlemeler (cron önizlemesi, iş tepsisi, güncelleme ilerlemesi, cihaz kodu) kural gereği sessiz.
 - 2026-12-19 — **Uygulama kaynak geçmişi (faz 35):** yalnız pm2 uygulamaları (kapsayıcıların anlık değerleri Docker sayfasında zaten var; geçmişleri kapsam dışı). `app_usage_sample` (`1m` 48 saat, `15m` sunucu ölçümleriyle aynı saklama, uygulamayla birlikte silinir). Görev `apps.usage` her dakika, E2E sahte modunda da (grafik için). Uyarı `app.memory` yalnız `max_memory` ayarlıysa: 10 dakika boyunca ≥ %85 → uyarı, < %75 → çözülür. Dönem etiketleri `src/lib/ranges.ts`'te tek yerde (`server_range_*` anahtarları).
+- 2026-12-19 — **Site erişim ve yönlendirme (faz 36):** kurallar `site.rules` JSON sütununda (`siteRulesSchema`), Caddy'de sitenin rotası içinde alt rota: başlıklar → IP izin listesi (`client_ip`, 403) → bakım (503, `Retry-After: 3600`) → yönlendirmeler (`path`) → parola (`http_basic`, argon2id m=19456 t=2, `hash_cache`) → sitenin kendi işleyicileri. www ↔ çıplak ad yönlendirmesi ayrı rota ve yalnız iki ad da sitenin alan adıysa (sertifikası olmayan ada yönlendirme yapılmaz). Caddy yer tutucuları (`{env.*}`) sızmasın diye kural değerlerinde `{}` reddedilir, bakım metninde HTML olarak kaçışlanır. Caddy reddederse eski kurallar geri yazılır. Gerçek Caddy 2.11 ile denendi (301/302, 401/200, 403, 503). Site sayfası artık her site türü için açık: statik → dağıtım, sürümler, erişim, ayarlar; diğerleri → erişim, ayarlar. Parola metni `plan.md`'deki bcrypt yerine argon2id (Caddy 2.10+ destekler, panel zaten argon2 kullanıyor).
 

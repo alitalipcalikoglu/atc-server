@@ -21,7 +21,7 @@ Bütün sayfalar ve pencereler: [ekran görüntüleri](docs/ekran-goruntuleri/RE
 | **Sunucu** | Canlı işlemci, bellek, disk ve ağ kullanımı; uzak disk bağlama (SMB, NFS, SFTP, S3, WebDAV); saat, dil, DNS, takas alanı ve otomatik güvenlik yamaları |
 | **Servisler** | systemd servisleri, süreçler, sistem günlüğü, paket güncellemeleri |
 | **Terminal ve Dosyalar** | Tarayıcıda kabuk; dosya yükleme, düzenleme, kopyalama, taşıma, arşivleme |
-| **Siteler** | Statik site, ters vekil ya da uygulama yayınlama; otomatik HTTPS, sertifika takibi, eski sürüme dönme; erişilebilirlik izleme ve yanıt süresi grafiği, site çökünce bildirim |
+| **Siteler** | Statik site, ters vekil ya da uygulama yayınlama; otomatik HTTPS, sertifika takibi, eski sürüme dönme; erişilebilirlik izleme ve yanıt süresi grafiği, site çökünce bildirim; www yönlendirmesi, özel yönlendirmeler, parola koruması, IP izin listesi, bakım sayfası, yanıt başlıkları |
 | **Uygulamalar** | Node uygulamaları: GitHub hesabından, Git deposundan ya da arşivden dağıtım; push gelince otomatik dağıtım (GitHub, GitLab, Gitea); npm, pnpm, Yarn ve Bun; uygulama başına Node sürümü, ortam değişkenleri, canlı günlük; işlemci ve bellek geçmişi, bellek sınırına yaklaşınca uyarı |
 | **Docker** | Kapsayıcılar, imajlar, birimler, ağlar ve Compose yığınları; imaj arama, konsol, günlük |
 | **Veritabanları** | PostgreSQL, MariaDB, Redis ve Valkey: kurma, bağlantı bilgisi, yedek alma ve geri yükleme |

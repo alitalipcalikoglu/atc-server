@@ -5,6 +5,11 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Eklenenler
+- Site sayfasında "Erişim ve yönlendirme" sekmesi; her site türünde (statik, proxy, uygulama, kapsayıcı) var. Proxy, uygulama ve kapsayıcı siteleri de artık listeden açılan bir sayfaya sahip.
+- www yönlendirmesi (example.com ↔ www.example.com, yol ve sorgu korunur) ve özel yönlendirmeler (`/eski /yeni 301`, `/blog/*` gibi önekler, 301 ya da 302).
+- Parola koruması (kullanıcı adı ve parola; parola yalnız argon2id özeti olarak saklanır), IP izin listesi (adres ya da ağ; diğerleri 403 alır).
+- Bakım sayfası: açıkken ziyaretçiler kendi yazdığınız metni görür (503, `Retry-After`). Yanıt başlıkları: her yanıta eklenecek başlıklar.
+- Her değişiklik Caddy'ye hemen yüklenir; Caddy kabul etmezse eski kurallar yerinde kalır. Hatalı satır numarasıyla gösterilir.
 - Uygulama kaynak geçmişi: uygulamanın Genel bakış sekmesinde son 1 saat, 24 saat ve 7 gün için işlemci ve bellek grafiği. Ölçüm dakikada birdir ve uygulamanın bütün süreçleri toplanır.
 - Bellek, yeniden başlatma sınırının %85'inin üstünde 10 dakika kalırsa "bellek sınırına yakın" uyarısı gider; %75'in altına inince kapanır.
 - Denetim günlüğü (Ayarlar › Denetim günlüğü): panelden yapılan her değişikliğin kimin tarafından, ne zaman, hangi adresten yapıldığı listelenir.

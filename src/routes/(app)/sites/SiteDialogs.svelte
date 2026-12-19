@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { siteDeleteDesc } from '#lib/sites-labels.js';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
@@ -135,9 +136,7 @@
 		bind:open={dialogs.delete.open}
 		danger
 		title={m.sites_delete_title({ name: site.name })}
-		description={site.kind === 'static'
-			? m.sites_delete_desc_static({ domains, dir: `/srv/sites/${site.id}` })
-			: m.sites_delete_desc({ domains, dir: `/srv/sites/${site.id}` })}
+		description={siteDeleteDesc(site)}
 		action={act('delete')}
 		fields={{ id: site.id }}
 		submitLabel={m.sites_delete_submit()}

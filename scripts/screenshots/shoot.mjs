@@ -52,6 +52,7 @@ const SHOTS = [
 	['yedekler-plan', 'Yedekler › Plan', '/backups?tab=plan'],
 	['yedekler-icindekiler', 'Yedeğin içindekiler', 'contents'],
 	['yedekler-geri-yukle', 'Yedekten geri yükleme', 'contents', 'Geri yükle…'],
+	['site-erisim', 'Site › Erişim ve yönlendirme', '/sites/tanitim?tab=access'],
 	['siteler-izleme', 'Siteler › İzleme', '/sites?tab=monitor'],
 	[
 		'siteler-izleme-gecmis',

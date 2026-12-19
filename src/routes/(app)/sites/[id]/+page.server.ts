@@ -19,10 +19,15 @@ import { getSite, siteView } from '#lib/server/sites.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
 import { deployHookActions, hookView } from '#lib/server/deploy-hook-actions.js';
+import { rulesView } from '#lib/server/site-rules.js';
+import { siteRulesActions } from '#lib/server/site-rules-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 
-const TABS = ['deploy', 'releases', 'settings'] as const;
+const TABS = ['deploy', 'releases', 'access', 'settings'] as const;
+/** Only a static site has deploys and releases; every site has access rules and settings. */
+const tabsFor = (kind: string): readonly (typeof TABS)[number][] =>
+	kind === 'static' ? TABS : ['access', 'settings'];
 
 const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -30,17 +35,18 @@ export const load: PageServerLoad = async (event) => {
 	event.depends(REFRESH.site);
 	requireSudo(event);
 	const row = getSite(event.params.id);
-	// an unknown id or a proxy/app site has no deploys: back to the list (also after a delete)
-	if (!row || row.kind !== 'static') redirect(303, localizeHref('/sites'));
-	const tab = z
-		.enum(TABS)
-		.catch('deploy')
-		.parse(event.url.searchParams.get('tab') ?? undefined);
+	// an unknown id: back to the list (also after a delete)
+	if (!row) redirect(303, localizeHref('/sites'));
+	const tabs = tabsFor(row.kind);
+	const asked = event.url.searchParams.get('tab');
+	const tab = tabs.find((t) => t === asked) ?? tabs[0];
 	const source = siteSource(row);
 	// only the settings tab offers the app picker
 	const apps = tab === 'settings' ? listApps().map((a) => ({ id: a.id, name: a.name })) : [];
 	return {
 		tab,
+		tabs,
+		rules: tab === 'access' ? rulesView(row) : null,
 		apps,
 		site: siteView(row),
 		targets: tab === 'settings' ? await containerTargets() : [],
@@ -56,7 +62,8 @@ export const load: PageServerLoad = async (event) => {
 					? { kind: 'archive' as const }
 					: null,
 		current: currentSiteRelease(row.id),
-		hook: tab === 'deploy' ? hookView('site', row.id, event.url.origin) : null,
+		hook:
+			tab === 'deploy' && row.kind === 'static' ? hookView('site', row.id, event.url.origin) : null,
 		releases:
 			tab === 'releases'
 				? listDeploySummaries(row.id, 20, undefined, 'site').map((d) => ({
@@ -111,6 +118,7 @@ function startSiteDeploy(
 export const actions: Actions = {
 	update: updateSiteAction,
 	delete: deleteSiteAction,
+	...siteRulesActions(),
 	...deployHookActions('site', (event) => {
 		const row = ownSite(event.params.id ?? '');
 		return { id: row.id, source: siteSource(row) };

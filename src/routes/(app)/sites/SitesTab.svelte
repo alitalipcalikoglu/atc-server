@@ -64,7 +64,7 @@
 
 {#snippet siteCell(s: Row)}
 	{@const d = domainSummary(s.domains)}
-	<RowTitle name={s.name} href={s.kind === 'static' ? href(`/sites/${s.id}`) : undefined}>
+	<RowTitle name={s.name} href={href(`/sites/${s.id}`)}>
 		<StatusBadge tone="info" text={kindLabels[s.kind]()} />
 		<span
 			data-testid="site-cert"

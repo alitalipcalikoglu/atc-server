@@ -650,3 +650,119 @@ ownTest(
 		await expect(siteRow(page, id)).toHaveCount(0);
 	}
 );
+
+ownTest(
+	'access and redirects: rules are checked, saved and shown on every kind of site',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		const id = `rules-${project(t)}`;
+		const bare = domain('rules', t);
+		await createStatic(page, `Rules ${project(t)}`, bare);
+		await page.goto(`/sites/${id}?tab=access`);
+		await hydrated(page);
+		await expect(page).toHaveTitle(/Erişim ve yönlendirme/);
+
+		// a www redirect needs both names; a broken line is named and nothing is saved
+		await page.getByRole('button', { name: 'Düzenle…' }).first().click();
+		let dialog = page.getByRole('dialog');
+		await dialog.getByRole('combobox', { name: 'Alan adı yönlendirmesi' }).click();
+		await page.getByRole('option', { name: /^www'lu adrese yönlendir/ }).click();
+		await dialog.getByLabel('Özel yönlendirmeler').fill('/old /new\n/x {env.APP_KEY}');
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toContainText('hem çıplak ad hem de www');
+		await dialog.getByRole('combobox', { name: 'Alan adı yönlendirmesi' }).click();
+		await page.getByRole('option', { name: 'Alan adı yönlendirmesi yok' }).click();
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toContainText('Satır 2: hedef');
+		await dialog
+			.getByLabel('Özel yönlendirmeler')
+			.fill('# moved\n/old /new\n/blog/* https://blog.example.com 302');
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toBeHidden();
+		await expect(page.getByText('Yönlendirmeler kaydedildi')).toBeVisible();
+		await expect(page.getByText('2 özel yönlendirme')).toBeVisible();
+
+		// headers that the server owns are refused
+		await page.getByRole('button', { name: 'Düzenle…' }).nth(1).click();
+		dialog = page.getByRole('dialog');
+		await dialog.getByLabel('Başlıklar').fill('Content-Length: 1');
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toContainText('Satır 1: bu başlığı sunucu kendisi yönetir');
+		await dialog.getByLabel('Başlıklar').fill('X-Frame-Options: DENY');
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toBeHidden();
+		await expect(page.getByText('1 başlık her yanıta eklenir')).toBeVisible();
+
+		// password protection: the password is never shown again, removing it asks first
+		await page.getByRole('button', { name: 'Parola koy…' }).click();
+		dialog = page.getByRole('dialog');
+		await dialog.getByRole('textbox', { name: 'Kullanıcı adı' }).fill('bob');
+		await dialog.getByLabel('Parola', { exact: true }).fill('short');
+		await dialog.getByRole('button', { name: 'Parolayı kaydet' }).click();
+		await expect(dialog).toContainText('8-128 karakter');
+		await dialog.getByLabel('Parola', { exact: true }).fill('a long password');
+		await dialog.getByRole('button', { name: 'Parolayı kaydet' }).click();
+		await expect(dialog).toBeHidden();
+		await expect(page.getByTestId('site-auth')).toContainText('Açık: bob');
+		await page.getByRole('button', { name: 'Korumayı kaldır' }).click();
+		const confirm = page.getByRole('alertdialog');
+		await expect(confirm).toContainText(bare);
+		await confirm.getByRole('button', { name: 'Korumayı kaldır' }).click();
+		await expect(page.getByTestId('site-auth')).toContainText('Kapalı');
+
+		// the allowlist takes addresses and networks only
+		await page.getByRole('button', { name: 'Düzenle…' }).nth(2).click();
+		dialog = page.getByRole('dialog');
+		await dialog.getByLabel('İzinli adresler').fill('203.0.113.7\nexample.com');
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toContainText('Satır 2: geçerli bir IP adresi');
+		await dialog.getByLabel('İzinli adresler').fill('203.0.113.7\n10.0.0.0/8');
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toBeHidden();
+		await expect(page.getByText('Yalnız 2 adres ya da ağdan açılır')).toBeVisible();
+
+		// the maintenance page is a service-affecting switch: it asks, names the site, then turns on
+		const maintenance = page.getByTestId('site-maintenance').getByRole('switch');
+		await maintenance.click();
+		const on = page.getByRole('alertdialog');
+		await expect(on).toContainText(bare);
+		await on.getByRole('button', { name: 'Bakım sayfasını aç' }).click();
+		await expect(maintenance).toBeChecked();
+		await page.getByRole('button', { name: 'Düzenle…' }).nth(3).click();
+		dialog = page.getByRole('dialog');
+		await dialog.getByLabel('Bakım metni').fill('Back at five.');
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toBeHidden();
+		await expect(page.getByText('Back at five.')).toBeVisible();
+
+		// everything is still there after a reload, and the password hash is not in the page
+		await page.reload();
+		await hydrated(page);
+		await expect(page.getByText('2 özel yönlendirme')).toBeVisible();
+		await expect(maintenance).toBeChecked();
+		expect(await page.content()).not.toContain('argon2');
+		await maintenance.click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Bakım sayfasını kapat' }).click();
+		await expect(maintenance).not.toBeChecked();
+		await expectNoOverflow(page);
+
+		// a proxy site has no deploys but the same access tab
+		const proxy = `rules-proxy-${project(t)}`;
+		const create = await openCreate(page);
+		await fill(create, {
+			name: `Rules proxy ${project(t)}`,
+			domains: domain('rules-proxy', t),
+			kind: 'Proxy',
+			upstream: '127.0.0.1:9'
+		});
+		await create.getByRole('button', { name: 'Siteyi oluştur' }).click();
+		await expect(create).toBeHidden();
+		await siteRow(page, proxy)
+			.getByRole('link', { name: `Rules proxy ${project(t)}` })
+			.click();
+		await expect(page).toHaveURL(new RegExp(`/sites/${proxy}$`));
+		await expect(page.getByRole('tab')).toHaveText(['Erişim ve yönlendirme', 'Ayarlar']);
+		await expect(page.getByTestId('site-auth')).toContainText('Kapalı');
+	}
+);

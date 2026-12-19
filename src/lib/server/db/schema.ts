@@ -125,6 +125,8 @@ export const site = sqliteTable(
 		source: text('source'),
 		/** Encrypted deploy key (private, OpenSSH) for git sources. */
 		deployKeyEnc: text('deploy_key_enc'),
+		/** Access and redirect rules (JSON, src/lib/server/caddy/config.ts siteRulesSchema); null = none. */
+		rules: text('rules'),
 		createdAt: text('created_at').notNull(),
 		updatedAt: text('updated_at').notNull()
 	},

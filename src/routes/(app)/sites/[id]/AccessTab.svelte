@@ -1,0 +1,314 @@
+<script lang="ts">
+	// "Access and redirects" of a site: www/bare redirect, own redirects, response headers,
+	// password protection, an address allowlist and a maintenance page. Each change goes to Caddy at once.
+	import { toast } from 'svelte-sonner';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
+	import FormDialog from '#lib/components/app/FormDialog.svelte';
+	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import SelectField from '#lib/components/app/SelectField.svelte';
+	import SettingRow from '#lib/components/app/SettingRow.svelte';
+	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
+	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
+	import TextareaField from '#lib/components/app/TextareaField.svelte';
+	import TextField from '#lib/components/app/TextField.svelte';
+	import { act } from '#lib/action-url.js';
+	import { canonicalLabels } from '#lib/sites-labels.js';
+	import { CANONICAL_CHOICES, type SiteRulesView } from '#lib/site-rules.js';
+	import type { SiteView } from '#lib/sites.js';
+	import * as m from '#lib/paraglide/messages.js';
+
+	let { site, rules }: { site: SiteView; rules: SiteRulesView } = $props();
+
+	type Dialog = 'redirects' | 'headers' | 'auth' | 'allow' | 'message' | 'maintenance';
+	let dialog = $state<Dialog | null>(null);
+	const opener = (d: Dialog) => ({
+		get open() {
+			return dialog === d;
+		},
+		set open(v: boolean) {
+			if (!v && dialog === d) dialog = null;
+		}
+	});
+	const dialogs = {
+		redirects: opener('redirects'),
+		headers: opener('headers'),
+		auth: opener('auth'),
+		allow: opener('allow'),
+		message: opener('message'),
+		maintenance: opener('maintenance')
+	};
+
+	// the dialogs start from what is saved each time they open
+	let form = $state({ canonical: 'none', redirects: '', headers: '', allow: '', message: '' });
+	function edit(d: Dialog): void {
+		form = {
+			canonical: rules.canonical,
+			redirects: rules.redirects,
+			headers: rules.headers,
+			allow: rules.allow,
+			message: rules.maintenance.message
+		};
+		dialog = d;
+	}
+
+	const short = (text: string): string => {
+		const line = text.split('\n')[0].trim();
+		return line.length > 120 ? `${line.slice(0, 120)}…` : line;
+	};
+	const count = (text: string): number => text.split('\n').filter((l) => l.trim()).length;
+	const example = $derived(
+		site.domains.find((d) => !d.startsWith('www.') && !d.startsWith('*.')) ?? 'example.com'
+	);
+	const canonicalOptions = $derived(
+		CANONICAL_CHOICES.map((c) => ({
+			value: c,
+			label:
+				c === 'none'
+					? canonicalLabels.none()
+					: c === 'www'
+						? m.siterules_canonical_www_example({ from: example, to: `www.${example}` })
+						: m.siterules_canonical_apex_example({ from: `www.${example}`, to: example })
+		}))
+	);
+	const done = (text: string) => () => {
+		dialog = null;
+		toast.success(text);
+	};
+</script>
+
+<SectionCard title={m.siterules_redirects_title()} description={m.siterules_redirects_desc()}>
+	<SettingRow
+		label={m.siterules_redirects_label()}
+		description={`${canonicalLabels[rules.canonical]()} · ${m.siterules_redirects_count({ count: count(rules.redirects) })}`}
+	>
+		{#snippet control()}
+			<Button variant="secondary" class="tap" onclick={() => edit('redirects')}>
+				{m.siterules_edit()}
+			</Button>
+		{/snippet}
+	</SettingRow>
+	<SettingRow
+		label={m.siterules_headers_label()}
+		description={m.siterules_headers_count({ count: count(rules.headers) })}
+	>
+		{#snippet control()}
+			<Button variant="secondary" class="tap" onclick={() => edit('headers')}>
+				{m.siterules_edit()}
+			</Button>
+		{/snippet}
+	</SettingRow>
+</SectionCard>
+
+<SectionCard title={m.siterules_access_title()} description={m.siterules_access_desc()}>
+	<SettingRow label={m.siterules_auth_label()} description={m.siterules_auth_desc()}>
+		{#snippet badge()}
+			<span data-testid="site-auth">
+				{#if rules.authUser}
+					<StatusBadge tone="ok" text={m.siterules_auth_on({ user: rules.authUser })} />
+				{:else}
+					<StatusBadge tone="muted" text={m.siterules_auth_off()} />
+				{/if}
+			</span>
+		{/snippet}
+		{#snippet control()}
+			<div class="flex flex-wrap items-center justify-end gap-2">
+				<Button variant="secondary" class="tap" onclick={() => edit('auth')}>
+					{rules.authUser ? m.siterules_auth_change() : m.siterules_auth_set()}
+				</Button>
+				{#if rules.authUser}
+					<ConfirmForm
+						action={act('rulesAuthClear')}
+						label={m.siterules_auth_clear()}
+						title={m.siterules_auth_clear_title()}
+						description={m.siterules_auth_clear_desc({ domains: site.domains.join(', ') })}
+						confirmLabel={m.siterules_auth_clear_submit()}
+						done={() => m.siterules_auth_cleared()}
+						failed={(error: string) => toast.error(error)}
+					/>
+				{/if}
+			</div>
+		{/snippet}
+	</SettingRow>
+	<SettingRow
+		label={m.siterules_allow_label()}
+		description={rules.allow
+			? m.siterules_allow_count({ count: count(rules.allow) })
+			: m.siterules_allow_everyone()}
+	>
+		{#snippet control()}
+			<Button variant="secondary" class="tap" onclick={() => edit('allow')}>
+				{m.siterules_edit()}
+			</Button>
+		{/snippet}
+	</SettingRow>
+</SectionCard>
+
+<SectionCard title={m.siterules_maintenance_title()} description={m.siterules_maintenance_desc()}>
+	<div data-testid="site-maintenance">
+		<SwitchRow
+			label={m.siterules_maintenance_switch()}
+			description={m.siterules_maintenance_switch_desc()}
+			checked={rules.maintenance.on}
+			onchange={() => (dialog = 'maintenance')}
+		/>
+	</div>
+	<SettingRow
+		label={m.siterules_message_label()}
+		description={rules.maintenance.message
+			? short(rules.maintenance.message)
+			: m.siterules_message_default()}
+	>
+		{#snippet control()}
+			<Button variant="secondary" class="tap" onclick={() => edit('message')}>
+				{m.siterules_edit()}
+			</Button>
+		{/snippet}
+	</SettingRow>
+</SectionCard>
+
+<FormDialog
+	bind:open={dialogs.redirects.open}
+	title={m.siterules_redirects_label()}
+	description={m.siterules_redirects_dialog_desc()}
+	action={act('rulesRedirects')}
+	submitLabel={m.action_save()}
+	onsuccess={done(m.siterules_redirects_saved())}
+>
+	{#snippet children(errors: Record<string, string>)}
+		<SelectField
+			id="rules-canonical"
+			name="canonical"
+			label={m.siterules_canonical_label()}
+			options={canonicalOptions}
+			help={m.siterules_canonical_help()}
+			error={errors.canonical}
+			bind:value={form.canonical}
+		/>
+		<TextareaField
+			id="rules-redirects"
+			name="redirects"
+			label={m.siterules_redirects_field()}
+			help={m.siterules_redirects_help()}
+			error={errors.redirects}
+			rows={6}
+			mono
+			bind:value={form.redirects}
+		/>
+	{/snippet}
+</FormDialog>
+
+<FormDialog
+	bind:open={dialogs.headers.open}
+	title={m.siterules_headers_label()}
+	description={m.siterules_headers_dialog_desc()}
+	action={act('rulesHeaders')}
+	submitLabel={m.action_save()}
+	onsuccess={done(m.siterules_headers_saved())}
+>
+	{#snippet children(errors: Record<string, string>)}
+		<TextareaField
+			id="rules-headers"
+			name="headers"
+			label={m.siterules_headers_field()}
+			help={m.siterules_headers_help()}
+			error={errors.headers}
+			rows={6}
+			mono
+			bind:value={form.headers}
+		/>
+	{/snippet}
+</FormDialog>
+
+<FormDialog
+	bind:open={dialogs.auth.open}
+	title={m.siterules_auth_label()}
+	description={m.siterules_auth_dialog_desc()}
+	action={act('rulesAuth')}
+	submitLabel={m.siterules_auth_submit()}
+	onsuccess={done(m.siterules_auth_saved())}
+>
+	{#snippet children(errors: Record<string, string>)}
+		<TextField
+			id="rules-auth-user"
+			name="user"
+			label={m.siterules_auth_user()}
+			value={rules.authUser ?? ''}
+			autocomplete="off"
+			required
+			error={errors.user}
+		/>
+		<TextField
+			id="rules-auth-password"
+			name="password"
+			type="password"
+			label={m.siterules_auth_password()}
+			help={m.siterules_auth_password_help()}
+			autocomplete="new-password"
+			required
+			error={errors.password}
+		/>
+	{/snippet}
+</FormDialog>
+
+<FormDialog
+	bind:open={dialogs.allow.open}
+	title={m.siterules_allow_label()}
+	description={m.siterules_allow_dialog_desc()}
+	action={act('rulesAllow')}
+	submitLabel={m.action_save()}
+	onsuccess={done(m.siterules_allow_saved())}
+>
+	{#snippet children(errors: Record<string, string>)}
+		<TextareaField
+			id="rules-allow"
+			name="allow"
+			label={m.siterules_allow_field()}
+			help={m.siterules_allow_help()}
+			error={errors.allow}
+			rows={6}
+			mono
+			bind:value={form.allow}
+		/>
+	{/snippet}
+</FormDialog>
+
+<FormDialog
+	bind:open={dialogs.message.open}
+	title={m.siterules_message_label()}
+	description={m.siterules_message_dialog_desc()}
+	action={act('rulesMaintenanceText')}
+	submitLabel={m.action_save()}
+	onsuccess={done(m.siterules_message_saved())}
+>
+	{#snippet children(errors: Record<string, string>)}
+		<TextareaField
+			id="rules-message"
+			name="message"
+			label={m.siterules_message_label()}
+			help={m.siterules_message_help()}
+			error={errors.message}
+			rows={5}
+			bind:value={form.message}
+		/>
+	{/snippet}
+</FormDialog>
+
+<FormDialog
+	bind:open={dialogs.maintenance.open}
+	title={rules.maintenance.on
+		? m.siterules_maintenance_off_title()
+		: m.siterules_maintenance_on_title()}
+	description={rules.maintenance.on
+		? m.siterules_maintenance_off_desc({ domains: site.domains.join(', ') })
+		: m.siterules_maintenance_on_desc({ domains: site.domains.join(', ') })}
+	action={act('rulesMaintenance')}
+	fields={{ on: rules.maintenance.on ? '0' : '1' }}
+	submitLabel={rules.maintenance.on
+		? m.siterules_maintenance_off_submit()
+		: m.siterules_maintenance_on_submit()}
+	danger={!rules.maintenance.on}
+	onsuccess={done(
+		rules.maintenance.on ? m.siterules_maintenance_off_done() : m.siterules_maintenance_on_done()
+	)}
+/>

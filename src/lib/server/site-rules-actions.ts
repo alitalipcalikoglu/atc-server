@@ -1,0 +1,164 @@
+// Form actions of a site's "Access and redirects" tab. Every change is loaded into Caddy at once;
+// when Caddy refuses it the previous rules are put back, so a broken rule is never kept.
+import type { RequestEvent } from '@sveltejs/kit';
+import { z } from 'zod';
+import { audit } from '#lib/server/audit.js';
+import { requireSudo } from '#lib/server/auth/guard.js';
+import { parseForm } from '#lib/server/forms.js';
+import {
+	basicAuthInput,
+	canonicalMissing,
+	hashSitePassword,
+	maintenanceMessage,
+	parseAllow,
+	parseHeaders,
+	parseRedirects,
+	saveSiteRules,
+	siteRules,
+	type LineProblem,
+	type Parsed,
+	type SiteRules
+} from '#lib/server/site-rules.js';
+import { applyCaddy, getSite, parseDomains } from '#lib/server/sites.js';
+import { CANONICAL_CHOICES } from '#lib/site-rules.js';
+import * as m from '#lib/paraglide/messages.js';
+
+type Outcome =
+	| { kind: string; ok: true }
+	| { kind: string; ok: false; error: string; fieldErrors?: Record<string, string> };
+
+const problems: Record<LineProblem, () => string> = {
+	format: m.siterules_problem_format,
+	path: m.siterules_problem_path,
+	target: m.siterules_problem_target,
+	status: m.siterules_problem_status,
+	address: m.siterules_problem_address,
+	header_name: m.siterules_problem_header_name,
+	header_value: m.siterules_problem_header_value,
+	header_reserved: m.siterules_problem_header_reserved,
+	too_many: m.siterules_problem_too_many
+};
+
+const lineError = (p: Extract<Parsed<unknown>, { ok: false }>): string =>
+	m.siterules_line_error({ line: p.line, problem: problems[p.problem]() });
+
+const fail = (kind: string, fieldErrors?: Record<string, string>): Outcome => ({
+	kind,
+	ok: false,
+	error: m.sites_error_invalid(),
+	fieldErrors
+});
+
+/** Saves the changed rules, loads Caddy, puts the old rules back when Caddy refuses. */
+async function apply(
+	event: RequestEvent,
+	kind: string,
+	change: (rules: SiteRules) => SiteRules,
+	detail?: Record<string, unknown>
+): Promise<Outcome> {
+	requireSudo(event);
+	const row = getSite(event.params.id ?? '');
+	if (!row) return fail(kind);
+	const before = siteRules(row);
+	const actor = event.locals.user!.username;
+	saveSiteRules(row.id, change(before));
+	try {
+		await applyCaddy();
+	} catch (err) {
+		saveSiteRules(row.id, before);
+		const error = err instanceof Error ? err.message : String(err);
+		audit(actor, `sites.rules.${kind}.failed`, row.id, { error }, event.getClientAddress());
+		return { kind, ok: false, error: m.sites_error_caddy({ error }) };
+	}
+	audit(actor, `sites.rules.${kind}`, row.id, detail, event.getClientAddress());
+	return { kind, ok: true };
+}
+
+export function siteRulesActions() {
+	return {
+		rulesRedirects: async (event: RequestEvent): Promise<Outcome> => {
+			const parsed = await parseForm(
+				event.request,
+				z
+					.object({ canonical: z.enum(CANONICAL_CHOICES), redirects: z.string().max(60_000) })
+					.strict()
+			);
+			if (!parsed.data) return fail('redirects');
+			const row = getSite(event.params.id ?? '');
+			if (row && canonicalMissing(parseDomains(row), parsed.data.canonical))
+				return fail('redirects', { canonical: m.siterules_canonical_missing() });
+			const redirects = parseRedirects(parsed.data.redirects);
+			if (!redirects.ok) return fail('redirects', { redirects: lineError(redirects) });
+			return apply(
+				event,
+				'redirects',
+				(r) => ({ ...r, canonical: parsed.data.canonical, redirects: redirects.value }),
+				{ canonical: parsed.data.canonical, redirects: redirects.value.length }
+			);
+		},
+
+		rulesAuth: async (event: RequestEvent): Promise<Outcome> => {
+			const parsed = await parseForm(event.request, basicAuthInput.strict());
+			if (!parsed.data)
+				return fail('auth', {
+					...(parsed.fieldErrors.user ? { user: m.siterules_auth_user_error() } : {}),
+					...(parsed.fieldErrors.password ? { password: m.siterules_auth_password_error() } : {})
+				});
+			const { user, password } = parsed.data;
+			const hash = await hashSitePassword(password);
+			return apply(event, 'auth', (r) => ({ ...r, auth: { user, hash } }), { user });
+		},
+
+		rulesAuthClear: (event: RequestEvent): Promise<Outcome> =>
+			apply(event, 'auth.clear', (r) => ({ ...r, auth: null })),
+
+		rulesAllow: async (event: RequestEvent): Promise<Outcome> => {
+			const parsed = await parseForm(
+				event.request,
+				z.object({ allow: z.string().max(20_000) }).strict()
+			);
+			if (!parsed.data) return fail('allow');
+			const allow = parseAllow(parsed.data.allow);
+			if (!allow.ok) return fail('allow', { allow: lineError(allow) });
+			return apply(event, 'allow', (r) => ({ ...r, allow: allow.value }), {
+				networks: allow.value
+			});
+		},
+
+		rulesMaintenance: async (event: RequestEvent): Promise<Outcome> => {
+			const parsed = await parseForm(event.request, z.object({ on: z.enum(['0', '1']) }).strict());
+			if (!parsed.data) return fail('maintenance');
+			const on = parsed.data.on === '1';
+			return apply(event, on ? 'maintenance.on' : 'maintenance.off', (r) => ({
+				...r,
+				maintenance: { ...r.maintenance, on }
+			}));
+		},
+
+		rulesMaintenanceText: async (event: RequestEvent): Promise<Outcome> => {
+			const parsed = await parseForm(
+				event.request,
+				z.object({ message: maintenanceMessage }).strict()
+			);
+			if (!parsed.data) return fail('maintenance.text', { message: m.siterules_message_error() });
+			const message = parsed.data.message;
+			return apply(event, 'maintenance.text', (r) => ({
+				...r,
+				maintenance: { ...r.maintenance, message }
+			}));
+		},
+
+		rulesHeaders: async (event: RequestEvent): Promise<Outcome> => {
+			const parsed = await parseForm(
+				event.request,
+				z.object({ headers: z.string().max(40_000) }).strict()
+			);
+			if (!parsed.data) return fail('headers');
+			const headers = parseHeaders(parsed.data.headers);
+			if (!headers.ok) return fail('headers', { headers: lineError(headers) });
+			return apply(event, 'headers', (r) => ({ ...r, headers: headers.value }), {
+				names: headers.value.map((h) => h.name)
+			});
+		}
+	};
+}

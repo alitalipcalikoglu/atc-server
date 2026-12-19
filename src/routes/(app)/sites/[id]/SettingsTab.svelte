@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { siteDeleteDesc } from '#lib/sites-labels.js';
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
@@ -60,10 +61,7 @@
 		fields={{ id: site.id }}
 		label={m.sites_delete()}
 		title={m.sites_delete_title({ name: site.name })}
-		description={m.sites_delete_desc_static({
-			domains: site.domains.join(', '),
-			dir: `/srv/sites/${site.id}`
-		})}
+		description={siteDeleteDesc(site)}
 		confirmLabel={m.sites_delete_submit()}
 		failed={(error: string) => toast.error(error)}
 	/>

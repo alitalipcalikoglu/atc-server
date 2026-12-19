@@ -52,6 +52,14 @@ await run({
 		await action(`/sites/${id}?/source`, { url, branch: 'main' });
 		await job((await action(`/sites/${id}?/deploy`)).jobId);
 		await shows('example.com', 'Mozilla');
+		// a few access rules for the access tab picture
+		await action(`/sites/${id}?/rulesRedirects`, {
+			canonical: 'www',
+			redirects: '/eski-sayfa /yeni-sayfa 301\n/blog/* https://blog.example.com 302'
+		});
+		await action(`/sites/${id}?/rulesHeaders`, {
+			headers: 'X-Frame-Options: DENY\nReferrer-Policy: strict-origin-when-cross-origin'
+		});
 	},
 	...Object.fromEntries(
 		APPS.map(([name, domain, repo, branch, text]) => [
