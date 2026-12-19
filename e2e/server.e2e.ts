@@ -95,7 +95,11 @@ test('disks tab lists the disks with usage and a phone-friendly layout', async (
 	await expect(rows.nth(2)).toContainText('93%');
 	await expect(page.getByRole('progressbar')).toHaveCount(3);
 	const reload = page.waitForResponse((r) => r.url().includes('/server/__data.json'));
-	await page.getByRole('button', { name: 'Yenile' }).click();
+	// the disks card's own button; the remote disks card under it has one too
+	await page
+		.getByRole('button', { name: 'Yenile' })
+		.and(page.locator(':not([data-testid="remote-disks"] *)'))
+		.click();
 	await reload;
 	await expect(rows).toHaveCount(3);
 	const overflow = await page.evaluate(() => ({
