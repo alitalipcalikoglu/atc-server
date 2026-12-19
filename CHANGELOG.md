@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-19
+
 ### Eklenenler
 - Ayarlar › DNS: Cloudflare API token'ı girilerek panel bir DNS sağlayıcıya bağlanır. Token kaydedilmeden önce bölgeler listelenerek denenir, şifreli saklanır ve bir daha gösterilmez; gereken izinler (Zone › Zone › Read, Zone › DNS › Edit) sekmede adım adım yazılı. Bağlantı yeniden denenebilir, token onayla kaldırılabilir.
 - Site › Erişim ve yönlendirme sekmesinde DNS kayıtları kartı: sitenin her alan adının sağlayıcıda nereyi gösterdiği (bu sunucu, başka bir adres, Cloudflare proxy, takma ad, kayıt yok, bölgesi sağlayıcıda değil) ve sunucunun genel adresi. Bu sunucuyu göstermeyen bir ad onayla buraya yönlendirilir (IPv4 için A, IPv6 için AAAA; proxy kapalı; adın diğer adres kayıtları silinir, takma ada dokunulmaz).

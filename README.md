@@ -21,14 +21,15 @@ Bütün sayfalar ve pencereler: [ekran görüntüleri](docs/ekran-goruntuleri/RE
 | **Sunucu** | Canlı işlemci, bellek, disk ve ağ kullanımı; uzak disk bağlama (SMB, NFS, SFTP, S3, WebDAV); saat, dil, DNS, takas alanı ve otomatik güvenlik yamaları; zamanlanmış görevler (uygulamanın ortamında çalışan komutlar, çalışma geçmişi ve çıktısı, başarısızlıkta bildirim, mevcut crontab satırlarını panele taşıma) |
 | **Servisler** | systemd servisleri, süreçler, sistem günlüğü, paket güncellemeleri |
 | **Terminal ve Dosyalar** | Tarayıcıda kabuk; dosya yükleme, düzenleme, kopyalama, taşıma, arşivleme |
-| **Siteler** | Statik site, ters vekil ya da uygulama yayınlama; otomatik HTTPS, sertifika takibi, eski sürüme dönme; erişilebilirlik izleme ve yanıt süresi grafiği, site çökünce bildirim; www yönlendirmesi, özel yönlendirmeler, parola koruması, IP izin listesi, bakım sayfası, yanıt başlıkları |
+| **Siteler** | Statik site, ters vekil ya da uygulama yayınlama; otomatik HTTPS, sertifika takibi, joker alan adı (`*.alan.com`) için DNS doğrulamalı sertifika, eski sürüme dönme; alan adlarının DNS kayıtlarını görme ve sağlayıcıda bu sunucuya yönlendirme (Cloudflare); www yönlendirmesi, özel yönlendirmeler, parola koruması, IP izin listesi, bakım sayfası, yanıt başlıkları |
+| **İzleme** | Site, uygulama ya da herhangi bir açık adres için erişilebilirlik kontrolü: aralık (1 dakikadan 24 saate), beklenen durum kodu, aranan metin, kaç başarısızlıkta çökmüş sayılacağı; yanıt süresi grafiği, çalışma oranı, çökünce ve düzelince bildirim |
 | **Uygulamalar** | Node uygulamaları: GitHub hesabından, Git deposundan ya da arşivden dağıtım; push gelince otomatik dağıtım (GitHub, GitLab, Gitea); npm, pnpm, Yarn ve Bun; uygulama başına Node sürümü, ortam değişkenleri, canlı günlük; işlemci ve bellek geçmişi, bellek sınırına yaklaşınca uyarı |
-| **Docker** | Kapsayıcılar, imajlar, birimler, ağlar ve Compose yığınları; imaj arama, konsol, günlük |
+| **Docker** | Kapsayıcılar, imajlar, birimler, ağlar ve Compose yığınları; imaj arama, konsol, günlük; kapsayıcı başına işlemci ve bellek geçmişi |
 | **Veritabanları** | PostgreSQL, MariaDB, Redis ve Valkey: kurma, bağlantı bilgisi, yedek alma ve geri yükleme |
 | **Güvenlik** | Güvenlik duvarı, SSH ayarları, Fail2ban, kullanıcılar ve anahtarlar, bulgu listesi |
 | **Yedekler** | Zamanlanmış yedek (restic), birden çok depo; bir siteyi, uygulamayı, veritabanını ya da Docker yığınını yedekten tek tıkla yerine geri yükleme |
 | **Bildirimler** | E-posta, Telegram, ntfy, webhook ve tarayıcı bildirimi |
-| **Ayarlar** | Hesap, iki adımlı doğrulama, oturumlar, bakım, panel güncellemeleri; denetim günlüğü (kim, ne zaman, ne yaptı; süzgeç ve CSV) |
+| **Ayarlar** | Hesap, iki adımlı doğrulama, oturumlar, bakım, panel güncellemeleri; DNS sağlayıcı (Cloudflare API token'ı); denetim günlüğü (kim, ne zaman, ne yaptı; süzgeç ve CSV) |
 
 Uzun işler (yedek, dağıtım, kopyalama) arka planda düşük öncelikle çalışır; siteler ve panel bu sırada yanıt vermeye devam eder.
 

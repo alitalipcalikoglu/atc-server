@@ -41,6 +41,7 @@ const SHOTS = [
 		'/docker',
 		['için işlemler', 'menuitem:Günlükler…']
 	],
+	['docker-kapsayici', 'Docker › Kapsayıcı', '/docker/vitrin-web-1'],
 	['docker-kapsayici-olustur', 'Docker › Kapsayıcı oluştur', '/docker', 'Kapsayıcı oluştur…'],
 	['docker-yiginlar', 'Docker › Yığınlar', '/docker?tab=stacks'],
 	['docker-yigin-olustur', 'Docker › Yığın oluştur', '/docker?tab=stacks', 'Yığın oluştur…'],

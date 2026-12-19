@@ -1,4 +1,5 @@
 // Runs inside the throw-away system of run.sh: fills the panel with sample content, through the panel.
+import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { action, job, page, run, sh, shows } from '../os-test/panel.mjs';
@@ -145,30 +146,39 @@ await run({
 		})();
 		db.close();
 	},
-	// a day of app CPU and memory (minutes) and a week of quarter hours
+	// a day of app and container CPU and memory (minutes) and a week of quarter hours
 	usage: async () => {
 		const require = createRequire('/opt/atc-server/current/package.json');
 		const db = require('better-sqlite3')('/var/lib/atc-server/panel.db');
-		const apps = db.prepare('select id from app').all();
+		const targets = [
+			...db
+				.prepare('select id from app')
+				.all()
+				.map(({ id }) => ['app', id]),
+			...execFileSync('docker', ['ps', '--format', '{{.Names}}'], { encoding: 'utf8' })
+				.split('\n')
+				.filter(Boolean)
+				.map((name) => ['container', name])
+		];
 		const add = db.prepare(
-			'insert into app_usage_sample (app_id, bucket, at, cpu_pct, mem_bytes) values (?, ?, ?, ?, ?)'
+			'insert into usage_sample (kind, target, bucket, at, cpu_pct, mem_bytes) values (?, ?, ?, ?, ?, ?)'
 		);
 		const now = Date.now();
-		const fill = (id, n, bucket, stepMs, count) => {
+		const fill = ([kind, id], n, bucket, stepMs, count) => {
 			for (let i = count; i > 0; i--) {
 				const at = Math.floor((now - i * stepMs) / stepMs) * stepMs;
 				const day = (1 + Math.sin((at / 86_400_000) * 2 * Math.PI)) / 2;
 				const noise = randomBytes(1)[0] / 255;
 				const cpu = 0.5 + day * (4 + n * 3) + noise * 2;
 				const mem = (70 + n * 45 + day * 20 + noise * 6) * 1024 * 1024;
-				add.run(id, bucket, new Date(at).toISOString(), cpu, Math.round(mem));
+				add.run(kind, id, bucket, new Date(at).toISOString(), cpu, Math.round(mem));
 			}
 		};
 		db.transaction(() => {
-			db.exec('delete from app_usage_sample');
-			for (const [n, { id }] of apps.entries()) {
-				fill(id, n, '1m', 60_000, 1440);
-				fill(id, n, '15m', 900_000, 672);
+			db.exec('delete from usage_sample');
+			for (const [n, target] of targets.entries()) {
+				fill(target, n, '1m', 60_000, 1440);
+				fill(target, n, '15m', 900_000, 672);
 			}
 		})();
 		db.close();

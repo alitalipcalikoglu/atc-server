@@ -82,6 +82,10 @@
 
 ![Docker › Kapsayıcı günlükleri](docker-gunlukler.webp)
 
+## Docker › Kapsayıcı
+
+![Docker › Kapsayıcı](docker-kapsayici.webp)
+
 ## Docker › Kapsayıcı oluştur
 
 ![Docker › Kapsayıcı oluştur](docker-kapsayici-olustur.webp)
@@ -173,6 +177,10 @@
 ## Ayarlar › Güncellemeler
 
 ![Ayarlar › Güncellemeler](ayarlar-guncellemeler.webp)
+
+## Ayarlar › DNS
+
+![Ayarlar › DNS](ayarlar-dns.webp)
 
 ## Ayarlar › Denetim günlüğü
 
