@@ -14,9 +14,9 @@ import { platform } from '../os/index.ts';
 import { jobStep, stream } from './stream.ts';
 import { log } from '../log.ts';
 import { tailJsonLog, type LogRecord } from '../json-log.ts';
-import { readConfig, registryConfig } from '../registry-config.ts';
+import { readConfig, registryConfig, registryDigest } from '../registry-config.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
-import { currentSignal } from '../cancel.ts';
+import { currentSignal, throwIfCancelled } from '../cancel.ts';
 
 /** A fetch signal that ends at the timeout or when the op is cancelled. */
 const withTimeout = (ms: number): AbortSignal => {
@@ -844,6 +844,7 @@ defineOp('docker.image.tags', async ({ name, limit }) => {
 
 type RawImage = {
 	Id: string;
+	RepoDigests?: string[] | null;
 	Architecture?: string;
 	Config?: Parameters<typeof readConfig>[0] & { Env?: string[] | null };
 };
@@ -867,6 +868,40 @@ defineOp('docker.image.config', async ({ image }) => {
 			...readConfig(local.Config)
 		};
 	}
+});
+
+/**
+ * For each image: the digest it has here (from the pull) and the one its registry gives for the tag
+ * now; `update` when they differ. One image at a time, each with its own timeout: a slow or missing
+ * registry costs that image only.
+ */
+defineOp('docker.image.updates', async ({ images }) => {
+	const out: OpResult<'docker.image.updates'>['images'] = [];
+	for (const image of images) {
+		throwIfCancelled();
+		const local = await localImage(image).catch(() => null);
+		const here = (local?.RepoDigests ?? [])
+			.map((d) => d.split('@')[1] ?? '')
+			.filter((d) => /^sha256:[a-f0-9]{64}$/.test(d));
+		let remote: string | null = null;
+		let error: string | null = null;
+		try {
+			const signal = withTimeout(15_000);
+			remote = await registryDigest(image, (url, headers, method) =>
+				fetch(url, { headers, method, signal })
+			);
+		} catch (e) {
+			error = e instanceof Error ? e.message.slice(0, 200) : 'failed';
+		}
+		out.push({
+			image,
+			local: here[0] ?? null,
+			remote,
+			update: remote !== null && here.length > 0 && !here.includes(remote),
+			error
+		});
+	}
+	return { images: out };
 });
 
 defineOp('docker.image.search', async ({ term, limit }) => {

@@ -20,6 +20,7 @@ import type { RunError } from '#lib/backups.js';
 import { refreshFindings } from '#lib/server/security-view.js';
 import { deployHooks } from '#lib/server/deploy-jobs.js';
 import { schedule } from '#lib/server/scheduler.js';
+import { checkStoreUpdates } from '#lib/server/store/store.js';
 import { runDueChecks } from '#lib/server/uptime.js';
 import { sampleApps } from '#lib/server/app-usage.js';
 import { sampleContainers } from '#lib/server/container-usage.js';
@@ -445,6 +446,9 @@ function startTimedRules(): void {
 	schedule('dns.certs', '23 */6 * * *', () => Promise.resolve(ensureWildcards(() => applyCaddy())));
 	schedule('queue.retry', '* * * * *', () => Promise.resolve(retryQueued()));
 	schedule('tasks.prune', '17 3 * * *', () => Promise.resolve(pruneRuns()));
+	// not under the E2E fake: a tick must not change what the tests see
+	if (process.env.ATC_E2E_FAKE_STATS !== '1')
+		schedule('store.updates', '41 4 * * *', () => checkStoreUpdates());
 	let lastAgent: boolean | null = null;
 	subscribeStats((s) => {
 		try {

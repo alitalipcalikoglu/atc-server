@@ -66,7 +66,10 @@ export async function storeInstallAction(event: RequestEvent): Promise<Outcome> 
 	if (Object.keys(fieldErrors).length)
 		return invalid('storeInstall', m.error_form_invalid(), fieldErrors);
 	try {
-		const r = await installTemplate({ ref, stack, domain: domain || null, answers }, getLocale());
+		const r = await installTemplate(
+			{ ref, stack, domain: domain || null, https: get('https') === 'on', answers },
+			getLocale()
+		);
 		audit(
 			event.locals.user!.username,
 			`${AREA}.install`,

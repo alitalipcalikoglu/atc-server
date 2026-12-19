@@ -27,6 +27,31 @@ describe('audit log', () => {
 		expect(auditArea('deploy.auto.started')).toBe('apps');
 		expect(auditArea('remotedisk.add')).toBe('server');
 		expect(auditArea('mystery')).toBe('other');
+		// regression: features added later (VPN, tasks, store, terminal, API, updates) fell under "Other"
+		for (const [action, area] of [
+			['vpn.device.add', 'server'],
+			['tasks.start', 'server'],
+			['task.failed', 'server'],
+			['store.install', 'store'],
+			['terminal.close', 'terminal'],
+			['api.key.create', 'settings'],
+			['update.start', 'settings'],
+			['app.persist', 'apps']
+		])
+			expect(auditArea(action)).toBe(area);
+	});
+
+	it('marks failed attempts and filters by result', () => {
+		const db = seeded();
+		audit('admin', 'apps.restart.failed', 'blog', undefined, '10.0.0.1', db);
+		audit('eve', 'auth.login.fail', undefined, undefined, '10.0.0.9', db);
+		const failed = listAudit(filter('result=failed'), db).rows;
+		expect(failed.map((r) => r.action).sort()).toEqual(['apps.restart.failed', 'auth.login.fail']);
+		expect(failed.every((r) => r.failed)).toBe(true);
+		const ok = listAudit(filter('result=ok'), db);
+		expect(ok.total).toBe(6);
+		expect(ok.rows.some((r) => r.failed)).toBe(false);
+		expect(listAudit(filter('result=bogus'), db).total).toBe(8);
 	});
 
 	it('filters by section, person, text and day, newest first', () => {

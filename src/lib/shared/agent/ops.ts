@@ -1108,6 +1108,21 @@ export const ops = {
 			tags: z.array(z.object({ name: z.string(), updatedAt: z.string().nullable() }))
 		})
 	},
+	'docker.image.updates': {
+		// Whether the registry has a newer image for each tag than the one pulled here (HEAD requests).
+		params: z.object({ images: z.array(z.string().min(1).max(200)).max(50) }).strict(),
+		result: z.object({
+			images: z.array(
+				z.object({
+					image: z.string(),
+					local: z.string().nullable(),
+					remote: z.string().nullable(),
+					update: z.boolean(),
+					error: z.string().nullable()
+				})
+			)
+		})
+	},
 	'docker.image.config': {
 		// Config of an image read from its registry without pulling it; a local copy is the fallback.
 		params: z.object({ image: z.string().min(1).max(200) }).strict(),

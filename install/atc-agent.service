@@ -8,7 +8,8 @@ Type=simple
 User=root
 EnvironmentFile=/etc/atc-server/agent.env
 WorkingDirectory=/opt/atc-server/current
-ExecStart=/opt/atc-server/runtime/node/bin/node build-agent/agent.mjs
+# the heap cap keeps V8 from growing a big server's heap it does not need (see atc-panel.service)
+ExecStart=/opt/atc-server/runtime/node/bin/node --max-old-space-size=192 build-agent/agent.mjs
 RuntimeDirectory=atc-server
 RuntimeDirectoryMode=0755
 RuntimeDirectoryPreserve=yes

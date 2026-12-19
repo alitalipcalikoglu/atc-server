@@ -50,8 +50,18 @@ ownTest('the store lists the built-in apps by category and search @phone', async
 	// an app that builds its links from its domain cannot be installed without one
 	await page.goto('/store');
 	await page.getByLabel('Uygulama ara').fill('ghost');
+	// the category stands at the end of the name's line
+	const card = items.filter({ hasText: 'Ghost' });
+	const [title, badge] = [
+		await card.getByRole('heading', { name: 'Ghost' }).boundingBox(),
+		await card.getByText('Web sitesi', { exact: true }).first().boundingBox()
+	];
+	expect(Math.abs(title!.y - badge!.y)).toBeLessThan(title!.height);
+	expect(badge!.x).toBeGreaterThan(title!.x + title!.width);
 	await items.filter({ hasText: 'Ghost' }).getByRole('button', { name: 'Kur…' }).click();
 	const dialog = page.getByRole('dialog');
+	// the install dialog opens at the compact size
+	await expect(dialog).toHaveAttribute('data-size', 'sm');
 	const domain = dialog.getByRole('textbox', { name: 'Alan adı' });
 	await expect(domain).toHaveAttribute('required', '');
 	await dialog.getByRole('button', { name: 'Kur', exact: true }).click();
@@ -88,6 +98,10 @@ ownTest(
 		await expect(dialog.getByText("Tek tırnak (') kullanılamaz")).toBeVisible();
 		await dialog.getByLabel('Yığın adı').fill('e2e-store-grafana');
 		await dialog.getByLabel('Alan adı').fill('grafana.store.e2e.test');
+		// HTTPS is a choice beside the domain, off by default
+		const https = dialog.getByRole('checkbox', { name: 'HTTPS' });
+		await expect(https).not.toBeChecked();
+		await https.check();
 		await dialog.getByLabel('Yönetici parolası').fill('');
 		await dialog.getByRole('button', { name: 'Kur', exact: true }).click();
 
@@ -118,6 +132,22 @@ ownTest(
 		const installed = row(page, 'store-install-row', 'stack', 'e2e-store-grafana');
 		await expect(installed).toContainText('Çalışıyor');
 		await expect(installed).toContainText('grafana.store.e2e.test');
+		expect(
+			withDb((db) =>
+				db.prepare(`select tls from site where domains like '%grafana.store.e2e.test%'`).get()
+			)
+		).toEqual({ tls: 'auto' });
+		// the daily check found newer images: the row says so and offers the update
+		withDb((db) =>
+			db
+				.prepare(`update store_install set image_update = 1 where stack = 'e2e-store-grafana'`)
+				.run()
+		);
+		await page.reload();
+		await expect(installed).toContainText('Yeni imaj var');
+		await rowMenu(installed, 'Güncelle…');
+		await expect(page.getByRole('dialog')).toContainText('Grafana güncellensin mi?');
+		await page.getByRole('dialog').getByRole('button', { name: 'Vazgeç' }).click();
 		await page.getByRole('tab', { name: 'Uygulamalar' }).click();
 		await expect(
 			page.getByTestId('store-item').filter({ hasText: 'Grafana' }).first()

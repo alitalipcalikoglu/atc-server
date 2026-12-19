@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createDb, runMigrations } from './db/index.js';
 import { app } from './db/schema.js';
 import {
 	applyCaddyOnBoot,
+	applyVpnOnBoot,
 	buildCaddyConfig,
 	createSite,
 	deleteSite,
@@ -158,5 +159,22 @@ describe('sites', () => {
 		expect(await applyCaddyOnBoot(apply, [1, 1, 1, 1])).toBe(true);
 		expect(calls).toBe(3);
 		expect(await applyCaddyOnBoot(() => Promise.reject(new Error('down')), [1, 1])).toBe(false);
+	});
+
+	// regression: after a full restore or on a new server the VPN came back only when its settings
+	// were saved again; the panel now applies it from the database when it starts
+	it('applies the VPN at start, trying again while the agent is not up', async () => {
+		vi.useFakeTimers();
+		try {
+			let calls = 0;
+			const done = applyVpnOnBoot(() =>
+				++calls < 2 ? Promise.reject(new Error('agent down')) : Promise.resolve(true)
+			);
+			await vi.advanceTimersByTimeAsync(7_000);
+			expect(await done).toBe(true);
+			expect(calls).toBe(2);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

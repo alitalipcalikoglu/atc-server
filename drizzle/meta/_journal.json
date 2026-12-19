@@ -239,6 +239,13 @@
       "when": 1797671434462,
       "tag": "0033_store",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1797680279358,
+      "tag": "0034_store_image_update",
+      "breakpoints": true
     }
   ]
 }

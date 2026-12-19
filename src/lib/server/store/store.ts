@@ -7,6 +7,10 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { stack, storeCatalog, storeInstall, storeTemplate } from '#lib/server/db/schema.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { listContainers } from '#lib/server/docker.js';
+import { agent } from '#lib/server/agent/client.js';
+import { notify } from '#lib/server/notify/events.js';
+import type { OpResult } from '#lib/shared/agent/ops.js';
+import { listCatalogs, refreshCatalog, type CatalogRow } from '#lib/server/store/sources.js';
 import { follow, startJob, type Job } from '#lib/server/jobs.js';
 import { listRepos } from '#lib/server/backup-repos.js';
 import { runBackup } from '#lib/server/backups.js';
@@ -232,10 +236,14 @@ export function envFile(values: Record<string, string>): string {
 }
 
 /** The panel's own keys for a stack with this site domain (or none). */
-export const panelValues = (stackName: string, domain: string | null): Record<string, string> => ({
+export const panelValues = (
+	stackName: string,
+	domain: string | null,
+	https = true
+): Record<string, string> => ({
 	ATC_STACK: stackName,
 	ATC_DOMAIN: domain ?? '',
-	ATC_URL: domain ? `https://${domain}` : ''
+	ATC_URL: domain ? `${https ? 'https' : 'http'}://${domain}` : ''
 });
 
 /**
@@ -267,6 +275,8 @@ export type InstallInput = {
 	ref: string;
 	stack: string;
 	domain: string | null;
+	/** The site gets a certificate (HTTPS) or stays plain HTTP. */
+	https: boolean;
 	answers: Record<string, string>;
 };
 export type InstallResult = {
@@ -275,6 +285,7 @@ export type InstallResult = {
 	notes: string;
 	/** Generated passwords, shown once. */
 	secrets: { key: string; label: string; value: string }[];
+	/** The site's address with its scheme, when a domain was given. */
 	site: string | null;
 };
 
@@ -292,7 +303,7 @@ export async function installTemplate(
 		throw new StoreError('exists', `stack ${input.stack} exists`);
 	const { values, generated } = resolveAnswers(t, input.answers);
 	const domain = t.web ? input.domain : null;
-	const env = envFile({ ...values, ...panelValues(input.stack, domain) });
+	const env = envFile({ ...values, ...panelValues(input.stack, domain, input.https) });
 	// the stack first: its validation rejects a template the agent does not allow before a site exists
 	const row = await createStack(input.stack, t.compose, env);
 	let site: SiteRow | null = null;
@@ -305,7 +316,7 @@ export async function installTemplate(
 					kind: 'container',
 					container: `${input.stack}/${t.web.service}`,
 					containerPort: t.web.port,
-					tls: 'auto',
+					tls: input.https ? 'auto' : 'none',
 					spa: false
 				},
 				db
@@ -347,19 +358,27 @@ export async function installTemplate(
 	return {
 		job,
 		stack: input.stack,
-		notes: fillIn(localText(t.notes, locale), { ...shown, ...panelValues(input.stack, domain) }),
+		notes: fillIn(localText(t.notes, locale), {
+			...shown,
+			...panelValues(input.stack, domain, input.https)
+		}),
 		secrets: generated.map((key) => ({
 			key,
 			label: localText(t.fields.find((f) => f.key === key)!.label, locale),
 			value: values[key]
 		})),
-		site: domain
+		site: domain ? panelValues(input.stack, domain, input.https).ATC_URL : null
 	};
 }
 
 const siteDomain = (row: InstallRow, db: Db): string | null => {
 	const s = row.siteId ? getSite(row.siteId, db) : undefined;
 	return s ? (parseDomains(s)[0] ?? null) : null;
+};
+/** Whether the install's site serves HTTPS now (it may have been switched since). */
+const siteHttps = (row: InstallRow, db: Db): boolean => {
+	const s = row.siteId ? getSite(row.siteId, db) : undefined;
+	return s ? s.tls !== 'none' : true;
 };
 
 export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]> {
@@ -380,6 +399,7 @@ export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]
 			color: r.color,
 			version: r.version,
 			update: t && newerVersion(t.version, r.version) ? t.version : null,
+			imageUpdate: r.imageUpdate,
 			orphan: !t,
 			state: up === 0 ? 'stopped' : up < own.length ? 'partial' : 'running',
 			site: r.siteId && domain ? { id: r.siteId, domain } : null,
@@ -405,7 +425,10 @@ export function updateInstall(row: InstallRow, backupFirst: boolean, db: Db = ge
 				await follow(runBackup('manual', { repoIds: listRepos(db).map((r) => r.id) }), emit);
 			}
 			const { values } = resolveAnswers(t, {}, readValues(row));
-			const env = envFile({ ...values, ...panelValues(row.stack, siteDomain(row, db)) });
+			const env = envFile({
+				...values,
+				...panelValues(row.stack, siteDomain(row, db), siteHttps(row, db))
+			});
 			emit(`== ${t.name} ${row.version} → ${t.version}`);
 			await updateStack(stackRow, t.compose, env);
 			await follow(stackJob(stackRow, 'update'), emit);
@@ -414,6 +437,8 @@ export function updateInstall(row: InstallRow, backupFirst: boolean, db: Db = ge
 					version: t.version,
 					color: t.color,
 					valuesEnc: encryptSecret(JSON.stringify(values)),
+					// the images were just pulled
+					imageUpdate: false,
 					updatedAt: new Date().toISOString()
 				})
 				.where(eq(storeInstall.stack, row.stack))
@@ -436,4 +461,65 @@ export async function removeInstall(
 	}
 	db.delete(storeInstall).where(eq(storeInstall.stack, row.stack)).run();
 	return deleteStack(getStack(row.stack), removeData);
+}
+
+// ---- updates of the images -------------------------------------------------------------------------
+
+/** The images a compose file names literally (`image: name:tag`); computed ones are left out. */
+export function composeImages(compose: string): string[] {
+	const out = new Set<string>();
+	for (const m of compose.matchAll(/^\s*image:\s*['"]?([^\s'"#]+)['"]?\s*(?:#.*)?$/gm))
+		if (!m[1].includes('$')) out.add(m[1]);
+	return [...out];
+}
+
+/**
+ * The daily look at the installs: refreshes the catalogs (a failure keeps the old templates), then
+ * asks the registry, with HEAD requests only, whether the tags of each install have newer images
+ * than the ones pulled. One install at a time; a failing registry only leaves that install as it was.
+ */
+export async function checkStoreUpdates(
+	db: Db = getDb(),
+	now = new Date(),
+	refresh: (row: CatalogRow) => Promise<unknown> = refreshCatalog,
+	ask: (images: string[]) => Promise<OpResult<'docker.image.updates'>> = (images) =>
+		agent.call('docker.image.updates', { images }, { timeoutMs: 120_000 })
+): Promise<{ checked: number; updates: number }> {
+	for (const c of listCatalogs(db)) await refresh(c).catch(() => undefined);
+	let checked = 0;
+	let updates = 0;
+	for (const row of listInstalls(db)) {
+		const t = findTemplate(templateRef(row.source as StoreSource, row.templateId), db)?.template;
+		const images = t ? composeImages(t.compose).slice(0, 50) : [];
+		if (images.length === 0) continue;
+		const r = await ask(images).catch(() => null);
+		if (!r) continue;
+		// a registry that did not answer says nothing about its image
+		const known = r.images.filter((i) => i.error === null);
+		if (known.length === 0) continue;
+		const update = known.some((i) => i.update);
+		checked++;
+		if (update) updates++;
+		// told once, when the install first has newer images
+		if (update && !row.imageUpdate)
+			notify(
+				'store.update',
+				{
+					key: row.stack,
+					severity: 'info',
+					title: `${row.name} (${row.stack}) has newer images`,
+					body: known
+						.filter((i) => i.update)
+						.map((i) => i.image)
+						.join(', '),
+					data: { stack: row.stack, images: known.filter((i) => i.update).map((i) => i.image) }
+				},
+				{ db }
+			);
+		db.update(storeInstall)
+			.set({ imageUpdate: update, imagesCheckedAt: now.toISOString() })
+			.where(eq(storeInstall.stack, row.stack))
+			.run();
+	}
+	return { checked, updates };
 }

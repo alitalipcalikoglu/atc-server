@@ -7,8 +7,11 @@ import { auditLog } from '#lib/server/db/schema.js';
 import {
 	AUDIT_AREA_IDS,
 	AUDIT_AREAS,
+	AUDIT_FAILED_SUFFIXES,
 	AUDIT_PAGE_SIZE,
+	AUDIT_RESULTS,
 	auditArea,
+	auditFailed,
 	type AuditRow
 } from '#lib/audit.js';
 
@@ -25,6 +28,7 @@ const day = z
 export const auditFilter = z.object({
 	area: z.enum(AUDIT_AREA_IDS).optional().catch(undefined),
 	actor: z.string().trim().max(64).optional().catch(undefined),
+	result: z.enum(AUDIT_RESULTS).optional().catch(undefined),
 	q: z.string().trim().max(100).optional().catch(undefined),
 	from: day,
 	to: day,
@@ -37,6 +41,7 @@ export function parseAuditFilter(params: URLSearchParams): AuditFilter {
 	return auditFilter.parse({
 		area: pick('area'),
 		actor: pick('actor'),
+		result: pick('result'),
 		q: pick('q'),
 		from: pick('from'),
 		to: pick('to'),
@@ -56,6 +61,9 @@ function where(f: AuditFilter): SQL | undefined {
 	if (f.area === 'other') parts.push(not(prefixes(Object.values(AUDIT_AREAS).flat())!));
 	else if (f.area) parts.push(prefixes(AUDIT_AREAS[f.area]));
 	if (f.actor) parts.push(eq(auditLog.actor, f.actor));
+	const failed = or(...AUDIT_FAILED_SUFFIXES.map((s) => like(auditLog.action, `%.${s}`)))!;
+	if (f.result === 'failed') parts.push(failed);
+	else if (f.result === 'ok') parts.push(not(failed));
 	if (f.q)
 		parts.push(
 			or(likeAny(auditLog.action, f.q), likeAny(auditLog.target, f.q), likeAny(auditLog.ip, f.q))
@@ -77,6 +85,7 @@ const toRow = (r: typeof auditLog.$inferSelect): AuditRow => ({
 	actor: r.actor,
 	action: r.action,
 	area: auditArea(r.action),
+	failed: auditFailed(r.action),
 	target: r.target,
 	detail: r.detail,
 	ip: r.ip

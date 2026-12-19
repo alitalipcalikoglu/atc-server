@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseImageRef, readConfig, registryConfig } from './registry-config.ts';
+import { parseImageRef, readConfig, registryConfig, registryDigest } from './registry-config.ts';
 
 const sha = (c: string) => `sha256:${c.repeat(64)}`;
 
@@ -95,5 +95,34 @@ describe('readConfig', () => {
 		expect(readConfig({ Cmd: ['bash'] }).shellOnly).toBe(true);
 		expect(readConfig({ Cmd: ['nginx', '-g', 'daemon off;'] }).shellOnly).toBe(false);
 		expect(readConfig({ Entrypoint: ['/entry.sh'], Cmd: ['/bin/sh'] }).shellOnly).toBe(false);
+	});
+});
+
+describe('registryDigest', () => {
+	it('asks with HEAD only, signs in when challenged and reads the digest header', async () => {
+		const methods: string[] = [];
+		const get = (url: string, headers: Record<string, string>, method?: string) => {
+			if (url.startsWith('https://auth.docker.io/'))
+				return Promise.resolve(Response.json({ token: 't' }));
+			methods.push(method ?? 'GET');
+			if (headers.authorization !== 'Bearer t')
+				return Promise.resolve(
+					new Response(null, {
+						status: 401,
+						headers: { 'www-authenticate': 'Bearer realm="https://auth.docker.io/token"' }
+					})
+				);
+			if (url.endsWith('/library/ghost/manifests/6'))
+				return Promise.resolve(
+					new Response(null, { headers: { 'docker-content-digest': sha('d') } })
+				);
+			return Promise.resolve(new Response(null, { status: 404 }));
+		};
+		expect(await registryDigest('ghost:6', get)).toBe(sha('d'));
+		expect(methods).toEqual(['HEAD', 'HEAD']);
+		await expect(registryDigest('ghost:none', get)).rejects.toMatchObject({ code: 'not_found' });
+		// a pinned digest needs no question; an unknown registry is not asked
+		expect(await registryDigest(`ghost@${sha('e')}`, get)).toBe(sha('e'));
+		expect(await registryDigest('registry.local/x:1', get)).toBeNull();
 	});
 });

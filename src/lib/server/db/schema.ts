@@ -738,6 +738,10 @@ export const storeInstall = sqliteTable('store_install', {
 	valuesEnc: text('values_enc').notNull(),
 	/** The site made at install, removed with the app. */
 	siteId: text('site_id'),
+	/** The registry has newer images for the template's tags than the ones pulled (daily check). */
+	imageUpdate: integer('image_update', { mode: 'boolean' }).notNull().default(false),
+	/** When the images were last compared with their registry. */
+	imagesCheckedAt: text('images_checked_at'),
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()
 });

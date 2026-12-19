@@ -1,3 +1,4 @@
+import { noHorizontalOverflow } from './auth';
 import { expect, hydrated, test } from './fixtures';
 
 // Settings › Audit log: what the panel recorded, filtered through the URL, a page at a time and as CSV.
@@ -24,13 +25,29 @@ test(
 		))
 			expect(action).toMatch(/^(auth|setup|account)\./);
 
-		// a record with details opens them in a window
-		const withDetail = page.getByRole('button', { name: /ayrıntısı$/ }).first();
-		if (await withDetail.count()) {
-			await withDetail.click();
-			await expect(page.getByTestId('audit-detail')).toContainText('{');
-			await page.getByTestId('audit-detail').getByRole('button', { name: 'Kapat' }).first().click();
-		}
+		// every record opens in a window with who, where and what (the phone hides those columns)
+		await rows
+			.first()
+			.getByRole('button', { name: /ayrıntısı$/ })
+			.click();
+		const detail = page.getByTestId('audit-detail');
+		for (const label of ['Kim', 'Bölüm', 'İşlem', 'Hedef', 'Adres'])
+			await expect(detail.getByText(label, { exact: true })).toBeVisible();
+		await detail.getByRole('button', { name: 'Kapat' }).first().click();
+
+		// regression: on a phone the action column was squeezed to one letter a line
+		const action = rows.first().locator('code');
+		expect((await action.boundingBox())!.width).toBeGreaterThan(80);
+		const o = await noHorizontalOverflow(page);
+		expect(o.scroll).toBeLessThanOrEqual(o.client);
+
+		// failed attempts carry a badge and can be listed on their own
+		await page.goto('/settings?tab=audit&result=failed');
+		await expect(page.getByLabel('Sonuç')).toContainText('Başarısız');
+		for (const a of await rows.evaluateAll((els) => els.map((e) => e.getAttribute('data-action'))))
+			expect(a).toMatch(/\.(failed|fail)$/);
+		if (await rows.count())
+			await expect(rows.first().getByText('Başarısız', { exact: true })).toBeVisible();
 
 		// nothing matches: the empty state says so and the filter can be cleared
 		await page.goto('/settings?tab=audit&q=no-such-thing-at-all');

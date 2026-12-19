@@ -29,7 +29,8 @@ import { whileOpen } from '#lib/server/sse.js';
 import { parseTheme, THEME_COOKIE } from '#lib/server/theme.js';
 import { startSampler } from '#lib/server/metrics.js';
 import { startContainerSites } from '#lib/server/container-sites.js';
-import { applyCaddyOnBoot } from '#lib/server/sites.js';
+import { applyCaddyOnBoot, applyVpnOnBoot } from '#lib/server/sites.js';
+import { applyVpn } from '#lib/server/vpn/apply.js';
 import { syncTasksOnBoot } from '#lib/server/tasks.js';
 import { startScheduler } from '#lib/server/scheduler.js';
 import {
@@ -67,6 +68,7 @@ if (!building) {
 	if (process.env.NODE_ENV === 'production') {
 		if (isSetupDone()) {
 			void applyCaddyOnBoot();
+			void applyVpnOnBoot(() => applyVpn());
 			void syncTasksOnBoot();
 		}
 		// not only after the setup: the first container site may come before the panel starts again

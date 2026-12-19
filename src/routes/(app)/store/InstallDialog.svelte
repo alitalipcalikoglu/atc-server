@@ -1,6 +1,8 @@
 <script lang="ts">
 	// Installs one store template: its questions, the stack name and an optional site domain; then
 	// the job log, then the notes and the generated passwords, shown once.
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import { Label } from '#lib/components/ui/label/index.js';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import { invalidateAll } from '$app/navigation';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -55,7 +57,6 @@
 				if (!v) item = null;
 			}
 		}
-		size="lg"
 		title={m.store_install_title({ name: shown.name })}
 		description={m.store_install_desc()}
 		action={act('install')}
@@ -84,7 +85,14 @@
 					placeholder={m.store_domain_placeholder()}
 					maxlength={253}
 					error={errors.domain}
-				/>
+				>
+					{#snippet action()}
+						<div class="flex shrink-0 items-center gap-2">
+							<Checkbox id="store-https" name="https" value="on" />
+							<Label for="store-https">{m.store_https()}</Label>
+						</div>
+					{/snippet}
+				</TextField>
 			{/if}
 			<StoreFields fields={shown.fields} {errors} />
 		{/snippet}
@@ -131,7 +139,7 @@
 					<Button
 						variant="secondary"
 						class="tap"
-						href="https://{r.site}"
+						href={r.site}
 						target="_blank"
 						rel="noopener noreferrer"
 					>

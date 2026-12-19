@@ -196,6 +196,8 @@ export type StoreInstallView = {
 	version: string;
 	/** The template's version now, when it is newer than the installed one. */
 	update: string | null;
+	/** The registry has newer images for the same tags (daily check). */
+	imageUpdate: boolean;
 	/** The template is gone from its source. */
 	orphan: boolean;
 	state: 'running' | 'partial' | 'stopped';

@@ -113,10 +113,14 @@
 				>
 					<div class="flex min-w-0 items-start gap-3">
 						<StoreTile name={item.name} color={item.color} />
-						<div class="flex min-w-0 flex-col gap-1">
-							<h3 class="font-medium break-words">{item.name}</h3>
-							<div class="flex flex-wrap gap-1">
-								<StatusBadge tone="muted" icon={false} text={categoryLabels[item.category]()} />
+						<div class="flex min-w-0 flex-1 flex-col gap-1">
+							<div class="flex min-w-0 items-start justify-between gap-2">
+								<h3 class="min-w-0 font-medium break-words">{item.name}</h3>
+								<span class="shrink-0">
+									<StatusBadge tone="muted" icon={false} text={categoryLabels[item.category]()} />
+								</span>
+							</div>
+							<div class="flex flex-wrap gap-1 empty:hidden">
 								{#if item.source !== 'builtin'}
 									<StatusBadge tone="info" icon={false} text={sourceLabel(item)} />
 								{/if}

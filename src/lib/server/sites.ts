@@ -378,7 +378,8 @@ const BOOT_RETRY_MS = [2_000, 5_000, 10_000, 30_000, 60_000];
  */
 export async function applyCaddyOnBoot(
 	apply: () => Promise<unknown> = applyCaddy,
-	waits: readonly number[] = BOOT_RETRY_MS
+	waits: readonly number[] = BOOT_RETRY_MS,
+	what = 'caddy configuration'
 ): Promise<boolean> {
 	for (const ms of waits) {
 		await new Promise((r) => setTimeout(r, ms).unref());
@@ -386,8 +387,15 @@ export async function applyCaddyOnBoot(
 			await apply();
 			return true;
 		} catch (err) {
-			log.warn({ err }, 'caddy configuration not loaded at start');
+			log.warn({ err, what }, 'not applied at start');
 		}
 	}
 	return false;
 }
+
+/**
+ * The VPN from the database when the panel starts: after a full restore or on a new server its
+ * files are not there yet. Unchanged, the agent only syncs the devices and the link stays up.
+ */
+export const applyVpnOnBoot = (apply: () => Promise<unknown>): Promise<boolean> =>
+	applyCaddyOnBoot(apply, BOOT_RETRY_MS, 'vpn');

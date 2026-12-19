@@ -5,10 +5,21 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Eklenenler
+- Denetim günlüğünde "Sonuç" süzgeci: yalnız başarılı ya da yalnız başarısız işlemler listelenebilir; başarısız kayıtlar "Başarısız" etiketiyle görünür.
+- Denetim günlüğünde her kaydın ayrıntısı açılabilir; pencere zamanı, kişiyi, bölümü, işlemi, hedefi ve adresi de gösterir.
+- Panel veritabanındaki her tablonun yedekte ve geri yüklemede nerede durduğu tek bir listede tutuluyor; yeni bir özelliğin tablosu bu karar verilmeden eklenemez (test).
+- Mağazadaki kurulu uygulamaların imajları günde bir kez kayıt deposuyla karşılaştırılıyor (yalnız HEAD isteği; Docker Hub çekme sınırına sayılmaz). Daha yeni imaj varsa Kurulu sekmesinde "Yeni imaj var" görünüyor, Güncelle komutu güncel imajları çekip yeniden başlatıyor ve bir kez bildirim gidiyor (yeni olay türü: "Mağaza uygulamasına yeni imaj").
+- Uygulama kurulurken alan adının yanında HTTPS kutusu: işaretliyse site sertifikayla HTTPS, değilse HTTP olarak açılıyor (varsayılan kapalı). Uygulamaya verilen adres (`ATC_URL`) seçilen şemayla yazılıyor.
+- `scripts/soak.mjs`: kurulu panelde sayfa, API ve olay akışı (okuyan, takılan, bırakılan istemciler) yükünü dakikalarca ya da saatlerce sürdürüp panel ve ajanın belleğini, açık dosyalarını ve gecikmeyi ölçen uzun süreli yük testi.
 - Uygulama mağazasına 16 yeni uygulama: Ghost, Vaultwarden, Umami, Matomo, Wiki.js, Paperless-ngx, FreshRSS, Jellyfin, Metabase, Directus, NocoDB, code-server, listmonk, ntfy, Stirling-PDF, Mealie. Yeni kategoriler: Analiz, Verimlilik, Medya, İletişim.
 - Bağlantılarını kendi adresinden kuran uygulamalarda (Ghost, Vaultwarden, Nextcloud, Paperless-ngx, Directus, code-server) alan adı artık zorunlu; bu uygulamalar alan adı olmadan kurulamıyor. Şablonlar bunu `web.domain: "required"` ile bildirir.
 
 ### Değişenler
+- Denetim günlüğünde VPN, zamanlanmış görevler, uygulama mağazası, terminal, API ve güncelleme kayıtları artık "Diğer" yerine kendi bölümlerinde görünür.
+- Denetim günlüğü telefonda okunur: zaman, kişi ve hedef işlemin altında gösterilir; uzun hedefler iki satırda kesilir.
+- DNS token'ı kaydedilirken ve "Bağlantıyı dene" ile yalnız bölge listesi değil, her bölgenin DNS kayıtlarına erişim de denenir; yalnız kullanılabilen bölgeler saklanır.
+- Panel ve ajan V8 heap üst sınırıyla çalışıyor (256 MB / 192 MB): büyük sunucularda yük altında panel 550 MB yerine 350 MB civarında kalıyor.
+- Uygulama mağazasında kategori etiketi uygulama adıyla aynı satırın sonunda duruyor; kurulum penceresi küçük (S) boyutta açılıyor.
 - REST API'nin liste uçları (`/sites`, `/apps`, `/containers`) artık sayfa sayfa yanıt veriyor: `limit` (varsayılan 100, en çok 500) ve `offset`; toplam kayıt `X-Total-Count`, sonraki sayfa `Link` başlığında. Yanıt yine düz bir dizi.
 - Uygulama mağazasında arama, kategori süzgeci ve sayfalama sunucuda yapılıyor; sayfaya yalnız gösterilen 24 uygulama gidiyor. Katalog şablonları bir kez ayrıştırılıp doğrulanıyor ve katalog ya da kendi şablonların değişene kadar bellekte tutuluyor; kurulumda şablon doğrudan bulunuyor.
 - Uptime kontrolleri dakika görevini artık beklemiyor: sırası gelen kontroller kalıcı bir işçi havuzuna alınıyor, yavaş bir hedef diğerlerinin dakikasını kaçırmasına yol açmıyor. Aralık kontrolün başladığı andan sayılıyor.
@@ -16,6 +27,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Zamanlanmış görev geçmişi her dakika baştan okunmuyor: ajan yalnız son okunan konumdan sonra eklenen satırları gönderiyor.
 
 ### Düzeltilenler
+- Yalnız "Zone › Read" izni olan bir Cloudflare token'ı kabul ediliyor, joker sertifika sonra anlaşılmaz bir "Authentication error" ile düşüyordu; token artık kaydedilirken eksik "Zone › DNS › Edit" iznini açıkça söyleyerek reddedilir.
+- Tam geri yüklemeden ya da yeni sunucuya taşımadan sonra VPN, ayarları yeniden kaydedilene kadar kurulmuyordu; panel açılırken VPN'i veritabanından kurar.
 - API anahtarı ekleme penceresinde izin alanlarının satırları arasında boşluk yoktu.
 - Oturum denetimli olay akışlarında (SSE) yavaş bağlanan bir istemci için tutulan veri 256 KB sınırını aşabiliyordu; akış artık istemci okudukça ilerliyor.
 - Zaman aşımı ya da iptal sonrası ajan, dosya listeleme, disk kullanımı, arama ve Docker istekleri gibi ağır işleri de durduruyor. Bekleyen ağır iş kuyruğu en çok 64 işle sınırlı; fazlası hemen "meşgul" yanıtı alıyor.

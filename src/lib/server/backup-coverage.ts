@@ -1,0 +1,59 @@
+// Where every table of the panel database stands in backup and restore. Each feature that adds a
+// table decides here how its records come back; the test fails on a table nobody decided about.
+// Every table is in the nightly backup (the consistent copy of the whole database); the class says
+// what can be brought back on its own, without replacing the whole panel.
+
+export type Coverage =
+	/** A part of "Panel records" on the restore page (`PANEL_PARTS`). */
+	| { kind: 'part'; part: string }
+	/** Comes back with its item (an app, a site, a database, a stack). */
+	| { kind: 'item'; with: string }
+	/** Only with the whole panel database (full restore): no single restore yet. */
+	| { kind: 'whole' }
+	/** History, caches and state of this server: never brought back on its own, by design. */
+	| { kind: 'local' };
+
+const part = (p: string): Coverage => ({ kind: 'part', part: p });
+const item = (w: string): Coverage => ({ kind: 'item', with: w });
+const whole: Coverage = { kind: 'whole' };
+const local: Coverage = { kind: 'local' };
+
+export const TABLE_COVERAGE: Record<string, Coverage> = {
+	setting: part('settings'),
+	git_account: part('git'),
+	notification_channel: part('notifications'),
+	push_subscription: part('notifications'),
+	app: item('app'),
+	deploy_hook: item('app'),
+	site: item('site'),
+	database: item('database'),
+	stack: item('stack'),
+	store_install: whole,
+	store_template: whole,
+	store_catalog: whole,
+	uptime_check: whole,
+	task: whole,
+	remote_disk: whole,
+	backup_repo: whole,
+	dns_cert: whole,
+	vpn_device: whole,
+	vpn_rule: whole,
+	api_key: whole,
+	user: whole,
+	deploy: local,
+	audit_log: local,
+	session: local,
+	login_attempt: local,
+	metric_sample: local,
+	uptime_sample: local,
+	uptime_hour: local,
+	task_run: local,
+	usage_sample: local,
+	db_dump: local,
+	backup_run: local,
+	notification_event: local,
+	notification_outbox: local,
+	job: local,
+	job_line: local,
+	job_queue: local
+};

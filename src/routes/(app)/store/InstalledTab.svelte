@@ -67,6 +67,8 @@
 		<span>{a.version}</span>
 		{#if a.update}
 			<StatusBadge tone="info" text={m.store_update_available({ version: a.update })} />
+		{:else if a.imageUpdate}
+			<StatusBadge tone="info" text={m.store_image_update()} />
 		{:else if a.orphan}
 			<StatusBadge tone="muted" text={m.store_orphan()} />
 		{/if}
@@ -113,7 +115,7 @@
 	>
 		{#snippet actions(a: StoreInstallView)}
 			<RowMenu label={m.store_menu({ name: a.stack })}>
-				{#if a.update}
+				{#if a.update || a.imageUpdate}
 					<RowMenuItem
 						icon={ArrowUpCircleIcon}
 						label={m.store_update()}
@@ -142,8 +144,12 @@
 	{@const a = active.app}
 	<FormDialog
 		bind:open={dialogs.update.open}
-		title={m.store_update_title({ name: a.name, version: a.update ?? '' })}
-		description={m.store_update_desc({ stack: a.stack })}
+		title={a.update
+			? m.store_update_title({ name: a.name, version: a.update })
+			: m.store_update_images_title({ name: a.name })}
+		description={a.update
+			? m.store_update_desc({ stack: a.stack })
+			: m.store_update_images_desc({ stack: a.stack })}
 		action={act('update')}
 		fields={backupRepos > 0 ? { stack: a.stack } : { stack: a.stack, backup: 'off' }}
 		submitLabel={m.store_update_submit()}

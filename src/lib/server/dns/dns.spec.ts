@@ -102,7 +102,7 @@ describe('provider settings', () => {
 		await expect(saveToken('empty')).rejects.toThrow(DnsError);
 		expect(dnsSettings()).toBeNull();
 
-		state.answers.push(ok([{ id: 'z1', name: 'example.com' }]));
+		state.answers.push(ok([{ id: 'z1', name: 'example.com' }]), ok([]));
 		expect(await saveToken('secret-token')).toMatchObject({ zones: ['example.com'] });
 		const stored = getSetting('dns_provider')!;
 		expect(JSON.stringify(stored)).not.toContain('secret-token');
@@ -113,6 +113,33 @@ describe('provider settings', () => {
 		});
 		removeToken();
 		expect(dnsSettings()).toBeNull();
+	});
+
+	// regression: a token with Zone › Read only was stored (zones listed fine) and the wildcard
+	// certificate failed later with Cloudflare's bare "Authentication error"
+	it('refuses a token that lists zones but cannot read their records, keeps only usable zones', async () => {
+		const denied = {
+			status: 403,
+			body: { success: false, errors: [{ code: 10000, message: 'Authentication error' }] }
+		};
+		state.answers.push(ok([{ id: 'z1', name: 'example.com' }]), denied);
+		await expect(saveToken('zone-read-only')).rejects.toThrow(
+			'The token lists the zones but cannot read their DNS records (Authentication error): give it Zone › DNS › Edit on the zones.'
+		);
+		expect(dnsSettings()).toBeNull();
+
+		state.answers.push(
+			ok([
+				{ id: 'z1', name: 'example.com' },
+				{ id: 'z2', name: 'shop.io' }
+			]),
+			denied,
+			ok([])
+		);
+		expect(await saveToken('one-zone')).toMatchObject({ zones: ['shop.io'] });
+		expect(state.calls.at(-1)!.url).toBe(
+			'https://api.cloudflare.com/client/v4/zones/z2/dns_records?per_page=100&name=shop.io'
+		);
 	});
 
 	it('finds the zone of a name: the longest one it ends with', () => {

@@ -10,7 +10,9 @@ User=atc-panel
 Group=atc-panel
 EnvironmentFile=/etc/atc-server/panel.env
 WorkingDirectory=/opt/atc-server/current
-ExecStart=/opt/atc-server/runtime/node/bin/node server/index.mjs
+# V8 sizes its heap from the machine's memory and collects lazily on a big server: under load the
+# panel then held 550 MB that it did not need. A cap keeps the heap close to what is in use.
+ExecStart=/opt/atc-server/runtime/node/bin/node --max-old-space-size=256 server/index.mjs
 Restart=always
 RestartSec=2
 NoNewPrivileges=yes

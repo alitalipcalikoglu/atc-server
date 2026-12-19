@@ -53,6 +53,7 @@ export const eventKindLabels: Record<EventKind, () => string> = {
 	'backup.finished': m.notif_event_backup_finished,
 	'security.updates': m.notif_event_security_updates,
 	'update.available': m.notif_event_update_available,
+	'store.update': m.notif_event_store_update,
 	'login.failed': m.notif_event_login_failed,
 	test: m.notif_event_test
 };

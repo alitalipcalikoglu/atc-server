@@ -18,7 +18,11 @@ type EngineConfig = {
 	ExposedPorts?: Record<string, unknown> | null;
 	Volumes?: Record<string, unknown> | null;
 };
-type Fetch = (url: string, headers: Record<string, string>) => Promise<Response>;
+type Fetch = (
+	url: string,
+	headers: Record<string, string>,
+	method?: 'GET' | 'HEAD'
+) => Promise<Response>;
 
 /** Registry host in an image name → API host. lscr.io only redirects to ghcr.io. */
 const REGISTRIES: Record<string, string> = {
@@ -151,4 +155,30 @@ export async function registryConfig(
 		architectures,
 		...readConfig(blob.config)
 	};
+}
+
+/**
+ * The digest the registry gives for an image's tag now (the index for a multi-platform image, as
+ * `RepoDigests` records it after a pull), from a HEAD request: registries do not count it as a pull,
+ * and nothing but headers travels. Null for a registry that is not on the list.
+ */
+export async function registryDigest(image: string, get: Fetch): Promise<string | null> {
+	const ref = parseImageRef(image);
+	if (!ref) return null;
+	if (DIGEST.test(ref.reference)) return ref.reference;
+	const url = `https://${ref.host}/v2/${ref.repo}/manifests/${ref.reference}`;
+	const headers = { accept: MANIFESTS };
+	let r = await get(url, headers, 'HEAD');
+	const challenge = r.headers.get('www-authenticate');
+	if (r.status === 401 && challenge?.startsWith('Bearer'))
+		r = await get(
+			url,
+			{ ...headers, authorization: `Bearer ${await pullToken(challenge, ref.repo, get)}` },
+			'HEAD'
+		);
+	if ([401, 403, 404].includes(r.status)) throw new AgentError('not_found', 'image not found');
+	if (!r.ok) throw new AgentError('exec_failed', `registry: HTTP ${r.status}`);
+	const digest = r.headers.get('docker-content-digest') ?? '';
+	if (!DIGEST.test(digest)) throw new AgentError('exec_failed', 'registry gave no digest');
+	return digest;
 }

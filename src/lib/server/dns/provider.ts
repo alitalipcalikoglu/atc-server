@@ -8,7 +8,7 @@ import { cloudflare } from './cloudflare.js';
 import { fakeDns } from './fake.js';
 
 export * from './types.js';
-import type { DnsProvider } from './types.js';
+import type { DnsProvider, DnsZone } from './types.js';
 import { DnsError } from './types.js';
 
 const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
@@ -30,11 +30,38 @@ export function currentProvider(db: Db = getDb()): DnsProvider | null {
 	return s ? providerFor(decryptSecret(s.tokenEnc)) : null;
 }
 
-/** Checks a token by listing its zones and stores it; throws DnsError when it cannot be used. */
-export async function saveToken(token: string, db: Db = getDb()): Promise<DnsSettings> {
-	const zones = await providerFor(token).zones();
+/**
+ * The zones whose DNS records the token can work with. Listing zones needs only Zone › Read, and
+ * the zone list shows the account's permissions, not the token's: reading the records of each
+ * zone is the real test. Throws DnsError when no zone is usable.
+ */
+async function usableZones(provider: DnsProvider): Promise<DnsZone[]> {
+	const zones = await provider.zones();
 	if (!zones.length)
 		throw new DnsError('The token sees no zone: give it Zone › Zone › Read on the zone.');
+	const ok: DnsZone[] = [];
+	let refused = '';
+	for (let i = 0; i < zones.length; i += ZONE_CHECKS) {
+		const batch = zones.slice(i, i + ZONE_CHECKS);
+		const results = await Promise.allSettled(batch.map((z) => provider.records(z, z.name)));
+		results.forEach((r, j) => {
+			if (r.status === 'fulfilled') ok.push(batch[j]);
+			else if (r.reason instanceof DnsError) refused = r.reason.message;
+			else throw r.reason;
+		});
+	}
+	if (!ok.length)
+		throw new DnsError(
+			`The token lists the zones but cannot read their DNS records${refused ? ` (${refused})` : ''}: give it Zone › DNS › Edit on the zones.`
+		);
+	return ok;
+}
+/** Zones checked at once. */
+const ZONE_CHECKS = 4;
+
+/** Checks a token by working with its zones and stores it; throws DnsError when it cannot be used. */
+export async function saveToken(token: string, db: Db = getDb()): Promise<DnsSettings> {
+	const zones = await usableZones(providerFor(token));
 	const value = {
 		kind: 'cloudflare' as const,
 		tokenEnc: encryptSecret(token),
@@ -49,7 +76,7 @@ export async function saveToken(token: string, db: Db = getDb()): Promise<DnsSet
 export async function recheck(db: Db = getDb()): Promise<DnsSettings | null> {
 	const s = getSetting('dns_provider', db);
 	if (!s) return null;
-	const zones = await providerFor(decryptSecret(s.tokenEnc)).zones();
+	const zones = await usableZones(providerFor(decryptSecret(s.tokenEnc)));
 	const next = {
 		...s,
 		zones: zones.map((z) => z.name).sort(),

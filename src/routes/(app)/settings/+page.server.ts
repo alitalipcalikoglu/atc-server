@@ -125,6 +125,7 @@ export const load: PageServerLoad = async (event) => {
 					filter: {
 						area: auditFilter.area,
 						actor: auditFilter.actor,
+						result: auditFilter.result,
 						q: auditFilter.q,
 						from: auditFilter.from,
 						to: auditFilter.to

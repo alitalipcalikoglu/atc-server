@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
-import { storeCatalog } from '#lib/server/db/schema.js';
+import { notificationEvent, stack, storeCatalog, storeInstall } from '#lib/server/db/schema.js';
 import {
 	answerProblems,
 	fillIn,
@@ -15,6 +15,8 @@ import {
 	allTemplates,
 	builtinCount,
 	builtinTemplates,
+	checkStoreUpdates,
+	composeImages,
 	envFile,
 	findTemplate,
 	panelValues,
@@ -131,6 +133,8 @@ describe('answers', () => {
 			"A='p$ss w\"rd'\nATC_STACK='blog'\nATC_DOMAIN='blog.example.com'\nATC_URL='https://blog.example.com'\n"
 		);
 		expect(panelValues('x', null)).toEqual({ ATC_STACK: 'x', ATC_DOMAIN: '', ATC_URL: '' });
+		// a site without HTTPS gives the app a plain address
+		expect(panelValues('x', 'a.example.com', false).ATC_URL).toBe('http://a.example.com');
 	});
 
 	it('fills notes and compares versions numerically', () => {
@@ -234,5 +238,78 @@ describe('store listing', () => {
 		expect(findTemplate('custom/mine', db)?.template.id).toBe('mine');
 		removeOwnTemplate('mine', db);
 		expect(findTemplate('custom/mine', db)).toBeUndefined();
+	});
+});
+
+describe('image updates', () => {
+	it('reads the literal images of a compose file', () => {
+		expect(
+			composeImages(
+				"services:\n  a:\n    image: ghost:6\n  b:\n    image: 'mysql:8.4' # db\n  c:\n    image: ${IMG}\n  d:\n    image: ghost:6\n"
+			)
+		).toEqual(['ghost:6', 'mysql:8.4']);
+	});
+
+	it('marks an install with newer images, tells once, and ignores a registry that failed', async () => {
+		const at = new Date().toISOString();
+		db.insert(stack).values({ name: 'blog', dir: '/x/blog', createdAt: at, updatedAt: at }).run();
+		db.insert(storeInstall)
+			.values({
+				stack: 'blog',
+				source: 'builtin',
+				templateId: 'ghost',
+				name: 'Ghost',
+				color: '#000000',
+				version: '1.0.0',
+				valuesEnc: 'x',
+				createdAt: at,
+				updatedAt: at
+			})
+			.run();
+		const asked: string[][] = [];
+		let newer = true;
+		const ask = (images: string[]) => {
+			asked.push(images);
+			return Promise.resolve({
+				images: images.map((image) => ({
+					image,
+					local: 'sha256:a',
+					remote: 'sha256:b',
+					update: newer && image.startsWith('ghost'),
+					error: null
+				}))
+			});
+		};
+		const refresh = () => Promise.resolve();
+		expect(await checkStoreUpdates(db, new Date(), refresh, ask)).toEqual({
+			checked: 1,
+			updates: 1
+		});
+		expect(asked[0]).toEqual(['ghost:6', 'mysql:8.4']);
+		expect(db.select().from(storeInstall).get()!.imageUpdate).toBe(true);
+		await checkStoreUpdates(db, new Date(), refresh, ask);
+		expect(
+			db
+				.select()
+				.from(notificationEvent)
+				.all()
+				.filter((e) => e.kind === 'store.update')
+		).toHaveLength(1);
+		// a registry that did not answer leaves the mark as it was
+		const failing = (images: string[]) =>
+			Promise.resolve({
+				images: images.map((image) => ({
+					image,
+					local: null,
+					remote: null,
+					update: false,
+					error: 'timeout'
+				}))
+			});
+		await checkStoreUpdates(db, new Date(), refresh, failing);
+		expect(db.select().from(storeInstall).get()!.imageUpdate).toBe(true);
+		newer = false;
+		await checkStoreUpdates(db, new Date(), refresh, ask);
+		expect(db.select().from(storeInstall).get()!.imageUpdate).toBe(false);
 	});
 });
