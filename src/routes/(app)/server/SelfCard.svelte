@@ -119,20 +119,26 @@
 		<KeyValue {items} />
 		{#if points.length > 1}
 			<div class="grid min-w-0 gap-4 lg:grid-cols-2">
-				<MetricChart
-					title={m.server_self_cpu_chart()}
-					data={points}
-					series={series('Cpu')}
-					format="percent"
-					range="24h"
-				/>
-				<MetricChart
-					title={m.server_self_mem_chart()}
-					data={points}
-					series={series('Rss')}
-					format="bytes"
-					range="24h"
-				/>
+				<div class="flex min-w-0 flex-col gap-2">
+					<h3 class="text-sm font-medium">{m.server_self_cpu_chart()}</h3>
+					<MetricChart
+						title={m.server_self_cpu_chart()}
+						data={points}
+						series={series('Cpu')}
+						format="percent"
+						range="24h"
+					/>
+				</div>
+				<div class="flex min-w-0 flex-col gap-2">
+					<h3 class="text-sm font-medium">{m.server_self_mem_chart()}</h3>
+					<MetricChart
+						title={m.server_self_mem_chart()}
+						data={points}
+						series={series('Rss')}
+						format="bytes"
+						range="24h"
+					/>
+				</div>
 			</div>
 		{/if}
 	</div>

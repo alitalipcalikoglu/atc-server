@@ -56,7 +56,8 @@ test('tabs switch through the URL', async ({ page }) => {
 test('range selector changes the URL and re-renders the charts', async ({ page }) => {
 	await page.goto('/server');
 	const charts = page.getByTestId('metric-chart');
-	await expect(charts).toHaveCount(4);
+	// the four resource charts; the ATC Server card adds two once it has a history
+	await expect(charts.nth(3)).toBeVisible();
 	await expect(charts.first().locator('svg.lc-layout-svg')).toBeVisible();
 	const before = await charts.first().getAttribute('data-points');
 	expect(Number(before)).toBeGreaterThan(0);
@@ -68,6 +69,21 @@ test('range selector changes the URL and re-renders the charts', async ({ page }
 	// the 7 d history has a fixed 60 points while the 1 h view keeps growing with live samples
 	await expect(charts.first()).toHaveAttribute('data-points', '60');
 	await expect(charts.first().locator('svg.lc-layout-svg')).toBeVisible();
+});
+
+// memory and swap, received and sent were told apart by colour alone
+test('a chart with more than one line names each line', async ({ page }) => {
+	await page.goto('/server');
+	const memory = page
+		.getByRole('heading', { name: 'Bellek kullanımı', level: 2 })
+		.locator('xpath=ancestor::*[@data-slot="card"][1]');
+	const legend = memory.getByTestId('chart-legend');
+	await expect(legend.getByRole('listitem')).toHaveText(['Bellek', 'Takas']);
+	// one line needs no legend
+	const cpu = page
+		.getByRole('heading', { name: 'İşlemci kullanımı', level: 2 })
+		.locator('xpath=ancestor::*[@data-slot="card"][1]');
+	await expect(cpu.getByTestId('chart-legend')).toHaveCount(0);
 });
 
 test('live tiles update from the stream within 10 seconds', async ({ page }) => {

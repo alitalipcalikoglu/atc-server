@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.29.0] - 2026-12-20
+
 ### Değişenler
 
 - Uygulama silme, site silme, sistem dilini değiştirme, bağımlılık sürümlerini denetleme ve VPN uygulama artık isteğin içinde beklemiyor; arka plan işi olarak çalışıyor. İş 1,5 saniyede biterse sonuç hemen geliyor. Bitmezse sağ alttaki iş penceresi o işle açılıyor: orada günlüğü ve durumu görülüyor, iş durdurulabiliyor. Durdurulan bir uygulama silme işleminde kayıt kalıyor; silme yeniden çalıştırılınca kalan iş tamamlanıyor. Silinmekte olan bir site ya da uygulama için dağıtım başlatılamıyor.
@@ -26,6 +28,9 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
   - Gecikme yalnızca başarılı cevaplardan ölçülüyor.
   - Her sayfa, API ucu ve akış için en az başarılı cevap sayısı aranıyor.
   - Bellek artışı, ilk 3 dakikalık ısınmadan sonrası için değerlendiriliyor. Ajanın heap kullanımı da izleniyor; heap büyürse sızıntı sayılıyor.
+- Birden fazla çizgisi olan grafiklerin (bellek ve takas, ağ alma ve gönderme, panel ve ajan) altında artık hangi rengin hangi çizgi olduğunu söyleyen bir gösterge var. Önceden çizgiler yalnızca renkle ayırt ediliyordu.
+- "ATC Server" kartındaki işlemci ve bellek grafiklerinin başlıkları görünüyor.
+- GitHub Actions'ta kaynak bütçesi artık yük testinden önce, panel boştayken ölçülüyor. Yük testinin hemen ardından panel belleğini henüz geri vermemiş oluyordu ve bütçe haksız yere aşılmış görünüyordu.
 - GitHub Actions'ta gerçek geri yükleme denetimi:
   - yedekten sonra veri değiştirilip bir satır siliniyor;
   - yedek geri yükleniyor ve panel yeniden başlıyor;

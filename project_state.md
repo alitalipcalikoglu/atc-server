@@ -61,7 +61,7 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 | 42 | Uygulama mağazası | yapıldı 2026-12-19 (`/store`: 6 yerleşik şablon, kurulu/güncelle/kaldır, şablonlarım, kataloglar) |
 | 44 | Canlı durum etiketleri | bitti (2026-12-19) |
 | 45 | Dayanıklılık ve kaynak verimliliği | sürüyor: 45a–n, p 1.28.0 ile yayınlandı (yarış durumu düzeltmeleri ve `docs/research/eszamanlilik-raporu.md` dahil); 45o: 46k'ye taşındı (24 saatlik koşu 12. dakikada durduruldu, faz 46 kodu üzerinde yeniden başlayacak); AMD64 uzun test yapılmadı (sunucu yok) |
-| 46 | Dayanıklılık 2 | sürüyor (2026-12-19): 46a–k |
+| 46 | Dayanıklılık 2 | 46a–j bitti (2026-12-20, 1.29.0 ile yayınlanıyor; 30 dk yük testi geçti, ajan RSS artışı ısınma: heap düz, `docs/research/eszamanlilik-raporu.md` 8.2); 46k: 24 ve 72 saatlik VM koşuları 1.29.0 üzerinde sürecek; AMD64 uzun test yapılmadı (sunucu yok) |
 
 ## Karar kaydı
 
@@ -258,3 +258,4 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 - 2026-12-19: 45j için ağır iş sınırı 2 seçildi. Ajan işçileri zaten ayrı slice'ta, nice 19, ionice -c3, IOWeight=10 ile çalışıyor; eklenen, panel tarafındaki sıradır. Bir ağır işin içinden başlatılan iş sırayı atlar (kilitlenme olmasın).
 - 2026-12-19: 45h: restic `prune` her depoda haftada bir (`restic_pruned_at`); `forget` her yedekte. 45l: zamanlayıcı son 6 saatte kaçırdığı dakikaları telafi eder; son tık `scheduler_tick` ayarında tutulur.
 - 2026-12-19: 45p: VPN tanılaması, ufw kuralının paket sayacına bakar. 0 paket: sağlayıcı güvenlik duvarı ya da yanlış adres; paket var ama el sıkışma yok: cihaz yapılandırması eski.
+- 2026-12-20: Faz 46a–j tamam. **Kararlar:** istek içindeki uzun işlemler `handOver` ile işe devrediliyor (1,5 sn içinde biten anında cevaplanır); ajan kaynak kilidi beklemez, reddeder (birikme ve kilitlenme yok); `quick_check` ayrı süreç yerine worker thread (ek bağımlılık yok); tam VACUUM gece değil açılışta (≤ 256 MB); zamanlanmış yedek yarıda kalırsa kendiliğinden tekrarlanmaz, bildirim gider; ajan RSS artışı ısınma olarak değerlendirildi (30 dk testte heap 20–33 MB'ta düz), yük testi belleği ilk 3 dakikadan sonra ve heap üzerinden de değerlendirir; CI'da kaynak bütçesi yük testinden önce ölçülür.

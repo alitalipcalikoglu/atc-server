@@ -90,10 +90,11 @@ jobs:
       # a real restore: data changed after the backup comes back, the panel restarts healthy
       - name: Real restore
         run: sudo "$(command -v node)" scripts/restore-check.mjs
-      - name: Short load test
-        run: sudo "$(command -v node)" scripts/soak.mjs --minutes 5 --workers 10 --streams 5 --temp-user --json soak.json
+      # the idle budget before the load: right after it the panel has not given its memory back yet
       - name: Resource budget
         run: sudo "$(command -v node)" scripts/resource-budget.mjs --seconds 60
+      - name: Short load test
+        run: sudo "$(command -v node)" scripts/soak.mjs --minutes 5 --workers 10 --streams 5 --temp-user --json soak.json
       - if: always()
         uses: actions/upload-artifact@v4
         with:

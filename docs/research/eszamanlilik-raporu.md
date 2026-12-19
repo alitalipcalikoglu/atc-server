@@ -1,6 +1,6 @@
 # Eşzamanlılık, bekletme ve yarış durumları raporu
 
-Tarih: 2026-12-19 · Kapsam: panel (`src/`) ve root ajan (`agent/src/`), sürüm 1.28.0'a giden kod.
+Tarih: 2026-12-19, güncelleme 2026-12-20 · Kapsam: panel (`src/`) ve root ajan (`agent/src/`), sürüm 1.29.0'a giden kod.
 
 Bu rapor dört soruyu cevaplar:
 
@@ -17,7 +17,7 @@ Sonunda iyileştirme seçenekleri maliyet, artı, eksi, fayda ve zararlarıyla d
 - **Ajan**, root olarak çalışan ayrı bir Node süreci. Panel ona Unix soket üzerinden iş (op) gönderir. Ağır komutlar (derleme, restic, dosya kopyalama) ajanın da dışında çalışır. Bunlar ayrı bir systemd dilimindeki (slice) işçi süreçlerdir; `nice 19`, `ionice` boşta sınıfı (`-c3`), düşük IO ağırlığı ve bellek sınırıyla başlatılır.
 - **Veritabanı**, SQLite. better-sqlite3 ile senkron çalışır, WAL kipindedir. Sorgular kısa olduğu için senkron olması bir sorun değil. Uzun sürebilecek silmeler artık parça parça yapılıyor ve parçalar arasında olay döngüsüne sıra veriliyor.
 - **Uzun işler** (dağıtım, yedek, geri yükleme, imaj çekme, kurulum) "iş" (job) olarak arka planda çalışır. İstek hemen döner, sayfa işin günlüğünü canlı izler.
-- **Hâlâ istek içinde uzun bekleyebilen birkaç işlem var.** Bunlar olay döngüsünü tutmaz, yalnızca o isteği bekletir: VPN uygulama (en fazla 180 sn), uygulama silme sırasında dosyaların silinmesi, bağımlılık durumunu yenileme ve sistem dili değişikliği. Bölüm 6'da tek tek listelendi; iyileştirme önerisi 7.1'de.
+- **İstek içinde uzun bekleyen işlem kalmadı (1.29.0).** VPN uygulama, uygulama ve site silme, bağımlılık denetimi ve sistem dili artık arka plan işi. 1,5 saniyede bitenler hemen cevaplanıyor, uzun sürenler iş penceresinde izleniyor ve durdurulabiliyor (Bölüm 6, 7.1).
 - **Yarış durumları:** 21 aday incelendi. Orta olasılıklı ve korumasız olanların tamamı bu çalışmada düzeltildi ve her birine regresyon testi eklendi. Açık kalanlar düşük olasılıklı; Bölüm 5.3'te gerekçeleriyle listelendi.
 
 ## 2. Senkron ve asenkron: neyin neyi beklettiği
@@ -201,24 +201,24 @@ Olasılık ölçeği: D = düşük, O = orta. "Bu çalışmada" sütunu, 2026-12
 |---|---|---|---|---|
 | A | İlk sertifika başarısız olunca sitenin TLS'ini kapatma (`certs.ts`) | Arada kullanıcının yaptığı site düzenlemesi ezilebilir | Sertifika hatası ile o saniyelerde düzenleme bir arada nadir | Yalnızca `tls` alanını güncellemek (tüm satırı değil) |
 | B | Caddy hatasında sitenin eski hâline döndürülmesi (`restoreSite`) | Sıra beklerken yapılan başka bir düzenleme ezilebilir | Caddy reddi zaten nadir | Sürüm numaralı satır güncellemesi (iyimser kilit) |
-| C | Docker sayfasından kapsayıcı işlemi ile aynı kapsayıcının yığın işlemi | Biri ötekinin yaptığını bozabilir | Farklı sayfalardan aynı anda tıklamak gerekir | Kapsayıcıyı yığın işi sürerken kilitli göstermek |
-| D | Ajan tarafında aynı servise ya da pm2 uygulamasına iki işlem | Son gelen kazanır | Sonuç yine tutarlı | Ad başına ajan kilidi (öneri 7.4) |
+| C | Docker sayfasından kapsayıcı işlemi ile aynı kapsayıcının yığın işlemi | Biri ötekinin yaptığını bozabilir | **Kapandı (1.29.0):** ajan kaynak kilidi, ikinci komutu "meşgul" diye reddediyor | — |
+| D | Ajan tarafında aynı servise ya da pm2 uygulamasına iki işlem | Son gelen kazanırdı | **Kapandı (1.29.0):** aynı kilit | — |
 | E | Dosya düzenleyicide aynı dosyayı iki sekmede kaydetme | Son kaydeden kazanır | Atomik yazma (geçici dosya + yeniden adlandırma) dosyanın bozulmasını önlüyor | Kaydederken beklenen özet (hash) gönderip çakışmayı bildirmek |
 | F | Mağaza kaldırma ve uygulama silmede çok adımlı veritabanı işi transaction dışında | Tam o anda panel çökerse yarım kayıt kalabilir | Çökme anına denk gelmesi gerekir | İlgili satırları tek transaction'da silmek |
 | G | Kapsayıcı siteleri eşleme bayrağı (`container-sites.ts`) | Eski bir uygulama en son bitip yeni değişikliği "uygulandı" sayabilir | 5 sn sonra kendini düzeltiyor | Bayrak yerine sürüm sayacı |
 
 ## 6. İstek içinde uzun bekleyen işlemler
 
-Bu işlemler olay döngüsünü tutmaz; panel diğer isteklere cevap vermeye devam eder. Ama düğmeye basan kullanıcı sonucu bekler.
+1.29.0'dan itibaren aşağıdaki işlemler arka plan işi. İstek en fazla 1,5 saniye bekler: iş o sürede biterse sonuç hemen döner, bitmezse iş penceresi o işle açılır.
 
-| İşlem | En uzun bekleme | Not |
+| İşlem | Eski en uzun bekleme | Şimdi |
 |---|---|---|
-| VPN uygula (VPN ve site değişikliklerinde) | 180 sn | Normalde 1–3 sn. Artık güvenlik duvarı sırasında |
-| Uygulama silme: dosyaların silinmesi | Sınırsız | Büyük `node_modules` klasörlerinde uzun sürebilir |
-| Site silme: dosyaların silinmesi | 120 sn | |
-| Bağımlılık durumunu yenileme | 360 sn | apt önbelleğini yeniler |
-| Sistem dili | 360 sn | `locale-gen` |
-| Güvenlik duvarı açma/kapama, SSH ayarı | 120 sn | |
+| VPN uygula | 180 sn | İş `vpn.apply`, durdurulabilir; kurulum ve cihaz eklemede başarısızlık geri alınıyor |
+| Uygulama silme | Sınırsız | İş `app.delete`, durdurulabilir; durdurulursa kayıt kalır, silme yeniden çalıştırılabilir |
+| Site silme | 120 sn | İş `site.delete`; silinirken dağıtım başlatılamaz |
+| Bağımlılık denetimi | 360 sn | İş `deps.check` |
+| Sistem dili | 360 sn | İş `system.locale` |
+| Güvenlik duvarı açma/kapama, SSH ayarı | 120 sn | Değişmedi: normalde 1–2 sn, güvenlik duvarı sırasında |
 
 ## 7. İyileştirme seçenekleri
 
@@ -232,6 +232,7 @@ Kapsam: uygulama ve site silme, bağımlılık yenileme, sistem dili, VPN uygula
 - **Fayda:** Yüksek. En çok uygulama silmede: büyük klasörlerde istek zaman aşımına düşebiliyor.
 - **Zarar:** Yok denecek kadar az. Ek kaynak kullanımı yok.
 - **Öneri:** Önce uygulama silme, sonra bağımlılık yenileme.
+- **Durum: yapıldı (1.29.0).** Beş işlemin beşi de iş oldu; `handOver` deseni hızlı bitenleri anında cevaplıyor.
 
 ### 7.2 SQLite'ı ayrı bir iş parçacığına (worker thread) almak
 
@@ -250,6 +251,7 @@ Kapsam: uygulama ve site silme, bağımlılık yenileme, sistem dili, VPN uygula
 - **Fayda:** Bugün düşük (10 MB'ta < 100 ms). Veri büyüdükçe artar.
 - **Zarar:** Yok.
 - **Öneri:** Veritabanı 500 MB'ı geçerse ya da "ATC Server" kartında gece gecikme görülürse yapılsın.
+- **Durum: yapıldı (1.29.0).** Ayrı süreç yerine ayrı iş parçacığı (worker thread) seçildi: aynı better-sqlite3 modülü, ek bağımlılık yok, salt okunur bağlantı. Tam VACUUM da geceden panel açılışına alındı (isteklere cevap vermeden önce, yalnızca 256 MB'a kadar). Checkpoint ve boş sayfa iadesi süreleri ölçülüp "ATC Server" kartında gösteriliyor.
 
 ### 7.4 Ajan tarafında kaynak başına kilit
 
@@ -260,6 +262,7 @@ Kapsam: servis, kapsayıcı ve pm2 adı başına sıra.
 - **Eksi:** Aynı servise art arda iki tıklama sırayla çalışır ve biraz bekler.
 - **Fayda:** Orta. REST API yaygınlaştıkça artar.
 - **Zarar:** Kilitlenme riski: bir işlem aynı kaynağa ikinci kez kilit isterse. Kilitler yalnızca en dış op'ta alınırsa yok.
+- **Durum: yapıldı (1.29.0).** Beklemek yerine reddetme seçildi: ikinci komut "<kaynak> meşgul" hatası alıyor, böylece kilit beklerken birikme ve kilitlenme olmuyor. Kilit yalnızca en dış op'ta alınıyor.
 
 ### 7.5 Canlı yenilemeyi form düzenlenirken ertelemek (yapıldı)
 
@@ -298,6 +301,38 @@ Kapsam: 30 günlük grafikler ve metrik ortalaması.
   - toplam 20 640 istek, hiç hata yok;
   - sayfalar: p50 13 ms, p95 89 ms, p99 125 ms;
   - REST API: p99 22 ms.
-- Boşta: panel yaklaşık 60 MB anonim bellek kullanıyor, işlemcinin %0,2–0,4'ünü; ajan yaklaşık 45 MB ve %0,5.
+- Boşta: panel yaklaşık 60 MB anonim bellek kullanıyor, işlemcinin %0,2–0,4'ünü; ajan yaklaşık 45–50 MB ve %0,5.
+
+### 8.1 Senaryolara ayrılmış 30 dakikalık yük testi (2026-12-20, 1.29.0 adayı)
+
+Demo VM (arm64), 8 işçi, 6 akış. Geçerli istekler, hatalı istekler (yanlış anahtar, aşırı büyük gövde) ve ikisi karışık ayrı senaryolarda; hatalı istekler ayrı istemci adresinden. Gecikmeler yalnızca başarılı cevaplardan.
+
+| Grup | İstek | p50 | p95 | p99 | Beklenmeyen cevap |
+|---|---|---|---|---|---|
+| Geçerli sayfa | 78 594 | 11 ms | 93 ms | 125 ms | %0 |
+| Geçerli REST API | 64 536 | 4 ms | 77 ms | 93 ms | %0 |
+| Karışık senaryoda sayfa | 16 303 | 8 ms | 66 ms | 85 ms | %0 |
+| Karışık senaryoda API | 12 994 | 2 ms | 50 ms | 60 ms | %0 |
+| Canlı akış (SSE) | 615 | 3 ms | 15 ms | 35 ms | %0 |
+| Hatalı anahtar (toplam) | 61 885 | 1 ms | 6 ms | 12 ms | beklenen 401/429 |
+| Aşırı büyük gövde (toplam) | 62 308 | 1–2 ms | 7 ms | 13–15 ms | beklenen 413/429 |
+
+Toplam 296 620 istek; 124 116'sı hatalı trafiğin hız sınırına takılması (beklenen). Geçerli trafik hiç 429 almadı: hız sınırı yalnızca saldırgan adresi engelledi.
+
+### 8.2 Ajan bellek artışı: sızıntı mı ısınma mı (2026-12-20)
+
+GitHub Actions'taki 5 dakikalık testte ajanın RSS'i 28,8 MB arttı. 30 dakikalık testte RSS, anonim bellek ve JavaScript heap'i ayrı ayrı izlendi (dönem ortancaları):
+
+| Dönem | Ajan RSS | Ajan anonim | Ajan heap | Panel RSS |
+|---|---|---|---|---|
+| 0–3 dk | 155 MB | 102 MB | 24 MB | 317 MB |
+| 3–10 dk | 136 MB | 84 MB | 23 MB | 307 MB |
+| 10–20 dk | 153 MB | 101 MB | 24 MB | 322 MB |
+| 20–30 dk | 153 MB | 101 MB | 22 MB | 326 MB |
+
+**Sonuç: ısınma, sızıntı değil.** RSS ilk 1–3 dakikada 110 MB'tan yaklaşık 155 MB'a çıkıyor (V8'in yeni nesil alanları, malloc arenaları, kodun derlenmesi), sonra 136–158 MB arasında gidip geliyor. Heap 20–33 MB arasında dalgalanıyor ve büyümüyor; RSS'in bir kısmını işletim sistemi bellek baskısı olmadıkça geri almıyor. Yük testi artık belleği ilk 3 dakikanın sonrasında değerlendiriyor ve ajan heap'i büyürse sızıntı sayıyor. Son karar 24 ve 72 saatlik testlerden sonra verilecek.
+
+### 8.3 Uzun testler
+
 - 24 ve 72 saatlik uzun koşuların sonuçları `docs/research/uzun-yuk-testi.md` dosyasına yazılacak.
-- Gerçek bir amd64 sunucuda uzun test henüz yapılmadı, çünkü sunucu yok. amd64'te kurulum, güncelleme, geri yükleme denetimi ve 5 dakikalık yük testi her gönderimde GitHub Actions'ta çalışıyor.
+- Gerçek bir amd64 sunucuda uzun test: **yapılmadı (sunucu yok).** amd64'te kurulum, güncelleme, gerçek geri yükleme ve 5 dakikalık yük testi her gönderimde GitHub Actions'ta çalışıyor.

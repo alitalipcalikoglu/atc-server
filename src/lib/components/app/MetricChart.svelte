@@ -81,3 +81,19 @@
 		{/await}
 	{/if}
 </ChartContainer>
+{#if series.length > 1}
+	<!-- more than one line: name each, so the colour is never the only way to tell them apart -->
+	<ul
+		class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"
+		data-testid="chart-legend"
+	>
+		{#each series as s (s.key)}
+			<li class="flex items-center gap-1.5">
+				<svg class="size-2.5 shrink-0" viewBox="0 0 10 10" aria-hidden="true">
+					<circle cx="5" cy="5" r="5" fill={s.color} />
+				</svg>
+				{s.label}
+			</li>
+		{/each}
+	</ul>
+{/if}
