@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-19
+
 ### Eklenenler
 - Uygulamanın Genel bakış sekmesinde "pm2 sürecini sil…": uygulamanın pm2 süreçleri durdurulup pm2 listesinden silinir, dosyalar, sürümler ve ayarlar kalır. Süreç yokken aynı yerde "Başlat…" çıkar; başlatma, başlatılacak dosyayı (başlangıç dosyası, ecosystem, package.json, derleme çıktısı) yeniden arar ve süreçleri yeni plana göre kurar.
 - Uygulamanın Genel bakış sekmesinde "Çalışma ortamı…" düğmesi: çalışan sürecin gerçekte hangi ortam değişkenleriyle başladığını sistemden okuyup gösterir (her süreç ve örnek ayrı). Gizli görünen değerler noktalı gelir, anahtarla açılır; pm2'nin kendi değişkenleri ayrı bir anahtarla gösterilir; ada ve değere göre aranabilir.

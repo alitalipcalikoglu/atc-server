@@ -10,6 +10,10 @@
 
 ![Sunucu](sunucu.webp)
 
+## Sunucu › Zamanlanmış görevler
+
+![Sunucu › Zamanlanmış görevler](sunucu-gorevler.webp)
+
 ## Sunucu › Ayarlar
 
 ![Sunucu › Ayarlar](sunucu-ayarlar.webp)
@@ -50,9 +54,21 @@
 
 ![Uygulama ayrıntısı](uygulama.webp)
 
+## Uygulama › Çalışma ortamı
+
+![Uygulama › Çalışma ortamı](uygulama-ortam.webp)
+
+## Uygulama › Ayarlar
+
+![Uygulama › Ayarlar](uygulama-ayarlar.webp)
+
 ## Uygulama › Dağıtım
 
 ![Uygulama › Dağıtım](uygulama-dagitim.webp)
+
+## Uygulama › Otomatik dağıtım
+
+![Uygulama › Otomatik dağıtım](uygulama-otomatik-dagitim.webp)
 
 ## Uygulama › Sürümler
 
@@ -122,6 +138,26 @@
 
 ![Yedekten geri yükleme](yedekler-geri-yukle.webp)
 
+## Site › Erişim ve yönlendirme
+
+![Site › Erişim ve yönlendirme](site-erisim.webp)
+
+## Site › Ayarlar
+
+![Site › Ayarlar](site-ayarlar.webp)
+
+## İzleme
+
+![İzleme](izleme.webp)
+
+## İzleme › İzleme ekle
+
+![İzleme › İzleme ekle](izleme-ekle.webp)
+
+## İzleme › Geçmiş
+
+![İzleme › Geçmiş](izleme-gecmis.webp)
+
 ## Bildirimler
 
 ![Bildirimler](bildirimler.webp)
@@ -137,6 +173,14 @@
 ## Ayarlar › Güncellemeler
 
 ![Ayarlar › Güncellemeler](ayarlar-guncellemeler.webp)
+
+## Ayarlar › Denetim günlüğü
+
+![Ayarlar › Denetim günlüğü](ayarlar-denetim.webp)
+
+## Ayarlar › Denetim kaydı ayrıntısı
+
+![Ayarlar › Denetim kaydı ayrıntısı](ayarlar-denetim-ayrinti.webp)
 
 ## Ayarlar › Sürüm notları
 

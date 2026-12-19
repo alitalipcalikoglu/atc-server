@@ -25,6 +25,7 @@ const SHOTS = [
 	['uygulamalar-yeni', 'Uygulamalar › Yeni uygulama', '/apps', 'Yeni uygulama…'],
 	['uygulama', 'Uygulama ayrıntısı', '/apps/blog'],
 	['uygulama-ortam', 'Uygulama › Çalışma ortamı', '/apps/blog', 'Çalışma ortamı…'],
+	['uygulama-ayarlar', 'Uygulama › Ayarlar', '/apps/blog?tab=settings'],
 	['uygulama-dagitim', 'Uygulama › Dağıtım', '/apps/blog?tab=deploy'],
 	[
 		'uygulama-otomatik-dagitim',
@@ -55,6 +56,7 @@ const SHOTS = [
 	['yedekler-icindekiler', 'Yedeğin içindekiler', 'contents'],
 	['yedekler-geri-yukle', 'Yedekten geri yükleme', 'contents', 'Geri yükle…'],
 	['site-erisim', 'Site › Erişim ve yönlendirme', '/sites/tanitim?tab=access'],
+	['site-ayarlar', 'Site › Ayarlar', '/sites/tanitim?tab=settings'],
 	['izleme', 'İzleme', '/uptime'],
 	['izleme-ekle', 'İzleme › İzleme ekle', '/uptime', 'İzleme ekle…'],
 	[
