@@ -50,7 +50,7 @@ describe('metrics', () => {
 			cpuPct: 20
 		});
 	});
-	it('rolls raw samples into 1m and 15m buckets, leaving the current bucket open, and prunes', () => {
+	it('rolls raw samples into 1m and 15m buckets, leaving the current bucket open, and prunes', async () => {
 		const db = createDb(':memory:');
 		runMigrations(db);
 		const base = Date.parse('2026-01-01T00:00:00.000Z');
@@ -67,7 +67,7 @@ describe('metrics', () => {
 		const m = history('24h', db, now);
 		expect(m.map((p) => p.cpuPct)).toEqual([5.5, 17.5]);
 		expect(rollup(db, '1m', '15m', base + 16 * 60_000)).toBe(1);
-		prune(db, base + 3 * 3600_000);
+		await prune(db, base + 3 * 3600_000);
 		expect(history('1h', db, base + 3 * 3600_000)).toHaveLength(0);
 		expect(history('7d', db, base + 3 * 3600_000)).toHaveLength(1);
 	});

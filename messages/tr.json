@@ -4062,6 +4062,7 @@
 	"store_update_images_title": "{name} güncellensin mi?",
 	"store_update_images_desc": "{stack} yığınının imajlarının daha yenisi var: imajlar çekilir ve değişen kapsayıcılar yeniden oluşturulur; kısa bir kesinti olur. Cevaplar ve veriler korunur.",
 	"notif_event_store_update": "Mağaza uygulamasına yeni imaj",
+	"notif_event_db_integrity": "Panel veritabanında bütünlük hatası",
 	"store_import": "Kaynaktan ekle…",
 	"store_import_title": "Kaynaktan şablon ekle",
 	"store_import_desc": "Panel kaynağı okur ve bir şablon hazırlar; kaydetmeden önce düzenleyicide gözden geçirirsiniz. Kaynaktaki yeni sürümler her gece denetlenir ve ancak onayınızla alınır.",

@@ -6,6 +6,7 @@ import {
 	applyVpnOnBoot,
 	buildCaddyConfig,
 	createSite,
+	sitesPage,
 	deleteSite,
 	domainConflicts,
 	domainsField,
@@ -62,6 +63,20 @@ describe('sites', () => {
 		expect(panelSite('http://10.0.0.5', 3900)).toEqual({ domain: null, port: 3900, tls: false });
 		expect(panelSite(undefined, 3900)).toEqual({ domain: null, port: 3900, tls: false });
 	});
+	// the REST API read every site to send one page of them
+	it('reads one page of sites from the database, with the count of all', () => {
+		const db = freshDb();
+		for (const n of ['Delta', 'Alfa', 'Charlie', 'Bravo', 'Echo'])
+			createSite(
+				siteInput.parse({ name: n, domains: `${n.toLowerCase()}.test`, kind: 'static' }),
+				db
+			);
+		const page = sitesPage({ limit: 2, offset: 1 }, db);
+		expect(page.total).toBe(5);
+		expect(page.rows.map((r) => r.name)).toEqual(['Bravo', 'Charlie']);
+		expect(sitesPage({ limit: 10, offset: 5 }, db).rows).toEqual([]);
+	});
+
 	it('creates, updates, toggles and deletes sites with unique slugs and domains', () => {
 		const db = freshDb();
 		const a = createSite(

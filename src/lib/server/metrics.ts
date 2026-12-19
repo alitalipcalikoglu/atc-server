@@ -1,5 +1,6 @@
 // Resource sampler: polls the agent every 5 s, keeps raw samples for 2 h, 1-minute averages for 48 h
 // and 15-minute averages for 30 d, and fans the latest sample out to SSE subscribers.
+import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { and, asc, eq, gte, lt, sql } from 'drizzle-orm';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
 import { RANGE_VALUES, statsToPoint, type RangeValue, type Stats } from '#lib/shared/stats.js';
@@ -83,17 +84,19 @@ export function rollup(db: Db, from: 'raw' | '1m', to: '1m' | '15m', now = Date.
 }
 
 /** Drops samples past their retention; the 15-minute history length comes from the setting. */
-export function prune(db: Db, now = Date.now(), days15m = getMaintenance(db).metricsDays): number {
+export async function prune(
+	db: Db,
+	now = Date.now(),
+	days15m = getMaintenance(db).metricsDays
+): Promise<number> {
 	const retention = { ...RETENTION_MS, '15m': days15m * 86_400_000 };
 	let n = 0;
-	for (const [bucket, ms] of Object.entries(retention) as [MetricSample['bucket'], number][]) {
-		n += db
-			.delete(metricSample)
-			.where(
-				and(eq(metricSample.bucket, bucket), lt(metricSample.at, new Date(now - ms).toISOString()))
-			)
-			.run().changes;
-	}
+	for (const [bucket, ms] of Object.entries(retention) as [MetricSample['bucket'], number][])
+		n += await deleteInChunks(
+			db,
+			metricSample,
+			and(eq(metricSample.bucket, bucket), lt(metricSample.at, new Date(now - ms).toISOString()))!
+		);
 	return n;
 }
 
@@ -159,7 +162,7 @@ async function tick(): Promise<void> {
 		lastRollup = now;
 		rollup(db, 'raw', '1m', now);
 		rollup(db, '1m', '15m', now);
-		prune(db, now);
+		void prune(db, now).catch((err: unknown) => log.warn({ err }, 'metrics prune failed'));
 	}
 }
 

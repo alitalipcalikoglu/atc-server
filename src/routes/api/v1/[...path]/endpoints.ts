@@ -1,7 +1,7 @@
 // The REST API, v1: one table of endpoints. Writes run the very form actions the pages post to
 // (same checks, same jobs, same audit lines, with "API: <key name>" as the actor); reads return the
 // fields documented by the zod schemas below, from which /api/v1/openapi.json is made.
-import { API_PAGE_DEFAULT, API_PAGE_MAX } from '#lib/server/api/http.js';
+import { API_PAGE_DEFAULT, API_PAGE_MAX, Paged } from '#lib/server/api/http.js';
 import { hostname } from 'node:os';
 import { isActionFailure, isHttpError, isRedirect, type RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
@@ -9,7 +9,7 @@ import pkg from '../../../../../package.json' with { type: 'json' };
 import { type ApiScope } from '#lib/api.js';
 import { deployAction, processAction } from '#lib/server/app-actions.js';
 import { appProcesses, type AppProcess } from '#lib/server/app-runtime.js';
-import { listApps } from '#lib/server/apps.js';
+import { appsPage, getApp, type listApps } from '#lib/server/apps.js';
 import { runAction } from '#lib/server/backup-actions.js';
 import { describeRepo, listRepos } from '#lib/server/backup-repos.js';
 import { listRuns } from '#lib/server/backups.js';
@@ -17,7 +17,7 @@ import { containerActionAction } from '#lib/server/docker-actions.js';
 import { listContainers } from '#lib/server/docker.js';
 import { getJob, JOB_MAX_LINES } from '#lib/server/jobs.js';
 import { latestStats } from '#lib/server/monitor.js';
-import { getSite, listSites, parseDomains } from '#lib/server/sites.js';
+import { getSite, parseDomains, sitesPage, type listSites } from '#lib/server/sites.js';
 import { actions as siteActions } from '../../../(app)/sites/[id]/+page.server.js';
 
 type Action = (event: RequestEvent) => unknown;
@@ -134,7 +134,10 @@ const containerOut = z.object({
 	composeProject: nullable(z.string())
 });
 
-const sitesOut = () => listSites().map(siteJson);
+const sitesOut = (q: { limit: number; offset: number }) => {
+	const { rows, total } = sitesPage(q);
+	return new Paged(rows.map(siteJson), total);
+};
 function siteJson(r: ReturnType<typeof listSites>[number]): z.infer<typeof siteOut> {
 	return {
 		id: r.id,
@@ -145,8 +148,9 @@ function siteJson(r: ReturnType<typeof listSites>[number]): z.infer<typeof siteO
 		appId: r.appId
 	};
 }
-async function appsOut(only?: string): Promise<z.infer<typeof appOut>[]> {
-	const rows = listApps().filter((a) => only === undefined || a.id === only);
+async function appsOut(
+	rows: readonly ReturnType<typeof listApps>[number][]
+): Promise<z.infer<typeof appOut>[]> {
 	const procs = await appProcesses(rows.map((a) => a.id)).catch(
 		() => new Map<string, AppProcess | null>()
 	);
@@ -232,7 +236,7 @@ export const ENDPOINTS: Endpoint[] = [
 		scope: 'sites:read',
 		summary: 'Every site',
 		response: z.array(siteOut),
-		handle: sitesOut
+		handle: ({ query }) => sitesOut(query as { limit: number; offset: number })
 	},
 	{
 		method: 'GET',
@@ -264,7 +268,11 @@ export const ENDPOINTS: Endpoint[] = [
 		scope: 'apps:read',
 		summary: 'Every app with its processes',
 		response: z.array(appOut),
-		handle: () => appsOut()
+		handle: async ({ query }) => {
+			// only the page's apps are read, and only their processes asked for
+			const { rows, total } = appsPage(query as { limit: number; offset: number });
+			return new Paged(await appsOut(rows), total);
+		}
 	},
 	{
 		method: 'GET',
@@ -273,7 +281,10 @@ export const ENDPOINTS: Endpoint[] = [
 		summary: 'One app with its processes',
 		params: id,
 		response: appOut,
-		handle: async ({ params }) => (await appsOut(params.id))[0] ?? notFound('app')
+		handle: async ({ params }) => {
+			const row = getApp(params.id);
+			return row ? ((await appsOut([row]))[0] ?? notFound('app')) : notFound('app');
+		}
 	},
 	{
 		method: 'POST',

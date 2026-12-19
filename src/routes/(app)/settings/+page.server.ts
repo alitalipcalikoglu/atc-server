@@ -311,7 +311,7 @@ export const actions: Actions = {
 		);
 		if (!parsed.data)
 			return { kind: 'prune' as const, ok: false as const, error: m.maintenance_error_invalid() };
-		const deleted = pruneRecords(parsed.data.kind);
+		const deleted = await pruneRecords(parsed.data.kind);
 		audit(
 			event.locals.user!.username,
 			'settings.maintenance.prune',
@@ -378,7 +378,7 @@ export const actions: Actions = {
 	},
 	pruneAllRecords: async (event) => {
 		requireSudo(event);
-		const result = runMaintenance();
+		const result = await runMaintenance();
 		await applyLogLimits().catch(() => undefined);
 		const deleted = Object.values(result).reduce((a, n) => a + n, 0);
 		audit(

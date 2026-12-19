@@ -54,7 +54,7 @@ import '#lib/server/deploy-hooks.js';
 if (!building) {
 	migrateOnBoot();
 	applyDateTimePrefs();
-	pruneLoginAttempts();
+	void pruneLoginAttempts().catch(() => undefined);
 	ensureSetupToken();
 	startSampler();
 	closeInterruptedRuns();

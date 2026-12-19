@@ -21,7 +21,7 @@ vi.mock('#lib/server/notify/events.js', () => ({
 		state.resolved.push({ kind, key, title: input.title })
 }));
 
-import { site, uptimeCheck, uptimeSample } from './db/schema.js';
+import { site, uptimeCheck, uptimeHour, uptimeSample } from './db/schema.js';
 import { createSite, siteInput } from './sites.js';
 import {
 	createCheck,
@@ -383,7 +383,7 @@ describe('running checks', () => {
 });
 
 describe('history', () => {
-	it('reports uptime per range, buckets the chart and forgets old samples', () => {
+	it('reports uptime per range, buckets the chart and forgets old samples', async () => {
 		syncChecks();
 		const now = new Date('2026-12-19T12:00:00Z');
 		const at = (minutesAgo: number) => new Date(now.getTime() - minutesAgo * 60_000).toISOString();
@@ -407,7 +407,7 @@ describe('history', () => {
 		const points = uptimeHistory(blog, '24h', state.db!, now);
 		// the four recent ones share one 5-minute bucket: failures are left out of the average
 		expect(points).toEqual([{ at: '2026-12-19T11:55:00.000Z', ms: 200, up: 75 }]);
-		pruneSamples(state.db!, now);
+		await pruneSamples(state.db!, now);
 		// samples go after two days, the hours stay: the ranges read the same
 		expect(state.db!.select().from(uptimeSample).all()).toHaveLength(4);
 		expect(uptimePercents(state.db!, now).get(blog)).toEqual({
@@ -420,7 +420,7 @@ describe('history', () => {
 
 	// regression: the range started at the full hour before it, so the day's share held up to 59
 	// minutes more than a day
-	it('counts exactly the range, not from the hour before it', () => {
+	it('counts exactly the range, not from the hour before it', async () => {
 		syncChecks();
 		const now = new Date('2026-12-19T12:40:00Z');
 		const add = (iso: string, ok: boolean) =>
@@ -434,18 +434,41 @@ describe('history', () => {
 		add('2026-12-12T12:10:00.000Z', false); // 7 d 30 min ago: outside the week, same hour
 		add('2026-12-12T12:50:00.000Z', true); // inside the week
 		rollupHours(state.db!, now);
-		pruneSamples(state.db!, now);
+		await pruneSamples(state.db!, now);
 		const p = uptimePercents(state.db!, now).get(blog)!;
 		expect(p['24h']).toBe(100);
-		// the week's first hour is gone to its sum (1 ok of 2): weighted by the 20 of its 60 minutes
-		// inside, then the day's hour (1 of 2) and the hour in progress (1 of 1): 7/3 of 11/3
-		expect(p['7d']).toBe(63.64);
+		// the week starts at the top of its first hour (its samples are gone, a share of its sum
+		// would be a guess): that hour (1 ok of 2), the day's hour (1 of 2), the hour in progress (1)
+		expect(p['7d']).toBe(60);
 		expect(p['30d']).toBe(60);
+	});
+
+	// regression: a check that started just before the top of an hour and ended after it was stored
+	// once its hour had been summed, and was lost when the samples went two days later
+	it('sums an hour only once the checks started in it have ended', () => {
+		syncChecks();
+		const add = (iso: string, ok: boolean) =>
+			state
+				.db!.insert(uptimeSample)
+				.values({ checkId: blog, at: iso, ok, ms: 10, status: ok ? 200 : null })
+				.run();
+		add('2026-12-19T10:30:00.000Z', true);
+		rollupHours(state.db!, new Date('2026-12-19T11:00:05Z'));
+		expect(state.db!.select().from(uptimeHour).all()).toHaveLength(0);
+		// started at 10:59:50, stored when it ended at 11:00:20
+		add('2026-12-19T10:59:50.000Z', false);
+		const later = new Date('2026-12-19T11:02:01Z');
+		rollupHours(state.db!, later);
+		expect(state.db!.select().from(uptimeHour).all()).toEqual([
+			expect.objectContaining({ at: '2026-12-19T10:00:00.000Z', n: 2, ok: 1 })
+		]);
+		// read once: from the sum, not again from the samples
+		expect(uptimePercents(state.db!, later).get(blog)?.['24h']).toBe(50);
 	});
 
 	// regression (user report): the uptime of 7 and 30 days was counted from every sample on each
 	// page load; it now reads hour sums, so its cost does not follow how often the checks run
-	it('keeps the range cost flat however often a check runs', () => {
+	it('keeps the range cost flat however often a check runs', async () => {
 		syncChecks();
 		const now = new Date('2026-12-19T12:30:00Z');
 		const rows = [];
@@ -463,7 +486,7 @@ describe('history', () => {
 				.values(rows.slice(i, i + 5_000))
 				.run();
 		rollupHours(state.db!, now);
-		pruneSamples(state.db!, now);
+		await pruneSamples(state.db!, now);
 		const raw = state.db!.select().from(uptimeSample).all().length;
 		expect(raw).toBeLessThanOrEqual(2 * 24 * 60 + 60);
 		const t = performance.now();

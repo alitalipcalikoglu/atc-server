@@ -130,9 +130,9 @@ describe('maintenance', () => {
 		expect(byKind.backupRuns).toMatchObject({ limit: 50, count: 52, stale: 2 });
 		expect(byKind.metrics).toMatchObject({ limit: 30, count: 2, stale: 1 });
 	});
-	it('prunes one kind and leaves open alerts, pending deliveries and fresh rows alone', () => {
+	it('prunes one kind and leaves open alerts, pending deliveries and fresh rows alone', async () => {
 		const db = seeded();
-		expect(pruneRecords('events', db, NOW)).toBe(1);
+		expect(await pruneRecords('events', db, NOW)).toBe(1);
 		expect(
 			db
 				.select()
@@ -140,7 +140,7 @@ describe('maintenance', () => {
 				.all()
 				.map((e) => e.state)
 		).toEqual(['oneshot', 'firing']);
-		expect(pruneRecords('outbox', db, NOW)).toBe(1);
+		expect(await pruneRecords('outbox', db, NOW)).toBe(1);
 		expect(
 			db
 				.select()
@@ -149,7 +149,7 @@ describe('maintenance', () => {
 				.map((o) => o.status)
 		).toEqual(['pending']);
 	});
-	it('runs every kind at once and honours changed limits', () => {
+	it('runs every kind at once and honours changed limits', async () => {
 		const db = seeded();
 		setSetting(
 			'maintenance',
@@ -164,7 +164,7 @@ describe('maintenance', () => {
 			},
 			db
 		);
-		expect(runMaintenance(db, NOW)).toEqual({
+		expect(await runMaintenance(db, NOW)).toEqual({
 			events: 1,
 			outbox: 1,
 			audit: 1,

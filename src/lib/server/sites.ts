@@ -4,7 +4,7 @@ import { oneAtATime } from '#lib/server/one-at-a-time.js';
 import { listRules, removeRule } from '#lib/server/vpn/store.js';
 import { panelAccess, siteAccess, type SiteAccess } from '#lib/server/vpn/caddy.js';
 import { certFilesForCaddy, ensureWildcards } from '#lib/server/dns/wildcard.js';
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
 import { siteRules } from '#lib/server/site-rules.js';
@@ -110,6 +110,27 @@ export function parseDomains(row: Pick<SiteRow, 'domains'>): string[] {
 
 export function listSites(db: Db = getDb()): SiteRow[] {
 	return db.select().from(site).orderBy(asc(site.name)).all();
+}
+
+/** One page of the sites in name order, and how many there are (the REST API). */
+export function sitesPage(
+	{ limit, offset }: { limit: number; offset: number },
+	db: Db = getDb()
+): { rows: SiteRow[]; total: number } {
+	return {
+		rows: db
+			.select()
+			.from(site)
+			.orderBy(asc(site.name), asc(site.id))
+			.limit(limit)
+			.offset(offset)
+			.all(),
+		total:
+			db
+				.select({ n: sql<number>`count(*)` })
+				.from(site)
+				.get()?.n ?? 0
+	};
 }
 
 export function getSite(id: string, db: Db = getDb()): SiteRow | undefined {

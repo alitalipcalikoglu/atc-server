@@ -2,6 +2,7 @@
 // and hands the whole list to the agent (`tasks.sync`), which writes one systemd service and timer
 // per task, so a task runs even while the panel is stopped. Each minute the panel collects the
 // finished runs with their output and notifies about failures.
+import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { and, desc, eq, inArray, lt, notInArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
@@ -400,10 +401,12 @@ export function lastRuns(db: Db = getDb()): Map<string, LastRun> {
 }
 
 /** Runs older than 90 days go even for a task that runs rarely. */
-export function pruneRuns(db: Db = getDb(), now = Date.now()): void {
-	db.delete(taskRun)
-		.where(lt(taskRun.startedAt, new Date(now - 90 * 86_400_000).toISOString()))
-		.run();
+export async function pruneRuns(db: Db = getDb(), now = Date.now()): Promise<void> {
+	await deleteInChunks(
+		db,
+		taskRun,
+		lt(taskRun.startedAt, new Date(now - 90 * 86_400_000).toISOString())
+	);
 }
 
 // ---- crontab ---------------------------------------------------------------------------------------

@@ -18,7 +18,7 @@ vi.mock('#lib/server/notify/events.js', () => ({
 import { app, usageSample } from './db/schema.js';
 import { deleteAppRow } from './apps.js';
 import { evaluateMemory, memoryLimit } from './app-usage.js';
-import { rollup, storeSamples, usageHistory } from './usage.js';
+import { pruneUsage, rollup, storeSamples, usageHistory } from './usage.js';
 
 const MB = 1024 * 1024;
 const T0 = Date.parse('2026-12-19T10:00:00.000Z');
@@ -56,7 +56,7 @@ describe('app usage', () => {
 		expect(memoryLimit({ maxMemory: null })).toBeNull();
 	});
 
-	it('keeps minute samples and averages finished quarter hours once', () => {
+	it('keeps minute samples and averages finished quarter hours once', async () => {
 		for (let i = 0; i < 20; i++)
 			storeSamples(
 				'app',
@@ -71,6 +71,7 @@ describe('app usage', () => {
 		expect(usageHistory('app', 'shop', '1h', state.db!, minute(21))).toHaveLength(20);
 		// samples older than two days go; the second, finished quarter is averaged before they do
 		rollup(state.db!, new Date(T0 + 3 * 86_400_000));
+		await pruneUsage(state.db!, new Date(T0 + 3 * 86_400_000));
 		expect(
 			state
 				.db!.select()
@@ -131,7 +132,7 @@ describe('container usage', () => {
 });
 
 describe('usage rollup at scale', () => {
-	it('averages many targets inside SQLite and removes a long backlog in slices', () => {
+	it('averages many targets inside SQLite and removes a long backlog in slices', async () => {
 		const targets = Array.from({ length: 1200 }, (_, i) => `c${i}`);
 		for (let i = 0; i < 15; i++)
 			storeSamples(
@@ -154,6 +155,7 @@ describe('usage rollup at scale', () => {
 		});
 		// 18 000 minute samples past their two days: removed in slices, none left behind
 		rollup(state.db!, new Date(T0 + 3 * 86_400_000));
+		await pruneUsage(state.db!, new Date(T0 + 3 * 86_400_000));
 		const left = state.db!.select().from(usageSample).all();
 		expect(left.every((r) => r.bucket === '15m')).toBe(true);
 		expect(left).toHaveLength(1200);

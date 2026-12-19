@@ -3,7 +3,7 @@
 // exported for tests; everything that touches the server goes through the agent.
 import { removeRule } from '#lib/server/vpn/store.js';
 import { removeUsage } from '#lib/server/usage.js';
-import { and, asc, desc, eq, isNotNull } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
@@ -210,6 +210,26 @@ export function allocatePort(
 
 export function listApps(db: Db = getDb()): AppRow[] {
 	return db.select().from(app).orderBy(asc(app.name)).all();
+}
+/** One page of the apps in name order, and how many there are (the REST API). */
+export function appsPage(
+	{ limit, offset }: { limit: number; offset: number },
+	db: Db = getDb()
+): { rows: AppRow[]; total: number } {
+	return {
+		rows: db
+			.select()
+			.from(app)
+			.orderBy(asc(app.name), asc(app.id))
+			.limit(limit)
+			.offset(offset)
+			.all(),
+		total:
+			db
+				.select({ n: sql<number>`count(*)` })
+				.from(app)
+				.get()?.n ?? 0
+	};
 }
 export function getApp(id: string, db: Db = getDb()): AppRow | undefined {
 	return db.select().from(app).where(eq(app.id, id)).get();

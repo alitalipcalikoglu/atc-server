@@ -1,7 +1,9 @@
 // CPU and memory over time of what runs on the server (hosted apps, Docker containers): one sample
 // a minute, rolled into 15-minute averages for the week view. Every kind uses the same table, the
 // same rollup and the same retention; only what is sampled differs (app-usage.ts, container-usage.ts).
-import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
+import { log } from '#lib/server/log.js';
+import { deleteInChunks } from '#lib/server/db/chunked.js';
+import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { usageSample } from '#lib/server/db/schema.js';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
@@ -70,20 +72,23 @@ export function rollup(db: Db = getDb(), now = new Date()): void {
 			FROM ${usageSample}
 			WHERE bucket = '1m' AND at >= ${new Date(from).toISOString()} AND at < ${new Date(current).toISOString()}
 			GROUP BY kind, target, q`);
+	void pruneUsage(db, now).catch((err: unknown) => log.warn({ err }, 'usage prune failed'));
+}
+
+/** Removes what is past its retention, in slices (a server that was off for days has a backlog). */
+export async function pruneUsage(db: Db = getDb(), now = new Date()): Promise<void> {
 	const days = getMaintenance(db).metricsDays;
-	const older = (bucket: '1m' | '15m', ms: number): void => {
-		const before = new Date(now.getTime() - ms).toISOString();
-		// in slices, so a long backlog (a server that was off for days) never locks the database long
-		for (;;) {
-			const gone = db.run(sql`
-				DELETE FROM ${usageSample} WHERE id IN (
-					SELECT id FROM ${usageSample} WHERE bucket = ${bucket} AND at < ${before} LIMIT ${WRITE_CHUNK}
-				)`).changes;
-			if (gone < WRITE_CHUNK) break;
-		}
-	};
-	older('1m', KEEP_MINUTES_MS);
-	older('15m', days * 86_400_000);
+	const older = (bucket: '1m' | '15m', ms: number) =>
+		deleteInChunks(
+			db,
+			usageSample,
+			and(
+				eq(usageSample.bucket, bucket),
+				lt(usageSample.at, new Date(now.getTime() - ms).toISOString())
+			)!
+		);
+	await older('1m', KEEP_MINUTES_MS);
+	await older('15m', days * 86_400_000);
 }
 
 export function usageHistory(

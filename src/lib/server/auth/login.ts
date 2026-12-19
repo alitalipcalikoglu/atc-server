@@ -1,4 +1,5 @@
 import { eq, lt } from 'drizzle-orm';
+import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { getDb, type Db } from '../db/index.js';
 import { loginAttempt, user } from '../db/schema.js';
 import { loginByIp, loginByUsername, longestBlock } from '../security/ratelimit.js';
@@ -79,9 +80,9 @@ export function pruneLoginAttempts(
 	database: Db = getDb(),
 	now = Date.now(),
 	days = getMaintenance(database).loginAttemptsDays
-): number {
+): Promise<number> {
 	const cutoff = new Date(now - days * 24 * 60 * 60 * 1000).toISOString();
-	return database.delete(loginAttempt).where(lt(loginAttempt.at, cutoff)).run().changes;
+	return deleteInChunks(database, loginAttempt, lt(loginAttempt.at, cutoff));
 }
 
 /**

@@ -1,6 +1,8 @@
 // Nightly cleanup of the panel's own records: notification events, the delivery history, the audit
 // log, login attempts, backup run records and metric samples. The limits come from the
 // `maintenance` setting; the Settings › Maintenance tab shows the counts and prunes on demand.
+import { careForDb } from '#lib/server/db/care.js';
+import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { and, count, eq, inArray, lt, min, ne } from 'drizzle-orm';
 import { pruneLoginAttempts } from '#lib/server/auth/login.js';
 import { pruneRuns } from '#lib/server/backups.js';
@@ -200,7 +202,11 @@ function staleDeployIds(keep: number, db: Db): number[] {
 }
 
 /** Applies the configured limit of one kind; returns how many rows went. */
-export function pruneRecords(kind: RecordKind, db: Db = getDb(), now = new Date()): number {
+export async function pruneRecords(
+	kind: RecordKind,
+	db: Db = getDb(),
+	now = new Date()
+): Promise<number> {
 	const s = getMaintenance(db);
 	const limit = limitOf(s, kind);
 	switch (kind) {
@@ -209,10 +215,7 @@ export function pruneRecords(kind: RecordKind, db: Db = getDb(), now = new Date(
 		case 'outbox':
 			return pruneOutbox(limit, db, now);
 		case 'audit':
-			return db
-				.delete(auditLog)
-				.where(lt(auditLog.at, cutoffOf(now, limit)))
-				.run().changes;
+			return deleteInChunks(db, auditLog, lt(auditLog.at, cutoffOf(now, limit)));
 		case 'loginAttempts':
 			return pruneLoginAttempts(db, now.getTime(), limit);
 		case 'backupRuns':
@@ -228,11 +231,14 @@ export function pruneRecords(kind: RecordKind, db: Db = getDb(), now = new Date(
 }
 
 /** Every kind in turn; a failing one does not stop the others. */
-export function runMaintenance(db: Db = getDb(), now = new Date()): Record<RecordKind, number> {
+export async function runMaintenance(
+	db: Db = getDb(),
+	now = new Date()
+): Promise<Record<RecordKind, number>> {
 	const out = {} as Record<RecordKind, number>;
 	for (const kind of RECORD_KINDS) {
 		try {
-			out[kind] = pruneRecords(kind, db, now);
+			out[kind] = await pruneRecords(kind, db, now);
 		} catch (err) {
 			out[kind] = 0;
 			log.warn({ kind, err: (err as Error).message }, 'maintenance prune failed');
@@ -244,8 +250,15 @@ export function runMaintenance(db: Db = getDb(), now = new Date()): Record<Recor
 /** The nightly run: database records, then the log files through the agent. */
 export function registerMaintenance(): void {
 	schedule('maintenance.prune', MAINTENANCE_CRON, async () => {
-		const r = runMaintenance();
+		const r = await runMaintenance();
 		if (Object.values(r).some((n) => n > 0)) log.info(r, 'maintenance prune');
+		try {
+			const care = await careForDb(getDb());
+			if (care.converted || care.freed > 0 || (care.check && care.check !== 'ok'))
+				log.info(care, 'maintenance database');
+		} catch (err) {
+			log.warn({ err: (err as Error).message }, 'maintenance database skipped');
+		}
 		try {
 			const l = await applyLogLimits();
 			if (l.rotated > 0 || l.truncated > 0) log.info(l, 'maintenance logs');

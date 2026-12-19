@@ -445,7 +445,7 @@ function startTimedRules(): void {
 	// wildcard certificates: renewed 30 days before their end, a failed one tried again
 	schedule('dns.certs', '23 */6 * * *', () => Promise.resolve(ensureWildcards(() => applyCaddy())));
 	schedule('queue.retry', '* * * * *', () => Promise.resolve(retryQueued()));
-	schedule('tasks.prune', '17 3 * * *', () => Promise.resolve(pruneRuns()));
+	schedule('tasks.prune', '17 3 * * *', () => pruneRuns());
 	// not under the E2E fake: a tick must not change what the tests see
 	if (process.env.ATC_E2E_FAKE_STATS !== '1')
 		schedule('store.updates', '41 4 * * *', () => checkStoreUpdates());

@@ -2,7 +2,7 @@
 import { json, type RequestEvent } from '@sveltejs/kit';
 import { scopeAllows } from '#lib/api.js';
 import { apiError } from '#lib/server/api/auth.js';
-import { pageOf, readLimited } from '#lib/server/api/http.js';
+import { Paged, pageOf, readLimited } from '#lib/server/api/http.js';
 import { log } from '#lib/server/log.js';
 import { ApiFailure, ENDPOINTS, type Endpoint } from './endpoints.js';
 import { openApi } from './openapi.js';
@@ -82,7 +82,7 @@ async function handle(event: RequestEvent): Promise<Response> {
 			query: q.data,
 			body
 		});
-		if (e.paged && Array.isArray(out)) {
+		if (e.paged && (Array.isArray(out) || out instanceof Paged)) {
 			const page = pageOf(out, q.data as { limit: number; offset: number }, event.url);
 			return json(page.items, { headers: { 'cache-control': 'no-store', ...page.headers } });
 		}

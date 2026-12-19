@@ -4,6 +4,20 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Eklenenler
+
+- Panel veritabanına gece bakımı eklendi. Her gece yazma günlüğü (WAL) ana dosyaya işlenip sıfırlanıyor ve silinen kayıtların bıraktığı boş alan diske geri veriliyor. Haftada bir hızlı bütünlük denetimi yapılıyor; denetim hata bulursa "Panel veritabanında bütünlük hatası" adlı kritik bir bildirim gönderiliyor. İlk gece, dosya küçükse, boş alanın parça parça geri verilebilmesi için dosya bir kez yeniden yazılıyor.
+
+### Değişenler
+
+- REST API'deki site ve uygulama listeleri artık yalnızca istenen sayfayı veritabanından okuyor (`LIMIT/OFFSET`); toplam kayıt sayısı ayrı bir sayımla geliyor. Uygulama listesinde süreç bilgisi de yalnızca o sayfadaki uygulamalar için soruluyor.
+- Büyük silmeler (denetim kaydı, bildirimler, metrikler, kullanım ve erişilebilirlik örnekleri, görev geçmişi, giriş denemeleri) parça parça yapılıyor ve parçalar arasında panel başka isteklere cevap verebiliyor. Günlerce kapalı kalmış bir sunucudaki uzun birikim bile istekleri bekletmiyor.
+- Erişilebilirlik denetimlerinin 7 ve 30 günlük oranları artık kesin: dönem, başladığı saatin başından itibaren sayılıyor. Eskiden ilk saatin bir bölümü tahminle hesaplanıyordu.
+
+### Düzeltilenler
+
+- Saat başına denk gelen bir erişilebilirlik denetimi, o saatin özeti çıkarıldıktan sonra kaydedildiği için iki gün sonra kayboluyordu. Saatlik özet artık saat bittikten iki dakika sonra çıkarılıyor; okuma tarafı da özetle ham örnekleri tam sınırda ayırıyor, böylece hiçbir ölçüm kaybolmuyor ya da iki kez sayılmıyor.
+
 ## [1.27.0] - 2026-12-19
 
 ### Değişenler

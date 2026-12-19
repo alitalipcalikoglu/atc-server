@@ -1,7 +1,8 @@
 // Alert events with identity. `fire(kind, key)` opens (or repeats) an event, `resolve(kind, key)`
 // closes it and announces the recovery, `notify(kind)` is a one-shot. Every announcement becomes
 // outbox rows for the channels whose filter matches; the outbox worker delivers them.
-import { and, count, desc, eq, ne } from 'drizzle-orm';
+import { deleteInChunks } from '#lib/server/db/chunked.js';
+import { and, count, desc, eq, ne, sql } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import {
 	notificationChannel,
@@ -234,18 +235,22 @@ export const countOpenAlerts = (db: Db = getDb()): number =>
 		.get()?.n ?? 0;
 
 /** Removes settled events older than `days`; open (firing) ones stay. Returns the count. */
-export function pruneEvents(days = 90, db: Db = getDb(), now = new Date()): number {
+export function pruneEvents(days = 90, db: Db = getDb(), now = new Date()): Promise<number> {
 	const cutoff = new Date(now.getTime() - days * 86_400_000).toISOString();
-	return db.$client
-		.prepare(`delete from notification_event where state != 'firing' and fired_at < ?`)
-		.run(cutoff).changes;
+	return deleteInChunks(
+		db,
+		notificationEvent,
+		sql`${notificationEvent.state} != 'firing' and ${notificationEvent.firedAt} < ${cutoff}`
+	);
 }
 /** Removes delivered and dead outbox rows older than `days`; pending ones stay. */
-export function pruneOutbox(days = 30, db: Db = getDb(), now = new Date()): number {
+export function pruneOutbox(days = 30, db: Db = getDb(), now = new Date()): Promise<number> {
 	const cutoff = new Date(now.getTime() - days * 86_400_000).toISOString();
-	return db.$client
-		.prepare(`delete from notification_outbox where status != 'pending' and created_at < ?`)
-		.run(cutoff).changes;
+	return deleteInChunks(
+		db,
+		notificationOutbox,
+		sql`${notificationOutbox.status} != 'pending' and ${notificationOutbox.createdAt} < ${cutoff}`
+	);
 }
 /** How many events a clear would remove: every settled one, whatever its age. */
 export const clearableEvents = (db: Db = getDb()): number =>

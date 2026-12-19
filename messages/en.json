@@ -4062,6 +4062,7 @@
 	"store_update_images_title": "Update {name}?",
 	"store_update_images_desc": "Newer images exist for the {stack} stack: they are pulled and the changed containers are recreated; there is a short break. Answers and data are kept.",
 	"notif_event_store_update": "New image for a store app",
+	"notif_event_db_integrity": "Panel database integrity error",
 	"store_import": "Add from source…",
 	"store_import_title": "Add a template from a source",
 	"store_import_desc": "The panel reads the source and prepares a template; you review it in the editor before saving. New versions at the source are checked every night and taken only when you approve them.",
