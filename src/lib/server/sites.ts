@@ -1,5 +1,6 @@
 // Caddy sites: rows in the `site` table, rendered into one Caddy config and loaded atomically through
 // the agent. The panel's own route comes from ORIGIN. Pure helpers are exported for tests.
+import { certFilesForCaddy, ensureWildcards } from '#lib/server/dns/wildcard.js';
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
@@ -7,6 +8,7 @@ import { siteRules } from '#lib/server/site-rules.js';
 import {
 	generateCaddyConfig,
 	domainSchema,
+	type LoadedCert,
 	type PanelSite,
 	type Site as CaddySite
 } from '#lib/server/caddy/config.js';
@@ -311,8 +313,17 @@ export function buildCaddyConfig(
 	panel: PanelSite = panelSite()
 ): Record<string, unknown> {
 	const apps = db.select({ id: app.id, port: app.port }).from(app).all();
-	return generateCaddyConfig(panel, toCaddySites(listSites(db), apps));
+	return generateCaddyConfig(panel, toCaddySites(listSites(db), apps), loadedCerts(db));
 }
+
+/** Where the agent wrote each wildcard certificate (written before every config load). */
+export function loadedCerts(db: Db = getDb()): LoadedCert[] {
+	return certFilesForCaddy(db).map((f) => ({
+		certificate: `${CERTS_DIR}/${f.name}.crt`,
+		key: `${CERTS_DIR}/${f.name}.key`
+	}));
+}
+const CERTS_DIR = '/etc/caddy/atc-certs';
 
 /** Last config handed to the agent (inspectable by tests; the E2E seam skips the agent). */
 export let lastAppliedCaddyConfig: Record<string, unknown> | null = null;
@@ -324,7 +335,11 @@ export async function applyCaddy(
 ): Promise<string[]> {
 	const cfg = buildCaddyConfig(db, panel);
 	lastAppliedCaddyConfig = cfg;
+	// a wildcard name a site just got (or lost) starts (or drops) its certificate
+	ensureWildcards(() => applyCaddy(db, panel), db);
 	if (process.env.ATC_E2E_FAKE_STATS === '1') return [];
+	// the files the config points at must be there first: Caddy refuses a config with a missing one
+	await agent.call('caddy.certs.sync', { files: certFilesForCaddy(db) }, { timeoutMs: 30_000 });
 	const r = await agent.call('caddy.config.load', { config: cfg }, { timeoutMs: 60_000 });
 	if (r.warnings.length)
 		log.warn({ warnings: r.warnings }, 'caddy accepted the config with warnings');

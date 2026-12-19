@@ -43,6 +43,9 @@
 	// the row stays set after its dialog closed: the confirm runs after the close
 	let target = $state<CertRow | null>(null);
 	let renewOpen = $state(false);
+	/** A wildcard certificate the panel gets itself through the DNS provider. */
+	const wild = (c: CertRow): boolean => c.domain.startsWith('*.');
+	const targetWild = $derived(target !== null && wild(target));
 	let removeOpen = $state(false);
 	let jobId = $state<string | null>(null);
 	let jobDomain = $state('');
@@ -84,10 +87,17 @@
 		{#if c.notBefore && c.notAfter && c.renewsAt}
 			{m.certs_dates({ issuer: c.issuer ?? '', from: day(c.notBefore), to: day(c.notAfter) })}
 			{#if c.used}{m.certs_renews({ date: day(c.renewsAt) })}{/if}
+		{:else if wild(c)}
+			{m.certs_wildcard_desc()}
 		{:else}
 			{m.certs_waiting_desc()}
 		{/if}
 	</div>
+	{#if c.problem}
+		<div data-testid="cert-problem" class="text-sm break-words text-destructive">
+			{m.certs_wildcard_failed({ error: c.problem })}
+		</div>
+	{/if}
 {/snippet}
 
 {#snippet usedCell(c: CertRow)}
@@ -150,7 +160,7 @@
 					{:else if c.used}
 						<RowMenuItem
 							icon={RotateCwIcon}
-							label={m.certs_renew()}
+							label={wild(c) ? m.certs_renew_now() : m.certs_renew()}
 							onselect={() => {
 								target = c;
 								renewOpen = true;
@@ -175,11 +185,13 @@
 
 <ConfirmButton
 	trigger={false}
-	label={m.certs_renew()}
+	label={targetWild ? m.certs_renew_now() : m.certs_renew()}
 	bind:open={renewOpen}
 	title={m.certs_renew_title()}
-	description={m.certs_renew_desc({ domain: target?.domain ?? '' })}
-	confirmLabel={m.certs_renew_confirm()}
+	description={targetWild
+		? m.certs_renew_wildcard_desc({ domain: target?.domain ?? '' })
+		: m.certs_renew_desc({ domain: target?.domain ?? '' })}
+	confirmLabel={targetWild ? m.certs_renew_now_confirm() : m.certs_renew_confirm()}
 	onconfirm={() => (target ? renew(target) : undefined)}
 />
 <ConfirmButton

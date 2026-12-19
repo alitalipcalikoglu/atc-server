@@ -54,6 +54,30 @@ describe('caddy config generator', () => {
 		expect(json).not.toContain('automatic_https');
 		expect(c).toMatchObject({ admin: { listen: 'unix//run/caddy/admin.sock|0600' } });
 	});
+	it('a wildcard name loads the certificate the panel got and Caddy orders none for it', () => {
+		const c = generateCaddyConfig(
+			{ domain: null, port: 3900, tls: false },
+			[
+				site({ id: 'w', domains: ['*.wild.test', 'wild.test'], kind: 'static', root: '/srv/w' }),
+				site({ id: 'p', domains: ['p.test'], kind: 'static', root: '/srv/p', tls: 'none' })
+			],
+			[{ certificate: '/etc/caddy/atc-certs/ab.crt', key: '/etc/caddy/atc-certs/ab.key' }]
+		) as { apps: Record<string, { servers?: { atc: Record<string, unknown> } }> };
+		expect(c.apps.http.servers!.atc.automatic_https).toEqual({
+			skip: ['p.test'],
+			skip_certificates: ['*.wild.test']
+		});
+		expect(c.apps.tls).toEqual({
+			certificates: {
+				load_files: [
+					{ certificate: '/etc/caddy/atc-certs/ab.crt', key: '/etc/caddy/atc-certs/ab.key' }
+				]
+			}
+		});
+		// without wildcard names nothing changes
+		const plain = generateCaddyConfig({ domain: 'panel.test', port: 3900, tls: true }, []);
+		expect(JSON.stringify(plain)).not.toContain('load_files');
+	});
 	it('spa static sites rewrite unknown paths to index.html', () => {
 		const c = generateCaddyConfig({ domain: null, port: 3900, tls: false }, [
 			site({ id: 's', domains: ['s.test'], kind: 'static', root: '/srv/s', spa: true })

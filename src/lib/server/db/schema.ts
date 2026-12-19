@@ -619,3 +619,24 @@ export const jobQueue = sqliteTable('job_queue', {
 	lastError: text('last_error'),
 	createdAt: text('created_at').notNull()
 });
+
+/**
+ * Wildcard certificates the panel gets itself (ACME DNS-01 through the DNS provider); Caddy loads
+ * them from files the agent writes. One row per wildcard name (`*.example.com`).
+ */
+export const dnsCert = sqliteTable('dns_cert', {
+	name: text('name').primaryKey(),
+	/** PEM chain; null until the first one was issued. */
+	cert: text('cert'),
+	/** PEM private key, encrypted with APP_KEY. */
+	keyEnc: text('key_enc'),
+	/** SHA-256 of the certificate (hex): the file name, new with every renewal. */
+	fingerprint: text('fingerprint'),
+	notBefore: text('not_before'),
+	notAfter: text('not_after'),
+	issuer: text('issuer'),
+	/** The last try: when, and why it failed (null when it worked). */
+	triedAt: text('tried_at'),
+	error: text('error'),
+	createdAt: text('created_at').notNull()
+});

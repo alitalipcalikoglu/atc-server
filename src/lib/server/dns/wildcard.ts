@@ -1,0 +1,172 @@
+// Wildcard certificates: which names need one (the `*.` domains of the enabled HTTPS sites), the
+// stored certificates, getting one as a job, the files Caddy loads and the daily renewal.
+import { eq } from 'drizzle-orm';
+import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import { dnsCert } from '#lib/server/db/schema.js';
+import { runningJob, startJob, type Job } from '#lib/server/jobs.js';
+import { log } from '#lib/server/log.js';
+import { fire, resolve } from '#lib/server/notify/events.js';
+import { listSites, parseDomains } from '#lib/server/sites.js';
+import type { CertFile } from '#lib/certs.js';
+import { issueWildcard } from './acme.js';
+import { currentProvider } from './provider.js';
+
+export const WILDCARD_JOB = 'dns.cert';
+/** Renewed this long before the end (Let's Encrypt certificates last 90 days). */
+export const RENEW_DAYS = 30;
+/** A failed try is not repeated sooner than this, so a broken token does not hammer the CA. */
+const RETRY_HOURS = 12;
+/** Storage id prefix in the certificate list, apart from Caddy's own `<issuer>/<domain>` ids. */
+export const WILDCARD_ID = 'atc-dns/';
+
+export type DnsCertRow = typeof dnsCert.$inferSelect;
+export const isWildcard = (domain: string): boolean => domain.startsWith('*.');
+
+/** Every wildcard name an enabled HTTPS site serves. */
+export function wantedWildcards(db: Db = getDb()): string[] {
+	const out = new Set<string>();
+	for (const s of listSites(db))
+		if (s.enabled && s.tls === 'auto')
+			for (const d of parseDomains(s)) if (isWildcard(d)) out.add(d);
+	return [...out].sort();
+}
+
+export const listDnsCerts = (db: Db = getDb()): DnsCertRow[] => db.select().from(dnsCert).all();
+
+/** The issued certificates as entries of the certificate list (Caddy's and these side by side). */
+export function wildcardCertFiles(db: Db = getDb()): CertFile[] {
+	return listDnsCerts(db).flatMap((r) =>
+		r.cert && r.notBefore && r.notAfter
+			? [
+					{
+						id: `${WILDCARD_ID}${r.name}`,
+						domain: r.name,
+						sans: [r.name],
+						issuer: r.issuer ?? '',
+						notBefore: r.notBefore,
+						notAfter: r.notAfter
+					}
+				]
+			: []
+	);
+}
+
+/** What the agent writes for Caddy: one pair per issued certificate, named by its fingerprint. */
+export function certFilesForCaddy(db: Db = getDb()): { name: string; cert: string; key: string }[] {
+	return listDnsCerts(db).flatMap((r) =>
+		r.cert && r.keyEnc && r.fingerprint
+			? [{ name: r.fingerprint, cert: r.cert, key: decryptSecret(r.keyEnc) }]
+			: []
+	);
+}
+
+function record(name: string, values: Partial<DnsCertRow>, db: Db): void {
+	const now = new Date().toISOString();
+	db.insert(dnsCert)
+		.values({ name, createdAt: now, ...values })
+		.onConflictDoUpdate({ target: dnsCert.name, set: values })
+		.run();
+}
+
+/** Forgets a certificate nothing serves any more. */
+export function removeDnsCert(name: string, db: Db = getDb()): void {
+	db.delete(dnsCert).where(eq(dnsCert.name, name)).run();
+}
+
+type Apply = () => Promise<unknown>;
+
+/**
+ * Gets (or renews) the certificate of one wildcard name as a job: the DNS provider opens the
+ * validation record, the CA issues, the certificate is stored and Caddy loads it.
+ */
+export function startWildcardJob(
+	name: string,
+	apply: Apply,
+	opts: { directory?: string; db?: Db } = {}
+): Job {
+	const db = opts.db ?? getDb();
+	return startJob(
+		`${WILDCARD_JOB}:${name}`,
+		async (emit) => {
+			const provider = currentProvider(db);
+			if (!provider) throw new Error('No DNS provider is set up (Settings › DNS).');
+			const triedAt = new Date().toISOString();
+			try {
+				const got = await issueWildcard(name, { provider, emit, directory: opts.directory, db });
+				record(
+					name,
+					{
+						cert: got.cert,
+						keyEnc: encryptSecret(got.key),
+						fingerprint: got.fingerprint,
+						notBefore: got.notBefore,
+						notAfter: got.notAfter,
+						issuer: got.issuer,
+						triedAt,
+						error: null
+					},
+					db
+				);
+				resolve('cert.failed', name, { title: `Certificate for ${name} obtained` }, { db });
+				emit('Loading the certificate into Caddy');
+				await apply();
+				return { ok: true, notAfter: got.notAfter };
+			} catch (err) {
+				const error = err instanceof Error ? err.message : String(err);
+				record(name, { triedAt, error }, db);
+				fire(
+					'cert.failed',
+					name,
+					{
+						severity: 'warning',
+						title: `Certificate for ${name} could not be obtained`,
+						body: `${error}\nIt is tried again in ${RETRY_HOURS} hours.`,
+						data: { name }
+					},
+					{ db }
+				);
+				throw err;
+			}
+		},
+		{ exclusive: true }
+	);
+}
+
+/** Is the name due: no certificate yet or one close to its end, and no recent failed try? */
+export function isDue(row: DnsCertRow | undefined, now: Date): boolean {
+	if (
+		row?.error &&
+		row.triedAt &&
+		now.getTime() - Date.parse(row.triedAt) < RETRY_HOURS * 3_600_000
+	)
+		return false;
+	if (!row?.notAfter) return true;
+	return Date.parse(row.notAfter) - now.getTime() < RENEW_DAYS * 86_400_000;
+}
+
+/**
+ * Starts a job for every wanted name that is due (none without a DNS provider) and forgets the
+ * certificates of names no site serves. Called after a site change and once a day.
+ */
+export function ensureWildcards(apply: Apply, db: Db = getDb(), now = new Date()): string[] {
+	const wanted = wantedWildcards(db);
+	const rows = new Map(listDnsCerts(db).map((r) => [r.name, r]));
+	for (const name of rows.keys())
+		if (!wanted.includes(name)) {
+			removeDnsCert(name, db);
+			resolve('cert.failed', name, { title: `${name} is no longer served` }, { db });
+		}
+	if (!currentProvider(db)) return [];
+	const started: string[] = [];
+	for (const name of wanted) {
+		if (!isDue(rows.get(name), now) || runningJob(`${WILDCARD_JOB}:${name}`)) continue;
+		try {
+			startWildcardJob(name, apply, { db });
+			started.push(name);
+		} catch (err) {
+			log.warn({ err, name }, 'wildcard certificate job not started');
+		}
+	}
+	return started;
+}

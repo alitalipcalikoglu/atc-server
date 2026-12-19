@@ -1331,6 +1331,32 @@ export const ops = {
 			.strict(),
 		result: z.object({ ok: z.literal(true) })
 	},
+	'caddy.certs.sync': {
+		// The wildcard certificates the panel got itself: written as <fingerprint>.crt/.key into the
+		// directory Caddy loads them from (root:caddy, 0640); any other pair there is removed.
+		params: z
+			.object({
+				files: z
+					.array(
+						z
+							.object({
+								name: z.string().regex(/^[a-f0-9]{64}$/),
+								cert: z
+									.string()
+									.min(1)
+									.max(64 * 1024),
+								key: z
+									.string()
+									.min(1)
+									.max(16 * 1024)
+							})
+							.strict()
+					)
+					.max(500)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), dir: z.string() })
+	},
 	'caddy.reload': { params: z.object({}).strict(), result: z.object({ ok: z.literal(true) }) },
 	// ---- pm2 (single root daemon, apps run as their own unix users) -------------------------------
 	'pm2.status': {

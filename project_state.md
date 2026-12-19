@@ -47,6 +47,8 @@
 
 ## Karar kaydı
 
+- 2026-12-19 — Kullanıcı istedi: Docker kapsayıcı kaynak geçmişi (faz 39) ve WireGuard VPN, site/uygulama bazında yalnız-VPN erişimiyle (faz 40). Split tunnel varsayılan; VPN kapalıyken özel uygulamalar kapalı kalır (izin listesi, kapalı başarısızlık). Sıra: 38c → 39 → 38d (1.20.0) → 40 (1.21.0).
+- 2026-12-19 — Düzeltmeler: görev çalışmalarında kalıcı "en son alınan" zamanı, kuyruk kaydı iş başlayınca silinir (durum + yeniden deneme), elle sürüm geçişinde şema denetimi ve başarısızlıkta otomatik dönüş, izleme sonucunda ayar karşılaştırması.
 - 2026-12-14 — Ürün: herhangi bir Ubuntu sunucuya tek komutla kurulan panel; demo VM ilk test ortamı.
 - 2026-12-14 — İlk sürüm kapsamı: izleme, servis/süreç yönetimi, web terminali + dosyalar, uygulama/site barındırma.
 - 2026-12-14 — Root işleri ayrı yetkili ajan üzerinden (Unix soket, izinli işlem listesi); panel root çalışmaz.

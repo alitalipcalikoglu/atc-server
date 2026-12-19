@@ -21,6 +21,8 @@ export type CertRow = {
 	/** The site names that use it (empty for the panel's own certificate). */
 	sites: string[];
 	panel: boolean;
+	/** Why the last try to get it failed (wildcard certificates the panel gets itself). */
+	problem?: string | null;
 };
 
 const DAY_MS = 86_400_000;

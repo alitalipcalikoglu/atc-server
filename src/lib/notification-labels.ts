@@ -48,6 +48,7 @@ export const eventKindLabels: Record<EventKind, () => string> = {
 	'service.failed': m.notif_event_service_failed,
 	'site.down': m.notif_event_site_down,
 	'cert.late': m.notif_event_cert_late,
+	'cert.failed': m.notif_event_cert_failed,
 	'deploy.finished': m.notif_event_deploy_finished,
 	'backup.finished': m.notif_event_backup_finished,
 	'security.updates': m.notif_event_security_updates,

@@ -287,7 +287,14 @@ function canonicalRoutes(site: Site): Route[] {
 	}));
 }
 
-export function generateCaddyConfig(panel: PanelSite, sites: Site[]): Record<string, unknown> {
+/** A certificate the panel got itself (wildcard), loaded from the files the agent wrote. */
+export type LoadedCert = { certificate: string; key: string };
+
+export function generateCaddyConfig(
+	panel: PanelSite,
+	sites: Site[],
+	loaded: readonly LoadedCert[] = []
+): Record<string, unknown> {
 	const active = sites.filter((s) => s.enabled);
 	const routes: Route[] = active.flatMap((s) => [...canonicalRoutes(s), siteRoute(s)]);
 	const panelUpstream = `127.0.0.1:${panel.port}`;
@@ -315,7 +322,25 @@ export function generateCaddyConfig(panel: PanelSite, sites: Site[]): Record<str
 		routes,
 		logs: { default_logger_name: 'access' }
 	};
-	if (skip.length) server.automatic_https = { skip };
+	// a wildcard name needs the DNS challenge, which Caddy cannot do here: the panel gets its
+	// certificate (loaded below); Caddy serves it over HTTPS but never orders one itself
+	const wildcards = [
+		...new Set(
+			active
+				.filter((s) => s.tls === 'auto')
+				.flatMap((s) => s.domains.filter((d) => d.startsWith('*.')))
+		)
+	];
+	if (skip.length || wildcards.length)
+		server.automatic_https = {
+			...(skip.length ? { skip } : {}),
+			...(wildcards.length ? { skip_certificates: wildcards } : {})
+		};
+	const apps: Record<string, unknown> = { http: { servers: { atc: server } } };
+	if (loaded.length)
+		apps.tls = {
+			certificates: { load_files: loaded.map((c) => ({ certificate: c.certificate, key: c.key })) }
+		};
 	return {
 		admin: { listen: CADDY_ADMIN_LISTEN },
 		logging: {
@@ -331,6 +356,6 @@ export function generateCaddyConfig(panel: PanelSite, sites: Site[]): Record<str
 				}
 			}
 		},
-		apps: { http: { servers: { atc: server } } }
+		apps
 	};
 }

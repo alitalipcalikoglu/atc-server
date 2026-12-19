@@ -260,6 +260,8 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 			return ok({ ok: true });
 		case 'caddy.config.load':
 			return ok({ ok: true, warnings: [] });
+		case 'caddy.certs.sync':
+			return ok({ ok: true, dir: '/etc/caddy/atc-certs' });
 		case 'panel.config.set':
 			return ok({ ok: true, origin: p.domain ? `https://${str(p.domain)}` : 'http://127.0.0.1' });
 		case 'panel.restart':

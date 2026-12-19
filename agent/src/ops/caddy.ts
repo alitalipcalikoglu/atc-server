@@ -2,7 +2,8 @@
 // loads it (atomic) and persists it to /etc/caddy/atc.json so a Caddy restart comes back with the same config.
 import http from 'node:http';
 import { X509Certificate } from 'node:crypto';
-import { rename, writeFile } from 'node:fs/promises';
+import { chmod, chown, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -10,6 +11,8 @@ import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 export const CADDY_ADMIN_SOCKET = process.env.CADDY_ADMIN_SOCKET ?? '/run/caddy/admin.sock';
 export const CADDY_CONFIG_FILE = process.env.CADDY_CONFIG_FILE ?? '/etc/caddy/atc.json';
 export const CADDY_DATA_DIR = process.env.CADDY_DATA_DIR ?? '/var/lib/caddy/.local/share/caddy';
+/** The panel's own (wildcard) certificates, loaded by Caddy with `load_files`. */
+export const CADDY_CERTS_DIR = process.env.CADDY_CERTS_DIR ?? '/etc/caddy/atc-certs';
 
 type AdminResponse = { status: number; body: string };
 export function adminRequest(
@@ -134,4 +137,36 @@ export function parseCert(pem: string, path: string) {
 defineOp('caddy.reload', async () => {
 	await exec('systemctl', ['reload', 'caddy'], { timeoutMs: 60_000 });
 	return { ok: true as const };
+});
+
+/** Caddy's group: the owner group of its home (the Debian/Ubuntu package makes user and group caddy). */
+async function caddyGid(): Promise<number> {
+	return (await stat(dirname(dirname(dirname(CADDY_DATA_DIR))))).gid;
+}
+
+/** Writes a file readable by root and Caddy only, atomically. */
+async function writePrivate(path: string, body: string, gid: number): Promise<void> {
+	const tmp = `${path}.tmp`;
+	await writeFile(tmp, body, { mode: 0o640 });
+	await chown(tmp, 0, gid);
+	await chmod(tmp, 0o640);
+	await rename(tmp, path);
+}
+
+defineOp('caddy.certs.sync', async ({ files }) => {
+	const gid = await caddyGid();
+	await mkdir(CADDY_CERTS_DIR, { recursive: true, mode: 0o750 });
+	await chown(CADDY_CERTS_DIR, 0, gid);
+	await chmod(CADDY_CERTS_DIR, 0o750);
+	const keep = new Set<string>();
+	for (const f of files) {
+		await writePrivate(join(CADDY_CERTS_DIR, `${f.name}.crt`), f.cert, gid);
+		await writePrivate(join(CADDY_CERTS_DIR, `${f.name}.key`), f.key, gid);
+		keep.add(`${f.name}.crt`).add(`${f.name}.key`);
+	}
+	// what no certificate needs any more (renewed, site removed) goes; only our own pairs are touched
+	for (const entry of await readdir(CADDY_CERTS_DIR))
+		if (/^[a-f0-9]{64}\.(crt|key)$/.test(entry) && !keep.has(entry))
+			await rm(join(CADDY_CERTS_DIR, entry), { force: true });
+	return { ok: true as const, dir: CADDY_CERTS_DIR };
 });

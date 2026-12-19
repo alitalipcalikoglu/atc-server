@@ -128,6 +128,36 @@ ownTest(
 		await expect(stateOf(`www.dns-${p}.example.test`)).toHaveAttribute('data-state', 'ok');
 		expect(auditActions()).toContain('dns.record.point');
 
+		if (!isPhone(t)) {
+			// a wildcard name gets its certificate through the DNS provider (fake ACME: openssl)
+			await page.goto(`/sites/dns-${p}?tab=settings`);
+			await page
+				.getByLabel('Alan adları', { exact: true })
+				.fill(`dns-${p}.example.test\n*.dns-${p}.example.test`);
+			await page.getByRole('button', { name: 'Kaydet' }).click();
+			await expect(page.getByText(`DNS ${p} sitesi güncellendi`)).toBeVisible();
+			const wildRow = async () => {
+				await page.goto('/sites?tab=certificates');
+				return page.locator(`[data-testid=cert-row][data-domain="*.dns-${p}.example.test"]`);
+			};
+			await expect(async () => {
+				const row = await wildRow();
+				await expect(row).toContainText('ATC E2E CA', { timeout: 1_000 });
+			}).toPass({ timeout: 20_000 });
+			const row = await wildRow();
+			await expect(row.getByTestId('cert-state')).toHaveAttribute('data-kind', 'valid');
+			await expect(row.getByTestId('cert-problem')).toHaveCount(0);
+			// "renew" runs the same DNS-01 job again
+			await row.getByRole('button', { name: `*.dns-${p}.example.test için işlemler` }).click();
+			await page.getByRole('menuitem', { name: 'Şimdi yenile…' }).click();
+			const confirm = page.getByRole('alertdialog');
+			await expect(confirm).toContainText('eskisi, yenisi gelene kadar kullanılmaya devam eder');
+			await confirm.getByRole('button', { name: 'Şimdi yenile', exact: true }).click();
+			await expect(
+				page.getByText(`Opening the TXT record _acme-challenge.dns-${p}.example.test`)
+			).toBeVisible();
+		}
+
 		// clean up: the site and the provider go
 		await page.goto(`/sites/dns-${p}?tab=settings`);
 		await page.getByRole('button', { name: 'Siteyi sil…' }).click();

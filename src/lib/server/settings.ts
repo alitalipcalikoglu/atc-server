@@ -28,6 +28,12 @@ export const settingSchemas = {
 	server_note: z.string().trim().min(1).max(500),
 	/** The address the internet sees, as last asked by the user. */
 	public_ip: z.object({ ip: z.string().max(45), checkedAt: z.string() }),
+	/** The ACME account the panel orders wildcard certificates with: key encrypted. */
+	acme_account: z.object({
+		directory: z.string(),
+		keyEnc: z.string(),
+		url: z.string().nullable().default(null)
+	}),
 	/** The DNS provider the panel opens records with (Settings › DNS): the token encrypted. */
 	dns_provider: z.object({
 		kind: z.literal('cloudflare'),
