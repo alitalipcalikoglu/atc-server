@@ -8,8 +8,14 @@ import type { RefreshScope } from '#lib/refresh.js';
 export type CacheEntry<T> = { at: number; value: T };
 
 // the scope index needs no generics: only `scopes`, `name` and `invalidate()` of each cache
-type Registered = Pick<Cached<unknown, unknown[]>, 'name' | 'scopes' | 'invalidate'>;
+type Registered = Pick<Cached<unknown, unknown[]>, 'name' | 'scopes' | 'invalidate' | 'sweep'>;
 const registry = new Set<Registered>();
+const DEFAULT_MAX_ENTRIES = 50;
+
+// every minute the expired entries of every cache go, so memory follows what is in use
+setInterval(() => {
+	for (const c of registry) c.sweep();
+}, 60_000).unref();
 
 export class Cached<T, A extends unknown[] = []> {
 	private entries = new Map<string, CacheEntry<T>>();
@@ -19,9 +25,35 @@ export class Cached<T, A extends unknown[] = []> {
 		readonly name: string,
 		readonly scopes: readonly RefreshScope[],
 		readonly ttlMs: number,
-		private readonly loader: (...args: A) => Promise<T>
+		private readonly loader: (...args: A) => Promise<T>,
+		/** Most argument sets kept; the least recently used goes first (directory listings…). */
+		readonly maxEntries = DEFAULT_MAX_ENTRIES
 	) {
 		registry.add(this);
+	}
+
+	/** Entries kept now (tests, the resource budget). */
+	get size(): number {
+		return this.entries.size;
+	}
+
+	/**
+	 * Drops what is past its use: an entry older than twice its TTL is not served and not peeked
+	 * at any more (a stale one is still shown for one more TTL while its reload runs).
+	 */
+	sweep(now = Date.now()): void {
+		for (const [key, e] of this.entries) if (now - e.at > 2 * this.ttlMs) this.entries.delete(key);
+	}
+
+	/** Stores `value` as the newest entry, dropping the least recently used beyond the limit. */
+	private keep(key: string, value: T): void {
+		this.entries.delete(key);
+		this.entries.set(key, { at: Date.now(), value });
+		while (this.entries.size > this.maxEntries) {
+			const oldest = this.entries.keys().next().value;
+			if (oldest === undefined) break;
+			this.entries.delete(oldest);
+		}
 	}
 
 	/** The fresh cached value for `args`, else one load shared by concurrent callers. */
@@ -55,7 +87,7 @@ export class Cached<T, A extends unknown[] = []> {
 	}
 
 	set(value: T, ...args: A): void {
-		this.entries.set(keyOf(args), { at: Date.now(), value });
+		this.keep(keyOf(args), value);
 	}
 
 	/** A load under way may have read the old state: it still answers its callers, but is not kept. */
@@ -67,12 +99,17 @@ export class Cached<T, A extends unknown[] = []> {
 	private fetch(force: boolean, args: A): Promise<T> {
 		const key = keyOf(args);
 		const hit = this.entries.get(key);
-		if (!force && hit && Date.now() - hit.at < this.ttlMs) return Promise.resolve(hit.value);
+		if (!force && hit && Date.now() - hit.at < this.ttlMs) {
+			// used again: it is the newest for the LRU order
+			this.entries.delete(key);
+			this.entries.set(key, hit);
+			return Promise.resolve(hit.value);
+		}
 		const running = this.pending.get(key);
 		if (running) return running;
 		const load: Promise<T> = this.loader(...args)
 			.then((value) => {
-				if (this.pending.get(key) === load) this.entries.set(key, { at: Date.now(), value });
+				if (this.pending.get(key) === load) this.keep(key, value);
 				return value;
 			})
 			.finally(() => {
