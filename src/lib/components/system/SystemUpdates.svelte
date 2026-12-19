@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { everyVisible } from '#lib/visible.js';
 	// Pending package updates, the upgrade job and the reboot notice: Services › Updates and the
 	// dialogs of the panel home and Server › Settings show this one part; it posts to /services.
 	import { routeAction } from '#lib/action-url.js';
@@ -97,8 +98,7 @@
 			const answer = await readHealth();
 			if (answer && cameBack(answer, since, Date.now())) location.reload();
 		};
-		const timer = setInterval(() => void check(), 3000);
-		return () => clearInterval(timer);
+		return everyVisible(() => void check(), 3000);
 	});
 
 	type Package = Updates['packages'][number];

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { everyVisible } from '#lib/visible.js';
 	import type { SystemUpdatesView } from '#lib/server/system-updates-view.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
@@ -41,8 +42,7 @@
 	const skew = $derived(Date.parse(settings.localTime) - Date.now());
 	let now = $state(Date.now());
 	$effect(() => {
-		const timer = setInterval(() => (now = Date.now()), 1000);
-		return () => clearInterval(timer);
+		return everyVisible(() => (now = Date.now()), 1000);
 	});
 	const serverClock = $derived(
 		formatZonedDateTime(new Date(now + skew).toISOString(), settings.timezone)

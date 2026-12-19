@@ -1,5 +1,11 @@
-// Browser side of the SSE endpoints: EventSource with exponential-backoff reconnect.
+// Browser side of the SSE endpoints: EventSource with exponential-backoff reconnect. A stream
+// closes while its tab stays in the background and opens again (with the endpoint's replay) when
+// the tab is shown: a forgotten tab costs the server nothing.
+import { whenVisible } from '#lib/visible.js';
+
 const BACKOFF_START_MS = 1000;
+/** A quick look at another tab keeps the stream open. */
+export const HIDDEN_GRACE_MS = 30_000;
 const BACKOFF_MAX_MS = 30_000;
 
 export type SseHandlers = {
@@ -26,11 +32,25 @@ export function createSseClient(): SseClient {
 			let timer: ReturnType<typeof setTimeout> | undefined;
 			let delay = BACKOFF_START_MS;
 			let stopped = false;
-			const stop = (): void => {
-				stopped = true;
+			const pause = (): void => {
 				clearTimeout(timer);
 				source?.close();
+				source = null;
 				connected = false;
+			};
+			const stopVisible = whenVisible(
+				pause,
+				() => {
+					if (stopped) return;
+					delay = BACKOFF_START_MS;
+					open();
+				},
+				HIDDEN_GRACE_MS
+			);
+			const stop = (): void => {
+				stopped = true;
+				stopVisible();
+				pause();
 			};
 			function open(): void {
 				const es = new EventSource(url());
@@ -46,7 +66,7 @@ export function createSseClient(): SseClient {
 				es.addEventListener('error', () => {
 					connected = false;
 					es.close();
-					if (stopped) return;
+					if (stopped || source !== es) return;
 					timer = setTimeout(open, delay);
 					delay = Math.min(delay * 2, BACKOFF_MAX_MS);
 				});

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { everyVisible } from '#lib/visible.js';
 	import { onMount } from 'svelte';
 	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
 	import ListChecksIcon from '@lucide/svelte/icons/list-checks';
@@ -32,8 +33,7 @@
 	onMount(() => void jobsTray.refresh());
 	$effect(() => {
 		if (running === 0 && !open) return;
-		const t = setInterval(() => void jobsTray.refresh(), POLL_MS);
-		return () => clearInterval(t);
+		return everyVisible(() => void jobsTray.refresh(), POLL_MS);
 	});
 
 	const label = $derived(
