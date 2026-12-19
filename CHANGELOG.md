@@ -6,6 +6,11 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Eklenenler
 
+- Her gönderimde GitHub Actions'ta amd64 denetimi çalışıyor: tip denetimi, lint, birim testleri, bağımlılık güvenlik taraması ve tüm E2E testleri. Ardından temiz bir makineye son sürüm kuruluyor, bu sürüme güncelleniyor, yedek alınıp geri yükleme denetiminden geçiriliyor, kısa bir yük testi ve kaynak bütçesi ölçümü yapılıyor.
+- Yük testi (`scripts/soak.mjs`) istekleri gruplara göre sayıyor: oturumla açılan sayfalar, geçerli anahtarla REST API, yanlış anahtar, çok büyük gövde, olay akışları. Her grup için p50/p95/p99 ve hata oranı veriyor. Uzun koşularda saatte bir kayıt yazıyor (`--hourly`). Hesap olmayan temiz bir test makinesinde (`--temp-user`) geçici bir kullanıcıyla çalışıp sonunda o kullanıcıyı siliyor.
+
+### Eklenenler
+
 - Sunucu sayfasının genel bakış sekmesine "ATC Server" kartı eklendi. Kart panelin ve ajanın bellek kullanımını ve çalışma süresini, son bir dakikadaki olay döngüsü gecikmelerini, panel veritabanının ve yazma günlüğünün boyutunu, çalışan ve sırada bekleyen ağır işleri gösteriyor.
 - VPN cihazları kartına bağlantı tanılaması eklendi. Etkin bir cihaz hiç bağlanmadıysa panel nedenini söylüyor. Sunucuya VPN portundan hiç paket ulaşmadıysa, sağlayıcının güvenlik duvarında portun açılmasını ve cihazdaki adresin denetlenmesini öneriyor. Paket ulaştığı hâlde el sıkışma olmadıysa, cihaz yapılandırmasının eski olabileceğini ve QR kodunun yenilenmesini öneriyor.
 

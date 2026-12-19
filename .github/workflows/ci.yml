@@ -1,0 +1,98 @@
+# Checks every push on amd64 (the demo server is arm64): the code checks and the full E2E run, then
+# a real install on a clean runner, the update from the latest release, a backup and its restore
+# check, and a short load test with the resource budget. Long runs (24 h, 72 h) are done on a server.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run lint
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+      - run: npm run test:unit
+      - run: npm audit --omit=dev
+
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --reporter=line
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: test-results/
+          retention-days: 7
+
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Install the latest release
+        run: |
+          tag=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
+          if [ -n "$tag" ]; then
+            sudo ./install.sh --release "$tag" --repo "${{ github.repository }}" --yes
+          else
+            echo "no earlier release: a fresh install only"
+          fi
+      - name: Update to this commit
+        run: sudo ./install.sh --from "$GITHUB_WORKSPACE" --yes
+      - name: Health
+        run: |
+          for i in $(seq 1 60); do curl -fsS 127.0.0.1:3900/api/health && exit 0; sleep 2; done
+          sudo journalctl -u atc-panel -u atc-agent --no-pager -n 200
+          exit 1
+      - name: Backup and restore check
+        run: |
+          sudo "$(command -v node)" scripts/backup.mjs
+          archive=$(sudo ls -1t /var/backups/atc-server/atc-*.tar.gz | head -1)
+          sudo "$(command -v node)" scripts/restore.mjs "$archive" --verify
+      - name: Short load test
+        run: sudo "$(command -v node)" scripts/soak.mjs --minutes 5 --workers 10 --streams 5 --temp-user --json soak.json
+      - name: Resource budget
+        run: sudo "$(command -v node)" scripts/resource-budget.mjs --seconds 60
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: install-results
+          path: soak.json
+          if-no-files-found: ignore
+          retention-days: 14
