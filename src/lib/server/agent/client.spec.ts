@@ -15,8 +15,11 @@ vi.mock('#lib/server/config.js', () => ({
 }));
 
 import { agent } from './client.js';
+import { asPageRead } from '#lib/server/page-read.js';
 
 let server: Server;
+/** Every frame the fake agent received, over the one connection the client keeps. */
+const frames: { id: string; op: string; params?: { id?: string } }[] = [];
 afterAll(() => {
 	server?.close();
 });
@@ -25,7 +28,6 @@ afterAll(() => {
 describe('agent client', () => {
 	it('asks the agent to cancel an op it stopped waiting for', async () => {
 		sockPath.value = join(mkdtempSync(join(tmpdir(), 'atc-agent-')), 'a.sock');
-		const frames: { id: string; op: string; params?: { id?: string } }[] = [];
 		server = createServer((s) => {
 			let buf = '';
 			s.on('data', (d) => {
@@ -42,5 +44,21 @@ describe('agent client', () => {
 		});
 		await vi.waitFor(() => expect(frames).toHaveLength(2));
 		expect(frames[1]).toMatchObject({ op: 'agent.cancel', params: { id: frames[0].id } });
+	});
+
+	// the browser moved on to another page: the page read's agent work stops with it
+	it('cancels the agent work of a page read the browser gave up', async () => {
+		frames.length = 0;
+		const browser = new AbortController();
+		const read = asPageRead(browser.signal, () => agent.call('fs.du', { path: '/srv' }));
+		await vi.waitFor(() => expect(frames.some((f) => f.op === 'fs.du')).toBe(true));
+		browser.abort();
+		await expect(read).rejects.toMatchObject({ code: 'cancelled' });
+		const asked = frames.find((f) => f.op === 'fs.du');
+		await vi.waitFor(() =>
+			expect(frames).toContainEqual(
+				expect.objectContaining({ op: 'agent.cancel', params: { id: asked?.id } })
+			)
+		);
 	});
 });

@@ -1,4 +1,5 @@
 // Panel-side client for the root agent. One lazily opened socket, request/response by id.
+import { pageReadSignal } from '#lib/server/page-read.js';
 import { createConnection, type Socket } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { agentHooks } from '#lib/server/agent/hooks.js';
@@ -125,6 +126,8 @@ class AgentClient {
 	): Promise<OpResult<N>> {
 		const def = ops[op];
 		def.params.parse(params);
+		// a page read the browser gave up on stops its agent work too (page-read.ts)
+		opts = { ...opts, signal: opts.signal ?? pageReadSignal() };
 		const sock = await this.connect();
 		const id = randomUUID();
 		const onAbort = () => {

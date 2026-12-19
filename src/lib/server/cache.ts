@@ -3,6 +3,7 @@
 // (src/lib/refresh.ts): a card's RefreshButton busts its scope through POST /api/refresh before
 // it reloads the page data, so "Yenile" always shows the current state, and the jobs that change
 // the underlying data bust the entries they stale. Values are keyed by the loader's arguments.
+import { detached } from '#lib/server/page-read.js';
 import type { RefreshScope } from '#lib/refresh.js';
 
 export type CacheEntry<T> = { at: number; value: T };
@@ -107,7 +108,9 @@ export class Cached<T, A extends unknown[] = []> {
 		}
 		const running = this.pending.get(key);
 		if (running) return running;
-		const load: Promise<T> = this.loader(...args)
+		// one load answers every caller (and `within` keeps it going for the next request): it
+		// belongs to no single request, so a request that is given up does not cancel it
+		const load: Promise<T> = detached(() => this.loader(...args))
 			.then((value) => {
 				if (this.pending.get(key) === load) this.keep(key, value);
 				return value;

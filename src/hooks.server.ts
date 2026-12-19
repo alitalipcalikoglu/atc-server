@@ -1,5 +1,7 @@
 import { building } from '$app/env';
-import { sequence, type Handle } from '@sveltejs/kit/hooks';
+import { sequence, type Handle, type HandleServerError } from '@sveltejs/kit/hooks';
+import { asPageRead } from '#lib/server/page-read.js';
+import { log } from '#lib/server/log.js';
 import {
 	cookieMaxAge,
 	cookieName,
@@ -157,7 +159,10 @@ const handleAuth: Handle = async ({ event, resolve }) => {
 		return redirectTo(loginPath(next));
 	}
 	if (found && isGuestOnlyPath(pathname)) return redirectTo(localizeHref('/'));
-	const response = await resolve(event);
+	// page data the browser asks for while moving between pages: given up, its work stops too
+	const response = await (event.isDataRequest && event.request.method === 'GET'
+		? asPageRead(event.request.signal, () => resolve(event))
+		: resolve(event));
 	if (!found || !response.body) return response;
 	if (!response.headers.get('content-type')?.startsWith('text/event-stream')) return response;
 	const { id } = found.session;
@@ -168,3 +173,9 @@ const handleAuth: Handle = async ({ event, resolve }) => {
 };
 
 export const handle: Handle = sequence(handleParaglide, handleThemeAndHeaders, handleAuth);
+
+/** A page read the browser gave up on fails on purpose: nothing to log. Other crashes are logged. */
+export const handleError: HandleServerError = (caught) => {
+	if (caught.kind !== 'unknown' || caught.event.request.signal.aborted) return;
+	log.error({ err: caught.error, path: caught.event.url.pathname }, 'request failed');
+};

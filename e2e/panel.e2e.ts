@@ -154,3 +154,25 @@ test(
 		expect(height).toBe(testInfo.project.name === 'phone' ? 3 : 2);
 	}
 );
+
+test('moving on before a page loaded gives up its data request', async ({ page }) => {
+	const errors: string[] = [];
+	page.on('pageerror', (e) => errors.push(e.message));
+	await page.goto('/');
+	// the services page answers slowly: the user goes on to Docker before it arrives
+	await page.route('**/services/__data.json*', async (route) => {
+		await new Promise((r) => setTimeout(r, 3000));
+		await route.continue().catch(() => undefined);
+	});
+	const given = page.waitForEvent('requestfailed', (r) =>
+		r.url().includes('/services/__data.json')
+	);
+	const nav = await openNav(page);
+	await nav.getByRole('link', { name: 'Servisler', exact: true }).click();
+	await expect.poll(() => page.evaluate(() => performance.now())).toBeGreaterThan(0);
+	await (await openNav(page)).getByRole('link', { name: 'Docker', exact: true }).click();
+	expect((await given).failure()?.errorText).toMatch(/ABORT|cancel/i);
+	await expect(page).toHaveURL(/\/docker/);
+	await expect(page.locator('h1')).toHaveText('Docker');
+	expect(errors).toEqual([]);
+});

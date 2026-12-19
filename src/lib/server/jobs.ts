@@ -4,6 +4,7 @@
 // lines are also kept, so the tray and job windows still show them after a restart.
 import { randomUUID } from 'node:crypto';
 import { JOB_STOPPED } from '#lib/jobs.js';
+import { detached } from '#lib/server/page-read.js';
 
 export const JOB_MAX_LINES = 2000;
 const KEEP_FINISHED = 20;
@@ -180,12 +181,11 @@ export function startJob(
 		}
 		prune();
 	};
-	void Promise.resolve()
-		.then(() => run(emit, controller.signal))
-		.then(
-			(result) => finish('ok', result ?? null, null),
-			(err: unknown) => finish('failed', null, err instanceof Error ? err.message : String(err))
-		);
+	// a job outlives the request that started it
+	void detached(() => Promise.resolve().then(() => run(emit, controller.signal))).then(
+		(result) => finish('ok', result ?? null, null),
+		(err: unknown) => finish('failed', null, err instanceof Error ? err.message : String(err))
+	);
 	return job;
 }
 

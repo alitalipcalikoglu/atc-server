@@ -1,0 +1,55 @@
+// When the user moves on to another page before the last one finished loading, the browser
+// stops waiting for that page's data (`__data.json`): the request is cancelled and the server
+// stops its work for it (src/lib/server/page-read.ts). SvelteKit already ignores the old answer;
+// this saves the server producing it. The data of the page being opened is kept, also when it
+// was fetched ahead (link preloading).
+
+type Pending = { path: string; controller: AbortController };
+
+const pending = new Set<Pending>();
+
+/** `/x/__data.json` (or `/__data.json`) → the page path it loads. */
+export function pageOfData(url: URL): string | null {
+	if (!url.pathname.endsWith('/__data.json')) return null;
+	return url.pathname.slice(0, -'/__data.json'.length) || '/';
+}
+
+const samePage = (a: string, b: string): boolean => a.replace(/\/+$/, '') === b.replace(/\/+$/, '');
+
+/** Wraps fetch once: page-data requests can then be given up. */
+const TRACKED = Symbol.for('atc.trackPageData');
+
+export function trackPageData(win: Window = window): void {
+	const marked = win as Window & { [TRACKED]?: true };
+	if (marked[TRACKED]) return;
+	marked[TRACKED] = true;
+	const original = win.fetch.bind(win);
+	win.fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+		const raw = input instanceof Request ? input.url : String(input);
+		const url = new URL(raw, win.location.href);
+		const path = url.origin === win.location.origin ? pageOfData(url) : null;
+		const method = (
+			init?.method ?? (input instanceof Request ? input.method : 'GET')
+		).toUpperCase();
+		if (path === null || method !== 'GET') return original(input, init);
+		const controller = new AbortController();
+		const signal = init?.signal
+			? AbortSignal.any([init.signal, controller.signal])
+			: controller.signal;
+		const entry = { path, controller };
+		pending.add(entry);
+		return original(input, { ...init, signal }).finally(() => pending.delete(entry));
+	};
+}
+
+/** A navigation to `to` starts: the page data still loading for any other page is given up. */
+export function leaveFor(to: string): number {
+	let given = 0;
+	for (const entry of pending) {
+		if (samePage(entry.path, to)) continue;
+		entry.controller.abort();
+		pending.delete(entry);
+		given++;
+	}
+	return given;
+}

@@ -8,7 +8,8 @@
 	import { pwa, startPwa } from '#lib/pwa.svelte.js';
 	import { repairPush } from '#lib/push-client.js';
 	import { untrack } from 'svelte';
-	import { replaceState } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, replaceState } from '$app/navigation';
+	import { leaveFor, trackPageData } from '#lib/nav-abort.js';
 	import { page } from '$app/state';
 	import { withoutLaunch } from '#lib/pwa-launch.js';
 	import { DEFAULT_APP_NAME } from '#lib/brand.js';
@@ -41,6 +42,17 @@
 	});
 	// open alerts on the installed app's icon (push messages update it while the app is closed)
 	$effect(() => pwa.setBadge(data.openAlerts));
+
+	// moving on before a page finished loading gives up its data request (and the server's work)
+	if (typeof window !== 'undefined') trackPageData();
+	beforeNavigate(({ to, willUnload }) => {
+		if (to && !willUnload) leaveFor(to.url.pathname);
+	});
+	// SvelteKit skips beforeNavigate for a click made while another page is still loading: once
+	// the page that won is shown, whatever still loads for the others is given up
+	afterNavigate(({ to }) => {
+		if (to) leaveFor(to.url.pathname);
+	});
 </script>
 
 <AppHead appName={DEFAULT_APP_NAME} />
