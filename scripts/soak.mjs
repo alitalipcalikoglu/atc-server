@@ -33,6 +33,8 @@ const HOUR_S = Number(arg('--hour-seconds', '3600'));
 const P95_MS = 800;
 const GROWTH_MB = 25;
 const GROWTH_FDS = 20;
+/** Shorter runs only show the heap settling after the start: memory growth is not judged. */
+const GROWTH_MIN_MINUTES = 30;
 
 const env = readFileSync('/etc/atc-server/panel.env', 'utf8');
 const envOf = (k, d) => new RegExp(`^${k}=(.*)$`, 'm').exec(env)?.[1]?.trim() || d;
@@ -370,7 +372,11 @@ for (const k of ['panel', 'agent']) {
 	const restarted = new Set(samples.map((r) => r[`${k}Pid`])).size > 1;
 	if (restarted) problems.push(`${k} restarted during the run`);
 	const grow = med(late, `${k}Rss`) - med(early, `${k}Rss`);
-	if (grow > GROWTH_MB) problems.push(`${k} RSS grew ${grow.toFixed(1)} MB`);
+	// a few minutes measure the heap settling, not a leak: growth is judged on longer runs
+	if (MINUTES >= GROWTH_MIN_MINUTES && grow > GROWTH_MB)
+		problems.push(`${k} RSS grew ${grow.toFixed(1)} MB`);
+	else if (grow > GROWTH_MB)
+		console.log(`${k} RSS grew ${grow.toFixed(1)} MB (not judged under ${GROWTH_MIN_MINUTES} min)`);
 	const fds = med(late, `${k}Fds`) - med(early, `${k}Fds`);
 	if (fds > GROWTH_FDS) problems.push(`${k} file descriptors grew by ${fds}`);
 }

@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.28.0] - 2026-12-19
+
 ### Düzeltilenler (yarış durumları)
 
 - Eşzamanlılık ve yarış durumları raporu eklendi (`docs/research/eszamanlilik-raporu.md`): istek içinde ve arka planda yapılan işler, bekletme kaynakları, yarış durumlarının envanteri ve test durumları, iyileştirme seçeneklerinin maliyet ve fayda değerlendirmesi.
@@ -21,6 +23,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Değişenler
 
 - GitHub Actions denetimi, mesaj dosyalarını derleyip yedeği doğru adla bulacak şekilde düzeltildi.
+- Sunucu sayfasındaki "ATC Server" kartı, olay döngüsü gecikmesine ölçüm aralığının kendisini (20 ms) de katıyordu; boştaki panel 28 ms gecikiyor görünüyordu. Artık yalnızca gerçek gecikme gösteriliyor.
+- Yük testi, bellek artışını yalnızca 30 dakika ve daha uzun koşularda değerlendiriyor. Birkaç dakikalık koşu, başlangıçtan sonra belleğin oturmasını sızıntı sanıyordu (GitHub Actions'taki 5 dakikalık test).
 
 ### Eklenenler
 
