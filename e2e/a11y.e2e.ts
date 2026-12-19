@@ -22,7 +22,7 @@ const tabs = (path: string, names: readonly string[]) => [
 
 const GROUPS: Record<string, string[]> = {
 	home: ['/', '/terminal'],
-	server: tabs('/server', ['overview', 'disks', 'settings']),
+	server: tabs('/server', ['overview', 'disks', 'tasks', 'settings']),
 	services: [
 		...tabs('/services', ['services', 'processes', 'journal', 'updates']),
 		'/services/caddy.service'

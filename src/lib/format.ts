@@ -12,6 +12,14 @@ export function formatDuration(seconds: number): string {
 	return m.duration_minutes({ minutes });
 }
 
+/** How long a run took: seconds below a minute, then the shared duration wording. */
+export const runLength = (seconds: number | null): string =>
+	seconds === null
+		? m.backup_duration_none()
+		: seconds < 60
+			? m.backup_duration_seconds({ seconds })
+			: formatDuration(seconds);
+
 export function formatBytes(bytes: number): string {
 	const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
 	let value = bytes;

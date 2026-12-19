@@ -62,6 +62,12 @@ export function parseAptList(text: string): PackageUpdate[] {
 
 export const apt: PackageManager = {
 	name: 'apt',
+	ownsFile: async (path) => {
+		const r = await exec('dpkg-query', ['-S', path], { timeoutMs: 10_000, okCodes: [0, 1] }).catch(
+			() => ({ code: 1 })
+		);
+		return r.code === 0;
+	},
 	refresh: async (step) => {
 		if (step) await step('apt-get', ['update', '-qq'], { timeoutMs: 600_000, env });
 		else await exec('apt-get', ['update', '-qq'], { timeoutMs: 300_000, worker: true, env });

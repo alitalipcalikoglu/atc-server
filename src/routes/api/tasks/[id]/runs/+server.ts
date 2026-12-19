@@ -1,0 +1,22 @@
+import { error, json } from '@sveltejs/kit';
+import { requireSudoApi } from '#lib/server/auth/guard.js';
+import { getTask, taskRuns } from '#lib/server/tasks.js';
+import type { TaskRunView } from '#lib/tasks.js';
+import type { RequestHandler } from './$types';
+
+/** The last runs of a scheduled task with what each printed, for its history window. */
+export const GET: RequestHandler = (event) => {
+	requireSudoApi(event);
+	const row = getTask(event.params.id);
+	if (!row) error(404, 'unknown task');
+	const runs: TaskRunView[] = taskRuns(row.id).map((r) => ({
+		id: r.id,
+		startedAt: r.startedAt,
+		finishedAt: r.finishedAt,
+		ok: r.ok,
+		result: r.result,
+		code: r.code,
+		output: r.output
+	}));
+	return json({ runs });
+};

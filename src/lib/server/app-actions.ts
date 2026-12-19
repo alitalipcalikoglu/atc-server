@@ -51,6 +51,7 @@ import { startAudited } from '#lib/server/action-kit.js';
 import { listPackageScripts, startScript } from '#lib/server/app-scripts.js';
 import { startDeploy } from '#lib/server/deploy-jobs.js';
 import { remoteHead, splitArgs } from '#lib/server/deploy.js';
+import { syncTasks } from '#lib/server/tasks.js';
 import { dropHook, removeFromGitHub } from '#lib/server/deploy-hooks.js';
 import { parseForm } from '#lib/server/forms.js';
 import {
@@ -651,6 +652,8 @@ export async function deleteAppAction(event: RequestEvent): Promise<AppOutcome> 
 		await destroyApp(row);
 		await removeMirror(row.id, agent);
 		fakeSetProcess(pm2Name(row.id), null);
+		// the app's scheduled tasks went with its row; their timers go too
+		await syncTasks().catch(() => undefined);
 		// attached sites were disabled by the row delete; Caddy must stop proxying to the dead port
 		if (attached) await applyCaddy().catch(() => undefined);
 	});

@@ -41,6 +41,8 @@ export const eventKindLabels: Record<EventKind, () => string> = {
 	'disk.disconnected': m.notif_event_disk_disconnected,
 	'app.disk': m.notif_event_app_disk,
 	'app.memory': m.notif_event_app_memory,
+	'task.failed': m.notif_event_task_failed,
+	'task.done': m.notif_event_task_done,
 	'cpu.high': m.notif_event_cpu_high,
 	'memory.high': m.notif_event_memory_high,
 	'service.failed': m.notif_event_service_failed,

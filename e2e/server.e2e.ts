@@ -7,7 +7,7 @@ test('server page renders with one h1, a title and no horizontal overflow', asyn
 	await page.goto('/server');
 	await expect(page.locator('h1')).toHaveCount(1);
 	await expect(page.locator('h1')).toHaveText('Sunucu');
-	await expect(page).toHaveTitle('Sunucu · ATC Server');
+	await expect(page).toHaveTitle('Genel bakış · Sunucu · ATC Server');
 	await expect(page.getByRole('heading', { name: 'Sistem', level: 2 })).toBeVisible();
 	await expect(page.getByText('atc-demo')).toBeVisible();
 	const overflow = await page.evaluate(() => ({

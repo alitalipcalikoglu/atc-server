@@ -11,7 +11,7 @@ import type {
 } from '#lib/backups.js';
 import { runKind, runTone } from '#lib/backups.js';
 import type { Tone } from '#lib/components/app/tone.js';
-import { formatDuration } from '#lib/format.js';
+import { runLength } from '#lib/format.js';
 import * as m from '#lib/paraglide/messages.js';
 
 export const tabLabels: Record<BackupTab, () => string> = {
@@ -121,13 +121,8 @@ export const issueTitles: Record<BackupIssue, () => string> = {
 	stale: m.home_backup_stale
 };
 
-/** Run length: seconds below a minute, then the shared duration wording. */
-export const durationLabel = (seconds: number | null): string =>
-	seconds === null
-		? m.backup_duration_none()
-		: seconds < 60
-			? m.backup_duration_seconds({ seconds })
-			: formatDuration(seconds);
+/** Run length of a backup (src/lib/format.ts runLength). */
+export const durationLabel = runLength;
 
 /** The error of a run: the panel's own two in the user's language, everything else as restic said it. */
 const runErrors: Record<RunError, () => string> = {

@@ -24,17 +24,22 @@ import {
 	diskRemoveAction,
 	diskSaveAction
 } from '#lib/server/remote-disk-actions.js';
+import { requireSudo } from '#lib/server/auth/guard.js';
+import { loadTasks, taskActions } from '#lib/server/task-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 import { quotaStatus } from '#lib/server/disk-quota.js';
 
-const TABS = ['overview', 'disks', 'settings'] as const;
+const TABS = ['overview', 'disks', 'tasks', 'settings'] as const;
 type ServerTab = (typeof TABS)[number];
 
-export const load: PageServerLoad = async ({ url, depends }) => {
+export const load: PageServerLoad = async (event) => {
+	const { url, depends } = event;
 	depends(REFRESH.server);
 	const requested = url.searchParams.get('tab');
 	const tab: ServerTab = TABS.find((t) => t === requested) ?? 'overview';
+	// the commands may hold secrets and run with any user's rights
+	if (tab === 'tasks') requireSudo(event);
 	const agentUp = agentReady();
 	const [disks, remoteDisks, quota] =
 		agentUp && tab === 'disks'
@@ -49,6 +54,7 @@ export const load: PageServerLoad = async ({ url, depends }) => {
 		disks,
 		remoteDisks,
 		quota,
+		tasks: tab === 'tasks' ? await loadTasks() : null,
 		settings: agentUp && tab === 'settings' ? await loadSystemSettings() : null,
 		updatesView: agentUp && tab === 'settings' ? await systemUpdatesView() : null
 	};
@@ -71,5 +77,6 @@ export const actions: Actions = {
 	diskSave: diskSaveAction,
 	diskReconnect: diskReconnectAction,
 	diskRemove: diskRemoveAction,
-	quotaEnable: quotaEnableAction
+	quotaEnable: quotaEnableAction,
+	...taskActions
 };

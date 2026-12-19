@@ -5,6 +5,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Eklenenler
+- Zamanlanmış görevler (Sunucu › Zamanlanmış görevler): bir komutu hazır zamanlamayla (5 dakikada bir, saatlik, günlük, haftalık, aylık) ya da cron ifadesiyle düzenli çalıştırın. Bir uygulamaya bağlanan görev o uygulamanın kullanıcısı, klasörü ve ortam değişkenleriyle çalışır.
+- Her çalışmanın başlangıcı, süresi, sonucu ve çıktısı görevin geçmişinde; son 50 çalışma saklanır. Görev elle de çalıştırılabilir, duraklatılıp sürdürülebilir. Önceki çalışma bitmeden yenisi başlamaz; zaman aşımını geçen çalışma durdurulur.
+- Başarısız çalışmada bildirim gönderilir (isteğe göre her çalışmada ya da hiç); sonraki başarılı çalışma sorunu kapatır.
+- Sunucudaki mevcut crontab satırları listelenir; biri tek tıkla panele görev olarak taşınır ve crontab'daki satır yorum satırına çevrilir. Paketlerin kurduğu sistem görevlerine dokunulmaz.
 - Site sayfasında "Erişim ve yönlendirme" sekmesi; her site türünde (statik, proxy, uygulama, kapsayıcı) var. Proxy, uygulama ve kapsayıcı siteleri de artık listeden açılan bir sayfaya sahip.
 - www yönlendirmesi (example.com ↔ www.example.com, yol ve sorgu korunur) ve özel yönlendirmeler (`/eski /yeni 301`, `/blog/*` gibi önekler, 301 ya da 302).
 - Parola koruması (kullanıcı adı ve parola; parola yalnız argon2id özeti olarak saklanır), IP izin listesi (adres ya da ağ; diğerleri 403 alır).

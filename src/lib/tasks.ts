@@ -1,0 +1,42 @@
+// Scheduled task vocabulary shared by the server (src/lib/server/tasks.ts) and the pages.
+export const TASK_NOTIFY = ['fail', 'always', 'never'] as const;
+export type TaskNotify = (typeof TASK_NOTIFY)[number];
+
+/** Ready-made schedules; anything else is a cron expression typed in. */
+export const TASK_PRESETS = {
+	every5: '*/5 * * * *',
+	hourly: '0 * * * *',
+	daily: '0 3 * * *',
+	weekly: '0 3 * * 1',
+	monthly: '0 3 1 * *'
+} as const;
+export type TaskPreset = keyof typeof TASK_PRESETS | 'custom';
+export const taskPresetFor = (cron: string): TaskPreset =>
+	(Object.entries(TASK_PRESETS).find(([, c]) => c === cron.trim())?.[0] as TaskPreset) ?? 'custom';
+
+export type TaskView = {
+	id: string;
+	name: string;
+	command: string;
+	appId: string;
+	appName: string;
+	user: string;
+	cwd: string;
+	schedule: string;
+	timeoutMin: number;
+	persistent: boolean;
+	notify: TaskNotify;
+	enabled: boolean;
+	nextRuns: string[];
+	last: { at: string | null; ok: boolean; code: number | null; result: string } | null;
+};
+
+export type TaskRunView = {
+	id: number;
+	startedAt: string | null;
+	finishedAt: string | null;
+	ok: boolean;
+	result: string;
+	code: number | null;
+	output: string;
+};

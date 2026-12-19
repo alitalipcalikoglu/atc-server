@@ -759,7 +759,7 @@ ownTest(
 		await create.getByRole('button', { name: 'Siteyi oluştur' }).click();
 		await expect(create).toBeHidden();
 		await siteRow(page, proxy)
-			.getByRole('link', { name: `Rules proxy ${project(t)}` })
+			.getByRole('link', { name: `Rules proxy ${project(t)}`, exact: true })
 			.click();
 		await expect(page).toHaveURL(new RegExp(`/sites/${proxy}$`));
 		await expect(page.getByRole('tab')).toHaveText(['Erişim ve yönlendirme', 'Ayarlar']);

@@ -19,6 +19,7 @@ import { deployHooks } from '#lib/server/deploy-jobs.js';
 import { schedule } from '#lib/server/scheduler.js';
 import { runDueChecks } from '#lib/server/uptime.js';
 import { sampleApps } from '#lib/server/app-usage.js';
+import { collectRuns, pruneRuns } from '#lib/server/tasks.js';
 import {
 	fire,
 	getRules,
@@ -429,6 +430,9 @@ export function startRules(): void {
 function startTimedRules(): void {
 	// sites and apps answer on their own schedule (1/5/15 minutes); the task picks the due checks
 	schedule('rules.uptime', '* * * * *', () => runDueChecks());
+	// finished runs of the scheduled tasks, with their output and a word when one failed
+	schedule('tasks.collect', '* * * * *', () => collectRuns());
+	schedule('tasks.prune', '17 3 * * *', () => Promise.resolve(pruneRuns()));
 	let lastAgent: boolean | null = null;
 	subscribeStats((s) => {
 		try {

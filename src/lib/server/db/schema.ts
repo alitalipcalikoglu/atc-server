@@ -272,6 +272,55 @@ export const uptimeSample = sqliteTable(
 	]
 );
 
+/** A command the server runs on a schedule: a systemd service + timer written by the agent. */
+export const task = sqliteTable('task', {
+	/** Slug; the unit is `atc-task-<id>`. */
+	id: text('id').primaryKey(),
+	name: text('name').notNull(),
+	/** The shell commands, run by bash as `user` in `cwd`. */
+	command: text('command').notNull(),
+	user: text('user').notNull(),
+	/** Runs with this app's directory and environment; the task goes with the app. */
+	appId: text('app_id').references(() => app.id, { onDelete: 'cascade' }),
+	cwd: text('cwd').notNull(),
+	/** Five-field cron, local time. */
+	schedule: text('schedule').notNull(),
+	timeoutMin: integer('timeout_min').notNull().default(60),
+	/** Run a missed time once the server is up again. */
+	persistent: integer('persistent', { mode: 'boolean' }).notNull().default(false),
+	notify: text('notify', { enum: ['fail', 'always', 'never'] })
+		.notNull()
+		.default('fail'),
+	enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+	createdAt: text('created_at').notNull(),
+	updatedAt: text('updated_at').notNull()
+});
+
+/** One run of a task, as the agent's recorder and the journal tell it; the last 50 are kept. */
+export const taskRun = sqliteTable(
+	'task_run',
+	{
+		id: integer('id').primaryKey({ autoIncrement: true }),
+		taskId: text('task_id')
+			.notNull()
+			.references(() => task.id, { onDelete: 'cascade' }),
+		/** systemd invocation id. */
+		inv: text('inv').notNull(),
+		startedAt: text('started_at'),
+		finishedAt: text('finished_at'),
+		ok: integer('ok', { mode: 'boolean' }).notNull(),
+		/** systemd's result: success, exit-code, timeout, signal, … */
+		result: text('result').notNull(),
+		code: integer('code'),
+		/** The last lines it printed. */
+		output: text('output').notNull().default('')
+	},
+	(t) => [
+		uniqueIndex('task_run_inv_idx').on(t.inv),
+		index('task_run_task_started_idx').on(t.taskId, t.startedAt)
+	]
+);
+
 /** CPU and memory of a hosted app (all its pm2 processes together): minute samples and 15-minute averages. */
 export const appUsageSample = sqliteTable(
 	'app_usage_sample',

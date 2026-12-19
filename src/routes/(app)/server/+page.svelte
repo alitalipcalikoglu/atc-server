@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { rangeLabels } from '#lib/ranges.js';
+	import TasksTab from './TasksTab.svelte';
+	import { rangeOptions as rangeOptionsOf } from '#lib/ranges.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
@@ -42,9 +43,10 @@
 	const tabLabels = {
 		overview: m.server_tab_overview,
 		disks: m.server_tab_disks,
+		tasks: m.server_tab_tasks,
 		settings: m.server_tab_settings
 	};
-	const rangeOptions = RANGE_VALUES.map((value) => ({ value, label: rangeLabels[value]() }));
+	const rangeOptions = rangeOptionsOf(RANGE_VALUES);
 
 	const range = $derived.by((): RangeValue => {
 		const r = page.url.searchParams.get('range');
@@ -144,7 +146,7 @@
 	<DiskUsage used={disk.usedBytes} total={disk.totalBytes} mount={disk.mount} />
 {/snippet}
 
-<PageTitle section={m.nav_server()} />
+<PageTitle section={`${tabLabels[data.tab]()} · ${m.nav_server()}`} />
 
 <PageHeader title={m.nav_server()}>
 	{#snippet badges()}
@@ -158,7 +160,7 @@
 </PageHeader>
 
 <PageTabs
-	tabs={['overview', 'disks', 'settings'] as const}
+	tabs={['overview', 'disks', 'tasks', 'settings'] as const}
 	labels={tabLabels}
 	value={data.tab}
 	onselect={(v: string) => navigate('tab', v)}
@@ -314,6 +316,10 @@
 			{/if}
 			{#if data.quota}
 				<QuotaCard quota={data.quota} />
+			{/if}
+		{:else if t === 'tasks'}
+			{#if data.tasks}
+				<TasksTab {...data.tasks} />
 			{/if}
 		{:else if t === 'settings'}
 			{#if !data.agentUp || !data.settings}

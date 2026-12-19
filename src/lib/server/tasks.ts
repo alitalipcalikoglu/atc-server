@@ -1,0 +1,394 @@
+// Scheduled tasks: commands the server runs on a cron schedule. The panel keeps them in its database
+// and hands the whole list to the agent (`tasks.sync`), which writes one systemd service and timer
+// per task, so a task runs even while the panel is stopped. Each minute the panel collects the
+// finished runs with their output and notifies about failures.
+import { and, desc, eq, inArray, lt, notInArray } from 'drizzle-orm';
+import { z } from 'zod';
+import { agent } from '#lib/server/agent/client.js';
+import { appEnv } from '#lib/server/apps.js';
+import { parseCron, type Cron, type CronField } from '#lib/server/cron.js';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import { app, task, taskRun } from '#lib/server/db/schema.js';
+import { log } from '#lib/server/log.js';
+import { fire, notify, resolve } from '#lib/server/notify/events.js';
+import { slugify } from '#lib/server/sites.js';
+import { TASK_NOTIFY } from '#lib/tasks.js';
+
+export type TaskRow = typeof task.$inferSelect;
+export type TaskRunRow = typeof taskRun.$inferSelect;
+
+const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
+/** Runs kept per task. */
+export const RUNS_KEPT = 50;
+
+// ---- cron → systemd calendar ---------------------------------------------------------------------
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** A set as systemd writes it: `*` when full, else values and `a..b` runs. */
+function list(set: CronField, min: number, max: number, name = (v: number) => String(v)): string {
+	const values = [...set].sort((a, b) => a - b);
+	if (values.length === max - min + 1) return '*';
+	const parts: string[] = [];
+	for (let i = 0; i < values.length;) {
+		let j = i;
+		while (j + 1 < values.length && values[j + 1] === values[j] + 1) j++;
+		parts.push(
+			j - i >= 2
+				? `${name(values[i])}..${name(values[j])}`
+				: values
+						.slice(i, j + 1)
+						.map(name)
+						.join(',')
+		);
+		i = j + 1;
+	}
+	return parts.join(',');
+}
+
+/**
+ * The OnCalendar= lines of a cron expression. Cron runs when either day field matches if both are
+ * restricted; systemd needs both to match, so that case becomes two lines.
+ */
+export function cronToCalendars(expr: string): string[] {
+	const c: Cron = parseCron(expr);
+	const time = `${list(c.hour, 0, 23)}:${list(c.minute, 0, 59)}:00`;
+	const month = list(c.month, 1, 12);
+	const days = new Set([...c.dow].filter((d) => d < 7));
+	const dow = list(days, 0, 6, (d) => DAYS[d]);
+	const dom = list(c.dom, 1, 31);
+	const withDow = `${dow} *-${month}-* ${time}`;
+	const withDom = `*-${month}-${dom} ${time}`;
+	if (c.domAny && c.dowAny) return [`*-${month}-* ${time}`];
+	if (c.domAny) return [withDow];
+	if (c.dowAny) return [withDom];
+	return [withDow, withDom];
+}
+
+// ---- rows ------------------------------------------------------------------------------------------
+
+export const taskInput = z.object({
+	name: z.string().trim().min(1).max(100),
+	command: z
+		.string()
+		.max(32_000)
+		.transform((s) => s.replace(/\r\n/g, '\n').trim())
+		.pipe(z.string().min(1)),
+	appId: z.string().max(64).default(''),
+	user: z.string().regex(/^[a-z_][a-z0-9_-]{0,31}$/),
+	cwd: z
+		.string()
+		.trim()
+		.regex(/^\/[^\0\n]*$/)
+		.max(500),
+	schedule: z.string().trim().max(200),
+	timeoutMin: z.coerce.number().int().min(1).max(1440),
+	persistent: z.enum(['on', 'off']).default('off'),
+	notify: z.enum(TASK_NOTIFY)
+});
+export type TaskInput = z.infer<typeof taskInput>;
+
+export const listTasks = (db: Db = getDb()): TaskRow[] =>
+	db.select().from(task).orderBy(task.name).all();
+export const getTask = (id: string, db: Db = getDb()): TaskRow | undefined =>
+	db.select().from(task).where(eq(task.id, id)).get();
+
+function freeId(name: string, db: Db): string {
+	const base = (slugify(name) || 'task').slice(0, 50);
+	for (let i = 1; ; i++) {
+		const id = i === 1 ? base : `${base}-${i}`;
+		if (!getTask(id, db)) return id;
+	}
+}
+
+const values = (input: TaskInput) => ({
+	name: input.name,
+	command: input.command,
+	appId: input.appId || null,
+	user: input.user,
+	cwd: input.cwd,
+	schedule: input.schedule.replace(/\s+/g, ' '),
+	timeoutMin: input.timeoutMin,
+	persistent: input.persistent === 'on',
+	notify: input.notify
+});
+
+export function createTask(input: TaskInput, db: Db = getDb()): TaskRow {
+	const now = new Date().toISOString();
+	return db
+		.insert(task)
+		.values({
+			id: freeId(input.name, db),
+			...values(input),
+			enabled: true,
+			createdAt: now,
+			updatedAt: now
+		})
+		.returning()
+		.get();
+}
+
+export function updateTask(id: string, input: TaskInput, db: Db = getDb()): TaskRow {
+	return db
+		.update(task)
+		.set({ ...values(input), updatedAt: new Date().toISOString() })
+		.where(eq(task.id, id))
+		.returning()
+		.get();
+}
+
+export function setTaskEnabled(id: string, enabled: boolean, db: Db = getDb()): void {
+	db.update(task)
+		.set({ enabled, updatedAt: new Date().toISOString() })
+		.where(eq(task.id, id))
+		.run();
+}
+
+export function deleteTask(id: string, db: Db = getDb()): void {
+	db.delete(task).where(eq(task.id, id)).run();
+}
+
+/** Puts a row back as it was (or removes a new one) when the agent refused the change. */
+export function restoreTask(id: string, previous: TaskRow | undefined, db: Db = getDb()): void {
+	if (!previous) return deleteTask(id, db);
+	db.insert(task).values(previous).onConflictDoUpdate({ target: task.id, set: previous }).run();
+}
+
+// ---- agent -----------------------------------------------------------------------------------------
+
+export class TaskError extends Error {}
+
+/** Writes every task's units; throws the agent's word for the first task it refused. */
+export async function syncTasks(db: Db = getDb()): Promise<void> {
+	if (fake()) return;
+	const rows = listTasks(db);
+	const apps = new Map(
+		db
+			.select()
+			.from(app)
+			.all()
+			.map((a) => [a.id, a])
+	);
+	const tasks = rows.map((t) => {
+		const owner = t.appId ? apps.get(t.appId) : undefined;
+		return {
+			id: t.id,
+			user: t.user,
+			cwd: t.cwd,
+			script: t.command,
+			env: owner ? appEnv(owner) : {},
+			calendars: cronToCalendars(t.schedule),
+			timeoutSec: t.timeoutMin * 60,
+			persistent: t.persistent,
+			enabled: t.enabled
+		};
+	});
+	const { problems } = await agent.call('tasks.sync', { tasks }, { timeoutMs: 120_000 });
+	if (problems.length) throw new TaskError(problems.map((p) => `${p.id}: ${p.error}`).join('; '));
+}
+
+const BOOT_RETRY_MS = [3_000, 10_000, 30_000, 60_000];
+
+/** Writes the units when the panel starts: a restored database brings its tasks back. */
+export async function syncTasksOnBoot(waits: readonly number[] = BOOT_RETRY_MS): Promise<void> {
+	for (const ms of waits) {
+		await new Promise((r) => setTimeout(r, ms).unref());
+		try {
+			await syncTasks();
+			return;
+		} catch (err) {
+			log.warn({ err }, 'scheduled tasks not written at start');
+		}
+	}
+}
+
+/** "Run now": the same unit the timer starts, so the run lands in the history the same way. */
+export async function startTask(row: TaskRow, db: Db = getDb()): Promise<void> {
+	if (fake()) {
+		const now = new Date().toISOString();
+		const failing = /\bexit [1-9]/.test(row.command);
+		recordRun(
+			row,
+			{
+				inv: crypto.randomUUID().replace(/-/g, ''),
+				startedAt: now,
+				finishedAt: now,
+				result: failing ? 'exit-code' : 'success',
+				code: failing ? 1 : 0
+			},
+			failing ? 'fake run failed' : 'fake run output',
+			db
+		);
+		return;
+	}
+	await agent.call('tasks.start', { id: row.id });
+}
+
+type Finished = {
+	inv: string;
+	startedAt: string | null;
+	finishedAt: string | null;
+	result: string | null;
+	code: number | null;
+};
+
+function recordRun(row: TaskRow, r: Finished, output: string, db: Db): void {
+	const ok = r.result === 'success';
+	db.insert(taskRun)
+		.values({
+			taskId: row.id,
+			inv: r.inv,
+			startedAt: r.startedAt,
+			finishedAt: r.finishedAt,
+			ok,
+			result: r.result ?? 'unknown',
+			code: r.code,
+			output
+		})
+		.onConflictDoNothing()
+		.run();
+	// the oldest runs beyond the kept number go
+	const keep = db
+		.select({ id: taskRun.id })
+		.from(taskRun)
+		.where(eq(taskRun.taskId, row.id))
+		.orderBy(desc(taskRun.startedAt), desc(taskRun.id))
+		.limit(RUNS_KEPT)
+		.all()
+		.map((x) => x.id);
+	db.delete(taskRun)
+		.where(and(eq(taskRun.taskId, row.id), notInArray(taskRun.id, keep)))
+		.run();
+	announce(row, ok, r, output, db);
+}
+
+function announce(row: TaskRow, ok: boolean, r: Finished, output: string, db: Db): void {
+	const tail = output.trim().split('\n').slice(-10).join('\n');
+	if (row.notify === 'never')
+		return void resolve('task.failed', row.id, { title: `${row.name} runs again` }, { db });
+	if (!ok)
+		fire(
+			'task.failed',
+			row.id,
+			{
+				severity: 'warning',
+				title: `Scheduled task ${row.name} failed`,
+				body: `${r.result ?? 'unknown'}${r.code !== null ? ` (exit ${r.code})` : ''}\n${tail}`,
+				data: { task: row.id, code: r.code }
+			},
+			{ db }
+		);
+	else
+		resolve('task.failed', row.id, { title: `Scheduled task ${row.name} succeeded again` }, { db });
+	if (row.notify === 'always' && ok)
+		notify(
+			'task.done',
+			{
+				key: row.id,
+				severity: 'info',
+				title: `Scheduled task ${row.name} finished`,
+				body: tail,
+				data: { task: row.id }
+			},
+			{ db }
+		);
+}
+
+/** The minute task: stores the runs that ended since the last look, with their output. */
+export async function collectRuns(db: Db = getDb()): Promise<number> {
+	if (fake()) return 0;
+	const rows = listTasks(db);
+	if (rows.length === 0) return 0;
+	const byId = new Map(rows.map((t) => [t.id, t]));
+	const { runs } = await agent.call('tasks.runs', { ids: rows.map((t) => t.id) });
+	const done = runs.filter((r) => r.finishedAt);
+	if (done.length === 0) return 0;
+	const known = new Set(
+		db
+			.select({ inv: taskRun.inv })
+			.from(taskRun)
+			.where(
+				inArray(
+					taskRun.inv,
+					done.map((r) => r.inv)
+				)
+			)
+			.all()
+			.map((r) => r.inv)
+	);
+	let added = 0;
+	for (const r of done) {
+		const row = byId.get(r.id);
+		if (!row || known.has(r.inv)) continue;
+		const { output } = await agent
+			.call('tasks.output', { inv: r.inv })
+			.catch(() => ({ output: '' }));
+		recordRun(row, r, output, db);
+		added++;
+	}
+	return added;
+}
+
+/** The task's runs, newest first; the ones still going come from the agent. */
+export const taskRuns = (id: string, db: Db = getDb()): TaskRunRow[] =>
+	db
+		.select()
+		.from(taskRun)
+		.where(eq(taskRun.taskId, id))
+		.orderBy(desc(taskRun.startedAt), desc(taskRun.id))
+		.limit(RUNS_KEPT)
+		.all();
+
+/** The newest run of each task. */
+export function lastRuns(db: Db = getDb()): Map<string, TaskRunRow> {
+	const out = new Map<string, TaskRunRow>();
+	for (const r of db.select().from(taskRun).orderBy(desc(taskRun.startedAt)).all())
+		if (!out.has(r.taskId)) out.set(r.taskId, r);
+	return out;
+}
+
+/** Runs older than 90 days go even for a task that runs rarely. */
+export function pruneRuns(db: Db = getDb(), now = Date.now()): void {
+	db.delete(taskRun)
+		.where(lt(taskRun.startedAt, new Date(now - 90 * 86_400_000).toISOString()))
+		.run();
+}
+
+// ---- crontab ---------------------------------------------------------------------------------------
+
+export type CrontabEntry = {
+	file: string;
+	line: number;
+	text: string;
+	user: string;
+	schedule: string;
+	command: string;
+};
+
+/** Hand-written crontab lines on the server; the E2E fakes have one per test project. */
+export const fakeCrontab: CrontabEntry[] = ['desktop', 'phone'].map((p, i) => ({
+	file: '/var/spool/cron/crontabs/root',
+	line: i + 2,
+	text: `*/10 * * * * /usr/local/bin/sync-${p}`,
+	user: 'root',
+	schedule: '*/10 * * * *',
+	command: `/usr/local/bin/sync-${p}`
+}));
+export async function listCrontab(): Promise<CrontabEntry[]> {
+	if (fake()) return [...fakeCrontab];
+	return (await agent.call('tasks.crontabs', {})).entries;
+}
+
+export async function disableCrontabLine(
+	e: Pick<CrontabEntry, 'file' | 'line' | 'text'>
+): Promise<void> {
+	if (fake()) {
+		const i = fakeCrontab.findIndex(
+			(x) => x.file === e.file && x.line === e.line && x.text === e.text
+		);
+		if (i < 0) throw new TaskError('the line changed');
+		fakeCrontab.splice(i, 1);
+		return;
+	}
+	await agent.call('tasks.crontabDisable', { file: e.file, line: e.line, text: e.text });
+}

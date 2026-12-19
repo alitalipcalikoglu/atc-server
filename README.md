@@ -18,7 +18,7 @@ Bütün sayfalar ve pencereler: [ekran görüntüleri](docs/ekran-goruntuleri/RE
 
 | Sayfa | Neler yapılır |
 | --- | --- |
-| **Sunucu** | Canlı işlemci, bellek, disk ve ağ kullanımı; uzak disk bağlama (SMB, NFS, SFTP, S3, WebDAV); saat, dil, DNS, takas alanı ve otomatik güvenlik yamaları |
+| **Sunucu** | Canlı işlemci, bellek, disk ve ağ kullanımı; uzak disk bağlama (SMB, NFS, SFTP, S3, WebDAV); saat, dil, DNS, takas alanı ve otomatik güvenlik yamaları; zamanlanmış görevler (uygulamanın ortamında çalışan komutlar, çalışma geçmişi ve çıktısı, başarısızlıkta bildirim, mevcut crontab satırlarını panele taşıma) |
 | **Servisler** | systemd servisleri, süreçler, sistem günlüğü, paket güncellemeleri |
 | **Terminal ve Dosyalar** | Tarayıcıda kabuk; dosya yükleme, düzenleme, kopyalama, taşıma, arşivleme |
 | **Siteler** | Statik site, ters vekil ya da uygulama yayınlama; otomatik HTTPS, sertifika takibi, eski sürüme dönme; erişilebilirlik izleme ve yanıt süresi grafiği, site çökünce bildirim; www yönlendirmesi, özel yönlendirmeler, parola koruması, IP izin listesi, bakım sayfası, yanıt başlıkları |

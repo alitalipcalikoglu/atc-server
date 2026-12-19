@@ -46,6 +46,8 @@ export const fsEntry = z.object({
 });
 export type FsEntry = z.infer<typeof fsEntry>;
 export const unixName = z.string().regex(/^[a-z_][a-z0-9_-]{0,31}$/);
+/** A scheduled task: also its unit name `atc-task-<id>`. */
+export const TASK_ID = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/);
 /** RFC 1123 host name: dot-separated labels of lowercase letters, digits and inner dashes. */
 export const HOUR_MINUTE_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 export const LOCALE_RE = /^[A-Za-z]{1,8}(?:_[A-Z]{2})?(?:\.(?:UTF-8|utf8))?(?:@[a-z]+)?$/;
@@ -1478,6 +1480,89 @@ export const ops = {
 		result: z.object({ ok: z.literal(true), cancelled: z.boolean() })
 	},
 	// ---- unix users for hosted apps ------------------------------------------------------------
+	// Scheduled tasks (src/lib/server/tasks.ts): one systemd service + timer per task.
+	'tasks.sync': {
+		params: z
+			.object({
+				tasks: z
+					.array(
+						z
+							.object({
+								id: TASK_ID,
+								user: unixName,
+								cwd: absPath,
+								script: z.string().min(1).max(65_536),
+								env: z
+									.record(
+										z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/),
+										z.string().max(65_536)
+									)
+									.default({}),
+								calendars: z
+									.array(z.string().regex(/^[A-Za-z0-9*,./:~ -]{1,300}$/))
+									.min(1)
+									.max(4),
+								timeoutSec: z.number().int().min(60).max(86_400),
+								persistent: z.boolean(),
+								enabled: z.boolean()
+							})
+							.strict()
+					)
+					.max(500)
+			})
+			.strict(),
+		/** Tasks systemd refused (their old units stay); the rest are in place. */
+		result: z.object({ problems: z.array(z.object({ id: z.string(), error: z.string() })) })
+	},
+	'tasks.runs': {
+		params: z.object({ ids: z.array(TASK_ID).max(500) }).strict(),
+		result: z.object({
+			runs: z.array(
+				z.object({
+					id: z.string(),
+					inv: z.string(),
+					startedAt: z.string().nullable(),
+					finishedAt: z.string().nullable(),
+					/** systemd's SERVICE_RESULT: success, exit-code, timeout, signal… */
+					result: z.string().nullable(),
+					code: z.number().int().nullable()
+				})
+			)
+		})
+	},
+	'tasks.output': {
+		params: z.object({ inv: z.string().regex(/^[0-9a-f]{32}$/) }).strict(),
+		result: z.object({ output: z.string() })
+	},
+	'tasks.start': {
+		params: z.object({ id: TASK_ID }).strict(),
+		result: z.object({})
+	},
+	'tasks.crontabs': {
+		params: z.object({}).strict(),
+		result: z.object({
+			entries: z.array(
+				z.object({
+					file: z.string(),
+					line: nonNeg,
+					text: z.string(),
+					user: z.string(),
+					schedule: z.string(),
+					command: z.string()
+				})
+			)
+		})
+	},
+	'tasks.crontabDisable': {
+		params: z
+			.object({
+				file: absPath,
+				line: z.number().int().min(1).max(100_000),
+				text: z.string().max(4096)
+			})
+			.strict(),
+		result: z.object({})
+	},
 	'users.list': {
 		params: z.object({}).strict(),
 		result: z.object({

@@ -13,6 +13,7 @@ const OUT = fileURLToPath(new URL('../../docs/ekran-goruntuleri/', import.meta.u
 const SHOTS = [
 	['panel', 'Panel', '/'],
 	['sunucu', 'Sunucu', '/server'],
+	['sunucu-gorevler', 'Sunucu › Zamanlanmış görevler', '/server?tab=tasks'],
 	['sunucu-ayarlar', 'Sunucu › Ayarlar', '/server?tab=settings'],
 	['servisler', 'Servisler', '/services'],
 	['servisler-gunluk', 'Servisler › Günlük', '/services?tab=journal'],

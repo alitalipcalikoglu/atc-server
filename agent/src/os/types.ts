@@ -27,6 +27,8 @@ export interface PackageManager {
 	/** Newest known version of each name; null when no repository has it. */
 	candidates(names: readonly string[]): Promise<Map<string, string | null>>;
 	updates(): Promise<PackageUpdate[]>;
+	/** A package installed this file: it is the distribution's, not the administrator's. */
+	ownsFile(path: string): Promise<boolean>;
 	/** Never asks a question and keeps configuration files that were changed by hand. */
 	install(names: readonly string[], step: Step, opts?: { recommended?: boolean }): Promise<void>;
 	/** Everything, or only `names`; resolves with the number of packages replaced. */

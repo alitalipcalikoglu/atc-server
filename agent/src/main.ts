@@ -24,6 +24,7 @@ import { installedVersion as resticVersion, installRestic } from './ops/restic.t
 import './ops/rclone.ts';
 import './ops/remote-disks.ts';
 import './ops/deps.ts';
+import './ops/tasks.ts';
 
 // `--check-os`: does the profile of this operating system fit the machine?
 if (process.argv[2] === '--check-os') process.exit((await checkOs(console.log)) ? 0 : 1);

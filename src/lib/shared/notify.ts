@@ -9,6 +9,8 @@ export const EVENT_KINDS = [
 	'disk.disconnected',
 	'app.disk',
 	'app.memory',
+	'task.failed',
+	'task.done',
 	'cpu.high',
 	'memory.high',
 	'service.failed',

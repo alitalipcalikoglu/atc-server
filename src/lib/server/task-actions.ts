@@ -1,0 +1,263 @@
+// Server › Scheduled tasks: what the tab shows and its form actions. Every change rewrites the
+// systemd units at once; when the agent refuses it, the previous row is put back.
+import type { RequestEvent } from '@sveltejs/kit';
+import { z } from 'zod';
+import { audit } from '#lib/server/audit.js';
+import { requireSudo } from '#lib/server/auth/guard.js';
+import { getApp, listApps } from '#lib/server/apps.js';
+import { isValidCron, nextRun, parseCron } from '#lib/server/cron.js';
+import { parseForm } from '#lib/server/forms.js';
+import { listLoginUsers } from '#lib/server/security.js';
+import {
+	createTask,
+	deleteTask,
+	disableCrontabLine,
+	getTask,
+	lastRuns,
+	listCrontab,
+	listTasks,
+	restoreTask,
+	setTaskEnabled,
+	startTask,
+	syncTasks,
+	taskInput,
+	updateTask,
+	type CrontabEntry,
+	type TaskRow
+} from '#lib/server/tasks.js';
+import { TASK_PRESETS, type TaskView } from '#lib/tasks.js';
+import * as m from '#lib/paraglide/messages.js';
+
+type Outcome =
+	| { kind: string; ok: true; id?: string }
+	| { kind: string; ok: false; error: string; fieldErrors?: Record<string, string> };
+
+const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+/** The next times a cron expression fires (server time); none when it is not valid. */
+export function nextRuns(expr: string, count = 5, from = new Date()): string[] {
+	if (!isValidCron(expr)) return [];
+	const c = parseCron(expr);
+	const out: string[] = [];
+	let at: Date | null = from;
+	while (out.length < count && (at = nextRun(c, at))) out.push(at.toISOString());
+	return out;
+}
+
+export function taskView(t: TaskRow, appName: string, last: ReturnType<typeof lastRuns>): TaskView {
+	const run = last.get(t.id);
+	return {
+		id: t.id,
+		name: t.name,
+		command: t.command,
+		appId: t.appId ?? '',
+		appName,
+		user: t.user,
+		cwd: t.cwd,
+		schedule: t.schedule,
+		timeoutMin: t.timeoutMin,
+		persistent: t.persistent,
+		notify: t.notify,
+		enabled: t.enabled,
+		nextRuns: t.enabled ? nextRuns(t.schedule) : [],
+		last: run ? { at: run.startedAt, ok: run.ok, code: run.code, result: run.result } : null
+	};
+}
+
+/** Everything the tab shows: the tasks, the users and apps the form offers, the crontab lines. */
+export async function loadTasks() {
+	const apps = listApps();
+	const names = new Map(apps.map((a) => [a.id, a.name]));
+	const last = lastRuns();
+	const [logins, crontab] = await Promise.all([
+		listLoginUsers().catch(() => ['root']),
+		listCrontab().catch(() => [] as CrontabEntry[])
+	]);
+	const users = [...new Set([...logins, ...apps.map((a) => a.user)])];
+	return {
+		tasks: listTasks().map((t) => taskView(t, t.appId ? (names.get(t.appId) ?? '') : '', last)),
+		apps: apps.map((a) => ({ id: a.id, name: a.name, user: a.user, dir: `${a.dir}/current` })),
+		users,
+		crontab,
+		/** What a new task's ready-made schedule shows before it is changed. */
+		defaultRuns: nextRuns(TASK_PRESETS.daily)
+	};
+}
+
+const fail = (kind: string, error: string, fieldErrors?: Record<string, string>): Outcome => ({
+	kind,
+	ok: false,
+	error,
+	fieldErrors
+});
+
+/** Applies a change and writes the units; the row is put back when the agent refuses. */
+async function change(
+	event: RequestEvent,
+	kind: string,
+	id: string,
+	work: () => TaskRow | void,
+	detail?: Record<string, unknown>
+): Promise<Outcome> {
+	const before = id ? getTask(id) : undefined;
+	let row: TaskRow | void = undefined;
+	try {
+		row = work();
+		await syncTasks();
+	} catch (err) {
+		restoreTask(row?.id ?? id, before);
+		await syncTasks().catch(() => undefined);
+		audit(
+			event.locals.user!.username,
+			`tasks.${kind}.failed`,
+			row?.id ?? id,
+			{ error: errMessage(err) },
+			event.getClientAddress()
+		);
+		return fail(kind, m.tasks_error_agent({ error: errMessage(err) }));
+	}
+	const target = row?.id ?? id;
+	audit(event.locals.user!.username, `tasks.${kind}`, target, detail, event.getClientAddress());
+	return { kind, ok: true, id: target };
+}
+
+/** The form, checked: the schedule must parse, the app must exist, root is allowed but not offered first. */
+async function readTask(event: RequestEvent) {
+	const parsed = await parseForm(
+		event.request,
+		taskInput
+			.extend({ id: z.string().max(64).default(''), preset: z.string().max(20).optional() })
+			.strict()
+	);
+	if (!parsed.data) {
+		const fe: Record<string, string> = {};
+		for (const k of Object.keys(parsed.fieldErrors))
+			fe[k] =
+				k === 'name'
+					? m.tasks_error_name()
+					: k === 'command'
+						? m.tasks_error_command()
+						: k === 'cwd'
+							? m.tasks_error_cwd()
+							: k === 'timeoutMin'
+								? m.tasks_error_timeout()
+								: m.tasks_error_field();
+		return { error: fail('save', m.tasks_error_invalid(), fe) };
+	}
+	const input = parsed.data;
+	if (!isValidCron(input.schedule))
+		return { error: fail('save', m.tasks_error_invalid(), { schedule: m.tasks_error_schedule() }) };
+	if (input.appId) {
+		const a = getApp(input.appId);
+		if (!a)
+			return { error: fail('save', m.tasks_error_invalid(), { appId: m.tasks_error_field() }) };
+		// an app's task runs as the app, in its directory
+		input.user = a.user;
+	}
+	return { input };
+}
+
+export const taskActions = {
+	taskSave: async (event: RequestEvent): Promise<Outcome> => {
+		requireSudo(event);
+		const read = await readTask(event);
+		if (read.error) return read.error;
+		const { id, preset, ...input } = read.input;
+		void preset;
+		if (id && !getTask(id)) return fail('save', m.tasks_error_invalid());
+		return change(
+			event,
+			id ? 'update' : 'create',
+			id,
+			() => (id ? updateTask(id, input) : createTask(input)),
+			{ schedule: input.schedule, user: input.user }
+		);
+	},
+
+	taskRun: async (event: RequestEvent): Promise<Outcome> => {
+		requireSudo(event);
+		const parsed = await parseForm(event.request, z.object({ id: z.string().max(64) }).strict());
+		const row = parsed.data ? getTask(parsed.data.id) : undefined;
+		if (!row) return fail('run', m.tasks_error_invalid());
+		try {
+			await startTask(row);
+		} catch (err) {
+			return fail('run', m.tasks_error_agent({ error: errMessage(err) }));
+		}
+		audit(event.locals.user!.username, 'tasks.run', row.id, undefined, event.getClientAddress());
+		return { kind: 'run', ok: true, id: row.id };
+	},
+
+	taskToggle: async (event: RequestEvent): Promise<Outcome> => {
+		requireSudo(event);
+		const parsed = await parseForm(
+			event.request,
+			z.object({ id: z.string().max(64), enabled: z.enum(['0', '1']) }).strict()
+		);
+		if (!parsed.data || !getTask(parsed.data.id)) return fail('toggle', m.tasks_error_invalid());
+		const { id, enabled } = parsed.data;
+		return change(event, enabled === '1' ? 'enable' : 'disable', id, () =>
+			setTaskEnabled(id, enabled === '1')
+		);
+	},
+
+	taskDelete: async (event: RequestEvent): Promise<Outcome> => {
+		requireSudo(event);
+		const parsed = await parseForm(event.request, z.object({ id: z.string().max(64) }).strict());
+		if (!parsed.data || !getTask(parsed.data.id)) return fail('delete', m.tasks_error_invalid());
+		const id = parsed.data.id;
+		return change(event, 'delete', id, () => deleteTask(id));
+	},
+
+	/** A crontab line becomes a task; the line is commented out only once the task is in place. */
+	taskImport: async (event: RequestEvent): Promise<Outcome> => {
+		requireSudo(event);
+		const parsed = await parseForm(
+			event.request,
+			z
+				.object({
+					file: z.string().max(500),
+					line: z.coerce.number().int().min(1),
+					text: z.string().max(4096)
+				})
+				.strict()
+		);
+		if (!parsed.data) return fail('import', m.tasks_error_invalid());
+		const entry = (await listCrontab()).find(
+			(e) =>
+				e.file === parsed.data.file && e.line === parsed.data.line && e.text === parsed.data.text
+		);
+		if (!entry || !isValidCron(entry.schedule)) return fail('import', m.tasks_error_import());
+		const home = entry.user === 'root' ? '/root' : `/home/${entry.user}`;
+		const name = entry.command.replace(/\s+/g, ' ').slice(0, 60);
+		const done = await change(
+			event,
+			'import',
+			'',
+			() =>
+				createTask({
+					name,
+					command: entry.command,
+					appId: '',
+					user: entry.user,
+					cwd: home,
+					schedule: entry.schedule,
+					timeoutMin: 60,
+					persistent: 'off',
+					notify: 'fail'
+				}),
+			{ file: entry.file, line: entry.line }
+		);
+		if (!done.ok) return done;
+		try {
+			await disableCrontabLine(entry);
+		} catch (err) {
+			// two copies would run: the new task goes again
+			const id = done.id ?? '';
+			deleteTask(id);
+			await syncTasks().catch(() => undefined);
+			return fail('import', m.tasks_error_agent({ error: errMessage(err) }));
+		}
+		return done;
+	}
+};

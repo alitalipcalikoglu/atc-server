@@ -1,0 +1,321 @@
+// Scheduled tasks: each is a systemd service (the command, as its user, in the background-work
+// slice) started by a timer. A small recorder notes each run's start and end with systemd's
+// invocation id, so the panel can list the runs and read each one's output from the journal.
+import { chmod, chown, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { defineOp } from './registry.ts';
+import { exec } from '../exec.ts';
+import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { exists, write } from '../os/files.ts';
+import { WORKER_SLICE } from '../worker.ts';
+import { platform } from '../os/index.ts';
+
+const UNIT_DIR = '/etc/systemd/system';
+const SCRIPT_DIR = '/etc/atc-server/tasks';
+const RUN_DIR = '/var/lib/atc-server/task-runs';
+export const RECORDER = '/usr/local/lib/atc-server/task-record';
+const PREFIX = 'atc-task-';
+
+export type TaskSpec = {
+	id: string;
+	user: string;
+	cwd: string;
+	script: string;
+	env: Record<string, string>;
+	calendars: string[];
+	timeoutSec: number;
+	persistent: boolean;
+	enabled: boolean;
+};
+
+export const RECORDER_SCRIPT = `#!/bin/sh
+# Written by ATC Server: notes the start and the end of a scheduled task run (runs as root).
+set -eu
+case "$2" in *[!a-z0-9-]*|'') exit 0 ;; esac
+dir=${RUN_DIR}
+mkdir -p "$dir"
+chmod 0700 "$dir"
+f="$dir/$2.jsonl"
+now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+inv=$(printf '%s' "\${INVOCATION_ID:-}" | tr -cd 'a-f0-9')
+if [ "$1" = start ]; then
+	printf '{"inv":"%s","event":"start","at":"%s"}\\n' "$inv" "$now" >> "$f"
+else
+	res=$(printf '%s' "\${SERVICE_RESULT:-}" | tr -cd 'a-z-')
+	st=$(printf '%s' "\${EXIT_STATUS:-}" | tr -cd 'A-Za-z0-9')
+	printf '{"inv":"%s","event":"stop","at":"%s","result":"%s","status":"%s"}\\n' "$inv" "$now" "$res" "$st" >> "$f"
+fi
+tail -n 400 "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+`;
+
+/** Single quotes for the shell: everything literal, a quote closed, escaped and reopened. */
+export const shellQuote = (v: string): string => `'${v.replace(/'/g, `'\\''`)}'`;
+
+/** The task's script: its environment as exports, then the owner's command as written. */
+export const taskScript = (t: Pick<TaskSpec, 'env' | 'script'>): string =>
+	[
+		'# Written by ATC Server (Server > Scheduled tasks); changes are overwritten.',
+		...Object.entries(t.env).map(([k, v]) => `export ${k}=${shellQuote(v)}`),
+		t.script,
+		''
+	].join('\n');
+
+/** Unit files take no line breaks or `%` specifiers in values. */
+const unitValue = (v: string): string => v.replace(/%/g, '%%').replace(/[\r\n]/g, ' ');
+
+export const serviceUnit = (
+	t: TaskSpec
+): string => `# Written by ATC Server (Server > Scheduled tasks); changes are overwritten.
+[Unit]
+Description=ATC Server scheduled task ${t.id}
+
+[Service]
+Type=oneshot
+User=${t.user}
+WorkingDirectory=${unitValue(t.cwd)}
+ExecStartPre=+${RECORDER} start ${t.id}
+ExecStart=/bin/bash ${SCRIPT_DIR}/${t.id}.sh
+ExecStopPost=+${RECORDER} stop ${t.id}
+TimeoutStartSec=${t.timeoutSec}
+Slice=${WORKER_SLICE}
+Nice=10
+IOSchedulingClass=idle
+OOMScoreAdjust=500
+`;
+
+export const timerUnit = (
+	t: TaskSpec
+): string => `# Written by ATC Server (Server > Scheduled tasks); changes are overwritten.
+[Unit]
+Description=Schedule of ATC Server task ${t.id}
+
+[Timer]
+${t.calendars.map((c) => `OnCalendar=${c}`).join('\n')}
+Persistent=${t.persistent ? 'true' : 'false'}
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
+`;
+
+export type RunRecord = {
+	id: string;
+	inv: string;
+	startedAt: string | null;
+	finishedAt: string | null;
+	result: string | null;
+	code: number | null;
+};
+
+/** The recorder's lines paired by invocation; a start without an end is a run in progress. */
+export function parseRunLog(id: string, text: string): RunRecord[] {
+	const runs = new Map<string, RunRecord>();
+	for (const line of text.split('\n')) {
+		let r: { inv?: string; event?: string; at?: string; result?: string; status?: string };
+		try {
+			r = JSON.parse(line) as typeof r;
+		} catch {
+			continue;
+		}
+		if (!r.inv || !/^[0-9a-f]{32}$/.test(r.inv)) continue;
+		const run = runs.get(r.inv) ?? {
+			id,
+			inv: r.inv,
+			startedAt: null,
+			finishedAt: null,
+			result: null,
+			code: null
+		};
+		if (r.event === 'start') run.startedAt = r.at ?? null;
+		if (r.event === 'stop') {
+			run.finishedAt = r.at ?? null;
+			run.result = r.result || null;
+			run.code = /^\d+$/.test(r.status ?? '') ? Number(r.status) : null;
+		}
+		runs.set(r.inv, run);
+	}
+	return [...runs.values()];
+}
+
+const SPECIAL: Record<string, string> = {
+	'@hourly': '0 * * * *',
+	'@daily': '0 0 * * *',
+	'@midnight': '0 0 * * *',
+	'@weekly': '0 0 * * 0',
+	'@monthly': '0 0 1 * *',
+	'@yearly': '0 0 1 1 *',
+	'@annually': '0 0 1 1 *'
+};
+const cronAlias = (word: string): string => SPECIAL[word] ?? word;
+
+export type CronLine = {
+	line: number;
+	text: string;
+	user: string;
+	schedule: string;
+	command: string;
+};
+
+/** Job lines of a crontab: `withUser` for /etc/crontab and /etc/cron.d (a user column). */
+export function parseCrontab(text: string, withUser: boolean, owner = ''): CronLine[] {
+	const out: CronLine[] = [];
+	text.split('\n').forEach((raw, i) => {
+		const t = raw.trim();
+		if (!t || t.startsWith('#') || /^[A-Za-z_][A-Za-z0-9_]*\s*=/.test(t)) return;
+		const parts = t.split(/\s+/);
+		const special = parts[0].startsWith('@');
+		const n = special ? 1 : 5;
+		if (parts.length < n + (withUser ? 2 : 1)) return;
+		const when: string = special ? cronAlias(parts[0]) : parts.slice(0, 5).join(' ');
+		const user = withUser ? parts[n] : owner;
+		const command = parts.slice(n + (withUser ? 1 : 0)).join(' ');
+		out.push({ line: i + 1, text: raw, user, schedule: when, command });
+	});
+	return out;
+}
+
+/** The distribution's own run-parts lines are not the owner's tasks. */
+const isSystemLine = (l: CronLine): boolean =>
+	/\brun-parts\b|\/etc\/cron\.(hourly|daily|weekly|monthly)/.test(l.command);
+
+const unitPath = (id: string, kind: 'service' | 'timer') => `${UNIT_DIR}/${PREFIX}${id}.${kind}`;
+
+async function systemctl(args: string[]): Promise<void> {
+	await exec('systemctl', args, { timeoutMs: 60_000 });
+}
+
+async function writeIfChanged(path: string, text: string, mode: number): Promise<boolean> {
+	const before = await readFile(path, 'utf8').catch(() => null);
+	if (before === text) return false;
+	await write(path, text);
+	await chmod(path, mode);
+	return true;
+}
+
+async function badCalendar(calendars: string[]): Promise<string | null> {
+	const r = await exec('systemd-analyze', ['calendar', ...calendars], {
+		timeoutMs: 10_000,
+		okCodes: [0, 1]
+	});
+	return r.code === 0 ? null : (r.stderr.trim().split('\n')[0] ?? 'invalid schedule');
+}
+
+defineOp('tasks.sync', async (p) => {
+	await writeIfChanged(RECORDER, RECORDER_SCRIPT, 0o755);
+	const problems: { id: string; error: string }[] = [];
+	const keep = new Set<string>();
+	const on: string[] = [];
+	const off: string[] = [];
+	for (const t of p.tasks) {
+		keep.add(t.id);
+		const bad = await badCalendar(t.calendars);
+		if (bad) {
+			problems.push({ id: t.id, error: bad });
+			continue;
+		}
+		const gid = await exec('id', ['-g', t.user], { timeoutMs: 5_000 }).then(
+			(r) => Number(r.stdout.trim()),
+			() => null
+		);
+		if (gid === null) {
+			problems.push({ id: t.id, error: `user ${t.user} not found` });
+			continue;
+		}
+		const script = `${SCRIPT_DIR}/${t.id}.sh`;
+		await writeIfChanged(script, taskScript(t), 0o640);
+		// the user reads its own script (it may hold the app's secrets); nobody else does
+		await chown(script, 0, gid);
+		await writeIfChanged(unitPath(t.id, 'service'), serviceUnit(t), 0o644);
+		await writeIfChanged(unitPath(t.id, 'timer'), timerUnit(t), 0o644);
+		(t.enabled ? on : off).push(`${PREFIX}${t.id}.timer`);
+	}
+	// units of tasks that are gone
+	const stale = (await readdir(UNIT_DIR).catch(() => [] as string[]))
+		.filter((f) => f.startsWith(PREFIX) && f.endsWith('.timer'))
+		.map((f) => f.slice(PREFIX.length, -'.timer'.length))
+		.filter((id) => !keep.has(id));
+	if (stale.length)
+		await exec('systemctl', ['disable', '--now', ...stale.map((id) => `${PREFIX}${id}.timer`)], {
+			timeoutMs: 60_000,
+			okCodes: [0, 1, 5]
+		});
+	for (const id of stale) {
+		await rm(unitPath(id, 'timer'), { force: true });
+		await rm(unitPath(id, 'service'), { force: true });
+		await rm(`${SCRIPT_DIR}/${id}.sh`, { force: true });
+		await rm(`${RUN_DIR}/${id}.jsonl`, { force: true });
+	}
+	await systemctl(['daemon-reload']);
+	if (on.length) await systemctl(['enable', '--now', ...on]);
+	if (off.length)
+		await exec('systemctl', ['disable', '--now', ...off], {
+			timeoutMs: 60_000,
+			okCodes: [0, 1, 5]
+		});
+	return { problems };
+});
+
+defineOp('tasks.runs', async (p) => {
+	const runs: RunRecord[] = [];
+	for (const id of p.ids)
+		runs.push(...parseRunLog(id, await readFile(`${RUN_DIR}/${id}.jsonl`, 'utf8').catch(() => '')));
+	return { runs };
+});
+
+/** The last lines a run printed, at most 16 KiB. */
+defineOp('tasks.output', async (p) => {
+	const r = await exec(
+		'journalctl',
+		[`_SYSTEMD_INVOCATION_ID=${p.inv}`, '-o', 'cat', '-n', '200', '--no-pager'],
+		{ timeoutMs: 15_000, okCodes: [0, 1] }
+	);
+	const out = r.stdout;
+	return { output: out.length > 16_384 ? out.slice(-16_384) : out };
+});
+
+defineOp('tasks.start', async (p) => {
+	if (!(await exists(unitPath(p.id, 'service'))))
+		throw new AgentError('not_found', `task ${p.id} is not installed`);
+	await systemctl(['start', '--no-block', `${PREFIX}${p.id}.service`]);
+	return {};
+});
+
+const CRON_FILE =
+	/^\/etc\/crontab$|^\/etc\/cron\.d\/[A-Za-z0-9_.-]+$|^\/var\/spool\/cron\/crontabs\/[a-z_][a-z0-9_-]{0,31}$/;
+
+defineOp('tasks.crontabs', async () => {
+	const entries: (CronLine & { file: string })[] = [];
+	const add = (file: string, lines: CronLine[]) =>
+		entries.push(...lines.filter((l) => !isSystemLine(l)).map((l) => ({ ...l, file })));
+	add('/etc/crontab', parseCrontab(await readFile('/etc/crontab', 'utf8').catch(() => ''), true));
+	for (const f of await readdir('/etc/cron.d').catch(() => [] as string[])) {
+		const file = `/etc/cron.d/${f}`;
+		if (!CRON_FILE.test(file) || (await platform().packages.ownsFile(file))) continue;
+		add(file, parseCrontab(await readFile(file, 'utf8').catch(() => ''), true));
+	}
+	const spool = '/var/spool/cron/crontabs';
+	for (const u of await readdir(spool).catch(() => [] as string[])) {
+		const file = `${spool}/${u}`;
+		if (!CRON_FILE.test(file)) continue;
+		add(file, parseCrontab(await readFile(file, 'utf8').catch(() => ''), false, u));
+	}
+	return { entries };
+});
+
+/** Comments one crontab line out after the panel took it over; the line must still read the same. */
+defineOp('tasks.crontabDisable', async (p) => {
+	if (!CRON_FILE.test(p.file)) throw new AgentError('invalid', 'not a crontab');
+	const text = await readFile(p.file, 'utf8').catch(() => {
+		throw new AgentError('not_found', 'crontab not found');
+	});
+	const lines = text.split('\n');
+	if (lines[p.line - 1] !== p.text) throw new AgentError('conflict', 'the line changed');
+	lines[p.line - 1] = `# moved to ATC Server (Server > Scheduled tasks): ${p.text}`;
+	const st = await stat(p.file);
+	// a new file renamed over the old one: cron sees the directory change and reads it again
+	const tmp = `${p.file}.atc-tmp`;
+	await writeFile(tmp, lines.join('\n'));
+	await chmod(tmp, st.mode & 0o7777);
+	await chown(tmp, st.uid, st.gid);
+	await rename(tmp, p.file);
+	return {};
+});
