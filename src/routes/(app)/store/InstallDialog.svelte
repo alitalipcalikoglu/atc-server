@@ -1,0 +1,147 @@
+<script lang="ts">
+	// Installs one store template: its questions, the stack name and an optional site domain; then
+	// the job log, then the notes and the generated passwords, shown once.
+	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
+	import { invalidateAll } from '$app/navigation';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import CommandBlock from '#lib/components/app/CommandBlock.svelte';
+	import FormDialog from '#lib/components/app/FormDialog.svelte';
+	import JobDialog from '#lib/components/app/JobDialog.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
+	import Notice from '#lib/components/app/Notice.svelte';
+	import TextField from '#lib/components/app/TextField.svelte';
+	import StoreFields from '#lib/components/store/StoreFields.svelte';
+	import { act } from '#lib/action-url.js';
+	import * as m from '#lib/paraglide/messages.js';
+	import type { StoreItem } from '#lib/store.js';
+
+	let { item = $bindable(), stacks }: { item: StoreItem | null; stacks: string[] } = $props();
+
+	type Result = {
+		name: string;
+		notes: string;
+		secrets: { key: string; label: string; value: string }[];
+		site: string | null;
+	};
+	let jobId = $state<string | null>(null);
+	let result = $state<Result | null>(null);
+
+	/** The template id, or the first free `<id>-<n>`. */
+	const freeName = (id: string): string => {
+		if (!stacks.includes(id)) return id;
+		for (let n = 2; ; n++) if (!stacks.includes(`${id}-${n}`)) return `${id}-${n}`;
+	};
+	const shown = $derived(item);
+
+	const done = (data: Record<string, unknown>): void => {
+		const r = data as Partial<Result> & { jobId?: string };
+		result = {
+			name: shown?.name ?? '',
+			notes: r.notes ?? '',
+			secrets: r.secrets ?? [],
+			site: r.site ?? null
+		};
+		item = null;
+		jobId = typeof r.jobId === 'string' ? r.jobId : null;
+	};
+</script>
+
+{#if shown}
+	<FormDialog
+		bind:open={
+			() => item !== null,
+			(v) => {
+				if (!v) item = null;
+			}
+		}
+		size="lg"
+		title={m.store_install_title({ name: shown.name })}
+		description={m.store_install_desc()}
+		action={act('install')}
+		fields={{ ref: shown.ref }}
+		submitLabel={m.store_install_submit()}
+		onsuccess={done}
+	>
+		{#snippet children(errors: Record<string, string>)}
+			<TextField
+				id="store-stack"
+				name="stack"
+				label={m.store_stack_name()}
+				help={m.store_stack_name_help()}
+				value={freeName(shown.id)}
+				maxlength={63}
+				error={errors.stack}
+				required
+			/>
+			{#if shown.hasWeb}
+				<TextField
+					id="store-domain"
+					name="domain"
+					label={m.store_domain()}
+					help={m.store_domain_help()}
+					placeholder={m.store_domain_placeholder()}
+					maxlength={253}
+					error={errors.domain}
+				/>
+			{/if}
+			<StoreFields fields={shown.fields} {errors} />
+		{/snippet}
+	</FormDialog>
+{/if}
+
+<JobDialog
+	bind:jobId
+	title={m.store_install_job({ name: result?.name ?? '' })}
+	onend={() => void invalidateAll()}
+/>
+
+{#if result && jobId === null}
+	{@const r = result}
+	<Dialog.Root
+		bind:open={
+			() => result !== null,
+			(v) => {
+				if (!v) result = null;
+			}
+		}
+	>
+		<Dialog.Content data-testid="store-result">
+			<Dialog.Header>
+				<Dialog.Title>{m.store_result_title({ name: r.name })}</Dialog.Title>
+				<Dialog.Description>{m.store_result_desc()}</Dialog.Description>
+			</Dialog.Header>
+			<div class="flex min-w-0 flex-col gap-4">
+				{#if r.secrets.length}
+					<Notice tone="warn" title={m.store_secrets_once_title()}>
+						{m.store_secrets_once_desc()}
+					</Notice>
+					{#each r.secrets as s (s.key)}
+						<div class="flex min-w-0 flex-col gap-1">
+							<Muted as="span">{s.label}</Muted>
+							<CommandBlock command={s.value} label={m.store_secret_copy({ label: s.label })} />
+						</div>
+					{/each}
+				{/if}
+				{#if r.notes}<p class="text-sm break-words">{r.notes}</p>{/if}
+			</div>
+			<Dialog.Footer>
+				{#if r.site}
+					<Button
+						variant="secondary"
+						class="tap"
+						href="https://{r.site}"
+						target="_blank"
+						rel="noopener noreferrer"
+					>
+						<ExternalLinkIcon class="size-4" aria-hidden="true" />
+						{m.store_open_site()}
+					</Button>
+				{/if}
+				<Button class="tap" onclick={() => (result = null)}>
+					{r.secrets.length ? m.store_result_close_secrets() : m.store_result_close()}
+				</Button>
+			</Dialog.Footer>
+		</Dialog.Content>
+	</Dialog.Root>
+{/if}

@@ -1,0 +1,14 @@
+services:
+  gitea:
+    image: gitea/gitea:1.25
+    restart: unless-stopped
+    environment:
+      GITEA__server__DOMAIN: ${ATC_DOMAIN}
+      GITEA__server__ROOT_URL: ${ATC_URL}
+      GITEA__server__DISABLE_SSH: 'true'
+      GITEA__service__DISABLE_REGISTRATION: ${REGISTRATION}
+      GITEA__database__DB_TYPE: sqlite3
+    volumes:
+      - data:/data
+volumes:
+  data:

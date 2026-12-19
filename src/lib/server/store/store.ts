@@ -1,0 +1,359 @@
+// The app store: templates from three sources (built in, the admin's own, catalogs fetched by URL)
+// installed as compose stacks. The answers live in the stack's `.env` (0600) and, encrypted with
+// APP_KEY, in `store_install`, so an update can write the file again with the template's new version.
+import { randomBytes } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import { stack, storeCatalog, storeInstall, storeTemplate } from '#lib/server/db/schema.js';
+import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
+import { listContainers } from '#lib/server/docker.js';
+import { follow, startJob, type Job } from '#lib/server/jobs.js';
+import { listRepos } from '#lib/server/backup-repos.js';
+import { runBackup } from '#lib/server/backups.js';
+import {
+	applyCaddy,
+	createSite,
+	deleteSite,
+	getSite,
+	parseDomains,
+	type SiteRow
+} from '#lib/server/sites.js';
+import { resolveContainerSites } from '#lib/server/container-sites.js';
+import {
+	createStack,
+	deleteStack,
+	getStack,
+	stackJob,
+	updateStack,
+	type StackRow
+} from '#lib/server/stacks.js';
+import {
+	answerProblems,
+	fillIn,
+	localText,
+	newerVersion,
+	templateSchema,
+	type StoreInstallView,
+	type StoreItem,
+	type StoreSource,
+	type StoreTemplate
+} from '#lib/store.js';
+
+export const STORE_JOB = 'store';
+
+// ---- templates ---------------------------------------------------------------------------------
+
+const builtinJson = import.meta.glob<Record<string, unknown>>('./builtin/*/app.json', {
+	eager: true,
+	import: 'default'
+});
+const builtinCompose = import.meta.glob<string>('./builtin/*/compose.yaml', {
+	eager: true,
+	query: '?raw',
+	import: 'default'
+});
+
+let builtin: StoreTemplate[] | null = null;
+/** The templates that ship with the panel; a broken one fails the unit test, not the page. */
+export function builtinTemplates(): StoreTemplate[] {
+	builtin ??= Object.entries(builtinJson).flatMap(([path, json]) => {
+		const compose = builtinCompose[path.replace(/app\.json$/, 'compose.yaml')];
+		const r = templateSchema.safeParse({ ...json, compose });
+		return r.success ? [r.data] : [];
+	});
+	return builtin;
+}
+export const builtinCount = (): number => Object.keys(builtinJson).length;
+
+export type SourcedTemplate = { source: StoreSource; sourceName: string; template: StoreTemplate };
+
+/** Every template of every source, built-in first. */
+export function allTemplates(db: Db = getDb(), builtinName = 'ATC Server'): SourcedTemplate[] {
+	const out: SourcedTemplate[] = builtinTemplates().map((template) => ({
+		source: 'builtin',
+		sourceName: builtinName,
+		template
+	}));
+	for (const r of db.select().from(storeTemplate).all()) {
+		const t = templateSchema.safeParse(JSON.parse(r.template));
+		if (t.success) out.push({ source: 'custom', sourceName: '', template: t.data });
+	}
+	for (const c of db.select().from(storeCatalog).all()) {
+		for (const raw of JSON.parse(c.templates) as unknown[]) {
+			const t = templateSchema.safeParse(raw);
+			if (t.success) out.push({ source: `catalog:${c.id}`, sourceName: c.name, template: t.data });
+		}
+	}
+	return out;
+}
+
+export const templateRef = (source: StoreSource, id: string): string => `${source}/${id}`;
+
+export function findTemplate(ref: string, db: Db = getDb()): SourcedTemplate | undefined {
+	return allTemplates(db).find((t) => templateRef(t.source, t.template.id) === ref);
+}
+
+export function storeItems(locale: string, db: Db = getDb(), builtinName?: string): StoreItem[] {
+	const counts = new Map<string, number>();
+	for (const i of db.select().from(storeInstall).all()) {
+		const ref = templateRef(i.source as StoreSource, i.templateId);
+		counts.set(ref, (counts.get(ref) ?? 0) + 1);
+	}
+	return allTemplates(db, builtinName).map(({ source, sourceName, template: t }) => {
+		const ref = templateRef(source, t.id);
+		return {
+			ref,
+			source,
+			sourceName,
+			id: t.id,
+			name: t.name,
+			description: localText(t.description, locale),
+			category: t.category,
+			version: t.version,
+			color: t.color,
+			website: t.website ?? null,
+			fields: t.fields,
+			hasWeb: Boolean(t.web),
+			installed: counts.get(ref) ?? 0
+		};
+	});
+}
+
+// ---- installs ----------------------------------------------------------------------------------
+
+export type InstallRow = typeof storeInstall.$inferSelect;
+export class StoreError extends Error {
+	constructor(
+		readonly code: 'not_found' | 'exists' | 'answers' | 'domain' | 'running',
+		message: string,
+		readonly fields: Record<string, string> = {}
+	) {
+		super(message);
+	}
+}
+
+export function listInstalls(db: Db = getDb()): InstallRow[] {
+	return db.select().from(storeInstall).orderBy(storeInstall.stack).all();
+}
+export function getInstall(stackName: string, db: Db = getDb()): InstallRow | undefined {
+	return db.select().from(storeInstall).where(eq(storeInstall.stack, stackName)).get();
+}
+
+/** A strong URL-safe secret, made in memory. */
+export const generateSecret = (): string => randomBytes(24).toString('base64url');
+
+/** `.env` lines; values are single-quoted, so compose reads them literally (`$` included). */
+export function envFile(values: Record<string, string>): string {
+	return (
+		Object.entries(values)
+			.map(([k, v]) => `${k}='${v}'`)
+			.join('\n') + '\n'
+	);
+}
+
+/** The panel's own keys for a stack with this site domain (or none). */
+export const panelValues = (stackName: string, domain: string | null): Record<string, string> => ({
+	ATC_STACK: stackName,
+	ATC_DOMAIN: domain ?? '',
+	ATC_URL: domain ? `https://${domain}` : ''
+});
+
+/**
+ * The template's answers: what was given, the defaults of what was not, and a fresh secret for each
+ * empty generated password. `previous` (an update) keeps the answers of the installed version.
+ */
+export function resolveAnswers(
+	t: Pick<StoreTemplate, 'fields'>,
+	given: Record<string, string>,
+	previous: Record<string, string> = {}
+): { values: Record<string, string>; generated: string[] } {
+	const values: Record<string, string> = {};
+	const generated: string[] = [];
+	for (const f of t.fields) {
+		const v = (given[f.key] ?? previous[f.key] ?? '').trim();
+		if (v !== '') values[f.key] = v;
+		else if (f.type === 'password' && f.generate) {
+			values[f.key] = generateSecret();
+			generated.push(f.key);
+		} else values[f.key] = f.default ?? '';
+	}
+	return { values, generated };
+}
+
+const readValues = (row: InstallRow): Record<string, string> =>
+	JSON.parse(decryptSecret(row.valuesEnc)) as Record<string, string>;
+
+export type InstallInput = {
+	ref: string;
+	stack: string;
+	domain: string | null;
+	answers: Record<string, string>;
+};
+export type InstallResult = {
+	job: Job;
+	stack: string;
+	notes: string;
+	/** Generated passwords, shown once. */
+	secrets: { key: string; label: string; value: string }[];
+	site: string | null;
+};
+
+export async function installTemplate(
+	input: InstallInput,
+	locale: string,
+	db: Db = getDb()
+): Promise<InstallResult> {
+	const found = findTemplate(input.ref, db);
+	if (!found) throw new StoreError('not_found', 'template not found');
+	const t = found.template;
+	const problems = answerProblems(t, input.answers);
+	if (Object.keys(problems).length) throw new StoreError('answers', 'answers', problems);
+	if (db.select().from(stack).where(eq(stack.name, input.stack)).get())
+		throw new StoreError('exists', `stack ${input.stack} exists`);
+	const { values, generated } = resolveAnswers(t, input.answers);
+	const domain = t.web ? input.domain : null;
+	const env = envFile({ ...values, ...panelValues(input.stack, domain) });
+	// the stack first: its validation rejects a template the agent does not allow before a site exists
+	const row = await createStack(input.stack, t.compose, env);
+	let site: SiteRow | null = null;
+	if (domain && t.web) {
+		try {
+			site = createSite(
+				{
+					name: `${t.name} (${input.stack})`,
+					domains: [domain],
+					kind: 'container',
+					container: `${input.stack}/${t.web.service}`,
+					containerPort: t.web.port,
+					tls: 'auto',
+					spa: false
+				},
+				db
+			);
+			await applyCaddy();
+		} catch (e) {
+			if (site) deleteSite(site.id, db);
+			deleteStack(row, false);
+			throw new StoreError('domain', e instanceof Error ? e.message : String(e));
+		}
+	}
+	const now = new Date().toISOString();
+	db.insert(storeInstall)
+		.values({
+			stack: input.stack,
+			source: found.source,
+			templateId: t.id,
+			name: t.name,
+			color: t.color,
+			version: t.version,
+			valuesEnc: encryptSecret(JSON.stringify(values)),
+			siteId: site?.id ?? null,
+			createdAt: now,
+			updatedAt: now
+		})
+		.run();
+	const job = startJob(
+		`${STORE_JOB}.install:${input.stack}`,
+		async (emit) => {
+			await follow(stackJob(row, 'up'), emit);
+			if (site) await resolveContainerSites().then(() => applyCaddy());
+			return { ok: true };
+		},
+		{ exclusive: true }
+	);
+	const shown = Object.fromEntries(
+		Object.entries(values).filter(([k]) => t.fields.find((f) => f.key === k)?.type !== 'password')
+	);
+	return {
+		job,
+		stack: input.stack,
+		notes: fillIn(localText(t.notes, locale), { ...shown, ...panelValues(input.stack, domain) }),
+		secrets: generated.map((key) => ({
+			key,
+			label: localText(t.fields.find((f) => f.key === key)!.label, locale),
+			value: values[key]
+		})),
+		site: domain
+	};
+}
+
+const siteDomain = (row: InstallRow, db: Db): string | null => {
+	const s = row.siteId ? getSite(row.siteId, db) : undefined;
+	return s ? (parseDomains(s)[0] ?? null) : null;
+};
+
+export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]> {
+	const rows = listInstalls(db);
+	if (rows.length === 0) return [];
+	const templates = allTemplates(db);
+	const containers = await listContainers(true).catch(() => []);
+	return rows.map((r) => {
+		const ref = templateRef(r.source as StoreSource, r.templateId);
+		const t = templates.find((x) => templateRef(x.source, x.template.id) === ref)?.template;
+		const own = containers.filter((c) => c.composeProject === r.stack);
+		const up = own.filter((c) => c.state === 'running').length;
+		const domain = siteDomain(r, db);
+		return {
+			stack: r.stack,
+			ref,
+			name: r.name,
+			color: r.color,
+			version: r.version,
+			update: t && newerVersion(t.version, r.version) ? t.version : null,
+			orphan: !t,
+			state: up === 0 ? 'stopped' : up < own.length ? 'partial' : 'running',
+			site: r.siteId && domain ? { id: r.siteId, domain } : null,
+			installedAt: r.createdAt
+		};
+	});
+}
+
+/**
+ * Backs up first when asked (every repository), then writes the new template version with the kept
+ * answers and pulls and starts it. A failed backup stops the update before anything changes.
+ */
+export function updateInstall(row: InstallRow, backupFirst: boolean, db: Db = getDb()): Job {
+	const found = findTemplate(templateRef(row.source as StoreSource, row.templateId), db);
+	if (!found) throw new StoreError('not_found', 'template not found');
+	const t = found.template;
+	const stackRow: StackRow = getStack(row.stack);
+	return startJob(
+		`${STORE_JOB}.update:${row.stack}`,
+		async (emit) => {
+			if (backupFirst) {
+				emit('== backup');
+				await follow(runBackup('manual', { repoIds: listRepos(db).map((r) => r.id) }), emit);
+			}
+			const { values } = resolveAnswers(t, {}, readValues(row));
+			const env = envFile({ ...values, ...panelValues(row.stack, siteDomain(row, db)) });
+			emit(`== ${t.name} ${row.version} → ${t.version}`);
+			await updateStack(stackRow, t.compose, env);
+			await follow(stackJob(stackRow, 'update'), emit);
+			db.update(storeInstall)
+				.set({
+					version: t.version,
+					color: t.color,
+					valuesEnc: encryptSecret(JSON.stringify(values)),
+					updatedAt: new Date().toISOString()
+				})
+				.where(eq(storeInstall.stack, row.stack))
+				.run();
+			return { ok: true };
+		},
+		{ exclusive: true }
+	);
+}
+
+/** The site made at install goes first, then `down` (with the volumes when asked) and the files. */
+export async function removeInstall(
+	row: InstallRow,
+	removeData: boolean,
+	db: Db = getDb()
+): Promise<Job> {
+	if (row.siteId && getSite(row.siteId, db)) {
+		deleteSite(row.siteId, db);
+		await applyCaddy();
+	}
+	db.delete(storeInstall).where(eq(storeInstall.stack, row.stack)).run();
+	return deleteStack(getStack(row.stack), removeData);
+}

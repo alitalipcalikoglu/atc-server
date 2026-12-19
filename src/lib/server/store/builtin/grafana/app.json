@@ -1,0 +1,33 @@
+{
+	"id": "grafana",
+	"name": "Grafana",
+	"description": {
+		"en": "Dashboards and alerts for metrics, logs and databases.",
+		"tr": "Metrikler, günlükler ve veritabanları için panolar ve uyarılar."
+	},
+	"category": "monitoring",
+	"version": "1.0.0",
+	"color": "#f46800",
+	"website": "https://grafana.com",
+	"fields": [
+		{
+			"key": "ADMIN_USER",
+			"label": { "en": "Administrator user name", "tr": "Yönetici kullanıcı adı" },
+			"type": "text",
+			"required": true,
+			"default": "admin"
+		},
+		{
+			"key": "ADMIN_PASSWORD",
+			"label": { "en": "Administrator password", "tr": "Yönetici parolası" },
+			"help": {
+				"en": "Left empty, a strong one is made and shown after the install.",
+				"tr": "Boş bırakılırsa güçlü bir parola üretilir ve kurulumdan sonra gösterilir."
+			},
+			"type": "password",
+			"generate": true
+		}
+	],
+	"web": { "service": "grafana", "port": 3000 },
+	"notes": { "en": "Sign in as ${ADMIN_USER}.", "tr": "${ADMIN_USER} olarak giriş yapın." }
+}

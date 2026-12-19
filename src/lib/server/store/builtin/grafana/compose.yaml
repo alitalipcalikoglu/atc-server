@@ -1,0 +1,13 @@
+services:
+  grafana:
+    image: grafana/grafana:12.3.0
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${ADMIN_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      GF_SERVER_ROOT_URL: ${ATC_URL}
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+    volumes:
+      - data:/var/lib/grafana
+volumes:
+  data:

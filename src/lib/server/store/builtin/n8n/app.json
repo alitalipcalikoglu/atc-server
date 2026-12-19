@@ -1,0 +1,40 @@
+{
+	"id": "n8n",
+	"name": "n8n",
+	"description": {
+		"en": "Workflow automation: connect services and run flows on triggers and schedules.",
+		"tr": "İş akışı otomasyonu: servisleri bağlayın, akışları tetikleyici ve zamanlamayla çalıştırın."
+	},
+	"category": "automation",
+	"version": "1.0.0",
+	"color": "#ea4b71",
+	"website": "https://n8n.io",
+	"fields": [
+		{
+			"key": "TIMEZONE",
+			"label": { "en": "Time zone", "tr": "Saat dilimi" },
+			"help": {
+				"en": "For scheduled flows, e.g. Europe/Istanbul.",
+				"tr": "Zamanlanmış akışlar için, ör. Europe/Istanbul."
+			},
+			"type": "text",
+			"required": true,
+			"default": "Europe/Istanbul"
+		},
+		{
+			"key": "ENCRYPTION_KEY",
+			"label": { "en": "Encryption key", "tr": "Şifreleme anahtarı" },
+			"help": {
+				"en": "Protects saved credentials. Left empty, one is made; keep it for restores.",
+				"tr": "Kayıtlı kimlik bilgilerini korur. Boş bırakılırsa üretilir; geri yükleme için saklayın."
+			},
+			"type": "password",
+			"generate": true
+		}
+	],
+	"web": { "service": "n8n", "port": 5678 },
+	"notes": {
+		"en": "Open the site and create the owner account.",
+		"tr": "Siteyi açıp sahip hesabını oluşturun."
+	}
+}

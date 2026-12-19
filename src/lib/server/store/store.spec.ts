@@ -1,0 +1,196 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
+import { storeCatalog } from '#lib/server/db/schema.js';
+import {
+	answerProblems,
+	fillIn,
+	newerVersion,
+	ownTemplateView,
+	TEMPLATE_STARTER,
+	templateSchema,
+	type StoreTemplate
+} from '#lib/store.js';
+import {
+	allTemplates,
+	builtinCount,
+	builtinTemplates,
+	envFile,
+	panelValues,
+	resolveAnswers
+} from './store.js';
+import {
+	addCatalog,
+	loadCatalog,
+	parseCatalog,
+	refreshCatalog,
+	saveOwnTemplate,
+	sha256Hex,
+	SourceError,
+	templateProblem
+} from './sources.js';
+
+let db: Db;
+beforeEach(() => {
+	db = createDb(':memory:');
+	runMigrations(db);
+});
+
+const tpl = (over: Partial<StoreTemplate> = {}): StoreTemplate =>
+	templateSchema.parse({
+		id: 'demo',
+		name: 'Demo',
+		description: 'A demo app.',
+		category: 'other',
+		version: '1.0.0',
+		fields: [
+			{ key: 'ADMIN_PASSWORD', label: 'Password', type: 'password', generate: true },
+			{ key: 'ADMIN_USER', label: 'User', type: 'text', required: true, default: 'admin' }
+		],
+		web: { service: 'web', port: 80 },
+		compose: 'services:\n  web:\n    image: nginx:1\n',
+		...over
+	});
+
+describe('built-in templates', () => {
+	it('all ship valid, with their web service among the compose services', () => {
+		expect(builtinCount()).toBeGreaterThanOrEqual(6);
+		expect(builtinTemplates()).toHaveLength(builtinCount());
+		for (const t of builtinTemplates()) {
+			expect(templateProblem(t), t.id).toBeNull();
+			// no host bind mounts and no host ports: data in named volumes, web through a site
+			expect(t.compose, t.id).not.toMatch(/^\s+- \/|^\s+ports:/m);
+			for (const f of t.fields)
+				expect(t.compose.includes(`\${${f.key}}`), `${t.id} uses ${f.key}`).toBe(true);
+		}
+		expect(builtinTemplates().map((t) => t.id)).toEqual(
+			expect.arrayContaining(['wordpress', 'nextcloud', 'n8n', 'grafana'])
+		);
+	});
+
+	it('the editor starter is a valid template', () => {
+		const t = templateSchema.parse({
+			...(JSON.parse(TEMPLATE_STARTER.app) as object),
+			compose: TEMPLATE_STARTER.compose
+		});
+		expect(templateProblem(t)).toBeNull();
+		expect(JSON.parse(ownTemplateView(t).app)).not.toHaveProperty('compose');
+	});
+});
+
+describe('answers', () => {
+	it('checks required, typed and quoted answers', () => {
+		const t = tpl({
+			fields: [
+				{ key: 'A', label: 'A', type: 'text', required: true, generate: false },
+				{ key: 'P', label: 'P', type: 'password', required: true, generate: true },
+				{ key: 'D', label: 'D', type: 'domain', required: false, generate: false },
+				{ key: 'N', label: 'N', type: 'port', required: false, generate: false },
+				{
+					key: 'S',
+					label: 'S',
+					type: 'select',
+					required: false,
+					generate: false,
+					options: [{ value: 'x', label: 'X' }]
+				}
+			]
+		});
+		expect(answerProblems(t, {})).toEqual({ A: 'required' });
+		expect(answerProblems(t, { A: "it's", D: 'nope', N: '70000', S: 'y' })).toEqual({
+			A: 'quote',
+			D: 'invalid',
+			N: 'invalid',
+			S: 'invalid'
+		});
+		expect(answerProblems(t, { A: 'ok', D: 'app.example.com', N: '8080', S: 'x' })).toEqual({});
+	});
+
+	it('fills defaults, makes empty generated passwords and keeps earlier answers', () => {
+		const t = tpl();
+		const first = resolveAnswers(t, { ADMIN_USER: '' });
+		expect(first.values.ADMIN_USER).toBe('admin');
+		expect(first.values.ADMIN_PASSWORD).toMatch(/^[A-Za-z0-9_-]{32}$/);
+		expect(first.generated).toEqual(['ADMIN_PASSWORD']);
+		const again = resolveAnswers(t, {}, first.values);
+		expect(again.values).toEqual(first.values);
+		expect(again.generated).toEqual([]);
+	});
+
+	it('writes the .env literally and adds the panel keys', () => {
+		expect(envFile({ A: 'p$ss w"rd', ...panelValues('blog', 'blog.example.com') })).toBe(
+			"A='p$ss w\"rd'\nATC_STACK='blog'\nATC_DOMAIN='blog.example.com'\nATC_URL='https://blog.example.com'\n"
+		);
+		expect(panelValues('x', null)).toEqual({ ATC_STACK: 'x', ATC_DOMAIN: '', ATC_URL: '' });
+	});
+
+	it('fills notes and compares versions numerically', () => {
+		expect(
+			fillIn('Sign in as ${USER} at ${ATC_URL}; ${MISSING}', {
+				USER: 'admin',
+				ATC_URL: 'https://a.b'
+			})
+		).toBe('Sign in as admin at https://a.b; ${MISSING}');
+		expect(newerVersion('1.10.0', '1.9.3')).toBe(true);
+		expect(newerVersion('1.0', '1.0.0')).toBe(false);
+		expect(newerVersion('1.0.0', '1.0.1')).toBe(false);
+	});
+
+	it('refuses a panel key as a field and a generated non-password', () => {
+		expect(() =>
+			tpl({ fields: [{ key: 'ATC_URL', label: 'x', type: 'text' }] as never })
+		).toThrow();
+		expect(() =>
+			tpl({ fields: [{ key: 'X', label: 'x', type: 'text', generate: true }] as never })
+		).toThrow();
+	});
+});
+
+describe('catalogs and own templates', () => {
+	const catalog = (templates: unknown[]) => JSON.stringify({ name: 'Team', templates });
+
+	it('keeps the valid templates of a catalog and counts the rest', () => {
+		const good = tpl({ id: 'good' });
+		const wrongWeb = { ...tpl({ id: 'web' }), web: { service: 'nope', port: 80 } };
+		const r = parseCatalog(catalog([good, wrongWeb, { id: 'BAD' }, good]));
+		expect(r.templates.map((t) => t.id)).toEqual(['good']);
+		expect(r.skipped).toBe(3);
+		expect(() => parseCatalog('nope')).toThrow(SourceError);
+	});
+
+	it('checks a pinned digest before reading the file', () => {
+		const text = catalog([tpl()]);
+		expect(loadCatalog(text, sha256Hex(text).toUpperCase()).templates).toHaveLength(1);
+		expect(() => loadCatalog(text, 'a'.repeat(64))).toThrow(/SHA-256/);
+	});
+
+	it('adds, refreshes and lists catalog templates; a failed refresh keeps the last ones', async () => {
+		let text = catalog([tpl({ id: 'one' })]);
+		const { row } = await addCatalog('https://example.com/c.json', null, db, () =>
+			Promise.resolve(text)
+		);
+		expect(allTemplates(db).filter((t) => t.source === `catalog:${row.id}`)).toHaveLength(1);
+		text = catalog([tpl({ id: 'one' }), tpl({ id: 'two' })]);
+		expect(await refreshCatalog(row, db, () => Promise.resolve(text))).toEqual({
+			templates: 2,
+			skipped: 0
+		});
+		await expect(
+			refreshCatalog(row, db, () => Promise.reject(new SourceError('fetch', 'HTTP 500')))
+		).rejects.toThrow();
+		const stored = db.select().from(storeCatalog).get()!;
+		expect(stored.error).toBe('HTTP 500');
+		expect(JSON.parse(stored.templates)).toHaveLength(2);
+		await expect(
+			addCatalog('https://example.com/c.json', null, db, () => Promise.resolve(text))
+		).rejects.toThrow(/exists/);
+	});
+
+	it('saves own templates, renames them and refuses a taken id', () => {
+		saveOwnTemplate(tpl({ id: 'mine' }), null, db);
+		saveOwnTemplate(tpl({ id: 'other' }), null, db);
+		saveOwnTemplate(tpl({ id: 'mine-2', version: '1.1.0' }), 'mine', db);
+		const own = allTemplates(db).filter((t) => t.source === 'custom');
+		expect(own.map((t) => t.template.id).sort()).toEqual(['mine-2', 'other']);
+		expect(() => saveOwnTemplate(tpl({ id: 'other' }), 'mine-2', db)).toThrow(SourceError);
+	});
+});

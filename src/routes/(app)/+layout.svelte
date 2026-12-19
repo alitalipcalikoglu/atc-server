@@ -8,6 +8,7 @@
 	import LogOutIcon from '@lucide/svelte/icons/log-out';
 	import DatabaseIcon from '@lucide/svelte/icons/database';
 	import BellIcon from '@lucide/svelte/icons/bell';
+	import StoreIcon from '@lucide/svelte/icons/store';
 	import ContainerIcon from '@lucide/svelte/icons/container';
 	import FolderIcon from '@lucide/svelte/icons/folder';
 	import ActivityIcon from '@lucide/svelte/icons/activity';
@@ -46,6 +47,7 @@
 		{ label: m.nav_uptime, icon: ActivityIcon, path: '/uptime' },
 		{ label: m.nav_apps, icon: BoxesIcon, path: '/apps' },
 		{ label: m.nav_docker, icon: ContainerIcon, path: '/docker' },
+		{ label: m.nav_store, icon: StoreIcon, path: '/store' },
 		{ label: m.nav_databases, icon: DatabaseIcon, path: '/databases' },
 		{ label: m.nav_security, icon: ShieldIcon, path: '/security' },
 		{ label: m.nav_backups, icon: HardDriveIcon, path: '/backups' },

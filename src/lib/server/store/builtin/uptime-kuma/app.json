@@ -1,0 +1,18 @@
+{
+	"id": "uptime-kuma",
+	"name": "Uptime Kuma",
+	"description": {
+		"en": "Status pages and uptime checks for other servers, with many notification channels.",
+		"tr": "Başka sunucular için durum sayfaları ve erişilebilirlik denetimleri; birçok bildirim kanalıyla."
+	},
+	"category": "monitoring",
+	"version": "1.0.0",
+	"color": "#5cdd8b",
+	"website": "https://uptime.kuma.pet",
+	"fields": [],
+	"web": { "service": "kuma", "port": 3001 },
+	"notes": {
+		"en": "Open the site and create the administrator account.",
+		"tr": "Siteyi açıp yönetici hesabını oluşturun."
+	}
+}

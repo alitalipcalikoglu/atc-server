@@ -22,6 +22,8 @@ const lineOf = (data: unknown): string =>
 	typeof data === 'object' && data !== null && 'line' in data ? String(data.line) : String(data);
 
 export const STACK_FILE = 'compose.yaml';
+/** Values the compose file reads (store installs); only root reads it. */
+export const STACK_ENV = '.env';
 export const STACK_JOB = 'docker.stack';
 export const MAX_COMPOSE_BYTES = 256 * 1024;
 export type StackVerb = 'up' | 'down' | 'update' | 'restart';
@@ -87,11 +89,23 @@ export async function readCompose(row: StackRow): Promise<string> {
 	return r.content;
 }
 
-async function writeCompose(dir: string, yaml: string): Promise<void> {
+async function writeCompose(dir: string, yaml: string, env?: string): Promise<void> {
 	if (fake()) return;
 	await agent
 		.call('fs.mkdir', { path: dir, mode: 0o750 }, { timeoutMs: 20_000 })
 		.catch(() => undefined);
+	if (env !== undefined)
+		await agent.call(
+			'fs.write',
+			{
+				path: `${dir}/${STACK_ENV}`,
+				content: env,
+				encoding: 'utf8',
+				mode: 0o600,
+				createOnly: false
+			},
+			{ timeoutMs: 20_000 }
+		);
 	await agent.call(
 		'fs.write',
 		{
@@ -132,13 +146,24 @@ export async function validateCompose(
 	}
 }
 
-/** Creates the directory and file; the caller starts `up` as a job afterwards. */
-export async function createStack(name: string, yaml: string): Promise<StackRow> {
+/**
+ * Creates the directory and file (and the `.env` when given); the caller starts `up` as a job
+ * afterwards. A file the agent refuses leaves no directory behind.
+ */
+export async function createStack(name: string, yaml: string, env?: string): Promise<StackRow> {
 	if (getDb().select().from(stack).where(eq(stack.name, name)).get())
 		throw new StackError('exists', `stack ${name} exists`);
 	const dir = `${STACKS_DIR()}/${name}`;
-	await writeCompose(dir, yaml);
-	await validateCompose({ name, dir }, yaml);
+	await writeCompose(dir, yaml, env);
+	try {
+		await validateCompose({ name, dir }, yaml);
+	} catch (e) {
+		if (!fake() && env !== undefined)
+			await agent
+				.call('fs.delete', { paths: [dir], recursive: true }, { timeoutMs: 60_000 })
+				.catch(() => undefined);
+		throw e;
+	}
 	if (fake()) fakeCompose().set(name, yaml);
 	const now = new Date().toISOString();
 	const row: StackRow = { name, dir, createdAt: now, updatedAt: now };
@@ -146,8 +171,8 @@ export async function createStack(name: string, yaml: string): Promise<StackRow>
 	return row;
 }
 
-/** Rewrites the file after validating it; the caller starts `up` to apply it. */
-export async function updateStack(row: StackRow, yaml: string): Promise<void> {
+/** Rewrites the file (and the `.env` when given) after validating it; the caller starts `up`. */
+export async function updateStack(row: StackRow, yaml: string, env?: string): Promise<void> {
 	if (fake()) {
 		await validateCompose(row, yaml);
 		fakeCompose().set(row.name, yaml);
@@ -182,7 +207,7 @@ export async function updateStack(row: StackRow, yaml: string): Promise<void> {
 				.call('fs.delete', { paths: [tmp], recursive: false }, { timeoutMs: 20_000 })
 				.catch(() => undefined);
 		}
-		await writeCompose(row.dir, yaml);
+		await writeCompose(row.dir, yaml, env);
 	}
 	getDb()
 		.update(stack)

@@ -1,0 +1,15 @@
+services:
+  n8n:
+    image: n8nio/n8n:2
+    restart: unless-stopped
+    environment:
+      GENERIC_TIMEZONE: ${TIMEZONE}
+      TZ: ${TIMEZONE}
+      N8N_ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+      N8N_HOST: ${ATC_DOMAIN}
+      WEBHOOK_URL: ${ATC_URL}
+      N8N_PROXY_HOPS: '1'
+    volumes:
+      - data:/home/node/.n8n
+volumes:
+  data:

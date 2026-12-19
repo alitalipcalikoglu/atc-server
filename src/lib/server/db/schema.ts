@@ -723,3 +723,41 @@ export const apiKey = sqliteTable(
 	},
 	(t) => [uniqueIndex('api_key_hash_idx').on(t.tokenHash)]
 );
+
+/** Apps installed from the store (phase 42), one per stack; the answers encrypted with APP_KEY. */
+export const storeInstall = sqliteTable('store_install', {
+	stack: text('stack')
+		.primaryKey()
+		.references(() => stack.name, { onDelete: 'cascade' }),
+	/** `builtin`, `custom` or `catalog:<id>`. */
+	source: text('source').notNull(),
+	templateId: text('template_id').notNull(),
+	name: text('name').notNull(),
+	color: text('color').notNull(),
+	version: text('version').notNull(),
+	valuesEnc: text('values_enc').notNull(),
+	/** The site made at install, removed with the app. */
+	siteId: text('site_id'),
+	createdAt: text('created_at').notNull(),
+	updatedAt: text('updated_at').notNull()
+});
+
+/** Template catalogs fetched by URL; the valid templates of the last good fetch, as JSON. */
+export const storeCatalog = sqliteTable('store_catalog', {
+	id: text('id').primaryKey(),
+	name: text('name').notNull(),
+	url: text('url').notNull().unique(),
+	sha256: text('sha256'),
+	templates: text('templates').notNull(),
+	fetchedAt: text('fetched_at'),
+	error: text('error'),
+	createdAt: text('created_at').notNull()
+});
+
+/** Store templates written in the panel; the template (compose included) as JSON. */
+export const storeTemplate = sqliteTable('store_template', {
+	id: text('id').primaryKey(),
+	template: text('template').notNull(),
+	createdAt: text('created_at').notNull(),
+	updatedAt: text('updated_at').notNull()
+});

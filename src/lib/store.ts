@@ -1,0 +1,254 @@
+// App store templates: one schema for the built-in ones, catalogs and the admin's own, shared by the
+// server (install) and the template editor (preview). A template is `app.json` (what to ask, which
+// service serves the web) plus a compose file that reads the answers as `${KEY}` from the stack's
+// `.env`. The panel adds ATC_DOMAIN and ATC_URL (empty without a site).
+import { z } from 'zod';
+
+export const STORE_CATEGORIES = [
+	'cms',
+	'files',
+	'automation',
+	'monitoring',
+	'development',
+	'security',
+	'other'
+] as const;
+export type StoreCategory = (typeof STORE_CATEGORIES)[number];
+
+export const FIELD_TYPES = ['text', 'password', 'email', 'domain', 'port', 'select'] as const;
+export type FieldType = (typeof FIELD_TYPES)[number];
+
+/** Keys the panel sets itself; a template may read them but not ask for them. */
+export const PANEL_KEYS = ['ATC_DOMAIN', 'ATC_URL', 'ATC_STACK'] as const;
+
+export const STORE_ID = /^[a-z0-9][a-z0-9-]{1,39}$/;
+const ENV_KEY = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+/** A text in the panel's languages; English is the fallback. */
+const text = (max: number) =>
+	z.union([
+		z.string().trim().min(1).max(max),
+		z.object({ en: z.string().trim().min(1).max(max), tr: z.string().trim().min(1).max(max) })
+	]);
+export type StoreText = z.infer<ReturnType<typeof text>>;
+export const localText = (t: StoreText | undefined, locale: string): string =>
+	t === undefined ? '' : typeof t === 'string' ? t : locale === 'tr' ? t.tr : t.en;
+
+const field = z
+	.object({
+		key: z
+			.string()
+			.regex(ENV_KEY)
+			.refine((k) => !(PANEL_KEYS as readonly string[]).includes(k), 'reserved key'),
+		label: text(60),
+		help: text(300).optional(),
+		type: z.enum(FIELD_TYPES),
+		required: z.boolean().default(false),
+		default: z.string().max(500).optional(),
+		/** For passwords: made at install when left empty (random, URL-safe). */
+		generate: z.boolean().default(false),
+		options: z
+			.array(z.object({ value: z.string().min(1).max(100), label: text(60) }).strict())
+			.max(50)
+			.optional()
+	})
+	.strict()
+	.superRefine((f, ctx) => {
+		if (f.type === 'select' && !f.options?.length)
+			ctx.addIssue({ code: 'custom', message: 'a select needs options', path: ['options'] });
+		if (f.generate && f.type !== 'password')
+			ctx.addIssue({ code: 'custom', message: 'only passwords are generated', path: ['generate'] });
+	});
+export type StoreField = z.infer<typeof field>;
+
+export const templateSchema = z
+	.object({
+		id: z.string().regex(STORE_ID),
+		name: z.string().trim().min(1).max(60),
+		description: text(300),
+		category: z.enum(STORE_CATEGORIES),
+		/** The template's own version; a higher one offers an update to installed copies. */
+		version: z.string().regex(/^\d+(\.\d+){0,2}$/),
+		/** Tile colour behind the first letter of the name. */
+		color: z
+			.string()
+			.regex(/^#[0-9a-fA-F]{6}$/)
+			.default('#475569'),
+		website: z
+			.string()
+			.url()
+			.refine((u) => u.startsWith('https://'), 'https only')
+			.optional(),
+		fields: z.array(field).max(30).default([]),
+		/** The service and port a site shows; without it the app gets no site. */
+		web: z
+			.object({
+				service: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/),
+				port: z.number().int().min(1).max(65535)
+			})
+			.strict()
+			.optional(),
+		/** Shown after the install, with `${KEY}` replaced by the answers that are not passwords. */
+		notes: text(2000).optional(),
+		compose: z
+			.string()
+			.min(10)
+			.max(64 * 1024)
+	})
+	.strict()
+	.superRefine((t, ctx) => {
+		const keys = t.fields.map((f) => f.key);
+		if (new Set(keys).size !== keys.length)
+			ctx.addIssue({ code: 'custom', message: 'field keys repeat', path: ['fields'] });
+	});
+export type StoreTemplate = z.infer<typeof templateSchema>;
+
+/** The answers the install form posts, checked against the template's fields. */
+export function answerProblems(
+	t: Pick<StoreTemplate, 'fields'>,
+	answers: Record<string, string>
+): Record<string, 'required' | 'invalid' | 'quote'> {
+	const out: Record<string, 'required' | 'invalid' | 'quote'> = {};
+	for (const f of t.fields) {
+		const v = (answers[f.key] ?? '').trim();
+		if (v === '') {
+			if (f.required && !(f.type === 'password' && f.generate)) out[f.key] = 'required';
+			continue;
+		}
+		// the stack's .env quotes values in single quotes
+		if (v.includes("'")) out[f.key] = 'quote';
+		else if (/[\r\n]/.test(v) || v.length > 500) out[f.key] = 'invalid';
+		else if (f.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) out[f.key] = 'invalid';
+		else if (f.type === 'domain' && !isDomain(v)) out[f.key] = 'invalid';
+		else if (f.type === 'port' && !(/^\d{1,5}$/.test(v) && +v >= 1 && +v <= 65535))
+			out[f.key] = 'invalid';
+		else if (f.type === 'select' && !f.options?.some((o) => o.value === v)) out[f.key] = 'invalid';
+	}
+	return out;
+}
+
+export const isDomain = (v: string): boolean =>
+	v.length <= 253 && /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(v);
+
+/** `${KEY}` in text with the given values; unknown keys stay as they are. */
+export const fillIn = (s: string, values: Record<string, string>): string =>
+	s.replace(/\$\{([A-Z][A-Z0-9_]*)\}/g, (all, k: string) => values[k] ?? all);
+
+/** A larger dotted version, numerically: 1.10 > 1.9. */
+export function newerVersion(a: string, b: string): boolean {
+	const pa = a.split('.').map(Number);
+	const pb = b.split('.').map(Number);
+	for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+		const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+		if (d !== 0) return d > 0;
+	}
+	return false;
+}
+
+export type StoreSource = 'builtin' | 'custom' | `catalog:${string}`;
+
+/** What the store page shows about a template. */
+export type StoreItem = {
+	/** Unique across sources: `<source>/<id>`. */
+	ref: string;
+	source: StoreSource;
+	sourceName: string;
+	id: string;
+	name: string;
+	description: string;
+	category: StoreCategory;
+	version: string;
+	color: string;
+	website: string | null;
+	fields: StoreField[];
+	hasWeb: boolean;
+	installed: number;
+};
+
+export type StoreInstallView = {
+	stack: string;
+	ref: string;
+	name: string;
+	color: string;
+	version: string;
+	/** The template's version now, when it is newer than the installed one. */
+	update: string | null;
+	/** The template is gone from its source. */
+	orphan: boolean;
+	state: 'running' | 'partial' | 'stopped';
+	site: { id: string; domain: string } | null;
+	installedAt: string;
+};
+
+export type StoreCatalogView = {
+	id: string;
+	name: string;
+	url: string;
+	sha256: string | null;
+	templates: number;
+	fetchedAt: string | null;
+	error: string | null;
+};
+
+export const STORE_TABS = ['catalog', 'installed', 'templates', 'catalogs'] as const;
+export type StoreTab = (typeof STORE_TABS)[number];
+
+/** An own template as the editor shows it: `app.json` without the compose file, and the file. */
+export type OwnTemplateView = {
+	id: string;
+	name: string;
+	version: string;
+	color: string;
+	category: StoreCategory;
+	app: string;
+	compose: string;
+};
+export function ownTemplateView(t: StoreTemplate): OwnTemplateView {
+	const { compose, ...app } = t;
+	return {
+		id: t.id,
+		name: t.name,
+		version: t.version,
+		color: t.color,
+		category: t.category,
+		app: JSON.stringify(app, null, '\t'),
+		compose
+	};
+}
+
+/** What a new own template starts from. */
+export const TEMPLATE_STARTER = {
+	app: JSON.stringify(
+		{
+			id: 'my-app',
+			name: 'My app',
+			description: { en: 'What it does.', tr: 'Ne işe yarar.' },
+			category: 'other',
+			version: '1.0.0',
+			color: '#2563eb',
+			fields: [
+				{
+					key: 'ADMIN_PASSWORD',
+					label: { en: 'Administrator password', tr: 'Yönetici parolası' },
+					type: 'password',
+					generate: true
+				}
+			],
+			web: { service: 'web', port: 80 },
+			notes: { en: 'Open ${ATC_URL}.', tr: '${ATC_URL} adresini açın.' }
+		},
+		null,
+		'\t'
+	),
+	compose: `services:
+  web:
+    image: nginx:1
+    restart: unless-stopped
+    environment:
+      ADMIN_PASSWORD: \${ADMIN_PASSWORD}
+    volumes:
+      - data:/usr/share/nginx/html
+volumes:
+  data:
+`
+};

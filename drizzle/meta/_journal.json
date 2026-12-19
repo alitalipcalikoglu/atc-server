@@ -232,6 +232,13 @@
       "when": 1797668644007,
       "tag": "0032_api_key",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1797671434462,
+      "tag": "0033_store",
+      "breakpoints": true
     }
   ]
 }

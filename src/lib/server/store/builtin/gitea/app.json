@@ -1,0 +1,36 @@
+{
+	"id": "gitea",
+	"name": "Gitea",
+	"description": {
+		"en": "Git hosting with issues, pull requests and packages; light on memory.",
+		"tr": "Kayıt, birleştirme isteği ve paketleriyle Git barındırma; az bellek kullanır."
+	},
+	"category": "development",
+	"version": "1.0.0",
+	"color": "#609926",
+	"website": "https://about.gitea.com",
+	"fields": [
+		{
+			"key": "REGISTRATION",
+			"label": { "en": "Sign-up", "tr": "Kayıt olma" },
+			"type": "select",
+			"required": true,
+			"default": "true",
+			"options": [
+				{
+					"value": "true",
+					"label": {
+						"en": "Only the administrator adds users",
+						"tr": "Kullanıcıları yalnız yönetici ekler"
+					}
+				},
+				{ "value": "false", "label": { "en": "Anyone can sign up", "tr": "Herkes kayıt olabilir" } }
+			]
+		}
+	],
+	"web": { "service": "gitea", "port": 3000 },
+	"notes": {
+		"en": "Open the site; the first page sets up Gitea and its first administrator. Git over SSH is off, HTTPS is used.",
+		"tr": "Siteyi açın; ilk sayfa Gitea'yı ve ilk yöneticiyi kurar. SSH ile Git kapalıdır, HTTPS kullanılır."
+	}
+}

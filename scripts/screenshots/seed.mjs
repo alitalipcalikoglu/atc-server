@@ -130,6 +130,37 @@ await run({
 			}
 		])
 	),
+	// the store: one built-in app installed (no domain) and one own template
+	store: async () => {
+		await action('/store?/templateSave', {
+			previous: '',
+			app: JSON.stringify({
+				id: 'ic-wiki',
+				name: 'İç wiki',
+				description: { en: 'The team wiki.', tr: 'Ekibin wikisi.' },
+				category: 'cms',
+				version: '1.0.0',
+				color: '#7c3aed',
+				fields: [
+					{ key: 'TITLE', label: { en: 'Title', tr: 'Başlık' }, type: 'text', default: 'Wiki' }
+				],
+				web: { service: 'web', port: 80 }
+			}),
+			compose:
+				'services:\n  web:\n    image: nginx:1-alpine\n    environment:\n      TITLE: ${TITLE}\n'
+		});
+		await job(
+			(
+				await action('/store?/install', {
+					ref: 'builtin/grafana',
+					stack: 'grafana',
+					domain: '',
+					field_ADMIN_USER: 'admin',
+					field_ADMIN_PASSWORD: ''
+				})
+			).jobId
+		);
+	},
 	stack: async () => {
 		await job((await action('/docker?/createStack', { name: 'vitrin', compose: STACK })).jobId);
 		const container = { container: 'vitrin/web', containerPort: '80' };
