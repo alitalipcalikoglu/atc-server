@@ -14,6 +14,10 @@
 
 ![Sunucu › Zamanlanmış görevler](sunucu-gorevler.webp)
 
+## Sunucu › VPN
+
+![Sunucu › VPN](sunucu-vpn.webp)
+
 ## Sunucu › Ayarlar
 
 ![Sunucu › Ayarlar](sunucu-ayarlar.webp)

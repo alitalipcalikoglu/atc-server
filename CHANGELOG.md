@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.21.0] - 2026-12-19
+
 ### Eklenenler
 - WireGuard VPN (Sunucu › VPN):
   - WireGuard panelden kurulur; VPN açılıp kapatılabilir ve kaldırılabilir; sunucunun anahtarı panelde şifreli saklanır. Varsayılan bölünmüş tünel: cihazlar yalnız VPN ağına tünelden ulaşır, internet trafikleri kendi yolundan gider.
