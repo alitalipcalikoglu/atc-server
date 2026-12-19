@@ -4161,5 +4161,7 @@
 	"server_self_cpu_chart": "Son 24 saatte işlemci",
 	"server_self_mem_chart": "Son 24 saatte bellek",
 	"server_self_care_ok": "sorunsuz",
-	"server_self_care_bad": "sorun bulundu"
+	"server_self_care_bad": "sorun bulundu",
+	"cache_busy": "Aynı anda çok fazla okuma sürüyor. Birkaç saniye sonra yeniden deneyin.",
+	"selfupdate_error_unsigned": "Bu sürüm imzalı değil ya da SHA-256 dosyası yok; kurulmaz."
 }

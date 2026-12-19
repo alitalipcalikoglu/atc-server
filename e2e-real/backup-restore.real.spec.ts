@@ -1,0 +1,340 @@
+// A real backup and restore: the panel's own code (runBackup, restoreFiles, restoreItem) against the
+// installed agent, restic, Docker and a managed PostgreSQL. A static site, a single container with a
+// named volume and a managed database get data, are backed up into a throw-away local repository,
+// changed afterwards and restored item by item; what comes back is compared with what was saved.
+// Everything it makes carries the `atc-real-test-` prefix and is removed at the end, also on failure.
+// It only reads what else is on the server: the backup is limited to its own site and container.
+import { execFileSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import {
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	readlinkSync,
+	rmSync,
+	unlinkSync,
+	writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { Db } from '#lib/server/db/index.js';
+import type { OpName, OpParams, OpResult } from '#lib/shared/agent/ops.js';
+
+const SOCKET = process.env.AGENT_SOCKET ?? '/run/atc-server/agent.sock';
+const PANEL_ENV = '/etc/atc-server/panel.env';
+type State = { dataDir: string; appKey: string; db: Db | null };
+const state = vi.hoisted((): State => ({ dataDir: '', appKey: '', db: null }));
+
+vi.mock('#lib/server/config.js', async (importActual) => {
+	const actual = (await importActual<typeof import('#lib/server/config.js')>()).config;
+	return {
+		config: {
+			...actual,
+			AGENT_SOCKET: process.env.AGENT_SOCKET ?? '/run/atc-server/agent.sock',
+			get APP_KEY() {
+				return state.appKey;
+			},
+			get DATA_DIR() {
+				return state.dataDir;
+			},
+			get DATABASE_URL() {
+				return `${state.dataDir}/panel.db`;
+			}
+		}
+	};
+});
+vi.mock('#lib/server/db/index.js', async (importActual) => ({
+	...(await importActual<typeof import('#lib/server/db/index.js')>()),
+	getDb: () => state.db
+}));
+/**
+ * The real agent for everything but the web server: the Caddy config is built from the whole panel
+ * database and replaces the server's own, and the certificate sync removes every pair it is not
+ * given. From this test's database that would take every real site of the server offline.
+ */
+const caddyCalls = vi.hoisted((): { op: string; params: unknown }[] => []);
+vi.mock('#lib/server/agent/client.js', async (importActual) => {
+	const actual = await importActual<typeof import('#lib/server/agent/client.js')>();
+	const call = <N extends OpName>(
+		op: N,
+		params: OpParams<N>,
+		opts?: Parameters<typeof actual.agent.call>[2]
+	): Promise<OpResult<N>> => {
+		if (!op.startsWith('caddy.')) return actual.agent.call(op, params, opts);
+		caddyCalls.push({ op, params });
+		return Promise.resolve({ ok: true, warnings: [] } as unknown as OpResult<N>);
+	};
+	return { ...actual, agent: { call } };
+});
+
+import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { agent } from '#lib/server/agent/client.js';
+import {
+	connectRepo,
+	getPlan,
+	lastRun,
+	listDockerSources,
+	listRestores,
+	listRuns,
+	restoreFiles,
+	runBackup,
+	setPlan
+} from '#lib/server/backups.js';
+import type { BackupRepo } from '#lib/server/backup-repos.js';
+import { sourceTag } from '#lib/server/backup-docker.js';
+import { createDatabase, getDatabase, provisionDatabase } from '#lib/server/databases.js';
+import { createContainer } from '#lib/server/docker.js';
+import { follow, type Job } from '#lib/server/jobs.js';
+import { restoreItem } from '#lib/server/restore-item.js';
+import { provisionSite, runSiteDeploy, siteDir } from '#lib/server/site-deploy.js';
+import { createSite, getSite } from '#lib/server/sites.js';
+
+const ready = existsSync(SOCKET) && process.getuid?.() === 0;
+if (!ready)
+	console.warn(
+		`backup-restore.real: skipped, it needs root and the agent socket ${SOCKET} (an installed ATC Server)`
+	);
+
+const NAME = `atc-real-test-${randomBytes(3).toString('hex')}`;
+const BOX = `${NAME}-box`;
+const VOLUME = `${NAME}-vol`;
+const lines: string[] = [];
+const run = (job: Job) => follow(job, (l) => lines.push(l));
+const docker = (...args: string[]) =>
+	execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const quietly = (work: () => unknown) => {
+	try {
+		work();
+	} catch {
+		// already gone
+	}
+};
+
+/** Every file, folder and link under `dir`: its content hash or link target, by relative path. */
+function tree(dir: string, prefix = ''): Record<string, string> {
+	const out: Record<string, string> = {};
+	for (const name of readdirSync(join(dir, prefix)).sort()) {
+		const rel = join(prefix, name);
+		const st = lstatSync(join(dir, rel));
+		if (st.isSymbolicLink()) out[rel] = `link ${readlinkSync(join(dir, rel))}`;
+		else if (st.isDirectory()) Object.assign(out, { [rel]: 'dir' }, tree(dir, rel));
+		else
+			out[rel] = createHash('sha256')
+				.update(readFileSync(join(dir, rel)))
+				.digest('hex');
+	}
+	return out;
+}
+const volumePath = () => docker('volume', 'inspect', '-f', '{{.Mountpoint}}', VOLUME);
+
+let base = '';
+let db: Db;
+let repo: BackupRepo;
+let siteId = '';
+let dbId = '';
+const saved: { site: Record<string, string>; volume: Record<string, string>; rows: string } = {
+	site: {},
+	volume: {},
+	rows: ''
+};
+const psql = (sql: string) => {
+	const row = getDatabase(dbId, db)!;
+	return docker(
+		'exec',
+		row.containerName,
+		'psql',
+		'-qAt',
+		'-v',
+		'ON_ERROR_STOP=1',
+		'-U',
+		row.dbUser!,
+		'-d',
+		row.dbName!,
+		'-c',
+		sql
+	);
+};
+
+describe.skipIf(!ready)('a real backup, restored item by item', () => {
+	beforeAll(async () => {
+		base = mkdtempSync(join(tmpdir(), `${NAME}-`));
+		state.dataDir = `${base}/data`;
+		// the backup carries the server's panel.env: secrets of this database are written with its key
+		const env = existsSync(PANEL_ENV) ? readFileSync(PANEL_ENV, 'utf8') : '';
+		state.appKey = /^APP_KEY=["']?([^"'\s]+)/m.exec(env)?.[1] ?? randomBytes(32).toString('base64');
+		db = createDb(`${state.dataDir}/panel.db`);
+		runMigrations(db);
+		state.db = db;
+
+		// the installer fetches restic; a server where that failed gets it the way the Backups page does
+		if (!(await agent.call('restic.status', {})).installed)
+			await agent.call('restic.install', {}, { timeoutMs: 600_000 });
+		// a repository of its own and a plan that keeps to what this test made
+		({ repo } = await connectRepo(
+			{ kind: 'local', path: `${base}/repo`, password: randomBytes(12).toString('hex') },
+			NAME,
+			{ db }
+		));
+		setPlan(
+			{
+				...getPlan(db),
+				enabled: false,
+				includeData: true,
+				includeApps: false,
+				includeSites: true,
+				includeDatabases: true,
+				includeDocker: true,
+				// the server's other sites are none of this test's business
+				exclude: ['/srv/sites/*', `!/srv/sites/${NAME}`]
+			},
+			db
+		);
+
+		// 1. a static site with an uploaded release
+		const site = createSite(
+			{
+				name: NAME,
+				domains: [`${NAME}.test`],
+				kind: 'static',
+				tls: 'none',
+				spa: false
+			},
+			db
+		);
+		siteId = site.id;
+		expect(siteId).toBe(NAME);
+		await provisionSite(site);
+		const src = `${base}/upload/www`;
+		mkdirSync(`${src}/assets`, { recursive: true });
+		writeFileSync(`${src}/index.html`, '<h1>saved</h1>\n');
+		writeFileSync(`${src}/about.html`, '<p>about</p>\n');
+		writeFileSync(`${src}/assets/blob.bin`, randomBytes(64 * 1024));
+		execFileSync('tar', ['-czf', `${base}/upload/site.tar.gz`, '-C', `${base}/upload`, 'www']);
+		const deployed = await runSiteDeploy(
+			site,
+			{ kind: 'archive', actor: 'test', archivePath: `${base}/upload/site.tar.gz` },
+			{ db }
+		);
+		expect(deployed).toMatchObject({ status: 'ok' });
+		saved.site = tree(siteDir(siteId));
+
+		// 2. a container made in the panel with a named volume
+		await run(
+			createContainer({
+				name: BOX,
+				image: 'alpine:latest',
+				// as PID 1 a bare sleep ignores SIGTERM and every stop would wait out its timeout
+				cmd: ['sh', '-c', 'trap "exit 0" TERM; sleep infinity & wait'],
+				env: {},
+				ports: [],
+				volumes: [{ name: VOLUME, path: '/data' }],
+				restartPolicy: 'no',
+				networks: ['atc']
+			})
+		);
+		mkdirSync(`${volumePath()}/nested`, { recursive: true });
+		writeFileSync(`${volumePath()}/state.txt`, 'saved state\n');
+		writeFileSync(`${volumePath()}/nested/blob.bin`, randomBytes(32 * 1024));
+		saved.volume = tree(volumePath());
+
+		// 3. a managed PostgreSQL with rows
+		const row = createDatabase({ name: NAME, engine: 'postgres', expose: false }, db);
+		dbId = row.id;
+		await run(provisionDatabase(row));
+		psql(
+			"create table item (id int primary key, label text not null); insert into item values (1, 'one'), (2, 'two'), (3, 'three')"
+		);
+		saved.rows = psql('select id, label from item order by id');
+
+		// the backup, then the files snapshot opened the way the Backups page does it
+		await run(
+			runBackup('manual', {
+				db,
+				repoIds: [repo.id],
+				docker: async (d) => (await listDockerSources(d)).filter((s) => s.name === BOX)
+			})
+		);
+		const files = lastRun('files', db, repo.id);
+		expect(files).toMatchObject({ status: 'ok' });
+		expect(listRuns(50, db).filter((r) => r.status === 'failed')).toEqual([]);
+		await run(restoreFiles(repo, files!.snapshotId!, [], { db }));
+	});
+
+	afterAll(() => {
+		quietly(() => docker('rm', '-f', BOX));
+		if (dbId) quietly(() => docker('rm', '-f', `atc-db-${dbId}`));
+		for (const v of docker('volume', 'ls', '-q', '--filter', `name=${NAME}`).split('\n'))
+			if (v.includes(NAME)) quietly(() => docker('volume', 'rm', '-f', v));
+		// the site and what a restore in place sets aside next to it
+		if (siteId && existsSync('/srv/sites'))
+			for (const f of readdirSync('/srv/sites'))
+				if (f === siteId || f.startsWith(`${siteId}.`))
+					rmSync(`/srv/sites/${f}`, { recursive: true, force: true });
+		if (base) rmSync(base, { recursive: true, force: true });
+		state.db?.$client.close();
+	});
+
+	const opened = () => {
+		const [restore] = listRestores(db);
+		expect(restore).toBeDefined();
+		return restore;
+	};
+
+	it('brings back the files of a site, changed and deleted ones', async () => {
+		const live = `${siteDir(siteId)}/current`;
+		writeFileSync(`${live}/index.html`, '<h1>changed</h1>\n');
+		unlinkSync(`${live}/about.html`);
+		writeFileSync(`${live}/new.html`, 'not in the backup\n');
+		expect(tree(siteDir(siteId))).not.toEqual(saved.site);
+
+		await run(restoreItem(opened(), { kind: 'site', id: siteId }, 'test', { db }));
+		expect(tree(siteDir(siteId))).toEqual(saved.site);
+		expect(readFileSync(`${live}/index.html`, 'utf8')).toBe('<h1>saved</h1>\n');
+		expect(getSite(siteId, db)).toMatchObject({ domains: JSON.stringify([`${NAME}.test`]) });
+		// the web server got a config with the site in it
+		const loads = caddyCalls.filter((c) => c.op === 'caddy.config.load');
+		expect(JSON.stringify(loads.at(-1)?.params)).toContain(`${NAME}.test`);
+		expect(readdirSync('/srv/sites').filter((f) => f.startsWith(`${siteId}.`))).toEqual([]);
+	});
+
+	it('brings back the volume of a container', async () => {
+		writeFileSync(`${volumePath()}/state.txt`, 'changed after the backup\n');
+		writeFileSync(`${volumePath()}/extra.txt`, 'not in the backup\n');
+		expect(tree(volumePath())).not.toEqual(saved.volume);
+
+		await run(
+			restoreItem(
+				opened(),
+				{ kind: 'docker', id: sourceTag({ kind: 'container', name: BOX }) },
+				'test',
+				{
+					db
+				}
+			)
+		);
+		expect(tree(volumePath())).toEqual(saved.volume);
+		expect(
+			docker('inspect', '-f', '{{.State.Running}} {{index .Config.Labels "atc.kind"}}', BOX)
+		).toBe('true container');
+		expect(docker('exec', BOX, 'cat', '/data/state.txt')).toBe('saved state');
+	});
+
+	it('brings back the rows of a managed database', async () => {
+		psql("update item set label = 'changed' where id = 1; delete from item where id = 2");
+		psql("insert into item values (4, 'four')");
+		expect(psql('select id, label from item order by id')).not.toBe(saved.rows);
+
+		await run(restoreItem(opened(), { kind: 'database', id: dbId }, 'test', { db }));
+		expect(psql('select id, label from item order by id')).toBe(saved.rows);
+		expect(saved.rows).toBe('1|one\n2|two\n3|three');
+		// one volume left: the one in use before the restore is deleted once the new one answers
+		const volumes = docker('volume', 'ls', '-q', '--filter', `name=atc-db-${dbId}-data`).split(
+			'\n'
+		);
+		expect(volumes).toEqual([getDatabase(dbId, db)!.volume]);
+	});
+});

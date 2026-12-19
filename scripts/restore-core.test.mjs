@@ -1,0 +1,246 @@
+// The panel restore (scripts/lib/restore-core.mjs) on real SQLite files, through every way it can
+// fail: the disk filling up, a crash or a power cut half way, the panel not starting, a broken
+// configuration in the backup. After each one the panel's database and configuration must be whole:
+// the old state, or the restored one.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+	Crash,
+	MARKER,
+	pendingRestore,
+	RestoreFailed,
+	restorePanel,
+	undoRestore
+} from './lib/restore-core.mjs';
+
+const Database = createRequire(import.meta.url)('better-sqlite3');
+
+/** A machine: a live WAL database and a configuration, plus a backup of another state. */
+function machine() {
+	const root = mkdtempSync(join(tmpdir(), 'atc-restore-'));
+	const db = join(root, 'var/panel.db');
+	const confDir = join(root, 'etc');
+	const backupDir = join(root, 'backups');
+	const archive = join(root, 'archive');
+	for (const d of [join(root, 'var'), confDir, backupDir, join(archive, 'etc')])
+		mkdirSync(d, { recursive: true });
+	// the live database: WAL mode, the last write still in the WAL
+	const live = new Database(db);
+	live.pragma('journal_mode = WAL');
+	live.pragma('wal_autocheckpoint = 0');
+	live.exec('create table setting (key text primary key, value text)');
+	live.prepare('insert into setting values (?, ?)').run('state', 'old');
+	live.prepare('insert into setting values (?, ?)').run('late', 'only in the wal');
+	live.close();
+	writeFileSync(join(confDir, 'panel.env'), 'APP_KEY=old\n');
+	writeFileSync(join(confDir, 'agent.env'), 'X=old\n');
+	// the backup: another state
+	const b = new Database(join(archive, 'panel.db'));
+	b.exec(
+		"create table setting (key text primary key, value text); insert into setting values ('state', 'restored')"
+	);
+	b.close();
+	writeFileSync(join(archive, 'etc/panel.env'), 'APP_KEY=restored\n');
+	const running = { panel: true, starts: 0 };
+	const deps = {
+		db,
+		confDir,
+		backupDir,
+		Database,
+		stop: () => (running.panel = false),
+		start: () => {
+			running.panel = true;
+			running.starts++;
+		},
+		healthy: async () =>
+			running.panel && readFileSync(join(confDir, 'panel.env'), 'utf8') !== 'APP_KEY=broken\n',
+		owner: () => undefined
+	};
+	const state = () => {
+		const d = new Database(db, { readonly: true });
+		try {
+			return {
+				db: Object.fromEntries(
+					d
+						.prepare('select key, value from setting')
+						.all()
+						.map((r) => [r.key, r.value])
+				),
+				check: d.pragma('integrity_check', { simple: true }),
+				conf: readFileSync(join(confDir, 'panel.env'), 'utf8'),
+				panel: running.panel
+			};
+		} finally {
+			d.close();
+		}
+	};
+	const old = {
+		db: { state: 'old', late: 'only in the wal' },
+		check: 'ok',
+		conf: 'APP_KEY=old\n',
+		panel: true
+	};
+	return { root, archive, deps, state, old, running };
+}
+
+test('restores the backup and keeps the state before it aside', async () => {
+	const m = machine();
+	try {
+		const { before } = await restorePanel(m.archive, m.deps);
+		assert.deepEqual(m.state(), {
+			db: { state: 'restored' },
+			check: 'ok',
+			conf: 'APP_KEY=restored\n',
+			panel: true
+		});
+		// a file the backup does not have stays
+		assert.equal(readFileSync(join(m.deps.confDir, 'agent.env'), 'utf8'), 'X=old\n');
+		// the copy aside holds the old database with what was only in its WAL
+		const aside = new Database(join(before, 'panel.db'), { readonly: true });
+		assert.equal(
+			aside.prepare("select value from setting where key = 'late'").pluck().get(),
+			'only in the wal'
+		);
+		aside.close();
+		assert.equal(pendingRestore(m.deps.backupDir), null);
+	} finally {
+		rmSync(m.root, { recursive: true, force: true });
+	}
+});
+
+// the old restore deleted the database first: a copy that failed left the panel with nothing
+test('the disk filling up while the database is written leaves the old state', async () => {
+	const m = machine();
+	try {
+		const full = Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+		await assert.rejects(
+			restorePanel(m.archive, {
+				...m.deps,
+				fault: (step) => {
+					if (step === 'database') throw full;
+				}
+			}),
+			(e) => e instanceof RestoreFailed && e.undone && /ENOSPC/.test(e.message)
+		);
+		assert.deepEqual(m.state(), m.old);
+		assert.equal(pendingRestore(m.deps.backupDir), null);
+	} finally {
+		rmSync(m.root, { recursive: true, force: true });
+	}
+});
+
+test('the disk filling up before anything changed starts the panel as it was', async () => {
+	const m = machine();
+	try {
+		await assert.rejects(
+			restorePanel(m.archive, {
+				...m.deps,
+				fault: (step) => {
+					if (step === 'save') throw new Error('ENOSPC');
+				}
+			}),
+			(e) => e instanceof RestoreFailed && e.undone
+		);
+		assert.deepEqual(m.state(), m.old);
+		assert.deepEqual(readdirSync(m.deps.backupDir), []);
+	} finally {
+		rmSync(m.root, { recursive: true, force: true });
+	}
+});
+
+test('a panel that does not come back puts the old state back', async () => {
+	const m = machine();
+	try {
+		let first = true;
+		const deps = {
+			...m.deps,
+			// the restored panel does not start; the old one does
+			healthy: async () => {
+				const ok = !first;
+				first = false;
+				return ok;
+			}
+		};
+		await assert.rejects(
+			restorePanel(m.archive, deps),
+			(e) => e instanceof RestoreFailed && e.undone
+		);
+		assert.deepEqual(m.state(), m.old);
+	} finally {
+		rmSync(m.root, { recursive: true, force: true });
+	}
+});
+
+test('a broken configuration in the backup puts the old one back', async () => {
+	const m = machine();
+	try {
+		writeFileSync(join(m.archive, 'etc/panel.env'), 'APP_KEY=broken\n');
+		writeFileSync(join(m.archive, 'etc/new.env'), 'ONLY=in the backup\n');
+		await assert.rejects(
+			restorePanel(m.archive, m.deps),
+			(e) => e instanceof RestoreFailed && e.undone
+		);
+		assert.deepEqual(m.state(), m.old);
+		// exactly the old configuration: what the backup brought goes too
+		assert.equal(existsSync(join(m.deps.confDir, 'new.env')), false);
+	} finally {
+		rmSync(m.root, { recursive: true, force: true });
+	}
+});
+
+// a power cut half way: the process is gone, the marker stays; the next run finishes the way back
+for (const step of ['database', 'config', 'start'])
+	test(`a power cut before the ${step} step is undone by the next run`, async () => {
+		const m = machine();
+		try {
+			await assert.rejects(
+				restorePanel(m.archive, {
+					...m.deps,
+					fault: (s) => {
+						if (s === step) throw new Crash('power cut');
+					}
+				}),
+				Crash
+			);
+			m.running.panel = false;
+			assert.ok(pendingRestore(m.deps.backupDir));
+			// every file is whole whatever the step: the database opens and checks out
+			assert.equal(m.state().check, 'ok');
+			// a new restore refuses to start over an unfinished one
+			await assert.rejects(restorePanel(m.archive, m.deps), /did not finish/);
+			assert.equal(await undoRestore(m.deps), true);
+			assert.deepEqual(m.state(), m.old);
+			assert.equal(existsSync(join(m.deps.backupDir, MARKER)), false);
+		} finally {
+			rmSync(m.root, { recursive: true, force: true });
+		}
+	});
+
+test('keeps the last three copies of the state before a restore', async () => {
+	const m = machine();
+	try {
+		for (let i = 0; i < 5; i++)
+			await restorePanel(m.archive, {
+				...m.deps,
+				now: () => new Date(Date.UTC(2026, 11, 20, 10, i))
+			});
+		assert.equal(
+			readdirSync(m.deps.backupDir).filter((f) => f.startsWith('before-restore-')).length,
+			3
+		);
+	} finally {
+		rmSync(m.root, { recursive: true, force: true });
+	}
+});

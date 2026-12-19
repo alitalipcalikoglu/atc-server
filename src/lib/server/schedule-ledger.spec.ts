@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('#lib/server/notify/events.js', () => ({ fire: vi.fn() }));
 
 import { createDb, runMigrations } from './db/index.js';
-import { dbLedger, scheduleStates } from './schedule-ledger.js';
+import { CUT_SHORT, dbLedger, scheduleStates } from './schedule-ledger.js';
 import { schedule, startScheduler, stopScheduler, tick } from './scheduler.js';
 import { fire } from '#lib/server/notify/events.js';
 
@@ -55,12 +55,68 @@ describe('scheduled runs on record', () => {
 		);
 		const rows = Object.fromEntries(scheduleStates(db).map((r) => [r.task, r]));
 		expect(rows['maintenance.prune']).toMatchObject({ status: 'ok', interruptions: 1, runs: 2 });
-		expect(rows.backup).toMatchObject({ status: 'interrupted', interruptions: 1 });
+		expect(rows.backup).toMatchObject({
+			status: 'failed',
+			error: CUT_SHORT,
+			interruptions: 1,
+			failures: 1
+		});
 		// handled once: the next tick does not repeat or report it again
 		vi.mocked(fire).mockClear();
 		tick(new Date('2026-12-19T09:01:00Z'));
 		await settle();
 		expect(ran).toEqual(['prune']);
 		expect(fire).not.toHaveBeenCalled();
+	});
+
+	// the runs cut short were marked interrupted at boot and lost if the panel stopped again before
+	// the first tick dealt with them
+	it('keeps a run cut short through a second stop before it was dealt with', async () => {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		const first = dbLedger(db);
+		first.started('maintenance.prune', new Date('2026-12-19T04:45:00Z'));
+		first.started('backup', new Date('2026-12-19T03:00:00Z'));
+		// a start that stops again before its first tick
+		startScheduler(undefined, dbLedger(db));
+		stopScheduler();
+		const ran: string[] = [];
+		startScheduler(undefined, dbLedger(db));
+		schedule('maintenance.prune', '45 4 * * *', () => (ran.push('prune'), Promise.resolve()));
+		schedule('backup', '0 3 * * *', () => Promise.resolve(), { rerun: false });
+		vi.mocked(fire).mockClear();
+		tick(new Date('2026-12-19T09:00:00Z'));
+		await settle();
+		expect(ran).toEqual(['prune']);
+		expect(fire).toHaveBeenCalledWith(
+			'schedule.interrupted',
+			'backup',
+			expect.anything(),
+			expect.anything()
+		);
+		// counted once, not once per start
+		const rows = Object.fromEntries(scheduleStates(db).map((r) => [r.task, r]));
+		expect(rows.backup.interruptions).toBe(1);
+	});
+
+	// the task registered again with new settings while it ran stayed "running" for good: every
+	// later match was skipped
+	it('runs a task again after its settings changed while it ran', async () => {
+		startScheduler();
+		let finish = (): void => undefined;
+		const ran: string[] = [];
+		schedule('backup', '* * * * *', () => {
+			ran.push('old');
+			return new Promise<void>((r) => (finish = r));
+		});
+		tick(new Date('2026-12-19T10:00:00Z'));
+		schedule('backup', '* * * * *', () => (ran.push('new'), Promise.resolve()));
+		// still running: skipped
+		tick(new Date('2026-12-19T10:01:00Z'));
+		finish();
+		await settle();
+		tick(new Date('2026-12-19T10:02:00Z'));
+		await settle();
+		expect(ran).toEqual(['old', 'new']);
 	});
 });

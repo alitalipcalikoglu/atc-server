@@ -6,6 +6,9 @@ import { scheduleState } from '#lib/server/db/schema.js';
 import { fire } from '#lib/server/notify/events.js';
 import type { Ledger } from '#lib/server/scheduler.js';
 
+/** The error a run cut short by the panel stopping is left with. */
+export const CUT_SHORT = 'cut short: the panel stopped while it ran';
+
 export type ScheduleState = typeof scheduleState.$inferSelect;
 
 export function dbLedger(db: Db = getDb()): Ledger {
@@ -38,13 +41,17 @@ export function dbLedger(db: Db = getDb()): Ledger {
 				.run();
 		},
 		interrupted() {
-			const rows = db
-				.update(scheduleState)
+			db.update(scheduleState)
 				.set({ status: 'interrupted', interruptions: sql`${scheduleState.interruptions} + 1` })
 				.where(eq(scheduleState.status, 'running'))
-				.returning({ task: scheduleState.task })
-				.all();
-			return rows.map((r) => r.task);
+				.run();
+			// marked now or at an earlier start that ended before the run was repeated or reported
+			return db
+				.select({ task: scheduleState.task })
+				.from(scheduleState)
+				.where(eq(scheduleState.status, 'interrupted'))
+				.all()
+				.map((r) => r.task);
 		},
 		cutShort(task) {
 			fire(
@@ -57,6 +64,16 @@ export function dbLedger(db: Db = getDb()): Ledger {
 				},
 				{ db }
 			);
+			// told: the next start does not report it again
+			db.update(scheduleState)
+				.set({
+					status: 'failed',
+					finishedAt: new Date().toISOString(),
+					error: CUT_SHORT,
+					failures: sql`${scheduleState.failures} + 1`
+				})
+				.where(eq(scheduleState.task, task))
+				.run();
 		}
 	};
 }

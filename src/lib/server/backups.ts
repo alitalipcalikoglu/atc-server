@@ -32,7 +32,7 @@ import { formatBytes } from '#lib/format.js';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { backupRun, dbDump } from '#lib/server/db/schema.js';
-import { startJob, type Job } from '#lib/server/jobs.js';
+import { startJob, untilDone, type Job } from '#lib/server/jobs.js';
 import { log } from '#lib/server/log.js';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
 import { schedule } from '#lib/server/scheduler.js';
@@ -1048,30 +1048,16 @@ export function pullDatabaseDump(
 export function registerSchedules(db: Db = getDb()): void {
 	const plan = getPlan(db);
 	const configured = listRepos(db).some((r) => r.scheduled);
+	// the run is written down as done when the job ends, as failed when it fails or cannot start
+	// (another backup running, the heavy line full): not when it was handed to the job line
 	// a backup cut short is not started again on its own: the admin is told and decides
 	schedule(
 		'backup',
 		plan.enabled && configured ? plan.cron : '',
-		() => {
-			try {
-				return Promise.resolve(runBackup('schedule', { db }));
-			} catch (e) {
-				log.warn({ err: e }, 'scheduled backup skipped');
-				return Promise.resolve();
-			}
-		},
+		() => untilDone(() => runBackup('schedule', { db })),
 		{ rerun: false }
 	);
-	schedule(
-		'backup.check',
-		plan.enabled && configured && plan.checkCron ? plan.checkCron : '',
-		() => {
-			try {
-				return Promise.resolve(runCheck('schedule', { db }));
-			} catch (e) {
-				log.warn({ err: e }, 'scheduled check skipped');
-				return Promise.resolve();
-			}
-		}
+	schedule('backup.check', plan.enabled && configured && plan.checkCron ? plan.checkCron : '', () =>
+		untilDone(() => runCheck('schedule', { db }))
 	);
 }

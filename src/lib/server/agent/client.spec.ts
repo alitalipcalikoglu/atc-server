@@ -64,8 +64,7 @@ describe('agent client', () => {
 
 	// a second restart of a unit was refused by the agent with an English message on a Turkish page
 	it('says which resource is busy in the page language', () => {
-		expect(resourceBusyText({ resource: 'service:nginx' })).toContain('nginx');
-		expect(resourceBusyText({ resource: 'service:nginx' })).not.toContain('service:');
+		expect(resourceBusyText({ resource: 'nginx' })).toContain('nginx');
 		expect(resourceBusyText(undefined)).toBeNull();
 	});
 });

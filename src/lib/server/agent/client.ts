@@ -14,7 +14,7 @@ import { agentCallTimes } from '#lib/server/self-stats.js';
 export function resourceBusyText(detail: unknown): string | null {
 	const r = (detail as { resource?: unknown } | null | undefined)?.resource;
 	if (typeof r !== 'string') return null;
-	return m.agent_error_resource_busy({ name: r.slice(r.indexOf(':') + 1) });
+	return m.agent_error_resource_busy({ name: r });
 }
 
 /** What code that calls the agent needs of it: tests pass a fake with this shape. */

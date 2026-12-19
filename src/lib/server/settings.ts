@@ -162,6 +162,8 @@ export const settingSchemas = {
 					prerelease: z.boolean(),
 					downloadUrl: z.string(),
 					sha256: z.string().nullable(),
+					// a check saved before releases were signed has none
+					signatureUrl: z.string().nullable().default(null),
 					htmlUrl: z.string()
 				})
 				.nullable(),

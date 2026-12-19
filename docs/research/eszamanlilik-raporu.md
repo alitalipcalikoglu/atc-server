@@ -336,3 +336,22 @@ GitHub Actions'taki 5 dakikalık testte ajanın RSS'i 28,8 MB arttı. 30 dakikal
 
 - 24 ve 72 saatlik uzun koşuların sonuçları `docs/research/uzun-yuk-testi.md` dosyasına yazılacak.
 - Gerçek bir amd64 sunucuda uzun test: **yapılmadı (sunucu yok).** amd64'te kurulum, güncelleme, gerçek geri yükleme ve 5 dakikalık yük testi her gönderimde GitHub Actions'ta çalışıyor.
+
+## 9. Faz 47: kalan yarış ve tutarlılık açıkları (2026-12-20)
+
+Kullanıcının 15 maddelik incelemesinden. Her biri regresyon testli.
+
+| Konu | Sorun | Çözüm |
+|---|---|---|
+| Zamanlanmış yedek ve doğrulama | İş sıraya girince "başarılı" yazılıyordu | `untilDone`: iş bitince yazılır; başarısızlık ve başlayamama "başarısız" |
+| Ayarı değişen görev | Yeni görev nesnesi eskinin "çalışıyor" bayrağını kopyalıyordu; bayrak hiç inmiyordu | Çalışan iş ada göre ayrı tutuluyor; biten çalıştırma yalnızca kendi kaydını siliyor |
+| Kurtarma sırasında ikinci kesinti | "interrupted" işaretlenen görev bir sonraki açılışta bulunmuyordu | Ele alınmamış "interrupted" kayıtlar her açılışta yeniden okunuyor; bildirilen kayıt "failed" oluyor |
+| Ağır iş iptali | Sıraya girmeden iptal edilen işin sinyali kaçırılıyordu | İş başlamadan ve yuva alındıktan sonra sinyal denetleniyor |
+| Docker kilidi | Ad, kısa ve tam kimlik ayrı kilitti; yığın ve kapsayıcı birbirini görmüyordu | Kimlik tam ID'ye çözülüyor; yığın paylaşımlı/özel kilit |
+| Önbellek | Bitmemiş yüklemelerin sayısı sınırsızdı | Önbellek başına 8, toplam 64 |
+| İş günlüğü | Yalnızca satır sayısı sınırlıydı | Satır 2 KiB, iş 256 KiB |
+| DNS zaman aşımı | Zaman aşımı yalnızca HTTP isteğini kapsıyordu | Çözümleme ve istek tek bir süreden harcıyor |
+| VPN | Bazı değişikliklerde geri alma yoktu; geri alma yalnızca veritabanını düzeltiyordu | Her değişiklik kendi satırını geri koyuyor, ardından önceki durum sunucuya yeniden uygulanıyor |
+| Komut satırı kurulum | Sağlık denetimi kurulumu durdurmuyordu | Ön deneme (veritabanı kopyası, ayrı port), sonra sağlık denetimi ve otomatik geri dönüş |
+| Komut satırı geri yükleme | Mevcut veritabanı siliniyordu | Kenara kopya, atomik değiştirme, hata ve kesintide geri alma (`--undo`) |
+| Sürüm paketi | İmza yoktu; SHA-256 yoksa kurulum sürüyordu | GitHub Actions imzalıyor, kurulum imza ve SHA-256 olmadan durur |

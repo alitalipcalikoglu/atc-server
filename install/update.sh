@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Self-update runner. Started by the agent as a transient systemd unit so that restarting the agent
 # and the panel does not kill it. Writes its state to $STATE as JSON and its output to $LOG.
-#   update.sh --id <id> (--from <dir> | --url <tarball> [--sha256 <hex>]) [--token-file <f>]
+#   update.sh --id <id> (--from <dir> | --url <tarball> --sha256 <hex> --sig-url <signature>) [--token-file <f>]
 #   update.sh --id <id> --switch <release dir>      # roll back / forward to an existing release
 set -uo pipefail
 
@@ -71,6 +71,14 @@ for table in snap["tables"].values():
 PY
 }
 
+# A release archive is signed by the release workflow on GitHub (its key lives only there); the
+# public half ships in every release as install/release-signing.pub. The running release's copy is
+# what a download is checked against: a release that is not signed by that key is never installed.
+verify_release() { # verify_release <file> <signature> <allowed signers file>
+	[ -s "$2" ] && [ -s "$3" ] &&
+		ssh-keygen -Y verify -f "$3" -I atc-server-release -n atc-server-release -s "$2" <"$1" >/dev/null 2>&1
+}
+
 # Keeps the newest <n> pre-update snapshots.
 prune_snapshots() { # prune_snapshots <dir> <n>
 	ls -1t "$1"/pre-update-*.db 2>/dev/null | tail -n +"$(($2 + 1))" | xargs -r rm -f
@@ -82,13 +90,14 @@ APP_DIR=/opt/atc-server
 CONF_DIR=/etc/atc-server
 RUN_DIR=/run/atc-server
 LOG_DIR=/var/log/atc-server
-ID="" FROM="" URL="" SHA="" TOKEN_FILE="" SWITCH=""
+ID="" FROM="" URL="" SHA="" SIG_URL="" TOKEN_FILE="" SWITCH=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--id) ID="$2"; shift 2 ;;
 		--from) FROM="$2"; shift 2 ;;
 		--url) URL="$2"; shift 2 ;;
 		--sha256) SHA="$2"; shift 2 ;;
+		--sig-url) SIG_URL="$2"; shift 2 ;;
 		--token-file) TOKEN_FILE="$2"; shift 2 ;;
 		--switch) SWITCH="$2"; shift 2 ;;
 		*) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -202,10 +211,18 @@ if [ -n "$URL" ]; then
 	else
 		curl -fL --retry 3 -m 600 -H "Accept: application/octet-stream" -o "$TAR" "$URL" || fail "download failed"
 	fi
-	if [ -n "$SHA" ]; then
-		echo "$SHA  $TAR" | sha256sum -c --quiet || fail "checksum mismatch"
-		log "checksum ok"
+	[ -n "$SHA" ] || fail "no checksum for the release: it is not installed"
+	echo "$SHA  $TAR" | sha256sum -c --quiet || fail "checksum mismatch"
+	log "checksum ok"
+	[ -n "$SIG_URL" ] || fail "the release has no signature: it is not installed"
+	if [ -n "$TOKEN_FILE" ] && [ -s "$TOKEN_FILE" ]; then
+		curl -fsSL --retry 3 -m 60 -H "@$TOKEN_FILE" -H "Accept: application/octet-stream" -o "$TAR.sig" "$SIG_URL" || fail "signature download failed"
+	else
+		curl -fsSL --retry 3 -m 60 -H "Accept: application/octet-stream" -o "$TAR.sig" "$SIG_URL" || fail "signature download failed"
 	fi
+	verify_release "$TAR" "$TAR.sig" "$PREV/install/release-signing.pub" || fail "the release signature does not check out: it is not installed"
+	log "signature ok"
+	rm -f "$TAR.sig"
 	tar -xzf "$TAR" -C "$FROM" --strip-components=1 || fail "archive extraction failed"
 	rm -f "$TAR"
 fi

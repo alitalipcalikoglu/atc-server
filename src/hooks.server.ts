@@ -57,7 +57,15 @@ import { resumeQueueOnBoot } from '#lib/server/job-queue.js';
 // registers its queue handler: queued pushes start again after a restart
 import '#lib/server/deploy-hooks.js';
 
-if (!building) {
+// A trial start of a new release before it goes live (install.sh): its migrations run on a copy of
+// the database and it answers /api/health; nothing that reaches outside starts (no scheduler, no
+// Caddy or VPN apply, no samplers or notifications), the live panel keeps doing all of that.
+const preflight = process.env.ATC_PREFLIGHT === '1';
+if (!building && preflight) {
+	migrateOnBoot();
+	log.info('trial start: migrations done, background work left to the live panel');
+}
+if (!building && !preflight) {
 	migrateOnBoot();
 	// once per install: before any request is served, so the rewrite holds nobody up
 	const vacuumMs = turnOnIncrementalVacuum(getDb());

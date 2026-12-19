@@ -97,8 +97,52 @@ describe('updates', () => {
 		);
 		expect(info).toMatchObject({
 			version: '1.0.5',
-			downloadUrl: 'https://api.github.com/repos/x/y/releases/assets/1'
+			downloadUrl: 'https://api.github.com/repos/x/y/releases/assets/1',
+			signatureUrl: null
 		});
+		const asset = (name: string, id: number) => ({
+			name,
+			url: `https://api.github.com/repos/x/y/releases/assets/${id}`,
+			browser_download_url: `https://github.com/x/y/releases/download/v1.0.6/${name}`,
+			size: 10
+		});
+		expect(
+			toReleaseInfo(
+				rel('v1.0.6', {
+					assets: [
+						asset('atc-server-1.0.6.tar.gz', 1),
+						asset('atc-server-1.0.6.tar.gz.sha256', 2),
+						asset('atc-server-1.0.6.tar.gz.sig', 3)
+					]
+				})
+			).signatureUrl
+		).toBe('https://api.github.com/repos/x/y/releases/assets/3');
+	});
+
+	// a release without a signature or checksum was downloaded and installed all the same
+	it('starts no update of a release that is not signed or has no checksum', async () => {
+		const calls: unknown[] = [];
+		const a = { call: (op: string) => (calls.push(op), Promise.resolve({ ok: true, id: 'x' })) };
+		const release = {
+			version: '1.2.0',
+			tag: 'v1.2.0',
+			name: '',
+			notes: '',
+			publishedAt: '',
+			prerelease: false,
+			downloadUrl: 'https://api.github.com/repos/me/panel/releases/assets/9',
+			sha256: 'a'.repeat(64),
+			signatureUrl: null,
+			htmlUrl: ''
+		};
+		await expect(startUpdate(release, { agent: a as never, db })).rejects.toThrow();
+		await expect(
+			startUpdate(
+				{ ...release, sha256: null, signatureUrl: 'https://x.test/s.sig' },
+				{ agent: a as never, db }
+			)
+		).rejects.toThrow();
+		expect(calls).toEqual([]);
 	});
 
 	it('stores the source with an encrypted token that blank updates keep', () => {
@@ -150,6 +194,7 @@ describe('updates', () => {
 				prerelease: false,
 				downloadUrl: 'https://api.github.com/repos/me/panel/releases/assets/9',
 				sha256: 'a'.repeat(64),
+				signatureUrl: 'https://api.github.com/repos/me/panel/releases/assets/10',
 				htmlUrl: ''
 			},
 			{ agent: a, db }
@@ -162,6 +207,7 @@ describe('updates', () => {
 					kind: 'url',
 					url: 'https://api.github.com/repos/me/panel/releases/assets/9',
 					sha256: 'a'.repeat(64),
+					signatureUrl: 'https://api.github.com/repos/me/panel/releases/assets/10',
 					token: 'tok'
 				}
 			}

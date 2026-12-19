@@ -1,0 +1,56 @@
+# A pushed version tag becomes a GitHub release: the archive is built here, its SHA-256 written and
+# it is signed with the release key, which lives only in this repository's secrets
+# (RELEASE_SIGNING_KEY, made by scripts/release-key.mjs). install.sh and the panel's self-update
+# install nothing without both.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version and notes
+        id: v
+        run: |
+          v=$(node -p "require('./package.json').version")
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME does not match package.json $v"; exit 1; }
+          grep -q "^## \[$v\]" CHANGELOG.md || { echo "CHANGELOG.md has no section for $v"; exit 1; }
+          awk -v v="$v" '/^## \[/{p = ($0 ~ "^## \\[" v "\\]")} p' CHANGELOG.md | tail -n +2 > "$RUNNER_TEMP/notes.md"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Archive
+        run: |
+          name="atc-server-${{ steps.v.outputs.version }}.tar.gz"
+          mkdir -p dist
+          git archive --format=tar.gz --prefix="atc-server-${{ steps.v.outputs.version }}/" -o "dist/$name" HEAD
+          (cd dist && sha256sum "$name" > "$name.sha256")
+      - name: Sign
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          [ -n "$RELEASE_SIGNING_KEY" ] || { echo "RELEASE_SIGNING_KEY is not set"; exit 1; }
+          name="dist/atc-server-${{ steps.v.outputs.version }}.tar.gz"
+          umask 077
+          key="$RUNNER_TEMP/release-key"
+          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key"
+          ssh-keygen -Y sign -q -f "$key" -n atc-server-release "$name"
+          rm -f "$key"
+          # checked against the public key the releases carry, as install.sh and update.sh check it
+          ssh-keygen -Y verify -f install/release-signing.pub -I atc-server-release -n atc-server-release \
+            -s "$name.sig" < "$name"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --title "ATC Server ${{ steps.v.outputs.version }}" --notes-file "$RUNNER_TEMP/notes.md"
+          fi

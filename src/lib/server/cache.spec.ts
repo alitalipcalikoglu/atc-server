@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Cached, bustScope, resetCaches } from './cache.js';
+import {
+	CacheBusyError,
+	Cached,
+	MAX_LOADS_PER_CACHE,
+	bustScope,
+	cacheLoads,
+	resetCaches
+} from './cache.js';
 
 describe('Cached', () => {
 	afterEach(() => {
@@ -86,5 +93,32 @@ describe('Cached', () => {
 		expect(c.size).toBe(3);
 		c.sweep(Date.now() + 2_500);
 		expect(c.size).toBe(0);
+	});
+
+	// finished values were capped, loads under way were not: a burst with different arguments
+	// started one load each, every one holding its sockets and memory
+	it('refuses a load past its limit of loads under way, and starts again once they end', async () => {
+		const gates: (() => void)[] = [];
+		const c = new Cached(
+			't.loads',
+			[],
+			60_000,
+			(n: number) => new Promise<number>((r) => gates.push(() => r(n)))
+		);
+		const first = Array.from({ length: MAX_LOADS_PER_CACHE }, (_, i) => c.get(i));
+		await expect(c.get(99)).rejects.toBeInstanceOf(CacheBusyError);
+		// joining one under way is no new load
+		expect(c.get(0)).toBe(first[0]);
+		// a page asking with a deadline goes on without it
+		expect(await c.within(10, 99)).toBeNull();
+		// a load let go of by a refresh still counts until it ends
+		c.invalidate();
+		await expect(c.get(100)).rejects.toBeInstanceOf(CacheBusyError);
+		for (const g of gates) g();
+		await Promise.all(first);
+		expect(cacheLoads()).toBe(0);
+		const next = c.get(99);
+		gates.at(-1)?.();
+		await expect(next).resolves.toBe(99);
 	});
 });

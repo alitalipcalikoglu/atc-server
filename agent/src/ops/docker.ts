@@ -9,6 +9,7 @@ import { constants } from 'node:fs';
 import { writeFile, mkdir, stat } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { defineOp } from './registry.ts';
+import { lockResolvers } from '../resource-lock.ts';
 import { exec } from '../exec.ts';
 import { platform } from '../os/index.ts';
 import { jobStep, stream } from './stream.ts';
@@ -505,6 +506,20 @@ export async function inspectLogPath(id: string): Promise<string | null> {
 async function inspect(id: string): Promise<RawInspect> {
 	return json<RawInspect>(await api('GET', `/containers/${encodeURIComponent(id)}/json`));
 }
+
+// a container named, by short id or by full id is one resource to the agent's lock
+lockResolvers.container = async (ref) => {
+	try {
+		const c = await inspect(ref);
+		return {
+			id: c.Id,
+			name: c.Name.replace(/^\//, ''),
+			project: c.Config.Labels?.['com.docker.compose.project'] ?? null
+		};
+	} catch {
+		return null;
+	}
+};
 
 defineOp('docker.container.inspect', async ({ id }) => {
 	const c = await inspect(id);

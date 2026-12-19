@@ -11,6 +11,7 @@ import type { OpParams } from '#lib/shared/agent/ops.js';
 import { vpnGuards, vpnNames } from './access.js';
 import { fakeVpnAgent } from './fake.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
+import { log } from '#lib/server/log.js';
 import {
 	devicePsk,
 	getVpn,
@@ -79,6 +80,24 @@ export function applyVpn(
 
 export const VPN_APPLY_JOB = 'vpn.apply';
 
+/** Applies what the panel holds once more, without the stopped job's signal; reports, never throws. */
+async function restorePrevious(
+	db: Db,
+	then: ((signal: AbortSignal) => Promise<unknown>) | undefined,
+	emit: (line: string) => void
+): Promise<void> {
+	const signal = new AbortController().signal;
+	try {
+		await applyVpn(db, vpnAgent(), signal);
+		await then?.(signal);
+		emit('the previous state is applied');
+	} catch (e) {
+		// the next change and the apply at the next start try again
+		log.error({ err: e }, 'vpn: the previous state could not be applied');
+		emit(`the previous state could not be applied: ${e instanceof Error ? e.message : String(e)}`);
+	}
+}
+
 /**
  * The VPN apply as a job the page can follow and stop (it may wait for other firewall work and take
  * minutes): `then` runs after it (Caddy), `undo` puts the change back when either fails.
@@ -95,7 +114,13 @@ export function startVpnApply(
 				await applyVpn(db, vpnAgent(), signal);
 				await then?.(signal);
 			} catch (err) {
-				undo?.();
+				if (undo) {
+					// the server may hold half of the change (the firewall done, WireGuard not): what
+					// the panel holds goes back first, then the server is brought back to it
+					undo();
+					emit('the change failed or was stopped: applying the previous state again');
+					await restorePrevious(db, then, emit);
+				}
 				throw err;
 			}
 			emit('applied');

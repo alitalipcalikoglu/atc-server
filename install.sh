@@ -2,7 +2,8 @@
 # ATC Server installer for Ubuntu 22.04 / 24.04 / 26.04 and Debian 12 / 13 (amd64, arm64). Run as root.
 #   curl -fsSL <url>/install.sh | sudo bash -s -- [--release vX.Y.Z] [--repo owner/name] [--token-file f]
 #   sudo ./install.sh --from /path/to/checkout [--yes] [--port N] [--domain example.com]
-# The release is a GitHub release asset atc-server-<version>.tar.gz (+ optional .sha256). A private
+# The release is a GitHub release asset atc-server-<version>.tar.gz with its .sha256 and .sig (signed
+# by the release workflow; the key below checks it). Without both it is not installed. A private
 # repository needs a token: --token-file <file> or ATC_GITHUB_TOKEN in the environment.
 # Idempotent: re-running updates the app and keeps /etc/atc-server.
 set -euo pipefail
@@ -12,7 +13,9 @@ APP_DIR=/opt/atc-server
 CONF_DIR=/etc/atc-server
 DATA_DIR=/var/lib/atc-server
 PANEL_USER=atc-panel
-RELEASE_URL="${ATC_RELEASE_URL:-}"
+# The public half of the release signing key (install/release-signing.pub, written by
+# scripts/release-key.mjs; a test keeps the two equal).
+RELEASE_SIGNER_LINE='atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEVZnHK8/o3ITu6B9r0xUPymTLw5N5pkgWOzXlGooln'
 REPO="${ATC_REPO:-alitalipcalikoglu/atc-server}"
 RELEASE="${ATC_RELEASE:-latest}"
 TOKEN="${ATC_GITHUB_TOKEN:-${GITHUB_TOKEN:-}}"
@@ -122,43 +125,95 @@ if [ -n "$FROM" ]; then
 else
 	hdr=$(mktemp); chmod 600 "$hdr"
 	[ -n "$TOKEN" ] && printf 'Authorization: Bearer %s\n' "$TOKEN" > "$hdr"
-	sha_url=""
-	if [ -z "$RELEASE_URL" ]; then
-		if [ "$RELEASE" = latest ]; then api="https://api.github.com/repos/$REPO/releases/latest"
-		else api="https://api.github.com/repos/$REPO/releases/tags/$RELEASE"; fi
-		log "Sürüm aranıyor: $REPO ($RELEASE)"
-		meta=$(curl -fsSL -H "@$hdr" -H "Accept: application/vnd.github+json" "$api") \
-			|| die "sürüm bilgisi alınamadı: $api (özel depo için --token-file verin)."
-		RELEASE_URL=$(printf '%s' "$meta" | node -e '
-			const r = JSON.parse(require("fs").readFileSync(0, "utf8"));
-			const a = (r.assets ?? []).find((x) => /^atc-server-.*\.tar\.gz$/.test(x.name));
-			if (!a) process.exit(2);
-			const s = (r.assets ?? []).find((x) => x.name === a.name + ".sha256");
-			process.stdout.write(a.url + "\n" + (s ? s.url : "") + "\n" + r.tag_name);' ) \
-			|| die "sürümde atc-server-<sürüm>.tar.gz dosyası yok."
-		sha_url=$(printf '%s' "$RELEASE_URL" | sed -n 2p)
-		log "Sürüm: $(printf '%s' "$RELEASE_URL" | sed -n 3p)"
-		RELEASE_URL=$(printf '%s' "$RELEASE_URL" | sed -n 1p)
-	fi
-	log "Sürüm indiriliyor: $RELEASE_URL"
-	curl -fL --retry 3 -m 600 -H "@$hdr" -H "Accept: application/octet-stream" -o "$stage/release.tar.gz" "$RELEASE_URL" \
-		|| die "indirme başarısız."
-	if [ -n "$sha_url" ]; then
-		want=$(curl -fsSL -H "@$hdr" -H "Accept: application/octet-stream" "$sha_url" | awk '{print $1}')
-		echo "$want  $stage/release.tar.gz" | sha256sum -c --quiet || die "sha256 uyuşmuyor."
-		log "sha256 doğrulandı"
-	fi
-	rm -f "$hdr"
+	if [ "$RELEASE" = latest ]; then api="https://api.github.com/repos/$REPO/releases/latest"
+	else api="https://api.github.com/repos/$REPO/releases/tags/$RELEASE"; fi
+	log "Sürüm aranıyor: $REPO ($RELEASE)"
+	meta=$(curl -fsSL -H "@$hdr" -H "Accept: application/vnd.github+json" "$api") \
+		|| die "sürüm bilgisi alınamadı: $api (özel depo için --token-file verin)."
+	urls=$(printf '%s' "$meta" | node -e '
+		const r = JSON.parse(require("fs").readFileSync(0, "utf8"));
+		const a = (r.assets ?? []).find((x) => /^atc-server-.*\.tar\.gz$/.test(x.name));
+		if (!a) process.exit(2);
+		const side = (ext) => (r.assets ?? []).find((x) => x.name === a.name + ext)?.url ?? "";
+		process.stdout.write([a.url, side(".sha256"), side(".sig"), r.tag_name].join("\n"));' ) \
+		|| die "sürümde atc-server-<sürüm>.tar.gz dosyası yok."
+	tar_url=$(printf '%s' "$urls" | sed -n 1p)
+	sha_url=$(printf '%s' "$urls" | sed -n 2p)
+	sig_url=$(printf '%s' "$urls" | sed -n 3p)
+	log "Sürüm: $(printf '%s' "$urls" | sed -n 4p)"
+	[ -n "$sha_url" ] || die "sürümün SHA-256 dosyası yok; kurulmaz."
+	[ -n "$sig_url" ] || die "sürüm imzalı değil (.sig yok); kurulmaz."
+	get() { curl -fsSL --retry 3 -H "@$hdr" -H "Accept: application/octet-stream" "$@"; }
+	log "Sürüm indiriliyor"
+	get -m 600 -o "$stage/release.tar.gz" "$tar_url" || die "indirme başarısız."
+	want=$(get -m 60 "$sha_url" | awk '{print $1}') || die "SHA-256 dosyası indirilemedi."
+	echo "$want  $stage/release.tar.gz" | sha256sum -c --quiet || die "SHA-256 uyuşmuyor; kurulmaz."
+	log "SHA-256 doğrulandı"
+	get -m 60 -o "$stage/release.tar.gz.sig" "$sig_url" || die "imza indirilemedi."
+	printf '%s\n' "$RELEASE_SIGNER_LINE" > "$stage/allowed_signers"
+	ssh-keygen -Y verify -f "$stage/allowed_signers" -I atc-server-release -n atc-server-release \
+		-s "$stage/release.tar.gz.sig" < "$stage/release.tar.gz" >/dev/null 2>&1 \
+		|| die "sürüm imzası doğrulanamadı; kurulmaz."
+	log "Yayıncı imzası doğrulandı"
+	rm -f "$hdr" "$stage/release.tar.gz.sig" "$stage/allowed_signers"
 	tar -xzf "$stage/release.tar.gz" -C "$stage" --strip-components=1 && rm -f "$stage/release.tar.gz"
 fi
 version=$(node -p "require('$stage/package.json').version")
 release="$APP_DIR/releases/$version-$(date -u +%Y%m%d%H%M%S)"
 log "Derleme ($version)"
 (cd "$stage" && npm ci --no-audit --no-fund --loglevel=error && npm run build --silent && npm prune --omit=dev --no-audit --no-fund --loglevel=error) \
-	|| die "derleme başarısız."
+	|| { rm -rf "$stage"; die "derleme başarısız; etkin sürüm değişmedi."; }
+chown -R root:root "$stage"
+chmod -R a+rX "$stage"
+
+# ---- trial start, then the switch ---------------------------------------------------------------
+# The release in use (empty on a first installation) and the database it runs on. The database
+# functions are the self-update's (install/update.sh): one copy of that logic.
+PREV="$(readlink -f "$APP_DIR/current" 2>/dev/null || true)"
+ATC_UPDATE_LIB=1 . "$stage/install/update.sh"
+DB="$(db_path "$CONF_DIR")"
+SNAPSHOT=""
+# The panel's /api/health on <port> answers ok with <version>, and the sign-in page renders.
+answers() { # answers <port> <version>
+	local body
+	body="$(curl -fsS -m 3 "http://127.0.0.1:$1/api/health" 2>/dev/null || true)"
+	printf '%s' "$body" | grep -q '"ok":true' && printf '%s' "$body" | grep -q "\"version\":\"$2\"" &&
+		[ "$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$1/login")" -lt 500 ]
+}
+# Starts a release on a free port with a copy of the database, as the panel user, with the trial
+# flag (migrations only, nothing that reaches outside); succeeds when it answers in time.
+preflight() { # preflight <release dir>
+	local dir port pid ok=1 envs
+	dir="$(mktemp -d "$DATA_DIR/.preflight.XXXXXX")"
+	db_snapshot "$PREV" "$DB" "$dir/panel.db" || { rm -rf "$dir"; return 1; }
+	chown -R "$PANEL_USER:$PANEL_USER" "$dir"
+	port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+	mapfile -t envs < <(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$CONF_DIR/panel.env")
+	(cd "$1" && exec runuser -u "$PANEL_USER" -- env "${envs[@]}" DATABASE_URL="$dir/panel.db" DATA_DIR="$dir" \
+		PORT="$port" HOST=127.0.0.1 ATC_PREFLIGHT=1 "$APP_DIR/runtime/node/bin/node" --max-old-space-size=256 \
+		server/index.mjs) >"$dir/log" 2>&1 &
+	pid=$!
+	for _ in $(seq 1 60); do
+		sleep 1
+		if answers "$port" "$version"; then ok=0; break; fi
+		kill -0 "$pid" 2>/dev/null || break
+	done
+	kill "$pid" 2>/dev/null || true
+	wait "$pid" 2>/dev/null || true
+	[ "$ok" = 0 ] || tail -n 30 "$dir/log" >&2
+	rm -rf "$dir"
+	return "$ok"
+}
+if [ -n "$PREV" ] && [ -f "$DB" ]; then
+	log "Ön deneme: $version, veritabanının bir kopyasıyla ayrı bir portta açılıyor"
+	preflight "$stage" || { rm -rf "$stage"; die "$version ön denemede açılmadı; etkin sürüm değişmedi ($(basename "$PREV"))."; }
+	log "Ön deneme geçti"
+	install -d -m 0750 /var/backups/atc-server
+	SNAPSHOT="/var/backups/atc-server/pre-update-cli-$(date -u +%Y%m%dT%H%M%SZ).db"
+	db_snapshot "$PREV" "$DB" "$SNAPSHOT" || die "geri alma için veritabanı kopyası alınamadı; etkin sürüm değişmedi."
+	prune_snapshots /var/backups/atc-server 3
+fi
 mv "$stage" "$release"
-chown -R root:root "$release"
-chmod -R a+rX "$release"
 ln -sfn "$release" "$APP_DIR/current"
 
 bash "$release/install/prune-releases.sh" "$APP_DIR"
@@ -200,6 +255,34 @@ systemctl restart atc-agent atc-panel
 systemctl enable caddy >/dev/null 2>&1 || true
 # a reload keeps the hosted sites answering; a new unit file needs a restart
 systemctl "$caddy_verb" caddy || systemctl restart caddy
-sleep 2
+
+# ---- the new panel must answer; otherwise back to the release that ran -----------------------------
+panel_port="$(sed -n 's/^PORT=//p' "$CONF_DIR/panel.env" | head -1)"
+panel_port="${panel_port:-3900}"
+healthy() { # healthy <version>
+	for _ in $(seq 1 45); do sleep 2; answers "$panel_port" "$1" && return 0; done
+	return 1
+}
+if ! healthy "$version"; then
+	journalctl -u atc-panel -n 30 --no-pager >&2 || true
+	[ -n "$PREV" ] && [ -d "$PREV" ] || die "panel $version sağlıklı açılmadı (journalctl -u atc-panel)."
+	prev_version="$(node -p "require('$PREV/package.json').version" 2>/dev/null || echo ?)"
+	log "Panel $version sağlıklı açılmadı; $prev_version sürümüne dönülüyor"
+	install -m 0644 "$PREV/install/atc-agent.service" /etc/systemd/system/atc-agent.service
+	install -m 0644 "$PREV/install/atc-panel.service" /etc/systemd/system/atc-panel.service
+	systemctl daemon-reload
+	ln -sfn "$PREV" "$APP_DIR/current"
+	# the new release's migrations may have changed the schema the old one reads
+	if [ -n "$SNAPSHOT" ] && schema_changed "$PREV" "$release"; then
+		systemctl stop atc-panel
+		stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+		db_restore "$SNAPSHOT" "$DB" "$stamp" && log "veritabanı güncelleme öncesine döndü; yenisi $DB.failed-$stamp" \
+			|| log "veritabanı geri yüklenemedi; kopya: $SNAPSHOT"
+	fi
+	systemctl restart atc-agent atc-panel
+	healthy "$prev_version" || die "$version sağlıklı açılmadı ve $prev_version da açılamadı (journalctl -u atc-panel)."
+	die "$version sağlıklı açılmadı; $prev_version sürümüne dönüldü."
+fi
+log "Panel $version sağlıklı"
 (cd "$release" && node scripts/doctor.mjs) || true
 (cd "$release" && node scripts/setup.mjs --print-setup-token)

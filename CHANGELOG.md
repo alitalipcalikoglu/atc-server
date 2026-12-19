@@ -4,6 +4,36 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Güvenlik
+
+- Sürüm paketleri artık yayıncı imzalı. Paketi GitHub Actions oluşturuyor ve imzalıyor; imza anahtarı yalnızca GitHub'da gizli değer olarak duruyor. Kurulum betiği ve panelin kendi güncellemesi, paketi hem SHA-256 hem imzayla doğruluyor. İkisinden biri yoksa ya da tutmazsa paket kurulmuyor. Doğrulama OpenSSH'nin `ssh-keygen` aracıyla yapılıyor; yeni bağımlılık yok. 1.29.0 ve öncesi imzasız olduğundan bu sürümler artık `install.sh --release` ile kurulamıyor.
+
+### Değişenler
+
+- Komut satırından kurulum ve güncelleme (`install.sh`, `npm run update`) artık yeni sürümü etkin yapmadan önce deniyor. Yeni sürüm, veritabanının bir kopyasıyla ayrı bir portta açılıyor; sağlık denetimine ve giriş sayfasına cevap vermezse etkin sürüm hiç değişmiyor. Geçişten sonra panel sağlıklı açılmazsa önceki sürüme otomatik dönülüyor; yeni sürüm veritabanı şemasını değiştirdiyse veritabanı da güncelleme öncesine dönüyor. Sağlık denetimi başarısız olursa kurulum hatayla bitiyor.
+- `npm run restore` artık mevcut veritabanını silmiyor:
+  - Eski veritabanı ve ayarlar önce kenara kopyalanıyor; son 3 kopya saklanıyor.
+  - Her dosya yanına yazılıp atomik olarak yerine taşınıyor.
+  - Disk dolması, servis açılmaması ya da bozuk ayar gibi bir hatada eski hâl kendiliğinden geri konuyor.
+  - Elektrik kesintisinde `npm run restore -- --undo` yarım kalan işlemi geri alıyor; `npm run doctor` bu durumu gösteriyor.
+- Zamanlanmış yedek ve yedek doğrulama, iş sıraya alındığında değil gerçekten bittiğinde başarılı sayılıyor. Başarısız olan ya da başlayamayan çalıştırma (örneğin elle başlatılmış bir yedek sürerken) zamanlayıcı kaydına başarısız olarak yazılıyor.
+- Çalışırken ayarları değiştirilen zamanlanmış görev artık "çalışıyor" durumunda takılı kalmıyor ve sonraki çalıştırmaları atlanmıyor.
+- Yarıda kalan zamanlanmış görevler, kurtarılmadan önce panel yeniden kapanırsa da kaybolmuyor; bir sonraki açılışta yeniden ele alınıyor.
+- VPN:
+  - Erişim kuralı ya da cihaz değişikliği güvenlik duvarına uygulanamazsa veya iş durdurulursa, panel tam olarak o değişikliği geri alıyor. Aynı anda yapılmış başka bir değişiklik etkilenmiyor.
+  - Ardından önceki durum sunucuya (WireGuard, güvenlik duvarı, Caddy) yeniden uygulanıyor. Böylece panelde görünen erişim politikasıyla sunucudaki politika her zaman aynı kalıyor.
+- Ajanın Docker kilidi:
+  - Bir kapsayıcı adıyla, kısa kimliğiyle ya da tam kimliğiyle çağrılsa da tek kaynak sayılıyor.
+  - Bir Compose yığını işlemi sürerken yığındaki kapsayıcılara, kapsayıcı işlemi sürerken de yığına komut gönderilemiyor.
+  - Aynı yığındaki farklı kapsayıcılar ise aynı anda yönetilebiliyor.
+- Ağır iş sırasında, sıraya girmeden önce iptal edilen bir iş artık hiç başlamıyor. Önceden iptal gözden kaçıyor ve iş sonra çalışıyordu.
+- Önbellekte aynı anda süren yükleme sayısına sınır geldi: önbellek başına 8, toplam 64. Sınır aşılırsa yeni istek reddediliyor; sayfalar ise o veriyi beklemeden açılıyor.
+- İş günlükleri artık boyutla da sınırlı: satır başına 2 KiB, iş başına 256 KiB. Uzun satırlar kesiliyor, eski satırlar düşüyor.
+- Uptime denetimleri ve bildirimlerde zaman aşımı artık alan adı çözümlemesini (DNS) de kapsıyor. Cevap vermeyen bir DNS sunucusu denetimi süresinden fazla bekletemiyor. SMTP ve web push için de 10 saniyelik çözümleme sınırı var.
+- Testler:
+  - Kurulum: CI'da her gönderimde iki bozuk sürüm kuruluyor. Hiç açılmayan sürüm ön denemede reddediliyor; canlıda düşen sürümden önceki sürüme dönülüyor.
+  - Geri yükleme: disk dolması, elektrik kesintisi (üç farklı adımda), servisin açılmaması ve bozuk ayar senaryoları gerçek SQLite dosyalarıyla sınanıyor.
+
 ## [1.29.0] - 2026-12-20
 
 ### Değişenler

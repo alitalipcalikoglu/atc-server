@@ -9,6 +9,10 @@ import { detached } from '#lib/server/page-read.js';
 import * as m from '#lib/paraglide/messages.js';
 
 export const JOB_MAX_LINES = 2000;
+/** A longer line (a minified bundle, a progress bar without newlines) is cut here. */
+export const JOB_MAX_LINE_CHARS = 2048;
+/** What one job's log may hold, whatever the line count: a noisy build keeps only its tail. */
+export const JOB_MAX_CHARS = 256 * 1024;
 const KEEP_FINISHED = 20;
 
 export type JobStatus = 'running' | 'ok' | 'failed';
@@ -139,6 +143,8 @@ const heavyWaiting: (() => void)[] = [];
 let heavyPending = 0;
 
 function heavySlot(emit: (line: string) => void, signal: AbortSignal): Promise<void> {
+	// stopped before it got in line: an abort listener added now would never fire
+	if (signal.aborted) return Promise.reject(new Error(JOB_STOPPED));
 	if (heavyRunning < HEAVY_JOB_MAX) {
 		heavyRunning++;
 		return Promise.resolve();
@@ -178,10 +184,15 @@ async function inSlot<T>(
 	signal: AbortSignal,
 	run: () => Promise<T>
 ): Promise<T> {
-	if (!isHeavyJob(kind) || insideHeavy.getStore()) return run();
-	heavyPending = Math.max(0, heavyPending - 1);
+	const heavy = isHeavyJob(kind) && !insideHeavy.getStore();
+	if (heavy) heavyPending = Math.max(0, heavyPending - 1);
+	// stopped before it began (in the turn it was started): the work never starts
+	if (signal.aborted) throw new Error(JOB_STOPPED);
+	if (!heavy) return run();
 	await heavySlot(emit, signal);
 	try {
+		// stopped in the same turn the slot came free: the work does not start
+		if (signal.aborted) throw new Error(JOB_STOPPED);
 		return await insideHeavy.run(true, run);
 	} finally {
 		freeHeavySlot();
@@ -220,6 +231,8 @@ export function startJob(
 	// lines not written yet, and the sequence number of the first of them
 	let pending: string[] = [];
 	let written = 0;
+	// characters held in job.lines
+	let chars = 0;
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	const flush = (): void => {
 		if (timer) clearTimeout(timer);
@@ -227,19 +240,34 @@ export function startJob(
 		if (!pending.length) return;
 		const batch = pending;
 		pending = [];
-		stored((s) => s.append(job.id, written, batch, JOB_MAX_LINES));
+		// the database keeps what memory keeps: the same tail of lines
+		stored((s) => s.append(job.id, written, batch, Math.max(1, job.lines.length)));
 		written += batch.length;
 	};
-	const emit = (line: string): void => {
+	const emit = (raw: string): void => {
 		if (job.status !== 'running') return;
+		const line = raw.length > JOB_MAX_LINE_CHARS ? `${raw.slice(0, JOB_MAX_LINE_CHARS)} …` : raw;
 		if (store) {
 			pending.push(line);
 			timer ??= setTimeout(flush, FLUSH_MS);
 		}
 		job.lines.push(line);
-		if (job.lines.length > JOB_MAX_LINES) {
-			job.lines.splice(0, job.lines.length - JOB_MAX_LINES);
-			job.dropped++;
+		chars += line.length;
+		let drop = 0;
+		while (
+			job.lines.length - drop > 1 &&
+			(job.lines.length - drop > JOB_MAX_LINES || chars > JOB_MAX_CHARS)
+		)
+			chars -= job.lines[drop++]?.length ?? 0;
+		if (drop) {
+			job.lines.splice(0, drop);
+			job.dropped += drop;
+		}
+		// lines dropped before they were written are never written (a burst between two flushes)
+		if (pending.length > job.lines.length) {
+			const skip = pending.length - job.lines.length;
+			pending.splice(0, skip);
+			written += skip;
 		}
 		notify(job.id, { type: 'line', line });
 	};
@@ -337,6 +365,15 @@ export function follow(job: Job, emit: (line: string) => void): Promise<unknown>
 			else fail(new Error(e.error ?? e.status));
 		});
 	});
+}
+
+/**
+ * Starts a job and settles when it ends, for a caller that must know the outcome (a scheduled run
+ * is written down as done when its job ends, not when it was handed over). Its failure, or why it
+ * could not start (a conflict, the heavy line full), is thrown.
+ */
+export async function untilDone(start: () => Job): Promise<unknown> {
+	return follow(start(), () => undefined);
 }
 
 /** Test hook. */

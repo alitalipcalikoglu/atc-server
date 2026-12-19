@@ -1,0 +1,56 @@
+// An Ed25519 key pair in OpenSSH's own formats, made in memory with the platform crypto: the private
+// key as `ssh-keygen -Y sign` reads it, the public key as an allowed-signers line for `-Y verify`.
+// Used for the release signing key (scripts/release-key.mjs) and its tests.
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
+
+/** The identity and namespace of release signatures (`ssh-keygen -I … -n …`). */
+export const RELEASE_SIGNER = 'atc-server-release';
+
+const u32 = (n) => {
+	const b = Buffer.alloc(4);
+	b.writeUInt32BE(n);
+	return b;
+};
+const str = (v) => {
+	const b = Buffer.isBuffer(v) ? v : Buffer.from(v);
+	return Buffer.concat([u32(b.length), b]);
+};
+
+/** A new key pair: `privateKey` (OpenSSH PEM text) and `publicKey` (`ssh-ed25519 AAAA…`). */
+export function ed25519KeyPair(comment = RELEASE_SIGNER) {
+	const { privateKey } = generateKeyPairSync('ed25519');
+	const jwk = privateKey.export({ format: 'jwk' });
+	const seed = Buffer.from(jwk.d, 'base64url');
+	const pub = Buffer.from(jwk.x, 'base64url');
+	const pubBlob = Buffer.concat([str('ssh-ed25519'), str(pub)]);
+	const check = randomBytes(4);
+	let secret = Buffer.concat([
+		check,
+		check,
+		str('ssh-ed25519'),
+		str(pub),
+		str(Buffer.concat([seed, pub])),
+		str(comment)
+	]);
+	// padded to the cipher block size (8 for "none") with 1, 2, 3…
+	const pad = (8 - (secret.length % 8)) % 8;
+	secret = Buffer.concat([secret, Buffer.from(Array.from({ length: pad }, (_, i) => i + 1))]);
+	const body = Buffer.concat([
+		Buffer.from('openssh-key-v1\0'),
+		str('none'),
+		str('none'),
+		str(''),
+		u32(1),
+		str(pubBlob),
+		str(secret)
+	]).toString('base64');
+	const lines = body.match(/.{1,70}/g) ?? [];
+	return {
+		privateKey: `-----BEGIN OPENSSH PRIVATE KEY-----\n${lines.join('\n')}\n-----END OPENSSH PRIVATE KEY-----\n`,
+		publicKey: `ssh-ed25519 ${pubBlob.toString('base64')}`
+	};
+}
+
+/** The allowed-signers line `ssh-keygen -Y verify` checks release signatures against. */
+export const allowedSigner = (publicKey) =>
+	`${RELEASE_SIGNER} namespaces="${RELEASE_SIGNER}" ${publicKey}`;

@@ -80,10 +80,40 @@ export type TargetPolicy = {
 	hostSuffixes?: string[];
 };
 
-/** Parses and resolves the URL; returns the addresses the socket may connect to. */
+/** How long a name may take to resolve when the caller gives no time of its own. */
+export const DNS_TIMEOUT_MS = 10_000;
+
+/**
+ * The host's addresses, or a refusal once `ms` have passed. The system resolver cannot be stopped;
+ * the caller stops waiting for it, so a name server that does not answer cannot hold an uptime
+ * check or a notification past its own time.
+ */
+async function resolveWithin(host: string, ms: number): Promise<string[]> {
+	let timer: NodeJS.Timeout | undefined;
+	const late = new Promise<never>((_, fail) => {
+		timer = setTimeout(
+			() => fail(new UnsafeTargetError(`resolving ${host} took longer than ${ms} ms`)),
+			ms
+		);
+	});
+	try {
+		const found = await Promise.race([
+			lookup(host, { all: true }).catch(() => {
+				throw new UnsafeTargetError(`cannot resolve ${host}`);
+			}),
+			late
+		]);
+		return found.map((r) => r.address);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+/** Parses and resolves the URL within `timeoutMs`; returns the addresses the socket may connect to. */
 export async function checkTarget(
 	url: string,
-	policy: TargetPolicy = {}
+	policy: TargetPolicy = {},
+	timeoutMs = DNS_TIMEOUT_MS
 ): Promise<{ url: URL; addresses: string[] }> {
 	let u: URL;
 	try {
@@ -104,13 +134,7 @@ export async function checkTarget(
 		throw new UnsafeTargetError(`host ${host} is not an allowed push service`);
 	let addresses: string[];
 	if (isIP(host)) addresses = [host];
-	else {
-		try {
-			addresses = (await lookup(host, { all: true })).map((r) => r.address);
-		} catch {
-			throw new UnsafeTargetError(`cannot resolve ${host}`);
-		}
-	}
+	else addresses = await resolveWithin(host, timeoutMs);
 	if (!addresses.length) throw new UnsafeTargetError(`cannot resolve ${host}`);
 	if (!policy.allowPrivate) {
 		const bad = addresses.find((a) => !isPublicAddress(a));
@@ -195,15 +219,18 @@ export async function safeFetch(
 ): Promise<SafeResponse> {
 	const timeoutMs = init.timeoutMs ?? 10_000;
 	const cap = init.maxBytes ?? RESPONSE_CAP;
-	const { url: u, addresses } = await checkTarget(url, policy);
-	const dispatcher = pinnedDispatcher(addresses, timeoutMs);
+	// one time for the whole call: resolving the name spends from it, the request gets what is left
+	const started = Date.now();
+	const { url: u, addresses } = await checkTarget(url, policy, timeoutMs);
+	const left = Math.max(1, timeoutMs - (Date.now() - started));
+	const dispatcher = pinnedDispatcher(addresses, left);
 	try {
 		const res = await undiciFetch(u, {
 			method: init.method ?? 'POST',
 			headers: { 'user-agent': 'ATC-Server', ...init.headers },
 			body: init.body,
 			redirect: 'manual',
-			signal: AbortSignal.timeout(timeoutMs),
+			signal: AbortSignal.timeout(left),
 			dispatcher
 		});
 		let text = '';

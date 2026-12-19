@@ -1293,10 +1293,9 @@ export const ops = {
 					z.object({
 						kind: z.literal('url'),
 						url: z.url().max(2000),
-						sha256: z
-							.string()
-							.regex(/^[0-9a-f]{64}$/)
-							.optional(),
+						sha256: z.string().regex(/^[0-9a-f]{64}$/),
+						/** The archive's signature; update.sh checks it with the running release's key. */
+						signatureUrl: z.url().max(2000),
 						/** Sent as `Authorization: Bearer` from a root-only file, never on argv. */
 						token: z.string().max(500).optional()
 					}),

@@ -19,6 +19,7 @@ import {
 	type SettingValue
 } from '#lib/server/settings.js';
 import type { OpParams, OpResult } from '#lib/shared/agent/ops.js';
+import * as m from '#lib/paraglide/messages.js';
 
 export type UpdateSource = SettingValue<'update_source'>;
 export type UpdateStatus = OpResult<'panel.update.status'>;
@@ -35,6 +36,8 @@ export type ReleaseInfo = {
 	/** Release asset (tar.gz) or GitHub's tarball endpoint. */
 	downloadUrl: string;
 	sha256: string | null;
+	/** The archive's signature (`<asset>.sig`); a release without one is not installed. */
+	signatureUrl: string | null;
 	htmlUrl: string;
 };
 
@@ -125,6 +128,7 @@ export function toReleaseInfo(r: GhRelease): ReleaseInfo {
 		prerelease: r.prerelease,
 		downloadUrl: asset ? asset.url : r.tarball_url,
 		sha256: null,
+		signatureUrl: (asset && r.assets.find((a) => a.name === `${asset.name}.sig`)?.url) ?? null,
 		htmlUrl: r.html_url
 	};
 }
@@ -178,7 +182,8 @@ export async function checkForUpdate(
 			publishedAt: '2026-12-14T00:00:00Z',
 			prerelease: false,
 			downloadUrl: 'https://example.invalid/release.tar.gz',
-			sha256: null,
+			sha256: 'a'.repeat(64),
+			signatureUrl: 'https://example.invalid/release.tar.gz.sig',
 			htmlUrl: 'https://example.invalid/releases/v9.9.9'
 		};
 		const at = Date.now();
@@ -416,6 +421,8 @@ export async function startUpdate(
 ): Promise<{ id: string }> {
 	const db = deps.db ?? getDb();
 	const source = getSource(db);
+	// install.sh and update.sh refuse it as well; said here before anything starts
+	if (!target.sha256 || !target.signatureUrl) throw new Error(m.selfupdate_error_unsigned());
 	if (fake() && source.repo === 'e2e/failing') fakeState.failNext = true;
 	if (fake() && source.repo === 'e2e/slow') fakeState.slowNext = true;
 	const r = await agentOf(deps).call(
@@ -424,7 +431,8 @@ export async function startUpdate(
 			source: {
 				kind: 'url',
 				url: target.downloadUrl,
-				sha256: target.sha256 ?? undefined,
+				sha256: target.sha256,
+				signatureUrl: target.signatureUrl,
 				token: token(source) ?? undefined
 			}
 		},

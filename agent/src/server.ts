@@ -81,7 +81,7 @@ export async function handleLine(
 		});
 		return;
 	}
-	const claim = claimResources(resourcesOf(op, p.data));
+	const claim = claimResources(await resourcesOf(op, p.data));
 	if (typeof claim !== 'function') {
 		send(sock, {
 			id,

@@ -168,3 +168,54 @@ export const removeRule = (kind: VpnRuleKind, target: string, db: Db = getDb()):
 		.delete(vpnRule)
 		.where(and(eq(vpnRule.kind, kind), eq(vpnRule.target, target)))
 		.run();
+
+// ---- undo ----------------------------------------------------------------------------------------
+// A change is written first and applied after; when the apply fails or is stopped, these put back
+// what the change touched (and only that: another change made meanwhile stays), so the page and the
+// server agree on the access policy again.
+
+/** Puts the VPN settings named back as they are now. */
+export function undoSettings(keys: readonly (keyof VpnSettings)[], db: Db = getDb()): () => void {
+	const before = getVpn(db);
+	return () => {
+		const now = getVpn(db);
+		if (!before || !now) return;
+		setSetting('vpn', { ...now, ...Object.fromEntries(keys.map((k) => [k, before[k]])) }, db);
+	};
+}
+
+/** Puts a device back as it is now (its keys, its state, the rules that name it), or removes it. */
+export function undoDevice(id: string, db: Db = getDb()): () => void {
+	const row = getDevice(id, db);
+	const named = new Set(
+		listRules(db)
+			.filter((r) => ruleDevices(r)?.includes(id))
+			.map((r) => r.id)
+	);
+	return () =>
+		db.transaction(() => {
+			if (!row) {
+				removeDevice(id, db);
+				return;
+			}
+			db.insert(vpnDevice).values(row).onConflictDoUpdate({ target: vpnDevice.id, set: row }).run();
+			for (const r of listRules(db)) {
+				const ids = ruleDevices(r);
+				if (named.has(r.id) && ids && !ids.includes(id))
+					db.update(vpnRule)
+						.set({ devices: JSON.stringify([...ids, id]) })
+						.where(eq(vpnRule.id, r.id))
+						.run();
+			}
+		});
+}
+
+/** Puts a rule back as it is now, or removes it when there is none. */
+export function undoRule(kind: VpnRuleKind, target: string, db: Db = getDb()): () => void {
+	const row = getRule(kind, target, db);
+	return () =>
+		db.transaction(() => {
+			removeRule(kind, target, db);
+			if (row) db.insert(vpnRule).values(row).run();
+		});
+}

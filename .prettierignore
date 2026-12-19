@@ -19,3 +19,6 @@ bun.lockb
 *.md
 /project.inlang/
 /build-agent/
+
+# agent worktrees (local only)
+.claude/worktrees/

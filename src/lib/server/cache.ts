@@ -6,6 +6,7 @@
 import { noteCache } from '#lib/server/self-stats.js';
 import { detached } from '#lib/server/page-read.js';
 import type { RefreshScope } from '#lib/refresh.js';
+import * as m from '#lib/paraglide/messages.js';
 
 export type CacheEntry<T> = { at: number; value: T };
 
@@ -13,6 +14,24 @@ export type CacheEntry<T> = { at: number; value: T };
 type Registered = Pick<Cached<unknown, unknown[]>, 'name' | 'scopes' | 'invalidate' | 'sweep'>;
 const registry = new Set<Registered>();
 const DEFAULT_MAX_ENTRIES = 50;
+/**
+ * Loads under way at once, per cache and for all caches together. Finished values are capped by
+ * maxEntries; without this, a burst of requests with different arguments (directory listings,
+ * stats for many ids) started as many loads, each holding its sockets and memory until it ended.
+ */
+export const MAX_LOADS_PER_CACHE = 8;
+export const MAX_LOADS = 64;
+let loadsTotal = 0;
+
+/** Too many loads are under way: the request is refused rather than adding one more. */
+export class CacheBusyError extends Error {
+	constructor(readonly cache: string) {
+		super(m.cache_busy());
+	}
+}
+
+/** Loads under way in every cache (the resource budget, tests). */
+export const cacheLoads = (): number => loadsTotal;
 
 // every minute the expired entries of every cache go, so memory follows what is in use
 setInterval(() => {
@@ -22,6 +41,8 @@ setInterval(() => {
 export class Cached<T, A extends unknown[] = []> {
 	private entries = new Map<string, CacheEntry<T>>();
 	private pending = new Map<string, Promise<T>>();
+	/** Loads still running, those an invalidate() let go of included. */
+	private loads = 0;
 
 	constructor(
 		readonly name: string,
@@ -81,7 +102,17 @@ export class Cached<T, A extends unknown[] = []> {
 		let timer: NodeJS.Timeout | undefined;
 		const late = new Promise<null>((done) => (timer = setTimeout(() => done(null), ms)));
 		try {
-			const value = await Promise.race([this.get(...args).then((v) => ({ v })), late]);
+			const value = await Promise.race([
+				this.get(...args).then(
+					(v) => ({ v }),
+					// too busy to start one now: like a slow source, the page goes on without it
+					(e: unknown) => {
+						if (e instanceof CacheBusyError) return null;
+						throw e;
+					}
+				),
+				late
+			]);
 			return value && { value: value.v, at: this.peek(...args)?.at ?? Date.now() };
 		} finally {
 			clearTimeout(timer);
@@ -112,6 +143,10 @@ export class Cached<T, A extends unknown[] = []> {
 		// joining a load under way is a hit too: the source is asked once
 		noteCache(!force && running !== undefined);
 		if (running) return running;
+		if (this.loads >= MAX_LOADS_PER_CACHE || loadsTotal >= MAX_LOADS)
+			return Promise.reject(new CacheBusyError(this.name));
+		this.loads++;
+		loadsTotal++;
 		// one load answers every caller (and `within` keeps it going for the next request): it
 		// belongs to no single request, so a request that is given up does not cancel it
 		const load: Promise<T> = detached(() => this.loader(...args))
@@ -120,6 +155,8 @@ export class Cached<T, A extends unknown[] = []> {
 				return value;
 			})
 			.finally(() => {
+				this.loads--;
+				loadsTotal--;
 				if (this.pending.get(key) === load) this.pending.delete(key);
 			});
 		this.pending.set(key, load);

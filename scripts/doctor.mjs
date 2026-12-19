@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { APP_DIR, CONF_DIR, readEnv } from './lib/env.mjs';
+import { pendingRestore } from './lib/restore-core.mjs';
 
 const panelEnv = readEnv('panel');
 const agentEnv = readEnv('agent');
@@ -29,6 +30,13 @@ ok(
 	`app dir ${APP_DIR}`,
 	existsSync(`${APP_DIR}/current/build/index.js`) &&
 		existsSync(`${APP_DIR}/current/build-agent/agent.mjs`)
+);
+// a restore cut short (a crash, a power cut): `npm run restore -- --undo` finishes the way back
+const pending = pendingRestore(process.env.BACKUP_DIR ?? '/var/backups/atc-server');
+ok(
+	'no unfinished restore',
+	pending === null,
+	pending ? `${pending.before}: npm run restore -- --undo` : ''
 );
 ok('atc-agent.service active', unitActive('atc-agent'));
 ok('atc-panel.service active', unitActive('atc-panel'));

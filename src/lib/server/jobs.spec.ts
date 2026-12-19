@@ -8,6 +8,8 @@ import {
 	getJob,
 	HEAVY_JOB_MAX,
 	isHeavyJob,
+	JOB_MAX_CHARS,
+	JOB_MAX_LINE_CHARS,
 	JOB_MAX_LINES,
 	JobConflictError,
 	observeJob,
@@ -15,6 +17,7 @@ import {
 	jobHooks,
 	runningJob,
 	startJob,
+	untilDone,
 	type JobEvent
 } from './jobs.js';
 
@@ -240,5 +243,58 @@ describe('jobs registry', () => {
 		for (const g of gates) g();
 		await new Promise((r) => setTimeout(r, 10));
 		expect(ran).toBe(false);
+	});
+
+	// a stop that came before the job got in line was missed: the abort listener was added to a
+	// signal already aborted, so the job waited and later ran
+	it('never starts a job stopped before it got in line', async () => {
+		const gates: (() => void)[] = [];
+		for (let n = 0; n < HEAVY_JOB_MAX; n++)
+			startJob(`docker.pull:i${n}`, () => new Promise<void>((r) => gates.push(r)));
+		const ran: string[] = [];
+		const heavy = startJob('docker.pull:late', () => (ran.push('heavy'), Promise.resolve()), {
+			cancellable: true
+		});
+		const light = startJob('t', () => (ran.push('light'), Promise.resolve()), {
+			cancellable: true
+		});
+		// the same turn they were started in
+		cancelJob(heavy.id);
+		cancelJob(light.id);
+		await tick();
+		for (const g of gates) g();
+		await new Promise((r) => setTimeout(r, 10));
+		expect(ran).toEqual([]);
+		expect(getJob(heavy.id)).toMatchObject({ status: 'failed', error: JOB_STOPPED });
+		expect(getJob(light.id)).toMatchObject({ status: 'failed', error: JOB_STOPPED });
+		expect(heavyJobs()).toEqual({ running: 0, waiting: 0 });
+	});
+
+	// a build printing a minified bundle or a progress bar without newlines held megabytes per job
+	it('caps the log by size as well as by lines', async () => {
+		const job = startJob('t', (emit) => {
+			emit('x'.repeat(100_000));
+			for (let i = 0; i < 500; i++) emit(`${i} ${'y'.repeat(1000)}`);
+			return Promise.resolve();
+		});
+		await tick();
+		const done = getJob(job.id)!;
+		const size = done.lines.reduce((n, l) => n + l.length, 0);
+		expect(size).toBeLessThanOrEqual(JOB_MAX_CHARS);
+		expect(done.lines.every((l) => l.length <= JOB_MAX_LINE_CHARS + 2)).toBe(true);
+		expect(done.lines.at(-1)).toMatch(/^499 /);
+		expect(done.dropped + done.lines.length).toBe(501);
+	});
+
+	it('waits for a job to end when the caller must know how it went', async () => {
+		await expect(untilDone(() => startJob('t', () => Promise.resolve(7)))).resolves.toBe(7);
+		await expect(
+			untilDone(() => startJob('t', () => Promise.reject(new Error('repo locked'))))
+		).rejects.toThrow('repo locked');
+		const blocker = startJob('x', () => new Promise(() => undefined), { exclusive: true });
+		await expect(
+			untilDone(() => startJob('x', () => Promise.resolve(), { exclusive: true }))
+		).rejects.toBeInstanceOf(JobConflictError);
+		expect(blocker.status).toBe('running');
 	});
 });

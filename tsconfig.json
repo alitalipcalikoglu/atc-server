@@ -9,6 +9,8 @@
 		"src",
 		"e2e",
 		"e2e-live",
+		"e2e-real",
+		"vitest.real.config.ts",
 		"playwright.live.config.ts",
 		"vite.config.ts",
 		"prettier.config.js",

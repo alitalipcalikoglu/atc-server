@@ -33,6 +33,9 @@ import {
 	serverAddress,
 	setDeviceEnabled,
 	setupVpn,
+	undoDevice,
+	undoRule,
+	undoSettings,
 	updateVpn,
 	type VpnDeviceRow,
 	type VpnSettings
@@ -67,11 +70,11 @@ async function endpointError(host: string): Promise<string | null> {
  * job: a quick one answers in the request, a slow one goes on in the job window. `undo` puts the
  * change back when it fails.
  */
-function applyAll(db: Db = getDb(), undo?: () => void): Promise<{ jobId?: string; inTray?: true }> {
+function applyAll(db: Db, undo: () => void): Promise<{ jobId?: string; inTray?: true }> {
 	return handOver(
 		startVpnApply(db, {
 			then: () => applyCaddy(db, panelSite(), { vpn: false }),
-			...(undo ? { undo } : {})
+			undo
 		})
 	);
 }
@@ -170,8 +173,9 @@ export async function vpnSettingsAction(event: RequestEvent): Promise<Outcome> {
 		'settings',
 		'wg0',
 		async () => {
+			const undo = undoSettings(['port', 'endpoint', 'dns']);
 			updateVpn(patch);
-			return applyAll();
+			return applyAll(getDb(), undo);
 		},
 		patch
 	);
@@ -184,8 +188,9 @@ export async function vpnEnabledAction(event: RequestEvent): Promise<Outcome> {
 	if (!getVpn()) return invalid('vpnEnabled', m.vpn_error_missing());
 	const { enabled } = p.data;
 	return guarded(event, AREA, enabled ? 'enable' : 'disable', 'wg0', async () => {
+		const undo = undoSettings(['enabled']);
 		updateVpn({ enabled });
-		return { ...(await applyAll()), enabled };
+		return { ...(await applyAll(getDb(), undo)), enabled };
 	});
 }
 
@@ -228,9 +233,10 @@ export async function vpnDeviceRenewAction(event: RequestEvent): Promise<Outcome
 	const d = p.data && getDevice(p.data.id);
 	if (!vpn || !d) return invalid('vpnDeviceRenew', m.vpn_error_device_gone());
 	return guarded(event, AREA, 'device.renew', d.name, async () => {
+		const undo = undoDevice(d.id);
 		const made = renewDevice(d.id);
 		if (!made) throw new Error(m.vpn_error_device_gone());
-		const followed = await applyAll();
+		const followed = await applyAll(getDb(), undo);
 		return { ...followed, file: await deviceFile(made.device, made.privateKey, made.psk, vpn) };
 	});
 }
@@ -242,8 +248,9 @@ export async function vpnDeviceEnabledAction(event: RequestEvent): Promise<Outco
 	if (!p.data || !d) return invalid('vpnDeviceEnabled', m.vpn_error_device_gone());
 	const { enabled } = p.data;
 	return guarded(event, AREA, enabled ? 'device.enable' : 'device.disable', d.name, async () => {
+		const undo = undoDevice(d.id);
 		setDeviceEnabled(d.id, enabled);
-		return { ...(await applyAll()), enabled, name: d.name };
+		return { ...(await applyAll(getDb(), undo)), enabled, name: d.name };
 	});
 }
 
@@ -253,8 +260,9 @@ export async function vpnDeviceRemoveAction(event: RequestEvent): Promise<Outcom
 	const d = p.data && getDevice(p.data.id);
 	if (!d) return invalid('vpnDeviceRemove', m.vpn_error_device_gone());
 	return guarded(event, AREA, 'device.remove', d.name, async () => {
+		const undo = undoDevice(d.id);
 		removeDevice(d.id);
-		return { ...(await applyAll()), name: d.name };
+		return { ...(await applyAll(getDb(), undo)), name: d.name };
 	});
 }
 
@@ -341,8 +349,9 @@ export async function vpnRuleSaveAction(event: RequestEvent): Promise<Outcome> {
 		'rule.save',
 		`${kind}:${target}`,
 		async () => {
+			const undo = undoRule(kind, target, db);
 			saveRule(kind, target, devices, db);
-			return { ...(await applyAll(db)), kind, target };
+			return { ...(await applyAll(db, undo)), kind, target };
 		},
 		{ devices: devices ?? 'all' }
 	);
@@ -359,8 +368,9 @@ export async function vpnRuleRemoveAction(event: RequestEvent): Promise<Outcome>
 	if (!p.data) return invalid('vpnRuleRemove', m.error_form_invalid());
 	const { kind, target } = p.data;
 	return guarded(event, AREA, 'rule.remove', `${kind}:${target}`, async () => {
+		const undo = undoRule(kind, target);
 		removeRule(kind, target);
-		return { ...(await applyAll()), kind, target };
+		return { ...(await applyAll(getDb(), undo)), kind, target };
 	});
 }
 

@@ -13,7 +13,6 @@ type Task = {
 	cron: Cron | null;
 	expr: string;
 	run: () => Promise<unknown>;
-	running: boolean;
 	lastKey: string | null;
 	/** Running it again after a run was cut short does no harm (checks, prunes). */
 	rerun: boolean;
@@ -23,9 +22,12 @@ type Task = {
 export type Ledger = {
 	started(task: string, at: Date): void;
 	finished(task: string, at: Date, error: string | null): void;
-	/** The tasks whose last run never ended, now marked as interrupted. */
+	/**
+	 * The tasks whose last run never ended, marked as interrupted, with those marked before and not
+	 * dealt with yet: a second stop before they were repeated or reported loses none of them.
+	 */
 	interrupted(): string[];
-	/** A task cut short that is not repeated on its own: the admin is told. */
+	/** A task cut short that is not repeated on its own: the admin is told, the run marked failed. */
 	cutShort(task: string): void;
 };
 const noLedger: Ledger = {
@@ -37,6 +39,12 @@ const noLedger: Ledger = {
 let ledger: Ledger = noLedger;
 /** Tasks cut short at the last end of the panel, handled once they are registered. */
 const cut = new Set<string>();
+/**
+ * The run in progress per task name. Kept apart from the task: a task registered again while it
+ * runs (its settings changed) is a new object, and the run that ends must clear what it set, not
+ * leave the new one "running" for good (every later match skipped).
+ */
+const active = new Map<string, symbol>();
 const tasks = new Map<string, Task>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let lastTick: Date | null = null;
@@ -64,7 +72,6 @@ export function schedule(
 		cron,
 		expr,
 		run,
-		running: prev?.running ?? false,
 		lastKey: prev?.lastKey ?? null,
 		rerun
 	});
@@ -101,7 +108,7 @@ export function tick(now = new Date(), since: Date | null = null): string[] {
 		const cron = t.cron;
 		if (!minutes.some((m) => cronMatches(cron, m))) continue;
 		t.lastKey = key;
-		if (t.running) {
+		if (active.has(t.name)) {
 			log.warn({ task: t.name }, 'scheduled task still running, skipped');
 			continue;
 		}
@@ -116,7 +123,7 @@ export function tick(now = new Date(), since: Date | null = null): string[] {
 		if (!t.rerun) {
 			log.warn({ task: name }, 'scheduled task was cut short by the panel stopping');
 			note(() => ledger.cutShort(name));
-		} else if (!t.running) {
+		} else if (!active.has(name)) {
 			log.info({ task: name }, 'scheduled task cut short last time, running it again');
 			begin(t, now);
 			started.push(name);
@@ -135,7 +142,8 @@ function note(fn: () => void): void {
 }
 
 function begin(t: Task, now: Date): void {
-	t.running = true;
+	const run = Symbol(t.name);
+	active.set(t.name, run);
 	note(() => ledger.started(t.name, now));
 	void t
 		.run()
@@ -146,7 +154,9 @@ function begin(t: Task, now: Date): void {
 				note(() => ledger.finished(t.name, new Date(), e instanceof Error ? e.message : String(e)));
 			}
 		)
-		.finally(() => (t.running = false));
+		.finally(() => {
+			if (active.get(t.name) === run) active.delete(t.name);
+		});
 }
 
 /**
@@ -197,5 +207,6 @@ export function stopScheduler(): void {
 	lastTick = null;
 	tasks.clear();
 	cut.clear();
+	active.clear();
 	ledger = noLedger;
 }
