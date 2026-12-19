@@ -402,6 +402,20 @@ ownTest('restarts and stops a running app after a confirm', async ({ own }, t) =
 	await deployFromGit(page);
 	await page.goto(`/apps/${id}`);
 
+	// user request: the process controls are icons at the right of the tab row, on every tab;
+	// the runtime environment leads the overview's own row
+	const tabButtons = page.getByTestId('tab-buttons');
+	for (const name of ['Yeniden başlat…', 'Durdur…'])
+		await expect(tabButtons.getByRole('button', { name })).toBeVisible();
+	await expect(
+		page.getByTestId('process-actions').getByRole('button').first()
+	).toHaveAccessibleName('Çalışma ortamı…');
+	await page.getByRole('tab', { name: 'Günlükler' }).click();
+	await expect(page).toHaveURL(/tab=logs/);
+	await expect(tabButtons.getByRole('button', { name: 'Yeniden başlat…' })).toBeVisible();
+	await page.getByRole('tab', { name: 'Genel bakış' }).click();
+	await expect(page).toHaveURL(/tab=overview/);
+
 	await page.getByRole('button', { name: 'Yeniden başlat…' }).click();
 	const restart = page.getByRole('dialog');
 	await expect(restart).toContainText('Birkaç saniye yanıt veremez');

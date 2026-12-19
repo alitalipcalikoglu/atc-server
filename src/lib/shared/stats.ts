@@ -57,3 +57,16 @@ export function appendLive(
 	const from = Date.parse(next.at) - windowMs;
 	return [...points, next].filter((p) => Date.parse(p.at) >= from);
 }
+
+/**
+ * The top of the memory chart: the server's RAM, so the chart shows how full the machine is. A point
+ * above it (swap larger than RAM, or samples from before RAM was reduced) widens it; `undefined`
+ * (scale to the data) while the total is not known yet.
+ */
+export function memoryScale(
+	total: number,
+	points: readonly Pick<MetricPoint, 'memUsed' | 'swapUsed'>[]
+): number | undefined {
+	if (!(total > 0)) return undefined;
+	return points.reduce((top, p) => Math.max(top, p.memUsed, p.swapUsed), total);
+}

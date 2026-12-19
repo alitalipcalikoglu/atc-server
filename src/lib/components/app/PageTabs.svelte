@@ -13,7 +13,8 @@
 		onselect = (tab: T) => {
 			void goto(`?${new URLSearchParams({ tab }).toString()}`, { reset: false });
 		},
-		children
+		children,
+		buttons
 	}: {
 		tabs: readonly T[];
 		labels: Record<T, () => string>;
@@ -22,8 +23,19 @@
 		/** For a page that keeps more than the tab in its URL. */
 		onselect?: (tab: T) => void;
 		children: Snippet<[T]>;
+		/** Controls at the right end of the tab row, shown on every tab (e.g. an app's process buttons). */
+		buttons?: Snippet;
 	} = $props();
 </script>
+
+<!-- the tab bar; a page with `buttons` shows them at the right end of its row -->
+{#snippet list()}
+	<TabList>
+		{#each tabs as t (t)}
+			<Tabs.Trigger value={t} class="tap">{labels[t]()}</Tabs.Trigger>
+		{/each}
+	</TabList>
+{/snippet}
 
 <Tabs.Root
 	{value}
@@ -32,11 +44,16 @@
 		if (tab) onselect(tab);
 	}}
 >
-	<TabList>
-		{#each tabs as t (t)}
-			<Tabs.Trigger value={t} class="tap">{labels[t]()}</Tabs.Trigger>
-		{/each}
-	</TabList>
+	{#if buttons}
+		<div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
+			{@render list()}
+			<div class="ml-auto flex items-center gap-2" data-testid="tab-buttons">
+				{@render buttons()}
+			</div>
+		</div>
+	{:else}
+		{@render list()}
+	{/if}
 	{#each tabs as t (t)}
 		<Tabs.Content value={t} class="flex flex-col gap-section">
 			{#if value === t}{@render children(t)}{/if}

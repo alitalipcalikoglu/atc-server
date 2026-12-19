@@ -1444,7 +1444,7 @@
 	"apps_col_process": "Process",
 	"apps_col_status": "Status",
 	"apps_process_none": "The app has not been deployed yet; the process shows here after the first deploy.",
-	"apps_process_removed": "pm2 has no process for this app. Start looks the start file up again on the current release and sets the processes up.",
+	"apps_process_removed": "pm2 has no process for this app. The Start button right of the tabs looks the start file up again on the current release and sets the processes up.",
 	"apps_kv_pid": "Process id",
 	"apps_kv_uptime": "Uptime",
 	"apps_kv_restarts": "Restarts",

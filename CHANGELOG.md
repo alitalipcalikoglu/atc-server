@@ -31,10 +31,12 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Hatalı imzalar adres başına sınırlanır; her çağrı denetim kaydına yazılır. Uygulama ya da site silinince webhook da kaldırılır.
 
 ### Değişenler
+- Uygulama sayfasında Yeniden başlat, Yeniden yükle, Durdur ve Başlat artık simge düğmeleri olarak sekme satırının sağında duruyor ve her sekmede görünüyor. Genel bakış'ta "Çalışma ortamı…" ilk sırada. Sekme bileşeni (`PageTabs`) bunun için `buttons` alanı aldı; başka sayfalar da aynı yeri kullanabilir.
 - Uygulamanın Dağıtım sekmesinde dağıtım adımları artık açık geliyor; görmek için düğmeye basmak gerekmiyor.
 - Dağıtım adımlarının sonunda sabit bir "Başlat (pm2)" satırı var: son dağıtımda neyin başlatıldığını (ör. `package.json`, `ecosystem.config.cjs (web, worker)`) ve neyin hangi sırayla arandığını gösterir. Satırdaki "Dağıtımdan sonra başlat" anahtarı kapatılırsa dağıtım kurar, derler ve yeni sürümü bağlar ama uygulamayı başlatmaz; başlatma Genel bakış'tan yapılır. Geri alma ve yedekten dönme her zaman başlatır.
 
 ### Düzeltilenler
+- Sunucu sayfasındaki bellek grafiğinin ekseni, seçili aralıktaki en yüksek kullanıma göre ölçekleniyordu; bellek artırıldıktan sonra eski tepe değer (ör. 3.7 GB) en üstte kalıyordu. Ölçek artık sunucunun toplam belleği.
 - Kalıcı yapılan bir `ecosystem.config.*` dosyası yollarını `__dirname` ile yazıyorsa, yeniden başlatma ve dağıtım "apps[0]: relative path" hatasıyla duruyordu. Dosya artık bağlantının durduğu sürüm klasöründeymiş gibi değerlendiriliyor.
 - Kalıcı yapılan bir yapılandırma dosyası (ör. `ecosystem.config.cjs`) uygulamanın Dosyalar sekmesindeki yapılandırma dosyaları listesinden kayboluyordu. Artık "Kalıcı (shared)" etiketiyle listeleniyor; düzenleme `shared/` altındaki asıl dosyaya yapılıyor, böylece kaydetmek bağlantıyı bozmuyor.
 - Silme ve onay pencereleri artık iş bitene kadar açık kalıyor: düğme dönüyor, üstteki yükleme çubuğu ilerliyor; pencere ancak liste güncellendiğinde kapanıyor. Önceden uygulama silinirken pencere hemen kapanıyor, birkaç saniye hiçbir şey olmamış gibi görünüyordu.

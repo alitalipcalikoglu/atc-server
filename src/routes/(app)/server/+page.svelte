@@ -21,6 +21,7 @@
 	import { formatBytes, formatDateTime, formatDuration, formatPercent } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { createStatsStream } from '#lib/stats-stream.svelte.js';
+	import { memoryScale } from '#lib/shared/stats.js';
 	import {
 		appendLive,
 		RANGE_MS,
@@ -93,6 +94,11 @@
 		return () => ctrl.abort();
 	});
 
+	// the memory chart reaches to the server's RAM, not to the highest use in the range: after a RAM
+	// upgrade the old peak (near the old size) must not look like a full machine
+	const memMax = $derived(
+		memoryScale(stats?.memory.totalBytes ?? points.at(-1)?.memTotal ?? 0, points)
+	);
 	const chartRows = $derived(
 		points.map((p) => ({
 			...p,
@@ -239,6 +245,7 @@
 							data={chartRows}
 							{range}
 							format="bytes"
+							max={memMax}
 							series={[
 								{ key: 'mem', label: m.chart_series_mem(), color: 'var(--chart-2)' },
 								{ key: 'swap', label: m.chart_series_swap(), color: 'var(--chart-3)' }

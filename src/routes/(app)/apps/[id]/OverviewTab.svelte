@@ -11,10 +11,8 @@
 	import { act } from '#lib/action-url.js';
 	import {
 		canControl,
-		canReload,
 		statusKey,
 		statusTone,
-		type ActiveApp,
 		type AppSummary,
 		type ProcessRow
 	} from '#lib/apps.js';
@@ -34,8 +32,7 @@
 		currentRelease,
 		sites,
 		writes,
-		disk = null,
-		active = $bindable(null)
+		disk = null
 	}: {
 		app: AppSummary;
 		/** Every pm2 process of the app; more than one when it runs from an ecosystem file. */
@@ -46,7 +43,6 @@
 		writes: readonly { path: string; files: number }[];
 		/** Use against the app's disk limit, when it has one and quota counts it. */
 		disk?: { usedBytes: number; limitBytes: number } | null;
-		active: ActiveApp;
 	} = $props();
 
 	const key = $derived(statusKey(app.process));
@@ -125,43 +121,10 @@
 			</div>
 		{/if}
 		{#if canControl(key)}
-			<div class="flex flex-wrap items-center gap-2">
-				<Button
-					type="button"
-					variant="secondary"
-					class="tap"
-					onclick={() => (active = { kind: 'restart', app })}
-				>
-					{m.apps_restart()}
-				</Button>
-				{#if canReload(app)}
-					<Button
-						type="button"
-						variant="secondary"
-						class="tap"
-						onclick={() => (active = { kind: 'reload', app })}
-					>
-						{m.apps_reload()}
-					</Button>
-				{/if}
+			<div class="flex flex-wrap items-center gap-2" data-testid="process-actions">
 				{#if running}
-					<ConfirmForm
-						action={act('process')}
-						fields={{ id: app.id, action: 'stop' }}
-						label={m.apps_stop()}
-						title={m.apps_stop_title({ name: app.name })}
-						description={m.apps_stop_desc()}
-						confirmLabel={m.apps_stop_submit()}
-						done={() => m.apps_stop_done({ name: app.name })}
-					/>
-				{:else}
-					<Button
-						type="button"
-						variant="secondary"
-						class="tap"
-						onclick={() => (active = { kind: 'start', app })}
-					>
-						{m.apps_start()}
+					<Button type="button" variant="secondary" class="tap" onclick={() => (envOpen = true)}>
+						{m.apps_runtime_env()}
 					</Button>
 				{/if}
 				<ConfirmForm
@@ -173,25 +136,10 @@
 					confirmLabel={m.apps_remove_process_submit()}
 					done={() => m.apps_remove_process_done({ name: app.name })}
 				/>
-				{#if running}
-					<Button type="button" variant="secondary" class="tap" onclick={() => (envOpen = true)}>
-						{m.apps_runtime_env()}
-					</Button>
-				{/if}
 			</div>
 		{:else if key === 'none' && currentRelease}
 			<!-- deployed, but pm2 has no process for it (removed, or never started) -->
 			<Muted>{m.apps_process_removed()}</Muted>
-			<div class="flex flex-wrap items-center gap-2">
-				<Button
-					type="button"
-					variant="secondary"
-					class="tap"
-					onclick={() => (active = { kind: 'start', app })}
-				>
-					{m.apps_start()}
-				</Button>
-			</div>
 		{:else}
 			<Muted>{m.apps_process_none()}</Muted>
 		{/if}

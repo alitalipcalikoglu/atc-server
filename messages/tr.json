@@ -1444,7 +1444,7 @@
 	"apps_col_process": "Süreç",
 	"apps_col_status": "Durum",
 	"apps_process_none": "Uygulama henüz dağıtılmadı; ilk dağıtımdan sonra süreç burada görünür.",
-	"apps_process_removed": "pm2'de bu uygulamanın süreci yok. Başlat, şu anki sürümde başlatılacak dosyayı yeniden arar ve süreçleri kurar.",
+	"apps_process_removed": "pm2'de bu uygulamanın süreci yok. Sekmelerin sağındaki Başlat düğmesi, şu anki sürümde başlatılacak dosyayı yeniden arar ve süreçleri kurar.",
 	"apps_kv_pid": "Süreç numarası",
 	"apps_kv_uptime": "Çalışma süresi",
 	"apps_kv_restarts": "Yeniden başlatma",

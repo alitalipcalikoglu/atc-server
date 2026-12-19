@@ -18,6 +18,7 @@
 	import FilesTab from './FilesTab.svelte';
 	import LogsTab from './LogsTab.svelte';
 	import OverviewTab from './OverviewTab.svelte';
+	import ProcessButtons from './ProcessButtons.svelte';
 	import SettingsTab from './SettingsTab.svelte';
 	import type { PageProps } from './$types';
 	import PageTabs from '#lib/components/app/PageTabs.svelte';
@@ -67,6 +68,9 @@
 </PageHeader>
 
 <PageTabs {tabs} labels={tabLabels} value={data.tab}>
+	{#snippet buttons()}
+		<ProcessButtons app={data.app} deployed={data.app.currentRelease !== null} bind:active />
+	{/snippet}
 	{#snippet children(t: keyof typeof tabLabels)}
 		{#if t === 'overview'}
 			<OverviewTab
@@ -76,7 +80,6 @@
 				sites={data.sites}
 				writes={data.writes}
 				disk={data.disk}
-				bind:active
 			/>
 		{:else if t === 'deploy'}
 			<DeployTab
