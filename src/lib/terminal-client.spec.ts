@@ -95,7 +95,7 @@ describe('TerminalClient', () => {
 				reset: () => undefined,
 				focus: () => undefined,
 				write: () => undefined
-			} as unknown as NonNullable<TerminalClient['pane']>;
+			};
 			client.start({ user: 'deploy' }, 'old', true);
 			const [resumed] = FakeSocket.instances;
 			expect(resumed.url).toContain('?session=old');

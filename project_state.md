@@ -60,6 +60,7 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 | 41 | REST API ve API anahtarları | yapıldı 2026-12-19 (Ayarlar › API; `/api/v1`, 18 uç nokta, OpenAPI 3.1) |
 | 42 | Uygulama mağazası | yapıldı 2026-12-19 (`/store`: 6 yerleşik şablon, kurulu/güncelle/kaldır, şablonlarım, kataloglar) |
 | 44 | Canlı durum etiketleri | sırada (1.25.0'dan sonra) |
+| 45 | Dayanıklılık ve kaynak verimliliği | sırada (44'ten sonra) |
 
 ## Karar kaydı
 
@@ -244,3 +245,4 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 - 2026-12-19 — **Kaynaktan ekle, gerçek depolarla doğrulandı:** `./data` gibi klasör bağlamaları ve `${UPLOAD_LOCATION}` gibi klasör değişkenleri adlandırılmış birime çevrilir (soru olmaz, Docker yedeğine girer); dosya bağlamaları (`./nginx.conf`) ve `.env` dışındaki `env_file` reddedilir. Dosya port yayımlamıyorsa web portu imajın `EXPOSE` bilgisinden alınır. Kesik ref listesinde varsayılan dal `HEAD` satırından okunur. Uptime Kuma, Immich, Linkwarden, awesome-compose wordpress-mysql, FreshRSS içe aktarıldı.
 - 2026-12-19 — **Panel kayıtları geri yükleme parçaları:** uptime, görevler, VPN, DNS, şablonlarım eklendi. Kurallar: geçmiş (örnekler, çalışmalar) yerel kalır; bu sunucuda olmayan uygulamanın görevi alınmaz; VPN panel/SSH kuralları kilitlenme riski yüzünden alınmaz, burada kurulu VPN varsa adresi/portu korunur, anahtarı farklıysa cihazlar alınmaz; DNS sertifikalarından yalnız buradaki sitelerin istedikleri alınır. API anahtarları bilinçli olarak dışarıda. Yığın geri yüklenince `store_install` kaydı (gerekirse kendi şablonuyla) gelir. Mağaza güncellemesi öncesi yedek yalnız yığın + panel kayıtları, `partial` etiketli (restic `--group-by host,tags` sayesinde tam yedeklerin saklamasını etkilemez).
 - 2026-12-19 — **Kullanıcı kararı (faz 44):** durum güncellemeleri yoklamayla değil, işlem cevabındaki yeni durumla (yerinde, mikro düzeyde) ve kendiliğinden değişimler için olay akışıyla (systemd D-Bus, docker events, panel olayları → tek SSE) yapılır.
+- 2026-12-19 — **Kullanıcı istedi (faz 45):** 15 maddelik dayanıklılık/kaynak listesi; hedef hafif ve bağımsız mimariyi korumak, yeni bağımlılık yok. Sıra: 1.25.0 → 44 → 45. Gerçek AMD64 sunucuda 24/72 saatlik test kullanıcı erişimi gerektirir; o zamana kadar AMD64 kapsamı GitHub Actions ile.
