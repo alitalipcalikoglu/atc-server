@@ -2,6 +2,7 @@
 // (on its local port, past the proxy) is requested on a schedule. Two failures in a row mark the
 // target down and fire a notification; the first success marks it up again and resolves it. Each
 // check is kept as a sample for the response time chart and the uptime percentages (30 days).
+import { mapLimit } from '#lib/shared/limit.js';
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -466,8 +467,8 @@ export async function runDueChecks(
 ): Promise<number> {
 	syncChecks(db);
 	const due = listChecks(db).filter((r) => isDue(r, now));
-	for (let i = 0; i < due.length; i += PARALLEL)
-		await Promise.all(due.slice(i, i + PARALLEL).map((r) => runCheck(r, prober, db)));
+	// a pool of PARALLEL workers: a slow target holds up one worker, not a whole group
+	await mapLimit(due, PARALLEL, (r) => runCheck(r, prober, db));
 	rollupHours(db, now);
 	if (now.getMinutes() === 7) pruneSamples(db, now);
 	return due.length;

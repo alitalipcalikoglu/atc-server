@@ -437,4 +437,30 @@ describe('history', () => {
 		expect((performance.now() - t) / 20).toBeLessThan(20);
 		expect(uptimePercents(state.db!, now).get(blog)?.['30d']).toBeCloseTo(99, 0);
 	});
+
+	// regression (user report): due checks ran in fixed groups of six, so one slow target held up
+	// the five beside it until the next group could start
+	it('runs due checks in a pool where a slow target holds up only one worker', async () => {
+		for (let i = 0; i < 8; i++)
+			addCheck({ kind: 'url', target: '', url: `https://s${i}.example.com/` }).add();
+		let running = 0;
+		let most = 0;
+		let slowRunning = false;
+		let startedBesideSlow = 0;
+		const prober: Prober = async (c) => {
+			running++;
+			most = Math.max(most, running);
+			const slow = c.url.includes('s0.');
+			if (slow) slowRunning = true;
+			else if (slowRunning) startedBesideSlow++;
+			await new Promise((r) => setTimeout(r, slow ? 80 : 5));
+			if (slow) slowRunning = false;
+			running--;
+			return { ok: true, status: 200, ms: 5, error: null };
+		};
+		expect(await runDueChecks(prober, state.db!, new Date())).toBeGreaterThanOrEqual(8);
+		expect(most).toBe(6);
+		// with fixed groups nothing past the first six could start while the slow one ran
+		expect(startedBesideSlow).toBeGreaterThan(5);
+	});
 });
