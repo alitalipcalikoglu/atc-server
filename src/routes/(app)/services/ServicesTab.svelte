@@ -8,13 +8,16 @@
 	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { activeTone } from '#lib/services.js';
+	import { live } from '#lib/live.svelte.js';
 	import { enabledLabel, stateLabel } from '#lib/service-labels.js';
 	import type { ServiceRow } from '#lib/server/system.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { href } from '#lib/href.js';
 
-	let { services }: { services: readonly ServiceRow[] } = $props();
+	let { services: listed }: { services: readonly ServiceRow[] } = $props();
+	// a unit that changes while the page is open shows its new state at once
+	const services = $derived(listed.map((s) => live.unit(s.name, s)));
 
 	type Scope = 'all' | 'active' | 'inactive';
 	let query = $state('');

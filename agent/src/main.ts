@@ -6,6 +6,7 @@ import { AGENT_VERSION } from './version.ts';
 import './ops/system.ts';
 import './ops/stats.ts';
 import './ops/services.ts';
+import './ops/events.ts';
 import './ops/terminal.ts';
 import './ops/fs.ts';
 import './ops/transfer.ts';

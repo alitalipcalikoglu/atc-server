@@ -4,6 +4,7 @@ import { agent } from '#lib/server/agent/client.js';
 import { streamOp } from '#lib/server/agent/stream.js';
 import { agentReady } from '#lib/server/monitor.js';
 import { Cached } from '#lib/server/cache.js';
+import { publishUnit } from '#lib/server/live.js';
 import {
 	FAKE_CHECKED_AT,
 	fakeFollow,
@@ -61,8 +62,11 @@ export async function serviceAction(
 	if (!isActionAllowed(name, action)) {
 		throw new AgentError('forbidden', `${name} is protected: ${action} is not allowed`);
 	}
-	if (fake()) return fakeServiceAction(name, action);
-	const r = await agent.call('service.action', { name, action }, { timeoutMs: 60_000 });
+	const r = fake()
+		? fakeServiceAction(name, action)
+		: await agent.call('service.action', { name, action }, { timeoutMs: 60_000 });
+	// every open page showing the unit takes the new state; a later crash comes from the agent
+	publishUnit({ name, active: r.active, sub: '', enabled: r.enabled });
 	return { active: r.active, enabled: r.enabled };
 }
 

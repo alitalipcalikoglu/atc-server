@@ -1,5 +1,6 @@
 // Deterministic stand-ins for the services/system agent ops, used only under ATC_E2E_FAKE_STATS=1.
 // State lives in memory so E2E tests can assert that actions flip it.
+import { publishUnit } from '#lib/server/live.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import type { JournalEntry } from '#lib/shared/agent/ops.js';
 import { sortProcesses, type ProcessSort, type SortOrder } from '#lib/processes.js';
@@ -51,8 +52,17 @@ const initialServices = (): FakeService[] => [
 		active: 'inactive',
 		sub: 'dead',
 		enabled: 'disabled'
+	}),
+	// starts, then fails a moment later on its own: what the open page must follow without a reload
+	svc('flaky.service', 'Starts and fails a moment later', {
+		active: 'inactive',
+		sub: 'dead',
+		enabled: 'disabled'
 	})
 ];
+
+/** How long `flaky.service` runs before it fails (E2E). */
+export const FLAKY_MS = 1500;
 
 const initialProcesses = (): FakeProcess[] => {
 	const mk = (
@@ -142,6 +152,12 @@ export function fakeServiceAction(
 	if (action === 'start' || action === 'restart') {
 		s.active = 'active';
 		s.sub = 'running';
+		if (name === 'flaky.service')
+			setTimeout(() => {
+				s.active = 'failed';
+				s.sub = 'failed';
+				publishUnit({ name, active: s.active, sub: s.sub, enabled: s.enabled });
+			}, FLAKY_MS);
 		if (action === 'restart') restarts.set(name, (restarts.get(name) ?? 0) + 1);
 	} else if (action === 'stop') {
 		s.active = 'inactive';

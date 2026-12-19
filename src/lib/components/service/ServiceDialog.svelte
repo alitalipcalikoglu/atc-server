@@ -12,13 +12,15 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { stateLabel } from '#lib/service-labels.js';
 	import { activeTone } from '#lib/services.js';
+	import { live } from '#lib/live.svelte.js';
 	import type { ServiceDetail } from '#lib/server/system.js';
 
 	let {
 		open = $bindable(false),
 		name,
-		service
+		service: given
 	}: { open?: boolean; name: string; service: ServiceDetail } = $props();
+	const service = $derived(live.unit(name, given));
 
 	const page = $derived(`/services/${encodeURIComponent(name)}`);
 </script>

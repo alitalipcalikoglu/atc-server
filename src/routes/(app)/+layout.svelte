@@ -1,5 +1,7 @@
 <script lang="ts">
 	import PageShell from '#lib/components/app/PageShell.svelte';
+	import { onMount } from 'svelte';
+	import { live } from '#lib/live.svelte.js';
 	import Brand from '#lib/components/app/Brand.svelte';
 	import GlobalLoader from '#lib/components/app/GlobalLoader.svelte';
 	import JobTray from '#lib/components/app/JobTray.svelte';
@@ -59,6 +61,9 @@
 	function isActive(path: string): boolean {
 		return path === '/' ? pathname === '/' : pathname === path || pathname.startsWith(`${path}/`);
 	}
+
+	// one stream of what changes on the server, for every page of the app
+	onMount(() => live.start());
 </script>
 
 <GlobalLoader />

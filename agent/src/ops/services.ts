@@ -1,5 +1,6 @@
 // systemd services, processes, journal, package updates and reboot. Everything through execFile with argv arrays.
 import { spawn } from 'node:child_process';
+import { uptime } from 'node:os';
 import { defineOp, type OpContext } from './registry.ts';
 import { exec } from '../exec.ts';
 import { platform } from '../os/index.ts';
@@ -60,10 +61,27 @@ export function parseShow(text: string): Record<string, string> {
 }
 
 const SHOW_PROPS =
-	'Id,Description,LoadState,ActiveState,SubState,UnitFileState,MainPID,ExecMainStartTimestamp,MemoryCurrent,CPUUsageNSec,NRestarts,FragmentPath,Result';
+	'Id,Description,LoadState,ActiveState,SubState,UnitFileState,MainPID,ExecMainStartTimestamp,ExecMainStartTimestampMonotonic,MemoryCurrent,CPUUsageNSec,NRestarts,FragmentPath,Result';
 const numOrNull = (v: string | undefined) =>
 	v === undefined || v === '' || v === '[not set]' || !/^\d+$/.test(v) ? null : Number(v);
 const unitSuffix = (n: string) => (n.includes('.') ? n : `${n}.service`);
+
+/**
+ * When the main process started, as ISO time; null when it never did. Read from the monotonic
+ * microseconds since boot: the text form depends on the server's time zone ("CET" is no date to
+ * JavaScript) and is "n/a" for a unit that never ran, which used to fail the whole page.
+ */
+export function startedAt(
+	p: Record<string, string>,
+	uptimeSec: number,
+	now = Date.now()
+): string | null {
+	const mono = numOrNull(p.ExecMainStartTimestampMonotonic);
+	if (mono !== null && mono > 0)
+		return new Date(now - (uptimeSec * 1e6 - mono) / 1e3).toISOString();
+	const text = new Date(p.ExecMainStartTimestamp ?? '');
+	return Number.isNaN(text.getTime()) ? null : text.toISOString();
+}
 
 async function getService(name: string) {
 	const r = await exec('systemctl', ['show', '-p', SHOW_PROPS, '--', unitSuffix(name)], {
@@ -80,7 +98,7 @@ async function getService(name: string) {
 		sub: p.SubState ?? '',
 		enabled: p.UnitFileState ?? 'unknown',
 		mainPid: Number(p.MainPID ?? 0),
-		startedAt: p.ExecMainStartTimestamp ? new Date(p.ExecMainStartTimestamp).toISOString() : null,
+		startedAt: startedAt(p, uptime()),
 		memoryBytes: numOrNull(p.MemoryCurrent),
 		cpuNs: numOrNull(p.CPUUsageNSec),
 		restarts: Number(p.NRestarts ?? 0),

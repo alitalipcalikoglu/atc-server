@@ -1,0 +1,105 @@
+// The browser side of /api/live: one stream per tab. A unit's new state is kept here and shown
+// at once wherever the unit's state is shown (no request); other changes reload only the data of
+// the scopes they touch, a moment later and together. Right after this tab reloaded its own data
+// (its own action) the echo of that action is skipped.
+import { invalidate } from '$app/navigation';
+import { SvelteMap } from 'svelte/reactivity';
+import { createSseClient } from '#lib/sse-client.svelte.js';
+import { REFRESH, type RefreshScope } from '#lib/refresh.js';
+
+export type UnitLive = { active: string; enabled: string };
+
+/** Scope reloads that come close together are done once. */
+const GATHER_MS = 300;
+/** An own action reloads everything itself; its echo from the stream is not needed. */
+const ECHO_MS = 1500;
+/** Container changes touch the Docker pages and the home tiles. */
+const CONTAINER_SCOPES: RefreshScope[] = [
+	'docker',
+	'container',
+	'store',
+	'databases',
+	'database',
+	'home'
+];
+/** A pm2 app that exits or restarts on its own: the app pages, uptime and the home tiles. */
+const PM2_SCOPES: RefreshScope[] = ['apps', 'app', 'uptime', 'home'];
+
+const units = new SvelteMap<string, UnitLive>();
+const sse = createSseClient();
+let stop: (() => void) | null = null;
+let refreshedAt = 0;
+let waiting: RefreshScope[] = [];
+let timer: ReturnType<typeof setTimeout> | undefined;
+
+function reload(scopes: readonly RefreshScope[]): void {
+	for (const s of scopes) if (s in REFRESH && !waiting.includes(s)) waiting.push(s);
+	if (timer || waiting.length === 0) return;
+	timer = setTimeout(() => {
+		timer = undefined;
+		const now = waiting;
+		waiting = [];
+		if (Date.now() - refreshedAt < ECHO_MS) return;
+		for (const s of now) void invalidate(REFRESH[s]);
+	}, GATHER_MS);
+}
+
+const parse = (data: string): Record<string, unknown> | null => {
+	try {
+		const v: unknown = JSON.parse(data);
+		return v && typeof v === 'object' ? (v as Record<string, unknown>) : null;
+	} catch {
+		return null;
+	}
+};
+
+export const live = {
+	/** Opens the stream once for the whole app; the layout calls it. */
+	start(): () => void {
+		if (stop) return stop;
+		const close = sse.start(() => '/api/live', {
+			// what changed while the stream was away is not known: the pages' own data counts again
+			onopen: () => units.clear(),
+			events: {
+				unit: (data) => {
+					const e = parse(data);
+					if (!e || typeof e.name !== 'string' || typeof e.active !== 'string') return;
+					units.set(e.name, {
+						active: e.active,
+						enabled: typeof e.enabled === 'string' ? e.enabled : 'unknown'
+					});
+				},
+				container: () => reload(CONTAINER_SCOPES),
+				pm2: () => reload(PM2_SCOPES),
+				vpn: () => reload(['server']),
+				scopes: (data) => {
+					const scopes = parse(data)?.scopes;
+					if (Array.isArray(scopes))
+						reload(scopes.filter((s): s is RefreshScope => typeof s === 'string'));
+				}
+			}
+		});
+		stop = () => {
+			close();
+			stop = null;
+			units.clear();
+		};
+		return stop;
+	},
+	/** The unit's newest known state; `fallback` (the page's data) until something changes. */
+	unit<T extends UnitLive>(name: string, fallback: T): T {
+		const u = units.get(name);
+		return u ? { ...fallback, ...u } : fallback;
+	},
+	/** The state an action of this tab answered with. */
+	setUnit(name: string, state: UnitLive): void {
+		units.set(name, state);
+	},
+	/** This tab just reloaded all its data: the stream's echo of the same change is skipped. */
+	refreshed(): void {
+		refreshedAt = Date.now();
+	},
+	get connected(): boolean {
+		return sse.connected;
+	}
+};

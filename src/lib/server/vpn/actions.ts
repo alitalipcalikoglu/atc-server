@@ -1,6 +1,8 @@
 // Form actions of Server › VPN (and the VPN cards of the site and app pages, which post here).
 // Every one needs sudo mode and lands in the audit log without keys; a device's file goes back to
 // the browser once and is not kept.
+import { endpointProblem } from './endpoint.js';
+import { endpointProblemText } from '#lib/vpn.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -53,6 +55,12 @@ const deviceName = z
 	.trim()
 	.regex(/^[\p{L}\p{N} ._-]{1,40}$/u);
 const id = z.string().uuid();
+
+/** Why devices could not reach the server at `host`, as the form's message; null when they can. */
+async function endpointError(host: string): Promise<string | null> {
+	const problem = await endpointProblem(host);
+	return problem === null ? null : endpointProblemText[problem]();
+}
 
 /** The VPN, its devices and every guard on the server, then Caddy (which closes VPN-only sites). */
 async function applyAll(db: Db = getDb()): Promise<void> {
@@ -119,6 +127,8 @@ export async function vpnSetupAction(event: RequestEvent): Promise<Outcome> {
 	const input = p.data;
 	if (!parseSubnet(input.subnet))
 		return invalid('vpnSetup', m.vpn_error_subnet(), { subnet: m.vpn_error_subnet() });
+	const unreachable = await endpointError(input.endpoint);
+	if (unreachable) return invalid('vpnSetup', unreachable, { endpoint: unreachable });
 	if (getVpn()) return invalid('vpnSetup', m.vpn_error_exists());
 	const status = await vpnAgent()
 		.call('vpn.status', {})
@@ -149,6 +159,8 @@ export async function vpnSettingsAction(event: RequestEvent): Promise<Outcome> {
 	if (!p.data) return invalid('vpnSettings', m.error_form_invalid(), p.fieldErrors);
 	if (!getVpn()) return invalid('vpnSettings', m.vpn_error_missing());
 	const patch = p.data;
+	const unreachable = await endpointError(patch.endpoint);
+	if (unreachable) return invalid('vpnSettings', unreachable, { endpoint: unreachable });
 	return guarded(
 		event,
 		AREA,

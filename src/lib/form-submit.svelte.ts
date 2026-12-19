@@ -1,6 +1,7 @@
 // The one way a form is sent: `use:enhance={x.enhance}`.
 // FormSubmit  the action answers `{ ok, error?, fieldErrors? }` and the form shows it itself.
 // PageSubmit  the answer arrives through the page's `form` prop; only "busy" is tracked.
+import { live } from '#lib/live.svelte.js';
 import type { ActionResult, SubmitFunction } from '$app/forms';
 import { toast } from 'svelte-sonner';
 import * as m from '#lib/paraglide/messages.js';
@@ -92,8 +93,10 @@ export class FormSubmit {
 			onerror?.(answer.error, result.type === 'error' ? undefined : result.data);
 		}
 		// an `error` result must not reach update(): it would replace the page with the error page
-		if (result.type !== 'error' && (refresh === 'always' || (refresh === 'ok' && answer.ok)))
+		if (result.type !== 'error' && (refresh === 'always' || (refresh === 'ok' && answer.ok))) {
+			live.refreshed();
 			await update({ reset: false, navigate: false });
+		}
 		if (answer.ok) onsettled?.(answer.data);
 	}
 }

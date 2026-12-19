@@ -12,7 +12,15 @@ import * as m from '#lib/paraglide/messages.js';
 const schema = z.object({ unit: unitName, verb: z.enum(SERVICE_ACTIONS) }).strict();
 
 export type ServiceActionResult =
-	| { kind: 'service'; ok: true; name: string; action: (typeof SERVICE_ACTIONS)[number] }
+	| {
+			kind: 'service';
+			ok: true;
+			name: string;
+			action: (typeof SERVICE_ACTIONS)[number];
+			/** The unit's state after the action: the page shows it without reading the unit again. */
+			active: string;
+			enabled: string;
+	  }
 	| { kind: 'service'; ok: false; error: string };
 
 /** Plain 200 data on failure (not fail()) keeps the browser console free of failed-request errors. */
@@ -26,7 +34,14 @@ export async function serviceActionHandler(event: RequestEvent): Promise<Service
 	try {
 		const result = await serviceAction(name, action);
 		audit(event.locals.user!.username, `service.${action}`, name, result, event.getClientAddress());
-		return { kind: 'service', ok: true, name, action };
+		return {
+			kind: 'service',
+			ok: true,
+			name,
+			action,
+			active: result.active,
+			enabled: result.enabled
+		};
 	} catch (err) {
 		audit(
 			event.locals.user!.username,

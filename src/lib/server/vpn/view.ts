@@ -9,8 +9,22 @@ import { listSites, panelSite } from '#lib/server/sites.js';
 import { inSubnet, VPN_CONNECTED_SECONDS } from '#lib/shared/vpn.js';
 import type { VpnAccessView, VpnRuleView, VpnView } from '#lib/vpn.js';
 import { vpnAgent } from './apply.js';
+import { endpointProblem } from './endpoint.js';
+import { lookupPublicIp } from '#lib/server/server-identity.js';
 import { parsePortTarget } from './access.js';
 import { getRule, getVpn, listDevices, listRules, ruleDevices, serverAddress } from './store.js';
+
+/**
+ * The address offered for a new VPN: the server's public IP (asked once and kept); the panel's
+ * domain only when no IP can be found and the domain itself leads to the server, never through
+ * a proxy (a Cloudflare-proxied panel domain was offered before and devices never connected).
+ */
+async function suggestEndpoint(db: Db): Promise<string> {
+	const ip = getSetting('public_ip', db)?.ip ?? (await lookupPublicIp().catch(() => null));
+	if (ip) return ip;
+	const domain = panelSite().domain;
+	return domain && !(await endpointProblem(domain)) ? domain : '';
+}
 
 export async function loadVpn(
 	clientIp: string,
@@ -55,7 +69,8 @@ export async function loadVpn(
 					publicKey: vpn.publicKey
 				}
 			: null,
-		suggestedEndpoint: getSetting('public_ip', db)?.ip ?? panelSite().domain ?? '',
+		suggestedEndpoint: vpn ? '' : await suggestEndpoint(db),
+		endpointProblem: vpn ? await endpointProblem(vpn.endpoint) : null,
 		firewallActive: fw?.active ?? false,
 		devices: listDevices(db).map((d) => {
 			const p = peers.get(d.publicKey);

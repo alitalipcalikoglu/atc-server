@@ -1,4 +1,5 @@
 import { requireSudo } from '#lib/server/auth/guard.js';
+import { REFRESH } from '#lib/refresh.js';
 import { listRepos } from '#lib/server/backup-repos.js';
 import { listStacks } from '#lib/server/stacks.js';
 import {
@@ -18,6 +19,7 @@ import { STORE_CATEGORIES, STORE_TABS, ownTemplateView, type StoreTab } from '#l
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
+	event.depends(REFRESH.store);
 	requireSudo(event);
 	const t = event.url.searchParams.get('tab');
 	const tab: StoreTab = STORE_TABS.find((x) => x === t) ?? 'catalog';

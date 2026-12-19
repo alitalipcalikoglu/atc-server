@@ -41,6 +41,7 @@
 	import { VPN_DEFAULT_PORT, VPN_DEFAULT_SUBNET } from '#lib/shared/vpn.js';
 	import {
 		VPN_RULE_KINDS,
+		endpointProblemText,
 		type VpnDeviceFile as DeviceFile,
 		type VpnDeviceView,
 		type VpnRuleKind,
@@ -237,6 +238,11 @@
 			onchange={(on: boolean) => (active = { kind: 'power', on })}
 		/>
 		<KeyValue items={settingsItems} />
+		{#if vpn.endpointProblem}
+			<Notice tone="warn" title={m.vpn_endpoint_problem_title()}>
+				{endpointProblemText[vpn.endpointProblem]()}
+			</Notice>
+		{/if}
 		<SettingRow label={m.vpn_remove_row()} description={m.vpn_remove_row_desc()}>
 			{#snippet control()}
 				<Button variant="destructive" class="tap" onclick={() => (active = { kind: 'remove' })}>

@@ -1,5 +1,6 @@
 import { getDb, type Db } from './db/index.js';
 import { auditLog } from './db/schema.js';
+import { publishScopes, scopesOfAction } from './live.js';
 
 export function audit(
 	actor: string,
@@ -20,4 +21,6 @@ export function audit(
 			ip: ip ?? null
 		})
 		.run();
+	// open pages (other tabs, other admins) show the change without a reload
+	publishScopes(scopesOfAction(action));
 }

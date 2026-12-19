@@ -7,6 +7,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { CONFIRMED_ACTIONS, type ServiceAction } from '#lib/services.js';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
+	import { live } from '#lib/live.svelte.js';
 
 	let {
 		action = '?/action',
@@ -25,7 +26,12 @@
 	let open = $state(false);
 	const send = new FormSubmit({
 		refresh: 'always',
-		onok: () => toast.success(done[submitted.verb]({ name: submitted.unit }))
+		onok: (data) => {
+			// the answer carries the unit's new state: every place that shows it changes at once
+			if (typeof data.active === 'string' && typeof data.enabled === 'string')
+				live.setUnit(submitted.unit, { active: data.active, enabled: data.enabled });
+			toast.success(done[submitted.verb]({ name: submitted.unit }));
+		}
 	});
 
 	const done: Record<ServiceAction, (p: { name: string }) => string> = {

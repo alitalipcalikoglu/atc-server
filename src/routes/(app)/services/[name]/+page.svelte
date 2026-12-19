@@ -16,6 +16,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { stateLabel } from '#lib/service-labels.js';
 	import { activeTone, isProtectedUnit } from '#lib/services.js';
+	import { live } from '#lib/live.svelte.js';
 	import type { PageProps } from './$types';
 	import EraserIcon from '@lucide/svelte/icons/eraser';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
@@ -23,6 +24,8 @@
 	import Muted from '#lib/components/app/Muted.svelte';
 
 	let { data }: PageProps = $props();
+	// the state follows the unit while the page is open: an action's answer, a crash a moment later
+	const service = $derived(data.service ? live.unit(data.name, data.service) : null);
 
 	const backHref = $derived(href('/services'));
 	const journalHref = $derived(
@@ -36,18 +39,15 @@
 	{#snippet children(run, busy)}
 		<PageHeader back={backHref} title={data.name}>
 			{#snippet badges()}
-				{#if data.service}
-					<StatusBadge
-						tone={activeTone(data.service.active)}
-						text={stateLabel(data.service.active)}
-					/>
+				{#if service}
+					<StatusBadge tone={activeTone(service.active)} text={stateLabel(service.active)} />
 				{/if}
 			{/snippet}
 		</PageHeader>
 
 		{#if !data.agentUp}
 			<AgentDownAlert path={data.socketPath} />
-		{:else if data.service}
+		{:else if service}
 			{#if isProtectedUnit(data.name)}
 				<Muted>{m.services_protected_hint()}</Muted>
 			{/if}
@@ -56,15 +56,15 @@
 					<RefreshButton scope="service" />
 					<ServiceActionMenu
 						name={data.name}
-						active={data.service.active}
-						enabled={data.service.enabled}
+						active={service.active}
+						enabled={service.enabled}
 						primary="restart"
 						compact
 						{busy}
 						{run}
 					/>
 				{/snippet}
-				<ServiceDetails service={data.service} />
+				<ServiceDetails {service} />
 			</SectionCard>
 			<SectionCard
 				title={m.services_detail_journal_title()}

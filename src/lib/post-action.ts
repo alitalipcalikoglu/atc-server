@@ -5,6 +5,7 @@ import { invalidateAll } from '$app/navigation';
 import * as m from '#lib/paraglide/messages.js';
 import { readResult } from '#lib/form-submit.svelte.js';
 import { track } from '#lib/loading.svelte.js';
+import { live } from '#lib/live.svelte.js';
 
 export type ActionResult =
 	| { ok: true; data: Record<string, unknown> }
@@ -28,6 +29,7 @@ export async function postAction(
 			return { ok: false, error: m.files_error_invalid(), fieldErrors: {} };
 		}
 		if (result.type === 'success' && result.data?.ok === true) {
+			live.refreshed();
 			await track(invalidateAll());
 			return { ok: true, data: result.data };
 		}

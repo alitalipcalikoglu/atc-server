@@ -2,6 +2,7 @@
 // (on its local port, past the proxy) is requested on a schedule. Two failures in a row mark the
 // target down and fire a notification; the first success marks it up again and resolves it. Each
 // check is kept as a sample for the response time chart and the uptime percentages (30 days).
+import { publishScopes } from '#lib/server/live.js';
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -432,6 +433,8 @@ async function probeAndStore(
 		.where(eq(uptimeCheck.id, row.id))
 		.run();
 	const name = targetName(row, db);
+	// the uptime list and the home tiles show the state: open pages follow a change at once
+	if (changed) publishScopes(['uptime', 'home', 'sites', 'apps']);
 	if (changed && next.state === 'down')
 		fire(
 			'site.down',

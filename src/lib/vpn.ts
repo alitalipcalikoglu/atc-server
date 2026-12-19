@@ -1,4 +1,6 @@
 // The VPN as the pages see it (no keys): the tab's data, a device's one-time file, the dialogs.
+import * as m from '#lib/paraglide/messages.js';
+
 export const VPN_RULE_KINDS = ['site', 'app', 'panel', 'ssh', 'port'] as const;
 export type VpnRuleKind = (typeof VPN_RULE_KINDS)[number];
 
@@ -43,6 +45,8 @@ export type VpnView = {
 	settings: VpnSettingsView | null;
 	/** What the setup form offers as the address devices connect to. */
 	suggestedEndpoint: string;
+	/** Why devices cannot reach the saved address (a Cloudflare-proxied domain…), or null. */
+	endpointProblem: EndpointProblem | null;
 	firewallActive: boolean;
 	devices: VpnDeviceView[];
 	rules: VpnRuleView[];
@@ -80,4 +84,13 @@ export type VpnAccessView = {
 	rule: { devices: string[] | null } | null;
 	/** A site with no rule of its own, closed by the rule of the app it serves: that app's name. */
 	inheritedFrom: string | null;
+};
+
+export type EndpointProblem = 'cloudflare' | 'private' | 'unresolved';
+
+/** Why devices cannot reach the VPN at an address, as a sentence (the form and the VPN tab). */
+export const endpointProblemText: Record<EndpointProblem, () => string> = {
+	cloudflare: m.vpn_endpoint_cloudflare,
+	private: m.vpn_endpoint_private,
+	unresolved: m.vpn_endpoint_unresolved
 };

@@ -489,6 +489,14 @@ export const ops = {
 			.strict(),
 		result: z.object({ ended: z.literal(true) })
 	},
+	'events.follow': {
+		// Streams `log` events of what changes on its own until the client disconnects:
+		// `{ type: 'unit' }` (a systemd unit's new state, read once its changes settle) and
+		// `{ type: 'container' }` (Docker's lifecycle actions). The panel follows it only while a
+		// browser listens.
+		params: z.object({}).strict(),
+		result: z.object({ ended: z.literal(true) })
+	},
 	'packages.updates': {
 		params: z.object({ refresh: z.boolean().default(false) }).strict(),
 		result: z.object({

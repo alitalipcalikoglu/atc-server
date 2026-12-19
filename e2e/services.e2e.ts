@@ -25,7 +25,7 @@ test(
 		await expect(page.locator('h1')).toHaveText('Servisler');
 		await expect(page).toHaveTitle('Servisler · Servisler · ATC Server');
 		const rows = page.getByTestId('service-row');
-		await expect(rows).toHaveCount(7);
+		await expect(rows).toHaveCount(8);
 		await expect(row(page, 'caddy.service')).toContainText('Çalışıyor');
 		await expect(row(page, 'backup-nightly.service')).toContainText('Başarısız');
 
@@ -36,12 +36,12 @@ test(
 		await expect(rows).toHaveCount(5);
 		await expect(row(page, 'rsync.service')).toHaveCount(0);
 		await page.getByRole('radio', { name: 'Çalışmayanlar' }).click();
-		await expect(rows).toHaveCount(2);
+		await expect(rows).toHaveCount(3);
 		await expect(row(page, 'backup-nightly.service')).toContainText('Başarısız');
 		await expect(row(page, 'rsync.service')).toBeVisible();
 		await expect(row(page, 'caddy.service')).toHaveCount(0);
 		await page.getByRole('radio', { name: 'Tümü' }).click();
-		await expect(rows).toHaveCount(7);
+		await expect(rows).toHaveCount(8);
 
 		const o = await noHorizontalOverflow(page);
 		expect(o.scroll).toBeLessThanOrEqual(o.client);
@@ -332,3 +332,50 @@ test("the panel home starts a stopped Caddy in a dialog with the service page's 
 		rmSync(CADDY_DOWN_FILE, { force: true });
 	}
 });
+
+// regression: a unit that started and failed a moment later kept "Çalışıyor" until a reload
+ownTest(
+	'a unit that fails after its start shows it at once, without reloading the page data',
+	async ({ own }, testInfo) => {
+		ownTest.skip(testInfo.project.name !== 'desktop', 'mutates shared fake state');
+		const { page } = own;
+		await page.goto('/services/flaky.service');
+		const header = page.getByTestId('page-header');
+		await expect(header).toContainText('Durdu');
+		const reads: string[] = [];
+		page.on('request', (r) => {
+			if (r.url().includes('__data.json')) reads.push(r.url());
+		});
+		const menu = page.getByRole('button', { name: 'flaky.service için işlemler' });
+		const start = page.getByRole('button', { name: 'Başlat', exact: true });
+		if (await start.count()) await start.first().click();
+		else {
+			await menu.click();
+			await page.getByRole('menuitem', { name: 'Başlat', exact: true }).click();
+		}
+		await expect(header).toContainText('Çalışıyor');
+		const afterStart = reads.length;
+		// the failure comes from the server's own stream: no request, no reload
+		await expect(header).toContainText('Başarısız', { timeout: 10_000 });
+		expect(reads.length).toBe(afterStart);
+	}
+);
+
+ownTest(
+	"another tab's change shows on an open list without a reload",
+	async ({ own }, testInfo) => {
+		ownTest.skip(testInfo.project.name !== 'desktop', 'mutates shared fake state');
+		const { page } = own;
+		const other = await page.context().newPage();
+		await other.goto('/services');
+		await expect(row(other, 'rsync.service')).toContainText('Durdu');
+		await page.goto('/services');
+		await pick(page, 'rsync.service', 'Başlat');
+		await expect(row(page, 'rsync.service')).toContainText('Çalışıyor');
+		await expect(row(other, 'rsync.service')).toContainText('Çalışıyor');
+		await pick(page, 'rsync.service', 'Durdur…');
+		await page.getByRole('alertdialog').getByRole('button', { name: 'Durdur' }).click();
+		await expect(row(other, 'rsync.service')).toContainText('Durdu');
+		await other.close();
+	}
+);

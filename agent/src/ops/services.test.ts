@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeServices, parseJournalLines, parsePs, parseShow } from './services.ts';
+import { mergeServices, parseJournalLines, parsePs, parseShow, startedAt } from './services.ts';
 import { parseAptList } from '../os/apt.ts';
 
 describe('services parsers', () => {
@@ -105,4 +105,30 @@ describe('services parsers', () => {
 			}
 		]);
 	});
+});
+
+// regression: a unit that never ran ("n/a") and a zone written as a name ("CET") made the agent
+// throw "Invalid time value", and the service page answered 500
+it('reads the start time from the monotonic clock, or not at all', () => {
+	const now = Date.parse('2026-12-19T14:00:00Z');
+	// up 1000 s, started 400 s after boot: 600 s ago
+	expect(
+		startedAt(
+			{
+				ExecMainStartTimestampMonotonic: '400000000',
+				ExecMainStartTimestamp: 'Sat 2026-12-19 14:50:00 CET'
+			},
+			1000,
+			now
+		)
+	).toBe('2026-12-19T13:50:00.000Z');
+	expect(
+		startedAt({ ExecMainStartTimestampMonotonic: '0', ExecMainStartTimestamp: 'n/a' }, 1000, now)
+	).toBeNull();
+	expect(
+		startedAt({ ExecMainStartTimestamp: 'Sat 2026-12-19 17:00:00 CET' }, 1000, now)
+	).toBeNull();
+	expect(startedAt({ ExecMainStartTimestamp: 'Sat 2026-12-19 17:00:00 +03' }, 1000, now)).toBe(
+		'2026-12-19T14:00:00.000Z'
+	);
 });

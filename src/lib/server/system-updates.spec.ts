@@ -4,7 +4,9 @@ const call = vi.fn();
 vi.mock('#lib/server/agent/client.js', () => ({ agent: { call } }));
 vi.mock('#lib/server/agent/stream.js', () => ({ streamOp: vi.fn() }));
 vi.mock('#lib/server/monitor.js', () => ({ agentReady: () => true }));
-vi.mock('#lib/server/config.js', () => ({ config: { AGENT_SOCKET: '/nonexistent.sock' } }));
+vi.mock('#lib/server/config.js', () => ({
+	config: { AGENT_SOCKET: '/nonexistent.sock', LOG_LEVEL: 'silent' }
+}));
 vi.stubEnv('ATC_E2E_FAKE_STATS', '');
 
 const { listUpdates, updatesSummary, invalidateUpdatesCache } = await import('./system.js');

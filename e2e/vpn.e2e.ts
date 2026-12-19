@@ -61,6 +61,12 @@ ownTest(
 		const setup = page.getByRole('dialog');
 		await expect(setup.getByLabel('UDP portu')).toHaveValue('51820');
 		await expect(setup.getByLabel('Alt ağ')).toHaveValue('10.88.0.0/24');
+		// the server's public IP is offered, never the panel's domain (it may sit behind a proxy)
+		await expect(setup.getByLabel('Bağlantı adresi')).toHaveValue('8.8.4.4');
+		// regression: an address behind Cloudflare's proxy is refused, devices could never connect
+		await setup.getByLabel('Bağlantı adresi').fill('172.67.172.159');
+		await setup.getByRole('button', { name: 'Kur', exact: true }).click();
+		await expect(setup.getByText("Bu adres Cloudflare proxy'sine çıkıyor").first()).toBeVisible();
 		await setup.getByLabel('Alt ağ').fill('8.8.8.0/24');
 		await setup.getByLabel('Bağlantı adresi').fill('vpn.example.test');
 		await setup.getByRole('button', { name: 'Kur', exact: true }).click();

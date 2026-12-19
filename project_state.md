@@ -59,7 +59,7 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 | 40 | WireGuard VPN + site/uygulama bazında VPN erişimi | yapıldı 2026-12-19 (40a–40e; VM'de gerçek el sıkışma, özel DNS ve yalnız-VPN port denendi) |
 | 41 | REST API ve API anahtarları | yapıldı 2026-12-19 (Ayarlar › API; `/api/v1`, 18 uç nokta, OpenAPI 3.1) |
 | 42 | Uygulama mağazası | yapıldı 2026-12-19 (`/store`: 6 yerleşik şablon, kurulu/güncelle/kaldır, şablonlarım, kataloglar) |
-| 44 | Canlı durum etiketleri | sırada (1.25.0'dan sonra) |
+| 44 | Canlı durum etiketleri | bitti (2026-12-19) |
 | 45 | Dayanıklılık ve kaynak verimliliği | sırada (44'ten sonra) |
 
 ## Karar kaydı
@@ -247,3 +247,5 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 - 2026-12-19 — **Kullanıcı kararı (faz 44):** durum güncellemeleri yoklamayla değil, işlem cevabındaki yeni durumla (yerinde, mikro düzeyde) ve kendiliğinden değişimler için olay akışıyla (systemd D-Bus, docker events, panel olayları → tek SSE) yapılır.
 - 2026-12-19 — **Kullanıcı istedi (faz 45):** 15 maddelik dayanıklılık/kaynak listesi; hedef hafif ve bağımsız mimariyi korumak, yeni bağımlılık yok. Sıra: 1.25.0 → 44 → 45. Gerçek AMD64 sunucuda 24/72 saatlik test kullanıcı erişimi gerektirir; o zamana kadar AMD64 kapsamı GitHub Actions ile.
 - 2026-12-19 — **Kullanıcı kararı (test kriterleri, faz 45):** ARM64 demo VM: 24 ve 72 saatlik dayanıklılık, performans ve kaynak testleri. AMD64 GitHub Actions: kurulum, güncelleme, geri yükleme, uyumluluk ve kısa yük testleri. Gerçek AMD64 sunucuda uzun test: sunucu sağlanana kadar açık madde; sürümleri ve diğer işleri engellemez, ama yapılmadıkça başarılı işaretlenmez ("yapılmadı (sunucu yok)").
+- 2026-12-19: Faz 44 uygulaması: ajanda tek `events.follow` işlemi (PID 1 günlüğü, `docker events`, pm2 günlüğü, 15 sn'de bir `wg latest-handshakes`); panel yalnız bir tarayıcı dinlerken akışı açar (son dinleyiciden 30 sn sonra kapatır). Denetim kaydı ve biten işler kapsam olayı yayımlar (`auditArea` tek sözlük). İstemci: birim durumları yerinde (`live.unit`), diğerleri kapsamlı `invalidate`; kendi işleminin yankısı atlanır.
+- 2026-12-19: Kullanıcı canlıda VPN cihazının bağlanmadığını bildirdi: bağlantı adresi Cloudflare proxy'li panel alan adıydı (172.67.x). Düzeltme: genel IP önerilir; Cloudflare/özel/çözülmeyen adres reddedilir ve uyarılır. Tanılama satırı 45p olarak sırada.

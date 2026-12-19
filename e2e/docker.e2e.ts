@@ -152,6 +152,11 @@ ownTest('stops and starts a container through a confirm', async ({ own }, t) => 
 	await page.goto('/docker');
 	const web = row(page, 'container-row', 'e2e-web');
 	await expect(web.getByTestId('container-state')).toHaveAttribute('data-state', 'running');
+	// a second tab on the same list follows the change without a reload
+	const other = await page.context().newPage();
+	await other.goto('/docker');
+	const otherWeb = row(other, 'container-row', 'e2e-web');
+	await expect(otherWeb.getByTestId('container-state')).toHaveAttribute('data-state', 'running');
 
 	await rowMenu(web, 'Durdur…');
 	const confirm = page.getByRole('alertdialog');
@@ -159,6 +164,8 @@ ownTest('stops and starts a container through a confirm', async ({ own }, t) => 
 	await confirm.getByRole('button', { name: 'Durdur', exact: true }).click();
 	await expect(page.getByText('e2e-web durduruldu')).toBeVisible();
 	await expect(web.getByTestId('container-state')).toHaveAttribute('data-state', 'exited');
+	await expect(otherWeb.getByTestId('container-state')).toHaveAttribute('data-state', 'exited');
+	await other.close();
 
 	await rowMenu(web, 'Başlat…');
 	await page.getByRole('dialog').getByRole('button', { name: 'Başlat', exact: true }).click();
