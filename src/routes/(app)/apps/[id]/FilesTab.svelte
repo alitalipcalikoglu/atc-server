@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import FileCogIcon from '@lucide/svelte/icons/file-cog';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
@@ -46,6 +47,9 @@
 	description={m.apps_config_files_desc()}
 	data-testid="app-config-files"
 >
+	{#snippet tools()}
+		<RefreshButton scope="app" />
+	{/snippet}
 	<RecordTable
 		label={m.apps_config_files_title()}
 		items={configFiles}

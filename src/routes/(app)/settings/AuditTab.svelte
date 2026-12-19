@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	// Settings › Audit log: every change made through the panel (who, when, what, from where),
 	// filtered through the URL so a view can be shared, a page at a time, and as CSV.
@@ -115,6 +116,7 @@
 
 <SectionCard title={m.audit_title()} description={m.audit_desc()} layout="stack">
 	{#snippet tools()}
+		<RefreshButton scope="settings" />
 		<HeaderIconButton
 			label={m.audit_export()}
 			icon={DownloadIcon}

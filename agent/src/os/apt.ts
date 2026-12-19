@@ -148,7 +148,11 @@ export const DEBIAN_PACKAGE_NAMES: Platform['packageNames'] = {
 	libatomic1: ['libatomic1'],
 	'cifs-utils': ['cifs-utils'],
 	'nfs-common': ['nfs-common'],
-	fuse3: ['fuse3']
+	fuse3: ['fuse3'],
+	'wireguard-tools': ['wireguard-tools'],
+	'dnsmasq-base': ['dnsmasq-base'],
+	quota: ['quota'],
+	'python3-systemd': ['python3-systemd']
 };
 
 const KEYRING = '/etc/apt/keyrings/docker.asc';

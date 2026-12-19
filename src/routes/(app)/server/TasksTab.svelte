@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import { track } from '#lib/loading.svelte.js';
 	// Server › Scheduled tasks: commands the server runs on a schedule (systemd timers written by
 	// the agent), their last run and history, and the hand-written crontab lines found on the server.
@@ -172,6 +173,7 @@
 
 <SectionCard title={m.tasks_title()} description={m.tasks_desc()} layout="stack">
 	{#snippet tools()}
+		<RefreshButton scope="server" />
 		<AddButton label={m.tasks_new()} onclick={() => open('new')} testid="task-new" />
 	{/snippet}
 	<RecordTable
@@ -217,6 +219,9 @@
 </SectionCard>
 
 <SectionCard title={m.tasks_crontab_title()} description={m.tasks_crontab_desc()} layout="stack">
+	{#snippet tools()}
+		<RefreshButton scope="server" />
+	{/snippet}
 	<RecordTable
 		label={m.tasks_crontab_title()}
 		items={crontab}

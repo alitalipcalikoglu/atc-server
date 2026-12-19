@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import ContainerLogs from '#lib/components/docker/ContainerLogs.svelte';
 	import ViewDialog from '#lib/components/app/ViewDialog.svelte';
 	import { toast } from 'svelte-sonner';
@@ -151,50 +152,55 @@
 							})
 	);
 
+	// the form starts over when a dialog opens, never when the page data reloads under it
+	// (a live refresh while the dialog is open would otherwise wipe what was typed)
 	$effect(() => {
-		info = null;
-		infoLoading = false;
-		lastSuggestion = noSuggestion;
-		if (active?.kind === 'pull') {
-			image = '';
-		}
-		if (active?.kind === 'create') {
-			newName = '';
-			newImage = '';
-			newPorts = '';
-			newEnv = '';
-			newVolumes = '';
-			newCommand = '';
-			newRestart = 'unless-stopped';
-			newNetworks = networks.includes('atc') ? ['atc'] : networks.slice(0, 1);
-		}
-		if (active?.kind === 'edit') {
-			newImage = active.form.image;
-			newPorts = active.form.ports;
-			newEnv = active.form.env;
-			newVolumes = active.form.volumes;
-			newCommand = active.form.command;
-			newRestart = active.form.restartPolicy;
-			newNetworks = active.form.networks;
-		}
-		if (active?.kind === 'createVolume' || active?.kind === 'createNetwork') newName = '';
-		if (active?.kind === 'createStack') {
-			newStackName = '';
-			newCompose = '';
-		}
-		if (active?.kind === 'editStack') {
-			// the text is not in the page data: fetched for the opened stack
-			const name = active.stack.name;
-			newCompose = '';
-			composeLoaded = false;
-			void fetchStackCompose(name).then((text) => {
-				if (active?.kind !== 'editStack' || active.stack.name !== name) return;
-				if (text === null) toast.error(m.docker_stack_compose_unreadable());
-				newCompose = text ?? '';
-				composeLoaded = true;
-			});
-		}
-		if (active?.kind === 'prune') what = 'images';
+		const opened = active;
+		untrack(() => {
+			info = null;
+			infoLoading = false;
+			lastSuggestion = noSuggestion;
+			if (opened?.kind === 'pull') {
+				image = '';
+			}
+			if (opened?.kind === 'create') {
+				newName = '';
+				newImage = '';
+				newPorts = '';
+				newEnv = '';
+				newVolumes = '';
+				newCommand = '';
+				newRestart = 'unless-stopped';
+				newNetworks = networks.includes('atc') ? ['atc'] : networks.slice(0, 1);
+			}
+			if (opened?.kind === 'edit') {
+				newImage = opened.form.image;
+				newPorts = opened.form.ports;
+				newEnv = opened.form.env;
+				newVolumes = opened.form.volumes;
+				newCommand = opened.form.command;
+				newRestart = opened.form.restartPolicy;
+				newNetworks = opened.form.networks;
+			}
+			if (opened?.kind === 'createVolume' || opened?.kind === 'createNetwork') newName = '';
+			if (opened?.kind === 'createStack') {
+				newStackName = '';
+				newCompose = '';
+			}
+			if (opened?.kind === 'editStack') {
+				// the text is not in the page data: fetched for the opened stack
+				const name = opened.stack.name;
+				newCompose = '';
+				composeLoaded = false;
+				void fetchStackCompose(name).then((text) => {
+					if (opened?.kind !== 'editStack' || opened.stack.name !== name) return;
+					if (text === null) toast.error(m.docker_stack_compose_unreadable());
+					newCompose = text ?? '';
+					composeLoaded = true;
+				});
+			}
+			if (opened?.kind === 'prune') what = 'images';
+		});
 	});
 </script>
 

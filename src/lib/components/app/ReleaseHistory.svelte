@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { RefreshScope } from '#lib/refresh.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import { AUTO_DEPLOY_ACTOR } from '#lib/apps.js';
 	import DeployDiagnosis from '#lib/components/app/DeployDiagnosis.svelte';
 	import { untrack } from 'svelte';
@@ -62,7 +64,8 @@
 		rollbackDescription,
 		onjob,
 		cleanup = null,
-		onfiles
+		onfiles,
+		refreshScope
 	}: {
 		releases: readonly Release[];
 		current: string | null;
@@ -74,6 +77,8 @@
 		cleanup?: ReleaseCleanup | null;
 		/** Opens the release directory in the file manager; absent, the menu has no such item. */
 		onfiles?: (release: Release) => void;
+		/** What its "Yenile" reloads: the page's scope; all page data when not given. */
+		refreshScope?: RefreshScope;
 	} = $props();
 	let deleting = $state<Release | OrphanDir | null>(null);
 	const deletingLabel = $derived(
@@ -176,7 +181,9 @@
 		</span>
 	{/if}
 {/snippet}
-{#snippet releaseTools()}{#if cleanup}
+{#snippet releaseTools()}
+	<RefreshButton scope={refreshScope} />
+	{#if cleanup && cleanup.failed.records > 0}
 		<ConfirmButton
 			iconComponent={Trash2Icon}
 			label={m.apps_release_delete_failed()}
@@ -189,11 +196,7 @@
 			onconfirm={() => removeFailed()}
 		/>
 	{/if}{/snippet}
-<SectionCard
-	title={m.sites_releases_title()}
-	description={releasesDesc}
-	tools={cleanup && cleanup.failed.records > 0 ? releaseTools : undefined}
->
+<SectionCard title={m.sites_releases_title()} description={releasesDesc} tools={releaseTools}>
 	{#if releases.length === 0}
 		<EmptyState
 			icon={HistoryIcon}
@@ -331,6 +334,7 @@
 		data-testid="orphan-dirs"
 	>
 		{#snippet tools()}
+			<RefreshButton scope={refreshScope} />
 			<ConfirmButton
 				iconComponent={Trash2Icon}
 				label={m.apps_orphans_delete_all()}

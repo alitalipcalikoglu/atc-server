@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import type { SystemUpdatesView } from '#lib/server/system-updates-view.js';
 	import SystemUpdatesDialog from '#lib/components/system/SystemUpdatesDialog.svelte';
 	// Proof that the daily security patching works: every run with what it installed and what it
@@ -93,6 +94,9 @@
 	layout="stack"
 	data-testid="patch-runs"
 >
+	{#snippet tools()}
+		<RefreshButton scope="server" />
+	{/snippet}
 	{#snippet badges()}
 		{#if pending}
 			<StatusBadge

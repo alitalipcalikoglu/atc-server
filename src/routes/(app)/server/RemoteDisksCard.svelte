@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	// Folders of other machines and clouds mounted under /mnt: state, usage, add, edit, reconnect,
 	// remove.
 	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
@@ -108,6 +109,7 @@
 
 <SectionCard title={m.rdisk_title()} description={m.rdisk_desc()} data-testid="remote-disks">
 	{#snippet tools()}
+		<RefreshButton scope="server" />
 		<AddButton label={m.rdisk_add()} onclick={() => openForm(null)} />
 	{/snippet}
 

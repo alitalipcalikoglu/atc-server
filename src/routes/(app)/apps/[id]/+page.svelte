@@ -100,6 +100,7 @@
 			/>
 		{:else if t === 'releases'}
 			<ReleaseHistory
+				refreshScope="app"
 				releases={data.releases}
 				current={data.app.currentRelease}
 				rollbackTitle={m.apps_rollback_title({ name: data.app.name })}

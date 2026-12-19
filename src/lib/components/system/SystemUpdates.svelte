@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { RefreshScope } from '#lib/refresh.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import { everyVisible } from '#lib/visible.js';
 	// Pending package updates, the upgrade job and the reboot notice: Services › Updates and the
 	// dialogs of the panel home and Server › Settings show this one part; it posts to /services.
@@ -25,7 +27,16 @@
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import Notice from '#lib/components/app/Notice.svelte';
 
-	let { updates, upgradeJobId }: { updates: Updates; upgradeJobId: string | null } = $props();
+	let {
+		updates,
+		upgradeJobId,
+		refreshScope
+	}: {
+		updates: Updates;
+		upgradeJobId: string | null;
+		/** What its "Yenile" reloads: the page's scope; all page data when not given. */
+		refreshScope?: RefreshScope;
+	} = $props();
 
 	const MAX_LINES = 2000;
 	type JobEnd = {
@@ -173,6 +184,7 @@
 		layout="stack"
 	>
 		{#snippet tools()}
+			<RefreshButton scope={refreshScope} />
 			<form
 				method="POST"
 				action={routeAction('/services', 'refreshUpdates')}

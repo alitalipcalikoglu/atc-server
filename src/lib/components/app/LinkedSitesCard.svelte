@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { RefreshScope } from '#lib/refresh.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	// The sites that show an app or a container to the outside, on its own page.
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import AddButton from '#lib/components/app/AddButton.svelte';
@@ -16,13 +18,16 @@
 		description,
 		empty,
 		testid,
-		onadd
+		onadd,
+		refreshScope
 	}: {
 		sites: readonly LinkedSite[];
 		description: string;
 		empty: { title: string; description: string };
 		testid: string;
 		onadd?: () => void;
+		/** What its "Yenile" reloads: the page's scope; all page data when not given. */
+		refreshScope?: RefreshScope;
 	} = $props();
 </script>
 
@@ -39,6 +44,7 @@
 
 <SectionCard title={m.apps_sites_title()} {description} layout="stack">
 	{#snippet tools()}
+		<RefreshButton scope={refreshScope} />
 		{#if onadd}<AddButton label={m.docker_site_add()} onclick={onadd} />{/if}
 		<HeaderIconButton label={m.apps_sites_open()} icon={GlobeIcon} href={href('/sites')} />
 	{/snippet}

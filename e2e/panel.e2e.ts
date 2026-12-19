@@ -112,3 +112,45 @@ test(
 		}
 	}
 );
+
+test(
+	'the page under the open phone menu stays still and scrolls again once it closes',
+	{ tag: '@phone' },
+	async ({ page }, testInfo) => {
+		test.skip(testInfo.project.name !== 'phone', 'the menu covers the page on phones only');
+		// a short screen (landscape, small phones): the menu's list is longer than the screen
+		await page.setViewportSize({ width: 390, height: 480 });
+		await page.goto('/settings?tab=audit');
+		const scrollY = () => page.evaluate(() => window.scrollY);
+		const menu = await openNav(page);
+		const before = await scrollY();
+		expect(await page.evaluate(() => getComputedStyle(document.body).position)).toBe('fixed');
+		// a swipe over the menu moves the menu's list, never the page behind it
+		const list = menu.locator('[data-sidebar="content"]');
+		await list.hover();
+		await page.mouse.wheel(0, 2000);
+		await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+		expect(await scrollY()).toBe(before);
+		await page.keyboard.press('Escape');
+		await expect(menu).toBeHidden();
+		await expect
+			.poll(() => page.evaluate(() => getComputedStyle(document.body).position))
+			.not.toBe('fixed');
+		expect(await scrollY()).toBe(before);
+		await page.mouse.wheel(0, 400);
+		await expect.poll(scrollY).toBeGreaterThan(before);
+	}
+);
+
+test(
+	'the page loader is under the safe area and thicker on touch screens',
+	{ tag: '@phone' },
+	async ({ page }, testInfo) => {
+		await page.goto('/');
+		const loader = page.getByTestId('global-loader');
+		// in a tab the inset is 0; the class keeps it clear of the notch in the installed app
+		await expect(loader).toHaveClass(/top-\[env\(safe-area-inset-top\)\]/);
+		const height = await loader.evaluate((el) => el.getBoundingClientRect().height);
+		expect(height).toBe(testInfo.project.name === 'phone' ? 3 : 2);
+	}
+);

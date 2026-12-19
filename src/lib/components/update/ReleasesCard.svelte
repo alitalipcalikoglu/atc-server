@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { RefreshScope } from '#lib/refresh.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import PackageIcon from '@lucide/svelte/icons/package';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import Undo2Icon from '@lucide/svelte/icons/undo-2';
@@ -19,11 +21,14 @@
 
 	let {
 		data,
-		onrun
+		onrun,
+		refreshScope
 	}: {
 		data: UpdatesData;
 		/** A switch was started: the page opens the progress dialog for it. */
 		onrun: (id: string) => void;
+		/** What its "Yenile" reloads: the page's scope; all page data when not given. */
+		refreshScope?: RefreshScope;
 	} = $props();
 
 	type Row = { path: string; version: string; installedAt: string; notes: string };
@@ -58,6 +63,9 @@
 {/snippet}
 
 <SectionCard title={m.selfupdate_releases_title()} description={m.selfupdate_releases_desc()}>
+	{#snippet tools()}
+		<RefreshButton scope={refreshScope} />
+	{/snippet}
 	<RecordTable
 		label={m.selfupdate_releases_title()}
 		items={releases?.items ?? []}

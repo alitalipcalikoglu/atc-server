@@ -255,7 +255,7 @@
 		testid="panel-update-dialog"
 	>
 		<div class="flex min-w-0 flex-col gap-section">
-			<PanelUpdates data={data.panelUpdates} full={false} />
+			<PanelUpdates data={data.panelUpdates} full={false} refreshScope="home" />
 		</div>
 	</ViewDialog>
 {/if}

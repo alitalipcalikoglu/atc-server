@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	// Store › Installed: the stacks made from templates, their state, site and template updates.
 	import ArrowUpCircleIcon from '@lucide/svelte/icons/circle-arrow-up';
 	import LayersIcon from '@lucide/svelte/icons/layers';
@@ -90,6 +91,9 @@
 {/snippet}
 
 <SectionCard title={m.store_installed_title()} description={m.store_installed_desc()}>
+	{#snippet tools()}
+		<RefreshButton scope="store" />
+	{/snippet}
 	<RecordTable
 		label={m.store_installed_title()}
 		testid="store-installs"

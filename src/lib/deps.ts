@@ -31,8 +31,20 @@ export const SYSTEM_PACKAGE_IDS = [
 	'zip',
 	'libatomic1'
 ] as const;
-/** Added by the panel when a remote disk needs them; listed only where they are installed. */
-export const ON_DEMAND_PACKAGE_IDS = ['cifs-utils', 'nfs-common', 'fuse3'] as const;
+/**
+ * Added by the panel when a feature needs them (remote disks, the VPN, disk quotas, fail2ban's
+ * journal reader); listed only where they are installed. Every package the agent installs is
+ * here or above (agent/src/os/packages.test.ts).
+ */
+export const ON_DEMAND_PACKAGE_IDS = [
+	'cifs-utils',
+	'nfs-common',
+	'fuse3',
+	'wireguard-tools',
+	'dnsmasq-base',
+	'quota',
+	'python3-systemd'
+] as const;
 export type OnDemandPackageId = (typeof ON_DEMAND_PACKAGE_IDS)[number];
 export type SystemPackageId = (typeof SYSTEM_PACKAGE_IDS)[number] | OnDemandPackageId;
 /** Dependencies that come from the system's package manager. */

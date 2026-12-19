@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { RefreshScope } from '#lib/refresh.js';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	// Access tab of a site: what each of its domains points at at the DNS provider, compared with this
 	// server's public address, and pointing a domain here. The provider is asked once the tab is
 	// shown (one request), so a slow provider never holds the page.
@@ -18,7 +20,16 @@
 	import type { DomainDns, DomainDnsState, SiteDns } from '#lib/server/dns/records.js';
 	import * as m from '#lib/paraglide/messages.js';
 
-	let { siteId, domains }: { siteId: string; domains: readonly string[] } = $props();
+	let {
+		siteId,
+		domains,
+		refreshScope
+	}: {
+		siteId: string;
+		domains: readonly string[];
+		/** What its "Yenile" reloads: the page's scope; all page data when not given. */
+		refreshScope?: RefreshScope;
+	} = $props();
 
 	let dns = $state<SiteDns | null>(null);
 	const address = $derived(dns?.kind === 'ok' ? dns.address : '');
@@ -74,6 +85,9 @@
 {/snippet}
 
 <SectionCard title={m.sitedns_title()} description={m.sitedns_desc()} data-testid="site-dns">
+	{#snippet tools()}
+		<RefreshButton scope={refreshScope} />
+	{/snippet}
 	{#if dns === null}
 		<Muted>{m.sitedns_loading()}</Muted>
 	{:else}

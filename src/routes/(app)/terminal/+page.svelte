@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import { invalidate } from '$app/navigation';
 	import { REFRESH } from '#lib/refresh.js';
 	import { page } from '$app/state';
@@ -99,19 +100,22 @@
 
 {#if data.sessions.length}
 	{#snippet sessionTools()}
-		<ConfirmButton
-			iconComponent={XIcon}
-			label={m.terminal_close_all()}
-			title={m.terminal_close_all_title()}
-			description={m.terminal_close_all_desc({ count: waiting })}
-			confirmLabel={m.terminal_close_confirm()}
-			onconfirm={closeOthers}
-		/>
+		<RefreshButton scope="terminal" />
+		{#if waiting > 0}
+			<ConfirmButton
+				iconComponent={XIcon}
+				label={m.terminal_close_all()}
+				title={m.terminal_close_all_title()}
+				description={m.terminal_close_all_desc({ count: waiting })}
+				confirmLabel={m.terminal_close_confirm()}
+				onconfirm={closeOthers}
+			/>
+		{/if}
 	{/snippet}
 	<SectionCard
 		title={m.terminal_resume_title()}
 		description={m.terminal_resume_desc()}
-		tools={waiting > 0 ? sessionTools : undefined}
+		tools={sessionTools}
 	>
 		<RecordTable
 			label={m.terminal_resume_title()}

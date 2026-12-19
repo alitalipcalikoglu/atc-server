@@ -254,6 +254,7 @@
 
 	<SectionCard title={m.vpn_devices_title()} description={m.vpn_devices_desc()}>
 		{#snippet tools()}
+			<RefreshButton scope="server" />
 			<AddButton
 				label={m.vpn_device_add()}
 				testid="vpn-device-add"
@@ -307,6 +308,7 @@
 
 	<SectionCard title={m.vpn_rules_title()} description={m.vpn_rules_desc()}>
 		{#snippet tools()}
+			<RefreshButton scope="server" />
 			<AddButton
 				label={m.vpn_rule_add()}
 				testid="vpn-rule-add"

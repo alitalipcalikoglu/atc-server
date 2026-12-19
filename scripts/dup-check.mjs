@@ -118,6 +118,28 @@ function checkHeaderActions(lines, openRe, closeRe, container, add) {
 	}
 }
 
+// card-refresh: a card that lists records (RecordTable, DataTable, ListRows) shows data the server
+// changes, so its header offers RefreshButton (in the tools snippet, or `refresh` on the card).
+function checkCardRefresh(lines, add) {
+	for (const [s, e] of blockRanges(lines, /<SectionCard(?=[\s>]|$)/, /<\/SectionCard\s*>/)) {
+		if (/\/>\s*$/.test(lines[s]) || allowed(lines, s, 'card-refresh')) continue;
+		const text = lines.slice(s, e + 1).join('\n');
+		if (!/<(RecordTable|DataTable|ListRows)(?=[\s>/])/.test(text)) continue;
+		if (/<RefreshButton(?=[\s>/])/.test(text)) continue;
+		// tools={name}: the card's header is a snippet defined elsewhere in the file
+		const named = /\btools=\{(\w+)\}/.exec(text)?.[1];
+		const all = lines.join('\n');
+		const at = named ? all.indexOf(`{#snippet ${named}()}`) : -1;
+		if (at >= 0 && /<RefreshButton(?=[\s>/])/.test(all.slice(at, all.indexOf('{/snippet}', at))))
+			continue;
+		add(
+			s,
+			'card-refresh',
+			'card with a record list but no RefreshButton in its header; add <RefreshButton scope=… /> to its tools'
+		);
+	}
+}
+
 // Parts of the page that exist once; the markup they replace fails everywhere else.
 const SHARED_PARTS = [
 	[
@@ -451,6 +473,7 @@ export function checkSource(path, text) {
 	checkPrimaryBlocks(lines, /<form(?=[\s>])/, /<\/form\s*>/, 'form', add);
 	checkPrimaryBlocks(lines, /<PageHeader(?=[\s>/])/, /<\/PageHeader\s*>/, 'PageHeader', add);
 	checkLonelyForms(lines, add);
+	if (isSvelte) checkCardRefresh(lines, add);
 	checkHeaderActions(lines, /\{#snippet \w*[tT]ools\(\)\}/, /\{\/snippet\}/, 'tools', add);
 	if (isSvelte) checkSharedParts(p, lines, add);
 

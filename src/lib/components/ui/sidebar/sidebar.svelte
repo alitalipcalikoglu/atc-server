@@ -46,6 +46,13 @@
 				className
 			)}
 			{side}
+			onCloseAutoFocus={(e) => {
+				// focus goes back to the menu button without scrolling the page up to it
+				e.preventDefault();
+				document
+					.querySelector<HTMLElement>('[data-sidebar="trigger"]')
+					?.focus({ preventScroll: true });
+			}}
 		>
 			<Sheet.Header class="sr-only">
 				<Sheet.Title>Sidebar</Sheet.Title>

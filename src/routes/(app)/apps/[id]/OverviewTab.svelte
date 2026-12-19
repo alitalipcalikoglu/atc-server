@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import RuntimeEnvDialog from './RuntimeEnvDialog.svelte';
 	import UsageCard from '#lib/components/usage/UsageCard.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -145,6 +146,7 @@
 		{/if}
 	</SectionCard>
 	<LinkedSitesCard
+		refreshScope="app"
 		{sites}
 		description={m.apps_sites_desc()}
 		empty={{ title: m.apps_sites_empty_title(), description: m.apps_sites_empty_desc() }}
@@ -154,6 +156,9 @@
 
 {#if processes.length > 1}
 	<SectionCard title={m.apps_processes_title()} description={m.apps_processes_desc()}>
+		{#snippet tools()}
+			<RefreshButton scope="app" />
+		{/snippet}
 		<RecordTable
 			label={m.apps_processes_title()}
 			testid="app-processes"

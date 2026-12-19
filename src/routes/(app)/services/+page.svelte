@@ -60,7 +60,11 @@
 				journalBytes={data.journalBytes}
 			/>
 		{:else if data.tab === 'updates' && data.updates}
-			<SystemUpdates updates={data.updates} upgradeJobId={data.upgradeJobId} />
+			<SystemUpdates
+				refreshScope="services"
+				updates={data.updates}
+				upgradeJobId={data.upgradeJobId}
+			/>
 		{/if}
 	{/if}
 </PageTabs>

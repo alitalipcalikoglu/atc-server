@@ -8,9 +8,16 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 - Durum etiketleri sayfa yenilenmeden güncellenir. Bir işlemin cevabı yeni durumu taşır ve servisin başlığı, liste satırı ve penceresi aynı anda değişir. Sunucuda kendiliğinden olan değişiklikler (başladıktan hemen sonra çöken bir servis, dışarıdan durdurulan bir konteyner, pm2'nin yeniden başlattığı bir uygulama, bağlanan ya da kopan bir VPN cihazı, durumu değişen bir erişilebilirlik denetimi, biten bir iş, başka bir sekmede ya da başka bir yöneticinin yaptığı bir değişiklik) açık sayfalara tek bir olay akışıyla gelir; yalnız etkilenen bölüm yenilenir. Yoklama yapılmaz. Tarayıcıda açık panel sayfası yoksa ajan hiçbir şeyi izlemez.
 
+- Kayıt listesi gösteren her kartın başlığında artık yenile ikonu var: VPN cihazları ve erişim kuralları, görevler, ağ, uzak diskler, yama geçmişi, API anahtarları, denetim günlüğü, mağaza (kurulu uygulamalar ve şablonlar), yedek deposu, uygulama dağıtımları ve dosyaları, bağlı siteler, sürüm geçmişi, alan adı DNS kayıtları, sistem güncellemeleri, panel sürümleri ve devam eden terminal oturumları. Simge yalnızca o kartın verisini yeniler. Listesi olup yenile ikonu olmayan bir kart artık lint denetiminden geçmiyor (`card-refresh`).
+
 ### Düzeltilenler
 
+- Telefonda ve kurulu uygulamada (PWA) menü açıkken arkadaki sayfa da kayıyordu. Menü açıkken sayfa yerinde durur, menü kendi içinde rahatça kaydırılır; menü kapanınca sayfa kaldığı yerden kaydırılabilir. Menü kapandığında sayfa artık en üste de atlamıyor.
+- iPhone'da kurulu uygulamada sayfanın üstündeki yükleme çubuğu çentiğin ve durum çubuğunun arkasında kalıyordu. Çubuk artık güvenli alanın hemen altında duruyor ve dokunmatik ekranlarda daha kalın.
+- Bağımlılıklar sekmesinin sistem paketleri listesinde panelin sonradan kurduğu paketler görünmüyordu: VPN için `wireguard-tools` ve `dnsmasq-base`, disk kotası için `quota`, fail2ban için `python3-systemd`. Bu paketler artık kuruldukları sunucularda listeleniyor. Panelin kurduğu her paketin listede olduğunu bir test denetliyor.
 - VPN bağlantı adresi olarak sunucunun genel IP'si yerine panelin alan adı önerilebiliyordu. Bu alan adı Cloudflare proxy'si arkasındaysa cihazlar hiç bağlanamıyor ve bunun nedeni hiçbir yerde görünmüyordu. Artık sunucunun genel IP'si önerilir. Cloudflare'e, özel bir ağa ya da hiçbir adrese çözülen bir bağlantı adresi kaydedilmez; mevcut ayar böyleyse VPN sekmesinde nedeniyle birlikte uyarı gösterilir.
+- Yalnızca VPN'den erişim kuralı kaldırılırken Caddy yapılandırmayı bazen "sertifika dosyası yok" hatasıyla reddediyordu: aynı anda çalışan iki Caddy uygulaması birbirinin joker sertifika dosyalarını siliyordu. Caddy uygulamaları artık sırayla çalışır.
+- Kapsayıcı oluşturma penceresi, sayfanın verisi yenilendiğinde girilen değerleri siliyordu. Pencere artık yalnızca açılırken sıfırlanır; canlı yenilemeler de açık bir pencere kapanana kadar bekler.
 - Hiç başlatılmamış bir servisin ya da saat dilimi kısaltmasıyla (CET gibi) başlama zamanı bildiren bir servisin sayfası hata veriyordu.
 
 ## [1.25.0] - 2026-12-19

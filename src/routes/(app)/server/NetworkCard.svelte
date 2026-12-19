@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	// Network interfaces of the server and the DNS servers it asks.
 	import { toast } from 'svelte-sonner';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -52,6 +53,9 @@
 	description={m.server_settings_network_desc()}
 	layout="stack"
 >
+	{#snippet tools()}
+		<RefreshButton scope="server" />
+	{/snippet}
 	<RecordTable
 		label={m.server_settings_network_title()}
 		testid="network-table"

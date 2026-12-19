@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	// Settings › API: the keys of the REST API (each shown once when made) and what the API offers.
 	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
@@ -120,6 +121,7 @@
 
 <SectionCard title={m.api_keys_title()} description={m.api_keys_desc()}>
 	{#snippet tools()}
+		<RefreshButton scope="settings" />
 		<AddButton label={m.api_key_add()} testid="api-key-add" onclick={create} />
 	{/snippet}
 	<RecordTable
@@ -153,6 +155,9 @@
 </SectionCard>
 
 <SectionCard title={m.api_docs_title()} description={m.api_docs_desc()} layout="stack">
+	{#snippet tools()}
+		<RefreshButton scope="settings" />
+	{/snippet}
 	<CommandBlock command={api.base} label={m.api_docs_copy_base()} />
 	<Muted>{m.api_docs_auth()}</Muted>
 	<CommandBlock command={curl('atc_…')} label={m.api_docs_copy_curl()} />

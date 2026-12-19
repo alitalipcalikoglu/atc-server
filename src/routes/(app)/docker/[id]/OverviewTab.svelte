@@ -167,6 +167,7 @@
 {#if container.target || container.sites.length > 0}
 	{@const target = container.target}
 	<LinkedSitesCard
+		refreshScope="container"
 		sites={container.sites}
 		description={m.docker_sites_desc()}
 		empty={{ title: m.docker_sites_empty_title(), description: m.docker_sites_empty_desc() }}

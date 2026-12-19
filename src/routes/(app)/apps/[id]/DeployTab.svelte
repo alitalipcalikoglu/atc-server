@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import { tick, untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
@@ -295,6 +296,9 @@
 	description={m.apps_scripts_desc()}
 	data-testid="app-scripts"
 >
+	{#snippet tools()}
+		<RefreshButton scope="app" />
+	{/snippet}
 	{#if scripts.length === 0}
 		<Muted>{m.apps_scripts_empty()}</Muted>
 	{:else}

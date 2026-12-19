@@ -1,5 +1,6 @@
 // Caddy sites: rows in the `site` table, rendered into one Caddy config and loaded atomically through
 // the agent. The panel's own route comes from ORIGIN. Pure helpers are exported for tests.
+import { oneAtATime } from '#lib/server/one-at-a-time.js';
 import { listRules, removeRule } from '#lib/server/vpn/store.js';
 import { panelAccess, siteAccess, type SiteAccess } from '#lib/server/vpn/caddy.js';
 import { certFilesForCaddy, ensureWildcards } from '#lib/server/dns/wildcard.js';
@@ -351,6 +352,16 @@ export async function applyCaddy(
 	panel: PanelSite = panelSite(),
 	opts: { vpn?: boolean } = {}
 ): Promise<string[]> {
+	return caddyTurn(() => applyCaddyNow(db, panel, opts));
+}
+
+/**
+ * Applies run one at a time: each writes the certificate files and then loads the config that
+ * points at them. Two at once removed each other's files and Caddy refused the config.
+ */
+const caddyTurn = oneAtATime();
+
+async function applyCaddyNow(db: Db, panel: PanelSite, opts: { vpn?: boolean }): Promise<string[]> {
 	const cfg = buildCaddyConfig(db, panel);
 	lastAppliedCaddyConfig = cfg;
 	// a wildcard name a site just got (or lost) starts (or drops) its certificate

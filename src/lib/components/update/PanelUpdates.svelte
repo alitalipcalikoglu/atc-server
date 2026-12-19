@@ -10,8 +10,13 @@
 	import UpdateDialog from '#lib/components/update/UpdateDialog.svelte';
 	import UpdateStatusCard from '#lib/components/update/UpdateStatusCard.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
+	import type { RefreshScope } from '#lib/refresh.js';
 
-	let { data, full = true }: { data: UpdatesData; full?: boolean } = $props();
+	let {
+		data,
+		full = true,
+		refreshScope
+	}: { data: UpdatesData; full?: boolean; refreshScope?: RefreshScope } = $props();
 
 	let runId = $state<string | null>(null);
 	let title = $state(m.selfupdate_progress_title());
@@ -36,7 +41,7 @@
 <UpdateStatusCard {data} onrun={(id: string) => follow(id)} />
 {#if full}
 	<CardGrid>
-		<ReleasesCard {data} onrun={(id: string) => follow(id, true)} />
+		<ReleasesCard {data} {refreshScope} onrun={(id: string) => follow(id, true)} />
 		<SourceCard {data} />
 	</CardGrid>
 {/if}

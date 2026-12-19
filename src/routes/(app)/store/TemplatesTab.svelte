@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	// Store › My templates: templates written in the panel or imported from a source. The editor
 	// checks `app.json` against the template schema while typing and previews the install questions
 	// it would ask; an imported template opens in it before it is stored. A newer compose file at the
@@ -161,6 +162,7 @@
 
 <SectionCard title={m.store_templates_title()} description={m.store_templates_desc()}>
 	{#snippet tools()}
+		<RefreshButton scope="store" />
 		<AddButton
 			label={m.store_template_add()}
 			testid="store-template-add"

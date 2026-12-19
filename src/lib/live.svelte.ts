@@ -13,6 +13,10 @@ export type UnitLive = { active: string; enabled: string };
 const GATHER_MS = 300;
 /** An own action reloads everything itself; its echo from the stream is not needed. */
 const ECHO_MS = 1500;
+/** While a dialog is open, a waiting reload looks again this often (no request, a DOM check). */
+const DIALOG_WAIT_MS = 1000;
+const dialogOpen = (): boolean =>
+	document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
 /** Container changes touch the Docker pages and the home tiles. */
 const CONTAINER_SCOPES: RefreshScope[] = [
 	'docker',
@@ -35,13 +39,19 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 function reload(scopes: readonly RefreshScope[]): void {
 	for (const s of scopes) if (s in REFRESH && !waiting.includes(s)) waiting.push(s);
 	if (timer || waiting.length === 0) return;
-	timer = setTimeout(() => {
+	const flush = (): void => {
+		// an open dialog keeps its form: the page data reloads once it is closed
+		if (dialogOpen()) {
+			timer = setTimeout(flush, DIALOG_WAIT_MS);
+			return;
+		}
 		timer = undefined;
 		const now = waiting;
 		waiting = [];
 		if (Date.now() - refreshedAt < ECHO_MS) return;
 		for (const s of now) void invalidate(REFRESH[s]);
-	}, GATHER_MS);
+	};
+	timer = setTimeout(flush, GATHER_MS);
 }
 
 const parse = (data: string): Record<string, unknown> | null => {

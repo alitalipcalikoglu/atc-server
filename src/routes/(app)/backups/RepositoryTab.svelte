@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlayIcon from '@lucide/svelte/icons/play';
@@ -87,6 +88,7 @@
 
 <SectionCard title={m.backup_repos_title()} description={m.backup_repos_desc()}>
 	{#snippet tools()}
+		<RefreshButton scope="backups" />
 		{#if data.installed}
 			<AddButton label={m.backup_connect()} onclick={() => (active = { kind: 'connect' })} />
 		{/if}

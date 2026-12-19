@@ -68,6 +68,7 @@
 			/>
 		{:else if t === 'releases'}
 			<ReleaseHistory
+				refreshScope="site"
 				releases={data.releases}
 				current={data.current}
 				rollbackTitle={m.sites_rollback_title({ name: data.site.name })}
@@ -78,7 +79,7 @@
 			{#if data.rules}
 				<AccessTab site={data.site} rules={data.rules} vpn={data.vpn} />
 			{/if}
-			<SiteDnsCard siteId={data.site.id} domains={data.site.domains} />
+			<SiteDnsCard refreshScope="site" siteId={data.site.id} domains={data.site.domains} />
 		{:else}
 			<SettingsTab site={data.site} apps={data.apps} targets={data.targets} />
 		{/if}

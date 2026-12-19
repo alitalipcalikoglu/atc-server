@@ -427,7 +427,7 @@
 			{/if}
 		{:else if t === 'updates'}
 			{#if data.updates}
-				<PanelUpdates data={data.updates} />
+				<PanelUpdates data={data.updates} refreshScope="settings" />
 			{/if}
 		{/if}
 	{/snippet}
