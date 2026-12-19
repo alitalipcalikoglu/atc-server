@@ -4,7 +4,8 @@ import { sudoActive } from './sessions.js';
 
 /** Guard for sensitive actions: a live session (password + TOTP at sign-in) passes; otherwise sign in again. */
 export function requireSudo(event: Pick<RequestEvent, 'locals' | 'url'>): void {
-	if (sudoActive(event.locals.session)) return;
+	// an API key's scopes were checked before the action ran
+	if (event.locals.apiKey || sudoActive(event.locals.session)) return;
 	// Drop the SvelteKit action key (`?/name`) so the page can be opened with GET afterwards.
 	const params = new URLSearchParams(
 		[...event.url.searchParams].filter(([key]) => !key.startsWith('/'))

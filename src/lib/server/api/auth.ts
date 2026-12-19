@@ -1,0 +1,42 @@
+// The REST API's door: a bearer key, never the session cookie. Wrong tokens are limited per
+// address, requests per key; the key's name is who the audit log names ("API: <name>").
+import type { RequestEvent } from '@sveltejs/kit';
+import { normalizePath, API_V1 } from '#lib/server/security/routes.js';
+import { apiByKey, apiFailByIp } from '#lib/server/security/ratelimit.js';
+import { authenticate } from './keys.js';
+
+/** Paths anyone may read: the description of the API. */
+export const API_PUBLIC = new Set([`${API_V1}/openapi.json`]);
+
+export const apiError = (status: number, error: string, extra: Record<string, unknown> = {}) =>
+	new Response(JSON.stringify({ error, ...extra }), {
+		status,
+		headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
+	});
+
+/** null = go on; otherwise the answer. Sets `locals.user` and `locals.apiKey` for a valid key. */
+export function apiAuth(event: RequestEvent): Response | null {
+	event.locals.user = null;
+	event.locals.session = null;
+	event.locals.apiKey = null;
+	if (API_PUBLIC.has(normalizePath(event.url.pathname)) && event.request.method === 'GET')
+		return null;
+	const ip = event.getClientAddress();
+	const wait = apiFailByIp.blockedFor(ip);
+	if (wait > 0) return apiError(429, 'too_many_requests', { retryAfter: wait });
+	const auth = authenticate(event.request.headers.get('authorization'), ip);
+	if (!auth.ok) {
+		apiFailByIp.fail(ip);
+		return apiError(auth.status, auth.error);
+	}
+	const busy = apiByKey.blockedFor(auth.key.id);
+	if (busy > 0) return apiError(429, 'too_many_requests', { retryAfter: busy });
+	apiByKey.fail(auth.key.id);
+	event.locals.user = {
+		id: auth.key.createdBy,
+		username: `API: ${auth.key.name}`,
+		totpEnabled: false
+	};
+	event.locals.apiKey = { id: auth.key.id, name: auth.key.name, scopes: auth.scopes };
+	return null;
+}

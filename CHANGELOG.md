@@ -4,6 +4,14 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Eklenenler
+- REST API (`/api/v1`) ve API anahtarları (Ayarlar › API):
+  - Anahtar başına bölüm bazında okuma ya da yazma izni (sunucu, siteler, uygulamalar, Docker, yedekler, işler), isteğe bağlı geçerlilik süresi ve izinli IP adresleri/aralıkları. Anahtar bir kez gösterilir; panel yalnız özetini (SHA-256) saklar. Son kullanım zamanı ve adresi listede görünür; iptal onaylıdır.
+  - İstekler yalnız `Authorization: Bearer` ile kabul edilir, tarayıcı oturumu kabul edilmez. Anahtar başına dakikada 120 istek; hatalı anahtarla 20 denemeden sonra adres 15 dakika engellenir.
+  - Uç noktalar: sunucu durumu; siteler ve statik site dağıtımı; uygulamalar, dağıtım, başlat, durdur, yeniden başlat, kesintisiz yenile; kapsayıcılar ve başlat/durdur/yeniden başlat; yedek depoları, son çalışmalar ve şimdi yedek al; işin durumu ve günlüğü.
+  - Yazma istekleri panelin kendi işlemlerini çalıştırır: aynı doğrulamalar, aynı işler ve denetim günlüğünde "API: <anahtar adı>" kaydı.
+  - OpenAPI 3.1 belgesi `/api/v1/openapi.json`; Ayarlar › API'de uç nokta listesi ve `curl` örneği.
+
 ## [1.21.0] - 2026-12-19
 
 ### Eklenenler

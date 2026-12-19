@@ -698,3 +698,28 @@ export const vpnRule = sqliteTable(
 	},
 	(t) => [uniqueIndex('vpn_rule_target_idx').on(t.kind, t.target)]
 );
+
+/**
+ * A key of the REST API (`/api/v1`). Only the SHA-256 of the token is kept; `prefix` is its first
+ * characters, to tell keys apart. `scopes` is a JSON array (`apps:write`…), `allowIps` a JSON array
+ * of addresses and CIDR ranges or null for any address.
+ */
+export const apiKey = sqliteTable(
+	'api_key',
+	{
+		id: text('id').primaryKey(),
+		name: text('name').notNull(),
+		prefix: text('prefix').notNull(),
+		tokenHash: text('token_hash').notNull(),
+		scopes: text('scopes').notNull(),
+		allowIps: text('allow_ips'),
+		expiresAt: text('expires_at'),
+		lastUsedAt: text('last_used_at'),
+		lastUsedIp: text('last_used_ip'),
+		createdBy: integer('created_by')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		createdAt: text('created_at').notNull()
+	},
+	(t) => [uniqueIndex('api_key_hash_idx').on(t.tokenHash)]
+);

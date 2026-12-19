@@ -18,6 +18,7 @@ import { applyDateTimePrefs } from '#lib/server/datetime-prefs.js';
 import {
 	isForeignWrite,
 	isGuestOnlyPath,
+	isApiV1Path,
 	isPublicPath,
 	normalizePath
 } from '#lib/server/security/routes.js';
@@ -39,6 +40,7 @@ import {
 import { startNotifications } from '#lib/server/notify/index.js';
 import { startUpdateChecks } from '#lib/server/updates.js';
 import { loginPath } from '#lib/server/auth/next-page.js';
+import { apiAuth } from '#lib/server/api/auth.js';
 import { registerMaintenance } from '#lib/server/maintenance.js';
 import { setJobStore } from '#lib/server/jobs.js';
 import { dbJobStore, interruptOnBoot } from '#lib/server/job-store.js';
@@ -122,6 +124,7 @@ function redirectTo(location: string): Response {
 }
 
 const handleAuth: Handle = async ({ event, resolve }) => {
+	if (isApiV1Path(event.url.pathname)) return apiAuth(event) ?? resolve(event);
 	// SvelteKit checks form posts only; a JSON body is refused here too
 	if (isForeignWrite(event.request, event.url.origin))
 		return new Response(JSON.stringify({ message: 'Cross-site request refused' }), {

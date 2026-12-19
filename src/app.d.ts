@@ -12,6 +12,8 @@ declare global {
 			theme: 'light' | 'dark';
 			user: SessionUser | null;
 			session: SessionInfo | null;
+			/** A REST API request: the key it came with (no session, no cookies). */
+			apiKey?: { id: string; name: string; scopes: string[] } | null;
 		}
 	}
 }

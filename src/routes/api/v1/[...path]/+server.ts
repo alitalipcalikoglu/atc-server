@@ -1,0 +1,98 @@
+// Dispatches /api/v1/* to the endpoint table; the hook has already checked the key.
+import { json, type RequestEvent } from '@sveltejs/kit';
+import { scopeAllows } from '#lib/api.js';
+import { apiError } from '#lib/server/api/auth.js';
+import { log } from '#lib/server/log.js';
+import { ApiFailure, ENDPOINTS, type Endpoint } from './endpoints.js';
+import { openApi } from './openapi.js';
+
+const BODY_MAX = 64 * 1024;
+
+const patterns = ENDPOINTS.map((e) => ({
+	e,
+	re: new RegExp(`^${e.path.replace(/\{(\w+)\}/g, '(?<$1>[^/]+)')}$`)
+}));
+
+function find(
+	method: string,
+	path: string
+): { e: Endpoint; params: Record<string, string> } | 'method' | null {
+	let other = false;
+	for (const { e, re } of patterns) {
+		const m = re.exec(path);
+		if (!m) continue;
+		if (e.method !== method) {
+			other = true;
+			continue;
+		}
+		const params = Object.fromEntries(
+			Object.entries(m.groups ?? {}).map(([k, v]) => [k, decodeURIComponent(v)])
+		);
+		return { e, params };
+	}
+	return other ? 'method' : null;
+}
+
+async function readBody(event: RequestEvent): Promise<unknown> {
+	const text = await event.request.text();
+	if (text.length > BODY_MAX) throw new ApiFailure(413, 'body_too_large');
+	if (text.trim() === '') return {};
+	try {
+		return JSON.parse(text);
+	} catch {
+		throw new ApiFailure(400, 'invalid_json');
+	}
+}
+
+async function handle(event: RequestEvent): Promise<Response> {
+	const path = `/${event.params.path ?? ''}`.replace(/\/+$/, '') || '/';
+	if (event.request.method === 'GET' && path === '/openapi.json')
+		return json(openApi(ENDPOINTS, event.url.origin), { headers: { 'cache-control': 'no-store' } });
+	const found = find(event.request.method, path);
+	if (found === null) return apiError(404, 'not_found');
+	if (found === 'method') return apiError(405, 'method_not_allowed');
+	const { e, params } = found;
+	const key = event.locals.apiKey;
+	if (!key) return apiError(401, 'missing_token');
+	if (e.scope && !scopeAllows(key.scopes, e.scope))
+		return apiError(403, 'scope', { needed: e.scope });
+	try {
+		const p = e.params ? e.params.safeParse(params) : { success: true as const, data: {} };
+		if (!p.success) return apiError(400, 'invalid_path');
+		const q = e.query
+			? e.query.safeParse(Object.fromEntries(event.url.searchParams))
+			: { success: true as const, data: {} };
+		if (!q.success) return apiError(400, 'invalid_query');
+		let body: Record<string, unknown> = {};
+		if (e.method === 'POST') {
+			const raw = await readBody(event);
+			const b = e.body ? e.body.safeParse(raw) : { success: true as const, data: {} };
+			if (!b.success)
+				return apiError(400, 'invalid_body', {
+					fieldErrors: Object.fromEntries(
+						b.error.issues.map((i) => [i.path.join('.') || '_', i.message])
+					)
+				});
+			body = b.data;
+		}
+		const out = await e.handle({
+			event,
+			params: p.data as Record<string, string>,
+			query: q.data,
+			body
+		});
+		return json(out, { headers: { 'cache-control': 'no-store' } });
+	} catch (err) {
+		if (err instanceof ApiFailure)
+			return apiError(
+				err.status,
+				err.error,
+				err.fieldErrors ? { fieldErrors: err.fieldErrors } : {}
+			);
+		log.error({ err, path, key: key.name }, 'api request failed');
+		return apiError(500, 'internal_error');
+	}
+}
+
+export const GET = handle;
+export const POST = handle;

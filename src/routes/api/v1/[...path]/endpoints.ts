@@ -1,0 +1,381 @@
+// The REST API, v1: one table of endpoints. Writes run the very form actions the pages post to
+// (same checks, same jobs, same audit lines, with "API: <key name>" as the actor); reads return the
+// fields documented by the zod schemas below, from which /api/v1/openapi.json is made.
+import { hostname } from 'node:os';
+import { isActionFailure, isHttpError, isRedirect, type RequestEvent } from '@sveltejs/kit';
+import { z } from 'zod';
+import pkg from '../../../../../package.json' with { type: 'json' };
+import { type ApiScope } from '#lib/api.js';
+import { deployAction, processAction } from '#lib/server/app-actions.js';
+import { appProcesses, type AppProcess } from '#lib/server/app-runtime.js';
+import { listApps } from '#lib/server/apps.js';
+import { runAction } from '#lib/server/backup-actions.js';
+import { describeRepo, listRepos } from '#lib/server/backup-repos.js';
+import { listRuns } from '#lib/server/backups.js';
+import { containerActionAction } from '#lib/server/docker-actions.js';
+import { listContainers } from '#lib/server/docker.js';
+import { getJob, JOB_MAX_LINES } from '#lib/server/jobs.js';
+import { latestStats } from '#lib/server/monitor.js';
+import { getSite, listSites, parseDomains } from '#lib/server/sites.js';
+import { actions as siteActions } from '../../../(app)/sites/[id]/+page.server.js';
+
+type Action = (event: RequestEvent) => unknown;
+
+export type Endpoint = {
+	method: 'GET' | 'POST';
+	/** `{name}` marks a path parameter. */
+	path: string;
+	scope: ApiScope | null;
+	summary: string;
+	params?: z.ZodObject;
+	query?: z.ZodObject;
+	body?: z.ZodObject;
+	response: z.ZodType;
+	handle: (ctx: {
+		event: RequestEvent;
+		params: Record<string, string>;
+		query: Record<string, unknown>;
+		body: Record<string, unknown>;
+	}) => unknown;
+};
+
+/** An endpoint's answer other than 200: what the action said, with its status. */
+export class ApiFailure extends Error {
+	constructor(
+		readonly status: number,
+		readonly error: string,
+		readonly fieldErrors?: Record<string, string>
+	) {
+		super(error);
+	}
+}
+
+const id = z.object({ id: z.string().min(1).max(200) });
+const nullable = <T extends z.ZodType>(t: T) => t.nullable();
+
+/** Runs a page's form action with these fields, as if the page had posted them. */
+async function runFormAction(
+	event: RequestEvent,
+	action: Action,
+	page: string,
+	params: Record<string, string>,
+	fields: Record<string, string>
+): Promise<Record<string, unknown>> {
+	const url = new URL(`${page}?/api`, event.url.origin);
+	const request = new Request(url, {
+		method: 'POST',
+		headers: { 'content-type': 'application/x-www-form-urlencoded' },
+		body: new URLSearchParams(fields)
+	});
+	let out: unknown;
+	try {
+		out = await action({ ...event, request, url, params });
+	} catch (err) {
+		if (isHttpError(err)) throw new ApiFailure(err.status, err.body.message);
+		if (isRedirect(err)) throw new ApiFailure(403, 'forbidden');
+		throw err;
+	}
+	if (isActionFailure(out)) {
+		const data = (out.data ?? {}) as { error?: string; message?: string };
+		throw new ApiFailure(out.status, data.error ?? data.message ?? 'failed');
+	}
+	const o = (out ?? {}) as { ok?: boolean; error?: string; fieldErrors?: Record<string, string> };
+	if (o.ok === false) throw new ApiFailure(400, o.error ?? 'failed', o.fieldErrors);
+	const rest: Record<string, unknown> = { ...o };
+	delete rest.kind;
+	delete rest.ok;
+	return { ok: true, ...rest };
+}
+
+const actionResult = z
+	.object({ ok: z.literal(true), jobId: z.string().optional() })
+	.catchall(z.unknown());
+
+const siteOut = z.object({
+	id: z.string(),
+	name: z.string(),
+	kind: z.enum(['static', 'proxy', 'app', 'container']),
+	domains: z.array(z.string()),
+	enabled: z.boolean(),
+	appId: nullable(z.string())
+});
+const appOut = z.object({
+	id: z.string(),
+	name: z.string(),
+	port: z.number(),
+	release: nullable(z.string()),
+	process: nullable(
+		z.object({
+			status: z.string(),
+			instances: z.number(),
+			restarts: z.number(),
+			cpuPct: z.number(),
+			memoryBytes: z.number(),
+			uptimeMs: nullable(z.number())
+		})
+	)
+});
+const containerOut = z.object({
+	id: z.string(),
+	name: z.string(),
+	image: z.string(),
+	state: z.string(),
+	status: z.string(),
+	composeProject: nullable(z.string())
+});
+
+const sitesOut = () => listSites().map(siteJson);
+function siteJson(r: ReturnType<typeof listSites>[number]): z.infer<typeof siteOut> {
+	return {
+		id: r.id,
+		name: r.name,
+		kind: r.kind,
+		domains: parseDomains(r),
+		enabled: r.enabled,
+		appId: r.appId
+	};
+}
+async function appsOut(only?: string): Promise<z.infer<typeof appOut>[]> {
+	const rows = listApps().filter((a) => only === undefined || a.id === only);
+	const procs = await appProcesses(rows.map((a) => a.id)).catch(
+		() => new Map<string, AppProcess | null>()
+	);
+	return rows.map((a) => {
+		const p = procs.get(a.id) ?? null;
+		return {
+			id: a.id,
+			name: a.name,
+			port: a.port,
+			release: a.currentRelease ? (a.currentRelease.split('/').pop() ?? null) : null,
+			process: p
+				? {
+						status: p.status,
+						instances: p.instances,
+						restarts: p.restarts,
+						cpuPct: p.cpuPct,
+						memoryBytes: p.memoryBytes,
+						uptimeMs: p.uptimeMs
+					}
+				: null
+		};
+	});
+}
+const notFound = (what: string): never => {
+	throw new ApiFailure(404, `${what} not found`);
+};
+
+const appAction = (action: 'start' | 'stop' | 'restart' | 'reload'): Endpoint => ({
+	method: 'POST',
+	path: `/apps/{id}/${action}`,
+	scope: 'apps:write',
+	summary: `${action[0].toUpperCase()}${action.slice(1)} the app's processes`,
+	params: id,
+	response: actionResult,
+	handle: ({ event, params }) =>
+		runFormAction(event, processAction, `/apps/${params.id}`, params, {
+			id: params.id,
+			action
+		})
+});
+const containerAction = (action: 'start' | 'stop' | 'restart'): Endpoint => ({
+	method: 'POST',
+	path: `/containers/{id}/${action}`,
+	scope: 'docker:write',
+	summary: `${action[0].toUpperCase()}${action.slice(1)} a container (id or name)`,
+	params: id,
+	response: actionResult,
+	handle: ({ event, params }) =>
+		runFormAction(event, containerActionAction, '/docker', {}, { id: params.id, action })
+});
+
+export const ENDPOINTS: Endpoint[] = [
+	{
+		method: 'GET',
+		path: '/server',
+		scope: 'server:read',
+		summary: 'The server: version, host name and the latest usage figures',
+		response: z.object({
+			version: z.string(),
+			hostname: z.string(),
+			at: nullable(z.string()),
+			cpuPct: nullable(z.number()),
+			memory: nullable(z.object({ totalBytes: z.number(), usedBytes: z.number() })),
+			load: nullable(z.tuple([z.number(), z.number(), z.number()]))
+		}),
+		handle: () => {
+			const s = latestStats();
+			return {
+				version: pkg.version,
+				hostname: hostname(),
+				at: s?.at ?? null,
+				cpuPct: s?.cpu.usagePct ?? null,
+				memory: s ? { totalBytes: s.memory.totalBytes, usedBytes: s.memory.usedBytes } : null,
+				load: s?.loadavg ?? null
+			};
+		}
+	},
+	{
+		method: 'GET',
+		path: '/sites',
+		scope: 'sites:read',
+		summary: 'Every site',
+		response: z.array(siteOut),
+		handle: sitesOut
+	},
+	{
+		method: 'GET',
+		path: '/sites/{id}',
+		scope: 'sites:read',
+		summary: 'One site',
+		params: id,
+		response: siteOut,
+		handle: ({ params }) => {
+			const row = getSite(params.id);
+			return row ? siteJson(row) : notFound('site');
+		}
+	},
+	{
+		method: 'POST',
+		path: '/sites/{id}/deploy',
+		scope: 'sites:write',
+		summary: 'Deploy a static site from its Git source; answers with the job id',
+		params: id,
+		response: actionResult,
+		handle: ({ event, params }) =>
+			runFormAction(event, siteActions.deploy as Action, `/sites/${params.id}`, params, {})
+	},
+	{
+		method: 'GET',
+		path: '/apps',
+		scope: 'apps:read',
+		summary: 'Every app with its processes',
+		response: z.array(appOut),
+		handle: () => appsOut()
+	},
+	{
+		method: 'GET',
+		path: '/apps/{id}',
+		scope: 'apps:read',
+		summary: 'One app with its processes',
+		params: id,
+		response: appOut,
+		handle: async ({ params }) => (await appsOut(params.id))[0] ?? notFound('app')
+	},
+	{
+		method: 'POST',
+		path: '/apps/{id}/deploy',
+		scope: 'apps:write',
+		summary: 'Deploy an app from its Git source; answers with the job id',
+		params: id,
+		response: actionResult,
+		handle: ({ event, params }) =>
+			runFormAction(event, deployAction, `/apps/${params.id}`, params, {})
+	},
+	appAction('start'),
+	appAction('stop'),
+	appAction('restart'),
+	appAction('reload'),
+	{
+		method: 'GET',
+		path: '/containers',
+		scope: 'docker:read',
+		summary: 'Every Docker container',
+		response: z.array(containerOut),
+		handle: async () =>
+			(await listContainers(true)).map((c) => ({
+				id: c.id,
+				name: c.name,
+				image: c.image,
+				state: c.state,
+				status: c.status,
+				composeProject: c.composeProject
+			}))
+	},
+	containerAction('start'),
+	containerAction('stop'),
+	containerAction('restart'),
+	{
+		method: 'GET',
+		path: '/backups',
+		scope: 'backups:read',
+		summary: 'Backup repositories and the latest runs',
+		response: z.object({
+			repos: z.array(z.object({ id: z.string(), name: z.string(), target: z.string() })),
+			runs: z.array(
+				z.object({
+					id: z.number(),
+					kind: z.string(),
+					repoId: nullable(z.string()),
+					status: z.string(),
+					startedAt: z.string(),
+					finishedAt: nullable(z.string()),
+					bytes: z.number()
+				})
+			)
+		}),
+		handle: () => ({
+			repos: listRepos().map((r) => ({
+				id: r.id,
+				name: r.name,
+				target: describeRepo(r.spec).target
+			})),
+			runs: listRuns(20).map((r) => ({
+				id: r.id,
+				kind: r.kind,
+				repoId: r.repoId,
+				status: r.status,
+				startedAt: r.startedAt,
+				finishedAt: r.finishedAt,
+				bytes: r.bytes
+			}))
+		})
+	},
+	{
+		method: 'POST',
+		path: '/backups/run',
+		scope: 'backups:write',
+		summary: 'Back up now, to the given repositories or to all; answers with the job id',
+		body: z.object({ repos: z.array(z.string().max(64)).max(50).optional() }).strict(),
+		response: actionResult,
+		handle: ({ event, body }) => {
+			const repos = (body.repos as string[] | undefined) ?? listRepos().map((r) => r.id);
+			return runFormAction(event, runAction, '/backups', {}, { repos: repos.join(',') });
+		}
+	},
+	{
+		method: 'GET',
+		path: '/jobs/{id}',
+		scope: 'jobs:read',
+		summary: 'A job: its state and its log lines from `after` on',
+		params: id,
+		query: z.object({ after: z.coerce.number().int().min(0).max(1e9).optional() }),
+		response: z.object({
+			id: z.string(),
+			kind: z.string(),
+			status: z.enum(['running', 'ok', 'failed']),
+			startedAt: z.string(),
+			finishedAt: nullable(z.string()),
+			error: nullable(z.string()),
+			/** Number of the first line returned, counted over the whole log. */
+			from: z.number(),
+			lines: z.array(z.string()),
+			next: z.number()
+		}),
+		handle: ({ params, query }) => {
+			const job = getJob(params.id) ?? notFound('job');
+			const after = Math.max((query.after as number | undefined) ?? 0, job.dropped);
+			const lines = job.lines.slice(after - job.dropped, after - job.dropped + JOB_MAX_LINES);
+			return {
+				id: job.id,
+				kind: job.kind,
+				status: job.status,
+				startedAt: job.startedAt,
+				finishedAt: job.finishedAt,
+				error: job.error,
+				from: after,
+				lines,
+				next: after + lines.length
+			};
+		}
+	}
+];

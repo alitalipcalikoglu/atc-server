@@ -55,6 +55,10 @@ import { encryptSecret } from '#lib/server/crypto.js';
 import { appName } from '#lib/brand.js';
 import * as m from '#lib/paraglide/messages.js';
 import { auditActors, listAudit, parseAuditFilter } from '#lib/server/audit-view.js';
+import { apiKeyCreateAction, apiKeyRevokeAction } from '#lib/server/api/actions.js';
+import { apiKeyView, listApiKeys } from '#lib/server/api/keys.js';
+import type { ApiEndpointView } from '#lib/api.js';
+import { ENDPOINTS } from '../../api/v1/[...path]/endpoints.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 
@@ -76,7 +80,8 @@ export const load: PageServerLoad = async (event) => {
 		'dependencies',
 		'updates',
 		'audit',
-		'dns'
+		'dns',
+		'api'
 	].includes(tab ?? '');
 	// the maintenance tab deletes records, so it sits behind the same guard
 	const onMaintenance = tab === 'maintenance';
@@ -86,7 +91,9 @@ export const load: PageServerLoad = async (event) => {
 	const onAudit = tab === 'audit';
 	// the DNS provider can open records on the user's domains
 	const onDns = tab === 'dns';
-	if (onUpdates || onMaintenance || onDependencies || onAudit || onDns) requireSudo(event);
+	// API keys reach everything their scopes name
+	const onApi = tab === 'api';
+	if (onUpdates || onMaintenance || onDependencies || onAudit || onDns || onApi) requireSudo(event);
 	const auditFilter = onAudit ? parseAuditFilter(event.url.searchParams) : null;
 	// the two disk walks of the maintenance tab run side by side
 	const [logs, restores] = onMaintenance
@@ -95,6 +102,18 @@ export const load: PageServerLoad = async (event) => {
 	return {
 		updates: onUpdates ? await loadUpdates() : null,
 		dns: onDns ? { provider: dnsSettings() } : null,
+		api: onApi
+			? {
+					keys: listApiKeys().map((k) => apiKeyView(k)),
+					endpoints: ENDPOINTS.map((e): ApiEndpointView => ({
+						method: e.method,
+						path: e.path,
+						scope: e.scope,
+						summary: e.summary
+					})),
+					base: `${event.url.origin}/api/v1`
+				}
+			: null,
 		dependencies: onDependencies ? await loadDependencies().catch(() => null) : null,
 		maintenance: onMaintenance
 			? { values: getMaintenance(), status: recordStatus(), logs, restores }
@@ -162,7 +181,9 @@ const updateActions = {
 	updateFlag: sourceFlagAction,
 	dnsSave: dnsSaveAction,
 	dnsCheck: dnsCheckAction,
-	dnsRemove: dnsRemoveAction
+	dnsRemove: dnsRemoveAction,
+	apiKeyCreate: apiKeyCreateAction,
+	apiKeyRevoke: apiKeyRevokeAction
 } as unknown as Record<
 	| 'updateCheck'
 	| 'updateStart'
@@ -174,7 +195,9 @@ const updateActions = {
 	| 'updateFlag'
 	| 'dnsSave'
 	| 'dnsCheck'
-	| 'dnsRemove',
+	| 'dnsRemove'
+	| 'apiKeyCreate'
+	| 'apiKeyRevoke',
 	UpdateOutcome
 >;
 

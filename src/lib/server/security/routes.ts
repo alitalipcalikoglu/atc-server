@@ -16,6 +16,13 @@ const PUBLIC_EXACT = new Set([
 ]);
 const PUBLIC_PREFIX = ['/_app/', '/favicon', '/icons/', '/offline/', HOOKS_PREFIX];
 
+/** The REST API: a bearer key instead of the session cookie, so no cross-site form can ride on it. */
+export const API_V1 = '/api/v1';
+export const isApiV1Path = (pathname: string): boolean => {
+	const path = normalizePath(pathname);
+	return path === API_V1 || path.startsWith(`${API_V1}/`);
+};
+
 /** Path without locale prefix and trailing slash. */
 export function normalizePath(pathname: string): string {
 	// `//host` would read as another server's address
@@ -52,7 +59,8 @@ function isSimpleBody(request: Request): boolean {
  */
 export function isForeignWrite(request: Request, origin: string): boolean {
 	if (/^(GET|HEAD|OPTIONS)$/.test(request.method)) return false;
-	// a signed webhook carries no cookie a forged request could ride on
+	// a signed webhook and an API call carry no cookie a forged request could ride on
+	if (isApiV1Path(new URL(request.url).pathname)) return false;
 	if (normalizePath(new URL(request.url).pathname).startsWith(HOOKS_PREFIX)) return false;
 	const from = request.headers.get('origin');
 	if (from === null) return isSimpleBody(request);

@@ -99,6 +99,23 @@ await run({
 		if (introSite)
 			await action('/server?/vpnRuleSave', { ...rule, kind: 'site', target: introSite });
 	},
+	// two REST API keys for the API tab; their tokens are not kept
+	api: async () => {
+		await action('/settings?/apiKeyCreate', {
+			name: 'Dağıtım betiği',
+			expires: '90',
+			allowIps: '203.0.113.0/24',
+			scope_apps: 'write',
+			scope_jobs: 'read'
+		});
+		await action('/settings?/apiKeyCreate', {
+			name: 'İzleme',
+			expires: 'never',
+			allowIps: '',
+			scope_server: 'read',
+			scope_docker: 'read'
+		});
+	},
 	docker: async () => {
 		if (!(await page('/docker')).status?.running)
 			await job((await action('/docker?/install')).jobId);

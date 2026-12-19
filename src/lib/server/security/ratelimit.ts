@@ -57,6 +57,10 @@ export const loginByIp = new RateLimiter(10, 15 * MIN, 15 * MIN);
 export const loginByUsername = new RateLimiter(5, 15 * MIN, 15 * MIN);
 export const secondFactorBySession = new RateLimiter(5, 5 * MIN);
 export const setupTokenByIp = new RateLimiter(5, 15 * MIN);
+/** Wrong or missing API tokens from one address. */
+export const apiFailByIp = new RateLimiter(20, 15 * MIN, 15 * MIN);
+/** Requests of one API key: every request counts. */
+export const apiByKey = new RateLimiter(120, MIN);
 
 /** Longest remaining block over several limiter/key pairs. */
 export function longestBlock(pairs: [RateLimiter, string][], now = Date.now()): number {

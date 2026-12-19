@@ -31,6 +31,7 @@ Bütün sayfalar ve pencereler: [ekran görüntüleri](docs/ekran-goruntuleri/RE
 | **Yedekler** | Zamanlanmış yedek (restic), birden çok depo; bir siteyi, uygulamayı, veritabanını ya da Docker yığınını yedekten tek tıkla yerine geri yükleme |
 | **Bildirimler** | E-posta, Telegram, ntfy, webhook ve tarayıcı bildirimi |
 | **Ayarlar** | Hesap, iki adımlı doğrulama, oturumlar, bakım, panel güncellemeleri; DNS sağlayıcı (Cloudflare API token'ı); denetim günlüğü (kim, ne zaman, ne yaptı; süzgeç ve CSV) |
+| **REST API** | `/api/v1`: sunucu, siteler, uygulamalar (dağıt, başlat, durdur), kapsayıcılar, yedekler ve işler; bölüm bazında okuma/yazma izinli, süreli ve IP kısıtlı anahtarlar (Ayarlar › API); OpenAPI 3.1 belgesi `/api/v1/openapi.json` |
 
 Uzun işler (yedek, dağıtım, kopyalama) arka planda düşük öncelikle çalışır; siteler ve panel bu sırada yanıt vermeye devam eder.
 

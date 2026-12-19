@@ -72,6 +72,7 @@ const SHOTS = [
 	['ayarlar', 'Ayarlar', '/settings'],
 	['ayarlar-guncellemeler', 'Ayarlar › Güncellemeler', '/settings?tab=updates'],
 	['ayarlar-dns', 'Ayarlar › DNS', '/settings?tab=dns'],
+	['ayarlar-api', 'Ayarlar › API', '/settings?tab=api'],
 	['ayarlar-denetim', 'Ayarlar › Denetim günlüğü', '/settings?tab=audit'],
 	[
 		'ayarlar-denetim-ayrinti',
