@@ -55,11 +55,12 @@ const SHOTS = [
 	['yedekler-icindekiler', 'Yedeğin içindekiler', 'contents'],
 	['yedekler-geri-yukle', 'Yedekten geri yükleme', 'contents', 'Geri yükle…'],
 	['site-erisim', 'Site › Erişim ve yönlendirme', '/sites/tanitim?tab=access'],
-	['siteler-izleme', 'Siteler › İzleme', '/sites?tab=monitor'],
+	['izleme', 'İzleme', '/uptime'],
+	['izleme-ekle', 'İzleme › İzleme ekle', '/uptime', 'İzleme ekle…'],
 	[
-		'siteler-izleme-gecmis',
-		'Siteler › İzleme geçmişi',
-		'/sites?tab=monitor',
+		'izleme-gecmis',
+		'İzleme › Geçmiş',
+		'/uptime',
 		['Blog için işlemler', 'menuitem:Geçmişi göster…']
 	],
 	['bildirimler', 'Bildirimler', '/notifications'],

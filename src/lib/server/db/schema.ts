@@ -237,10 +237,14 @@ export const deployHook = sqliteTable(
  * created for every target by `syncChecks` (src/lib/server/uptime.ts).
  */
 export const uptimeCheck = sqliteTable('uptime_check', {
-	/** `site:<id>` or `app:<id>`. */
+	/** Random id (older rows: `site:<id>` or `app:<id>`). */
 	id: text('id').primaryKey(),
-	targetKind: text('target_kind', { enum: ['site', 'app'] }).notNull(),
+	/** What is watched: a site (on its domain), an app (on its port) or any public address. */
+	targetKind: text('target_kind', { enum: ['site', 'app', 'url'] }).notNull(),
+	/** The site's or app's id; empty for an address. */
 	targetId: text('target_id').notNull(),
+	/** The name in the list and in notifications. */
+	name: text('name').notNull().default(''),
 	url: text('url').notNull(),
 	/** The user set the address; otherwise it follows the target (domain, port) on every sync. */
 	urlCustom: integer('url_custom', { mode: 'boolean' }).notNull().default(false),

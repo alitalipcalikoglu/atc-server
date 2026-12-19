@@ -594,16 +594,32 @@ ownTest('deploys on a signed git push and stops when turned off', async ({ own }
 });
 
 ownTest(
-	'monitors sites: a site that stops responding is flagged, configured and paused',
+	'monitors what the user adds: a site that stops responding is flagged, configured, paused and deleted',
 	{ tag: '@phone' },
 	async ({ own }, t) => {
 		const { page } = own;
 		const id = `watch-${project(t)}`;
 		await createStatic(page, `Watch ${project(t)}`, `down-${project(t)}.example.test`);
-		await page.goto('/sites?tab=monitor');
+		// user request: uptime is its own page, and a new site is not monitored on its own
+		await page.goto('/uptime');
 		await hydrated(page);
 		await expect(page).toHaveTitle(/İzleme/);
-		const row = page.locator(`[data-testid=uptime-row][data-id="site:${id}"]`);
+		await expect(page.getByRole('heading', { level: 1, name: 'İzleme' })).toBeVisible();
+		const named = (name: string) => page.getByTestId('uptime-row').filter({ hasText: name });
+		await expect(named(`Watch ${project(t)}`)).toHaveCount(0);
+
+		await page.getByRole('button', { name: 'İzleme ekle…' }).click();
+		const add = page.getByRole('dialog');
+		await add.getByRole('combobox', { name: 'Site' }).click();
+		await page.getByRole('option', { name: `Watch ${project(t)}` }).click();
+		await expect(add.getByLabel('Adres')).toHaveAttribute(
+			'placeholder',
+			`https://down-${project(t)}.example.test/`
+		);
+		await add.getByRole('button', { name: 'İzleme ekle', exact: true }).click();
+		await expect(add).toBeHidden();
+		await expect(page.getByText(`Watch ${project(t)} izlenmeye başladı`)).toBeVisible();
+		const row = named(`Watch ${project(t)}`);
 		await expect(row).toContainText(`https://down-${project(t)}.example.test/`);
 		await expect(row.getByTestId('uptime-state')).toHaveAttribute('data-state', 'unknown');
 		await expectNoOverflow(page);
@@ -619,7 +635,7 @@ ownTest(
 		await expect(siteRow(page, id).getByTestId('site-down')).toContainText('Yanıt vermiyor');
 
 		// the address stays on the site's own domains; a 503 can be what the site should answer
-		await page.goto('/sites?tab=monitor');
+		await page.goto('/uptime');
 		await hydrated(page);
 		await rowMenu(row, 'Ayarla…');
 		const edit = page.getByRole('dialog');
@@ -647,6 +663,34 @@ ownTest(
 		await rowMenu(row, 'İzlemeyi durdur');
 		await expect(row.getByTestId('uptime-state')).toHaveAttribute('data-state', 'off');
 		await expectNoOverflow(page);
+
+		// any public address can be monitored too, under a name of its own
+		const ping = `Durum ${project(t)}`;
+		await page.getByRole('button', { name: 'İzleme ekle…' }).click();
+		await add.getByRole('combobox', { name: 'İzlenecek' }).click();
+		await page.getByRole('option', { name: 'Adres' }).click();
+		await expect(add.getByRole('combobox', { name: 'Site' })).toHaveCount(0);
+		await add.getByLabel('Ad', { exact: true }).fill(ping);
+		await add.getByLabel('Adres').fill('ftp://status.example.test/');
+		await add.getByRole('button', { name: 'İzleme ekle', exact: true }).click();
+		await expect(add).toContainText('Geçerli bir http ya da https adresi girin.');
+		await add.getByLabel('Adres').fill('https://status.example.test/ping');
+		await add.getByRole('button', { name: 'İzleme ekle', exact: true }).click();
+		await expect(add).toBeHidden();
+		await expect(named(ping)).toContainText('Adres');
+		await rowMenu(named(ping), 'Şimdi dene');
+		await expect(named(ping).getByTestId('uptime-state')).toHaveAttribute('data-state', 'up');
+		await expect(page.getByText(`${ping} yanıt verdi`)).toBeVisible();
+
+		// deleting a monitor leaves the site alone
+		for (const name of [ping, `Watch ${project(t)}`]) {
+			await rowMenu(named(name), 'İzlemeyi sil…');
+			await page
+				.getByRole('alertdialog')
+				.getByRole('button', { name: 'İzlemeyi sil', exact: true })
+				.click();
+			await expect(named(name)).toHaveCount(0);
+		}
 
 		await page.goto('/sites');
 		await rowMenu(siteRow(page, id), 'Siteyi sil…');

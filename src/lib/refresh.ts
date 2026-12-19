@@ -7,6 +7,7 @@ export const REFRESH = {
 	apps: 'atc:apps',
 	app: 'atc:app',
 	sites: 'atc:sites',
+	uptime: 'atc:uptime',
 	site: 'atc:site',
 	docker: 'atc:docker',
 	container: 'atc:container',

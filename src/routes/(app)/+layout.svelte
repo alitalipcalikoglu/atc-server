@@ -10,6 +10,7 @@
 	import BellIcon from '@lucide/svelte/icons/bell';
 	import ContainerIcon from '@lucide/svelte/icons/container';
 	import FolderIcon from '@lucide/svelte/icons/folder';
+	import ActivityIcon from '@lucide/svelte/icons/activity';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
 	import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
@@ -42,6 +43,7 @@
 		{ label: m.nav_terminal, icon: SquareTerminalIcon, path: '/terminal' },
 		{ label: m.nav_files, icon: FolderIcon, path: '/files' },
 		{ label: m.nav_sites, icon: GlobeIcon, path: '/sites' },
+		{ label: m.nav_uptime, icon: ActivityIcon, path: '/uptime' },
 		{ label: m.nav_apps, icon: BoxesIcon, path: '/apps' },
 		{ label: m.nav_docker, icon: ContainerIcon, path: '/docker' },
 		{ label: m.nav_databases, icon: DatabaseIcon, path: '/databases' },

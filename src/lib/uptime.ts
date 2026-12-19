@@ -7,11 +7,17 @@ export type UptimeRange = (typeof UPTIME_RANGES)[number];
 export type UptimeState = 'unknown' | 'up' | 'down';
 
 /** One check as the Sites › Monitoring tab shows it. */
+export type UptimeKind = 'site' | 'app' | 'url';
+export const UPTIME_KINDS: readonly UptimeKind[] = ['site', 'app', 'url'];
 export type UptimeView = {
 	id: string;
-	kind: 'site' | 'app';
+	kind: UptimeKind;
 	name: string;
+	/** The watched site's or app's name; null for an address. */
+	target: string | null;
 	url: string;
+	/** The user set the address (it does not follow the target). */
+	urlCustom: boolean;
 	enabled: boolean;
 	/** The target is on; a site that is not published is not checked. */
 	targetOn: boolean;
@@ -35,3 +41,7 @@ export const uptimeTone = (v: Pick<UptimeView, 'enabled' | 'targetOn' | 'state'>
 			: v.state === 'down'
 				? 'err'
 				: 'info';
+
+type Target = { id: string; name: string; url: string };
+/** What a new check can watch, with each one's own address. */
+export type UptimeTargets = { sites: Target[]; apps: Target[] };

@@ -62,7 +62,7 @@ test('health endpoint reports ok', async ({ request }) => {
 });
 
 test(
-	'navigation: only Panel, Server, Services, Terminal, Files, Sites, Apps, Docker, Databases, Security, Backups, Notifications and Settings are links, none is disabled',
+	'navigation: only Panel, Server, Services, Terminal, Files, Sites, Uptime, Apps, Docker, Databases, Security, Backups, Notifications and Settings are links, none is disabled',
 	{ tag: '@phone' },
 	async ({ page }) => {
 		await page.goto('/');
@@ -74,6 +74,7 @@ test(
 			'Terminal',
 			'Dosyalar',
 			'Siteler',
+			'İzleme',
 			'Uygulamalar',
 			'Docker',
 			'Veritabanları',

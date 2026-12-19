@@ -1,18 +1,21 @@
 <script lang="ts">
 	import { track } from '#lib/loading.svelte.js';
 	import { rangeLabels, rangeOptions } from '#lib/ranges.js';
-	// Uptime of every site (through its domain) and app (on its port): state, uptime over a day, a
-	// week and a month, the last response time; a check can be changed, run now or turned off.
+	// The uptime monitors the user added (a site on its domain, an app on its port, or any public
+	// address): state, uptime over a day, a week and a month, the last response time; a monitor is
+	// added, changed, run now, paused or deleted here.
 	import { toast } from 'svelte-sonner';
 	import ActivityIcon from '@lucide/svelte/icons/activity';
 	import ChartLineIcon from '@lucide/svelte/icons/chart-line';
 	import PauseIcon from '@lucide/svelte/icons/pause';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlayIcon from '@lucide/svelte/icons/play';
+	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import AddButton from '#lib/components/app/AddButton.svelte';
+	import UptimeFields from './UptimeFields.svelte';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import MetricChart, { type MetricRow } from '#lib/components/app/MetricChart.svelte';
-	import NumberField from '#lib/components/app/NumberField.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import RowMenu from '#lib/components/app/RowMenu.svelte';
@@ -21,27 +24,33 @@
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
-	import SelectField from '#lib/components/app/SelectField.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import TextField from '#lib/components/app/TextField.svelte';
 	import ViewDialog from '#lib/components/app/ViewDialog.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 	import { act } from '#lib/action-url.js';
 	import { formatDateTime } from '#lib/format.js';
 	import { RowActions } from '#lib/row-actions.svelte.js';
 	import {
-		UPTIME_INTERVALS,
 		UPTIME_RANGES,
 		uptimeTone,
+		type UptimeKind,
 		type UptimeRange,
+		type UptimeTargets,
 		type UptimeView
 	} from '#lib/uptime.js';
 	import * as m from '#lib/paraglide/messages.js';
 
-	let { checks }: { checks: readonly UptimeView[] } = $props();
+	let { checks, targets }: { checks: readonly UptimeView[]; targets: UptimeTargets } = $props();
 
 	let query = $state('');
 	let editing = $state<UptimeView | null>(null);
+	let adding = $state(false);
+	let deleting = $state<UptimeView | null>(null);
+	const kindText: Record<UptimeKind, () => string> = {
+		site: m.uptime_kind_site,
+		app: m.uptime_kind_app,
+		url: m.uptime_kind_url
+	};
 	let viewing = $state<UptimeView | null>(null);
 	let range = $state<UptimeRange>('24h');
 	let points = $state<MetricRow[] | null>(null);
@@ -58,14 +67,10 @@
 						: m.uptime_state_unknown();
 	const percent = (v: number | null): string =>
 		v === null ? m.docker_value_none() : m.uptime_percent({ value: v });
-	const intervalOptions = UPTIME_INTERVALS.map((v) => ({
-		value: String(v),
-		label: m.uptime_interval_option({ minutes: v })
-	}));
 
 	const verbs = new RowActions();
 	const runNow = (c: UptimeView) =>
-		verbs.run('monitorRun', { id: c.id }, (data) =>
+		verbs.run('run', { id: c.id }, (data) =>
 			data.up
 				? m.uptime_run_up({ name: c.name, ms: Number(data.ms) })
 				: m.uptime_run_down({
@@ -74,7 +79,7 @@
 					})
 		);
 	const toggle = (c: UptimeView) =>
-		verbs.run('monitorToggle', { id: c.id, on: String(!c.enabled) }, () =>
+		verbs.run('toggle', { id: c.id, on: String(!c.enabled) }, () =>
 			c.enabled ? m.uptime_paused({ name: c.name }) : m.uptime_resumed({ name: c.name })
 		);
 
@@ -100,7 +105,9 @@
 		<StatusBadge
 			tone="info"
 			icon={false}
-			text={c.kind === 'site' ? m.uptime_kind_site() : m.uptime_kind_app()}
+			text={c.target && c.target !== c.name
+				? `${kindText[c.kind]()} · ${c.target}`
+				: kindText[c.kind]()}
 		/>
 		<span
 			data-testid="uptime-state"
@@ -134,7 +141,8 @@
 			label={m.uptime_filter()}
 			bind:value={query}
 		/>
-		<RefreshButton scope="sites" />
+		<RefreshButton scope="uptime" />
+		<AddButton label={m.uptime_new()} onclick={() => (adding = true)} />
 	{/snippet}
 	<RecordTable
 		label={m.uptime_title()}
@@ -172,16 +180,38 @@
 					label={c.enabled ? m.uptime_pause() : m.uptime_resume()}
 					onselect={() => void toggle(c)}
 				/>
+				<RowMenuItem
+					icon={Trash2Icon}
+					label={m.uptime_delete()}
+					danger
+					onselect={() => (deleting = c)}
+				/>
 			</RowMenu>
 		{/snippet}
 	</RecordTable>
 </SectionCard>
 
 <FormDialog
+	bind:open={adding}
+	title={m.uptime_new_title()}
+	description={m.uptime_new_desc()}
+	action={act('create')}
+	submitLabel={m.uptime_new_title()}
+	onsuccess={(data: Record<string, unknown>) => {
+		toast.success(m.uptime_created({ name: typeof data.name === 'string' ? data.name : '' }));
+		adding = false;
+	}}
+>
+	{#snippet children(errors: Record<string, string>)}
+		<UptimeFields {targets} {errors} />
+	{/snippet}
+</FormDialog>
+
+<FormDialog
 	bind:open={() => editing !== null, (open) => !open && (editing = null)}
 	title={m.uptime_edit_title({ name: editing?.name ?? '' })}
-	description={editing?.kind === 'app' ? m.uptime_edit_desc_app() : m.uptime_edit_desc_site()}
-	action={act('monitorSave')}
+	description={editing?.kind === 'url' ? m.uptime_url_help_url() : m.uptime_edit_desc()}
+	action={act('save')}
 	fields={{ id: editing?.id ?? '' }}
 	submitLabel={m.action_save()}
 	onsuccess={() => {
@@ -191,54 +221,24 @@
 >
 	{#snippet children(errors: Record<string, string>)}
 		{#if editing}
-			<TextField
-				id="uptime-url"
-				name="url"
-				label={m.uptime_url()}
-				value={editing.url}
-				help={editing.kind === 'app' ? m.uptime_url_help_app() : m.uptime_url_help_site()}
-				error={errors.url}
-				required
-			/>
-			<SelectField
-				id="uptime-interval"
-				name="interval"
-				label={m.uptime_interval()}
-				options={intervalOptions}
-				value={String(editing.interval)}
-				error={errors.interval}
-			/>
-			<NumberField
-				id="uptime-timeout"
-				name="timeout"
-				label={m.uptime_timeout()}
-				suffix={m.uptime_seconds()}
-				min={1}
-				max={30}
-				value={String(editing.timeoutSec)}
-				error={errors.timeout}
-			/>
-			<NumberField
-				id="uptime-status"
-				name="expectStatus"
-				label={m.uptime_expect_status()}
-				help={m.uptime_expect_status_help()}
-				min={100}
-				max={599}
-				value={editing.expectStatus === null ? '' : String(editing.expectStatus)}
-				error={errors.expectStatus}
-			/>
-			<TextField
-				id="uptime-keyword"
-				name="keyword"
-				label={m.uptime_keyword()}
-				help={m.uptime_keyword_help()}
-				value={editing.keyword ?? ''}
-				error={errors.keyword}
-			/>
+			<UptimeFields check={editing} {targets} {errors} />
 		{/if}
 	{/snippet}
 </FormDialog>
+
+<FormDialog
+	bind:open={() => deleting !== null, (open) => !open && (deleting = null)}
+	danger
+	title={m.uptime_delete_title({ name: deleting?.name ?? '' })}
+	description={m.uptime_delete_desc()}
+	action={act('delete')}
+	fields={{ id: deleting?.id ?? '' }}
+	submitLabel={m.uptime_delete_submit()}
+	onsuccess={() => {
+		toast.success(m.uptime_deleted({ name: deleting?.name ?? '' }));
+		deleting = null;
+	}}
+/>
 
 <ViewDialog
 	bind:open={() => viewing !== null, (open) => !open && (viewing = null)}

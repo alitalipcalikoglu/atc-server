@@ -2,6 +2,7 @@
 // (on its local port, past the proxy) is requested on a schedule. Two failures in a row mark the
 // target down and fire a notification; the first success marks it up again and resolves it. Each
 // check is kept as a sample for the response time chart and the uptime percentages (30 days).
+import { randomUUID } from 'node:crypto';
 import { and, eq, gte, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { listApps, type AppRow } from '#lib/server/apps.js';
@@ -43,36 +44,38 @@ export const siteUrl = (row: Pick<SiteRow, 'domains' | 'tls'>): string =>
 export const appUrl = (row: Pick<AppRow, 'port' | 'healthPath'>): string =>
 	`http://127.0.0.1:${row.port}${row.healthPath ?? '/'}`;
 
+/** Where a site or an app is reached now, and whether it is on; null when it is gone. */
+function targetNow(
+	row: Pick<UptimeCheckRow, 'targetKind' | 'targetId'>,
+	db: Db
+): { url: string; on: boolean; name: string } | null {
+	if (row.targetKind === 'site') {
+		const s = listSites(db).find((x) => x.id === row.targetId);
+		return s ? { url: siteUrl(s), on: s.enabled, name: s.name } : null;
+	}
+	if (row.targetKind === 'app') {
+		const a = listApps(db).find((x) => x.id === row.targetId);
+		return a ? { url: appUrl(a), on: true, name: a.name } : null;
+	}
+	return null;
+}
+
 /**
- * A check exists for every site and app: created on first sight (on when the site is on), removed
- * with its target. The panel's own site is the panel itself and is not listed.
+ * Checks are added by the user (none on their own). Each sync keeps a site's or app's check in step
+ * with its target: removed with it, its address following the target unless the user set one, and
+ * not run while the site is not published. An address check is left as it is.
  */
 export function syncChecks(db: Db = getDb()): void {
-	const now = new Date().toISOString();
-	const want = new Map<string, { kind: 'site' | 'app'; id: string; url: string; on: boolean }>();
-	for (const s of listSites(db))
-		want.set(checkId('site', s.id), { kind: 'site', id: s.id, url: siteUrl(s), on: s.enabled });
-	for (const a of listApps(db))
-		want.set(checkId('app', a.id), { kind: 'app', id: a.id, url: appUrl(a), on: true });
-	const have = new Map(listChecks(db).map((r) => [r.id, r]));
-	for (const id of have.keys())
-		if (!want.has(id)) db.delete(uptimeCheck).where(eq(uptimeCheck.id, id)).run();
-	for (const [id, t] of want) {
-		const row = have.get(id);
-		if (!row) {
-			db.insert(uptimeCheck)
-				.values({
-					id,
-					targetKind: t.kind,
-					targetId: t.id,
-					url: t.url,
-					enabled: t.on,
-					targetOn: t.on,
-					createdAt: now
-				})
-				.run();
+	for (const row of listChecks(db)) {
+		if (row.targetKind === 'url') continue;
+		const t = targetNow(row, db);
+		if (!t) {
+			db.delete(uptimeCheck).where(eq(uptimeCheck.id, row.id)).run();
+			if (row.state === 'down')
+				resolve('site.down', row.id, { title: `${row.name || row.url} was removed` }, { db });
 			continue;
 		}
+		const id = row.id;
 		// the address follows the target (a new domain, port or https) unless the user set it; a
 		// user's address that no longer belongs to the target (domain removed, port changed) too
 		const follow = !row.urlCustom || urlProblem(row, row.url, db) !== null;
@@ -112,26 +115,36 @@ export const getCheck = (id: string, db: Db = getDb()): UptimeCheckRow | undefin
 
 // ---- settings ------------------------------------------------------------------------------------
 
-export const checkInput = z
+const checkFields = {
+	name: z.string().trim().max(80),
+	/** Empty for a site or an app: its own address. */
+	url: z.string().trim().max(500),
+	interval: z.coerce
+		.number()
+		.int()
+		.refine((v) => (UPTIME_INTERVALS as readonly number[]).includes(v)),
+	timeout: z.coerce.number().int().min(1).max(30),
+	expectStatus: z
+		.union([z.literal(''), z.coerce.number().int().min(100).max(599)])
+		.transform((v) => (v === '' ? null : v)),
+	keyword: z
+		.string()
+		.trim()
+		.max(200)
+		.transform((v) => v || null)
+};
+export const checkInput = z.object({ id: z.string().max(140), ...checkFields }).strict();
+export type CheckInput = z.infer<typeof checkInput>;
+/** A new check: what it watches, then the same settings as an edit. */
+export const newCheckInput = z
 	.object({
-		id: z.string().max(140),
-		url: z.string().trim().max(500),
-		interval: z.coerce
-			.number()
-			.int()
-			.refine((v) => (UPTIME_INTERVALS as readonly number[]).includes(v)),
-		timeout: z.coerce.number().int().min(1).max(30),
-		expectStatus: z
-			.union([z.literal(''), z.coerce.number().int().min(100).max(599)])
-			.transform((v) => (v === '' ? null : v)),
-		keyword: z
-			.string()
-			.trim()
-			.max(200)
-			.transform((v) => v || null)
+		kind: z.enum(['site', 'app', 'url']),
+		/** The site's or app's id; empty for an address. */
+		target: z.string().max(140).default(''),
+		...checkFields
 	})
 	.strict();
-export type CheckInput = z.infer<typeof checkInput>;
+export type NewCheckInput = z.infer<typeof newCheckInput>;
 
 /**
  * Why an address cannot be checked for this target, or null. A site is only ever requested on one
@@ -150,6 +163,8 @@ export function urlProblem(
 		return 'invalid';
 	}
 	if (!/^https?:$/.test(u.protocol) || u.username || u.password) return 'invalid';
+	// any address: whether it is public is checked on every request (private ones are refused)
+	if (check.targetKind === 'url') return null;
 	if (check.targetKind === 'site') {
 		const site = listSites(db).find((s) => s.id === check.targetId);
 		return site && parseDomains(site).includes(u.hostname.toLowerCase()) ? null : 'host';
@@ -161,23 +176,75 @@ export function urlProblem(
 }
 
 /** The address a check uses when the user has not set one. */
-function autoUrl(row: Pick<UptimeCheckRow, 'targetKind' | 'targetId'>, db: Db): string | null {
-	if (row.targetKind === 'site') {
-		const site = listSites(db).find((s) => s.id === row.targetId);
-		return site ? siteUrl(site) : null;
+const autoUrl = (row: Pick<UptimeCheckRow, 'targetKind' | 'targetId'>, db: Db): string | null =>
+	targetNow(row, db)?.url ?? null;
+
+/** Why a new check cannot be added, or null. */
+export function newCheckProblem(
+	input: NewCheckInput,
+	db: Db = getDb()
+): 'target' | 'invalid' | 'host' | null {
+	const target = { targetKind: input.kind, targetId: input.kind === 'url' ? '' : input.target };
+	if (input.kind !== 'url' && !targetNow(target, db)) return 'target';
+	if (input.kind === 'url' && !input.url) return 'invalid';
+	return input.url ? urlProblem(target, input.url, db) : null;
+}
+
+/** Adds a check (call `newCheckProblem` first); returns its id. */
+export function createCheck(input: NewCheckInput, db: Db = getDb(), now = new Date()): string {
+	const targetId = input.kind === 'url' ? '' : input.target;
+	const t = targetNow({ targetKind: input.kind, targetId }, db);
+	const url = input.url || t?.url || '';
+	const id = randomUUID();
+	db.insert(uptimeCheck)
+		.values({
+			id,
+			targetKind: input.kind,
+			targetId,
+			name: input.name || t?.name || hostOf(url),
+			url,
+			urlCustom: t ? url !== t.url : false,
+			targetOn: t?.on ?? true,
+			intervalMin: input.interval,
+			timeoutMs: input.timeout * 1000,
+			expectStatus: input.expectStatus,
+			keyword: input.keyword,
+			createdAt: now.toISOString()
+		})
+		.run();
+	return id;
+}
+
+const hostOf = (url: string): string => {
+	try {
+		return new URL(url).host;
+	} catch {
+		return url;
 	}
-	const app = listApps(db).find((a) => a.id === row.targetId);
-	return app ? appUrl(app) : null;
+};
+
+/** Removes a check and its history; an open "not responding" alert is resolved. */
+export function deleteCheck(id: string, db: Db = getDb()): boolean {
+	const row = getCheck(id, db);
+	if (!row) return false;
+	db.delete(uptimeCheck).where(eq(uptimeCheck.id, id)).run();
+	if (row.state === 'down')
+		resolve('site.down', id, { title: `Monitoring of ${row.url} was removed` }, { db });
+	return true;
 }
 
 export function updateCheck(input: CheckInput, db: Db = getDb()): void {
 	const row = getCheck(input.id, db);
 	if (!row) return;
+	const auto = autoUrl(row, db);
+	// an emptied address goes back to the target's own
+	const url = input.url || auto || row.url;
 	db.update(uptimeCheck)
 		.set({
-			url: input.url,
-			urlCustom: input.url !== autoUrl(row, db),
-			...(input.url !== row.url ? { state: 'unknown' as const, failures: 0, since: null } : {}),
+			name: input.name || row.name,
+			url,
+			urlCustom: auto !== null && url !== auto,
+			...(url !== row.url ? { state: 'unknown' as const, failures: 0, since: null } : {}),
 			intervalMin: input.interval,
 			timeoutMs: input.timeout * 1000,
 			expectStatus: input.expectStatus,
@@ -239,7 +306,9 @@ export const realProbe: Prober = async (check) => {
 				// a site that redirects (http → https, / → /login) is up: judge the 3xx, do not follow it
 				redirects: 'return'
 			},
-			{ allowHttp: true, allowPrivate: true }
+			// a site or an app of this server may resolve to its LAN address; any other address must
+			// be public (no checks against internal services)
+			{ allowHttp: true, allowPrivate: check.targetKind !== 'url' }
 		);
 		const problem = judge(check, res.status, res.text, res.headers.get('location'));
 		return { ok: problem === null, status: res.status, ms: ms(), error: problem };
@@ -274,9 +343,7 @@ export function nextState(
 
 /** The name the notification uses: the site's or app's name. */
 function targetName(row: UptimeCheckRow, db: Db): string {
-	if (row.targetKind === 'site')
-		return listSites(db).find((s) => s.id === row.targetId)?.name ?? row.targetId;
-	return listApps(db).find((a) => a.id === row.targetId)?.name ?? row.targetId;
+	return row.name || targetNow(row, db)?.name || hostOf(row.url);
 }
 
 /** Checks being run now: the minute task and "check now" share one run instead of racing. */

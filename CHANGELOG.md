@@ -31,6 +31,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Hatalı imzalar adres başına sınırlanır; her çağrı denetim kaydına yazılır. Uygulama ya da site silinince webhook da kaldırılır.
 
 ### Değişenler
+- Erişilebilirlik izleme ayrı bir modül oldu: menüde kendi İzleme sayfası var, Siteler'deki İzleme sekmesi kalktı. Artık hiçbir şey kendiliğinden izlenmiyor; İzleme ekle… ile sunucudaki bir site, bir uygulama ya da herhangi bir herkese açık adres eklenir, ad, adres, sıklık, zaman aşımı, beklenen durum kodu ve aranan metinle ayarlanır, aynı yerden düzenlenir, durdurulur ya da silinir. Site ya da uygulama izlemesinde adres boş bırakılırsa hedefin kendi adresini izler. Güncellemede, kendiliğinden eklenmiş ve hiç değiştirilmemiş izlemeler kaldırılır; ayarı değiştirilmiş olanlar kalır.
 - Uygulama sayfasının Ayarlar sekmesinde Uygulama, Süreç, Sağlık denetimi ve Gelişmiş ayrı kartlar oldu, ikişer yan yana duruyor; Gelişmiş artık kapalı bir bölüm değil. Yeni uygulama penceresi aynı alanları tek sütunda göstermeye devam ediyor (aynı bileşen, `cards` seçeneği).
 - Site sayfasında "Erişim ve yönlendirme" ile "Ayarlar" sekmelerindeki kartlar artık yan yana duruyor (geniş ekranda; telefonda alt alta).
 - Site sayfasında sekmelerin sağındaki simge, siteyi yeni sekmede açıyor.

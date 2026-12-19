@@ -19,6 +19,7 @@
 		maxlength,
 		readonly,
 		autofocus,
+		placeholder,
 		onkeydown,
 		onopen,
 		action
@@ -33,6 +34,8 @@
 		maxlength?: number;
 		readonly?: boolean;
 		autofocus?: boolean;
+		/** What an empty field stands for (a default); never the only description of the field. */
+		placeholder?: string;
 		id: string;
 		name: string;
 		value?: string;
@@ -60,6 +63,7 @@
 			{maxlength}
 			{readonly}
 			{autofocus}
+			{placeholder}
 			aria-haspopup={onopen ? 'dialog' : undefined}
 			onclick={onopen}
 			onkeydown={(e: KeyboardEvent) => {

@@ -1,4 +1,4 @@
-// Page actions and data of Sites › Monitoring.
+// Page actions and data of the Uptime page.
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { listApps } from '#lib/server/apps.js';
@@ -7,7 +7,13 @@ import { audit } from '#lib/server/audit.js';
 import { parseForm } from '#lib/server/forms.js';
 import { listSites } from '#lib/server/sites.js';
 import {
+	appUrl,
 	checkInput,
+	createCheck,
+	deleteCheck,
+	newCheckInput,
+	newCheckProblem,
+	siteUrl,
 	getCheck,
 	listChecks,
 	runCheck,
@@ -17,13 +23,13 @@ import {
 	uptimePercents,
 	urlProblem
 } from '#lib/server/uptime.js';
-import type { UptimeView } from '#lib/uptime.js';
+import type { UptimeTargets, UptimeView } from '#lib/uptime.js';
 import * as m from '#lib/paraglide/messages.js';
 
-/** Every check with its target's name and uptime, sites first, then by name. */
+/** Every check with the name of what it watches and its uptime, by name. */
 export function uptimeViews(): UptimeView[] {
 	syncChecks();
-	const names = new Map<string, string>([
+	const targets = new Map<string, string>([
 		...listSites().map((s) => [`site:${s.id}`, s.name] as const),
 		...listApps().map((a) => [`app:${a.id}`, a.name] as const)
 	]);
@@ -32,8 +38,11 @@ export function uptimeViews(): UptimeView[] {
 		.map((c) => ({
 			id: c.id,
 			kind: c.targetKind,
-			name: names.get(c.id) ?? c.targetId,
+			name: c.name || c.url,
+			target:
+				c.targetKind === 'url' ? null : (targets.get(`${c.targetKind}:${c.targetId}`) ?? null),
 			url: c.url,
+			urlCustom: c.urlCustom,
 			enabled: c.enabled,
 			targetOn: c.targetOn,
 			state: c.state,
@@ -47,7 +56,15 @@ export function uptimeViews(): UptimeView[] {
 			keyword: c.keyword,
 			percent: percents.get(c.id) ?? { '24h': null, '7d': null, '30d': null }
 		}))
-		.sort((a, b) => a.kind.localeCompare(b.kind) * -1 || a.name.localeCompare(b.name));
+		.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** What a new check can watch: the sites and the apps of this server. */
+export function uptimeTargets(): UptimeTargets {
+	return {
+		sites: listSites().map((s) => ({ id: s.id, name: s.name, url: siteUrl(s) })),
+		apps: listApps().map((a) => ({ id: a.id, name: a.name, url: appUrl(a) }))
+	};
 }
 
 type Outcome =
@@ -114,4 +131,50 @@ export async function monitorToggleAction(event: RequestEvent): Promise<Outcome>
 	setCheckEnabled(row.id, on);
 	log(event, on ? 'enable' : 'disable', row.id);
 	return { kind: 'monitorToggle', ok: true, on };
+}
+
+const fieldErrors = (keys: string[]): Record<string, string> =>
+	Object.fromEntries(keys.map((k) => [k, m.uptime_error_field()]));
+
+export async function monitorCreateAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, newCheckInput);
+	if (!parsed.data)
+		return {
+			kind: 'monitorCreate',
+			ok: false,
+			error: m.uptime_error_invalid(),
+			fieldErrors: fieldErrors(Object.keys(parsed.fieldErrors))
+		};
+	const input = parsed.data;
+	const problem = newCheckProblem(input);
+	if (problem)
+		return {
+			kind: 'monitorCreate',
+			ok: false,
+			error: m.uptime_error_invalid(),
+			fieldErrors:
+				problem === 'target'
+					? { target: m.uptime_error_target() }
+					: {
+							url:
+								problem === 'invalid'
+									? m.uptime_error_url()
+									: input.kind === 'app'
+										? m.uptime_error_host_app()
+										: m.uptime_error_host_site()
+						}
+		};
+	const id = createCheck(input);
+	log(event, 'create', id, { kind: input.kind, target: input.target, url: input.url });
+	return { kind: 'monitorCreate', ok: true, id, name: getCheck(id)?.name ?? '' };
+}
+
+export async function monitorDeleteAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, idOnly);
+	if (!parsed.data || !deleteCheck(parsed.data.id))
+		return { kind: 'monitorDelete', ok: false, error: m.uptime_error_gone() };
+	log(event, 'delete', parsed.data.id);
+	return { kind: 'monitorDelete', ok: true };
 }

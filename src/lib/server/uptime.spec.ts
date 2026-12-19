@@ -23,6 +23,10 @@ vi.mock('#lib/server/notify/events.js', () => ({
 import { site, uptimeCheck, uptimeSample } from './db/schema.js';
 import { createSite, siteInput } from './sites.js';
 import {
+	createCheck,
+	deleteCheck,
+	newCheckInput,
+	newCheckProblem,
 	realProbe,
 	updateCheck,
 	getCheck,
@@ -42,6 +46,21 @@ import {
 	type Prober
 } from './uptime.js';
 
+/** The id of the check the user added for the Blog site. */
+let blog = '';
+const addCheck = (fields: Record<string, string>) => {
+	const input = newCheckInput.parse({
+		interval: '5',
+		timeout: '10',
+		name: '',
+		url: '',
+		expectStatus: '',
+		keyword: '',
+		...fields
+	});
+	return { problem: newCheckProblem(input, state.db!), add: () => createCheck(input, state.db!) };
+};
+
 const up: Prober = () => Promise.resolve({ ok: true, status: 200, ms: 120, error: null });
 const down: Prober = () =>
 	Promise.resolve({ ok: false, status: null, ms: 10_000, error: 'timeout' });
@@ -55,13 +74,23 @@ beforeEach(() => {
 		siteInput.parse({ name: 'Blog', domains: 'blog.test, www.blog.test', kind: 'static' }),
 		state.db
 	);
+	blog = addCheck({ kind: 'site', target: 'blog' }).add();
 });
 
 describe('targets', () => {
-	it('creates a check for every site, on when the site is on, and drops it with the site', () => {
+	// user request: nothing is monitored unless the user adds it
+	it('adds no check on its own, takes the site own address and drops the check with the site', () => {
+		createSite(siteInput.parse({ name: 'Shop', domains: 'shop.test', kind: 'static' }), state.db!);
 		syncChecks();
 		expect(listChecks()).toMatchObject([
-			{ id: 'site:blog', url: 'https://blog.test/', enabled: true, state: 'unknown' }
+			{
+				id: blog,
+				name: 'Blog',
+				url: 'https://blog.test/',
+				urlCustom: false,
+				enabled: true,
+				state: 'unknown'
+			}
 		]);
 		expect(siteUrl({ domains: '["a.test"]', tls: 'none' })).toBe('http://a.test/');
 		state.db!.delete(site).where(eq(site.id, 'blog')).run();
@@ -76,33 +105,76 @@ describe('targets', () => {
 		state.db!.update(uptimeCheck).set({ state: 'down', failures: 3 }).run();
 		state.db!.update(site).set({ domains: '["new.test","www.new.test"]' }).run();
 		syncChecks();
-		expect(getCheck('site:blog')).toMatchObject({
+		expect(getCheck(blog)).toMatchObject({
 			url: 'https://new.test/',
 			state: 'unknown',
 			failures: 0
 		});
 		expect(state.resolved).toHaveLength(1);
 
-		const input = { id: 'site:blog', url: 'https://www.new.test/health', interval: 5, timeout: 10 };
+		const input = {
+			id: blog,
+			name: '',
+			url: 'https://www.new.test/health',
+			interval: 5,
+			timeout: 10
+		};
 		updateCheck({ ...input, expectStatus: null, keyword: null });
 		state.db!.update(site).set({ domains: '["www.new.test","new.test"]' }).run();
 		syncChecks();
-		expect(getCheck('site:blog')).toMatchObject({
+		expect(getCheck(blog)).toMatchObject({
 			url: 'https://www.new.test/health',
 			urlCustom: true
 		});
 		// the user's address left the site: back to the site's own
 		state.db!.update(site).set({ domains: '["other.test"]' }).run();
 		syncChecks();
-		expect(getCheck('site:blog')).toMatchObject({ url: 'https://other.test/', urlCustom: false });
+		expect(getCheck(blog)).toMatchObject({ url: 'https://other.test/', urlCustom: false });
 
 		state.db!.update(site).set({ enabled: false }).run();
 		syncChecks();
-		expect(getCheck('site:blog')).toMatchObject({ targetOn: false, enabled: true });
-		expect(isDue(getCheck('site:blog')!, new Date())).toBe(false);
+		expect(getCheck(blog)).toMatchObject({ targetOn: false, enabled: true });
+		expect(isDue(getCheck(blog)!, new Date())).toBe(false);
 		state.db!.update(site).set({ enabled: true }).run();
 		syncChecks();
-		expect(isDue(getCheck('site:blog')!, new Date())).toBe(true);
+		expect(isDue(getCheck(blog)!, new Date())).toBe(true);
+	});
+
+	it('adds a check for a site, an app or a public address, and deletes it', () => {
+		expect(addCheck({ kind: 'site', target: 'gone' }).problem).toBe('target');
+		expect(addCheck({ kind: 'site', target: 'blog', url: 'https://evil.test/' }).problem).toBe(
+			'host'
+		);
+		expect(addCheck({ kind: 'url' }).problem).toBe('invalid');
+		const status = addCheck({ kind: 'url', url: 'https://status.example.com/ping', name: '' });
+		expect(status.problem).toBeNull();
+		const id = status.add();
+		expect(getCheck(id)).toMatchObject({
+			targetKind: 'url',
+			targetId: '',
+			name: 'status.example.com',
+			url: 'https://status.example.com/ping'
+		});
+		// an address check is not tied to anything on this server: a sync leaves it alone
+		syncChecks();
+		expect(getCheck(id)).toBeDefined();
+		const own = addCheck({
+			kind: 'site',
+			target: 'blog',
+			name: 'Ana blog',
+			url: 'https://www.blog.test/s'
+		});
+		expect(getCheck(own.add())).toMatchObject({ name: 'Ana blog', urlCustom: true });
+		state
+			.db!.insert(uptimeSample)
+			.values({ checkId: id, at: new Date().toISOString(), ok: true, ms: 1, status: 200 })
+			.run();
+		state.db!.update(uptimeCheck).set({ state: 'down' }).where(eq(uptimeCheck.id, id)).run();
+		expect(deleteCheck(id)).toBe(true);
+		expect(getCheck(id)).toBeUndefined();
+		expect(state.db!.select().from(uptimeSample).all()).toEqual([]);
+		expect(state.resolved).toHaveLength(1);
+		expect(deleteCheck(id)).toBe(false);
 	});
 
 	it('only takes the site own domains and the app own port as addresses', () => {
@@ -115,6 +187,8 @@ describe('targets', () => {
 		expect(urlProblem(row, 'ftp://blog.test/')).toBe('invalid');
 		expect(urlProblem(row, 'https://user:pw@blog.test/')).toBe('invalid');
 		expect(urlProblem(row, 'not a url')).toBe('invalid');
+		// any address is allowed for an address check: the request itself refuses private ones
+		expect(urlProblem({ targetKind: 'url', targetId: '' }, 'https://evil.test/')).toBeNull();
 		expect(urlProblem({ targetKind: 'app', targetId: 'none' }, 'http://127.0.0.1:3000/')).toBe(
 			'host'
 		);
@@ -189,18 +263,18 @@ describe('judging an answer', () => {
 describe('running checks', () => {
 	it('notifies once when a site stops responding and once when it is back', async () => {
 		syncChecks();
-		await runCheck(getCheck('site:blog')!, up);
-		await runCheck(getCheck('site:blog')!, down);
+		await runCheck(getCheck(blog)!, up);
+		await runCheck(getCheck(blog)!, down);
 		expect(state.fired).toEqual([]);
-		await runCheck(getCheck('site:blog')!, down);
-		await runCheck(getCheck('site:blog')!, down);
+		await runCheck(getCheck(blog)!, down);
+		await runCheck(getCheck(blog)!, down);
 		expect(state.fired).toEqual([
-			{ kind: 'site.down', key: 'site:blog', title: 'Blog is not responding' }
+			{ kind: 'site.down', key: blog, title: 'Blog is not responding' }
 		]);
-		expect(getCheck('site:blog')).toMatchObject({ state: 'down', lastError: 'timeout' });
-		await runCheck(getCheck('site:blog')!, up);
+		expect(getCheck(blog)).toMatchObject({ state: 'down', lastError: 'timeout' });
+		await runCheck(getCheck(blog)!, up);
 		expect(state.resolved).toEqual([
-			{ kind: 'site.down', key: 'site:blog', title: 'Blog is responding again' }
+			{ kind: 'site.down', key: blog, title: 'Blog is responding again' }
 		]);
 		expect(state.db!.select().from(uptimeSample).all()).toHaveLength(5);
 	});
@@ -216,16 +290,16 @@ describe('running checks', () => {
 			await gate;
 			return { ok: false, status: 503, ms: 5, error: 'HTTP 503' };
 		};
-		const row = getCheck('site:blog')!;
+		const row = getCheck(blog)!;
 		const a = runCheck(row, slow);
 		const b = runCheck(row, slow);
 		release();
 		expect(await a).toEqual(await b);
 		expect(calls).toBe(1);
 		expect(state.db!.select().from(uptimeSample).all()).toHaveLength(1);
-		expect(getCheck('site:blog')!.failures).toBe(1);
+		expect(getCheck(blog)!.failures).toBe(1);
 		// after it ended, a new run starts again
-		await runCheck(getCheck('site:blog')!, slow);
+		await runCheck(getCheck(blog)!, slow);
 		expect(calls).toBe(2);
 	});
 
@@ -235,9 +309,9 @@ describe('running checks', () => {
 		expect(await runDueChecks(down, state.db!, now)).toBe(0);
 		state.db!.update(uptimeCheck).set({ lastAt: null }).run();
 		await runDueChecks(down, state.db!, now);
-		expect(getCheck('site:blog')!.state).toBe('down');
-		setCheckEnabled('site:blog', false);
-		expect(getCheck('site:blog')).toMatchObject({ enabled: false, state: 'unknown' });
+		expect(getCheck(blog)!.state).toBe('down');
+		setCheckEnabled(blog, false);
+		expect(getCheck(blog)).toMatchObject({ enabled: false, state: 'unknown' });
 		expect(state.resolved).toHaveLength(1);
 		state.db!.update(uptimeCheck).set({ lastAt: null }).run();
 		expect(await runDueChecks(down, state.db!, now)).toBe(0);
@@ -252,7 +326,7 @@ describe('history', () => {
 		const add = (minutesAgo: number, ok: boolean, ms: number) =>
 			state
 				.db!.insert(uptimeSample)
-				.values({ checkId: 'site:blog', at: at(minutesAgo), ok, ms, status: ok ? 200 : null })
+				.values({ checkId: blog, at: at(minutesAgo), ok, ms, status: ok ? 200 : null })
 				.run();
 		add(1, true, 100);
 		add(2, true, 300);
@@ -260,12 +334,12 @@ describe('history', () => {
 		add(4, true, 200);
 		add(3 * 24 * 60, false, 0);
 		add(40 * 24 * 60, true, 50);
-		expect(uptimePercents(state.db!, now).get('site:blog')).toEqual({
+		expect(uptimePercents(state.db!, now).get(blog)).toEqual({
 			'24h': 75,
 			'7d': 60,
 			'30d': 60
 		});
-		const points = uptimeHistory('site:blog', '24h', state.db!, now);
+		const points = uptimeHistory(blog, '24h', state.db!, now);
 		// the four recent ones share one 5-minute bucket: failures are left out of the average
 		expect(points).toEqual([{ at: '2026-12-19T11:55:00.000Z', ms: 200, up: 75 }]);
 		pruneSamples(state.db!, now);

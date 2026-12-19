@@ -169,6 +169,13 @@
       "when": 1797645126737,
       "tag": "0023_durable_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1797647630710,
+      "tag": "0024_uptime_module",
+      "breakpoints": true
     }
   ]
 }

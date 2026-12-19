@@ -19,16 +19,10 @@ import { containerTargets } from '#lib/server/container-sites.js';
 import { listSites, parseDomains, siteView } from '#lib/server/sites.js';
 import { certStatus } from '#lib/sites.js';
 import { listChecks } from '#lib/server/uptime.js';
-import {
-	monitorRunAction,
-	monitorSaveAction,
-	monitorToggleAction,
-	uptimeViews
-} from '#lib/server/uptime-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 
-const TABS = ['sites', 'monitor', 'certificates', 'panel'] as const;
+const TABS = ['sites', 'certificates', 'panel'] as const;
 
 export const load: PageServerLoad = async (event) => {
 	event.depends(REFRESH.sites);
@@ -62,7 +56,6 @@ export const load: PageServerLoad = async (event) => {
 		targets: tab === 'sites' ? await containerTargets() : [],
 		caddy,
 		certs: tab === 'certificates' ? await listCertRows() : null,
-		uptime: tab === 'monitor' ? uptimeViews() : [],
 		panel: { ...currentPanelDomain(), origin: config.ORIGIN ?? '' }
 	};
 };
@@ -75,8 +68,5 @@ export const actions: Actions = {
 	delete: deleteSiteAction,
 	panel: panelDomainAction,
 	renewCert: renewCertAction,
-	removeCerts: removeCertsAction,
-	monitorSave: monitorSaveAction,
-	monitorRun: monitorRunAction,
-	monitorToggle: monitorToggleAction
+	removeCerts: removeCertsAction
 };

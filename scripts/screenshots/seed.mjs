@@ -175,9 +175,41 @@ await run({
 	},
 	// a month of uptime checks (the sample domains do not resolve, so the real ones would all fail)
 	uptime: async () => {
-		await page('/sites?tab=monitor');
 		const require = createRequire('/opt/atc-server/current/package.json');
 		const db = require('better-sqlite3')('/var/lib/atc-server/panel.db');
+		// nothing is monitored on its own: the sample sites and apps are added as the user would,
+		// plus one public address
+		const insert = db.prepare(
+			`insert or ignore into uptime_check (id, target_kind, target_id, name, url, target_on, created_at)
+			values (?, ?, ?, ?, ?, 1, ?)`
+		);
+		const created = new Date().toISOString();
+		for (const s of db.prepare('select id, name, domains, tls from site').all())
+			insert.run(
+				`seed-site-${s.id}`,
+				'site',
+				s.id,
+				s.name,
+				`${s.tls === 'none' ? 'http' : 'https'}://${JSON.parse(s.domains)[0]}/`,
+				created
+			);
+		for (const a of db.prepare('select id, name, port, health_path from app').all())
+			insert.run(
+				`seed-app-${a.id}`,
+				'app',
+				a.id,
+				a.name,
+				`http://127.0.0.1:${a.port}${a.health_path ?? '/'}`,
+				created
+			);
+		insert.run(
+			'seed-url-status',
+			'url',
+			'',
+			'Durum sayfası',
+			'https://status.example.com/',
+			created
+		);
 		const checks = db.prepare('select id from uptime_check').all();
 		const add = db.prepare(
 			'insert into uptime_sample (check_id, at, ok, ms, status) values (?, ?, ?, ?, ?)'
