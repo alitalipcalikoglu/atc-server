@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { rangeLabels } from '#lib/ranges.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
@@ -42,12 +43,6 @@
 		overview: m.server_tab_overview,
 		disks: m.server_tab_disks,
 		settings: m.server_tab_settings
-	};
-	const rangeLabels: Record<RangeValue, () => string> = {
-		'1h': m.server_range_1h,
-		'24h': m.server_range_24h,
-		'7d': m.server_range_7d,
-		'30d': m.server_range_30d
 	};
 	const rangeOptions = RANGE_VALUES.map((value) => ({ value, label: rangeLabels[value]() }));
 

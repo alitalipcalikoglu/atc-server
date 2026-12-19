@@ -5,6 +5,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Eklenenler
+- Uygulama kaynak geçmişi: uygulamanın Genel bakış sekmesinde son 1 saat, 24 saat ve 7 gün için işlemci ve bellek grafiği. Ölçüm dakikada birdir ve uygulamanın bütün süreçleri toplanır.
+- Bellek, yeniden başlatma sınırının %85'inin üstünde 10 dakika kalırsa "bellek sınırına yakın" uyarısı gider; %75'in altına inince kapanır.
 - Denetim günlüğü (Ayarlar › Denetim günlüğü): panelden yapılan her değişikliğin kimin tarafından, ne zaman, hangi adresten yapıldığı listelenir.
 - Bölüm, kişi, metin ve tarih aralığına göre süzülebilir; süzgeç adreste tutulur, bağlantısı paylaşılabilir. Liste 50'şer kayıtlık sayfalara bölünür.
 - Kaydın ayrıntısı pencerede açılır. Süzülmüş liste CSV olarak indirilir; hücreler bir tablo programında formül olarak çalışmaz.
@@ -18,6 +20,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Hatalı imzalar adres başına sınırlanır; her çağrı denetim kaydına yazılır. Uygulama ya da site silinince webhook da kaldırılır.
 
 ### Geliştirme
+- Grafik ve izleme dönem adları (1 saat, 24 saat, 7 gün, 30 gün) tek yerden geliyor; Sunucu, İzleme ve uygulama grafikleri aynı adları kullanıyor.
 - Performans bütçesi testi (`npm run test:budget`, tam testte de koşar): sayfaların yüklediği JavaScript (sıkıştırılmış) sabit sınırların altında kalmalı; aşılırsa test en büyük dosyaları sayar.
 
 ### Düzeltilenler

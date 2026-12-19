@@ -210,7 +210,23 @@ ownTest(
 			page.getByRole('heading', { name: 'Bağlı siteler' })
 		];
 		expect(await sideBySide(cards[0], cards[1])).toBe(t.project.name === 'desktop');
-		await expect(page.getByText('Bellek')).toBeVisible();
+		await expect(page.getByText('Bellek', { exact: true }).first()).toBeVisible();
+		// the resource history: sampled every minute, so a fresh app may have none yet
+		const usage = page.getByTestId('app-usage');
+		await expect(
+			usage
+				.getByRole('img', { name: 'İşlemci grafiği' })
+				.or(usage.getByText('Bu dönemde ölçüm yok'))
+		).toBeVisible();
+		await page.getByRole('radio', { name: '1 saat', exact: true }).click();
+		await expect(
+			usage
+				.getByRole('img', { name: 'İşlemci grafiği' })
+				.or(usage.getByText('Bu dönemde ölçüm yok'))
+		).toBeVisible();
+		const api = await page.request.get(`/api/apps/${encodeURIComponent(id)}/usage?range=7d`);
+		expect(api.status()).toBe(200);
+		expect(Array.isArray(((await api.json()) as { points: unknown }).points)).toBe(true);
 		await expectNoOverflow(page);
 
 		await page.getByRole('tab', { name: 'Sürümler' }).click();

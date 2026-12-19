@@ -270,6 +270,26 @@ export const uptimeSample = sqliteTable(
 	]
 );
 
+/** CPU and memory of a hosted app (all its pm2 processes together): minute samples and 15-minute averages. */
+export const appUsageSample = sqliteTable(
+	'app_usage_sample',
+	{
+		id: integer('id').primaryKey({ autoIncrement: true }),
+		appId: text('app_id')
+			.notNull()
+			.references(() => app.id, { onDelete: 'cascade' }),
+		bucket: text('bucket', { enum: ['1m', '15m'] }).notNull(),
+		/** Minute or quarter-hour start. */
+		at: text('at').notNull(),
+		cpuPct: real('cpu_pct').notNull(),
+		memBytes: integer('mem_bytes').notNull()
+	},
+	(t) => [
+		index('app_usage_app_bucket_at_idx').on(t.appId, t.bucket, t.at),
+		index('app_usage_bucket_at_idx').on(t.bucket, t.at)
+	]
+);
+
 /** A GitHub account the panel may browse repositories with; the token is encrypted with APP_KEY. */
 export const gitAccount = sqliteTable('git_account', {
 	/** Slug of the login. */

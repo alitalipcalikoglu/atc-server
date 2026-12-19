@@ -127,6 +127,13 @@
       "when": 1797632997278,
       "tag": "0017_uptime",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1797634331530,
+      "tag": "0018_app_usage",
+      "breakpoints": true
     }
   ]
 }

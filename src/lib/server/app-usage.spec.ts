@@ -1,0 +1,100 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDb, runMigrations } from './db/index.js';
+
+const state = vi.hoisted(() => ({
+	db: null as ReturnType<typeof createDb> | null,
+	fired: [] as string[],
+	resolved: [] as string[]
+}));
+vi.mock('#lib/server/db/index.js', async (importActual) => ({
+	...(await importActual<typeof import('./db/index.js')>()),
+	getDb: () => state.db
+}));
+vi.mock('#lib/server/notify/events.js', () => ({
+	fire: (kind: string, key: string) => state.fired.push(`${kind} ${key}`),
+	resolve: (kind: string, key: string) => state.resolved.push(`${kind} ${key}`)
+}));
+
+import { app, appUsageSample } from './db/schema.js';
+import { evaluateMemory, memoryLimit, rollup, storeSamples, usageHistory } from './app-usage.js';
+
+const MB = 1024 * 1024;
+const T0 = Date.parse('2026-12-19T10:00:00.000Z');
+const minute = (n: number) => new Date(T0 + n * 60_000);
+
+beforeEach(() => {
+	state.db = createDb(':memory:');
+	runMigrations(state.db);
+	state.fired.length = 0;
+	state.resolved.length = 0;
+	const now = new Date().toISOString();
+	state.db
+		.insert(app)
+		.values({
+			id: 'shop',
+			name: 'Shop',
+			user: 'app-shop',
+			dir: '/srv/apps/shop',
+			source: '{"kind":"archive"}',
+			script: 'server.js',
+			port: 4001,
+			envEnc: '',
+			recipe: '[]',
+			maxMemory: '100M',
+			createdAt: now,
+			updatedAt: now
+		})
+		.run();
+});
+
+describe('app usage', () => {
+	it('reads the restart limit', () => {
+		expect(memoryLimit({ maxMemory: '100M' })).toBe(100 * MB);
+		expect(memoryLimit({ maxMemory: '1G' })).toBe(1024 * MB);
+		expect(memoryLimit({ maxMemory: null })).toBeNull();
+	});
+
+	it('keeps minute samples and averages finished quarter hours once', () => {
+		for (let i = 0; i < 20; i++)
+			storeSamples([{ appId: 'shop', cpuPct: i < 15 ? 10 : 50, memBytes: 40 * MB }], minute(i));
+		rollup(state.db!, minute(20));
+		rollup(state.db!, minute(21));
+		// the quarter in progress (10:15) is left for later
+		const quarters = usageHistory('shop', '7d', state.db!, minute(21));
+		expect(quarters).toEqual([{ at: '2026-12-19T10:00:00.000Z', cpu: 10, mem: 40 * MB }]);
+		expect(usageHistory('shop', '1h', state.db!, minute(21))).toHaveLength(20);
+		// samples older than two days go; the second, finished quarter is averaged before they do
+		rollup(state.db!, new Date(T0 + 3 * 86_400_000));
+		expect(
+			state
+				.db!.select()
+				.from(appUsageSample)
+				.all()
+				.map((r) => r.bucket)
+		).toEqual(['15m', '15m']);
+	});
+
+	it('warns when memory stays near the limit for ten minutes and clears well below it', () => {
+		const apps = [{ id: 'shop', name: 'Shop', maxMemory: '100M' }];
+		for (let i = 0; i < 9; i++)
+			storeSamples([{ appId: 'shop', cpuPct: 1, memBytes: 90 * MB }], minute(i));
+		evaluateMemory(apps, state.db!, minute(9));
+		expect(state.fired).toEqual([]);
+		storeSamples([{ appId: 'shop', cpuPct: 1, memBytes: 92 * MB }], minute(9));
+		evaluateMemory(apps, state.db!, minute(9));
+		expect(state.fired).toEqual(['app.memory shop']);
+		// between the two thresholds nothing changes
+		storeSamples([{ appId: 'shop', cpuPct: 1, memBytes: 80 * MB }], minute(10));
+		evaluateMemory(apps, state.db!, minute(10));
+		expect(state.resolved).toEqual([]);
+		storeSamples([{ appId: 'shop', cpuPct: 1, memBytes: 50 * MB }], minute(11));
+		evaluateMemory(apps, state.db!, minute(11));
+		expect(state.resolved).toEqual(['app.memory shop']);
+	});
+
+	it('removes the history with the app', () => {
+		storeSamples([{ appId: 'shop', cpuPct: 1, memBytes: MB }], minute(0));
+		state.db!.delete(app).run();
+		expect(state.db!.select().from(appUsageSample).all()).toEqual([]);
+	});
+});

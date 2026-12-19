@@ -630,11 +630,11 @@ ownTest(
 		// the history: uptime of the period and the response time chart
 		await rowMenu(row, 'Geçmişi göster…');
 		const history = page.getByTestId('uptime-history');
-		await expect(history).toContainText('Son 24 saat: %');
+		await expect(history).toContainText('24 saat: %');
 		await expect(history.getByRole('img', { name: 'Yanıt süresi grafiği' })).toBeVisible();
 		await expect(history.getByRole('img', { name: 'Başarılı denemeler grafiği' })).toBeVisible();
-		await history.getByRole('radio', { name: 'Son 7 gün' }).click();
-		await expect(history).toContainText('Son 7 gün: %');
+		await history.getByRole('radio', { name: '7 gün', exact: true }).click();
+		await expect(history).toContainText('7 gün: %');
 		await history.getByRole('button', { name: 'Kapat' }).first().click();
 
 		await rowMenu(row, 'İzlemeyi durdur');

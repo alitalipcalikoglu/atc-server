@@ -1,4 +1,5 @@
 <script lang="ts">
+	import UsageCard from './UsageCard.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import LinkedSitesCard from '#lib/components/app/LinkedSitesCard.svelte';
@@ -215,3 +216,5 @@
 		/>
 	</SectionCard>
 {/if}
+
+<UsageCard appId={app.id} />

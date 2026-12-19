@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { track } from '#lib/loading.svelte.js';
+	import { rangeLabels, rangeOptions } from '#lib/ranges.js';
 	// Uptime of every site (through its domain) and app (on its port): state, uptime over a day, a
 	// week and a month, the last response time; a check can be changed, run now or turned off.
 	import { toast } from 'svelte-sonner';
@@ -55,11 +56,6 @@
 					: m.uptime_state_unknown();
 	const percent = (v: number | null): string =>
 		v === null ? m.docker_value_none() : m.uptime_percent({ value: v });
-	const rangeLabels: Record<UptimeRange, () => string> = {
-		'24h': m.uptime_range_24h,
-		'7d': m.uptime_range_7d,
-		'30d': m.uptime_range_30d
-	};
 	const intervalOptions = UPTIME_INTERVALS.map((v) => ({
 		value: String(v),
 		label: m.uptime_interval_option({ minutes: v })
@@ -149,9 +145,9 @@
 		row={(c: UptimeView) => ({ 'data-testid': 'uptime-row', 'data-id': c.id })}
 		columns={[
 			{ label: m.uptime_col_target(), main: true, wrap: true, cell: nameCell },
-			{ label: m.uptime_range_24h(), cell: dayCell },
-			{ label: m.uptime_range_7d(), hideBelow: 'md', cell: weekCell },
-			{ label: m.uptime_range_30d(), hideBelow: 'lg', cell: monthCell },
+			{ label: rangeLabels['24h'](), cell: dayCell },
+			{ label: rangeLabels['7d'](), hideBelow: 'md', cell: weekCell },
+			{ label: rangeLabels['30d'](), hideBelow: 'lg', cell: monthCell },
 			{ label: m.uptime_col_response(), hideBelow: 'md', cell: msCell }
 		]}
 	>
@@ -249,9 +245,9 @@
 	{#if viewing}
 		<div class="flex min-w-0 flex-col gap-4">
 			<SegmentedControl
-				label={m.uptime_range()}
+				label={m.server_range_label()}
 				value={range}
-				options={UPTIME_RANGES.map((r) => ({ value: r, label: rangeLabels[r]() }))}
+				options={rangeOptions(UPTIME_RANGES)}
 				onchange={(r: UptimeRange) => {
 					range = r;
 					if (viewing) void load(viewing, r);

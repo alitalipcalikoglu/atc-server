@@ -18,6 +18,7 @@ import { refreshFindings } from '#lib/server/security-view.js';
 import { deployHooks } from '#lib/server/deploy-jobs.js';
 import { schedule } from '#lib/server/scheduler.js';
 import { runDueChecks } from '#lib/server/uptime.js';
+import { sampleApps } from '#lib/server/app-usage.js';
 import {
 	fire,
 	getRules,
@@ -412,6 +413,8 @@ let started = false;
 export function startRules(): void {
 	if (started) return;
 	started = true;
+	// app CPU and memory history; in the E2E fakes too, so the app page has a chart to show
+	schedule('apps.usage', '* * * * *', () => sampleApps());
 	// Under the E2E fakes the clock decides nothing: the fake disk is 93% full, so the five-minute
 	// check would open an alert in the middle of whichever test happens to run then.
 	if (process.env.ATC_E2E_FAKE_STATS !== '1') startTimedRules();

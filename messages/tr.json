@@ -3296,10 +3296,6 @@
 	"uptime_empty_desc": "Site ya da uygulama eklendiğinde izlemesi kendiliğinden başlar.",
 	"uptime_col_target": "Site ya da uygulama",
 	"uptime_col_response": "Yanıt süresi",
-	"uptime_range": "Dönem",
-	"uptime_range_24h": "Son 24 saat",
-	"uptime_range_7d": "Son 7 gün",
-	"uptime_range_30d": "Son 30 gün",
 	"uptime_kind_site": "Site",
 	"uptime_kind_app": "Uygulama",
 	"uptime_state_up": "Yanıt veriyor",
@@ -3374,5 +3370,10 @@
 	"pagination_label": "Sayfalar",
 	"pagination_previous": "Önceki",
 	"pagination_next": "Sonraki",
-	"pagination_where": "Sayfa {page} / {pages} · {total} kayıt"
+	"pagination_where": "Sayfa {page} / {pages} · {total} kayıt",
+	"usage_title": "Kaynak kullanımı",
+	"usage_desc": "Uygulamanın bütün süreçlerinin toplam işlemci ve bellek kullanımı; dakikada bir ölçülür. Bellek, yeniden başlatma sınırının %85'inin üstünde 10 dakika kalırsa uyarı gider.",
+	"usage_loading": "Kullanım yükleniyor.",
+	"usage_empty": "Bu dönemde ölçüm yok; uygulama çalışırken dakikada bir ölçülür.",
+	"notif_event_app_memory": "Uygulama bellek sınırına yakın"
 }

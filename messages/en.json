@@ -3296,10 +3296,6 @@
 	"uptime_empty_desc": "Monitoring starts by itself when a site or an app is added.",
 	"uptime_col_target": "Site or app",
 	"uptime_col_response": "Response time",
-	"uptime_range": "Period",
-	"uptime_range_24h": "Last 24 hours",
-	"uptime_range_7d": "Last 7 days",
-	"uptime_range_30d": "Last 30 days",
 	"uptime_kind_site": "Site",
 	"uptime_kind_app": "App",
 	"uptime_state_up": "Responding",
@@ -3374,5 +3370,10 @@
 	"pagination_label": "Pages",
 	"pagination_previous": "Previous",
 	"pagination_next": "Next",
-	"pagination_where": "Page {page} of {pages} · {total} records"
+	"pagination_where": "Page {page} of {pages} · {total} records",
+	"usage_title": "Resource usage",
+	"usage_desc": "CPU and memory of all the app's processes together, measured every minute. When memory stays above 85% of the restart limit for 10 minutes a warning is sent.",
+	"usage_loading": "Loading usage.",
+	"usage_empty": "No measurements in this period; they are taken every minute while the app runs.",
+	"notif_event_app_memory": "App close to its memory limit"
 }
