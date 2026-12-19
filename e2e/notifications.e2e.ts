@@ -302,6 +302,9 @@ ownTest(
 				).id
 		);
 		withDb((db) => {
+			// rows earlier tests left on this channel may be sent or given up on while this test runs
+			// (regression: the count changed between the confirm and the clear)
+			db.prepare(`delete from notification_outbox where channel_id = ?`).run(id);
 			const ev = db
 				.prepare(
 					`insert into notification_event (kind, key, severity, state, title, fired_at)
@@ -317,15 +320,7 @@ ownTest(
 			row.run(ev, id, 'pending', 1, later, now);
 			row.run(ev, id, 'dead', 5, later, now);
 		});
-		// earlier tests may have left rows waiting on this channel too
-		const q = withDb(
-			(db) =>
-				db
-					.prepare(
-						`select sum(status = 'pending') as pending, sum(status = 'dead') as dead from notification_outbox where channel_id = ?`
-					)
-					.get(id) as { pending: number; dead: number }
-		);
+		const q = { pending: 1, dead: 1 };
 		await page.goto('/notifications');
 		await openRowMenu(page, 'Hook 2', 'Bekleyenleri temizle…');
 		const confirm = page.getByRole('alertdialog');
