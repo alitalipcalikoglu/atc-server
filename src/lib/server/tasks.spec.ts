@@ -162,3 +162,19 @@ describe('task runs', () => {
 		expect(createTask(input).id).toBe('nightly-report-2');
 	});
 });
+
+describe('task list', () => {
+	// regression (user report): the list read every run of every task, output included, to show the
+	// newest one of each
+	it('reads only the newest run of each task, without its output', async () => {
+		const { lastRuns } = await import('./tasks.js');
+		const a = createTask(input);
+		const b = createTask({ ...input, name: 'Other', command: 'exit 4' });
+		for (let i = 0; i < 5; i++) await startTask(a);
+		await startTask(b);
+		const last = lastRuns();
+		expect([...last.keys()].sort()).toEqual([a.id, b.id].sort());
+		expect(last.get(b.id)).toMatchObject({ ok: false, result: 'exit-code' });
+		expect(Object.keys(last.get(a.id)!)).not.toContain('output');
+	});
+});

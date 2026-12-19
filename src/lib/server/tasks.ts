@@ -348,11 +348,30 @@ export const taskRuns = (id: string, db: Db = getDb()): TaskRunRow[] =>
 		.limit(RUNS_KEPT)
 		.all();
 
-/** The newest run of each task. */
-export function lastRuns(db: Db = getDb()): Map<string, TaskRunRow> {
-	const out = new Map<string, TaskRunRow>();
-	for (const r of db.select().from(taskRun).orderBy(desc(taskRun.startedAt)).all())
-		if (!out.has(r.taskId)) out.set(r.taskId, r);
+/** What the task list shows of a run (never its output). */
+export type LastRun = Pick<TaskRunRow, 'startedAt' | 'ok' | 'code' | 'result'>;
+
+/**
+ * The newest run of each task: one indexed lookup per task (task_run_task_started_idx), reading
+ * neither the older runs nor any output.
+ */
+export function lastRuns(db: Db = getDb()): Map<string, LastRun> {
+	const out = new Map<string, LastRun>();
+	for (const t of db.select({ id: task.id }).from(task).all()) {
+		const r = db
+			.select({
+				startedAt: taskRun.startedAt,
+				ok: taskRun.ok,
+				code: taskRun.code,
+				result: taskRun.result
+			})
+			.from(taskRun)
+			.where(eq(taskRun.taskId, t.id))
+			.orderBy(desc(taskRun.startedAt), desc(taskRun.id))
+			.limit(1)
+			.get();
+		if (r) out.set(t.id, r);
+	}
 	return out;
 }
 
