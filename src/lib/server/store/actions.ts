@@ -22,16 +22,21 @@ import {
 	updateInstall
 } from './store.js';
 import {
-	addCatalog,
-	getCatalog,
+	applyPending,
+	checkTemplateSource,
+	draftFromSource,
 	getOwnTemplate,
-	refreshCatalog,
-	removeCatalog,
+	ImportError,
 	removeOwnTemplate,
 	saveOwnTemplate,
 	SourceError,
-	templateProblem
+	templateProblem,
+	type ImportDeps
 } from './sources.js';
+import { agent } from '#lib/server/agent/client.js';
+import { readSource } from './source.js';
+import { fakeSources } from './fake-source.js';
+import { ownTemplateView, templateSourceSchema, type TemplateSource } from '#lib/store.js';
 
 const AREA = 'store';
 const answerProblemText = (code: 'required' | 'invalid' | 'quote'): string =>
@@ -149,101 +154,6 @@ export async function storeRemoveAction(event: RequestEvent): Promise<Outcome> {
 	);
 }
 
-// ---- catalogs ----------------------------------------------------------------------------------
-
-const sourceErrorText = (e: SourceError): string =>
-	e.code === 'digest'
-		? m.store_catalog_error_digest()
-		: e.code === 'format'
-			? m.store_catalog_error_format({ detail: e.message })
-			: e.code === 'exists'
-				? m.store_catalog_error_exists()
-				: e.code === 'limit'
-					? m.store_error_limit()
-					: m.store_catalog_error_fetch({ detail: e.message });
-
-export async function catalogAddAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const p = await parseForm(
-		event.request,
-		z
-			.object({
-				url: z
-					.string()
-					.trim()
-					.max(500)
-					.url()
-					.refine((u) => u.startsWith('https://')),
-				sha256: z
-					.string()
-					.trim()
-					.regex(/^([0-9a-fA-F]{64})?$/)
-			})
-			.strict()
-	);
-	if (!p.data)
-		return invalid('catalogAdd', m.error_form_invalid(), {
-			...(p.fieldErrors.url ? { url: m.store_catalog_error_url() } : {}),
-			...(p.fieldErrors.sha256 ? { sha256: m.store_catalog_error_sha() } : {})
-		});
-	const { url, sha256 } = p.data;
-	try {
-		const r = await addCatalog(url, sha256 || null);
-		audit(
-			event.locals.user!.username,
-			`${AREA}.catalog.add`,
-			r.row.name,
-			{
-				url,
-				pinned: Boolean(sha256),
-				templates: (JSON.parse(r.row.templates) as unknown[]).length
-			},
-			event.getClientAddress()
-		);
-		return { kind: 'catalogAdd', ok: true, name: r.row.name, skipped: r.skipped };
-	} catch (e) {
-		if (e instanceof SourceError) {
-			const text = sourceErrorText(e);
-			return invalid('catalogAdd', text, e.code === 'digest' ? { sha256: text } : { url: text });
-		}
-		throw e;
-	}
-}
-
-const idForm = z.object({ id: z.string().uuid() }).strict();
-
-export async function catalogRefreshAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const p = await parseForm(event.request, idForm);
-	const row = p.data && getCatalog(p.data.id);
-	if (!row) return invalid('catalogRefresh', m.store_catalog_error_gone());
-	try {
-		const r = await refreshCatalog(row);
-		audit(
-			event.locals.user!.username,
-			`${AREA}.catalog.refresh`,
-			row.name,
-			r,
-			event.getClientAddress()
-		);
-		return { kind: 'catalogRefresh', ok: true, name: row.name, ...r };
-	} catch (e) {
-		if (e instanceof SourceError) return invalid('catalogRefresh', sourceErrorText(e));
-		throw e;
-	}
-}
-
-export async function catalogRemoveAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const p = await parseForm(event.request, idForm);
-	const row = p.data && getCatalog(p.data.id);
-	if (!row) return invalid('catalogRemove', m.store_catalog_error_gone());
-	return guarded(event, AREA, 'catalog.remove', row.name, () => {
-		removeCatalog(row.id);
-		return { name: row.name };
-	});
-}
-
 // ---- own templates -----------------------------------------------------------------------------
 
 export async function templateSaveAction(event: RequestEvent): Promise<Outcome> {
@@ -254,7 +164,9 @@ export async function templateSaveAction(event: RequestEvent): Promise<Outcome> 
 			.object({
 				previous: z.string().regex(STORE_ID).or(z.literal('')),
 				app: z.string().max(64 * 1024),
-				compose: z.string().max(64 * 1024)
+				compose: z.string().max(64 * 1024),
+				/** The source of an imported template, as the import answered it (create only). */
+				source: z.string().max(2000).optional()
 			})
 			.strict()
 	);
@@ -288,6 +200,18 @@ export async function templateSaveAction(event: RequestEvent): Promise<Outcome> 
 		return invalid('templateSave', text, { app: text });
 	}
 	const previous = p.data.previous || null;
+	let source: TemplateSource | null = null;
+	if (!previous && p.data.source) {
+		let raw: unknown = null;
+		try {
+			raw = JSON.parse(p.data.source);
+		} catch {
+			/* refused below */
+		}
+		const got = templateSourceSchema.safeParse(raw);
+		if (!got.success) return invalid('templateSave', m.error_form_invalid());
+		source = got.data;
+	}
 	try {
 		return await guarded(
 			event,
@@ -295,10 +219,10 @@ export async function templateSaveAction(event: RequestEvent): Promise<Outcome> 
 			previous ? 'template.update' : 'template.create',
 			parsed.data.id,
 			() => {
-				saveOwnTemplate(parsed.data, previous);
+				saveOwnTemplate(parsed.data, previous, undefined, source);
 				return { id: parsed.data.id };
 			},
-			{ version: parsed.data.version }
+			{ version: parsed.data.version, ...(source ? { source: source.kind } : {}) }
 		);
 	} catch (e) {
 		if (e instanceof SourceError) {
@@ -318,4 +242,140 @@ export async function templateRemoveAction(event: RequestEvent): Promise<Outcome
 		removeOwnTemplate(row.id);
 		return { id: row.id };
 	});
+}
+
+// ---- templates from a source ----------------------------------------------------------------------
+
+const sourceDeps = (): ImportDeps =>
+	process.env.ATC_E2E_FAKE_STATS === '1'
+		? fakeSources()
+		: {
+				read: (src) => readSource(src),
+				image: (image) => agent.call('docker.image.config', { image }, { timeoutMs: 30_000 })
+			};
+
+/** Why a source could not be made into a template, in the admin's words. */
+export function importErrorText(e: ImportError): string {
+	const r = e.reason;
+	switch (r.code) {
+		case 'address':
+			return m.store_import_error_address();
+		case 'image':
+			return m.store_import_error_image({ detail: r.detail });
+		case 'arch':
+			return m.store_import_error_arch({ list: r.architectures.join(', ') || '-' });
+		case 'fetch':
+			return r.fetch === 'not_found'
+				? m.store_import_error_not_found({ detail: r.detail })
+				: r.fetch === 'not_git'
+					? m.store_import_error_not_git()
+					: r.fetch === 'too_large'
+						? m.store_import_error_too_large()
+						: m.store_import_error_unreachable({ detail: r.detail });
+		case 'compose':
+			return r.problems
+				.map((p) =>
+					p.code === 'build'
+						? m.store_import_problem_build({ service: p.service })
+						: p.code === 'no_image'
+							? m.store_import_problem_no_image({ service: p.service })
+							: p.code === 'env_file'
+								? m.store_import_problem_env_file({ service: p.service })
+								: p.code === 'local_file'
+									? m.store_import_problem_local_file({ path: p.path })
+									: p.code === 'too_many_fields'
+										? m.store_import_problem_fields()
+										: m.store_import_problem_no_services()
+				)
+				.join(' ');
+	}
+}
+
+/** Reads a source and answers the template it makes; nothing is stored until the editor saves it. */
+export async function templateImportAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const p = await parseForm(
+		event.request,
+		z.object({ address: z.string().trim().min(1).max(500) }).strict()
+	);
+	if (!p.data)
+		return invalid('templateImport', m.error_form_invalid(), {
+			address: m.store_import_error_address()
+		});
+	try {
+		const draft = await draftFromSource(
+			p.data.address,
+			(address) => ({
+				en: m.store_import_description({ address }, { locale: 'en' }),
+				tr: m.store_import_description({ address }, { locale: 'tr' })
+			}),
+			sourceDeps()
+		);
+		const view = ownTemplateView(draft.template);
+		return {
+			kind: 'templateImport',
+			ok: true,
+			app: view.app,
+			compose: view.compose,
+			source: JSON.stringify(draft.source)
+		};
+	} catch (e) {
+		if (e instanceof ImportError) {
+			const text = importErrorText(e);
+			return invalid('templateImport', text, { address: text });
+		}
+		throw e;
+	}
+}
+
+/** Reads the template's source now instead of waiting for the night. */
+export async function templateCheckAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const p = await parseForm(event.request, z.object({ id: z.string().regex(STORE_ID) }).strict());
+	const row = p.data && getOwnTemplate(p.data.id);
+	if (!row) return invalid('templateCheck', m.store_template_error_gone());
+	const result = await checkTemplateSource(row, undefined, sourceDeps().read);
+	audit(
+		event.locals.user!.username,
+		`${AREA}.template.check`,
+		row.id,
+		{ result },
+		event.getClientAddress()
+	);
+	return { kind: 'templateCheck', ok: true, id: row.id, result };
+}
+
+/** Takes the compose file waiting at the source into the template. */
+export async function templateApplyAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const p = await parseForm(event.request, z.object({ id: z.string().regex(STORE_ID) }).strict());
+	const row = p.data && getOwnTemplate(p.data.id);
+	if (!row) return invalid('templateApply', m.store_template_error_gone());
+	const actor = event.locals.user!.username;
+	try {
+		const t = applyPending(row.id);
+		audit(
+			actor,
+			`${AREA}.template.source.apply`,
+			row.id,
+			{ version: t.version },
+			event.getClientAddress()
+		);
+		return { kind: 'templateApply', ok: true, id: t.id, version: t.version };
+	} catch (e) {
+		if (!(e instanceof SourceError)) throw e;
+		audit(
+			actor,
+			`${AREA}.template.source.apply.failed`,
+			row.id,
+			{ error: e.message },
+			event.getClientAddress()
+		);
+		return invalid(
+			'templateApply',
+			e.code === 'no_pending'
+				? m.store_source_nothing()
+				: m.store_import_error_invalid({ detail: e.message })
+		);
+	}
 }

@@ -130,7 +130,8 @@ await run({
 			}
 		])
 	),
-	// the store: one built-in app installed (no domain) and one own template
+	// the store: one built-in app installed (no domain), one own template, and one imported from a
+	// public repository a version behind, so its new version waits for review
 	store: async () => {
 		await action('/store?/templateSave', {
 			previous: '',
@@ -149,6 +150,17 @@ await run({
 			compose:
 				'services:\n  web:\n    image: nginx:1-alpine\n    environment:\n      TITLE: ${TITLE}\n'
 		});
+		const draft = await action('/store?/templateImport', {
+			address: 'https://github.com/louislam/uptime-kuma'
+		});
+		const source = { ...JSON.parse(draft.source), revision: '0'.repeat(40) };
+		await action('/store?/templateSave', {
+			previous: '',
+			app: draft.app,
+			compose: draft.compose.replace(/(image: [^\s:]+):[\w.-]+/, '$1:1'),
+			source: JSON.stringify(source)
+		});
+		await action('/store?/templateCheck', { id: JSON.parse(draft.app).id });
 		await job(
 			(
 				await action('/store?/install', {

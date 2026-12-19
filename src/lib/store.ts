@@ -1,4 +1,4 @@
-// App store templates: one schema for the built-in ones, catalogs and the admin's own, shared by the
+// App store templates: one schema for the built-in ones and the admin's own, shared by the
 // server (install) and the template editor (preview). A template is `app.json` (what to ask, which
 // service serves the web) plus a compose file that reads the answers as `${KEY}` from the stack's
 // `.env`. The panel adds ATC_DOMAIN and ATC_URL (empty without a site).
@@ -151,7 +151,7 @@ export function newerVersion(a: string, b: string): boolean {
 	return false;
 }
 
-export type StoreSource = 'builtin' | 'custom' | `catalog:${string}`;
+export type StoreSource = 'builtin' | 'custom';
 
 /** What the store page shows about a template. */
 export type StoreItem = {
@@ -205,18 +205,48 @@ export type StoreInstallView = {
 	installedAt: string;
 };
 
-export type StoreCatalogView = {
-	id: string;
-	name: string;
-	url: string;
-	sha256: string | null;
-	templates: number;
-	fetchedAt: string | null;
+export const STORE_TABS = ['catalog', 'installed', 'templates'] as const;
+export type StoreTab = (typeof STORE_TABS)[number];
+
+/** Where an own template was imported from: what is followed there, and the version taken. */
+export const templateSourceSchema = z.discriminatedUnion('kind', [
+	z.object({ kind: z.literal('image'), image: z.string().min(1).max(300) }).strict(),
+	z
+		.object({
+			kind: z.literal('git'),
+			repo: z.string().startsWith('https://').max(500),
+			branch: z.string().min(1).max(200),
+			path: z.string().min(1).max(300),
+			revision: z.string().regex(/^[0-9a-f]{40}$|^[0-9a-f]{64}$/)
+		})
+		.strict(),
+	z
+		.object({
+			kind: z.literal('url'),
+			url: z.string().startsWith('https://').max(500),
+			revision: z.string().regex(/^[0-9a-f]{64}$/)
+		})
+		.strict()
+]);
+export type TemplateSource = z.infer<typeof templateSourceSchema>;
+
+/** The `source` column: the source, when it was last read and what went wrong then. */
+export type TemplateSourceState = {
+	source: TemplateSource;
+	checkedAt: string | null;
 	error: string | null;
 };
+/** The `pending` column: a newer compose file found at the source, not taken yet. */
+export type PendingSource = {
+	revision: string;
+	compose: string;
+	web: { service: string; port: number } | null;
+	foundAt: string;
+};
 
-export const STORE_TABS = ['catalog', 'installed', 'templates', 'catalogs'] as const;
-export type StoreTab = (typeof STORE_TABS)[number];
+/** The address a source is shown and opened at. */
+export const sourceAddress = (s: TemplateSource): string =>
+	s.kind === 'image' ? s.image : s.kind === 'url' ? s.url : `${s.repo} · ${s.branch} · ${s.path}`;
 
 /** An own template as the editor shows it: `app.json` without the compose file, and the file. */
 export type OwnTemplateView = {
@@ -227,10 +257,18 @@ export type OwnTemplateView = {
 	category: StoreCategory;
 	app: string;
 	compose: string;
+	source: TemplateSourceState | null;
+	pending: PendingSource | null;
 };
-export function ownTemplateView(t: StoreTemplate): OwnTemplateView {
+export function ownTemplateView(
+	t: StoreTemplate,
+	source: TemplateSourceState | null = null,
+	pending: PendingSource | null = null
+): OwnTemplateView {
 	const { compose, ...app } = t;
 	return {
+		source,
+		pending,
 		id: t.id,
 		name: t.name,
 		version: t.version,

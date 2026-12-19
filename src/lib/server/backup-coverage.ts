@@ -30,7 +30,6 @@ export const TABLE_COVERAGE: Record<string, Coverage> = {
 	stack: item('stack'),
 	store_install: whole,
 	store_template: whole,
-	store_catalog: whole,
 	uptime_check: whole,
 	task: whole,
 	remote_disk: whole,

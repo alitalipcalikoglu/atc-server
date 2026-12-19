@@ -5,7 +5,6 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { STORE_TABS, type StoreTab } from '#lib/store.js';
 	import CatalogTab from './CatalogTab.svelte';
-	import CatalogsTab from './CatalogsTab.svelte';
 	import InstalledTab from './InstalledTab.svelte';
 	import TemplatesTab from './TemplatesTab.svelte';
 	import type { PageProps } from './$types';
@@ -15,8 +14,7 @@
 	const labels: Record<StoreTab, () => string> = {
 		catalog: m.store_tab_catalog,
 		installed: m.store_tab_installed,
-		templates: m.store_tab_templates,
-		catalogs: m.store_tab_catalogs
+		templates: m.store_tab_templates
 	};
 </script>
 
@@ -34,8 +32,6 @@
 			<InstalledTab installs={data.installs} backupRepos={data.backupRepos} />
 		{:else if t === 'templates' && data.templates}
 			<TemplatesTab templates={data.templates} />
-		{:else if t === 'catalogs' && data.catalogs}
-			<CatalogsTab catalogs={data.catalogs} />
 		{/if}
 	{/snippet}
 </PageTabs>

@@ -68,10 +68,12 @@ ownTest('the store lists the built-in apps by category and search @phone', async
 	expect(await domain.evaluate((el) => (el as HTMLInputElement).validity.valueMissing)).toBe(true);
 	await dialog.getByRole('button', { name: 'Vazgeç' }).click();
 	// every tab opens
-	for (const tab of ['Kurulu', 'Şablonlarım', 'Kataloglar']) {
+	for (const tab of ['Kurulu', 'Şablonlarım']) {
 		await page.getByRole('tab', { name: tab }).click();
 		await expect(page.getByRole('tabpanel')).toBeVisible();
 	}
+	// catalogs gave way to templates imported from a source
+	await expect(page.getByRole('tab', { name: 'Kataloglar' })).toHaveCount(0);
 });
 
 ownTest(
@@ -262,22 +264,101 @@ ownTest(
 	}
 );
 
-ownTest('a catalog address must be HTTPS and public', async ({ own }, t) => {
-	ownTest.skip(isPhone(t), 'desktop only');
-	const { page } = own;
-	await page.goto('/store?tab=catalogs');
-	await expect(page.getByText('Katalog yok')).toBeVisible();
-	await page.getByTestId('store-catalog-add').click();
-	const dialog = page.getByRole('dialog');
-	await dialog.getByLabel('Adres').fill('http://example.com/catalog.json');
-	await dialog.getByRole('button', { name: 'Kataloğu ekle' }).click();
-	await expect(dialog.getByText('https:// ile başlayan bir adres girin').first()).toBeVisible();
-	await dialog.getByLabel('Adres').fill('https://127.0.0.1/catalog.json');
-	await dialog.getByRole('button', { name: 'Kataloğu ekle' }).click();
-	await expect(dialog.getByText(/Katalog alınamadı/).first()).toBeVisible();
-	await dialog.getByLabel('SHA-256 özeti').fill('xyz');
-	await dialog.getByRole('button', { name: 'Kataloğu ekle' }).click();
-	await expect(
-		dialog.getByText('64 onaltılık karakter girin ya da boş bırakın').first()
-	).toBeVisible();
-});
+ownTest(
+	'imports a template from a Git repository, finds its new version and takes it on approval',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		if (!isPhone(t)) cleanUp();
+		await page.goto('/store?tab=templates');
+		await page.getByTestId('store-template-import').click();
+		const dialog = page.getByRole('dialog');
+		await expect(dialog).toContainText('Kaynaktan şablon ekle');
+		const address = dialog.getByRole('textbox', { name: 'Kaynak adresi' });
+		const read = dialog.getByRole('button', { name: 'Kaynağı oku' });
+		await address.fill('http://example.com/compose.yml');
+		await read.click();
+		await expect(
+			dialog.getByText(/https:\/\/ ile başlayan bir compose dosyası adresi girin/).first()
+		).toBeVisible();
+		await address.fill('https://github.com/nobody/nothing');
+		await read.click();
+		await expect(
+			dialog.getByText(/Kaynak bulunamadı ya da herkese açık değil/).first()
+		).toBeVisible();
+		if (isPhone(t)) {
+			const o = await noHorizontalOverflow(page);
+			expect(o.scroll).toBeLessThanOrEqual(o.client);
+			return;
+		}
+
+		// the source opens in the editor as a template to review; nothing is stored yet
+		await address.fill('https://git.example.test/acme/notes');
+		await read.click();
+		await expect(dialog).toContainText('Kaynaktan hazırlanan şablon');
+		const preview = dialog.getByTestId('store-preview');
+		await expect(preview).toContainText('NOTES_TITLE');
+		await expect(preview).toContainText('NOTES_SECRET');
+		expect(withDb((db) => db.prepare('select count(*) n from store_template').get())).toEqual({
+			n: 0
+		});
+		await dialog.getByRole('button', { name: 'Şablonu kaydet' }).click();
+		await expect(page.getByText('Şablon kaydedildi')).toBeVisible();
+		const tpl = row(page, 'store-template-row', 'id', 'notes');
+		await expect(tpl).toContainText('Git deposu');
+		await expect(tpl).toContainText('https://git.example.test/acme/notes · main · compose.yaml');
+
+		// nothing new at the source
+		await rowMenu(tpl, 'Kaynağı şimdi denetle');
+		await expect(page.getByText('notes: kaynakta yeni sürüm yok')).toBeVisible();
+
+		// the template is an older revision now: the source has a newer compose file
+		withDb((db) => {
+			const r = db
+				.prepare(`select template, source from store_template where id = 'notes'`)
+				.get() as {
+				template: string;
+				source: string;
+			};
+			const tplJson = JSON.parse(r.template) as { compose: string };
+			tplJson.compose = tplJson.compose.replace('nginx:1.27-alpine', 'nginx:1.26-alpine');
+			const src = JSON.parse(r.source) as { source: { revision: string } };
+			src.source.revision = '1'.repeat(40);
+			db.prepare(`update store_template set template = ?, source = ? where id = 'notes'`).run(
+				JSON.stringify(tplJson),
+				JSON.stringify(src)
+			);
+		});
+		await page.reload();
+		await rowMenu(tpl, 'Kaynağı şimdi denetle');
+		await expect(page.getByText('notes: kaynakta yeni sürüm var')).toBeVisible();
+		await expect(tpl).toContainText('Kaynakta yeni sürüm');
+		await rowMenu(tpl, 'Yeni sürümü incele…');
+		const review = page.getByRole('dialog');
+		await expect(review).toContainText('notes kaynaktaki sürüme güncellensin mi?');
+		await expect(review).toContainText('1.0.1');
+		const diff = review.getByTestId('diff-view');
+		await expect(diff.locator('[data-op=del]')).toContainText('nginx:1.26-alpine');
+		await expect(diff.locator('[data-op=add]')).toContainText('nginx:1.27-alpine');
+		await review.getByRole('button', { name: 'Yeni sürümü al' }).click();
+		await expect(page.getByText('notes şablonu 1.0.1 sürümüne güncellendi')).toBeVisible();
+		await expect(tpl).toContainText('1.0.1');
+		await expect(tpl).not.toContainText('Kaynakta yeni sürüm');
+		expect(auditActions()).toContain('store.template.source.apply');
+
+		// an image works the same way, from its registry's ports and volumes
+		await page.getByTestId('store-template-import').click();
+		await dialog
+			.getByRole('textbox', { name: 'Kaynak adresi' })
+			.fill('registry.example.test/acme/board:1');
+		await dialog.getByRole('button', { name: 'Kaynağı oku' }).click();
+		await expect(dialog.getByTestId('store-preview')).toContainText('Board');
+		await dialog.getByRole('button', { name: 'Şablonu kaydet' }).click();
+		const board = row(page, 'store-template-row', 'id', 'board');
+		await expect(board).toContainText('Docker imajı');
+		await board.getByRole('button', { name: /için işlemler$/ }).click();
+		await expect(page.getByRole('menuitem', { name: 'Kaynağı şimdi denetle' })).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		cleanUp();
+	}
+);

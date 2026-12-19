@@ -2,16 +2,16 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import { listRepos } from '#lib/server/backup-repos.js';
 import { listStacks } from '#lib/server/stacks.js';
 import {
-	catalogAddAction,
-	catalogRefreshAction,
-	catalogRemoveAction,
 	storeInstallAction,
 	storeRemoveAction,
 	storeUpdateAction,
+	templateApplyAction,
+	templateCheckAction,
+	templateImportAction,
 	templateRemoveAction,
 	templateSaveAction
 } from '#lib/server/store/actions.js';
-import { catalogView, listCatalogs, listOwnTemplates } from '#lib/server/store/sources.js';
+import { listOwnTemplates, rowPending, rowSource } from '#lib/server/store/sources.js';
 import { installViews, searchStore } from '#lib/server/store/store.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { STORE_CATEGORIES, STORE_TABS, ownTemplateView, type StoreTab } from '#lib/store.js';
@@ -36,9 +36,10 @@ export const load: PageServerLoad = async (event) => {
 		backupRepos: tab === 'installed' ? listRepos().length : 0,
 		templates:
 			tab === 'templates'
-				? listOwnTemplates().map(({ template }) => ownTemplateView(template))
-				: null,
-		catalogs: tab === 'catalogs' ? listCatalogs().map(catalogView) : null
+				? listOwnTemplates().map(({ row, template }) =>
+						ownTemplateView(template, rowSource(row), rowPending(row))
+					)
+				: null
 	};
 };
 
@@ -46,9 +47,9 @@ export const actions: Actions = {
 	install: storeInstallAction,
 	update: storeUpdateAction,
 	remove: storeRemoveAction,
-	catalogAdd: catalogAddAction,
-	catalogRefresh: catalogRefreshAction,
-	catalogRemove: catalogRemoveAction,
 	templateSave: templateSaveAction,
-	templateRemove: templateRemoveAction
+	templateRemove: templateRemoveAction,
+	templateImport: templateImportAction,
+	templateCheck: templateCheckAction,
+	templateApply: templateApplyAction
 };

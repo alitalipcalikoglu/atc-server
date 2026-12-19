@@ -1,16 +1,16 @@
-// The app store: templates from three sources (built in, the admin's own, catalogs fetched by URL)
+// The app store: templates from two sources (built in, and the admin's own: written or imported)
 // installed as compose stacks. The answers live in the stack's `.env` (0600) and, encrypted with
 // APP_KEY, in `store_install`, so an update can write the file again with the template's new version.
 import { randomBytes } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { stack, storeCatalog, storeInstall, storeTemplate } from '#lib/server/db/schema.js';
+import { stack, storeInstall, storeTemplate } from '#lib/server/db/schema.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { listContainers } from '#lib/server/docker.js';
 import { agent } from '#lib/server/agent/client.js';
 import { notify } from '#lib/server/notify/events.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
-import { listCatalogs, refreshCatalog, type CatalogRow } from '#lib/server/store/sources.js';
+import { checkTemplateSources } from '#lib/server/store/sources.js';
 import { follow, startJob, type Job } from '#lib/server/jobs.js';
 import { listRepos } from '#lib/server/backup-repos.js';
 import { runBackup } from '#lib/server/backups.js';
@@ -76,25 +76,16 @@ export const builtinCount = (): number => Object.keys(builtinJson).length;
 export type SourcedTemplate = { source: StoreSource; sourceName: string; template: StoreTemplate };
 
 type Parsed = { key: string; list: SourcedTemplate[]; byRef: Map<string, SourcedTemplate> };
-/** Parsed and checked templates per database, until a catalog or an own template changes. */
+/** Parsed and checked templates per database, until an own template changes. */
 const parsedCache = new WeakMap<Db, Parsed>();
 
-/**
- * What the cached list was built from: the catalogs' fetch times and the own templates' count and
- * last change. A handful of small columns, so a page load costs one cheap query instead of parsing
- * and checking every catalog again (up to 20 × 200 templates).
- */
+/** What the cached list was built from: the own templates' count and last change. */
 function sourcesKey(db: Db): string {
-	const catalogs = db
-		.select({ id: storeCatalog.id, name: storeCatalog.name, at: storeCatalog.fetchedAt })
-		.from(storeCatalog)
-		.orderBy(storeCatalog.id)
-		.all();
 	const own = db
 		.select({ n: sql<number>`count(*)`, at: sql<string | null>`max(${storeTemplate.updatedAt})` })
 		.from(storeTemplate)
 		.get();
-	return JSON.stringify([catalogs, own?.n ?? 0, own?.at ?? null]);
+	return JSON.stringify([own?.n ?? 0, own?.at ?? null]);
 }
 
 function parsed(db: Db): Parsed {
@@ -109,12 +100,6 @@ function parsed(db: Db): Parsed {
 	for (const r of db.select().from(storeTemplate).all()) {
 		const t = templateSchema.safeParse(JSON.parse(r.template));
 		if (t.success) list.push({ source: 'custom', sourceName: '', template: t.data });
-	}
-	for (const c of db.select().from(storeCatalog).all()) {
-		for (const raw of JSON.parse(c.templates) as unknown[]) {
-			const t = templateSchema.safeParse(raw);
-			if (t.success) list.push({ source: `catalog:${c.id}`, sourceName: c.name, template: t.data });
-		}
 	}
 	const byRef = new Map(list.map((t) => [templateRef(t.source, t.template.id), t]));
 	const fresh = { key, list, byRef };
@@ -474,18 +459,19 @@ export function composeImages(compose: string): string[] {
 }
 
 /**
- * The daily look at the installs: refreshes the catalogs (a failure keeps the old templates), then
+ * The daily look at the store: reads the sources own templates were imported from (a changed compose
+ * file waits for the admin), then
  * asks the registry, with HEAD requests only, whether the tags of each install have newer images
  * than the ones pulled. One install at a time; a failing registry only leaves that install as it was.
  */
 export async function checkStoreUpdates(
 	db: Db = getDb(),
 	now = new Date(),
-	refresh: (row: CatalogRow) => Promise<unknown> = refreshCatalog,
+	sources: (db: Db) => Promise<unknown> = checkTemplateSources,
 	ask: (images: string[]) => Promise<OpResult<'docker.image.updates'>> = (images) =>
 		agent.call('docker.image.updates', { images }, { timeoutMs: 120_000 })
 ): Promise<{ checked: number; updates: number }> {
-	for (const c of listCatalogs(db)) await refresh(c).catch(() => undefined);
+	await sources(db).catch(() => undefined);
 	let checked = 0;
 	let updates = 0;
 	for (const row of listInstalls(db)) {

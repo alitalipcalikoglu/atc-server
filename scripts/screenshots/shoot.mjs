@@ -51,6 +51,18 @@ const SHOTS = [
 	['magaza-kurulu', 'Uygulama mağazası › Kurulu', '/store?tab=installed'],
 	['magaza-sablonlar', 'Uygulama mağazası › Şablonlarım', '/store?tab=templates'],
 	['magaza-sablon-duzenle', 'Uygulama mağazası › Şablon', '/store?tab=templates', 'Şablon ekle…'],
+	[
+		'magaza-kaynaktan-ekle',
+		'Uygulama mağazası › Kaynaktan ekle',
+		'/store?tab=templates',
+		'Kaynaktan ekle…'
+	],
+	[
+		'magaza-kaynak-surumu',
+		'Uygulama mağazası › Kaynaktaki yeni sürüm',
+		'/store?tab=templates',
+		['uptime-kuma için işlemler', 'menuitem:Yeni sürümü incele…']
+	],
 	['veritabanlari', 'Veritabanları', '/databases'],
 	['veritabanlari-yeni', 'Veritabanları › Yeni', '/databases', 'Yeni veritabanı…'],
 	['veritabani-yedekler', 'Veritabanı › Yedekler', '/databases/blog-verisi?tab=dumps'],

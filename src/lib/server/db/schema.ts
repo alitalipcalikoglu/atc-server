@@ -729,7 +729,7 @@ export const storeInstall = sqliteTable('store_install', {
 	stack: text('stack')
 		.primaryKey()
 		.references(() => stack.name, { onDelete: 'cascade' }),
-	/** `builtin`, `custom` or `catalog:<id>`. */
+	/** `builtin` or `custom`. */
 	source: text('source').notNull(),
 	templateId: text('template_id').notNull(),
 	name: text('name').notNull(),
@@ -746,22 +746,14 @@ export const storeInstall = sqliteTable('store_install', {
 	updatedAt: text('updated_at').notNull()
 });
 
-/** Template catalogs fetched by URL; the valid templates of the last good fetch, as JSON. */
-export const storeCatalog = sqliteTable('store_catalog', {
-	id: text('id').primaryKey(),
-	name: text('name').notNull(),
-	url: text('url').notNull().unique(),
-	sha256: text('sha256'),
-	templates: text('templates').notNull(),
-	fetchedAt: text('fetched_at'),
-	error: text('error'),
-	createdAt: text('created_at').notNull()
-});
-
 /** Store templates written in the panel; the template (compose included) as JSON. */
 export const storeTemplate = sqliteTable('store_template', {
 	id: text('id').primaryKey(),
 	template: text('template').notNull(),
+	/** Where it was imported from (`TemplateSource` JSON), null for one written in the panel. */
+	source: text('source'),
+	/** A newer compose file found at the source, waiting for the admin (`PendingSource` JSON). */
+	pending: text('pending'),
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()
 });

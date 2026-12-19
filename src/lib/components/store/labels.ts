@@ -16,9 +16,5 @@ export const categoryLabels: Record<StoreCategory, () => string> = {
 	other: m.store_category_other
 };
 
-export const sourceLabel = (i: Pick<StoreItem, 'source' | 'sourceName'>): string =>
-	i.source === 'builtin'
-		? m.store_source_builtin()
-		: i.source === 'custom'
-			? m.store_source_custom()
-			: m.store_source_catalog({ name: i.sourceName });
+export const sourceLabel = (i: Pick<StoreItem, 'source'>): string =>
+	i.source === 'builtin' ? m.store_source_builtin() : m.store_source_custom();

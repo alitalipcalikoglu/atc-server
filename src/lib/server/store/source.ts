@@ -1,0 +1,250 @@
+// Where an imported template comes from, and how its current version is read there. One box takes
+// three kinds of address:
+//   - an image: a Docker Hub page (hub.docker.com/_/nginx, /r/owner/app) or a name (ghcr.io/o/app:1);
+//   - a Git repository (any host: its HEAD comes from the standard smart-HTTP ref list), optionally
+//     a compose file in it (…/blob/<branch>/deploy/compose.yaml);
+//   - a compose file at any HTTPS address.
+// Every request goes through the SSRF-checked fetch: HTTPS, public addresses, no redirects.
+import { createHash } from 'node:crypto';
+import { safeFetch } from '#lib/server/notify/safe-fetch.js';
+
+export type SourceRef =
+	| { kind: 'image'; image: string }
+	| { kind: 'git'; repo: string; branch: string | null; path: string | null }
+	| { kind: 'url'; url: string };
+
+/** What a source said last: its revision (commit, or SHA-256 of the file) and the compose text. */
+export type SourceFile = { revision: string; compose: string; branch?: string; path?: string };
+
+export class SourceFetchError extends Error {
+	constructor(
+		readonly code: 'unreachable' | 'not_found' | 'too_large' | 'not_git',
+		message: string
+	) {
+		super(message);
+	}
+}
+
+const COMPOSE_NAMES = ['compose.yaml', 'compose.yml', 'docker-compose.yml', 'docker-compose.yaml'];
+const MAX_COMPOSE = 64 * 1024;
+const MAX_REFS = 2 * 1024 * 1024;
+const IMAGE =
+	/^(?:[a-z0-9]([a-z0-9.-]*[a-z0-9])?(?::\d{1,5})?\/)?[a-z0-9]+(?:[._-]+[a-z0-9]+)*(?:\/[a-z0-9]+(?:[._-]+[a-z0-9]+)*)*(?::\w[\w.-]{0,127})?(?:@sha256:[a-f0-9]{64})?$/;
+const SEGMENT = /^[A-Za-z0-9._~-]+$/;
+
+const safePath = (parts: string[]): string | null =>
+	parts.length && parts.every((p) => SEGMENT.test(p) && p !== '.' && p !== '..')
+		? parts.join('/')
+		: null;
+
+/** The source an address names, or null when it is none of the three kinds. */
+export function parseSource(input: string): SourceRef | null {
+	const raw = input.trim();
+	if (raw.length === 0 || raw.length > 500) return null;
+	if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(raw))
+		return IMAGE.test(raw) ? { kind: 'image', image: raw } : null;
+	let u: URL;
+	try {
+		u = new URL(raw);
+	} catch {
+		return null;
+	}
+	if (u.protocol !== 'https:' || u.username || u.password) return null;
+	const host = u.hostname.toLowerCase();
+	const parts = u.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+
+	if (host === 'hub.docker.com') {
+		const name =
+			parts[0] === '_'
+				? parts[1]
+				: parts[0] === 'r'
+					? parts.slice(1, 3).join('/')
+					: parts[0] === 'repository' && parts[1] === 'docker'
+						? parts.slice(2, 4).join('/')
+						: undefined;
+		return name && IMAGE.test(name) ? { kind: 'image', image: name } : null;
+	}
+
+	const file = /\.ya?ml$/i.test(u.pathname);
+	const at = (marker: string[]): number =>
+		parts.findIndex((_, i) => marker.every((m, j) => parts[i + j] === m));
+	const repoOf = (n: number) => `https://${u.host}/${parts.slice(0, n).join('/')}`;
+	const ref = (n: number, skip: number) => {
+		const path = safePath(parts.slice(n + skip + 1));
+		const branch = parts[n + skip];
+		return path && branch ? { kind: 'git' as const, repo: repoOf(n), branch, path } : null;
+	};
+	if (file) {
+		if (host === 'raw.githubusercontent.com' && parts.length >= 4) {
+			const path = safePath(parts.slice(3));
+			return path
+				? {
+						kind: 'git',
+						repo: `https://github.com/${parts[0]}/${parts[1]}`,
+						branch: parts[2],
+						path
+					}
+				: null;
+		}
+		// GitLab …/-/blob/<branch>/<path>, Gitea/Forgejo …/src/branch/<branch>/<path>, GitHub …/blob/…
+		for (const [marker, skip] of [
+			[['-', 'blob'], 2],
+			[['-', 'raw'], 2],
+			[['src', 'branch'], 2],
+			[['raw', 'branch'], 2],
+			[['blob'], 1]
+		] as const) {
+			const n = at([...marker]);
+			if (n >= 2) return ref(n, skip);
+		}
+		return { kind: 'url', url: u.href };
+	}
+	if (parts.length < 2) return null;
+	// a repository page: …/tree/<branch> (GitHub, GitLab …/-/tree/…, Gitea …/src/branch/…)
+	for (const [marker, skip] of [
+		[['-', 'tree'], 2],
+		[['src', 'branch'], 2],
+		[['tree'], 1]
+	] as const) {
+		const n = at([...marker]);
+		if (n >= 2 && parts[n + skip])
+			return { kind: 'git', repo: repoOf(n), branch: parts[n + skip], path: null };
+	}
+	const last = parts.length - 1;
+	parts[last] = parts[last].replace(/\.git$/, '');
+	return { kind: 'git', repo: repoOf(parts.length), branch: null, path: null };
+}
+
+export const sha256Hex = (text: string): string =>
+	createHash('sha256').update(text, 'utf8').digest('hex');
+
+type Get = (
+	url: string,
+	maxBytes: number
+) => Promise<{ status: number; text: string; truncated?: boolean; type: string }>;
+
+const httpGet: Get = async (url, maxBytes) => {
+	const res = await safeFetch(url, {
+		method: 'GET',
+		timeoutMs: 20_000,
+		maxBytes,
+		redirects: 'return'
+	});
+	return { ...res, type: res.headers.get('content-type') ?? '' };
+};
+
+async function reach(get: Get, url: string, max: number) {
+	try {
+		return await get(url, max);
+	} catch (e) {
+		throw new SourceFetchError('unreachable', e instanceof Error ? e.message : String(e));
+	}
+}
+
+/**
+ * The refs a Git server advertises (smart HTTP, protocol v0): every Git host answers this the same
+ * way. Returns the default branch and the commit of each branch and tag.
+ */
+export function parseRefs(text: string): { head: string | null; refs: Map<string, string> } {
+	const refs = new Map<string, string>();
+	let head: string | null = null;
+	let i = 0;
+	while (i + 4 <= text.length) {
+		const len = parseInt(text.slice(i, i + 4), 16);
+		if (Number.isNaN(len)) break;
+		if (len === 0) {
+			i += 4;
+			continue;
+		}
+		const line = text.slice(i + 4, i + len).replace(/\n$/, '');
+		i += len;
+		const [main, caps] = line.split('\0');
+		const m = /^([0-9a-f]{40}|[0-9a-f]{64}) (\S+)$/.exec(main);
+		if (!m) continue;
+		refs.set(m[2], m[1]);
+		const sym = caps && /(?:^| )symref=HEAD:refs\/heads\/(\S+)/.exec(caps);
+		if (sym) head = sym[1];
+	}
+	return { head, refs };
+}
+
+/** The branch to follow and its commit now. */
+export async function gitHead(
+	repo: string,
+	branch: string | null,
+	get: Get = httpGet
+): Promise<{ branch: string; commit: string }> {
+	let res = await reach(get, `${repo}.git/info/refs?service=git-upload-pack`, MAX_REFS);
+	if (res.status !== 200)
+		res = await reach(get, `${repo}/info/refs?service=git-upload-pack`, MAX_REFS);
+	if (res.status === 401 || res.status === 403 || res.status === 404)
+		throw new SourceFetchError('not_found', 'repository not found or not public');
+	if (res.status !== 200 || !res.text.startsWith('001e# service=git-upload-pack'))
+		throw new SourceFetchError('not_git', `not a Git repository (HTTP ${res.status})`);
+	const { head, refs } = parseRefs(res.text);
+	const name = branch ?? head;
+	// HEAD comes first in the list, so it is there even when a long list was cut
+	const commit = name
+		? (refs.get(`refs/heads/${name}`) ??
+			(name === head ? refs.get('HEAD') : undefined) ??
+			refs.get(`refs/tags/${name}^{}`) ??
+			refs.get(`refs/tags/${name}`))
+		: refs.get('HEAD');
+	if (!commit) throw new SourceFetchError('not_found', `branch ${name ?? 'HEAD'} not found`);
+	return { branch: name ?? 'HEAD', commit };
+}
+
+/** Raw file addresses of the common Git hosts, tried in turn for a host that is not known. */
+function rawUrls(repo: string, commit: string, path: string): string[] {
+	const u = new URL(repo);
+	if (u.hostname === 'github.com')
+		return [`https://raw.githubusercontent.com${u.pathname}/${commit}/${path}`];
+	return [
+		`${repo}/-/raw/${commit}/${path}`, // GitLab
+		`${repo}/raw/commit/${commit}/${path}`, // Gitea, Forgejo, Codeberg
+		`${repo}/raw/${commit}/${path}` // Bitbucket, Gitea before 1.13
+	];
+}
+
+async function fileAt(get: Get, url: string): Promise<string | null> {
+	const res = await reach(get, url, MAX_COMPOSE);
+	if (res.status !== 200 || res.type.includes('text/html')) return null;
+	if (res.truncated)
+		throw new SourceFetchError('too_large', 'the compose file is larger than 64 KB');
+	return res.text;
+}
+
+/** The compose file of a source now. An image has none: its template is made, not read. */
+export async function readSource(
+	src: Exclude<SourceRef, { kind: 'image' }>,
+	get: Get = httpGet
+): Promise<SourceFile> {
+	if (src.kind === 'url') {
+		const text = await fileAt(get, src.url);
+		if (text === null) throw new SourceFetchError('not_found', 'no compose file at this address');
+		return { revision: sha256Hex(text), compose: text };
+	}
+	const { branch, commit } = await gitHead(src.repo, src.branch, get);
+	for (const path of src.path ? [src.path] : COMPOSE_NAMES)
+		for (const url of rawUrls(src.repo, commit, path)) {
+			const text = await fileAt(get, url);
+			if (text !== null) return { revision: commit, compose: text, branch, path };
+		}
+	throw new SourceFetchError(
+		'not_found',
+		src.path
+			? `${src.path} was not found in the repository`
+			: 'no compose.yaml or docker-compose.yml at the top of the repository'
+	);
+}
+
+/** A name for the template: the repository, image or file name. */
+export function sourceName(src: SourceRef): string {
+	const base =
+		src.kind === 'image'
+			? (src.image.split('@')[0].split('/').pop() ?? '').replace(/:.*$/, '')
+			: src.kind === 'git'
+				? (src.repo.split('/').pop() ?? '')
+				: (new URL(src.url).pathname.split('/').slice(-2, -1)[0] ?? new URL(src.url).hostname);
+	return base || 'app';
+}

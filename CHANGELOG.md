@@ -4,6 +4,19 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Eklenenler
+
+- Uygulama mağazasında **Kaynaktan ekle**: Docker Hub bağlantısı ya da imaj adı, herhangi bir herkese açık Git deposu (GitHub, GitLab, Gitea, Codeberg…; deponun içindeki bir compose dosyası da olur) ya da compose dosyası adresi verilir. Panel kaynağı okur, değişkenlerden soruları, yayımlanan porttan ya da imajın kayıt bilgisinden web servisini ve portunu çıkarır; şablon kaydedilmeden önce düzenleyicide açılır.
+- İçe aktarılan şablonlar kaynaklarında izlenir: Git deposunun izlenen dalı ya da adresteki dosya her gece okunur. Compose dosyası değiştiyse şablon "Kaynakta yeni sürüm" olarak işaretlenir, bildirim gider; "Yeni sürümü incele…" farkı satır satır gösterir, onaylanınca yeni değişkenler soru olarak eklenir, sürüm bir artar ve kurulu uygulamalara güncelleme sunulur. "Kaynağı şimdi denetle" geceyi beklemeden okur.
+
+### Değişenler
+
+- Kaynaktan alınan compose dosyası şablona uygun hale getirilir: `container_name` kaldırılır (iki kurulum çakışmasın), `./data` gibi klasör bağlamaları ve `${UPLOAD_LOCATION}` gibi klasör değişkenleri adlandırılmış Docker birimine dönüşür (yedeğe girer), web portu sunucuda yayımlanmaz ve siteye bağlanır. Derleme (`build:`), depodaki dosyaları bağlama ve yığının kendi `.env` dosyası dışındaki ortam dosyaları açıkça belirtilerek reddedilir.
+
+### Kaldırılanlar
+
+- Mağaza katalogları (HTTPS JSON dosyaları) kaldırıldı; yerini kaynaktan ekleme aldı. Bir katalog şablonundan kurulmuş uygulamaların şablonu güncellemede "Şablonlarım"a taşınır, uygulama güncellenebilir kalır.
+
 ## [1.24.0] - 2026-12-19
 
 ### Eklenenler

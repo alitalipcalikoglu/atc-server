@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
-import { notificationEvent, stack, storeCatalog, storeInstall } from '#lib/server/db/schema.js';
+import { notificationEvent, stack, storeInstall } from '#lib/server/db/schema.js';
 import {
 	answerProblems,
 	fillIn,
@@ -23,17 +23,7 @@ import {
 	resolveAnswers,
 	searchStore
 } from './store.js';
-import {
-	addCatalog,
-	loadCatalog,
-	parseCatalog,
-	refreshCatalog,
-	removeOwnTemplate,
-	saveOwnTemplate,
-	sha256Hex,
-	SourceError,
-	templateProblem
-} from './sources.js';
+import { removeOwnTemplate, saveOwnTemplate, SourceError, templateProblem } from './sources.js';
 
 let db: Db;
 beforeEach(() => {
@@ -159,46 +149,7 @@ describe('answers', () => {
 	});
 });
 
-describe('catalogs and own templates', () => {
-	const catalog = (templates: unknown[]) => JSON.stringify({ name: 'Team', templates });
-
-	it('keeps the valid templates of a catalog and counts the rest', () => {
-		const good = tpl({ id: 'good' });
-		const wrongWeb = { ...tpl({ id: 'web' }), web: { service: 'nope', port: 80 } };
-		const r = parseCatalog(catalog([good, wrongWeb, { id: 'BAD' }, good]));
-		expect(r.templates.map((t) => t.id)).toEqual(['good']);
-		expect(r.skipped).toBe(3);
-		expect(() => parseCatalog('nope')).toThrow(SourceError);
-	});
-
-	it('checks a pinned digest before reading the file', () => {
-		const text = catalog([tpl()]);
-		expect(loadCatalog(text, sha256Hex(text).toUpperCase()).templates).toHaveLength(1);
-		expect(() => loadCatalog(text, 'a'.repeat(64))).toThrow(/SHA-256/);
-	});
-
-	it('adds, refreshes and lists catalog templates; a failed refresh keeps the last ones', async () => {
-		let text = catalog([tpl({ id: 'one' })]);
-		const { row } = await addCatalog('https://example.com/c.json', null, db, () =>
-			Promise.resolve(text)
-		);
-		expect(allTemplates(db).filter((t) => t.source === `catalog:${row.id}`)).toHaveLength(1);
-		text = catalog([tpl({ id: 'one' }), tpl({ id: 'two' })]);
-		expect(await refreshCatalog(row, db, () => Promise.resolve(text))).toEqual({
-			templates: 2,
-			skipped: 0
-		});
-		await expect(
-			refreshCatalog(row, db, () => Promise.reject(new SourceError('fetch', 'HTTP 500')))
-		).rejects.toThrow();
-		const stored = db.select().from(storeCatalog).get()!;
-		expect(stored.error).toBe('HTTP 500');
-		expect(JSON.parse(stored.templates)).toHaveLength(2);
-		await expect(
-			addCatalog('https://example.com/c.json', null, db, () => Promise.resolve(text))
-		).rejects.toThrow(/exists/);
-	});
-
+describe('own templates', () => {
 	it('saves own templates, renames them and refuses a taken id', () => {
 		saveOwnTemplate(tpl({ id: 'mine' }), null, db);
 		saveOwnTemplate(tpl({ id: 'other' }), null, db);
@@ -280,7 +231,7 @@ describe('image updates', () => {
 				}))
 			});
 		};
-		const refresh = () => Promise.resolve();
+		const refresh = () => Promise.resolve(0);
 		expect(await checkStoreUpdates(db, new Date(), refresh, ask)).toEqual({
 			checked: 1,
 			updates: 1
