@@ -11,7 +11,7 @@ export async function mapLimit<T, R>(
 	const worker = async (): Promise<void> => {
 		while (next < items.length) {
 			const i = next++;
-			out[i] = await fn(items[i], i);
+			out[i] = await fn(items[i] as T, i);
 		}
 	};
 	await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), items.length) }, worker));

@@ -21,12 +21,12 @@ describe('Limiter', () => {
 		expect(l.queued).toBe(2);
 		ac.abort();
 		await expect(c).rejects.toMatchObject({ code: 'cancelled' });
-		gates[0]();
+		gates[0]!();
 		await a;
 		await new Promise((r) => setTimeout(r, 0));
 		expect(order).toEqual(['a', 'b', 'd']);
-		gates[1]();
-		gates[2]();
+		gates[1]!();
+		gates[2]!();
 		expect(await Promise.all([b, d])).toEqual(['b', 'd']);
 		expect(l.active).toBe(0);
 	});

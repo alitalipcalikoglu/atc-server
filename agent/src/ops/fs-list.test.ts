@@ -43,7 +43,7 @@ describe('fs.list', () => {
 		expect(r.entries).toHaveLength(50);
 		expect(lstats.n).toBeLessThanOrEqual(50);
 		const next = await list({ path: dir, offset: 50, limit: 50 });
-		expect(next.entries[0].name).toBe('f0049');
+		expect(next.entries[0]?.name).toBe('f0049');
 	});
 
 	it('sorts by size or date across the whole directory', async () => {
@@ -53,6 +53,6 @@ describe('fs.list', () => {
 		expect(lstats.n).toBeGreaterThan(1000);
 		expect(big.entries.map((e) => e.name)).toEqual(['zdir', 'f0999']);
 		const newest = await list({ path: dir, sort: 'mtime', order: 'desc', limit: 2 });
-		expect(newest.entries[1].name).toBe('f0007');
+		expect(newest.entries[1]?.name).toBe('f0007');
 	});
 });
