@@ -79,4 +79,41 @@ describe('TerminalClient', () => {
 			g.window = saved.window;
 		}
 	});
+
+	// regression (flaky E2E): the newest shell ended between the page's list and the attach, and
+	// entering the terminal showed an empty screen instead of a shell
+	it('opens a new shell when the one resumed on entry has ended meanwhile', () => {
+		const g = globalThis as unknown as { WebSocket: unknown; window: unknown };
+		const saved = { WebSocket: g.WebSocket, window: g.window };
+		g.WebSocket = FakeSocket;
+		g.window = { location: { protocol: 'http:', host: 'panel.test' } };
+		try {
+			FakeSocket.instances = [];
+			const client = new TerminalClient();
+			client.pane = {
+				size: () => ({ cols: 80, rows: 24 }),
+				reset: () => undefined,
+				focus: () => undefined,
+				write: () => undefined
+			} as unknown as NonNullable<TerminalClient['pane']>;
+			client.start({ user: 'deploy' }, 'old', true);
+			const [resumed] = FakeSocket.instances;
+			expect(resumed.url).toContain('?session=old');
+			resumed.onmessage?.({ data: JSON.stringify({ t: 'gone' }) });
+			const fresh = FakeSocket.instances[1];
+			expect(fresh.url).not.toContain('session=');
+			fresh.onopen?.();
+			expect(JSON.parse(fresh.sent[0])).toMatchObject({ t: 'open', user: 'deploy' });
+			expect(client.status).toBe('connecting');
+
+			// a shell picked from the list that is gone says so: nothing opens behind the user's back
+			client.start({}, 'listed');
+			FakeSocket.instances.at(-1)!.onmessage?.({ data: JSON.stringify({ t: 'gone' }) });
+			expect(client.status).toBe('gone');
+			expect(FakeSocket.instances).toHaveLength(3);
+		} finally {
+			g.WebSocket = saved.WebSocket;
+			g.window = saved.window;
+		}
+	});
 });

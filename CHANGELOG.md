@@ -20,6 +20,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Düzeltilenler
 
+- Terminal sayfasına girerken devam edilecek en yeni kabuk az önce kapanmışsa ekran boş kalıyordu; artık yerine yeni bir kabuk açılır.
 - Şablonlarım tablosunda Kaynak sütunu ad sütununun yanında sıkışıyor, adres ve son denetim tarihi harf harf bölünüyordu; sütun artık okunur bir genişlikte kalır.
 - VPN'in özel DNS servisi (`atc-vpn-dns`) systemd-resolved çalışmayan sunucularda hiç açılmıyordu ("resolv-file is missing"). Artık sunucuda hangi çözümleyici listesi varsa (`/run/systemd/resolve/resolv.conf` ya da `/etc/resolv.conf`) o okunur; hiçbiri yoksa genel çözümleyiciler sorulur.
 

@@ -103,6 +103,7 @@
 	class={className}
 	onready={(pane: TerminalPaneApi) => {
 		client.pane = pane;
-		if (!disabled) start(resume);
+		// the shell to continue may have ended since the page listed it: then a new one opens
+		if (!disabled) client.start({ user, cwd, container }, resume, true);
 	}}
 />

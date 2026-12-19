@@ -48,10 +48,18 @@ export class TerminalClient {
 	/** A shell is open or being opened. */
 	readonly active = $derived(this.status === 'open' || this.status === 'connecting');
 
-	/** Opens a new shell on a clean screen, or continues `resume`. */
-	start(opts: ShellTarget, resume?: string): void {
+	/** A shell to open instead when the one being resumed has ended meanwhile. */
+	#instead: ShellTarget | null = null;
+
+	/**
+	 * Opens a new shell on a clean screen, or continues `resume`. With `orNew`, a resumed shell
+	 * that ended between the list and the attach (it was the newest one a moment ago) gives way to
+	 * a new shell instead of an empty screen.
+	 */
+	start(opts: ShellTarget, resume?: string, orNew = false): void {
 		if (!this.pane) return;
 		this.pane.reset();
+		this.#instead = resume && orNew ? opts : null;
 		this.connect(this.pane.size(), resume, resume ? {} : opts);
 		this.pane.focus();
 	}
@@ -98,6 +106,12 @@ export class TerminalClient {
 				// leads to the sign-in page, and back here afterwards
 				window.location.reload();
 			} else if (frame.t === 'gone') {
+				const instead = this.#instead;
+				this.#instead = null;
+				if (instead) {
+					this.start(instead);
+					return;
+				}
 				this.status = 'gone';
 				this.sessionId = null;
 			} else {
