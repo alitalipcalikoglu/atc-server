@@ -1,5 +1,6 @@
 <script lang="ts">
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
+	import UsageCard from '#lib/components/usage/UsageCard.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import LinkedSitesCard from '#lib/components/app/LinkedSitesCard.svelte';
@@ -156,6 +157,12 @@
 		/>
 	</SectionCard>
 </CardGrid>
+
+<UsageCard
+	source={`/api/docker/containers/${encodeURIComponent(container.name)}/usage`}
+	description={m.usage_container_desc()}
+	empty={m.usage_container_empty()}
+/>
 
 {#if container.target || container.sites.length > 0}
 	{@const target = container.target}

@@ -1,5 +1,5 @@
 import type { Locator, Page, TestInfo } from '@playwright/test';
-import { auditActions, noHorizontalOverflow, sideBySide, tabListOverflow } from './auth';
+import { auditActions, noHorizontalOverflow, sideBySide, tabListOverflow, withDb } from './auth';
 import { expect, ownTest, whenStill } from './fixtures';
 
 // The Docker pages run on the in-process fake engine (ATC_E2E_FAKE_STATS=1) that every test file and
@@ -183,6 +183,24 @@ ownTest(
 		const env = page.getByTestId('env-table');
 		await expect(env).toContainText('POSTGRES_PASSWORD');
 		await expect(env).not.toContainText('***');
+		// the resource history, kept under the container's name
+		const at = new Date(Math.floor(Date.now() / 60_000) * 60_000 - 120_000).toISOString();
+		withDb((db) =>
+			db
+				.prepare(
+					"insert into usage_sample (kind, target, bucket, at, cpu_pct, mem_bytes) values ('container', 'atc-pg', '1m', ?, 3, 200000000)"
+				)
+				.run(at)
+		);
+		await page.reload();
+		const usage = page.getByTestId('usage-history');
+		await expect(page.getByText('geçmişi adıyla sürer')).toBeVisible();
+		await expect(usage.getByRole('img', { name: 'İşlemci grafiği' })).toBeVisible();
+		await page.getByRole('radio', { name: '1 saat', exact: true }).click();
+		await expect(usage.getByRole('img', { name: 'Bellek grafiği' })).toBeVisible();
+		const api = await page.request.get('/api/docker/containers/atc-pg/usage?range=1h');
+		expect(((await api.json()) as { points: unknown[] }).points.length).toBeGreaterThan(0);
+		expect((await page.request.get('/api/docker/containers/..%2Fx/usage')).status()).toBe(400);
 		await expectNoOverflow(page);
 
 		await page.getByRole('tab', { name: 'Günlükler' }).click();

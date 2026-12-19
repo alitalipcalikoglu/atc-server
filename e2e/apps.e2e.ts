@@ -231,7 +231,7 @@ ownTest(
 		expect(await sideBySide(cards[0], cards[1])).toBe(t.project.name === 'desktop');
 		await expect(page.getByText('Bellek', { exact: true }).first()).toBeVisible();
 		// the resource history: sampled every minute, so a fresh app may have none yet
-		const usage = page.getByTestId('app-usage');
+		const usage = page.getByTestId('usage-history');
 		await expect(
 			usage
 				.getByRole('img', { name: 'İşlemci grafiği' })

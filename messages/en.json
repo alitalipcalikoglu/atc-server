@@ -3429,6 +3429,8 @@
 	"usage_desc": "CPU and memory of all the app's processes together, measured every minute. When memory stays above 85% of the restart limit for 10 minutes a warning is sent.",
 	"usage_loading": "Loading usage.",
 	"usage_empty": "No measurements in this period; they are taken every minute while the app runs.",
+	"usage_container_desc": "The container's CPU and memory use, measured every minute. Its history follows its name, so it continues when the container is updated and recreated.",
+	"usage_container_empty": "No samples in this period; the container is measured every minute while it runs.",
 	"notif_event_app_memory": "App close to its memory limit",
 	"sites_tab_access": "Access and redirects",
 	"siterules_line_error": "Line {line}: {problem}",

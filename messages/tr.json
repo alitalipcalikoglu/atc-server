@@ -3429,6 +3429,8 @@
 	"usage_desc": "Uygulamanın bütün süreçlerinin toplam işlemci ve bellek kullanımı; dakikada bir ölçülür. Bellek, yeniden başlatma sınırının %85'inin üstünde 10 dakika kalırsa uyarı gider.",
 	"usage_loading": "Kullanım yükleniyor.",
 	"usage_empty": "Bu dönemde ölçüm yok; uygulama çalışırken dakikada bir ölçülür.",
+	"usage_container_desc": "Kapsayıcının işlemci ve bellek kullanımı; dakikada bir ölçülür. Kapsayıcı güncellenip yeniden oluşturulsa da geçmişi adıyla sürer.",
+	"usage_container_empty": "Bu dönemde ölçüm yok; kapsayıcı çalışırken dakikada bir ölçülür.",
 	"notif_event_app_memory": "Uygulama bellek sınırına yakın",
 	"sites_tab_access": "Erişim ve yönlendirme",
 	"siterules_line_error": "Satır {line}: {problem}",

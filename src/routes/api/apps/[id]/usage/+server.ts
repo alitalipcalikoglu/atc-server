@@ -2,7 +2,7 @@ import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { getApp } from '#lib/server/apps.js';
-import { usageHistory } from '#lib/server/app-usage.js';
+import { usageHistory } from '#lib/server/usage.js';
 import { USAGE_RANGES } from '#lib/app-usage.js';
 import type { RequestHandler } from './$types';
 
@@ -15,5 +15,5 @@ export const GET: RequestHandler = (event) => {
 		.enum(USAGE_RANGES)
 		.catch('24h')
 		.parse(event.url.searchParams.get('range') ?? undefined);
-	return json({ points: usageHistory(app.id, range) });
+	return json({ points: usageHistory('app', app.id, range) });
 };

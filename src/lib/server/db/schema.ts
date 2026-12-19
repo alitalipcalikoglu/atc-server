@@ -346,14 +346,18 @@ export const taskRun = sqliteTable(
 	]
 );
 
-/** CPU and memory of a hosted app (all its pm2 processes together): minute samples and 15-minute averages. */
-export const appUsageSample = sqliteTable(
-	'app_usage_sample',
+/**
+ * CPU and memory over time of what runs on the server: a hosted app (all its pm2 processes together)
+ * or a Docker container (by name, so a recreated container keeps its history). Minute samples and
+ * 15-minute averages.
+ */
+export const usageSample = sqliteTable(
+	'usage_sample',
 	{
 		id: integer('id').primaryKey({ autoIncrement: true }),
-		appId: text('app_id')
-			.notNull()
-			.references(() => app.id, { onDelete: 'cascade' }),
+		kind: text('kind', { enum: ['app', 'container'] }).notNull(),
+		/** The app id or the container name. */
+		target: text('target').notNull(),
 		bucket: text('bucket', { enum: ['1m', '15m'] }).notNull(),
 		/** Minute or quarter-hour start. */
 		at: text('at').notNull(),
@@ -361,8 +365,8 @@ export const appUsageSample = sqliteTable(
 		memBytes: integer('mem_bytes').notNull()
 	},
 	(t) => [
-		index('app_usage_app_bucket_at_idx').on(t.appId, t.bucket, t.at),
-		index('app_usage_bucket_at_idx').on(t.bucket, t.at)
+		index('usage_kind_target_bucket_at_idx').on(t.kind, t.target, t.bucket, t.at),
+		index('usage_bucket_at_idx').on(t.bucket, t.at)
 	]
 );
 

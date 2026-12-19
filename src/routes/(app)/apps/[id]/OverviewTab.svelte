@@ -1,6 +1,6 @@
 <script lang="ts">
 	import RuntimeEnvDialog from './RuntimeEnvDialog.svelte';
-	import UsageCard from './UsageCard.svelte';
+	import UsageCard from '#lib/components/usage/UsageCard.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import LinkedSitesCard from '#lib/components/app/LinkedSitesCard.svelte';
@@ -195,6 +195,10 @@
 	</SectionCard>
 {/if}
 
-<UsageCard appId={app.id} />
+<UsageCard
+	source={`/api/apps/${encodeURIComponent(app.id)}/usage`}
+	description={m.usage_desc()}
+	empty={m.usage_empty()}
+/>
 
 <RuntimeEnvDialog bind:open={envOpen} appId={app.id} appName={app.name} />

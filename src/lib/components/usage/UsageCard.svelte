@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { track } from '#lib/loading.svelte.js';
 	import { rangeOptions } from '#lib/ranges.js';
-	// CPU and memory of the app over the last hour, day or week (all its processes together).
+	// CPU and memory over the last hour, day or week of an app (all its processes together) or a
+	// container; `source` is the history endpoint, asked with `?range=`.
 	import { onMount } from 'svelte';
 	import MetricChart, { type MetricRow } from '#lib/components/app/MetricChart.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
@@ -10,20 +11,30 @@
 	import { USAGE_RANGES, type UsageRange } from '#lib/app-usage.js';
 	import * as m from '#lib/paraglide/messages.js';
 
-	let { appId }: { appId: string } = $props();
+	let {
+		source,
+		description,
+		empty
+	}: {
+		source: string;
+		/** What is measured (an app's processes added up, a container). */
+		description: string;
+		/** Shown when the range has no sample. */
+		empty: string;
+	} = $props();
 
 	let range = $state<UsageRange>('24h');
 	let points = $state<MetricRow[] | null>(null);
 
 	async function load(r: UsageRange): Promise<void> {
 		points = null;
-		const res = await track(fetch(`/api/apps/${encodeURIComponent(appId)}/usage?range=${r}`));
+		const res = await track(fetch(`${source}?range=${r}`));
 		points = res.ok ? ((await res.json()) as { points: MetricRow[] }).points : [];
 	}
 	onMount(() => void load(range));
 </script>
 
-<SectionCard title={m.usage_title()} description={m.usage_desc()} layout="stack">
+<SectionCard title={m.usage_title()} {description} layout="stack">
 	{#snippet tools()}
 		<SegmentedControl
 			label={m.server_range_label()}
@@ -35,11 +46,11 @@
 			}}
 		/>
 	{/snippet}
-	<div data-testid="app-usage" class="flex min-w-0 flex-col gap-4">
+	<div data-testid="usage-history" class="flex min-w-0 flex-col gap-4">
 		{#if points === null}
 			<Muted>{m.usage_loading()}</Muted>
 		{:else if points.length === 0}
-			<Muted>{m.usage_empty()}</Muted>
+			<Muted>{empty}</Muted>
 		{:else}
 			<MetricChart
 				title={m.apps_kv_cpu()}

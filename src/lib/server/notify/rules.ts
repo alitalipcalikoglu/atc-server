@@ -22,6 +22,8 @@ import { deployHooks } from '#lib/server/deploy-jobs.js';
 import { schedule } from '#lib/server/scheduler.js';
 import { runDueChecks } from '#lib/server/uptime.js';
 import { sampleApps } from '#lib/server/app-usage.js';
+import { sampleContainers } from '#lib/server/container-usage.js';
+import { rollup } from '#lib/server/usage.js';
 import { collectRuns, pruneRuns } from '#lib/server/tasks.js';
 import {
 	fire,
@@ -417,8 +419,12 @@ let started = false;
 export function startRules(): void {
 	if (started) return;
 	started = true;
-	// app CPU and memory history; in the E2E fakes too, so the app page has a chart to show
-	schedule('apps.usage', '* * * * *', () => sampleApps());
+	// app and container CPU and memory history; in the E2E fakes too, so the pages have a chart.
+	// One failing source (Docker down, pm2 not answering) does not stop the other or the rollup.
+	schedule('apps.usage', '* * * * *', async () => {
+		await Promise.allSettled([sampleApps(), sampleContainers()]);
+		rollup();
+	});
 	// Under the E2E fakes the clock decides nothing: the fake disk is 93% full, so the five-minute
 	// check would open an alert in the middle of whichever test happens to run then.
 	if (process.env.ATC_E2E_FAKE_STATS !== '1') startTimedRules();
