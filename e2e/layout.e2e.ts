@@ -17,7 +17,8 @@ test('server overview and disks fit the screen in both themes', async ({ page })
 		for (const q of ['', '?tab=disks', '?range=30d']) {
 			await page.goto(`/server${q}`);
 			await expect(page.locator('h1')).toHaveCount(1);
-			if (!q.includes('disks')) await expect(page.getByTestId('metric-chart')).toHaveCount(4);
+			// the four resource charts; the ATC Server card adds its own two once it has a history
+			if (!q.includes('disks')) await expect(page.getByTestId('metric-chart').nth(3)).toBeVisible();
 			const o = await noHorizontalOverflow(page);
 			expect(o.scroll, q).toBeLessThanOrEqual(o.client);
 		}
