@@ -6,6 +6,8 @@ import {
 	assetFor,
 	exitMeaning,
 	forgetArgs,
+	initLock,
+	lockedCommand,
 	passwordArgs,
 	pruneLine,
 	repoEnv,
@@ -14,6 +16,8 @@ import {
 	wipeRepoFolder
 } from './restic.ts';
 import { findSum } from '../download.ts';
+import { exec } from '../exec.ts';
+import { spawn } from 'node:child_process';
 
 describe('restic helpers', () => {
 	it('says what a cleanup did instead of passing on its JSON', () => {
@@ -154,5 +158,29 @@ describe('wipeRepoFolder', () => {
 		await expect(wipeRepoFolder(join(dir, 'other'))).rejects.toThrow('no backup repository');
 		expect(await readdir(join(dir, 'other'))).toEqual(['data']);
 		await expect(wipeRepoFolder('/var/backups/atc-restic')).rejects.toThrow('protected');
+	});
+});
+
+describe('restic init lock', () => {
+	// regression: an install restarted the agent while its restic init ran on (KillMode=process); the
+	// new agent's init ran beside it, the repository got two keys and could not be opened
+	it('waits for a lock another process holds, not only this one', async () => {
+		const dir = await mkdtemp(join(tmpdir(), 'atc-lock-'));
+		const lock = join(dir, 'init.lock');
+		const holder = spawn('flock', [lock, 'sleep', '0.6'], { detached: true, stdio: 'ignore' });
+		await new Promise((r) => setTimeout(r, 150));
+		const run = lockedCommand(lock, { cmd: 'true', args: [] });
+		expect(run).toEqual({ cmd: 'flock', args: [lock, 'true'] });
+		const started = Date.now();
+		await exec(run.cmd, run.args);
+		expect(Date.now() - started).toBeGreaterThanOrEqual(300);
+		holder.unref();
+		await rm(dir, { recursive: true, force: true });
+	});
+
+	it('names one lock per repository', () => {
+		expect(initLock('/var/backups/atc-restic')).toBe(initLock('/var/backups/atc-restic'));
+		expect(initLock('/var/backups/atc-restic')).not.toBe(initLock('sftp:backup@host:/r'));
+		expect(initLock('/x')).toMatch(/^\/run\/atc-server\/restic-init-[0-9a-f]{16}\.lock$/);
 	});
 });

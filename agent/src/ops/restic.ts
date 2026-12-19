@@ -2,7 +2,7 @@
 // the repository password goes to a root-only tmp file (RESTIC_PASSWORD_FILE) and cloud keys into the
 // child's environment. Output is `--json` NDJSON; exit codes follow restic's table (3 = warning).
 // Research: docs/research/restic.md.
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
 	access,
 	chmod,
@@ -174,6 +174,8 @@ type RunOptions = {
 	onJson?: (obj: Record<string, unknown>) => void;
 	onStderr?: (line: string) => void;
 	okCodes?: number[];
+	/** A lock file held (with flock(1)) for as long as restic runs, by restic's own process tree. */
+	lock?: string;
 };
 type RunResult = {
 	code: number;
@@ -204,6 +206,20 @@ async function assertReachable(repo: ResticRepo): Promise<void> {
 	});
 }
 
+/**
+ * `flock <file> <command…>`: the lock lives as long as the command, not as long as the agent. The
+ * agent unit keeps its children on a restart (`KillMode=process`), so a lock inside the agent does
+ * not see a restic the previous agent started.
+ */
+export const lockedCommand = (
+	lock: string,
+	run: { cmd: string; args: readonly string[] }
+): { cmd: string; args: string[] } => ({ cmd: 'flock', args: [lock, run.cmd, ...run.args] });
+
+/** The lock file of the inits of one repository. */
+export const initLock = (repository: string): string =>
+	`${RESTIC_RUN}/restic-init-${createHash('sha256').update(repository).digest('hex').slice(0, 16)}.lock`;
+
 async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
 	await assertReachable(o.repo);
 	const { repository, env, args: repoArgs } = repoEnv(o.repo);
@@ -232,7 +248,8 @@ async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
 				...passwordArgs(o.repo.password),
 				...args
 			];
-			const run = o.foreground ? { cmd: RESTIC_BIN, args: all } : asWorker(RESTIC_BIN, all);
+			const plain = o.foreground ? { cmd: RESTIC_BIN, args: all } : asWorker(RESTIC_BIN, all);
+			const run = o.lock ? lockedCommand(o.lock, plain) : plain;
 			const child = spawn(run.cmd, run.args, {
 				env: {
 					PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
@@ -420,7 +437,11 @@ defineOp('restic.init', async ({ repo: wanted, ownFolder, setAside }) => {
 
 async function initRepo(repo: ResticRepo, setAside: boolean | undefined) {
 	const place = await placeOf(repo);
-	const r = await runRestic(['init'], { repo, timeoutMs: 120_000 });
+	// a restic init the previous agent started may still run (install and update restart the agent
+	// right after the panel asked for the default repository): two inits make an unreadable repository
+	const lock = initLock(repoEnv(repo).repository);
+	await mkdir(RESTIC_RUN, { recursive: true, mode: 0o700 });
+	const r = await runRestic(['init'], { repo, timeoutMs: 120_000, lock });
 	if (r.code === 0) {
 		const line = r.stdout.split('\n').find((l) => l.includes('"initialized"'));
 		const id = line ? ((JSON.parse(line) as { id?: string }).id ?? null) : null;
@@ -439,7 +460,7 @@ async function initRepo(repo: ResticRepo, setAside: boolean | undefined) {
 			throw failFrom(probe, 'restic cat config');
 		const movedTo = `${repo.path}-old-${Date.now()}`;
 		await rename(repo.path, movedTo);
-		const again = await runRestic(['init'], { repo, timeoutMs: 120_000 });
+		const again = await runRestic(['init'], { repo, timeoutMs: 120_000, lock });
 		if (again.code !== 0) throw failFrom(again, 'restic init');
 		return { ok: true as const, id: null, existed: false, ...place, movedTo };
 	}

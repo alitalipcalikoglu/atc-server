@@ -13,6 +13,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
   - Kendini dışarıda bırakma koruması: panel kuralı yalnız izinli bir cihazdan VPN üzerinden kaydedilir; SSH kuralı için ya VPN'den bağlanmış olmak ya da izinli bir cihazın bağlı olması gerekir. Bu kurallar güvenlik duvarı açıkken kaydedilir.
   - İsteğe bağlı özel DNS: VPN cihazları adları sunucunun VPN adresinden sorar; yalnız VPN'den açılan sitelerin adları sunucuya çözülür. Bir DNS sağlayıcı bağlıysa bu siteler sertifikalarını DNS doğrulamasıyla alır.
 
+### Düzeltilenler
+- Yeni kurulumda sunucunun yedek deposu okunamaz hale gelebiliyordu: kurulum servisleri yeniden başlatırken önceki ajanın başlattığı depo oluşturma sürüyor, yeni ajan aynı klasörde ikinci kez oluşturuyordu. Depo oluşturma artık ajan yeniden başlasa da süren bir dosya kilidiyle tek tek yapılır.
+- VPN cihazı eklenince, silinince ya da değişince WireGuard ayarı uygulanamıyordu (`wg exited with 1`); bağlı diğer cihazlar kesilmeden uygulanır.
+
 ## [1.20.1] - 2026-12-19
 
 ### Değişenler
