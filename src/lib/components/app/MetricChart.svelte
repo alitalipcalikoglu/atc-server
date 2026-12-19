@@ -1,8 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { AreaChart } from 'layerchart';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
-	import * as Chart from '#lib/components/ui/chart/index.js';
+	import ChartContainer from '#lib/components/ui/chart/chart-container.svelte';
 	import { formatBytes, formatPercent, formatRate } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 
@@ -29,9 +28,12 @@
 
 	// LayerChart renders inline style attributes during SSR, which the CSP forbids; drawing the chart
 	// after mount sets them through the CSSOM instead.
+	// The chart library is fetched with the first chart a page draws, never with the page itself.
 	let mounted = $state(false);
+	let chart = $state<Promise<typeof import('./MetricArea.svelte').default>>(new Promise(() => {}));
 	onMount(() => {
 		mounted = true;
+		chart = import('./MetricArea.svelte').then((mod) => mod.default);
 	});
 
 	const formatters: Record<MetricFormat, (v: number) => string> = {
@@ -55,11 +57,9 @@
 			? time
 			: `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)} ${time}`;
 	});
-	const tooltipLabel = (d: unknown) =>
-		d instanceof Date ? `${d.toISOString().slice(0, 16).replace('T', ' ')} UTC` : String(d);
 </script>
 
-<Chart.Container
+<ChartContainer
 	{config}
 	class="aspect-auto h-56 w-full min-w-0"
 	role="img"
@@ -74,32 +74,10 @@
 			{m.chart_empty()}
 		</div>
 	{:else}
-		<AreaChart
-			data={rows}
-			x="at"
-			series={series.map((s) => ({ key: s.key, label: s.label, color: s.color }))}
-			seriesLayout="overlap"
-			yDomain={max === undefined ? undefined : [0, max]}
-			padding={{ left: 56, bottom: 24, right: 8, top: 8 }}
-			props={{
-				area: { fillOpacity: 0.15, line: { class: 'stroke-2' } },
-				xAxis: { format: axisFormat, ticks: 4 },
-				yAxis: { format: (v: number) => fmt(v), ticks: 4 }
-			}}
-		>
-			{#snippet tooltip()}
-				<Chart.Tooltip labelFormatter={tooltipLabel}>
-					{#snippet formatter({ value, name, item })}
-						<span
-							class="size-2.5 shrink-0 rounded-[2px]"
-							style:background-color={(item as { color?: string }).color}
-							aria-hidden="true"
-						></span>
-						<span class="flex-1 text-muted-foreground">{name}</span>
-						<span class="font-medium text-foreground tabular-nums">{fmt(Number(value))}</span>
-					{/snippet}
-				</Chart.Tooltip>
-			{/snippet}
-		</AreaChart>
+		{#await chart}
+			<Skeleton class="size-full" />
+		{:then Area}
+			<Area {rows} {series} {fmt} {max} {axisFormat} />
+		{/await}
 	{/if}
-</Chart.Container>
+</ChartContainer>
