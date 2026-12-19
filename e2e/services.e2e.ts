@@ -98,6 +98,11 @@ test(
 		const rows = page.getByTestId('log-row');
 		const before = await rows.count();
 		expect(before).toBeGreaterThan(10);
+		// regression (user report): every line of a long log was laid out and painted; lines out of
+		// view are skipped by the browser now
+		expect(await rows.first().evaluate((el) => getComputedStyle(el).contentVisibility)).toBe(
+			'auto'
+		);
 		// the unit's journal follows live here, with the Services › Journal part itself
 		await page.getByRole('switch', { name: 'Canlı akış' }).click();
 		await expect(page.getByText('Canlı', { exact: true })).toBeVisible();

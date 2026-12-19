@@ -73,11 +73,12 @@
 		class={['min-h-32 overflow-auto rounded-md border bg-muted/30 p-2', className]}
 	>
 		{#if rows.length === 0 && empty}<Muted>{empty}</Muted>{/if}
+		<!-- a pane holds up to a few thousand lines: rows out of view are kept out of layout and paint -->
 		{#each rows as row (row.id)}
 			<div
 				data-testid="log-row"
 				class={[
-					'flex min-w-0 gap-x-2 py-0.5 font-mono text-sm',
+					'flex min-w-0 gap-x-2 py-0.5 font-mono text-sm [contain-intrinsic-size:auto_1.5rem] [content-visibility:auto]',
 					row.tone === 'err' && 'text-destructive',
 					row.tone === 'warn' && 'text-warning'
 				]}
