@@ -198,7 +198,7 @@
 				required
 				autofocus
 			/>
-			<div class="grid gap-x-4 sm:grid-cols-2" data-testid="api-scopes">
+			<div class="grid gap-4 sm:grid-cols-2" data-testid="api-scopes">
 				{#each API_SECTIONS as s (s)}
 					<SelectField
 						id="api-scope-{s}"

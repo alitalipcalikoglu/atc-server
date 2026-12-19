@@ -16,6 +16,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Zamanlanmış görev geçmişi her dakika baştan okunmuyor: ajan yalnız son okunan konumdan sonra eklenen satırları gönderiyor.
 
 ### Düzeltilenler
+- API anahtarı ekleme penceresinde izin alanlarının satırları arasında boşluk yoktu.
 - Oturum denetimli olay akışlarında (SSE) yavaş bağlanan bir istemci için tutulan veri 256 KB sınırını aşabiliyordu; akış artık istemci okudukça ilerliyor.
 - Zaman aşımı ya da iptal sonrası ajan, dosya listeleme, disk kullanımı, arama ve Docker istekleri gibi ağır işleri de durduruyor. Bekleyen ağır iş kuyruğu en çok 64 işle sınırlı; fazlası hemen "meşgul" yanıtı alıyor.
 - Giriş ve API istek sınırlayıcıları süresi dolan adresleri dakikada bir temizliyor ve en çok 10 000 adres tutuyor; internete açık sunucularda bellek artık birikmiyor.

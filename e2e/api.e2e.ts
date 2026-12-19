@@ -24,6 +24,10 @@ ownTest(
 
 		await page.getByTestId('api-key-add').click();
 		const dialog = page.getByRole('dialog');
+		// regression: the scope fields had no space between their rows
+		const scopes = dialog.getByTestId('api-scopes').locator(':scope > *');
+		const [upper, lower] = [await scopes.nth(0).boundingBox(), await scopes.nth(2).boundingBox()];
+		expect(lower!.y - (upper!.y + upper!.height)).toBeGreaterThanOrEqual(12);
 		await dialog.getByLabel('Ad', { exact: true }).fill(NAME);
 		await dialog.getByLabel('İzinli adresler').fill('nonsense');
 		await dialog.getByRole('button', { name: 'Anahtarı oluştur' }).click();
