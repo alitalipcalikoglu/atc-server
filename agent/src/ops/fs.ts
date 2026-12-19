@@ -22,7 +22,9 @@ import { defineOp, type OpContext } from './registry.ts';
 import { mountPoints, mountsWithin } from '../mounts.ts';
 import { exec } from '../exec.ts';
 import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
-import { DEFAULT_REPO_PATH, type FsEntry } from '../../../src/lib/shared/agent/ops.ts';
+import { DEFAULT_REPO_PATH, FS_LIST_MAX, type FsEntry } from '../../../src/lib/shared/agent/ops.ts';
+import { sortEntries } from '../../../src/lib/shared/fs-sort.ts';
+import { mapLimit } from '../../../src/lib/shared/limit.ts';
 
 // ---- users/groups cache -----------------------------------------------------------------------
 let idCache: { users: Map<number, string>; groups: Map<number, string>; at: number } | null = null;
@@ -101,25 +103,46 @@ async function entry(path: string): Promise<FsEntry> {
 
 defineOp('fs.stat', ({ path }) => entry(path));
 
-defineOp('fs.list', async ({ path, hidden }) => {
-	const names = await readdir(path).catch((e) => {
+const LIST_STAT_PARALLEL = 16;
+
+defineOp('fs.list', async (p) => {
+	const { path, hidden, sort = 'name', order = 'asc', offset = 0, limit = FS_LIST_MAX } = p;
+	const dirents = await readdir(path, { withFileTypes: true }).catch((e) => {
 		throw fsError(e, path);
 	});
-	const entries = await Promise.all(
-		names
-			.filter((n) => hidden || !n.startsWith('.'))
-			.map((n) => entry(join(path, n)).catch(() => null))
+	const shown = dirents.filter((d) => hidden || !d.name.startsWith('.'));
+	// sorted by name, the type from the directory itself is enough; by size or date every entry
+	// is stat'ed, a few at a time, keeping only what the order needs
+	const keys =
+		sort === 'name'
+			? shown.map((d) => ({
+					name: d.name,
+					type: d.isDirectory() ? 'dir' : 'file',
+					size: 0,
+					mtime: ''
+				}))
+			: (
+					await mapLimit(shown, LIST_STAT_PARALLEL, async (d) => {
+						const st = await lstat(join(path, d.name)).catch(() => null);
+						return st
+							? {
+									name: d.name,
+									type: st.isDirectory() ? 'dir' : 'file',
+									size: st.size,
+									mtime: st.mtime.toISOString()
+								}
+							: null;
+					})
+				).filter((k) => k !== null);
+	const page = sortEntries(keys, sort, order).slice(offset, offset + limit);
+	const entries = await mapLimit(page, LIST_STAT_PARALLEL, (k) =>
+		entry(join(path, k.name)).catch(() => null)
 	);
-	const list = entries
-		.filter((e): e is FsEntry => e !== null)
-		.sort((a, b) =>
-			(a.type === 'dir') === (b.type === 'dir')
-				? a.name.localeCompare(b.name)
-				: a.type === 'dir'
-					? -1
-					: 1
-		);
-	return { path, entries: list };
+	return {
+		path,
+		total: keys.length,
+		entries: entries.filter((e): e is FsEntry => e !== null)
+	};
 });
 
 export function looksBinary(buf: Buffer): boolean {

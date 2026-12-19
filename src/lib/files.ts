@@ -20,9 +20,8 @@ export type ActiveDialog = { kind: DialogKind; entry?: FsEntry } | null;
 /** Largest file the text editor opens; bigger ones are download-only (form bodies stay far below the 512 kB body limit). */
 export const EDIT_MAX_BYTES = 256 * 1024;
 export const PAGE_SIZE = 200;
-export const SORT_KEYS = ['name', 'size', 'mtime'] as const;
-export type SortKey = (typeof SORT_KEYS)[number];
-export type SortOrder = 'asc' | 'desc';
+export { SORT_KEYS, sortEntries, type SortKey, type SortOrder } from '#lib/shared/fs-sort.js';
+import type { SortKey, SortOrder } from '#lib/shared/fs-sort.js';
 export const ARCHIVE_FORMATS = ['zip', 'tar.gz'] as const;
 export type ArchiveFormat = (typeof ARCHIVE_FORMATS)[number];
 
@@ -149,25 +148,6 @@ export function stripExtension(name: string): string {
 
 export function isImageName(name: string): boolean {
 	return /\.(png|jpe?g|gif|webp|svg)$/i.test(name);
-}
-
-type Sortable = { name: string; type: string; size: number; mtime: string };
-
-/** Directories first, then by the chosen key; ties fall back to the name. */
-export function sortEntries<T extends Sortable>(
-	entries: readonly T[],
-	sort: SortKey,
-	order: SortOrder
-): T[] {
-	const dir = order === 'asc' ? 1 : -1;
-	const byName = (a: T, b: T): number => a.name.localeCompare(b.name);
-	return [...entries].sort((a, b) => {
-		const aDir = a.type === 'dir';
-		if (aDir !== (b.type === 'dir')) return aDir ? -1 : 1;
-		const diff =
-			sort === 'size' ? a.size - b.size : sort === 'mtime' ? a.mtime.localeCompare(b.mtime) : 0;
-		return (sort === 'name' ? byName(a, b) * dir : diff * dir) || byName(a, b);
-	});
 }
 
 /** Link to a folder listing; defaults are left out of the query. */

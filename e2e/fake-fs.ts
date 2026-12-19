@@ -2,6 +2,7 @@
 // agent's semantics where the file manager depends on them: createOnly / expectedMtime conflicts,
 // refuse-to-overwrite renames and copies, non-recursive deletes of full folders, chunked uploads.
 import { createHash } from 'node:crypto';
+import { sortEntries, type SortKey, type SortOrder } from '../src/lib/shared/fs-sort.ts';
 
 type Node = {
 	type: 'file' | 'dir';
@@ -109,12 +110,17 @@ export function handleFs(op: string, p: P, emit: Emit): unknown {
 		case 'fs.list': {
 			const path = str(p.path);
 			if (need(path).type !== 'dir') throw new FsFail('bad_request', `${path}: not a directory`);
-			const entries = [...tree.keys()]
-				.filter((k) => k !== '/' && parentOf(k) === path)
-				.map(entry)
-				.filter((e) => p.hidden !== false || !e.name.startsWith('.'))
-				.sort((a, b) => a.name.localeCompare(b.name));
-			return { path, entries };
+			const all = sortEntries(
+				[...tree.keys()]
+					.filter((k) => k !== '/' && parentOf(k) === path)
+					.map(entry)
+					.filter((e) => p.hidden !== false || !e.name.startsWith('.')),
+				(p.sort as SortKey | undefined) ?? 'name',
+				(p.order as SortOrder | undefined) ?? 'asc'
+			);
+			const offset = typeof p.offset === 'number' ? p.offset : 0;
+			const limit = typeof p.limit === 'number' ? p.limit : 2000;
+			return { path, total: all.length, entries: all.slice(offset, offset + limit) };
 		}
 		case 'fs.stat':
 			return entry(str(p.path));

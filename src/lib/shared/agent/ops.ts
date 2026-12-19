@@ -1,5 +1,6 @@
 // Every privileged operation the agent offers: name, params schema, result schema.
 // The panel client and the agent server both import this file, so the two sides cannot drift.
+import { SORT_KEYS } from '../fs-sort.ts';
 import { UNLIMITED_MS } from './protocol.ts';
 import { z } from 'zod';
 
@@ -303,6 +304,9 @@ export const pm2Process = z.object({
 	scheduled: z.boolean().optional()
 });
 export type Pm2Process = z.infer<typeof pm2Process>;
+
+/** Most entries one listing returns. */
+export const FS_LIST_MAX = 2000;
 
 export const ops = {
 	'agent.cancel': {
@@ -756,8 +760,22 @@ export const ops = {
 	},
 	// ---- files (root) ----------------------------------------------------------------------------
 	'fs.list': {
-		params: z.object({ path: absPath, hidden: z.boolean().default(true) }).strict(),
-		result: z.object({ path: z.string(), entries: z.array(fsEntry) })
+		/**
+		 * One page of a directory, in the given order: sorted by name the agent stats only the page,
+		 * so a directory of a million files costs a name list, not a million `lstat`s.
+		 */
+		params: z
+			.object({
+				path: absPath,
+				hidden: z.boolean().default(true),
+				/** Name ascending, the whole directory up to FS_LIST_MAX when left out. */
+				sort: z.enum(SORT_KEYS).optional(),
+				order: z.enum(['asc', 'desc']).optional(),
+				offset: z.number().int().min(0).optional(),
+				limit: z.number().int().min(1).max(FS_LIST_MAX).optional()
+			})
+			.strict(),
+		result: z.object({ path: z.string(), total: nonNeg, entries: z.array(fsEntry) })
 	},
 	'fs.stat': { params: z.object({ path: absPath }).strict(), result: fsEntry },
 	'fs.read': {

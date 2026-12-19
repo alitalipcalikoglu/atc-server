@@ -12,10 +12,11 @@ import {
 	confinePath,
 	joinPath,
 	normalizePath,
-	sortEntries,
-	type ListQuery
+	type ListQuery,
+	type SortKey,
+	type SortOrder
 } from '#lib/files.js';
-import { absPath } from '#lib/shared/agent/ops.js';
+import { absPath, type FsEntry } from '#lib/shared/agent/ops.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 
 const querySchema = z.object({
@@ -27,16 +28,24 @@ const querySchema = z.object({
 });
 
 const statDir = (path: string) => agent.call('fs.stat', { path });
-// The agent stats every entry of a directory for one listing; paging and sorting the same
-// directory within a few seconds reuse it. Every write the panel makes (file actions, uploads,
-// the editor, deploys) drops the cache, and so does "Yenile" of each file manager.
+// The agent reads one page of a directory (stat'ing only that page when sorted by name); moving
+// between pages and orders of the same directory within a few seconds reuses what was read. Every
+// write the panel makes (file actions, uploads, the editor, deploys) drops the cache, and so does
+// "Yenile" of each file manager.
 const listingCache = new Cached(
 	'fs.list',
 	['files', 'app', 'site'],
 	10_000,
-	async (path: string, hidden: boolean) => (await agent.call('fs.list', { path, hidden })).entries
+	(path: string, hidden: boolean, sort: SortKey, order: SortOrder, page: number) =>
+		agent.call('fs.list', {
+			path,
+			hidden,
+			sort,
+			order,
+			offset: (page - 1) * PAGE_SIZE,
+			limit: PAGE_SIZE
+		})
 );
-const listDir = (path: string, hidden: boolean) => listingCache.get(path, hidden);
 export const invalidateListings = (): void => listingCache.invalidate();
 
 export type FileListData = {
@@ -49,7 +58,7 @@ export type FileListData = {
 	loadError: { code: string; message: string } | null;
 	dir: Awaited<ReturnType<typeof statDir>> | null;
 	total: number;
-	entries: Awaited<ReturnType<typeof listDir>>;
+	entries: FsEntry[];
 };
 
 /**
@@ -75,11 +84,13 @@ export async function loadFileList(
 		entries: []
 	};
 	try {
-		const [dir, list] = await Promise.all([statDir(query.path), listDir(query.path, query.hidden)]);
-		const sorted = sortEntries(list, query.sort, query.order);
+		const [dir, list] = await Promise.all([
+			statDir(query.path),
+			listingCache.get(query.path, query.hidden, query.sort, query.order, query.page)
+		]);
 		base.dir = dir;
-		base.total = sorted.length;
-		base.entries = sorted.slice((query.page - 1) * PAGE_SIZE, query.page * PAGE_SIZE);
+		base.total = list.total;
+		base.entries = list.entries;
 	} catch (err) {
 		if (err instanceof AgentError) base.loadError = { code: err.code, message: err.message };
 		else base.agentDown = true;
