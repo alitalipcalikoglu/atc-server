@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { taggedRuleArgs } from '../os/ufw.ts';
 import { exec } from '../exec.ts';
-import { dockerGuardArgs, syncArgs, taggedDockerRules, vpnFirewallRules, VPN_TAG } from './vpn.ts';
+import { mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+	dockerGuardArgs,
+	firstExisting,
+	syncArgs,
+	taggedDockerRules,
+	vpnFirewallRules,
+	VPN_TAG
+} from './vpn.ts';
 
 const KEY = 'yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=';
 const base = {
@@ -74,4 +84,15 @@ describe('wg syncconf', () => {
 		const r = await exec('bash', ['-c', script, 'atc-vpn', 'wg0']);
 		expect(r.stdout.trim()).toBe('wg0');
 	});
+});
+
+// regression: dnsmasq was given systemd-resolved's list on a server without it and never started
+it('picks the resolver list that exists; a dangling link does not count', async () => {
+	const dir = mkdtempSync(join(tmpdir(), 'atc-resolv-'));
+	const dangling = join(dir, 'resolved');
+	symlinkSync(join(dir, 'missing'), dangling);
+	const etc = join(dir, 'resolv.conf');
+	writeFileSync(etc, 'nameserver 192.0.2.1\n');
+	expect(await firstExisting([dangling, etc])).toBe(etc);
+	expect(await firstExisting([dangling])).toBeNull();
 });

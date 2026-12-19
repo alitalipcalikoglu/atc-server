@@ -2,7 +2,7 @@
 // only) and the guards that keep VPN-only ports closed to everything but wg0. Keys arrive in the
 // request frame and go only into root-only files or stdin: never argv, never the log. Research:
 // docs/research/wireguard.md.
-import { mkdir, readFile, rm, writeFile, chmod, rename } from 'node:fs/promises';
+import { access, mkdir, readFile, rm, writeFile, chmod, rename } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
 import { hasProgram } from '../os/files.ts';
@@ -12,7 +12,13 @@ import { log } from '../log.ts';
 import type { TaggedRule } from '../os/types.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { OpParams } from '../../../src/lib/shared/agent/ops.ts';
-import { VPN_INTERFACE, dnsmasqConf, parseDump, serverConf } from '../../../src/lib/shared/vpn.ts';
+import {
+	RESOLV_FILES,
+	VPN_INTERFACE,
+	dnsmasqConf,
+	parseDump,
+	serverConf
+} from '../../../src/lib/shared/vpn.ts';
 
 const WG_DIR = '/etc/wireguard';
 const WG_CONF = `${WG_DIR}/${VPN_INTERFACE}.conf`;
@@ -47,6 +53,19 @@ const linkShape = (conf: string): string =>
 		.split('\n')
 		.filter((l) => /^(Address|ListenPort)\s*=/.test(l))
 		.join('\n');
+
+/** The first of `paths` that exists (a link to a missing file does not). */
+export async function firstExisting(paths: readonly string[]): Promise<string | null> {
+	for (const path of paths)
+		if (
+			await access(path).then(
+				() => true,
+				() => false
+			)
+		)
+			return path;
+	return null;
+}
 
 export function dnsUnit(): string {
 	return [
@@ -186,7 +205,12 @@ defineOp('vpn.apply', async (p) => {
 	} else await systemctl(['disable', '--now', WG_UNIT], [0, 1, 5]);
 
 	if (p.enabled && p.dns.enabled) {
-		const conf = dnsmasqConf({ address: p.address, names: p.dns.names });
+		// systemd-resolved's list is only there where it runs: dnsmasq refuses to start on a missing file
+		const conf = dnsmasqConf({
+			address: p.address,
+			names: p.dns.names,
+			resolvFile: await firstExisting(RESOLV_FILES)
+		});
 		const unit = dnsUnit();
 		const changed =
 			(await readFile(DNS_CONF, 'utf8').catch(() => '')) !== conf ||

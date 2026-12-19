@@ -18,6 +18,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Mağaza güncellemesinden önce alınan yedek artık tüm sunucuyu değil yalnızca o yığını ve panel kayıtlarını alır. Bu kısmi yedekler ayrı etiketlenir; saklama kuralı gecelik tam yedeği bunların yüzünden silmez.
 - Kaynaktan alınan compose dosyası şablona uygun hale getirilir: `container_name` kaldırılır (iki kurulum çakışmasın), `./data` gibi klasör bağlamaları ve `${UPLOAD_LOCATION}` gibi klasör değişkenleri adlandırılmış Docker birimine dönüşür (yedeğe girer), web portu sunucuda yayımlanmaz ve siteye bağlanır. Derleme (`build:`), depodaki dosyaları bağlama ve yığının kendi `.env` dosyası dışındaki ortam dosyaları açıkça belirtilerek reddedilir.
 
+### Düzeltilenler
+
+- VPN'in özel DNS servisi (`atc-vpn-dns`) systemd-resolved çalışmayan sunucularda hiç açılmıyordu ("resolv-file is missing"). Artık sunucuda hangi çözümleyici listesi varsa (`/run/systemd/resolve/resolv.conf` ya da `/etc/resolv.conf`) o okunur; hiçbiri yoksa genel çözümleyiciler sorulur.
+
 ### Kaldırılanlar
 
 - Mağaza katalogları (HTTPS JSON dosyaları) kaldırıldı; yerini kaynaktan ekleme aldı. Bir katalog şablonundan kurulmuş uygulamaların şablonu güncellemede "Şablonlarım"a taşınır, uygulama güncellenebilir kalır.

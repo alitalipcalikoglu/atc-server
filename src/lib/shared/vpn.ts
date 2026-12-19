@@ -163,7 +163,21 @@ export function parseDump(text: string): PeerStatus[] {
  * dnsmasq's file for the private DNS: answers on the VPN address only; the VPN-only names go to
  * the server's VPN address, everything else to the server's own resolvers.
  */
-export function dnsmasqConf(o: { address: string; names: readonly string[] }): string {
+/** Where the server's own resolvers are listed, best first; the first that exists is read. */
+export const RESOLV_FILES = ['/run/systemd/resolve/resolv.conf', '/etc/resolv.conf'] as const;
+/** Asked when the server lists no resolvers at all. */
+const FALLBACK_SERVERS = ['1.1.1.1', '9.9.9.9'];
+
+/**
+ * The private DNS: the names of VPN-only sites answer with the VPN address, the rest goes to the
+ * server's own resolvers. `resolvFile` is the one that exists here (systemd-resolved's upstream list,
+ * else /etc/resolv.conf); null when neither does, then public resolvers are asked.
+ */
+export function dnsmasqConf(o: {
+	address: string;
+	names: readonly string[];
+	resolvFile: string | null;
+}): string {
 	return [
 		'# Written by ATC Server; changes here are replaced.',
 		`interface=${VPN_INTERFACE}`,
@@ -171,7 +185,9 @@ export function dnsmasqConf(o: { address: string; names: readonly string[] }): s
 		'bind-interfaces',
 		'except-interface=lo',
 		'no-hosts',
-		'resolv-file=/run/systemd/resolve/resolv.conf',
+		...(o.resolvFile
+			? [`resolv-file=${o.resolvFile}`]
+			: ['no-resolv', ...FALLBACK_SERVERS.map((s) => `server=${s}`)]),
 		'cache-size=1000',
 		...o.names.map((n) => `address=/${n}/${o.address}`),
 		''

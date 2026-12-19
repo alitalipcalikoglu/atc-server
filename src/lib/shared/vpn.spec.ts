@@ -108,8 +108,24 @@ describe('vpn config texts', () => {
 	});
 
 	it('writes the private DNS file for the VPN address only', () => {
-		const text = dnsmasqConf({ address: '10.88.0.1', names: ['intra.example.com'] });
+		const text = dnsmasqConf({
+			address: '10.88.0.1',
+			names: ['intra.example.com'],
+			resolvFile: '/run/systemd/resolve/resolv.conf'
+		});
 		expect(text).toContain('listen-address=10.88.0.1');
 		expect(text).toContain('address=/intra.example.com/10.88.0.1');
+	});
+
+	// regression: on a server without systemd-resolved dnsmasq was pointed at a missing file and
+	// never started ("resolv-file is missing, cannot poll")
+	it('reads the resolver list that exists, else asks public resolvers', () => {
+		const at = (resolvFile: string | null) =>
+			dnsmasqConf({ address: '10.88.0.1', names: [], resolvFile }).split('\n');
+		expect(at('/etc/resolv.conf')).toContain('resolv-file=/etc/resolv.conf');
+		const none = at(null);
+		expect(none).toContain('no-resolv');
+		expect(none).toContain('server=1.1.1.1');
+		expect(none.some((l) => l.startsWith('resolv-file'))).toBe(false);
 	});
 });
