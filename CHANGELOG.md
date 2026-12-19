@@ -15,7 +15,6 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Düzeltilenler
 - Yeni kurulumda sunucunun yedek deposu okunamaz hale gelebiliyordu: kurulum servisleri yeniden başlatırken önceki ajanın başlattığı depo oluşturma sürüyor, yeni ajan aynı klasörde ikinci kez oluşturuyordu. Depo oluşturma artık ajan yeniden başlasa da süren bir dosya kilidiyle tek tek yapılır.
-- VPN cihazı eklenince, silinince ya da değişince WireGuard ayarı uygulanamıyordu (`wg exited with 1`); bağlı diğer cihazlar kesilmeden uygulanır.
 
 ## [1.20.1] - 2026-12-19
 
