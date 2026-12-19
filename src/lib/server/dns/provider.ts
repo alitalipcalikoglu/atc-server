@@ -77,8 +77,11 @@ export async function recheck(db: Db = getDb()): Promise<DnsSettings | null> {
 	const s = getSetting('dns_provider', db);
 	if (!s) return null;
 	const zones = await usableZones(providerFor(decryptSecret(s.tokenEnc)));
+	// read again: a token removed or replaced while the zones were asked for is not brought back
+	const now = getSetting('dns_provider', db);
+	if (!now || now.tokenEnc !== s.tokenEnc) return null;
 	const next = {
-		...s,
+		...now,
 		zones: zones.map((z) => z.name).sort(),
 		checkedAt: new Date().toISOString()
 	};

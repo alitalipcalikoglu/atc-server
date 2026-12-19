@@ -1,6 +1,6 @@
 import { building } from '$app/env';
 import { sequence, type Handle, type HandleServerError } from '@sveltejs/kit/hooks';
-import { asPageRead } from '#lib/server/page-read.js';
+import { asOrigin, asPageRead } from '#lib/server/page-read.js';
 import { log } from '#lib/server/log.js';
 import {
 	cookieMaxAge,
@@ -169,9 +169,11 @@ const handleAuth: Handle = async ({ event, resolve }) => {
 	}
 	if (found && isGuestOnlyPath(pathname)) return redirectTo(localizeHref('/'));
 	// page data the browser asks for while moving between pages: given up, its work stops too
-	const response = await (event.isDataRequest && event.request.method === 'GET'
-		? asPageRead(event.request.signal, () => resolve(event))
-		: resolve(event));
+	const run = () =>
+		event.isDataRequest && event.request.method === 'GET'
+			? asPageRead(event.request.signal, () => resolve(event))
+			: resolve(event);
+	const response = await (found ? asOrigin(found.session.id, run) : run());
 	if (!found || !response.body) return response;
 	if (!response.headers.get('content-type')?.startsWith('text/event-stream')) return response;
 	const { id } = found.session;

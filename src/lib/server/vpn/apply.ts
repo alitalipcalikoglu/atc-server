@@ -5,7 +5,7 @@ import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { app } from '#lib/server/db/schema.js';
 import { listContainers } from '#lib/server/docker.js';
-import { firewallStatus } from '#lib/server/security.js';
+import { firewallStatus, firewallTurn } from '#lib/server/security.js';
 import { listSites, panelSite, parseDomains } from '#lib/server/sites.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
 import { vpnGuards, vpnNames } from './access.js';
@@ -55,10 +55,16 @@ export async function vpnState(vpn: VpnSettings, db: Db = getDb()): Promise<OpPa
 	};
 }
 
-/** Applies the VPN on the server; a VPN never set up is left alone. */
-export async function applyVpn(db: Db = getDb()): Promise<boolean> {
-	const vpn = getVpn(db);
-	if (!vpn) return false;
-	const r = await vpnAgent().call('vpn.apply', await vpnState(vpn, db), { timeoutMs: 180_000 });
-	return r.active;
+/**
+ * Applies the VPN on the server; a VPN never set up is left alone. Applies run in turn with every
+ * other firewall change, and each reads the state when its turn comes: an apply that started
+ * earlier can never land last with the devices it read before a change.
+ */
+export function applyVpn(db: Db = getDb(), a: AgentLike = vpnAgent()): Promise<boolean> {
+	return firewallTurn(async () => {
+		const vpn = getVpn(db);
+		if (!vpn) return false;
+		const r = await a.call('vpn.apply', await vpnState(vpn, db), { timeoutMs: 180_000 });
+		return r.active;
+	});
 }

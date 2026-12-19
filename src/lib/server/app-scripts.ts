@@ -12,7 +12,8 @@ import {
 	type StepRunner
 } from '#lib/server/deploy.js';
 import { accountAccess, syncMirror } from '#lib/server/git-access.js';
-import { startJob, type Job } from '#lib/server/jobs.js';
+import { runningJob, startJob, type Job } from '#lib/server/jobs.js';
+import { deployRunning } from '#lib/server/deploy-jobs.js';
 import { parsePackageScripts } from '#lib/server/start-plan.js';
 
 export type PackageScript = { name: string; command: string };
@@ -21,6 +22,9 @@ const SCRIPT_TIMEOUT_MS = 30 * 60_000;
 const PACKAGE_MAX_BYTES = 256 * 1024;
 
 export const scriptJobKind = (appId: string): string => `app.script:${appId}`;
+/** A deploy or a script of the app that is still writing into its folder; none: undefined. */
+export const appWorkRunning = (appId: string): Job | undefined =>
+	deployRunning('app', appId) ?? runningJob(scriptJobKind(appId));
 
 /** The scripts of the release's package.json; [] when the file is missing or unreadable. */
 export async function listPackageScripts(releaseDir: string): Promise<PackageScript[]> {

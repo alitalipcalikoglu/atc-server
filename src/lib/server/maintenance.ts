@@ -2,7 +2,8 @@
 // log, login attempts, backup run records and metric samples. The limits come from the
 // `maintenance` setting; the Settings › Maintenance tab shows the counts and prunes on demand.
 import { careForDb } from '#lib/server/db/care.js';
-import { deleteInChunks } from '#lib/server/db/chunked.js';
+import { DELETE_CHUNK, deleteInChunks } from '#lib/server/db/chunked.js';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { and, count, eq, inArray, lt, min, ne } from 'drizzle-orm';
 import { pruneLoginAttempts } from '#lib/server/auth/login.js';
 import { pruneRuns } from '#lib/server/backups.js';
@@ -222,8 +223,16 @@ export async function pruneRecords(
 			return pruneRuns(db, limit);
 		case 'deploys': {
 			const ids = staleDeployIds(limit, db);
-			if (ids.length === 0) return 0;
-			return db.delete(deploy).where(inArray(deploy.id, ids)).run().changes;
+			let n = 0;
+			// in slices: a long history never holds the database in one statement
+			for (let i = 0; i < ids.length; i += DELETE_CHUNK) {
+				n += db
+					.delete(deploy)
+					.where(inArray(deploy.id, ids.slice(i, i + DELETE_CHUNK)))
+					.run().changes;
+				await nextTurn();
+			}
+			return n;
 		}
 		case 'metrics':
 			return pruneMetrics(db, now.getTime(), limit);

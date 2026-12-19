@@ -197,7 +197,7 @@
 			? m.security_rule_delete_ssh_desc({ port: sshPort })
 			: m.security_rule_delete_desc({ action: r.action.toLowerCase(), from: r.from })}
 		action={act('deleteRule')}
-		fields={{ num: String(r.num) }}
+		fields={{ action: r.action, to: r.to, from: r.from }}
 		submitLabel={m.security_rule_delete_submit()}
 		onsuccess={() => toast.success(m.security_rule_deleted({ to: r.to }))}
 	/>

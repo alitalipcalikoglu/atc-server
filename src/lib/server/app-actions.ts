@@ -49,7 +49,7 @@ import {
 import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { startAudited } from '#lib/server/action-kit.js';
-import { listPackageScripts, startScript } from '#lib/server/app-scripts.js';
+import { appWorkRunning, listPackageScripts, startScript } from '#lib/server/app-scripts.js';
 import { startDeploy } from '#lib/server/deploy-jobs.js';
 import { remoteHead, restartCurrent, splitArgs } from '#lib/server/deploy.js';
 import { syncTasks } from '#lib/server/tasks.js';
@@ -659,6 +659,8 @@ export async function deleteAppAction(event: RequestEvent): Promise<AppOutcome> 
 	const parsed = await parseForm(event.request, z.object({ id: z.string().max(64) }).strict());
 	if (!parsed.data) return invalid('delete');
 	const row = ownApp(parsed.data.id);
+	// a deploy or a script still writes into the app's folder: deleting under it leaves a half
+	if (appWorkRunning(row.id)) return { kind: 'delete', ok: false, error: m.apps_delete_busy() };
 	const attached = listSites().some((s) => s.appId === row.id);
 	return guarded(event, 'delete', row.id, async () => {
 		await dropDeployKey(row);

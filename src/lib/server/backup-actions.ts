@@ -37,7 +37,8 @@ import {
 	restoreFiles,
 	runBackup,
 	runCheck,
-	setPlan
+	setPlan,
+	repoBusy
 } from '#lib/server/backups.js';
 import { isValidCron } from '#lib/server/cron.js';
 import { getDatabase } from '#lib/server/databases.js';
@@ -156,6 +157,8 @@ export const removeAction = (event: RequestEvent): Promise<Outcome> =>
 	withRepo(event, 'remove', { wipe: z.enum(['', 'files']).default('') }, (repo, { wipe }) => {
 		const { target } = describeRepo(repo.spec);
 		if (isDefaultRepo(repo.spec)) return invalid('remove', m.backup_error_default_repo());
+		// a backup or restore still at work on it would go on against a repository the panel forgot
+		if (repoBusy(repo.id)) return invalid('remove', m.backup_error_repo_busy());
 		if (wipe)
 			return startAudited(
 				event,

@@ -3,5 +3,5 @@ import type { RequestHandler } from './$types';
 import { subscribeLive } from '#lib/server/live.js';
 import { sseResponse } from '#lib/server/sse.js';
 
-export const GET: RequestHandler = ({ request }) =>
-	sseResponse(request, ({ send }) => subscribeLive((e) => send(e.type, e)));
+export const GET: RequestHandler = ({ request, locals }) =>
+	sseResponse(request, ({ send }) => subscribeLive((e) => send(e.type, e), locals.session?.id));

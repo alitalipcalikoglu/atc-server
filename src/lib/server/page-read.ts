@@ -16,5 +16,16 @@ export function pageReadSignal(): AbortSignal | undefined {
 	return signal && !signal.aborted ? signal : undefined;
 }
 
-/** Work shared by several requests or outliving one: never cancelled with the request. */
-export const detached = <T>(work: () => T): T => scope.exit(work);
+/**
+ * The session a request came with, for what it changes: a page tells its own changes, which it has
+ * just reloaded, from those of other sessions (`publishScopes`).
+ */
+const origin = new AsyncLocalStorage<string>();
+export const asOrigin = <T>(session: string, work: () => T): T => origin.run(session, work);
+export const requestOrigin = (): string | undefined => origin.getStore();
+
+/**
+ * Work shared by several requests or outliving one: never cancelled with the request, and what it
+ * changes later is nobody's own change.
+ */
+export const detached = <T>(work: () => T): T => scope.exit(() => origin.exit(work));

@@ -17,6 +17,11 @@ const ECHO_MS = 1500;
 const DIALOG_WAIT_MS = 1000;
 const dialogOpen = (): boolean =>
 	document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
+/** The user is typing in a form on the page: its data reloads once the field is left. */
+const editing = (): boolean => {
+	const el = document.activeElement;
+	return el !== null && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && el.closest('form') !== null;
+};
 /** Container changes touch the Docker pages and the home tiles. */
 const CONTAINER_SCOPES: RefreshScope[] = [
 	'docker',
@@ -36,19 +41,26 @@ let refreshedAt = 0;
 let waiting: RefreshScope[] = [];
 let timer: ReturnType<typeof setTimeout> | undefined;
 
-function reload(scopes: readonly RefreshScope[]): void {
+/** Every scope waiting came from this session's own actions. */
+let ownOnly = true;
+
+function reload(scopes: readonly RefreshScope[], self = false): void {
+	if (!self) ownOnly = false;
 	for (const s of scopes) if (s in REFRESH && !waiting.includes(s)) waiting.push(s);
 	if (timer || waiting.length === 0) return;
 	const flush = (): void => {
-		// an open dialog keeps its form: the page data reloads once it is closed
-		if (dialogOpen()) {
+		// an open dialog or a field being filled keeps its form: the data reloads afterwards
+		if (dialogOpen() || editing()) {
 			timer = setTimeout(flush, DIALOG_WAIT_MS);
 			return;
 		}
 		timer = undefined;
 		const now = waiting;
+		const echo = ownOnly;
 		waiting = [];
-		if (Date.now() - refreshedAt < ECHO_MS) return;
+		ownOnly = true;
+		// only this session's own change, which the page has just reloaded after: nothing new
+		if (echo && Date.now() - refreshedAt < ECHO_MS) return;
 		for (const s of now) void invalidate(REFRESH[s]);
 	};
 	timer = setTimeout(flush, GATHER_MS);
@@ -79,13 +91,18 @@ export const live = {
 						enabled: typeof e.enabled === 'string' ? e.enabled : 'unknown'
 					});
 				},
-				container: () => reload(CONTAINER_SCOPES),
-				pm2: () => reload(PM2_SCOPES),
-				vpn: () => reload(['server']),
+				// what the server saw happen: right after an own action, the echo of that action
+				container: () => reload(CONTAINER_SCOPES, true),
+				pm2: () => reload(PM2_SCOPES, true),
+				vpn: () => reload(['server'], true),
 				scopes: (data) => {
-					const scopes = parse(data)?.scopes;
+					const e = parse(data);
+					const scopes = e?.scopes;
 					if (Array.isArray(scopes))
-						reload(scopes.filter((s): s is RefreshScope => typeof s === 'string'));
+						reload(
+							scopes.filter((s): s is RefreshScope => typeof s === 'string'),
+							e?.self === true
+						);
 				}
 			}
 		});

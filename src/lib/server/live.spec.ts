@@ -45,7 +45,7 @@ describe('the live hub', () => {
 		publishScopes(['home', 'apps']);
 		expect(got).toEqual([]);
 		vi.advanceTimersByTime(200);
-		expect(got).toEqual([{ type: 'scopes', scopes: ['sites', 'home', 'apps'] }]);
+		expect(got).toEqual([{ type: 'scopes', scopes: ['sites', 'home', 'apps'], self: false }]);
 	});
 
 	it('keeps going when one listener throws', () => {
@@ -66,5 +66,23 @@ describe('the live hub', () => {
 		expect(scopesOfJob('backup.run')).toContain('backups');
 		expect(scopesOfJob('docker.stack:shop')).toContain('docker');
 		expect(scopesOfJob('caddy.cert')).toContain('sites');
+	});
+
+	// a change another session made right after this page reloaded for its own action was dropped
+	// with the echo of that action: the page stayed stale
+	it('tells each page whether the changes came from its own session alone', () => {
+		const mine: LiveEvent[] = [];
+		const theirs: LiveEvent[] = [];
+		subscribeLive((e) => mine.push(e), 'session-a');
+		subscribeLive((e) => theirs.push(e), 'session-b');
+		publishScopes(['sites'], 'session-a');
+		vi.advanceTimersByTime(200);
+		expect(mine.at(-1)).toMatchObject({ type: 'scopes', self: true });
+		expect(theirs.at(-1)).toMatchObject({ type: 'scopes', self: false });
+		// another session (or a job) in the same window: nobody's own alone
+		publishScopes(['sites'], 'session-a');
+		publishScopes(['apps'], undefined);
+		vi.advanceTimersByTime(200);
+		expect(mine.at(-1)).toMatchObject({ type: 'scopes', self: false });
 	});
 });

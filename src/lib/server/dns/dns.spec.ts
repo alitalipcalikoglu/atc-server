@@ -39,7 +39,7 @@ vi.mock('#lib/server/notify/safe-fetch.js', async (importActual) => ({
 
 import { getSetting } from '../settings.js';
 import { cloudflare } from './cloudflare.js';
-import { DnsError, dnsSettings, removeToken, saveToken, zoneOf } from './provider.js';
+import { DnsError, dnsSettings, recheck, removeToken, saveToken, zoneOf } from './provider.js';
 
 const ok = (result: unknown, info?: unknown) => ({
 	status: 200,
@@ -112,6 +112,17 @@ describe('provider settings', () => {
 			checkedAt: stored.checkedAt
 		});
 		removeToken();
+		expect(dnsSettings()).toBeNull();
+	});
+
+	// a token removed while the zones were being listed again came back when the listing ended
+	it('does not bring back a token removed while its zones were listed again', async () => {
+		state.answers.push(ok([{ id: 'z1', name: 'example.com' }]), ok([]));
+		await saveToken('secret-token');
+		state.answers.push(ok([{ id: 'z1', name: 'example.com' }]), ok([]));
+		const listing = recheck();
+		removeToken();
+		expect(await listing).toBeNull();
 		expect(dnsSettings()).toBeNull();
 	});
 

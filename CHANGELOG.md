@@ -4,6 +4,24 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Düzeltilenler (yarış durumları)
+
+- Eşzamanlılık ve yarış durumları raporu eklendi (`docs/research/eszamanlilik-raporu.md`): istek içinde ve arka planda yapılan işler, bekletme kaynakları, yarış durumlarının envanteri ve test durumları, iyileştirme seçeneklerinin maliyet ve fayda değerlendirmesi.
+
+- VPN uygulamaları artık güvenlik duvarındaki diğer değişikliklerle sırayla yapılıyor ve her biri sırası geldiğinde güncel durumu okuyor. Eskiden aynı anda iki uygulama başlayabiliyordu (örneğin ayarlar kaydedilirken bir cihaz eklenince). Bu durumda eski bilgiyle başlayan uygulama en son bitip yeni cihazı wg0'dan düşürebiliyordu.
+- Güvenlik duvarı kuralı artık numarasıyla değil, içeriğiyle (eylem, hedef, kaynak) siliniyor. VPN kurallarını yeniden yazınca numaralar kayıyor ve bu yüzden yanlış kural silinebiliyordu.
+- Dağıtımı ya da betiği süren bir uygulama, dağıtımı süren bir site ve kurulumu ya da güncellemesi süren bir mağaza uygulaması artık silinemiyor. Panel işin bitmesini beklemesini söylüyor; eskiden yarım kalmış dosyalar ve kayıtlar kalabiliyordu.
+- Dosya yöneticisinde aynı yol üzerinde (ya da biri ötekinin içinde olan yollarda) aynı anda iki iş çalışamıyor. Örneğin kopyalaması süren bir klasör silinemiyor; ikinci iş, yolu belirterek reddediliyor.
+- Bir sayfa kendi işleminden sonra yenilendikten sonraki 1,5 saniye içinde başka bir oturumun yaptığı değişiklik o sayfaya yansımıyordu. Artık sayfa yalnızca kendi oturumunun yankısını atlıyor, başka oturumların değişikliğinde yenileniyor.
+- Canlı güncelleme, bir sayfadaki formun bir alanı doldurulurken artık o sayfanın verisini yenilemiyor; alan bırakılınca yeniliyor. Eskiden pencere dışındaki formların altından sayfa verisi değişebiliyordu.
+- Üzerinde yedekleme ya da geri yükleme süren bir yedek deposu artık kaldırılamıyor.
+- Cloudflare bölgeleri yeniden okunurken kaldırılan ya da değiştirilen API anahtarı artık geri gelmiyor.
+- Eski dağıtım kayıtlarının silinmesi parçalara bölündü. Gecikmiş metriklerin ortalaması alınırken satırlar artık her seferinde yeniden kopyalanmıyor; bu karesel bir yavaşlamaya yol açıyordu.
+
+### Değişenler
+
+- GitHub Actions denetimi, mesaj dosyalarını derleyip yedeği doğru adla bulacak şekilde düzeltildi.
+
 ### Eklenenler
 
 - Her gönderimde GitHub Actions'ta amd64 denetimi çalışıyor: tip denetimi, lint, birim testleri, bağımlılık güvenlik taraması ve tüm E2E testleri. Ardından temiz bir makineye son sürüm kuruluyor, bu sürüme güncelleniyor, yedek alınıp geri yükleme denetiminden geçiriliyor, kısa bir yük testi ve kaynak bütçesi ölçümü yapılıyor.

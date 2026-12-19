@@ -1,6 +1,7 @@
 // Form-action bodies shared by /sites and /sites/[id]: parse, mutate the `site` row, push the whole
 // Caddy config, audit. A Caddy rejection (or a failed provisioning) restores the previous row, so the
 // database never describes a config the proxy refused.
+import { deployRunning } from '#lib/server/deploy-jobs.js';
 import { pointAtServer } from '#lib/server/dns/records.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
@@ -263,6 +264,9 @@ export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome
 	if (!parsed.data) return invalid('delete');
 	const previous = getSite(parsed.data.id);
 	if (!previous) return invalid('delete');
+	// a deploy still writes the site's next release: deleting under it leaves a half
+	if (deployRunning('site', previous.id))
+		return { kind: 'delete', ok: false, error: m.sites_delete_busy() };
 	return guarded(event, 'delete', previous.id, async () => {
 		deleteSite(previous.id);
 		try {

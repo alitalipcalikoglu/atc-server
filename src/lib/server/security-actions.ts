@@ -118,19 +118,24 @@ export async function deleteRuleAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
 	const parsed = await parseForm(
 		event.request,
-		z.object({ num: z.coerce.number().int().min(1).max(10_000) }).strict()
+		// the rule as the page showed it: its number may have moved since (the VPN renumbers rules)
+		z
+			.object({
+				action: z.string().min(1).max(40),
+				to: z.string().min(1).max(200),
+				from: z.string().min(1).max(200)
+			})
+			.strict()
 	);
 	if (!parsed.data) return invalid('deleteRule', m.security_error_invalid());
-	const status = await firewallStatus().catch(() => null);
-	const rule = status?.rules.find((r) => r.num === parsed.data.num);
-	if (!rule) return invalid('deleteRule', m.security_error_rule_gone());
+	const rule = parsed.data;
 	return guarded(
 		event,
 		AREA,
 		'firewall.rule.delete',
 		`${rule.action} ${rule.to}`,
 		async () => {
-			await deleteFirewallRule(rule.num);
+			if (!(await deleteFirewallRule(rule))) throw new Error(m.security_error_rule_gone());
 			return { target: rule.to };
 		},
 		{ from: rule.from }

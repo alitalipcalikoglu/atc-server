@@ -83,7 +83,9 @@ export function rollup(db: Db, from: 'raw' | '1m', to: '1m' | '15m', now = Date.
 	const groups = new Map<string, Point[]>();
 	for (const r of rows) {
 		const k = bucketStart(r.at, size);
-		groups.set(k, [...(groups.get(k) ?? []), r]);
+		const group = groups.get(k);
+		if (group) group.push(r);
+		else groups.set(k, [r]);
 	}
 	let n = 0;
 	db.transaction((tx) => {

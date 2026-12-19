@@ -371,6 +371,8 @@ const depsOf = (deps: Deps) => ({
 
 /** One operation per repository at a time; the next one waits instead of failing on restic's lock. */
 const queues = new Map<string, Promise<unknown>>();
+/** An operation runs or waits on the repository (a backup, a restore, a check…). */
+export const repoBusy = (id: string): boolean => queues.has(id);
 export async function inTurn<T>(
 	repo: BackupRepo,
 	emit: (line: string) => void,

@@ -7,13 +7,16 @@ import { runDeploy, type DeployKind, type DeployOutcome } from '#lib/server/depl
 import { uploadFromBody } from '#lib/server/files.js';
 import { log } from '#lib/server/log.js';
 import { invalidateListings } from '#lib/server/files-view.js';
-import { startJob, type Job } from '#lib/server/jobs.js';
+import { runningJob, startJob, type Job } from '#lib/server/jobs.js';
 import { runSiteDeploy, siteDir } from '#lib/server/site-deploy.js';
 import { getSite, type SiteRow } from '#lib/server/sites.js';
 import { z } from 'zod';
 
 export type DeployTarget = 'app' | 'site';
 export const deployJobKind = (target: DeployTarget, id: string) => `deploy:${target}:${id}`;
+/** The deploy of a site or an app that is running now, if any. */
+export const deployRunning = (target: DeployTarget, id: string): Job | undefined =>
+	runningJob(deployJobKind(target, id));
 
 export const archiveName = z
 	.string()

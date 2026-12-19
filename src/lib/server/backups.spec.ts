@@ -47,7 +47,9 @@ import {
 	runCheck,
 	setPlan,
 	snapshotPanelDb,
-	type AgentLike
+	type AgentLike,
+	inTurn,
+	repoBusy
 } from './backups.js';
 import { describeRepo, listRepos, updateRepo } from './backup-repos.js';
 
@@ -684,5 +686,23 @@ describe('backups', () => {
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
+	});
+
+	// removing a repository while a backup ran on it left the run going on a forgotten repository
+	it('says a repository is busy while an operation runs or waits on it', async () => {
+		const target = { id: 'busy-repo', name: 'busy' } as Parameters<typeof inTurn>[0];
+		let finish = (): void => undefined;
+		const work = inTurn(
+			target,
+			() => undefined,
+			new AbortController().signal,
+			() => new Promise<void>((r) => (finish = r))
+		);
+		expect(repoBusy('busy-repo')).toBe(true);
+		expect(repoBusy('other')).toBe(false);
+		finish();
+		await work;
+		await new Promise((r) => setTimeout(r, 0));
+		expect(repoBusy('busy-repo')).toBe(false);
 	});
 });

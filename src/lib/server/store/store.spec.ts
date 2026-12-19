@@ -16,6 +16,7 @@ import {
 	builtinCount,
 	builtinTemplates,
 	checkStoreUpdates,
+	storeWorkRunning,
 	composeImages,
 	envFile,
 	findTemplate,
@@ -301,5 +302,20 @@ describe('image updates', () => {
 		const r = await checkStoreUpdates(db, new Date(), () => Promise.resolve(0), ask);
 		expect(r.checked).toBeGreaterThanOrEqual(2);
 		expect(asked.filter((i) => i === 'ghost:6')).toHaveLength(1);
+	});
+
+	// removing a store app while it was still installing deleted its rows and files under the job
+	it('names an install, update or stack job still at work on a stack', async () => {
+		const { resetJobs, startJob } = await import('#lib/server/jobs.js');
+		resetJobs();
+		let finish = (): void => undefined;
+		const open = new Promise<void>((r) => (finish = r));
+		startJob('store.update:blog', () => open);
+		expect(storeWorkRunning('blog')).toBeDefined();
+		expect(storeWorkRunning('shop')).toBeUndefined();
+		finish();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(storeWorkRunning('blog')).toBeUndefined();
+		resetJobs();
 	});
 });

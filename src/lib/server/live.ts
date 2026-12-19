@@ -2,6 +2,7 @@
 // job that ends) and the server's own (a unit that crashes after a start, a container that dies)
 // are published to, and that `/api/live` passes on. The agent's event stream runs only while at
 // least one browser listens and stops a little after the last one leaves; nothing is polled.
+import { requestOrigin } from '#lib/server/page-read.js';
 import { z } from 'zod';
 import { streamOp, type AgentStream } from '#lib/server/agent/stream.js';
 import { jobHooks } from '#lib/server/jobs.js';
@@ -19,7 +20,8 @@ export type LiveEvent =
 	/** A VPN device connected or dropped. */
 	| { type: 'vpn' }
 	/** Data of these refresh scopes changed: pages that show it load it again. */
-	| { type: 'scopes'; scopes: RefreshScope[] };
+	/** `self`: every change in it came from the listening page's own session. */
+	| { type: 'scopes'; scopes: RefreshScope[]; self: boolean };
 
 const unitEvent = z.object({
 	type: z.literal('unit'),
@@ -44,7 +46,8 @@ const vpnEvent = z.object({ type: z.literal('vpn') });
 const agentEvent = z.union([unitEvent, containerEvent, pm2Event, vpnEvent]);
 
 type Listener = (e: LiveEvent) => void;
-const listeners = new Set<Listener>();
+/** Each listener with the session of its page (none: a listener outside a request). */
+const listeners = new Map<Listener, string | undefined>();
 /** The agent stream keeps running this long after the last page left (a reload, a tab switch). */
 const LINGER_MS = 30_000;
 const RETRY_START_MS = 1000;
@@ -59,7 +62,7 @@ let retryMs = RETRY_START_MS;
 const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
 function emit(e: LiveEvent): void {
-	for (const l of listeners) {
+	for (const l of listeners.keys()) {
 		try {
 			l(e);
 		} catch (err) {
@@ -99,8 +102,8 @@ function stopStream(): void {
 }
 
 /** Listens until the returned function is called. */
-export function subscribeLive(listener: Listener): () => void {
-	listeners.add(listener);
+export function subscribeLive(listener: Listener, session?: string): () => void {
+	listeners.set(listener, session);
 	clearTimeout(lingerTimer);
 	startStream();
 	return () => {
@@ -125,18 +128,37 @@ export function publishContainer(change: ContainerEvent): void {
 }
 
 let pending = new Set<RefreshScope>();
+/** The sessions behind the pending scopes; '' for a change no request made (a job, a timer). */
+let origins = new Set<string>();
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
 
-/** Data of `scopes` changed; nearby calls are sent together. */
-export function publishScopes(scopes: readonly RefreshScope[]): void {
+/**
+ * Data of `scopes` changed; nearby calls are sent together. Each page is told whether all of it came
+ * from its own session: a page that has just reloaded after its own action skips that echo, and
+ * reloads for anyone else's.
+ */
+export function publishScopes(
+	scopes: readonly RefreshScope[],
+	origin: string | undefined = requestOrigin()
+): void {
 	if (listeners.size === 0 || scopes.length === 0) return;
 	for (const s of scopes) pending.add(s);
+	origins.add(origin ?? '');
 	if (flushTimer) return;
 	flushTimer = setTimeout(() => {
 		flushTimer = undefined;
 		const out = [...pending];
+		const from = origins;
 		pending = new Set();
-		emit({ type: 'scopes', scopes: out });
+		origins = new Set();
+		for (const [l, session] of listeners) {
+			const self = session !== undefined && from.size === 1 && from.has(session);
+			try {
+				l({ type: 'scopes', scopes: out, self });
+			} catch (err) {
+				log.warn({ err }, 'live listener failed');
+			}
+		}
 	}, COALESCE_MS);
 }
 
@@ -191,5 +213,6 @@ export function resetLive(): void {
 	clearTimeout(flushTimer);
 	flushTimer = undefined;
 	pending = new Set();
+	origins = new Set();
 	retryMs = RETRY_START_MS;
 }

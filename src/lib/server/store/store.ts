@@ -11,7 +11,7 @@ import { agent } from '#lib/server/agent/client.js';
 import { notify } from '#lib/server/notify/events.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 import { checkTemplateSources } from '#lib/server/store/sources.js';
-import { follow, startJob, type Job } from '#lib/server/jobs.js';
+import { follow, runningJob, startJob, type Job } from '#lib/server/jobs.js';
 import { listRepos } from '#lib/server/backup-repos.js';
 import { runBackup } from '#lib/server/backups.js';
 import {
@@ -29,7 +29,8 @@ import {
 	getStack,
 	stackJob,
 	updateStack,
-	type StackRow
+	type StackRow,
+	STACK_JOB
 } from '#lib/server/stacks.js';
 import {
 	answerProblems,
@@ -48,6 +49,11 @@ import {
 } from '#lib/store.js';
 
 export const STORE_JOB = 'store';
+/** An install, update or stack job of `stack` that is still at work; none: undefined. */
+export const storeWorkRunning = (stack: string): Job | undefined =>
+	runningJob(`${STORE_JOB}.install:${stack}`) ??
+	runningJob(`${STORE_JOB}.update:${stack}`) ??
+	runningJob(`${STACK_JOB}:${stack}`);
 
 // ---- templates ---------------------------------------------------------------------------------
 

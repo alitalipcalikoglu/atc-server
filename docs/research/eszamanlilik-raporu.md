@@ -1,0 +1,303 @@
+# Eşzamanlılık, bekletme ve yarış durumları raporu
+
+Tarih: 2026-12-19 · Kapsam: panel (`src/`) ve root ajan (`agent/src/`), sürüm 1.28.0'a giden kod.
+
+Bu rapor dört soruyu cevaplar:
+
+1. Hangi iş isteğin içinde (anında), hangisi arka planda yapılıyor?
+2. Hangi iş makineyi ya da gelen istekleri bekletiyor, kilitliyor?
+3. Hangisi senkron, hangisi asenkron?
+4. İki işin araya girmesiyle (yarış durumu) bozulabilecek yerler nereler, hangisi korunuyor ve testli, hangisi açık?
+
+Sonunda iyileştirme seçenekleri maliyet, artı, eksi, fayda ve zararlarıyla değerlendirilir.
+
+## 1. Kısa özet
+
+- **Panel**, tek bir Node süreci, yani tek bir olay döngüsü (event loop). Bir istek ya da zamanlanmış görev olay döngüsünü tutarsa, o sırada gelen her istek bekler. Bu yüzden asıl ölçüt şudur: hiçbir iş olay döngüsünü uzun süre tutmamalı.
+- **Ajan**, root olarak çalışan ayrı bir Node süreci. Panel ona Unix soket üzerinden iş (op) gönderir. Ağır komutlar (derleme, restic, dosya kopyalama) ajanın da dışında çalışır. Bunlar ayrı bir systemd dilimindeki (slice) işçi süreçlerdir; `nice 19`, `ionice` boşta sınıfı (`-c3`), düşük IO ağırlığı ve bellek sınırıyla başlatılır.
+- **Veritabanı**, SQLite. better-sqlite3 ile senkron çalışır, WAL kipindedir. Sorgular kısa olduğu için senkron olması bir sorun değil. Uzun sürebilecek silmeler artık parça parça yapılıyor ve parçalar arasında olay döngüsüne sıra veriliyor.
+- **Uzun işler** (dağıtım, yedek, geri yükleme, imaj çekme, kurulum) "iş" (job) olarak arka planda çalışır. İstek hemen döner, sayfa işin günlüğünü canlı izler.
+- **Hâlâ istek içinde uzun bekleyebilen birkaç işlem var.** Bunlar olay döngüsünü tutmaz, yalnızca o isteği bekletir: VPN uygulama (en fazla 180 sn), uygulama silme sırasında dosyaların silinmesi, bağımlılık durumunu yenileme ve sistem dili değişikliği. Bölüm 6'da tek tek listelendi; iyileştirme önerisi 7.1'de.
+- **Yarış durumları:** 21 aday incelendi. Orta olasılıklı ve korumasız olanların tamamı bu çalışmada düzeltildi ve her birine regresyon testi eklendi. Açık kalanlar düşük olasılıklı; Bölüm 5.3'te gerekçeleriyle listelendi.
+
+## 2. Senkron ve asenkron: neyin neyi beklettiği
+
+| Tür | Olay döngüsünü tutar mı? | Gelen istekleri bekletir mi? | Örnek |
+|---|---|---|---|
+| Senkron SQLite sorgusu | Evet, sorgu süresince | Evet, çok kısa (ms) | Her sayfa okuması, her kayıt |
+| Senkron dosya işlemi (`*Sync`) | Evet | Evet, çok kısa | Yedek arşivi klasörü açma (`mkdirSync`), görünüm kopyası |
+| `await agent.call(...)` | Hayır | Yalnızca o isteği | Servis durdurma, güvenlik duvarı kuralı |
+| İş (`startJob`) | Hayır | Hayır, istek hemen döner | Dağıtım, yedek, imaj çekme |
+| Zamanlanmış görev | Senkron kısımları kadar | Senkron kısımları kadar | Gece bakımı, kural denetimleri |
+| Ajan işçi süreci | Ajan döngüsünü tutmaz | Hayır | Derleme, restic, `fs.transfer` |
+
+Kural: `await` edilen iş, beklerken başka istekleri engellemez. Engelleyen yalnızca `await`'siz uzun hesaplama ve büyük senkron sorgulardır.
+
+## 3. Anında (istek içinde) yapılan ve arka planda yapılan işler
+
+### 3.1 Arka plan işleri (job)
+
+İşlerin hepsi `startJob` ile başlar. Günlükleri veritabanına yazılır, sayfa canlı izler ve panel yeniden başlarsa yarım kalan iş "kesildi" olarak kapanır. "Tekil" işaretli türden aynı anda yalnızca bir iş çalışabilir; ikincisi reddedilir.
+
+**Dağıtım ve uygulamalar**
+
+| İş türü | Tekil | Ağır |
+|---|---|---|
+| `deploy:app:<id>`, `deploy:site:<id>` | evet | evet |
+| `app.script:<id>` | evet | hayır |
+| `runtime.install` | evet | hayır |
+
+**Yedekler**
+
+| İş türü | Tekil | Ağır |
+|---|---|---|
+| `backup.run`, `backup.restore`, `backup.restore-item`, `backup.check`, `backup.pull-dump` | evet | evet |
+| `backup.forget`, `backup.wipe`, `restic.install` | evet | hayır |
+
+**Veritabanları:** `db.provision`, `db.update`, `db.password`, `db.dump`, `db.restore` (her biri `:<id>` ile). Hepsi tekil, hiçbiri ağır değil.
+
+**Docker ve mağaza**
+
+| İş türü | Tekil | Ağır |
+|---|---|---|
+| `docker.pull:<imaj>` | hayır | evet |
+| `docker.stack:<ad>`, `docker.create`, `docker.recreate` | evet | evet |
+| `store.install:<yığın>`, `store.update:<yığın>` | evet | evet |
+| `docker.install` | evet | hayır |
+
+**Sertifikalar:** `caddy.cert:<alan>` ve `dns.cert:<ad>`. Tekil, ağır değil.
+
+**Sistem:** `apt.upgrade` tekil ve ağır. `system.swap`, `quota.enable`, `fail2ban.install`, `vpn.install`, `remotedisk.apply`, `rclone.install` tekil, ağır değil.
+
+**Dosya yöneticisi:** `files.copy`, `files.move`, `files.extract`, `files.compress` ağır; `files.delete` ve `files.perms` ağır değil. Bu türler tekil değil, ama artık **yol sahipliği** var: aynı yolda (ya da biri ötekinin içinde olan yollarda) aynı anda iki iş çalışamaz.
+
+Ağır işler için iki kural geçerli:
+
+- Aynı anda en fazla 2 ağır iş çalışır; sonrakiler sırayla bekler.
+- Bir ağır işin içinden başlatılan iş sıra beklemez. Örneğin mağaza güncellemesinin önce aldığı yedek; beklese, iki iş birbirini bekleyip kilitlenebilirdi.
+
+Dosya işlemleri (`quickOrJob`) karma çalışır: iş 1,5 saniyede biterse cevap istek içinde gelir, bitmezse sayfa işi izlemeye geçer.
+
+### 3.2 Zamanlanmış görevler
+
+Görevler dakikalık bir saatle çalışır. Önceki çalışması sürmekte olan bir görev o dakika atlanır. Panel kapalıyken ya da olay döngüsü tutulduğu için kaçırılan dakikalar, son 6 saate kadar telafi edilir: her görev bir kez, gecikmeli olarak çalışır.
+
+| Görev | Zaman |
+|---|---|
+| Yedek ve yedek denetimi | Kullanıcının ayarı |
+| Gece bakımı (kayıt budama, veritabanı bakımı, günlük sınırları) | 04:45 |
+| Panel güncelleme denetimi | 04:23 |
+| Mağaza imaj denetimi | 04:41 |
+| Görev geçmişi budama | 03:17 |
+| Wildcard sertifika denetimi | 6 saatte bir |
+| Sertifika ve güncelleme kuralları | Saatte bir |
+| Uygulama diski, disk ve servis kuralları | 5 dakikada bir |
+| Bildirim kuyruğu, uygulama kullanımı, erişilebilirlik denetimleri, görev çıktıları, iş kuyruğu yeniden deneme, ajan ve uzak disk kuralları | Her dakika |
+
+### 3.3 Sürekli çalışan döngüler
+
+**Panel**
+
+- Kaynak ölçümü: 5 sn'de bir. Makine yoğunsa ve canlı grafik açık değilse 15 sn'de bir. Bir sonraki ölçüm, önceki bittikten sonra zamanlanır; ölçümler üst üste binmez.
+- Kapsayıcı sitelerin eşlenmesi: 5 sn'de bir.
+- Önbellek süpürmesi: 60 sn'de bir.
+- İş günlüklerinin yazılması: 300 ms'de bir.
+- Olay döngüsü gecikme ölçümü: dakikada bir özet.
+
+**Canlı akışlar (SSE)**
+
+- `/api/live` için ajan tarafında tek bir akış açılır ve tüm sekmeler onu paylaşır. Son sekme kapanınca akış 30 sn daha açık kalır.
+- İş günlüğü, journal ve kapsayıcı/uygulama günlük akışları istek başına bir ajan akışı açar.
+- Yetişemeyen bir istemcinin kuyruğu 256 KB'ı geçince akışı kapatılır. Böylece yavaş bir istemci panelin belleğini şişiremez.
+
+**Ajan**
+
+- Yarım kalan yüklemelerin süpürülmesi: 60 sn'de bir.
+- Bağlantısı kopmuş terminal oturumlarının toplanması: 30 sn'de bir.
+
+### 3.4 İstek içinde (anında) yapılan işler
+
+Çoğu düğme işlemi istek içinde ajanı çağırır ve sonucu bekler: servis başlatma/durdurma, güvenlik duvarı kuralı, SSH ayarı, kullanıcı işlemleri ve site kaydetme (Caddy yükleme dahil). Bunlar saniyeler sürer.
+
+Uzun sürebilenler Bölüm 6'da listelendi.
+
+## 4. Bekletme ve kilitlenme kaynakları
+
+### 4.1 Olay döngüsünü tutabilecek işler (panel)
+
+| İş | Ne zaman | Süre | Durum |
+|---|---|---|---|
+| Büyük silmeler (denetim kaydı, metrik, kullanım, erişilebilirlik örnekleri, görev geçmişi, giriş denemeleri, bildirimler) | Gece bakımı, her dakika | Eskiden birikime göre saniyeler | **Çözüldü:** 2000 satırlık parçalar, aralarda sıra veriliyor (`deleteInChunks`, testli) |
+| Eski dağıtım kayıtlarının silinmesi | Gece bakımı | Birikime göre | **Çözüldü:** parçalı |
+| Metrik ortalaması (`rollup`) | Dakikada bir | Panel günlerce kapalı kaldıysa büyük | **İyileştirildi:** satırlar artık her seferinde yeniden kopyalanmıyor (karesel yavaşlama vardı). Tek seferde okunan satır sayısı hâlâ sınırsız (öneri 7.6) |
+| `VACUUM` (tam) | İlk gece bir kez, dosya 256 MB'tan küçükse | 10 MB dosyada < 1 sn | Bilerek tek sefer. Sonrasında parça parça `incremental_vacuum` |
+| `quick_check` | Pazar gecesi | Dosya boyutuna bağlı, 10 MB'ta < 100 ms | Kabul edildi (öneri 7.3) |
+| WAL `checkpoint(TRUNCATE)` | Her gece | Kısa | Kabul edildi |
+| Caddy yapılandırmasının üretilmesi | Her site değişikliği | ms düzeyi | Kabul edildi |
+| 30 günlük grafik okumaları | Sayfa açılınca | Seri başına yaklaşık 2880 nokta | Kabul edildi (öneri 7.6) |
+
+Ölçüm: Sunucu sayfasındaki yeni "ATC Server" kartı, panelin ve ajanın son dakikadaki olay döngüsü gecikmesini (%99 ve en yüksek değer) gösteriyor. Bir gerileme artık gözle görülebilir.
+
+### 4.2 Olay döngüsünü tutabilecek işler (ajan)
+
+- İstek yolunda senkron dosya işlemi yok.
+- Ağır okumalar (dizin listeleme, disk kullanımı, Docker listeleri, restic listeleri, paket listeleri) aynı anda en fazla 4 tane çalışır. 64 bekleyenden sonra yeni istek hemen "meşgul" cevabı alır, böylece kuyruk birikmez (`Limiter`, testli).
+- Kopyalama, taşıma, arşivleme, restic ve derlemeler ayrı işçi süreçlerinde çalışır.
+- Büyük komut çıktılarının ayrıştırılması (docker JSON, journal) ajan döngüsünde yapılır. Çıktılar sınırlı olduğu için kabul edildi.
+
+### 4.3 Kasıtlı kilitler ve sıralar (koruma mekanizmaları)
+
+| Mekanizma | Neyi korur | Test |
+|---|---|---|
+| `caddyTurn` (`oneAtATime`) | Sertifika dosyalarının yazılması ile Caddy'nin yüklenmesi araya girmesin | `one-at-a-time.spec.ts` |
+| `firewallTurn` (yeni) | VPN uygulaması ve güvenlik duvarı değişiklikleri sırayla yapılsın | `vpn/apply.spec.ts`, `firewall-turn.spec.ts` |
+| Tekil işler | Aynı türden ikinci iş reddedilir | `jobs.spec.ts` |
+| Ağır iş sırası (2) | Disk ve işlemci aynı anda en fazla iki ağır işle yüklensin | `jobs.spec.ts` |
+| Yol sahipliği (yeni) | Aynı yolda iki dosya işi çalışmasın | `path-claims.spec.ts` |
+| Yedek deposu sırası (`inTurn`) | Bir depoda aynı anda tek restic işlemi | `backups.spec.ts` (yeni test) |
+| restic `flock` | Ajan yeniden başlasa bile depo kilidi kalsın | Ajan testi |
+| Zamanlayıcı "çalışıyor" bayrağı | Bir görev kendisiyle üst üste binmesin | `cron.spec.ts` |
+| Ajan `Limiter` | Ağır okumalar sınırlı ve sıralı | `limiter.test.ts` |
+| `Cached` önbellek | Aynı anahtar için tek yükleme; geçersiz kılınmış yüklemenin sonucu saklanmaz | `cache.spec.ts` |
+| Erişilebilirlik `inFlight` | Aynı denetim aynı anda iki kez çalışmasın | `uptime.spec.ts` |
+| Canlı olay birleştirme | 150 ms içindeki değişiklikler tek olay olsun | `live.spec.ts` |
+| Sayfa verisi iptali | Terk edilen sayfanın istekleri ve ajan işleri durur | `nav-abort.spec.ts`, E2E |
+
+## 5. Yarış durumları envanteri
+
+Olasılık ölçeği: D = düşük, O = orta. "Bu çalışmada" sütunu, 2026-12-19'daki faz 45 çalışmasında ne yapıldığını gösterir.
+
+### 5.1 Bu çalışmada düzeltilenler (hepsi regresyon testli)
+
+| # | Yer | Araya giren işler | Ne oluyordu | Olasılık | Test |
+|---|---|---|---|---|---|
+| 1 | VPN uygulama | Ayar kaydı ile cihaz ekleme aynı anda | İki `vpn.apply` üst üste biniyordu. Eski bilgiyle başlayan en son bitince yeni cihaz wg0'dan düşüyordu | O | `vpn/apply.spec.ts` |
+| 2 | Güvenlik duvarı kuralı silme | Kural silme ile VPN'in kuralları yeniden yazması | Numara kaydığı için başka bir kural silinebiliyordu | D–O | `firewall-turn.spec.ts`, `security-actions.spec.ts` |
+| 3 | Uygulama silme | Silme ile süren dağıtım ya da betik | Dağıtım silinen klasöre yazmaya devam ediyor, yarım dosyalar kalıyordu | O | `app-scripts.spec.ts` |
+| 4 | Site silme | Silme ile süren site dağıtımı | 3 ile aynı | D–O | `app-scripts.spec.ts` |
+| 5 | Mağaza uygulaması kaldırma | Kaldırma ile süren kurulum ya da güncelleme | Kayıt ve dosyalar işin altından siliniyordu | D | `store.spec.ts` |
+| 6 | Dosya yöneticisi | Aynı yolda kopyalama ile silme, iki taşıma… | Yarım sonuçlar | O | `path-claims.spec.ts` |
+| 7 | Canlı güncelleme (istemci) | Sekmenin kendi yenilemesi ile başka oturumun değişikliği | Kendi işleminden sonraki 1,5 sn içinde gelen başka oturum değişikliği "yankı" sanılıp atılıyordu; sayfa eski kalıyordu | O | `live-echo.spec.ts`, `live.spec.ts` |
+| 8 | Yedek deposu kaldırma | Kaldırma ile süren yedek ya da geri yükleme | İş, panelin unuttuğu bir depoda sürüyordu | D | `backups.spec.ts` |
+| 9 | Cloudflare bölgelerini yenileme | Yenileme ile anahtar kaldırma ya da değiştirme | Kaldırılan anahtar geri geliyordu | D | `dns.spec.ts` |
+| 10 | Erişilebilirlik saat sınırı | Saat başında biten denetim ile saatlik özet | Ölçüm kayboluyordu | O | `uptime.spec.ts` |
+| 11 | Zamanlanmış görev | Panelin yeniden başlaması ile görevin dakikası | Gece görevi o gün hiç çalışmıyordu | O | `cron.spec.ts` |
+| 13 | Canlı yenileme ile pencere dışındaki form | Sekmede bir form alanı doldurulurken gelen değişiklik | Sayfa verisi formun altından değişebiliyordu; artık odak bir form alanındayken yenileme erteleniyor | O | `live-echo.spec.ts` |
+| 12 | Caddy uygulaması (1.26.0) | İki site değişikliği aynı anda | "atc-certs/….crt no such file" hatası | O | `one-at-a-time.spec.ts` |
+
+### 5.2 Zaten korunanlar
+
+- **Dağıtım ile geri alma:** aynı uygulama için ikisi aynı tekil türü paylaşır; ikincisi reddedilir.
+- **Git push ile gelen dağıtımlar:** biri sürerken yeni gelen sıraya alınır.
+- **Zamanlanmış yedek ile elle başlatılan yedek:** ikisi aynı tekil türdedir. Zamanlanmış olan, elle başlatılan sürüyorsa günlüğe not düşüp atlanır.
+- **Docker yığını işlemleri:** başlatma, durdurma, güncelleme ve silme aynı yığın için tek tür olduğundan sıralıdır.
+- **Önbellek:** geçersiz kılınırken dolmakta olan bir yüklemenin sonucu saklanmaz (`cache.spec.ts`).
+- **Ayarların okunup yazılması:** araya `await` girmeden okunup yazılan ayarlar güvenlidir, çünkü tek iş parçacığında araya hiçbir şey giremez. Örnekler: VPN ayarları, budama tarihleri, bildirim kuralı bayrakları.
+- **Ağır iş sayacı:** sayaç senkron güncellenir ve boşalan yer doğrudan sıradakine geçer. İki test bunu doğrular.
+
+### 5.3 Açık kalanlar (düşük olasılık; gerekçeli)
+
+| # | Yer | Ne olabilir | Neden şimdilik bırakıldı | Önerilen çözüm |
+|---|---|---|---|---|
+| A | İlk sertifika başarısız olunca sitenin TLS'ini kapatma (`certs.ts`) | Arada kullanıcının yaptığı site düzenlemesi ezilebilir | Sertifika hatası ile o saniyelerde düzenleme bir arada nadir | Yalnızca `tls` alanını güncellemek (tüm satırı değil) |
+| B | Caddy hatasında sitenin eski hâline döndürülmesi (`restoreSite`) | Sıra beklerken yapılan başka bir düzenleme ezilebilir | Caddy reddi zaten nadir | Sürüm numaralı satır güncellemesi (iyimser kilit) |
+| C | Docker sayfasından kapsayıcı işlemi ile aynı kapsayıcının yığın işlemi | Biri ötekinin yaptığını bozabilir | Farklı sayfalardan aynı anda tıklamak gerekir | Kapsayıcıyı yığın işi sürerken kilitli göstermek |
+| D | Ajan tarafında aynı servise ya da pm2 uygulamasına iki işlem | Son gelen kazanır | Sonuç yine tutarlı | Ad başına ajan kilidi (öneri 7.4) |
+| E | Dosya düzenleyicide aynı dosyayı iki sekmede kaydetme | Son kaydeden kazanır | Atomik yazma (geçici dosya + yeniden adlandırma) dosyanın bozulmasını önlüyor | Kaydederken beklenen özet (hash) gönderip çakışmayı bildirmek |
+| F | Mağaza kaldırma ve uygulama silmede çok adımlı veritabanı işi transaction dışında | Tam o anda panel çökerse yarım kayıt kalabilir | Çökme anına denk gelmesi gerekir | İlgili satırları tek transaction'da silmek |
+| G | Kapsayıcı siteleri eşleme bayrağı (`container-sites.ts`) | Eski bir uygulama en son bitip yeni değişikliği "uygulandı" sayabilir | 5 sn sonra kendini düzeltiyor | Bayrak yerine sürüm sayacı |
+
+## 6. İstek içinde uzun bekleyen işlemler
+
+Bu işlemler olay döngüsünü tutmaz; panel diğer isteklere cevap vermeye devam eder. Ama düğmeye basan kullanıcı sonucu bekler.
+
+| İşlem | En uzun bekleme | Not |
+|---|---|---|
+| VPN uygula (VPN ve site değişikliklerinde) | 180 sn | Normalde 1–3 sn. Artık güvenlik duvarı sırasında |
+| Uygulama silme: dosyaların silinmesi | Sınırsız | Büyük `node_modules` klasörlerinde uzun sürebilir |
+| Site silme: dosyaların silinmesi | 120 sn | |
+| Bağımlılık durumunu yenileme | 360 sn | apt önbelleğini yeniler |
+| Sistem dili | 360 sn | `locale-gen` |
+| Güvenlik duvarı açma/kapama, SSH ayarı | 120 sn | |
+
+## 7. İyileştirme seçenekleri
+
+### 7.1 İstek içindeki uzun işlemleri işe çevirmek
+
+Kapsam: uygulama ve site silme, bağımlılık yenileme, sistem dili, VPN uygulama.
+
+- **Maliyet:** Orta. İşlem başına yarım gün; desen hazır (`startAudited` ve iş günlüğü penceresi).
+- **Artı:** Kullanıcı ilerlemeyi görür. Tarayıcı kapansa da iş sürer. Ters vekil (proxy) zaman aşımına takılmaz.
+- **Eksi:** Kısa sürenler için bir pencere daha açılır. `quickOrJob` deseniyle hızlı bitenler yine anında cevaplanabilir.
+- **Fayda:** Yüksek. En çok uygulama silmede: büyük klasörlerde istek zaman aşımına düşebiliyor.
+- **Zarar:** Yok denecek kadar az. Ek kaynak kullanımı yok.
+- **Öneri:** Önce uygulama silme, sonra bağımlılık yenileme.
+
+### 7.2 SQLite'ı ayrı bir iş parçacığına (worker thread) almak
+
+- **Maliyet:** Yüksek. Tüm veri erişimi asenkron olur; yüzlerce çağrı değişir.
+- **Artı:** Büyük bir sorgu bile olay döngüsünü tutmaz.
+- **Eksi:** Her sorguya iş parçacıkları arası gidip gelme maliyeti eklenir. Bugünkü sorguların çoğu 1 ms'nin altında, bu yüzden toplam gecikme artar. Karmaşıklık ve bellek de artar.
+- **Fayda:** Düşük. Ölçümde %99 olay döngüsü gecikmesi yük altında da onlarca ms; büyük silmeler zaten parçalı.
+- **Zarar:** Orta. Yeni yarış türleri getirir, çünkü artık sorgular arasına başka işler girebilir.
+- **Öneri:** Yapılmasın. "ATC Server" kartındaki gecikme ölçümü izlensin.
+
+### 7.3 Gece bakımındaki tam taramaları (quick_check) ayrı süreçte yapmak
+
+- **Maliyet:** Düşük–orta. `quick_check` kısa ömürlü bir alt süreçte salt okunur bağlantıyla çalışır.
+- **Artı:** Çok büyük bir veritabanında bile panel donmaz.
+- **Eksi:** Pazar gecesi birkaç saniyelik ek bellek kullanımı.
+- **Fayda:** Bugün düşük (10 MB'ta < 100 ms). Veri büyüdükçe artar.
+- **Zarar:** Yok.
+- **Öneri:** Veritabanı 500 MB'ı geçerse ya da "ATC Server" kartında gece gecikme görülürse yapılsın.
+
+### 7.4 Ajan tarafında kaynak başına kilit
+
+Kapsam: servis, kapsayıcı ve pm2 adı başına sıra.
+
+- **Maliyet:** Orta. Ajanda zaten anahtar başına bir `oneAtATime` var; servis, Docker ve pm2 işlemlerine uygulanır.
+- **Artı:** 5.3'teki C ve D maddeleri kapanır; kaynak, panel dışındaki istemcilerden (REST API) gelen eşzamanlı isteklere karşı da korunur.
+- **Eksi:** Aynı servise art arda iki tıklama sırayla çalışır ve biraz bekler.
+- **Fayda:** Orta. REST API yaygınlaştıkça artar.
+- **Zarar:** Kilitlenme riski: bir işlem aynı kaynağa ikinci kez kilit isterse. Kilitler yalnızca en dış op'ta alınırsa yok.
+
+### 7.5 Canlı yenilemeyi form düzenlenirken ertelemek (yapıldı)
+
+Bu çalışmada yapıldı (5.1, satır 13). Maliyeti çok düşüktü: pencere kontrolünün yanına "odak bir form alanında mı" kontrolü eklendi. Kullanıcı formda dururken liste en fazla birkaç saniye geç güncelleniyor; başka bir zararı yok.
+
+### 7.6 Uzun aralıklı okumalarda veriyi SQL içinde seyreltmek
+
+Kapsam: 30 günlük grafikler ve metrik ortalaması.
+
+- **Maliyet:** Düşük. Kullanım geçmişinde kullanılan `GROUP BY` deseni metriklere de uygulanır.
+- **Artı:** Bellek ve aktarılan veri azalır. Günlerce kapalı kalan bir panelin ilk ortalaması sınırlı parçalarla yapılır.
+- **Eksi:** Yok denecek kadar az.
+- **Fayda:** Düşük–orta. Uzun kapalı kalmalar ve çok kayıtlı sunucular için.
+- **Zarar:** Yok.
+
+### 7.7 Çok süreçli panel (cluster)
+
+- **Maliyet:** Yüksek.
+- **Artı:** Birden çok çekirdek kullanılır.
+- **Eksi:** SQLite tek yazara uygundur. Bellekteki durumlar (işler, canlı akış, önbellek, ağır iş sırası, kilitler) süreçler arasında paylaşılamaz; hepsi yeniden tasarlanmak zorunda kalır. Bellek kullanımı süreç sayısıyla katlanır.
+- **Fayda:** Bir kontrol paneli için düşük. Tek süreç saniyede yüzlerce isteği p95 < 100 ms ile karşılıyor (yük testi).
+- **Zarar:** Yüksek. "Az kaynak" hedefine aykırı.
+- **Öneri:** Yapılmasın.
+
+### 7.8 Ayarlar için iyimser kilit (sürüm numarası)
+
+- **Maliyet:** Orta. Ayar satırına sürüm eklenir; okuyup `await` sonrası yazan yerler sürüm karşılaştırır.
+- **Artı:** 5.3'teki A ve B maddeleri ile genel "son yazan kazanır" sorunu kapanır.
+- **Eksi:** Çakışmada kullanıcıya "başka biri değiştirdi, yeniden deneyin" mesajı gösterilir.
+- **Fayda:** Düşük. Panelde aynı anda çok yönetici nadir.
+- **Zarar:** Yok.
+
+## 8. Ölçümler
+
+- 2 dakikalık yük testi, demo VM (arm64), 8 işçi ve 4 akışla:
+  - toplam 20 640 istek, hiç hata yok;
+  - sayfalar: p50 13 ms, p95 89 ms, p99 125 ms;
+  - REST API: p99 22 ms.
+- Boşta: panel yaklaşık 60 MB anonim bellek kullanıyor, işlemcinin %0,2–0,4'ünü; ajan yaklaşık 45 MB ve %0,5.
+- 24 ve 72 saatlik uzun koşuların sonuçları `docs/research/uzun-yuk-testi.md` dosyasına yazılacak.
+- Gerçek bir amd64 sunucuda uzun test henüz yapılmadı, çünkü sunucu yok. amd64'te kurulum, güncelleme, geri yükleme denetimi ve 5 dakikalık yük testi her gönderimde GitHub Actions'ta çalışıyor.

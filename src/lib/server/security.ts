@@ -1,6 +1,7 @@
 // Host access controls for the Security page: ufw firewall, sshd settings and authorized keys,
 // fail2ban and the shell users (password / sudo). Thin, typed wrappers over the agent ops with an
 // in-process fake under ATC_E2E_FAKE_STATS=1 so the UI can be tested without root.
+import { oneAtATime } from '#lib/server/one-at-a-time.js';
 import { createHash } from 'node:crypto';
 import type { SecurityFindingCode } from '#lib/security.js';
 import { agent } from '#lib/server/agent/client.js';
@@ -299,13 +300,30 @@ const agentOf = (deps: { agent?: AgentLike }) => deps.agent ?? (fake() ? fakeAge
 type Deps = { agent?: AgentLike };
 
 // ---- firewall ----------------------------------------------------------------------------------
+/**
+ * Changes to the firewall in turn, the VPN's own included: applying the VPN rewrites its tagged
+ * ufw rules and so renumbers the others. A rule is found and deleted in one turn, never by a number
+ * read before another change moved it.
+ */
+export const firewallTurn = oneAtATime();
 export const firewallStatus = (d: Deps = {}) => agentOf(d).call('firewall.status', {});
 export const setFirewall = (active: boolean, d: Deps = {}) =>
-	agentOf(d).call('firewall.set', { active }, { timeoutMs: 120_000 });
+	firewallTurn(() => agentOf(d).call('firewall.set', { active }, { timeoutMs: 120_000 }));
 export const addFirewallRule = (rule: FirewallRuleInput, d: Deps = {}) =>
-	agentOf(d).call('firewall.rule.add', rule, { timeoutMs: 60_000 });
-export const deleteFirewallRule = (num: number, d: Deps = {}) =>
-	agentOf(d).call('firewall.rule.delete', { num }, { timeoutMs: 60_000 });
+	firewallTurn(() => agentOf(d).call('firewall.rule.add', rule, { timeoutMs: 60_000 }));
+/** Deletes the rule that reads like `rule` now; false when it is gone. */
+export const deleteFirewallRule = (
+	rule: Pick<FirewallRule, 'action' | 'to' | 'from'>,
+	d: Deps = {}
+): Promise<boolean> =>
+	firewallTurn(async () => {
+		const now = (await firewallStatus(d)).rules.find(
+			(r) => r.action === rule.action && r.to === rule.to && r.from === rule.from
+		);
+		if (!now) return false;
+		await agentOf(d).call('firewall.rule.delete', { num: now.num }, { timeoutMs: 60_000 });
+		return true;
+	});
 
 /** Whether a rule set still lets SSH in; the UI warns before enabling without it. */
 export function sshAllowed(rules: FirewallRule[], sshPort: number): boolean {

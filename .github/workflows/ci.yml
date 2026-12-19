@@ -27,6 +27,8 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
+      # the message functions are generated, not kept in the repository
+      - run: npx @inlang/paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide
       - run: npm run check
       - run: npm run lint
         env:
@@ -83,7 +85,7 @@ jobs:
       - name: Backup and restore check
         run: |
           sudo "$(command -v node)" scripts/backup.mjs
-          archive=$(sudo ls -1t /var/backups/atc-server/atc-*.tar.gz | head -1)
+          archive=$(sudo sh -c 'ls -1t /var/backups/atc-server/atc-*.tar.gz' | head -1)
           sudo "$(command -v node)" scripts/restore.mjs "$archive" --verify
       - name: Short load test
         run: sudo "$(command -v node)" scripts/soak.mjs --minutes 5 --workers 10 --streams 5 --temp-user --json soak.json

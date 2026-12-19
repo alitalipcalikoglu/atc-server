@@ -1,5 +1,6 @@
 // Form actions of the file manager. The Files page registers them as they are; a page that embeds
 // the manager next to its own actions registers them under a prefix (`fileActions('fs_')`).
+import { busyPath, claimPaths } from '#lib/server/path-claims.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { invalidateListings } from '#lib/server/files-view.js';
 import { z } from 'zod';
@@ -119,20 +120,47 @@ export const renameAction = (event: RequestEvent) =>
 		}
 	);
 
+/**
+ * A file job that holds `paths` while it runs: refused at once when another one is at work on the
+ * same paths, or inside or above them.
+ */
+function pathJob(kind: string, paths: readonly string[], run: Parameters<typeof startJob>[1]) {
+	const held = busyPath(paths);
+	if (held) throw new Error(m.files_error_busy({ path: held }));
+	const release = claimPaths(paths);
+	try {
+		return startJob(
+			kind,
+			async (emit, signal) => {
+				try {
+					return await run(emit, signal);
+				} finally {
+					release();
+				}
+			},
+			{ cancellable: true }
+		);
+	} catch (err) {
+		release();
+		throw err;
+	}
+}
+
 const QUICK_MS = 1500;
 /** Work that is not finished within a moment goes on as a job the page follows. */
 async function quickOrJob(
 	kind: string,
+	paths: readonly string[],
 	run: Parameters<typeof startJob>[1]
 ): Promise<{ jobId?: string }> {
-	const job = startJob(kind, run, { cancellable: true });
+	const job = pathJob(kind, paths, run);
 	await settled(job.id, QUICK_MS);
 	if (job.status === 'failed') throw new Error(job.error ?? 'failed');
 	return job.status === 'running' ? { jobId: job.id } : {};
 }
 const runToDisk = async (from: string, to: string, move: boolean) => ({
 	to,
-	...(await quickOrJob(move ? MOVE_JOB : COPY_JOB, (emit, signal) =>
+	...(await quickOrJob(move ? MOVE_JOB : COPY_JOB, [from, to], (emit, signal) =>
 		runTransfer(emit, { from, to, move }, signal)
 	))
 });
@@ -162,7 +190,7 @@ export const deleteAction = (event: RequestEvent) =>
 		z.object({ path: absPath, recursive: flag }).strict(),
 		(d) => d.path,
 		(d) =>
-			quickOrJob(DELETE_JOB, (emit, signal) => {
+			quickOrJob(DELETE_JOB, [d.path], (emit, signal) => {
 				emit(d.path);
 				return agent.call(
 					'fs.delete',
@@ -190,7 +218,7 @@ export const permsAction = (event: RequestEvent) =>
 			.strict(),
 		(d) => d.path,
 		(d) =>
-			quickOrJob(PERMS_JOB, async (emit, signal) => {
+			quickOrJob(PERMS_JOB, [d.path], async (emit, signal) => {
 				const { path, user, group } = d;
 				const recursive = d.recursive === '1';
 				const opts = { timeoutMs: UNLIMITED_MS, signal };
@@ -214,9 +242,9 @@ export const extractAction = (event: RequestEvent) =>
 				dest: normalizePath(d.dest),
 				stripTop: d.stripTop === '1'
 			};
-			const job = startJob(EXTRACT_JOB, (emit, signal) => runExtract(emit, params, signal), {
-				cancellable: true
-			});
+			const job = pathJob(EXTRACT_JOB, [params.archive, params.dest], (emit, signal) =>
+				runExtract(emit, params, signal)
+			);
 			return { jobId: job.id };
 		}
 	);
@@ -238,10 +266,8 @@ export const compressAction = (event: RequestEvent) =>
 		(d) => {
 			const paths = z.array(absPath).min(1).max(1000).parse(JSON.parse(d.paths));
 			const archive = joinPath(d.dir, `${d.name}.${d.format}`);
-			const job = startJob(
-				COMPRESS_JOB,
-				(emit, signal) => runCompress(emit, { paths, archive, format: d.format }, signal),
-				{ cancellable: true }
+			const job = pathJob(COMPRESS_JOB, [...paths, archive], (emit, signal) =>
+				runCompress(emit, { paths, archive, format: d.format }, signal)
 			);
 			return { jobId: job.id, archive };
 		}

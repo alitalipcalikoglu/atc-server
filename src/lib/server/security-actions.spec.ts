@@ -77,14 +77,18 @@ describe('security actions', () => {
 		expect(audits.map((a) => a.action)).toContain('security.firewall.rule.add');
 	});
 
-	it('deletes a rule by number and refuses a vanished one', async () => {
+	it('deletes a rule by what it says and refuses a vanished one', async () => {
 		// the fake only lists rules while the firewall is on; enabling adds the ssh and web rules
-		expect(await deleteRuleAction(event({ num: '1' }))).toMatchObject({ ok: false });
+		const second = () => fakeSecurity().firewall.rules[1];
+		expect(
+			await deleteRuleAction(event({ action: 'ALLOW IN', to: '80/tcp', from: 'Anywhere' }))
+		).toMatchObject({ ok: false });
 		await setFirewall(true);
 		expect(fakeSecurity().firewall.rules).toHaveLength(2);
-		expect(await deleteRuleAction(event({ num: '2' }))).toMatchObject({ ok: true });
+		const { action, to, from } = second();
+		expect(await deleteRuleAction(event({ action, to, from }))).toMatchObject({ ok: true });
 		expect(fakeSecurity().firewall.rules).toHaveLength(1);
-		expect(await deleteRuleAction(event({ num: '9' }))).toMatchObject({ ok: false });
+		expect(await deleteRuleAction(event({ action, to, from }))).toMatchObject({ ok: false });
 	});
 
 	it('sends only the changed ssh settings and maps the lockout refusal', async () => {

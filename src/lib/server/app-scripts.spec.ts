@@ -119,3 +119,29 @@ describe('repository mirror', () => {
 		expect(git(release, ['rev-parse', 'HEAD'])).toBe(two);
 	});
 });
+
+// deleting an app while its deploy or a script still wrote into its folder left half of it behind
+describe('app work in progress', () => {
+	it('names a running deploy or script of the app, and nothing for another app', async () => {
+		const { appWorkRunning, scriptJobKind } = await import('./app-scripts.js');
+		const { deployJobKind } = await import('./deploy-jobs.js');
+		const { resetJobs, startJob } = await import('./jobs.js');
+		resetJobs();
+		let finish = (): void => undefined;
+		const open = new Promise<void>((r) => (finish = r));
+		startJob(deployJobKind('app', 'shop'), () => open);
+		startJob(scriptJobKind('blog'), () => open);
+		expect(appWorkRunning('shop')).toBeDefined();
+		expect(appWorkRunning('blog')).toBeDefined();
+		expect(appWorkRunning('other')).toBeUndefined();
+		// a site's deploy blocks deleting that site only
+		const { deployRunning } = await import('./deploy-jobs.js');
+		startJob(deployJobKind('site', 'docs'), () => open);
+		expect(deployRunning('site', 'docs')).toBeDefined();
+		expect(deployRunning('site', 'shop')).toBeUndefined();
+		finish();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(appWorkRunning('shop')).toBeUndefined();
+		resetJobs();
+	});
+});

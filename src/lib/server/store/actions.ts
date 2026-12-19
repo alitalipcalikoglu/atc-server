@@ -19,7 +19,8 @@ import {
 	installTemplate,
 	removeInstall,
 	StoreError,
-	updateInstall
+	updateInstall,
+	storeWorkRunning
 } from './store.js';
 import {
 	applyPending,
@@ -143,6 +144,8 @@ export async function storeRemoveAction(event: RequestEvent): Promise<Outcome> {
 	);
 	const row = p.data && getInstall(p.data.stack);
 	if (!p.data || !row) return invalid('storeRemove', m.store_error_install_gone());
+	// an install or update still writing the stack: removing under it leaves a half
+	if (storeWorkRunning(row.stack)) return invalid('storeRemove', m.store_error_busy());
 	const removeData = p.data.removeData === 'on';
 	return guarded(
 		event,
