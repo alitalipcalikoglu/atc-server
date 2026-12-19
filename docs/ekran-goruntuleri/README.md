@@ -122,6 +122,14 @@
 
 ![Uygulama mağazası › Şablon](magaza-sablon-duzenle.webp)
 
+## Uygulama mağazası › Kaynaktan ekle
+
+![Uygulama mağazası › Kaynaktan ekle](magaza-kaynaktan-ekle.webp)
+
+## Uygulama mağazası › Kaynaktaki yeni sürüm
+
+![Uygulama mağazası › Kaynaktaki yeni sürüm](magaza-kaynak-surumu.webp)
+
 ## Veritabanları
 
 ![Veritabanları](veritabanlari.webp)
