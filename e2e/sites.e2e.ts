@@ -644,7 +644,23 @@ ownTest(
 		await expect(edit).toContainText('alan adlarından biriyle başlamalı');
 		await edit.getByLabel('Adres').fill(`https://down-${project(t)}.example.test/health`);
 		await edit.getByLabel('Beklenen durum kodu').fill('503');
+		// user request: hours up to a day are offered as well
+		await edit.getByRole('combobox', { name: 'Sıklık' }).click();
+		await page.getByRole('option', { name: '4 saatte bir', exact: true }).click();
+		await expect(edit).toContainText('bir kesintinin bildirimi 8 saat kadar gecikebilir');
+		// user request: how many failures in a row make an outage is set per monitor
+		await edit.getByRole('combobox', { name: 'Yanıt vermiyor sayılması için' }).click();
+		await page.getByRole('option', { name: 'Art arda 3 başarısız deneme' }).click();
+		await expect(edit).toContainText('3 deneme art arda başarısız olunca');
+		await expect(edit).toContainText('bir kesintinin bildirimi 12 saat kadar gecikebilir');
 		await edit.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(edit).toBeHidden();
+		await rowMenu(row, 'Ayarla…');
+		await expect(edit.getByRole('combobox', { name: 'Sıklık' })).toHaveText('4 saatte bir');
+		await expect(edit.getByRole('combobox', { name: 'Yanıt vermiyor sayılması için' })).toHaveText(
+			'Art arda 3 başarısız deneme'
+		);
+		await edit.getByRole('button', { name: 'Vazgeç' }).click();
 		await expect(edit).toBeHidden();
 		await rowMenu(row, 'Şimdi dene');
 		await expect(row.getByTestId('uptime-state')).toHaveAttribute('data-state', 'up');

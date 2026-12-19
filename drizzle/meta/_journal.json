@@ -176,6 +176,13 @@
       "when": 1797647630710,
       "tag": "0024_uptime_module",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1797650061468,
+      "tag": "0025_uptime_down_after",
+      "breakpoints": true
     }
   ]
 }

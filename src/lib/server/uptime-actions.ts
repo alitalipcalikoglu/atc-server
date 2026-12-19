@@ -51,6 +51,7 @@ export function uptimeViews(): UptimeView[] {
 			lastMs: c.lastMs,
 			lastError: c.lastError,
 			interval: c.intervalMin,
+			downAfter: c.downAfter,
 			timeoutSec: Math.round(c.timeoutMs / 1000),
 			expectStatus: c.expectStatus,
 			keyword: c.keyword,

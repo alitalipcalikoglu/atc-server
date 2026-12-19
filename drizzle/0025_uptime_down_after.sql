@@ -1,0 +1,1 @@
+ALTER TABLE `uptime_check` ADD `down_after` integer DEFAULT 2 NOT NULL;

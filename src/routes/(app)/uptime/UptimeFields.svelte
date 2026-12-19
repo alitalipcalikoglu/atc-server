@@ -5,8 +5,11 @@
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import {
+		UPTIME_DOWN_AFTER,
 		UPTIME_INTERVALS,
 		UPTIME_KINDS,
+		uptimeAlertDelay,
+		uptimeIntervalLabel,
 		type UptimeKind,
 		type UptimeTargets,
 		type UptimeView
@@ -32,13 +35,17 @@
 	// svelte-ignore state_referenced_locally
 	let kind = $state<UptimeKind>(check?.kind ?? (targets.sites.length ? 'site' : 'url'));
 	let picked = $state('');
+	// svelte-ignore state_referenced_locally
+	let interval = $state(String(check?.interval ?? 5));
+	// svelte-ignore state_referenced_locally
+	let downAfter = $state(String(check?.downAfter ?? 2));
 	const list = $derived(kind === 'site' ? targets.sites : kind === 'app' ? targets.apps : []);
 	// a kind without the picked target starts with its first one
 	const target = $derived(list.some((t) => t.id === picked) ? picked : (list[0]?.id ?? ''));
 	const chosen = $derived(list.find((t) => t.id === target));
 	const intervalOptions = UPTIME_INTERVALS.map((v) => ({
 		value: String(v),
-		label: m.uptime_interval_option({ minutes: v })
+		label: uptimeIntervalLabel(v)
 	}));
 	const urlHelp = $derived(
 		(check?.kind ?? kind) === 'url'
@@ -74,7 +81,7 @@
 	id="uptime-name"
 	name="name"
 	label={m.uptime_name()}
-	help={m.uptime_name_help()}
+	help={(check?.kind ?? kind) === 'url' ? m.uptime_name_help_url() : m.uptime_name_help()}
 	value={check?.name ?? ''}
 	placeholder={chosen?.name}
 	error={errors.name}
@@ -94,8 +101,23 @@
 	name="interval"
 	label={m.uptime_interval()}
 	options={intervalOptions}
-	value={String(check?.interval ?? 5)}
 	error={errors.interval}
+	bind:value={interval}
+/>
+<SelectField
+	id="uptime-down-after"
+	name="downAfter"
+	label={m.uptime_down_after()}
+	options={UPTIME_DOWN_AFTER.map((n) => ({
+		value: String(n),
+		label: m.uptime_down_after_option({ count: n })
+	}))}
+	help={m.uptime_down_after_help({
+		count: Number(downAfter),
+		delay: uptimeAlertDelay(Number(interval), Number(downAfter))
+	})}
+	error={errors.downAfter}
+	bind:value={downAfter}
 />
 <NumberField
 	id="uptime-timeout"

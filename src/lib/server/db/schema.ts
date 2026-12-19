@@ -251,6 +251,8 @@ export const uptimeCheck = sqliteTable('uptime_check', {
 	/** The target is on (a site that is not published is not checked); set by every sync. */
 	targetOn: integer('target_on', { mode: 'boolean' }).notNull().default(true),
 	intervalMin: integer('interval_min').notNull().default(5),
+	/** Failed tries in a row after which the target counts as not responding. */
+	downAfter: integer('down_after').notNull().default(2),
 	timeoutMs: integer('timeout_ms').notNull().default(10_000),
 	/** Expected HTTP status; null = any 2xx or 3xx. */
 	expectStatus: integer('expect_status'),

@@ -1,7 +1,28 @@
 // Uptime monitoring vocabulary shared by the server (src/lib/server/uptime.ts) and the pages.
 import type { Tone } from '#lib/components/app/tone.js';
+import * as m from '#lib/paraglide/messages.js';
 
-export const UPTIME_INTERVALS = [1, 5, 15] as const;
+/** How often a monitor can run, in minutes: from every minute to once a day. */
+export const UPTIME_INTERVALS = [1, 5, 15, 30, 60, 240, 720, 1440] as const;
+/** Failed tries in a row after which a monitor counts as not responding. */
+export const UPTIME_DOWN_AFTER = [1, 2, 3, 4, 5] as const;
+
+/** "Every 5 minutes", "Every 4 hours": whole hours are said in hours. */
+export const uptimeIntervalLabel = (minutes: number): string =>
+	minutes >= 60 && minutes % 60 === 0
+		? m.uptime_interval_hours({ hours: minutes / 60 })
+		: m.uptime_interval_option({ minutes });
+
+/**
+ * How long an outage can go unreported: a monitor counts as not responding after `downAfter`
+ * failed tries in a row, so up to that many intervals.
+ */
+export function uptimeAlertDelay(minutes: number, downAfter = 2): string {
+	const total = minutes * downAfter;
+	if (total < 60) return m.uptime_delay_minutes({ minutes: total });
+	if (total < 48 * 60) return m.uptime_delay_hours({ hours: total / 60 });
+	return m.uptime_delay_days({ days: total / 1440 });
+}
 export const UPTIME_RANGES = ['24h', '7d', '30d'] as const;
 export type UptimeRange = (typeof UPTIME_RANGES)[number];
 export type UptimeState = 'unknown' | 'up' | 'down';
@@ -27,6 +48,7 @@ export type UptimeView = {
 	lastMs: number | null;
 	lastError: string | null;
 	interval: number;
+	downAfter: number;
 	timeoutSec: number;
 	expectStatus: number | null;
 	keyword: string | null;

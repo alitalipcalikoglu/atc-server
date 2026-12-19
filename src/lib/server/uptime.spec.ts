@@ -55,6 +55,7 @@ const addCheck = (fields: Record<string, string>) => {
 		name: '',
 		url: '',
 		expectStatus: '',
+		downAfter: '2',
 		keyword: '',
 		...fields
 	});
@@ -119,7 +120,7 @@ describe('targets', () => {
 			interval: 5,
 			timeout: 10
 		};
-		updateCheck({ ...input, expectStatus: null, keyword: null });
+		updateCheck({ ...input, downAfter: 2, expectStatus: null, keyword: null });
 		state.db!.update(site).set({ domains: '["www.new.test","new.test"]' }).run();
 		syncChecks();
 		expect(getCheck(blog)).toMatchObject({
@@ -234,11 +235,25 @@ describe('judging an answer', () => {
 		}
 	});
 
-	it('counts as down only after two failures in a row and as up after one success', () => {
-		expect(nextState({ state: 'up', failures: 0 }, false)).toEqual({ state: 'up', failures: 1 });
-		expect(nextState({ state: 'up', failures: 1 }, false)).toEqual({ state: 'down', failures: 2 });
-		expect(nextState({ state: 'down', failures: 5 }, true)).toEqual({ state: 'up', failures: 0 });
-		expect(nextState({ state: 'unknown', failures: 0 }, false)).toEqual({
+	it('counts as down only after the set failures in a row and as up after one success', () => {
+		const two = { downAfter: 2 };
+		expect(nextState({ ...two, state: 'up', failures: 0 }, false)).toEqual({
+			state: 'up',
+			failures: 1
+		});
+		expect(nextState({ ...two, state: 'up', failures: 1 }, false)).toEqual({
+			state: 'down',
+			failures: 2
+		});
+		expect(nextState({ ...two, state: 'down', failures: 5 }, true)).toEqual({
+			state: 'up',
+			failures: 0
+		});
+		// user request: how many failures make an outage is set per monitor
+		expect(nextState({ downAfter: 1, state: 'up', failures: 0 }, false).state).toBe('down');
+		expect(nextState({ downAfter: 3, state: 'up', failures: 1 }, false).state).toBe('up');
+		expect(nextState({ downAfter: 3, state: 'up', failures: 2 }, false).state).toBe('down');
+		expect(nextState({ ...two, state: 'unknown', failures: 0 }, false)).toEqual({
 			state: 'unknown',
 			failures: 1
 		});

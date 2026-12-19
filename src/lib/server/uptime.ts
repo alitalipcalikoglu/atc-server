@@ -12,6 +12,7 @@ import { fire, resolve } from '#lib/server/notify/events.js';
 import { safeFetch } from '#lib/server/notify/safe-fetch.js';
 import { listSites, parseDomains, type SiteRow } from '#lib/server/sites.js';
 import {
+	UPTIME_DOWN_AFTER,
 	UPTIME_INTERVALS,
 	UPTIME_RANGES,
 	type UptimeRange,
@@ -23,7 +24,6 @@ export type ProbeResult = { ok: boolean; status: number | null; ms: number; erro
 export type Prober = (check: UptimeCheckRow) => Promise<ProbeResult>;
 
 /** Failures in a row before a target counts as down (one lost request is not an outage). */
-export const DOWN_AFTER = 2;
 /** Samples older than this are removed. */
 export const KEEP_DAYS = 30;
 /** Checks run side by side at most this many at once. */
@@ -123,6 +123,10 @@ const checkFields = {
 		.number()
 		.int()
 		.refine((v) => (UPTIME_INTERVALS as readonly number[]).includes(v)),
+	downAfter: z.coerce
+		.number()
+		.int()
+		.refine((v) => (UPTIME_DOWN_AFTER as readonly number[]).includes(v)),
 	timeout: z.coerce.number().int().min(1).max(30),
 	expectStatus: z
 		.union([z.literal(''), z.coerce.number().int().min(100).max(599)])
@@ -206,6 +210,7 @@ export function createCheck(input: NewCheckInput, db: Db = getDb(), now = new Da
 			urlCustom: t ? url !== t.url : false,
 			targetOn: t?.on ?? true,
 			intervalMin: input.interval,
+			downAfter: input.downAfter,
 			timeoutMs: input.timeout * 1000,
 			expectStatus: input.expectStatus,
 			keyword: input.keyword,
@@ -246,6 +251,7 @@ export function updateCheck(input: CheckInput, db: Db = getDb()): void {
 			urlCustom: auto !== null && url !== auto,
 			...(url !== row.url ? { state: 'unknown' as const, failures: 0, since: null } : {}),
 			intervalMin: input.interval,
+			downAfter: input.downAfter,
 			timeoutMs: input.timeout * 1000,
 			expectStatus: input.expectStatus,
 			keyword: input.keyword
@@ -331,14 +337,14 @@ const fakeProbe: Prober = (check) => {
 
 export const defaultProber: Prober = (check) => (fake() ? fakeProbe(check) : realProbe(check));
 
-/** Next state from the previous one and a result: down only after DOWN_AFTER failures in a row. */
+/** Next state from the previous one and a result: down only after the check's failures in a row. */
 export function nextState(
-	prev: Pick<UptimeCheckRow, 'state' | 'failures'>,
+	prev: Pick<UptimeCheckRow, 'state' | 'failures' | 'downAfter'>,
 	ok: boolean
 ): { state: UptimeState; failures: number } {
 	if (ok) return { state: 'up', failures: 0 };
 	const failures = prev.failures + 1;
-	return { state: failures >= DOWN_AFTER ? 'down' : prev.state, failures };
+	return { state: failures >= prev.downAfter ? 'down' : prev.state, failures };
 }
 
 /** The name the notification uses: the site's or app's name. */

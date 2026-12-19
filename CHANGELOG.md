@@ -31,6 +31,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Hatalı imzalar adres başına sınırlanır; her çağrı denetim kaydına yazılır. Uygulama ya da site silinince webhook da kaldırılır.
 
 ### Değişenler
+- İzleme sıklığına 30 dakikada bir, 1 saatte bir, 4 saatte bir, 12 saatte bir ve 24 saatte bir seçenekleri eklendi.
+- Her izlemede kaç başarısız denemeden sonra yanıt vermiyor sayılacağı ayarlanabiliyor (art arda 1–5 deneme, varsayılan 2). Alanın altında, seçilen sıklık ve deneme sayısıyla bir kesintinin bildiriminin ne kadar gecikebileceği yazıyor (ör. 4 saatte bir ve 3 denemede 12 saat).
 - Erişilebilirlik izleme ayrı bir modül oldu: menüde kendi İzleme sayfası var, Siteler'deki İzleme sekmesi kalktı. Artık hiçbir şey kendiliğinden izlenmiyor; İzleme ekle… ile sunucudaki bir site, bir uygulama ya da herhangi bir herkese açık adres eklenir, ad, adres, sıklık, zaman aşımı, beklenen durum kodu ve aranan metinle ayarlanır, aynı yerden düzenlenir, durdurulur ya da silinir. Site ya da uygulama izlemesinde adres boş bırakılırsa hedefin kendi adresini izler. Güncellemede, kendiliğinden eklenmiş ve hiç değiştirilmemiş izlemeler kaldırılır; ayarı değiştirilmiş olanlar kalır.
 - Uygulama sayfasının Ayarlar sekmesinde Uygulama, Süreç, Sağlık denetimi ve Gelişmiş ayrı kartlar oldu, ikişer yan yana duruyor; Gelişmiş artık kapalı bir bölüm değil. Yeni uygulama penceresi aynı alanları tek sütunda göstermeye devam ediyor (aynı bileşen, `cards` seçeneği).
 - Site sayfasında "Erişim ve yönlendirme" ile "Ayarlar" sekmelerindeki kartlar artık yan yana duruyor (geniş ekranda; telefonda alt alta).
