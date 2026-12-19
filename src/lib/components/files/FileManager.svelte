@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { track } from '#lib/loading.svelte.js';
 	// The file manager: breadcrumb, toolbar, listing and the dialogs. The Files page shows it from
 	// "/"; an app's Files tab shows it confined to the app directory (`data.root`) under its own
 	// page (`base`) with prefixed form actions. With `start` it is embedded (a dialog on any page):
@@ -106,7 +107,7 @@
 		search = nextSearch;
 		loading = true;
 		try {
-			const res = await fetch(`/api/files/view${nextSearch}`);
+			const res = await track(fetch(`/api/files/view${nextSearch}`));
 			if (!res.ok) throw new Error(String(res.status));
 			const got = (await res.json()) as FileListData;
 			if (search === nextSearch) view = got;

@@ -186,7 +186,7 @@
 				size: formatBytes(cleanup.failed.bytes)
 			})}
 			confirmLabel={m.apps_release_delete_confirm()}
-			onconfirm={() => void removeFailed()}
+			onconfirm={() => removeFailed()}
 		/>
 	{/if}{/snippet}
 <SectionCard
@@ -340,7 +340,7 @@
 					size: formatBytes(cleanup.orphans.reduce((a, d) => a + (d.bytes ?? 0), 0))
 				})}
 				confirmLabel={m.apps_release_delete_confirm()}
-				onconfirm={() => void removeOrphans()}
+				onconfirm={() => removeOrphans()}
 			/>
 		{/snippet}
 

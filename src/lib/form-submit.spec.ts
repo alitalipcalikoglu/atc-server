@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { FormSubmit, PageSubmit, readResult } from './form-submit.svelte.js';
+import { loading } from './loading.svelte.js';
 
 type Handler = (a: unknown) => Promise<void>;
 /** Sends the form and answers with `result`; returns the mocked `update`. */
@@ -64,5 +65,34 @@ describe('form submit', () => {
 			reset: true,
 			navigate: false
 		});
+	});
+	// regression: deleting an app closed its dialog at once and nothing showed until the list
+	// changed seconds later; the loader runs and the dialog waits until the page shows the result
+	it('is a tracked request until the page data is fetched again', async () => {
+		const seen: string[] = [];
+		const form = new FormSubmit({
+			onok: () => seen.push(`ok pending=${loading.pending}`),
+			onsettled: () => seen.push(`settled pending=${loading.pending}`)
+		});
+		const handler = (await form.enhance({} as never)) as unknown as Handler;
+		expect(loading.pending).toBe(1);
+		let refreshed = false;
+		await handler({
+			result: ok,
+			update: () => {
+				seen.push(`update busy=${form.busy} pending=${loading.pending}`);
+				refreshed = true;
+				return Promise.resolve();
+			}
+		});
+		expect(refreshed).toBe(true);
+		expect(seen).toEqual(['ok pending=1', 'update busy=true pending=1', 'settled pending=1']);
+		expect([form.busy, loading.pending]).toEqual([false, 0]);
+	});
+	it('a page form and a failed request end the tracking too', async () => {
+		await answer(new PageSubmit(), ok);
+		await answer(new FormSubmit(), down);
+		await answer(new PageSubmit(), down);
+		expect(loading.pending).toBe(0);
 	});
 });

@@ -393,7 +393,7 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 	await page.evaluate(() =>
 		Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
 	);
-	await result.getByRole('button', { name: 'Yedeğin yolu değerini kopyala' }).click();
+	await result.getByRole('button', { name: 'Yolu kopyala', exact: true }).click();
 	await expect(page.getByText('Yedeğin yolu kopyalandı')).toBeVisible();
 	// the restored tree opens in a dialog with the embedded file manager, not on the Files page
 	await result.getByRole('button', { name: 'Dosyalarda aç…' }).click();

@@ -3,6 +3,7 @@
 	import SizeField from '#lib/components/app/SizeField.svelte';
 	import { formatBytes } from '#lib/format.js';
 	import { untrack } from 'svelte';
+	import { track } from '#lib/loading.svelte.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import ComboboxField from '#lib/components/app/ComboboxField.svelte';
@@ -97,7 +98,7 @@
 		if (!accountId) return;
 		loadingRepos = true;
 		try {
-			const res = await fetch(`/api/git/repos?account=${encodeURIComponent(accountId)}`);
+			const res = await track(fetch(`/api/git/repos?account=${encodeURIComponent(accountId)}`));
 			const data = (await res.json()) as { repos?: RepoOption[]; error?: string };
 			if (!res.ok || !data.repos) githubError = data.error ?? m.apps_error_invalid();
 			else repos = data.repos;
@@ -115,8 +116,10 @@
 		values.branch = repo.defaultBranch;
 		loadingBranches = true;
 		try {
-			const res = await fetch(
-				`/api/git/branches?account=${encodeURIComponent(values.accountId)}&repo=${encodeURIComponent(fullName)}`
+			const res = await track(
+				fetch(
+					`/api/git/branches?account=${encodeURIComponent(values.accountId)}&repo=${encodeURIComponent(fullName)}`
+				)
 			);
 			const data = (await res.json()) as { branches?: BranchOption[]; error?: string };
 			if (!res.ok || !data.branches) githubError = data.error ?? m.apps_error_invalid();

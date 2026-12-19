@@ -1,5 +1,6 @@
 // What a new container needs from its image: a free name, free host ports and named volumes for the
 // ports and data directories the image's registry config declares.
+import { track } from '#lib/loading.svelte.js';
 
 /** "docker.io/library/postgres:18" → "postgres". */
 export function imageRepo(image: string): string {
@@ -70,7 +71,7 @@ export type ImageInfoResult =
 
 export async function fetchImageInfo(image: string): Promise<ImageInfoResult> {
 	try {
-		const res = await fetch(`/api/docker/image-config?image=${encodeURIComponent(image)}`);
+		const res = await track(fetch(`/api/docker/image-config?image=${encodeURIComponent(image)}`));
 		if (res.ok) return { ok: true, info: (await res.json()) as ImageInfo };
 		return { ok: false, reason: res.status === 404 ? 'not_found' : 'failed' };
 	} catch {

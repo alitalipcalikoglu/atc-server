@@ -52,10 +52,20 @@
 		children?: Snippet<[Record<string, string>]>;
 	} = $props();
 
+	// the dialog stays open, its button turning, until the page shows the result: a deleted row is
+	// gone and a new one is there when it closes. An answer that started a job hands over at once:
+	// the job's own window is the feedback, the page refresh goes on under it
+	const startedJob = (data: Data) => typeof data.jobId === 'string' && data.jobId !== '';
+	const finish = (data: Data) => {
+		onsuccess?.(data);
+		if (!keepOpen) open = false;
+	};
 	const send = new FormSubmit({
 		onok: (data) => {
-			onsuccess?.(data);
-			if (!keepOpen) open = false;
+			if (startedJob(data)) finish(data);
+		},
+		onsettled: (data) => {
+			if (!startedJob(data)) finish(data);
 		}
 	});
 

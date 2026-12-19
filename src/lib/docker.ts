@@ -1,5 +1,6 @@
 // Pure helpers for the Docker pages: state tones, port and image formatting, dialog states.
 import type { Tone } from '#lib/components/app/tone.js';
+import { track } from '#lib/loading.svelte.js';
 
 /** `name[:tag]` or `host[:port]/path[:tag][@digest]`, no spaces or shell characters. */
 export const IMAGE_REF = /^[a-z0-9][A-Za-z0-9_.:/@-]{0,199}$/;
@@ -19,7 +20,7 @@ export type HubTag = { name: string; updatedAt: string | null };
 /** Null when the tags could not be fetched (offline, unknown repository). */
 export async function fetchImageTags(name: string): Promise<HubTag[] | null> {
 	try {
-		const res = await fetch(`/api/docker/tags?image=${encodeURIComponent(name)}`);
+		const res = await track(fetch(`/api/docker/tags?image=${encodeURIComponent(name)}`));
 		if (!res.ok) return null;
 		return ((await res.json()) as { tags: HubTag[] }).tags;
 	} catch {
@@ -30,7 +31,7 @@ export async function fetchImageTags(name: string): Promise<HubTag[] | null> {
 export type VolumeOption = { name: string; driver: string; inUse: boolean };
 export async function fetchVolumes(): Promise<VolumeOption[] | null> {
 	try {
-		const res = await fetch('/api/docker/volumes');
+		const res = await track(fetch('/api/docker/volumes'));
 		if (!res.ok) return null;
 		return ((await res.json()) as { volumes: VolumeOption[] }).volumes;
 	} catch {
@@ -43,11 +44,13 @@ export async function requestVolume(
 	name: string
 ): Promise<{ ok: true } | { ok: false; message: string }> {
 	try {
-		const res = await fetch('/api/docker/volumes', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ name })
-		});
+		const res = await track(
+			fetch('/api/docker/volumes', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ name })
+			})
+		);
 		if (res.ok) return { ok: true };
 		const body = (await res.json().catch(() => ({}))) as { message?: string };
 		return { ok: false, message: body.message ?? String(res.status) };
@@ -401,7 +404,7 @@ export const textareaLines = (text: string): string[] =>
 /** The compose text of a stack (GET /api/docker/stacks/:name/compose); null when it cannot be read. */
 export async function fetchStackCompose(name: string): Promise<string | null> {
 	try {
-		const res = await fetch(`/api/docker/stacks/${encodeURIComponent(name)}/compose`);
+		const res = await track(fetch(`/api/docker/stacks/${encodeURIComponent(name)}/compose`));
 		if (!res.ok) return null;
 		const body = (await res.json()) as { compose?: unknown };
 		return typeof body.compose === 'string' ? body.compose : null;

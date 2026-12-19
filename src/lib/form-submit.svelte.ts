@@ -4,6 +4,7 @@
 import type { ActionResult, SubmitFunction } from '$app/forms';
 import { toast } from 'svelte-sonner';
 import * as m from '#lib/paraglide/messages.js';
+import { begin } from '#lib/loading.svelte.js';
 
 type Data = Record<string, unknown>;
 type Options = {
@@ -11,10 +12,14 @@ type Options = {
 	onstart?: () => void;
 	/** The action answered `ok`; called before the page data is fetched again. */
 	onok?: (data: Data) => void;
+	/** The action answered `ok` and the page shows its result (the data was fetched again). */
+	onsettled?: (data: Data) => void;
 	/** Anything else, after `error` and `fieldErrors` were set. */
 	onerror?: (error: string, data: Data | undefined) => void;
 	/** Fetch the page data again: after a success (default), whatever the answer, or not at all. */
 	refresh?: 'ok' | 'always' | 'never';
+	/** The request and its refresh are over, however it went. */
+	onend?: () => void;
 };
 
 /** The answer of an action, with a message for every way it can fail. */
@@ -54,47 +59,77 @@ export class FormSubmit {
 	}
 
 	enhance: SubmitFunction = () => {
-		const { onstart, onok, onerror, refresh = 'ok' } = this.#options;
+		const { onstart } = this.#options;
 		this.busy = true;
 		this.clear();
 		onstart?.();
+		// the global loader runs from the click until the page shows the result
+		const end = begin();
 		return async ({ result, update }) => {
-			this.busy = false;
-			if (result.type === 'redirect') return update({ reset: false });
-			// `navigate: false` everywhere: a dialog that posts to another page's action (the panel
-			// home's setup dialogs) stays where it is instead of following the result to that page
-			const answer = readResult(result);
-			if (answer.ok) onok?.(answer.data);
-			else {
-				this.error = answer.error;
-				this.fieldErrors = answer.fieldErrors;
-				onerror?.(answer.error, result.type === 'error' ? undefined : result.data);
+			try {
+				await this.#settle(result, update);
+			} finally {
+				this.busy = false;
+				end();
+				this.#options.onend?.();
 			}
-			// an `error` result must not reach update(): it would replace the page with the error page
-			if (result.type !== 'error' && (refresh === 'always' || (refresh === 'ok' && answer.ok)))
-				await update({ reset: false, navigate: false });
 		};
 	};
+
+	async #settle(
+		result: ActionResult,
+		update: (opts?: { reset?: boolean; navigate?: boolean }) => Promise<void>
+	): Promise<void> {
+		const { onok, onsettled, onerror, refresh = 'ok' } = this.#options;
+		if (result.type === 'redirect') return update({ reset: false });
+		// `navigate: false` everywhere: a dialog that posts to another page's action (the panel
+		// home's setup dialogs) stays where it is instead of following the result to that page
+		const answer = readResult(result);
+		if (answer.ok) onok?.(answer.data);
+		else {
+			this.error = answer.error;
+			this.fieldErrors = answer.fieldErrors;
+			onerror?.(answer.error, result.type === 'error' ? undefined : result.data);
+		}
+		// an `error` result must not reach update(): it would replace the page with the error page
+		if (result.type !== 'error' && (refresh === 'always' || (refresh === 'ok' && answer.ok)))
+			await update({ reset: false, navigate: false });
+		if (answer.ok) onsettled?.(answer.data);
+	}
 }
 
 export class PageSubmit {
 	busy = $state(false);
 	#reset: boolean;
+	#onend: (() => void) | undefined;
 
 	constructor({
-		reset = false
-	}: { /** Empty the fields after a success. */ reset?: boolean } = {}) {
+		reset = false,
+		onend
+	}: {
+		/** Empty the fields after a success. */
+		reset?: boolean;
+		/** The request and its refresh are over, however it went. */
+		onend?: () => void;
+	} = {}) {
 		this.#reset = reset;
+		this.#onend = onend;
 	}
 
 	enhance: SubmitFunction = () => {
 		this.busy = true;
+		const end = begin();
 		return async ({ result, update }) => {
-			// update() would replace the page, and what was typed, with the error page
-			if (result.type === 'error')
-				toast.error(result.status === 403 ? m.form_refused() : m.form_send_failed());
-			else await update({ reset: this.#reset, navigate: false });
-			this.busy = false;
+			try {
+				// update() would replace the page, and what was typed, with the error page
+				if (result.type === 'error')
+					toast.error(result.status === 403 ? m.form_refused() : m.form_send_failed());
+				else await update({ reset: this.#reset, navigate: false });
+			} finally {
+				this.busy = false;
+				end();
+				this.#onend?.();
+			}
 		};
 	};
 }

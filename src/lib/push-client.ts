@@ -3,6 +3,7 @@
 // reset): sends signed with the new key to a subscription made with the old one are refused by the
 // push service (HTTP 400/403), so a subscription made with another key is replaced.
 import { sameKey, urlBase64ToBytes } from '#lib/notifications.js';
+import { track } from '#lib/loading.svelte.js';
 
 const JSON_HEADERS = { 'content-type': 'application/json' };
 
@@ -11,20 +12,24 @@ export const pushSupported = (): boolean =>
 
 export async function savePush(sub: PushSubscription): Promise<boolean> {
 	const json = sub.toJSON();
-	const res = await fetch('/api/push', {
-		method: 'POST',
-		headers: JSON_HEADERS,
-		body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys })
-	});
+	const res = await track(
+		fetch('/api/push', {
+			method: 'POST',
+			headers: JSON_HEADERS,
+			body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys })
+		})
+	);
 	return res.ok;
 }
 
 export async function dropPush(endpoint: string): Promise<void> {
-	await fetch('/api/push', {
-		method: 'DELETE',
-		headers: JSON_HEADERS,
-		body: JSON.stringify({ endpoint })
-	});
+	await track(
+		fetch('/api/push', {
+			method: 'DELETE',
+			headers: JSON_HEADERS,
+			body: JSON.stringify({ endpoint })
+		})
+	);
 }
 
 /** This browser's subscription for the panel's key: one made with another key is replaced. */

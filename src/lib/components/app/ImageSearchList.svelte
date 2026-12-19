@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { track } from '#lib/loading.svelte.js';
 	// Docker Hub hits for a search an ImageSearchField asks for (Enter in the field or "İmaj bul"):
 	// the repository part only, a tag stays local; a hit fills the field.
 	import StarIcon from '@lucide/svelte/icons/star';
@@ -45,7 +46,7 @@
 		searching = true;
 		failed = false;
 		try {
-			const res = await fetch(`/api/docker/search?q=${encodeURIComponent(q)}`);
+			const res = await track(fetch(`/api/docker/search?q=${encodeURIComponent(q)}`));
 			if (!res.ok) throw new Error(String(res.status));
 			const data = (await res.json()) as { images: ImageHit[] };
 			if (q !== query) return;

@@ -2,6 +2,7 @@
 	import type { Component, Snippet } from 'svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 
 	let {
@@ -23,6 +24,7 @@
 		/** Impact text: what disappears, what restarts, what is kept. */
 		description: string;
 		confirmLabel: string;
+		/** A promise keeps the dialog open until it settles. */
 		onconfirm: () => unknown;
 		/** Bound by callers that open the dialog from a menu item instead of the trigger. */
 		open?: boolean;
@@ -37,6 +39,22 @@
 		/** Ghost icon in the text colour instead of red: an everyday action such as signing out. */
 		neutral?: boolean;
 	} = $props();
+
+	let busy = $state(false);
+	async function proceed(): Promise<void> {
+		const work = onconfirm();
+		if (!(work instanceof Promise)) {
+			open = false;
+			return;
+		}
+		busy = true;
+		try {
+			await work;
+		} finally {
+			busy = false;
+			open = false;
+		}
+	}
 </script>
 
 <AlertDialog.Root bind:open>
@@ -78,15 +96,19 @@
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.action_cancel()}</AlertDialog.Cancel>
-			<!-- bits-ui's Action does not close the dialog itself: close it here, the work goes on -->
-			<AlertDialog.Action
-				class="bg-destructive text-on-accent hover:bg-destructive/90"
-				onclick={() => {
-					open = false;
-					void onconfirm();
-				}}
-			>
-				{confirmLabel}
+			<!-- bits-ui's Action does not close the dialog itself: work that answers with a promise keeps
+			     it open, the button turning, until the page shows the result; anything else closes it -->
+			<AlertDialog.Action>
+				{#snippet child({ props })}
+					<LoadingButton
+						{...props}
+						loading={busy}
+						class="tap bg-destructive text-on-accent hover:bg-destructive/90"
+						onclick={proceed}
+					>
+						{confirmLabel}
+					</LoadingButton>
+				{/snippet}
 			</AlertDialog.Action>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>

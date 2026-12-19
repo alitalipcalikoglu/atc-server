@@ -46,15 +46,22 @@
 	} = $props();
 
 	let form: HTMLFormElement | undefined = $state();
+	// the confirm dialog waits for this: the post and the page refresh after it
+	let ended: (() => void) | null = null;
+	const onend = (): void => {
+		ended?.();
+		ended = null;
+	};
 	const own = new FormSubmit({
 		refresh: 'always',
+		onend,
 		onok: (data) => {
 			const text = done?.(data);
 			if (text) toast.success(text);
 		},
 		onerror: (error, data) => (failed ? failed(error, data) : toast.error(error))
 	});
-	const inPage = new PageSubmit();
+	const inPage = new PageSubmit({ onend });
 	const send = $derived(done || failed ? own : inPage);
 </script>
 
@@ -73,6 +80,11 @@
 		{iconComponent}
 		{ghost}
 		{neutral}
-		onconfirm={() => form?.requestSubmit()}
+		onconfirm={() =>
+			new Promise<void>((resolve) => {
+				if (!form) return resolve();
+				ended = resolve;
+				form.requestSubmit();
+			})}
 	/>
 </form>

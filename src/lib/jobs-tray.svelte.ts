@@ -3,6 +3,7 @@
 // It is also what tells the page that a job ended, whether its window is open or not.
 import { invalidateAll } from '$app/navigation';
 import { jobsEnded, type JobSummary } from '#lib/jobs.js';
+import { track } from '#lib/loading.svelte.js';
 
 let jobs = $state.raw<JobSummary[]>([]);
 let loaded = $state(false);
@@ -23,7 +24,7 @@ export const jobsTray = {
 	/** Asks the server to stop a job; its end arrives through its stream. */
 	async cancel(id: string): Promise<boolean> {
 		try {
-			return (await fetch(`/api/jobs/${id}/cancel`, { method: 'POST' })).ok;
+			return (await track(fetch(`/api/jobs/${id}/cancel`, { method: 'POST' }))).ok;
 		} catch {
 			return false;
 		}

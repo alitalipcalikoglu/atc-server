@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { begin } from '#lib/loading.svelte.js';
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
@@ -52,7 +53,9 @@
 	class="flex flex-col gap-4"
 	use:enhance={() => {
 		busy = true;
+		const end = begin();
 		return async ({ result, update }) => {
+			end();
 			// A successful verification lands on a fresh document: the target page (the terminal) may
 			// carry a different Content-Security-Policy than this one, and a client-side navigation
 			// would keep ours.

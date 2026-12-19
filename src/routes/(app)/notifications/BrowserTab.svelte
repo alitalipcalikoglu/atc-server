@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { track } from '#lib/loading.svelte.js';
 	import { invalidateAll } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -52,7 +53,7 @@
 				pushState = 'off';
 				return;
 			}
-			const res = await fetch('/api/push');
+			const res = await track(fetch('/api/push'));
 			const body = (await res.json()) as { endpoints: string[] };
 			pushState = body.endpoints.includes(sub.endpoint) ? 'on' : 'off';
 		} catch {

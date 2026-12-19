@@ -408,8 +408,22 @@ ownTest(
 		await expect(del).toContainText(`app-${id}`);
 		await expect(del).toContainText(`/srv/apps/${id}`);
 		await expect(del).toContainText('devre dışı bırakılır');
-		await del.getByRole('button', { name: 'Uygulamayı sil', exact: true }).click();
+		// regression: the confirm closed at once; it now waits, its button turning, for the answer
+		let release = (): void => undefined;
+		const held = new Promise<void>((r) => (release = r));
+		const deleting = (url: URL) => url.search.endsWith('/delete');
+		await page.route(deleting, async (route) => {
+			await held;
+			await route.continue();
+		});
+		const submit = del.getByRole('button', { name: 'Uygulamayı sil', exact: true });
+		await submit.click();
+		await expect(page.getByTestId('global-loader')).toHaveAttribute('data-state', 'loading');
+		await expect(del).toBeVisible();
+		await expect(submit).toHaveAttribute('aria-busy', 'true');
+		release();
 		await expect(page).toHaveURL(/\/apps$/);
+		await page.unroute(deleting);
 		await expect(appRow(page, id)).toHaveCount(0);
 	}
 );
@@ -516,9 +530,25 @@ ownTest('deletes an app from the list with a confirm', async ({ own }, t) => {
 	await expect(confirm).toContainText(`/srv/apps/${id}`);
 	await confirm.getByRole('button', { name: 'Vazgeç' }).click();
 	await expect(row).toBeVisible();
+	// regression: the dialog closed at once and nothing showed until the list changed; now the
+	// button turns and the global loader runs until the page shows the app gone
+	let release = (): void => undefined;
+	const held = new Promise<void>((r) => (release = r));
+	await page.route('**/__data.json*', async (route) => {
+		await held;
+		await route.continue();
+	});
 	await rowMenu(row, 'Uygulamayı sil…');
-	await confirm.getByRole('button', { name: 'Uygulamayı sil', exact: true }).click();
+	const submit = confirm.getByRole('button', { name: 'Uygulamayı sil', exact: true });
+	await submit.click();
+	await expect(page.getByTestId('global-loader')).toHaveAttribute('data-state', 'loading');
+	await expect(confirm).toBeVisible();
+	await expect(submit).toBeDisabled();
+	release();
+	await expect(confirm).toBeHidden();
 	await expect(row).toHaveCount(0);
+	await expect(page.getByTestId('global-loader')).toHaveAttribute('data-state', 'idle');
+	await page.unroute('**/__data.json*');
 });
 
 ownTest(

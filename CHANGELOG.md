@@ -20,6 +20,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Geliştirme
 - Performans bütçesi testi (`npm run test:budget`, tam testte de koşar): sayfaların yüklediği JavaScript (sıkıştırılmış) sabit sınırların altında kalmalı; aşılırsa test en büyük dosyaları sayar.
 
+### Düzeltilenler
+- Silme ve onay pencereleri artık iş bitene kadar açık kalıyor: düğme dönüyor, üstteki yükleme çubuğu ilerliyor; pencere ancak liste güncellendiğinde kapanıyor. Önceden uygulama silinirken pencere hemen kapanıyor, birkaç saniye hiçbir şey olmamış gibi görünüyordu.
+- Bütün form gönderimleri (kaydet, sil, başlat, durdur…) ve kullanıcının başlattığı okumalar (günlük, geçmiş, depo ve dal listesi, imaj arama, dosya gezgini…) üstteki yükleme çubuğunu gösteriyor; sayfa verisi yeniden gelene kadar sürüyor.
+
 ## [1.18.6] - 2026-12-18
 
 ### Düzeltilenler

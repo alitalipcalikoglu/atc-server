@@ -23,7 +23,8 @@
 	variant="outline"
 	size={text ? 'default' : 'icon'}
 	class="tap"
-	aria-label={m.copy_label({ label })}
+	aria-label={text ? undefined : m.copy_label({ label })}
+	title={m.copy_label({ label })}
 	onclick={copy}
 >
 	<CopyIcon />{#if text}{text}{/if}

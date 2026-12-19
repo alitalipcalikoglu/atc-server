@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { track } from '#lib/loading.svelte.js';
 	// Uptime of every site (through its domain) and app (on its port): state, uptime over a day, a
 	// week and a month, the last response time; a check can be changed, run now or turned off.
 	import { toast } from 'svelte-sonner';
@@ -81,7 +82,7 @@
 
 	async function load(c: UptimeView, r: UptimeRange): Promise<void> {
 		points = null;
-		const res = await fetch(`/api/uptime/${encodeURIComponent(c.id)}?range=${r}`);
+		const res = await track(fetch(`/api/uptime/${encodeURIComponent(c.id)}?range=${r}`));
 		if (!res.ok) {
 			points = [];
 			return;

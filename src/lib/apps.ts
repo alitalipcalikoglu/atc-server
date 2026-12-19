@@ -1,5 +1,6 @@
 // Pure helpers for the apps UI: process status, form values, argument lists and recipe editing.
 import type { Tone } from '#lib/components/app/tone.js';
+import { track } from '#lib/loading.svelte.js';
 
 export type ProcessSummary = {
 	status: string;
@@ -206,7 +207,7 @@ export function diskLimitMb(value: string | number | null, unit: string): number
 /** The log of a deploy (GET /api/deploys/:id/log); empty when it cannot be read. */
 export async function fetchDeployLog(id: number): Promise<string> {
 	try {
-		const res = await fetch(`/api/deploys/${id}/log`);
+		const res = await track(fetch(`/api/deploys/${id}/log`));
 		if (!res.ok) return '';
 		const body = (await res.json()) as { log?: unknown };
 		return typeof body.log === 'string' ? body.log : '';

@@ -2,6 +2,7 @@
 // password generator, snapshot/run classification and the "needs attention" rule of the home page.
 import type { Tone } from '#lib/components/app/tone.js';
 import * as m from '#lib/paraglide/messages.js';
+import { track } from '#lib/loading.svelte.js';
 
 export const BACKUP_TABS = ['overview', 'snapshots', 'plan', 'repository'] as const;
 export type BackupTab = (typeof BACKUP_TABS)[number];
@@ -236,7 +237,7 @@ export const SNAPSHOT_LIMIT = 200;
 /** The log of a run (GET /api/backups/runs/:id/log); empty when it cannot be read. */
 export async function fetchRunLog(runId: number): Promise<string> {
 	try {
-		const res = await fetch(`/api/backups/runs/${runId}/log`);
+		const res = await track(fetch(`/api/backups/runs/${runId}/log`));
 		if (!res.ok) return '';
 		const body = (await res.json()) as { log?: unknown };
 		return typeof body.log === 'string' ? body.log : '';
