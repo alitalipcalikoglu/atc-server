@@ -1,5 +1,15 @@
 # ATC Server — Proje durumu
 
+## Sıradaki işler (2026-12-19, kullanıcı: "hepsini yap bitir")
+
+Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hedefli testler + yerel commit, faz sonunda tam kapı + push; sürümde ekran görüntüleri + CHANGELOG + etiket.
+
+1. **38d → 1.20.0**: sürüm numarası yükseltildi, ekran görüntüleri yeniden alınıyor; tam kapı, `scripts/release.sh --publish`. Canlı VM'e kur, sağlık ve joker sertifika ekranını kontrol et. Gerçek Cloudflare token'ıyla canlı deneme kullanıcıdan token gelince.
+2. **43 performans** (ilke: panel + ajan sunucudan az kaynak alır). Sıra: 43o ölçüm altyapısı ve kaynak bütçesi (boşta RSS/CPU, DB boyutu, 24 s dayanıklılık) → 43f tek Docker istatistik toplayıcısı (ajanda eşzamanlılık sınırı, panelde kısa önbellek; kapsayıcı geçmişi ve sayfa aynı kaynaktan) → 43g ortak pm2 önbelleği, toplu sorgular, bellek uyarısında tek sorgu → 43a izleme özetleri (ham 2 gün, saatlik/günlük, oranlar özetlerden) → 43j görev geçmişi (son çalışma tek sorgu, listede çıktı yok) → 43b önbellek sınırı/LRU/temizlik → 43e SSE kuyruk sınırı, son değer, günlükte devam → 43d zaman aşımında `agent.cancel`, ajan eşzamanlılık sınırı/öncelik → 43h izleme işçi kuyruğu → 43c sayfalı `fs.list` → 43i paralel yükleyiciler → 43k grafik dinamik import → 43l terminal CSS/eklentileri tembel → 43m sanal kaydırma → 43n arka plandaki sekmede yenileme/akış durur (`whenVisible`). Sonra sürüm.
+3. **40 WireGuard → 1.21.0**: 40a kurulum (wg0, alt ağ, UDP portu, güvenlik duvarı izni; split tunnel) → 40b cihazlar (ekle/sil/aç/kapat, QR + `.conf` bir kez, durum/son el sıkışma/trafik) → 40c özel DNS (VPN adresinde, yalnız tünele) → 40d site/uygulama bazında "Yalnızca VPN" + cihaz seçimi (Caddy `remote_ip`, ufw ile port yalnız wg0+yerel, Docker yayınları 127.0.0.1 + `DOCKER-USER`, VPN kapalıyken kapalı kalır; panel/SSH için de, kilitlenme koruması) → 40e E2E, görüntüler, belgeler, sürüm.
+4. **41 REST API ve API anahtarları**: kapsamlı anahtarlar (özeti saklanır, bir kez gösterilir, bitiş, IP listesi, son kullanım), `/api/v1/*` Bearer, hız sınırı, denetim kaydı, mevcut servis fonksiyonları, OpenAPI belgesi + panel sayfası, curl örnekleri. Sürüm.
+5. **42 Uygulama mağazası**: şablon soyutlaması (`app.json` + `compose.yaml` + logo; alan türleri, gizli değer üretimi, web servisi/port, birimler, notlar), yerleşik katalog (WordPress, Nextcloud, n8n, Grafana…), kullanıcı kataloğu (Git/URL, özet doğrulama), panelden şablon ekleme/düzenleme (şema doğrulamalı editör), kurulum mevcut compose altyapısıyla (gizli değerler şifreli, isteğe bağlı site + HTTPS, yedeğe girer), güncelleme (önce yedek), kaldırma. Sürüm.
+
 ## Fazlar
 
 | # | Faz | Durum |
@@ -43,10 +53,16 @@
 | 35 | Uygulama başına kaynak geçmişi | tamam (2026-12-19) |
 | 36 | Site ayarları | tamam (2026-12-19) |
 | 37 | Zamanlanmış görevler | tamam (2026-12-19) |
-| 38 | DNS sağlayıcı + joker sertifika | sürüyor |
+| 38 | DNS sağlayıcı + joker sertifika | tamam (2026-12-19), 1.20.0 |
+| 39 | Docker kaynak geçmişi | tamam (2026-12-19), 1.20.0 |
+| 43 | Performans | sırada (38d'den sonra) |
+| 40 | WireGuard VPN + site/uygulama bazında VPN erişimi | bekliyor |
+| 41 | REST API ve API anahtarları | bekliyor |
+| 42 | Uygulama mağazası | bekliyor |
 
 ## Karar kaydı
 
+- 2026-12-19 — Kullanıcı kararı (ilke): en önemli optimizasyon hedefi panelin (panel + ajan) yönettiği uygulamalardan olabildiğince az kaynak tüketmesi; arayüz hızı ikinci. Ölçütler: sabit bellek (veri ve süre arttıkça büyümeyen RSS, sınırlı önbellek ve kuyruklar), veri miktarından bağımsız sorgular (her liste/özet sorgusu indeksli ve sınırlı, ham satır taraması yok), kontrollü arka plan işleri (eşzamanlılık sınırı, düşük öncelik, iptal), merkezi metrik toplama (her kaynak bir kez, tek toplayıcıdan; sayfalar ve geçmiş aynı veriyi okur). Yeni her özellik bu ölçütlere uyar.
 - 2026-12-19 — Kullanıcı istedi: Docker kapsayıcı kaynak geçmişi (faz 39) ve WireGuard VPN, site/uygulama bazında yalnız-VPN erişimiyle (faz 40). Split tunnel varsayılan; VPN kapalıyken özel uygulamalar kapalı kalır (izin listesi, kapalı başarısızlık). Sıra: 38c → 39 → 38d (1.20.0) → 40 (1.21.0).
 - 2026-12-19 — Düzeltmeler: görev çalışmalarında kalıcı "en son alınan" zamanı, kuyruk kaydı iş başlayınca silinir (durum + yeniden deneme), elle sürüm geçişinde şema denetimi ve başarısızlıkta otomatik dönüş, izleme sonucunda ayar karşılaştırması.
 - 2026-12-14 — Ürün: herhangi bir Ubuntu sunucuya tek komutla kurulan panel; demo VM ilk test ortamı.
