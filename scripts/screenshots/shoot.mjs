@@ -24,6 +24,7 @@ const SHOTS = [
 	['uygulamalar', 'Uygulamalar', '/apps'],
 	['uygulamalar-yeni', 'Uygulamalar › Yeni uygulama', '/apps', 'Yeni uygulama…'],
 	['uygulama', 'Uygulama ayrıntısı', '/apps/blog'],
+	['uygulama-ortam', 'Uygulama › Çalışma ortamı', '/apps/blog', 'Çalışma ortamı…'],
 	['uygulama-dagitim', 'Uygulama › Dağıtım', '/apps/blog?tab=deploy'],
 	[
 		'uygulama-otomatik-dagitim',

@@ -1,0 +1,1 @@
+ALTER TABLE `app` ADD `start_after_deploy` integer DEFAULT true NOT NULL;

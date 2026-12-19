@@ -3,7 +3,6 @@
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import LinkedSitesCard from '#lib/components/app/LinkedSitesCard.svelte';
-	import ListIcon from '@lucide/svelte/icons/list';
 	import {
 		isRunning,
 		type ActiveDocker,
@@ -19,7 +18,7 @@
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
-	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import EnvTable from '#lib/components/app/EnvTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import SwitchField from '#lib/components/app/SwitchField.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
@@ -88,8 +87,6 @@
 		{ label: m.docker_kv_restart_policy(), value: detail.restartPolicy || none(), mono: true },
 		{ label: m.docker_kv_health(), value: healthLabel(detail.health) }
 	]);
-
-	type EnvVar = Detail['env'][number];
 </script>
 
 {#if container.state === 'restarting'}
@@ -150,25 +147,12 @@
 		description={m.docker_env_desc()}
 		tools={detail.env.some((e) => e.secret) ? envTools : undefined}
 	>
-		<RecordTable
+		<EnvTable
 			label={m.docker_env_title()}
 			testid="env-table"
-			items={detail.env}
-			empty={{
-				icon: ListIcon,
-				title: m.docker_env_empty_title(),
-				description: m.docker_env_empty_desc()
-			}}
-			rowKey={(e: EnvVar) => e.key}
-			row={(e: EnvVar) => ({ 'data-env-key': e.key })}
-			columns={[
-				{ label: m.docker_col_env_key(), mono: true, text: (e: EnvVar) => e.key },
-				{
-					label: m.docker_col_env_value(),
-					mono: true,
-					text: (e: EnvVar) => (e.secret && !reveal ? '••••••••' : e.value)
-				}
-			]}
+			env={detail.env}
+			{reveal}
+			empty={{ title: m.docker_env_empty_title(), description: m.docker_env_empty_desc() }}
 		/>
 	</SectionCard>
 </CardGrid>

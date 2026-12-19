@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { tailLines } from './pm2.ts';
+import { parseEnviron, tailLines } from './pm2.ts';
 
 test('the log of a start leaves out what was there before it', async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'atc-pm2-'));
@@ -16,4 +16,9 @@ test('the log of a start leaves out what was there before it', async () => {
 	expect(await tailLines(file, 10, old.length + 18)).toEqual([]);
 	expect(await tailLines(file, 10, 999)).toEqual(['old error', 'new 1', 'new 2', 'new 3']);
 	await rm(dir, { recursive: true });
+});
+
+test('a process environment block becomes KEY=value entries', () => {
+	const block = Buffer.from('PATH=/usr/bin\0EMPTY=\0A=b=c\0garbage\0\0');
+	expect(parseEnviron(block)).toEqual(['PATH=/usr/bin', 'EMPTY=', 'A=b=c']);
 });

@@ -35,6 +35,7 @@ import {
 	appSource,
 	envToText,
 	lastOkCommit,
+	lastStartedWith,
 	listDeploySummaries
 } from '#lib/server/apps.js';
 import { fileActions } from '#lib/server/file-actions.js';
@@ -138,6 +139,8 @@ export const load: PageServerLoad = async (event) => {
 					}
 				: { kind: 'archive' as const },
 		recipe: tab === 'deploy' ? appRecipe(row) : [],
+		startAfterDeploy: row.startAfterDeploy,
+		startedWith: tab === 'deploy' ? lastStartedWith(row.id) : null,
 		lastCommit: tab === 'deploy' ? lastOkCommit(row.id, 'app') : null,
 		hook: tab === 'deploy' ? hookView('app', row.id, event.url.origin) : null,
 		releases:

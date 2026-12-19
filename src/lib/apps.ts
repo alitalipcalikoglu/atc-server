@@ -221,3 +221,15 @@ export const NODE_ENV_PRESETS = ['production', 'development'] as const;
 
 /** The actor of deploys a git push started (`src/lib/server/deploy-hooks.ts`). */
 export const AUTO_DEPLOY_ACTOR = 'auto-deploy';
+
+/** Variables pm2 itself puts into a process's environment (its own bookkeeping, not the app's). */
+const PM2_OWN = new Set([
+	'NODE_APP_INSTANCE',
+	'NODE_CHANNEL_FD',
+	'NODE_CHANNEL_SERIALIZATION_MODE',
+	'PM2_HOME',
+	'PM2_JSON_PROCESSING',
+	'PM2_USAGE'
+]);
+/** pm2 copies its process settings (`pm_id`, `exec_mode`, the process name…) as lower-case names. */
+export const isPm2Variable = (key: string): boolean => PM2_OWN.has(key) || /[a-z:]/.test(key);

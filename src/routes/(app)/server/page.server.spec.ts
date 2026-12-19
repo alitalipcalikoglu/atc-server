@@ -9,6 +9,7 @@ const monitor = vi.hoisted(() => ({
 }));
 vi.mock('#lib/server/monitor.js', () => monitor);
 vi.mock('#lib/server/config.js', () => ({ config: { AGENT_SOCKET: '/run/atc/agent.sock' } }));
+vi.mock('#lib/server/auth/guard.js', () => ({ requireSudo: vi.fn() }));
 const settings = vi.hoisted(() => ({ loadSystemSettings: vi.fn() }));
 vi.mock('#lib/server/system-settings.js', () => settings);
 vi.mock('#lib/server/system-settings-actions.js', () => ({
@@ -32,6 +33,11 @@ vi.mock('#lib/server/remote-disks.js', () => ({ listRemoteDisks: () => Promise.r
 vi.mock('#lib/server/disk-quota.js', () => ({ quotaStatus: () => Promise.resolve(null) }));
 vi.mock('#lib/server/system-updates-view.js', () => ({
 	systemUpdatesView: () => Promise.resolve({ updates: { packages: [] }, upgradeJobId: null })
+}));
+// the tasks tab reads the database: the page's other tabs are tested here
+vi.mock('#lib/server/task-actions.js', () => ({
+	loadTasks: vi.fn(),
+	taskActions: {}
 }));
 vi.mock('#lib/server/remote-disk-actions.js', () => ({
 	diskSaveAction: vi.fn(),

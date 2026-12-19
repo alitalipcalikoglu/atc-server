@@ -5,6 +5,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ## [Unreleased]
 
 ### Eklenenler
+- Uygulamanın Genel bakış sekmesinde "pm2 sürecini sil…": uygulamanın pm2 süreçleri durdurulup pm2 listesinden silinir, dosyalar, sürümler ve ayarlar kalır. Süreç yokken aynı yerde "Başlat…" çıkar; başlatma, başlatılacak dosyayı (başlangıç dosyası, ecosystem, package.json, derleme çıktısı) yeniden arar ve süreçleri yeni plana göre kurar.
+- Uygulamanın Genel bakış sekmesinde "Çalışma ortamı…" düğmesi: çalışan sürecin gerçekte hangi ortam değişkenleriyle başladığını sistemden okuyup gösterir (her süreç ve örnek ayrı). Gizli görünen değerler noktalı gelir, anahtarla açılır; pm2'nin kendi değişkenleri ayrı bir anahtarla gösterilir; ada ve değere göre aranabilir.
 - Zamanlanmış görevler (Sunucu › Zamanlanmış görevler): bir komutu hazır zamanlamayla (5 dakikada bir, saatlik, günlük, haftalık, aylık) ya da cron ifadesiyle düzenli çalıştırın. Bir uygulamaya bağlanan görev o uygulamanın kullanıcısı, klasörü ve ortam değişkenleriyle çalışır.
 - Her çalışmanın başlangıcı, süresi, sonucu ve çıktısı görevin geçmişinde; son 50 çalışma saklanır. Görev elle de çalıştırılabilir, duraklatılıp sürdürülebilir. Önceki çalışma bitmeden yenisi başlamaz; zaman aşımını geçen çalışma durdurulur.
 - Başarısız çalışmada bildirim gönderilir (isteğe göre her çalışmada ya da hiç); sonraki başarılı çalışma sorunu kapatır.
@@ -28,13 +30,18 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Sürümler listesinde push ile başlayan dağıtımlar "Git (push ile)" diye görünür. Son çağrının sonucu kartta görünür; gizli değer yenilenebilir.
 - Hatalı imzalar adres başına sınırlanır; her çağrı denetim kaydına yazılır. Uygulama ya da site silinince webhook da kaldırılır.
 
-### Geliştirme
-- Grafik ve izleme dönem adları (1 saat, 24 saat, 7 gün, 30 gün) tek yerden geliyor; Sunucu, İzleme ve uygulama grafikleri aynı adları kullanıyor.
-- Performans bütçesi testi (`npm run test:budget`, tam testte de koşar): sayfaların yüklediği JavaScript (sıkıştırılmış) sabit sınırların altında kalmalı; aşılırsa test en büyük dosyaları sayar.
+### Değişenler
+- Uygulamanın Dağıtım sekmesinde dağıtım adımları artık açık geliyor; görmek için düğmeye basmak gerekmiyor.
+- Dağıtım adımlarının sonunda sabit bir "Başlat (pm2)" satırı var: son dağıtımda neyin başlatıldığını (ör. `package.json`, `ecosystem.config.cjs (web, worker)`) ve neyin hangi sırayla arandığını gösterir. Satırdaki "Dağıtımdan sonra başlat" anahtarı kapatılırsa dağıtım kurar, derler ve yeni sürümü bağlar ama uygulamayı başlatmaz; başlatma Genel bakış'tan yapılır. Geri alma ve yedekten dönme her zaman başlatır.
 
 ### Düzeltilenler
 - Silme ve onay pencereleri artık iş bitene kadar açık kalıyor: düğme dönüyor, üstteki yükleme çubuğu ilerliyor; pencere ancak liste güncellendiğinde kapanıyor. Önceden uygulama silinirken pencere hemen kapanıyor, birkaç saniye hiçbir şey olmamış gibi görünüyordu.
 - Bütün form gönderimleri (kaydet, sil, başlat, durdur…) ve kullanıcının başlattığı okumalar (günlük, geçmiş, depo ve dal listesi, imaj arama, dosya gezgini…) üstteki yükleme çubuğunu gösteriyor; sayfa verisi yeniden gelene kadar sürüyor.
+- Uygulamayı Genel bakış'tan yeniden başlatmak ya da durdurduktan sonra başlatmak artık Ortam sekmesinde kaydedilen değişkenleri uygular. Önceden düz bir `pm2 restart` yapılıyordu ve yeni değerler ancak bir sonraki dağıtımda sürece geçiyordu. Yeniden başlatma artık dağıtımın son adımıyla aynı şekilde (aynı başlangıç dosyası kuralı, güncel ortam, bellek sınırı ve örnek sayısı) şu anki sürümü başlatır; kod çekmez, kurmaz, derlemez. Onay pencereleri bunu ve başlatılacak dosyanın nasıl bulunduğunu açıkça yazıyor.
+
+### Geliştirme
+- Grafik ve izleme dönem adları (1 saat, 24 saat, 7 gün, 30 gün) tek yerden geliyor; Sunucu, İzleme ve uygulama grafikleri aynı adları kullanıyor.
+- Performans bütçesi testi (`npm run test:budget`, tam testte de koşar): sayfaların yüklediği JavaScript (sıkıştırılmış) sabit sınırların altında kalmalı; aşılırsa test en büyük dosyaları sayar.
 
 ## [1.18.6] - 2026-12-18
 

@@ -200,6 +200,26 @@ defineOp('pm2.describe', async ({ name }) => ({
 	)
 }));
 
+/** `KEY=value` entries of a NUL-separated environment block (`/proc/<pid>/environ`). */
+export function parseEnviron(block: Buffer | string): string[] {
+	return String(block)
+		.split('\0')
+		.filter((e) => e.includes('='))
+		.slice(0, 4000);
+}
+
+defineOp('pm2.env', async ({ name }) => {
+	const list = await call('describe', (a) => cb2<Description[]>((cb) => a.describe(name, cb)));
+	const out: { pmId: number; pid: number; env: string[] }[] = [];
+	for (const p of list.map(toProcess)) {
+		if (!p.pid) continue;
+		// the process may have ended since the list: it is then left out
+		const block = await readFile(`/proc/${p.pid}/environ`).catch(() => null);
+		if (block) out.push({ pmId: p.pmId, pid: p.pid, env: parseEnviron(block) });
+	}
+	return { processes: out };
+});
+
 /** Where the error log of a process ended when it was last started here: what follows is of this start. */
 const errLogStart = new Map<string, number>();
 

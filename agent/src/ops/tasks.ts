@@ -162,11 +162,12 @@ export function parseCrontab(text: string, withUser: boolean, owner = ''): CronL
 		const t = raw.trim();
 		if (!t || t.startsWith('#') || /^[A-Za-z_][A-Za-z0-9_]*\s*=/.test(t)) return;
 		const parts = t.split(/\s+/);
-		const special = parts[0].startsWith('@');
+		const first = parts[0] ?? '';
+		const special = first.startsWith('@');
 		const n = special ? 1 : 5;
 		if (parts.length < n + (withUser ? 2 : 1)) return;
-		const when: string = special ? cronAlias(parts[0]) : parts.slice(0, 5).join(' ');
-		const user = withUser ? parts[n] : owner;
+		const when: string = special ? cronAlias(first) : parts.slice(0, 5).join(' ');
+		const user = withUser ? (parts[n] ?? '') : owner;
 		const command = parts.slice(n + (withUser ? 1 : 0)).join(' ');
 		out.push({ line: i + 1, text: raw, user, schedule: when, command });
 	});
@@ -303,7 +304,7 @@ defineOp('tasks.crontabs', async () => {
 
 /** Comments one crontab line out after the panel took it over; the line must still read the same. */
 defineOp('tasks.crontabDisable', async (p) => {
-	if (!CRON_FILE.test(p.file)) throw new AgentError('invalid', 'not a crontab');
+	if (!CRON_FILE.test(p.file)) throw new AgentError('bad_request', 'not a crontab');
 	const text = await readFile(p.file, 'utf8').catch(() => {
 		throw new AgentError('not_found', 'crontab not found');
 	});

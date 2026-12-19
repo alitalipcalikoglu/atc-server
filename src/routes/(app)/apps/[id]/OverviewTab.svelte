@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RuntimeEnvDialog from './RuntimeEnvDialog.svelte';
 	import UsageCard from './UsageCard.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
@@ -51,6 +52,8 @@
 	const key = $derived(statusKey(app.process));
 	const p = $derived(app.process ?? null);
 	const running = $derived(key === 'online' || key === 'starting');
+
+	let envOpen = $state(false);
 	const none = m.apps_value_none;
 	const items = $derived([
 		{ label: m.apps_kv_pid(), value: p?.pid ? String(p.pid) : none() },
@@ -161,6 +164,33 @@
 						{m.apps_start()}
 					</Button>
 				{/if}
+				<ConfirmForm
+					action={act('process')}
+					fields={{ id: app.id, action: 'remove' }}
+					label={m.apps_remove_process()}
+					title={m.apps_remove_process_title({ name: app.name })}
+					description={m.apps_remove_process_desc()}
+					confirmLabel={m.apps_remove_process_submit()}
+					done={() => m.apps_remove_process_done({ name: app.name })}
+				/>
+				{#if running}
+					<Button type="button" variant="secondary" class="tap" onclick={() => (envOpen = true)}>
+						{m.apps_runtime_env()}
+					</Button>
+				{/if}
+			</div>
+		{:else if key === 'none' && currentRelease}
+			<!-- deployed, but pm2 has no process for it (removed, or never started) -->
+			<Muted>{m.apps_process_removed()}</Muted>
+			<div class="flex flex-wrap items-center gap-2">
+				<Button
+					type="button"
+					variant="secondary"
+					class="tap"
+					onclick={() => (active = { kind: 'start', app })}
+				>
+					{m.apps_start()}
+				</Button>
 			</div>
 		{:else}
 			<Muted>{m.apps_process_none()}</Muted>
@@ -218,3 +248,5 @@
 {/if}
 
 <UsageCard appId={app.id} />
+
+<RuntimeEnvDialog bind:open={envOpen} appId={app.id} appName={app.name} />

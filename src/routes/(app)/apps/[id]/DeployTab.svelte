@@ -36,6 +36,8 @@
 		appUser,
 		source,
 		recipe,
+		startAfterDeploy,
+		startedWith,
 		scripts,
 		lastCommit,
 		hook,
@@ -46,6 +48,10 @@
 		appUser: string;
 		source: DeploySource;
 		recipe: readonly Step[];
+		/** The deploy ends by starting the new release (the fixed last step). */
+		startAfterDeploy: boolean;
+		/** What the last successful deploy started (`package.json`, `ecosystem.config.cjs (web)`…). */
+		startedWith: string | null;
 		/** package.json scripts of the current release; [] without a release or a package.json. */
 		scripts: readonly PackageScript[];
 		lastCommit: string | null;
@@ -75,11 +81,8 @@
 	let steps = $state<RecipeDraft[]>(
 		untrack(() => recipe.map((r) => ({ ...r, enabled: r.enabled !== false, id: counter++ })))
 	);
-	// most apps never need their steps changed: closed unless saving them failed
-	let recipeOpen = $state(false);
-	$effect(() => {
-		if (recipeSave.error) recipeOpen = true;
-	});
+	// the steps are shown from the start: what a deploy runs is read here more often than changed
+	let recipeOpen = $state(true);
 	const recipeSave = new FormSubmit({ onok: () => toast.success(m.apps_recipe_saved()) });
 	const recipeJson = $derived(
 		JSON.stringify(
@@ -87,7 +90,14 @@
 		)
 	);
 
+	let startOn = $state(untrack(() => startAfterDeploy));
+
 	let recipeForm: HTMLFormElement | undefined = $state();
+	async function setStart(on: boolean): Promise<void> {
+		startOn = on;
+		await tick();
+		recipeForm?.requestSubmit();
+	}
 	/** A switch applies at once: a deploy right after it must not run the old list. */
 	async function setEnabled(step: RecipeDraft, on: boolean): Promise<void> {
 		step.enabled = on;
@@ -223,6 +233,33 @@
 					</div>
 				</li>
 			{/each}
+			<!-- the start is not a recipe step: it always comes last and only switches on or off -->
+			<li
+				class="grid min-w-0 gap-3 rounded-md border border-dashed p-3 sm:grid-cols-[auto_1fr]"
+				data-enabled={startOn}
+				data-testid="recipe-start"
+			>
+				<div class="flex h-9 items-center">
+					<SwitchControl
+						checked={startOn}
+						disabled={recipeSave.busy}
+						label={m.apps_recipe_start_enabled()}
+						title={startOn ? m.apps_recipe_on() : m.apps_recipe_off()}
+						onchange={(on: boolean) => void setStart(on)}
+					/>
+				</div>
+				<div class="flex min-w-0 flex-col gap-1">
+					<span class="font-medium">{m.apps_recipe_start_name()}</span>
+					{#if startOn}
+						{#if startedWith}
+							<Muted>{m.apps_recipe_start_with({ what: startedWith })}</Muted>
+						{/if}
+						<Muted>{m.apps_recipe_start_rule()}</Muted>
+					{:else}
+						<Muted>{m.apps_recipe_start_off()}</Muted>
+					{/if}
+				</div>
+			</li>
 		</ol>
 		<div class="flex flex-wrap items-center gap-2">
 			<Button
@@ -244,6 +281,7 @@
 				use:enhance={recipeSave.enhance}
 			>
 				<input type="hidden" name="recipe" value={recipeJson} />
+				<input type="hidden" name="start" value={startOn ? 'on' : 'off'} />
 				<LoadingButton type="submit" variant="secondary" class="tap" loading={recipeSave.busy}>
 					{m.apps_recipe_save()}
 				</LoadingButton>

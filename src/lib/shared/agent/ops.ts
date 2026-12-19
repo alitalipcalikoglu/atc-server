@@ -1349,6 +1349,15 @@ export const ops = {
 		params: z.object({ name: pm2Name }).strict(),
 		result: z.object({ processes: z.array(pm2Process) })
 	},
+	/** What each running instance of a process was started with: `/proc/<pid>/environ` as `KEY=value`. */
+	'pm2.env': {
+		params: z.object({ name: pm2Name }).strict(),
+		result: z.object({
+			processes: z.array(
+				z.object({ pmId: nonNeg, pid: nonNeg, env: z.array(z.string()).max(4000) })
+			)
+		})
+	},
 	'pm2.start': {
 		params: z
 			.object({

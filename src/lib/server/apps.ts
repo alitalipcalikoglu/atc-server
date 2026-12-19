@@ -305,6 +305,13 @@ export function setAppSource(id: string, source: AppSource, db: Db = getDb()): v
 		.run();
 }
 
+export function setStartAfterDeploy(id: string, on: boolean, db: Db = getDb()): void {
+	db.update(app)
+		.set({ startAfterDeploy: on, updatedAt: new Date().toISOString() })
+		.where(eq(app.id, id))
+		.run();
+}
+
 export function setCurrentRelease(id: string, releaseDir: string | null, db: Db = getDb()): void {
 	db.update(app)
 		.set({ currentRelease: releaseDir, updatedAt: new Date().toISOString() })
@@ -365,6 +372,23 @@ export function setReleaseCommit(releaseDir: string, commit: string, db: Db = ge
 		.set({ commit })
 		.where(and(eq(deploy.releaseDir, releaseDir), eq(deploy.status, 'ok')))
 		.run();
+}
+
+/** What the last successful deploy that started the app started (its `-- start:` log line), or null. */
+export function lastStartedWith(appId: string, db: Db = getDb()): string | null {
+	const rows = db
+		.select({ log: deploy.log })
+		.from(deploy)
+		.where(and(eq(deploy.targetId, appId), eq(deploy.targetKind, 'app'), eq(deploy.status, 'ok')))
+		.orderBy(desc(deploy.id))
+		.limit(10)
+		.all();
+	for (const { log } of rows) {
+		const line = log?.split('\n').find((l) => l.startsWith('-- start: '));
+		const what = line?.slice('-- start: '.length).trim();
+		if (what && !what.startsWith('off')) return what;
+	}
+	return null;
 }
 
 export function lastOkCommit(

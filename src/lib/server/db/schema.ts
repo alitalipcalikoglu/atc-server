@@ -169,6 +169,8 @@ export const app = sqliteTable('app', {
 	maxMemory: text('max_memory'),
 	/** Hard disk limit of the app user (kernel user quota), in MiB; null = none. */
 	diskLimitMb: integer('disk_limit_mb'),
+	/** A deploy ends by starting the new release; off: it is prepared and linked, the user starts it. */
+	startAfterDeploy: integer('start_after_deploy', { mode: 'boolean' }).notNull().default(true),
 	/** Release directory currently linked as `current`. */
 	currentRelease: text('current_release'),
 	createdAt: text('created_at').notNull(),

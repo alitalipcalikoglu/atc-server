@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { track } from '#lib/loading.svelte.js';
 	import { rangeOptions } from '#lib/ranges.js';
 	// CPU and memory of the app over the last hour, day or week (all its processes together).
 	import { onMount } from 'svelte';
@@ -16,7 +17,7 @@
 
 	async function load(r: UsageRange): Promise<void> {
 		points = null;
-		const res = await fetch(`/api/apps/${encodeURIComponent(appId)}/usage?range=${r}`);
+		const res = await track(fetch(`/api/apps/${encodeURIComponent(appId)}/usage?range=${r}`));
 		points = res.ok ? ((await res.json()) as { points: MetricRow[] }).points : [];
 	}
 	onMount(() => void load(range));

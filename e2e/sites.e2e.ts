@@ -233,14 +233,17 @@ ownTest(
 		await switchTo('Proxy', 'Statik', 'ilk dağıtıma kadar boş kalır');
 		await expect(row).not.toContainText('127.0.0.1:3000');
 
-		// the settings tab of a static site offers the same; a site without deploys belongs to the list
+		// the settings tab of a static site offers the same; every kind has its own page now, so the
+		// proxy stays on it, without the static site's deploy tabs
 		await page.goto(`/sites/toggle-${project(t)}?tab=settings`);
 		await page.getByRole('combobox', { name: 'Tür' }).click();
 		await page.getByRole('option', { name: 'Proxy', exact: true }).click();
 		await expect(page.getByText('Yüklü dosyalar sunucuda kalır')).toBeVisible();
 		await page.getByLabel('Hedef adres').fill('127.0.0.1:3001');
 		await page.getByRole('button', { name: 'Kaydet' }).click();
-		await expect(page).toHaveURL(/\/sites$/);
+		await expect(page.getByRole('tab', { name: 'Dağıtım' })).toHaveCount(0);
+		await expect(page.getByRole('tab', { name: 'Erişim ve yönlendirme' })).toBeVisible();
+		await page.goto('/sites');
 		await expect(row).toContainText('127.0.0.1:3001');
 		await expectNoOverflow(page);
 	}

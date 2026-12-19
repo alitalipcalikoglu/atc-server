@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { track } from '#lib/loading.svelte.js';
 	// Server › Scheduled tasks: commands the server runs on a schedule (systemd timers written by
 	// the agent), their last run and history, and the hand-written crontab lines found on the server.
 	import { toast } from 'svelte-sonner';
@@ -107,7 +108,7 @@
 	async function history(t: TaskView): Promise<void> {
 		viewing = t;
 		runs = null;
-		const res = await fetch(`/api/tasks/${encodeURIComponent(t.id)}/runs`);
+		const res = await track(fetch(`/api/tasks/${encodeURIComponent(t.id)}/runs`));
 		runs = res.ok ? ((await res.json()) as { runs: TaskRunView[] }).runs : [];
 	}
 

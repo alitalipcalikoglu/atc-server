@@ -148,6 +148,13 @@
       "when": 1797635824008,
       "tag": "0020_tasks",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1797638593563,
+      "tag": "0021_start_after_deploy",
+      "breakpoints": true
     }
   ]
 }

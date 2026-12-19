@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	isPm2Variable,
 	canControl,
 	canReload,
 	commitState,
@@ -105,5 +106,14 @@ describe('memoryToMb', () => {
 		expect(diskLimitMb('1.5', 'GB')).toBeNaN();
 		expect(diskLimitMb(3, 'GB')).toBe(3072);
 		expect(diskLimitMb(null, 'GB')).toBeNull();
+	});
+});
+
+describe('pm2 variables', () => {
+	it('tells pm2 bookkeeping from the app environment', () => {
+		for (const k of ['pm_id', 'exec_mode', 'app-shop:web', 'NODE_APP_INSTANCE', 'PM2_HOME'])
+			expect(isPm2Variable(k), k).toBe(true);
+		for (const k of ['PORT', 'NODE_ENV', 'DATABASE_URL', 'PATH', 'API_TOKEN'])
+			expect(isPm2Variable(k), k).toBe(false);
 	});
 });

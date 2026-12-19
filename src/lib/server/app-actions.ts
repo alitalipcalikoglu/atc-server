@@ -43,6 +43,7 @@ import {
 	setAppSource,
 	type AppInput,
 	type AppRow,
+	setStartAfterDeploy,
 	updateApp
 } from '#lib/server/apps.js';
 import { audit } from '#lib/server/audit.js';
@@ -50,7 +51,7 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import { startAudited } from '#lib/server/action-kit.js';
 import { listPackageScripts, startScript } from '#lib/server/app-scripts.js';
 import { startDeploy } from '#lib/server/deploy-jobs.js';
-import { remoteHead, splitArgs } from '#lib/server/deploy.js';
+import { remoteHead, restartCurrent, splitArgs } from '#lib/server/deploy.js';
 import { syncTasks } from '#lib/server/tasks.js';
 import { dropHook, removeFromGitHub } from '#lib/server/deploy-hooks.js';
 import { parseForm } from '#lib/server/forms.js';
@@ -382,7 +383,7 @@ export async function recipeAction(event: RequestEvent): Promise<AppOutcome> {
 	const row = ownApp(event.params.id);
 	const parsed = await parseForm(
 		event.request,
-		z.object({ recipe: z.string().max(60_000) }).strict()
+		z.object({ recipe: z.string().max(60_000), start: z.enum(['on', 'off']) }).strict()
 	);
 	if (!parsed.data) return invalid('recipe');
 	let steps: unknown;
@@ -395,6 +396,7 @@ export async function recipeAction(event: RequestEvent): Promise<AppOutcome> {
 	if (!recipe.success) return invalid('recipe', { recipe: m.apps_error_recipe() });
 	return guarded(event, 'recipe', row.id, () => {
 		updateApp(row.id, { ...inputOf(row), recipe: recipe.data });
+		setStartAfterDeploy(row.id, parsed.data.start === 'on');
 	});
 }
 
@@ -606,19 +608,31 @@ export async function deleteOrphanDirsAction(event: RequestEvent): Promise<AppOu
 
 // ---- process, logs, delete -----------------------------------------------------------------------
 
+const fakeRuntime = () => process.env.ATC_E2E_FAKE_STATS === '1';
+
 export async function processAction(event: RequestEvent): Promise<AppOutcome> {
 	requireSudo(event);
 	const parsed = await parseForm(
 		event.request,
 		z
-			.object({ id: z.string().max(64), action: z.enum(['restart', 'reload', 'stop', 'start']) })
+			.object({
+				id: z.string().max(64),
+				action: z.enum(['restart', 'reload', 'stop', 'start', 'remove'])
+			})
 			.strict()
 	);
 	if (!parsed.data) return invalid('process');
 	const row = ownApp(parsed.data.id);
 	const { action } = parsed.data;
 	return guarded(event, action, row.id, async () => {
-		await appAction(row, action === 'start' ? 'restart' : action);
+		// a start or restart applies the saved settings (environment first); without a release, or in
+		// the test fake, pm2 restarts what it has
+		if ((action === 'restart' || action === 'start') && row.currentRelease && !fakeRuntime())
+			await restartCurrent(row);
+		// remove: pm2 forgets the app's processes; files, releases and settings stay, and the next
+		// start looks the start file up again
+		else if (action === 'remove') await appAction(row, 'delete');
+		else await appAction(row, action === 'start' ? 'restart' : action);
 	});
 }
 

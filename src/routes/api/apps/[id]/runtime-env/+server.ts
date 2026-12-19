@@ -1,0 +1,19 @@
+import { error, json } from '@sveltejs/kit';
+import { requireSudoApi } from '#lib/server/auth/guard.js';
+import { getApp } from '#lib/server/apps.js';
+import { appRuntimeEnv } from '#lib/server/app-runtime.js';
+import { log } from '#lib/server/log.js';
+import type { RequestHandler } from './$types';
+
+/** The environment the app's running processes were started with, for the overview's window. */
+export const GET: RequestHandler = async (event) => {
+	requireSudoApi(event);
+	const row = getApp(event.params.id);
+	if (!row) error(404, 'unknown app');
+	try {
+		return json({ processes: await appRuntimeEnv(row) });
+	} catch (e) {
+		log.warn({ app: row.id, err: e instanceof Error ? e.message : String(e) }, 'runtime env');
+		error(502, 'the environment could not be read');
+	}
+};

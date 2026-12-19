@@ -4,7 +4,7 @@
 import type { ProcessSummary } from '#lib/apps.js';
 import { agent } from '#lib/server/agent/client.js';
 import { streamOp } from '#lib/server/agent/stream.js';
-import { ownsProcess, pm2Name, type AppRow } from '#lib/server/apps.js';
+import { appEnv, ownsProcess, pm2Name, type AppRow } from '#lib/server/apps.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 import { pickNodeRelease, type NodeRelease } from '#lib/shared/node-range.js';
@@ -146,6 +146,38 @@ export async function appProcesses(
 	);
 }
 
+export type RuntimeEnv = { process: string; entry: string | null; pid: number; env: string[] };
+
+/** The environment each running process of the app was started with, entries sorted by name. */
+export async function appRuntimeEnv(row: AppRow): Promise<RuntimeEnv[]> {
+	const running = (await appProcessList(row)).filter((p) => p.pid);
+	// one entry per name (the first wins, as for getenv), sorted by name
+	const sorted = (env: string[]) =>
+		[...new Map(env.map((e) => [e.slice(0, e.indexOf('=')), e] as const).reverse()).values()].sort(
+			(a, b) => a.localeCompare(b)
+		);
+	if (fake())
+		return running.map((p) => ({
+			process: p.name,
+			entry: entryName(row.id, p.name),
+			pid: p.pid ?? 0,
+			env: sorted([
+				'NODE_ENV=production',
+				`PORT=${row.port}`,
+				'PATH=/usr/local/bin:/usr/bin:/bin',
+				'pm_id=0',
+				...Object.entries(appEnv(row)).map(([k, v]) => `${k}=${v}`)
+			])
+		}));
+	const out: RuntimeEnv[] = [];
+	for (const name of [...new Set(running.map((p) => p.name))]) {
+		const r = await agent.call('pm2.env', { name }, { timeoutMs: 15_000 });
+		for (const p of r.processes)
+			out.push({ process: name, entry: entryName(row.id, name), pid: p.pid, env: sorted(p.env) });
+	}
+	return out;
+}
+
 export async function appAction(row: Pick<AppRow, 'id'>, action: AppAction): Promise<void> {
 	const names = (await appProcessList(row)).map((p) => p.name);
 	if (names.length === 0) names.push(pm2Name(row.id));
@@ -157,7 +189,8 @@ export async function appAction(row: Pick<AppRow, 'id'>, action: AppAction): Pro
 		return;
 	}
 	for (const name of names) await agent.call('pm2.action', { name, action }, { timeoutMs: 60_000 });
-	if (action !== 'delete') await agent.call('pm2.save', {}, { timeoutMs: 15_000 });
+	// the saved list is what pm2 brings back after a reboot: a removed process must leave it too
+	await agent.call('pm2.save', {}, { timeoutMs: 15_000 });
 }
 
 /** Restarts (or stops) what serves the app; jobs that run on a schedule are left alone. */

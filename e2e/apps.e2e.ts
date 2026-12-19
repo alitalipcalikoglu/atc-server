@@ -1,7 +1,7 @@
 import { auditActions, sideBySide } from './auth';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { noHorizontalOverflow } from './auth';
-import { expect, ownTest } from './fixtures';
+import { expect, hydrated, ownTest } from './fixtures';
 
 // The apps pages run on the fake agent (users.*, fs.*, job.runSteps) and the in-process pm2 fake
 // (ATC_E2E_FAKE_STATS=1): a successful deploy makes the process "online". Both Playwright projects
@@ -128,8 +128,25 @@ ownTest(
 		await expect(page.getByTestId('check-result')).toContainText('aaaaaaa');
 
 		// recipe editor: add a step, save, it runs in the deploy
-		// the steps are closed until asked for
-		await page.getByTestId('recipe').getByRole('button', { name: '3 adımı göster' }).click();
+		// regression: the steps were hidden behind a button; they are shown from the start
+		await expect(
+			page.getByTestId('recipe').getByRole('button', { name: '3 adım' })
+		).toHaveAttribute('aria-expanded', 'true');
+		// the start is the fixed last step: it says what is started and can be switched off
+		const start = page.getByTestId('recipe-start');
+		await expect(start).toContainText('Başlat (pm2)');
+		await expect(start).toContainText('package.json içindeki start betiği');
+		await start.getByRole('switch', { name: 'Dağıtımdan sonra başlat' }).click();
+		await expect(start).toHaveAttribute('data-enabled', 'false');
+		await expect(start).toContainText('başlatmaz');
+		await expect(page.getByText('Dağıtım adımları kaydedildi')).toBeVisible();
+		await page.reload();
+		await expect(start).toHaveAttribute('data-enabled', 'false');
+		await start.getByRole('switch', { name: 'Dağıtımdan sonra başlat' }).click();
+		await expect(start).toHaveAttribute('data-enabled', 'true');
+		// its toast goes before the next save is checked
+		await expect(page.getByText('Dağıtım adımları kaydedildi')).toBeVisible();
+		await expect(page.getByText('Dağıtım adımları kaydedildi')).toHaveCount(0, { timeout: 15_000 });
 		await page.getByRole('button', { name: 'Adım ekle' }).click();
 		const steps = page.getByTestId('recipe-step');
 		await expect(steps).toHaveCount(4);
@@ -145,7 +162,9 @@ ownTest(
 		await expect(steps.nth(2)).toHaveAttribute('data-enabled', 'false');
 		await expect(page.getByRole('button', { name: 'Adımları kaydet' })).toBeEnabled();
 		await page.reload();
-		await page.getByTestId('recipe').getByRole('button', { name: '4 adımı göster' }).click();
+		await expect(
+			page.getByTestId('recipe').getByRole('button', { name: '4 adım' })
+		).toHaveAttribute('aria-expanded', 'true');
 		await expect(steps).toHaveCount(4);
 		await expect(
 			steps.nth(2).getByRole('switch', { name: 'prune adımı dağıtımda çalışsın' })
@@ -286,7 +305,7 @@ ownTest(
 		).toBeVisible();
 		await expect(field).toHaveValue('PORT=80\nFOO=bar');
 
-		await field.fill('FOO=bar\nGREETING="hello world"');
+		await field.fill('FOO=bar\nGREETING="hello world"\nAPI_TOKEN=s3cret-token');
 		await page.getByRole('button', { name: 'Kaydet' }).click();
 		await expect(
 			page.getByText('Değişiklik bir sonraki dağıtımda ya da yeniden başlatmada')
@@ -296,13 +315,35 @@ ownTest(
 		await page.getByRole('button', { name: 'Şimdi yeniden başlat…' }).click();
 		const confirm = page.getByRole('dialog');
 		await expect(confirm).toContainText('Dosyalar, sürümler ve ayarlar korunur');
+		// what a restart does is spelled out: no deploy, the saved settings are applied
+		await expect(confirm).toContainText('Bu bir dağıtım değildir');
+		await expect(confirm).toContainText('ortam değişkenleri');
 		await confirm.getByRole('button', { name: 'Yeniden başlat', exact: true }).click();
 		await expect(page.getByText(`Env ${project(t)} yeniden başlatıldı`)).toBeVisible();
+
+		// the overview shows what the running process was started with; secrets stay dotted
+		await page.goto(`/apps/${id}`);
+		await hydrated(page);
+		await page.getByRole('button', { name: 'Çalışma ortamı…' }).click();
+		const env = page.getByTestId('runtime-env');
+		await expect(env.locator('[data-env-key="FOO"]')).toContainText('bar');
+		await expect(env.locator('[data-env-key="PORT"]')).toBeVisible();
+		await expect(env.locator('[data-env-key="API_TOKEN"]')).not.toContainText('s3cret-token');
+		await env.getByLabel('Gizli değerleri göster').click();
+		await expect(env.locator('[data-env-key="API_TOKEN"]')).toContainText('s3cret-token');
+		// pm2's own bookkeeping stays out unless asked for
+		await expect(env.locator('[data-env-key="pm_id"]')).toHaveCount(0);
+		await env.getByLabel("pm2'nin kendi değişkenlerini göster").click();
+		await expect(env.locator('[data-env-key="pm_id"]')).toBeVisible();
+		await env.getByLabel('Değişken ara').fill('greet');
+		await expect(env.locator('[data-env-key]')).toHaveCount(1);
+		await expectNoOverflow(page);
+		await env.getByRole('button', { name: 'Kapat' }).first().click();
 
 		// stored (encrypted) and shown again after a reload
 		await page.goto(`/apps/${id}?tab=env`);
 		await expect(page.getByRole('textbox', { name: 'Değişkenler' })).toHaveValue(
-			'FOO=bar\nGREETING="hello world"'
+			'FOO=bar\nGREETING="hello world"\nAPI_TOKEN=s3cret-token'
 		);
 
 		// NODE_ENV comes from the run mode: a preset or a custom value, kept across reloads
@@ -363,7 +404,7 @@ ownTest('restarts and stops a running app after a confirm', async ({ own }, t) =
 
 	await page.getByRole('button', { name: 'Yeniden başlat…' }).click();
 	const restart = page.getByRole('dialog');
-	await expect(restart).toContainText('birkaç saniye yanıt veremez');
+	await expect(restart).toContainText('Birkaç saniye yanıt veremez');
 	await restart.getByRole('button', { name: 'Vazgeç' }).click();
 	await expect(restart).toBeHidden();
 	await page.getByRole('button', { name: 'Yeniden başlat…' }).click();
@@ -376,15 +417,48 @@ ownTest('restarts and stops a running app after a confirm', async ({ own }, t) =
 	await page.getByRole('button', { name: 'Durdur…' }).click();
 	const stop = page.getByRole('alertdialog');
 	await expect(stop).toContainText('yeniden başlatılana kadar');
-	await stop.getByRole('button', { name: 'Durdur', exact: true }).click();
+	// regression (user report): the stop showed no loader; the confirm now waits, its button
+	// turning and the global loader running, until the page shows the process stopped
+	let release = (): void => undefined;
+	const held = new Promise<void>((r) => (release = r));
+	const stopping = (url: URL) => url.search.endsWith('/process');
+	await page.route(stopping, async (route) => {
+		await held;
+		await route.continue();
+	});
+	const submit = stop.getByRole('button', { name: 'Durdur', exact: true });
+	await submit.click();
+	await expect(page.getByTestId('global-loader')).toHaveAttribute('data-state', 'loading');
+	await expect(stop).toBeVisible();
+	await expect(submit).toHaveAttribute('aria-busy', 'true');
+	release();
+	await expect(stop).toBeHidden();
+	await page.unroute(stopping);
 	await expect(page.getByTestId('process-status')).toHaveAttribute('data-status', 'stopped');
+	await expect(page.getByTestId('global-loader')).toHaveAttribute('data-state', 'idle');
 
 	// from the list: start again through the row menu
 	await page.goto('/apps');
 	const row = appRow(page, id);
 	await rowMenu(row, 'Başlat…');
+	// the start says what it does: no deploy, the saved settings, and how the start file is found
+	await expect(page.getByRole('dialog')).toContainText('Bu bir dağıtım değildir');
+	await expect(page.getByRole('dialog')).toContainText('package.json içindeki start betiği');
 	await page.getByRole('dialog').getByRole('button', { name: 'Başlat', exact: true }).click();
 	await expect(row.getByTestId('app-status')).toHaveAttribute('data-status', 'online');
+
+	// the user asked: the pm2 process can be removed (a changed start file), then started afresh
+	await page.goto(`/apps/${id}`);
+	await page.getByRole('button', { name: 'pm2 sürecini sil…' }).click();
+	const remove = page.getByRole('alertdialog');
+	await expect(remove).toContainText('Dosyalar, sürümler ve ayarlar silinmez');
+	await expect(remove).toContainText('başlatılacak dosyayı yeniden arar');
+	await remove.getByRole('button', { name: 'Süreci sil', exact: true }).click();
+	await expect(page.getByTestId('process-status')).toHaveAttribute('data-status', 'none');
+	await expect(page.getByText("pm2'de bu uygulamanın süreci yok")).toBeVisible();
+	await page.getByRole('button', { name: 'Başlat…' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Başlat', exact: true }).click();
+	await expect(page.getByTestId('process-status')).toHaveAttribute('data-status', 'online');
 });
 
 ownTest(

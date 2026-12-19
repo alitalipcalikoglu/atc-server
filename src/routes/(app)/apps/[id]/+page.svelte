@@ -85,6 +85,8 @@
 				source={data.source}
 				hook={data.hook}
 				recipe={data.recipe}
+				startAfterDeploy={data.startAfterDeploy}
+				startedWith={data.startedWith}
 				scripts={data.scripts}
 				lastCommit={data.lastCommit}
 				onjob={(id: string, title?: string) => {

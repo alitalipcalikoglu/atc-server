@@ -6,12 +6,22 @@ import { describe, expect, it } from 'vitest';
 import { encryptSecret } from './crypto.js';
 import { createDb, runMigrations } from './db/index.js';
 import { gitAccount } from './db/schema.js';
-import { appInput, createApp, getApp, listDeploys, setCurrentRelease } from './apps.js';
+import {
+	appInput,
+	createApp,
+	getApp,
+	lastStartedWith,
+	listDeploys,
+	setCurrentRelease,
+	setStartAfterDeploy,
+	updateApp
+} from './apps.js';
 import {
 	healthCheck,
 	nodeBinFor,
 	recipeToSteps,
 	releaseName,
+	restartCurrent,
 	runDeploy,
 	splitArgs,
 	type AgentLike
@@ -496,5 +506,77 @@ describe('runDeploy', () => {
 		expect(out.error).toBe('step "build" failed');
 		expect(calls.some((c) => c.op === 'pm2.start')).toBe(false);
 		expect(getApp('shop', db)!.currentRelease).toBeNull();
+	});
+	// the user asked: a deploy that is not meant to start the app links the release and stops there
+	it('leaves the app as it is when start after deploy is off', async () => {
+		const db = freshDb();
+		const row = createApp(
+			appInput.parse({
+				name: 'Shop',
+				source: { kind: 'git', url: 'https://github.com/acme/shop', branch: 'main' },
+				script: 'index.js'
+			}),
+			db
+		);
+		const deps = { db, fetch: okFetch, now, arch: 'x64', nodeExec: '/opt/node', settleMs: 0 };
+		const first = fakeAgent();
+		await runDeploy(row, { kind: 'git', actor: 'admin' }, { ...deps, agent: first.agent });
+		expect(first.calls.some((c) => c.op === 'pm2.start')).toBe(true);
+		expect(lastStartedWith('shop', db)).toBe('index.js');
+
+		setStartAfterDeploy('shop', false, db);
+		const off = fakeAgent();
+		const out = await runDeploy(
+			getApp('shop', db)!,
+			{ kind: 'git', actor: 'admin' },
+			{ ...deps, agent: off.agent }
+		);
+		expect(out.status).toBe('ok');
+		expect(off.calls.some((c) => c.op === 'pm2.start')).toBe(false);
+		expect(getApp('shop', db)!.currentRelease).toBe(out.releaseDir);
+		// what the page shows comes from the last deploy that started something
+		expect(lastStartedWith('shop', db)).toBe('index.js');
+	});
+	// regression: "restart" was a plain pm2 restart, so variables saved on the Environment tab never
+	// reached the process until the next deploy
+	it('a restart starts the current release with the saved environment', async () => {
+		const db = freshDb();
+		const row = createApp(
+			appInput.parse({
+				name: 'Shop',
+				source: { kind: 'git', url: 'https://github.com/acme/shop', branch: 'main' },
+				script: 'index.js',
+				env: { A: '1' }
+			}),
+			db
+		);
+		await expect(restartCurrent(row, { agent: fakeAgent().agent })).rejects.toThrow('no release');
+		setCurrentRelease('shop', '/srv/apps/shop/releases/r1', db);
+		const saved = getApp('shop', db)!;
+		updateApp(
+			'shop',
+			appInput.parse({
+				name: 'Shop',
+				source: { kind: 'git', url: 'https://github.com/acme/shop', branch: 'main' },
+				script: 'index.js',
+				port: saved.port,
+				env: { A: '2', B: 'new' }
+			}),
+			db
+		);
+		const { agent, calls } = fakeAgent();
+		const names = await restartCurrent(getApp('shop', db)!, {
+			agent,
+			arch: 'x64',
+			nodeExec: '/opt/node'
+		});
+		expect(names).toEqual(['app-shop']);
+		const start = calls.find((c) => c.op === 'pm2.start')!.params as {
+			env: Record<string, string>;
+			replace: boolean;
+		};
+		expect(start.env).toMatchObject({ A: '2', B: 'new', PORT: String(saved.port) });
+		expect(start.replace).toBe(true);
+		expect(calls.some((c) => c.op === 'pm2.save')).toBe(true);
 	});
 });

@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import { agent as realAgent } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { deploy } from '#lib/server/db/schema.js';
+import { log as logger } from '#lib/server/log.js';
 import { splitArgs } from '#lib/server/argv.js';
 import { ENV_KEYS_VAR, envFileStep } from '#lib/server/env-file.js';
 import {
@@ -455,6 +456,119 @@ export async function extractArchive(
 	await agent.call('fs.delete', { paths: [archivePath], recursive: false }).catch(() => undefined);
 }
 
+/**
+ * Starts every entry of a release's plan with the app's current settings (environment, start file,
+ * memory limit, instances) and drops processes of the app that the plan no longer has. A deploy
+ * ends with it; a restart from the panel runs it on the current release.
+ */
+export function makeStarter(
+	row: AppRow,
+	agent: AgentLike,
+	nodeBin: string,
+	runSteps: StepRunner,
+	emit: (line: string) => void
+): (dir: string) => Promise<string[]> {
+	const baseEnv = { NODE_ENV: row.nodeEnv, PORT: String(row.port) };
+	const base = pm2Name(row.id);
+	const planAgent = {
+		exists: (path: string) =>
+			agent.call('fs.stat', { path }).then(
+				() => true,
+				() => false
+			),
+		read: (path: string) =>
+			agent.call('fs.read', { path, maxBytes: 256 * 1024 }).then((r) => r.content),
+		inspect: (file: string) =>
+			runSteps(INSPECT_STEP, [{ ...inspectStep(file), cwd: dirname(file) }])
+	};
+	return async (dir: string): Promise<string[]> => {
+		const plan: StartPlan = await resolveStartPlan(
+			row,
+			dir,
+			nodeBin,
+			planAgent,
+			`${INSTALL_DIR}/static-server.mjs`
+		);
+		const names = processNames(base, plan);
+		emit(
+			`-- start: ${plan.kind === 'script' ? row.script : `${plan.file} (${plan.entries.map((e) => e.name).join(', ')})`}`
+		);
+		const existing = await agent
+			.call('pm2.list', {}, { timeoutMs: 15_000 })
+			.then((r) => r.processes.map((p) => p.name))
+			.catch(() => [] as string[]);
+		for (const stale of existing.filter((n) => ownsProcess(row.id, n) && !names.includes(n))) {
+			emit(`-- removing ${stale}`);
+			await agent
+				.call('pm2.action', { name: stale, action: 'delete' }, { timeoutMs: 60_000 })
+				.catch(() => undefined);
+		}
+		const userEnv = appEnv(row);
+		for (const [i, entry] of plan.entries.entries()) {
+			const cwd = entry.cwd ? `${row.dir}/current/${entry.cwd}` : `${row.dir}/current`;
+			await agent.call(
+				'pm2.start',
+				{
+					name: names[i],
+					script: entry.script.startsWith('/') ? entry.script : `${cwd}/${entry.script}`,
+					cwd,
+					user: row.user,
+					interpreter: entry.interpreter === 'none' ? 'none' : nodeBin,
+					args: entry.args,
+					nodeArgs: entry.nodeArgs,
+					// the panel's values are this server's own: they win over the repository's defaults
+					env: {
+						PATH: [...appPath(nodeBin), '/usr/local/bin:/usr/bin:/bin'].join(':'),
+						...baseEnv,
+						...entry.env,
+						...userEnv
+					},
+					instances: entry.instances,
+					execMode: entry.execMode,
+					...(entry.maxMemory ? { maxMemoryRestart: entry.maxMemory } : {}),
+					logDir: `${row.dir}/logs`,
+					killTimeoutMs: 5000,
+					autorestart: entry.autorestart,
+					...(entry.cron ? { cronRestart: entry.cron } : {}),
+					replace: true
+				},
+				{ timeoutMs: 120_000 }
+			);
+		}
+		return names;
+	};
+}
+
+/**
+ * Starts the current release again with the app's current settings: what a deploy's last step does,
+ * without fetching, installing or building. Saved environment changes reach the process this way;
+ * a plain `pm2 restart` would keep the environment it was first started with.
+ */
+export async function restartCurrent(
+	row: AppRow,
+	deps: Partial<Pick<DeployDeps, 'agent' | 'arch' | 'nodeExec'>> = {}
+): Promise<string[]> {
+	if (!row.currentRelease) throw new Error('the app has no release yet: deploy it first');
+	const agent = deps.agent ?? realAgent;
+	const nodeBin = nodeBinFor(
+		row,
+		deps.arch ?? (process.arch === 'arm64' ? 'arm64' : 'x64'),
+		deps.nodeExec ?? process.execPath
+	);
+	const emit = (line: string) => logger.debug({ app: row.id, line }, 'restart');
+	const runSteps = makeStepRunner({
+		agent,
+		user: row.user,
+		dir: row.dir,
+		env: { NODE_ENV: row.nodeEnv, PORT: String(row.port) },
+		path: appPath(nodeBin),
+		emit
+	});
+	const names = await makeStarter(row, agent, nodeBin, runSteps, emit)(row.currentRelease);
+	await agent.call('pm2.save', {}, { timeoutMs: 15_000 });
+	return names;
+}
+
 export async function runDeploy(
 	row: AppRow,
 	opts: DeployOptions,
@@ -510,75 +624,7 @@ export async function runDeploy(
 		signal: opts.signal
 	});
 	const switchTo = (dir: string) => runSteps('switch', switchSteps(row.dir, dir));
-	const base = pm2Name(row.id);
-	const planAgent = {
-		exists: (path: string) =>
-			d.agent.call('fs.stat', { path }).then(
-				() => true,
-				() => false
-			),
-		read: (path: string) =>
-			d.agent.call('fs.read', { path, maxBytes: 256 * 1024 }).then((r) => r.content),
-		inspect: (file: string) =>
-			runSteps(INSPECT_STEP, [{ ...inspectStep(file), cwd: dirname(file) }])
-	};
-	/** Starts every entry of the release's plan and drops processes of the app that it no longer has. */
-	const startFor = async (dir: string): Promise<string[]> => {
-		const plan: StartPlan = await resolveStartPlan(
-			row,
-			dir,
-			nodeBin,
-			planAgent,
-			`${INSTALL_DIR}/static-server.mjs`
-		);
-		const names = processNames(base, plan);
-		emit(
-			`-- start: ${plan.kind === 'script' ? row.script : `${plan.file} (${plan.entries.map((e) => e.name).join(', ')})`}`
-		);
-		const existing = await d.agent
-			.call('pm2.list', {}, { timeoutMs: 15_000 })
-			.then((r) => r.processes.map((p) => p.name))
-			.catch(() => [] as string[]);
-		for (const stale of existing.filter((n) => ownsProcess(row.id, n) && !names.includes(n))) {
-			emit(`-- removing ${stale}`);
-			await d.agent
-				.call('pm2.action', { name: stale, action: 'delete' }, { timeoutMs: 60_000 })
-				.catch(() => undefined);
-		}
-		const userEnv = appEnv(row);
-		for (const [i, entry] of plan.entries.entries()) {
-			const cwd = entry.cwd ? `${row.dir}/current/${entry.cwd}` : `${row.dir}/current`;
-			await d.agent.call(
-				'pm2.start',
-				{
-					name: names[i],
-					script: entry.script.startsWith('/') ? entry.script : `${cwd}/${entry.script}`,
-					cwd,
-					user: row.user,
-					interpreter: entry.interpreter === 'none' ? 'none' : nodeBin,
-					args: entry.args,
-					nodeArgs: entry.nodeArgs,
-					// the panel's values are this server's own: they win over the repository's defaults
-					env: {
-						PATH: [...appPath(nodeBin), '/usr/local/bin:/usr/bin:/bin'].join(':'),
-						...baseEnv,
-						...entry.env,
-						...userEnv
-					},
-					instances: entry.instances,
-					execMode: entry.execMode,
-					...(entry.maxMemory ? { maxMemoryRestart: entry.maxMemory } : {}),
-					logDir: `${row.dir}/logs`,
-					killTimeoutMs: 5000,
-					autorestart: entry.autorestart,
-					...(entry.cron ? { cronRestart: entry.cron } : {}),
-					replace: true
-				},
-				{ timeoutMs: 120_000 }
-			);
-		}
-		return names;
-	};
+	const startFor = makeStarter(row, d.agent, nodeBin, runSteps, emit);
 	/** A process that died or restarted within the settle window fails the deploy with its error log. */
 	const verifyStarted = async (names: string[]): Promise<void> => {
 		await new Promise((r) => setTimeout(r, d.settleMs ?? 3000));
@@ -609,7 +655,7 @@ export async function runDeploy(
 	let status: DeployOutcome['status'] = 'ok';
 	let error: string | null = null;
 	let commit: string | null = null;
-	let started: string[];
+	let started: string[] = [];
 	try {
 		emit(`== deploy ${opts.kind} -> ${releaseDir}`);
 		// a version picked from the repository may not be on this server yet
@@ -651,9 +697,12 @@ export async function runDeploy(
 			await runSteps('deploy', recipeToSteps(recipe, releaseDir), env);
 		}
 		await switchTo(releaseDir);
-		started = await startFor(releaseDir);
-		await verifyStarted(started);
-		if (row.healthPath) {
+		// a git or archive deploy can leave the start to the user; rollbacks and restores always start
+		const leaveStopped = !row.startAfterDeploy && (opts.kind === 'git' || opts.kind === 'archive');
+		if (leaveStopped) emit('-- start: off for this app; start or restart it from the overview');
+		else started = await startFor(releaseDir);
+		if (!leaveStopped) await verifyStarted(started);
+		if (row.healthPath && !leaveStopped) {
 			emit(`-- health check ${row.healthPath} (max ${Math.round(row.healthTimeoutMs / 1000)} s)`);
 			const h = await healthCheck(
 				row.port,
@@ -685,7 +734,7 @@ export async function runDeploy(
 			emit(`-- rolling back to ${previous}`);
 			try {
 				await switchTo(previous);
-				started = await startFor(previous);
+				if (row.startAfterDeploy) started = await startFor(previous);
 				status = 'rolled_back';
 				emit('-- rollback done');
 			} catch (re) {
