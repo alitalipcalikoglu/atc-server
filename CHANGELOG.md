@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.27.0] - 2026-12-19
+
 ### Değişenler
 
 - Bir sayfa açılırken başka bir sayfaya geçilirse eski sayfanın veri isteği iptal edilir ve sunucu o istek için ajanda yürüttüğü işi durdurur. Böylece kimsenin göremeyeceği bir cevap için sunucuda yük oluşmaz. Gidilen sayfanın verisi (önceden yüklenmiş olsa da) korunur. Form işlemleri (servis başlatma, yedekleme gibi) ve birden fazla isteğin paylaştığı okumalar hiçbir zaman iptal edilmez; iş kuyruğundaki işler de sayfadan çıkılsa bile tamamlanır.
