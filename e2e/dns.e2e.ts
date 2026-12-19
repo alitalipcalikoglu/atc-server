@@ -1,0 +1,149 @@
+import type { TestInfo } from '@playwright/test';
+import { auditActions, noHorizontalOverflow, withDb } from './auth';
+import { expect, ownTest } from './fixtures';
+
+// Settings › DNS runs on the fake DNS provider (ATC_E2E_FAKE_STATS=1): one zone, example.test; the
+// token `bad` is refused like an invalid Cloudflare token. The provider is shared state, so the flow
+// runs on the desktop project only; the phone project checks the layout.
+const isPhone = (t: TestInfo) => t.project.name === 'phone';
+const SECRET = 'cf_e2e_dns_token_value';
+
+ownTest(
+	'settings DNS stores a checked provider token, tests it and removes it',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		await page.goto('/settings?tab=dns');
+		await expect(page).toHaveTitle(/DNS/);
+		const card = page.getByTestId('dns-provider');
+		await expect(card).toContainText('Zone › DNS › Edit');
+		const o = await noHorizontalOverflow(page);
+		expect(o.scroll).toBeLessThanOrEqual(o.client);
+		if (isPhone(t)) return;
+
+		const token = page.getByLabel('Cloudflare API token');
+		await expect(token).toHaveAttribute('type', 'password');
+		await token.fill('bad');
+		await page.getByRole('button', { name: "Token'ı kaydet" }).click();
+		await expect(card).toContainText('Invalid API Token');
+		await expect(token).toHaveAttribute('aria-invalid', 'true');
+		await expect(page.getByTestId('dns-zones')).toHaveCount(0);
+
+		await token.fill(SECRET);
+		await page.getByRole('button', { name: "Token'ı kaydet" }).click();
+		await expect(card).toContainText('Token kaydedildi; bölgeler aşağıda.');
+		await expect(page.getByTestId('dns-zones')).toContainText('Bağlı · 1 bölge');
+		await expect(page.getByTestId('dns-zones')).toContainText('example.test');
+		await page.reload();
+		await expect(page.getByTestId('dns-zones')).toContainText('example.test');
+		await expect(token).toHaveValue('');
+		expect(await page.content()).not.toContain(SECRET);
+
+		await page.getByRole('button', { name: 'Bağlantıyı dene' }).click();
+		await expect(page.getByText('Bağlantı çalışıyor: 1 bölge görünüyor')).toBeVisible();
+
+		await page.getByRole('button', { name: "Token'ı kaldır…" }).click();
+		const confirm = page.getByRole('alertdialog');
+		await expect(confirm).toContainText('mevcut kayıtlar ve sertifikalar olduğu gibi kalır');
+		await confirm.getByRole('button', { name: "Token'ı kaldır", exact: true }).click();
+		await expect(page.getByText("DNS sağlayıcı token'ı kaldırıldı")).toBeVisible();
+		await expect(page.getByTestId('dns-zones')).toHaveCount(0);
+
+		expect(auditActions()).toEqual(
+			expect.arrayContaining([
+				'dns.provider.save.failed',
+				'dns.provider.save',
+				'dns.provider.check',
+				'dns.provider.remove'
+			])
+		);
+		const audited = withDb((db) =>
+			(db.prepare('select detail from audit_log').all() as { detail: string | null }[])
+				.map((r) => r.detail ?? '')
+				.join('\n')
+		);
+		expect(audited).not.toContain(SECRET);
+	}
+);
+
+ownTest(
+	'a new site points its domains here, and the access tab shows and fixes each record',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		const p = t.project.name;
+		// the provider is shared state: connected here, removed at the end
+		await page.goto('/settings?tab=dns');
+		if (!(await page.getByTestId('dns-zones').count())) {
+			await page.getByLabel('Cloudflare API token').fill(SECRET);
+			await page.getByRole('button', { name: "Token'ı kaydet" }).click();
+			await expect(page.getByTestId('dns-zones')).toContainText('example.test');
+		}
+
+		await page.goto('/sites');
+		await page.getByRole('button', { name: 'Yeni site…' }).click();
+		const dialog = page.getByRole('dialog');
+		await dialog.getByLabel('Ad', { exact: true }).fill(`DNS ${p}`);
+		await dialog.getByLabel('Alan adları', { exact: true }).fill(`dns-${p}.example.test`);
+		const pointSwitch = dialog.getByRole('switch', {
+			name: "Alan adlarını DNS'te bu sunucuya yönlendir"
+		});
+		await expect(pointSwitch).toBeChecked();
+		await dialog.getByRole('button', { name: 'Siteyi oluştur' }).click();
+		await expect(dialog).toBeHidden();
+		await expect(
+			page.getByText(`DNS'te bu sunucuya yönlendirildi: dns-${p}.example.test`)
+		).toBeVisible();
+
+		// a second name added later is not pointed on its own; one outside the zone is not managed
+		await page.goto(`/sites/dns-${p}?tab=settings`);
+		await page
+			.getByLabel('Alan adları', { exact: true })
+			.fill(`dns-${p}.example.test\nwww.dns-${p}.example.test\ndns-${p}.example.org`);
+		await page.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(page.getByText(`DNS ${p} sitesi güncellendi`)).toBeVisible();
+
+		await page.goto(`/sites/dns-${p}?tab=access`);
+		const card = page.getByTestId('site-dns');
+		await expect(card).toContainText('Bu sunucunun adresi: 8.8.4.4');
+		const row = (d: string) => card.locator(`[data-testid=site-dns-row][data-domain="${d}"]`);
+		const stateOf = (d: string) => row(d).getByTestId('site-dns-state');
+		await expect(stateOf(`dns-${p}.example.test`)).toHaveAttribute('data-state', 'ok');
+		await expect(row(`dns-${p}.example.test`)).toContainText('8.8.4.4');
+		await expect(stateOf(`www.dns-${p}.example.test`)).toHaveAttribute('data-state', 'missing');
+		await expect(stateOf(`dns-${p}.example.org`)).toHaveAttribute('data-state', 'unmanaged');
+		await expect(row(`dns-${p}.example.org`).getByRole('button')).toHaveCount(0);
+		const o = await noHorizontalOverflow(page);
+		expect(o.scroll).toBeLessThanOrEqual(o.client);
+
+		await row(`www.dns-${p}.example.test`)
+			.getByRole('button', { name: 'Bu sunucuya yönlendir…' })
+			.click();
+		const confirm = page.getByRole('alertdialog');
+		await expect(confirm).toContainText('8.8.4.4 adresini gösteren bir kayıt açılır');
+		await confirm.getByRole('button', { name: 'Yönlendir', exact: true }).click();
+		await expect(
+			page.getByText(`www.dns-${p}.example.test artık 8.8.4.4 adresini gösteriyor`)
+		).toBeVisible();
+		await expect(stateOf(`www.dns-${p}.example.test`)).toHaveAttribute('data-state', 'ok');
+		expect(auditActions()).toContain('dns.record.point');
+
+		// clean up: the site and the provider go
+		await page.goto(`/sites/dns-${p}?tab=settings`);
+		await page.getByRole('button', { name: 'Siteyi sil…' }).click();
+		await page
+			.getByRole('alertdialog')
+			.getByRole('button', { name: 'Siteyi sil', exact: true })
+			.click();
+		await expect(page).toHaveURL(/\/sites$/);
+		await page.goto('/settings?tab=dns');
+		await page.getByRole('button', { name: "Token'ı kaldır…" }).click();
+		await page
+			.getByRole('alertdialog')
+			.getByRole('button', { name: "Token'ı kaldır", exact: true })
+			.click();
+		await expect(page.getByTestId('dns-zones')).toHaveCount(0);
+		// the DNS card learned this server's public address; the identity card test starts without it
+		withDb((db) => db.prepare("delete from setting where key = 'public_ip'").run());
+	}
+);

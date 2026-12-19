@@ -1,6 +1,7 @@
 // Form-action bodies shared by /sites and /sites/[id]: parse, mutate the `site` row, push the whole
 // Caddy config, audit. A Caddy rejection (or a failed provisioning) restores the previous row, so the
 // database never describes a config the proxy refused.
+import { pointAtServer } from '#lib/server/dns/records.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
@@ -46,7 +47,8 @@ const FIELDS = new Set([
 	'container',
 	'containerPort',
 	'tls',
-	'spa'
+	'spa',
+	'dns'
 ]);
 const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -90,7 +92,7 @@ async function readSiteForm(event: RequestEvent, kind: string) {
 	const raw = parsed.data;
 	if (Object.keys(raw).some((k) => !FIELDS.has(k)))
 		return { ok: false as const, outcome: invalid(kind) };
-	const { id, ...rest } = raw;
+	const { id, dns, ...rest } = raw;
 	const result = siteInput.safeParse({ ...rest, spa: rest.spa === '1' });
 	if (!result.success) {
 		const fieldErrors: Record<string, string> = {};
@@ -100,7 +102,7 @@ async function readSiteForm(event: RequestEvent, kind: string) {
 		}
 		return { ok: false as const, outcome: invalid(kind, fieldErrors) };
 	}
-	return { ok: true as const, id, input: result.data };
+	return { ok: true as const, id, input: result.data, dns: dns === '1' };
 }
 
 /** What the visitor would meet on a site just bound to a container; null when all is well. */
@@ -162,8 +164,27 @@ export async function createSiteAction(event: RequestEvent): Promise<SiteOutcome
 			restoreSite(id, undefined);
 			throw err;
 		}
-		return { id, warning: await containerWarning(id) };
+		// asked for in the dialog: each domain is pointed here; one that cannot be is reported, the
+		// site stays
+		const dns = read.dns ? await pointDomains(parseDomains(getSite(id)!)) : null;
+		return { id, warning: await containerWarning(id), dns };
 	});
+}
+
+/** Points every domain at this server; the ones that fail come back with the provider's reason. */
+async function pointDomains(
+	domains: readonly string[]
+): Promise<{ pointed: string[]; failed: { domain: string; error: string }[] }> {
+	const pointed: string[] = [];
+	const failed: { domain: string; error: string }[] = [];
+	for (const domain of domains)
+		try {
+			await pointAtServer(domain);
+			pointed.push(domain);
+		} catch (err) {
+			failed.push({ domain, error: errMessage(err) });
+		}
+	return { pointed, failed };
 }
 
 export async function updateSiteAction(event: RequestEvent): Promise<SiteOutcome> {

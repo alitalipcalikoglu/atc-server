@@ -1,3 +1,4 @@
+import { dnsSettings } from '#lib/server/dns/provider.js';
 import { redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -58,7 +59,8 @@ export const load: PageServerLoad = async (event) => {
 			networks: detail.networks,
 			ports: formatPorts(detail.ports)
 		},
-		logs: lines?.map((l) => ({ stream: l.stream, line: l.line })) ?? null
+		logs: lines?.map((l) => ({ stream: l.stream, line: l.line })) ?? null,
+		dnsReady: dnsSettings() !== null
 	};
 };
 

@@ -16,7 +16,8 @@
 		icon,
 		iconComponent: IconComponent,
 		ghost = false,
-		neutral = false
+		neutral = false,
+		tone = 'danger'
 	}: {
 		/** Trigger label; a button that opens a dialog ends with an ellipsis. */
 		label: string;
@@ -38,6 +39,11 @@
 		ghost?: boolean;
 		/** Ghost icon in the text colour instead of red: an everyday action such as signing out. */
 		neutral?: boolean;
+		/**
+		 * `default`: an action that changes something outside but deletes nothing (pointing a domain
+		 * here): a secondary trigger and a primary confirm instead of the red ones.
+		 */
+		tone?: 'danger' | 'default';
 	} = $props();
 
 	let busy = $state(false);
@@ -80,8 +86,10 @@
 				{:else}
 					<Button
 						{...props}
-						variant="outline"
-						class="border-destructive/50 text-destructive hover:text-destructive"
+						variant={tone === 'default' ? 'secondary' : 'outline'}
+						class={tone === 'default'
+							? undefined
+							: 'border-destructive/50 text-destructive hover:text-destructive'}
 					>
 						{label}
 					</Button>
@@ -103,7 +111,9 @@
 					<LoadingButton
 						{...props}
 						loading={busy}
-						class="tap bg-destructive text-on-accent hover:bg-destructive/90"
+						class={tone === 'default'
+							? 'tap'
+							: 'tap bg-destructive text-on-accent hover:bg-destructive/90'}
 						onclick={proceed}
 					>
 						{confirmLabel}

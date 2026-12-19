@@ -30,7 +30,7 @@ async function fill(
 	o: { name: string; domains: string; kind?: 'Proxy' | 'Uygulama'; upstream?: string }
 ): Promise<void> {
 	await dialog.getByLabel('Ad', { exact: true }).fill(o.name);
-	await dialog.getByLabel('Alan adları').fill(o.domains);
+	await dialog.getByLabel('Alan adları', { exact: true }).fill(o.domains);
 	if (o.kind) {
 		await dialog.getByRole('combobox', { name: 'Tür' }).click();
 		await dialog.page().getByRole('option', { name: o.kind }).click();
@@ -148,7 +148,7 @@ ownTest('a domain can belong to one site only', async ({ own }, t) => {
 	await expect(siteRow(page, `second-${project(t)}`)).toHaveCount(0);
 
 	// an invalid domain is a field error that keeps the typed values
-	await dialog.getByLabel('Alan adları').fill('not a domain');
+	await dialog.getByLabel('Alan adları', { exact: true }).fill('not a domain');
 	await dialog.getByRole('button', { name: 'Siteyi oluştur' }).click();
 	await expect(dialog.getByText('Geçerli en az bir alan adı girin (en çok 20).')).toBeVisible();
 	await expect(dialog.getByLabel('Ad', { exact: true })).toHaveValue(`Second ${project(t)}`);
@@ -209,7 +209,7 @@ ownTest(
 		await expect(dialog.getByLabel('Ad', { exact: true })).toHaveValue(`Toggle ${project(t)}`);
 		await dialog.getByLabel('Ad', { exact: true }).fill(`Renamed ${project(t)}`);
 		await dialog
-			.getByLabel('Alan adları')
+			.getByLabel('Alan adları', { exact: true })
 			.fill(`${domain('toggle', t)}\n${domain('toggle-alias', t)}`);
 		await dialog.getByRole('button', { name: 'Kaydet' }).click();
 		await expect(dialog).toBeHidden();

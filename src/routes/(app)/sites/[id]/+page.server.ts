@@ -16,6 +16,7 @@ import {
 import { deleteSiteAction, updateSiteAction } from '#lib/server/site-actions.js';
 import { containerTargets } from '#lib/server/container-sites.js';
 import { getSite, siteView } from '#lib/server/sites.js';
+import { dnsPointAction } from '#lib/server/dns/site-actions.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
 import { deployHookActions, hookView } from '#lib/server/deploy-hook-actions.js';
@@ -119,6 +120,7 @@ export const actions: Actions = {
 	update: updateSiteAction,
 	delete: deleteSiteAction,
 	...siteRulesActions(),
+	dnsPoint: dnsPointAction,
 	...deployHookActions('site', (event) => {
 		const row = ownSite(event.params.id ?? '');
 		return { id: row.id, source: siteSource(row) };

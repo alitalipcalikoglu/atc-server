@@ -12,6 +12,7 @@
 	import DeployTab from './DeployTab.svelte';
 	import SettingsTab from './SettingsTab.svelte';
 	import AccessTab from './AccessTab.svelte';
+	import SiteDnsCard from '#lib/components/dns/SiteDnsCard.svelte';
 	import type { PageProps } from './$types';
 	import PageTabs from '#lib/components/app/PageTabs.svelte';
 	import { href } from '#lib/href.js';
@@ -77,6 +78,7 @@
 			{#if data.rules}
 				<AccessTab site={data.site} rules={data.rules} />
 			{/if}
+			<SiteDnsCard siteId={data.site.id} domains={data.site.domains} />
 		{:else}
 			<SettingsTab site={data.site} apps={data.apps} targets={data.targets} />
 		{/if}

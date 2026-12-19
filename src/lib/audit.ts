@@ -7,7 +7,7 @@ export const AUDIT_AREAS = {
 	server: ['server', 'system', 'apt', 'remotedisk'],
 	services: ['service', 'process', 'jobs'],
 	files: ['files'],
-	sites: ['sites', 'site'],
+	sites: ['sites', 'site', 'dns'],
 	uptime: ['uptime'],
 	apps: ['apps', 'deploy', 'git'],
 	docker: ['docker'],

@@ -72,4 +72,9 @@
 	{/snippet}
 </PageTabs>
 
-<DockerDialogs bind:active networks={data.networks} onjob={(id: string) => followOnList(id)} />
+<DockerDialogs
+	bind:active
+	networks={data.networks}
+	dnsReady={data.dnsReady}
+	onjob={(id: string) => followOnList(id)}
+/>

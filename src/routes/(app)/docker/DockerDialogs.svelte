@@ -46,12 +46,15 @@
 		active = $bindable(null),
 		impact = null,
 		networks = ['atc'],
+		dnsReady = false,
 		onjob
 	}: {
 		active: ActiveDocker;
 		impact?: PruneImpact | null;
 		/** Network names for the create/edit dialogs. */
 		networks?: readonly string[];
+		/** A DNS provider is connected: a new site can point its domains here. */
+		dnsReady?: boolean;
 		onjob: (jobId: string, title: string) => void;
 	} = $props();
 
@@ -588,6 +591,7 @@
 		action="createSite"
 		targets={active.targets}
 		containerOnly
+		{dnsReady}
 	/>
 {:else if active?.kind === 'update'}
 	{@const c = active.container}

@@ -1,0 +1,27 @@
+// Shared shapes of the DNS provider modules.
+export type DnsZone = { id: string; name: string };
+export type DnsRecordType = 'A' | 'AAAA' | 'TXT' | 'CNAME';
+export type DnsRecord = {
+	id: string;
+	type: string;
+	name: string;
+	content: string;
+	/** Cloudflare's proxy: the name answers with Cloudflare's addresses, not the record's. */
+	proxied: boolean;
+};
+export type NewRecord = { type: DnsRecordType; name: string; content: string };
+
+export interface DnsProvider {
+	zones(): Promise<DnsZone[]>;
+	/** Records with exactly this name (any type). */
+	records(zone: DnsZone, name: string): Promise<DnsRecord[]>;
+	create(zone: DnsZone, record: NewRecord): Promise<DnsRecord>;
+	update(zone: DnsZone, id: string, record: NewRecord): Promise<DnsRecord>;
+	remove(zone: DnsZone, id: string): Promise<void>;
+}
+
+/** A provider answer that is the user's to fix (bad token, missing permission), in its words. */
+export class DnsError extends Error {}
+
+/** What the UI may know of the provider: never the token. */
+export type DnsSettings = { kind: 'cloudflare'; zones: string[]; checkedAt: string };

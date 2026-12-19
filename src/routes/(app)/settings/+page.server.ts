@@ -48,6 +48,8 @@ import {
 	switchAction
 } from '#lib/server/update-actions.js';
 import { loadUpdates } from '#lib/server/update-view.js';
+import { dnsCheckAction, dnsRemoveAction, dnsSaveAction } from '#lib/server/dns/actions.js';
+import { dnsSettings } from '#lib/server/dns/provider.js';
 import { generateTotpSecret, totpQrSvg, totpUri, verifyTotp } from '#lib/server/security/totp.js';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { appName } from '#lib/brand.js';
@@ -73,7 +75,8 @@ export const load: PageServerLoad = async (event) => {
 		'maintenance',
 		'dependencies',
 		'updates',
-		'audit'
+		'audit',
+		'dns'
 	].includes(tab ?? '');
 	// the maintenance tab deletes records, so it sits behind the same guard
 	const onMaintenance = tab === 'maintenance';
@@ -81,7 +84,9 @@ export const load: PageServerLoad = async (event) => {
 	const onDependencies = tab === 'dependencies';
 	// who did what from where: as sensitive as the actions themselves
 	const onAudit = tab === 'audit';
-	if (onUpdates || onMaintenance || onDependencies || onAudit) requireSudo(event);
+	// the DNS provider can open records on the user's domains
+	const onDns = tab === 'dns';
+	if (onUpdates || onMaintenance || onDependencies || onAudit || onDns) requireSudo(event);
 	const auditFilter = onAudit ? parseAuditFilter(event.url.searchParams) : null;
 	// the two disk walks of the maintenance tab run side by side
 	const [logs, restores] = onMaintenance
@@ -89,6 +94,7 @@ export const load: PageServerLoad = async (event) => {
 		: [null, null];
 	return {
 		updates: onUpdates ? await loadUpdates() : null,
+		dns: onDns ? { provider: dnsSettings() } : null,
 		dependencies: onDependencies ? await loadDependencies().catch(() => null) : null,
 		maintenance: onMaintenance
 			? { values: getMaintenance(), status: recordStatus(), logs, restores }
@@ -153,7 +159,10 @@ const updateActions = {
 	updateClear: clearAction,
 	updateSource: saveSourceAction,
 	updateTokenClear: clearTokenAction,
-	updateFlag: sourceFlagAction
+	updateFlag: sourceFlagAction,
+	dnsSave: dnsSaveAction,
+	dnsCheck: dnsCheckAction,
+	dnsRemove: dnsRemoveAction
 } as unknown as Record<
 	| 'updateCheck'
 	| 'updateStart'
@@ -162,7 +171,10 @@ const updateActions = {
 	| 'updateClear'
 	| 'updateSource'
 	| 'updateTokenClear'
-	| 'updateFlag',
+	| 'updateFlag'
+	| 'dnsSave'
+	| 'dnsCheck'
+	| 'dnsRemove',
 	UpdateOutcome
 >;
 

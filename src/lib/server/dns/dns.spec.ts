@@ -1,0 +1,126 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDb, runMigrations } from '../db/index.js';
+
+const state = vi.hoisted(() => ({
+	db: null as ReturnType<typeof createDb> | null,
+	calls: [] as { url: string; method: string; auth: string; body?: string }[],
+	answers: [] as { status: number; body: unknown }[]
+}));
+vi.mock('#lib/server/config.js', async (importActual) => ({
+	config: {
+		...(await importActual<typeof import('../config.js')>()).config,
+		APP_KEY: Buffer.alloc(32, 5).toString('base64')
+	}
+}));
+vi.mock('#lib/server/db/index.js', async (importActual) => ({
+	...(await importActual<typeof import('../db/index.js')>()),
+	getDb: () => state.db
+}));
+vi.mock('#lib/server/notify/safe-fetch.js', async (importActual) => ({
+	...(await importActual<typeof import('../notify/safe-fetch.js')>()),
+	safeFetch: (
+		url: string,
+		init: { method?: string; headers?: Record<string, string>; body?: string }
+	) => {
+		state.calls.push({
+			url,
+			method: init.method ?? 'GET',
+			auth: init.headers?.authorization ?? '',
+			body: init.body
+		});
+		const a = state.answers.shift() ?? { status: 500, body: { success: false } };
+		return Promise.resolve({
+			status: a.status,
+			headers: new Headers(),
+			text: JSON.stringify(a.body)
+		});
+	}
+}));
+
+import { getSetting } from '../settings.js';
+import { cloudflare } from './cloudflare.js';
+import { DnsError, dnsSettings, removeToken, saveToken, zoneOf } from './provider.js';
+
+const ok = (result: unknown, info?: unknown) => ({
+	status: 200,
+	body: { success: true, result, ...(info ? { result_info: info } : {}) }
+});
+
+beforeEach(() => {
+	state.db = createDb(':memory:');
+	runMigrations(state.db);
+	state.calls.length = 0;
+	state.answers.length = 0;
+});
+
+describe('cloudflare', () => {
+	it('lists every zone page with the token and opens records unproxied', async () => {
+		state.answers.push(
+			ok([{ id: 'z1', name: 'Example.com' }], { page: 1, total_pages: 2 }),
+			ok([{ id: 'z2', name: 'shop.io' }], { page: 2, total_pages: 2 }),
+			ok({ id: 'r1', type: 'A', name: 'a.example.com', content: '203.0.113.7', proxied: false })
+		);
+		const cf = cloudflare('tok-123');
+		expect(await cf.zones()).toEqual([
+			{ id: 'z1', name: 'example.com' },
+			{ id: 'z2', name: 'shop.io' }
+		]);
+		const rec = await cf.create(
+			{ id: 'z1', name: 'example.com' },
+			{ type: 'A', name: 'a.example.com', content: '203.0.113.7' }
+		);
+		expect(rec).toMatchObject({ id: 'r1', proxied: false });
+		expect(state.calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+			'GET https://api.cloudflare.com/client/v4/zones?per_page=50&page=1',
+			'GET https://api.cloudflare.com/client/v4/zones?per_page=50&page=2',
+			'POST https://api.cloudflare.com/client/v4/zones/z1/dns_records'
+		]);
+		expect(state.calls.every((c) => c.auth === 'Bearer tok-123')).toBe(true);
+		expect(JSON.parse(state.calls[2].body!)).toEqual({
+			type: 'A',
+			name: 'a.example.com',
+			content: '203.0.113.7',
+			ttl: 1,
+			proxied: false
+		});
+	});
+
+	it('reports a refused token as the user problem and other failures as errors', async () => {
+		state.answers.push({
+			status: 401,
+			body: { success: false, errors: [{ code: 1000, message: 'Invalid API Token' }] }
+		});
+		await expect(cloudflare('x').zones()).rejects.toThrow(DnsError);
+		state.answers.push({ status: 502, body: '<html>' });
+		await expect(cloudflare('x').zones()).rejects.toThrow('Cloudflare answered 502');
+	});
+});
+
+describe('provider settings', () => {
+	it('stores a working token encrypted with its zones, never one that sees nothing', async () => {
+		state.answers.push(ok([]));
+		await expect(saveToken('empty')).rejects.toThrow(DnsError);
+		expect(dnsSettings()).toBeNull();
+
+		state.answers.push(ok([{ id: 'z1', name: 'example.com' }]));
+		expect(await saveToken('secret-token')).toMatchObject({ zones: ['example.com'] });
+		const stored = getSetting('dns_provider')!;
+		expect(JSON.stringify(stored)).not.toContain('secret-token');
+		expect(dnsSettings()).toEqual({
+			kind: 'cloudflare',
+			zones: ['example.com'],
+			checkedAt: stored.checkedAt
+		});
+		removeToken();
+		expect(dnsSettings()).toBeNull();
+	});
+
+	it('finds the zone of a name: the longest one it ends with', () => {
+		const zones = [{ name: 'example.com' }, { name: 'eu.example.com' }, { name: 'ample.com' }];
+		expect(zoneOf('example.com', zones)?.name).toBe('example.com');
+		expect(zoneOf('www.example.com', zones)?.name).toBe('example.com');
+		expect(zoneOf('*.eu.example.com', zones)?.name).toBe('eu.example.com');
+		expect(zoneOf('notexample.com', zones)).toBeNull();
+		expect(zoneOf('example.org', zones)).toBeNull();
+	});
+});

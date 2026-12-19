@@ -69,6 +69,7 @@ const SHOTS = [
 	['bildirimler-kanal-ekle', 'Bildirimler › Kanal ekle', '/notifications', 'Kanal ekle…'],
 	['ayarlar', 'Ayarlar', '/settings'],
 	['ayarlar-guncellemeler', 'Ayarlar › Güncellemeler', '/settings?tab=updates'],
+	['ayarlar-dns', 'Ayarlar › DNS', '/settings?tab=dns'],
 	['ayarlar-denetim', 'Ayarlar › Denetim günlüğü', '/settings?tab=audit'],
 	[
 		'ayarlar-denetim-ayrinti',

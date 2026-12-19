@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DnsProviderCard from '#lib/components/dns/DnsProviderCard.svelte';
 	import AuditTab from './AuditTab.svelte';
 	import TwoFactorCards from '#lib/components/account/TwoFactorCards.svelte';
 	import { enhance } from '$app/forms';
@@ -44,6 +45,7 @@
 		'maintenance',
 		'dependencies',
 		'updates',
+		'dns',
 		'audit'
 	] as const;
 	type Tab = (typeof TABS)[number];
@@ -59,6 +61,7 @@
 		maintenance: m.settings_tab_maintenance,
 		dependencies: m.settings_tab_dependencies,
 		updates: m.settings_tab_updates,
+		dns: m.settings_tab_dns,
 		audit: m.settings_tab_audit
 	};
 
@@ -410,6 +413,10 @@
 		{:else if t === 'audit'}
 			{#if data.audit}
 				<AuditTab audit={data.audit} />
+			{/if}
+		{:else if t === 'dns'}
+			{#if data.dns}
+				<DnsProviderCard dns={data.dns.provider} />
 			{/if}
 		{:else if t === 'updates'}
 			{#if data.updates}

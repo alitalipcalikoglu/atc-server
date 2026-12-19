@@ -109,7 +109,7 @@ test('app and site detail pages have no serious axe violations', async ({ page }
 	await page.getByRole('button', { name: 'Yeni site…' }).click();
 	const site = page.getByRole('dialog');
 	await site.getByLabel('Ad', { exact: true }).fill(`A11y ${project(t)}`);
-	await site.getByLabel('Alan adları').fill(`a11y-${project(t)}.example.test`);
+	await site.getByLabel('Alan adları', { exact: true }).fill(`a11y-${project(t)}.example.test`);
 	await site.getByRole('button', { name: 'Siteyi oluştur' }).click();
 	await expect(site).toBeHidden();
 	const siteId = await page

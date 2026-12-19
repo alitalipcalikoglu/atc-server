@@ -1,3 +1,4 @@
+import { dnsSettings } from '#lib/server/dns/provider.js';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
@@ -57,7 +58,8 @@ export const load: PageServerLoad = async (event) => {
 		// the containers tab needs only the network names, for the create dialog
 		networkNames: ready && tab === 'containers' ? await guard(networkNames(), []) : [],
 		stacks: ready && tab === 'stacks' ? await guard(stackSummaries(), []) : [],
-		impact: ready && tab === 'settings' ? await guard(pruneImpact(), null) : null
+		impact: ready && tab === 'settings' ? await guard(pruneImpact(), null) : null,
+		dnsReady: dnsSettings() !== null
 	};
 };
 

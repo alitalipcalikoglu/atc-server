@@ -24,12 +24,14 @@
 		active = $bindable(null),
 		apps,
 		targets,
-		sites
+		sites,
+		dnsReady = false
 	}: {
 		active: ActiveSite;
 		apps: readonly { id: string; name: string }[];
 		targets: readonly SiteTarget[];
 		sites: readonly SiteView[];
+		dnsReady?: boolean;
 	} = $props();
 
 	// HTTPS: the sites that can get it, the chosen one and the job that follows its certificate
@@ -62,7 +64,7 @@
 </script>
 
 {#if active?.kind === 'create'}
-	<SiteCreateDialog bind:open={dialogs.create.open} {apps} {targets} />
+	<SiteCreateDialog bind:open={dialogs.create.open} {apps} {targets} {dnsReady} />
 {:else if active?.kind === 'edit' && site}
 	<FormDialog
 		bind:open={dialogs.edit.open}

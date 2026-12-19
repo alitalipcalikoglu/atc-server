@@ -711,7 +711,7 @@ ownTest('binds sites to the services of a stack and follows them', async ({ own 
 	await page.getByRole('option', { name: 'site-stack/web' }).click();
 	await expect(dialog.getByLabel('Kapsayıcının portu')).toHaveValue('80');
 	await dialog.getByLabel('Ad', { exact: true }).fill('Moved');
-	await dialog.getByLabel('Alan adları').fill('moved-shop.example.test');
+	await dialog.getByLabel('Alan adları', { exact: true }).fill('moved-shop.example.test');
 	await dialog.getByRole('button', { name: 'Siteyi oluştur' }).click();
 	await expect(dialog).toBeHidden();
 	// the program sends visitors elsewhere: said at once, with what to set

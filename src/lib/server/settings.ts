@@ -28,6 +28,14 @@ export const settingSchemas = {
 	server_note: z.string().trim().min(1).max(500),
 	/** The address the internet sees, as last asked by the user. */
 	public_ip: z.object({ ip: z.string().max(45), checkedAt: z.string() }),
+	/** The DNS provider the panel opens records with (Settings › DNS): the token encrypted. */
+	dns_provider: z.object({
+		kind: z.literal('cloudflare'),
+		tokenEnc: z.string(),
+		/** The zones the token could see at the last check. */
+		zones: z.array(z.string()).default([]),
+		checkedAt: z.string()
+	}),
 	/** Encrypted JSON of the restic repository spec (see `backups.ts`). */
 	backup_plan: z.object({
 		/** On from the start: a fresh server backs up nightly into the default local repository. */

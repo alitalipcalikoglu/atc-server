@@ -7,7 +7,8 @@
 	import { act } from '#lib/action-url.js';
 	import type { SiteTarget } from '#lib/docker.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { showSiteWarning } from '#lib/site-warning.js';
+	import { showDnsResult, showSiteWarning } from '#lib/site-warning.js';
+	import SwitchField from '#lib/components/app/SwitchField.svelte';
 	import { emptySiteValues, type SiteValues } from '#lib/sites.js';
 
 	let {
@@ -15,7 +16,8 @@
 		action = 'create',
 		apps = [],
 		targets,
-		containerOnly = false
+		containerOnly = false,
+		dnsReady = false
 	}: {
 		open: boolean;
 		/** Name of the form action on the page that shows the dialog. */
@@ -24,7 +26,10 @@
 		targets: readonly SiteTarget[];
 		/** Opened from a container or a stack: `targets` holds just those. */
 		containerOnly?: boolean;
+		/** A DNS provider is connected: the domains can be pointed here on the way. */
+		dnsReady?: boolean;
 	} = $props();
+	let dns = $state(true);
 
 	let values = $state<SiteValues>(emptySiteValues());
 
@@ -34,6 +39,7 @@
 		untrack(() => {
 			const t = containerOnly ? targets[0] : undefined;
 			values = emptySiteValues();
+			dns = true;
 			if (!t) return;
 			values.kind = 'container';
 			values.container = t.ref;
@@ -51,9 +57,19 @@
 	onsuccess={(d: Record<string, unknown>) => {
 		toast.success(m.sites_create_done({ name: values.name }));
 		showSiteWarning(d.warning);
+		showDnsResult(d.dns);
 	}}
 >
 	{#snippet children(errors: Record<string, string>)}
 		<SiteFields bind:values {apps} {targets} {containerOnly} {errors} idPrefix="sites-create" />
+		{#if dnsReady}
+			<SwitchField
+				id="sites-create-dns"
+				name="dns"
+				values={['1', '0']}
+				label={m.sites_field_dns()}
+				bind:checked={dns}
+			/>
+		{/if}
 	{/snippet}
 </FormDialog>
