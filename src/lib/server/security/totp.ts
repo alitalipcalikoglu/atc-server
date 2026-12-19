@@ -1,5 +1,5 @@
 import * as OTPAuth from 'otpauth';
-import QRCode from 'qrcode';
+import { qrSvg } from '#lib/server/qr.js';
 
 const PERIOD = 30;
 const DIGITS = 6;
@@ -24,9 +24,7 @@ export function totpUri(secretBase32: string, issuer: string, label: string): st
 	return totp(secretBase32, issuer, label).toString();
 }
 
-export function totpQrSvg(uri: string): Promise<string> {
-	return QRCode.toString(uri, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
-}
+export const totpQrSvg = (uri: string): Promise<string> => qrSvg(uri);
 
 export function currentCounter(now = Date.now()): number {
 	return Math.floor(now / 1000 / PERIOD);

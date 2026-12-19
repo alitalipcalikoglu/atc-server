@@ -348,7 +348,8 @@ export let lastAppliedCaddyConfig: Record<string, unknown> | null = null;
 /** Regenerates and loads the whole Caddy config; throws the agent's message when Caddy rejects it. */
 export async function applyCaddy(
 	db: Db = getDb(),
-	panel: PanelSite = panelSite()
+	panel: PanelSite = panelSite(),
+	opts: { vpn?: boolean } = {}
 ): Promise<string[]> {
 	const cfg = buildCaddyConfig(db, panel);
 	lastAppliedCaddyConfig = cfg;
@@ -361,7 +362,7 @@ export async function applyCaddy(
 	if (r.warnings.length)
 		log.warn({ warnings: r.warnings }, 'caddy accepted the config with warnings');
 	// a site or app change can move a port that a VPN-only rule keeps closed
-	if (listRules(db).length)
+	if (opts.vpn !== false && listRules(db).length)
 		await import('#lib/server/vpn/apply.js')
 			.then((m) => m.applyVpn(db))
 			.catch((err: unknown) => log.warn({ err }, 'VPN guards not updated'));

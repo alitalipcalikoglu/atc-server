@@ -6,6 +6,8 @@
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
+	import VpnAccessCard from '#lib/components/vpn/VpnAccessCard.svelte';
+	import type { VpnAccessView } from '#lib/vpn.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
@@ -19,7 +21,8 @@
 	import type { SiteView } from '#lib/sites.js';
 	import * as m from '#lib/paraglide/messages.js';
 
-	let { site, rules }: { site: SiteView; rules: SiteRulesView } = $props();
+	let { site, rules, vpn }: { site: SiteView; rules: SiteRulesView; vpn: VpnAccessView | null } =
+		$props();
 
 	type Dialog = 'redirects' | 'headers' | 'auth' | 'allow' | 'message' | 'maintenance';
 	let dialog = $state<Dialog | null>(null);
@@ -177,6 +180,10 @@
 		</SettingRow>
 	</SectionCard>
 </CardGrid>
+
+{#if vpn}
+	<VpnAccessCard access={vpn} />
+{/if}
 
 <FormDialog
 	bind:open={dialogs.redirects.open}

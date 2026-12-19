@@ -11,6 +11,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import AppFields from '../AppFields.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import VpnAccessCard from '#lib/components/vpn/VpnAccessCard.svelte';
+	import type { VpnAccessView } from '#lib/vpn.js';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 
 	let {
@@ -18,8 +20,10 @@
 		settings,
 		runtimes,
 		diskUsedBytes = null,
-		quota = null
+		quota = null,
+		vpn = null
 	}: {
+		vpn?: VpnAccessView | null;
 		quota?: QuotaStatus | null;
 		app: { id: string; name: string; user: string; dir: string };
 		settings: Omit<AppValues, 'sourceKind' | 'url' | 'branch'>;
@@ -57,6 +61,10 @@
 		</LoadingButton>
 	</div>
 </form>
+
+{#if vpn}
+	<VpnAccessCard access={vpn} />
+{/if}
 
 <SectionCard title={m.apps_danger_title()} description={m.apps_danger_desc()}>
 	<ConfirmForm

@@ -30,6 +30,9 @@ volumes:
   icerik:
 `;
 
+/** The static sample site, for the VPN rule. */
+let introSite = '';
+
 const server = async () => {
 	await action('/server?/timezone', { timezone: 'Europe/Istanbul' });
 	const shown = { zone: 'Europe/Istanbul', dateStyle: 'dmy', clock: '24' };
@@ -49,6 +52,7 @@ await run({
 	server,
 	site: async () => {
 		const { id } = await site('Tanıtım', 'example.com, www.example.com', { kind: 'static' });
+		introSite = id;
 		const url = 'https://github.com/mdn/beginner-html-site-styled.git';
 		await action(`/sites/${id}?/source`, { url, branch: 'main' });
 		await job((await action(`/sites/${id}?/deploy`)).jobId);
@@ -79,6 +83,22 @@ await run({
 			}
 		])
 	),
+	// WireGuard with a few devices; one port and an internal tool only through the VPN
+	vpn: async () => {
+		await job((await action('/server?/vpnInstall')).jobId);
+		await action('/server?/vpnSetup', {
+			port: '51820',
+			subnet: '10.88.0.0/24',
+			endpoint: 'vpn.example.com',
+			dns: 'true'
+		});
+		for (const name of ['Dizüstü', 'Telefon', 'Ofis'])
+			await action('/server?/vpnDeviceAdd', { name });
+		const rule = { target: '', devices: 'all' };
+		await action('/server?/vpnRuleSave', { ...rule, kind: 'port', port: '9090', proto: 'tcp' });
+		if (introSite)
+			await action('/server?/vpnRuleSave', { ...rule, kind: 'site', target: introSite });
+	},
 	docker: async () => {
 		if (!(await page('/docker')).status?.running)
 			await job((await action('/docker?/install')).jobId);

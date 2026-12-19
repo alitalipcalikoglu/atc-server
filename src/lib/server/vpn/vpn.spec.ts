@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
 import { generateCaddyConfig } from '#lib/server/caddy/config.js';
 import { wgKey } from '#lib/shared/vpn.js';
+import { deviceFileName } from '#lib/vpn.js';
 import { allowedAddresses, vpnGuards, vpnNames } from './access.js';
 import { wgKeyPair } from './keys.js';
 import {
@@ -184,5 +185,15 @@ describe('vpn access', () => {
 		const panel = server.routes.find((r) => r['@id'] === 'panel')!;
 		expect(JSON.stringify(panel)).toContain('"status_code":403');
 		expect(server.automatic_https.skip_certificates).toEqual(['intra.example.com']);
+	});
+});
+
+describe('deviceFileName', () => {
+	it('keeps the base letters of marked ones and stays a valid tunnel name', () => {
+		// regression: "Dizüstü" became "Diz-st.conf"
+		expect(deviceFileName('Dizüstü')).toBe('Dizustu.conf');
+		expect(deviceFileName('Işıl telefonu')).toBe('Isil-telefonu.conf');
+		expect(deviceFileName('çok uzun bir cihaz adı')).toBe('cok-uzun-bir-ci.conf');
+		expect(deviceFileName('***')).toBe('atc-vpn.conf');
 	});
 });

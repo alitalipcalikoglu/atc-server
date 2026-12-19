@@ -1,5 +1,6 @@
 <script lang="ts">
 	import TasksTab from './TasksTab.svelte';
+	import VpnTab from './VpnTab.svelte';
 	import { rangeOptions as rangeOptionsOf } from '#lib/ranges.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -45,6 +46,7 @@
 		overview: m.server_tab_overview,
 		disks: m.server_tab_disks,
 		tasks: m.server_tab_tasks,
+		vpn: m.server_tab_vpn,
 		settings: m.server_tab_settings
 	};
 	const rangeOptions = rangeOptionsOf(RANGE_VALUES);
@@ -166,7 +168,7 @@
 </PageHeader>
 
 <PageTabs
-	tabs={['overview', 'disks', 'tasks', 'settings'] as const}
+	tabs={['overview', 'disks', 'tasks', 'vpn', 'settings'] as const}
 	labels={tabLabels}
 	value={data.tab}
 	onselect={(v: string) => navigate('tab', v)}
@@ -327,6 +329,10 @@
 		{:else if t === 'tasks'}
 			{#if data.tasks}
 				<TasksTab {...data.tasks} />
+			{/if}
+		{:else if t === 'vpn'}
+			{#if data.vpn}
+				<VpnTab vpn={data.vpn} />
 			{/if}
 		{:else if t === 'settings'}
 			{#if !data.agentUp || !data.settings}

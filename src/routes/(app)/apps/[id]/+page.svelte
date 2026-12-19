@@ -132,6 +132,7 @@
 				runtimes={data.runtimes}
 				diskUsedBytes={data.disk?.usedBytes ?? null}
 				quota={data.quota}
+				vpn={data.vpn}
 			/>
 		{/if}
 	{/snippet}

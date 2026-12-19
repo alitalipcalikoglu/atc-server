@@ -27,6 +27,7 @@ Bütün sayfalar ve pencereler: [ekran görüntüleri](docs/ekran-goruntuleri/RE
 | **Docker** | Kapsayıcılar, imajlar, birimler, ağlar ve Compose yığınları; imaj arama, konsol, günlük; kapsayıcı başına işlemci ve bellek geçmişi |
 | **Veritabanları** | PostgreSQL, MariaDB, Redis ve Valkey: kurma, bağlantı bilgisi, yedek alma ve geri yükleme |
 | **Güvenlik** | Güvenlik duvarı, SSH ayarları, Fail2ban, kullanıcılar ve anahtarlar, bulgu listesi |
+| **VPN** | WireGuard (Sunucu › VPN): kurulum, cihaz ekleme (QR kodu ve yapılandırma dosyası), bağlantı durumu, son el sıkışma ve trafik; bir siteyi, uygulamayı, paneli, SSH'yi ya da bir portu yalnız seçili cihazlara açma (Caddy, güvenlik duvarı ve Docker portları birlikte kapanır, VPN kapalıyken kimseye açılmaz); VPN içi özel DNS |
 | **Yedekler** | Zamanlanmış yedek (restic), birden çok depo; bir siteyi, uygulamayı, veritabanını ya da Docker yığınını yedekten tek tıkla yerine geri yükleme |
 | **Bildirimler** | E-posta, Telegram, ntfy, webhook ve tarayıcı bildirimi |
 | **Ayarlar** | Hesap, iki adımlı doğrulama, oturumlar, bakım, panel güncellemeleri; DNS sağlayıcı (Cloudflare API token'ı); denetim günlüğü (kim, ne zaman, ne yaptı; süzgeç ve CSV) |

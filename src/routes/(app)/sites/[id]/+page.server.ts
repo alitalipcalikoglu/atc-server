@@ -1,4 +1,5 @@
 import { redirect } from '@sveltejs/kit';
+import { vpnAccess } from '#lib/server/vpn/view.js';
 import { z } from 'zod';
 import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -48,6 +49,14 @@ export const load: PageServerLoad = async (event) => {
 		tab,
 		tabs,
 		rules: tab === 'access' ? rulesView(row) : null,
+		vpn:
+			tab === 'access'
+				? await vpnAccess('site', {
+						id: row.id,
+						name: row.name,
+						appId: row.kind === 'app' ? row.appId : null
+					})
+				: null,
 		apps,
 		site: siteView(row),
 		targets: tab === 'settings' ? await containerTargets() : [],

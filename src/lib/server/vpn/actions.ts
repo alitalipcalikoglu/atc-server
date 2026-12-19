@@ -1,0 +1,375 @@
+// Form actions of Server › VPN (and the VPN cards of the site and app pages, which post here).
+// Every one needs sudo mode and lands in the audit log without keys; a device's file goes back to
+// the browser once and is not kept.
+import type { RequestEvent } from '@sveltejs/kit';
+import { z } from 'zod';
+import { requireSudo } from '#lib/server/auth/guard.js';
+import { guarded, invalid, startAudited, type Outcome } from '#lib/server/action-kit.js';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import { app } from '#lib/server/db/schema.js';
+import { parseForm } from '#lib/server/forms.js';
+import { startJob, type Job } from '#lib/server/jobs.js';
+import { qrSvg } from '#lib/server/qr.js';
+import { firewallStatus } from '#lib/server/security.js';
+import { applyCaddy, getSite, panelSite } from '#lib/server/sites.js';
+import { eq } from 'drizzle-orm';
+import { clientConf, parseSubnet, VPN_CONNECTED_SECONDS } from '#lib/shared/vpn.js';
+import { deviceFileName, VPN_RULE_KINDS, type VpnDeviceFile } from '#lib/vpn.js';
+import * as m from '#lib/paraglide/messages.js';
+import { allowedAddresses, PORT_TARGET } from './access.js';
+import { applyVpn, vpnAgent } from './apply.js';
+import {
+	addDevice,
+	forgetVpn,
+	getDevice,
+	getVpn,
+	listDevices,
+	removeDevice,
+	removeRule,
+	renewDevice,
+	saveRule,
+	serverAddress,
+	setDeviceEnabled,
+	setupVpn,
+	updateVpn,
+	type VpnDeviceRow,
+	type VpnSettings
+} from './store.js';
+
+const AREA = 'vpn';
+export const VPN_INSTALL_JOB = 'vpn.install';
+
+const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
+const port = z.coerce.number().int().min(1).max(65535);
+/** Where devices reach the server: a hostname, an IPv4 or an IPv6 address. */
+const endpoint = z
+	.string()
+	.trim()
+	.toLowerCase()
+	.regex(/^(([a-z0-9-]{1,63}\.)*[a-z0-9-]{1,63}|[0-9a-f:]{2,39})$/)
+	.max(253);
+const deviceName = z
+	.string()
+	.trim()
+	.regex(/^[\p{L}\p{N} ._-]{1,40}$/u);
+const id = z.string().uuid();
+
+/** The VPN, its devices and every guard on the server, then Caddy (which closes VPN-only sites). */
+async function applyAll(db: Db = getDb()): Promise<void> {
+	await applyVpn(db);
+	await applyCaddy(db, panelSite(), { vpn: false });
+}
+
+async function deviceFile(
+	d: VpnDeviceRow,
+	privateKey: string,
+	psk: string,
+	vpn: VpnSettings
+): Promise<VpnDeviceFile> {
+	const conf = clientConf({
+		privateKey,
+		address: d.address,
+		subnet: vpn.subnet,
+		dns: vpn.dns ? serverAddress(vpn) : null,
+		serverPublicKey: vpn.publicKey,
+		presharedKey: psk,
+		endpoint: vpn.endpoint,
+		port: vpn.port
+	});
+	return { name: d.name, fileName: deviceFileName(d.name), conf, qrSvg: await qrSvg(conf) };
+}
+
+export function installVpn(): Job {
+	return startJob(
+		VPN_INSTALL_JOB,
+		async (emit) => {
+			await vpnAgent().call(
+				'vpn.install',
+				{},
+				{
+					timeoutMs: 900_000,
+					onEvent: (_e, data) => emit(String((data as { line?: string }).line ?? ''))
+				}
+			);
+			return { ok: true };
+		},
+		{ exclusive: true }
+	);
+}
+
+export function vpnInstallAction(event: RequestEvent): Outcome {
+	requireSudo(event);
+	return startAudited(
+		event,
+		AREA,
+		'install',
+		'wireguard',
+		installVpn,
+		m.vpn_error_install_running()
+	);
+}
+
+export async function vpnSetupAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const p = await parseForm(
+		event.request,
+		z.object({ port, subnet: z.string().trim(), endpoint, dns: bool }).strict()
+	);
+	if (!p.data) return invalid('vpnSetup', m.error_form_invalid(), p.fieldErrors);
+	const input = p.data;
+	if (!parseSubnet(input.subnet))
+		return invalid('vpnSetup', m.vpn_error_subnet(), { subnet: m.vpn_error_subnet() });
+	if (getVpn()) return invalid('vpnSetup', m.vpn_error_exists());
+	const status = await vpnAgent()
+		.call('vpn.status', {})
+		.catch(() => null);
+	if (!status?.installed) return invalid('vpnSetup', m.vpn_error_not_installed());
+	return guarded(
+		event,
+		AREA,
+		'setup',
+		'wg0',
+		async () => {
+			setupVpn(input);
+			try {
+				await applyAll();
+			} catch (err) {
+				// nothing half set up stays behind: the form can be sent again
+				forgetVpn();
+				throw err;
+			}
+		},
+		{ port: input.port, subnet: input.subnet, endpoint: input.endpoint, dns: input.dns }
+	);
+}
+
+export async function vpnSettingsAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const p = await parseForm(event.request, z.object({ port, endpoint, dns: bool }).strict());
+	if (!p.data) return invalid('vpnSettings', m.error_form_invalid(), p.fieldErrors);
+	if (!getVpn()) return invalid('vpnSettings', m.vpn_error_missing());
+	const patch = p.data;
+	return guarded(
+		event,
+		AREA,
+		'settings',
+		'wg0',
+		async () => {
+			updateVpn(patch);
+			await applyAll();
+		},
+		patch
+	);
+}
+
+export async function vpnEnabledAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const p = await parseForm(event.request, z.object({ enabled: bool }).strict());
+	if (!p.data) return invalid('vpnEnabled', m.error_form_invalid());
+	if (!getVpn()) return invalid('vpnEnabled', m.vpn_error_missing());
+	const { enabled } = p.data;
+	return guarded(event, AREA, enabled ? 'enable' : 'disable', 'wg0', async () => {
+		updateVpn({ enabled });
+		await applyAll();
+		return { enabled };
+	});
+}
+
+export async function vpnRemoveAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const p = await parseForm(event.request, z.object({}).strict());
+	if (!p.data) return invalid('vpnRemove', m.error_form_invalid());
+	if (!getVpn()) return invalid('vpnRemove', m.vpn_error_missing());
+	return guarded(event, AREA, 'remove', 'wg0', async () => {
+		await vpnAgent().call('vpn.remove', {}, { timeoutMs: 120_000 });
+		forgetVpn();
+		await applyCaddy(getDb(), panelSite(), { vpn: false });
+	});
+}
+
+export async function vpnDeviceAddAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const p = await parseForm(event.request, z.object({ name: deviceName }).strict());
+	if (!p.data)
+		return invalid('vpnDeviceAdd', m.vpn_error_device_name(), { name: m.vpn_error_device_name() });
+	const vpn = getVpn();
+	if (!vpn) return invalid('vpnDeviceAdd', m.vpn_error_missing());
+	const name = p.data.name;
+	if (listDevices().some((d) => d.name === name))
+		return invalid('vpnDeviceAdd', m.vpn_error_device_taken(), {
+			name: m.vpn_error_device_taken()
+		});
+	return guarded(event, AREA, 'device.add', name, async () => {
+		const made = addDevice(name, vpn);
+		if (!made) throw new Error(m.vpn_error_full());
+		try {
+			await applyAll();
+		} catch (err) {
+			removeDevice(made.device.id);
+			throw err;
+		}
+		return { file: await deviceFile(made.device, made.privateKey, made.psk, vpn) };
+	});
+}
+
+export async function vpnDeviceRenewAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const p = await parseForm(event.request, z.object({ id }).strict());
+	const vpn = getVpn();
+	const d = p.data && getDevice(p.data.id);
+	if (!vpn || !d) return invalid('vpnDeviceRenew', m.vpn_error_device_gone());
+	return guarded(event, AREA, 'device.renew', d.name, async () => {
+		const made = renewDevice(d.id);
+		if (!made) throw new Error(m.vpn_error_device_gone());
+		await applyAll();
+		return { file: await deviceFile(made.device, made.privateKey, made.psk, vpn) };
+	});
+}
+
+export async function vpnDeviceEnabledAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const p = await parseForm(event.request, z.object({ id, enabled: bool }).strict());
+	const d = p.data && getDevice(p.data.id);
+	if (!p.data || !d) return invalid('vpnDeviceEnabled', m.vpn_error_device_gone());
+	const { enabled } = p.data;
+	return guarded(event, AREA, enabled ? 'device.enable' : 'device.disable', d.name, async () => {
+		setDeviceEnabled(d.id, enabled);
+		await applyAll();
+		return { enabled, name: d.name };
+	});
+}
+
+export async function vpnDeviceRemoveAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const p = await parseForm(event.request, z.object({ id }).strict());
+	const d = p.data && getDevice(p.data.id);
+	if (!d) return invalid('vpnDeviceRemove', m.vpn_error_device_gone());
+	return guarded(event, AREA, 'device.remove', d.name, async () => {
+		removeDevice(d.id);
+		await applyAll();
+		return { name: d.name };
+	});
+}
+
+const ruleForm = z
+	.object({
+		kind: z.enum(VPN_RULE_KINDS),
+		target: z.string().trim().max(64).default(''),
+		/** A new port rule names its port and protocol; the target is made from them. */
+		port: z.string().trim().max(5).optional(),
+		proto: z.enum(['tcp', 'udp']).optional(),
+		/** `all`, or the chosen device ids separated by commas. */
+		devices: z.string().max(10_000)
+	})
+	.strict();
+
+/** The rule's target exists; returns the field error otherwise. */
+function targetProblem(
+	kind: (typeof VPN_RULE_KINDS)[number],
+	target: string,
+	db: Db
+): string | null {
+	if (kind === 'site') return getSite(target, db) ? null : m.vpn_error_target();
+	if (kind === 'app')
+		return db.select({ id: app.id }).from(app).where(eq(app.id, target)).get()
+			? null
+			: m.vpn_error_target();
+	if (kind === 'port') return PORT_TARGET.test(target) ? null : m.vpn_error_port();
+	return target === '' ? null : m.vpn_error_target();
+}
+
+export async function vpnRuleSaveAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const p = await parseForm(event.request, ruleForm);
+	if (!p.data) return invalid('vpnRuleSave', m.error_form_invalid(), p.fieldErrors);
+	const db = getDb();
+	const vpn = getVpn(db);
+	if (!vpn) return invalid('vpnRuleSave', m.vpn_error_missing());
+	const { kind } = p.data;
+	const target =
+		kind === 'port' && p.data.port ? `${p.data.port}/${p.data.proto ?? 'tcp'}` : p.data.target;
+	const problem = targetProblem(kind, target, db);
+	if (problem) return invalid('vpnRuleSave', problem, { target: problem });
+	const known = new Set(listDevices(db).map((d) => d.id));
+	const devices =
+		p.data.devices === 'all' ? null : p.data.devices.split(',').filter((x) => known.has(x));
+	if (devices !== null && devices.length === 0)
+		return invalid('vpnRuleSave', m.vpn_error_no_devices(), { devices: m.vpn_error_no_devices() });
+	// a VPN-only port is closed by the firewall: with it off the service would stay open
+	const fw = await firewallStatus().catch(() => null);
+	if (!fw?.active) return invalid('vpnRuleSave', m.vpn_error_firewall());
+	if (kind === 'panel' || kind === 'ssh') {
+		const allowed = allowedAddresses(
+			{ devices: devices && JSON.stringify(devices) },
+			listDevices(db),
+			vpn
+		);
+		const here = allowed.includes(event.getClientAddress());
+		const status =
+			kind === 'ssh'
+				? await vpnAgent()
+						.call('vpn.status', {})
+						.catch(() => null)
+				: null;
+		const now = Math.floor(Date.now() / 1000);
+		const keys = new Set(
+			listDevices(db)
+				.filter((d) => allowed.includes(d.address))
+				.map((d) => d.publicKey)
+		);
+		const connected = (status?.peers ?? []).some(
+			(x) =>
+				keys.has(x.publicKey) &&
+				x.latestHandshake > 0 &&
+				now - x.latestHandshake < VPN_CONNECTED_SECONDS
+		);
+		// the change must not lock out the one making it
+		if (kind === 'panel' && !here) return invalid('vpnRuleSave', m.vpn_error_lockout_panel());
+		if (kind === 'ssh' && !here && !connected)
+			return invalid('vpnRuleSave', m.vpn_error_lockout_ssh());
+	}
+	return guarded(
+		event,
+		AREA,
+		'rule.save',
+		`${kind}:${target}`,
+		async () => {
+			saveRule(kind, target, devices, db);
+			await applyAll(db);
+			return { kind, target };
+		},
+		{ devices: devices ?? 'all' }
+	);
+}
+
+export async function vpnRuleRemoveAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const p = await parseForm(
+		event.request,
+		z
+			.object({ kind: z.enum(VPN_RULE_KINDS), target: z.string().trim().max(64).default('') })
+			.strict()
+	);
+	if (!p.data) return invalid('vpnRuleRemove', m.error_form_invalid());
+	const { kind, target } = p.data;
+	return guarded(event, AREA, 'rule.remove', `${kind}:${target}`, async () => {
+		removeRule(kind, target);
+		await applyAll();
+		return { kind, target };
+	});
+}
+
+/** Every VPN action, for the Server page's `actions`. */
+export const vpnActions = {
+	vpnInstall: vpnInstallAction,
+	vpnSetup: vpnSetupAction,
+	vpnSettings: vpnSettingsAction,
+	vpnEnabled: vpnEnabledAction,
+	vpnRemove: vpnRemoveAction,
+	vpnDeviceAdd: vpnDeviceAddAction,
+	vpnDeviceRenew: vpnDeviceRenewAction,
+	vpnDeviceEnabled: vpnDeviceEnabledAction,
+	vpnDeviceRemove: vpnDeviceRemoveAction,
+	vpnRuleSave: vpnRuleSaveAction,
+	vpnRuleRemove: vpnRuleRemoveAction
+};

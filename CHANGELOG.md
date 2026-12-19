@@ -4,6 +4,15 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Eklenenler
+- WireGuard VPN (Sunucu › VPN):
+  - WireGuard panelden kurulur; VPN açılıp kapatılabilir ve kaldırılabilir; sunucunun anahtarı panelde şifreli saklanır. Varsayılan bölünmüş tünel: cihazlar yalnız VPN ağına tünelden ulaşır, internet trafikleri kendi yolundan gider.
+  - Cihaz ekleme, devre dışı bırakma, yeni anahtar verme ve silme. Cihazın dosyası ve QR kodu yalnız bir kez gösterilir; cihazın özel anahtarı sunucuda saklanmaz. Cihaz listesinde bağlantı durumu, son el sıkışma ve trafik görünür.
+  - Yalnız VPN'den erişim: bir site, uygulama, panel, SSH ya da herhangi bir port yalnız seçili cihazlara açılır. Caddy diğer herkese 403 döner; sitenin ya da uygulamanın doğrudan portu ve Docker'ın yayımladığı portlar güvenlik duvarında VPN dışına kapanır. VPN kapalıyken bu hedefler kimseye açılmaz. Herkese açık siteler etkilenmez.
+  - Site ayarlarının Erişim sekmesinde ve uygulama ayarlarında "VPN erişimi" kartı aynı kuralı yönetir.
+  - Kendini dışarıda bırakma koruması: panel kuralı yalnız izinli bir cihazdan VPN üzerinden kaydedilir; SSH kuralı için ya VPN'den bağlanmış olmak ya da izinli bir cihazın bağlı olması gerekir. Bu kurallar güvenlik duvarı açıkken kaydedilir.
+  - İsteğe bağlı özel DNS: VPN cihazları adları sunucunun VPN adresinden sorar; yalnız VPN'den açılan sitelerin adları sunucuya çözülür. Bir DNS sağlayıcı bağlıysa bu siteler sertifikalarını DNS doğrulamasıyla alır.
+
 ## [1.20.1] - 2026-12-19
 
 ### Değişenler

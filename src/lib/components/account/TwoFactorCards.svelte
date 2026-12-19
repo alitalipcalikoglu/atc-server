@@ -1,4 +1,5 @@
 <script lang="ts">
+	import QrCode from '#lib/components/app/QrCode.svelte';
 	// Two-step sign-in of the signed-in account: the switch row, the QR setup and the recovery codes.
 	// Settings › Security and the panel home's 2FA dialog show these same cards; they post to the
 	// settings page's actions and keep the answers (secret, codes) themselves.
@@ -123,15 +124,7 @@
 			layout="stack"
 			data-testid="totp-setup"
 		>
-			<div
-				class="mx-auto size-48 overflow-hidden rounded-md border"
-				role="img"
-				aria-label={m.totp_qr_label()}
-				data-testid="totp-qr"
-			>
-				<!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG generated server-side from our own otpauth URI -->
-				{@html setup.qrSvg}
-			</div>
+			<QrCode svg={setup.qrSvg} label={m.totp_qr_label()} testid="totp-qr" />
 			<TextField
 				id="totp-secret"
 				name="secret-shown"

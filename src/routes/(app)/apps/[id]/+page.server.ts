@@ -1,4 +1,5 @@
 import { releaseWrites } from '#lib/server/release-writes.js';
+import { vpnAccess } from '#lib/server/vpn/view.js';
 import { userDiskUse, quotaStatus } from '#lib/server/disk-quota.js';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -179,6 +180,7 @@ export const load: PageServerLoad = async (event) => {
 		releaseFiles,
 		logs,
 		envText: tab === 'env' ? envToText(appEnv(row)) : '',
+		vpn: tab === 'settings' ? await vpnAccess('app', { id: row.id, name: row.name }) : null,
 		settings:
 			tab === 'settings'
 				? {

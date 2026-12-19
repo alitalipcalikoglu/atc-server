@@ -1,0 +1,83 @@
+// The VPN as the pages see it (no keys): the tab's data, a device's one-time file, the dialogs.
+export const VPN_RULE_KINDS = ['site', 'app', 'panel', 'ssh', 'port'] as const;
+export type VpnRuleKind = (typeof VPN_RULE_KINDS)[number];
+
+export type VpnDeviceView = {
+	id: string;
+	name: string;
+	address: string;
+	enabled: boolean;
+	/** A handshake within the last three minutes. */
+	connected: boolean;
+	lastHandshake: string | null;
+	endpoint: string | null;
+	rx: number;
+	tx: number;
+};
+
+export type VpnRuleView = {
+	id: string;
+	kind: VpnRuleKind;
+	target: string;
+	/** The site's or app's name; the port for a port rule; empty for the panel and SSH. */
+	name: string;
+	/** Device ids let in; null = every device. */
+	devices: string[] | null;
+};
+
+export type VpnSettingsView = {
+	enabled: boolean;
+	port: number;
+	subnet: string;
+	endpoint: string;
+	dns: boolean;
+	address: string;
+	publicKey: string;
+};
+
+export type VpnView = {
+	agentDown: boolean;
+	installed: boolean;
+	active: boolean;
+	dnsActive: boolean;
+	settings: VpnSettingsView | null;
+	/** What the setup form offers as the address devices connect to. */
+	suggestedEndpoint: string;
+	firewallActive: boolean;
+	devices: VpnDeviceView[];
+	rules: VpnRuleView[];
+	targets: { sites: { id: string; name: string }[]; apps: { id: string; name: string }[] };
+	/** The address this page is opened from is a VPN address. */
+	viaVpn: boolean;
+};
+
+/** A device's configuration, shown once: the private key is in it and is not kept. */
+export type VpnDeviceFile = { name: string; fileName: string; conf: string; qrSvg: string };
+
+/** The file name WireGuard apps import as the tunnel's name. */
+export const deviceFileName = (name: string): string =>
+	`${
+		name
+			// letters with marks keep their base letter: Dizüstü → Dizustu
+			.normalize('NFD')
+			.replace(/\p{M}+/gu, '')
+			.replace(/ı/g, 'i')
+			.replace(/[^A-Za-z0-9_=+.-]+/g, '-')
+			.replace(/^-+|-+$/g, '')
+			.slice(0, 15) || 'atc-vpn'
+	}.conf`;
+
+/** The VPN card of a site or an app. */
+export type VpnAccessView = {
+	kind: 'site' | 'app';
+	target: string;
+	name: string;
+	/** The VPN is set up. */
+	ready: boolean;
+	firewallActive: boolean;
+	devices: { id: string; name: string; address: string }[];
+	/** Its own rule; null = open to everyone. */
+	rule: { devices: string[] | null } | null;
+	/** A site with no rule of its own, closed by the rule of the app it serves: that app's name. */
+	inheritedFrom: string | null;
+};

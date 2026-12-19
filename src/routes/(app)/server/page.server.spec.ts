@@ -31,6 +31,8 @@ vi.mock('#lib/server/system-settings-actions.js', () => ({
 
 vi.mock('#lib/server/remote-disks.js', () => ({ listRemoteDisks: () => Promise.resolve([]) }));
 vi.mock('#lib/server/disk-quota.js', () => ({ quotaStatus: () => Promise.resolve(null) }));
+vi.mock('#lib/server/vpn/actions.js', () => ({ vpnActions: {} }));
+vi.mock('#lib/server/vpn/view.js', () => ({ loadVpn: vi.fn() }));
 const order = vi.hoisted(() => [] as string[]);
 vi.mock('#lib/server/system-updates-view.js', () => ({
 	systemUpdatesView: () => {
