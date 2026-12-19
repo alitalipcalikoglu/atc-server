@@ -276,7 +276,8 @@ switch_back() {
 	fi
 	exit "$rc"
 }
-panel_port="$(sed -n 's/^PORT=//p' "$CONF_DIR/panel.env" 2>/dev/null | head -1)"
+# (a first installation has no panel.env yet: the port is read again once setup wrote it)
+panel_port="$(sed -n 's/^PORT=//p' "$CONF_DIR/panel.env" 2>/dev/null | head -1 || true)"
 panel_port="${panel_port:-3900}"
 healthy() { # healthy <version> [deep]
 	for _ in $(seq 1 45); do sleep 2; answers "$panel_port" "$1" "${2:-}" && return 0; done
