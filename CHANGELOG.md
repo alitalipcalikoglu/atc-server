@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.24.0] - 2026-12-19
+
 ### Eklenenler
 - Denetim günlüğünde "Sonuç" süzgeci: yalnız başarılı ya da yalnız başarısız işlemler listelenebilir; başarısız kayıtlar "Başarısız" etiketiyle görünür.
 - Denetim günlüğünde her kaydın ayrıntısı açılabilir; pencere zamanı, kişiyi, bölümü, işlemi, hedefi ve adresi de gösterir.
