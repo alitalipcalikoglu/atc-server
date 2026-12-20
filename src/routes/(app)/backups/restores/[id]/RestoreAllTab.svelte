@@ -9,7 +9,7 @@
 	import Muted from '#lib/components/app/Muted.svelte';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
-	import { inWhole, type RestoreItem } from '#lib/restore.js';
+	import { blockedInWhole, inWhole, type RestoreItem } from '#lib/restore.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	let {
@@ -27,7 +27,7 @@
 
 	const whole = $derived(items.filter(inWhole));
 	const here = $derived(whole.filter((i) => i.exists && i.kind !== 'panel').length);
-	const blocked = $derived(whole.filter((i) => i.blocked !== null));
+	const blocked = $derived(whole.filter((i) => blockedInWhole(i, whole) !== null));
 	const counts = $derived(
 		[...new Set(whole.map((i) => i.kind))].map((kind) => ({
 			label: labels[kind](),

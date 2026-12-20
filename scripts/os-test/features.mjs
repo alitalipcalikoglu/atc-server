@@ -397,7 +397,15 @@ const after = {
 	'the whole server from a backup': async () => {
 		const [opened] = (await page('/backups?tab=snapshots')).restores;
 		const contents = `/backups/restores/${opened.id}`;
-		const blocked = (await page(contents)).items.filter((i) => i.blocked);
+		const { items } = await page(contents);
+		// a site waits for its app of the same backup (blockedInWhole in src/lib/restore.ts)
+		const blocked = items.filter(
+			(i) =>
+				i.blocked &&
+				!(
+					i.after && items.some((x) => x.kind === i.after.kind && x.id === i.after.id && !x.blocked)
+				)
+		);
 		must(blocked.length === 0, `cannot be restored: ${JSON.stringify(blocked)}`);
 		await job((await action(`${contents}?/placeAll`)).jobId, 2_400_000);
 		await shows('zip-site.test', 'first');

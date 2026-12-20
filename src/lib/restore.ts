@@ -33,7 +33,17 @@ export type RestoreItem = {
 	exists: boolean;
 	/** Why it cannot be restored as things are; null when it can. */
 	blocked: string | null;
+	/** The item of the same backup it waits for (a site for its app): restored together, it can. */
+	after?: { kind: RestoreKind; id: string };
 };
+
+/** Why an item cannot come back with the whole backup: not when what it waits for comes too. */
+export function blockedInWhole(item: RestoreItem, items: readonly RestoreItem[]): string | null {
+	const after = item.after;
+	if (item.blocked === null || !after) return item.blocked;
+	const first = items.find((i) => i.kind === after.kind && i.id === after.id);
+	return first && first.blocked === null ? null : item.blocked;
+}
 export type ArchiveView = {
 	runId: number;
 	/** When the backup itself was made; null when its repository cannot be asked. */

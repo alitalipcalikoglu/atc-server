@@ -83,15 +83,21 @@ export async function loadArchive(run: BackupRunRow): Promise<ArchiveView> {
 			])
 		};
 		const items: RestoreItem[] = [];
-		for (const r of listSites(archive.db))
+		const savedApps = new Set(listApps(archive.db).map((r) => r.id));
+		for (const r of listSites(archive.db)) {
+			const blocked = await siteBlocked(archive, r, a);
+			// a site of an app that is not here yet waits for that app of the same backup
+			const waits = blocked === m.restore_error_app_first() && r.appId && !now.app.has(r.appId);
 			items.push({
 				kind: 'site',
 				id: r.id,
 				name: r.name,
 				detail: parseDomains(r).join(', '),
 				exists: now.site.has(r.id),
-				blocked: await siteBlocked(archive, r, a)
+				blocked,
+				...(waits && savedApps.has(r.appId!) ? { after: { kind: 'app', id: r.appId! } } : {})
 			});
+		}
 		for (const r of listApps(archive.db))
 			items.push({
 				kind: 'app',
