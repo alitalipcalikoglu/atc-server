@@ -1,6 +1,42 @@
-# Uygulama dağıtımı: sağlık denetimi, geri dönüş ve sınırlar
+# Uygulama dağıtımı: kaynak, sağlık denetimi, geri dönüş ve sınırlar
 
-Bu belge, bir uygulama dağıtılırken panelin neyi denetlediğini, ne zaman önceki sürüme döndüğünü ve neyi geri alamadığını anlatır.
+Bu belge, uygulamanın dosyalarının nereden geldiğini, panelin dağıtım sırasında neyi denetlediğini, ne zaman önceki sürüme döndüğünü ve neyi geri alamadığını anlatır.
+
+## Kaynak
+
+Dosyalar bağlı bir Git hesabından, bir Git adresinden ya da yüklediğiniz bir arşivden gelir.
+
+### Git hesapları
+
+Uygulamalar › Git hesapları sekmesinden bir erişim anahtarıyla eklenir. Anahtar şifreli saklanır, uygulamalar onu göremez.
+
+| Sunucu | Okumak için yeten izin | Webhook'u panelin kurması için |
+| --- | --- | --- |
+| GitHub | Metadata: read, Contents: read (klasik anahtarda `repo`) | Webhooks: read/write |
+| GitLab | `read_api`, `read_repository` | `api` |
+| Gitea, Forgejo, Codeberg | `user` ve `repository`: okuma | `repository`: yazma |
+
+Kendi sunucunuzdaki GitLab ya da Gitea için sunucu adresini `https://` ile yazın. Sertifikası sunucunun tanıdığı bir kurumdan olmalıdır.
+
+### Kök klasör
+
+Uygulama deponun bir alt klasöründeyse (ör. `apps/web`) Uygulama › Ayarlar › "Kök klasör" alanına yazın. Dağıtım adımları, kalıcı yollar ve başlatma o klasörde çalışır. Depo bir npm, pnpm, Yarn ya da Bun çalışma alanıysa (workspace) paketler deponun tepesinden kurulur.
+
+### Alt modüller ve Git LFS
+
+- Alt modüller (submodule) her dağıtımda indirilir. SSH adresiyle yazılmış herkese açık olanlar https ile okunur.
+- Aynı hesaptaki **özel** alt modüller için "Özel alt modülleri bu hesapla indir" anahtarını açın. Kapalı gelir: depoya yazabilen biri, hesabın okuyabildiği başka bir depoyu alt modül olarak ekleyip içeriğini görebilir.
+- Git LFS'teki dosyalar deponun kendi sunucusundan indirilir. `git-lfs` yoksa ilk gerektiğinde kurulur.
+- Biri indirilemezse dağıtım sürer; günlükte `!!` ile başlayan satır nedenini söyler.
+
+## Başlatma biçimi
+
+| Seçenek | Ne yapar |
+| --- | --- |
+| Kendiliğinden | Ecosystem dosyasını, `start` betiğini ya da çatının ürettiği sunucuyu bulur |
+| Bir dosya | Yazdığınız JavaScript dosyasını Node ile başlatır |
+| Bir komut | Komutu kabukta, uygulamanın hesabıyla çalıştırır (ör. `python3 app.py`); uygulama `PORT` değişkenindeki bağlantı noktasını dinlemelidir |
+| Bir klasörü yayınla | Derleme çıktısını küçük bir dosya sunucusuyla yayınlar |
 
 ## Sağlık denetimi
 
@@ -75,7 +111,7 @@ Yedek alınamazsa dağıtım hiçbir şeyi değiştirmeden durur. Panel veritaba
 | Başlatma | Örnek sayısı ve kip | Bellek sınırı |
 | --- | --- | --- |
 | Ayarlardaki başlatma dosyası, `node …` ile başlayan `start` betiği, çatının ürettiği sunucu | uygulanır | uygulanır |
-| npm ile çalışan `start` betiği (`next start`, `tsx …`) | uygulanmaz; dağıtım günlüğü bunu söyler | uygulanır |
+| npm ile çalışan `start` betiği (`next start`, `tsx …`), kendi komutunuz | uygulanmaz; dağıtım günlüğü bunu söyler | uygulanır |
 | Tek süreçli ecosystem dosyası | dosyada yazmıyorsa uygulanır | dosyada yazmıyorsa uygulanır |
 | Birden çok süreçli ecosystem dosyası | dosyadaki geçerlidir | dosyada yazmayan süreçlere uygulanır |
 

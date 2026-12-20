@@ -308,3 +308,14 @@ Kullanıcının istediği iki taramanın (sabit metinler; yol, port, adres ve s�
 | 56c kaldırma | `install/uninstall.sh` (`--stop-hosting`); klasör silmez |
 | 56d anahtar değiştirme | `recover.mjs new-key`, `rekey-core.mjs` |
 | 56e uçtan uca | `test:os`: anahtar değişir, her şey silinir, yedekten bütün sunucu geri gelir, panel kaldırılır |
+
+## Faz 57: her projeyi kurabilme (2026-12-20)
+
+| Madde | Çıktı |
+| --- | --- |
+| 57a kök klasör | `app.root_dir`, `deploy.root_dir` (0045); çalışma alanlarında kurulum tepeden; inceleme klasörleri listeler |
+| 57b başlatma biçimi | `start_command`, `static_dir`; `start-plan.ts` türleri `command`, `static` |
+| 57c Git sunucuları | `git-host.ts` (GitHub, GitLab, Gitea/Forgejo), `git_account.base_url` (0046) |
+| 57d ortak kaynak formu | `SourceFields.svelte`, `source-input.ts`; yeni uygulama, uygulama ve site kaynak kartı |
+| 57e siteler | hesapla dağıtım (`site.<id>` yansısı), yayımlanacak klasör |
+| 57f alt modül ve LFS | `git-fetch.ts`, `MIRROR_SCRIPT`; `git.lfs.ensure`, isteğe bağlı paket `git-lfs` |

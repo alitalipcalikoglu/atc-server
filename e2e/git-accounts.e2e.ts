@@ -101,7 +101,7 @@ ownTest(
 		const dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Ad', { exact: true }).fill(`Picked ${project(t)}`);
 		// with an account on file the repository picker is preselected
-		await expect(dialog.getByRole('radio', { name: 'GitHub hesabından' })).toHaveAttribute(
+		await expect(dialog.getByRole('radio', { name: 'Git hesabından' })).toHaveAttribute(
 			'data-state',
 			'on'
 		);
@@ -126,10 +126,70 @@ ownTest(
 			.getByRole('button', { name: `${login} hesabını kaldır` })
 			.click();
 		const confirm = page.getByRole('alertdialog');
-		await expect(confirm).toContainText('1 uygulama');
+		await expect(confirm).toContainText('1 uygulama ve site');
 		await confirm.getByRole('button', { name: 'Hesabı kaldır' }).click();
 		await expect(accountRow(page, login)).toHaveCount(0);
 		await deleteApp(page, id);
+	}
+);
+
+ownTest(
+	'deploys a site from a GitLab account and publishes one folder of it',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		const login = `ada-${project(t)}`;
+		await page.goto('/apps?tab=accounts');
+		await page.getByRole('button', { name: 'Hesap ekle…' }).click();
+		let dialog = page.getByRole('dialog');
+		await dialog.getByLabel('Sağlayıcı').click();
+		await page.getByRole('option', { name: 'GitLab' }).click();
+		await expect(dialog).toContainText('read_repository');
+		// only GitHub has the device flow
+		await expect(dialog.getByRole('radio')).toHaveCount(0);
+		await expect(dialog.getByLabel('Sunucu adresi')).toHaveValue('https://gitlab.com');
+		await dialog.getByLabel('Sunucu adresi').fill('http://git.test');
+		await dialog.getByLabel('Kişisel erişim anahtarı').fill(`glpat-${login}`);
+		await dialog.getByRole('button', { name: 'Hesabı ekle' }).click();
+		await expect(dialog.getByText('https:// ile başlayan bir sunucu adresi').first()).toBeVisible();
+		await dialog.getByLabel('Sunucu adresi').fill('https://git.test:8443/');
+		await dialog.getByRole('button', { name: 'Hesabı ekle' }).click();
+		const row = accountRow(page, login);
+		await expect(row).toContainText('git.test:8443');
+		await expectNoOverflow(page);
+
+		const name = `Git folder ${project(t)}`;
+		await page.goto('/sites');
+		await page.getByRole('button', { name: 'Yeni site…' }).click();
+		dialog = page.getByRole('dialog');
+		await dialog.getByLabel('Ad', { exact: true }).fill(name);
+		await dialog.getByLabel('Alan adları').fill(`git-folder-${project(t)}.test`);
+		await dialog.getByRole('button', { name: 'Siteyi oluştur' }).click();
+		await expect(dialog).toHaveCount(0);
+		await page.goto(`/sites/git-folder-${project(t)}?tab=deploy`);
+		await page.getByRole('radio', { name: 'Git hesabından' }).click();
+		await page.getByLabel('Hesap', { exact: true }).click();
+		await page.getByRole('option', { name: new RegExp(login) }).click();
+		await page.getByRole('combobox', { name: 'Depo' }).click();
+		await page.getByRole('option', { name: /team\/web\/site/ }).click();
+		await expect(page.getByLabel('Dal')).toContainText('main');
+		await page.getByLabel('Yayımlanacak klasör').fill('/docs/');
+		await page.getByRole('button', { name: 'Kaynağı kaydet' }).click();
+		const repo = page.getByTestId('source-repo');
+		await expect(repo.getByRole('link')).toHaveAttribute(
+			'href',
+			'https://git.test:8443/team/web/site'
+		);
+		await expectNoOverflow(page);
+		// what was saved is what the form shows again
+		await page.reload();
+		await expect(page.getByRole('radio', { name: 'Git hesabından' })).toHaveAttribute(
+			'data-state',
+			'on'
+		);
+		await expect(page.getByRole('combobox', { name: 'Depo' })).toContainText('team/web/site');
+		await expect(page.getByLabel('Yayımlanacak klasör')).toHaveValue('docs');
+		await expect(page.getByTestId('deploy-key')).toHaveCount(0);
 	}
 );
 

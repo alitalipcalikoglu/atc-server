@@ -81,7 +81,8 @@ export async function getUser(h: HostRef): Promise<gh.GhUser> {
 	if (fake()) {
 		if (h.token.includes('wrong'))
 			throw new gh.GitHostError('unauthorized', 'Unauthorized', 401, null, new URL(h.baseUrl).host);
-		return { login: `${h.provider}-user`, id: 7, name: null, avatarUrl: null, scopes: [] };
+		// `<kind>-<login>`: each test signs in as someone of its own
+		return { login: h.token.replace(/^[a-z]+-/, ''), id: 7, name: null, avatarUrl: null, scopes: [] };
 	}
 	const { data } = await json<{
 		id: number;

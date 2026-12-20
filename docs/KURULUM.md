@@ -153,7 +153,7 @@ Sağlık yanıtı `{"ok":true,"version":"1.9.0","db":"ok","setup":"done",...}` o
 - **Panel → Sunucu**: CPU, bellek, disk ve servis durumu.
 - **Güvenlik**: güvenlik duvarı, SSH ayarları, fail2ban, yetkili anahtarlar.
 - **Siteler**: alan adı, statik site ya da ters vekil; panelin kendi adresini sonradan değiştirmek için **Siteler → Panel adresi**.
-- **Uygulamalar**: Node uygulamalarını Git deposundan, GitHub hesabından ya da arşivden dağıt; **Git hesapları** sekmesinden GitHub hesabı ekle.
+- **Uygulamalar**: uygulamaları Git deposundan, bağlı bir Git hesabından ya da arşivden dağıt; **Git hesapları** sekmesinden GitHub, GitLab ya da Gitea hesabı ekle.
 - **Yedekler**: gece yedeği saati kurulumda ayarlanır; yedeklerin saklanacağı diskler ve geri yükleme buradan yönetilir. Yeni disk **Sunucu › Diskler** sayfasından eklenir, sonra **Yedekler › Depolar**'da seçilir. Yedeklerin sonuçları ve sınırları: [yedekleme.md](yedekleme.md).
 - **Ayarlar → Güncellemeler**: yeni sürüm çıktığında tek tıkla güncelleme; sağlık kontrolü geçmezse önceki sürüme otomatik dönülür.
 

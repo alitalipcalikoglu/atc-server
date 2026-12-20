@@ -4,6 +4,27 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.38.0] - 2026-12-20
+
+Bu sürüm, daha çok projenin değiştirilmeden kurulabilmesini sağlar.
+
+### Eklenenler
+
+- Kök klasör: uygulama deponun bir alt klasöründeyse (monorepo) o klasörü yazmanız yeterli. "Depoyu incele" uygulama bulunan klasörleri listeliyor. Ortak kilit dosyası olan çalışma alanlarında paketler doğru yerden kuruluyor.
+- Başlatma biçimi: kendiliğinden, bir dosya, bir komut (ör. `python3 app.py`) ya da "bir klasörü yayınla". `package.json` olmayan projeler de kurulabiliyor.
+- GitLab ve Gitea/Forgejo hesapları (Codeberg dahil): depolar listeden seçiliyor, özel depolar erişim anahtarıyla indiriliyor, push ile dağıtımın webhook'unu panel kuruyor. Kendi sunucunuzdaki GitLab ya da Gitea da olur.
+- Statik siteler bağlı bir Git hesabından dağıtılabiliyor ve deponun yalnızca bir klasörünü yayımlayabiliyor (ör. `public`, `docs`).
+- Uygulamanın kaynağı sonradan değiştirilebiliyor: adres yerine bağlı bir hesap ya da tersi.
+- Alt modüller (submodule) indiriliyor. Aynı hesaptaki özel alt modüller için ayrı bir anahtar var; kapalı gelir.
+- Git LFS'te duran dosyalar indiriliyor; `git-lfs` ilk gerektiğinde kurulur ve Bağımlılıklar listesinde görünür.
+
+### Değişenler
+
+- Depo adresinde bağlantı noktası yazılabiliyor (ör. `https://git.example.com:8443/ekip/proje.git`).
+- Önceki sürüme dönünce o sürümün kendi kök klasörü kullanılıyor; ayarı sonradan değiştirmiş olmanız geri dönüşü bozmuyor.
+
+## [1.37.0] - 2026-12-20
+
 ## [1.37.0] - 2026-12-21
 
 Bu sürüm, bir sunucuyu başka bir sunucuya taşımayı ve paneli temiz biçimde kaldırmayı sağlar.
