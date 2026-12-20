@@ -31,6 +31,7 @@ Bu sürüm, veritabanlarının ve yedeklerin eksiksiz geri gelmesini sağlar.
 
 ### İç
 
+- Gerçek yedek testinde uygulamaların klasörleri kendi proje klasörlerinde; sürekli yazan test uygulamaları küçük bir makinenin diskini doldurmayacak hızda yazıyor.
 - Uçtan uca testler: veritabanını başka sürüme geçirme ve eski verinin ayrı veritabanı olarak kalması, yedek sırasında durdurulacakların seçimi.
 
 ## [1.35.2] - 2026-12-21

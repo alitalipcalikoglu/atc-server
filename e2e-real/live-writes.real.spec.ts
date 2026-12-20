@@ -60,7 +60,12 @@ if (!ready) console.warn(`live-writes.real: skipped, it needs root and the agent
 const NAME = `atc-real-test-${randomBytes(3).toString('hex')}`;
 const PW = randomBytes(12).toString('hex');
 const lines: string[] = [];
-const run = (job: Job) => follow(job, (l) => lines.push(l));
+// a failed job prints what it wrote, so CI shows why
+const run = (job: Job) =>
+	follow(job, (l) => lines.push(l)).catch((e: unknown) => {
+		console.error(lines.slice(-120).join('\n'));
+		throw e;
+	});
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until(what: string, check: () => boolean, seconds = 180): Promise<void> {
 	for (let i = 0; i < seconds / 2; i++) {
@@ -73,6 +78,9 @@ async function until(what: string, check: () => boolean, seconds = 180): Promise
 	}
 	throw new Error(`${what} did not happen in ${seconds} seconds`);
 }
+
+// The writers pause 20 ms per record: steady writes for the backup to meet, without filling the
+// disk of a small machine while the test runs (one unthrottled writer filled 40 GB).
 
 /** One application under test. `records`/`files` come from the live app, whatever its state. */
 type Subject = {
@@ -112,6 +120,7 @@ define('WP_USE_THEMES', false); require '/var/www/html/wp-load.php';
 for ($i = (int) $argv[1]; $i < (int) $argv[2]; $i++) {
   $up = wp_upload_bits("live-$i.txt", null, str_repeat("file $i ", 2000));
   wp_insert_post(['post_title' => "live-$i.txt", 'post_status' => 'publish', 'post_content' => $up['url']]);
+  usleep(20000);
 }`;
 	const start = (from: number, to: number, detach: boolean) =>
 		docker(
@@ -221,7 +230,7 @@ function nextcloud(): Subject {
       POSTGRES_PASSWORD: ${PW}
       POSTGRES_DB: nc
     volumes:
-      - ${base}/nc-sql:/var/lib/postgresql/data
+      - ./nc-sql:/var/lib/postgresql/data
   web:
     image: nextcloud:latest
     depends_on: [db]
@@ -275,7 +284,7 @@ function sqliteApp(): Subject {
 	const php = (code: string) => docker('exec', web, 'php', '-r', code);
 	const open = `$d=new PDO('sqlite:/data/app.db');$d->setAttribute(3,2);$d->exec('pragma busy_timeout=5000');`;
 	const add = (from: number, to: number) =>
-		`${open}$d->exec('pragma journal_mode=wal');$d->exec('create table if not exists item(name text, body text)');for($i=${from};$i<${to};$i++){file_put_contents("/data/files/live-$i.txt","file $i");$d->beginTransaction();$d->exec("insert into item values('live-$i.txt', hex(randomblob(2000)))");$d->commit();}`;
+		`${open}$d->exec('pragma journal_mode=wal');$d->exec('create table if not exists item(name text, body text)');for($i=${from};$i<${to};$i++){file_put_contents("/data/files/live-$i.txt","file $i");$d->beginTransaction();$d->exec("insert into item values('live-$i.txt', hex(randomblob(2000)))");$d->commit();usleep(20000);}`;
 	return {
 		stack,
 		compose: `services:
@@ -283,7 +292,7 @@ function sqliteApp(): Subject {
     image: php:latest
     command: ["php", "-S", "0.0.0.0:80", "-t", "/data"]
     volumes:
-      - ${base}/lite:/data
+      - ./lite:/data
 `,
 		prepare: async () => {
 			await until('the SQLite app', () => {
