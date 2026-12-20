@@ -45,10 +45,13 @@ Bu sürüm, bir şey sessizce bozulduğunda haber verilmesini sağlar ve menüy�
 - Dosyalar penceresinde uzun bir klasörün altı kesiliyor ve kaydırılamıyordu; liste artık pencerenin içinde kayıyor.
 - Panel, Sunucu ve Ayarlar sayfalarının başlığının altında da ne içerdiğini söyleyen bir satır var.
 - Sürüm notlarındaki adres ve komutlar, işaretleriyle birlikte düz metin olarak görünmüyor; kod olarak gösteriliyor.
+- iPhone'a kurulan panelde menü ya da pencere açılınca ekranın altında hâlâ siyah bir şerit kalabiliyordu: arkadaki karartma artık ekranın tamamını kaplıyor ve orada bulanıklaştırılmıyor.
+- Yazı tipi sayfayla birlikte geliyor; ilk açılışta geç gelince tabloların satırları yerinden oynuyordu.
 
 ### İç
 
 - Tarama, sayfa yüklenirken içeriğin kaymadığını da ölçüyor.
+- `npm run test:affected`: bir değişiklikten sonra yalnızca onun etkileyebileceği testler koşar. Bütün testler her sürümde GitHub Actions'ta koşmaya devam ediyor.
 - Erişilebilirlik ve düzen taraması tek dosyada (`e2e/sweep.e2e.ts`): her sayfa ve her sekme, 800–1440 piksel ve telefon, ayrıca İngilizce arayüz. Taramada olmayan bir sayfa testi düşürür.
 - Ajanın günlük, kullanıcı ve Node sürümü işlemlerinin birim testleri.
 
