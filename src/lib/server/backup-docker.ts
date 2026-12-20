@@ -3,6 +3,7 @@
 // database cannot be copied as they are, so a database the panel recognises is dumped instead.
 import { COMPOSE_LABEL, containerForm, SERVICE_LABEL } from '#lib/docker.js';
 import type { ContainerCreateInput } from '#lib/server/docker.js';
+import { pinsOf, type ImagePins } from '#lib/server/image-pins.js';
 import type { DockerContainer, OpResult } from '#lib/shared/agent/ops.js';
 
 type DockerVolume = OpResult<'docker.volumes'>['volumes'][number];
@@ -23,6 +24,11 @@ export type DockerSource = {
 	databases: DockerDatabase[];
 	/** How to create a single container again; a stack has its compose file. */
 	spec?: ContainerCreateInput;
+	/**
+	 * The images it ran when it was backed up, by digest: service (a container: its name) →
+	 * `repo@sha256:…`. A restore creates it with these, not with whatever its tags point to now.
+	 */
+	images?: ImagePins;
 };
 export type DockerEngine = 'postgres' | 'mysql';
 
@@ -150,9 +156,14 @@ export function dockerSources(
 						}
 					];
 		});
+	const pinned = (list: readonly DockerContainer[]): { images?: ImagePins } => {
+		const pins = pinsOf(list.flatMap((c) => details.get(c.name) ?? []));
+		return Object.keys(pins).length ? { images: pins } : {};
+	};
 	const sources: DockerSource[] = [
 		...stacks.map((s) => ({
 			kind: 'stack' as const,
+			...pinned(containers.filter((c) => c.composeProject === s.name)),
 			name: s.name,
 			// by label, so that a stack that is down is covered as well; a volume made by hand has none
 			volumes: volumes.filter((v) => v.labels[COMPOSE_LABEL] === s.name),
@@ -160,6 +171,7 @@ export function dockerSources(
 		})),
 		...containers.filter(isOwn).map((c) => ({
 			kind: 'container' as const,
+			...pinned([c]),
 			name: c.name,
 			volumes: volumes.filter((v) => mounted(c).some((x) => x.source === v.name)),
 			databases: databasesOf([c]),

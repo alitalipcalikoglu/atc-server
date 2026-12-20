@@ -19,7 +19,8 @@ import { createDb, MIGRATIONS_FOLDER } from './db/index.js';
 import { backupRun, database } from './db/schema.js';
 import { cancelJob, resetJobs, type Job } from './jobs.js';
 import { scheduledTasks, startScheduler, stopScheduler, tick } from './scheduler.js';
-import { encryptSecret } from './crypto.js';
+import { decryptSecret, encryptSecret } from './crypto.js';
+import { getSetting, setSetting } from './settings.js';
 import {
 	clearRestores,
 	clearRuns,
@@ -49,7 +50,12 @@ import {
 	snapshotPanelDb,
 	type AgentLike,
 	inTurn,
-	repoBusy
+	repoBusy,
+	backupHooks,
+	backupOutcome,
+	lastBackup,
+	partsWindow,
+	type BackupPart
 } from './backups.js';
 import { describeRepo, listRepos, updateRepo } from './backup-repos.js';
 
@@ -409,7 +415,7 @@ describe('backups', () => {
 		const calls: { op: string; params: unknown }[] = [];
 		await connectRepo(repo, '', { db, agent: fakeAgent(calls) });
 		addDatabase(db);
-		setPlan({ ...getPlan(db), includeData: false }, db);
+		setPlan({ ...getPlan(db), includeData: false, includeDocker: false }, db);
 		const job = await done(runBackup('manual', { db, agent: fakeAgent(calls) }));
 		expect(job.status).toBe('ok');
 		const ops = calls.map((c) => c.op);
@@ -425,8 +431,11 @@ describe('backups', () => {
 		expect(runs.map((r) => [r.kind, r.status, r.trigger])).toEqual([
 			['forget', 'ok', 'manual'],
 			['db:db1', 'warning', 'manual'],
-			['files', 'ok', 'manual']
+			['files', 'ok', 'manual'],
+			// the whole backup: a part with warnings is still saved
+			['backup', 'ok', 'manual']
 		]);
+		expect(runs[3].log).toMatch(/parts taken between /);
 		expect(runs[2].snapshotId).toMatch(/^filessnap/);
 		expect(runs[2].bytes).toBe(100);
 		// pruning rewrote the repository after every backup: now once a week
@@ -437,7 +446,8 @@ describe('backups', () => {
 		expect(prunes()).toEqual([true, false, true]);
 	});
 
-	it('dumps the databases of a stack and copies the rest; a failed dump falls back to the files', async () => {
+	// a failed dump fell back to a copy of the live files and the backup ended as a success
+	it('dumps the databases of a stack and copies the rest; a failed dump is kept as a marked copy and the backup is incomplete', async () => {
 		const source = {
 			kind: 'stack' as const,
 			name: 'shop',
@@ -473,12 +483,24 @@ describe('backups', () => {
 		]);
 		const refusing: AgentLike = {
 			call: (op, params, options) =>
-				(params as { tags?: string[] }).tags?.[2]
+				(params as { tags?: string[] }).tags?.[2]?.startsWith('service:')
 					? Promise.reject(new Error('Access denied'))
 					: agent.call(op, params, options)
 		};
-		await done(runBackup('manual', { db, agent: refusing, docker }));
-		expect(backups()).toEqual([['', ['/v/shop_db', '/v/shop_html']]]);
+		const job = await done(runBackup('manual', { db, agent: refusing, docker }));
+		expect(backups()).toEqual([['inconsistent', ['/v/shop_db', '/v/shop_html']]]);
+		expect(job.status).toBe('failed');
+		const runs = listRuns(4, db);
+		expect(runs.map((r) => [r.kind, r.status])).toEqual([
+			['stack:shop', 'warning'],
+			['stack:shop', 'failed'],
+			['files', 'ok'],
+			['backup', 'partial']
+		]);
+		expect(runs[0].log).toMatch(/may not be consistent/);
+		expect(runs[3].error).toBe('docker shop/db');
+		// retention left the older complete backups alone
+		expect(calls.some((c) => c.op === 'restic.forget')).toBe(false);
 		setPlan({ ...getPlan(db), includeDocker: false }, db);
 		await done(runBackup('manual', { db, agent, docker }));
 		expect(backups()).toEqual([]);
@@ -523,17 +545,81 @@ describe('backups', () => {
 		expect(at('**/node_modules')).toBeGreaterThan(at('!/srv/apps/shop/releases/2'));
 	});
 
-	it('marks failures, keeps going and fails the job only when everything failed', async () => {
+	it('marks failures, keeps going and fails the job when everything failed', async () => {
 		const calls: { op: string; params: unknown }[] = [];
 		await connectRepo(repo, '', { db, agent: fakeAgent(calls) });
-		setPlan({ ...getPlan(db), includeData: false, includeDatabases: false }, db);
+		setPlan(
+			{ ...getPlan(db), includeData: false, includeDatabases: false, includeDocker: false },
+			db
+		);
 		const job = await done(
 			runBackup('schedule', { db, agent: fakeAgent(calls, new Set(['restic.backup'])) })
 		);
 		expect(job.status).toBe('failed');
 		expect(job.error).toContain('files');
-		expect(listRuns(10, db).map((r) => [r.kind, r.status])).toEqual([['files', 'failed']]);
+		expect(listRuns(10, db).map((r) => [r.kind, r.status])).toEqual([
+			['files', 'failed'],
+			['backup', 'failed']
+		]);
 		expect(calls.some((c) => c.op === 'restic.forget')).toBe(false);
+	});
+
+	// a backup whose database part failed ended as a success, retention ran and a store update
+	// went ahead on it
+	it('ends as incomplete when some parts failed: the job fails and retention is skipped', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		const agent = fakeAgent(calls);
+		await connectRepo(repo, '', { db, agent });
+		addDatabase(db);
+		setPlan({ ...getPlan(db), includeData: false, includeDocker: false }, db);
+		const failing: AgentLike = {
+			call: (op, params, options) =>
+				op === 'restic.backup' && (params as { tags: string[] }).tags[0] === 'db'
+					? Promise.reject(new Error('dump exited with 1'))
+					: agent.call(op, params, options)
+		};
+		const finished: string[] = [];
+		backupHooks.finished.push((r) => finished.push(`${r.kind}:${r.status}`));
+		const job = await done(runBackup('manual', { db, agent: failing }));
+		backupHooks.finished.pop();
+		expect(job.status).toBe('failed');
+		expect(job.error).toContain('db shop');
+		expect(lastBackup(db)).toMatchObject({ kind: 'backup', status: 'partial', error: 'db shop' });
+		expect(lastBackup(db)?.log).toMatch(/retention skipped/);
+		expect(calls.some((c) => c.op === 'restic.forget')).toBe(false);
+		expect(finished.at(-1)).toBe('backup:partial');
+	});
+
+	// Docker that could not be read was skipped in silence and the backup counted as complete
+	it('counts unreadable Docker as a failed part and keeps the last known Docker list', async () => {
+		const agent = fakeAgent([]);
+		await connectRepo(repo, '', { db, agent });
+		setPlan({ ...getPlan(db), includeData: false, includeDatabases: false }, db);
+		setSetting('docker_sources_enc', encryptSecret('[{"kind":"stack","name":"kept"}]'), db);
+		const docker = () => Promise.reject(new Error('docker: connect ENOENT'));
+		const job = await done(runBackup('manual', { db, agent, docker }));
+		expect(job.status).toBe('failed');
+		expect(lastBackup(db)).toMatchObject({ status: 'partial', error: 'docker' });
+		expect(decryptSecret(getSetting('docker_sources_enc', db)!)).toContain('kept');
+		// a backup of one stack has nothing to save without Docker
+		const one = await done(runBackup('manual', { db, agent, docker, stack: 'shop' }));
+		expect(one.error).toBe('docker could not be read: docker: connect ENOENT');
+	});
+
+	it('tells the outcome and the window of the parts', () => {
+		const part = (status: BackupPart['status'], at: string): BackupPart => ({
+			label: at,
+			status,
+			startedAt: `2026-12-20T03:0${at}:00.000Z`,
+			finishedAt: `2026-12-20T03:0${at}:30.000Z`
+		});
+		expect(backupOutcome([part('ok', '1'), part('warning', '2')])).toBe('ok');
+		expect(backupOutcome([part('ok', '1'), part('failed', '2')])).toBe('partial');
+		expect(backupOutcome([part('failed', '1')])).toBe('failed');
+		expect(partsWindow([part('ok', '3'), part('ok', '1')])).toEqual({
+			from: '2026-12-20T03:01:00.000Z',
+			to: '2026-12-20T03:03:30.000Z'
+		});
 	});
 
 	it('registers the cron tasks only when enabled and configured', async () => {
@@ -576,7 +662,10 @@ describe('backups', () => {
 	const two = async (agent: AgentLike) => {
 		await connectRepo(repo, 'first', { db, agent });
 		await connectRepo({ ...repo, path: '/mnt/nas/atc' }, 'second', { db, agent });
-		setPlan({ ...getPlan(db), includeData: false, includeDatabases: false }, db);
+		setPlan(
+			{ ...getPlan(db), includeData: false, includeDatabases: false, includeDocker: false },
+			db
+		);
 		return listRepos(db);
 	};
 
@@ -598,7 +687,9 @@ describe('backups', () => {
 		expect(listRuns(10, db).map((r) => [r.repoId, r.kind, r.status])).toEqual([
 			[second.id, 'forget', 'ok'],
 			[second.id, 'files', 'ok'],
-			[first.id, 'files', 'failed']
+			[second.id, 'backup', 'ok'],
+			[first.id, 'files', 'failed'],
+			[first.id, 'backup', 'failed']
 		]);
 		// neither repository ends up inside the other one's backup
 		const sent = calls.find((c) => c.op === 'restic.backup')!.params as { exclude: string[] };
@@ -662,7 +753,8 @@ describe('backups', () => {
 		expect(cancelJob(job.id)).toBe(true);
 		expect((await done(job)).status).toBe('failed');
 		expect(listRuns(10, db).map((r) => [r.kind, r.status, r.error])).toEqual([
-			['files', 'failed', 'stopped']
+			['files', 'failed', 'stopped'],
+			['backup', 'failed', 'stopped']
 		]);
 	});
 

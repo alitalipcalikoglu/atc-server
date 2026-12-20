@@ -17,12 +17,14 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+	checkpoint,
 	Crash,
 	MARKER,
 	pendingRestore,
 	RestoreFailed,
 	restorePanel,
-	undoRestore
+	undoRestore,
+	watchSyncs
 } from './lib/restore-core.mjs';
 
 const Database = createRequire(import.meta.url)('better-sqlite3');
@@ -282,6 +284,72 @@ test('keeps the marker while the way back leaves the panel unhealthy', async () 
 		assert.equal(pendingRestore(m.deps.backupDir), null);
 		assert.deepEqual(m.state(), m.old);
 	} finally {
+		rmSync(m.root, { recursive: true, force: true });
+	}
+});
+
+// the marker and the copy it points to were relied on before they were on the disk: a power cut
+// could leave a marker without content, or no marker at all for a restore half done
+test('the marker and the copy before it are synced before anything changes', async () => {
+	const m = machine();
+	const synced = [];
+	watchSyncs((path) => synced.push(path));
+	try {
+		let atDatabase = [];
+		const { before } = await restorePanel(m.archive, {
+			...m.deps,
+			fault: (step) => {
+				if (step === 'database') atDatabase = [...synced];
+			}
+		});
+		const marker = join(m.deps.backupDir, MARKER);
+		// a copied file is synced under its temporary name, before the rename that puts it in place
+		for (const path of [
+			join(before, 'panel.db.restore-tmp'),
+			join(before, 'etc', 'panel.env.restore-tmp'),
+			join(before, 'etc'),
+			before,
+			marker,
+			m.deps.backupDir
+		])
+			assert.ok(atDatabase.includes(path), `${path} synced before the database is replaced`);
+		// the marker's own sync comes before its directory's
+		assert.ok(atDatabase.lastIndexOf(marker) < atDatabase.lastIndexOf(m.deps.backupDir));
+		// its removal is synced too: a marker back after a power cut would undo a restore that worked
+		assert.equal(synced.at(-1), m.deps.backupDir);
+		assert.equal(existsSync(marker), false);
+	} finally {
+		watchSyncs(null);
+		rmSync(m.root, { recursive: true, force: true });
+	}
+});
+
+// the checkpoint's answer was never read: a busy one left the last writes in the WAL, and the
+// copy aside missed them
+test('a database still in use is not copied: the checkpoint result is checked', async () => {
+	const m = machine();
+	const reader = new Database(m.deps.db);
+	try {
+		// a reader in a transaction keeps a TRUNCATE checkpoint from finishing
+		reader.exec('begin');
+		reader.prepare('select * from setting').all();
+		const w = new Database(m.deps.db);
+		w.pragma('wal_autocheckpoint = 0');
+		w.prepare("insert into setting values ('later', 'x')").run();
+		w.close();
+		assert.throws(
+			() => checkpoint(Database, m.deps.db, { tries: 2, waitMs: 1, timeoutMs: 1 }),
+			/could not be checkpointed \(busy 1/
+		);
+		await assert.rejects(
+			restorePanel(m.archive, { ...m.deps, checkpoint: { tries: 2, waitMs: 1, timeoutMs: 1 } }),
+			(e) => e instanceof RestoreFailed && e.undone && /could not be checkpointed/.test(e.message)
+		);
+		assert.equal(m.running.panel, true);
+		reader.exec('commit');
+		assert.deepEqual(checkpoint(Database, m.deps.db), { busy: 0, log: 0, checkpointed: 0 });
+	} finally {
+		reader.close();
 		rmSync(m.root, { recursive: true, force: true });
 	}
 });

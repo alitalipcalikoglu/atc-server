@@ -584,7 +584,9 @@ defineOp('docker.container.inspect', async ({ id }) => {
 		})),
 		networks: Object.keys(c.NetworkSettings?.Networks ?? {}),
 		tty: Boolean(c.Config.Tty),
-		health: c.State.Health?.Status ?? null
+		health: c.State.Health?.Status ?? null,
+		imageId: c.Image,
+		imageDigests: (image?.RepoDigests ?? []).filter((d) => /@sha256:[a-f0-9]{64}$/.test(d))
 	};
 });
 

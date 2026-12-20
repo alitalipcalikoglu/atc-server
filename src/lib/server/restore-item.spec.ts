@@ -60,7 +60,9 @@ import {
 	storeInstall,
 	storeTemplate,
 	task,
+	taskRun,
 	uptimeCheck,
+	uptimeSample,
 	vpnDevice,
 	vpnRule
 } from './db/schema.js';
@@ -95,6 +97,11 @@ async function call(op: string, params: unknown): Promise<unknown> {
 			return {};
 		case 'fs.read':
 			return { content: readFileSync(real((params as { path: string }).path), 'utf8') };
+		case 'fs.write': {
+			const p = params as OpParams<'fs.write'>;
+			put(p.path, p.content);
+			return {};
+		}
 		case 'fs.mkdir':
 			mkdirSync(real((params as { path: string }).path), { recursive: true });
 			return {};
@@ -496,6 +503,64 @@ describe('a stack', () => {
 		).toEqual(['wiki']);
 	});
 
+	// a restore created the stack from its tags: an image tag that moved on brought another version
+	it('comes back with the images it ran, by digest; from its tags when the digest is gone', async () => {
+		const pin = `nginx@sha256:${'b'.repeat(64)}`;
+		const pinned = (images: Record<string, string>) =>
+			setSetting(
+				'docker_sources_enc',
+				encryptSecret(
+					JSON.stringify([
+						{
+							kind: 'stack',
+							name: 'shop',
+							volumes: [{ name: 'shop_data', path: volumeDir('shop_data') }],
+							databases: [],
+							images
+						}
+					]),
+					OTHER_KEY
+				),
+				saved
+			);
+		pinned({ web: pin });
+		const yaml = 'services:\n  web:\n    image: nginx:1 # web\n';
+		put(file(ROOT), yaml);
+		const lines = await place('docker', 'stack:shop');
+		expect(read(file())).toBe(`services:\n  web:\n    image: ${pin}\n`);
+		expect(lines).toContain(`-- images pinned: web ${pin}`);
+	});
+
+	it('is created from its tags when the image by digest cannot be had', async () => {
+		const pin = `nginx@sha256:${'c'.repeat(64)}`;
+		setSetting(
+			'docker_sources_enc',
+			encryptSecret(
+				JSON.stringify([
+					{ kind: 'stack', name: 'shop', volumes: [], databases: [], images: { web: pin } }
+				]),
+				OTHER_KEY
+			),
+			saved
+		);
+		const yaml = 'services:\n  web:\n    image: nginx:1\n';
+		put(file(ROOT), yaml);
+		let refused = false;
+		state.call = (op, params) => {
+			const p = params as { verb?: string };
+			if (op === 'docker.compose' && p.verb === 'create' && !refused) {
+				refused = true;
+				return Promise.reject(new Error('manifest unknown'));
+			}
+			return call(op, params);
+		};
+		const lines = await place('docker', 'stack:shop');
+		expect(read(file())).toBe(yaml);
+		expect(lines.some((l) => l.includes('manifest unknown') && l.includes('from the tags'))).toBe(
+			true
+		);
+	});
+
 	it('brings the old data back when the new containers do not start', async () => {
 		current();
 		world.failUp = 1;
@@ -569,6 +634,100 @@ describe('panel data', () => {
 			state: 'unknown',
 			failures: 0
 		});
+	});
+
+	// a check or task of the same id was deleted and made again: its history went with it
+	it('keeps the history of checks and tasks this server already has', async () => {
+		const check = {
+			id: 'u1',
+			targetKind: 'url' as const,
+			targetId: '',
+			name: 'Shop',
+			url: 'https://shop.test/',
+			createdAt: NOW
+		};
+		saved
+			.insert(uptimeCheck)
+			.values({ ...check, name: 'Shop (backup)', state: 'down' })
+			.run();
+		db.insert(uptimeCheck)
+			.values({ ...check, state: 'up', failures: 0 })
+			.run();
+		db.insert(uptimeSample).values({ checkId: 'u1', at: NOW, ok: true, ms: 12 }).run();
+		const job = {
+			id: 'nightly',
+			name: 'Nightly',
+			command: 'true',
+			user: 'atc',
+			appId: null,
+			cwd: '/tmp',
+			schedule: '0 3 * * *',
+			createdAt: NOW,
+			updatedAt: NOW
+		};
+		saved
+			.insert(task)
+			.values({ ...job, command: 'echo restored', collectedUntil: NOW })
+			.run();
+		db.insert(task)
+			.values({ ...job, collectedUntil: '2026-12-02T00:00:00.000Z' })
+			.run();
+		db.insert(taskRun).values({ taskId: 'nightly', inv: 'i1', ok: true, result: 'success' }).run();
+		await place('panel', 'uptime');
+		await place('panel', 'tasks');
+		expect(db.select().from(uptimeCheck).get()).toMatchObject({
+			name: 'Shop (backup)',
+			state: 'up'
+		});
+		expect(db.select().from(uptimeSample).all()).toHaveLength(1);
+		expect(db.select().from(task).get()).toMatchObject({
+			command: 'echo restored',
+			collectedUntil: '2026-12-02T00:00:00.000Z'
+		});
+		expect(db.select().from(taskRun).all()).toHaveLength(1);
+	});
+
+	// the records stayed changed when the server could not follow them
+	it('puts the records back and applies the old state when the server refuses the new one', async () => {
+		const vpn = (endpoint: string, key: string) => ({
+			enabled: true,
+			port: 51820,
+			subnet: '10.8.0.0/24',
+			endpoint,
+			privateKeyEnc: key,
+			publicKey: 'PUB',
+			dns: false
+		});
+		setSetting('vpn', vpn('saved.test', encryptSecret('k', OTHER_KEY)), saved);
+		saved
+			.insert(vpnRule)
+			.values({ id: 'r9', kind: 'port', target: '9000/tcp', devices: null, createdAt: NOW })
+			.run();
+		setSetting('vpn', vpn('here.test', encryptSecret('k')), db);
+		db.insert(vpnDevice)
+			.values({
+				id: 'd1',
+				name: 'Here',
+				publicKey: 'P',
+				pskEnc: encryptSecret('p'),
+				address: '10.8.0.2',
+				createdAt: NOW
+			})
+			.run();
+		const applied: unknown[] = [];
+		state.call = (op, params) => {
+			if (op !== 'vpn.apply') return call(op, params);
+			applied.push((params as { devices?: unknown[] }).devices);
+			return applied.length === 1
+				? Promise.reject(new Error('wg: address already in use'))
+				: Promise.resolve({ active: true });
+		};
+		await expect(place('panel', 'vpn')).rejects.toThrow('address already in use');
+		expect(getSetting('vpn', db)?.endpoint).toBe('here.test');
+		expect(db.select().from(vpnRule).all()).toEqual([]);
+		expect(db.select().from(vpnDevice).all()).toMatchObject([{ id: 'd1', name: 'Here' }]);
+		// the old state was applied again
+		expect(applied).toHaveLength(2);
 	});
 
 	it('brings tasks back, but not those of an app this server lacks', async () => {

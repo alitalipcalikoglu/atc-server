@@ -1,8 +1,9 @@
 // The panel's own records out of an opened backup: settings, GitHub accounts, notification channels,
 // uptime checks, scheduled tasks, the VPN, the DNS provider and own store templates. Users,
 // passwords, sessions and API keys are never touched, so nobody can lock themselves out and no
-// revoked key works again. History (samples, runs, logs) stays the one of this server.
-import { and, eq, or } from 'drizzle-orm';
+// revoked key works again. History (samples, runs, logs) stays the one of this server: records are
+// written over in place, never deleted and made again (that would delete their history with them).
+import { and, eq, inArray, notInArray, or } from 'drizzle-orm';
 import type { PanelPart } from '#lib/restore.js';
 import type { Archive } from '#lib/server/archive.js';
 import { registerSchedules } from '#lib/server/backups.js';
@@ -14,6 +15,7 @@ import {
 	gitAccount,
 	notificationChannel,
 	pushSubscription,
+	setting,
 	site,
 	storeTemplate,
 	task,
@@ -73,24 +75,135 @@ function copySettings(archive: Archive, db: Db): void {
 		setSetting('update_source', { ...source, tokenEnc: archive.secret(source.tokenEnc) }, db);
 }
 
-/** Records of the same id are replaced, the others stay. All or nothing. */
+/** The row without the columns that belong to this server (its state, how far it was read). */
+function without<T extends object, K extends keyof T>(row: T, ...keys: K[]): Omit<T, K> {
+	const out = { ...row };
+	for (const k of keys) delete out[k];
+	return out;
+}
+
+/** Settings each part writes; they are set aside with its rows (raw, as stored). */
+const PART_SETTINGS: Record<PanelPart, readonly SettingKey[]> = {
+	settings: OWN_SETTINGS,
+	git: [],
+	notifications: ['vapid_keys_enc'],
+	uptime: [],
+	tasks: [],
+	vpn: ['vpn'],
+	dns: ['dns_provider'],
+	templates: []
+};
+/** Tables each part writes beside its own. */
+const EXTRA_TABLES: Partial<Record<PanelPart, readonly Table[]>> = {
+	notifications: [pushSubscription],
+	vpn: [vpnRule]
+};
+type Table =
+	| typeof gitAccount
+	| typeof notificationChannel
+	| typeof uptimeCheck
+	| typeof task
+	| typeof vpnDevice
+	| typeof vpnRule
+	| typeof dnsCert
+	| typeof storeTemplate
+	| typeof pushSubscription;
+const keyOf = (t: Table) => (t === dnsCert ? dnsCert.name : (t as typeof task).id);
+const tablesOf = (part: PanelPart): Table[] =>
+	part === 'settings' ? [] : [TABLES[part], ...(EXTRA_TABLES[part] ?? [])];
+
+/** What a part is about to change, as it is now: its rows and settings. */
+type PartSnapshot = {
+	tables: { table: Table; rows: Record<string, unknown>[] }[];
+	settings: (typeof setting.$inferSelect)[];
+	keys: readonly string[];
+};
+function snapshotPart(part: PanelPart, db: Db): PartSnapshot {
+	const keys = PART_SETTINGS[part];
+	return {
+		tables: tablesOf(part).map((table) => ({
+			table,
+			rows: db.select().from(table).all()
+		})),
+		settings: keys.length
+			? db
+					.select()
+					.from(setting)
+					.where(inArray(setting.key, [...keys]))
+					.all()
+			: [],
+		keys
+	};
+}
+/**
+ * Puts the rows and settings back as they were. Rows the restore added go; the others are written
+ * over in place (never deleted and inserted again), so what hangs on them (history) stays.
+ */
+function putBack(snap: PartSnapshot, db: Db): void {
+	db.transaction((tx) => {
+		const t = tx as unknown as Db;
+		for (const { table, rows } of snap.tables) {
+			const key = keyOf(table);
+			const ids = rows.map((r) => r[key.name === 'name' ? 'name' : 'id'] as string);
+			t.delete(table)
+				.where(ids.length ? notInArray(key, ids) : undefined)
+				.run();
+			for (const row of rows)
+				t.insert(table)
+					.values(row as never)
+					.onConflictDoUpdate({ target: key, set: row })
+					.run();
+		}
+		if (snap.keys.length) {
+			t.delete(setting)
+				.where(inArray(setting.key, [...snap.keys]))
+				.run();
+			for (const row of snap.settings) t.insert(setting).values(row).run();
+		}
+	});
+}
+
+/** What the records stand for on the server follows them. */
+async function applyPart(part: PanelPart, db: Db): Promise<void> {
+	if (part === 'settings') {
+		registerSchedules(db);
+		applyDateTimePrefs();
+	} else if (part === 'uptime') syncChecks(db);
+	else if (part === 'tasks') await syncTasks(db);
+	else if (part === 'vpn') await applyVpn(db);
+	else if (part === 'dns') await applyCaddy(db);
+}
+
+/**
+ * Records of the same id are written over in place, the others stay: history that hangs on a
+ * record (uptime samples, task runs, deliveries of a channel) is kept. All or nothing: when the
+ * server cannot follow (the VPN, Caddy or systemd refuse the new state), the records are put back
+ * as they were and the old state is applied again.
+ */
 export async function restorePanelPart(ctx: RestoreContext, part: PanelPart): Promise<void> {
 	const { archive, db } = ctx;
+	const before = snapshotPart(part, db);
 	db.transaction((tx) => {
 		const t = tx as unknown as Db;
 		if (part === 'settings') copySettings(archive, t);
 		else if (part === 'git')
 			for (const row of archive.db.select().from(gitAccount).all()) {
-				t.delete(gitAccount).where(eq(gitAccount.id, row.id)).run();
+				const value = { ...row, tokenEnc: archive.secret(row.tokenEnc) };
 				t.insert(gitAccount)
-					.values({ ...row, tokenEnc: archive.secret(row.tokenEnc) })
+					.values(value)
+					.onConflictDoUpdate({ target: gitAccount.id, set: value })
 					.run();
 			}
 		else if (part === 'notifications') {
 			for (const row of archive.db.select().from(notificationChannel).all()) {
-				t.delete(notificationChannel).where(eq(notificationChannel.id, row.id)).run();
+				// how the channel did here (last delivery, last error) is this server's
+				const value = {
+					...without(row, 'lastOkAt', 'lastError'),
+					configEnc: archive.secret(row.configEnc)
+				};
 				t.insert(notificationChannel)
-					.values({ ...row, configEnc: archive.secret(row.configEnc) })
+					.values({ ...value, lastOkAt: null, lastError: null })
+					.onConflictDoUpdate({ target: notificationChannel.id, set: value })
 					.run();
 			}
 			// browsers are subscribed to one key pair: both come along or neither does
@@ -101,11 +214,15 @@ export async function restorePanelPart(ctx: RestoreContext, part: PanelPart): Pr
 					t.insert(pushSubscription).values(row).onConflictDoNothing().run();
 			}
 		} else if (part === 'uptime')
-			// the state starts over: what the old server saw says nothing about this one
 			for (const row of archive.db.select().from(uptimeCheck).all()) {
-				t.delete(uptimeCheck).where(eq(uptimeCheck.id, row.id)).run();
+				// a check this server has keeps its state and history; a new one starts over: what the
+				// old server saw says nothing about this one
 				t.insert(uptimeCheck)
 					.values({ ...row, state: 'unknown', failures: 0, since: null })
+					.onConflictDoUpdate({
+						target: uptimeCheck.id,
+						set: without(row, 'state', 'failures', 'since')
+					})
 					.run();
 			}
 		else if (part === 'tasks') {
@@ -119,9 +236,10 @@ export async function restorePanelPart(ctx: RestoreContext, part: PanelPart): Pr
 			);
 			for (const row of archive.db.select().from(task).all()) {
 				if (row.appId && !apps.has(row.appId)) continue;
-				t.delete(task).where(eq(task.id, row.id)).run();
+				// the runs collected here stay, and so does how far they were collected
 				t.insert(task)
 					.values({ ...row, collectedUntil: null })
+					.onConflictDoUpdate({ target: task.id, set: without(row, 'collectedUntil') })
 					.run();
 			}
 		} else if (part === 'vpn') restoreVpn(archive, t);
@@ -133,25 +251,25 @@ export async function restorePanelPart(ctx: RestoreContext, part: PanelPart): Pr
 			const wanted = new Set(wantedWildcards(t));
 			for (const row of archive.db.select().from(dnsCert).all()) {
 				if (!wanted.has(row.name)) continue;
-				t.delete(dnsCert).where(eq(dnsCert.name, row.name)).run();
+				const value = { ...row, keyEnc: row.keyEnc ? archive.secret(row.keyEnc) : null };
 				t.insert(dnsCert)
-					.values({ ...row, keyEnc: row.keyEnc ? archive.secret(row.keyEnc) : null })
+					.values(value)
+					.onConflictDoUpdate({ target: dnsCert.name, set: value })
 					.run();
 			}
 		} else
-			for (const row of archive.db.select().from(storeTemplate).all()) {
-				t.delete(storeTemplate).where(eq(storeTemplate.id, row.id)).run();
-				t.insert(storeTemplate).values(row).run();
-			}
+			for (const row of archive.db.select().from(storeTemplate).all())
+				t.insert(storeTemplate)
+					.values(row)
+					.onConflictDoUpdate({ target: storeTemplate.id, set: row })
+					.run();
 	});
-	// what the records stand for on the server follows them
-	if (part === 'settings') {
-		registerSchedules(db);
-		applyDateTimePrefs();
-	} else if (part === 'uptime') syncChecks(db);
-	else if (part === 'tasks') await syncTasks(db);
-	else if (part === 'vpn') await applyVpn(db);
-	else if (part === 'dns') await applyCaddy(db);
+	// a failure from here on (here or in a later step) puts the records and the server back
+	ctx.undo.add(`records of ${part}`, async () => {
+		putBack(before, db);
+		await applyPart(part, db);
+	});
+	await applyPart(part, db);
 }
 
 /**
@@ -177,9 +295,10 @@ function restoreVpn(archive: RestoreContext['archive'], t: Db): void {
 		for (const row of archive.db.select().from(vpnDevice).all()) {
 			const owner = taken.get(row.address);
 			if (owner !== undefined && owner !== row.id) continue;
-			t.delete(vpnDevice).where(eq(vpnDevice.id, row.id)).run();
+			const value = { ...row, pskEnc: archive.secret(row.pskEnc) };
 			t.insert(vpnDevice)
-				.values({ ...row, pskEnc: archive.secret(row.pskEnc) })
+				.values(value)
+				.onConflictDoUpdate({ target: vpnDevice.id, set: value })
 				.run();
 		}
 	}

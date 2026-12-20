@@ -1,0 +1,60 @@
+# Yedekleme ve geri yükleme: sonuçlar ve sınırlar
+
+Bu sayfa panelin yedeklerinin neyi garanti ettiğini, neyi etmediğini anlatır.
+
+## Bir yedeğin parçaları
+
+Her yedek, seçilen her depoya sırayla şu parçaları yazar:
+
+1. **Dosyalar**: `/etc/atc-server`, `/etc/caddy`, panel verisi (veritabanının tutarlı kopyası dahil), uygulamalar, siteler ve plana eklenen klasörler.
+2. **Veritabanları**: paneldeki her yönetilen veritabanının dökümü (`pg_dump`, `mariadb-dump`…).
+3. **Docker**: panelin yığınlarının ve konteynerlerinin birimleri. Tanınan bir veritabanı (PostgreSQL, MySQL, MariaDB) çalışıyorsa dosyaları yerine dökümü alınır.
+
+## Üç sonuç
+
+| Sonuç | Anlamı |
+| --- | --- |
+| Başarılı | Bütün parçalar kaydedildi. |
+| Eksik | Bazı parçalar kaydedildi, bazıları alınamadı. Hangileri alınamadıysa satırda ve bildirimde yazar. |
+| Başarısız | Hiçbir parça kaydedilemedi (depo açılmadı, disk yok…). |
+
+- Docker okunamazsa (servis kapalı, cevap vermiyor) Docker parçası alınamamış sayılır; yedek eksik biter.
+- Bir veritabanının dökümü alınamazsa birimindeki canlı dosyalar yine de kopyalanır, ama bu kopya **"Tutarsız olabilir"** etiketini taşır: veritabanı yazarken alınmış dosyalar açılmayabilir ya da son işlemleri eksik olabilir. Döküm parçası alınamamış sayılır; yedek eksik biter.
+- Eksik ya da başarısız yedekten sonra **saklama kuralı çalışmaz**: eski anlık görüntüler silinmez. Böylece eksik bir yedek, son tam yedeği saklama penceresinin dışına itemez.
+- Mağaza güncellemesinden önce alınan yedek eksik biterse güncelleme başlamaz.
+
+## Parçalar aynı anda alınmaz
+
+Dosyalar, veritabanları ve Docker birimleri **sırayla, farklı anlarda** alınır; sunucu bu sırada çalışmaya devam eder. Yedekler sayfasındaki her satır parçaların hangi zaman aralığında alındığını gösterir; her parçanın başlangıç ve bitiş zamanı ayrıntılarda yazar.
+
+Bunun sonucu: bir uygulama hem bir dosyaya hem bir veritabanına yazıyorsa, geri yüklenen dosya ile geri yüklenen veritabanı birkaç dakika farklı anlara ait olabilir. Örneğin veritabanında adı geçen bir yükleme dosyalar arasında henüz olmayabilir.
+
+Panel bu nedenle uygulamaları yedek sırasında durdurmaz; durdurmak kesinti demek olurdu. Bu farkın önemli olduğu uygulamalarda:
+
+- yedeği trafiğin en az olduğu saate kurun,
+- uygulamanın kendi tutarlı dışa aktarma özelliği varsa onu zamanlanmış görevle yedekten hemen önce çalıştırın,
+- ya da yedekten önce uygulamayı durdurup sonra başlatan zamanlanmış görevler kullanın.
+
+Her bir veritabanı dökümü kendi içinde tutarlıdır: PostgreSQL ve InnoDB tabloları tek bir işlem içinde dökülür (MyISAM gibi işlem desteklemeyen tablolar bu garantinin dışındadır).
+
+## İmajlar
+
+Docker yedekleri her yığının ve konteynerin çalıştırdığı imajların özetini (`imaj@sha256:…`) da saklar. Geri yükleme etiket yerine bu özetle kurar; etiket o günden beri başka bir sürümü gösteriyor olsa bile yedekteki sürüm gelir. Özet kayıt defterinde artık yoksa etiketle kurulur ve iş kaydı bunu yazar.
+
+Mağaza uygulamasının güncellemesi başarısız olursa önceki compose dosyası ve ayarları, önceki imajların özetiyle geri yazılır ve uygulama yeniden başlatılır.
+
+## Panel kayıtlarını geri yükleme
+
+Uptime denetimleri, zamanlanmış görevler, bildirim kanalları, VPN ve DNS sağlayıcısı geri yüklenirken:
+
+- Bu sunucuda aynı kimlikle duran kayıt yerinde güncellenir; ölçüm, çalışma ve gönderim geçmişi korunur.
+- Kayıtlar yazıldıktan sonra sunucu yeni hâli uygulayamazsa (WireGuard, Caddy ya da systemd reddederse) kayıtlar eski hâline döner ve eski yapılandırma yeniden uygulanır.
+
+## Başka bir sunucuya geri yükleme
+
+Yedek, başka bir sunucuda (yeni kurulmuş panel, başka `APP_KEY`) açılıp geri yüklenebilir: yedekteki gizli değerler yedeğin içindeki `panel.env` anahtarıyla okunur ve yeni sunucunun anahtarıyla yazılır. Yeni sunucuda olmayan veritabanı ve konteynerler yedekten kurulur. Bunun için iki sunucunun veri klasörü (`DATA_DIR`, varsayılan `/var/lib/atc-server`) aynı olmalıdır.
+
+## Komut satırından geri yükleme (`npm run restore`)
+
+- Geri yükleme kaydı ve önceki hâlin kopyası, güvenilmeden önce diske yazılır (`fsync`); elektrik kesintisinden sonra `npm run restore -- --undo` yarım kalan işi geri alır.
+- Veritabanı kopyalanmadan önce WAL aktarımının bittiği denetlenir; veritabanını hâlâ kullanan bir süreç varsa geri yükleme hiçbir şey değiştirmeden durur.

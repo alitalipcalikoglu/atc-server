@@ -13,6 +13,8 @@ import { agent } from '#lib/server/agent/client.js';
 import { notify } from '#lib/server/notify/events.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 import { checkTemplateSources } from '#lib/server/store/sources.js';
+import { pinImages, reviewCompose } from '#lib/server/store/compose-import.js';
+import { stackPins, type ImagePins } from '#lib/server/image-pins.js';
 import { follow, runningJob, startJob, type Job } from '#lib/server/jobs.js';
 import { listRepos } from '#lib/server/backup-repos.js';
 import { runBackup } from '#lib/server/backups.js';
@@ -29,6 +31,9 @@ import {
 	createStack,
 	deleteStack,
 	getStack,
+	MAX_COMPOSE_BYTES,
+	readCompose,
+	STACK_ENV,
 	stackJob,
 	updateStack,
 	type StackRow,
@@ -132,6 +137,10 @@ export function findTemplate(ref: string, db: Db = getDb()): SourcedTemplate | u
 	return parsed(db).byRef.get(ref);
 }
 
+/** The built-in templates are reviewed with the panel; an own or imported one is shown its review. */
+export const reviewOf = (source: StoreSource, t: Pick<StoreTemplate, 'compose'>) =>
+	source === 'custom' ? reviewCompose(t.compose) : [];
+
 function itemOf(
 	{ source, sourceName, template: t }: SourcedTemplate,
 	locale: string,
@@ -151,7 +160,8 @@ function itemOf(
 		fields: t.fields,
 		hasWeb: Boolean(t.web),
 		domainRequired: t.web?.domain === 'required',
-		installed
+		installed,
+		review: reviewOf(source, t)
 	};
 }
 
@@ -344,6 +354,7 @@ export async function installTemplate(
 		async (emit) => {
 			await follow(stackJob(row, 'up'), emit);
 			if (site) await resolveContainerSites().then(() => applyCaddy());
+			await recordPins(input.stack, db);
 			return { ok: true };
 		},
 		{ exclusive: true }
@@ -365,6 +376,16 @@ export async function installTemplate(
 		})),
 		site: domain ? panelValues(input.stack, domain, input.https).ATC_URL : null
 	};
+}
+
+/** Writes down the digests the stack's images run with; nothing is lost when they cannot be read. */
+async function recordPins(name: string, db: Db): Promise<void> {
+	const pins = await stackPins(name).catch(() => ({}));
+	if (Object.keys(pins).length)
+		db.update(storeInstall)
+			.set({ images: JSON.stringify(pins) })
+			.where(eq(storeInstall.stack, name))
+			.run();
 }
 
 const siteDomain = (row: InstallRow, db: Db): string | null => {
@@ -399,39 +420,117 @@ export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]
 			orphan: !t,
 			state: up === 0 ? 'stopped' : up < own.length ? 'partial' : 'running',
 			site: r.siteId && domain ? { id: r.siteId, domain } : null,
-			installedAt: r.createdAt
+			installedAt: r.createdAt,
+			review: t ? reviewOf(r.source as StoreSource, t) : []
 		};
 	});
 }
 
+/** What an update does to the stack on the server; tests put their own in. */
+export type UpdateSteps = {
+	/** The backup of the stack and the panel's records before anything changes. */
+	backup: () => Job;
+	/** The compose file and `.env` as they are now. */
+	current: () => Promise<{ compose: string; env: string }>;
+	/** What the stack's containers run now, by digest. */
+	pins: () => Promise<ImagePins>;
+	/** Validates and writes the files. */
+	write: (compose: string, env: string) => Promise<void>;
+	/** `update` pulls and recreates; `up` brings the written file up without pulling first. */
+	run: (verb: 'update' | 'up') => Job;
+};
+
+function defaultSteps(row: InstallRow, stackRow: StackRow, db: Db): UpdateSteps {
+	const read = (path: string) =>
+		agent
+			.call('fs.read', { path, maxBytes: MAX_COMPOSE_BYTES }, { timeoutMs: 20_000 })
+			.then((r) => r.content);
+	return {
+		backup: () =>
+			runBackup('manual', { repoIds: listRepos(db).map((r) => r.id), stack: row.stack }),
+		current: async () => ({
+			compose: await readCompose(stackRow),
+			env: await read(`${stackRow.dir}/${STACK_ENV}`).catch(() => '')
+		}),
+		pins: () => stackPins(row.stack),
+		write: (compose, env) => updateStack(stackRow, compose, env),
+		run: (verb) => stackJob(stackRow, verb)
+	};
+}
+
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const savedPins = (row: Pick<InstallRow, 'images'>): ImagePins =>
+	row.images ? (JSON.parse(row.images) as ImagePins) : {};
+
 /**
- * Backs up first when asked (the stack and the panel's records, to every repository), then writes the new template version with the kept
- * answers and pulls and starts it. A failed backup stops the update before anything changes.
+ * Backs up first when asked (the stack and the panel's records, to every repository), then writes
+ * the new template version with the kept answers and pulls and starts it. A backup that did not end
+ * complete stops the update before anything changes. When the update fails, the previous compose
+ * file and `.env` come back with the previous images pinned by digest and the stack is brought up
+ * again; the job fails and says whether the way back worked.
  */
-export function updateInstall(row: InstallRow, backupFirst: boolean, db: Db = getDb()): Job {
+export function updateInstall(
+	row: InstallRow,
+	backupFirst: boolean,
+	db: Db = getDb(),
+	steps?: UpdateSteps
+): Job {
 	const found = findTemplate(templateRef(row.source as StoreSource, row.templateId), db);
 	if (!found) throw new StoreError('not_found', 'template not found');
 	const t = found.template;
-	const stackRow: StackRow = getStack(row.stack);
+	const s = steps ?? defaultSteps(row, getStack(row.stack), db);
 	return startJob(
 		`${STORE_JOB}.update:${row.stack}`,
 		async (emit) => {
 			if (backupFirst) {
 				emit('== backup');
-				// the stack and the panel's records: enough to come back to, without copying the server
-				await follow(
-					runBackup('manual', { repoIds: listRepos(db).map((r) => r.id), stack: row.stack }),
-					emit
-				);
+				// the stack and the panel's records: enough to come back to, without copying the server.
+				// A partial backup fails its job too: an incomplete one is not one to come back to
+				await follow(s.backup(), emit).catch((e: unknown) => {
+					throw new Error(`backup not complete, nothing was changed: ${errorText(e)}`, {
+						cause: e
+					});
+				});
 			}
 			const { values } = resolveAnswers(t, {}, readValues(row));
 			const env = envFile({
 				...values,
 				...panelValues(row.stack, siteDomain(row, db), siteHttps(row, db))
 			});
+			// the way back: the files as they are and the exact images running now
+			const before = await s.current();
+			const pins = {
+				...savedPins(row),
+				...(await s.pins().catch((e: unknown) => {
+					emit(`-- the running images could not be read: ${errorText(e)}`);
+					return {};
+				}))
+			};
 			emit(`== ${t.name} ${row.version} → ${t.version}`);
-			await updateStack(stackRow, t.compose, env);
-			await follow(stackJob(stackRow, 'update'), emit);
+			try {
+				await s.write(t.compose, env);
+				await follow(s.run('update'), emit);
+			} catch (e) {
+				emit(`!! update failed: ${errorText(e)}`);
+				emit(`== rollback to ${row.version}`);
+				try {
+					const services = Object.keys(pins);
+					if (services.length)
+						emit(`-- images pinned: ${services.map((k) => `${k} ${pins[k]}`).join(', ')}`);
+					await s.write(pinImages(before.compose, pins), before.env);
+					await follow(s.run('up'), emit);
+				} catch (back) {
+					throw new Error(
+						`update failed (${errorText(e)}) and the rollback failed too: ${errorText(back)}`,
+						{ cause: back }
+					);
+				}
+				throw new Error(
+					`update failed and was rolled back to ${row.version} with its previous images: ${errorText(e)}`,
+					{ cause: e }
+				);
+			}
+			const now = await s.pins().catch(() => ({}));
 			db.update(storeInstall)
 				.set({
 					version: t.version,
@@ -439,6 +538,7 @@ export function updateInstall(row: InstallRow, backupFirst: boolean, db: Db = ge
 					valuesEnc: encryptSecret(JSON.stringify(values)),
 					// the images were just pulled
 					imageUpdate: false,
+					images: Object.keys(now).length ? JSON.stringify(now) : null,
 					updatedAt: new Date().toISOString()
 				})
 				.where(eq(storeInstall.stack, row.stack))

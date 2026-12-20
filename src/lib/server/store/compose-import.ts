@@ -6,7 +6,7 @@
 // changes: `container_name:` goes (two installs would clash), a `./data` folder mount becomes a
 // named volume (kept with the stack and in Docker backups), and the web port is no longer published
 // on the host (the site proxies it) but listed under `expose:`.
-import { PANEL_KEYS, type StoreField } from '#lib/store.js';
+import { PANEL_KEYS, type ComposeFinding, type StoreField } from '#lib/store.js';
 
 export type ComposeProblem =
 	| { code: 'no_services' }
@@ -356,5 +356,87 @@ export function addExpose(yaml: string, service: string, port: number): string {
 	const first = [...keys.values()][0];
 	const pad = ' '.repeat(first === undefined ? lines[at].indent + 2 : lines[first].indent);
 	out.splice(end, 0, `${pad}expose:`, `${pad}  - '${port}'`);
+	return out.join('\n');
+}
+
+/** Capabilities that make a container root on the server; the agent refuses them. */
+const ROOT_CAPS = /^(CAP_)?(ALL|SYS_ADMIN|SYS_PTRACE|SYS_MODULE)$/i;
+
+/**
+ * What the file asks of the server, per service: root, the server's network, process or IPC
+ * namespace, privileges, devices, the Docker socket and folders of the server. Read from the text
+ * as written, so it can be shown before anything is installed; the agent checks the resolved file
+ * again (`docker compose config`) and refuses the blocked ones whatever this says.
+ */
+export function reviewCompose(yaml: string): ComposeFinding[] {
+	const lines = toLines(yaml);
+	const top = lines.findIndex((l) => !l.blank && l.indent === 0 && keyOf(l) === 'services');
+	if (top < 0) return [];
+	const out: ComposeFinding[] = [];
+	for (const [service, at] of children(lines, top, blockEnd(lines, top, 0))) {
+		const end = blockEnd(lines, at, lines[at].indent);
+		const keys = children(lines, at, end);
+		const value = (key: string): string | null => {
+			const i = keys.get(key);
+			return i === undefined ? null : unquote(valueOf(lines[i]));
+		};
+		const items = (key: string): string[] => {
+			const i = keys.get(key);
+			return i === undefined ? [] : listItems(lines, i).map((x) => x.text);
+		};
+		const add = (code: ComposeFinding['code'], blocked: boolean, detail = '') =>
+			out.push({ code, service, detail, blocked });
+		const user = value('user');
+		if (user === null || user === '') add('image_user', false);
+		else if (/^(root|0)(:.*)?$/.test(user)) add('root', false, user);
+		if (value('privileged') === 'true') add('privileged', true);
+		if (value('network_mode') === 'host') add('host_network', true);
+		if (value('pid') === 'host') add('host_pid', true);
+		if (value('ipc') === 'host') add('host_ipc', true);
+		if (value('userns_mode') === 'host') add('host_userns', true);
+		const caps = items('cap_add').map(unquote);
+		if (caps.length)
+			add(
+				'cap_add',
+				caps.some((c) => ROOT_CAPS.test(c)),
+				caps.join(', ')
+			);
+		const devices = items('devices').map((d) => unquote(d.split('\n')[0]));
+		if (devices.length) add('devices', true, devices.join(', '));
+		const opts = items('security_opt').map(unquote);
+		if (opts.length)
+			add(
+				'security_opt',
+				opts.some((o) => /unconfined|disable/.test(o)),
+				opts.join(', ')
+			);
+		for (const item of items('volumes')) {
+			const long = /(?:^|\n)\s*source:\s*(.+)/.exec(item);
+			const source = unquote(long ? long[1] : (unquote(item.split('\n')[0]).split(':')[0] ?? ''));
+			if (source.includes('docker.sock')) add('docker_socket', true, source);
+			else if (source.startsWith('/') || source.startsWith('~')) add('host_path', true, source);
+			// `../` leaves the stack's folder: refused like any other folder of the server
+			else if (source.startsWith('..')) add('host_path', true, source);
+			else if (source.startsWith('.')) add('project_path', false, source);
+		}
+	}
+	return out;
+}
+
+/**
+ * The file with the `image:` of each pinned service replaced by its digest reference
+ * (`repo@sha256:…`); comments and every other line stay. A service without a pin keeps its line.
+ */
+export function pinImages(yaml: string, pins: Readonly<Record<string, string>>): string {
+	const lines = toLines(yaml);
+	const top = lines.findIndex((l) => !l.blank && l.indent === 0 && keyOf(l) === 'services');
+	if (top < 0) return yaml;
+	const out = lines.map((l) => l.text);
+	for (const [service, at] of children(lines, top, blockEnd(lines, top, 0))) {
+		const pin = pins[service];
+		const image = children(lines, at, blockEnd(lines, at, lines[at].indent)).get('image');
+		if (!pin || image === undefined) continue;
+		out[image] = `${' '.repeat(lines[image].indent)}image: ${pin}`;
+	}
 	return out.join('\n');
 }

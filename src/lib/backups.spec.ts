@@ -12,6 +12,7 @@ import {
 	retentionSummary,
 	runKind,
 	runSeconds,
+	runTone,
 	snapshotKind
 } from './backups.js';
 
@@ -93,5 +94,14 @@ describe('backup helpers', () => {
 		expect(
 			backupIssues({ ...base, enabled: false, last: { status: 'failed', startedAt: at(100) } })
 		).toEqual(['failed']);
+		// an incomplete backup is not a good one, scheduled or not
+		expect(backupIssues({ ...base, last: { status: 'partial', startedAt: at(1) } })).toEqual([
+			'partial'
+		]);
+		expect(
+			backupIssues({ ...base, enabled: false, last: { status: 'partial', startedAt: at(1) } })
+		).toEqual(['partial']);
+		expect(runKind('backup:stack:shop')).toEqual({ kind: 'backupStack', name: 'shop' });
+		expect(runTone('partial')).toBe('warn');
 	});
 });

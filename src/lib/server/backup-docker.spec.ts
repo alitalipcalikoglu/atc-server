@@ -3,7 +3,9 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { DockerContainer } from '#lib/shared/agent/ops.js';
+import type { DockerContainer, OpResult } from '#lib/shared/agent/ops.js';
+
+type Detail = OpResult<'docker.container.inspect'>;
 import { DUMP_SCRIPT, dockerSources, dumpStdin, engineOf } from './backup-docker.js';
 
 const container = (
@@ -111,6 +113,27 @@ describe('what of Docker is backed up', () => {
 			networks: ['atc']
 		});
 		expect(dockerSources([], [all()[3]], [volume('mine')], mounts)).toEqual([]);
+	});
+	// the backup knew the tags only: a restore after the tag moved on created another version
+	it('writes down the images by digest, per service and per container', () => {
+		const D = (c: string) => `sha256:${c.repeat(64)}`;
+		const withDigest = new Map<string, Detail>();
+		for (const [name, d] of mounts) {
+			const labels: Record<string, string> =
+				name === 'shop-db-1' ? { 'com.docker.compose.service': 'db' } : {};
+			const repo = name === 'notes' ? 'x/notes' : 'mariadb';
+			withDigest.set(name, {
+				...d,
+				image: name === 'notes' ? 'x/notes' : 'mariadb:lts',
+				labels,
+				imageDigests: name === 'shop-web-1' ? [] : [`${repo}@${D('a')}`]
+			});
+		}
+		const got = dockerSources([{ name: 'shop' }], all(), volumes, withDigest);
+		expect(got[0].images).toEqual({ db: `mariadb@${D('a')}` });
+		expect(got[1].images).toEqual({ notes: `x/notes@${D('a')}` });
+		// an agent from before digests were read: nothing pinned, nothing breaks
+		expect(dockerSources([{ name: 'shop' }], all(), volumes, mounts)[0].images).toBeUndefined();
 	});
 	it('copies the files of a stopped database, and the volumes of a stack that is down', () => {
 		expect(dockerSources([{ name: 'shop' }], all('exited'), volumes, mounts)[0].databases).toEqual(

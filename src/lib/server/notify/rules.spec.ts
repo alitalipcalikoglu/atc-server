@@ -191,8 +191,17 @@ describe('notification rules', () => {
 			{ id: 2, status: 'ok', releaseDir: '/x', commit: 'abcdef1234', error: null },
 			deps
 		);
+		// a part is told through the whole backup, with the outcome of all its parts
 		onBackupFinished(
 			{ kind: 'files', status: 'failed', error: 'repo locked', bytes: 0, snapshotId: null },
+			deps
+		);
+		onBackupFinished(
+			{ kind: 'backup', status: 'failed', error: 'files', bytes: 0, snapshotId: null },
+			deps
+		);
+		onBackupFinished(
+			{ kind: 'backup', status: 'partial', error: 'db shop', bytes: 0, snapshotId: null },
 			deps
 		);
 		onBackupFinished(
@@ -207,7 +216,8 @@ describe('notification rules', () => {
 		expect(payloads.map((p) => [p.title, p.severity])).toEqual([
 			['shop deploy failed and was rolled back', 'critical'],
 			['blog deployed (abcdef1)', 'info'],
-			['File backup failed', 'critical']
+			['Backup failed', 'critical'],
+			['Backup incomplete: some parts failed', 'warning']
 		]);
 	});
 });

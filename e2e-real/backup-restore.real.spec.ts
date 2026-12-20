@@ -5,15 +5,13 @@
 // Everything it makes carries the `atc-real-test-` prefix and is removed at the end, also on failure.
 // It only reads what else is on the server: the backup is limited to its own site and container.
 import { execFileSync } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import {
 	existsSync,
-	lstatSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
-	readlinkSync,
 	rmSync,
 	unlinkSync,
 	writeFileSync
@@ -22,53 +20,24 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Db } from '#lib/server/db/index.js';
-import type { OpName, OpParams, OpResult } from '#lib/shared/agent/ops.js';
+import { docker, PANEL_ENV, quietly, SOCKET, tree, type State } from './lib.js';
 
-const SOCKET = process.env.AGENT_SOCKET ?? '/run/atc-server/agent.sock';
-const PANEL_ENV = '/etc/atc-server/panel.env';
-type State = { dataDir: string; appKey: string; db: Db | null };
 const state = vi.hoisted((): State => ({ dataDir: '', appKey: '', db: null }));
-
 vi.mock('#lib/server/config.js', async (importActual) => {
-	const actual = (await importActual<typeof import('#lib/server/config.js')>()).config;
+	const { configOf } = await import('./lib.js');
 	return {
-		config: {
-			...actual,
-			AGENT_SOCKET: process.env.AGENT_SOCKET ?? '/run/atc-server/agent.sock',
-			get APP_KEY() {
-				return state.appKey;
-			},
-			get DATA_DIR() {
-				return state.dataDir;
-			},
-			get DATABASE_URL() {
-				return `${state.dataDir}/panel.db`;
-			}
-		}
+		config: configOf((await importActual<typeof import('#lib/server/config.js')>()).config, state)
 	};
 });
 vi.mock('#lib/server/db/index.js', async (importActual) => ({
 	...(await importActual<typeof import('#lib/server/db/index.js')>()),
 	getDb: () => state.db
 }));
-/**
- * The real agent for everything but the web server: the Caddy config is built from the whole panel
- * database and replaces the server's own, and the certificate sync removes every pair it is not
- * given. From this test's database that would take every real site of the server offline.
- */
 const caddyCalls = vi.hoisted((): { op: string; params: unknown }[] => []);
 vi.mock('#lib/server/agent/client.js', async (importActual) => {
 	const actual = await importActual<typeof import('#lib/server/agent/client.js')>();
-	const call = <N extends OpName>(
-		op: N,
-		params: OpParams<N>,
-		opts?: Parameters<typeof actual.agent.call>[2]
-	): Promise<OpResult<N>> => {
-		if (!op.startsWith('caddy.')) return actual.agent.call(op, params, opts);
-		caddyCalls.push({ op, params });
-		return Promise.resolve({ ok: true, warnings: [] } as unknown as OpResult<N>);
-	};
-	return { ...actual, agent: { call } };
+	const { withoutCaddy } = await import('./lib.js');
+	return { ...actual, agent: withoutCaddy(actual.agent, caddyCalls) };
 });
 
 import { createDb, runMigrations } from '#lib/server/db/index.js';
@@ -104,31 +73,7 @@ const BOX = `${NAME}-box`;
 const VOLUME = `${NAME}-vol`;
 const lines: string[] = [];
 const run = (job: Job) => follow(job, (l) => lines.push(l));
-const docker = (...args: string[]) =>
-	execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-const quietly = (work: () => unknown) => {
-	try {
-		work();
-	} catch {
-		// already gone
-	}
-};
 
-/** Every file, folder and link under `dir`: its content hash or link target, by relative path. */
-function tree(dir: string, prefix = ''): Record<string, string> {
-	const out: Record<string, string> = {};
-	for (const name of readdirSync(join(dir, prefix)).sort()) {
-		const rel = join(prefix, name);
-		const st = lstatSync(join(dir, rel));
-		if (st.isSymbolicLink()) out[rel] = `link ${readlinkSync(join(dir, rel))}`;
-		else if (st.isDirectory()) Object.assign(out, { [rel]: 'dir' }, tree(dir, rel));
-		else
-			out[rel] = createHash('sha256')
-				.update(readFileSync(join(dir, rel)))
-				.digest('hex');
-	}
-	return out;
-}
 const volumePath = () => docker('volume', 'inspect', '-f', '{{.Mountpoint}}', VOLUME);
 
 let base = '';
@@ -260,6 +205,8 @@ describe.skipIf(!ready)('a real backup, restored item by item', () => {
 		);
 		const files = lastRun('files', db, repo.id);
 		expect(files).toMatchObject({ status: 'ok' });
+		// the backup as a whole: every part saved
+		expect(lastRun('backup', db, repo.id)).toMatchObject({ status: 'ok', error: null });
 		expect(listRuns(50, db).filter((r) => r.status === 'failed')).toEqual([]);
 		await run(restoreFiles(repo, files!.snapshotId!, [], { db }));
 	});

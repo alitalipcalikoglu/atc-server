@@ -22,8 +22,12 @@ import {
 	findTemplate,
 	panelValues,
 	resolveAnswers,
-	searchStore
+	searchStore,
+	updateInstall,
+	type UpdateSteps
 } from './store.js';
+import { encryptSecret } from '#lib/server/crypto.js';
+import { follow, resetJobs, startJob } from '#lib/server/jobs.js';
 import { removeOwnTemplate, saveOwnTemplate, SourceError, templateProblem } from './sources.js';
 
 let db: Db;
@@ -317,5 +321,95 @@ describe('image updates', () => {
 		await new Promise((r) => setTimeout(r, 0));
 		expect(storeWorkRunning('blog')).toBeUndefined();
 		resetJobs();
+	});
+
+	describe('update of an install', () => {
+		const D = `sha256:${'a'.repeat(64)}`;
+		const install = () => {
+			const at = new Date().toISOString();
+			db.insert(stack).values({ name: 'blog', dir: '/x/blog', createdAt: at, updatedAt: at }).run();
+			db.insert(storeInstall)
+				.values({
+					stack: 'blog',
+					source: 'builtin',
+					templateId: 'ghost',
+					name: 'Ghost',
+					color: '#000000',
+					version: '0.1.0',
+					valuesEnc: encryptSecret('{}'),
+					createdAt: at,
+					updatedAt: at
+				})
+				.run();
+			return db.select().from(storeInstall).get()!;
+		};
+		const job = (fail?: string) =>
+			startJob(`t-${Math.random()}`, () =>
+				fail ? Promise.reject(new Error(fail)) : Promise.resolve({ ok: true })
+			);
+		const steps = (over: Partial<UpdateSteps> = {}) => {
+			const did: string[] = [];
+			const s: UpdateSteps = {
+				backup: () => (did.push('backup'), job()),
+				current: () =>
+					Promise.resolve({ compose: 'services:\n  ghost:\n    image: ghost:5\n', env: "A='1'\n" }),
+				pins: () => Promise.resolve({ ghost: `ghost@${D}` }),
+				write: (compose, env) => (
+					did.push(`write ${compose.split('image: ')[1]?.trim()} ${env.trim()}`),
+					Promise.resolve()
+				),
+				run: (verb) => (did.push(verb), job()),
+				...over
+			};
+			return { s, did };
+		};
+		const end = (j: ReturnType<typeof updateInstall>) => follow(j, () => undefined);
+
+		// an incomplete backup "looked successful" and the update went ahead on it
+		it('does not start when the backup before it did not end complete', async () => {
+			resetJobs();
+			const row = install();
+			const { s, did } = steps({
+				backup: () => (did.push('backup'), job('backup failed: local (docker blog/db)'))
+			});
+			await expect(end(updateInstall(row, true, db, s))).rejects.toThrow(
+				'backup not complete, nothing was changed: backup failed: local (docker blog/db)'
+			);
+			expect(did).toEqual(['backup']);
+			expect(db.select().from(storeInstall).get()?.version).toBe('0.1.0');
+		});
+
+		// a failed update left the new compose file and half-pulled images behind
+		it('rolls back to the previous files and images by digest when the update fails', async () => {
+			resetJobs();
+			const row = install();
+			const { s, did } = steps({
+				run: (verb) => (did.push(verb), job(verb === 'update' ? 'pull failed' : undefined))
+			});
+			await expect(end(updateInstall(row, false, db, s))).rejects.toThrow(
+				'update failed and was rolled back to 0.1.0 with its previous images: pull failed'
+			);
+			expect(did[1]).toBe('update');
+			// the old file, with the image it ran pinned, and the old .env
+			expect(did.slice(2)).toEqual([`write ghost@${D} A='1'`, 'up']);
+			expect(db.select().from(storeInstall).get()?.version).toBe('0.1.0');
+		});
+
+		it('says so when the way back fails as well', async () => {
+			resetJobs();
+			const { s } = steps({ run: () => job('engine gone') });
+			await expect(end(updateInstall(install(), false, db, s))).rejects.toThrow(
+				'update failed (engine gone) and the rollback failed too: engine gone'
+			);
+		});
+
+		it('writes down the digests of the new version', async () => {
+			resetJobs();
+			const { s } = steps();
+			await end(updateInstall(install(), true, db, s));
+			const row = db.select().from(storeInstall).get()!;
+			expect(row.version).not.toBe('0.1.0');
+			expect(JSON.parse(row.images!)).toEqual({ ghost: `ghost@${D}` });
+		});
 	});
 });

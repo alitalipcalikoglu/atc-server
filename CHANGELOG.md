@@ -6,6 +6,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Güvenlik
 
+<<<<<<< HEAD
 - VPN erişim kuralları artık doğrudan portlarda da cihaz bazlı:
   - Port, SSH, uygulama ve Docker portu kuralları yalnızca kuralda seçilen cihazların VPN adreslerine açılıyor. Önceden, kural belirli cihazlar için yazılmış olsa da VPN'e bağlı her cihaz bu portlara erişebiliyordu; cihaz kısıtı yalnızca Caddy üzerinden açılan sitelerde ve panelde uygulanıyordu.
   - Aynı portu birden fazla kural koruyorsa, bu kuralların seçtiği cihazların hepsi girebiliyor. Kapalı bir cihaz ve VPN kapalıyken hiçbir cihaz giremiyor; port yine kapalı kalıyor.
@@ -59,6 +60,24 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Terminal ile ajan arasındaki bağlantı, cevap gelmeyen isteklerde sonsuza kadar beklemiyor ve aşırı büyük mesajlarda kapanıyor.
 - Canlı akışlar (SSE), okumayan bir tarayıcıya keepalive satırları eklemeye devam etmiyor; uzun süre hiç okumayan bağlantı kapanıyor ve tarayıcı yeniden bağlanıyor.
 
+=======
+- Mağazada kendi yazdığınız ya da kaynaktan eklediğiniz şablonlar için kurulum ve güncelleme penceresinde güvenlik incelemesi gösteriliyor: root olarak çalışan ya da kullanıcısı belirtilmemiş konteynerler, Docker soketi, sunucudaki klasörlerin bağlanması, sunucunun ağı/süreçleri/IPC alanı, ayrıcalıklı konteyner, ek yetkiler (`cap_add`), aygıtlar ve güvenlik seçenekleri. Panelin zaten çalıştırmadığı ayarlar "Reddedilir", izin verilen ama bilinmesi gereken ayarlar "Dikkat" etiketiyle listeleniyor.
+
+### Değişenler
+
+- Yedeklerin üç sonucu var: başarılı, eksik ve başarısız. Bazı parçaları (dosyalar, bir veritabanı, bir Docker yığını) alınamayan yedek artık başarılı görünmüyor; Yedekler sayfasında "Eksik" etiketiyle, alınamayan parçalarla birlikte listeleniyor, ana sayfada uyarı çıkıyor ve bildirim buna göre gidiyor. Önceden en az bir parça kaydedildiyse yedek başarılı sayılıyordu.
+- Docker okunamadığında (servis kapalı, cevap vermiyor) Docker parçası artık sessizce atlanmıyor: alınamayan parça olarak sayılıyor ve yedek eksik bitiyor. Bu durumda geri yükleme için saklanan Docker listesi de silinmiyor.
+- Bir veritabanının dökümü alınamadığında yedeğe konan canlı dosya kopyası artık tutarlı bir yedek gibi gösterilmiyor: kopya "Tutarsız olabilir" etiketiyle saklanıyor, döküm alınamayan parça olarak sayılıyor ve yedek eksik bitiyor. Bu kopyadan geri yüklerken işlem kaydı uyarı yazıyor.
+- Eksik ya da başarısız biten yedekten sonra saklama kuralı (eski anlık görüntülerin silinmesi) çalışmıyor; böylece eksik bir yedek, eski tam yedekleri silemiyor.
+- Dosyalar, veritabanları ve Docker birimleri sırayla, farklı anlarda alınıyor. Her parçanın zamanı kaydediliyor; Yedekler sayfasındaki satır, parçaların hangi aralıkta alındığını gösteriyor. Sınırlar `docs/yedekleme.md`'de anlatılıyor.
+- Mağaza uygulamasının güncellemesi başarısız olursa uygulama kendiliğinden eski hâline dönüyor: önceki compose dosyası ve ayarları, önceki imajlarla (etiketle değil, özetiyle: `imaj@sha256:…`) geri yazılıyor ve uygulama yeniden başlatılıyor. İş kaydı güncellemenin neden başarısız olduğunu ve geri dönüşün başarılı olup olmadığını yazıyor. Önceden yeni dosya ve yarım çekilmiş imajlar yerinde kalıyordu.
+- Mağaza uygulamalarının kurulu sürümünün imaj özetleri servis başına saklanıyor. Docker yedekleri de her yığının ve konteynerin çalıştırdığı imajların özetini tutuyor; geri yükleme, etiketler o günden beri başka bir sürümü gösterse bile yedekteki imajlarla kuruyor. Özet artık kayıt defterinde yoksa etiketle kuruluyor ve iş kaydı bunu yazıyor.
+- Mağaza güncellemesinden önceki yedek eksik bittiyse (bir parçası alınamadıysa) güncelleme başlamıyor ve hiçbir şey değişmiyor.
+- `npm run restore`: geri yükleme kaydı ve önceki hâlin kopyası, güvenilmeden önce diske yazılıyor (dosya ve klasörü `fsync`); kaydın silinmesi de diske işleniyor. Elektrik kesintisinden sonra içi boş bir kayıt kalmıyor, başarılı bir geri yükleme de kendiliğinden geri alınmıyor.
+- `npm run restore`: veritabanı kopyalanmadan önce WAL aktarımının (`wal_checkpoint(TRUNCATE)`) gerçekten bittiği denetleniyor; veritabanını hâlâ kullanan bir süreç varsa birkaç kez yeniden deneniyor, olmazsa hiçbir şey değişmeden açık bir hatayla duruluyor. Önceden sonucu okunmuyordu ve kopya son yazılanları kaçırabiliyordu.
+- Panel kayıtlarının geri yüklenmesi (VPN, DNS sağlayıcısı, zamanlanmış görevler, uptime denetimleri, ayarlar): kayıtlar yazıldıktan sonra sunucu yeni hâli uygulayamazsa (WireGuard, Caddy ya da systemd reddederse) kayıtlar eski hâline dönüyor ve eski yapılandırma yeniden uygulanıyor. Önceden veritabanı değişmiş, sunucu eski hâlde kalıyordu.
+- Uptime denetimleri, zamanlanmış görevler ve bildirim kanalları geri yüklenirken aynı kayıt bu sunucuda varsa artık silinip yeniden oluşturulmuyor, yerinde güncelleniyor: denetimin ölçüm geçmişi, görevin çalışma geçmişi ve kanalın gönderim geçmişi korunuyor. Geri yükleme penceresi bunu söylüyor.
+>>>>>>> worktree-agent-ad978641fd67f7976
 
 ## [1.31.0] - 2026-12-20
 

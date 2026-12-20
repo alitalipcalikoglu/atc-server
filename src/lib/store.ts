@@ -154,6 +154,32 @@ export function newerVersion(a: string, b: string): boolean {
 export type StoreSource = 'builtin' | 'custom';
 
 /** What the store page shows about a template. */
+/**
+ * What a compose file asks of the server that an admin should see before installing it. `blocked`:
+ * the agent refuses the file because of it (root-equivalent); the others are allowed but worth
+ * knowing (a container running as root, a folder of the server mounted into it).
+ */
+export type ComposeFinding = {
+	code:
+		| 'root'
+		| 'image_user'
+		| 'privileged'
+		| 'host_network'
+		| 'host_pid'
+		| 'host_ipc'
+		| 'host_userns'
+		| 'cap_add'
+		| 'devices'
+		| 'security_opt'
+		| 'docker_socket'
+		| 'host_path'
+		| 'project_path';
+	service: string;
+	/** The capabilities, the mounted path… */
+	detail: string;
+	blocked: boolean;
+};
+
 export type StoreItem = {
 	/** Unique across sources: `<source>/<id>`. */
 	ref: string;
@@ -170,6 +196,8 @@ export type StoreItem = {
 	hasWeb: boolean;
 	domainRequired: boolean;
 	installed: number;
+	/** Security review of an own template's compose file; built-in ones are reviewed with the panel. */
+	review: ComposeFinding[];
 };
 
 /** Templates on one page of the store. */
@@ -203,6 +231,8 @@ export type StoreInstallView = {
 	state: 'running' | 'partial' | 'stopped';
 	site: { id: string; domain: string } | null;
 	installedAt: string;
+	/** Security review of the compose file an update would write (own templates). */
+	review: ComposeFinding[];
 };
 
 export const STORE_TABS = ['catalog', 'installed', 'templates'] as const;
