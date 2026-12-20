@@ -4,6 +4,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Değişenler
+
+- Birden fazla imza anahtarı değişimini kaçırmış bir sunucu artık panelden doğrudan en son sürüme güncellenebiliyor. Güncelleme, sunucunun güvendiği anahtarla imzalanmış en yeni ara sürümü kuruyor; o sürüm sonraki anahtarı tanıdığı için bir sonraki adıma geçiyor. Her adım tam bir güncelleme gibi doğrulanıyor; yarıda kalan yürüyüş, **Güncellemeyi başlat** düğmesiyle ulaştığı sürümden sürüyor. Önceden bu adımları yönetici elle yapmak zorundaydı. Ayrıntılar `docs/surum-imzasi.md`'de.
+
 ## [1.31.0] - 2026-12-20
 
 ### Güvenlik

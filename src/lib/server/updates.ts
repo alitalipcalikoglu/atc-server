@@ -433,7 +433,13 @@ export async function startUpdate(
 				url: target.downloadUrl,
 				sha256: target.sha256,
 				signatureUrl: target.signatureUrl,
-				token: token(source) ?? undefined
+				token: token(source) ?? undefined,
+				// a server that missed signing-key rotations walks through the releases in between
+				chain: {
+					repo: source.repo,
+					version: target.version,
+					includePrerelease: source.includePrerelease
+				}
 			}
 		},
 		{ timeoutMs: 60_000 }

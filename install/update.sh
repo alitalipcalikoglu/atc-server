@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Self-update runner. Started by the agent as a transient systemd unit so that restarting the agent
 # and the panel does not kill it. Writes its state to $STATE as JSON and its output to $LOG.
-#   update.sh --id <id> (--from <dir> | --url <tarball> --sha256 <hex> --sig-url <signature>) [--token-file <f>]
+#   update.sh --id <id> (--from <dir> | --url <tarball> --sha256 <hex> --sig-url <signature>
+#             [--repo owner/name --version <target version> [--prerelease]]) [--token-file <f>]
 #   update.sh --id <id> --switch <release dir>      # roll back / forward to an existing release
 set -uo pipefail
 
@@ -84,13 +85,129 @@ prune_snapshots() { # prune_snapshots <dir> <n>
 	ls -1t "$1"/pre-update-*.db 2>/dev/null | tail -n +"$(($2 + 1))" | xargs -r rm -f
 }
 
+# Points <app dir>/current at a release in one rename: `ln -sfn` unlinks and creates, and a power cut
+# between the two leaves no current release at all.
+point_current() { # point_current <release dir> <app dir>
+	ln -sfn "$1" "$2/current.new" && mv -Tf "$2/current.new" "$2/current"
+}
+
+# ---- signing-key rotations: walking through the releases in between ------------------------------
+# A server trusts the keys its release lists: the active one and the next one. A rotation makes the
+# next key the active one, so a server that missed several rotations trusts no key the newest release
+# is signed with. The newest release signed by a key it does trust is a step it can take, and that
+# release trusts the key of the release after it: the update installs the steps one by one, each
+# checked like any update, until the newest release is signed by a key it trusts.
+
+# Succeeds when the signature was made by a key in the allowed-signers file. Only the signer is
+# compared here (to choose a step); verify_release checks the archive before it is installed.
+signer_trusted() { # signer_trusted <signature> <allowed signers file>
+	[ -s "$1" ] && [ -s "$2" ] &&
+		ssh-keygen -Y find-principals -s "$1" -f "$2" 2>/dev/null | grep -qx atc-server-release
+}
+
+# The published releases between <current> and <target> (both left out), newest first, one per line:
+# <version> <archive url> <sha256 url> <signature url>. Reads GitHub's release list (a JSON array)
+# on stdin; a release without its archive, checksum and signature, a draft, a prerelease (unless
+# asked for) or an asset outside https is no step.
+release_steps() { # release_steps <current version> <target version> <prereleases 0|1>
+	python3 -I -c '
+import json, re, sys
+def key(v):
+    m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$", v.strip())
+    if not m:
+        return None
+    return (int(m[1]), int(m[2]), int(m[3]), 0 if m[4] else 1, m[4] or "")
+cur, target, pre = key(sys.argv[1]), key(sys.argv[2]), sys.argv[3] == "1"
+if cur is None or target is None:
+    sys.exit(2)
+steps = []
+for r in json.load(sys.stdin):
+    if not isinstance(r, dict) or r.get("draft") or (r.get("prerelease") and not pre):
+        continue
+    k = key(str(r.get("tag_name", "")))
+    if k is None or not (cur < k < target):
+        continue
+    assets = {a.get("name"): a.get("url", "") for a in r.get("assets") or [] if isinstance(a, dict)}
+    tar = next((n for n in assets if re.fullmatch(r"atc-server-[0-9A-Za-z.-]+\.tar\.gz", n or "")), None)
+    if not tar:
+        continue
+    urls = [assets.get(tar), assets.get(tar + ".sha256"), assets.get(tar + ".sig")]
+    if not all(u and re.fullmatch(r"https://[^\s]+", u) for u in urls):
+        continue
+    steps.append((k, str(r["tag_name"]).lstrip("v"), urls))
+for k, v, urls in sorted(steps, reverse=True):
+    print(v, *urls)
+' "$@"
+}
+
+# Downloads a release asset (with the token when the repository is private).
+fetch_to() { # fetch_to <url> <out file> <max seconds>
+	if [ -n "${TOKEN_FILE:-}" ] && [ -s "$TOKEN_FILE" ]; then
+		curl -fsSL --retry 3 -m "$3" -H "@$TOKEN_FILE" -H "Accept: application/octet-stream" -o "$2" "$1"
+	else
+		curl -fsSL --retry 3 -m "$3" -H "Accept: application/octet-stream" -o "$2" "$1"
+	fi
+}
+
+# The next step: the newest release on stdin (release_steps lines) whose signature a key in
+# <allowed> made. Prints its line; its signature is left as <dir>/step.sig.
+next_step() { # next_step <allowed signers> <dir>
+	local v tar sha sig
+	while read -r v tar sha sig; do
+		[ -n "$sig" ] || continue
+		rm -f "$2/step.sig"
+		fetch_to "$sig" "$2/step.sig" 60 || continue
+		if signer_trusted "$2/step.sig" "$1"; then
+			printf '%s %s %s %s\n' "$v" "$tar" "$sha" "$sig"
+			return 0
+		fi
+	done
+	rm -f "$2/step.sig"
+	return 1
+}
+
+# Installs the target (--url, its checksum, its signature in <dir>/target.sig) with install_url; while
+# its key is not trusted yet, first the release in between that is (a step), then again from there.
+# Each step is a whole update, checked and verified; a cut-off walk resumes from the step it reached.
+walk_to_target() { # walk_to_target <dir>
+	local step line step_version step_tar step_sha step_hex hdr
+	# at most 10 steps: a rotation is rare, and every step moves to a newer release
+	for step in $(seq 1 11); do
+		if signer_trusted "$1/target.sig" "$PREV/install/release-signing.pub"; then
+			install_url "$URL" "$SHA" "$1/target.sig"
+			return 0
+		fi
+		[ "$step" -le 10 ] || fail "too many signing-key rotations to walk through"
+		# a key this release does not trust yet (or none): the newest release in between that it does
+		[ -n "$REPO" ] && [ -n "$TARGET_VERSION" ] || fail "the release signature does not check out: it is not installed"
+		log "the release is signed by a key $(version_of "$PREV") does not trust; looking for a release in between"
+		if [ ! -s "$1/releases.json" ]; then
+			hdr=()
+			if [ -n "${TOKEN_FILE:-}" ] && [ -s "$TOKEN_FILE" ]; then hdr=(-H "@$TOKEN_FILE"); fi
+			curl -fsSL --retry 3 -m 60 "${hdr[@]}" -H "Accept: application/vnd.github+json" \
+				-o "$1/releases.json" "https://api.github.com/repos/$REPO/releases?per_page=100" ||
+				fail "the release list could not be read"
+		fi
+		line="$(release_steps "$(version_of "$PREV")" "$TARGET_VERSION" "$PRERELEASE" <"$1/releases.json" |
+			next_step "$PREV/install/release-signing.pub" "$1")" ||
+			fail "no release between $(version_of "$PREV") and $TARGET_VERSION is signed by a key this server trusts: install the newest install.sh by hand (docs/surum-imzasi.md)"
+		read -r step_version step_tar step_sha _ <<<"$line"
+		rm -f "$1/step.sha256"
+		fetch_to "$step_sha" "$1/step.sha256" 60 || fail "checksum download failed"
+		step_hex="$(grep -oE '[0-9a-f]{64}' "$1/step.sha256" | head -1)"
+		log "step $step: $(version_of "$PREV") -> $step_version, signed by a key it trusts; that release trusts the next key"
+		install_url "$step_tar" "$step_hex" "$1/step.sig"
+		PREV="$(readlink -f "$APP_DIR/current")"
+	done
+}
+
 [ "${ATC_UPDATE_LIB:-}" = 1 ] && return 0
 
 APP_DIR=/opt/atc-server
 CONF_DIR=/etc/atc-server
 RUN_DIR=/run/atc-server
 LOG_DIR=/var/log/atc-server
-ID="" FROM="" URL="" SHA="" SIG_URL="" TOKEN_FILE="" SWITCH=""
+ID="" FROM="" URL="" SHA="" SIG_URL="" TOKEN_FILE="" SWITCH="" REPO="" TARGET_VERSION="" PRERELEASE=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--id) ID="$2"; shift 2 ;;
@@ -100,6 +217,10 @@ while [ $# -gt 0 ]; do
 		--sig-url) SIG_URL="$2"; shift 2 ;;
 		--token-file) TOKEN_FILE="$2"; shift 2 ;;
 		--switch) SWITCH="$2"; shift 2 ;;
+		# where to find the releases in between when the target is signed by a key not trusted yet
+		--repo) REPO="$2"; shift 2 ;;
+		--version) TARGET_VERSION="$2"; shift 2 ;;
+		--prerelease) PRERELEASE=1; shift ;;
 		*) echo "unknown argument: $1" >&2; exit 2 ;;
 	esac
 done
@@ -150,7 +271,7 @@ SCHEMA_CHANGED=0
 # rolls the code back to $PREV and, when the new release changed the schema, the database too;
 # echoes what was done for the state message
 roll_back() {
-	units_from "$PREV"; ln -sfn "$PREV" "$APP_DIR/current"
+	units_from "$PREV"; point_current "$PREV" "$APP_DIR"
 	if [ "$SCHEMA_CHANGED" = 1 ] && [ -n "$SNAPSHOT" ] && [ -s "$SNAPSHOT" ]; then
 		systemctl stop atc-panel
 		local stamp; stamp="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -184,7 +305,7 @@ if [ -n "$SWITCH" ]; then
 		log "the database has migrations $(version_of "$RELEASE") does not know; they only added tables or columns, so it reads it"
 	fi
 	units_from "$RELEASE"
-	ln -sfn "$RELEASE" "$APP_DIR/current"
+	point_current "$RELEASE" "$APP_DIR"
 	(cd "$RELEASE" && node scripts/setup.mjs --install --yes >/dev/null 2>&1) || log "setup refresh skipped"
 	systemctl restart atc-agent atc-panel
 	PHASE=verify; state running "$PHASE"
@@ -203,75 +324,87 @@ PHASE=backup; state running "$PHASE"
 if [ -n "$PREV" ] && [ -f "$PREV/scripts/backup.mjs" ]; then
 	(cd "$PREV" && node scripts/backup.mjs) && log "panel database backed up" || fail "backup failed"
 fi
-if [ -n "$PREV" ] && [ -f "$DB" ]; then
-	SNAPSHOT="/var/backups/atc-server/pre-update-$ID.db"
-	install -d -m 0750 /var/backups/atc-server
-	db_snapshot "$PREV" "$DB" "$SNAPSHOT" && log "database snapshot for a rollback: $SNAPSHOT" || fail "database snapshot failed"
-	prune_snapshots /var/backups/atc-server 3
-fi
 
-# ---- fetch source --------------------------------------------------------------------------------
-PHASE=download; state running "$PHASE"
-if [ -n "$URL" ]; then
-	FROM="$(mktemp -d "$APP_DIR/releases/.download.XXXXXX")"
-	TAR="$FROM/release.tar.gz"
-	log "downloading $URL"
-	if [ -n "$TOKEN_FILE" ] && [ -s "$TOKEN_FILE" ]; then
-		curl -fL --retry 3 -m 600 -H "@$TOKEN_FILE" -H "Accept: application/octet-stream" -o "$TAR" "$URL" || fail "download failed"
-	else
-		curl -fL --retry 3 -m 600 -H "Accept: application/octet-stream" -o "$TAR" "$URL" || fail "download failed"
+# Installs the release in <dir> over the running one ($PREV) through its installer (it stages, builds,
+# swaps and restarts) and checks the new panel; anything that fails goes back to $PREV and ends here.
+install_from() { # install_from <dir>
+	FROM="$1"
+	[ -f "$FROM/package.json" ] || fail "no package.json in $FROM"
+	[ -f "$FROM/install.sh" ] || fail "no install.sh in $FROM"
+	NEW_VERSION="$(version_of "$FROM")"
+	SNAPSHOT=""
+	SCHEMA_CHANGED=0
+	if [ -n "$PREV" ] && [ -f "$DB" ]; then
+		SNAPSHOT="/var/backups/atc-server/pre-update-$ID-$NEW_VERSION.db"
+		install -d -m 0750 /var/backups/atc-server
+		db_snapshot "$PREV" "$DB" "$SNAPSHOT" && log "database snapshot for a rollback: $SNAPSHOT" || fail "database snapshot failed"
+		prune_snapshots /var/backups/atc-server 3
 	fi
-	[ -n "$SHA" ] || fail "no checksum for the release: it is not installed"
-	echo "$SHA  $TAR" | sha256sum -c --quiet || fail "checksum mismatch"
-	log "checksum ok"
-	[ -n "$SIG_URL" ] || fail "the release has no signature: it is not installed"
-	if [ -n "$TOKEN_FILE" ] && [ -s "$TOKEN_FILE" ]; then
-		curl -fsSL --retry 3 -m 60 -H "@$TOKEN_FILE" -H "Accept: application/octet-stream" -o "$TAR.sig" "$SIG_URL" || fail "signature download failed"
-	else
-		curl -fsSL --retry 3 -m 60 -H "Accept: application/octet-stream" -o "$TAR.sig" "$SIG_URL" || fail "signature download failed"
+	if [ -n "$PREV" ] && schema_changed "$PREV" "$FROM"; then
+		SCHEMA_CHANGED=1
+		log "the new release changes the database schema; a rollback restores the database too"
 	fi
-	verify_release "$TAR" "$TAR.sig" "$PREV/install/release-signing.pub" || fail "the release signature does not check out: it is not installed"
-	log "signature ok"
-	rm -f "$TAR.sig"
-	tar -xzf "$TAR" -C "$FROM" --strip-components=1 || fail "archive extraction failed"
-	rm -f "$TAR"
-fi
-[ -f "$FROM/package.json" ] || fail "no package.json in $FROM"
-[ -f "$FROM/install.sh" ] || fail "no install.sh in $FROM"
-NEW_VERSION="$(version_of "$FROM")"
-if [ -n "$PREV" ] && schema_changed "$PREV" "$FROM"; then
-	SCHEMA_CHANGED=1
-	log "the new release changes the database schema; a rollback restores the database too"
-fi
-log "updating $(version_of "$PREV") -> $NEW_VERSION"
+	log "updating $(version_of "$PREV") -> $NEW_VERSION"
 
-# ---- build + swap through the installer (it stages, builds, swaps, restarts) -----------------------
-PHASE=build; state running "$PHASE"
-if ! bash "$FROM/install.sh" --from "$FROM" --yes; then
-	# the installer swaps only after a successful build, so a failure here leaves the old release live
-	CUR="$(readlink -f "$APP_DIR/current" || true)"
-	if [ "$CUR" != "$PREV" ] && [ -n "$PREV" ]; then
-		log "installer failed after the swap; rolling back"
+	PHASE=build; state running "$PHASE"
+	if ! bash "$FROM/install.sh" --from "$FROM" --yes; then
+		# the installer swaps only after a successful build, so a failure here leaves the old release live
+		CUR="$(readlink -f "$APP_DIR/current" || true)"
+		if [ "$CUR" != "$PREV" ] && [ -n "$PREV" ]; then
+			log "installer failed after the swap; rolling back"
+			roll_back
+			state rolled_back "$PHASE" "installer failed; previous release restored$ROLLED_DB"
+		else
+			state failed "$PHASE" "installer failed; previous release still live"
+		fi
+		exit 1
+	fi
+	RELEASE="$(readlink -f "$APP_DIR/current")"
+	case "$FROM" in "$APP_DIR"/releases/.download.*) rm -rf "$FROM" ;; esac
+
+	# verify, roll back when the new panel does not answer
+	PHASE=verify; state running "$PHASE"
+	if health "$NEW_VERSION" deep; then
+		log "update to $NEW_VERSION verified"
+		return 0
+	fi
+	log "new panel unhealthy; rolling back to $PREV"
+	if [ -n "$PREV" ] && [ -d "$PREV" ]; then
 		roll_back
-		state rolled_back "$PHASE" "installer failed; previous release restored$ROLLED_DB"
-	else
-		state failed "$PHASE" "installer failed; previous release still live"
+		if health "$(version_of "$PREV")"; then state rolled_back "$PHASE" "new release failed the health check; previous release restored$ROLLED_DB"; exit 1; fi
 	fi
-	exit 1
-fi
-RELEASE="$(readlink -f "$APP_DIR/current")"
-case "$FROM" in "$APP_DIR"/releases/.download.*) rm -rf "$FROM" ;; esac
+	fail "new release failed the health check and rollback did not recover"
+}
 
-# ---- verify, roll back when the new panel does not answer -------------------------------------------
-PHASE=verify; state running "$PHASE"
-if health "$NEW_VERSION" deep; then
-	state done "$PHASE"
-	log "update to $NEW_VERSION verified"
-	exit 0
+# Downloads an archive, checks its checksum and its signature against the running release's keys,
+# then installs it.
+install_url() { # install_url <archive url> <sha256 hex> <signature file>
+	PHASE=download; state running "$PHASE"
+	local dir tar
+	dir="$(mktemp -d "$APP_DIR/releases/.download.XXXXXX")"
+	tar="$dir/release.tar.gz"
+	log "downloading $1"
+	fetch_to "$1" "$tar" 600 || fail "download failed"
+	[ -n "$2" ] || fail "no checksum for the release: it is not installed"
+	echo "$2  $tar" | sha256sum -c --quiet || fail "checksum mismatch"
+	log "checksum ok"
+	verify_release "$tar" "$3" "$PREV/install/release-signing.pub" || fail "the release signature does not check out: it is not installed"
+	log "signature ok"
+	tar -xzf "$tar" -C "$dir" --strip-components=1 || fail "archive extraction failed"
+	rm -f "$tar"
+	install_from "$dir"
+}
+
+# ---- fetch, install, verify ---------------------------------------------------------------------
+if [ -z "$URL" ]; then
+	install_from "$FROM"
+else
+	[ -n "$SIG_URL" ] || fail "the release has no signature: it is not installed"
+	STEPS="$(mktemp -d "$RUN_DIR/update-$ID.steps.XXXXXX")"
+	trap 'rm -rf "$STEPS"' EXIT
+	PHASE=download; state running "$PHASE"
+	fetch_to "$SIG_URL" "$STEPS/target.sig" 60 || fail "signature download failed"
+	walk_to_target "$STEPS"
 fi
-log "new panel unhealthy; rolling back to $PREV"
-if [ -n "$PREV" ] && [ -d "$PREV" ]; then
-	roll_back
-	if health "$(version_of "$PREV")"; then state rolled_back "$PHASE" "new release failed the health check; previous release restored$ROLLED_DB"; exit 1; fi
-fi
-fail "new release failed the health check and rollback did not recover"
+state done "$PHASE"
+exit 0

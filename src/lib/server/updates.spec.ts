@@ -208,7 +208,9 @@ describe('updates', () => {
 					url: 'https://api.github.com/repos/me/panel/releases/assets/9',
 					sha256: 'a'.repeat(64),
 					signatureUrl: 'https://api.github.com/repos/me/panel/releases/assets/10',
-					token: 'tok'
+					token: 'tok',
+					// the updater lists the releases in between when the target's key is not trusted yet
+					chain: { repo: 'me/panel', version: '1.2.0', includePrerelease: false }
 				}
 			}
 		});
