@@ -6,6 +6,7 @@ import { basename, dirname } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { agent as realAgent } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
+import { onDisk } from '#lib/server/db/durable.js';
 import { app, deploy } from '#lib/server/db/schema.js';
 import { log as logger } from '#lib/server/log.js';
 import { splitArgs } from '#lib/server/argv.js';
@@ -839,6 +840,8 @@ export async function runDeploy(
 			.set({ switchedAt: d.now().toISOString(), wasRunning })
 			.where(eq(deploy.id, id))
 			.run();
+		// from here on the next start of the panel has to know what to put right
+		await onDisk(d.db);
 		switched = true;
 		await switchTo(releaseDir);
 		// a git or archive deploy can leave the start to the user; rollbacks and restores always start

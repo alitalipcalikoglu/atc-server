@@ -9,6 +9,7 @@ import type { AgentLike } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { agent } from '#lib/server/agent/client.js';
 import { PAUSE_LIMIT_MINUTES } from '#lib/backups.js';
+import { onDisk } from '#lib/server/db/durable.js';
 import { COMPOSE_LABEL } from '#lib/docker.js';
 import { decryptSecret } from '#lib/server/crypto.js';
 import { listStacks } from '#lib/server/stacks.js';
@@ -90,7 +91,10 @@ export async function pause(
 	const { db = getDb(), agent: a = agent, emit = () => undefined, now = () => new Date() } = deps;
 	const held: Stopped = { since: now().toISOString(), processes: [], containers: [] };
 	// written before each stop: the panel may end at any moment
-	const note = () => setSetting('backup_paused', held, db);
+	const note = () => {
+		setSetting('backup_paused', held, db);
+		return onDisk(db);
+	};
 	let ended: Promise<Ended> | null = null;
 	let cut = false;
 	const end = () =>
@@ -112,7 +116,7 @@ export async function pause(
 			for (const p of await appProcessList(row)) {
 				if (p.status !== 'online' || held.processes.includes(p.name)) continue;
 				held.processes.push(p.name);
-				note();
+				await note();
 				emit(`stop ${p.name}`);
 				if (fake()) fakeSetProcess(p.name, 'stopped');
 				else await a.call('pm2.action', { name: p.name, action: 'stop' }, { timeoutMs: 60_000 });
@@ -126,7 +130,7 @@ export async function pause(
 					const own = s.kind === 'stack' ? c.labels[COMPOSE_LABEL] === s.name : c.name === s.name;
 					if (!own || c.state !== 'running' || dumped.has(c.name)) continue;
 					held.containers.push(c.name);
-					note();
+					await note();
 					emit(`stop ${c.name}`);
 					await a.call(
 						'docker.container.action',

@@ -55,6 +55,7 @@ import { apiAuth } from '#lib/server/api/auth.js';
 import { registerMaintenance } from '#lib/server/maintenance.js';
 import { setJobStore } from '#lib/server/jobs.js';
 import { dbJobStore, interruptOnBoot } from '#lib/server/job-store.js';
+import { onDisk } from '#lib/server/db/durable.js';
 import { endInterruptedPause } from '#lib/server/backup-pause.js';
 import { recoverSwaps } from '#lib/server/container-swap.js';
 import { deployHooks } from '#lib/server/deploy-jobs.js';
@@ -239,8 +240,16 @@ const handleTiming: Handle = async ({ event, resolve }) => {
 	return response;
 };
 
+/** What a request changed (a setting, a user, an ended session) is on the disk before it is confirmed. */
+const handleDurable: Handle = async ({ event, resolve }) => {
+	const response = await resolve(event);
+	if (!['GET', 'HEAD', 'OPTIONS'].includes(event.request.method)) await onDisk();
+	return response;
+};
+
 export const handle: Handle = sequence(
 	handleTiming,
+	handleDurable,
 	handleBusy,
 	handleParaglide,
 	handleThemeAndHeaders,

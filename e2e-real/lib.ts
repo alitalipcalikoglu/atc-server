@@ -56,6 +56,7 @@ export async function checkoutAgent(): Promise<AgentLike> {
 	const { getOp } = await import('../agent/src/ops/registry.js');
 	await import('../agent/src/ops/docker.js');
 	await import('../agent/src/ops/fs.js');
+	await import('../agent/src/ops/sqlite.js');
 	const call = (async (op: OpName, params: unknown, opts: { onEvent?: OnEvent } = {}) => {
 		const def = getOp(op);
 		if (!def) throw new Error(`no operation ${op} here`);
