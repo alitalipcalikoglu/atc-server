@@ -57,5 +57,7 @@ export const TABLE_COVERAGE: Record<string, Coverage> = {
 	notification_outbox: local,
 	job: local,
 	job_line: local,
-	job_queue: local
+	job_queue: local,
+	// a deploy cut short on this server: put right here, never carried to another
+	deploy_recovery: local
 };
