@@ -1,5 +1,5 @@
-# A pushed version tag becomes a GitHub release: the archive is built here, its SHA-256 written and
-# it is signed with the release key, which lives only in this repository's secrets
+# A pushed version tag becomes a GitHub release: the archive and install.sh are published here, each
+# with its SHA-256 and signed with the release key, which lives only in this repository's secrets
 # (RELEASE_SIGNING_KEY, made by scripts/release-key.mjs). install.sh and the panel's self-update
 # install nothing without both. Only a commit of main whose CI run passed in full is signed: a tag on
 # anything else stops here.
@@ -43,7 +43,9 @@ jobs:
           name="atc-server-${{ steps.v.outputs.version }}.tar.gz"
           mkdir -p dist
           git archive --format=tar.gz --prefix="atc-server-${{ steps.v.outputs.version }}/" -o "dist/$name" HEAD
-          (cd dist && sha256sum "$name" > "$name.sha256")
+          # the installer too, so a first installation can be checked before it runs (docs/KURULUM.md)
+          git show HEAD:install.sh > dist/install.sh
+          (cd dist && sha256sum "$name" > "$name.sha256" && sha256sum install.sh > install.sh.sha256)
       - name: Sign
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
@@ -53,15 +55,18 @@ jobs:
           slot=$(sed -n 's/^# active: //p' install/release-signing.pub)
           case "$slot" in RELEASE_SIGNING_KEY | RELEASE_SIGNING_KEY_NEXT) ;; *) echo "no active key slot: $slot"; exit 1 ;; esac
           [ -n "${!slot}" ] || { echo "$slot is not set"; exit 1; }
-          name="dist/atc-server-${{ steps.v.outputs.version }}.tar.gz"
+          files=("dist/atc-server-${{ steps.v.outputs.version }}.tar.gz" dist/install.sh)
           umask 077
           key="$RUNNER_TEMP/release-key"
           printf '%s\n' "${!slot}" > "$key"
-          ssh-keygen -Y sign -q -f "$key" -n atc-server-release "$name"
+          for f in "${files[@]}"; do ssh-keygen -Y sign -q -f "$key" -n atc-server-release "$f"; done
           rm -f "$key"
-          # checked against the keys the releases carry, as install.sh and update.sh check it
-          ssh-keygen -Y verify -f install/release-signing.pub -I atc-server-release -n atc-server-release \
-            -s "$name.sig" < "$name"
+          # checked against the keys the releases carry, as install.sh, update.sh and the documented
+          # check of install.sh do
+          for f in "${files[@]}"; do
+            ssh-keygen -Y verify -f install/release-signing.pub -I atc-server-release -n atc-server-release \
+              -s "$f.sig" < "$f"
+          done
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

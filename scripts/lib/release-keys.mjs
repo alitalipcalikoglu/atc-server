@@ -72,3 +72,19 @@ export function embeddedSigners(installSh) {
 		/RELEASE_SIGNERS="\$\(cat <<'SIGNERS'\n([\s\S]*?)\nSIGNERS\n\)"/.exec(installSh)?.[1] ?? null
 	);
 }
+
+// The copy in README.md and docs/KURULUM.md, which an administrator checks install.sh with before
+// running it: a heredoc between the release-signers markers.
+const DOC_BLOCK =
+	/(<!-- release-signers -->\n\n```bash\ncat > allowed_signers <<'EOF'\n)([\s\S]*?)(\nEOF\n```\n\n<!-- \/release-signers -->)/;
+
+/** A Markdown text with its copy of the keys replaced. */
+export function embedDocSigners(md, text) {
+	if (!DOC_BLOCK.test(md)) throw new Error('no release-signers block');
+	return md.replace(DOC_BLOCK, (_, a, _b, c) => `${a}${text.trimEnd()}${c}`);
+}
+
+/** The copy of the keys in a Markdown text. */
+export function docSigners(md) {
+	return DOC_BLOCK.exec(md)?.[2] ?? null;
+}

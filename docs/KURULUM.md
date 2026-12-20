@@ -45,6 +45,49 @@ Alan adı olmadan:
 curl -fsSL https://raw.githubusercontent.com/alitalipcalikoglu/atc-server/main/install.sh | sudo bash
 ```
 
+### Betiği kurmadan önce doğrulamak
+
+Yukarıdaki komutlar indirilen betiği hemen çalıştırır. Betiğin yayıncının imzaladığı sürüm olduğunu önce görmek için her sürümle yayınlanan `install.sh`, `install.sh.sha256` ve `install.sh.sig` dosyalarını kullan:
+
+1. Betiği, özetini ve imzasını indirip özeti denetle:
+
+```bash
+mkdir -p ~/atc-kurulum && cd ~/atc-kurulum
+adres=https://github.com/alitalipcalikoglu/atc-server/releases/latest/download
+curl -fsSL -O "$adres/install.sh" -O "$adres/install.sh.sha256" -O "$adres/install.sh.sig"
+sha256sum -c install.sh.sha256
+```
+
+2. Yayıncı anahtarlarını yazın (bu liste her sürümün `install/release-signing.pub` dosyasıyla aynıdır):
+
+<!-- release-signers -->
+
+```bash
+cat > allowed_signers <<'EOF'
+# active: RELEASE_SIGNING_KEY
+atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEVZnHK8/o3ITu6B9r0xUPymTLw5N5pkgWOzXlGooln
+# next: RELEASE_SIGNING_KEY_NEXT
+atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMHZkF2bEBR8IP2Di/PnqlzRdc54e2+UptpgUZ2nM4eJ
+EOF
+```
+
+<!-- /release-signers -->
+
+3. İmzayı doğrulayın. `Good "atc-server-release" signature` yazmalıdır; başka bir şey yazarsa betiği çalıştırmayın:
+
+```bash
+ssh-keygen -Y verify -f allowed_signers -I atc-server-release -n atc-server-release \
+  -s install.sh.sig < install.sh
+```
+
+4. Doğrulanan betiği çalıştırın (seçenekler aynıdır, örneğin `--domain panel.ornek.com --ssl --yes`):
+
+```bash
+sudo bash install.sh
+```
+
+Bu yol; değiştirilmiş bir indirmeye, araya giren bir bağlantıya ya da depodaki `main` dalına sızan imzasız bir değişikliğe karşı korur. Betik çalışırken indirdiği sürüm paketini de aynı anahtarlarla doğrular. Ayrıntılar: [Sürüm imzası](surum-imzasi.md).
+
 `--yes` verilmezse betik sonunda kısa bir görüşme sorar (Enter = varsayılan): panel portu, alan adı, SSL, gece yedeği saati.
 
 Betik sırasıyla şunları yapar:

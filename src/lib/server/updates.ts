@@ -100,7 +100,7 @@ export function setSource(
 const token = (s: UpdateSource) => (s.tokenEnc ? decryptSecret(s.tokenEnc) : null);
 
 // ---- GitHub ------------------------------------------------------------------------------------
-type GhRelease = {
+export type GhRelease = {
 	tag_name: string;
 	name: string | null;
 	body: string | null;
@@ -131,6 +131,15 @@ export function toReleaseInfo(r: GhRelease): ReleaseInfo {
 		signatureUrl: (asset && r.assets.find((a) => a.name === `${asset.name}.sig`)?.url) ?? null,
 		htmlUrl: r.html_url
 	};
+}
+
+/**
+ * The archive's own `<asset>.sha256`: a release also carries install.sh with its checksum, which is
+ * not the archive's.
+ */
+export function checksumAsset(r: GhRelease): GhRelease['assets'][number] | null {
+	const asset = r.assets.find((a) => /\.tar\.gz$/.test(a.name));
+	return (asset && r.assets.find((a) => a.name === `${asset.name}.sha256`)) ?? null;
 }
 
 type CheckEntry = { at: number; info: ReleaseInfo | null; error: string | null };
@@ -225,7 +234,7 @@ export async function checkForUpdate(
 		const info = picked ? toReleaseInfo(picked) : null;
 		// optional "<asset>.sha256" sidecar
 		if (info && picked) {
-			const side = picked.assets.find((a) => a.name.endsWith('.sha256'));
+			const side = checksumAsset(picked);
 			if (side) {
 				const sh = await safeFetch(
 					side.url,

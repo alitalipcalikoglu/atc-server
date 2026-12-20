@@ -29,6 +29,7 @@ import { createDb, MIGRATIONS_FOLDER } from './db/index.js';
 import { notificationEvent } from './db/schema.js';
 import {
 	checkForUpdate,
+	checksumAsset,
 	compareVersions,
 	getSource,
 	isNewer,
@@ -117,6 +118,23 @@ describe('updates', () => {
 				})
 			).signatureUrl
 		).toBe('https://api.github.com/repos/x/y/releases/assets/3');
+		// regression: a release also carries install.sh and its checksum; the first ".sha256" listed
+		// was taken for the archive's, and the update refused the archive as changed
+		expect(
+			checksumAsset(
+				rel('v1.0.7', {
+					assets: [
+						asset('install.sh', 4),
+						asset('install.sh.sha256', 5),
+						asset('install.sh.sig', 6),
+						asset('atc-server-1.0.7.tar.gz', 1),
+						asset('atc-server-1.0.7.tar.gz.sha256', 2),
+						asset('atc-server-1.0.7.tar.gz.sig', 3)
+					]
+				})
+			)?.url
+		).toBe('https://api.github.com/repos/x/y/releases/assets/2');
+		expect(checksumAsset(rel('v1.0.8', { assets: [asset('install.sh.sha256', 5)] }))).toBeNull();
 	});
 
 	// a release without a signature or checksum was downloaded and installed all the same

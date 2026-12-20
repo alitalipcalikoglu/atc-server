@@ -6,6 +6,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Güvenlik
 
+- İlk kurulum artık çalıştırılmadan önce doğrulanabiliyor. Her sürüm, `install.sh`'i SHA-256 özeti (`install.sh.sha256`) ve yayıncı imzasıyla (`install.sh.sig`) birlikte yayınlıyor; yayın iş akışı ikisini de üretip doğruluyor. README ve `docs/KURULUM.md`, betiği indirip özetini ve imzasını denetledikten sonra çalıştırmayı adım adım anlatıyor; yayıncı anahtarlarının listesi de orada. Anahtar değişimi bu listeyi de güncelliyor. Önceden `curl … | bash` ile gelen betik hiçbir şeyle karşılaştırılamıyordu.
+- Panelin güncelleme denetimi, bir sürümdeki herhangi bir `.sha256` dosyasını değil, paketin kendi `<paket>.sha256` dosyasını okuyor. Sürümler artık `install.sh.sha256` de taşıdığından, yanlış özet okunup güncelleme reddedilebilirdi.
 - CI ve yayın iş akışlarındaki her GitHub Action artık sürüm etiketine (`@v4`) değil, tam bir commit SHA'sına sabitlendi; yanında sürümü yorum olarak yazıyor. Bir etiketin başka koda taşınması, imza anahtarını tutan iş akışına kod sokamıyor. Sabitlenmemiş bir `uses:` satırını bir test yakalıyor.
 
 ### Değişenler
