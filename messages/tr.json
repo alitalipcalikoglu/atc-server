@@ -2466,7 +2466,7 @@
 	"backup_stat_repo": "Depo boyutu",
 	"backup_stat_unknown": "Bilinmiyor",
 	"backup_runs_title": "Son çalıştırmalar",
-	"backup_runs_desc": "Yedekleme, saklama, doğrulama ve geri yükleme kayıtları.",
+	"backup_runs_desc": "Her yedek; sonucu (başarılı, eksik, başarısız) ve parçalarıyla. Dosyalar, veritabanları ve Docker birimleri sırayla, farklı anlarda alınır; satırdaki aralık bunu gösterir.",
 	"backup_runs_table": "Yedekleme çalıştırmaları",
 	"backup_runs_empty_title": "Henüz çalıştırma yok",
 	"backup_runs_empty_desc": "İlk yedeği almak için Şimdi yedekle düğmesini kullanın.",
@@ -4163,5 +4163,13 @@
 	"server_self_care_ok": "sorunsuz",
 	"server_self_care_bad": "sorun bulundu",
 	"cache_busy": "Aynı anda çok fazla okuma sürüyor. Birkaç saniye sonra yeniden deneyin.",
-	"selfupdate_error_unsigned": "Bu sürüm imzalı değil ya da SHA-256 dosyası yok; kurulmaz."
+	"selfupdate_error_unsigned": "Bu sürüm imzalı değil ya da SHA-256 dosyası yok; kurulmaz.",
+	"backup_status_partial": "Eksik",
+	"backup_kind_backup": "Yedek",
+	"backup_kind_backup_stack": "Güncelleme öncesi yedek: {name}",
+	"home_backup_partial": "Son yedek eksik: bazı parçalar alınamadı",
+	"backup_tag_inconsistent": "Tutarsız olabilir",
+	"backup_tag_one_stack": "Tek yığın",
+	"backup_run_window": "Parçalar {from} ile {to} arasında alındı",
+	"backup_run_failed_parts": "Alınamayan: {parts}"
 }

@@ -13,7 +13,7 @@
 		type ActiveBackup,
 		type SnapshotFilter
 	} from '#lib/backups.js';
-	import { filterLabels, tagLabel } from '#lib/backup-labels.js';
+	import { filterLabels, tagLabel, tagTone } from '#lib/backup-labels.js';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
 	import type { BackupData } from '#lib/server/backup-view.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -64,7 +64,7 @@
 {#snippet tagsCell(s: SnapshotView)}
 	<div class="flex flex-wrap gap-1.5">
 		{#each visibleTags(s.tags) as t (t)}
-			<StatusBadge tone="muted" icon={false} text={tagLabel(t, names)} />
+			<StatusBadge tone={tagTone(t)} icon={false} text={tagLabel(t, names)} />
 		{/each}
 	</div>
 {/snippet}

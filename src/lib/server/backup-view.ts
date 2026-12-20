@@ -15,7 +15,7 @@ import {
 import {
 	filesSelection,
 	getPlan,
-	lastRun,
+	lastBackup,
 	listRestores,
 	pulledDumps,
 	restoredSnapshots,
@@ -64,6 +64,7 @@ export type RunView = {
 	trigger: 'schedule' | 'manual';
 	status: RunStatus;
 	startedAt: string;
+	finishedAt: string | null;
 	seconds: number | null;
 	bytes: number;
 	files: number;
@@ -171,6 +172,7 @@ function runView(
 		trigger: row.trigger,
 		status: row.status,
 		startedAt: row.startedAt,
+		finishedAt: row.finishedAt,
 		seconds: runSeconds(row.startedAt, row.finishedAt),
 		bytes: row.bytes,
 		files: row.files,
@@ -258,7 +260,7 @@ export async function loadBackups(
 	const views = await Promise.all(
 		repos.map(async ({ id, name, scheduled, spec }): Promise<RepoView> => {
 			const stats = installed && measured ? await read(statsCache, id) : null;
-			const last = measured ? lastRun('files', undefined, id) : undefined;
+			const last = measured ? lastBackup(undefined, id) : undefined;
 			return {
 				id,
 				name,
@@ -284,8 +286,8 @@ export async function loadBackups(
 	const tags = filterTags[filter];
 	const snapshots = all?.value?.filter((s) => tags.every((t) => s.tags.includes(t))) ?? null;
 	const openedOf = snapshots ? openedCopies() : () => null;
-	// "the last backup" is the newest file run wherever it sits in the history, never the window
-	const lastFiles = tab === 'overview' ? lastRun('files') : undefined;
+	// "the last backup" is the newest whole backup wherever it sits in the history, never the window
+	const lastFiles = tab === 'overview' ? lastBackup() : undefined;
 	return {
 		installed,
 		version: status?.version ?? null,
@@ -328,7 +330,7 @@ export async function loadBackups(
 export function backupAttention(now = new Date()): BackupIssue[] {
 	const { enabled } = getPlan();
 	const issues = listRepos().flatMap((repo) => {
-		const last = lastRun('files', undefined, repo.id);
+		const last = lastBackup(undefined, repo.id);
 		return backupIssues({
 			enabled: enabled && repo.scheduled,
 			hasRepo: true,
@@ -336,7 +338,8 @@ export function backupAttention(now = new Date()): BackupIssue[] {
 			now
 		});
 	});
-	return issues.includes('failed') ? ['failed'] : issues.slice(0, 1);
+	for (const worst of ['failed', 'partial'] as const) if (issues.includes(worst)) return [worst];
+	return issues.slice(0, 1);
 }
 
 function stackNames(db: Db = getDb()): BackupData['stacks'] {

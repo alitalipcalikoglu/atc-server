@@ -75,6 +75,7 @@ export const statusLabels: Record<RunStatus, () => string> = {
 	running: m.backup_status_running,
 	ok: m.backup_status_ok,
 	warning: m.backup_status_warning,
+	partial: m.backup_status_partial,
 	failed: m.backup_status_failed
 };
 export const triggerLabels: Record<'schedule' | 'manual', () => string> = {
@@ -88,6 +89,10 @@ export type DbNames = Readonly<Record<string, string>>;
 export function runKindLabel(kind: string, names: DbNames): string {
 	const k = runKind(kind);
 	switch (k.kind) {
+		case 'backup':
+			return m.backup_kind_backup();
+		case 'backupStack':
+			return m.backup_kind_backup_stack({ name: k.name });
 		case 'files':
 			return m.backup_kind_files();
 		case 'db':
@@ -109,6 +114,8 @@ export function runKindLabel(kind: string, names: DbNames): string {
 
 export function tagLabel(tag: string, names: DbNames): string {
 	if (tag === 'files') return m.backup_kind_files();
+	if (tag === 'inconsistent') return m.backup_tag_inconsistent();
+	if (tag === 'partial') return m.backup_tag_one_stack();
 	if (tag.startsWith('db:')) return m.backup_kind_db({ name: names[tag.slice(3)] ?? tag.slice(3) });
 	const docker = runKind(tag);
 	if (docker.kind === 'docker') return m.backup_kind_docker({ name: docker.name });
@@ -118,6 +125,7 @@ export function tagLabel(tag: string, names: DbNames): string {
 
 export const issueTitles: Record<BackupIssue, () => string> = {
 	failed: m.home_backup_failed,
+	partial: m.home_backup_partial,
 	stale: m.home_backup_stale
 };
 
@@ -131,6 +139,8 @@ const runErrors: Record<RunError, () => string> = {
 };
 export const runErrorLabel = (error: string): string =>
 	error in runErrors ? runErrors[error as RunError]() : error;
+/** A tag that says something is wrong with the snapshot is shown in the warning colour. */
+export const tagTone = (tag: string): Tone => (tag === 'inconsistent' ? 'warn' : 'muted');
 /** Badge of a run; one the user stopped did not fail. */
 export const runState = (r: {
 	status: RunStatus;

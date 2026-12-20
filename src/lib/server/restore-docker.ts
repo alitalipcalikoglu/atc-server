@@ -12,7 +12,7 @@ import {
 	type DockerDatabase,
 	type DockerSource
 } from '#lib/server/backup-docker.js';
-import { databaseStdin, dbTag, progressLines } from '#lib/server/backups.js';
+import { databaseStdin, dbTag, INCONSISTENT_TAG, progressLines } from '#lib/server/backups.js';
 import {
 	answers,
 	containerNameFor,
@@ -372,6 +372,10 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 	);
 	if (files) {
 		emit(`-- files ${files.id.slice(0, 8)}`);
+		if (files.tags.includes(INCONSISTENT_TAG))
+			emit(
+				'-- note: this copy was taken from live database files after a failed dump; it may not be consistent'
+			);
 		await ctx.restic.call(
 			'restic.restore',
 			{ repo: ctx.repo!.spec, snapshot: files.id, target: `${work}/files`, include: [] },

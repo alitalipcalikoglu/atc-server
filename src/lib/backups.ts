@@ -146,15 +146,26 @@ export function snapshotKind(tags: readonly string[]): SnapshotKind {
 }
 
 export type RunKind =
-	| { kind: 'files' | 'forget' | 'check' | 'restore' }
+	| { kind: 'files' | 'forget' | 'check' | 'restore' | 'backup' }
+	| { kind: 'backupStack'; name: string }
 	| { kind: 'db'; id: string }
 	| { kind: 'docker'; name: string }
 	| { kind: 'place'; name: string }
 	| { kind: 'other' };
-/** `backup_run.kind`: files | db:<id> | stack:<name> | container:<name> | place:<item> | forget | check | restore. */
+/**
+ * `backup_run.kind`: backup | backup:stack:<name> | files | db:<id> | stack:<name> | container:<name>
+ * | place:<item> | forget | check | restore.
+ */
 export function runKind(kind: string): RunKind {
-	if (kind === 'files' || kind === 'forget' || kind === 'check' || kind === 'restore')
+	if (
+		kind === 'files' ||
+		kind === 'forget' ||
+		kind === 'check' ||
+		kind === 'restore' ||
+		kind === 'backup'
+	)
 		return { kind };
+	if (kind.startsWith('backup:stack:')) return { kind: 'backupStack', name: kind.slice(13) };
 	// the last part is the name: place:site:<id>, place:docker:stack:<name>
 	if (kind.startsWith('place:')) return { kind: 'place', name: kind.split(':').at(-1)! };
 	const docker = dockerName(kind);
@@ -164,9 +175,13 @@ export function runKind(kind: string): RunKind {
 
 /** What the panel itself writes as the error of a run; anything else is the tool's own message. */
 export type RunError = 'interrupted' | 'stopped';
-export type RunStatus = 'running' | 'ok' | 'warning' | 'failed';
+/** `partial` only on a whole backup: some parts were saved, some failed. */
+export type RunStatus = 'running' | 'ok' | 'warning' | 'partial' | 'failed';
 export const runTone = (s: RunStatus): Tone =>
-	s === 'ok' ? 'ok' : s === 'warning' ? 'warn' : s === 'failed' ? 'err' : 'info';
+	s === 'ok' ? 'ok' : s === 'warning' || s === 'partial' ? 'warn' : s === 'failed' ? 'err' : 'info';
+/** A whole backup (the record that carries its outcome), not one of its parts. */
+export const isBackupRun = (kind: string): boolean =>
+	kind === 'backup' || kind.startsWith('backup:stack:');
 
 /** Seconds between two ISO timestamps; null while the run has no end. */
 export function runSeconds(startedAt: string, finishedAt: string | null): number | null {
@@ -174,9 +189,12 @@ export function runSeconds(startedAt: string, finishedAt: string | null): number
 	return Math.max(0, Math.round((Date.parse(finishedAt) - Date.parse(startedAt)) / 1000));
 }
 
-export type BackupIssue = 'failed' | 'stale';
+export type BackupIssue = 'failed' | 'partial' | 'stale';
 export const STALE_HOURS = 48;
-/** What the panel home flags: the last file backup failed, or a scheduled plan has not produced one in 48 h. */
+/**
+ * What the panel home flags: the last backup failed or was incomplete, or a scheduled plan has not
+ * produced one in 48 h.
+ */
 export function backupIssues(input: {
 	enabled: boolean;
 	hasRepo: boolean;
@@ -186,10 +204,11 @@ export function backupIssues(input: {
 	if (!input.hasRepo) return [];
 	const { last } = input;
 	if (last?.status === 'failed') return ['failed'];
-	if (!input.enabled) return [];
+	const partial: BackupIssue[] = last?.status === 'partial' ? ['partial'] : [];
+	if (!input.enabled) return partial;
 	const fresh =
 		last !== null && input.now.getTime() - Date.parse(last.startedAt) < STALE_HOURS * 3_600_000;
-	return fresh ? [] : ['stale'];
+	return fresh ? partial : [...partial, 'stale'];
 }
 
 /** What was taken out of a snapshot and is still on this server. */

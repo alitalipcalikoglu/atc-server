@@ -294,6 +294,13 @@ export function lastRun(kind: string, db: Db = getDb(), repoId?: string): Backup
 		.limit(1)
 		.get();
 }
+/**
+ * The newest whole backup of the plan (one-stack backups before a store update aside), of one
+ * repository when given. History from before whole backups were written down: its file run.
+ */
+export function lastBackup(db: Db = getDb(), repoId?: string): BackupRunRow | undefined {
+	return lastRun('backup', db, repoId) ?? lastRun('files', db, repoId);
+}
 /** Runs that were cut off by a restart of the panel: their end will never be written otherwise. */
 export function closeInterruptedRuns(db: Db = getDb(), now = new Date()): number {
 	return db
@@ -444,34 +451,88 @@ type Run = {
 	docker: DockerSource[];
 	/** A backup of one stack only (before a store update); else everything the plan says. */
 	stack?: string;
+	/** Why the Docker part could not be read; it counts as a failed part in every repository. */
+	dockerError?: string;
 };
 /**
  * Snapshots of a one-stack backup carry it, so retention keeps them in a group of their own: a
  * newer partial snapshot never takes the place of the night's full one.
  */
 export const PARTIAL_TAG = 'partial';
+/** Tag of a copy of a database's live files, taken because its dump failed. */
+export const INCONSISTENT_TAG = 'inconsistent';
 const chosen = (db: Db, ids: readonly string[] | undefined): BackupRepo[] => {
 	const repos = listRepos(db).filter((r) => (ids ? ids.includes(r.id) : r.scheduled));
 	if (repos.length === 0) throw new Error('no backup repository configured');
 	return repos;
 };
 
-/** Files, databases and retention of one repository; returns what failed. */
+/** One part of a backup as it went: when it was taken and whether it is usable. */
+export type BackupPart = {
+	label: string;
+	status: 'ok' | 'warning' | 'failed';
+	startedAt: string;
+	finishedAt: string;
+	/** A copy of a database's live files because its dump failed: it may not be consistent. */
+	inconsistent?: boolean;
+};
+/** success: every part saved; partial: some failed; failed: nothing usable was saved. */
+export type BackupOutcome = 'ok' | 'partial' | 'failed';
+export function backupOutcome(parts: readonly BackupPart[]): BackupOutcome {
+	const failed = parts.filter((p) => p.status === 'failed').length;
+	if (failed === 0) return 'ok';
+	return failed === parts.length ? 'failed' : 'partial';
+}
+/** The run kind of a backup as a whole: `backup`, or `backup:stack:<name>` for one stack. */
+export const backupKind = (stack?: string): string => (stack ? `backup:stack:${stack}` : 'backup');
+/** First start and last end of the parts: the backup is not one moment but this window. */
+export function partsWindow(
+	parts: readonly Pick<BackupPart, 'startedAt' | 'finishedAt'>[]
+): { from: string; to: string } | null {
+	if (parts.length === 0) return null;
+	const from = parts.map((p) => p.startedAt).sort()[0];
+	const to = parts
+		.map((p) => p.finishedAt)
+		.sort()
+		.at(-1)!;
+	return { from, to };
+}
+/** The summary record's log: one line per part, with its time, then the window. */
+export function partsLog(parts: readonly BackupPart[], retention: string): string {
+	const w = partsWindow(parts);
+	return [
+		...parts.map(
+			(p) =>
+				`${p.status.padEnd(7)} ${p.startedAt} → ${p.finishedAt}  ${p.label}${p.inconsistent ? ' (copy of live database files, may be inconsistent)' : ''}`
+		),
+		...(w ? [`parts taken between ${w.from} and ${w.to}`] : []),
+		retention
+	].join('\n');
+}
+
+/**
+ * Files, databases and retention of one repository, written down as one `backup` record with the
+ * outcome (success, partial, failed) beside the record of every part. Returns what failed.
+ */
 async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 	const { db, a, emit, signal, trigger } = run;
 	const plan = getPlan(db);
 	const unlimited = { timeoutMs: UNLIMITED_MS, signal };
-	const failed: string[] = [];
-	let saved = 0;
+	const parts: BackupPart[] = [];
+	const summary = openRun(db, repo.id, backupKind(run.stack), trigger, run.now());
+	let retention = 'retention not run';
+	const failedLabels = () => parts.filter((p) => p.status === 'failed').map((p) => p.label);
 	const attempt = async (
 		kind: string,
 		label: string,
 		params: Pick<OpParams<'restic.backup'>, 'paths' | 'exclude' | 'tags'> &
 			Partial<OpParams<'restic.backup'>>,
-		files: boolean
+		files: boolean,
+		inconsistent = false
 	): Promise<boolean> => {
+		const startedAt = run.now().toISOString();
 		try {
-			await recorded(run, repo.id, kind, trigger, async () => {
+			const { status } = await recorded(run, repo.id, kind, trigger, async () => {
 				// also finds out at once that the disk or server is away, before anything is read
 				if (files) await openRepo(repo, { db, agent: a }, signal);
 				emit(`${label}: ${params.paths.join(' ') || 'dump'}`);
@@ -491,103 +552,155 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 				emit(
 					`${label}: snapshot ${r.snapshotId?.slice(0, 8) ?? '-'} (${r.totalFilesProcessed} files, ${formatBytes(r.totalBytesProcessed)}, ${formatBytes(r.dataAdded)} new)`
 				);
+				if (inconsistent) emit(`${label}: copy of live database files; it may not be consistent`);
 				return {
 					result: r,
 					record: {
-						status: r.warnings.length ? 'warning' : 'ok',
+						status: r.warnings.length || inconsistent ? 'warning' : 'ok',
 						snapshotId: r.snapshotId,
 						bytes: r.totalBytesProcessed,
 						files: params.stdinCommand ? 1 : r.totalFilesProcessed,
 						log: [
+							...(inconsistent
+								? ['copy of live database files (the dump failed): it may not be consistent']
+								: []),
 							`new ${r.filesNew}, changed ${r.filesChanged}, unchanged ${r.filesUnmodified}, added ${r.dataAdded} bytes`,
 							...r.warnings.slice(0, 5)
 						].join('\n')
 					}
 				};
 			});
-			saved++;
+			parts.push({
+				label,
+				status: status === 'warning' ? 'warning' : 'ok',
+				startedAt,
+				finishedAt: run.now().toISOString(),
+				...(inconsistent ? { inconsistent } : {})
+			});
 			return true;
 		} catch (e) {
 			emit(`${label} failed: ${message(e)}`);
-			failed.push(label);
+			parts.push({ label, status: 'failed', startedAt, finishedAt: run.now().toISOString() });
 			signal.throwIfAborted();
 			// nothing else can be written to a repository that does not open
-			if (files && !(await reachable(repo, run))) throw new Unreachable(failed);
+			if (files && !(await reachable(repo, run))) throw new Unreachable(failedLabels());
 			return false;
 		}
 	};
 
-	const partial = run.stack ? [PARTIAL_TAG] : [];
-	// one stack: the panel's records and keys (a restore reads them) and the stack's own folder
-	const { paths, exclude } = run.stack
-		? {
-				paths: ['/etc/atc-server', dirname(PANEL_COPY()), `${STACKS_DIR()}/${run.stack}`],
-				exclude: []
-			}
-		: filesSelection(plan, listRepos(db), liveReleases(db));
-	await attempt('files', 'files', { paths, exclude, tags: ['files', ...partial] }, true);
-	for (const row of plan.includeDatabases && !run.stack ? listDatabases(db) : []) {
-		const s = databaseStdin(row);
-		await attempt(
-			dbTag(row.id),
-			`db ${row.name}`,
-			{
-				paths: [],
-				exclude: [],
-				tags: ['db', dbTag(row.id)],
-				stdinCommand: s.command,
-				stdinEnv: s.env,
-				stdinFilename: s.filename
-			},
-			false
-		);
-	}
-	for (const source of run.docker) {
-		const tag = sourceTag(source);
-		const dumped = new Set<string>();
-		for (const d of source.databases) {
-			const s = dumpStdin(d);
-			const ok = await attempt(
-				tag,
-				`docker ${source.name}/${d.service}`,
+	try {
+		const partial = run.stack ? [PARTIAL_TAG] : [];
+		// one stack: the panel's records and keys (a restore reads them) and the stack's own folder
+		const { paths, exclude } = run.stack
+			? {
+					paths: ['/etc/atc-server', dirname(PANEL_COPY()), `${STACKS_DIR()}/${run.stack}`],
+					exclude: []
+				}
+			: filesSelection(plan, listRepos(db), liveReleases(db));
+		await attempt('files', 'files', { paths, exclude, tags: ['files', ...partial] }, true);
+		for (const row of plan.includeDatabases && !run.stack ? listDatabases(db) : []) {
+			const s = databaseStdin(row);
+			await attempt(
+				dbTag(row.id),
+				`db ${row.name}`,
 				{
 					paths: [],
 					exclude: [],
-					tags: ['docker', tag, serviceTag(d.service), ...partial],
+					tags: ['db', dbTag(row.id)],
 					stdinCommand: s.command,
+					stdinEnv: s.env,
 					stdinFilename: s.filename
 				},
 				false
 			);
-			if (ok) for (const v of d.volumes) dumped.add(v);
 		}
-		// a database that gave no dump is copied as it is: better than nothing
-		const paths = source.volumes.filter((v) => !dumped.has(v.name)).map((v) => v.path);
-		if (paths.length > 0)
-			await attempt(
-				tag,
-				`docker ${source.name}`,
-				{ paths, exclude: [], tags: ['docker', tag, ...partial] },
-				false
+		// Docker could not be read: that part is missing, not skipped
+		if (run.dockerError !== undefined) {
+			const at = run.now().toISOString();
+			emit(`docker failed: ${run.dockerError}`);
+			parts.push({ label: 'docker', status: 'failed', startedAt: at, finishedAt: at });
+		}
+		for (const source of run.docker) {
+			const tag = sourceTag(source);
+			const dumped = new Set<string>();
+			const undumped = new Set<string>();
+			for (const d of source.databases) {
+				const s = dumpStdin(d);
+				const ok = await attempt(
+					tag,
+					`docker ${source.name}/${d.service}`,
+					{
+						paths: [],
+						exclude: [],
+						tags: ['docker', tag, serviceTag(d.service), ...partial],
+						stdinCommand: s.command,
+						stdinFilename: s.filename
+					},
+					false
+				);
+				for (const v of d.volumes) (ok ? dumped : undumped).add(v);
+			}
+			// a database that gave no dump is copied as it is: kept, but its dump still counts as
+			// failed and the copy is marked as possibly inconsistent
+			const volumes = source.volumes.filter((v) => !dumped.has(v.name));
+			const live = volumes.some((v) => undumped.has(v.name));
+			if (volumes.length > 0)
+				await attempt(
+					tag,
+					`docker ${source.name}`,
+					{
+						paths: volumes.map((v) => v.path),
+						exclude: [],
+						tags: ['docker', tag, ...(live ? [INCONSISTENT_TAG] : []), ...partial]
+					},
+					false,
+					live
+				);
+		}
+		// Retention runs only after a complete backup: a partial one must not push the last complete
+		// set out of the policy's window
+		const outcome = backupOutcome(parts);
+		if (outcome === 'ok') {
+			const prune = pruneDue(run.db, repo.id, run.now());
+			emit(prune ? 'apply retention and prune' : 'apply retention');
+			retention = await recorded(run, repo.id, 'forget', trigger, async () => {
+				const r = await a.call(
+					'restic.forget',
+					{ repo: repo.spec, policy: plan.policy, tags: [], prune, dryRun: false },
+					{ ...unlimited, onEvent: progressLines(emit) }
+				);
+				if (prune) markPruned(run.db, repo.id, run.now());
+				emit(`retention: kept ${r.kept}, removed ${r.removed}`);
+				return { result: r, record: { log: `kept ${r.kept}, removed ${r.removed}` } };
+			}).then(
+				({ result: r }) => `retention: kept ${r.kept}, removed ${r.removed}`,
+				(e: unknown) => {
+					emit(`retention failed: ${message(e)}`);
+					return `retention failed: ${message(e)}`;
+				}
 			);
+			signal.throwIfAborted();
+		} else {
+			retention = 'retention skipped: the backup is incomplete, older snapshots are all kept';
+			emit(retention);
+		}
+	} finally {
+		const outcome = backupOutcome(parts);
+		const failed = failedLabels();
+		closeRun(
+			db,
+			summary,
+			{
+				status: signal.aborted ? 'failed' : outcome,
+				error: signal.aborted ? STOPPED : failed.length ? failed.join(', ') : null,
+				bytes: 0,
+				files: parts.length,
+				log: partsLog(parts, retention)
+			},
+			run.now()
+		);
 	}
-	// retention is skipped when nothing was saved: there is nothing new to keep
-	if (saved > 0) {
-		const prune = pruneDue(run.db, repo.id, run.now());
-		emit(prune ? 'apply retention and prune' : 'apply retention');
-		await recorded(run, repo.id, 'forget', trigger, async () => {
-			const r = await a.call(
-				'restic.forget',
-				{ repo: repo.spec, policy: plan.policy, tags: [], prune, dryRun: false },
-				{ ...unlimited, onEvent: progressLines(emit) }
-			);
-			if (prune) markPruned(run.db, repo.id, run.now());
-			emit(`retention: kept ${r.kept}, removed ${r.removed}`);
-			return { result: r, record: { log: `kept ${r.kept}, removed ${r.removed}` } };
-		}).catch((e: unknown) => emit(`retention failed: ${message(e)}`));
-		signal.throwIfAborted();
-	}
-	return saved === 0 ? failed : [];
+	return failedLabels();
 }
 class Unreachable extends Error {
 	constructor(readonly failed: string[]) {
@@ -641,20 +754,26 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 			const repos = chosen(db, deps.repoIds);
 			const { includeData, includeDocker } = getPlan(db);
 			const { stack } = deps;
+			let dockerError: string | undefined;
 			const all =
 				includeDocker || stack
 					? await (deps.docker ?? listDockerSources)(db, stack).catch((e: unknown) => {
-							emit(`docker skipped: ${message(e)}`);
+							// not skipped in silence: the Docker part counts as failed
+							dockerError = message(e);
 							return [];
 						})
 					: [];
+			if (stack && dockerError !== undefined)
+				throw new Error(`docker could not be read: ${dockerError}`);
 			const docker = stack ? all.filter((s) => s.kind === 'stack' && s.name === stack) : all;
 			if (stack && docker.length === 0) throw new Error(`stack ${stack} not found`);
-			// travels in the copy of the panel database: a restore has to know what belongs together
-			setSetting('docker_sources_enc', encryptSecret(JSON.stringify(docker)), db);
+			// travels in the copy of the panel database: a restore has to know what belongs together.
+			// Unread, the last known list stays rather than claiming there is no Docker at all
+			if (dockerError === undefined)
+				setSetting('docker_sources_enc', encryptSecret(JSON.stringify(docker)), db);
 			if (includeData || stack)
 				emit(`panel db copy: ${await (deps.copyPanel ?? snapshotPanelDb)(db)}`);
-			const run: Run = { db, a, now, emit, signal, trigger, docker, stack };
+			const run: Run = { db, a, now, emit, signal, trigger, docker, stack, dockerError };
 			try {
 				await eachRepo(repos, run, 'backup', (repo) => backupTo(repo, run));
 			} finally {

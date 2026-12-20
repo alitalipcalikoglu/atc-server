@@ -482,12 +482,16 @@ export const backupRun = sqliteTable(
 	'backup_run',
 	{
 		id: integer('id').primaryKey({ autoIncrement: true }),
-		/** files | db:<database id> | forget | check | restore */
+		/**
+		 * backup | backup:stack:<name> (the whole backup with its outcome) | files | db:<database id> |
+		 * stack:<name> | container:<name> | forget | check | restore | place:<item>
+		 */
 		kind: text('kind').notNull(),
 		/** The repository; kept after its connection is removed. */
 		repoId: text('repo_id'),
 		trigger: text('trigger', { enum: ['schedule', 'manual'] }).notNull(),
-		status: text('status', { enum: ['running', 'ok', 'warning', 'failed'] }).notNull(),
+		/** `partial` only on a whole backup: some parts were saved, some failed. */
+		status: text('status', { enum: ['running', 'ok', 'warning', 'partial', 'failed'] }).notNull(),
 		startedAt: text('started_at').notNull(),
 		finishedAt: text('finished_at'),
 		snapshotId: text('snapshot_id'),

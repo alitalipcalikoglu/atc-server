@@ -4,6 +4,14 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Değişenler
+
+- Yedeklerin üç sonucu var: başarılı, eksik ve başarısız. Bazı parçaları (dosyalar, bir veritabanı, bir Docker yığını) alınamayan yedek artık başarılı görünmüyor; Yedekler sayfasında "Eksik" etiketiyle, alınamayan parçalarla birlikte listeleniyor, ana sayfada uyarı çıkıyor ve bildirim buna göre gidiyor. Önceden en az bir parça kaydedildiyse yedek başarılı sayılıyordu.
+- Docker okunamadığında (servis kapalı, cevap vermiyor) Docker parçası artık sessizce atlanmıyor: alınamayan parça olarak sayılıyor ve yedek eksik bitiyor. Bu durumda geri yükleme için saklanan Docker listesi de silinmiyor.
+- Bir veritabanının dökümü alınamadığında yedeğe konan canlı dosya kopyası artık tutarlı bir yedek gibi gösterilmiyor: kopya "Tutarsız olabilir" etiketiyle saklanıyor, döküm alınamayan parça olarak sayılıyor ve yedek eksik bitiyor. Bu kopyadan geri yüklerken işlem kaydı uyarı yazıyor.
+- Eksik ya da başarısız biten yedekten sonra saklama kuralı (eski anlık görüntülerin silinmesi) çalışmıyor; böylece eksik bir yedek, eski tam yedekleri silemiyor.
+- Dosyalar, veritabanları ve Docker birimleri sırayla, farklı anlarda alınıyor. Her parçanın zamanı kaydediliyor; Yedekler sayfasındaki satır, parçaların hangi aralıkta alındığını gösteriyor. Sınırlar `docs/yedekleme.md`'de anlatılıyor.
+
 ## [1.31.0] - 2026-12-20
 
 ### Güvenlik

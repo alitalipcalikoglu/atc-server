@@ -9,7 +9,7 @@
 	import StatTile from '#lib/components/app/StatTile.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import type { ActiveBackup } from '#lib/backups.js';
-	import { runTone } from '#lib/backups.js';
+	import { isBackupRun, runTone } from '#lib/backups.js';
 	import {
 		durationLabel,
 		repoDisk,
@@ -63,8 +63,18 @@
 	{#if r.repo && data.repos.length > 1}
 		<span class="text-sm break-words text-muted-foreground md:hidden">{r.repo}</span>
 	{/if}
+	{#if isBackupRun(r.kind) && r.finishedAt}
+		<Muted as="span">
+			{m.backup_run_window({
+				from: formatDateTime(r.startedAt),
+				to: formatDateTime(r.finishedAt)
+			})}
+		</Muted>
+	{/if}
 	{#if r.error}
-		<span class="text-sm break-words text-destructive">{runErrorLabel(r.error)}</span>
+		<span class="text-sm break-words text-destructive">
+			{isBackupRun(r.kind) ? m.backup_run_failed_parts({ parts: r.error }) : runErrorLabel(r.error)}
+		</span>
 	{/if}
 {/snippet}
 

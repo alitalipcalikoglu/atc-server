@@ -373,35 +373,49 @@ export function onBackupFinished(
 	const rules = getRules(deps.db);
 	if (!rules.notifyBackups || run.status === 'running') return;
 	if (run.kind === 'forget' && run.status === 'ok') return;
+	// the parts of a backup are told as one: the whole backup with its outcome
+	if (run.kind === 'files' || run.kind.startsWith('db:') || /^(stack|container):/.test(run.kind))
+		return;
 	// the user stopped it and knows
 	if (run.error === ('stopped' satisfies RunError)) return;
 	const repo = run.repoId ? getRepo(run.repoId, deps.db)?.name : undefined;
 	const label =
-		run.kind === 'files'
-			? 'File backup'
-			: run.kind.startsWith('db:')
-				? `Database backup ${run.kind.slice(3)}`
-				: /^(stack|container):/.test(run.kind)
-					? `Docker backup ${run.kind.split(':')[1]}`
-					: run.kind.startsWith('place:')
-						? `Restore in place of ${run.kind.split(':').at(-1)}`
-						: run.kind === 'check'
-							? 'Backup check'
-							: run.kind === 'restore'
-								? 'Restore'
-								: 'Retention';
+		run.kind === 'backup'
+			? 'Backup'
+			: run.kind.startsWith('backup:stack:')
+				? `Backup of ${run.kind.slice(13)}`
+				: run.kind === 'files'
+					? 'File backup'
+					: run.kind.startsWith('db:')
+						? `Database backup ${run.kind.slice(3)}`
+						: /^(stack|container):/.test(run.kind)
+							? `Docker backup ${run.kind.split(':')[1]}`
+							: run.kind.startsWith('place:')
+								? `Restore in place of ${run.kind.split(':').at(-1)}`
+								: run.kind === 'check'
+									? 'Backup check'
+									: run.kind === 'restore'
+										? 'Restore'
+										: 'Retention';
 	notify(
 		'backup.finished',
 		{
 			// one repository that works again says nothing about another one
 			key: run.repoId ? `${run.repoId}:${run.kind}` : run.kind,
-			severity: run.status === 'ok' ? 'info' : run.status === 'warning' ? 'warning' : 'critical',
+			severity:
+				run.status === 'ok'
+					? 'info'
+					: run.status === 'warning' || run.status === 'partial'
+						? 'warning'
+						: 'critical',
 			title:
 				run.status === 'ok'
 					? `${label} completed`
 					: run.status === 'warning'
 						? `${label} completed with warnings`
-						: `${label} failed`,
+						: run.status === 'partial'
+							? `${label} incomplete: some parts failed`
+							: `${label} failed`,
 			body: [repo, run.error].filter(Boolean).join(': '),
 			data: {
 				kind: run.kind,
