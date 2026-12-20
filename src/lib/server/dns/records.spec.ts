@@ -7,9 +7,9 @@ const state = vi.hoisted(() => ({
 	asked: [] as boolean[]
 }));
 vi.mock('#lib/server/server-identity.js', () => ({
-	serverAddresses: async (fresh = false) => {
+	serverAddresses: (fresh = false) => {
 		state.asked.push(fresh);
-		return state.own;
+		return Promise.resolve(state.own);
 	}
 }));
 vi.mock('#lib/server/config.js', async (importActual) => ({

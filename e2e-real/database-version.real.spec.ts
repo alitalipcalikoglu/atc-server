@@ -1,7 +1,6 @@
 // Databases on a real Docker: moving one to another version with its extra databases and accounts,
 // the way back when that fails, and making a lost container again. The agent's operations run from
 // this checkout in this process. Root only; everything it makes is removed at the end.
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

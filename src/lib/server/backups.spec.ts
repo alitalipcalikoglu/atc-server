@@ -653,18 +653,19 @@ describe('backups', () => {
 
 		it('starts it again when the copy fails or the backup is stopped', async () => {
 			const { agent, steps, docker } = await setup();
-			let job: ReturnType<typeof runBackup> | undefined;
+			const started: { job?: ReturnType<typeof runBackup> } = {};
 			const stopping: AgentLike = {
 				call: async (op, params, options) => {
 					const tags = (params as { tags?: string[] }).tags;
 					if (op === 'restic.backup' && tags?.[0] === 'files') {
-						cancelJob(job!.id);
+						cancelJob(started.job!.id);
 						throw new Error('cancelled');
 					}
 					return agent.call(op, params, options);
 				}
 			};
-			job = runBackup('manual', { db, agent: stopping, docker });
+			const job = runBackup('manual', { db, agent: stopping, docker });
+			started.job = job;
 			await done(job);
 			expect(steps().slice(-2)).toEqual(['start shop-worker-1', 'start shop-web-1']);
 			expect(getSetting('backup_paused', db)).toBeUndefined();

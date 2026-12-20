@@ -13,11 +13,11 @@ vi.mock('#lib/server/settings.js', () => ({
 }));
 vi.mock('#lib/server/notify/safe-fetch.js', async (importActual) => ({
 	...(await importActual<typeof import('./notify/safe-fetch.js')>()),
-	safeFetch: async (url: string) => {
+	safeFetch: (url: string) => {
 		state.asked++;
 		const ip = url.includes('[') ? state.v6 : state.v4;
-		if (!ip) throw new Error('unreachable');
-		return { status: 200, text: `ip=${ip}\n` };
+		if (!ip) return Promise.reject(new Error('unreachable'));
+		return Promise.resolve({ status: 200, text: `ip=${ip}\n` });
 	}
 }));
 const { interfaceIp, parseTrace, serverAddresses } = await import('./server-identity.js');
