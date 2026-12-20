@@ -39,7 +39,12 @@ export type StartPlan = {
 	/** The file the entries came from, relative to the release directory. */
 	file: string | null;
 	entries: StartEntry[];
+	/** Started through npm, which keeps the app's process to itself: it cannot run in instances. */
+	throughNpm?: boolean;
 };
+
+/** The settings of the app that shape its processes, whatever it is started from. */
+export type ProcessSettings = Pick<AppRow, 'instances' | 'execMode' | 'maxMemory'>;
 
 export class StartPlanError extends Error {}
 
@@ -108,7 +113,12 @@ function insideRelease(item: unknown, releaseDir: string): unknown {
 }
 
 /** The `apps` of an ecosystem file (already evaluated to JSON) as start entries. */
-export function parseEcosystem(raw: unknown, releaseDir = '/'): StartEntry[] {
+export function parseEcosystem(
+	raw: unknown,
+	releaseDir = '/',
+	/** Used where the file says nothing: its own values win. */
+	settings?: ProcessSettings
+): StartEntry[] {
 	const list = Array.isArray(raw)
 		? raw
 		: ((raw as { apps?: unknown })?.apps ??
@@ -139,8 +149,19 @@ export function parseEcosystem(raw: unknown, releaseDir = '/'): StartEntry[] {
 						? Number(e.instances)
 						: MAX_INSTANCES_FALLBACK;
 		const instances = inst <= 0 ? MAX_INSTANCES_FALLBACK : Math.min(inst, 32);
-		const cluster = e.exec_mode === 'cluster' || e.exec_mode === 'cluster_mode';
-		const mem = e.max_memory_restart === undefined ? null : String(e.max_memory_restart);
+		const job = e.autorestart === false || Boolean(e.cron_restart || e.cron);
+		// several entries are different things (a server, a worker): how many of each is the file's to say
+		const own =
+			settings && list.length === 1 && !job && e.instances === undefined && !e.exec_mode
+				? settings
+				: null;
+		const cluster = own
+			? own.execMode === 'cluster'
+			: e.exec_mode === 'cluster' || e.exec_mode === 'cluster_mode';
+		const mem =
+			e.max_memory_restart === undefined
+				? (!job && settings?.maxMemory) || null
+				: String(e.max_memory_restart);
 		return {
 			name: unique,
 			script: e.script,
@@ -148,7 +169,7 @@ export function parseEcosystem(raw: unknown, releaseDir = '/'): StartEntry[] {
 			nodeArgs: [...toList(e.node_args), ...toList(e.interpreter_args)],
 			interpreter: interpreter === 'none' ? 'none' : 'node',
 			cwd: e.cwd ?? null,
-			instances: cluster ? instances : 1,
+			instances: cluster && interpreter !== 'none' ? (own?.instances ?? instances) : 1,
 			execMode: cluster && interpreter !== 'none' ? 'cluster' : 'fork',
 			env: { ...dropReserved(e.env), ...dropReserved(e.env_production) },
 			maxMemory: mem && /^\d+[KMG]$/.test(mem) ? mem : null,
@@ -202,6 +223,12 @@ const singleEntry = {
 	interpreter: 'node' as const
 };
 
+const shaped = (s: ProcessSettings) => ({
+	instances: s.execMode === 'cluster' ? s.instances : 1,
+	execMode: s.execMode ?? ('fork' as const),
+	maxMemory: s.maxMemory ?? null
+});
+
 /** Servers that frameworks build: the file to run and a file that tells the output apart. */
 const BUILT_SERVERS = [
 	{ script: 'build/index.js', mark: 'build/handler.js' }, // SvelteKit, adapter-node
@@ -215,7 +242,8 @@ const BUILT_SITES = ['dist', 'build', 'out', '.output/public', '_site'];
 export async function planFromBuild(
 	releaseDir: string,
 	staticServer: string,
-	exists: PlanAgent['exists']
+	exists: PlanAgent['exists'],
+	settings: ProcessSettings = {} as ProcessSettings
 ): Promise<StartPlan | null> {
 	const has = (file: string) => exists(`${releaseDir}/${file}`);
 	for (const { script, mark } of BUILT_SERVERS)
@@ -223,29 +251,41 @@ export async function planFromBuild(
 			return {
 				kind: 'build',
 				file: script,
-				entries: [{ ...singleEntry, script, args: [], nodeArgs: [] }]
+				entries: [{ ...singleEntry, ...shaped(settings), script, args: [], nodeArgs: [] }]
 			};
 	for (const dir of BUILT_SITES)
 		if (await has(`${dir}/index.html`))
 			return {
 				kind: 'build',
 				file: `${dir}/index.html`,
-				entries: [{ ...singleEntry, script: staticServer, args: [dir], nodeArgs: [] }]
+				entries: [
+					{ ...singleEntry, ...shaped(settings), script: staticServer, args: [dir], nodeArgs: [] }
+				]
 			};
 	return null;
 }
 
 /** `node [flags] script [args]` runs the script directly; anything else runs through `npm start`. */
-export function entryFromStart(argv: string[], nodeBin: string): StartEntry {
+export function entryFromStart(
+	argv: string[],
+	nodeBin: string,
+	settings: ProcessSettings = {} as ProcessSettings
+): StartEntry {
 	if (argv[0] === 'node') {
 		const nodeArgs: string[] = [];
 		let i = 1;
 		while (i < argv.length && argv[i].startsWith('-')) nodeArgs.push(argv[i++]);
 		const script = argv[i];
 		if (script && relPath.safeParse(script).success)
-			return { ...singleEntry, script, args: argv.slice(i + 1), nodeArgs };
+			return { ...singleEntry, ...shaped(settings), script, args: argv.slice(i + 1), nodeArgs };
 	}
-	return { ...singleEntry, script: npmCli(nodeBin), args: ['start'], nodeArgs: [] };
+	return {
+		...singleEntry,
+		maxMemory: settings.maxMemory ?? null,
+		script: npmCli(nodeBin),
+		args: ['start'],
+		nodeArgs: []
+	};
 }
 
 /** The plan for an app whose start file is set: one process, as before. */
@@ -320,14 +360,21 @@ export async function resolveStartPlan(
 		} catch {
 			throw new StartPlanError(`${file} could not be evaluated`);
 		}
-		return { kind: 'ecosystem', file, entries: parseEcosystem(json, releaseDir) };
+		return { kind: 'ecosystem', file, entries: parseEcosystem(json, releaseDir, row) };
 	}
 	if (await agent.exists(`${releaseDir}/package.json`)) {
 		const argv = parsePackageStart(await agent.read(`${releaseDir}/package.json`));
-		if (argv)
-			return { kind: 'package', file: 'package.json', entries: [entryFromStart(argv, nodeBin)] };
+		if (argv) {
+			const entry = entryFromStart(argv, nodeBin, row);
+			return {
+				kind: 'package',
+				file: 'package.json',
+				entries: [entry],
+				throughNpm: entry.script === npmCli(nodeBin)
+			};
+		}
 	}
-	const built = await planFromBuild(releaseDir, staticServer, agent.exists);
+	const built = await planFromBuild(releaseDir, staticServer, agent.exists, row);
 	if (built) return built;
 	throw new StartPlanError(
 		'no start file: set one in the app settings or add ecosystem.config.cjs or a package.json start script; the build left no server or index.html either'

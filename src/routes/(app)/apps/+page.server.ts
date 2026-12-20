@@ -25,7 +25,7 @@ import {
 	removeGitAccountAction
 } from '#lib/server/git-account-actions.js';
 import { listGitAccounts, summarizeAccount } from '#lib/server/git-accounts.js';
-import { runtimeUsage, type ProcessSummary } from '#lib/apps.js';
+import { healthNote, runtimeUsage, type ProcessSummary } from '#lib/apps.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 
@@ -70,6 +70,7 @@ export const load: PageServerLoad = async (event) => {
 				nodeVersion: a.nodeVersion,
 				execMode: a.execMode,
 				instances: a.instances,
+				health: healthNote(a),
 				process
 			};
 		}),

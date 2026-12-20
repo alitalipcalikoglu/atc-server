@@ -130,6 +130,8 @@ export type AppSummary = {
 	nodeVersion: string | null;
 	execMode: string;
 	instances: number;
+	/** Set while the app still counts an answer of 404 as healthy (the list shows it). */
+	health?: HealthNote | null;
 	process: ProcessSummary | null | undefined;
 };
 
@@ -267,3 +269,31 @@ export function parseStatusList(text: string): [number, number][] | null {
 
 export const statusAccepted = (status: number, ranges: readonly [number, number][]): boolean =>
 	ranges.some(([lo, hi]) => status >= lo && status <= hi);
+
+/** What a deploy did to the app's databases; a rollback does not take it back. */
+export type DbChange = {
+	/** Names of the steps that change a database. */
+	steps: string[];
+	/** Backups of the panel's databases taken before them. */
+	dumps: { database: string; name: string }[];
+	/** SQLite files copied before them, relative to shared/. */
+	files: string[];
+	/** Where the copies are. */
+	folder: string | null;
+};
+
+/** The range apps were given before 1.33.2: an answer of 404 or 403 counted as healthy. */
+export const LOOSE_STATUSES = '200-499';
+export type HealthNote = { code: number | null; fits: boolean };
+/** For an app that still has the loose range: the last code it gave and whether `200-399` fits it. */
+export const healthNote = (a: {
+	healthPath: string | null;
+	healthStatuses: string;
+	healthCode: number | null;
+}): HealthNote | null =>
+	a.healthPath && a.healthStatuses.replace(/\s/g, '') === LOOSE_STATUSES
+		? {
+				code: a.healthCode,
+				fits: a.healthCode !== null && a.healthCode >= 200 && a.healthCode < 400
+			}
+		: null;

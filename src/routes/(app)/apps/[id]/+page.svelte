@@ -8,6 +8,8 @@
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import ReleaseHistory from '#lib/components/app/ReleaseHistory.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import Notice from '#lib/components/app/Notice.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { statusLabels } from '#lib/apps-labels.js';
 	import { statusKey, statusTone, type ActiveApp } from '#lib/apps.js';
@@ -67,6 +69,26 @@
 	{/snippet}
 </PageHeader>
 
+{#if data.recovery}
+	<Notice
+		tone={data.recovery.state === 'failed' ? 'err' : 'info'}
+		title={data.recovery.state === 'failed'
+			? m.apps_recovery_failed_title()
+			: m.apps_recovery_title()}
+		testid="deploy-recovery"
+	>
+		<p>
+			{data.recovery.state === 'failed' ? m.apps_recovery_failed_desc() : m.apps_recovery_desc()}
+		</p>
+		{#if data.recovery.error}<p class="break-words">{data.recovery.error}</p>{/if}
+		{#if data.recovery.state === 'failed' && data.tab !== 'deploy'}
+			<Button variant="outline" class="tap mt-2" href={href(`/apps/${data.app.id}?tab=deploy`)}>
+				{m.apps_recovery_deploy()}
+			</Button>
+		{/if}
+	</Notice>
+{/if}
+
 <PageTabs {tabs} labels={tabLabels} value={data.tab}>
 	{#snippet buttons()}
 		<ProcessButtons app={data.app} deployed={data.app.currentRelease !== null} bind:active />
@@ -79,6 +101,7 @@
 				currentRelease={data.app.currentRelease}
 				sites={data.sites}
 				writes={data.writes}
+				health={data.health}
 				disk={data.disk}
 				memoryWarnPercent={data.memoryWarnPercent}
 			/>
@@ -90,6 +113,8 @@
 				hook={data.hook}
 				recipe={data.recipe}
 				startAfterDeploy={data.startAfterDeploy}
+				backupBeforeDeploy={data.backupBeforeDeploy}
+				dbSteps={data.dbSteps}
 				startedWith={data.startedWith}
 				scripts={data.scripts}
 				lastCommit={data.lastCommit}

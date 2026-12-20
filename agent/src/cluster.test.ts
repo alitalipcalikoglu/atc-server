@@ -59,9 +59,9 @@ describe('apps in several instances', () => {
 		try {
 			await expect.poll(async () => (await childrenOf(shell.pid!)).length).toBe(2);
 			const process = toProcess({ name: 'x', pm_id: 1, pid: shell.pid, monit: { memory: 10 } });
-			const [alone] = await withInstances([{ process, runner: false }]);
-			const [all] = await withInstances([{ process, runner: true }]);
-			expect(alone!.memoryBytes).toBe(10);
+			// what runs below a process counts for it, whether it is the runner or npm
+			const [all] = await withInstances([process]);
+			expect(process.memoryBytes).toBe(10);
 			expect(all!.memoryBytes).toBeGreaterThan(100_000);
 		} finally {
 			globalThis.process.kill(-shell.pid!, 'SIGKILL');

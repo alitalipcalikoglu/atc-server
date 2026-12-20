@@ -23,6 +23,7 @@ export const EVENT_KINDS = [
 	'cert.late',
 	'cert.failed',
 	'deploy.finished',
+	'deploy.recovery',
 	'backup.finished',
 	'backup.missed',
 	'security.updates',

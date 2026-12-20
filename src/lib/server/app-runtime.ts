@@ -238,7 +238,7 @@ export async function appLogs(
 	lines = 200,
 	processes?: readonly AppProcess[]
 ): Promise<{ out: string[]; err: string[] }> {
-	const names = (processes ?? (await appProcessList(row))).map((p) => p.name);
+	const names = [...new Set((processes ?? (await appProcessList(row))).map((p) => p.name))];
 	if (names.length === 0) names.push(pm2Name(row.id));
 	if (fake())
 		return {
@@ -275,9 +275,15 @@ export function followAppLogs(row: Pick<AppRow, 'id'>, onLine: (l: LogLine) => v
 	}
 	const stream = streamOp('pm2.follow', { name }, (event, data) => {
 		if (event !== 'log') return;
-		const l = (data ?? {}) as Partial<LogLine>;
+		const l = (data ?? {}) as Partial<LogLine & { process: string }>;
+		// an app of several processes says which one wrote it, as `appLogs` does
+		const entry = l.process ? entryName(row.id, l.process) : null;
 		if (typeof l.line === 'string' && typeof l.stream === 'string')
-			onLine({ stream: l.stream, line: l.line, at: l.at ?? new Date().toISOString() });
+			onLine({
+				stream: l.stream,
+				line: entry ? `[${entry}] ${l.line}` : l.line,
+				at: l.at ?? new Date().toISOString()
+			});
 	});
 	return stream.close;
 }

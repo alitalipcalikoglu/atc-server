@@ -4,8 +4,6 @@
 import { fakeProcessNames, fakeSetProcess } from '#lib/server/app-runtime.js';
 import { getApp, appDir, type AppRow } from '#lib/server/apps.js';
 import { runDeploy, type DeployKind, type DeployOutcome } from '#lib/server/deploy.js';
-import { agent as realAgent, type AgentLike } from '#lib/server/agent/client.js';
-import { AgentError } from '#lib/shared/agent/protocol.js';
 import { uploadFromBody } from '#lib/server/files.js';
 import { log } from '#lib/server/log.js';
 import { invalidateListings } from '#lib/server/files-view.js';
@@ -53,6 +51,11 @@ export type DeployJobOptions = {
 	actor: string;
 	archivePath?: string;
 	releaseDir?: string;
+	/** The app was stopped: put the release in place only. */
+	leaveStopped?: boolean;
+	/** Puts a cut deploy right (deploy-recovery.ts), which tells about it itself. */
+	recovery?: boolean;
+	signal?: AbortSignal;
 };
 
 export type Runners = {
@@ -88,13 +91,13 @@ export const defaultRunners: Runners = {
  */
 /** Hooks other modules (notifications) attach to; called after every finished deploy. */
 export const deployHooks: {
-	finished: ((target: DeployTarget, name: string, outcome: DeployOutcome) => void)[];
+	finished: ((target: DeployTarget, name: string, outcome: DeployOutcome, id: string) => void)[];
 } = { finished: [] };
-function announce(target: DeployTarget, name: string, outcome: DeployOutcome): void {
+function announce(target: DeployTarget, name: string, outcome: DeployOutcome, id: string): void {
 	invalidateListings(); // a deploy wrote a release directory the file tabs may be showing
 	for (const fn of deployHooks.finished) {
 		try {
-			fn(target, name, outcome);
+			fn(target, name, outcome, id);
 		} catch (e) {
 			log.error({ err: e }, 'deploy hook failed');
 		}
@@ -113,16 +116,18 @@ export function startDeploy(
 	if (runningJob(deleteJobKind(target, id))) throw new Error(m.deploy_error_deleting());
 	return startJob(
 		deployJobKind(target, id),
-		async (emit) => {
+		async (emit, signal) => {
+			const run = { ...opts, signal };
 			const outcome =
 				target === 'app'
-					? await runners.app(row as AppRow, opts, emit)
-					: await runners.site(row as SiteRow, opts, emit);
-			announce(target, row.name, outcome);
+					? await runners.app(row as AppRow, run, emit)
+					: await runners.site(row as SiteRow, run, emit);
+			if (opts.recovery) invalidateListings();
+			else announce(target, row.name, outcome, id);
 			if (outcome.status !== 'ok') throw new DeployFailed(outcome);
 			return outcome;
 		},
-		{ exclusive: true }
+		{ exclusive: true, cancellable: !opts.recovery }
 	);
 }
 
@@ -148,76 +153,4 @@ export async function uploadAndDeploy(
 		actor: meta.actor,
 		archivePath: path
 	});
-}
-
-/** The entry at `path`; null when there is none, undefined when the agent did not answer (it may
- * start after the panel at boot: a few tries). */
-async function statWhenUp(a: AgentLike, path: string, retryMs: number) {
-	for (let i = 0; i < 10; i++) {
-		try {
-			return await a.call('fs.stat', { path });
-		} catch (e) {
-			if (e instanceof AgentError && e.code === 'not_found') return null;
-			await new Promise((r) => setTimeout(r, retryMs));
-		}
-	}
-	return undefined;
-}
-
-/**
- * Boot: an app deploy the panel stopped in the middle may have switched `current` to its new release
- * (and started it) without checking it or recording it. The release the database holds as live goes
- * back on through an ordinary rollback job, with its start and health checked, and the half-made
- * release is removed. A deploy cut short before the switch left `current` alone: nothing to do but
- * the removal. A first deploy has nothing to go back to and is left as it is, logged. Static sites
- * switch as their last step: `current` is what they serve, so they need nothing.
- */
-export async function recoverInterruptedDeploys(
-	cut: readonly { targetKind: string; targetId: string; releaseDir: string }[],
-	deps: {
-		agent?: AgentLike;
-		start?: typeof startDeploy;
-		getApp?: (id: string) => AppRow | undefined;
-		retryMs?: number;
-	} = {}
-): Promise<number> {
-	const a = deps.agent ?? realAgent;
-	const start = deps.start ?? startDeploy;
-	const find = deps.getApp ?? ((id: string) => getApp(id));
-	let recovered = 0;
-	for (const d of cut) {
-		if (d.targetKind !== 'app') continue;
-		const row = find(d.targetId);
-		if (!row) continue;
-		try {
-			const link = await statWhenUp(a, `${row.dir}/current`, deps.retryMs ?? 3000);
-			// the agent never answered: nothing is known, nothing is changed (logged below)
-			if (link === undefined) throw new Error('the agent did not answer');
-			const live = link?.target ?? null;
-			const want = row.currentRelease;
-			if (want && live !== want) {
-				log.warn(
-					{ app: row.id, live, want },
-					'deploy: interrupted after the switch; going back to the recorded release'
-				);
-				start('app', row.id, { kind: 'rollback', actor: 'system', releaseDir: want });
-				recovered++;
-			} else if (!want && live === d.releaseDir)
-				log.warn({ app: row.id }, 'deploy: a first deploy was interrupted; nothing to go back to');
-			// the half-made release is never what runs now nor what the database holds
-			if (
-				d.releaseDir !== want &&
-				d.releaseDir !== live &&
-				d.releaseDir.startsWith(`${row.dir}/releases/`)
-			)
-				await a
-					.call('fs.delete', { paths: [d.releaseDir], recursive: true }, { timeoutMs: 120_000 })
-					.catch((err: unknown) =>
-						log.warn({ err, dir: d.releaseDir }, 'deploy: half-made release not removed')
-					);
-		} catch (err) {
-			log.error({ err, app: row.id }, 'deploy: the interrupted deploy could not be put right');
-		}
-	}
-	return recovered;
 }

@@ -7,7 +7,6 @@ import {
 	archiveName,
 	archivePath,
 	deleteJobKind,
-	recoverInterruptedDeploys,
 	startDeploy,
 	uploadAndDeploy
 } from './deploy-jobs.js';
@@ -121,69 +120,3 @@ describe('deploy jobs', () => {
 
 // regression: a deploy the panel stopped after switching `current` left the new release running
 // unchecked while the database still named the old one; its half-made release stayed behind
-describe('deploys cut short by a stop of the panel', () => {
-	const row = {
-		id: 'shop',
-		dir: '/srv/apps/shop',
-		currentRelease: '/srv/apps/shop/releases/old'
-	} as unknown as AppRow;
-	const NEW = '/srv/apps/shop/releases/new';
-	const agentWith = (target: string | null | Error) => {
-		const calls: { op: string; params: unknown }[] = [];
-		const agent = {
-			call: (op: string, params: unknown) => {
-				calls.push({ op, params });
-				if (op === 'fs.stat')
-					return target instanceof Error
-						? Promise.reject(target)
-						: Promise.resolve({ type: 'symlink', target });
-				return Promise.resolve({ ok: true, deleted: 1 });
-			}
-		} as unknown as AgentLike;
-		return { agent, calls };
-	};
-	const cut = [{ targetKind: 'app', targetId: 'shop', releaseDir: NEW }];
-
-	it('goes back to the recorded release when `current` was switched already', async () => {
-		const { agent, calls } = agentWith(NEW);
-		const start = vi.fn();
-		expect(
-			await recoverInterruptedDeploys(cut, { agent, start: start as never, getApp: () => row })
-		).toBe(1);
-		expect(start).toHaveBeenCalledWith('app', 'shop', {
-			kind: 'rollback',
-			actor: 'system',
-			releaseDir: '/srv/apps/shop/releases/old'
-		});
-		// the half-made release goes only once nothing points at it any more: here `current` still
-		// does until the rollback switched it, so it stays for the next prune
-		expect(calls.some((c) => c.op === 'fs.delete')).toBe(false);
-	});
-
-	it('only removes the half-made release when the switch never happened', async () => {
-		const { agent, calls } = agentWith('/srv/apps/shop/releases/old');
-		const start = vi.fn();
-		expect(
-			await recoverInterruptedDeploys(cut, { agent, start: start as never, getApp: () => row })
-		).toBe(0);
-		expect(start).not.toHaveBeenCalled();
-		expect(calls.find((c) => c.op === 'fs.delete')?.params).toEqual({
-			paths: [NEW],
-			recursive: true
-		});
-	});
-
-	it('changes nothing while the agent does not answer', async () => {
-		const { agent, calls } = agentWith(new Error('agent socket unavailable'));
-		const start = vi.fn();
-		await recoverInterruptedDeploys(cut, {
-			agent,
-			start: start as never,
-			getApp: () => row,
-			retryMs: 1
-		});
-		expect(start).not.toHaveBeenCalled();
-		expect(calls.filter((c) => c.op === 'fs.stat')).toHaveLength(10);
-		expect(calls.some((c) => c.op === 'fs.delete')).toBe(false);
-	});
-});

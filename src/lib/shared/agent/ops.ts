@@ -1554,6 +1554,11 @@ export const ops = {
 					.regex(/^\d+[KMG]$/)
 					.optional(),
 				logDir: absPath,
+				/** Set when an app has several processes: each writes `<logName>.out.log` of its own. */
+				logName: z
+					.string()
+					.regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,59}$/)
+					.optional(),
 				killTimeoutMs: z.number().int().min(1000).max(120_000).default(5000),
 				/** false: a one-shot process, not started again when it exits. */
 				autorestart: z.boolean().default(true),

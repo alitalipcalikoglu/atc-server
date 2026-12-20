@@ -8,7 +8,14 @@ import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { Pm2Process } from '../../../src/lib/shared/agent/ops.ts';
 import { withoutPm2Names } from '../../../src/lib/shared/pm2-env.ts';
 import { appDirOf, secureAppDir } from '../app-dir.ts';
-import { pm2Launch, reloadInstances, runnerInstances, withInstances } from '../cluster.ts';
+import {
+	descendantsOf,
+	pm2Launch,
+	reloadInstances,
+	runnerInstances,
+	treeMemory,
+	withInstances
+} from '../cluster.ts';
 import { log } from '../log.ts';
 
 export const PM2_UNIT = 'pm2-root.service';
@@ -200,10 +207,7 @@ defineOp('pm2.status', async () => {
 });
 
 /** With what the instances of an app use counted in. */
-const measured = (list: Description[]) =>
-	withInstances(
-		list.map((d) => ({ process: toProcess(d), runner: runnerInstances(d.pm2_env ?? {}) !== null }))
-	);
+const measured = (list: Description[]) => withInstances(list.map(toProcess));
 
 defineOp('pm2.list', async () => ({
 	processes: await measured(await call('list', (a) => cb2<Description[]>((cb) => a.list(cb))))
@@ -251,6 +255,7 @@ defineOp('pm2.start', async (p) => {
 	// pm2 opens the logs as root: the app must not be able to put something else in their place
 	await secureAppDir(dir, { uid, gid: gid ?? uid });
 	const { env: launchEnv, ...launch } = pm2Launch(p);
+	const logs = p.logName ? `${p.logName}.` : '';
 	const opts: StartOptions = {
 		name: p.name,
 		...launch,
@@ -271,8 +276,8 @@ defineOp('pm2.start', async (p) => {
 		filter_env: true,
 		uid: p.user,
 		...(gid !== undefined ? { gid } : {}),
-		out_file: `${p.logDir}/out.log`,
-		error_file: `${p.logDir}/err.log`,
+		out_file: `${p.logDir}/${logs}out.log`,
+		error_file: `${p.logDir}/${logs}err.log`,
 		merge_logs: true,
 		kill_timeout: p.killTimeoutMs,
 		autorestart: p.autorestart,
@@ -290,9 +295,51 @@ defineOp('pm2.start', async (p) => {
 	await call('start', (a) => cb2<Description[]>((cb) => a.start(opts, cb)), 60_000);
 	const procs = await call('describe', (a) => cb2<Description[]>((cb) => a.describe(p.name, cb)));
 	await call('dump', (a) => cb1((cb) => a.dump(true, cb)));
+	if (p.maxMemoryRestart) watchLimits();
 	log.info({ name: p.name, user: p.user }, 'pm2 app started');
 	return { ok: true as const, processes: procs.map(toProcess) };
 });
+
+const WATCH_MS = 30_000;
+let watching: ReturnType<typeof setInterval> | null = null;
+
+/**
+ * pm2 holds a process to its memory limit by its own use alone: an app started through npm, or one
+ * that works in child processes, went past it unseen. Those are measured with their children.
+ */
+async function enforceLimits(): Promise<number> {
+	const list = await call('list', (a) => cb2<Description[]>((cb) => a.list(cb)));
+	const limited = list.filter(
+		(d) => Number(d.pm2_env?.max_memory_restart) > 0 && runnerInstances(d.pm2_env ?? {}) === null
+	);
+	for (const d of limited) {
+		if (!d.pid || d.pm2_env?.status !== 'online') continue;
+		const limit = Number(d.pm2_env.max_memory_restart);
+		const children = (await descendantsOf(d.pid)).length;
+		if (children === 0) continue;
+		const used = (d.monit?.memory ?? 0) + (await treeMemory(d.pid));
+		if (used <= limit) continue;
+		log.warn({ name: d.name, used, limit }, 'pm2 app over its memory limit, restarted');
+		await call('restart', (a) => cb1((cb) => a.restart(d.name, { updateEnv: false }, cb)), 60_000);
+	}
+	return limited.length;
+}
+
+/** Looks every half minute, only while an app has a limit. */
+export function watchLimits(): void {
+	if (watching) return;
+	watching = setInterval(() => {
+		void enforceLimits().then(
+			(n) => {
+				if (n > 0 || !watching) return;
+				clearInterval(watching);
+				watching = null;
+			},
+			() => undefined
+		);
+	}, WATCH_MS);
+	watching.unref();
+}
 
 /** Replaces the instances of an app in turn; false when it does not run under the runner. */
 async function reloadRunner(name: string): Promise<boolean> {
@@ -406,20 +453,21 @@ defineOp('pm2.follow', async ({ name }, ctx: OpContext) => {
 		'launchBus'
 	);
 	return new Promise((resolve) => {
-		const emit = (stream: 'out' | 'err' | 'event', line: string) =>
-			ctx.emit('log', { stream, line, at: new Date().toISOString() });
+		const nameOf = (packet: unknown) => (packet as { process?: { name?: string } })?.process?.name;
 		// `name` alone or every `name:<entry>` process of an app started from an ecosystem file
 		const forName = (packet: unknown) => {
-			const n = (packet as { process?: { name?: string } })?.process?.name;
+			const n = nameOf(packet);
 			return n === name || (typeof n === 'string' && n.startsWith(`${name}:`));
 		};
+		const emit = (stream: 'out' | 'err' | 'event', line: string, packet: unknown) =>
+			ctx.emit('log', { stream, line, at: new Date().toISOString(), process: nameOf(packet) });
 		bus.on(
 			'log:out',
-			(p) => forName(p) && emit('out', String((p as { data: string }).data).replace(/\n$/, ''))
+			(p) => forName(p) && emit('out', String((p as { data: string }).data).replace(/\n$/, ''), p)
 		);
 		bus.on(
 			'log:err',
-			(p) => forName(p) && emit('err', String((p as { data: string }).data).replace(/\n$/, ''))
+			(p) => forName(p) && emit('err', String((p as { data: string }).data).replace(/\n$/, ''), p)
 		);
 		bus.on(
 			'process:event',
@@ -427,7 +475,8 @@ defineOp('pm2.follow', async ({ name }, ctx: OpContext) => {
 				forName(p) &&
 				emit(
 					'event',
-					`${(p as { event: string }).event}${(p as { manually?: boolean }).manually ? ' (manual)' : ''}`
+					`${(p as { event: string }).event}${(p as { manually?: boolean }).manually ? ' (manual)' : ''}`,
+					p
 				)
 		);
 		const stop = () => {

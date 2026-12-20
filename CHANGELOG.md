@@ -4,6 +4,34 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.35.0] - 2026-12-20
+
+Bu sürüm, dağıtımlar ters gittiğinde çalışan uygulamayı korur.
+
+### Eklenenler
+
+- Dağıtımdan önce veritabanı yedeği: uygulamanın Dağıtım sekmesindeki anahtar açılınca, adımlar çalışmadan önce uygulamanın kullandığı panel veritabanları ve `shared/` içindeki SQLite dosyaları saklanıyor. Yedek alınamazsa dağıtım başlamadan duruyor.
+- Panel, veritabanını değiştiren dağıtım adımlarını tanıyor. Geri alma penceresi, veritabanının o sürüme dönmeyeceğini ve dağıtımdan önce alınan yedeklerin yerini gösteriyor.
+- Süren bir dağıtım durdurulabiliyor.
+- Sağlık denetimi 404 ve 403'ü de sağlıklı sayan eski uygulamalar listede işaretli. Son dönen kod uygunsa aralık tek tıkla 200-399 oluyor.
+- Docker yığını silerken "Durdurulamasa da sil" seçeneği.
+
+### Değişenler
+
+- Panel bir dağıtımın ortasında kapanırsa uygulamayı düzeltme işi bitene kadar unutulmuyor: ajan geç açılırsa bekleniyor, sonuç bildiriliyor. Yarıda kalan ilk dağıtım tamamlanıyor. Düzeltilemezse uygulamanın sayfasında uyarı çıkıyor.
+- Örnek sayısı, küme kipi ve bellek sınırı `package.json`, çatı derlemesi ve tek süreçli ecosystem dosyasıyla başlayan uygulamalarda da uygulanıyor. Önceden yalnızca başlatma dosyası yazılmışsa uygulanıyordu.
+- Bellek, alt süreçlerle birlikte ölçülüyor ve sınır buna göre işletiliyor; npm ile başlayan uygulamalarda sınır etkisizdi.
+- Ecosystem dosyasındaki her sürecin günlüğü ayrı dosyada; canlı günlük satırın hangi süreçten geldiğini yazıyor.
+
+### Düzeltilenler
+
+- Geçişten önce başarısız olan bir dağıtım (örneğin derleme hatası) çalışan uygulamayı boş yere yeniden başlatıyor, durmuş olanı çalıştırıyordu.
+- Başarısız ilk dağıtımdan sonra çalışmayan süreç sürekli yeniden başlıyordu; başarısız dağıtımların klasörleri de diskte kalıyordu.
+- Durdurulamayan bir Docker yığını listeden siliniyor, kapsayıcıları sahipsiz çalışmaya devam ediyordu. Mağazadan kurulan uygulamalar için de geçerliydi.
+- Yeni bir uygulamaya, sunucuda elle açılmış bir servisin kullandığı port verilebiliyordu.
+- GitHub hesabıyla bağlı bir uygulamanın yalnızca dalı değiştirilince hesap bağlantısı kopuyordu.
+- Bir uygulama silinince aynı kimlikli sitenin dağıtım geçmişi de siliniyordu.
+
 ## [1.34.1] - 2026-12-21
 
 ### Düzeltilenler

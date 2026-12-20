@@ -33,6 +33,7 @@
 		<span data-testid="app-status" data-status={key}>
 			<StatusBadge tone={statusTone(key)} text={statusLabels[key]()} />
 		</span>
+		{#if a.health}<StatusBadge tone="warn" text={m.apps_health_loose_badge()} />{/if}
 		<Muted as="span">
 			<span data-testid="app-port">{m.apps_port({ port: a.port })}</span>
 			<span class="whitespace-nowrap" data-testid="app-node">

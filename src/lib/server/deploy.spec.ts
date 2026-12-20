@@ -13,6 +13,7 @@ import {
 	getApp,
 	lastStartedWith,
 	listDeploys,
+	setBackupBeforeDeploy,
 	setCurrentRelease,
 	setStartAfterDeploy,
 	updateApp
@@ -576,6 +577,94 @@ describe('runDeploy', () => {
 		expect(out.error).toBe('step "build" failed');
 		expect(calls.some((c) => c.op === 'pm2.start')).toBe(false);
 		expect(getApp('shop', db)!.currentRelease).toBeNull();
+		// what was fetched for it goes as well
+		expect(calls.find((c) => c.op === 'fs.delete')?.params).toMatchObject({
+			paths: ['/srv/apps/shop/releases/20261214-150000']
+		});
+	});
+	// regression: a build that failed "rolled back", which restarted the live app for nothing (and
+	// started one that was stopped)
+	it('does not touch the live release when a deploy fails before the switch', async () => {
+		const db = freshDb();
+		createApp(
+			appInput.parse({
+				name: 'Shop',
+				source: { kind: 'git', url: 'https://github.com/acme/shop', branch: 'main' },
+				script: 'index.js'
+			}),
+			db
+		);
+		setCurrentRelease('shop', '/srv/apps/shop/releases/old', db);
+		const { agent, calls } = fakeAgent({ stepFail: 'build' });
+		const out = await runDeploy(
+			getApp('shop', db)!,
+			{ kind: 'git', actor: 'admin' },
+			{ agent, db, fetch: okFetch, now, arch: 'x64', nodeExec: '/opt/node', settleMs: 0 }
+		);
+		expect(out.status).toBe('failed');
+		expect(calls.some((c) => c.op === 'pm2.start' || c.op === 'pm2.action')).toBe(false);
+		expect(JSON.stringify(calls)).not.toContain('"switch"');
+		expect(listDeploys('shop', 1, db)[0].switchedAt).toBeNull();
+	});
+	it('ends as stopped when the user stops it, and leaves the live release alone', async () => {
+		const db = freshDb();
+		createApp(
+			appInput.parse({
+				name: 'Shop',
+				source: { kind: 'git', url: 'https://github.com/acme/shop', branch: 'main' },
+				script: 'index.js'
+			}),
+			db
+		);
+		setCurrentRelease('shop', '/srv/apps/shop/releases/old', db);
+		const stop = new AbortController();
+		const { agent, calls } = fakeAgent();
+		const out = await runDeploy(
+			getApp('shop', db)!,
+			{
+				kind: 'git',
+				actor: 'admin',
+				signal: stop.signal,
+				emit: (l) => l.includes('ran build') && stop.abort()
+			},
+			{ agent, db, fetch: okFetch, now, arch: 'x64', nodeExec: '/opt/node', settleMs: 0 }
+		);
+		expect(out.status).toBe('cancelled');
+		expect(calls.some((c) => c.op === 'pm2.start')).toBe(false);
+		expect(getApp('shop', db)!.currentRelease).toBe('/srv/apps/shop/releases/old');
+	});
+	it('saves the databases before the steps and stops there when that fails', async () => {
+		const db = freshDb();
+		createApp(
+			appInput.parse({
+				name: 'Shop',
+				source: { kind: 'git', url: 'https://github.com/acme/shop', branch: 'main' },
+				script: 'index.js'
+			}),
+			db
+		);
+		setBackupBeforeDeploy('shop', true, db);
+		const deps = { db, fetch: okFetch, now, arch: 'x64', nodeExec: '/opt/node', settleMs: 0 };
+		const saved = { dumps: [{ database: 'd', name: 'D' }], files: [], folder: null };
+		const good = fakeAgent();
+		await runDeploy(
+			getApp('shop', db)!,
+			{ kind: 'git', actor: 'admin' },
+			{ ...deps, agent: good.agent, saveDatabases: () => Promise.resolve(saved) }
+		);
+		expect(JSON.parse(listDeploys('shop', 1, db)[0].dbChange!)).toEqual({ steps: [], ...saved });
+		const bad = fakeAgent();
+		const out = await runDeploy(
+			getApp('shop', db)!,
+			{ kind: 'git', actor: 'admin' },
+			{
+				...deps,
+				agent: bad.agent,
+				saveDatabases: () => Promise.reject(new Error('dump exited with 1'))
+			}
+		);
+		expect(out).toMatchObject({ status: 'failed', error: 'dump exited with 1' });
+		expect(JSON.stringify(bad.calls)).not.toContain('"install"');
 	});
 	// the user asked: a deploy that is not meant to start the app links the release and stops there
 	it('leaves the app as it is when start after deploy is off', async () => {

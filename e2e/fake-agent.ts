@@ -399,7 +399,10 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 							? `${'a'.repeat(40)}\trefs/heads/main`
 							: st.name === 'inspect'
 								? FAKE_ECOSYSTEM
-								: `fake: ${st.cmd} ${(st.args ?? []).join(' ')}`
+								: // the copies a deploy takes of the SQLite files first: the step prints their names
+									st.name === 'db-copy'
+									? 'data/app.db'
+									: `fake: ${st.cmd} ${(st.args ?? []).join(' ')}`
 				);
 				// every other clone brings a package.json with scripts (the Deploy tab lists and runs them)
 				if (st.name === 'clone' && !(st.args ?? []).some((a) => a.includes('/workers'))) {

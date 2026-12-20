@@ -419,7 +419,8 @@ export function onDeployFinished(
 	deps: Deps = {}
 ): void {
 	const rules = getRules(deps.db);
-	if (!rules.notifyDeploys) return;
+	// the user stopped it and knows
+	if (!rules.notifyDeploys || outcome.status === 'cancelled') return;
 	const ok = outcome.status === 'ok';
 	notify(
 		'deploy.finished',

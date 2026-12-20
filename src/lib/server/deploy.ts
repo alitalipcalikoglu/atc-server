@@ -2,11 +2,11 @@
 // run the recipe, switch the `current` symlink, (re)start pm2, check health and roll back when it
 // fails. Every server action goes through the agent; `deps` can be swapped in tests.
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
-import { dirname } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { basename, dirname } from 'node:path';
+import { and, eq } from 'drizzle-orm';
 import { agent as realAgent } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { deploy } from '#lib/server/db/schema.js';
+import { app, deploy } from '#lib/server/db/schema.js';
 import { log as logger } from '#lib/server/log.js';
 import { splitArgs } from '#lib/server/argv.js';
 import { INSTALL_DIR } from '#lib/shared/paths.js';
@@ -19,9 +19,11 @@ import {
 	syncMirror,
 	type GitAccess
 } from '#lib/server/git-access.js';
+import { databaseSteps, saveDatabases, type DbChange } from '#lib/server/deploy-db.js';
 import {
 	INSPECT_STEP,
 	inspectStep,
+	parsePackageScripts,
 	processNames,
 	resolveStartPlan,
 	type StartPlan
@@ -35,6 +37,7 @@ import {
 	appSource,
 	ownsProcess,
 	pm2Name,
+	removeProcesses,
 	setCurrentRelease,
 	type AppRow,
 	type RecipeStep
@@ -54,9 +57,12 @@ export type DeployDeps = {
 	nodeExec: string;
 	/** How long a started process must stay online before the deploy counts as started (default 3 s). */
 	settleMs?: number;
+	/** Saves the app's databases before the steps run (deploy-db.ts). */
+	saveDatabases: typeof saveDatabases;
 };
 /** `restore`: the files of `releaseDir` came out of a backup; everything else runs as in a deploy. */
-export type DeployKind = 'git' | 'archive' | 'rollback' | 'restore';
+/** `resume`: the files are ready, only the start was missing (see deploy-recovery.ts). */
+export type DeployKind = 'git' | 'archive' | 'rollback' | 'restore' | 'resume';
 export type DeployOptions = {
 	kind: DeployKind;
 	actor: string;
@@ -64,12 +70,16 @@ export type DeployOptions = {
 	archivePath?: string;
 	/** rollback, restore: the release directory to start. */
 	releaseDir?: string;
+	/** Puts the release in place without starting it: the app was stopped. */
+	leaveStopped?: boolean;
 	emit?: (line: string) => void;
+	/** Ends the deploy; what it changed by then is put back first. */
 	signal?: AbortSignal;
 };
 export type DeployOutcome = {
 	id: number;
-	status: 'ok' | 'failed' | 'rolled_back';
+	/** `failed`: the live release was never touched, or could not be brought back (`error` says). */
+	status: 'ok' | 'failed' | 'rolled_back' | 'cancelled';
 	releaseDir: string | null;
 	commit: string | null;
 	error: string | null;
@@ -392,18 +402,44 @@ export async function remoteHead(
 	return parseLsRemote(out);
 }
 
-/** Keeps the newest `keep` release directories (run with cwd = the app/site dir); never fewer than the live one and the one before it. */
-export function pruneStep(keep: number): JobStep {
+/**
+ * Keeps the newest `keep` release directories (run with cwd = the app/site dir); never fewer than the
+ * live one and the one before it. What failed deploys left goes first: it is nothing to go back to
+ * and would push good releases out.
+ */
+export function pruneStep(keep: number, failed: readonly string[] = []): JobStep {
 	return {
 		name: 'prune',
 		cmd: 'bash',
 		args: [
 			'-c',
-			`ls -1d releases/*/ 2>/dev/null | sort | head -n -${Math.max(2, keep)} | xargs -r rm -rf`
+			`[ $# -eq 0 ] || rm -rf -- "$@"; ls -1d releases/*/ 2>/dev/null | sort | head -n -${Math.max(2, keep)} | xargs -r rm -rf`,
+			'prune',
+			...failed.map((name) => `releases/${name}`)
 		],
 		timeoutMs: 120_000,
 		okCodes: [0]
 	};
+}
+
+/** Release folders of failed deploys that no successful one shares; the live one is never among them. */
+export function failedReleases(
+	targetKind: 'app' | 'site',
+	targetId: string,
+	live: string | null,
+	db: Db
+): string[] {
+	const rows = db
+		.select({ dir: deploy.releaseDir, status: deploy.status })
+		.from(deploy)
+		.where(and(eq(deploy.targetKind, targetKind), eq(deploy.targetId, targetId)))
+		.all();
+	const good = new Set(rows.filter((r) => r.status === 'ok').map((r) => r.dir));
+	const bad = rows.filter((r) => r.status !== 'ok' && r.status !== 'running').map((r) => r.dir);
+	return [...new Set(bad)]
+		.filter((d): d is string => d !== null && d !== live && !good.has(d))
+		.map((d) => basename(d))
+		.filter((name) => /^[\w.-]+$/.test(name) && !/^\.+$/.test(name));
 }
 
 /** Generates an ed25519 deploy key under <dir>/shared/.ssh as `user`; returns the public key line. */
@@ -503,6 +539,10 @@ export function makeStarter(
 		emit(
 			`-- start: ${plan.kind === 'script' ? row.script : `${plan.file} (${plan.entries.map((e) => e.name).join(', ')})`}`
 		);
+		if (plan.throughNpm && row.execMode === 'cluster')
+			emit(
+				'-- the start script runs through npm: instances are not applied; set the start file in the app settings'
+			);
 		const existing = await agent
 			.call('pm2.list', {}, { timeoutMs: 15_000 })
 			.then((r) => r.processes.map((p) => p.name))
@@ -541,6 +581,7 @@ export function makeStarter(
 					execMode: entry.execMode,
 					...(entry.maxMemory ? { maxMemoryRestart: entry.maxMemory } : {}),
 					logDir: `${row.dir}/logs`,
+					...(plan.kind === 'ecosystem' ? { logName: entry.name } : {}),
 					killTimeoutMs: 5000,
 					autorestart: entry.autorestart,
 					...(entry.cron ? { cronRestart: entry.cron } : {}),
@@ -595,6 +636,7 @@ export async function runDeploy(
 		now: () => new Date(),
 		arch: process.arch === 'arm64' ? 'arm64' : 'x64',
 		nodeExec: process.execPath,
+		saveDatabases,
 		...deps
 	};
 	const source = appSource(row);
@@ -628,17 +670,50 @@ export async function runDeploy(
 	const nodeBin = nodeBinFor(row, d.arch, d.nodeExec);
 	// the app's own variables are added for the recipe: builds and migrations read them too
 	const baseEnv = { NODE_ENV: row.nodeEnv, PORT: String(row.port) };
-	const runSteps = makeStepRunner({
-		agent: d.agent,
-		user: row.user,
-		dir: row.dir,
-		env: baseEnv,
-		path: appPath(nodeBin),
-		emit,
-		signal: opts.signal
-	});
-	const switchTo = (dir: string) => runSteps('switch', switchSteps(row.dir, dir));
-	const startFor = makeStarter(row, d.agent, nodeBin, runSteps, emit);
+	const runnerWith = (signal?: AbortSignal) =>
+		makeStepRunner({
+			agent: d.agent,
+			user: row.user,
+			dir: row.dir,
+			env: baseEnv,
+			path: appPath(nodeBin),
+			emit,
+			signal
+		});
+	const runSteps = runnerWith(opts.signal);
+	// moving `current` and starting are never cut in the middle: a stop asked for then is heeded after
+	const unbroken = runnerWith();
+	let linked = previous;
+	const switchTo = async (dir: string): Promise<void> => {
+		await unbroken('switch', switchSteps(row.dir, dir));
+		linked = dir;
+	};
+	const startFor = makeStarter(row, d.agent, nodeBin, unbroken, emit);
+	const heedStop = (): void => {
+		if (opts.signal?.aborted) throw new Error('stopped');
+	};
+	/** The end of the error log of every process named: what the start said about itself. */
+	const showErrors = async (names: readonly string[]): Promise<void> => {
+		for (const name of names) {
+			const tail = await d.agent
+				.call('pm2.logs', { name, lines: 30, sinceStart: true }, { timeoutMs: 15_000 })
+				.then((r) => r.err)
+				.catch(() => [] as string[]);
+			for (const line of tail) emit(`[${name}] ${line}`);
+		}
+	};
+	/** Not known counts as running: an app is rather started than left down. */
+	const isRunning = (): Promise<boolean> =>
+		d.agent
+			.call('pm2.list', {}, { timeoutMs: 15_000 })
+			.then((r) =>
+				r.processes.some(
+					(p) =>
+						ownsProcess(row.id, p.name) &&
+						['online', 'launching', 'waiting restart'].includes(p.status)
+				)
+			)
+			.catch(() => true);
 	/** A process that died or restarted within the settle window fails the deploy with its error log. */
 	const verifyStarted = async (names: string[]): Promise<void> => {
 		await new Promise((r) => setTimeout(r, d.settleMs ?? 3000));
@@ -653,11 +728,7 @@ export async function runDeploy(
 					: (p.status !== 'online' && p.status !== 'launching') || p.restarts > 0
 			);
 			if (!bad) continue;
-			const tail = await d.agent
-				.call('pm2.logs', { name, lines: 30, sinceStart: true }, { timeoutMs: 15_000 })
-				.then((r) => r.err)
-				.catch(() => [] as string[]);
-			for (const line of tail) emit(`[${name}] ${line}`);
+			await showErrors([name]);
 			throw new Error(
 				bad.restarts > 0
 					? `process ${name} restarted ${bad.restarts} times right after start (${bad.status})`
@@ -669,7 +740,7 @@ export async function runDeploy(
 	const accept =
 		parseStatusList(row.healthStatuses) ?? parseStatusList(HEALTH_STATUSES_DEFAULT) ?? [];
 	/** The app's health check, the same for a deploy and for the release it goes back to. */
-	const checkHealth = async (signal?: AbortSignal): Promise<void> => {
+	const checkHealth = async (names: readonly string[], signal?: AbortSignal): Promise<void> => {
 		if (!row.healthPath) return;
 		emit(
 			`-- health check ${row.healthPath}, healthy: ${row.healthStatuses} (max ${Math.round(row.healthTimeoutMs / 1000)} s)`
@@ -682,6 +753,9 @@ export async function runDeploy(
 			signal,
 			accept
 		);
+		if (h.status !== null)
+			d.db.update(app).set({ healthCode: h.status }).where(eq(app.id, row.id)).run();
+		if (!h.ok) await showErrors(names);
 		if (!h.ok)
 			throw new Error(
 				`health check failed (status ${h.status ?? 'none'} after ${Math.round(h.ms / 1000)} s; healthy: ${row.healthStatuses})`
@@ -693,6 +767,8 @@ export async function runDeploy(
 	let error: string | null = null;
 	let commit: string | null = null;
 	let started: string[] = [];
+	let switched = false;
+	let wasRunning = true;
 	try {
 		emit(`== deploy ${opts.kind} -> ${releaseDir}`);
 		// a version picked from the repository may not be on this server yet
@@ -728,50 +804,119 @@ export async function runDeploy(
 			...env,
 			[ENV_KEYS_VAR]: Object.keys(env).join(',')
 		});
-		if (opts.kind !== 'rollback') {
+		if (opts.kind !== 'rollback' && opts.kind !== 'resume') {
 			const recipe = appRecipe(row);
+			const scripts = await d.agent
+				.call('fs.read', { path: `${releaseDir}/package.json`, maxBytes: 256 * 1024 })
+				.then((r) => parsePackageScripts(r.content))
+				.catch(() => []);
+			const steps = databaseSteps(recipe, scripts, row.script === '');
+			const saved = row.backupBeforeDeploy
+				? await d.saveDatabases(row, {
+						agent: d.agent,
+						db: d.db,
+						release: basename(releaseDir),
+						emit,
+						signal: opts.signal
+					})
+				: { dumps: [], files: [], folder: null };
+			if (steps.length > 0 || saved.dumps.length + saved.files.length > 0) {
+				if (steps.length > 0) emit(`-- changes a database: ${steps.join(', ')}`);
+				const change: DbChange = { steps, ...saved };
+				d.db
+					.update(deploy)
+					.set({ dbChange: JSON.stringify(change) })
+					.where(eq(deploy.id, id))
+					.run();
+			}
 			for (const r of recipe) if (!stepRuns(r)) emit(`-- ${r.name}: switched off, skipped`);
 			await runSteps('deploy', recipeToSteps(recipe, releaseDir), env);
 		}
+		heedStop();
+		wasRunning = await isRunning();
+		d.db
+			.update(deploy)
+			.set({ switchedAt: d.now().toISOString(), wasRunning })
+			.where(eq(deploy.id, id))
+			.run();
+		switched = true;
 		await switchTo(releaseDir);
 		// a git or archive deploy can leave the start to the user; rollbacks and restores always start
-		const leaveStopped = !row.startAfterDeploy && (opts.kind === 'git' || opts.kind === 'archive');
+		const leaveStopped =
+			opts.leaveStopped ??
+			(!row.startAfterDeploy && (opts.kind === 'git' || opts.kind === 'archive'));
+		if (opts.leaveStopped) await removeProcesses(row.id, d.agent);
 		if (leaveStopped) emit('-- start: off for this app; start or restart it from the overview');
-		else started = await startFor(releaseDir);
-		if (!leaveStopped) await verifyStarted(started);
-		if (!leaveStopped) await checkHealth(opts.signal);
+		else {
+			started = await startFor(releaseDir);
+			await verifyStarted(started);
+			heedStop();
+			await checkHealth(started, opts.signal);
+			heedStop();
+		}
 		setCurrentRelease(row.id, releaseDir, d.db);
 		// the clone went through the account: the key in the repository is no longer used
 		if (opts.kind === 'git') await dropDeployKey(row, d.db);
 		if (opts.kind !== 'rollback')
-			await runSteps('prune', [pruneStep(getMaintenance(d.db).appReleases)]).catch((e: Error) =>
-				emit(`-- prune skipped: ${e.message}`)
-			);
+			await unbroken('prune', [
+				pruneStep(getMaintenance(d.db).appReleases, failedReleases('app', row.id, releaseDir, d.db))
+			]).catch((e: Error) => emit(`-- prune skipped: ${e.message}`));
 		emit('== done');
 	} catch (e) {
-		error = e instanceof Error ? e.message : String(e);
+		const stopped = opts.signal?.aborted === true;
+		error = stopped ? 'stopped by the user' : e instanceof Error ? e.message : String(e);
 		emit(`!! ${error}`);
-		status = 'failed';
+		status = stopped ? 'cancelled' : 'failed';
 		started = [];
-		if (previous && previous !== releaseDir && opts.kind !== 'rollback') {
+		if (!switched) {
+			// nothing of the live release was touched: it goes on as it is, running or stopped
+			if (previous) emit(`-- ${previous} was not touched`);
+		} else if (previous === null) {
+			// nothing to go back to: what does not work must not go on restarting itself
+			await removeProcesses(row.id, d.agent);
+			await unbroken('switch', [
+				{
+					name: 'unlink',
+					cmd: 'rm',
+					args: ['-f', `${row.dir}/current`],
+					timeoutMs: 10_000,
+					okCodes: [0]
+				}
+			]).then(
+				() => (linked = null),
+				(re: Error) => emit(`-- current not removed: ${re.message}`)
+			);
+		} else if (previous !== releaseDir) {
 			emit(`-- rolling back to ${previous}`);
 			try {
 				await switchTo(previous);
-				if (row.startAfterDeploy) {
+				if (wasRunning) {
 					started = await startFor(previous);
 					// the release gone back to passes the same checks, or the deploy says it did not:
 					// "rolled back" means the previous release answers again
 					await verifyStarted(started);
-					await checkHealth();
+					await checkHealth(started);
+				} else {
+					emit('-- it was stopped before the deploy and stays stopped');
+					await removeProcesses(row.id, d.agent);
 				}
-				status = 'rolled_back';
+				if (!stopped) status = 'rolled_back';
 				emit('-- rollback done');
 			} catch (re) {
 				const why = re instanceof Error ? re.message : String(re);
+				status = 'failed';
 				error = `${error}; the previous release did not come back healthy either: ${why}`;
 				emit(`!! rollback failed: ${why}`);
 			}
 		}
+		if ((opts.kind === 'git' || opts.kind === 'archive') && linked !== releaseDir)
+			await d.agent
+				.call('fs.delete', { paths: [releaseDir], recursive: true }, { timeoutMs: 300_000 })
+				.then(
+					() => emit(`-- removed ${releaseDir}`),
+					// nothing was fetched yet, or the next deploy removes it
+					() => undefined
+				);
 	}
 	d.db
 		.update(deploy)

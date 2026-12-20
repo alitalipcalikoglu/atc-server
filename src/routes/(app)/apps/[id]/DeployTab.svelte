@@ -28,6 +28,7 @@
 	import Disclosure from '#lib/components/app/Disclosure.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import SwitchControl from '#lib/components/app/SwitchControl.svelte';
+	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 
 	type Step = { name: string; command: string; timeoutMs: number; enabled?: boolean };
@@ -38,6 +39,8 @@
 		source,
 		recipe,
 		startAfterDeploy,
+		backupBeforeDeploy,
+		dbSteps,
 		startedWith,
 		scripts,
 		lastCommit,
@@ -51,6 +54,10 @@
 		recipe: readonly Step[];
 		/** The deploy ends by starting the new release (the fixed last step). */
 		startAfterDeploy: boolean;
+		/** The app's databases are saved before the steps run. */
+		backupBeforeDeploy: boolean;
+		/** Steps of this list that change a database. */
+		dbSteps: readonly string[];
 		/** What the last successful deploy started (`package.json`, `ecosystem.config.cjs (web)`…). */
 		startedWith: string | null;
 		/** package.json scripts of the current release; [] without a release or a package.json. */
@@ -289,6 +296,18 @@
 			</form>
 		</div>
 	</Disclosure>
+	<SwitchRow
+		label={m.apps_backup_before()}
+		description={dbSteps.length > 0 && !backupBeforeDeploy
+			? m.apps_backup_before_found({ steps: dbSteps.join(', ') })
+			: m.apps_backup_before_desc()}
+		checked={backupBeforeDeploy}
+		live={{
+			action: 'backupBefore',
+			fields: (on) => ({ value: String(on) }),
+			done: (on) => (on ? m.apps_backup_before_on() : m.apps_backup_before_off())
+		}}
+	/>
 </SectionCard>
 
 <SectionCard

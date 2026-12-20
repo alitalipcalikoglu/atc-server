@@ -106,6 +106,39 @@ describe('package.json start', () => {
 	});
 });
 
+// regression: the settings page offered instances, cluster mode and a memory limit, and an app
+// started from package.json, a framework's build or an ecosystem file ignored them
+describe('process settings of the app', () => {
+	const settings = { instances: 3, execMode: 'cluster' as const, maxMemory: '256M' };
+	it('apply to a start script run by node, and the memory limit to one run by npm', () => {
+		expect(entryFromStart(['node', 'app.js'], '/n/bin/node', settings)).toMatchObject(settings);
+		expect(entryFromStart(['next', 'start'], '/n/bin/node', settings)).toMatchObject({
+			instances: 1,
+			execMode: 'fork',
+			maxMemory: '256M'
+		});
+	});
+	it('fill in what a file of one process leaves open; its own values win', () => {
+		expect(parseEcosystem([{ script: 'a.js' }], '/r', settings)[0]).toMatchObject(settings);
+		expect(
+			parseEcosystem(
+				[{ script: 'a.js', instances: 1, max_memory_restart: '1G' }],
+				'/r',
+				settings
+			)[0]
+		).toMatchObject({ instances: 1, execMode: 'fork', maxMemory: '1G' });
+	});
+	it('do not multiply the processes of a file that has several, nor limit a timed job', () => {
+		const [web, job] = parseEcosystem(
+			[{ script: 'a.js' }, { script: 'b.js', cron_restart: '0 3 * * *', autorestart: false }],
+			'/r',
+			settings
+		);
+		expect(web).toMatchObject({ instances: 1, execMode: 'fork', maxMemory: '256M' });
+		expect(job).toMatchObject({ instances: 1, maxMemory: null });
+	});
+});
+
 describe('resolveStartPlan', () => {
 	const row = { script: '', args: '[]', instances: 1, execMode: 'fork' as const, maxMemory: null };
 	it('prefers the row script, then the ecosystem file, then package.json', async () => {

@@ -61,24 +61,44 @@ export async function childrenOf(pid: number): Promise<number[]> {
 	return text.split(' ').filter(Boolean).map(Number);
 }
 
+/** Every process below this one, nearest first. */
+export async function descendantsOf(pid: number): Promise<number[]> {
+	const all: number[] = [];
+	let level = [pid];
+	while (level.length > 0 && all.length < 500) {
+		level = (await Promise.all(level.map(childrenOf))).flat();
+		all.push(...level);
+	}
+	return all;
+}
+const rssIn = (status: string): number => Number(/^VmRSS:\s+(\d+)/m.exec(status)?.[1] ?? 0) * 1024;
+/** What the processes below this one hold in memory. */
+export async function treeMemory(pid: number): Promise<number> {
+	let sum = 0;
+	for (const c of await descendantsOf(pid))
+		sum += rssIn(await readFile(`/proc/${c}/status`, 'utf8').catch(() => ''));
+	return sum;
+}
+
 /** Clock ticks per second of /proc/<pid>/stat: 100 on every Linux architecture we run on. */
 const TICKS = 100;
 let readings = new Map<number, { ticks: number; at: number }>();
 
-/** Adds what the instances use to processes run by the runner: pm2 measures the runner alone. */
-export async function withInstances(
-	list: readonly { process: Pm2Process; runner: boolean }[]
-): Promise<Pm2Process[]> {
+/**
+ * Adds what the processes below each one use: pm2 measures the one it started, which for an app in
+ * instances is the runner and for `npm start` is npm.
+ */
+export async function withInstances(list: readonly Pm2Process[]): Promise<Pm2Process[]> {
 	const next = new Map<number, { ticks: number; at: number }>();
 	const out: Pm2Process[] = [];
-	for (const { process: p, runner } of list) {
+	for (const p of list) {
 		let { cpuPct, memoryBytes } = p;
-		for (const pid of runner && p.pid ? await childrenOf(p.pid) : []) {
+		for (const pid of p.pid ? await descendantsOf(p.pid) : []) {
 			const [stat, status] = await Promise.all(
 				['stat', 'status'].map((f) => readFile(`/proc/${pid}/${f}`, 'utf8').catch(() => ''))
 			);
 			if (!stat || !status) continue;
-			memoryBytes += Number(/^VmRSS:\s+(\d+)/m.exec(status)?.[1] ?? 0) * 1024;
+			memoryBytes += rssIn(status);
 			// the name in the second field may hold spaces: count from the bracket that closes it
 			const f = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
 			const now = { ticks: Number(f[11]) + Number(f[12]), at: performance.now() };

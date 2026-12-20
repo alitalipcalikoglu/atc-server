@@ -41,6 +41,7 @@ import {
 	nodeEnvValue,
 	RESERVED_ENV,
 	setAppSource,
+	setBackupBeforeDeploy,
 	type AppInput,
 	type AppRow,
 	setStartAfterDeploy,
@@ -52,6 +53,7 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import { startAudited } from '#lib/server/action-kit.js';
 import { appWorkRunning, listPackageScripts, startScript } from '#lib/server/app-scripts.js';
 import { deleteJobKind, startDeploy } from '#lib/server/deploy-jobs.js';
+import { appPorts, busyPorts } from '#lib/server/host-ports.js';
 import { remoteHead, restartCurrent, splitArgs } from '#lib/server/deploy.js';
 import { syncTasks } from '#lib/server/tasks.js';
 import { dropHook, removeFromGitHub } from '#lib/server/deploy-hooks.js';
@@ -71,7 +73,7 @@ import { satisfies } from '#lib/shared/node-range.js';
 import { applyCaddy, listSites } from '#lib/server/sites.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
-import { diskLimitMb } from '#lib/apps.js';
+import { diskLimitMb, HEALTH_STATUSES_DEFAULT } from '#lib/apps.js';
 import { quotaStatus, setDiskLimit, type QuotaStatus } from '#lib/server/disk-quota.js';
 
 /** Why a disk limit cannot be set on this server, or null when it can (or nothing changes). */
@@ -297,7 +299,7 @@ export async function createAppAction(event: RequestEvent): Promise<AppOutcome> 
 	if (diskProblem) return invalid('create', { diskLimit: diskProblem });
 	let id = '';
 	return guarded(event, 'create', input.name, async () => {
-		const row = createApp(input);
+		const row = createApp(input, undefined, await busyPorts(appPorts()));
 		id = row.id;
 		try {
 			await provisionApp(row);
@@ -396,6 +398,28 @@ export async function recipeAction(event: RequestEvent): Promise<AppOutcome> {
 	});
 }
 
+/** Whether a deploy saves the app's databases before its steps run. */
+export async function backupBeforeAction(event: RequestEvent): Promise<AppOutcome> {
+	requireSudo(event);
+	const row = ownApp(event.params.id);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ value: z.enum(['true', 'false']) }).strict()
+	);
+	if (!parsed.data) return invalid('backupBefore');
+	const on = parsed.data.value === 'true';
+	return guarded(event, 'backupBefore', row.id, () => setBackupBeforeDeploy(row.id, on));
+}
+
+/** The healthy codes of one app go from `200-499` to the default range. */
+export async function strictHealthAction(event: RequestEvent): Promise<AppOutcome> {
+	requireSudo(event);
+	const row = ownApp(event.params.id);
+	return guarded(event, 'strictHealth', row.id, () => {
+		updateApp(row.id, { ...inputOf(row), healthStatuses: HEALTH_STATUSES_DEFAULT });
+	});
+}
+
 export async function sourceAction(event: RequestEvent): Promise<AppOutcome> {
 	requireSudo(event);
 	const row = ownApp(event.params.id);
@@ -421,6 +445,12 @@ export async function sourceAction(event: RequestEvent): Promise<AppOutcome> {
 		// the account link goes with this source: a webhook the panel added to the old repository goes too
 		if (before.kind === 'git' && before.url !== parsed.data.url)
 			await removeFromGitHub('app', row.id, before).catch(() => undefined);
+		// another branch of the same repository: how it is reached stays as it is
+		if (before.kind === 'git' && before.url === parsed.data.url) {
+			setAppSource(row.id, { ...before, branch: parsed.data.branch });
+			if (!before.accountId) await ensureDeployKey(ownApp(row.id));
+			return;
+		}
 		setAppSource(row.id, {
 			kind: 'git',
 			url: parsed.data.url,

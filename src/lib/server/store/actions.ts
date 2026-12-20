@@ -152,7 +152,7 @@ export async function storeRemoveAction(event: RequestEvent): Promise<Outcome> {
 		AREA,
 		'remove',
 		row.stack,
-		async () => ({ jobId: (await removeInstall(row, removeData)).id, name: row.name }),
+		() => ({ jobId: removeInstall(row, removeData).id, name: row.name }),
 		{ removeData }
 	);
 }

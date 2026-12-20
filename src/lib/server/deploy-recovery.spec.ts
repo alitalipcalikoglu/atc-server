@@ -1,0 +1,182 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { createDb, runMigrations, type Db } from './db/index.js';
+import { deploy, notificationEvent } from './db/schema.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
+import type { AgentLike } from './agent/client.js';
+import { appInput, createApp, getApp, setCurrentRelease, type AppRow } from './apps.js';
+import { resetJobs, startJob } from './jobs.js';
+import {
+	deployEnded,
+	noteCutDeploys,
+	recoveryOf,
+	recoveryView,
+	recoveryWaitMs,
+	tendRecoveries
+} from './deploy-recovery.js';
+
+const held = vi.hoisted(() => ({ db: null as unknown }));
+vi.mock('./db/index.js', async (importActual) => ({
+	...(await importActual<object>()),
+	getDb: () => held.db
+}));
+
+let db: Db;
+let row: AppRow;
+let now: Date;
+const deps = (agent: AgentLike, start: unknown = vi.fn()) => ({
+	db,
+	agent,
+	start: start as never,
+	now: () => now
+});
+const agentWith = (answer: () => Promise<unknown>) => {
+	const calls: { op: string; params: unknown }[] = [];
+	const agent: AgentLike = {
+		call: ((op: string, params: unknown) => {
+			calls.push({ op, params });
+			return op === 'fs.stat' ? answer() : Promise.resolve({ ok: true });
+		}) as never
+	};
+	return { agent, calls };
+};
+const up = () => Promise.resolve({});
+const down = () => Promise.reject(new AgentError('unavailable' as never, 'agent down'));
+const cut = (releaseDir: string, switched: boolean, wasRunning = true) =>
+	db
+		.insert(deploy)
+		.values({
+			targetKind: 'app',
+			targetId: row.id,
+			kind: 'git',
+			status: 'running',
+			actor: 'admin',
+			startedAt: now.toISOString(),
+			releaseDir,
+			switchedAt: switched ? now.toISOString() : null,
+			wasRunning
+		})
+		.run();
+const closeDeploys = () => db.update(deploy).set({ status: 'failed' }).run();
+const events = () =>
+	db.select().from(notificationEvent).where(eq(notificationEvent.kind, 'deploy.recovery')).all();
+const job = (work: () => Promise<unknown>) =>
+	vi.fn(() => startJob(`x:${Math.random()}`, work, { exclusive: false }));
+
+describe('deploys cut by a stop of the panel', () => {
+	let old: string, fresh: string;
+	beforeEach(() => {
+		db = createDb(':memory:');
+		runMigrations(db);
+		held.db = db;
+		resetJobs();
+		now = new Date('2026-12-20T10:00:00Z');
+		row = createApp(appInput.parse({ name: 'Shop', source: { kind: 'archive' } }), db);
+		old = `${row.dir}/releases/old`;
+		fresh = `${row.dir}/releases/new`;
+		setCurrentRelease(row.id, old, db);
+		row = getApp(row.id, db)!;
+	});
+
+	it('waits for an agent that comes late instead of giving up', async () => {
+		// regression: it looked ten times in twenty seconds and then left the app as it was
+		cut(fresh, true);
+		noteCutDeploys(db, now);
+		closeDeploys();
+		const start = job(() => Promise.resolve());
+		for (let i = 0; i < 40; i++) {
+			await tendRecoveries(deps(agentWith(down).agent, start));
+			now = new Date(now.getTime() + 300_000);
+		}
+		expect(start).not.toHaveBeenCalled();
+		expect(recoveryOf(row.id, db)).toMatchObject({ state: 'waiting', attempts: 40 });
+		await tendRecoveries(deps(agentWith(up).agent, start));
+		expect(start).toHaveBeenCalledWith(
+			'app',
+			row.id,
+			expect.objectContaining({ kind: 'rollback', releaseDir: old, leaveStopped: false })
+		);
+		expect(recoveryOf(row.id, db)).toBeUndefined();
+		expect(events()).toHaveLength(1);
+		expect(recoveryWaitMs(0)).toBe(3000);
+		expect(recoveryWaitMs(99)).toBe(300_000);
+	});
+
+	it('removes only the half-made release when the live one was never touched', async () => {
+		cut(fresh, false);
+		noteCutDeploys(db, now);
+		const { agent, calls } = agentWith(up);
+		const start = vi.fn();
+		await tendRecoveries(deps(agent, start));
+		expect(start).not.toHaveBeenCalled();
+		expect(calls.find((c) => c.op === 'fs.delete')?.params).toEqual({
+			paths: [fresh],
+			recursive: true
+		});
+		expect(recoveryOf(row.id, db)).toBeUndefined();
+	});
+
+	it('leaves an app that was stopped before the deploy stopped', async () => {
+		cut(fresh, true, false);
+		noteCutDeploys(db, now);
+		const start = job(() => Promise.resolve());
+		await tendRecoveries(deps(agentWith(up).agent, start));
+		expect(start).toHaveBeenCalledWith(
+			'app',
+			row.id,
+			expect.objectContaining({ leaveStopped: true })
+		);
+	});
+
+	it('finishes a first deploy, which has nothing to go back to', async () => {
+		setCurrentRelease(row.id, null, db);
+		cut(fresh, true);
+		noteCutDeploys(db, now);
+		const start = job(() => Promise.resolve());
+		const { agent, calls } = agentWith(up);
+		await tendRecoveries(deps(agent, start));
+		expect(start).toHaveBeenCalledWith(
+			'app',
+			row.id,
+			expect.objectContaining({ kind: 'resume', releaseDir: fresh })
+		);
+		expect(calls.some((c) => c.op === 'fs.delete')).toBe(false);
+	});
+
+	it('says so when the app does not come back, until a deploy succeeds', async () => {
+		// regression: it counted as recovered as soon as the rollback was started
+		cut(fresh, true);
+		noteCutDeploys(db, now);
+		const start = job(() => Promise.reject(new Error('health check failed')));
+		await tendRecoveries(deps(agentWith(up).agent, start));
+		expect(recoveryView(row.id, db)).toMatchObject({
+			state: 'failed',
+			error: expect.stringContaining('health check failed') as string
+		});
+		expect(events()).toMatchObject([{ severity: 'critical', state: 'firing' }]);
+		// not tried over and over: the user decides
+		await tendRecoveries(deps(agentWith(up).agent, start));
+		expect(start).toHaveBeenCalledTimes(1);
+		const outcome = { id: 1, releaseDir: fresh, commit: null, error: null };
+		deployEnded(row.id, { ...outcome, status: 'failed' }, db);
+		expect(recoveryView(row.id, db)).not.toBeNull();
+		deployEnded(row.id, { ...outcome, status: 'ok' }, db);
+		expect(recoveryView(row.id, db)).toBeNull();
+		expect(events()).toMatchObject([{ state: 'resolved' }]);
+	});
+
+	it('keeps what it noted first when the panel stops again in the middle', async () => {
+		cut(fresh, true, false);
+		noteCutDeploys(db, now);
+		closeDeploys();
+		// the rollback the recovery started was cut too
+		cut(old, true, true);
+		noteCutDeploys(db, now);
+		expect(recoveryOf(row.id, db)).toMatchObject({
+			releaseDir: fresh,
+			previous: old,
+			wasRunning: false,
+			state: 'waiting'
+		});
+	});
+});

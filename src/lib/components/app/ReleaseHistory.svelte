@@ -29,9 +29,11 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { RowActions } from '#lib/row-actions.svelte.js';
 	import { act } from '#lib/action-url.js';
+	import DbChangeNotice from '#lib/components/app/DbChangeNotice.svelte';
+	import type { DbChange } from '#lib/apps.js';
 
-	type Status = 'running' | 'ok' | 'failed' | 'rolled_back';
-	type Kind = 'git' | 'archive' | 'rollback' | 'restore';
+	type Status = 'running' | 'ok' | 'failed' | 'rolled_back' | 'cancelled';
+	type Kind = 'git' | 'archive' | 'rollback' | 'restore' | 'resume';
 	type Release = {
 		id: number;
 		kind: Kind;
@@ -45,6 +47,8 @@
 		/** Whether the release directory still exists and how much it takes (apps only). */
 		onDisk?: boolean;
 		bytes?: number | null;
+		/** What the deploy did to the app's databases (apps only). */
+		dbChange?: DbChange | null;
 	};
 	/** A release directory without a deploy record (leftover of an interrupted run). */
 	type OrphanDir = { name: string; path: string; bytes: number | null; mtime: string };
@@ -118,25 +122,38 @@
 		git: m.sites_release_kind_git,
 		archive: m.sites_release_kind_archive,
 		rollback: m.sites_release_kind_rollback,
-		restore: m.sites_release_kind_restore
+		restore: m.sites_release_kind_restore,
+		resume: m.sites_release_kind_resume
 	};
 	const statusLabels: Record<Status, () => string> = {
 		running: m.sites_release_status_running,
 		ok: m.sites_release_status_ok,
 		failed: m.sites_release_status_failed,
-		rolled_back: m.sites_release_status_rolled_back
+		rolled_back: m.sites_release_status_rolled_back,
+		cancelled: m.sites_release_status_cancelled
 	};
 	const statusTones: Record<Status, Tone> = {
 		running: 'info',
 		ok: 'ok',
 		failed: 'err',
-		rolled_back: 'warn'
+		rolled_back: 'warn',
+		cancelled: 'muted'
 	};
 	// the newest successful release that points at the live directory is the current one
 	const currentId = $derived(
 		releases.find((r) => r.status === 'ok' && r.releaseDir !== null && r.releaseDir === current)?.id
 	);
 	const isCurrent = (r: Release): boolean => r.id === currentId;
+	/** Database changes of the deploys made after the one to go back to, up to the live one. */
+	const changesSince = $derived(
+		rollbackTo === null
+			? []
+			: releases.flatMap((r) =>
+					r.id > rollbackTo!.id && r.dbChange && r.status !== 'running'
+						? [{ id: r.id, at: r.startedAt, change: r.dbChange }]
+						: []
+				)
+	);
 	const canRollback = (r: Release): boolean =>
 		r.status === 'ok' && r.kind !== 'rollback' && r.releaseDir !== null && r.releaseDir !== current;
 
@@ -406,5 +423,7 @@
 		fields={{ releaseDir: rollbackTo.releaseDir ?? '' }}
 		submitLabel={m.sites_rollback_submit()}
 		onsuccess={(data: Record<string, unknown>) => onjob(String(data.jobId))}
-	/>
+	>
+		{#if changesSince.length > 0}<DbChangeNotice changes={changesSince} />{/if}
+	</FormDialog>
 {/if}

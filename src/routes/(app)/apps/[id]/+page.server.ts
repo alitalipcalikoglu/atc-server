@@ -18,6 +18,8 @@ import {
 	ownApp,
 	processAction,
 	recipeAction,
+	backupBeforeAction,
+	strictHealthAction,
 	rollbackAction,
 	sourceAction,
 	updateAppAction
@@ -47,10 +49,13 @@ import { listPackageScripts } from '#lib/server/app-scripts.js';
 import { listReleaseDirs, orphanDirs, totalBytes } from '#lib/server/release-dirs.js';
 import { linkedSite } from '#lib/server/container-sites.js';
 import { listSites } from '#lib/server/sites.js';
-import { archiveSource, diskLimitValue, joinArgs, memoryToMb } from '#lib/apps.js';
+import { archiveSource, diskLimitValue, healthNote, joinArgs, memoryToMb } from '#lib/apps.js';
 import { deployHookActions, hookView } from '#lib/server/deploy-hook-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
+
+import { databaseSteps, parseDbChange } from '#lib/server/deploy-db.js';
+import { recoveryView } from '#lib/server/deploy-recovery.js';
 
 const TABS = ['overview', 'deploy', 'releases', 'logs', 'env', 'files', 'settings'] as const;
 const LOG_LINES = 200;
@@ -150,6 +155,11 @@ export const load: PageServerLoad = async (event) => {
 				: archiveSource(row.currentRelease !== null),
 		recipe: tab === 'deploy' ? appRecipe(row) : [],
 		startAfterDeploy: row.startAfterDeploy,
+		backupBeforeDeploy: row.backupBeforeDeploy,
+		dbSteps:
+			tab === 'deploy' ? databaseSteps(appRecipe(row), scripts ?? [], row.script === '') : [],
+		recovery: recoveryView(row.id),
+		health: healthNote(row),
 		startedWith: tab === 'deploy' ? lastStartedWith(row.id) : null,
 		lastCommit: tab === 'deploy' ? lastOkCommit(row.id, 'app') : null,
 		hook: tab === 'deploy' ? hookView('app', row.id, event.url.origin) : null,
@@ -165,6 +175,7 @@ export const load: PageServerLoad = async (event) => {
 						releaseDir: d.releaseDir,
 						commit: d.commit,
 						error: d.error,
+						dbChange: parseDbChange(d.dbChange),
 						onDisk: dirOf(d.releaseDir) !== undefined,
 						bytes: dirOf(d.releaseDir)?.bytes ?? null
 					}))
@@ -212,6 +223,8 @@ export const actions: Actions = {
 	update: updateAppAction,
 	env: envAction,
 	recipe: recipeAction,
+	backupBefore: backupBeforeAction,
+	strictHealth: strictHealthAction,
 	source: sourceAction,
 	check: checkAction,
 	deploy: deployAction,

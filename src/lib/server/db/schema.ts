@@ -176,11 +176,15 @@ export const app = sqliteTable('app', {
 	healthTimeoutMs: integer('health_timeout_ms').notNull().default(30_000),
 	/** The status codes the health check accepts (`200-399`, `200,204`); see `parseStatusList`. */
 	healthStatuses: text('health_statuses').notNull().default('200-399'),
+	/** The code the last health check got; null before the first one. */
+	healthCode: integer('health_code'),
 	maxMemory: text('max_memory'),
 	/** Hard disk limit of the app user (kernel user quota), in MiB; null = none. */
 	diskLimitMb: integer('disk_limit_mb'),
 	/** A deploy ends by starting the new release; off: it is prepared and linked, the user starts it. */
 	startAfterDeploy: integer('start_after_deploy', { mode: 'boolean' }).notNull().default(true),
+	/** Saves the app's databases before the steps of a deploy run. */
+	backupBeforeDeploy: integer('backup_before_deploy', { mode: 'boolean' }).notNull().default(false),
 	/** Release directory currently linked as `current`. */
 	currentRelease: text('current_release'),
 	createdAt: text('created_at').notNull(),
@@ -194,8 +198,11 @@ export const deploy = sqliteTable(
 		id: integer('id').primaryKey({ autoIncrement: true }),
 		targetKind: text('target_kind', { enum: ['app', 'site'] }).notNull(),
 		targetId: text('target_id').notNull(),
-		kind: text('kind', { enum: ['git', 'archive', 'rollback', 'restore'] }).notNull(),
-		status: text('status', { enum: ['running', 'ok', 'failed', 'rolled_back'] }).notNull(),
+		/** `resume`: a first deploy the panel's stop cut short, started from where it was. */
+		kind: text('kind', { enum: ['git', 'archive', 'rollback', 'restore', 'resume'] }).notNull(),
+		status: text('status', {
+			enum: ['running', 'ok', 'failed', 'rolled_back', 'cancelled']
+		}).notNull(),
 		actor: text('actor').notNull(),
 		startedAt: text('started_at').notNull(),
 		finishedAt: text('finished_at'),
@@ -205,10 +212,38 @@ export const deploy = sqliteTable(
 		ref: text('ref'),
 		/** Plain-text log, capped at 512 KiB. */
 		log: text('log').notNull().default(''),
-		error: text('error')
+		error: text('error'),
+		/** Set just before `current` moves: from here on a stop leaves something to put right. */
+		switchedAt: text('switched_at'),
+		/** Whether the app ran at that moment: going back does not start what was stopped. */
+		wasRunning: integer('was_running', { mode: 'boolean' }),
+		/** JSON `DbChange`: the steps that change a database, and what was saved before them. */
+		dbChange: text('db_change')
 	},
 	(t) => [index('deploy_target_idx').on(t.targetKind, t.targetId, t.startedAt)]
 );
+
+/**
+ * A deploy the panel's stop cut short, until the app is put right: kept here so that neither an agent
+ * that is late nor another stop of the panel makes it forgotten. One per app; `failed` stays until
+ * the next deploy that succeeds.
+ */
+export const deployRecovery = sqliteTable('deploy_recovery', {
+	appId: text('app_id')
+		.primaryKey()
+		.references(() => app.id, { onDelete: 'cascade' }),
+	/** The release the cut deploy was making. */
+	releaseDir: text('release_dir').notNull(),
+	/** The release that was live; null for a first deploy. */
+	previous: text('previous'),
+	switched: integer('switched', { mode: 'boolean' }).notNull(),
+	wasRunning: integer('was_running', { mode: 'boolean' }).notNull(),
+	state: text('state', { enum: ['waiting', 'running', 'failed'] }).notNull(),
+	attempts: integer('attempts').notNull().default(0),
+	nextAt: text('next_at').notNull(),
+	error: text('error'),
+	createdAt: text('created_at').notNull()
+});
 
 /**
  * Automatic deploy of an app or a static site on a git push: the push service calls

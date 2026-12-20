@@ -1,6 +1,6 @@
 // Which host ports are taken: published by containers, reserved by hosted apps, or simply in use.
 import { connect, createServer } from 'node:net';
-import { listApps } from '#lib/server/apps.js';
+import { allocatePort, listApps } from '#lib/server/apps.js';
 
 /** Whether something listens on a TCP port of this server. Privileged ports cannot be bound by the
  * panel account, so a refused bind falls back to a connection attempt. */
@@ -30,5 +30,15 @@ export const containerPorts = (containers: readonly PortRow[], proto?: string): 
 	containers.flatMap((c) =>
 		c.ports.flatMap((p) => (p.host && (!proto || p.proto === proto) ? [p.host] : []))
 	);
+
+/** Ports of the range something else listens on, as far as the first free one: what a new app skips. */
+export async function busyPorts(taken: readonly number[]): Promise<number[]> {
+	const busy: number[] = [];
+	for (;;) {
+		const port = allocatePort([...taken, ...busy]);
+		if (!(await portListening(port))) return busy;
+		busy.push(port);
+	}
+}
 
 export const appPorts = (): number[] => listApps().map((a) => a.port);

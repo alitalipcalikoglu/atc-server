@@ -131,11 +131,18 @@ export async function deleteStackAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
 	const parsed = await parseForm(
 		event.request,
-		z.object({ name: nameField, removeVolumes: z.enum(['1']).optional() }).strict()
+		z
+			.object({
+				name: nameField,
+				removeVolumes: z.enum(['1']).optional(),
+				forget: z.enum(['1']).optional()
+			})
+			.strict()
 	);
 	if (!parsed.data) return invalid('deleteStack', m.docker_error_invalid());
 	const { name } = parsed.data;
 	const removeVolumes = parsed.data.removeVolumes === '1';
+	const forget = parsed.data.forget === '1';
 	try {
 		const row = getStack(name);
 		const outcome = startAudited(
@@ -143,9 +150,9 @@ export async function deleteStackAction(event: RequestEvent): Promise<Outcome> {
 			AREA,
 			'stack.delete',
 			name,
-			() => deleteStack(row, removeVolumes),
+			() => deleteStack(row, removeVolumes, { forget }),
 			m.docker_stack_error_running(),
-			{ removeVolumes }
+			{ removeVolumes, forget }
 		);
 		return outcome.ok ? { ...outcome, name } : outcome;
 	} catch (e) {

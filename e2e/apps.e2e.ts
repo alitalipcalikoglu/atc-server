@@ -1,4 +1,4 @@
-import { auditActions, sideBySide } from './auth';
+import { auditActions, sideBySide, withDb } from './auth';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { noHorizontalOverflow } from './auth';
 import { expect, hydrated, ownTest, expectSteady } from './fixtures';
@@ -772,14 +772,13 @@ ownTest(
 
 		await page.getByRole('tab', { name: 'Sürümler' }).click();
 		await expect(page).toHaveURL(/tab=releases$/);
-		await expect(page.getByTestId('releases-disk')).toContainText('3 sürüm klasörü');
+		// what the failed deploy fetched is gone already: the live release and the unrecorded one
+		await expect(page.getByTestId('releases-disk')).toContainText('2 sürüm klasörü');
 		const rows = page.getByTestId('release-row');
 		await expect(rows).toHaveCount(2);
 		const current = rows.filter({ has: page.getByTestId('release-current') });
 		const failed = page.locator('[data-testid="release-row"][data-status="failed"]');
 		await expect(failed).toHaveCount(1);
-		if (project(t) === 'desktop')
-			await expect(failed.getByTestId('release-size')).toContainText('2.0 KB');
 		await expectNoOverflow(page);
 
 		// "Files…" opens the release directory in a dialog that is URL state
@@ -801,7 +800,6 @@ ownTest(
 		await page.getByRole('button', { name: 'Başarısız sürümleri sil…' }).click();
 		const confirm = page.getByRole('alertdialog');
 		await expect(confirm).toContainText('1 başarısız dağıtım kaydı');
-		await expect(confirm).toContainText('2.0 KB');
 		await confirm.getByRole('button', { name: 'Sil', exact: true }).click();
 		await expect(page.getByText('1 başarısız sürüm silindi')).toBeVisible();
 		await expect(rows).toHaveCount(1);
@@ -821,6 +819,76 @@ ownTest(
 		await expect(page.getByTestId('releases-disk')).toContainText('1 sürüm klasörü');
 		expect(auditActions()).toContain('apps.deleteFailedReleases');
 		expect(auditActions()).toContain('apps.deleteOrphanDirs');
+	}
+);
+
+ownTest(
+	'saves the database before a deploy and says so before going back',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		const id = await createApp(page, `Data ${project(t)}`);
+		await page.getByRole('button', { name: 'Adım ekle' }).click();
+		const step = page.getByTestId('recipe-step').last();
+		await step.getByLabel('Adım adı').fill('schema');
+		await step.getByLabel('Komut').fill('npx prisma migrate deploy');
+		await page.getByRole('button', { name: 'Adımları kaydet' }).dispatchEvent('click');
+		// the step is recognised, the backup is suggested and stays off until switched on
+		await expect(page.getByText('Bu dağıtım veritabanını değiştiriyor (schema)')).toBeVisible();
+		const backup = page.getByRole('switch', { name: 'Dağıtımdan önce veritabanını yedekle' });
+		await expect(backup).not.toBeChecked();
+		await deployFromGit(page);
+		await backup.click();
+		await expect(page.getByText('Dağıtımlardan önce veritabanı yedeklenecek.')).toBeVisible();
+		await expect(backup).toBeChecked();
+		await page.waitForTimeout(1100);
+		await deployFromGit(page);
+		await expectNoOverflow(page);
+
+		await page.getByRole('tab', { name: 'Sürümler' }).click();
+		await rowMenu(page.getByTestId('release-row').last(), 'Geri al…');
+		const note = page.getByRole('dialog').getByTestId('rollback-db');
+		await expect(note).toContainText('Veritabanı bu sürüme dönmez');
+		await expect(note).toContainText('schema');
+		await expect(note).toContainText('data/app.db');
+		await expect(note).toContainText(`/srv/apps/${id}/shared/.before-deploy/`);
+		await expectNoOverflow(page);
+		await page.keyboard.press('Escape');
+		expect(auditActions()).toContain('apps.backupBefore');
+	}
+);
+
+ownTest(
+	'points at a loose health check and at a cut deploy that could not be put right',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		const id = await createApp(page, `Loose ${project(t)}`);
+		withDb((db) => {
+			db.prepare(
+				`UPDATE app SET health_path = '/', health_statuses = '200-499', health_code = 200 WHERE id = ?`
+			).run(id);
+			db.prepare(
+				`INSERT INTO deploy_recovery (app_id, release_dir, switched, was_running, state, next_at, error, created_at)
+				 VALUES (?, ?, 1, 1, 'failed', ?, 'health check failed', ?)`
+			).run(id, `/srv/apps/${id}/releases/x`, '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z');
+		});
+		await page.goto('/apps');
+		await expect(appRow(page, id)).toContainText('Sağlık denetimi gevşek');
+		await page.goto(`/apps/${id}`);
+		const cut = page.getByTestId('deploy-recovery');
+		await expect(cut).toContainText('Yarım kalan dağıtım toparlanamadı');
+		await expect(cut).toContainText('health check failed');
+		const loose = page.getByTestId('health-loose');
+		await expect(loose).toContainText('Son dağıtımda 200 döndü');
+		await expectNoOverflow(page);
+		await loose.getByRole('button', { name: '200-399 yap…' }).click();
+		await page.getByRole('alertdialog').getByRole('button', { name: '200-399 yap' }).click();
+		await expect(loose).toHaveCount(0);
+		// a deploy that succeeds ends the warning
+		await cut.getByRole('link', { name: 'Dağıtım sekmesini aç' }).click();
+		await deployFromGit(page);
+		await expect(cut).toHaveCount(0);
 	}
 );
 

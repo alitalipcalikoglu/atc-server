@@ -254,7 +254,12 @@ export function uniqueId(name: string, rows: readonly Pick<AppRow, 'id' | 'user'
 }
 
 /** Inserts the row (port allocated, env encrypted). The directory and user are made by `provisionApp`. */
-export function createApp(input: AppInput, db: Db = getDb()): AppRow {
+export function createApp(
+	input: AppInput,
+	db: Db = getDb(),
+	/** Ports something on the server listens on (`busyPorts`). */
+	busy: readonly number[] = []
+): AppRow {
 	const rows = listApps(db);
 	const id = uniqueId(input.name, rows);
 	const now = new Date().toISOString();
@@ -271,7 +276,7 @@ export function createApp(input: AppInput, db: Db = getDb()): AppRow {
 			args: JSON.stringify(input.args),
 			execMode: input.execMode,
 			instances: input.instances,
-			port: allocatePort(rows.map((r) => r.port)),
+			port: allocatePort([...rows.map((r) => r.port), ...busy]),
 			envEnc: encryptSecret(JSON.stringify(input.env)),
 			recipe: JSON.stringify(input.recipe),
 			sharedPaths: JSON.stringify(input.sharedPaths),
@@ -333,6 +338,13 @@ export function setStartAfterDeploy(id: string, on: boolean, db: Db = getDb()): 
 		.run();
 }
 
+export function setBackupBeforeDeploy(id: string, on: boolean, db: Db = getDb()): void {
+	db.update(app)
+		.set({ backupBeforeDeploy: on, updatedAt: new Date().toISOString() })
+		.where(eq(app.id, id))
+		.run();
+}
+
 export function setCurrentRelease(id: string, releaseDir: string | null, db: Db = getDb()): void {
 	db.update(app)
 		.set({ currentRelease: releaseDir, updatedAt: new Date().toISOString() })
@@ -348,7 +360,10 @@ export function deleteDeployRows(ids: readonly number[], db: Db = getDb()): void
 /** Deletes the row and detaches sites that pointed at it (they keep their domains, disabled). */
 export function deleteAppRow(id: string, db: Db = getDb()): void {
 	db.update(site).set({ appId: null, enabled: false }).where(eq(site.appId, id)).run();
-	db.delete(deploy).where(eq(deploy.targetId, id)).run();
+	// a site may have the same id: its history is its own
+	db.delete(deploy)
+		.where(and(eq(deploy.targetKind, 'app'), eq(deploy.targetId, id)))
+		.run();
 	// the resource history went with the app row before it moved to the shared usage table
 	removeUsage('app', id, db);
 	removeRule('app', id, db);
@@ -369,7 +384,10 @@ const deploySummary = {
 	releaseDir: deploy.releaseDir,
 	commit: deploy.commit,
 	ref: deploy.ref,
-	error: deploy.error
+	error: deploy.error,
+	switchedAt: deploy.switchedAt,
+	wasRunning: deploy.wasRunning,
+	dbChange: deploy.dbChange
 };
 /** As `limit` of listDeploySummaries: every record. */
 export const ALL_DEPLOYS = 10_000;

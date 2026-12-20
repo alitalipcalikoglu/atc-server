@@ -54,9 +54,10 @@ import { loginPath } from '#lib/server/auth/next-page.js';
 import { apiAuth } from '#lib/server/api/auth.js';
 import { registerMaintenance } from '#lib/server/maintenance.js';
 import { setJobStore } from '#lib/server/jobs.js';
-import { dbJobStore, interruptOnBoot, runningDeploys } from '#lib/server/job-store.js';
+import { dbJobStore, interruptOnBoot } from '#lib/server/job-store.js';
 import { recoverSwaps } from '#lib/server/container-swap.js';
-import { recoverInterruptedDeploys } from '#lib/server/deploy-jobs.js';
+import { deployHooks } from '#lib/server/deploy-jobs.js';
+import { deployEnded, noteCutDeploys, tendRecoveries } from '#lib/server/deploy-recovery.js';
 import { resumeQueueOnBoot } from '#lib/server/job-queue.js';
 // registers its queue handler: queued pushes start again after a restart
 import '#lib/server/deploy-hooks.js';
@@ -81,7 +82,10 @@ if (!building && !preflight) {
 	startSelfSampler();
 	startSampler();
 	closeInterruptedRuns();
-	const cutDeploys = runningDeploys();
+	noteCutDeploys();
+	deployHooks.finished.push((target, _name, outcome, id) => {
+		if (target === 'app') deployEnded(id, outcome);
+	});
 	interruptOnBoot();
 	setJobStore(dbJobStore());
 	resumeQueueOnBoot();
@@ -110,7 +114,7 @@ if (!building && !preflight) {
 			void recoverSwaps().catch((err: unknown) =>
 				log.warn({ err }, 'docker: interrupted container replacements not checked')
 			);
-			void recoverInterruptedDeploys(cutDeploys).catch((err: unknown) =>
+			void tendRecoveries().catch((err: unknown) =>
 				log.error({ err }, 'deploy: interrupted deploys not recovered')
 			);
 		}

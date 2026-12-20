@@ -331,7 +331,7 @@ export async function installTemplate(
 			await applyCaddy();
 		} catch (e) {
 			if (site) deleteSite(site.id, db);
-			deleteStack(row, false);
+			deleteStack(row, false, { forget: true });
 			throw new StoreError('domain', e instanceof Error ? e.message : String(e));
 		}
 	}
@@ -550,18 +550,20 @@ export function updateInstall(
 	);
 }
 
-/** The site made at install goes first, then `down` (with the volumes when asked) and the files. */
-export async function removeInstall(
-	row: InstallRow,
-	removeData: boolean,
-	db: Db = getDb()
-): Promise<Job> {
-	if (row.siteId && getSite(row.siteId, db)) {
-		deleteSite(row.siteId, db);
-		await applyCaddy();
-	}
-	db.delete(storeInstall).where(eq(storeInstall.stack, row.stack)).run();
-	return deleteStack(getStack(row.stack), removeData);
+/**
+ * `down` (with the volumes when asked), then the site made at install and the files. An app that
+ * cannot be stopped keeps its site and its place in the store.
+ */
+export function removeInstall(row: InstallRow, removeData: boolean, db: Db = getDb()): Job {
+	return deleteStack(getStack(row.stack), removeData, {
+		removed: async () => {
+			if (row.siteId && getSite(row.siteId, db)) {
+				deleteSite(row.siteId, db);
+				await applyCaddy();
+			}
+			db.delete(storeInstall).where(eq(storeInstall.stack, row.stack)).run();
+		}
+	});
 }
 
 // ---- updates of the images -------------------------------------------------------------------------

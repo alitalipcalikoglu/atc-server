@@ -2,7 +2,7 @@
 // panel; `docker compose` runs through the agent as a job (up/down/pull/restart), the containers
 // show up in the container list under the project label.
 import { eq } from 'drizzle-orm';
-import { agent } from '#lib/server/agent/client.js';
+import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { stack } from '#lib/server/db/schema.js';
@@ -14,6 +14,7 @@ import {
 } from '#lib/server/docker.js';
 import { followContainers } from '#lib/server/container-sites.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
+import * as m from '#lib/paraglide/messages.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
 
 export const STACKS_DIR = () => `${config.DATA_DIR}/stacks`;
@@ -255,8 +256,17 @@ function fakeStack(name: string, verb: StackVerb, emit: (line: string) => void):
 	for (const s of services) emit(`Container ${name}-${s}-1 ${done}`);
 }
 
-/** `down` (optionally with volumes), then the directory and the row go. */
-export function deleteStack(row: StackRow, removeVolumes: boolean): Job {
+/**
+ * `down` (optionally with volumes), then the directory and the row go. When `down` fails the stack
+ * stays in the list, or its containers would run on with nothing to manage them by; `forget` gives
+ * it up all the same. `removed` runs once the containers are gone, before the record is.
+ */
+export function deleteStack(
+	row: StackRow,
+	removeVolumes: boolean,
+	opts: { forget?: boolean; via?: AgentLike; removed?: () => void | Promise<void> } = {}
+): Job {
+	const via = opts.via ?? agent;
 	return startJob(
 		`${STACK_JOB}:${row.name}`,
 		async (emit) => {
@@ -265,17 +275,20 @@ export function deleteStack(row: StackRow, removeVolumes: boolean): Job {
 				fakeComposeDown(row.name);
 				fakeCompose().delete(row.name);
 			} else {
-				await agent
+				await via
 					.call(
 						'docker.compose',
 						{ project: row.name, dir: row.dir, file: STACK_FILE, verb: 'down', removeVolumes },
 						{ timeoutMs: 30 * 60_000, onEvent: (_event, data) => emit(lineOf(data)) }
 					)
-					.catch((e: unknown) =>
-						emit(`down failed: ${e instanceof Error ? e.message : String(e)}`)
-					);
-				await agent.call('fs.delete', { paths: [row.dir], recursive: true }, { timeoutMs: 60_000 });
+					.catch((e: unknown) => {
+						const why = e instanceof Error ? e.message : String(e);
+						emit(`down failed: ${why}`);
+						if (!opts.forget) throw new Error(m.stacks_error_down({ why }));
+					});
+				await via.call('fs.delete', { paths: [row.dir], recursive: true }, { timeoutMs: 60_000 });
 			}
+			await opts.removed?.();
 			getDb().delete(stack).where(eq(stack.name, row.name)).run();
 			emit(`Removed ${row.name}`);
 			await followContainers();

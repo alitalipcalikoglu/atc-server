@@ -267,3 +267,16 @@ Kullanıcının istediği iki taramanın (sabit metinler; yol, port, adres ve s�
 | 53n kullanıcı bildirdi | Günlük sekmesi (`?tab=journal`, `loadJournal`); terminal oturum listesi ve dosya listesi sabit yükseklikte kayar; iş bitince `JobDialog` sayfayı yeniler; aynı imaj başka kimlikle güncelleme sayılmaz (`sameImage`); Panel, Sunucu, Ayarlar açıklama satırı |
 | 53o testler etkiye göre | `scripts/affected-tests.mjs` (+ `affected-tests.test.mjs`), `npm run test:affected`; yerel kapı yalnız etkilenen tarayıcı testlerini koşar, tam koşu CI'da |
 | 53p 1.34.1 kullanıcı bildirdi | günlükte her saniye tekrar eden transient birim satırı (ajan yalnız durum değişikliği satırlarına bakar), güncelleme penceresinde Kapat/Yenile tek satırda |
+
+## Faz 54: dağıtım güvenliği (2026-12-20)
+
+| Madde | Çıktı |
+| --- | --- |
+| 54a geçişten önceki hata | `switched_at`, `was_running` (0044); çalışan sürüme dokunulmaz, klasör silinir, ilk dağıtımda süreç kaldırılır |
+| 54b durdurma | `cancellable` dağıtım işi, sonuç `cancelled`, bildirimsiz |
+| 54c yarıda kalan dağıtım | `deploy-recovery.ts`, `deploy_recovery` tablosu, `deploy.recovery` olayı, uygulama sayfasında uyarı |
+| 54d veritabanı | `deploy-db.ts`: adımları tanıma, dağıtımdan önce yedek, `DbChangeNotice` |
+| 54e süreç ayarları | `start-plan.ts` ayarları her başlatma biçimine uygular; ajan alt süreçleri ölçer (`treeMemory`, `watchLimits`); süreç başına günlük |
+| 54f sağlık kodları | `health_code`, `healthNote`, tek tıkla 200-399 |
+| 54g yığın silme | durmayan yığın listede kalır; `forget` |
+| 54h port, kaynak, geçmiş | `busyPorts`, dal değişince hesap korunur, site geçmişi ayrı |

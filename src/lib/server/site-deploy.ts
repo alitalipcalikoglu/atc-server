@@ -14,6 +14,7 @@ import {
 	gitSshCommand,
 	makeStepRunner,
 	LOG_CAP,
+	failedReleases,
 	pruneStep,
 	releaseName,
 	switchSteps,
@@ -152,16 +153,25 @@ export async function runSiteDeploy(
 			emit(`-- rollback to ${releaseDir}`);
 		}
 		await assertOwnFiles(agent, releaseDir);
-		await runSteps('switch', switchSteps(dir, releaseDir));
+		if (opts.signal?.aborted) throw new Error('stopped');
+		// from here on it is live: the last steps are not cut in the middle
+		const unbroken = makeStepRunner({ agent, user: SITE_USER, dir, emit });
+		await unbroken('switch', switchSteps(dir, releaseDir));
 		if (opts.kind !== 'rollback')
-			await runSteps('prune', [pruneStep(getMaintenance(db).appReleases)]).catch((e: Error) =>
-				emit(`-- prune skipped: ${e.message}`)
-			);
+			await unbroken('prune', [
+				pruneStep(getMaintenance(db).appReleases, failedReleases('site', row.id, releaseDir, db))
+			]).catch((e: Error) => emit(`-- prune skipped: ${e.message}`));
 		emit('== done');
 	} catch (e) {
-		error = e instanceof Error ? e.message : String(e);
+		const stopped = opts.signal?.aborted === true;
+		error = stopped ? 'stopped by the user' : e instanceof Error ? e.message : String(e);
 		emit(`!! ${error}`);
-		status = 'failed';
+		status = stopped ? 'cancelled' : 'failed';
+		// the switch is the last thing that can fail: what is served was not touched
+		if (opts.kind !== 'rollback')
+			await agent
+				.call('fs.delete', { paths: [releaseDir], recursive: true }, { timeoutMs: 300_000 })
+				.catch(() => undefined);
 	}
 	db.update(deploy)
 		.set({ status, finishedAt: now().toISOString(), commit, log: log.join('\n'), error })

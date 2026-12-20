@@ -15,6 +15,7 @@
 		statusKey,
 		statusTone,
 		type AppSummary,
+		type HealthNote,
 		type ProcessRow
 	} from '#lib/apps.js';
 	import { statusLabels } from '#lib/apps-labels.js';
@@ -33,6 +34,7 @@
 		currentRelease,
 		sites,
 		writes,
+		health,
 		memoryWarnPercent,
 		disk = null
 	}: {
@@ -43,6 +45,8 @@
 		sites: readonly LinkedSite[];
 		/** Folders the running app writes into its release (lost on the next deploy). */
 		writes: readonly { path: string; files: number }[];
+		/** Set while the app still counts an answer of 404 as healthy. */
+		health: HealthNote | null;
 		/** Share of the restart limit that sends the memory warning. */
 		memoryWarnPercent: number;
 		/** Use against the app's disk limit, when it has one and quota counts it. */
@@ -80,6 +84,31 @@
 	{@const k = statusKey(proc)}
 	<StatusBadge tone={statusTone(k)} text={statusLabels[k]()} />
 {/snippet}
+
+{#if health}
+	<Notice tone="warn" title={m.apps_health_loose_title()} testid="health-loose">
+		<p>
+			{health.code === null
+				? m.apps_health_loose_unknown()
+				: health.fits
+					? m.apps_health_loose_fits({ code: health.code })
+					: m.apps_health_loose_bad({ code: health.code })}
+		</p>
+		{#if health.fits}
+			<div class="mt-2">
+				<ConfirmForm
+					action={act('strictHealth')}
+					fields={{}}
+					label={m.apps_health_strict()}
+					title={m.apps_health_strict_title({ name: app.name })}
+					description={m.apps_health_strict_desc()}
+					confirmLabel={m.apps_health_strict_submit()}
+					done={() => m.apps_health_strict_done()}
+				/>
+			</div>
+		{/if}
+	</Notice>
+{/if}
 
 {#if writes.length}
 	<Notice tone="warn" title={m.apps_writes_title()} testid="release-writes">
