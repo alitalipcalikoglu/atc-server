@@ -70,6 +70,7 @@ describe('sseResponse', () => {
 
 	// regression (49ak): keepalives were written past the queue limit of a client that read nothing
 	it('adds no keepalive to a full queue and ends a stream whose client stays stalled', async () => {
+		vi.useFakeTimers();
 		let send!: (event: string, data: unknown) => void;
 		let cleaned = false;
 		const res = sseResponse(
@@ -81,11 +82,12 @@ describe('sseResponse', () => {
 			{ latest: ['stats'], maxQueued: 200, keepaliveMs: 20 }
 		);
 		send('stats', { big: 'x'.repeat(300) });
-		await new Promise((ok) => setTimeout(ok, 30));
+		vi.advanceTimersByTime(20);
 		// one keepalive interval with a full queue: still open, nothing added
 		expect(cleaned).toBe(false);
-		await new Promise((ok) => setTimeout(ok, 40));
+		vi.advanceTimersByTime(20);
 		expect(cleaned).toBe(true);
+		vi.useRealTimers();
 		const text = await new Response(res.body).text();
 		expect(text).not.toContain('keepalive');
 	});
