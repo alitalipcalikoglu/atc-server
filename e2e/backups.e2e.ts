@@ -710,6 +710,30 @@ ownTest('the repository dialog adds a remote disk with the disks page form', asy
 	await expect(row).toHaveCount(0);
 });
 
+// 1.36.0: what stops for a moment during a backup is chosen per app, stack and container
+ownTest('chooses what stops during a backup and keeps the choice', async ({ own }, t) => {
+	ownTest.skip(t.project.name !== 'desktop', 'one shared plan');
+	const { page } = own;
+	await page.goto('/backups?tab=plan');
+	const card = page
+		.locator('[data-slot=card]')
+		.filter({ has: page.getByRole('heading', { name: 'Yedek sırasında durdurma' }) });
+	await expect(card).toContainText('en çok');
+	const first = card.getByRole('switch').first();
+	await expect(first).toBeVisible();
+	const name = (await first.getAttribute('aria-label')) ?? '';
+	expect(name).not.toBe('');
+	await expect(first).not.toBeChecked();
+	await first.click();
+	await expect(page.getByText(`${name} yedek alınırken kısa süre durdurulacak.`)).toBeVisible();
+	await page.reload();
+	await expect(card.getByRole('switch', { name, exact: true })).toBeChecked();
+	await card.getByRole('switch', { name, exact: true }).click();
+	await expect(page.getByText(`${name} yedek alınırken çalışmaya devam edecek.`)).toBeVisible();
+	await page.reload();
+	await expect(card.getByRole('switch', { name, exact: true })).not.toBeChecked();
+});
+
 ownTest('cleans up: schedule off, database deleted', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake host state');
 	const { page } = own;
