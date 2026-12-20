@@ -792,6 +792,7 @@
 	"files_col_owner": "Sahip",
 	"files_col_mode": "İzinler",
 	"files_list_title": "Klasör içeriği",
+	"files_unsorted_note": "Bu klasörde {max} öğeden fazlası var: sunucu belleğini korumak için liste sıralanmadan, diskte durdukları sırayla gösteriliyor. Aradığınızı bulmak için Ara'yı kullanın.",
 	"files_list_desc": "{count} öğe",
 	"files_open_terminal": "Bu dizinde terminal aç",
 	"files_table_label": "Dosyalar ve klasörler",

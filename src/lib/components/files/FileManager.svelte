@@ -46,7 +46,7 @@
 	} from '#lib/files.js';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { FsEntry } from '#lib/shared/agent/ops.js';
+	import { FS_SORT_MAX, type FsEntry } from '#lib/shared/agent/ops.js';
 	import type { FileListData } from '#lib/server/files-view.js';
 	import FileDialogs from './FileDialogs.svelte';
 	import UploadDialog from './UploadDialog.svelte';
@@ -96,7 +96,8 @@
 		loadError: null,
 		dir: null,
 		total: 0,
-		entries: []
+		entries: [],
+		sorted: true
 	});
 	let view = $state<FileListData | null>(null);
 	let loading = $state(false);
@@ -300,6 +301,11 @@
 						/>
 					</div>
 				</div>
+				{#if !data.sorted}
+					<Muted role="status" data-testid="files-unsorted">
+						{m.files_unsorted_note({ max: FS_SORT_MAX })}
+					</Muted>
+				{/if}
 				{#if data.entries.length === 0}
 					<EmptyState
 						icon={FolderIcon}

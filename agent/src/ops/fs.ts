@@ -1,13 +1,14 @@
 // File operations as root. Paths are absolute and normalized by the schema; symlinks are reported, not followed
 // for listing. Writes are atomic (temp + rename). Archives are extracted with zip-slip checks and an expansion cap.
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream, type WriteStream } from 'node:fs';
+import { createReadStream, createWriteStream, type Dirent, type WriteStream } from 'node:fs';
 import {
 	chmod,
 	chown,
 	lstat,
 	mkdir,
 	open,
+	opendir,
 	readdir,
 	readFile,
 	readlink,
@@ -23,7 +24,13 @@ import { defineOp, type OpContext } from './registry.ts';
 import { mountPoints, mountsWithin } from '../mounts.ts';
 import { exec } from '../exec.ts';
 import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
-import { DEFAULT_REPO_PATH, FS_LIST_MAX, type FsEntry } from '../../../src/lib/shared/agent/ops.ts';
+import {
+	DEFAULT_REPO_PATH,
+	FS_LIST_MAX,
+	FS_SORT_MAX,
+	type FsEntry,
+	type OpParams
+} from '../../../src/lib/shared/agent/ops.ts';
 import { sortEntries } from '../../../src/lib/shared/fs-sort.ts';
 import { mapLimit } from '../../../src/lib/shared/limit.ts';
 import { throwIfCancelled } from '../cancel.ts';
@@ -133,12 +140,50 @@ defineOp('fs.realpath', async ({ paths }) => ({
 	paths: await mapLimit(paths, LIST_STAT_PARALLEL, realPathOf)
 }));
 
-defineOp('fs.list', async (p) => {
+/** Entries read between two looks at whether the caller gave up. */
+const CANCEL_EVERY = 4096;
+
+/** One page of a directory (the fs.list op); `sortMax` is FS_SORT_MAX but for the tests. */
+export async function listDir(p: OpParams<'fs.list'>, sortMax = FS_SORT_MAX) {
 	const { path, hidden, sort = 'name', order = 'asc', offset = 0, limit = FS_LIST_MAX } = p;
-	const dirents = await readdir(path, { withFileTypes: true }).catch((e) => {
+	const dir = await opendir(path, { bufferSize: 256 }).catch((e) => {
 		throw fsError(e, path);
 	});
-	const shown = dirents.filter((d) => hidden || !d.name.startsWith('.'));
+	// entries kept while the directory may still fit the order; null once it did not
+	let kept: Dirent[] | null = [];
+	/** Names of the requested page in directory order (a directory past FS_SORT_MAX). */
+	const page: string[] = [];
+	const onPage = (i: number) => i >= offset && i < offset + limit;
+	let total = 0;
+	try {
+		for await (const d of dir) {
+			if (!hidden && d.name.startsWith('.')) continue;
+			if (kept) {
+				kept.push(d);
+				if (kept.length > sortMax) {
+					kept.forEach((k, i) => onPage(i) && page.push(k.name));
+					kept = null;
+				}
+			} else if (onPage(total)) page.push(d.name);
+			total++;
+			if (total % CANCEL_EVERY === 0) throwIfCancelled();
+		}
+	} catch (e) {
+		throw e instanceof AgentError ? e : fsError(e, path);
+	}
+	if (!kept) {
+		const entries = await mapLimit(page, LIST_STAT_PARALLEL, (name) => {
+			throwIfCancelled();
+			return entry(join(path, name)).catch(() => null);
+		});
+		return {
+			path,
+			total,
+			sorted: false,
+			entries: entries.filter((e): e is FsEntry => e !== null)
+		};
+	}
+	const shown = kept;
 	// sorted by name, the type from the directory itself is enough; by size or date every entry
 	// is stat'ed, a few at a time, keeping only what the order needs
 	const keys =
@@ -163,17 +208,20 @@ defineOp('fs.list', async (p) => {
 							: null;
 					})
 				).filter((k) => k !== null);
-	const page = sortEntries(keys, sort, order).slice(offset, offset + limit);
-	const entries = await mapLimit(page, LIST_STAT_PARALLEL, (k) => {
+	const sortedPage = sortEntries(keys, sort, order).slice(offset, offset + limit);
+	const entries = await mapLimit(sortedPage, LIST_STAT_PARALLEL, (k) => {
 		throwIfCancelled();
 		return entry(join(path, k.name)).catch(() => null);
 	});
 	return {
 		path,
 		total: keys.length,
+		sorted: true,
 		entries: entries.filter((e): e is FsEntry => e !== null)
 	};
-});
+}
+
+defineOp('fs.list', (p) => listDir(p));
 
 export function looksBinary(buf: Buffer): boolean {
 	const n = Math.min(buf.length, 8000);

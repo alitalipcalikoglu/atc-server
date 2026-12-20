@@ -369,3 +369,28 @@ Kullanıcının 15 maddelik incelemesinden. Her biri regresyon testli.
 | VPN geri alma | Eski işlemin geri alması daha yeni değişikliği ezebiliyordu | Karşılaştır-ve-yaz: yalnızca kendi yazdığı değer duruyorsa geri koyar |
 | Yarım VPN kurulumu | Sunucudaki WireGuard artığı kalıyordu | Panelde VPN yokken sunucuda bir parça varsa `vpn.remove`; açılışta da |
 | DNS | Zaman aşımına uğrayan çözümleme iş parçacığını tutmaya devam ediyordu | En fazla 2 eşzamanlı çözümleme, ad başına tek çözümleme, 64 bekleme sınırı |
+
+## 11. Faz 49: kilitler, taşma ve dev klasörler (2026-12-20)
+
+| Konu | Sorun | Çözüm |
+|---|---|---|
+| Dosya yolu kilitleri (49af) | Yollar metin olarak karşılaştırılıyordu; sembolik bağlantı ya da `//` ile aynı klasöre giden iki işlem çakışmıyordu | Ajanın `fs.realpath` işlemi: yol hem yazıldığı hâliyle hem diskteki gerçek yeriyle kilitlenir (olmayan yol: en yakın var olan üst klasörün gerçek yolu + kalan kısım). Ajana ulaşılamazsa yazılan yol yine kilitlenir |
+| Dolu önbellek ve kuyruklar (49ag) | Aynı anda çok fazla okuma (önbellek), dolu ağır iş sırası ya da ajanın dolu ağır işlem sırası sayfada 500 ya da "ajan çalışmıyor" olarak görünüyordu | Ortak `BusyError`/`isBusy` (`src/lib/server/busy.ts`): sayfa ve API cevabı 503 + `Retry-After: 5`, metin çevrili "birkaç saniye sonra yeniden deneyin"; Dosyalar sayfası bu durumda hata metnini gösterir. SSE kuyruğu taşınca akış zaten kapanıyor ve tarayıcı yeniden bağlanınca kaçırdıklarını alıyor (değişmedi) |
+| Terminal çıktısı (49ah) | Yavaş tarayıcı için `ws.send` sınırsız biriktiriyordu; ajan da okunmayan çıktıyı soket tamponunda biriktiriyordu | Uçtan uca geri basınç: `ws.bufferedAmount` 1 MB'ı geçince panel ajan soketini okumayı durdurur, 256 KB'ın altına inince sürdürür; ajan, okunmamış çıktı 1 MB'ı geçince pty'yi duraklatır (`pty.pause()`), soket boşalınca sürdürür. 60 sn hiç okumayan ya da 8 MB'ı aşan bağlantı `1013 terminal client too slow` ile kapanır; kabuk açık kalır, yeniden bağlanınca son çıktı gelir |
+| Terminal ajan istemcisi (49ai) | İstek zaman aşımı ve çerçeve boyu sınırı yoktu | 15 sn zaman aşımı (`terminal.attach` hariç; çıktı duraklatılmışken giriş çağrılarına durma süresi kadar ek süre), zaman aşımında `agent.cancel`; 1 MB'ı (`MAX_FRAME_BYTES`) aşan satırda bağlantı kesilir |
+| Çift "terminal aç" (49aj) | Aynı bağlantıda ikinci istek, ilki bitmeden ikinci kabuk açıyordu | Bağlantı başına "açılıyor" bayrağı; ikinci istek yok sayılır (ilkinin `opened` cevabı aynı bağlantıya gider) |
+| SSE keepalive (49ak) | Keepalive kuyruk sınırına bakmadan yazılıyordu | Kuyruk doluyken keepalive eklenmez (bekleyen veri bağlantıyı zaten canlı tutar); art arda iki keepalive anında da doluysa akış kapanır |
+| Dev klasör listesi (49al) | Sayfalama vardı ama önce bütün adlar belleğe okunuyordu | `fs.opendir` ile akış. 20.000 öğeye kadar eskisi gibi tam sıralı; daha büyük klasör diskteki sırasıyla sayfalanır (bellekte yalnızca sayfa; toplam sayı akış sırasında sayılır), arayüz "sıralanmadan gösteriliyor" notu gösterir. Sıralama penceresi bilinçli seçim: ada göre ilk sayfayı doğru sıralamak için bile her adın okunup karşılaştırılması gerekir; boyut/tarih için her öğeye `lstat` gerekir |
+
+**Ölçüm** (`npm run test:perf`, `agent/src/ops/fs-list.perf.ts`; geliştirme VM'i, aarch64, 4 çekirdek, ext4; bellek: işlem süresince örneklenen en yüksek artış, toplanmamış çöp dahil):
+
+| Dosya sayısı | İşlem | Süre | Heap artışı | RSS artışı |
+|---|---|---|---|---|
+| 300.000 | ilk sayfa (200) | 260 ms | 15,2 MB | 18,3 MB |
+| 300.000 | son sayfa | 224 ms | 14,6 MB | 2,3 MB |
+| 300.000 | eski yol: `readdir` ile bütün adlar (yalnızca okuma, sıralama hariç) | 162 ms | 27,6 MB | 42,1 MB |
+| 500.000 | ilk sayfa (200) | 414 ms | 5,3 MB | 2,4 MB |
+| 500.000 | son sayfa | 424 ms | 8,4 MB | 5,1 MB |
+| 500.000 | eski yol: `readdir` ile bütün adlar | 299 ms | 45,9 MB | 84,5 MB |
+
+Akışla okuma, dosya sayısıyla büyüyen belleği kaldırır (heap artışı çöp toplayıcının zamanlamasına göre 5–15 MB arasında oynar, dosya sayısıyla büyümez); süre dosya sayısıyla doğrusal kalır (her sayfa toplamı saymak için klasörü baştan sona okur). Eski `fs.list` bunlara ek olarak her ad için bir nesne dizisi kurup sıralıyordu.

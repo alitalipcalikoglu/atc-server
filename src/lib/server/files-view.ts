@@ -60,6 +60,8 @@ export type FileListData = {
 	dir: Awaited<ReturnType<typeof statDir>> | null;
 	total: number;
 	entries: FsEntry[];
+	/** False for a directory too big to put in order: its pages come in the order stored on disk. */
+	sorted: boolean;
 };
 
 /**
@@ -82,7 +84,8 @@ export async function loadFileList(
 		loadError: null,
 		dir: null,
 		total: 0,
-		entries: []
+		entries: [],
+		sorted: true
 	};
 	try {
 		const [dir, list] = await Promise.all([
@@ -92,6 +95,7 @@ export async function loadFileList(
 		base.dir = dir;
 		base.total = list.total;
 		base.entries = list.entries;
+		base.sorted = list.sorted !== false;
 	} catch (err) {
 		if (err instanceof AgentError) base.loadError = { code: err.code, message: err.message };
 		// too much under way: the text says to try again, not that the agent is down

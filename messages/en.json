@@ -792,6 +792,7 @@
 	"files_col_owner": "Owner",
 	"files_col_mode": "Permissions",
 	"files_list_title": "Folder contents",
+	"files_unsorted_note": "This folder holds more than {max} items: to spare the server's memory the list is not sorted and shows them in the order they are stored on disk. Use Search to find a file.",
 	"files_list_desc": "{count} items",
 	"files_open_terminal": "Open a terminal here",
 	"files_table_label": "Files and folders",
