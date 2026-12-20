@@ -20,6 +20,8 @@ export type RestoreContext = {
 	/** The database and Docker snapshots taken in the same backup. */
 	snapshots: ResticSnapshot[];
 	actor: string;
+	/** An image the registry no longer has: take what its tag points to today instead of stopping. */
+	newerImages: boolean;
 	/** Makes the names of temporary folders unique. */
 	stamp: string;
 	emit: (line: string) => void;

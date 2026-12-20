@@ -2,7 +2,7 @@ import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { agent } from '#lib/server/agent/client.js';
-import { contentDisposition, downloadStream, mimeFor, pathParam } from '#lib/server/files.js';
+import { downloadStream, fileHeaders, pathParam } from '#lib/server/files.js';
 
 /** GET /api/files/download?path=/abs/file[&inline=1] — streams a file through the agent. */
 export const GET: RequestHandler = async (event) => {
@@ -16,11 +16,8 @@ export const GET: RequestHandler = async (event) => {
 	const inline = event.url.searchParams.get('inline') === '1';
 	return new Response(downloadStream(path), {
 		headers: {
-			'content-type': inline ? mimeFor(path) : 'application/octet-stream',
-			'content-length': String(st.size),
-			'content-disposition': contentDisposition(path, inline),
-			'cache-control': 'no-store',
-			'x-content-type-options': 'nosniff'
+			...fileHeaders(path, inline),
+			'content-length': String(st.size)
 		}
 	});
 };

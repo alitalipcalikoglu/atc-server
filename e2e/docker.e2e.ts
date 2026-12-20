@@ -350,7 +350,7 @@ ownTest(
 		await expect(confirm).toContainText('Hiçbir kapsayıcının kullanmadığı 2 imaj');
 		await confirm.getByRole('combobox').click();
 		await page.getByRole('option', { name: 'Durmuş kapsayıcılar' }).click();
-		await expect(confirm).toContainText('panelin yönettiği veritabanı kapsayıcısı');
+		await expect(confirm).toContainText('Panelin veritabanı kapsayıcıları');
 		await confirm.getByRole('combobox').click();
 		await page.getByRole('option', { name: 'Etiketsiz imajlar' }).click();
 		await confirm.getByRole('button', { name: 'Temizle', exact: true }).click();
@@ -513,6 +513,10 @@ ownTest(
 ownTest('edits a container from its page and recreates it as a job', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake engine state');
 	const { page } = own;
+	// one that was started by hand has settings the form does not show: no editing
+	await page.goto('/docker/c0ffee000002');
+	await expect(page.getByRole('heading', { level: 1 })).toContainText('legacy-web');
+	await expect(page.getByRole('button', { name: 'Düzenle…' })).toHaveCount(0);
 	await page.goto('/docker');
 	await rowMenu(row(page, 'container-row', 'e2e-web'), 'Düzenle…');
 	await expect(page).toHaveURL(/\/docker\/c0ffee000003\?edit=1/);

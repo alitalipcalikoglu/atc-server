@@ -47,3 +47,15 @@ Depodan gelen her push önce veritabanındaki kuyruğa yazılır. Kayıt, başla
 - Eski sürüm, yeni şemayla çalışabiliyorsa sorunsuz açılır. Çalışamıyorsa geri dönüş de sağlık denetimini geçemez ve dağıtım "başarısız" olarak biter.
 - Güvenli yol: migration'ları **geriye uyumlu** yazın. Önce yeni sütunu ya da tabloyu ekleyin, eskisini ancak hiçbir sürüm kullanmadığında sonraki bir dağıtımda kaldırın.
 - Geri alınamaz bir değişiklikten önce yedek alın. Yedekler sayfasından "Şimdi yedekle" yapılabilir. Yedekten geri yükleme veritabanını da o ana döndürür.
+
+## Birden çok örnek
+
+Örnek sayısı 1'den büyükse uygulamayı panelin küçük bir çalıştırıcısı yönetir; o da, bütün örnekler de uygulamanın kendi hesabıyla çalışır.
+
+- Yeniden yüklemede örnekler sırayla değişir: yenisi hazır olmadan eskisi kapanmaz. Eski örneğe yanıtını bitirmesi için 5 saniye verilir.
+- Kapanma anında açılan bir bağlantı nadiren sıfırlanabilir.
+- 1.33.1 öncesinde başlatılmış çok örnekli uygulamalar bu düzene, panelden ilk yeniden başlatmada ya da dağıtımda geçer.
+
+## Uygulama klasörünün sahipliği
+
+`/srv/apps/<uygulama>` klasörünün kendisi root'a aittir; uygulama içine yazabilir ama klasörün yapısını (`logs`, `releases`) değiştiremez. `logs` klasörüne yalnızca panel yazar. Kendi günlük dosyasını tutan bir uygulama bunun için `shared` klasörünü kullanmalıdır.

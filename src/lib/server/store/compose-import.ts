@@ -6,6 +6,7 @@
 // changes: `container_name:` goes (two installs would clash), a `./data` folder mount becomes a
 // named volume (kept with the stack and in Docker backups), and the web port is no longer published
 // on the host (the site proxies it) but listed under `expose:`.
+import { isRootCap } from '#lib/shared/compose-risk.js';
 import { PANEL_KEYS, type ComposeFinding, type StoreField } from '#lib/store.js';
 
 export type ComposeProblem =
@@ -359,9 +360,6 @@ export function addExpose(yaml: string, service: string, port: number): string {
 	return out.join('\n');
 }
 
-/** Capabilities that make a container root on the server; the agent refuses them. */
-const ROOT_CAPS = /^(CAP_)?(ALL|SYS_ADMIN|SYS_PTRACE|SYS_MODULE)$/i;
-
 /**
  * What the file asks of the server, per service: root, the server's network, process or IPC
  * namespace, privileges, devices, the Docker socket and folders of the server. Read from the text
@@ -395,14 +393,12 @@ export function reviewCompose(yaml: string): ComposeFinding[] {
 		if (value('ipc') === 'host') add('host_ipc', true);
 		if (value('userns_mode') === 'host') add('host_userns', true);
 		const caps = items('cap_add').map(unquote);
-		if (caps.length)
-			add(
-				'cap_add',
-				caps.some((c) => ROOT_CAPS.test(c)),
-				caps.join(', ')
-			);
+		if (caps.length) add('cap_add', caps.some(isRootCap), caps.join(', '));
 		const devices = items('devices').map((d) => unquote(d.split('\n')[0]));
 		if (devices.length) add('devices', true, devices.join(', '));
+		if (keys.has('device_cgroup_rules'))
+			add('devices', true, items('device_cgroup_rules').map(unquote).join(', '));
+		if (value('use_api_socket') === 'true') add('docker_socket', true, 'use_api_socket');
 		const opts = items('security_opt').map(unquote);
 		if (opts.length)
 			add(
@@ -418,6 +414,25 @@ export function reviewCompose(yaml: string): ComposeFinding[] {
 			// `../` leaves the stack's folder: refused like any other folder of the server
 			else if (source.startsWith('..')) add('host_path', true, source);
 			else if (source.startsWith('.')) add('project_path', false, source);
+		}
+	}
+	// a volume, secret or config defined at the top can stand for a folder or file of the server too
+	const outside = /^['"]?(\/|~|\.\.)/;
+	for (const section of ['volumes', 'secrets', 'configs']) {
+		const start = lines.findIndex((l) => !l.blank && l.indent === 0 && keyOf(l) === section);
+		if (start < 0) continue;
+		const key = section === 'volumes' ? 'device' : 'file';
+		for (const [name, at] of children(lines, start, blockEnd(lines, start, 0))) {
+			const block = lines
+				.slice(at, blockEnd(lines, at, lines[at].indent))
+				.filter((l) => !l.blank)
+				.map((l) => l.text.replace(/\s+#.*$/, ''))
+				.join('\n');
+			const path = new RegExp(`(?:^|[\\s{,])['"]?${key}['"]?:\\s*([^\\n,}]+)`)
+				.exec(block)?.[1]
+				.trim();
+			if (path && outside.test(path))
+				out.push({ code: 'host_path', service: name, detail: unquote(path), blocked: true });
 		}
 	}
 	return out;

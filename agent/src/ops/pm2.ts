@@ -6,6 +6,9 @@ import { exec } from '../exec.ts';
 import { resolveGroup, resolveUser } from './fs.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { Pm2Process } from '../../../src/lib/shared/agent/ops.ts';
+import { withoutPm2Names } from '../../../src/lib/shared/pm2-env.ts';
+import { appDirOf, secureAppDir } from '../app-dir.ts';
+import { pm2Launch, reloadInstances, runnerInstances, withInstances } from '../cluster.ts';
 import { log } from '../log.ts';
 
 export const PM2_UNIT = 'pm2-root.service';
@@ -20,6 +23,7 @@ type Pm2Env = Record<string, unknown> & {
 	unstable_restarts?: number;
 	pm_cwd?: string;
 	pm_exec_path?: string;
+	args?: string[];
 	exec_mode?: string;
 	instances?: number;
 	uid?: string | number;
@@ -133,6 +137,7 @@ const toError = (e: unknown): AgentError => {
 
 export function toProcess(d: Description): Pm2Process {
 	const env = d.pm2_env ?? {};
+	const instances = runnerInstances(env);
 	return {
 		name: d.name,
 		pmId: d.pm_id,
@@ -144,10 +149,10 @@ export function toProcess(d: Description): Pm2Process {
 			env.status === 'online' && env.pm_uptime ? Math.max(0, Date.now() - env.pm_uptime) : null,
 		cpuPct: d.monit?.cpu ?? 0,
 		memoryBytes: d.monit?.memory ?? 0,
-		execMode: (env.exec_mode ?? 'fork_mode').replace('_mode', ''),
-		instances: typeof env.instances === 'number' ? env.instances : 1,
+		execMode: instances ? 'cluster' : (env.exec_mode ?? 'fork_mode').replace('_mode', ''),
+		instances: instances ?? (typeof env.instances === 'number' ? env.instances : 1),
 		cwd: env.pm_cwd ?? null,
-		script: env.pm_exec_path ?? null,
+		script: (instances ? env.args?.[0] : env.pm_exec_path) ?? null,
 		user: env.uid !== undefined ? String(env.uid) : (env.username ?? null),
 		interpreter: env.exec_interpreter ?? null,
 		outLog: env.pm_out_log_path ?? null,
@@ -191,12 +196,18 @@ defineOp('pm2.status', async () => {
 	return { daemon, version, unitActive: active };
 });
 
+/** With what the instances of an app use counted in. */
+const measured = (list: Description[]) =>
+	withInstances(
+		list.map((d) => ({ process: toProcess(d), runner: runnerInstances(d.pm2_env ?? {}) !== null }))
+	);
+
 defineOp('pm2.list', async () => ({
-	processes: (await call('list', (a) => cb2<Description[]>((cb) => a.list(cb)))).map(toProcess)
+	processes: await measured(await call('list', (a) => cb2<Description[]>((cb) => a.list(cb))))
 }));
 defineOp('pm2.describe', async ({ name }) => ({
-	processes: (await call('describe', (a) => cb2<Description[]>((cb) => a.describe(name, cb)))).map(
-		toProcess
+	processes: await measured(
+		await call('describe', (a) => cb2<Description[]>((cb) => a.describe(name, cb)))
 	)
 }));
 
@@ -204,7 +215,7 @@ defineOp('pm2.describe', async ({ name }) => ({
 export function parseEnviron(block: Buffer | string): string[] {
 	return String(block)
 		.split('\0')
-		.filter((e) => e.includes('='))
+		.filter((e) => e.includes('=') && !e.startsWith('ATC_CLUSTER_'))
 		.slice(0, 4000);
 }
 
@@ -220,28 +231,39 @@ defineOp('pm2.env', async ({ name }) => {
 	return { processes: out };
 });
 
+defineOp('apps.secure', async ({ dir, user }) => {
+	if (appDirOf(`${dir}/logs`) !== dir) throw new AgentError('bad_request', `${dir}: not an app's`);
+	await secureAppDir(dir, { uid: await resolveUser(user), gid: await resolveGroup(user) });
+	return { ok: true as const };
+});
+
 /** Where the error log of a process ended when it was last started here: what follows is of this start. */
 const errLogStart = new Map<string, number>();
 
 defineOp('pm2.start', async (p) => {
-	await resolveUser(p.user); // fail early with not_found
+	const uid = await resolveUser(p.user); // fail early with not_found
 	const gid = await resolveGroup(p.user).catch(() => undefined);
+	const dir = appDirOf(p.logDir);
+	if (dir === null || uid === 0) throw new AgentError('bad_request', `${p.logDir}: not an app's`);
+	// pm2 opens the logs as root: the app must not be able to put something else in their place
+	await secureAppDir(dir, { uid, gid: gid ?? uid });
+	const { env: launchEnv, ...launch } = pm2Launch(p);
 	const opts: StartOptions = {
 		name: p.name,
-		script: p.script,
+		...launch,
 		cwd: p.cwd,
-		args: p.args,
-		node_args: p.nodeArgs,
 		interpreter: p.interpreter ?? 'node',
-		exec_mode: p.execMode,
-		instances: p.execMode === 'cluster' ? p.instances : 1,
+		// never pm2's cluster mode: it starts the app's code as root (cluster.ts)
+		exec_mode: 'fork',
+		instances: 1,
 		// The daemon's own environment is merged first; set the identity vars explicitly so they are not root's.
 		env: {
 			HOME: p.cwd,
 			USER: p.user,
 			LOGNAME: p.user,
 			PATH: '/usr/local/bin:/usr/bin:/bin',
-			...p.env
+			...withoutPm2Names(p.env).env,
+			...launchEnv
 		},
 		filter_env: true,
 		uid: p.user,
@@ -251,8 +273,7 @@ defineOp('pm2.start', async (p) => {
 		merge_logs: true,
 		kill_timeout: p.killTimeoutMs,
 		autorestart: p.autorestart,
-		...(p.cronRestart ? { cron_restart: p.cronRestart } : {}),
-		...(p.maxMemoryRestart ? { max_memory_restart: p.maxMemoryRestart } : {})
+		...(p.cronRestart ? { cron_restart: p.cronRestart } : {})
 	};
 	if (p.replace) {
 		const existing = await call('describe', (a) =>
@@ -270,17 +291,28 @@ defineOp('pm2.start', async (p) => {
 	return { ok: true as const, processes: procs.map(toProcess) };
 });
 
+/** Replaces the instances of an app in turn; false when it does not run under the runner. */
+async function reloadRunner(name: string): Promise<boolean> {
+	const list = await call('describe', (a) => cb2<Description[]>((cb) => a.describe(name, cb)));
+	const runners = list.filter((d) => runnerInstances(d.pm2_env ?? {}) !== null);
+	const online = runners.filter((d) => d.pid && d.pm2_env?.status === 'online');
+	for (const d of online) await reloadInstances(d.pid!);
+	return online.length > 0;
+}
+
 defineOp('pm2.action', async ({ name, action }) => {
-	await call(
-		action,
-		(a) => {
-			if (action === 'stop') return cb1((cb) => a.stop(name, cb));
-			if (action === 'restart') return cb1((cb) => a.restart(name, { updateEnv: true }, cb));
-			if (action === 'reload') return cb1((cb) => a.reload(name, { updateEnv: true }, cb));
-			return cb1((cb) => a.delete(name, cb));
-		},
-		120_000
-	);
+	const reloaded = action === 'reload' && (await reloadRunner(name));
+	if (!reloaded)
+		await call(
+			action,
+			(a) => {
+				if (action === 'stop') return cb1((cb) => a.stop(name, cb));
+				if (action === 'restart') return cb1((cb) => a.restart(name, { updateEnv: true }, cb));
+				if (action === 'reload') return cb1((cb) => a.reload(name, { updateEnv: true }, cb));
+				return cb1((cb) => a.delete(name, cb));
+			},
+			120_000
+		);
 	await call('dump', (a) => cb1((cb) => a.dump(true, cb)));
 	const procs =
 		action === 'delete'

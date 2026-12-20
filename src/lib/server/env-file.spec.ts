@@ -18,7 +18,14 @@ describe('env file of a release', () => {
 		});
 
 	it('writes values that node --env-file reads back unchanged, readable by the owner only', () => {
-		const env = { A: 'plain', HASH: '$2b$10$abc', Q: `it's "x"`, HASHTAG: 'a # b', EMPTY: '' };
+		const env = {
+			A: 'plain',
+			HASH: '$2b$10$abc',
+			Q: `it's "x"`,
+			HASHTAG: 'a # b',
+			EMPTY: '',
+			PATHS: `it's C:\\new`
+		};
 		write(env);
 		expect(statSync(join(dir, '.env')).mode & 0o777).toBe(0o600);
 		const out = execFileSync(

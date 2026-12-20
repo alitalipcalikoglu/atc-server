@@ -54,6 +54,7 @@ import { apiAuth } from '#lib/server/api/auth.js';
 import { registerMaintenance } from '#lib/server/maintenance.js';
 import { setJobStore } from '#lib/server/jobs.js';
 import { dbJobStore, interruptOnBoot, runningDeploys } from '#lib/server/job-store.js';
+import { recoverSwaps } from '#lib/server/container-swap.js';
 import { recoverInterruptedDeploys } from '#lib/server/deploy-jobs.js';
 import { resumeQueueOnBoot } from '#lib/server/job-queue.js';
 // registers its queue handler: queued pushes start again after a restart
@@ -103,6 +104,9 @@ if (!building && !preflight) {
 			void applyCaddyOnBoot();
 			void applyVpnOnBoot(() => applyVpn());
 			void syncTasksOnBoot();
+			void recoverSwaps().catch((err: unknown) =>
+				log.warn({ err }, 'docker: interrupted container replacements not checked')
+			);
 			void recoverInterruptedDeploys(cutDeploys).catch((err: unknown) =>
 				log.error({ err }, 'deploy: interrupted deploys not recovered')
 			);

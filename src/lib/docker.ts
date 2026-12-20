@@ -359,7 +359,7 @@ export const envNames = (env: readonly string[]): string[] =>
 export type PruneImpact = {
 	images: { count: number; bytes: number };
 	unusedImages: { count: number; bytes: number };
-	containers: { count: number; managed: number };
+	containers: { count: number };
 	volumes: { count: number };
 };
 

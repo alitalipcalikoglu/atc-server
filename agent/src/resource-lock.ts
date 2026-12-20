@@ -112,6 +112,7 @@ async function image(ref: string): Promise<Lock[]> {
 export async function resourcesOf(op: string, params: unknown): Promise<Lock[]> {
 	const p = (params ?? {}) as Record<string, unknown>;
 	switch (op) {
+		case 'docker.container.rename':
 		case 'docker.container.action': {
 			const id = str(p.id);
 			return id ? container(id) : [];

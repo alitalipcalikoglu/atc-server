@@ -91,9 +91,8 @@ defineOp('caddy.config.load', async ({ config }) => {
 	const r = await adminRequest('POST', '/load', json);
 	if (r.status !== 200)
 		throw new AgentError('bad_request', `caddy rejected the config: ${parseLoadError(r.body)}`);
-	const tmp = `${CADDY_CONFIG_FILE}.tmp`;
-	await writeFile(tmp, json + '\n', { mode: 0o644 });
-	await rename(tmp, CADDY_CONFIG_FILE);
+	// it holds the secrets the panel knows its own proxy by: not for the accounts of hosted apps
+	await writePrivate(CADDY_CONFIG_FILE, json + '\n', await caddyGid());
 	const warnings = r.body.trim() ? r.body.split('\n').filter(Boolean) : [];
 	return { ok: true as const, warnings };
 });

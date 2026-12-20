@@ -2,7 +2,8 @@
 // for, the variables its example env file lists and the paths that have to outlive a release. Pure:
 // it gets the file list and the contents of the few files `PROFILE_FILES` names, so every rule is
 // a unit test. Rules are general; none knows a particular project.
-import { parseEnvText, RESERVED_ENV } from '#lib/server/apps.js';
+import { RESERVED_ENV } from '#lib/server/apps.js';
+import { parseEnv } from '#lib/server/env-text.js';
 
 /** Read from the repository root when present (the probe sends at most these). */
 export const PROFILE_FILES = [
@@ -117,7 +118,7 @@ function envOf(files: Record<string, string>): EnvSuggestion[] {
 	for (const source of ENV_EXAMPLES) {
 		const text = files[source];
 		if (text === undefined) continue;
-		for (const [key, example] of Object.entries(parseEnvText(text))) {
+		for (const [key, example] of Object.entries(parseEnv(text).env)) {
 			if (RESERVED_ENV.has(key) || out.has(key)) continue;
 			out.set(key, {
 				key,

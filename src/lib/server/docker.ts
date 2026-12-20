@@ -1,6 +1,7 @@
 // Docker as the panel sees it: status, containers, logs, images/volumes and the install job, all
 // through the agent. Under ATC_E2E_FAKE_STATS=1 an in-memory fake stands in for the engine.
 import { agent } from '#lib/server/agent/client.js';
+import { swapContainer } from '#lib/server/container-swap.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { imageRepo } from '#lib/docker-image.js';
 import { Cached } from '#lib/server/cache.js';
@@ -73,7 +74,7 @@ const fakeState = {
 				state: 'running',
 				status: 'Up 5 minutes',
 				created: '2026-12-14T11:00:00.000Z',
-				labels: {},
+				labels: { 'atc.kind': 'container' },
 				ports: [{ ip: '127.0.0.1', host: 8080, container: 80, proto: 'tcp' }],
 				managed: false,
 				composeProject: null,
@@ -603,46 +604,51 @@ export async function removeVolume(name: string): Promise<void> {
 
 export async function prune(
 	what: PruneWhat | 'all'
-): Promise<{ reclaimedBytes: number; deleted: number }> {
+): Promise<{ reclaimedBytes: number; deleted: number; kept: number }> {
 	if (what === 'all') {
 		// stopped containers first so their images and volumes count as unused
 		const parts = [];
 		for (const w of ['containers', 'images', 'volumes'] as const) parts.push(await prune(w));
 		return {
 			reclaimedBytes: parts.reduce((n, p) => n + p.reclaimedBytes, 0),
-			deleted: parts.reduce((n, p) => n + p.deleted, 0)
+			deleted: parts.reduce((n, p) => n + p.deleted, 0),
+			kept: parts.reduce((n, p) => n + p.kept, 0)
 		};
 	}
 	if (fake()) {
 		if (what === 'images') {
 			const n = fakeState.images.filter((i) => i.dangling).length;
 			fakeState.images = fakeState.images.filter((i) => !i.dangling);
-			return { reclaimedBytes: 90_000_000 * n, deleted: n };
+			return { reclaimedBytes: 90_000_000 * n, deleted: n, kept: 0 };
 		}
 		if (what === 'unusedImages') {
 			const containers = [...fakeState.containers.values()];
 			const gone = fakeState.images.filter((i) => !imageInUse(i, containers));
 			fakeState.images = fakeState.images.filter((i) => imageInUse(i, containers));
-			return { reclaimedBytes: gone.reduce((n, i) => n + i.size, 0), deleted: gone.length };
+			return {
+				reclaimedBytes: gone.reduce((n, i) => n + i.size, 0),
+				deleted: gone.length,
+				kept: 0
+			};
 		}
 		if (what === 'volumes') {
 			const n = fakeState.volumes.filter((v) => !v.inUse).length;
 			fakeState.volumes = fakeState.volumes.filter((v) => v.inUse);
-			return { reclaimedBytes: 0, deleted: n };
+			return { reclaimedBytes: 0, deleted: n, kept: 0 };
 		}
 		if (what === 'containers') {
 			let n = 0;
 			for (const [id, c] of fakeState.containers) {
-				if (c.state === 'running') continue;
+				if (c.state === 'running' || c.labels['atc.database']) continue;
 				fakeState.containers.delete(id);
 				n++;
 			}
-			return { reclaimedBytes: 0, deleted: n };
+			return { reclaimedBytes: 0, deleted: n, kept: 0 };
 		}
-		return { reclaimedBytes: 0, deleted: 0 };
+		return { reclaimedBytes: 0, deleted: 0, kept: 0 };
 	}
 	const r = await agent.call('docker.prune', { what }, { timeoutMs: 600_000 });
-	return { reclaimedBytes: r.reclaimedBytes, deleted: r.deleted };
+	return { reclaimedBytes: r.reclaimedBytes, deleted: r.deleted, kept: r.kept ?? 0 };
 }
 
 export const DOCKER_CREATE_JOB = 'docker.create';
@@ -732,8 +738,25 @@ export function createContainer(input: ContainerCreateInput): Job {
 }
 
 /**
+ * The volumes of the form and the ones the image made for itself: those have no name a form shows,
+ * and the next container would start on empty ones.
+ */
+export function withUnnamedVolumes(
+	wanted: ContainerCreateInput['volumes'],
+	mounts: readonly { type: string; source: string; destination: string }[]
+): ContainerCreateInput['volumes'] {
+	const kept = mounts.filter(
+		(x) =>
+			x.type === 'volume' &&
+			/^[a-f0-9]{64}$/.test(x.source) &&
+			!wanted.some((v) => v.path === x.destination)
+	);
+	return [...wanted, ...kept.map((x) => ({ name: x.source, path: x.destination }))];
+}
+
+/**
  * Replaces a container with one built from `input` under the same name (image, ports, env,
- * volumes, restart policy, network): the old one is stopped and removed first, named volumes stay.
+ * volumes, restart policy, network); the old one runs on when the new one cannot be created.
  */
 export function recreateContainer(
 	current: { id: string; name: string },
@@ -764,22 +787,22 @@ export function recreateContainer(
 			}
 			emit(`Pulling ${input.image}`);
 			await agent.call('docker.image.pull', { image: input.image }, { timeoutMs: 30 * 60_000 });
-			emit(`Stopping ${current.name}`);
-			await agent
-				.call(
-					'docker.container.action',
-					{ id: current.id, action: 'stop', timeoutSec: 30 },
-					{ timeoutMs: 120_000 }
-				)
-				.catch(() => undefined);
-			emit(`Removing ${current.name}`);
-			await agent.call(
-				'docker.container.action',
-				{ id: current.id, action: 'remove', timeoutSec: 10 },
-				{ timeoutMs: 120_000 }
+			const { state, mounts } = await agent.call(
+				'docker.container.inspect',
+				{ id: current.id },
+				{ timeoutMs: 20_000 }
 			);
-			emit(`Creating ${current.name}`);
-			const r = await placeContainer({ ...input, name: current.name });
+			const r = await swapContainer(
+				agent,
+				{ name: current.name, state },
+				() =>
+					placeContainer({
+						...input,
+						name: current.name,
+						volumes: withUnnamedVolumes(input.volumes, mounts)
+					}),
+				emit
+			);
 			emit(`Started ${current.name} (${r.id})`);
 			return { ok: true, id: r.id };
 		},

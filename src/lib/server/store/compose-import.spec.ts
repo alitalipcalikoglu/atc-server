@@ -296,6 +296,34 @@ volumes:
 		expect(reviewCompose('version: "3"\n')).toEqual([]);
 	});
 
+	it('finds server folders and files behind volumes, secrets and configs', () => {
+		const yaml = `services:
+  web:
+    image: nginx
+    user: '1000'
+volumes:
+  data:
+    driver_opts:
+      type: none
+      o: bind
+      device: /etc # all of it
+  flow: { driver_opts: { type: none, device: "/root", o: bind } }
+  nfs:
+    driver_opts: { type: nfs, device: ':/x' }
+  plain:
+secrets:
+  key:
+    file: /etc/shadow
+  own:
+    file: ./key.txt
+`;
+		expect(reviewCompose(yaml)).toEqual([
+			{ code: 'host_path', service: 'data', detail: '/etc', blocked: true },
+			{ code: 'host_path', service: 'flow', detail: '/root', blocked: true },
+			{ code: 'host_path', service: 'key', detail: '/etc/shadow', blocked: true }
+		]);
+	});
+
 	it('finds nothing the agent would refuse in the built-in templates', () => {
 		for (const t of builtinTemplates())
 			expect(reviewCompose(t.compose).filter((x) => x.blocked)).toEqual([]);

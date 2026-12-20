@@ -139,8 +139,7 @@
 					})
 				: what === 'containers'
 					? m.docker_prune_containers_impact({
-							count: impact?.containers.count ?? 0,
-							managed: impact?.containers.managed ?? 0
+							count: impact?.containers.count ?? 0
 						})
 					: what === 'volumes'
 						? m.docker_prune_volumes_impact({ count: impact?.volumes.count ?? 0 })
@@ -649,7 +648,10 @@
 				m.docker_prune_done({
 					deleted: Number(data.deleted ?? 0),
 					bytes: formatBytes(Number(data.reclaimedBytes ?? 0))
-				})
+				}),
+				Number(data.kept ?? 0) > 0
+					? { description: m.docker_prune_kept({ count: Number(data.kept) }), duration: 12_000 }
+					: undefined
 			)}
 	>
 		{#snippet children(errors: Record<string, string>)}

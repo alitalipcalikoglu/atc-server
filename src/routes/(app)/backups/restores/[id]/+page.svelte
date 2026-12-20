@@ -14,6 +14,7 @@
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
+	import SwitchField from '#lib/components/app/SwitchField.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { formatDateTime } from '#lib/format.js';
 	import { href } from '#lib/href.js';
@@ -41,6 +42,7 @@
 	let jobId = $state<string | null>(null);
 	let chosen = $state<RestoreItem | null>(null);
 	let asking = $state(false);
+	let newerImages = $state(false);
 
 	const items = $derived(data.items.filter((i) => i.kind === data.tab));
 	const effect = (i: RestoreItem): string =>
@@ -128,6 +130,7 @@
 							disabled={i.blocked !== null}
 							onclick={() => {
 								chosen = i;
+								newerImages = false;
 								asking = true;
 							}}
 						>
@@ -150,6 +153,17 @@
 		fields={{ kind: chosen.kind, id: chosen.id }}
 		submitLabel={m.restore_submit()}
 		onsuccess={(d: Record<string, unknown>) => (jobId = String(d.jobId))}
-	/>
+	>
+		{#if chosen.kind === 'docker'}
+			<SwitchField
+				id="restore-newer-images"
+				name="newerImages"
+				values={['1', '0']}
+				label={m.restore_newer_images()}
+				bind:checked={newerImages}
+			/>
+			<Muted>{m.restore_newer_images_help()}</Muted>
+		{/if}
+	</FormDialog>
 {/if}
 <JobDialog bind:jobId title={m.restore_job()} onend={() => void invalidateAll()} />

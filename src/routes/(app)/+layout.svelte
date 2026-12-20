@@ -138,7 +138,7 @@
 	<Sidebar.Inset class="min-w-0">
 		<div class="flex h-12 items-center gap-2 border-b px-4 md:hidden">
 			<Sidebar.Trigger class="size-9" aria-label={m.sidebar_toggle()} />
-			<Separator orientation="vertical" class="h-5" />
+			<Separator orientation="vertical" class="h-5 data-vertical:self-center" />
 			<Brand name={data.appName} icon={false} />
 		</div>
 		<PageShell>

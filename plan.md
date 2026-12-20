@@ -221,3 +221,14 @@ Kullanıcının istediği iki taramanın (sabit metinler; yol, port, adres ve s�
 | 50e Docker veri klasörü | Docker'ın bildirdiği `DockerRootDir` |
 | 50f yinelenen sabitler | `APPS_DIR`, parola uzunluğu, süreç sınırı, dağıtım kaydı ve günlük sınırı tek yerde |
 | 50g altı ayar | uygulama disk ve bellek eşikleri, saklanan sürüm, oturum sınırı, izleme geçmişi, günlük işlerin saati |
+
+## Faz 51: güvenlik ve veri kaybı düzeltmeleri (2026-12-20)
+
+| Madde | Çıktı |
+| --- | --- |
+| 51a uygulama yalıtımı | `agent/src/app-dir.ts`, `install/cluster-runner.mjs`, `agent/src/cluster.ts`; hesap devralma engeli |
+| 51b dosya ve site çıktısı | indirme başlıkları, yayın öncesi bağlantı denetimi, Compose denetimi, Caddy dosya izni |
+| 51c veritabanı verisi | veri biriminin bulunması, ana sürüm denetimi, temizlikte koruma |
+| 51d kapsayıcı değiştirme | `container-swap.ts`: yenisi ayakta kalmazsa eskisi döner, yarıda kalan iş açılışta biter |
+| 51e ortam dosyası | `env-text.ts`: tek okuyucu ve yazıcı |
+| 51f özetle geri yükleme | imajlar durdurmadan önce iner; etiketle kurma kullanıcı seçimi |

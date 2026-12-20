@@ -3,7 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 const call = vi.hoisted(() => vi.fn());
 vi.mock('#lib/server/agent/client.js', () => ({ agent: { call } }));
 
-import { contentDisposition, mimeFor, runCompress, runExtract, uploadQuery } from './files.js';
+import {
+	contentDisposition,
+	fileHeaders,
+	mimeFor,
+	runCompress,
+	runExtract,
+	uploadQuery
+} from './files.js';
 
 describe('file helpers', () => {
 	it('builds a content-disposition with an ascii fallback and utf-8 name', () => {
@@ -15,6 +22,21 @@ describe('file helpers', () => {
 	it('guesses a mime type by extension', () => {
 		expect(mimeFor('/a/b.JSON')).toBe('application/json');
 		expect(mimeFor('/a/b.bin')).toBe('application/octet-stream');
+	});
+	// regression (audit): a page stored on the server ran as the panel when opened with inline=1
+	it('never lets a file run on the address of the panel', () => {
+		for (const name of ['a.html', 'a.svg', 'a.js', 'a.xml', 'a.pdf', 'a.txt']) {
+			const h = fileHeaders(`/srv/${name}`, true);
+			expect(h['content-disposition'], name).toMatch(/^attachment/);
+			expect(h['content-security-policy']).toMatch(/^sandbox; default-src 'none'/);
+		}
+		expect(fileHeaders('/srv/a.html', true)['content-type']).toBe('application/octet-stream');
+		// the preview draws both in an <img>, which needs the type
+		expect(fileHeaders('/srv/a.svg', true)['content-type']).toBe('image/svg+xml');
+		const png = fileHeaders('/srv/a.png', true);
+		expect(png['content-type']).toBe('image/png');
+		expect(png['content-disposition']).toMatch(/^inline/);
+		expect(fileHeaders('/srv/a.png', false)['content-disposition']).toMatch(/^attachment/);
 	});
 	it('parses the upload query', () => {
 		expect(uploadQuery.parse({ path: '/srv/x', overwrite: '1' })).toEqual({

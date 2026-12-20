@@ -11,6 +11,7 @@ import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { app, deploy, site } from '#lib/server/db/schema.js';
 import { generateDeployKey } from '#lib/server/deploy.js';
+import * as m from '#lib/paraglide/messages.js';
 import { slugify } from '#lib/server/sites.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 
@@ -77,33 +78,6 @@ export const DEFAULT_RECIPE: RecipeStep[] = [
 	{ name: 'build', command: 'npm run build --if-present', timeoutMs: 900_000 },
 	{ name: 'prune', command: 'npm prune --omit=dev', timeoutMs: 300_000 }
 ];
-
-/** KEY=value lines (quotes optional, `#` comments) -> object. */
-export function parseEnvText(text: string): Record<string, string> {
-	const out: Record<string, string> = {};
-	for (const raw of text.split('\n')) {
-		const line = raw.trim();
-		if (!line || line.startsWith('#')) continue;
-		const eq = line.indexOf('=');
-		if (eq <= 0) continue;
-		const key = line.slice(0, eq).trim();
-		let value = line.slice(eq + 1).trim();
-		if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
-		if (
-			(value.startsWith('"') && value.endsWith('"')) ||
-			(value.startsWith("'") && value.endsWith("'"))
-		)
-			value = value.slice(1, -1);
-		out[key] = value;
-	}
-	return out;
-}
-
-export function envToText(env: Record<string, string>): string {
-	return Object.entries(env)
-		.map(([k, v]) => `${k}=${/[\s#"']/.test(v) ? JSON.stringify(v) : v}`)
-		.join('\n');
-}
 
 /** Keys the panel sets itself; user env may not override them. */
 export const RESERVED_ENV = new Set([
@@ -261,16 +235,28 @@ export function parseSharedPaths(text: string): string[] {
 		.filter(Boolean);
 }
 
-function uniqueId(base: string, rows: AppRow[]): string {
-	const ids = new Set(rows.map((r) => r.id));
-	if (!ids.has(base)) return base;
-	for (let i = 2; ; i++) if (!ids.has(`${base}-${i}`)) return `${base}-${i}`;
+/** The longest id whose account name (`app-<id>`) fits the 32 characters of a Linux user. */
+const ID_MAX = 28;
+
+/**
+ * An id no other app has, nor the account made from it: shortened before the number is added, or
+ * two apps with one long name would end up with one account and could read each other's files.
+ */
+export function uniqueId(name: string, rows: readonly Pick<AppRow, 'id' | 'user'>[]): string {
+	const base = (slugify(name) || 'app').slice(0, ID_MAX).replace(/-+$/, '');
+	const taken = new Set(rows.flatMap((r) => [r.id, r.user]));
+	const free = (id: string) => !taken.has(id) && !taken.has(appUser(id));
+	for (let i = 1; ; i++) {
+		const end = i === 1 ? '' : `-${i}`;
+		const id = base.slice(0, ID_MAX - end.length) + end;
+		if (free(id)) return id;
+	}
 }
 
 /** Inserts the row (port allocated, env encrypted). The directory and user are made by `provisionApp`. */
 export function createApp(input: AppInput, db: Db = getDb()): AppRow {
 	const rows = listApps(db);
-	const id = uniqueId((slugify(input.name) || 'app').slice(0, 28), rows);
+	const id = uniqueId(input.name, rows);
 	const now = new Date().toISOString();
 	db.insert(app)
 		.values({
@@ -497,7 +483,11 @@ export async function provisionApp(
 	a: Pick<typeof agent, 'call'> = agent
 ): Promise<void> {
 	const users = (await a.call('users.list', {})).users;
-	if (!users.some((u) => u.name === row.user)) {
+	const account = users.find((u) => u.name === row.user);
+	// an account of the server, or of something else on it, is never taken over
+	if (account && !account.home.startsWith(`${APPS_DIR}/`))
+		throw new AppError('name', m.apps_error_user_taken({ user: row.user }));
+	if (!account) {
 		await a.call(
 			'users.create',
 			{ name: row.user, home: row.dir, shell: '/usr/sbin/nologin', system: true },
@@ -508,8 +498,9 @@ export async function provisionApp(
 		await a.call('fs.mkdir', { path: `${row.dir}${sub}` }).catch(() => undefined);
 	}
 	await a.call('fs.chown', { path: row.dir, user: row.user, group: row.user, recursive: true });
-	await a.call('fs.chmod', { path: row.dir, mode: 0o755, recursive: false });
 	await a.call('fs.chmod', { path: `${row.dir}/shared/.ssh`, mode: 0o700, recursive: false });
+	// last: the steps above hand everything in it to the app's account
+	await a.call('apps.secure', { dir: row.dir, user: row.user });
 }
 
 /** Generates the app's deploy key once and stores the public half in the source. */

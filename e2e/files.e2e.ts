@@ -326,6 +326,10 @@ ownTest('downloads a file as an attachment', async ({ own }, testInfo) => {
 	expect(res.headers()['content-type']).toBe('application/octet-stream');
 	expect(res.headers()['content-length']).toBe('16');
 	expect(await res.text()).toBe('indirilen icerik');
+	// regression (audit): `inline` showed a page of the server on the panel's own address
+	const html = await page.request.get(`${href!}&inline=1`);
+	expect(html.headers()['content-disposition']).toContain('attachment');
+	expect(html.headers()['content-security-policy']).toMatch(/^sandbox; default-src 'none'/);
 	// folders offer no download
 	await expect(fileRow(page, 'docs').getByRole('link', { name: /dosyasını indir/ })).toHaveCount(0);
 });

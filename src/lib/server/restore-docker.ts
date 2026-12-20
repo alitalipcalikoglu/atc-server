@@ -30,6 +30,7 @@ import { database, site, stack, storeInstall, storeTemplate } from '#lib/server/
 import {
 	inspectContainer,
 	listContainers,
+	listImages,
 	listVolumes,
 	placeContainer,
 	type ContainerCreateInput
@@ -212,43 +213,57 @@ async function create(ctx: RestoreContext, d: Definition): Promise<void> {
 	await placeContainer(d.spec, false, ctx.a);
 }
 /**
- * Creates it with the images it ran at the backup, by digest, so a tag that moved on since does not
- * bring another version. An image the registry no longer has by digest: created from its tag.
+ * The images it ran at the backup, by digest, brought here before anything is stopped: a tag that
+ * moved on since would start another version on the old data. Without the image the restore ends,
+ * unless the admin allowed today's image of the tag; a registry that does not answer is no reason to.
  */
+async function bringImages(ctx: RestoreContext, pins: ImagePins): Promise<ImagePins> {
+	const out: ImagePins = {};
+	if (Object.keys(pins).length === 0) return out;
+	const here = new Set((await listImages()).flatMap((i) => i.digests ?? []));
+	for (const [name, pin] of Object.entries(pins)) {
+		try {
+			if (!here.has(pin)) await pullWithProgress(ctx.a, pin, ctx.emit);
+			out[name] = pin;
+		} catch (e) {
+			const gone = /manifest unknown|not found|no such (image|manifest)/i.test(errorText(e));
+			if (!gone) throw e;
+			if (!ctx.newerImages)
+				throw new Error(m.restore_error_image({ name, image: pin }), { cause: e });
+			ctx.emit(`-- ${m.restore_note_newer_image({ name, image: pin })}`);
+		}
+	}
+	return out;
+}
+/** Creates it with those images; what has none keeps the tag it was written with. */
 async function createPinned(ctx: RestoreContext, d: Definition, pins: ImagePins): Promise<void> {
-	if (Object.keys(pins).length === 0) return create(ctx, d);
 	if (d.kind === 'container') {
 		const pin = pins[d.name];
-		if (!pin || pin === d.spec.image) return create(ctx, d);
+		if (!pin) return create(ctx, d);
 		ctx.emit(`-- image ${pin}`);
-		return create(ctx, { ...d, spec: { ...d.spec, image: pin } }).catch((e: unknown) => {
-			ctx.emit(`-- the image by digest failed (${errorText(e)}); created from ${d.spec.image}`);
-			return create(ctx, d);
-		});
+		// already here: not asked for at the registry again
+		for (const name of new Set(['atc', ...d.spec.networks]))
+			await ctx.a.call('docker.network.ensure', { name }, { timeoutMs: 60_000 });
+		return void (await placeContainer({ ...d.spec, image: pin }, false, ctx.a));
 	}
 	const file = `${d.dir}/${STACK_FILE}`;
 	const written = (
 		await ctx.a.call('fs.read', { path: file, maxBytes: MAX_COMPOSE_BYTES }, { timeoutMs: 20_000 })
 	).content;
-	const write = (content: string) =>
-		ctx.a.call(
+	const pinned = pinImages(written, pins);
+	if (pinned !== written) {
+		ctx.emit(
+			`-- images pinned: ${Object.entries(pins)
+				.map(([k, v]) => `${k} ${v}`)
+				.join(', ')}`
+		);
+		await ctx.a.call(
 			'fs.write',
-			{ path: file, content, encoding: 'utf8', mode: 0o640, createOnly: false },
+			{ path: file, content: pinned, encoding: 'utf8', mode: 0o640, createOnly: false },
 			{ timeoutMs: 20_000 }
 		);
-	const pinned = pinImages(written, pins);
-	if (pinned === written) return create(ctx, d);
-	ctx.emit(
-		`-- images pinned: ${Object.entries(pins)
-			.map(([k, v]) => `${k} ${v}`)
-			.join(', ')}`
-	);
-	await write(pinned);
-	await create(ctx, d).catch(async (e: unknown) => {
-		ctx.emit(`-- the images by digest failed (${errorText(e)}); created from the tags`);
-		await write(written);
-		await create(ctx, d);
-	});
+	}
+	return create(ctx, d);
 }
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -452,6 +467,8 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 	const folder = source.kind === 'stack' ? await bringFolder(ctx, dir) : null;
 	if (folder && !folder.found) throw new Error(m.restore_error_no_data());
 
+	const pins = await bringImages(ctx, source.images ?? {});
+
 	// 2. the current one goes; its volumes move aside
 	const there = await containersOf(source);
 	await assertNotShared(there, before);
@@ -494,7 +511,7 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 		putStack();
 	}
 	undo.add('new containers', () => down(ctx, next));
-	await createPinned(ctx, next, source.images ?? {});
+	await createPinned(ctx, next, pins);
 	const made = await volumesOf(source);
 	for (const v of source.volumes) {
 		const from = `${work}/files${v.path}`;

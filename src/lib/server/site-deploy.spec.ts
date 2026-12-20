@@ -11,7 +11,7 @@ function freshDb() {
 	return db;
 }
 
-function fakeAgent(failStep?: string) {
+function fakeAgent(failStep?: string, links: { path: string; target: string }[] = []) {
 	const calls: { op: string; params: Record<string, unknown> }[] = [];
 	const agent: AgentLike = {
 		call: ((
@@ -35,6 +35,7 @@ function fakeAgent(failStep?: string) {
 				});
 				return Promise.resolve({ ok, steps });
 			}
+			if (op === 'fs.strayLinks') return Promise.resolve({ links });
 			if (op === 'fs.extract') return Promise.resolve({ ok: true, entries: 2, bytes: 5 });
 			return Promise.resolve({ ok: true });
 		}) as AgentLike['call']
@@ -74,6 +75,25 @@ describe('static site deploys', () => {
 		expect(jobs.every((j) => j.user === 'caddy')).toBe(true);
 		expect((jobs[0].steps as { name: string }[]).map((s) => s.name)).toEqual(['clone', 'commit']);
 		expect(currentSiteRelease('blog', db)).toBe('/srv/sites/blog/releases/20261214-160000');
+	});
+	// regression (audit): a link to a file of the server was published with the site
+	it('does not publish a release with links that lead out of it', async () => {
+		const db = freshDb();
+		const row = createSite(
+			siteInput.parse({ name: 'Docs', domains: 'docs.test', kind: 'static' }),
+			db
+		);
+		const { agent, calls } = fakeAgent(undefined, [{ path: 'img/x', target: '../../../shared' }]);
+		const out = await runSiteDeploy(
+			row,
+			{ kind: 'archive', actor: 'admin', archivePath: '/srv/sites/docs/uploads/a.zip' },
+			{ agent, db, now }
+		);
+		expect(out.status).toBe('failed');
+		expect(out.error).toContain('img/x → ../../../shared');
+		expect(
+			calls.some((c) => c.params.lockKey && JSON.stringify(c.params).includes('current'))
+		).toBe(false);
 	});
 	it('extracts archives and keeps the previous release current on failure', async () => {
 		const db = freshDb();

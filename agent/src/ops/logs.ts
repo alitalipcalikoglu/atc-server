@@ -8,12 +8,14 @@ import {
 	rename,
 	rm,
 	stat,
+	lstat,
 	truncate,
 	writeFile,
 	chown
 } from 'node:fs/promises';
 import { join } from 'node:path';
 import { defineOp } from './registry.ts';
+import { logsHeld } from '../app-dir.ts';
 import { diskSize, emptyJsonLog } from '../json-log.ts';
 import { exec } from '../exec.ts';
 import { containerLogFiles, inspectLogPath } from './docker.ts';
@@ -23,15 +25,23 @@ const JOURNALD_DROPIN = '/etc/systemd/journald.conf.d/atc-server.conf';
 const SYSTEMCTL_ENV = { SYSTEMD_COLORS: '0', SYSTEMD_PAGER: '' };
 const LOG_FILE = /\.log(\.\d+)?$/;
 
-/** Every log file of every hosted app: <dir>/logs/*.log and its rotated copies. */
+/**
+ * Every log file of every hosted app: <dir>/logs/*.log and its rotated copies. They are emptied and
+ * moved as root, so only plain files in a folder the app itself cannot change count.
+ */
 async function appLogFiles(): Promise<string[]> {
 	const out: string[] = [];
 	const apps = await readdir(APPS_DIR, { withFileTypes: true }).catch(() => []);
 	for (const a of apps) {
 		if (!a.isDirectory()) continue;
+		if (!(await logsHeld(join(APPS_DIR, a.name)))) continue;
 		const dir = join(APPS_DIR, a.name, 'logs');
 		const files = await readdir(dir).catch(() => []);
-		for (const f of files) if (LOG_FILE.test(f)) out.push(join(dir, f));
+		for (const f of files) {
+			if (!LOG_FILE.test(f)) continue;
+			const s = await lstat(join(dir, f)).catch(() => null);
+			if (s?.isFile() && s.nlink === 1) out.push(join(dir, f));
+		}
 	}
 	return out;
 }

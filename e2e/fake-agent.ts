@@ -295,6 +295,10 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 		case 'users.delete':
 			fakeUsers.delete(str(p.name));
 			return ok({ ok: true });
+		case 'fs.strayLinks':
+			return ok({ links: [] });
+		case 'apps.secure':
+			return ok({ ok: true });
 		case 'pm2.start': {
 			const name = str(p.name);
 			fakePm2.set(name, fakePm2Process(name, 'online', str(p.script)));

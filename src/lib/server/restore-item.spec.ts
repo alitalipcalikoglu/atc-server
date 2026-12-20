@@ -143,6 +143,8 @@ async function call(op: string, params: unknown): Promise<unknown> {
 					addresses: []
 				}))
 			};
+		case 'docker.images':
+			return { images: [] };
 		case 'docker.container.inspect':
 			return { mounts: [] };
 		case 'docker.volumes':
@@ -553,34 +555,66 @@ describe('a stack', () => {
 		expect(lines).toContain(`-- images pinned: web ${pin}`);
 	});
 
-	it('is created from its tags when the image by digest cannot be had', async () => {
+	describe('when the image of the backup cannot be had', () => {
 		const pin = `nginx@sha256:${'c'.repeat(64)}`;
-		setSetting(
-			'docker_sources_enc',
-			encryptSecret(
-				JSON.stringify([
-					{ kind: 'stack', name: 'shop', volumes: [], databases: [], images: { web: pin } }
-				]),
-				OTHER_KEY
-			),
-			saved
-		);
 		const yaml = 'services:\n  web:\n    image: nginx:1\n';
-		put(file(ROOT), yaml);
-		let refused = false;
-		state.call = (op, params) => {
-			const p = params as { verb?: string };
-			if (op === 'docker.compose' && p.verb === 'create' && !refused) {
-				refused = true;
-				return Promise.reject(new Error('manifest unknown'));
-			}
-			return call(op, params);
+		let answer = '';
+		beforeEach(() => {
+			setSetting(
+				'docker_sources_enc',
+				encryptSecret(
+					JSON.stringify([
+						{ kind: 'stack', name: 'shop', volumes: [], databases: [], images: { web: pin } }
+					]),
+					OTHER_KEY
+				),
+				saved
+			);
+			put(file(ROOT), yaml);
+			state.call = (op, params) => {
+				if (op === 'docker.image.pull') return Promise.reject(new Error(answer));
+				return call(op, params);
+			};
+		});
+		const lines: string[] = [];
+		const restore = (newerImages: boolean) => {
+			saved.$client.close();
+			lines.length = 0;
+			return follow(
+				restoreItem(run, { kind: 'docker', id: 'stack:shop', newerImages }, 'admin', {
+					runners: ok
+				}),
+				(l) => lines.push(l)
+			);
 		};
-		const lines = await place('docker', 'stack:shop');
-		expect(read(file())).toBe(yaml);
-		expect(lines.some((l) => l.includes('manifest unknown') && l.includes('from the tags'))).toBe(
-			true
-		);
+
+		// regression (audit): it went on with whatever the tag pointed to, on any error
+		it('ends before anything is stopped', async () => {
+			answer = 'manifest unknown';
+			await expect(restore(false)).rejects.toThrow(pin);
+			expect(world.calls).not.toContain('docker.compose');
+		});
+		it('takes the image of the tag when that was allowed', async () => {
+			answer = 'manifest unknown';
+			await restore(true);
+			expect(read(file())).toBe(yaml);
+			expect(lines.some((l) => l.includes(pin))).toBe(true);
+		});
+		it('does not take it because the registry did not answer', async () => {
+			answer = 'dial tcp: i/o timeout';
+			await expect(restore(true)).rejects.toThrow('i/o timeout');
+			expect(world.calls).not.toContain('docker.compose');
+		});
+		it('does not ask the registry for an image that is here', async () => {
+			answer = 'dial tcp: i/o timeout';
+			const failing = state.call;
+			state.call = (op, params) =>
+				op === 'docker.images'
+					? Promise.resolve({ images: [{ digests: [pin] }] })
+					: failing(op, params);
+			await restore(false);
+			expect(read(file())).toContain(pin);
+		});
 	});
 
 	it('brings the old data back when the new containers do not start', async () => {

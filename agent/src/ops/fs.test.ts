@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
 	archiveKind,
@@ -7,6 +10,7 @@ import {
 	looksBinary,
 	parseTarList,
 	parseUnzipList,
+	strayLinks,
 	topFolder
 } from './fs.ts';
 import { absPath } from '../../../src/lib/shared/agent/ops.ts';
@@ -58,5 +62,32 @@ describe('fs helpers', () => {
 		expect(topFolder(['site/', 'site/index.html', 'site/css/a.css'])).toBe('site');
 		expect(topFolder(['a/x', 'b/y'])).toBeNull();
 		expect(topFolder(['index.html'])).toBeNull();
+	});
+});
+
+describe('links that lead out of a folder', () => {
+	it('finds them however they are written, and leaves the others', async () => {
+		const top = mkdtempSync(join(tmpdir(), 'stray-'));
+		const root = join(top, 'release');
+		mkdirSync(join(root, 'a/b'), { recursive: true });
+		mkdirSync(join(root, '.git'));
+		writeFileSync(join(top, 'secret'), 'x');
+		writeFileSync(join(root, 'page.html'), 'x');
+		writeFileSync(join(root, '.git/config'), 'x');
+		const links = {
+			abs: '/etc/passwd',
+			'a/b/up': '../../../secret',
+			'a/gone': '../../nothing',
+			chain: 'a/b/up',
+			repo: '.git/config',
+			fine: 'page.html',
+			'a/b/fine': '../../page.html',
+			'a/dir': '../a/b',
+			'a/missing': 'later.html',
+			dots: '..fine'
+		};
+		for (const [path, target] of Object.entries(links)) symlinkSync(target, join(root, path));
+		const found = await strayLinks(root, ['.git', '.env']);
+		expect(found.map((l) => l.path).sort()).toEqual(['a/b/up', 'a/gone', 'abs', 'chain', 'repo']);
 	});
 });

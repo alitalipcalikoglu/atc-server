@@ -328,9 +328,11 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 	await expect(confirm).toContainText('1 veritabanının yedeği');
 	await confirm.getByRole('button', { name: 'Yedeklemeyi başlat' }).click();
 	const job = page.getByTestId('job-dialog');
-	await expect(job).toContainText('retention: kept 2, removed 0');
+	await expect(job).toContainText('retention: kept 3, removed 0');
 	await expect(job).toContainText('Tamamlandı');
 	await expect(job).toContainText(`db ${DB_ID}: snapshot`);
+	// a container made in the panel is part of the backup, with its volumes
+	await expect(job).toContainText('docker e2e-web: snapshot');
 	await job.getByRole('button', { name: 'Kapat' }).click();
 
 	const rows = page.getByTestId('run-row');
@@ -361,7 +363,7 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 	await expect(page.getByTestId('home-backup')).toHaveCount(0);
 
 	await page.goto('/backups?tab=snapshots');
-	await expect(page.getByTestId('snapshot-row')).toHaveCount(2);
+	await expect(page.getByTestId('snapshot-row')).toHaveCount(3);
 	const fileRow = page.locator('[data-testid="snapshot-row"][data-kind="files"]');
 	const dbRow = page.locator('[data-testid="snapshot-row"][data-kind="db"]');
 	await expect(fileRow).toContainText('Dosyalar');
@@ -378,7 +380,7 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 	await expect(page).toHaveURL(/tab=snapshots&tag=files$/);
 	await expect(page.getByTestId('snapshot-row')).toHaveCount(1);
 	await filter.getByRole('radio', { name: 'Tümü' }).click();
-	await expect(page.getByTestId('snapshot-row')).toHaveCount(2);
+	await expect(page.getByTestId('snapshot-row')).toHaveCount(3);
 
 	// restore goes to a separate folder; the result shows its path
 	await fileRow.getByRole('button', { name: /anlık görüntüsü için işlemler/ }).click();
@@ -538,7 +540,7 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 	await del.getByRole('button', { name: 'Açılmış yedeği sil', exact: true }).click();
 	await expect(page.getByText('Açılmış yedek silindi')).toBeVisible();
 	await expect(page.getByTestId('restore-results')).toHaveCount(0);
-	await expect(page.getByTestId('snapshot-row')).toHaveCount(2);
+	await expect(page.getByTestId('snapshot-row')).toHaveCount(3);
 	expect(auditActions()).toContain('backups.restore.delete');
 
 	// the maintenance tab shows the restore directories and can wipe them too
@@ -568,12 +570,12 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 	await expect(delSnap).toContainText('kalıcı olarak silinir');
 	await delSnap.getByRole('button', { name: 'Anlık görüntüyü sil', exact: true }).click();
 	await finishJob(page, 'removed 1 snapshots');
-	await expect(page.getByTestId('snapshot-row')).toHaveCount(1);
+	await expect(page.getByTestId('snapshot-row')).toHaveCount(2);
 	await page.getByRole('button', { name: 'Tümünü sil…' }).click();
 	const delAll = page.getByRole('alertdialog');
-	await expect(delAll).toContainText('1 anlık görüntü');
+	await expect(delAll).toContainText('2 anlık görüntü');
 	await delAll.getByRole('button', { name: 'Tümünü sil', exact: true }).click();
-	await finishJob(page, 'removed 1 snapshots');
+	await finishJob(page, 'removed 2 snapshots');
 	await expect(page.getByTestId('snapshot-row')).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Tümünü sil…' })).toHaveCount(0);
 	await page.goto('/backups');
@@ -640,7 +642,7 @@ ownTest('keeps several repositories and backs up to the chosen ones', async ({ o
 		.getByRole('radio', { name: 'USB disk' })
 		.click();
 	await expect(page).toHaveURL(/repo=/);
-	await expect(page.getByTestId('snapshot-row')).toHaveCount(2);
+	await expect(page.getByTestId('snapshot-row')).toHaveCount(3);
 
 	// the window of the job is closed and its stream silent: the list still shows the new backup
 	const size = page.locator('[data-name="USB disk"]').getByTestId('repo-size');

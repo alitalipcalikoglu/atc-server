@@ -4,6 +4,40 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.33.1] - 2026-12-20
+
+Bu sürüm güvenlik açıklarını ve veri kaybına yol açabilen hataları kapatır. **Bütün sunucuları güncelleyin.** Güncellemeden sonra birden çok örnekle çalışan uygulamaları panelden bir kez yeniden başlatın.
+
+### Güvenlik
+
+- Barındırılan bir uygulamanın kendi hesabının dışına çıkmasına yol açabilen iki açık kapatıldı: uygulama klasörleri ile günlükleri, ve birden çok örnekle çalışma. Klasörler güncellemede kendiliğinden düzeltilir; çok örnekli uygulamalar ilk yeniden başlatmada ya da dağıtımda yeni düzene geçer.
+- Dosyalar sayfasından açılan bir dosya panelin adresinde kod çalıştıramıyor.
+- Compose dosyası denetimi, sunucuya erişim veren birkaç yazım biçimini daha yakalıyor.
+- Sitelerin ve uygulamaların yayımlanan sürümünde, kendi klasörünün dışını gösteren bağlantılar reddediliyor.
+- Caddy yapılandırma dosyası artık sunucudaki öteki hesaplarca okunamıyor.
+- Yeni bir uygulama, sunucuda zaten var olan başka bir hesabı devralamıyor.
+
+### Eklenenler
+
+- Docker yedeğini geri yüklerken, yedekteki imaj kayıt defterinden silinmişse etiketindeki sürümle kurma seçeneği. Seçilmezse hiçbir şey değiştirilmeden durulur.
+
+### Değişenler
+
+- Docker: yalnızca panelden oluşturulan kapsayıcılar düzenlenebiliyor. Elle başlatılmış bir kapsayıcının formda görünmeyen ayarları düzenlemede kayboluyordu.
+- Docker temizliği panelin veritabanı kapsayıcılarını ve içinde PostgreSQL verisi olan adsız birimleri silmiyor; neleri bıraktığını söylüyor.
+
+### Düzeltilenler
+
+- Panel kendini güncelleyemiyordu: "Bu sürüm imzalı değil ya da SHA-256 dosyası yok" hatası çıkıyordu. Özet dosyası artık indiriliyor; indirilemezse gerçek neden söyleniyor. **1.30.0–1.33.0 sürümlerindeki sunucularda bu güncellemeyi bir kez elle yapın:** kurulum komutunu yeniden çalıştırmak yeterli, veriler ve ayarlar korunur.
+- Sunucu yeniden başladıktan sonra güncelleme penceresinde kalan "Son güncellemenin durumu okunamadı" uyarısı artık çıkmıyor.
+- iPhone'a kurulan panelde menü ya da pencere açılınca ekranın altında siyah bir şerit kalıyordu.
+- Telefonda üst çubuktaki dikey ayraç ortalandı.
+- PostgreSQL 17 ve öncesinde, kapsayıcı yeniden oluşturulunca (port, parola ya da imaj değişikliği) veritabanı boş açılabiliyordu. Veri artık bulunup veritabanının kendi birimi olarak kullanılıyor; başka bir ana sürümle açma reddediliyor.
+- Kapsayıcı ya da veritabanı ayarı değişirken yenisi oluşturulamazsa veya açılır açılmaz kapanırsa önceki geri geliyor. Önceden eskisi silinmiş oluyordu. Panel bu sırada kapanırsa iş açılışta tamamlanıyor.
+- Docker yedekleri geri yüklenirken özetiyle saklanan imajlar indirilemiyordu; artık iniyor ve çalışan hiçbir şey durdurulmadan önce indiriliyor.
+- Ortam değişkenlerinde çok satırlı, tırnaklı ve ters bölü içeren değerler bozulmadan saklanıyor; okunamayan satırlar söyleniyor.
+- Uzun adlı iki uygulama aynı kimliği alamıyor.
+
 ## [1.33.0] - 2026-12-20
 
 ### Güvenlik

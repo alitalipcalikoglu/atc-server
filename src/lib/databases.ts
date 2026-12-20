@@ -50,6 +50,21 @@ export const ENGINES: Record<
 	}
 };
 
+/**
+ * Where the image of an engine keeps its data, from the image's own variables. PostgreSQL moved it
+ * with version 18: a volume mounted one folder too high stays empty, and the data goes into an
+ * unnamed volume that the next container does not get.
+ */
+export function dataPathOf(engine: Engine, imageEnv: readonly string[]): string {
+	const { dataPath } = ENGINES[engine];
+	if (engine !== 'postgres') return dataPath;
+	const set = imageEnv.find((e) => e.startsWith('PGDATA='))?.slice('PGDATA='.length);
+	return set === `${dataPath}/data` ? set : dataPath;
+}
+/** The PostgreSQL major of an image; null for other engines and images that do not say. */
+export const pgMajorOf = (imageEnv: readonly string[]): string | null =>
+	imageEnv.find((e) => e.startsWith('PG_MAJOR='))?.slice('PG_MAJOR='.length) ?? null;
+
 export type DatabaseSummary = {
 	id: string;
 	name: string;

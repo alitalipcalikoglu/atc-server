@@ -145,7 +145,7 @@ export async function pruneImpact(): Promise<PruneImpact> {
 	return {
 		images: { count: dangling.length, bytes: dangling.reduce((n, i) => n + i.size, 0) },
 		unusedImages: { count: unused.length, bytes: unused.reduce((n, i) => n + i.size, 0) },
-		containers: { count: stopped.length, managed: stopped.filter((c) => c.managed).length },
+		containers: { count: stopped.filter((c) => !c.labels['atc.database']).length },
 		volumes: { count: volumes.filter((v) => !v.inUse).length }
 	};
 }

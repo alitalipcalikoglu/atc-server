@@ -77,7 +77,7 @@ export const RESTORE_ITEM_JOB = 'backup.restore-item';
 
 export function restoreItem(
 	run: BackupRunRow,
-	item: { kind: RestoreKind; id: string },
+	item: { kind: RestoreKind; id: string; newerImages?: boolean },
 	actor: string,
 	deps: Deps = {}
 ): Job {
@@ -104,6 +104,7 @@ export function restoreItem(
 						repo,
 						snapshots: sameBackup(all, run.snapshotId ?? ''),
 						actor,
+						newerImages: item.newerImages ?? false,
 						stamp: releaseName(now()),
 						emit,
 						undo,

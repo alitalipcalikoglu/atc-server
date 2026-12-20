@@ -38,6 +38,8 @@ export function cspFor(host?: string, nonce?: string): string {
  * script-src directive from SvelteKit's policy and keep everything else from ours.
  */
 export function mergeKitScriptSrc(policy: string, kitPolicy: string | null): string {
+	// a route that hands out foreign content closes it in a sandbox: that policy stays as it is
+	if (kitPolicy?.startsWith('sandbox')) return kitPolicy;
 	const kitScript = kitPolicy
 		?.split(';')
 		.map((d) => d.trim())

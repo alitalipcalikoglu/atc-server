@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ops, type OpName } from '#lib/shared/agent/ops.js';
+import { dataPathOf } from '#lib/databases.js';
 import { createDb, runMigrations } from './db/index.js';
 import {
 	allocateDbPort,
@@ -12,6 +13,8 @@ import {
 	listDumps,
 	provisionDatabase,
 	upgradeDatabase,
+	updateDatabase,
+	getDatabase,
 	restoreCommand,
 	secretsOf,
 	uploadExtension,
@@ -22,8 +25,6 @@ import {
 	restoreToNewDatabase
 } from './databases.js';
 import { getJob, resetJobs } from './jobs.js';
-
-const settle = () => new Promise((r) => setTimeout(r, 10));
 
 describe('managed databases', () => {
 	afterEach(() => {
@@ -133,25 +134,24 @@ describe('managed databases', () => {
 			})
 		} as never;
 		const job = provisionDatabase(row, { agent, waitMs: 0 });
-		await settle();
-		expect(getJob(job.id)?.status).toBe('ok');
+		await vi.waitFor(() => expect(getJob(job.id)?.status).toBe('ok'));
 		expect(calls).toEqual([
 			'docker.network.ensure',
 			'docker.image.pull',
+			'docker.image.config',
 			'docker.container.create',
 			'docker.container.inspect',
 			'docker.container.inspect'
 		]);
 		const dump = dumpDatabase(row, { db, agent, now: () => new Date('2026-12-14T18:00:00Z') });
-		await settle();
-		expect(getJob(dump.id)?.status).toBe('ok');
+		await vi.waitFor(() => expect(getJob(dump.id)?.status).toBe('ok'));
 		const rows = listDumps(row.id, 10, db);
 		expect(rows[0]).toMatchObject({ status: 'ok', size: 777 });
 		expect(rows[0].path).toMatch(/\/dumps\/shop\/20261214T180000Z\.dump$/);
 	});
 });
 
-describe('updating the image of a database', () => {
+describe('updating the image of a database', { timeout: 20_000 }, () => {
 	afterEach(resetJobs);
 
 	async function upgrade(o: { imageUpdate: boolean; dumpExit?: number; health?: string }) {
@@ -164,7 +164,7 @@ describe('updating the image of a database', () => {
 				calls.push(params.action ?? op);
 				if (op === 'docker.exec') return Promise.resolve({ exitCode: o.dumpExit ?? 0, bytes: 5 });
 				if (op === 'docker.container.inspect')
-					return Promise.resolve({ health: o.health ?? 'healthy' });
+					return Promise.resolve({ health: o.health ?? 'healthy', state: 'running' });
 				return Promise.resolve({ id: 'x' });
 			}
 		} as never;
@@ -173,7 +173,8 @@ describe('updating the image of a database', () => {
 				{ name: row.containerName, state: 'running', imageUpdate: o.imageUpdate }
 			] as never);
 		const job = upgradeDatabase(row, { db, agent, containers, waitMs: 0 });
-		await vi.waitFor(() => expect(job.status).not.toBe('running'));
+		// the new container is watched for three seconds
+		await vi.waitFor(() => expect(job.status).not.toBe('running'), { timeout: 10_000 });
 		return { job, calls, dumps: listDumps(row.id, 10, db) };
 	}
 
@@ -181,11 +182,18 @@ describe('updating the image of a database', () => {
 		const { job, calls, dumps } = await upgrade({ imageUpdate: true });
 		expect(job.status).toBe('ok');
 		expect(dumps[0].status).toBe('ok');
-		expect(calls.filter((c) => c !== 'fs.mkdir')).toEqual([
+		// the new container is looked at several times before the old one goes
+		const steps = calls.filter((c, i) => c !== 'fs.mkdir' && c !== calls[i - 1]);
+		expect(steps).toEqual([
 			'docker.image.pull',
 			'docker.exec',
-			'remove',
+			'docker.container.inspect',
+			'docker.image.config',
+			'docker.container.rename',
+			'stop',
 			'docker.container.create',
+			'docker.container.inspect',
+			'remove',
 			'docker.container.inspect'
 		]);
 	});
@@ -405,5 +413,78 @@ describe('restoring into a new database', () => {
 			{ op: 'docker.exec', target: row.containerName }
 		]);
 		expect(touched.some((t) => t.target === source.containerName)).toBe(false);
+	});
+});
+
+describe('where PostgreSQL keeps its data', { timeout: 20_000 }, () => {
+	const of = (major: number) => [
+		`PG_MAJOR=${major}`,
+		`PGDATA=/var/lib/postgresql/${major < 18 ? 'data' : `${major}/docker`}`
+	];
+	afterEach(resetJobs);
+
+	it('is the folder of the image, which moved with version 18', () => {
+		expect(dataPathOf('postgres', of(16))).toBe('/var/lib/postgresql/data');
+		expect(dataPathOf('postgres', of(18))).toBe('/var/lib/postgresql');
+		expect(dataPathOf('postgres', [])).toBe('/var/lib/postgresql');
+		expect(dataPathOf('mariadb', of(16))).toBe('/var/lib/mysql');
+	});
+
+	async function update(image: string[], o: { refuse?: boolean } = {}) {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		const row = createDatabase(databaseInput.parse({ name: 'Shop', engine: 'postgres' }), db);
+		const calls: { op: string; params: Record<string, unknown> }[] = [];
+		const agent = {
+			call: (op: string, params: Record<string, unknown>) => {
+				calls.push({ op, params });
+				if (op === 'docker.image.config') return Promise.resolve({ env: image });
+				if (op === 'docker.container.inspect')
+					return Promise.resolve({
+						state: 'running',
+						imageEnv: of(16),
+						mounts: [
+							{ type: 'volume', source: row.volume, destination: '/var/lib/postgresql' },
+							{ type: 'volume', source: ANONYMOUS, destination: '/var/lib/postgresql/data' }
+						]
+					});
+				if (op === 'docker.container.create' && o.refuse)
+					return Promise.reject(new Error('port is already allocated'));
+				return Promise.resolve({ id: 'x' });
+			}
+		} as never;
+		const patch = { name: 'Shop', expose: false };
+		const job = updateDatabase(row, patch, { db, agent });
+		// the new container is watched for three seconds
+		await vi.waitFor(() => expect(job.status).not.toBe('running'), { timeout: 10_000 });
+		return { job, calls, volume: getDatabase(row.id, db)!.volume, row };
+	}
+	const ANONYMOUS = 'a'.repeat(64);
+
+	// regression (audit): the volume of a 16 was mounted one folder too high, its data went into an
+	// unnamed volume, and changing a setting started the database empty
+	it('stays with the data of an older version when the container is replaced', async () => {
+		const { job, calls, volume } = await update(of(16));
+		expect(job.error).toBeNull();
+		expect(calls.find((c) => c.op === 'docker.container.create')!.params.volumes).toEqual([
+			{ name: ANONYMOUS, path: '/var/lib/postgresql/data' }
+		]);
+		expect(volume).toBe(ANONYMOUS);
+	});
+	it('touches nothing when the image is of another major version', async () => {
+		const { job, calls } = await update(of(18));
+		expect(job.status).toBe('failed');
+		expect(job.error).toContain('18');
+		expect(calls.map((c) => c.op)).toEqual(['docker.container.inspect', 'docker.image.config']);
+	});
+	it('runs the old container again when the new one cannot be created', async () => {
+		const { job, calls, row } = await update(of(16), { refuse: true });
+		expect(job.error).toContain('already allocated');
+		const last = calls.slice(-2);
+		expect(last[0]).toMatchObject({
+			op: 'docker.container.rename',
+			params: { name: row.containerName }
+		});
+		expect(last[1].params).toMatchObject({ id: row.containerName, action: 'start' });
 	});
 });

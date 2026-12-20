@@ -9,6 +9,8 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { deploy } from '#lib/server/db/schema.js';
 import { log as logger } from '#lib/server/log.js';
 import { splitArgs } from '#lib/server/argv.js';
+import { INSTALL_DIR } from '#lib/shared/paths.js';
+import { withoutPm2Names } from '#lib/shared/pm2-env.js';
 import { HEALTH_STATUSES_DEFAULT, parseStatusList, statusAccepted } from '#lib/apps.js';
 import { ENV_KEYS_VAR, envFileStep } from '#lib/server/env-file.js';
 import {
@@ -94,8 +96,7 @@ type JobStep = {
 	okCodes: number[];
 };
 
-/** install/ of the running panel: tools and wrappers that hosted apps use. */
-export const INSTALL_DIR = '/opt/atc-server/current/install';
+export { INSTALL_DIR };
 
 /** PATH additions for an app: its own Node first, then pnpm, yarn and bun (install/pm-bin). */
 export const appPath = (nodeBin: string): string[] => [dirname(nodeBin), `${INSTALL_DIR}/pm-bin`];
@@ -513,6 +514,10 @@ export function makeStarter(
 				.catch(() => undefined);
 		}
 		const userEnv = appEnv(row);
+		const taken = new Set(
+			[userEnv, ...plan.entries.map((e) => e.env)].flatMap((e) => withoutPm2Names(e).dropped)
+		);
+		if (taken.size) emit(`-- not passed on, pm2 uses these names: ${[...taken].join(', ')}`);
 		for (const [i, entry] of plan.entries.entries()) {
 			const cwd = entry.cwd ? `${row.dir}/current/${entry.cwd}` : `${row.dir}/current`;
 			await agent.call(

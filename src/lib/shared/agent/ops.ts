@@ -916,6 +916,20 @@ export const ops = {
 			.strict(),
 		result: z.object({ ok: z.literal(true) })
 	},
+	'fs.strayLinks': {
+		// Symbolic links below a folder that lead out of it, or to a name in `hidden` inside it.
+		params: z
+			.object({ path: absPath, hidden: z.array(z.string().min(1).max(64)).max(20).default([]) })
+			.strict(),
+		result: z.object({
+			links: z.array(z.object({ path: z.string(), target: z.string() })).max(20)
+		})
+	},
+	'apps.secure': {
+		// Gives an app's folder to root (sticky) so that its account changes its own files only.
+		params: z.object({ dir: absPath, user: unixName }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
 	'fs.download': {
 		// Streams `log` events { chunk: base64 } (256 KiB each) until the file ends.
 		params: z.object({ path: absPath }).strict(),
@@ -1037,6 +1051,10 @@ export const ops = {
 			.strict(),
 		result: z.object({ ok: z.literal(true) })
 	},
+	'docker.container.rename': {
+		params: z.object({ id: dockerId, name: dockerName }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
 	'docker.container.create': {
 		// Panel-managed containers: loopback-only port bindings, atc.managed label, unless-stopped.
 		params: z
@@ -1099,6 +1117,8 @@ export const ops = {
 				z.object({
 					id: z.string(),
 					tags: z.array(z.string()),
+					/** `repo@sha256:…` references. */
+					digests: z.array(z.string()).optional(),
 					size: nonNeg,
 					created: z.string(),
 					dangling: z.boolean()
@@ -1183,8 +1203,11 @@ export const ops = {
 	},
 	'docker.image.config': {
 		// Config of an image read from its registry without pulling it; a local copy is the fallback.
-		params: z.object({ image: z.string().min(1).max(200) }).strict(),
+		// `local`: only the copy that is here, the one a container would be created from.
+		params: z.object({ image: z.string().min(1).max(200), local: z.boolean().optional() }).strict(),
 		result: z.object({
+			/** Environment defaults of the image; only with `local`. */
+			env: z.array(z.string()).optional(),
 			supported: z.boolean(),
 			architectures: z.array(z.string()),
 			shellOnly: z.boolean(),
@@ -1215,7 +1238,13 @@ export const ops = {
 				what: z.enum(['containers', 'images', 'unusedImages', 'volumes', 'buildCache', 'networks'])
 			})
 			.strict(),
-		result: z.object({ ok: z.literal(true), reclaimedBytes: nonNeg, deleted: nonNeg })
+		result: z.object({
+			ok: z.literal(true),
+			reclaimedBytes: nonNeg,
+			deleted: nonNeg,
+			/** Unused volumes left alone: they hold a PostgreSQL cluster no container uses. */
+			kept: nonNeg.optional()
+		})
 	},
 	'docker.logs': {
 		params: z

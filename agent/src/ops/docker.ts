@@ -4,6 +4,8 @@
 // the normalized config has been checked for root-equivalent settings. Research: docs/research/docker.md.
 import { mapLimit } from '../../../src/lib/shared/limit.ts';
 import http from 'node:http';
+import { posix } from 'node:path';
+import { isRootCap } from '../../../src/lib/shared/compose-risk.ts';
 import { access, createWriteStream, createReadStream, existsSync } from 'node:fs';
 import { constants } from 'node:fs';
 import { writeFile, mkdir, stat } from 'node:fs/promises';
@@ -222,12 +224,24 @@ export function composeDangers(config: unknown, projectDir: string): string[] {
 		if (svc.network_mode === 'host') out.push(`${name}: network_mode: host`);
 		if (svc.ipc === 'host') out.push(`${name}: ipc: host`);
 		if (svc.userns_mode === 'host') out.push(`${name}: userns_mode: host`);
-		if (
-			Array.isArray(svc.cap_add) &&
-			(svc.cap_add as string[]).some((c) => /^(ALL|SYS_ADMIN|SYS_PTRACE|SYS_MODULE)$/i.test(c))
-		)
+		if (Array.isArray(svc.cap_add) && (svc.cap_add as string[]).some(isRootCap))
 			out.push(`${name}: cap_add`);
 		if (Array.isArray(svc.devices) && svc.devices.length) out.push(`${name}: devices`);
+		if (Array.isArray(svc.device_cgroup_rules) && svc.device_cgroup_rules.length)
+			out.push(`${name}: device_cgroup_rules`);
+		if (svc.use_api_socket) out.push(`${name}: use_api_socket`);
+		for (const hook of ['post_start', 'pre_stop'])
+			if (
+				Array.isArray(svc[hook]) &&
+				(svc[hook] as { privileged?: boolean }[]).some((h) => h.privileged)
+			)
+				out.push(`${name}: ${hook}: privileged`);
+		// what another container has mounted (the Docker socket, folders of the server)
+		if (
+			Array.isArray(svc.volumes_from) &&
+			(svc.volumes_from as string[]).some((v) => v.startsWith('container:'))
+		)
+			out.push(`${name}: volumes_from: container`);
 		if (
 			Array.isArray(svc.security_opt) &&
 			(svc.security_opt as string[]).some((o) => /unconfined|disable/.test(o))
@@ -249,6 +263,22 @@ export function composeDangers(config: unknown, projectDir: string): string[] {
 			}
 		}
 	}
+	// the same folders and files, reached through a definition at the top of the file
+	const top = config as Record<string, Record<string, Record<string, unknown> | null> | undefined>;
+	const outside = (path: unknown): path is string =>
+		typeof path === 'string' &&
+		(path.startsWith('/') || path.startsWith('.')) &&
+		!(posix.resolve(root, path) + '/').startsWith(root);
+	for (const [name, v] of Object.entries(top.volumes ?? {})) {
+		const opts = (v?.driver_opts ?? {}) as Record<string, unknown>;
+		if (outside(opts.device)) out.push(`volume ${name}: outside the project (${opts.device})`);
+		// an overlay is put together from folders named in its options
+		const layers = /(?:lowerdir|upperdir|workdir)=/.test(typeof opts.o === 'string' ? opts.o : '');
+		if (layers) out.push(`volume ${name}: overlay of server folders`);
+	}
+	for (const section of ['secrets', 'configs'])
+		for (const [name, v] of Object.entries(top[section] ?? {}))
+			if (outside(v?.file)) out.push(`${section} ${name}: outside the project (${v.file})`);
 	return out;
 }
 
@@ -638,6 +668,11 @@ defineOp('docker.container.action', async ({ id, action, timeoutSec }) => {
 	return { ok: true as const };
 });
 
+defineOp('docker.container.rename', async ({ id, name }) => {
+	await api('POST', `/containers/${encodeURIComponent(id)}/rename?${q({ name })}`);
+	return { ok: true as const };
+});
+
 defineOp('docker.container.create', async (p) => {
 	if (p.network === undefined || p.network === DEFAULT_NETWORK)
 		await ensureNetwork(DEFAULT_NETWORK);
@@ -665,13 +700,18 @@ defineOp('docker.container.create', async (p) => {
 	return { ok: true as const, id: r.Id.slice(0, 12) };
 });
 
+/** What the engine's pull takes: the repository, and the tag or the digest. */
+export function pullRef(image: string): { fromImage: string; tag: string } {
+	const [named = image, digest] = image.split('@');
+	const i = named.lastIndexOf(':');
+	const hasTag = i > named.lastIndexOf('/');
+	const fromImage = hasTag ? named.slice(0, i) : named;
+	return { fromImage, tag: digest ?? (hasTag ? named.slice(i + 1) : 'latest') };
+}
+
 // ---- images / volumes / prune ------------------------------------------------------------------
 defineOp('docker.image.pull', async ({ image }, ctx) => {
-	const i = image.lastIndexOf(':');
-	const slash = image.lastIndexOf('/');
-	const hasTag = i > slash;
-	const fromImage = hasTag ? image.slice(0, i) : image;
-	const tag = hasTag ? image.slice(i + 1) : 'latest';
+	const { fromImage, tag } = pullRef(image);
 	const v = await version();
 	const res = await rawRequest('POST', `/v${v}/images/create?${q({ fromImage, tag })}`, {
 		timeoutMs: 30 * 60_000
@@ -717,15 +757,22 @@ defineOp('docker.image.pull', async ({ image }, ctx) => {
 });
 
 defineOp('docker.images', async () => {
-	const list = json<{ Id: string; RepoTags?: string[] | null; Size: number; Created: number }[]>(
-		await api('GET', '/images/json')
-	);
+	const list = json<
+		{
+			Id: string;
+			RepoTags?: string[] | null;
+			RepoDigests?: string[] | null;
+			Size: number;
+			Created: number;
+		}[]
+	>(await api('GET', '/images/json'));
 	return {
 		images: list.map((i) => {
 			const tags = (i.RepoTags ?? []).filter((t) => t !== '<none>:<none>');
 			return {
 				id: i.Id.replace(/^sha256:/, '').slice(0, 12),
 				tags,
+				digests: i.RepoDigests ?? [],
 				size: i.Size,
 				created: new Date(i.Created * 1000).toISOString(),
 				dangling: tags.length === 0
@@ -952,7 +999,16 @@ const localImage = async (ref: string): Promise<RawImage> =>
 		await api('GET', `/images/${ref.split('/').map(encodeURIComponent).join('/')}/json`)
 	);
 
-defineOp('docker.image.config', async ({ image }) => {
+defineOp('docker.image.config', async ({ image, local: here }) => {
+	if (here) {
+		const local = await localImage(image);
+		return {
+			supported: true,
+			architectures: local.Architecture ? [local.Architecture] : [],
+			...readConfig(local.Config),
+			env: local.Config?.Env ?? []
+		};
+	}
 	const arch = process.arch === 'x64' ? 'amd64' : process.arch;
 	const signal = withTimeout(20_000);
 	try {
@@ -1016,9 +1072,46 @@ defineOp('docker.image.search', async ({ term, limit }) => {
 	};
 });
 
+/** Unnamed volumes holding a PostgreSQL cluster: what a container left there may be the only copy. */
+async function forgottenClusters(): Promise<string[]> {
+	const list = json<{ Volumes?: { Name: string; Mountpoint: string }[] | null }>(
+		await api('GET', `/volumes?${q({ filters: JSON.stringify({ dangling: ['true'] }) })}`)
+	);
+	const out: string[] = [];
+	for (const v of list.Volumes ?? [])
+		if (/^[a-f0-9]{64}$/.test(v.Name) && existsSync(`${v.Mountpoint}/PG_VERSION`)) out.push(v.Name);
+	return out;
+}
+
+/** Volume cleanup that leaves some alone: the engine's own has no filter by name. */
+async function pruneVolumesBut(kept: readonly string[]) {
+	const usage = json<{
+		Volumes?: { Name: string; UsageData?: { Size: number; RefCount: number } | null }[] | null;
+	}>(await api('GET', '/system/df?type=volume', undefined, 120_000));
+	let reclaimedBytes = 0;
+	let deleted = 0;
+	for (const v of usage.Volumes ?? []) {
+		if (v.UsageData?.RefCount !== 0 || kept.includes(v.Name)) continue;
+		// taken by a container meanwhile: refused by the engine, and rightly so
+		const gone = await api('DELETE', `/volumes/${encodeURIComponent(v.Name)}`).then(
+			() => true,
+			() => false
+		);
+		if (!gone) continue;
+		deleted++;
+		reclaimedBytes += Math.max(0, v.UsageData.Size);
+	}
+	return { ok: true as const, reclaimedBytes, deleted };
+}
+
 defineOp('docker.prune', async ({ what }) => {
+	if (what === 'volumes') {
+		const kept = await forgottenClusters();
+		if (kept.length) return { ...(await pruneVolumesBut(kept)), kept: kept.length };
+	}
 	const paths = {
-		containers: '/containers/prune',
+		// the panel's databases stay: one that is stopped is not one that is not needed
+		containers: `/containers/prune?${q({ filters: JSON.stringify({ 'label!': ['atc.database'] }) })}`,
 		images: `/images/prune?${q({ filters: JSON.stringify({ dangling: ['true'] }) })}`,
 		unusedImages: `/images/prune?${q({ filters: JSON.stringify({ dangling: ['false'] }) })}`,
 		volumes: `/volumes/prune?${q({ filters: JSON.stringify({ all: ['true'] }) })}`,

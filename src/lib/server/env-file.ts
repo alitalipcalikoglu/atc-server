@@ -7,6 +7,7 @@ export const ENV_FILE_STEP = 'env-file';
 /** Comma-separated names of the variables to write. */
 export const ENV_KEYS_VAR = 'ATC_ENV_KEYS';
 
+// A backslash means something in double quotes: for a value with one they are the last choice.
 export const ENV_FILE_SCRIPT = `
 const fs = require('fs'), head = '# written by ATC Server from the app settings';
 let own = true;
@@ -14,7 +15,7 @@ try { own = fs.lstatSync('.env').isFile() && fs.readFileSync('.env', 'utf8').sta
 catch (e) { if (e.code !== 'ENOENT') throw e; }
 if (!own) { console.log('.env of the release kept'); process.exit(0); }
 const keys = (process.env.${ENV_KEYS_VAR} || '').split(',').filter(Boolean);
-const quote = (v) => { const q = ["'", '"', '\`'].find((c) => !v.includes(c)); return q ? q + v + q : v; };
+const quote = (v) => { const q = (v.includes('\\\\') ? ["'", '\`', '"'] : ["'", '"', '\`']).find((c) => !v.includes(c)); return q ? q + v + q : v; };
 fs.writeFileSync('.env', [head, ...keys.map((k) => k + '=' + quote(process.env[k] || ''))].join('\\n') + '\\n', { mode: 0o600 });
 console.log('.env written, variables: ' + keys.length);
 `.trim();

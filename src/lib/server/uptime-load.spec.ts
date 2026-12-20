@@ -36,7 +36,8 @@ setFlagsFromString('--expose-gc');
 const gc = runInNewContext('gc') as () => void;
 
 const TARGETS = 500;
-const t0 = new Date('2026-12-20T10:00:00Z');
+// now, as the results carry the real time: a fixed date would pass one day and nothing would be due
+const t0 = new Date();
 
 /** The fake server: answers after `delayMs`, or never when `hang` is set; counts what is open. */
 const fake = { delayMs: 20, hang: false, inFlight: 0, peak: 0, requests: 0 };

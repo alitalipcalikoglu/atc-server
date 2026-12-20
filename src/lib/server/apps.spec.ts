@@ -9,14 +9,14 @@ import {
 	createApp,
 	DEFAULT_RECIPE,
 	deleteAppRow,
-	envToText,
 	gitUrl,
 	listApps,
-	parseEnvText,
 	updateApp,
 	deployLog,
 	lastOkCommit,
-	listDeploySummaries
+	listDeploySummaries,
+	appUser,
+	uniqueId
 } from './apps.js';
 import { deploy } from './db/schema.js';
 import { createSite, siteInput, listSites } from './sites.js';
@@ -28,10 +28,19 @@ function freshDb() {
 }
 
 describe('apps', () => {
-	it('parses and renders env text', () => {
-		const env = parseEnvText('# comment\nA=1\nB="two words"\nbad line\n1X=no\nC=\'q\'\nPORT=99');
-		expect(env).toEqual({ A: '1', B: 'two words', C: 'q', PORT: '99' });
-		expect(envToText({ A: '1', B: 'two words' })).toBe('A=1\nB="two words"');
+	// regression (audit): two apps with the same long name shared one account and its files
+	it('gives every app an account of its own', () => {
+		const name = 'a very long application name indeed';
+		const rows: { id: string; user: string }[] = [];
+		for (let i = 0; i < 12; i++) {
+			const id = uniqueId(name, rows);
+			rows.push({ id, user: appUser(id) });
+			expect(appUser(id)).toBe(`app-${id}`);
+		}
+		expect(new Set(rows.map((r) => r.user)).size).toBe(12);
+		// an app of an older version, whose account was cut off
+		const old = [{ id: `${'b'.repeat(28)}-2`, user: `app-${'b'.repeat(28)}` }];
+		expect(uniqueId('b'.repeat(28), old)).not.toBe('b'.repeat(28));
 	});
 	it('drops reserved env keys and validates sources', () => {
 		const parsed = appInput.parse({

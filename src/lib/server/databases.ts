@@ -8,13 +8,22 @@ import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
+import * as m from '#lib/paraglide/messages.js';
+import { swapContainer } from '#lib/server/container-swap.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { database, dbDump } from '#lib/server/db/schema.js';
 import { follow, settled, startJob, type Job } from '#lib/server/jobs.js';
 import { slugify } from '#lib/server/sites.js';
 import type { AgentLike } from '#lib/server/deploy.js';
 import { fakeAddManaged, fakeRemoveManaged, listContainers } from '#lib/server/docker.js';
-import { engineRepo, ENGINES, IMAGE_TAG, UPLOAD_EXTENSIONS } from '#lib/databases.js';
+import {
+	dataPathOf,
+	pgMajorOf,
+	engineRepo,
+	ENGINES,
+	IMAGE_TAG,
+	UPLOAD_EXTENSIONS
+} from '#lib/databases.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 
@@ -454,7 +463,7 @@ export function provisionDatabase(
 					cmd: spec.cmd,
 					labels: { 'atc.database': row.id, 'atc.engine': row.engine },
 					ports: row.port ? [{ container: engine.port, host: row.port, proto: 'tcp' }] : [],
-					volumes: [{ name: row.volume, path: engine.dataPath }],
+					volumes: [{ name: row.volume, path: await dataPathIn(a, row) }],
 					binds: [],
 					nofile: 65536,
 					healthcheck: spec.healthcheck,
@@ -604,7 +613,7 @@ export function updateDatabase(
 					if (r.exitCode !== 0) throw new Error(`${step.label}: exited with ${r.exitCode}`);
 				}
 			}
-			if (rebuild) await recreateContainer(a, row, next, secrets, emit);
+			if (rebuild) await recreateContainer(db, a, row, next, secrets, emit);
 			db.update(database)
 				.set({
 					name: next.name,
@@ -622,11 +631,41 @@ export function updateDatabase(
 	);
 }
 
+/** Where the image of the database, which is here already, keeps its data. */
+async function dataPathIn(
+	a: AgentLike,
+	row: Pick<DatabaseRow, 'engine' | 'image'>,
+	runs: string | null = null
+): Promise<string> {
+	if (row.engine !== 'postgres') return dataPathOf(row.engine, []);
+	const { env = [] } = await a.call(
+		'docker.image.config',
+		{ image: row.image, local: true },
+		{ timeoutMs: 45_000 }
+	);
+	const major = pgMajorOf(env);
+	// another major starts an empty cluster beside the old one: the data moves through a dump
+	if (runs !== null && major !== null && major !== runs)
+		throw new Error(m.db_error_major({ from: runs, to: major }));
+	return dataPathOf(row.engine, env);
+}
+
+/**
+ * The volume mounted where the data is. Databases made before 1.33.1 from PostgreSQL 17 or older
+ * have it in an unnamed volume beside the one of the panel; from then on that one is theirs.
+ */
+export const dataVolume = (
+	mounts: readonly { type: string; source: string; destination: string }[],
+	path: string
+): string | null =>
+	mounts.find((x) => x.type === 'volume' && x.destination === path)?.source ?? null;
+
 /**
  * Replaces the container on the same volume with the environment and command `next` and `secrets`
  * call for (a short outage): used when identifiers, the port or a key/value store's password change.
  */
 async function recreateContainer(
+	db: Db,
 	a: AgentLike,
 	row: DatabaseRow,
 	next: DatabaseRow,
@@ -647,31 +686,39 @@ async function recreateContainer(
 		});
 		return;
 	}
-	await a.call(
-		'docker.container.action',
-		{ id: row.containerName, action: 'remove', timeoutSec: 30 },
-		{ timeoutMs: 120_000 }
+	const current = await a.call(
+		'docker.container.inspect',
+		{ id: row.containerName },
+		{ timeoutMs: 20_000 }
 	);
+	const path = await dataPathIn(a, next, pgMajorOf(current.imageEnv ?? []));
+	const volume = dataVolume(current.mounts ?? [], path) ?? next.volume;
+	if (volume !== next.volume) {
+		emit(`-- the data is in the volume ${volume}; it stays there`);
+		db.update(database).set({ volume }).where(eq(database.id, row.id)).run();
+	}
 	const spec = containerSpec(next, secrets, opts);
 	const engine = ENGINES[next.engine];
-	const r = await a.call(
-		'docker.container.create',
-		{
-			name: next.containerName,
-			image: next.image,
-			env: spec.env,
-			restartPolicy: 'unless-stopped',
-			cmd: spec.cmd,
-			labels: { 'atc.database': next.id, 'atc.engine': next.engine },
-			ports: next.port ? [{ container: engine.port, host: next.port, proto: 'tcp' }] : [],
-			volumes: [{ name: next.volume, path: engine.dataPath }],
-			binds: [],
-			nofile: 65536,
-			healthcheck: spec.healthcheck,
-			start: true
-		},
-		{ timeoutMs: 180_000 }
-	);
+	const create = () =>
+		a.call(
+			'docker.container.create',
+			{
+				name: next.containerName,
+				image: next.image,
+				env: spec.env,
+				restartPolicy: 'unless-stopped',
+				cmd: spec.cmd,
+				labels: { 'atc.database': next.id, 'atc.engine': next.engine },
+				ports: next.port ? [{ container: engine.port, host: next.port, proto: 'tcp' }] : [],
+				volumes: [{ name: volume, path }],
+				binds: [],
+				nofile: 65536,
+				healthcheck: spec.healthcheck,
+				start: true
+			},
+			{ timeoutMs: 180_000 }
+		);
+	const r = await swapContainer(a, { name: row.containerName, state: current.state }, create, emit);
 	emit(`started ${next.containerName} (${r.id})`);
 }
 
@@ -726,7 +773,7 @@ export function upgradeDatabase(
 				throw new Error(`nothing was changed, the dump failed: ${dump.error}`);
 			const { path } = dump.result as { path: string };
 			emit(path);
-			await recreateContainer(a, row, row, secretsOf(row), emit);
+			await recreateContainer(deps.db ?? getDb(), a, row, row, secretsOf(row), emit);
 			if (fake()) return { ok: true, changed: true };
 			emit('== waiting until it answers');
 			if (!(await answers(row, a, deps.waitMs)))
@@ -804,7 +851,8 @@ export function rotatePassword(row: DatabaseRow, deps: { db?: Db; agent?: AgentL
 				);
 				if (r.exitCode !== 0) throw new Error(`${step.label}: exited with ${r.exitCode}`);
 			}
-			if (steps.length === 0) await recreateContainer(a, row, row, { ...secrets, password }, emit);
+			if (steps.length === 0)
+				await recreateContainer(db, a, row, row, { ...secrets, password }, emit);
 			db.update(database)
 				.set({
 					passwordEnc: encryptSecret(password),
@@ -924,7 +972,7 @@ export function dumpDatabase(
 export function restoreDatabase(
 	row: DatabaseRow,
 	dump: DumpRow,
-	deps: { agent?: AgentLike } = {}
+	deps: { db?: Db; agent?: AgentLike } = {}
 ): Job {
 	const a = deps.agent ?? agent;
 	const secrets = secretsOf(row);
@@ -933,7 +981,7 @@ export function restoreDatabase(
 		restoreJobKind(row.id),
 		async (emit) => {
 			if (!rc) {
-				await restoreRdb(a, row, secrets, dump, emit);
+				await restoreRdb(deps.db ?? getDb(), a, row, secrets, dump, emit);
 				emit('== done');
 				return { ok: true };
 			}
@@ -1014,6 +1062,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * wait for its rewrite, then come back to the normal command line. Two short outages.
  */
 async function restoreRdb(
+	db: Db,
 	a: AgentLike,
 	row: DatabaseRow,
 	secrets: { password: string; rootPassword: string | null },
@@ -1066,7 +1115,7 @@ async function restoreRdb(
 		['sh', '-c', rdbRestoreScript(dataPath)],
 		dump.path
 	);
-	await recreateContainer(a, row, row, secrets, emit, { appendonly: false });
+	await recreateContainer(db, a, row, row, secrets, emit, { appendonly: false });
 	emit('== waiting for the server');
 	for (let i = 0; ; i++) {
 		const pong = await exec(null, [bin, '--no-auth-warning', 'PING'], undefined, true).catch(
@@ -1104,7 +1153,7 @@ async function restoreRdb(
 		if (i >= 600) throw new Error('AOF rewrite after the restore did not finish');
 		await sleep(1000);
 	}
-	await recreateContainer(a, row, row, secrets, emit);
+	await recreateContainer(db, a, row, row, secrets, emit);
 }
 
 export async function deleteDump(

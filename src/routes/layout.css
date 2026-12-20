@@ -320,6 +320,20 @@ body {
 	}
 }
 
+/* Installed app on iOS (pwa-viewport.ts sets the attribute): a page that cannot scroll gets a
+   viewport shorter by the status bar, so an open menu or window left a strip at the bottom. The kit
+   locks scrolling with `overflow: hidden` on the body; with an overflow of its own on the root that
+   no longer reaches the viewport, and the page behind is held still by touch instead. */
+html[data-ios-app] {
+	overflow-y: scroll;
+}
+html[data-ios-app] body[style*='overflow: hidden'] {
+	touch-action: none;
+}
+html[data-ios-app] body[style*='overflow: hidden'] * {
+	overscroll-behavior: contain;
+}
+
 /* Launch screen (SplashScreen.svelte): drawn with the first page in the installed app only, then
    fades and ends hidden; it never takes a click or reaches a screen reader. */
 .splash {

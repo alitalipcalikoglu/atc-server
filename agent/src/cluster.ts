@@ -1,0 +1,115 @@
+// Apps in several instances. They run under install/cluster-runner.mjs as one pm2 process, so that
+// nothing of the app ever starts as root (the reason is in that file). This is the agent's side: how
+// such a process is started, read back as what it is, and replaced without a gap.
+import { readFile } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
+import type { Pm2Process } from '../../src/lib/shared/agent/ops.ts';
+import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
+import { INSTALL_DIR } from '../../src/lib/shared/paths.ts';
+
+export const RUNNER = `${INSTALL_DIR}/cluster-runner.mjs`;
+const UNITS: Record<string, number> = { K: 1024, M: 1024 ** 2, G: 1024 ** 3 };
+
+type Start = {
+	script: string;
+	args: string[];
+	nodeArgs: string[];
+	instances: number;
+	execMode: 'fork' | 'cluster';
+	maxMemoryRestart?: string;
+};
+
+/** What pm2 starts for the app: the app itself, or the runner with the app in its variables. */
+export function pm2Launch(p: Start): {
+	script: string;
+	args: string[];
+	node_args: string[];
+	env: Record<string, string>;
+	max_memory_restart?: string;
+} {
+	const { script, args, nodeArgs, maxMemoryRestart: max } = p;
+	if (p.execMode === 'fork')
+		return {
+			script,
+			args,
+			node_args: nodeArgs,
+			env: {},
+			...(max ? { max_memory_restart: max } : {})
+		};
+	return {
+		script: RUNNER,
+		args: [script, ...args],
+		node_args: [],
+		env: {
+			ATC_CLUSTER_INSTANCES: String(p.instances),
+			ATC_CLUSTER_NODE_ARGS: JSON.stringify(nodeArgs),
+			// the limit is each instance's; pm2 would only measure the runner
+			...(max
+				? { ATC_CLUSTER_MAX_BYTES: String(parseInt(max, 10) * (UNITS[max.slice(-1)] ?? 1)) }
+				: {})
+		}
+	};
+}
+
+/** How many instances the runner of this pm2 process keeps; null for any other process. */
+export function runnerInstances(env: Record<string, unknown>): number | null {
+	return env.pm_exec_path === RUNNER ? Math.max(1, Number(env.ATC_CLUSTER_INSTANCES) || 1) : null;
+}
+
+export async function childrenOf(pid: number): Promise<number[]> {
+	const text = await readFile(`/proc/${pid}/task/${pid}/children`, 'utf8').catch(() => '');
+	return text.split(' ').filter(Boolean).map(Number);
+}
+
+/** Clock ticks per second of /proc/<pid>/stat: 100 on every Linux architecture we run on. */
+const TICKS = 100;
+let readings = new Map<number, { ticks: number; at: number }>();
+
+/** Adds what the instances use to processes run by the runner: pm2 measures the runner alone. */
+export async function withInstances(
+	list: readonly { process: Pm2Process; runner: boolean }[]
+): Promise<Pm2Process[]> {
+	const next = new Map<number, { ticks: number; at: number }>();
+	const out: Pm2Process[] = [];
+	for (const { process: p, runner } of list) {
+		let { cpuPct, memoryBytes } = p;
+		for (const pid of runner && p.pid ? await childrenOf(p.pid) : []) {
+			const [stat, status] = await Promise.all(
+				['stat', 'status'].map((f) => readFile(`/proc/${pid}/${f}`, 'utf8').catch(() => ''))
+			);
+			if (!stat || !status) continue;
+			memoryBytes += Number(/^VmRSS:\s+(\d+)/m.exec(status)?.[1] ?? 0) * 1024;
+			// the name in the second field may hold spaces: count from the bracket that closes it
+			const f = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+			const now = { ticks: Number(f[11]) + Number(f[12]), at: performance.now() };
+			const before = readings.get(pid);
+			next.set(pid, now);
+			if (before && now.at > before.at)
+				cpuPct += ((now.ticks - before.ticks) / TICKS / ((now.at - before.at) / 1000)) * 100;
+		}
+		out.push({ ...p, memoryBytes, cpuPct: Math.max(0, Math.round(cpuPct * 10) / 10) });
+	}
+	// a list of one app must not drop the readings of the others; ended processes go with the next full one
+	readings = list.length > 1 ? next : new Map([...readings, ...next]);
+	return out;
+}
+
+/** Replaces the instances one by one; ends when none of the old ones is left. */
+export async function reloadInstances(pid: number, timeoutMs = 110_000): Promise<void> {
+	const old = await childrenOf(pid);
+	process.kill(pid, 'SIGHUP');
+	const end = Date.now() + timeoutMs;
+	let left = old.length;
+	// longer than an instance may take to become ready
+	let patience = Date.now() + 25_000;
+	while (left > 0) {
+		await sleep(250);
+		const now = new Set(await childrenOf(pid));
+		if (now.size === 0) throw new AgentError('exec_failed', 'the app ended during the reload');
+		const still = old.filter((c) => now.has(c)).length;
+		if (still < left) patience = Date.now() + 45_000;
+		left = still;
+		if (left > 0 && (Date.now() > patience || Date.now() > end))
+			throw new AgentError('exec_failed', 'the new instances did not start; the old ones go on');
+	}
+}

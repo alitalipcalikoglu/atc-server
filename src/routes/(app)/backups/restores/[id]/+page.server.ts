@@ -35,7 +35,16 @@ export const load: PageServerLoad = async (event) => {
 	return { tab, ...view };
 };
 
-const fields = z.object({ kind: z.enum(RESTORE_KINDS), id: z.string().min(1).max(160) }).strict();
+const fields = z
+	.object({
+		kind: z.enum(RESTORE_KINDS),
+		id: z.string().min(1).max(160),
+		newerImages: z
+			.enum(['0', '1'])
+			.default('0')
+			.transform((v) => v === '1')
+	})
+	.strict();
 
 export const actions: Actions = {
 	place: async (event): Promise<Outcome> => {

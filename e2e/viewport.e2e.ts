@@ -60,3 +60,26 @@ test(
 		expect(r.touch).toBe('pan-y');
 	}
 );
+
+test(
+	'an open menu does not stop the installed iOS app from scrolling its viewport',
+	{ tag: '@phone' },
+	async ({ page }, t) => {
+		test.skip(t.project.name !== 'phone', 'the phone menu sheet');
+		// regression: iOS shortens the viewport of a page that cannot scroll, which left a black strip
+		// under the menu; the lock on the body must not reach the viewport there
+		await page.goto('/notifications');
+		const line = page.locator('[data-slot="separator"][data-orientation="vertical"]').first();
+		const bar = line.locator('..');
+		const [a, b] = [(await line.boundingBox())!, (await bar.boundingBox())!];
+		expect(Math.abs(a.y + a.height / 2 - (b.y + b.height / 2))).toBeLessThanOrEqual(1);
+		await page.evaluate(() => (document.documentElement.dataset.iosApp = ''));
+		await openNav(page);
+		const style = await page.evaluate(() => ({
+			root: getComputedStyle(document.documentElement).overflowY,
+			body: getComputedStyle(document.body).overflowY,
+			touch: getComputedStyle(document.body).touchAction
+		}));
+		expect(style).toEqual({ root: 'scroll', body: 'hidden', touch: 'none' });
+	}
+);

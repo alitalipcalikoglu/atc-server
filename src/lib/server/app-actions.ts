@@ -33,7 +33,6 @@ import {
 	listApps,
 	lastOkCommit,
 	listDeploySummaries,
-	parseEnvText,
 	parseSharedPaths,
 	pm2Name,
 	provisionApp,
@@ -47,6 +46,7 @@ import {
 	setStartAfterDeploy,
 	updateApp
 } from '#lib/server/apps.js';
+import { parseEnv } from '#lib/server/env-text.js';
 import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { startAudited } from '#lib/server/action-kit.js';
@@ -262,7 +262,7 @@ function overlay(raw: Record<string, string>, base: Partial<AppInput>): unknown 
 		input.execMode = instances > 1 && raw.execMode === 'cluster' ? 'cluster' : 'fork';
 	if (raw.nodeVersion !== undefined) input.nodeVersion = raw.nodeVersion || null;
 	if (raw.sharedPaths !== undefined) input.sharedPaths = parseSharedPaths(raw.sharedPaths);
-	if (raw.env !== undefined) input.env = parseEnvText(raw.env);
+	if (raw.env !== undefined) input.env = parseEnv(raw.env).env;
 	if (raw.healthPath !== undefined) input.healthPath = raw.healthPath.trim() || null;
 	if (raw.healthStatuses !== undefined) input.healthStatuses = raw.healthStatuses;
 	if (raw.healthTimeoutSec !== undefined) {
@@ -337,17 +337,8 @@ export type EnvProblems = { reserved: string[]; badLines: number[] };
 
 /** Lines the editor must refuse: reserved keys (set by the panel) and lines that are no KEY=value. */
 export function envProblems(text: string): EnvProblems {
-	const reserved = new Set<string>();
-	const badLines: number[] = [];
-	text.split('\n').forEach((raw, i) => {
-		const line = raw.trim();
-		if (!line || line.startsWith('#')) return;
-		const eq = line.indexOf('=');
-		const key = eq > 0 ? line.slice(0, eq).trim() : '';
-		if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) badLines.push(i + 1);
-		else if (RESERVED_ENV.has(key)) reserved.add(key);
-	});
-	return { reserved: [...reserved], badLines };
+	const { env, badLines } = parseEnv(text);
+	return { reserved: Object.keys(env).filter((k) => RESERVED_ENV.has(k)), badLines };
 }
 
 export async function envAction(event: RequestEvent): Promise<AppOutcome> {
@@ -376,7 +367,7 @@ export async function envAction(event: RequestEvent): Promise<AppOutcome> {
 				: m.apps_env_error_line({ line: badLines[0] });
 		return { kind: 'env', ok: false, error: message, fieldErrors: { env: message } };
 	}
-	const env = envSchema.safeParse(parseEnvText(parsed.data.env));
+	const env = envSchema.safeParse(parseEnv(parsed.data.env).env);
 	if (!env.success) return invalid('env', { env: m.apps_error_env() });
 	return guarded(event, 'env', row.id, () => {
 		updateApp(row.id, { ...inputOf(row), env: env.data, nodeEnv: mode.data });

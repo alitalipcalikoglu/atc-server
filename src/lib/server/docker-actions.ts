@@ -176,7 +176,7 @@ export async function pruneAction(event: RequestEvent): Promise<Outcome> {
 	const { what } = parsed.data;
 	return guarded(event, AREA, 'prune', what, async () => {
 		const r = await prune(what);
-		return { what, reclaimedBytes: r.reclaimedBytes, deleted: r.deleted };
+		return { what, ...r };
 	});
 }
 
@@ -295,6 +295,9 @@ export async function editContainerAction(event: RequestEvent): Promise<Outcome>
 	if (row.managed && row.labels['atc.kind'] !== 'container')
 		return invalid('edit', m.docker_error_managed({ name: row.name }));
 	if (row.composeProject) return invalid('edit', m.docker_error_in_stack({ name: row.name }));
+	// started by hand: its folders, limits and privileges are not in the form and would be lost
+	if (row.labels['atc.kind'] !== 'container')
+		return invalid('edit', m.docker_error_foreign({ name: row.name }));
 	const fields = await parseContainerFields(f, row);
 	if ('fieldErrors' in fields) return invalid('edit', m.docker_error_invalid(), fields.fieldErrors);
 	const input = { name: row.name, ...fields.input };

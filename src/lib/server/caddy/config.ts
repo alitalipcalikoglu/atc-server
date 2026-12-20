@@ -123,7 +123,8 @@ const ENCODE: Route = {
 	encodings: { gzip: {}, zstd: {} },
 	prefer: ['zstd', 'gzip']
 };
-const HIDE = ['.git', '.env'];
+/** Never served from a static site. */
+export const HIDE = ['.git', '.env'];
 
 function staticHandlers(root: string, spa: boolean): Route[] {
 	const fileServer: Route = { handler: 'file_server', root, hide: HIDE };

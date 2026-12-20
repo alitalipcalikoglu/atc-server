@@ -36,6 +36,25 @@ export function mimeFor(path: string): string {
 	return MIME[extname(path).toLowerCase()] ?? 'application/octet-stream';
 }
 
+/** Pictures a browser only draws. SVG is left out: opened on its own it is a document with scripts. */
+const DRAWN = /^image\/(?!svg)/;
+
+/**
+ * How a file of the server is handed to the browser. The panel's own address serves it, so nothing
+ * in it may ever run there: only pictures keep their type, and the sandbox holds for whatever opens.
+ */
+export function fileHeaders(path: string, inline: boolean): Record<string, string> {
+	const type = mimeFor(path);
+	const picture = type.startsWith('image/');
+	return {
+		'content-type': inline && picture ? type : 'application/octet-stream',
+		'content-disposition': contentDisposition(path, inline && DRAWN.test(type)),
+		'content-security-policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+		'cache-control': 'no-store',
+		'x-content-type-options': 'nosniff'
+	};
+}
+
 /** RFC 6266 header with an ASCII fallback and a UTF-8 `filename*`. */
 export function contentDisposition(path: string, inline = false): string {
 	const name = basename(path) || 'download';

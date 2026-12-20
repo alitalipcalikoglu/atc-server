@@ -21,7 +21,9 @@ import {
 	type DeployKind,
 	type DeployOutcome
 } from '#lib/server/deploy.js';
+import { HIDE } from '#lib/server/caddy/config.js';
 import { SITES_DIR, type SiteRow } from '#lib/server/sites.js';
+import * as m from '#lib/paraglide/messages.js';
 
 export const SITE_USER = 'caddy';
 
@@ -80,6 +82,22 @@ export type SiteDeployOptions = {
 	signal?: AbortSignal;
 };
 
+/**
+ * The web server follows links: one in the repository or archive that leads out of the release would
+ * put other files of the server on the site.
+ */
+async function assertOwnFiles(agent: AgentLike, releaseDir: string): Promise<void> {
+	const { links } = await agent.call(
+		'fs.strayLinks',
+		{ path: releaseDir, hidden: HIDE },
+		{ timeoutMs: 120_000 }
+	);
+	if (links.length > 0)
+		throw new Error(
+			m.sites_error_links({ list: links.map((l) => `${l.path} → ${l.target}`).join(', ') })
+		);
+}
+
 export async function runSiteDeploy(
 	row: SiteRow,
 	opts: SiteDeployOptions,
@@ -133,6 +151,7 @@ export async function runSiteDeploy(
 		} else {
 			emit(`-- rollback to ${releaseDir}`);
 		}
+		await assertOwnFiles(agent, releaseDir);
 		await runSteps('switch', switchSteps(dir, releaseDir));
 		if (opts.kind !== 'rollback')
 			await runSteps('prune', [pruneStep(getMaintenance(db).appReleases)]).catch((e: Error) =>

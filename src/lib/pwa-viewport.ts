@@ -12,15 +12,20 @@ export function appHeight(screenWidth: number, screenHeight: number, portrait: b
 /** Keeps `--app-h` on the root element in step with the orientation; returns the clean-up. */
 export function trackAppHeight(root: HTMLElement): () => void {
 	const portrait = matchMedia('(orientation: portrait)');
-	const apply = () =>
-		root.style.setProperty(
-			'--app-h',
-			`${appHeight(screen.width, screen.height, portrait.matches)}px`
+	const apply = () => {
+		// some versions report the screen without the status bar: the window is then the taller one
+		const height = Math.max(
+			appHeight(screen.width, screen.height, portrait.matches),
+			window.innerHeight
 		);
+		root.style.setProperty('--app-h', `${height}px`);
+	};
 	apply();
+	root.dataset.iosApp = '';
 	portrait.addEventListener('change', apply);
 	return () => {
 		portrait.removeEventListener('change', apply);
 		root.style.removeProperty('--app-h');
+		delete root.dataset.iosApp;
 	};
 }

@@ -167,7 +167,7 @@
 						href={href(c.databaseId ? `/databases/${c.databaseId}` : '/databases')}
 					/>
 				{:else}
-					{#if !c.stack}
+					{#if c.own && !c.stack}
 						<RowMenuItem
 							icon={PencilIcon}
 							label={m.docker_edit()}

@@ -19,7 +19,7 @@ import {
 	utimes,
 	writeFile
 } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { defineOp, type OpContext } from './registry.ts';
 import { mountPoints, mountsWithin } from '../mounts.ts';
 import { exec } from '../exec.ts';
@@ -394,6 +394,38 @@ defineOp('fs.chown', async ({ path, user, group, recursive }) => {
 		});
 	return { ok: true as const };
 });
+
+/** Links below `root` whose end is outside it or under one of the hidden names; the first twenty. */
+export async function strayLinks(
+	root: string,
+	hidden: readonly string[]
+): Promise<{ path: string; target: string }[]> {
+	const base = await realpath(root);
+	const out: { path: string; target: string }[] = [];
+	const open = [base];
+	for (let dir = open.pop(); dir !== undefined && out.length < 20; dir = open.pop()) {
+		throwIfCancelled();
+		for (const e of await readdir(dir, { withFileTypes: true })) {
+			const path = join(dir, e.name);
+			if (e.isDirectory()) open.push(path);
+			if (!e.isSymbolicLink()) continue;
+			const target = await readlink(path);
+			// a link to nothing is judged by where it points: the file may appear later
+			const end = relative(base, await realpath(path).catch(() => resolve(dir, target)));
+			const parts = end.split(sep);
+			if (parts[0] === '..' || parts.some((p) => hidden.includes(p)))
+				out.push({ path: relative(base, path), target });
+			if (out.length >= 20) break;
+		}
+	}
+	return out;
+}
+
+defineOp('fs.strayLinks', async ({ path, hidden }) => ({
+	links: await strayLinks(path, hidden).catch((e) => {
+		throw fsError(e, path);
+	})
+}));
 
 const CHUNK = 256 * 1024;
 defineOp('fs.download', async ({ path }, ctx: OpContext) => {

@@ -39,7 +39,7 @@ Her bir veritabanı dökümü kendi içinde tutarlıdır: PostgreSQL ve InnoDB t
 
 ## İmajlar
 
-Docker yedekleri her yığının ve konteynerin çalıştırdığı imajların özetini (`imaj@sha256:…`) da saklar. Geri yükleme etiket yerine bu özetle kurar; etiket o günden beri başka bir sürümü gösteriyor olsa bile yedekteki sürüm gelir. Özet kayıt defterinde artık yoksa etiketle kurulur ve iş kaydı bunu yazar.
+Docker yedekleri her yığının ve konteynerin çalıştırdığı imajların özetini (`imaj@sha256:…`) da saklar. Geri yükleme etiket yerine bu özetle kurar; etiket o günden beri başka bir sürümü gösteriyor olsa bile yedekteki sürüm gelir. İmajlar, çalışan hiçbir şey durdurulmadan önce indirilir. Özet kayıt defterinde artık yoksa geri yükleme hiçbir şeyi değiştirmeden durur. Geri yükleme penceresindeki seçenek açılırsa o imaj etiketiyle kurulur ve iş kaydı bunu yazar; etiket daha yeni bir sürümü gösteriyor olabilir.
 
 Mağaza uygulamasının güncellemesi başarısız olursa önceki compose dosyası ve ayarları, önceki imajların özetiyle geri yazılır ve uygulama yeniden başlatılır.
 

@@ -145,6 +145,32 @@ export function checksumAsset(r: GhRelease): GhRelease['assets'][number] | null 
 	return (asset && r.assets.find((a) => a.name === `${asset.name}.sha256`)) ?? null;
 }
 
+/** Where GitHub keeps release files; the API answers with a redirect to one of these. */
+const ASSET_HOSTS = ['githubusercontent.com'];
+
+/**
+ * The text of a small release file. GitHub redirects the API address to its storage; that one
+ * redirect is followed, only to its own hosts and without the token.
+ */
+async function assetText(url: string, headers: Record<string, string>): Promise<string> {
+	const first = await safeFetch(
+		url,
+		{
+			method: 'GET',
+			headers: { ...headers, accept: 'application/octet-stream' },
+			timeoutMs: 15_000,
+			redirects: 'return'
+		},
+		{ hostSuffixes: ['api.github.com'] }
+	);
+	const to = first.status >= 300 && first.status < 400 ? first.headers.get('location') : null;
+	const res = to
+		? await safeFetch(to, { method: 'GET', timeoutMs: 15_000 }, { hostSuffixes: ASSET_HOSTS })
+		: first;
+	if (res.status !== 200) throw new Error(`GitHub API ${res.status}`);
+	return res.text;
+}
+
 type CheckEntry = { at: number; info: ReleaseInfo | null; error: string | null };
 // memory first; the persisted copy (settings.update_check) survives a panel restart
 let cache: CheckEntry | null = null;
@@ -239,17 +265,9 @@ export async function checkForUpdate(
 		if (info && picked) {
 			const side = checksumAsset(picked);
 			if (side) {
-				const sh = await safeFetch(
-					side.url,
-					{
-						method: 'GET',
-						headers: { ...headers, accept: 'application/octet-stream' },
-						timeoutMs: 15_000
-					},
-					{ hostSuffixes: ['api.github.com'] }
-				).catch(() => null);
-				const hex = sh && sh.status === 200 ? /[0-9a-f]{64}/.exec(sh.text)?.[0] : undefined;
-				if (hex) info.sha256 = hex;
+				// a checksum that could not be fetched fails the check: kept as "none", it made a signed
+				// release look unsigned
+				info.sha256 = /[0-9a-f]{64}/.exec(await assetText(side.url, headers))?.[0] ?? null;
 			}
 		}
 		const at = Date.now();

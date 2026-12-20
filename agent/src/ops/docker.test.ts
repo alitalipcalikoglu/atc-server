@@ -4,6 +4,7 @@ import {
 	hubTags,
 	LineSplitter,
 	composeDangers,
+	pullRef,
 	computeStats,
 	createBody,
 	negotiateApi,
@@ -145,6 +146,56 @@ describe('docker helpers', () => {
 			'bad: mounts the docker socket',
 			'bad: bind mount outside the project (/etc)'
 		]);
+	});
+
+	// regression (audit): a digest was split at its colon, so a pinned image could never be pulled
+	it('asks the engine for a tag or a digest', () => {
+		const digest = `sha256:${'a'.repeat(64)}`;
+		expect(pullRef('nginx')).toEqual({ fromImage: 'nginx', tag: 'latest' });
+		expect(pullRef('ghcr.io:443/a/b:1.2')).toEqual({ fromImage: 'ghcr.io:443/a/b', tag: '1.2' });
+		expect(pullRef(`nginx@${digest}`)).toEqual({ fromImage: 'nginx', tag: digest });
+		expect(pullRef(`localhost:5000/x:1@${digest}`)).toEqual({
+			fromImage: 'localhost:5000/x',
+			tag: digest
+		});
+	});
+
+	// regression (audit): the same folder, named at the top of the file instead of in the service
+	it('finds folders and files of the server behind volumes, secrets and configs', () => {
+		const dir = '/srv/stacks/shop';
+		const d = composeDangers(
+			{
+				services: { web: { volumes: [{ type: 'volume', source: 'data', target: '/d' }] } },
+				volumes: {
+					data: { driver_opts: { type: 'none', o: 'bind', device: '/etc' } },
+					up: { driver_opts: { type: 'none', o: 'bind', device: `${dir}/../other` } },
+					layers: { driver_opts: { type: 'overlay', device: 'overlay', o: 'lowerdir=/etc' } },
+					own: { driver_opts: { type: 'none', o: 'bind', device: `${dir}/data` } },
+					nfs: { driver_opts: { type: 'nfs', o: 'addr=10.0.0.2', device: ':/export' } },
+					plain: null
+				},
+				secrets: { key: { file: '/etc/shadow' }, mine: { file: `${dir}/key.txt` } },
+				configs: { c: { file: '/root/.ssh/id_ed25519' }, inline: { content: 'x' } }
+			},
+			dir
+		);
+		expect(d).toEqual([
+			'volume data: outside the project (/etc)',
+			`volume up: outside the project (${dir}/../other)`,
+			'volume layers: overlay of server folders',
+			'secrets key: outside the project (/etc/shadow)',
+			'configs c: outside the project (/root/.ssh/id_ed25519)'
+		]);
+	});
+	it('finds the other ways to the server', () => {
+		const of = (svc: Record<string, unknown>) => composeDangers({ services: { s: svc } }, '/p');
+		expect(of({ cap_add: ['CAP_SYS_ADMIN'] })).toEqual(['s: cap_add']);
+		expect(of({ cap_add: ['NET_ADMIN'] })).toEqual([]);
+		expect(of({ device_cgroup_rules: ['b *:* rwm'] })).toEqual(['s: device_cgroup_rules']);
+		expect(of({ use_api_socket: true })).toEqual(['s: use_api_socket']);
+		expect(of({ post_start: [{ command: 'x', privileged: true }] })).toHaveLength(1);
+		expect(of({ volumes_from: ['container:portainer'] })).toHaveLength(1);
+		expect(of({ volumes_from: ['db'] })).toEqual([]);
 	});
 
 	it('writes the deb822 source', () => {

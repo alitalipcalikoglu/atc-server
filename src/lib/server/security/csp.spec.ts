@@ -35,6 +35,10 @@ describe('cspFor', () => {
 });
 
 describe('mergeKitScriptSrc', () => {
+	it('keeps the sandbox of a route that hands out a file', () => {
+		const own = "sandbox; default-src 'none'";
+		expect(mergeKitScriptSrc(cspFor(), own)).toBe(own);
+	});
 	it("takes SvelteKit's script-src and keeps the rest", () => {
 		const merged = mergeKitScriptSrc(cspFor(), "script-src 'self' 'sha256-abc'; style-src 'self'");
 		expect(merged).toContain("script-src 'self' 'sha256-abc'");

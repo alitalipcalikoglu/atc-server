@@ -25,7 +25,7 @@
 	};
 	let active = $state<ActiveDocker>(null);
 	const c = $derived(data.container);
-	const editable = $derived(!c.managed && !c.stack);
+	const editable = $derived(c.own);
 
 	// arriving from the list menu's "Düzenle…" opens the dialog straight away (once)
 	let editOpened = false;

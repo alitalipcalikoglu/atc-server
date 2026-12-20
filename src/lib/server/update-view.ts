@@ -62,6 +62,8 @@ export async function loadLastRun(): Promise<UpdateRunView | null> {
 	const state = lastUpdate();
 	if (!state) return null;
 	const st = await soft(updateStatus(state.id));
+	// the agent keeps a run's state until the server restarts; after that there is nothing to tell
+	if (st?.status === 'unknown') return null;
 	return {
 		id: state.id,
 		status: st?.status ?? 'unknown',

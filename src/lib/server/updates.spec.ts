@@ -6,14 +6,40 @@ vi.mock('./config.js', async () => {
 	return { config: { ...actual.config, APP_KEY: Buffer.alloc(32, 3).toString('base64') } };
 });
 
-const answer = vi.hoisted(() => ({ body: '' }));
+type Canned = { status: number; text: string; location?: string };
+type Answers = {
+	body: string;
+	/** Answers of single addresses; every other one gets `body`. */
+	at: Record<string, Canned | undefined>;
+	asked: { url: string; headers: Record<string, string> }[];
+};
+const answer = vi.hoisted((): Answers => ({ body: '', at: {}, asked: [] }));
 vi.mock('./notify/safe-fetch.js', async () => {
 	const actual =
 		await vi.importActual<typeof import('./notify/safe-fetch.js')>('./notify/safe-fetch.js');
 	return {
 		...actual,
 		// the real body cap on a canned answer
-		safeFetch: (_url: string, init: { maxBytes?: number }) => {
+		safeFetch: (
+			url: string,
+			init: { maxBytes?: number; redirects?: string; headers?: Record<string, string> },
+			policy: { hostSuffixes?: string[] }
+		) => {
+			answer.asked.push({ url, headers: init.headers ?? {} });
+			const own = answer.at[url];
+			if (own) {
+				const host = new URL(url).hostname;
+				if (!policy.hostSuffixes?.some((s) => host === s || host.endsWith(`.${s}`)))
+					return Promise.reject(new Error(`host ${host} is not allowed`));
+				// as the real one: a redirect is an error unless the caller asks for it
+				if (own.location && init.redirects !== 'return')
+					return Promise.reject(new Error(`redirect to ${own.location} refused`));
+				return Promise.resolve({
+					status: own.status,
+					headers: new Headers(own.location ? { location: own.location } : {}),
+					text: own.text
+				});
+			}
 			const cap = init.maxBytes ?? actual.RESPONSE_CAP;
 			return Promise.resolve({
 				status: 200,
@@ -268,6 +294,57 @@ describe('updates', () => {
 		expect((await checkForUpdate({ db, force: true })).latest?.version).toBe('9.9.9');
 		answer.body = JSON.stringify('x'.repeat(9 * 1024 * 1024));
 		await expect(checkForUpdate({ db, force: true })).rejects.toThrow(/larger than expected/);
+	});
+
+	it('takes the checksum from where GitHub redirects to, without the token', async () => {
+		// regression: the redirect was refused and the release then counted as unsigned, so no panel
+		// could update itself
+		delete process.env.ATC_E2E_FAKE_STATS;
+		const api = 'https://api.github.com/repos/me/panel/releases/assets';
+		const stored = 'https://release-assets.githubusercontent.com/x/2?sig=1';
+		const asset = (name: string, id: number) => ({
+			name,
+			url: `${api}/${id}`,
+			browser_download_url: '',
+			size: 1
+		});
+		const list = JSON.stringify([
+			{
+				tag_name: 'v9.9.9',
+				name: null,
+				body: null,
+				published_at: '2026-12-20T00:00:00Z',
+				prerelease: false,
+				draft: false,
+				html_url: '',
+				tarball_url: '',
+				assets: [
+					asset('atc-server-9.9.9.tar.gz', 1),
+					asset('atc-server-9.9.9.tar.gz.sha256', 2),
+					asset('atc-server-9.9.9.tar.gz.sig', 3)
+				]
+			}
+		]);
+		setSource({ repo: 'me/panel', token: 'tok', includePrerelease: false, autoCheck: true }, db);
+		answer.body = list;
+		answer.asked = [];
+		answer.at = {
+			[`${api}/2`]: { status: 302, text: '', location: stored },
+			[stored]: { status: 200, text: `${'b'.repeat(64)}  atc-server-9.9.9.tar.gz\n` }
+		};
+		const { latest } = await checkForUpdate({ db, force: true });
+		expect(latest?.sha256).toBe('b'.repeat(64));
+		const at = (url: string) => answer.asked.find((a) => a.url === url)?.headers;
+		expect(at(`${api}/2`)?.authorization).toBe('Bearer tok');
+		expect(at(stored)).not.toHaveProperty('authorization');
+
+		// a redirect anywhere else is not followed, and the check says why instead of "unsigned"
+		answer.at[`${api}/2`] = { status: 302, text: '', location: 'https://example.com/x' };
+		answer.at['https://example.com/x'] = { status: 200, text: 'c'.repeat(64) };
+		await expect(checkForUpdate({ db, force: true })).rejects.toThrow(/not allowed/);
+		answer.at[`${api}/2`] = { status: 403, text: '' };
+		await expect(checkForUpdate({ db, force: true })).rejects.toThrow(/403/);
+		answer.at = {};
 	});
 
 	it('peeks at the last check without a network call and drops it when the source changes', async () => {

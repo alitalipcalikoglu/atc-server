@@ -36,11 +36,11 @@ import {
 	appRecipe,
 	appSharedPaths,
 	appSource,
-	envToText,
 	lastOkCommit,
 	lastStartedWith,
 	listDeploySummaries
 } from '#lib/server/apps.js';
+import { envToText } from '#lib/server/env-text.js';
 import { fileActions } from '#lib/server/file-actions.js';
 import { configFiles, loadFileList } from '#lib/server/files-view.js';
 import { listPackageScripts } from '#lib/server/app-scripts.js';
