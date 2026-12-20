@@ -146,6 +146,10 @@
 
 ![Veritabanı › Yeni veritabanına geri yükle](veritabani-yeniye-yukle.webp)
 
+## Veritabanı › Başka sürüme geçir
+
+![Veritabanı › Başka sürüme geçir](veritabani-surum.webp)
+
 ## Güvenlik
 
 ![Güvenlik](guvenlik.webp)

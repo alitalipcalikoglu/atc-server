@@ -4,7 +4,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
-## [1.36.0] - 2026-12-20
+## [1.36.0] - 2026-12-21
 
 Bu sürüm, veritabanlarının ve yedeklerin eksiksiz geri gelmesini sağlar.
 
@@ -28,6 +28,10 @@ Bu sürüm, veritabanlarının ve yedeklerin eksiksiz geri gelmesini sağlar.
 - Kurulumda seçilen yedek saati kullanılmıyor, yedek hep 03:00'te alınıyordu. Yedek planını panelden hiç kaydetmediyseniz güncellemeden sonra yedek, kurulumda seçtiğiniz saatte alınır.
 - Saklama kuralı, aynı depoya yazan başka bir sunucunun yedeklerini de siliyordu. Artık yalnızca bu sunucunun yedeklerini seyreltiyor.
 - Sunucunun IP adresi değişince panel eskisini göstermeye devam ediyordu. DNS denetimi de yalnızca IPv6 kaydı yanlış olan alan adını doğru sayıyordu.
+
+### İç
+
+- Uçtan uca testler: veritabanını başka sürüme geçirme ve eski verinin ayrı veritabanı olarak kalması, yedek sırasında durdurulacakların seçimi.
 
 ## [1.35.2] - 2026-12-21
 
