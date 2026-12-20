@@ -45,6 +45,13 @@ export class RestoreFailed extends Error {
 	}
 }
 
+/** Tests watch what was made durable through this; nothing else uses it. */
+let syncWatch = null;
+export const watchSyncs = (fn) => {
+	syncWatch = fn;
+};
+
+/** fsync of a file or a directory: a rename or a new entry only lasts once its directory is synced. */
 const flush = (path, flags = 'r') => {
 	const fd = openSync(path, flags);
 	try {
@@ -52,7 +59,33 @@ const flush = (path, flags = 'r') => {
 	} finally {
 		closeSync(fd);
 	}
+	syncWatch?.(path);
 };
+
+/** Writes a small file so that it is there, whole, after a power cut: the file, then its directory. */
+function writeDurable(path, content) {
+	const fd = openSync(path, 'w', 0o600);
+	try {
+		writeFileSync(fd, content);
+		fsyncSync(fd);
+	} finally {
+		closeSync(fd);
+	}
+	syncWatch?.(path);
+	flush(dirname(path));
+}
+/** Removes a file so that it stays removed after a power cut. */
+function removeDurable(path) {
+	rmSync(path, { force: true });
+	flush(dirname(path));
+}
+/** A new directory, with its entry in the parent synced. */
+function mkdirDurable(path, mode) {
+	if (existsSync(path)) return;
+	mkdirDurable(dirname(path), mode);
+	mkdirSync(path, { mode });
+	flush(dirname(path));
+}
 
 /**
  * Copies `src` over `dest` through a file beside it: `dest` is the old or the new file, whole. The
@@ -70,7 +103,7 @@ export function swapIn(src, dest) {
 
 /** Copies every file of `from` into `to` the same way; with `exact`, files only `to` has go. */
 function copyTree(from, to, exact = false) {
-	mkdirSync(to, { recursive: true });
+	mkdirDurable(to);
 	const names = new Set(readdirSync(from));
 	for (const name of names) {
 		const src = join(from, name);
@@ -78,16 +111,33 @@ function copyTree(from, to, exact = false) {
 		if (statSync(src).isDirectory()) copyTree(src, dest, exact);
 		else swapIn(src, dest);
 	}
-	if (exact)
+	if (exact) {
 		for (const name of readdirSync(to))
 			if (!names.has(name)) rmSync(join(to, name), { recursive: true, force: true });
+		flush(to);
+	}
 }
 
-/** Writes everything of a WAL database into the file itself, so the file alone is the database. */
-function checkpoint(Database, db) {
-	const d = new Database(db, { timeout: 10_000 });
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * Writes everything of a WAL database into the file itself, so the file alone is the database. The
+ * result is checked: `busy` 0 and every frame of the log checkpointed (a TRUNCATE that succeeded
+ * leaves an empty log: 0 and 0). A reader or writer still at it gets a few short retries; then the
+ * copy is refused rather than made from a file that misses the last writes.
+ */
+export function checkpoint(Database, db, { tries = 5, waitMs = 500, timeoutMs = 10_000 } = {}) {
+	const d = new Database(db, { timeout: timeoutMs });
 	try {
-		d.pragma('wal_checkpoint(TRUNCATE)');
+		let last;
+		for (let n = 1; n <= tries; n++) {
+			last = d.pragma('wal_checkpoint(TRUNCATE)')[0] ?? { busy: 1, log: -1, checkpointed: -1 };
+			if (last.busy === 0 && last.log === last.checkpointed) return last;
+			if (n < tries) sleep(waitMs);
+		}
+		throw new Error(
+			`the database could not be checkpointed (busy ${last.busy}, log ${last.log}, checkpointed ${last.checkpointed}): something still uses ${db}`
+		);
 	} finally {
 		d.close();
 	}
@@ -96,6 +146,7 @@ function checkpoint(Database, db) {
 /** Puts a plain database file in place of `db`: the empty sidecars of the old one go first. */
 function putDatabase(src, db, owner) {
 	for (const s of ['-wal', '-shm']) rmSync(db + s, { force: true });
+	flush(dirname(db));
 	swapIn(src, db);
 	owner(db);
 }
@@ -115,16 +166,18 @@ export async function restorePanel(archiveDir, deps) {
 		);
 	const stamp = (deps.now?.() ?? new Date()).toISOString().replace(/[-:.]/g, '').slice(0, 15);
 	const before = join(deps.backupDir, `before-restore-${stamp}`);
-	mkdirSync(before, { recursive: true, mode: 0o700 });
+	mkdirDurable(before, 0o700);
 	deps.stop();
 	// 1. the state as it is, aside; nothing changed yet
 	try {
 		at(deps, 'save');
 		if (existsSync(deps.db)) {
-			checkpoint(deps.Database, deps.db);
+			checkpoint(deps.Database, deps.db, deps.checkpoint);
 			swapIn(deps.db, join(before, 'panel.db'));
 		}
 		copyTree(deps.confDir, join(before, 'etc'));
+		// the copy is complete on disk before a marker points at it
+		flush(before);
 	} catch (e) {
 		if (e instanceof Crash) throw e;
 		rmSync(before, { recursive: true, force: true });
@@ -135,10 +188,7 @@ export async function restorePanel(archiveDir, deps) {
 	// full) means nothing changed yet: the panel starts again as it was
 	try {
 		at(deps, 'marker');
-		writeFileSync(marker, JSON.stringify({ before, at: new Date().toISOString() }), {
-			mode: 0o600
-		});
-		flush(deps.backupDir);
+		writeDurable(marker, JSON.stringify({ before, at: new Date().toISOString() }));
 	} catch (e) {
 		if (e instanceof Crash) throw e;
 		rmSync(marker, { force: true });
@@ -158,7 +208,8 @@ export async function restorePanel(archiveDir, deps) {
 		if (e instanceof Crash) throw e;
 		throw new RestoreFailed(e, await undoRestore(deps));
 	}
-	rmSync(marker, { force: true });
+	// gone for good: a marker back after a power cut would undo a restore that worked
+	removeDurable(marker);
 	pruneCopies(deps.backupDir);
 	return { before };
 }
@@ -185,7 +236,7 @@ export async function undoRestore(deps) {
 	const ok = await deps.healthy();
 	// kept while the panel does not answer: the way back can be tried again (`--undo`), and doctor
 	// keeps saying a restore is unfinished
-	if (ok) rmSync(join(deps.backupDir, MARKER), { force: true });
+	if (ok) removeDurable(join(deps.backupDir, MARKER));
 	return ok;
 }
 

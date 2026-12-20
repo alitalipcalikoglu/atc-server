@@ -18,6 +18,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Mağaza uygulamasının güncellemesi başarısız olursa uygulama kendiliğinden eski hâline dönüyor: önceki compose dosyası ve ayarları, önceki imajlarla (etiketle değil, özetiyle: `imaj@sha256:…`) geri yazılıyor ve uygulama yeniden başlatılıyor. İş kaydı güncellemenin neden başarısız olduğunu ve geri dönüşün başarılı olup olmadığını yazıyor. Önceden yeni dosya ve yarım çekilmiş imajlar yerinde kalıyordu.
 - Mağaza uygulamalarının kurulu sürümünün imaj özetleri servis başına saklanıyor. Docker yedekleri de her yığının ve konteynerin çalıştırdığı imajların özetini tutuyor; geri yükleme, etiketler o günden beri başka bir sürümü gösterse bile yedekteki imajlarla kuruyor. Özet artık kayıt defterinde yoksa etiketle kuruluyor ve iş kaydı bunu yazıyor.
 - Mağaza güncellemesinden önceki yedek eksik bittiyse (bir parçası alınamadıysa) güncelleme başlamıyor ve hiçbir şey değişmiyor.
+- `npm run restore`: geri yükleme kaydı ve önceki hâlin kopyası, güvenilmeden önce diske yazılıyor (dosya ve klasörü `fsync`); kaydın silinmesi de diske işleniyor. Elektrik kesintisinden sonra içi boş bir kayıt kalmıyor, başarılı bir geri yükleme de kendiliğinden geri alınmıyor.
+- `npm run restore`: veritabanı kopyalanmadan önce WAL aktarımının (`wal_checkpoint(TRUNCATE)`) gerçekten bittiği denetleniyor; veritabanını hâlâ kullanan bir süreç varsa birkaç kez yeniden deneniyor, olmazsa hiçbir şey değişmeden açık bir hatayla duruluyor. Önceden sonucu okunmuyordu ve kopya son yazılanları kaçırabiliyordu.
 
 ## [1.31.0] - 2026-12-20
 
