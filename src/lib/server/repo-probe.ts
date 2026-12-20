@@ -9,17 +9,17 @@ import { PROFILE_FILES, profileRepo, type RepoProfile } from '#lib/server/repo-p
 const MAX_FILES = 20_000;
 const MAX_FILE_BYTES = 64 * 1024;
 
-/** $1 = url, $2 = branch, the rest = files to send. Prints `F path` and `C path base64` lines. */
+/** $1 = url, $2 = branch, $3 = the app's folder, the rest = files to send from it. Prints `F path` and `C path base64` lines. */
 export const PROBE_SCRIPT = `
 set -eu
 d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
-url=$1; branch=$2; shift 2
+url=$1; branch=$2; root=$3; shift 3
 git clone -q --depth 1 --no-checkout --filter=blob:limit=${MAX_FILE_BYTES} --branch "$branch" -- "$url" "$d/r"
 cd "$d/r"
 git ls-tree -r --name-only HEAD | head -n ${MAX_FILES} | sed 's/^/F /'
 for f in "$@"; do
-	if git cat-file -e "HEAD:$f" 2>/dev/null; then
-		printf 'C %s %s\\n' "$f" "$(git show "HEAD:$f" | head -c ${MAX_FILE_BYTES} | base64 -w0)"
+	if git cat-file -e "HEAD:$root$f" 2>/dev/null; then
+		printf 'C %s %s\\n' "$f" "$(git show "HEAD:$root$f" | head -c ${MAX_FILE_BYTES} | base64 -w0)"
 	fi
 done
 `.trim();
@@ -40,8 +40,14 @@ export function parseProbe(out: string): { list: string[]; files: Record<string,
 }
 
 /** E2E: a repository that asks for Node 22, three variables and an uploads folder. */
-function fakeProbe(url: string): ProbeResult {
+function fakeProbe(url: string, rootDir = ''): ProbeResult {
 	if (url.includes('unreachable')) return { ok: false, reason: 'unreachable' };
+	// E2E: `monorepo` in the address has its projects in folders
+	if (url.includes('monorepo') && !rootDir)
+		return {
+			ok: true,
+			profile: profileRepo(['apps/api/package.json', 'apps/web/package.json'], {})
+		};
 	return {
 		ok: true,
 		profile: profileRepo(['package-lock.json', 'public/uploads/.gitkeep'], {
@@ -63,18 +69,18 @@ export type ProbeResult =
  */
 export async function probeRepo(
 	agent: AgentLike,
-	source: { url: string; branch: string },
+	source: { url: string; branch: string; rootDir?: string },
 	access: GitAccess | null
 ): Promise<ProbeResult> {
 	const url = access?.url ?? source.url;
 	if (!/^https?:\/\//.test(url)) return { ok: false, reason: 'needs_key' };
-	if (process.env.ATC_E2E_FAKE_STATS === '1') return fakeProbe(url);
+	if (process.env.ATC_E2E_FAKE_STATS === '1') return fakeProbe(url, source.rootDir);
 	let out = '';
 	const r = await agent
 		.call(
 			'job.runSteps',
 			{
-				lockKey: `probe:${url}#${source.branch}`,
+				lockKey: `probe:${url}#${source.branch}:${source.rootDir ?? ''}`,
 				user: access?.user ?? userInfo().username,
 				cwd: '/',
 				env: access?.env ?? {
@@ -88,7 +94,15 @@ export async function probeRepo(
 					{
 						name: 'probe',
 						cmd: 'bash',
-						args: ['-c', PROBE_SCRIPT, 'probe', url, source.branch, ...PROFILE_FILES],
+						args: [
+							'-c',
+							PROBE_SCRIPT,
+							'probe',
+							url,
+							source.branch,
+							source.rootDir ? `${source.rootDir}/` : '',
+							...PROFILE_FILES
+						],
 						timeoutMs: 120_000,
 						okCodes: [0]
 					}
@@ -107,5 +121,5 @@ export async function probeRepo(
 		.catch(() => null);
 	if (!r?.ok) return { ok: false, reason: 'unreachable' };
 	const { list, files } = parseProbe(out);
-	return { ok: true, profile: profileRepo(list, files) };
+	return { ok: true, profile: profileRepo(list, files, source.rootDir) };
 }

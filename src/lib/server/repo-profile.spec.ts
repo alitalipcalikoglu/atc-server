@@ -95,3 +95,31 @@ describe('profileRepo', () => {
 		expect(profileRepo(['index.html'], {}).isNode).toBe(false);
 	});
 });
+
+describe('projects in folders', () => {
+	const list = [
+		'package.json',
+		'pnpm-lock.yaml',
+		'apps/web/package.json',
+		'apps/web/.nvmrc',
+		'packages/ui/package.json',
+		'packages/ui/test/fixtures/package.json'
+	];
+	it('offers the folders of a repository that is no app itself', () => {
+		const files = { 'package.json': '{"workspaces":["apps/*"]}' };
+		expect(profileRepo(list, files).folders).toEqual(['apps/web', 'packages/ui']);
+		expect(profileRepo(list, { 'package.json': '{"scripts":{"start":"node ."}}' }).folders).toEqual(
+			[]
+		);
+		expect(profileRepo(['web/package.json'], {}).folders).toEqual(['web']);
+	});
+	it('reads one folder, with the lock file of the workspace', () => {
+		const p = profileRepo(list, { 'package.json': '{}', '.nvmrc': '22' }, 'apps/web');
+		expect(p).toMatchObject({
+			isNode: true,
+			folders: [],
+			packageManager: { name: 'pnpm' },
+			node: { range: '22' }
+		});
+	});
+});

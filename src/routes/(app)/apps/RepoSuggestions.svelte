@@ -12,6 +12,7 @@
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
+	import SelectField from '#lib/components/app/SelectField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 
@@ -70,7 +71,8 @@
 			url: values.url,
 			branch: values.branch,
 			accountId: values.accountId,
-			repo: values.repo
+			repo: values.repo,
+			rootDir: values.rootDir
 		};
 		await verbs.run('inspect', fields, (data) => void take(data as unknown as Found), {
 			failed: (e) => (error = e)
@@ -118,7 +120,24 @@
 	{:else if found?.profile}
 		{@const p = found.profile}
 		<div class="flex min-w-0 flex-col gap-4 rounded-md border p-4">
-			{#if !p.isNode}
+			{#if p.folders.length}
+				<SelectField
+					id="{idPrefix}-folder"
+					name=""
+					label={m.apps_inspect_folders()}
+					help={m.apps_inspect_folders_help()}
+					placeholder={m.apps_inspect_folders_pick()}
+					options={p.folders.map((f) => ({ value: f, label: f }))}
+					bind:value={
+						() => '',
+						(f) => {
+							values.rootDir = f;
+							void inspect();
+						}
+					}
+				/>
+			{/if}
+			{#if !p.isNode && !p.folders.length}
 				<Notice tone="warn" title={m.apps_inspect_not_node()} />
 			{/if}
 			<p class="text-sm" data-testid="inspect-node">

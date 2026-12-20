@@ -45,7 +45,8 @@ import {
 	type AppInput,
 	type AppRow,
 	setStartAfterDeploy,
-	updateApp
+	updateApp,
+	currentRoot
 } from '#lib/server/apps.js';
 import { parseEnv } from '#lib/server/env-text.js';
 import { audit } from '#lib/server/audit.js';
@@ -119,6 +120,9 @@ const fieldMessage: Record<string, () => string> = {
 	branch: m.apps_error_branch,
 	accountId: m.apps_error_account,
 	repo: m.apps_error_repo,
+	rootDir: m.apps_error_folder,
+	startCommand: m.apps_error_command,
+	staticDir: m.apps_error_folder,
 	script: m.apps_error_script,
 	args: m.apps_error_args,
 	instances: m.apps_error_instances,
@@ -198,6 +202,10 @@ const FORM_FIELDS = new Set([
 	'branch',
 	'accountId',
 	'repo',
+	'rootDir',
+	'startMode',
+	'startCommand',
+	'staticDir',
 	'script',
 	'args',
 	'nodeVersion',
@@ -223,6 +231,9 @@ async function readRaw(event: RequestEvent): Promise<Record<string, string> | nu
 function inputOf(row: AppRow): Omit<AppInput, 'source'> {
 	return {
 		name: row.name,
+		rootDir: row.rootDir,
+		startCommand: row.startCommand,
+		staticDir: row.staticDir,
 		script: row.script,
 		args: JSON.parse(row.args) as string[],
 		execMode: row.execMode,
@@ -239,6 +250,13 @@ function inputOf(row: AppRow): Omit<AppInput, 'source'> {
 		diskLimitMb: row.diskLimitMb
 	};
 }
+
+/** `./apps/web/` and `/apps/web` are what people type for `apps/web`. */
+const cleanFolder = (text: string): string =>
+	text
+		.trim()
+		.replace(/^(\.?\/)+/, '')
+		.replace(/\/+$/, '');
 
 function overlay(raw: Record<string, string>, base: Partial<AppInput>): unknown {
 	const instances = num(raw.instances) ?? base.instances ?? 1;
@@ -257,7 +275,13 @@ function overlay(raw: Record<string, string>, base: Partial<AppInput>): unknown 
 							repo: raw.repo ?? ''
 						}
 					: { kind: 'git', url: raw.url ?? '', branch: raw.branch ?? '' };
-	if (raw.script !== undefined) input.script = raw.script;
+	if (raw.rootDir !== undefined) input.rootDir = cleanFolder(raw.rootDir);
+	// one way of starting at a time: what belongs to the others is emptied
+	if (raw.startMode !== undefined) {
+		input.script = raw.startMode === 'script' ? (raw.script ?? '') : '';
+		input.startCommand = raw.startMode === 'command' ? (raw.startCommand ?? '') : '';
+		input.staticDir = raw.startMode === 'static' ? cleanFolder(raw.staticDir ?? '') || '.' : '';
+	}
 	if (raw.args !== undefined) input.args = splitArgs(raw.args);
 	if (raw.instances !== undefined) input.instances = instances;
 	if (raw.execMode !== undefined || raw.instances !== undefined)
@@ -522,7 +546,7 @@ export async function runScriptAction(event: RequestEvent): Promise<AppOutcome> 
 	);
 	if (!parsed.data) return invalid('script');
 	const script = parsed.data.script;
-	const release = row.currentRelease;
+	const release = currentRoot(row);
 	if (!release) return { kind: 'script', ok: false, error: m.apps_scripts_missing() };
 	const scripts = await listPackageScripts(release);
 	if (!scripts.some((s) => s.name === script))
@@ -725,7 +749,13 @@ const inspectSchema = z
 		url: z.string().max(500).default(''),
 		branch: branchName,
 		accountId: z.string().max(64).default(''),
-		repo: z.string().max(140).default('')
+		repo: z.string().max(140).default(''),
+		rootDir: z
+			.string()
+			.max(200)
+			.transform(cleanFolder)
+			.pipe(z.union([z.literal(''), sharedPath]))
+			.default('')
 	})
 	.strict();
 
@@ -736,7 +766,12 @@ const inspectSchema = z
 export async function inspectAction(event: RequestEvent): Promise<AppOutcome> {
 	requireSudo(event);
 	const parsed = await parseForm(event.request, inspectSchema);
-	if (!parsed.data) return invalid('inspect');
+	if (!parsed.data)
+		return {
+			kind: 'inspect',
+			ok: false,
+			error: parsed.fieldErrors?.rootDir ? m.apps_error_folder() : m.apps_error_invalid()
+		};
 	const f = parsed.data;
 	const github = f.sourceKind === 'github';
 	if (github && (!getGitAccount(f.accountId) || !REPO_RE.test(f.repo)))
@@ -747,7 +782,7 @@ export async function inspectAction(event: RequestEvent): Promise<AppOutcome> {
 	const source = github
 		? ({ kind: 'git', url, branch: f.branch, accountId: f.accountId, repo: f.repo } as const)
 		: ({ kind: 'git', url, branch: f.branch } as const);
-	const probed = await probeRepo(agent, source, accountAccess(source));
+	const probed = await probeRepo(agent, { ...source, rootDir: f.rootDir }, accountAccess(source));
 	if (!probed.ok)
 		return { kind: 'inspect', ok: true, reason: probed.reason, profile: null, node: null };
 	const { profile } = probed;

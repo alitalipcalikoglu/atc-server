@@ -163,7 +163,7 @@ describe('resolveStartPlan', () => {
 		delete files['/r/package.json'];
 		await expect(
 			resolveStartPlan(row, '/r', '/n/bin/node', agent, '/i/static-server.mjs')
-		).rejects.toThrow(/no start file/);
+		).rejects.toThrow(/nothing to start/);
 	});
 	it('reports an ecosystem file that does not evaluate to JSON', async () => {
 		const agent = {

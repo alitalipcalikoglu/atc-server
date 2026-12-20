@@ -11,7 +11,8 @@ import {
 	provisionApp,
 	removeProcesses,
 	setReleaseCommit,
-	type AppRow
+	type AppRow,
+	releaseRoot
 } from '#lib/server/apps.js';
 import type { Archive } from '#lib/server/archive.js';
 import { type AgentLike } from '#lib/server/backups.js';
@@ -274,7 +275,14 @@ export async function restoreApp(ctx: RestoreContext, id: string): Promise<void>
 		if (!hasRelease) emit(`-- ${m.restore_note_fetch()}`);
 		const r = await ctx.runners.app(
 			row,
-			hasRelease ? { kind: 'restore', actor, releaseDir: release } : { kind: 'git', actor },
+			hasRelease
+				? {
+						kind: 'restore',
+						actor,
+						releaseDir: release,
+						rootDir: releaseRoot(saved, release, archive.db)
+					}
+				: { kind: 'git', actor },
 			emit
 		);
 		if (r.status !== 'ok') throw new Error(r.error ?? r.status);

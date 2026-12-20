@@ -140,6 +140,27 @@ export type ActiveApp =
 	| { kind: 'create' }
 	| { kind: 'restart' | 'reload' | 'stop' | 'start' | 'delete'; app: AppSummary };
 
+/** How an app is started: found by itself, a file, a command, or a folder served as it is. */
+export const START_MODES = ['auto', 'script', 'command', 'static'] as const;
+export type StartMode = (typeof START_MODES)[number];
+
+/** The saved settings as the form shows them. */
+export const startValues = (row: {
+	script: string;
+	startCommand: string;
+	staticDir: string;
+}): Pick<AppValues, 'startMode' | 'startCommand' | 'staticDir'> => ({
+	startMode: row.staticDir
+		? 'static'
+		: row.startCommand
+			? 'command'
+			: row.script
+				? 'script'
+				: 'auto',
+	startCommand: row.startCommand,
+	staticDir: row.staticDir
+});
+
 export type AppValues = {
 	name: string;
 	sourceKind: 'git' | 'github' | 'archive';
@@ -147,6 +168,11 @@ export type AppValues = {
 	branch: string;
 	accountId: string;
 	repo: string;
+	/** Folder of the repository the app lives in; empty = its top. */
+	rootDir: string;
+	startMode: StartMode;
+	startCommand: string;
+	staticDir: string;
 	script: string;
 	args: string;
 	nodeVersion: string;
@@ -172,6 +198,10 @@ export const emptyAppValues = (): AppValues => ({
 	branch: 'main',
 	accountId: '',
 	repo: '',
+	rootDir: '',
+	startMode: 'auto',
+	startCommand: '',
+	staticDir: '',
 	script: '',
 	args: '',
 	nodeVersion: '',

@@ -51,6 +51,8 @@ export type DeployJobOptions = {
 	actor: string;
 	archivePath?: string;
 	releaseDir?: string;
+	/** The app's folder inside `releaseDir`, when no deploy record here says it. */
+	rootDir?: string;
 	/** The app was stopped: put the release in place only. */
 	leaveStopped?: boolean;
 	/** Puts a cut deploy right (deploy-recovery.ts), which tells about it itself. */

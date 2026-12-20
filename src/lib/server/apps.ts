@@ -4,7 +4,7 @@
 import { APPS_DIR } from '#lib/shared/paths.js';
 import { removeRule } from '#lib/server/vpn/store.js';
 import { removeUsage } from '#lib/server/usage.js';
-import { and, asc, desc, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
@@ -24,7 +24,7 @@ export const gitUrl = z
 	.trim()
 	.max(500)
 	.regex(
-		/^(git@[\w.-]+:[\w./-]+(\.git)?|ssh:\/\/[\w.@-]+(:\d+)?\/[\w./-]+|https:\/\/[\w.-]+\/[\w./-]+(\.git)?)$/,
+		/^(git@[\w.-]+:[\w./-]+(\.git)?|ssh:\/\/[\w.@-]+(:\d+)?\/[\w./-]+|https:\/\/[\w.-]+(:\d{1,5})?\/[\w./-]+(\.git)?)$/,
 		'git url'
 	);
 export const branchName = z
@@ -72,6 +72,8 @@ export const sharedPath = z
 		return segs.every((s) => /^[\w.-]+$/.test(s) && s !== '.' && s !== '..');
 	}, 'path')
 	.transform((p) => p.replace(/\/+$/, ''));
+/** A folder inside the repository; '' is its top. */
+const folder = z.union([z.literal(''), sharedPath]);
 export const DEFAULT_RECIPE: RecipeStep[] = [
 	// with dev packages: NODE_ENV=production would leave out the build tools; `prune` drops them again
 	{ name: 'install', command: 'npm ci --include=dev', timeoutMs: 600_000 },
@@ -113,6 +115,15 @@ export const appInput = z.object({
 		.max(200)
 		.refine((s) => !s.startsWith('/') && !s.includes('..'), 'script')
 		.default(''),
+	rootDir: folder.default(''),
+	/** One shell line run in the root folder. */
+	startCommand: z
+		.string()
+		.trim()
+		.max(500)
+		.regex(/^[^\r\n\0]*$/, 'command')
+		.default(''),
+	staticDir: z.union([folder, z.literal('.')]).default(''),
 	args: z.array(z.string().max(500)).max(50).default([]),
 	execMode: z.enum(['fork', 'cluster']).default('fork'),
 	instances: z.number().int().min(1).max(32).default(1),
@@ -219,6 +230,39 @@ export function appEnv(row: Pick<AppRow, 'envEnc'>): Record<string, string> {
 export function appSource(row: Pick<AppRow, 'source'>): AppSource {
 	return sourceSchema.parse(JSON.parse(row.source));
 }
+/**
+ * The folder of a release the app lives in. A release keeps the root folder it was made with: the
+ * setting may have changed since, and a rollback has to start the old one as it was.
+ */
+export function releaseRoot(
+	row: Pick<AppRow, 'id' | 'rootDir'>,
+	releaseDir: string,
+	db: Db = getDb()
+): string {
+	const made = db
+		.select({ rootDir: deploy.rootDir })
+		.from(deploy)
+		.where(
+			and(
+				eq(deploy.targetKind, 'app'),
+				eq(deploy.targetId, row.id),
+				eq(deploy.releaseDir, releaseDir),
+				inArray(deploy.kind, ['git', 'archive', 'restore'])
+			)
+		)
+		.orderBy(desc(deploy.id))
+		.limit(1)
+		.get();
+	return made?.rootDir ?? row.rootDir;
+}
+/** Nothing chosen: the package.json `start` script may be what runs. */
+export const startsWithNpm = (
+	row: Pick<AppRow, 'script' | 'startCommand' | 'staticDir'>
+): boolean => !row.script && !row.startCommand && !row.staticDir;
+export const inRoot = (dir: string, root: string): string => (root ? `${dir}/${root}` : dir);
+/** Where the live release runs; null before the first deploy. */
+export const currentRoot = (row: AppRow, db?: Db): string | null =>
+	row.currentRelease && inRoot(row.currentRelease, releaseRoot(row, row.currentRelease, db));
 export function appRecipe(row: Pick<AppRow, 'recipe'>): RecipeStep[] {
 	return z.array(recipeStep).parse(JSON.parse(row.recipe));
 }
@@ -273,6 +317,9 @@ export function createApp(
 			nodeEnv: input.nodeEnv,
 			source: JSON.stringify(input.source),
 			script: input.script,
+			rootDir: input.rootDir,
+			startCommand: input.startCommand,
+			staticDir: input.staticDir,
 			args: JSON.stringify(input.args),
 			execMode: input.execMode,
 			instances: input.instances,
@@ -306,6 +353,9 @@ export function updateApp(
 			nodeEnv: input.nodeEnv,
 			...(input.source ? { source: JSON.stringify(input.source) } : {}),
 			script: input.script,
+			rootDir: input.rootDir,
+			startCommand: input.startCommand,
+			staticDir: input.staticDir,
 			args: JSON.stringify(input.args),
 			execMode: input.execMode,
 			instances: input.instances,
@@ -382,6 +432,7 @@ const deploySummary = {
 	startedAt: deploy.startedAt,
 	finishedAt: deploy.finishedAt,
 	releaseDir: deploy.releaseDir,
+	rootDir: deploy.rootDir,
 	commit: deploy.commit,
 	ref: deploy.ref,
 	error: deploy.error,

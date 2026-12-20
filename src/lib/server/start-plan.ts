@@ -35,12 +35,12 @@ export type StartEntry = {
 	cron: string | null;
 };
 export type StartPlan = {
-	kind: 'script' | 'ecosystem' | 'package' | 'build';
+	kind: 'script' | 'command' | 'static' | 'ecosystem' | 'package' | 'build';
 	/** The file the entries came from, relative to the release directory. */
 	file: string | null;
 	entries: StartEntry[];
-	/** Started through npm, which keeps the app's process to itself: it cannot run in instances. */
-	throughNpm?: boolean;
+	/** Started through npm or a shell, which keeps the app's process to itself: no instances. */
+	single?: boolean;
 };
 
 /** The settings of the app that shape its processes, whatever it is started from. */
@@ -341,14 +341,55 @@ export type PlanAgent = {
 	inspect: (file: string) => Promise<string | null>;
 };
 
-/** Resolves the plan for a release: the row's script, else an ecosystem file, else `npm start`, else the build. */
+export type StartSettings = Pick<
+	AppRow,
+	'script' | 'args' | 'instances' | 'execMode' | 'maxMemory'
+> &
+	Partial<Pick<AppRow, 'startCommand' | 'staticDir'>>;
+
+/** Resolves the plan for a release: the row's folder, command or script, else an ecosystem file, else `npm start`, else the build. */
 export async function resolveStartPlan(
-	row: Pick<AppRow, 'script' | 'args' | 'instances' | 'execMode' | 'maxMemory'>,
+	row: StartSettings,
 	releaseDir: string,
 	nodeBin: string,
 	agent: PlanAgent,
 	staticServer: string
 ): Promise<StartPlan> {
+	if (row.staticDir) {
+		if (!(await agent.exists(`${releaseDir}/${row.staticDir}`)))
+			throw new StartPlanError(
+				`folder "${row.staticDir}" is not in the release: check the folder to publish in the app settings and the build step`
+			);
+		return {
+			kind: 'static',
+			file: row.staticDir,
+			entries: [
+				{
+					...singleEntry,
+					...shaped(row),
+					script: staticServer,
+					args: [row.staticDir],
+					nodeArgs: []
+				}
+			]
+		};
+	}
+	if (row.startCommand)
+		return {
+			kind: 'command',
+			file: null,
+			entries: [
+				{
+					...singleEntry,
+					maxMemory: row.maxMemory,
+					script: '/bin/bash',
+					interpreter: 'none',
+					args: ['-c', row.startCommand],
+					nodeArgs: []
+				}
+			],
+			single: true
+		};
 	const own = planFromRow(row);
 	if (own) return own;
 	for (const file of ECOSYSTEM_FILES) {
@@ -370,14 +411,14 @@ export async function resolveStartPlan(
 				kind: 'package',
 				file: 'package.json',
 				entries: [entry],
-				throughNpm: entry.script === npmCli(nodeBin)
+				single: entry.script === npmCli(nodeBin)
 			};
 		}
 	}
 	const built = await planFromBuild(releaseDir, staticServer, agent.exists, row);
 	if (built) return built;
 	throw new StartPlanError(
-		'no start file: set one in the app settings or add ecosystem.config.cjs or a package.json start script; the build left no server or index.html either'
+		'nothing to start: choose how it starts in the app settings or add ecosystem.config.cjs or a package.json start script; the build left no server or index.html either'
 	);
 }
 

@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
 import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { getApp, listApps } from '#lib/server/apps.js';
+import { getApp, inRoot, listApps } from '#lib/server/apps.js';
 import { isValidCron, nextRun, parseCron } from '#lib/server/cron.js';
 import { parseForm } from '#lib/server/forms.js';
 import { listLoginUsers, userHomes } from '#lib/server/security.js';
@@ -80,7 +80,12 @@ export async function loadTasks() {
 	const users = [...new Set([TASK_USER, ...logins, ...apps.map((a) => a.user)])];
 	return {
 		tasks: listTasks().map((t) => taskView(t, t.appId ? (names.get(t.appId) ?? '') : '', last)),
-		apps: apps.map((a) => ({ id: a.id, name: a.name, user: a.user, dir: `${a.dir}/current` })),
+		apps: apps.map((a) => ({
+			id: a.id,
+			name: a.name,
+			user: a.user,
+			dir: inRoot(`${a.dir}/current`, a.rootDir)
+		})),
 		users,
 		homes: Object.fromEntries(users.flatMap((u) => (homes[u] ? [[u, homes[u]]] : []))),
 		crontab,

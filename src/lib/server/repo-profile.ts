@@ -37,6 +37,8 @@ export type RepoProfile = {
 	packageManager: Suggestion<{ name: 'npm' | 'pnpm' | 'yarn' | 'bun' }>;
 	env: EnvSuggestion[];
 	sharedPaths: Suggestion<{ path: string }>[];
+	/** Folders with a project of their own, when the top of the repository is none to run. */
+	folders: string[];
 	/** A Node project at all: without package.json the app has nothing to run. */
 	isNode: boolean;
 };
@@ -77,6 +79,8 @@ function nodeOf(files: Record<string, string>): RepoProfile['node'] {
 }
 
 type Pkg = {
+	scripts?: { start?: unknown };
+	workspaces?: unknown;
 	packageManager?: unknown;
 	engines?: { node?: unknown };
 	volta?: { node?: unknown };
@@ -188,14 +192,39 @@ function sharedOf(
 	return [...out].map(([path, source]) => ({ path, source }));
 }
 
-export function profileRepo(list: readonly string[], files: Record<string, string>): RepoProfile {
-	const paths = new Set(list);
+const MAX_FOLDERS = 50;
+/** Projects in folders: none when the inspected folder itself has something to start. */
+function foldersOf(all: readonly string[], files: Record<string, string>): string[] {
+	const pkg = packageJson(files);
+	if (pkg && typeof pkg.scripts?.start === 'string') return [];
+	if (pkg && !pkg.workspaces && !all.includes('pnpm-workspace.yaml')) return [];
+	return all
+		.filter(
+			(p) => p.endsWith('/package.json') && !/(^|\/)(node_modules|test|tests|fixtures)\//.test(p)
+		)
+		.map((p) => p.slice(0, -'/package.json'.length))
+		.slice(0, MAX_FOLDERS);
+}
+
+/** Lock files a package of a workspace has at the top of the repository instead of beside it. */
+const LOCKS = ['pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb', 'package-lock.json'];
+
+/** `list` is the whole repository; `files` come from `rootDir`, the app's folder in it. */
+export function profileRepo(
+	list: readonly string[],
+	files: Record<string, string>,
+	rootDir = ''
+): RepoProfile {
+	const base = rootDir ? `${rootDir}/` : '';
+	const paths = new Set(list.filter((p) => p.startsWith(base)).map((p) => p.slice(base.length)));
+	if (!LOCKS.some((f) => paths.has(f))) for (const f of LOCKS) if (list.includes(f)) paths.add(f);
 	const env = envOf(files);
 	return {
 		node: nodeOf(files),
 		packageManager: packageManagerOf(paths, files),
 		env,
 		sharedPaths: sharedOf(paths, files, env),
+		folders: rootDir ? [] : foldersOf(list, files),
 		isNode: 'package.json' in files
 	};
 }

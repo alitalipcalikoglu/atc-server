@@ -150,7 +150,7 @@ export function startScript(row: AppRow, releaseDir: string, script: string): Jo
 			} finally {
 				done.abort();
 				await serving;
-				if (isGit) await recordCommit(releaseDir, run);
+				if (isGit && row.currentRelease) await recordCommit(row.currentRelease, run);
 			}
 		},
 		{ exclusive: true }

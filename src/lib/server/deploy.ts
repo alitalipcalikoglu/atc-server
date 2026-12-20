@@ -36,10 +36,13 @@ import {
 	appRecipe,
 	appSharedPaths,
 	appSource,
+	inRoot,
 	ownsProcess,
 	pm2Name,
+	releaseRoot,
 	removeProcesses,
 	setCurrentRelease,
+	startsWithNpm,
 	type AppRow,
 	type RecipeStep
 } from '#lib/server/apps.js';
@@ -72,6 +75,8 @@ export type DeployOptions = {
 	archivePath?: string;
 	/** rollback, restore: the release directory to start. */
 	releaseDir?: string;
+	/** Root folder of `releaseDir`, for one this server has no deploy record of. */
+	rootDir?: string;
 	/** Puts the release in place without starting it: the app was stopped. */
 	leaveStopped?: boolean;
 	emit?: (line: string) => void;
@@ -150,7 +155,31 @@ const PRUNE_SCRIPT = [
 	'exec npm prune "$@"'
 ].join('\n');
 
-const NPM_SCRIPTS: Record<string, string> = { ci: INSTALL_SCRIPT, prune: PRUNE_SCRIPT };
+/** The default steps suit every project: one without a package.json has nothing for npm to do. */
+const NEEDS_PACKAGE =
+	'[ -f package.json ] || { echo "no package.json in this folder: skipped"; exit 0; }';
+/**
+ * A package of a workspace is installed from the top of the workspace, where its lock file is. The
+ * search ends at the release: what lies above it is not the project's.
+ */
+const TO_WORKSPACE = [
+	'if [ ! -f package-lock.json ] && [ ! -f npm-shrinkwrap.json ] && [ ! -f pnpm-lock.yaml ] && [ ! -f yarn.lock ] && [ ! -f bun.lock ] && [ ! -f bun.lockb ]; then',
+	'  d=$PWD',
+	'  while [ "$d" != / ] && [ "$(basename "$(dirname "$d")")" != releases ]; do',
+	'    d=$(dirname "$d")',
+	'    if [ -f "$d/pnpm-workspace.yaml" ] || grep -q \'"workspaces"\' "$d/package.json" 2>/dev/null; then',
+	'      echo "part of a workspace: working in its top folder"; cd "$d"; break',
+	'    fi',
+	'  done',
+	'fi'
+].join('\n');
+const NPM_SCRIPTS: Record<string, string> = {
+	ci: [NEEDS_PACKAGE, TO_WORKSPACE, INSTALL_SCRIPT].join('\n'),
+	prune: [NEEDS_PACKAGE, TO_WORKSPACE, PRUNE_SCRIPT].join('\n'),
+	run: ['case " $* " in *" --if-present "*) ', NEEDS_PACKAGE, ';; esac', 'exec npm run "$@"'].join(
+		'\n'
+	)
+};
 
 const stepRuns = (r: RecipeStep): boolean => r.enabled !== false;
 
@@ -545,7 +574,8 @@ export function makeStarter(
 	agent: AgentLike,
 	nodeBin: string,
 	runSteps: StepRunner,
-	emit: (line: string) => void
+	emit: (line: string) => void,
+	rootOf: (releaseDir: string) => string
 ): (dir: string) => Promise<string[]> {
 	const baseEnv = { NODE_ENV: row.nodeEnv, PORT: String(row.port) };
 	const base = pm2Name(row.id);
@@ -561,20 +591,27 @@ export function makeStarter(
 			runSteps(INSPECT_STEP, [{ ...inspectStep(file), cwd: dirname(file) }])
 	};
 	return async (dir: string): Promise<string[]> => {
+		const root = rootOf(dir);
 		const plan: StartPlan = await resolveStartPlan(
 			row,
-			dir,
+			inRoot(dir, root),
 			nodeBin,
 			planAgent,
 			`${INSTALL_DIR}/static-server.mjs`
 		);
 		const names = processNames(base, plan);
 		emit(
-			`-- start: ${plan.kind === 'script' ? row.script : `${plan.file} (${plan.entries.map((e) => e.name).join(', ')})`}`
+			`-- start: ${
+				plan.kind === 'script'
+					? row.script
+					: plan.kind === 'command'
+						? row.startCommand
+						: `${plan.file} (${plan.entries.map((e) => e.name).join(', ')})`
+			}`
 		);
-		if (plan.throughNpm && row.execMode === 'cluster')
+		if (plan.single && row.execMode === 'cluster')
 			emit(
-				'-- the start script runs through npm: instances are not applied; set the start file in the app settings'
+				'-- started through npm or a command: instances are not applied; set the start file in the app settings'
 			);
 		const existing = await agent
 			.call('pm2.list', {}, { timeoutMs: 15_000 })
@@ -592,7 +629,8 @@ export function makeStarter(
 		);
 		if (taken.size) emit(`-- not passed on, pm2 uses these names: ${[...taken].join(', ')}`);
 		for (const [i, entry] of plan.entries.entries()) {
-			const cwd = entry.cwd ? `${row.dir}/current/${entry.cwd}` : `${row.dir}/current`;
+			const home = inRoot(`${row.dir}/current`, root);
+			const cwd = entry.cwd ? `${home}/${entry.cwd}` : home;
 			await agent.call(
 				'pm2.start',
 				{
@@ -605,7 +643,12 @@ export function makeStarter(
 					nodeArgs: entry.nodeArgs,
 					// the panel's values are this server's own: they win over the repository's defaults
 					env: {
-						PATH: [...appPath(nodeBin), '/usr/local/bin:/usr/bin:/bin'].join(':'),
+						PATH: [
+							// as in a package.json script: the project's own tools by their name
+							...(plan.kind === 'command' ? [`${cwd}/node_modules/.bin`] : []),
+							...appPath(nodeBin),
+							'/usr/local/bin:/usr/bin:/bin'
+						].join(':'),
 						...baseEnv,
 						...entry.env,
 						...userEnv
@@ -634,7 +677,7 @@ export function makeStarter(
  */
 export async function restartCurrent(
 	row: AppRow,
-	deps: Partial<Pick<DeployDeps, 'agent' | 'arch' | 'nodeExec'>> = {}
+	deps: Partial<Pick<DeployDeps, 'agent' | 'arch' | 'nodeExec' | 'db'>> = {}
 ): Promise<string[]> {
 	if (!row.currentRelease) throw new Error('the app has no release yet: deploy it first');
 	const agent = deps.agent ?? realAgent;
@@ -652,7 +695,9 @@ export async function restartCurrent(
 		path: appPath(nodeBin),
 		emit
 	});
-	const names = await makeStarter(row, agent, nodeBin, runSteps, emit)(row.currentRelease);
+	const names = await makeStarter(row, agent, nodeBin, runSteps, emit, (dir) =>
+		releaseRoot(row, dir, deps.db)
+	)(row.currentRelease);
 	await agent.call('pm2.save', {}, { timeoutMs: 15_000 });
 	return names;
 }
@@ -685,6 +730,12 @@ export async function runDeploy(
 	const startedAt = d.now().toISOString();
 	const previous = row.currentRelease;
 	const releaseDir = opts.releaseDir ?? `${row.dir}/releases/${releaseName(d.now())}`;
+	const rootOf = (dir: string) => releaseRoot(row, dir, d.db);
+	const root =
+		opts.rootDir ??
+		(opts.kind === 'git' || opts.kind === 'archive' ? row.rootDir : rootOf(releaseDir));
+	/** The app's own folder in this release. */
+	const work = inRoot(releaseDir, root);
 	const [inserted] = d.db
 		.insert(deploy)
 		.values({
@@ -695,6 +746,7 @@ export async function runDeploy(
 			actor: opts.actor,
 			startedAt,
 			releaseDir,
+			rootDir: root,
 			ref: source.kind === 'git' ? source.branch : null
 		})
 		.returning({ id: deploy.id })
@@ -721,7 +773,7 @@ export async function runDeploy(
 		await unbroken('switch', switchSteps(row.dir, dir));
 		linked = dir;
 	};
-	const startFor = makeStarter(row, d.agent, nodeBin, unbroken, emit);
+	const startFor = makeStarter(row, d.agent, nodeBin, unbroken, emit, rootOf);
 	const heedStop = (): void => {
 		if (opts.signal?.aborted) throw new Error('stopped');
 	};
@@ -830,20 +882,24 @@ export async function runDeploy(
 		} else {
 			emit(`-- ${opts.kind} to ${releaseDir}`);
 		}
+		if (root && !(await d.agent.call('fs.stat', { path: work }).catch(() => null)))
+			throw new Error(
+				`folder "${root}" is not in the release: check the root folder in the app settings`
+			);
 		// before the recipe: its migrations and seeds must reach the kept database, not a copy
-		await runSteps('shared', sharedSteps(row.dir, releaseDir, appSharedPaths(row)));
+		await runSteps('shared', sharedSteps(row.dir, work, appSharedPaths(row)));
 		const env = appEnv(row);
-		await runSteps('env', [envFileStep(nodeBin, releaseDir)], {
+		await runSteps('env', [envFileStep(nodeBin, work)], {
 			...env,
 			[ENV_KEYS_VAR]: Object.keys(env).join(',')
 		});
 		if (opts.kind !== 'rollback' && opts.kind !== 'resume') {
 			const recipe = appRecipe(row);
 			const scripts = await d.agent
-				.call('fs.read', { path: `${releaseDir}/package.json`, maxBytes: 256 * 1024 })
+				.call('fs.read', { path: `${work}/package.json`, maxBytes: 256 * 1024 })
 				.then((r) => parsePackageScripts(r.content))
 				.catch(() => []);
-			const steps = databaseSteps(recipe, scripts, row.script === '');
+			const steps = databaseSteps(recipe, scripts, startsWithNpm(row));
 			const saved = row.backupBeforeDeploy
 				? await d.saveDatabases(row, {
 						agent: d.agent,
@@ -863,7 +919,7 @@ export async function runDeploy(
 					.run();
 			}
 			for (const r of recipe) if (!stepRuns(r)) emit(`-- ${r.name}: switched off, skipped`);
-			await runSteps('deploy', recipeToSteps(recipe, releaseDir), env);
+			await runSteps('deploy', recipeToSteps(recipe, work), env);
 		}
 		heedStop();
 		wasRunning = await isRunning();

@@ -40,7 +40,9 @@ import {
 	appSource,
 	lastOkCommit,
 	lastStartedWith,
-	listDeploySummaries
+	listDeploySummaries,
+	currentRoot,
+	startsWithNpm
 } from '#lib/server/apps.js';
 import { envToText } from '#lib/server/env-text.js';
 import { fileActions } from '#lib/server/file-actions.js';
@@ -49,7 +51,14 @@ import { listPackageScripts } from '#lib/server/app-scripts.js';
 import { listReleaseDirs, orphanDirs, totalBytes } from '#lib/server/release-dirs.js';
 import { linkedSite } from '#lib/server/container-sites.js';
 import { listSites } from '#lib/server/sites.js';
-import { archiveSource, diskLimitValue, healthNote, joinArgs, memoryToMb } from '#lib/apps.js';
+import {
+	archiveSource,
+	diskLimitValue,
+	healthNote,
+	joinArgs,
+	memoryToMb,
+	startValues
+} from '#lib/apps.js';
 import { deployHookActions, hookView } from '#lib/server/deploy-hook-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
@@ -73,6 +82,7 @@ export const load: PageServerLoad = async (event) => {
 		.parse(event.url.searchParams.get('tab') ?? undefined);
 	// the agent reads below are independent: they run side by side, each only for its tab
 	const none = Promise.resolve(null);
+	const work = currentRoot(row);
 	const listing = appProcessList(row).catch(() => undefined);
 	const [list, releaseDirs, files, config, scripts, writes, disk] = await Promise.all([
 		listing,
@@ -80,11 +90,9 @@ export const load: PageServerLoad = async (event) => {
 		tab === 'releases' ? listReleaseDirs(row.dir).catch(() => []) : Promise.resolve([]),
 		// the Files tab browses the app directory only and opens at the current release
 		tab === 'files' ? loadFileList(event.url, row.dir, row.currentRelease) : none,
-		tab === 'files' && row.currentRelease ? configFiles(row.currentRelease) : Promise.resolve([]),
+		tab === 'files' && work ? configFiles(work) : Promise.resolve([]),
 		// the Deploy tab lists the release's package.json scripts with a run button each
-		tab === 'deploy' && row.currentRelease
-			? listPackageScripts(row.currentRelease)
-			: Promise.resolve([]),
+		tab === 'deploy' && work ? listPackageScripts(work) : Promise.resolve([]),
 		tab === 'overview' ? releaseWrites(row).catch(() => []) : Promise.resolve([]),
 		(tab === 'overview' || tab === 'settings') && row.diskLimitMb ? userDiskUse(row.user) : none
 	]);
@@ -157,7 +165,7 @@ export const load: PageServerLoad = async (event) => {
 		startAfterDeploy: row.startAfterDeploy,
 		backupBeforeDeploy: row.backupBeforeDeploy,
 		dbSteps:
-			tab === 'deploy' ? databaseSteps(appRecipe(row), scripts ?? [], row.script === '') : [],
+			tab === 'deploy' ? databaseSteps(appRecipe(row), scripts ?? [], startsWithNpm(row)) : [],
 		recovery: recoveryView(row.id),
 		health: healthNote(row),
 		startedWith: tab === 'deploy' ? lastStartedWith(row.id) : null,
@@ -200,6 +208,8 @@ export const load: PageServerLoad = async (event) => {
 						name: row.name,
 						accountId: '',
 						repo: '',
+						rootDir: row.rootDir,
+						...startValues(row),
 						script: row.script,
 						args: joinArgs(JSON.parse(row.args) as string[]),
 						nodeVersion: row.nodeVersion ?? '',

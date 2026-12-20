@@ -10,7 +10,8 @@
 		options,
 		value = $bindable(''),
 		help,
-		error
+		error,
+		placeholder = ''
 	}: {
 		id: string;
 		name: string;
@@ -19,9 +20,11 @@
 		value?: string;
 		help?: string;
 		error?: string;
+		/** Shown while nothing is chosen. */
+		placeholder?: string;
 	} = $props();
 
-	const current = $derived(options.find((o) => o.value === value)?.label ?? '');
+	const current = $derived(options.find((o) => o.value === value)?.label);
 </script>
 
 <div class="flex min-w-0 flex-col gap-1.5">
@@ -29,7 +32,7 @@
 	<input type="hidden" {name} {value} />
 	<Select.Root type="single" bind:value={() => value, (v) => (value = v)}>
 		<Select.Trigger {id} class="tap w-full" aria-invalid={error ? true : undefined}>
-			{current}
+			{#if current}{current}{:else}<span class="text-muted-foreground">{placeholder}</span>{/if}
 		</Select.Trigger>
 		<Select.Content>
 			{#each options as o (o.value)}

@@ -155,6 +155,12 @@ export const app = sqliteTable('app', {
 	/** JSON { kind: 'git', url, branch } | { kind: 'archive' }. */
 	source: text('source').notNull(),
 	deployKeyEnc: text('deploy_key_enc'),
+	/** Folder of the repository the app lives in (a monorepo); '' = the top. All paths below are in it. */
+	rootDir: text('root_dir').notNull().default(''),
+	/** At most one of the three says how it runs; none: found by itself (start-plan.ts). */
+	startCommand: text('start_command').notNull().default(''),
+	/** A folder served as files instead of a process of the app's own; `.` = the root folder. */
+	staticDir: text('static_dir').notNull().default(''),
 	/** Entry script relative to the release dir, e.g. build/index.js. */
 	script: text('script').notNull(),
 	/** JSON array of extra argv strings. */
@@ -207,6 +213,8 @@ export const deploy = sqliteTable(
 		startedAt: text('started_at').notNull(),
 		finishedAt: text('finished_at'),
 		/** Release directory produced by this deploy. */
+		/** The app's root folder when this release was made: a later change does not move old releases. */
+		rootDir: text('root_dir').notNull().default(''),
 		releaseDir: text('release_dir'),
 		commit: text('commit'),
 		ref: text('ref'),

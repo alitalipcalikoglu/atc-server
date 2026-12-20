@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -10,6 +10,7 @@ import { gitAccount } from './db/schema.js';
 import {
 	appInput,
 	createApp,
+	currentRoot,
 	getApp,
 	lastStartedWith,
 	listDeploys,
@@ -147,6 +148,9 @@ describe('deploy helpers', () => {
 					env: { PATH: `${dir}:/usr/bin:/bin` },
 					encoding: 'utf8'
 				});
+			// a project without a package.json (Python, plain files) has nothing to install
+			expect(run()).toContain('no package.json in this folder: skipped');
+			writeFileSync(join(dir, 'package.json'), '{}');
 			expect(run()).toContain('npm install --no-audit --no-fund --include=dev');
 			writeFileSync(join(dir, 'package-lock.json'), '{}');
 			expect(run()).toBe('npm ci --include=dev\n');
@@ -167,7 +171,8 @@ describe('deploy helpers', () => {
 			try {
 				for (const t of ['npm', 'pnpm', 'yarn', 'bun'])
 					writeFileSync(join(dir, t), `#!/bin/sh\necho "${t} $*"\n`, { mode: 0o755 });
-				for (const [f, text] of Object.entries(files)) writeFileSync(join(dir, f), text);
+				for (const [f, text] of Object.entries({ 'package.json': '{}', ...files }))
+					writeFileSync(join(dir, f), text);
 				return [install, prune].map((s) =>
 					execFileSync(s.cmd, s.args, {
 						cwd: dir,
@@ -203,6 +208,54 @@ describe('deploy helpers', () => {
 			'npm ci --include=dev',
 			'npm prune --omit=dev'
 		]);
+	});
+	it('installs a workspace package from the top of the workspace, anything else in its folder', () => {
+		const step = (command: string) =>
+			recipeToSteps([{ name: 'i', command, timeoutMs: 1000 }], '/r')[0];
+		const root = mkdtempSync(join(tmpdir(), 'atc-ws-'));
+		try {
+			const release = join(root, 'releases', 'r1');
+			const app = join(release, 'apps', 'web');
+			mkdirSync(app, { recursive: true });
+			const bin = join(root, 'bin');
+			mkdirSync(bin);
+			for (const t of ['npm', 'pnpm'])
+				writeFileSync(join(bin, t), `#!/bin/sh\necho "${t} $* in $PWD"\n`, { mode: 0o755 });
+			const run = (command: string) => {
+				const s = step(command);
+				return execFileSync('bash', s.cmd === 'bash' ? s.args : ['-c', command], {
+					cwd: app,
+					env: { PATH: `${bin}:/usr/bin:/bin` },
+					encoding: 'utf8'
+				})
+					.trim()
+					.split('\n')
+					.at(-1);
+			};
+			expect(run('npm run build --if-present')).toContain('skipped');
+			writeFileSync(join(app, 'package.json'), '{"scripts":{"build":"x"}}');
+			expect(run('npm run build --if-present')).toBe(`npm run build --if-present in ${app}`);
+			// a lock file above that belongs to no workspace is another project's
+			writeFileSync(join(release, 'package.json'), '{}');
+			writeFileSync(join(release, 'package-lock.json'), '{}');
+			expect(run('npm ci --include=dev')).toContain(`in ${app}`);
+			writeFileSync(join(release, 'package.json'), '{"workspaces":["apps/*"]}');
+			expect(run('npm ci --include=dev')).toBe(`npm ci --include=dev in ${release}`);
+			writeFileSync(join(release, 'pnpm-workspace.yaml'), 'packages: [apps/*]');
+			writeFileSync(join(release, 'pnpm-lock.yaml'), '');
+			rmSync(join(release, 'package-lock.json'));
+			expect(run('npm ci --include=dev')).toBe(
+				`pnpm install --frozen-lockfile --no-prod in ${release}`
+			);
+			// what lies above the release is never the project's
+			rmSync(join(release, 'pnpm-workspace.yaml'));
+			rmSync(join(release, 'pnpm-lock.yaml'));
+			writeFileSync(join(release, 'package.json'), '{}');
+			writeFileSync(join(root, 'pnpm-workspace.yaml'), '');
+			expect(run('npm ci --include=dev')).toContain(`in ${app}`);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 	// regression: any answer below 500 counted, so an app answering 404 or 403 was "healthy"
 	it('counts only the healthy codes of the app, 2xx and 3xx unless set otherwise', async () => {
@@ -740,6 +793,124 @@ describe('runDeploy', () => {
 		expect(start.env).toMatchObject({ A: '2', B: 'new', PORT: String(saved.port) });
 		expect(start.replace).toBe(true);
 		expect(calls.some((c) => c.op === 'pm2.save')).toBe(true);
+	});
+});
+
+describe('an app in a folder of its repository', () => {
+	const deps = (db: ReturnType<typeof freshDb>, agent: AgentLike, at: string) => ({
+		agent,
+		db,
+		fetch: okFetch,
+		now: () => new Date(at),
+		arch: 'x64' as const,
+		nodeExec: '/opt/node',
+		settleMs: 0
+	});
+	const make = (db: ReturnType<typeof freshDb>, extra: object) =>
+		createApp(
+			appInput.parse({
+				name: 'Shop',
+				source: { kind: 'git', url: 'https://git.test:8443/acme/shop.git', branch: 'main' },
+				rootDir: 'apps/web',
+				sharedPaths: ['uploads'],
+				...extra
+			}),
+			db
+		);
+	const started = (calls: { op: string; params: unknown }[]) =>
+		calls.filter((c) => c.op === 'pm2.start').at(-1)!.params as {
+			cwd: string;
+			script: string;
+			args: string[];
+			interpreter: string;
+			env: Record<string, string>;
+		};
+
+	it('builds and starts there; an old release keeps the folder it was made with', async () => {
+		const db = freshDb();
+		const row = make(db, { script: 'index.js' });
+		const { agent, calls } = fakeAgent();
+		const first = await runDeploy(
+			row,
+			{ kind: 'git', actor: 'a' },
+			deps(db, agent, '2026-12-14T15:00:00Z')
+		);
+		expect(first.status).toBe('ok');
+		const steps = calls
+			.filter((c) => c.op === 'job.runSteps')
+			.flatMap(
+				(c) => (c.params as { steps: { name: string; cwd?: string; args: string[] }[] }).steps
+			);
+		expect(steps.find((s) => s.name === 'build')?.cwd).toBe(`${first.releaseDir}/apps/web`);
+		expect(steps.find((s) => s.name === 'shared')?.args[1]).toContain(
+			`r='${first.releaseDir}/apps/web'/$p`
+		);
+		expect(started(calls)).toMatchObject({
+			cwd: '/srv/apps/shop/current/apps/web',
+			script: '/srv/apps/shop/current/apps/web/index.js'
+		});
+
+		updateApp(
+			row.id,
+			{ ...appInput.parse({ name: 'Shop', source: { kind: 'archive' } }), script: 'index.js' },
+			db
+		);
+		expect(currentRoot(getApp(row.id, db)!, db)).toBe(`${first.releaseDir}/apps/web`);
+		await runDeploy(
+			getApp(row.id, db)!,
+			{ kind: 'rollback', actor: 'a', releaseDir: first.releaseDir! },
+			deps(db, agent, '2026-12-14T16:00:00Z')
+		);
+		expect(started(calls).cwd).toBe('/srv/apps/shop/current/apps/web');
+	});
+
+	it('says which folder is missing and leaves the live release alone', async () => {
+		const db = freshDb();
+		const row = make(db, { script: 'index.js' });
+		const { agent, calls } = fakeAgent({
+			missing: '/srv/apps/shop/releases/20261214-150000/apps/web'
+		});
+		const out = await runDeploy(
+			row,
+			{ kind: 'git', actor: 'a' },
+			deps(db, agent, '2026-12-14T15:00:00Z')
+		);
+		expect(out).toMatchObject({ status: 'failed' });
+		expect(out.error).toContain('"apps/web"');
+		expect(calls.some((c) => c.op === 'pm2.start')).toBe(false);
+	});
+
+	it('starts with a command, through a shell, with the tools of the project', async () => {
+		const db = freshDb();
+		const row = make(db, { startCommand: 'python3 app.py --port "$PORT"' });
+		const { agent, calls } = fakeAgent();
+		await runDeploy(row, { kind: 'git', actor: 'a' }, deps(db, agent, '2026-12-14T15:00:00Z'));
+		const s = started(calls);
+		expect(s).toMatchObject({
+			script: '/bin/bash',
+			interpreter: 'none',
+			args: ['-c', 'python3 app.py --port "$PORT"']
+		});
+		expect(s.env.PATH.split(':')[0]).toBe('/srv/apps/shop/current/apps/web/node_modules/.bin');
+	});
+
+	it('publishes a folder of the build', async () => {
+		const db = freshDb();
+		const row = make(db, { staticDir: 'docs/out' });
+		const { agent, calls } = fakeAgent();
+		await runDeploy(row, { kind: 'git', actor: 'a' }, deps(db, agent, '2026-12-14T15:00:00Z'));
+		expect(started(calls)).toMatchObject({ args: ['docs/out'] });
+		expect(started(calls).script).toMatch(/static-server\.mjs$/);
+		const none = fakeAgent({
+			missing: '/srv/apps/shop/releases/20261214-160000/apps/web/docs/out'
+		});
+		const out = await runDeploy(
+			getApp(row.id, db)!,
+			{ kind: 'git', actor: 'a' },
+			deps(db, none.agent, '2026-12-14T16:00:00Z')
+		);
+		expect(out).toMatchObject({ status: 'rolled_back' });
+		expect(out.error).toContain('"docs/out"');
 	});
 });
 

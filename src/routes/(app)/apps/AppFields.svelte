@@ -134,6 +134,18 @@
 			loadingBranches = false;
 		}
 	}
+	const startOptions = [
+		{ value: 'auto' as const, label: m.apps_start_auto() },
+		{ value: 'script' as const, label: m.apps_start_script() },
+		{ value: 'command' as const, label: m.apps_start_command() },
+		{ value: 'static' as const, label: m.apps_start_static() }
+	];
+	const startHelp = {
+		auto: m.apps_start_auto_help,
+		script: m.apps_start_script_help,
+		command: m.apps_start_command_help,
+		static: m.apps_start_static_help
+	};
 	const execLabels = { fork: m.apps_exec_fork, cluster: m.apps_exec_cluster };
 	const cluster = $derived(Number(values.instances) > 1);
 	// a card is half the width: its fields stack
@@ -148,7 +160,7 @@
 	// rarely needed: closed unless one of them has a problem to show
 	let advanced = $state(false);
 	$effect(() => {
-		if (errors.script || errors.args || errors.sharedPaths) advanced = true;
+		if (errors.sharedPaths) advanced = true;
 	});
 	let quotaOpen = $state(false);
 </script>
@@ -275,9 +287,17 @@
 						required
 					/>
 				{/if}
-				{#if values.sourceKind !== 'archive'}
-					<RepoSuggestions bind:values {idPrefix} />
-				{/if}
+			{/if}
+			<TextField
+				id="{idPrefix}-root-dir"
+				name="rootDir"
+				label={m.apps_field_root_dir()}
+				help={mode === 'edit' ? m.apps_field_root_dir_edit_help() : m.apps_field_root_dir_help()}
+				error={errors.rootDir}
+				bind:value={values.rootDir}
+			/>
+			{#if mode === 'create' && values.sourceKind !== 'archive'}
+				<RepoSuggestions bind:values {idPrefix} />
 			{/if}
 		</div>
 	</FieldGroup>
@@ -291,6 +311,55 @@
 		{cols}
 		card={cards}
 	>
+		<SelectField
+			id="{idPrefix}-start-mode"
+			name="startMode"
+			label={m.apps_field_start_mode()}
+			help={startHelp[values.startMode]()}
+			options={startOptions}
+			bind:value={values.startMode}
+		/>
+		{#if values.startMode === 'script'}
+			<TextField
+				id="{idPrefix}-script"
+				name="script"
+				label={m.apps_field_script()}
+				help={m.apps_field_script_help()}
+				error={errors.script}
+				bind:value={values.script}
+				required
+			/>
+			{#if mode === 'edit'}
+				<TextField
+					id="{idPrefix}-args"
+					name="args"
+					label={m.apps_field_args()}
+					help={m.apps_field_args_help()}
+					error={errors.args}
+					bind:value={values.args}
+				/>
+			{/if}
+		{:else if values.startMode === 'command'}
+			<TextField
+				id="{idPrefix}-start-command"
+				name="startCommand"
+				label={m.apps_field_start_command()}
+				help={m.apps_field_start_command_help()}
+				error={errors.startCommand}
+				bind:value={values.startCommand}
+				required
+			/>
+		{:else if values.startMode === 'static'}
+			<TextField
+				id="{idPrefix}-static-dir"
+				name="staticDir"
+				label={m.apps_field_static_dir()}
+				help={m.apps_field_static_dir_help()}
+				error={errors.staticDir}
+				bind:value={values.staticDir}
+				required
+			/>
+		{/if}
 		<NumberField
 			id="{idPrefix}-instances"
 			name="instances"
@@ -411,24 +480,6 @@
 		{cols}
 		card={cards}
 	>
-		<TextField
-			id="{idPrefix}-script"
-			name="script"
-			label={m.apps_field_script()}
-			help={m.apps_field_script_help()}
-			error={errors.script}
-			bind:value={values.script}
-		/>
-		{#if mode === 'edit'}
-			<TextField
-				id="{idPrefix}-args"
-				name="args"
-				label={m.apps_field_args()}
-				help={m.apps_field_args_help()}
-				error={errors.args}
-				bind:value={values.args}
-			/>
-		{/if}
 		{#if mode === 'edit'}
 			<div class={cols === 2 ? 'sm:col-span-2' : ''}>
 				<TextareaField

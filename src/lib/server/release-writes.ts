@@ -5,7 +5,7 @@
 import { and, desc, eq } from 'drizzle-orm';
 import { agent as defaultAgent } from '#lib/server/agent/client.js';
 import { appAction } from '#lib/server/app-runtime.js';
-import { appSharedPaths, getApp, type AppRow } from '#lib/server/apps.js';
+import { appSharedPaths, currentRoot, getApp, type AppRow } from '#lib/server/apps.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { app, deploy } from '#lib/server/db/schema.js';
 import { makeStepRunner, sharedSteps, type AgentLike } from '#lib/server/deploy.js';
@@ -119,7 +119,8 @@ export async function releaseWrites(
 ): Promise<ReleaseWrite[]> {
 	const db = deps.db ?? getDb();
 	const since = releaseFinished(row, db);
-	if (!since || !row.currentRelease) return [];
+	const cwd = currentRoot(row, db);
+	if (!since || !cwd) return [];
 	const kept = new Set(appSharedPaths(row));
 	if (fake())
 		// E2E: an app named "… writes" keeps its uploads in the release
@@ -131,7 +132,7 @@ export async function releaseWrites(
 			{
 				lockKey: `${row.dir}:writes`,
 				user: row.user,
-				cwd: row.currentRelease,
+				cwd,
 				env: {},
 				path: [],
 				steps: [
@@ -167,12 +168,13 @@ export async function persistWrite(
 ): Promise<void> {
 	const db = deps.db ?? getDb();
 	const paths = [...new Set([...appSharedPaths(row), path])];
-	if (!fake() && row.currentRelease) {
+	const cwd = currentRoot(row, db);
+	if (!fake() && cwd) {
 		const a = deps.agent ?? defaultAgent;
 		await appAction(row, 'stop');
 		try {
 			const run = makeStepRunner({ agent: a, user: row.user, dir: row.dir, emit: () => undefined });
-			await run('persist', sharedSteps(row.dir, row.currentRelease, [path]));
+			await run('persist', sharedSteps(row.dir, cwd, [path]));
 		} finally {
 			await appAction(row, 'restart');
 		}
