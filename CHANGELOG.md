@@ -4,7 +4,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
-## [1.35.0] - 2026-12-20
+## [1.35.0] - 2026-12-21
 
 Bu sürüm, dağıtımlar ters gittiğinde çalışan uygulamayı korur.
 
@@ -31,6 +31,10 @@ Bu sürüm, dağıtımlar ters gittiğinde çalışan uygulamayı korur.
 - Yeni bir uygulamaya, sunucuda elle açılmış bir servisin kullandığı port verilebiliyordu.
 - GitHub hesabıyla bağlı bir uygulamanın yalnızca dalı değiştirilince hesap bağlantısı kopuyordu.
 - Bir uygulama silinince aynı kimlikli sitenin dağıtım geçmişi de siliniyordu.
+
+### İç
+
+- Yalnızca sürüm numarası değişince bütün testler koşmuyor (`scripts/affected-tests.mjs`).
 
 ## [1.34.1] - 2026-12-21
 
