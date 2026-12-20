@@ -2,6 +2,7 @@
 // on a live remount (no reboot): `usrjquota=aquota.user,jqfmt=vfsv1` in fstab and on the mount,
 // then quotacheck builds the usage file and quotaon starts enforcing. Other file systems are
 // reported as such instead of half set up (docs/research/app-disk-quota.md).
+import { APPS_DIR } from '../../../src/lib/shared/paths.ts';
 import { copyFile, readFile, rename, writeFile } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
@@ -13,7 +14,6 @@ import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
 
 /** Where the apps live: the file system holding it is the one that gets quota. */
-export const APPS_DIR = '/srv/apps';
 const QUOTA_OPTIONS = ['usrjquota=aquota.user', 'jqfmt=vfsv1'];
 const FSTAB = '/etc/fstab';
 

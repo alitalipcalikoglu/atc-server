@@ -328,6 +328,10 @@ export async function rulesSaveAction(event: RequestEvent): Promise<Outcome> {
 		}
 		return invalid('rulesSave', m.notif_error_invalid(), fe);
 	}
+	if (parsed.data.appDiskCriticalPercent < parsed.data.appDiskPercent)
+		return invalid('rulesSave', m.notif_error_invalid(), {
+			appDiskCriticalPercent: m.notif_error_app_disk_order()
+		});
 	const next = settingSchemas.notify_rules.parse({ ...getRules(), ...parsed.data });
 	return guarded(event, AREA, 'rules.save', 'rules', () => {
 		setSetting('notify_rules', next);

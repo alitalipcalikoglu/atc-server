@@ -5,6 +5,7 @@ import { hostSettings } from './host-settings.ts';
 import { autoUpdates, platform } from '../os/index.ts';
 import { osRelease } from '../os/release.ts';
 import { mountPath, remoteDiskNames } from './remote-disks.ts';
+import { DEFAULT_DOCKER_ROOT, dockerRoot } from './docker.ts';
 import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { PROTOCOL_VERSION } from '../../../src/lib/shared/agent/protocol.ts';
@@ -138,7 +139,11 @@ const SKIP_FSTYPES = new Set([
 	'fuse.portal'
 ]);
 
-export function parseMounts(text: string): { device: string; mount: string; fstype: string }[] {
+/** The file systems worth showing; `dockerRoot` is Docker's data folder, whose mounts are containers'. */
+export function parseMounts(
+	text: string,
+	dockerRoot = DEFAULT_DOCKER_ROOT
+): { device: string; mount: string; fstype: string }[] {
 	const out: { device: string; mount: string; fstype: string }[] = [];
 	const seen = new Set<string>();
 	for (const line of text.split('\n')) {
@@ -146,7 +151,7 @@ export function parseMounts(text: string): { device: string; mount: string; fsty
 		if (!device || !rawMount || !fstype) continue;
 		if (SKIP_FSTYPES.has(fstype)) continue;
 		const mount = rawMount.replace(/\\040/g, ' ');
-		if (mount.startsWith('/snap/') || mount.startsWith('/var/lib/docker/')) continue;
+		if (mount.startsWith('/snap/') || mount.startsWith(`${dockerRoot}/`)) continue;
 		if (seen.has(mount)) continue;
 		seen.add(mount);
 		out.push({ device, mount, fstype });
@@ -157,9 +162,8 @@ export function parseMounts(text: string): { device: string; mount: string; fsty
 defineOp('system.disks', async () => {
 	// the panel's remote disks have their own list; statfs on a dead one would hang here
 	const remote = new Set((await remoteDiskNames()).map(mountPath));
-	const mounts = parseMounts(await readFile('/proc/mounts', 'utf8')).filter(
-		(m) => !remote.has(m.mount)
-	);
+	const [table, root] = await Promise.all([readFile('/proc/mounts', 'utf8'), dockerRoot()]);
+	const mounts = parseMounts(table, root).filter((m) => !remote.has(m.mount));
 	const disks = await Promise.all(
 		mounts.map(async (m) => {
 			try {

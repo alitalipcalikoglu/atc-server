@@ -2,6 +2,7 @@
 // CPU, open files and event loop delay, how long pages, API calls and agent calls took over the last
 // minute, the cache hit rate, the panel database on disk and its last care, the heavy jobs at work
 // or waiting, and the last day of CPU and memory (one row a minute, kept 7 days).
+import { getNightly } from '#lib/server/maintenance-settings.js';
 import { stat } from 'node:fs/promises';
 import { gte, lt, sql } from 'drizzle-orm';
 import { agent } from '#lib/server/agent/client.js';
@@ -38,6 +39,8 @@ export type SelfView = {
 	agentCalls: MinuteFigures;
 	cache: { hits: number; misses: number; pct: number | null };
 	dbCare: SettingValue<'db_care'> | null;
+	/** When the nightly care runs, `HH:MM`. */
+	careTime: string;
 	/** The last 24 hours in 15-minute averages. */
 	history: SelfPoint[];
 };
@@ -92,6 +95,7 @@ export async function loadSelf(db: Db = getDb()): Promise<SelfView> {
 		agentCalls: agentCallTimes.lastMinute,
 		cache: cacheHitRate(),
 		dbCare: getSetting('db_care', db) ?? null,
+		careTime: getNightly(db).maintenance,
 		history: selfHistory(db)
 	};
 }

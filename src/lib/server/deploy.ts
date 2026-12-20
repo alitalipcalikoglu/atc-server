@@ -1,6 +1,7 @@
 // Deploy pipeline for hosted apps: fetch the source into a new release directory (as the app user),
 // run the recipe, switch the `current` symlink, (re)start pm2, check health and roll back when it
 // fails. Every server action goes through the agent; `deps` can be swapped in tests.
+import { getMaintenance } from '#lib/server/maintenance-settings.js';
 import { dirname } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { agent as realAgent } from '#lib/server/agent/client.js';
@@ -30,7 +31,6 @@ import {
 	appRecipe,
 	appSharedPaths,
 	appSource,
-	KEEP_RELEASES,
 	ownsProcess,
 	pm2Name,
 	setCurrentRelease,
@@ -39,7 +39,7 @@ import {
 } from '#lib/server/apps.js';
 
 export const RUNTIMES_DIR = '/opt/atc-server/runtimes';
-const LOG_CAP = 512 * 1024;
+export const LOG_CAP = 512 * 1024;
 
 import type { AgentLike } from '#lib/server/agent/client.js';
 export type { AgentLike };
@@ -391,12 +391,15 @@ export async function remoteHead(
 	return parseLsRemote(out);
 }
 
-/** Keeps the newest `keep` release directories (run with cwd = the app/site dir). */
-export function pruneStep(keep = KEEP_RELEASES): JobStep {
+/** Keeps the newest `keep` release directories (run with cwd = the app/site dir); never fewer than the live one and the one before it. */
+export function pruneStep(keep: number): JobStep {
 	return {
 		name: 'prune',
 		cmd: 'bash',
-		args: ['-c', `ls -1d releases/*/ 2>/dev/null | sort | head -n -${keep} | xargs -r rm -rf`],
+		args: [
+			'-c',
+			`ls -1d releases/*/ 2>/dev/null | sort | head -n -${Math.max(2, keep)} | xargs -r rm -rf`
+		],
 		timeoutMs: 120_000,
 		okCodes: [0]
 	};
@@ -736,7 +739,7 @@ export async function runDeploy(
 		// the clone went through the account: the key in the repository is no longer used
 		if (opts.kind === 'git') await dropDeployKey(row, d.db);
 		if (opts.kind !== 'rollback')
-			await runSteps('prune', [pruneStep()]).catch((e: Error) =>
+			await runSteps('prune', [pruneStep(getMaintenance(d.db).appReleases)]).catch((e: Error) =>
 				emit(`-- prune skipped: ${e.message}`)
 			);
 		emit('== done');

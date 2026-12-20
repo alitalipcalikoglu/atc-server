@@ -131,7 +131,7 @@ describe('vpn access', () => {
 					]
 				}
 			],
-			sshPort: 2222
+			sshPorts: [2222]
 		});
 		expect(guards).toEqual([
 			{ port: 3001, proto: 'tcp', via: 'host', devices: null },
@@ -160,7 +160,7 @@ describe('vpn access', () => {
 			sites: [{ id: 'c', kind: 'container', appId: null, upstream: null, container: 'web' }],
 			apps: [],
 			containers: [{ name: 'web', ports: [{ host: 8080, proto: 'tcp' }] }],
-			sshPort: 2222
+			sshPorts: [2222]
 		});
 		expect(guards).toEqual([
 			// two rules on one port: the devices of both, a switched-off device not
@@ -176,9 +176,13 @@ describe('vpn access', () => {
 			sites: [],
 			apps: [],
 			containers: [],
-			sshPort: 22
+			sshPorts: [22, 2022]
 		});
-		expect(off).toEqual([{ port: 22, proto: 'tcp', via: 'host', devices: [] }]);
+		// every port sshd listens on is closed, not only one
+		expect(off).toEqual([
+			{ port: 22, proto: 'tcp', via: 'host', devices: [] },
+			{ port: 2022, proto: 'tcp', via: 'host', devices: [] }
+		]);
 	});
 
 	it('names VPN-only sites for the private DNS, a site of a VPN-only app included', () => {

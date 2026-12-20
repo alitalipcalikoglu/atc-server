@@ -69,6 +69,7 @@ describe('keyFileName', () => {
 describe('sshConnectCommand', () => {
 	it('adds the port only when it is not 22 and the key file when one is given', () => {
 		expect(sshConnectCommand('deploy', 'h', 22)).toBe('ssh deploy@h');
+		expect(sshConnectCommand('deploy', 'h', null)).toBe('ssh -p PORT deploy@h');
 		expect(sshConnectCommand('deploy', 'h', 2222, '~/.ssh/k')).toBe(
 			'ssh -i ~/.ssh/k -p 2222 deploy@h'
 		);

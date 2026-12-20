@@ -218,5 +218,14 @@ ownTest(
 		await expect.poll(daysLeft).toBeLessThan(31);
 		await page.reload();
 		await expect(page.getByLabel('Oturum süresi')).toContainText('30 gün');
+
+		// how many can be open at once, per user; the card says the number in use
+		const most = page.getByLabel('Açık oturum sınırı', { exact: true });
+		await expect(most).toHaveValue('5');
+		await most.fill('8');
+		await page.getByRole('button', { name: 'Sınırı kaydet' }).click();
+		await expect(page.getByText('Oturum sınırı kaydedildi')).toBeVisible();
+		await expect(page.getByText('En fazla 8 oturum açık kalır')).toBeVisible();
+		withDb((db) => db.prepare("delete from setting where key = 'session_max'").run());
 	}
 );

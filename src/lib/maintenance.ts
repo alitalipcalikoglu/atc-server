@@ -7,7 +7,8 @@ export const RECORD_KINDS = [
 	'loginAttempts',
 	'backupRuns',
 	'deploys',
-	'metrics'
+	'metrics',
+	'uptime'
 ] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
@@ -22,8 +23,12 @@ export const RECORD_LIMITS: Record<
 	loginAttempts: { field: 'loginAttemptsDays', unit: 'days', min: 1, max: 365, default: 30 },
 	backupRuns: { field: 'backupRuns', unit: 'count', min: 50, max: 10_000, default: 500 },
 	deploys: { field: 'deploys', unit: 'count', min: 10, max: 1000, default: 50 },
-	metrics: { field: 'metricsDays', unit: 'days', min: 7, max: 365, default: 30 }
+	metrics: { field: 'metricsDays', unit: 'days', min: 7, max: 365, default: 30 },
+	uptime: { field: 'uptimeDays', unit: 'days', min: 30, max: 365, default: 30 }
 };
+
+/** Release folders kept per app and site: the live one and the one before it always stay. */
+export const RELEASE_LIMIT = { field: 'appReleases', min: 2, max: 50, default: 5 } as const;
 
 /** Log files outside the database: pm2 logs of hosted apps, container logs and the systemd journal. */
 export const LOG_KINDS = ['apps', 'docker', 'journal'] as const;
@@ -49,6 +54,13 @@ export const LOG_LIMITS: Record<
 };
 export const MB = 1024 * 1024;
 
-/** Minute of the day the nightly cleanup runs (shown on the tab). */
-export const MAINTENANCE_CRON = '45 4 * * *';
-export const MAINTENANCE_TIME = '04:45';
+/** A time of the day, `HH:MM`. */
+export const DAY_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** The cron line that runs every day at `time`. */
+export function dailyCron(time: string): string {
+	const [hour, minute] = time.split(':').map(Number);
+	return `${minute} ${hour} * * *`;
+}
+/** The panel's own daily jobs whose time Settings › Maintenance sets, as named in the `nightly` setting. */
+export const NIGHTLY_JOBS = ['maintenance', 'updateCheck'] as const;
+export type NightlyJob = (typeof NIGHTLY_JOBS)[number];

@@ -97,6 +97,14 @@ test('the sessions card keeps refresh and revoke side by side', async ({ page })
 	}
 });
 
+// regression: on a phone the device name ran over the date next to it
+test('the device of a session stays inside its column @phone', async ({ page }) => {
+	await page.goto('/settings?tab=security');
+	const cell = page.getByRole('cell').filter({ hasText: 'Chrome' }).first();
+	await expect(cell).toBeVisible();
+	expect(await cell.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+});
+
 test('the maintenance tab saves retention limits and prunes expired records', async ({ page }) => {
 	const old = new Date(Date.now() - 200 * 86_400_000).toISOString();
 	withDb((db) =>
@@ -119,12 +127,21 @@ test('the maintenance tab saves retention limits and prunes expired records', as
 	expect(await events.evaluate((e) => (e as HTMLInputElement).validity.rangeUnderflow)).toBe(true);
 	await expect(events).toHaveValue('5');
 	await events.fill('120');
+	await page.getByLabel('İzleme geçmişi', { exact: true }).fill('365');
+	await page.getByLabel('Saklanan sürüm', { exact: true }).fill('8');
+	await page.getByLabel('Gece bakımı', { exact: true }).fill('25:00');
+	await page.getByRole('button', { name: 'Kaydet' }).click();
+	await expect(page.getByText('SS:DD biçiminde bir saat girin')).toBeVisible();
+	await page.getByLabel('Gece bakımı', { exact: true }).fill('03:15');
 	await page.getByRole('button', { name: 'Kaydet' }).click();
 	await expect(
 		page.getByRole('status').filter({ hasText: 'Saklama süreleri kaydedildi' })
 	).toBeVisible();
 	await page.reload();
 	await expect(page.getByLabel('Bildirim olayları', { exact: true })).toHaveValue('120');
+	await expect(page.getByLabel('Saklanan sürüm', { exact: true })).toHaveValue('8');
+	await expect(page.getByLabel('Gece bakımı', { exact: true })).toHaveValue('03:15');
+	await expect(page.getByRole('tabpanel')).toContainText('her gün saat 03:15 olunca');
 	expect(auditActions()).toContain('settings.maintenance.update');
 
 	// the stale event shows as expired and goes with one prune

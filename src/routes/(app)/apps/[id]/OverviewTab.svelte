@@ -33,6 +33,7 @@
 		currentRelease,
 		sites,
 		writes,
+		memoryWarnPercent,
 		disk = null
 	}: {
 		app: AppSummary;
@@ -42,6 +43,8 @@
 		sites: readonly LinkedSite[];
 		/** Folders the running app writes into its release (lost on the next deploy). */
 		writes: readonly { path: string; files: number }[];
+		/** Share of the restart limit that sends the memory warning. */
+		memoryWarnPercent: number;
 		/** Use against the app's disk limit, when it has one and quota counts it. */
 		disk?: { usedBytes: number; limitBytes: number } | null;
 	} = $props();
@@ -202,7 +205,7 @@
 
 <UsageCard
 	source={`/api/apps/${encodeURIComponent(app.id)}/usage`}
-	description={m.usage_desc()}
+	description={m.usage_desc({ percent: memoryWarnPercent })}
 	empty={m.usage_empty()}
 />
 

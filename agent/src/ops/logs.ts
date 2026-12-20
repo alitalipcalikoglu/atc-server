@@ -1,5 +1,6 @@
 // Log files the panel keeps in check: pm2 logs of hosted apps under /srv/apps/*/logs, container json
 // logs and the systemd journal. Sizes, limits (rotation / truncation / journald drop-in) and clearing.
+import { APPS_DIR } from '../../../src/lib/shared/paths.ts';
 import {
 	copyFile,
 	mkdir,
@@ -18,7 +19,6 @@ import { exec } from '../exec.ts';
 import { containerLogFiles, inspectLogPath } from './docker.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 
-const APPS_DIR = '/srv/apps';
 const JOURNALD_DROPIN = '/etc/systemd/journald.conf.d/atc-server.conf';
 const SYSTEMCTL_ENV = { SYSTEMD_COLORS: '0', SYSTEMD_PAGER: '' };
 const LOG_FILE = /\.log(\.\d+)?$/;

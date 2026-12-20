@@ -2,6 +2,7 @@
 // (on its local port, past the proxy) is requested on a schedule. Two failures in a row mark the
 // target down and fire a notification; the first success marks it up again and resolves it. Each
 // check is kept as a sample for the response time chart and the uptime percentages (30 days).
+import { getMaintenance } from '#lib/server/maintenance-settings.js';
 import { renderText, say, storeReason, type EventText } from '#lib/server/notify/text.js';
 import { log } from '#lib/server/log.js';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
@@ -19,6 +20,7 @@ import {
 	UPTIME_DOWN_AFTER,
 	UPTIME_INTERVALS,
 	UPTIME_RANGES,
+	type UptimeHistoryRange,
 	type UptimeRange,
 	type UptimeState
 } from '#lib/uptime.js';
@@ -33,8 +35,6 @@ export type ProbeResult = {
 export type Prober = (check: UptimeCheckRow) => Promise<ProbeResult>;
 
 /** Failures in a row before a target counts as down (one lost request is not an outage). */
-/** Samples older than this are removed. */
-export const KEEP_DAYS = 30;
 /** Checks run side by side: this many normally... */
 export const UPTIME_PARALLEL = 6;
 /**
@@ -630,22 +630,31 @@ export async function pruneSamples(db: Db = getDb(), now = new Date()): Promise<
 	const summed = summedUntil(db);
 	const cutoff = summed < raw ? summed : raw;
 	await deleteInChunks(db, uptimeSample, lt(uptimeSample.at, cutoff));
-	const hours = new Date(now.getTime() - (KEEP_DAYS + 1) * 86_400_000).toISOString();
-	await deleteInChunks(db, uptimeHour, lt(uptimeHour.at, hours));
+	await pruneHours(getMaintenance(db).uptimeDays, db, now);
 }
+
+/** Hour sums go a day after the kept days, so the longest range always has its first hours. */
+export const hoursCutoff = (days: number, now: Date): string =>
+	new Date(now.getTime() - (days + 1) * 86_400_000).toISOString();
+export const pruneHours = (days: number, db: Db = getDb(), now = new Date()): Promise<number> =>
+	deleteInChunks(db, uptimeHour, lt(uptimeHour.at, hoursCutoff(days, now)));
 
 // ---- reading -------------------------------------------------------------------------------------
 
-const RANGE_MS: Record<UptimeRange, number> = {
+const RANGE_MS: Record<UptimeHistoryRange, number> = {
 	'24h': 86_400_000,
 	'7d': 7 * 86_400_000,
-	'30d': 30 * 86_400_000
+	'30d': 30 * 86_400_000,
+	'90d': 90 * 86_400_000,
+	'365d': 365 * 86_400_000
 };
-/** Chart buckets: 5 minutes for a day, an hour for a week, 6 hours for a month. */
-const BUCKET_MS: Record<UptimeRange, number> = {
+/** Chart buckets: 5 minutes for a day, an hour for a week, 6 hours for a month, a day beyond. */
+const BUCKET_MS: Record<UptimeHistoryRange, number> = {
 	'24h': 300_000,
 	'7d': 3_600_000,
-	'30d': 21_600_000
+	'30d': 21_600_000,
+	'90d': 86_400_000,
+	'365d': 86_400_000
 };
 
 /**
@@ -720,12 +729,20 @@ export function uptimePercents(
 export type UptimePoint = { at: string; ms: number; up: number };
 
 /** Average response time and share of successes per bucket, oldest first. */
-export function uptimeHistory(
+export const uptimeHistory = (
 	id: string,
-	range: UptimeRange,
+	range: UptimeHistoryRange,
 	db: Db = getDb(),
 	now = new Date()
-): UptimePoint[] {
+): UptimePoint[] => uptimeRange(id, range, db, now).points;
+
+/** The points of a range and the share of its checks that succeeded; null when there was none. */
+export function uptimeRange(
+	id: string,
+	range: UptimeHistoryRange,
+	db: Db = getDb(),
+	now = new Date()
+): { points: UptimePoint[]; percent: number | null } {
 	const size = BUCKET_MS[range];
 	const buckets = new Map<number, { n: number; ok: number; ms: number }>();
 	const add = (at: string, n: number, ok: number, ms: number) => {
@@ -762,11 +779,18 @@ export function uptimeHistory(
 		.orderBy(uptimeSample.at)
 		.all())
 		add(r.at, 1, r.ok ? 1 : 0, r.ok ? r.ms : 0);
-	return [...buckets.entries()]
+	const points = [...buckets.entries()]
 		.sort((a, b) => a[0] - b[0])
 		.map(([key, b]) => ({
 			at: new Date(key).toISOString(),
 			ms: b.ok > 0 ? Math.round(b.ms / b.ok) : 0,
 			up: Math.round((b.ok / b.n) * 100)
 		}));
+	let n = 0;
+	let ok = 0;
+	for (const b of buckets.values()) {
+		n += b.n;
+		ok += b.ok;
+	}
+	return { points, percent: n > 0 ? Math.round((ok / n) * 10_000) / 100 : null };
 }

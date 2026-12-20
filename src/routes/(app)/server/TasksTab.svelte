@@ -59,12 +59,15 @@
 		tasks,
 		apps,
 		users,
+		homes,
 		crontab,
 		defaultRuns
 	}: {
 		tasks: readonly TaskView[];
 		apps: readonly AppChoice[];
 		users: readonly string[];
+		/** Home folder of each user. */
+		homes: Readonly<Record<string, string>>;
 		crontab: readonly CronLine[];
 		defaultRuns: readonly string[];
 	} = $props();
@@ -81,7 +84,7 @@
 				? {
 						appId: '',
 						user: first,
-						cwd: taskHome(first),
+						cwd: taskHome(first, homes),
 						persistent: false
 					}
 				: { appId: t.appId, user: t.user, cwd: t.cwd, persistent: t.persistent };

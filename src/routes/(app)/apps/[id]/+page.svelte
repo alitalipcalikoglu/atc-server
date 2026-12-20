@@ -80,6 +80,7 @@
 				sites={data.sites}
 				writes={data.writes}
 				disk={data.disk}
+				memoryWarnPercent={data.memoryWarnPercent}
 			/>
 		{:else if t === 'deploy'}
 			<DeployTab

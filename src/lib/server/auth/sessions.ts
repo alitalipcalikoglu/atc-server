@@ -3,10 +3,9 @@ import { and, asc, desc, eq, lt, ne } from 'drizzle-orm';
 import { getDb, type Db } from '../db/index.js';
 import { session, user } from '../db/schema.js';
 import { getSetting, setSetting } from '../settings.js';
-import { DEFAULT_SESSION_DAYS, type SessionDays } from '#lib/session-lifetime.js';
+import { DEFAULT_SESSION_DAYS, SESSION_MAX, type SessionDays } from '#lib/session-lifetime.js';
 
 export const SESSION_COOKIE = 'atc_session';
-export const SESSION_MAX_PER_USER = 5;
 export const SESSION_TOUCH_MS = 5 * 60 * 1000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -14,6 +13,10 @@ const NEVER = new Date('9999-12-31T00:00:00.000Z');
 
 export const sessionDays = (database: Db = getDb()): SessionDays =>
 	getSetting('session_days', database) ?? DEFAULT_SESSION_DAYS;
+
+/** Sign-ins one user can have open at once. */
+export const sessionMax = (database: Db = getDb()): number =>
+	getSetting('session_max', database) ?? SESSION_MAX.default;
 
 const expiryAfter = (from: number, days: SessionDays): Date =>
 	days === 0 ? NEVER : new Date(from + days * DAY_MS);
@@ -73,6 +76,7 @@ export function createSession(
 ): NewSession {
 	const token = randomBytes(32).toString('base64url');
 	const expiresAt = expiryAfter(now, sessionDays(database));
+	const most = sessionMax(database);
 	database.transaction((tx) => {
 		tx.insert(session)
 			.values({
@@ -91,7 +95,7 @@ export function createSession(
 			.where(eq(session.userId, userId))
 			.orderBy(asc(session.createdAt), asc(session.id))
 			.all();
-		for (const old of all.slice(0, Math.max(0, all.length - SESSION_MAX_PER_USER))) {
+		for (const old of all.slice(0, Math.max(0, all.length - most))) {
 			tx.delete(session).where(eq(session.id, old.id)).run();
 		}
 	});

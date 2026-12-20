@@ -52,6 +52,7 @@ const initialFake = (): FakeState => ({
 	},
 	ssh: {
 		port: 22,
+		ports: [22],
 		permitRootLogin: 'prohibit-password',
 		passwordAuthentication: true,
 		pubkeyAuthentication: true
@@ -97,7 +98,7 @@ const fakeAgent: AgentLike = {
 					defaultIncoming: f.firewall.active ? 'deny' : null,
 					defaultOutgoing: f.firewall.active ? 'allow' : null,
 					rules: f.firewall.active ? f.firewall.rules : [],
-					sshPort: f.ssh.port
+					sshPorts: f.ssh.ports
 				} as OpResult<typeof op>;
 			case 'firewall.set': {
 				const p = params as OpParams<'firewall.set'>;
@@ -105,9 +106,9 @@ const fakeAgent: AgentLike = {
 				// like the agent: SSH and the web ports are allowed before the firewall goes up
 				if (p.active)
 					for (const [to, comment] of [
-						[`${f.ssh.port}/tcp`, 'ssh (atc)'],
-						['80,443/tcp', 'web (atc)']
-					] as const)
+						...f.ssh.ports.map((p) => [`${p}/tcp`, 'ssh (atc)'] as const),
+						['80,443/tcp', 'web (atc)'] as const
+					])
 						if (!f.firewall.rules.some((r) => r.to === to))
 							f.firewall.rules.push({
 								num: f.firewall.rules.length + 1,
@@ -160,7 +161,8 @@ const fakeAgent: AgentLike = {
 					);
 				f.ssh = {
 					...f.ssh,
-					...Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined))
+					...Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)),
+					...(p.port !== undefined && { ports: [p.port] })
 				};
 				return {
 					...f.ssh,
@@ -326,9 +328,9 @@ export const deleteFirewallRule = (
 	});
 
 /** Whether a rule set still lets SSH in; the UI warns before enabling without it. */
-export function sshAllowed(rules: FirewallRule[], sshPort: number): boolean {
+export function sshAllowed(rules: FirewallRule[], sshPorts: readonly number[]): boolean {
 	return rules.some(
-		(r) => r.action === 'ALLOW' && r.direction === 'IN' && portCovers(r.to, sshPort)
+		(r) => r.action === 'ALLOW' && r.direction === 'IN' && sshPorts.some((p) => portCovers(r.to, p))
 	);
 }
 export function portCovers(to: string, port: number): boolean {
@@ -403,6 +405,12 @@ export async function createShellUser(
 
 export const deleteShellUser = (name: string, removeHome: boolean, d: Deps = {}) =>
 	agentOf(d).call('users.delete', { name, removeHome });
+
+/** The home folder of every user, as the server has it (not always `/home/<name>`). */
+export async function userHomes(d: Deps = {}): Promise<Record<string, string>> {
+	const { users } = await agentOf(d).call('users.list', {});
+	return Object.fromEntries(users.map((u) => [u.name, u.home]));
+}
 
 /** Names a terminal can be opened as: root first, then the human login users. */
 export async function listLoginUsers(d: Deps = {}): Promise<string[]> {

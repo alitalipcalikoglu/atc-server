@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDb, runMigrations, type Db } from '../db/index.js';
 import { session, user } from '../db/schema.js';
+import { setSetting } from '../settings.js';
 import {
 	createSession,
 	describeUserAgent,
@@ -51,6 +52,16 @@ describe('sessions', () => {
 		expect(listSessions(userId, db)).toHaveLength(5);
 		expect(validateSession(tokens[0], db)).toBeNull();
 		expect(validateSession(tokens[5], db)).not.toBeNull();
+	});
+
+	it('keeps as many sessions as the setting says', () => {
+		const t0 = Date.now();
+		setSetting('session_max', 2, db);
+		for (let i = 0; i < 4; i++) createSession(userId, {}, db, t0 + i * 1000);
+		expect(listSessions(userId, db)).toHaveLength(2);
+		setSetting('session_max', 7, db);
+		for (let i = 4; i < 10; i++) createSession(userId, {}, db, t0 + i * 1000);
+		expect(listSessions(userId, db)).toHaveLength(7);
 	});
 
 	it('slides last_seen at most once per five minutes and extends expiry', () => {

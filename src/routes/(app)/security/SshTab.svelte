@@ -21,6 +21,8 @@
 			root = s.root;
 		}
 	);
+	/** Ports sshd listens on besides the one set here. */
+	const others = $derived(ssh.ports.filter((p) => p !== ssh.port));
 	const changed = $derived(port !== String(ssh.port) || root !== ssh.permitRootLogin);
 
 	// "key only" for root needs a key of root's: said at the field, nothing is saved
@@ -71,7 +73,9 @@
 			id="ssh-port"
 			name="port"
 			label={m.security_ssh_port()}
-			help={m.security_ssh_port_help()}
+			help={others.length > 0
+				? m.security_ssh_port_more({ ports: others.join(', ') })
+				: m.security_ssh_port_help()}
 			min={1}
 			max={65535}
 			bind:value={port}

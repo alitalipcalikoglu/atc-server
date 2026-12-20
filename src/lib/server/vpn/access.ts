@@ -56,7 +56,8 @@ export function vpnGuards(o: {
 	sites: readonly (SiteLike & { upstream: string | null; container: string | null })[];
 	apps: readonly { id: string; port: number }[];
 	containers: readonly { name: string; ports: readonly { host: number | null; proto: string }[] }[];
-	sshPort: number;
+	/** Every port sshd listens on. */
+	sshPorts: readonly number[];
 }): Guard[] {
 	const out = new Map<string, Guard>();
 	const add = (port: number, proto: 'tcp' | 'udp', via: Guard['via'], rule: VpnRuleRow) => {
@@ -77,8 +78,9 @@ export function vpnGuards(o: {
 		if (r.kind === 'app') {
 			const p = appPort.get(r.target);
 			if (p) add(p, 'tcp', 'host', r);
-		} else if (r.kind === 'ssh') add(o.sshPort, 'tcp', 'host', r);
-		else if (r.kind === 'port') {
+		} else if (r.kind === 'ssh') {
+			for (const p of o.sshPorts) add(p, 'tcp', 'host', r);
+		} else if (r.kind === 'port') {
 			const p = parsePortTarget(r.target);
 			if (p) add(p.port, p.proto, 'host', r);
 		}

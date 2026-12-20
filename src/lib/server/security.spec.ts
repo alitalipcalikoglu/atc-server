@@ -48,7 +48,7 @@ describe('security adapter', () => {
 						comment: null
 					}
 				],
-				22
+				[22, 2222]
 			)
 		).toBe(false);
 	});
@@ -70,7 +70,7 @@ describe('security adapter', () => {
 			comment: 'metrics'
 		});
 		// enabling allows SSH and the panel's web ports by itself
-		expect(sshAllowed(st.rules, st.sshPort)).toBe(true);
+		expect(sshAllowed(st.rules, st.sshPorts)).toBe(true);
 		expect(st.rules.some((r) => r.to === '80,443/tcp' && r.action === 'ALLOW')).toBe(true);
 	});
 

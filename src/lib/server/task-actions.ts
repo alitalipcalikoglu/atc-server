@@ -8,7 +8,7 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import { getApp, listApps } from '#lib/server/apps.js';
 import { isValidCron, nextRun, parseCron } from '#lib/server/cron.js';
 import { parseForm } from '#lib/server/forms.js';
-import { listLoginUsers } from '#lib/server/security.js';
+import { listLoginUsers, userHomes } from '#lib/server/security.js';
 import {
 	createTask,
 	deleteTask,
@@ -71,8 +71,9 @@ export async function loadTasks() {
 	const apps = listApps();
 	const names = new Map(apps.map((a) => [a.id, a.name]));
 	const last = lastRuns();
-	const [logins, crontab] = await Promise.all([
+	const [logins, homes, crontab] = await Promise.all([
 		listLoginUsers().catch(() => ['root']),
+		userHomes().catch(() => ({}) as Record<string, string>),
 		listCrontab().catch(() => [] as CrontabEntry[])
 	]);
 	const users = [...new Set([TASK_USER, ...logins, ...apps.map((a) => a.user)])];
@@ -80,6 +81,7 @@ export async function loadTasks() {
 		tasks: listTasks().map((t) => taskView(t, t.appId ? (names.get(t.appId) ?? '') : '', last)),
 		apps: apps.map((a) => ({ id: a.id, name: a.name, user: a.user, dir: `${a.dir}/current` })),
 		users,
+		homes: Object.fromEntries(users.flatMap((u) => (homes[u] ? [[u, homes[u]]] : []))),
 		crontab,
 		/** What a new task's ready-made schedule shows before it is changed. */
 		defaultRuns: nextRuns(TASK_PRESETS.daily)
@@ -249,7 +251,14 @@ export const taskActions = {
 				e.file === parsed.data.file && e.line === parsed.data.line && e.text === parsed.data.text
 		);
 		if (!entry || !isValidCron(entry.schedule)) return fail('import', m.tasks_error_import());
-		const home = entry.user === 'root' ? '/root' : `/home/${entry.user}`;
+		let home: string | undefined;
+		try {
+			home = (await userHomes())[entry.user];
+		} catch (err) {
+			return fail('import', m.tasks_error_agent({ error: errMessage(err) }));
+		}
+		// cron does not run a line of a user the server does not have either
+		if (!home) return fail('import', m.tasks_error_import_user({ user: entry.user }));
 		const name = entry.command.replace(/\s+/g, ' ').slice(0, 60);
 		const done = await change(
 			event,

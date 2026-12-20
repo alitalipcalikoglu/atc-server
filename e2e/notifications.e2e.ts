@@ -170,11 +170,19 @@ ownTest('saves the alert rules with validation and applies the switches', async 
 
 	await page.getByLabel('Disk doluluğu').fill('85');
 	await page.getByLabel('Sertifika uyarısı').fill('14');
+	await page.getByLabel('Uygulama diski uyarısı').fill('90');
+	await page.getByLabel('Uygulama diski kritik').fill('85');
+	await page.getByRole('button', { name: 'Kaydet', exact: true }).click();
+	await expect(page.getByText('Kritik eşik, uyarı eşiğinden küçük olamaz')).toBeVisible();
+	await page.getByLabel('Uygulama diski uyarısı').fill('75');
+	await page.getByLabel('Uygulama belleği uyarısı').fill('70');
 	await page.getByRole('button', { name: 'Kaydet', exact: true }).click();
 	await expect(page.getByText('Kurallar kaydedildi')).toBeVisible();
 	await page.reload();
 	await expect(page.getByLabel('Disk doluluğu')).toHaveValue('85');
 	await expect(page.getByLabel('Sertifika uyarısı')).toHaveValue('14');
+	await expect(page.getByLabel('Uygulama diski uyarısı')).toHaveValue('75');
+	await expect(page.getByLabel('Uygulama belleği uyarısı')).toHaveValue('70');
 
 	const flag = page.getByRole('switch', { name: 'Yedekleme sonuçları' });
 	await expect(flag).toBeChecked();

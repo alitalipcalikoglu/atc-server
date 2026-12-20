@@ -26,14 +26,33 @@ function normalizeRootLogin(value: string | undefined): string {
 	return value;
 }
 
+/**
+ * `sshd -T`: the settings in force. sshd may listen on several ports (a `port` line each) or on ones
+ * named only in ListenAddress, so the `listenaddress` lines decide. No port at all is an error: a
+ * guessed 22 would guard or open the wrong one.
+ */
 export function parseSshdT(text: string): Omit<SshConfig, 'sudoUsersWithKeys' | 'rootHasKey'> {
+	const set: number[] = [];
+	const listening: number[] = [];
 	const map = new Map<string, string>();
 	for (const line of text.split('\n')) {
 		const i = line.indexOf(' ');
-		if (i > 0) map.set(line.slice(0, i), line.slice(i + 1).trim());
+		if (i <= 0) continue;
+		const key = line.slice(0, i);
+		const value = line.slice(i + 1).trim();
+		map.set(key, value);
+		if (key === 'port') set.push(Number(value));
+		else if (key === 'listenaddress') {
+			const p = /:(\d+)(?:\s|$)/.exec(value)?.[1];
+			if (p) listening.push(Number(p));
+		}
 	}
+	const all = [...new Set(listening.length ? listening : set)].filter((p) => p > 0);
+	const port = set.find((p) => all.includes(p)) ?? all[0];
+	if (port === undefined) throw new AgentError('exec_failed', 'sshd -T names no port');
 	return {
-		port: Number(map.get('port') ?? 22),
+		port,
+		ports: [port, ...all.filter((p) => p !== port)],
 		permitRootLogin: normalizeRootLogin(map.get('permitrootlogin')),
 		passwordAuthentication: map.get('passwordauthentication') !== 'no',
 		pubkeyAuthentication: map.get('pubkeyauthentication') !== 'no'
@@ -98,13 +117,13 @@ export function parseJailList(text: string): string[] {
 		: [];
 }
 
-export function jailLocal(c: OpParams<'fail2ban.config.set'>, sshPort: number): string {
+export function jailLocal(c: OpParams<'fail2ban.config.set'>, sshPorts: readonly number[]): string {
 	return [
 		'# Written by ATC Server; edit through the panel.',
 		'[sshd]',
 		'enabled  = true',
 		'backend  = systemd',
-		`port     = ${sshPort}`,
+		`port     = ${sshPorts.join(',')}`,
 		`maxretry = ${c.maxretry}`,
 		`findtime = ${c.findtime}`,
 		`bantime  = ${c.bantime}`,
@@ -217,8 +236,14 @@ defineOp('users.setSudo', async ({ name, sudo }) => {
 // ---- firewall ----------------------------------------------------------------------------------
 async function firewallStatus(): Promise<OpResult<'firewall.status'>> {
 	const { firewall } = platform();
-	const sshPort = (await sshdConfig().catch(() => ({ port: 22 }))).port;
-	return { tool: firewall.name, ...(await firewall.status()), sshPort };
+	const sshPorts = await sshdConfig().then(
+		(c) => c.ports,
+		(err: unknown) => {
+			log.warn({ err }, 'the SSH ports could not be read');
+			return [];
+		}
+	);
+	return { tool: firewall.name, ...(await firewall.status()), sshPorts };
 }
 
 defineOp('firewall.status', firewallStatus);
@@ -228,9 +253,9 @@ defineOp('firewall.set', async ({ active }) => {
 	if (!(await firewall.status()).installed)
 		throw new AgentError('not_found', `${firewall.name} is not installed`);
 	if (active) {
-		const { port } = await sshdConfig();
-		await firewall.enable(port);
-		log.warn({ port }, 'firewall enabled');
+		const { ports } = await sshdConfig();
+		await firewall.enable(ports);
+		log.warn({ ports }, 'firewall enabled');
 	} else {
 		await firewall.disable();
 		log.warn('firewall disabled');
@@ -397,12 +422,12 @@ defineOp('fail2ban.install', async (_p, ctx) => {
 	const { packages, fail2banPackages } = platform();
 	await packages.refresh(step);
 	await packages.install(fail2banPackages, step);
-	const port = (await sshdConfig()).port;
+	const { ports } = await sshdConfig();
 	if (!(await exists(JAIL_FILE))) {
 		await mkdir('/etc/fail2ban/jail.d', { recursive: true });
 		await writeRootFile(
 			JAIL_FILE,
-			jailLocal({ maxretry: 5, findtime: '10m', bantime: '1h', ignoreip: [] }, port)
+			jailLocal({ maxretry: 5, findtime: '10m', bantime: '1h', ignoreip: [] }, ports)
 		);
 		ctx.emit('log', { line: `wrote ${JAIL_FILE}` });
 	}
@@ -431,9 +456,9 @@ defineOp('fail2ban.set', async ({ active }) => {
 });
 
 defineOp('fail2ban.config.set', async (c) => {
-	const port = (await sshdConfig()).port;
+	const { ports } = await sshdConfig();
 	await mkdir('/etc/fail2ban/jail.d', { recursive: true });
-	await writeRootFile(JAIL_FILE, jailLocal(c, port));
+	await writeRootFile(JAIL_FILE, jailLocal(c, ports));
 	const test = await exec('fail2ban-client', ['-t'], { timeoutMs: 30_000, okCodes: [0, 255] });
 	if (test.code !== 0)
 		throw new AgentError('bad_request', `fail2ban rejected the config: ${test.stderr.trim()}`);

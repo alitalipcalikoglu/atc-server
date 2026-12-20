@@ -37,7 +37,7 @@
 			: text({ count: String(f.n), p95: String(Math.round(f.p95)) });
 	const care = $derived.by(() => {
 		const c = self.dbCare;
-		if (!c) return m.server_self_care_none();
+		if (!c) return m.server_self_care_none({ time: self.careTime });
 		const held = Math.round(Math.max(c.ms.checkpoint, c.ms.vacuumStepMax));
 		const check =
 			c.ms.check === null

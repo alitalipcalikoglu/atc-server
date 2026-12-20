@@ -8,6 +8,12 @@ vi.mock('#lib/server/audit.js', () => ({
 		audits.push({ action, target, all: JSON.stringify([action, target, ...rest]) })
 }));
 
+const vpn = vi.hoisted(() => ({ rules: [] as { kind: string }[], applied: 0 }));
+vi.mock('#lib/server/vpn/store.js', () => ({ listRules: () => vpn.rules }));
+vi.mock('#lib/server/vpn/apply.js', () => ({
+	applyVpn: () => Promise.resolve(++vpn.applied > 0)
+}));
+
 import {
 	addKeyAction,
 	generateKeyAction,
@@ -60,6 +66,21 @@ describe('security actions', () => {
 			'security.firewall.enable',
 			'security.firewall.disable'
 		]);
+	});
+
+	// regression: the VPN-only guard stayed on the old port, so the new SSH port was open to everyone
+	it('moves the VPN-only guard along with the SSH port', async () => {
+		const change = (port: string) =>
+			sshAction(
+				event({ port, permitRootLogin: 'prohibit-password', passwordAuthentication: 'true' })
+			);
+		vpn.applied = 0;
+		vpn.rules = [];
+		expect(await change('2200')).toMatchObject({ ok: true });
+		expect(vpn.applied).toBe(0);
+		vpn.rules = [{ kind: 'ssh' }];
+		expect(await change('2201')).toMatchObject({ ok: true });
+		expect(vpn.applied).toBe(1);
 	});
 
 	it('validates rule fields and keeps the field errors', async () => {

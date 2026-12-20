@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { getDb, type Db } from './db/index.js';
 import { setting } from './db/schema.js';
 import { CLOCKS, DATE_STYLES } from '#lib/datetime.js';
-import { SESSION_DAYS } from '#lib/session-lifetime.js';
+import { DAY_TIME } from '#lib/maintenance.js';
+import { SESSION_DAYS, SESSION_MAX } from '#lib/session-lifetime.js';
 import { CHECK_PRESETS, CRON_PRESETS, RETENTION_PRESETS } from '#lib/backups.js';
 
 // a fresh server starts on presets the plan page names: nightly 03:00, check Sunday 05:00, balanced
@@ -24,6 +25,8 @@ export const settingSchemas = {
 	}),
 	/** Days without use after which a sign-in ends (0 = never). */
 	session_days: z.literal(SESSION_DAYS),
+	/** Sign-ins a user can have open at once; a new one over it ends the oldest. */
+	session_max: z.number().int().min(SESSION_MAX.min).max(SESSION_MAX.max),
 	/** The owner's own words about this server (Server › Settings › Identity). */
 	server_note: z.string().trim().min(1).max(500),
 	/** The address the internet sees, as last asked by the user. */
@@ -81,11 +84,20 @@ export const settingSchemas = {
 		backupRuns: z.number().int().min(50).max(10_000).default(500),
 		deploys: z.number().int().min(10).max(1000).default(50),
 		metricsDays: z.number().int().min(7).max(365).default(30),
+		/** Hourly sums of the uptime checks; the charts of up to 30 days always have their data. */
+		uptimeDays: z.number().int().min(30).max(365).default(30),
+		/** Release folders kept per app and site: the live one and the ones to go back to. */
+		appReleases: z.number().int().min(2).max(50).default(5),
 		appLogsMaxMb: z.number().int().min(1).max(2048).default(50),
 		appLogsKeep: z.number().int().min(1).max(52).default(7),
 		dockerLogsMaxMb: z.number().int().min(1).max(10_240).default(100),
 		journalDays: z.number().int().min(1).max(3650).default(30),
 		journalMaxMb: z.number().int().min(64).max(65_536).default(1024)
+	}),
+	/** When the panel's own daily jobs run (HH:MM, server time). */
+	nightly: z.object({
+		maintenance: z.string().regex(DAY_TIME).default('04:45'),
+		updateCheck: z.string().regex(DAY_TIME).default('04:23')
 	}),
 	/** Encrypted JSON of what the last backup found in Docker; a restore reads it out of that backup. */
 	docker_sources_enc: z.string().min(1),
@@ -116,6 +128,11 @@ export const settingSchemas = {
 		repeatMinutes: z.number().int().min(0).max(1440).default(360),
 		/** Alert when a certificate is this close to expiry and still not renewed. */
 		certDays: z.number().int().min(1).max(30).default(7),
+		/** Fill level of an app's disk limit that warns, and the one that is critical. */
+		appDiskPercent: z.number().int().min(50).max(99).default(80),
+		appDiskCriticalPercent: z.number().int().min(50).max(100).default(95),
+		/** Share of an app's memory restart limit that warns when it holds for ten minutes. */
+		appMemoryPercent: z.number().int().min(50).max(99).default(85),
 		failedLogins: z.number().int().min(3).max(100).default(10),
 		notifyDeploys: z.boolean().default(true),
 		notifyBackups: z.boolean().default(true),

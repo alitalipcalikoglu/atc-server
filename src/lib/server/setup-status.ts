@@ -1,5 +1,6 @@
 // Gathers the facts behind the home page's setup card. The Caddy calls are cached: the card is a
 // glance, "Yenile" and the sites page ask again.
+import { getRules } from '#lib/server/notify/events.js';
 import { and, count, eq } from 'drizzle-orm';
 import { listRepos } from '#lib/server/backup-repos.js';
 import { getPlan } from '#lib/server/backups.js';
@@ -46,7 +47,8 @@ export async function setupStatus(userId: number, agentUp: boolean): Promise<Set
 			tls: panel.domain && panel.tls ? 'auto' : 'none',
 			domains: panel.domain ? [panel.domain] : [],
 			certs: c?.certs ?? null,
-			now: Date.now()
+			now: Date.now(),
+			warnDays: getRules(db).certDays
 		});
 	let cert = certOf(caddy);
 	if (agentUp && recheckCert(cert, caddyCache.peek()?.at ?? null, Date.now())) {

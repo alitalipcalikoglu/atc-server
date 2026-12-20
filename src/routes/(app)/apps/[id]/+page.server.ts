@@ -1,3 +1,4 @@
+import { getRules } from '#lib/server/notify/events.js';
 import { releaseWrites } from '#lib/server/release-writes.js';
 import { vpnAccess } from '#lib/server/vpn/view.js';
 import { userDiskUse, quotaStatus } from '#lib/server/disk-quota.js';
@@ -30,6 +31,7 @@ import {
 	summarizeProcess
 } from '#lib/server/app-runtime.js';
 import {
+	ALL_DEPLOYS,
 	appEnv,
 	appRecipe,
 	appSharedPaths,
@@ -54,7 +56,6 @@ const TABS = ['overview', 'deploy', 'releases', 'logs', 'env', 'files', 'setting
 const LOG_LINES = 200;
 /** The release history shows this many records; cleanup actions cover every record. */
 const RELEASES_SHOWN = 20;
-const ALL_DEPLOYS = 10_000;
 const RELEASE_NAME_RE = /^[\w.-]{1,100}$/;
 
 export const load: PageServerLoad = async (event) => {
@@ -106,6 +107,7 @@ export const load: PageServerLoad = async (event) => {
 		tab === 'logs' ? appLogs(row, LOG_LINES, list).catch(() => null) : none
 	]);
 	return {
+		memoryWarnPercent: getRules().appMemoryPercent,
 		tab,
 		files,
 		configFiles: config,

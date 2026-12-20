@@ -4,13 +4,15 @@ import { createDb, runMigrations } from './db/index.js';
 const state = vi.hoisted(() => ({
 	db: null as ReturnType<typeof createDb> | null,
 	fired: [] as string[],
-	resolved: [] as string[]
+	resolved: [] as string[],
+	memoryPercent: 85
 }));
 vi.mock('#lib/server/db/index.js', async (importActual) => ({
 	...(await importActual<typeof import('./db/index.js')>()),
 	getDb: () => state.db
 }));
 vi.mock('#lib/server/notify/events.js', () => ({
+	getRules: () => ({ appMemoryPercent: state.memoryPercent }),
 	fire: (kind: string, key: string) => state.fired.push(`${kind} ${key}`),
 	resolve: (kind: string, key: string) => state.resolved.push(`${kind} ${key}`)
 }));
@@ -97,6 +99,25 @@ describe('app usage', () => {
 		storeSamples('app', [{ target: 'shop', cpuPct: 1, memBytes: 50 * MB }], minute(11));
 		evaluateMemory(apps, state.db!, minute(11));
 		expect(state.resolved).toEqual(['app.memory shop']);
+	});
+
+	it('warns at the share the rule sets, and clears ten points below it', () => {
+		const apps = [{ id: 'shop', name: 'Shop', maxMemory: '100M' }];
+		state.memoryPercent = 60;
+		try {
+			for (let i = 0; i < 10; i++)
+				storeSamples('app', [{ target: 'shop', cpuPct: 1, memBytes: 65 * MB }], minute(i));
+			evaluateMemory(apps, state.db!, minute(9));
+			expect(state.fired).toEqual(['app.memory shop']);
+			storeSamples('app', [{ target: 'shop', cpuPct: 1, memBytes: 55 * MB }], minute(10));
+			evaluateMemory(apps, state.db!, minute(10));
+			expect(state.resolved).toEqual([]);
+			storeSamples('app', [{ target: 'shop', cpuPct: 1, memBytes: 45 * MB }], minute(11));
+			evaluateMemory(apps, state.db!, minute(11));
+			expect(state.resolved).toEqual(['app.memory shop']);
+		} finally {
+			state.memoryPercent = 85;
+		}
 	});
 
 	it('removes the history with the app, and keeps apart a container of the same name', () => {

@@ -15,7 +15,6 @@
 
 	let { data }: PageProps = $props();
 
-	const PROCESS_LIMIT = 100;
 	const tabLabels = {
 		services: m.services_tab_services,
 		processes: m.services_tab_processes,
@@ -50,7 +49,7 @@
 				processes={data.processes}
 				sort={data.sort}
 				order={data.order}
-				limit={PROCESS_LIMIT}
+				limit={data.processLimit}
 			/>
 		{:else if data.tab === 'journal' && data.journal}
 			<JournalTab

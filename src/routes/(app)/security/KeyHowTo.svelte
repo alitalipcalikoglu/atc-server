@@ -6,7 +6,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { sshConnectCommand } from '#lib/security.js';
 
-	let { user, port }: { user: string; port: number } = $props();
+	let { user, port }: { user: string; port: number | null } = $props();
 
 	const connect = $derived(sshConnectCommand(user, page.url.hostname, port));
 </script>

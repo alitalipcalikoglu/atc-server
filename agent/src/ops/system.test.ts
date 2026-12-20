@@ -29,6 +29,25 @@ describe('parseMounts', () => {
 	});
 });
 
+describe('parseMounts and the Docker folder', () => {
+	// regression: only /var/lib/docker was skipped, so a moved data-root filled the disk list (and its
+	// alerts) with one row per container
+	it("leaves out what is mounted inside Docker's own folder, wherever it is", () => {
+		const text = [
+			'/dev/sdb1 /data/docker ext4 rw 0 0',
+			'/dev/sdb1 /data/docker/plugins/x ext4 rw 0 0',
+			'/dev/sdc1 /data/docker-backup ext4 rw 0 0',
+			'/dev/sda2 /var/lib/docker/volumes ext4 rw 0 0'
+		].join('\n');
+		expect(parseMounts(text, '/data/docker').map((m) => m.mount)).toEqual([
+			'/data/docker',
+			'/data/docker-backup',
+			'/var/lib/docker/volumes'
+		]);
+		expect(parseMounts(text).map((m) => m.mount)).not.toContain('/var/lib/docker/volumes');
+	});
+});
+
 describe('cpuModel', () => {
 	it('prefers os.cpus(), then /proc/cpuinfo keys', () => {
 		expect(cpuModel('Apple M2', '')).toBe('Apple M2');

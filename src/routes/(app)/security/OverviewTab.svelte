@@ -92,7 +92,7 @@
 	{#if ssh}
 		<StatTile
 			label={m.security_tab_ssh()}
-			value={m.security_ssh_port_value({ port: ssh.port })}
+			value={m.security_ssh_port_value({ port: ssh.ports.join(', ') })}
 			hint={m.security_ssh_hint({
 				password: ssh.passwordAuthentication ? m.security_state_on() : m.security_state_off(),
 				root: rootLoginLabel(ssh.permitRootLogin)

@@ -42,12 +42,12 @@ export interface Firewall {
 	/** Its name as an administrator knows it ("ufw"). */
 	readonly name: string;
 	readonly unit: string;
-	status(): Promise<Omit<OpResult<'firewall.status'>, 'sshPort' | 'tool'>>;
+	status(): Promise<Omit<OpResult<'firewall.status'>, 'sshPorts' | 'tool'>>;
 	/**
-	 * Lets SSH on `sshPort` and the web ports 80 and 443 in BEFORE it starts to refuse, or the
+	 * Lets SSH on every one of `sshPorts` and the web ports 80 and 443 in BEFORE it starts to refuse, or the
 	 * administrator is locked out. Rules that already cover a port are not doubled.
 	 */
-	enable(sshPort: number): Promise<void>;
+	enable(sshPorts: readonly number[]): Promise<void>;
 	disable(): Promise<void>;
 	/** Lets a TCP port in. */
 	allow(port: number, comment: string): Promise<void>;

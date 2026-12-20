@@ -63,10 +63,10 @@ describe.each(PLATFORMS.map((p) => [p.id, p] as const))('%s', (id, os) => {
 		expect(os.ssh.runtimeDir).toMatch(/^\/run\/\w+$/);
 	});
 	it('lets SSH and the web in before the firewall starts to refuse', async () => {
-		await os.firewall.enable(2222);
+		await os.firewall.enable([2222, 2022]);
 		const first = (port: string) => ran.findIndex((c) => c.includes(port));
 		const refuses = ran.findIndex((c) => /deny|drop|reject|enable|reload/i.test(c));
-		for (const port of ['2222', '80', '443']) {
+		for (const port of ['2222', '2022', '80', '443']) {
 			expect(first(port), port).toBeGreaterThanOrEqual(0);
 			expect(first(port), port).toBeLessThan(refuses);
 		}

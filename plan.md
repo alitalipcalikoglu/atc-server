@@ -207,3 +207,17 @@ Kullanıcının kuralı: her bulgu önce kodda görülür, sonra plana girer. Du
 Aynı listenin 4, 6, 7, 8, 12 ve 13. maddeleri 49ay, 49aw, 49ax, 49az, 49ba ve 49bb ile aynı.
 
 **Durum (2026-12-20):** 49a–49bk kodda ve testlerde tamam. Canlı VM'de ayrıca doğrulandı: iki gerçek WireGuard cihazıyla cihaz bazlı Docker portu (IPv4 ve IPv6), Docker yeniden başlayınca korumaların dönmesi, uydurma `X-Forwarded-For` başlığının yok sayılması, dökümün yeni veritabanına yüklenmesi, Docker anlık görüntüsünden geri yükleme yolu, VPN geçmişinin WireGuard yeniden başlayınca korunması. Açık kalan: 24 ve 72 saatlik koşular (kullanıcı onayı bekliyor); `update.sh --switch` ve kendi geri dönüşü kalıcı kayıt kullanmıyor.
+
+## Faz 50: sabit metin ve değerler (2026-12-20)
+
+Kullanıcının istediği iki taramanın (sabit metinler; yol, port, adres ve sınırlar) sonucu.
+
+| Madde | Çıktı |
+| --- | --- |
+| 50a sabit metinler | kanal denemesi, izleme ve kanal hataları, hata sayfası, `doctor` ve `update.sh` panelin dilinde; `notice-literal` denetimi |
+| 50b SSH portu | bütün portlar okunur ve korunur, varsayılan 22 yok, port değişince VPN koruması taşınır |
+| 50c sertifika uyarısı | Siteler sayfası `notify_rules.certDays` kullanır |
+| 50d ev klasörü | görevlerde kullanıcının gerçek ev klasörü |
+| 50e Docker veri klasörü | Docker'ın bildirdiği `DockerRootDir` |
+| 50f yinelenen sabitler | `APPS_DIR`, parola uzunluğu, süreç sınırı, dağıtım kaydı ve günlük sınırı tek yerde |
+| 50g altı ayar | uygulama disk ve bellek eşikleri, saklanan sürüm, oturum sınırı, izleme geçmişi, günlük işlerin saati |

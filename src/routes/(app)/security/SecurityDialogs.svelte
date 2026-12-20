@@ -33,14 +33,15 @@
 		keysUser = $bindable(null),
 		users = [],
 		jails = [],
-		sshPort = 22,
+		sshPorts = [],
 		onjob
 	}: {
 		active: ActiveSecurity;
 		keysUser: string | null;
 		users?: readonly UserView[];
 		jails?: readonly JailView[];
-		sshPort?: number;
+		/** Every port sshd listens on; empty when the open tab does not read them. */
+		sshPorts?: readonly number[];
 		onjob: (jobId: string, title: string) => void;
 	} = $props();
 
@@ -123,7 +124,7 @@
 		danger={!enable}
 		title={enable ? m.security_firewall_enable_title() : m.security_firewall_disable_title()}
 		description={enable
-			? m.security_firewall_enable_desc({ port: sshPort })
+			? m.security_firewall_enable_desc({ port: sshPorts.join(', ') })
 			: m.security_firewall_disable_desc()}
 		action={act('firewall')}
 		fields={{ active: String(enable) }}
@@ -194,7 +195,7 @@
 		danger
 		title={m.security_rule_delete_title({ to: r.to })}
 		description={r.coversSsh
-			? m.security_rule_delete_ssh_desc({ port: sshPort })
+			? m.security_rule_delete_ssh_desc({ port: sshPorts.join(', ') })
 			: m.security_rule_delete_desc({ action: r.action.toLowerCase(), from: r.from })}
 		action={act('deleteRule')}
 		fields={{ action: r.action, to: r.to, from: r.from }}
@@ -344,7 +345,7 @@
 		{#snippet children(errors: Record<string, string>)}
 			<!-- a made key stays alone on screen until the dialog closes: it is shown only once -->
 			{#if generated}
-				<KeyGenerated user={u.name} port={sshPort} {...generated} />
+				<KeyGenerated user={u.name} port={sshPorts[0] ?? null} {...generated} />
 			{:else}
 				<PageTabs
 					tabs={KEY_TABS}
@@ -354,7 +355,7 @@
 				>
 					{#snippet children(t: KeyTab)}
 						{#if t === 'manual'}
-							<KeyHowTo user={u.name} port={sshPort} />
+							<KeyHowTo user={u.name} port={sshPorts[0] ?? null} />
 							<div class="flex min-w-0 flex-col gap-1.5">
 								<Label for="key-text">{m.security_field_key()}</Label>
 								<Textarea

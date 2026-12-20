@@ -79,8 +79,8 @@ function toFirewallView(fw: FirewallStatus, open: FirewallView['dockerOpen']): F
 		tool: fw.tool,
 		installed: fw.installed,
 		active: fw.active,
-		sshPort: fw.sshPort,
-		sshOpen: sshAllowed(fw.rules, fw.sshPort),
+		sshPorts: fw.sshPorts,
+		sshOpen: sshAllowed(fw.rules, fw.sshPorts),
 		dockerOpen: open,
 		rules: fw.rules.map((r) => ({
 			num: r.num,
@@ -89,7 +89,8 @@ function toFirewallView(fw: FirewallStatus, open: FirewallView['dockerOpen']): F
 			from: r.from,
 			v6: r.v6,
 			comment: r.comment,
-			coversSsh: r.action === 'ALLOW' && r.direction === 'IN' && portCovers(r.to, fw.sshPort)
+			coversSsh:
+				r.action === 'ALLOW' && r.direction === 'IN' && fw.sshPorts.some((p) => portCovers(r.to, p))
 		}))
 	};
 }
@@ -114,7 +115,8 @@ export async function loadSecurity(tab: SecurityTab): Promise<SecurityData> {
 	const all = tab === 'overview';
 	const [fw, ssh, f2b, users, open] = await Promise.all([
 		all || tab === 'firewall' ? soft(firewallStatus()) : null,
-		all || tab === 'ssh' ? soft(sshConfig()) : null,
+		// the users tab writes the connect command of a key, with the port SSH really listens on
+		all || tab === 'ssh' || tab === 'users' ? soft(sshConfig()) : null,
 		all || tab === 'fail2ban' ? soft(fail2banStatus()) : null,
 		tab === 'users' ? usersView() : null,
 		all || tab === 'firewall' ? dockerOpen() : []

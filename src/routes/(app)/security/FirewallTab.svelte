@@ -10,6 +10,7 @@
 	import AddButton from '#lib/components/app/AddButton.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import CommandBlock from '#lib/components/app/CommandBlock.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
 
@@ -38,9 +39,14 @@
 		data-testid="firewall-missing"
 	></SectionCard>
 {:else}
-	{#if firewall.active && !firewall.sshOpen}
+	{#if firewall.sshPorts.length === 0}
+		<Notice tone="warn" title={m.security_ssh_unknown_title()} testid="ssh-unknown">
+			<p>{m.security_ssh_unknown_desc()}</p>
+			<CommandBlock command="sudo sshd -T" label={m.security_ssh_unknown_command()} />
+		</Notice>
+	{:else if firewall.active && !firewall.sshOpen}
 		<Notice tone="warn" title={m.security_ssh_closed_title()} testid="ssh-closed">
-			{m.security_ssh_closed_desc({ port: firewall.sshPort })}
+			{m.security_ssh_closed_desc({ port: firewall.sshPorts.join(', ') })}
 		</Notice>
 	{/if}
 
@@ -59,7 +65,9 @@
 		<SectionCard title={m.security_firewall_title()} description={m.security_firewall_desc()}>
 			<SwitchRow
 				label={m.security_firewall_switch()}
-				description={m.security_firewall_switch_desc({ port: firewall.sshPort })}
+				description={firewall.sshPorts.length > 0
+					? m.security_firewall_switch_desc({ port: firewall.sshPorts.join(', ') })
+					: m.security_firewall_switch_desc_plain()}
 				checked={firewall.active}
 				onchange={(on: boolean) => (active = { kind: 'firewall', enable: on })}
 			>

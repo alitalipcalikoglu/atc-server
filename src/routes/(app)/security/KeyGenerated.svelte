@@ -15,7 +15,7 @@
 		port,
 		fileName,
 		privateKey
-	}: { user: string; port: number; fileName: string; privateKey: string } = $props();
+	}: { user: string; port: number | null; fileName: string; privateKey: string } = $props();
 
 	const unixFile = $derived(`~/.ssh/${fileName}`);
 	const windowsFile = $derived(`$env:USERPROFILE\\.ssh\\${fileName}`);

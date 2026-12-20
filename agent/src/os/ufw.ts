@@ -53,13 +53,14 @@ export function parseUfwVerbose(text: string): {
  * existing ALLOW IN rule already covers (`80/tcp` and `443/tcp` added by hand, or an older
  * `80,443/tcp`) is skipped, so toggling the firewall never leaves duplicate rules behind. */
 export function enableAllowRules(
-	sshPort: number,
+	sshPorts: readonly number[],
 	existing: readonly FirewallRule[] = []
 ): string[][] {
 	const covered = (port: number) =>
 		existing.some((r) => r.action === 'ALLOW' && r.direction === 'IN' && ruleCovers(r.to, port));
 	const rules: string[][] = [];
-	if (!covered(sshPort)) rules.push(['allow', `${sshPort}/tcp`, 'comment', 'ssh (atc)']);
+	for (const p of sshPorts)
+		if (!covered(p)) rules.push(['allow', `${p}/tcp`, 'comment', 'ssh (atc)']);
 	const web = [80, 443].filter((p) => !covered(p));
 	if (web.length === 2) rules.push(['allow', '80,443/tcp', 'comment', 'web (atc)']);
 	else for (const p of web) rules.push(['allow', `${p}/tcp`, 'comment', 'web (atc)']);
@@ -183,8 +184,8 @@ export const ufw: Firewall = {
 		const verbose = parseUfwVerbose((await run(['status', 'verbose'], 15_000)).stdout);
 		return { installed: true, ...verbose, rules: verbose.active ? await currentRules() : [] };
 	},
-	enable: async (sshPort) => {
-		for (const args of enableAllowRules(sshPort, await currentRules())) await run(args);
+	enable: async (sshPorts) => {
+		for (const args of enableAllowRules(sshPorts, await currentRules())) await run(args);
 		await run(['default', 'deny', 'incoming']);
 		await run(['default', 'allow', 'outgoing']);
 		await run(['--force', 'enable'], 60_000);

@@ -66,6 +66,9 @@ export const RULE_LIMITS = {
 	sustainMinutes: { min: 1, max: 60 },
 	repeatMinutes: { min: 0, max: 1440 },
 	certDays: { min: 1, max: 30 },
+	appDiskPercent: { min: 50, max: 99 },
+	appDiskCriticalPercent: { min: 50, max: 100 },
+	appMemoryPercent: { min: 50, max: 99 },
 	failedLogins: { min: 3, max: 100 }
 } as const;
 export type RuleNumber = keyof typeof RULE_LIMITS;
@@ -74,6 +77,9 @@ export const RULE_FLAGS = ['notifyDeploys', 'notifyBackups', 'notifySecurityUpda
 export type RuleFlag = (typeof RULE_FLAGS)[number];
 /** Points below the threshold at which an alert resolves again. */
 export const HYSTERESIS_POINTS = 5;
+
+/** Points below its warning share at which an app's memory counts as fine again: it moves more than a disk. */
+export const APP_MEMORY_CLEAR_POINTS = 10;
 
 /** What the admin needs to build a receiver; shown as a code block next to the webhook fields. */
 export const WEBHOOK_HEADERS_EXAMPLE = [

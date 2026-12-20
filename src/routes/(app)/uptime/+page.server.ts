@@ -1,3 +1,4 @@
+import { getMaintenance } from '#lib/server/maintenance-settings.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
 	monitorCreateAction,
@@ -14,7 +15,7 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = (event) => {
 	event.depends(REFRESH.uptime);
 	requireSudo(event);
-	return { checks: uptimeViews(), targets: uptimeTargets() };
+	return { checks: uptimeViews(), targets: uptimeTargets(), keepDays: getMaintenance().uptimeDays };
 };
 
 export const actions: Actions = {

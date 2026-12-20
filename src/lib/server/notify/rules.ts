@@ -85,16 +85,13 @@ export function evaluateDisks(
 }
 
 // ---- app disk limits -----------------------------------------------------------------------------
-/** Fill level of an app's disk limit at which it warns, and at which it is critical. */
-export const APP_DISK_WARN = 80;
-export const APP_DISK_CRITICAL = 95;
-
 /**
- * Apps with a disk limit: a warning from 80 %, critical from 95 %, closed 5 points below the
- * warning; an app that lost its limit (or was deleted) closes its alert.
+ * Apps with a disk limit: a warning and a critical share (`appDiskPercent`,
+ * `appDiskCriticalPercent`), closed 5 points below the warning; an app that lost its limit (or was deleted) closes its alert.
  */
 export function evaluateAppDisks(
 	apps: { id: string; name: string; usedBytes: number; limitBytes: number }[],
+	rules: Pick<NotifyRules, 'appDiskPercent' | 'appDiskCriticalPercent'>,
 	deps: Deps = {}
 ): void {
 	const live = new Set<string>();
@@ -103,12 +100,12 @@ export function evaluateAppDisks(
 		live.add(a.id);
 		const p = Math.round((a.usedBytes / a.limitBytes) * 100);
 		const data = { app: a.name, usedBytes: a.usedBytes, limitBytes: a.limitBytes, percent: p };
-		if (p >= APP_DISK_WARN)
+		if (p >= rules.appDiskPercent)
 			fire(
 				'app.disk',
 				a.id,
 				{
-					severity: p >= APP_DISK_CRITICAL ? 'critical' : 'warning',
+					severity: p >= rules.appDiskCriticalPercent ? 'critical' : 'warning',
 					title: say('app_disk_high', { name: a.name, percent: p }),
 					body: say('app_disk_used', {
 						used: (a.usedBytes / 2 ** 20).toFixed(0),
@@ -118,7 +115,7 @@ export function evaluateAppDisks(
 				},
 				deps
 			);
-		else if (p <= APP_DISK_WARN - HYSTERESIS_POINTS)
+		else if (p <= rules.appDiskPercent - HYSTERESIS_POINTS)
 			resolve(
 				'app.disk',
 				a.id,
@@ -495,7 +492,7 @@ function startTimedRules(): void {
 	});
 	schedule('rules.app-disks', '*/5 * * * *', async () => {
 		const limited = listApps().filter((a) => a.diskLimitMb);
-		if (!agentReady() || !limited.length) return evaluateAppDisks([]);
+		if (!agentReady() || !limited.length) return evaluateAppDisks([], getRules());
 		const users = await quotaUsage().catch(() => null);
 		// quota cannot be read (switched off, agent busy): keep what is open
 		if (!users) return;
@@ -505,7 +502,8 @@ function startTimedRules(): void {
 				return u
 					? [{ id: a.id, name: a.name, usedBytes: u.usedKb * 1024, limitBytes: u.limitKb * 1024 }]
 					: [];
-			})
+			}),
+			getRules()
 		);
 	});
 	schedule('rules.remote-disks', '* * * * *', async () => {

@@ -6,6 +6,7 @@
 	import NumberField from '#lib/components/app/NumberField.svelte';
 	import { act } from '#lib/action-url.js';
 	import {
+		APP_MEMORY_CLEAR_POINTS,
 		HYSTERESIS_POINTS,
 		RULE_LIMITS,
 		RULE_NUMBERS,
@@ -43,6 +44,21 @@
 			help: m.notif_rule_repeat_help
 		},
 		certDays: { label: m.notif_rule_cert, suffix: m.notif_unit_days, help: m.notif_rule_cert_help },
+		appDiskPercent: {
+			label: m.notif_rule_app_disk,
+			suffix: m.notif_unit_percent,
+			help: m.notif_rule_app_disk_help
+		},
+		appDiskCriticalPercent: {
+			label: m.notif_rule_app_disk_critical,
+			suffix: m.notif_unit_percent,
+			help: m.notif_rule_app_disk_critical_help
+		},
+		appMemoryPercent: {
+			label: m.notif_rule_app_memory,
+			suffix: m.notif_unit_percent,
+			help: () => m.notif_rule_app_memory_help({ points: APP_MEMORY_CLEAR_POINTS })
+		},
 		failedLogins: {
 			label: m.notif_rule_logins,
 			suffix: m.notif_unit_attempts,
@@ -66,6 +82,9 @@
 		sustainMinutes: '',
 		repeatMinutes: '',
 		certDays: '',
+		appDiskPercent: '',
+		appDiskCriticalPercent: '',
+		appMemoryPercent: '',
 		failedLogins: ''
 	});
 	let language = $state('tr');

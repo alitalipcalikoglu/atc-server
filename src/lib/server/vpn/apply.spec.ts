@@ -273,4 +273,25 @@ describe('the container ports a VPN rule guards', () => {
 		expect(ops).not.toContain('vpn.apply');
 		expect(vpn.enabled).toBe(true);
 	});
+
+	// regression: an SSH port nobody could read was taken for 22, so SSH on another port stayed open
+	// to everyone while the page said "VPN only"
+	it('applies nothing when the SSH ports are unknown, and guards every one when they are', async () => {
+		setup();
+		saveRule('ssh', '', null, db);
+		let answer: () => Promise<unknown> = () => Promise.reject(new Error('agent away'));
+		const applied: OpParams<'vpn.apply'>[] = [];
+		fakeAgent.call.mockImplementation((op: string, p: OpParams<'vpn.apply'>) => {
+			if (op === 'firewall.status') return answer();
+			if (op === 'vpn.apply') applied.push(p);
+			return Promise.resolve({ ok: true, active: true });
+		});
+		await expect(applyVpn(db, fakeAgent as AgentLike)).rejects.toThrow('agent away');
+		answer = () => Promise.resolve({ rules: [], sshPorts: [] });
+		await expect(applyVpn(db, fakeAgent as AgentLike)).rejects.toThrow('SSH portları okunamadı');
+		expect(applied).toEqual([]);
+		answer = () => Promise.resolve({ rules: [], sshPorts: [22, 2222] });
+		await applyVpn(db, fakeAgent as AgentLike);
+		expect(applied[0]!.guards.map((g) => g.port)).toEqual([22, 2222]);
+	});
 });

@@ -1,6 +1,7 @@
 // Static site deploys: /srv/sites/<id>/{releases,shared,uploads} owned by the `caddy` user, a fresh
 // release per deploy (git clone or uploaded archive), an atomic `current` switch and a short history
 // for rollbacks. Caddy's file_server follows the `current` symlink, so no reload is needed.
+import { getMaintenance } from '#lib/server/maintenance-settings.js';
 import { and, desc, eq } from 'drizzle-orm';
 import { agent as realAgent } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -12,6 +13,7 @@ import {
 	generateDeployKey,
 	gitSshCommand,
 	makeStepRunner,
+	LOG_CAP,
 	pruneStep,
 	releaseName,
 	switchSteps,
@@ -22,7 +24,6 @@ import {
 import { SITES_DIR, type SiteRow } from '#lib/server/sites.js';
 
 export const SITE_USER = 'caddy';
-const LOG_CAP = 512 * 1024;
 
 export const siteDir = (id: string) => `${SITES_DIR}/${id}`;
 
@@ -134,7 +135,7 @@ export async function runSiteDeploy(
 		}
 		await runSteps('switch', switchSteps(dir, releaseDir));
 		if (opts.kind !== 'rollback')
-			await runSteps('prune', [pruneStep()]).catch((e: Error) =>
+			await runSteps('prune', [pruneStep(getMaintenance(db).appReleases)]).catch((e: Error) =>
 				emit(`-- prune skipped: ${e.message}`)
 			);
 		emit('== done');

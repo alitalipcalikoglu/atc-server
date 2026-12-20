@@ -9,7 +9,15 @@ import {
 	notificationEvent,
 	notificationOutbox
 } from './db/schema.js';
-import { DEFAULT_MAINTENANCE, pruneRecords, recordStatus, runMaintenance } from './maintenance.js';
+import {
+	DEFAULT_MAINTENANCE,
+	pruneRecords,
+	recordStatus,
+	registerMaintenance,
+	runMaintenance
+} from './maintenance.js';
+import { DEFAULT_NIGHTLY } from './maintenance-settings.js';
+import { scheduledTasks, unschedule } from './scheduler.js';
 import { setSetting } from './settings.js';
 
 const NOW = new Date('2026-12-15T12:00:00Z');
@@ -149,6 +157,16 @@ describe('maintenance', () => {
 				.map((o) => o.status)
 		).toEqual(['pending']);
 	});
+	it('runs at the time the setting says, also after it changed', () => {
+		const db = seeded();
+		const at = () => scheduledTasks().find((t) => t.name === 'maintenance.prune')?.expr;
+		registerMaintenance(db);
+		expect(at()).toBe('45 4 * * *');
+		setSetting('nightly', { ...DEFAULT_NIGHTLY, maintenance: '02:05' }, db);
+		registerMaintenance(db);
+		expect(at()).toBe('5 2 * * *');
+		unschedule('maintenance.prune');
+	});
 	it('runs every kind at once and honours changed limits', async () => {
 		const db = seeded();
 		setSetting(
@@ -172,7 +190,8 @@ describe('maintenance', () => {
 			backupRuns: 2,
 			deploys: 0,
 			// the stale 15-minute sample and the old raw sample (raw rows live only hours)
-			metrics: 2
+			metrics: 2,
+			uptime: 0
 		});
 		const after = recordStatus(db, NOW);
 		expect(after.every((s) => s.stale === 0)).toBe(true);

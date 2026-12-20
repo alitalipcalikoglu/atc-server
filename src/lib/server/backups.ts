@@ -40,7 +40,8 @@ import { getSetting, setSetting, settingSchemas, type SettingValue } from '#lib/
 import { chmodSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import * as m from '#lib/paraglide/messages.js';
-import { APPS_DIR, listApps } from '#lib/server/apps.js';
+import { listApps } from '#lib/server/apps.js';
+import { APPS_DIR } from '#lib/shared/paths.js';
 import { listSites, SITES_DIR } from '#lib/server/sites.js';
 import { currentSiteRelease } from '#lib/server/site-deploy.js';
 import { inspectContainer, listContainers, listVolumes } from '#lib/server/docker.js';

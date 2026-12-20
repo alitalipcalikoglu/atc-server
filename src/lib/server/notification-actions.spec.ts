@@ -282,6 +282,9 @@ describe('notification actions', () => {
 			sustainMinutes: '10',
 			repeatMinutes: '0',
 			certDays: '14',
+			appDiskPercent: '70',
+			appDiskCriticalPercent: '90',
+			appMemoryPercent: '80',
 			failedLogins: '20',
 			language: 'en'
 		};
@@ -292,10 +295,18 @@ describe('notification actions', () => {
 			expect.arrayContaining(['diskPercent', 'repeatMinutes'])
 		);
 		expect(await rulesSaveAction(event({ ...fields, extra: '1' }))).toMatchObject({ ok: false });
+		// the critical share below the warning would skip the warning
+		const order = (await rulesSaveAction(
+			event({ ...fields, appDiskCriticalPercent: '60' })
+		)) as Fail;
+		expect(Object.keys(order.fieldErrors)).toEqual(['appDiskCriticalPercent']);
 		expect(await rulesSaveAction(event(fields))).toMatchObject({ ok: true });
 		expect(getRules(state.db!)).toMatchObject({
 			diskPercent: 85,
 			certDays: 14,
+			appDiskPercent: 70,
+			appDiskCriticalPercent: 90,
+			appMemoryPercent: 80,
 			repeatMinutes: 0,
 			language: 'en'
 		});

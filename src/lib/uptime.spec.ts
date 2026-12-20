@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { UPTIME_INTERVALS, uptimeAlertDelay, uptimeIntervalLabel } from './uptime.js';
+import { keptRanges, UPTIME_INTERVALS, uptimeAlertDelay, uptimeIntervalLabel } from './uptime.js';
+
+describe('keptRanges', () => {
+	it('offers a longer range once more than the shorter one is kept', () => {
+		expect(keptRanges(30)).toEqual(['24h', '7d', '30d']);
+		expect(keptRanges(60)).toEqual(['24h', '7d', '30d', '90d']);
+		expect(keptRanges(90)).toEqual(['24h', '7d', '30d', '90d']);
+		expect(keptRanges(365)).toEqual(['24h', '7d', '30d', '90d', '365d']);
+	});
+});
 
 describe('uptime intervals', () => {
 	// user request: monitors can also run every 30 minutes, hour, 4, 12 and 24 hours

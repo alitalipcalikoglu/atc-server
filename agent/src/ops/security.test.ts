@@ -74,6 +74,7 @@ describe('security parsers', () => {
 		);
 		expect(c).toEqual({
 			port: 2222,
+			ports: [2222],
 			permitRootLogin: 'prohibit-password',
 			passwordAuthentication: false,
 			pubkeyAuthentication: true
@@ -83,6 +84,25 @@ describe('security parsers', () => {
 		).toContain(
 			'Port 22\nPermitRootLogin no\nPasswordAuthentication no\nKbdInteractiveAuthentication no'
 		);
+	});
+
+	// regression: only the last `port` line counted, so a guard, the firewall and fail2ban missed the
+	// others; ListenAddress ports were not seen at all and an unreadable answer read as 22
+	it('reads every port sshd listens on and never guesses one', () => {
+		const ports = (text: string) => {
+			const c = parseSshdT(text);
+			return [c.port, c.ports];
+		};
+		expect(
+			ports(
+				'port 22\nport 2222\nlistenaddress [::]:22\nlistenaddress 0.0.0.0:22\nlistenaddress [::]:2222\nlistenaddress 0.0.0.0:2222\n'
+			)
+		).toEqual([22, [22, 2222]]);
+		expect(ports('port 22\nlistenaddress 0.0.0.0:2022\nlistenaddress [::]:2022\n')).toEqual([
+			2022,
+			[2022]
+		]);
+		expect(() => parseSshdT('permitrootlogin no\n')).toThrow('names no port');
 	});
 
 	it('parses ssh-keygen -l lines', () => {
@@ -124,7 +144,7 @@ describe('security parsers', () => {
 			totalBanned: 7,
 			bannedIps: ['198.51.100.7', '203.0.113.9']
 		});
-		const text = jailLocal({ maxretry: 5, findtime: '10m', bantime: '1h', ignoreip: [] }, 2222);
+		const text = jailLocal({ maxretry: 5, findtime: '10m', bantime: '1h', ignoreip: [] }, [2222]);
 		expect(text).toContain('port     = 2222');
 		expect(text).not.toContain('ignoreip');
 		expect(parseJailLocal(text)).toEqual({
@@ -140,7 +160,7 @@ describe('security parsers', () => {
 			bantime: '1h',
 			ignoreip: ['2.57.121.112', '10.0.0.0/24']
 		};
-		const withList = jailLocal(kept, 22);
+		const withList = jailLocal(kept, [22, 2222]);
 		expect(withList).toContain('ignoreip = 127.0.0.1/8 ::1 2.57.121.112 10.0.0.0/24');
 		expect(parseJailLocal(withList)).toEqual(kept);
 		expect(parseJailLocal('')).toBeNull();
@@ -158,17 +178,22 @@ describe('enableAllowRules', () => {
 		comment: null
 	});
 	it('opens SSH and the panel web ports before the firewall goes up', () => {
-		expect(enableAllowRules(2222)).toEqual([
+		expect(enableAllowRules([2222])).toEqual([
 			['allow', '2222/tcp', 'comment', 'ssh (atc)'],
 			['allow', '80,443/tcp', 'comment', 'web (atc)']
 		]);
 	});
+	it('opens every SSH port', () => {
+		expect(enableAllowRules([22, 2222], [rule('22/tcp'), rule('80,443/tcp', 2)])).toEqual([
+			['allow', '2222/tcp', 'comment', 'ssh (atc)']
+		]);
+	});
 	it('skips ports an existing rule already allows, so re-enabling adds no duplicates', () => {
-		expect(enableAllowRules(22, [rule('22/tcp'), rule('80,443/tcp', 2)])).toEqual([]);
-		expect(enableAllowRules(22, [rule('22/tcp'), rule('80/tcp', 2)])).toEqual([
+		expect(enableAllowRules([22], [rule('22/tcp'), rule('80,443/tcp', 2)])).toEqual([]);
+		expect(enableAllowRules([22], [rule('22/tcp'), rule('80/tcp', 2)])).toEqual([
 			['allow', '443/tcp', 'comment', 'web (atc)']
 		]);
-		expect(enableAllowRules(22, [rule('8000:9000/tcp')])).toEqual([
+		expect(enableAllowRules([22], [rule('8000:9000/tcp')])).toEqual([
 			['allow', '22/tcp', 'comment', 'ssh (atc)'],
 			['allow', '80,443/tcp', 'comment', 'web (atc)']
 		]);

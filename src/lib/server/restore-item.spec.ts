@@ -70,6 +70,7 @@ import type { DeployOutcome } from './deploy.js';
 import { follow, resetJobs } from './jobs.js';
 import { restoreItem, sameBackup, wholeBackupOf } from './restore-item.js';
 import { settledDown } from './restore-docker.js';
+import { scheduledTasks, unschedule } from '#lib/server/scheduler.js';
 import { getSetting, setSetting } from './settings.js';
 import { getSite } from './sites.js';
 
@@ -633,6 +634,15 @@ describe('panel data', () => {
 				.map((r) => [r.key, r.value])
 		);
 		expect(rows).toMatchObject({ app_name: '"Saved"', server_note: '"kept"' });
+	});
+
+	it('runs the daily jobs at the time that came back, without a restart', async () => {
+		setSetting('nightly', { maintenance: '01:30', updateCheck: '02:40' }, saved);
+		await place('panel', 'settings');
+		const job = scheduledTasks().find((t) => t.name === 'maintenance.prune');
+		expect(job?.expr).toBe('30 1 * * *');
+		unschedule('maintenance.prune');
+		unschedule('updates.check');
 	});
 
 	it('brings uptime checks back with a fresh state', async () => {

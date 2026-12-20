@@ -4,8 +4,20 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Güvenlik
+
+- SSH'yi yalnız VPN'e açan kural artık sshd'nin dinlediği bütün portları koruyor. Önceden yalnızca tek bir port korunuyor, öteki portlar herkese açık kalıyordu.
+- SSH portu okunamazsa VPN kuralı uygulanmıyor ve neden olduğu söyleniyor. Önceden portun 22 olduğu varsayılıyordu; SSH başka bir porttaysa sayfa "yalnız VPN" derken port açık kalabiliyordu.
+- SSH portu panelden değiştirilince VPN koruması da yeni porta taşınıyor. Önceden koruma eski portta kalıyordu.
+
 ### Eklenenler
 
+- Yeni ayarlar; varsayılanlar önceki sabit değerlerle aynı:
+  - Bildirimler › Kurallar: uygulama diski için uyarı (%80) ve kritik (%95) eşikleri, uygulama belleği uyarısı (%85).
+  - Ayarlar › Bakım: uygulama ve site başına saklanan sürüm sayısı (5), izleme geçmişinin süresi (30 gün), gece bakımının (04:45) ve güncelleme denetiminin (04:23) saati.
+  - Ayarlar › Güvenlik: kullanıcı başına açık oturum sınırı (5).
+- İzleme geçmişi 30 günden uzun tutulursa geçmiş penceresinde 90 gün ve 1 yıl da seçilebiliyor.
+- Güvenlik sayfası SSH'nin dinlediği bütün portları gösteriyor; portlar okunamazsa bunu ve nedenini gösterecek komutu söylüyor.
 - Bulunamayan ya da açılamayan sayfalar artık panelin dilinde ve temasında bir hata sayfası gösteriyor; gezinme menüsü yerinde kalıyor.
 
 ### Değişenler
@@ -15,6 +27,13 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Düzeltilenler
 
+- Güvenlik duvarı açılırken ve fail2ban ayarlanırken SSH'nin bütün portları hesaba katılıyor; `ListenAddress` ile verilen portlar da okunuyor.
+- SSH anahtarı penceresindeki bağlantı komutu sunucunun gerçek SSH portunu yazıyor; önce hep varsayılan port yazılıyordu.
+- Siteler sayfasındaki sertifika uyarısı, bildirim kuralındaki gün sayısını kullanıyor; önce hep 7 gündü.
+- Yeni zamanlanmış görevin ve crontab'dan alınan görevin klasörü, kullanıcının sunucudaki gerçek ev klasörü; önce `/home/<ad>` varsayılıyordu.
+- Docker'ın veri klasörü başka bir yere taşınmışsa kapsayıcı bağlantıları disk listesinde ve disk uyarılarında görünmüyor.
+- Telefonda açık oturumlar listesinde cihaz adı tarihin üstüne binmiyor.
+- İzleme geçmişinde hızla başka bir süreye ya da izlemeye geçince eski isteğin grafiği yenisinin üstüne yazılmıyor.
 - Kanal deneme bildirimi seçilen bildirim dilinde gidiyor; önce hep İngilizceydi.
 - İzleme listesindeki hata nedeni ve bildirim kanalının son hatası panelin dilinde. Karşı sunucudan ya da sistemden gelen ham hata metni olduğu gibi kalıyor.
 - Mağaza şablonundaki alan hataları, Docker birimi oluşturma hatası ve kurulan uygulamanın açıklaması panelin dilinde.

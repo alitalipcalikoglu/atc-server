@@ -20,7 +20,8 @@ describe('certRows', () => {
 				{ domain: 'a.test', site: 'Blog' },
 				{ domain: 'a.test', site: null }
 			],
-			now
+			now,
+			7
 		);
 		expect(row).toMatchObject({
 			used: true,
@@ -38,7 +39,8 @@ describe('certRows', () => {
 				{ domain: 'b.test', site: 'B' },
 				{ domain: 'a.test', site: 'A' }
 			],
-			now
+			now,
+			7
 		);
 		expect(rows.map((r) => [r.domain, r.used, r.state, r.id])).toEqual([
 			['a.test', true, 'renewal_due', null],
@@ -46,11 +48,24 @@ describe('certRows', () => {
 			['old.test', false, 'expired', 'le/old.test']
 		]);
 	});
+	// regression: the list always used 7 days, whatever the alert rule said
+	it('calls a certificate late at the days the alert rule sets', () => {
+		const state = (days: number) =>
+			certRows(
+				[cert('le/a.test', 'a.test', -80, 10)],
+				[{ domain: 'a.test', site: 'A' }],
+				now,
+				days
+			)[0]!.state;
+		expect(state(7)).toBe('valid');
+		expect(state(14)).toBe('renewal_due');
+	});
 	it('of two certificates for one domain only the longer one is in use', () => {
 		const rows = certRows(
 			[cert('zero/a.test', 'a.test', -80, 5), cert('le/a.test', 'a.test', -1, 89)],
 			[{ domain: 'a.test', site: 'A' }],
-			now
+			now,
+			7
 		);
 		expect(rows.filter((r) => r.used).map((r) => r.id)).toEqual(['le/a.test']);
 	});
@@ -58,7 +73,8 @@ describe('certRows', () => {
 		const rows = certRows(
 			[cert('le/wildcard_.a.test', '*.a.test', -1, 89)],
 			[{ domain: 'www.a.test', site: 'A' }],
-			now
+			now,
+			7
 		);
 		expect(rows).toHaveLength(1);
 		expect(rows[0]?.sites).toEqual(['A']);

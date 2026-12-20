@@ -34,6 +34,7 @@ export const FIREWALL_PROTOS = ['tcp', 'udp', 'any'] as const;
 export const ROOT_LOGIN_MODES = ['yes', 'prohibit-password', 'no'] as const;
 export const FINDTIME_SPEC = /^\d+[smhd]?$/;
 export const BANTIME_SPEC = /^-?\d+[smhdw]?$/;
+/** Shortest password of a panel account and of a Linux user. */
 export const MIN_PASSWORD_LENGTH = 12;
 
 /** Every number of a port spec is 1-65535 and every range ascends. */
@@ -118,7 +119,8 @@ export type FirewallView = {
 	tool: string;
 	installed: boolean;
 	active: boolean;
-	sshPort: number;
+	/** Every port sshd listens on; empty when they could not be read. */
+	sshPorts: readonly number[];
 	sshOpen: boolean;
 	rules: readonly RuleView[];
 	/** Containers the internet reaches past the firewall, each with its open ports. */
@@ -126,6 +128,7 @@ export type FirewallView = {
 };
 export type SshView = {
 	port: number;
+	ports: readonly number[];
 	permitRootLogin: string;
 	passwordAuthentication: boolean;
 	sudoUsersWithKeys: readonly string[];
@@ -177,13 +180,13 @@ export function keyFileName(host: string, user: string): string {
 	return `id_ed25519_${safe(host)}_${safe(user)}`;
 }
 
-/** The `ssh` line that connects as `user`; `keyFile` adds `-i` for a key outside the default names. */
+/** The `ssh` line that connects as `user` (`-p PORT` when the port is not known); `keyFile` adds `-i` for a key outside the default names. */
 export function sshConnectCommand(
 	user: string,
 	host: string,
-	port: number,
+	port: number | null,
 	keyFile?: string
 ): string {
 	const key = keyFile ? `-i ${keyFile} ` : '';
-	return `ssh ${key}${port === 22 ? '' : `-p ${port} `}${user}@${host}`;
+	return `ssh ${key}${port === 22 ? '' : `-p ${port ?? 'PORT'} `}${user}@${host}`;
 }

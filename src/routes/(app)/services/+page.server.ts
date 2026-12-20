@@ -56,6 +56,7 @@ export const load: PageServerLoad = async ({ url, depends }) => {
 		services: null as Awaited<ReturnType<typeof listServices>> | null,
 		sort: 'cpu' as ProcessSort,
 		order: 'desc' as SortOrder,
+		processLimit: PROCESS_LIMIT,
 		processes: null as Awaited<ReturnType<typeof listProcesses>> | null,
 		filter: { lines: JOURNAL_LINE_OPTIONS[0], boot: false } as JournalFilter,
 		journal: null as Awaited<ReturnType<typeof queryJournal>> | null,

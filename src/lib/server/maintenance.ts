@@ -1,6 +1,7 @@
 // Nightly cleanup of the panel's own records: notification events, the delivery history, the audit
 // log, login attempts, backup run records and metric samples. The limits come from the
 // `maintenance` setting; the Settings › Maintenance tab shows the counts and prunes on demand.
+import { hoursCutoff, pruneHours } from '#lib/server/uptime.js';
 import { careForDb } from '#lib/server/db/care.js';
 import { DELETE_CHUNK, deleteInChunks } from '#lib/server/db/chunked.js';
 import { setImmediate as nextTurn } from 'node:timers/promises';
@@ -15,22 +16,22 @@ import {
 	loginAttempt,
 	metricSample,
 	notificationEvent,
-	notificationOutbox
+	notificationOutbox,
+	uptimeHour
 } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
 import { setSetting } from '#lib/server/settings.js';
 import { pruneSelf } from '#lib/server/self.js';
 import { applyLogLimits } from '#lib/server/log-maintenance.js';
-import { getMaintenance, type MaintenanceSettings } from '#lib/server/maintenance-settings.js';
+import {
+	getMaintenance,
+	getNightly,
+	type MaintenanceSettings
+} from '#lib/server/maintenance-settings.js';
 import { prune as pruneMetrics } from '#lib/server/metrics.js';
 import { pruneEvents, pruneOutbox } from '#lib/server/notify/events.js';
 import { schedule } from '#lib/server/scheduler.js';
-import {
-	MAINTENANCE_CRON,
-	RECORD_KINDS,
-	RECORD_LIMITS,
-	type RecordKind
-} from '#lib/maintenance.js';
+import { dailyCron, RECORD_KINDS, RECORD_LIMITS, type RecordKind } from '#lib/maintenance.js';
 
 export { getMaintenance, DEFAULT_MAINTENANCE } from '#lib/server/maintenance-settings.js';
 
@@ -175,6 +176,24 @@ export function recordStatus(db: Db = getDb(), now = new Date()): RecordStatus[]
 					stale: total(stale?.n)
 				};
 			}
+			case 'uptime': {
+				const all = db
+					.select({ n: count(), oldest: min(uptimeHour.at) })
+					.from(uptimeHour)
+					.get();
+				const stale = db
+					.select({ n: count() })
+					.from(uptimeHour)
+					.where(lt(uptimeHour.at, hoursCutoff(limit, now)))
+					.get();
+				return {
+					kind,
+					limit,
+					count: total(all?.n),
+					oldest: all?.oldest ?? null,
+					stale: total(stale?.n)
+				};
+			}
 		}
 	});
 }
@@ -238,6 +257,8 @@ export async function pruneRecords(
 		}
 		case 'metrics':
 			return pruneMetrics(db, now.getTime(), limit);
+		case 'uptime':
+			return pruneHours(limit, db, now);
 	}
 }
 
@@ -258,9 +279,12 @@ export async function runMaintenance(
 	return out;
 }
 
-/** The nightly run: database records, then the log files through the agent. */
-export function registerMaintenance(): void {
-	schedule('maintenance.prune', MAINTENANCE_CRON, async () => {
+/**
+ * The nightly run: database records, then the log files through the agent. Called again after its
+ * time changed.
+ */
+export function registerMaintenance(db: Db = getDb()): void {
+	schedule('maintenance.prune', dailyCron(getNightly(db).maintenance), async () => {
 		const r = await runMaintenance();
 		if (Object.values(r).some((n) => n > 0)) log.info(r, 'maintenance prune');
 		// the panel's own minute rows: a week is kept

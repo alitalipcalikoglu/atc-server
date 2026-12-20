@@ -41,6 +41,8 @@ import {
 	validPortSpec,
 	wouldLockOut
 } from '#lib/security.js';
+import { applyVpn } from '#lib/server/vpn/apply.js';
+import { listRules } from '#lib/server/vpn/store.js';
 import * as m from '#lib/paraglide/messages.js';
 
 const AREA = 'security';
@@ -72,7 +74,7 @@ export async function firewallAction(event: RequestEvent): Promise<Outcome> {
 		status.tool,
 		async () => {
 			await setFirewall(active);
-			return { active, sshPort: status.sshPort };
+			return { active, sshPorts: status.sshPorts };
 		}
 	).then((o) => ({ ...o, kind: 'firewall' }));
 }
@@ -185,6 +187,8 @@ export async function sshAction(event: RequestEvent): Promise<Outcome> {
 		'sshd',
 		async () => {
 			await setSshConfig(patch);
+			// SSH only from the VPN: the guard follows the port, or the new one is open to everyone
+			if (patch.port !== undefined && listRules().some((r) => r.kind === 'ssh')) await applyVpn();
 			return { port: next.port };
 		},
 		patch

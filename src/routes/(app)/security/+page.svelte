@@ -78,7 +78,7 @@
 	bind:keysUser
 	users={data.users ?? []}
 	jails={data.fail2ban?.jails ?? []}
-	sshPort={data.firewall?.sshPort ?? data.ssh?.port ?? 22}
+	sshPorts={data.firewall?.sshPorts ?? data.ssh?.ports ?? []}
 	onjob={startJob}
 />
 <JobDialog bind:jobId title={jobTitle} />

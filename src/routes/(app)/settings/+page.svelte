@@ -1,4 +1,5 @@
 <script lang="ts">
+	import NumberField from '#lib/components/app/NumberField.svelte';
 	import DnsProviderCard from '#lib/components/dns/DnsProviderCard.svelte';
 	import AuditTab from './AuditTab.svelte';
 	import ApiTab from './ApiTab.svelte';
@@ -26,7 +27,7 @@
 	import PanelUpdates from '#lib/components/update/PanelUpdates.svelte';
 	import { CLOCKS, DATE_STYLES, formatInstant, SAMPLE_INSTANT } from '#lib/datetime.js';
 	import { formatDateTime } from '#lib/format.js';
-	import { SESSION_DAYS } from '#lib/session-lifetime.js';
+	import { SESSION_DAYS, SESSION_MAX } from '#lib/session-lifetime.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 	import LogOutIcon from '@lucide/svelte/icons/log-out';
@@ -116,6 +117,7 @@
 		})
 	}));
 
+	let sessionMax = $derived(String(data.sessionMax));
 	let lifetime = $derived(String(data.sessionDays));
 	const lifetimeOptions = SESSION_DAYS.map((days) => ({
 		value: String(days),
@@ -317,7 +319,7 @@
 			<CardGrid>
 				<SectionCard
 					title={m.settings_sessions_title()}
-					description={m.settings_sessions_description()}
+					description={m.settings_sessions_description({ count: data.sessionMax })}
 					layout="stack"
 				>
 					{#snippet tools()}
@@ -356,12 +358,30 @@
 							bind:value={lifetime}
 						/>
 					</InlineSave>
+					<InlineSave
+						action="sessionMax"
+						fields={{ count: sessionMax }}
+						changed={sessionMax !== String(data.sessionMax)}
+						submitLabel={m.sessions_max_save()}
+						done={() => m.sessions_max_saved()}
+					>
+						<NumberField
+							id="session-max"
+							name="count"
+							label={m.sessions_max()}
+							help={m.sessions_max_help()}
+							suffix={m.sessions_max_unit()}
+							min={SESSION_MAX.min}
+							max={SESSION_MAX.max}
+							bind:value={sessionMax}
+						/>
+					</InlineSave>
 					<RecordTable
 						label={m.settings_sessions_title()}
 						items={data.sessions}
 						rowKey={(s: Session) => s.id}
 						columns={[
-							{ label: m.sessions_col_device(), main: true, cell: deviceCell },
+							{ label: m.sessions_col_device(), main: true, wrap: true, cell: deviceCell },
 							{ label: m.sessions_col_ip(), hideBelow: 'md', text: (s: Session) => s.ip ?? '—' },
 							{
 								label: m.sessions_col_created(),
@@ -401,6 +421,7 @@
 			{#if data.maintenance}
 				<MaintenanceTab
 					values={data.maintenance.values}
+					times={data.maintenance.times}
 					status={data.maintenance.status}
 					logs={data.maintenance.logs}
 					restores={data.maintenance.restores}

@@ -23,6 +23,7 @@ import {
 	createApp,
 	deleteAppRow,
 	deleteDeployRows,
+	ALL_DEPLOYS,
 	destroyApp,
 	ensureDeployKey,
 	envSchema,
@@ -546,7 +547,6 @@ export async function rollbackAction(event: RequestEvent): Promise<AppOutcome> {
 
 // ---- release directories ---------------------------------------------------------------------------
 
-const ALL_DEPLOYS = 10_000;
 const releaseDirSchema = z.object({ releaseDir: z.string().max(500) }).strict();
 
 /** Removes one release directory and the deploy records that point at it; never the live one. */

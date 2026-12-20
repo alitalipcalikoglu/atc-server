@@ -30,7 +30,8 @@ const DAY_MS = 86_400_000;
 export function certRows(
 	certs: readonly CertFile[],
 	wanted: readonly TlsDomain[],
-	now: number
+	now: number,
+	warnDays: number
 ): CertRow[] {
 	// each domain is served by one certificate: the covering one that lasts longest
 	const servedBy = new Map<string, TlsDomain[]>();
@@ -58,7 +59,7 @@ export function certRows(
 			notAfter: c.notAfter,
 			daysLeft: Math.floor((end - now) / DAY_MS),
 			renewsAt: new Date(start + ((end - start) * 2) / 3).toISOString(),
-			state: certStatus({ tls: 'auto', domains: [c.domain], certs: [c], now }).kind,
+			state: certStatus({ tls: 'auto', domains: [c.domain], certs: [c], now, warnDays }).kind,
 			used: users.length > 0,
 			...owners(users)
 		};

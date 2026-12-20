@@ -20,6 +20,7 @@ import {
 import {
 	healthCheck,
 	nodeBinFor,
+	pruneStep,
 	recipeToSteps,
 	releaseName,
 	restartCurrent,
@@ -647,5 +648,12 @@ describe('runDeploy', () => {
 		expect(start.env).toMatchObject({ A: '2', B: 'new', PORT: String(saved.port) });
 		expect(start.replace).toBe(true);
 		expect(calls.some((c) => c.op === 'pm2.save')).toBe(true);
+	});
+});
+
+describe('pruneStep', () => {
+	it('keeps the set number of releases, and always the live one and the one before it', () => {
+		expect(pruneStep(8).args[1]).toContain('head -n -8 ');
+		expect(pruneStep(1).args[1]).toContain('head -n -2 ');
 	});
 });

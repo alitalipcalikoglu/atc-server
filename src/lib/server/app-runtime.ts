@@ -1,6 +1,7 @@
 // Runtime side of hosted apps: the pm2 process behind an app, its logs and the Node runtimes the
 // agent keeps under /opt/atc-server/runtimes. Under ATC_E2E_FAKE_STATS=1 everything is an
 // in-memory fake so the UI can be exercised without pm2.
+import { APPS_DIR } from '#lib/shared/paths.js';
 import type { ProcessSummary } from '#lib/apps.js';
 import { agent } from '#lib/server/agent/client.js';
 import { agentHooks } from '#lib/server/agent/hooks.js';
@@ -70,12 +71,12 @@ export function fakeProcessFor(name: string, status = 'online'): AppProcess {
 		memoryBytes: 61_000_000,
 		execMode: 'fork',
 		instances: 1,
-		cwd: `/srv/apps/${name.replace(/^app-/, '')}/current`,
+		cwd: `${APPS_DIR}/${name.replace(/^app-/, '')}/current`,
 		script: 'server.js',
 		user: name,
 		interpreter: fakeRuntimes[0].bin,
-		outLog: `/srv/apps/${name.replace(/^app-/, '')}/logs/out.log`,
-		errLog: `/srv/apps/${name.replace(/^app-/, '')}/logs/err.log`
+		outLog: `${APPS_DIR}/${name.replace(/^app-/, '')}/logs/out.log`,
+		errLog: `${APPS_DIR}/${name.replace(/^app-/, '')}/logs/err.log`
 	} as AppProcess;
 }
 

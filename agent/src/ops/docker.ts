@@ -371,6 +371,32 @@ function installed(): Promise<boolean> {
 	return new Promise((r) => access(DOCKER_BIN, constants.X_OK, (e) => r(!e)));
 }
 
+// ---- data folder ---------------------------------------------------------------------------------
+export const DEFAULT_DOCKER_ROOT = '/var/lib/docker';
+const ROOT_TTL_MS = 10 * 60_000;
+let root: { path: string; at: number } | null = null;
+
+/**
+ * Docker's data folder (`data-root`), asked from Docker itself: it can be moved to another disk. The
+ * answer is kept ten minutes; while Docker does not answer, the last one known holds.
+ */
+export async function dockerRoot(now = Date.now()): Promise<string> {
+	if (root && now - root.at < ROOT_TTL_MS) return root.path;
+	let path = root?.path ?? DEFAULT_DOCKER_ROOT;
+	try {
+		if (await installed()) {
+			const info = json<{ DockerRootDir?: string }>(await api('GET', '/info', undefined, 5000));
+			if (info.DockerRootDir?.startsWith('/'))
+				path = info.DockerRootDir.replace(/\/+$/, '') || path;
+		}
+	} catch {
+		// Docker is stopped: nothing of it is mounted, and the next read asks again
+		return path;
+	}
+	root = { path, at: now };
+	return path;
+}
+
 // ---- status / install --------------------------------------------------------------------------
 defineOp('docker.status', async () => {
 	const isInstalled = await installed();

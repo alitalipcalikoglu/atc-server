@@ -8,3 +8,9 @@ export const DEFAULT_MAINTENANCE: MaintenanceSettings = settingSchemas.maintenan
 
 export const getMaintenance = (db: Db = getDb()): MaintenanceSettings =>
 	getSetting('maintenance', db) ?? DEFAULT_MAINTENANCE;
+
+/** When the panel's own daily jobs run. */
+export type NightlyTimes = SettingValue<'nightly'>;
+export const DEFAULT_NIGHTLY: NightlyTimes = settingSchemas.nightly.parse({});
+export const getNightly = (db: Db = getDb()): NightlyTimes =>
+	getSetting('nightly', db) ?? DEFAULT_NIGHTLY;

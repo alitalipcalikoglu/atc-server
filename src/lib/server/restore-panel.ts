@@ -3,6 +3,8 @@
 // passwords, sessions and API keys are never touched, so nobody can lock themselves out and no
 // revoked key works again. History (samples, runs, logs) stays the one of this server: records are
 // written over in place, never deleted and made again (that would delete their history with them).
+import { startUpdateChecks } from '#lib/server/updates.js';
+import { registerMaintenance } from '#lib/server/maintenance.js';
 import { and, eq, inArray, notInArray, or } from 'drizzle-orm';
 import type { PanelPart } from '#lib/restore.js';
 import type { Archive } from '#lib/server/archive.js';
@@ -38,6 +40,8 @@ const OWN_SETTINGS = [
 	'server_note',
 	'backup_plan',
 	'maintenance',
+	'nightly',
+	'session_max',
 	'notify_rules',
 	'update_source'
 ] as const satisfies readonly SettingKey[];
@@ -167,6 +171,8 @@ function putBack(snap: PartSnapshot, db: Db): void {
 async function applyPart(part: PanelPart, db: Db): Promise<void> {
 	if (part === 'settings') {
 		registerSchedules(db);
+		registerMaintenance(db);
+		startUpdateChecks(db);
 		applyDateTimePrefs();
 	} else if (part === 'uptime') syncChecks(db);
 	else if (part === 'tasks') await syncTasks(db);

@@ -13,6 +13,7 @@ import { vpnGuards, vpnNames } from './access.js';
 import { fakeVpnAgent } from './fake.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import { log } from '#lib/server/log.js';
+import * as m from '#lib/paraglide/messages.js';
 import {
 	devicePsk,
 	getVpn,
@@ -57,9 +58,10 @@ export async function vpnState(vpn: VpnSettings, db: Db = getDb()): Promise<OpPa
 	const containerSites = sites.some((s) => s.kind === 'container');
 	// a list Docker did not give fails the apply: an empty one would take the guards off
 	const containers = rules.length && containerSites ? await guardedContainers(sites) : [];
-	const sshPort = rules.some((r) => r.kind === 'ssh')
-		? ((await firewallStatus().catch(() => null))?.sshPort ?? 22)
-		: 22;
+	const sshPorts = rules.some((r) => r.kind === 'ssh') ? (await firewallStatus()).sshPorts : [];
+	// ports nobody could read fail the apply too: guarding a guessed one would leave SSH open
+	if (rules.some((r) => r.kind === 'ssh') && sshPorts.length === 0)
+		throw new Error(m.vpn_error_ssh_port_unknown());
 	const siteRows = sites.map((s) => ({ ...s, domains: parseDomains(s) }));
 	return {
 		enabled: vpn.enabled,
@@ -78,7 +80,7 @@ export async function vpnState(vpn: VpnSettings, db: Db = getDb()): Promise<OpPa
 			sites: siteRows,
 			apps,
 			containers: containers.map((c) => ({ name: c.name, ports: c.ports })),
-			sshPort
+			sshPorts
 		})
 	};
 }

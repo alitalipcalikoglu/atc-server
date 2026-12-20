@@ -5,8 +5,6 @@ export type Cert = { domain: string; sans: string[]; notAfter: string };
 export type CertKind = 'valid' | 'renewal_due' | 'expired' | 'none' | 'unknown';
 export type CertState = { kind: CertKind; notAfter: string | null };
 
-/** Days left under which a certificate counts as overdue for renewal (Caddy renews at 30). */
-export const RENEWAL_WARN_DAYS = 7;
 const DAY_MS = 86_400_000;
 
 /** Whether `cert` covers `domain`, including one-label wildcards (`*.example.com`). */
@@ -29,6 +27,8 @@ export function certStatus(input: {
 	domains: readonly string[];
 	certs: readonly Cert[] | null;
 	now: number;
+	/** Days left at which a certificate counts as overdue: the alert rule's `certDays`. */
+	warnDays: number;
 }): CertState {
 	if (input.tls === 'none') return { kind: 'none', notAfter: null };
 	if (input.certs === null) return { kind: 'unknown', notAfter: null };
@@ -45,7 +45,8 @@ export function certStatus(input: {
 	if (soonest === null) return { kind: 'renewal_due', notAfter: null };
 	const notAfter = new Date(soonest).toISOString();
 	if (soonest <= input.now) return { kind: 'expired', notAfter };
-	if (soonest - input.now < RENEWAL_WARN_DAYS * DAY_MS) return { kind: 'renewal_due', notAfter };
+	// the same limit as the alert (notify/rules.ts): the page and the warning say it on the same day
+	if (soonest - input.now <= input.warnDays * DAY_MS) return { kind: 'renewal_due', notAfter };
 	return { kind: 'valid', notAfter };
 }
 

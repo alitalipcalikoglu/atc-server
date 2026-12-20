@@ -81,19 +81,31 @@ describe('notification rules', () => {
 			usedBytes: used * M,
 			limitBytes: 100 * M
 		});
-		evaluateAppDisks([shop(79)], deps);
+		evaluateAppDisks([shop(79)], DEFAULT_RULES, deps);
 		expect(open()).toEqual([]);
-		evaluateAppDisks([shop(81)], deps);
+		evaluateAppDisks([shop(81)], DEFAULT_RULES, deps);
 		expect(open()).toEqual(['app.disk:shop:warning']);
-		evaluateAppDisks([shop(96)], deps);
+		evaluateAppDisks([shop(96)], DEFAULT_RULES, deps);
 		expect(open()).toEqual(['app.disk:shop:critical']);
-		evaluateAppDisks([shop(77)], deps); // between 75 and 80: stays open
+		evaluateAppDisks([shop(77)], DEFAULT_RULES, deps); // between 75 and 80: stays open
 		expect(open()).toHaveLength(1);
-		evaluateAppDisks([shop(70)], deps);
+		evaluateAppDisks([shop(70)], DEFAULT_RULES, deps);
 		expect(open()).toEqual([]);
-		evaluateAppDisks([shop(90)], deps);
+		evaluateAppDisks([shop(90)], DEFAULT_RULES, deps);
 		// the limit taken away (or the app deleted) closes it
-		evaluateAppDisks([], deps);
+		evaluateAppDisks([], DEFAULT_RULES, deps);
+		expect(open()).toEqual([]);
+	});
+
+	it('takes the app disk thresholds from the rules', () => {
+		const deps = { db, now: () => t0 };
+		const rules = { ...DEFAULT_RULES, appDiskPercent: 60, appDiskCriticalPercent: 70 };
+		const shop = (usedBytes: number) => [{ id: 'shop', name: 'Shop', usedBytes, limitBytes: 100 }];
+		evaluateAppDisks(shop(61), rules, deps);
+		expect(open()).toEqual(['app.disk:shop:warning']);
+		evaluateAppDisks(shop(70), rules, deps);
+		expect(open()).toEqual(['app.disk:shop:critical']);
+		evaluateAppDisks(shop(55), rules, deps);
 		expect(open()).toEqual([]);
 	});
 

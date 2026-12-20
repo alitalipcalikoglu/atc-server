@@ -110,7 +110,10 @@ export const firewallRule = z.object({
 });
 export type FirewallRule = z.infer<typeof firewallRule>;
 export const sshConfig = z.object({
+	/** The main port: the one the panel writes. */
 	port: nonNeg,
+	/** Every port sshd listens on, the main one first. */
+	ports: z.array(nonNeg),
 	permitRootLogin: z.string(),
 	passwordAuthentication: z.boolean(),
 	pubkeyAuthentication: z.boolean(),
@@ -1763,7 +1766,8 @@ export const ops = {
 			defaultIncoming: z.string().nullable(),
 			defaultOutgoing: z.string().nullable(),
 			rules: z.array(firewallRule),
-			sshPort: nonNeg
+			/** Every port sshd listens on; empty when its settings could not be read (never a guess). */
+			sshPorts: z.array(nonNeg)
 		})
 	},
 	'firewall.set': {

@@ -1,3 +1,4 @@
+import { getRules } from '#lib/server/notify/events.js';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { listApps } from '#lib/server/apps.js';
@@ -37,6 +38,7 @@ export const load: PageServerLoad = async (event) => {
 	const names = new Map(apps.map((a) => [a.id, a.name]));
 	const caddy = tab === 'sites' ? await getCaddyInfo() : null;
 	const now = Date.now();
+	const warnDays = getRules().certDays;
 	// the site rows flag the ones their uptime check found not responding
 	const down = new Set(
 		tab === 'sites'
@@ -48,7 +50,13 @@ export const load: PageServerLoad = async (event) => {
 	const sites = listSites().map((s) => ({
 		down: down.has(s.id),
 		...siteView(s, s.appId ? (names.get(s.appId) ?? s.appId) : ''),
-		cert: certStatus({ tls: s.tls, domains: parseDomains(s), certs: caddy?.certs ?? null, now })
+		cert: certStatus({
+			tls: s.tls,
+			domains: parseDomains(s),
+			certs: caddy?.certs ?? null,
+			now,
+			warnDays
+		})
 	}));
 	return {
 		tab,

@@ -7,12 +7,13 @@ import {
 	listSessions,
 	revokeOtherSessions,
 	sessionDays,
+	sessionMax,
 	setSessionDays,
 	revokeSession
 } from '#lib/server/auth/sessions.js';
 import { USERNAME_RE, getUserById, twoFactorSummary } from '#lib/server/auth/users.js';
 import { audit } from '#lib/server/audit.js';
-import { SESSION_DAYS } from '#lib/session-lifetime.js';
+import { SESSION_DAYS, SESSION_MAX } from '#lib/session-lifetime.js';
 import { applyDateTimePrefs, loadDateTimePrefs } from '#lib/server/datetime-prefs.js';
 import { CLOCKS, DATE_STYLES, validZone, zoneOptions } from '#lib/datetime.js';
 import { getDb } from '#lib/server/db/index.js';
@@ -24,15 +25,29 @@ import { generateRecoveryCodes, hashRecoveryCodes } from '#lib/server/security/r
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import {
 	getMaintenance,
+	registerMaintenance,
 	pruneRecords,
 	recordStatus,
 	runMaintenance
 } from '#lib/server/maintenance.js';
-import type { MaintenanceSettings } from '#lib/server/maintenance-settings.js';
+import {
+	getNightly,
+	type MaintenanceSettings,
+	type NightlyTimes
+} from '#lib/server/maintenance-settings.js';
+import { startUpdateChecks } from '#lib/server/updates.js';
 import { clearLogsAction } from '#lib/server/log-actions.js';
 import { restoresUsage } from '#lib/server/backups.js';
 import { applyLogLimits, logUsage } from '#lib/server/log-maintenance.js';
-import { LOG_KINDS, LOG_LIMITS, RECORD_KINDS, RECORD_LIMITS } from '#lib/maintenance.js';
+import {
+	DAY_TIME,
+	LOG_KINDS,
+	LOG_LIMITS,
+	NIGHTLY_JOBS,
+	RECORD_KINDS,
+	RECORD_LIMITS,
+	RELEASE_LIMIT
+} from '#lib/maintenance.js';
 import { DEPENDENCY_IDS } from '#lib/deps.js';
 import {
 	checkDependencies,
@@ -121,7 +136,7 @@ export const load: PageServerLoad = async (event) => {
 			: null,
 		dependencies: onDependencies ? await loadDependencies().catch(() => null) : null,
 		maintenance: onMaintenance
-			? { values: getMaintenance(), status: recordStatus(), logs, restores }
+			? { values: getMaintenance(), times: getNightly(), status: recordStatus(), logs, restores }
 			: null,
 		audit: auditFilter
 			? {
@@ -143,6 +158,7 @@ export const load: PageServerLoad = async (event) => {
 		dateTime: loadDateTimePrefs(),
 		zones: onGeneral ? zoneOptions() : [],
 		sessionDays: sessionDays(),
+		sessionMax: sessionMax(),
 		sessions: (tab === 'security' ? listSessions(current.id) : []).map((s) => ({
 			id: s.id,
 			createdAt: s.createdAt,
@@ -271,9 +287,12 @@ export const actions: Actions = {
 	saveMaintenance: async (event) => {
 		requireSudo(event);
 		const shape: Record<string, z.ZodType> = {};
+		for (const job of NIGHTLY_JOBS)
+			shape[job] = z.string().regex(DAY_TIME, m.maintenance_error_time());
 		const limits = [
 			...RECORD_KINDS.map((k) => RECORD_LIMITS[k]),
-			...LOG_KINDS.flatMap((k) => LOG_LIMITS[k])
+			...LOG_KINDS.flatMap((k) => LOG_LIMITS[k]),
+			RELEASE_LIMIT
 		];
 		for (const l of limits) {
 			const msg = m.maintenance_range({ min: l.min, max: l.max });
@@ -287,13 +306,19 @@ export const actions: Actions = {
 				values: parsed.values
 			};
 		}
-		const values = parsed.data as MaintenanceSettings;
+		const { maintenance, updateCheck, ...limitsSaved } = parsed.data as MaintenanceSettings &
+			NightlyTimes;
+		const values: MaintenanceSettings = limitsSaved;
+		const times: NightlyTimes = { maintenance, updateCheck };
 		setSetting('maintenance', values);
+		setSetting('nightly', times);
+		registerMaintenance();
+		startUpdateChecks();
 		audit(
 			event.locals.user!.username,
 			'settings.maintenance.update',
 			'maintenance',
-			values,
+			{ ...values, nightly: times },
 			event.getClientAddress()
 		);
 		// the log limits take effect right away; without the agent they wait for the nightly run
@@ -573,6 +598,26 @@ export const actions: Actions = {
 		const { username } = locals.user!;
 		audit(username, 'settings.session_days', 'session_days', parsed.data, getClientAddress());
 		return { kind: 'sessionDays' as const, ok: true as const };
+	},
+
+	sessionMax: async (event) => {
+		requireSudo(event);
+		const { request, locals, getClientAddress } = event;
+		const { min, max } = SESSION_MAX;
+		const parsed = await parseForm(
+			request,
+			z.object({ count: z.coerce.number().int().min(min).max(max) }).strict()
+		);
+		if (!parsed.data)
+			return {
+				kind: 'sessionMax' as const,
+				ok: false as const,
+				error: m.maintenance_range({ min, max })
+			};
+		setSetting('session_max', parsed.data.count);
+		const { username } = locals.user!;
+		audit(username, 'settings.session_max', 'session_max', parsed.data, getClientAddress());
+		return { kind: 'sessionMax' as const, ok: true as const };
 	},
 
 	revokeSession: async (event) => {

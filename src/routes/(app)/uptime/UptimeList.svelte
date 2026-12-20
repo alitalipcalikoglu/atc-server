@@ -31,16 +31,25 @@
 	import { formatDateTime } from '#lib/format.js';
 	import { RowActions } from '#lib/row-actions.svelte.js';
 	import {
-		UPTIME_RANGES,
+		keptRanges,
 		uptimeTone,
 		type UptimeKind,
-		type UptimeRange,
+		type UptimeHistoryRange,
 		type UptimeTargets,
 		type UptimeView
 	} from '#lib/uptime.js';
 	import * as m from '#lib/paraglide/messages.js';
 
-	let { checks, targets }: { checks: readonly UptimeView[]; targets: UptimeTargets } = $props();
+	let {
+		checks,
+		targets,
+		keepDays
+	}: {
+		checks: readonly UptimeView[];
+		targets: UptimeTargets;
+		/** Days of history the panel keeps (Settings › Maintenance). */
+		keepDays: number;
+	} = $props();
 
 	let query = $state('');
 	let editing = $state<UptimeView | null>(null);
@@ -52,8 +61,10 @@
 		url: m.uptime_kind_url
 	};
 	let viewing = $state<UptimeView | null>(null);
-	let range = $state<UptimeRange>('24h');
+	let range = $state<UptimeHistoryRange>('24h');
 	let points = $state<MetricRow[] | null>(null);
+	/** Share of successful checks in the range shown. */
+	let shown = $state<number | null>(null);
 
 	const stateText = (c: UptimeView): string =>
 		!c.targetOn
@@ -83,15 +94,22 @@
 			c.enabled ? m.uptime_paused({ name: c.name }) : m.uptime_resumed({ name: c.name })
 		);
 
-	async function load(c: UptimeView, r: UptimeRange): Promise<void> {
+	async function load(c: UptimeView, r: UptimeHistoryRange): Promise<void> {
 		points = null;
+		shown = null;
 		const res = await track(fetch(`/api/uptime/${encodeURIComponent(c.id)}?range=${r}`));
+		// another monitor or range was chosen meanwhile: its own answer fills the window
+		if (viewing?.id !== c.id || range !== r) return;
 		if (!res.ok) {
 			points = [];
 			return;
 		}
-		const body = (await res.json()) as { points: { at: string; ms: number; up: number }[] };
+		const body = (await res.json()) as {
+			points: { at: string; ms: number; up: number }[];
+			percent: number | null;
+		};
 		points = body.points;
+		shown = body.percent;
 	}
 	function show(c: UptimeView): void {
 		viewing = c;
@@ -230,7 +248,7 @@
 	bind:open={() => deleting !== null, (open) => !open && (deleting = null)}
 	danger
 	title={m.uptime_delete_title({ name: deleting?.name ?? '' })}
-	description={m.uptime_delete_desc()}
+	description={m.uptime_delete_desc({ days: keepDays })}
 	action={act('delete')}
 	fields={{ id: deleting?.id ?? '' }}
 	submitLabel={m.uptime_delete_submit()}
@@ -252,8 +270,8 @@
 			<SegmentedControl
 				label={m.server_range_label()}
 				value={range}
-				options={rangeOptions(UPTIME_RANGES)}
-				onchange={(r: UptimeRange) => {
+				options={rangeOptions(keptRanges(keepDays))}
+				onchange={(r: UptimeHistoryRange) => {
 					range = r;
 					if (viewing) void load(viewing, r);
 				}}
@@ -262,7 +280,7 @@
 				<span>
 					{m.uptime_summary({
 						range: rangeLabels[range](),
-						value: percent(viewing.percent[range])
+						value: percent(shown)
 					})}
 				</span>
 				{#if viewing.since}

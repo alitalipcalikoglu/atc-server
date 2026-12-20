@@ -33,7 +33,7 @@ describe('certCovers', () => {
 });
 
 describe('certStatus', () => {
-	const base = { tls: 'auto' as const, now: NOW };
+	const base = { tls: 'auto' as const, now: NOW, warnDays: 7 };
 	it('has no certificate to show without TLS', () => {
 		expect(certStatus({ ...base, tls: 'none', domains: ['a.test'], certs: [] })).toEqual({
 			kind: 'none',
@@ -48,16 +48,21 @@ describe('certStatus', () => {
 		expect(s).toEqual({ kind: 'valid', notAfter: inDays(40) });
 		expect(certTone(s.kind)).toBe('ok');
 	});
-	it('is overdue under 7 days and when the certificate is missing', () => {
+	it('is overdue at the set days and when the certificate is missing', () => {
 		expect(certStatus({ ...base, domains: ['a.test'], certs: [cert('a.test', 3)] }).kind).toBe(
 			'renewal_due'
 		);
-		expect(certStatus({ ...base, domains: ['a.test'], certs: [cert('a.test', 7)] }).kind).toBe(
+		expect(certStatus({ ...base, domains: ['a.test'], certs: [cert('a.test', 8)] }).kind).toBe(
 			'valid'
 		);
 		const missing = certStatus({ ...base, domains: ['a.test'], certs: [cert('b.test', 40)] });
 		expect(missing).toEqual({ kind: 'renewal_due', notAfter: null });
 		expect(certTone(missing.kind)).toBe('warn');
+	});
+	it('is late on the same day as the alert rule', () => {
+		const at = (warnDays: number) =>
+			certStatus({ ...base, warnDays, domains: ['a.test'], certs: [cert('a.test', 14)] }).kind;
+		expect([13, 14].map(at)).toEqual(['valid', 'renewal_due']);
 	});
 	it('is expired in the past', () => {
 		const s = certStatus({ ...base, domains: ['a.test'], certs: [cert('a.test', -1)] });

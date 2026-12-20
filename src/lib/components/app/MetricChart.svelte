@@ -53,9 +53,10 @@
 	const axisFormat = $derived((d: Date) => {
 		const p = (n: number) => String(n).padStart(2, '0');
 		const time = `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
-		return range === '1h' || range === '24h'
-			? time
-			: `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)} ${time}`;
+		const day = `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)}`;
+		// one point a day from 90 days on
+		if (range === '90d' || range === '365d') return day;
+		return range === '1h' || range === '24h' ? time : `${day} ${time}`;
 	});
 </script>
 

@@ -1,5 +1,6 @@
 // The certificates page: Caddy's certificates joined with the domains that need them, the job that
 // replaces one, and the removal of those that nothing uses.
+import { getRules } from '#lib/server/notify/events.js';
 import { agent } from '#lib/server/agent/client.js';
 import { getCaddyInfo } from '#lib/server/caddy/status.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -42,7 +43,12 @@ export async function listCertRows(): Promise<CertRow[] | null> {
 	// the wildcard certificates the panel got itself are listed with Caddy's own; the panel renews
 	// them RENEW_DAYS before their end and keeps why the last try failed
 	const own = new Map(listDnsCerts().map((r) => [r.name, r]));
-	return certRows([...certs, ...wildcardCertFiles()], tlsDomains(), Date.now()).map((row) => {
+	return certRows(
+		[...certs, ...wildcardCertFiles()],
+		tlsDomains(),
+		Date.now(),
+		getRules().certDays
+	).map((row) => {
 		if (!isWildcard(row.domain)) return row;
 		return {
 			...row,
@@ -92,7 +98,13 @@ export function firstCerts(row: Pick<SiteRow, 'id' | 'domains'>): Job {
 			const { certs } = await getCaddyInfo();
 			try {
 				for (const domain of domains) {
-					const state = certStatus({ tls: 'auto', domains: [domain], certs, now: Date.now() });
+					const state = certStatus({
+						tls: 'auto',
+						domains: [domain],
+						certs,
+						now: Date.now(),
+						warnDays: getRules().certDays
+					});
 					if (isWildcard(domain))
 						emit(`${domain}: the certificate is obtained through the DNS provider`);
 					else if (state.kind === 'valid') emit(`${domain} already has a certificate`);

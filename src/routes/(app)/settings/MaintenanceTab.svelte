@@ -1,5 +1,6 @@
 <script lang="ts">
 	// Settings › Maintenance: how long the panel keeps its own records and a way to prune them now.
+	import TextField from '#lib/components/app/TextField.svelte';
 	import { enhance } from '$app/forms';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
@@ -9,10 +10,12 @@
 	import {
 		LOG_KINDS,
 		LOG_LIMITS,
-		MAINTENANCE_TIME,
+		NIGHTLY_JOBS,
+		RELEASE_LIMIT,
 		RECORD_KINDS,
 		RECORD_LIMITS,
 		type LogKind,
+		type NightlyJob,
 		type RecordKind
 	} from '#lib/maintenance.js';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
@@ -31,6 +34,7 @@
 	type Values = Record<string, number>;
 	let {
 		values,
+		times,
 		status,
 		logs,
 		restores,
@@ -38,6 +42,8 @@
 	}: {
 		/** The saved limits, keyed by setting field. */
 		values: Values;
+		/** When the daily jobs run, `HH:MM`. */
+		times: Record<NightlyJob, string>;
 		status: RecordStatus[];
 		/** Disk use of the log files; null when the agent could not tell. */
 		logs: LogUsage | null;
@@ -58,7 +64,8 @@
 		loginAttempts: m.maintenance_kind_login_attempts,
 		backupRuns: m.maintenance_kind_backup_runs,
 		deploys: m.maintenance_kind_deploys,
-		metrics: m.maintenance_kind_metrics
+		metrics: m.maintenance_kind_metrics,
+		uptime: m.maintenance_kind_uptime
 	};
 	const helps: Record<RecordKind, () => string> = {
 		events: m.maintenance_help_events,
@@ -67,7 +74,16 @@
 		loginAttempts: m.maintenance_help_login_attempts,
 		backupRuns: m.maintenance_help_backup_runs,
 		deploys: m.maintenance_help_deploys,
-		metrics: m.maintenance_help_metrics
+		metrics: m.maintenance_help_metrics,
+		uptime: m.maintenance_help_uptime
+	};
+	const jobLabels: Record<NightlyJob, () => string> = {
+		maintenance: m.maintenance_time_cleanup,
+		updateCheck: m.maintenance_time_updates
+	};
+	const jobHelps: Record<NightlyJob, () => string> = {
+		maintenance: m.maintenance_time_cleanup_help,
+		updateCheck: m.maintenance_time_updates_help
 	};
 	const logLabels: Record<LogKind, () => string> = {
 		apps: m.maintenance_log_apps,
@@ -151,7 +167,7 @@
 
 <SectionCard
 	title={m.maintenance_limits_title()}
-	description={m.maintenance_limits_desc({ time: MAINTENANCE_TIME })}
+	description={m.maintenance_limits_desc({ time: times.maintenance })}
 >
 	<form
 		method="POST"
@@ -204,6 +220,41 @@
 						error={form?.fieldErrors?.[l.field]}
 					/>
 				{/each}
+			{/each}
+		</FieldGroup>
+		<FieldGroup
+			id="mt-releases"
+			title={m.maintenance_group_releases()}
+			description={m.maintenance_group_releases_desc()}
+		>
+			<NumberField
+				id="mt-appReleases"
+				name={RELEASE_LIMIT.field}
+				label={m.maintenance_field_releases()}
+				help={m.maintenance_help_releases()}
+				suffix={m.maintenance_unit_releases()}
+				min={RELEASE_LIMIT.min}
+				max={RELEASE_LIMIT.max}
+				value={fieldValue(RELEASE_LIMIT.field)}
+				error={form?.fieldErrors?.[RELEASE_LIMIT.field]}
+			/>
+		</FieldGroup>
+		<FieldGroup
+			id="mt-times"
+			title={m.maintenance_group_times()}
+			description={m.maintenance_group_times_desc()}
+		>
+			{#each NIGHTLY_JOBS as job (job)}
+				<TextField
+					id={`mt-time-${job}`}
+					name={job}
+					maxlength={5}
+					label={jobLabels[job]()}
+					help={jobHelps[job]()}
+					value={form?.values?.[job] ?? times[job]}
+					error={form?.fieldErrors?.[job]}
+					required
+				/>
 			{/each}
 		</FieldGroup>
 		<div>

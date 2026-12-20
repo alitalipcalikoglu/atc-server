@@ -14,4 +14,4 @@
 	{#snippet meta()}{m.uptime_page_desc()}{/snippet}
 </PageHeader>
 
-<UptimeList checks={data.checks} targets={data.targets} />
+<UptimeList checks={data.checks} targets={data.targets} keepDays={data.keepDays} />

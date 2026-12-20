@@ -23,6 +23,8 @@ vi.mock('#lib/server/notify/events.js', () => ({
 
 import { site, uptimeCheck, uptimeHour, uptimeSample } from './db/schema.js';
 import { createSite, siteInput } from './sites.js';
+import { DEFAULT_MAINTENANCE } from './maintenance-settings.js';
+import { setSetting } from './settings.js';
 import { renderText, say } from './notify/text.js';
 import {
 	createCheck,
@@ -46,6 +48,7 @@ import {
 	siteUrl,
 	syncChecks,
 	uptimeHistory,
+	uptimeRange,
 	uptimePercents,
 	urlProblem,
 	type Prober
@@ -429,6 +432,40 @@ describe('history', () => {
 			'30d': 60
 		});
 		expect(uptimeHistory(blog, '7d', state.db!, now).map((p) => p.up)).toEqual([0, 75]);
+	});
+
+	it('keeps the hours as long as the setting says, with the longer ranges to match', async () => {
+		syncChecks();
+		const now = new Date('2026-12-19T12:00:00Z');
+		const hour = (daysAgo: number, ok: number) =>
+			state
+				.db!.insert(uptimeHour)
+				.values({
+					checkId: blog,
+					at: new Date(now.getTime() - daysAgo * 86_400_000).toISOString(),
+					n: 4,
+					ok,
+					msSum: ok * 100
+				})
+				.run();
+		for (const [d, ok] of [
+			[10, 4],
+			[80, 2],
+			[200, 0]
+		] as const)
+			hour(d, ok);
+		expect(uptimeRange(blog, '90d', state.db!, now)).toMatchObject({
+			percent: 75,
+			points: [{ up: 50 }, { up: 100 }]
+		});
+		expect(uptimeRange(blog, '365d', state.db!, now).points).toHaveLength(3);
+		const left = () => state.db!.select().from(uptimeHour).all().length;
+		setSetting('maintenance', { ...DEFAULT_MAINTENANCE, uptimeDays: 90 }, state.db!);
+		await pruneSamples(state.db!, now);
+		expect(left()).toBe(2);
+		setSetting('maintenance', DEFAULT_MAINTENANCE, state.db!);
+		await pruneSamples(state.db!, now);
+		expect(left()).toBe(1);
 	});
 
 	// regression: the range started at the full hour before it, so the day's share held up to 59

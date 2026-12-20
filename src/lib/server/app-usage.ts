@@ -5,14 +5,13 @@ import { say } from '#lib/server/notify/text.js';
 import { listApps, type AppRow } from '#lib/server/apps.js';
 import { appProcesses } from '#lib/server/app-runtime.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { fire, resolve } from '#lib/server/notify/events.js';
+import { fire, getRules, resolve } from '#lib/server/notify/events.js';
 import { recentMemory, storeSamples, type Sample } from '#lib/server/usage.js';
 import { memoryToMb } from '#lib/apps.js';
+import { APP_MEMORY_CLEAR_POINTS } from '#lib/notifications.js';
 
 const MINUTE = 60_000;
-/** Memory above this share of the limit for MEMORY_WINDOW minutes in a row warns; below the lower one it clears. */
-export const MEMORY_WARN = 0.85;
-export const MEMORY_CLEAR = 0.75;
+/** Memory above the rule's share (`appMemoryPercent`) of the limit for this many minutes in a row warns. */
 export const MEMORY_WINDOW = 10;
 
 /** The app's restart limit in bytes, or null without one. */
@@ -30,6 +29,7 @@ export function evaluateMemory(
 	const since = new Date(now.getTime() - (MEMORY_WINDOW + 0.5) * MINUTE).toISOString();
 	const limited = apps.filter((a) => memoryLimit(a) !== null);
 	if (limited.length === 0) return;
+	const warn = getRules(db).appMemoryPercent;
 	// one query for every app with a limit, grouped here
 	const memory = recentMemory(
 		'app',
@@ -43,7 +43,7 @@ export function evaluateMemory(
 		const latest = recent.at(-1);
 		if (latest === undefined) continue;
 		const pct = Math.round((latest / limit) * 100);
-		if (recent.length >= MEMORY_WINDOW && recent.every((v) => v >= limit * MEMORY_WARN))
+		if (recent.length >= MEMORY_WINDOW && recent.every((v) => v >= (limit * warn) / 100))
 			fire(
 				'app.memory',
 				app.id,
@@ -52,14 +52,14 @@ export function evaluateMemory(
 					title: say('app_memory_high', { name: app.name, percent: pct }),
 					body: say('app_memory_high_body', {
 						limit: app.maxMemory ?? '',
-						warn: MEMORY_WARN * 100,
+						warn,
 						minutes: MEMORY_WINDOW
 					}),
 					data: { app: app.id, percent: pct }
 				},
 				{ db }
 			);
-		else if (latest < limit * MEMORY_CLEAR)
+		else if (latest < (limit * (warn - APP_MEMORY_CLEAR_POINTS)) / 100)
 			resolve(
 				'app.memory',
 				app.id,

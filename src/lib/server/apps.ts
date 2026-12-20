@@ -1,6 +1,7 @@
 // Hosted Node apps: one row per app, one unix user, one directory under /srv/apps/<id> with
 // releases/, shared/ and logs/. Secrets (env, deploy key) are encrypted at rest. Pure helpers are
 // exported for tests; everything that touches the server goes through the agent.
+import { APPS_DIR } from '#lib/shared/paths.js';
 import { removeRule } from '#lib/server/vpn/store.js';
 import { removeUsage } from '#lib/server/usage.js';
 import { and, asc, desc, eq, isNotNull, sql } from 'drizzle-orm';
@@ -15,9 +16,7 @@ import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 
 export type AppRow = typeof app.$inferSelect;
 export type DeployRow = typeof deploy.$inferSelect;
-export const APPS_DIR = '/srv/apps';
 export const PORT_RANGE = { min: 4000, max: 4999 } as const;
-export const KEEP_RELEASES = 5;
 
 export const gitUrl = z
 	.string()
@@ -386,6 +385,8 @@ const deploySummary = {
 	ref: deploy.ref,
 	error: deploy.error
 };
+/** As `limit` of listDeploySummaries: every record. */
+export const ALL_DEPLOYS = 10_000;
 export function listDeploySummaries(
 	targetId: string,
 	limit = 20,

@@ -1,8 +1,9 @@
 import argon2 from 'argon2';
+import { MIN_PASSWORD_LENGTH } from '#lib/security.js';
 import { BusyError } from '#lib/server/busy.js';
 import * as m from '#lib/paraglide/messages.js';
 
-export const PASSWORD_MIN = 12;
+export const PASSWORD_MIN = MIN_PASSWORD_LENGTH;
 export const PASSWORD_MAX = 128;
 
 const HASH_OPTIONS = { type: argon2.argon2id as 2, memoryCost: 65536, timeCost: 3, parallelism: 1 };

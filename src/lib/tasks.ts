@@ -48,6 +48,9 @@ export type TaskRunView = {
 export const TASK_USER = 'atc-task';
 export const TASK_HOME = '/var/lib/atc-task';
 
-/** The folder a new task of `user` starts in. */
-export const taskHome = (user: string): string =>
-	user === 'root' ? '/root' : user === TASK_USER ? TASK_HOME : `/home/${user}`;
+/**
+ * The folder a new task of `user` starts in: the home the server has for the user. The task user may
+ * not be made yet; any other unknown one gives none, and the field is filled in by hand.
+ */
+export const taskHome = (user: string, homes: Readonly<Record<string, string>>): string =>
+	homes[user] ?? (user === TASK_USER ? TASK_HOME : '');
