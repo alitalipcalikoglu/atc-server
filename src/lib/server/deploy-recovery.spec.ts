@@ -15,7 +15,7 @@ import {
 	tendRecoveries
 } from './deploy-recovery.js';
 
-const held = vi.hoisted(() => ({ db: null as unknown }));
+const held: { db: unknown } = vi.hoisted(() => ({ db: null }));
 vi.mock('./db/index.js', async (importActual) => ({
 	...(await importActual<object>()),
 	getDb: () => held.db
@@ -165,7 +165,7 @@ describe('deploys cut by a stop of the panel', () => {
 		expect(events()).toMatchObject([{ state: 'resolved' }]);
 	});
 
-	it('keeps what it noted first when the panel stops again in the middle', async () => {
+	it('keeps what it noted first when the panel stops again in the middle', () => {
 		cut(fresh, true, false);
 		noteCutDeploys(db, now);
 		closeDeploys();

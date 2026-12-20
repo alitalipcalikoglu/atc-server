@@ -194,7 +194,7 @@ export function withoutVersion(file, text) {
 /** A package file whose only change is the version (a release bump): no reason to run everything. */
 function onlyVersion(base, f) {
 	if (!/^package(-lock)?\.json$/.test(f) || !existsSync(f)) return false;
-	let before = '';
+	let before;
 	try {
 		before = git(['show', `${base}:${f}`]);
 	} catch {

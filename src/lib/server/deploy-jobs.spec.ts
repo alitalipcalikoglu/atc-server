@@ -11,8 +11,6 @@ import {
 	uploadAndDeploy
 } from './deploy-jobs.js';
 import type { DeployOutcome } from './deploy.js';
-import type { AppRow } from './apps.js';
-import type { AgentLike } from './agent/client.js';
 
 const db = createDb(':memory:');
 runMigrations(db);

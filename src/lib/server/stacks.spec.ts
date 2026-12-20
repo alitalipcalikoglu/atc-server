@@ -75,7 +75,7 @@ describe('deleteStack', () => {
 			}) as never
 		};
 		const removed = vi.fn();
-		const job = deleteStack(row as never, false, { forget, via, removed });
+		const job = deleteStack(row, false, { forget, via, removed });
 		const error = await follow(job, () => undefined).then(
 			() => null,
 			(e: Error) => e.message
