@@ -16,8 +16,15 @@ import { sameBackup } from '#lib/server/restore-item.js';
 import { panelPartSize } from '#lib/server/restore-panel.js';
 import { archiveRoot } from '#lib/server/archive.js';
 import { engineTitle } from '#lib/databases.js';
-import { PANEL_PARTS, type ArchiveView, type RestoreItem } from '#lib/restore.js';
-import type { PanelPart } from '#lib/restore.js';
+import { serverCopyOf } from '#lib/server/server-copy.js';
+import {
+	PANEL_PARTS,
+	SERVER_PARTS,
+	type ArchiveView,
+	type PanelPart,
+	type RestoreItem,
+	type ServerPart
+} from '#lib/restore.js';
 import * as m from '#lib/paraglide/messages.js';
 
 const partNames: Record<PanelPart, () => string> = {
@@ -39,6 +46,17 @@ const partDetails: Record<PanelPart, () => string> = {
 	vpn: m.restore_part_vpn_desc,
 	dns: m.restore_part_dns_desc,
 	templates: m.restore_part_templates_desc
+};
+
+const serverNames: Record<ServerPart, () => string> = {
+	firewall: m.restore_server_firewall,
+	ssh: m.restore_server_ssh,
+	fail2ban: m.restore_server_fail2ban
+};
+const serverDetails: Record<ServerPart, () => string> = {
+	firewall: m.restore_server_firewall_desc,
+	ssh: m.restore_server_ssh_desc,
+	fail2ban: m.restore_server_fail2ban_desc
 };
 
 /** An opened backup whose folder is still there. */
@@ -115,6 +133,17 @@ export async function loadArchive(run: BackupRunRow): Promise<ArchiveView> {
 					id: part,
 					name: partNames[part](),
 					detail: partDetails[part](),
+					exists: true,
+					blocked: null
+				});
+		const server = serverCopyOf(archive.db);
+		for (const part of SERVER_PARTS)
+			if (server?.[part])
+				items.push({
+					kind: 'server',
+					id: part,
+					name: serverNames[part](),
+					detail: serverDetails[part](),
 					exists: true,
 					blocked: null
 				});

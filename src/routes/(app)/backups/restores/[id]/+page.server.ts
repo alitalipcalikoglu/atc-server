@@ -1,12 +1,12 @@
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
-import { invalid, startAudited, type Outcome } from '#lib/server/action-kit.js';
+import { errMessage, invalid, startAudited, type Outcome } from '#lib/server/action-kit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { parseForm } from '#lib/server/forms.js';
-import { restoreItem } from '#lib/server/restore-item.js';
+import { restoreAll, restoreItem } from '#lib/server/restore-item.js';
 import { loadArchive, openedBackup } from '#lib/server/restore-view.js';
 import { REFRESH } from '#lib/refresh.js';
-import { RESTORE_KINDS } from '#lib/restore.js';
+import { inWhole, RESTORE_KINDS, RESTORE_TABS } from '#lib/restore.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -18,8 +18,8 @@ export const load: PageServerLoad = async (event) => {
 	const run = runOf(event.params.id);
 	if (!run) error(404);
 	const tab = z
-		.enum(RESTORE_KINDS)
-		.catch('site')
+		.enum(RESTORE_TABS)
+		.catch('all')
 		.parse(event.url.searchParams.get('tab') ?? undefined);
 	const view = await loadArchive(run).then(
 		(v) => ({ ...v, failed: null }),
@@ -47,6 +47,24 @@ const fields = z
 	.strict();
 
 export const actions: Actions = {
+	placeAll: async (event): Promise<Outcome> => {
+		requireSudo(event);
+		const parsed = await parseForm(event.request, z.object({}).strict());
+		const run = runOf(event.params.id);
+		if (!parsed.data || !run) return invalid('placeAll', m.restore_error_invalid());
+		const view = await loadArchive(run).catch((e: unknown) => errMessage(e));
+		if (typeof view === 'string') return invalid('placeAll', view);
+		const items = view.items.filter(inWhole);
+		if (items.length === 0) return invalid('placeAll', m.restore_empty_title());
+		return startAudited(
+			event,
+			'backups',
+			'place-all',
+			String(items.length),
+			() => restoreAll(run, items, event.locals.user!.username),
+			m.restore_running()
+		);
+	},
 	place: async (event): Promise<Outcome> => {
 		requireSudo(event);
 		const parsed = await parseForm(event.request, fields);

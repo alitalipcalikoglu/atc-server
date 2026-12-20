@@ -124,6 +124,43 @@ export const settingSchemas = {
 			check: z.number().nullable()
 		})
 	}),
+	/** Firewall, SSH and fail2ban as the last backup found them (server-copy.ts); null: not there. */
+	server_copy: z.object({
+		firewall: z
+			.object({
+				active: z.boolean(),
+				rules: z.array(
+					z.object({
+						to: z.string(),
+						action: z.string(),
+						direction: z.string(),
+						from: z.string(),
+						v6: z.boolean(),
+						comment: z.string().nullable(),
+						ports: z.string().optional()
+					})
+				)
+			})
+			.nullable(),
+		ssh: z
+			.object({
+				port: z.number().int(),
+				permitRootLogin: z.string(),
+				passwordAuthentication: z.boolean()
+			})
+			.nullable(),
+		fail2ban: z
+			.object({
+				active: z.boolean(),
+				config: z.object({
+					maxretry: z.number().int(),
+					findtime: z.string(),
+					bantime: z.string(),
+					ignoreip: z.array(z.string())
+				})
+			})
+			.nullable()
+	}),
 	/** What a running backup has stopped; left over, the panel starts it again when it starts. */
 	backup_paused: z.object({
 		since: z.string(),

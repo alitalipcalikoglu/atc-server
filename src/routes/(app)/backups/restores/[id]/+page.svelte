@@ -17,25 +17,29 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { formatDateTime } from '#lib/format.js';
 	import { href } from '#lib/href.js';
-	import { RESTORE_KINDS, type RestoreItem } from '#lib/restore.js';
+	import { RESTORE_TABS, type RestoreItem } from '#lib/restore.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import RestoreAllTab from './RestoreAllTab.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
-	const tabLabels = {
+	const kindLabels = {
 		site: m.restore_tab_site,
 		app: m.restore_tab_app,
 		database: m.restore_tab_database,
 		docker: m.restore_tab_docker,
-		panel: m.restore_tab_panel
+		panel: m.restore_tab_panel,
+		server: m.restore_tab_server
 	};
+	const tabLabels = { all: m.restore_tab_all, ...kindLabels };
 	const descriptions = {
 		site: m.restore_desc_site,
 		app: m.restore_desc_app,
 		database: m.restore_desc_database,
 		docker: m.restore_desc_docker,
-		panel: m.restore_desc_panel
+		panel: m.restore_desc_panel,
+		server: m.restore_desc_server
 	};
 	let query = $state('');
 	let jobId = $state<string | null>(null);
@@ -47,9 +51,11 @@
 	const effect = (i: RestoreItem): string =>
 		i.kind === 'panel'
 			? m.restore_confirm_panel({ name: i.name })
-			: i.exists
-				? m.restore_confirm_replace({ name: i.name })
-				: m.restore_confirm_new({ name: i.name });
+			: i.kind === 'server'
+				? m.restore_confirm_server({ name: i.name })
+				: i.exists
+					? m.restore_confirm_replace({ name: i.name })
+					: m.restore_confirm_new({ name: i.name });
 </script>
 
 <PageTitle section={`${tabLabels[data.tab]()} · ${m.restore_title()} · ${m.nav_backups()}`} />
@@ -78,67 +84,76 @@
 	{/if}
 {/snippet}
 
-<PageTabs tabs={RESTORE_KINDS} labels={tabLabels} value={data.tab}>
+<PageTabs tabs={RESTORE_TABS} labels={tabLabels} value={data.tab}>
 	{#snippet children(t: keyof typeof tabLabels)}
-		<SectionCard title={tabLabels[t]()} description={descriptions[t]()} layout="stack">
-			{#snippet tools()}
-				<SearchField
-					id="restore-search"
-					label={m.restore_search()}
-					count={items.length}
-					bind:value={query}
-				/>
-				<RefreshButton scope="backups" />
-			{/snippet}
-			{#if data.failed}
-				<FormError title={m.restore_load_error()} message={data.failed} />
-			{:else}
-				<RecordTable
-					label={tabLabels[t]()}
-					testid="restore-items"
-					{items}
-					{query}
-					match={(i: RestoreItem) => [i.name, i.id, i.detail]}
-					rowKey={(i: RestoreItem) => i.id}
-					row={(i: RestoreItem) => ({
-						'data-testid': 'restore-item',
-						'data-id': i.id,
-						'data-blocked': i.blocked !== null
-					})}
-					empty={{
-						icon: ArchiveIcon,
-						title: m.restore_empty_title(),
-						description: m.restore_empty_desc()
-					}}
-					columns={[
-						{ label: m.restore_col_name(), wrap: true, cell: nameCell },
-						{
-							label: m.restore_col_detail(),
-							hideBelow: 'md',
-							wrap: true,
-							muted: true,
-							text: (i: RestoreItem) => i.detail
-						},
-						{ label: m.restore_col_state(), hideBelow: 'sm', cell: stateCell }
-					]}
-				>
-					{#snippet actions(i: RestoreItem)}
-						<Button
-							variant="outline"
-							class="tap"
-							disabled={i.blocked !== null}
-							onclick={() => {
-								chosen = i;
-								newerImages = false;
-								asking = true;
-							}}
-						>
-							{m.restore_button()}
-						</Button>
-					{/snippet}
-				</RecordTable>
-			{/if}
-		</SectionCard>
+		{#if t === 'all'}
+			<RestoreAllTab
+				items={data.items}
+				labels={kindLabels}
+				failed={data.failed}
+				onjob={(id: string) => (jobId = id)}
+			/>
+		{:else}
+			<SectionCard title={tabLabels[t]()} description={descriptions[t]()} layout="stack">
+				{#snippet tools()}
+					<SearchField
+						id="restore-search"
+						label={m.restore_search()}
+						count={items.length}
+						bind:value={query}
+					/>
+					<RefreshButton scope="backups" />
+				{/snippet}
+				{#if data.failed}
+					<FormError title={m.restore_load_error()} message={data.failed} />
+				{:else}
+					<RecordTable
+						label={tabLabels[t]()}
+						testid="restore-items"
+						{items}
+						{query}
+						match={(i: RestoreItem) => [i.name, i.id, i.detail]}
+						rowKey={(i: RestoreItem) => i.id}
+						row={(i: RestoreItem) => ({
+							'data-testid': 'restore-item',
+							'data-id': i.id,
+							'data-blocked': i.blocked !== null
+						})}
+						empty={{
+							icon: ArchiveIcon,
+							title: m.restore_empty_title(),
+							description: m.restore_empty_desc()
+						}}
+						columns={[
+							{ label: m.restore_col_name(), wrap: true, cell: nameCell },
+							{
+								label: m.restore_col_detail(),
+								hideBelow: 'md',
+								wrap: true,
+								muted: true,
+								text: (i: RestoreItem) => i.detail
+							},
+							{ label: m.restore_col_state(), hideBelow: 'sm', cell: stateCell }
+						]}
+					>
+						{#snippet actions(i: RestoreItem)}
+							<Button
+								variant="outline"
+								class="tap"
+								disabled={i.blocked !== null}
+								onclick={() => {
+									chosen = i;
+									newerImages = false;
+									asking = true;
+								}}
+							>
+								{m.restore_button()}
+							</Button>
+						{/snippet}
+					</RecordTable>
+				{/if}
+			</SectionCard>
+		{/if}
 	{/snippet}
 </PageTabs>
 

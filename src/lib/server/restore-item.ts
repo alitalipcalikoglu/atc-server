@@ -1,7 +1,8 @@
 // Puts one item of an opened backup back where it belongs: checks first, the current one is set
 // aside, the one from the backup takes its place with its records and links, and only when it works
 // is the old one deleted. Anything that fails on the way brings the old state back.
-import { withArchive } from '#lib/server/archive.js';
+import { errMessage } from '#lib/server/action-kit.js';
+import { withArchive, type Archive } from '#lib/server/archive.js';
 import { getRepo } from '#lib/server/backup-repos.js';
 import {
 	agentOf,
@@ -19,7 +20,9 @@ import { restoreDatabaseItem, restoreDockerItem } from '#lib/server/restore-dock
 import { restoreApp, restoreSite } from '#lib/server/restore-files.js';
 import { restorePanelPart } from '#lib/server/restore-panel.js';
 import { Undo } from '#lib/server/undo.js';
-import { PANEL_PARTS, type RestoreKind } from '#lib/restore.js';
+import { JOB_STOPPED } from '#lib/jobs.js';
+import { putServerPart, serverCopyOf } from '#lib/server/server-copy.js';
+import { PANEL_PARTS, SERVER_PARTS, type PanelPart, type RestoreKind } from '#lib/restore.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import type { Runners } from '#lib/server/deploy-jobs.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -69,84 +72,157 @@ const work: Record<RestoreKind, (ctx: RestoreContext, id: string) => Promise<voi
 		const part = PANEL_PARTS.find((p) => p === id);
 		if (!part) throw new Error(m.restore_error_gone());
 		return restorePanelPart(ctx, part);
+	},
+	server: (ctx, id) => {
+		const part = SERVER_PARTS.find((p) => p === id);
+		if (!part) throw new Error(m.restore_error_gone());
+		return putServerPart(part, serverCopyOf(ctx.archive.db), ctx.emit);
 	}
 };
 
 type Deps = { db?: Db; agent?: AgentLike; runners?: Runners; now?: () => Date };
 export const RESTORE_ITEM_JOB = 'backup.restore-item';
 
-export function restoreItem(
-	run: BackupRunRow,
-	item: { kind: RestoreKind; id: string; newerImages?: boolean },
-	actor: string,
-	deps: Deps = {}
-): Job {
+type Item = { kind: RestoreKind; id: string; newerImages?: boolean };
+type Opened = {
+	run: BackupRunRow;
+	archive: Archive;
+	actor: string;
+	deps: Deps;
+	emit: (line: string) => void;
+	signal: AbortSignal;
+};
+
+/** One item back in its place, as a run of its own; it is all there afterwards or all as before. */
+async function place(o: Opened, item: Item): Promise<{ ok: true }> {
+	const { run, archive, emit, deps } = o;
 	const db = deps.db ?? getDb();
 	const now = deps.now ?? (() => new Date());
-	const a = deps.agent ?? defaultAgent;
-	const restic = agentOf(deps);
+	const repo = run.repoId ? getRepo(run.repoId, db) : null;
+	const needsRepo = item.kind === 'database' || item.kind === 'docker';
+	const all = needsRepo && repo ? await listSnapshots(repo, [], { db, agent: deps.agent }) : [];
+	const undo = new Undo();
+	const ctx: RestoreContext = {
+		archive,
+		db,
+		a: deps.agent ?? defaultAgent,
+		restic: agentOf(deps),
+		repo,
+		snapshots: sameBackup(all, run.snapshotId ?? ''),
+		actor: o.actor,
+		newerImages: item.newerImages ?? false,
+		stamp: releaseName(now()),
+		emit,
+		undo,
+		finish: [],
+		runners: deps.runners ?? defaultRunners
+	};
+	const kind = `place:${item.kind}:${item.id}`;
+	const { result } = await recorded(
+		{ db, now, signal: o.signal },
+		run.repoId ?? '',
+		kind,
+		'manual',
+		async () => {
+			try {
+				await work[item.kind](ctx, item.id);
+			} catch (e) {
+				emit(`!! ${errMessage(e)}`);
+				const failed = await undo.rollback(emit);
+				if (failed.length)
+					throw new Error(
+						m.restore_error_undo({ error: errMessage(e), steps: failed.join('; ') }),
+						{ cause: e }
+					);
+				throw e;
+			} finally {
+				invalidateListings();
+			}
+			for (const step of ctx.finish)
+				await step().catch((e: unknown) => emit(`-- cleanup: ${errMessage(e)}`));
+			return { result: { ok: true as const }, record: { snapshotId: run.snapshotId } };
+		}
+	);
+	return result;
+}
+
+export function restoreItem(run: BackupRunRow, item: Item, actor: string, deps: Deps = {}): Job {
 	return startJob(
 		RESTORE_ITEM_JOB,
 		(emit, signal) =>
 			withArchive(
 				run,
 				async (archive) => {
-					const repo = run.repoId ? getRepo(run.repoId, db) : null;
-					const needsRepo = item.kind === 'database' || item.kind === 'docker';
-					const all =
-						needsRepo && repo ? await listSnapshots(repo, [], { db, agent: deps.agent }) : [];
-					const undo = new Undo();
-					const ctx: RestoreContext = {
-						archive,
-						db,
-						a,
-						restic,
-						repo,
-						snapshots: sameBackup(all, run.snapshotId ?? ''),
-						actor,
-						newerImages: item.newerImages ?? false,
-						stamp: releaseName(now()),
-						emit,
-						undo,
-						finish: [],
-						runners: deps.runners ?? defaultRunners
-					};
-					const kind = `place:${item.kind}:${item.id}`;
-					const { result } = await recorded(
-						{ db, now, signal },
-						run.repoId ?? '',
-						kind,
-						'manual',
-						async () => {
-							try {
-								await work[item.kind](ctx, item.id);
-							} catch (e) {
-								emit(`!! ${e instanceof Error ? e.message : String(e)}`);
-								const failed = await undo.rollback(emit);
-								if (failed.length)
-									throw new Error(
-										m.restore_error_undo({
-											error: e instanceof Error ? e.message : String(e),
-											steps: failed.join('; ')
-										}),
-										{ cause: e }
-									);
-								throw e;
-							} finally {
-								invalidateListings();
-							}
-							for (const step of ctx.finish)
-								await step().catch((e: unknown) =>
-									emit(`-- cleanup: ${e instanceof Error ? e.message : String(e)}`)
-								);
-							return { result: { ok: true }, record: { snapshotId: run.snapshotId } };
-						}
-					);
+					const result = await place({ run, archive, actor, deps, emit, signal }, item);
 					emit('== done');
 					return result;
 				},
-				a
+				deps.agent ?? defaultAgent
 			),
 		{ exclusive: true }
+	);
+}
+
+/**
+ * What comes first is what the rest needs: the panel's settings, the Git accounts sites and apps are
+ * fetched with, databases and containers before the apps that use them, sites after the apps they
+ * lead to. Checks, channels and tasks come last, so nothing is watched or run half restored.
+ */
+const ORDER: readonly (RestoreKind | `panel:${PanelPart}`)[] = [
+	'panel:settings',
+	'panel:git',
+	'panel:templates',
+	'database',
+	'docker',
+	'app',
+	'site',
+	// the wildcard certificates of the sites that are there now
+	'panel:dns',
+	'panel:vpn',
+	'panel:notifications',
+	'panel:uptime',
+	'panel:tasks'
+];
+export const inOrder = <T extends { kind: RestoreKind; id: string }>(items: readonly T[]): T[] => {
+	const rank = (i: T) =>
+		ORDER.findIndex((o) => o === i.kind || (i.kind === 'panel' && o === `panel:${i.id}`));
+	return items
+		.map((i, at) => ({ i, at }))
+		.sort((a, b) => rank(a.i) - rank(b.i) || a.at - b.at)
+		.map(({ i }) => i);
+};
+
+/**
+ * Everything of an opened backup, one after the other. One that fails is put back as it was and the
+ * rest goes on: on a new server nine of ten are worth more than none. A stop ends it between two.
+ */
+export function restoreAll(
+	run: BackupRunRow,
+	items: readonly (Item & { name: string })[],
+	actor: string,
+	deps: Deps = {}
+): Job {
+	return startJob(
+		RESTORE_ITEM_JOB,
+		(emit, signal) =>
+			withArchive(
+				run,
+				async (archive) => {
+					const failed: string[] = [];
+					const list = inOrder(items);
+					for (const [n, item] of list.entries()) {
+						if (signal.aborted) throw new Error(JOB_STOPPED);
+						emit(`== ${n + 1}/${list.length} ${item.name}`);
+						await place({ run, archive, actor, deps, emit, signal }, item).catch((e: unknown) => {
+							failed.push(`${item.name}: ${errMessage(e)}`);
+						});
+					}
+					emit(m.restore_all_summary({ done: list.length - failed.length, total: list.length }));
+					if (failed.length) throw new Error(m.restore_all_failed({ list: failed.join(' · ') }));
+					return { ok: true };
+				},
+				deps.agent ?? defaultAgent
+			),
+		{ exclusive: true, cancellable: true }
 	);
 }
