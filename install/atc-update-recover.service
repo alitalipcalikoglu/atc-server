@@ -1,0 +1,14 @@
+[Unit]
+Description=ATC Server: finish or roll back an update cut off by a power loss
+Documentation=https://github.com/alitalipcalikoglu/atc-server
+# before anything runs a release: the record says which one that must be
+After=local-fs.target
+Before=atc-agent.service atc-panel.service pm2-root.service caddy.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/atc-server/bin/atc-update-recover
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target

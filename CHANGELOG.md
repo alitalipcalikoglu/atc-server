@@ -4,6 +4,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Düzeltilenler
+
+- Güncelleme ortasındaki bir elektrik kesintisi ya da çökme sunucuyu yarım bir sürümde bırakabiliyordu: geri dönüş yalnızca çalışan betiğe bağlıydı ve betik kesilince hiç çalışmıyordu. Artık geçişten önce diske eşitlenmiş bir güncelleme kaydı yazılıyor (önceki sürüm, yeni sürüm, yapılandırma ve Caddy ayarının kopyası, veritabanı kopyasının yeri; `/var/lib/atc-server/.update`). Açılışta `atc-update-recover` servisi, panel, ajan ve Caddy başlamadan önce yarım kalan güncellemeyi bitiriyor ya da önceki sürüme geri döndürüyor. Etkin sürüm bağlantısı da tek adımda değişiyor; kesinti artık "etkin sürüm yok" durumu bırakamıyor.
+
 ### Güvenlik
 
 - İlk kurulum artık çalıştırılmadan önce doğrulanabiliyor. Her sürüm, `install.sh`'i SHA-256 özeti (`install.sh.sha256`) ve yayıncı imzasıyla (`install.sh.sig`) birlikte yayınlıyor; yayın iş akışı ikisini de üretip doğruluyor. README ve `docs/KURULUM.md`, betiği indirip özetini ve imzasını denetledikten sonra çalıştırmayı adım adım anlatıyor; yayıncı anahtarlarının listesi de orada. Anahtar değişimi bu listeyi de güncelliyor. Önceden `curl … | bash` ile gelen betik hiçbir şeyle karşılaştırılamıyordu.

@@ -166,6 +166,8 @@ Kurulum ve güncelleme, çalışan sürümü korur:
 - Yeni sürüm önce veritabanının bir kopyasıyla ayrı bir portta denenir. Açılmazsa etkin sürüm hiç değişmez.
 - Geçişten sonraki adımlardan biri başarısız olursa önceki sürüme, önceki ayarlara ve gerekirse güncelleme öncesi veritabanına dönülür. Bu adımlar systemd birimleri, yapılandırma, servislerin yeniden başlatılması ve Caddy'dir.
 - Sağlık denetiminde panelin yanında root ajanının aynı sürümle cevap vermesi, temel bir yönetim işlemini yapabilmesi ve Caddy'nin çalışması da aranır.
+- Geçişten hemen önce diske bir güncelleme kaydı yazılır: önceki sürüm, yeni sürüm, yapılandırmanın ve Caddy ayarının kopyası, veritabanı kopyasının yeri (`/var/lib/atc-server/.update`). Güncelleme bitince kayıt silinir.
+- Güncelleme ortasında elektrik kesilir ya da sunucu çökerse, açılışta `atc-update-recover` servisi panel, ajan ve Caddy'den önce çalışır ve kaydı okur. Yeni sürüm sağlık denetiminden geçmemişse önceki sürüme, onun birimlerine, ayarlarına ve gerekirse güncelleme öncesi veritabanına döner. Geçmişse yalnızca kalan temizliği yapar ve yeni sürümde kalır. Yarım kalmış paket klasörleri de silinir. Ne yapıldığı `journalctl -u atc-update-recover` ile görülür.
 
 Kurulum, güncelleme ve `npm run restore` aynı anda yalnızca bir tane çalışır. İkincisi "başka bir kurulum, güncelleme ya da geri yükleme sürüyor" diyerek hemen durur.
 
@@ -178,6 +180,7 @@ Kurulum, güncelleme ve `npm run restore` aynı anda yalnızca bir tane çalış
 | `/etc/atc-server/panel.env`, `agent.env` | Yapılandırma; elle düzenlenmez, kurulum betiği yazar |
 | `/var/lib/atc-server` | Veritabanı, yüklemeler, yedekler |
 | `/run/atc-server/agent.sock` | Panel ile root agent arasındaki soket |
+| `/var/lib/atc-server/.update` | Süren bir güncellemenin kaydı; güncelleme bitince silinir |
 
 ## 11. Sorun giderme
 

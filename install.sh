@@ -232,19 +232,28 @@ fi
 # From the switch on, any failure (units, configuration, services, Caddy, health) goes back to the
 # release that ran: its units, its Caddy override, the configuration from before and, when the new
 # release changed the schema, the database.
+# A power cut cannot use the trap: the switch is recorded on disk first (install/update-txn.sh, the
+# record under $DATA_DIR/.update with these copies), and atc-update-recover.service finishes it or
+# goes back at the next boot.
+install -m 0755 "$stage/install/update-txn.sh" "$APP_DIR/bin/atc-update-recover"
+install -m 0644 "$stage/install/atc-update-recover.service" /etc/systemd/system/atc-update-recover.service
+systemctl daemon-reload
+systemctl enable atc-update-recover.service >/dev/null 2>&1 || true
+ATC_TXN_LIB=1 . "$stage/install/update-txn.sh"
 CONF_BEFORE=""
 CADDY_BEFORE=""
 if [ -n "$PREV" ]; then
-	CONF_BEFORE="$(mktemp -d "$DATA_DIR/.conf-before.XXXXXX")"
-	cp -a "$CONF_DIR/." "$CONF_BEFORE/"
-	CADDY_BEFORE="$CONF_BEFORE/.caddy-override.conf"
-	cp -a /etc/systemd/system/caddy.service.d/atc.conf "$CADDY_BEFORE" 2>/dev/null || CADDY_BEFORE=""
+	txn_begin "$PREV" "$release" "$version" "$SNAPSHOT" "$(schema_changed "$PREV" "$stage" && echo 1 || echo 0)" \
+		|| die "güncelleme kaydı diske yazılamadı; etkin sürüm değişmedi."
+	CONF_BEFORE="$TXN_DIR/conf"
+	CADDY_BEFORE="$TXN_DIR/caddy.conf"
+	[ -f "$CADDY_BEFORE" ] || CADDY_BEFORE=""
 fi
 switch_back() {
 	local rc=$? prev_version
 	trap - EXIT
 	set +e
-	[ "$rc" = 0 ] && { [ -n "$CONF_BEFORE" ] && rm -rf "$CONF_BEFORE"; return 0; }
+	[ "$rc" = 0 ] && { [ -n "$CONF_BEFORE" ] && txn_end; return 0; }
 	if [ -z "$PREV" ] || [ ! -d "$PREV" ]; then
 		journalctl -u atc-panel -n 30 --no-pager >&2
 		exit "$rc"
@@ -252,12 +261,13 @@ switch_back() {
 	prev_version="$(node -p "require('$PREV/package.json').version" 2>/dev/null || echo ?)"
 	log "$version kurulamadı; $prev_version sürümüne dönülüyor"
 	journalctl -u atc-panel -n 30 --no-pager >&2
-	ln -sfn "$PREV" "$APP_DIR/current"
+	txn_phase rolling_back
+	point_current "$PREV" "$APP_DIR"
 	install -m 0644 "$PREV/install/atc-agent.service" /etc/systemd/system/atc-agent.service
 	install -m 0644 "$PREV/install/atc-panel.service" /etc/systemd/system/atc-panel.service
 	install -m 0644 "$PREV/install/pm2-root.service" /etc/systemd/system/pm2-root.service 2>/dev/null
 	[ -n "$CADDY_BEFORE" ] && install -m 0644 "$CADDY_BEFORE" /etc/systemd/system/caddy.service.d/atc.conf
-	cp -a "$CONF_BEFORE/." "$CONF_DIR/" && rm -f "$CONF_DIR/.caddy-override.conf"
+	cp -a "$CONF_BEFORE/." "$CONF_DIR/"
 	systemctl daemon-reload
 	# the new release's migrations may have changed the schema the old one reads
 	if [ -n "$SNAPSHOT" ] && schema_changed "$PREV" "$release"; then
@@ -268,10 +278,12 @@ switch_back() {
 	fi
 	systemctl restart atc-agent atc-panel
 	systemctl restart caddy
+	sync
 	if healthy "$prev_version"; then
-		rm -rf "$CONF_BEFORE"
+		txn_end
 		printf '\033[1;31mHATA:\033[0m %s\n' "$version kurulamadı; $prev_version sürümüne dönüldü." >&2
 	else
+		txn_phase rolled_back
 		printf '\033[1;31mHATA:\033[0m %s\n' "$version kurulamadı ve $prev_version da açılamadı (journalctl -u atc-panel); önceki ayarlar: $CONF_BEFORE" >&2
 	fi
 	exit "$rc"
@@ -283,11 +295,15 @@ healthy() { # healthy <version> [deep]
 	for _ in $(seq 1 45); do sleep 2; answers "$panel_port" "$1" "${2:-}" && return 0; done
 	return 1
 }
-# scripts/install-rollback-check.sh fails a step on purpose
-fail_point() { [ "${ATC_FAIL_AFTER_SWITCH:-}" != "$1" ] || die "test: $1 failed on purpose"; }
+# scripts/install-rollback-check.sh fails a step on purpose, or cuts the run there like a power loss
+# (no trap runs: the boot-time recovery has to set it right)
+fail_point() {
+	[ "${ATC_FAIL_AFTER_SWITCH:-}" != "$1" ] || die "test: $1 failed on purpose"
+	[ "${ATC_CUT_AFTER_SWITCH:-}" != "$1" ] || kill -9 $$
+}
 trap switch_back EXIT
 mv "$stage" "$release"
-ln -sfn "$release" "$APP_DIR/current"
+point_current "$release" "$APP_DIR"
 
 
 log "systemd birimleri"
@@ -336,10 +352,13 @@ panel_port="$(sed -n 's/^PORT=//p' "$CONF_DIR/panel.env" | head -1)"
 panel_port="${panel_port:-3900}"
 healthy "$version" deep || die "panel $version sağlıklı açılmadı (journalctl -u atc-panel)."
 trap - EXIT
-[ -n "$CONF_BEFORE" ] && rm -rf "$CONF_BEFORE"
+# the new release on disk before the record says it answered; a cut from here on keeps it
+sync
+txn_phase healthy
 # only now: until the new release answered, the one before is the way back (an update that calls
 # this may still switch back to it after its own check, so it stays too)
 bash "$release/install/prune-releases.sh" "$APP_DIR" 3 ${PREV:+"$PREV"}
+txn_end
 log "Panel $version sağlıklı"
 (cd "$release" && node scripts/doctor.mjs) || true
 (cd "$release" && node scripts/setup.mjs --print-setup-token)
