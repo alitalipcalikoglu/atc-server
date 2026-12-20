@@ -3,7 +3,9 @@
 // APP_KEY, in `store_install`, so an update can write the file again with the template's new version.
 import { randomBytes } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
+import { appName } from '#lib/brand.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
+import { getSetting } from '#lib/server/settings.js';
 import { stack, storeInstall, storeTemplate } from '#lib/server/db/schema.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { listContainers } from '#lib/server/docker.js';
@@ -79,6 +81,9 @@ export function builtinTemplates(): StoreTemplate[] {
 }
 export const builtinCount = (): number => Object.keys(builtinJson).length;
 
+/** The built-in templates go by the app name set in the general settings. */
+const brandName = (db: Db): string => appName(getSetting('app_name', db));
+
 export type SourcedTemplate = { source: StoreSource; sourceName: string; template: StoreTemplate };
 
 type Parsed = { key: string; list: SourcedTemplate[]; byRef: Map<string, SourcedTemplate> };
@@ -114,7 +119,7 @@ function parsed(db: Db): Parsed {
 }
 
 /** Every template of every source, built-in first. */
-export function allTemplates(db: Db = getDb(), builtinName = 'ATC Server'): SourcedTemplate[] {
+export function allTemplates(db: Db = getDb(), builtinName = brandName(db)): SourcedTemplate[] {
 	return parsed(db).list.map((t) =>
 		t.source === 'builtin' ? { ...t, sourceName: builtinName } : t
 	);
@@ -166,7 +171,7 @@ export function searchStore(
 	locale: string,
 	{ q, category, page }: StoreQuery,
 	db: Db = getDb(),
-	builtinName = 'ATC Server'
+	builtinName = brandName(db)
 ): StorePage {
 	const list = parsed(db).list;
 	const categories = STORE_CATEGORIES.filter((c) => list.some((t) => t.template.category === c));

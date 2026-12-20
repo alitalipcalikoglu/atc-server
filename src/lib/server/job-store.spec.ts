@@ -12,6 +12,7 @@ import { JOB_INTERRUPTED } from '#lib/jobs.js';
 import { deploy, jobQueue } from './db/schema.js';
 import {
 	enqueue,
+	finishQueued,
 	isQueued,
 	QUEUE_MAX_ATTEMPTS,
 	queueBackoffMs,
@@ -106,7 +107,43 @@ describe('queued work', () => {
 		restart();
 		expect(resumeQueueOnBoot()).toBe(1);
 		expect(started).toEqual(['blog']);
+		// kept while the job it started runs, gone once it ended
+		expect(isQueued('deploy:site:blog')).toBe(true);
+		finishQueued('deploy:site:blog');
 		expect(isQueued('deploy:site:blog')).toBe(false);
+	});
+
+	// regression: the entry went as soon as its job started; a stop of the panel during that job
+	// lost the work (the job ended "interrupted" and nothing started it again)
+	it('starts work again at boot whose job the stop of the panel cut short', () => {
+		const started: string[] = [];
+		registerQueueHandler('cut', z.object({ id: z.string() }), ({ id }) => void started.push(id));
+		enqueue('deploy:app:shop', 'cut', { id: 'shop' });
+		expect(startQueued('deploy:app:shop')).toBe(true);
+		expect(state.db!.select().from(jobQueue).get()).toMatchObject({ status: 'running' });
+		restart();
+		expect(resumeQueueOnBoot()).toBe(1);
+		expect(started).toEqual(['shop', 'shop']);
+	});
+
+	// regression: a push while its target deployed was merged into the running deploy, which had
+	// read the commit before the push came
+	it('runs work once more that was asked for while it ran, and only once', () => {
+		const started: string[] = [];
+		registerQueueHandler(
+			'again',
+			z.object({ n: z.number() }),
+			({ n }) => void started.push(String(n))
+		);
+		enqueue('deploy:app:shop', 'again', { n: 1 });
+		startQueued('deploy:app:shop');
+		expect(enqueue('deploy:app:shop', 'again', { n: 2 })).toBe(true);
+		expect(enqueue('deploy:app:shop', 'again', { n: 3 })).toBe(false);
+		expect(state.db!.select().from(jobQueue).get()).toMatchObject({ status: 'again' });
+		expect(finishQueued('deploy:app:shop')).toBe(true);
+		expect(started).toEqual(['1', '2']);
+		expect(finishQueued('deploy:app:shop')).toBe(false);
+		expect(isQueued('deploy:app:shop')).toBe(false);
 	});
 
 	// regression (user report): the entry left the table before its handler ran, so a start that
@@ -129,7 +166,10 @@ describe('queued work', () => {
 		expect(state.db!.select().from(jobQueue).get()).toMatchObject({ attempts: 2 });
 		expect(retryQueued(undefined, new Date(t0.getTime() + 60 * 60_000))).toBe(1);
 		expect(started).toEqual(['shop']);
-		expect(isQueued('deploy:app:shop')).toBe(false);
+		expect(state.db!.select().from(jobQueue).get()).toMatchObject({
+			status: 'running',
+			attempts: 0
+		});
 
 		registerQueueHandler('broken', z.object({}), () => {
 			throw new Error('always');
@@ -159,7 +199,7 @@ describe('queued work', () => {
 		restart();
 		expect(resumeQueueOnBoot()).toBe(1);
 		expect(started).toEqual(['blog']);
-		expect(isQueued('deploy:site:blog')).toBe(false);
+		expect(isQueued('deploy:site:blog')).toBe(true);
 	});
 
 	it('drops an entry whose parameters do not fit its handler', () => {

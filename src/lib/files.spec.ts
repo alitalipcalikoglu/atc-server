@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	relativeTime,
 	archiveBase,
 	archiveKind,
 	breadcrumbs,
@@ -128,6 +129,20 @@ describe('embedded file manager', () => {
 		expect(filesHref('/', {}, '/apps/shop?tab=files')).toBe('/apps/shop?tab=files');
 		expect(editHref('/a/b.txt', '/apps/shop?tab=files')).toBe(
 			'/files/edit?path=%2Fa%2Fb.txt&back=%2Fapps%2Fshop%3Ftab%3Dfiles'
+		);
+	});
+});
+
+// regression: a file made after the page opened read "in 2 minutes": its time was told against a
+// browser time taken once on mount, and a server clock ahead of the browser did the same
+describe('file times', () => {
+	const now = Date.parse('2026-12-20T10:00:00.000Z');
+	it('never tells a file time as in the future', () => {
+		expect(relativeTime('2026-12-20T10:02:00.000Z', now)).toBe(
+			relativeTime('2026-12-20T10:00:00.000Z', now)
+		);
+		expect(relativeTime('2026-12-20T09:57:00.000Z', now)).not.toBe(
+			relativeTime('2026-12-20T10:00:00.000Z', now)
 		);
 	});
 });

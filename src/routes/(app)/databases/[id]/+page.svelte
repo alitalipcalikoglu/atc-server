@@ -47,7 +47,7 @@
 			<OverviewTab database={d} overview={data.overview} bind:active />
 		{:else if t === 'connection'}
 			{#if data.connection}
-				<ConnectionTab info={data.connection} />
+				<ConnectionTab id={data.database.id} info={data.connection} />
 			{/if}
 		{:else if t === 'dumps'}
 			<DumpsTab database={d} dumps={data.dumps} total={data.dumpsTotal} />

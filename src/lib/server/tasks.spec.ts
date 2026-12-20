@@ -41,6 +41,7 @@ vi.mock('#lib/server/notify/events.js', () => ({
 import { TASK_PRESETS, taskPresetFor } from '#lib/tasks.js';
 import {
 	collectRuns,
+	waitForRun,
 	createTask,
 	cronToCalendars,
 	RUNS_KEPT,
@@ -172,6 +173,37 @@ describe('task runs', () => {
 		state.agentCursors = { [t.id]: { file: '1:42', offset: 420 } };
 		await collectRuns();
 		expect(state.sentCursors).toEqual([{}, { [t.id]: { file: '1:42', offset: 300 } }]);
+	});
+
+	// regression (user report): "run now" said the task ran, but its run reached the history only at
+	// the next minute's look
+	it('waits for the run a "run now" started and finds it at once when it ends', async () => {
+		process.env.ATC_E2E_FAKE_STATS = '0';
+		const t = createTask({ ...input, name: 'Quick' });
+		state.agentRuns = [];
+		state.agentCursors = {};
+		const since = new Date().toISOString();
+		// the run ends during the second look
+		let looks = 0;
+		const finish = setInterval(() => {
+			if (++looks === 2)
+				state.agentRuns.push({
+					id: t.id,
+					inv: 'quick1',
+					startedAt: new Date().toISOString(),
+					finishedAt: new Date().toISOString(),
+					result: 'exit-code',
+					code: 3
+				});
+		}, 15);
+		const r = await waitForRun(t.id, since, undefined, { timeoutMs: 2000, stepMs: 20 });
+		clearInterval(finish);
+		expect(r).toMatchObject({ ok: false, code: 3 });
+		// a task still running after the wait: null, the page says it started
+		const slow = createTask({ ...input, name: 'Slow' });
+		expect(
+			await waitForRun(slow.id, new Date().toISOString(), undefined, { timeoutMs: 60, stepMs: 20 })
+		).toBeNull();
 	});
 
 	it('gives each task its own id', () => {

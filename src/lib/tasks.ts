@@ -40,3 +40,14 @@ export type TaskRunView = {
 	code: number | null;
 	output: string;
 };
+
+/**
+ * The task user that belongs to no app and has no rights: a system account without a login shell,
+ * made the first time a task uses it. Offered first, ahead of app users and root.
+ */
+export const TASK_USER = 'atc-task';
+export const TASK_HOME = '/var/lib/atc-task';
+
+/** The folder a new task of `user` starts in. */
+export const taskHome = (user: string): string =>
+	user === 'root' ? '/root' : user === TASK_USER ? TASK_HOME : `/home/${user}`;

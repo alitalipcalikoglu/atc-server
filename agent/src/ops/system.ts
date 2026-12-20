@@ -56,9 +56,11 @@ const ARM_PARTS: Record<string, string> = {
 	d4f: 'Neoverse-V2'
 };
 
-// os.cpus() reports an empty model on many arm64 kernels; fall back to /proc/cpuinfo.
+// os.cpus() reports an empty model, or the word "unknown", on many arm64 kernels; fall back to
+// /proc/cpuinfo.
 export function cpuModel(fromOs: string | undefined, cpuinfo: string): string {
-	if (fromOs && fromOs.trim()) return fromOs.trim();
+	const os = fromOs?.trim();
+	if (os && os.toLowerCase() !== 'unknown') return os;
 	for (const key of ['model name', 'Model', 'Hardware', 'cpu model']) {
 		const m = new RegExp(`^${key}\\s*:\\s*(.+)$`, 'm').exec(cpuinfo);
 		if (m?.[1] && m[1].trim() !== '0') return m[1].trim();

@@ -369,6 +369,7 @@ describe('an app', () => {
 		sharedPaths: [],
 		healthPath: null,
 		healthTimeoutMs: 1000,
+		healthStatuses: '200-399',
 		maxMemory: null,
 		diskLimitMb: null
 	});

@@ -185,9 +185,9 @@ const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
 	['second', 1]
 ];
 
-/** "3 minutes ago" in the UI language. */
+/** "3 minutes ago" in the UI language; a time past `now` (clocks a little apart) reads "now". */
 export function relativeTime(iso: string, now: number): string {
-	const seconds = Math.round((new Date(iso).getTime() - now) / 1000);
+	const seconds = Math.min(0, Math.round((new Date(iso).getTime() - now) / 1000));
 	const [unit, size] = UNITS.find(([, s]) => Math.abs(seconds) >= s) ?? UNITS[UNITS.length - 1];
 	return new Intl.RelativeTimeFormat(getLocale(), { numeric: 'auto' }).format(
 		Math.round(seconds / size),

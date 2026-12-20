@@ -2,6 +2,7 @@
 // and hands the whole list to the agent (`tasks.sync`), which writes one systemd service and timer
 // per task, so a task runs even while the panel is stopped. Each minute the panel collects the
 // finished runs with their output and notifies about failures.
+import { oneAtATime } from '#lib/server/one-at-a-time.js';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { and, desc, eq, inArray, lt, notInArray } from 'drizzle-orm';
 import { z } from 'zod';
@@ -306,8 +307,35 @@ function announce(row: TaskRow, ok: boolean, r: Finished, output: string, db: Db
  */
 const runCursors = new Map<string, { file: string; offset: number }>();
 
+/** One look at a time: the minute task and a "run now" that waits for its run share the cursors. */
+const collectTurn = oneAtATime();
+
 /** The minute task: stores the runs that ended since the last look, with their output. */
-export async function collectRuns(db: Db = getDb()): Promise<number> {
+export function collectRuns(db: Db = getDb()): Promise<number> {
+	return collectTurn(() => collectNow(db));
+}
+
+/**
+ * After "run now": looks for the run every `stepMs` until it is stored or `timeoutMs` passed, so a
+ * short task shows its result at once instead of at the next minute. null: still running.
+ */
+export async function waitForRun(
+	id: string,
+	since: string,
+	db: Db = getDb(),
+	{ timeoutMs = 15_000, stepMs = 1000 }: { timeoutMs?: number; stepMs?: number } = {}
+): Promise<LastRun | null> {
+	const end = Date.now() + timeoutMs;
+	for (;;) {
+		await collectRuns(db).catch(() => 0);
+		const r = lastRuns(db).get(id);
+		if (r?.startedAt && r.startedAt >= since) return r;
+		if (Date.now() + stepMs > end) return null;
+		await new Promise((res) => setTimeout(res, stepMs));
+	}
+}
+
+async function collectNow(db: Db): Promise<number> {
 	if (fake()) return 0;
 	const rows = listTasks(db);
 	if (rows.length === 0) return 0;

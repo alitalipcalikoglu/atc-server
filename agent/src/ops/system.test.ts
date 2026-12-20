@@ -46,6 +46,16 @@ describe('cpuModel on arm64', () => {
 		expect(cpuModel('', 'CPU implementer\t: 0x61\nCPU part\t: 0x000\n')).toBe('Apple (aarch64)');
 		expect(cpuModel('', 'Model\t: 0\nCPU implementer\t: 0x41\n')).toBe('ARM (aarch64)');
 	});
+	// regression: Node gives the word "unknown" on arm64 (a Parallels VM here), which was shown as
+	// the model instead of what /proc/cpuinfo knows
+	it('does not take the "unknown" Node reports for a model', () => {
+		expect(cpuModel('unknown', 'CPU implementer\t: 0x41\nCPU part\t: 0xd0c\n')).toBe(
+			'ARM Neoverse-N1'
+		);
+		expect(cpuModel('unknown', 'CPU implementer\t: 0x41\nCPU part\t: 0x000\n')).toBe(
+			'ARM (aarch64)'
+		);
+	});
 });
 
 describe('parseTimedatectl', () => {

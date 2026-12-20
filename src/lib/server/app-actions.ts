@@ -123,6 +123,7 @@ const fieldMessage: Record<string, () => string> = {
 	nodeVersion: m.apps_error_node_version,
 	healthPath: m.apps_error_health_path,
 	healthTimeoutSec: m.apps_error_health_timeout,
+	healthStatuses: m.apps_error_health_statuses,
 	maxMemoryMb: m.apps_error_max_memory,
 	diskLimit: m.apps_error_disk_limit,
 	recipe: m.apps_error_recipe,
@@ -201,6 +202,7 @@ const FORM_FIELDS = new Set([
 	'execMode',
 	'healthPath',
 	'healthTimeoutSec',
+	'healthStatuses',
 	'maxMemoryMb',
 	'diskLimit',
 	'diskLimitUnit',
@@ -229,6 +231,7 @@ function inputOf(row: AppRow): Omit<AppInput, 'source'> {
 		sharedPaths: appSharedPaths(row),
 		healthPath: row.healthPath,
 		healthTimeoutMs: row.healthTimeoutMs,
+		healthStatuses: row.healthStatuses,
 		maxMemory: row.maxMemory,
 		diskLimitMb: row.diskLimitMb
 	};
@@ -260,6 +263,7 @@ function overlay(raw: Record<string, string>, base: Partial<AppInput>): unknown 
 	if (raw.sharedPaths !== undefined) input.sharedPaths = parseSharedPaths(raw.sharedPaths);
 	if (raw.env !== undefined) input.env = parseEnvText(raw.env);
 	if (raw.healthPath !== undefined) input.healthPath = raw.healthPath.trim() || null;
+	if (raw.healthStatuses !== undefined) input.healthStatuses = raw.healthStatuses;
 	if (raw.healthTimeoutSec !== undefined) {
 		const s = num(raw.healthTimeoutSec);
 		input.healthTimeoutMs = s === undefined ? undefined : s * 1000;

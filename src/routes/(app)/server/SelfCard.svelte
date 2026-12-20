@@ -2,6 +2,7 @@
 	// What ATC Server itself costs this machine: the panel's and the agent's memory, CPU, open files
 	// and event loop delay, how long answers and agent calls took in the last minute, the cache hit
 	// rate, the panel database and its last care, heavy jobs, and the last day of CPU and memory.
+	import { page } from '$app/state';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import MetricChart from '#lib/components/app/MetricChart.svelte';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
@@ -111,7 +112,10 @@
 	);
 </script>
 
-<SectionCard title={m.server_self_title()} description={m.server_self_description()}>
+<SectionCard
+	title={m.server_self_title({ name: page.data.appName })}
+	description={m.server_self_description()}
+>
 	{#snippet tools()}
 		<RefreshButton scope="server" />
 	{/snippet}

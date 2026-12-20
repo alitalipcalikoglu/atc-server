@@ -326,3 +326,36 @@ describe('database settings patch', () => {
 		expect(maria[0].env).toEqual(['MYSQL_PWD=root']);
 	});
 });
+
+// regression (user report): the connection screen had no way to check that the details work
+describe('connection test', () => {
+	it('signs in over TCP as the app user, with the password only in the environment', async () => {
+		const { connectionTestCommand } = await import('./databases.js');
+		for (const engine of ['postgres', 'mariadb', 'redis', 'valkey'] as const) {
+			const { cmd, env } = connectionTestCommand(
+				{ engine, dbName: 'shop', dbUser: 'shop' },
+				{ password: 's3cret-pw' }
+			);
+			expect(cmd.join(' ')).not.toContain('s3cret-pw');
+			expect(cmd.join(' ')).toContain('127.0.0.1');
+			expect(env.join(' ')).toContain('s3cret-pw');
+		}
+		expect(
+			connectionTestCommand(
+				{ engine: 'postgres', dbName: 'shop', dbUser: 'shop' },
+				{ password: 'x' }
+			).cmd
+		).toEqual(['psql', '-h', '127.0.0.1', '-U', 'shop', '-d', 'shop', '-tAc', 'select 1']);
+	});
+
+	it('tells an open loopback port from a closed one', async () => {
+		const { portAnswers } = await import('./databases.js');
+		const { createServer } = await import('node:net');
+		const srv = createServer((s) => s.end());
+		await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+		const port = (srv.address() as { port: number }).port;
+		expect(await portAnswers(port)).toBe(true);
+		await new Promise<void>((r) => srv.close(() => r()));
+		expect(await portAnswers(port, 500)).toBe(false);
+	});
+});

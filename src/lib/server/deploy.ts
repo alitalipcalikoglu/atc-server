@@ -8,6 +8,7 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { deploy } from '#lib/server/db/schema.js';
 import { log as logger } from '#lib/server/log.js';
 import { splitArgs } from '#lib/server/argv.js';
+import { HEALTH_STATUSES_DEFAULT, parseStatusList, statusAccepted } from '#lib/apps.js';
 import { ENV_KEYS_VAR, envFileStep } from '#lib/server/env-file.js';
 import {
 	accountAccess,
@@ -159,13 +160,17 @@ export const releaseName = (d: Date) =>
 		.replace(/\.\d+Z$/, '')
 		.replace('T', '-');
 
-/** Polls the app on loopback until a non-5xx answer arrives or the timeout passes. */
+/**
+ * Polls the app on loopback until an answer with one of the accepted codes arrives or the timeout
+ * passes. A 404 or 403 is no proof the app works: only the codes the app's setting names count.
+ */
 export async function healthCheck(
 	port: number,
 	path: string,
 	timeoutMs: number,
 	f: typeof fetch,
-	signal?: AbortSignal
+	signal?: AbortSignal,
+	accept: readonly [number, number][] = parseStatusList(HEALTH_STATUSES_DEFAULT) ?? []
 ): Promise<{ ok: boolean; status: number | null; ms: number }> {
 	const started = Date.now();
 	let status: number | null = null;
@@ -176,7 +181,8 @@ export async function healthCheck(
 				signal: AbortSignal.timeout(5000)
 			});
 			status = r.status;
-			if (r.status < 500) return { ok: true, status, ms: Date.now() - started };
+			await r.body?.cancel().catch(() => undefined);
+			if (statusAccepted(r.status, accept)) return { ok: true, status, ms: Date.now() - started };
 		} catch {
 			status = null;
 		}
@@ -652,6 +658,29 @@ export async function runDeploy(
 		}
 	};
 
+	const accept =
+		parseStatusList(row.healthStatuses) ?? parseStatusList(HEALTH_STATUSES_DEFAULT) ?? [];
+	/** The app's health check, the same for a deploy and for the release it goes back to. */
+	const checkHealth = async (signal?: AbortSignal): Promise<void> => {
+		if (!row.healthPath) return;
+		emit(
+			`-- health check ${row.healthPath}, healthy: ${row.healthStatuses} (max ${Math.round(row.healthTimeoutMs / 1000)} s)`
+		);
+		const h = await healthCheck(
+			row.port,
+			row.healthPath,
+			row.healthTimeoutMs,
+			d.fetch,
+			signal,
+			accept
+		);
+		if (!h.ok)
+			throw new Error(
+				`health check failed (status ${h.status ?? 'none'} after ${Math.round(h.ms / 1000)} s; healthy: ${row.healthStatuses})`
+			);
+		emit(`-- healthy (${h.status}) after ${Math.round(h.ms / 1000)} s`);
+	};
+
 	let status: DeployOutcome['status'] = 'ok';
 	let error: string | null = null;
 	let commit: string | null = null;
@@ -702,21 +731,7 @@ export async function runDeploy(
 		if (leaveStopped) emit('-- start: off for this app; start or restart it from the overview');
 		else started = await startFor(releaseDir);
 		if (!leaveStopped) await verifyStarted(started);
-		if (row.healthPath && !leaveStopped) {
-			emit(`-- health check ${row.healthPath} (max ${Math.round(row.healthTimeoutMs / 1000)} s)`);
-			const h = await healthCheck(
-				row.port,
-				row.healthPath,
-				row.healthTimeoutMs,
-				d.fetch,
-				opts.signal
-			);
-			if (!h.ok)
-				throw new Error(
-					`health check failed (status ${h.status ?? 'none'} after ${Math.round(h.ms / 1000)} s)`
-				);
-			emit(`-- healthy (${h.status}) after ${Math.round(h.ms / 1000)} s`);
-		}
+		if (!leaveStopped) await checkHealth(opts.signal);
 		setCurrentRelease(row.id, releaseDir, d.db);
 		// the clone went through the account: the key in the repository is no longer used
 		if (opts.kind === 'git') await dropDeployKey(row, d.db);
@@ -734,11 +749,19 @@ export async function runDeploy(
 			emit(`-- rolling back to ${previous}`);
 			try {
 				await switchTo(previous);
-				if (row.startAfterDeploy) started = await startFor(previous);
+				if (row.startAfterDeploy) {
+					started = await startFor(previous);
+					// the release gone back to passes the same checks, or the deploy says it did not:
+					// "rolled back" means the previous release answers again
+					await verifyStarted(started);
+					await checkHealth();
+				}
 				status = 'rolled_back';
 				emit('-- rollback done');
 			} catch (re) {
-				emit(`!! rollback failed: ${re instanceof Error ? re.message : String(re)}`);
+				const why = re instanceof Error ? re.message : String(re);
+				error = `${error}; the previous release did not come back healthy either: ${why}`;
+				emit(`!! rollback failed: ${why}`);
 			}
 		}
 	}

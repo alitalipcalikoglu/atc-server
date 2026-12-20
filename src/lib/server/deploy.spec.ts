@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { parseStatusList } from '#lib/apps.js';
 import { encryptSecret } from './crypto.js';
 import { createDb, runMigrations } from './db/index.js';
 import { gitAccount } from './db/schema.js';
@@ -34,7 +35,8 @@ function freshDb() {
 }
 
 /** Records calls; `fail` makes one op throw, `stepFail` makes the named job step fail. */
-function fakeAgent(opts: { stepFail?: string; crash?: boolean; missing?: string } = {}) {
+/** `crash`: the new release's process dies after its start; `both`: the previous one's too. */
+function fakeAgent(opts: { stepFail?: string; crash?: boolean | 'both'; missing?: string } = {}) {
 	const calls: { op: string; params: unknown }[] = [];
 	const agent: AgentLike = {
 		call: ((
@@ -73,9 +75,11 @@ function fakeAgent(opts: { stepFail?: string; crash?: boolean; missing?: string 
 			if (op === 'pm2.start') return Promise.resolve({ ok: true, processes: [] });
 			if (op === 'pm2.describe')
 				return Promise.resolve({
-					processes: opts.crash
-						? [{ name: params.name, status: 'errored', restarts: 16, unstableRestarts: 16 }]
-						: [{ name: params.name, status: 'online', restarts: 0, unstableRestarts: 0 }]
+					processes:
+						opts.crash === 'both' ||
+						(opts.crash && calls.filter((c) => c.op === 'pm2.start').length === 1)
+							? [{ name: params.name, status: 'errored', restarts: 16, unstableRestarts: 16 }]
+							: [{ name: params.name, status: 'online', restarts: 0, unstableRestarts: 0 }]
 				});
 			if (op === 'pm2.logs')
 				return Promise.resolve({ out: [], err: ["Error: Cannot find module '.prisma/client'"] });
@@ -89,6 +93,14 @@ function fakeAgent(opts: { stepFail?: string; crash?: boolean; missing?: string 
 const okFetch = (() =>
 	Promise.resolve(new Response('ok', { status: 200 }))) as unknown as typeof fetch;
 const downFetch = (() => Promise.reject(new Error('ECONNREFUSED'))) as unknown as typeof fetch;
+const statusFetch = (status: number) =>
+	(() => Promise.resolve(new Response('x', { status }))) as unknown as typeof fetch;
+/** Down until the process has been started `n` times (the release gone back to answers). */
+const upAfterStarts = (calls: { op: string }[], n: number) =>
+	((...a: Parameters<typeof fetch>) =>
+		calls.filter((c) => c.op === 'pm2.start').length >= n
+			? okFetch(...a)
+			: downFetch(...a)) as typeof fetch;
 
 describe('deploy helpers', () => {
 	it('splits command lines like a shell', () => {
@@ -189,6 +201,24 @@ describe('deploy helpers', () => {
 			'npm prune --omit=dev'
 		]);
 	});
+	// regression: any answer below 500 counted, so an app answering 404 or 403 was "healthy"
+	it('counts only the healthy codes of the app, 2xx and 3xx unless set otherwise', async () => {
+		expect((await healthCheck(4000, '/', 1200, statusFetch(302))).ok).toBe(true);
+		const missing = await healthCheck(4000, '/', 1200, statusFetch(404));
+		expect(missing).toMatchObject({ ok: false, status: 404 });
+		expect((await healthCheck(4000, '/', 1200, statusFetch(403))).ok).toBe(false);
+		expect((await healthCheck(4000, '/', 1200, statusFetch(404), undefined, [[200, 499]])).ok).toBe(
+			true
+		);
+		expect(parseStatusList('200-399')).toEqual([[200, 399]]);
+		expect(parseStatusList('200, 204,301-302')).toEqual([
+			[200, 200],
+			[204, 204],
+			[301, 302]
+		]);
+		for (const bad of ['', '2xx', '399-200', '600', '200-', '99'])
+			expect(parseStatusList(bad)).toBeNull();
+	});
 	it('health check succeeds on 2xx and gives up after the timeout', async () => {
 		expect((await healthCheck(4000, '/', 2000, okFetch)).ok).toBe(true);
 		const r = await healthCheck(4000, '/', 1500, downFetch);
@@ -267,7 +297,15 @@ describe('runDeploy', () => {
 			const out = await runDeploy(
 				getApp('shop', db)!,
 				{ kind: 'archive', actor: 'admin', archivePath: '/srv/apps/shop/uploads/a.zip' },
-				{ agent, db, fetch: downFetch, now, arch: 'x64', nodeExec: '/opt/node', settleMs: 0 }
+				{
+					agent,
+					db,
+					fetch: upAfterStarts(calls, 2),
+					now,
+					arch: 'x64',
+					nodeExec: '/opt/node',
+					settleMs: 0
+				}
 			);
 			expect(out.status).toBe('rolled_back');
 			expect(out.error).toContain('health check failed');
@@ -396,6 +434,37 @@ describe('runDeploy', () => {
 		expect(calls.find((c) => c.op === 'pm2.logs')!.params).toMatchObject({ sinceStart: true });
 		expect(calls.filter((c) => c.op === 'pm2.start')).toHaveLength(2);
 		expect(getApp('shop', db)!.currentRelease).toBe('/srv/apps/shop/releases/old');
+	});
+	// regression: going back only switched and started the previous release; it counted as rolled
+	// back even when that one did not answer either
+	it('says the deploy failed when the release gone back to does not come back healthy', async () => {
+		const db = freshDb();
+		createApp(
+			appInput.parse({
+				name: 'Shop',
+				source: { kind: 'archive' },
+				script: 'index.js',
+				healthPath: null
+			}),
+			db
+		);
+		setCurrentRelease('shop', '/srv/apps/shop/releases/old', db);
+		const { agent } = fakeAgent({ crash: 'both' });
+		const lines: string[] = [];
+		const out = await runDeploy(
+			getApp('shop', db)!,
+			{
+				kind: 'archive',
+				actor: 'admin',
+				archivePath: '/srv/apps/shop/uploads/a.zip',
+				emit: (l) => lines.push(l)
+			},
+			{ agent, db, fetch: okFetch, now, arch: 'x64', nodeExec: '/opt/node', settleMs: 0 }
+		);
+		expect(out.status).toBe('failed');
+		expect(out.error).toContain('the previous release did not come back healthy either');
+		expect(lines.some((l) => l.startsWith('!! rollback failed'))).toBe(true);
+		expect(listDeploys('shop', 5, db)[0]).toMatchObject({ status: 'failed' });
 	});
 	it('clones an account repository with its token, out of reach of the app user', async () => {
 		const db = freshDb();

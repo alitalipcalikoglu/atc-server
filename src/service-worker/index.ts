@@ -81,8 +81,20 @@ type PushPayload = {
 	badge?: number;
 };
 
+/** The app name from the general settings, as the manifest gives it; the host when it cannot. */
+async function appTitle(): Promise<string> {
+	try {
+		const res = await fetch('/manifest.webmanifest', { cache: 'no-store' });
+		const { name } = (await res.json()) as { name?: string };
+		if (name) return name;
+	} catch {
+		// offline or signed out: the host still says which server it is
+	}
+	return self.location.host;
+}
+
 self.addEventListener('push', (event) => {
-	let p: PushPayload = { title: 'ATC Server', body: '' };
+	let p: PushPayload = { title: '', body: '' };
 	try {
 		p = { ...p, ...(event.data?.json() as PushPayload) };
 	} catch {
@@ -93,14 +105,16 @@ self.addEventListener('push', (event) => {
 	if (typeof p.badge === 'number' && badge)
 		void badge.call(self.navigator, p.badge).catch(() => undefined);
 	event.waitUntil(
-		self.registration.showNotification(p.title, {
-			body: p.body,
-			tag: p.tag,
-			icon: '/icons/icon-192.png',
-			badge: '/icons/icon-192.png',
-			data: { url: p.url ?? '/' },
-			requireInteraction: p.severity === 'critical'
-		})
+		(async () => (p.title ? p.title : await appTitle()))().then((title) =>
+			self.registration.showNotification(title, {
+				body: p.body,
+				tag: p.tag,
+				icon: '/icons/icon-192.png',
+				badge: '/icons/icon-192.png',
+				data: { url: p.url ?? '/' },
+				requireInteraction: p.severity === 'critical'
+			})
+		)
 	);
 });
 

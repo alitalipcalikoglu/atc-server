@@ -8,9 +8,9 @@ import {
 import type { Tone } from '#lib/components/app/tone.js';
 import * as m from '#lib/paraglide/messages.js';
 
-const pieceLabels: Record<Exclude<DependencyId, SystemPackageId>, () => string> = {
-	panel: m.deps_name_panel,
-	agent: m.deps_name_agent,
+const pieceLabels: Record<Exclude<DependencyId, SystemPackageId>, (app: string) => string> = {
+	panel: (name) => m.deps_name_panel({ name }),
+	agent: (name) => m.deps_name_agent({ name }),
 	node: m.deps_name_node,
 	pm2: m.deps_name_pm2,
 	caddy: m.deps_name_caddy,
@@ -21,9 +21,11 @@ const pieceLabels: Record<Exclude<DependencyId, SystemPackageId>, () => string> 
 	restic: m.deps_name_restic,
 	rclone: m.deps_name_rclone
 };
-/** A system package goes by the name this system gives it. */
-export const dependencyLabel = (d: { id: DependencyId; package: string | null }): string =>
-	isSystemPackage(d.id) ? (d.package ?? d.id) : pieceLabels[d.id]();
+/** A system package goes by the name this system gives it; the panel's own parts by the app name. */
+export const dependencyLabel = (
+	d: { id: DependencyId; package: string | null },
+	app: string
+): string => (isSystemPackage(d.id) ? (d.package ?? d.id) : pieceLabels[d.id](app));
 /** What the dependency does, shown under its name. */
 export const dependencyRoles: Record<DependencyId, () => string> = {
 	panel: m.deps_role_panel,

@@ -2,6 +2,7 @@
 // volume, credentials generated here and kept encrypted. Host (pm2) apps reach an instance through a
 // loopback port; docker apps by container name. Research and image notes: docs/research/docker.md.
 import { randomBytes } from 'node:crypto';
+import { connect } from 'node:net';
 import { count, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
@@ -1069,4 +1070,103 @@ export async function deleteDump(
 	if (!fake())
 		await a.call('fs.delete', { paths: [dump.path], recursive: false }).catch(() => undefined);
 	db.delete(dbDump).where(eq(dbDump.id, dump.id)).run();
+}
+
+/**
+ * What "test the connection" runs inside the container: a login over TCP with the user an app
+ * uses (not the socket's trust), so a wrong password fails as it would for the app. The password
+ * goes in the environment, never in argv.
+ */
+export function connectionTestCommand(
+	row: Pick<DatabaseRow, 'engine' | 'dbName' | 'dbUser'>,
+	secrets: { password: string }
+): { cmd: string[]; env: string[] } {
+	switch (row.engine) {
+		case 'postgres':
+			return {
+				cmd: [
+					'psql',
+					'-h',
+					'127.0.0.1',
+					'-U',
+					row.dbUser ?? 'postgres',
+					'-d',
+					row.dbName ?? row.dbUser ?? 'postgres',
+					'-tAc',
+					'select 1'
+				],
+				env: [`PGPASSWORD=${secrets.password}`]
+			};
+		case 'mariadb':
+			return {
+				cmd: [
+					'mariadb',
+					'-h127.0.0.1',
+					`-u${row.dbUser ?? 'root'}`,
+					'-e',
+					'select 1',
+					row.dbName ?? 'app'
+				],
+				env: [`MYSQL_PWD=${secrets.password}`]
+			};
+		case 'redis':
+		case 'valkey': {
+			const bin = row.engine === 'redis' ? 'redis-cli' : 'valkey-cli';
+			return {
+				cmd: ['sh', '-c', `${bin} --no-auth-warning -h 127.0.0.1 PING | grep -qx PONG`],
+				env: [`REDISCLI_AUTH=${secrets.password}`]
+			};
+		}
+	}
+}
+
+/** Whether something answers on the loopback port within `ms`. */
+export function portAnswers(port: number, ms = 3000): Promise<boolean> {
+	return new Promise((resolve) => {
+		const s = connect({ host: '127.0.0.1', port });
+		const done = (ok: boolean) => {
+			s.destroy();
+			resolve(ok);
+		};
+		s.setTimeout(ms, () => done(false));
+		s.once('connect', () => done(true));
+		s.once('error', () => done(false));
+	});
+}
+
+export type ConnectionTest = {
+	/** The login with the app's user and password worked. */
+	login: boolean;
+	/** The loopback port host apps use answers; null when the database has none. */
+	hostPort: boolean | null;
+	/** The client's last words when the login failed (never the password). */
+	detail: string | null;
+};
+
+/** Tests what an app needs: the login inside the container, and the loopback port when there is one. */
+export async function testConnection(
+	row: DatabaseRow,
+	a: AgentLike = agent
+): Promise<ConnectionTest> {
+	if (fake()) return { login: true, hostPort: row.port === null ? null : true, detail: null };
+	const { cmd, env } = connectionTestCommand(row, secretsOf(row));
+	const lines: string[] = [];
+	const [r, hostPort] = await Promise.all([
+		a
+			.call(
+				'docker.exec',
+				{ id: row.containerName, cmd, env, timeoutMs: 15_000 },
+				{
+					timeoutMs: 30_000,
+					onEvent: (e, d) => {
+						if (e === 'log') lines.push(String((d as { line: string }).line));
+					}
+				}
+			)
+			.catch((e: unknown) => ({ exitCode: -1, error: e instanceof Error ? e.message : String(e) })),
+		row.port === null ? Promise.resolve(null) : portAnswers(row.port)
+	]);
+	const login = r.exitCode === 0;
+	const last = 'error' in r ? r.error : (lines.filter((l) => l.trim()).at(-1) ?? null);
+	return { login, hostPort, detail: login ? null : (last?.slice(0, 300) ?? null) };
 }

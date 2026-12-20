@@ -8,6 +8,7 @@ import {
 	ownDatabase,
 	restoreAction,
 	passwordAction,
+	testConnectionAction,
 	updateDatabaseAction,
 	upgradeAction
 } from '#lib/server/database-actions.js';
@@ -75,5 +76,6 @@ export const actions: Actions = {
 	update: updateDatabaseAction,
 	upgrade: upgradeAction,
 	password: passwordAction,
+	test: testConnectionAction,
 	delete: deleteDatabaseAction
 };

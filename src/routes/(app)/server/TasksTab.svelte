@@ -36,6 +36,8 @@
 	import {
 		TASK_NOTIFY,
 		TASK_PRESETS,
+		TASK_USER,
+		taskHome,
 		taskPresetFor,
 		type TaskRunView,
 		type TaskView
@@ -71,13 +73,15 @@
 	let editing = $state<TaskView | 'new' | null>(null);
 	let form = $state({ appId: '', user: '', cwd: '', persistent: false });
 	function open(t: TaskView | 'new'): void {
-		const first = users.find((u) => u !== 'root') ?? users[0] ?? 'root';
+		const first = users.includes(TASK_USER)
+			? TASK_USER
+			: (users.find((u) => u !== 'root') ?? users[0] ?? 'root');
 		form =
 			t === 'new'
 				? {
 						appId: '',
 						user: first,
-						cwd: first === 'root' ? '/root' : `/home/${first}`,
+						cwd: taskHome(first),
 						persistent: false
 					}
 				: { appId: t.appId, user: t.user, cwd: t.cwd, persistent: t.persistent };
@@ -90,7 +94,11 @@
 		...apps.map((a) => ({ value: a.id, label: a.name }))
 	]);
 	const userOptions = $derived(
-		users.map((u) => ({ value: u, label: u === 'root' ? m.tasks_user_root() : u }))
+		users.map((u) => ({
+			value: u,
+			label:
+				u === 'root' ? m.tasks_user_root() : u === TASK_USER ? m.tasks_user_task({ user: u }) : u
+		}))
 	);
 	const presetOptions = $derived(
 		[...Object.keys(TASK_PRESETS), 'custom'].map((p) => ({
@@ -382,8 +390,12 @@
 	action={act('taskRun')}
 	fields={{ id: running?.id ?? '' }}
 	submitLabel={m.tasks_run_submit()}
-	onsuccess={() => {
-		toast.success(m.tasks_run_started({ name: running?.name ?? '' }));
+	onsuccess={(data) => {
+		const name = running?.name ?? '';
+		const finished = (data as { finished?: boolean | null } | undefined)?.finished;
+		if (finished === true) toast.success(m.tasks_run_ok({ name }));
+		else if (finished === false) toast.error(m.tasks_run_failed({ name }));
+		else toast.info(m.tasks_run_started({ name }));
 		running = null;
 	}}
 >

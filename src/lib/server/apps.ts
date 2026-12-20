@@ -127,7 +127,7 @@ export const nodeEnvValue = z
 	.string()
 	.trim()
 	.regex(/^[A-Za-z0-9_.-]{1,40}$/);
-import { NODE_ENV_PRESETS } from '#lib/apps.js';
+import { HEALTH_STATUSES_DEFAULT, NODE_ENV_PRESETS, parseStatusList } from '#lib/apps.js';
 export { NODE_ENV_PRESETS };
 
 export const appInput = z.object({
@@ -160,6 +160,12 @@ export const appInput = z.object({
 		.nullable()
 		.default('/'),
 	healthTimeoutMs: z.number().int().min(5000).max(600_000).default(30_000),
+	healthStatuses: z
+		.string()
+		.trim()
+		.max(100)
+		.refine((t) => parseStatusList(t) !== null, 'statuses')
+		.default(HEALTH_STATUSES_DEFAULT),
 	maxMemory: z
 		.string()
 		.regex(/^\d+[KMG]$/)
@@ -286,6 +292,7 @@ export function createApp(input: AppInput, db: Db = getDb()): AppRow {
 			sharedPaths: JSON.stringify(input.sharedPaths),
 			healthPath: input.healthPath,
 			healthTimeoutMs: input.healthTimeoutMs,
+			healthStatuses: input.healthStatuses,
 			maxMemory: input.maxMemory,
 			diskLimitMb: input.diskLimitMb,
 			createdAt: now,
@@ -317,6 +324,7 @@ export function updateApp(
 			sharedPaths: JSON.stringify(input.sharedPaths),
 			healthPath: input.healthPath,
 			healthTimeoutMs: input.healthTimeoutMs,
+			healthStatuses: input.healthStatuses,
 			maxMemory: input.maxMemory,
 			diskLimitMb: input.diskLimitMb,
 			updatedAt: new Date().toISOString()

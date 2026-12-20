@@ -455,8 +455,19 @@ test('remote disks: refused, added, edited, not answering and removed', async ({
 		await page.getByRole('menuitem', { name: item }).click();
 	};
 	// the folder opens in a dialog, the page stays
+	// regression (user report): until the listing arrived the dialog showed an empty folder
+	let release = () => {};
+	const held = new Promise<void>((r) => (release = r));
+	await page.route('**/api/files/view**', async (route) => {
+		await held;
+		await route.continue();
+	});
 	await menu('Aç');
 	const files = page.getByTestId('disk-files-dialog');
+	await expect(files.getByRole('status').filter({ hasText: 'Yükleniyor' })).toBeVisible();
+	await expect(files).not.toContainText('Bu klasör boş');
+	release();
+	await page.unroute('**/api/files/view**');
 	await expect(files).toContainText(`/mnt/${name}`);
 	await expect(files.getByTestId('file-manager')).toHaveAttribute('data-embedded', 'true');
 	await expect(page).toHaveURL(/\/server\?tab=disks/);

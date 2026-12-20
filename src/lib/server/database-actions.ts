@@ -26,7 +26,8 @@ import {
 	secretsOf,
 	updateDatabase,
 	upgradeDatabase,
-	updateJobKind
+	updateJobKind,
+	testConnection
 } from '#lib/server/databases.js';
 import { containerAction, dockerStatus } from '#lib/server/docker.js';
 import { parseForm } from '#lib/server/forms.js';
@@ -279,4 +280,17 @@ function listDatabasesPorts(): number[] {
 	return listDatabases()
 		.map((r) => r.port)
 		.filter((p): p is number => p !== null);
+}
+
+/** "Test the connection": the login an app makes, and the loopback port host apps use. */
+export async function testConnectionAction(event: RequestEvent): Promise<Outcome> {
+	const parsed = await parseForm(event.request, z.object({ id: idSchema }).strict());
+	if (!parsed.data) return invalid('test', m.db_error_invalid());
+	const row = ownDatabase(parsed.data.id);
+	const t = await testConnection(row);
+	if (!t.login)
+		return invalid('test', m.db_test_login_failed({ detail: t.detail ?? m.db_test_no_detail() }));
+	if (t.hostPort === false)
+		return invalid('test', m.db_test_port_closed({ port: String(row.port ?? '') }));
+	return { kind: 'test', ok: true, hostPort: t.hostPort };
 }

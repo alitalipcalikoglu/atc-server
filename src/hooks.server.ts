@@ -52,7 +52,8 @@ import { loginPath } from '#lib/server/auth/next-page.js';
 import { apiAuth } from '#lib/server/api/auth.js';
 import { registerMaintenance } from '#lib/server/maintenance.js';
 import { setJobStore } from '#lib/server/jobs.js';
-import { dbJobStore, interruptOnBoot } from '#lib/server/job-store.js';
+import { dbJobStore, interruptOnBoot, runningDeploys } from '#lib/server/job-store.js';
+import { recoverInterruptedDeploys } from '#lib/server/deploy-jobs.js';
 import { resumeQueueOnBoot } from '#lib/server/job-queue.js';
 // registers its queue handler: queued pushes start again after a restart
 import '#lib/server/deploy-hooks.js';
@@ -77,6 +78,7 @@ if (!building && !preflight) {
 	startSelfSampler();
 	startSampler();
 	closeInterruptedRuns();
+	const cutDeploys = runningDeploys();
 	interruptOnBoot();
 	setJobStore(dbJobStore());
 	resumeQueueOnBoot();
@@ -100,6 +102,9 @@ if (!building && !preflight) {
 			void applyCaddyOnBoot();
 			void applyVpnOnBoot(() => applyVpn());
 			void syncTasksOnBoot();
+			void recoverInterruptedDeploys(cutDeploys).catch((err: unknown) =>
+				log.error({ err }, 'deploy: interrupted deploys not recovered')
+			);
 		}
 		// not only after the setup: the first container site may come before the panel starts again
 		startContainerSites();

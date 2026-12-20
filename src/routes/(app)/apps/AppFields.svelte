@@ -390,6 +390,15 @@
 				bind:value={values.healthTimeoutSec}
 				required
 			/>
+			<TextField
+				id="{idPrefix}-health-statuses"
+				name="healthStatuses"
+				label={m.apps_field_health_statuses()}
+				help={m.apps_field_health_statuses_help()}
+				error={errors.healthStatuses}
+				bind:value={values.healthStatuses}
+				required
+			/>
 		{/if}
 	</FieldGroup>
 {/snippet}

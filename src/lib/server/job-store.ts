@@ -114,6 +114,22 @@ function prune(db: Db): void {
  * and so do the deploy and dump records it was writing (backup runs: `closeInterruptedRuns`). Nothing is started again: a deploy
  * cut in half is not repeated on its own (queued work is, see `job-queue.ts`).
  */
+/** The app and site deploys the stopped panel was running, read before `interruptOnBoot` closes them. */
+export function runningDeploys(
+	db: Db = getDb()
+): { targetKind: string; targetId: string; releaseDir: string }[] {
+	return db
+		.select({
+			targetKind: deploy.targetKind,
+			targetId: deploy.targetId,
+			releaseDir: deploy.releaseDir
+		})
+		.from(deploy)
+		.where(eq(deploy.status, 'running'))
+		.all()
+		.flatMap((d) => (d.releaseDir ? [{ ...d, releaseDir: d.releaseDir }] : []));
+}
+
 export function interruptOnBoot(db: Db = getDb(), now = new Date()): number {
 	const at = now.toISOString();
 	const why = 'interrupted: the panel restarted while it ran';

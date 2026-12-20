@@ -14,7 +14,7 @@ const error = {
 	required: ['error']
 };
 
-export function openApi(endpoints: readonly Endpoint[], origin: string) {
+export function openApi(endpoints: readonly Endpoint[], origin: string, app: string) {
 	const paths: Record<string, Record<string, unknown>> = {};
 	for (const e of endpoints) {
 		const params = [
@@ -60,7 +60,7 @@ export function openApi(endpoints: readonly Endpoint[], origin: string) {
 	return {
 		openapi: '3.1.0',
 		info: {
-			title: 'ATC Server API',
+			title: `${app} API`,
 			version: pkg.version,
 			description: `Bearer keys made under Settings › API keys (\`${API_TOKEN_PREFIX}…\`). Each key has scopes such as \`apps:write\`; a write scope includes reading its section.`
 		},

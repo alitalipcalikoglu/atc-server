@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Adds or edits a notification channel: the dialog of Notifications › Channels, also opened from
 	// the panel home's setup card. It posts to the notifications page's `channelSave` action.
+	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
@@ -20,7 +21,7 @@
 		DEFAULT_NTFY_URL,
 		DEFAULT_SMTP_PORT,
 		kindsValue,
-		WEBHOOK_EXAMPLE
+		webhookExample
 	} from '#lib/notifications.js';
 	import {
 		channelKindOptions,
@@ -227,10 +228,15 @@
 			<div class="flex min-w-0 flex-col gap-1.5" data-testid="webhook-help">
 				<div class="flex items-center justify-between gap-2">
 					<span class="text-sm font-medium">{m.notif_webhook_contract()}</span>
-					<CopyButton value={WEBHOOK_EXAMPLE} label={m.notif_webhook_contract()} />
+					<CopyButton
+						value={webhookExample(page.data.appName)}
+						label={m.notif_webhook_contract()}
+					/>
 				</div>
 				<pre
-					class="max-w-full overflow-x-auto rounded-md border bg-muted/40 p-3 font-mono text-sm">{WEBHOOK_EXAMPLE}</pre>
+					class="max-w-full overflow-x-auto rounded-md border bg-muted/40 p-3 font-mono text-sm">{webhookExample(
+						page.data.appName
+					)}</pre>
 				<Muted>{m.notif_webhook_verify()}</Muted>
 			</div>
 		{:else if kind === 'ntfy'}

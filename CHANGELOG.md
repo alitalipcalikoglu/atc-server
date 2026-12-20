@@ -22,6 +22,16 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Değişenler
 
+- Uygulama sağlık denetimi artık ayarlanabilir durum kodları kullanıyor:
+  - Yeni uygulamalarda varsayılan 200–399; 404 ya da 403 dönen bir sürüm artık sağlıklı sayılmıyor ve geri alınıyor.
+  - Uygulama ayarlarında "Sağlıklı sayılan durum kodları" alanıyla değiştirilebiliyor (örnek: `200-399, 401`).
+  - Var olan uygulamalar önceki davranışla (200–499) devam ediyor; çalışan bir uygulama güncellemeden sonra birden geri alınmasın diye.
+- Geri alınan sürüm de aynı denetimden geçiyor: önceki sürüm başlamazsa ya da sağlıklı cevap vermezse dağıtım "başarısız" bitiyor ve hata her iki sürümün sorununu yazıyor. Önceden geri alma sonucu denetlenmeden "geri alındı" deniyordu.
+- Dağıtım sırasında panel ya da sunucu kapanırsa açılışta yarım kalan iş toparlanıyor: canlı sürüm kayıtlı sürümden farklıysa kayıtlı sürüme geri dönülüyor, yarım kalan sürüm klasörü siliniyor. Veritabanı geçişlerinin (migration) geri alınmadığı belgede açıkça yazıyor (`docs/uygulama-dagitimi.md`).
+- Push ile gelen dağıtımlar artık kalıcı sırada iş bitene kadar tutuluyor: iş sürerken panel kapanırsa açılışta yeniden çalışıyor; iş sürerken gelen yeni push kaybolmuyor, iş bitince bir kez daha çalışıyor.
+- Zamanlanmış görevi "Şimdi çalıştır" ile başlatınca kısa süren görevin sonucu hemen geçmişte görünüyor ve bildirim başarılı mı başarısız mı bittiğini söylüyor. Önceden "çalıştırıldı" deniyor ama sonuç bir dakikaya kadar geçmişe düşmüyordu.
+- Zamanlanmış görevlerde uygulamalardan bağımsız, yetkisiz bir görev kullanıcısı (`atc-task`) sunuluyor ve ilk seçildiğinde oluşturuluyor. Önceden giriş kabuğu olan bir kullanıcı ya da uygulama yoksa tek seçenek root'tu.
+- Veritabanının Bağlantı sekmesinde "Bağlantıyı sına" düğmesi var: uygulamaların kullandığı kullanıcı ve parolayla giriş deneniyor, sunucu portu varsa açık olduğu da denetleniyor.
 - Docker işlemleri için kaynak kilidi genişledi:
   - Aynı imajı silme ve çekme, aynı volume'u ya da ağı değiştirme işlemleri aynı anda çalışamıyor. İkincisi "başka bir işlem sürüyor" diye hemen reddediliyor.
   - Bir imaj kimliğiyle ve bütün etiketleriyle tek kaynak sayılıyor.
@@ -34,6 +44,13 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
   - Ağ ayarı değiştirilirken yeni ağ oluşturulamazsa eski ağ aynı ayarlarla (alt ağı dahil) geri geliyor. Önceden ağ kayboluyordu.
   - Başlatılamayan yeni bir kapsayıcı durmuş hâlde bırakılmıyor ve aynı oluşturma yeniden denenebiliyor.
   - Başarısız bir Compose işleminden sonra her servisin hangi durumda kaldığı günlüğe ve hata ayrıntısına yazılıyor.
+
+### Düzeltilenler
+
+- Ürün adı hiçbir yerde sabit yazılı değil; Ayarlar > Genel'deki uygulama adı kullanılıyor: Sunucu sayfasındaki panel kartı, Bağımlılıklar'daki panel ve ajan adları, mağazanın yerleşik şablon kaynağı, webhook örneği, API belgesinin başlığı ve başlıksız gelen bildirimler. Önceden bu yerlerde "ATC Server" yazıyordu.
+- Dosya pencerelerinde (disk, sürüm, uygulama dosyaları) liste gelene kadar kısa süre "Bu klasör boş" görünüyordu; artık "Yükleniyor" görünüyor.
+- İşlemci modeli bazı ARM sunucularda (ör. sanal makinelerde) "bilinmiyor" görünüyordu; artık `/proc/cpuinfo` içindeki üretici ve çekirdek bilgisinden okunuyor.
+- Dosya yöneticisinde yeni oluşturulan bir dosyanın zamanı kısa süre "gelecekte" görünebiliyordu: göreli zaman artık tarayıcı saatine değil sunucu saatine göre hesaplanıyor ve hiçbir zaman ileri tarih göstermiyor.
 
 ## [1.31.0] - 2026-12-20
 

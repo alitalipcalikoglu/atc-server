@@ -145,6 +145,7 @@ export type AppValues = {
 	execMode: 'fork' | 'cluster';
 	healthPath: string;
 	healthTimeoutSec: string;
+	healthStatuses: string;
 	maxMemoryMb: string;
 	/** Disk limit as typed, in `diskLimitUnit`; empty = none. */
 	diskLimit: string;
@@ -169,6 +170,7 @@ export const emptyAppValues = (): AppValues => ({
 	execMode: 'fork',
 	healthPath: '/',
 	healthTimeoutSec: '30',
+	healthStatuses: HEALTH_STATUSES_DEFAULT,
 	maxMemoryMb: '',
 	diskLimit: '',
 	diskLimitUnit: 'GB',
@@ -233,3 +235,28 @@ const PM2_OWN = new Set([
 ]);
 /** pm2 copies its process settings (`pm_id`, `exec_mode`, the process name…) as lower-case names. */
 export const isPm2Variable = (key: string): boolean => PM2_OWN.has(key) || /[a-z:]/.test(key);
+
+/** The answers a new app's health check counts as healthy. */
+export const HEALTH_STATUSES_DEFAULT = '200-399';
+
+/**
+ * `200-399`, `200,204,301-302`: the HTTP status codes a health check accepts, as ranges; null when
+ * the text is not such a list (codes 100-599, a range low to high).
+ */
+export function parseStatusList(text: string): [number, number][] | null {
+	const parts = text.split(',').map((p) => p.trim());
+	if (!parts.length || parts.length > 20) return null;
+	const out: [number, number][] = [];
+	for (const part of parts) {
+		const m = /^(\d{3})(?:\s*-\s*(\d{3}))?$/.exec(part);
+		if (!m) return null;
+		const lo = Number(m[1]);
+		const hi = Number(m[2] ?? m[1]);
+		if (lo < 100 || hi > 599 || lo > hi) return null;
+		out.push([lo, hi]);
+	}
+	return out;
+}
+
+export const statusAccepted = (status: number, ranges: readonly [number, number][]): boolean =>
+	ranges.some(([lo, hi]) => status >= lo && status <= hi);

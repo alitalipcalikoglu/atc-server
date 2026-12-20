@@ -59,6 +59,9 @@ export type FileListData = {
 	dir: Awaited<ReturnType<typeof statDir>> | null;
 	total: number;
 	entries: FsEntry[];
+	/** The server's time when the listing was read: file times are told relative to it, never to the
+	 * browser's clock, which may be off. */
+	serverNow: string;
 };
 
 /**
@@ -81,7 +84,8 @@ export async function loadFileList(
 		loadError: null,
 		dir: null,
 		total: 0,
-		entries: []
+		entries: [],
+		serverNow: new Date().toISOString()
 	};
 	try {
 		const [dir, list] = await Promise.all([

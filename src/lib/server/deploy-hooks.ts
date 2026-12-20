@@ -12,7 +12,7 @@ import { audit } from '#lib/server/audit.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { deployHook, jobQueue } from '#lib/server/db/schema.js';
-import { enqueue, registerQueueHandler, startQueued } from '#lib/server/job-queue.js';
+import { enqueue, finishQueued, registerQueueHandler, startQueued } from '#lib/server/job-queue.js';
 import { deployJobKind, startDeploy, type DeployTarget } from '#lib/server/deploy-jobs.js';
 import { accountToken, getGitAccount } from '#lib/server/git-accounts.js';
 import { createPushHook, deletePushHook } from '#lib/server/github.js';
@@ -278,9 +278,27 @@ function start(kind: DeployTarget, targetId: string): 'started' | 'queued' {
 	}
 }
 
-// the next deploy of a target starts when its current one ends (the newest commit is taken then)
+/**
+ * A push goes into the queue before anything starts, and stays there until the deploy it started
+ * ends: a stop of the panel in between leaves it to be deployed at the next boot, never lost.
+ */
+function queuePush(kind: DeployTarget, targetId: string, db: Db): 'started' | 'queued' {
+	const key = deployJobKind(kind, targetId);
+	enqueue(key, QUEUE_HANDLER, { kind, targetId }, db);
+	const row = db
+		.select({ status: jobQueue.status })
+		.from(jobQueue)
+		.where(eq(jobQueue.key, key))
+		.get();
+	// running (marked again) or being started: it runs when the current deploy ends
+	if (row?.status !== 'waiting') return 'queued';
+	return startQueued(key, db) ? 'started' : 'queued';
+}
+
+// a deploy's queue entry goes when it ends; a push that came meanwhile starts the next one (the
+// newest commit is taken then)
 jobHooks.finished.push((job) => {
-	if (job.kind.startsWith('deploy:')) startQueued(job.kind);
+	if (job.kind.startsWith('deploy:')) finishQueued(job.kind);
 });
 
 export type HookReply = { status: number; body: Record<string, unknown> };
@@ -328,7 +346,7 @@ export function receiveHook(
 		record(row.id, 'skipped', event.commit, db);
 		return { status: 202, body: { result: 'skipped', reason: 'already deployed' } };
 	}
-	const result = start(kind, row.targetId);
+	const result = queuePush(kind, row.targetId, db);
 	record(row.id, result, event.commit, db);
 	audit(
 		HOOK_ACTOR,

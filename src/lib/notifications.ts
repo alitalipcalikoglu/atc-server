@@ -81,26 +81,29 @@ export const WEBHOOK_HEADERS_EXAMPLE = [
 	'X-ATC-Event: alert.firing | alert.resolved',
 	'X-ATC-Delivery: <uuid>'
 ].join('\n');
-export const WEBHOOK_BODY_EXAMPLE = JSON.stringify(
-	{
-		event: 'alert.firing',
-		kind: 'disk.high',
-		key: '/',
-		severity: 'warning',
-		state: 'firing',
-		title: 'Disk / is 91% full',
-		body: '4.2 GiB free',
-		data: {},
-		at: '2026-12-14T10:00:00.000Z',
-		host: 'srv1',
-		app: 'ATC Server',
-		url: 'https://panel.example.com'
-	},
-	null,
-	2
-);
+/** The example body carries the app name set in the general settings, as real deliveries do. */
+export const webhookBodyExample = (app: string): string =>
+	JSON.stringify(
+		{
+			event: 'alert.firing',
+			kind: 'disk.high',
+			key: '/',
+			severity: 'warning',
+			state: 'firing',
+			title: 'Disk / is 91% full',
+			body: '4.2 GiB free',
+			data: {},
+			at: '2026-12-14T10:00:00.000Z',
+			host: 'srv1',
+			app,
+			url: 'https://panel.example.com'
+		},
+		null,
+		2
+	);
 
-export const WEBHOOK_EXAMPLE = `${WEBHOOK_HEADERS_EXAMPLE}\n\n${WEBHOOK_BODY_EXAMPLE}`;
+export const webhookExample = (app: string): string =>
+	`${WEBHOOK_HEADERS_EXAMPLE}\n\n${webhookBodyExample(app)}`;
 
 export type ActiveNotice =
 	| null

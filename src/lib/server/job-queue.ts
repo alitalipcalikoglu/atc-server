@@ -2,9 +2,13 @@
 // registered by name with the schema of its parameters; an entry has a key, and a second entry with
 // the same key is the same work (it is not queued twice).
 //
-// An entry leaves the table only once its handler started it (or said it is not wanted any more):
-// while the handler runs it is marked `starting`, so a crash in between leaves it to be started at
-// the next boot; a handler that throws keeps it, to be tried again later, up to a few times.
+// An entry leaves the table only once the job its handler started has ended (or the handler said it
+// is not wanted any more): while the handler runs it is `starting`, while the job runs `running`.
+// The same work asked for while it runs marks it `again`: it runs once more when the job ends, so a
+// request is never merged into work that read its input before it came. A stop of the panel leaves
+// the entry as it was, and the boot starts it again: queued work runs at least once, and work cut
+// short runs again (its handler must be safe to repeat, as "deploy the newest commit" is). A handler
+// that throws keeps it, to be tried again later, up to a few times.
 import { and, eq, isNotNull, lte } from 'drizzle-orm';
 import type { z } from 'zod';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -31,9 +35,12 @@ export function registerQueueHandler<S extends z.ZodType>(
 	handlers.set(name, { schema, start: start as (payload: unknown) => QueueOutcome | void });
 }
 
-/** Queues work under `key`; false when the same key is already waiting. */
+/**
+ * Queues work under `key`; false when the same work is already waiting. Asked for while it runs, it
+ * is marked to run once more after.
+ */
 export function enqueue(key: string, handler: string, payload: unknown, db: Db = getDb()): boolean {
-	return (
+	const added =
 		db
 			.insert(jobQueue)
 			.values({
@@ -43,8 +50,31 @@ export function enqueue(key: string, handler: string, payload: unknown, db: Db =
 				createdAt: new Date().toISOString()
 			})
 			.onConflictDoNothing()
+			.run().changes > 0;
+	if (added) return true;
+	return (
+		db
+			.update(jobQueue)
+			.set({ status: 'again', payload: JSON.stringify(payload) })
+			.where(and(eq(jobQueue.key, key), eq(jobQueue.status, 'running')))
 			.run().changes > 0
 	);
+}
+
+/**
+ * The job started for `key` ended: the entry goes, unless the same work was asked for meanwhile or
+ * was waiting for this job to end; then it starts now. Returns true when it started again.
+ */
+export function finishQueued(key: string, db: Db = getDb(), now = new Date()): boolean {
+	const row = db.select().from(jobQueue).where(eq(jobQueue.key, key)).get();
+	if (!row) return false;
+	if (row.status === 'running') {
+		drop(key, db);
+		return false;
+	}
+	if (row.status === 'starting') return false;
+	db.update(jobQueue).set({ status: 'waiting' }).where(eq(jobQueue.key, key)).run();
+	return startQueued(key, db, now);
 }
 
 export const isQueued = (key: string, db: Db = getDb()): boolean =>
@@ -97,8 +127,16 @@ export function startQueued(key: string, db: Db = getDb(), now = new Date()): bo
 		db.update(jobQueue).set({ status: 'waiting' }).where(eq(jobQueue.key, key)).run();
 		return false;
 	}
-	drop(key, db);
-	return outcome !== 'gone';
+	if (outcome === 'gone') {
+		drop(key, db);
+		return false;
+	}
+	// kept until the job ends (`finishQueued`): a stop of the panel meanwhile does not lose it
+	db.update(jobQueue)
+		.set({ status: 'running', attempts: 0, lastError: null, nextAt: null })
+		.where(eq(jobQueue.key, key))
+		.run();
+	return true;
 }
 
 /** The minute task: tries again the entries whose failed start waited long enough. */
@@ -115,8 +153,12 @@ export function retryQueued(db: Db = getDb(), now = new Date()): number {
 	return started;
 }
 
-/** Boot: starts every entry that waited (or was being started) while the panel was down, oldest first. */
+/**
+ * Boot: starts every entry that waited, was being started, or whose job ran when the panel stopped
+ * (that job ended as interrupted), oldest first.
+ */
 export function resumeQueueOnBoot(db: Db = getDb(), now = new Date()): number {
+	db.update(jobQueue).set({ status: 'waiting' }).run();
 	const keys = db
 		.select({ key: jobQueue.key })
 		.from(jobQueue)

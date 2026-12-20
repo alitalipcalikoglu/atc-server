@@ -174,6 +174,8 @@ export const app = sqliteTable('app', {
 	/** HTTP path probed after a deploy; null disables the health check and the automatic rollback. */
 	healthPath: text('health_path'),
 	healthTimeoutMs: integer('health_timeout_ms').notNull().default(30_000),
+	/** The status codes the health check accepts (`200-399`, `200,204`); see `parseStatusList`. */
+	healthStatuses: text('health_statuses').notNull().default('200-399'),
 	maxMemory: text('max_memory'),
 	/** Hard disk limit of the app user (kernel user quota), in MiB; null = none. */
 	diskLimitMb: integer('disk_limit_mb'),
@@ -633,8 +635,12 @@ export const jobQueue = sqliteTable('job_queue', {
 	handler: text('handler').notNull(),
 	/** JSON parameters, checked by the handler's schema. */
 	payload: text('payload').notNull(),
-	/** `starting` while its handler runs: an entry left so by a crash is started again at boot. */
-	status: text('status', { enum: ['waiting', 'starting'] })
+	/**
+	 * `starting` while its handler runs, `running` while the job it started runs, `again` when the
+	 * same work was asked for meanwhile: an entry left `starting`, `running` or `again` by a stop of
+	 * the panel is started again at boot (see `job-queue.ts`).
+	 */
+	status: text('status', { enum: ['waiting', 'starting', 'running', 'again'] })
 		.notNull()
 		.default('waiting'),
 	/** Failed starts so far; the entry is given up after a few. */

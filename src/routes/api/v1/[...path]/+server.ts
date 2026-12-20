@@ -6,6 +6,8 @@ import { Paged, pageOf, readLimited } from '#lib/server/api/http.js';
 import { log } from '#lib/server/log.js';
 import { ApiFailure, ENDPOINTS, type Endpoint } from './endpoints.js';
 import { openApi } from './openapi.js';
+import { appName } from '#lib/brand.js';
+import { getSetting } from '#lib/server/settings.js';
 
 const BODY_MAX = 64 * 1024;
 
@@ -48,7 +50,9 @@ async function readBody(event: RequestEvent): Promise<unknown> {
 async function handle(event: RequestEvent): Promise<Response> {
 	const path = `/${event.params.path ?? ''}`.replace(/\/+$/, '') || '/';
 	if (event.request.method === 'GET' && path === '/openapi.json')
-		return json(openApi(ENDPOINTS, event.url.origin), { headers: { 'cache-control': 'no-store' } });
+		return json(openApi(ENDPOINTS, event.url.origin, appName(getSetting('app_name'))), {
+			headers: { 'cache-control': 'no-store' }
+		});
 	const found = find(event.request.method, path);
 	if (found === null) return apiError(404, 'not_found');
 	if (found === 'method') return apiError(405, 'method_not_allowed');

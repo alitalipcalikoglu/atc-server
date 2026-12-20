@@ -16,7 +16,9 @@ describe('REST API v1 table', () => {
 	});
 
 	it('makes an OpenAPI 3.1 document with bearer security and path parameters', () => {
-		const doc = openApi(ENDPOINTS, 'https://panel.example.com');
+		const doc = openApi(ENDPOINTS, 'https://panel.example.com', 'Acme panel');
+		// the title follows the app name in the general settings, never a fixed product name
+		expect(doc.info.title).toBe('Acme panel API');
 		expect(doc.openapi).toBe('3.1.0');
 		expect(doc.servers[0].url).toBe('https://panel.example.com/api/v1');
 		const stop = doc.paths['/apps/{id}/stop'].post as {

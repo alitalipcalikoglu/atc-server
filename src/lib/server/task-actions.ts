@@ -2,6 +2,7 @@
 // systemd units at once; when the agent refuses it, the previous row is put back.
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
+import { agent } from '#lib/server/agent/client.js';
 import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { getApp, listApps } from '#lib/server/apps.js';
@@ -20,16 +21,17 @@ import {
 	setTaskEnabled,
 	startTask,
 	syncTasks,
+	waitForRun,
 	taskInput,
 	updateTask,
 	type CrontabEntry,
 	type TaskRow
 } from '#lib/server/tasks.js';
-import { TASK_PRESETS, type TaskView } from '#lib/tasks.js';
+import { TASK_HOME, TASK_PRESETS, TASK_USER, type TaskView } from '#lib/tasks.js';
 import * as m from '#lib/paraglide/messages.js';
 
 type Outcome =
-	| { kind: string; ok: true; id?: string }
+	| { kind: string; ok: true; id?: string; finished?: boolean | null }
 	| { kind: string; ok: false; error: string; fieldErrors?: Record<string, string> };
 
 const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -73,7 +75,7 @@ export async function loadTasks() {
 		listLoginUsers().catch(() => ['root']),
 		listCrontab().catch(() => [] as CrontabEntry[])
 	]);
-	const users = [...new Set([...logins, ...apps.map((a) => a.user)])];
+	const users = [...new Set([TASK_USER, ...logins, ...apps.map((a) => a.user)])];
 	return {
 		tasks: listTasks().map((t) => taskView(t, t.appId ? (names.get(t.appId) ?? '') : '', last)),
 		apps: apps.map((a) => ({ id: a.id, name: a.name, user: a.user, dir: `${a.dir}/current` })),
@@ -92,6 +94,20 @@ const fail = (kind: string, error: string, fieldErrors?: Record<string, string>)
 });
 
 /** Applies a change and writes the units; the row is put back when the agent refuses. */
+/** The task user, made the first time a task needs it (no login shell, no rights of its own). */
+async function ensureTaskUser(): Promise<void> {
+	// E2E: no agent; the tasks are only rows
+	if (process.env.ATC_E2E_FAKE_STATS === '1') return;
+	const { users } = await agent.call('users.list', {});
+	if (users.some((u) => u.name === TASK_USER)) return;
+	await agent.call('users.create', {
+		name: TASK_USER,
+		home: TASK_HOME,
+		shell: '/usr/sbin/nologin',
+		system: true
+	});
+}
+
 async function change(
 	event: RequestEvent,
 	kind: string,
@@ -102,6 +118,7 @@ async function change(
 	const before = id ? getTask(id) : undefined;
 	let row: TaskRow | void = undefined;
 	try {
+		if (detail?.user === TASK_USER) await ensureTaskUser();
 		row = work();
 		await syncTasks();
 	} catch (err) {
@@ -179,13 +196,17 @@ export const taskActions = {
 		const parsed = await parseForm(event.request, z.object({ id: z.string().max(64) }).strict());
 		const row = parsed.data ? getTask(parsed.data.id) : undefined;
 		if (!row) return fail('run', m.tasks_error_invalid());
+		// a second earlier: the unit's start time is read back in whole seconds
+		const since = new Date(Date.now() - 1000).toISOString();
 		try {
 			await startTask(row);
 		} catch (err) {
 			return fail('run', m.tasks_error_agent({ error: errMessage(err) }));
 		}
 		audit(event.locals.user!.username, 'tasks.run', row.id, undefined, event.getClientAddress());
-		return { kind: 'run', ok: true, id: row.id };
+		// a short task ends while the dialog waits: its run is in the history the page reloads with
+		const run = await waitForRun(row.id, since);
+		return { kind: 'run', ok: true, id: row.id, finished: run === null ? null : run.ok };
 	},
 
 	taskToggle: async (event: RequestEvent): Promise<Outcome> => {

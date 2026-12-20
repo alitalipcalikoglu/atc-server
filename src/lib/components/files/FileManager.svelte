@@ -96,10 +96,13 @@
 		loadError: null,
 		dir: null,
 		total: 0,
-		entries: []
+		entries: [],
+		serverNow: new Date(0).toISOString()
 	});
 	let view = $state<FileListData | null>(null);
-	let loading = $state(false);
+	// embedded: nothing to show until the first listing arrives, so it starts as loading (an empty
+	// folder must not flash before the real one)
+	let loading = $state(embedded);
 	let search = '';
 	const data = $derived(embedded ? (view ?? placeholder(start ?? '/')) : given!);
 
@@ -160,10 +163,13 @@
 		perms: m.jobkind_files_perms
 	};
 	let selected = $state<string[]>([]);
-	// relative times need the browser clock; the server renders the absolute date
-	let now = $state<number | null>(null);
+	// relative times are told against the server's time of each listing (the browser's clock may be
+	// off, and a time taken once on mount made files created later look as if in the future); the
+	// server renders the absolute date
+	let mounted = $state(false);
+	const now = $derived(mounted ? Date.parse(data.serverNow) : null);
 	onMount(() => {
-		now = Date.now();
+		mounted = true;
 		if (embedded) void load(searchOf(filesHref(start ?? '/', {}, base)));
 	});
 	// embedded: a closed dialog, finished upload or job may have changed the listing

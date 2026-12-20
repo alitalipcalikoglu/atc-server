@@ -194,6 +194,7 @@ export const load: PageServerLoad = async (event) => {
 						execMode: row.execMode,
 						healthPath: row.healthPath ?? '',
 						healthTimeoutSec: String(Math.round(row.healthTimeoutMs / 1000)),
+						healthStatuses: row.healthStatuses,
 						maxMemoryMb: memoryToMb(row.maxMemory),
 						...diskLimitValue(row.diskLimitMb),
 						sharedPaths: appSharedPaths(row).join('\n')
