@@ -36,7 +36,9 @@ export class GitHubError extends Error {
 		message: string,
 		public readonly status: number | null = null,
 		/** Seconds until the rate limit resets, when GitHub said so. */
-		public readonly retryAfterSec: number | null = null
+		public readonly retryAfterSec: number | null = null,
+		/** The server that answered, as the message names it. */
+		public readonly host = 'GitHub'
 	) {
 		super(message);
 		this.name = 'GitHubError';
@@ -83,13 +85,22 @@ export function parseNextLink(header: string | null): string | null {
 }
 
 /** Maps a non-2xx answer to a GitHubError (see research §1 and the decisions list). */
-export function errorFor(res: Pick<SafeResponse, 'status' | 'headers' | 'text'>): GitHubError {
-	let message = `GitHub API ${res.status}`;
+export function errorFor(
+	res: Pick<SafeResponse, 'status' | 'headers' | 'text'>,
+	host = 'GitHub'
+): GitHubError {
+	let message = `${host} API ${res.status}`;
 	try {
-		const body = JSON.parse(res.text) as { message?: string; errors?: { message?: string }[] };
+		const body = JSON.parse(res.text) as {
+			message?: unknown;
+			errors?: { message?: string }[] | null;
+		};
 		if (typeof body.message === 'string') message = body.message;
-		const detail = body.errors?.map((e) => e.message).filter(Boolean);
-		if (detail?.length) message += `: ${detail.join('; ')}`;
+		else if (body.message) message = JSON.stringify(body.message);
+		const detail = Array.isArray(body.errors)
+			? body.errors.map((e) => e?.message).filter(Boolean)
+			: [];
+		if (detail.length) message += `: ${detail.join('; ')}`;
 	} catch {
 		/* not JSON */
 	}
@@ -102,13 +113,13 @@ export function errorFor(res: Pick<SafeResponse, 'status' | 'headers' | 'text'>)
 			: Number.isFinite(reset) && reset > 0
 				? Math.max(1, Math.round(reset - Date.now() / 1000))
 				: 60;
-		return new GitHubError('rate_limited', message, res.status, sec);
+		return new GitHubError('rate_limited', message, res.status, sec, host);
 	}
-	if (res.status === 401) return new GitHubError('unauthorized', message, 401);
-	if (res.status === 403) return new GitHubError('forbidden', message, 403);
-	if (res.status === 404) return new GitHubError('not_found', message, 404);
-	if (res.status === 422) return new GitHubError('validation', message, 422);
-	return new GitHubError('other', message, res.status);
+	if (res.status === 401) return new GitHubError('unauthorized', message, 401, null, host);
+	if (res.status === 403) return new GitHubError('forbidden', message, 403, null, host);
+	if (res.status === 404) return new GitHubError('not_found', message, 404, null, host);
+	if (res.status === 422) return new GitHubError('validation', message, 422, null, host);
+	return new GitHubError('other', message, res.status, null, host);
 }
 
 /** The JSON body; a cut or malformed answer is a client error, not a crash. */

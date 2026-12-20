@@ -1,4 +1,4 @@
-// GitHub accounts: rows in `git_account` with the token encrypted at rest. The token is used only for
+// Accounts on Git servers: rows in `git_account` with the token encrypted at rest. The token is used only for
 // API calls (account check, repository and branch lists) and for cloning the apps picked from the
 // account (git-access.ts). Device-flow sessions live in memory while the user authorises on github.com.
 import { asc, eq } from 'drizzle-orm';
@@ -6,12 +6,16 @@ import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { gitAccount } from '#lib/server/db/schema.js';
 import * as gh from '#lib/server/github.js';
+import * as host from '#lib/server/git-host.js';
+import { GITHUB_URL, type GitProvider } from '#lib/git-accounts.js';
 import { log } from '#lib/server/log.js';
 import { slugify } from '#lib/server/sites.js';
 
 export type GitAccountRow = typeof gitAccount.$inferSelect;
 export type GitAccountSummary = {
 	id: string;
+	provider: GitProvider;
+	baseUrl: string;
 	login: string;
 	name: string | null;
 	avatarUrl: string | null;
@@ -31,6 +35,8 @@ export function getGitAccount(id: string, db: Db = getDb()): GitAccountRow | und
 }
 export const summarizeAccount = (r: GitAccountRow): GitAccountSummary => ({
 	id: r.id,
+	provider: r.provider,
+	baseUrl: r.baseUrl,
 	login: r.login,
 	name: r.name,
 	avatarUrl: r.avatarUrl,
@@ -42,19 +48,39 @@ export const summarizeAccount = (r: GitAccountRow): GitAccountSummary => ({
 });
 export const accountToken = (row: Pick<GitAccountRow, 'tokenEnc'>): string =>
 	decryptSecret(row.tokenEnc);
+/** The account's server with its token, for calls and clones. */
+export const hostRef = (row: GitAccountRow): host.HostRef => ({
+	provider: row.provider,
+	baseUrl: row.baseUrl,
+	token: accountToken(row)
+});
 
 /**
  * Checks the token against `GET /user` and stores the account; a second token for the same login
  * replaces the first (re-authorisation). Throws `GitHubError`.
  */
 export async function addGitAccount(
-	input: { token: string; kind: GitAccountRow['tokenKind']; clientId?: string | null },
+	input: {
+		token: string;
+		kind: GitAccountRow['tokenKind'];
+		clientId?: string | null;
+		provider?: GitProvider;
+		baseUrl?: string;
+	},
 	db: Db = getDb()
 ): Promise<GitAccountRow> {
-	const user = await gh.getUser(input.token);
+	const provider = input.provider ?? 'github';
+	const baseUrl = provider === 'github' ? GITHUB_URL : (input.baseUrl ?? GITHUB_URL);
+	const user = await host.getUser({ provider, baseUrl, token: input.token });
 	const now = new Date().toISOString();
-	const existing = listGitAccounts(db).find((a) => a.login === user.login);
-	const id = existing?.id ?? (slugify(user.login) || `gh-${user.id}`);
+	const all = listGitAccounts(db);
+	const existing = all.find((a) => a.login === user.login && a.baseUrl === baseUrl);
+	// the same name on two servers is two accounts
+	const name = slugify(user.login) || `${provider}-${user.id}`;
+	const free = (id: string) => !all.some((a) => a.id === id);
+	let id = existing?.id ?? name;
+	if (!existing && !free(id)) id = `${name}-${slugify(new URL(baseUrl).host)}`.slice(0, 64);
+	for (let n = 2; !existing && !free(id); n++) id = `${name}-${n}`;
 	const values = {
 		login: user.login,
 		name: user.name,
@@ -70,7 +96,7 @@ export async function addGitAccount(
 	if (existing) db.update(gitAccount).set(values).where(eq(gitAccount.id, id)).run();
 	else
 		db.insert(gitAccount)
-			.values({ id, provider: 'github', createdAt: now, ...values })
+			.values({ id, provider, baseUrl, createdAt: now, ...values })
 			.run();
 	repoCache.delete(id);
 	return getGitAccount(id, db)!;
@@ -82,7 +108,7 @@ export async function recheckGitAccount(id: string, db: Db = getDb()): Promise<G
 	if (!row) throw new Error('account not found');
 	const now = new Date().toISOString();
 	try {
-		const user = await gh.getUser(accountToken(row));
+		const user = await host.getUser(hostRef(row));
 		db.update(gitAccount)
 			.set({
 				login: user.login,
@@ -120,7 +146,7 @@ export async function accountRepos(
 ): Promise<gh.GhRepo[]> {
 	const hit = repoCache.get(row.id);
 	if (!opts.force && hit && Date.now() - hit.at < LIST_TTL_MS) return hit.repos;
-	const repos = await gh.listRepos(accountToken(row));
+	const repos = await host.listRepos(hostRef(row));
 	repoCache.set(row.id, { at: Date.now(), repos });
 	return repos;
 }
@@ -138,14 +164,22 @@ export async function accountBranches(
 	const key = `${row.id}:${fullName}`;
 	const hit = branchCache.get(key);
 	if (!opts.force && hit && Date.now() - hit.at < LIST_TTL_MS) return hit.branches;
-	const branches = await gh.listBranches(accountToken(row), fullName);
+	const branches = await host.listBranches(hostRef(row), fullName);
 	branchCache.set(key, { at: Date.now(), branches });
 	return branches;
 }
 
-/** `owner/name` of a GitHub repository. */
-export const REPO_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
-export const repoSshUrl = (fullName: string) => `git@github.com:${fullName}.git`;
+/** `owner/name`; a GitLab project may lie deeper (`group/team/name`). No segment starts with a dot. */
+export const REPO_RE =
+	/^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}(?:\/[A-Za-z0-9_][A-Za-z0-9._-]{0,99}){1,10}$/;
+/** The address an app picked from an account is stored and shown with. */
+export const repoUrl = (
+	account: Pick<GitAccountRow, 'provider' | 'baseUrl'>,
+	fullName: string
+): string =>
+	account.provider === 'github'
+		? `git@github.com:${fullName}.git`
+		: `${account.baseUrl}/${fullName}.git`;
 
 // ---- OAuth device flow ---------------------------------------------------------------------------
 export type DeviceSession = {

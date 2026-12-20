@@ -782,6 +782,7 @@ describe('runDeploy', () => {
 		const { agent, calls } = fakeAgent();
 		const names = await restartCurrent(getApp('shop', db)!, {
 			agent,
+			db,
 			arch: 'x64',
 			nodeExec: '/opt/node'
 		});

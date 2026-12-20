@@ -1,4 +1,4 @@
-// How an app's repository is reached. One picked from a GitHub account is read over HTTPS with the
+// How an app's repository is reached. One picked from an account is read over HTTPS with the
 // account's token, so nothing is added to the repository; any other address uses the app's SSH deploy
 // key. The token opens every repository of the account, so it never comes near the app: the panel's
 // own user fetches into a mirror under /srv/atc-git that the app account can only read, with no git
@@ -7,14 +7,25 @@ import { userInfo } from 'node:os';
 import { appSource, setAppSource, type AppRow, type AppSource } from '#lib/server/apps.js';
 import type { Db } from '#lib/server/db/index.js';
 import type { AgentLike, StepRunner } from '#lib/server/deploy.js';
-import { accountToken, getGitAccount } from '#lib/server/git-accounts.js';
+import { accountToken, getGitAccount, hostRef } from '#lib/server/git-accounts.js';
+import { readyForLfs } from '#lib/server/git-fetch.js';
+import { gitUser } from '#lib/server/git-host.js';
 import { deleteDeployKey } from '#lib/server/github.js';
 import { log } from '#lib/server/log.js';
 
 export const MIRRORS_DIR = '/srv/atc-git';
 const mirrorDir = (id: string) => `${MIRRORS_DIR}/${id}`;
 
-export type GitAccess = { repo: string; url: string; user: string; env: Record<string, string> };
+export type GitAccess = {
+	repo: string;
+	url: string;
+	/** Address of the account's server. */
+	base: string;
+	user: string;
+	env: Record<string, string>;
+	/** Repositories of the same server linked into this one are read with the account too. */
+	submodules: boolean;
+};
 
 /** Token access for a source picked from an account; null when the SSH key has to be used. */
 export function accountAccess(source: AppSource, db?: Db): GitAccess | null {
@@ -23,12 +34,15 @@ export function accountAccess(source: AppSource, db?: Db): GitAccess | null {
 	if (!account) {
 		// apps created before 1.3.0 still have a key in the repository
 		if (source.deployKeyId !== undefined) return null;
-		throw new Error(`GitHub account "${source.accountId}" was removed: add it again`);
+		throw new Error(`Git account "${source.accountId}" was removed: add it again`);
 	}
-	const basic = Buffer.from(`x-access-token:${accountToken(account)}`).toString('base64');
+	const ref = hostRef(account);
+	const basic = Buffer.from(`${gitUser(ref)}:${ref.token}`).toString('base64');
 	return {
 		repo: source.repo,
-		url: `https://github.com/${source.repo}.git`,
+		url: `${ref.baseUrl}/${source.repo}.git`,
+		base: ref.baseUrl,
+		submodules: source.submodules === true,
 		user: userInfo().username,
 		env: {
 			GIT_TERMINAL_PROMPT: '0',
@@ -37,59 +51,109 @@ export function accountAccess(source: AppSource, db?: Db): GitAccess | null {
 			GIT_CONFIG_GLOBAL: '/dev/null',
 			GIT_CONFIG_NOSYSTEM: '1',
 			GIT_CONFIG_COUNT: '1',
-			GIT_CONFIG_KEY_0: 'http.https://github.com/.extraHeader',
+			GIT_CONFIG_KEY_0: `http.${ref.baseUrl}/.extraHeader`,
 			GIT_CONFIG_VALUE_0: `Authorization: Basic ${basic}`
 		}
 	};
 }
 
-/** $1 = owner/name, $2 = branch; runs in the mirror directory. */
+/**
+ * $1 = owner/name, $2 = branch, $3 = address of the server, $4 = 1 to take submodules of the same
+ * server along; runs in the mirror directory. The gitconfig it leaves there sends every address of
+ * a mirrored repository to its mirror. Submodules are private repositories of the account: whoever
+ * may write to this repository can name any of them, so they come only when asked for.
+ */
 export const MIRROR_SCRIPT = `
 set -e; umask 027
-[ -d repo.git ] || git init -q --bare repo.git
-git -C repo.git symbolic-ref HEAD "refs/heads/$2"
-git -C repo.git fetch -q --prune --force "https://github.com/$1.git" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
-cat > gitconfig <<CONF
-[include]
-	path = ~/.gitconfig
-[safe]
-	directory = $PWD/repo.git
-[url "file://$PWD/repo.git"]
-	insteadOf = https://github.com/$1.git
-	insteadOf = git@github.com:$1.git
-	insteadOf = ssh://git@github.com/$1.git
-CONF
+repo=$1; branch=$2; base=$3; subs=$4; host=\${base#https://}; host=\${host%%:*}
+fetch() { # fetch <folder> <owner/name>
+	[ -d "$1" ] || git init -q --bare "$1"
+	git -C "$1" fetch -q --prune --force "$base/$2.git" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
+}
+alias_of() { # alias_of <folder> <owner/name>
+	printf '[safe]\\n\\tdirectory = %s\\n[url "file://%s"]\\n' "$PWD/$1" "$PWD/$1"
+	for from in "$base/$2" "git@$host:$2" "ssh://git@$host/$2"; do
+		printf '\\tinsteadOf = %s.git\\n' "$from"
+	done
+}
+name_of() { # name_of <address> <owner/name of the parent>: its name on this server, or nothing
+	case "$1" in
+		"$base"/*) n=\${1#"$base"/} ;;
+		"git@$host:"*) n=\${1#*:} ;;
+		"ssh://git@$host/"*) n=\${1#ssh://git@"$host"/} ;;
+		./*|../*) n=$(realpath -ms "/$2/$1"); n=\${n#/} ;;
+		*) return 0 ;;
+	esac
+	n=\${n%/}; n=\${n%.git}
+	printf '%s' "$n" | grep -xE '[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)+' || true
+}
+fetch repo.git "$repo"
+git -C repo.git symbolic-ref HEAD "refs/heads/$branch"
+{
+	printf '[include]\\n\\tpath = ~/.gitconfig\\n'
+	# a public submodule named by its SSH address is read over https, where no key is asked for
+	printf '[url "%s/"]\\n\\tinsteadOf = git@%s:\\n\\tinsteadOf = ssh://git@%s/\\n' "$base" "$host" "$host"
+	alias_of repo.git "$repo"
+} > gitconfig.new
+if [ "$subs" = 1 ]; then
+	printf '[protocol "file"]\\n\\tallow = always\\n' >> gitconfig.new
+	todo="repo.git|$repo|refs/heads/$branch"; seen=" $repo "; count=0
+	while [ -n "$todo" ]; do
+		line=\${todo%%"
+"*}; rest=\${todo#"$line"}; todo=\${rest#"
+"}
+		IFS='|' read -r dir parent rev <<< "$line"
+		while read -r _ address; do
+			sub=$(name_of "$address" "$parent")
+			[ -n "$sub" ] || continue
+			case "$seen" in *" $sub "*) continue ;; esac
+			seen="$seen$sub "; count=$((count + 1)); [ $count -le 50 ] || break 2
+			folder="sub-$(printf '%s' "$sub" | tr / +).git"
+			if fetch "$folder" "$sub"; then
+				alias_of "$folder" "$sub" >> gitconfig.new
+				todo="$folder|$sub|$(git -C "$folder" for-each-ref --count=1 --sort=-committerdate --format='%(refname)' refs/heads)\${todo:+
+$todo}"
+			else echo "!! submodule $sub could not be read with the account"; fi
+		done < <(git -C "$dir" config --blob "$rev:.gitmodules" --get-regexp '^submodule\\..*\\.url$' 2>/dev/null || true)
+	done
+fi
+mv gitconfig.new gitconfig
+`.trim();
+
+/** $1 = owner/name, $2 = branch, $3 = address of the server. */
+export const MIRROR_LFS_SCRIPT = `
+umask 027
+git -C repo.git lfs fetch "$3/$1.git" "refs/heads/$2" || echo "!! files in Git LFS could not be fetched"
 `.trim();
 
 /**
- * Brings the app's mirror up to date; resolves with the environment that makes git, run as the app
- * user, read the repository's GitHub address from the mirror.
+ * Brings the mirror of an app or a site up to date; resolves with the environment that makes git,
+ * run as its user, read the repository's own address from the mirror.
  */
 export async function syncMirror(
-	row: Pick<AppRow, 'id' | 'user'>,
+	row: { id: string; user: string },
 	access: GitAccess,
 	branch: string,
 	agent: AgentLike,
-	runnerFor: (user: string, dir: string) => StepRunner
+	runnerFor: (user: string, dir: string) => StepRunner,
+	emit: (line: string) => void = () => undefined
 ): Promise<Record<string, string>> {
 	const dir = mirrorDir(row.id);
 	await agent.call('fs.mkdir', { path: dir });
 	// setgid: what the panel user writes here stays readable for the app's group, and only for it
 	await agent.call('fs.chown', { path: dir, user: access.user, group: row.user, recursive: false });
 	await agent.call('fs.chmod', { path: dir, mode: 0o2750, recursive: false });
-	await runnerFor(access.user, dir)(
-		'mirror',
-		[
-			{
-				name: 'fetch',
-				cmd: 'bash',
-				args: ['-c', MIRROR_SCRIPT, 'mirror', access.repo, branch],
-				timeoutMs: 600_000,
-				okCodes: [0]
-			}
-		],
-		access.env
-	);
+	const run = runnerFor(access.user, dir);
+	const step = (name: string, script: string, ...args: string[]) => ({
+		name,
+		cmd: 'bash',
+		args: ['-c', script, name, access.repo, branch, access.base, ...args],
+		timeoutMs: 900_000,
+		okCodes: [0]
+	});
+	await run('mirror', [step('fetch', MIRROR_SCRIPT, access.submodules ? '1' : '0')], access.env);
+	if (await readyForLfs(agent, run, 'repo.git', `refs/heads/${branch}`, access.env, emit))
+		await run('mirror', [step('lfs', MIRROR_LFS_SCRIPT)], access.env);
 	return { GIT_CONFIG_GLOBAL: `${dir}/gitconfig`, GIT_TERMINAL_PROMPT: '0' };
 }
 

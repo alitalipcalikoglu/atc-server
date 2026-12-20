@@ -269,7 +269,7 @@ async function attempt(cmd: string, args: readonly string[], opts: ExecOptions):
 	}
 }
 
-async function ensurePackage(id: OnDemandPackageId, emit: Emit): Promise<void> {
+export async function ensurePackage(id: OnDemandPackageId, emit: Emit): Promise<void> {
 	const { packages, packageNames } = platform();
 	const names = packageNames[id];
 	if (!names || (await packages.installed(names)).size > 0) return;

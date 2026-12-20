@@ -27,6 +27,7 @@ import { installedVersion as resticVersion, installRestic } from './ops/restic.t
 import './ops/rclone.ts';
 import { watchRemoteDisks } from './ops/remote-disks.ts';
 import './ops/deps.ts';
+import './ops/git.ts';
 import './ops/tasks.ts';
 import { restoreDockerGuards } from './ops/vpn.ts';
 import { jailNotSynced, syncJailPorts } from './ops/security.ts';

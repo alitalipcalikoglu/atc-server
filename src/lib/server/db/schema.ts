@@ -461,9 +461,11 @@ export const usageSample = sqliteTable(
 export const gitAccount = sqliteTable('git_account', {
 	/** Slug of the login. */
 	id: text('id').primaryKey(),
-	provider: text('provider', { enum: ['github'] })
+	provider: text('provider', { enum: ['github', 'gitlab', 'gitea'] })
 		.notNull()
 		.default('github'),
+	/** Address of the server the account is on, without a slash at the end. */
+	baseUrl: text('base_url').notNull().default('https://github.com'),
 	login: text('login').notNull(),
 	name: text('name'),
 	avatarUrl: text('avatar_url'),

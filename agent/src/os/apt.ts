@@ -152,7 +152,8 @@ export const DEBIAN_PACKAGE_NAMES: Platform['packageNames'] = {
 	'wireguard-tools': ['wireguard-tools'],
 	'dnsmasq-base': ['dnsmasq-base'],
 	quota: ['quota'],
-	'python3-systemd': ['python3-systemd']
+	'python3-systemd': ['python3-systemd'],
+	'git-lfs': ['git-lfs']
 };
 
 const KEYRING = '/etc/apt/keyrings/docker.asc';

@@ -20,6 +20,7 @@ import {
 	syncMirror,
 	type GitAccess
 } from '#lib/server/git-access.js';
+import { fetchExtras } from '#lib/server/git-fetch.js';
 import { databaseSteps, saveDatabases, type DbChange } from '#lib/server/deploy-db.js';
 import {
 	INSPECT_STEP,
@@ -870,8 +871,13 @@ export async function runDeploy(
 			if (source.kind !== 'git') throw new Error('app has no git source');
 			const access = accountAccess(source, d.db);
 			const gitEnv = access
-				? await syncMirror(row, access, source.branch, d.agent, (user, dir) =>
-						makeStepRunner({ agent: d.agent, user, dir, emit, signal: opts.signal })
+				? await syncMirror(
+						row,
+						access,
+						source.branch,
+						d.agent,
+						(user, dir) => makeStepRunner({ agent: d.agent, user, dir, emit, signal: opts.signal }),
+						emit
 					)
 				: { GIT_SSH_COMMAND: gitSshCommand(row.dir) };
 			const from = { url: access?.url ?? source.url, branch: source.branch };

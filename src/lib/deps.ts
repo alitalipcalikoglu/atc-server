@@ -32,7 +32,7 @@ export const SYSTEM_PACKAGE_IDS = [
 	'libatomic1'
 ] as const;
 /**
- * Added by the panel when a feature needs them (remote disks, the VPN, disk quotas, fail2ban's
+ * Added by the panel when a feature needs them (remote disks, Git LFS, the VPN, disk quotas, fail2ban's
  * journal reader); listed only where they are installed. Every package the agent installs is
  * here or above (agent/src/os/packages.test.ts).
  */
@@ -43,7 +43,8 @@ export const ON_DEMAND_PACKAGE_IDS = [
 	'wireguard-tools',
 	'dnsmasq-base',
 	'quota',
-	'python3-systemd'
+	'python3-systemd',
+	'git-lfs'
 ] as const;
 export type OnDemandPackageId = (typeof ON_DEMAND_PACKAGE_IDS)[number];
 export type SystemPackageId = (typeof SYSTEM_PACKAGE_IDS)[number] | OnDemandPackageId;

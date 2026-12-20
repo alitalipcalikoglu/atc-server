@@ -14,8 +14,8 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { deployHook, jobQueue } from '#lib/server/db/schema.js';
 import { enqueue, finishQueued, registerQueueHandler, startQueued } from '#lib/server/job-queue.js';
 import { deployJobKind, startDeploy, type DeployTarget } from '#lib/server/deploy-jobs.js';
-import { accountToken, getGitAccount } from '#lib/server/git-accounts.js';
-import { createPushHook, deletePushHook } from '#lib/server/github.js';
+import { getGitAccount, hostRef } from '#lib/server/git-accounts.js';
+import { createPushHook, deletePushHook, type HostRef } from '#lib/server/git-host.js';
 import { jobHooks, JobConflictError, runningJob } from '#lib/server/jobs.js';
 import { log } from '#lib/server/log.js';
 import { RateLimiter } from '#lib/server/security/ratelimit.js';
@@ -134,15 +134,15 @@ export function targetSource(kind: DeployTarget, targetId: string): AppSource | 
 	return row ? siteSource(row) : null;
 }
 
-/** GitHub repository and token when the source was picked from a connected account. */
-function githubRepo(source: AppSource | null): { repo: string; token: string } | null {
+/** The repository and its server when the source was picked from a connected account. */
+function hostedRepo(source: AppSource | null): { repo: string; on: HostRef } | null {
 	if (source?.kind !== 'git' || !source.accountId || !source.repo) return null;
 	const account = getGitAccount(source.accountId);
-	return account ? { repo: source.repo, token: accountToken(account) } : null;
+	return account ? { repo: source.repo, on: hostRef(account) } : null;
 }
 
 export const canInstallOnGitHub = (kind: DeployTarget, targetId: string): boolean =>
-	githubRepo(targetSource(kind, targetId)) !== null;
+	hostedRepo(targetSource(kind, targetId)) !== null;
 
 /** Adds the webhook to the GitHub repository with the hook's URL and secret. */
 export async function installOnGitHub(
@@ -153,10 +153,10 @@ export async function installOnGitHub(
 ): Promise<void> {
 	const row = getHookFor(kind, targetId, db);
 	if (!row) throw new Error('automatic deploy is off');
-	const gh = githubRepo(targetSource(kind, targetId));
-	if (!gh) throw new Error('the source was not picked from a GitHub account');
-	if (row.githubHookId !== null) await deletePushHook(gh.token, gh.repo, row.githubHookId);
-	const id = await createPushHook(gh.token, gh.repo, {
+	const gh = hostedRepo(targetSource(kind, targetId));
+	if (!gh) throw new Error('the source was not picked from an account');
+	if (row.githubHookId !== null) await deletePushHook(gh.on, gh.repo, row.githubHookId);
+	const id = await createPushHook(gh.on, gh.repo, {
 		url: origin + hookPath(row.id),
 		secret: hookSecret(row)
 	});
@@ -172,8 +172,8 @@ export async function removeFromGitHub(
 ): Promise<void> {
 	const row = getHookFor(kind, targetId, db);
 	if (row?.githubHookId == null) return;
-	const gh = githubRepo(source);
-	if (gh) await deletePushHook(gh.token, gh.repo, row.githubHookId);
+	const gh = hostedRepo(source);
+	if (gh) await deletePushHook(gh.on, gh.repo, row.githubHookId);
 	db.update(deployHook).set({ githubHookId: null }).where(eq(deployHook.id, row.id)).run();
 }
 

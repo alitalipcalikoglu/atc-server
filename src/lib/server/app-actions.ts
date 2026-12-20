@@ -66,7 +66,7 @@ import {
 	removeReleaseDirs
 } from '#lib/server/release-dirs.js';
 import { accountAccess, dropDeployKey, removeMirror } from '#lib/server/git-access.js';
-import { getGitAccount, REPO_RE, repoSshUrl } from '#lib/server/git-accounts.js';
+import { getGitAccount, REPO_RE } from '#lib/server/git-accounts.js';
 import { handOver, JobConflictError, runningJob, startJob } from '#lib/server/jobs.js';
 import { probeRepo } from '#lib/server/repo-probe.js';
 import { persistWrite } from '#lib/server/release-writes.js';

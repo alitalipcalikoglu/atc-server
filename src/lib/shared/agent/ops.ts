@@ -1561,6 +1561,8 @@ export const ops = {
 			)
 		})
 	},
+	/** Installs git-lfs when the server does not have it. */
+	'git.lfs.ensure': { params: z.object({}).strict(), result: z.object({ ok: z.literal(true) }) },
 	'pm2.start': {
 		params: z
 			.object({

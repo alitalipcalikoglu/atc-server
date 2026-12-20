@@ -41,10 +41,12 @@ export const sourceSchema = z.discriminatedUnion('kind', [
 		url: gitUrl,
 		branch: branchName,
 		publicKey: z.string().optional(),
-		/** Set when the repository was picked from a GitHub account (git-accounts.ts). */
+		/** Set when the repository was picked from an account (git-accounts.ts). */
 		accountId: z.string().max(64).optional(),
-		/** `owner/name` on GitHub. */
-		repo: z.string().max(140).optional(),
+		/** `owner/name` on the account's server. */
+		repo: z.string().max(500).optional(),
+		/** Private submodules on the same server are read with the account as well. */
+		submodules: z.boolean().optional(),
 		/** Id of the deploy key registered in the repository through the account. */
 		deployKeyId: z.number().int().optional()
 	}),
