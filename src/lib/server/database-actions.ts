@@ -22,6 +22,7 @@ import {
 	provisionDatabase,
 	renameDatabase,
 	restoreDatabase,
+	restoreToNewDatabase,
 	rotatePassword,
 	secretsOf,
 	updateDatabase,
@@ -167,6 +168,37 @@ export async function restoreAction(event: RequestEvent): Promise<Outcome> {
 		() => restoreDatabase(row, dump),
 		m.db_error_restore_running(),
 		{ dumpId: dump.id }
+	);
+}
+
+const copyForm = dumpRef.extend({ name: databaseInput.shape.name });
+
+/** Restores a dump into a new database; the one it was taken from keeps running as it is. */
+export async function restoreNewAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, copyForm);
+	if (!parsed.data)
+		return invalid(
+			'restoreNew',
+			m.db_error_invalid(),
+			parsed.fieldErrors.name ? { name: m.db_error_name() } : undefined
+		);
+	const row = ownDatabase(parsed.data.id);
+	const dump = listDumps(row.id, 200).find((d) => d.id === parsed.data.dumpId);
+	if (!dump || dump.status !== 'ok') return invalid('restoreNew', m.db_error_dump_missing());
+	if (!(await dockerStatus().catch(() => null))?.running)
+		return invalid('restoreNew', m.db_error_no_docker());
+	const { name } = parsed.data;
+	return guarded(
+		event,
+		AREA,
+		'restore.new',
+		row.id,
+		() => {
+			const { row: made, job } = restoreToNewDatabase(row, dump, name);
+			return { jobId: job.id, id: made.id };
+		},
+		{ dumpId: dump.id, name }
 	);
 }
 

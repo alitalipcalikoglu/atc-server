@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { guarded, invalid, type Outcome } from '#lib/server/action-kit.js';
 import { parseForm } from '#lib/server/forms.js';
-import { API_SECTIONS, READ_ONLY_SECTIONS, type ApiScope } from '#lib/api.js';
+import { API_EXPIRY_DAYS, API_SECTIONS, READ_ONLY_SECTIONS, type ApiScope } from '#lib/api.js';
 import * as m from '#lib/paraglide/messages.js';
 import {
 	API_KEY_MAX,
@@ -16,7 +16,6 @@ import {
 } from './keys.js';
 
 const AREA = 'api';
-export const API_EXPIRY_DAYS = ['never', '30', '90', '365'] as const;
 const ALLOW_MAX = 20;
 
 const level = z.enum(['none', 'read', 'write']);

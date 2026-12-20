@@ -214,6 +214,26 @@
 										opened: s.opened
 									})}
 							/>
+						{:else if kind.kind === 'docker' && s.whole}
+							{@const whole = s.whole}
+							<RowMenuItem
+								icon={HistoryIcon}
+								label={m.backup_snapshot_restore_docker()}
+								href={whole.opened?.run
+									? href(`/backups/restores/${whole.opened.run}?tab=docker`)
+									: undefined}
+								onselect={whole.opened?.run
+									? undefined
+									: () =>
+											(active = {
+												kind: 'restore',
+												repo,
+												snapshot: whole.id,
+												shortId: whole.shortId,
+												opened: null,
+												docker: kind.name
+											})}
+							/>
 						{:else if kind.kind === 'db' && dbName}
 							<RowMenuItem
 								icon={DatabaseIcon}

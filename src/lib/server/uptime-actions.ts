@@ -21,7 +21,7 @@ import {
 	syncChecks,
 	updateCheck,
 	uptimePercents,
-	urlProblem
+	editUrlProblem
 } from '#lib/server/uptime.js';
 import type { UptimeTargets, UptimeView } from '#lib/uptime.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -90,7 +90,7 @@ export async function monitorSaveAction(event: RequestEvent): Promise<Outcome> {
 		};
 	const row = getCheck(parsed.data.id);
 	if (!row) return { kind: 'monitorSave', ok: false, error: m.uptime_error_gone() };
-	const problem = urlProblem(row, parsed.data.url);
+	const problem = editUrlProblem(row, parsed.data.url);
 	if (problem)
 		return {
 			kind: 'monitorSave',

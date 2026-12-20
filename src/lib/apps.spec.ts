@@ -117,3 +117,13 @@ describe('pm2 variables', () => {
 			expect(isPm2Variable(k), k).toBe(false);
 	});
 });
+
+// regression (user report): a new Node app that was never deployed said its last deploy came
+// from an archive
+describe('source card without a repository', () => {
+	it('names an archive only after a release went live', async () => {
+		const { archiveSource } = await import('./apps.js');
+		expect(archiveSource(false)).toBeNull();
+		expect(archiveSource(true)).toEqual({ kind: 'archive' });
+	});
+});

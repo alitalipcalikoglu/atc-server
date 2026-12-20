@@ -2,6 +2,8 @@
 // view models the components render, plus the attention check the panel home shows.
 import { listDatabaseNames } from '#lib/server/databases.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
+import { wholeBackupOf } from '#lib/server/restore-item.js';
+import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { storeInstall } from '#lib/server/db/schema.js';
 import { listStacks } from '#lib/server/stacks.js';
 import { Cached } from '#lib/server/cache.js';
@@ -83,6 +85,8 @@ export type SnapshotView = {
 	bytes: number | null;
 	/** The copy that was taken out of it already: a restored folder or a backup of the database. */
 	opened: OpenedCopy | null;
+	/** Docker data: the file snapshot of the same backup, opened to put the data back. */
+	whole: { id: string; shortId: string; opened: OpenedCopy | null } | null;
 };
 export type RepoView = {
 	id: string;
@@ -232,7 +236,7 @@ function openedCopies(): (s: { id: string; tags: string[] }) => OpenedCopy | nul
 			return d ? { path: d.path, at: d.createdAt } : null;
 		}
 		const r = files.get(id)?.[0];
-		return r ? { path: r.log.split('\n')[0] ?? '', at: r.startedAt } : null;
+		return r ? { path: r.log.split('\n')[0] ?? '', at: r.startedAt, run: r.id } : null;
 	};
 }
 
@@ -286,6 +290,11 @@ export async function loadBackups(
 	const tags = filterTags[filter];
 	const snapshots = all?.value?.filter((s) => tags.every((t) => s.tags.includes(t))) ?? null;
 	const openedOf = snapshots ? openedCopies() : () => null;
+	const wholeOf = (s: ResticSnapshot): SnapshotView['whole'] => {
+		if (snapshotKind(s.tags).kind !== 'docker') return null;
+		const files = wholeBackupOf(all?.value ?? [], s);
+		return files ? { id: files.id, shortId: files.shortId, opened: openedOf(files) } : null;
+	};
 	// "the last backup" is the newest whole backup wherever it sits in the history, never the window
 	const lastFiles = tab === 'overview' ? lastBackup() : undefined;
 	return {
@@ -314,7 +323,8 @@ export async function loadBackups(
 						paths: s.paths,
 						tags: s.tags,
 						bytes: s.summary?.totalBytesProcessed ?? null,
-						opened: openedOf(s)
+						opened: openedOf(s),
+						whole: wholeOf(s)
 					}))
 					.sort((a, b) => b.time.localeCompare(a.time))
 			: null,

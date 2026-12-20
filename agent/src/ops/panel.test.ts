@@ -1,5 +1,15 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { describeOrigin, originFor, parseEnvFile, patchEnvText } from './panel.ts';
+import {
+	describeOrigin,
+	originFor,
+	parseEnvFile,
+	patchEnvText,
+	pm2Release,
+	releaseInUse
+} from './panel.ts';
 
 const sample = `# ATC Server panel. Written by \`npm run setup\`.
 NODE_ENV=production
@@ -40,5 +50,25 @@ APP_KEY=abc==
 		expect(originFor('p.example.com', true, '1.2.3.4')).toBe('https://p.example.com');
 		expect(originFor('p.example.com', false, '1.2.3.4')).toBe('http://p.example.com');
 		expect(originFor(null, true, '1.2.3.4')).toBe('http://1.2.3.4');
+	});
+});
+
+// regression (user report): the panel could delete the old release the pm2 daemon still runs from,
+// and pm2 could then start no app until it was restarted
+describe('releases in use', () => {
+	it('keeps the active release and the one pm2 runs from', async () => {
+		const app = mkdtempSync(join(tmpdir(), 'atc-rel-'));
+		try {
+			const rel = (v: string) => join(app, 'releases', v);
+			for (const v of ['1.0.0', '1.1.0', '1.2.0']) mkdirSync(rel(v), { recursive: true });
+			symlinkSync(rel('1.2.0'), join(app, 'current'));
+			expect(await pm2Release(app)).toBeNull();
+			writeFileSync(join(app, 'pm2-release'), `${rel('1.0.0')}\n`);
+			expect(await releaseInUse(rel('1.2.0'), app)).toMatch(/active/);
+			expect(await releaseInUse(rel('1.0.0'), app)).toMatch(/pm2/);
+			expect(await releaseInUse(rel('1.1.0'), app)).toBeNull();
+		} finally {
+			rmSync(app, { recursive: true, force: true });
+		}
 	});
 });

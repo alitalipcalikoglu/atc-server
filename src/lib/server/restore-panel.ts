@@ -298,7 +298,11 @@ function restoreVpn(archive: RestoreContext['archive'], t: Db): void {
 			const value = { ...row, pskEnc: archive.secret(row.pskEnc) };
 			t.insert(vpnDevice)
 				.values(value)
-				.onConflictDoUpdate({ target: vpnDevice.id, set: value })
+				.onConflictDoUpdate({
+					target: vpnDevice.id,
+					// what this server saw of the device stays, like the other histories
+					set: without(value, 'lastHandshakeAt', 'rxTotal', 'txTotal', 'rxSeen', 'txSeen')
+				})
 				.run();
 		}
 	}

@@ -67,10 +67,17 @@ export const sampleSpan = (gapMs: number | null): number =>
 export const bucketStart = (iso: string, ms: number) =>
 	new Date(Math.floor(Date.parse(iso) / ms) * ms).toISOString();
 
-/** Rolls finished source buckets (older than the current one) into the target bucket, then prunes. */
+/** Target buckets rolled per step: about 720 raw or 1440 minute rows in memory at a time. */
+export const ROLLUP_STEP_BUCKETS = { '1m': 60, '15m': 96 } as const;
+
+/**
+ * Rolls finished source buckets (older than the current one) into the target bucket. Works in
+ * bucket-aligned steps of ROLLUP_STEP_BUCKETS, each in its own transaction, so a long backlog (the
+ * first run, a panel that was down for hours) never reads every row at once.
+ */
 export function rollup(db: Db, from: 'raw' | '1m', to: '1m' | '15m', now = Date.now()): number {
 	const size = BUCKET_MS[to];
-	const currentStart = new Date(Math.floor(now / size) * size).toISOString();
+	const currentStart = Math.floor(now / size) * size;
 	const last = db
 		.select({ at: metricSample.at })
 		.from(metricSample)
@@ -78,43 +85,75 @@ export function rollup(db: Db, from: 'raw' | '1m', to: '1m' | '15m', now = Date.
 		.orderBy(sql`${metricSample.at} desc`)
 		.limit(1)
 		.get();
-	const since = last ? new Date(Date.parse(last.at) + size).toISOString() : '';
-	const rows = db
-		.select()
-		.from(metricSample)
-		.where(
-			and(
-				eq(metricSample.bucket, from),
-				gte(metricSample.at, since),
-				lt(metricSample.at, currentStart)
-			)
-		)
-		.orderBy(asc(metricSample.at))
-		.all();
-	const groups = new Map<string, { pts: Point[]; weights: number[] }>();
-	let prev: number | null = null;
-	for (const r of rows) {
-		const k = bucketStart(r.at, size);
-		const t = Date.parse(r.at);
-		// a raw sample stands for the time since the one before it (at most the longest planned
-		// interval: a gap while the panel was down is not the sample's); a minute row for a minute
-		const weight = from === 'raw' ? sampleSpan(prev === null ? null : t - prev) : 1;
-		prev = t;
-		const group = groups.get(k);
-		if (group) {
-			group.pts.push(r);
-			group.weights.push(weight);
-		} else groups.set(k, { pts: [r], weights: [weight] });
+	let since: number;
+	if (last) since = Date.parse(last.at) + size;
+	else {
+		const first = db
+			.select({ at: metricSample.at })
+			.from(metricSample)
+			.where(eq(metricSample.bucket, from))
+			.orderBy(asc(metricSample.at))
+			.limit(1)
+			.get();
+		if (!first) return 0;
+		since = Date.parse(bucketStart(first.at, size));
 	}
+	const step = ROLLUP_STEP_BUCKETS[to] * size;
 	let n = 0;
-	db.transaction((tx) => {
-		for (const [at, { pts, weights }] of groups) {
-			tx.insert(metricSample)
-				.values({ ...average(pts, at, weights), bucket: to })
-				.run();
-			n++;
+	let prev: number | null = null;
+	while (since < currentStart) {
+		const until = Math.min(since + step, currentStart);
+		const rows = db
+			.select()
+			.from(metricSample)
+			.where(
+				and(
+					eq(metricSample.bucket, from),
+					gte(metricSample.at, new Date(since).toISOString()),
+					lt(metricSample.at, new Date(until).toISOString())
+				)
+			)
+			.orderBy(asc(metricSample.at))
+			.all();
+		if (rows.length === 0) {
+			// a gap (the panel was down): jump to the bucket of the next source row
+			const next = db
+				.select({ at: metricSample.at })
+				.from(metricSample)
+				.where(
+					and(eq(metricSample.bucket, from), gte(metricSample.at, new Date(until).toISOString()))
+				)
+				.orderBy(asc(metricSample.at))
+				.limit(1)
+				.get();
+			if (!next) break;
+			since = Date.parse(bucketStart(next.at, size));
+			continue;
 		}
-	});
+		const groups = new Map<string, { pts: Point[]; weights: number[] }>();
+		for (const r of rows) {
+			const k = bucketStart(r.at, size);
+			const t = Date.parse(r.at);
+			// a raw sample stands for the time since the one before it (at most the longest planned
+			// interval: a gap while the panel was down is not the sample's); a minute row for a minute
+			const weight = from === 'raw' ? sampleSpan(prev === null ? null : t - prev) : 1;
+			prev = t;
+			const group = groups.get(k);
+			if (group) {
+				group.pts.push(r);
+				group.weights.push(weight);
+			} else groups.set(k, { pts: [r], weights: [weight] });
+		}
+		db.transaction((tx) => {
+			for (const [at, { pts, weights }] of groups) {
+				tx.insert(metricSample)
+					.values({ ...average(pts, at, weights), bucket: to })
+					.run();
+				n++;
+			}
+		});
+		since = until;
+	}
 	return n;
 }
 

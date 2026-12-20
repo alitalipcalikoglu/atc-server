@@ -18,7 +18,8 @@ import {
 	applyPatch,
 	renameCommands,
 	passwordCommands,
-	rdbRestoreScript
+	rdbRestoreScript,
+	restoreToNewDatabase
 } from './databases.js';
 import { getJob, resetJobs } from './jobs.js';
 
@@ -357,5 +358,52 @@ describe('connection test', () => {
 		expect(await portAnswers(port)).toBe(true);
 		await new Promise<void>((r) => srv.close(() => r()));
 		expect(await portAnswers(port, 500)).toBe(false);
+	});
+});
+
+// regression (user report): a dump could only overwrite the database it came from
+describe('restoring into a new database', () => {
+	afterEach(resetJobs);
+
+	it('builds one like the source, loads the dump there and leaves the source alone', async () => {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		const source = createDatabase(
+			{ name: 'Shop', engine: 'mariadb', dbName: 'shop', dbUser: 'shop_user', expose: true },
+			db
+		);
+		const touched: { op: string; target: string }[] = [];
+		const agent = {
+			call: vi.fn((op: OpName, params: { id?: string; name?: string; cmd?: string[] }) => {
+				touched.push({ op, target: params.id ?? params.name ?? '' });
+				if (op === 'docker.exec') return Promise.resolve({ ok: true, exitCode: 0, bytes: 1 });
+				if (op === 'docker.container.inspect') return Promise.resolve({ health: 'healthy' });
+				return Promise.resolve({ ok: true, id: 'c1' });
+			})
+		} as never;
+		const dump = {
+			id: 1,
+			databaseId: source.id,
+			path: '/var/lib/x/dumps/shop/1.sql',
+			size: 5,
+			status: 'ok' as const,
+			error: null,
+			createdAt: '',
+			finishedAt: null
+		};
+		const { row, job } = restoreToNewDatabase(source, dump, 'Shop kopya', { agent, db, waitMs: 0 });
+		for (let i = 0; i < 50 && getJob(job.id)?.status === 'running'; i++)
+			await new Promise((r) => setTimeout(r, 10));
+		expect(getJob(job.id)?.status).toBe('ok');
+		expect(row.id).not.toBe(source.id);
+		// the dump names its inner database, so the copy keeps it; everything outside is its own
+		expect(row).toMatchObject({ dbName: 'shop', dbUser: 'shop_user', image: source.image });
+		expect(row.port).not.toBe(source.port);
+		expect(row.volume).not.toBe(source.volume);
+		expect(row.passwordEnc).not.toBe(source.passwordEnc);
+		expect(touched.filter((t) => t.op === 'docker.exec')).toEqual([
+			{ op: 'docker.exec', target: row.containerName }
+		]);
+		expect(touched.some((t) => t.target === source.containerName)).toBe(false);
 	});
 });

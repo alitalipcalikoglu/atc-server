@@ -22,6 +22,9 @@ export const scopeAllows = (granted: readonly string[], needed: ApiScope): boole
 	return level === 'read' && granted.includes(`${section}:write`);
 };
 
+/** How long a new key may live, in days. */
+export const API_EXPIRY_DAYS = ['never', '1', '7', '30', '90', '365'] as const;
+
 /** Shown before the secret part of every token, so a leaked one is easy to find in a scan. */
 export const API_TOKEN_PREFIX = 'atc_';
 

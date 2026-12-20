@@ -12,6 +12,7 @@ import { vpnAgent } from './apply.js';
 import { endpointProblem } from './endpoint.js';
 import { lookupPublicIp } from '#lib/server/server-identity.js';
 import { parsePortTarget } from './access.js';
+import { recordPeers } from './traffic.js';
 import { getRule, getVpn, listDevices, listRules, ruleDevices, serverAddress } from './store.js';
 
 /**
@@ -38,6 +39,7 @@ export async function loadVpn(
 			.catch(() => null),
 		firewallStatus().catch(() => null)
 	]);
+	if (status?.active) recordPeers(status.peers, db);
 	const peers = new Map((status?.peers ?? []).map((p) => [p.publicKey, p]));
 	const sites = listSites(db);
 	const apps = db.select({ id: app.id, name: app.name }).from(app).orderBy(app.name).all();
@@ -82,10 +84,10 @@ export async function loadVpn(
 				address: d.address,
 				enabled: d.enabled,
 				connected: d.enabled && at > 0 && now - at < VPN_CONNECTED_SECONDS * 1000,
-				lastHandshake: at ? new Date(at).toISOString() : null,
+				lastHandshake: d.lastHandshakeAt,
 				endpoint: p?.endpoint ?? null,
-				rx: p?.rx ?? 0,
-				tx: p?.tx ?? 0
+				rx: d.rxTotal,
+				tx: d.txTotal
 			};
 		}),
 		rules: listRules(db).map((r) => ({

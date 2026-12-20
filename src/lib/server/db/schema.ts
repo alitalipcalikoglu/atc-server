@@ -688,7 +688,15 @@ export const vpnDevice = sqliteTable(
 		/** The device's address in the VPN subnet. */
 		address: text('address').notNull(),
 		enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
-		createdAt: text('created_at').notNull()
+		createdAt: text('created_at').notNull(),
+		/** Last handshake seen; WireGuard itself forgets it when the interface is set up again. */
+		lastHandshakeAt: text('last_handshake_at'),
+		/** Bytes received from and sent to the device since it was added. */
+		rxTotal: integer('rx_total').notNull().default(0),
+		txTotal: integer('tx_total').notNull().default(0),
+		/** WireGuard's own counters at the last look: what they grew by since is added to the totals. */
+		rxSeen: integer('rx_seen').notNull().default(0),
+		txSeen: integer('tx_seen').notNull().default(0)
 	},
 	(t) => [uniqueIndex('vpn_device_address_idx').on(t.address)]
 );

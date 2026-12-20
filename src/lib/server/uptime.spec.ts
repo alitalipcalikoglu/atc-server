@@ -26,6 +26,7 @@ import { createSite, siteInput } from './sites.js';
 import {
 	createCheck,
 	deleteCheck,
+	editUrlProblem,
 	newCheckInput,
 	newCheckProblem,
 	realProbe,
@@ -201,6 +202,17 @@ describe('targets', () => {
 		// any address is allowed for an address check: the request itself refuses private ones
 		expect(urlProblem({ targetKind: 'url', targetId: '' }, 'https://evil.test/')).toBeNull();
 		expect(urlProblem({ targetKind: 'app', targetId: 'none' }, 'http://127.0.0.1:3000/')).toBe(
+			'host'
+		);
+	});
+
+	// regression (user report): a site check added with an empty address used the site's own, but
+	// saving it again with the field still empty failed as invalid settings
+	it('takes an empty address on edit as the site or app own one, but not for an address check', () => {
+		expect(editUrlProblem({ targetKind: 'site', targetId: 'blog' }, '')).toBeNull();
+		expect(editUrlProblem({ targetKind: 'app', targetId: 'shop' }, '')).toBeNull();
+		expect(editUrlProblem({ targetKind: 'url', targetId: '' }, '')).toBe('invalid');
+		expect(editUrlProblem({ targetKind: 'site', targetId: 'blog' }, 'https://evil.test/')).toBe(
 			'host'
 		);
 	});

@@ -45,7 +45,7 @@ import { listPackageScripts } from '#lib/server/app-scripts.js';
 import { listReleaseDirs, orphanDirs, totalBytes } from '#lib/server/release-dirs.js';
 import { linkedSite } from '#lib/server/container-sites.js';
 import { listSites } from '#lib/server/sites.js';
-import { diskLimitValue, joinArgs, memoryToMb } from '#lib/apps.js';
+import { archiveSource, diskLimitValue, joinArgs, memoryToMb } from '#lib/apps.js';
 import { deployHookActions, hookView } from '#lib/server/deploy-hook-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
@@ -145,7 +145,7 @@ export const load: PageServerLoad = async (event) => {
 						publicKey: source.accountId ? '' : (source.publicKey ?? ''),
 						repo: source.accountId ? (source.repo ?? null) : null
 					}
-				: { kind: 'archive' as const },
+				: archiveSource(row.currentRelease !== null),
 		recipe: tab === 'deploy' ? appRecipe(row) : [],
 		startAfterDeploy: row.startAfterDeploy,
 		startedWith: tab === 'deploy' ? lastStartedWith(row.id) : null,

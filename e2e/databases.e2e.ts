@@ -158,7 +158,7 @@ ownTest(
 		expect(download.suggestedFilename()).toMatch(/\.dump$/);
 
 		await dump.getByRole('button', { name: /için işlemler$/ }).click();
-		await page.getByRole('menuitem', { name: 'Geri yükle…' }).click();
+		await page.getByRole('menuitem', { name: 'Geri yükle…', exact: true }).click();
 		const confirm = page.getByRole('alertdialog');
 		await expect(confirm).toContainText('üzerine yazılır');
 		await expect(confirm).toContainText('geri alınamaz');
@@ -168,6 +168,21 @@ ownTest(
 		await expect(restore).toContainText('Tamamlandı');
 		await restore.getByRole('button', { name: 'Kapat' }).click();
 		expect(auditActions()).toEqual(expect.arrayContaining(['databases.dump', 'databases.restore']));
+
+		// regression (user report): the dump can also go into a database of its own
+		await dump.getByRole('button', { name: /için işlemler$/ }).click();
+		await page.getByRole('menuitem', { name: 'Yeni veritabanına geri yükle…' }).click();
+		const copy = page.getByRole('dialog');
+		await expect(copy).toContainText('dokunulmaz');
+		const copyName = await copy.getByRole('textbox', { name: 'Ad' }).inputValue();
+		expect(copyName).toMatch(/ kopya$/);
+		await expectNoOverflow(page);
+		await copy.getByRole('button', { name: 'Oluştur ve yükle' }).click();
+		const copied = page.getByTestId('job-dialog');
+		await expect(copied).toContainText('pg_restore');
+		await expect(copied).toContainText('Tamamlandı');
+		await copied.getByRole('button', { name: 'Kapat' }).click();
+		expect(auditActions()).toContain('databases.restore.new');
 
 		await dump.getByRole('button', { name: /için işlemler$/ }).click();
 		await page.getByRole('menuitem', { name: 'Sil…', exact: true }).click();
@@ -197,7 +212,7 @@ ownTest(
 		await expect(uploaded).toHaveAttribute('data-status', 'ok');
 		await expect(uploaded).toContainText('upload-from-laptop.dump');
 		await uploaded.getByRole('button', { name: /için işlemler$/ }).click();
-		await expect(page.getByRole('menuitem', { name: 'Geri yükle…' })).toBeVisible();
+		await expect(page.getByRole('menuitem', { name: 'Geri yükle…', exact: true })).toBeVisible();
 		await page.keyboard.press('Escape');
 		expect(auditActions()).toEqual(expect.arrayContaining(['databases.dump.upload']));
 	}

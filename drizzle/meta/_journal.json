@@ -281,6 +281,13 @@
       "when": 1797737077747,
       "tag": "0039_store_image_pins",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1797738843928,
+      "tag": "0040_vpn_device_history",
+      "breakpoints": true
     }
   ]
 }

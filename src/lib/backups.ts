@@ -212,7 +212,12 @@ export function backupIssues(input: {
 }
 
 /** What was taken out of a snapshot and is still on this server. */
-export type OpenedCopy = { path: string; at: string };
+export type OpenedCopy = {
+	path: string;
+	at: string;
+	/** The record of an opened folder, whose contents page puts things back. */
+	run?: number;
+};
 
 export type ActiveBackup =
 	| null
@@ -228,6 +233,8 @@ export type ActiveBackup =
 			snapshot: string;
 			shortId: string;
 			opened: OpenedCopy | null;
+			/** The stack or container it is opened for; the dialog says where to go on. */
+			docker?: string;
 	  }
 	| {
 			kind: 'pullDump';

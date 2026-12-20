@@ -202,14 +202,34 @@ defineOp('panel.update.status', async ({ id }) => {
 	};
 });
 
+/**
+ * The release the running pm2 daemon was started from (install/pm2-root.service writes it). The
+ * daemon loads its files again for every app it starts, so that directory has to stay until pm2
+ * restarts from another one; install/prune-releases.sh keeps it for the same reason.
+ */
+export async function pm2Release(appDir = APP_DIR): Promise<string | null> {
+	const recorded = (await readFile(`${appDir}/pm2-release`, 'utf8').catch(() => '')).trim();
+	return recorded ? realpath(recorded).catch(() => null) : null;
+}
+
+/** Why a release directory cannot be deleted, or null. */
+export async function releaseInUse(path: string, appDir = APP_DIR): Promise<string | null> {
+	const real = await realpath(path).catch(() => null);
+	if (!real) return null;
+	if (real === (await realpath(`${appDir}/current`).catch(() => null)))
+		return 'the active release cannot be removed';
+	if (real === (await pm2Release(appDir)))
+		return 'pm2 runs from this release; it can be removed after pm2 restarts from another one';
+	return null;
+}
+
 defineOp('panel.release.remove', async ({ path }) => {
 	const root = `${APP_DIR}/releases/`;
 	const name = path.startsWith(root) ? path.slice(root.length) : '';
 	if (!name || name.includes('/') || name.startsWith('.'))
 		throw new AgentError('bad_request', 'not a release path');
-	const current = await realpath(`${APP_DIR}/current`).catch(() => null);
-	if (current && (await realpath(path).catch(() => null)) === current)
-		throw new AgentError('conflict', 'the active release cannot be removed');
+	const used = await releaseInUse(path);
+	if (used) throw new AgentError('conflict', used);
 	await rm(path, { recursive: true, force: true });
 	return { ok: true as const };
 });
@@ -230,5 +250,5 @@ defineOp('panel.releases', async () => {
 		releases.push({ path, version: pkg, installedAt: st.mtime.toISOString() });
 	}
 	releases.sort((a, b) => (a.installedAt < b.installedAt ? 1 : -1));
-	return { current, releases };
+	return { current, pm2: await pm2Release(), releases };
 });

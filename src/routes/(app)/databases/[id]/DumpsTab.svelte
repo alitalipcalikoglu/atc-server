@@ -5,9 +5,11 @@
 	import UploadIcon from '@lucide/svelte/icons/upload';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import HistoryIcon from '@lucide/svelte/icons/history';
+	import CopyPlusIcon from '@lucide/svelte/icons/copy-plus';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import TextField from '#lib/components/app/TextField.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -37,7 +39,7 @@
 		total
 	}: { database: DatabaseSummary; dumps: readonly Dump[]; total: number } = $props();
 
-	type Active = null | { kind: 'dump' } | { kind: 'restore' | 'delete'; dump: Dump };
+	type Active = null | { kind: 'dump' } | { kind: 'restore' | 'restoreNew' | 'delete'; dump: Dump };
 	let active = $state<Active>(null);
 	let jobId = $state<string | null>(null);
 	let jobTitle = $state<string>(m.db_job_dump());
@@ -112,6 +114,11 @@
 						label={m.db_restore()}
 						onselect={() => (active = { kind: 'restore', dump: d })}
 					/>
+					<RowMenuItem
+						icon={CopyPlusIcon}
+						label={m.db_restore_new()}
+						onselect={() => (active = { kind: 'restoreNew', dump: d })}
+					/>
 				{/if}
 				{#if d.status !== 'running'}
 					<RowMenuItem
@@ -161,6 +168,35 @@
 			jobId = String(data.jobId);
 		}}
 	/>
+{:else if active?.kind === 'restoreNew'}
+	{@const dump = active.dump}
+	<FormDialog
+		bind:open={dialogs.restoreNew.open}
+		title={m.db_restore_new_title()}
+		description={m.db_restore_new_desc({
+			date: formatDateTime(dump.createdAt),
+			name: database.name
+		})}
+		action={act('restoreNew')}
+		fields={{ id: database.id, dumpId: String(dump.id) }}
+		submitLabel={m.db_restore_new_submit()}
+		onsuccess={(data: Record<string, unknown>) => {
+			jobTitle = m.db_job_restore();
+			jobId = String(data.jobId);
+		}}
+	>
+		{#snippet children(errors: Record<string, string>)}
+			<TextField
+				id="restore-new-name"
+				name="name"
+				label={m.db_field_name()}
+				value={m.db_restore_new_name({ name: database.name })}
+				maxlength={80}
+				required
+				error={errors.name}
+			/>
+		{/snippet}
+	</FormDialog>
 {:else if active?.kind === 'delete'}
 	{@const dump = active.dump}
 	<FormDialog

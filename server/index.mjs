@@ -7,13 +7,20 @@ import { WebSocketServer } from 'ws';
 import { handler } from '../build/handler.js';
 import { connectAgent } from './agent.mjs';
 import { bridge } from './terminal-bridge.mjs';
-import { forwardedAddress, withClientAddress } from './client-address.mjs';
+import {
+	PROXY_HEADER,
+	forwardedAddress,
+	proxyToken,
+	withClientAddress
+} from './client-address.mjs';
 
 const HOST = process.env.HOST ?? '127.0.0.1';
 const PORT = Number(process.env.PORT ?? 3900);
 const AGENT_SOCKET = process.env.AGENT_SOCKET ?? '/run/atc-server/agent.sock';
 const ORIGIN = process.env.ORIGIN;
 const SHUTDOWN_MS = Number(process.env.SHUTDOWN_TIMEOUT ?? 10) * 1000;
+/** What Caddy sends to vouch for X-Forwarded-For (see client-address.mjs). */
+const PROXY_TOKEN = proxyToken(process.env.APP_KEY);
 
 // E2E seam (fake engine only): while `$DATA_DIR/e2e-next-worker` exists the service worker comes with
 // other bytes, as the next release brings it, so the update test needs no second build. A file and
@@ -34,7 +41,7 @@ const nextWorker =
 		: () => false;
 
 const server = http.createServer((req, res) => {
-	withClientAddress(req.headers, req.socket.remoteAddress);
+	withClientAddress(req.headers, req.socket.remoteAddress, PROXY_TOKEN);
 	if (nextWorker(req, res)) return;
 	handler(req, res);
 });
@@ -53,7 +60,9 @@ async function ask(req, path) {
 	const res = await fetch(`http://127.0.0.1:${PORT}/api/terminal/${path}`, {
 		headers: {
 			cookie: req.headers.cookie ?? '',
-			'x-forwarded-for': forwardedAddress(req.headers, req.socket.remoteAddress)
+			'x-forwarded-for': forwardedAddress(req.headers, req.socket.remoteAddress),
+			// the address was settled when the upgrade came in; vouch for it as Caddy does
+			...(PROXY_TOKEN ? { [PROXY_HEADER]: PROXY_TOKEN } : {})
 		},
 		signal: AbortSignal.timeout(5000)
 	});

@@ -116,6 +116,7 @@ export function jobLabel(kind: string): string {
 		case 'db.dump':
 			return m.jobkind_db_dump();
 		case 'db.restore':
+		case 'db.copy':
 			return m.jobkind_db_restore();
 		case 'db.provision':
 			return m.jobkind_db_provision();

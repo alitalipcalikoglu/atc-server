@@ -25,6 +25,7 @@
 	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import {
+		API_EXPIRY_DAYS,
 		API_SECTIONS,
 		READ_ONLY_SECTIONS,
 		type ApiEndpointView,
@@ -75,12 +76,15 @@
 		{ value: 'read', label: m.api_level_read() },
 		...(READ_ONLY_SECTIONS.includes(s) ? [] : [{ value: 'write', label: m.api_level_write() }])
 	];
-	const expiryOptions = [
-		{ value: 'never', label: m.api_expires_never() },
-		{ value: '30', label: m.api_expires_days({ days: 30 }) },
-		{ value: '90', label: m.api_expires_days({ days: 90 }) },
-		{ value: '365', label: m.api_expires_days({ days: 365 }) }
-	];
+	const expiryOptions = API_EXPIRY_DAYS.map((value) => ({
+		value,
+		label:
+			value === 'never'
+				? m.api_expires_never()
+				: value === '1'
+					? m.api_expires_one_day()
+					: m.api_expires_days({ days: value })
+	}));
 	const scopeText = (k: ApiKeyView): string =>
 		k.scopes
 			.map((s) => {

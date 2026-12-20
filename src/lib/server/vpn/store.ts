@@ -70,7 +70,7 @@ export function addDevice(
 	if (!address) return null;
 	const keys = wgKeyPair();
 	const psk = wgPresharedKey();
-	const device: VpnDeviceRow = {
+	const device = {
 		id: randomUUID(),
 		name,
 		publicKey: keys.publicKey,
@@ -79,8 +79,8 @@ export function addDevice(
 		enabled: true,
 		createdAt: new Date().toISOString()
 	};
-	db.insert(vpnDevice).values(device).run();
-	return { device, privateKey: keys.privateKey, psk };
+	const row = db.insert(vpnDevice).values(device).returning().get();
+	return { device: row, privateKey: keys.privateKey, psk };
 }
 
 /** New keys for a device (a lost phone, a leaked file): the old file stops working. */

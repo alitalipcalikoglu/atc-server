@@ -1,4 +1,4 @@
-import { redirect } from '@sveltejs/kit';
+import { fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { cookieOptions } from '#lib/server/auth/cookies.js';
 import {
@@ -9,6 +9,7 @@ import {
 } from '#lib/server/auth/login.js';
 import { isSetupDone } from '#lib/server/auth/users.js';
 import { audit } from '#lib/server/audit.js';
+import { isBusy } from '#lib/server/busy.js';
 import { parseForm } from '#lib/server/forms.js';
 import { nextPage } from '#lib/server/auth/next-page.js';
 import { signPayload } from '#lib/server/security/signed-cookie.js';
@@ -39,7 +40,14 @@ export const actions: Actions = {
 		};
 		if (!parsed.data) return generic;
 		const { username, password } = parsed.data;
-		const result = await attemptPassword(username, password, ip);
+		let result;
+		try {
+			result = await attemptPassword(username, password, ip);
+		} catch (err) {
+			// too many sign-ins at once: not a wrong password, nothing counted against the account
+			if (isBusy(err)) return fail(503, { error: err.message, values: { username } });
+			throw err;
+		}
 		if (!result.ok) {
 			audit(username, 'auth.login.fail', undefined, { locked: !!result.lockedFor }, ip);
 			if (result.lockedFor) {

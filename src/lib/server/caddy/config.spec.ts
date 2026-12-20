@@ -85,3 +85,34 @@ describe('caddy config generator', () => {
 		expect(JSON.stringify(c)).toContain('"try_files":["{http.request.uri.path}","/index.html"]');
 	});
 });
+
+// regression (user report): local processes could pose as any visitor address; Caddy now vouches
+// for the forwarded address with a token, which it must send to the panel and to no hosted site
+describe('proxy token', () => {
+	it('goes to the panel upstream only', () => {
+		const c = generateCaddyConfig(
+			{ domain: 'panel.test', port: 3900, tls: true, proxyToken: 'tok-123' },
+			[site({ id: 'app', domains: ['app.test'], kind: 'proxy', upstream: '127.0.0.1:4001' })]
+		);
+		expect(JSON.stringify(c).split('tok-123')).toHaveLength(2);
+		const proxies: { dial: string; set: Record<string, string[]> }[] = [];
+		const walk = (v: unknown): void => {
+			if (Array.isArray(v)) return v.forEach(walk);
+			if (!v || typeof v !== 'object') return;
+			const o = v as Record<string, unknown>;
+			if (o.handler === 'reverse_proxy') {
+				const up = o.upstreams as { dial: string }[];
+				const h = o.headers as { request: { set: Record<string, string[]> } };
+				proxies.push({ dial: up[0].dial, set: h.request.set });
+			}
+			Object.values(o).forEach(walk);
+		};
+		walk(c);
+		const panel = proxies.filter((p) => p.dial === '127.0.0.1:3900');
+		const app = proxies.filter((p) => p.dial === '127.0.0.1:4001');
+		expect(panel.length).toBeGreaterThan(0);
+		expect(app.length).toBeGreaterThan(0);
+		for (const p of panel) expect(p.set['x-atc-proxy']).toEqual(['tok-123']);
+		for (const p of app) expect(p.set['x-atc-proxy']).toBeUndefined();
+	});
+});

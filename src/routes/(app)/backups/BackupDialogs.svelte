@@ -321,7 +321,9 @@
 			: m.backup_restore_title({ id: a.shortId })}
 		description={a.opened
 			? m.backup_restore_again_desc({ time: formatDateTime(a.opened.at), path: a.opened.path })
-			: m.backup_restore_desc()}
+			: a.docker
+				? m.backup_restore_docker_desc({ name: a.docker })
+				: m.backup_restore_desc()}
 		action={act('restore')}
 		fields={{ repo: a.repo, snapshot: a.snapshot, ...again(a.opened) }}
 		submitLabel={a.opened ? m.backup_again_submit() : m.backup_restore_submit()}

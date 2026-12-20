@@ -8,6 +8,7 @@
 	import RowIconButton from '#lib/components/app/RowIconButton.svelte';
 	import ViewDialog from '#lib/components/app/ViewDialog.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { routeAction } from '#lib/action-url.js';
 	import { formatDateTime } from '#lib/format.js';
@@ -56,7 +57,11 @@
 	<div class="flex flex-wrap items-center gap-2">
 		<span class="font-medium">{formatVersion(row.version)}</span>
 		{#if active}<StatusBadge tone="ok" text={m.selfupdate_active()} />{/if}
+		{#if row.path === releases?.pm2}<StatusBadge tone="muted" text={m.selfupdate_pm2()} />{/if}
 	</div>
+	{#if row.path === releases?.pm2 && !active}
+		<Muted>{m.selfupdate_pm2_help()}</Muted>
+	{/if}
 	<div class="text-sm text-muted-foreground sm:hidden">
 		{formatDateTime(row.installedAt)}
 	</div>
@@ -101,20 +106,22 @@
 						disabled={busy}
 						onclick={() => ask(row)}
 					/>
-					<ConfirmForm
-						action={routeAction('/settings', 'updateRemoveRelease')}
-						fields={{ path: row.path }}
-						iconComponent={Trash2Icon}
-						label={m.selfupdate_release_remove_label({
-							version: formatVersion(row.version)
-						})}
-						title={m.selfupdate_release_remove_title({
-							version: formatVersion(row.version)
-						})}
-						description={m.selfupdate_release_remove_desc()}
-						confirmLabel={m.selfupdate_release_remove_confirm()}
-						done={() => m.selfupdate_release_removed({ version: formatVersion(row.version) })}
-					/>
+					{#if row.path !== releases?.pm2}
+						<ConfirmForm
+							action={routeAction('/settings', 'updateRemoveRelease')}
+							fields={{ path: row.path }}
+							iconComponent={Trash2Icon}
+							label={m.selfupdate_release_remove_label({
+								version: formatVersion(row.version)
+							})}
+							title={m.selfupdate_release_remove_title({
+								version: formatVersion(row.version)
+							})}
+							description={m.selfupdate_release_remove_desc()}
+							confirmLabel={m.selfupdate_release_remove_confirm()}
+							done={() => m.selfupdate_release_removed({ version: formatVersion(row.version) })}
+						/>
+					{/if}
 				{/if}
 			</div>
 		{/snippet}

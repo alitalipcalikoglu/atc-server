@@ -1,8 +1,9 @@
 // Soak and load test of an installed panel: pages, REST API and event streams (fast, slow and
 // abandoned readers) from many workers at once, for minutes or hours. Every 10 s it samples the
 // panel's and the agent's memory (cgroup anon, main process RSS), open file descriptors and the
-// request latency; at the end it fails when memory or descriptors kept growing, p95 passed its
-// limit or the panel answered 5xx / dropped connections. Requests are counted per group (pages with
+// request latency, the database (size, WAL, read times) and the event loop delay of both
+// processes; at the end it fails when memory or descriptors kept growing, the WAL, the reads, the
+// event loop or p95 passed its limit, or the panel answered 5xx / dropped connections. Requests are counted per group (pages with
 // a session, the REST API with a valid key, a wrong key, an oversized body, event streams), each with
 // its p50/p95/p99 and error rate; a long run also writes one line per hour (--hourly file.jsonl).
 //   sudo node scripts/soak.mjs [--minutes 30] [--workers 20] [--streams 10] [--json out.json]
@@ -12,7 +13,8 @@
 // --temp-user: on a clean test machine without an account (CI), a throwaway user is made for the
 // run and removed after it; never on a real server, where the setup wizard would be skipped.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { appendFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { PROXY_HEADER, proxyToken } from '../server/client-address.mjs';
+import { appendFileSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createConnection } from 'node:net';
 
@@ -41,6 +43,9 @@ const CYCLE_S = Math.min(Number(arg('--cycle-minutes', '10')), Number(arg('--min
 const P95_MS = 800;
 const GROWTH_MB = 25;
 const GROWTH_FDS = 20;
+const WAL_MB = 64;
+const QUERY_MS = 200;
+const LOOP_MS = 200;
 
 const env = readFileSync('/etc/atc-server/panel.env', 'utf8');
 const envOf = (k, d) => new RegExp(`^${k}=(.*)$`, 'm').exec(env)?.[1]?.trim() || d;
@@ -113,8 +118,13 @@ process.on('SIGINT', () => {
 // ---- load ---------------------------------------------------------------------------------------
 const cookie = { cookie: `atc_session=${sessionToken}`, 'user-agent': 'atc-soak' };
 /** Where the abuse comes from: another client address than the valid traffic's (like the proxy says). */
-const ABUSER = { 'x-forwarded-for': '127.0.0.2', 'user-agent': 'atc-soak' };
-const VALID_FROM = { 'x-forwarded-for': '127.0.0.1' };
+// the panel believes a forwarded address only with Caddy's token (server/client-address.mjs)
+const VOUCH = (() => {
+	const t = proxyToken(envOf('APP_KEY', ''));
+	return t ? { [PROXY_HEADER]: t } : {};
+})();
+const ABUSER = { 'x-forwarded-for': '127.0.0.2', 'user-agent': 'atc-soak', ...VOUCH };
+const VALID_FROM = { 'x-forwarded-for': '127.0.0.1', ...VOUCH };
 const PAGES = [
 	'/',
 	'/server',
@@ -375,9 +385,9 @@ async function streamer(i) {
 }
 
 // ---- measurements -------------------------------------------------------------------------------
-/** The agent's own heap through its socket (agent.ping): a leak grows the heap, warm-up only the RSS. */
+/** The agent's own numbers through its socket (agent.ping): a leak grows the heap, warm-up only the RSS. */
 const AGENT_SOCKET = envOf('AGENT_SOCKET', '/run/atc-server/agent.sock');
-function agentHeapMb() {
+function agentUsage() {
 	return new Promise((done) => {
 		const sock = createConnection(AGENT_SOCKET);
 		let buf = '';
@@ -385,24 +395,59 @@ function agentHeapMb() {
 			sock.destroy();
 			done(v);
 		};
-		const timer = setTimeout(() => end(NaN), 3000);
-		sock.on('error', () => end(NaN));
+		const timer = setTimeout(() => end({}), 3000);
+		sock.on('error', () => end({}));
 		sock.on('data', (d) => {
 			buf += d;
 			const line = buf.split('\n')[0];
 			if (!buf.includes('\n')) return;
 			clearTimeout(timer);
 			try {
-				const heap = JSON.parse(line)?.result?.usage?.heapUsedBytes;
-				end(typeof heap === 'number' ? heap / MB : NaN);
+				end(JSON.parse(line)?.result?.usage ?? {});
 			} catch {
-				end(NaN);
+				end({});
 			}
 		});
 		sock.on('connect', () =>
 			sock.write(JSON.stringify({ id: 'soak', op: 'agent.ping', params: {} }) + '\n')
 		);
 	});
+}
+/** The panel's own numbers (event loop delay over the last minute); only answered on loopback. */
+const panelUsage = () =>
+	fetch(`${BASE}/api/health?usage=1`, { signal: AbortSignal.timeout(5000) })
+		.then((r) => r.json())
+		.then((r) => r.usage ?? {})
+		.catch(() => ({}));
+const sizeOf = (path) => {
+	try {
+		return statSync(path).size;
+	} catch {
+		return 0;
+	}
+};
+/**
+ * The database as the panel meets it: file and write-ahead log size, and how long the reads of the
+ * busiest pages take on a connection of its own (the slowest of them counts).
+ */
+const PROBES = [
+	db.prepare(`select * from metric_sample where bucket = '1m' order by at desc limit 1440`),
+	db.prepare(`select * from notification_event order by fired_at desc limit 50`),
+	db.prepare(`select * from audit_log order by id desc limit 50`),
+	db.prepare(`select kind, target, max(at) from usage_sample where bucket = '1m' group by 1, 2`)
+];
+function database() {
+	let slowest = 0;
+	for (const q of PROBES) {
+		const t = performance.now();
+		q.all();
+		slowest = Math.max(slowest, performance.now() - t);
+	}
+	return {
+		dbMb: Math.round((sizeOf(DB_PATH) / MB) * 10) / 10,
+		walMb: Math.round((sizeOf(`${DB_PATH}-wal`) / MB) * 10) / 10,
+		queryMs: Math.round(slowest * 10) / 10
+	};
 }
 const UNITS = { panel: 'atc-panel', agent: 'atc-agent' };
 const cg = (u) => `/sys/fs/cgroup/system.slice/${u}.service`;
@@ -445,7 +490,8 @@ const meter = (async () => {
 	while (!stop) {
 		await new Promise((r) => setTimeout(r, 10_000));
 		const s = sample();
-		const agentHeap = await agentHeapMb();
+		const [agentSelf, panelSelf] = await Promise.all([agentUsage(), panelUsage()]);
+		const agentHeap = (agentSelf.heapUsedBytes ?? NaN) / MB;
 		const w = window;
 		window = { ms: [], errors: 0, status5xx: 0, n: 0 };
 		const row = {
@@ -463,7 +509,11 @@ const meter = (async () => {
 					[`${k}Pid`, v.pid]
 				])
 			),
-			agentHeap: Math.round(agentHeap * 10) / 10
+			agentHeap: Math.round(agentHeap * 10) / 10,
+			...database(),
+			panelLoopP99: panelSelf.loopDelayP99Ms ?? null,
+			panelLoopMax: panelSelf.loopDelayMaxMs ?? null,
+			agentLoopP99: agentSelf.loopDelayP99Ms ?? null
 		};
 		samples.push(row);
 		if (HOURLY && row.t >= (hoursWritten + 1) * HOUR_S) {
@@ -476,6 +526,11 @@ const meter = (async () => {
 				agentHeap: row.agentHeap,
 				panelFds: row.panelFds,
 				agentFds: row.agentFds,
+				dbMb: row.dbMb,
+				walMb: row.walMb,
+				queryMs: row.queryMs,
+				panelLoopP99: row.panelLoopP99,
+				agentLoopP99: row.agentLoopP99,
 				groups: groupSummary(hourGroups)
 			};
 			hourGroups = {};
@@ -484,6 +539,7 @@ const meter = (async () => {
 		console.log(
 			`${String(row.t).padStart(5)}s ${String(row.rps).padStart(4)} req/s p50 ${row.p50} p95 ${row.p95} ms` +
 				`  panel ${row.panelRss} MB ${row.panelFds} fd  agent ${row.agentRss} MB (heap ${row.agentHeap}) ${row.agentFds} fd` +
+				`  db ${row.dbMb} MB wal ${row.walMb} MB query ${row.queryMs} ms loop p99 ${row.panelLoopP99 ?? '-'}/${row.agentLoopP99 ?? '-'} ms` +
 				(row.errors || row.status5xx ? `  errors ${row.errors} 5xx ${row.status5xx}` : '')
 		);
 	}
@@ -526,6 +582,26 @@ const p95 = pct(
 	95
 );
 if (p95 > P95_MS) problems.push(`p95 ${p95} ms > ${P95_MS}`);
+// the database: a WAL that keeps growing is a reader or a checkpoint that never finishes
+const walMax = Math.max(0, ...samples.map((r) => r.walMb));
+if (walMax > WAL_MB) problems.push(`WAL reached ${walMax} MB > ${WAL_MB}`);
+const queryP95 = pct(
+	samples.map((r) => r.queryMs),
+	95
+);
+if (queryP95 > QUERY_MS) problems.push(`database reads p95 ${queryP95} ms > ${QUERY_MS}`);
+// a blocked event loop stops every page at once; the median rides over a single slow minute
+const loop = Object.fromEntries(
+	['panelLoopP99', 'agentLoopP99'].map((k) => [
+		k,
+		pct(
+			samples.map((r) => r[k]).filter((v) => v !== null),
+			50
+		)
+	])
+);
+for (const [k, v] of Object.entries(loop))
+	if (v > LOOP_MS) problems.push(`${k} median ${v} ms > ${LOOP_MS}`);
 if (totals.status5xx > 0) problems.push(`${totals.status5xx} answers 5xx`);
 if (totals.errors > 0) problems.push(`${totals.errors} requests failed`);
 if (totals.unexpected > 0) problems.push(`${totals.unexpected} unexpected answers`);
@@ -544,6 +620,8 @@ const summary = {
 	streams: STREAMS,
 	totals,
 	p95,
+	database: { walMaxMb: walMax, queryP95Ms: queryP95, dbMb: samples.at(-1)?.dbMb ?? 0 },
+	loop,
 	groups: groupSummary(groups),
 	unexpected: Object.fromEntries(unexpected),
 	okByPath: Object.fromEntries(okByPath),

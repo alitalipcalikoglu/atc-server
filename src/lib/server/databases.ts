@@ -10,7 +10,7 @@ import { config } from '#lib/server/config.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { database, dbDump } from '#lib/server/db/schema.js';
-import { settled, startJob, type Job } from '#lib/server/jobs.js';
+import { follow, settled, startJob, type Job } from '#lib/server/jobs.js';
 import { slugify } from '#lib/server/sites.js';
 import type { AgentLike } from '#lib/server/deploy.js';
 import { fakeAddManaged, fakeRemoveManaged, listContainers } from '#lib/server/docker.js';
@@ -959,6 +959,51 @@ export function restoreDatabase(
 		},
 		{ exclusive: true }
 	);
+}
+
+export const copyJobKind = (id: string) => `db.copy:${id}`;
+
+/**
+ * Loads a dump into a new database next to the one it came from: same engine, version and inner
+ * names (a MariaDB dump names its database), its own container, volume, port and password. The
+ * source is never touched. When the load fails the new database stays, to look at or delete.
+ */
+export function restoreToNewDatabase(
+	source: DatabaseRow,
+	dump: DumpRow,
+	name: string,
+	deps: { agent?: AgentLike; db?: Db; waitMs?: number } = {}
+): { row: DatabaseRow; job: Job } {
+	const db = deps.db ?? getDb();
+	const made = createDatabase(
+		{
+			name,
+			engine: source.engine,
+			dbName: source.dbName ?? undefined,
+			dbUser: source.dbUser ?? undefined,
+			expose: source.port !== null
+		},
+		db
+	);
+	// the exact image of the source: a dump does not load into an older version
+	db.update(database).set({ image: source.image }).where(eq(database.id, made.id)).run();
+	const row = { ...made, image: source.image };
+	try {
+		const job = startJob(
+			copyJobKind(row.id),
+			async (emit) => {
+				await follow(provisionDatabase(row, deps), emit);
+				emit(`== load the backup into ${row.name}`);
+				await follow(restoreDatabase(row, dump, deps), emit);
+				return { ok: true };
+			},
+			{ exclusive: true }
+		);
+		return { row, job };
+	} catch (err) {
+		deleteDatabaseRow(row.id, db);
+		throw err;
+	}
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

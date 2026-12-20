@@ -195,3 +195,13 @@ Kullanıcının kuralı: her bulgu önce kodda görülür, sonra plana girer. Du
 | 49ba PostgreSQL bağlantı sınaması | var | `databases/[id]/ConnectionTab.svelte` yalnızca bilgileri gösteriyor, sınama yok |
 | 49bc ürün adı sabit yazılı | var | `server_self_title` (Sunucu sayfası kartı), `deps_name_panel/agent`, mağazanın yerleşik kaynak adı (`store.ts` `builtinName = 'ATC Server'`), webhook örneği (`notifications.ts`), API belgesi başlığı (`openapi.ts`) ve bildirim yedek başlığı (service worker) ayardaki uygulama adını kullanmıyordu |
 | 49bb düşük yetkili görev kullanıcısı | var | `task-actions.ts` `loadTasks` kullanıcıları giriş kabuğu olanlar + uygulama kullanıcıları; ikisi de yoksa yalnızca root |
+| 49bd izleme düzenlemede boş adres | var | `uptime-actions.ts` `monitorSaveAction` boş adresi `urlProblem('')` ile "geçersiz" sayıyordu; ekleme ve `updateCheck` boş adresi hedefin kendi adresi sayıyor |
+| 49be volume yedeğinin menüsünde geri yükleme | kısmen | volume geri yükleme var ama yalnızca "dosyalar" anlık görüntüsü açılıp Docker sekmesine girilerek; `SnapshotsTab.svelte` menüsü `docker` türü için hiçbir geri yükleme sunmuyor |
+| 49bf yedeği başka veritabanına geri yükleme | var | `database-actions.ts` `restoreAction` ve `restoreDatabase` yalnızca dökümün kendi veritabanının üzerine yazıyor |
+| 49bg VPN bağlantı geçmişi | var | `vpn/view.ts` son bağlantı ve trafiği yalnızca `wg` sayaçlarından okuyor; `vpn_device` tablosunda alan yok, arayüz yeniden kurulunca sıfırlanıyor |
+| 49bh hiç dağıtılmamış uygulamada arşiv açıklaması | var | `apps/[id]/+page.server.ts` git olmayan her kaynağı "son dağıtım arşivden" sayıyordu |
+| 49bi İngilizce bildirim olayları | var | olay başlık ve metinleri sunucuda İngilizce sabit yazılı (`notify/rules.ts`, `tasks.ts`, `updates.ts`, `db/care.ts`, `dns/wildcard.ts`, `store/sources.ts`, `schedule-ledger.ts`), `EventsTab.svelte` olduğu gibi gösteriyor |
+| 49bj kısa süreli API anahtarı | var | `api/actions.ts` `API_EXPIRY_DAYS` en kısa 30 gün |
+| 49bk PM2'nin kullandığı eski sürüm | kısmen | otomatik temizlik (`install/prune-releases.sh`) `pm2-release` kaydını koruyor; elle silme (`agent/src/ops/panel.ts` `panel.release.remove`) yalnızca etkin sürümü koruyor |
+
+Aynı listenin 4, 6, 7, 8, 12 ve 13. maddeleri 49ay, 49aw, 49ax, 49az, 49ba ve 49bb ile aynı.

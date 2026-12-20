@@ -192,6 +192,19 @@ export function urlProblem(
 		: 'host';
 }
 
+/**
+ * Why an edited check's address is refused, or null. Empty means the site's or app's own address,
+ * as when the check was added; only a check of a bare address needs one.
+ */
+export function editUrlProblem(
+	check: Pick<UptimeCheckRow, 'targetKind' | 'targetId'>,
+	url: string,
+	db: Db = getDb()
+): 'invalid' | 'host' | null {
+	if (url) return urlProblem(check, url, db);
+	return check.targetKind === 'url' ? 'invalid' : null;
+}
+
 /** The address a check uses when the user has not set one. */
 const autoUrl = (row: Pick<UptimeCheckRow, 'targetKind' | 'targetId'>, db: Db): string | null =>
 	targetNow(row, db)?.url ?? null;

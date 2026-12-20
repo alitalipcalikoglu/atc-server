@@ -39,6 +39,27 @@ export function sameBackup(all: readonly ResticSnapshot[], filesId: string): Res
 	return ours.filter((s) => !s.tags.includes('files') && at(s) >= at(files) && at(s) < next);
 }
 
+/**
+ * The file snapshot a Docker snapshot is put back through: its backup holds what the stack or
+ * container looked like. Null when there is none, or when the same backup has a newer copy of the
+ * same data, because that newer one is what a restore takes.
+ */
+export function wholeBackupOf(
+	all: readonly ResticSnapshot[],
+	snapshot: ResticSnapshot
+): ResticSnapshot | null {
+	const at = (s: ResticSnapshot) => Date.parse(s.time);
+	const files = all
+		.filter(
+			(s) => s.hostname === snapshot.hostname && s.tags.includes('files') && at(s) <= at(snapshot)
+		)
+		.reduce<ResticSnapshot | null>((best, s) => (best && at(best) >= at(s) ? best : s), null);
+	if (!files) return null;
+	const same = (s: ResticSnapshot) =>
+		s.tags.length === snapshot.tags.length && snapshot.tags.every((t) => s.tags.includes(t));
+	return sameBackup(all, files.id).some((s) => same(s) && at(s) > at(snapshot)) ? null : files;
+}
+
 const work: Record<RestoreKind, (ctx: RestoreContext, id: string) => Promise<void>> = {
 	site: restoreSite,
 	app: restoreApp,

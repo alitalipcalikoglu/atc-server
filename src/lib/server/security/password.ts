@@ -1,4 +1,6 @@
 import argon2 from 'argon2';
+import { BusyError } from '#lib/server/busy.js';
+import * as m from '#lib/paraglide/messages.js';
 
 export const PASSWORD_MIN = 12;
 export const PASSWORD_MAX = 128;
@@ -42,20 +44,75 @@ export function checkPasswordPolicy(password: string, username: string): Passwor
 	return null;
 }
 
+/**
+ * Each hash takes 64 MiB and a core for a moment; a burst of logins (or a script hammering the
+ * login form from many addresses) must not take the server's memory. At most HASH_SLOTS run at
+ * once, HASH_QUEUE wait in line for at most HASH_WAIT_MS; anything more is refused as busy (the
+ * login answers "try again", and the attempt is not counted as a wrong password).
+ */
+export const HASH_SLOTS = 2;
+export const HASH_QUEUE = 16;
+export const HASH_WAIT_MS = 10_000;
+
+export class HashBusyError extends BusyError {}
+
+let running = 0;
+const waiting: { go: () => void; timer: NodeJS.Timeout }[] = [];
+
+function release(): void {
+	const next = waiting.shift();
+	if (next) {
+		clearTimeout(next.timer);
+		next.go();
+	} else running--;
+}
+
+/** Runs `work` in a hash slot, waiting in line when they are all taken. */
+export async function withHashSlot<T>(
+	work: () => Promise<T>,
+	{ waitMs = HASH_WAIT_MS }: { waitMs?: number } = {}
+): Promise<T> {
+	if (running < HASH_SLOTS) running++;
+	else {
+		if (waiting.length >= HASH_QUEUE) throw new HashBusyError(m.auth_busy());
+		await new Promise<void>((resolve, reject) => {
+			const entry = {
+				go: resolve,
+				timer: setTimeout(() => {
+					waiting.splice(waiting.indexOf(entry), 1);
+					reject(new HashBusyError(m.auth_busy()));
+				}, waitMs)
+			};
+			waiting.push(entry);
+		});
+	}
+	try {
+		return await work();
+	} finally {
+		release();
+	}
+}
+
+/** How many hashes run and wait now (tests, health). */
+export const hashLoad = () => ({ running, waiting: waiting.length });
+
 export function hashPassword(password: string): Promise<string> {
-	return argon2.hash(password, HASH_OPTIONS);
+	return withHashSlot(() => argon2.hash(password, HASH_OPTIONS));
 }
 
 export function hashLowCost(value: string): Promise<string> {
-	return argon2.hash(value, LOW_COST_OPTIONS);
+	return withHashSlot(() => argon2.hash(value, LOW_COST_OPTIONS));
 }
 
+/** False for a wrong value or a broken hash; a full line throws HashBusyError instead. */
 export async function verifyHash(hash: string, value: string): Promise<boolean> {
-	try {
-		return await argon2.verify(hash, value);
-	} catch {
-		return false;
-	}
+	return withHashSlot(async () => {
+		try {
+			return await argon2.verify(hash, value);
+		} catch {
+			return false;
+		}
+	});
 }
 
 export function needsRehash(hash: string): boolean {

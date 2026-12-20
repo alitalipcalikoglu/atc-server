@@ -1350,13 +1350,16 @@ export const ops = {
 		params: z.object({}).strict(),
 		result: z.object({
 			current: z.string().nullable(),
+			/** The release the pm2 daemon runs from; it cannot be removed either. */
+			pm2: z.string().nullable().optional(),
 			releases: z.array(
 				z.object({ path: z.string(), version: z.string(), installedAt: z.string() })
 			)
 		})
 	},
 	'panel.release.remove': {
-		// Deletes one installed release directory; the active one and paths outside releases/ are refused.
+		// Deletes one installed release directory; the active one, the one
+		// pm2 runs from and paths outside releases/ are refused.
 		params: z.object({ path: z.string().min(1).max(500) }).strict(),
 		result: z.object({ ok: z.literal(true) })
 	},

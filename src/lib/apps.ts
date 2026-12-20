@@ -112,6 +112,13 @@ export type DeploySource =
 	| { kind: 'archive' }
 	| null;
 
+/**
+ * What the source card says for an app or site that has no repository: "deployed from an archive"
+ * only once a release went live; before the first deploy, nothing was deployed from anywhere.
+ */
+export const archiveSource = (deployed: boolean): DeploySource =>
+	deployed ? { kind: 'archive' } : null;
+
 export type ProcessRow = ProcessSummary & { name: string };
 
 export type AppSummary = {

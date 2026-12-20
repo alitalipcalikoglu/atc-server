@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { createDb, runMigrations } from './db/index.js';
 import { metricSample } from './db/schema.js';
 import {
@@ -69,6 +70,35 @@ describe('metrics', () => {
 		expect(sampleSpan(15_000)).toBe(15_000);
 		// the panel was down for an hour: the next sample does not stand for that hour
 		expect(sampleSpan(3_600_000)).toBe(15_000);
+	});
+
+	// regression (user report): the first rollup, or one after hours down, read every source row
+	// at once; it now works in bounded steps and skips gaps without a query per empty hour
+	it('rolls a long backlog in bounded steps with the same result', () => {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		const base = Date.parse('2026-02-01T00:00:00.000Z');
+		const rows: Point[] = [];
+		// 3 h of samples, a 2-day gap, then 1 h more
+		for (let i = 0; i < 3 * 720; i++)
+			rows.push(toPoint(stats(new Date(base + i * 5000).toISOString(), i % 100)));
+		const later = base + 2 * 86_400_000;
+		for (let i = 0; i < 720; i++)
+			rows.push(toPoint(stats(new Date(later + i * 5000).toISOString(), i % 100)));
+		for (const p of rows)
+			db.insert(metricSample)
+				.values({ ...p, bucket: 'raw' })
+				.run();
+		const spy = vi.spyOn(db, 'select');
+		const n = rollup(db, 'raw', '1m', later + 3600_000 + 1);
+		expect(n).toBe(4 * 60);
+		// one step per hour of data plus the bounded lookups, not one per hour of the gap
+		expect(spy.mock.calls.length).toBeLessThan(20);
+		spy.mockRestore();
+		const mins = db.select().from(metricSample).where(eq(metricSample.bucket, '1m')).all();
+		expect(mins).toHaveLength(240);
+		expect(mins.every((r) => r.cpuPct >= 0)).toBe(true);
+		expect(rollup(db, 'raw', '1m', later + 3600_000 + 1)).toBe(0);
 	});
 
 	it('weights by time in the rollup itself', () => {

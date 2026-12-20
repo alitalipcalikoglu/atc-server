@@ -498,7 +498,7 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 		.getByTestId('dump-row')
 		.getByRole('button', { name: /için işlemler$/ })
 		.click();
-	await page.getByRole('menuitem', { name: 'Geri yükle…' }).click();
+	await page.getByRole('menuitem', { name: 'Geri yükle…', exact: true }).click();
 	const kvConfirm = page.getByRole('alertdialog');
 	await expect(kvConfirm).toContainText('iki kez yeniden başlatılır');
 	await kvConfirm.getByRole('button', { name: 'Geri yükle', exact: true }).click();

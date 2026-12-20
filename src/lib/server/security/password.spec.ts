@@ -43,3 +43,63 @@ describe('password hashing', () => {
 		await expect(burnVerify('anything')).resolves.toBeUndefined();
 	});
 });
+
+// regression (user report): every login ran its own 64 MiB argon2 hash with no cap, so a burst of
+// sign-ins from many addresses could take the server's memory
+describe('hash slots', () => {
+	it('runs at most HASH_SLOTS at once and refuses past the line, without counting a wrong password', async () => {
+		const { withHashSlot, hashLoad, HASH_SLOTS, HASH_QUEUE, HashBusyError } =
+			await import('./password.js');
+		let peak = 0;
+		let now = 0;
+		const gates: (() => void)[] = [];
+		const job = () =>
+			withHashSlot(
+				() =>
+					new Promise<void>((done) => {
+						now++;
+						peak = Math.max(peak, now);
+						gates.push(() => {
+							now--;
+							done();
+						});
+					}),
+				{ waitMs: 5000 }
+			);
+		const jobs = Array.from({ length: HASH_SLOTS + HASH_QUEUE }, job);
+		await new Promise((r) => setTimeout(r, 0));
+		expect(hashLoad()).toEqual({ running: HASH_SLOTS, waiting: HASH_QUEUE });
+		await expect(job()).rejects.toBeInstanceOf(HashBusyError);
+		while (gates.length || hashLoad().running) {
+			gates.shift()?.();
+			await new Promise((r) => setTimeout(r, 0));
+		}
+		await Promise.all(jobs);
+		expect(peak).toBe(HASH_SLOTS);
+		expect(hashLoad()).toEqual({ running: 0, waiting: 0 });
+	});
+
+	it('gives up on a wait that takes too long and frees its place', async () => {
+		const { withHashSlot, hashLoad, HASH_SLOTS, HashBusyError } = await import('./password.js');
+		const opens: (() => void)[] = [];
+		const held = Array.from({ length: HASH_SLOTS }, () =>
+			withHashSlot(() => new Promise<void>((d) => opens.push(d)))
+		);
+		await expect(withHashSlot(() => Promise.resolve(1), { waitMs: 20 })).rejects.toBeInstanceOf(
+			HashBusyError
+		);
+		expect(hashLoad().waiting).toBe(0);
+		opens.forEach((o) => o());
+		await Promise.all(held);
+		expect(await withHashSlot(() => Promise.resolve(7))).toBe(7);
+		expect(hashLoad()).toEqual({ running: 0, waiting: 0 });
+	});
+
+	it('still tells a wrong password from a right one', async () => {
+		const { hashPassword, verifyHash } = await import('./password.js');
+		const h = await hashPassword('correct horse battery');
+		expect(await verifyHash(h, 'correct horse battery')).toBe(true);
+		expect(await verifyHash(h, 'wrong')).toBe(false);
+		expect(await verifyHash('not-a-hash', 'x')).toBe(false);
+	});
+});

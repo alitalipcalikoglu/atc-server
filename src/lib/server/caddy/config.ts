@@ -1,6 +1,7 @@
 // Generates the whole Caddy JSON config from the panel's site list. Pure: no I/O, unit-tested.
 // The agent loads it atomically (`caddy.config.load`) and persists it to /etc/caddy/atc.json.
 import { z } from 'zod';
+import { PROXY_HEADER } from '../../../../server/client-address.mjs';
 
 export const domainSchema = z
 	.string()
@@ -75,6 +76,8 @@ export type PanelSite = {
 	tls: boolean;
 	/** Only through the VPN: the device addresses let in. */
 	vpn?: string[] | null;
+	/** Sent to the panel so it believes the forwarded address (server/client-address.mjs). */
+	proxyToken?: string | null;
 };
 
 /**
@@ -95,12 +98,23 @@ export const STREAM_CLOSE_DELAY = '10m';
 
 type Route = Record<string, unknown>;
 
-function proxyHandler(upstream: string, opts: { websocketFriendly?: boolean } = {}): Route {
+function proxyHandler(
+	upstream: string,
+	opts: { websocketFriendly?: boolean; proxyToken?: string | null } = {}
+): Route {
 	return {
 		handler: 'reverse_proxy',
 		upstreams: [{ dial: upstream }],
 		...(opts.websocketFriendly ? { stream_close_delay: STREAM_CLOSE_DELAY } : {}),
-		headers: { request: { set: { 'X-Forwarded-Proto': ['{http.request.scheme}'] } } }
+		headers: {
+			request: {
+				// `set` replaces whatever the visitor sent under these names
+				set: {
+					'X-Forwarded-Proto': ['{http.request.scheme}'],
+					...(opts.proxyToken ? { [PROXY_HEADER]: [opts.proxyToken] } : {})
+				}
+			}
+		}
 	};
 }
 
@@ -321,7 +335,10 @@ export function generateCaddyConfig(
 	const routes: Route[] = active.flatMap((s) => [...canonicalRoutes(s), siteRoute(s)]);
 	const panelUpstream = `127.0.0.1:${panel.port}`;
 	const panelHandle = (): Route[] => {
-		const proxy = proxyHandler(panelUpstream, { websocketFriendly: true });
+		const proxy = proxyHandler(panelUpstream, {
+			websocketFriendly: true,
+			proxyToken: panel.proxyToken
+		});
 		const guard = vpnRoutes(panel.vpn);
 		return guard.length
 			? [{ handler: 'subroute', routes: [...guard, { handle: [proxy] }] }]

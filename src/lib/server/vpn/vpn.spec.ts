@@ -102,7 +102,12 @@ describe('vpn access', () => {
 		enabled,
 		publicKey: '',
 		pskEnc: '',
-		createdAt: ''
+		createdAt: '',
+		lastHandshakeAt: null,
+		rxTotal: 0,
+		txTotal: 0,
+		rxSeen: 0,
+		txSeen: 0
 	});
 	const on = { enabled: true };
 

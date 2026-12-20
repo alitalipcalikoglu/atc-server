@@ -16,6 +16,7 @@ import {
 	type Site as CaddySite
 } from '#lib/server/caddy/config.js';
 import { config } from '#lib/server/config.js';
+import { proxyToken } from '../../../server/client-address.mjs';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { app, site } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
@@ -349,7 +350,7 @@ export function buildCaddyConfig(
 ): Record<string, unknown> {
 	const apps = db.select({ id: app.id, port: app.port }).from(app).all();
 	return generateCaddyConfig(
-		{ ...panel, vpn: panelAccess(db) },
+		{ ...panel, vpn: panelAccess(db), proxyToken: proxyToken(config.APP_KEY) },
 		toCaddySites(listSites(db), apps, siteAccess(db)),
 		loadedCerts(db)
 	);

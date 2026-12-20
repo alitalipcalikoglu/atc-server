@@ -68,7 +68,7 @@ import {
 } from './db/schema.js';
 import type { DeployOutcome } from './deploy.js';
 import { follow, resetJobs } from './jobs.js';
-import { restoreItem, sameBackup } from './restore-item.js';
+import { restoreItem, sameBackup, wholeBackupOf } from './restore-item.js';
 import { settledDown } from './restore-docker.js';
 import { getSetting, setSetting } from './settings.js';
 import { getSite } from './sites.js';
@@ -289,6 +289,27 @@ describe('what belongs to one backup', () => {
 		expect(sameBackup(snapshots, 'files1').map((s) => s.id)).toEqual(['stack1']);
 		expect(sameBackup(snapshots, 'files2').map((s) => s.id)).toEqual(['stack2']);
 		expect(sameBackup(snapshots, 'gone')).toEqual([]);
+	});
+	// regression (user report): a Docker volume backup had no way back from its own menu
+	it('finds the file snapshot a Docker snapshot is put back through', () => {
+		const of = (id: string) =>
+			wholeBackupOf(
+				snapshots,
+				snapshots.find((s) => s.id === id)!
+			)?.id ?? null;
+		expect(of('stack1')).toBe('files1');
+		expect(of('stack2')).toBe('files2');
+		// a newer copy of the same data in the same backup is the one a restore would take
+		const first = snapshots.find((s) => s.id === 'stack2')!;
+		const later = {
+			...first,
+			id: 'again',
+			time: new Date(Date.parse(first.time) + 1000).toISOString()
+		};
+		expect(wholeBackupOf([later, ...snapshots], first)).toBeNull();
+		expect(wholeBackupOf([later, ...snapshots], later)?.id).toBe('files2');
+		// without a file snapshot of this server there is nothing to open
+		expect(wholeBackupOf([first], first)).toBeNull();
 	});
 	it('refuses a backup of a newer panel', () => {
 		saved.$client

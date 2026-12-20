@@ -6,7 +6,6 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Güvenlik
 
-<<<<<<< HEAD
 - VPN erişim kuralları artık doğrudan portlarda da cihaz bazlı:
   - Port, SSH, uygulama ve Docker portu kuralları yalnızca kuralda seçilen cihazların VPN adreslerine açılıyor. Önceden, kural belirli cihazlar için yazılmış olsa da VPN'e bağlı her cihaz bu portlara erişebiliyordu; cihaz kısıtı yalnızca Caddy üzerinden açılan sitelerde ve panelde uygulanıyordu.
   - Aynı portu birden fazla kural koruyorsa, bu kuralların seçtiği cihazların hepsi girebiliyor. Kapalı bir cihaz ve VPN kapalıyken hiçbir cihaz giremiyor; port yine kapalı kalıyor.
@@ -20,6 +19,16 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Compose servisine bağlı kapsayıcı sitelerinin portları artık VPN korumasına giriyor. Önceden kapsayıcı adıyla eşleşmediği için hiç korunmuyordu.
 - Durmuş bir kapsayıcının portları da korunuyor: kapsayıcının ayarlarındaki port bağlantıları okunuyor. Önceden durmuş kapsayıcının portu listede görünmediği için koruması düşüyor, kapsayıcı başlayınca port herkese açılıyordu.
 - Docker başladığında ya da yeniden başlatıldığında VPN port korumaları kendiliğinden yeniden kuruluyor. Önceden sunucu açılırken Docker ajandan sonra başlarsa korumalar bir sonraki VPN değişikliğine kadar hiç kurulmuyordu.
+- Mağazada kendi yazdığınız ya da kaynaktan eklediğiniz şablonlar için kurulum ve güncelleme penceresinde güvenlik incelemesi gösteriliyor: root olarak çalışan ya da kullanıcısı belirtilmemiş konteynerler, Docker soketi, sunucudaki klasörlerin bağlanması, sunucunun ağı/süreçleri/IPC alanı, ayrıcalıklı konteyner, ek yetkiler (`cap_add`), aygıtlar ve güvenlik seçenekleri. Panelin zaten çalıştırmadığı ayarlar "Reddedilir", izin verilen ama bilinmesi gereken ayarlar "Dikkat" etiketiyle listeleniyor.
+- Panel, ziyaretçi adresini bildiren başlığa (`X-Forwarded-For`) yalnızca istek Caddy'den geldiğinde güveniyor: Caddy her isteğe yalnızca panelin bildiği bir belirteç ekliyor. Önceden sunucudaki herhangi bir süreç panele doğrudan bağlanıp başka bir adres uydurabiliyordu.
+- Girişte aynı anda en çok iki parola doğrulaması çalışıyor, gerisi kısa bir sırada bekliyor; sıra doluysa "birkaç saniye sonra yeniden deneyin" deniyor ve bu yanlış parola sayılmıyor. Önceden çok sayıda eşzamanlı deneme sunucu belleğini doldurabiliyordu.
+
+### Eklenenler
+
+- Veritabanı yedeği yeni bir veritabanına geri yüklenebiliyor (Yedekler sekmesi, satır menüsü): aynı motor ve sürümle yeni bir veritabanı kurulup yedek oraya yükleniyor, yedeğin alındığı veritabanına dokunulmuyor.
+- Docker yedeklerinin (volume, yığın, konteyner) anlık görüntü menüsünde "Geri yükle…" var: verinin birlikte alındığı tam yedek açılıyor, geri yükleme onun Docker sekmesinden başlatılıyor.
+- API anahtarları için 1 ve 7 günlük geçerlilik süreleri eklendi.
+- `scripts/soak.mjs` artık veritabanı ve WAL boyutunu, sorgu süresini ve panel ile ajanın olay döngüsü gecikmesini de kaydediyor ve sınır aşılınca başarısız oluyor.
 
 ### Değişenler
 
@@ -48,23 +57,6 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Çok büyük klasörler (20.000'den fazla öğe) artık bütün adlar belleğe alınmadan, sayfa sayfa okunuyor. Bu klasörlerde liste sıralanmadan, diskte durdukları sırayla gösteriliyor ve sayfada bunu söyleyen bir not çıkıyor; 500.000 dosyalık bir klasörde sayfa yarım saniyenin altında açılıyor.
 - Sunucu o an çok meşgulken (aynı anda çok fazla okuma ya da dolu bir iş sırası) sayfa artık "Internal Error" yerine "birkaç saniye sonra yeniden deneyin" diyor; API aynı durumda 503 ve `Retry-After` döndürüyor. Dosyalar sayfası bu durumda yanlışlıkla "ajan çalışmıyor" demiyor.
 - Terminal, yavaş bir bağlantıda çok çıktı üreten bir komutta (ör. büyük bir dosyayı `cat` etmek) artık sunucu belleğini doldurmuyor: tarayıcı yetişemediğinde komut bekletiliyor, yetişince devam ediyor. Bir dakika boyunca hiç okumayan bağlantı kapanıyor; kabuk açık kalıyor ve yeniden bağlanınca son çıktı geliyor.
-
-### Düzeltilenler
-
-- Ürün adı hiçbir yerde sabit yazılı değil; Ayarlar > Genel'deki uygulama adı kullanılıyor: Sunucu sayfasındaki panel kartı, Bağımlılıklar'daki panel ve ajan adları, mağazanın yerleşik şablon kaynağı, webhook örneği, API belgesinin başlığı ve başlıksız gelen bildirimler. Önceden bu yerlerde "ATC Server" yazıyordu.
-- Dosya pencerelerinde (disk, sürüm, uygulama dosyaları) liste gelene kadar kısa süre "Bu klasör boş" görünüyordu; artık "Yükleniyor" görünüyor.
-- İşlemci modeli bazı ARM sunucularda (ör. sanal makinelerde) "bilinmiyor" görünüyordu; artık `/proc/cpuinfo` içindeki üretici ve çekirdek bilgisinden okunuyor.
-- Dosya yöneticisinde yeni oluşturulan bir dosyanın zamanı kısa süre "gelecekte" görünebiliyordu: göreli zaman artık tarayıcı saatine değil sunucu saatine göre hesaplanıyor ve hiçbir zaman ileri tarih göstermiyor.
-- Aynı klasöre sembolik bağlantı ya da çift eğik çizgi (`//`) üzerinden ulaşan iki dosya işlemi (ör. bir klasörü silerken bağlantısı üzerinden taşımak) artık aynı anda başlamıyor; ikincisi "başka bir işlem sürüyor" diye reddediliyor.
-- Aynı terminal penceresinden art arda gelen iki "aç" isteği artık iki kabuk açmıyor.
-- Terminal ile ajan arasındaki bağlantı, cevap gelmeyen isteklerde sonsuza kadar beklemiyor ve aşırı büyük mesajlarda kapanıyor.
-- Canlı akışlar (SSE), okumayan bir tarayıcıya keepalive satırları eklemeye devam etmiyor; uzun süre hiç okumayan bağlantı kapanıyor ve tarayıcı yeniden bağlanıyor.
-
-=======
-- Mağazada kendi yazdığınız ya da kaynaktan eklediğiniz şablonlar için kurulum ve güncelleme penceresinde güvenlik incelemesi gösteriliyor: root olarak çalışan ya da kullanıcısı belirtilmemiş konteynerler, Docker soketi, sunucudaki klasörlerin bağlanması, sunucunun ağı/süreçleri/IPC alanı, ayrıcalıklı konteyner, ek yetkiler (`cap_add`), aygıtlar ve güvenlik seçenekleri. Panelin zaten çalıştırmadığı ayarlar "Reddedilir", izin verilen ama bilinmesi gereken ayarlar "Dikkat" etiketiyle listeleniyor.
-
-### Değişenler
-
 - Yedeklerin üç sonucu var: başarılı, eksik ve başarısız. Bazı parçaları (dosyalar, bir veritabanı, bir Docker yığını) alınamayan yedek artık başarılı görünmüyor; Yedekler sayfasında "Eksik" etiketiyle, alınamayan parçalarla birlikte listeleniyor, ana sayfada uyarı çıkıyor ve bildirim buna göre gidiyor. Önceden en az bir parça kaydedildiyse yedek başarılı sayılıyordu.
 - Docker okunamadığında (servis kapalı, cevap vermiyor) Docker parçası artık sessizce atlanmıyor: alınamayan parça olarak sayılıyor ve yedek eksik bitiyor. Bu durumda geri yükleme için saklanan Docker listesi de silinmiyor.
 - Bir veritabanının dökümü alınamadığında yedeğe konan canlı dosya kopyası artık tutarlı bir yedek gibi gösterilmiyor: kopya "Tutarsız olabilir" etiketiyle saklanıyor, döküm alınamayan parça olarak sayılıyor ve yedek eksik bitiyor. Bu kopyadan geri yüklerken işlem kaydı uyarı yazıyor.
@@ -77,7 +69,22 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - `npm run restore`: veritabanı kopyalanmadan önce WAL aktarımının (`wal_checkpoint(TRUNCATE)`) gerçekten bittiği denetleniyor; veritabanını hâlâ kullanan bir süreç varsa birkaç kez yeniden deneniyor, olmazsa hiçbir şey değişmeden açık bir hatayla duruluyor. Önceden sonucu okunmuyordu ve kopya son yazılanları kaçırabiliyordu.
 - Panel kayıtlarının geri yüklenmesi (VPN, DNS sağlayıcısı, zamanlanmış görevler, uptime denetimleri, ayarlar): kayıtlar yazıldıktan sonra sunucu yeni hâli uygulayamazsa (WireGuard, Caddy ya da systemd reddederse) kayıtlar eski hâline dönüyor ve eski yapılandırma yeniden uygulanıyor. Önceden veritabanı değişmiş, sunucu eski hâlde kalıyordu.
 - Uptime denetimleri, zamanlanmış görevler ve bildirim kanalları geri yüklenirken aynı kayıt bu sunucuda varsa artık silinip yeniden oluşturulmuyor, yerinde güncelleniyor: denetimin ölçüm geçmişi, görevin çalışma geçmişi ve kanalın gönderim geçmişi korunuyor. Geri yükleme penceresi bunu söylüyor.
->>>>>>> worktree-agent-ad978641fd67f7976
+- VPN cihazlarının son bağlantısı ve toplam trafiği veritabanında saklanıyor; sunucu ya da WireGuard yeniden başlayınca sıfırlanmıyor.
+- Ölçüm özetleme uzun bir aradan sonra bütün satırları belleğe almıyor, parça parça çalışıyor.
+
+### Düzeltilenler
+
+- Ürün adı hiçbir yerde sabit yazılı değil; Ayarlar > Genel'deki uygulama adı kullanılıyor: Sunucu sayfasındaki panel kartı, Bağımlılıklar'daki panel ve ajan adları, mağazanın yerleşik şablon kaynağı, webhook örneği, API belgesinin başlığı ve başlıksız gelen bildirimler. Önceden bu yerlerde "ATC Server" yazıyordu.
+- Dosya pencerelerinde (disk, sürüm, uygulama dosyaları) liste gelene kadar kısa süre "Bu klasör boş" görünüyordu; artık "Yükleniyor" görünüyor.
+- İşlemci modeli bazı ARM sunucularda (ör. sanal makinelerde) "bilinmiyor" görünüyordu; artık `/proc/cpuinfo` içindeki üretici ve çekirdek bilgisinden okunuyor.
+- Dosya yöneticisinde yeni oluşturulan bir dosyanın zamanı kısa süre "gelecekte" görünebiliyordu: göreli zaman artık tarayıcı saatine değil sunucu saatine göre hesaplanıyor ve hiçbir zaman ileri tarih göstermiyor.
+- Aynı klasöre sembolik bağlantı ya da çift eğik çizgi (`//`) üzerinden ulaşan iki dosya işlemi (ör. bir klasörü silerken bağlantısı üzerinden taşımak) artık aynı anda başlamıyor; ikincisi "başka bir işlem sürüyor" diye reddediliyor.
+- Aynı terminal penceresinden art arda gelen iki "aç" isteği artık iki kabuk açmıyor.
+- Terminal ile ajan arasındaki bağlantı, cevap gelmeyen isteklerde sonsuza kadar beklemiyor ve aşırı büyük mesajlarda kapanıyor.
+- Canlı akışlar (SSE), okumayan bir tarayıcıya keepalive satırları eklemeye devam etmiyor; uzun süre hiç okumayan bağlantı kapanıyor ve tarayıcı yeniden bağlanıyor.
+- Uptime izlemesi düzenlenirken adres boş bırakılınca "geçersiz adres" hatası çıkıyordu; boş adres artık eklemedeki gibi hedefin kendi adresi demek.
+- Hiç dağıtılmamış bir uygulamada "son dağıtım arşivden" yazıyordu.
+- Arka plan servisinin (pm2) hâlâ kullandığı eski panel sürümü elle silinemiyor ve sürüm listesinde işaretli; otomatik temizlik onu zaten koruyordu.
 
 ## [1.31.0] - 2026-12-20
 

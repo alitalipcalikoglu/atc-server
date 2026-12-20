@@ -34,6 +34,8 @@ export type UpdatesData = {
 	/** Installed releases; null when the agent could not be asked. */
 	releases: {
 		current: string | null;
+		/** The one the pm2 daemon runs from; it cannot be deleted. */
+		pm2: string | null;
 		/** `notes`: the version's section of the CHANGELOG.md that release shipped with. */
 		items: { path: string; version: string; installedAt: string; notes: string }[];
 	} | null;
@@ -102,6 +104,7 @@ export async function loadUpdates(): Promise<UpdatesData> {
 		releases: releases
 			? {
 					current: releases.current,
+					pm2: releases.pm2 ?? null,
 					items: await Promise.all(
 						releases.releases.map(async (r) => ({
 							...r,

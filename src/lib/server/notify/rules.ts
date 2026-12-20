@@ -25,6 +25,7 @@ import { runDueChecks } from '#lib/server/uptime.js';
 import { sampleApps } from '#lib/server/app-usage.js';
 import { sampleContainers } from '#lib/server/container-usage.js';
 import { rollup } from '#lib/server/usage.js';
+import { sampleVpn } from '#lib/server/vpn/traffic.js';
 import { collectRuns, pruneRuns } from '#lib/server/tasks.js';
 import {
 	fire,
@@ -458,6 +459,8 @@ function startTimedRules(): void {
 	schedule('tasks.collect', '* * * * *', () => collectRuns());
 	// wildcard certificates: renewed 30 days before their end, a failed one tried again
 	schedule('dns.certs', '23 */6 * * *', () => Promise.resolve(ensureWildcards(() => applyCaddy())));
+	// WireGuard forgets handshakes and traffic on a reboot; the totals are kept with the devices
+	schedule('vpn.traffic', '*/5 * * * *', () => sampleVpn());
 	schedule('queue.retry', '* * * * *', () => Promise.resolve(retryQueued()));
 	schedule('tasks.prune', '17 3 * * *', () => pruneRuns());
 	// not under the E2E fake: a tick must not change what the tests see
