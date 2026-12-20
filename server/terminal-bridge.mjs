@@ -1,0 +1,146 @@
+// Browser ↔ agent bridge of one terminal WebSocket (server/index.mjs). Messages are JSON; terminal
+// bytes travel base64 in `d`. Plain JS: it runs outside the Vite build.
+import { CALL_TIMEOUT_MS } from './agent.mjs';
+
+/**
+ * Output the browser has not taken yet (`ws.bufferedAmount`). Past HIGH the agent's output is not
+ * read any more (the agent then holds the shell, see agent/src/ops/terminal.ts) until it is below
+ * LOW again. A browser that takes nothing for STALL_MS, or a backlog past MAX, ends the connection:
+ * the shell stays and the page's reconnect gets its scrollback.
+ */
+export const WS_LIMITS = {
+	high: 1024 * 1024,
+	low: 256 * 1024,
+	max: 8 * 1024 * 1024,
+	stallMs: 60_000,
+	checkMs: 100
+};
+/** Close code and reason of a connection whose browser took too long (1013: try again later). */
+export const SLOW_CLIENT_CLOSE = { code: 1013, reason: 'terminal client too slow' };
+
+/**
+ * @param {import('ws').WebSocket} ws
+ * @param {{ agent: ReturnType<typeof import('./agent.mjs').connectAgent>, resumeId: string | null,
+ *   entry: { id: string | null, leftAt: number, end: () => void }, open: Set<unknown>,
+ *   shellOf: (user: string) => Promise<Record<string, unknown>>, limits?: typeof WS_LIMITS }} deps
+ */
+export function bridge(ws, { agent, resumeId, entry, open, shellOf, limits = WS_LIMITS }) {
+	let sessionId = resumeId;
+	/** An `open` under way: a second one on this connection gets no second shell. */
+	let opening = false;
+	const send = (o) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(o));
+	entry.end = () => {
+		send({ t: 'signedout' });
+		ws.close(1008, 'signed out');
+	};
+	const fail = (m) => {
+		send({ t: 'err', m });
+		ws.close(1011, m.slice(0, 120));
+	};
+
+	// while the output is paused the answers wait behind it: a key press does not time out sooner
+	const slowOk = { timeoutMs: limits.stallMs + CALL_TIMEOUT_MS };
+
+	// ---- output flow: never more than limits.max waiting for one browser ----
+	let pausedAt = 0;
+	let check;
+	const unpause = () => {
+		clearInterval(check);
+		check = undefined;
+		pausedAt = 0;
+		agent.resume();
+	};
+	const tooSlow = () => {
+		clearInterval(check);
+		check = undefined;
+		ws.close(SLOW_CLIENT_CLOSE.code, SLOW_CLIENT_CLOSE.reason);
+	};
+	const output = (d) => {
+		if (ws.readyState !== ws.OPEN) return;
+		send({ t: 'out', d });
+		if (ws.bufferedAmount > limits.max) return tooSlow();
+		if (pausedAt || ws.bufferedAmount <= limits.high) return;
+		pausedAt = Date.now();
+		agent.pause();
+		check = setInterval(() => {
+			if (ws.readyState !== ws.OPEN) return unpause();
+			if (ws.bufferedAmount <= limits.low) return unpause();
+			if (Date.now() - pausedAt > limits.stallMs) tooSlow();
+		}, limits.checkMs);
+	};
+
+	const attach = async () => {
+		entry.id = sessionId;
+		// the page came back to a shell it had left
+		for (const o of open) if (o !== entry && o.id === sessionId && o.leftAt) open.delete(o);
+		send({ t: 'opened', id: sessionId });
+		const { exitCode } = await agent.call(
+			'terminal.attach',
+			{ id: sessionId },
+			(ev, data) => {
+				if (ev === 'log') output(data.data);
+			},
+			{ timeoutMs: 0 }
+		);
+		open.delete(entry);
+		send({ t: 'exit', code: exitCode });
+		ws.close(1000, 'exit');
+	};
+	agent.ready
+		.then(async () => {
+			if (sessionId) {
+				await attach().catch((e) => {
+					if (e.code === 'not_found') {
+						sessionId = null;
+						send({ t: 'gone' });
+					} else fail(e.message);
+				});
+			}
+		})
+		.catch((e) => fail(`agent unavailable: ${e.message}`));
+	ws.on('message', (raw) => {
+		let m;
+		try {
+			m = JSON.parse(raw.toString());
+		} catch {
+			return;
+		}
+		(async () => {
+			if (m.t === 'open') {
+				if (sessionId || opening) return;
+				opening = true;
+				try {
+					const r = await agent.call('terminal.open', {
+						cols: m.cols,
+						rows: m.rows,
+						...(m.cwd ? { cwd: m.cwd } : {}),
+						...(m.user && !m.container ? await shellOf(m.user) : {}),
+						...(m.user ? { user: m.user } : {}),
+						...(m.container ? { container: m.container } : {})
+					});
+					sessionId = r.id;
+				} finally {
+					opening = false;
+				}
+				void attach().catch((e) => fail(e.message));
+			} else if (m.t === 'in' && sessionId)
+				await agent.call('terminal.input', { id: sessionId, data: m.d }, undefined, slowOk);
+			else if (m.t === 'resize' && sessionId)
+				await agent.call(
+					'terminal.resize',
+					{ id: sessionId, cols: m.cols, rows: m.rows },
+					undefined,
+					slowOk
+				);
+			else if (m.t === 'close' && sessionId)
+				await agent.call('terminal.close', { id: sessionId }, undefined, slowOk);
+		})().catch((e) => fail(e.message));
+	});
+	ws.on('close', () => {
+		clearInterval(check);
+		if (entry.id) entry.leftAt = Date.now();
+		else open.delete(entry);
+		agent.close();
+	});
+	ws.on('error', () => agent.close());
+}

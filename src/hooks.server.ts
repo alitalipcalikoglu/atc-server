@@ -29,6 +29,7 @@ import { randomBytes } from 'node:crypto';
 import { cspFor, mergeKitScriptSrc } from '#lib/server/security/csp.js';
 import { HSTS_SECONDS, leavingHttps } from '#lib/server/panel-domain.js';
 import { whileOpen } from '#lib/server/sse.js';
+import { busyError, handleBusy } from '#lib/server/busy.js';
 import { parseTheme, THEME_COOKIE } from '#lib/server/theme.js';
 import { startSampler } from '#lib/server/metrics.js';
 import { startContainerSites } from '#lib/server/container-sites.js';
@@ -219,6 +220,7 @@ const handleTiming: Handle = async ({ event, resolve }) => {
 
 export const handle: Handle = sequence(
 	handleTiming,
+	handleBusy,
 	handleParaglide,
 	handleThemeAndHeaders,
 	handleAuth
@@ -227,5 +229,8 @@ export const handle: Handle = sequence(
 /** A page read the browser gave up on fails on purpose: nothing to log. Other crashes are logged. */
 export const handleError: HandleServerError = (caught) => {
 	if (caught.kind !== 'unknown' || caught.event.request.signal.aborted) return;
+	// not a crash: the user is told to try again in a moment, the answer becomes a 503 (handleBusy)
+	const busy = busyError(caught.error, caught.event);
+	if (busy) return busy;
 	log.error({ err: caught.error, path: caught.event.url.pathname }, 'request failed');
 };

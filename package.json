@@ -37,6 +37,7 @@
 		"test:e2e:remote": "PW_HOST=10.211.55.6 PW_WS=${PW_WS:-ws://10.211.55.2:3901/} playwright test",
 		"test:unit": "vitest run && node --test \"scripts/*.test.mjs\"",
 		"test:real": "vitest run --config vitest.real.config.ts",
+		"test:perf": "vitest run --config vitest.perf.config.ts",
 		"update": "node scripts/update.mjs",
 		"test:live": "playwright test -c playwright.live.config.ts",
 		"test:budget": "playwright test e2e/budget.e2e.ts --project=desktop"

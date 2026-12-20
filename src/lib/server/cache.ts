@@ -7,6 +7,7 @@ import { noteCache } from '#lib/server/self-stats.js';
 import { detached } from '#lib/server/page-read.js';
 import type { RefreshScope } from '#lib/refresh.js';
 import * as m from '#lib/paraglide/messages.js';
+import { BusyError } from '#lib/server/busy.js';
 
 export type CacheEntry<T> = { at: number; value: T };
 
@@ -24,7 +25,7 @@ export const MAX_LOADS = 64;
 let loadsTotal = 0;
 
 /** Too many loads are under way: the request is refused rather than adding one more. */
-export class CacheBusyError extends Error {
+export class CacheBusyError extends BusyError {
 	constructor(readonly cache: string) {
 		super(m.cache_busy());
 	}

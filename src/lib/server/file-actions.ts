@@ -1,6 +1,6 @@
 // Form actions of the file manager. The Files page registers them as they are; a page that embeds
 // the manager next to its own actions registers them under a prefix (`fileActions('fs_')`).
-import { busyPath, claimPaths } from '#lib/server/path-claims.js';
+import { claimRealPaths, type RealPaths } from '#lib/server/path-claims.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { invalidateListings } from '#lib/server/files-view.js';
 import { z } from 'zod';
@@ -120,14 +120,21 @@ export const renameAction = (event: RequestEvent) =>
 		}
 	);
 
+const realPaths: RealPaths = async (paths) =>
+	(await agent.call('fs.realpath', { paths: [...paths] })).paths;
+
 /**
- * A file job that holds `paths` while it runs: refused at once when another one is at work on the
+ * A file job that holds `paths` (as written and where they are on disk) while it runs: refused at once when another one is at work on the
  * same paths, or inside or above them.
  */
-function pathJob(kind: string, paths: readonly string[], run: Parameters<typeof startJob>[1]) {
-	const held = busyPath(paths);
-	if (held) throw new Error(m.files_error_busy({ path: held }));
-	const release = claimPaths(paths);
+async function pathJob(
+	kind: string,
+	paths: readonly string[],
+	run: Parameters<typeof startJob>[1]
+) {
+	const claim = await claimRealPaths(paths, realPaths);
+	if ('busy' in claim) throw new Error(m.files_error_busy({ path: claim.busy }));
+	const { release } = claim;
 	try {
 		return startJob(
 			kind,
@@ -152,7 +159,7 @@ async function quickOrJob(
 	paths: readonly string[],
 	run: Parameters<typeof startJob>[1]
 ): Promise<{ jobId?: string }> {
-	const { jobId } = await handOver(pathJob(kind, paths, run));
+	const { jobId } = await handOver(await pathJob(kind, paths, run));
 	return jobId ? { jobId } : {};
 }
 const runToDisk = async (from: string, to: string, move: boolean) => ({
@@ -233,13 +240,13 @@ export const extractAction = (event: RequestEvent) =>
 		'extract',
 		z.object({ archive: absPath, dest: absPath, stripTop: flag }).strict(),
 		(d) => d.archive,
-		(d) => {
+		async (d) => {
 			const params = {
 				archive: d.archive,
 				dest: normalizePath(d.dest),
 				stripTop: d.stripTop === '1'
 			};
-			const job = pathJob(EXTRACT_JOB, [params.archive, params.dest], (emit, signal) =>
+			const job = await pathJob(EXTRACT_JOB, [params.archive, params.dest], (emit, signal) =>
 				runExtract(emit, params, signal)
 			);
 			return { jobId: job.id };
@@ -260,10 +267,10 @@ export const compressAction = (event: RequestEvent) =>
 			})
 			.strict(),
 		(d) => joinPath(d.dir, d.name),
-		(d) => {
+		async (d) => {
 			const paths = z.array(absPath).min(1).max(1000).parse(JSON.parse(d.paths));
 			const archive = joinPath(d.dir, `${d.name}.${d.format}`);
-			const job = pathJob(COMPRESS_JOB, [...paths, archive], (emit, signal) =>
+			const job = await pathJob(COMPRESS_JOB, [...paths, archive], (emit, signal) =>
 				runCompress(emit, { paths, archive, format: d.format }, signal)
 			);
 			return { jobId: job.id, archive };

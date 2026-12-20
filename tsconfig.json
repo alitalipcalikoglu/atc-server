@@ -11,6 +11,7 @@
 		"e2e-live",
 		"e2e-real",
 		"vitest.real.config.ts",
+		"vitest.perf.config.ts",
 		"playwright.live.config.ts",
 		"vite.config.ts",
 		"prettier.config.js",

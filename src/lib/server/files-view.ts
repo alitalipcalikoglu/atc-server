@@ -18,6 +18,7 @@ import {
 } from '#lib/files.js';
 import { absPath, type FsEntry } from '#lib/shared/agent/ops.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
+import { isBusy } from '#lib/server/busy.js';
 
 const querySchema = z.object({
 	path: absPath.transform(normalizePath).catch('/'),
@@ -62,6 +63,8 @@ export type FileListData = {
 	/** The server's time when the listing was read: file times are told relative to it, never to the
 	 * browser's clock, which may be off. */
 	serverNow: string;
+	/** False for a directory too big to put in order: its pages come in the order stored on disk. */
+	sorted: boolean;
 };
 
 /**
@@ -85,7 +88,8 @@ export async function loadFileList(
 		dir: null,
 		total: 0,
 		entries: [],
-		serverNow: new Date().toISOString()
+		serverNow: new Date().toISOString(),
+		sorted: true
 	};
 	try {
 		const [dir, list] = await Promise.all([
@@ -95,8 +99,11 @@ export async function loadFileList(
 		base.dir = dir;
 		base.total = list.total;
 		base.entries = list.entries;
+		base.sorted = list.sorted !== false;
 	} catch (err) {
 		if (err instanceof AgentError) base.loadError = { code: err.code, message: err.message };
+		// too much under way: the text says to try again, not that the agent is down
+		else if (isBusy(err)) base.loadError = { code: 'busy', message: err.message };
 		else base.agentDown = true;
 	}
 	return base;

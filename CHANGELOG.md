@@ -44,6 +44,9 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
   - Ağ ayarı değiştirilirken yeni ağ oluşturulamazsa eski ağ aynı ayarlarla (alt ağı dahil) geri geliyor. Önceden ağ kayboluyordu.
   - Başlatılamayan yeni bir kapsayıcı durmuş hâlde bırakılmıyor ve aynı oluşturma yeniden denenebiliyor.
   - Başarısız bir Compose işleminden sonra her servisin hangi durumda kaldığı günlüğe ve hata ayrıntısına yazılıyor.
+- Çok büyük klasörler (20.000'den fazla öğe) artık bütün adlar belleğe alınmadan, sayfa sayfa okunuyor. Bu klasörlerde liste sıralanmadan, diskte durdukları sırayla gösteriliyor ve sayfada bunu söyleyen bir not çıkıyor; 500.000 dosyalık bir klasörde sayfa yarım saniyenin altında açılıyor.
+- Sunucu o an çok meşgulken (aynı anda çok fazla okuma ya da dolu bir iş sırası) sayfa artık "Internal Error" yerine "birkaç saniye sonra yeniden deneyin" diyor; API aynı durumda 503 ve `Retry-After` döndürüyor. Dosyalar sayfası bu durumda yanlışlıkla "ajan çalışmıyor" demiyor.
+- Terminal, yavaş bir bağlantıda çok çıktı üreten bir komutta (ör. büyük bir dosyayı `cat` etmek) artık sunucu belleğini doldurmuyor: tarayıcı yetişemediğinde komut bekletiliyor, yetişince devam ediyor. Bir dakika boyunca hiç okumayan bağlantı kapanıyor; kabuk açık kalıyor ve yeniden bağlanınca son çıktı geliyor.
 
 ### Düzeltilenler
 
@@ -51,6 +54,11 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Dosya pencerelerinde (disk, sürüm, uygulama dosyaları) liste gelene kadar kısa süre "Bu klasör boş" görünüyordu; artık "Yükleniyor" görünüyor.
 - İşlemci modeli bazı ARM sunucularda (ör. sanal makinelerde) "bilinmiyor" görünüyordu; artık `/proc/cpuinfo` içindeki üretici ve çekirdek bilgisinden okunuyor.
 - Dosya yöneticisinde yeni oluşturulan bir dosyanın zamanı kısa süre "gelecekte" görünebiliyordu: göreli zaman artık tarayıcı saatine değil sunucu saatine göre hesaplanıyor ve hiçbir zaman ileri tarih göstermiyor.
+- Aynı klasöre sembolik bağlantı ya da çift eğik çizgi (`//`) üzerinden ulaşan iki dosya işlemi (ör. bir klasörü silerken bağlantısı üzerinden taşımak) artık aynı anda başlamıyor; ikincisi "başka bir işlem sürüyor" diye reddediliyor.
+- Aynı terminal penceresinden art arda gelen iki "aç" isteği artık iki kabuk açmıyor.
+- Terminal ile ajan arasındaki bağlantı, cevap gelmeyen isteklerde sonsuza kadar beklemiyor ve aşırı büyük mesajlarda kapanıyor.
+- Canlı akışlar (SSE), okumayan bir tarayıcıya keepalive satırları eklemeye devam etmiyor; uzun süre hiç okumayan bağlantı kapanıyor ve tarayıcı yeniden bağlanıyor.
+
 
 ## [1.31.0] - 2026-12-20
 

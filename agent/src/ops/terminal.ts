@@ -12,6 +12,12 @@ const SCROLLBACK_BYTES = 256 * 1024;
 const DETACHED_TTL_MS = 10 * 60_000;
 const MAX_SESSIONS = 20;
 const SHELL_RC = '/opt/atc-server/current/install/terminal-rc';
+/**
+ * Output the panel has not read yet; past it the pty is not read any more (the program writing to
+ * it blocks, as on a slow serial line) until the panel caught up. A slow browser so holds the shell,
+ * not the agent's memory.
+ */
+export const PTY_PAUSE_BYTES = 1024 * 1024;
 
 type Session = {
 	id: string;
@@ -25,6 +31,8 @@ type Session = {
 	attach: ((data: Buffer) => void) | null;
 	onExit: (() => void) | null;
 	detachedAt: number | null;
+	/** Not read while the attached caller lags (PTY_PAUSE_BYTES). */
+	paused: boolean;
 };
 
 const sessions = new Map<string, Session>();
@@ -137,7 +145,8 @@ defineOp('terminal.open', async ({ cols, rows, cwd, user, container, env, path }
 		exitCode: null,
 		attach: null,
 		onExit: null,
-		detachedAt: Date.now()
+		detachedAt: Date.now(),
+		paused: false
 	};
 	pty.onData((data) => {
 		const buf = Buffer.from(data, 'utf8');
@@ -159,21 +168,39 @@ defineOp('terminal.open', async ({ cols, rows, cwd, user, container, env, path }
 defineOp('terminal.attach', ({ id }, ctx: OpContext) => {
 	const s = get(id);
 	return new Promise((resolve) => {
+		const go = () => {
+			if (!s.paused) return;
+			s.paused = false;
+			if (s.exitCode === null) s.pty.resume();
+		};
 		const finish = () => {
 			s.attach = null;
 			s.onExit = null;
 			s.detachedAt = Date.now();
+			// a detached shell keeps its scrollback going
+			go();
 			resolve({ exitCode: s.exitCode });
 		};
 		// replay, then live
 		for (const chunk of s.scrollback) ctx.emit('log', { data: chunk.toString('base64') });
 		if (s.exitCode !== null) return finish();
-		s.attach = (buf) => ctx.emit('log', { data: buf.toString('base64') });
+		s.attach = (buf) => {
+			ctx.emit('log', { data: buf.toString('base64') });
+			if (s.paused || !ctx.backlog || !ctx.onDrain || ctx.backlog() <= PTY_PAUSE_BYTES) return;
+			s.paused = true;
+			s.pty.pause();
+			ctx.onDrain(() => {
+				if (s.attach) go();
+			});
+		};
 		s.onExit = finish;
 		s.detachedAt = null;
 		ctx.signal.addEventListener('abort', finish, { once: true });
 	});
 });
+
+/** Test hook: whether the session's pty is held back for a lagging reader. */
+export const terminalPaused = (id: string): boolean => sessions.get(id)?.paused ?? false;
 
 defineOp('terminal.input', ({ id, data }) => {
 	const s = get(id);

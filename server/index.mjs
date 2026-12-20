@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { WebSocketServer } from 'ws';
 import { handler } from '../build/handler.js';
 import { connectAgent } from './agent.mjs';
+import { bridge } from './terminal-bridge.mjs';
 import { forwardedAddress, withClientAddress } from './client-address.mjs';
 
 const HOST = process.env.HOST ?? '127.0.0.1';
@@ -82,7 +83,7 @@ server.on('upgrade', (req, socket, head) => {
 				return socket.destroy();
 			}
 			wss.handleUpgrade(req, socket, head, (ws) =>
-				bridge(ws, req, url.searchParams.get('session'))
+				bridgeTo(ws, req, url.searchParams.get('session'))
 			);
 		})
 		.catch(() => socket.destroy());
@@ -110,77 +111,16 @@ setInterval(() => {
 	for (const entry of open) void endIfSignedOut(entry);
 }, SESSION_CHECK_MS).unref();
 
-/** Browser ↔ agent bridge. Messages are JSON; terminal bytes travel base64 in `d`. */
-function bridge(ws, req, resumeId) {
-	const agent = connectAgent(AGENT_SOCKET);
-	let sessionId = resumeId;
+function bridgeTo(ws, req, resumeId) {
 	const entry = { req, id: resumeId, leftAt: 0, end: () => undefined };
 	open.add(entry);
-	const send = (o) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(o));
-	entry.end = () => {
-		send({ t: 'signedout' });
-		ws.close(1008, 'signed out');
-	};
-	const fail = (m) => {
-		send({ t: 'err', m });
-		ws.close(1011, m.slice(0, 120));
-	};
-	const attach = async () => {
-		entry.id = sessionId;
-		// the page came back to a shell it had left
-		for (const o of open) if (o !== entry && o.id === sessionId && o.leftAt) open.delete(o);
-		send({ t: 'opened', id: sessionId });
-		const { exitCode } = await agent.call('terminal.attach', { id: sessionId }, (ev, data) => {
-			if (ev === 'log') send({ t: 'out', d: data.data });
-		});
-		open.delete(entry);
-		send({ t: 'exit', code: exitCode });
-		ws.close(1000, 'exit');
-	};
-	agent.ready
-		.then(async () => {
-			if (sessionId) {
-				await attach().catch((e) => {
-					if (e.code === 'not_found') {
-						sessionId = null;
-						send({ t: 'gone' });
-					} else fail(e.message);
-				});
-			}
-		})
-		.catch((e) => fail(`agent unavailable: ${e.message}`));
-	ws.on('message', (raw) => {
-		let m;
-		try {
-			m = JSON.parse(raw.toString());
-		} catch {
-			return;
-		}
-		(async () => {
-			if (m.t === 'open' && !sessionId) {
-				const r = await agent.call('terminal.open', {
-					cols: m.cols,
-					rows: m.rows,
-					...(m.cwd ? { cwd: m.cwd } : {}),
-					...(m.user && !m.container ? await shellOf(req, m.user) : {}),
-					...(m.user ? { user: m.user } : {}),
-					...(m.container ? { container: m.container } : {})
-				});
-				sessionId = r.id;
-				void attach().catch((e) => fail(e.message));
-			} else if (m.t === 'in' && sessionId)
-				await agent.call('terminal.input', { id: sessionId, data: m.d });
-			else if (m.t === 'resize' && sessionId)
-				await agent.call('terminal.resize', { id: sessionId, cols: m.cols, rows: m.rows });
-			else if (m.t === 'close' && sessionId) await agent.call('terminal.close', { id: sessionId });
-		})().catch((e) => fail(e.message));
+	bridge(ws, {
+		agent: connectAgent(AGENT_SOCKET),
+		resumeId,
+		entry,
+		open,
+		shellOf: (user) => shellOf(req, user)
 	});
-	ws.on('close', () => {
-		if (entry.id) entry.leftAt = Date.now();
-		else open.delete(entry);
-		agent.close();
-	});
-	ws.on('error', () => agent.close());
 }
 
 server.listen(PORT, HOST, () => console.log(`Listening on http://${HOST}:${PORT}`));

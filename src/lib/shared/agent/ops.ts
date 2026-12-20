@@ -310,6 +310,14 @@ export type Pm2Process = z.infer<typeof pm2Process>;
 
 /** Most entries one listing returns. */
 export const FS_LIST_MAX = 2000;
+/**
+ * Most entries a listing keeps in memory to put them in order. A bigger directory is read as a
+ * stream (`opendir`) and paged in the order it is stored on disk: memory stays at one page, however
+ * many entries it has; the panel says the listing is not sorted.
+ */
+export const FS_SORT_MAX = 20_000;
+/** Paths one fs.realpath call resolves (a compress of many files sends them all). */
+export const FS_REALPATH_MAX = 1100;
 
 /** What a process of ATC Server costs itself (memory, event loop delay over the last minute). */
 export const selfUsageSchema = z.object({
@@ -805,9 +813,26 @@ export const ops = {
 				limit: z.number().int().min(1).max(FS_LIST_MAX).optional()
 			})
 			.strict(),
-		result: z.object({ path: z.string(), total: nonNeg, entries: z.array(fsEntry) })
+		result: z.object({
+			path: z.string(),
+			total: nonNeg,
+			entries: z.array(fsEntry),
+			/**
+			 * False for a directory past FS_SORT_MAX entries (see FS_SORT_MAX): paged in the
+			 * order it is stored on disk, whatever `sort` asked. Left out means sorted.
+			 */
+			sorted: z.boolean().optional()
+		})
 	},
 	'fs.stat': { params: z.object({ path: absPath }).strict(), result: fsEntry },
+	/**
+	 * Where each path is on disk: symbolic links followed; a path that does not exist yet is its
+	 * nearest existing parent's real path plus the rest. The panel's path claims compare these.
+	 */
+	'fs.realpath': {
+		params: z.object({ paths: z.array(absPath).min(1).max(FS_REALPATH_MAX) }).strict(),
+		result: z.object({ paths: z.array(z.string()) })
+	},
 	'fs.read': {
 		params: z
 			.object({
