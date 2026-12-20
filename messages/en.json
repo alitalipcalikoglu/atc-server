@@ -1266,7 +1266,7 @@
 	"git_accounts_mode_pat": "Access token",
 	"git_accounts_mode_device": "Authorise with GitHub",
 	"git_accounts_field_token": "Personal access token",
-	"git_accounts_token_help": "GitHub › Settings › Developer settings › Personal access tokens. A fine-grained token needs Metadata: read, Contents: read and Administration: read/write; a classic token needs the repo scope.",
+	"git_accounts_token_help": "GitHub › Settings › Developer settings › Personal access tokens. A fine-grained token needs Metadata: read and Contents: read; Webhooks: read/write is needed for the panel to set up deploy on push. For a classic token, pick the repo scope.",
 	"git_accounts_add_submit": "Add account",
 	"git_accounts_add_done": "{login} added",
 	"git_accounts_field_client_id": "OAuth app client id",

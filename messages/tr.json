@@ -1266,7 +1266,7 @@
 	"git_accounts_mode_pat": "Erişim anahtarı",
 	"git_accounts_mode_device": "GitHub ile yetkilendir",
 	"git_accounts_field_token": "Kişisel erişim anahtarı",
-	"git_accounts_token_help": "GitHub › Settings › Developer settings › Personal access tokens. İnce taneli anahtarda Metadata: read, Contents: read ve Administration: read/write izinleri; klasik anahtarda repo kapsamı gerekir.",
+	"git_accounts_token_help": "GitHub › Settings › Developer settings › Personal access tokens. İnce taneli anahtarda Metadata: read ve Contents: read yeterlidir; push ile otomatik dağıtımı panelin kurması için Webhooks: read/write gerekir. Klasik anahtarda repo kapsamı seçin.",
 	"git_accounts_add_submit": "Hesabı ekle",
 	"git_accounts_add_done": "{login} eklendi",
 	"git_accounts_field_client_id": "OAuth uygulaması istemci kimliği",
