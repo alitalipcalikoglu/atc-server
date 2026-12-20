@@ -11,6 +11,7 @@ import {
 } from '#lib/server/db/schema.js';
 import { getSetting, settingSchemas, type SettingValue } from '#lib/server/settings.js';
 import { log } from '#lib/server/log.js';
+import { renderText, type EventLanguage, type EventText, type StoredText } from './text.js';
 import { severityRank, type EventKind, type Message, type Severity } from '#lib/shared/notify.js';
 
 export type EventRow = typeof notificationEvent.$inferSelect;
@@ -22,11 +23,20 @@ export const getRules = (db: Db = getDb()): NotifyRules =>
 
 export type EventInput = {
 	severity: Severity;
-	title: string;
-	body?: string;
+	title: EventText;
+	body?: EventText;
 	data?: Record<string, unknown>;
 };
 type Clock = () => Date;
+
+/** The columns a text fills: as it was said, and as it is sent. */
+function textColumns(title: EventText, body: EventText, language: EventLanguage) {
+	return {
+		title: renderText(title, language),
+		body: renderText(body, language),
+		text: JSON.stringify({ title, body } satisfies StoredText)
+	};
+}
 
 /** Channels that want this message, by kind filter and minimum severity. */
 export function matchingChannels(
@@ -108,8 +118,12 @@ export function fire(
 			.set({
 				count: existing.count + 1,
 				severity: input.severity,
-				title: input.title,
-				body: input.body ?? existing.body,
+				...textColumns(
+					input.title,
+					input.body ??
+						(existing.text ? (JSON.parse(existing.text) as StoredText).body : existing.body),
+					rules.language
+				),
 				data: JSON.stringify(input.data ?? JSON.parse(existing.data)),
 				lastNotifiedAt: repeat || escalated ? now.toISOString() : existing.lastNotifiedAt
 			})
@@ -125,8 +139,7 @@ export function fire(
 			kind,
 			key,
 			severity: input.severity,
-			title: input.title,
-			body: input.body ?? '',
+			...textColumns(input.title, input.body ?? '', rules.language),
 			data: JSON.stringify(input.data ?? {}),
 			state: 'firing',
 			firedAt: now.toISOString(),
@@ -135,7 +148,7 @@ export function fire(
 		.returning()
 		.get();
 	enqueue(db, toMessage(event, 'firing', now), event.id, now);
-	log.warn({ kind, key, severity: input.severity }, input.title);
+	log.warn({ kind, key, severity: input.severity }, renderText(input.title, 'en'));
 	return { event, announced: true };
 }
 
@@ -143,7 +156,7 @@ export function fire(
 export function resolve(
 	kind: EventKind,
 	key: string,
-	input: { title: string; body?: string; data?: Record<string, unknown> },
+	input: { title: EventText; body?: EventText; data?: Record<string, unknown> },
 	deps: { db?: Db; now?: Clock } = {}
 ): EventRow | null {
 	const db = deps.db ?? getDb();
@@ -155,15 +168,14 @@ export function resolve(
 		.set({
 			state: 'resolved',
 			resolvedAt: now.toISOString(),
-			title: input.title,
-			body: input.body ?? '',
+			...textColumns(input.title, input.body ?? '', getRules(db).language),
 			data: JSON.stringify(input.data ?? {})
 		})
 		.where(eq(notificationEvent.id, existing.id))
 		.returning()
 		.get();
 	enqueue(db, { ...toMessage(event, 'resolved', now), severity: 'info' }, event.id, now);
-	log.info({ kind, key }, input.title);
+	log.info({ kind, key }, renderText(input.title, 'en'));
 	return event;
 }
 
@@ -181,8 +193,7 @@ export function notify(
 			kind,
 			key: input.key ?? '',
 			severity: input.severity,
-			title: input.title,
-			body: input.body ?? '',
+			...textColumns(input.title, input.body ?? '', getRules(db).language),
 			data: JSON.stringify(input.data ?? {}),
 			state: 'oneshot',
 			firedAt: now.toISOString(),
@@ -214,7 +225,7 @@ export const recentEvents = (limit = 100, db: Db = getDb()): EventRow[] =>
 export function resolveMissing(
 	kind: EventKind,
 	liveKeys: string[],
-	title: (key: string) => string,
+	title: (key: string) => EventText,
 	deps: { db?: Db; now?: Clock } = {}
 ): void {
 	const db = deps.db ?? getDb();

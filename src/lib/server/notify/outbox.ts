@@ -3,6 +3,8 @@
 // (1m, 5m, 15m, 1h, 6h; then the row is dead and the channel remembers the error).
 // Delivery is at-least-once: a row is marked sent after the send returned, so a crash or a timeout
 // in between sends it again; every attempt carries the same delivery id for the receiver to dedupe.
+import { getRules } from './events.js';
+import * as msg from '#lib/paraglide/messages.js';
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gt, inArray, lte, notInArray, or } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -55,7 +57,7 @@ export function dueRows(db: Db, now: Date, skip: string[] = []): OutboxRow[] {
 }
 
 /** Folds messages into one digest when there are many; the newest message leads. */
-export function digest(messages: Message[]): Message {
+export function digest(messages: Message[], language: 'tr' | 'en' = 'tr'): Message {
 	if (messages.length === 1) return messages[0];
 	const top = [...messages].sort((a, b) =>
 		a.severity === b.severity
@@ -73,7 +75,7 @@ export function digest(messages: Message[]): Message {
 		key: '',
 		severity: top.severity,
 		state: 'oneshot',
-		title: `${messages.length} notifications`,
+		title: msg.notif_digest_title({ count: messages.length }, { locale: language }),
 		body: messages.map((m) => `• ${m.title}`).join('\n'),
 		data: {},
 		at: messages[messages.length - 1].at,
@@ -221,7 +223,10 @@ export async function processOutbox(
 						.all();
 					if (!channel || rows.length === 0) return;
 					const now = nowFn();
-					const message = digest(rows.map((r) => JSON.parse(r.payload) as Message));
+					const message = digest(
+						rows.map((r) => JSON.parse(r.payload) as Message),
+						getRules(db).language
+					);
 					const result: SendResult = channel.enabled
 						? await sendWithin(send, channel, message, { id: b.id }, timeoutMs)
 						: { ok: false, error: 'channel disabled', permanent: true };

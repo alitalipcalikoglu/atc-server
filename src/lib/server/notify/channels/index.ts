@@ -1,3 +1,4 @@
+import { getRules } from '#lib/server/notify/events.js';
 import { hostname } from 'node:os';
 import { config } from '#lib/server/config.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
@@ -24,7 +25,8 @@ export function context(): ChannelContext {
 	return {
 		appName: appName(getSetting('app_name')),
 		panelUrl: config.ORIGIN ?? null,
-		hostname: hostname()
+		hostname: hostname(),
+		language: getRules().language
 	};
 }
 

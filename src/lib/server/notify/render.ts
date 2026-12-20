@@ -1,15 +1,18 @@
 // Message rendering shared by the channels: plain text, HTML (mail/Telegram) and the subject line.
+import * as msg from '#lib/paraglide/messages.js';
 import type { Message, Severity } from '#lib/shared/notify.js';
 import type { ChannelContext } from '#lib/server/notify/channels/types.js';
 
 export const escapeHtml = (s: string) =>
 	s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const ICON: Record<Severity, string> = { info: 'ℹ️', warning: '⚠️', critical: '🔴' };
-const STATE: Record<Message['state'], string> = {
-	firing: '',
-	resolved: '✅ Resolved: ',
-	oneshot: ''
-};
+/** The title of a message, saying so when it announces a recovery. */
+export const titleLine = (m: Pick<Message, 'state' | 'title'>, ctx: ChannelContext): string =>
+	m.state === 'resolved'
+		? msg.notif_resolved_line({ title: m.title }, { locale: ctx.language })
+		: m.title;
+const marked = (m: Message, ctx: ChannelContext) =>
+	`${m.state === 'resolved' ? '✅ ' : ''}${titleLine(m, ctx)}`;
 
 export function subject(m: Message, ctx: ChannelContext): string {
 	const prefix = m.state === 'resolved' ? '✅' : ICON[m.severity];
@@ -17,12 +20,9 @@ export function subject(m: Message, ctx: ChannelContext): string {
 }
 
 export function plainText(m: Message, ctx: ChannelContext): string {
-	const lines = [`${STATE[m.state]}${m.title}`];
+	const lines = [marked(m, ctx)];
 	if (m.digest)
-		for (const d of m.digest)
-			lines.push(
-				`• ${d.state === 'resolved' ? 'Resolved: ' : ''}${d.title}${d.body ? ` — ${d.body}` : ''}`
-			);
+		for (const d of m.digest) lines.push(`• ${titleLine(d, ctx)}${d.body ? ` — ${d.body}` : ''}`);
 	else if (m.body) lines.push('', m.body);
 	lines.push(
 		'',
@@ -33,7 +33,7 @@ export function plainText(m: Message, ctx: ChannelContext): string {
 }
 
 export function telegramHtml(m: Message, ctx: ChannelContext): string {
-	const head = `${m.state === 'resolved' ? '✅' : ICON[m.severity]} <b>${escapeHtml(`${STATE[m.state]}${m.title}`)}</b>`;
+	const head = `${m.state === 'resolved' ? '✅' : ICON[m.severity]} <b>${escapeHtml(marked(m, ctx))}</b>`;
 	const parts = [head];
 	if (m.digest)
 		for (const d of m.digest)
@@ -61,9 +61,9 @@ export function mailHtml(m: Message, ctx: ChannelContext): string {
 			: '';
 	return `<!doctype html><html><body style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;color:#111;margin:0;padding:24px;background:#f6f7f9">
 <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:10px;border:1px solid #e5e7eb;overflow:hidden">
-<div style="background:${color};color:#fff;padding:14px 20px;font-weight:600">${escapeHtml(`${STATE[m.state]}${m.title}`)}</div>
+<div style="background:${color};color:#fff;padding:14px 20px;font-weight:600">${escapeHtml(marked(m, ctx))}</div>
 <div style="padding:16px 20px">${items}
-<p style="color:#666;font-size:13px;margin-top:20px">${escapeHtml(ctx.appName)} · ${escapeHtml(ctx.hostname)} · ${escapeHtml(new Date(m.at).toISOString().replace('T', ' ').slice(0, 19))} UTC${ctx.panelUrl ? ` · <a href="${escapeHtml(ctx.panelUrl)}" style="color:${color}">Open the panel</a>` : ''}</p>
+<p style="color:#666;font-size:13px;margin-top:20px">${escapeHtml(ctx.appName)} · ${escapeHtml(ctx.hostname)} · ${escapeHtml(new Date(m.at).toISOString().replace('T', ' ').slice(0, 19))} UTC${ctx.panelUrl ? ` · <a href="${escapeHtml(ctx.panelUrl)}" style="color:${color}">${escapeHtml(msg.notif_open_panel({}, { locale: ctx.language }))}</a>` : ''}</p>
 </div></div></body></html>`;
 }
 

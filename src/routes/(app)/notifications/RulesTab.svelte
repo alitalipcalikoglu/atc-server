@@ -14,6 +14,7 @@
 	} from '#lib/notifications.js';
 	import type { NotifyRules } from '#lib/server/notify/events.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import SelectField from '#lib/components/app/SelectField.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
@@ -67,11 +68,13 @@
 		certDays: '',
 		failedLogins: ''
 	});
+	let language = $state('tr');
 	const send = new FormSubmit({ onok: () => toast.success(m.notif_rules_saved()) });
 
 	// the saved rules refresh the form
 	$effect(() => {
 		for (const k of RULE_NUMBERS) values[k] = String(rules[k]);
+		language = rules.language;
 	});
 </script>
 
@@ -103,6 +106,17 @@
 					required
 				/>
 			{/each}
+			<SelectField
+				id="rule-language"
+				name="language"
+				label={m.notif_rule_language()}
+				help={m.notif_rule_language_help()}
+				options={[
+					{ value: 'tr', label: m.locale_name_tr() },
+					{ value: 'en', label: m.locale_name_en() }
+				]}
+				bind:value={language}
+			/>
 		</div>
 		<div class="flex justify-end">
 			<LoadingButton type="submit" loading={send.busy} class="tap">{m.action_save()}</LoadingButton>

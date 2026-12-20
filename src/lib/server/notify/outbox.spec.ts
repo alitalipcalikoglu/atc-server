@@ -14,7 +14,7 @@ import { channelConfigs } from './channels/types.js';
 
 const t0 = new Date('2026-12-14T10:00:00Z');
 const at = (min: number) => new Date(t0.getTime() + min * 60_000);
-const ctx = { appName: 'ATC Server', panelUrl: null, hostname: 'srv1' };
+const ctx = { appName: 'ATC Server', panelUrl: null, hostname: 'srv1', language: 'en' as const };
 
 type TestDb = ReturnType<typeof createDb>;
 function channel(db: TestDb, id: string) {

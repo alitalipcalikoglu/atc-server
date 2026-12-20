@@ -7,7 +7,12 @@ import { channelConfigs } from './channels/types.js';
 import { digest } from './outbox.js';
 import type { Message } from '#lib/shared/notify.js';
 
-const ctx = { appName: 'ATC Server', panelUrl: 'https://panel.example.com', hostname: 'srv1' };
+const ctx = {
+	appName: 'ATC Server',
+	panelUrl: 'https://panel.example.com',
+	hostname: 'srv1',
+	language: 'en' as const
+};
 const msg: Message = {
 	kind: 'disk.high',
 	key: '/',
@@ -132,7 +137,12 @@ describe('browser push payload', () => {
 			body: '',
 			at: '2026-12-18T10:00:00.000Z'
 		} as unknown as Message;
-		const ctx = { appName: 'ATC', panelUrl: 'https://panel.example', hostname: 'h' };
+		const ctx = {
+			appName: 'ATC',
+			panelUrl: 'https://panel.example',
+			hostname: 'h',
+			language: 'en' as const
+		};
 		const p = JSON.parse(pushPayload(msg, ctx, 3)) as { badge: number; url: string };
 		expect(p.badge).toBe(3);
 		expect(p.url).toBe('https://panel.example/notifications');

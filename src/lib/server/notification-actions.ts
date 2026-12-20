@@ -1,5 +1,6 @@
 // Form-action bodies of /notifications: parse, check the preconditions, run through the notification
 // services, audit. Every mutation needs sudo mode; secrets and config values never reach the audit log.
+import { eventText } from '#lib/server/notify/text.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -311,6 +312,7 @@ const rulesForm = z
 			ReturnType<typeof ruleNumber>
 		>
 	)
+	.extend({ language: z.enum(['tr', 'en']) })
 	.strict();
 
 export async function rulesSaveAction(event: RequestEvent): Promise<Outcome> {
@@ -369,10 +371,10 @@ export async function eventResolveAction(event: RequestEvent): Promise<Outcome> 
 	if (!row || row.state !== 'firing') return invalid('eventResolve', m.notif_error_event_gone());
 	return guarded(event, AREA, 'event.resolve', `${row.kind}:${row.key}`, () => {
 		resolve(row.kind as (typeof EVENT_KINDS)[number], row.key, {
-			title: m.notif_resolved_title({ title: row.title }),
+			title: m.notif_resolved_title({ title: eventText(row).title }),
 			data: { manual: true }
 		});
-		return { title: row.title };
+		return { title: eventText(row).title };
 	});
 }
 

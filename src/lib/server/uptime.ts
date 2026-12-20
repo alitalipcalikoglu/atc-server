@@ -2,6 +2,7 @@
 // (on its local port, past the proxy) is requested on a schedule. Two failures in a row mark the
 // target down and fire a notification; the first success marks it up again and resolves it. Each
 // check is kept as a sample for the response time chart and the uptime percentages (30 days).
+import { say } from '#lib/server/notify/text.js';
 import { log } from '#lib/server/log.js';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { publishScopes } from '#lib/server/live.js';
@@ -97,7 +98,12 @@ export function syncChecks(db: Db = getDb()): void {
 		if (!t) {
 			db.delete(uptimeCheck).where(eq(uptimeCheck.id, row.id)).run();
 			if (row.state === 'down')
-				resolve('site.down', row.id, { title: `${row.name || row.url} was removed` }, { db });
+				resolve(
+					'site.down',
+					row.id,
+					{ title: say('site_removed', { name: row.name || row.url }) },
+					{ db }
+				);
 			continue;
 		}
 		const id = row.id;
@@ -124,8 +130,8 @@ export function syncChecks(db: Db = getDb()): void {
 				id,
 				{
 					title: t.on
-						? `${t.url} is now checked instead of ${row.url}`
-						: `${row.url} is not published`
+						? say('site_moved', { to: t.url, from: row.url })
+						: say('site_unpublished', { url: row.url })
 				},
 				{ db }
 			);
@@ -273,7 +279,7 @@ export function deleteCheck(id: string, db: Db = getDb()): boolean {
 	if (!row) return false;
 	db.delete(uptimeCheck).where(eq(uptimeCheck.id, id)).run();
 	if (row.state === 'down')
-		resolve('site.down', id, { title: `Monitoring of ${row.url} was removed` }, { db });
+		resolve('site.down', id, { title: say('watch_removed', { url: row.url }) }, { db });
 	return true;
 }
 
@@ -308,7 +314,7 @@ export function setCheckEnabled(id: string, on: boolean, db: Db = getDb()): void
 		.where(eq(uptimeCheck.id, id))
 		.run();
 	if (!on && row.state === 'down')
-		resolve('site.down', id, { title: `Monitoring of ${row.url} was turned off` }, { db });
+		resolve('site.down', id, { title: say('watch_off', { url: row.url }) }, { db });
 }
 
 // ---- probing -------------------------------------------------------------------------------------
@@ -469,14 +475,16 @@ async function probeAndStore(
 			row.id,
 			{
 				severity: 'critical',
-				title: `${name} is not responding`,
-				body: `${row.url}: ${result.error ?? 'no answer'}`,
+				title: say('site_down', { name }),
+				body: result.error
+					? `${row.url}: ${result.error}`
+					: say('site_down_body', { url: row.url }),
 				data: { url: row.url, status: result.status, error: result.error }
 			},
 			{ db }
 		);
 	else if (changed && next.state === 'up' && row.state === 'down')
-		resolve('site.down', row.id, { title: `${name} is responding again` }, { db });
+		resolve('site.down', row.id, { title: say('site_up', { name }) }, { db });
 	return result;
 }
 

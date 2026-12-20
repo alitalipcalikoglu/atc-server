@@ -1,6 +1,7 @@
 // The app store: templates from two sources (built in, and the admin's own: written or imported)
 // installed as compose stacks. The answers live in the stack's `.env` (0600) and, encrypted with
 // APP_KEY, in `store_install`, so an update can write the file again with the template's new version.
+import { say } from '#lib/server/notify/text.js';
 import { randomBytes } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { appName } from '#lib/brand.js';
@@ -619,7 +620,7 @@ export async function checkStoreUpdates(
 				{
 					key: row.stack,
 					severity: 'info',
-					title: `${row.name} (${row.stack}) has newer images`,
+					title: say('images_update', { name: row.name, stack: row.stack }),
 					body: known
 						.filter((i) => i.update)
 						.map((i) => i.image)

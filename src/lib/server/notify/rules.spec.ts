@@ -214,10 +214,10 @@ describe('notification rules', () => {
 			.all()
 			.map((o) => JSON.parse(o.payload) as { title: string; severity: string });
 		expect(payloads.map((p) => [p.title, p.severity])).toEqual([
-			['shop deploy failed and was rolled back', 'critical'],
-			['blog deployed (abcdef1)', 'info'],
-			['Backup failed', 'critical'],
-			['Backup incomplete: some parts failed', 'warning']
+			['shop dağıtımı başarısız oldu ve geri alındı', 'critical'],
+			['blog dağıtıldı (abcdef1)', 'info'],
+			['Yedek başarısız oldu', 'critical'],
+			['Yedek eksik: bazı parçalar alınamadı', 'warning']
 		]);
 	});
 });

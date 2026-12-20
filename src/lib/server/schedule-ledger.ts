@@ -1,5 +1,6 @@
 // The scheduler's record of runs in the database: one row per task, updated in place (no history
 // that grows), so a run the panel's end cut short is found on the next start.
+import { say } from '#lib/server/notify/text.js';
 import { eq, sql } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { scheduleState } from '#lib/server/db/schema.js';
@@ -59,8 +60,8 @@ export function dbLedger(db: Db = getDb()): Ledger {
 				task,
 				{
 					severity: 'warning',
-					title: `Scheduled task ${task} was cut short`,
-					body: 'The panel stopped while it ran. It is not repeated on its own: start it again by hand.'
+					title: say('schedule_cut', { task }),
+					body: say('schedule_cut_body')
 				},
 				{ db }
 			);

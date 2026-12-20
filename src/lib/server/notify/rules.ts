@@ -37,6 +37,7 @@ import {
 } from '#lib/server/notify/events.js';
 import { log } from '#lib/server/log.js';
 import type { Stats } from '#lib/shared/stats.js';
+import { say } from './text.js';
 import type { DeployOutcome } from '#lib/server/deploy.js';
 
 type Deps = { db?: Db; now?: () => Date };
@@ -65,17 +66,22 @@ export function evaluateDisks(
 				d.mount,
 				{
 					severity: p >= 97 ? 'critical' : 'warning',
-					title: `Disk ${d.mount} is ${p}% full`,
-					body: `${(d.availableBytes / 2 ** 30).toFixed(1)} GiB free`,
+					title: say('disk_high', { mount: d.mount, percent: p }),
+					body: say('disk_free', { free: (d.availableBytes / 2 ** 30).toFixed(1) }),
 					data
 				},
 				deps
 			);
 		} else if (p <= rules.diskPercent - 5) {
-			resolve('disk.high', d.mount, { title: `Disk ${d.mount} back to ${p}%`, data }, deps);
+			resolve(
+				'disk.high',
+				d.mount,
+				{ title: say('disk_ok', { mount: d.mount, percent: p }), data },
+				deps
+			);
 		}
 	}
-	resolveMissing('disk.high', live, (k) => `Disk ${k} no longer mounted`, deps);
+	resolveMissing('disk.high', live, (k) => say('disk_gone', { mount: k }), deps);
 }
 
 // ---- app disk limits -----------------------------------------------------------------------------
@@ -103,8 +109,11 @@ export function evaluateAppDisks(
 				a.id,
 				{
 					severity: p >= APP_DISK_CRITICAL ? 'critical' : 'warning',
-					title: `App ${a.name} has used ${p}% of its disk limit`,
-					body: `${(a.usedBytes / 2 ** 20).toFixed(0)} MiB of ${(a.limitBytes / 2 ** 20).toFixed(0)} MiB`,
+					title: say('app_disk_high', { name: a.name, percent: p }),
+					body: say('app_disk_used', {
+						used: (a.usedBytes / 2 ** 20).toFixed(0),
+						limit: (a.limitBytes / 2 ** 20).toFixed(0)
+					}),
 					data
 				},
 				deps
@@ -113,11 +122,11 @@ export function evaluateAppDisks(
 			resolve(
 				'app.disk',
 				a.id,
-				{ title: `App ${a.name} back to ${p}% of its disk limit`, data },
+				{ title: say('app_disk_ok', { name: a.name, percent: p }), data },
 				deps
 			);
 	}
-	resolveMissing('app.disk', [...live], (k) => `App ${k} has no disk limit any more`, deps);
+	resolveMissing('app.disk', [...live], (k) => say('app_disk_gone', { name: k }), deps);
 }
 
 // ---- remote disks --------------------------------------------------------------------------------
@@ -132,7 +141,12 @@ export function evaluateRemoteDisks(
 		if (d.state === 'unknown') continue;
 		if (d.state === 'connected') {
 			away.delete(d.name);
-			resolve('disk.disconnected', d.name, { title: `Remote disk ${d.mount} is back` }, deps);
+			resolve(
+				'disk.disconnected',
+				d.name,
+				{ title: say('remote_disk_back', { mount: d.mount }) },
+				deps
+			);
 			continue;
 		}
 		const misses = (away.get(d.name) ?? 0) + 1;
@@ -143,8 +157,8 @@ export function evaluateRemoteDisks(
 				d.name,
 				{
 					severity: 'critical',
-					title: `Remote disk ${d.mount} is disconnected`,
-					body: d.error ?? `${d.target} does not answer`,
+					title: say('remote_disk_lost', { mount: d.mount }),
+					body: d.error ?? say('no_answer', { target: d.target }),
 					data: { mount: d.mount, target: d.target }
 				},
 				deps
@@ -152,7 +166,7 @@ export function evaluateRemoteDisks(
 	}
 	const names = disks.map((d) => d.name);
 	for (const name of away.keys()) if (!names.includes(name)) away.delete(name);
-	resolveMissing('disk.disconnected', names, (k) => `Remote disk ${k} removed`, deps);
+	resolveMissing('disk.disconnected', names, (k) => say('remote_disk_removed', { name: k }), deps);
 }
 
 // ---- cpu / memory, sustained ---------------------------------------------------------------------
@@ -184,13 +198,18 @@ export function evaluateStats(s: Stats, rules: NotifyRules, deps: Deps = {}): vo
 			'cpu',
 			{
 				severity: 'warning',
-				title: `CPU above ${rules.cpuPercent}% for ${rules.sustainMinutes} min`,
+				title: say('cpu_high', { percent: rules.cpuPercent, minutes: rules.sustainMinutes }),
 				data: { percent: Math.round(s.cpu.usagePct) }
 			},
 			deps
 		);
 	else if (cpu === false && s.cpu.usagePct < rules.cpuPercent - 10)
-		resolve('cpu.high', 'cpu', { title: `CPU back to ${Math.round(s.cpu.usagePct)}%` }, deps);
+		resolve(
+			'cpu.high',
+			'cpu',
+			{ title: say('cpu_ok', { percent: Math.round(s.cpu.usagePct) }) },
+			deps
+		);
 	const mp = pct(s.memory.usedBytes, s.memory.totalBytes);
 	const mem = sustained(windows.mem, now, rules.sustainMinutes, rules.memoryPercent, mp);
 	if (mem === true)
@@ -199,13 +218,13 @@ export function evaluateStats(s: Stats, rules: NotifyRules, deps: Deps = {}): vo
 			'memory',
 			{
 				severity: 'warning',
-				title: `Memory above ${rules.memoryPercent}% for ${rules.sustainMinutes} min`,
+				title: say('memory_high', { percent: rules.memoryPercent, minutes: rules.sustainMinutes }),
 				data: { percent: mp }
 			},
 			deps
 		);
 	else if (mem === false && mp < rules.memoryPercent - 10)
-		resolve('memory.high', 'memory', { title: `Memory back to ${mp}%` }, deps);
+		resolve('memory.high', 'memory', { title: say('memory_ok', { percent: mp }) }, deps);
 }
 
 // ---- agent ---------------------------------------------------------------------------------------
@@ -216,12 +235,12 @@ export function evaluateAgent(up: boolean, deps: Deps = {}): void {
 			'agent',
 			{
 				severity: 'critical',
-				title: 'The root agent is not responding',
-				body: 'Services, files, terminal and deploys are unavailable until it is back.'
+				title: say('agent_down'),
+				body: say('agent_down_body')
 			},
 			deps
 		);
-	else resolve('agent.down', 'agent', { title: 'The root agent is back' }, deps);
+	else resolve('agent.down', 'agent', { title: say('agent_back') }, deps);
 }
 
 // ---- services ------------------------------------------------------------------------------------
@@ -236,7 +255,7 @@ export function evaluateServices(
 			s.name,
 			{
 				severity: 'critical',
-				title: `Service ${s.name} failed`,
+				title: say('service_failed', { name: s.name }),
 				data: { active: s.active, sub: s.sub }
 			},
 			deps
@@ -244,7 +263,7 @@ export function evaluateServices(
 	resolveMissing(
 		'service.failed',
 		failed.map((s) => s.name),
-		(k) => `Service ${k} is running again`,
+		(k) => say('service_back', { name: k }),
 		deps
 	);
 }
@@ -270,15 +289,15 @@ export function evaluateCerts(
 					severity: days <= 2 ? 'critical' : 'warning',
 					title:
 						days < 0
-							? `Certificate for ${c.domain} expired`
-							: `Certificate for ${c.domain} expires in ${Math.max(0, Math.floor(days))} days and was not renewed`,
+							? say('cert_expired', { domain: c.domain })
+							: say('cert_late', { domain: c.domain, days: Math.max(0, Math.floor(days)) }),
 					data: { notAfter: c.notAfter, days: Math.floor(days) }
 				},
 				deps
 			);
 		}
 	}
-	resolveMissing('cert.late', late, (k) => `Certificate for ${k} renewed`, deps);
+	resolveMissing('cert.late', late, (k) => say('cert_renewed', { domain: k }), deps);
 }
 
 // ---- logins --------------------------------------------------------------------------------------
@@ -298,19 +317,14 @@ export function evaluateLogins(db: Db, rules: NotifyRules, now: Date): void {
 			'panel',
 			{
 				severity: 'warning',
-				title: `${rows.length} failed panel logins in 15 minutes`,
+				title: say('logins_failed', { count: rows.length }),
 				body: top.map(([ip, n]) => `${ip}: ${n}`).join(', '),
 				data: { count: rows.length, ips: Object.fromEntries(top) }
 			},
 			{ db, now: () => now }
 		);
 	} else if (rows.length === 0)
-		resolve(
-			'login.failed',
-			'panel',
-			{ title: 'No failed panel logins in the last 15 minutes' },
-			{ db, now: () => now }
-		);
+		resolve('login.failed', 'panel', { title: say('logins_quiet') }, { db, now: () => now });
 }
 
 // ---- updates -------------------------------------------------------------------------------------
@@ -326,12 +340,12 @@ export function evaluateUpdates(
 			'apt',
 			{
 				severity: 'warning',
-				title: `${summary.security} security updates are waiting`,
+				title: say('security_updates', { count: summary.security }),
 				data: summary
 			},
 			deps
 		);
-	else resolve('security.updates', 'apt', { title: 'Security updates installed' }, deps);
+	else resolve('security.updates', 'apt', { title: say('security_updates_done') }, deps);
 }
 
 // ---- deploys / backups ---------------------------------------------------------------------------
@@ -350,10 +364,12 @@ export function onDeployFinished(
 			key: `${target}:${name}`,
 			severity: ok ? 'info' : 'critical',
 			title: ok
-				? `${name} deployed${outcome.commit ? ` (${outcome.commit.slice(0, 7)})` : ''}`
+				? outcome.commit
+					? say('deploy_ok_commit', { name, commit: outcome.commit.slice(0, 7) })
+					: say('deploy_ok', { name })
 				: outcome.status === 'rolled_back'
-					? `${name} deploy failed and was rolled back`
-					: `${name} deploy failed`,
+					? say('deploy_rolled_back', { name })
+					: say('deploy_failed', { name }),
 			body: outcome.error ?? '',
 			data: { target, status: outcome.status, commit: outcome.commit }
 		},
@@ -382,22 +398,16 @@ export function onBackupFinished(
 	const repo = run.repoId ? getRepo(run.repoId, deps.db)?.name : undefined;
 	const label =
 		run.kind === 'backup'
-			? 'Backup'
+			? say('run_backup')
 			: run.kind.startsWith('backup:stack:')
-				? `Backup of ${run.kind.slice(13)}`
-				: run.kind === 'files'
-					? 'File backup'
-					: run.kind.startsWith('db:')
-						? `Database backup ${run.kind.slice(3)}`
-						: /^(stack|container):/.test(run.kind)
-							? `Docker backup ${run.kind.split(':')[1]}`
-							: run.kind.startsWith('place:')
-								? `Restore in place of ${run.kind.split(':').at(-1)}`
-								: run.kind === 'check'
-									? 'Backup check'
-									: run.kind === 'restore'
-										? 'Restore'
-										: 'Retention';
+				? say('run_backup_of', { name: run.kind.slice(13) })
+				: run.kind.startsWith('place:')
+					? say('run_place', { name: run.kind.split(':').at(-1) ?? '' })
+					: run.kind === 'check'
+						? say('run_check')
+						: run.kind === 'restore'
+							? say('run_restore')
+							: say('run_retention');
 	notify(
 		'backup.finished',
 		{
@@ -411,13 +421,16 @@ export function onBackupFinished(
 						: 'critical',
 			title:
 				run.status === 'ok'
-					? `${label} completed`
+					? say('run_ok', { run: label })
 					: run.status === 'warning'
-						? `${label} completed with warnings`
+						? say('run_warning', { run: label })
 						: run.status === 'partial'
-							? `${label} incomplete: some parts failed`
-							: `${label} failed`,
-			body: [repo, run.error].filter(Boolean).join(': '),
+							? say('run_partial', { run: label })
+							: say('run_failed', { run: label }),
+			body:
+				run.error === ('interrupted' satisfies RunError)
+					? say('run_interrupted', { repo: repo ?? label })
+					: [repo, run.error].filter(Boolean).join(': '),
 			data: {
 				kind: run.kind,
 				repo: repo ?? null,

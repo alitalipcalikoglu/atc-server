@@ -1,6 +1,7 @@
 // Self-update: check GitHub releases, start the agent's update runner (install/update.sh as a
 // transient systemd unit), follow its state across the panel restart, list and switch releases.
 // Under ATC_E2E_FAKE_STATS=1 the agent is replaced by an in-memory fake.
+import { say } from '#lib/server/notify/text.js';
 import pkg from '../../../package.json' with { type: 'json' };
 import { agent } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -314,7 +315,7 @@ export async function runScheduledCheck(db: Db = getDb()): Promise<void> {
 			{
 				key: r.latest.version,
 				severity: 'info',
-				title: `Panel update ${r.latest.tag} is available`,
+				title: say('panel_update', { tag: r.latest.tag }),
 				body: r.latest.name,
 				data: { version: r.latest.version, url: r.latest.htmlUrl }
 			},

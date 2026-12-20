@@ -23,6 +23,7 @@ vi.mock('#lib/server/notify/events.js', () => ({
 
 import { site, uptimeCheck, uptimeHour, uptimeSample } from './db/schema.js';
 import { createSite, siteInput } from './sites.js';
+import { say } from './notify/text.js';
 import {
 	createCheck,
 	deleteCheck,
@@ -306,12 +307,12 @@ describe('running checks', () => {
 		await runCheck(getCheck(blog)!, down);
 		await runCheck(getCheck(blog)!, down);
 		expect(state.fired).toEqual([
-			{ kind: 'site.down', key: blog, title: 'Blog is not responding' }
+			{ kind: 'site.down', key: blog, title: say('site_down', { name: 'Blog' }) }
 		]);
 		expect(getCheck(blog)).toMatchObject({ state: 'down', lastError: 'timeout' });
 		await runCheck(getCheck(blog)!, up);
 		expect(state.resolved).toEqual([
-			{ kind: 'site.down', key: blog, title: 'Blog is responding again' }
+			{ kind: 'site.down', key: blog, title: say('site_up', { name: 'Blog' }) }
 		]);
 		expect(state.db!.select().from(uptimeSample).all()).toHaveLength(5);
 	});

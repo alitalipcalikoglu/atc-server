@@ -5,6 +5,7 @@
 // serves a request, so the rewrite holds nobody up. Every step is timed: the longest time a step held
 // the panel's event loop is kept for the Server page; the integrity check runs on its own thread with
 // its own read-only connection and holds nothing up at all.
+import { say } from '#lib/server/notify/text.js';
 import { createRequire } from 'node:module';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
@@ -108,16 +109,15 @@ export async function careForDb(db: Db, now = new Date(), freeMin = FREE_MIN): P
 		out.ms.check = Math.round(performance.now() - t);
 		const problems = rows.filter((r) => r !== 'ok');
 		out.check = problems.length === 0 ? 'ok' : problems.slice(0, 5).join('; ');
-		if (problems.length === 0)
-			resolve('db.integrity', 'panel', { title: 'Panel database passed its check' }, { db });
+		if (problems.length === 0) resolve('db.integrity', 'panel', { title: say('db_ok') }, { db });
 		else
 			fire(
 				'db.integrity',
 				'panel',
 				{
 					severity: 'critical',
-					title: 'Panel database failed its integrity check',
-					body: `${out.check}. Restore the panel from a backup (Backups › Restore).`,
+					title: say('db_broken'),
+					body: say('db_broken_body', { problems: out.check }),
 					data: { problems: problems.slice(0, 20) }
 				},
 				{ db }

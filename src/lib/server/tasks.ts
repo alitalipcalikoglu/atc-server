@@ -2,6 +2,7 @@
 // and hands the whole list to the agent (`tasks.sync`), which writes one systemd service and timer
 // per task, so a task runs even while the panel is stopped. Each minute the panel collects the
 // finished runs with their output and notifies about failures.
+import { say } from '#lib/server/notify/text.js';
 import { oneAtATime } from '#lib/server/one-at-a-time.js';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { and, desc, eq, inArray, lt, notInArray } from 'drizzle-orm';
@@ -271,28 +272,32 @@ function recordRun(row: TaskRow, r: Finished, output: string, db: Db): void {
 function announce(row: TaskRow, ok: boolean, r: Finished, output: string, db: Db): void {
 	const tail = output.trim().split('\n').slice(-10).join('\n');
 	if (row.notify === 'never')
-		return void resolve('task.failed', row.id, { title: `${row.name} runs again` }, { db });
+		return void resolve(
+			'task.failed',
+			row.id,
+			{ title: say('task_muted', { name: row.name }) },
+			{ db }
+		);
 	if (!ok)
 		fire(
 			'task.failed',
 			row.id,
 			{
 				severity: 'warning',
-				title: `Scheduled task ${row.name} failed`,
+				title: say('task_failed', { name: row.name }),
 				body: `${r.result ?? 'unknown'}${r.code !== null ? ` (exit ${r.code})` : ''}\n${tail}`,
 				data: { task: row.id, code: r.code }
 			},
 			{ db }
 		);
-	else
-		resolve('task.failed', row.id, { title: `Scheduled task ${row.name} succeeded again` }, { db });
+	else resolve('task.failed', row.id, { title: say('task_recovered', { name: row.name }) }, { db });
 	if (row.notify === 'always' && ok)
 		notify(
 			'task.done',
 			{
 				key: row.id,
 				severity: 'info',
-				title: `Scheduled task ${row.name} finished`,
+				title: say('task_done', { name: row.name }),
 				body: tail,
 				data: { task: row.id }
 			},

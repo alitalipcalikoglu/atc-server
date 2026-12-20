@@ -119,7 +119,9 @@ export const settingSchemas = {
 		failedLogins: z.number().int().min(3).max(100).default(10),
 		notifyDeploys: z.boolean().default(true),
 		notifyBackups: z.boolean().default(true),
-		notifySecurityUpdates: z.boolean().default(true)
+		notifySecurityUpdates: z.boolean().default(true),
+		/** Language of the text the channels send. */
+		language: z.enum(['tr', 'en']).default('tr')
 	}),
 	/** Encrypted JSON { publicKey, privateKey } for web push. */
 	vapid_keys_enc: z.string().min(1),

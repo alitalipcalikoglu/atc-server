@@ -1,6 +1,7 @@
 // CPU and memory of every hosted app over time: one sample a minute from pm2 (all processes of
 // the app added up), stored through the shared usage history (usage.ts). An app whose memory stays
 // close to its restart limit raises a warning before pm2 restarts it.
+import { say } from '#lib/server/notify/text.js';
 import { listApps, type AppRow } from '#lib/server/apps.js';
 import { appProcesses } from '#lib/server/app-runtime.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -48,14 +49,23 @@ export function evaluateMemory(
 				app.id,
 				{
 					severity: 'warning',
-					title: `${app.name} uses ${pct}% of its memory limit`,
-					body: `pm2 restarts it at ${app.maxMemory}; memory stayed above ${MEMORY_WARN * 100}% for ${MEMORY_WINDOW} minutes.`,
+					title: say('app_memory_high', { name: app.name, percent: pct }),
+					body: say('app_memory_high_body', {
+						limit: app.maxMemory ?? '',
+						warn: MEMORY_WARN * 100,
+						minutes: MEMORY_WINDOW
+					}),
 					data: { app: app.id, percent: pct }
 				},
 				{ db }
 			);
 		else if (latest < limit * MEMORY_CLEAR)
-			resolve('app.memory', app.id, { title: `${app.name} memory is back to ${pct}%` }, { db });
+			resolve(
+				'app.memory',
+				app.id,
+				{ title: say('app_memory_ok', { name: app.name, percent: pct }) },
+				{ db }
+			);
 	}
 }
 

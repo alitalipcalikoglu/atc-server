@@ -1,5 +1,6 @@
 // Wildcard certificates: which names need one (the `*.` domains of the enabled HTTPS sites), the
 // stored certificates, getting one as a job, the files Caddy loads and the daily renewal.
+import { say } from '#lib/server/notify/text.js';
 import { siteAccess } from '#lib/server/vpn/caddy.js';
 import { eq } from 'drizzle-orm';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
@@ -116,7 +117,7 @@ export function startWildcardJob(
 					},
 					db
 				);
-				resolve('cert.failed', name, { title: `Certificate for ${name} obtained` }, { db });
+				resolve('cert.failed', name, { title: say('wildcard_ok', { name }) }, { db });
 				emit('Loading the certificate into Caddy');
 				await apply();
 				return { ok: true, notAfter: got.notAfter };
@@ -128,8 +129,8 @@ export function startWildcardJob(
 					name,
 					{
 						severity: 'warning',
-						title: `Certificate for ${name} could not be obtained`,
-						body: `${error}\nIt is tried again in ${RETRY_HOURS} hours.`,
+						title: say('wildcard_failed', { name }),
+						body: say('wildcard_failed_body', { error, hours: RETRY_HOURS }),
 						data: { name }
 					},
 					{ db }
@@ -163,7 +164,7 @@ export function ensureWildcards(apply: Apply, db: Db = getDb(), now = new Date()
 	for (const name of rows.keys())
 		if (!wanted.includes(name)) {
 			removeDnsCert(name, db);
-			resolve('cert.failed', name, { title: `${name} is no longer served` }, { db });
+			resolve('cert.failed', name, { title: say('wildcard_gone', { name }) }, { db });
 		}
 	if (!currentProvider(db)) return [];
 	const started: string[] = [];

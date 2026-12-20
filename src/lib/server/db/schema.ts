@@ -536,6 +536,8 @@ export const notificationEvent = sqliteTable(
 		severity: text('severity', { enum: ['info', 'warning', 'critical'] }).notNull(),
 		title: text('title').notNull(),
 		body: text('body').notNull().default(''),
+		/** JSON { title, body } before translation (notify/text.ts); null on events from before 1.32. */
+		text: text('text'),
 		/** JSON object with the numbers behind the message. */
 		data: text('data').notNull().default('{}'),
 		state: text('state', { enum: ['firing', 'resolved', 'oneshot'] }).notNull(),

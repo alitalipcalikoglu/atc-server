@@ -282,7 +282,8 @@ describe('notification actions', () => {
 			sustainMinutes: '10',
 			repeatMinutes: '0',
 			certDays: '14',
-			failedLogins: '20'
+			failedLogins: '20',
+			language: 'en'
 		};
 		const bad = (await rulesSaveAction(
 			event({ ...fields, diskPercent: '20', repeatMinutes: 'x' })
@@ -292,7 +293,12 @@ describe('notification actions', () => {
 		);
 		expect(await rulesSaveAction(event({ ...fields, extra: '1' }))).toMatchObject({ ok: false });
 		expect(await rulesSaveAction(event(fields))).toMatchObject({ ok: true });
-		expect(getRules(state.db!)).toMatchObject({ diskPercent: 85, certDays: 14, repeatMinutes: 0 });
+		expect(getRules(state.db!)).toMatchObject({
+			diskPercent: 85,
+			certDays: 14,
+			repeatMinutes: 0,
+			language: 'en'
+		});
 		expect(await ruleFlagAction(event({ flag: 'notifyBackups', value: 'false' }))).toMatchObject({
 			ok: true
 		});

@@ -1,5 +1,5 @@
 import { safeFetch, UnsafeTargetError } from '#lib/server/notify/safe-fetch.js';
-import { ntfyPriority, plainText, truncate } from '#lib/server/notify/render.js';
+import { ntfyPriority, plainText, titleLine, truncate } from '#lib/server/notify/render.js';
 import type { ChannelAdapter } from './types.js';
 
 const TAGS = {
@@ -16,10 +16,7 @@ export const ntfy: ChannelAdapter<'ntfy'> = {
 			headers.authorization = `Basic ${Buffer.from(`${config.user}:${config.password}`).toString('base64')}`;
 		const body = JSON.stringify({
 			topic: config.topic,
-			title: truncate(
-				`[${ctx.hostname}] ${m.state === 'resolved' ? 'Resolved: ' : ''}${m.title}`,
-				250
-			),
+			title: truncate(`[${ctx.hostname}] ${titleLine(m, ctx)}`, 250),
 			message: truncate(plainText(m, ctx), 3800),
 			priority: ntfyPriority(m),
 			tags: m.state === 'resolved' ? ['white_check_mark'] : [...TAGS[m.severity]],

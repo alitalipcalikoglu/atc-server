@@ -1,0 +1,125 @@
+// What an event says, kept as a message and its values instead of a finished sentence: the history
+// shows it in the language of whoever reads it, the channels get it in the language of the rules.
+import * as m from '#lib/paraglide/messages.js';
+import { log } from '#lib/server/log.js';
+
+const TEXTS = {
+	disk_high: m.event_disk_high,
+	disk_free: m.event_disk_free,
+	disk_ok: m.event_disk_ok,
+	disk_gone: m.event_disk_gone,
+	app_disk_high: m.event_app_disk_high,
+	app_disk_used: m.event_app_disk_used,
+	app_disk_ok: m.event_app_disk_ok,
+	app_disk_gone: m.event_app_disk_gone,
+	remote_disk_back: m.event_remote_disk_back,
+	remote_disk_lost: m.event_remote_disk_lost,
+	no_answer: m.event_no_answer,
+	remote_disk_removed: m.event_remote_disk_removed,
+	cpu_high: m.event_cpu_high,
+	cpu_ok: m.event_cpu_ok,
+	memory_high: m.event_memory_high,
+	memory_ok: m.event_memory_ok,
+	agent_down: m.event_agent_down,
+	agent_down_body: m.event_agent_down_body,
+	agent_back: m.event_agent_back,
+	service_failed: m.event_service_failed,
+	service_back: m.event_service_back,
+	cert_expired: m.event_cert_expired,
+	cert_late: m.event_cert_late,
+	cert_renewed: m.event_cert_renewed,
+	logins_failed: m.event_logins_failed,
+	logins_quiet: m.event_logins_quiet,
+	security_updates: m.event_security_updates,
+	security_updates_done: m.event_security_updates_done,
+	deploy_ok: m.event_deploy_ok,
+	deploy_ok_commit: m.event_deploy_ok_commit,
+	deploy_rolled_back: m.event_deploy_rolled_back,
+	deploy_failed: m.event_deploy_failed,
+	run_backup: m.event_run_backup,
+	run_backup_of: m.event_run_backup_of,
+	run_place: m.event_run_place,
+	run_check: m.event_run_check,
+	run_restore: m.event_run_restore,
+	run_retention: m.event_run_retention,
+	run_ok: m.event_run_ok,
+	run_warning: m.event_run_warning,
+	run_partial: m.event_run_partial,
+	run_failed: m.event_run_failed,
+	run_interrupted: m.event_run_interrupted,
+	app_memory_high: m.event_app_memory_high,
+	app_memory_high_body: m.event_app_memory_high_body,
+	app_memory_ok: m.event_app_memory_ok,
+	task_muted: m.event_task_muted,
+	task_failed: m.event_task_failed,
+	task_recovered: m.event_task_recovered,
+	task_done: m.event_task_done,
+	site_down: m.event_site_down,
+	site_down_body: m.event_site_down_body,
+	site_up: m.event_site_up,
+	site_removed: m.event_site_removed,
+	site_moved: m.event_site_moved,
+	site_unpublished: m.event_site_unpublished,
+	watch_removed: m.event_watch_removed,
+	watch_off: m.event_watch_off,
+	panel_update: m.event_panel_update,
+	template_update: m.event_template_update,
+	images_update: m.event_images_update,
+	schedule_cut: m.event_schedule_cut,
+	schedule_cut_body: m.event_schedule_cut_body,
+	db_ok: m.event_db_ok,
+	db_broken: m.event_db_broken,
+	db_broken_body: m.event_db_broken_body,
+	wildcard_ok: m.event_wildcard_ok,
+	wildcard_failed: m.event_wildcard_failed,
+	wildcard_failed_body: m.event_wildcard_failed_body,
+	wildcard_gone: m.event_wildcard_gone
+} as const;
+export type EventTextId = keyof typeof TEXTS;
+export type EventLanguage = 'tr' | 'en';
+/** A value is shown as it is, or is a text of its own (the name of a backup run). */
+type Value = string | number | Said;
+export type Said = { id: EventTextId; params: Record<string, Value> };
+/** A plain string is text of the user's or of a program (a task's output), never translated. */
+export type EventText = string | Said;
+
+type ParamsOf<K extends EventTextId> = {
+	[P in keyof Parameters<(typeof TEXTS)[K]>[0]]: Value;
+};
+export const say = <K extends EventTextId>(
+	id: K,
+	...params: keyof ParamsOf<K> extends never ? [] : [ParamsOf<K>]
+): Said => ({ id, params: params[0] ?? {} });
+
+export function renderText(text: EventText, locale?: EventLanguage): string {
+	if (typeof text === 'string') return text;
+	const params = Object.fromEntries(
+		Object.entries(text.params).map(([k, v]) => [
+			k,
+			typeof v === 'object' ? renderText(v, locale) : String(v)
+		])
+	);
+	const message = TEXTS[text.id] as unknown as (
+		p: Record<string, string>,
+		o?: { locale: EventLanguage }
+	) => string;
+	return message(params, locale ? { locale } : undefined);
+}
+
+export type StoredText = { title: EventText; body: EventText };
+/** The stored text in the reader's language; events from before it was kept show what they said. */
+export function eventText(row: { title: string; body: string; text: string | null }): {
+	title: string;
+	body: string;
+} {
+	if (row.text) {
+		try {
+			const t = JSON.parse(row.text) as StoredText;
+			return { title: renderText(t.title), body: renderText(t.body) };
+		} catch (err) {
+			// a text of a newer version after going back to this one
+			log.warn({ err }, 'event text unreadable, shown as it was sent');
+		}
+	}
+	return { title: row.title, body: row.body };
+}

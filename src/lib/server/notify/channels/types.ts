@@ -56,6 +56,8 @@ export type ChannelContext = {
 	appName: string;
 	panelUrl: string | null;
 	hostname: string;
+	/** Language of the words around the event (its own text is written in it already). */
+	language: 'tr' | 'en';
 	/** The outbox delivery's id, the same on every retry (absent for a one-off test send). */
 	deliveryId?: string;
 };

@@ -2,6 +2,7 @@
 // repository, a compose file at an address) and followed there. The daily check reads each source
 // again; a changed compose file waits as `pending` until the admin looks at the difference and
 // takes it, so nothing on the server changes on its own.
+import { say } from '#lib/server/notify/text.js';
 import { eq, isNotNull } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { storeTemplate } from '#lib/server/db/schema.js';
@@ -399,7 +400,7 @@ export async function checkTemplateSource(
 		{
 			key: `template:${row.id}`,
 			severity: 'info',
-			title: `Template ${template.name} (${row.id}) has a new version at its source`,
+			title: say('template_update', { name: template.name, id: row.id }),
 			body: src.kind === 'git' ? `${src.repo} ${file.revision.slice(0, 12)}` : src.url,
 			data: { template: row.id, revision: file.revision }
 		},
