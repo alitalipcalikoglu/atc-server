@@ -17,6 +17,7 @@ vi.mock('./config.js', async () => {
 
 import { createDb, MIGRATIONS_FOLDER } from './db/index.js';
 import { backupRun, database } from './db/schema.js';
+import { endInterruptedPause } from './backup-pause.js';
 import { cancelJob, resetJobs, type Job } from './jobs.js';
 import { scheduledTasks, startScheduler, stopScheduler, tick } from './scheduler.js';
 import { decryptSecret, encryptSecret } from './crypto.js';
@@ -58,6 +59,7 @@ import {
 	backupOutcome,
 	lastBackup,
 	partsWindow,
+	sqliteRoots,
 	type BackupPart
 } from './backups.js';
 import { describeRepo, listRepos, updateRepo } from './backup-repos.js';
@@ -109,6 +111,8 @@ function fakeAgent(
 					} as never;
 				case 'fs.du':
 					return { bytes: 2048, files: 3 } as never;
+				case 'sqlite.copies':
+					return { files: [] } as never;
 				default:
 					return { ok: true } as never;
 			}
@@ -516,6 +520,232 @@ describe('backups', () => {
 		setPlan({ ...getPlan(db), includeDocker: false }, db);
 		await done(runBackup('manual', { db, agent, docker }));
 		expect(backups()).toEqual([]);
+	});
+
+	// its dump failed every night and the whole backup counted as incomplete
+	it('starts a stopped database for its dump and stops it again, whatever becomes of the dump', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		const base = fakeAgent(calls);
+		let dumpFails = false;
+		const agent: AgentLike = {
+			call: async (op, params, options) => {
+				if (dumpFails && op === 'restic.backup' && (params as { tags: string[] }).tags[0] === 'db')
+					throw new Error('no dump');
+				const r = await base.call(op, params, options);
+				return op === 'docker.container.inspect'
+					? ({ state: 'exited', health: 'healthy' } as never)
+					: r;
+			}
+		};
+		await connectRepo(repo, '', { db, agent });
+		addDatabase(db);
+		setPlan({ ...getPlan(db), includeData: false, includeDocker: false }, db);
+		const actions = () =>
+			calls.splice(0).flatMap((c) => {
+				const p = c.params as { action?: string; tags?: string[] };
+				if (c.op === 'docker.container.action') return [p.action];
+				return c.op === 'restic.backup' ? [p.tags![0]] : [];
+			});
+		expect((await done(runBackup('manual', { db, agent }))).status).toBe('ok');
+		expect(actions()).toEqual(['files', 'start', 'db', 'stop']);
+		dumpFails = true;
+		expect((await done(runBackup('manual', { db, agent }))).status).toBe('failed');
+		expect(actions()).toEqual(['files', 'start', 'stop']);
+	});
+
+	it('takes whole copies of SQLite files along, removes them and names the ones it could not copy', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		const base = fakeAgent(calls);
+		const files = [
+			{ path: '/srv/apps/notes/shared/a.db', bytes: 10 },
+			{ path: '/srv/apps/notes/shared/b.db', bytes: 10, error: 'malformed' }
+		];
+		const agent: AgentLike = {
+			call: async (op, params, options) => {
+				const r = await base.call(op, params, options);
+				return op === 'sqlite.copies' ? ({ files } as never) : r;
+			}
+		};
+		await connectRepo(repo, '', { db, agent });
+		setPlan({ ...getPlan(db), includeData: false, includeDocker: false }, db);
+		await done(runBackup('manual', { db, agent }));
+		const copies = '/var/lib/atc-test/backup/sqlite';
+		const backup = calls.find((c) => c.op === 'restic.backup')!.params as { paths: string[] };
+		expect(backup.paths).toContain(copies);
+		expect(calls.find((c) => c.op === 'fs.delete')?.params).toMatchObject({ paths: [copies] });
+		const run = listRuns(10, db).find((r) => r.kind === 'files');
+		expect(run).toMatchObject({ status: 'warning' });
+		expect(run?.log).toContain('SQLite /srv/apps/notes/shared/b.db: malformed');
+	});
+
+	it('looks for SQLite files in the live release only', () => {
+		const r = sqliteRoots({ ...getPlan(db), exclude: ['/srv/apps/x/tmp', '**/*.log'] }, [
+			'/srv/apps/shop/releases/2'
+		]);
+		expect(r.roots).toContain('/srv/apps');
+		expect(r.exclude).toEqual(['/srv/apps/shop/releases', '/srv/apps/x/tmp']);
+		expect(r.keep).toEqual(['/srv/apps/shop/releases/2']);
+	});
+
+	describe('a stack that is stopped while it is copied', () => {
+		const source = {
+			kind: 'stack' as const,
+			name: 'shop',
+			volumes: [
+				{ name: 'shop_db', path: '/v/shop_db' },
+				{ name: 'shop_html', path: '/v/shop_html' }
+			],
+			databases: [
+				{
+					service: 'db',
+					containerName: 'shop-db-1',
+					engine: 'mysql' as const,
+					volumes: ['shop_db']
+				}
+			]
+		};
+		const other = { kind: 'stack' as const, name: 'blog', volumes: [], databases: [] };
+		const running = ['shop-db-1', 'shop-web-1', 'shop-worker-1', 'blog-web-1'].map((name) => ({
+			name,
+			state: 'running',
+			labels: { 'com.docker.compose.project': name.split('-')[0] }
+		}));
+		const setup = async () => {
+			const calls: { op: string; params: unknown }[] = [];
+			const base = fakeAgent(calls);
+			const agent: AgentLike = {
+				call: async (op, params, options) => {
+					const r = await base.call(op, params, options);
+					return op === 'docker.containers' ? ({ containers: running } as never) : r;
+				}
+			};
+			await connectRepo(repo, '', { db, agent });
+			setPlan({ ...getPlan(db), includeData: false, pause: ['stack:shop', 'app:gone'] }, db);
+			const steps = () =>
+				calls.splice(0).flatMap((c) => {
+					const p = c.params as { action?: string; id?: string; tags?: string[] };
+					if (c.op === 'docker.container.action') return [`${p.action} ${p.id}`];
+					if (c.op === 'restic.forget-snapshots') return ['forget warm'];
+					return c.op === 'restic.backup' ? [p.tags!.join(' ')] : [];
+				});
+			return { agent, steps, docker: () => Promise.resolve([other, source]) };
+		};
+
+		it('copies once while it runs, then stops its services, keeps the database and takes all parts in one stop', async () => {
+			const { agent, steps, docker } = await setup();
+			const job = await done(runBackup('manual', { db, agent, docker }));
+			expect(job.status).toBe('ok');
+			expect(steps()).toEqual([
+				'warm',
+				'stop shop-web-1',
+				'stop shop-worker-1',
+				'files',
+				'docker stack:shop service:db',
+				'docker stack:shop',
+				'start shop-worker-1',
+				'start shop-web-1',
+				'forget warm'
+			]);
+			expect(lastBackup(db)?.log).toMatch(/chosen apps stopped for \d+ s/);
+			expect(getSetting('backup_paused', db)).toBeUndefined();
+			expect(getSetting('backup_downtime', db)?.seconds).toBeGreaterThanOrEqual(0);
+		});
+
+		it('starts it again when the copy fails or the backup is stopped', async () => {
+			const { agent, steps, docker } = await setup();
+			let job: ReturnType<typeof runBackup> | undefined;
+			const stopping: AgentLike = {
+				call: async (op, params, options) => {
+					const tags = (params as { tags?: string[] }).tags;
+					if (op === 'restic.backup' && tags?.[0] === 'files') {
+						cancelJob(job!.id);
+						throw new Error('cancelled');
+					}
+					return agent.call(op, params, options);
+				}
+			};
+			job = runBackup('manual', { db, agent: stopping, docker });
+			await done(job);
+			expect(steps().slice(-2)).toEqual(['start shop-worker-1', 'start shop-web-1']);
+			expect(getSetting('backup_paused', db)).toBeUndefined();
+		});
+
+		it('starts what a panel that ended in the middle had stopped, and remembers what would not start', async () => {
+			setSetting(
+				'backup_paused',
+				{ since: 'x', processes: ['app-notes'], containers: ['shop-web-1', 'shop-worker-1'] },
+				db
+			);
+			const started: string[] = [];
+			const agent: AgentLike = {
+				call: (op, params) => {
+					const name =
+						(params as { id?: string; name?: string }).id ?? (params as { name: string }).name;
+					if (name === 'shop-web-1') return Promise.reject(new Error('no such container'));
+					started.push(`${op} ${name}`);
+					return Promise.resolve({ ok: true } as never);
+				}
+			};
+			expect(await endInterruptedPause({ db, agent })).toEqual(['shop-web-1']);
+			expect(started).toEqual(['docker.container.action shop-worker-1', 'pm2.action app-notes']);
+			expect(getSetting('backup_paused', db)?.containers).toEqual(['shop-web-1']);
+		});
+	});
+
+	it('copies the live folder of a database only when its dump failed, and never beside a dump', async () => {
+		const docker = () =>
+			Promise.resolve([
+				{
+					kind: 'stack' as const,
+					name: 'cloud',
+					volumes: [],
+					databases: [
+						{
+							service: 'db',
+							containerName: 'cloud-db-1',
+							engine: 'postgres' as const,
+							volumes: [],
+							folders: ['/srv/pg']
+						}
+					]
+				}
+			]);
+		const calls: { op: string; params: unknown }[] = [];
+		const agent = fakeAgent(calls);
+		await connectRepo(repo, '', { db, agent });
+		setPlan({ ...getPlan(db), includeData: false }, db);
+		const taken = () =>
+			calls.splice(0).flatMap((c) => {
+				const p = c.params as { paths: string[]; exclude: string[]; tags: string[] };
+				if (c.op !== 'restic.backup') return [];
+				return [[p.tags.at(-1), p.tags[0] === 'files' ? p.exclude.includes('/srv/pg/*') : p.paths]];
+			});
+		await done(runBackup('manual', { db, agent, docker }));
+		expect(taken()).toEqual([
+			['files', true],
+			['service:db', []]
+		]);
+		const refusing: AgentLike = {
+			call: (op, params, options) =>
+				(params as { tags?: string[] }).tags?.[2] === 'service:db'
+					? Promise.reject(new Error('Access denied'))
+					: agent.call(op, params, options)
+		};
+		await done(runBackup('manual', { db, agent: refusing, docker }));
+		expect(taken()).toEqual([
+			['files', true],
+			['inconsistent', ['/srv/pg']]
+		]);
+	});
+
+	// an error outside the parts left a record that said the backup had gone well
+	it('never writes down a backup that broke as a good one', async () => {
+		const agent = fakeAgent([]);
+		await connectRepo(repo, '', { db, agent });
+		const docker = () => Promise.resolve([null as never]);
+		setPlan({ ...getPlan(db), includeData: false }, db);
+		expect((await done(runBackup('manual', { db, agent, docker }))).status).toBe('failed');
+		expect(lastBackup(db)?.status).toBe('failed');
 	});
 
 	// a store update backed up the whole server first: every repo and every database, for one app

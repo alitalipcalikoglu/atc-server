@@ -141,6 +141,45 @@ describe('what of Docker is backed up', () => {
 		);
 		expect(dockerSources([{ name: 'shop' }], [], volumes, mounts)[0].volumes).toHaveLength(2);
 	});
+	it('sees a database on a folder of the server and a volume made by hand, and names what has no dump', () => {
+		const bind = (source: string, destination: string) => ({ type: 'bind', source, destination });
+		const nameless = 'a'.repeat(64);
+		const list = [
+			service('cloud', 'db', 'postgres:18'),
+			service('cloud', 'web', 'nextcloud:32'),
+			service('cloud', 'docs', 'mongo:8')
+		];
+		const about = new Map([
+			['cloud-db-1', detail('cloud-db-1', [bind('/srv/pg', '/var/lib/postgresql')])],
+			[
+				'cloud-web-1',
+				detail('cloud-web-1', [
+					mount('media', '/media'),
+					mount(nameless, '/tmp/x'),
+					mount('shop_html', '/other')
+				])
+			],
+			['cloud-docs-1', detail('cloud-docs-1', [])]
+		]);
+		const [got] = dockerSources(
+			[{ name: 'cloud' }],
+			list,
+			[volume('media'), volume(nameless), volume('shop_html', 'shop')],
+			about
+		);
+		expect(got.databases).toEqual([
+			{
+				service: 'db',
+				containerName: 'cloud-db-1',
+				engine: 'postgres',
+				volumes: [],
+				folders: ['/srv/pg']
+			}
+		]);
+		// not the nameless one, and not the one of another stack
+		expect(got.volumes).toEqual([{ name: 'media', path: '/v/media', external: true }]);
+		expect(got.live).toEqual(['docs']);
+	});
 	it('does not count an image that only sounds like a database', () => {
 		const exporter = service('shop', 'metrics', 'postgres-exporter:1');
 		expect(dockerSources([{ name: 'shop' }], [exporter], [], new Map())[0].databases).toEqual([]);

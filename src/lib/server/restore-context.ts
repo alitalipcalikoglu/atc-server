@@ -2,7 +2,7 @@
 import { agent } from '#lib/server/agent/client.js';
 import type { Archive } from '#lib/server/archive.js';
 import type { BackupRepo } from '#lib/server/backup-repos.js';
-import { RESTORING, SET_ASIDE, type AgentLike } from '#lib/server/backups.js';
+import { RESTORING, SET_ASIDE, SQLITE_COPIES, type AgentLike } from '#lib/server/backups.js';
 import type { Db } from '#lib/server/db/index.js';
 import { defaultRunners, type Runners } from '#lib/server/deploy-jobs.js';
 import type { Undo } from '#lib/server/undo.js';
@@ -42,6 +42,35 @@ export const remove = (a: AgentLike, path: string): Promise<unknown> =>
 	a.call('fs.delete', { paths: [path], recursive: true }, { timeoutMs: UNLIMITED_MS });
 
 /**
+ * Puts the whole copies of SQLite files over the ones that were read while somebody wrote to them.
+ * `root` holds the files of a backup, `dir` is where the folder was on the server, `to` where it is
+ * now. Backups from before there were such copies have none.
+ */
+export async function wholeSqlite(
+	{ a, emit }: Pick<RestoreContext, 'a' | 'emit'>,
+	root: string,
+	dir: string,
+	to: string
+): Promise<void> {
+	const from = `${root}${SQLITE_COPIES()}${dir}`;
+	if (!(await exists(a, from))) return;
+	const { files } = await a.call('sqlite.putBack', { from, to }, { timeoutMs: UNLIMITED_MS });
+	for (const f of files) emit(`-- SQLite ${f}`);
+}
+
+/** Moves a folder away under a name of its own until everything succeeded; an undo brings it back. */
+export async function setAside(ctx: RestoreContext, dir: string): Promise<void> {
+	const { a, undo, emit } = ctx;
+	const aside = `${dir}${SET_ASIDE}${ctx.stamp}`;
+	emit(`-- set aside ${dir}`);
+	await a.call('fs.rename', { from: dir, to: aside, overwrite: false });
+	undo.add(`bring back ${dir}`, () =>
+		a.call('fs.rename', { from: aside, to: dir, overwrite: false })
+	);
+	ctx.finish.push(() => remove(a, aside));
+}
+
+/**
  * Copies a folder out of the backup next to its place; `put` then sets the current one aside and
  * moves the copy in, so the place is empty for a moment only. False when the backup has no such folder.
  */
@@ -52,24 +81,17 @@ export async function bringFolder(
 	const { a, undo, emit, archive, stamp } = ctx;
 	const from = `${archive.root}${dir}`;
 	const fresh = `${dir}${RESTORING}${stamp}`;
-	const aside = `${dir}${SET_ASIDE}${stamp}`;
 	const found = await exists(a, from);
 	if (found) {
 		emit(`-- copy ${from}`);
 		undo.add(`remove ${fresh}`, () => remove(a, fresh).catch(() => undefined));
 		await a.call('fs.transfer', { from, to: fresh, move: false }, { timeoutMs: UNLIMITED_MS });
+		await wholeSqlite(ctx, archive.root, dir, fresh);
 	}
 	return {
 		found,
 		put: async () => {
-			if (await exists(a, dir)) {
-				emit(`-- set aside ${dir}`);
-				await a.call('fs.rename', { from: dir, to: aside, overwrite: false });
-				undo.add(`bring back ${dir}`, () =>
-					a.call('fs.rename', { from: aside, to: dir, overwrite: false })
-				);
-				ctx.finish.push(() => remove(a, aside));
-			}
+			if (await exists(a, dir)) await setAside(ctx, dir);
 			undo.add(`remove ${dir}`, () => remove(a, dir).catch(() => undefined));
 			if (found) await a.call('fs.rename', { from: fresh, to: dir, overwrite: false });
 		}

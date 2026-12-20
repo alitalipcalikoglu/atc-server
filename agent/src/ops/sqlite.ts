@@ -1,0 +1,210 @@
+// Copies of SQLite files for a backup. A file that is written to while it is read gives a copy that
+// may not open; SQLite's own backup gives the database as it was at one moment, its log included.
+// Runs in a worker process (worker-process.ts): the copies must not hold up other requests.
+import { constants } from 'node:fs';
+import {
+	chmod,
+	lchown,
+	lstat,
+	mkdir,
+	open,
+	readdir,
+	readlink,
+	realpath,
+	rename,
+	rm,
+	statfs,
+	utimes
+} from 'node:fs/promises';
+import { dirname, join, relative } from 'node:path';
+import { backup, DatabaseSync } from 'node:sqlite';
+import { defineOp } from './registry.ts';
+import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
+
+const NAME = /\.(db|db3|sqlite|sqlite3|s3db)$/i;
+/** Files SQLite keeps beside a database; they mean nothing next to another copy of it. */
+const BESIDE = ['-wal', '-shm', '-journal'];
+const SKIP = new Set(['node_modules', '.git', '.cache', '.npm', '.before-deploy']);
+const MAGIC = 'SQLite format 3\0';
+/** What the copies leave free on the disk. */
+const RESERVE = 512 * 1024 * 1024;
+const STEP_PAGES = 2000;
+type Found = { path: string; bytes: number };
+
+async function isDatabase(path: string): Promise<boolean> {
+	const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
+	if (!file) return false;
+	try {
+		const head = Buffer.alloc(16);
+		await file.read(head, 0, 16, 0);
+		return head.toString('latin1') === MAGIC;
+	} finally {
+		await file.close();
+	}
+}
+
+/** SQLite files under a folder: by name, or by the log that lies beside one. Links are not followed. */
+export async function findDatabases(
+	root: string,
+	left: (path: string) => boolean,
+	signal?: AbortSignal
+): Promise<Found[]> {
+	const out: Found[] = [];
+	const walk = async (dir: string): Promise<void> => {
+		signal?.throwIfAborted();
+		const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+		const names = new Set(entries.map((e) => e.name));
+		for (const e of entries) {
+			const path = join(dir, e.name);
+			if (left(path)) continue;
+			if (e.isDirectory()) {
+				if (!SKIP.has(e.name) && !/\.(restoring|before)-/.test(e.name)) await walk(path);
+			} else if (
+				e.isFile() &&
+				(NAME.test(e.name) || BESIDE.some((s) => names.has(e.name + s))) &&
+				(await isDatabase(path))
+			) {
+				const size = async (p: string) => (await lstat(p).catch(() => null))?.size ?? 0;
+				out.push({ path, bytes: (await size(path)) + (await size(`${path}-wal`)) });
+			}
+		}
+	};
+	const st = await lstat(root).catch(() => null);
+	if (st?.isDirectory()) await walk(root);
+	return out;
+}
+
+const within = (path: string, dir: string) => path === dir || path.startsWith(`${dir}/`);
+/** What is left out: everything under `exclude` but the folders in `keep`. */
+export const leftOut =
+	(exclude: readonly string[], keep: readonly string[]) =>
+	(path: string): boolean =>
+		exclude.some((dir) => within(path, dir)) &&
+		!keep.some((dir) => within(path, dir) || within(dir, path));
+
+/** The files this process holds open, by where they really are. */
+async function openFiles(): Promise<string[]> {
+	const fds = await readdir('/proc/self/fd');
+	return Promise.all(fds.map((fd) => readlink(`/proc/self/fd/${fd}`).catch(() => '')));
+}
+
+/** One whole copy at `to`, with the owner, mode and times of the original. */
+export async function copyDatabase(from: string, to: string, signal?: AbortSignal): Promise<void> {
+	const st = await lstat(from);
+	const real = join(await realpath(dirname(from)), from.slice(dirname(from).length + 1));
+	if (real !== from || !st.isFile()) throw new Error('reached through a link');
+	await mkdir(dirname(to), { recursive: true, mode: 0o700 });
+	const db = new DatabaseSync(from, { readOnly: true, timeout: 15_000 });
+	try {
+		// the folder belongs to a hosted app: a link put there meanwhile must not lead elsewhere
+		if (!(await openFiles()).includes(from)) throw new Error('replaced while it was opened');
+		const copy = async (rate: number, steps: number) => {
+			let left = steps;
+			await backup(db, to, {
+				rate,
+				progress: () => {
+					signal?.throwIfAborted();
+					if (--left < 0) throw new Error('RESTARTED');
+				}
+			});
+		};
+		const pages = Number(
+			(db.prepare('PRAGMA page_count').get() as { page_count?: number } | undefined)?.page_count ??
+				0
+		);
+		// in steps the app can write in between, which starts the copy over: after a few rounds it is
+		// taken in one go
+		const steps = Math.ceil(pages / STEP_PAGES) + 1;
+		await copy(STEP_PAGES, steps * 3).catch(async (e: unknown) => {
+			if (!(e instanceof Error && e.message === 'RESTARTED')) throw e;
+			await rm(to, { force: true });
+			await copy(Math.max(pages * 2, 1_000_000), 1000);
+		});
+	} catch (e) {
+		await rm(to, { force: true });
+		throw e;
+	} finally {
+		db.close();
+	}
+	for (const s of BESIDE) await rm(to + s, { force: true });
+	await lchown(to, st.uid, st.gid).catch(() => undefined);
+	await chmod(to, st.mode & 0o777);
+	await utimes(to, st.atime, st.mtime);
+}
+
+defineOp('sqlite.copies', async ({ roots, exclude, keep, target }, ctx) => {
+	await rm(target, { recursive: true, force: true });
+	const found = new Map<string, Found & { real: string }>();
+	for (const root of roots) {
+		// the folder of all apps may itself be a link to another disk
+		const real = await realpath(root).catch(() => root);
+		const named = (path: string) => join(root, relative(real, path));
+		const left = leftOut([...exclude, target], keep);
+		for (const f of await findDatabases(real, (p) => left(named(p)), ctx.signal))
+			found.set(named(f.path), { path: named(f.path), bytes: f.bytes, real: f.path });
+	}
+	const files: OpResult<'sqlite.copies'>['files'] = [];
+	if (found.size === 0) return { files };
+	await mkdir(target, { recursive: true, mode: 0o700 });
+	for (const { real, ...f } of found.values()) {
+		const space = await statfs(target);
+		try {
+			if (space.bavail * space.bsize - f.bytes < RESERVE) throw new Error('not enough free space');
+			await copyDatabase(real, join(target, f.path), ctx.signal);
+			files.push(f);
+		} catch (e) {
+			if (ctx.signal.aborted) throw new AgentError('cancelled', 'sqlite.copies cancelled');
+			files.push({ ...f, error: e instanceof Error ? e.message : String(e) });
+		}
+	}
+	return { files };
+});
+
+/** True when every folder between `root` and `path` is a real folder. */
+async function plainFolders(root: string, path: string): Promise<boolean> {
+	for (let dir = dirname(path); dir.length >= root.length; dir = dirname(dir)) {
+		if (!(await lstat(dir).catch(() => null))?.isDirectory()) return false;
+		if (dir === root) return true;
+	}
+	return false;
+}
+
+defineOp('sqlite.putBack', async ({ from, to }) => {
+	const files: string[] = [];
+	if (!(await lstat(from).catch(() => null))?.isDirectory()) return { files };
+	for (const e of await readdir(from, { recursive: true, withFileTypes: true })) {
+		if (!e.isFile()) continue;
+		const copy = join(e.parentPath, e.name);
+		const path = join(to, relative(from, copy));
+		if (!(await plainFolders(to, path))) continue;
+		const live = await lstat(path).catch(() => null);
+		if (live && !live.isFile()) continue;
+		// beside it first: the place may be on another disk than the copy
+		const fresh = `${path}.atc-new`;
+		await rm(fresh, { force: true });
+		const source = await open(copy, constants.O_RDONLY | constants.O_NOFOLLOW);
+		const st = await source.stat();
+		const out = await open(fresh, 'wx', 0o600);
+		try {
+			const block = Buffer.alloc(1024 * 1024);
+			for (let n = 1; n > 0;) {
+				n = (await source.read(block, 0, block.length)).bytesRead;
+				if (n > 0) await out.write(block, 0, n);
+			}
+			await out.sync();
+		} finally {
+			await source.close();
+			await out.close();
+		}
+		// the owner the rest of the folder was restored with
+		const like = live ?? st;
+		await lchown(fresh, like.uid, like.gid).catch(() => undefined);
+		await chmod(fresh, like.mode & 0o777);
+		// the old log belongs to the old file: with the copy it would damage it
+		for (const s of BESIDE) await rm(path + s, { force: true });
+		await rename(fresh, path);
+		files.push(path);
+	}
+	return { files };
+});

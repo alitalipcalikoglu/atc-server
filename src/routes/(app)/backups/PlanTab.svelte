@@ -6,6 +6,9 @@
 	import { toast } from 'svelte-sonner';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import EmptyState from '#lib/components/app/EmptyState.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
+	import { formatDateTime, formatDuration } from '#lib/format.js';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import PathPickerDialog from '#lib/components/app/PathPickerDialog.svelte';
@@ -15,6 +18,7 @@
 	import TextareaField from '#lib/components/app/TextareaField.svelte';
 	import { act } from '#lib/action-url.js';
 	import {
+		PAUSE_LIMIT_MINUTES,
 		POLICY_FIELDS,
 		POLICY_MAX,
 		retentionPresetFor,
@@ -106,6 +110,11 @@
 		{ flag: 'includeDocker', label: m.backup_src_docker, desc: m.backup_src_docker_desc }
 	];
 	const flagValue = (p: PlanView, f: (typeof flags)[number]['flag']): boolean => p[f];
+	const kindLabels: Record<BackupData['pausable'][number]['kind'], () => string> = {
+		app: m.backup_pause_app,
+		stack: m.backup_pause_stack,
+		container: m.backup_pause_container
+	};
 	const names = $derived(data.databases.map((d) => d.name));
 </script>
 
@@ -237,6 +246,39 @@
 				]}
 			/>
 		</div>
+	</SectionCard>
+
+	<SectionCard
+		title={m.backup_pause_title()}
+		description={m.backup_pause_desc({ minutes: PAUSE_LIMIT_MINUTES })}
+		layout="rows"
+	>
+		{#if data.pausable.length === 0}
+			<EmptyState title={m.backup_pause_none()} description={m.backup_pause_none_desc()} />
+		{/if}
+		{#each data.pausable as p (p.target)}
+			<SwitchRow
+				label={p.name}
+				description={kindLabels[p.kind]()}
+				checked={p.on}
+				live={{
+					action: 'planPause',
+					fields: (on) => ({ target: p.target, value: String(on) }),
+					done: (on) =>
+						on ? m.backup_pause_on({ name: p.name }) : m.backup_pause_off({ name: p.name })
+				}}
+			/>
+		{/each}
+		{#if data.downtime}
+			<div class="px-4 py-3" data-testid="backup-downtime">
+				<Muted>
+					{m.backup_pause_last({
+						time: formatDateTime(data.downtime.at),
+						duration: formatDuration(data.downtime.seconds)
+					})}
+				</Muted>
+			</div>
+		{/if}
 	</SectionCard>
 
 	<SectionCard title={m.backup_retention_title()} description={m.backup_retention_desc()}>

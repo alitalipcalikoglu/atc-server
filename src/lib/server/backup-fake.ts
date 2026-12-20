@@ -113,6 +113,8 @@ export const fakeAgent: AgentLike = {
 					removed: 0,
 					kept: openStore((params as OpParams<'restic.forget'>).repo).snapshots.length
 				} as OpResult<typeof op>;
+			case 'sqlite.copies':
+				return { files: [] } as OpResult<typeof op>;
 			case 'fs.du':
 				return { bytes: 3 * 1024 * 1024, files: 42 } as OpResult<typeof op>;
 			case 'restic.forget-snapshots': {

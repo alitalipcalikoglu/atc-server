@@ -277,3 +277,6 @@ export async function fetchRunLog(runId: number): Promise<string> {
 		return '';
 	}
 }
+
+/** Longest stop of an app or a stack while a backup copies it. */
+export const PAUSE_LIMIT_MINUTES = 10;

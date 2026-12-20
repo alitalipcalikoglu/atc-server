@@ -7,6 +7,8 @@ import { diskMount } from '#lib/remote-disks.js';
 import { wholeBackupOf } from '#lib/server/restore-item.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { storeInstall } from '#lib/server/db/schema.js';
+import { getSetting } from '#lib/server/settings.js';
+import { pauseChoices } from '#lib/server/backup-pause.js';
 import { listStacks } from '#lib/server/stacks.js';
 import { Cached } from '#lib/server/cache.js';
 import {
@@ -117,6 +119,10 @@ export type BackupData = {
 	databases: { id: string; name: string }[];
 	/** Stacks the Docker part takes; a store app by the name it was installed under. */
 	stacks: { name: string; store: string | null }[];
+	/** Plan: what can be stopped while it is copied. */
+	pausable: { target: string; kind: 'app' | 'stack' | 'container'; name: string; on: boolean }[];
+	/** Plan: how long the last stop was. */
+	downtime: { at: string; seconds: number } | null;
 	selection: { paths: string[]; exclude: string[] };
 	nextRuns: string[];
 	nextCheck: string | null;
@@ -310,6 +316,11 @@ export async function loadBackups(
 		plan: planView(plan),
 		databases: listDatabaseNames(),
 		stacks: tab === 'plan' ? stackNames() : [],
+		pausable:
+			tab === 'plan'
+				? pauseChoices().map((c) => ({ ...c, on: plan.pause.includes(c.target) }))
+				: [],
+		downtime: (tab === 'plan' && getSetting('backup_downtime')) || null,
 		selection: filesSelection(plan, repos),
 		nextRuns: upcoming(plan.cron, tab === 'plan' ? 2 : 1),
 		nextCheck: tab === 'plan' && plan.checkCron ? (upcoming(plan.checkCron, 1)[0] ?? null) : null,

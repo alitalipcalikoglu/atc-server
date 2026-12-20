@@ -934,6 +934,27 @@ export const ops = {
 			links: z.array(z.object({ path: z.string(), target: z.string() })).max(20)
 		})
 	},
+	'sqlite.copies': {
+		// Clears `target` and puts a whole copy of every SQLite file under `roots` there, at its own
+		// absolute path below it. A file that could not be copied comes back with the reason.
+		params: z
+			.object({
+				roots: z.array(absPath).max(2000),
+				exclude: z.array(absPath).max(2000),
+				/** Folders under an excluded one that count all the same: the live release. */
+				keep: z.array(absPath).max(2000).default([]),
+				target: absPath
+			})
+			.strict(),
+		result: z.object({
+			files: z.array(z.object({ path: z.string(), bytes: nonNeg, error: z.string().optional() }))
+		})
+	},
+	'sqlite.putBack': {
+		// The other way round: every file under `from` takes the place of the one under `to`.
+		params: z.object({ from: absPath, to: absPath }).strict(),
+		result: z.object({ files: z.array(z.string()) })
+	},
 	'apps.secure': {
 		// Gives an app's folder to root (sticky) so that its account changes its own files only.
 		params: z.object({ dir: absPath, user: unixName }).strict(),
@@ -2115,7 +2136,7 @@ export const ops = {
 		params: z
 			.object({
 				repo: resticRepo,
-				paths: z.array(absPath).max(50).default([]),
+				paths: z.array(absPath).max(1000).default([]),
 				exclude: z.array(z.string().max(300)).max(1000).default([]),
 				tags: z.array(resticTag).max(10).default([]),
 				stdinCommand: z.array(z.string().max(2000)).min(1).max(50).optional(),

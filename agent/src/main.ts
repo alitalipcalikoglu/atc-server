@@ -10,6 +10,7 @@ import './ops/services.ts';
 import './ops/events.ts';
 import './ops/terminal.ts';
 import './ops/fs.ts';
+import './ops/sqlite.ts';
 import './ops/transfer.ts';
 import './ops/caddy.ts';
 import './ops/certs.ts';

@@ -16,11 +16,16 @@ export type DockerDatabase = {
 	engine: DockerEngine;
 	/** Volumes that hold nothing but what the dump holds. */
 	volumes: string[];
+	/** The same for folders of the server mounted into it. Missing in older backups. */
+	folders?: string[];
 };
 export type DockerSource = {
 	kind: 'stack' | 'container';
 	name: string;
-	volumes: { name: string; path: string }[];
+	/** `external`: not made by the compose file, so a restore has to make it. */
+	volumes: { name: string; path: string; external?: boolean }[];
+	/** Running services with a database that is copied as files, not dumped: may not be consistent. */
+	live?: string[];
 	databases: DockerDatabase[];
 	/** How to create a single container again; a stack has its compose file. */
 	spec?: ContainerCreateInput;
@@ -32,13 +37,20 @@ export type DockerSource = {
 };
 export type DockerEngine = 'postgres' | 'mysql';
 
+/** The last part of an image's name, without tag and digest. */
+const imageName = (image: string): string =>
+	(image.split('@')[0] ?? '').split('/').at(-1)?.replace(/:.*$/, '') ?? '';
+
 /** The engine by what the image is called; variants of the official images keep the name in theirs. */
 export function engineOf(image: string): DockerEngine | null {
-	const name = (image.split('@')[0] ?? '').split('/').at(-1)?.replace(/:.*$/, '') ?? '';
+	const name = imageName(image);
 	if (/^(postgres|postgis|pgvector|timescaledb)([-_].*)?$/.test(name)) return 'postgres';
 	if (/^(mysql|mariadb|percona)([-_].*)?$/.test(name)) return 'mysql';
 	return null;
 }
+/** Databases without a dump of their own here: their live files are copied. */
+const LIVE_ONLY =
+	/^(mongo|mongodb(-.*)?|percona-server-mongodb|elasticsearch|opensearch|influxdb|clickhouse(-server)?|couchdb|cassandra|neo4j|cockroach|etcd|mssql-server|rethinkdb|arangodb|surrealdb|questdb)$/;
 const DATA_DIRS: Record<DockerEngine, RegExp> = {
 	postgres: /^\/var\/lib\/postgresql(\/|$)/,
 	mysql: /^\/var\/lib\/mysql(\/|$)/
@@ -137,6 +149,7 @@ export function dockerSources(
 	details: ReadonlyMap<string, Detail>
 ): DockerSource[] {
 	const pathOf = new Map(volumes.map((v) => [v.name, v.mountpoint]));
+	const projectOf = new Map(volumes.map((v) => [v.name, v.labels[COMPOSE_LABEL]]));
 	const mounted = (c: DockerContainer) =>
 		(details.get(c.name)?.mounts ?? []).filter((x) => x.type === 'volume' && pathOf.has(x.source));
 	const databasesOf = (list: readonly DockerContainer[]): DockerDatabase[] =>
@@ -145,17 +158,39 @@ export function dockerSources(
 			// files of a stopped database are complete: they are copied like any other volume
 			if (!engine || c.state !== 'running') return [];
 			const own = mounted(c).filter((x) => DATA_DIRS[engine].test(x.destination));
-			return own.length === 0
+			const folders = (details.get(c.name)?.mounts ?? [])
+				.filter((x) => x.type === 'bind' && DATA_DIRS[engine].test(x.destination))
+				.map((x) => x.source);
+			return own.length + folders.length === 0
 				? []
 				: [
 						{
 							service: c.labels[SERVICE_LABEL] ?? c.name,
 							containerName: c.name,
 							engine,
-							volumes: own.map((x) => x.source)
+							volumes: own.map((x) => x.source),
+							...(folders.length > 0 ? { folders } : {})
 						}
 					];
 		});
+	const liveOf = (list: readonly DockerContainer[]): { live?: string[] } => {
+		const live = list
+			.filter((c) => c.state === 'running' && LIVE_ONLY.test(imageName(c.image)))
+			.map((c) => c.labels[SERVICE_LABEL] ?? c.name);
+		return live.length > 0 ? { live } : {};
+	};
+	/**
+	 * The stack's own volumes by label, so that one that is down is covered as well, and the ones its
+	 * services use that were made by hand. Nameless ones do not outlive their container.
+	 */
+	const volumesFor = (stack: string, list: readonly DockerContainer[]) => {
+		const used = new Set(list.flatMap((c) => mounted(c).map((x) => x.source)));
+		return volumes.filter(
+			(v) =>
+				projectOf.get(v.name) === stack ||
+				(used.has(v.name) && !projectOf.get(v.name) && !/^[0-9a-f]{64}$/.test(v.name))
+		);
+	};
 	const pinned = (list: readonly DockerContainer[]): { images?: ImagePins } => {
 		const pins = pinsOf(list.flatMap((c) => details.get(c.name) ?? []));
 		return Object.keys(pins).length ? { images: pins } : {};
@@ -165,8 +200,11 @@ export function dockerSources(
 			kind: 'stack' as const,
 			...pinned(containers.filter((c) => c.composeProject === s.name)),
 			name: s.name,
-			// by label, so that a stack that is down is covered as well; a volume made by hand has none
-			volumes: volumes.filter((v) => v.labels[COMPOSE_LABEL] === s.name),
+			volumes: volumesFor(
+				s.name,
+				containers.filter((c) => c.composeProject === s.name)
+			),
+			...liveOf(containers.filter((c) => c.composeProject === s.name)),
 			databases: databasesOf(containers.filter((c) => c.composeProject === s.name))
 		})),
 		...containers.filter(isOwn).map((c) => ({
@@ -175,9 +213,17 @@ export function dockerSources(
 			name: c.name,
 			volumes: volumes.filter((v) => mounted(c).some((x) => x.source === v.name)),
 			databases: databasesOf([c]),
+			...liveOf([c]),
 			...(details.has(c.name) ? { spec: specOf(details.get(c.name)!) } : {})
 		}))
-	].map((s) => ({ ...s, volumes: s.volumes.map((v) => ({ name: v.name, path: v.mountpoint })) }));
+	].map((s) => ({
+		...s,
+		volumes: s.volumes.map((v) => ({
+			name: v.name,
+			path: v.mountpoint,
+			...(s.kind === 'stack' && projectOf.get(v.name) !== s.name ? { external: true } : {})
+		}))
+	}));
 	return sources;
 }
 

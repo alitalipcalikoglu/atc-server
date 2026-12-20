@@ -67,6 +67,8 @@ export const settingSchemas = {
 			.max(50)
 			.default([]),
 		exclude: z.array(z.string().max(300)).max(100).default([]),
+		/** Stopped for a moment while they are copied: `app:<id>`, `stack:<name>`, `container:<name>`. */
+		pause: z.array(z.string().max(140)).max(200).default([]),
 		policy: z
 			.object({
 				keepLast: z.number().int().min(0).default(DEFAULT_POLICY.keepLast),
@@ -122,6 +124,14 @@ export const settingSchemas = {
 			check: z.number().nullable()
 		})
 	}),
+	/** What a running backup has stopped; left over, the panel starts it again when it starts. */
+	backup_paused: z.object({
+		since: z.string(),
+		processes: z.array(z.string()),
+		containers: z.array(z.string())
+	}),
+	/** How long the last backup kept the chosen apps stopped. */
+	backup_downtime: z.object({ at: z.string(), seconds: z.number() }),
 	restic_pruned_at: z.record(z.string().max(64), z.string().max(40)),
 	/** Alert rules: thresholds and pacing. */
 	notify_rules: z.object({

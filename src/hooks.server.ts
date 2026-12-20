@@ -55,6 +55,7 @@ import { apiAuth } from '#lib/server/api/auth.js';
 import { registerMaintenance } from '#lib/server/maintenance.js';
 import { setJobStore } from '#lib/server/jobs.js';
 import { dbJobStore, interruptOnBoot } from '#lib/server/job-store.js';
+import { endInterruptedPause } from '#lib/server/backup-pause.js';
 import { recoverSwaps } from '#lib/server/container-swap.js';
 import { deployHooks } from '#lib/server/deploy-jobs.js';
 import { deployEnded, noteCutDeploys, tendRecoveries } from '#lib/server/deploy-recovery.js';
@@ -111,6 +112,9 @@ if (!building && !preflight) {
 			void applyCaddyOnBoot();
 			void applyVpnOnBoot(() => applyVpn());
 			void syncTasksOnBoot();
+			void endInterruptedPause().catch((err: unknown) =>
+				log.error({ err }, 'backup: stopped apps not started again')
+			);
 			void recoverSwaps().catch((err: unknown) =>
 				log.warn({ err }, 'docker: interrupted container replacements not checked')
 			);

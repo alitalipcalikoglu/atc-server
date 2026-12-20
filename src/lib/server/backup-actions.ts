@@ -1,6 +1,7 @@
 // Form-action bodies of /backups: parse, check the preconditions, run through the backup service,
 // audit. Every mutation needs sudo mode; secrets never reach the audit log.
 import type { RequestEvent } from '@sveltejs/kit';
+import { pauseChoices } from '#lib/server/backup-pause.js';
 import { z } from 'zod';
 import { invalidateBackupCaches } from '#lib/server/backup-view.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -285,6 +286,33 @@ export async function planFlagAction(event: RequestEvent): Promise<Outcome> {
 		() => {
 			setPlan({ ...getPlan(), [flag]: value });
 			return { flag, value };
+		},
+		{ value }
+	);
+}
+
+/** One app, stack or container that is stopped while it is copied, or no longer. */
+export async function planPauseAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ target: z.string().max(140), value: bool }).strict()
+	);
+	if (!parsed.data) return invalid('planPause', m.backup_error_invalid());
+	const { target, value } = parsed.data;
+	const known = new Set(pauseChoices().map((c) => c.target));
+	if (value && !known.has(target)) return invalid('planPause', m.backup_error_invalid());
+	return guarded(
+		event,
+		AREA,
+		'plan.pause',
+		target,
+		() => {
+			const plan = getPlan();
+			// what was deleted meanwhile leaves the list with the next change
+			const pause = plan.pause.filter((t) => t !== target && known.has(t));
+			setPlan({ ...plan, pause: value ? [...pause, target] : pause });
+			return {};
 		},
 		{ value }
 	);

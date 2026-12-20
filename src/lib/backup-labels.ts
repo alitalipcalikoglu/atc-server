@@ -115,6 +115,7 @@ export function runKindLabel(kind: string, names: DbNames): string {
 export function tagLabel(tag: string, names: DbNames): string {
 	if (tag === 'files') return m.backup_kind_files();
 	if (tag === 'inconsistent') return m.backup_tag_inconsistent();
+	if (tag === 'warm') return m.backup_tag_warm();
 	if (tag === 'partial') return m.backup_tag_one_stack();
 	if (tag.startsWith('db:')) return m.backup_kind_db({ name: names[tag.slice(3)] ?? tag.slice(3) });
 	const docker = runKind(tag);

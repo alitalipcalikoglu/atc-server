@@ -1,5 +1,6 @@
 // Databases, stacks and single containers out of an opened backup. Data is prepared first, then the
 // old container goes and its volumes are set aside; they are deleted only once the new one answers.
+import { dirname } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { COMPOSE_LABEL, SERVICE_LABEL } from '#lib/docker.js';
 import type { Archive } from '#lib/server/archive.js';
@@ -36,7 +37,14 @@ import {
 	type ContainerCreateInput
 } from '#lib/server/docker.js';
 import { follow } from '#lib/server/jobs.js';
-import { bringFolder, exists, remove, type RestoreContext } from '#lib/server/restore-context.js';
+import {
+	bringFolder,
+	exists,
+	remove,
+	setAside,
+	wholeSqlite,
+	type RestoreContext
+} from '#lib/server/restore-context.js';
 import { putRow, restoreLinkedSites } from '#lib/server/restore-files.js';
 import { getSetting } from '#lib/server/settings.js';
 import {
@@ -316,6 +324,36 @@ async function fillVolume(ctx: RestoreContext, mountpoint: string, from: string)
 	);
 }
 
+/**
+ * A folder of the server that a database keeps its files in: empty when a dump is loaded next, else
+ * what the backup has of it (`from`). The present one is set aside.
+ */
+async function freshFolder(
+	ctx: RestoreContext,
+	folder: string,
+	from: string | null
+): Promise<void> {
+	const { a, undo } = ctx;
+	const fill = from !== null && (await exists(a, from));
+	const st = await a.call('fs.stat', { path: folder }, { timeoutMs: 20_000 }).catch(() => null);
+	// a backup without any of it: the files that came with the stack's own folder are used
+	if (from !== null && !fill) return;
+	if (st) await setAside(ctx, folder);
+	undo.add(`remove ${folder}`, () => remove(a, folder).catch(() => undefined));
+	if (fill) {
+		await a.call('fs.mkdir', { path: dirname(folder) }).catch(() => undefined);
+		await a.call('fs.transfer', { from, to: folder, move: true }, { timeoutMs: UNLIMITED_MS });
+	} else if (st) {
+		await a.call('fs.mkdir', { path: folder, mode: st.mode & 0o7777 });
+		await a.call('fs.chown', {
+			path: folder,
+			user: String(st.uid),
+			group: String(st.gid),
+			recursive: false
+		});
+	}
+}
+
 async function loadDump(ctx: RestoreContext, d: DockerDatabase, name: string, file: string) {
 	const run = (script: string, stdinFile?: string) =>
 		ctx.a.call(
@@ -446,6 +484,8 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 			{ timeoutMs: UNLIMITED_MS, onEvent: progressLines(emit) }
 		);
 	}
+	for (const v of files ? source.volumes : [])
+		await wholeSqlite(ctx, `${work}/files`, v.path, `${work}/files${v.path}`);
 	const dumps: { database: DockerDatabase; file: string }[] = [];
 	for (const d of source.databases) {
 		const snapshot = withTags(ctx.snapshots, tag, serviceTag(d.service));
@@ -510,6 +550,12 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 		await folder.put();
 		putStack();
 	}
+	for (const d of source.databases)
+		for (const f of d.folders ?? [])
+			await freshFolder(ctx, f, dumps.some((x) => x.database === d) ? null : `${work}/files${f}`);
+	// made by hand, not by the compose file: it has to be there before the services are
+	for (const v of source.volumes)
+		if (v.external) await a.call('docker.volume.create', { name: v.name }, { timeoutMs: 60_000 });
 	undo.add('new containers', () => down(ctx, next));
 	await createPinned(ctx, next, pins);
 	const made = await volumesOf(source);

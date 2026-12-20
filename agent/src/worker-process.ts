@@ -11,7 +11,11 @@ import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 import { isOpName, type OpName } from '../../src/lib/shared/agent/ops.ts';
 
 /** Operations that move data inside Node instead of a child command. */
-export const WORKER_OPS: ReadonlySet<OpName> = new Set<OpName>(['fs.transfer']);
+export const WORKER_OPS: ReadonlySet<OpName> = new Set<OpName>([
+	'fs.transfer',
+	'sqlite.copies',
+	'sqlite.putBack'
+]);
 const SLICE_FILE = `/run/systemd/system/${WORKER_SLICE}`;
 
 /** Writes the slice; called once before the agent takes requests. */

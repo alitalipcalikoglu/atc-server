@@ -1,0 +1,191 @@
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+	existsSync,
+	copyFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { callOp } from './op-call.ts';
+import './sqlite.ts';
+
+const base = mkdtempSync(join(tmpdir(), 'atc-sqlite-'));
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+let root = '';
+let target = '';
+let n = 0;
+beforeEach(() => {
+	root = join(base, `app${++n}`);
+	target = join(base, `copies${n}`);
+	mkdirSync(join(root, 'data'), { recursive: true });
+});
+const make = (path: string, rows: number, wal = true) => {
+	const db = new DatabaseSync(path);
+	if (wal) db.exec('PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0');
+	db.exec('CREATE TABLE t (v TEXT)');
+	for (let i = 0; i < rows; i++) db.exec(`INSERT INTO t VALUES ('row ${i}')`);
+	return db;
+};
+const count = (path: string) => {
+	const db = new DatabaseSync(path);
+	const r = db.prepare('SELECT count(*) AS n FROM t').get() as { n: number };
+	db.close();
+	return r.n;
+};
+
+describe('copies of SQLite files', () => {
+	it('copies a database in use whole, its log included, at its own path below the target', async () => {
+		const path = join(root, 'data/app.db');
+		const db = make(path, 50);
+		// what a plain copy of the file would hold: the rows are still in the log
+		copyFileSync(path, join(base, 'plain.db'));
+		expect(() => count(join(base, 'plain.db'))).toThrow();
+
+		const { files } = await callOp('sqlite.copies', {
+			roots: [root],
+			exclude: [],
+			keep: [],
+			target
+		});
+		expect(files).toEqual([{ path, bytes: expect.any(Number) as number }]);
+		expect(count(join(target, path))).toBe(50);
+		expect(existsSync(`${join(target, path)}-wal`)).toBe(false);
+		db.close();
+	});
+
+	it('finds one without a known ending by its log, and leaves out what is no database', async () => {
+		const db = make(join(root, 'data/state'), 1);
+		writeFileSync(join(root, 'data/notes.db'), 'plain text');
+		mkdirSync(join(root, 'node_modules/x'), { recursive: true });
+		make(join(root, 'node_modules/x/cache.db'), 1).close();
+		mkdirSync(join(root, 'releases/1'), { recursive: true });
+		make(join(root, 'releases/1/old.db'), 1).close();
+		mkdirSync(join(root, 'releases/2'));
+		make(join(root, 'releases/2/live.db'), 1).close();
+		const { files } = await callOp('sqlite.copies', {
+			roots: [root],
+			exclude: [join(root, 'releases')],
+			keep: [join(root, 'releases/2')],
+			target
+		});
+		expect(files.map((f) => f.path).sort()).toEqual([
+			join(root, 'data/state'),
+			join(root, 'releases/2/live.db')
+		]);
+		db.close();
+	});
+
+	it('never follows a link out of the folder', async () => {
+		const secret = join(base, `secret${n}.db`);
+		make(secret, 1, false).close();
+		symlinkSync(secret, join(root, 'data/app.db'));
+		symlinkSync(base, join(root, 'all'));
+		const { files } = await callOp('sqlite.copies', {
+			roots: [root],
+			exclude: [],
+			keep: [],
+			target
+		});
+		expect(files).toEqual([]);
+	});
+
+	it('follows the folder it was asked for when that one is a link to another disk', async () => {
+		make(join(root, 'data/app.db'), 4).close();
+		const link = join(base, `link${n}`);
+		symlinkSync(root, link);
+		const { files } = await callOp('sqlite.copies', {
+			roots: [link],
+			exclude: [],
+			keep: [],
+			target
+		});
+		expect(files).toMatchObject([{ path: join(link, 'data/app.db') }]);
+		expect(count(join(target, link, 'data/app.db'))).toBe(4);
+	});
+
+	it('says why a file could not be copied and goes on with the others', async () => {
+		const db = make(join(root, 'data/a.db'), 3);
+		// the header is right, the rest is not
+		writeFileSync(
+			join(root, 'data/b.db'),
+			Buffer.concat([Buffer.from('SQLite format 3\0'), Buffer.alloc(4096, 7)])
+		);
+		const { files } = await callOp('sqlite.copies', {
+			roots: [root],
+			exclude: [],
+			keep: [],
+			target
+		});
+		expect(files.find((f) => f.path.endsWith('b.db'))?.error).toBeTruthy();
+		expect(files.find((f) => f.path.endsWith('a.db'))?.error).toBeUndefined();
+		expect(existsSync(join(target, root, 'data/b.db'))).toBe(false);
+		db.close();
+	});
+
+	it('puts a copy in place of the torn file and takes its old log away', async () => {
+		const path = join(root, 'data/app.db');
+		const db = make(path, 20);
+		await callOp('sqlite.copies', { roots: [root], exclude: [], keep: [], target });
+		db.close();
+		const restored = join(base, `restored${n}`);
+		mkdirSync(join(restored, 'data'), { recursive: true });
+		writeFileSync(join(restored, 'data/app.db'), 'torn');
+		writeFileSync(join(restored, 'data/app.db-wal'), 'old log');
+		const { files } = await callOp('sqlite.putBack', { from: join(target, root), to: restored });
+		expect(files).toEqual([join(restored, 'data/app.db')]);
+		expect(existsSync(join(restored, 'data/app.db-wal'))).toBe(false);
+		expect(count(join(restored, 'data/app.db'))).toBe(20);
+	});
+
+	it('does not write through a folder that is a link in what was restored', async () => {
+		const copy = join(target, 'data/app.db');
+		mkdirSync(dirname(copy), { recursive: true });
+		writeFileSync(copy, 'copy');
+		const outside = join(base, `outside${n}`);
+		mkdirSync(outside);
+		writeFileSync(join(outside, 'app.db'), 'mine');
+		const restored = join(base, `restored${n}`);
+		mkdirSync(restored);
+		symlinkSync(outside, join(restored, 'data'));
+		expect((await callOp('sqlite.putBack', { from: target, to: restored })).files).toEqual([]);
+		expect(readFileSync(join(outside, 'app.db'), 'utf8')).toBe('mine');
+	});
+
+	it('copies a database that is written to all the time', async () => {
+		const path = join(root, 'data/busy.db');
+		const db = make(path, 10, false);
+		db.exec(
+			`WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x<20000) INSERT INTO t SELECT hex(randomblob(400)) FROM c`
+		);
+		let writing = true;
+		const writer = (async () => {
+			while (writing) {
+				try {
+					db.exec(`INSERT INTO t VALUES ('more')`);
+				} catch {
+					/* busy while the copy reads */
+				}
+				await new Promise((r) => setTimeout(r, 1));
+			}
+		})();
+		const { files } = await callOp('sqlite.copies', {
+			roots: [root],
+			exclude: [],
+			keep: [],
+			target
+		});
+		writing = false;
+		await writer;
+		expect(files[0]?.error).toBeUndefined();
+		const copy = new DatabaseSync(join(target, path));
+		expect(copy.prepare('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' });
+		copy.close();
+		db.close();
+	}, 60_000);
+});
