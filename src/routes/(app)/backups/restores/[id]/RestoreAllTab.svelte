@@ -42,6 +42,7 @@
 		m.restore_all_after_hooks
 	];
 	let asking = $state(false);
+	const blockedNames = $derived(blocked.map((i) => i.name).join(', '));
 </script>
 
 <CardGrid>
@@ -60,7 +61,7 @@
 			<KeyValue items={counts} />
 			<Muted>{m.restore_all_steps()}</Muted>
 			{#if blocked.length > 0}
-				<Muted>{m.restore_all_blocked({ names: blocked.map((i) => i.name).join(', ') })}</Muted>
+				<Muted>{m.restore_all_blocked({ names: blockedNames })}</Muted>
 			{/if}
 			<div>
 				<Button class="tap" disabled={whole.length === 0} onclick={() => (asking = true)}>
