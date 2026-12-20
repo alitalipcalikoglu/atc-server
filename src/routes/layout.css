@@ -333,6 +333,20 @@ html[data-ios-app] body[style*='overflow: hidden'] {
 html[data-ios-app] body[style*='overflow: hidden'] * {
 	overscroll-behavior: contain;
 }
+/* The dimming behind the menu and the windows: `inset: 0` ends at the short viewport, so it reaches
+   the screen's own height instead; and a blurred layer that reaches the home bar is drawn black by
+   WebKit in the installed app, so it dims without the blur there. */
+html[data-ios-app]
+	:is(
+		[data-slot='sheet-overlay'],
+		[data-slot='dialog-overlay'],
+		[data-slot='alert-dialog-overlay']
+	) {
+	bottom: auto;
+	height: var(--app-h, 100dvh);
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+}
 
 /* Launch screen (SplashScreen.svelte): drawn with the first page in the installed app only, then
    fades and ends hidden; it never takes a click or reaches a screen reader. */

@@ -1,0 +1,103 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+	BOOT_SPECS,
+	changedKeys,
+	importers,
+	reach,
+	resolveImport,
+	routeOf,
+	sectionOf,
+	specSections
+} from './affected-tests.mjs';
+
+describe('affected tests', () => {
+	it('names the route of a file under src/routes, groups dropped', () => {
+		assert.equal(routeOf('src/routes/(app)/docker/StacksTab.svelte'), '/docker');
+		assert.equal(routeOf('src/routes/(app)/apps/[id]/+page.svelte'), '/apps/[id]');
+		assert.equal(routeOf('src/routes/(app)/+page.svelte'), '/');
+		assert.equal(routeOf('src/routes/api/jobs/+server.ts'), '/api/jobs');
+		assert.equal(routeOf('src/lib/server/docker.ts'), null);
+		assert.equal(sectionOf('/apps/[id]'), 'apps');
+		assert.equal(sectionOf('/api/files/view'), 'api/files');
+		assert.equal(sectionOf('/'), '');
+	});
+
+	it('resolves the project aliases and relative imports, not packages', () => {
+		const have = new Set([
+			'src/lib/format.ts',
+			'src/lib/live.svelte.ts',
+			'src/routes/(app)/a/B.svelte'
+		]);
+		const exists = (f) => have.has(f);
+		assert.equal(resolveImport('src/x.ts', '#lib/format.js', exists), 'src/lib/format.ts');
+		assert.equal(
+			resolveImport('src/x.ts', '#lib/live.svelte.js', exists),
+			'src/lib/live.svelte.ts'
+		);
+		assert.equal(
+			resolveImport('src/routes/(app)/a/+page.svelte', './B.svelte', exists),
+			'src/routes/(app)/a/B.svelte'
+		);
+		assert.equal(resolveImport('src/x.ts', 'svelte', exists), null);
+		assert.equal(resolveImport('src/x.ts', '$app/navigation', exists), null);
+	});
+
+	it('reads the sections a browser test opens', () => {
+		const text =
+			"page.goto('/docker?tab=images'); goto(`/apps/${id}`); request.put('/api/files/upload'); goto('/')";
+		assert.deepEqual([...specSections(text)].sort(), ['api/files', 'apps', 'docker']);
+	});
+
+	it('lists the message keys whose text changed', () => {
+		assert.deepEqual(changedKeys('{"a":"x","b":"y"}', '{"a":"x","b":"z","c":"n"}'), ['b', 'c']);
+	});
+
+	const graph = (edges) => {
+		const files = Object.keys(edges);
+		const text = (f) => edges[f].map((t) => `import x from '${t}';`).join('\n');
+		return importers(files, text);
+	};
+
+	it('follows a component up to the pages that use it', () => {
+		const by = graph({
+			'src/routes/(app)/docker/StacksTab.svelte': [],
+			'src/routes/(app)/docker/+page.svelte': ['./StacksTab.svelte']
+		});
+		const r = reach(['src/routes/(app)/docker/StacksTab.svelte'], by);
+		assert.equal(r.full, false);
+		assert.deepEqual([...r.sections], ['docker']);
+	});
+
+	it('runs everything when the shell itself changes', () => {
+		assert.equal(reach(['src/routes/(app)/+layout.svelte'], new Map()).full, true);
+		assert.equal(reach(['e2e/fixtures.ts'], new Map()).full, true);
+		assert.equal(reach(['src/lib/components/ui/button/button.svelte'], new Map()).full, true);
+	});
+
+	it('stands the boot tests for server code the hooks or the shell reach', () => {
+		const by = new Map([
+			['src/lib/server/scheduler.ts', new Set(['src/hooks.server.ts'])],
+			['src/lib/server/jobs.ts', new Set(['src/routes/(app)/+layout.svelte'])]
+		]);
+		for (const f of ['src/lib/server/scheduler.ts', 'src/lib/server/jobs.ts']) {
+			const r = reach([f], by);
+			assert.equal(r.full, false, f);
+			assert.deepEqual([...r.sections].sort(), BOOT_SPECS.map((s) => `spec:${s}`).sort());
+		}
+	});
+
+	it('takes a window to its own tests, and to the pages that embed it', () => {
+		const by = new Map([
+			[
+				'src/lib/components/files/FileManager.svelte',
+				new Set(['src/lib/tool-windows.svelte.ts', 'src/routes/(app)/apps/[id]/FilesTab.svelte'])
+			],
+			['src/lib/tool-windows.svelte.ts', new Set(['src/routes/(app)/+layout.svelte'])]
+		]);
+		const r = reach(['src/lib/components/files/FileManager.svelte'], by);
+		assert.equal(r.full, false);
+		assert.ok(r.sections.has('spec:files'));
+		assert.ok(r.sections.has('apps'));
+	});
+});
