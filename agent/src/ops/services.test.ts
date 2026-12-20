@@ -33,6 +33,30 @@ describe('services parsers', () => {
 			}
 		]);
 	});
+	// the VPN's own service has an instance name: it was not in the list, so its failure was not told
+	it('lists the instances of a template, the system ones only when they failed', () => {
+		const unit = (name: string, active = 'active', sub = 'running') => ({
+			unit: name,
+			load: 'loaded',
+			active,
+			sub,
+			description: name
+		});
+		const listed = mergeServices(
+			[
+				unit('wg-quick@wg0.service', 'failed', 'failed'),
+				unit('postgresql@16-main.service'),
+				unit('user@1000.service'),
+				unit('systemd-fsck@dev-vda2.service', 'failed', 'failed')
+			],
+			[{ unit_file: 'wg-quick@.service', state: 'enabled' }]
+		);
+		expect(listed.map((s) => [s.name, s.enabled])).toEqual([
+			['postgresql@16-main.service', 'unknown'],
+			['systemd-fsck@dev-vda2.service', 'unknown'],
+			['wg-quick@wg0.service', 'enabled']
+		]);
+	});
 	it('parses systemctl show output', () => {
 		expect(
 			parseShow('Id=ssh.service\nMainPID=123\nFragmentPath=/lib/systemd/system/ssh.service\n')

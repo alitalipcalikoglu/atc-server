@@ -233,10 +233,18 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 			return ok({
 				disks: (p.names as string[]).map((name) => {
 					const host = fakeDisks.get(name);
-					const asleep = host === 'asleep.test' || host === 'rekeyed.test';
+					const refused = host === 'refused.test';
+					const asleep = host === 'asleep.test' || host === 'rekeyed.test' || refused;
 					return {
 						name,
-						state: !asleep ? 'connected' : host === 'rekeyed.test' ? 'failing' : 'unreachable',
+						state: !asleep
+							? 'connected'
+							: refused
+								? 'stopped'
+								: host === 'rekeyed.test'
+									? 'failing'
+									: 'unreachable',
+						...(refused ? { retryAt: null } : {}),
 						totalBytes: asleep ? null : 2e12,
 						usedBytes: asleep ? null : 5e11,
 						availableBytes: asleep ? null : 1.5e12,

@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 
 /** What the phone project runs: the layout suites by file name, the rest by the `@phone` tag. */
-const PHONE_TESTS = /layout\.e2e|a11y\.e2e|header-standard\.e2e|@phone/;
+const PHONE_TESTS = /layout\.e2e|sweep\.e2e|header-standard\.e2e|@phone/;
 
 const PORT = Number(process.env.PW_PORT ?? 4173);
 const dataDir = resolve('test-results/e2e-data');

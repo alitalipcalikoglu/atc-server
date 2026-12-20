@@ -1,0 +1,123 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
+import { setSetting, settingSchemas } from '#lib/server/settings.js';
+import { openEvents } from './events.js';
+import {
+	evaluateAppCrashes,
+	evaluateContainerCrashes,
+	exitCode,
+	forgetCrashes,
+	type AppState,
+	type ContainerState
+} from './crashes.js';
+
+let db: Db;
+let minute = 0;
+beforeEach(() => {
+	db = createDb(':memory:');
+	runMigrations(db);
+	forgetCrashes();
+	minute = 0;
+});
+const deps = () => {
+	const at = new Date(Date.UTC(2026, 11, 20, 10, minute++));
+	return { db, now: () => at };
+};
+const open = () => openEvents(db).map((e) => `${e.kind} ${e.key}: ${e.title}`);
+
+// a crashing app was told nowhere: the site check, when there was one, said "not responding" at best
+describe('apps', () => {
+	const look = (status: string | null, restarts: number, id = 'shop') =>
+		evaluateAppCrashes([{ id, name: 'Shop', status, restarts } satisfies AppState], deps());
+
+	it('tells the one pm2 gave up on, until it runs again', () => {
+		look('online', 0);
+		look('errored', 16);
+		expect(open()).toEqual(['app.crashed shop: Shop durdu']);
+		// started again by hand: a fresh process with a smaller counter
+		look('online', 0);
+		for (let i = 0; i < 10; i++) look('online', 0);
+		expect(open()).toEqual([]);
+	});
+
+	it('tells one that keeps restarting, not a single restart', () => {
+		look('online', 4); // what happened before the panel looked is old news
+		look('online', 5);
+		expect(open()).toEqual([]);
+		look('online', 7);
+		expect(open()).toEqual(['app.crashed shop: Shop sürekli yeniden başlıyor']);
+		// still told until ten quiet minutes passed
+		for (let i = 0; i < 8; i++) look('online', 7);
+		expect(open()).toHaveLength(1);
+		for (let i = 0; i < 3; i++) look('online', 7);
+		expect(open()).toEqual([]);
+	});
+
+	it('says nothing about an app stopped by hand or removed, and closes what was open', () => {
+		look('stopped', 0);
+		expect(open()).toEqual([]);
+		look('errored', 1);
+		look('stopped', 1);
+		expect(open()).toEqual([]);
+		look('errored', 1);
+		evaluateAppCrashes([], deps());
+		expect(open()).toEqual([]);
+	});
+
+	it('can be turned off, which closes what was open', () => {
+		look('errored', 1);
+		setSetting('notify_rules', settingSchemas.notify_rules.parse({ notifyCrashes: false }), db);
+		look('errored', 1);
+		expect(open()).toEqual([]);
+	});
+});
+
+describe('containers', () => {
+	const look = (state: string, status: string, memory = false, name = 'web') =>
+		evaluateContainerCrashes(
+			[{ name, state, status } satisfies ContainerState],
+			() => Promise.resolve(memory),
+			deps()
+		);
+
+	it('reads the exit code from what Docker says', () => {
+		expect(exitCode('Exited (1) 3 minutes ago')).toBe(1);
+		expect(exitCode('Up 3 minutes')).toBeNull();
+	});
+
+	it('tells one that ended by itself with an error, not one that was stopped', async () => {
+		await look('running', 'Up 3 hours');
+		await look('exited', 'Exited (143) 20 seconds ago');
+		await look('running', 'Up 5 seconds');
+		await look('exited', 'Exited (0) 20 seconds ago');
+		await look('running', 'Up 2 minutes');
+		await look('exited', 'Exited (137) 1 second ago');
+		expect(open()).toEqual([]);
+		await look('running', 'Up 2 minutes');
+		await look('exited', 'Exited (1) 1 second ago');
+		expect(open()).toEqual(['container.crashed web: web kapsayıcısı durdu']);
+		// it stays told while it is down, and is closed once it runs
+		await look('exited', 'Exited (1) 1 minute ago');
+		expect(open()).toHaveLength(1);
+		for (let i = 0; i < 11; i++) await look('running', 'Up 2 minutes');
+		expect(open()).toEqual([]);
+	});
+
+	it('tells a 137 that came from the memory limit', async () => {
+		await look('running', 'Up 2 minutes');
+		await look('exited', 'Exited (137) 1 second ago', true);
+		expect(openEvents(db)[0].body).toMatch(/Bellek/);
+	});
+
+	it('does not bring up one that ended before the panel looked', async () => {
+		await look('exited', 'Exited (1) 4 days ago');
+		expect(open()).toEqual([]);
+	});
+
+	it('tells one that Docker keeps starting, also when every look finds it running', async () => {
+		await look('running', 'Up 12 seconds');
+		await look('running', 'Up Less than a second');
+		await look('restarting', 'Restarting (1) 5 seconds ago');
+		expect(open()).toEqual(['container.crashed web: web kapsayıcısı sürekli yeniden başlıyor']);
+	});
+});

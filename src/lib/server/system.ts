@@ -42,7 +42,7 @@ export type JournalFilter = {
 	boot: boolean;
 };
 export type Updates = OpResult<'packages.updates'>;
-export type UpdatesSummary = { count: number; security: number };
+export type UpdatesSummary = { count: number; security: number; rebootRequired: boolean };
 
 // ---- services ----------------------------------------------------------------------------------
 export async function listServices(): Promise<ServiceRow[]> {
@@ -141,7 +141,8 @@ export async function listUpdates(refresh: boolean): Promise<Updates> {
 
 export const summarize = (u: Updates): UpdatesSummary => ({
 	count: u.packages.length,
-	security: u.packages.filter((p) => p.security).length
+	security: u.packages.filter((p) => p.security).length,
+	rebootRequired: u.rebootRequired
 });
 
 /** Cached for 10 minutes, never refreshes the package index; null when unknown or the agent is down. */

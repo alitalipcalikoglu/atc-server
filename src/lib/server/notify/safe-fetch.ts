@@ -1,10 +1,10 @@
-// Outbound HTTP for notification targets. Every host is resolved first and refused when any address
+// Outbound HTTP for notification targets. Every host is resolved first (names.ts) and refused when any address
 // falls in a private, loopback, link-local or otherwise non-public range (SSRF); the socket then
 // connects to the checked address only (no DNS rebinding), redirects are never followed, the
 // response is capped. Research: docs/research/notifications.md §6.
 import { BlockList, isIP } from 'node:net';
-import { lookup } from 'node:dns/promises';
 import { Agent, fetch as undiciFetch, type Dispatcher } from 'undici';
+import { NameError, resolveName, type NameLane } from '#lib/server/names.js';
 
 export const blocked = new BlockList();
 for (const [net, prefix] of [
@@ -83,91 +83,15 @@ export type TargetPolicy = {
 /** How long a name may take to resolve when the caller gives no time of its own. */
 export const DNS_TIMEOUT_MS = 10_000;
 
-/**
- * Name lookups that run at once. A lookup is the system resolver on a libuv thread, shared with
- * file and crypto work, and cannot be cancelled: one past its caller's timeout keeps its thread
- * until the resolver gives up. Bounded, so a burst of names that never resolve cannot take the
- * process's threads.
- */
-export const MAX_LOOKUPS = 2;
-/** Names waiting for a lookup; past it a check fails at once instead of queueing. */
-export const MAX_WAITING_LOOKUPS = 64;
-
-type Pending = { promise: Promise<string[]>; waiters: number };
-const pending = new Map<string, Pending>();
-let running = 0;
-const queue: (() => void)[] = [];
-
-const nextLookup = () => {
-	const go = queue.shift();
-	if (go) go();
-	else running--;
-};
-
-/** Lookups running and names waiting for one (for tests and self monitoring). */
-export function lookupLoad(): { running: number; names: number } {
-	return { running, names: pending.size };
-}
-
-/**
- * One lookup per name, however many wait for it; it starts when a slot is free and is skipped when
- * every caller gave up while it waited.
- */
-function sharedLookup(host: string): Pending {
-	const known = pending.get(host);
-	if (known) return known;
-	if (pending.size >= MAX_WAITING_LOOKUPS)
-		throw new UnsafeTargetError(`too many names are being resolved; ${host} was not looked up`);
-	const entry: Pending = { promise: Promise.resolve([]), waiters: 0 };
-	entry.promise = (async () => {
-		const waited = running >= MAX_LOOKUPS;
-		if (waited) await new Promise<void>((go) => queue.push(go));
-		else running++;
-		try {
-			if (waited && entry.waiters === 0)
-				throw new UnsafeTargetError(`resolving ${host} was given up`);
-			const found = await lookup(host, { all: true }).catch(() => {
-				throw new UnsafeTargetError(`cannot resolve ${host}`);
-			});
-			return found.map((r) => r.address);
-		} finally {
-			pending.delete(host);
-			nextLookup();
-		}
-	})();
-	// a caller that gave up does not see the rejection; nobody may be left to catch it
-	entry.promise.catch(() => undefined);
-	pending.set(host, entry);
-	return entry;
-}
-
-/**
- * The addresses of `host`, or an error once `ms` passed: a name server that does not answer cannot
- * hold a check or a notification past its own time.
- */
-async function resolveWithin(host: string, ms: number): Promise<string[]> {
-	const entry = sharedLookup(host);
-	entry.waiters++;
-	let timer: NodeJS.Timeout | undefined;
-	const late = new Promise<never>((_, fail) => {
-		timer = setTimeout(
-			() => fail(new UnsafeTargetError(`resolving ${host} took longer than ${ms} ms`)),
-			ms
-		);
-	});
-	try {
-		return await Promise.race([entry.promise, late]);
-	} finally {
-		clearTimeout(timer);
-		entry.waiters--;
-	}
-}
+/** What ends a request early, and whose line its name waits in. */
+export type Limits = { signal?: AbortSignal; lane?: NameLane };
 
 /** Parses and resolves the URL within `timeoutMs`; returns the addresses the socket may connect to. */
 export async function checkTarget(
 	url: string,
 	policy: TargetPolicy = {},
-	timeoutMs = DNS_TIMEOUT_MS
+	timeoutMs = DNS_TIMEOUT_MS,
+	limits: Limits = {}
 ): Promise<{ url: URL; addresses: string[] }> {
 	let u: URL;
 	try {
@@ -188,8 +112,8 @@ export async function checkTarget(
 		throw new UnsafeTargetError(`host ${host} is not an allowed push service`);
 	let addresses: string[];
 	if (isIP(host)) addresses = [host];
-	else addresses = await resolveWithin(host, timeoutMs);
-	if (!addresses.length) throw new UnsafeTargetError(`cannot resolve ${host}`);
+	else addresses = await resolveName(host, { ms: timeoutMs, ...limits });
+	if (!addresses.length) throw new NameError(`cannot resolve ${host}`, false);
 	if (!policy.allowPrivate) {
 		const bad = addresses.find((a) => !isPublicAddress(a));
 		if (bad) throw new UnsafeTargetError(`${host} resolves to a non-public address (${bad})`);
@@ -258,7 +182,7 @@ export async function safeFetch(
 	init: {
 		method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
 		headers?: Record<string, string>;
-		body?: string;
+		body?: string | Uint8Array<ArrayBuffer>;
 		timeoutMs?: number;
 		/** Body cap; the default suits notification targets, API list pages need more. */
 		maxBytes?: number;
@@ -268,14 +192,17 @@ export async function safeFetch(
 		 * status, such as uptime checks.
 		 */
 		redirects?: 'refuse' | 'return';
-	},
+	} & Limits,
 	policy: TargetPolicy = {}
 ): Promise<SafeResponse> {
 	const timeoutMs = init.timeoutMs ?? 10_000;
 	const cap = init.maxBytes ?? RESPONSE_CAP;
 	// one time for the whole call: resolving the name spends from it, the request gets what is left
 	const started = Date.now();
-	const { url: u, addresses } = await checkTarget(url, policy, timeoutMs);
+	const { url: u, addresses } = await checkTarget(url, policy, timeoutMs, {
+		signal: init.signal,
+		lane: init.lane
+	});
 	const left = Math.max(1, timeoutMs - (Date.now() - started));
 	const dispatcher = pinnedDispatcher(addresses, left);
 	try {
@@ -284,7 +211,9 @@ export async function safeFetch(
 			headers: { 'user-agent': 'ATC-Server', ...init.headers },
 			body: init.body,
 			redirect: 'manual',
-			signal: AbortSignal.timeout(left),
+			signal: init.signal
+				? AbortSignal.any([init.signal, AbortSignal.timeout(left)])
+				: AbortSignal.timeout(left),
 			dispatcher
 		});
 		let text = '';
@@ -315,6 +244,7 @@ export async function safeFetch(
 			throw new Error(`fetch failed: ${cause}`, { cause: e });
 		throw e;
 	} finally {
-		await dispatcher.close().catch(() => undefined);
+		// not close(): that waits for a body still arriving, and a cancelled one never ends
+		await dispatcher.destroy().catch(() => undefined);
 	}
 }

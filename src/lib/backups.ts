@@ -190,16 +190,20 @@ export function runSeconds(startedAt: string, finishedAt: string | null): number
 }
 
 export type BackupIssue = 'failed' | 'partial' | 'stale';
+/** Without a good backup for this long a daily plan is late; a rarer one after two of its turns. */
 export const STALE_HOURS = 48;
+export const staleHours = (everyHours: number | null): number =>
+	Math.max(STALE_HOURS, (everyHours ?? 0) * 2);
 /**
  * What the panel home flags: the last backup failed or was incomplete, or a scheduled plan has not
- * produced one in 48 h.
+ * produced one for too long.
  */
 export function backupIssues(input: {
 	enabled: boolean;
 	hasRepo: boolean;
 	last: { status: RunStatus; startedAt: string } | null;
 	now: Date;
+	staleHours?: number;
 }): BackupIssue[] {
 	if (!input.hasRepo) return [];
 	const { last } = input;
@@ -207,7 +211,9 @@ export function backupIssues(input: {
 	const partial: BackupIssue[] = last?.status === 'partial' ? ['partial'] : [];
 	if (!input.enabled) return partial;
 	const fresh =
-		last !== null && input.now.getTime() - Date.parse(last.startedAt) < STALE_HOURS * 3_600_000;
+		last !== null &&
+		input.now.getTime() - Date.parse(last.startedAt) <
+			(input.staleHours ?? STALE_HOURS) * 3_600_000;
 	return fresh ? partial : [...partial, 'stale'];
 }
 

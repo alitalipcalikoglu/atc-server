@@ -24,7 +24,10 @@ vi.mock('#lib/server/system-updates-view.js', () => ({
 vi.mock('#lib/server/security-view.js', () => ({
 	cachedFindings: () => Promise.resolve(['firewall_off', 'ssh_password_on'])
 }));
-const alerts = vi.hoisted(() => ({ openAlertCount: vi.fn() }));
+const alerts = vi.hoisted(() => ({
+	openAlertCount: vi.fn(),
+	brokenChannels: vi.fn(() => [] as string[])
+}));
 vi.mock('#lib/server/notification-view.js', () => alerts);
 const panel = vi.hoisted(() => ({
 	updateAttention: vi.fn(),

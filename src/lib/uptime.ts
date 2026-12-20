@@ -69,6 +69,10 @@ export type UptimeView = {
 	expectStatus: number | null;
 	keyword: string | null;
 	percent: Record<UptimeRange, number | null>;
+	/** How long in the last day the monitor was on but could not measure, in ms. */
+	unmeasuredMs: number;
+	/** The last run says nothing about the target (the server's DNS did not answer). */
+	unmeasuredNow: boolean;
 };
 
 export const uptimeTone = (v: Pick<UptimeView, 'enabled' | 'targetOn' | 'state'>): Tone =>

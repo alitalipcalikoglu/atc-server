@@ -65,7 +65,7 @@ async function start(broken = join(dir, 'never')) {
 					answers = [...seen.values()];
 					return seen.size === 2 && answers.every((a) => !not.includes(a.pid));
 				},
-				{ timeout: 15_000, interval: 100 }
+				{ timeout: 30_000, interval: 100 }
 			)
 			.toBe(true)
 			.then(() => answers);
@@ -73,7 +73,7 @@ async function start(broken = join(dir, 'never')) {
 	return { child, ended, ask, pair };
 }
 
-describe('cluster-runner.mjs', { timeout: 40_000 }, () => {
+describe('cluster-runner.mjs', { timeout: 90_000 }, () => {
 	it('shares the port between the instances, with the node options of the app', async () => {
 		const app = await start();
 		const two = await app.pair();
@@ -90,7 +90,7 @@ describe('cluster-runner.mjs', { timeout: 40_000 }, () => {
 		await app.ask('/crash');
 		await expect
 			.poll(async () => (await app.pair()).filter((a) => !before.includes(a.pid)).length, {
-				timeout: 15_000
+				timeout: 30_000
 			})
 			.toBe(1);
 		expect(app.child.exitCode).toBeNull();

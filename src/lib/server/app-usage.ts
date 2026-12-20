@@ -6,6 +6,7 @@ import { listApps, type AppRow } from '#lib/server/apps.js';
 import { appProcesses } from '#lib/server/app-runtime.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { fire, getRules, resolve } from '#lib/server/notify/events.js';
+import { evaluateAppCrashes } from '#lib/server/notify/crashes.js';
 import { recentMemory, storeSamples, type Sample } from '#lib/server/usage.js';
 import { memoryToMb } from '#lib/apps.js';
 import { APP_MEMORY_CLEAR_POINTS } from '#lib/notifications.js';
@@ -82,5 +83,14 @@ export async function sampleApps(db: Db = getDb(), now = new Date()): Promise<nu
 	}
 	storeSamples('app', samples, now, db);
 	evaluateMemory(apps, db, now);
+	// not under the E2E fakes: a fake app that is down must not open an alert in the middle of a test
+	if (process.env.ATC_E2E_FAKE_STATS !== '1')
+		evaluateAppCrashes(
+			apps.map((a) => {
+				const p = procs.get(a.id);
+				return { id: a.id, name: a.name, status: p?.status ?? null, restarts: p?.restarts ?? 0 };
+			}),
+			{ db, now: () => now }
+		);
 	return samples.length;
 }

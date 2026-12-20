@@ -246,3 +246,17 @@ Kullanıcının istediği iki taramanın (sabit metinler; yol, port, adres ve s�
 | 52g fail2ban portu, terminal kökeni, denetim günlüğü | `syncJailPorts`, `server/origin.mjs`, `auditRead` |
 | 52h `test:os` | gerçek yasaklama, iki SSH portu, taşınmış Docker klasörü, duvarı kapatıp açma |
 | 52i kullanıcı bildirimleri | SSH anahtarı okuma (`readKey`), taşan pm2 notu, indirme sonrası yükleniyor çubuğu (`markFileLink`), dönem değişince yerinde kalan grafikler (`RangeHistory`, `HistoryCharts`, E2E `expectSteady`) |
+
+## Faz 53: sessiz bozulma ve test ağı (2026-12-20)
+
+| Madde | Çıktı |
+| --- | --- |
+| 53a bildirim kuralları | ajan iki kaçırmada, servisler okunamayınca kapanmaz; açık uyarılar yinelenir; sessiz saat (`quietFrom/quietTo`) |
+| 53b çökmeler | `notify/crashes.ts`: uygulama ve kapsayıcı; örnek adlı servisler listede |
+| 53c dış gözetim, kapalı kalınan süre | `notify/heartbeat.ts`, `notify/downtime.ts`, `HeartbeatCard` |
+| 53d yedek | `backup.missed`, başlayamayan görev, `allBackupsHere` |
+| 53e ad çözümleme ve gönderim iptali | `server/names.ts` (sıralar ayrı, iptal edilebilir), `outbox` iptal sinyali, SMTP soketi |
+| 53f ölçülmeyen süre | `uptime_gap`, `measured_at`, `delay_ms` (0043); kuyruk ATC Server kartında |
+| 53g WAL kırpma | ayrı iş parçacığı, `busyNights` |
+| 53h yama listesi, uzak disk | `periodicConf`, `retryStoppedDisks` |
+| 53i test ağı | `e2e/sweep.e2e.ts` + `e2e/pages.ts`, ajan birim testleri (günlük, kullanıcı, Node sürümü) |

@@ -57,7 +57,7 @@ export const webhook: ChannelAdapter<'webhook'> = {
 		try {
 			const res = await safeFetch(
 				config.url,
-				{ method: 'POST', headers, body: raw },
+				{ method: 'POST', headers, body: raw, signal: ctx.signal },
 				{ allowHttp: config.allowHttp, allowPrivate: config.allowPrivate }
 			);
 			if (res.status >= 200 && res.status < 300) return { ok: true, detail: `HTTP ${res.status}` };

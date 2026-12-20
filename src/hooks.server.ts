@@ -39,6 +39,7 @@ import { syncTasksOnBoot } from '#lib/server/tasks.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { watchLoopDelay } from '#lib/shared/node/self-usage.js';
 import { startScheduler } from '#lib/server/scheduler.js';
+import { tellDowntime } from '#lib/server/notify/downtime.js';
 import { dbLedger } from '#lib/server/schedule-ledger.js';
 import { requestWindow } from '#lib/server/self-stats.js';
 import { startSelfSampler } from '#lib/server/self.js';
@@ -89,6 +90,8 @@ if (!building && !preflight) {
 	startNotifications();
 	startUpdateChecks();
 	registerMaintenance();
+	const tick = getSetting('scheduler_tick');
+	tellDowntime(tick ? new Date(tick) : null);
 	startScheduler(
 		{
 			load: () => {

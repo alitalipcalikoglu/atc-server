@@ -16,11 +16,12 @@ vi.mock('#lib/server/db/index.js', async (importActual) => ({
 }));
 vi.mock('#lib/server/notify/events.js', () => ({
 	fire: () => undefined,
-	resolve: () => undefined
+	resolve: () => undefined,
+	isOpen: () => false
 }));
 
 import { uptimeCheck, uptimeSample } from './db/schema.js';
-import { lookupLoad, MAX_WAITING_LOOKUPS } from './notify/safe-fetch.js';
+import { nameLoad } from './names.js';
 import {
 	realProbe,
 	runDueChecks,
@@ -94,13 +95,13 @@ async function round(now: Date) {
 }
 
 describe('uptime worker pool', () => {
-	it('grows with the queue between its limits and stays below the name lookup queue', () => {
+	it('grows with the queue between its limits', () => {
 		expect(uptimePoolSize(1)).toBe(UPTIME_PARALLEL);
 		expect(uptimePoolSize(30)).toBe(UPTIME_PARALLEL);
 		expect(uptimePoolSize(60)).toBe(12);
-		expect(uptimePoolSize(200)).toBe(UPTIME_MAX_PARALLEL);
+		expect(uptimePoolSize(200)).toBe(40);
+		expect(uptimePoolSize(500)).toBe(UPTIME_MAX_PARALLEL);
 		expect(uptimePoolSize(5_000)).toBe(UPTIME_MAX_PARALLEL);
-		expect(UPTIME_MAX_PARALLEL).toBeLessThan(MAX_WAITING_LOOKUPS);
 	});
 });
 
@@ -146,7 +147,7 @@ describe(`uptime with ${TARGETS} targets`, () => {
 		expect(state.db!.select().from(uptimeSample).all()).toHaveLength(TARGETS * 5);
 		// no connection, timer or lookup left behind
 		expect(fake.inFlight).toBe(0);
-		expect(lookupLoad()).toEqual({ running: 0, names: 0 });
+		expect(nameLoad().checks).toEqual({ running: 0, waiting: 0 });
 		// memory: what the later rounds keep does not grow (a few MB of noise)
 		expect(Math.abs(rounds[4].heap - rounds[1].heap)).toBeLessThan(5);
 	}, 120_000);
@@ -161,7 +162,7 @@ describe(`uptime with ${TARGETS} targets`, () => {
 		expect(r.peak).toBeLessThanOrEqual(UPTIME_MAX_PARALLEL);
 		// regression: with a fixed pool of 6 this took n / 6 timeouts (42 s here; 14 minutes with the
 		// default 10 s timeout), so a one-minute check ran every 14 minutes. The pool grows with the
-		// queue: about n / 24 timeouts and a short tail.
+		// queue: about n / 100 timeouts and a short tail.
 		expect(r.peak).toBeGreaterThan(UPTIME_PARALLEL);
 		expect(r.ms).toBeLessThan(Math.ceil(n / UPTIME_MAX_PARALLEL) * 500 + 8_000);
 		const failed = state.db!.select().from(uptimeCheck).all();

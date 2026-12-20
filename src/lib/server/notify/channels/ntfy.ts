@@ -25,7 +25,7 @@ export const ntfy: ChannelAdapter<'ntfy'> = {
 		try {
 			const res = await safeFetch(
 				config.baseUrl.replace(/\/+$/, '') + '/',
-				{ method: 'POST', headers, body },
+				{ method: 'POST', headers, body, signal: ctx.signal },
 				{ allowHttp: config.allowHttp, allowPrivate: config.allowPrivate }
 			);
 			if (res.status >= 200 && res.status < 300) return { ok: true };

@@ -19,6 +19,7 @@ import {
 } from '#lib/server/notify/index.js';
 import { channelConfigs, decryptConfig } from '#lib/server/notify/channels/index.js';
 import { removeSubscription } from '#lib/server/notify/channels/webpush.js';
+import { removeHeartbeat, saveHeartbeat } from '#lib/server/notify/heartbeat.js';
 import { clearEvents, getRules, notify, resolve } from '#lib/server/notify/events.js';
 import {
 	channelDelivery,
@@ -305,6 +306,12 @@ const retryChannelPreview = (id: string): number => {
 const ruleNumber = (key: keyof typeof RULE_LIMITS) =>
 	z.coerce.number().int().min(RULE_LIMITS[key].min).max(RULE_LIMITS[key].max);
 
+/** An hour of the day, or empty: no quiet hours. */
+const quietHour = z
+	.union([z.literal(''), z.coerce.number().int().min(0).max(23)])
+	.optional()
+	.transform((v) => (v === '' || v === undefined ? null : v));
+
 const rulesForm = z
 	.object(
 		Object.fromEntries(RULE_NUMBERS.map((k) => [k, ruleNumber(k)])) as Record<
@@ -312,7 +319,7 @@ const rulesForm = z
 			ReturnType<typeof ruleNumber>
 		>
 	)
-	.extend({ language: z.enum(['tr', 'en']) })
+	.extend({ language: z.enum(['tr', 'en']), quietFrom: quietHour, quietTo: quietHour })
 	.strict();
 
 export async function rulesSaveAction(event: RequestEvent): Promise<Outcome> {
@@ -332,7 +339,14 @@ export async function rulesSaveAction(event: RequestEvent): Promise<Outcome> {
 		return invalid('rulesSave', m.notif_error_invalid(), {
 			appDiskCriticalPercent: m.notif_error_app_disk_order()
 		});
-	const next = settingSchemas.notify_rules.parse({ ...getRules(), ...parsed.data });
+	const { quietFrom, quietTo } = parsed.data;
+	if (quietFrom !== null && (quietTo === null || quietTo === quietFrom))
+		return invalid('rulesSave', m.notif_error_invalid(), { quietTo: m.notif_error_quiet() });
+	const next = settingSchemas.notify_rules.parse({
+		...getRules(),
+		...parsed.data,
+		quietTo: quietFrom === null ? null : quietTo
+	});
 	return guarded(event, AREA, 'rules.save', 'rules', () => {
 		setSetting('notify_rules', next);
 		return {};
@@ -358,6 +372,31 @@ export async function ruleFlagAction(event: RequestEvent): Promise<Outcome> {
 		},
 		{ value }
 	);
+}
+
+export async function heartbeatSaveAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ url: z.url({ protocol: /^https$/ }).max(500) }).strict()
+	);
+	if (!parsed.data)
+		return invalid('heartbeatSave', m.notif_error_invalid(), { url: m.heartbeat_error_url() });
+	const error = await saveHeartbeat(parsed.data.url);
+	if (error)
+		return invalid('heartbeatSave', m.notif_error_invalid(), {
+			url: m.heartbeat_error_call({ error })
+		});
+	// the address is a secret of the watching service: the log names only its host
+	return guarded(event, AREA, 'heartbeat.save', new URL(parsed.data.url).host, () => ({}));
+}
+
+export async function heartbeatRemoveAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	return guarded(event, AREA, 'heartbeat.remove', 'heartbeat', () => {
+		removeHeartbeat();
+		return {};
+	});
 }
 
 export async function eventResolveAction(event: RequestEvent): Promise<Outcome> {

@@ -21,6 +21,7 @@ import {
 	setCheckEnabled,
 	syncChecks,
 	updateCheck,
+	unmeasuredMs,
 	uptimePercents,
 	editUrlProblem
 } from '#lib/server/uptime.js';
@@ -35,6 +36,7 @@ export function uptimeViews(): UptimeView[] {
 		...listApps().map((a) => [`app:${a.id}`, a.name] as const)
 	]);
 	const percents = uptimePercents();
+	const unmeasured = unmeasuredMs('24h');
 	return listChecks()
 		.map((c) => ({
 			id: c.id,
@@ -56,7 +58,9 @@ export function uptimeViews(): UptimeView[] {
 			timeoutSec: Math.round(c.timeoutMs / 1000),
 			expectStatus: c.expectStatus,
 			keyword: c.keyword,
-			percent: percents.get(c.id) ?? { '24h': null, '7d': null, '30d': null }
+			percent: percents.get(c.id) ?? { '24h': null, '7d': null, '30d': null },
+			unmeasuredMs: unmeasured.get(c.id) ?? 0,
+			unmeasuredNow: c.lastAt !== null && c.measuredAt !== c.lastAt && c.lastError !== null
 		}))
 		.sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -121,6 +125,7 @@ export async function monitorRunAction(event: RequestEvent): Promise<Outcome> {
 		kind: 'monitorRun',
 		ok: true,
 		up: result.ok,
+		unmeasured: result.unmeasured === true,
 		ms: result.ms,
 		error: result.error && renderText(result.error)
 	};

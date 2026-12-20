@@ -45,9 +45,19 @@ describe('outbox delivery', () => {
 		const order: Record<string, string[]> = {};
 		let live = 0;
 		let peak = 0;
-		const send: Sender = async (c, m) => {
+		let hanging = 0;
+		let hangingPeak = 0;
+		const send: Sender = async (c, m, delivery) => {
 			// never answers: only the outbox timeout ends it (and gives its slot back)
-			if (c.id === 'slow') return new Promise(() => undefined);
+			if (c.id === 'slow') {
+				hangingPeak = Math.max(hangingPeak, ++hanging);
+				return new Promise((_, stopped) =>
+					delivery!.signal!.addEventListener('abort', () => {
+						hanging--;
+						stopped(new Error('stopped'));
+					})
+				);
+			}
 			live++;
 			peak = Math.max(peak, live);
 			try {
@@ -69,6 +79,9 @@ describe('outbox delivery', () => {
 		for (const id of ['a', 'b', 'c', 'd']) expect(order[id]).toEqual(['m0', 'm1', 'm2']);
 		const slow = rows(db).filter((o) => o.channelId === 'slow');
 		expect(slow.map((o) => [o.status, o.attempts])).toEqual(Array(3).fill(['pending', 1]));
+		// a send given up was left running beside its successor: now it is told to stop, and the next
+		// one starts only after it did
+		expect([hanging, hangingPeak]).toEqual([0, 1]);
 	});
 
 	// regression: one lock for the whole outbox kept later passes out until the hanging send ended

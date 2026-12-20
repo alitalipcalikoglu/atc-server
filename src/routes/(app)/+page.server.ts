@@ -4,7 +4,7 @@ import { agentReady, latestStats, rootDisk } from '#lib/server/monitor.js';
 import { backupAttention, upcoming } from '#lib/server/backup-view.js';
 import { getPlan } from '#lib/server/backups.js';
 import { getUserById, twoFactorSummary } from '#lib/server/auth/users.js';
-import { openAlertCount } from '#lib/server/notification-view.js';
+import { brokenChannels, openAlertCount } from '#lib/server/notification-view.js';
 import { cachedFindings } from '#lib/server/security-view.js';
 import { getService, summarize } from '#lib/server/system.js';
 import { systemUpdatesView } from '#lib/server/system-updates-view.js';
@@ -42,6 +42,7 @@ export const load: PageServerLoad = async ({ depends, locals }) => {
 		updatesView: updates,
 		backupIssues: backupAttention(),
 		openAlerts: openAlertCount(),
+		brokenChannels: brokenChannels(),
 		panelUpdate,
 		// the version update dialog shows the Settings › Updates status part with this
 		panelUpdates: panelUpdate ? await loadUpdates() : null,

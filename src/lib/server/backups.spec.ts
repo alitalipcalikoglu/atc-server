@@ -787,7 +787,9 @@ describe('backups', () => {
 			)
 			.run();
 		files.filter((f) => f.startsWith('0012')).forEach(run);
-		expect(listRepos(old)).toEqual([{ id: 'main', name: 'restic', scheduled: true, spec: repo }]);
+		expect(listRepos(old)).toEqual([
+			{ id: 'main', name: 'restic', createdAt: '2026-01-01', scheduled: true, spec: repo }
+		]);
 		expect(lastRun('files', old, 'main')?.status).toBe('ok');
 		expect(old.$client.prepare('select count(*) as n from setting').get()).toEqual({ n: 0 });
 	});

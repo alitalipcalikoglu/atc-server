@@ -516,7 +516,13 @@ type RawInspect = {
 	LogPath?: string;
 	Name: string;
 	Created: string;
-	State: { Status: string; StartedAt?: string; ExitCode?: number; Health?: { Status: string } };
+	State: {
+		Status: string;
+		StartedAt?: string;
+		ExitCode?: number;
+		OOMKilled?: boolean;
+		Health?: { Status: string };
+	};
 	Config: {
 		Image: string;
 		Cmd?: string[] | null;
@@ -623,6 +629,7 @@ defineOp('docker.container.inspect', async ({ id }) => {
 		startedAt:
 			c.State.StartedAt && !c.State.StartedAt.startsWith('0001') ? c.State.StartedAt : null,
 		exitCode: c.State.ExitCode ?? null,
+		oomKilled: c.State.OOMKilled === true,
 		restartPolicy: c.HostConfig.RestartPolicy?.Name || 'no',
 		env: c.Config.Env ?? [],
 		imageEnv: image?.Config?.Env ?? [],

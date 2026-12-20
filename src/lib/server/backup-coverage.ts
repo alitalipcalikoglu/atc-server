@@ -48,6 +48,7 @@ export const TABLE_COVERAGE: Record<string, Coverage> = {
 	self_sample: local,
 	uptime_sample: local,
 	uptime_hour: local,
+	uptime_gap: local,
 	task_run: local,
 	usage_sample: local,
 	db_dump: local,

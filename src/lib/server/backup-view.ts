@@ -2,6 +2,8 @@
 // view models the components render, plus the attention check the panel home shows.
 import { listDatabaseNames } from '#lib/server/databases.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
+import { remoteDisks } from '#lib/server/remote-disks.js';
+import { diskMount } from '#lib/remote-disks.js';
 import { wholeBackupOf } from '#lib/server/restore-item.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { storeInstall } from '#lib/server/db/schema.js';
@@ -18,6 +20,7 @@ import {
 	filesSelection,
 	getPlan,
 	lastBackup,
+	planStaleHours,
 	listRestores,
 	pulledDumps,
 	restoredSnapshots,
@@ -126,6 +129,8 @@ export type BackupData = {
 	restores: RunView[];
 	/** Overview: how many records "clear history" removes (the table shows a window of 30). */
 	runsClearable: number;
+	/** Overview: no copy is kept anywhere but on this server. */
+	allHere: boolean;
 	/** Snapshots: the filter the list is under, so "delete all" removes what is shown. */
 	snapshotFilter: SnapshotFilter;
 };
@@ -311,6 +316,7 @@ export async function loadBackups(
 		runs: tab === 'overview' ? listRuns(30).map((r) => runView(r, names)) : [],
 		lastFiles: lastFiles ? runView(lastFiles, names) : null,
 		runsClearable: tab === 'overview' ? countClearableRuns() : 0,
+		allHere: tab === 'overview' && allBackupsHere(),
 		snapshotFilter: filter,
 		repoId: current?.id ?? null,
 		snapshots: snapshots
@@ -339,17 +345,35 @@ export async function loadBackups(
  */
 export function backupAttention(now = new Date()): BackupIssue[] {
 	const { enabled } = getPlan();
+	const late = planStaleHours();
 	const issues = listRepos().flatMap((repo) => {
 		const last = lastBackup(undefined, repo.id);
 		return backupIssues({
 			enabled: enabled && repo.scheduled,
 			hasRepo: true,
 			last: last ? { status: last.status, startedAt: last.startedAt } : null,
-			now
+			now,
+			staleHours: late
 		});
 	});
 	for (const worst of ['failed', 'partial'] as const) if (issues.includes(worst)) return [worst];
 	return issues.slice(0, 1);
+}
+
+/**
+ * Every copy is on this server: what takes the server takes the backups with it. A repository in a
+ * folder of a connected remote disk is somewhere else.
+ */
+export function allBackupsHere(db: Db = getDb()): boolean {
+	const away = remoteDisks(db).map((d) => `${diskMount(d.name)}/`);
+	const repos = listRepos(db);
+	return (
+		repos.length > 0 &&
+		repos.every(
+			({ spec }) =>
+				spec.kind === 'local' && !away.some((mount) => `${spec.path}/`.startsWith(mount))
+		)
+	);
 }
 
 function stackNames(db: Db = getDb()): BackupData['stacks'] {

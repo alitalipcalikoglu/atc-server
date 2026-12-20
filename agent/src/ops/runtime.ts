@@ -77,7 +77,13 @@ defineOp('runtime.install', async ({ version }, ctx: OpContext) => {
 			cb(null, chunk);
 		}
 	});
-	await pipeline(Readable.fromWeb(res.body as never), counter, createWriteStream(tmp));
+	// a download that broke off or was cancelled leaves nothing behind
+	await pipeline(Readable.fromWeb(res.body as never), counter, createWriteStream(tmp)).catch(
+		async (e: unknown) => {
+			await rm(tmp, { force: true });
+			throw e;
+		}
+	);
 	if (hash.digest('hex') !== expected) {
 		await rm(tmp, { force: true });
 		throw new AgentError('exec_failed', `${file}: SHA-256 mismatch`);

@@ -14,7 +14,7 @@ import { listRemoteDisks } from '#lib/server/remote-disks.js';
 import { quotaUsage } from '#lib/server/disk-quota.js';
 import { HYSTERESIS_POINTS } from '#lib/notifications.js';
 import { listApps } from '#lib/server/apps.js';
-import { backupHooks } from '#lib/server/backups.js';
+import { backupHooks, scheduledRepos } from '#lib/server/backups.js';
 import { getRepo } from '#lib/server/backup-repos.js';
 import type { RunError } from '#lib/backups.js';
 import { refreshFindings } from '#lib/server/security-view.js';
@@ -30,6 +30,7 @@ import { collectRuns, pruneRuns } from '#lib/server/tasks.js';
 import {
 	fire,
 	getRules,
+	repeatOpen,
 	resolve,
 	resolveMissing,
 	notify,
@@ -38,6 +39,7 @@ import {
 import { log } from '#lib/server/log.js';
 import type { Stats } from '#lib/shared/stats.js';
 import { say } from './text.js';
+import { beat } from './heartbeat.js';
 import type { DeployOutcome } from '#lib/server/deploy.js';
 
 type Deps = { db?: Db; now?: () => Date };
@@ -225,7 +227,14 @@ export function evaluateStats(s: Stats, rules: NotifyRules, deps: Deps = {}): vo
 }
 
 // ---- agent ---------------------------------------------------------------------------------------
+let agentMisses = 0;
+/**
+ * Looked at every minute, from the panel's first one on: an agent that was down before the panel
+ * started is told too. One missed minute is a restart or a slow answer.
+ */
 export function evaluateAgent(up: boolean, deps: Deps = {}): void {
+	agentMisses = up ? 0 : agentMisses + 1;
+	if (agentMisses === 1) return;
 	if (!up)
 		fire(
 			'agent.down',
@@ -241,11 +250,18 @@ export function evaluateAgent(up: boolean, deps: Deps = {}): void {
 }
 
 // ---- services ------------------------------------------------------------------------------------
-export function evaluateServices(
-	services: { name: string; active: string; sub: string; load: string }[],
-	deps: Deps = {}
-): void {
-	const failed = services.filter((s) => s.active === 'failed' || s.sub === 'failed');
+type ServiceState = { name: string; active: string; sub: string; load: string };
+/** Units systemd was starting again at the last look; seen so twice in a row, it is a loop. */
+let restarting = new Set<string>();
+/** `null`: the list could not be read, which says nothing about any service. */
+export function evaluateServices(services: ServiceState[] | null, deps: Deps = {}): void {
+	if (!services) return;
+	const again = new Set(services.filter((s) => s.sub === 'auto-restart').map((s) => s.name));
+	const failed = services.filter(
+		(s) =>
+			s.active === 'failed' || s.sub === 'failed' || (again.has(s.name) && restarting.has(s.name))
+	);
+	restarting = again;
 	for (const s of failed)
 		fire(
 			'service.failed',
@@ -343,6 +359,56 @@ export function evaluateUpdates(
 			deps
 		);
 	else resolve('security.updates', 'apt', { title: say('security_updates_done') }, deps);
+}
+
+/** The packages that came in need a restart of the server. */
+export function evaluateReboot(
+	required: boolean | null,
+	rules: NotifyRules,
+	deps: Deps = {}
+): void {
+	if (required === null) return;
+	if (required && rules.notifySecurityUpdates)
+		fire(
+			'reboot.required',
+			'server',
+			{ severity: 'warning', title: say('reboot_required'), body: say('reboot_required_body') },
+			deps
+		);
+	else resolve('reboot.required', 'server', { title: say('reboot_done') }, deps);
+}
+
+/** A repository of the plan that got no good backup for too long, whatever the reason. */
+export function evaluateBackups(
+	repos: { id: string; name: string; lastGoodAt: string | null; since: string }[],
+	staleHours: number,
+	deps: Deps = {}
+): void {
+	const now = (deps.now ?? (() => new Date()))().getTime();
+	const late = repos.filter(
+		(r) => now - Date.parse(r.lastGoodAt ?? r.since) >= staleHours * 3_600_000
+	);
+	for (const r of late)
+		fire(
+			'backup.missed',
+			r.id,
+			{
+				severity: 'critical',
+				title: say('backup_missed', {
+					repo: r.name,
+					hours: Math.floor((now - Date.parse(r.lastGoodAt ?? r.since)) / 3_600_000)
+				}),
+				body: say('backup_missed_body'),
+				data: { repo: r.name, lastGoodAt: r.lastGoodAt }
+			},
+			deps
+		);
+	resolveMissing(
+		'backup.missed',
+		late.map((r) => r.id),
+		(id) => say('backup_back', { repo: repos.find((r) => r.id === id)?.name ?? id }),
+		deps
+	);
 }
 
 // ---- deploys / backups ---------------------------------------------------------------------------
@@ -476,7 +542,6 @@ function startTimedRules(): void {
 	// not under the E2E fake: a tick must not change what the tests see
 	if (process.env.ATC_E2E_FAKE_STATS !== '1')
 		schedule('store.updates', '41 4 * * *', () => checkStoreUpdates());
-	let lastAgent: boolean | null = null;
 	subscribeStats((s) => {
 		try {
 			evaluateStats(s, getRules());
@@ -485,11 +550,11 @@ function startTimedRules(): void {
 		}
 	});
 	schedule('rules.agent', '* * * * *', () => {
-		const up = agentReady();
-		if (lastAgent !== null && up !== lastAgent) evaluateAgent(up);
-		lastAgent = up;
+		evaluateAgent(agentReady());
 		return Promise.resolve();
 	});
+	schedule('notify.heartbeat', '* * * * *', () => beat());
+	schedule('notify.repeat', '*/5 * * * *', () => Promise.resolve(repeatOpen()));
 	schedule('rules.app-disks', '*/5 * * * *', async () => {
 		const limited = listApps().filter((a) => a.diskLimitMb);
 		if (!agentReady() || !limited.length) return evaluateAppDisks([], getRules());
@@ -519,7 +584,7 @@ function startTimedRules(): void {
 				: []
 		);
 		if (disks) evaluateDisks([...disks, ...sized], rules);
-		evaluateServices(await listServices().catch(() => []));
+		evaluateServices(await listServices().catch(() => null));
 		evaluateLogins(getDb(), rules, new Date());
 		if (agentReady()) await refreshFindings().catch(() => null);
 	});
@@ -533,6 +598,10 @@ function startTimedRules(): void {
 			) ?? null,
 			rules
 		);
-		evaluateUpdates(await updatesSummary().catch(() => null), rules);
+		const updates = await updatesSummary().catch(() => null);
+		evaluateUpdates(updates, rules);
+		evaluateReboot(updates?.rebootRequired ?? null, rules);
+		const plan = scheduledRepos();
+		evaluateBackups(plan.repos, plan.staleHours);
 	});
 }

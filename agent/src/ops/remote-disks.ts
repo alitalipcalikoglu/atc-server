@@ -151,6 +151,17 @@ export function rcloneMountArgs(d: Rclone, dir: string, target: string, cache: s
 	];
 }
 
+/**
+ * systemd tries a few times in a row and stops; from there on the agent tries, less and less often
+ * (see `retryStoppedDisks`). Without a limit a server that refuses was asked twice a minute for good.
+ */
+const START_LIMIT = 'StartLimitIntervalSec=900\nStartLimitBurst=4';
+/** A unit written before there was a limit, brought up to date; null when it is. */
+export const withStartLimit = (unit: string): string | null =>
+	unit.includes('StartLimitIntervalSec=0\n')
+		? unit.replace('StartLimitIntervalSec=0', START_LIMIT)
+		: null;
+
 export function unitFile(d: RemoteDisk): string {
 	const dir = confDir(d.name);
 	const target = mountPath(d.name);
@@ -176,7 +187,7 @@ export function unitFile(d: RemoteDisk): string {
 Description=ATC remote disk ${d.name}
 Wants=network-online.target
 After=network-online.target
-StartLimitIntervalSec=0
+${START_LIMIT}
 
 [Service]
 ${service.join('\n')}
@@ -397,6 +408,7 @@ async function unitError(name: string): Promise<string | null> {
 }
 
 async function restartAndWait(name: string): Promise<void> {
+	retries.delete(name);
 	await systemctl(['reset-failed', unitName(name)]);
 	// --no-block and a poll of our own: the first failure is enough, systemd goes on trying
 	await systemctl(['restart', '--no-block', unitName(name)]);
@@ -441,6 +453,76 @@ function reachable(host: string, port: number): Promise<boolean> {
 	});
 }
 
+// ---- trying again --------------------------------------------------------------------------------
+const RETRY_FIRST_MS = 5 * 60_000;
+const RETRY_MAX_MS = 60 * 60_000;
+/** Minutes until the next try after `tries` that did not help: 5, 10, 20, 40, then every hour. */
+export const retryWait = (tries: number): number =>
+	Math.min(RETRY_FIRST_MS * 2 ** tries, RETRY_MAX_MS);
+
+/**
+ * The server answered and refused, or what was asked for is not there: trying again changes
+ * nothing, somebody has to. (Another host key, a wrong password or key, a share that is gone.)
+ */
+export const isLasting = (error: string | null): boolean =>
+	error !== null &&
+	/host key|knownhosts|known_hosts|REMOTE HOST IDENTIFICATION|unable to authenticate|permission denied|access denied|logon.?failure|mount error\((1|2|13)\)|InvalidAccessKeyId|SignatureDoesNotMatch|NoSuchBucket|\b(401|403)\b|unauthorized|invalid credentials/i.test(
+		error
+	);
+
+/** Disks systemd stopped trying: when the next try is (null: none, it needs a hand). */
+const retries = new Map<string, { tries: number; at: number | null }>();
+const retryAt = (name: string): string | null | undefined => {
+	const r = retries.get(name);
+	return r && (r.at === null ? null : new Date(r.at).toISOString());
+};
+
+/** Every minute: starts the disks whose time has come. */
+export async function retryStoppedDisks(now = Date.now()): Promise<void> {
+	const names = await remoteDiskNames();
+	for (const known of retries.keys()) if (!names.includes(known)) retries.delete(known);
+	for (const name of names) {
+		const r = await systemctl(['show', '-p', 'ActiveState', unitName(name)]);
+		if (/ActiveState=active/.test(r.stdout)) retries.delete(name);
+		if (!/ActiveState=failed/.test(r.stdout)) continue;
+		const known = retries.get(name);
+		if (known?.at === null) continue;
+		if (known && now < known.at!) continue;
+		const error = await unitError(name);
+		if (isLasting(error)) {
+			log.warn({ name, error }, 'remote disk refused, not tried again');
+			retries.set(name, { tries: known?.tries ?? 0, at: null });
+			continue;
+		}
+		if (known) {
+			await systemctl(['reset-failed', unitName(name)]);
+			await systemctl(['start', '--no-block', unitName(name)]);
+		}
+		const tries = known ? known.tries + 1 : 0;
+		retries.set(name, { tries, at: now + retryWait(tries) });
+	}
+}
+
+/** At the agent's start: units of earlier versions get the limit, and the minute look begins. */
+export async function watchRemoteDisks(): Promise<void> {
+	let changed = false;
+	for (const name of await remoteDiskNames()) {
+		const path = `${UNIT_DIR}/${unitName(name)}`;
+		const text = withStartLimit(await readFile(path, 'utf8').catch(() => ''));
+		if (text === null) continue;
+		await writeFile(path, text, { mode: 0o644 });
+		changed = true;
+	}
+	if (changed) await systemctl(['daemon-reload']);
+	setInterval(
+		() =>
+			void retryStoppedDisks().catch((err: unknown) =>
+				log.warn({ err }, 'remote disks not looked at')
+			),
+		60_000
+	).unref();
+}
+
 type SavedServer = { host: string; port: number; location: string };
 const savedServer = (name: string): Promise<SavedServer | null> =>
 	readFile(`${confDir(name)}/disk.json`, 'utf8').then(
@@ -470,7 +552,8 @@ async function statusOf(name: string): Promise<RemoteDiskStatus> {
 			state: trying ? 'connecting' : 'stopped',
 			...none,
 			pending,
-			error: await unitError(name)
+			error: await unitError(name),
+			...(trying ? {} : { retryAt: retryAt(name) })
 		};
 	}
 	const server = await savedServer(name);

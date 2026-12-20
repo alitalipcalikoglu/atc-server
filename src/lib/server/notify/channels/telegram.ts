@@ -21,7 +21,12 @@ export const telegram: ChannelAdapter<'telegram'> = {
 		try {
 			const res = await safeFetch(
 				`https://api.telegram.org/bot${config.botToken}/sendMessage`,
-				{ method: 'POST', headers: { 'content-type': 'application/json' }, body },
+				{
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body,
+					signal: ctx.signal
+				},
 				{ hostSuffixes: ['api.telegram.org'] }
 			);
 			let parsed: TgResponse | null = null;

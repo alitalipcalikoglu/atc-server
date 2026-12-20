@@ -14,6 +14,8 @@ import { heavyJobs } from '#lib/server/jobs.js';
 import { log } from '#lib/server/log.js';
 import { agentCallTimes, apiTimes, cacheHitRate, pageTimes } from '#lib/server/self-stats.js';
 import { getSetting, type SettingValue } from '#lib/server/settings.js';
+import { scheduleStates } from '#lib/server/schedule-ledger.js';
+import { uptimeQueue, type UptimeQueue } from '#lib/server/uptime.js';
 import { selfUsage } from '#lib/shared/node/self-usage.js';
 import type { MinuteFigures } from '#lib/shared/node/minute-window.js';
 import type { SelfUsage } from '#lib/shared/agent/ops.js';
@@ -39,6 +41,9 @@ export type SelfView = {
 	agentCalls: MinuteFigures;
 	cache: { hits: number; misses: number; pct: number | null };
 	dbCare: SettingValue<'db_care'> | null;
+	uptime: UptimeQueue;
+	/** The panel's own scheduled work: how many tasks, and those whose last run failed. */
+	tasks: { count: number; failed: { task: string; error: string | null }[] };
 	/** When the nightly care runs, `HH:MM`. */
 	careTime: string;
 	/** The last 24 hours in 15-minute averages. */
@@ -83,6 +88,7 @@ export async function loadSelf(db: Db = getDb()): Promise<SelfView> {
 		size(`${file}-wal`)
 	]);
 	const heavy = heavyJobs();
+	const states = scheduleStates(db);
 	return {
 		panel: selfUsage(),
 		agent: ping?.usage ?? null,
@@ -95,6 +101,13 @@ export async function loadSelf(db: Db = getDb()): Promise<SelfView> {
 		agentCalls: agentCallTimes.lastMinute,
 		cache: cacheHitRate(),
 		dbCare: getSetting('db_care', db) ?? null,
+		uptime: uptimeQueue(),
+		tasks: {
+			count: states.length,
+			failed: states
+				.filter((s) => s.status === 'failed')
+				.map((s) => ({ task: s.task, error: s.error?.slice(0, 120) ?? null }))
+		},
 		careTime: getNightly(db).maintenance,
 		history: selfHistory(db)
 	};

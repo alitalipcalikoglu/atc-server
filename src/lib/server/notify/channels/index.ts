@@ -5,7 +5,7 @@ import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { appName } from '#lib/brand.js';
 import { getSetting } from '#lib/server/settings.js';
 import type { ChannelRow } from '#lib/server/notify/events.js';
-import type { Sender } from '#lib/server/notify/outbox.js';
+import type { Delivery, Sender } from '#lib/server/notify/outbox.js';
 import {
 	channelConfigs,
 	type ChannelConfigs,
@@ -44,7 +44,7 @@ export async function sendTo(
 	configEnc: string,
 	m: Message,
 	context_?: ChannelContext,
-	deliveryId?: string
+	delivery?: Delivery
 ): Promise<SendResult> {
 	if (process.env.ATC_E2E_FAKE_STATS === '1') {
 		fakeSent.push({ kind, title: m.title });
@@ -52,7 +52,10 @@ export async function sendTo(
 			? { ok: false, error: 'failure' }
 			: { ok: true, detail: 'fake' };
 	}
-	const ctx = { ...(context_ ?? context()), ...(deliveryId ? { deliveryId } : {}) };
+	const ctx = {
+		...(context_ ?? context()),
+		...(delivery ? { deliveryId: delivery.id, signal: delivery.signal } : {})
+	};
 	switch (kind) {
 		case 'smtp':
 			return smtp.send(decryptConfig('smtp', configEnc), m, ctx);
@@ -68,4 +71,4 @@ export async function sendTo(
 }
 export const fakeSent: { kind: string; title: string }[] = [];
 export const sender: Sender = (channel: ChannelRow, m, delivery) =>
-	sendTo(channel.kind, channel.configEnc, m, undefined, delivery?.id);
+	sendTo(channel.kind, channel.configEnc, m, undefined, delivery);

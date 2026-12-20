@@ -19,6 +19,7 @@
 
 	import { diskKindLabels } from '#lib/remote-disk-labels.js';
 	import type { RemoteDiskView } from '#lib/remote-disks.js';
+	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import DiskUsage from '#lib/components/app/DiskUsage.svelte';
 	import RemoteDiskDialog from '#lib/components/disk/RemoteDiskDialog.svelte';
@@ -90,6 +91,13 @@
 	<div class="text-sm break-all text-muted-foreground">{diskKindLabels[d.kind]()} · {d.target}</div>
 	{#if d.state !== 'connected' && d.error}
 		<div class="text-sm break-words text-destructive">{d.error}</div>
+	{/if}
+	{#if d.state === 'stopped' && d.retryAt !== undefined}
+		<Muted>
+			{d.retryAt === null
+				? m.rdisk_no_retry()
+				: m.rdisk_retry_at({ time: formatDateTime(d.retryAt) })}
+		</Muted>
 	{/if}
 	<!-- the usage column is hidden on narrow screens -->
 	{#if d.totalBytes !== null}

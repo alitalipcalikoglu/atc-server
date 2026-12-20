@@ -55,7 +55,11 @@ describe('system adapter (fake seam)', () => {
 	});
 
 	it('summarizes the updates and reports one security package', async () => {
-		expect(await system.updatesSummary()).toEqual({ count: 4, security: 1 });
+		expect(await system.updatesSummary()).toEqual({
+			count: 4,
+			security: 1,
+			rebootRequired: expect.any(Boolean)
+		});
 	});
 
 	it('streams the upgrade as lines and counts it', async () => {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Notice from '#lib/components/app/Notice.svelte';
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
 	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -95,6 +96,15 @@
 			{r.snapshotId.slice(0, 8)}
 		</code>{:else}-{/if}
 {/snippet}
+
+{#if data.allHere}
+	<Notice tone="warn" title={m.backup_all_here_title()} testid="backups-all-here">
+		{m.backup_all_here_desc()}
+		<a class="underline underline-offset-4" href={href('/backups?tab=repository')}>
+			{m.backup_all_here_link()}
+		</a>
+	</Notice>
+{/if}
 
 {#if !data.installed}
 	<SectionCard

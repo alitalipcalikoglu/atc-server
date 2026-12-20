@@ -255,7 +255,9 @@ export const remoteDiskStatus = z.object({
 	availableBytes: nonNeg.nullable(),
 	/** Files written here that the remote side has not received yet. */
 	pending: nonNeg,
-	error: z.string().nullable()
+	error: z.string().nullable(),
+	/** A stopped disk: when it is tried again; null when it is not, because the server refuses it. */
+	retryAt: z.string().nullable().optional()
 });
 export type RemoteDiskStatus = z.infer<typeof remoteDiskStatus>;
 
@@ -1028,6 +1030,8 @@ export const ops = {
 			created: z.string(),
 			startedAt: z.string().nullable(),
 			exitCode: nonNeg.nullable(),
+			/** The kernel ended it because memory ran out. */
+			oomKilled: z.boolean().optional(),
 			restartPolicy: z.string(),
 			env: z.array(z.string()),
 			/** Environment defaults of the image the container was created from. */

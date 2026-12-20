@@ -4,6 +4,40 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.34.0] - 2026-12-20
+
+Bu sürüm, bir şey sessizce bozulduğunda haber verilmesini sağlar.
+
+### Eklenenler
+
+- Bir uygulama ya da kapsayıcı kendiliğinden durunca ya da sürekli yeniden başlayınca bildirim geliyor. Bildirimler > Kurallar sayfasındaki "Çökmeler" anahtarıyla kapatılabilir; elle durdurma bildirilmez.
+- Dış gözetim: healthchecks.io ya da Better Stack gibi bir hizmetin adresini ekleyin, panel onu her dakika çağırsın. Sunucu tümüyle kapanırsa size o hizmet haber verir.
+- Sessiz saatler: bu saatlerde kritik olmayan bildirimler bekletilir, süre bitince gönderilir.
+- Yeni bildirimler: panel bir süre kapalı kaldı, sunucunun DNS'i yanıt vermiyor, yedek 48 saattir alınmadı ya da başlayamadı, sunucu yeniden başlatma bekliyor, zamanlanmış bir iş arka arkaya başarısız oldu, izleme geride kalıyor.
+- Panel sayfası, bildirim gönderemeyen kanalları gösteriyor. Yedekler sayfası, bütün yedekler aynı sunucudaysa uyarıyor.
+- İzleme, ölçülemeyen süreyi ayrı gösteriyor. Sunucu sayfasındaki ATC Server kartı izleme kuyruğunu ve son çalışması başarısız olan zamanlanmış işleri gösteriyor.
+
+### Değişenler
+
+- Sunucunun kendi DNS'i yanıt vermediğinde izlenen siteler "çöktü" sayılmıyor, "ölçülemedi" sayılıyor; tek bir DNS uyarısı geliyor. Adı gerçekten silinmiş bir site yine bildiriliyor.
+- Çözülmemiş uyarılar yalnızca ilk anda değil, aralıklarla yeniden gönderiliyor.
+- Ajan ve servis uyarıları tek bir kaçırılmış yanıtla açılıp kapanmıyor.
+- Bağlanamayan uzak disk giderek seyrek deneniyor (5 dakikadan bir saate kadar). Sunucu parolayı, anahtarı ya da sunucu kimliğini reddederse denemeler duruyor ve bu söyleniyor; önceden 30 saniyede bir sonsuza kadar deneniyordu.
+- Servisler sayfası `wg-quick@wg0` ve `postgresql@16-main` gibi örnek adlı servisleri de gösteriyor; çöktüklerinde bildirim geliyor.
+
+### Düzeltilenler
+
+- Sunucunun DNS'i kısa süre yanıt vermediğinde bekleyen bildirimler "kalıcı hata" sayılıp hiç gönderilmiyor, tarayıcı bildirimi kayıtları da siliniyordu. Artık yeniden deneniyor; kayıt yalnızca tarayıcının hizmeti "yok" dediğinde siliniyor.
+- Takılan bir gönderimin bağlantısı süre dolunca gerçekten kapanıyor; aynı bildirimin ikinci denemesi birincisi bitmeden başlamıyor.
+- Otomatik güvenlik yamaları kapatılınca paket listesi de yenilenmiyor, panel hep "güncelleme yok" diyordu.
+- Gece bakımında veritabanı günlüğünün küçültülmesi paneli bekletmiyor; başka bir okuma yüzünden yapılamazsa yeniden deneniyor ve üç gece üst üste yapılamazsa söyleniyor.
+- Yarıda kalan bir Node indirmesi diskte artık bırakmıyor.
+
+### İç
+
+- Erişilebilirlik ve düzen taraması tek dosyada (`e2e/sweep.e2e.ts`): her sayfa ve her sekme, 800–1440 piksel ve telefon, ayrıca İngilizce arayüz. Taramada olmayan bir sayfa testi düşürür.
+- Ajanın günlük, kullanıcı ve Node sürümü işlemlerinin birim testleri.
+
 ## [1.33.2] - 2026-12-20
 
 Bu sürüm, sunucunun dışında kalmaya yol açabilen durumları kapatır.

@@ -272,8 +272,29 @@ export const uptimeCheck = sqliteTable('uptime_check', {
 	lastStatus: integer('last_status'),
 	lastMs: integer('last_ms'),
 	lastError: text('last_error'),
+	/**
+	 * The last run that said something about the target; null while off and after a change. A run
+	 * that could not (this server's DNS is down, the panel was off) leaves it, and the time since is
+	 * written down as not measured.
+	 */
+	measuredAt: text('measured_at'),
+	/** How long the last run waited in the queue before it started. */
+	delayMs: integer('delay_ms'),
 	createdAt: text('created_at').notNull()
 });
+
+/** A stretch in which a check was on but did not run: neither up nor down, shown as not measured. */
+export const uptimeGap = sqliteTable(
+	'uptime_gap',
+	{
+		checkId: text('check_id')
+			.notNull()
+			.references(() => uptimeCheck.id, { onDelete: 'cascade' }),
+		fromAt: text('from_at').notNull(),
+		toAt: text('to_at').notNull()
+	},
+	(t) => [primaryKey({ columns: [t.checkId, t.fromAt] }), index('uptime_gap_to_idx').on(t.toAt)]
+);
 
 /** One run of an uptime check; kept 30 days. */
 export const uptimeSample = sqliteTable(

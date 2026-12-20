@@ -19,8 +19,10 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
+	import type { HeartbeatState } from '#lib/server/notify/heartbeat.js';
+	import HeartbeatCard from './HeartbeatCard.svelte';
 
-	let { rules }: { rules: NotifyRules } = $props();
+	let { rules, heartbeat }: { rules: NotifyRules; heartbeat: HeartbeatState } = $props();
 
 	const labels: Record<
 		RuleNumber,
@@ -66,6 +68,7 @@
 		}
 	};
 	const flags: { flag: RuleFlag; label: () => string; desc: () => string }[] = [
+		{ flag: 'notifyCrashes', label: m.notif_flag_crashes, desc: m.notif_flag_crashes_desc },
 		{ flag: 'notifyDeploys', label: m.notif_flag_deploys, desc: m.notif_flag_deploys_desc },
 		{ flag: 'notifyBackups', label: m.notif_flag_backups, desc: m.notif_flag_backups_desc },
 		{
@@ -88,12 +91,20 @@
 		failedLogins: ''
 	});
 	let language = $state('tr');
+	let quietFrom = $state('');
+	let quietTo = $state('');
+	const hours = Array.from({ length: 24 }, (_, h) => ({
+		value: String(h),
+		label: `${String(h).padStart(2, '0')}:00`
+	}));
 	const send = new FormSubmit({ onok: () => toast.success(m.notif_rules_saved()) });
 
 	// the saved rules refresh the form
 	$effect(() => {
 		for (const k of RULE_NUMBERS) values[k] = String(rules[k]);
 		language = rules.language;
+		quietFrom = rules.quietFrom === null ? '' : String(rules.quietFrom);
+		quietTo = rules.quietTo === null ? '' : String(rules.quietTo);
 	});
 </script>
 
@@ -136,6 +147,25 @@
 				]}
 				bind:value={language}
 			/>
+			<SelectField
+				id="rule-quiet-from"
+				name="quietFrom"
+				label={m.notif_rule_quiet_from()}
+				help={m.notif_rule_quiet_help()}
+				error={send.fieldErrors.quietFrom}
+				options={[{ value: '', label: m.notif_rule_quiet_off() }, ...hours]}
+				bind:value={quietFrom}
+			/>
+			{#if quietFrom !== ''}
+				<SelectField
+					id="rule-quiet-to"
+					name="quietTo"
+					label={m.notif_rule_quiet_to()}
+					error={send.fieldErrors.quietTo}
+					options={hours}
+					bind:value={quietTo}
+				/>
+			{/if}
 		</div>
 		<div class="flex justify-end">
 			<LoadingButton type="submit" loading={send.busy} class="tap">{m.action_save()}</LoadingButton>
@@ -157,3 +187,5 @@
 		/>
 	{/each}
 </SectionCard>
+
+<HeartbeatCard state={heartbeat} />

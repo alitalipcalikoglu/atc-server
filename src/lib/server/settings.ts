@@ -108,6 +108,7 @@ export const settingSchemas = {
 	db_care: z.object({
 		at: z.iso.datetime(),
 		checkpointed: z.number(),
+		busyNights: z.number().default(0),
 		freed: z.number(),
 		check: z.string().nullable(),
 		ms: z.object({
@@ -137,11 +138,18 @@ export const settingSchemas = {
 		notifyDeploys: z.boolean().default(true),
 		notifyBackups: z.boolean().default(true),
 		notifySecurityUpdates: z.boolean().default(true),
+		/** Apps and containers that stopped on their own or keep restarting. */
+		notifyCrashes: z.boolean().default(true),
+		/** Messages that are not critical wait between these hours (local time); both set or neither. */
+		quietFrom: z.number().int().min(0).max(23).nullable().default(null),
+		quietTo: z.number().int().min(0).max(23).nullable().default(null),
 		/** Language of the text the channels send. */
 		language: z.enum(['tr', 'en']).default('tr')
 	}),
 	/** Encrypted JSON { publicKey, privateKey } for web push. */
 	vapid_keys_enc: z.string().min(1),
+	/** Encrypted address of an outside watcher the panel calls every minute (notify/heartbeat.ts). */
+	heartbeat_url_enc: z.string().min(1),
 	/** WireGuard: set when the VPN was set up. The private key is encrypted with APP_KEY. */
 	vpn: z.object({
 		enabled: z.boolean(),

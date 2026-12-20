@@ -15,6 +15,7 @@ export type BackupRepo = {
 	name: string;
 	/** Part of the scheduled backups and checks. */
 	scheduled: boolean;
+	createdAt: string;
 	spec: ResticRepo;
 };
 
@@ -35,7 +36,15 @@ export function defaultName(spec: ResticRepo): string {
 function parse(row: typeof table.$inferSelect): BackupRepo[] {
 	try {
 		const spec = resticRepo.parse(JSON.parse(decryptSecret(row.configEnc)));
-		return [{ id: row.id, name: row.name || defaultName(spec), scheduled: row.scheduled, spec }];
+		return [
+			{
+				id: row.id,
+				name: row.name || defaultName(spec),
+				scheduled: row.scheduled,
+				createdAt: row.createdAt,
+				spec
+			}
+		];
 	} catch (e) {
 		log.error({ err: e, id: row.id }, 'backup repository setting unreadable');
 		return [];

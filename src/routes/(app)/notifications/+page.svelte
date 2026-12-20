@@ -27,8 +27,8 @@
 	{#snippet children(t: keyof typeof tabLabels)}
 		{#if t === 'channels' && data.channels}
 			<ChannelsTab channels={data.channels} bind:active />
-		{:else if t === 'rules' && data.rules}
-			<RulesTab rules={data.rules} />
+		{:else if t === 'rules' && data.rules && data.heartbeat}
+			<RulesTab rules={data.rules} heartbeat={data.heartbeat} />
 		{:else if t === 'events' && data.events}
 			<EventsTab events={data.events} severity={data.severity} bind:active />
 		{:else if t === 'browser' && data.push}

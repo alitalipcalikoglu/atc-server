@@ -9,6 +9,16 @@ import type { AutoUpdates } from './types.ts';
 
 const PROGRAM = '/usr/bin/unattended-upgrade';
 const AUTO_UPGRADES = '/etc/apt/apt.conf.d/20auto-upgrades';
+/**
+ * The package lists are read every day whether or not patches install on their own: without it the
+ * panel counted updates on an old list and said there were none.
+ */
+export const periodicConf = (enabled: boolean): string =>
+	`APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "${enabled ? '1' : '0'}";\n`;
+/** Patches were switched off by an earlier version, which switched the lists off with them. */
+export const listsOff = (text: string): boolean =>
+	/Update-Package-Lists\s+"0"/.test(text) && /Unattended-Upgrade\s+"0"/.test(text);
+
 export function parseAutoUpgrades(text: string): boolean {
 	return /APT::Periodic::Unattended-Upgrade\s+"1"/.test(text);
 }
@@ -47,8 +57,13 @@ const patchTime = (): Promise<string | null> =>
 		() => null
 	);
 
+async function keepLists(): Promise<void> {
+	if (listsOff(await read(AUTO_UPGRADES))) await write(AUTO_UPGRADES, periodicConf(false));
+}
+
 export const unattendedUpgrades: AutoUpdates = {
 	state: async () => {
+		await keepLists();
 		const [auto, installed, conf, next, last, time] = await Promise.all([
 			read(AUTO_UPGRADES),
 			exists(PROGRAM),
@@ -82,11 +97,7 @@ export const unattendedUpgrades: AutoUpdates = {
 	setEnabled: async (enabled) => {
 		if (!(await exists(PROGRAM)))
 			throw new AgentError('not_found', 'unattended-upgrades is not installed');
-		const v = enabled ? '1' : '0';
-		await write(
-			AUTO_UPGRADES,
-			`APT::Periodic::Update-Package-Lists "${v}";\nAPT::Periodic::Unattended-Upgrade "${v}";\n`
-		);
+		await write(AUTO_UPGRADES, periodicConf(enabled));
 	},
 	setSchedule: async ({ time, reboot, rebootTime }) => {
 		await write(TIMER_CONF, timerConf(time));

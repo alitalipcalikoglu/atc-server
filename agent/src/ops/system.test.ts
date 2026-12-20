@@ -9,7 +9,13 @@ import {
 	dmiValue,
 	parseTimedatectl
 } from './system.ts';
-import { parseAutoReboot, parseAutoUpgrades, parseTimerNext } from '../os/unattended-upgrades.ts';
+import {
+	listsOff,
+	parseAutoReboot,
+	parseAutoUpgrades,
+	parseTimerNext,
+	periodicConf
+} from '../os/unattended-upgrades.ts';
 import { parseSupportDates } from '../os/distro-info.ts';
 
 describe('parseMounts', () => {
@@ -148,6 +154,16 @@ describe('parseProcSwaps and parseAutoUpgrades', () => {
 		expect(parseProcSwaps('')).toEqual({ totalBytes: 0, usedBytes: 0, file: null });
 		expect(parseAutoUpgrades('APT::Periodic::Unattended-Upgrade "1";')).toBe(true);
 		expect(parseAutoUpgrades('APT::Periodic::Unattended-Upgrade "0";')).toBe(false);
+	});
+	// switching the patches off stopped the daily read of the lists too: "0 updates" for good
+	it('keeps reading the package lists while patches are off', () => {
+		expect(periodicConf(false)).toContain('Update-Package-Lists "1"');
+		expect(parseAutoUpgrades(periodicConf(false))).toBe(false);
+		expect(parseAutoUpgrades(periodicConf(true))).toBe(true);
+		expect(
+			listsOff('APT::Periodic::Update-Package-Lists "0";\nAPT::Periodic::Unattended-Upgrade "0";\n')
+		).toBe(true);
+		expect(listsOff(periodicConf(false))).toBe(false);
 	});
 	it('reads whether patches restart the server and when the next run is', () => {
 		expect(parseAutoReboot('Unattended-Upgrade::Automatic-Reboot "true";')).toBe(true);

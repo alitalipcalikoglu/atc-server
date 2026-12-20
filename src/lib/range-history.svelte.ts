@@ -3,7 +3,7 @@
 import { track } from '#lib/loading.svelte.js';
 import type { MetricRow } from '#lib/components/app/MetricChart.svelte';
 
-type Answer = { points: MetricRow[]; percent?: number | null };
+type Answer = { points: MetricRow[]; percent?: number | null; unmeasuredMs?: number };
 
 export class RangeHistory<R extends string> {
 	/** The range the user chose: the buttons follow it at once. */

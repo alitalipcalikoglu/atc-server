@@ -28,7 +28,7 @@
 	import ViewDialog from '#lib/components/app/ViewDialog.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 	import { act } from '#lib/action-url.js';
-	import { formatDateTime } from '#lib/format.js';
+	import { formatDateTime, formatDuration } from '#lib/format.js';
 	import { RowActions } from '#lib/row-actions.svelte.js';
 	import {
 		keptRanges,
@@ -63,6 +63,8 @@
 	let viewing = $state<UptimeView | null>(null);
 	const history = new RangeHistory<UptimeHistoryRange>('24h');
 	const source = (c: UptimeView): string => `/api/uptime/${encodeURIComponent(c.id)}`;
+	/** Time in the range shown that the monitor was on but measured nothing. */
+	const unmeasured = $derived(history.shown?.unmeasuredMs ?? 0);
 
 	const stateText = (c: UptimeView): string =>
 		!c.targetOn
@@ -80,12 +82,14 @@
 	const verbs = new RowActions();
 	const runNow = (c: UptimeView) =>
 		verbs.run('run', { id: c.id }, (data) =>
-			data.up
-				? m.uptime_run_up({ name: c.name, ms: Number(data.ms) })
-				: m.uptime_run_down({
-						name: c.name,
-						error: typeof data.error === 'string' ? data.error : ''
-					})
+			data.unmeasured
+				? m.uptime_run_unmeasured({ name: c.name })
+				: data.up
+					? m.uptime_run_up({ name: c.name, ms: Number(data.ms) })
+					: m.uptime_run_down({
+							name: c.name,
+							error: typeof data.error === 'string' ? data.error : ''
+						})
 		);
 	const toggle = (c: UptimeView) =>
 		verbs.run('toggle', { id: c.id, on: String(!c.enabled) }, () =>
@@ -116,10 +120,13 @@
 	</RowTitle>
 	<div class="min-w-0 text-sm wrap-anywhere text-muted-foreground">
 		<span class="font-mono">{c.url}</span>
-		{#if c.enabled && c.state === 'down' && c.lastError}
+		{#if c.enabled && (c.state === 'down' || c.unmeasuredNow) && c.lastError}
 			<span>· {c.lastError}</span>
 		{/if}
 	</div>
+	{#if c.enabled && c.unmeasuredMs >= 60_000}
+		<Muted>{m.uptime_unmeasured_day({ duration: formatDuration(c.unmeasuredMs / 1000) })}</Muted>
+	{/if}
 {/snippet}
 
 {#snippet dayCell(c: UptimeView)}{percent(c.percent['24h'])}{/snippet}
@@ -260,6 +267,10 @@
 						value: percent(history.shown?.percent ?? null)
 					})}
 				</span>
+				<!-- keeps its place when there is none, so another range does not move the charts -->
+				<Muted as="span" class={unmeasured < 60_000 ? 'invisible' : undefined}>
+					{m.uptime_unmeasured({ duration: formatDuration(unmeasured / 1000) })}
+				</Muted>
 				{#if viewing.since}
 					<Muted as="span">
 						{m.uptime_since({ state: stateText(viewing), time: formatDateTime(viewing.since) })}

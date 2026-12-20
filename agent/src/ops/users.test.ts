@@ -1,0 +1,93 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const host = vi.hoisted(() => ({
+	passwd: '',
+	calls: [] as string[][],
+	lastAdmin: null as string | null
+}));
+vi.mock('node:fs/promises', async (actual) => {
+	const real = await actual<typeof import('node:fs/promises')>();
+	return {
+		...real,
+		readFile: (path: string, ...rest: never[]) =>
+			path === '/etc/passwd' ? Promise.resolve(host.passwd) : real.readFile(path, ...rest)
+	};
+});
+vi.mock('../exec.ts', () => ({
+	exec: (cmd: string, args: string[]) => {
+		host.calls.push([cmd, ...args]);
+		if (cmd === 'useradd')
+			host.passwd += `${args.at(-1)}:x:998:997::${args[args.indexOf('--home-dir') + 1]}:/usr/sbin/nologin\n`;
+		return Promise.resolve({ code: 0, stdout: '', stderr: '' });
+	}
+}));
+vi.mock('./security.ts', () => ({
+	keepSomebodyIn: ({ removeAdmin }: { removeAdmin: string }) =>
+		removeAdmin === host.lastAdmin
+			? Promise.reject(new Error('nobody could sign in'))
+			: Promise.resolve()
+}));
+
+import { callOp } from './op-call.ts';
+import { parsePasswd } from './users.ts';
+
+beforeEach(() => {
+	host.calls = [];
+	host.lastAdmin = null;
+	host.passwd =
+		'root:x:0:0:root:/root:/bin/bash\nali:x:1000:1000:Ali,,,:/home/ali:/bin/bash\nnobody:x:65534:65534::/:/usr/sbin/nologin\nbroken line\n';
+});
+
+const account = {
+	name: 'atc-app-shop',
+	home: '/srv/apps/shop',
+	shell: '/usr/sbin/nologin',
+	system: true
+} as const;
+
+describe('users', () => {
+	it('tells people from system accounts and skips broken lines', () => {
+		expect(parsePasswd(host.passwd).map((u) => [u.name, u.system])).toEqual([
+			['root', true],
+			['ali', false],
+			['nobody', true]
+		]);
+	});
+
+	it('makes an account with its own group and gives back its ids', async () => {
+		expect(await callOp('users.create', account)).toEqual({ ok: true, uid: 998, gid: 997 });
+		const [add] = host.calls;
+		expect(add).toEqual(expect.arrayContaining(['useradd', '--system', '--user-group']));
+		// a name is never read as an option
+		expect(add!.slice(-2)).toEqual(['--', 'atc-app-shop']);
+	});
+
+	it('refuses a name that is taken or belongs to the system', async () => {
+		await expect(callOp('users.create', { ...account, name: 'ali' })).rejects.toThrow(/already/);
+		for (const name of ['root', 'atc-panel', 'caddy', 'sshd'])
+			await expect(callOp('users.create', { ...account, name }), name).rejects.toThrow(/reserved/);
+		expect(host.calls).toEqual([]);
+	});
+
+	it('ends the processes of an account before deleting it, the home only when asked', async () => {
+		await callOp('users.delete', { name: 'ali', removeHome: false });
+		expect(host.calls).toEqual([
+			['pkill', '-KILL', '-u', 'ali'],
+			['userdel', '--', 'ali']
+		]);
+		host.calls = [];
+		await callOp('users.delete', { name: 'ali', removeHome: true });
+		expect(host.calls[1]).toEqual(['userdel', '--remove', '--', 'ali']);
+	});
+
+	it('touches nothing when the account is the last that can sign in, or reserved', async () => {
+		host.lastAdmin = 'ali';
+		await expect(callOp('users.delete', { name: 'ali', removeHome: true })).rejects.toThrow(
+			/nobody could sign in/
+		);
+		await expect(callOp('users.delete', { name: 'root', removeHome: false })).rejects.toThrow(
+			/reserved/
+		);
+		expect(host.calls).toEqual([]);
+	});
+});

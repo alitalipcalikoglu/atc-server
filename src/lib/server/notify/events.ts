@@ -2,7 +2,7 @@
 // closes it and announces the recovery, `notify(kind)` is a one-shot. Every announcement becomes
 // outbox rows for the channels whose filter matches; the outbox worker delivers them.
 import { deleteInChunks } from '#lib/server/db/chunked.js';
-import { and, count, desc, eq, ne, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, lte, ne, sql } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import {
 	notificationChannel,
@@ -51,6 +51,27 @@ export function matchingChannels(
 	});
 }
 
+/**
+ * When a message may go out: at once, or at the end of the quiet hours. Critical ones and the test
+ * of a channel never wait.
+ */
+export function sendAt(
+	m: Pick<Message, 'kind' | 'severity'>,
+	rules: Pick<NotifyRules, 'quietFrom' | 'quietTo'>,
+	now: Date
+): Date {
+	const { quietFrom: from, quietTo: to } = rules;
+	if (from === null || to === null || from === to) return now;
+	if (m.severity === 'critical' || m.kind === 'test') return now;
+	const hour = now.getHours();
+	const quiet = from < to ? hour >= from && hour < to : hour >= from || hour < to;
+	if (!quiet) return now;
+	const end = new Date(now);
+	end.setHours(to, 0, 0, 0);
+	if (end <= now) end.setDate(end.getDate() + 1);
+	return end;
+}
+
 export function enqueue(
 	db: Db,
 	m: Message,
@@ -60,13 +81,14 @@ export function enqueue(
 ): number {
 	const targets = matchingChannels(channels, m);
 	if (!targets.length) return 0;
+	const nextAt = sendAt(m, getRules(db), now).toISOString();
 	db.insert(notificationOutbox)
 		.values(
 			targets.map((c) => ({
 				channelId: c.id,
 				eventId,
 				payload: JSON.stringify(m),
-				nextAt: now.toISOString(),
+				nextAt,
 				createdAt: now.toISOString()
 			}))
 		)
@@ -150,6 +172,61 @@ export function fire(
 	enqueue(db, toMessage(event, 'firing', now), event.id, now);
 	log.warn({ kind, key, severity: input.severity }, renderText(input.title, 'en'));
 	return { event, announced: true };
+}
+
+/**
+ * Alerts about a state that lasts until somebody or something ends it. Most are fired once, when
+ * the state changes, so their reminders come from here.
+ */
+const LASTING: EventKind[] = [
+	'agent.down',
+	'dns.down',
+	'disk.high',
+	'disk.disconnected',
+	'app.disk',
+	'app.memory',
+	'app.crashed',
+	'container.crashed',
+	'cpu.high',
+	'memory.high',
+	'service.failed',
+	'site.down',
+	'uptime.late',
+	'cert.late',
+	'cert.failed',
+	'backup.missed',
+	'db.integrity',
+	'schedule.failed'
+];
+
+/** Announces again every lasting alert whose repeat time passed; returns how many. */
+export function repeatOpen(deps: { db?: Db; now?: Clock } = {}): number {
+	const db = deps.db ?? getDb();
+	const now = (deps.now ?? (() => new Date()))();
+	const { repeatMinutes } = getRules(db);
+	if (repeatMinutes <= 0) return 0;
+	const due = db
+		.select()
+		.from(notificationEvent)
+		.where(
+			and(
+				eq(notificationEvent.state, 'firing'),
+				inArray(notificationEvent.kind, LASTING),
+				lte(
+					notificationEvent.lastNotifiedAt,
+					new Date(now.getTime() - repeatMinutes * 60_000).toISOString()
+				)
+			)
+		)
+		.all();
+	for (const e of due) {
+		db.update(notificationEvent)
+			.set({ lastNotifiedAt: now.toISOString() })
+			.where(eq(notificationEvent.id, e.id))
+			.run();
+		enqueue(db, toMessage(e, 'firing', now), e.id, now);
+	}
+	return due.length;
 }
 
 /** Closes an open event and announces the recovery; a no-op when nothing is open. */

@@ -20,7 +20,7 @@ import {
 	uptimeHour
 } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
-import { setSetting } from '#lib/server/settings.js';
+import { getSetting, setSetting } from '#lib/server/settings.js';
 import { pruneSelf } from '#lib/server/self.js';
 import { applyLogLimits } from '#lib/server/log-maintenance.js';
 import {
@@ -292,7 +292,9 @@ export function registerMaintenance(db: Db = getDb()): void {
 			log.warn({ err: (err as Error).message }, 'self samples not pruned')
 		);
 		try {
-			const care = await careForDb(getDb());
+			const care = await careForDb(getDb(), new Date(), {
+				busyNights: getSetting('db_care')?.busyNights ?? 0
+			});
 			// the times are kept for the Server page: a step that held the event loop long is seen
 			setSetting('db_care', { at: new Date().toISOString(), ...care });
 			log.info(care, 'maintenance database');

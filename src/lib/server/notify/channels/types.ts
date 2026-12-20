@@ -60,6 +60,8 @@ export type ChannelContext = {
 	language: 'tr' | 'en';
 	/** The outbox delivery's id, the same on every retry (absent for a one-off test send). */
 	deliveryId?: string;
+	/** Ends the send: its connection is closed. */
+	signal?: AbortSignal;
 };
 export type ChannelAdapter<K extends keyof ChannelConfigs> = {
 	send(config: ChannelConfigs[K], message: Message, ctx: ChannelContext): Promise<SendResult>;

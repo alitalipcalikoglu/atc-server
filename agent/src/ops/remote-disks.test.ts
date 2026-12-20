@@ -10,7 +10,10 @@ import {
 	rcloneConf,
 	rcloneMountArgs,
 	unitArg,
-	unitFile
+	isLasting,
+	retryWait,
+	unitFile,
+	withStartLimit
 } from './remote-disks.ts';
 
 type Of<K extends RemoteDisk['kind']> = Extract<RemoteDisk, { kind: K }>;
@@ -38,7 +41,8 @@ describe('remote disks', () => {
 			const text = unitFile(d);
 			expect(text).not.toContain('se,cr');
 			expect(text).not.toContain('TOPSECRET');
-			expect(text).toContain('StartLimitIntervalSec=0');
+			expect(text).toContain('StartLimitIntervalSec=900\nStartLimitBurst=4\n');
+			expect(withStartLimit(text)).toBeNull();
 		}
 		expect(mountArgs(smb, '/d', '/mnt/media').join(' ')).toContain('credentials=/d/credentials');
 	});
@@ -121,5 +125,35 @@ describe('mount table', () => {
 		expect(mountsWithin(points, '/mnt')).toEqual(['/mnt/a b']);
 		expect(mountsWithin(points, '/mnt/a')).toEqual([]);
 		expect(mountsWithin(points, '/home')).toEqual([]);
+	});
+});
+
+// a server that refused was asked every 30 seconds for good: hundreds of failed logins a day
+describe('a disk that does not come up', () => {
+	it('is tried less and less often', () => {
+		expect([0, 1, 2, 3, 4, 20].map((n) => retryWait(n) / 60_000)).toEqual([5, 10, 20, 40, 60, 60]);
+	});
+	it('is not tried again when the server refuses', () => {
+		for (const e of [
+			"couldn't connect SSH: ssh: handshake failed: knownhosts: key mismatch",
+			'ssh: unable to authenticate, attempted methods [none password]',
+			'mount error(13): Permission denied',
+			'InvalidAccessKeyId: The AWS Access Key Id you provided does not exist',
+			'mount.nfs: access denied by server while mounting nas:/x'
+		])
+			expect(isLasting(e), e).toBe(true);
+		for (const e of [
+			'dial tcp 10.0.0.9:22: connect: no route to host',
+			'mount error(113): could not connect to 10.0.0.9',
+			'mount.nfs: Connection timed out',
+			null
+		])
+			expect(isLasting(e), String(e)).toBe(false);
+	});
+	it('units of earlier versions get the limit', () => {
+		const old = '[Unit]\nDescription=x\nStartLimitIntervalSec=0\n\n[Service]\nRestartSec=30\n';
+		expect(withStartLimit(old)).toBe(
+			'[Unit]\nDescription=x\nStartLimitIntervalSec=900\nStartLimitBurst=4\n\n[Service]\nRestartSec=30\n'
+		);
 	});
 });

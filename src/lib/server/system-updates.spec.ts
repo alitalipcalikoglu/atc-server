@@ -32,7 +32,11 @@ describe('apt updates cache', () => {
 	it('serves the services tab and the home tile from one agent call', async () => {
 		call.mockResolvedValue(updates(2));
 		expect((await listUpdates(false)).packages).toHaveLength(2);
-		expect(await updatesSummary()).toEqual({ count: 2, security: 1 });
+		expect(await updatesSummary()).toEqual({
+			count: 2,
+			security: 1,
+			rebootRequired: expect.any(Boolean)
+		});
 		expect((await listUpdates(false)).packages).toHaveLength(2);
 		expect(call).toHaveBeenCalledTimes(1);
 		expect(call.mock.calls[0][1]).toEqual({ refresh: false });
@@ -43,11 +47,15 @@ describe('apt updates cache', () => {
 		await listUpdates(false);
 		expect((await listUpdates(true)).packages).toHaveLength(3);
 		expect(call.mock.calls[1][1]).toEqual({ refresh: true });
-		expect(await updatesSummary()).toEqual({ count: 3, security: 1 });
+		expect(await updatesSummary()).toEqual({
+			count: 3,
+			security: 1,
+			rebootRequired: expect.any(Boolean)
+		});
 		expect(call).toHaveBeenCalledTimes(2);
 		expect(bustScope('services')).toContain('packages.updates');
 		call.mockResolvedValueOnce(updates(0));
-		expect(await updatesSummary()).toEqual({ count: 0, security: 0 });
+		expect(await updatesSummary()).toEqual({ count: 0, security: 0, rebootRequired: false });
 		expect(call).toHaveBeenCalledTimes(3);
 	});
 });

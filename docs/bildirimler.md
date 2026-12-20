@@ -10,6 +10,24 @@ Bu belge, panelin bildirimleri kanallara (e-posta, Telegram, webhook, ntfy, tara
 - Bir kanalın kendi bildirimleri eskiden yeniye, birer birer gider. Başarısız olan bir bildirim yeniden denenmeyi beklerken daha yeni bildirimler ondan önce ulaşabilir; kesin sıra için `at` alanına bakın.
 - Tek bir gönderim en fazla 90 saniye sürebilir; webhook ve ntfy istekleri 10 saniyede yanıt bekler. Yanıt gelmezse gönderim başarısız sayılır ve yeniden denenir.
 - Yeniden deneme aralıkları: 1 dakika, 5 dakika, 15 dakika, 1 saat, 6 saat. Bundan sonra kayıt teslim edilemedi olarak kalır ve kanalın yanında hata gösterilir. "Yeniden dene" düğmesi kayıtları tekrar sıraya koyar.
+- Süresi dolan bir gönderimin bağlantısı kapatılır. Aynı bildirimin yeni denemesi, öncekinin kapanmasını bekler.
+- Sunucunun DNS'i yanıt vermiyorsa gönderim geçici hata sayılır ve yeniden denenir.
+
+## Ne zaman gönderilir
+
+- **Sessiz saatler** (Bildirimler > Kurallar) açıksa kritik olmayan bildirimler o saatlerde bekletilir ve süre bitince gider. Kritik bildirimler beklemez.
+- Çözülmemiş bir uyarı aralıklarla yeniden gönderilir; çözülünce durur.
+- **Çökmeler** anahtarı açıkken, kendiliğinden duran ya da sürekli yeniden başlayan uygulama ve kapsayıcılar bildirilir. Panelden ya da elle durdurulanlar bildirilmez.
+
+## Dış gözetim
+
+Sunucu tümüyle kapanırsa panel hiçbir şey gönderemez. Bunun için dışarıdan bakan bir hizmet gerekir:
+
+1. healthchecks.io, Better Stack ya da benzeri bir hizmette bir dakikalık bir "kalp atışı" (heartbeat) kontrolü aç.
+2. Verdiği `https://` adresini Bildirimler > Kurallar sayfasındaki **Dış gözetim** kartına yaz. Panel adresi kaydederken bir kez çağırır.
+3. Hizmette, çağrı gelmeyince sana nasıl haber vereceğini ayarla.
+
+Panel adresi her dakika çağırır; adresten başka bir şey göndermez. Adres şifreli saklanır. Panel 5 dakikadan uzun kapalı kaldıysa, açılınca ne kadar kapalı kaldığını ayrıca bildirir.
 
 ## En az bir kez teslim
 

@@ -17,17 +17,29 @@ export function parseJsonArray<T>(text: string): T[] {
 	return Array.isArray(v) ? (v as T[]) : [];
 }
 
+/**
+ * Instances of a template (`wg-quick@wg0`, `postgresql@16-main`) are services like any other; left
+ * out are the ones the system itself starts by the dozen (logins, consoles, file system checks).
+ * One of those that failed is shown all the same.
+ */
+const SYSTEM_INSTANCE =
+	/^(user|user-runtime-dir|getty|serial-getty|console-getty|container-getty|autovt|modprobe|lvm2-pvscan|ifup|systemd-[a-z-]+|dbus-[^@]*)@/;
+const isListed = (u: ListedUnit): boolean =>
+	u.unit.endsWith('.service') &&
+	(!SYSTEM_INSTANCE.test(u.unit) || u.active === 'failed' || u.sub === 'failed');
+
 export function mergeServices(units: ListedUnit[], files: UnitFile[]) {
 	const enabled = new Map(files.map((f) => [f.unit_file, f.state]));
 	return units
-		.filter((u) => u.unit.endsWith('.service') && !u.unit.includes('@'))
+		.filter(isListed)
 		.map((u) => ({
 			name: u.unit,
 			description: u.description,
 			load: u.load,
 			active: u.active,
 			sub: u.sub,
-			enabled: enabled.get(u.unit) ?? 'unknown'
+			enabled:
+				enabled.get(u.unit) ?? enabled.get(u.unit.replace(/@.*(?=\.service$)/, '@')) ?? 'unknown'
 		}))
 		.sort((a, b) => a.name.localeCompare(b.name));
 }

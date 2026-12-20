@@ -8,13 +8,14 @@ import { log } from '#lib/server/log.js';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { publishScopes } from '#lib/server/live.js';
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { listApps, type AppRow } from '#lib/server/apps.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { uptimeCheck, uptimeHour, uptimeSample } from '#lib/server/db/schema.js';
-import { fire, resolve } from '#lib/server/notify/events.js';
+import { uptimeCheck, uptimeGap, uptimeHour, uptimeSample } from '#lib/server/db/schema.js';
+import { fire, isOpen, resolve } from '#lib/server/notify/events.js';
 import { safeFetch } from '#lib/server/notify/safe-fetch.js';
+import { NameError, resolverWorks } from '#lib/server/names.js';
 import { listSites, parseDomains, type SiteRow } from '#lib/server/sites.js';
 import {
 	UPTIME_DOWN_AFTER,
@@ -31,19 +32,18 @@ export type ProbeResult = {
 	status: number | null;
 	ms: number;
 	error: EventText | null;
+	/** The run says nothing about the target (no name server answers this server). */
+	unmeasured?: true;
 };
 export type Prober = (check: UptimeCheckRow) => Promise<ProbeResult>;
 
-/** Failures in a row before a target counts as down (one lost request is not an outage). */
 /** Checks run side by side: this many normally... */
 export const UPTIME_PARALLEL = 6;
 /**
  * ...and up to this many while a long queue waits (many targets, or targets that do not answer and
- * hold a worker for their whole timeout). A probe in flight is one socket and a few kilobytes; the
- * cap stays below the name lookup queue (MAX_WAITING_LOOKUPS), so a burst never fails a check
- * because too many names wait.
+ * hold a worker for their whole timeout). A probe in flight is one socket and a few kilobytes.
  */
-export const UPTIME_MAX_PARALLEL = 24;
+export const UPTIME_MAX_PARALLEL = 100;
 /** One more worker for every this many checks waiting or running, between the two limits. */
 const CHECKS_PER_WORKER = 5;
 
@@ -125,7 +125,7 @@ export function syncChecks(db: Db = getDb()): void {
 				url,
 				urlCustom,
 				targetOn: t.on,
-				...(reset ? { state: 'unknown' as const, failures: 0, since: null } : {})
+				...(reset ? { state: 'unknown' as const, failures: 0, since: null, measuredAt: null } : {})
 			})
 			.where(eq(uptimeCheck.id, id))
 			.run();
@@ -300,6 +300,8 @@ export function updateCheck(input: CheckInput, db: Db = getDb()): void {
 			url,
 			urlCustom: auto !== null && url !== auto,
 			...(url !== row.url ? { state: 'unknown' as const, failures: 0, since: null } : {}),
+			// what the old address or interval left unmeasured says nothing about the new one
+			...(url !== row.url || input.interval !== row.intervalMin ? { measuredAt: null } : {}),
 			intervalMin: input.interval,
 			downAfter: input.downAfter,
 			timeoutMs: input.timeout * 1000,
@@ -315,7 +317,11 @@ export function setCheckEnabled(id: string, on: boolean, db: Db = getDb()): void
 	const row = getCheck(id, db);
 	if (!row) return;
 	db.update(uptimeCheck)
-		.set(on ? { enabled: true } : { enabled: false, state: 'unknown', failures: 0, since: null })
+		.set(
+			on
+				? { enabled: true, measuredAt: null }
+				: { enabled: false, state: 'unknown', failures: 0, since: null, measuredAt: null }
+		)
 		.where(eq(uptimeCheck.id, id))
 		.run();
 	if (!on && row.state === 'down')
@@ -359,6 +365,7 @@ export const realProbe: Prober = async (check) => {
 				timeoutMs: check.timeoutMs,
 				maxBytes: check.keyword ? KEYWORD_BYTES : 1024,
 				headers: { accept: 'text/html,*/*' },
+				lane: 'checks',
 				// a site that redirects (http → https, / → /login) is up: judge the 3xx, do not follow it
 				redirects: 'return'
 			},
@@ -369,7 +376,12 @@ export const realProbe: Prober = async (check) => {
 		const problem = judge(check, res.status, res.text, res.headers.get('location'));
 		return { ok: problem === null, status: res.status, ms: ms(), error: problem };
 	} catch (e) {
-		return { ok: false, status: null, ms: ms(), error: errText(e) };
+		const took = ms();
+		// No name server answered. When none answers for names that surely exist either, this server's
+		// DNS is down and nothing is known about the target; otherwise the fault is the name's own.
+		if (e instanceof NameError && e.unanswered && !(await resolverWorks()))
+			return { ok: false, status: null, ms: took, error: say('dns_silent'), unmeasured: true };
+		return { ok: false, status: null, ms: took, error: errText(e) };
 	}
 };
 
@@ -430,13 +442,15 @@ export function runCheck(
 	row: UptimeCheckRow,
 	prober: Prober = defaultProber,
 	db: Db = getDb(),
-	now: () => Date = () => new Date()
+	now: () => Date = () => new Date(),
+	/** How long it waited for its turn; null for a run the user asked for. */
+	delayMs: number | null = null
 ): Promise<ProbeResult> {
 	// a probe with the same settings already going is shared; after a change a new one starts
 	const key = `${row.id}\n${probeSettings(row)}`;
 	const running = inFlight.get(key);
 	if (running) return running;
-	const run = probeAndStore(row, prober, db, now).finally(() => inFlight.delete(key));
+	const run = probeAndStore(row, prober, db, now, delayMs).finally(() => inFlight.delete(key));
 	inFlight.set(key, run);
 	return run;
 }
@@ -445,7 +459,8 @@ async function probeAndStore(
 	start: UptimeCheckRow,
 	prober: Prober,
 	db: Db,
-	now: () => Date
+	now: () => Date,
+	delayMs: number | null
 ): Promise<ProbeResult> {
 	// the check counts from when it started: a slow answer does not push the next one back
 	const at = now().toISOString();
@@ -454,6 +469,17 @@ async function probeAndStore(
 	const row = getCheck(start.id, db);
 	if (!row) return result;
 	if (!row.enabled || !row.targetOn || probeSettings(row) !== probeSettings(start)) return result;
+	const waited = delayMs === null ? {} : { delayMs };
+	if (result.unmeasured) {
+		// neither up nor down: the state stays as it was, the time is counted as not measured
+		dnsSilentSince ??= Date.parse(at);
+		db.update(uptimeCheck)
+			.set({ lastAt: at, lastError: result.error && storeReason(result.error), ...waited })
+			.where(eq(uptimeCheck.id, row.id))
+			.run();
+		return result;
+	}
+	noteGap(row, at, db);
 	const next = nextState(row, result.ok);
 	const changed = next.state !== row.state;
 	db.insert(uptimeSample)
@@ -465,6 +491,8 @@ async function probeAndStore(
 			failures: next.failures,
 			since: changed ? at : row.since,
 			lastAt: at,
+			measuredAt: at,
+			...waited,
 			lastStatus: result.status,
 			lastMs: result.ms,
 			lastError: result.error && storeReason(result.error)
@@ -497,6 +525,134 @@ async function probeAndStore(
 	return result;
 }
 
+// ---- time that was not measured ------------------------------------------------------------------
+
+/** Runs may come this late before the time counts as not measured (a busy minute, a slow target). */
+const gapAfter = (intervalMin: number): number => (intervalMin * 1.5 + 1) * 60_000;
+
+/** Writes down the stretch before this run in which the check was on but did not measure. */
+function noteGap(
+	row: Pick<UptimeCheckRow, 'id' | 'measuredAt' | 'intervalMin'>,
+	at: string,
+	db: Db
+): void {
+	if (!row.measuredAt) return;
+	const last = Date.parse(row.measuredAt);
+	if (Date.parse(at) - last <= gapAfter(row.intervalMin)) return;
+	db.insert(uptimeGap)
+		.values({
+			checkId: row.id,
+			fromAt: new Date(last + row.intervalMin * 60_000).toISOString(),
+			toAt: at
+		})
+		.onConflictDoNothing()
+		.run();
+}
+
+/** Milliseconds of the range in which each check was on but not measured, the open stretch too. */
+export function unmeasuredMs(
+	range: UptimeHistoryRange,
+	db: Db = getDb(),
+	now = new Date()
+): Map<string, number> {
+	const from = now.getTime() - RANGE_MS[range];
+	const out = new Map<string, number>();
+	const add = (id: string, a: number, b: number) => {
+		const ms = Math.min(b, now.getTime()) - Math.max(a, from);
+		if (ms > 0) out.set(id, (out.get(id) ?? 0) + ms);
+	};
+	for (const g of db
+		.select()
+		.from(uptimeGap)
+		.where(gt(uptimeGap.toAt, new Date(from).toISOString()))
+		.all())
+		add(g.checkId, Date.parse(g.fromAt), Date.parse(g.toAt));
+	for (const c of listChecks(db)) {
+		if (!c.measuredAt || !c.enabled || !c.targetOn) continue;
+		const last = Date.parse(c.measuredAt);
+		if (now.getTime() - last > gapAfter(c.intervalMin))
+			add(c.id, last + c.intervalMin * 60_000, now.getTime());
+	}
+	return out;
+}
+
+/** When checks began to find no name server that answers; null while names resolve. */
+let dnsSilentSince: number | null = null;
+/** One minute without DNS is a hiccup; after this it is told, once, instead of one alert per site. */
+const DNS_ALERT_AFTER_MS = 90_000;
+
+/** The minute task's look at this server's DNS, only while a check found it silent. */
+export async function watchDns(
+	db: Db = getDb(),
+	now = new Date(),
+	works: () => Promise<boolean> = resolverWorks
+): Promise<void> {
+	if (dnsSilentSince === null && !isOpen('dns.down', 'server', db)) return;
+	if (await works()) {
+		dnsSilentSince = null;
+		resolve('dns.down', 'server', { title: say('dns_back') }, { db });
+		return;
+	}
+	dnsSilentSince ??= now.getTime();
+	if (now.getTime() - dnsSilentSince >= DNS_ALERT_AFTER_MS)
+		fire(
+			'dns.down',
+			'server',
+			{ severity: 'critical', title: say('dns_down'), body: say('dns_down_body') },
+			{ db }
+		);
+}
+
+// ---- how the queue keeps up ----------------------------------------------------------------------
+
+/** What each of the last 60 minutes saw: the longest wait, and runs that waited a whole interval. */
+type QueueMinute = { at: number; maxMs: number; late: number };
+const queueMinutes: QueueMinute[] = [];
+function noteWait(ms: number, intervalMin: number, at: number): void {
+	const minute = Math.floor(at / 60_000);
+	let m = queueMinutes.at(-1);
+	if (!m || m.at !== minute) {
+		queueMinutes.push((m = { at: minute, maxMs: 0, late: 0 }));
+		while (queueMinutes[0].at < minute - 60) queueMinutes.shift();
+	}
+	m.maxMs = Math.max(m.maxMs, ms);
+	if (ms > intervalMin * 60_000) m.late++;
+}
+
+export type UptimeQueue = { waiting: number; running: number; maxDelayMs: number };
+/** Checks waiting and running now, and the longest any waited for its turn in the last hour. */
+export function uptimeQueue(now = Date.now()): UptimeQueue {
+	const since = Math.floor(now / 60_000) - 60;
+	const oldest = waiting[0] ? now - waiting[0].queuedAt : 0;
+	return {
+		waiting: waiting.length,
+		running: workers,
+		maxDelayMs: Math.max(oldest, ...queueMinutes.filter((m) => m.at >= since).map((m) => m.maxMs))
+	};
+}
+
+/** Tells when checks wait longer than their own interval: the monitoring no longer keeps up. */
+export function watchQueue(db: Db = getDb(), now = Date.now()): void {
+	const recent = queueMinutes.filter((m) => m.at >= Math.floor(now / 60_000) - 10);
+	const late = recent.reduce((n, m) => n + m.late, 0);
+	if (late > 0)
+		fire(
+			'uptime.late',
+			'queue',
+			{
+				severity: 'warning',
+				title: say('uptime_late', { count: late }),
+				body: say('uptime_late_body', {
+					minutes: Math.ceil(Math.max(...recent.map((m) => m.maxMs)) / 60_000)
+				}),
+				data: { late }
+			},
+			{ db }
+		);
+	else if (isOpen('uptime.late', 'queue', db))
+		resolve('uptime.late', 'queue', { title: say('uptime_late_over') }, { db });
+}
+
 /** Whether a check is due at `now`: never ran, or its interval passed (a few seconds of slack). */
 export const isDue = (
 	row: Pick<UptimeCheckRow, 'enabled' | 'targetOn' | 'lastAt' | 'intervalMin'>,
@@ -512,7 +668,7 @@ export const isDue = (
  * the minute task, so a slow target never makes the scheduler skip a minute for the others; a
  * check still queued or running is not queued again.
  */
-type Queued = { id: string; prober: Prober; db: Db; now: Date };
+type Queued = { id: string; prober: Prober; db: Db; now: Date; queuedAt: number };
 const waiting: Queued[] = [];
 const pending = new Set<string>();
 let workers = 0;
@@ -525,7 +681,12 @@ function pump(): void {
 		workers++;
 		// read again: the row may have changed while it waited
 		const row = getCheck(q.id, q.db);
-		const run = row && isDue(row, q.now) ? runCheck(row, q.prober, q.db) : Promise.resolve();
+		const waitedMs = Date.now() - q.queuedAt;
+		if (row) noteWait(waitedMs, row.intervalMin, Date.now());
+		const run =
+			row && isDue(row, q.now)
+				? runCheck(row, q.prober, q.db, undefined, waitedMs)
+				: Promise.resolve();
 		void run
 			.catch(() => undefined)
 			.finally(() => {
@@ -558,9 +719,11 @@ export function runDueChecks(
 		idle = new Promise((r) => (wake = r));
 	for (const r of due) {
 		pending.add(r.id);
-		waiting.push({ id: r.id, prober, db, now });
+		waiting.push({ id: r.id, prober, db, now, queuedAt: Date.now() });
 	}
 	pump();
+	watchQueue(db);
+	void watchDns(db, now).catch((err: unknown) => log.warn({ err }, 'dns not checked'));
 	rollupHours(db, now);
 	if (now.getMinutes() === 7)
 		void pruneSamples(db, now).catch((err: unknown) => log.warn({ err }, 'uptime prune failed'));
@@ -630,7 +793,9 @@ export async function pruneSamples(db: Db = getDb(), now = new Date()): Promise<
 	const summed = summedUntil(db);
 	const cutoff = summed < raw ? summed : raw;
 	await deleteInChunks(db, uptimeSample, lt(uptimeSample.at, cutoff));
-	await pruneHours(getMaintenance(db).uptimeDays, db, now);
+	const days = getMaintenance(db).uptimeDays;
+	await pruneHours(days, db, now);
+	await deleteInChunks(db, uptimeGap, lt(uptimeGap.toAt, hoursCutoff(days, now)));
 }
 
 /** Hour sums go a day after the kept days, so the longest range always has its first hours. */
@@ -742,7 +907,7 @@ export function uptimeRange(
 	range: UptimeHistoryRange,
 	db: Db = getDb(),
 	now = new Date()
-): { points: UptimePoint[]; percent: number | null } {
+): { points: UptimePoint[]; percent: number | null; unmeasuredMs: number } {
 	const size = BUCKET_MS[range];
 	const buckets = new Map<number, { n: number; ok: number; ms: number }>();
 	const add = (at: string, n: number, ok: number, ms: number) => {
@@ -792,5 +957,9 @@ export function uptimeRange(
 		n += b.n;
 		ok += b.ok;
 	}
-	return { points, percent: n > 0 ? Math.round((ok / n) * 10_000) / 100 : null };
+	return {
+		points,
+		percent: n > 0 ? Math.round((ok / n) * 10_000) / 100 : null,
+		unmeasuredMs: unmeasuredMs(range, db, now).get(id) ?? 0
+	};
 }

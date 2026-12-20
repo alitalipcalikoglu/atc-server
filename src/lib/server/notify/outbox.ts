@@ -22,8 +22,8 @@ export type SendResult =
 			error: EventText;
 			/** 410/404: the target is gone, stop retrying. */ permanent?: boolean;
 	  };
-/** What every attempt of one delivery shares: its id stays the same across retries. */
-export type Delivery = { id: string };
+/** One attempt of a delivery: its id stays the same across retries; `signal` ends the attempt. */
+export type Delivery = { id: string; signal?: AbortSignal };
 export type Sender = (
 	channel: ChannelRow,
 	message: Message,
@@ -131,6 +131,8 @@ export const CHANNEL_PARALLEL = 4;
  * only cuts a send that keeps trickling or hangs outside them.
  */
 export const SEND_TIMEOUT_MS = 90_000;
+/** A send told to stop closes its connection at once; this is how long that is waited for. */
+const STOP_GRACE_MS = 5_000;
 
 // A slot is held for one send, not for a channel's whole queue: waiting channels take turns.
 let active = 0;
@@ -155,24 +157,28 @@ async function sendWithin(
 	delivery: Delivery,
 	ms: number
 ): Promise<SendResult> {
-	let timer: NodeJS.Timeout | undefined;
-	const late = new Promise<SendResult>((done) => {
-		timer = setTimeout(
-			() => done({ ok: false, error: say('no_answer_within', { seconds: Math.round(ms / 1000) }) }),
-			ms
-		);
-	});
+	const stop = new AbortController();
+	const timers: NodeJS.Timeout[] = [];
+	const after = (wait: number) =>
+		new Promise<void>((done) => timers.push(setTimeout(() => done(), wait)));
 	const attempt = (async (): Promise<SendResult> => {
 		try {
-			return await send(channel, message, delivery);
+			return await send(channel, message, { ...delivery, signal: stop.signal });
 		} catch (e) {
 			return { ok: false, error: e instanceof Error ? e.message : String(e) };
 		}
 	})();
 	try {
-		return await Promise.race([attempt, late]);
+		const first = await Promise.race([attempt, after(ms)]);
+		if (first) return first;
+		// past its time: its connection is closed, and the next attempt starts only once it is
+		stop.abort();
+		const last = await Promise.race([attempt, after(STOP_GRACE_MS)]);
+		return last?.ok
+			? last
+			: { ok: false, error: say('no_answer_within', { seconds: Math.round(ms / 1000) }) };
 	} finally {
-		clearTimeout(timer);
+		timers.forEach(clearTimeout);
 	}
 }
 

@@ -56,6 +56,14 @@ export const eventKindLabels: Record<EventKind, () => string> = {
 	'store.update': m.notif_event_store_update,
 	'db.integrity': m.notif_event_db_integrity,
 	'schedule.interrupted': m.notif_event_schedule_interrupted,
+	'panel.down': m.notif_event_panel_down,
+	'dns.down': m.notif_event_dns_down,
+	'app.crashed': m.notif_event_app_crashed,
+	'container.crashed': m.notif_event_container_crashed,
+	'uptime.late': m.notif_event_uptime_late,
+	'backup.missed': m.notif_event_backup_missed,
+	'reboot.required': m.notif_event_reboot_required,
+	'schedule.failed': m.notif_event_schedule_failed,
 	'login.failed': m.notif_event_login_failed,
 	test: m.notif_event_test
 };

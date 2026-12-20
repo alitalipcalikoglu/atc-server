@@ -13,10 +13,12 @@ import {
 	type EventRow,
 	type NotifyRules
 } from '#lib/server/notify/events.js';
+import { heartbeatState, type HeartbeatState } from '#lib/server/notify/heartbeat.js';
 import { channelDelivery, eventDeliveries } from '#lib/server/notify/outbox.js';
 import { listSubscriptions, vapidKeys } from '#lib/server/notify/channels/webpush.js';
 import {
 	channelFields,
+	deliveryState,
 	endpointHost,
 	secretFields,
 	type NotificationTab,
@@ -62,6 +64,7 @@ export type PushView = {
 export type NotificationData = {
 	channels: ChannelView[] | null;
 	rules: NotifyRules | null;
+	heartbeat: HeartbeatState | null;
 	events: { open: EventView[]; recent: EventView[]; clearable: number } | null;
 	push: PushView | null;
 };
@@ -129,12 +132,19 @@ export function loadNotifications(
 	tab: NotificationTab,
 	severity: SeverityFilter
 ): NotificationData {
-	const out: NotificationData = { channels: null, rules: null, events: null, push: null };
+	const out: NotificationData = {
+		channels: null,
+		rules: null,
+		heartbeat: null,
+		events: null,
+		push: null
+	};
 	if (tab === 'channels') {
 		const delivery = channelDelivery();
 		out.channels = listChannels().map((c) => channelView(c, delivery.get(c.id)));
 	} else if (tab === 'rules') {
 		out.rules = getRules();
+		out.heartbeat = heartbeatState();
 	} else if (tab === 'events') {
 		const open = openEvents(undefined, severity === 'all' ? undefined : severity);
 		const recent = recentRows(severity);
@@ -159,6 +169,19 @@ export function loadNotifications(
 		};
 	}
 	return out;
+}
+
+/** Channels that are on but do not deliver: an alert about anything else would not arrive. */
+export function brokenChannels(): string[] {
+	const delivery = channelDelivery();
+	return listChannels()
+		.filter((c) => {
+			const { pending = 0, dead = 0 } = delivery.get(c.id) ?? {};
+			return (
+				c.enabled && (c.lastError !== null || deliveryState({ ...c, pending, dead }) === 'dead')
+			);
+		})
+		.map((c) => c.name);
 }
 
 /** Open warning and critical events; what the panel home flags. */

@@ -1,3 +1,4 @@
+import { connect, type Socket } from 'node:net';
 import nodemailer from 'nodemailer';
 import { checkTarget, UnsafeTargetError } from '#lib/server/notify/safe-fetch.js';
 import { mailHtml, plainText, subject } from '#lib/server/notify/render.js';
@@ -26,18 +27,57 @@ export function tlsOptions(config: ChannelConfigs['smtp']): {
 	};
 }
 
-export async function transportFor(config: ChannelConfigs['smtp']) {
-	// Resolve and check the host first; connect to the checked address while TLS still verifies the name.
-	const { addresses } = await checkTarget(`https://${config.host}:${config.port}/`, {
-		allowPrivate: config.allowPrivate
+const CONNECT_MS = 15_000;
+
+/**
+ * The connection to the mail server, made here so it can be closed: `signal` ends it at any moment,
+ * also in the middle of a message (TLS runs on top of this socket).
+ */
+function openSocket(host: string, port: number, signal?: AbortSignal): Promise<Socket> {
+	return new Promise((done, fail) => {
+		const stopped = () => socket.destroy(new Error('the send was stopped'));
+		const socket = connect({ host, port });
+		const late = setTimeout(() => {
+			const e: MailError = new Error(`${host}:${port} did not answer`);
+			e.code = 'ETIMEDOUT';
+			socket.destroy(e);
+		}, CONNECT_MS);
+		socket.once('connect', () => {
+			clearTimeout(late);
+			socket.removeListener('error', fail);
+			done(socket);
+		});
+		socket.once('error', fail);
+		socket.once('close', () => {
+			clearTimeout(late);
+			signal?.removeEventListener('abort', stopped);
+		});
+		if (signal?.aborted) stopped();
+		else signal?.addEventListener('abort', stopped, { once: true });
 	});
+}
+
+export async function transportFor(config: ChannelConfigs['smtp'], signal?: AbortSignal) {
+	// Resolve and check the host first; connect to the checked address while TLS still verifies the name.
+	const { addresses } = await checkTarget(
+		`https://${config.host}:${config.port}/`,
+		{ allowPrivate: config.allowPrivate },
+		undefined,
+		{ signal }
+	);
 	return nodemailer.createTransport({
 		host: addresses[0],
 		port: config.port,
 		...tlsOptions(config),
 		auth: config.user ? { user: config.user, pass: config.password } : undefined,
 		name: 'atc-server',
-		connectionTimeout: 15_000,
+		getSocket: (_options, callback) => {
+			openSocket(addresses[0], config.port, signal).then(
+				(connection) => callback(null, { connection }),
+				(e: Error) => callback(e)
+			);
+		},
+		connectionTimeout: CONNECT_MS,
 		greetingTimeout: 15_000,
 		socketTimeout: 30_000
 	});
@@ -46,7 +86,7 @@ export async function transportFor(config: ChannelConfigs['smtp']) {
 export const smtp: ChannelAdapter<'smtp'> = {
 	async send(config, m, ctx) {
 		try {
-			const t = await transportFor(config);
+			const t = await transportFor(config, ctx.signal);
 			const info = await t.sendMail({
 				// the same Message-ID on every retry of this delivery: mail clients show it once
 				...(ctx.deliveryId

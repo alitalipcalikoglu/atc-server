@@ -73,7 +73,12 @@ export const RULE_LIMITS = {
 } as const;
 export type RuleNumber = keyof typeof RULE_LIMITS;
 export const RULE_NUMBERS = Object.keys(RULE_LIMITS) as RuleNumber[];
-export const RULE_FLAGS = ['notifyDeploys', 'notifyBackups', 'notifySecurityUpdates'] as const;
+export const RULE_FLAGS = [
+	'notifyCrashes',
+	'notifyDeploys',
+	'notifyBackups',
+	'notifySecurityUpdates'
+] as const;
 export type RuleFlag = (typeof RULE_FLAGS)[number];
 /** Points below the threshold at which an alert resolves again. */
 export const HYSTERESIS_POINTS = 5;

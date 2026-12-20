@@ -2,7 +2,7 @@
 // every chosen repository (backup-repos.ts), retention per tag group and a weekly check. Runs are
 // recorded in `backup_run`. All of it happens in background jobs without a time limit; the agent runs
 // restic as a low-priority worker. Under ATC_E2E_FAKE_STATS=1 backup-fake.ts stands in for the agent.
-import { and, desc, eq, isNull, like, ne, notInArray, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, like, ne, notInArray, or } from 'drizzle-orm';
 import { agent } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
 import { fakeAgent } from '#lib/server/backup-fake.js';
@@ -27,13 +27,16 @@ import {
 	type DatabaseRow,
 	type DumpRow
 } from '#lib/server/databases.js';
-import { SNAPSHOT_LIMIT, type RunError } from '#lib/backups.js';
+import { SNAPSHOT_LIMIT, STALE_HOURS, staleHours, type RunError } from '#lib/backups.js';
 import { formatBytes } from '#lib/format.js';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { backupRun, dbDump } from '#lib/server/db/schema.js';
+import { backupRun, dbDump, setting } from '#lib/server/db/schema.js';
 import { startJob, untilDone, type Job } from '#lib/server/jobs.js';
 import { log } from '#lib/server/log.js';
+import { hoursBetween, isValidCron, parseCron } from '#lib/server/cron.js';
+import { fire } from '#lib/server/notify/events.js';
+import { say } from '#lib/server/notify/text.js';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
 import { schedule } from '#lib/server/scheduler.js';
 import { getSetting, setSetting, settingSchemas, type SettingValue } from '#lib/server/settings.js';
@@ -1164,6 +1167,77 @@ export function pullDatabaseDump(
 	);
 }
 
+/** How long the plan may go without a good backup before it is late. */
+export function planStaleHours(db: Db = getDb()): number {
+	const { cron } = getPlan(db);
+	return staleHours(isValidCron(cron) ? hoursBetween(parseCron(cron)) : null);
+}
+
+/**
+ * The repositories the plan backs up to, with their last good backup (a warning counts: the copy is
+ * there). `since`: a new repository, or a plan just turned on, gets its time first.
+ */
+export function scheduledRepos(db: Db = getDb()): {
+	staleHours: number;
+	repos: { id: string; name: string; lastGoodAt: string | null; since: string }[];
+} {
+	if (!getPlan(db).enabled) return { staleHours: STALE_HOURS, repos: [] };
+	const planAt =
+		db.select({ at: setting.updatedAt }).from(setting).where(eq(setting.key, 'backup_plan')).get()
+			?.at ?? '';
+	return {
+		staleHours: planStaleHours(db),
+		repos: listRepos(db)
+			.filter((r) => r.scheduled)
+			.map((r) => ({
+				id: r.id,
+				name: r.name,
+				since: r.createdAt > planAt ? r.createdAt : planAt,
+				lastGoodAt:
+					db
+						.select({ at: backupRun.startedAt })
+						.from(backupRun)
+						.where(
+							and(
+								eq(backupRun.repoId, r.id),
+								inArray(backupRun.kind, ['backup', 'files']),
+								inArray(backupRun.status, ['ok', 'warning'])
+							)
+						)
+						.orderBy(desc(backupRun.id))
+						.limit(1)
+						.get()?.at ?? null
+			}))
+	};
+}
+
+/**
+ * A scheduled backup that ends before its run was written down (another one running, the line full,
+ * the repository gone) leaves nothing in the list: it is told here. One that got further tells its
+ * own end.
+ */
+async function tellingWhenNotStarted(run: () => Promise<unknown>, db: Db): Promise<unknown> {
+	const newest = () =>
+		db.select({ id: backupRun.id }).from(backupRun).orderBy(desc(backupRun.id)).limit(1).get()?.id;
+	const before = newest();
+	try {
+		return await run();
+	} catch (e) {
+		if (newest() === before)
+			fire(
+				'schedule.failed',
+				'backup',
+				{
+					severity: 'critical',
+					title: say('backup_not_started'),
+					body: e instanceof Error ? e.message : String(e)
+				},
+				{ db }
+			);
+		throw e;
+	}
+}
+
 // ---- schedule ----------------------------------------------------------------------------------
 export function registerSchedules(db: Db = getDb()): void {
 	const plan = getPlan(db);
@@ -1174,7 +1248,7 @@ export function registerSchedules(db: Db = getDb()): void {
 	schedule(
 		'backup',
 		plan.enabled && configured ? plan.cron : '',
-		() => untilDone(() => runBackup('schedule', { db })),
+		() => tellingWhenNotStarted(() => untilDone(() => runBackup('schedule', { db })), db),
 		{ rerun: false }
 	);
 	schedule('backup.check', plan.enabled && configured && plan.checkCron ? plan.checkCron : '', () =>

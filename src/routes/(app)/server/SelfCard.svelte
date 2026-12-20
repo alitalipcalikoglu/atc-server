@@ -38,7 +38,7 @@
 	const care = $derived.by(() => {
 		const c = self.dbCare;
 		if (!c) return m.server_self_care_none({ time: self.careTime });
-		const held = Math.round(Math.max(c.ms.checkpoint, c.ms.vacuumStepMax));
+		const held = Math.round(c.ms.vacuumStepMax);
 		const check =
 			c.ms.check === null
 				? ''
@@ -46,8 +46,21 @@
 						ms: String(Math.round(c.ms.check)),
 						result: c.check === 'ok' ? m.server_self_care_ok() : m.server_self_care_bad()
 					});
-		return m.server_self_care_value({ at: formatDateTime(c.at), ms: String(held), check });
+		const busy = c.busyNights > 0 ? m.server_self_care_busy({ nights: c.busyNights }) : '';
+		return m.server_self_care_value({
+			at: formatDateTime(c.at),
+			ms: String(held),
+			check: check + busy
+		});
 	});
+	const tasks = $derived(
+		self.tasks.failed.length === 0
+			? m.server_self_tasks_ok({ count: self.tasks.count })
+			: m.server_self_tasks_failed({
+					count: self.tasks.count,
+					failed: self.tasks.failed.map((t) => `${t.task} (${t.error ?? '?'})`).join(', ')
+				})
+	);
 
 	const items = $derived([
 		{ label: m.server_self_panel(), value: usage(self.panel) },
@@ -88,6 +101,15 @@
 						})
 		},
 		{ label: m.server_self_care(), value: care },
+		{
+			label: m.server_self_uptime(),
+			value: m.server_self_uptime_value({
+				running: self.uptime.running,
+				waiting: self.uptime.waiting,
+				seconds: Math.round(self.uptime.maxDelayMs / 1000)
+			})
+		},
+		{ label: m.server_self_tasks(), value: tasks },
 		{
 			label: m.server_self_heavy(),
 			value: m.server_self_heavy_value({

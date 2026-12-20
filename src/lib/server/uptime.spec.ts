@@ -18,7 +18,10 @@ vi.mock('#lib/server/notify/events.js', () => ({
 	fire: (kind: string, key: string, input: { title: string }) =>
 		state.fired.push({ kind, key, title: input.title }),
 	resolve: (kind: string, key: string, input: { title: string }) =>
-		state.resolved.push({ kind, key, title: input.title })
+		state.resolved.push({ kind, key, title: input.title }),
+	isOpen: (kind: string, key: string) =>
+		state.fired.filter((f) => f.kind === kind && f.key === key).length >
+		state.resolved.filter((f) => f.kind === kind && f.key === key).length
 }));
 
 import { site, uptimeCheck, uptimeHour, uptimeSample } from './db/schema.js';
@@ -51,6 +54,10 @@ import {
 	uptimeRange,
 	uptimePercents,
 	urlProblem,
+	unmeasuredMs,
+	uptimeQueue,
+	watchDns,
+	watchQueue,
 	type Prober
 } from './uptime.js';
 
@@ -598,5 +605,111 @@ describe('history', () => {
 		await uptimeSettled();
 		const slow = listChecks(state.db!).find((c) => c.url.includes('t0.'))!;
 		expect(Date.parse(slow.lastAt!)).toBeLessThanOrEqual(t0.getTime() + 100);
+	});
+});
+
+// the percentages counted only the runs there were: a day the server was off still read 100%
+describe('time that was not measured', () => {
+	const t = (min: number) => new Date(Date.UTC(2026, 11, 20, 0, min));
+	const run = (min: number, prober: Prober = up) =>
+		runCheck(getCheck(blog, state.db!)!, prober, state.db!, () => t(min));
+	const silent: Prober = () =>
+		Promise.resolve({
+			ok: false,
+			status: null,
+			ms: 10,
+			error: say('dns_silent'),
+			unmeasured: true
+		});
+
+	it('is written down when the runs stopped for a while, and while they still do', async () => {
+		await run(0);
+		await run(5);
+		await run(13); // a late run is no gap
+		await run(120);
+		expect(unmeasuredMs('24h', state.db!, t(121)).get(blog)).toBe((120 - 18) * 60_000);
+		// open: nothing ran since minute 120
+		expect(unmeasuredMs('24h', state.db!, t(180)).get(blog)).toBe((120 - 18 + 55) * 60_000);
+		expect(uptimeRange(blog, '24h', state.db!, t(121)).unmeasuredMs).toBe((120 - 18) * 60_000);
+	});
+
+	it('a check that was off is not "not measured"', async () => {
+		await run(0);
+		setCheckEnabled(blog, false, state.db!);
+		expect(unmeasuredMs('24h', state.db!, t(300)).size).toBe(0);
+		setCheckEnabled(blog, true, state.db!);
+		await run(300);
+		expect(unmeasuredMs('24h', state.db!, t(301)).size).toBe(0);
+	});
+
+	// one minute without DNS sent "not responding" for every site at once
+	it('a run without DNS neither marks the target down nor counts against it', async () => {
+		await run(0);
+		for (const m of [5, 10, 15, 20]) await run(m, silent);
+		expect(getCheck(blog, state.db!)).toMatchObject({
+			state: 'up',
+			failures: 0,
+			lastAt: t(20).toISOString()
+		});
+		expect(state.fired).toEqual([]);
+		expect(uptimePercents(state.db!, t(21)).get(blog)?.['24h']).toBe(100);
+		await run(25);
+		expect(unmeasuredMs('24h', state.db!, t(26)).get(blog)).toBe(20 * 60_000);
+	});
+
+	it('is told once for the server, and only when it lasts', async () => {
+		await watchDns(state.db!, t(0), () => Promise.resolve(true));
+		state.resolved.length = 0;
+		await run(0, silent);
+		const works = vi.fn(() => Promise.resolve(false));
+		await watchDns(state.db!, t(1), works);
+		expect(state.fired).toEqual([]);
+		await watchDns(state.db!, t(2), works);
+		expect(state.fired.map((f) => f.kind)).toEqual(['dns.down']);
+		works.mockResolvedValue(true);
+		await watchDns(state.db!, t(3), works);
+		expect(state.resolved.map((f) => f.kind)).toEqual(['dns.down']);
+		// nothing to look at any more: no query is spent
+		await watchDns(state.db!, t(4), works);
+		expect(works).toHaveBeenCalledTimes(3);
+	});
+
+	it('a run that waited longer than its interval is told', async () => {
+		vi.useFakeTimers({ toFake: ['Date'], now: t(0) });
+		try {
+			// the pool is full of checks that hang; one more waits
+			const ends: (() => void)[] = [];
+			const hang: Prober = () =>
+				new Promise((done) => ends.push(() => done({ ok: true, status: 200, ms: 1, error: null })));
+			state
+				.db!.insert(uptimeCheck)
+				.values(
+					Array.from({ length: 6 }, (_, i) => ({
+						id: `x${i}`,
+						targetKind: 'url' as const,
+						targetId: '',
+						url: 'https://x.test/',
+						intervalMin: 1,
+						createdAt: ''
+					}))
+				)
+				.run();
+			await queueDueChecks(hang, state.db!, t(0));
+			expect(uptimeQueue()).toMatchObject({ running: 6, waiting: 1 });
+			vi.setSystemTime(t(2));
+			expect(uptimeQueue().maxDelayMs).toBe(120_000);
+			while (ends.length) {
+				ends.shift()!();
+				await new Promise((r) => setTimeout(r, 0));
+			}
+			await uptimeSettled();
+			watchQueue(state.db!);
+			expect(state.fired.map((f) => f.kind)).toEqual(['uptime.late']);
+			vi.setSystemTime(t(20));
+			watchQueue(state.db!);
+			expect(state.resolved.map((f) => f.kind)).toContain('uptime.late');
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

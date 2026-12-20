@@ -20,6 +20,7 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import { issueTitles } from '#lib/backup-labels.js';
+	import type { BackupIssue } from '#lib/backups.js';
 	import { formatBytes, formatDuration } from '#lib/format.js';
 	import { formatVersion } from '#lib/updates.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -30,6 +31,49 @@
 	import { href } from '#lib/href.js';
 
 	let { data }: PageProps = $props();
+
+	type Attention = {
+		testid: string;
+		text: string;
+		/** Where it is dealt with; without one it is the update, which opens here. */
+		link?: { to: string; label: string };
+		issue?: BackupIssue;
+	};
+	/** What needs a look, the most serious first; the first one is the title of the box. */
+	const attention = $derived.by(() => {
+		const list: Attention[] = [];
+		if (data.securityFindings)
+			list.push({
+				testid: 'home-findings',
+				text: m.home_security_warnings({ count: data.securityFindings }),
+				link: { to: '/security', label: m.home_security_link() }
+			});
+		for (const issue of data.backupIssues)
+			list.push({
+				testid: 'home-backup',
+				issue,
+				text: issueTitles[issue](),
+				link: { to: '/backups', label: m.home_backup_link() }
+			});
+		if (data.openAlerts > 0)
+			list.push({
+				testid: 'home-alerts',
+				text: m.home_alerts_open({ count: data.openAlerts }),
+				link: { to: '/notifications?tab=events', label: m.home_alerts_link() }
+			});
+		if (data.brokenChannels.length > 0)
+			list.push({
+				testid: 'home-channels',
+				text: m.home_channels_broken({ names: data.brokenChannels.join(', ') }),
+				link: { to: '/notifications', label: m.home_channels_link() }
+			});
+		if (data.panelUpdate)
+			list.push({
+				testid: 'home-update',
+				text: m.home_update_available({ version: formatVersion(data.panelUpdate.version) })
+			});
+		return list;
+	});
 
 	const diskTone = $derived(
 		data.disk.usedPercent >= 90 ? 'err' : data.disk.usedPercent >= 80 ? 'warn' : 'ok'
@@ -69,53 +113,20 @@
 	<AgentDownAlert path={data.install.agentSocketPath} />
 {/if}
 
-{#if data.securityFindings || data.backupIssues.length > 0 || data.openAlerts > 0 || data.panelUpdate}
-	<Notice
-		tone="warn"
-		title={data.securityFindings
-			? m.home_security_warnings({ count: data.securityFindings })
-			: data.backupIssues.length > 0
-				? issueTitles[data.backupIssues[0]]()
-				: data.openAlerts > 0
-					? m.home_alerts_open({ count: data.openAlerts })
-					: m.home_update_available({ version: formatVersion(data.panelUpdate?.version ?? '') })}
-		testid="home-security"
-	>
-		{#if data.securityFindings}
-			<a class="underline underline-offset-4" href={href('/security')}>
-				{m.home_security_link()}
-			</a>
-		{/if}
-		{#each data.backupIssues as issue (issue)}
-			<div data-testid="home-backup" data-issue={issue}>
-				{#if data.securityFindings}{issueTitles[issue]()}.{/if}
-				<a class="underline underline-offset-4" href={href('/backups')}>
-					{m.home_backup_link()}
-				</a>
-			</div>
-		{/each}
-		{#if data.openAlerts > 0}
-			<div data-testid="home-alerts">
-				{#if data.securityFindings || data.backupIssues.length > 0}
-					{m.home_alerts_open({ count: data.openAlerts })}.
-				{/if}
-				<a class="underline underline-offset-4" href={href('/notifications?tab=events')}>
-					{m.home_alerts_link()}
-				</a>
-			</div>
-		{/if}
-		{#if data.panelUpdate}
-			<div data-testid="home-update">
-				{#if data.securityFindings || data.backupIssues.length > 0 || data.openAlerts > 0}
-					{m.home_update_available({ version: formatVersion(data.panelUpdate.version) })}.
-				{/if}
-				{#if data.panelUpdates}
+{#if attention.length > 0}
+	<Notice tone="warn" title={attention[0].text} testid="home-security">
+		{#each attention as item, i (item.testid + (item.issue ?? ''))}
+			<div data-testid={item.testid} data-issue={item.issue}>
+				{#if i > 0}{item.text}.{/if}
+				{#if item.link}
+					<a class="underline underline-offset-4" href={href(item.link.to)}>{item.link.label}</a>
+				{:else if data.panelUpdates}
 					<Button variant="secondary" class="tap mt-2" onclick={() => (panelUpdateOpen = true)}>
 						{m.home_update_link()}
 					</Button>
 				{/if}
 			</div>
-		{/if}
+		{/each}
 	</Notice>
 {/if}
 

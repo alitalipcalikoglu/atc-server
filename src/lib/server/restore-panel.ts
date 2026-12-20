@@ -90,7 +90,7 @@ function without<T extends object, K extends keyof T>(row: T, ...keys: K[]): Omi
 const PART_SETTINGS: Record<PanelPart, readonly SettingKey[]> = {
 	settings: OWN_SETTINGS,
 	git: [],
-	notifications: ['vapid_keys_enc'],
+	notifications: ['vapid_keys_enc', 'heartbeat_url_enc'],
 	uptime: [],
 	tasks: [],
 	vpn: ['vpn'],
@@ -212,6 +212,10 @@ export async function restorePanelPart(ctx: RestoreContext, part: PanelPart): Pr
 					.onConflictDoUpdate({ target: notificationChannel.id, set: value })
 					.run();
 			}
+			// the outside watcher's address: this server's own stays
+			const beat = getSetting('heartbeat_url_enc', archive.db);
+			if (beat && !getSetting('heartbeat_url_enc', t))
+				setSetting('heartbeat_url_enc', archive.secret(beat), t);
 			// browsers are subscribed to one key pair: both come along or neither does
 			const keys = getSetting('vapid_keys_enc', archive.db);
 			if (keys && !getSetting('vapid_keys_enc', t)) {
@@ -224,7 +228,14 @@ export async function restorePanelPart(ctx: RestoreContext, part: PanelPart): Pr
 				// a check this server has keeps its state and history; a new one starts over: what the
 				// old server saw says nothing about this one
 				t.insert(uptimeCheck)
-					.values({ ...row, state: 'unknown', failures: 0, since: null })
+					.values({
+						...row,
+						state: 'unknown',
+						failures: 0,
+						since: null,
+						measuredAt: null,
+						delayMs: null
+					})
 					.onConflictDoUpdate({
 						target: uptimeCheck.id,
 						set: without(row, 'state', 'failures', 'since')

@@ -1,13 +1,13 @@
 // Web push to the admin's browsers. VAPID keys are generated once and kept encrypted in the
 // `vapid_keys_enc` setting; subscriptions live in `push_subscription` and are dropped on 404/410.
 import { createHash } from 'node:crypto';
-import { generateVAPIDKeys, sendNotification, WebPushError } from 'web-push';
+import { generateRequestDetails, generateVAPIDKeys } from 'web-push';
 import { eq } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { pushSubscription } from '#lib/server/db/schema.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';
-import { checkTarget, UnsafeTargetError } from '#lib/server/notify/safe-fetch.js';
+import { checkTarget, safeFetch } from '#lib/server/notify/safe-fetch.js';
 import { plainText } from '#lib/server/notify/render.js';
 import { log } from '#lib/server/log.js';
 import { renderText, say, type EventText } from '#lib/server/notify/text.js';
@@ -147,38 +147,45 @@ export const webpushChannel: ChannelAdapter<'webpush'> = {
 		const errors: EventText[] = [];
 		for (const s of subs) {
 			try {
-				await checkTarget(s.endpoint, { hostSuffixes: PUSH_HOSTS });
-				await sendNotification(
+				const request = generateRequestDetails(
 					{ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
 					payload,
 					{
 						vapidDetails: { subject, publicKey: keys.publicKey, privateKey: keys.privateKey },
 						TTL: m.severity === 'critical' ? 86_400 : 3600,
 						urgency: m.severity === 'critical' ? 'high' : 'normal',
-						topic: pushTopic(m.kind, m.key),
-						timeout: 10_000
+						topic: pushTopic(m.kind, m.key)
 					}
 				);
+				const res = await safeFetch(
+					request.endpoint,
+					{
+						method: 'POST',
+						headers: Object.fromEntries(
+							Object.entries(request.headers).map(([k, v]) => [k, String(v)])
+						),
+						body: new Uint8Array(request.body ?? []),
+						signal: ctx.signal
+					},
+					{ hostSuffixes: PUSH_HOSTS }
+				);
+				// the browser gave the subscription up; nothing else removes one
+				if (res.status === 404 || res.status === 410) {
+					db.delete(pushSubscription).where(eq(pushSubscription.id, s.id)).run();
+					errors.push(say('subscription_gone', { status: res.status }));
+					continue;
+				}
+				if (res.status < 200 || res.status > 299) {
+					errors.push(pushRefusal(res.status, res.text));
+					continue;
+				}
 				db.update(pushSubscription)
 					.set({ lastOkAt: new Date().toISOString() })
 					.where(eq(pushSubscription.id, s.id))
 					.run();
 				delivered++;
 			} catch (e) {
-				if (e instanceof WebPushError && (e.statusCode === 404 || e.statusCode === 410)) {
-					db.delete(pushSubscription).where(eq(pushSubscription.id, s.id)).run();
-					errors.push(say('subscription_gone', { status: e.statusCode }));
-				} else if (e instanceof UnsafeTargetError) {
-					db.delete(pushSubscription).where(eq(pushSubscription.id, s.id)).run();
-					errors.push(e.message);
-				} else
-					errors.push(
-						e instanceof WebPushError
-							? pushRefusal(e.statusCode, e.body)
-							: e instanceof Error
-								? e.message
-								: String(e)
-					);
+				errors.push(e instanceof Error ? e.message : String(e));
 			}
 		}
 		if (delivered)

@@ -88,6 +88,13 @@ export function nextRun(c: Cron, from = new Date()): Date | null {
 	return null;
 }
 
+/** Hours between the next two runs; null when there are none. */
+export function hoursBetween(c: Cron, from = new Date()): number | null {
+	const first = nextRun(c, from);
+	const second = first && nextRun(c, first);
+	return first && second ? (second.getTime() - first.getTime()) / 3_600_000 : null;
+}
+
 /** The key a scheduler stores to run a matched minute once: local date + time without seconds. */
 export const minuteKey = (d: Date) =>
 	`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;

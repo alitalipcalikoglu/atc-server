@@ -4,15 +4,19 @@ import { say } from '#lib/server/notify/text.js';
 import { eq, sql } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { scheduleState } from '#lib/server/db/schema.js';
-import { fire } from '#lib/server/notify/events.js';
+import { fire, resolve } from '#lib/server/notify/events.js';
 import type { Ledger } from '#lib/server/scheduler.js';
 
 /** The error a run cut short by the panel stopping is left with. */
 export const CUT_SHORT = 'cut short: the panel stopped while it ran';
 
+/** One failed minute mends itself; this many runs in a row do not. */
+export const FAILURES_IN_A_ROW = 3;
+
 export type ScheduleState = typeof scheduleState.$inferSelect;
 
 export function dbLedger(db: Db = getDb()): Ledger {
+	const inARow = new Map<string, number>();
 	return {
 		started(task, at) {
 			const startedAt = at.toISOString();
@@ -40,6 +44,27 @@ export function dbLedger(db: Db = getDb()): Ledger {
 				})
 				.where(eq(scheduleState.task, task))
 				.run();
+			if (error === null) {
+				inARow.delete(task);
+				const title = say('schedule_ok', { task });
+				resolve('schedule.failed', task, { title }, { db });
+				resolve('schedule.interrupted', task, { title }, { db });
+				return;
+			}
+			const n = (inARow.get(task) ?? 0) + 1;
+			inARow.set(task, n);
+			// a backup tells its own failures, the first one already
+			if (n >= FAILURES_IN_A_ROW && !task.startsWith('backup'))
+				fire(
+					'schedule.failed',
+					task,
+					{
+						severity: 'warning',
+						title: say('schedule_failed', { task, count: n }),
+						body: error.slice(0, 500)
+					},
+					{ db }
+				);
 		},
 		interrupted() {
 			db.update(scheduleState)
