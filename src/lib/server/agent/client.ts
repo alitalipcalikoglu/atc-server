@@ -111,7 +111,9 @@ class AgentClient {
 			p.reject(
 				new AgentError(
 					frame.data.error.code,
-					resourceBusyText(frame.data.error.detail) ?? frame.data.error.message,
+					frame.data.error.code === 'busy'
+						? m.agent_error_busy()
+						: (resourceBusyText(frame.data.error.detail) ?? frame.data.error.message),
 					frame.data.error.detail
 				)
 			);

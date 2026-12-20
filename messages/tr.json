@@ -4162,6 +4162,7 @@
 	"server_self_mem_chart": "Son 24 saatte bellek",
 	"server_self_care_ok": "sorunsuz",
 	"server_self_care_bad": "sorun bulundu",
+	"agent_error_busy": "Sunucuda şu anda bekleyen ağır işlem çok. Birkaç saniye sonra yeniden deneyin.",
 	"cache_busy": "Aynı anda çok fazla okuma sürüyor. Birkaç saniye sonra yeniden deneyin.",
 	"selfupdate_error_unsigned": "Bu sürüm imzalı değil ya da SHA-256 dosyası yok; kurulmaz."
 }

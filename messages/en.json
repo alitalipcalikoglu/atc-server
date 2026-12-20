@@ -4162,6 +4162,7 @@
 	"server_self_mem_chart": "Memory over the last 24 hours",
 	"server_self_care_ok": "passed",
 	"server_self_care_bad": "problems found",
+	"agent_error_busy": "Too many heavy operations are waiting on the server. Try again in a few seconds.",
 	"cache_busy": "Too many reads are running at once. Try again in a few seconds.",
 	"selfupdate_error_unsigned": "This release is not signed or has no SHA-256 file; it is not installed."
 }

@@ -18,6 +18,7 @@ import {
 } from '#lib/files.js';
 import { absPath, type FsEntry } from '#lib/shared/agent/ops.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
+import { isBusy } from '#lib/server/busy.js';
 
 const querySchema = z.object({
 	path: absPath.transform(normalizePath).catch('/'),
@@ -93,6 +94,8 @@ export async function loadFileList(
 		base.entries = list.entries;
 	} catch (err) {
 		if (err instanceof AgentError) base.loadError = { code: err.code, message: err.message };
+		// too much under way: the text says to try again, not that the agent is down
+		else if (isBusy(err)) base.loadError = { code: 'busy', message: err.message };
 		else base.agentDown = true;
 	}
 	return base;

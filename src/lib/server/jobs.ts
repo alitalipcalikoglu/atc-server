@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { JOB_STOPPED } from '#lib/jobs.js';
 import { detached } from '#lib/server/page-read.js';
 import * as m from '#lib/paraglide/messages.js';
+import { BusyError } from '#lib/server/busy.js';
 
 export const JOB_MAX_LINES = 2000;
 /** A longer line (a minified bundle, a progress bar without newlines) is cut here. */
@@ -37,7 +38,7 @@ export type JobEvent =
 	| { type: 'end'; status: Exclude<JobStatus, 'running'>; result: unknown; error: string | null };
 
 /** Too many heavy jobs are already waiting: a new one is refused instead of joining the line. */
-export class HeavyQueueFullError extends Error {
+export class HeavyQueueFullError extends BusyError {
 	constructor() {
 		super(m.jobs_heavy_queue_full({ max: HEAVY_QUEUE_MAX }));
 		this.name = 'HeavyQueueFullError';

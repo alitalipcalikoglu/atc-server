@@ -1,4 +1,4 @@
-import { createServer, type Server } from 'node:net';
+import { createServer, type Server, type Socket } from 'node:net';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,8 +16,10 @@ vi.mock('#lib/server/config.js', () => ({
 
 import { agent, resourceBusyText } from './client.js';
 import { asPageRead } from '#lib/server/page-read.js';
+import * as m from '#lib/paraglide/messages.js';
 
 let server: Server;
+let peer: Socket | undefined;
 /** Every frame the fake agent received, over the one connection the client keeps. */
 const frames: { id: string; op: string; params?: { id?: string } }[] = [];
 afterAll(() => {
@@ -29,6 +31,7 @@ describe('agent client', () => {
 	it('asks the agent to cancel an op it stopped waiting for', async () => {
 		sockPath.value = join(mkdtempSync(join(tmpdir(), 'atc-agent-')), 'a.sock');
 		server = createServer((s) => {
+			peer = s;
 			let buf = '';
 			s.on('data', (d) => {
 				buf += d.toString();
@@ -63,6 +66,18 @@ describe('agent client', () => {
 	});
 
 	// a second restart of a unit was refused by the agent with an English message on a Turkish page
+	// regression (49ag): the agent's full heavy-op line reached the page as an English internal text
+	it('turns the agent refusing for a full line into the translated try-again text', async () => {
+		frames.length = 0;
+		const call = agent.call('fs.du', { path: '/srv' });
+		await vi.waitFor(() => expect(frames.some((f) => f.op === 'fs.du')).toBe(true));
+		const id = frames.find((f) => f.op === 'fs.du')!.id;
+		peer!.write(
+			JSON.stringify({ id, ok: false, error: { code: 'busy', message: 'too many waiting' } }) + '\n'
+		);
+		await expect(call).rejects.toMatchObject({ code: 'busy', message: m.agent_error_busy() });
+	});
+
 	it('says which resource is busy in the page language', () => {
 		expect(resourceBusyText({ resource: 'nginx' })).toContain('nginx');
 		expect(resourceBusyText(undefined)).toBeNull();

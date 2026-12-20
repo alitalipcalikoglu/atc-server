@@ -2,16 +2,21 @@ import { describe, expect, it, vi } from 'vitest';
 
 type Stat = { type: string; size: number; mtime: string; target: string | null };
 const tree = new Map<string, Stat>();
+let listBusy = false;
 vi.mock('#lib/server/config.js', () => ({ config: { AGENT_SOCKET: '/run/atc/agent.sock' } }));
 vi.mock('#lib/server/agent/client.js', () => ({
 	agent: {
-		call: (_op: string, { path }: { path: string }) => {
+		call: async (op: string, { path }: { path: string }) => {
+			if (op === 'fs.list' && listBusy) {
+				const { BusyError } = await import('./busy.js');
+				throw new BusyError('busy, try again');
+			}
 			const st = tree.get(path);
 			return st ? Promise.resolve(st) : Promise.reject(new Error('ENOENT'));
 		}
 	}
 }));
-const { configFiles } = await import('./files-view.js');
+const { configFiles, loadFileList } = await import('./files-view.js');
 
 const file = (size: number): Stat => ({
 	type: 'file',
@@ -35,5 +40,18 @@ describe('config files', () => {
 			['package.json', `${rel}/package.json`, false],
 			['ecosystem.config.cjs', '/srv/apps/shop/shared/ecosystem.config.cjs', true]
 		]);
+	});
+});
+
+// regression (49ag): a listing refused because too much was under way showed "agent down"
+describe('file list', () => {
+	it('shows the try-again text when the listing is refused for being busy', async () => {
+		tree.clear();
+		tree.set('/srv', { type: 'dir', size: 0, mtime: '', target: null });
+		listBusy = true;
+		const data = await loadFileList(new URL('http://panel.test/files?path=/srv'));
+		listBusy = false;
+		expect(data.agentDown).toBe(false);
+		expect(data.loadError).toEqual({ code: 'busy', message: 'busy, try again' });
 	});
 });
