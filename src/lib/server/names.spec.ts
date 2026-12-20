@@ -132,7 +132,8 @@ describe('resolving a name', () => {
 
 	it('asks once for callers that want the same name, and stops when told to', async () => {
 		await Promise.all([1, 2, 3].map(() => resolveName('one.example', { ms: 2000 })));
-		expect(asked).toHaveLength(2); // A and AAAA
+		// the earlier test's unanswered names may still be asked for (retries): count this name only
+		expect(asked.filter((n) => n === 'one.example')).toHaveLength(2); // A and AAAA
 		zone = () => 'silent';
 		const stop = new AbortController();
 		const waiting = reason(resolveName('stop.example', { ms: 5000, signal: stop.signal }));

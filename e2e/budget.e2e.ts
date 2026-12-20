@@ -79,3 +79,13 @@ test('the terminal stylesheet loads only with a terminal', async ({ page }, t) =
 	expect(await fetches(page, '/?open=files', 'stylesheet', '.xterm-helpers')).toBe(false);
 	expect(await fetches(page, '/?open=terminal', 'stylesheet', '.xterm-helpers')).toBe(true);
 });
+
+// regression (CI 2026-12-21): the text font arrived after the first paint and moved table rows
+test('the page brings its text font with it', async ({ page }, t) => {
+	test.skip(t.project.name !== 'desktop', 'measured once');
+	const html = await (await page.request.get('/settings?tab=audit')).text();
+	const fonts = [...html.matchAll(/<link[^>]+rel="preload"[^>]+as="font"[^>]*>/g)].map((l) => l[0]);
+	expect(fonts.some((l) => /inter-latin-wght-normal/.test(l))).toBe(true);
+	expect(fonts.some((l) => /inter-latin-ext-wght-normal/.test(l))).toBe(true);
+	expect(fonts).toHaveLength(2);
+});

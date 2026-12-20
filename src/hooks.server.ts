@@ -142,13 +142,19 @@ const handleParaglide: Handle = ({ event, resolve }) =>
 		);
 	});
 
+const PRELOADED_FONT = /\/inter-latin(-ext)?-wght-normal\.[\w-]+\.woff2$/;
+
 const handleThemeAndHeaders: Handle = async ({ event, resolve }) => {
 	const theme = parseTheme(event.cookies.get(THEME_COOKIE));
 	event.locals.theme = theme;
 	const nonce = randomBytes(16).toString('base64');
 	const response = await resolve(event, {
 		transformPageChunk: ({ html }) =>
-			html.replace('%theme.class%', theme === 'dark' ? 'dark' : '').replace('%csp.nonce%', nonce)
+			html.replace('%theme.class%', theme === 'dark' ? 'dark' : '').replace('%csp.nonce%', nonce),
+		// the text font comes with the page: arriving after the first paint it re-measured tables and
+		// moved their rows (Turkish needs the latin-ext file too)
+		preload: ({ type, path }) =>
+			type === 'js' || type === 'css' || (type === 'font' && PRELOADED_FONT.test(path))
 	});
 	const headers = response.headers;
 	headers.set(
