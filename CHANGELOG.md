@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.31.0] - 2026-12-20
+
 ### Güvenlik
 
 - Sürüm imzası için anahtar geçişi:
