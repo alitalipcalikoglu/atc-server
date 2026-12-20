@@ -12,6 +12,19 @@ test(
 		await page.evaluate(() => document.documentElement.style.setProperty('--app-h', '700px'));
 		await whenStill(nav);
 		expect((await nav.boundingBox())?.height).toBe(700);
+		// regression (user report, iPhone app): the dimming behind the menu ended at the short
+		// viewport and was blurred, which the installed app draws black at the bottom
+		await page.evaluate(() => {
+			document.documentElement.dataset.iosApp = '';
+			document.documentElement.style.setProperty('--app-h', '900px');
+		});
+		const dim = page.locator('[data-slot="sheet-overlay"]');
+		await expect.poll(async () => (await dim.boundingBox())?.height).toBe(900);
+		await expect.poll(() => dim.evaluate((el) => getComputedStyle(el).backdropFilter)).toBe('none');
+		await page.evaluate(() => {
+			delete document.documentElement.dataset.iosApp;
+			document.documentElement.style.setProperty('--app-h', '700px');
+		});
 		await page.keyboard.press('Escape');
 		await page.goto('/notifications');
 		await page.evaluate(() => document.documentElement.style.setProperty('--app-h', '700px'));
