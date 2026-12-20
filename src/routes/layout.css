@@ -329,6 +329,9 @@ html[data-ios-app] {
 }
 html[data-ios-app] body[style*='overflow: hidden'] {
 	touch-action: none;
+	/* the user's iPhone (2026-12-21) still showed the strip with the menu open and never with it
+	   closed: the open menu now changes nothing of the page's own overflow */
+	overflow: visible !important;
 }
 html[data-ios-app] body[style*='overflow: hidden'] * {
 	overscroll-behavior: contain;

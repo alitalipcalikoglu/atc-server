@@ -280,3 +280,4 @@ Kullanıcının istediği iki taramanın (sabit metinler; yol, port, adres ve s�
 | 54f sağlık kodları | `health_code`, `healthNote`, tek tıkla 200-399 |
 | 54g yığın silme | durmayan yığın listede kalır; `forget` |
 | 54h port, kaynak, geçmiş | `busyPorts`, dal değişince hesap korunur, site geçmişi ayrı |
+| 53q 1.35.1 kullanıcı bildirdi | iPhone uygulamasında menü açıkken alttaki siyah şerit: kaydırma kilidi gövdenin taşma ayarını değiştirmiyor |

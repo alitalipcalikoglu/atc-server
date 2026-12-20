@@ -4,6 +4,12 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.35.1] - 2026-12-21
+
+### Düzeltilenler
+
+- iPhone'a kurulan panelde menü açılınca ekranın altında siyah bir şerit kalıyordu. Menü artık sayfanın kaydırma ayarına dokunmuyor; arkadaki sayfa yine dokunuşla kaymıyor.
+
 ## [1.35.0] - 2026-12-21
 
 Bu sürüm, dağıtımlar ters gittiğinde çalışan uygulamayı korur.

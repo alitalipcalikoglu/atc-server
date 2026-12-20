@@ -93,6 +93,12 @@ test(
 			body: getComputedStyle(document.body).overflowY,
 			touch: getComputedStyle(document.body).touchAction
 		}));
-		expect(style).toEqual({ root: 'scroll', body: 'hidden', touch: 'none' });
+		expect(style).toEqual({ root: 'scroll', body: 'visible', touch: 'none' });
+		// the page behind stays where it was: a wheel over the dimming does not scroll it
+		const y = await page.evaluate(() => window.scrollY);
+		await page.mouse.move(370, 600);
+		await page.mouse.wheel(0, 400);
+		await page.waitForTimeout(300);
+		expect(await page.evaluate(() => window.scrollY)).toBe(y);
 	}
 );
