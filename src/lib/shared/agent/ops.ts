@@ -58,7 +58,10 @@ export const LOCALE_RE = /^[A-Za-z]{1,8}(?:_[A-Z]{2})?(?:\.(?:UTF-8|utf8))?(?:@[
 export const HOSTNAME_RE =
 	/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 export const dockerId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/);
-export const dockerName = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/);
+/** The name of a container, volume or network as the forms take it. */
+export const newDockerName = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/);
+/** Any that is there: longer, since the panel sets a container aside under its name and a suffix. */
+export const dockerName = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/);
 export const dockerPort = z.object({
 	ip: z.string().nullable(),
 	host: nonNeg.nullable(),

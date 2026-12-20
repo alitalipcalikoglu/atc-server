@@ -10,12 +10,15 @@
 	import { dbStateLabel } from '#lib/databases-labels.js';
 	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import ArrowUpCircleIcon from '@lucide/svelte/icons/circle-arrow-up';
+	import HammerIcon from '@lucide/svelte/icons/hammer';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
+	import Notice from '#lib/components/app/Notice.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	type Overview = {
@@ -55,6 +58,11 @@
 					onclick={() => (active = { kind: 'upgrade', database })}
 				/>
 				<HeaderIconButton
+					label={m.db_version()}
+					icon={ArrowUpCircleIcon}
+					onclick={() => (active = { kind: 'version', database })}
+				/>
+				<HeaderIconButton
 					label={m.db_stop()}
 					icon={SquareIcon}
 					onclick={() => (active = { kind: 'stop', database })}
@@ -71,8 +79,20 @@
 				icon={RotateCcwIcon}
 				onclick={() => (active = { kind: 'restart', database })}
 			/>
+		{:else}
+			<HeaderIconButton
+				label={m.db_rebuild()}
+				icon={HammerIcon}
+				onclick={() => (active = { kind: 'rebuild', database })}
+			/>
 		{/if}
 	{/snippet}
+
+	{#if key === 'missing'}
+		<Notice tone="err" title={m.db_lost_title()} testid="database-lost">
+			{m.db_lost_desc({ container: database.containerName, volume: overview.volume })}
+		</Notice>
+	{/if}
 
 	<KeyValue {items} />
 </SectionCard>

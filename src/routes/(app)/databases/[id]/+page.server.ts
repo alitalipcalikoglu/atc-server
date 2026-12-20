@@ -9,9 +9,11 @@ import {
 	restoreAction,
 	restoreNewAction,
 	passwordAction,
+	rebuildAction,
 	testConnectionAction,
 	updateDatabaseAction,
-	upgradeAction
+	upgradeAction,
+	versionAction
 } from '#lib/server/database-actions.js';
 import { connectionInfo, countDumps, listDumps, secretsOf } from '#lib/server/databases.js';
 
@@ -77,6 +79,8 @@ export const actions: Actions = {
 	deleteDump: deleteDumpAction,
 	update: updateDatabaseAction,
 	upgrade: upgradeAction,
+	rebuild: rebuildAction,
+	version: versionAction,
 	password: passwordAction,
 	test: testConnectionAction,
 	delete: deleteDatabaseAction

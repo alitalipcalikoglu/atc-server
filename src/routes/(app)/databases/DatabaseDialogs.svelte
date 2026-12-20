@@ -10,8 +10,7 @@
 	import { act } from '#lib/action-url.js';
 	import {
 		ENGINE_IDS,
-		engineDefaultVersion,
-		engineRepo,
+		imageVersion,
 		ENGINES,
 		type ActiveDatabase,
 		type ConnectionInfo,
@@ -19,6 +18,7 @@
 	} from '#lib/databases.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import ConnectionPanel from './ConnectionPanel.svelte';
+	import EngineVersionField from './EngineVersionField.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import { href } from '#lib/href.js';
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
@@ -34,45 +34,6 @@
 	// ---- create form ----
 	let name = $state('');
 	let engine = $state<Engine>('postgres');
-	let version = $state('');
-	// the engine's image versions, read from Docker Hub when the dialog opens or the engine changes
-	let versions = $state<string[]>([]);
-	let versionsState = $state<'loading' | 'ok' | 'failed'>('loading');
-	$effect(() => {
-		if (active?.kind !== 'create') return;
-		const id = engine;
-		const fallback = engineDefaultVersion(id);
-		let stale = false;
-		untrack(() => {
-			versionsState = 'loading';
-			versions = [fallback];
-			version = fallback;
-		});
-		void fetch(`/api/databases/versions?engine=${id}`)
-			.then(async (res) => {
-				if (!res.ok) throw new Error(String(res.status));
-				const data = (await res.json()) as { versions: string[]; default: string };
-				if (stale) return;
-				const list = data.versions.length > 0 ? data.versions : [data.default];
-				versions = list;
-				version = list.includes(data.default) ? data.default : list[0];
-				versionsState = 'ok';
-			})
-			.catch(() => {
-				if (!stale) versionsState = 'failed';
-			});
-		return () => {
-			stale = true;
-		};
-	});
-	const versionOptions = $derived(versions.map((v) => ({ value: v, label: v })));
-	const versionHelp = $derived(
-		versionsState === 'loading'
-			? m.db_versions_loading()
-			: versionsState === 'failed'
-				? m.db_versions_failed({ version: engineDefaultVersion(engine) })
-				: m.db_field_version_help({ repo: engineRepo(engine) })
-	);
 	let expose = $state(true);
 	let dbName = $state('');
 	let dbUser = $state('');
@@ -140,15 +101,7 @@
 					bind:value={() => engine, (v) => (engine = v)}
 					error={errors.engine}
 				/>
-				<SelectField
-					id="db-create-version"
-					name="version"
-					label={m.db_field_version()}
-					options={versionOptions}
-					bind:value={version}
-					help={versionHelp}
-					error={errors.version}
-				/>
+				<EngineVersionField id="db-create-version" {engine} error={errors.version} />
 			</div>
 			{#if ENGINES[engine].hasUsers}
 				<TextField
@@ -232,6 +185,44 @@
 		submitLabel={m.docker_update_submit()}
 		onsuccess={(data: Record<string, unknown>) => {
 			jobTitle = m.db_job_upgrade({ name: d.name });
+			jobId = String(data.jobId);
+		}}
+	/>
+{:else if active?.kind === 'version'}
+	{@const d = active.database}
+	<FormDialog
+		bind:open={dialogs.version.open}
+		danger
+		title={m.db_version_title({ name: d.name })}
+		description={m.db_version_desc({ version: imageVersion(d.image) })}
+		action={act('version')}
+		fields={{ id: d.id }}
+		submitLabel={m.db_version_submit()}
+		onsuccess={(data: Record<string, unknown>) => {
+			jobTitle = m.db_job_version({ name: d.name });
+			jobId = String(data.jobId);
+		}}
+	>
+		{#snippet children(errors: Record<string, string>)}
+			<EngineVersionField
+				id="db-version"
+				engine={d.engine}
+				initial={imageVersion(d.image)}
+				error={errors.version}
+			/>
+		{/snippet}
+	</FormDialog>
+{:else if active?.kind === 'rebuild'}
+	{@const d = active.database}
+	<FormDialog
+		bind:open={dialogs.rebuild.open}
+		title={m.db_rebuild_title({ name: d.name })}
+		description={m.db_rebuild_desc({ container: d.containerName })}
+		action={act('rebuild')}
+		fields={{ id: d.id }}
+		submitLabel={m.db_rebuild_submit()}
+		onsuccess={(data: Record<string, unknown>) => {
+			jobTitle = m.db_job_rebuild({ name: d.name });
 			jobId = String(data.jobId);
 		}}
 	/>

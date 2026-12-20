@@ -10,6 +10,13 @@ type Agent = Pick<typeof agent, 'call'>;
 type Existing = { name: string; state: string };
 
 const SET_ASIDE = /^(.+)-atc-old-\d+$/;
+/**
+ * Names a database has while its data moves to another version: the old data without a port, the new
+ * one being filled. Both use volumes that belong to somebody else, so they go before anything starts.
+ */
+export const UPGRADE_FROM = '-atc-upgrade-from';
+export const UPGRADE_TO = '-atc-upgrade-to';
+const UPGRADING = /-atc-upgrade-(from|to)(-atc-old-\d+)?$/;
 const SLOW = { timeoutMs: 120_000 };
 
 const WATCH_MS = 3000;
@@ -79,9 +86,23 @@ async function putBack(
 
 /** Panel start: a replacement the last stop cut short is undone, or finished when the new one is there. */
 export async function recoverSwaps(a: Agent = agent): Promise<number> {
-	const { containers } = await a.call('docker.containers', { all: true, managed: false }, SLOW);
+	const all = (await a.call('docker.containers', { all: true, managed: false }, SLOW)).containers;
+	const containers = all.filter((c) => !UPGRADING.test(c.name));
 	const names = new Set(containers.map((c) => c.name));
 	let done = 0;
+	for (const c of all)
+		if (UPGRADING.test(c.name)) {
+			// a clean end first: the database it was made from starts on the same files
+			await a
+				.call('docker.container.action', { id: c.name, action: 'stop', timeoutSec: 60 }, SLOW)
+				.catch(() => undefined);
+			await a.call(
+				'docker.container.action',
+				{ id: c.name, action: 'remove', timeoutSec: 10 },
+				SLOW
+			);
+			done++;
+		}
 	for (const c of containers) {
 		const name = SET_ASIDE.exec(c.name)?.[1];
 		if (!name) continue;

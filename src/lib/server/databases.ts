@@ -22,6 +22,7 @@ import {
 	engineRepo,
 	ENGINES,
 	IMAGE_TAG,
+	imageVersion,
 	UPLOAD_EXTENSIONS
 } from '#lib/databases.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
@@ -159,6 +160,43 @@ export function containerSpec(
 	}
 }
 
+/**
+ * The database of the app in pg_dump's own format; when an app or a person made more in the same
+ * server (another database, a role), everything, as SQL: a dump of one would leave the rest out.
+ */
+export const PG_DUMP = [
+	'u=$1; d=$2',
+	'ask() { psql -U "$u" -d "$1" -v ON_ERROR_STOP=1 -v u="$u" -v d="$d" -tA; }',
+	'more=$(ask postgres <<"SQL"',
+	"select (select count(*) from pg_database where not datistemplate and datname not in (:'d', 'postgres'))",
+	" + (select count(*) from pg_roles where rolname !~ '^pg_' and rolname not in (:'u', 'postgres'));",
+	'SQL',
+	') || exit 1',
+	// the maintenance database counts once somebody put a table there
+	'if [ "$d" != postgres ]; then own=$(ask postgres <<"SQL"',
+	"select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname !~ '^pg_' and n.nspname <> 'information_schema';",
+	'SQL',
+	') || exit 1; more=$((more + own)); fi',
+	'[ "$more" = 0 ] && exec pg_dump -U "$u" -d "$d" -Fc',
+	'exec pg_dumpall -U "$u" --clean --if-exists'
+].join('\n');
+
+/** Every database but the server's own, and the accounts somebody made beside the app's. */
+export const MARIADB_DUMP = [
+	'ask() { mariadb -uroot -N -B -e "$1"; }',
+	`dbs=$(ask "select schema_name from information_schema.schemata where schema_name not in ('mysql', 'information_schema', 'performance_schema', 'sys') and schema_name <> '$1'") || exit 1`,
+	// one name per argument, whatever is in it
+	'app=$1; user=$2; set -- "$app"',
+	'while IFS= read -r n; do [ -z "$n" ] || set -- "$@" "$n"; done <<EOF\n$dbs\nEOF',
+	'mariadb-dump -uroot --single-transaction --routines --triggers --events --databases "$@" || exit 1',
+	`others=$(ask "select count(*) from mysql.global_priv where user not in ('root', 'mariadb.sys', 'healthcheck', '', 'PUBLIC', '$user')") || exit 1`,
+	'[ "$others" = 0 ] && exit 0',
+	// the server's own accounts and the app's keep the password of the server it is loaded into
+	// (`.` stands for the quotes around a name)
+	'accounts=$(mariadb-dump -uroot --system=users --insert-ignore) || exit 1',
+	'printf "%s\\n" "$accounts" | grep -vE "(USER|EXISTS|TO) .(root|mariadb[.]sys|healthcheck|$user).@"'
+].join('\n');
+
 /** Dump / restore argv run inside the container (stdout = the dump, stdin = the restore). */
 export function dumpCommand(
 	row: Pick<DatabaseRow, 'engine' | 'dbName' | 'dbUser'>,
@@ -168,28 +206,19 @@ export function dumpCommand(
 		case 'postgres':
 			return {
 				cmd: [
-					'pg_dump',
-					'-U',
+					'sh',
+					'-c',
+					PG_DUMP,
+					'dump',
 					row.dbUser ?? 'postgres',
-					'-d',
-					row.dbName ?? row.dbUser ?? 'postgres',
-					'-Fc'
+					row.dbName ?? row.dbUser ?? 'postgres'
 				],
 				env: [`PGPASSWORD=${secrets.password}`],
 				ext: 'dump'
 			};
 		case 'mariadb':
 			return {
-				cmd: [
-					'mariadb-dump',
-					'-uroot',
-					'--single-transaction',
-					'--routines',
-					'--triggers',
-					'--events',
-					'--databases',
-					row.dbName ?? 'app'
-				],
+				cmd: ['sh', '-c', MARIADB_DUMP, 'dump', row.dbName ?? 'app', row.dbUser ?? 'app'],
 				env: [`MYSQL_PWD=${secrets.rootPassword ?? secrets.password}`],
 				ext: 'sql'
 			};
@@ -216,16 +245,23 @@ export function dumpCommand(
  */
 export const PG_LOAD = [
 	'u=$1; d=$2',
-	"head=$(dd bs=1 count=5 2>/dev/null | od -An -to1 | tr -d '\\n' | sed 's/  */\\\\/g')",
+	"head=$(dd bs=1 count=64 2>/dev/null | od -v -An -to1 | tr -d '\\n' | sed 's/  */\\\\/g')",
 	'whole() { printf "$head"; cat; }',
-	'if [ "$(printf "$head")" = PGDMP ]; then',
-	'whole | pg_restore -U "$u" -d "$d" --clean --if-exists --no-owner',
-	'else',
-	// all or nothing, and without the owners of the server it came from; rows are left as they are
-	'whole | awk \'copy { print; if ($0 == "\\\\.") copy = 0; next }',
-	"/^COPY .* FROM stdin;/ { copy = 1 } /^ALTER .* OWNER TO .*;$/ { next } { print }' |",
-	'psql -q -v ON_ERROR_STOP=1 --single-transaction -U "$u" -d "$d" >/dev/null',
-	'fi'
+	// rows are left as they are
+	'sql() { whole | awk -v own="$1" -v u="$u" \'copy { print; if ($0 == "\\\\.") copy = 0; next }',
+	'/^COPY .* FROM stdin;/ { copy = 1; print; next }',
+	'own == "" && /^ALTER .* OWNER TO .*;$/ { next }',
+	// the role that loads it is this server\'s: it keeps its password and cannot drop itself
+	'own != "" && /^(DROP|CREATE|ALTER) ROLE / { r = $3; if (r == "IF") r = $5; gsub(/[";]/, "", r); if (r == u) next }',
+	// an app connected to it would keep a database from being replaced
+	'own != "" && /^DROP DATABASE .*;$/ { sub(/;$/, " WITH (FORCE);") }',
+	"{ print }'; }",
+	'case "$(printf "$head" | tr -d "\\000")" in',
+	'PGDMP*) whole | pg_restore -U "$u" -d "$d" --clean --if-exists --no-owner ;;',
+	'*"database cluster dump"*) sql own | psql -q -v ON_ERROR_STOP=1 -U "$u" -d postgres >/dev/null ;;',
+	// all or nothing, and without the owners of the server it came from
+	'*) sql "" | psql -q -v ON_ERROR_STOP=1 --single-transaction -U "$u" -d "$d" >/dev/null ;;',
+	'esac'
 ].join('\n');
 
 export function restoreCommand(
@@ -265,10 +301,11 @@ export function rdbRestoreScript(dataPath: string): string {
 	const f = `${dataPath}/dump.rdb`;
 	return [
 		`cat > ${f}.restore`,
-		`if tail -c 40 ${f}.restore | grep -qxE '[0-9a-f]{40}'; then head -c -40 ${f}.restore > ${f}.tmp && mv ${f}.tmp ${f}.restore; fi`,
+		`if tail -c 40 ${f}.restore | grep -qxE '[0-9a-f]{40}'; then head -c $(($(wc -c < ${f}.restore) - 40)) ${f}.restore > ${f}.tmp && mv ${f}.tmp ${f}.restore; fi`,
 		`rm -rf ${dataPath}/appendonlydir ${dataPath}/appendonly.aof*`,
 		`mv ${f}.restore ${f}`,
-		`chown --reference=${dataPath} ${f}`
+		// the Alpine images have neither `chown --reference` nor a negative `head -c`
+		`chown "$(stat -c %u:%g ${dataPath})" ${f}`
 	].join(' && ');
 }
 
@@ -445,6 +482,37 @@ export async function pullWithProgress(
 	);
 }
 
+/** Creates (and starts) the container of a database on its volume; `path` is where its data is. */
+export function createContainerOf(
+	a: AgentLike,
+	row: DatabaseRow,
+	secrets: { password: string; rootPassword: string | null },
+	path: string,
+	opts: { appendonly?: boolean; start?: boolean } = {}
+): Promise<{ id: string }> {
+	const spec = containerSpec(row, secrets, opts);
+	return a.call(
+		'docker.container.create',
+		{
+			name: row.containerName,
+			image: row.image,
+			env: spec.env,
+			restartPolicy: 'unless-stopped',
+			cmd: spec.cmd,
+			labels: { 'atc.database': row.id, 'atc.engine': row.engine },
+			ports: row.port
+				? [{ container: ENGINES[row.engine].port, host: row.port, proto: 'tcp' }]
+				: [],
+			volumes: [{ name: row.volume, path }],
+			binds: [],
+			nofile: 65536,
+			healthcheck: spec.healthcheck,
+			start: opts.start ?? true
+		},
+		{ timeoutMs: 180_000 }
+	);
+}
+
 export function provisionDatabase(
 	row: DatabaseRow,
 	deps: { agent?: AgentLike; waitMs?: number } = {}
@@ -468,26 +536,7 @@ export function provisionDatabase(
 			}
 			await a.call('docker.network.ensure', { name: 'atc' }, { timeoutMs: 60_000 });
 			await pullWithProgress(a, row.image, emit);
-			const spec = containerSpec(row, secretsOf(row));
-			const engine = ENGINES[row.engine];
-			const r = await a.call(
-				'docker.container.create',
-				{
-					name: row.containerName,
-					image: row.image,
-					env: spec.env,
-					restartPolicy: 'unless-stopped',
-					cmd: spec.cmd,
-					labels: { 'atc.database': row.id, 'atc.engine': row.engine },
-					ports: row.port ? [{ container: engine.port, host: row.port, proto: 'tcp' }] : [],
-					volumes: [{ name: row.volume, path: await dataPathIn(a, row) }],
-					binds: [],
-					nofile: 65536,
-					healthcheck: spec.healthcheck,
-					start: true
-				},
-				{ timeoutMs: 180_000 }
-			);
+			const r = await createContainerOf(a, row, secretsOf(row), await dataPathIn(a, row));
 			emit(`started ${row.containerName} (${r.id})`);
 			// the first start sets the data directory up; a dump or an app would fail until then
 			emit('== waiting until it answers');
@@ -649,7 +698,7 @@ export function updateDatabase(
 }
 
 /** Where the image of the database, which is here already, keeps its data. */
-async function dataPathIn(
+export async function dataPathIn(
 	a: AgentLike,
 	row: Pick<DatabaseRow, 'engine' | 'image'>,
 	runs: string | null = null
@@ -714,29 +763,61 @@ async function recreateContainer(
 		emit(`-- the data is in the volume ${volume}; it stays there`);
 		db.update(database).set({ volume }).where(eq(database.id, row.id)).run();
 	}
-	const spec = containerSpec(next, secrets, opts);
-	const engine = ENGINES[next.engine];
-	const create = () =>
-		a.call(
-			'docker.container.create',
-			{
-				name: next.containerName,
-				image: next.image,
-				env: spec.env,
-				restartPolicy: 'unless-stopped',
-				cmd: spec.cmd,
-				labels: { 'atc.database': next.id, 'atc.engine': next.engine },
-				ports: next.port ? [{ container: engine.port, host: next.port, proto: 'tcp' }] : [],
-				volumes: [{ name: volume, path }],
-				binds: [],
-				nofile: 65536,
-				healthcheck: spec.healthcheck,
-				start: true
-			},
-			{ timeoutMs: 180_000 }
-		);
+	const create = () => createContainerOf(a, { ...next, volume }, secrets, path, opts);
 	const r = await swapContainer(a, { name: row.containerName, state: current.state }, create, emit);
 	emit(`started ${next.containerName} (${r.id})`);
+}
+
+/** What every data directory of the engine has, below the volume; null when it can be empty. */
+function dataMark(
+	row: Pick<DatabaseRow, 'engine'>,
+	path: string,
+	major: string | null
+): string | null {
+	if (row.engine === 'mariadb') return 'mysql';
+	if (row.engine !== 'postgres') return null;
+	return path.endsWith('/data') ? 'PG_VERSION' : `${major}/docker/PG_VERSION`;
+}
+
+/**
+ * Makes the container of a database again after somebody removed it: the data is in its volume. With
+ * the volume gone or empty nothing is made, since an empty database would look like a working one.
+ */
+export function rebuildDatabase(
+	row: DatabaseRow,
+	deps: { agent?: AgentLike; waitMs?: number; containers?: typeof listContainers } = {}
+): Job {
+	const a = deps.agent ?? agent;
+	return startJob(
+		updateJobKind(row.id),
+		async (emit) => {
+			const all = await (deps.containers ?? listContainers)(true);
+			if (all.some((c) => c.name === row.containerName)) throw new Error(m.db_error_not_lost());
+			if (fake()) {
+				await follow(provisionDatabase(row, deps), emit);
+				return { ok: true };
+			}
+			const { volumes } = await a.call('docker.volumes', {}, { timeoutMs: 60_000 });
+			const volume = volumes.find((v) => v.name === row.volume);
+			if (!volume) throw new Error(m.db_error_volume_gone({ volume: row.volume }));
+			await pullWithProgress(a, row.image, emit);
+			const { env = [] } = await a.call(
+				'docker.image.config',
+				{ image: row.image, local: true },
+				{ timeoutMs: 45_000 }
+			);
+			const mark = dataMark(row, dataPathOf(row.engine, env), pgMajorOf(env));
+			if (mark !== null)
+				await a
+					.call('fs.stat', { path: `${volume.mountpoint}/${mark}` }, { timeoutMs: 20_000 })
+					.catch((e: unknown) => {
+						throw new Error(m.db_error_volume_empty({ volume: row.volume }), { cause: e });
+					});
+			await follow(provisionDatabase(row, deps), emit);
+			return { ok: true };
+		},
+		{ exclusive: true }
+	);
 }
 
 const HEALTH_TRIES = 180;
@@ -1030,15 +1111,15 @@ export function restoreDatabase(
 export const copyJobKind = (id: string) => `db.copy:${id}`;
 
 /**
- * Loads a dump into a new database next to the one it came from: same engine, version and inner
- * names (a MariaDB dump names its database), its own container, volume, port and password. The
- * source is never touched. When the load fails the new database stays, to look at or delete.
+ * Loads a dump into a new database next to the one it came from: same engine and inner names
+ * (a MariaDB dump names its database), its own container, volume, port and password. The source is
+ * never touched. When the load fails the new database stays, to look at or delete.
  */
 export function restoreToNewDatabase(
 	source: DatabaseRow,
 	dump: DumpRow,
 	name: string,
-	deps: { agent?: AgentLike; db?: Db; waitMs?: number } = {}
+	deps: { agent?: AgentLike; db?: Db; waitMs?: number; version?: string } = {}
 ): { row: DatabaseRow; job: Job } {
 	const db = deps.db ?? getDb();
 	const made = createDatabase(
@@ -1051,9 +1132,13 @@ export function restoreToNewDatabase(
 		},
 		db
 	);
-	// the exact image of the source: a dump does not load into an older version
-	db.update(database).set({ image: source.image }).where(eq(database.id, made.id)).run();
-	const row = { ...made, image: source.image };
+	// the exact image of the source unless another version was asked for
+	const image =
+		deps.version && deps.version !== imageVersion(source.image)
+			? `${engineRepo(source.engine)}:${deps.version}`
+			: source.image;
+	db.update(database).set({ image }).where(eq(database.id, made.id)).run();
+	const row = { ...made, image };
 	try {
 		const job = startJob(
 			copyJobKind(row.id),

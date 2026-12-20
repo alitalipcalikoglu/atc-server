@@ -83,6 +83,17 @@ describe('replacing a container', () => {
 		expect(Object.fromEntries(c)).toEqual({ web: 'running', api: 'running', other: 'exited' });
 	});
 
+	// both run on volumes of the database: they end before it starts on the same files again
+	it('ends a version change the panel did not finish', async () => {
+		const { c, agent } = engine({
+			'db-atc-old-17': 'exited',
+			'db-atc-upgrade-from': 'running',
+			'db-atc-upgrade-to-atc-old-18': 'running'
+		});
+		expect(await recoverSwaps(agent)).toBe(3);
+		expect([...c]).toEqual([['db', 'running']]);
+	});
+
 	it('gives the new one the volumes the image had made for the old one', () => {
 		const anonymous = 'f'.repeat(64);
 		const mounts = [

@@ -20,6 +20,7 @@ import {
 	listDumps,
 	passwordJobKind,
 	provisionDatabase,
+	rebuildDatabase,
 	renameDatabase,
 	restoreDatabase,
 	restoreToNewDatabase,
@@ -30,10 +31,11 @@ import {
 	updateJobKind,
 	testConnection
 } from '#lib/server/databases.js';
+import { changeVersion } from '#lib/server/database-upgrade.js';
 import { containerAction, dockerStatus } from '#lib/server/docker.js';
 import { parseForm } from '#lib/server/forms.js';
 import { runningJob } from '#lib/server/jobs.js';
-import { ENGINES } from '#lib/databases.js';
+import { ENGINES, IMAGE_TAG, imageVersion } from '#lib/databases.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -134,6 +136,50 @@ export async function upgradeAction(event: RequestEvent): Promise<Outcome> {
 	);
 }
 
+/** Makes a lost container again on the volume that still has the data. */
+export async function rebuildAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ id: idSchema }).strict());
+	if (!parsed.data) return invalid('rebuild', m.db_error_invalid());
+	const row = ownDatabase(parsed.data.id);
+	return startAudited(
+		event,
+		AREA,
+		'rebuild',
+		row.id,
+		() => rebuildDatabase(row),
+		m.db_error_update_running()
+	);
+}
+
+const versionField = z.string().trim().regex(IMAGE_TAG);
+
+/** Moves the data to another version of the engine; name, port and password stay. */
+export async function versionAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ id: idSchema, version: versionField }).strict()
+	);
+	if (!parsed.data)
+		return invalid('version', m.db_error_invalid(), { version: m.db_error_version() });
+	const row = ownDatabase(parsed.data.id);
+	const { version } = parsed.data;
+	const from = imageVersion(row.image);
+	if (version === from)
+		return invalid('version', m.db_error_invalid(), { version: m.db_error_version_same() });
+	if (runningJob(dumpJobKind(row.id))) return invalid('version', m.db_error_dump_running());
+	return startAudited(
+		event,
+		AREA,
+		'version',
+		row.id,
+		() => changeVersion(row, version),
+		m.db_error_update_running(),
+		{ from, to: version }
+	);
+}
+
 export async function dumpAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
 	const parsed = await parseForm(event.request, z.object({ id: idSchema }).strict());
@@ -171,34 +217,33 @@ export async function restoreAction(event: RequestEvent): Promise<Outcome> {
 	);
 }
 
-const copyForm = dumpRef.extend({ name: databaseInput.shape.name });
+const copyForm = dumpRef.extend({ name: databaseInput.shape.name, version: versionField });
 
 /** Restores a dump into a new database; the one it was taken from keeps running as it is. */
 export async function restoreNewAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
 	const parsed = await parseForm(event.request, copyForm);
 	if (!parsed.data)
-		return invalid(
-			'restoreNew',
-			m.db_error_invalid(),
-			parsed.fieldErrors.name ? { name: m.db_error_name() } : undefined
-		);
+		return invalid('restoreNew', m.db_error_invalid(), {
+			...(parsed.fieldErrors.name ? { name: m.db_error_name() } : {}),
+			...(parsed.fieldErrors.version ? { version: m.db_error_version() } : {})
+		});
 	const row = ownDatabase(parsed.data.id);
 	const dump = listDumps(row.id, 200).find((d) => d.id === parsed.data.dumpId);
 	if (!dump || dump.status !== 'ok') return invalid('restoreNew', m.db_error_dump_missing());
 	if (!(await dockerStatus().catch(() => null))?.running)
 		return invalid('restoreNew', m.db_error_no_docker());
-	const { name } = parsed.data;
+	const { name, version } = parsed.data;
 	return guarded(
 		event,
 		AREA,
 		'restore.new',
 		row.id,
 		() => {
-			const { row: made, job } = restoreToNewDatabase(row, dump, name);
+			const { row: made, job } = restoreToNewDatabase(row, dump, name, { version });
 			return { jobId: job.id, id: made.id };
 		},
-		{ dumpId: dump.id, name }
+		{ dumpId: dump.id, name, version }
 	);
 }
 

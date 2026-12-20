@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import type { Db } from '#lib/server/db/index.js';
 import type { OpName, OpParams, OpResult } from '#lib/shared/agent/ops.js';
 
@@ -46,6 +47,28 @@ export function withoutCaddy(
 	};
 	return { call };
 }
+
+/**
+ * The agent's Docker and file operations of this checkout, run in this process: a suite that needs
+ * nothing else of the installed agent tests the code as it is here.
+ */
+export async function checkoutAgent(): Promise<AgentLike> {
+	const { getOp } = await import('../agent/src/ops/registry.js');
+	await import('../agent/src/ops/docker.js');
+	await import('../agent/src/ops/fs.js');
+	const call = (async (op: OpName, params: unknown, opts: { onEvent?: OnEvent } = {}) => {
+		const def = getOp(op);
+		if (!def) throw new Error(`no operation ${op} here`);
+		const ctx = {
+			id: op,
+			emit: (event: string, data: unknown) => opts.onEvent?.(event, data),
+			signal: new AbortController().signal
+		};
+		return def.result.parse(await def.handler(def.params.parse(params) as never, ctx));
+	}) as AgentLike['call'];
+	return { call };
+}
+type OnEvent = (event: string, data: unknown) => void;
 
 export const docker = (...args: string[]) =>
 	execFileSync('docker', args, {

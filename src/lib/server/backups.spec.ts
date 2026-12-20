@@ -20,6 +20,7 @@ import { backupRun, database } from './db/schema.js';
 import { cancelJob, resetJobs, type Job } from './jobs.js';
 import { scheduledTasks, startScheduler, stopScheduler, tick } from './scheduler.js';
 import { decryptSecret, encryptSecret } from './crypto.js';
+import { PG_DUMP } from './databases.js';
 import { getSetting, setSetting } from './settings.js';
 import {
 	clearRestores,
@@ -410,12 +411,12 @@ describe('backups', () => {
 			'--env-file',
 			'{envFile}',
 			'atc-db-db1',
-			'pg_dump',
-			'-U',
+			'sh',
+			'-c',
+			PG_DUMP,
+			'dump',
 			'shop',
-			'-d',
-			'shop',
-			'-Fc'
+			'shop'
 		]);
 		expect(s.env).toEqual({ PGPASSWORD: 'pw-shop' });
 		expect(s.command.join(' ')).not.toContain('pw-shop');

@@ -14,8 +14,15 @@
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { act } from '#lib/action-url.js';
-	import { dumpTone, ENGINES, UPLOAD_EXTENSIONS, type DatabaseSummary } from '#lib/databases.js';
+	import {
+		dumpTone,
+		ENGINES,
+		imageVersion,
+		UPLOAD_EXTENSIONS,
+		type DatabaseSummary
+	} from '#lib/databases.js';
 	import DumpUploadDialog from './DumpUploadDialog.svelte';
+	import EngineVersionField from '../EngineVersionField.svelte';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
@@ -194,6 +201,13 @@
 				maxlength={80}
 				required
 				error={errors.name}
+			/>
+			<EngineVersionField
+				id="restore-new-version"
+				engine={database.engine}
+				initial={imageVersion(database.image)}
+				help={m.db_restore_new_version_help()}
+				error={errors.version}
 			/>
 		{/snippet}
 	</FormDialog>

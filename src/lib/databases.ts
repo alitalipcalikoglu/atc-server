@@ -84,7 +84,10 @@ export type DatabaseSummary = {
 export type ActiveDatabase =
 	| null
 	| { kind: 'create' }
-	| { kind: 'restart' | 'stop' | 'start' | 'upgrade'; database: DatabaseSummary }
+	| {
+			kind: 'restart' | 'stop' | 'start' | 'upgrade' | 'version' | 'rebuild';
+			database: DatabaseSummary;
+	  }
 	| { kind: 'delete'; database: DatabaseSummary };
 
 /** File extensions a restorable upload may carry, per engine (lowercase, without the dot). */

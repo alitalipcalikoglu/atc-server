@@ -19,6 +19,7 @@ import {
 	upgradeDatabase,
 	updateDatabase,
 	getDatabase,
+	PG_DUMP,
 	PG_LOAD,
 	restoreCommand,
 	secretsOf,
@@ -90,7 +91,7 @@ describe('managed databases', () => {
 		const redis = containerSpec({ engine: 'redis', dbName: null, dbUser: null }, secrets);
 		expect(redis.cmd).toEqual(['redis-server', '--requirepass', 'pw', '--appendonly', 'yes']);
 		expect(dumpCommand({ engine: 'postgres', dbName: 'shop', dbUser: 'shop' }, secrets)).toEqual({
-			cmd: ['pg_dump', '-U', 'shop', '-d', 'shop', '-Fc'],
+			cmd: ['sh', '-c', PG_DUMP, 'dump', 'shop', 'shop'],
 			env: ['PGPASSWORD=pw'],
 			ext: 'dump'
 		});
@@ -266,7 +267,9 @@ describe('uploaded dumps', () => {
 	it('restores an RDB by cutting an old EOF marker, dropping the AOF and starting without it', () => {
 		const script = rdbRestoreScript('/data');
 		expect(script).toContain("grep -qxE '[0-9a-f]{40}'");
-		expect(script).toContain('head -c -40');
+		expect(script).toContain('- 40))');
+		// regression: the Alpine images know neither, so a restore ended there
+		expect(script).not.toMatch(/--reference|head -c -/);
 		expect(script).toContain('rm -rf /data/appendonlydir /data/appendonly.aof*');
 		expect(script).toContain('mv /data/dump.rdb.restore /data/dump.rdb');
 		const row = { engine: 'redis', dbName: null, dbUser: null } as const;

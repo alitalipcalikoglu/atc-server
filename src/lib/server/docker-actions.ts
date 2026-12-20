@@ -41,7 +41,7 @@ import {
 import { appPorts, containerPorts, portListening } from '#lib/server/host-ports.js';
 import { followContainers } from '#lib/server/container-sites.js';
 import { splitArgs } from '#lib/server/argv.js';
-import { dockerName } from '#lib/shared/agent/ops.js';
+import { newDockerName } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';
 
 const AREA = 'docker';
@@ -264,7 +264,7 @@ export async function createContainerAction(event: RequestEvent): Promise<Outcom
 	const f = parsed.data;
 	const fields = await parseContainerFields(f);
 	const fieldErrors = 'fieldErrors' in fields ? fields.fieldErrors : {};
-	if (!dockerName.safeParse(f.name).success) fieldErrors.name = m.docker_error_name();
+	if (!newDockerName.safeParse(f.name).success) fieldErrors.name = m.docker_error_name();
 	if (Object.keys(fieldErrors).length > 0 || !('input' in fields))
 		return invalid('create', m.docker_error_invalid(), fieldErrors);
 	const containers = await listContainers(true).catch(() => []);
@@ -342,7 +342,7 @@ export async function createVolumeAction(event: RequestEvent): Promise<Outcome> 
 	const parsed = await parseForm(event.request, z.object({ name: z.string().trim() }).strict());
 	if (!parsed.data) return invalid('createVolume', m.docker_error_invalid());
 	const { name } = parsed.data;
-	if (!dockerName.safeParse(name).success)
+	if (!newDockerName.safeParse(name).success)
 		return invalid('createVolume', m.docker_error_invalid(), { name: m.docker_error_name() });
 	if ((await listVolumes().catch(() => [])).some((v) => v.name === name))
 		return invalid('createVolume', m.docker_error_invalid(), {
@@ -362,7 +362,7 @@ export async function createNetworkAction(event: RequestEvent): Promise<Outcome>
 	);
 	if (!parsed.data) return invalid('createNetwork', m.docker_error_invalid());
 	const { name } = parsed.data;
-	if (!dockerName.safeParse(name).success)
+	if (!newDockerName.safeParse(name).success)
 		return invalid('createNetwork', m.docker_error_invalid(), { name: m.docker_error_name() });
 	if ((await listNetworks().catch(() => [])).some((n) => n.name === name))
 		return invalid('createNetwork', m.docker_error_invalid(), {
@@ -396,7 +396,7 @@ export async function updateNetworkAction(event: RequestEvent): Promise<Outcome>
 	);
 	if (!parsed.data) return invalid('editNetwork', m.docker_error_invalid());
 	const { name, newName } = parsed.data;
-	if (!dockerName.safeParse(newName).success)
+	if (!newDockerName.safeParse(newName).success)
 		return invalid('editNetwork', m.docker_error_invalid(), { newName: m.docker_error_name() });
 	const networks = await listNetworks().catch(() => []);
 	const network = networks.find((n) => n.name === name);

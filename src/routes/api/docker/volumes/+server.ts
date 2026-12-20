@@ -2,7 +2,7 @@ import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { audit } from '#lib/server/audit.js';
-import { dockerName } from '#lib/shared/agent/ops.js';
+import { newDockerName } from '#lib/shared/agent/ops.js';
 import { createVolume, listVolumes } from '#lib/server/docker.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { RequestHandler } from './$types';
@@ -26,7 +26,7 @@ const body = z.object({ name: z.string().trim().max(255) }).strict();
 export const POST: RequestHandler = async (event) => {
 	requireSudoApi(event);
 	const parsed = body.safeParse(await event.request.json().catch(() => null));
-	if (!parsed.success || !dockerName.safeParse(parsed.data.name).success)
+	if (!parsed.success || !newDockerName.safeParse(parsed.data.name).success)
 		error(400, { message: m.docker_error_name() });
 	const { name } = parsed.data;
 	if ((await listVolumes().catch(() => [])).some((v) => v.name === name))
