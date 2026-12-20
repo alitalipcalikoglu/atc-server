@@ -148,6 +148,27 @@ Kullanıcının kuralı: her bulgu önce kodda görülür, sonra plana girer. Du
 | 49k geri dönen sürüm denetlenmiyor | var | `deploy.ts` geri dönüş yalnızca `switchTo` + `startFor`, `verifyStarted`/`healthCheck` yok, sonuç yine `rolled_back` |
 | 49l dağıtım ortasında kapanış | var | açılışta `interruptOnBoot` yalnızca kaydı `failed` yapıyor; symlink çevrildikten sonra kapanırsa symlink yeni sürümde, veritabanı eskisinde kalıyor |
 | 49m migration sınırı | var | belgede ve arayüzde yazmıyor |
+| 49n Compose güvenlik incelemesi | kısmen | ajan root eşdeğerlerini reddediyordu (`docker.ts`), ama kurulumdan önce kullanıcıya hiçbir bulgu gösterilmiyordu; root kullanıcı, diğer cap_add, proje içi bağlamalar raporlanmıyordu (ajan 1) |
+| 49o mağaza güncellemesinde geri dönüş | var | `store.ts` yeni compose'u yazıp `up` yapıyordu, eski hâle dönüş yoktu (ajan 1) |
+| 49p imaj özetleri | var | `store_install`'da özet yok, geri yükleme etiketle kuruyordu (ajan 1) |
+| 49q eksik yedekle güncelleme | var | `follow(runBackup)` eksik yedekte de başarılı dönüyordu (ajan 1) |
+| 49r kısmi yedek başarılı | var | `backups.ts` `saved === 0 ? failed : []` (ajan 1) |
+| 49s Docker okunamazsa atlanıyor | var | "docker skipped" + kayıtlı liste boşla eziliyordu (ajan 1) |
+| 49t döküm yerine canlı kopya | var | kopya normal başarılı parça sayılıyordu (ajan 1) |
+| 49u eksik yedekte saklama | var | herhangi bir parça kaydedilince forget/prune çalışıyordu (ajan 1) |
+| 49v parçalar farklı zamanda | kısmen | zamanlar kayıtlıydı ama gösterilmiyor, sınır anlatılmıyordu (ajan 1) |
+| 49w kayıt fsync | kısmen | `swapIn` fsync ediyordu; kayıt içeriği, kaydın silinmesi ve yeni klasörler etmiyordu (ajan 1) |
+| 49x WAL checkpoint sonucu | var (komut satırı) / yok (panel) | `restore-core.mjs` sonucu okumuyordu; panel SQLite backup API'si kullanıyor (ajan 1) |
+| 49y bölüm geri yüklemesinde yarım kalma | var | VPN/Caddy/systemd hatasında veritabanı değişmiş kalıyordu (ajan 1) |
+| 49z geçmişin silinmesi | var | sil-yeniden-ekle, FK cascade ölçüm/çalışma/gönderim geçmişini siliyordu (ajan 1) |
+| 49aa MySQL/büyük veri/başka sunucu testleri | var | `e2e-real` yalnızca PostgreSQL (ajan 1) |
+| 49af metin yol kilitleri | var | `path-claims.ts` yolları metin olarak karşılaştırıyordu (ajan 2) |
+| 49ag önbellek/sıra dolu cevapları | kısmen | sayfa/API 500 dönüyor, dosyalar "ajan çalışmıyor" diyordu; SSE ve kalıcı sıra sorunsuzdu (ajan 2) |
+| 49ah yavaş terminal istemcisi | var | köprü `bufferedAmount`a bakmadan yazıyordu (ajan 2) |
+| 49ai köprü zaman aşımı ve çerçeve sınırı | var | `server/agent.mjs` `call()` sınırsız (ajan 2) |
+| 49aj çift terminal açma | var | `sessionId` await'ten sonra atanıyordu (ajan 2) |
+| 49ak SSE keepalive | var | keepalive `full()` denetimsizdi (ajan 2) |
+| 49al çok büyük klasör | var | `readdir` bütün adları belleğe alıyordu; 300.000 dosyada ilk sayfa 260 ms, bellek sabit (ajan 2) |
 | 49ab parça parça özetleme | var | `metrics.ts` `rollup` son özetten beri bütün satırları `.all()` ile belleğe alıyor; uptime özeti tek büyük SQL |
 | 49ac büyüme eğrisi | var | ölçüm yok |
 | 49ad WAL, sorgu, event loop | var | `scripts/soak.mjs` yalnızca istek gecikmesi, RSS, tanımlayıcı |
