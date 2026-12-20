@@ -8,7 +8,8 @@ import {
 	resolveImport,
 	routeOf,
 	sectionOf,
-	specSections
+	specSections,
+	withoutVersion
 } from './affected-tests.mjs';
 
 describe('affected tests', () => {
@@ -99,5 +100,28 @@ describe('affected tests', () => {
 		assert.equal(r.full, false);
 		assert.ok(r.sections.has('spec:files'));
 		assert.ok(r.sections.has('apps'));
+	});
+});
+
+describe('package files', () => {
+	it('sees a release bump as no change', () => {
+		const pkg = (v, dep) => JSON.stringify({ name: 'x', version: v, dependencies: { a: dep } });
+		assert.equal(
+			withoutVersion('package.json', pkg('1.0.0', '1')),
+			withoutVersion('package.json', pkg('1.0.1', '1'))
+		);
+		assert.notEqual(
+			withoutVersion('package.json', pkg('1.0.0', '1')),
+			withoutVersion('package.json', pkg('1.0.0', '2'))
+		);
+		const lock = (v) =>
+			JSON.stringify({
+				version: v,
+				packages: { '': { version: v }, 'node_modules/a': { version: '1' } }
+			});
+		assert.equal(
+			withoutVersion('package-lock.json', lock('1.0.0')),
+			withoutVersion('package-lock.json', lock('1.0.1'))
+		);
 	});
 });

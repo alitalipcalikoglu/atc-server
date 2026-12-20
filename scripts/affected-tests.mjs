@@ -182,6 +182,27 @@ function changedFiles(base) {
 	return [...new Set([...tracked, ...untracked])].filter(Boolean);
 }
 
+/** What a release bump changes in the package files: the version, nothing that runs. */
+export function withoutVersion(file, text) {
+	if (!text) return '';
+	const j = JSON.parse(text);
+	delete j.version;
+	if (file === 'package-lock.json' && j.packages?.['']) delete j.packages[''].version;
+	return JSON.stringify(j);
+}
+
+/** A package file whose only change is the version (a release bump): no reason to run everything. */
+function onlyVersion(base, f) {
+	if (!/^package(-lock)?\.json$/.test(f) || !existsSync(f)) return false;
+	let before = '';
+	try {
+		before = git(['show', `${base}:${f}`]);
+	} catch {
+		return false;
+	}
+	return withoutVersion(f, before) === withoutVersion(f, readFileSync(f, 'utf8'));
+}
+
 export function plan(base, only) {
 	const changed = only ?? changedFiles(base);
 	const files = [...walk('src'), ...walk('agent/src')];
@@ -203,7 +224,7 @@ export function plan(base, only) {
 		for (const f of files) if (re.test(readFileSync(f, 'utf8'))) sources.push(f);
 	}
 	const { full: fromGraph, sections } = reach(
-		[...sources, ...changed.filter((f) => FULL.some((re) => re.test(f)))],
+		[...sources, ...changed.filter((f) => FULL.some((re) => re.test(f)) && !onlyVersion(base, f))],
 		importers(files)
 	);
 	const specs = readdirSync('e2e').filter((f) => f.endsWith('.e2e.ts'));
