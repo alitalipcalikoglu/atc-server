@@ -124,6 +124,9 @@ export function handleFs(op: string, p: P, emit: Emit): unknown {
 		}
 		case 'fs.stat':
 			return entry(str(p.path));
+		// the fake tree has no links: every path is where it is written
+		case 'fs.realpath':
+			return { paths: (p.paths as string[]).map((x) => x.replace(/\/{2,}/g, '/')) };
 		case 'fs.read': {
 			const path = str(p.path);
 			const n = need(path);

@@ -11,6 +11,7 @@ import {
 	readdir,
 	readFile,
 	readlink,
+	realpath,
 	rename,
 	rm,
 	stat,
@@ -105,6 +106,32 @@ async function entry(path: string): Promise<FsEntry> {
 defineOp('fs.stat', ({ path }) => entry(path));
 
 const LIST_STAT_PARALLEL = 16;
+
+/**
+ * The real path of `path`: symbolic links, duplicate slashes and `.` resolved. A path that does not
+ * exist (yet) is the real path of its nearest existing parent plus the rest; one that cannot be read
+ * at all stays as written (normalized).
+ */
+export async function realPathOf(path: string): Promise<string> {
+	const written = resolve(path);
+	const rest: string[] = [];
+	let head = written;
+	for (;;) {
+		try {
+			const real = await realpath(head);
+			return rest.length ? join(real, ...rest.reverse()) : real;
+		} catch (e) {
+			const code = (e as NodeJS.ErrnoException).code;
+			if ((code !== 'ENOENT' && code !== 'ENOTDIR') || head === '/') return written;
+			rest.push(basename(head));
+			head = dirname(head);
+		}
+	}
+}
+
+defineOp('fs.realpath', async ({ paths }) => ({
+	paths: await mapLimit(paths, LIST_STAT_PARALLEL, realPathOf)
+}));
 
 defineOp('fs.list', async (p) => {
 	const { path, hidden, sort = 'name', order = 'asc', offset = 0, limit = FS_LIST_MAX } = p;
