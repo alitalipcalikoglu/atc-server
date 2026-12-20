@@ -83,7 +83,7 @@ export function ruleInput(r: SavedRule): FirewallRuleInput[] | null {
 		if (!found) return null;
 		out.push({
 			action,
-			port: found[1]!,
+			port: found[1],
 			proto: (found[2] as 'tcp' | 'udp' | undefined) ?? 'any',
 			...(from ? { from } : {}),
 			...(r.comment ? { comment: r.comment } : {})
