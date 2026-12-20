@@ -4,7 +4,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
-## [1.37.0] - 2026-12-20
+## [1.37.0] - 2026-12-21
 
 Bu sürüm, bir sunucuyu başka bir sunucuya taşımayı ve paneli temiz biçimde kaldırmayı sağlar.
 

@@ -84,8 +84,9 @@ const SHOTS = [
 	['yedekler', 'Yedekler', '/backups'],
 	['yedekler-anlik-goruntuler', 'Yedekler › Anlık görüntüler', '/backups?tab=snapshots'],
 	['yedekler-plan', 'Yedekler › Plan', '/backups?tab=plan'],
-	['yedekler-icindekiler', 'Yedeğin içindekiler', 'contents'],
-	['yedekler-geri-yukle', 'Yedekten geri yükleme', 'contents', 'Geri yükle…'],
+	['yedekler-icindekiler', 'Yedeğin içindekiler', 'contents?tab=site'],
+	['yedekler-butun-sunucu', 'Yedekten bütün sunucuyu geri yükleme', 'contents'],
+	['yedekler-geri-yukle', 'Yedekten geri yükleme', 'contents?tab=site', 'Geri yükle…'],
 	['site-erisim', 'Site › Erişim ve yönlendirme', '/sites/tanitim?tab=access'],
 	['site-ayarlar', 'Site › Ayarlar', '/sites/tanitim?tab=settings'],
 	['izleme', 'İzleme', '/uptime'],
@@ -148,7 +149,13 @@ let failed = 0;
 for (const [name, title, path, opens] of SHOTS) {
 	if (only.length > 0 && !only.includes(name)) continue;
 	try {
-		await open(path === 'contents' ? contents : path);
+		// `contents` is the opened backup's page, with its own query after it
+		const query = path.startsWith('contents?') ? path.slice('contents?'.length) : '';
+		await open(
+			path.startsWith('contents')
+				? `${contents}${query ? `${contents.includes('?') ? '&' : '?'}${query}` : ''}`
+				: path
+		);
 		// what opens the window: a button, or a few steps (`menuitem:` a menu entry, `switch:` a switch)
 		const steps = opens ? [opens].flat() : [];
 		for (const [i, step] of steps.entries()) {
