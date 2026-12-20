@@ -178,7 +178,9 @@ Kurulum, güncelleme ve `npm run restore` aynı anda yalnızca bir tane çalış
 | `/opt/atc-server/current` | Çalışan sürüm (son üç sürüm `releases/` altında tutulur) |
 | `/opt/atc-server/runtime` | Panelin kendi Node'u |
 | `/etc/atc-server/panel.env`, `agent.env` | Yapılandırma; elle düzenlenmez, kurulum betiği yazar |
-| `/var/lib/atc-server` | Veritabanı, yüklemeler, yedekler |
+| `/var/lib/atc-server` | Veritabanı, yüklemeler |
+| `/var/backups/atc-restic` | Yedeklerin varsayılan deposu (restic); başka depolar **Yedekler › Depolar**'da görünür |
+| `/var/backups/atc-server` | Panelin kendi kopyaları: `npm run backup` çıktıları ve geri yüklemeden önceki durum |
 | `/run/atc-server/agent.sock` | Panel ile root agent arasındaki soket |
 | `/var/lib/atc-server/.update` | Süren bir güncellemenin kaydı; güncelleme bitince silinir |
 
@@ -218,3 +220,20 @@ Her komut sonunda panel yeniden başlar ve yapılan iş denetim günlüğüne ya
 Anahtar değişikliği elektrik kesintisi gibi bir nedenle yarıda kalırsa aynı komutu yeniden çalıştır; kaldığı yerden tamamlar. Eski yedekler eski anahtarı kendi içinde taşır ve açılmaya devam eder. Anahtar başkasının eline geçtiyse yalnız anahtarı değil, panelde kayıtlı parola ve belirteçleri de değiştir.
 
 SSH de yalnız VPN'e açıksa ve VPN çalışmıyorsa sunucuya sağlayıcının web konsolundan (VNC, seri konsol) girilir.
+
+## 13. Kaldırma
+
+```bash
+sudo bash /opt/atc-server/current/install/uninstall.sh
+```
+
+Betik önce ne yapacağını yazar ve onay ister. Hiçbir klasörü silmez; kurulum komutunu yeniden çalıştırınca panel aynı yerden devam eder.
+
+| Seçenek | Ne yapar |
+| --- | --- |
+| (seçeneksiz) | Yalnız paneli ve ajanını kaldırır. Siteler, uygulamalar, zamanlanmış görevler ve VPN çalışmaya devam eder. |
+| `--stop-hosting` | Ayrıca panelden kurulan uygulamaları, görevleri ve uzak disk bağlantılarını durdurur, Caddy'yi kendi yapılandırmasına döndürür. Sonunda elle silebileceğin klasörleri listeler. |
+
+İki durumda da kapsayıcılara, sunucu kullanıcılarına, yedeklere, SSH ve güvenlik duvarı ayarlarına, WireGuard tüneline dokunulmaz.
+
+Yedek deposuna parola verdiysen yedekler onsuz açılamaz. `/var/lib/atc-server` klasörünü silmeden önce parolanın sende kayıtlı olduğundan emin ol: panel onu bu klasördeki veritabanında tutar.
