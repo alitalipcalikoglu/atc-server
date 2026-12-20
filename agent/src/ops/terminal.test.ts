@@ -1,4 +1,4 @@
-import { shellCommand } from './terminal.ts';
+import { shellCommand, terminalPaused } from './terminal.ts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createConnection, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -75,6 +75,66 @@ describe('terminal ops over the socket', () => {
 		expect(done.ok).toBe(true);
 		c.end();
 	}, 15_000);
+});
+
+// regression (49ah): a caller that stopped reading let the pty's output pile up in the agent
+describe('terminal output to a lagging caller', () => {
+	it('stops reading the pty while the caller lags and goes on once it reads again', async () => {
+		const c = createConnection(sock);
+		c.setEncoding('utf8');
+		let buf = '';
+		let tail = '';
+		let openId = '';
+		c.on('data', (d: string) => {
+			buf += d;
+			let nl: number;
+			while ((nl = buf.indexOf('\n')) >= 0) {
+				const f = JSON.parse(buf.slice(0, nl)) as {
+					id: string;
+					result?: { id: string };
+					data?: { data: string };
+				};
+				buf = buf.slice(nl + 1);
+				if (f.id === 'o' && f.result) openId = f.result.id;
+				if (f.id === 'a' && f.data)
+					tail = (tail + Buffer.from(f.data.data, 'base64').toString()).slice(-200);
+			}
+		});
+		const send = (o: object) => c.write(JSON.stringify(o) + '\n');
+		const until = async (pred: () => boolean, ms = 10_000) => {
+			const t0 = Date.now();
+			while (!pred()) {
+				if (Date.now() - t0 > ms) throw new Error('timeout');
+				await new Promise((r) => setTimeout(r, 20));
+			}
+		};
+		await new Promise<void>((r) => c.once('connect', () => r()));
+		send({ id: 'o', op: 'terminal.open', params: { cols: 80, rows: 24, cwd: tmpdir() } });
+		await until(() => openId !== '');
+		send({ id: 'a', op: 'terminal.attach', params: { id: openId } });
+		send({
+			id: 'i',
+			op: 'terminal.input',
+			params: {
+				id: openId,
+				data: Buffer.from(
+					"head -c 6000000 /dev/zero | tr '\\0' a; echo; echo END_$((2+3))\n"
+				).toString('base64')
+			}
+		});
+		// the caller reads nothing while the output comes
+		c.pause();
+		try {
+			await until(() => terminalPaused(openId));
+			expect(tail).not.toContain('END_5');
+			c.resume();
+			await until(() => tail.includes('END_5'), 20_000);
+			expect(terminalPaused(openId)).toBe(false);
+			send({ id: 'c', op: 'terminal.close', params: { id: openId } });
+		} finally {
+			c.destroy();
+		}
+	}, 40_000);
 });
 
 describe('shellCommand', () => {

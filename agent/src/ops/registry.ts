@@ -12,6 +12,10 @@ export type OpContext = {
 	/** Emit a streamed event to the caller (long-running ops). */
 	emit: (event: 'log' | 'progress', data: unknown) => void;
 	signal: AbortSignal;
+	/** Bytes written to the caller's socket that it has not read yet (a source that can wait checks it). */
+	backlog?: () => number;
+	/** Calls `fn` once the caller has read what was waiting. */
+	onDrain?: (fn: () => void) => void;
 };
 
 export type OpHandler<N extends OpName> = (
