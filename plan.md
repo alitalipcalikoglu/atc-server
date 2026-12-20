@@ -232,3 +232,17 @@ Kullanıcının istediği iki taramanın (sabit metinler; yol, port, adres ve s�
 | 51d kapsayıcı değiştirme | `container-swap.ts`: yenisi ayakta kalmazsa eskisi döner, yarıda kalan iş açılışta biter |
 | 51e ortam dosyası | `env-text.ts`: tek okuyucu ve yazıcı |
 | 51f özetle geri yükleme | imajlar durdurmadan önce iner; etiketle kurma kullanıcı seçimi |
+
+## Faz 52: dışarıda kalmama (2026-12-20)
+
+| Madde | Çıktı |
+| --- | --- |
+| 52a güvenlik duvarı kapalıyken | `ufw show added` okunur; VPN kuralları duvar kapalıyken de yazılır, açınca VPN yeniden uygulanır |
+| 52b SSH'ye kim ulaşır | `src/lib/shared/firewall.ts`: sıra, engel, adres ve arayüz sayılır |
+| 52c kim girebilir | `src/lib/shared/ssh-access.ts`: bütün SSH ve kullanıcı işlemleri aynı işlevi kullanır; sshd'nin kullandığı ayar istenenle karşılaştırılır |
+| 52d VPN'de son cihaz | `strandedBy`: panel ya da SSH'yi cihazsız bırakan değişiklik reddedilir |
+| 52e giriş kilidi | hesap kilidi bilinen adresleri engellemez |
+| 52f geri dönüş komutu | `scripts/recover.mjs`, `docs/KURULUM.md` 12 |
+| 52g fail2ban portu, terminal kökeni, denetim günlüğü | `syncJailPorts`, `server/origin.mjs`, `auditRead` |
+| 52h `test:os` | gerçek yasaklama, iki SSH portu, taşınmış Docker klasörü, duvarı kapatıp açma |
+| 52i kullanıcı bildirimleri | SSH anahtarı okuma (`readKey`), taşan pm2 notu, indirme sonrası yükleniyor çubuğu (`markFileLink`), dönem değişince yerinde kalan grafikler (`RangeHistory`, `HistoryCharts`, E2E `expectSteady`) |

@@ -5,8 +5,7 @@ import {
 	canRevokeSudo,
 	isAddressOrCidr,
 	isIpAddress,
-	validPortSpec,
-	wouldLockOut
+	validPortSpec
 } from './security.js';
 
 describe('port specs', () => {
@@ -50,11 +49,6 @@ describe('guards', () => {
 		expect(canRevokeSudo(users, 'root')).toBe(false);
 		expect(canRevokeSudo(users, 'atc')).toBe(false);
 		expect(canRevokeSudo([...users, { name: 'ops', sudo: true }], 'atc')).toBe(true);
-	});
-	it('detects a lockout only when password login is off', () => {
-		expect(wouldLockOut(true, ['atc'], 'atc')).toBe(false);
-		expect(wouldLockOut(false, ['atc'], 'atc')).toBe(true);
-		expect(wouldLockOut(false, ['atc', 'ops'], 'atc')).toBe(false);
 	});
 });
 

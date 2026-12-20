@@ -100,3 +100,26 @@ export const ownTest = test.extend<{ own: { page: Page; session: InjectedSession
 		expect(problems, 'console errors and page errors').toEqual([]);
 	}
 });
+
+/**
+ * Runs `act` and fails when `box` changed its height at any moment of it, however short: content
+ * that goes away while the next one loads moves everything below it.
+ */
+export async function expectSteady(box: Locator, act: () => Promise<void>): Promise<void> {
+	await whenStill(box);
+	const seen = await box.evaluateHandle((el) => {
+		const heights = new Set<number>();
+		const observer = new ResizeObserver(() =>
+			heights.add(Math.round(el.getBoundingClientRect().height))
+		);
+		observer.observe(el);
+		return { heights, observer };
+	});
+	await act();
+	await whenStill(box);
+	const heights = await seen.evaluate(({ heights, observer }) => {
+		observer.disconnect();
+		return [...heights];
+	});
+	expect(heights, 'the height changed while new content came in').toHaveLength(1);
+}

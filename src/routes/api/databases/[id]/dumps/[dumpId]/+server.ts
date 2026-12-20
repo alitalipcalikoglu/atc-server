@@ -1,6 +1,7 @@
 // GET: one dump of a managed database as an attachment, streamed through the agent.
 import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { auditRead } from '#lib/server/action-kit.js';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { agent } from '#lib/server/agent/client.js';
 import { getDatabase, listDumps } from '#lib/server/databases.js';
@@ -21,6 +22,7 @@ export const GET: RequestHandler = async (event) => {
 		'cache-control': 'no-store',
 		'x-content-type-options': 'nosniff'
 	};
+	auditRead(event, 'databases.dump.download', `${row.id}: ${dump.path.split('/').at(-1)}`);
 	if (process.env.ATC_E2E_FAKE_STATS === '1')
 		return new Response(`fake dump of ${row.id}\n`, { headers });
 	const st = await agent.call('fs.stat', { path: dump.path }).catch(() => null);

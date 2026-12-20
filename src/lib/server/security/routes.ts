@@ -1,4 +1,5 @@
 import { deLocalizeHref } from '#lib/paraglide/runtime.js';
+import { isOwnOrigin } from '../../../../server/origin.mjs';
 
 /** Calls from push services: signed with a per-target secret, never sent with a session cookie. */
 const HOOKS_PREFIX = '/hooks/';
@@ -64,15 +65,7 @@ export function isForeignWrite(request: Request, origin: string): boolean {
 	if (normalizePath(new URL(request.url).pathname).startsWith(HOOKS_PREFIX)) return false;
 	const from = request.headers.get('origin');
 	if (from === null) return isSimpleBody(request);
-	if (from === origin) return false;
-	const host = request.headers.get('host');
-	if (!host) return true;
-	try {
-		const url = new URL(from);
-		return !/^https?:$/.test(url.protocol) || url.host !== host.toLowerCase();
-	} catch {
-		return true;
-	}
+	return !isOwnOrigin(from, { origin, host: request.headers.get('host') });
 }
 
 /** Pages a signed-in user is sent away from. */

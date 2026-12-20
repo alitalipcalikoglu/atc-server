@@ -15,7 +15,8 @@ import {
 	taggedDockerRules,
 	vpnFirewallRules,
 	VPN_TAG,
-	portPacketCount
+	portPacketCount,
+	addsGuard
 } from './vpn.ts';
 
 const KEY = 'yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=';
@@ -237,5 +238,18 @@ describe('guard changes', () => {
 		await expect(a).rejects.toThrow('a');
 		expect(await b).toBe('b');
 		expect(steps).toEqual(['a reads', 'a writes', 'b reads', 'b writes']);
+	});
+});
+
+// regression (audit): with the firewall off a VPN rule could not be taken back, or stayed in ufw
+describe('guards while the firewall is off', () => {
+	const deny = (port: number) => ({ action: 'deny' as const, port, proto: 'tcp' as const });
+	const allow = { action: 'allow' as const, port: 51820, proto: 'udp' as const };
+	it('tells a new guard from one kept or taken away', () => {
+		expect(addsGuard([deny(22), deny(3900)], [deny(22), allow])).toBe(false);
+		expect(addsGuard([deny(22)], [])).toBe(false);
+		expect(addsGuard([deny(22)], [deny(22), deny(8080)])).toBe(true);
+		expect(addsGuard(null, [allow])).toBe(false);
+		expect(addsGuard(null, [deny(22)])).toBe(true);
 	});
 });

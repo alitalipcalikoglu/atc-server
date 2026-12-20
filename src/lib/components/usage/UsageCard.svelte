@@ -1,11 +1,10 @@
 <script lang="ts">
-	import { track } from '#lib/loading.svelte.js';
+	import { RangeHistory } from '#lib/range-history.svelte.js';
 	import { rangeOptions } from '#lib/ranges.js';
 	// CPU and memory over the last hour, day or week of an app (all its processes together) or a
 	// container; `source` is the history endpoint, asked with `?range=`.
 	import { onMount } from 'svelte';
-	import MetricChart, { type MetricRow } from '#lib/components/app/MetricChart.svelte';
-	import Muted from '#lib/components/app/Muted.svelte';
+	import HistoryCharts from '#lib/components/usage/HistoryCharts.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
 	import { USAGE_RANGES, type UsageRange } from '#lib/app-usage.js';
@@ -23,49 +22,28 @@
 		empty: string;
 	} = $props();
 
-	let range = $state<UsageRange>('24h');
-	let points = $state<MetricRow[] | null>(null);
-
-	async function load(r: UsageRange): Promise<void> {
-		points = null;
-		const res = await track(fetch(`${source}?range=${r}`));
-		points = res.ok ? ((await res.json()) as { points: MetricRow[] }).points : [];
-	}
-	onMount(() => void load(range));
+	const history = new RangeHistory<UsageRange>('24h');
+	onMount(() => void history.load(source, history.range));
 </script>
 
 <SectionCard title={m.usage_title()} {description} layout="stack">
 	{#snippet tools()}
 		<SegmentedControl
 			label={m.server_range_label()}
-			value={range}
+			value={history.range}
 			options={rangeOptions(USAGE_RANGES)}
-			onchange={(r: UsageRange) => {
-				range = r;
-				void load(r);
-			}}
+			onchange={(r: UsageRange) => void history.load(source, r)}
 		/>
 	{/snippet}
-	<div data-testid="usage-history" class="flex min-w-0 flex-col gap-4">
-		{#if points === null}
-			<Muted>{m.usage_loading()}</Muted>
-		{:else if points.length === 0}
-			<Muted>{empty}</Muted>
-		{:else}
-			<MetricChart
-				title={m.apps_kv_cpu()}
-				data={points}
-				series={[{ key: 'cpu', label: m.apps_kv_cpu(), color: 'var(--chart-1)' }]}
-				format="percent"
-				{range}
-			/>
-			<MetricChart
-				title={m.apps_kv_memory()}
-				data={points}
-				series={[{ key: 'mem', label: m.apps_kv_memory(), color: 'var(--chart-2)' }]}
-				format="bytes"
-				{range}
-			/>
-		{/if}
+	<div data-testid="usage-history">
+		<HistoryCharts
+			shown={history.shown}
+			loading={history.loading}
+			{empty}
+			charts={[
+				{ key: 'cpu', label: m.apps_kv_cpu(), format: 'percent', color: 'var(--chart-1)' },
+				{ key: 'mem', label: m.apps_kv_memory(), format: 'bytes', color: 'var(--chart-2)' }
+			]}
+		/>
 	</div>
 </SectionCard>

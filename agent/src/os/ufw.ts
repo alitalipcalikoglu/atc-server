@@ -1,10 +1,11 @@
 // ufw, the firewall of Ubuntu and Debian. `--force` skips its question; rule numbers shift after
 // every change, so they are read again right before a deletion.
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { FirewallRule, OpParams } from '../../../src/lib/shared/agent/ops.ts';
+import { ruleCovers, sshReach } from '../../../src/lib/shared/firewall.ts';
 import { hasProgram } from './files.ts';
 import type { Firewall, TaggedRule } from './types.ts';
 
@@ -23,10 +24,10 @@ export function parseUfwNumbered(text: string): FirewallRule[] {
 			from = from.slice(0, c).trim();
 		}
 		const to = m[2]!.trim();
-		const v6 = / \(v6\)$/.test(to) || / \(v6\)$/.test(from);
+		const v6 = / \(v6\)/.test(to) || / \(v6\)$/.test(from);
 		rules.push({
 			num: Number(m[1]),
-			to: to.replace(/ \(v6\)$/, ''),
+			to: to.replace(/ \(v6\)/, ''),
 			action: m[3]!,
 			direction: m[4] ?? 'IN',
 			from: from.replace(/ \(v6\)$/, ''),
@@ -48,16 +49,108 @@ export function parseUfwVerbose(text: string): {
 	return { active, defaultIncoming: d?.[1] ?? null, defaultOutgoing: d?.[2] ?? null };
 }
 
-/** The allow rules added before `ufw enable`: SSH and the web ports Caddy serves the panel and the
- * sites on. Without 80/443 the first enable locked the browser out while SSH stayed open. A port an
- * existing ALLOW IN rule already covers (`80/tcp` and `443/tcp` added by hand, or an older
- * `80,443/tcp`) is skipped, so toggling the firewall never leaves duplicate rules behind. */
+/** Splits a command line ufw prints, with its single-quoted words. */
+const words = (line: string): string[] =>
+	[...line.matchAll(/'((?:[^'\\]|\\.)*)'|(\S+)/g)].map((m) => m[1] ?? m[2]!);
+
+/**
+ * `ufw show added`: the rules as the commands that made them. The only list ufw gives while it is
+ * off, where `status` names none although it holds them all and puts them in force when it is
+ * turned on. In the form `status numbered` has, without numbers (0).
+ */
+export function parseUfwAdded(text: string): FirewallRule[] {
+	const rules: FirewallRule[] = [];
+	for (const line of text.split('\n')) {
+		const w = words(line.trim());
+		if (w.shift() !== 'ufw') continue;
+		const action = w.shift()?.toUpperCase() ?? '';
+		// `ufw route …` rules are about forwarded traffic
+		if (!/^(ALLOW|DENY|REJECT|LIMIT)$/.test(action)) continue;
+		const direction = w[0] === 'in' || w[0] === 'out' ? w.shift()!.toUpperCase() : 'IN';
+		let to = 'Anywhere';
+		let from = 'Anywhere';
+		let port = '';
+		let proto = '';
+		let iface = '';
+		let comment: string | null = null;
+		let side: 'from' | 'to' = 'to';
+		while (w.length) {
+			const key = w.shift()!;
+			if (key === 'on') iface = w.shift() ?? '';
+			else if (key === 'log' || key === 'log-all') continue;
+			else if (key === 'comment') comment = w.shift() ?? null;
+			else if (key === 'proto') proto = w.shift() ?? '';
+			else if (key === 'from' || key === 'to') {
+				side = key;
+				const addr = w.shift() ?? 'any';
+				if (addr !== 'any' && key === 'from') from = addr;
+				else if (addr !== 'any') to = addr;
+			} else if (key === 'port' || key === 'app') {
+				const v = w.shift() ?? '';
+				if (side === 'to') port = v;
+				else from = `${from} ${v}`;
+			} else port = key;
+		}
+		// the short form carries the protocol with the port: `allow 22/tcp`
+		const spec = port && proto && !port.includes('/') ? `${port}/${proto}` : port;
+		rules.push({
+			num: 0,
+			to:
+				[to === 'Anywhere' && spec ? '' : to, spec].filter(Boolean).join(' ') +
+				(iface ? ` on ${iface}` : ''),
+			action,
+			direction,
+			from,
+			v6: from.includes(':') || to.includes(':'),
+			comment
+		});
+	}
+	return rules;
+}
+
+/** The ports of ufw's application profiles (`/etc/ufw/applications.d/*`), by name. */
+export function parseProfiles(text: string): Map<string, string> {
+	const out = new Map<string, string>();
+	let name = '';
+	for (const line of text.split('\n')) {
+		const head = /^\[(.+)\]\s*$/.exec(line);
+		if (head) name = head[1]!;
+		const ports = /^ports\s*=\s*(\S+)/.exec(line)?.[1];
+		if (name && ports) out.set(name, ports);
+	}
+	return out;
+}
+
+/** Says which ports a rule named after an application profile (`OpenSSH`) stands for. */
+export function withProfilePorts(
+	rules: readonly FirewallRule[],
+	profiles: ReadonlyMap<string, string>
+): FirewallRule[] {
+	return rules.map((r) => {
+		const ports = profiles.get(r.to.replace(/ on \S+$/, ''));
+		return ports ? { ...r, ports } : r;
+	});
+}
+
+/**
+ * The allow rules added before `ufw enable`: SSH and the web ports Caddy serves the panel and the
+ * sites on. Without 80/443 the first enable locked the browser out while SSH stayed open. A port
+ * a rule already lets in (`80/tcp` and `443/tcp` added by hand, an older `80,443/tcp`, SSH for one
+ * address only) is left as it is: turning the firewall off and on opens nothing that was closed.
+ * A rule of one interface (the VPN's) does not count: when it goes, the port would be shut.
+ */
 export function enableAllowRules(
 	sshPorts: readonly number[],
 	existing: readonly FirewallRule[] = []
 ): string[][] {
+	const outside = existing.filter((r) => !/ on \S+$/.test(r.to));
 	const covered = (port: number) =>
-		existing.some((r) => r.action === 'ALLOW' && r.direction === 'IN' && ruleCovers(r.to, port));
+		outside.some(
+			(r) =>
+				(r.action === 'ALLOW' || r.action === 'LIMIT') &&
+				r.direction === 'IN' &&
+				ruleCovers(r, port)
+		);
 	const rules: string[][] = [];
 	for (const p of sshPorts)
 		if (!covered(p)) rules.push(['allow', `${p}/tcp`, 'comment', 'ssh (atc)']);
@@ -67,14 +160,31 @@ export function enableAllowRules(
 	return rules;
 }
 
-/** Whether a ufw "To" spec (`80/tcp`, `80,443/tcp`, `8000:8100/tcp`, `Anywhere`) includes a port. */
-export function ruleCovers(to: string, port: number): boolean {
-	const spec = to.split('/')[0]!.split(' ')[0]!;
-	if (spec === 'Anywhere') return true;
-	return spec.split(',').some((part) => {
-		const [a, b] = part.split(':').map(Number);
-		return b === undefined ? a === port : a! <= port && port <= b;
-	});
+/**
+ * A rule somebody added by hand that would shut SSH for everyone once the firewall is on: the
+ * command that takes it away. The VPN's own rules shut it on purpose and leave the devices in.
+ */
+export function sshDenial(
+	rules: readonly FirewallRule[],
+	sshPorts: readonly number[],
+	ownTags: readonly string[]
+): string | null {
+	const others = rules.filter((r) => !ownTags.includes(r.comment ?? ''));
+	// what the panel adds comes last, after every rule that is there
+	const then = [
+		...others,
+		...sshPorts.map((p) => ({ to: `${p}/tcp`, action: 'ALLOW', from: 'Anywhere' }))
+	];
+	if (sshReach(then, sshPorts) !== 'closed') return null;
+	const r = others.find(
+		(x) =>
+			/^(DENY|REJECT)$/.test(x.action) &&
+			x.from === 'Anywhere' &&
+			sshPorts.some((p) => ruleCovers(x, p))
+	);
+	return r
+		? `ufw delete ${r.action.toLowerCase()} ${r.to === 'Anywhere' ? 'from any' : r.to}`
+		: null;
 }
 
 /** ufw has two grammars: `allow 80/tcp`, and `allow from … port 80 proto tcp`; they do not mix. */
@@ -169,6 +279,39 @@ const run = (args: readonly string[], timeoutMs = 30_000) => exec('ufw', args, {
 const currentRules = async (): Promise<FirewallRule[]> =>
 	parseUfwNumbered((await run(['status', 'numbered'], 15_000)).stdout);
 
+const PROFILES = '/etc/ufw/applications.d';
+async function profiles(): Promise<Map<string, string>> {
+	const files = await readdir(PROFILES).catch(() => []);
+	const texts = await Promise.all(
+		files.map((f) => readFile(`${PROFILES}/${f}`, 'utf8').catch(() => ''))
+	);
+	return parseProfiles(texts.join('\n'));
+}
+
+/** Every rule ufw holds, in order, whether it is on or not. */
+async function storedRules(): Promise<FirewallRule[]> {
+	const on = await currentRules();
+	const rules = on.length ? on : parseUfwAdded((await run(['show', 'added'], 15_000)).stdout);
+	return withProfilePorts(rules, await profiles());
+}
+
+/** Deletes every rule with a comment, by what it matches: rules have no numbers while ufw is off. */
+async function deleteTagged(tag: string): Promise<void> {
+	// highest number first: deleting one moves only the ones after it
+	const old = (await currentRules()).filter((r) => r.comment === tag).map((r) => r.num);
+	for (const n of old.sort((a, b) => b - a)) await run(['--force', 'delete', String(n)]);
+	if (old.length) return;
+	const { stdout } = await run(['show', 'added'], 15_000);
+	for (const line of stdout.split('\n')) {
+		if (parseUfwAdded(line)[0]?.comment !== tag) continue;
+		const args = words(line.trim()).slice(1);
+		await run(['--force', 'delete', ...args.slice(0, args.lastIndexOf('comment'))]);
+	}
+}
+
+/** Comments of the rules the panel keeps itself (the VPN's, agent/src/ops/vpn.ts). */
+const OWN_TAGS = ['atc-vpn'];
+
 export const ufw: Firewall = {
 	name: 'ufw',
 	unit: 'ufw',
@@ -182,10 +325,21 @@ export const ufw: Firewall = {
 				rules: []
 			};
 		const verbose = parseUfwVerbose((await run(['status', 'verbose'], 15_000)).stdout);
-		return { installed: true, ...verbose, rules: verbose.active ? await currentRules() : [] };
+		return { installed: true, ...verbose, rules: verbose.active ? await storedRules() : [] };
 	},
 	enable: async (sshPorts) => {
-		for (const args of enableAllowRules(sshPorts, await currentRules())) await run(args);
+		const held = await storedRules();
+		const shut = sshDenial(held, sshPorts, OWN_TAGS);
+		if (shut)
+			throw new AgentError(
+				'conflict',
+				`a firewall rule shuts SSH for everyone; remove it first: ${shut}`,
+				{
+					reason: 'ssh_denied',
+					command: shut
+				}
+			);
+		for (const args of enableAllowRules(sshPorts, held)) await run(args);
 		await run(['default', 'deny', 'incoming']);
 		await run(['default', 'allow', 'outgoing']);
 		await run(['--force', 'enable'], 60_000);
@@ -206,19 +360,13 @@ export const ufw: Firewall = {
 		if (!numbers.length) throw new AgentError('not_found', `rule ${num} not found`);
 		for (const n of numbers) await run(['--force', 'delete', String(n)]);
 	},
+	tagged: readTagged,
 	setTagged: async (tag, rules) => {
 		const plan = taggedPlan(await readTagged(tag), rules);
-		if (plan.clearFirst) {
-			// highest number first: deleting one moves only the ones after it
-			const old = (await currentRules())
-				.filter((r) => r.comment === tag)
-				.map((r) => r.num)
-				.sort((a, b) => b - a);
-			for (const n of old) await run(['--force', 'delete', String(n)]);
-		}
+		if (plan.clearFirst) await deleteTagged(tag);
 		// inserted at the top one by one, so the last goes first: reversed to keep the given order
 		for (const r of plan.add.filter((x) => x.first).reverse())
-			await run(taggedRuleArgs(r, tag, (await currentRules()).length > 0));
+			await run(taggedRuleArgs(r, tag, (await storedRules()).length > 0));
 		for (const r of plan.add.filter((x) => !x.first)) await run(taggedRuleArgs(r, tag, false));
 		for (const r of plan.remove)
 			await exec('ufw', ['--force', 'delete', r.action, ...ruleSpec(r)], {

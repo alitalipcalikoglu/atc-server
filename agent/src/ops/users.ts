@@ -4,6 +4,7 @@ import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
 import { platform } from '../os/index.ts';
 import { invalidateIds } from './fs.ts';
+import { keepSomebodyIn } from './security.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 
 const PROTECTED_USERS = new Set([
@@ -74,6 +75,7 @@ defineOp('users.create', async ({ name, home, shell, system }) => {
 
 defineOp('users.delete', async ({ name, removeHome }) => {
 	if (isProtected(name)) throw new AgentError('forbidden', `${name} is reserved`);
+	await keepSomebodyIn({ removeAdmin: name });
 	await exec('pkill', ['-KILL', '-u', name], { okCodes: [0, 1] });
 	await exec('userdel', [...(removeHome ? ['--remove'] : []), '--', name], { timeoutMs: 60_000 });
 	invalidateIds();

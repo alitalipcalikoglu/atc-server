@@ -1,11 +1,17 @@
+import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+	adminNames,
+	ignoredSettings,
 	jailLocal,
 	parseJailList,
 	parseJailLocal,
 	parseJailStatus,
 	parseKeygenLine,
 	parseSshdT,
+	passwordUsable,
+	readKey,
+	settingLine,
 	sshdDropin
 } from './security.ts';
 import {
@@ -13,8 +19,11 @@ import {
 	enableAllowRules,
 	parseUfwNumbered,
 	numbersToDelete,
+	parseProfiles,
+	parseUfwAdded,
 	parseUfwVerbose,
-	ruleCovers
+	sshDenial,
+	withProfilePorts
 } from '../os/ufw.ts';
 
 // regression: deleting a rule left its IPv6 copy, so the port stayed open
@@ -119,6 +128,20 @@ describe('security parsers', () => {
 		expect(parseKeygenLine('not a key')).toBeNull();
 	});
 
+	// regression: the key was handed over as /dev/stdin, which a child of Node cannot open: every key
+	// was refused and no existing one was listed
+	it.skipIf(!existsSync('/usr/bin/ssh-keygen'))('reads a real public key', async () => {
+		const key =
+			'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINFvDxQElXGljZBHU02wNePKcznvjA8iZl+j1yzCH8Tw me@laptop';
+		expect(await readKey(key)).toEqual({
+			bits: 256,
+			fingerprint: 'SHA256:MJL8HhBSDhYT0aDFAuru47R1Piw4iQJbEb+6G8nKmBc',
+			comment: 'me@laptop',
+			type: 'ED25519'
+		});
+		expect(await readKey('not a key')).toBeNull();
+	});
+
 	it('parses fail2ban output and jail.local', () => {
 		expect(
 			parseJailList('Status\n|- Number of jail:\t2\n`- Jail list:\tsshd, atc-panel\n')
@@ -198,12 +221,106 @@ describe('enableAllowRules', () => {
 			['allow', '80,443/tcp', 'comment', 'web (atc)']
 		]);
 	});
-	it('matches single ports, lists and ranges', () => {
-		expect(ruleCovers('80,443/tcp', 443)).toBe(true);
-		expect(ruleCovers('8000:8100/tcp', 8050)).toBe(true);
-		expect(ruleCovers('22/tcp (v6)', 22)).toBe(true);
-		expect(ruleCovers('Anywhere', 1)).toBe(true);
-		expect(ruleCovers('80/tcp', 443)).toBe(false);
+	// regression (audit): off and on again put a rule for everyone beside SSH for one address
+	it('opens nothing that is let in for some addresses only', () => {
+		const web = rule('80,443/tcp', 2);
+		expect(enableAllowRules([22], [{ ...rule('22/tcp'), from: '203.0.113.4' }, web])).toEqual([]);
+		// the VPN's own rule is no way in once the VPN goes
+		expect(enableAllowRules([22], [rule('22/tcp on wg0'), web])).toHaveLength(1);
+		expect(enableAllowRules([22], [{ ...rule('OpenSSH'), ports: '22/tcp' }, web])).toEqual([]);
+	});
+});
+
+describe('the rules ufw holds while it is off', () => {
+	const added = `Added user rules (see 'ufw status' for running firewall):
+ufw allow in on wg0 from 10.88.0.2 to any port 22 proto tcp comment 'atc-vpn'
+ufw deny 22/tcp comment 'atc-vpn'
+ufw allow from 203.0.113.0/24 to any port 22 proto tcp comment 'the office'
+ufw limit OpenSSH
+ufw allow 80,443/tcp comment 'web (atc)'
+ufw deny out 25/tcp
+ufw route allow in on eth0 out on docker0
+ufw allow from 2001:db8::/64 to any port 53
+`;
+	it('reads them in the form of the numbered list', () => {
+		expect(
+			parseUfwAdded(added).map((r) => [r.to, r.action, r.direction, r.from, r.comment])
+		).toEqual([
+			['22/tcp on wg0', 'ALLOW', 'IN', '10.88.0.2', 'atc-vpn'],
+			['22/tcp', 'DENY', 'IN', 'Anywhere', 'atc-vpn'],
+			['22/tcp', 'ALLOW', 'IN', '203.0.113.0/24', 'the office'],
+			['OpenSSH', 'LIMIT', 'IN', 'Anywhere', null],
+			['80,443/tcp', 'ALLOW', 'IN', 'Anywhere', 'web (atc)'],
+			['25/tcp', 'DENY', 'OUT', 'Anywhere', null],
+			['53', 'ALLOW', 'IN', '2001:db8::/64', null]
+		]);
+		expect(parseUfwAdded('Added user rules (see …):\n(None)\n')).toEqual([]);
+	});
+
+	it('knows the ports behind an application profile', () => {
+		const profiles = parseProfiles(
+			'[OpenSSH]\ntitle=x\nports=22/tcp\n\n[Nginx Full]\nports=80,443/tcp\n'
+		);
+		const [, , , ssh] = withProfilePorts(parseUfwAdded(added), profiles);
+		expect(ssh!.ports).toBe('22/tcp');
+	});
+
+	it("names the hand-made rule that would shut SSH, never the VPN's own", () => {
+		const deny = parseUfwAdded('ufw deny 22/tcp');
+		expect(sshDenial(deny, [22], ['atc-vpn'])).toBe('ufw delete deny 22/tcp');
+		expect(
+			sshDenial(parseUfwAdded("ufw deny 22/tcp comment 'atc-vpn'"), [22], ['atc-vpn'])
+		).toBeNull();
+		expect(sshDenial(parseUfwAdded('ufw allow 22/tcp\nufw deny 22/tcp'), [22], [])).toBeNull();
+		expect(sshDenial(deny, [22, 2222], [])).toBeNull();
+	});
+});
+
+describe('who administers the server', () => {
+	const passwd = `root:x:0:0:root:/root:/bin/bash
+ops:x:1000:1000::/home/ops:/bin/bash
+main:x:1001:27::/home/main:/bin/zsh
+bot:x:1002:1002::/home/bot:/usr/sbin/nologin
+`;
+	it('takes members and main groups, not accounts without a shell', () => {
+		expect(adminNames('sudo:x:27:ops,bot,gone\nops:x:1000:\n', passwd).sort()).toEqual([
+			'main',
+			'ops',
+			'root'
+		]);
+	});
+	it('tells a usable password from a locked one', () => {
+		const shadow = 'root:*:1:::::\nops:$y$j9T$abc$def:1:::::\nbot:!$6$x$y:1:::::\nempty::1:::::\n';
+		const of = (u: string) => passwordUsable(shadow, u);
+		expect([of('root'), of('ops'), of('bot'), of('empty'), of('gone')]).toEqual([
+			false,
+			true,
+			false,
+			false,
+			false
+		]);
+	});
+});
+
+describe('settings sshd does not take', () => {
+	const got = parseSshdT(
+		'port 2222\nport 22\nlistenaddress 0.0.0.0:2222\nlistenaddress 0.0.0.0:22\npermitrootlogin without-password\npasswordauthentication yes\npubkeyauthentication yes\n'
+	);
+	it('names the ones another file decides', () => {
+		const want = { port: 22, permitRootLogin: 'prohibit-password', passwordAuthentication: true };
+		expect(ignoredSettings(want, got)).toEqual([]);
+		expect(ignoredSettings({ ...want, passwordAuthentication: false }, got)).toEqual([
+			'passwordauthentication'
+		]);
+		expect(ignoredSettings({ ...want, port: 2200, permitRootLogin: 'no' }, got)).toEqual([
+			'port',
+			'permitrootlogin'
+		]);
+	});
+	it('finds the line, comments and Match blocks aside', () => {
+		const text = '# PermitRootLogin yes\n  PermitRootLogin no\nMatch User x\nPort 5\n';
+		expect(settingLine(text, 'permitrootlogin')).toBe('PermitRootLogin no');
+		expect(settingLine(text, 'port')).toBeNull();
 	});
 });
 

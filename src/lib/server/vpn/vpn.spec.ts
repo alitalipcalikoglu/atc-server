@@ -4,12 +4,14 @@ import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
 import { generateCaddyConfig } from '#lib/server/caddy/config.js';
 import { wgKey } from '#lib/shared/vpn.js';
 import { deviceFileName } from '#lib/vpn.js';
-import { allowedAddresses, vpnGuards, vpnNames } from './access.js';
+import { allowedAddresses, strandedBy, vpnGuards, vpnNames } from './access.js';
 import { wgKeyPair } from './keys.js';
 import {
 	addDevice,
 	getRule,
+	getVpn,
 	listDevices,
+	listRules,
 	removeDevice,
 	ruleDevices,
 	saveRule,
@@ -110,6 +112,27 @@ describe('vpn access', () => {
 		txSeen: 0
 	});
 	const on = { enabled: true };
+
+	// regression (audit): the last device could go while the panel and SSH were open to it alone
+	it('names the ways in that a change would leave to nobody', () => {
+		const vpn = setupVpn(
+			{ port: 51820, subnet: '10.88.0.0/24', endpoint: 'vpn.test', dns: true },
+			db
+		);
+		const one = addDevice('Laptop', vpn, db)!.device;
+		const two = addDevice('Phone', vpn, db)!.device;
+		const by = (change: Parameters<typeof strandedBy>[0]) =>
+			strandedBy(change, { rules: listRules(db), devices: listDevices(db), vpn: getVpn(db) });
+		expect(by({ all: true })).toEqual([]);
+		saveRule('panel', '', null, db);
+		saveRule('ssh', '', [one.id], db);
+		expect(by({ all: true })).toEqual(['panel', 'ssh']);
+		expect(by({ device: one.id })).toEqual(['ssh']);
+		expect(by({ device: two.id })).toEqual([]);
+		updateVpn({ enabled: false }, db);
+		// nobody is let in already: the change takes nothing away
+		expect(by({ device: one.id })).toEqual([]);
+	});
 
 	it('closes the ports behind VPN-only sites and apps to all but wg0', () => {
 		const guards = vpnGuards({

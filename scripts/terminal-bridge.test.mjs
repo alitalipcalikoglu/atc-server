@@ -54,6 +54,7 @@ const start = (ws, agent, limits) =>
 		entry: { id: null, leftAt: 0, end: () => undefined },
 		open: new Set(),
 		shellOf: async () => ({}),
+		opened: async () => undefined,
 		...(limits ? { limits } : {})
 	});
 

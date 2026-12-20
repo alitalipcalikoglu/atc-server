@@ -28,6 +28,7 @@ import './ops/remote-disks.ts';
 import './ops/deps.ts';
 import './ops/tasks.ts';
 import { restoreDockerGuards } from './ops/vpn.ts';
+import { jailNotSynced, syncJailPorts } from './ops/security.ts';
 import { secureAllApps } from './app-dir.ts';
 
 // `--check-os`: does the profile of this operating system fit the machine?
@@ -68,6 +69,7 @@ if (gidRaw && (!Number.isInteger(gid) || gid! < 0)) {
 await prepareWorkers();
 await restoreDockerGuards();
 await secureAllApps().catch((err) => log.error({ err }, 'app folders could not be secured'));
+void syncJailPorts().catch(jailNotSynced);
 watchLoopDelay();
 const server = await startServer({ socketPath, gid });
 log.info({ version: AGENT_VERSION, uid: process.getuid?.() }, 'atc-agent started');

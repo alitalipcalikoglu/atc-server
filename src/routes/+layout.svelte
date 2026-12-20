@@ -9,6 +9,7 @@
 	import { repairPush } from '#lib/push-client.js';
 	import { untrack } from 'svelte';
 	import { afterNavigate, beforeNavigate, replaceState } from '$app/navigation';
+	import { markFileLink } from '#lib/download-links.js';
 	import { leaveFor, trackPageData } from '#lib/nav-abort.js';
 	import { page } from '$app/state';
 	import { withoutLaunch } from '#lib/pwa-launch.js';
@@ -55,6 +56,7 @@
 	});
 </script>
 
+<svelte:document onclickcapture={markFileLink} />
 <AppHead appName={DEFAULT_APP_NAME} />
 {#if data.launch}
 	<SplashScreen />

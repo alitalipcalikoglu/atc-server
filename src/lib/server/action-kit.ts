@@ -44,6 +44,13 @@ export async function guarded(
 	}
 }
 
+/** Notes something that was read out of the server: a download, an export. */
+export const auditRead = (
+	event: Pick<RequestEvent, 'locals' | 'getClientAddress'>,
+	action: string,
+	target?: string
+): void => audit(event.locals.user!.username, action, target, undefined, event.getClientAddress());
+
 /** Starts a job, audits it and returns its id; a job of the same kind already running is an error. */
 export function startAudited(
 	event: Pick<RequestEvent, 'locals' | 'getClientAddress'>,

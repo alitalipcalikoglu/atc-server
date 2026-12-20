@@ -193,4 +193,25 @@ sudo journalctl -u caddy -n 50 --no-pager
 - **Sertifika alınamadı**: DNS kaydı henüz sunucuyu göstermiyordur ya da 80/443 dışarıdan kapalıdır. Düzeltip `sudo systemctl restart caddy` çalıştır.
 - **Sayfa açılıyor ama form gönderimi 403 veriyor**: panele kurulumda verilen adresten farklı bir adresle giriliyordur. **Siteler → Panel adresi** ile adresi düzelt ya da kurulumu doğru `--domain` ile tekrar çalıştır.
 - **`/setup` açılmıyor**: kurulum tamamlanmıştır; giriş sayfasını kullan.
+- **Panele girilemiyor (parola, iki adımlı giriş, kilit, VPN)**: aşağıdaki [Panele yeniden girme](#12-panele-yeniden-girme) bölümü.
 - **TOTP cihazı kaybı**: giriş ekranında kurtarma kodlarından birini kullan, sonra **Ayarlar → Güvenlik**'ten iki aşamalı doğrulamayı kapatıp yeniden etkinleştir.
+
+## 12. Panele yeniden girme
+
+Panele giremeyen ama sunucuda root yetkisi olan kişi için. SSH ile ya da sağlayıcının web konsolundan sunucuya girip şu komutları çalıştır:
+
+```bash
+cd /opt/atc-server/current
+sudo /opt/atc-server/runtime/node/bin/node scripts/recover.mjs password
+```
+
+| Komut | Ne yapar |
+| --- | --- |
+| `password [kullanıcı]` | Yeni parolayı sorar ve kaydeder. Yazılan parola ekranda görünmez; kullanıcının açık oturumları kapanır. |
+| `disable-2fa [kullanıcı]` | İki adımlı girişi kapatır. Girdikten sonra **Ayarlar → Güvenlik**'ten yeniden kur. |
+| `unlock` | Yanlış parola denemelerinden sonra oluşan kilitleri kaldırır. |
+| `open-access` | Panel ve SSH için "Yalnız VPN" kuralını kaldırır. Öteki VPN kuralları kalır. |
+
+Her komut sonunda panel yeniden başlar ve yapılan iş denetim günlüğüne yazılır. Kullanıcı adı yalnızca birden çok panel kullanıcısı varsa gerekir.
+
+SSH de yalnız VPN'e açıksa ve VPN çalışmıyorsa sunucuya sağlayıcının web konsolundan (VNC, seri konsol) girilir.

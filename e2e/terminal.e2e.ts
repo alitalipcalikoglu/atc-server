@@ -1,3 +1,4 @@
+import { auditActions } from './auth';
 import { expect, openNav, ownTest } from './fixtures';
 
 // The web server's AGENT_SOCKET is served by e2e/fake-agent.ts (started in global-setup): a shell
@@ -19,6 +20,7 @@ ownTest('opens a root shell, echoes input and closes after a confirm', async ({ 
 	await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
 	const term = page.getByTestId('terminal');
 	await expect(term).toContainText('fake$');
+	expect(auditActions()).toContain('terminal.open');
 	await term.click();
 	await page.keyboard.type('echo merhaba-dünya');
 	await page.keyboard.press('Enter');

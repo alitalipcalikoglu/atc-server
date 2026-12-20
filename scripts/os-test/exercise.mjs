@@ -1,7 +1,7 @@
 // Runs inside a throw-away system (run.sh): asks the installed agent for every change that depends on
 // the operating system and looks at the result. Never run it on a server in use.
 import { execSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 
 if (!existsSync('/.dockerenv'))
@@ -26,7 +26,7 @@ const call = (op, params = {}) =>
 			}
 		});
 	});
-const sh = (command) => execSync(command, { encoding: 'utf8' }).trim();
+const sh = (command) => execSync(command, { encoding: 'utf8', shell: '/bin/bash' }).trim();
 const must = (condition, what) => {
 	if (!condition) throw new Error(what);
 };
@@ -44,6 +44,27 @@ const steps = {
 		for (let r = await mine(); r; r = await mine())
 			await call('firewall.rule.delete', { num: r.num });
 	},
+	// off and on again: what was let in for one address stays so, a rule against SSH is named
+	'firewall off and on': async () => {
+		const ssh = async () =>
+			(await call('firewall.status')).rules.filter((r) => /^22\b/.test(r.to) && !r.v6);
+		sh('ufw --force delete allow 22/tcp');
+		sh('ufw allow from 203.0.113.4 to any port 22 proto tcp');
+		for (const active of [false, true]) await call('firewall.set', { active });
+		const held = await ssh();
+		must(held.length === 1 && held[0].from === '203.0.113.4', `SSH rules: ${JSON.stringify(held)}`);
+		await call('firewall.set', { active: false });
+		sh('ufw insert 1 deny 22/tcp');
+		sh('ufw delete allow from 203.0.113.4 to any port 22 proto tcp');
+		const refused = await call('firewall.set', { active: true }).then(
+			() => '',
+			(e) => String(e)
+		);
+		must(refused.includes('ufw delete deny 22/tcp'), `not refused: ${refused}`);
+		sh('ufw --force delete deny 22/tcp');
+		await call('firewall.set', { active: true });
+		must((await ssh())[0]?.from === 'Anywhere', 'SSH is not open again');
+	},
 	'ssh port': async () => {
 		const listens = (port) =>
 			sh('ss -tlnH')
@@ -59,6 +80,44 @@ const steps = {
 			);
 		}
 		must(!listens(2222), 'the old port is still open');
+	},
+	// a second port beside the panel's, and a setting that an earlier file decides
+	'ssh on two ports': async () => {
+		const other = '/etc/ssh/sshd_config.d/05-os-test.conf';
+		writeFileSync(other, 'Port 2200\nPasswordAuthentication yes\n');
+		try {
+			const config = await call('ssh.config');
+			must(
+				[22, 2200].every((p) => config.ports.includes(p)),
+				`ports: ${config.ports}`
+			);
+			const keyed = {
+				user: 'root',
+				key: sh('ssh-keygen -qt ed25519 -N "" -f /root/k <<<y; cat /root/k.pub')
+			};
+			await call('ssh.keys.add', keyed);
+			const refused = await call('ssh.config.set', { passwordAuthentication: false }).then(
+				() => '',
+				(e) => String(e)
+			);
+			must(refused.includes('05-os-test.conf'), `not refused: ${refused}`);
+			must((await call('ssh.config')).passwordAuthentication, 'the refused setting is in force');
+			const [key] = (await call('ssh.keys.list', { user: 'root' })).keys;
+			must(key, 'the added key is not listed');
+			// no account has a password here: without this key nobody could get in, so it stays
+			const last = await call('ssh.keys.remove', {
+				user: 'root',
+				fingerprint: key.fingerprint
+			}).then(
+				() => '',
+				(e) => String(e)
+			);
+			must(last.includes('ssh_lockout'), `the last key was taken away: ${last}`);
+		} finally {
+			rmSync(other, { force: true });
+			rmSync('/root/.ssh/authorized_keys', { force: true });
+			sh('systemctl restart ssh');
+		}
 	},
 	'automatic patches': async () => {
 		for (const enabled of [false, true]) {
@@ -90,6 +149,49 @@ const steps = {
 		await call('fail2ban.install');
 		const { active, jails } = await call('fail2ban.status');
 		must(active && jails.some((j) => j.name === 'sshd'), 'the SSH jail does not run');
+		// the jail follows the port
+		await call('ssh.config.set', { port: 2222 });
+		must(
+			/^port\s*= 2222$/m.test(sh('cat /etc/fail2ban/jail.d/atc.local')),
+			'the jail kept the port'
+		);
+		must(
+			sh(
+				'fail2ban-client get sshd action iptables-multiport port 2>/dev/null || fail2ban-client -d'
+			).includes('2222'),
+			'fail2ban itself kept the port'
+		);
+		await call('ssh.config.set', { port: 22 });
+	},
+	// real wrong passwords over the network: read from this system's own log, then refused
+	'fail2ban bans': async () => {
+		await call('fail2ban.config.set', {
+			maxretry: 3,
+			findtime: '10m',
+			bantime: '1h',
+			ignoreip: []
+		});
+		const from = '127.9.9.9';
+		sh(
+			`sed -i 's/^\\[sshd\\]$/[sshd]\\nignoreself = false/' /etc/fail2ban/jail.d/atc.local; sed -i 's#^ignoreip.*##' /etc/fail2ban/jail.d/atc.local; echo 'ignoreip = 192.0.2.1' >> /etc/fail2ban/jail.d/atc.local; fail2ban-client reload`
+		);
+		for (let i = 0; i < 5; i++)
+			sh(
+				`ssh -b ${from} -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 nobody-here@127.0.0.1 true 2>/dev/null || true`
+			);
+		let banned = [];
+		for (let i = 0; i < 30 && !banned.includes(from); i++) {
+			await new Promise((r) => setTimeout(r, 1000));
+			banned = (await call('fail2ban.status')).jails.find((j) => j.name === 'sshd').bannedIps;
+		}
+		must(banned.includes(from), `not banned: ${banned}`);
+		await call('fail2ban.ban', { jail: 'sshd', ip: from, unban: true });
+		await call('fail2ban.config.set', {
+			maxretry: 5,
+			findtime: '10m',
+			bantime: '1h',
+			ignoreip: []
+		});
 	},
 	quota: async () => {
 		// a container cannot remount its root: the panel says so and changes nothing
@@ -115,6 +217,24 @@ const steps = {
 	docker: async () => {
 		await call('docker.install');
 		must((await call('docker.status')).running, 'Docker does not run');
+	},
+	'docker in another folder': async () => {
+		mkdirSync('/etc/docker', { recursive: true });
+		const file = '/etc/docker/daemon.json';
+		const before = existsSync(file) ? readFileSync(file, 'utf8') : null;
+		writeFileSync(
+			file,
+			JSON.stringify({ ...JSON.parse(before ?? '{}'), 'data-root': '/srv/docker' })
+		);
+		execSync('systemctl restart docker');
+		const root = sh("docker info -f '{{.DockerRootDir}}'");
+		must(root === '/srv/docker', `Docker uses ${root}`);
+		await call('docker.volume.create', { name: 'os-test' });
+		const volume = (await call('docker.volumes')).volumes.find((v) => v.name === 'os-test');
+		must(volume?.mountpoint?.startsWith('/srv/docker/'), `volume: ${JSON.stringify(volume)}`);
+		if (before === null) rmSync(file);
+		else writeFileSync(file, before);
+		execSync('systemctl restart docker');
 	},
 	dependencies: async () => {
 		const missing = (await call('deps.status', { refresh: false })).items

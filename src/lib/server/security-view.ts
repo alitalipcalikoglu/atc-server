@@ -10,9 +10,7 @@ import {
 	fail2banStatus,
 	firewallStatus,
 	listShellUsers,
-	portCovers,
 	securityFindings,
-	sshAllowed,
 	sshConfig
 } from '#lib/server/security.js';
 import {
@@ -24,6 +22,7 @@ import {
 	type SshView,
 	type UserView
 } from '#lib/security.js';
+import { ruleCovers, sshReach } from '#lib/shared/firewall.js';
 import { Cached } from '#lib/server/cache.js';
 
 const soft = <T>(work: Promise<T>): Promise<T | null> => work.catch(() => null);
@@ -80,7 +79,7 @@ function toFirewallView(fw: FirewallStatus, open: FirewallView['dockerOpen']): F
 		installed: fw.installed,
 		active: fw.active,
 		sshPorts: fw.sshPorts,
-		sshOpen: sshAllowed(fw.rules, fw.sshPorts),
+		ssh: sshReach(fw.rules, fw.sshPorts, fw.defaultIncoming),
 		dockerOpen: open,
 		rules: fw.rules.map((r) => ({
 			num: r.num,
@@ -90,7 +89,9 @@ function toFirewallView(fw: FirewallStatus, open: FirewallView['dockerOpen']): F
 			v6: r.v6,
 			comment: r.comment,
 			coversSsh:
-				r.action === 'ALLOW' && r.direction === 'IN' && fw.sshPorts.some((p) => portCovers(r.to, p))
+				/^(ALLOW|LIMIT)$/.test(r.action) &&
+				r.direction === 'IN' &&
+				fw.sshPorts.some((p) => ruleCovers(r, p))
 		}))
 	};
 }

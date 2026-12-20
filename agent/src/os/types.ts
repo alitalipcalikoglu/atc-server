@@ -54,7 +54,10 @@ export interface Firewall {
 	add(rule: OpParams<'firewall.rule.add'>): Promise<void>;
 	/** By the number that `status` gave it, checked against the rules of this moment. */
 	remove(num: FirewallRule['num']): Promise<void>;
+	/** The rules last set with `tag`; null when that is not known. */
+	tagged(tag: string): Promise<TaggedRule[] | null>;
 	/**
+	 * Works while the firewall is off too: what it holds is in force once it is turned on.
 	 * Replaces every rule carrying the comment `tag` with `rules`. `first` rules go to the top, in
 	 * the given order, ahead of anything the administrator added (a guard that closes a port must
 	 * win over a broader allow).

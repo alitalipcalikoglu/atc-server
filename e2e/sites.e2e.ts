@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { noHorizontalOverflow } from './auth';
-import { expect, hydrated, ownTest } from './fixtures';
+import { expect, hydrated, ownTest, expectSteady } from './fixtures';
 
 // The sites pages talk to the fake agent (caddy.*, job.runSteps, fs.*, panel.*). Both Playwright
 // projects share one database and one agent, so every test names its sites and domains after its
@@ -672,8 +672,19 @@ ownTest(
 		await expect(history).toContainText('24 saat: %');
 		await expect(history.getByRole('img', { name: 'Yanıt süresi grafiği' })).toBeVisible();
 		await expect(history.getByRole('img', { name: 'Başarılı denemeler grafiği' })).toBeVisible();
-		await history.getByRole('radio', { name: '7 gün', exact: true }).click();
-		await expect(history).toContainText('7 gün: %');
+		// regression: the window went empty at every change of the range and jumped
+		const asked = page.waitForRequest(/api\/uptime\/.*range=7d/);
+		await page.route(/api\/uptime\/.*range=/, async (route) => {
+			await new Promise((r) => setTimeout(r, 400));
+			await route.continue();
+		});
+		await expectSteady(history, async () => {
+			await history.getByRole('radio', { name: '7 gün', exact: true }).click();
+			await asked;
+			// the old charts stay until the new ones are there
+			await expect(history.getByRole('img', { name: 'Yanıt süresi grafiği' })).toBeVisible();
+			await expect(history).toContainText('7 gün: %');
+		});
 		await history.getByRole('button', { name: 'Kapat' }).first().click();
 
 		await rowMenu(row, 'İzlemeyi durdur');

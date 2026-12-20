@@ -1,4 +1,4 @@
-import { eq, lt } from 'drizzle-orm';
+import { and, eq, lt } from 'drizzle-orm';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { getDb, type Db } from '../db/index.js';
 import { loginAttempt, user } from '../db/schema.js';
@@ -24,6 +24,35 @@ function record(database: Db, ip: string, username: string, ok: boolean, now = D
 		.run();
 }
 
+/** Whether this account was signed in to from the address before (kept as long as the attempts are). */
+function knownAddress(database: Db, username: string, ip: string): boolean {
+	return (
+		database
+			.select({ id: loginAttempt.id })
+			.from(loginAttempt)
+			.where(
+				and(
+					eq(loginAttempt.ip, ip),
+					eq(loginAttempt.username, username.slice(0, 64)),
+					eq(loginAttempt.ok, true)
+				)
+			)
+			.limit(1)
+			.get() !== undefined
+	);
+}
+
+/**
+ * The locks an attempt runs into. The one of the username stops guessing from many addresses, and
+ * anybody who knows the name can set it off; so it does not hold where the account was signed in to
+ * before, or a stranger could keep the administrator out. The one of the address always holds.
+ */
+function blockedFor(database: Db, username: string, ip: string, now: number): number {
+	const own = longestBlock([[loginByIp, ip]], now);
+	const name = longestBlock([[loginByUsername, username]], now);
+	return name > own && !knownAddress(database, username, ip) ? name : own;
+}
+
 /**
  * Check a username and password with identical timing for unknown users, rate limits per IP and
  * per username, and an audit trail in `login_attempt`.
@@ -35,13 +64,7 @@ export async function attemptPassword(
 	database: Db = getDb(),
 	now = Date.now()
 ): Promise<PasswordResult> {
-	const lockedFor = longestBlock(
-		[
-			[loginByIp, ip],
-			[loginByUsername, username]
-		],
-		now
-	);
+	const lockedFor = blockedFor(database, username, ip, now);
 	if (lockedFor > 0) return { ok: false, lockedFor };
 
 	const row = getUserByUsername(username, database);
@@ -55,13 +78,7 @@ export async function attemptPassword(
 	if (!ok || !row) {
 		loginByIp.fail(ip, now);
 		loginByUsername.fail(username, now);
-		const after = longestBlock(
-			[
-				[loginByIp, ip],
-				[loginByUsername, username]
-			],
-			now
-		);
+		const after = blockedFor(database, username, ip, now);
 		return { ok: false, lockedFor: after > 0 ? after : undefined };
 	}
 	loginByUsername.reset(username);

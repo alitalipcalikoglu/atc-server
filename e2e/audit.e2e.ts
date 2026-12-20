@@ -66,6 +66,12 @@ test(
 			await expect(pager).toContainText('Sayfa 2 /');
 		}
 
+		// regression: the file came, but the loading bar ran on: the link counted as a page change
+		const file = page.waitForEvent('download');
+		await page.getByTestId('audit-export').click();
+		expect((await file).suggestedFilename()).toMatch(/^audit-.*\.csv$/);
+		await expect(page.getByTestId('global-loader')).toHaveAttribute('data-state', 'idle');
+
 		// the CSV has the filter of the page and cannot run formulas
 		const res = await page.request.get('/api/audit/export?area=account');
 		expect(res.status()).toBe(200);

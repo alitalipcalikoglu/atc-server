@@ -352,6 +352,7 @@ export const startUpdateChecks = (db: Db = getDb()): void => {
 };
 
 // ---- fake agent ---------------------------------------------------------------------------------
+const FIRST_RELEASE = `/opt/atc-server/releases/${CURRENT_VERSION}-20261214100000`;
 const fakeState = {
 	/** The next started run ends rolled back (steered by the e2e/failing repository). */
 	failNext: false,
@@ -360,12 +361,12 @@ const fakeState = {
 	updates: new Map<string, UpdateStatus>(),
 	releases: [
 		{
-			path: `/opt/atc-server/releases/${CURRENT_VERSION}-20261214100000`,
+			path: FIRST_RELEASE,
 			version: CURRENT_VERSION,
 			installedAt: '2026-12-14T10:00:00Z'
 		}
 	],
-	current: `/opt/atc-server/releases/${CURRENT_VERSION}-20261214100000`
+	current: FIRST_RELEASE
 };
 export const fakeUpdates = () => fakeState;
 const fakeAgent: AgentLike = {
@@ -433,7 +434,12 @@ const fakeAgent: AgentLike = {
 			}) as OpResult<typeof op>;
 		}
 		if (op === 'panel.releases')
-			return { current: fakeState.current, releases: fakeState.releases } as OpResult<typeof op>;
+			return {
+				current: fakeState.current,
+				// pm2 stays on the release it was started from, as on a server after an update
+				pm2: FIRST_RELEASE,
+				releases: fakeState.releases
+			} as OpResult<typeof op>;
 		if (op === 'panel.release.remove') {
 			const p = params as OpParams<'panel.release.remove'>;
 			if (p.path === fakeState.current) throw new Error('the active release cannot be removed');

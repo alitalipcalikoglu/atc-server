@@ -9,7 +9,10 @@ vi.mock('#lib/server/audit.js', () => ({
 }));
 
 const vpn = vi.hoisted(() => ({ rules: [] as { kind: string }[], applied: 0 }));
-vi.mock('#lib/server/vpn/store.js', () => ({ listRules: () => vpn.rules }));
+vi.mock('#lib/server/vpn/store.js', () => ({
+	listRules: () => vpn.rules,
+	getVpn: () => (vpn.rules.length ? { enabled: true } : undefined)
+}));
 vi.mock('#lib/server/vpn/apply.js', () => ({
 	applyVpn: () => Promise.resolve(++vpn.applied > 0)
 }));
@@ -20,6 +23,7 @@ import {
 	addRuleAction,
 	banAction,
 	deleteRuleAction,
+	deleteUserAction,
 	fail2banConfigAction,
 	firewallAction,
 	installFail2banAction,
@@ -195,6 +199,51 @@ describe('security actions', () => {
 		expect(await sudoAction(event({ name: 'deploy', sudo: 'false' }))).toMatchObject({ ok: true });
 		expect(await sudoAction(event({ name: 'atc', sudo: 'false' }))).toMatchObject({ ok: false });
 		expect(await sudoAction(event({ name: 'root', sudo: 'false' }))).toMatchObject({ ok: false });
+	});
+
+	// regression (audit): root counted as a way in with root login off, and the last administrator
+	// could be deleted
+	it('keeps one administrator who can sign in over SSH', async () => {
+		const f = fakeSecurity();
+		f.ssh.permitRootLogin = 'no';
+		f.keys.root = [{ type: 'ED25519', fingerprint: 'SHA256:root', bits: 256, comment: '' }];
+		expect(await deleteUserAction(event({ name: 'atc' }))).toMatchObject({ ok: false });
+		expect(f.users.map((u) => u.name)).toContain('atc');
+		f.ssh.permitRootLogin = 'prohibit-password';
+		f.ssh.passwordAuthentication = false;
+		f.keys.atc = [];
+		expect(
+			await sshAction(event({ port: '22', permitRootLogin: 'no', passwordAuthentication: 'false' }))
+		).toMatchObject({ ok: false });
+		expect(f.ssh.permitRootLogin).toBe('prohibit-password');
+		expect(await deleteUserAction(event({ name: 'atc' }))).toMatchObject({ ok: true });
+	});
+
+	// regression (audit): turning the firewall on again cut the VPN or put stale rules in force
+	it('brings the VPN rules up to date and refuses to shut SSH when the firewall goes on', async () => {
+		vpn.rules = [{ kind: 'port' }];
+		vpn.applied = 0;
+		expect(await firewallAction(event({ active: 'true' }))).toMatchObject({ ok: true });
+		expect(vpn.applied).toBe(1);
+		expect(await firewallAction(event({ active: 'false' }))).toMatchObject({ ok: true });
+		expect(vpn.applied).toBe(1);
+		vpn.rules = [];
+		fakeSecurity().firewall.rules = [
+			{
+				num: 1,
+				to: '22/tcp',
+				action: 'DENY',
+				direction: 'IN',
+				from: 'Anywhere',
+				v6: false,
+				comment: null
+			}
+		];
+		expect(await firewallAction(event({ active: 'true' }))).toMatchObject({
+			ok: false,
+			error: expect.stringContaining('ufw delete deny 22/tcp') as string
+		});
+		expect(fakeSecurity().firewall.active).toBe(false);
 	});
 
 	it('makes a key pair, adds the public half and hands the private half back only', async () => {

@@ -1,6 +1,6 @@
 {
 	"name": "atc-server",
-	"version": "1.33.1",
+	"version": "1.33.2",
 	"license": "MIT",
 	"private": true,
 	"type": "module",
@@ -29,6 +29,7 @@
 		"prepare": "svelte-kit sync || echo ''",
 		"preview": "vite preview",
 		"restore": "node scripts/restore.mjs",
+		"recover": "node scripts/recover.mjs",
 		"setup": "node scripts/setup.mjs",
 		"start": "node scripts/start.mjs",
 		"stop": "node scripts/stop.mjs",

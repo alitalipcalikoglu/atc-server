@@ -5,18 +5,17 @@ import {
 	fakeSecurity,
 	firewallStatus,
 	listShellUsers,
-	portCovers,
 	resetFakeSecurity,
 	securityFindings,
 	setFirewall,
 	setSshConfig,
-	sshAllowed,
 	sshConfig,
 	fail2banStatus,
 	installFail2ban,
 	banIp
 } from './security.js';
 import { resetJobs } from './jobs.js';
+import { sshReach } from '#lib/shared/firewall.js';
 import { generateEd25519 } from './ssh-keygen.js';
 
 describe('security adapter', () => {
@@ -27,30 +26,6 @@ describe('security adapter', () => {
 	});
 	afterEach(() => {
 		delete process.env.ATC_E2E_FAKE_STATS;
-	});
-
-	it('matches ports against ufw rule specs', () => {
-		expect(portCovers('22/tcp', 22)).toBe(true);
-		expect(portCovers('80,443/tcp', 443)).toBe(true);
-		expect(portCovers('6000:6100/tcp', 6050)).toBe(true);
-		expect(portCovers('6000:6100/tcp', 6101)).toBe(false);
-		expect(portCovers('Anywhere', 2222)).toBe(true);
-		expect(
-			sshAllowed(
-				[
-					{
-						num: 1,
-						to: '80/tcp',
-						action: 'ALLOW',
-						direction: 'IN',
-						from: 'Anywhere',
-						v6: false,
-						comment: null
-					}
-				],
-				[22, 2222]
-			)
-		).toBe(false);
 	});
 
 	it('runs the firewall flow against the fake', async () => {
@@ -70,7 +45,7 @@ describe('security adapter', () => {
 			comment: 'metrics'
 		});
 		// enabling allows SSH and the panel's web ports by itself
-		expect(sshAllowed(st.rules, st.sshPorts)).toBe(true);
+		expect(sshReach(st.rules, st.sshPorts)).toBe('open');
 		expect(st.rules.some((r) => r.to === '80,443/tcp' && r.action === 'ALLOW')).toBe(true);
 	});
 

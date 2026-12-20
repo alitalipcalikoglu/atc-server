@@ -1,6 +1,7 @@
 // Pure helpers for the Security page: finding metadata, input validation shared by the forms and
 // the actions, the sudo/lockout guards and the dialog states.
 import type { Tone } from '#lib/components/app/tone.js';
+import type { Reach } from '#lib/shared/firewall.js';
 
 export const SECURITY_TABS = ['overview', 'firewall', 'ssh', 'users', 'fail2ban'] as const;
 export type SecurityTab = (typeof SECURITY_TABS)[number];
@@ -84,16 +85,6 @@ export function canRevokeSudo(users: readonly UserRow[], name: string): boolean 
 	return users.some((u) => u.sudo && u.name !== name && u.name !== 'root');
 }
 
-/** Whether removing `removeUser`'s access (last key / sudo) would leave password-less SSH with nobody. */
-export function wouldLockOut(
-	passwordAuthentication: boolean,
-	sudoUsersWithKeys: readonly string[],
-	removeUser: string
-): boolean {
-	if (passwordAuthentication) return false;
-	return sudoUsersWithKeys.every((u) => u === removeUser);
-}
-
 export type KeyView = { type: string; fingerprint: string; bits: number; comment: string };
 export type UserView = {
 	name: string;
@@ -121,7 +112,8 @@ export type FirewallView = {
 	active: boolean;
 	/** Every port sshd listens on; empty when they could not be read. */
 	sshPorts: readonly number[];
-	sshOpen: boolean;
+	/** Who reaches SSH from outside. */
+	ssh: Reach;
 	rules: readonly RuleView[];
 	/** Containers the internet reaches past the firewall, each with its open ports. */
 	dockerOpen: readonly { name: string; ports: readonly string[] }[];

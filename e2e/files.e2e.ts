@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { noHorizontalOverflow } from './auth';
+import { noHorizontalOverflow, auditActions } from './auth';
 import { expect, ownTest } from './fixtures';
 
 // The web server's AGENT_SOCKET is served by e2e/fake-agent.ts, whose fs.* ops run over the
@@ -326,6 +326,7 @@ ownTest('downloads a file as an attachment', async ({ own }, testInfo) => {
 	expect(res.headers()['content-type']).toBe('application/octet-stream');
 	expect(res.headers()['content-length']).toBe('16');
 	expect(await res.text()).toBe('indirilen icerik');
+	expect(auditActions()).toContain('files.download');
 	// regression (audit): `inline` showed a page of the server on the panel's own address
 	const html = await page.request.get(`${href!}&inline=1`);
 	expect(html.headers()['content-disposition']).toContain('attachment');

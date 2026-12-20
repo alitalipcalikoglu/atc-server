@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { track } from '#lib/loading.svelte.js';
+	import { RangeHistory } from '#lib/range-history.svelte.js';
 	import { rangeLabels, rangeOptions } from '#lib/ranges.js';
 	// The uptime monitors the user added (a site on its domain, an app on its port, or any public
 	// address): state, uptime over a day, a week and a month, the last response time; a monitor is
@@ -15,7 +15,7 @@
 	import UptimeFields from './UptimeFields.svelte';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
-	import MetricChart, { type MetricRow } from '#lib/components/app/MetricChart.svelte';
+	import HistoryCharts from '#lib/components/usage/HistoryCharts.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import RowMenu from '#lib/components/app/RowMenu.svelte';
@@ -61,10 +61,8 @@
 		url: m.uptime_kind_url
 	};
 	let viewing = $state<UptimeView | null>(null);
-	let range = $state<UptimeHistoryRange>('24h');
-	let points = $state<MetricRow[] | null>(null);
-	/** Share of successful checks in the range shown. */
-	let shown = $state<number | null>(null);
+	const history = new RangeHistory<UptimeHistoryRange>('24h');
+	const source = (c: UptimeView): string => `/api/uptime/${encodeURIComponent(c.id)}`;
 
 	const stateText = (c: UptimeView): string =>
 		!c.targetOn
@@ -94,27 +92,9 @@
 			c.enabled ? m.uptime_paused({ name: c.name }) : m.uptime_resumed({ name: c.name })
 		);
 
-	async function load(c: UptimeView, r: UptimeHistoryRange): Promise<void> {
-		points = null;
-		shown = null;
-		const res = await track(fetch(`/api/uptime/${encodeURIComponent(c.id)}?range=${r}`));
-		// another monitor or range was chosen meanwhile: its own answer fills the window
-		if (viewing?.id !== c.id || range !== r) return;
-		if (!res.ok) {
-			points = [];
-			return;
-		}
-		const body = (await res.json()) as {
-			points: { at: string; ms: number; up: number }[];
-			percent: number | null;
-		};
-		points = body.points;
-		shown = body.percent;
-	}
 	function show(c: UptimeView): void {
 		viewing = c;
-		range = '24h';
-		void load(c, range);
+		void history.load(source(c), '24h', true);
 	}
 </script>
 
@@ -269,18 +249,15 @@
 		<div class="flex min-w-0 flex-col gap-4">
 			<SegmentedControl
 				label={m.server_range_label()}
-				value={range}
+				value={history.range}
 				options={rangeOptions(keptRanges(keepDays))}
-				onchange={(r: UptimeHistoryRange) => {
-					range = r;
-					if (viewing) void load(viewing, r);
-				}}
+				onchange={(r: UptimeHistoryRange) => viewing && void history.load(source(viewing), r)}
 			/>
 			<div class="flex flex-wrap gap-x-6 gap-y-1 text-sm">
 				<span>
 					{m.uptime_summary({
-						range: rangeLabels[range](),
-						value: percent(shown)
+						range: rangeLabels[history.shown?.range ?? history.range](),
+						value: percent(history.shown?.percent ?? null)
 					})}
 				</span>
 				{#if viewing.since}
@@ -289,27 +266,26 @@
 					</Muted>
 				{/if}
 			</div>
-			{#if points === null}
-				<Muted>{m.uptime_loading()}</Muted>
-			{:else if points.length === 0}
-				<Muted>{m.uptime_no_samples()}</Muted>
-			{:else}
-				<MetricChart
-					title={m.uptime_col_response()}
-					data={points}
-					series={[{ key: 'ms', label: m.uptime_col_response(), color: 'var(--chart-1)' }]}
-					format="ms"
-					{range}
-				/>
-				<MetricChart
-					title={m.uptime_chart_up()}
-					data={points}
-					series={[{ key: 'up', label: m.uptime_chart_up(), color: 'var(--chart-2)' }]}
-					format="percent"
-					max={100}
-					{range}
-				/>
-			{/if}
+			<HistoryCharts
+				shown={history.shown}
+				loading={history.loading}
+				empty={m.uptime_no_samples()}
+				charts={[
+					{
+						key: 'ms',
+						label: m.uptime_col_response(),
+						format: 'ms',
+						color: 'var(--chart-1)'
+					},
+					{
+						key: 'up',
+						label: m.uptime_chart_up(),
+						format: 'percent',
+						color: 'var(--chart-2)',
+						max: 100
+					}
+				]}
+			/>
 		</div>
 	{/if}
 </ViewDialog>

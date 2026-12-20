@@ -127,7 +127,14 @@ ownTest(
 		const rows = page.getByTestId('release-row');
 		await expect(rows).toHaveCount(2);
 		await expect(rows.filter({ hasText: 'v9.9.9' })).toContainText('Aktif');
-		await expect(rows.filter({ hasText: CURRENT })).not.toContainText('Aktif');
+		const before = rows.filter({ hasText: CURRENT });
+		await expect(before).not.toContainText('Aktif');
+		// regression: the note under the release pm2 runs from went on one line, out of the card
+		const note = before.getByText('onları çalıştıran pm2');
+		await expect(note).toBeVisible();
+		const [text, row] = [await note.boundingBox(), await before.boundingBox()];
+		expect(text!.x + text!.width).toBeLessThanOrEqual(row!.x + row!.width);
+		expect(await note.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 	}
 );
 

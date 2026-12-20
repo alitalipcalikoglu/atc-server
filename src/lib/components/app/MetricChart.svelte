@@ -15,7 +15,8 @@
 		series,
 		format = 'number',
 		max,
-		range = '1h'
+		range = '1h',
+		empty
 	}: {
 		title: string;
 		data: readonly MetricRow[];
@@ -24,6 +25,8 @@
 		/** Fixed upper bound of the y axis (e.g. 100 for percentages). */
 		max?: number;
 		range?: string;
+		/** Shown in its place when there is no sample. */
+		empty?: string;
 	} = $props();
 
 	// LayerChart renders inline style attributes during SSR, which the CSP forbids; drawing the chart
@@ -71,8 +74,10 @@
 	{#if !mounted}
 		<Skeleton class="size-full" />
 	{:else if rows.length === 0}
-		<div class="flex size-full items-center justify-center text-sm text-muted-foreground">
-			{m.chart_empty()}
+		<div
+			class="flex size-full items-center justify-center text-center text-sm text-muted-foreground"
+		>
+			{empty ?? m.chart_empty()}
 		</div>
 	{:else}
 		{#await chart}

@@ -389,6 +389,16 @@ export const syncArgs = (iface: string): string[] => [
 	iface
 ];
 
+/** Whether `want` shuts a port that the rules set before did not. */
+export function addsGuard(
+	before: readonly TaggedRule[] | null,
+	want: readonly TaggedRule[]
+): boolean {
+	const key = (r: TaggedRule) => `${r.port}/${r.proto}`;
+	const had = new Set((before ?? []).filter((r) => r.action === 'deny').map(key));
+	return want.some((r) => r.action === 'deny' && !had.has(key(r)));
+}
+
 defineOp('vpn.apply', async (p) => {
 	if (!(await hasProgram('wg'))) throw new AgentError('not_found', 'WireGuard is not installed');
 	if (p.enabled) {
@@ -425,11 +435,14 @@ defineOp('vpn.apply', async (p) => {
 
 	const { firewall } = platform();
 	const fw = await firewall.status();
-	// a guarded port is never left open: the firewall off refuses before any rule changes
-	if (!fw.active && p.guards.length)
+	const rules = vpnFirewallRules(p);
+	// a newly guarded port would stay open with the firewall off; taking guards away, or the ones
+	// that were there before it was turned off, change nothing about that
+	if (!fw.active && addsGuard(await firewall.tagged(VPN_TAG), rules))
 		throw new AgentError('conflict', 'the firewall is off: VPN-only ports cannot be closed');
 	await applyDockerGuards(p.guards);
-	if (fw.active) await firewall.setTagged(VPN_TAG, vpnFirewallRules(p));
+	// off as well: ufw keeps the rules and a stale one would shut SSH the day it is turned on again
+	if (fw.installed) await firewall.setTagged(VPN_TAG, rules);
 	return { ok: true as const, active: p.enabled && (await linkUp()) };
 });
 
@@ -443,6 +456,6 @@ defineOp('vpn.remove', async () => {
 	await applyDockerGuards([]);
 	keeper?.stop();
 	const { firewall } = platform();
-	if ((await firewall.status()).active) await firewall.setTagged(VPN_TAG, []);
+	if ((await firewall.status()).installed) await firewall.setTagged(VPN_TAG, []);
 	return { ok: true as const };
 });

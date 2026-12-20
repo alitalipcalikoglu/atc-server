@@ -18,7 +18,7 @@ import { eq } from 'drizzle-orm';
 import { clientConf, parseSubnet, VPN_CONNECTED_SECONDS } from '#lib/shared/vpn.js';
 import { deviceFileName, VPN_RULE_KINDS, type VpnDeviceFile } from '#lib/vpn.js';
 import * as m from '#lib/paraglide/messages.js';
-import { allowedAddresses, PORT_TARGET } from './access.js';
+import { allowedAddresses, PORT_TARGET, strandedBy, type VpnChange } from './access.js';
 import { startVpnApply, vpnAgent } from './apply.js';
 import {
 	addDevice,
@@ -29,6 +29,7 @@ import {
 	getDevice,
 	getVpn,
 	listDevices,
+	listRules,
 	removeDevice,
 	removeRule,
 	renewDevice,
@@ -63,6 +64,14 @@ const id = z.string().uuid();
 async function endpointError(host: string): Promise<string | null> {
 	const problem = await endpointProblem(host);
 	return problem === null ? null : endpointProblemText[problem]();
+}
+
+/** Why a change must wait: it would leave no device the panel or SSH lets in. Null when it may go. */
+function strandedError(change: VpnChange): string | null {
+	const left = strandedBy(change, { rules: listRules(), devices: listDevices(), vpn: getVpn() });
+	if (left.length === 2) return m.vpn_error_strands_both();
+	if (left.length === 0) return null;
+	return m.vpn_error_strands({ what: left[0] === 'panel' ? m.vpn_kind_panel() : m.vpn_kind_ssh() });
 }
 
 /**
@@ -163,8 +172,12 @@ export async function vpnSettingsAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
 	const p = await parseForm(event.request, z.object({ port, endpoint, dns: bool }).strict());
 	if (!p.data) return invalid('vpnSettings', m.error_form_invalid(), p.fieldErrors);
-	if (!getVpn()) return invalid('vpnSettings', m.vpn_error_missing());
+	const now = getVpn();
+	if (!now) return invalid('vpnSettings', m.vpn_error_missing());
 	const patch = p.data;
+	// the files the devices hold name the old port: none of them connects after it moved
+	const stranded = patch.port === now.port ? null : strandedError({ all: true });
+	if (stranded) return invalid('vpnSettings', stranded, { port: stranded });
 	const unreachable = await endpointError(patch.endpoint);
 	if (unreachable) return invalid('vpnSettings', unreachable, { endpoint: unreachable });
 	return guarded(
@@ -186,6 +199,8 @@ export async function vpnEnabledAction(event: RequestEvent): Promise<Outcome> {
 	if (!p.data) return invalid('vpnEnabled', m.error_form_invalid());
 	if (!getVpn()) return invalid('vpnEnabled', m.vpn_error_missing());
 	const { enabled } = p.data;
+	const stranded = enabled ? null : strandedError({ all: true });
+	if (stranded) return invalid('vpnEnabled', stranded);
 	return guarded(event, AREA, enabled ? 'enable' : 'disable', 'wg0', async () => {
 		const undo = changeSettings(['enabled'], () => updateVpn({ enabled }));
 		return { ...(await applyAll(getDb(), undo)), enabled };
@@ -236,6 +251,8 @@ export async function vpnDeviceRenewAction(event: RequestEvent): Promise<Outcome
 	const vpn = getVpn();
 	const d = p.data && getDevice(p.data.id);
 	if (!vpn || !d) return invalid('vpnDeviceRenew', m.vpn_error_device_gone());
+	const stranded = strandedError({ device: d.id });
+	if (stranded) return invalid('vpnDeviceRenew', stranded);
 	return guarded(event, AREA, 'device.renew', d.name, async () => {
 		// set inside the change: a box, so the type is not narrowed to its first value
 		const box: { made: ReturnType<typeof renewDevice> } = { made: null };
@@ -256,6 +273,8 @@ export async function vpnDeviceEnabledAction(event: RequestEvent): Promise<Outco
 	const d = p.data && getDevice(p.data.id);
 	if (!p.data || !d) return invalid('vpnDeviceEnabled', m.vpn_error_device_gone());
 	const { enabled } = p.data;
+	const stranded = enabled ? null : strandedError({ device: d.id });
+	if (stranded) return invalid('vpnDeviceEnabled', stranded);
 	return guarded(event, AREA, enabled ? 'device.enable' : 'device.disable', d.name, async () => {
 		const undo = changeDevice(
 			() => d.id,
@@ -270,6 +289,8 @@ export async function vpnDeviceRemoveAction(event: RequestEvent): Promise<Outcom
 	const p = await parseForm(event.request, z.object({ id }).strict());
 	const d = p.data && getDevice(p.data.id);
 	if (!d) return invalid('vpnDeviceRemove', m.vpn_error_device_gone());
+	const stranded = strandedError({ device: d.id });
+	if (stranded) return invalid('vpnDeviceRemove', stranded);
 	return guarded(event, AREA, 'device.remove', d.name, async () => {
 		const undo = changeDevice(
 			() => d.id,

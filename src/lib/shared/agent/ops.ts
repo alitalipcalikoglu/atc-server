@@ -106,7 +106,9 @@ export const firewallRule = z.object({
 	direction: z.string(),
 	from: z.string(),
 	v6: z.boolean(),
-	comment: z.string().nullable()
+	comment: z.string().nullable(),
+	/** What an application profile named in `to` stands for: `22/tcp`, `80,443/tcp|443/udp`. */
+	ports: z.string().optional()
 });
 export type FirewallRule = z.infer<typeof firewallRule>;
 export const sshConfig = z.object({
@@ -120,7 +122,9 @@ export const sshConfig = z.object({
 	/** Users with sudo rights that have at least one authorized key (lockout guard input). */
 	sudoUsersWithKeys: z.array(z.string()),
 	/** root has an authorized key: "key only" root login lets someone in. */
-	rootHasKey: z.boolean()
+	rootHasKey: z.boolean(),
+	/** root and every administrator with a login shell, with what each could sign in with. */
+	admins: z.array(z.object({ name: z.string(), key: z.boolean(), password: z.boolean() }))
 });
 export type SshConfig = z.infer<typeof sshConfig>;
 export const sshKey = z.object({

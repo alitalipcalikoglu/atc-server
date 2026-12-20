@@ -82,7 +82,7 @@
 		rowKey={(row: Row) => row.path}
 		row={() => ({ 'data-testid': 'release-row' })}
 		columns={[
-			{ label: m.selfupdate_col_version(), main: true, cell: versionCell },
+			{ label: m.selfupdate_col_version(), main: true, wrap: true, cell: versionCell },
 			{
 				label: m.selfupdate_col_installed(),
 				hideBelow: 'sm',

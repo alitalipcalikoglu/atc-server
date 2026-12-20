@@ -44,7 +44,7 @@
 			<p>{m.security_ssh_unknown_desc()}</p>
 			<CommandBlock command="sudo sshd -T" label={m.security_ssh_unknown_command()} />
 		</Notice>
-	{:else if firewall.active && !firewall.sshOpen}
+	{:else if firewall.active && firewall.ssh === 'closed'}
 		<Notice tone="warn" title={m.security_ssh_closed_title()} testid="ssh-closed">
 			{m.security_ssh_closed_desc({ port: firewall.sshPorts.join(', ') })}
 		</Notice>

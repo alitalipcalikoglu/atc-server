@@ -22,9 +22,10 @@ export const SLOW_CLIENT_CLOSE = { code: 1013, reason: 'terminal client too slow
  * @param {import('ws').WebSocket} ws
  * @param {{ agent: ReturnType<typeof import('./agent.mjs').connectAgent>, resumeId: string | null,
  *   entry: { id: string | null, leftAt: number, end: () => void }, open: Set<unknown>,
- *   shellOf: (user: string) => Promise<Record<string, unknown>>, limits?: typeof WS_LIMITS }} deps
+ *   shellOf: (user: string) => Promise<Record<string, unknown>>,
+ *   opened: (what: { user: string | null, container: string | null }) => Promise<void>, limits?: typeof WS_LIMITS }} deps
  */
-export function bridge(ws, { agent, resumeId, entry, open, shellOf, limits = WS_LIMITS }) {
+export function bridge(ws, { agent, resumeId, entry, open, shellOf, opened, limits = WS_LIMITS }) {
 	let sessionId = resumeId;
 	/** An `open` under way: a second one on this connection gets no second shell. */
 	let opening = false;
@@ -110,6 +111,8 @@ export function bridge(ws, { agent, resumeId, entry, open, shellOf, limits = WS_
 				if (sessionId || opening) return;
 				opening = true;
 				try {
+					// noted before it starts: a shell the log does not know is not opened
+					await opened({ user: m.user ?? null, container: m.container ?? null });
 					const r = await agent.call('terminal.open', {
 						cols: m.cols,
 						rows: m.rows,

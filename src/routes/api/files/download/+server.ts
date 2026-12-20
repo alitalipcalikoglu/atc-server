@@ -1,5 +1,6 @@
 import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { auditRead } from '#lib/server/action-kit.js';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { agent } from '#lib/server/agent/client.js';
 import { downloadStream, fileHeaders, pathParam } from '#lib/server/files.js';
@@ -14,6 +15,8 @@ export const GET: RequestHandler = async (event) => {
 	if (!st) error(404, { message: 'not found' });
 	if (st.type !== 'file') error(400, { message: 'not a file' });
 	const inline = event.url.searchParams.get('inline') === '1';
+	// a file shown in the page is read over and over; one that leaves the server is noted
+	if (!inline) auditRead(event, 'files.download', path);
 	return new Response(downloadStream(path), {
 		headers: {
 			...fileHeaders(path, inline),

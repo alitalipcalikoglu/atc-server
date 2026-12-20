@@ -5,6 +5,8 @@ import { oneAtATime } from '#lib/server/one-at-a-time.js';
 import { createHash } from 'node:crypto';
 import type { SecurityFindingCode } from '#lib/security.js';
 import { agent } from '#lib/server/agent/client.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
+import { locksOut, type SshChange } from '#lib/shared/ssh-access.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import type { FirewallRule, OpParams, OpResult, SshConfig, SshKey } from '#lib/shared/agent/ops.js';
 
@@ -33,7 +35,7 @@ const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 // ---- fake --------------------------------------------------------------------------------------
 type FakeState = {
 	firewall: { installed: boolean; active: boolean; rules: FirewallRule[] };
-	ssh: Omit<SshConfig, 'sudoUsersWithKeys' | 'rootHasKey'>;
+	ssh: Omit<SshConfig, 'sudoUsersWithKeys' | 'rootHasKey' | 'admins'>;
 	keys: Record<string, SshKey[]>;
 	users: { name: string; uid: number; sudo: boolean }[];
 	fail2ban: {
@@ -81,10 +83,29 @@ export function fakeSecurity(): FakeState {
 export function resetFakeSecurity(): void {
 	fakeState = initialFake();
 }
-const fakeSudoWithKeys = () =>
-	fakeState.users
-		.filter((u) => u.sudo && (fakeState.keys[u.name]?.length ?? 0) > 0)
-		.map((u) => u.name);
+/** What the agent reads from the server: every fake user but root has a password. */
+function fakeSshConfig(f = fakeState): SshConfig {
+	const admins = f.users
+		.filter((u) => u.sudo)
+		.map((u) => ({
+			name: u.name,
+			key: (f.keys[u.name]?.length ?? 0) > 0,
+			password: u.name !== 'root'
+		}));
+	return {
+		...f.ssh,
+		sudoUsersWithKeys: admins.filter((u) => u.key).map((u) => u.name),
+		rootHasKey: admins.some((u) => u.name === 'root' && u.key),
+		admins
+	};
+}
+/** Like the agent: no change may leave nobody who can sign in. */
+function fakeKeepSomebodyIn(change: SshChange): void {
+	if (locksOut(fakeSshConfig(), change))
+		throw new AgentError('forbidden', 'nobody could sign in over SSH any more', {
+			reason: 'ssh_lockout'
+		});
+}
 const fakeAgent: AgentLike = {
 	async call(op, params, opts) {
 		await new Promise((r) => setTimeout(r, 10));
@@ -104,7 +125,17 @@ const fakeAgent: AgentLike = {
 				const p = params as OpParams<'firewall.set'>;
 				f.firewall.active = p.active;
 				// like the agent: SSH and the web ports are allowed before the firewall goes up
-				if (p.active)
+				if (p.active) {
+					const shut = f.firewall.rules.find(
+						(r) => r.action === 'DENY' && f.ssh.ports.some((port) => r.to === `${port}/tcp`)
+					);
+					if (shut) {
+						f.firewall.active = false;
+						throw new AgentError('conflict', 'a firewall rule shuts SSH for everyone', {
+							reason: 'ssh_denied',
+							command: `ufw delete deny ${shut.to}`
+						});
+					}
 					for (const [to, comment] of [
 						...f.ssh.ports.map((p) => [`${p}/tcp`, 'ssh (atc)'] as const),
 						['80,443/tcp', 'web (atc)'] as const
@@ -119,6 +150,7 @@ const fakeAgent: AgentLike = {
 								v6: false,
 								comment
 							});
+				}
 				return { ok: true, active: p.active } as OpResult<typeof op>;
 			}
 			case 'firewall.rule.add': {
@@ -142,14 +174,10 @@ const fakeAgent: AgentLike = {
 				return { ok: true } as OpResult<typeof op>;
 			}
 			case 'ssh.config':
-				return {
-					...f.ssh,
-					sudoUsersWithKeys: fakeSudoWithKeys(),
-					rootHasKey: (f.keys.root?.length ?? 0) > 0
-				} as OpResult<typeof op>;
+				return fakeSshConfig() as OpResult<typeof op>;
 			case 'ssh.config.set': {
 				const p = params as SshConfigPatch;
-				if (p.passwordAuthentication === false && fakeSudoWithKeys().length === 0)
+				if (p.passwordAuthentication === false && fakeSshConfig().sudoUsersWithKeys.length === 0)
 					throw new Error('no sudo user has an authorized key; password login stays on');
 				if (
 					p.permitRootLogin === 'prohibit-password' &&
@@ -159,16 +187,13 @@ const fakeAgent: AgentLike = {
 					throw new Error(
 						'root has no authorized key; key-only root login would let nobody in as root'
 					);
+				fakeKeepSomebodyIn(p);
 				f.ssh = {
 					...f.ssh,
 					...Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)),
 					...(p.port !== undefined && { ports: [p.port] })
 				};
-				return {
-					...f.ssh,
-					sudoUsersWithKeys: fakeSudoWithKeys(),
-					rootHasKey: (f.keys.root?.length ?? 0) > 0
-				} as OpResult<typeof op>;
+				return fakeSshConfig() as OpResult<typeof op>;
 			}
 			case 'ssh.keys.list': {
 				const p = params as OpParams<'ssh.keys.list'>;
@@ -199,6 +224,7 @@ const fakeAgent: AgentLike = {
 			}
 			case 'ssh.keys.remove': {
 				const p = params as OpParams<'ssh.keys.remove'>;
+				if (f.keys[p.user]?.length === 1) fakeKeepSomebodyIn({ loseKey: p.user });
 				f.keys[p.user] = (f.keys[p.user] ?? []).filter((k) => k.fingerprint !== p.fingerprint);
 				return { ok: true } as OpResult<typeof op>;
 			}
@@ -223,6 +249,7 @@ const fakeAgent: AgentLike = {
 			}
 			case 'users.setSudo': {
 				const p = params as OpParams<'users.setSudo'>;
+				if (!p.sudo) fakeKeepSomebodyIn({ removeAdmin: p.name });
 				const u = f.users.find((x) => x.name === p.name);
 				if (u) u.sudo = p.sudo;
 				return { ok: true } as OpResult<typeof op>;
@@ -237,6 +264,7 @@ const fakeAgent: AgentLike = {
 			}
 			case 'users.delete': {
 				const p = params as OpParams<'users.delete'>;
+				fakeKeepSomebodyIn({ removeAdmin: p.name });
 				f.users = f.users.filter((u) => u.name !== p.name);
 				return { ok: true } as OpResult<typeof op>;
 			}
@@ -326,21 +354,6 @@ export const deleteFirewallRule = (
 		await agentOf(d).call('firewall.rule.delete', { num: now.num }, { timeoutMs: 60_000 });
 		return true;
 	});
-
-/** Whether a rule set still lets SSH in; the UI warns before enabling without it. */
-export function sshAllowed(rules: FirewallRule[], sshPorts: readonly number[]): boolean {
-	return rules.some(
-		(r) => r.action === 'ALLOW' && r.direction === 'IN' && sshPorts.some((p) => portCovers(r.to, p))
-	);
-}
-export function portCovers(to: string, port: number): boolean {
-	const spec = to.split('/')[0];
-	if (spec === 'Anywhere') return true;
-	return spec.split(',').some((part) => {
-		const [a, b] = part.split(':').map(Number);
-		return b === undefined ? a === port : a <= port && port <= b;
-	});
-}
 
 // ---- ssh ---------------------------------------------------------------------------------------
 export const sshConfig = (d: Deps = {}) => agentOf(d).call('ssh.config', {});

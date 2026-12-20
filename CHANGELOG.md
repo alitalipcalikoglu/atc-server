@@ -4,6 +4,35 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.33.2] - 2026-12-20
+
+Bu sürüm, sunucunun dışında kalmaya yol açabilen durumları kapatır.
+
+### Güvenlik
+
+- Kullanıcı adını bilen biri, yanlış parola deneyerek yöneticiyi dışarıda tutamıyor: hesabın kilidi, o hesapla daha önce girilmiş adresleri engellemiyor. Adres başına kilit aynen duruyor.
+- SSH portu değişince fail2ban yeni portu koruyor. Önceden eski portta kalıyordu; daha önce değiştirilmiş portlar da güncellemede düzelir.
+- Güvenlik duvarını kapatıp açmak, yalnız belirli adreslere açık SSH kuralının yanına herkese açık bir kural eklemiyor.
+- Denetim günlüğü terminal açmayı ve dosya ile veritabanı dökümü indirmeyi de yazıyor.
+
+### Eklenenler
+
+- Sunucuda root yetkisi olan kişi panele girişi geri alabiliyor: `scripts/recover.mjs` ile yeni parola, iki adımlı girişi kapatma, kilit kaldırma, panel ve SSH'yi "Yalnız VPN"den çıkarma. Anlatımı: `docs/KURULUM.md`, 12. bölüm.
+
+### Düzeltilenler
+
+- SSH anahtarları sunucuda okunabiliyor: "Anahtar ekle" geçerli bir anahtarı da geri çeviriyor, sunucuda zaten duran anahtarlar listede görünmüyordu.
+- Güvenlik duvarı kapalıyken yapılan VPN değişiklikleri artık duvarın sakladığı kurallara da işleniyor. Önceden kaldırılmış bir "Yalnız VPN" kuralı duvarda kalıyor, duvar yeniden açılınca SSH herkese kapanıyordu; duvar kapalıyken kurulan VPN de açılınca kopuyordu.
+- Panel ya da SSH yalnız VPN'e açıkken son izinli cihazı silmek, kapatmak, yenilemek, VPN'i kapatmak ya da portunu değiştirmek reddediliyor; hangi kuralın önce kaldırılacağı söyleniyor.
+- Elle eklenmiş bir kural SSH'yi herkese kapatıyorsa güvenlik duvarı açılmıyor ve silinecek kural gösteriliyor.
+- Güvenlik sayfasının "SSH açık mı" hesabı kuralların sırasını, engelleri, `OpenSSH` gibi uygulama adlarını ve VPN'i sayıyor.
+- SSH ayarı, kullanıcı silme, sudo yetkisini alma ve anahtar kaldırma aynı soruyu soruyor: bundan sonra SSH ile girebilen bir yönetici kalıyor mu? Kalmıyorsa işlem reddediliyor.
+- Başka bir SSH ayar dosyası panelin ayarının önüne geçiyorsa "kaydedildi" denmiyor; hangi dosyadaki hangi satırın engellediği söyleniyor.
+- İzleme geçmişinde ve kaynak kullanımı grafiklerinde dönem değiştirilince içerik silinip pencere küçülmüyor: yenisi gelene kadar eskisi yerinde kalıyor.
+- Dosya indiren bağlantılardan sonra (denetim günlüğünde "CSV indir", Dosyalar sayfasında "İndir") yükleniyor çubuğu ekranda kalmıyor.
+- "Kurulu sürümler" kartında pm2'nin kullandığı sürümün açıklaması karttan taşmıyor ve bir sorun olmadığını söylüyor.
+- Terminal, panel sayfalarının açıldığı her adreste açılıyor. Önceden HTTPS'i dışarıda biten bir vekilin arkasında ya da IP ile girişte 403 verebiliyordu.
+
 ## [1.33.1] - 2026-12-20
 
 Bu sürüm güvenlik açıklarını ve veri kaybına yol açabilen hataları kapatır. **Bütün sunucuları güncelleyin.** Güncellemeden sonra birden çok örnekle çalışan uygulamaları panelden bir kez yeniden başlatın.

@@ -7,6 +7,7 @@ import { WebSocketServer } from 'ws';
 import { handler } from '../build/handler.js';
 import { connectAgent } from './agent.mjs';
 import { bridge } from './terminal-bridge.mjs';
+import { isOwnOrigin } from './origin.mjs';
 import {
 	PROXY_HEADER,
 	forwardedAddress,
@@ -47,18 +48,11 @@ const server = http.createServer((req, res) => {
 });
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
-function originAllowed(req) {
-	const origin = req.headers.origin;
-	if (!origin) return false;
-	if (ORIGIN) return origin === ORIGIN;
-	const proto = req.headers['x-forwarded-proto'] ?? 'http';
-	const host = req.headers['x-forwarded-host'] ?? req.headers.host;
-	return origin === `${proto}://${host}`;
-}
-
-async function ask(req, path) {
+async function ask(req, path, init = {}) {
 	const res = await fetch(`http://127.0.0.1:${PORT}/api/terminal/${path}`, {
+		...init,
 		headers: {
+			...init.headers,
 			cookie: req.headers.cookie ?? '',
 			'x-forwarded-for': forwardedAddress(req.headers, req.socket.remoteAddress),
 			// the address was settled when the upgrade came in; vouch for it as Caddy does
@@ -71,6 +65,15 @@ async function ask(req, path) {
 	return res.json();
 }
 const authorize = (req) => ask(req, 'auth');
+/** A new shell goes into the audit log, with who opened it, as whom and from where. */
+const opened = async (req, what) => {
+	const noted = await ask(req, 'opened', {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify(what)
+	});
+	if (!noted) throw new Error('sign-in required');
+};
 /** The variables and PATH of an app's account; nothing for any other one. */
 const shellOf = async (req, user) => {
 	const shell = await ask(req, `env?user=${encodeURIComponent(user)}`);
@@ -81,7 +84,7 @@ const shellOf = async (req, user) => {
 server.on('upgrade', (req, socket, head) => {
 	const url = new URL(req.url ?? '/', 'http://localhost');
 	if (url.pathname !== '/ws/terminal') return socket.destroy();
-	if (!originAllowed(req)) {
+	if (!isOwnOrigin(req.headers.origin, { origin: ORIGIN, host: req.headers.host })) {
 		socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
 		return socket.destroy();
 	}
@@ -128,7 +131,8 @@ function bridgeTo(ws, req, resumeId) {
 		resumeId,
 		entry,
 		open,
-		shellOf: (user) => shellOf(req, user)
+		shellOf: (user) => shellOf(req, user),
+		opened: (what) => opened(req, what)
 	});
 }
 

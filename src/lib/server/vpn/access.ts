@@ -23,6 +23,36 @@ export function allowedAddresses(
 		.map((d) => d.address);
 }
 
+/** A change to the VPN, as far as it decides which devices are let in. */
+export type VpnChange =
+	/** No device connects any more: the VPN goes off, or moves to a port the devices do not know. */
+	| { all: true }
+	/** One device goes, is switched off, or gets new keys its user does not have yet. */
+	| { device: string };
+
+/**
+ * The ways into the server that a change leaves nobody: the panel and SSH when they are open to
+ * VPN devices only and no allowed device would be left. One that had none before is not listed.
+ */
+export function strandedBy(
+	change: VpnChange,
+	o: {
+		rules: readonly VpnRuleRow[];
+		devices: readonly VpnDeviceRow[];
+		vpn: Pick<VpnSettings, 'enabled'> | undefined;
+	}
+): ('panel' | 'ssh')[] {
+	const left = 'all' in change ? [] : o.devices.filter((d) => d.id !== change.device);
+	return (['panel', 'ssh'] as const).filter((kind) =>
+		o.rules.some(
+			(r) =>
+				r.kind === kind &&
+				allowedAddresses(r, o.devices, o.vpn).length > 0 &&
+				allowedAddresses(r, left, o.vpn).length === 0
+		)
+	);
+}
+
 type SiteLike = { id: string; kind: string; appId: string | null };
 
 /** The rule that closes a site: its own, else the one of the app it serves. */

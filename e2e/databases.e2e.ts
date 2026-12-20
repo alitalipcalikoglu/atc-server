@@ -156,6 +156,7 @@ ownTest(
 			page.getByRole('menuitem', { name: 'İndir' }).click()
 		]);
 		expect(download.suggestedFilename()).toMatch(/\.dump$/);
+		expect(auditActions()).toContain('databases.dump.download');
 
 		await dump.getByRole('button', { name: /için işlemler$/ }).click();
 		await page.getByRole('menuitem', { name: 'Geri yükle…', exact: true }).click();

@@ -353,10 +353,14 @@ const after = {
 		await shows('stack-site.test', 'nginx');
 	},
 	'removing everything': async () => {
+		// a quick one is over with the answer, a longer one goes on as a job
+		const finished = async (done) => done.jobId && (await job(done.jobId));
 		for (const name of ['os-stack', 'os-inner'])
 			await job((await action('/docker?/deleteStack', { name, removeVolumes: '1' })).jobId);
-		for (const s of (await page('/sites')).sites) await action('/sites?/delete', { id: s.id });
-		for (const a of (await page('/apps')).apps) await action('/apps?/delete', { id: a.id });
+		for (const s of (await page('/sites')).sites)
+			await finished(await action('/sites?/delete', { id: s.id }));
+		for (const a of (await page('/apps')).apps)
+			await finished(await action('/apps?/delete', { id: a.id }));
 		for (const d of (await page('/databases')).databases)
 			await action(`/databases/${d.id}?/delete`, { id: d.id });
 		const left = sh(

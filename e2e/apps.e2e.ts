@@ -1,7 +1,7 @@
 import { auditActions, sideBySide } from './auth';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { noHorizontalOverflow } from './auth';
-import { expect, hydrated, ownTest } from './fixtures';
+import { expect, hydrated, ownTest, expectSteady } from './fixtures';
 
 // The apps pages run on the fake agent (users.*, fs.*, job.runSteps) and the in-process pm2 fake
 // (ATC_E2E_FAKE_STATS=1): a successful deploy makes the process "online". Both Playwright projects
@@ -232,17 +232,11 @@ ownTest(
 		await expect(page.getByText('Bellek', { exact: true }).first()).toBeVisible();
 		// the resource history: sampled every minute, so a fresh app may have none yet
 		const usage = page.getByTestId('usage-history');
-		await expect(
-			usage
-				.getByRole('img', { name: 'İşlemci grafiği' })
-				.or(usage.getByText('Bu dönemde ölçüm yok'))
-		).toBeVisible();
-		await page.getByRole('radio', { name: '1 saat', exact: true }).click();
-		await expect(
-			usage
-				.getByRole('img', { name: 'İşlemci grafiği' })
-				.or(usage.getByText('Bu dönemde ölçüm yok'))
-		).toBeVisible();
+		await expect(usage.getByRole('img', { name: 'İşlemci grafiği' })).toBeVisible();
+		await expectSteady(usage, async () => {
+			await page.getByRole('radio', { name: '1 saat', exact: true }).click();
+			await expect(usage.getByTestId('history-charts')).toHaveAttribute('data-range', '1h');
+		});
 		const api = await page.request.get(`/api/apps/${encodeURIComponent(id)}/usage?range=7d`);
 		expect(api.status()).toBe(200);
 		expect(Array.isArray(((await api.json()) as { points: unknown }).points)).toBe(true);

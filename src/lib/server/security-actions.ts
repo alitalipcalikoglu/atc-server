@@ -38,11 +38,12 @@ import {
 	isIpAddress,
 	MIN_PASSWORD_LENGTH,
 	ROOT_LOGIN_MODES,
-	validPortSpec,
-	wouldLockOut
+	validPortSpec
 } from '#lib/security.js';
 import { applyVpn } from '#lib/server/vpn/apply.js';
-import { listRules } from '#lib/server/vpn/store.js';
+import { getVpn, listRules } from '#lib/server/vpn/store.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
+import { locksOut, type SshChange } from '#lib/shared/ssh-access.js';
 import * as m from '#lib/paraglide/messages.js';
 
 const AREA = 'security';
@@ -60,6 +61,32 @@ const optional = (max: number) =>
 		.transform((v) => (v === '' ? undefined : v))
 		.optional();
 
+/** What the agent's own guards refuse, in the panel's words; every other error as it came. */
+async function refusalSaid<T>(work: Promise<T>): Promise<T> {
+	try {
+		return await work;
+	} catch (err) {
+		const d = (err instanceof AgentError && typeof err.detail === 'object' ? err.detail : null) as {
+			reason?: string;
+			by?: string;
+			command?: string;
+		} | null;
+		if (d?.reason === 'ssh_lockout')
+			throw new Error(m.security_error_ssh_lockout(), { cause: err });
+		if (d?.reason === 'sshd_ignores')
+			throw new Error(m.security_error_sshd_ignores({ by: d.by ?? '' }), { cause: err });
+		if (d?.reason === 'ssh_denied')
+			throw new Error(m.security_error_ssh_denied({ command: d.command ?? '' }), { cause: err });
+		throw err;
+	}
+}
+
+/** Whether nobody could sign in over SSH after a change; unreadable settings leave it to the agent. */
+async function shutsSsh(change: SshChange): Promise<boolean> {
+	const ssh = await sshConfig().catch(() => null);
+	return ssh !== null && locksOut(ssh, change);
+}
+
 export async function firewallAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
 	const parsed = await parseForm(event.request, z.object({ active: bool }).strict());
@@ -73,7 +100,9 @@ export async function firewallAction(event: RequestEvent): Promise<Outcome> {
 		active ? 'firewall.enable' : 'firewall.disable',
 		status.tool,
 		async () => {
-			await setFirewall(active);
+			await refusalSaid(setFirewall(active));
+			// a VPN changed while the firewall was off: its port and guards as they are now
+			if (active && getVpn()) await applyVpn();
 			return { active, sshPorts: status.sshPorts };
 		}
 	).then((o) => ({ ...o, kind: 'firewall' }));
@@ -180,13 +209,14 @@ export async function sshAction(event: RequestEvent): Promise<Outcome> {
 		return invalid('ssh', m.security_error_no_key(), {
 			passwordAuthentication: m.security_error_no_key()
 		});
+	if (locksOut(current, patch)) return invalid('ssh', m.security_error_ssh_lockout());
 	const outcome = await guarded(
 		event,
 		AREA,
 		'ssh.config',
 		'sshd',
 		async () => {
-			await setSshConfig(patch);
+			await refusalSaid(setSshConfig(patch));
 			// SSH only from the VPN: the guard follows the port, or the new one is open to everyone
 			if (patch.port !== undefined && listRules().some((r) => r.kind === 'ssh')) await applyVpn();
 			return { port: next.port };
@@ -247,12 +277,11 @@ export async function sudoAction(event: RequestEvent): Promise<Outcome> {
 	if (!user) return invalid('sudo', m.security_error_user_gone());
 	if (!sudo) {
 		if (!canRevokeSudo(users, name)) return invalid('sudo', m.security_error_last_sudo({ name }));
-		const ssh = await sshConfig().catch(() => null);
-		if (ssh && wouldLockOut(ssh.passwordAuthentication, ssh.sudoUsersWithKeys, name))
+		if (await shutsSsh({ removeAdmin: name }))
 			return invalid('sudo', m.security_error_lockout({ name }));
 	}
 	return guarded(event, AREA, sudo ? 'user.sudo.grant' : 'user.sudo.revoke', name, async () => {
-		await setUserSudo(name, sudo);
+		await refusalSaid(setUserSudo(name, sudo));
 		return { name, sudo };
 	});
 }
@@ -315,12 +344,7 @@ export async function removeKeyAction(event: RequestEvent): Promise<Outcome> {
 	const keys = await listKeys(user).catch(() => []);
 	if (!keys.some((k) => k.fingerprint === fingerprint))
 		return invalid('removeKey', m.security_error_key_gone());
-	const ssh = await sshConfig().catch(() => null);
-	if (
-		ssh &&
-		keys.length === 1 &&
-		wouldLockOut(ssh.passwordAuthentication, ssh.sudoUsersWithKeys, user)
-	)
+	if (keys.length === 1 && (await shutsSsh({ loseKey: user })))
 		return invalid('removeKey', m.security_error_lockout({ name: user }));
 	return guarded(
 		event,
@@ -328,7 +352,7 @@ export async function removeKeyAction(event: RequestEvent): Promise<Outcome> {
 		'ssh.key.remove',
 		user,
 		async () => {
-			await removeKey(user, fingerprint);
+			await refusalSaid(removeKey(user, fingerprint));
 			return { user, fingerprint };
 		},
 		{ fingerprint }
@@ -485,8 +509,10 @@ export async function deleteUserAction(event: RequestEvent): Promise<Outcome> {
 	const { name, removeHome } = parsed.data;
 	if (name === 'root') return invalid('deleteUser', m.security_error_user_protected());
 	if (!(await knownUser(name))) return invalid('deleteUser', m.security_error_user_gone());
+	if (await shutsSsh({ removeAdmin: name }))
+		return invalid('deleteUser', m.security_error_lockout({ name }));
 	return guarded(event, AREA, 'user.delete', name, async () => {
-		await deleteShellUser(name, removeHome === '1');
+		await refusalSaid(deleteShellUser(name, removeHome === '1'));
 		return { name };
 	});
 }
