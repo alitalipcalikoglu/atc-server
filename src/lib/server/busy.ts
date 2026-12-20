@@ -24,16 +24,17 @@ export function asBusyResponse(response: Response): Response {
 }
 
 /**
- * handleError's part: a busy error is no crash. It marks the request for `handleBusy` and gives the
- * page its translated text; null for any other error.
+ * handleError's part: a busy error is no crash. The page, data or API answer becomes a 503 with
+ * the translated text, and the request is marked for `handleBusy` (Retry-After); null for any
+ * other error.
  */
 export function busyError(error: unknown, event: Pick<RequestEvent, 'locals'>): App.Error | null {
 	if (!isBusy(error)) return null;
 	event.locals.busy = true;
-	return { message: error.message };
+	return { status: 503, message: error.message };
 }
 
-/** A request that failed busy answers 503 with Retry-After, not 500. */
+/** A request that failed busy answers 503 with Retry-After. */
 export const handleBusy: Handle = async ({ event, resolve }) => {
 	const response = await resolve(event);
 	return event.locals.busy && response.status >= 500 ? asBusyResponse(response) : response;

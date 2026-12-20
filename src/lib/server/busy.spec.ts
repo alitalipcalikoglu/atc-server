@@ -19,7 +19,7 @@ describe('busy answers', () => {
 	it('gives the page the translated text and marks the request', () => {
 		const event = { locals: {} as App.Locals };
 		const err = new CacheBusyError('fs.list');
-		expect(busyError(err, event)).toEqual({ message: err.message });
+		expect(busyError(err, event)).toEqual({ status: 503, message: err.message });
 		expect(event.locals.busy).toBe(true);
 		const other = { locals: {} as App.Locals };
 		expect(busyError(new Error('boom'), other)).toBeNull();
