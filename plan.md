@@ -162,3 +162,14 @@ Kullanıcının kuralı: her bulgu önce kodda görülür, sonra plana girer. Du
 | 49at elektrik kesintisi | var | `install.sh` geri dönüşü EXIT tuzağına bağlı, önceki ayarlar `/tmp`'de; SIGKILL/kesintide kurtarma kaydı yok |
 | 49au giriş kaynak sınırı | kısmen | parola en çok 256, bilinmeyen kullanıcıda sabit maliyet var; eşzamanlı argon2 (64 MiB) doğrulama sınırı ve kuyruk sınırı yok |
 | 49av proxy istemci IP'si | var | panel 127.0.0.1'de; Caddy'yi atlayan yerel bir süreç `X-Forwarded-For` uydurabiliyor (`server/client-address.mjs` yalnızca boşsa dolduruyor) |
+
+### Faz 49, arayüz gözlemleri (kullanıcı, 2026-12-20; önce doğrulandı)
+
+| Madde | Durum | Kanıt |
+|---|---|---|
+| 49aw işlemci modeli "bilinmiyor" | var | Node arm64'te `os.cpus()[0].model` için `"unknown"` metni veriyor; `agent/src/ops/system.ts` `cpuModel` bunu geçerli sayıp `/proc/cpuinfo` üretici/çekirdek kimliğine düşmüyordu (bu VM: Parallels arm64) |
+| 49ax dosya zamanı gelecekte | var | `FileManager.svelte` göreli zamanı tarayıcı saatiyle ve sayfa açılırken bir kez alınan `now` ile hesaplıyordu; sonradan oluşan dosya ve ileri sunucu saati "x sonra" gösteriyordu |
+| 49ay elle çalıştırılan görevin geçmişi gecikiyor | var | `task-actions.ts` "çalıştırıldı" diyor ama yalnızca birimi başlatıyor; geçmiş dakikalık `collectRuns` ile yazılıyor |
+| 49az ilk yüklemede boş içerik | görsel doğrulanacak | hangi sayfalar olduğu ekran taramasında belirlenecek (gömülü dosya yöneticisi istemcide yükleniyor ve boş yer tutucu gösteriyor) |
+| 49ba PostgreSQL bağlantı sınaması | var | `databases/[id]/ConnectionTab.svelte` yalnızca bilgileri gösteriyor, sınama yok |
+| 49bb düşük yetkili görev kullanıcısı | var | `task-actions.ts` `loadTasks` kullanıcıları giriş kabuğu olanlar + uygulama kullanıcıları; ikisi de yoksa yalnızca root |
