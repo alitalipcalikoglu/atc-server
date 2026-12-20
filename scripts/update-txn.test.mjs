@@ -13,6 +13,8 @@ import {
 	readlinkSync,
 	rmSync,
 	symlinkSync,
+	unlinkSync,
+	utimesSync,
 	writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -180,6 +182,63 @@ test('a cut in the middle of a rollback finishes the rollback', () => {
 		assert.equal(boot(r).status, 0);
 		assert.equal(readlinkSync(join(app, 'current')), join(app, 'releases/1.0.0-a'));
 		assert.equal(readFileSync(join(r, 'var/lib/atc-server/panel.db'), 'utf8'), 'database before');
+	} finally {
+		rmSync(r, { recursive: true, force: true });
+	}
+});
+
+// regression: an installer killed without a reboot left its record; a reboot long after would have put
+// the database from before that update back
+test('a record the server ran on past, or of releases no longer in use, is dropped', () => {
+	for (const stale of ['ran on', 'other release']) {
+		const { r, app } = server();
+		try {
+			fakeSystemctl(r);
+			assert.equal(begin(r, app).status, 0);
+			switchHalfway(r, app);
+			let current = join(app, 'releases/1.1.0-b');
+			if (stale === 'ran on') {
+				const old = Date.now() / 1000 - 3 * 3600;
+				utimesSync(join(r, 'var/lib/atc-server/.update/state'), old, old);
+			} else {
+				current = join(app, 'releases/1.2.0-c');
+				mkdirSync(current);
+				assert.equal(sh(r, `txn_point_current "${current}"`).status, 0);
+			}
+			const res = boot(r);
+			assert.equal(res.status, 0, res.stderr);
+			assert.match(res.stderr, /out of date/);
+			assert.equal(readlinkSync(join(app, 'current')), current);
+			assert.equal(
+				readFileSync(join(r, 'var/lib/atc-server/panel.db'), 'utf8'),
+				'database migrated by 1.1.0'
+			);
+			assert.ok(!existsSync(join(r, 'var/lib/atc-server/.update')));
+		} finally {
+			rmSync(r, { recursive: true, force: true });
+		}
+	}
+});
+
+test('a cut before the switch keeps the database; one inside the restore is picked up again', () => {
+	const { r, app } = server();
+	const db = join(r, 'var/lib/atc-server/panel.db');
+	try {
+		fakeSystemctl(r);
+		// written by the old release after the snapshot: not lost
+		assert.equal(begin(r, app).status, 0);
+		writeFileSync(db, 'database a moment later');
+		assert.equal(boot(r).status, 0);
+		assert.equal(readFileSync(db, 'utf8'), 'database a moment later');
+		// the database was moved away and the power went, and current is missing too
+		assert.equal(begin(r, app).status, 0);
+		assert.equal(sh(r, 'txn_phase rolling_back').status, 0);
+		unlinkSync(db);
+		unlinkSync(join(app, 'current'));
+		const res = boot(r);
+		assert.equal(res.status, 0, res.stderr);
+		assert.equal(readFileSync(db, 'utf8'), 'database before');
+		assert.equal(readlinkSync(join(app, 'current')), join(app, 'releases/1.0.0-a'));
 	} finally {
 		rmSync(r, { recursive: true, force: true });
 	}

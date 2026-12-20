@@ -90,8 +90,8 @@ Yukarıdaki tek satır, indirilen betiği hemen çalıştırır. Betiğin yayın
 ```bash
 mkdir -p ~/atc-kurulum && cd ~/atc-kurulum
 adres=https://github.com/alitalipcalikoglu/atc-server/releases/latest/download
-curl -fsSL -O "$adres/install.sh" -O "$adres/install.sh.sha256" -O "$adres/install.sh.sig"
-sha256sum -c install.sh.sha256
+curl -fsSL -O "$adres/install.sh" -O "$adres/install.sh.sha256sum" -O "$adres/install.sh.sig"
+sha256sum -c install.sh.sha256sum
 ```
 
 2. Yayıncı anahtarlarını yazın (bu liste her sürümün `install/release-signing.pub` dosyasıyla aynıdır):

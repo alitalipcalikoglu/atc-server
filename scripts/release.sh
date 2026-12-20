@@ -16,7 +16,7 @@ name="atc-server-$version.tar.gz"
 mkdir -p dist
 git archive --format=tar.gz --prefix="atc-server-$version/" -o "dist/$name" HEAD
 git show HEAD:install.sh > dist/install.sh
-(cd dist && sha256sum "$name" > "$name.sha256" && sha256sum install.sh > install.sh.sha256)
+(cd dist && sha256sum "$name" > "$name.sha256" && sha256sum install.sh > install.sh.sha256sum)
 echo "built dist/$name ($(du -h "dist/$name" | cut -f1)) and dist/install.sh"
 [ "$PUBLISH" = 1 ] || exit 0
 grep -q "^## \[$version\]" CHANGELOG.md || { echo "CHANGELOG.md has no section for $version" >&2; exit 1; }

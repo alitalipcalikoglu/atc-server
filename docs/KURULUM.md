@@ -47,15 +47,15 @@ curl -fsSL https://raw.githubusercontent.com/alitalipcalikoglu/atc-server/main/i
 
 ### Betiği kurmadan önce doğrulamak
 
-Yukarıdaki komutlar indirilen betiği hemen çalıştırır. Betiğin yayıncının imzaladığı sürüm olduğunu önce görmek için her sürümle yayınlanan `install.sh`, `install.sh.sha256` ve `install.sh.sig` dosyalarını kullan:
+Yukarıdaki komutlar indirilen betiği hemen çalıştırır. Betiğin yayıncının imzaladığı sürüm olduğunu önce görmek için her sürümle yayınlanan `install.sh`, `install.sh.sha256sum` ve `install.sh.sig` dosyalarını kullan:
 
 1. Betiği, özetini ve imzasını indirip özeti denetle:
 
 ```bash
 mkdir -p ~/atc-kurulum && cd ~/atc-kurulum
 adres=https://github.com/alitalipcalikoglu/atc-server/releases/latest/download
-curl -fsSL -O "$adres/install.sh" -O "$adres/install.sh.sha256" -O "$adres/install.sh.sig"
-sha256sum -c install.sh.sha256
+curl -fsSL -O "$adres/install.sh" -O "$adres/install.sh.sha256sum" -O "$adres/install.sh.sig"
+sha256sum -c install.sh.sha256sum
 ```
 
 2. Yayıncı anahtarlarını yazın (bu liste her sürümün `install/release-signing.pub` dosyasıyla aynıdır):

@@ -43,9 +43,11 @@ jobs:
           name="atc-server-${{ steps.v.outputs.version }}.tar.gz"
           mkdir -p dist
           git archive --format=tar.gz --prefix="atc-server-${{ steps.v.outputs.version }}/" -o "dist/$name" HEAD
-          # the installer too, so a first installation can be checked before it runs (docs/KURULUM.md)
+          # the installer too, so a first installation can be checked before it runs (docs/KURULUM.md).
+          # Its checksum is no ".sha256": panels up to 1.31.0 take the first asset with that ending for
+          # the archive's checksum and would refuse the update
           git show HEAD:install.sh > dist/install.sh
-          (cd dist && sha256sum "$name" > "$name.sha256" && sha256sum install.sh > install.sh.sha256)
+          (cd dist && sha256sum "$name" > "$name.sha256" && sha256sum install.sh > install.sh.sha256sum)
       - name: Sign
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}

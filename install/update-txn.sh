@@ -9,6 +9,9 @@
 #                             configuration, Caddy override and, when the schema changed, database)
 #   healthy                   the new release answered; only the cleanup was left: it is finished
 #   rolled_back               the rollback ended (the release before did not answer): record dropped
+# A record is only acted on when it describes the cut: one left by a killed installer on a server that
+# kept running (the database was written long after it, or another release is in use) is dropped, or a
+# reboot months later would put an old database back.
 # install.sh sources it with ATC_TXN_LIB=1 for the txn_* functions; installed as
 # /opt/atc-server/bin/atc-update-recover. ATC_ROOT prefixes every path (tests run it on a temp root)
 # and ATC_SYSTEMCTL replaces systemctl.
@@ -93,11 +96,33 @@ txn_trusted() {
 	done
 }
 
+# The panel database file.
+txn_db() {
+	local db
+	db="$(sed -n 's/^DATABASE_URL=//p' "$TXN_CONF/panel.env" 2>/dev/null | head -1)"
+	printf '%s\n' "$TXN_ROOT${db:-/var/lib/atc-server/panel.db}"
+}
+
+# The record is not about a cut that just happened: the database was written more than an hour after
+# it, or the release in use is neither of the two it names.
+txn_stale() { # txn_stale <previous release> <new release>
+	local cur db f t from
+	cur="$(readlink "$TXN_APP/current" 2>/dev/null || true)"
+	if [ -n "$cur" ] && [ "$cur" != "$1" ] && [ "$cur" != "$2" ]; then return 0; fi
+	from="$(stat -c %Y "$TXN_DIR/state")"
+	db="$(txn_db)"
+	for f in "$db" "$db-wal"; do
+		t="$(stat -c %Y "$f" 2>/dev/null || echo 0)"
+		[ "$t" -le $((from + 3600)) ] || return 0
+	done
+	return 1
+}
+
 txn_systemctl() { ${ATC_SYSTEMCTL:-systemctl} "$@"; }
 
 # Back to the release that ran: current, units, Caddy override, configuration, database.
 txn_roll_back() {
-	local prev="$1" new="$2" snapshot schema db owner group stamp s u
+	local prev="$1" restore_db="$2" snapshot schema db owner group stamp s u
 	snapshot="$(txn_get snapshot)"
 	schema="$(txn_get schema_changed)"
 	txn_phase rolling_back
@@ -111,7 +136,7 @@ txn_roll_back() {
 	fi
 	cp -a "$TXN_DIR/conf/." "$TXN_CONF/" || return 1
 	# the new release's migrations may have run before the cut: the snapshot from before it goes back
-	if [ "$schema" = 1 ] && [ -n "$snapshot" ] && [ -s "$snapshot" ]; then
+	if [ "$restore_db" = 1 ] && [ "$schema" = 1 ] && [ -n "$snapshot" ] && [ -s "$snapshot" ]; then
 		case "$snapshot" in
 			"$TXN_BACKUPS"/pre-update-*.db) ;;
 			*) txn_log "snapshot outside $TXN_BACKUPS: $snapshot; database left as it is"; snapshot="" ;;
@@ -120,15 +145,18 @@ txn_roll_back() {
 		snapshot=""
 	fi
 	if [ -n "$snapshot" ]; then
-		db="$(sed -n 's/^DATABASE_URL=//p' "$TXN_CONF/panel.env" 2>/dev/null | head -1)"
-		db="$TXN_ROOT${db:-/var/lib/atc-server/panel.db}"
-		owner="$(stat -c %U "$db" 2>/dev/null || echo root)"
-		group="$(stat -c %G "$db" 2>/dev/null || echo root)"
+		db="$(txn_db)"
+		# a cut inside an earlier try can have left no database: then its folder's owner, the panel
+		owner="$(stat -c %U "$db" 2>/dev/null || stat -c %U "$(dirname "$db")")"
+		group="$(stat -c %G "$db" 2>/dev/null || stat -c %G "$(dirname "$db")")"
+		# the copy is complete and on disk before the database in use moves away
+		install -m 0644 -o "$owner" -g "$group" "$snapshot" "$db.restoring" || return 1
+		sync -- "$db.restoring"
 		stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 		for s in "" -wal -shm; do
 			if [ -e "$db$s" ]; then mv "$db$s" "$db.failed-$stamp$s" || return 1; fi
 		done
-		install -m 0644 -o "$owner" -g "$group" "$snapshot" "$db" || return 1
+		mv -f "$db.restoring" "$db" || return 1
 		txn_log "database restored to its state before the update; the other one is $db.failed-$stamp"
 	fi
 	sync
@@ -145,7 +173,7 @@ txn_clean_leftovers() {
 }
 
 txn_recover() {
-	local phase prev new
+	local phase prev new restore_db=1
 	# an installation, update or restore that runs now owns the record
 	if [ -d "$(dirname "$TXN_LOCK")" ]; then
 		exec 8>"$TXN_LOCK"
@@ -162,7 +190,6 @@ txn_recover() {
 	case "$phase" in
 		healthy)
 			# the new release answered before the cut; its cleanup is what was left
-			if txn_release_ok "$new"; then txn_point_current "$new"; fi
 			txn_end
 			txn_log "the update to $(basename "$new") had answered; finished"
 			;;
@@ -171,7 +198,15 @@ txn_recover() {
 			;;
 		switching | rolling_back)
 			txn_release_ok "$prev" || { txn_log "the release before the update is not a release folder: $prev"; return 1; }
-			txn_roll_back "$prev" "$new" || { txn_log "the rollback failed; the record stays for the next try"; return 1; }
+			if txn_stale "$prev" "$new"; then
+				txn_end
+				txn_log "the record of the update to $(basename "$new") is out of date; the release in use stays"
+				txn_clean_leftovers
+				return 0
+			fi
+			# cut before the switch itself: the new release never ran, the database is the old one's
+			if [ "$phase" = switching ] && [ "$(readlink "$TXN_APP/current" 2>/dev/null)" = "$prev" ]; then restore_db=0; fi
+			txn_roll_back "$prev" "$restore_db" || { txn_log "the rollback failed; the record stays for the next try"; return 1; }
 			txn_end
 			;;
 		*)
