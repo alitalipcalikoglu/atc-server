@@ -51,7 +51,7 @@ Bu sürüm, bir şey sessizce bozulduğunda haber verilmesini sağlar ve menüy�
 ### İç
 
 - Tarama, sayfa yüklenirken içeriğin kaymadığını da ölçüyor.
-- `npm run test:affected`: bir değişiklikten sonra yalnızca onun etkileyebileceği testler koşar. Bütün testler her sürümde GitHub Actions'ta koşmaya devam ediyor.
+- `npm run test:affected`: bir değişiklikten sonra yalnızca onun etkileyebileceği testler koşar. Bütün testler her gönderimde GitHub Actions'ta koşmaya devam ediyor; artık aynı anda çalışan dokuz işe bölünmüş durumda (tarayıcı testleri dört parça, geri alma denemesi iki parça), yaklaşık 45 yerine 10 dakika.
 - Erişilebilirlik ve düzen taraması tek dosyada (`e2e/sweep.e2e.ts`): her sayfa ve her sekme, 800–1440 piksel ve telefon, ayrıca İngilizce arayüz. Taramada olmayan bir sayfa testi düşürür.
 - Ajanın günlük, kullanıcı ve Node sürümü işlemlerinin birim testleri.
 

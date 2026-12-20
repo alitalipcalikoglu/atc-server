@@ -4,7 +4,8 @@
 //   node scripts/affected-tests.mjs            changes since HEAD, uncommitted ones included
 //   node scripts/affected-tests.mjs --base v1.34.0   changes since a release (the local gate)
 //   node scripts/affected-tests.mjs --files a.svelte,b.ts   as if only these changed
-//   add --run to run them (--e2e-only skips the unit tests); without it the plan is printed
+//   add --run to run them (--e2e-only skips the unit tests; --skip-full leaves a whole-panel run
+//   to CI); without it the plan is printed
 //
 // A changed file is followed up its importers (and to the API routes a file fetches) until page
 // routes; the browser tests that open those pages are picked, and the sweep only for those routes.
@@ -279,7 +280,10 @@ function main() {
 						.map((f) => `scripts/${f}`)
 				]) && ok;
 	}
-	if (p.e2e === 'all') ok = run('npx', ['playwright', 'test']) && ok;
+	// the release gate: a whole-panel change is left to CI, which runs every browser test anyway
+	if (p.e2e === 'all' && argv.includes('--skip-full'))
+		console.log('\na whole-panel change: every browser test is left to CI');
+	else if (p.e2e === 'all') ok = run('npx', ['playwright', 'test']) && ok;
 	else {
 		if (p.e2e.length) ok = run('npx', ['playwright', 'test', ...p.e2e]) && ok;
 		if (p.sweep.length || p.sweepAll.length) {

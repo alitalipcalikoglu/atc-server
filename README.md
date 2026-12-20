@@ -163,7 +163,7 @@ npx playwright test  # bütün uçtan uca testler
 
 Uçtan uca testler sahte bir sunucuya karşı çalışır; bulundukları makinede bir şey değiştirmez.
 
-`npm run test:affected`, değişen dosyalardan içe aktarma zinciri boyunca hangi sayfaların etkilendiğini bulur ve yalnızca o sayfaları açan uçtan uca testleri, taramayı da yalnızca o sayfalar için koşar; birim testlerinden de değişen dosyalara bağlı olanları. Bir sürümden bu yana olanlar için: `node scripts/affected-tests.mjs --base v1.34.0 --run`. Ortak parçalar (kök düzen, `hooks.server.ts`, test altyapısı, yapı ayarları, arayüz takımı) değişince bütün testler koşar. Her sürümde bütün testler bir kez GitHub Actions'ta koşar; yayın onları geçmeden çıkmaz.
+`npm run test:affected`, değişen dosyalardan içe aktarma zinciri boyunca hangi sayfaların etkilendiğini bulur ve yalnızca o sayfaları açan uçtan uca testleri, taramayı da yalnızca o sayfalar için koşar; birim testlerinden de değişen dosyalara bağlı olanları. Bir sürümden bu yana olanlar için: `node scripts/affected-tests.mjs --base v1.34.0 --run`. Ortak parçalar (kök düzen, `hooks.server.ts`, test altyapısı, yapı ayarları, arayüz takımı) değişince bütün testler koşar. Her gönderimde bütün testler GitHub Actions'ta aynı anda çalışan işlere bölünerek koşar (tarayıcı testleri dört parçada; kurulum, güncelleme, geri alma, yedekten dönüş ve yük denemesi ayrı makinelerde), yaklaşık on dakika sürer; yayın onları geçmeden çıkmaz.
 
 Başka bir işletim sistemine uyarlamak için: [docs/YENI-ISLETIM-SISTEMI.md](docs/YENI-ISLETIM-SISTEMI.md).
 

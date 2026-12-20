@@ -1,6 +1,8 @@
 # Checks every push on amd64 (the demo server is arm64): the code checks and the full E2E run, then
 # a real install on a clean runner, the update from the latest release, a backup and its restore
 # check, and a short load test with the resource budget. Long runs (24 h, 72 h) are done on a server.
+# Every job runs on its own runner at the same time, and the E2E run is split in four, so a push is
+# checked in about ten minutes (decision 2026-12-21); a release waits for all of them.
 name: ci
 
 on:
@@ -38,7 +40,11 @@ jobs:
 
   e2e:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -47,17 +53,18 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test --reporter=line
+      - run: npx playwright test --reporter=line --shard=${{ matrix.shard }}/4
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: e2e-results
+          name: e2e-results-${{ matrix.shard }}
           path: test-results/
           retention-days: 7
 
-  install:
+  # the update from the latest release to this commit
+  upgrade:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -88,13 +95,46 @@ jobs:
       - name: Update to this commit
         run: sudo ./install.sh --from "$GITHUB_WORKSPACE" --yes
       - name: Health
-        run: |
-          for i in $(seq 1 60); do curl -fsS 127.0.0.1:3900/api/health && exit 0; sleep 2; done
-          sudo journalctl -u atc-panel -u atc-agent --no-pager -n 200
-          exit 1
-      # two broken releases over this one: refused by the trial start, switched back after going live
+        run: bash scripts/wait-health.sh
+
+  # broken releases over this one: refused by the trial start, switched back after going live
+  rollback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        cases: ['1 2 3', '4 5']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Install this commit
+        run: sudo ./install.sh --from "$GITHUB_WORKSPACE" --yes
+      - name: Health
+        run: bash scripts/wait-health.sh
       - name: Install rollback
-        run: sudo env PATH="/opt/atc-server/runtime/node/bin:$PATH" bash scripts/install-rollback-check.sh
+        run: sudo env PATH="/opt/atc-server/runtime/node/bin:$PATH" ROLLBACK_CASES="${{ matrix.cases }}" bash scripts/install-rollback-check.sh
+
+  # backups and restores, the panel's own and the panel's code against the agent, restic, Docker
+  # and a PostgreSQL
+  data:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Install this commit
+        run: sudo ./install.sh --from "$GITHUB_WORKSPACE" --yes
+      - name: Health
+        run: bash scripts/wait-health.sh
       - name: Backup and restore check
         run: |
           sudo "$(command -v node)" scripts/backup.mjs
@@ -103,11 +143,25 @@ jobs:
       # a real restore: data changed after the backup comes back, the panel restarts healthy
       - name: Real restore
         run: sudo "$(command -v node)" scripts/restore-check.mjs
-      # the panel's own backup and restore code against the agent, restic, Docker and a PostgreSQL
       - name: Real backup and restore of files, volumes and databases
         run: |
           npx @inlang/paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide
           sudo env PATH="$PATH" npm run test:real
+
+  load:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Install this commit
+        run: sudo ./install.sh --from "$GITHUB_WORKSPACE" --yes
+      - name: Health
+        run: bash scripts/wait-health.sh
       # the idle budget before the load: right after it the panel has not given its memory back yet
       - name: Resource budget
         run: sudo "$(command -v node)" scripts/resource-budget.mjs --seconds 60
