@@ -1,0 +1,79 @@
+// What the real backup and restore suites share: the panel's config and database pointed at a
+// throw-away folder, the real agent without the web server, and small helpers on the host.
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { lstatSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Db } from '#lib/server/db/index.js';
+import type { OpName, OpParams, OpResult } from '#lib/shared/agent/ops.js';
+
+export const SOCKET = process.env.AGENT_SOCKET ?? '/run/atc-server/agent.sock';
+export const PANEL_ENV = '/etc/atc-server/panel.env';
+/** The panel under test: its data folder, its key and its database; a suite may switch them. */
+export type State = { dataDir: string; appKey: string; db: Db | null };
+
+/** `config` with DATA_DIR, APP_KEY and the database read from `state` at each use. */
+export function configOf<C extends object>(actual: C, state: State): C {
+	return Object.defineProperties(
+		{ ...actual, AGENT_SOCKET: SOCKET },
+		{
+			APP_KEY: { get: () => state.appKey, enumerable: true },
+			DATA_DIR: { get: () => state.dataDir, enumerable: true },
+			DATABASE_URL: { get: () => `${state.dataDir}/panel.db`, enumerable: true }
+		}
+	);
+}
+
+/**
+ * The real agent for everything but the web server: the Caddy config is built from the whole panel
+ * database and replaces the server's own, and the certificate sync removes every pair it is not
+ * given. From a test's database that would take every real site of the server offline.
+ */
+export function withoutCaddy(
+	actual: {
+		call: <N extends OpName>(op: N, params: OpParams<N>, opts?: never) => Promise<OpResult<N>>;
+	},
+	calls: { op: string; params: unknown }[]
+) {
+	const call = <N extends OpName>(
+		op: N,
+		params: OpParams<N>,
+		opts?: never
+	): Promise<OpResult<N>> => {
+		if (!op.startsWith('caddy.')) return actual.call(op, params, opts);
+		calls.push({ op, params });
+		return Promise.resolve({ ok: true, warnings: [] } as unknown as OpResult<N>);
+	};
+	return { call };
+}
+
+export const docker = (...args: string[]) =>
+	execFileSync('docker', args, {
+		encoding: 'utf8',
+		stdio: ['ignore', 'pipe', 'pipe'],
+		maxBuffer: 64 * 1024 * 1024
+	}).trim();
+
+export const quietly = (work: () => unknown) => {
+	try {
+		work();
+	} catch {
+		// already gone
+	}
+};
+
+/** Every file, folder and link under `dir`: its content hash or link target, by relative path. */
+export function tree(dir: string, prefix = ''): Record<string, string> {
+	const out: Record<string, string> = {};
+	for (const name of readdirSync(join(dir, prefix)).sort()) {
+		const rel = join(prefix, name);
+		const st = lstatSync(join(dir, rel));
+		if (st.isSymbolicLink()) out[rel] = `link ${readlinkSync(join(dir, rel))}`;
+		else if (st.isDirectory()) Object.assign(out, { [rel]: 'dir' }, tree(dir, rel));
+		else
+			out[rel] = createHash('sha256')
+				.update(readFileSync(join(dir, rel)))
+				.digest('hex');
+	}
+	return out;
+}
