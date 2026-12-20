@@ -140,7 +140,9 @@ ownTest(
 		await page.getByRole('button', { name: 'Yedek al…' }).click();
 		await page.getByRole('dialog').getByRole('button', { name: 'Yedek al', exact: true }).click();
 		const job = page.getByTestId('job-dialog');
-		await expect(job).toContainText('pg_dump');
+		// the dump is a script now (every database of the server, its roles): the log shows its file
+		await expect(job).toContainText(`dumps/${idOf(t)}/`);
+		await expect(job).toContainText('== done');
 		await expect(job).toContainText('Tamamlandı');
 		await job.getByRole('button', { name: 'Kapat' }).click();
 
@@ -279,6 +281,46 @@ ownTest(
 		expect(after).not.toBe(before);
 		expect(after.length).toBeGreaterThan(20);
 		expect(auditActions()).toContain('databases.password');
+	}
+);
+
+// 1.36.0: the data moves to another version; the old data stays as a stopped database
+ownTest(
+	'moves the database to another version and keeps the old data stopped',
+	async ({ own }, t) => {
+		const { page } = own;
+		await page.goto(`/databases/${idOf(t)}`);
+		await page.getByRole('button', { name: 'Başka sürüme geçir…' }).click();
+		const dialog = page.getByRole('alertdialog');
+		await expect(dialog).toContainText('şu an 18 sürümünü');
+		await expect(dialog).toContainText('Eski veri silinmez');
+		// the same version is refused at the field
+		await expect(dialog.getByRole('combobox', { name: 'Sürüm' })).toHaveText('18');
+		await dialog.getByRole('button', { name: 'Sürümü değiştir' }).click();
+		await expect(dialog.getByText('Veritabanı zaten bu sürümü çalıştırıyor.')).toBeVisible();
+		await dialog.getByRole('combobox', { name: 'Sürüm' }).click();
+		await page.getByRole('option', { name: '17', exact: true }).click();
+		await dialog.getByRole('button', { name: 'Sürümü değiştir' }).click();
+		const job = page.getByTestId('job-dialog');
+		await expect(job).toContainText(':17');
+		await expect(job).toContainText('Tamamlandı');
+		await job.getByRole('button', { name: 'Kapat' }).click();
+		expect(auditActions()).toContain('databases.version');
+
+		// the old data is a database of its own, stopped; deleting it leaves the moved one alone
+		await page.goto('/databases');
+		const old = page.getByTestId('database-row').filter({ hasText: `${idOf(t)} (eski 18)` });
+		await expect(old).toHaveCount(1);
+		await old.getByRole('link').first().click();
+		await page.getByRole('tab', { name: 'Ayarlar' }).click();
+		await page.getByRole('button', { name: 'Veritabanını sil…' }).click();
+		await page
+			.getByRole('alertdialog')
+			.getByRole('button', { name: 'Veritabanını sil', exact: true })
+			.click();
+		await expect(page).toHaveURL(/\/databases$/);
+		await expect(old).toHaveCount(0);
+		await expect(page.locator(`[data-testid="database-row"][data-id="${idOf(t)}"]`)).toHaveCount(1);
 	}
 );
 
