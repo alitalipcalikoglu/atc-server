@@ -4,6 +4,19 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Değişenler
+
+- Çok büyük klasörler (20.000'den fazla öğe) artık bütün adlar belleğe alınmadan, sayfa sayfa okunuyor. Bu klasörlerde liste sıralanmadan, diskte durdukları sırayla gösteriliyor ve sayfada bunu söyleyen bir not çıkıyor; 500.000 dosyalık bir klasörde sayfa yarım saniyenin altında açılıyor.
+- Sunucu o an çok meşgulken (aynı anda çok fazla okuma ya da dolu bir iş sırası) sayfa artık "Internal Error" yerine "birkaç saniye sonra yeniden deneyin" diyor; API aynı durumda 503 ve `Retry-After` döndürüyor. Dosyalar sayfası bu durumda yanlışlıkla "ajan çalışmıyor" demiyor.
+- Terminal, yavaş bir bağlantıda çok çıktı üreten bir komutta (ör. büyük bir dosyayı `cat` etmek) artık sunucu belleğini doldurmuyor: tarayıcı yetişemediğinde komut bekletiliyor, yetişince devam ediyor. Bir dakika boyunca hiç okumayan bağlantı kapanıyor; kabuk açık kalıyor ve yeniden bağlanınca son çıktı geliyor.
+
+### Düzeltilenler
+
+- Aynı klasöre sembolik bağlantı ya da çift eğik çizgi (`//`) üzerinden ulaşan iki dosya işlemi (ör. bir klasörü silerken bağlantısı üzerinden taşımak) artık aynı anda başlamıyor; ikincisi "başka bir işlem sürüyor" diye reddediliyor.
+- Aynı terminal penceresinden art arda gelen iki "aç" isteği artık iki kabuk açmıyor.
+- Terminal ile ajan arasındaki bağlantı, cevap gelmeyen isteklerde sonsuza kadar beklemiyor ve aşırı büyük mesajlarda kapanıyor.
+- Canlı akışlar (SSE), okumayan bir tarayıcıya keepalive satırları eklemeye devam etmiyor; uzun süre hiç okumayan bağlantı kapanıyor ve tarayıcı yeniden bağlanıyor.
+
 ## [1.31.0] - 2026-12-20
 
 ### Güvenlik
