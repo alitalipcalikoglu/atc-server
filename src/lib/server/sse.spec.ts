@@ -67,6 +67,40 @@ describe('sseResponse', () => {
 		// the stream ended instead of holding 50 lines: the client reconnects and gets the replay
 		expect([...all.matchAll(/event: line/g)].length).toBeLessThan(5);
 	});
+
+	// regression (49ak): keepalives were written past the queue limit of a client that read nothing
+	it('adds no keepalive to a full queue and ends a stream whose client stays stalled', async () => {
+		let send!: (event: string, data: unknown) => void;
+		let cleaned = false;
+		const res = sseResponse(
+			new Request('http://panel.test/api/x'),
+			(s) => {
+				send = s.send;
+				return () => void (cleaned = true);
+			},
+			{ latest: ['stats'], maxQueued: 200, keepaliveMs: 20 }
+		);
+		send('stats', { big: 'x'.repeat(300) });
+		await new Promise((ok) => setTimeout(ok, 30));
+		// one keepalive interval with a full queue: still open, nothing added
+		expect(cleaned).toBe(false);
+		await new Promise((ok) => setTimeout(ok, 40));
+		expect(cleaned).toBe(true);
+		const text = await new Response(res.body).text();
+		expect(text).not.toContain('keepalive');
+	});
+
+	it('keeps sending keepalives to a client that reads', async () => {
+		const res = sseResponse(new Request('http://panel.test/api/x'), () => () => {}, {
+			keepaliveMs: 10
+		});
+		const reader = res.body!.getReader();
+		const dec = new TextDecoder();
+		let seen = '';
+		for (let i = 0; i < 3; i++) seen += dec.decode((await reader.read()).value);
+		expect(seen).toContain(': keepalive');
+		await reader.cancel();
+	});
 });
 
 // regression: live streams went on after their session was revoked

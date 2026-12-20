@@ -70,10 +70,16 @@ export type SseOptions = {
 	 */
 	latest?: readonly string[];
 	maxQueued?: number;
+	/** Test hook: the keepalive interval. */
+	keepaliveMs?: number;
 };
 
+/** A comment line now and then keeps proxies from closing an idle stream. */
+export const SSE_KEEPALIVE_MS = 25_000;
+
 /**
- * `setup` wires the producer and returns its cleanup. Keepalive comments every 25 s.
+ * `setup` wires the producer and returns its cleanup. Keepalive comments every 25 s, within the
+ * same queue limit as the events.
  * Never `Readable.toWeb`/`ReadableStream.from`: see the known-pitfalls note on toWebStream.
  */
 export function sseResponse(
@@ -111,7 +117,19 @@ export function sseResponse(
 				// "connecting" until the first event or keepalive (an idle unit showed "reconnecting" for
 				// up to 25 s).
 				write(': connected\n\n');
-				const keepalive = setInterval(() => write(': keepalive\n\n'), 25_000);
+				// A keepalive goes through the same limit as the events: while the client's queue is
+				// full the data waiting there already keeps the connection alive, so none is added; full
+				// at two keepalives in a row (a client that read nothing for a whole interval), the
+				// stream ends and the client's reconnect gets the endpoint's replay.
+				let fullAtKeepalive = false;
+				const keepalive = setInterval(() => {
+					if (!full()) {
+						fullAtKeepalive = false;
+						return write(': keepalive\n\n');
+					}
+					if (fullAtKeepalive) return close();
+					fullAtKeepalive = true;
+				}, opts.keepaliveMs ?? SSE_KEEPALIVE_MS);
 				let teardown = (): void => {};
 				const end = (): void => {
 					if (closed) return;
