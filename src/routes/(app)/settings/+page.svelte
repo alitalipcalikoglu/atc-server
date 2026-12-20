@@ -152,7 +152,9 @@
 
 <PageTitle section="{m.nav_settings()} · {tabLabels[tab]()}" />
 
-<PageHeader title={m.nav_settings()} />
+<PageHeader title={m.nav_settings()}>
+	{#snippet meta()}{m.settings_desc()}{/snippet}
+</PageHeader>
 
 <PageTabs tabs={TABS} labels={tabLabels} value={tab}>
 	{#snippet children(t: keyof typeof tabLabels)}

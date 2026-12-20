@@ -37,7 +37,10 @@
 				{/if}
 			</div>
 			{#if meta}
-				<div class="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground">
+				<div
+					class="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground"
+					data-testid="page-meta"
+				>
 					{@render meta()}
 				</div>
 			{/if}

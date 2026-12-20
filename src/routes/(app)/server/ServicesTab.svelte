@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The server's services, processes, journal and package updates: four views under one tab.
+	// The server's services, processes and package updates: three views under one tab.
 	import * as m from '#lib/paraglide/messages.js';
 	import { viewLabels } from './service-views.js';
 	import { goto } from '$app/navigation';
@@ -8,7 +8,6 @@
 	import PageTabs from '#lib/components/app/PageTabs.svelte';
 	import SystemUpdates from '#lib/components/system/SystemUpdates.svelte';
 	import type { ServicesView } from '#lib/server/services-view.js';
-	import JournalTab from './services/JournalTab.svelte';
 	import ProcessesTab from './services/ProcessesTab.svelte';
 	import ServiceList from './services/ServiceList.svelte';
 
@@ -16,7 +15,7 @@
 </script>
 
 <PageTabs
-	tabs={['services', 'processes', 'journal', 'updates'] as const}
+	tabs={['services', 'processes', 'updates'] as const}
 	labels={viewLabels}
 	value={data.view}
 	onselect={(view: string) => void goto(`?tab=services&view=${view}`, { reset: false })}
@@ -34,13 +33,6 @@
 				sort={data.sort}
 				order={data.order}
 				limit={data.processLimit}
-			/>
-		{:else if data.view === 'journal' && data.journal}
-			<JournalTab
-				filter={data.filter}
-				entries={data.journal.entries}
-				cursor={data.journal.cursor}
-				journalBytes={data.journalBytes}
 			/>
 		{:else if data.view === 'updates' && data.updates}
 			<SystemUpdates

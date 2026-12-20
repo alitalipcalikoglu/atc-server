@@ -264,3 +264,4 @@ Kullanıcının istediği iki taramanın (sabit metinler; yol, port, adres ve s�
 | 53k menü ve Servisler | yeni menü düzeni (`e2e/menu.e2e.ts`); `/server?tab=services&view=…`, `services-view.ts` |
 | 53l layout kayması | yüklenen pencereler son boyutuyla açılır; `sweep.e2e.ts` kaymayı ölçer |
 | 53m pm2 yenileme | `pm2.renew` (ajan), `pm2-renew.ts`, `ReleasesCard`; dağıtım sürerken başlamaz |
+| 53n kullanıcı bildirdi | Günlük sekmesi (`?tab=journal`, `loadJournal`); terminal oturum listesi ve dosya listesi sabit yükseklikte kayar; iş bitince `JobDialog` sayfayı yeniler; aynı imaj başka kimlikle güncelleme sayılmaz (`sameImage`); Panel, Sunucu, Ayarlar açıklama satırı |

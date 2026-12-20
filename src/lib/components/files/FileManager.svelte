@@ -278,6 +278,11 @@
 				title={m.files_list_title()}
 				description={m.files_list_desc({ count: data.total })}
 				layout="stack"
+				class={embedded ? 'min-h-0 flex-1' : undefined}
+				contentClass={embedded
+					? 'min-h-0 flex-1 overflow-y-auto overscroll-contain *:shrink-0'
+					: undefined}
+				data-testid="files-list"
 			>
 				{#snippet tools()}
 					<RefreshButton {scope} onrefresh={embedded ? refresh : undefined} />

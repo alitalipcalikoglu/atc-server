@@ -1,5 +1,5 @@
-// The Services tab of the Server page: one of its four views is loaded at a time (`?view=`), and
-// the form actions of all of them.
+// The Services and Journal tabs of the Server page: one of the services' three views is loaded at
+// a time (`?view=`); the form actions of both tabs.
 import { z } from 'zod';
 import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -26,7 +26,7 @@ import { unitName } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { RequestEvent } from '@sveltejs/kit';
 
-const VIEWS = ['services', 'processes', 'journal', 'updates'] as const;
+const VIEWS = ['services', 'processes', 'updates'] as const;
 const PROCESS_LIMIT = 100;
 
 const filterSchema = z.object({
@@ -57,9 +57,6 @@ export async function loadServices(url: URL) {
 		order: 'desc' as SortOrder,
 		processLimit: PROCESS_LIMIT,
 		processes: null as Awaited<ReturnType<typeof listProcesses>> | null,
-		filter: { lines: JOURNAL_LINE_OPTIONS[0], boot: false } as JournalFilter,
-		journal: null as Awaited<ReturnType<typeof queryJournal>> | null,
-		journalBytes: null as number | null,
 		updates: null as Awaited<ReturnType<typeof listUpdates>> | null,
 		upgradeJobId: null as string | null
 	};
@@ -78,25 +75,6 @@ export async function loadServices(url: URL) {
 						: defaultOrder(base.sort);
 			// the agent ranks by the chosen column, so the top rows are the right ones for every sort
 			base.processes = await listProcesses(base.sort, base.order, PROCESS_LIMIT);
-		} else if (view === 'journal') {
-			const f = filterSchema.parse(
-				Object.fromEntries([...url.searchParams].filter(([, v]) => v !== ''))
-			);
-			const filter: JournalFilter = {
-				unit: f.unit,
-				priority: f.priority,
-				grep: f.grep || undefined,
-				lines: f.lines,
-				boot: f.boot === '1'
-			};
-			base.filter = filter;
-			[base.journal, base.journalBytes] = await Promise.all([
-				queryJournal(filter),
-				logUsage(['journal']).then(
-					(u) => u.journalBytes,
-					() => null
-				)
-			]);
 		} else {
 			base.updates = await listUpdates(false);
 			base.upgradeJobId = runningJob(APT_JOB)?.id ?? null;
@@ -107,6 +85,43 @@ export async function loadServices(url: URL) {
 	return base;
 }
 export type ServicesView = Awaited<ReturnType<typeof loadServices>>;
+
+/** The Journal tab: the system journal, filtered by the address (`unit`, `priority`, `grep`…). */
+export async function loadJournal(url: URL) {
+	const agentUp = agentReady();
+	const f = filterSchema.parse(
+		Object.fromEntries([...url.searchParams].filter(([, v]) => v !== ''))
+	);
+	const filter: JournalFilter = {
+		unit: f.unit,
+		priority: f.priority,
+		grep: f.grep || undefined,
+		lines: f.lines,
+		boot: f.boot === '1'
+	};
+	const base = {
+		agentUp,
+		socketPath: config.AGENT_SOCKET,
+		loadError: null as string | null,
+		filter,
+		journal: null as Awaited<ReturnType<typeof queryJournal>> | null,
+		journalBytes: null as number | null
+	};
+	if (!agentUp) return base;
+	try {
+		[base.journal, base.journalBytes] = await Promise.all([
+			queryJournal(filter),
+			logUsage(['journal']).then(
+				(u) => u.journalBytes,
+				() => null
+			)
+		]);
+	} catch (err) {
+		base.loadError = errMessage(err);
+	}
+	return base;
+}
+export type JournalView = Awaited<ReturnType<typeof loadJournal>>;
 
 const killSchema = z
 	.object({ pid: z.coerce.number().int().min(2), signal: z.enum(['TERM', 'KILL']) })

@@ -22,13 +22,13 @@
 
 ![Sunucu › Ayarlar](sunucu-ayarlar.webp)
 
-## Servisler
+## Sunucu › Servisler
 
-![Servisler](servisler.webp)
+![Sunucu › Servisler](servisler.webp)
 
-## Servisler › Günlük
+## Sunucu › Günlük
 
-![Servisler › Günlük](servisler-gunluk.webp)
+![Sunucu › Günlük](sunucu-gunluk.webp)
 
 ## Terminal
 

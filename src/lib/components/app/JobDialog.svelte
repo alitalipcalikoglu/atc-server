@@ -1,4 +1,7 @@
 <script lang="ts">
+	// A job's window. When the job ends the page's data is read again: a job always changes
+	// something on the server (a stack updated, a database restored), and the page must show it.
+	import { invalidateAll } from '$app/navigation';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import JobLog from '#lib/components/app/JobLog.svelte';
@@ -14,6 +17,11 @@
 		/** Called once when the job ends, before the dialog is closed. */
 		onend?: (ok: boolean) => void;
 	} = $props();
+
+	function ended(ok: boolean): void {
+		void invalidateAll();
+		onend?.(ok);
+	}
 </script>
 
 <Dialog.Root
@@ -29,7 +37,7 @@
 			<Dialog.Title>{title}</Dialog.Title>
 			<Dialog.Description>{m.job_desc()}</Dialog.Description>
 		</Dialog.Header>
-		{#if jobId}<JobLog {jobId} {onend} />{/if}
+		{#if jobId}<JobLog {jobId} onend={ended} />{/if}
 		<div class="flex justify-end">
 			<Dialog.Close>
 				{#snippet child({ props })}

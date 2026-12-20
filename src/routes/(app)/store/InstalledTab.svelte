@@ -5,7 +5,6 @@
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import PackageIcon from '@lucide/svelte/icons/package';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import { invalidateAll } from '$app/navigation';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
@@ -143,7 +142,7 @@
 	</RecordTable>
 </SectionCard>
 
-<JobDialog bind:jobId title={jobTitle} onend={() => void invalidateAll()} />
+<JobDialog bind:jobId title={jobTitle} />
 
 {#if active?.kind === 'update'}
 	{@const a = active.app}

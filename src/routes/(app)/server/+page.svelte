@@ -1,6 +1,7 @@
 <script lang="ts">
 	import TasksTab from './TasksTab.svelte';
 	import ServicesTab from './ServicesTab.svelte';
+	import ServerJournalTab from './ServerJournalTab.svelte';
 	import { viewLabels } from './service-views.js';
 	import VpnTab from './VpnTab.svelte';
 	import { rangeOptions as rangeOptionsOf } from '#lib/ranges.js';
@@ -51,6 +52,7 @@
 		tasks: m.server_tab_tasks,
 		vpn: m.server_tab_vpn,
 		services: m.nav_services,
+		journal: m.services_tab_journal,
 		settings: m.server_tab_settings
 	};
 	const rangeOptions = rangeOptionsOf(RANGE_VALUES);
@@ -163,6 +165,7 @@
 />
 
 <PageHeader title={m.nav_server()}>
+	{#snippet meta()}{m.server_desc()}{/snippet}
 	{#snippet badges()}
 		{#if data.agentUp && data.tab === 'overview'}
 			<StatusBadge
@@ -174,7 +177,7 @@
 </PageHeader>
 
 <PageTabs
-	tabs={['overview', 'disks', 'tasks', 'vpn', 'services', 'settings'] as const}
+	tabs={['overview', 'disks', 'tasks', 'vpn', 'services', 'journal', 'settings'] as const}
 	labels={tabLabels}
 	value={data.tab}
 	onselect={(v: string) => navigate('tab', v)}
@@ -346,6 +349,10 @@
 		{:else if t === 'services'}
 			{#if data.services}
 				<ServicesTab data={data.services} />
+			{/if}
+		{:else if t === 'journal'}
+			{#if data.journal}
+				<ServerJournalTab data={data.journal} />
 			{/if}
 		{:else if t === 'settings'}
 			{#if !data.agentUp || !data.settings}

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { invalidateAll } from '$app/navigation';
 	import type { RefreshScope } from '#lib/refresh.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import PackageIcon from '@lucide/svelte/icons/package';
@@ -174,4 +173,4 @@
 >
 	<ReleaseNotes notes={notesOf?.notes ?? ''} tall />
 </ViewDialog>
-<JobDialog bind:jobId title={m.jobkind_panel_pm2()} onend={() => void invalidateAll()} />
+<JobDialog bind:jobId title={m.jobkind_panel_pm2()} />

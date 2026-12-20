@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	notesBlocks,
+	notesParts,
 	changelogSection,
 	cleanNotes,
 	formatVersion,
@@ -84,6 +85,18 @@ describe('changelogSection', () => {
 	it('is empty for a version the file does not list', () => {
 		expect(changelogSection(log, '1.0.0')).toBe('');
 		expect(changelogSection(log, '1.2')).toBe('');
+	});
+});
+
+// regression: addresses and commands in the notes were shown with their backticks
+describe('notesParts', () => {
+	it('tells code from text and drops the marks', () => {
+		expect(notesParts('`/services` is gone, see `a b`')).toEqual([
+			{ text: '/services', code: true },
+			{ text: ' is gone, see ', code: false },
+			{ text: 'a b', code: true }
+		]);
+		expect(notesParts('one ` alone')).toEqual([{ text: 'one ` alone', code: false }]);
 	});
 });
 

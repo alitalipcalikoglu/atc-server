@@ -110,79 +110,83 @@
 	onclosed={() => void refresh()}
 />
 
-{#if data.sessions.length}
-	{#snippet sessionTools()}
-		<RefreshButton onrefresh={refresh} />
-		{#if waiting > 0}
-			<ConfirmButton
-				iconComponent={XIcon}
-				label={m.terminal_close_all()}
-				title={m.terminal_close_all_title()}
-				description={m.terminal_close_all_desc({ count: waiting })}
-				confirmLabel={m.terminal_close_confirm()}
-				onconfirm={closeOthers}
+{#snippet sessionTools()}
+	<RefreshButton onrefresh={refresh} />
+	{#if waiting > 0}
+		<ConfirmButton
+			iconComponent={XIcon}
+			label={m.terminal_close_all()}
+			title={m.terminal_close_all_title()}
+			description={m.terminal_close_all_desc({ count: waiting })}
+			confirmLabel={m.terminal_close_confirm()}
+			onconfirm={closeOthers}
+		/>
+	{/if}
+{/snippet}
+<!-- The list keeps one height however many shells are open: rows scroll inside it, so the window
+     never grows or jumps as shells open and close. -->
+<SectionCard
+	title={m.terminal_resume_title()}
+	description={m.terminal_resume_desc()}
+	tools={sessionTools}
+>
+	<div class="h-56 min-h-0 overflow-y-auto overscroll-contain" data-testid="terminal-sessions">
+		{#if data.sessions.length}
+			<RecordTable
+				label={m.terminal_resume_title()}
+				items={data.sessions}
+				rowKey={(s: Session) => s.id}
+				row={(s: Session) => ({
+					'data-session-id': s.id,
+					'data-current': sessionState(s).tone === 'ok'
+				})}
+				columns={[
+					{ label: m.terminal_resume_started(), text: (s: Session) => formatDateTime(s.startedAt) },
+					{ label: m.terminal_resume_status(), cell: resumeStatusCell },
+					{
+						label: m.terminal_resume_user(),
+						hideBelow: 'sm',
+						mono: true,
+						text: (s: Session) => s.user
+					},
+					{
+						label: m.terminal_resume_id(),
+						hideBelow: 'sm',
+						mono: true,
+						text: (s: Session) => s.id
+					},
+					{
+						label: m.terminal_resume_cwd(),
+						hideBelow: 'sm',
+						mono: true,
+						text: (s: Session) => s.cwd
+					}
+				]}
+			>
+				{#snippet actions(s: Session)}
+					{@const state = sessionState(s)}
+					{#if state.tone !== 'ok'}
+						<Button variant="secondary" class="tap" onclick={() => resume(s)}>
+							{m.terminal_resume_action()}
+						</Button>
+					{/if}
+					<ConfirmButton
+						label={m.terminal_resume_close()}
+						title={m.terminal_resume_close_title({ id: s.id })}
+						description={m.terminal_close_desc()}
+						confirmLabel={m.terminal_close_confirm()}
+						onconfirm={() => closeListed(s.id)}
+					>
+						{#snippet icon()}<XIcon />{/snippet}
+					</ConfirmButton>
+				{/snippet}
+			</RecordTable>
+		{:else}
+			<EmptyState
+				icon={TerminalIcon}
+				title={m.terminal_empty_title()}
+				description={m.terminal_empty_desc()}
 			/>
 		{/if}
-	{/snippet}
-	<SectionCard
-		title={m.terminal_resume_title()}
-		description={m.terminal_resume_desc()}
-		tools={sessionTools}
-	>
-		<RecordTable
-			label={m.terminal_resume_title()}
-			items={data.sessions}
-			rowKey={(s: Session) => s.id}
-			row={(s: Session) => ({
-				'data-session-id': s.id,
-				'data-current': sessionState(s).tone === 'ok'
-			})}
-			columns={[
-				{ label: m.terminal_resume_started(), text: (s: Session) => formatDateTime(s.startedAt) },
-				{ label: m.terminal_resume_status(), cell: resumeStatusCell },
-				{
-					label: m.terminal_resume_user(),
-					hideBelow: 'sm',
-					mono: true,
-					text: (s: Session) => s.user
-				},
-				{
-					label: m.terminal_resume_id(),
-					hideBelow: 'sm',
-					mono: true,
-					text: (s: Session) => s.id
-				},
-				{
-					label: m.terminal_resume_cwd(),
-					hideBelow: 'sm',
-					mono: true,
-					text: (s: Session) => s.cwd
-				}
-			]}
-		>
-			{#snippet actions(s: Session)}
-				{@const state = sessionState(s)}
-				{#if state.tone !== 'ok'}
-					<Button variant="secondary" class="tap" onclick={() => resume(s)}>
-						{m.terminal_resume_action()}
-					</Button>
-				{/if}
-				<ConfirmButton
-					label={m.terminal_resume_close()}
-					title={m.terminal_resume_close_title({ id: s.id })}
-					description={m.terminal_close_desc()}
-					confirmLabel={m.terminal_close_confirm()}
-					onconfirm={() => closeListed(s.id)}
-				>
-					{#snippet icon()}<XIcon />{/snippet}
-				</ConfirmButton>
-			{/snippet}
-		</RecordTable>
-	</SectionCard>
-{:else if client.status === 'idle'}
-	<EmptyState
-		icon={TerminalIcon}
-		title={m.terminal_empty_title()}
-		description={m.terminal_empty_desc()}
-	/>
-{/if}
+	</div>
+</SectionCard>

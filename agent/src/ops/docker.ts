@@ -500,7 +500,11 @@ async function withImage(raw: RawContainer): Promise<DockerContainer> {
 	);
 	if (isImageId(image)) return c;
 	const now = await localImage(image).catch(() => null);
-	return { ...c, image, imageUpdate: now !== null && now.Id !== raw.ImageID };
+	if (!now || now.Id === raw.ImageID) return { ...c, image };
+	// the same image under another id (pulled by digest, as a restore does) is not an update:
+	// compose would not recreate the container for it, and the flag would never go away
+	const ran = raw.ImageID ? await localImage(raw.ImageID).catch(() => null) : null;
+	return { ...c, image, imageUpdate: !ran || !sameImage(ran, now) };
 }
 
 defineOp('docker.containers', async ({ all, managed }) => {
@@ -997,10 +1001,19 @@ defineOp('docker.image.tags', async ({ name, limit }) => {
 
 type RawImage = {
 	Id: string;
+	Created?: string;
+	RootFS?: { Layers?: string[] | null };
 	RepoDigests?: string[] | null;
 	Architecture?: string;
 	Config?: Parameters<typeof readConfig>[0] & { Env?: string[] | null };
 };
+/** Two image ids of the same content: built at the same moment from the same layers. */
+export const sameImage = (a: Omit<RawImage, 'Id'>, b: Omit<RawImage, 'Id'>): boolean =>
+	!!a.Created &&
+	a.Created === b.Created &&
+	!!a.RootFS?.Layers?.length &&
+	JSON.stringify(a.RootFS.Layers) === JSON.stringify(b.RootFS?.Layers);
+
 const localImage = async (ref: string): Promise<RawImage> =>
 	json<RawImage>(
 		await api('GET', `/images/${ref.split('/').map(encodeURIComponent).join('/')}/json`)

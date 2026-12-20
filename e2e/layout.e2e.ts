@@ -31,7 +31,7 @@ test('services tabs and detail fit the screen in both themes', async ({ page }) 
 		for (const path of [
 			'/server?tab=services',
 			'/server?tab=services&view=processes',
-			'/server?tab=services&view=journal',
+			'/server?tab=journal',
 			'/server?tab=services&view=updates',
 			'/server/services/caddy.service'
 		]) {

@@ -31,10 +31,10 @@ import { REFRESH } from '#lib/refresh.js';
 import { quotaStatus } from '#lib/server/disk-quota.js';
 import { vpnActions } from '#lib/server/vpn/actions.js';
 import { loadSelf } from '#lib/server/self.js';
-import { loadServices, serviceActions } from '#lib/server/services-view.js';
+import { loadJournal, loadServices, serviceActions } from '#lib/server/services-view.js';
 import { loadVpn } from '#lib/server/vpn/view.js';
 
-const TABS = ['overview', 'disks', 'tasks', 'vpn', 'services', 'settings'] as const;
+const TABS = ['overview', 'disks', 'tasks', 'vpn', 'services', 'journal', 'settings'] as const;
 type ServerTab = (typeof TABS)[number];
 
 export const load: PageServerLoad = async (event) => {
@@ -44,7 +44,7 @@ export const load: PageServerLoad = async (event) => {
 	const tab: ServerTab = TABS.find((t) => t === requested) ?? 'overview';
 	// the commands may hold secrets and run with any user's rights
 	if (tab === 'tasks' || tab === 'vpn') requireSudo(event);
-	if (tab === 'services') depends(REFRESH.services);
+	if (tab === 'services' || tab === 'journal') depends(REFRESH.services);
 	const agentUp = agentReady();
 	const [disks, remoteDisks, quota] =
 		agentUp && tab === 'disks'
@@ -68,6 +68,7 @@ export const load: PageServerLoad = async (event) => {
 		settings,
 		updatesView,
 		services: tab === 'services' ? await loadServices(url) : null,
+		journal: tab === 'journal' ? await loadJournal(url) : null,
 		vpn: tab === 'vpn' ? await loadVpn(event.getClientAddress()) : null
 	};
 };

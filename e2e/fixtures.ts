@@ -49,10 +49,16 @@ export const test = base.extend<{ page: Page; requestsFail: boolean }>({
 
 export { expect };
 
-/** Waits until a window has finished its opening animation: places measured midway are off. */
+/** Waits until a window has finished its opening animation: places measured midway are off.
+ *  Endless ones (a blinking cursor, a spinner) never finish and are not waited for. */
 export async function whenStill(locator: Locator): Promise<void> {
 	await locator.evaluate((el) =>
-		Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished))
+		Promise.all(
+			el
+				.getAnimations({ subtree: true })
+				.filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
+				.map((a) => a.finished)
+		)
 	);
 }
 

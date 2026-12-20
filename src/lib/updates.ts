@@ -99,3 +99,11 @@ export function pollOutcome(status: number, body: unknown): PollOutcome {
 		}
 	};
 }
+
+/** A line of the notes in pieces: what stands between backticks is code, the marks are dropped. */
+export function notesParts(text: string): { text: string; code: boolean }[] {
+	return text
+		.split(/`([^`]+)`/)
+		.map((part, i) => ({ text: part, code: i % 2 === 1 }))
+		.filter((p) => p.text !== '');
+}

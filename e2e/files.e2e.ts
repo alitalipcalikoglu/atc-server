@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { noHorizontalOverflow, auditActions } from './auth';
-import { expect, ownTest } from './fixtures';
+import { expect, ownTest, whenStill } from './fixtures';
 
 // The web server's AGENT_SOCKET is served by e2e/fake-agent.ts, whose fs.* ops run over the
 // in-memory tree of e2e/fake-fs.ts. Both Playwright projects share that tree, so every test works
@@ -489,3 +489,34 @@ ownTest('the layout holds at the project width', { tag: '@phone' }, async ({ own
 		await expect(page.getByRole('columnheader', { name: 'İzinler' })).toBeVisible();
 	}
 });
+
+// regression: a long folder was cut off at the bottom of the window and could not be scrolled
+ownTest(
+	'a long folder scrolls inside the list; the window keeps its height',
+	{ tag: '@phone' },
+	async ({ own }, testInfo) => {
+		const { page } = own;
+		const root = base(testInfo.project.name);
+		for (let i = 0; i < 40; i++)
+			await put(page, `${root}/uzun-${String(i).padStart(2, '0')}.txt`, 'x');
+		const files = page.getByTestId('files-window');
+		const list = files.getByTestId('files-list').locator('[data-slot="card-content"]');
+		// a short folder first
+		await page.goto(dirUrl('/'));
+		await expect(files.getByTestId('file-row').first()).toBeVisible();
+		await whenStill(files);
+		const height = (await files.boundingBox())!.height;
+		await page.goto(dirUrl(root));
+		await expect(fileRow(page, 'uzun-39.txt')).toBeAttached();
+		await whenStill(files);
+		expect((await files.boundingBox())!.height).toBe(height);
+		expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+		await expect(fileRow(page, 'uzun-39.txt')).not.toBeInViewport();
+		if (testInfo.project.name === 'desktop') {
+			const box = (await list.boundingBox())!;
+			await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+			await page.mouse.wheel(0, 20_000);
+		} else await list.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+		await expect(fileRow(page, 'uzun-39.txt')).toBeInViewport();
+	}
+);

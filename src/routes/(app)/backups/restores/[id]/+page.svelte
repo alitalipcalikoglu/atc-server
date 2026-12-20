@@ -1,6 +1,5 @@
 <script lang="ts">
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
-	import { invalidateAll } from '$app/navigation';
 	import { act } from '#lib/action-url.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
@@ -166,4 +165,4 @@
 		{/if}
 	</FormDialog>
 {/if}
-<JobDialog bind:jobId title={m.restore_job()} onend={() => void invalidateAll()} />
+<JobDialog bind:jobId title={m.restore_job()} />

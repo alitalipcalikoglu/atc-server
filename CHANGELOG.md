@@ -22,7 +22,7 @@ Bu sürüm, bir şey sessizce bozulduğunda haber verilmesini sağlar ve menüy�
 
 - Terminal ve Dosyalar artık sayfa değil, hangi sayfadaysanız onun üstünde açılan pencereler: menünün üstündeki simgelerle açılıyor, kapatınca kaldığınız sayfada oluyorsunuz. Eski adresleri (yer imleri, telefondaki kısayol) pencereyi açar.
 - Dosyalar da aynı pencerenin içinde düzenleniyor. Kaydetmeden kapatmak isterseniz soruluyor; önceden sayfadan ayrılınca değişiklikler sessizce kayboluyordu.
-- Servisler, Sunucu sayfasında "Ayarlar"dan önce bir sekme oldu; Servisler, Süreçler, Günlük ve Güncellemeler bu sekmenin içinde duruyor. `/services` adresi kalktı.
+- Servisler ve Günlük, Sunucu sayfasında "Ayarlar"dan önce birer sekme oldu; Servisler sekmesinde Servisler, Süreçler ve Güncellemeler duruyor. `/services` adresi kalktı.
 - Menü: en üstte panelin adı ve araç simgeleri; en altta kullanıcı adı ve sürüm, onun altında solda dil ve tema, sağda çıkış.
 - Sunucunun kendi DNS'i yanıt vermediğinde izlenen siteler "çöktü" sayılmıyor, "ölçülemedi" sayılıyor; tek bir DNS uyarısı geliyor. Adı gerçekten silinmiş bir site yine bildiriliyor.
 - Çözülmemiş uyarılar yalnızca ilk anda değil, aralıklarla yeniden gönderiliyor.
@@ -39,6 +39,12 @@ Bu sürüm, bir şey sessizce bozulduğunda haber verilmesini sağlar ve menüy�
 - Otomatik güvenlik yamaları kapatılınca paket listesi de yenilenmiyor, panel hep "güncelleme yok" diyordu.
 - Gece bakımında veritabanı günlüğünün küçültülmesi paneli bekletmiyor; başka bir okuma yüzünden yapılamazsa yeniden deneniyor ve üç gece üst üste yapılamazsa söyleniyor.
 - Yarıda kalan bir Node indirmesi diskte artık bırakmıyor.
+- Bir iş (yığın güncelleme, imaj çekme, veritabanı işi…) bitince açık sayfa kendiliğinden yenileniyor; önceden Docker gibi sayfalarda sonuç ancak sayfa yenilenince görünüyordu.
+- Yedekten kurulmuş bir yığın, güncellendikten sonra da "güncelleme hazır" görünüyordu: kapsayıcı aynı imajı başka bir kimlikle çalıştırıyordu. Artık imajın içeriği karşılaştırılıyor.
+- Terminal penceresi açılan her oturumla uzuyordu; açık oturumlar listesi artık sabit yükseklikte, kendi içinde kayıyor.
+- Dosyalar penceresinde uzun bir klasörün altı kesiliyor ve kaydırılamıyordu; liste artık pencerenin içinde kayıyor.
+- Panel, Sunucu ve Ayarlar sayfalarının başlığının altında da ne içerdiğini söyleyen bir satır var.
+- Sürüm notlarındaki adres ve komutlar, işaretleriyle birlikte düz metin olarak görünmüyor; kod olarak gösteriliyor.
 
 ### İç
 

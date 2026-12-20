@@ -1,5 +1,5 @@
 import { auditActions } from './auth';
-import { expect, openNav, ownTest } from './fixtures';
+import { expect, openNav, ownTest, whenStill } from './fixtures';
 
 // The web server's AGENT_SOCKET is served by e2e/fake-agent.ts (started in global-setup): a shell
 // that prints "fake$ " prompts and echoes `echo` lines, so the WebSocket bridge runs for real.
@@ -231,4 +231,29 @@ ownTest('the file manager opens a shell in the directory it shows', async ({ own
 	await expect(rows).toContainText(`at ${dir}`, { timeout: 15_000 });
 	await page.keyboard.type('exit');
 	await page.keyboard.press('Enter');
+});
+
+// regression: every shell opened made the window taller, until the list ran off the screen
+ownTest('the window keeps its height as shells open; the list scrolls', async ({ own }) => {
+	const { page } = own;
+	await page.goto('/terminal');
+	const window = page.getByTestId('terminal-dialog');
+	const term = page.getByTestId('terminal');
+	await expect(term).toContainText('fake$');
+	const list = window.getByTestId('terminal-sessions');
+	const height = async () => (await window.boundingBox())!.height;
+	await whenStill(window);
+	const before = await height();
+	const listHeight = (await list.boundingBox())!.height;
+	for (let i = 0; i < 6; i++) {
+		await page.getByRole('button', { name: 'Yeni oturum' }).click();
+		await expect(window.getByRole('heading').getByText('Bağlı', { exact: true })).toBeVisible();
+	}
+	await expect(list.locator('tr[data-session-id]')).not.toHaveCount(0);
+	expect(await height()).toBe(before);
+	expect((await list.boundingBox())!.height).toBe(listHeight);
+	// more rows than fit: they scroll inside the list
+	await expect.poll(() => list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+	await window.getByRole('button', { name: 'Tümünü kapat…' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Kapat', exact: true }).click();
 });

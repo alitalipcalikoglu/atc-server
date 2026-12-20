@@ -4468,5 +4468,8 @@
 	"error_page_failed_desc": "Beklenmeyen bir hata oldu. Ayrıntısı panelin günlüğünde (atc-panel).",
 	"error_page_code": "Hata kodu: {status}",
 	"error_page_home": "Panele dön",
-	"error_page_retry": "Yeniden dene"
+	"error_page_retry": "Yeniden dene",
+	"home_desc": "Sunucunun durumu, uyarılar ve panelde yönettiğiniz her şeyin özeti.",
+	"server_desc": "Sunucunun kaynakları, diskleri, zamanlanmış görevleri, VPN'i, servisleri, günlüğü ve sistem ayarları.",
+	"settings_desc": "Panelin adı, hesabınız, güvenlik, bakım, güncellemeler, DNS, API anahtarları ve denetim günlüğü."
 }

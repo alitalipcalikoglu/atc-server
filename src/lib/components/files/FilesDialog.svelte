@@ -38,8 +38,9 @@
 				{path ?? description}
 			</Dialog.Description>
 		</Dialog.Header>
-		<!-- one height for small and large folders: the window does not jump while browsing -->
-		<div class="flex min-h-[70vh] min-w-0 flex-col gap-6">
+		<!-- one height for small and large folders: the window does not jump while browsing, and a
+		     long folder scrolls inside the list, below its title and tools -->
+		<div class="flex h-[70vh] min-w-0 flex-col gap-6">
 			<FileManager {...manager} />
 		</div>
 	</Dialog.Content>

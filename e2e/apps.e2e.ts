@@ -548,7 +548,7 @@ ownTest(
 		await job.getByRole('button', { name: 'Kapat' }).click();
 
 		// The Files tab is confined to the app directory, lists the release's config files and
-		// opens them in the editor, which comes back to the tab.
+		// opens them in the editor window.
 		await page.getByRole('tab', { name: 'Dosyalar' }).click();
 		await expect(page).toHaveURL(/\?tab=files$/);
 		// a terminal opens on the page, as the app's own account
@@ -578,10 +578,12 @@ ownTest(
 		await page.getByRole('menuitem', { name: 'Sil…', exact: true }).click();
 		await page.getByRole('alertdialog').getByRole('button', { name: 'Sil', exact: true }).click();
 		await expect(row).toHaveCount(0);
-		await config.getByRole('link', { name: 'Düzenle' }).click();
-		await expect(page).toHaveURL(/\/files\/edit\?path=.*ecosystem\.config\.cjs&back=/);
-		await expect(page.getByRole('textbox')).toHaveValue('module.exports={apps:[]}');
-		await page.getByRole('link', { name: 'Geri' }).click();
+		// the editor opens as a window over the tab and leaves it as it was
+		await config.getByRole('button', { name: 'Düzenle' }).click();
+		const editor = page.getByTestId('file-editor');
+		await expect(editor.getByTestId('editor')).toHaveValue('module.exports={apps:[]}');
+		await page.keyboard.press('Escape');
+		await expect(editor).toBeHidden();
 		await expect(page).toHaveURL(new RegExp(`/apps/${id}\\?tab=files`));
 
 		await page.getByRole('tab', { name: 'Genel bakış' }).click();

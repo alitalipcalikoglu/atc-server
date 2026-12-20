@@ -17,7 +17,7 @@ const SHOTS = [
 	['sunucu-vpn', 'Sunucu › VPN', '/server?tab=vpn'],
 	['sunucu-ayarlar', 'Sunucu › Ayarlar', '/server?tab=settings'],
 	['servisler', 'Sunucu › Servisler', '/server?tab=services'],
-	['servisler-gunluk', 'Sunucu › Servisler › Günlük', '/server?tab=services&view=journal'],
+	['sunucu-gunluk', 'Sunucu › Günlük', '/server?tab=journal'],
 	['terminal', 'Terminal', '/?open=terminal'],
 	['dosyalar', 'Dosyalar', '/?open=files&path=%2Fsrv%2Fapps'],
 	['siteler', 'Siteler', '/sites'],

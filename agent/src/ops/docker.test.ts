@@ -10,6 +10,7 @@ import {
 	negotiateApi,
 	parseMultiplexed,
 	isImageId,
+	sameImage,
 	toContainer
 } from './docker.ts';
 import { dockerSources } from '../os/apt.ts';
@@ -248,5 +249,37 @@ describe('compose states after a failure', () => {
 			{ service: 'db', state: 'created', exitCode: 0 }
 		]);
 		expect(composeStates('')).toEqual([]);
+	});
+});
+
+// regression (user report): a stack kept "update ready" after its update, because its container ran
+// the same image under another id (pulled by digest) and compose had nothing to recreate
+describe('sameImage', () => {
+	const image = (created: string, layers: string[]) => ({
+		Created: created,
+		RootFS: { Layers: layers }
+	});
+	it('is the same content under another id', () => {
+		expect(
+			sameImage(
+				image('2026-12-17T15:16:43Z', ['sha256:a', 'sha256:b']),
+				image('2026-12-17T15:16:43Z', ['sha256:a', 'sha256:b'])
+			)
+		).toBe(true);
+	});
+	it('is a newer image when the layers or the build time differ, or are unknown', () => {
+		expect(
+			sameImage(
+				image('2026-12-17T15:16:43Z', ['sha256:a']),
+				image('2026-12-17T15:16:43Z', ['sha256:c'])
+			)
+		).toBe(false);
+		expect(
+			sameImage(
+				image('2026-12-17T15:16:43Z', ['sha256:a']),
+				image('2026-12-18T00:00:00Z', ['sha256:a'])
+			)
+		).toBe(false);
+		expect(sameImage({}, {})).toBe(false);
 	});
 });

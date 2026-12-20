@@ -29,7 +29,7 @@
 
 	const backHref = $derived(href('/server?tab=services'));
 	const journalHref = $derived(
-		`${href('/server')}?${new SvelteURLSearchParams({ tab: 'services', view: 'journal', unit: data.name })}`
+		`${href('/server')}?${new SvelteURLSearchParams({ tab: 'journal', unit: data.name })}`
 	);
 </script>
 

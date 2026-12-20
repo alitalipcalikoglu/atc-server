@@ -17,7 +17,7 @@ vi.mock('#lib/server/log-maintenance.js', () => ({
 	logUsage: () => Promise.resolve({ appsBytes: 0, dockerBytes: 0, journalBytes: 48 * 1024 * 1024 })
 }));
 
-const { loadServices } = await import('./services-view.js');
+const { loadJournal, loadServices } = await import('./services-view.js');
 const run = (query = '') => loadServices(new URL(`http://x/server${query}`));
 
 describe('the services tab', () => {
@@ -48,10 +48,12 @@ describe('the services tab', () => {
 		expect(system.listProcesses).toHaveBeenCalledWith('mem', 'desc', 100);
 	});
 
-	it('journal: parses the filter, ignores empty and invalid values', async () => {
+	it('the journal tab parses the filter, ignores empty and invalid values', async () => {
 		system.agentReady.mockReturnValue(true);
 		system.queryJournal.mockResolvedValue({ entries: [], cursor: null });
-		await run('?view=journal&unit=ssh.service&priority=3&lines=500&grep=fail&boot=1');
+		await loadJournal(
+			new URL('http://x/server?tab=journal&unit=ssh.service&priority=3&lines=500&grep=fail&boot=1')
+		);
 		expect(system.queryJournal).toHaveBeenLastCalledWith({
 			unit: 'ssh.service',
 			priority: 3,
@@ -59,7 +61,9 @@ describe('the services tab', () => {
 			lines: 500,
 			boot: true
 		});
-		await run('?view=journal&unit=&priority=&lines=7&grep=&boot=0&unit=bad%20unit');
+		await loadJournal(
+			new URL('http://x/server?tab=journal&unit=&priority=&lines=7&grep=&boot=0&unit=bad%20unit')
+		);
 		expect(system.queryJournal).toHaveBeenLastCalledWith({
 			unit: undefined,
 			priority: undefined,

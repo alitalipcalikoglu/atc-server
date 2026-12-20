@@ -110,7 +110,7 @@ test(
 		await expect(rows.last()).toContainText('live entry');
 		await page.getByRole('switch', { name: 'Canlı akış' }).click();
 		await page.getByRole('link', { name: 'Günlükte aç' }).click();
-		await expect(page).toHaveURL(/view=journal&unit=caddy\.service/);
+		await expect(page).toHaveURL(/tab=journal&unit=caddy\.service/);
 		const o = await noHorizontalOverflow(page);
 		expect(o.scroll).toBeLessThanOrEqual(o.client);
 	}
@@ -192,9 +192,25 @@ test(
 	'journal tab filters by unit and priority and tints errors',
 	{ tag: '@phone' },
 	async ({ page }) => {
-		await page.goto('/server?tab=services&view=journal');
+		await page.goto('/server?tab=journal');
 		const rows = page.getByTestId('log-row');
 		await expect(rows).toHaveCount(100);
+		// user request: the journal is a tab of the Server page, after Services and before Settings,
+		// and no longer a part of Services
+		const tabs = page.getByRole('tablist').first().getByRole('tab');
+		await expect(tabs).toHaveText([
+			'Genel bakış',
+			'Diskler',
+			'Zamanlanmış görevler',
+			'VPN',
+			'Servisler',
+			'Günlük',
+			'Ayarlar'
+		]);
+		await expect(page.getByRole('tab', { name: 'Günlük' })).toHaveAttribute(
+			'aria-selected',
+			'true'
+		);
 		await page.getByRole('textbox', { name: 'Servis' }).fill('ssh.service');
 		await page.getByRole('button', { name: 'Uygula', exact: true }).click();
 		await expect(page).toHaveURL(/unit=ssh\.service/);
@@ -208,7 +224,7 @@ test(
 		await expect(clear).toHaveCount(0);
 		await expect(page.getByText('Günlük temizlendi, 1.0 MB boşaltıldı')).toBeVisible();
 
-		await page.goto('/server?tab=services&view=journal&priority=3&lines=2000');
+		await page.goto('/server?tab=journal&priority=3&lines=2000');
 		await expect(rows.first()).toBeVisible();
 		const errors = await rows.count();
 		expect(errors).toBeGreaterThan(0);
@@ -221,7 +237,7 @@ test(
 );
 
 test('journal live toggle appends new entries', async ({ page }) => {
-	await page.goto('/server?tab=services&view=journal&unit=cron.service');
+	await page.goto('/server?tab=journal&unit=cron.service');
 	const rows = page.getByTestId('log-row');
 	const before = await rows.count();
 	await page.getByRole('switch', { name: 'Canlı akış' }).click();
@@ -306,13 +322,15 @@ test(
 		await nav.getByRole('link', { name: 'Sunucu', exact: true }).click();
 		const tabs = page.getByRole('tablist').first();
 		await expect(tabs.getByRole('tab', { name: 'Ayarlar', exact: true })).toBeVisible();
-		expect((await tabs.getByRole('tab').allTextContents()).map((s) => s.trim()).slice(-2)).toEqual([
+		expect((await tabs.getByRole('tab').allTextContents()).map((s) => s.trim()).slice(-3)).toEqual([
 			'Servisler',
+			'Günlük',
 			'Ayarlar'
 		]);
 		await tabs.getByRole('tab', { name: 'Servisler', exact: true }).click();
 		const views = page.getByRole('tablist').nth(1);
-		await expect(views.getByRole('tab')).toHaveCount(4);
+		// the journal is a tab of the server page, not a view of the services
+		await expect(views.getByRole('tab')).toHaveText(['Servisler', 'Süreçler', 'Güncellemeler']);
 		await views.getByRole('tab', { name: 'Süreçler' }).click();
 		await expect(page).toHaveURL(/\/server\?tab=services&view=processes$/);
 		await expect(page.getByTestId('process-row').first()).toBeVisible();

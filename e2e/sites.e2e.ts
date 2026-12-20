@@ -346,6 +346,9 @@ ownTest(
 		await expect(page.getByRole('heading', { name: `Deploy renamed ${project(t)}` })).toBeVisible();
 		await expectNoOverflow(page);
 
+		// the saved toast lies over the button on phones, and pauses while the pointer is over it
+		await page.getByRole('button', { name: 'Close toast' }).click();
+		await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
 		await page.getByRole('button', { name: 'Siteyi sil…' }).click();
 		const del = page.getByRole('alertdialog');
 		await expect(del).toContainText(domain('deploy', t));

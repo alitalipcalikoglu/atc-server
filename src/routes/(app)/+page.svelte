@@ -107,7 +107,9 @@
 
 <PageTitle section={m.nav_panel()} />
 
-<PageHeader title={m.nav_panel()} />
+<PageHeader title={m.nav_panel()}>
+	{#snippet meta()}{m.home_desc()}{/snippet}
+</PageHeader>
 
 {#if !data.install.agentUp}
 	<AgentDownAlert path={data.install.agentSocketPath} />

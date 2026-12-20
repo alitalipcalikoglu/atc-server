@@ -1,6 +1,6 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
-	import { notesBlocks } from '#lib/updates.js';
+	import { notesBlocks, notesParts } from '#lib/updates.js';
 
 	// A release's notes: Markdown headings and bullet lists shown as such, everything as text (no
 	// HTML from the notes). The update card and the installed releases show them through this box.
@@ -17,6 +17,12 @@
 
 	const blocks = $derived(notesBlocks(notes));
 </script>
+
+{#snippet line(text: string)}
+	{#each notesParts(text) as part, i (i)}{#if part.code}<code class="font-mono text-xs">
+				{part.text}
+			</code>{:else}{part.text}{/if}{/each}
+{/snippet}
 
 <!-- A scrollable region must be reachable by keyboard. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -35,10 +41,10 @@
 			<p class="font-semibold" data-notes-heading>{b.text}</p>
 		{:else if b.kind === 'list'}
 			<ul class="flex list-disc flex-col gap-1 pl-5">
-				{#each b.items as item, j (j)}<li>{item}</li>{/each}
+				{#each b.items as item, j (j)}<li>{@render line(item)}</li>{/each}
 			</ul>
 		{:else}
-			<p>{b.text}</p>
+			<p>{@render line(b.text)}</p>
 		{/if}
 	{:else}
 		<p class="text-muted-foreground">{m.selfupdate_no_notes()}</p>
