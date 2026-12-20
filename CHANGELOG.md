@@ -4,6 +4,31 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.36.0] - 2026-12-20
+
+Bu sürüm, veritabanlarının ve yedeklerin eksiksiz geri gelmesini sağlar.
+
+### Eklenenler
+
+- Yedek sırasında durdurma: Yedekler > Plan sayfasında seçtiğiniz uygulama, Docker yığını ve kapsayıcılar kopyalanırken kısa süre duruyor; dosyaları ve veritabanı aynı ana ait oluyor. Varsayılan olarak kapalı. Son duruşun ne kadar sürdüğü yazıyor.
+- Veritabanını başka sürüme geçirme: "Başka sürüme geçir…" yedeğini alıp yeni sürüme yüklüyor; ad, port ve parola değişmiyor, eski veri durdurulmuş olarak saklanıyor. Bir yedek, daha yeni sürümlü yeni bir veritabanına da yüklenebiliyor.
+- Kapsayıcısı silinmiş bir veritabanı "Kapsayıcıyı yeniden oluştur…" ile duran verisiyle geri geliyor. Birim boşsa hiçbir şey oluşturulmuyor.
+- Panelin veritabanı bozulursa tek komut yeter: `npm run restore -- --latest` en yeni sağlam kopyayı bulup geri yükler. `--list` kopyaları denetleyerek gösterir, `--repo` uzak depodan alır.
+
+### Değişenler
+
+- Docker yedeği, bir veritabanı sunucusundaki bütün veritabanlarını ve kullanıcıları alıyor; önceden yalnızca ilk veritabanı alınıyordu. Verisi bir klasörde ya da başka yerde açılmış bir birimde duran ve durdurulmuş veritabanları da kapsanıyor.
+- SQLite dosyaları, uygulama yazarken de bütün ve tutarlı kopyalanıyor.
+- Döküm dosyasının biçimi adından değil içinden anlaşılıyor: düz SQL, sıkıştırılmış ve PostgreSQL özel biçimi yüklenebiliyor.
+- Onaylanan değişiklikler (ayarlar, kullanıcılar, oturum kapatma, anahtarlar, dağıtım kayıtları) yanıt verilmeden önce diske yazılıyor; ani bir elektrik kesintisi onları geri alamıyor.
+- Sunucunun crontab'ı panele taşınırken üstündeki değişkenler (PATH, MAILTO…) de geliyor.
+
+### Düzeltilenler
+
+- Kurulumda seçilen yedek saati kullanılmıyor, yedek hep 03:00'te alınıyordu. Yedek planını panelden hiç kaydetmediyseniz güncellemeden sonra yedek, kurulumda seçtiğiniz saatte alınır.
+- Saklama kuralı, aynı depoya yazan başka bir sunucunun yedeklerini de siliyordu. Artık yalnızca bu sunucunun yedeklerini seyreltiyor.
+- Sunucunun IP adresi değişince panel eskisini göstermeye devam ediyordu. DNS denetimi de yalnızca IPv6 kaydı yanlış olan alan adını doğru sayıyordu.
+
 ## [1.35.2] - 2026-12-21
 
 ### Eklenenler

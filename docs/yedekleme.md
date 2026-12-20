@@ -8,7 +8,9 @@ Her yedek, seçilen her depoya sırayla şu parçaları yazar:
 
 1. **Dosyalar**: `/etc/atc-server`, `/etc/caddy`, panel verisi (veritabanının tutarlı kopyası dahil), uygulamalar, siteler ve plana eklenen klasörler.
 2. **Veritabanları**: paneldeki her yönetilen veritabanının dökümü (`pg_dump`, `mariadb-dump`…).
-3. **Docker**: panelin yığınlarının ve konteynerlerinin birimleri. Tanınan bir veritabanı (PostgreSQL, MySQL, MariaDB) çalışıyorsa dosyaları yerine dökümü alınır.
+3. **Docker**: panelin yığınlarının ve konteynerlerinin birimleri. Tanınan bir veritabanı (PostgreSQL, MySQL, MariaDB) varsa bütün veritabanları ve kullanıcıları dökülür; durdurulmuşsa birimi olduğu gibi kopyalanır.
+
+Dosyalardaki ve birimlerdeki SQLite veritabanları, SQLite'ın kendi yedekleme yöntemiyle, uygulama yazarken bile tutarlı kopyalanır.
 
 ## Üç sonuç
 
@@ -29,11 +31,7 @@ Dosyalar, veritabanları ve Docker birimleri **sırayla, farklı anlarda** alın
 
 Bunun sonucu: bir uygulama hem bir dosyaya hem bir veritabanına yazıyorsa, geri yüklenen dosya ile geri yüklenen veritabanı birkaç dakika farklı anlara ait olabilir. Örneğin veritabanında adı geçen bir yükleme dosyalar arasında henüz olmayabilir.
 
-Panel bu nedenle uygulamaları yedek sırasında durdurmaz; durdurmak kesinti demek olurdu. Bu farkın önemli olduğu uygulamalarda:
-
-- yedeği trafiğin en az olduğu saate kurun,
-- uygulamanın kendi tutarlı dışa aktarma özelliği varsa onu zamanlanmış görevle yedekten hemen önce çalıştırın,
-- ya da yedekten önce uygulamayı durdurup sonra başlatan zamanlanmış görevler kullanın.
+Bu farkın önemli olduğu uygulamalar için **Yedekler › Plan › Yedek sırasında durdurma** kartında o uygulamayı, yığını ya da kapsayıcıyı seç. Panel önce çalışırken bir ön kopya alır, sonra kısa süre durdurup yalnızca değişenleri ve veritabanını kopyalar ve yeniden başlatır. Dosyalar ve veritabanı böylece aynı ana ait olur. Hiçbir şey seçili değilken hiçbir uygulama durmaz. Yedeği trafiğin en az olduğu saate kurmak duruşu en az hissettirir.
 
 Her bir veritabanı dökümü kendi içinde tutarlıdır: PostgreSQL ve InnoDB tabloları tek bir işlem içinde dökülür (MyISAM gibi işlem desteklemeyen tablolar bu garantinin dışındadır).
 

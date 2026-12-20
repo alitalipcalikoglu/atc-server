@@ -282,3 +282,17 @@ Kullanıcının istediği iki taramanın (sabit metinler; yol, port, adres ve s�
 | 54h port, kaynak, geçmiş | `busyPorts`, dal değişince hesap korunur, site geçmişi ayrı |
 | 53q 1.35.1 kullanıcı bildirdi | iPhone uygulamasında menü açıkken alttaki siyah şerit: kaydırma kilidi gövdenin taşma ayarını değiştirmiyor |
 | 53r 1.35.2 ölçüm | `ViewportProbe.svelte`: menüdeki sürüme beş dokunuşla ekran ölçüleri (iPhone siyah şeridi tahminle değil ölçüyle çözmek için) |
+
+## Faz 55: veritabanı ve yedek (2026-12-20)
+
+| Madde | Çıktı |
+| --- | --- |
+| 55a yedek saati, saklama, biçim | kurulumdaki saat ilk planda; `forget` yalnız bu sunucunun etiketiyle; döküm biçimi içerikten |
+| 55b adres | `server-identity.ts` güncel adres, IPv4 ve IPv6 ayrı denetim |
+| 55c crontab | ortam satırları görevle taşınır |
+| 55d bozuk panel veritabanı | `restore.mjs --list/--latest/--repo`, `panel-copies.mjs`, doctor denetimi |
+| 55e sürüm değiştirme | `database-upgrade.ts`, yeni sürüme geri yükleme, kapsayıcıyı yeniden oluşturma |
+| 55f bütün veritabanları | döküm bütün veritabanları ve rolleri alır; klasör, dış birim, durmuş kapsayıcı; SQLite tutarlı kopya (`sqlite.ts`) |
+| 55g durdurma | `backup-pause.ts`: ön kopya, kısa duruş, süre sınırı |
+| 55h elektrik kesintisi | `db/durable.ts` `onDisk`; deneme diskinde gerçek test |
+| 55i gerçek uygulamalar | `e2e-real/live-writes.real.spec.ts`: WordPress, Nextcloud, SQLite yazarken yedek ve geri yükleme |
