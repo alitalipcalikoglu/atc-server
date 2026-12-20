@@ -4,6 +4,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Güvenlik
+
+- CI ve yayın iş akışlarındaki her GitHub Action artık sürüm etiketine (`@v4`) değil, tam bir commit SHA'sına sabitlendi; yanında sürümü yorum olarak yazıyor. Bir etiketin başka koda taşınması, imza anahtarını tutan iş akışına kod sokamıyor. Sabitlenmemiş bir `uses:` satırını bir test yakalıyor.
+
 ### Değişenler
 
 - Birden fazla imza anahtarı değişimini kaçırmış bir sunucu artık panelden doğrudan en son sürüme güncellenebiliyor. Güncelleme, sunucunun güvendiği anahtarla imzalanmış en yeni ara sürümü kuruyor; o sürüm sonraki anahtarı tanıdığı için bir sonraki adıma geçiyor. Her adım tam bir güncelleme gibi doğrulanıyor; yarıda kalan yürüyüş, **Güncellemeyi başlat** düğmesiyle ulaştığı sürümden sürüyor. Önceden bu adımları yönetici elle yapmak zorundaydı. Ayrıntılar `docs/surum-imzasi.md`'de.
