@@ -266,3 +266,4 @@ Kullanıcının istediği iki taramanın (sabit metinler; yol, port, adres ve s�
 | 53m pm2 yenileme | `pm2.renew` (ajan), `pm2-renew.ts`, `ReleasesCard`; dağıtım sürerken başlamaz |
 | 53n kullanıcı bildirdi | Günlük sekmesi (`?tab=journal`, `loadJournal`); terminal oturum listesi ve dosya listesi sabit yükseklikte kayar; iş bitince `JobDialog` sayfayı yeniler; aynı imaj başka kimlikle güncelleme sayılmaz (`sameImage`); Panel, Sunucu, Ayarlar açıklama satırı |
 | 53o testler etkiye göre | `scripts/affected-tests.mjs` (+ `affected-tests.test.mjs`), `npm run test:affected`; yerel kapı yalnız etkilenen tarayıcı testlerini koşar, tam koşu CI'da |
+| 53p 1.34.1 kullanıcı bildirdi | günlükte her saniye tekrar eden transient birim satırı (ajan yalnız durum değişikliği satırlarına bakar), güncelleme penceresinde Kapat/Yenile tek satırda |

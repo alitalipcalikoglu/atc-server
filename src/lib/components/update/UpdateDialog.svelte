@@ -37,14 +37,16 @@
 			<Dialog.Description>{m.selfupdate_progress_desc()}</Dialog.Description>
 		</Dialog.Header>
 		{#if updateId}
-			<UpdateProgress {updateId} {onfinish} />
-		{/if}
-		<div class="flex flex-wrap justify-end gap-2">
-			<Dialog.Close>
-				{#snippet child({ props })}
-					<Button {...props} variant="secondary" class="tap">{m.job_close()}</Button>
+			<!-- "close" sits in one row with the progress's "reload" -->
+			<UpdateProgress {updateId} {onfinish}>
+				{#snippet actions()}
+					<Dialog.Close>
+						{#snippet child({ props })}
+							<Button {...props} variant="secondary" class="tap">{m.job_close()}</Button>
+						{/snippet}
+					</Dialog.Close>
 				{/snippet}
-			</Dialog.Close>
-		</div>
+			</UpdateProgress>
+		{/if}
 	</Dialog.Content>
 </Dialog.Root>

@@ -195,6 +195,13 @@ ownTest('rolls back to an installed release after the confirm', async ({ own }, 
 	await expect(dialog).toContainText('Önceki sürüme dönülüyor');
 	await expect(dialog.getByTestId('update-done')).toBeVisible({ timeout: 15_000 });
 	expect(auditActions()).toContain('update.switch');
+	// regression (user report): "close" and "reload" stood on two rows
+	const row = dialog.getByTestId('update-actions');
+	await expect(row.getByRole('button')).toHaveText(['Kapat', 'Yenile']);
+	const tops = await row
+		.getByRole('button')
+		.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+	expect(new Set(tops).size).toBe(1);
 	await dialog.getByRole('button', { name: 'Yenile' }).click();
 	await page.waitForLoadState('load');
 	await page.getByTestId('update-last').getByRole('button', { name: 'Tamam' }).click();

@@ -4,9 +4,29 @@ import { connectedPeers, containerChange, pm2Change, unitOfJournalLine } from '.
 it('takes the unit a manager journal line is about', () => {
 	expect(
 		unitOfJournalLine(
-			JSON.stringify({ UNIT: 'atc-vpn-dns.service', MESSAGE: 'Failed with result' })
+			JSON.stringify({
+				UNIT: 'atc-vpn-dns.service',
+				MESSAGE: 'Failed with result',
+				MESSAGE_ID: 'd9b373ed55a64feb8242e02dbe79a49c'
+			})
 		)
 	).toBe('atc-vpn-dns.service');
+	expect(
+		unitOfJournalLine(
+			JSON.stringify({ UNIT: 'nginx.service', MESSAGE: 'Started nginx.', JOB_TYPE: 'start' })
+		)
+	).toBe('nginx.service');
+	// regression (user report): reading a finished update's unit made the manager write this line,
+	// which was read as a change and the unit read again, every second
+	expect(
+		unitOfJournalLine(
+			JSON.stringify({
+				UNIT: 'atc-update-mxwdufvw-9cbfka.service',
+				MESSAGE:
+					'atc-update-mxwdufvw-9cbfka.service: Failed to open /run/systemd/transient/atc-update-mxwdufvw-9cbfka.service: No such file or directory'
+			})
+		)
+	).toBeNull();
 	expect(unitOfJournalLine(JSON.stringify({ MESSAGE: 'Reloading.' }))).toBeNull();
 	expect(unitOfJournalLine('not json')).toBeNull();
 });

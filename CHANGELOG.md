@@ -4,6 +4,13 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.34.1] - 2026-12-21
+
+### Düzeltilenler
+
+- Panel kendini güncelledikten sonra sistem günlüğüne her saniye "atc-update-…: Failed to open /run/systemd/transient/…" satırı düşüyordu. Panel, bir servisin durumunu okurken sistemin yazdığı bu satırı yeni bir değişiklik sanıp servisi yeniden okuyordu; artık yalnızca başlama, durma, çökme gibi durum değişikliklerine bakıyor.
+- Güncelleme penceresinde güncelleme bitince "Kapat" ve "Yenile" düğmeleri ayrı satırlardaydı; artık yan yana.
+
 ## [1.34.0] - 2026-12-20
 
 Bu sürüm, bir şey sessizce bozulduğunda haber verilmesini sağlar ve menüyü sadeleştirir.

@@ -2,7 +2,7 @@
 	// Progress of one panel update run: status, phase, outcome and the live log. Polls the run every
 	// UPDATE_POLL_MS; while the panel restarts the request fails, which is shown as "restarting" and
 	// the polling goes on until the new panel answers. Shown in the update window and in the job tray.
-	import { untrack } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import { DIALOG_LOG_CLASS } from '#lib/dialog-size.js';
@@ -25,12 +25,15 @@
 	let {
 		updateId,
 		onfinish,
-		logClass = DIALOG_LOG_CLASS
+		logClass = DIALOG_LOG_CLASS,
+		actions
 	}: {
 		updateId: string;
 		/** Called once when the run reached a final state. */
 		onfinish?: () => void;
 		logClass?: string;
+		/** The window's own buttons, in one row with "reload" once the update is done. */
+		actions?: Snippet;
 	} = $props();
 
 	let run = $state<UpdateRunView | null>(null);
@@ -111,9 +114,12 @@
 	{:else}
 		<LogView {rows} follow label={m.selfupdate_log()} class={logClass} />
 	{/if}
-	{#if status === 'done'}
-		<div class="flex justify-end">
-			<Button class="tap" onclick={() => location.reload()}>{m.selfupdate_reload()}</Button>
+	{#if actions || status === 'done'}
+		<div class="flex flex-wrap justify-end gap-2" data-testid="update-actions">
+			{@render actions?.()}
+			{#if status === 'done'}
+				<Button class="tap" onclick={() => location.reload()}>{m.selfupdate_reload()}</Button>
+			{/if}
 		</div>
 	{/if}
 </div>

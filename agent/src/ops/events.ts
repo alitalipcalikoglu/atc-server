@@ -32,10 +32,16 @@ const CONTAINER_ACTIONS = new Set([
 	'health_status'
 ]);
 
-/** The unit a line of the systemd manager's journal is about, if any. */
+/**
+ * The unit a line of the systemd manager's journal is about, if the line tells a change of its
+ * state (started, stopped, failed, exited: those carry a message id or a job). Other lines about a
+ * unit are not: reading the unit can itself make the manager write one (a finished update's
+ * transient unit, "Failed to open /run/systemd/transient/…"), which then repeated every second.
+ */
 export function unitOfJournalLine(line: string): string | null {
 	try {
-		const e = JSON.parse(line) as { UNIT?: unknown };
+		const e = JSON.parse(line) as { UNIT?: unknown; MESSAGE_ID?: unknown; JOB_TYPE?: unknown };
+		if (!e.MESSAGE_ID && !e.JOB_TYPE) return null;
 		return typeof e.UNIT === 'string' && e.UNIT.length > 0 && e.UNIT.length <= 256 ? e.UNIT : null;
 	} catch {
 		return null;
