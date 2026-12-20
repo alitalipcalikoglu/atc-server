@@ -157,10 +157,13 @@ npm run dev          # http://localhost:5173
 npm run check        # tür denetimi (panel ve ajan)
 npm run lint         # prettier + eslint + dup-check
 npm run test:unit    # birim testleri
-npx playwright test  # uçtan uca testler
+npm run test:affected  # yalnızca değişikliğin etkilediği testler
+npx playwright test  # bütün uçtan uca testler
 ```
 
 Uçtan uca testler sahte bir sunucuya karşı çalışır; bulundukları makinede bir şey değiştirmez.
+
+`npm run test:affected`, değişen dosyalardan içe aktarma zinciri boyunca hangi sayfaların etkilendiğini bulur ve yalnızca o sayfaları açan uçtan uca testleri, taramayı da yalnızca o sayfalar için koşar; birim testlerinden de değişen dosyalara bağlı olanları. Bir sürümden bu yana olanlar için: `node scripts/affected-tests.mjs --base v1.34.0 --run`. Ortak parçalar (kök düzen, `hooks.server.ts`, test altyapısı, yapı ayarları, arayüz takımı) değişince bütün testler koşar. Her sürümde bütün testler bir kez GitHub Actions'ta koşar; yayın onları geçmeden çıkmaz.
 
 Başka bir işletim sistemine uyarlamak için: [docs/YENI-ISLETIM-SISTEMI.md](docs/YENI-ISLETIM-SISTEMI.md).
 
