@@ -64,7 +64,7 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 | 46 | Dayanıklılık 2 | 46a–j bitti (2026-12-20, 1.29.0 ile yayınlanıyor; 30 dk yük testi geçti, ajan RSS artışı ısınma: heap düz, `docs/research/eszamanlilik-raporu.md` 8.2); 46k: 24 ve 72 saatlik VM koşuları 1.29.0 üzerinde sürecek; AMD64 uzun test yapılmadı (sunucu yok) |
 | 47 | Dayanıklılık 3 | bitti (2026-12-20, 1.30.0, ilk imzalı sürüm): 47a–o; 24/72 saatlik koşular kullanıcı onayını bekliyor |
 | 48 | Dayanıklılık 4 | bitti (2026-12-20, 1.31.0): 48a–i; kurulum geri alma denetimi 6 senaryo, budama hatası ve ilk kurulum hatası bulunup düzeltildi |
-| 49 | Dayanıklılık 5 | sürüyor (2026-12-20): 49a–v (VPN port korumaları, Docker kilitleri ve tutarlılık, dağıtım sağlık denetimi ve kurtarma, mağaza Compose güvenliği ve güncelleme, yedek sonuçlarının üç durumu) |
+| 49 | Dayanıklılık 5 | sürüyor (2026-12-20): 49a–v (VPN port korumaları, Docker kilitleri ve tutarlılık, dağıtım sağlık denetimi ve kurtarma, mağaza Compose güvenliği ve güncelleme, yedek sonuçlarının üç durumu, geri yükleme dayanıklılığı; 49a–aa) |
 
 ## Karar kaydı
 
