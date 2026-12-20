@@ -52,6 +52,14 @@ Uptime denetimleri, zamanlanmış görevler, bildirim kanalları, VPN ve DNS sa�
 
 Yedek, başka bir sunucuda (yeni kurulmuş panel, başka `APP_KEY`) açılıp geri yüklenebilir: yedekteki gizli değerler yedeğin içindeki `panel.env` anahtarıyla okunur ve yeni sunucunun anahtarıyla yazılır. Yeni sunucuda olmayan veritabanı ve konteynerler yedekten kurulur. Bunun için iki sunucunun veri klasörü (`DATA_DIR`, varsayılan `/var/lib/atc-server`) aynı olmalıdır.
 
+Bütün sunucuyu taşımak için:
+
+1. Yeni sunucuya paneli kur ve Yedekler sayfasında eski sunucunun deposunu ekle.
+2. En yeni yedeğin dosyalarını aç, **İçindekiler**'e gir.
+3. **Bütün sunucu** sekmesinde **Hepsini geri yükle**'yi seç. Öğeler bağlı oldukları sırayla gelir. Yüklenemeyen bir öğe ötekileri durdurmaz; sonunda adı ve nedeni yazar, tek başına yeniden denenebilir.
+4. **Sunucu ayarları** sekmesinden güvenlik duvarını, SSH'yi ve fail2ban'ı tek tek uygula.
+5. Aynı sayfadaki listeyi tamamla: DNS kayıtları, panel kullanıcıları, API anahtarları, uzak diskler ve yedek depoları.
+
 ## Komut satırından geri yükleme (`npm run restore`)
 
 Komutlar kurulum klasöründe (`cd /opt/atc-server/current`) root olarak çalışır; panelin açılıyor olması gerekmez.

@@ -4,6 +4,17 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.37.0] - 2026-12-20
+
+Bu sürüm, bir sunucuyu başka bir sunucuya taşımayı ve paneli temiz biçimde kaldırmayı sağlar.
+
+### Eklenenler
+
+- Açılan bir yedekte "Bütün sunucu" sekmesi: "Hepsini geri yükle…" siteleri, uygulamaları, veritabanlarını, Docker yığınlarını ve panel kayıtlarını doğru sırayla geri getiriyor. Yüklenemeyen bir öğe ötekileri durdurmuyor; sonunda hangileri olduğu yazıyor. Taşımadan sonra elle yapılacaklar aynı sayfada.
+- Güvenlik duvarı kuralları, SSH ve fail2ban ayarları da yedeğe giriyor. Toplu geri yüklemeye dahil değiller: "Sunucu ayarları" sekmesinden tek tek uygulanıyorlar; var olan hiçbir kural silinmiyor.
+- Kaldırma betiği: `sudo bash /opt/atc-server/current/install/uninstall.sh` paneli kaldırır, siteler ve uygulamalar çalışmaya devam eder. `--stop-hosting` onları da durdurur. Hiçbir klasör silinmez.
+- `recover.mjs new-key`: gizli değerlerin şifrelendiği anahtarı değiştirir ve kayıtlı bütün gizli değerleri yeni anahtarla şifreler.
+
 ## [1.36.1] - 2026-12-21
 
 ### Düzeltilenler

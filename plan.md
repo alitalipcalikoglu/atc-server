@@ -298,3 +298,13 @@ Kullanıcının istediği iki taramanın (sabit metinler; yol, port, adres ve s�
 | 55i gerçek uygulamalar | `e2e-real/live-writes.real.spec.ts`: WordPress, Nextcloud, SQLite yazarken yedek ve geri yükleme |
 | 55j testler | `databases.e2e` sürüm değiştirme, `backups.e2e` durdurma seçimi; yedekte durdurulan uygulama ve kapsayıcı çökme bildirimi doğurmaz (pm2 `stopped`, Docker 0/143 çıkışı zaten bildirilmiyor) |
 | 53s 1.36.1 iPhone şeridi | Ölçüm (ViewportProbe): kaydırma kilidi pencereyi 956→894 kısaltıyordu; menü açıkken gövdeye dokunulmuyor, dokunuşu karartma alıyor |
+
+## Faz 56: sunucu taşıma ve kaldırma (2026-12-20)
+
+| Madde | Çıktı |
+| --- | --- |
+| 56a hepsini geri yükle | `restoreAll`, `RestoreAllTab`; sıra `ORDER`, hata veren öğe atlanır |
+| 56b sunucu ayarları | `server-copy.ts`: güvenlik duvarı, SSH, fail2ban; yalnız tek tek uygulanır |
+| 56c kaldırma | `install/uninstall.sh` (`--stop-hosting`); klasör silmez |
+| 56d anahtar değiştirme | `recover.mjs new-key`, `rekey-core.mjs` |
+| 56e uçtan uca | `test:os`: anahtar değişir, her şey silinir, yedekten bütün sunucu geri gelir, panel kaldırılır |
