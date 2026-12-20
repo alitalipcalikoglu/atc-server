@@ -81,6 +81,49 @@ curl -fsSL https://raw.githubusercontent.com/alitalipcalikoglu/atc-server/main/i
 
 Belirli bir sürüm için `--release v1.9.0`, yerel bir kopyadan kurmak için `sudo ./install.sh --from /yol/kopya` kullanılır. Yeniden çalıştırmak güvenlidir: uygulama güncellenir, `/etc/atc-server` altındaki yapılandırma korunur.
 
+### Kurmadan önce doğrulama
+
+Yukarıdaki tek satır, indirilen betiği hemen çalıştırır. Betiğin yayıncının imzaladığı sürüm olduğunu önce görmek isterseniz, her sürümle yayınlanan `install.sh`'i, SHA-256 özetini ve imzasını kullanın:
+
+1. Betiği, özetini ve imzasını indirip özeti denetleyin:
+
+```bash
+mkdir -p ~/atc-kurulum && cd ~/atc-kurulum
+adres=https://github.com/alitalipcalikoglu/atc-server/releases/latest/download
+curl -fsSL -O "$adres/install.sh" -O "$adres/install.sh.sha256sum" -O "$adres/install.sh.sig"
+sha256sum -c install.sh.sha256sum
+```
+
+2. Yayıncı anahtarlarını yazın (bu liste her sürümün `install/release-signing.pub` dosyasıyla aynıdır):
+
+<!-- release-signers -->
+
+```bash
+cat > allowed_signers <<'EOF'
+# active: RELEASE_SIGNING_KEY
+atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEVZnHK8/o3ITu6B9r0xUPymTLw5N5pkgWOzXlGooln
+# next: RELEASE_SIGNING_KEY_NEXT
+atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMHZkF2bEBR8IP2Di/PnqlzRdc54e2+UptpgUZ2nM4eJ
+EOF
+```
+
+<!-- /release-signers -->
+
+3. İmzayı doğrulayın. `Good "atc-server-release" signature` yazmalıdır; başka bir şey yazarsa betiği çalıştırmayın:
+
+```bash
+ssh-keygen -Y verify -f allowed_signers -I atc-server-release -n atc-server-release \
+  -s install.sh.sig < install.sh
+```
+
+4. Doğrulanan betiği çalıştırın (seçenekler aynıdır, örneğin `--domain panel.ornek.com --ssl --yes`):
+
+```bash
+sudo bash install.sh
+```
+
+Betik çalışırken indirdiği sürüm paketini de aynı anahtarlarla doğrular. Ayrıntılar: [Sürüm imzası](docs/surum-imzasi.md).
+
 Adım adım anlatım, güvenlik duvarı ve sorun giderme: [docs/KURULUM.md](docs/KURULUM.md).
 
 ## İlk açılış

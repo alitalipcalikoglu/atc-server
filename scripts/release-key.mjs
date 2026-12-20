@@ -1,7 +1,8 @@
 // The release signing keys (scripts/lib/release-keys.mjs). A private half goes straight from memory
 // to a GitHub Actions secret of the repository (through gh's standard input, never a file, an
 // argument or the output); the public halves are written to install/release-signing.pub, which every
-// release carries, and into install.sh, which a first installation checks with.
+// release carries, into install.sh, which a first installation checks with, and into README.md and
+// docs/KURULUM.md, which an administrator checks install.sh itself with.
 //   GH_TOKEN=… node scripts/release-key.mjs --init       the first active and next keys
 //   GH_TOKEN=… node scripts/release-key.mjs --add-next   a next key beside the active one
 //   GH_TOKEN=… node scripts/release-key.mjs --rotate     next becomes active, a new next key
@@ -11,6 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { allowedSigner, ed25519KeyPair } from './lib/ssh-key.mjs';
 import {
+	embedDocSigners,
 	embedSigners,
 	formatSigners,
 	parseSigners,
@@ -20,6 +22,7 @@ import {
 } from './lib/release-keys.mjs';
 
 const PUB = 'install/release-signing.pub';
+const DOCS = ['README.md', 'docs/KURULUM.md'];
 const args = process.argv.slice(2);
 const at = args.indexOf('--repo');
 const repo = at >= 0 ? args[at + 1] : 'alitalipcalikoglu/atc-server';
@@ -73,6 +76,8 @@ if (mode === '--init') {
 const text = formatSigners(entries);
 writeFileSync(PUB, text);
 writeFileSync('install.sh', embedSigners(readFileSync('install.sh', 'utf8'), text));
+// the copies an administrator checks install.sh with before running it
+for (const doc of DOCS) writeFileSync(doc, embedDocSigners(readFileSync(doc, 'utf8'), text));
 console.log(
-	`${mode.slice(2)} done on ${repo}: active ${entries[0].slot}${entries[1] ? `, next ${entries[1].slot}` : ''}; ${PUB} and install.sh updated`
+	`${mode.slice(2)} done on ${repo}: active ${entries[0].slot}${entries[1] ? `, next ${entries[1].slot}` : ''}; ${PUB}, install.sh, ${DOCS.join(', ')} updated`
 );

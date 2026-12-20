@@ -24,6 +24,9 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Girişte aynı anda en çok iki parola doğrulaması çalışıyor, gerisi kısa bir sırada bekliyor; sıra doluysa "birkaç saniye sonra yeniden deneyin" deniyor ve bu yanlış parola sayılmıyor. Önceden çok sayıda eşzamanlı deneme sunucu belleğini doldurabiliyordu.
 - E-posta kanalı her portta STARTTLS ister; port 25'te de artık şifresiz gönderilmez. Sunucu STARTTLS sunmazsa e-posta gönderilmez ve kanal hata gösterir. Sunucu sertifikası her zaman doğrulanır, en az TLS 1.2 kullanılır.
 - Kullanıcı adı olmayan bir iç ağ aktarıcısı için kanal ayarlarına **Şifresiz göndermeye izin ver** seçeneği eklendi (varsayılan kapalı). Kullanıcı adı girilmiş bir kanalda bu seçenek kaydedilemez; giriş bilgileri hiçbir zaman düz metin gitmez. STARTTLS sunmayan bir port 25 aktarıcısı kullanıyorsanız bu seçeneği açın.
+- İlk kurulum artık çalıştırılmadan önce doğrulanabiliyor. Her sürüm, `install.sh`'i SHA-256 özeti (`install.sh.sha256sum`) ve yayıncı imzasıyla (`install.sh.sig`) birlikte yayınlıyor; yayın iş akışı ikisini de üretip doğruluyor. README ve `docs/KURULUM.md`, betiği indirip özetini ve imzasını denetledikten sonra çalıştırmayı adım adım anlatıyor; yayıncı anahtarlarının listesi de orada. Anahtar değişimi bu listeyi de güncelliyor. Önceden `curl … | bash` ile gelen betik hiçbir şeyle karşılaştırılamıyordu.
+- Panelin güncelleme denetimi, bir sürümdeki ilk `.sha256` dosyasını değil, paketin kendi `<paket>.sha256` dosyasını okuyor. Eski paneller ilk `.sha256` dosyasını okuduğu için `install.sh`'in özeti bilerek başka bir uzantıyla (`.sha256sum`) yayınlanıyor.
+- CI ve yayın iş akışlarındaki her GitHub Action artık sürüm etiketine (`@v4`) değil, tam bir commit SHA'sına sabitlendi; yanında sürümü yorum olarak yazıyor. Bir etiketin başka koda taşınması, imza anahtarını tutan iş akışına kod sokamıyor. Sabitlenmemiş bir `uses:` satırını bir test yakalıyor.
 
 ### Eklenenler
 
@@ -75,6 +78,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Ölçüm özetleme uzun bir aradan sonra bütün satırları belleğe almıyor, parça parça çalışıyor.
 - Bildirim kanalları artık birbirini beklemiyor: aynı anda en fazla 4 gönderim yapılır, tek bir gönderim en fazla 90 saniye sürer. Takılan bir e-posta sunucusu ya da webhook sonraki turlarda diğer kanalları durdurmaz. Bir kanalın kendi bildirimleri yine sırayla gider.
 - Webhook'taki `X-ATC-Delivery` kimliği aynı teslimin her denemesinde aynı kalıyor ve yeniden deneme aynı bildirimleri gönderiyor; alıcı tekrarları bu kimlikle ayıklayabilir. E-postalar da aynı kimliği `Message-ID` ve `X-ATC-Delivery` olarak taşır. Teslimin en az bir kez olduğu kanal penceresinde yazıyor; ayrıntılar `docs/bildirimler.md` belgesinde.
+- Birden fazla imza anahtarı değişimini kaçırmış bir sunucu artık panelden doğrudan en son sürüme güncellenebiliyor. Güncelleme, sunucunun güvendiği anahtarla imzalanmış en yeni ara sürümü kuruyor; o sürüm sonraki anahtarı tanıdığı için bir sonraki adıma geçiyor. Her adım tam bir güncelleme gibi doğrulanıyor; yarıda kalan yürüyüş, **Güncellemeyi başlat** düğmesiyle ulaştığı sürümden sürüyor. Önceden bu adımları yönetici elle yapmak zorundaydı. Ayrıntılar `docs/surum-imzasi.md`'de.
 
 ### Düzeltilenler
 
@@ -90,6 +94,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Hiç dağıtılmamış bir uygulamada "son dağıtım arşivden" yazıyordu.
 - Arka plan servisinin (pm2) hâlâ kullandığı eski panel sürümü elle silinemiyor ve sürüm listesinde işaretli; otomatik temizlik onu zaten koruyordu.
 - Çok sayıda çalışma süresi denetimi varken yanıt vermeyen hedefler turu uzatıyordu: 500 hedefin hepsi yanıt vermezse dakikalık bir denetim yaklaşık 14 dakikada bir çalışıyordu. Denetim havuzu artık kuyrukla birlikte 6'dan 24'e kadar büyüyor.
+- Güncelleme ortasındaki bir elektrik kesintisi ya da çökme sunucuyu yarım bir sürümde bırakabiliyordu: geri dönüş yalnızca çalışan betiğe bağlıydı ve betik kesilince hiç çalışmıyordu. Artık geçişten önce diske eşitlenmiş bir güncelleme kaydı yazılıyor (önceki sürüm, yeni sürüm, yapılandırma ve Caddy ayarının kopyası, veritabanı kopyasının yeri; `/var/lib/atc-server/.update`). Açılışta `atc-update-recover` servisi, panel, ajan ve Caddy başlamadan önce yarım kalan güncellemeyi bitiriyor ya da önceki sürüme geri döndürüyor. Etkin sürüm bağlantısı da tek adımda değişiyor; kesinti artık "etkin sürüm yok" durumu bırakamıyor.
 
 ## [1.31.0] - 2026-12-20
 

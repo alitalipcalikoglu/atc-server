@@ -61,6 +61,23 @@ Sunucular sürümden sürüme güncellendikçe anahtar zinciri hiç kopmaz.
 
 - **Ele geçirilen anahtar:** Saldırgan, sunucular anahtar değişiminin yayınlandığı sürüme geçene kadar o anahtarla imza atabilir. Bu yüzden değişim hemen bir sürümle yayınlanmalıdır.
 - **İki anahtarın birden kaybı:** Sunucular yeni anahtarlara kendiliğinden geçemez. Yeni `install.sh` elle çalıştırılmalıdır; bu betik yeni listeyi içinde taşır.
-- **Çok eski sunucu:** Arada iki ya da daha fazla anahtar değişimi kaçırmış bir sunucu, en son sürüme doğrudan geçemez. Önce kaçırdığı her değişimden sonraki ilk sürüme güncellenir.
+- **Çok eski sunucu:** Arada iki ya da daha fazla anahtar değişimi kaçırmış bir sunucu, en son sürümün imza anahtarına henüz güvenmez. Panelden güncelleme bunu kendiliğinden çözer (aşağıya bakın).
+
+## Kaçırılmış anahtar değişimleri
+
+Paneldeki **Güncellemeyi başlat** düğmesi en son sürümü kurmak ister. Sunucu o sürümün imza anahtarına güvenmiyorsa güncelleme durmaz, arada kalan sürümlerden geçer:
+
+1. Depodaki sürüm listesini okur (özel depoda panelde kayıtlı jetonla).
+2. Sunucunun sürümüyle hedef arasındaki sürümlerden, sunucunun güvendiği bir anahtarla imzalanmış en yenisini seçer. Taslaklar, ön sürümler (ayarlarda açılmadıysa) ve `.sha256` ya da `.sig` dosyası eksik sürümler seçilmez.
+3. Bu ara sürümü sıradan bir güncelleme gibi kurar: SHA-256 ve imza denetimi, ön deneme, geçiş, sağlık denetimi, gerekirse geri dönüş.
+4. Kurulan ara sürüm, bir sonraki anahtarı listesinde taşır. Güncelleme aynı denetimle sıradaki adıma geçer ve hedefe varana kadar sürer.
+
+Her adım tam bir güncellemedir ve kendi başına doğrulanır. Güncelleme günlüğü hangi adımda olunduğunu gösterir (`step 1: 1.3.0 -> 1.4.0`).
+
+Bir adım başarısız olursa sunucu, o adımdan önceki çalışan sürümde kalır. **Güncellemeyi başlat** düğmesine yeniden basmak yürüyüşü o sürümden sürdürür; tamamlanmış adımlar tekrarlanmaz. Elektrik kesintisinden sonra da aynısı geçerlidir.
+
+Arada güvenilen bir anahtarla imzalanmış hiçbir sürüm yoksa (örneğin iki anahtar birden kaybolduysa) hiçbir şey kurulmaz. Bu durumda yeni `install.sh` elle çalıştırılır.
+
+Bu özellik, onu getiren sürümden itibaren çalışır. Daha eski bir sunucu bu sürüme kadar her anahtar değişiminden sonraki ilk sürüme tek tek güncellenir.
 
 İlk kurulumda iki anahtarı birden oluşturmak için `--init`, yalnızca etkin anahtar varken yedek eklemek için `--add-next` kullanılır.

@@ -5,7 +5,9 @@
 #   2. one that passes the trial start but fails once live: switched back, the old version answers;
 #   3. one whose panel answers but not its deep health (the agent, Caddy): switched back too;
 #   4. a good one whose units, configuration or services step fails: switched back, the
-#      configuration as it was.
+#      configuration as it was;
+#   5. a good one cut off after the switch like a power loss (no trap runs): the boot-time recovery
+#      (atc-update-recover) puts the release, its units and the configuration back.
 #   sudo bash scripts/install-rollback-check.sh [source dir]
 set -euo pipefail
 SRC="$(cd "${1:-$(dirname "$0")/..}" && pwd)"
@@ -41,6 +43,7 @@ expect_kept() { # expect_kept <case>
 	local now; now="$(readlink -f "$APP_DIR/current")"
 	[ "$(conf_sum)" = "$conf" ] || { echo "$1: the configuration changed" >&2; exit 1; }
 	[ "$now" = "$before" ] || { echo "$1: the release in use changed to $now" >&2; exit 1; }
+	[ ! -e /var/lib/atc-server/.update ] || { echo "$1: the update record was left behind" >&2; exit 1; }
 	for _ in $(seq 1 30); do health | grep -q "\"version\":\"$version\"" && return 0; sleep 2; done
 	echo "$1: the panel does not answer as $version" >&2; exit 1
 }
@@ -77,6 +80,18 @@ for step in units config services; do
 	fi
 	grep -q "sürümüne dönüldü" "$work/4-$step.log" || { echo "4: not switched back after $step" >&2; tail -30 "$work/4-$step.log" >&2; exit 1; }
 	expect_kept "4 ($step)"
+done
+for step in config services; do
+	echo "== 5. the run is cut off after the $step step"
+	if ATC_CUT_AFTER_SWITCH="$step" bash "$dir/install.sh" --from "$dir" --yes >"$work/5-$step.log" 2>&1; then
+		echo "5: the installer was not cut off after $step" >&2; exit 1
+	fi
+	[ -s /var/lib/atc-server/.update/state ] || { echo "5: no update record after the cut" >&2; exit 1; }
+	# what the boot does: the recovery before the services
+	/opt/atc-server/bin/atc-update-recover
+	systemctl restart atc-agent atc-panel
+	systemctl restart caddy
+	expect_kept "5 ($step)"
 done
 # the failed releases stay on disk for a look, never as the current one
 echo "INSTALL ROLLBACK CHECK: ok"

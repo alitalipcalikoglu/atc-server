@@ -19,6 +19,7 @@ import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
 import { log } from '../log.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import type { OpParams } from '../../../src/lib/shared/agent/ops.ts';
 
 export const PANEL_ENV_FILE = process.env.PANEL_ENV_FILE ?? '/etc/atc-server/panel.env';
 export const PANEL_UNIT = 'atc-panel.service';
@@ -108,6 +109,23 @@ export const APP_DIR = '/opt/atc-server';
 export const UPDATE_RUN_DIR = '/run/atc-server';
 export const UPDATE_LOG_DIR = '/var/log/atc-server';
 
+type UpdateSource = OpParams<'panel.update.start'>['source'];
+/** update.sh's arguments for a source; the token goes in a root-only file, never on argv. */
+export function updateArgs(id: string, source: UpdateSource, tokenFile?: string): string[] {
+	const args = ['--id', id];
+	if (source.kind === 'dir') args.push('--from', source.path);
+	else if (source.kind === 'release') args.push('--switch', source.path);
+	else {
+		args.push('--url', source.url, '--sha256', source.sha256, '--sig-url', source.signatureUrl);
+		if (source.chain) {
+			args.push('--repo', source.chain.repo, '--version', source.chain.version);
+			if (source.chain.includePrerelease) args.push('--prerelease');
+		}
+		if (tokenFile) args.push('--token-file', tokenFile);
+	}
+	return args;
+}
+
 defineOp('panel.update.start', async ({ source }) => {
 	const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 	await mkdir(UPDATE_RUN_DIR, { recursive: true });
@@ -123,17 +141,12 @@ defineOp('panel.update.start', async ({ source }) => {
 		await copyFile(`${current}/install/update.sh`, script);
 	});
 	await chmod(script, 0o700);
-	const args = ['--id', id];
-	if (source.kind === 'dir') args.push('--from', source.path);
-	else if (source.kind === 'release') args.push('--switch', source.path);
-	else {
-		args.push('--url', source.url, '--sha256', source.sha256, '--sig-url', source.signatureUrl);
-		if (source.token) {
-			const tokenFile = `${UPDATE_RUN_DIR}/update-${id}.token`;
-			await writeFile(tokenFile, `Authorization: Bearer ${source.token}\n`, { mode: 0o600 });
-			args.push('--token-file', tokenFile);
-		}
+	let tokenFile: string | undefined;
+	if (source.kind === 'url' && source.token) {
+		tokenFile = `${UPDATE_RUN_DIR}/update-${id}.token`;
+		await writeFile(tokenFile, `Authorization: Bearer ${source.token}\n`, { mode: 0o600 });
 	}
+	const args = updateArgs(id, source, tokenFile);
 	await writeFile(
 		`${UPDATE_RUN_DIR}/update-${id}.json`,
 		JSON.stringify({

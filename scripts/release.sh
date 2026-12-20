@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Build the release archive for HEAD (a local look) and, with --publish, tag the version: the release
 # workflow (.github/workflows/release.yml) builds the archive on GitHub, signs it with the key only
-# GitHub holds and publishes it with its SHA-256 and signature; this waits until it is there.
-#   scripts/release.sh            # writes dist/atc-server-<version>.tar.gz and its .sha256
+# GitHub holds and publishes it and install.sh, each with its SHA-256 and signature; this waits until
+# both are there.
+#   scripts/release.sh            # writes dist/atc-server-<version>.tar.gz, dist/install.sh and their .sha256
 #   scripts/release.sh --publish  # also: git tag v<version>, push it, wait for the signed release
 # The release notes are the CHANGELOG.md section of this version.
 set -euo pipefail
@@ -14,8 +15,9 @@ tag="v$version"
 name="atc-server-$version.tar.gz"
 mkdir -p dist
 git archive --format=tar.gz --prefix="atc-server-$version/" -o "dist/$name" HEAD
-(cd dist && sha256sum "$name" > "$name.sha256")
-echo "built dist/$name ($(du -h "dist/$name" | cut -f1))"
+git show HEAD:install.sh > dist/install.sh
+(cd dist && sha256sum "$name" > "$name.sha256" && sha256sum install.sh > install.sh.sha256sum)
+echo "built dist/$name ($(du -h "dist/$name" | cut -f1)) and dist/install.sh"
 [ "$PUBLISH" = 1 ] || exit 0
 grep -q "^## \[$version\]" CHANGELOG.md || { echo "CHANGELOG.md has no section for $version" >&2; exit 1; }
 notes=$(awk -v v="$version" '/^## \[/{p = ($0 ~ "^## \\[" v "\\]")} p' CHANGELOG.md | tail -n +2)
@@ -25,7 +27,7 @@ git rev-parse "$tag" >/dev/null 2>&1 || git tag -a "$tag" -m "ATC Server $versio
 git push origin "$tag"
 echo "tag $tag pushed; the release workflow waits for its CI run, then publishes the signed release"
 for _ in $(seq 1 600); do
-	if gh release view "$tag" --json assets -q '.assets[].name' 2>/dev/null | grep -q "^$name.sig\$"; then
+	if gh release view "$tag" --json assets -q '.assets[].name' 2>/dev/null | grep -c -e "^$name.sig\$" -e '^install.sh.sig$' | grep -qx 2; then
 		gh release view "$tag" --json url -q .url
 		exit 0
 	fi
