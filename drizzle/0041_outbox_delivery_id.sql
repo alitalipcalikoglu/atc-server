@@ -1,0 +1,1 @@
+ALTER TABLE `notification_outbox` ADD `delivery_id` text;

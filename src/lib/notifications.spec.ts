@@ -24,7 +24,8 @@ describe('notification helpers', () => {
 			'user',
 			'password',
 			'from',
-			'to'
+			'to',
+			'allowPlaintext'
 		]);
 		expect(secretFields('smtp')).toEqual(['password']);
 		expect(secretFields('ntfy')).toEqual(['topic', 'token']);

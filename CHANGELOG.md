@@ -22,6 +22,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Mağazada kendi yazdığınız ya da kaynaktan eklediğiniz şablonlar için kurulum ve güncelleme penceresinde güvenlik incelemesi gösteriliyor: root olarak çalışan ya da kullanıcısı belirtilmemiş konteynerler, Docker soketi, sunucudaki klasörlerin bağlanması, sunucunun ağı/süreçleri/IPC alanı, ayrıcalıklı konteyner, ek yetkiler (`cap_add`), aygıtlar ve güvenlik seçenekleri. Panelin zaten çalıştırmadığı ayarlar "Reddedilir", izin verilen ama bilinmesi gereken ayarlar "Dikkat" etiketiyle listeleniyor.
 - Panel, ziyaretçi adresini bildiren başlığa (`X-Forwarded-For`) yalnızca istek Caddy'den geldiğinde güveniyor: Caddy her isteğe yalnızca panelin bildiği bir belirteç ekliyor. Önceden sunucudaki herhangi bir süreç panele doğrudan bağlanıp başka bir adres uydurabiliyordu.
 - Girişte aynı anda en çok iki parola doğrulaması çalışıyor, gerisi kısa bir sırada bekliyor; sıra doluysa "birkaç saniye sonra yeniden deneyin" deniyor ve bu yanlış parola sayılmıyor. Önceden çok sayıda eşzamanlı deneme sunucu belleğini doldurabiliyordu.
+- E-posta kanalı her portta STARTTLS ister; port 25'te de artık şifresiz gönderilmez. Sunucu STARTTLS sunmazsa e-posta gönderilmez ve kanal hata gösterir. Sunucu sertifikası her zaman doğrulanır, en az TLS 1.2 kullanılır.
+- Kullanıcı adı olmayan bir iç ağ aktarıcısı için kanal ayarlarına **Şifresiz göndermeye izin ver** seçeneği eklendi (varsayılan kapalı). Kullanıcı adı girilmiş bir kanalda bu seçenek kaydedilemez; giriş bilgileri hiçbir zaman düz metin gitmez. STARTTLS sunmayan bir port 25 aktarıcısı kullanıyorsanız bu seçeneği açın.
 
 ### Eklenenler
 
@@ -71,6 +73,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Uptime denetimleri, zamanlanmış görevler ve bildirim kanalları geri yüklenirken aynı kayıt bu sunucuda varsa artık silinip yeniden oluşturulmuyor, yerinde güncelleniyor: denetimin ölçüm geçmişi, görevin çalışma geçmişi ve kanalın gönderim geçmişi korunuyor. Geri yükleme penceresi bunu söylüyor.
 - VPN cihazlarının son bağlantısı ve toplam trafiği veritabanında saklanıyor; sunucu ya da WireGuard yeniden başlayınca sıfırlanmıyor.
 - Ölçüm özetleme uzun bir aradan sonra bütün satırları belleğe almıyor, parça parça çalışıyor.
+- Bildirim kanalları artık birbirini beklemiyor: aynı anda en fazla 4 gönderim yapılır, tek bir gönderim en fazla 90 saniye sürer. Takılan bir e-posta sunucusu ya da webhook sonraki turlarda diğer kanalları durdurmaz. Bir kanalın kendi bildirimleri yine sırayla gider.
+- Webhook'taki `X-ATC-Delivery` kimliği aynı teslimin her denemesinde aynı kalıyor ve yeniden deneme aynı bildirimleri gönderiyor; alıcı tekrarları bu kimlikle ayıklayabilir. E-postalar da aynı kimliği `Message-ID` ve `X-ATC-Delivery` olarak taşır. Teslimin en az bir kez olduğu kanal penceresinde yazıyor; ayrıntılar `docs/bildirimler.md` belgesinde.
 
 ### Düzeltilenler
 
@@ -85,6 +89,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Uptime izlemesi düzenlenirken adres boş bırakılınca "geçersiz adres" hatası çıkıyordu; boş adres artık eklemedeki gibi hedefin kendi adresi demek.
 - Hiç dağıtılmamış bir uygulamada "son dağıtım arşivden" yazıyordu.
 - Arka plan servisinin (pm2) hâlâ kullandığı eski panel sürümü elle silinemiyor ve sürüm listesinde işaretli; otomatik temizlik onu zaten koruyordu.
+- Çok sayıda çalışma süresi denetimi varken yanıt vermeyen hedefler turu uzatıyordu: 500 hedefin hepsi yanıt vermezse dakikalık bir denetim yaklaşık 14 dakikada bir çalışıyordu. Denetim havuzu artık kuyrukla birlikte 6'dan 24'e kadar büyüyor.
 
 ## [1.31.0] - 2026-12-20
 

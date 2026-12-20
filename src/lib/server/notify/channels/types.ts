@@ -12,6 +12,8 @@ export const channelConfigs = {
 		password: z.string().max(500).default(''),
 		from: z.email().max(200),
 		to: z.string().trim().min(3).max(500),
+		/** Send without TLS when the server offers none; only without a login (see smtp.ts). */
+		allowPlaintext: z.boolean().default(false),
 		allowPrivate: z.boolean().default(false)
 	}),
 	telegram: z.object({
@@ -50,7 +52,13 @@ export const SECRET_FIELDS: Record<keyof typeof channelConfigs, string[]> = {
 	ntfy: ['token', 'password', 'topic']
 };
 
-export type ChannelContext = { appName: string; panelUrl: string | null; hostname: string };
+export type ChannelContext = {
+	appName: string;
+	panelUrl: string | null;
+	hostname: string;
+	/** The outbox delivery's id, the same on every retry (absent for a one-off test send). */
+	deliveryId?: string;
+};
 export type ChannelAdapter<K extends keyof ChannelConfigs> = {
 	send(config: ChannelConfigs[K], message: Message, ctx: ChannelContext): Promise<SendResult>;
 };

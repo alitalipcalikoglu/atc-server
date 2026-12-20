@@ -30,7 +30,8 @@ export const CHANNEL_FIELDS: Record<ChannelKind, readonly ChannelField[]> = {
 		{ name: 'user', type: 'text' },
 		{ name: 'password', type: 'text', secret: true },
 		{ name: 'from', type: 'text', required: true },
-		{ name: 'to', type: 'text', required: true }
+		{ name: 'to', type: 'text', required: true },
+		{ name: 'allowPlaintext', type: 'boolean' }
 	],
 	telegram: [
 		{ name: 'botToken', type: 'text', secret: true, required: true },
@@ -79,7 +80,7 @@ export const WEBHOOK_HEADERS_EXAMPLE = [
 	'X-ATC-Signature-256: sha256=HMAC_SHA256(secret, "<ts>.<body>")',
 	'X-ATC-Timestamp: <ts>',
 	'X-ATC-Event: alert.firing | alert.resolved',
-	'X-ATC-Delivery: <uuid>'
+	'X-ATC-Delivery: <uuid, the same on every retry>'
 ].join('\n');
 /** The example body carries the app name set in the general settings, as real deliveries do. */
 export const webhookBodyExample = (app: string): string =>

@@ -48,7 +48,8 @@ export const webhook: ChannelAdapter<'webhook'> = {
 		const headers: Record<string, string> = {
 			'content-type': 'application/json; charset=utf-8',
 			'x-atc-event': m.state === 'resolved' ? 'alert.resolved' : 'alert.firing',
-			'x-atc-delivery': randomUUID(),
+			// the same id on every retry of this delivery: the receiver drops repeats by it
+			'x-atc-delivery': ctx.deliveryId ?? randomUUID(),
 			'x-atc-timestamp': timestamp
 		};
 		if (config.secret) headers['x-atc-signature-256'] = sign(config.secret, timestamp, raw);

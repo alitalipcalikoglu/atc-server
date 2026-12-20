@@ -1,0 +1,50 @@
+# Bildirimler: teslim kuralları
+
+Bu belge, panelin bildirimleri kanallara (e-posta, Telegram, webhook, ntfy, tarayıcı bildirimi) nasıl teslim ettiğini anlatır. Bildirim alan bir sistem yazıyorsanız buradaki kurallara göre tasarlayın.
+
+## Gönderim sırası
+
+- Her olay, eşleşen her kanal için bekleyen bir teslim kaydı olarak sıraya girer. Sıra dakikada bir işlenir.
+- Bir kanalda aynı anda 3'ten fazla bildirim bekliyorsa bunlar tek bir özet bildirimde birleştirilir.
+- Kanallar birbirini beklemez: aynı anda en fazla 4 gönderim yapılır. Takılan bir kanal sonraki turlarda yalnızca kendini bekletir. Dört gönderim birden takılırsa diğerleri bir gönderimin bitmesini ya da süresinin dolmasını bekler.
+- Bir kanalın kendi bildirimleri eskiden yeniye, birer birer gider. Başarısız olan bir bildirim yeniden denenmeyi beklerken daha yeni bildirimler ondan önce ulaşabilir; kesin sıra için `at` alanına bakın.
+- Tek bir gönderim en fazla 90 saniye sürebilir; webhook ve ntfy istekleri 10 saniyede yanıt bekler. Yanıt gelmezse gönderim başarısız sayılır ve yeniden denenir.
+- Yeniden deneme aralıkları: 1 dakika, 5 dakika, 15 dakika, 1 saat, 6 saat. Bundan sonra kayıt teslim edilemedi olarak kalır ve kanalın yanında hata gösterilir. "Yeniden dene" düğmesi kayıtları tekrar sıraya koyar.
+
+## En az bir kez teslim
+
+Teslim **en az bir kezdir**. Panel bir bildirimi gönderir, ardından gönderildi diye kaydeder. Bu iki adım arasında şunlar olursa aynı bildirim ikinci kez gönderilir:
+
+- Panel gönderimden hemen sonra yeniden başlar ya da durur.
+- Karşı taraf bildirimi alır ama süre dolmadan yanıt vermez (webhook için 10 saniye).
+- Karşı taraf bildirimi alır ama geçici bir hata kodu döner (5xx, 408, 429).
+
+Bunun karşılığında, kesinti yüzünden gönderilip gönderilmediği bilinmeyen bir bildirim atlanmaz. Webhook alıcısının döndüğü diğer 4xx kodları kalıcı hata sayılır ve yeniden denenmez; kayıt teslim edilemedi olarak görünür.
+
+### Tekrarları ayıklamak
+
+Her teslimin bir kimliği vardır. Kimlik, aynı teslimin her denemesinde aynı kalır:
+
+| Kanal | Kimlik nerede |
+|---|---|
+| Webhook | `X-ATC-Delivery` başlığı (UUID biçiminde) |
+| E-posta | `Message-ID` ve `X-ATC-Delivery` başlıkları |
+| Telegram, ntfy, tarayıcı | Kimlik taşınmaz; tekrar ender olarak görünebilir |
+
+Webhook alıcısı için öneri: son birkaç günün `X-ATC-Delivery` değerlerini saklayın. Daha önce gördüğünüz bir kimlik gelirse `200` dönün ve isteği işlemeyin. 2xx dışında bir yanıt başarısız sayılır.
+
+Kimlik ilk denemeden önce kaydedilir. Yeniden denemede aynı bildirimler aynı kimlikle gider; özet bildirimler de böyledir. Bu arada gelen yeni bildirimler eski özete eklenmez, ayrı bir teslim olur. Geçmişten silinen bir olay özetten de çıkar.
+
+### İmza
+
+Webhook'a gizli anahtar verildiyse her istekte `X-ATC-Signature-256` başlığı bulunur: `sha256=` ve ardından `HMAC-SHA256(anahtar, "<X-ATC-Timestamp>.<ham gövde>")` değerinin onaltılık yazımı. Doğrularken sabit zamanlı karşılaştırma kullanın ve çok eski zaman damgalarını reddedin.
+
+## E-posta (SMTP) şifrelemesi
+
+- **Doğrudan TLS** açıksa ya da port 465 ise bağlantı baştan TLS ile kurulur.
+- Diğer bütün portlarda (25 dahil) **STARTTLS zorunludur**. Sunucu STARTTLS sunmazsa e-posta gönderilmez ve kanal hata gösterir.
+- Sunucu sertifikası her zaman sunucu adına göre doğrulanır. En düşük TLS sürümü 1.2'dir.
+- **Şifresiz göndermeye izin ver** seçeneği varsayılan olarak kapalıdır. Yalnızca kullanıcı adı olmayan ve güvendiğiniz bir iç ağdaki aktarıcı için açın. Açıkken sunucu STARTTLS sunuyorsa yine kullanılır; sunmuyorsa e-posta düz metin olarak gider.
+- Kullanıcı adı girilmiş bir kanalda şifresiz gönderim seçilemez. Giriş bilgileri hiçbir zaman düz metin olarak gönderilmez.
+
+1.31.0 ve öncesinde port 25'te STARTTLS zorunlu değildi. Bu sürümden sonra STARTTLS sunmayan bir port 25 aktarıcısı kullanıyorsanız kanalı düzenleyip **Şifresiz göndermeye izin ver** seçeneğini açın.

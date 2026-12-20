@@ -288,6 +288,13 @@
       "when": 1797738843928,
       "tag": "0040_vpn_device_history",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1797741228567,
+      "tag": "0041_outbox_delivery_id",
+      "breakpoints": true
     }
   ]
 }

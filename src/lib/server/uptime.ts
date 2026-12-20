@@ -29,8 +29,21 @@ export type Prober = (check: UptimeCheckRow) => Promise<ProbeResult>;
 /** Failures in a row before a target counts as down (one lost request is not an outage). */
 /** Samples older than this are removed. */
 export const KEEP_DAYS = 30;
-/** Checks run side by side at most this many at once. */
-const PARALLEL = 6;
+/** Checks run side by side: this many normally... */
+export const UPTIME_PARALLEL = 6;
+/**
+ * ...and up to this many while a long queue waits (many targets, or targets that do not answer and
+ * hold a worker for their whole timeout). A probe in flight is one socket and a few kilobytes; the
+ * cap stays below the name lookup queue (MAX_WAITING_LOOKUPS), so a burst never fails a check
+ * because too many names wait.
+ */
+export const UPTIME_MAX_PARALLEL = 24;
+/** One more worker for every this many checks waiting or running, between the two limits. */
+const CHECKS_PER_WORKER = 5;
+
+/** How many checks may run at once with `backlog` checks queued or running. */
+export const uptimePoolSize = (backlog: number): number =>
+	Math.min(UPTIME_MAX_PARALLEL, Math.max(UPTIME_PARALLEL, Math.ceil(backlog / CHECKS_PER_WORKER)));
 /** A keyword is searched in the first part of the page only. */
 const KEYWORD_BYTES = 512 * 1024;
 
@@ -478,7 +491,7 @@ export const isDue = (
 		now.getTime() - Date.parse(row.lastAt) >= row.intervalMin * 60_000 - 5_000);
 
 /**
- * Checks waiting for a worker or running: PARALLEL workers take them in order. The pool outlives
+ * Checks waiting for a worker or running: a pool of workers (uptimePoolSize) takes them in order. The pool outlives
  * the minute task, so a slow target never makes the scheduler skip a minute for the others; a
  * check still queued or running is not queued again.
  */
@@ -490,7 +503,7 @@ let idle: Promise<void> = Promise.resolve();
 let wake: (() => void) | null = null;
 
 function pump(): void {
-	while (workers < PARALLEL && waiting.length > 0) {
+	while (workers < uptimePoolSize(workers + waiting.length) && waiting.length > 0) {
 		const q = waiting.shift()!;
 		workers++;
 		// read again: the row may have changed while it waited
