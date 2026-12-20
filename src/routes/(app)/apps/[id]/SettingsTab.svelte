@@ -7,7 +7,7 @@
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import { act } from '#lib/action-url.js';
-	import { emptyAppValues, type AppValues } from '#lib/apps.js';
+	import { emptyAppValues, type AppValues, type SourceValues } from '#lib/apps.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import AppFields from '../AppFields.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
@@ -26,7 +26,7 @@
 		vpn?: VpnAccessView | null;
 		quota?: QuotaStatus | null;
 		app: { id: string; name: string; user: string; dir: string };
-		settings: Omit<AppValues, 'sourceKind' | 'url' | 'branch'>;
+		settings: Omit<AppValues, keyof SourceValues>;
 		runtimes: readonly string[];
 		diskUsedBytes?: number | null;
 	} = $props();

@@ -96,16 +96,20 @@ describe('repository mirror', () => {
 		};
 		// stands in for github.com
 		const sync = () =>
-			execFileSync('bash', ['-c', MIRROR_SCRIPT, 'mirror', 'acme/shop', 'main'], {
-				cwd: mirror,
-				env: {
-					PATH: '/usr/bin:/bin',
-					HOME: '/nonexistent',
-					GIT_CONFIG_COUNT: '1',
-					GIT_CONFIG_KEY_0: `url.${remote}.insteadOf`,
-					GIT_CONFIG_VALUE_0: 'https://github.com/acme/shop.git'
+			execFileSync(
+				'bash',
+				['-c', MIRROR_SCRIPT, 'mirror', 'acme/shop', 'main', 'https://github.com', '0'],
+				{
+					cwd: mirror,
+					env: {
+						PATH: '/usr/bin:/bin',
+						HOME: '/nonexistent',
+						GIT_CONFIG_COUNT: '1',
+						GIT_CONFIG_KEY_0: `url.${remote}.insteadOf`,
+						GIT_CONFIG_VALUE_0: 'https://github.com/acme/shop.git'
+					}
 				}
-			});
+			);
 		commit('one');
 		sync();
 		const app = { GIT_CONFIG_GLOBAL: join(mirror, 'gitconfig') };

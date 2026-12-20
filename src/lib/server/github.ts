@@ -19,7 +19,7 @@ const MAX_PAGES = 5;
 const BODY_CAP = 8 * 1024 * 1024;
 const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
-export type GitHubErrorCode =
+export type GitHostErrorCode =
 	| 'unauthorized'
 	| 'forbidden'
 	| 'not_found'
@@ -30,9 +30,9 @@ export type GitHubErrorCode =
 	| 'client_id_unknown'
 	| 'device_flow_disabled'
 	| 'other';
-export class GitHubError extends Error {
+export class GitHostError extends Error {
 	constructor(
-		public readonly code: GitHubErrorCode,
+		public readonly code: GitHostErrorCode,
 		message: string,
 		public readonly status: number | null = null,
 		/** Seconds until the rate limit resets, when GitHub said so. */
@@ -41,7 +41,7 @@ export class GitHubError extends Error {
 		public readonly host = 'GitHub'
 	) {
 		super(message);
-		this.name = 'GitHubError';
+		this.name = 'GitHostError';
 	}
 }
 
@@ -84,11 +84,11 @@ export function parseNextLink(header: string | null): string | null {
 	return null;
 }
 
-/** Maps a non-2xx answer to a GitHubError (see research §1 and the decisions list). */
+/** Maps a non-2xx answer to a GitHostError (see research §1 and the decisions list). */
 export function errorFor(
 	res: Pick<SafeResponse, 'status' | 'headers' | 'text'>,
 	host = 'GitHub'
-): GitHubError {
+): GitHostError {
 	let message = `${host} API ${res.status}`;
 	try {
 		const body = JSON.parse(res.text) as {
@@ -113,22 +113,22 @@ export function errorFor(
 			: Number.isFinite(reset) && reset > 0
 				? Math.max(1, Math.round(reset - Date.now() / 1000))
 				: 60;
-		return new GitHubError('rate_limited', message, res.status, sec, host);
+		return new GitHostError('rate_limited', message, res.status, sec, host);
 	}
-	if (res.status === 401) return new GitHubError('unauthorized', message, 401, null, host);
-	if (res.status === 403) return new GitHubError('forbidden', message, 403, null, host);
-	if (res.status === 404) return new GitHubError('not_found', message, 404, null, host);
-	if (res.status === 422) return new GitHubError('validation', message, 422, null, host);
-	return new GitHubError('other', message, res.status, null, host);
+	if (res.status === 401) return new GitHostError('unauthorized', message, 401, null, host);
+	if (res.status === 403) return new GitHostError('forbidden', message, 403, null, host);
+	if (res.status === 404) return new GitHostError('not_found', message, 404, null, host);
+	if (res.status === 422) return new GitHostError('validation', message, 422, null, host);
+	return new GitHostError('other', message, res.status, null, host);
 }
 
 /** The JSON body; a cut or malformed answer is a client error, not a crash. */
 export function parseBody<T>(res: Pick<SafeResponse, 'text' | 'truncated'>): T {
-	if (res.truncated) throw new GitHubError('other', 'answer too large');
+	if (res.truncated) throw new GitHostError('other', 'answer too large');
 	try {
 		return JSON.parse(res.text) as T;
 	} catch {
-		throw new GitHubError('other', 'answer is not valid JSON');
+		throw new GitHostError('other', 'answer is not valid JSON');
 	}
 }
 
@@ -154,7 +154,7 @@ async function request(
 			{ hostSuffixes: ['api.github.com', 'github.com'] }
 		);
 	} catch (e) {
-		throw new GitHubError('network', e instanceof Error ? e.message : String(e));
+		throw new GitHostError('network', e instanceof Error ? e.message : String(e));
 	}
 }
 
@@ -219,7 +219,7 @@ const fakeTokenOk = (token: string) =>
 // ---- API ---------------------------------------------------------------------------------------
 export async function getUser(token: string): Promise<GhUser> {
 	if (fake()) {
-		if (!fakeTokenOk(token)) throw new GitHubError('unauthorized', 'Bad credentials', 401);
+		if (!fakeTokenOk(token)) throw new GitHostError('unauthorized', 'Bad credentials', 401);
 		const hubot = token === FAKE_TOKEN_2;
 		return {
 			login: hubot ? 'hubot' : 'octocat',
@@ -273,7 +273,7 @@ export async function listRepos(token: string): Promise<GhRepo[]> {
 export async function listBranches(token: string, fullName: string): Promise<GhBranch[]> {
 	if (fake()) {
 		if (!FAKE_REPOS.some((r) => r.fullName === fullName))
-			throw new GitHubError('not_found', 'Not Found', 404);
+			throw new GitHostError('not_found', 'Not Found', 404);
 		return fullName === 'octocat/workers'
 			? [
 					{ name: 'develop', protected: false },
@@ -307,7 +307,7 @@ export async function createPushHook(
 	hook: { url: string; secret: string }
 ): Promise<number> {
 	if (fake()) {
-		if (!fakeTokenOk(token)) throw new GitHubError('unauthorized', 'Bad credentials');
+		if (!fakeTokenOk(token)) throw new GitHostError('unauthorized', 'Bad credentials');
 		return ++fakeHookId;
 	}
 	const { data } = await json<{ id: number }>(token, `${API}/repos/${fullName}/hooks`, {
@@ -336,10 +336,10 @@ export async function deletePushHook(token: string, fullName: string, id: number
  */
 export function deviceCodeError(
 	res: Pick<SafeResponse, 'status' | 'headers' | 'text'>
-): GitHubError | null {
-	if (res.status === 404) return new GitHubError('client_id_unknown', 'unknown client ID', 404);
+): GitHostError | null {
+	if (res.status === 404) return new GitHostError('client_id_unknown', 'unknown client ID', 404);
 	if (/device_flow_disabled/.test(res.text))
-		return new GitHubError('device_flow_disabled', 'device flow is off', res.status);
+		return new GitHostError('device_flow_disabled', 'device flow is off', res.status);
 	return res.status === 200 ? null : errorFor(res);
 }
 
@@ -371,7 +371,7 @@ export async function requestDeviceCode(clientId: string): Promise<DeviceCode> {
 		error_description?: string;
 	};
 	if (d.error || !d.device_code || !d.user_code)
-		throw new GitHubError('other', d.error_description ?? d.error ?? 'device flow failed');
+		throw new GitHostError('other', d.error_description ?? d.error ?? 'device flow failed');
 	return {
 		deviceCode: d.device_code,
 		userCode: d.user_code,
@@ -417,6 +417,6 @@ export async function pollDeviceToken(
 		case 'slow_down':
 			return { state: 'pending', interval: d.interval ?? interval + 5 };
 		default:
-			throw new GitHubError('other', d.error ?? 'device flow failed');
+			throw new GitHostError('other', d.error ?? 'device flow failed');
 	}
 }

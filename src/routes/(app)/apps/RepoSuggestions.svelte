@@ -42,7 +42,7 @@
 	});
 
 	const ready = $derived(
-		values.sourceKind === 'github'
+		values.sourceKind === 'account'
 			? !!values.repo && !!values.branch
 			: !!values.url && !!values.branch
 	);
@@ -72,6 +72,7 @@
 			branch: values.branch,
 			accountId: values.accountId,
 			repo: values.repo,
+			submodules: values.submodules ? '1' : '0',
 			rootDir: values.rootDir
 		};
 		await verbs.run('inspect', fields, (data) => void take(data as unknown as Found), {

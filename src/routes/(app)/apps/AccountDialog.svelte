@@ -1,5 +1,5 @@
 <script lang="ts">
-	// "Add GitHub account": paste a personal access token, or run the OAuth device flow with the
+	// "Add account" (GitHub, GitLab, Gitea/Forgejo): paste a personal access token, or run the OAuth device flow with the
 	// user's own OAuth app (the panel shows the code, GitHub authorises, the server polls for the token).
 	import { onDestroy } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
@@ -12,14 +12,36 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import { act } from '#lib/action-url.js';
-	import type { DeviceState } from '#lib/git-accounts.js';
+	import {
+		GIT_PROVIDERS,
+		GITLAB_URL,
+		PROVIDER_NAMES,
+		type DeviceState,
+		type GitProvider
+	} from '#lib/git-accounts.js';
+	import SelectField from '#lib/components/app/SelectField.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import Muted from '#lib/components/app/Muted.svelte';
 
 	let { open = $bindable(false) }: { open: boolean } = $props();
 
 	type Mode = 'pat' | 'device';
-	let mode = $state<Mode>('pat');
+	let provider = $state<GitProvider>('github');
+	let baseUrl = $state('');
+	let picked = $state<Mode>('pat');
+	// only GitHub has the device flow
+	const mode = $derived(provider === 'github' ? picked : 'pat');
+	const providers = GIT_PROVIDERS.map((value) => ({ value, label: PROVIDER_NAMES[value] }));
+	const tokenHelp = {
+		github: m.git_accounts_token_help,
+		gitlab: m.git_accounts_token_help_gitlab,
+		gitea: m.git_accounts_token_help_gitea
+	};
+	function pickProvider(v: string): void {
+		provider = v as GitProvider;
+		baseUrl = provider === 'gitlab' ? GITLAB_URL : '';
+		reset();
+	}
 	let token = $state('');
 	let clientId = $state('');
 	type Session = { id: string; userCode: string; verificationUri: string };
@@ -95,17 +117,37 @@
 	}}
 >
 	{#snippet children(errors: Record<string, string>)}
-		<div>
-			<SegmentedControl
-				value={mode}
-				options={modes}
-				label={m.git_accounts_add_title()}
-				onchange={(v: Mode) => {
-					mode = v;
-					reset();
-				}}
+		<SelectField
+			id="git-account-provider"
+			name={mode === 'pat' ? 'provider' : undefined}
+			label={m.git_accounts_field_provider()}
+			options={providers}
+			bind:value={() => provider, pickProvider}
+		/>
+		{#if provider === 'github'}
+			<div>
+				<SegmentedControl
+					value={mode}
+					options={modes}
+					label={m.git_accounts_add_title()}
+					onchange={(v: Mode) => {
+						picked = v;
+						reset();
+					}}
+				/>
+			</div>
+		{:else}
+			<TextField
+				id="git-account-base-url"
+				name="baseUrl"
+				label={m.git_accounts_field_base_url()}
+				help={m.git_accounts_base_url_help()}
+				placeholder="https://git.example.com"
+				error={errors.baseUrl}
+				bind:value={baseUrl}
+				required
 			/>
-		</div>
+		{/if}
 		{#if mode === 'pat'}
 			<TextField
 				id="git-account-token"
@@ -113,7 +155,7 @@
 				type="password"
 				autocomplete="off"
 				label={m.git_accounts_field_token()}
-				help={m.git_accounts_token_help()}
+				help={tokenHelp[provider]()}
 				error={errors.token}
 				bind:value={token}
 				required

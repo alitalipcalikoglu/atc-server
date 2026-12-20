@@ -3,12 +3,14 @@
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
 	import CopyIcon from '@lucide/svelte/icons/copy';
-	import GithubIcon from '@lucide/svelte/icons/folder-git-2';
+	import RepoIcon from '@lucide/svelte/icons/folder-git-2';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
-	import type { DeploySource } from '#lib/apps.js';
+	import SourceFields from '#lib/components/app/SourceFields.svelte';
+	import { sourceValues, type DeploySource } from '#lib/apps.js';
+	import type { AccountOption } from '#lib/git-accounts.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { copyText } from '#lib/clipboard.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
@@ -18,18 +20,24 @@
 
 	let {
 		source,
+		accounts,
 		description,
-		idPrefix
+		idPrefix,
+		folder = false
 	}: {
 		source: DeploySource;
+		/** Accounts a repository can be picked from. */
+		accounts: readonly AccountOption[];
+		/** Asks which folder of the repository is published (sites). */
+		folder?: boolean;
 		description: string;
 		/** Distinguishes element ids when the card appears on several pages. */
 		idPrefix: string;
 	} = $props();
 
 	const git = $derived(source?.kind === 'git' ? source : null);
-	let url = $state(untrack(() => (source?.kind === 'git' ? source.url : '')));
-	let branch = $state(untrack(() => (source?.kind === 'git' ? source.branch : 'main')));
+	let values = $state(untrack(() => sourceValues(source)));
+	let folderValue = $state(untrack(() => git?.folder ?? ''));
 	const send = new FormSubmit({ onok: () => toast.success(m.sites_source_saved()) });
 
 	async function copyKey(key: string): Promise<void> {
@@ -51,28 +59,22 @@
 	<form
 		method="POST"
 		action={act('source')}
-		class="grid min-w-0 gap-4 sm:grid-cols-[2fr_1fr]"
+		class="flex min-w-0 flex-col gap-4"
 		use:enhance={send.enhance}
 	>
-		<div class="sm:col-span-2"><FormError message={send.error ?? undefined} /></div>
-		<TextField
-			id="{idPrefix}-source-url"
-			name="url"
-			label={m.sites_source_url()}
-			help={m.sites_source_url_help()}
-			error={send.fieldErrors.url}
-			bind:value={url}
-			required
-		/>
-		<TextField
-			id="{idPrefix}-source-branch"
-			name="branch"
-			label={m.sites_source_branch()}
-			error={send.fieldErrors.branch}
-			bind:value={branch}
-			required
-		/>
-		<div class="sm:col-span-2">
+		<FormError message={send.error ?? undefined} />
+		<SourceFields bind:values {accounts} errors={send.fieldErrors} idPrefix="{idPrefix}-source" />
+		{#if folder}
+			<TextField
+				id="{idPrefix}-source-folder"
+				name="folder"
+				label={m.sites_source_folder()}
+				help={m.sites_source_folder_help()}
+				error={send.fieldErrors.folder}
+				bind:value={folderValue}
+			/>
+		{/if}
+		<div>
 			<LoadingButton type="submit" variant="secondary" class="tap" loading={send.busy}>
 				{m.sites_source_save()}
 			</LoadingButton>
@@ -81,14 +83,18 @@
 	{#if git?.repo}
 		<div class="flex min-w-0 flex-wrap items-center gap-2 text-sm" data-testid="source-repo">
 			<span class="text-muted-foreground">{m.apps_source_repo()}</span>
-			<a
-				class="tap inline-flex items-center gap-1 font-medium hover:underline"
-				href="https://github.com/{git.repo}"
-				target="_blank"
-				rel="noopener"
-			>
-				<GithubIcon class="size-4" />{git.repo}
-			</a>
+			{#if git.webUrl}
+				<a
+					class="tap inline-flex min-w-0 items-center gap-1 font-medium break-all hover:underline"
+					href={git.webUrl}
+					target="_blank"
+					rel="noopener"
+				>
+					<RepoIcon class="size-4 shrink-0" />{git.repo}
+				</a>
+			{:else}
+				<span class="font-medium break-all">{git.repo}</span>
+			{/if}
 		</div>
 	{/if}
 	{#if git?.publicKey}

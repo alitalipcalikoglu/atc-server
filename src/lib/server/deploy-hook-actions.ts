@@ -15,7 +15,7 @@ import {
 	rotateSecret,
 	type HookResult
 } from '#lib/server/deploy-hooks.js';
-import { githubMessage } from '#lib/server/git-account-actions.js';
+import { gitMessage } from '#lib/server/git-account-actions.js';
 import * as m from '#lib/paraglide/messages.js';
 
 /** What the card shows; the secret is never part of it. */
@@ -76,7 +76,7 @@ export function deployHookActions(
 			try {
 				await removeFromGitHub(kind, id, source);
 			} catch (err) {
-				return { kind: 'hookDisable', ok: false, error: githubMessage(err) };
+				return { kind: 'hookDisable', ok: false, error: gitMessage(err) };
 			}
 			disableHook(kind, id);
 			log(event, 'disable', id);
@@ -93,7 +93,7 @@ export function deployHookActions(
 				try {
 					await installOnGitHub(kind, id, event.url.origin);
 				} catch (err) {
-					return { kind: 'hookRotate', ok: false, error: githubMessage(err) };
+					return { kind: 'hookRotate', ok: false, error: gitMessage(err) };
 				}
 			}
 			log(event, 'rotate', id);
@@ -113,7 +113,7 @@ export function deployHookActions(
 			try {
 				await installOnGitHub(kind, id, event.url.origin);
 			} catch (err) {
-				return { kind: 'hookGitHub', ok: false, error: githubMessage(err) };
+				return { kind: 'hookGitHub', ok: false, error: gitMessage(err) };
 			}
 			log(event, 'github', id);
 			return { kind: 'hookGitHub', ok: true };

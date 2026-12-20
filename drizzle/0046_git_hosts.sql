@@ -1,0 +1,1 @@
+ALTER TABLE `git_account` ADD `base_url` text DEFAULT 'https://github.com' NOT NULL;

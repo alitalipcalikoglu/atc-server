@@ -10,8 +10,10 @@ export const PROVIDER_NAMES: Record<GitProvider, string> = {
 export const GITHUB_URL = 'https://github.com';
 export const GITLAB_URL = 'https://gitlab.com';
 
+export type AccountOption = { id: string; login: string; provider: GitProvider; baseUrl: string };
+
 /** How an account reads in a list: the server only where it is not the well-known one. */
-export const accountLabel = (a: { login: string; provider: GitProvider; baseUrl: string }) =>
+export const accountLabel = (a: Omit<AccountOption, 'id'>) =>
 	a.provider === 'github' ? a.login : `${a.login} (${new URL(a.baseUrl).host})`;
 
 export type GitAccountView = {

@@ -314,7 +314,16 @@ describe('runDeploy', () => {
 		const steps = calls
 			.filter((c) => c.op === 'job.runSteps')
 			.flatMap((c) => (c.params as { steps: { name: string }[] }).steps.map((s) => s.name));
-		expect(steps.slice(0, 6)).toEqual(['clone', 'commit', 'env-file', 'install', 'build', 'prune']);
+		expect(steps.slice(0, 8)).toEqual([
+			'clone',
+			'commit',
+			'submodules',
+			'inspect',
+			'env-file',
+			'install',
+			'build',
+			'prune'
+		]);
 		const start = calls.find((c) => c.op === 'pm2.start')!.params as {
 			env: Record<string, string>;
 			interpreter: string;
@@ -450,13 +459,15 @@ describe('runDeploy', () => {
 			.map((c) => (c.params as { steps: { name: string; args: string[] }[] }).steps);
 		expect(runs.map((r) => r[0].name)).toEqual([
 			'clone',
+			'submodules',
+			'inspect',
 			'shared',
 			'env-file',
 			'install',
 			'link',
 			'prune'
 		]);
-		const script = runs[1][0].args[1];
+		const script = runs[3][0].args[1];
 		expect(script).toContain("for p in 'uploads' 'prisma/app.db'; do");
 		expect(script).toContain("s='/srv/apps/shop'/shared/$p");
 		expect(script).toContain('ln -sfn "$s" "$r"');

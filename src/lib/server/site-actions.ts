@@ -18,6 +18,7 @@ import { invalid as refused, startAudited, type Outcome } from '#lib/server/acti
 import { domainSchema } from '#lib/server/caddy/config.js';
 import { panelDomainInput, setPanelDomain } from '#lib/server/panel-domain.js';
 import { provisionSite, siteDir, siteSource } from '#lib/server/site-deploy.js';
+import { removeMirror, siteMirrorId } from '#lib/server/git-access.js';
 import { dropHook } from '#lib/server/deploy-hooks.js';
 import {
 	applyCaddy,
@@ -287,6 +288,7 @@ export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome
 					await dropHook('site', previous.id, siteSource(previous));
 					// The files go last: a refused config keeps the site and its releases. A proxy or app site
 					// may have been static before, so this does not depend on the kind; most have no directory.
+					await removeMirror(siteMirrorId(previous.id), agent);
 					emit(`deleting ${siteDir(previous.id)}`);
 					await agent
 						.call(

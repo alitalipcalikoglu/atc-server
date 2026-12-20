@@ -18,7 +18,7 @@ import {
 	startDeviceFlow,
 	summarizeAccount
 } from './git-accounts.js';
-import { FAKE_TOKEN, GitHubError } from './github.js';
+import { FAKE_TOKEN, GitHostError } from './github.js';
 
 function freshDb() {
 	const db = createDb(':memory:');
@@ -39,7 +39,7 @@ describe('git accounts (fake GitHub)', () => {
 		const db = freshDb();
 		await expect(
 			addGitAccount({ token: 'ghp_' + 'x'.repeat(30), kind: 'pat' }, db)
-		).rejects.toBeInstanceOf(GitHubError);
+		).rejects.toBeInstanceOf(GitHostError);
 		const row = await addGitAccount({ token: FAKE_TOKEN, kind: 'pat' }, db);
 		expect(row).toMatchObject({ id: 'octocat', login: 'octocat', scopes: 'repo', status: 'ok' });
 		expect(row.tokenEnc).not.toContain(FAKE_TOKEN);

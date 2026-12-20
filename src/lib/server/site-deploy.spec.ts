@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createDb, runMigrations } from './db/index.js';
 import { listDeploys } from './apps.js';
-import { createSite, siteInput } from './sites.js';
+import { createSite, getSite, siteInput } from './sites.js';
+import { gitAccount } from './db/schema.js';
+import { encryptSecret } from './crypto.js';
 import { currentSiteRelease, runSiteDeploy, setSiteSource, siteSource } from './site-deploy.js';
 import type { AgentLike } from './deploy.js';
 
@@ -11,7 +13,12 @@ function freshDb() {
 	return db;
 }
 
-function fakeAgent(failStep?: string, links: { path: string; target: string }[] = []) {
+function fakeAgent(
+	failStep?: string,
+	links: { path: string; target: string }[] = [],
+	/** Folders of the release that are links. */
+	linked: Record<string, string> = {}
+) {
 	const calls: { op: string; params: Record<string, unknown> }[] = [];
 	const agent: AgentLike = {
 		call: ((
@@ -35,6 +42,11 @@ function fakeAgent(failStep?: string, links: { path: string; target: string }[] 
 				});
 				return Promise.resolve({ ok, steps });
 			}
+			if (op === 'fs.stat') return Promise.resolve({ type: 'dir' });
+			if (op === 'fs.realpath')
+				return Promise.resolve({
+					paths: (params.paths as string[]).map((p) => linked[p.split('/').at(-1)!] ?? p)
+				});
 			if (op === 'fs.strayLinks') return Promise.resolve({ links });
 			if (op === 'fs.extract') return Promise.resolve({ ok: true, entries: 2, bytes: 5 });
 			return Promise.resolve({ ok: true });
@@ -75,6 +87,73 @@ describe('static site deploys', () => {
 		expect(jobs.every((j) => j.user === 'caddy')).toBe(true);
 		expect((jobs[0].steps as { name: string }[]).map((s) => s.name)).toEqual(['clone', 'commit']);
 		expect(currentSiteRelease('blog', db)).toBe('/srv/sites/blog/releases/20261214-160000');
+	});
+	it('publishes a folder of an account repository; an older release keeps its own', async () => {
+		const db = freshDb();
+		const at = now().toISOString();
+		db.insert(gitAccount)
+			.values({
+				id: 'ada',
+				provider: 'gitlab',
+				baseUrl: 'https://git.test:8443',
+				login: 'ada',
+				tokenEnc: encryptSecret('glpat-secret'),
+				tokenKind: 'pat',
+				status: 'ok',
+				createdAt: at,
+				updatedAt: at
+			})
+			.run();
+		createSite(siteInput.parse({ name: 'Blog', domains: 'blog.test', kind: 'static' }), db);
+		const source = {
+			kind: 'git',
+			url: 'https://git.test:8443/team/web/blog.git',
+			branch: 'main',
+			accountId: 'ada',
+			repo: 'team/web/blog'
+		} as const;
+		setSiteSource('blog', { ...source, folder: 'docs/out' }, db);
+		const first = fakeAgent();
+		const release = '/srv/sites/blog/releases/20261214-160000';
+		const out = await runSiteDeploy(
+			getSite('blog', db)!,
+			{ kind: 'git', actor: 'a' },
+			{ agent: first.agent, db, now }
+		);
+		expect(out).toMatchObject({ status: 'ok', releaseDir: release });
+		type Run = { user: string; cwd: string; steps: { name: string; args: string[] }[] };
+		const runs = (calls: typeof first.calls) =>
+			calls.filter((c) => c.op === 'job.runSteps').map((c) => c.params as unknown as Run);
+		// the token stays with the panel's user, in a folder no app can be named after
+		const token = Buffer.from('oauth2:glpat-secret').toString('base64');
+		const holders = runs(first.calls).filter((r) => JSON.stringify(r).includes(token));
+		expect(holders.map((r) => r.cwd)).toEqual(['/srv/atc-git/site.blog']);
+		expect(holders[0].user).not.toBe('caddy');
+		const target = (calls: typeof first.calls) =>
+			runs(calls)
+				.flatMap((r) => r.steps)
+				.find((s) => s.name === 'link')!.args[1];
+		expect(target(first.calls)).toBe(`${release}/docs/out`);
+
+		setSiteSource('blog', source, db);
+		const back = fakeAgent();
+		await runSiteDeploy(
+			getSite('blog', db)!,
+			{ kind: 'rollback', actor: 'a', releaseDir: release },
+			{ agent: back.agent, db, now }
+		);
+		expect(target(back.calls)).toBe(`${release}/docs/out`);
+
+		// a folder that is a link to somewhere else is not published
+		setSiteSource('blog', { ...source, folder: 'etc' }, db);
+		const linked = fakeAgent(undefined, [], { etc: '/etc' });
+		const refused = await runSiteDeploy(
+			getSite('blog', db)!,
+			{ kind: 'git', actor: 'a' },
+			{ agent: linked.agent, db, now: () => new Date('2026-12-14T17:00:00Z') }
+		);
+		expect(refused.status).toBe('failed');
+		expect(refused.error).toContain('etc');
 	});
 	// regression (audit): a link to a file of the server was published with the site
 	it('does not publish a release with links that lead out of it', async () => {

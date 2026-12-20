@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { act } from '#lib/action-url.js';
 	import { toast } from 'svelte-sonner';
-	import GithubIcon from '@lucide/svelte/icons/folder-git-2';
+	import RepoIcon from '@lucide/svelte/icons/folder-git-2';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
@@ -10,7 +10,7 @@
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { formatDateTime } from '#lib/format.js';
-	import type { GitAccountView } from '#lib/git-accounts.js';
+	import { accountLabel, type GitAccountView } from '#lib/git-accounts.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import AddButton from '#lib/components/app/AddButton.svelte';
@@ -39,7 +39,7 @@
 </script>
 
 {#snippet accountsColAccountCell(a: GitAccountView)}
-	<RowTitle name={a.login} href="https://github.com/{a.login}" external icon={GithubIcon}>
+	<RowTitle name={accountLabel(a)} href="{a.baseUrl}/{a.login}" external icon={RepoIcon}>
 		<span data-testid="account-status" data-status={a.status}>
 			<StatusBadge
 				tone={a.status === 'ok' ? 'ok' : 'err'}
@@ -84,12 +84,12 @@
 		testid="git-accounts"
 		items={accounts}
 		empty={{
-			icon: GithubIcon,
+			icon: RepoIcon,
 			title: m.git_accounts_empty_title(),
 			description: m.git_accounts_empty_desc()
 		}}
 		{query}
-		match={(a: GitAccountView) => [a.login, a.name]}
+		match={(a: GitAccountView) => [a.login, a.name, a.baseUrl]}
 		rowKey={(a: GitAccountView) => a.id}
 		row={(a: GitAccountView) => ({ 'data-testid': 'git-account-row', 'data-login': a.login })}
 		columns={[

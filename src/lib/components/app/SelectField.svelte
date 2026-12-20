@@ -14,7 +14,8 @@
 		placeholder = ''
 	}: {
 		id: string;
-		name: string;
+		/** Left out when the choice is only the form's own. */
+		name?: string;
 		label: string;
 		options: readonly { value: string; label: string }[];
 		value?: string;
@@ -29,7 +30,7 @@
 
 <div class="flex min-w-0 flex-col gap-1.5">
 	<Label for={id}>{label}</Label>
-	<input type="hidden" {name} {value} />
+	{#if name}<input type="hidden" {name} {value} />{/if}
 	<Select.Root type="single" bind:value={() => value, (v) => (value = v)}>
 		<Select.Trigger {id} class="tap w-full" aria-invalid={error ? true : undefined}>
 			{#if current}{current}{:else}<span class="text-muted-foreground">{placeholder}</span>{/if}

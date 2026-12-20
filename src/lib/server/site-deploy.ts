@@ -22,6 +22,8 @@ import {
 	type DeployKind,
 	type DeployOutcome
 } from '#lib/server/deploy.js';
+import { accountAccess, siteMirrorId, syncMirror } from '#lib/server/git-access.js';
+import { fetchExtras } from '#lib/server/git-fetch.js';
 import { HIDE } from '#lib/server/caddy/config.js';
 import { SITES_DIR, type SiteRow } from '#lib/server/sites.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -50,6 +52,24 @@ export function currentSiteRelease(id: string, db: Db = getDb()): string | null 
 		.orderBy(desc(deploy.id))
 		.get();
 	return row?.releaseDir ?? null;
+}
+
+/** The folder of the repository a release of the site was deployed with. */
+function releaseFolder(id: string, releaseDir: string, db: Db): string {
+	const row = db
+		.select({ rootDir: deploy.rootDir })
+		.from(deploy)
+		.where(
+			and(
+				eq(deploy.targetKind, 'site'),
+				eq(deploy.targetId, id),
+				eq(deploy.releaseDir, releaseDir),
+				eq(deploy.status, 'ok')
+			)
+		)
+		.orderBy(deploy.id)
+		.get();
+	return row?.rootDir ?? '';
 }
 
 export async function provisionSite(row: SiteRow, agent: AgentLike = realAgent): Promise<void> {
@@ -120,6 +140,13 @@ export async function runSiteDeploy(
 	};
 	const releaseDir =
 		opts.kind === 'rollback' ? opts.releaseDir! : `${dir}/releases/${releaseName(now())}`;
+	// an older release publishes the folder it was deployed with, whatever the site uses now
+	const folder =
+		opts.kind === 'rollback'
+			? releaseFolder(row.id, releaseDir, db)
+			: opts.kind === 'git' && source?.kind === 'git'
+				? (source.folder ?? '')
+				: '';
 	const [inserted] = db
 		.insert(deploy)
 		.values({
@@ -130,6 +157,7 @@ export async function runSiteDeploy(
 			actor: opts.actor,
 			startedAt: now().toISOString(),
 			releaseDir,
+			rootDir: folder,
 			ref: source?.kind === 'git' ? source.branch : null
 		})
 		.returning({ id: deploy.id })
@@ -143,20 +171,39 @@ export async function runSiteDeploy(
 		emit(`== deploy ${opts.kind} -> ${releaseDir}`);
 		if (opts.kind === 'git') {
 			if (!source || source.kind !== 'git') throw new Error('site has no git source');
-			commit = await runSteps('deploy', cloneSteps(source, releaseDir), {
-				GIT_SSH_COMMAND: gitSshCommand(dir)
-			});
+			const access = accountAccess(source, db);
+			const gitEnv = access
+				? await syncMirror(
+						{ id: siteMirrorId(row.id), user: SITE_USER },
+						access,
+						source.branch,
+						agent,
+						(user, at) => makeStepRunner({ agent, user, dir: at, emit, signal: opts.signal }),
+						emit
+					)
+				: { GIT_SSH_COMMAND: gitSshCommand(dir) };
+			const from = access ? { url: access.url, branch: source.branch } : source;
+			commit = await runSteps('deploy', cloneSteps(from, releaseDir), gitEnv);
+			await fetchExtras(agent, runSteps, releaseDir, gitEnv, emit);
 		} else if (opts.kind === 'archive') {
 			if (!opts.archivePath) throw new Error('archive path missing');
 			await extractArchive(agent, opts.archivePath, releaseDir, SITE_USER, emit, opts.signal);
 		} else {
 			emit(`-- rollback to ${releaseDir}`);
 		}
-		await assertOwnFiles(agent, releaseDir);
+		const published = folder ? `${releaseDir}/${folder}` : releaseDir;
+		if (folder) {
+			// a link on the way there would put another folder of the server on the site
+			const { paths } = await agent.call('fs.realpath', { paths: [releaseDir, published] });
+			const st = await agent.call('fs.stat', { path: published }).catch(() => null);
+			if (st?.type !== 'dir' || paths[1] !== `${paths[0]}/${folder}`)
+				throw new Error(m.sites_error_folder_missing({ folder }));
+		}
+		await assertOwnFiles(agent, published);
 		if (opts.signal?.aborted) throw new Error('stopped');
 		// from here on it is live: the last steps are not cut in the middle
 		const unbroken = makeStepRunner({ agent, user: SITE_USER, dir, emit });
-		await unbroken('switch', switchSteps(dir, releaseDir));
+		await unbroken('switch', switchSteps(dir, published));
 		if (opts.kind !== 'rollback')
 			await unbroken('prune', [
 				pruneStep(getMaintenance(db).appReleases, failedReleases('site', row.id, releaseDir, db))

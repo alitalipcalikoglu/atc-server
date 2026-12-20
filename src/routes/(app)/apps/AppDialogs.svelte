@@ -7,6 +7,7 @@
 	import { act } from '#lib/action-url.js';
 	import { emptyAppValues, type ActiveApp, type AppValues } from '#lib/apps.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import type { AccountOption } from '#lib/git-accounts.js';
 	import AppFields from './AppFields.svelte';
 	import { href } from '#lib/href.js';
 	import { dialogsOf } from '#lib/dialogs.js';
@@ -20,7 +21,7 @@
 		quota?: QuotaStatus | null;
 		active: ActiveApp;
 		runtimes: readonly string[];
-		accounts: readonly { id: string; login: string }[];
+		accounts: readonly AccountOption[];
 	} = $props();
 
 	let values = $state<AppValues>(emptyAppValues());
@@ -32,7 +33,7 @@
 			values = emptyAppValues();
 			// with an account on file the repository picker is the first choice
 			if (accounts.length) {
-				values.sourceKind = 'github';
+				values.sourceKind = 'account';
 				values.accountId = accounts[0].id;
 			}
 		});

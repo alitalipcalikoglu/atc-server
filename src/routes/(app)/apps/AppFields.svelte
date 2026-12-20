@@ -2,14 +2,10 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import SizeField from '#lib/components/app/SizeField.svelte';
 	import { formatBytes } from '#lib/format.js';
-	import { untrack } from 'svelte';
-	import { track } from '#lib/loading.svelte.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
-	import ComboboxField from '#lib/components/app/ComboboxField.svelte';
 	import FieldGroup from '#lib/components/app/FieldGroup.svelte';
 	import NumberField from '#lib/components/app/NumberField.svelte';
-	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import TextareaField from '#lib/components/app/TextareaField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
@@ -17,7 +13,8 @@
 	import Disclosure from '#lib/components/app/Disclosure.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { diskLimitMb, type AppValues } from '#lib/apps.js';
-	import type { BranchOption, RepoOption } from '#lib/git-accounts.js';
+	import type { AccountOption } from '#lib/git-accounts.js';
+	import SourceFields from '#lib/components/app/SourceFields.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 	import QuotaDialog from '#lib/components/disk/QuotaDialog.svelte';
 	import type { QuotaStatus } from '#lib/server/disk-quota.js';
@@ -41,8 +38,8 @@
 		values: AppValues;
 		/** Installed Node versions. */
 		runtimes: readonly string[];
-		/** GitHub accounts a repository can be picked from (create mode). */
-		accounts?: readonly { id: string; login: string }[];
+		/** Accounts a repository can be picked from (create mode). */
+		accounts?: readonly AccountOption[];
 		errors?: Record<string, string>;
 		/** Distinguishes element ids when two forms can be on screen. */
 		idPrefix: string;
@@ -63,77 +60,6 @@
 			: undefined;
 	});
 
-	const sourceOptions = $derived([
-		...(accounts.length ? [{ value: 'github' as const, label: m.apps_source_github() }] : []),
-		{ value: 'git' as const, label: m.apps_source_git() },
-		{ value: 'archive' as const, label: m.apps_source_archive() }
-	]);
-	const accountOptions = $derived(accounts.map((a) => ({ value: a.id, label: a.login })));
-
-	// GitHub source: the repositories of the picked account, then the branches of the picked repository
-	let repos = $state<RepoOption[]>([]);
-	let branches = $state<BranchOption[]>([]);
-	let loadingRepos = $state(false);
-	let loadingBranches = $state(false);
-	let githubError = $state<string | null>(null);
-	const repoOptions = $derived(
-		repos.map((r) => ({
-			value: r.fullName,
-			label: r.fullName,
-			hint: r.private ? m.apps_field_repo_private() : undefined
-		}))
-	);
-	const branchOptions = $derived(branches.map((b) => ({ value: b.name, label: b.name })));
-
-	// the account may be preselected by the dialog: load its repositories whenever it changes
-	let loadedFor = '';
-	$effect(() => {
-		const accountId = values.sourceKind === 'github' ? values.accountId : '';
-		if (accountId === loadedFor) return;
-		loadedFor = accountId;
-		untrack(() => void loadRepos(accountId));
-	});
-
-	async function loadRepos(accountId: string): Promise<void> {
-		repos = [];
-		branches = [];
-		values.repo = '';
-		githubError = null;
-		if (!accountId) return;
-		loadingRepos = true;
-		try {
-			const res = await track(fetch(`/api/git/repos?account=${encodeURIComponent(accountId)}`));
-			const data = (await res.json()) as { repos?: RepoOption[]; error?: string };
-			if (!res.ok || !data.repos) githubError = data.error ?? m.apps_error_invalid();
-			else repos = data.repos;
-		} catch {
-			githubError = m.apps_error_invalid();
-		} finally {
-			loadingRepos = false;
-		}
-	}
-	async function loadBranches(fullName: string): Promise<void> {
-		branches = [];
-		githubError = null;
-		const repo = repos.find((r) => r.fullName === fullName);
-		if (!repo) return;
-		values.branch = repo.defaultBranch;
-		loadingBranches = true;
-		try {
-			const res = await track(
-				fetch(
-					`/api/git/branches?account=${encodeURIComponent(values.accountId)}&repo=${encodeURIComponent(fullName)}`
-				)
-			);
-			const data = (await res.json()) as { branches?: BranchOption[]; error?: string };
-			if (!res.ok || !data.branches) githubError = data.error ?? m.apps_error_invalid();
-			else branches = data.branches;
-		} catch {
-			githubError = m.apps_error_invalid();
-		} finally {
-			loadingBranches = false;
-		}
-	}
 	const startOptions = [
 		{ value: 'auto' as const, label: m.apps_start_auto() },
 		{ value: 'script' as const, label: m.apps_start_script() },
@@ -208,85 +134,7 @@
 		</div>
 		<div class={['flex min-w-0 flex-col gap-4', cols === 2 && 'sm:col-span-2']}>
 			{#if mode === 'create'}
-				<div class="flex min-w-0 flex-col gap-1.5">
-					<span class="text-sm leading-none font-medium">{m.apps_field_source()}</span>
-					<input type="hidden" name="sourceKind" value={values.sourceKind} />
-					<div>
-						<SegmentedControl
-							value={values.sourceKind}
-							options={sourceOptions}
-							label={m.apps_field_source()}
-							onchange={(v: 'git' | 'github' | 'archive') => (values.sourceKind = v)}
-						/>
-					</div>
-					{#if values.sourceKind === 'archive'}
-						<Muted>{m.apps_source_archive_help()}</Muted>
-					{:else if values.sourceKind === 'github'}
-						<Muted>{m.apps_source_github_help()}</Muted>
-					{/if}
-				</div>
-				{#if values.sourceKind === 'github'}
-					<SelectField
-						id="{idPrefix}-account"
-						name="accountId"
-						label={m.apps_field_account()}
-						options={accountOptions}
-						error={errors.accountId}
-						bind:value={values.accountId}
-					/>
-					<ComboboxField
-						id="{idPrefix}-repo"
-						name="repo"
-						label={m.apps_field_repo()}
-						options={repoOptions}
-						placeholder={m.apps_field_repo_placeholder()}
-						emptyText={m.apps_field_repo_empty()}
-						loadingText={m.apps_field_repo_loading()}
-						loading={loadingRepos}
-						disabled={!values.accountId}
-						error={errors.repo ?? githubError ?? undefined}
-						bind:value={values.repo}
-						onchange={(v: string) => void loadBranches(v)}
-					/>
-					{#if branches.length > 0}
-						<SelectField
-							id="{idPrefix}-branch"
-							name="branch"
-							label={m.sites_source_branch()}
-							options={branchOptions}
-							error={errors.branch}
-							bind:value={values.branch}
-						/>
-					{:else}
-						<TextField
-							id="{idPrefix}-branch"
-							name="branch"
-							label={m.sites_source_branch()}
-							placeholder={loadingBranches ? m.apps_field_branch_loading() : undefined}
-							error={errors.branch}
-							bind:value={values.branch}
-							required
-						/>
-					{/if}
-				{:else if values.sourceKind === 'git'}
-					<TextField
-						id="{idPrefix}-url"
-						name="url"
-						label={m.sites_source_url()}
-						help={m.sites_source_url_help()}
-						error={errors.url}
-						bind:value={values.url}
-						required
-					/>
-					<TextField
-						id="{idPrefix}-branch"
-						name="branch"
-						label={m.sites_source_branch()}
-						error={errors.branch}
-						bind:value={values.branch}
-						required
-					/>
-				{/if}
+				<SourceFields bind:values {accounts} {errors} {idPrefix} archive />
 			{/if}
 			<TextField
 				id="{idPrefix}-root-dir"

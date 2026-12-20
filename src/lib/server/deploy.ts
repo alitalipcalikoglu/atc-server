@@ -882,6 +882,7 @@ export async function runDeploy(
 				: { GIT_SSH_COMMAND: gitSshCommand(row.dir) };
 			const from = { url: access?.url ?? source.url, branch: source.branch };
 			commit = await runSteps('deploy', cloneSteps(from, releaseDir), gitEnv);
+			await fetchExtras(d.agent, runSteps, releaseDir, gitEnv, emit);
 		} else if (opts.kind === 'archive') {
 			if (!opts.archivePath) throw new Error('archive path missing');
 			await extractArchive(d.agent, opts.archivePath, releaseDir, row.user, emit, opts.signal);

@@ -106,8 +106,14 @@ export type DeploySource =
 			url: string;
 			branch: string;
 			publicKey: string;
-			/** `owner/name` when the repository was picked from a GitHub account. */
+			/** `owner/name` when the repository was picked from an account. */
 			repo?: string | null;
+			accountId?: string | null;
+			submodules?: boolean;
+			/** Page of the repository on the account's server. */
+			webUrl?: string | null;
+			/** Folder of the repository a site publishes; empty = all of it. */
+			folder?: string;
 	  }
 	| { kind: 'archive' }
 	| null;
@@ -161,13 +167,38 @@ export const startValues = (row: {
 	staticDir: row.staticDir
 });
 
-export type AppValues = {
-	name: string;
-	sourceKind: 'git' | 'github' | 'archive';
+/** Where the files come from, as the forms ask for it (SourceFields.svelte). */
+export type SourceValues = {
+	sourceKind: 'git' | 'account' | 'archive';
 	url: string;
 	branch: string;
 	accountId: string;
 	repo: string;
+	/** Private submodules are read with the account too. */
+	submodules: boolean;
+};
+export const emptySourceValues = (): SourceValues => ({
+	sourceKind: 'git',
+	url: '',
+	branch: 'main',
+	accountId: '',
+	repo: '',
+	submodules: false
+});
+export const sourceValues = (source: DeploySource): SourceValues =>
+	source?.kind !== 'git'
+		? emptySourceValues()
+		: {
+				sourceKind: source.accountId ? 'account' : 'git',
+				url: source.accountId ? '' : source.url,
+				branch: source.branch,
+				accountId: source.accountId ?? '',
+				repo: source.repo ?? '',
+				submodules: source.submodules === true
+			};
+
+export type AppValues = SourceValues & {
+	name: string;
 	/** Folder of the repository the app lives in; empty = its top. */
 	rootDir: string;
 	startMode: StartMode;
@@ -193,11 +224,7 @@ export type AppValues = {
 
 export const emptyAppValues = (): AppValues => ({
 	name: '',
-	sourceKind: 'git',
-	url: '',
-	branch: 'main',
-	accountId: '',
-	repo: '',
+	...emptySourceValues(),
 	rootDir: '',
 	startMode: 'auto',
 	startCommand: '',

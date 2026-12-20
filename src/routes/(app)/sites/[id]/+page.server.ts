@@ -3,7 +3,7 @@ import { vpnAccess } from '#lib/server/vpn/view.js';
 import { z } from 'zod';
 import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { branchName, gitUrl, listApps, listDeploySummaries } from '#lib/server/apps.js';
+import { listApps, listDeploySummaries } from '#lib/server/apps.js';
 import { startDeploy } from '#lib/server/deploy-jobs.js';
 import { parseForm } from '#lib/server/forms.js';
 import { JobConflictError } from '#lib/server/jobs.js';
@@ -23,6 +23,17 @@ import * as m from '#lib/paraglide/messages.js';
 import { deployHookActions, hookView } from '#lib/server/deploy-hook-actions.js';
 import { rulesView } from '#lib/server/site-rules.js';
 import { siteRulesActions } from '#lib/server/site-rules-actions.js';
+import { agent } from '#lib/server/agent/client.js';
+import { removeFromGitHub } from '#lib/server/deploy-hooks.js';
+import { removeMirror, siteMirrorId } from '#lib/server/git-access.js';
+import {
+	accountOptions,
+	folderField,
+	readSource,
+	replaceSource,
+	sourceForm,
+	sourceView
+} from '#lib/server/source-input.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 
@@ -60,17 +71,8 @@ export const load: PageServerLoad = async (event) => {
 		apps,
 		site: siteView(row),
 		targets: tab === 'settings' ? await containerTargets() : [],
-		source:
-			source?.kind === 'git'
-				? {
-						kind: 'git' as const,
-						url: source.url,
-						branch: source.branch,
-						publicKey: source.publicKey ?? ''
-					}
-				: source
-					? { kind: 'archive' as const }
-					: null,
+		source: sourceView(source) ?? (source ? { kind: 'archive' as const } : null),
+		accounts: tab === 'deploy' ? accountOptions() : [],
 		current: currentSiteRelease(row.id),
 		hook:
 			tab === 'deploy' && row.kind === 'static' ? hookView('site', row.id, event.url.origin) : null,
@@ -138,38 +140,33 @@ export const actions: Actions = {
 	source: async (event) => {
 		requireSudo(event);
 		const row = ownSite(event.params.id);
-		const parsed = await parseForm(
-			event.request,
-			z.object({ url: gitUrl, branch: branchName }).strict()
-		);
-		if (!parsed.data) {
+		const parsed = await parseForm(event.request, sourceForm.extend({ folder: folderField }));
+		const read = parsed.data ? readSource(parsed.data) : null;
+		if (!read?.ok) {
 			return {
 				kind: 'source',
 				ok: false,
 				error: m.sites_error_invalid(),
-				fieldErrors: Object.fromEntries(
-					Object.keys(parsed.fieldErrors).map((k) => [
-						k,
-						k === 'url' ? m.sites_source_error_url() : m.sites_source_error_branch()
-					])
-				)
+				fieldErrors: read?.fieldErrors ?? { folder: m.apps_error_folder() }
 			} satisfies Outcome;
 		}
 		const actor = event.locals.user!.username;
 		try {
 			const before = siteSource(row);
-			setSiteSource(row.id, {
-				kind: 'git',
-				url: parsed.data.url,
-				branch: parsed.data.branch,
-				publicKey: before?.kind === 'git' ? before.publicKey : undefined
-			});
-			await ensureSiteDeployKey(getSite(row.id)!);
+			const next = replaceSource(before, read.source, parsed.data?.sourceKind);
+			// a webhook the panel added to the old repository and the old mirror go with it
+			if (before?.kind === 'git' && before.url !== next.url) {
+				await removeFromGitHub('site', row.id, before).catch(() => undefined);
+				if (before.accountId) await removeMirror(siteMirrorId(row.id), agent);
+			}
+			const folder = parsed.data?.folder;
+			setSiteSource(row.id, { ...next, folder: folder || undefined });
+			if (!next.accountId) await ensureSiteDeployKey(getSite(row.id)!);
 			audit(
 				actor,
 				'site.source',
 				row.id,
-				{ url: parsed.data.url, branch: parsed.data.branch },
+				{ url: next.url, branch: next.branch },
 				event.getClientAddress()
 			);
 			return { kind: 'source', ok: true } satisfies Outcome;

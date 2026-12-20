@@ -60,6 +60,7 @@ import {
 	startValues
 } from '#lib/apps.js';
 import { deployHookActions, hookView } from '#lib/server/deploy-hook-actions.js';
+import { accountOptions, sourceView } from '#lib/server/source-input.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 
@@ -150,17 +151,8 @@ export const load: PageServerLoad = async (event) => {
 						.filter((s) => s.appId === row.id)
 						.map(linkedSite)
 				: [],
-		source:
-			source.kind === 'git'
-				? {
-						kind: 'git' as const,
-						url: source.url,
-						branch: source.branch,
-						// an account's repository is cloned with its token: there is no key to show
-						publicKey: source.accountId ? '' : (source.publicKey ?? ''),
-						repo: source.accountId ? (source.repo ?? null) : null
-					}
-				: archiveSource(row.currentRelease !== null),
+		source: sourceView(source) ?? archiveSource(row.currentRelease !== null),
+		accounts: tab === 'deploy' ? accountOptions() : [],
 		recipe: tab === 'deploy' ? appRecipe(row) : [],
 		startAfterDeploy: row.startAfterDeploy,
 		backupBeforeDeploy: row.backupBeforeDeploy,
@@ -206,8 +198,6 @@ export const load: PageServerLoad = async (event) => {
 			tab === 'settings'
 				? {
 						name: row.name,
-						accountId: '',
-						repo: '',
 						rootDir: row.rootDir,
 						...startValues(row),
 						script: row.script,

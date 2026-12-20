@@ -110,6 +110,7 @@
 				appName={data.app.name}
 				appUser={data.app.user}
 				source={data.source}
+				accounts={data.accounts}
 				hook={data.hook}
 				recipe={data.recipe}
 				startAfterDeploy={data.startAfterDeploy}

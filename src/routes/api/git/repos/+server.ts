@@ -2,7 +2,7 @@
 import { json, error, type RequestHandler } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { githubMessage } from '#lib/server/git-account-actions.js';
+import { gitMessage } from '#lib/server/git-account-actions.js';
 import { accountRepos, getGitAccount } from '#lib/server/git-accounts.js';
 
 const query = z.object({ account: z.string().min(1).max(64), force: z.string().optional() });
@@ -25,6 +25,6 @@ export const GET: RequestHandler = async (event) => {
 			}))
 		});
 	} catch (e) {
-		return json({ error: githubMessage(e) }, { status: 502 });
+		return json({ error: gitMessage(e) }, { status: 502 });
 	}
 };

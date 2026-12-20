@@ -5,6 +5,7 @@
 	import type { HookView } from '#lib/server/deploy-hook-actions.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import type { DeploySource } from '#lib/apps.js';
+	import type { AccountOption } from '#lib/git-accounts.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { act } from '#lib/action-url.js';
@@ -12,12 +13,14 @@
 	let {
 		siteName,
 		source,
+		accounts,
 		hook,
 		onjob,
 		onarchive
 	}: {
 		siteName: string;
 		source: DeploySource;
+		accounts: readonly AccountOption[];
 		hook: HookView | null;
 		onjob: (jobId: string) => void;
 		onarchive: () => void;
@@ -27,7 +30,7 @@
 	let confirming = $state(false);
 </script>
 
-<GitSourceCard {source} description={m.sites_source_desc()} idPrefix="site" />
+<GitSourceCard {source} {accounts} folder description={m.sites_source_desc()} idPrefix="site" />
 
 {#if hook}<AutoDeployCard {hook} branch={git?.branch ?? null} />{/if}
 

@@ -2,7 +2,7 @@
 import { json, error, type RequestHandler } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { githubMessage } from '#lib/server/git-account-actions.js';
+import { gitMessage } from '#lib/server/git-account-actions.js';
 import { accountBranches, getGitAccount, REPO_RE } from '#lib/server/git-accounts.js';
 
 const query = z.object({ account: z.string().min(1).max(64), repo: z.string().regex(REPO_RE) });
@@ -16,6 +16,6 @@ export const GET: RequestHandler = async (event) => {
 	try {
 		return json({ branches: await accountBranches(row, q.data.repo) });
 	} catch (e) {
-		return json({ error: githubMessage(e) }, { status: 502 });
+		return json({ error: gitMessage(e) }, { status: 502 });
 	}
 };

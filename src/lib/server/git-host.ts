@@ -20,7 +20,7 @@ async function request(h: HostRef, url: string, init: Init = {}): Promise<SafeRe
 	const host = new URL(h.baseUrl).host;
 	// a link to the next page comes from the server: it may not take the token anywhere else
 	if (new URL(url).origin !== new URL(h.baseUrl).origin)
-		throw new gh.GitHubError('other', 'address of another server', null, null, host);
+		throw new gh.GitHostError('other', 'address of another server', null, null, host);
 	try {
 		return await safeFetch(
 			url,
@@ -38,7 +38,7 @@ async function request(h: HostRef, url: string, init: Init = {}): Promise<SafeRe
 			{ allowPrivate: true }
 		);
 	} catch (e) {
-		throw new gh.GitHubError(
+		throw new gh.GitHostError(
 			'network',
 			e instanceof Error ? e.message : String(e),
 			null,
@@ -80,7 +80,7 @@ export async function getUser(h: HostRef): Promise<gh.GhUser> {
 	if (h.provider === 'github') return gh.getUser(h.token);
 	if (fake()) {
 		if (h.token.includes('wrong'))
-			throw new gh.GitHubError('unauthorized', 'Unauthorized', 401, null, new URL(h.baseUrl).host);
+			throw new gh.GitHostError('unauthorized', 'Unauthorized', 401, null, new URL(h.baseUrl).host);
 		return { login: `${h.provider}-user`, id: 7, name: null, avatarUrl: null, scopes: [] };
 	}
 	const { data } = await json<{
@@ -93,7 +93,7 @@ export async function getUser(h: HostRef): Promise<gh.GhUser> {
 	}>(h, `${apiOf(h)}/user`);
 	const login = data.username ?? data.login;
 	if (!login)
-		throw new gh.GitHubError(
+		throw new gh.GitHostError(
 			'other',
 			'the answer names no user',
 			null,

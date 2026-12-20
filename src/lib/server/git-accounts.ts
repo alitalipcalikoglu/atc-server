@@ -57,7 +57,7 @@ export const hostRef = (row: GitAccountRow): host.HostRef => ({
 
 /**
  * Checks the token against `GET /user` and stores the account; a second token for the same login
- * replaces the first (re-authorisation). Throws `GitHubError`.
+ * replaces the first (re-authorisation). Throws `GitHostError`.
  */
 export async function addGitAccount(
 	input: {
@@ -122,7 +122,7 @@ export async function recheckGitAccount(id: string, db: Db = getDb()): Promise<G
 			.where(eq(gitAccount.id, id))
 			.run();
 	} catch (e) {
-		if (e instanceof gh.GitHubError && e.code === 'unauthorized') {
+		if (e instanceof gh.GitHostError && e.code === 'unauthorized') {
 			db.update(gitAccount)
 				.set({ status: 'invalid', checkedAt: now, updatedAt: now })
 				.where(eq(gitAccount.id, id))

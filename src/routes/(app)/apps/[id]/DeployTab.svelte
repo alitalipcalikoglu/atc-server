@@ -19,6 +19,7 @@
 	import { act } from '#lib/action-url.js';
 	import { commitState, moveStep, type RecipeDraft } from '#lib/apps.js';
 	import type { DeploySource } from '#lib/apps.js';
+	import type { AccountOption } from '#lib/git-accounts.js';
 	import type { PackageScript } from '#lib/server/app-scripts.js';
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import * as m from '#lib/paraglide/messages.js';
@@ -37,6 +38,7 @@
 		appName,
 		appUser,
 		source,
+		accounts,
 		recipe,
 		startAfterDeploy,
 		backupBeforeDeploy,
@@ -51,6 +53,7 @@
 		appName: string;
 		appUser: string;
 		source: DeploySource;
+		accounts: readonly AccountOption[];
 		recipe: readonly Step[];
 		/** The deploy ends by starting the new release (the fixed last step). */
 		startAfterDeploy: boolean;
@@ -116,7 +119,7 @@
 	const verdict = $derived(checked ? commitState(checked.head, checked.deployed) : null);
 </script>
 
-<GitSourceCard {source} description={m.apps_source_desc()} idPrefix="app" />
+<GitSourceCard {source} {accounts} description={m.apps_source_desc()} idPrefix="app" />
 
 {#if hook}<AutoDeployCard {hook} branch={git?.branch ?? null} />{/if}
 

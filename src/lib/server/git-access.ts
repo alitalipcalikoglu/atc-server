@@ -14,6 +14,8 @@ import { deleteDeployKey } from '#lib/server/github.js';
 import { log } from '#lib/server/log.js';
 
 export const MIRRORS_DIR = '/srv/atc-git';
+/** The mirror of a site; a dot never occurs in an app's id. */
+export const siteMirrorId = (id: string) => `site.${id}`;
 const mirrorDir = (id: string) => `${MIRRORS_DIR}/${id}`;
 
 export type GitAccess = {
@@ -65,16 +67,20 @@ export function accountAccess(source: AppSource, db?: Db): GitAccess | null {
  */
 export const MIRROR_SCRIPT = `
 set -e; umask 027
-repo=$1; branch=$2; base=$3; subs=$4; host=\${base#https://}; host=\${host%%:*}
+repo=$1; branch=$2; base=$3; subs=$4; host=\${base#https://}; host=\${host%%[:/]*}
 fetch() { # fetch <folder> <owner/name>
 	[ -d "$1" ] || git init -q --bare "$1"
+	git -C "$1" config uploadpack.allowAnySHA1InWant true
 	git -C "$1" fetch -q --prune --force "$base/$2.git" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
 }
-alias_of() { # alias_of <folder> <owner/name>
+alias_of() { # alias_of <folder> <owner/name> [address as written, without .git]
 	printf '[safe]\\n\\tdirectory = %s\\n[url "file://%s"]\\n' "$PWD/$1" "$PWD/$1"
 	for from in "$base/$2" "git@$host:$2" "ssh://git@$host/$2"; do
 		printf '\\tinsteadOf = %s.git\\n' "$from"
 	done
+	case "\${3-}" in https://*[!/]|git@*[!/]|ssh://*[!/])
+		case "$3" in *.git) ;; *) printf '\\tinsteadOf = %s\\n' "$3" ;; esac ;;
+	esac
 }
 name_of() { # name_of <address> <owner/name of the parent>: its name on this server, or nothing
 	case "$1" in
@@ -103,15 +109,20 @@ if [ "$subs" = 1 ]; then
 "*}; rest=\${todo#"$line"}; todo=\${rest#"
 "}
 		IFS='|' read -r dir parent rev <<< "$line"
-		while read -r _ address; do
+		while read -r key address; do
 			sub=$(name_of "$address" "$parent")
 			[ -n "$sub" ] || continue
 			case "$seen" in *" $sub "*) continue ;; esac
 			seen="$seen$sub "; count=$((count + 1)); [ $count -le 50 ] || break 2
 			folder="sub-$(printf '%s' "$sub" | tr / +).git"
 			if fetch "$folder" "$sub"; then
-				alias_of "$folder" "$sub" >> gitconfig.new
-				todo="$folder|$sub|$(git -C "$folder" for-each-ref --count=1 --sort=-committerdate --format='%(refname)' refs/heads)\${todo:+
+				alias_of "$folder" "$sub" "$address" >> gitconfig.new
+				head=$(git ls-remote --symref "$base/$sub.git" HEAD | sed -n 's/^ref: \\(.*\\)\\tHEAD$/\\1/p')
+				[ -z "$head" ] || git -C "$folder" symbolic-ref HEAD "$head"
+				# the commit the parent asks for names the submodules below it
+				at=$(git -C "$dir" config --blob "$rev:.gitmodules" --get "\${key%.url}.path" || true)
+				at=$(git -C "$dir" ls-tree "$rev" -- "$at" 2>/dev/null | awk '$2 == "commit" { print $3 }')
+				todo="$folder|$sub|\${at:-HEAD}\${todo:+
 $todo}"
 			else echo "!! submodule $sub could not be read with the account"; fi
 		done < <(git -C "$dir" config --blob "$rev:.gitmodules" --get-regexp '^submodule\\..*\\.url$' 2>/dev/null || true)
@@ -120,10 +131,13 @@ fi
 mv gitconfig.new gitconfig
 `.trim();
 
-/** $1 = owner/name, $2 = branch, $3 = address of the server. */
+/**
+ * $1 = owner/name, $2 = branch, $3 = address of the server. The files come from the repository's own
+ * server, whatever its .lfsconfig says: the panel's user does not call addresses a commit names.
+ */
 export const MIRROR_LFS_SCRIPT = `
 umask 027
-git -C repo.git lfs fetch "$3/$1.git" "refs/heads/$2" || echo "!! files in Git LFS could not be fetched"
+git -C repo.git -c "lfs.url=$3/$1.git/info/lfs" lfs fetch "$3/$1.git" "refs/heads/$2" || echo "!! files in Git LFS could not be fetched"
 `.trim();
 
 /**
@@ -152,7 +166,9 @@ export async function syncMirror(
 		okCodes: [0]
 	});
 	await run('mirror', [step('fetch', MIRROR_SCRIPT, access.submodules ? '1' : '0')], access.env);
-	if (await readyForLfs(agent, run, 'repo.git', `refs/heads/${branch}`, access.env, emit))
+	// looking into the mirror needs no token
+	const local = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+	if (await readyForLfs(agent, run, 'repo.git', `refs/heads/${branch}`, local, emit))
 		await run('mirror', [step('lfs', MIRROR_LFS_SCRIPT)], access.env);
 	return { GIT_CONFIG_GLOBAL: `${dir}/gitconfig`, GIT_TERMINAL_PROMPT: '0' };
 }

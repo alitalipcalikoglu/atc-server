@@ -16,14 +16,16 @@ import {
 	summarizeProcess,
 	type Runtime
 } from '#lib/server/app-runtime.js';
-import { listApps } from '#lib/server/apps.js';
+import { appSource, listApps } from '#lib/server/apps.js';
 import {
 	addGitAccountAction,
-	countAppsByAccount,
+	countByAccount,
 	deviceStartAction,
 	recheckGitAccountAction,
 	removeGitAccountAction
 } from '#lib/server/git-account-actions.js';
+import { listSites } from '#lib/server/sites.js';
+import { siteSource } from '#lib/server/site-deploy.js';
 import { listGitAccounts, summarizeAccount } from '#lib/server/git-accounts.js';
 import { healthNote, runtimeUsage, type ProcessSummary } from '#lib/apps.js';
 import type { Actions, PageServerLoad } from './$types';
@@ -49,13 +51,16 @@ export const load: PageServerLoad = async (event) => {
 	]);
 	const usage = runtimeUsage(rows);
 	const accounts = listGitAccounts();
-	const appsByAccount = countAppsByAccount(rows);
+	const usedBy =
+		tab === 'accounts'
+			? countByAccount([...rows.map(appSource), ...listSites().map(siteSource)])
+			: null;
 	return {
 		quota,
 		tab,
 		accounts: accounts.map((a) => ({
 			...summarizeAccount(a),
-			apps: tab === 'accounts' ? (appsByAccount.get(a.id) ?? 0) : 0
+			apps: usedBy?.get(a.id) ?? 0
 		})),
 		apps: rows.map((a) => {
 			const p = processes?.get(a.id);

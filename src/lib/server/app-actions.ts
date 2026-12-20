@@ -66,7 +66,14 @@ import {
 	removeReleaseDirs
 } from '#lib/server/release-dirs.js';
 import { accountAccess, dropDeployKey, removeMirror } from '#lib/server/git-access.js';
-import { getGitAccount, REPO_RE } from '#lib/server/git-accounts.js';
+import {
+	cleanFolder,
+	folderField,
+	readSource,
+	replaceSource,
+	SOURCE_FIELDS,
+	sourceForm
+} from '#lib/server/source-input.js';
 import { handOver, JobConflictError, runningJob, startJob } from '#lib/server/jobs.js';
 import { probeRepo } from '#lib/server/repo-probe.js';
 import { persistWrite } from '#lib/server/release-writes.js';
@@ -194,14 +201,10 @@ export function ownApp(id: string | undefined): AppRow {
 const num = (s: string | undefined): number | undefined =>
 	s === undefined || s.trim() === '' ? undefined : Number(s);
 
-const FORM_FIELDS = new Set([
+const FORM_FIELDS = new Set<string>([
 	'sharedPaths',
 	'name',
-	'sourceKind',
-	'url',
-	'branch',
-	'accountId',
-	'repo',
+	...SOURCE_FIELDS,
 	'rootDir',
 	'startMode',
 	'startCommand',
@@ -251,30 +254,10 @@ function inputOf(row: AppRow): Omit<AppInput, 'source'> {
 	};
 }
 
-/** `./apps/web/` and `/apps/web` are what people type for `apps/web`. */
-const cleanFolder = (text: string): string =>
-	text
-		.trim()
-		.replace(/^(\.?\/)+/, '')
-		.replace(/\/+$/, '');
-
 function overlay(raw: Record<string, string>, base: Partial<AppInput>): unknown {
 	const instances = num(raw.instances) ?? base.instances ?? 1;
 	const input: Record<string, unknown> = { ...base };
 	if (raw.name !== undefined) input.name = raw.name;
-	if (raw.sourceKind !== undefined)
-		input.source =
-			raw.sourceKind === 'archive'
-				? { kind: 'archive' }
-				: raw.sourceKind === 'github'
-					? {
-							kind: 'git',
-							url: REPO_RE.test(raw.repo ?? '') ? repoSshUrl(raw.repo) : '',
-							branch: raw.branch ?? '',
-							accountId: raw.accountId ?? '',
-							repo: raw.repo ?? ''
-						}
-					: { kind: 'git', url: raw.url ?? '', branch: raw.branch ?? '' };
 	if (raw.rootDir !== undefined) input.rootDir = cleanFolder(raw.rootDir);
 	// one way of starting at a time: what belongs to the others is emptied
 	if (raw.startMode !== undefined) {
@@ -310,15 +293,20 @@ export async function createAppAction(event: RequestEvent): Promise<AppOutcome> 
 	requireSudo(event);
 	const raw = await readRaw(event);
 	if (!raw) return invalid('create');
-	const result = appInput.safeParse(overlay(raw, {}));
-	if (!result.success) return invalid('create', issueErrors(result.error));
+	const read =
+		raw.sourceKind === 'archive'
+			? ({ ok: true, source: { kind: 'archive' } } as const)
+			: readSource(raw as Parameters<typeof readSource>[0]);
+	const result = appInput.safeParse({
+		...(overlay(raw, {}) as object),
+		source: read.ok ? read.source : { kind: 'archive' }
+	});
+	if (!read.ok || !result.success)
+		return invalid('create', {
+			...(result.success ? {} : issueErrors(result.error)),
+			...(read.ok ? {} : read.fieldErrors)
+		});
 	const input = result.data;
-	if (input.source.kind === 'git' && input.source.accountId !== undefined) {
-		if (!getGitAccount(input.source.accountId))
-			return invalid('create', { accountId: m.apps_error_account() });
-		if (!REPO_RE.test(input.source.repo ?? ''))
-			return invalid('create', { repo: m.apps_error_repo() });
-	}
 	const diskProblem = await diskLimitProblem(input.diskLimitMb, null);
 	if (diskProblem) return invalid('create', { diskLimit: diskProblem });
 	let id = '';
@@ -447,41 +435,26 @@ export async function strictHealthAction(event: RequestEvent): Promise<AppOutcom
 export async function sourceAction(event: RequestEvent): Promise<AppOutcome> {
 	requireSudo(event);
 	const row = ownApp(event.params.id);
-	const parsed = await parseForm(
-		event.request,
-		z.object({ url: gitUrl, branch: branchName }).strict()
-	);
-	if (!parsed.data) {
+	const parsed = await parseForm(event.request, sourceForm);
+	const read = parsed.data ? readSource(parsed.data) : null;
+	if (!read?.ok)
 		return {
 			kind: 'source',
 			ok: false,
 			error: m.apps_error_invalid(),
-			fieldErrors: Object.fromEntries(
-				Object.keys(parsed.fieldErrors).map((k) => [
-					k,
-					k === 'url' ? m.sites_source_error_url() : m.sites_source_error_branch()
-				])
-			)
+			fieldErrors: read?.fieldErrors ?? {}
 		};
-	}
 	return guarded(event, 'source', row.id, async () => {
 		const before = appSource(row);
-		// the account link goes with this source: a webhook the panel added to the old repository goes too
-		if (before.kind === 'git' && before.url !== parsed.data.url)
+		const next = replaceSource(before, read.source, parsed.data?.sourceKind);
+		// a webhook the panel added to the old repository goes with it
+		if (before.kind === 'git' && before.url !== next.url)
 			await removeFromGitHub('app', row.id, before).catch(() => undefined);
-		// another branch of the same repository: how it is reached stays as it is
-		if (before.kind === 'git' && before.url === parsed.data.url) {
-			setAppSource(row.id, { ...before, branch: parsed.data.branch });
-			if (!before.accountId) await ensureDeployKey(ownApp(row.id));
-			return;
-		}
-		setAppSource(row.id, {
-			kind: 'git',
-			url: parsed.data.url,
-			branch: parsed.data.branch,
-			publicKey: before.kind === 'git' ? before.publicKey : undefined
-		});
-		await ensureDeployKey(ownApp(row.id));
+		setAppSource(row.id, next);
+		// the mirror of an account's repository is of no use to another address
+		if (before.kind === 'git' && before.accountId && before.url !== next.url)
+			await removeMirror(row.id, agent);
+		if (!next.accountId) await ensureDeployKey(ownApp(row.id));
 	});
 }
 
@@ -743,21 +716,7 @@ const rangeSchema = z
 	.trim()
 	.regex(/^v?\d{1,3}(\.(\d{1,3}|x)){0,2}$/);
 
-const inspectSchema = z
-	.object({
-		sourceKind: z.enum(['git', 'github']),
-		url: z.string().max(500).default(''),
-		branch: branchName,
-		accountId: z.string().max(64).default(''),
-		repo: z.string().max(140).default(''),
-		rootDir: z
-			.string()
-			.max(200)
-			.transform(cleanFolder)
-			.pipe(z.union([z.literal(''), sharedPath]))
-			.default('')
-	})
-	.strict();
+const inspectSchema = sourceForm.extend({ rootDir: folderField });
 
 /**
  * Reads the repository of the create form and says what it needs: Node version, variables and
@@ -772,17 +731,19 @@ export async function inspectAction(event: RequestEvent): Promise<AppOutcome> {
 			ok: false,
 			error: parsed.fieldErrors?.rootDir ? m.apps_error_folder() : m.apps_error_invalid()
 		};
-	const f = parsed.data;
-	const github = f.sourceKind === 'github';
-	if (github && (!getGitAccount(f.accountId) || !REPO_RE.test(f.repo)))
-		return { kind: 'inspect', ok: false, error: m.apps_error_repo() };
-	const url = github ? repoSshUrl(f.repo) : f.url;
-	if (!gitUrl.safeParse(url).success)
-		return { kind: 'inspect', ok: false, error: m.apps_error_url() };
-	const source = github
-		? ({ kind: 'git', url, branch: f.branch, accountId: f.accountId, repo: f.repo } as const)
-		: ({ kind: 'git', url, branch: f.branch } as const);
-	const probed = await probeRepo(agent, { ...source, rootDir: f.rootDir }, accountAccess(source));
+	const read = readSource(parsed.data);
+	if (!read.ok)
+		return {
+			kind: 'inspect',
+			ok: false,
+			error: Object.values(read.fieldErrors)[0] ?? m.apps_error_invalid()
+		};
+	const { source } = read;
+	const probed = await probeRepo(
+		agent,
+		{ ...source, rootDir: parsed.data.rootDir },
+		accountAccess(source)
+	);
 	if (!probed.ok)
 		return { kind: 'inspect', ok: true, reason: probed.reason, profile: null, node: null };
 	const { profile } = probed;

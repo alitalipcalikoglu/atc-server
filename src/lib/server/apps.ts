@@ -35,25 +35,6 @@ export const branchName = z
 	.regex(/^[\w./-]+$/, 'branch')
 	.refine((b) => !b.startsWith('-') && !b.includes('..'), 'branch');
 
-export const sourceSchema = z.discriminatedUnion('kind', [
-	z.object({
-		kind: z.literal('git'),
-		url: gitUrl,
-		branch: branchName,
-		publicKey: z.string().optional(),
-		/** Set when the repository was picked from an account (git-accounts.ts). */
-		accountId: z.string().max(64).optional(),
-		/** `owner/name` on the account's server. */
-		repo: z.string().max(500).optional(),
-		/** Private submodules on the same server are read with the account as well. */
-		submodules: z.boolean().optional(),
-		/** Id of the deploy key registered in the repository through the account. */
-		deployKeyId: z.number().int().optional()
-	}),
-	z.object({ kind: z.literal('archive') })
-]);
-export type AppSource = z.infer<typeof sourceSchema>;
-
 export const recipeStep = z.object({
 	name: z.string().trim().min(1).max(64),
 	/** Shell words; run through the app user's shell-free argv split. */
@@ -74,6 +55,28 @@ export const sharedPath = z
 		return segs.every((s) => /^[\w.-]+$/.test(s) && s !== '.' && s !== '..');
 	}, 'path')
 	.transform((p) => p.replace(/\/+$/, ''));
+
+export const sourceSchema = z.discriminatedUnion('kind', [
+	z.object({
+		kind: z.literal('git'),
+		url: gitUrl,
+		branch: branchName,
+		publicKey: z.string().optional(),
+		/** Set when the repository was picked from an account (git-accounts.ts). */
+		accountId: z.string().max(64).optional(),
+		/** `owner/name` on the account's server. */
+		repo: z.string().max(500).optional(),
+		/** Private submodules on the same server are read with the account as well. */
+		submodules: z.boolean().optional(),
+		/** A site's: the folder of the repository that is published. */
+		folder: sharedPath.optional(),
+		/** Id of the deploy key registered in the repository through the account. */
+		deployKeyId: z.number().int().optional()
+	}),
+	z.object({ kind: z.literal('archive') })
+]);
+export type AppSource = z.infer<typeof sourceSchema>;
+
 /** A folder inside the repository; '' is its top. */
 const folder = z.union([z.literal(''), sharedPath]);
 export const DEFAULT_RECIPE: RecipeStep[] = [
