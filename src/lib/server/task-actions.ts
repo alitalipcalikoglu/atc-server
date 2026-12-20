@@ -73,7 +73,7 @@ export async function loadTasks() {
 	const last = lastRuns();
 	const [logins, homes, crontab] = await Promise.all([
 		listLoginUsers().catch(() => ['root']),
-		userHomes().catch(() => ({}) as Record<string, string>),
+		userHomes().catch((): Record<string, string> => ({})),
 		listCrontab().catch(() => [] as CrontabEntry[])
 	]);
 	const users = [...new Set([TASK_USER, ...logins, ...apps.map((a) => a.user)])];

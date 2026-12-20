@@ -65,7 +65,7 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 | 47 | Dayanıklılık 3 | bitti (2026-12-20, 1.30.0, ilk imzalı sürüm): 47a–o; 24/72 saatlik koşular kullanıcı onayını bekliyor |
 | 48 | Dayanıklılık 4 | bitti (2026-12-20, 1.31.0): 48a–i; kurulum geri alma denetimi 6 senaryo, budama hatası ve ilk kurulum hatası bulunup düzeltildi |
 | 49 | Dayanıklılık 5 | bitti (2026-12-20, 1.32.0): 49a–v (VPN port korumaları, Docker kilitleri ve tutarlılık, dağıtım sağlık denetimi ve kurtarma, mağaza Compose güvenliği ve güncelleme, yedek sonuçlarının üç durumu, geri yükleme dayanıklılığı, veritabanı bakımı, kuyruk ve yol kilitleri, terminal ve akış sınırları, bildirim kanalları, yayın zinciri, giriş sınırı ve istemci adresi; 49a–av) |
-| 50 | Sabit metin ve değerler | sürüyor (2026-12-20): sabit metinlerin çevirisi; sabit değer taramasındaki 6 düzeltme ve 6 yeni ayar |
+| 50 | Sabit metin ve değerler | bitti (2026-12-20, 1.33.0): sabit metinlerin çevirisi; sabit değer taramasındaki 6 düzeltme ve 6 yeni ayar |
 
 ## Karar kaydı
 
@@ -271,3 +271,4 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 - 2026-12-20: 49bi: olay metni cümle olarak değil, ileti kimliği ve değerleriyle saklanır (`notification_event.text`, `notify/text.ts`, 0042 geçişi); geçmiş okuyanın dilinde, kanallar `notify_rules.language` dilinde (varsayılan tr). Günlük satırları İngilizce kalır.
 - 2026-12-20: 49aq–at: `install.sh` sağlaması `.sha256sum` adıyla yayınlanır; `.sha256` yapılmaz, çünkü 1.31.0 panelleri ilk `.sha256` dosyasını paketin özeti sayar.
 - 2026-12-20: Faz 50 kararları: (1) SSH portu hiçbir yerde varsayılmaz; `sshd -T` okunamazsa VPN uygulaması ve güvenlik duvarını açma reddedilir. Dinlenen portlar `listenaddress` satırlarından okunur (çok port ve `ListenAddress host:port` dahil). (2) Altı sabit değer ayar oldu (`notify_rules.appDiskPercent/appDiskCriticalPercent/appMemoryPercent`, `maintenance.appReleases/uptimeDays`, `nightly`, `session_max`); varsayılanlar eski değerler, geçiş gerekmez. Saklanan sürüm en az 2'dir: yayındaki ve bir önceki her zaman kalır. (3) Oturum sınırını düşürmek açık oturumları kapatmaz, sonraki girişte uygulanır. (4) Panelin ve ajanın ortak klasör adları `src/lib/shared/paths.ts` içindedir.
+- 2026-12-20: `/files` sayfasının JavaScript sınırı 240 KB'tan 245 KB'a çıkarıldı (ölçülen 241,5 KB). 1.32.0'da 239,6 KB'tı; fark, ağ kesilince de görünebilsin diye her sayfayla yüklenen hata sayfasından geliyor.

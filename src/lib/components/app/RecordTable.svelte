@@ -46,7 +46,8 @@
 	const hidden: Record<HideBelow, string> = {
 		sm: 'max-sm:hidden',
 		md: 'max-md:hidden',
-		lg: 'max-lg:hidden'
+		lg: 'max-lg:hidden',
+		'2xl': 'max-2xl:hidden'
 	};
 	const headClass = (c: RecordColumn<T>) => [
 		c.hideBelow && hidden[c.hideBelow],

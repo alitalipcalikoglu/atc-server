@@ -97,12 +97,22 @@ test('the sessions card keeps refresh and revoke side by side', async ({ page })
 	}
 });
 
-// regression: on a phone the device name ran over the date next to it
-test('the device of a session stays inside its column @phone', async ({ page }) => {
+// regression: on a phone the device name and its badge ran over the date next to them
+test('the device of a session stays inside its column @phone', async ({ page }, t) => {
 	await page.goto('/settings?tab=security');
-	const cell = page.getByRole('cell').filter({ hasText: 'Chrome' }).first();
-	await expect(cell).toBeVisible();
-	expect(await cell.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+	const cells = page.getByRole('cell').filter({ hasText: 'Chrome' });
+	await expect(cells.filter({ hasText: 'Bu oturum' }).first()).toBeVisible();
+	expect(
+		await cells.evaluateAll((all) => Math.max(...all.map((e) => e.scrollWidth - e.clientWidth)))
+	).toBeLessThanOrEqual(0);
+	// nor does the table scroll: the button that closes a session stays in view
+	const box = page.getByRole('table', { name: 'Açık oturumlar' }).locator('..');
+	for (const width of t.project.name === 'phone' ? [390] : [768, 1024, 1280, 1536]) {
+		await page.setViewportSize({ width, height: 900 });
+		await expect
+			.poll(() => box.evaluate((e) => e.scrollWidth - e.clientWidth), `at ${width} px`)
+			.toBeLessThanOrEqual(0);
+	}
 });
 
 test('the maintenance tab saves retention limits and prunes expired records', async ({ page }) => {

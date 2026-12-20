@@ -1,7 +1,7 @@
 import type { Component, Snippet } from 'svelte';
 
 /** Screen width below which a column is left out. */
-export type HideBelow = 'sm' | 'md' | 'lg';
+export type HideBelow = 'sm' | 'md' | 'lg' | '2xl';
 
 /** What a table without records shows. */
 export interface EmptyInfo {

@@ -35,6 +35,7 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import PageTabs from '#lib/components/app/PageTabs.svelte';
 	import { PageSubmit } from '#lib/form-submit.svelte.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import NewPasswordFields from '#lib/components/app/NewPasswordFields.svelte';
 
@@ -133,6 +134,7 @@
 	import InstallCard from '#lib/components/pwa/InstallCard.svelte';
 </script>
 
+<!-- the card is as narrow as a phone on a small laptop: only the device is a column there -->
 {#snippet deviceCell(s: Session)}
 	<div class="flex flex-wrap items-center gap-2">
 		<span>
@@ -144,6 +146,8 @@
 			<StatusBadge tone="info" text={m.sessions_current()} />
 		{/if}
 	</div>
+	{#if s.ip}<Muted>{s.ip}</Muted>{/if}
+	<Muted>{m.sessions_last_seen({ date: formatDateTime(s.lastSeenAt) })}</Muted>
 {/snippet}
 
 <PageTitle section="{m.nav_settings()} · {tabLabels[tab]()}" />
@@ -382,15 +386,10 @@
 						rowKey={(s: Session) => s.id}
 						columns={[
 							{ label: m.sessions_col_device(), main: true, wrap: true, cell: deviceCell },
-							{ label: m.sessions_col_ip(), hideBelow: 'md', text: (s: Session) => s.ip ?? '—' },
 							{
 								label: m.sessions_col_created(),
-								hideBelow: 'lg',
+								hideBelow: '2xl',
 								text: (s: Session) => formatDateTime(s.createdAt)
-							},
-							{
-								label: m.sessions_col_last_seen(),
-								text: (s: Session) => formatDateTime(s.lastSeenAt)
 							}
 						]}
 					>

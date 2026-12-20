@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.33.0] - 2026-12-20
+
 ### Güvenlik
 
 - SSH'yi yalnız VPN'e açan kural artık sshd'nin dinlediği bütün portları koruyor. Önceden yalnızca tek bir port korunuyor, öteki portlar herkese açık kalıyordu.
@@ -32,7 +34,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Siteler sayfasındaki sertifika uyarısı, bildirim kuralındaki gün sayısını kullanıyor; önce hep 7 gündü.
 - Yeni zamanlanmış görevin ve crontab'dan alınan görevin klasörü, kullanıcının sunucudaki gerçek ev klasörü; önce `/home/<ad>` varsayılıyordu.
 - Docker'ın veri klasörü başka bir yere taşınmışsa kapsayıcı bağlantıları disk listesinde ve disk uyarılarında görünmüyor.
-- Telefonda açık oturumlar listesinde cihaz adı tarihin üstüne binmiyor.
+- Açık oturumlar listesi karta sığıyor: telefonda cihaz adı tarihin üstüne binmiyor, bilgisayarda son etkinlik ve oturumu kapatma düğmesi kaydırmadan görünüyor. IP adresi ve son etkinlik artık cihazın altında.
 - İzleme geçmişinde hızla başka bir süreye ya da izlemeye geçince eski isteğin grafiği yenisinin üstüne yazılmıyor.
 - Kanal deneme bildirimi seçilen bildirim dilinde gidiyor; önce hep İngilizceydi.
 - İzleme listesindeki hata nedeni ve bildirim kanalının son hatası panelin dilinde. Karşı sunucudan ya da sistemden gelen ham hata metni olduğu gibi kalıyor.

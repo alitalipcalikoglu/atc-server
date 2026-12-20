@@ -8,7 +8,8 @@ const BUDGETS: Record<string, { total: number; files: number }> = {
 	'/': { total: 250 * KB, files: 140 },
 	'/apps': { total: 250 * KB, files: 130 },
 	'/notifications': { total: 240 * KB, files: 125 },
-	'/files': { total: 240 * KB, files: 120 },
+	// 2026-12-20: 240 → 245, the error page loads with every page so it can show when the network fails
+	'/files': { total: 245 * KB, files: 120 },
 	'/server': { total: 450 * KB, files: 180 },
 	'/terminal': { total: 275 * KB, files: 95 }
 };

@@ -56,7 +56,7 @@ describe('certRows', () => {
 				[{ domain: 'a.test', site: 'A' }],
 				now,
 				days
-			)[0]!.state;
+			)[0].state;
 		expect(state(7)).toBe('valid');
 		expect(state(14)).toBe('renewal_due');
 	});

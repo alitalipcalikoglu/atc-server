@@ -291,7 +291,7 @@ describe('the container ports a VPN rule guards', () => {
 		await expect(applyVpn(db, fakeAgent as AgentLike)).rejects.toThrow('SSH portları okunamadı');
 		expect(applied).toEqual([]);
 		answer = () => Promise.resolve({ rules: [], sshPorts: [22, 2222] });
-		await applyVpn(db, fakeAgent as AgentLike);
-		expect(applied[0]!.guards.map((g) => g.port)).toEqual([22, 2222]);
+		await applyVpn(db, fakeAgent);
+		expect(applied[0].guards.map((g) => g.port)).toEqual([22, 2222]);
 	});
 });
