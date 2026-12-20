@@ -1,0 +1,117 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { AgentLike } from './agent/client.js';
+import { createDb, runMigrations, type Db } from './db/index.js';
+import { copyServerSettings, putServerPart, ruleInput, serverCopyOf } from './server-copy.js';
+
+const rule = (to: string, from = 'Anywhere', patch: Record<string, unknown> = {}) => ({
+	num: 1,
+	to,
+	action: 'ALLOW',
+	direction: 'IN',
+	from,
+	v6: false,
+	comment: null,
+	...patch
+});
+const firewall = {
+	tool: 'ufw',
+	installed: true,
+	active: true,
+	defaultIncoming: 'deny',
+	defaultOutgoing: 'allow',
+	sshPorts: [22],
+	rules: [
+		rule('22/tcp'),
+		rule('22/tcp (v6)', 'Anywhere (v6)', { v6: true }),
+		rule('5432/tcp', '10.0.0.0/8', { comment: 'db' }),
+		rule('3306/tcp', 'Anywhere', { action: 'DENY' }),
+		rule('8080/tcp', 'Anywhere', { comment: 'atc-vpn' }),
+		rule('53', 'Anywhere', { direction: 'OUT' })
+	]
+};
+const ssh = {
+	port: 2222,
+	ports: [2222],
+	permitRootLogin: 'no',
+	passwordAuthentication: false,
+	pubkeyAuthentication: true
+};
+const f2b = {
+	installed: true,
+	active: true,
+	config: { maxretry: 4, findtime: '10m', bantime: '1h', ignoreip: ['10.0.0.1'] },
+	jails: []
+};
+let calls: [string, unknown][];
+let answers: Record<string, unknown>;
+const agent: AgentLike = {
+	call: (op: string, params: unknown) => {
+		if (!/status$|^ssh\.config$/.test(op)) calls.push([op, params]);
+		const a = answers[op];
+		return a instanceof Error ? Promise.reject(a) : Promise.resolve((a ?? { ok: true }) as never);
+	}
+} as AgentLike;
+let db: Db;
+
+beforeEach(() => {
+	db = createDb(':memory:');
+	runMigrations(db);
+	calls = [];
+	answers = { 'firewall.status': firewall, 'ssh.config': ssh, 'fail2ban.status': f2b };
+});
+
+describe('server settings in a backup', () => {
+	it('a part that cannot be read is left out', async () => {
+		answers['ssh.config'] = new Error('agent down');
+		await copyServerSettings(db, agent);
+		expect(serverCopyOf(db)).toMatchObject({ ssh: null, fail2ban: { active: true } });
+	});
+
+	it('adds the missing firewall rules, blocking ones first, and removes none', async () => {
+		await copyServerSettings(db, agent);
+		answers['firewall.status'] = {
+			...firewall,
+			active: false,
+			rules: [rule('22/tcp'), rule('81')]
+		};
+		const lines: string[] = [];
+		await putServerPart('firewall', serverCopyOf(db), (l) => lines.push(l), agent);
+		expect(calls).toEqual([
+			['firewall.rule.add', { action: 'deny', port: '3306', proto: 'tcp' }],
+			[
+				'firewall.rule.add',
+				{ action: 'allow', port: '5432', proto: 'tcp', from: '10.0.0.0/8', comment: 'db' }
+			],
+			['firewall.set', { active: true }]
+		]);
+		// one the panel has no form for is told, not dropped in silence
+		expect(lines.some((l) => l.includes('ALLOW OUT 53'))).toBe(true);
+	});
+
+	it('sends SSH only what differs; the agent refuses what would lock everybody out', async () => {
+		await copyServerSettings(db, agent);
+		answers['ssh.config'] = { ...ssh, port: 22 };
+		await putServerPart('ssh', serverCopyOf(db), () => {}, agent);
+		expect(calls).toEqual([['ssh.config.set', { port: 2222, passwordAuthentication: false }]]);
+		answers['ssh.config.set'] = new Error('nobody could sign in');
+		await expect(putServerPart('ssh', serverCopyOf(db), () => {}, agent)).rejects.toThrow('nobody');
+	});
+
+	it('needs fail2ban installed, and a copy at all', async () => {
+		await copyServerSettings(db, agent);
+		const copy = serverCopyOf(db);
+		answers['fail2ban.status'] = { ...f2b, installed: false, config: null };
+		await expect(putServerPart('fail2ban', copy, () => {}, agent)).rejects.toThrow('fail2ban');
+		expect(calls).toEqual([]);
+		await expect(putServerPart('ssh', null, () => {}, agent)).rejects.toThrow();
+	});
+
+	it('reads application profiles and refuses rules on an interface', () => {
+		expect(ruleInput(rule('Web', 'Anywhere', { ports: '80,443/tcp|443/udp' }))).toEqual([
+			{ action: 'allow', port: '80,443', proto: 'tcp' },
+			{ action: 'allow', port: '443', proto: 'udp' }
+		]);
+		expect(ruleInput(rule('22/tcp on eth1'))).toBeNull();
+		expect(ruleInput(rule('22/tcp', 'Anywhere on eth1'))).toBeNull();
+	});
+});

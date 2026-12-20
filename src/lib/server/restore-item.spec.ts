@@ -68,7 +68,7 @@ import {
 } from './db/schema.js';
 import type { DeployOutcome } from './deploy.js';
 import { follow, resetJobs } from './jobs.js';
-import { restoreItem, sameBackup, wholeBackupOf } from './restore-item.js';
+import { inOrder, restoreAll, restoreItem, sameBackup, wholeBackupOf } from './restore-item.js';
 import { settledDown } from './restore-docker.js';
 import { scheduledTasks, unschedule } from '#lib/server/scheduler.js';
 import { getSetting, setSetting } from './settings.js';
@@ -900,5 +900,72 @@ describe('panel data', () => {
 			['kept', null],
 			['wiki', '{"x":1}']
 		]);
+	});
+});
+
+describe('the whole server', () => {
+	it('puts what others need first and settings of the server nowhere', () => {
+		const items = [
+			{ kind: 'panel' as const, id: 'tasks' },
+			{ kind: 'site' as const, id: 'a' },
+			{ kind: 'panel' as const, id: 'dns' },
+			{ kind: 'app' as const, id: 'b' },
+			{ kind: 'docker' as const, id: 'c' },
+			{ kind: 'panel' as const, id: 'git' },
+			{ kind: 'database' as const, id: 'd' },
+			{ kind: 'site' as const, id: 'e' }
+		];
+		expect(inOrder(items).map((i) => i.id)).toEqual([
+			'git',
+			'd',
+			'c',
+			'b',
+			'a',
+			'e',
+			'dns',
+			'tasks'
+		]);
+	});
+
+	it('goes on after an item that fails and names it at the end', async () => {
+		const release = '/srv/sites/home/releases/1';
+		put(`${ROOT}${release}/index.html`, 'from the backup');
+		saved.insert(site).values(siteRow()).run();
+		saved
+			.insert(deploy)
+			.values(deployRow('site', 'home', release, null))
+			.run();
+		// the files of this one are not in the backup
+		saved
+			.insert(site)
+			.values(siteRow({ id: 'bare', name: 'Bare', domains: '["bare.test"]' }))
+			.run();
+		saved
+			.insert(deploy)
+			.values(deployRow('site', 'bare', '/srv/sites/bare/releases/1', null))
+			.run();
+		saved.$client.close();
+		const lines: string[] = [];
+		const items = [
+			{ kind: 'site' as const, id: 'bare', name: 'Bare' },
+			{ kind: 'site' as const, id: 'home', name: 'Home' }
+		];
+		await expect(
+			follow(restoreAll(run, items, 'admin', { runners: ok }), (l) => lines.push(l))
+		).rejects.toThrow(/Bare: .*1\.12\.0/);
+		expect(read(`${release}/index.html`)).toBe('from the backup');
+		expect(getSite('bare', db)).toBeUndefined();
+		expect(lines).toContain('== 1/2 Bare');
+		expect(lines).toContain('== 2/2 Home');
+		expect(
+			listRuns(3, db)
+				.filter((r) => r.kind.startsWith('place:'))
+				.map((r) => [r.kind, r.status])
+		).toEqual(
+			expect.arrayContaining([
+				['place:site:home', 'ok'],
+				['place:site:bare', 'failed']
+			])
+		);
 	});
 });

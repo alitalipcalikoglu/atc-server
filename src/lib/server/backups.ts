@@ -45,6 +45,7 @@ import { chmodSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import * as m from '#lib/paraglide/messages.js';
 import { listApps } from '#lib/server/apps.js';
+import { errMessage } from '#lib/server/action-kit.js';
 import { copyServerSettings } from '#lib/server/server-copy.js';
 import { APPS_DIR } from '#lib/shared/paths.js';
 import { pause, pauseTargets } from '#lib/server/backup-pause.js';
@@ -971,7 +972,11 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 			// Unread, the last known list stays rather than claiming there is no Docker at all
 			if (dockerError === undefined)
 				setSetting('docker_sources_enc', encryptSecret(JSON.stringify(docker)), db);
-			if (includeData) await copyServerSettings(db, deps.agent);
+			// a setting that cannot be read is no reason to go without a backup: the last copy stays
+			if (includeData)
+				await copyServerSettings(db, deps.agent).catch((e: unknown) =>
+					emit(`server settings not copied: ${errMessage(e)}`)
+				);
 			if (includeData || stack)
 				emit(`panel db copy: ${await (deps.copyPanel ?? snapshotPanelDb)(db)}`);
 			const run: Run = {

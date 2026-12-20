@@ -74,7 +74,7 @@ export function ruleInput(r: SavedRule): FirewallRuleInput[] | null {
 	if (!/^in$/i.test(r.direction)) return null;
 	const action = r.action.toLowerCase();
 	if (action !== 'allow' && action !== 'deny' && action !== 'limit') return null;
-	const from = /^anywhere/i.test(r.from) ? undefined : r.from;
+	const from = /^anywhere(?: \(v6\))?$/i.test(r.from) ? undefined : r.from;
 	if (from && !/^[0-9A-Fa-f:.]+(\/\d{1,3})?$/.test(from)) return null;
 	const out: FirewallRuleInput[] = [];
 	// an application profile (`OpenSSH`) may have several parts: `80,443/tcp|443/udp`
