@@ -17,6 +17,7 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import SwitchField from '#lib/components/app/SwitchField.svelte';
 	import StoreTile from '#lib/components/store/StoreTile.svelte';
+	import ComposeReview from '#lib/components/store/ComposeReview.svelte';
 	import { act } from '#lib/action-url.js';
 	import { dialogsOf } from '#lib/dialogs.js';
 	import { formatDateTime } from '#lib/format.js';
@@ -159,6 +160,7 @@
 		submitLabel={m.store_update_submit()}
 		onsuccess={follow(m.store_update_job({ name: a.stack }))}
 	>
+		<ComposeReview findings={a.review} />
 		{#if backupRepos > 0}
 			<SwitchField
 				id="store-update-backup"

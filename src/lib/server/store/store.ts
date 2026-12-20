@@ -11,6 +11,7 @@ import { agent } from '#lib/server/agent/client.js';
 import { notify } from '#lib/server/notify/events.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 import { checkTemplateSources } from '#lib/server/store/sources.js';
+import { reviewCompose } from '#lib/server/store/compose-import.js';
 import { follow, runningJob, startJob, type Job } from '#lib/server/jobs.js';
 import { listRepos } from '#lib/server/backup-repos.js';
 import { runBackup } from '#lib/server/backups.js';
@@ -127,6 +128,10 @@ export function findTemplate(ref: string, db: Db = getDb()): SourcedTemplate | u
 	return parsed(db).byRef.get(ref);
 }
 
+/** The built-in templates are reviewed with the panel; an own or imported one is shown its review. */
+export const reviewOf = (source: StoreSource, t: Pick<StoreTemplate, 'compose'>) =>
+	source === 'custom' ? reviewCompose(t.compose) : [];
+
 function itemOf(
 	{ source, sourceName, template: t }: SourcedTemplate,
 	locale: string,
@@ -146,7 +151,8 @@ function itemOf(
 		fields: t.fields,
 		hasWeb: Boolean(t.web),
 		domainRequired: t.web?.domain === 'required',
-		installed
+		installed,
+		review: reviewOf(source, t)
 	};
 }
 
@@ -394,7 +400,8 @@ export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]
 			orphan: !t,
 			state: up === 0 ? 'stopped' : up < own.length ? 'partial' : 'running',
 			site: r.siteId && domain ? { id: r.siteId, domain } : null,
-			installedAt: r.createdAt
+			installedAt: r.createdAt,
+			review: t ? reviewOf(r.source as StoreSource, t) : []
 		};
 	});
 }

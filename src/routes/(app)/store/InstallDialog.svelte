@@ -14,6 +14,7 @@
 	import Notice from '#lib/components/app/Notice.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import StoreFields from '#lib/components/store/StoreFields.svelte';
+	import ComposeReview from '#lib/components/store/ComposeReview.svelte';
 	import { act } from '#lib/action-url.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { StoreItem } from '#lib/store.js';
@@ -65,6 +66,7 @@
 		onsuccess={done}
 	>
 		{#snippet children(errors: Record<string, string>)}
+			<ComposeReview findings={shown.review} />
 			<TextField
 				id="store-stack"
 				name="stack"

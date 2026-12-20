@@ -4,6 +4,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Güvenlik
+
+- Mağazada kendi yazdığınız ya da kaynaktan eklediğiniz şablonlar için kurulum ve güncelleme penceresinde güvenlik incelemesi gösteriliyor: root olarak çalışan ya da kullanıcısı belirtilmemiş konteynerler, Docker soketi, sunucudaki klasörlerin bağlanması, sunucunun ağı/süreçleri/IPC alanı, ayrıcalıklı konteyner, ek yetkiler (`cap_add`), aygıtlar ve güvenlik seçenekleri. Panelin zaten çalıştırmadığı ayarlar "Reddedilir", izin verilen ama bilinmesi gereken ayarlar "Dikkat" etiketiyle listeleniyor.
+
 ### Değişenler
 
 - Yedeklerin üç sonucu var: başarılı, eksik ve başarısız. Bazı parçaları (dosyalar, bir veritabanı, bir Docker yığını) alınamayan yedek artık başarılı görünmüyor; Yedekler sayfasında "Eksik" etiketiyle, alınamayan parçalarla birlikte listeleniyor, ana sayfada uyarı çıkıyor ve bildirim buna göre gidiyor. Önceden en az bir parça kaydedildiyse yedek başarılı sayılıyordu.
