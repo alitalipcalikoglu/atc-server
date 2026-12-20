@@ -38,7 +38,15 @@ import { follow } from '#lib/server/jobs.js';
 import { bringFolder, exists, remove, type RestoreContext } from '#lib/server/restore-context.js';
 import { putRow, restoreLinkedSites } from '#lib/server/restore-files.js';
 import { getSetting } from '#lib/server/settings.js';
-import { STACK_FILE, STACKS_DIR, stackJob, type StackRow } from '#lib/server/stacks.js';
+import {
+	MAX_COMPOSE_BYTES,
+	STACK_FILE,
+	STACKS_DIR,
+	stackJob,
+	type StackRow
+} from '#lib/server/stacks.js';
+import { pinImages } from '#lib/server/store/compose-import.js';
+import type { ImagePins } from '#lib/server/image-pins.js';
 import type { DockerContainer, ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -203,6 +211,47 @@ async function create(ctx: RestoreContext, d: Definition): Promise<void> {
 	await pullWithProgress(ctx.a, d.spec.image, ctx.emit);
 	await placeContainer(d.spec, false, ctx.a);
 }
+/**
+ * Creates it with the images it ran at the backup, by digest, so a tag that moved on since does not
+ * bring another version. An image the registry no longer has by digest: created from its tag.
+ */
+async function createPinned(ctx: RestoreContext, d: Definition, pins: ImagePins): Promise<void> {
+	if (Object.keys(pins).length === 0) return create(ctx, d);
+	if (d.kind === 'container') {
+		const pin = pins[d.name];
+		if (!pin || pin === d.spec.image) return create(ctx, d);
+		ctx.emit(`-- image ${pin}`);
+		return create(ctx, { ...d, spec: { ...d.spec, image: pin } }).catch((e: unknown) => {
+			ctx.emit(`-- the image by digest failed (${errorText(e)}); created from ${d.spec.image}`);
+			return create(ctx, d);
+		});
+	}
+	const file = `${d.dir}/${STACK_FILE}`;
+	const written = (
+		await ctx.a.call('fs.read', { path: file, maxBytes: MAX_COMPOSE_BYTES }, { timeoutMs: 20_000 })
+	).content;
+	const write = (content: string) =>
+		ctx.a.call(
+			'fs.write',
+			{ path: file, content, encoding: 'utf8', mode: 0o640, createOnly: false },
+			{ timeoutMs: 20_000 }
+		);
+	const pinned = pinImages(written, pins);
+	if (pinned === written) return create(ctx, d);
+	ctx.emit(
+		`-- images pinned: ${Object.entries(pins)
+			.map(([k, v]) => `${k} ${v}`)
+			.join(', ')}`
+	);
+	await write(pinned);
+	await create(ctx, d).catch(async (e: unknown) => {
+		ctx.emit(`-- the images by digest failed (${errorText(e)}); created from the tags`);
+		await write(written);
+		await create(ctx, d);
+	});
+}
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
 const start = (ctx: RestoreContext, name: string) =>
 	ctx.a.call(
 		'docker.container.action',
@@ -445,7 +494,7 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 		putStack();
 	}
 	undo.add('new containers', () => down(ctx, next));
-	await create(ctx, next);
+	await createPinned(ctx, next, source.images ?? {});
 	const made = await volumesOf(source);
 	for (const v of source.volumes) {
 		const from = `${work}/files${v.path}`;

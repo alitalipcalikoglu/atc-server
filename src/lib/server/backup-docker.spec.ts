@@ -112,6 +112,27 @@ describe('what of Docker is backed up', () => {
 		});
 		expect(dockerSources([], [all()[3]], [volume('mine')], mounts)).toEqual([]);
 	});
+	// the backup knew the tags only: a restore after the tag moved on created another version
+	it('writes down the images by digest, per service and per container', () => {
+		const D = (c: string) => `sha256:${c.repeat(64)}`;
+		const withDigest = new Map(
+			[...mounts].map(([name, d]) => [
+				name,
+				{
+					...d,
+					image: name === 'notes' ? 'x/notes' : 'mariadb:lts',
+					labels: name === 'shop-db-1' ? { 'com.docker.compose.service': 'db' } : {},
+					imageDigests:
+						name === 'shop-web-1' ? [] : [`${name === 'notes' ? 'x/notes' : 'mariadb'}@${D('a')}`]
+				}
+			])
+		);
+		const got = dockerSources([{ name: 'shop' }], all(), volumes, withDigest);
+		expect(got[0].images).toEqual({ db: `mariadb@${D('a')}` });
+		expect(got[1].images).toEqual({ notes: `x/notes@${D('a')}` });
+		// an agent from before digests were read: nothing pinned, nothing breaks
+		expect(dockerSources([{ name: 'shop' }], all(), volumes, mounts)[0].images).toBeUndefined();
+	});
 	it('copies the files of a stopped database, and the volumes of a stack that is down', () => {
 		expect(dockerSources([{ name: 'shop' }], all('exited'), volumes, mounts)[0].databases).toEqual(
 			[]

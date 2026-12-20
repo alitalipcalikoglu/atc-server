@@ -746,6 +746,11 @@ export const storeInstall = sqliteTable('store_install', {
 	imageUpdate: integer('image_update', { mode: 'boolean' }).notNull().default(false),
 	/** When the images were last compared with their registry. */
 	imagesCheckedAt: text('images_checked_at'),
+	/**
+	 * JSON service → `repo@sha256:…` of the images the installed version runs (written after an
+	 * install or update): a rollback brings back exactly these, even when their tags moved on.
+	 */
+	images: text('images'),
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()
 });

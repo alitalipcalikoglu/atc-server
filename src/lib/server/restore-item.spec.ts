@@ -95,6 +95,11 @@ async function call(op: string, params: unknown): Promise<unknown> {
 			return {};
 		case 'fs.read':
 			return { content: readFileSync(real((params as { path: string }).path), 'utf8') };
+		case 'fs.write': {
+			const p = params as OpParams<'fs.write'>;
+			put(p.path, p.content);
+			return {};
+		}
 		case 'fs.mkdir':
 			mkdirSync(real((params as { path: string }).path), { recursive: true });
 			return {};
@@ -493,6 +498,64 @@ describe('a stack', () => {
 				.all()
 				.map((t) => t.id)
 		).toEqual(['wiki']);
+	});
+
+	// a restore created the stack from its tags: an image tag that moved on brought another version
+	it('comes back with the images it ran, by digest; from its tags when the digest is gone', async () => {
+		const pin = `nginx@sha256:${'b'.repeat(64)}`;
+		const pinned = (images: Record<string, string>) =>
+			setSetting(
+				'docker_sources_enc',
+				encryptSecret(
+					JSON.stringify([
+						{
+							kind: 'stack',
+							name: 'shop',
+							volumes: [{ name: 'shop_data', path: volumeDir('shop_data') }],
+							databases: [],
+							images
+						}
+					]),
+					OTHER_KEY
+				),
+				saved
+			);
+		pinned({ web: pin });
+		const yaml = 'services:\n  web:\n    image: nginx:1 # web\n';
+		put(file(ROOT), yaml);
+		const lines = await place('docker', 'stack:shop');
+		expect(read(file())).toBe(`services:\n  web:\n    image: ${pin}\n`);
+		expect(lines).toContain(`-- images pinned: web ${pin}`);
+	});
+
+	it('is created from its tags when the image by digest cannot be had', async () => {
+		const pin = `nginx@sha256:${'c'.repeat(64)}`;
+		setSetting(
+			'docker_sources_enc',
+			encryptSecret(
+				JSON.stringify([
+					{ kind: 'stack', name: 'shop', volumes: [], databases: [], images: { web: pin } }
+				]),
+				OTHER_KEY
+			),
+			saved
+		);
+		const yaml = 'services:\n  web:\n    image: nginx:1\n';
+		put(file(ROOT), yaml);
+		let refused = false;
+		state.call = (op, params) => {
+			const p = params as { verb?: string };
+			if (op === 'docker.compose' && p.verb === 'create' && !refused) {
+				refused = true;
+				return Promise.reject(new Error('manifest unknown'));
+			}
+			return call(op, params);
+		};
+		const lines = await place('docker', 'stack:shop');
+		expect(read(file())).toBe(yaml);
+		expect(lines.some((l) => l.includes('manifest unknown') && l.includes('from the tags'))).toBe(
+			true
+		);
 	});
 
 	it('brings the old data back when the new containers do not start', async () => {

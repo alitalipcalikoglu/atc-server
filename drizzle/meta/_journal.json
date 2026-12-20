@@ -267,6 +267,13 @@
       "when": 1797710096991,
       "tag": "0037_self_sample",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1797735292837,
+      "tag": "0038_store_image_pins",
+      "breakpoints": true
     }
   ]
 }

@@ -422,3 +422,21 @@ export function reviewCompose(yaml: string): ComposeFinding[] {
 	}
 	return out;
 }
+
+/**
+ * The file with the `image:` of each pinned service replaced by its digest reference
+ * (`repo@sha256:…`); comments and every other line stay. A service without a pin keeps its line.
+ */
+export function pinImages(yaml: string, pins: Readonly<Record<string, string>>): string {
+	const lines = toLines(yaml);
+	const top = lines.findIndex((l) => !l.blank && l.indent === 0 && keyOf(l) === 'services');
+	if (top < 0) return yaml;
+	const out = lines.map((l) => l.text);
+	for (const [service, at] of children(lines, top, blockEnd(lines, top, 0))) {
+		const pin = pins[service];
+		const image = children(lines, at, blockEnd(lines, at, lines[at].indent)).get('image');
+		if (!pin || image === undefined) continue;
+		out[image] = `${' '.repeat(lines[image].indent)}image: ${pin}`;
+	}
+	return out.join('\n');
+}

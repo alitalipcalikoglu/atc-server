@@ -993,7 +993,10 @@ export const ops = {
 			mounts: z.array(z.object({ type: z.string(), source: z.string(), destination: z.string() })),
 			networks: z.array(z.string()),
 			tty: z.boolean(),
-			health: z.string().nullable()
+			health: z.string().nullable(),
+			/** Id of the image the container runs, and its `repo@sha256:…` digests (none: built here). */
+			imageId: z.string().optional(),
+			imageDigests: z.array(z.string()).optional()
 		})
 	},
 	'docker.container.action': {
