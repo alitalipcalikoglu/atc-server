@@ -4,6 +4,12 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.35.2] - 2026-12-21
+
+### Eklenenler
+
+- Telefonda ekran ölçüleri: menüdeki sürüm numarasına art arda beş kez dokununca tarayıcının bildirdiği yükseklikler, menünün ve karartmanın kenarları ve ekranın en altında ne çizildiği gösteriliyor. Yeniden beş dokunuş kapatır. iPhone'a kurulan panelde menünün altında kalan siyah şeridin ölçülmesi için.
+
 ## [1.35.1] - 2026-12-21
 
 ### Düzeltilenler

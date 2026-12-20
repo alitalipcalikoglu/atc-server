@@ -5,6 +5,7 @@
 	import Brand from '#lib/components/app/Brand.svelte';
 	import GlobalLoader from '#lib/components/app/GlobalLoader.svelte';
 	import JobTray from '#lib/components/app/JobTray.svelte';
+	import ViewportProbe from '#lib/components/pwa/ViewportProbe.svelte';
 	import { page } from '$app/state';
 	import BoxesIcon from '@lucide/svelte/icons/boxes';
 	import LogOutIcon from '@lucide/svelte/icons/log-out';
@@ -63,6 +64,15 @@
 
 	// one stream of what changes on the server, for every page of the app
 	onMount(() => live.start());
+	let probing = $state(false);
+	let taps: number[] = [];
+	function tapVersion(): void {
+		const now = Date.now();
+		taps = [...taps.filter((t) => now - t < 2000), now];
+		if (taps.length < 5) return;
+		taps = [];
+		probing = !probing;
+	}
 </script>
 
 <GlobalLoader />
@@ -125,7 +135,13 @@
 				<span class="min-w-0 truncate text-sm font-medium" data-testid="current-user">
 					{data.username}
 				</span>
-				<span class="shrink-0 text-xs text-muted-foreground" data-testid="menu-version">
+				<!-- five quick taps turn the screen measurements on and off (ViewportProbe) -->
+				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+				<span
+					class="shrink-0 text-xs text-muted-foreground"
+					data-testid="menu-version"
+					onclick={tapVersion}
+				>
 					{m.nav_version({ version: data.version ?? '' })}
 				</span>
 			</div>
@@ -158,6 +174,7 @@
 			{@render children()}
 		</PageShell>
 	</Sidebar.Inset>
+	<ViewportProbe bind:on={probing} />
 	<JobTray />
 	<ToolWindows />
 </Sidebar.Provider>

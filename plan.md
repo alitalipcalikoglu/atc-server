@@ -281,3 +281,4 @@ Kullanıcının istediği iki taramanın (sabit metinler; yol, port, adres ve s�
 | 54g yığın silme | durmayan yığın listede kalır; `forget` |
 | 54h port, kaynak, geçmiş | `busyPorts`, dal değişince hesap korunur, site geçmişi ayrı |
 | 53q 1.35.1 kullanıcı bildirdi | iPhone uygulamasında menü açıkken alttaki siyah şerit: kaydırma kilidi gövdenin taşma ayarını değiştirmiyor |
+| 53r 1.35.2 ölçüm | `ViewportProbe.svelte`: menüdeki sürüme beş dokunuşla ekran ölçüleri (iPhone siyah şeridi tahminle değil ölçüyle çözmek için) |

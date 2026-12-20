@@ -4510,5 +4510,6 @@
 	"error_page_retry": "Try again",
 	"home_desc": "The state of the server, warnings and a summary of everything the panel manages.",
 	"server_desc": "The server's resources, disks, scheduled tasks, VPN, services, journal and system settings.",
-	"settings_desc": "The panel's name, your account, security, maintenance, updates, DNS, API keys and the audit log."
+	"settings_desc": "The panel's name, your account, security, maintenance, updates, DNS, API keys and the audit log.",
+	"viewport_probe": "Screen measurements"
 }

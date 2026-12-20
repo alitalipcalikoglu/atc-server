@@ -4510,5 +4510,6 @@
 	"error_page_retry": "Yeniden dene",
 	"home_desc": "Sunucunun durumu, uyarılar ve panelde yönettiğiniz her şeyin özeti.",
 	"server_desc": "Sunucunun kaynakları, diskleri, zamanlanmış görevleri, VPN'i, servisleri, günlüğü ve sistem ayarları.",
-	"settings_desc": "Panelin adı, hesabınız, güvenlik, bakım, güncellemeler, DNS, API anahtarları ve denetim günlüğü."
+	"settings_desc": "Panelin adı, hesabınız, güvenlik, bakım, güncellemeler, DNS, API anahtarları ve denetim günlüğü.",
+	"viewport_probe": "Ekran ölçüleri"
 }
