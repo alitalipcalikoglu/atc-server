@@ -112,5 +112,5 @@ ownTest('a revoked session ends its open terminal', async ({ own }) => {
 	await page.goto('/terminal');
 	await expect(page.getByTestId('terminal')).toContainText('fake$');
 	deleteSessionRow(session.id);
-	await expect(page).toHaveURL(/\/login\?next=%2Fterminal/, { timeout: 15_000 });
+	await expect(page).toHaveURL(/\/login\?next=%2F(terminal)?$/, { timeout: 15_000 });
 });

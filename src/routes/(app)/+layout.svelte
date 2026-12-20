@@ -21,7 +21,6 @@
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import ShieldIcon from '@lucide/svelte/icons/shield';
 	import SquareTerminalIcon from '@lucide/svelte/icons/square-terminal';
-	import WorkflowIcon from '@lucide/svelte/icons/workflow';
 	import type { Component } from 'svelte';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -29,6 +28,9 @@
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import MenuAutoClose from '#lib/components/app/MenuAutoClose.svelte';
 	import LocaleSwitch from '#lib/components/app/LocaleSwitch.svelte';
+	import ToolButton from '#lib/components/app/ToolButton.svelte';
+	import ToolWindows from '#lib/components/app/ToolWindows.svelte';
+	import { toolWindows } from '#lib/tool-windows.svelte.js';
 	import ThemeToggle from '#lib/components/app/ThemeToggle.svelte';
 	import { deLocalizeHref } from '#lib/paraglide/runtime.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -42,9 +44,6 @@
 	const items: NavItem[] = [
 		{ label: m.nav_panel, icon: LayoutDashboardIcon, path: '/' },
 		{ label: m.nav_server, icon: ServerIcon, path: '/server' },
-		{ label: m.nav_services, icon: WorkflowIcon, path: '/services' },
-		{ label: m.nav_terminal, icon: SquareTerminalIcon, path: '/terminal' },
-		{ label: m.nav_files, icon: FolderIcon, path: '/files' },
 		{ label: m.nav_sites, icon: GlobeIcon, path: '/sites' },
 		{ label: m.nav_uptime, icon: ActivityIcon, path: '/uptime' },
 		{ label: m.nav_apps, icon: BoxesIcon, path: '/apps' },
@@ -71,27 +70,25 @@
 	<MenuAutoClose />
 	<Sidebar.Root>
 		<Sidebar.Header>
-			<!-- the panel's name, and signing out at the end of the same row -->
-			<div class="flex min-w-0 items-center justify-between gap-2">
-				<Brand name={data.appName} />
-				<ConfirmForm
-					ghost
-					neutral
-					action="/logout"
-					label={m.auth_logout()}
-					title={m.auth_logout_title()}
-					description={m.auth_logout_description()}
-					confirmLabel={m.auth_logout_confirm()}
-				>
-					{#snippet icon()}<LogOutIcon />{/snippet}
-				</ConfirmForm>
+			<!-- the panel's name, then the tools that open over any page -->
+			<Brand name={data.appName} />
+			<div class="flex items-center gap-2 px-2" data-testid="menu-tools">
+				<ToolButton
+					label={m.nav_terminal()}
+					icon={SquareTerminalIcon}
+					start={() => toolWindows.openTerminal()}
+					testid="open-terminal"
+				/>
+				<ToolButton
+					label={m.nav_files()}
+					icon={FolderIcon}
+					start={() => toolWindows.openFiles()}
+					testid="open-files"
+				/>
 			</div>
 		</Sidebar.Header>
 		<Sidebar.Content>
 			<Sidebar.Group>
-				<Sidebar.GroupLabel data-testid="menu-version">
-					{m.nav_group_main({ version: data.version ?? '' })}
-				</Sidebar.GroupLabel>
 				<Sidebar.GroupContent>
 					<Sidebar.Menu>
 						{#each items as item (item.label())}
@@ -123,15 +120,31 @@
 			</Sidebar.Group>
 		</Sidebar.Content>
 		<Sidebar.Footer>
-			<!-- who is signed in, then language and theme at the end of the same row -->
+			<!-- who is signed in and the version; below, language and theme, and signing out -->
 			<div class="flex min-w-0 items-center justify-between gap-2 px-2">
 				<span class="min-w-0 truncate text-sm font-medium" data-testid="current-user">
 					{data.username}
 				</span>
+				<span class="shrink-0 text-xs text-muted-foreground" data-testid="menu-version">
+					{m.nav_version({ version: data.version ?? '' })}
+				</span>
+			</div>
+			<div class="flex min-w-0 items-center justify-between gap-2">
 				<div class="flex shrink-0 items-center gap-1">
 					<LocaleSwitch />
 					<ThemeToggle />
 				</div>
+				<ConfirmForm
+					ghost
+					neutral
+					action="/logout"
+					label={m.auth_logout()}
+					title={m.auth_logout_title()}
+					description={m.auth_logout_description()}
+					confirmLabel={m.auth_logout_confirm()}
+				>
+					{#snippet icon()}<LogOutIcon />{/snippet}
+				</ConfirmForm>
 			</div>
 		</Sidebar.Footer>
 	</Sidebar.Root>
@@ -146,4 +159,5 @@
 		</PageShell>
 	</Sidebar.Inset>
 	<JobTray />
+	<ToolWindows />
 </Sidebar.Provider>

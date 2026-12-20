@@ -18,18 +18,14 @@ export const PAGES: Record<string, (s: Samples) => string> = {
 	'/databases/[id]': (s) => `/databases/${s.database}`,
 	'/docker': () => '/docker',
 	'/docker/[id]': () => '/docker/c0ffee000001',
-	'/files': () => '/files?path=%2Fsrv%2Fe2e-desktop',
-	'/files/edit': () => '/files/edit?path=%2Fsrv%2Fe2e-desktop%2Falpha.txt',
 	'/notifications': () => '/notifications',
 	'/security': () => '/security',
 	'/server': () => '/server',
-	'/services': () => '/services',
-	'/services/[name]': () => '/services/caddy.service',
+	'/server/services/[name]': () => '/server/services/caddy.service',
 	'/settings': () => '/settings',
 	'/sites': () => '/sites',
 	'/sites/[id]': (s) => `/sites/${s.site}`,
 	'/store': () => '/store',
-	'/terminal': () => '/terminal',
 	'/uptime': () => '/uptime'
 };
 
@@ -122,7 +118,20 @@ export async function tabsOf(page: Page, url: string): Promise<string[]> {
 				.evaluateAll((els) => els.map((el) => el.getAttribute('data-value') ?? ''))
 		: [];
 	const own = tabs.filter(Boolean);
-	return own.length ? own.map((t) => `${url}${url.includes('?') ? '&' : '?'}tab=${t}`) : [url];
+	if (!own.length) return [url];
+	const urls = own.map((t) => `${url}${url.includes('?') ? '&' : '?'}tab=${t}`);
+	// the services tab has tabs of its own
+	const nested = urls.findIndex((u) => u === '/server?tab=services');
+	if (nested >= 0) {
+		await page.goto(urls[nested]);
+		const views = await page
+			.getByRole('tablist')
+			.nth(1)
+			.getByRole('tab')
+			.evaluateAll((els) => els.map((el) => el.getAttribute('data-value') ?? ''));
+		urls.splice(nested, 1, ...views.map((v) => `${urls[nested]}&view=${v}`));
+	}
+	return urls;
 }
 
 /** Colour transitions (a button changing variant as a stream connects) would be sampled midway. */

@@ -4,6 +4,7 @@
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SecretField from '#lib/components/app/SecretField.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -32,6 +33,9 @@
 </script>
 
 <SectionCard title={m.heartbeat_title()} description={m.heartbeat_desc()} data-testid="heartbeat">
+	{#snippet tools()}
+		<RefreshButton scope="notifications" />
+	{/snippet}
 	<form
 		method="POST"
 		action={act('heartbeatSave')}

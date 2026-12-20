@@ -13,8 +13,7 @@ import {
 	sortEntries,
 	uploadHref,
 	breadcrumbsFrom,
-	confinePath,
-	editHref
+	confinePath
 } from './files.js';
 
 describe('file manager paths', () => {
@@ -122,14 +121,11 @@ describe('embedded file manager', () => {
 			{ name: 'etc', path: '/etc' }
 		]);
 	});
-	it('builds listing and editor links for another page', () => {
+	it('builds listing links for another page', () => {
 		expect(filesHref('/srv/apps/shop', { hidden: false }, '/apps/shop?tab=files')).toBe(
 			'/apps/shop?tab=files&path=%2Fsrv%2Fapps%2Fshop&hidden=0'
 		);
 		expect(filesHref('/', {}, '/apps/shop?tab=files')).toBe('/apps/shop?tab=files');
-		expect(editHref('/a/b.txt', '/apps/shop?tab=files')).toBe(
-			'/files/edit?path=%2Fa%2Fb.txt&back=%2Fapps%2Fshop%3Ftab%3Dfiles'
-		);
 	});
 });
 

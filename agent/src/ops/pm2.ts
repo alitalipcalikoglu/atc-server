@@ -99,8 +99,11 @@ export async function unitActive(): Promise<boolean> {
 }
 
 let connected = false;
+/** pm2 is being restarted: nothing attaches to the daemon that goes away. */
+let renewing = false;
 async function connect(): Promise<Api> {
 	const a = load();
+	if (renewing) throw new AgentError('conflict', 'pm2 is restarting');
 	if (connected) return a;
 	if (!(await unitActive())) throw new AgentError('conflict', `${PM2_UNIT} is not running`);
 	// connect(true) = no-daemon mode is NOT what we want; connect(false) with a daemon already up only attaches.
@@ -319,6 +322,41 @@ defineOp('pm2.action', async ({ name, action }) => {
 			? []
 			: await call('describe', (a) => cb2<Description[]>((cb) => a.describe(name, cb)));
 	return { ok: true as const, processes: procs.map(toProcess) };
+});
+
+/** Names that ran before and have no running process now. */
+export const notBack = (before: readonly Description[], now: readonly Description[]): string[] => {
+	const up = (list: readonly Description[]) =>
+		new Set(list.filter((d) => d.pid && d.pm2_env?.status === 'online').map((d) => d.name));
+	const after = up(now);
+	return [...up(before)].filter((name) => !after.has(name)).sort();
+};
+
+const RENEW_WAIT_MS = 60_000;
+defineOp('pm2.renew', async () => {
+	const list = () => call('list', (a) => cb2<Description[]>((cb) => a.list(cb)));
+	let before: Description[] = [];
+	if (await unitActive()) {
+		before = await list();
+		// what the new daemon brings back: the list as it is now, stopped apps stay stopped
+		await call('dump', (a) => cb1((cb) => a.dump(true, cb)));
+	}
+	resetConnection();
+	renewing = true;
+	try {
+		await exec('systemctl', ['restart', PM2_UNIT], { timeoutMs: 180_000 });
+	} finally {
+		renewing = false;
+	}
+	const until = Date.now() + RENEW_WAIT_MS;
+	let now = await list();
+	while (notBack(before, now).length > 0 && Date.now() < until) {
+		await new Promise((r) => setTimeout(r, 1000));
+		now = await list();
+	}
+	const missing = notBack(before, now);
+	log.info({ restored: now.length, missing }, 'pm2 restarted from the active release');
+	return { restored: now.length, missing };
 });
 
 defineOp('pm2.save', async () => {

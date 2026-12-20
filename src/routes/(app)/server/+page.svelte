@@ -1,5 +1,7 @@
 <script lang="ts">
 	import TasksTab from './TasksTab.svelte';
+	import ServicesTab from './ServicesTab.svelte';
+	import { viewLabels } from './service-views.js';
 	import VpnTab from './VpnTab.svelte';
 	import { rangeOptions as rangeOptionsOf } from '#lib/ranges.js';
 	import { goto } from '$app/navigation';
@@ -48,6 +50,7 @@
 		disks: m.server_tab_disks,
 		tasks: m.server_tab_tasks,
 		vpn: m.server_tab_vpn,
+		services: m.nav_services,
 		settings: m.server_tab_settings
 	};
 	const rangeOptions = rangeOptionsOf(RANGE_VALUES);
@@ -155,7 +158,9 @@
 	<DiskUsage used={disk.usedBytes} total={disk.totalBytes} mount={disk.mount} />
 {/snippet}
 
-<PageTitle section={`${tabLabels[data.tab]()} · ${m.nav_server()}`} />
+<PageTitle
+	section={`${data.services && data.services.view !== 'services' ? `${viewLabels[data.services.view]()} · ` : ''}${tabLabels[data.tab]()} · ${m.nav_server()}`}
+/>
 
 <PageHeader title={m.nav_server()}>
 	{#snippet badges()}
@@ -169,7 +174,7 @@
 </PageHeader>
 
 <PageTabs
-	tabs={['overview', 'disks', 'tasks', 'vpn', 'settings'] as const}
+	tabs={['overview', 'disks', 'tasks', 'vpn', 'services', 'settings'] as const}
 	labels={tabLabels}
 	value={data.tab}
 	onselect={(v: string) => navigate('tab', v)}
@@ -337,6 +342,10 @@
 		{:else if t === 'vpn'}
 			{#if data.vpn}
 				<VpnTab vpn={data.vpn} />
+			{/if}
+		{:else if t === 'services'}
+			{#if data.services}
+				<ServicesTab data={data.services} />
 			{/if}
 		{:else if t === 'settings'}
 			{#if !data.agentUp || !data.settings}

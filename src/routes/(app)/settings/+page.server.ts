@@ -62,6 +62,7 @@ import {
 	clearAction,
 	clearTokenAction,
 	removeReleaseAction,
+	renewPm2Action,
 	saveSourceAction,
 	sourceFlagAction,
 	startAction,
@@ -197,6 +198,7 @@ const updateActions = {
 	updateStart: startAction,
 	updateSwitch: switchAction,
 	updateRemoveRelease: removeReleaseAction,
+	updateRenewPm2: renewPm2Action,
 	updateClear: clearAction,
 	updateSource: saveSourceAction,
 	updateTokenClear: clearTokenAction,
@@ -211,6 +213,7 @@ const updateActions = {
 	| 'updateStart'
 	| 'updateSwitch'
 	| 'updateRemoveRelease'
+	| 'updateRenewPm2'
 	| 'updateClear'
 	| 'updateSource'
 	| 'updateTokenClear'

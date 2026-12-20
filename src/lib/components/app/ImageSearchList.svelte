@@ -75,40 +75,39 @@
 				{m.docker_image_search_hint({ count: hits.length })}
 			{/if}
 		</Muted>
-		{#if hits.length > 0}
-			<ul
-				class="max-h-56 divide-y overflow-y-auto rounded-md border"
-				aria-label={m.docker_image_search_list()}
-			>
-				{#each hits as hit (hit.name)}
-					<li>
-						<Button
-							type="button"
-							variant="ghost"
-							class="tap h-auto w-full justify-start gap-3 rounded-none px-3 py-2 text-left whitespace-normal"
-							data-testid="image-hit"
-							data-name={hit.name}
-							aria-pressed={selected.split(':')[0] === hit.name}
-							onclick={() => onpick(hit.name)}
-						>
-							<span class="flex min-w-0 flex-1 flex-col gap-0.5">
-								<span class="flex min-w-0 flex-wrap items-center gap-2">
-									<span class="font-mono break-all">{hit.name}</span>
-									{#if hit.official}
-										<StatusBadge tone="ok" text={m.docker_image_official()} />
-									{/if}
-								</span>
-								{#if hit.description}
-									<span class="line-clamp-2 text-xs text-muted-foreground">{hit.description}</span>
+		<!-- at its full height from the first search on: the fields below it stay where they are -->
+		<ul
+			class="h-56 divide-y overflow-y-auto rounded-md border"
+			aria-label={m.docker_image_search_list()}
+		>
+			{#each hits as hit (hit.name)}
+				<li>
+					<Button
+						type="button"
+						variant="ghost"
+						class="tap h-auto w-full justify-start gap-3 rounded-none px-3 py-2 text-left whitespace-normal"
+						data-testid="image-hit"
+						data-name={hit.name}
+						aria-pressed={selected.split(':')[0] === hit.name}
+						onclick={() => onpick(hit.name)}
+					>
+						<span class="flex min-w-0 flex-1 flex-col gap-0.5">
+							<span class="flex min-w-0 flex-wrap items-center gap-2">
+								<span class="font-mono break-all">{hit.name}</span>
+								{#if hit.official}
+									<StatusBadge tone="ok" text={m.docker_image_official()} />
 								{/if}
 							</span>
-							<span class="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-								<StarIcon class="size-3.5" aria-hidden="true" />{stars(hit.stars)}
-							</span>
-						</Button>
-					</li>
-				{/each}
-			</ul>
-		{/if}
+							{#if hit.description}
+								<span class="line-clamp-2 text-xs text-muted-foreground">{hit.description}</span>
+							{/if}
+						</span>
+						<span class="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+							<StarIcon class="size-3.5" aria-hidden="true" />{stars(hit.stars)}
+						</span>
+					</Button>
+				</li>
+			{/each}
+		</ul>
 	</div>
 {/if}

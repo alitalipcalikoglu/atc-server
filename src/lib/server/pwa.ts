@@ -12,7 +12,7 @@ const SHORTCUTS = [
 	{ url: '/server', name: m.nav_server },
 	{ url: '/apps', name: m.nav_apps },
 	{ url: '/notifications', name: m.nav_notifications },
-	{ url: '/terminal', name: m.nav_terminal }
+	{ url: '/?open=terminal', name: m.nav_terminal }
 ] as const;
 
 /**

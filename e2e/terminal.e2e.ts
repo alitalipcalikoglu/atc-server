@@ -12,12 +12,14 @@ ownTest('the terminal open right after sign-in without a second code', async ({ 
 ownTest('opens a root shell, echoes input and closes after a confirm', async ({ own }) => {
 	const { page } = own;
 	await page.goto('/terminal');
-	await expect(page.locator('h1')).toHaveText('Terminal');
-	await expect(page).toHaveTitle('Terminal · ATC Server');
+	const window = page.getByTestId('terminal-dialog');
+	await expect(window.getByRole('heading', { name: /^Terminal/ })).toBeVisible();
 	// regression (flaky): the page resumes the newest waiting shell, which the other project's
 	// "Tümünü kapat" may be closing at that moment; a shell of its own is attached and never closed
 	await page.getByRole('button', { name: 'Yeni oturum' }).click();
-	await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
+	await expect(
+		page.getByTestId('terminal-dialog').getByText('Bağlı', { exact: true })
+	).toBeVisible();
 	const term = page.getByTestId('terminal');
 	await expect(term).toContainText('fake$');
 	expect(auditActions()).toContain('terminal.open');
@@ -40,13 +42,15 @@ ownTest('opens a root shell, echoes input and closes after a confirm', async ({ 
 });
 
 ownTest(
-	'entering the page resumes the newest shell; a new one is opened on request and listed shells close in place',
+	'opening the window resumes the newest shell; a new one is opened on request and listed shells close in place',
 	async ({ own }) => {
 		const { page } = own;
 		await page.goto('/terminal');
 		const term = page.getByTestId('terminal');
 		await expect(term).toContainText('fake$');
-		await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
+		await expect(
+			page.getByTestId('terminal-dialog').getByText('Bağlı', { exact: true })
+		).toBeVisible();
 		await term.click();
 		await page.keyboard.type('echo kaldigim-yer');
 		await page.keyboard.press('Enter');
@@ -59,7 +63,9 @@ ownTest(
 		// Coming back attaches to that shell again, scrollback included, instead of opening a new one.
 		await page.goto('/');
 		await page.goto('/terminal');
-		await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
+		await expect(
+			page.getByTestId('terminal-dialog').getByText('Bağlı', { exact: true })
+		).toBeVisible();
 		await expect(term.locator('.xterm-rows')).toContainText('kaldigim-yer', { timeout: 15_000 });
 		// the attached shell is listed too, marked as this tab's, without a resume button
 		const mine = page.locator(`tr[data-session-id="${id}"]`);
@@ -81,7 +87,9 @@ ownTest(
 		await expect(page.getByText('Oturum kapatıldı.')).toBeVisible();
 		await expect(row).toHaveCount(0);
 		// The attached shell was not touched.
-		await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
+		await expect(
+			page.getByTestId('terminal-dialog').getByText('Bağlı', { exact: true })
+		).toBeVisible();
 
 		// Every press of "Yeni oturum" leaves one more waiting shell; "Tümünü kapat…" closes the waiting
 		// ones and keeps the attached ones (this tab's and other tabs', so parallel runs are not hit).
@@ -100,7 +108,9 @@ ownTest(
 		await expect(page.getByText(/\d+ oturum kapatıldı\./)).toBeVisible();
 		await expect(left).toHaveCount(0);
 		await expect(page.locator('tr[data-session-id][data-current="true"]')).toHaveCount(1);
-		await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
+		await expect(
+			page.getByTestId('terminal-dialog').getByText('Bağlı', { exact: true })
+		).toBeVisible();
 
 		await page.getByRole('button', { name: 'Oturumu kapat…' }).click();
 		await page.getByRole('alertdialog').getByRole('button', { name: 'Kapat', exact: true }).click();
@@ -120,15 +130,18 @@ ownTest(
 		});
 		await page.goto('/server');
 		const nav = await openNav(page);
-		await nav.getByRole('link', { name: 'Terminal' }).click();
-		await expect(page).toHaveURL(/\/terminal$/);
-		// on phones the menu lay over the page it led to
+		await nav.getByRole('button', { name: 'Terminal', exact: true }).click();
+		// a window over the open page; on phones the menu does not stay over it
+		await expect(page).toHaveURL(/\/server$/);
+		await expect(page.getByTestId('terminal-dialog')).toBeVisible();
 		await expect(page.locator('[data-slot="sidebar"][data-mobile="true"]')).toHaveCount(0);
 		// a shell of its own: a resumed waiting one may be closed by a parallel "Tümünü kapat"
 		await page.getByRole('button', { name: 'Yeni oturum' }).click();
 		const term = page.getByTestId('terminal');
 		await expect(term).toContainText('fake$');
-		await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
+		await expect(
+			page.getByTestId('terminal-dialog').getByText('Bağlı', { exact: true })
+		).toBeVisible();
 		const csp = await page.evaluate(() =>
 			fetch(location.href).then((r) => r.headers.get('content-security-policy'))
 		);
@@ -176,7 +189,9 @@ ownTest('a shell that exits leaves the session list', async ({ own }) => {
 	await page.goto('/terminal');
 	// a shell of its own: a resumed waiting one may be closed by a parallel "Tümünü kapat"
 	await page.getByRole('button', { name: 'Yeni oturum' }).click();
-	await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
+	await expect(
+		page.getByTestId('terminal-dialog').getByText('Bağlı', { exact: true })
+	).toBeVisible();
 	const term = page.getByTestId('terminal');
 	await expect(term).toContainText('fake$');
 	const banner = (await term.locator('.xterm-rows').textContent()) ?? '';
@@ -197,10 +212,9 @@ ownTest('the file manager opens a shell in the directory it shows', async ({ own
 	const dir = `/srv/e2e-${testInfo.project.name}`;
 	await page.goto(`/files?path=${encodeURIComponent(dir)}`);
 	await page.getByTestId('files-terminal').click();
-	// in a dialog on the same page, which Escape (vim, less…) does not close
-	await expect(page).toHaveURL(/\/files\?path=/);
+	// in a window over the files, which Escape (vim, less…) does not close
 	const dialog = page.getByTestId('terminal-dialog');
-	await expect(dialog).toContainText('root terminali');
+	await expect(dialog.getByRole('combobox', { name: 'Kullanıcı' })).toHaveText('root');
 	const rows = dialog.locator('.xterm-rows');
 	await expect(rows).toContainText(`at ${dir}`, { timeout: 15_000 });
 	await page.keyboard.press('Escape');

@@ -134,7 +134,7 @@ const pm2List = new Cached(
 	3_000,
 	async () => (await agent.call('pm2.list', {}, { timeoutMs: 15_000 })).processes
 );
-const PM2_CHANGES = new Set(['pm2.start', 'pm2.action', 'pm2.flush']);
+const PM2_CHANGES = new Set(['pm2.start', 'pm2.action', 'pm2.flush', 'pm2.renew']);
 agentHooks.done.push((op) => {
 	if (PM2_CHANGES.has(op)) pm2List.invalidate();
 });
@@ -166,6 +166,14 @@ export async function appProcesses(
 	}
 	return new Map(ids.map((id) => [id, aggregateProcesses(byApp.get(id) ?? [])]));
 }
+
+/** How many apps have a running process. */
+export const runningApps = async (): Promise<number> =>
+	new Set(
+		(await allProcesses())
+			.filter((p) => p.status === 'online')
+			.map((p) => appOfProcess(p.name) ?? p.name)
+	).size;
 
 export type RuntimeEnv = { process: string; entry: string | null; pid: number; env: string[] };
 

@@ -1,3 +1,5 @@
+// The Services tab of the Server page: one of its four views is loaded at a time (`?view=`), and
+// the form actions of all of them.
 import { z } from 'zod';
 import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -15,7 +17,6 @@ import {
 	listServices,
 	listUpdates,
 	queryJournal,
-	reboot,
 	runUpgrade,
 	type JournalFilter
 } from '#lib/server/system.js';
@@ -23,10 +24,9 @@ import { defaultOrder, PROCESS_SORTS, type ProcessSort, type SortOrder } from '#
 import { JOURNAL_LINE_OPTIONS } from '#lib/services.js';
 import { unitName } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';
-import type { Actions, PageServerLoad } from './$types';
-import { REFRESH } from '#lib/refresh.js';
+import type { RequestEvent } from '@sveltejs/kit';
 
-const TABS = ['services', 'processes', 'journal', 'updates'] as const;
+const VIEWS = ['services', 'processes', 'journal', 'updates'] as const;
 const PROCESS_LIMIT = 100;
 
 const filterSchema = z.object({
@@ -43,13 +43,12 @@ const filterSchema = z.object({
 
 const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-export const load: PageServerLoad = async ({ url, depends }) => {
-	depends(REFRESH.services);
-	const requested = url.searchParams.get('tab');
-	const tab = TABS.find((t) => t === requested) ?? 'services';
+export async function loadServices(url: URL) {
+	const requested = url.searchParams.get('view');
+	const view = VIEWS.find((t) => t === requested) ?? 'services';
 	const agentUp = agentReady();
 	const base = {
-		tab,
+		view,
 		agentUp,
 		socketPath: config.AGENT_SOCKET,
 		loadError: null as string | null,
@@ -67,8 +66,8 @@ export const load: PageServerLoad = async ({ url, depends }) => {
 	if (!agentUp) return base;
 
 	try {
-		if (tab === 'services') base.services = await listServices();
-		else if (tab === 'processes') {
+		if (view === 'services') base.services = await listServices();
+		else if (view === 'processes') {
 			const sortParam = url.searchParams.get('sort') as ProcessSort | null;
 			base.sort = sortParam && PROCESS_SORTS.includes(sortParam) ? sortParam : 'cpu';
 			base.order =
@@ -79,7 +78,7 @@ export const load: PageServerLoad = async ({ url, depends }) => {
 						: defaultOrder(base.sort);
 			// the agent ranks by the chosen column, so the top rows are the right ones for every sort
 			base.processes = await listProcesses(base.sort, base.order, PROCESS_LIMIT);
-		} else if (tab === 'journal') {
+		} else if (view === 'journal') {
 			const f = filterSchema.parse(
 				Object.fromEntries([...url.searchParams].filter(([, v]) => v !== ''))
 			);
@@ -106,17 +105,18 @@ export const load: PageServerLoad = async ({ url, depends }) => {
 		base.loadError = errMessage(err);
 	}
 	return base;
-};
+}
+export type ServicesView = Awaited<ReturnType<typeof loadServices>>;
 
 const killSchema = z
 	.object({ pid: z.coerce.number().int().min(2), signal: z.enum(['TERM', 'KILL']) })
 	.strict();
 
-export const actions: Actions = {
+export const serviceActions = {
 	action: serviceActionHandler,
 	journalClear: journalClearAction,
 
-	kill: async (event) => {
+	kill: async (event: RequestEvent) => {
 		requireSudo(event);
 		const parsed = await parseForm(event.request, killSchema);
 		if (!parsed.data)
@@ -148,7 +148,7 @@ export const actions: Actions = {
 		}
 	},
 
-	upgrade: (event) => {
+	upgrade: (event: RequestEvent) => {
 		requireSudo(event);
 		const actor = event.locals.user!.username;
 		try {
@@ -165,18 +165,6 @@ export const actions: Actions = {
 				};
 			}
 			return { kind: 'upgrade' as const, ok: false as const, error: errMessage(err) };
-		}
-	},
-
-	reboot: async (event) => {
-		requireSudo(event);
-		const actor = event.locals.user!.username;
-		audit(actor, 'system.reboot', undefined, undefined, event.getClientAddress());
-		try {
-			await reboot();
-			return { kind: 'reboot' as const, ok: true as const };
-		} catch (err) {
-			return { kind: 'reboot' as const, ok: false as const, error: errMessage(err) };
 		}
 	}
 };

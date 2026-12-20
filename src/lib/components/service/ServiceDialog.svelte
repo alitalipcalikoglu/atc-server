@@ -22,7 +22,7 @@
 	}: { open?: boolean; name: string; service: ServiceDetail } = $props();
 	const service = $derived(live.unit(name, given));
 
-	const page = $derived(`/services/${encodeURIComponent(name)}`);
+	const page = $derived(`/server/services/${encodeURIComponent(name)}`);
 </script>
 
 <ViewDialog bind:open title={name} testid="service-dialog">

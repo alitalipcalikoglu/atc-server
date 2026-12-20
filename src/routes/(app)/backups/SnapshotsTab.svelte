@@ -23,6 +23,7 @@
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import { SNAPSHOT_LIMIT } from '#lib/backups.js';
+	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import RowMenu from '#lib/components/app/RowMenu.svelte';
 	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
@@ -167,7 +168,14 @@
 			href={(f: string) => listHref({ tag: f })}
 		/>
 		{#if !data.snapshots && data.pending}
-			<Muted aria-busy="true">{m.backup_snapshots_loading()}</Muted>
+			<div
+				class="flex flex-col gap-2"
+				role="status"
+				aria-busy="true"
+				aria-label={m.backup_snapshots_loading()}
+			>
+				{#each { length: 8 }, i (i)}<Skeleton class="h-12 w-full" />{/each}
+			</div>
 		{:else if !data.snapshots}
 			<p class="text-sm text-destructive" role="alert">{m.backup_snapshots_error()}</p>
 		{:else}

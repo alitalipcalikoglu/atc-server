@@ -250,7 +250,7 @@
 							id="{idPrefix}-branch"
 							name="branch"
 							label={m.sites_source_branch()}
-							help={loadingBranches ? m.apps_field_branch_loading() : undefined}
+							placeholder={loadingBranches ? m.apps_field_branch_loading() : undefined}
 							error={errors.branch}
 							bind:value={values.branch}
 							required

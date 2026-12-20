@@ -5,7 +5,8 @@ const PARAM = 'launch';
 const VALUE = 'pwa';
 
 /** The address the manifest opens: `path` with the launch mark. */
-export const launchUrl = (path: string): string => `${path}?${PARAM}=${VALUE}`;
+export const launchUrl = (path: string): string =>
+	`${path}${path.includes('?') ? '&' : '?'}${PARAM}=${VALUE}`;
 
 export const isLaunch = (url: URL): boolean => url.searchParams.get(PARAM) === VALUE;
 

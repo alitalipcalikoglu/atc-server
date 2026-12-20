@@ -419,12 +419,13 @@
 							{m.backup_restore_open()}
 						</Button>
 					</div>
-				{:else if logText === null}
-					<Muted aria-busy="true">{m.backup_run_log_loading()}</Muted>
-				{:else if logRows.length > 0}
-					<LogView rows={logRows} label={m.backup_run_log()} class={DIALOG_LOG_CLASS} />
 				{:else}
-					<Muted>{m.backup_run_log_empty()}</Muted>
+					<LogView
+						rows={logRows}
+						label={m.backup_run_log()}
+						empty={logText === null ? m.backup_run_log_loading() : m.backup_run_log_empty()}
+						class={DIALOG_LOG_CLASS}
+					/>
 				{/if}
 				<div class="flex justify-end">
 					<Dialog.Close>

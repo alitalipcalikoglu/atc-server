@@ -60,6 +60,7 @@ export function jobState(j: Pick<JobSummary, 'status' | 'error'>): { tone: Tone;
 
 const FIXED: Record<string, () => string> = {
 	[PANEL_UPDATE_KIND]: m.jobkind_panel_update,
+	'panel.pm2': m.jobkind_panel_pm2,
 	'apt.upgrade': m.jobkind_apt_upgrade,
 	'files.copy': m.jobkind_files_copy,
 	'files.move': m.jobkind_files_move,

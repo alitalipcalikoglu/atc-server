@@ -3,7 +3,7 @@
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { guarded, invalid, type Outcome } from '#lib/server/action-kit.js';
+import { guarded, invalid, startAudited, type Outcome } from '#lib/server/action-kit.js';
 import { parseForm } from '#lib/server/forms.js';
 import {
 	checkForUpdate,
@@ -16,6 +16,7 @@ import {
 	startUpdate,
 	switchRelease
 } from '#lib/server/updates.js';
+import { renewPm2 } from '#lib/server/pm2-renew.js';
 import { checkErrorText } from '#lib/update-labels.js';
 import { REPO_RE, SOURCE_FLAGS } from '#lib/updates.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -132,6 +133,13 @@ export async function removeReleaseAction(event: Event): Promise<Outcome> {
 		},
 		{ path }
 	);
+}
+
+export async function renewPm2Action(event: Event): Promise<Outcome> {
+	requireSudo(event);
+	const p = await parsed(event, 'pm2', emptyForm);
+	if ('out' in p) return p.out;
+	return startAudited(event, AREA, 'pm2', 'pm2', () => renewPm2(), m.selfupdate_pm2_renew_busy());
 }
 
 export async function clearAction(event: Event): Promise<Outcome> {

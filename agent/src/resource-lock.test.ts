@@ -36,8 +36,15 @@ describe('resource lock', () => {
 			'service:nginx'
 		]);
 		expect(keys(await resourcesOf('service.action', { name: 'nginx' }))).toEqual(['service:nginx']);
-		expect(keys(await resourcesOf('pm2.action', { name: 'app-shop' }))).toEqual(['pm2:app-shop']);
-		expect(keys(await resourcesOf('pm2.start', { name: 'app-shop' }))).toEqual(['pm2:app-shop']);
+		expect(keys(await resourcesOf('pm2.action', { name: 'app-shop' }))).toEqual([
+			'pm2:app-shop',
+			'~pm2'
+		]);
+		expect(keys(await resourcesOf('pm2.start', { name: 'app-shop' }))).toEqual([
+			'pm2:app-shop',
+			'~pm2'
+		]);
+		expect(keys(await resourcesOf('pm2.renew', {}))).toEqual(['pm2']);
 		expect(keys(await resourcesOf('docker.compose', { project: 'blog' }))).toEqual([
 			'stack:blog',
 			'~docker'

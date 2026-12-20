@@ -46,7 +46,7 @@ export function setupChecks(f: SetupFacts): SetupCheck[] {
 		agent: [f.agentUp ? 'ok' : 'error', null],
 		caddy: [
 			f.caddyRunning === null ? 'unknown' : f.caddyRunning ? 'ok' : 'error',
-			'/services/caddy.service'
+			'/server/services/caddy.service'
 		],
 		domain: [done(f.domain !== null), '/sites?tab=panel'],
 		https: [httpsState(f), '/sites?tab=panel'],

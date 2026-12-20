@@ -1,5 +1,4 @@
 import { createSocket, type Socket } from 'node:dgram';
-import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const server = vi.hoisted(() => ({ port: 0, lookup: vi.fn() }));
@@ -26,7 +25,7 @@ import {
 } from './names.js';
 
 /** What the name server does with a name: an address, "no such name", or nothing at all. */
-let zone: (name: string) => string | 'none' | 'silent';
+let zone: (name: string) => string;
 let asked: string[] = [];
 let udp: Socket;
 
@@ -72,7 +71,7 @@ beforeAll(async () => {
 		if (what !== 'silent') udp.send(answer(q, name, what), from.port, from.address);
 	});
 	await new Promise<void>((done) => udp.bind(0, '127.0.0.1', done));
-	server.port = (udp.address() as AddressInfo).port;
+	server.port = udp.address().port;
 });
 afterAll(() => udp.close());
 beforeEach(() => {

@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { parseEnviron, tailLines } from './pm2.ts';
+import { notBack, parseEnviron, tailLines } from './pm2.ts';
 
 test('the log of a start leaves out what was there before it', async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'atc-pm2-'));
@@ -21,4 +21,16 @@ test('the log of a start leaves out what was there before it', async () => {
 test('a process environment block becomes KEY=value entries', () => {
 	const block = Buffer.from('PATH=/usr/bin\0EMPTY=\0A=b=c\0garbage\0\0');
 	expect(parseEnviron(block)).toEqual(['PATH=/usr/bin', 'EMPTY=', 'A=b=c']);
+});
+
+test('after a restart of pm2 only apps that ran before and run no more are missing', () => {
+	const p = (name: string, status: string, pid = status === 'online' ? 9 : 0) => ({
+		name,
+		pm_id: 0,
+		pid,
+		pm2_env: { status }
+	});
+	const before = [p('a', 'online'), p('b', 'online'), p('b', 'online'), p('c', 'stopped')];
+	expect(notBack(before, [p('a', 'online'), p('b', 'online'), p('c', 'stopped')])).toEqual([]);
+	expect(notBack(before, [p('a', 'errored'), p('c', 'stopped')])).toEqual(['a', 'b']);
 });

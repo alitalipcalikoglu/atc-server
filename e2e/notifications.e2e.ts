@@ -196,6 +196,58 @@ ownTest('saves the alert rules with validation and applies the switches', async 
 	);
 });
 
+ownTest('quiet hours need two different hours and stay after a reload', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared rules');
+	const { page } = own;
+	await page.goto('/notifications?tab=rules');
+	const choose = async (label: string, option: string) => {
+		await page.getByLabel(label).click();
+		await page.getByRole('option', { name: option, exact: true }).click();
+	};
+	await expect(page.getByLabel('Sessiz saat bitişi')).toHaveCount(0);
+	await choose('Sessiz saat başlangıcı', '23:00');
+	await choose('Sessiz saat bitişi', '23:00');
+	await page.getByRole('button', { name: 'Kaydet', exact: true }).click();
+	await expect(page.getByRole('alert').first()).toBeVisible();
+	await choose('Sessiz saat bitişi', '07:00');
+	await page.getByRole('button', { name: 'Kaydet', exact: true }).click();
+	await expect(page.getByText('Kurallar kaydedildi')).toBeVisible();
+	await page.reload();
+	await expect(page.getByLabel('Sessiz saat başlangıcı')).toContainText('23:00');
+	await expect(page.getByLabel('Sessiz saat bitişi')).toContainText('07:00');
+	await choose('Sessiz saat başlangıcı', 'Kapalı');
+	await page.getByRole('button', { name: 'Kaydet', exact: true }).click();
+	await page.reload();
+	await expect(page.getByLabel('Sessiz saat bitişi')).toHaveCount(0);
+	const crashes = page.getByRole('switch', { name: /Çökme/ });
+	await expect(crashes).toBeChecked();
+});
+
+ownTest('the outside watcher takes a working https address only', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared rules');
+	const { page } = own;
+	await page.goto('/notifications?tab=rules');
+	const card = page.getByTestId('heartbeat');
+	const save = card.getByRole('button', { name: 'Adresi kaydet' });
+	await expect(save).toBeDisabled();
+	await card.locator('#heartbeat-url').fill('http://watch.example/ping');
+	await save.click();
+	await expect(card).toContainText('https:// ile başlayan geçerli bir adres girin.');
+	const address = 'https://watch.example/ping/secret-part';
+	await card.locator('#heartbeat-url').fill(address);
+	await save.click();
+	await expect(card.getByTestId('heartbeat-state')).toContainText('Son çağrı başarılı');
+	// write-only: the address is a secret
+	await page.reload();
+	await expect(card.getByTestId('heartbeat-state')).toBeVisible();
+	expect(await page.content()).not.toContain('secret-part');
+	await card.getByRole('button', { name: 'Dış gözetimi kapat' }).click();
+	const confirm = page.getByRole('alertdialog');
+	await expect(confirm).toContainText('Dış gözetim kapatılsın mı?');
+	await confirm.getByRole('button', { name: 'Dış gözetimi kapat' }).click();
+	await expect(card.getByTestId('heartbeat-state')).toHaveCount(0);
+});
+
 ownTest('sends a test notification and resolves an open alert', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared event state');
 	const { page } = own;

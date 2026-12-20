@@ -268,9 +268,11 @@
 					})}
 				</span>
 				<!-- keeps its place when there is none, so another range does not move the charts -->
-				<Muted as="span" class={unmeasured < 60_000 ? 'invisible' : undefined}>
-					{m.uptime_unmeasured({ duration: formatDuration(unmeasured / 1000) })}
-				</Muted>
+				<span class={unmeasured < 60_000 ? 'invisible' : undefined}>
+					<Muted as="span">
+						{m.uptime_unmeasured({ duration: formatDuration(unmeasured / 1000) })}
+					</Muted>
+				</span>
 				{#if viewing.since}
 					<Muted as="span">
 						{m.uptime_since({ state: stateText(viewing), time: formatDateTime(viewing.since) })}

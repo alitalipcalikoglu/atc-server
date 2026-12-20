@@ -29,11 +29,11 @@ test('services tabs and detail fit the screen in both themes', async ({ page }) 
 	for (const theme of ['light', 'dark']) {
 		await page.emulateMedia({ colorScheme: theme as 'light' | 'dark' });
 		for (const path of [
-			'/services',
-			'/services?tab=processes',
-			'/services?tab=journal',
-			'/services?tab=updates',
-			'/services/caddy.service'
+			'/server?tab=services',
+			'/server?tab=services&view=processes',
+			'/server?tab=services&view=journal',
+			'/server?tab=services&view=updates',
+			'/server/services/caddy.service'
 		]) {
 			await page.goto(path);
 			await expect(page.locator('h1')).toHaveCount(1);
@@ -44,7 +44,7 @@ test('services tabs and detail fit the screen in both themes', async ({ page }) 
 });
 
 test('the page keeps its vertical scrollbar gutter and tab bars never scroll', async ({ page }) => {
-	for (const path of ['/settings?tab=account', '/server', '/services']) {
+	for (const path of ['/settings?tab=account', '/server', '/server?tab=services']) {
 		await page.goto(path);
 		expect(await tabListOverflow(page), path).toEqual({ fits: true, scrollbar: false });
 	}
@@ -63,7 +63,7 @@ test('the terminal page fits the viewport with the full-width content column', a
 test('a dialog ignores a single click outside, closes on a double click and on Escape', async ({
 	page
 }) => {
-	await page.goto('/services?tab=processes');
+	await page.goto('/server?tab=services&view=processes');
 	const open = async () => {
 		await page.getByTestId('process-command-cell').first().click();
 		await expect(page.getByRole('dialog')).toBeVisible();
@@ -95,21 +95,21 @@ test('a dialog ignores a single click outside, closes on a double click and on E
 test('the global loader shows while a page loads and is idle once the data is complete', async ({
 	page
 }) => {
-	await page.goto('/services');
+	await page.goto('/server?tab=services');
 	const loader = page.getByTestId('global-loader');
 	await expect(loader).toHaveAttribute('data-state', 'idle');
 	// hold the next tab's data so the bar is observable, then let it through
-	await page.route('**/services/__data.json**', async (route) => {
+	await page.route('**/server/__data.json**', async (route) => {
 		await new Promise((r) => setTimeout(r, 900));
 		await route.continue();
 	});
 	await page.getByRole('tab', { name: 'Süreçler' }).click();
 	await expect(loader).toHaveAttribute('data-state', 'loading');
 	await expect(loader.getByRole('progressbar', { name: 'Yükleniyor' })).toBeVisible();
-	await expect(page).toHaveURL(/tab=processes/);
+	await expect(page).toHaveURL(/view=processes/);
 	await expect(loader).toHaveAttribute('data-state', 'idle');
 	await expect(page.getByTestId('process-row')).toHaveCount(8);
-	await page.unroute('**/services/__data.json**');
+	await page.unroute('**/server/__data.json**');
 });
 
 test('logo and name lead home; text of controls cannot be selected', async ({ page }, t) => {

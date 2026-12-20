@@ -28,7 +28,6 @@
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { RowActions } from '#lib/row-actions.svelte.js';
-	import Muted from '#lib/components/app/Muted.svelte';
 	import { act } from '#lib/action-url.js';
 
 	type Status = 'running' | 'ok' | 'failed' | 'rolled_back';
@@ -309,13 +308,12 @@
 				<p class="text-sm text-destructive">{m.job_error({ error: logOf.error })}</p>
 				<DeployDiagnosis log={logText?.text ?? ''} error={logOf.error} />
 			{/if}
-			{#if logText === null}
-				<Muted aria-busy="true">
-					{m.sites_release_log_loading()}
-				</Muted>
-			{:else}
-				<LogView rows={logRows} label={m.job_log()} class={DIALOG_LOG_CLASS} />
-			{/if}
+			<LogView
+				rows={logRows}
+				label={m.job_log()}
+				empty={logText === null ? m.sites_release_log_loading() : undefined}
+				class={DIALOG_LOG_CLASS}
+			/>
 			<div class="flex justify-end">
 				<Dialog.Close>
 					{#snippet child({ props })}

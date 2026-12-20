@@ -48,8 +48,9 @@
 	const anySecret = $derived((processes ?? []).some((p) => splitEnv(p.env).some((e) => e.secret)));
 </script>
 
+<!-- shown once there is something to show, at its final size -->
 <ViewDialog
-	bind:open
+	bind:open={() => open && (failed || processes !== null), (v) => (open = v)}
 	title={m.apps_runtime_env_title({ name: appName })}
 	description={m.apps_runtime_env_desc()}
 	size="lg"
@@ -57,9 +58,7 @@
 >
 	{#if failed}
 		<Muted>{m.apps_runtime_env_failed()}</Muted>
-	{:else if processes === null}
-		<Muted>{m.common_loading()}</Muted>
-	{:else if processes.length === 0}
+	{:else if !processes?.length}
 		<Muted>{m.apps_runtime_env_none()}</Muted>
 	{:else}
 		<div class="flex flex-wrap items-end gap-4">

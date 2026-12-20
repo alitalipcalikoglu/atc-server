@@ -260,7 +260,11 @@ defineOp('panel.releases', async () => {
 		);
 		if (!pkg) continue;
 		const st = await stat(path);
-		releases.push({ path, version: pkg, installedAt: st.mtime.toISOString() });
+		const pm2Version = await readFile(`${path}/node_modules/pm2/package.json`, 'utf8').then(
+			(t) => (JSON.parse(t) as { version?: string }).version ?? null,
+			() => null
+		);
+		releases.push({ path, version: pkg, installedAt: st.mtime.toISOString(), pm2Version });
 	}
 	releases.sort((a, b) => (a.installedAt < b.installedAt ? 1 : -1));
 	return { current, pm2: await pm2Release(), releases };

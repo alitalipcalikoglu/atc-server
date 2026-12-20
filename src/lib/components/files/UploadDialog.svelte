@@ -14,7 +14,16 @@
 	type State = 'queued' | 'uploading' | 'done' | 'error' | 'skipped';
 	type Item = { id: number; file: File; state: State; loaded: number; error: string };
 
-	let { open = $bindable(false), dir }: { open?: boolean; dir: string } = $props();
+	let {
+		open = $bindable(false),
+		dir,
+		ondone
+	}: {
+		open?: boolean;
+		dir: string;
+		/** The queue ended; without it the page's data is loaded again. */
+		ondone?: () => unknown;
+	} = $props();
 
 	let items = $state<Item[]>([]);
 	let dragging = $state(false);
@@ -63,7 +72,7 @@
 			for (const item of items) if (item.state === 'queued') await send(item);
 		} finally {
 			running = false;
-			await invalidateAll();
+			await (ondone ?? invalidateAll)();
 		}
 	}
 

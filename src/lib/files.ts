@@ -150,8 +150,7 @@ export function isImageName(name: string): boolean {
 	return /\.(png|jpe?g|gif|webp|svg)$/i.test(name);
 }
 
-/** Link to a folder listing; defaults are left out of the query. */
-/** The listing URL: on the Files page by default, or on another page (`base`) that embeds it. */
+/** The listing URL, on the page (`base`) that shows it; defaults are left out of the query. */
 export function filesHref(
 	path: string,
 	opts: Partial<Omit<ListQuery, 'path'>> = {},
@@ -166,13 +165,6 @@ export function filesHref(
 	const s = q.toString();
 	return s ? `${base}${base.includes('?') ? '&' : '?'}${s}` : base;
 }
-
-/** The editor; `back` is the listing it returns to when that is not the Files page. */
-export const editHref = (path: string, back?: string): string =>
-	`/files/edit?path=${encodeURIComponent(path)}${back ? `&back=${encodeURIComponent(back)}` : ''}`;
-
-/** A `back` query value is only ever a path of this panel: absolute, single slash, no scheme. */
-export const BACK_RE = /^\/(?!\/)[^\s]{0,500}$/;
 export const downloadHref = (path: string, inline = false): string =>
 	`/api/files/download?path=${encodeURIComponent(path)}${inline ? '&inline=1' : ''}`;
 

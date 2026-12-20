@@ -43,7 +43,9 @@
 
 	const none = m.apps_value_none;
 	const unitHref = (unit: string) =>
-		href(`/services/${encodeURIComponent(unit.endsWith('.service') ? unit : `${unit}.service`)}`);
+		href(
+			`/server/services/${encodeURIComponent(unit.endsWith('.service') ? unit : `${unit}.service`)}`
+		);
 	const updates = $derived(
 		data.items.filter((d) => d.candidate && d.candidate !== d.version).length
 	);

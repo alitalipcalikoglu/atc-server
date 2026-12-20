@@ -84,16 +84,10 @@
 			<Dialog.Description>{m.docker_volume_pick_desc()}</Dialog.Description>
 		</Dialog.Header>
 		<div class="flex min-w-0 flex-col gap-4">
-			<Muted as="div" aria-live="polite">
-				{#if loading}
-					{m.docker_volume_pick_loading()}
-				{:else if failed}
-					{m.docker_volume_pick_failed()}
-				{/if}
-			</Muted>
+			<!-- one height whatever it shows, so the fields below stay where they are -->
 			{#if volumes.length > 0}
 				<ul
-					class="max-h-56 divide-y overflow-y-auto rounded-md border"
+					class="h-56 divide-y overflow-y-auto rounded-md border"
 					aria-label={m.docker_volume_pick_list()}
 				>
 					{#each volumes as v (v.name)}
@@ -119,8 +113,14 @@
 						</li>
 					{/each}
 				</ul>
-			{:else if !loading && !failed}
-				<EmptyState title={m.docker_volume_pick_empty()} />
+			{:else}
+				<div class="h-56 rounded-md border p-3" aria-busy={loading}>
+					{#if loading}
+						<Muted>{m.docker_volume_pick_loading()}</Muted>
+					{:else if !failed}
+						<EmptyState title={m.docker_volume_pick_empty()} />
+					{/if}
+				</div>
 			{/if}
 			<TextField
 				id="docker-new-volume"

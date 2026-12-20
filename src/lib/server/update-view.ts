@@ -8,6 +8,7 @@ import {
 	peekUpdate,
 	updateStatus
 } from '#lib/server/updates.js';
+import { runningApps } from '#lib/server/app-runtime.js';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { changelogSection, cleanNotes, type UpdateRunView } from '#lib/updates.js';
@@ -36,6 +37,8 @@ export type UpdatesData = {
 		current: string | null;
 		/** The one the pm2 daemon runs from; it cannot be deleted. */
 		pm2: string | null;
+		/** pm2 runs from an older release: its version, the active one's, and the apps it runs. */
+		pm2Behind: { from: string | null; to: string | null; running: number } | null;
 		/** `notes`: the version's section of the CHANGELOG.md that release shipped with. */
 		items: { path: string; version: string; installedAt: string; notes: string }[];
 	} | null;
@@ -79,6 +82,9 @@ export async function loadUpdates(): Promise<UpdatesData> {
 	const source = getSource();
 	const peek = peekUpdate();
 	const [releases, last] = await Promise.all([soft(listReleases()), loadLastRun()]);
+	const pm2At = releases?.pm2 && releases.pm2 !== releases.current ? releases.pm2 : null;
+	const pm2Of = (path: string | null | undefined) =>
+		releases?.releases.find((r) => r.path === path)?.pm2Version ?? null;
 	return {
 		current: CURRENT_VERSION,
 		source: {
@@ -107,6 +113,13 @@ export async function loadUpdates(): Promise<UpdatesData> {
 			? {
 					current: releases.current,
 					pm2: releases.pm2 ?? null,
+					pm2Behind: pm2At
+						? {
+								from: pm2Of(pm2At),
+								to: pm2Of(releases.current),
+								running: (await soft(runningApps())) ?? 0
+							}
+						: null,
 					items: await Promise.all(
 						releases.releases.map(async (r) => ({
 							...r,

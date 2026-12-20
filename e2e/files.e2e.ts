@@ -8,6 +8,8 @@ import { expect, ownTest } from './fixtures';
 
 const base = (project: string) => `/srv/e2e-${project}`;
 const dirUrl = (path: string) => `/files?path=${encodeURIComponent(path)}`;
+/** The window in front: a form or the editor over the file manager, which is a window itself. */
+const inner = (page: Page) => page.getByRole('dialog').last();
 const fileRow = (page: Page, name: string) =>
 	page.locator(`[data-testid="file-row"][data-name="${name}"]`);
 
@@ -34,8 +36,7 @@ async function expectNoOverflow(page: Page): Promise<void> {
 ownTest('the file manager open right after sign-in without a second code', async ({ own }) => {
 	await own.page.goto('/files');
 	await expect(own.page).not.toHaveURL(/\/(sudo|login)/);
-	await own.page.goto('/files/edit?path=%2Fetc%2Fhosts');
-	await expect(own.page).not.toHaveURL(/\/(sudo|login)/);
+	await expect(own.page.getByTestId('files-window')).toBeVisible();
 });
 
 ownTest(
@@ -45,20 +46,27 @@ ownTest(
 		const { page } = own;
 		const root = base(testInfo.project.name);
 		await page.goto(dirUrl(root));
-		await expect(page.locator('h1')).toHaveText('Dosyalar');
-		await expect(page).toHaveTitle(`${root} · Dosyalar · ATC Server`);
+		const files = page.getByTestId('files-window');
+		await expect(files.getByRole('heading', { name: 'Dosyalar', exact: true })).toBeVisible();
+		// the address is the page below: a reload does not open the window again
+		await expect(page).toHaveURL(/\/$/);
 		await expect(page.getByTestId('file-row').first()).toHaveAttribute('data-type', 'dir');
 		await expect(fileRow(page, 'docs')).toBeVisible();
 		await expect(fileRow(page, '.secret')).toBeVisible();
 		await expect(fileRow(page, 'alpha.txt')).toContainText('1 B');
 		await expectNoOverflow(page);
-		await expect(page.locator('h1')).toHaveCount(1);
 
-		// hidden files switch off through the URL
+		// hidden files switch off, and the list does not collapse while the next one is fetched
+		await page.route('**/api/files/view?*', async (route) => {
+			await new Promise((r) => setTimeout(r, 400));
+			await route.continue();
+		});
 		await page.getByRole('switch', { name: 'Gizli dosyaları göster' }).click();
-		await expect(page).toHaveURL(/hidden=0/);
+		await expect(fileRow(page, 'alpha.txt')).toBeVisible();
 		await expect(fileRow(page, '.secret')).toHaveCount(0);
 		await expect(fileRow(page, 'alpha.txt')).toBeVisible();
+
+		await page.unrouteAll({ behavior: 'wait' });
 
 		// size sorting, descending: directories stay first, then the bigger file
 		await page.goto(`${dirUrl(root)}&hidden=0&sort=size&order=desc`);
@@ -73,10 +81,8 @@ ownTest(
 			.getByRole('navigation', { name: 'breadcrumb' })
 			.getByRole('link', { name: 'srv' })
 			.click();
-		await expect(page).toHaveURL(/path=%2Fsrv(&|$)/);
 		await page.getByRole('link', { name: `e2e-${testInfo.project.name}` }).click();
 		await page.getByRole('link', { name: 'docs' }).click();
-		await expect(page).toHaveURL(new RegExp(`path=${encodeURIComponent(`${root}/docs`)}`));
 		await expect(page.getByText('Bu klasör boş')).toBeVisible();
 		await expectNoOverflow(page);
 	}
@@ -94,7 +100,7 @@ ownTest('creates a folder', async ({ own }, testInfo) => {
 	const root = base(testInfo.project.name);
 	await page.goto(dirUrl(root));
 	await page.getByRole('button', { name: 'Yeni klasör…' }).click();
-	const dialog = page.getByRole('dialog');
+	const dialog = inner(page);
 	await dialog.getByLabel('Ad', { exact: true }).fill('yeni-klasor');
 	await dialog.getByRole('button', { name: 'Klasör oluştur' }).click();
 	await expect(fileRow(page, 'yeni-klasor')).toHaveAttribute('data-type', 'dir');
@@ -110,13 +116,12 @@ ownTest(
 		const path = `${root}/notlar.txt`;
 		await page.goto(dirUrl(root));
 		await page.getByRole('button', { name: 'Yeni dosya…' }).click();
-		await page.getByRole('dialog').getByLabel('Ad', { exact: true }).fill('notlar.txt');
-		await page.getByRole('dialog').getByRole('button', { name: 'Dosya oluştur' }).click();
+		await inner(page).getByLabel('Ad', { exact: true }).fill('notlar.txt');
+		await inner(page).getByRole('button', { name: 'Dosya oluştur' }).click();
 
-		// the new file opens in the editor, its back link returns to the folder
-		await expect(page).toHaveURL(/\/files\/edit\?path=/);
-		await expect(page.locator('h1')).toHaveText('notlar.txt');
-		await expect(page).toHaveTitle('notlar.txt · Dosyalar · ATC Server');
+		// the new file opens in the editor, over the folder it was made in
+		const window = page.getByTestId('file-editor');
+		await expect(window.getByRole('heading', { name: 'notlar.txt' })).toBeVisible();
 		const editor = page.getByTestId('editor');
 		await expect(editor).toHaveValue('');
 		await expect(page.getByRole('button', { name: 'Kaydet', exact: true })).toBeDisabled();
@@ -139,10 +144,22 @@ ownTest(
 		await expect(page.getByText('notlar.txt kaydedildi').last()).toBeVisible();
 		await expect(page.getByTestId('save-conflict')).toHaveCount(0);
 
-		await page.reload();
-		await expect(page.getByTestId('editor')).toHaveValue('benim sürümüm');
-		await page.getByRole('link', { name: 'Geri' }).click();
-		await expect(page).toHaveURL(new RegExp(`path=${encodeURIComponent(root)}`));
+		// closing with unsaved text asks first
+		await editor.fill('yarım kalan');
+		await page.keyboard.press('Escape');
+		const ask = page.getByRole('alertdialog');
+		await expect(ask).toContainText('notlar.txt kaydedilmedi');
+		await ask.getByRole('button', { name: 'Vazgeç' }).click();
+		await expect(editor).toHaveValue('yarım kalan');
+		await page.keyboard.press('Escape');
+		await ask.getByRole('button', { name: 'Kaydetmeden kapat' }).click();
+		await expect(window).toBeHidden();
+		await fileRow(page, 'notlar.txt')
+			.getByRole('button', { name: 'Dosya notlar.txt', exact: true })
+			.click();
+		await expect(editor).toHaveValue('benim sürümüm');
+		await page.keyboard.press('Escape');
+		await expect(window).toBeHidden();
 		await expect(fileRow(page, 'notlar.txt')).toBeVisible();
 	}
 );
@@ -156,12 +173,23 @@ ownTest(
 		await put(page, `${root}/blob.bin`, Buffer.from([0, 1, 2, 3, 0]));
 		await put(page, `${root}/resim.png`, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]));
 		await put(page, `${root}/buyuk.txt`, 'x'.repeat(300 * 1024));
-		await page.goto(`/files/edit?path=${encodeURIComponent(`${root}/blob.bin`)}`);
+		await page.goto(dirUrl(root));
+		const open = (name: string) =>
+			fileRow(page, name)
+				.getByRole('button', { name: `Dosya ${name}`, exact: true })
+				.click();
+		const leave = async () => {
+			await page.keyboard.press('Escape');
+			await expect(page.getByTestId('file-editor')).toBeHidden();
+		};
+		await open('blob.bin');
 		await expect(page.getByText('İkili dosya')).toBeVisible();
 		await expect(page.getByTestId('editor')).toHaveCount(0);
-		await page.goto(`/files/edit?path=${encodeURIComponent(`${root}/buyuk.txt`)}`);
+		await leave();
+		await open('buyuk.txt');
 		await expect(page.getByText('Dosya çok büyük')).toBeVisible();
-		await page.goto(`/files/edit?path=${encodeURIComponent(`${root}/resim.png`)}`);
+		await leave();
+		await open('resim.png');
 		await expect(page.getByRole('img', { name: 'resim.png önizlemesi' })).toBeVisible();
 		await expectNoOverflow(page);
 	}
@@ -173,7 +201,7 @@ ownTest('renames an item', async ({ own }, testInfo) => {
 	await put(page, `${root}/eski-ad.txt`, 'x');
 	await page.goto(dirUrl(root));
 	await menu(page, 'eski-ad.txt', 'Yeniden adlandır…');
-	const dialog = page.getByRole('dialog');
+	const dialog = inner(page);
 	await expect(dialog.getByLabel('Ad', { exact: true })).toHaveValue('eski-ad.txt');
 	await dialog.getByLabel('Ad', { exact: true }).fill('yeni-ad.txt');
 	await dialog.getByRole('button', { name: 'Yeniden adlandır', exact: true }).click();
@@ -182,7 +210,7 @@ ownTest('renames an item', async ({ own }, testInfo) => {
 
 	// a name that is taken is refused inline and the dialog stays open
 	await put(page, `${root}/dolu.txt`, 'x');
-	await page.reload();
+	await page.goto(dirUrl(root));
 	await menu(page, 'yeni-ad.txt', 'Yeniden adlandır…');
 	await dialog.getByLabel('Ad', { exact: true }).fill('dolu.txt');
 	await dialog.getByRole('button', { name: 'Yeniden adlandır', exact: true }).click();
@@ -213,7 +241,7 @@ ownTest('copies and moves an item', async ({ own }, testInfo) => {
 	await put(page, `${root}/kopya-kaynak.txt`, 'icerik');
 	await page.goto(dirUrl(root));
 	await menu(page, 'kopya-kaynak.txt', 'Kopyala…');
-	const dialog = page.getByRole('dialog');
+	const dialog = inner(page);
 	// the folder is chosen, never typed; a copy beside its source gets another name
 	const dest = dialog.getByRole('textbox', { name: 'Hedef klasör' });
 	await expect(dest).toHaveValue(root);
@@ -242,8 +270,8 @@ ownTest(
 		await put(page, `${root}/silinecek.txt`, 'x');
 		await page.goto(dirUrl(root));
 		await page.getByRole('button', { name: 'Yeni klasör…' }).click();
-		await page.getByRole('dialog').getByLabel('Ad', { exact: true }).fill('silinecek-klasor');
-		await page.getByRole('dialog').getByRole('button', { name: 'Klasör oluştur' }).click();
+		await inner(page).getByLabel('Ad', { exact: true }).fill('silinecek-klasor');
+		await inner(page).getByRole('button', { name: 'Klasör oluştur' }).click();
 		await expect(fileRow(page, 'silinecek-klasor')).toBeVisible();
 
 		await menu(page, 'silinecek.txt', 'Sil…');
@@ -273,7 +301,7 @@ ownTest(
 		const root = base(testInfo.project.name);
 		await page.goto(dirUrl(root));
 		await page.getByRole('button', { name: 'Yükle…' }).click();
-		const dialog = page.getByRole('dialog');
+		const dialog = inner(page);
 		await expect(dialog).toContainText(`Dosyalar ${root} içine yüklenir.`);
 		await expectNoOverflow(page);
 		const input = dialog.locator('#files-upload-input');
@@ -341,7 +369,7 @@ ownTest('changes permissions and owner', { tag: '@phone' }, async ({ own }, test
 	await put(page, `${root}/izin.txt`, 'x');
 	await page.goto(dirUrl(root));
 	await menu(page, 'izin.txt', 'İzinler…');
-	const dialog = page.getByRole('dialog');
+	const dialog = inner(page);
 	await expect(dialog.getByLabel('İzin kipi')).toHaveValue('644');
 	await dialog.getByLabel('İzin kipi').fill('999');
 	await dialog.getByRole('button', { name: 'İzinleri uygula' }).click();
@@ -375,7 +403,7 @@ ownTest(
 		await page.keyboard.press('Escape');
 
 		await menu(page, 'site.zip', 'Çıkart…');
-		const dialog = page.getByRole('dialog');
+		const dialog = inner(page);
 		await expect(dialog.getByLabel('Hedef klasör')).toHaveValue(`${root}/site`);
 		await dialog.getByRole('button', { name: 'Çıkart', exact: true }).click();
 		const job = page.getByTestId('job-dialog');
@@ -400,7 +428,7 @@ ownTest('compresses the ticked items as a job', async ({ own }, testInfo) => {
 	await page.getByRole('checkbox', { name: 'paketlenecek.txt öğesini seç' }).click();
 	await expect(page.getByTestId('compress-selected')).toHaveText('1 öğeyi sıkıştır…');
 	await page.getByTestId('compress-selected').click();
-	const dialog = page.getByRole('dialog');
+	const dialog = inner(page);
 	await expect(dialog.getByLabel('Arşiv adı')).toHaveValue('paketlenecek');
 	await dialog.getByRole('radio', { name: 'tar.gz' }).click();
 	await dialog.getByRole('button', { name: 'Sıkıştır', exact: true }).click();
@@ -422,20 +450,20 @@ ownTest(
 		await put(page, `${root}/docs/ozel-arama-hedefi.txt`, 'x');
 		await page.goto(dirUrl(root));
 		await page.getByRole('button', { name: 'Ara…' }).click();
-		const dialog = page.getByRole('dialog');
+		const dialog = inner(page);
 		await dialog.getByLabel('Aranacak ad').fill('ozel-arama');
 		await dialog.getByRole('button', { name: 'Ara', exact: true }).click();
 		await expect(dialog.getByTestId('search-results')).toContainText('1 sonuç');
 		await expectNoOverflow(page);
-		await dialog.getByRole('link', { name: `${root}/docs/ozel-arama-hedefi.txt` }).click();
-		await expect(page).toHaveURL(/\/files\/edit\?path=/);
-		await expect(page.locator('h1')).toHaveText('ozel-arama-hedefi.txt');
-
-		await page.goBack();
+		await dialog.getByRole('button', { name: `${root}/docs/ozel-arama-hedefi.txt` }).click();
+		const editor = page.getByTestId('file-editor');
+		await expect(editor.getByRole('heading', { name: 'ozel-arama-hedefi.txt' })).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(editor).toBeHidden();
 		await page.getByRole('button', { name: 'Ara…' }).click();
-		await page.getByRole('dialog').getByLabel('Aranacak ad').fill('yok-boyle-bir-sey');
-		await page.getByRole('dialog').getByRole('button', { name: 'Ara', exact: true }).click();
-		await expect(page.getByRole('dialog')).toContainText('Eşleşen öğe yok.');
+		await inner(page).getByLabel('Aranacak ad').fill('yok-boyle-bir-sey');
+		await inner(page).getByRole('button', { name: 'Ara', exact: true }).click();
+		await expect(inner(page)).toContainText('Eşleşen öğe yok.');
 	}
 );
 

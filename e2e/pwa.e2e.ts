@@ -183,13 +183,13 @@ test(
 	}
 );
 
-test('the menu title shows the running release', { tag: '@phone' }, async ({ page }) => {
+test('the menu shows the running release', { tag: '@phone' }, async ({ page }) => {
 	const { version } = JSON.parse(
 		readFileSync(resolve(import.meta.dirname, '../package.json'), 'utf8')
 	) as { version: string };
 	await page.goto('/server');
 	const nav = await openNav(page);
-	await expect(nav.getByTestId('menu-version')).toHaveText(`Menü - v${version}`);
+	await expect(nav.getByTestId('menu-version')).toHaveText(`v${version}`);
 });
 
 test('only the app launch draws the launch screen; a refresh does not', async ({ page }) => {
@@ -198,7 +198,7 @@ test('only the app launch draws the launch screen; a refresh does not', async ({
 		shortcuts: { url: string }[];
 	};
 	expect(manifest.start_url).toBe('/?launch=pwa');
-	expect(manifest.shortcuts.every((s) => s.url.endsWith('?launch=pwa'))).toBe(true);
+	expect(manifest.shortcuts.every((s) => /[?&]launch=pwa$/.test(s.url))).toBe(true);
 	await page.goto('/server?launch=pwa');
 	await hydrated(page);
 	await expect(page.locator('.splash')).toHaveCount(1);

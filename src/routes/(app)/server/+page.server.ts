@@ -31,9 +31,10 @@ import { REFRESH } from '#lib/refresh.js';
 import { quotaStatus } from '#lib/server/disk-quota.js';
 import { vpnActions } from '#lib/server/vpn/actions.js';
 import { loadSelf } from '#lib/server/self.js';
+import { loadServices, serviceActions } from '#lib/server/services-view.js';
 import { loadVpn } from '#lib/server/vpn/view.js';
 
-const TABS = ['overview', 'disks', 'tasks', 'vpn', 'settings'] as const;
+const TABS = ['overview', 'disks', 'tasks', 'vpn', 'services', 'settings'] as const;
 type ServerTab = (typeof TABS)[number];
 
 export const load: PageServerLoad = async (event) => {
@@ -43,6 +44,7 @@ export const load: PageServerLoad = async (event) => {
 	const tab: ServerTab = TABS.find((t) => t === requested) ?? 'overview';
 	// the commands may hold secrets and run with any user's rights
 	if (tab === 'tasks' || tab === 'vpn') requireSudo(event);
+	if (tab === 'services') depends(REFRESH.services);
 	const agentUp = agentReady();
 	const [disks, remoteDisks, quota] =
 		agentUp && tab === 'disks'
@@ -65,6 +67,7 @@ export const load: PageServerLoad = async (event) => {
 		tasks: tab === 'tasks' ? await loadTasks() : null,
 		settings,
 		updatesView,
+		services: tab === 'services' ? await loadServices(url) : null,
 		vpn: tab === 'vpn' ? await loadVpn(event.getClientAddress()) : null
 	};
 };
@@ -87,6 +90,7 @@ export const actions: Actions = {
 	diskReconnect: diskReconnectAction,
 	diskRemove: diskRemoveAction,
 	quotaEnable: quotaEnableAction,
+	...serviceActions,
 	...taskActions,
 	...vpnActions
 };

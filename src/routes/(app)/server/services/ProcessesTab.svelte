@@ -36,11 +36,12 @@
 
 	// Clicking the active column flips the order; another column starts with its natural order.
 	const sortHref = (key: ProcessSort): string =>
-		`?tab=processes&sort=${key}&order=${
+		`?tab=services&view=processes&sort=${key}&order=${
 			key === sort ? (order === 'asc' ? 'desc' : 'asc') : defaultOrder(key)
 		}`;
 	const sorting = (key: ProcessSort) => ({ active: sort === key, order, href: sortHref(key) });
-	const actionUrl = (verb: string): string => `?tab=processes&sort=${sort}&order=${order}&/${verb}`;
+	const actionUrl = (verb: string): string =>
+		`?tab=services&view=processes&sort=${sort}&order=${order}&/${verb}`;
 
 	function ask(row: ProcessRow, signal: 'TERM' | 'KILL'): void {
 		pending = { row, signal };

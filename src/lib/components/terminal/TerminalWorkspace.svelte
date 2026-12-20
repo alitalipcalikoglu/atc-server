@@ -1,37 +1,53 @@
 <script lang="ts">
+	// Everything of the terminal: the shell, the account it runs as and the shells left open.
+	import type { TerminalList } from '#lib/terminal-list.js';
+	import type { TerminalSession } from '#lib/server/terminal.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
-	import { invalidate } from '$app/navigation';
-	import { REFRESH } from '#lib/refresh.js';
-	import { page } from '$app/state';
 	import TerminalIcon from '@lucide/svelte/icons/square-terminal';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
-	import PageHeader from '#lib/components/app/PageHeader.svelte';
-	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TerminalPanel from '#lib/components/app/TerminalPanel.svelte';
 	import type { Tone } from '#lib/components/app/tone.js';
 	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { TerminalClient } from '#lib/terminal-client.svelte.js';
-	import type { PageProps } from './$types';
+	import type { TerminalClient } from '#lib/terminal-client.svelte.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import { terminalList } from '#lib/tool-windows.svelte.js';
+	import { routeAction } from '#lib/action-url.js';
 	import { RowActions } from '#lib/row-actions.svelte.js';
-	import TerminalStatusBadge from '#lib/components/app/TerminalStatusBadge.svelte';
 
-	let { data }: PageProps = $props();
+	let {
+		client,
+		first,
+		as,
+		cwd
+	}: {
+		/** Owned by the window, which shows its state in the title. */
+		client: TerminalClient;
+		first: TerminalList;
+		/** The account to start with; that of the resumed shell, or root, when left out. */
+		as?: string;
+		/** A new shell in this folder instead of the one left open. */
+		cwd?: string;
+	} = $props();
 
-	const client = new TerminalClient();
+	let fetched = $state.raw<TerminalList | null>(null);
+	const data = $derived(fetched ?? first);
+	async function refresh(): Promise<void> {
+		// a failed refresh keeps the list that is there
+		fetched = await terminalList().catch(() => fetched);
+	}
+
+	// svelte-ignore state_referenced_locally
+	const newest = cwd ? undefined : first.sessions[0];
 	// the account a *new* shell runs as; resumed shells keep their own
 	// svelte-ignore state_referenced_locally
-	const newest = page.url.searchParams.has('cwd') ? undefined : data.sessions[0];
-	// svelte-ignore state_referenced_locally
-	let user = $state(newest && data.users.includes(newest.user) ? newest.user : 'root');
-	// `?cwd=/path` (the file manager's "terminal here" button) opens a fresh shell in that directory
-	const cwd = $derived(page.url.searchParams.get('cwd') || undefined);
+	let user = $state(as ?? (newest && first.users.includes(newest.user) ? newest.user : 'root'));
+	const users = $derived(data.users.includes(user) ? data.users : [...data.users, user]);
 	/** Continues a listed shell; the select follows it and shows the account it runs as. */
 	function resume(s: Session): void {
 		if (data.users.includes(s.user)) user = s.user;
@@ -41,9 +57,13 @@
 	const verbs = new RowActions();
 	/** Closes every waiting (detached) shell; the one attached here and those open elsewhere stay. */
 	const closeOthers = () =>
-		verbs.run('closeAll', { keep: client.active ? (client.sessionId ?? '') : '' }, (data) =>
-			m.terminal_closed_all({ count: Number(data.count ?? 0) })
-		);
+		verbs
+			.run(
+				routeAction('/terminal', 'closeAll'),
+				{ keep: client.active ? (client.sessionId ?? '') : '' },
+				(data) => m.terminal_closed_all({ count: Number(data.count ?? 0) })
+			)
+			.then(refresh);
 
 	const waiting = $derived(
 		data.sessions.filter((s) => !s.attached && !(client.active && s.id === client.sessionId)).length
@@ -56,22 +76,23 @@
 				: { tone: 'muted', text: m.terminal_session_detached() };
 
 	/** Closes a listed shell without attaching to it first. */
-	const closeListed = (id: string) => verbs.run('close', { id }, () => m.terminal_resume_closed());
+	const closeListed = (id: string) =>
+		verbs
+			.run(routeAction('/terminal', 'close'), { id }, () => m.terminal_resume_closed())
+			.then(refresh);
 
 	// Once a connection settles the list has changed: the new shell is attached and the previous
 	// one detaches when its socket closes, which lands a little later, so refresh twice.
 	$effect(() => {
 		if (client.status === 'open') {
-			const timers = [300, 1500].map((ms) =>
-				setTimeout(() => void invalidate(REFRESH.terminal), ms)
-			);
+			const timers = [300, 1500].map((ms) => setTimeout(() => void refresh(), ms));
 			return () => timers.forEach(clearTimeout);
 		}
 		// a shell that exited (or was closed) leaves the list
-		if (client.status === 'exit' || client.status === 'closed') void invalidate(REFRESH.terminal);
+		if (client.status === 'exit' || client.status === 'closed') void refresh();
 	});
 
-	type Session = PageProps['data']['sessions'][number];
+	type Session = TerminalSession;
 </script>
 
 {#snippet resumeStatusCell(s: Session)}
@@ -79,28 +100,19 @@
 	<StatusBadge tone={state.tone} text={state.text} />
 {/snippet}
 
-<PageTitle section={m.nav_terminal()} />
-
-<PageHeader title={m.nav_terminal()}>
-	{#snippet meta()}{cwd ? m.terminal_cwd_desc({ path: cwd }) : m.terminal_desc()}{/snippet}
-	{#snippet badges()}
-		<TerminalStatusBadge {client} />
-	{/snippet}
-</PageHeader>
-
 <!-- The newest shell left open earlier comes back; "Yeni oturum" opens a fresh one. -->
 <TerminalPanel
 	{client}
-	users={data.users}
+	{users}
 	bind:user
 	{cwd}
 	resume={newest?.id}
-	onclosed={() => void invalidate(REFRESH.terminal)}
+	onclosed={() => void refresh()}
 />
 
 {#if data.sessions.length}
 	{#snippet sessionTools()}
-		<RefreshButton scope="terminal" />
+		<RefreshButton onrefresh={refresh} />
 		{#if waiting > 0}
 			<ConfirmButton
 				iconComponent={XIcon}

@@ -116,12 +116,13 @@
 
 	// history window
 	let viewing = $state<TaskView | null>(null);
-	let runs = $state<TaskRunView[] | null>(null);
+	let runs = $state<TaskRunView[]>([]);
+	/** The window opens once the runs are here, so it has its final size from the start. */
 	async function history(t: TaskView): Promise<void> {
+		const res = await track(fetch(`/api/tasks/${encodeURIComponent(t.id)}/runs`)).catch(() => null);
+		if (!res?.ok) return void toast.error(m.tool_window_failed());
+		runs = ((await res.json()) as { runs: TaskRunView[] }).runs;
 		viewing = t;
-		runs = null;
-		const res = await track(fetch(`/api/tasks/${encodeURIComponent(t.id)}/runs`));
-		runs = res.ok ? ((await res.json()) as { runs: TaskRunView[] }).runs : [];
 	}
 
 	const verbs = new RowActions();
@@ -443,9 +444,7 @@
 	title={m.tasks_history_title({ name: viewing?.name ?? '' })}
 	testid="task-history"
 >
-	{#if runs === null}
-		<Muted>{m.tasks_history_loading()}</Muted>
-	{:else if runs.length === 0}
+	{#if runs.length === 0}
 		<Muted>{m.tasks_history_empty()}</Muted>
 	{:else}
 		<div class="flex min-w-0 flex-col gap-4">

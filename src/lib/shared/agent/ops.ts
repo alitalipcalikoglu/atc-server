@@ -1405,7 +1405,13 @@ export const ops = {
 			/** The release the pm2 daemon runs from; it cannot be removed either. */
 			pm2: z.string().nullable().optional(),
 			releases: z.array(
-				z.object({ path: z.string(), version: z.string(), installedAt: z.string() })
+				z.object({
+					path: z.string(),
+					version: z.string(),
+					installedAt: z.string(),
+					/** The pm2 this release brings along. */
+					pm2Version: z.string().nullable().optional()
+				})
 			)
 		})
 	},
@@ -1562,6 +1568,14 @@ export const ops = {
 			.object({ name: pm2Name, action: z.enum(['stop', 'restart', 'reload', 'delete']) })
 			.strict(),
 		result: z.object({ ok: z.literal(true), processes: z.array(pm2Process) })
+	},
+	/**
+	 * Restarts the pm2 daemon from the active release. Every app is down for a moment; the saved list
+	 * brings them back. `missing` are those that ran before and did not come back.
+	 */
+	'pm2.renew': {
+		params: z.object({}).strict(),
+		result: z.object({ restored: nonNeg, missing: z.array(z.string()) })
 	},
 	'pm2.save': { params: z.object({}).strict(), result: z.object({ ok: z.literal(true) }) },
 	'pm2.logs': {

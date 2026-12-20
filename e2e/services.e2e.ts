@@ -21,9 +21,9 @@ test(
 	'services table renders and the filter and scope narrow it',
 	{ tag: '@phone' },
 	async ({ page }) => {
-		await page.goto('/services');
-		await expect(page.locator('h1')).toHaveText('Servisler');
-		await expect(page).toHaveTitle('Servisler · Servisler · ATC Server');
+		await page.goto('/server?tab=services');
+		await expect(page.locator('h1')).toHaveText('Sunucu');
+		await expect(page).toHaveTitle('Servisler · Sunucu · ATC Server');
 		const rows = page.getByTestId('service-row');
 		await expect(rows).toHaveCount(8);
 		await expect(row(page, 'caddy.service')).toContainText('Çalışıyor');
@@ -49,7 +49,7 @@ test(
 );
 
 test('protected units offer no stop or disable action', async ({ page }) => {
-	await page.goto('/services');
+	await page.goto('/server?tab=services');
 	await row(page, 'atc-agent.service')
 		.getByRole('button', { name: 'atc-agent.service için işlemler' })
 		.click();
@@ -60,7 +60,7 @@ test('protected units offer no stop or disable action', async ({ page }) => {
 
 ownTest('restart asks for confirmation, then shows a toast', async ({ own }) => {
 	const { page } = own;
-	await page.goto('/services');
+	await page.goto('/server?tab=services');
 	await pick(page, 'caddy.service', 'Yeniden başlat…');
 	const dialog = page.getByRole('alertdialog');
 	await expect(dialog).toContainText('caddy.service yeniden başlatılsın mı?');
@@ -71,7 +71,7 @@ ownTest('restart asks for confirmation, then shows a toast', async ({ own }) => 
 ownTest('stop and start flip the service state', { tag: '@phone' }, async ({ own }, testInfo) => {
 	ownTest.skip(testInfo.project.name !== 'desktop', 'mutates shared fake state');
 	const { page } = own;
-	await page.goto('/services');
+	await page.goto('/server?tab=services');
 	await pick(page, 'cron.service', 'Durdur…');
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Durdur' }).click();
 	await expect(row(page, 'cron.service')).toContainText('Durdu');
@@ -83,7 +83,7 @@ test(
 	'service detail shows the fields and the unit journal',
 	{ tag: '@phone' },
 	async ({ page }) => {
-		await page.goto('/services');
+		await page.goto('/server?tab=services');
 		await page.getByRole('link', { name: 'caddy.service' }).click();
 		await expect(page).toHaveURL(/\/services\/caddy\.service$/);
 		await expect(page.locator('h1')).toHaveText('caddy.service');
@@ -110,7 +110,7 @@ test(
 		await expect(rows.last()).toContainText('live entry');
 		await page.getByRole('switch', { name: 'Canlı akış' }).click();
 		await page.getByRole('link', { name: 'Günlükte aç' }).click();
-		await expect(page).toHaveURL(/tab=journal&unit=caddy\.service/);
+		await expect(page).toHaveURL(/view=journal&unit=caddy\.service/);
 		const o = await noHorizontalOverflow(page);
 		expect(o.scroll).toBeLessThanOrEqual(o.client);
 	}
@@ -120,7 +120,7 @@ test(
 	'an unknown unit is a 404 that keeps the navigation, in the panel language',
 	{ tag: '@phone' },
 	async ({ page }) => {
-		const res = await page.goto('/services/nope.service');
+		const res = await page.goto('/server/services/nope.service');
 		expect(res?.status()).toBe(404);
 		const error = page.getByTestId('error-page');
 		await expect(error.getByRole('heading', { name: 'Sayfa bulunamadı' })).toBeVisible();
@@ -138,7 +138,7 @@ test(
 	'processes tab sorts by any column through the URL and shows the full command on request',
 	{ tag: '@phone' },
 	async ({ page }) => {
-		await page.goto('/services?tab=processes');
+		await page.goto('/server?tab=services&view=processes');
 		const rows = page.getByTestId('process-row');
 		await expect(rows).toHaveCount(8);
 		await expect(rows.first()).toHaveAttribute('data-command', 'ffmpeg');
@@ -178,7 +178,7 @@ test(
 );
 
 test('terminate opens a confirm dialog that can be cancelled', async ({ page }) => {
-	await page.goto('/services?tab=processes');
+	await page.goto('/server?tab=services&view=processes');
 	await page.getByRole('button', { name: '3012 için işlemler' }).click();
 	await page.getByRole('menuitem', { name: 'Sonlandır…', exact: true }).click();
 	const dialog = page.getByRole('alertdialog');
@@ -192,7 +192,7 @@ test(
 	'journal tab filters by unit and priority and tints errors',
 	{ tag: '@phone' },
 	async ({ page }) => {
-		await page.goto('/services?tab=journal');
+		await page.goto('/server?tab=services&view=journal');
 		const rows = page.getByTestId('log-row');
 		await expect(rows).toHaveCount(100);
 		await page.getByRole('textbox', { name: 'Servis' }).fill('ssh.service');
@@ -208,7 +208,7 @@ test(
 		await expect(clear).toHaveCount(0);
 		await expect(page.getByText('Günlük temizlendi, 1.0 MB boşaltıldı')).toBeVisible();
 
-		await page.goto('/services?tab=journal&priority=3&lines=2000');
+		await page.goto('/server?tab=services&view=journal&priority=3&lines=2000');
 		await expect(rows.first()).toBeVisible();
 		const errors = await rows.count();
 		expect(errors).toBeGreaterThan(0);
@@ -221,7 +221,7 @@ test(
 );
 
 test('journal live toggle appends new entries', async ({ page }) => {
-	await page.goto('/services?tab=journal&unit=cron.service');
+	await page.goto('/server?tab=services&view=journal&unit=cron.service');
 	const rows = page.getByTestId('log-row');
 	const before = await rows.count();
 	await page.getByRole('switch', { name: 'Canlı akış' }).click();
@@ -235,7 +235,7 @@ test('journal live toggle appends new entries', async ({ page }) => {
 });
 
 test('updates tab lists the packages with the security badge', async ({ page }) => {
-	await page.goto('/services?tab=updates');
+	await page.goto('/server?tab=services&view=updates');
 	await expect(page.getByTestId('package-row')).toHaveCount(4);
 	await expect(page.getByTestId('package-row').first()).toContainText('openssl');
 	await expect(page.getByTestId('package-row').first()).toContainText('Güvenlik');
@@ -249,7 +249,7 @@ ownTest(
 	async ({ own }, testInfo) => {
 		ownTest.skip(testInfo.project.name !== 'desktop', 'one apt job at a time on shared fake state');
 		const { page } = own;
-		await page.goto('/services?tab=updates');
+		await page.goto('/server?tab=services&view=updates');
 		await page.getByRole('button', { name: 'Tümünü yükselt…' }).click();
 		const dialog = page.getByRole('alertdialog');
 		await expect(dialog).toContainText('4 paket yükseltilir');
@@ -272,7 +272,7 @@ ownTest(
 );
 
 test('reboot confirm opens and cancels without rebooting', async ({ page }) => {
-	await page.goto('/services?tab=updates');
+	await page.goto('/server?tab=services&view=updates');
 	await page.getByRole('button', { name: 'Sunucuyu yeniden başlat…' }).click();
 	const dialog = page.getByRole('alertdialog');
 	await expect(dialog).toContainText('Sunucu yeniden başlatılsın mı?');
@@ -294,12 +294,31 @@ test('home shows the pending updates and opens the updates part in a dialog', as
 	await expect(page).toHaveURL(/\/$/);
 });
 
-test('sidebar item Servisler opens the page', { tag: '@phone' }, async ({ page }) => {
-	await page.goto('/');
-	const nav = await openNav(page);
-	await nav.getByRole('link', { name: 'Servisler', exact: true }).click();
-	await expect(page).toHaveURL(/\/services$/);
-});
+test(
+	'the services are a tab of the server page, with their own tabs',
+	{
+		tag: '@phone'
+	},
+	async ({ page }) => {
+		await page.goto('/');
+		const nav = await openNav(page);
+		await expect(nav.getByRole('link', { name: 'Servisler', exact: true })).toHaveCount(0);
+		await nav.getByRole('link', { name: 'Sunucu', exact: true }).click();
+		const tabs = page.getByRole('tablist').first();
+		await expect(tabs.getByRole('tab', { name: 'Ayarlar', exact: true })).toBeVisible();
+		expect((await tabs.getByRole('tab').allTextContents()).map((s) => s.trim()).slice(-2)).toEqual([
+			'Servisler',
+			'Ayarlar'
+		]);
+		await tabs.getByRole('tab', { name: 'Servisler', exact: true }).click();
+		const views = page.getByRole('tablist').nth(1);
+		await expect(views.getByRole('tab')).toHaveCount(4);
+		await views.getByRole('tab', { name: 'Süreçler' }).click();
+		await expect(page).toHaveURL(/\/server\?tab=services&view=processes$/);
+		await expect(page.getByTestId('process-row').first()).toBeVisible();
+		await expect(page).toHaveTitle('Süreçler · Servisler · Sunucu · ATC Server');
+	}
+);
 
 test('stream endpoints validate their input', async ({ request }) => {
 	expect((await request.get('/api/journal/stream?priority=9')).status()).toBe(400);
@@ -308,8 +327,8 @@ test('stream endpoints validate their input', async ({ request }) => {
 });
 
 test('the hidden action form of the services list takes no space', async ({ page }) => {
-	await page.goto('/services');
-	const form = page.locator('form[action="?/action"]');
+	await page.goto('/server?tab=services');
+	const form = page.locator('form[action$="/action"]');
 	await expect(form).toHaveCount(1);
 	await expect(form).toBeHidden();
 	expect(await form.evaluate((el) => getComputedStyle(el).display)).toBe('none');
@@ -332,7 +351,7 @@ test("the panel home starts a stopped Caddy in a dialog with the service page's 
 		await expect(dialog).toContainText('Caddy web server');
 		await expect(dialog.getByRole('link', { name: 'Servis sayfasını aç' })).toHaveAttribute(
 			'href',
-			'/services/caddy.service'
+			'/server/services/caddy.service'
 		);
 		// the same verbs as the service page: restart asks first
 		await dialog.getByRole('button', { name: 'Yeniden başlat…' }).click();
@@ -353,7 +372,7 @@ ownTest(
 	async ({ own }, testInfo) => {
 		ownTest.skip(testInfo.project.name !== 'desktop', 'mutates shared fake state');
 		const { page } = own;
-		await page.goto('/services/flaky.service');
+		await page.goto('/server/services/flaky.service');
 		const header = page.getByTestId('page-header');
 		await expect(header).toContainText('Durdu');
 		const reads: string[] = [];
@@ -384,9 +403,9 @@ ownTest(
 		ownTest.skip(testInfo.project.name !== 'desktop', 'mutates shared fake state');
 		const { page } = own;
 		const other = await page.context().newPage();
-		await other.goto('/services');
+		await other.goto('/server?tab=services');
 		await expect(row(other, 'rsync.service')).toContainText('Durdu');
-		await page.goto('/services');
+		await page.goto('/server?tab=services');
 		await pick(page, 'rsync.service', 'Başlat');
 		await expect(row(page, 'rsync.service')).toContainText('Çalışıyor');
 		await expect(row(other, 'rsync.service')).toContainText('Çalışıyor');

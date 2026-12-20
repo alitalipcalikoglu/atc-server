@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { track } from '#lib/loading.svelte.js';
-	// The file manager: breadcrumb, toolbar, listing and the dialogs. The Files page shows it from
+	// The file manager: breadcrumb, toolbar, listing and the dialogs. The menu's window shows it from
 	// "/"; an app's Files tab shows it confined to the app directory (`data.root`) under its own
 	// page (`base`) with prefixed form actions. With `start` it is embedded (a dialog on any page):
-	// it fetches its own listing from /api/files/view, browses in place and posts to the Files page.
+	// it fetches its own listing from /api/files/view, browses in place and posts to `/files`.
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
@@ -27,6 +27,7 @@
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
@@ -38,7 +39,6 @@
 		archiveKind,
 		breadcrumbsFrom,
 		downloadHref,
-		editHref,
 		filesHref,
 		formatMode,
 		relativeTime,
@@ -50,14 +50,17 @@
 	import type { FileListData } from '#lib/server/files-view.js';
 	import FileDialogs from './FileDialogs.svelte';
 	import UploadDialog from './UploadDialog.svelte';
-	import type { RefreshScope } from '#lib/refresh.js';
+	import { bustCaches, REFRESH, type RefreshScope } from '#lib/refresh.js';
 	import RowMenu from '#lib/components/app/RowMenu.svelte';
 	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { href } from '#lib/href.js';
 	import SwitchField from '#lib/components/app/SwitchField.svelte';
-	import TerminalDialog from '#lib/components/app/TerminalDialog.svelte';
+	import FileEditorDialog from './FileEditorDialog.svelte';
+	import { toast } from 'svelte-sonner';
+	import { invalidate } from '$app/navigation';
+	import { toolWindows } from '#lib/tool-windows.svelte.js';
 	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
@@ -66,6 +69,7 @@
 		actionPrefix = '',
 		scope,
 		start,
+		first,
 		user = 'root'
 	}: {
 		/** The listing the page loaded; not needed when `start` is given. */
@@ -78,12 +82,18 @@
 		actionPrefix?: string;
 		/** Embedded mode: the directory to open; the listing is fetched and browsed in place. */
 		start?: string;
+		/** Embedded: the first listing, when the window fetched it before it opened. */
+		first?: FileListData;
 		/** The account a terminal opened here runs as. */
 		user?: string;
 	} = $props();
 
-	/** The folder a terminal was asked for; the dialog closes by forgetting it. */
-	let shellAt = $state<string | null>(null);
+	/** The file open in the editor window. */
+	let editing = $state<string | null>(null);
+	const openTerminal = () =>
+		void toolWindows
+			.openTerminal({ user, cwd: q.path })
+			.catch(() => toast.error(m.tool_window_failed()));
 
 	// the mode is fixed when the manager mounts
 	// svelte-ignore state_referenced_locally
@@ -100,10 +110,12 @@
 		serverNow: new Date(0).toISOString(),
 		sorted: true
 	});
-	let view = $state<FileListData | null>(null);
+	// svelte-ignore state_referenced_locally
+	let view = $state<FileListData | null>(first ?? null);
 	// embedded: nothing to show until the first listing arrives, so it starts as loading (an empty
 	// folder must not flash before the real one)
-	let loading = $state(embedded);
+	// svelte-ignore state_referenced_locally
+	let loading = $state(embedded && !first);
 	let search = '';
 	const data = $derived(embedded ? (view ?? placeholder(start ?? '/')) : given!);
 
@@ -123,6 +135,12 @@
 		}
 	}
 	const reload = () => load(search);
+	async function refresh(): Promise<void> {
+		await bustCaches('files');
+		await reload();
+	}
+	/** The editor saved: sizes and times in the list behind it changed. */
+	const onsaved = () => void (embedded ? reload() : scope && invalidate(REFRESH[scope]));
 	const searchOf = (path: string): string => {
 		const i = path.indexOf('?');
 		return i >= 0 ? path.slice(i) : '';
@@ -147,9 +165,6 @@
 	const q = $derived(data.query);
 	const listPath = (path: string, opts: Partial<Omit<typeof q, 'path'>> = {}) =>
 		filesHref(path, { ...q, ...opts }, base);
-	// an editor opened from an embedded manager returns to this listing, not to the Files page
-	const editPath = (path: string) =>
-		editHref(path, base === '/files' ? undefined : listPath(q.path));
 
 	let active = $state<ActiveDialog>(null);
 	let uploading = $state(false);
@@ -171,7 +186,10 @@
 	const now = $derived(mounted ? Date.parse(data.serverNow) : null);
 	onMount(() => {
 		mounted = true;
-		if (embedded) void load(searchOf(filesHref(start ?? '/', {}, base)));
+		if (!embedded) return;
+		const here = searchOf(filesHref(start ?? '/', first?.query ?? {}, base));
+		if (first) search = here;
+		else void load(here);
 	});
 	// embedded: a closed dialog, finished upload or job may have changed the listing
 	let wasOpen = false;
@@ -198,8 +216,6 @@
 				: e.type === 'symlink'
 					? m.files_type_symlink()
 					: m.files_type_other();
-	const openPath = (e: FsEntry): string =>
-		e.type === 'file' ? editPath(e.path) : listPath(e.path, { page: 1 });
 	const mtimeText = (iso: string): string =>
 		now === null ? formatDateTime(iso) : relativeTime(iso, now);
 
@@ -252,7 +268,9 @@
 		</Breadcrumb.Root>
 
 		{#if loading && !data.dir}
-			<Muted role="status">{m.common_loading()}…</Muted>
+			<div role="status" aria-label={m.common_loading()}>
+				<Skeleton class="h-[50vh] w-full" />
+			</div>
 		{:else if data.loadError}
 			<FormError title={m.files_load_failed()} message={data.loadError.message} />
 		{:else}
@@ -262,12 +280,12 @@
 				layout="stack"
 			>
 				{#snippet tools()}
-					<RefreshButton {scope} onrefresh={embedded ? reload : undefined} />
+					<RefreshButton {scope} onrefresh={embedded ? refresh : undefined} />
 					{#if data.dir}
 						<HeaderIconButton
 							label={m.files_open_terminal()}
 							icon={TerminalIcon}
-							onclick={() => (shellAt = q.path)}
+							onclick={openTerminal}
 							testid="files-terminal"
 						/>
 					{/if}
@@ -330,9 +348,12 @@
 							checked={selected.includes(e.path)}
 							onCheckedChange={(v: boolean) => toggle(e.path, v)}
 						/>{/snippet}
-					{#snippet entryName(e: Entry)}<a
-							class="tap flex min-w-0 items-center gap-2 hover:underline"
-							href={href(openPath(e))}
+					{#snippet entryName(e: Entry)}<svelte:element
+							this={e.type === 'file' ? 'button' : 'a'}
+							class="tap flex min-w-0 items-center gap-2 text-left hover:underline"
+							{...e.type === 'file'
+								? { type: 'button', onclick: () => (editing = e.path) }
+								: { href: href(listPath(e.path, { page: 1 })) }}
 						>
 							{#if e.type === 'dir'}
 								<FolderIcon class="size-4 shrink-0 text-primary" aria-label={typeLabel(e)} />
@@ -342,7 +363,7 @@
 								<FileIcon class="size-4 shrink-0 text-muted-foreground" aria-label={typeLabel(e)} />
 							{/if}
 							<span class="min-w-0 break-all">{e.name}</span>
-						</a>
+						</svelte:element>
 						<div class="text-xs text-muted-foreground sm:hidden">
 							{mtimeText(e.mtime)}
 						</div>{/snippet}
@@ -471,7 +492,7 @@
 </div>
 
 {#if data.dir}
-	<UploadDialog bind:open={uploading} dir={q.path} />
+	<UploadDialog bind:open={uploading} dir={q.path} ondone={embedded ? reload : undefined} />
 	<FileDialogs
 		bind:active
 		dir={q.path}
@@ -479,19 +500,10 @@
 		onjob={startJob}
 		{actionPrefix}
 		actionBase={embedded ? base : undefined}
+		onopen={(path: string, type: string) =>
+			type === 'dir' ? navigate(listPath(path, { page: 1 })) : (editing = path)}
 	/>
 	<JobDialog bind:jobId title={jobTitles[jobKind]()} />
 {/if}
 
-{#if shellAt !== null}
-	<TerminalDialog
-		bind:open={
-			() => shellAt !== null,
-			(v) => {
-				if (!v) shellAt = null;
-			}
-		}
-		{user}
-		cwd={shellAt}
-	/>
-{/if}
+<FileEditorDialog bind:path={editing} {onsaved} />

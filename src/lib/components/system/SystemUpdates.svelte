@@ -139,7 +139,7 @@
 			<p>{m.updates_reboot_description()}</p>
 			<div class="mt-3">
 				<ConfirmForm
-					action={routeAction('/services', 'reboot')}
+					action={routeAction('/server', 'reboot')}
 					label={m.updates_reboot_action()}
 					title={m.updates_reboot_confirm_title()}
 					description={m.updates_reboot_confirm_description()}
@@ -187,7 +187,7 @@
 			<RefreshButton scope={refreshScope} />
 			<form
 				method="POST"
-				action={routeAction('/services', 'refreshUpdates')}
+				action={routeAction('/server', 'refreshUpdates')}
 				use:enhance={refresh.enhance}
 			>
 				<HeaderIconButton
@@ -199,7 +199,7 @@
 			</form>
 			{#if updates.packages.length > 0 && !running}
 				<ConfirmForm
-					action={routeAction('/services', 'upgrade')}
+					action={routeAction('/server', 'upgrade')}
 					iconComponent={CircleArrowUpIcon}
 					label={m.updates_upgrade_all()}
 					title={m.updates_upgrade_title()}

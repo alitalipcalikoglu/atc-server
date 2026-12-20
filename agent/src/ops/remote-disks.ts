@@ -487,7 +487,7 @@ export async function retryStoppedDisks(now = Date.now()): Promise<void> {
 		if (!/ActiveState=failed/.test(r.stdout)) continue;
 		const known = retries.get(name);
 		if (known?.at === null) continue;
-		if (known && now < known.at!) continue;
+		if (known && now < known.at) continue;
 		const error = await unitError(name);
 		if (isLasting(error)) {
 			log.warn({ name, error }, 'remote disk refused, not tried again');

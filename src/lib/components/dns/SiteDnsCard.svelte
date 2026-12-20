@@ -7,6 +7,7 @@
 	import { untrack } from 'svelte';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
+	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import Muted from '#lib/components/app/Muted.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
@@ -89,7 +90,16 @@
 		<RefreshButton scope={refreshScope} />
 	{/snippet}
 	{#if dns === null}
-		<Muted>{m.sitedns_loading()}</Muted>
+		<!-- as tall as the answer: the address, then one row per domain -->
+		<div
+			class="flex flex-col gap-4"
+			aria-busy="true"
+			aria-label={m.sitedns_loading()}
+			role="status"
+		>
+			<Skeleton class="h-5 w-64 max-w-full" />
+			{#each domains as d (d)}<Skeleton class="h-16 w-full" />{/each}
+		</div>
 	{:else}
 		{@const result = dns}
 		{#if result.kind === 'none'}

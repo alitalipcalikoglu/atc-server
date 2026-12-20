@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { invalidateAll } from '$app/navigation';
 	import type { RefreshScope } from '#lib/refresh.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import PackageIcon from '@lucide/svelte/icons/package';
@@ -18,6 +19,7 @@
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
 	let {
@@ -35,6 +37,15 @@
 	type Row = { path: string; version: string; installedAt: string; notes: string };
 	const releases = $derived(data.releases);
 	const busy = $derived(data.last?.status === 'running');
+
+	// another pm2 came with the active release: renewing is worth it, not only possible
+	const behind = $derived(releases?.pm2Behind ?? null);
+	const newer = $derived(
+		behind?.from && behind.to && behind.from !== behind.to
+			? { from: behind.from, to: behind.to }
+			: null
+	);
+	let jobId = $state<string | null>(null);
 
 	let open = $state(false);
 	let target = $state<Row | null>(null);
@@ -59,8 +70,23 @@
 		{#if active}<StatusBadge tone="ok" text={m.selfupdate_active()} />{/if}
 		{#if row.path === releases?.pm2}<StatusBadge tone="muted" text={m.selfupdate_pm2()} />{/if}
 	</div>
-	{#if row.path === releases?.pm2 && !active}
-		<Muted>{m.selfupdate_pm2_help()}</Muted>
+	{#if behind && row.path === releases?.pm2}
+		<Muted>{newer ? m.selfupdate_pm2_outdated(newer) : m.selfupdate_pm2_help()}</Muted>
+		<div class="mt-2">
+			<ConfirmForm
+				action={routeAction('/settings', 'updateRenewPm2')}
+				label={m.selfupdate_pm2_renew()}
+				title={m.selfupdate_pm2_renew_title()}
+				description={behind.running > 0
+					? m.selfupdate_pm2_renew_desc({ count: behind.running })
+					: m.selfupdate_pm2_renew_desc_none()}
+				confirmLabel={m.selfupdate_pm2_renew_submit()}
+				done={(d) => {
+					const id = (d as { jobId?: unknown } | undefined)?.jobId;
+					jobId = typeof id === 'string' ? id : null;
+				}}
+			/>
+		</div>
 	{/if}
 	<div class="text-sm text-muted-foreground sm:hidden">
 		{formatDateTime(row.installedAt)}
@@ -148,3 +174,4 @@
 >
 	<ReleaseNotes notes={notesOf?.notes ?? ''} tall />
 </ViewDialog>
+<JobDialog bind:jobId title={m.jobkind_panel_pm2()} onend={() => void invalidateAll()} />

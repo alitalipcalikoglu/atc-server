@@ -260,3 +260,7 @@ Kullanıcının istediği iki taramanın (sabit metinler; yol, port, adres ve s�
 | 53g WAL kırpma | ayrı iş parçacığı, `busyNights` |
 | 53h yama listesi, uzak disk | `periodicConf`, `retryStoppedDisks` |
 | 53i test ağı | `e2e/sweep.e2e.ts` + `e2e/pages.ts`, ajan birim testleri (günlük, kullanıcı, Node sürümü) |
+| 53j araç pencereleri | `ToolWindows`, `tool-windows.svelte.ts`, `TerminalDialog` (tek terminal penceresi), `FileEditorDialog`; `/files` ve `/terminal` yalnız form işlemleri ve pencereye yönlendirme |
+| 53k menü ve Servisler | yeni menü düzeni (`e2e/menu.e2e.ts`); `/server?tab=services&view=…`, `services-view.ts` |
+| 53l layout kayması | yüklenen pencereler son boyutuyla açılır; `sweep.e2e.ts` kaymayı ölçer |
+| 53m pm2 yenileme | `pm2.renew` (ajan), `pm2-renew.ts`, `ReleasesCard`; dağıtım sürerken başlamaz |

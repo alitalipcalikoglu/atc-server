@@ -9,6 +9,7 @@
 		open = $bindable(false),
 		title,
 		path,
+		description,
 		testid,
 		onclose,
 		...manager
@@ -16,7 +17,9 @@
 		open?: boolean;
 		title: string;
 		/** The folder the dialog was opened for, shown under the title. */
-		path: string;
+		path?: string;
+		/** Said instead of the folder. */
+		description?: string;
 		testid: string;
 		onclose?: () => void;
 	} & ComponentProps<typeof FileManager> = $props();
@@ -28,11 +31,16 @@
 		if (!v) onclose?.();
 	}}
 >
-	<Dialog.Content size="lg" data-testid={testid}>
+	<Dialog.Content size="lg" phoneFull data-testid={testid}>
 		<Dialog.Header>
 			<Dialog.Title>{title}</Dialog.Title>
-			<Dialog.Description class="font-mono text-xs break-all">{path}</Dialog.Description>
+			<Dialog.Description class={path ? 'font-mono text-xs break-all' : undefined}>
+				{path ?? description}
+			</Dialog.Description>
 		</Dialog.Header>
-		<FileManager {...manager} />
+		<!-- one height for small and large folders: the window does not jump while browsing -->
+		<div class="flex min-h-[70vh] min-w-0 flex-col gap-6">
+			<FileManager {...manager} />
+		</div>
 	</Dialog.Content>
 </Dialog.Root>

@@ -464,7 +464,7 @@ test('remote disks: refused, added, edited, not answering and removed', async ({
 	});
 	await menu('Aç');
 	const files = page.getByTestId('disk-files-dialog');
-	await expect(files.getByRole('status').filter({ hasText: 'Yükleniyor' })).toBeVisible();
+	await expect(files.getByRole('status', { name: 'Yükleniyor' })).toBeVisible();
 	await expect(files).not.toContainText('Bu klasör boş');
 	release();
 	await expect(files).toContainText(`/mnt/${name}`);
@@ -503,6 +503,15 @@ test('remote disks: refused, added, edited, not answering and removed', async ({
 		document.documentElement.clientWidth
 	]);
 	expect(o[0]).toBeLessThanOrEqual(o[1]);
+
+	// a server that refuses the sign-in is not asked over and over, and the row says so
+	await menu('Düzenle…');
+	await dialog.getByLabel('Sunucu adresi').fill('refused.test');
+	await dialog.getByRole('button', { name: 'Dene ve kaydet' }).click();
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	await expect(row).toContainText('Bağlı değil');
+	await expect(row).toContainText('Kendiliğinden yeniden denenmiyor');
 
 	await menu('Kaldır…');
 	const confirm = page.getByRole('alertdialog');

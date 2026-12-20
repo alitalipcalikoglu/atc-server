@@ -352,6 +352,18 @@ const after = {
 		await until(() => stackPage() === 'kept', 'the stack does not answer');
 		await shows('stack-site.test', 'nginx');
 	},
+	'pm2 moves to the active release': async () => {
+		const pid = () => sh('systemctl show -P MainPID pm2-root');
+		const before = pid();
+		await job((await action('/settings?/updateRenewPm2')).jobId);
+		must(pid() !== before, 'pm2 was not restarted');
+		must(
+			sh('cat /opt/atc-server/pm2-release') === sh('readlink -f /opt/atc-server/current'),
+			'pm2 runs from another release'
+		);
+		await shows('zip-app.test', 'v1 merhaba true true');
+		for (const project of PROJECTS) await shows(`${project.id}.test`, project.text);
+	},
 	'removing everything': async () => {
 		// a quick one is over with the answer, a longer one goes on as a job
 		const finished = async (done) => done.jobId && (await job(done.jobId));

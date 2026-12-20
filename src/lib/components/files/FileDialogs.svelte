@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
@@ -16,8 +15,6 @@
 		type DialogKind,
 		archiveBase,
 		baseName,
-		editHref,
-		filesHref,
 		formatOctal,
 		joinPath,
 		parentPath,
@@ -27,7 +24,6 @@
 	import { formatBytes } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { FsEntry } from '#lib/shared/agent/ops.js';
-	import { href } from '#lib/href.js';
 	import Muted from '#lib/components/app/Muted.svelte';
 	import { dialogsOf } from '#lib/dialogs.js';
 
@@ -39,6 +35,7 @@
 		dir,
 		selection,
 		onjob,
+		onopen,
 		actionPrefix = '',
 		actionBase
 	}: {
@@ -47,6 +44,8 @@
 		/** Entries ticked in the list; the compress dialog archives these. */
 		selection: readonly FsEntry[];
 		onjob: (kind: FileJob, jobId: string) => void;
+		/** Shows a new file or a search result: a folder in the list, a file in the editor. */
+		onopen: (path: string, type: string) => void;
 		/** Prefix of the form action names on the page that embeds the manager. */
 		actionPrefix?: string;
 		/** Embedded on another page: the page whose actions the forms post to (`/files`). */
@@ -171,7 +170,7 @@
 		submitLabel={m.files_touch_submit()}
 		onsuccess={(data: Data) => {
 			toast.success(m.files_touch_done({ name: vals.name }));
-			void goto(href(editHref(String(data.path))));
+			onopen(String(data.path), 'file');
 		}}
 	>
 		{#snippet children(errors: Record<string, string>)}
@@ -441,13 +440,16 @@
 					<ul class="max-h-64 min-w-0 overflow-auto">
 						{#each results as r (r.path)}
 							<li class="min-w-0">
-								<a
-									class="tap line-clamp-1 flex items-center font-mono text-sm break-all hover:underline"
-									href={href(r.type === 'dir' ? filesHref(r.path) : editHref(r.path))}
-									onclick={() => (active = null)}
+								<button
+									type="button"
+									class="tap line-clamp-1 flex w-full items-center text-left font-mono text-sm break-all hover:underline"
+									onclick={() => {
+										active = null;
+										onopen(r.path, r.type);
+									}}
 								>
 									{r.path}
-								</a>
+								</button>
 							</li>
 						{/each}
 					</ul>

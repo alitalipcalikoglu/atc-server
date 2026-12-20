@@ -366,7 +366,9 @@ const fakeState = {
 			installedAt: '2026-12-14T10:00:00Z'
 		}
 	],
-	current: FIRST_RELEASE
+	current: FIRST_RELEASE,
+	/** pm2 stays on the release it was started from until it is restarted, as on a server. */
+	pm2: FIRST_RELEASE
 };
 export const fakeUpdates = () => fakeState;
 const fakeAgent: AgentLike = {
@@ -436,10 +438,13 @@ const fakeAgent: AgentLike = {
 		if (op === 'panel.releases')
 			return {
 				current: fakeState.current,
-				// pm2 stays on the release it was started from, as on a server after an update
-				pm2: FIRST_RELEASE,
+				pm2: fakeState.pm2,
 				releases: fakeState.releases
 			} as OpResult<typeof op>;
+		if (op === 'pm2.renew') {
+			fakeState.pm2 = fakeState.current;
+			return { restored: 2, missing: [] } as unknown as OpResult<typeof op>;
+		}
 		if (op === 'panel.release.remove') {
 			const p = params as OpParams<'panel.release.remove'>;
 			if (p.path === fakeState.current) throw new Error('the active release cannot be removed');
@@ -449,7 +454,7 @@ const fakeAgent: AgentLike = {
 		return { ok: true } as OpResult<typeof op>;
 	}
 };
-const agentOf = (deps: { agent?: AgentLike }) => deps.agent ?? (fake() ? fakeAgent : agent);
+export const agentOf = (deps: { agent?: AgentLike }) => deps.agent ?? (fake() ? fakeAgent : agent);
 
 // ---- running an update -------------------------------------------------------------------------
 export async function startUpdate(

@@ -464,18 +464,13 @@
 			onjob(String(data.jobId), m.docker_job_stack({ name: st.name }))}
 	>
 		{#snippet children(errors: Record<string, string>)}
-			{#if !composeLoaded}
-				<Muted aria-busy="true">
-					{m.docker_stack_compose_loading()}
-				</Muted>
-			{/if}
 			<CodeEditor
 				id="docker-stack-compose-edit"
 				name="compose"
 				language="yaml"
 				rows={16}
 				label={m.docker_field_compose()}
-				help={m.docker_field_compose_help()}
+				help={composeLoaded ? m.docker_field_compose_help() : m.docker_stack_compose_loading()}
 				error={errors.compose}
 				bind:value={newCompose}
 			/>

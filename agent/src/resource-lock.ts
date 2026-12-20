@@ -175,8 +175,11 @@ export async function resourcesOf(op: string, params: unknown): Promise<Lock[]> 
 		case 'pm2.start':
 		case 'pm2.action': {
 			const name = str(p.name);
-			return name ? one(`pm2:${name}`, name) : [];
+			return name ? [...one(`pm2:${name}`, name), { key: 'pm2', label: 'pm2', shared: true }] : [];
 		}
+		// every app goes down with it: not under a start or a stop
+		case 'pm2.renew':
+			return one('pm2', 'pm2');
 		case 'service.action': {
 			const name = str(p.name);
 			return name ? one(`service:${unit(name)}`, unit(name)) : [];

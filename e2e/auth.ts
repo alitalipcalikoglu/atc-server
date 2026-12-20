@@ -187,7 +187,9 @@ export async function stackedHeaderActions(page: Page): Promise<string[]> {
 				const kids = [...slot.children].filter((k) => (k as HTMLElement).offsetParent !== null);
 				if (kids.length < 2) return null;
 				const tops = kids.map((k) => Math.round(k.getBoundingClientRect().top));
-				const widths = kids.reduce((a, k) => a + k.getBoundingClientRect().width, 0);
+				const gap = parseFloat(getComputedStyle(slot).columnGap) || 0;
+				const widths =
+					kids.reduce((a, k) => a + k.getBoundingClientRect().width, 0) + gap * (kids.length - 1);
 				// wrapping is fine only when the row really is too narrow for all of them
 				return Math.max(...tops) - Math.min(...tops) > 1 && widths < slot.clientWidth
 					? (slot.closest('[data-slot=card]')?.querySelector('h2,h3')?.textContent ?? '?')

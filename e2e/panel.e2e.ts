@@ -62,7 +62,7 @@ test('health endpoint reports ok', async ({ request }) => {
 });
 
 test(
-	'navigation: only Panel, Server, Services, Terminal, Files, Sites, Uptime, Apps, Docker, App store, Databases, Security, Backups, Notifications and Settings are links, none is disabled',
+	'navigation: only Panel, Server, Sites, Uptime, Apps, Docker, App store, Databases, Security, Backups, Notifications and Settings are links, none is disabled',
 	{ tag: '@phone' },
 	async ({ page }) => {
 		await page.goto('/');
@@ -70,9 +70,6 @@ test(
 		await expect(nav.locator('[data-sidebar="content"]').getByRole('link')).toHaveText([
 			'Panel',
 			'Sunucu',
-			'Servisler',
-			'Terminal',
-			'Dosyalar',
 			'Siteler',
 			'İzleme',
 			'Uygulamalar',
@@ -159,16 +156,14 @@ test('moving on before a page loaded gives up its data request', async ({ page }
 	const errors: string[] = [];
 	page.on('pageerror', (e) => errors.push(e.message));
 	await page.goto('/');
-	// the services page answers slowly: the user goes on to Docker before it arrives
-	await page.route('**/services/__data.json*', async (route) => {
+	// the server page answers slowly: the user goes on to Docker before it arrives
+	await page.route('**/server/__data.json*', async (route) => {
 		await new Promise((r) => setTimeout(r, 3000));
 		await route.continue().catch(() => undefined);
 	});
-	const given = page.waitForEvent('requestfailed', (r) =>
-		r.url().includes('/services/__data.json')
-	);
+	const given = page.waitForEvent('requestfailed', (r) => r.url().includes('/server/__data.json'));
 	const nav = await openNav(page);
-	await nav.getByRole('link', { name: 'Servisler', exact: true }).click();
+	await nav.getByRole('link', { name: 'Sunucu', exact: true }).click();
 	await expect.poll(() => page.evaluate(() => performance.now())).toBeGreaterThan(0);
 	await (await openNav(page)).getByRole('link', { name: 'Docker', exact: true }).click();
 	expect((await given).failure()?.errorText).toMatch(/ABORT|cancel/i);

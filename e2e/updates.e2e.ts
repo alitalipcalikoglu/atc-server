@@ -138,6 +138,30 @@ ownTest(
 	}
 );
 
+/** Confirms the restart of pm2 and waits for its job. */
+async function renewPm2(page: Page): Promise<void> {
+	await page.getByRole('button', { name: "pm2'yi yenile…" }).click();
+	const confirm = page.getByRole('alertdialog');
+	await expect(confirm).toContainText('pm2 yeniden başlatılsın mı?');
+	await confirm.getByRole('button', { name: 'Yeniden başlat', exact: true }).click();
+	const job = page.getByTestId('job-dialog');
+	await expect(job).toContainText('pm2 etkin sürümden çalışıyor');
+	await job.getByRole('button', { name: 'Kapat' }).first().click();
+}
+
+ownTest('pm2 moves to the active release after the confirm', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared update state');
+	const { page } = own;
+	await page.goto('/settings?tab=updates');
+	const rows = page.getByTestId('release-row');
+	const before = rows.filter({ hasText: CURRENT });
+	await expect(before.getByRole('button', { name: 'sürümünü sil' })).toHaveCount(0);
+	await renewPm2(page);
+	expect(auditActions()).toContain('update.pm2');
+	await expect(rows.filter({ hasText: 'v9.9.9' })).toContainText('pm2 kullanıyor');
+	await expect(page.getByRole('button', { name: "pm2'yi yenile…" })).toHaveCount(0);
+});
+
 ownTest('rolls back to an installed release after the confirm', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared update state');
 	const { page } = own;
@@ -184,6 +208,8 @@ ownTest('rolls back to an installed release after the confirm', async ({ own }, 
 	await expect(
 		rows.filter({ hasText: CURRENT }).getByRole('button', { name: /sürümünü sil/ })
 	).toHaveCount(0);
+	// pm2 was moved to the newer release: it goes back first, then that one can be deleted
+	await renewPm2(page);
 	await rows
 		.filter({ hasText: 'v9.9.9' })
 		.getByRole('button', { name: 'v9.9.9 sürümünü sil' })

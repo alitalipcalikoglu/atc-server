@@ -8,10 +8,10 @@ const BUDGETS: Record<string, { total: number; files: number }> = {
 	'/': { total: 250 * KB, files: 140 },
 	'/apps': { total: 250 * KB, files: 130 },
 	'/notifications': { total: 240 * KB, files: 125 },
-	// 2026-12-20: 240 → 245, the error page loads with every page so it can show when the network fails
-	'/files': { total: 245 * KB, files: 120 },
+	// 2026-12-20: the tools are windows; their old addresses load the home page with the window on it
+	'/?open=files': { total: 290 * KB, files: 160 },
 	'/server': { total: 450 * KB, files: 180 },
-	'/terminal': { total: 275 * KB, files: 95 }
+	'/?open=terminal': { total: 315 * KB, files: 150 }
 };
 /** No single file may grow past this: a new heavy dependency shows up here first. */
 const LARGEST = 80 * KB;
@@ -76,6 +76,6 @@ test('the chart library loads only with a chart', async ({ page }, t) => {
 // regression (user report): the terminal's stylesheet came with every page that can open one
 test('the terminal stylesheet loads only with a terminal', async ({ page }, t) => {
 	test.skip(t.project.name !== 'desktop', 'measured once');
-	expect(await fetches(page, '/files', 'stylesheet', '.xterm-helpers')).toBe(false);
-	expect(await fetches(page, '/terminal', 'stylesheet', '.xterm-helpers')).toBe(true);
+	expect(await fetches(page, '/?open=files', 'stylesheet', '.xterm-helpers')).toBe(false);
+	expect(await fetches(page, '/?open=terminal', 'stylesheet', '.xterm-helpers')).toBe(true);
 });

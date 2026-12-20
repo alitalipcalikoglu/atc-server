@@ -13,7 +13,7 @@
 	}: { loading: boolean; result: ImageInfoResult | null; commandSet: boolean } = $props();
 </script>
 
-<div class="flex min-w-0 flex-col gap-3" aria-live="polite" data-testid="image-info">
+<div class="flex min-h-5 min-w-0 flex-col gap-3" aria-live="polite" data-testid="image-info">
 	{#if loading}
 		<Muted aria-busy="true">{m.docker_image_info_loading()}</Muted>
 	{:else if result && !result.ok}

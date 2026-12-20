@@ -65,7 +65,7 @@
 
 	function apply(event: SubmitEvent): void {
 		event.preventDefault();
-		const params = new SvelteURLSearchParams({ tab: 'journal', lines });
+		const params = new SvelteURLSearchParams({ tab: 'services', view: 'journal', lines });
 		if (unit.trim()) params.set('unit', unit.trim());
 		if (priority !== ALL) params.set('priority', priority);
 		if (grep.trim()) params.set('grep', grep.trim());
@@ -78,7 +78,7 @@
 	{#snippet tools()}
 		<RefreshButton scope="services" />
 		<ConfirmForm
-			action="?tab=journal&/journalClear"
+			action="?tab=services&view=journal&/journalClear"
 			iconComponent={EraserIcon}
 			label={m.journal_clear()}
 			title={m.journal_clear_title()}

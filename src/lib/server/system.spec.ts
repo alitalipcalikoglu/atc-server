@@ -58,7 +58,7 @@ describe('system adapter (fake seam)', () => {
 		expect(await system.updatesSummary()).toEqual({
 			count: 4,
 			security: 1,
-			rebootRequired: expect.any(Boolean)
+			rebootRequired: expect.any(Boolean) as boolean
 		});
 	});
 

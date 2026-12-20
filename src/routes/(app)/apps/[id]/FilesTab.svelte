@@ -5,13 +5,14 @@
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FileManager from '#lib/components/files/FileManager.svelte';
-	import { editHref } from '#lib/files.js';
+	import FileEditorDialog from '#lib/components/files/FileEditorDialog.svelte';
+	import { invalidate } from '$app/navigation';
+	import { REFRESH } from '#lib/refresh.js';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { ConfigFile, FileListData } from '#lib/server/files-view.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
-	import { href } from '#lib/href.js';
 
 	let {
 		appId,
@@ -30,7 +31,7 @@
 	} = $props();
 
 	const base = $derived(`/apps/${appId}?tab=files`);
-	const edit = (path: string) => href(editHref(path, base));
+	let editing = $state<string | null>(null);
 </script>
 
 {#snippet nameCell(f: ConfigFile)}
@@ -75,11 +76,13 @@
 		]}
 	>
 		{#snippet actions(f: ConfigFile)}
-			<Button href={edit(f.path)} variant="secondary" class="tap">
+			<Button onclick={() => (editing = f.path)} variant="secondary" class="tap">
 				<PencilIcon />{m.apps_config_files_edit()}
 			</Button>
 		{/snippet}
 	</RecordTable>
 </SectionCard>
+
+<FileEditorDialog bind:path={editing} onsaved={() => void invalidate(REFRESH.app)} />
 
 <FileManager data={files} {base} actionPrefix="fs_" scope="app" user={appUser} />

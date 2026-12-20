@@ -29,7 +29,7 @@ describe('pwa', () => {
 			'/server?launch=pwa',
 			'/apps?launch=pwa',
 			'/notifications?launch=pwa',
-			'/terminal?launch=pwa'
+			'/?open=terminal&launch=pwa'
 		]);
 		expect(shortcuts.every((s) => s.name.length > 0)).toBe(true);
 	});

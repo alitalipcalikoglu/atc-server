@@ -1,0 +1,32 @@
+<script lang="ts">
+	// Opens a tool window from the menu: an icon whose name is its label and its tooltip.
+	import type { Component } from 'svelte';
+	import { toast } from 'svelte-sonner';
+	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
+	import { useSidebar } from '#lib/components/ui/sidebar/index.js';
+	import * as m from '#lib/paraglide/messages.js';
+
+	let {
+		label,
+		icon,
+		start,
+		testid
+	}: { label: string; icon: Component; start: () => Promise<void>; testid: string } = $props();
+
+	const sidebar = useSidebar();
+	let loading = $state(false);
+	async function run(): Promise<void> {
+		// on phones the menu lies over the page: it goes away before the window comes
+		sidebar.setOpenMobile(false);
+		loading = true;
+		try {
+			await start();
+		} catch {
+			toast.error(m.tool_window_failed());
+		} finally {
+			loading = false;
+		}
+	}
+</script>
+
+<HeaderIconButton {label} {icon} {loading} {testid} onclick={() => void run()} />

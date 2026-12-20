@@ -27,9 +27,9 @@
 	// the state follows the unit while the page is open: an action's answer, a crash a moment later
 	const service = $derived(data.service ? live.unit(data.name, data.service) : null);
 
-	const backHref = $derived(href('/services'));
+	const backHref = $derived(href('/server?tab=services'));
 	const journalHref = $derived(
-		`${href('/services')}?${new SvelteURLSearchParams({ tab: 'journal', unit: data.name })}`
+		`${href('/server')}?${new SvelteURLSearchParams({ tab: 'services', view: 'journal', unit: data.name })}`
 	);
 </script>
 

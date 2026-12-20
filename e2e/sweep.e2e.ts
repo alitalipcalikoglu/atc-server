@@ -94,6 +94,36 @@ for (const [route, address] of Object.entries(PAGES)) {
 	});
 }
 
+// The user's rule: nothing moves by itself. What arrives after the first paint has its place kept.
+test('no page moves its content while it loads', async ({ page }, t) => {
+	test.setTimeout(180_000);
+	await page.addInitScript(() => {
+		const w = window as unknown as { shifts: string[] };
+		w.shifts = [];
+		new PerformanceObserver((list) => {
+			for (const e of list.getEntries() as unknown as {
+				value: number;
+				sources: { node: Element | null; previousRect: DOMRect; currentRect: DOMRect }[];
+			}[]) {
+				if (e.value < 0.01) continue;
+				const s = e.sources[0];
+				w.shifts.push(
+					`${e.value.toFixed(3)} ${s?.node?.nodeName ?? ''} "${(s?.node?.textContent ?? '').trim().slice(0, 50)}" ${Math.round(s?.previousRect.y ?? 0)} → ${Math.round(s?.currentRect.y ?? 0)}`
+				);
+			}
+		}).observe({ type: 'layout-shift', buffered: true });
+	});
+	const found: string[] = [];
+	for (const address of Object.values(PAGES))
+		for (const url of await tabsOf(page, address(samples))) {
+			await page.goto(url);
+			await page.waitForTimeout(600);
+			const shifts = await page.evaluate(() => (window as unknown as { shifts: string[] }).shifts);
+			for (const s of shifts) found.push(`[${project(t)}] ${url}: ${s}`);
+		}
+	expect(found).toEqual([]);
+});
+
 test('the English panel has no Turkish text and fits the screen', async ({ page }, t) => {
 	test.setTimeout(180_000);
 	const found: string[] = [];
@@ -137,7 +167,8 @@ test('the sign-in pages are accessible and fit the screen', async ({ browser }, 
 			await withTheme(page, theme);
 			for (const url of ['/login', '/en/login', '/offline']) {
 				await page.goto(url);
-				await expect(page.locator('h1')).toHaveCount(1);
+				// the offline page holds a hidden section for each language
+				await expect(page.locator('h1:visible')).toHaveCount(1);
 				await settled(page);
 				found.push(...(await violations(page, `[${theme}] ${url}`)));
 				const o = await noHorizontalOverflow(page);

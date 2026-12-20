@@ -35,7 +35,7 @@ describe('apt updates cache', () => {
 		expect(await updatesSummary()).toEqual({
 			count: 2,
 			security: 1,
-			rebootRequired: expect.any(Boolean)
+			rebootRequired: expect.any(Boolean) as boolean
 		});
 		expect((await listUpdates(false)).packages).toHaveLength(2);
 		expect(call).toHaveBeenCalledTimes(1);
@@ -50,7 +50,7 @@ describe('apt updates cache', () => {
 		expect(await updatesSummary()).toEqual({
 			count: 3,
 			security: 1,
-			rebootRequired: expect.any(Boolean)
+			rebootRequired: expect.any(Boolean) as boolean
 		});
 		expect(call).toHaveBeenCalledTimes(2);
 		expect(bustScope('services')).toContain('packages.updates');
