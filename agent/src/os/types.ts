@@ -68,6 +68,8 @@ export type TaggedRule = {
 	proto: 'tcp' | 'udp' | 'any';
 	/** Only traffic coming in on this interface. */
 	iface?: string;
+	/** Only traffic from this address. */
+	from?: string;
 	first?: boolean;
 };
 

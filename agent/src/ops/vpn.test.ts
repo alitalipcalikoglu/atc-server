@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { taggedRuleArgs } from '../os/ufw.ts';
+import { taggedPlan, taggedRuleArgs } from '../os/ufw.ts';
 import { exec } from '../exec.ts';
 import { mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import {
-	dockerGuardArgs,
+	dockerGuardRules,
+	dockerGuardScript,
 	firstExisting,
+	keepDockerGuards,
 	syncArgs,
 	taggedDockerRules,
 	vpnFirewallRules,
@@ -26,54 +29,92 @@ const base = {
 };
 
 describe('vpn guards', () => {
-	it('lets wg0 in ahead of the deny that closes a VPN-only port for everyone else', () => {
+	// regression: a port rule for one device let every device on wg0 reach the port
+	it('lets in only the devices a rule names, ahead of the deny for everyone else', () => {
 		const rules = vpnFirewallRules({
 			...base,
 			guards: [
-				{ port: 3001, proto: 'tcp', via: 'host' },
-				{ port: 8080, proto: 'tcp', via: 'docker' }
+				{ port: 3001, proto: 'tcp', via: 'host', devices: ['10.88.0.3', '10.88.0.2'] },
+				{ port: 8080, proto: 'tcp', via: 'docker', devices: null }
 			]
 		});
 		expect(rules).toEqual([
-			{ action: 'allow', port: 3001, proto: 'tcp', iface: 'wg0', first: true },
+			{ action: 'allow', port: 3001, proto: 'tcp', iface: 'wg0', first: true, from: '10.88.0.2' },
+			{ action: 'allow', port: 3001, proto: 'tcp', iface: 'wg0', first: true, from: '10.88.0.3' },
 			{ action: 'deny', port: 3001, proto: 'tcp', first: true },
+			// a container port too: docker-proxy serves it (over IPv6 above all) through the host input
+			{ action: 'allow', port: 8080, proto: 'tcp', iface: 'wg0', first: true },
+			{ action: 'deny', port: 8080, proto: 'tcp', first: true },
 			{ action: 'allow', port: 51820, proto: 'udp' },
 			{ action: 'allow', port: 53, proto: 'any', iface: 'wg0' }
 		]);
-		// the VPN off: the guards stay, the VPN's own port closes
+		expect(taggedRuleArgs(rules[0]!, VPN_TAG, true).join(' ')).toBe(
+			'insert 1 allow in on wg0 from 10.88.0.2 to any port 3001 proto tcp comment atc-vpn'
+		);
+		expect(taggedRuleArgs(rules[3]!, VPN_TAG, true).join(' ')).toBe(
+			'insert 1 allow in on wg0 to any port 8080 proto tcp comment atc-vpn'
+		);
+		// a rule with no device left (or the VPN off) only closes the port
 		expect(
 			vpnFirewallRules({
 				...base,
 				enabled: false,
-				guards: [{ port: 3001, proto: 'tcp', via: 'host' }]
+				guards: [{ port: 3001, proto: 'tcp', via: 'host', devices: [] }]
 			})
-		).toHaveLength(2);
-		expect(taggedRuleArgs(rules[0]!, VPN_TAG, true)).toEqual(
-			'insert 1 allow in on wg0 to any port 3001 proto tcp comment atc-vpn'.split(' ')
-		);
-		expect(taggedRuleArgs(rules[2]!, VPN_TAG, false)).toEqual([
-			'allow',
-			'51820/udp',
-			'comment',
-			'atc-vpn'
+		).toEqual([{ action: 'deny', port: 3001, proto: 'tcp', first: true }]);
+	});
+
+	it('changes ufw rules without a moment in which a port is open', () => {
+		const a = { action: 'allow', port: 3001, proto: 'tcp', iface: 'wg0', first: true } as const;
+		const deny = { action: 'deny', port: 3001, proto: 'tcp', first: true } as const;
+		const one = { ...a, from: '10.88.0.2' };
+		const plan = taggedPlan([a, deny], [one, deny]);
+		// the new allow goes in before the old one goes; the deny stays where it is
+		expect(plan).toEqual({ clearFirst: false, add: [one], remove: [a] });
+		// rules set by an older agent are unknown: only then is everything replaced
+		expect(taggedPlan(null, [one, deny]).clearFirst).toBe(true);
+	});
+
+	// regression: only a device's own address passed, every other VPN device and IPv6 were let in
+	it('drops a published container port for all but the devices let in, IPv6 too', () => {
+		const g = { port: 8080, proto: 'tcp' as const, via: 'docker' as const, devices: ['10.88.0.2'] };
+		expect(dockerGuardRules(g, false).map((r) => r.join(' '))).toEqual([
+			'-p tcp -m conntrack --ctorigdstport 8080 --ctdir ORIGINAL -m comment --comment atc-vpn -j DROP',
+			'-s 10.88.0.2/32 -i wg0 -p tcp -m conntrack --ctorigdstport 8080 --ctdir ORIGINAL -m comment --comment atc-vpn -j RETURN'
+		]);
+		// the VPN addresses are IPv4: over IPv6 the port is closed to everyone
+		expect(dockerGuardRules(g, true)).toHaveLength(1);
+		expect(dockerGuardRules({ ...g, devices: null }, false)[0]!.slice(0, 3)).toEqual([
+			'!',
+			'-i',
+			'wg0'
 		]);
 	});
 
-	it('drops published container ports outside wg0 and finds its own rules again', () => {
-		const add = dockerGuardArgs({ port: 8080, proto: 'tcp', via: 'docker' }, '-I');
-		expect(add.join(' ')).toBe(
-			'-I DOCKER-USER ! -i wg0 -p tcp -m conntrack --ctorigdstport 8080 --ctdir ORIGINAL -m comment --comment atc-vpn -j DROP'
-		);
-		const listing = [
-			'-N DOCKER-USER',
-			'-A DOCKER-USER ! -i wg0 -p tcp -m conntrack --ctorigdstport 8080 --ctdir ORIGINAL -m comment --comment atc-vpn -j DROP',
-			'-A DOCKER-USER -j RETURN'
-		].join('\n');
-		expect(taggedDockerRules(listing)).toEqual([['-D', ...add.slice(1)]]);
+	// regression: the old rules were deleted one by one and the new ones added after: a gap, and a
+	// failure halfway left the port open
+	it('swaps the container guards in one iptables-restore transaction', () => {
+		const old =
+			'-A DOCKER-USER ! -i wg0 -p tcp -m conntrack --ctorigdstport 8080 --ctdir ORIGINAL -m comment --comment atc-vpn -j DROP';
+		const listing = ['-N DOCKER-USER', old, '-A DOCKER-USER -j RETURN'].join('\n');
+		expect(taggedDockerRules(listing)).toEqual([['-D', ...old.split(' ').slice(1)]]);
+		const script = dockerGuardScript(
+			listing,
+			[{ port: 8080, proto: 'tcp', via: 'docker', devices: ['10.88.0.2'] }],
+			false
+		)!;
+		const lines = script.trim().split('\n');
+		expect(lines[0]).toBe('*filter');
+		expect(lines.at(-1)).toBe('COMMIT');
+		expect(lines[1]).toBe(old.replace('-A ', '-D '));
+		// inserted at the top in turn: the drop first, so the device's return ends above it
+		expect(lines[2]).toMatch(/-I DOCKER-USER -p tcp .* -j DROP$/);
+		expect(lines[3]).toMatch(/-I DOCKER-USER -s 10\.88\.0\.2\/32 -i wg0 .* -j RETURN$/);
+		expect(dockerGuardScript('-N DOCKER-USER\n', [], false)).toBeNull();
 	});
 });
 
-describe('wg syncconf', () => {
+describe('vpn link', () => {
 	// regression: `wg syncconf wg0 /dev/stdin` exited with 1 on every device change, because a
 	// child's stdin from Node is a socket that cannot be opened as /dev/stdin
 	it('reads the stripped file through a pipe, never /dev/stdin', async () => {
@@ -110,5 +151,68 @@ describe('vpn port packets', () => {
 		].join('\n');
 		expect(portPacketCount(listing, 51820)).toBe(12);
 		expect(portPacketCount(listing, 53)).toBe(0);
+	});
+});
+
+describe('vpn container guards across Docker restarts', () => {
+	/** A stand-in for dockerd: an event stream that stays open until the daemon stops. */
+	function fakeDaemon(socketPath: string) {
+		const open = new Set<import('node:http').ServerResponse>();
+		const server = createServer((req, res) => {
+			expect(req.url).toContain('/events');
+			res.writeHead(200, { 'content-type': 'application/json' });
+			res.write('');
+			open.add(res);
+		});
+		return {
+			start: () => new Promise<void>((r) => server.listen(socketPath, r)),
+			stop: () =>
+				new Promise<void>((r) => {
+					for (const res of open) res.destroy();
+					open.clear();
+					server.close(() => r());
+				})
+		};
+	}
+	const until = async (cond: () => boolean) => {
+		for (let i = 0; i < 200 && !cond(); i++) await new Promise((r) => setTimeout(r, 10));
+		expect(cond()).toBe(true);
+	};
+
+	// regression: the agent set the guards once at its start; Docker started after it (a reboot) or
+	// restarted later left the published ports open until the next VPN change
+	it('sets the guards each time Docker comes up, and stops once none are wanted', async () => {
+		const socketPath = join(mkdtempSync(join(tmpdir(), 'atc-dockerd-')), 'docker.sock');
+		let applied = 0;
+		let wanted = true;
+		const daemon = fakeDaemon(socketPath);
+		// Docker not up yet: the keeper waits for it
+		const keep = keepDockerGuards({
+			socketPath,
+			backoffMs: [20, 40],
+			apply: () => {
+				applied++;
+				return Promise.resolve(wanted);
+			}
+		});
+		await new Promise((r) => setTimeout(r, 60));
+		expect(applied).toBe(0);
+		await daemon.start();
+		await until(() => applied === 1);
+		// Docker restarts
+		await daemon.stop();
+		await daemon.start();
+		await until(() => applied === 2);
+		// the guards went: the stream is let go after the next start
+		wanted = false;
+		await daemon.stop();
+		await daemon.start();
+		await until(() => applied === 3);
+		await daemon.stop();
+		await daemon.start();
+		await new Promise((r) => setTimeout(r, 150));
+		expect(applied).toBe(3);
+		keep.stop();
+		await daemon.stop();
 	});
 });

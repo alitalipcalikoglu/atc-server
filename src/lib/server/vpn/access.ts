@@ -1,5 +1,5 @@
 // Who may reach what: the VPN addresses each rule lets in, the sites Caddy closes to everyone
-// else, the names the private DNS answers, and the ports closed outside wg0. Pure over the rows
+// else, the names the private DNS answers, and the ports closed to all but the devices let in. Pure over the rows
 // it is given, so the Caddy generator and the tests share it.
 import type { OpParams } from '#lib/shared/agent/ops.js';
 import type { VpnDeviceRow, VpnRuleRow, VpnSettings } from './store.js';
@@ -44,42 +44,58 @@ export function parsePortTarget(t: string): { port: number; proto: 'tcp' | 'udp'
 }
 
 /**
- * The ports to close outside wg0. An app's port, the port behind a proxy site on this server, the
- * published ports of a container site, SSH and any port rule; the same port only once.
+ * The ports to close to everyone but the devices a rule lets in. An app's port, the port behind a
+ * proxy site on this server, the published ports of a container site, SSH and any port rule; the
+ * same port only once, letting in the devices of every rule that guards it. A rule for every device
+ * lets in all of wg0 (`devices: null`); with the VPN off a rule lets nobody in.
  */
 export function vpnGuards(o: {
 	rules: readonly VpnRuleRow[];
+	devices: readonly VpnDeviceRow[];
+	vpn: Pick<VpnSettings, 'enabled'> | undefined;
 	sites: readonly (SiteLike & { upstream: string | null; container: string | null })[];
 	apps: readonly { id: string; port: number }[];
 	containers: readonly { name: string; ports: readonly { host: number | null; proto: string }[] }[];
 	sshPort: number;
 }): Guard[] {
 	const out = new Map<string, Guard>();
-	const add = (port: number, proto: 'tcp' | 'udp', via: Guard['via']) =>
-		out.set(`${via}:${port}/${proto}`, { port, proto, via });
+	const add = (port: number, proto: 'tcp' | 'udp', via: Guard['via'], rule: VpnRuleRow) => {
+		const key = `${via}:${port}/${proto}`;
+		const lets: string[] | null =
+			o.vpn?.enabled && ruleDevices(rule) === null
+				? null
+				: allowedAddresses(rule, o.devices, o.vpn);
+		const had = out.get(key);
+		const devices =
+			lets === null || (had && had.devices === null)
+				? null
+				: [...new Set([...(had?.devices ?? []), ...lets])].sort();
+		out.set(key, { port, proto, via, devices });
+	};
 	const appPort = new Map(o.apps.map((a) => [a.id, a.port]));
 	for (const r of o.rules) {
 		if (r.kind === 'app') {
 			const p = appPort.get(r.target);
-			if (p) add(p, 'tcp', 'host');
-		} else if (r.kind === 'ssh') add(o.sshPort, 'tcp', 'host');
+			if (p) add(p, 'tcp', 'host', r);
+		} else if (r.kind === 'ssh') add(o.sshPort, 'tcp', 'host', r);
 		else if (r.kind === 'port') {
 			const p = parsePortTarget(r.target);
-			if (p) add(p.port, p.proto, 'host');
+			if (p) add(p.port, p.proto, 'host', r);
 		}
 	}
 	for (const s of o.sites) {
-		if (!siteRule(s, o.rules)) continue;
+		const rule = siteRule(s, o.rules);
+		if (!rule) continue;
 		if (s.kind === 'app' && s.appId) {
 			const p = appPort.get(s.appId);
-			if (p) add(p, 'tcp', 'host');
+			if (p) add(p, 'tcp', 'host', rule);
 		} else if (s.kind === 'proxy' && s.upstream) {
 			const m = /^(127\.0\.0\.1|localhost):(\d+)$/.exec(s.upstream);
-			if (m) add(Number(m[2]), 'tcp', 'host');
+			if (m) add(Number(m[2]), 'tcp', 'host', rule);
 		} else if (s.kind === 'container' && s.container) {
 			const c = o.containers.find((x) => x.name === s.container);
 			for (const p of c?.ports ?? [])
-				if (p.host) add(p.host, p.proto === 'udp' ? 'udp' : 'tcp', 'docker');
+				if (p.host) add(p.host, p.proto === 'udp' ? 'udp' : 'tcp', 'docker', rule);
 		}
 	}
 	return [...out.values()];

@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { claimResources, lockResolvers, resourcesOf, type Lock } from './resource-lock.ts';
+import {
+	claimResources,
+	imageRef,
+	lockResolvers,
+	resourcesOf,
+	type Lock
+} from './resource-lock.ts';
 
 const keys = (locks: Lock[]): string[] => locks.map((l) => (l.shared ? `~${l.key}` : l.key));
 const held = (locks: Lock[]): (() => void) => {
@@ -32,10 +38,14 @@ describe('resource lock', () => {
 		expect(keys(await resourcesOf('service.action', { name: 'nginx' }))).toEqual(['service:nginx']);
 		expect(keys(await resourcesOf('pm2.action', { name: 'app-shop' }))).toEqual(['pm2:app-shop']);
 		expect(keys(await resourcesOf('pm2.start', { name: 'app-shop' }))).toEqual(['pm2:app-shop']);
-		expect(keys(await resourcesOf('docker.compose', { project: 'blog' }))).toEqual(['stack:blog']);
+		expect(keys(await resourcesOf('docker.compose', { project: 'blog' }))).toEqual([
+			'stack:blog',
+			'~docker'
+		]);
 		expect(keys(await resourcesOf('docker.container.action', { id: 'lone' }))).toEqual([
 			`container:${'e'.repeat(64)}`,
-			'container-name:lone'
+			'container-name:lone',
+			'~docker'
 		]);
 		expect(await resourcesOf('service.list', {})).toEqual([]);
 		expect(await resourcesOf('pm2.list', {})).toEqual([]);
@@ -88,10 +98,121 @@ describe('resource lock', () => {
 		held(await resourcesOf('docker.container.action', { id: 'db' }))();
 	});
 
-	it('holds an unknown reference as given', async () => {
+	// regression: an unknown reference held only `container:<ref>`, so a create of that name ran
+	// beside an op on it; one Docker could not be asked about held nothing anyone else held
+	it('holds an unknown reference by name too, and Docker alone when Docker did not answer', async () => {
 		docker();
 		expect(keys(await resourcesOf('docker.container.action', { id: 'gone' }))).toEqual([
-			'container:gone'
+			'container:gone',
+			'container-name:gone',
+			'~docker'
 		]);
+		const creating = held(await resourcesOf('docker.container.create', { name: 'gone' }));
+		expect(claimResources(await resourcesOf('docker.container.action', { id: 'gone' }))).toEqual({
+			busy: 'gone'
+		});
+		creating();
+		lockResolvers.container = () => Promise.reject(new Error('docker: connection refused'));
+		const blind = held(await resourcesOf('docker.container.action', { id: 'f3a9c0d1e2b4' }));
+		docker();
+		expect(claimResources(await resourcesOf('docker.container.action', { id: 'web' }))).toEqual({
+			busy: 'Docker'
+		});
+		blind();
+	});
+});
+
+// pulls, removals, volume and network changes and prunes ran beside each other and beside the
+// containers that use them
+describe('image, volume and network locks', () => {
+	const resolve = { ...lockResolvers };
+	afterEach(() => Object.assign(lockResolvers, resolve));
+	const NGINX = 'sha256:' + 'a'.repeat(64);
+	const images: Record<string, { id: string; tags: string[] }> = {
+		[NGINX]: { id: NGINX, tags: ['nginx:latest', 'nginx:1.27'] },
+		'nginx:1.27': { id: NGINX, tags: ['nginx:latest', 'nginx:1.27'] }
+	};
+	const docker = () => {
+		lockResolvers.container = () => Promise.resolve(null);
+		lockResolvers.image = (ref) => Promise.resolve(images[ref] ?? null);
+	};
+
+	it('names one image however it is written', () => {
+		expect(imageRef('nginx')).toBe('nginx:latest');
+		expect(imageRef('docker.io/library/nginx')).toBe('nginx:latest');
+		expect(imageRef('ghcr.io/acme/app:2')).toBe('ghcr.io/acme/app:2');
+		expect(imageRef('localhost:5000/app')).toBe('localhost:5000/app:latest');
+		expect(imageRef('nginx@sha256:abc')).toBe('nginx@sha256:abc');
+	});
+
+	it('refuses removing an image by id while a tag of it is pulled', async () => {
+		docker();
+		const pull = held(await resourcesOf('docker.image.pull', { image: 'docker.io/library/nginx' }));
+		expect(claimResources(await resourcesOf('docker.image.remove', { id: NGINX }))).toEqual({
+			busy: 'nginx:latest'
+		});
+		// a container made from it goes on (it may pull it itself); another image too
+		held(await resourcesOf('docker.container.create', { name: 'w', image: 'nginx' }))();
+		held(await resourcesOf('docker.image.pull', { image: 'redis:7' }))();
+		// the same image pulled twice at once (two containers made from it) is not refused
+		held(await resourcesOf('docker.image.pull', { image: 'nginx:latest' }))();
+		pull();
+		const ensure = held(await resourcesOf('docker.network.ensure', { name: 'atc' }));
+		held(await resourcesOf('docker.network.ensure', { name: 'atc' }))();
+		expect(claimResources(await resourcesOf('docker.network.remove', { name: 'atc' }))).toEqual({
+			busy: 'atc'
+		});
+		ensure();
+	});
+
+	it('keeps a volume and a network while a container is made with them', async () => {
+		docker();
+		const create = held(
+			await resourcesOf('docker.container.create', {
+				name: 'db',
+				image: 'postgres:18',
+				volumes: [{ name: 'pg-data', path: '/var/lib/postgresql' }],
+				network: 'atc',
+				extraNetworks: ['backend']
+			})
+		);
+		expect(claimResources(await resourcesOf('docker.volume.remove', { name: 'pg-data' }))).toEqual({
+			busy: 'pg-data'
+		});
+		expect(claimResources(await resourcesOf('docker.network.remove', { name: 'backend' }))).toEqual(
+			{ busy: 'backend' }
+		);
+		// a second container on the same volume and network is not held up
+		held(
+			await resourcesOf('docker.container.create', {
+				name: 'db2',
+				image: 'postgres:18',
+				volumes: [{ name: 'pg-data', path: '/x' }],
+				network: 'atc'
+			})
+		)();
+		create();
+		// a rename holds both names
+		const rename = held(
+			await resourcesOf('docker.network.update', { name: 'backend', newName: 'back' })
+		);
+		expect(claimResources(await resourcesOf('docker.network.create', { name: 'back' }))).toEqual({
+			busy: 'back'
+		});
+		rename();
+	});
+
+	it('runs a prune alone', async () => {
+		docker();
+		const prune = held(await resourcesOf('docker.prune', { what: 'volumes' }));
+		expect(claimResources(await resourcesOf('docker.volume.create', { name: 'v' }))).toEqual({
+			busy: 'Docker'
+		});
+		prune();
+		const create = held(await resourcesOf('docker.volume.create', { name: 'v' }));
+		expect(claimResources(await resourcesOf('docker.prune', { what: 'images' }))).toEqual({
+			busy: 'Docker'
+		});
+		create();
 	});
 });

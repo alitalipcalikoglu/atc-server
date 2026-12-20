@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	composeStates,
 	hubTags,
 	LineSplitter,
 	composeDangers,
@@ -179,5 +180,22 @@ describe('hubTags', () => {
 			return Promise.resolve(page(['1']));
 		});
 		expect(urls).toHaveLength(1);
+	});
+});
+
+describe('compose states after a failure', () => {
+	it('reads both the line and the array form of compose ps', () => {
+		const line = [
+			'{"Service":"db","State":"running","ExitCode":0}',
+			'{"Service":"web","State":"exited","ExitCode":1}'
+		].join('\n');
+		expect(composeStates(line)).toEqual([
+			{ service: 'db', state: 'running', exitCode: 0 },
+			{ service: 'web', state: 'exited', exitCode: 1 }
+		]);
+		expect(composeStates('[{"Service":"db","State":"created"}]')).toEqual([
+			{ service: 'db', state: 'created', exitCode: 0 }
+		]);
+		expect(composeStates('')).toEqual([]);
 	});
 });

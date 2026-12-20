@@ -1,5 +1,7 @@
 // ufw, the firewall of Ubuntu and Debian. `--force` skips its question; rule numbers shift after
 // every change, so they are read again right before a deletion.
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { FirewallRule, OpParams } from '../../../src/lib/shared/agent/ops.ts';
@@ -98,22 +100,68 @@ export function numbersToDelete(rules: readonly FirewallRule[], num: number): nu
 	return [rule.num, ...(twin ? [twin.num] : [])].sort((a, b) => b - a);
 }
 
+/** What a tagged rule matches, as ufw arguments: `3001/tcp`, `in on wg0 from 10.88.0.2 to any port 3001 proto tcp`. */
+export function ruleSpec(r: TaggedRule): string[] {
+	if (!r.iface && !r.from) return [r.proto === 'any' ? String(r.port) : `${r.port}/${r.proto}`];
+	return [
+		...(r.iface ? ['in', 'on', r.iface] : []),
+		...(r.from ? ['from', r.from] : []),
+		'to',
+		'any',
+		'port',
+		String(r.port),
+		...(r.proto === 'any' ? [] : ['proto', r.proto])
+	];
+}
+
 /** ufw arguments of a tagged rule (`insert 1` when it goes to the top of a non-empty list). */
 export function taggedRuleArgs(r: TaggedRule, tag: string, atTop: boolean): string[] {
 	const head = atTop ? ['insert', '1', r.action] : [r.action];
-	const where = r.iface
-		? [
-				'in',
-				'on',
-				r.iface,
-				'to',
-				'any',
-				'port',
-				String(r.port),
-				...(r.proto === 'any' ? [] : ['proto', r.proto])
-			]
-		: [r.proto === 'any' ? String(r.port) : `${r.port}/${r.proto}`];
-	return [...head, ...where, 'comment', tag];
+	return [...head, ...ruleSpec(r), 'comment', tag];
+}
+
+const specKey = (r: TaggedRule): string => [r.action, ...ruleSpec(r)].join(' ');
+
+/**
+ * How to get from the tagged rules set before (`null`: not known) to `want` without a moment in
+ * which a port is open: the new rules go in first (ufw skips one it already holds), then the ones no
+ * longer wanted are deleted by what they match. Unknown earlier rules leave only the old way: all of
+ * the tag deleted, then all added.
+ */
+export function taggedPlan(
+	before: readonly TaggedRule[] | null,
+	want: readonly TaggedRule[]
+): { clearFirst: boolean; add: TaggedRule[]; remove: TaggedRule[] } {
+	if (!before) return { clearFirst: true, add: [...want], remove: [] };
+	const wanted = new Set(want.map(specKey));
+	const held = new Set(before.map(specKey));
+	return {
+		clearFirst: false,
+		add: want.filter((r) => !held.has(specKey(r))),
+		remove: before.filter((r) => !wanted.has(specKey(r)))
+	};
+}
+
+/** The tagged rules last set, kept by the agent: ufw itself does not say which rule a tag set. */
+const taggedState = (tag: string) =>
+	`/var/lib/atc-server/ufw-${tag.replace(/[^a-z0-9-]/gi, '_')}.json`;
+
+async function readTagged(tag: string): Promise<TaggedRule[] | null> {
+	const text = await readFile(taggedState(tag), 'utf8').catch(() => null);
+	if (!text) return null;
+	try {
+		const v = JSON.parse(text) as unknown;
+		return Array.isArray(v) ? (v as TaggedRule[]) : null;
+	} catch {
+		return null;
+	}
+}
+
+async function writeTagged(tag: string, rules: readonly TaggedRule[]): Promise<void> {
+	const path = taggedState(tag);
+	await mkdir(dirname(path), { recursive: true });
+	await writeFile(`${path}.tmp`, JSON.stringify(rules));
+	await rename(`${path}.tmp`, path);
 }
 
 const run = (args: readonly string[], timeoutMs = 30_000) => exec('ufw', args, { timeoutMs });
@@ -158,15 +206,24 @@ export const ufw: Firewall = {
 		for (const n of numbers) await run(['--force', 'delete', String(n)]);
 	},
 	setTagged: async (tag, rules) => {
-		// highest number first: deleting one moves only the ones after it
-		const old = (await currentRules())
-			.filter((r) => r.comment === tag)
-			.map((r) => r.num)
-			.sort((a, b) => b - a);
-		for (const n of old) await run(['--force', 'delete', String(n)]);
+		const plan = taggedPlan(await readTagged(tag), rules);
+		if (plan.clearFirst) {
+			// highest number first: deleting one moves only the ones after it
+			const old = (await currentRules())
+				.filter((r) => r.comment === tag)
+				.map((r) => r.num)
+				.sort((a, b) => b - a);
+			for (const n of old) await run(['--force', 'delete', String(n)]);
+		}
 		// inserted at the top one by one, so the last goes first: reversed to keep the given order
-		for (const r of rules.filter((x) => x.first).reverse())
+		for (const r of plan.add.filter((x) => x.first).reverse())
 			await run(taggedRuleArgs(r, tag, (await currentRules()).length > 0));
-		for (const r of rules.filter((x) => !x.first)) await run(taggedRuleArgs(r, tag, false));
+		for (const r of plan.add.filter((x) => !x.first)) await run(taggedRuleArgs(r, tag, false));
+		for (const r of plan.remove)
+			await exec('ufw', ['--force', 'delete', r.action, ...ruleSpec(r)], {
+				timeoutMs: 30_000,
+				okCodes: [0, 1]
+			});
+		await writeTagged(tag, rules);
 	}
 };

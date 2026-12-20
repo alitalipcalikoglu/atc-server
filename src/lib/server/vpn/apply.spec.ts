@@ -6,7 +6,9 @@ vi.mock('#lib/server/agent/client.js', () => ({ agent: fakeAgent }));
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
-import { applyVpn, startVpnApply } from './apply.js';
+import { applyVpn, guardedContainers, startVpnApply } from './apply.js';
+import { site } from '#lib/server/db/schema.js';
+import { listSites } from '#lib/server/sites.js';
 import {
 	addDevice,
 	forgetVpn,
@@ -204,5 +206,71 @@ describe('a VPN change that cannot be applied', () => {
 		expect(caddy).toEqual(['caddy']);
 		expect(listDevices(db)).toHaveLength(1);
 		expect(job.lines).toContain('the previous state is applied');
+	});
+});
+
+describe('the container ports a VPN rule guards', () => {
+	const addContainerSite = (container: string) =>
+		db
+			.insert(site)
+			.values({
+				id: `s-${container}`,
+				name: container,
+				domains: JSON.stringify([`${container.replace('/', '-')}.test`]),
+				kind: 'container',
+				container,
+				containerPort: 80,
+				createdAt: '2026-12-20T00:00:00.000Z',
+				updatedAt: '2026-12-20T00:00:00.000Z'
+			})
+			.run();
+	const containers = [
+		// a compose service: the site keeps `<project>/<service>`, not the container's name
+		{
+			id: 'c1',
+			name: 'shop-web-1',
+			state: 'running',
+			labels: { 'com.docker.compose.project': 'shop', 'com.docker.compose.service': 'web' },
+			ports: [{ ip: '0.0.0.0', host: 8080, container: 80, proto: 'tcp' }]
+		},
+		// stopped: no live ports; the ones it is set up with open when it starts
+		{ id: 'c2', name: 'wiki', state: 'exited', labels: {}, ports: [] }
+	];
+
+	// regression: a compose service's site never matched (by container name), and a stopped
+	// container's ports were not guarded, so either opened to everyone on start
+	it('finds a compose service by its reference and a stopped container by its set-up ports', async () => {
+		addContainerSite('shop/web');
+		addContainerSite('wiki');
+		fakeAgent.call.mockImplementation((op: string) => {
+			if (op === 'docker.containers') return Promise.resolve({ containers });
+			if (op === 'docker.container.inspect')
+				return Promise.resolve({
+					ports: [{ ip: null, host: 8090, container: 80, proto: 'tcp' }]
+				});
+			return Promise.reject(new Error(`unexpected ${op}`));
+		});
+		expect(await guardedContainers(listSites(db))).toEqual([
+			{ name: 'shop/web', ports: [containers[0].ports[0]] },
+			{ name: 'wiki', ports: [{ ip: null, host: 8090, container: 80, proto: 'tcp' }] }
+		]);
+	});
+
+	// regression: Docker not answering gave an empty list, and the apply took the guards off
+	it('applies nothing when Docker does not give its containers', async () => {
+		const vpn = setup();
+		addContainerSite('wiki');
+		saveRule('site', 's-wiki', null, db);
+		const ops: string[] = [];
+		fakeAgent.call.mockImplementation((op: string) => {
+			ops.push(op);
+			return op === 'docker.containers'
+				? Promise.reject(new Error('docker: daemon not running'))
+				: Promise.resolve({ ok: true, active: true });
+		});
+		expect(getVpn(db)).toBeTruthy();
+		await expect(applyVpn(db, fakeAgent as AgentLike)).rejects.toThrow('daemon not running');
+		expect(ops).not.toContain('vpn.apply');
+		expect(vpn.enabled).toBe(true);
 	});
 });

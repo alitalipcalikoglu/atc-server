@@ -1,7 +1,8 @@
 // WireGuard: the wg0 interface (wg-quick), its devices, the private DNS (dnsmasq on the VPN address
-// only) and the guards that keep VPN-only ports closed to everything but wg0. Keys arrive in the
+// only) and the guards that keep VPN-only ports closed to everything but the devices let in. Keys arrive in the
 // request frame and go only into root-only files or stdin: never argv, never the log. Research:
 // docs/research/wireguard.md.
+import http from 'node:http';
 import { access, mkdir, readFile, rm, writeFile, chmod, rename } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
@@ -9,6 +10,7 @@ import { hasProgram } from '../os/files.ts';
 import { platform } from '../os/index.ts';
 import { jobStep } from './stream.ts';
 import { log } from '../log.ts';
+import { DOCKER_SOCKET } from './docker.ts';
 import type { TaggedRule } from '../os/types.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { OpParams } from '../../../src/lib/shared/agent/ops.ts';
@@ -85,15 +87,25 @@ export function dnsUnit(): string {
 	].join('\n');
 }
 
-/** The ufw rules of the VPN: its UDP port, DNS on wg0, and for each guarded host port an allow on
- * wg0 ahead of a deny for everyone else. */
+/** The ufw rules of the VPN: its UDP port, DNS on wg0, and for each guarded port (a published
+ * container port too: docker-proxy serves it through the host's own input, over IPv6 above all) an
+ * allow per device let in, or for all of wg0, ahead of a deny for everyone else. */
 export function vpnFirewallRules(p: OpParams<'vpn.apply'>): TaggedRule[] {
 	const rules: TaggedRule[] = [];
-	for (const g of p.guards.filter((x) => x.via === 'host'))
-		rules.push(
-			{ action: 'allow', port: g.port, proto: g.proto, iface: VPN_INTERFACE, first: true },
-			{ action: 'deny', port: g.port, proto: g.proto, first: true }
-		);
+	const seen = new Set<string>();
+	for (const g of p.guards) {
+		const key = `${g.port}/${g.proto}`;
+		if (seen.has(key)) continue;
+		seen.add(key);
+		const same = p.guards.filter((x) => x.port === g.port && x.proto === g.proto);
+		const devices = same.some((x) => x.devices === null)
+			? null
+			: [...new Set(same.flatMap((x) => x.devices ?? []))].sort();
+		const base = { port: g.port, proto: g.proto, iface: VPN_INTERFACE, first: true } as const;
+		if (devices === null) rules.push({ action: 'allow', ...base });
+		else for (const from of devices) rules.push({ action: 'allow', ...base, from });
+		rules.push({ action: 'deny', port: g.port, proto: g.proto, first: true });
+	}
 	if (p.enabled) {
 		rules.push({ action: 'allow', port: p.port, proto: 'udp' });
 		if (p.dns.enabled)
@@ -102,13 +114,7 @@ export function vpnFirewallRules(p: OpParams<'vpn.apply'>): TaggedRule[] {
 	return rules;
 }
 
-/** iptables arguments that drop a published container port for everything but wg0. */
-export const dockerGuardArgs = (g: Guard, op: '-I' | '-D'): string[] => [
-	op,
-	'DOCKER-USER',
-	'!',
-	'-i',
-	VPN_INTERFACE,
+const match = (g: Guard): string[] => [
 	'-p',
 	g.proto,
 	'-m',
@@ -120,10 +126,24 @@ export const dockerGuardArgs = (g: Guard, op: '-I' | '-D'): string[] => [
 	'-m',
 	'comment',
 	'--comment',
-	VPN_TAG,
-	'-j',
-	'DROP'
+	VPN_TAG
 ];
+
+/**
+ * The DOCKER-USER rules of one published container port, in the order they are inserted at the
+ * top (so the last comes first): the drop, then above it a return for each device let in. A port
+ * for all of wg0 drops what does not come in on wg0. The VPN addresses are IPv4: over IPv6 nobody
+ * is let in but wg0 as a whole.
+ */
+export function dockerGuardRules(g: Guard, v6: boolean): string[][] {
+	if (g.devices === null) return [['!', '-i', VPN_INTERFACE, ...match(g), '-j', 'DROP']];
+	return [
+		[...match(g), '-j', 'DROP'],
+		...(v6
+			? []
+			: g.devices.map((a) => ['-s', `${a}/32`, '-i', VPN_INTERFACE, ...match(g), '-j', 'RETURN']))
+	];
+}
 
 /** The DOCKER-USER rules this agent added, from `iptables -S DOCKER-USER`, as deletions. */
 export function taggedDockerRules(listing: string): string[][] {
@@ -133,27 +153,148 @@ export function taggedDockerRules(listing: string): string[][] {
 		.map((l) => ['-D', ...l.split(/\s+/).slice(1)]);
 }
 
-/** Sets the container port guards; nothing to do where Docker (its DOCKER-USER chain) is absent. */
+/**
+ * One `iptables-restore --noflush` input that takes the old rules out and puts the new ones in: it
+ * is committed at once or not at all, so no packet ever sees the chain without its guards and a
+ * failure halfway leaves the old rules standing. null when nothing changes.
+ */
+export function dockerGuardScript(
+	listing: string,
+	guards: readonly Guard[],
+	v6: boolean
+): string | null {
+	const lines = [
+		...taggedDockerRules(listing).map((a) => a.join(' ')),
+		...guards.flatMap((g) =>
+			dockerGuardRules(g, v6).map((a) => ['-I', 'DOCKER-USER', ...a].join(' '))
+		)
+	];
+	return lines.length ? ['*filter', ...lines, 'COMMIT', ''].join('\n') : null;
+}
+
+/** The stored guards; ones written before devices were known let in all of wg0. */
+function parseGuards(text: string): Guard[] {
+	const v = JSON.parse(text) as unknown;
+	if (!Array.isArray(v)) return [];
+	return (v as (Omit<Guard, 'devices'> & { devices?: string[] | null })[]).map((g) => ({
+		...g,
+		devices: g.devices ?? null
+	}));
+}
+
+/**
+ * Sets the container port guards in IPv4 and, where Docker filters IPv6 too, IPv6. Container ports
+ * to guard without Docker's DOCKER-USER chain fail: they could not be closed. Without any, a missing
+ * chain has nothing to hold.
+ */
 export async function applyDockerGuards(guards: readonly Guard[]): Promise<void> {
 	const docker = guards.filter((g) => g.via === 'docker');
 	await mkdir('/var/lib/atc-server', { recursive: true });
 	await writeFile(GUARD_STATE, JSON.stringify(docker));
-	if (!(await hasProgram('iptables'))) return;
-	const list = await exec('iptables', ['-S', 'DOCKER-USER'], { okCodes: [0, 1] });
-	if (list.code !== 0) return;
-	for (const args of taggedDockerRules(list.stdout)) await exec('iptables', args);
-	for (const g of docker) await exec('iptables', dockerGuardArgs(g, '-I'));
+	if (docker.length) keepDockerGuards();
+	for (const [cmd, v6] of [
+		['iptables', false],
+		['ip6tables', true]
+	] as const) {
+		const list = (await hasProgram(cmd))
+			? await exec(cmd, ['-w', '10', '-S', 'DOCKER-USER'], { okCodes: [0, 1] })
+			: null;
+		if (!list || list.code !== 0) {
+			if (!v6 && docker.length)
+				throw new AgentError(
+					'conflict',
+					"Docker's DOCKER-USER chain is missing: published container ports cannot be closed to the VPN"
+				);
+			continue;
+		}
+		const script = dockerGuardScript(list.stdout, docker, v6);
+		if (script)
+			await exec(`${cmd}-restore`, ['-w', '10', '--noflush'], { input: script, timeoutMs: 30_000 });
+	}
 }
 
-/** At agent start: the guards again (iptables rules do not survive a reboot). */
+/** The stored guards applied again; a failure is logged, the next Docker start tries again. */
+async function reapplyDockerGuards(): Promise<boolean> {
+	const text = await readFile(GUARD_STATE, 'utf8').catch(() => null);
+	if (!text) return false;
+	try {
+		const guards = parseGuards(text);
+		if (!guards.length) return false;
+		await applyDockerGuards(guards);
+		return true;
+	} catch (err) {
+		log.warn({ err }, 'VPN container guards not set');
+		return true;
+	}
+}
+
+let keeper: { stop: () => void } | null = null;
+
+/**
+ * While container ports are guarded: a connection to Docker's event stream, which ends when the
+ * daemon stops. Each time it opens (the agent started, Docker started or restarted) the guards are
+ * set again, so a Docker or server restart never leaves a port open until the next VPN change.
+ * Nothing is polled while Docker runs; while it is down a reconnect is tried with backoff.
+ */
+export function keepDockerGuards(
+	o: {
+		socketPath?: string;
+		apply?: () => Promise<boolean>;
+		backoffMs?: [number, number];
+	} = {}
+): { stop: () => void } {
+	if (keeper && !o.apply) return keeper;
+	const socketPath = o.socketPath ?? DOCKER_SOCKET;
+	const apply = o.apply ?? reapplyDockerGuards;
+	const [first, max] = o.backoffMs ?? [1000, 30_000];
+	let wait = first;
+	let stopped = false;
+	let timer: NodeJS.Timeout | null = null;
+	let req: http.ClientRequest | null = null;
+	const again = () => {
+		req = null;
+		if (stopped || timer) return;
+		timer = setTimeout(() => {
+			timer = null;
+			connect();
+		}, wait);
+		timer.unref();
+		wait = Math.min(wait * 2, max);
+	};
+	const connect = () => {
+		const filters = encodeURIComponent(JSON.stringify({ type: ['daemon'] }));
+		req = http.request({ socketPath, path: `/events?filters=${filters}`, method: 'GET' }, (res) => {
+			if (res.statusCode !== 200) {
+				res.resume();
+				res.on('end', again);
+				return;
+			}
+			res.on('data', () => undefined);
+			res.on('close', again);
+			void apply().then((wanted) => {
+				if (!wanted) stop();
+				else wait = first;
+			});
+		});
+		req.on('error', again);
+		req.end();
+	};
+	const stop = () => {
+		stopped = true;
+		if (timer) clearTimeout(timer);
+		req?.destroy();
+		if (handle === keeper) keeper = null;
+	};
+	const handle = { stop };
+	if (!o.apply) keeper = handle;
+	connect();
+	return handle;
+}
+
+/** At agent start: the guards again, once Docker answers (iptables rules do not survive a reboot). */
 export async function restoreDockerGuards(): Promise<void> {
 	const text = await readFile(GUARD_STATE, 'utf8').catch(() => null);
-	if (!text) return;
-	try {
-		await applyDockerGuards(JSON.parse(text) as Guard[]);
-	} catch (err) {
-		log.warn({ err }, 'VPN container guards not restored');
-	}
+	if (text && parseGuards(text).length) keepDockerGuards();
 }
 
 /**
@@ -265,12 +406,13 @@ defineOp('vpn.apply', async (p) => {
 		await systemctl([changed ? 'restart' : 'start', DNS_UNIT]);
 	} else await systemctl(['disable', '--now', DNS_UNIT], [0, 1, 5]);
 
-	await applyDockerGuards(p.guards);
 	const { firewall } = platform();
 	const fw = await firewall.status();
-	if (fw.active) await firewall.setTagged(VPN_TAG, vpnFirewallRules(p));
-	else if (p.guards.some((g) => g.via === 'host'))
+	// a guarded port is never left open: the firewall off refuses before any rule changes
+	if (!fw.active && p.guards.length)
 		throw new AgentError('conflict', 'the firewall is off: VPN-only ports cannot be closed');
+	await applyDockerGuards(p.guards);
+	if (fw.active) await firewall.setTagged(VPN_TAG, vpnFirewallRules(p));
 	return { ok: true as const, active: p.enabled && (await linkUp()) };
 });
 
@@ -282,6 +424,7 @@ defineOp('vpn.remove', async () => {
 	await rm(WG_CONF, { force: true });
 	await systemctl(['daemon-reload']);
 	await applyDockerGuards([]);
+	keeper?.stop();
 	const { firewall } = platform();
 	if ((await firewall.status()).active) await firewall.setTagged(VPN_TAG, []);
 	return { ok: true as const };

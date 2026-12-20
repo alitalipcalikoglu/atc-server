@@ -508,6 +508,12 @@ async function inspect(id: string): Promise<RawInspect> {
 }
 
 // a container named, by short id or by full id is one resource to the agent's lock
+/** null for what Docker says it does not know; any other failure is thrown (Docker not answering). */
+const unlessUnknown = <T>(e: unknown): T | null => {
+	if (e instanceof AgentError && e.code === 'not_found') return null;
+	throw e;
+};
+
 lockResolvers.container = async (ref) => {
 	try {
 		const c = await inspect(ref);
@@ -516,8 +522,19 @@ lockResolvers.container = async (ref) => {
 			name: c.Name.replace(/^\//, ''),
 			project: c.Config.Labels?.['com.docker.compose.project'] ?? null
 		};
-	} catch {
-		return null;
+	} catch (e) {
+		return unlessUnknown(e);
+	}
+};
+
+lockResolvers.image = async (ref) => {
+	try {
+		const i = json<{ Id: string; RepoTags?: string[] | null }>(
+			await api('GET', `/images/${encodeURIComponent(ref)}/json`, undefined, 10_000)
+		);
+		return { id: i.Id, tags: i.RepoTags ?? [] };
+	} catch (e) {
+		return unlessUnknown(e);
 	}
 };
 
@@ -525,7 +542,10 @@ defineOp('docker.container.inspect', async ({ id }) => {
 	const c = await inspect(id);
 	const image = await localImage(c.Image).catch(() => null);
 	const ports: OpResult<'docker.container.inspect'>['ports'] = [];
-	for (const [key, binds] of Object.entries(c.NetworkSettings?.Ports ?? {})) {
+	// a stopped container has no live bindings: the ones it is set up with are what it opens on start
+	const live = c.NetworkSettings?.Ports ?? {};
+	const bindings = Object.keys(live).length ? live : (c.HostConfig?.PortBindings ?? {});
+	for (const [key, binds] of Object.entries(bindings)) {
 		const [cp, proto] = key.split('/');
 		if (!binds?.length)
 			ports.push({ ip: null, host: null, container: Number(cp), proto: proto ?? 'tcp' });
@@ -605,7 +625,15 @@ defineOp('docker.container.create', async (p) => {
 		await api('DELETE', `/containers/${r.Id}?force=true`).catch(() => undefined);
 		throw e;
 	}
-	if (p.start) await api('POST', `/containers/${r.Id}/start`, undefined, 120_000);
+	if (p.start)
+		try {
+			await api('POST', `/containers/${r.Id}/start`, undefined, 120_000);
+		} catch (e) {
+			// it never ran (a port taken, a bad mount): no stopped container is left under this name,
+			// so the same create can be tried again; its volumes stay
+			await api('DELETE', `/containers/${r.Id}?force=true`).catch(() => undefined);
+			throw e;
+		}
 	return { ok: true as const, id: r.Id.slice(0, 12) };
 });
 
@@ -735,10 +763,29 @@ type RawNetwork = {
 	Driver: string;
 	Scope: string;
 	Internal?: boolean;
+	EnableIPv6?: boolean;
+	Options?: Record<string, string> | null;
 	Labels?: Record<string, string> | null;
-	IPAM?: { Config?: { Subnet?: string }[] | null };
+	IPAM?: {
+		Driver?: string;
+		Config?: { Subnet?: string; Gateway?: string; IPRange?: string }[] | null;
+	};
 	Containers?: Record<string, { Name: string }> | null;
 };
+
+/** The create body that makes `n` again as it was (its subnet too). */
+export const networkAgain = (n: RawNetwork) => ({
+	Name: n.Name,
+	Driver: n.Driver || 'bridge',
+	Internal: n.Internal ?? false,
+	EnableIPv6: n.EnableIPv6 ?? false,
+	CheckDuplicate: true,
+	Options: n.Options ?? {},
+	Labels: n.Labels ?? {},
+	...(n.IPAM?.Config?.length
+		? { IPAM: { Driver: n.IPAM.Driver ?? 'default', Config: n.IPAM.Config } }
+		: {})
+});
 const BUILTIN_NETWORKS = new Set(['bridge', 'host', 'none']);
 
 defineOp('docker.networks', async ({ containers }) => {
@@ -809,17 +856,26 @@ defineOp('docker.network.update', async ({ name, newName, internal }) => {
 		if (taken) throw new AgentError('conflict', `${target} already exists`);
 	}
 	await api('DELETE', `/networks/${encodeURIComponent(name)}`, undefined, 60_000);
-	const n = json<{ Id: string }>(
-		await api('POST', '/networks/create', {
-			Name: target,
-			Driver: full.Driver || 'bridge',
-			Internal: internal,
-			CheckDuplicate: true,
-			Options: { 'com.docker.network.bridge.host_binding_ipv4': '127.0.0.1' },
-			Labels: { ...(full.Labels ?? {}), [MANAGED_LABEL]: 'true' }
-		})
-	);
-	return { ok: true as const, id: n.Id.slice(0, 12) };
+	try {
+		const n = json<{ Id: string }>(
+			await api('POST', '/networks/create', {
+				Name: target,
+				Driver: full.Driver || 'bridge',
+				Internal: internal,
+				CheckDuplicate: true,
+				Options: { 'com.docker.network.bridge.host_binding_ipv4': '127.0.0.1' },
+				Labels: { ...(full.Labels ?? {}), [MANAGED_LABEL]: 'true' }
+			})
+		);
+		return { ok: true as const, id: n.Id.slice(0, 12) };
+	} catch (e) {
+		// the old network is gone and the new one was refused: the old one comes back as it was,
+		// so a failed change never loses the network
+		await api('POST', '/networks/create', networkAgain(full)).catch((err: unknown) =>
+			log.error({ err, network: name }, 'docker: the network could not be made again')
+		);
+		throw e;
+	}
 });
 
 type HubTagRow = { name: string; last_updated?: string | null };
@@ -1171,6 +1227,38 @@ defineOp('docker.network.ensure', async ({ name }) => ({
 }));
 
 // ---- compose -----------------------------------------------------------------------------------
+/** `docker compose ps --format json` (one object per line, or one array on older versions). */
+export function composeStates(
+	text: string
+): { service: string; state: string; exitCode: number }[] {
+	const rows: unknown[] = [];
+	const t = text.trim();
+	if (!t) return [];
+	try {
+		const v = JSON.parse(t) as unknown;
+		rows.push(...(Array.isArray(v) ? (v as unknown[]) : [v]));
+	} catch {
+		for (const line of t.split('\n'))
+			try {
+				rows.push(JSON.parse(line));
+			} catch {
+				// not a row
+			}
+	}
+	return rows.flatMap((r) => {
+		const o = r as { Service?: unknown; State?: unknown; ExitCode?: unknown };
+		return typeof o.Service === 'string'
+			? [
+					{
+						service: o.Service,
+						state: typeof o.State === 'string' ? o.State : 'unknown',
+						exitCode: typeof o.ExitCode === 'number' ? o.ExitCode : 0
+					}
+				]
+			: [];
+	});
+}
+
 defineOp('docker.compose', async ({ project, dir, file, verb, removeVolumes }, ctx) => {
 	const base = [
 		'compose',
@@ -1217,7 +1305,23 @@ defineOp('docker.compose', async ({ project, dir, file, verb, removeVolumes }, c
 		return { ok: true as const, output: r.stdout.slice(0, 256 * 1024) };
 	}
 	const code = await stream(DOCKER_BIN, [...base, ...args], ctx, 30 * 60_000);
-	if (code !== 0)
-		throw new AgentError('exec_failed', `docker compose ${verb} exited with ${code}`, { code });
+	if (code !== 0) {
+		// half done: what each service is left in goes to the log and the error, so the panel
+		// shows which ones run and which do not
+		const ps = await exec(DOCKER_BIN, [...base, 'ps', '--all', '--format', 'json'], {
+			timeoutMs: 60_000,
+			cwd: dir,
+			okCodes: [0, 1]
+		}).catch(() => null);
+		const services = composeStates(ps?.stdout ?? '');
+		for (const sv of services)
+			ctx.emit('log', {
+				line: `after the failure: ${sv.service} ${sv.state}${sv.exitCode ? ` (exit ${sv.exitCode})` : ''}`
+			});
+		throw new AgentError('exec_failed', `docker compose ${verb} exited with ${code}`, {
+			code,
+			services
+		});
+	}
 	return { ok: true as const, output: '' };
 });

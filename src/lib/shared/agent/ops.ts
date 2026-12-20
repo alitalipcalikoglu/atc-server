@@ -1863,8 +1863,10 @@ export const ops = {
 	'vpn.apply': {
 		/**
 		 * Brings the server to this state: the wg0 interface with these devices (or down), the
-		 * private DNS, and the guards that keep VPN-only ports closed to everything but wg0 (a ufw
-		 * rule pair per port, a DOCKER-USER drop per published container port). The guards stay
+		 * private DNS, and the guards that keep VPN-only ports closed to everything but the devices
+		 * a rule lets in (ufw allows per device ahead of a deny; for a published container port the
+		 * same in DOCKER-USER for IPv4 and IPv6, plus the ufw pair for the docker-proxy path). The
+		 * guards stay
 		 * while the VPN is off: a VPN-only service is then closed, never open. The keys travel in the
 		 * frame only: the agent writes them to root-only files, never to argv or a log.
 		 */
@@ -1891,7 +1893,9 @@ export const ops = {
 								port: z.number().int().min(1).max(65535),
 								proto: z.enum(['tcp', 'udp']),
 								/** `docker`: a published container port (DOCKER-USER), `host`: ufw. */
-								via: z.enum(['host', 'docker'])
+								via: z.enum(['host', 'docker']),
+								/** The VPN addresses let in; null: every device on wg0. */
+								devices: z.array(ipv4).max(VPN_MAX_DEVICES).nullable()
 							})
 							.strict()
 					)

@@ -4,7 +4,8 @@
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { app } from '#lib/server/db/schema.js';
-import { listContainers } from '#lib/server/docker.js';
+import { inspectContainer, listContainers } from '#lib/server/docker.js';
+import { containerRef } from '#lib/docker.js';
 import { firewallStatus, firewallTurn } from '#lib/server/security.js';
 import { listSites, panelSite, parseDomains } from '#lib/server/sites.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
@@ -25,14 +26,37 @@ import {
 const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 export const vpnAgent = (): AgentLike => (fake() ? fakeVpnAgent : agent);
 
+/**
+ * The containers of container sites with the ports they open, under the reference the site keeps
+ * (`<project>/<service>` for a compose service, whose containers it may be several of). A stopped one
+ * lists none, so its configured bindings are read: it opens them when it starts, after a reboot too.
+ */
+export async function guardedContainers(
+	sites: readonly { kind: string; container: string | null }[]
+): Promise<{ name: string; ports: { host: number | null; proto: string }[] }[]> {
+	const list = await listContainers(true);
+	const wanted = new Set(
+		sites.flatMap((s) => (s.kind === 'container' && s.container ? [s.container] : []))
+	);
+	const byRef = new Map<string, { host: number | null; proto: string }[]>();
+	for (const c of list) {
+		const ref = containerRef(c);
+		if (!wanted.has(ref)) continue;
+		const ports = c.state === 'running' ? c.ports : (await inspectContainer(c.id)).ports;
+		byRef.set(ref, [...(byRef.get(ref) ?? []), ...ports]);
+	}
+	return [...byRef].map(([name, ports]) => ({ name, ports }));
+}
+
 /** The full state for the agent; reads the containers and the SSH port only when a rule needs them. */
 export async function vpnState(vpn: VpnSettings, db: Db = getDb()): Promise<OpParams<'vpn.apply'>> {
 	const rules = listRules(db);
+	const devices = listDevices(db);
 	const sites = listSites(db);
 	const apps = db.select({ id: app.id, port: app.port }).from(app).all();
 	const containerSites = sites.some((s) => s.kind === 'container');
-	const containers =
-		rules.length && containerSites ? await listContainers(true).catch(() => []) : [];
+	// a list Docker did not give fails the apply: an empty one would take the guards off
+	const containers = rules.length && containerSites ? await guardedContainers(sites) : [];
 	const sshPort = rules.some((r) => r.kind === 'ssh')
 		? ((await firewallStatus().catch(() => null))?.sshPort ?? 22)
 		: 22;
@@ -43,12 +67,14 @@ export async function vpnState(vpn: VpnSettings, db: Db = getDb()): Promise<OpPa
 		address: serverAddress(vpn),
 		subnet: vpn.subnet,
 		port: vpn.port,
-		peers: listDevices(db)
+		peers: devices
 			.filter((d) => d.enabled)
 			.map((d) => ({ publicKey: d.publicKey, presharedKey: devicePsk(d), address: d.address })),
 		dns: { enabled: vpn.dns, names: vpnNames(siteRows, rules, panelSite().domain) },
 		guards: vpnGuards({
 			rules,
+			devices,
+			vpn,
 			sites: siteRows,
 			apps,
 			containers: containers.map((c) => ({ name: c.name, ports: c.ports })),

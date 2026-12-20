@@ -95,9 +95,22 @@ describe('vpn access', () => {
 		createdAt: ''
 	});
 
-	it('closes the ports behind VPN-only sites and apps outside wg0', () => {
+	const dev = (id: string, address: string, enabled = true) => ({
+		id,
+		name: id,
+		address,
+		enabled,
+		publicKey: '',
+		pskEnc: '',
+		createdAt: ''
+	});
+	const on = { enabled: true };
+
+	it('closes the ports behind VPN-only sites and apps to all but wg0', () => {
 		const guards = vpnGuards({
 			rules: [rule('app', 'a1'), rule('site', 'c'), rule('ssh', ''), rule('port', '9000/udp')],
+			devices: [dev('d1', '10.88.0.2')],
+			vpn: on,
 			sites: [
 				{ id: 's-app', kind: 'app', appId: 'a1', upstream: null, container: null },
 				{ id: 'c', kind: 'container', appId: null, upstream: null, container: 'web' },
@@ -116,11 +129,51 @@ describe('vpn access', () => {
 			sshPort: 2222
 		});
 		expect(guards).toEqual([
-			{ port: 3001, proto: 'tcp', via: 'host' },
-			{ port: 2222, proto: 'tcp', via: 'host' },
-			{ port: 9000, proto: 'udp', via: 'host' },
-			{ port: 8080, proto: 'tcp', via: 'docker' }
+			{ port: 3001, proto: 'tcp', via: 'host', devices: null },
+			{ port: 2222, proto: 'tcp', via: 'host', devices: null },
+			{ port: 9000, proto: 'udp', via: 'host', devices: null },
+			{ port: 8080, proto: 'tcp', via: 'docker', devices: null }
 		]);
+	});
+
+	// regression: a port, SSH, app or container rule for chosen devices let every device in
+	it('lets in only the devices the rules guarding a port choose', () => {
+		const only = (r: ReturnType<typeof rule>, ids: string[]) => ({
+			...r,
+			devices: JSON.stringify(ids)
+		});
+		const devices = [dev('d1', '10.88.0.2'), dev('d2', '10.88.0.3'), dev('d3', '10.88.0.4', false)];
+		const guards = vpnGuards({
+			rules: [
+				only(rule('ssh', ''), ['d1', 'd3']),
+				only(rule('port', '2222/tcp'), ['d2']),
+				only(rule('site', 'c'), ['d2']),
+				only(rule('port', '9000/udp'), [])
+			],
+			devices,
+			vpn: on,
+			sites: [{ id: 'c', kind: 'container', appId: null, upstream: null, container: 'web' }],
+			apps: [],
+			containers: [{ name: 'web', ports: [{ host: 8080, proto: 'tcp' }] }],
+			sshPort: 2222
+		});
+		expect(guards).toEqual([
+			// two rules on one port: the devices of both, a switched-off device not
+			{ port: 2222, proto: 'tcp', via: 'host', devices: ['10.88.0.2', '10.88.0.3'] },
+			{ port: 9000, proto: 'udp', via: 'host', devices: [] },
+			{ port: 8080, proto: 'tcp', via: 'docker', devices: ['10.88.0.3'] }
+		]);
+		// the VPN off: nobody is let in, the ports stay closed
+		const off = vpnGuards({
+			rules: [rule('ssh', '')],
+			devices,
+			vpn: { enabled: false },
+			sites: [],
+			apps: [],
+			containers: [],
+			sshPort: 22
+		});
+		expect(off).toEqual([{ port: 22, proto: 'tcp', via: 'host', devices: [] }]);
 	});
 
 	it('names VPN-only sites for the private DNS, a site of a VPN-only app included', () => {

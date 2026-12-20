@@ -4,6 +4,37 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Güvenlik
+
+- VPN erişim kuralları artık doğrudan portlarda da cihaz bazlı:
+  - Port, SSH, uygulama ve Docker portu kuralları yalnızca kuralda seçilen cihazların VPN adreslerine açılıyor. Önceden, kural belirli cihazlar için yazılmış olsa da VPN'e bağlı her cihaz bu portlara erişebiliyordu; cihaz kısıtı yalnızca Caddy üzerinden açılan sitelerde ve panelde uygulanıyordu.
+  - Aynı portu birden fazla kural koruyorsa, bu kuralların seçtiği cihazların hepsi girebiliyor. Kapalı bir cihaz ve VPN kapalıyken hiçbir cihaz giremiyor; port yine kapalı kalıyor.
+- Docker portlarının VPN koruması IPv4 ile IPv6'da aynı:
+  - Docker IPv6 trafiğini de süzüyorsa koruma IPv6 zincirine de yazılıyor.
+  - Docker'ın kendi vekil süreci (docker-proxy) üzerinden, özellikle IPv6'da gelen bağlantılar da sunucunun güvenlik duvarında kapatılıyor.
+  - Önceden yalnızca IPv4 korunuyordu.
+- Docker port korumaları tek bir işlemle değişiyor (`iptables-restore`): eski kurallar çıkarılıp yenileri tek seferde yazılıyor. Ara bir anda port açık kalmıyor, yarıda kesilen bir değişiklik de eski kuralları yerinde bırakıyor. Güvenlik duvarındaki (ufw) VPN kuralları da artık önce yeni kural eklenip sonra eskisi silinerek değişiyor.
+- Korunması gereken bir Docker portu varken Docker'ın `DOCKER-USER` zinciri yoksa VPN uygulaması artık açıkça hata veriyor; önceden hata vermeden "uygulandı" diyordu. Güvenlik duvarı kapalıyken korunacak herhangi bir port varsa uygulama baştan reddediliyor.
+- VPN uygulanırken Docker kapsayıcı listesi alınamazsa uygulama duruyor ve sunucudaki korumalar olduğu gibi kalıyor. Önceden boş liste kullanılıyor ve Docker portlarının korumaları kaldırılabiliyordu.
+- Compose servisine bağlı kapsayıcı sitelerinin portları artık VPN korumasına giriyor. Önceden kapsayıcı adıyla eşleşmediği için hiç korunmuyordu.
+- Durmuş bir kapsayıcının portları da korunuyor: kapsayıcının ayarlarındaki port bağlantıları okunuyor. Önceden durmuş kapsayıcının portu listede görünmediği için koruması düşüyor, kapsayıcı başlayınca port herkese açılıyordu.
+- Docker başladığında ya da yeniden başlatıldığında VPN port korumaları kendiliğinden yeniden kuruluyor. Önceden sunucu açılırken Docker ajandan sonra başlarsa korumalar bir sonraki VPN değişikliğine kadar hiç kurulmuyordu.
+
+### Değişenler
+
+- Docker işlemleri için kaynak kilidi genişledi:
+  - Aynı imajı silme ve çekme, aynı volume'u ya da ağı değiştirme işlemleri aynı anda çalışamıyor. İkincisi "başka bir işlem sürüyor" diye hemen reddediliyor.
+  - Bir imaj kimliğiyle ve bütün etiketleriyle tek kaynak sayılıyor.
+  - Kapsayıcı oluşturulurken kullandığı imaj, volume ve ağlar silinemiyor.
+  - Budama (prune) her Docker işleminden ayrı, tek başına çalışıyor.
+- Kapsayıcının adı ya da kimliği çözülemediğinde de çakışma yakalanıyor:
+  - Docker'ın bilmediği bir ad, o adla süren bir oluşturmayla çakışıyor.
+  - Docker cevap vermediği için çözülemeyen bir ad başka bir işlemle aynı anda çalışmıyor.
+- Yarıda kalan Docker işlemleri tutarsız durum bırakmıyor:
+  - Ağ ayarı değiştirilirken yeni ağ oluşturulamazsa eski ağ aynı ayarlarla (alt ağı dahil) geri geliyor. Önceden ağ kayboluyordu.
+  - Başlatılamayan yeni bir kapsayıcı durmuş hâlde bırakılmıyor ve aynı oluşturma yeniden denenebiliyor.
+  - Başarısız bir Compose işleminden sonra her servisin hangi durumda kaldığı günlüğe ve hata ayrıntısına yazılıyor.
+
 ## [1.31.0] - 2026-12-20
 
 ### Güvenlik
