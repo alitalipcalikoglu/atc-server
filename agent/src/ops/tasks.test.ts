@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import {
+	cronCommand,
 	parseCrontab,
 	parseRunLog,
 	readRunLog,
@@ -103,21 +104,24 @@ describe('scheduled task units', () => {
 				text: '17 * * * * root cd / && run-parts --report /etc/cron.hourly',
 				user: 'root',
 				schedule: '17 * * * *',
-				command: 'cd / && run-parts --report /etc/cron.hourly'
+				command: 'cd / && run-parts --report /etc/cron.hourly',
+				env: {}
 			},
 			{
 				line: 4,
 				text: '*/5 * * * * www-data php /var/www/cron.php',
 				user: 'www-data',
 				schedule: '*/5 * * * *',
-				command: 'php /var/www/cron.php'
+				command: 'php /var/www/cron.php',
+				env: {}
 			},
 			{
 				line: 5,
 				text: '@daily root /usr/local/bin/cleanup --all',
 				user: 'root',
 				schedule: '0 0 * * *',
-				command: '/usr/local/bin/cleanup --all'
+				command: '/usr/local/bin/cleanup --all',
+				env: {}
 			}
 		]);
 		expect(parseCrontab('0 1 * * 1 ~/backup.sh\n', false, 'alice')).toEqual([
@@ -126,9 +130,39 @@ describe('scheduled task units', () => {
 				text: '0 1 * * 1 ~/backup.sh',
 				user: 'alice',
 				schedule: '0 1 * * 1',
-				command: '~/backup.sh'
+				command: '~/backup.sh',
+				env: {}
 			}
 		]);
+	});
+});
+
+// regression: a line lost the variables set above it, the spacing inside its quotes and what cron
+// makes of a percent sign, so the moved task did something else
+describe('a crontab line as cron runs it', () => {
+	it('carries the variables above it, not those of cron itself or below it', () => {
+		const text = [
+			'PATH=/opt/tools/bin:/usr/bin',
+			'MAILTO=me@example.test',
+			'LABEL = "two words"',
+			"1 * * * * printf 'a   b'",
+			'LATE=1',
+			'2 * * * * true'
+		].join('\n');
+		const [first, second] = parseCrontab(text, false, 'alice');
+		expect(first).toMatchObject({
+			command: "printf 'a   b'",
+			env: { PATH: '/opt/tools/bin:/usr/bin', LABEL: 'two words' }
+		});
+		expect(second!.env.LATE).toBe('1');
+		expect(second!.env.MAILTO).toBeUndefined();
+	});
+
+	it('reads percent signs as cron does', () => {
+		const run = (line: string) =>
+			execFileSync('bash', ['-c', cronCommand(line)], { encoding: 'utf8' });
+		expect(run('echo 100\\%')).toBe('100%\n');
+		expect(run('cat%one%two $HOME')).toBe('one\ntwo $HOME\n');
 	});
 });
 

@@ -164,14 +164,38 @@ export type CronLine = {
 	user: string;
 	schedule: string;
 	command: string;
+	/** The variables set above the line; they hold for it under cron as well. */
+	env: Record<string, string>;
 };
+
+/** Variables that mean something to cron itself, or that cron does not let a crontab set. */
+const CRON_OWN = new Set(['MAILTO', 'MAILFROM', 'LOGNAME', 'USER', 'SHELL']);
+const ENV_LINE = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/;
+const unquoted = (v: string): string => /^(["'])(.*)\1$/.exec(v)?.[2] ?? v;
+
+/**
+ * What cron does with `%`: `\%` is a percent sign, the first bare one ends the command and what
+ * follows is its input, where every further one is a line break.
+ */
+export function cronCommand(text: string): string {
+	const parts = text.split(/(?<!\\)%/).map((p) => p.replace(/\\%/g, '%'));
+	const [command = '', ...input] = parts;
+	if (input.length === 0) return command;
+	return `{ ${command.trim()}\n} <<'CRON_INPUT'\n${input.join('\n')}\nCRON_INPUT`;
+}
 
 /** Job lines of a crontab: `withUser` for /etc/crontab and /etc/cron.d (a user column). */
 export function parseCrontab(text: string, withUser: boolean, owner = ''): CronLine[] {
 	const out: CronLine[] = [];
+	const env: Record<string, string> = {};
 	text.split('\n').forEach((raw, i) => {
 		const t = raw.trim();
-		if (!t || t.startsWith('#') || /^[A-Za-z_][A-Za-z0-9_]*\s*=/.test(t)) return;
+		if (!t || t.startsWith('#')) return;
+		const set = ENV_LINE.exec(t);
+		if (set) {
+			if (!CRON_OWN.has(set[1]!)) env[set[1]!] = unquoted(set[2]!.trim());
+			return;
+		}
 		const parts = t.split(/\s+/);
 		const first = parts[0] ?? '';
 		const special = first.startsWith('@');
@@ -179,8 +203,10 @@ export function parseCrontab(text: string, withUser: boolean, owner = ''): CronL
 		if (parts.length < n + (withUser ? 2 : 1)) return;
 		const when: string = special ? cronAlias(first) : parts.slice(0, 5).join(' ');
 		const user = withUser ? (parts[n] ?? '') : owner;
-		const command = parts.slice(n + (withUser ? 1 : 0)).join(' ');
-		out.push({ line: i + 1, text: raw, user, schedule: when, command });
+		// as written: spaces inside quotes are part of the command
+		const skip = n + (withUser ? 1 : 0);
+		const command = cronCommand(t.replace(new RegExp(`^(?:\\S+\\s+){${skip}}`), ''));
+		out.push({ line: i + 1, text: raw, user, schedule: when, command, env: { ...env } });
 	});
 	return out;
 }

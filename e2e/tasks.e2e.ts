@@ -84,6 +84,7 @@ ownTest(
 		await line.getByRole('button', { name: `${command} satırını panele taşı…` }).click();
 		dialog = page.getByRole('dialog');
 		await expect(dialog).toContainText('yorum satırına çevrilir');
+		await expect(dialog).toContainText('SYNC_TARGET=nas one');
 		await dialog.getByRole('button', { name: 'Panele taşı' }).click();
 		await expect(dialog).toBeHidden();
 		await expect(line).toHaveCount(0);

@@ -2,6 +2,7 @@
 // the repository password goes to a root-only tmp file (RESTIC_PASSWORD_FILE) and cloud keys into the
 // child's environment. Output is `--json` NDJSON; exit codes follow restic's table (3 = warning).
 // Research: docs/research/restic.md.
+import { hostname } from 'node:os';
 import { createHash, randomBytes } from 'node:crypto';
 import {
 	access,
@@ -563,8 +564,17 @@ defineOp('restic.snapshots', async ({ repo, tags, limit }) => {
 	return { snapshots: list.map(toSnapshot).sort((a, b) => (a.time < b.time ? 1 : -1)) };
 });
 
+/**
+ * Several servers may share a repository, each with its own rule: only the snapshots of this one
+ * count (restic names them after the host, as `restic backup` does without `--host`).
+ */
+export const ownForget = (
+	policy: Parameters<typeof forgetArgs>[0],
+	host = hostname()
+): string[] => ['forget', '--host', host, '--group-by', 'host,tags', ...forgetArgs(policy)];
+
 defineOp('restic.forget', async ({ repo, policy, tags, prune, dryRun }, ctx) => {
-	const args = ['forget', '--group-by', 'host,tags', ...forgetArgs(policy)];
+	const args = ownForget(policy);
 	if (!args.some((a) => a.startsWith('--keep')))
 		throw new AgentError('bad_request', 'empty retention policy');
 	for (const t of tags) args.push('--tag', t);

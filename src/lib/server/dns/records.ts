@@ -2,8 +2,7 @@
 // with this server's public address, and pointing a name at this server (A for IPv4, AAAA for IPv6,
 // never through Cloudflare's proxy).
 import { isIP } from 'node:net';
-import { getSetting } from '#lib/server/settings.js';
-import { lookupPublicIp } from '#lib/server/server-identity.js';
+import { serverAddresses, type ServerAddresses } from '#lib/server/server-identity.js';
 import { currentProvider, zoneOf } from './provider.js';
 import { DnsError, type DnsProvider, type DnsRecord, type DnsZone } from './types.js';
 
@@ -35,14 +34,13 @@ export type SiteDns =
 
 const ADDRESS = new Set(['A', 'AAAA']);
 
-/** This server's public address: the one found last, or asked now. */
-export async function serverAddress(): Promise<string> {
-	return getSetting('public_ip')?.ip ?? (await lookupPublicIp());
-}
+/** One spelling per address: IPv6 can be written in several ways. */
+const same = (ip: string): string =>
+	isIP(ip) === 6 ? new URL(`http://[${ip}]`).hostname.slice(1, -1) : ip;
 
 export function judgeRecords(
 	records: readonly DnsRecord[],
-	address: string
+	own: ServerAddresses
 ): Omit<DomainDns, 'domain' | 'zone'> {
 	const alias = records.find((r) => r.type === 'CNAME');
 	if (alias) return { state: 'alias', values: [alias.content] };
@@ -50,7 +48,8 @@ export function judgeRecords(
 	if (!addr.length) return { state: 'missing', values: [] };
 	const values = addr.map((r) => r.content);
 	if (addr.some((r) => r.proxied)) return { state: 'proxied', values };
-	return { state: addr.every((r) => r.content === address) ? 'ok' : 'other', values };
+	const here = new Set([own.v4, own.v6].filter((x) => x !== null).map(same));
+	return { state: addr.every((r) => here.has(same(r.content))) ? 'ok' : 'other', values };
 }
 
 async function zonesOf(provider: DnsProvider): Promise<DnsZone[]> {
@@ -62,7 +61,7 @@ export async function siteDns(domains: readonly string[]): Promise<SiteDns> {
 	const provider = currentProvider();
 	if (!provider) return { kind: 'none' };
 	try {
-		const [zones, address] = await Promise.all([zonesOf(provider), serverAddress()]);
+		const [zones, own] = await Promise.all([zonesOf(provider), serverAddresses()]);
 		const out = await Promise.all(
 			domains.map(async (domain): Promise<DomainDns> => {
 				const zone = zoneOf(domain, zones);
@@ -70,19 +69,20 @@ export async function siteDns(domains: readonly string[]): Promise<SiteDns> {
 				return {
 					domain,
 					zone: zone.name,
-					...judgeRecords(await provider.records(zone, domain), address)
+					...judgeRecords(await provider.records(zone, domain), own)
 				};
 			})
 		);
-		return { kind: 'ok', address, domains: out };
+		return { kind: 'ok', address: own.v4 ?? own.v6 ?? '', domains: out };
 	} catch (err) {
 		return { kind: 'error', error: err instanceof Error ? err.message : String(err) };
 	}
 }
 
 /**
- * Points a name at this server: the first address record of the right type is changed, other
- * address records of the name are removed, a missing one is opened. An alias is left alone (the
+ * Points a name at this server, with the address asked now. One record per family is kept: IPv4 is
+ * opened when missing; IPv6 is corrected when the server has such an address and stays as it is when
+ * it already is ours. Every other address record of the name is removed. An alias is left alone (the
  * user removes it at the provider): replacing it silently could break whatever it pointed at.
  */
 export async function pointAtServer(
@@ -90,19 +90,32 @@ export async function pointAtServer(
 ): Promise<{ address: string; record: DnsRecord }> {
 	const provider = currentProvider();
 	if (!provider) throw new DnsError('No DNS provider is set up.');
-	const [zones, address] = await Promise.all([zonesOf(provider), serverAddress()]);
+	const [zones, own] = await Promise.all([zonesOf(provider), serverAddresses(true)]);
 	const zone = zoneOf(domain, zones);
 	if (!zone) throw new DnsError(`The provider does not manage the zone of ${domain}.`);
-	const type = isIP(address) === 6 ? 'AAAA' : 'A';
 	const records = await provider.records(zone, domain);
 	if (records.some((r) => r.type === 'CNAME'))
 		throw new DnsError(`${domain} is an alias (CNAME); remove it at the provider first.`);
 	const addr = records.filter((r) => ADDRESS.has(r.type));
-	const keep = addr.find((r) => r.type === type);
-	for (const r of addr) if (r !== keep) await provider.remove(zone, r.id);
-	const want = { type, name: domain, content: address } as const;
-	const record = keep
-		? await provider.update(zone, keep.id, want)
-		: await provider.create(zone, want);
-	return { address, record };
+	const set = async (type: 'A' | 'AAAA', address: string): Promise<DnsRecord> => {
+		const all = addr.filter((r) => r.type === type);
+		const keep = all.find((r) => same(r.content) === same(address)) ?? all[0];
+		const want = { type, name: domain, content: address } as const;
+		const right = keep && same(keep.content) === same(address) && !keep.proxied;
+		const record = !keep
+			? await provider.create(zone, want)
+			: right
+				? keep
+				: await provider.update(zone, keep.id, want);
+		for (const r of all) if (r !== keep) await provider.remove(zone, r.id);
+		return record;
+	};
+	const main = own.v4
+		? { address: own.v4, record: await set('A', own.v4) }
+		: { address: own.v6!, record: await set('AAAA', own.v6!) };
+	// the other family: corrected when it is there and this server has one, removed when it has none
+	const rest = addr.filter((r) => r.type !== main.record.type);
+	if (own.v4 && own.v6 && rest.length) await set('AAAA', own.v6);
+	else for (const r of rest) await provider.remove(zone, r.id);
+	return main;
 }

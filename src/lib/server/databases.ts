@@ -209,6 +209,25 @@ export function dumpCommand(
 	}
 }
 
+/**
+ * A dump is loaded by what is in it, not by its name: pg_dump's own format starts with "PGDMP",
+ * anything else is SQL (the agent has unpacked a compressed file). The first bytes are taken off the
+ * stream one by one and put back in front of the rest, so nothing is written to the container.
+ */
+export const PG_LOAD = [
+	'u=$1; d=$2',
+	"head=$(dd bs=1 count=5 2>/dev/null | od -An -to1 | tr -d '\\n' | sed 's/  */\\\\/g')",
+	'whole() { printf "$head"; cat; }',
+	'if [ "$(printf "$head")" = PGDMP ]; then',
+	'whole | pg_restore -U "$u" -d "$d" --clean --if-exists --no-owner',
+	'else',
+	// all or nothing, and without the owners of the server it came from; rows are left as they are
+	'whole | awk \'copy { print; if ($0 == "\\\\.") copy = 0; next }',
+	"/^COPY .* FROM stdin;/ { copy = 1 } /^ALTER .* OWNER TO .*;$/ { next } { print }' |",
+	'psql -q -v ON_ERROR_STOP=1 --single-transaction -U "$u" -d "$d" >/dev/null',
+	'fi'
+].join('\n');
+
 export function restoreCommand(
 	row: Pick<DatabaseRow, 'engine' | 'dbName' | 'dbUser'>,
 	secrets: { password: string; rootPassword: string | null }
@@ -217,14 +236,12 @@ export function restoreCommand(
 		case 'postgres':
 			return {
 				cmd: [
-					'pg_restore',
-					'-U',
+					'sh',
+					'-c',
+					PG_LOAD,
+					'load',
 					row.dbUser ?? 'postgres',
-					'-d',
-					row.dbName ?? row.dbUser ?? 'postgres',
-					'--clean',
-					'--if-exists',
-					'--no-owner'
+					row.dbName ?? row.dbUser ?? 'postgres'
 				],
 				env: [`PGPASSWORD=${secrets.password}`]
 			};
@@ -994,6 +1011,7 @@ export function restoreDatabase(
 					cmd: rc.cmd,
 					env: rc.env,
 					stdinFile: dump.path,
+					gunzip: true,
 					timeoutMs: UNLIMITED_MS
 				},
 				{

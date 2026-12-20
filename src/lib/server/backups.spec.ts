@@ -32,6 +32,8 @@ import {
 	databaseStdin,
 	forgetSnapshots,
 	filesSelection,
+	DEFAULT_PLAN,
+	firstPlan,
 	getPlan,
 	listRestores,
 	pullDatabaseDump,
@@ -135,6 +137,15 @@ const addDatabase = (db: ReturnType<typeof createDb>) =>
 		} as never)
 		.returning()
 		.get();
+
+// regression: the installer asked for a backup time that nothing read
+describe('the first plan', () => {
+	it('uses the time answered at the installation when it is one', () => {
+		expect(firstPlan('15 2 * * *')).toEqual({ ...DEFAULT_PLAN, cron: '15 2 * * *' });
+		for (const nothing of [undefined, '', 'gece üçte'])
+			expect(firstPlan(nothing)).toBe(DEFAULT_PLAN);
+	});
+});
 
 describe('backups', () => {
 	let db: ReturnType<typeof createDb>;

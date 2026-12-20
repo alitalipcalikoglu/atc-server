@@ -1,11 +1,26 @@
 import { describe, expect, it, vi } from 'vitest';
 
+const state = vi.hoisted(() => ({
+	saved: undefined as { ip: string; ip6: string | null; checkedAt: string } | undefined,
+	v4: null as string | null,
+	v6: null as string | null,
+	asked: 0
+}));
 vi.mock('#lib/server/settings.js', () => ({
-	getSetting: vi.fn(),
-	setSetting: vi.fn(),
+	getSetting: () => state.saved,
+	setSetting: (_key: string, value: typeof state.saved) => (state.saved = value),
 	deleteSetting: vi.fn()
 }));
-const { interfaceIp, parseTrace } = await import('./server-identity.js');
+vi.mock('#lib/server/notify/safe-fetch.js', async (importActual) => ({
+	...(await importActual<typeof import('./notify/safe-fetch.js')>()),
+	safeFetch: async (url: string) => {
+		state.asked++;
+		const ip = url.includes('[') ? state.v6 : state.v4;
+		if (!ip) throw new Error('unreachable');
+		return { status: 200, text: `ip=${ip}\n` };
+	}
+}));
+const { interfaceIp, parseTrace, serverAddresses } = await import('./server-identity.js');
 
 const card = (ipv4: string[], ipv6: string[] = []) => ({
 	name: 'eth0',
@@ -31,5 +46,27 @@ describe('interfaceIp', () => {
 		);
 		expect(interfaceIp([card(['10.0.0.4/24'], ['2606:4700::1/64'])])).toBe('2606:4700::1');
 		expect(interfaceIp([card(['172.17.0.1/16'], ['fdb2::1/64'])])).toBeNull();
+	});
+});
+
+describe('serverAddresses', () => {
+	const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+
+	it('asks again when the answer is old, per family', async () => {
+		Object.assign(state, { v4: '8.8.4.4', v6: '2606:4700::1', asked: 0 });
+		state.saved = { ip: '9.9.9.9', ip6: null, checkedAt: at(10) };
+		expect(await serverAddresses()).toEqual({ v4: '9.9.9.9', v6: null });
+		expect(state.asked).toBe(0);
+		state.saved = { ip: '9.9.9.9', ip6: null, checkedAt: at(90) };
+		expect(await serverAddresses()).toEqual({ v4: '8.8.4.4', v6: '2606:4700::1' });
+	});
+
+	it('never falls back to an old address when a fresh one is asked for', async () => {
+		Object.assign(state, { v4: null, v6: null });
+		state.saved = { ip: '9.9.9.9', ip6: null, checkedAt: at(90) };
+		expect(await serverAddresses()).toEqual({ v4: '9.9.9.9', v6: null });
+		await expect(serverAddresses(true)).rejects.toThrow('unreachable');
+		Object.assign(state, { v6: '2606:4700::1' });
+		expect(await serverAddresses(true)).toEqual({ v4: null, v6: '2606:4700::1' });
 	});
 });

@@ -3726,6 +3726,7 @@
 	"tasks_crontab_move_submit": "Panele taşı",
 	"tasks_crontab_moved": "Satır panele taşındı",
 	"tasks_crontab_line": "Satır",
+	"tasks_crontab_env": "Birlikte taşınan değişkenler",
 	"tasks_edit_title": "{name} görevini düzenle",
 	"tasks_new_title": "Yeni zamanlanmış görev",
 	"tasks_form_desc": "Kaydedince zamanlayıcı hemen güncellenir.",

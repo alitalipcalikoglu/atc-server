@@ -93,8 +93,11 @@ export function scheduleRepo(id: string, scheduled: boolean, db: Db = getDb()): 
 	updateRepo(id, { scheduled }, db);
 	registerSchedules(db);
 }
+/** The plan nobody saved yet: at the time answered during the installation, when it is one. */
+export const firstPlan = (asked: string | undefined): BackupPlan =>
+	asked && isValidCron(asked) ? { ...DEFAULT_PLAN, cron: asked.trim() } : DEFAULT_PLAN;
 export function getPlan(db: Db = getDb()): BackupPlan {
-	return getSetting('backup_plan', db) ?? DEFAULT_PLAN;
+	return getSetting('backup_plan', db) ?? firstPlan(config.BACKUP_CRON);
 }
 export function setPlan(plan: BackupPlan, db: Db = getDb()): void {
 	setSetting('backup_plan', plan, db);

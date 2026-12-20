@@ -53,6 +53,7 @@
 		user: string;
 		schedule: string;
 		command: string;
+		env: Record<string, string>;
 	};
 
 	let {
@@ -436,6 +437,14 @@
 >
 	{#if moving}
 		<CommandBlock command={moving.text} label={m.tasks_crontab_line()} />
+		{#if Object.keys(moving.env).length > 0}
+			<CommandBlock
+				command={Object.entries(moving.env)
+					.map(([k, v]) => `${k}=${v}`)
+					.join('\n')}
+				label={m.tasks_crontab_env()}
+			/>
+		{/if}
 	{/if}
 </FormDialog>
 

@@ -7,6 +7,7 @@ import {
 	pullRef,
 	computeStats,
 	createBody,
+	gzipLayers,
 	negotiateApi,
 	parseMultiplexed,
 	isImageId,
@@ -14,6 +15,10 @@ import {
 	toContainer
 } from './docker.ts';
 import { dockerSources } from '../os/apt.ts';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 
 function frame(type: number, text: string): Buffer {
 	const data = Buffer.from(text, 'utf8');
@@ -281,5 +286,22 @@ describe('sameImage', () => {
 			)
 		).toBe(false);
 		expect(sameImage({}, {})).toBe(false);
+	});
+});
+
+describe('a dump file fed into a container', () => {
+	it('tells how often it is compressed and refuses a damaged one', async () => {
+		const dir = await mkdtemp(join(tmpdir(), 'gzip-layers-'));
+		const layers = async (data: Buffer) => {
+			await writeFile(join(dir, 'f'), data);
+			return gzipLayers(join(dir, 'f'));
+		};
+		const sql = Buffer.from('SELECT 1;\n'.repeat(20_000));
+		const packed = gzipSync(sql);
+		expect(await layers(sql)).toBe(0);
+		expect(await layers(Buffer.alloc(0))).toBe(0);
+		expect(await layers(packed)).toBe(1);
+		expect(await layers(gzipSync(packed))).toBe(2);
+		await expect(layers(packed.subarray(0, packed.length - 20))).rejects.toThrow('damaged');
 	});
 });

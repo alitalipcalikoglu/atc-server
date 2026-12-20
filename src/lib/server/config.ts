@@ -21,6 +21,8 @@ const schema = z.object({
 	AGENT_SOCKET: z.string().min(1).default('/run/atc-server/agent.sock'),
 	/** Where wildcard certificates are ordered (Let's Encrypt; its staging one for trials). */
 	ACME_DIRECTORY: z.url().default('https://acme-v02.api.letsencrypt.org/directory'),
+	/** The backup time answered at the installation; used until a plan is saved in the panel. */
+	BACKUP_CRON: z.string().max(60).optional(),
 	LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info')
 });
 
@@ -34,6 +36,7 @@ export interface Config {
 	readonly SESSION_SECURE: boolean;
 	readonly AGENT_SOCKET: string;
 	readonly ACME_DIRECTORY: string;
+	readonly BACKUP_CRON: string | undefined;
 	readonly LOG_LEVEL: string;
 	readonly PRODUCTION: boolean;
 }
@@ -73,6 +76,7 @@ export function parseConfig(
 		SESSION_SECURE: p.SESSION_SECURE ?? production,
 		AGENT_SOCKET: p.AGENT_SOCKET,
 		ACME_DIRECTORY: p.ACME_DIRECTORY,
+		BACKUP_CRON: p.BACKUP_CRON,
 		LOG_LEVEL: p.LOG_LEVEL,
 		PRODUCTION: production
 	});

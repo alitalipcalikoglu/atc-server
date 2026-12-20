@@ -451,7 +451,16 @@ export type CrontabEntry = {
 	user: string;
 	schedule: string;
 	command: string;
+	/** Variables set above the line; the task exports them first. */
+	env: Record<string, string>;
 };
+
+/** The entry as a task's command: cron gave the line these variables. */
+export const entryCommand = (e: Pick<CrontabEntry, 'command' | 'env'>): string =>
+	[
+		...Object.entries(e.env).map(([k, v]) => `export ${k}='${v.replace(/'/g, `'\\''`)}'`),
+		e.command
+	].join('\n');
 
 /** Hand-written crontab lines on the server; the E2E fakes have one per test project. */
 export const fakeCrontab: CrontabEntry[] = ['desktop', 'phone'].map((p, i) => ({
@@ -460,7 +469,8 @@ export const fakeCrontab: CrontabEntry[] = ['desktop', 'phone'].map((p, i) => ({
 	text: `*/10 * * * * /usr/local/bin/sync-${p}`,
 	user: 'root',
 	schedule: '*/10 * * * *',
-	command: `/usr/local/bin/sync-${p}`
+	command: `/usr/local/bin/sync-${p}`,
+	env: { SYNC_TARGET: 'nas one' }
 }));
 export async function listCrontab(): Promise<CrontabEntry[]> {
 	if (fake()) return [...fakeCrontab];

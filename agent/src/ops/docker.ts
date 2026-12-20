@@ -10,6 +10,9 @@ import { access, createWriteStream, createReadStream, existsSync } from 'node:fs
 import { constants } from 'node:fs';
 import { writeFile, mkdir, stat } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
+import { Writable, type Duplex, type Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { createGunzip } from 'node:zlib';
 import { defineOp } from './registry.ts';
 import { lockResolvers } from '../resource-lock.ts';
 import { exec } from '../exec.ts';
@@ -1265,8 +1268,45 @@ defineOp('docker.stats', async ({ ids }) => {
 	return { stats: stats.filter((s): s is NonNullable<typeof s> => s !== null) };
 });
 
+/** The file into `to`, unpacked `layers` times on the way. */
+const feed = (file: string, layers: number, to: Writable): Promise<void> =>
+	pipeline([
+		createReadStream(file),
+		...Array.from({ length: layers }, () => createGunzip()),
+		to
+	] as [Readable, ...Duplex[], Writable]);
+const MAX_GZIP_LAYERS = 3;
+
+/** How many times a file is gzipped (0 = not at all); read to its end, so a cut-off one is refused. */
+export async function gzipLayers(file: string): Promise<number> {
+	let layers = 0;
+	for (; layers < MAX_GZIP_LAYERS; layers++) {
+		let head = Buffer.alloc(0);
+		const first = new Writable({
+			write(chunk: Buffer, _enc, done) {
+				head = Buffer.concat([head, chunk]).subarray(0, 2);
+				done(head.length === 2 ? new Error('enough') : null);
+			}
+		});
+		await feed(file, layers, first).catch((e: Error) => {
+			if (e.message !== 'enough') throw damaged(e);
+		});
+		if (head[0] !== 0x1f || head[1] !== 0x8b) break;
+	}
+	if (layers > 0)
+		await feed(file, layers, new Writable({ write: (_chunk, _enc, done) => done() })).catch(
+			(e: Error) => {
+				throw damaged(e);
+			}
+		);
+	return layers;
+}
+const damaged = (e: Error) =>
+	new AgentError('bad_request', `the compressed file is damaged: ${e.message}`);
+
 // ---- exec (dumps / restores) -------------------------------------------------------------------
-defineOp('docker.exec', async ({ id, cmd, env, stdoutFile, stdinFile, timeoutMs }, ctx) => {
+defineOp('docker.exec', async ({ id, cmd, env, stdoutFile, stdinFile, gunzip, timeoutMs }, ctx) => {
+	const layers = stdinFile && gunzip ? await gzipLayers(stdinFile) : 0;
 	const args = ['exec', '-i', ...env.flatMap((e) => ['-e', e]), id, ...cmd];
 	return new Promise((resolve, reject) => {
 		const child = spawn(DOCKER_BIN, args, {
@@ -1299,11 +1339,12 @@ defineOp('docker.exec', async ({ id, cmd, env, stdoutFile, stdinFile, timeoutMs 
 		}, timeoutMs);
 		ctx.signal.addEventListener('abort', kill, { once: true });
 		if (stdinFile && child.stdin) {
-			const src = createReadStream(stdinFile);
-			src.on('error', (e) =>
-				finish(() => reject(new AgentError('exec_failed', `stdin: ${e.message}`)))
-			);
-			src.pipe(child.stdin);
+			// a command that ends before it has read everything tells why itself
+			child.stdin.on('error', () => undefined);
+			feed(stdinFile, layers, child.stdin).catch((e: NodeJS.ErrnoException) => {
+				if (e.code !== 'EPIPE' && e.code !== 'ERR_STREAM_PREMATURE_CLOSE')
+					finish(() => reject(new AgentError('exec_failed', `stdin: ${e.message}`)));
+			});
 		}
 		if (stdoutFile) {
 			const out = createWriteStream(stdoutFile, { mode: 0o600 });

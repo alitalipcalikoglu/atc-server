@@ -30,7 +30,12 @@ export const settingSchemas = {
 	/** The owner's own words about this server (Server › Settings › Identity). */
 	server_note: z.string().trim().min(1).max(500),
 	/** The address the internet sees, as last asked by the user. */
-	public_ip: z.object({ ip: z.string().max(45), checkedAt: z.string() }),
+	public_ip: z.object({
+		ip: z.string().max(45),
+		/** The IPv6 address beside an IPv4 one. */
+		ip6: z.string().max(45).nullable().default(null),
+		checkedAt: z.string()
+	}),
 	/** The ACME account the panel orders wildcard certificates with: key encrypted. */
 	acme_account: z.object({
 		directory: z.string(),

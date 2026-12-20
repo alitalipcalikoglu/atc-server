@@ -13,6 +13,7 @@ import {
 	createTask,
 	deleteTask,
 	disableCrontabLine,
+	entryCommand,
 	getTask,
 	lastRuns,
 	listCrontab,
@@ -267,7 +268,7 @@ export const taskActions = {
 			() =>
 				createTask({
 					name,
-					command: entry.command,
+					command: entryCommand(entry),
 					appId: '',
 					user: entry.user,
 					cwd: home,

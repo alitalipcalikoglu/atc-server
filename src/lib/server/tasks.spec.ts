@@ -44,6 +44,7 @@ import {
 	waitForRun,
 	createTask,
 	cronToCalendars,
+	entryCommand,
 	RUNS_KEPT,
 	startTask,
 	taskRuns
@@ -108,6 +109,14 @@ describe('cron to systemd calendars', () => {
 		expect(taskPresetFor('1 2 3 4 5')).toBe('custom');
 		expect(nextRuns('0 3 * * *', 5, new Date('2026-12-19T12:00:00'))).toHaveLength(5);
 		expect(nextRuns('nope')).toEqual([]);
+	});
+});
+
+describe('a crontab line moved to the panel', () => {
+	it('sets the variables of its crontab first', () => {
+		const command = entryCommand({ command: 'echo "$A|$B"', env: { A: "it's", B: 'x y' } });
+		expect(execFileSync('bash', ['-c', command], { encoding: 'utf8' })).toBe("it's|x y\n");
+		expect(entryCommand({ command: 'true', env: {} })).toBe('true');
 	});
 });
 

@@ -1,7 +1,17 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDb, runMigrations } from '../db/index.js';
 
-const state = vi.hoisted(() => ({ db: null as ReturnType<typeof createDb> | null }));
+const state = vi.hoisted(() => ({
+	db: null as ReturnType<typeof createDb> | null,
+	own: { v4: null as string | null, v6: null as string | null },
+	asked: [] as boolean[]
+}));
+vi.mock('#lib/server/server-identity.js', () => ({
+	serverAddresses: async (fresh = false) => {
+		state.asked.push(fresh);
+		return state.own;
+	}
+}));
 vi.mock('#lib/server/config.js', async (importActual) => ({
 	config: {
 		...(await importActual<typeof import('../config.js')>()).config,
@@ -20,13 +30,16 @@ import { judgeRecords, pointAtServer, siteDns } from './records.js';
 
 const ZONE = { id: 'zone-example-test', name: 'example.test' };
 const HERE = '203.0.113.7';
+const HERE6 = '2001:db8::7';
+const OWN = { v4: HERE, v6: HERE6 };
 
 beforeAll(() => (process.env.ATC_E2E_FAKE_STATS = '1'));
 afterAll(() => delete process.env.ATC_E2E_FAKE_STATS);
 beforeEach(async () => {
 	state.db = createDb(':memory:');
 	runMigrations(state.db);
-	setSetting('public_ip', { ip: HERE, checkedAt: new Date().toISOString() });
+	state.own = { v4: HERE, v6: null };
+	state.asked = [];
 	const fake = fakeDns('t');
 	for (const r of [...fakeRecords()]) await fake.remove(ZONE, r.id);
 });
@@ -41,15 +54,20 @@ const rec = (type: string, content: string, proxied = false) => ({
 
 describe('judging records', () => {
 	it('tells what a name points at compared with this server', () => {
-		expect(judgeRecords([], HERE)).toEqual({ state: 'missing', values: [] });
-		expect(judgeRecords([rec('A', HERE)], HERE).state).toBe('ok');
-		expect(judgeRecords([rec('A', HERE), rec('A', '198.51.100.1')], HERE).state).toBe('other');
-		expect(judgeRecords([rec('A', HERE, true)], HERE).state).toBe('proxied');
-		expect(judgeRecords([rec('CNAME', 'x.example.net'), rec('TXT', 'v=spf1')], HERE)).toEqual({
+		expect(judgeRecords([], OWN)).toEqual({ state: 'missing', values: [] });
+		expect(judgeRecords([rec('A', HERE)], OWN).state).toBe('ok');
+		expect(judgeRecords([rec('A', HERE), rec('A', '198.51.100.1')], OWN).state).toBe('other');
+		expect(judgeRecords([rec('A', HERE, true)], OWN).state).toBe('proxied');
+		expect(judgeRecords([rec('CNAME', 'x.example.net'), rec('TXT', 'v=spf1')], OWN)).toEqual({
 			state: 'alias',
 			values: ['x.example.net']
 		});
-		expect(judgeRecords([rec('TXT', 'v=spf1')], HERE).state).toBe('missing');
+		expect(judgeRecords([rec('TXT', 'v=spf1')], OWN).state).toBe('missing');
+		// both families are this server's; IPv6 is compared whatever way it is written
+		expect(judgeRecords([rec('A', HERE), rec('AAAA', '2001:0db8:0:0::0007')], OWN).state).toBe(
+			'ok'
+		);
+		expect(judgeRecords([rec('A', HERE), rec('AAAA', '2001:db8::9')], OWN).state).toBe('other');
 	});
 });
 
@@ -103,6 +121,33 @@ describe('pointing a domain here', () => {
 
 		const after = await siteDns(['new.example.test', 'old.example.test']);
 		expect(after.kind === 'ok' && after.domains.map((d) => d.state)).toEqual(['ok', 'ok']);
+	});
+
+	// regression: the IPv6 record of the server itself was deleted, and an old address was written
+	it('asks for the address again and keeps one right record per family', async () => {
+		await saveToken('t');
+		const fake = fakeDns('t');
+		const name = 'two.example.test';
+		const now = () =>
+			fakeRecords()
+				.filter((r) => r.name === name)
+				.map((r) => `${r.type} ${r.content}`)
+				.sort();
+		await fake.create(ZONE, { type: 'A', name, content: HERE });
+		await fake.create(ZONE, { type: 'AAAA', name, content: HERE6 });
+		state.own = { v4: '198.51.100.9', v6: HERE6 };
+		expect((await pointAtServer(name)).address).toBe('198.51.100.9');
+		expect(state.asked).toEqual([true]);
+		expect(now()).toEqual(['A 198.51.100.9', `AAAA ${HERE6}`]);
+
+		state.own = { v4: '198.51.100.9', v6: '2001:db8::99' };
+		await pointAtServer(name);
+		expect(now()).toEqual(['A 198.51.100.9', 'AAAA 2001:db8::99']);
+
+		// a server with IPv6 only
+		state.own = { v4: null, v6: HERE6 };
+		expect((await pointAtServer(name)).record.type).toBe('AAAA');
+		expect(now()).toEqual([`AAAA ${HERE6}`]);
 	});
 
 	it('reports an unreachable provider as a state, not an exception', async () => {

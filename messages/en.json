@@ -3726,6 +3726,7 @@
 	"tasks_crontab_move_submit": "Move to the panel",
 	"tasks_crontab_moved": "Line moved to the panel",
 	"tasks_crontab_line": "Line",
+	"tasks_crontab_env": "Variables moved with it",
 	"tasks_edit_title": "Edit {name}",
 	"tasks_new_title": "New scheduled task",
 	"tasks_form_desc": "Saving updates the timer at once.",

@@ -1,4 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ops, type OpName } from '#lib/shared/agent/ops.js';
 import { dataPathOf } from '#lib/databases.js';
 import { createDb, runMigrations } from './db/index.js';
@@ -15,6 +19,7 @@ import {
 	upgradeDatabase,
 	updateDatabase,
 	getDatabase,
+	PG_LOAD,
 	restoreCommand,
 	secretsOf,
 	uploadExtension,
@@ -94,8 +99,33 @@ describe('managed databases', () => {
 		);
 		expect(restoreCommand({ engine: 'valkey', dbName: null, dbUser: null }, secrets)).toBeNull();
 		expect(
-			restoreCommand({ engine: 'postgres', dbName: 'shop', dbUser: 'shop' }, secrets)?.cmd[0]
-		).toBe('pg_restore');
+			restoreCommand({ engine: 'postgres', dbName: 'shop', dbUser: 'app' }, secrets)?.cmd
+		).toEqual(['sh', '-c', PG_LOAD, 'load', 'app', 'shop']);
+	});
+
+	// regression: a plain SQL dump was handed to pg_restore, which only reads its own format
+	it('loads a PostgreSQL dump by what is in it', () => {
+		const dir = mkdtempSync(join(tmpdir(), 'pg-load-'));
+		for (const tool of ['pg_restore', 'psql'])
+			writeFileSync(join(dir, tool), `#!/bin/sh\necho "${tool} $*"\nexec cat >"${dir}/in"\n`, {
+				mode: 0o755
+			});
+		const load = (input: string | Buffer) => {
+			const r = spawnSync('sh', ['-c', PG_LOAD, 'load', 'app', 'shop'], {
+				input,
+				env: { PATH: `${dir}:/usr/bin:/bin` },
+				encoding: 'utf8'
+			});
+			expect(r.stderr).toBe('');
+			return readFileSync(join(dir, 'in'));
+		};
+		const own = Buffer.concat([Buffer.from('PGDMP\x01'), Buffer.from([0, 255, 10, 0, 37])]);
+		expect(load(own)).toEqual(own);
+		const rows = 'COPY public.t (s) FROM stdin;\nALTER TABLE a OWNER TO b;\n100%\\n\n\\.\n';
+		expect(load(`--\n${rows}ALTER TABLE public.t OWNER TO stranger;\nSELECT 1;\n`).toString()).toBe(
+			`--\n${rows}SELECT 1;\n`
+		);
+		expect(load('').toString()).toBe('');
 	});
 
 	it('describes connections for docker and host apps', () => {

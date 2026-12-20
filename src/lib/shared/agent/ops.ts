@@ -1299,6 +1299,8 @@ export const ops = {
 				env: z.array(z.string().max(8192)).max(50).default([]),
 				stdoutFile: absPath.optional(),
 				stdinFile: absPath.optional(),
+				/** Unpacks a gzip `stdinFile` on the way; a damaged one is refused before anything runs. */
+				gunzip: z.boolean().optional(),
 				timeoutMs: z.number().int().min(1000).max(UNLIMITED_MS).default(600_000)
 			})
 			.strict(),
@@ -1754,7 +1756,9 @@ export const ops = {
 					text: z.string(),
 					user: z.string(),
 					schedule: z.string(),
-					command: z.string()
+					command: z.string(),
+					/** Variables set above the line in the same crontab. */
+					env: z.record(z.string(), z.string())
 				})
 			)
 		})

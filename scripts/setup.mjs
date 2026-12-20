@@ -78,7 +78,7 @@ let ssl = has('--ssl')
 		: panel.SESSION_SECURE !== undefined
 			? panel.SESSION_SECURE === 'true'
 			: Boolean(domain);
-let backupCron = flag('--backup-cron') ?? panel.BACKUP_CRON ?? '30 3 * * *';
+let backupCron = flag('--backup-cron') ?? panel.BACKUP_CRON ?? '0 3 * * *';
 
 if (!YES) {
 	const rl = createInterface({ input: process.stdin, output: process.stdout });
