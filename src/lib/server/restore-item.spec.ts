@@ -60,7 +60,9 @@ import {
 	storeInstall,
 	storeTemplate,
 	task,
+	taskRun,
 	uptimeCheck,
+	uptimeSample,
 	vpnDevice,
 	vpnRule
 } from './db/schema.js';
@@ -631,6 +633,100 @@ describe('panel data', () => {
 			state: 'unknown',
 			failures: 0
 		});
+	});
+
+	// a check or task of the same id was deleted and made again: its history went with it
+	it('keeps the history of checks and tasks this server already has', async () => {
+		const check = {
+			id: 'u1',
+			targetKind: 'url' as const,
+			targetId: '',
+			name: 'Shop',
+			url: 'https://shop.test/',
+			createdAt: NOW
+		};
+		saved
+			.insert(uptimeCheck)
+			.values({ ...check, name: 'Shop (backup)', state: 'down' })
+			.run();
+		db.insert(uptimeCheck)
+			.values({ ...check, state: 'up', failures: 0 })
+			.run();
+		db.insert(uptimeSample).values({ checkId: 'u1', at: NOW, ok: true, ms: 12 }).run();
+		const job = {
+			id: 'nightly',
+			name: 'Nightly',
+			command: 'true',
+			user: 'atc',
+			appId: null,
+			cwd: '/tmp',
+			schedule: '0 3 * * *',
+			createdAt: NOW,
+			updatedAt: NOW
+		};
+		saved
+			.insert(task)
+			.values({ ...job, command: 'echo restored', collectedUntil: NOW })
+			.run();
+		db.insert(task)
+			.values({ ...job, collectedUntil: '2026-12-02T00:00:00.000Z' })
+			.run();
+		db.insert(taskRun).values({ taskId: 'nightly', inv: 'i1', ok: true, result: 'success' }).run();
+		await place('panel', 'uptime');
+		await place('panel', 'tasks');
+		expect(db.select().from(uptimeCheck).get()).toMatchObject({
+			name: 'Shop (backup)',
+			state: 'up'
+		});
+		expect(db.select().from(uptimeSample).all()).toHaveLength(1);
+		expect(db.select().from(task).get()).toMatchObject({
+			command: 'echo restored',
+			collectedUntil: '2026-12-02T00:00:00.000Z'
+		});
+		expect(db.select().from(taskRun).all()).toHaveLength(1);
+	});
+
+	// the records stayed changed when the server could not follow them
+	it('puts the records back and applies the old state when the server refuses the new one', async () => {
+		const vpn = (endpoint: string, key: string) => ({
+			enabled: true,
+			port: 51820,
+			subnet: '10.8.0.0/24',
+			endpoint,
+			privateKeyEnc: key,
+			publicKey: 'PUB',
+			dns: false
+		});
+		setSetting('vpn', vpn('saved.test', encryptSecret('k', OTHER_KEY)), saved);
+		saved
+			.insert(vpnRule)
+			.values({ id: 'r9', kind: 'port', target: '9000/tcp', devices: null, createdAt: NOW })
+			.run();
+		setSetting('vpn', vpn('here.test', encryptSecret('k')), db);
+		db.insert(vpnDevice)
+			.values({
+				id: 'd1',
+				name: 'Here',
+				publicKey: 'P',
+				pskEnc: encryptSecret('p'),
+				address: '10.8.0.2',
+				createdAt: NOW
+			})
+			.run();
+		const applied: unknown[] = [];
+		state.call = (op, params) => {
+			if (op !== 'vpn.apply') return call(op, params);
+			applied.push((params as { devices?: unknown[] }).devices);
+			return applied.length === 1
+				? Promise.reject(new Error('wg: address already in use'))
+				: Promise.resolve({ active: true });
+		};
+		await expect(place('panel', 'vpn')).rejects.toThrow('address already in use');
+		expect(getSetting('vpn', db)?.endpoint).toBe('here.test');
+		expect(db.select().from(vpnRule).all()).toEqual([]);
+		expect(db.select().from(vpnDevice).all()).toMatchObject([{ id: 'd1', name: 'Here' }]);
+		// the old state was applied again
+		expect(applied).toHaveLength(2);
 	});
 
 	it('brings tasks back, but not those of an app this server lacks', async () => {

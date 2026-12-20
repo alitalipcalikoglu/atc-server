@@ -517,7 +517,7 @@ export function updateInstall(
 				} catch (back) {
 					throw new Error(
 						`update failed (${errorText(e)}) and the rollback failed too: ${errorText(back)}`,
-						{ cause: e }
+						{ cause: back }
 					);
 				}
 				throw new Error(

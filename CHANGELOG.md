@@ -20,6 +20,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Mağaza güncellemesinden önceki yedek eksik bittiyse (bir parçası alınamadıysa) güncelleme başlamıyor ve hiçbir şey değişmiyor.
 - `npm run restore`: geri yükleme kaydı ve önceki hâlin kopyası, güvenilmeden önce diske yazılıyor (dosya ve klasörü `fsync`); kaydın silinmesi de diske işleniyor. Elektrik kesintisinden sonra içi boş bir kayıt kalmıyor, başarılı bir geri yükleme de kendiliğinden geri alınmıyor.
 - `npm run restore`: veritabanı kopyalanmadan önce WAL aktarımının (`wal_checkpoint(TRUNCATE)`) gerçekten bittiği denetleniyor; veritabanını hâlâ kullanan bir süreç varsa birkaç kez yeniden deneniyor, olmazsa hiçbir şey değişmeden açık bir hatayla duruluyor. Önceden sonucu okunmuyordu ve kopya son yazılanları kaçırabiliyordu.
+- Panel kayıtlarının geri yüklenmesi (VPN, DNS sağlayıcısı, zamanlanmış görevler, uptime denetimleri, ayarlar): kayıtlar yazıldıktan sonra sunucu yeni hâli uygulayamazsa (WireGuard, Caddy ya da systemd reddederse) kayıtlar eski hâline dönüyor ve eski yapılandırma yeniden uygulanıyor. Önceden veritabanı değişmiş, sunucu eski hâlde kalıyordu.
+- Uptime denetimleri, zamanlanmış görevler ve bildirim kanalları geri yüklenirken aynı kayıt bu sunucuda varsa artık silinip yeniden oluşturulmuyor, yerinde güncelleniyor: denetimin ölçüm geçmişi, görevin çalışma geçmişi ve kanalın gönderim geçmişi korunuyor. Geri yükleme penceresi bunu söylüyor.
 
 ## [1.31.0] - 2026-12-20
 

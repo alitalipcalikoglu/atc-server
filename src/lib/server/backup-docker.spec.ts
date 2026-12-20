@@ -121,7 +121,10 @@ describe('what of Docker is backed up', () => {
 				{
 					...d,
 					image: name === 'notes' ? 'x/notes' : 'mariadb:lts',
-					labels: name === 'shop-db-1' ? { 'com.docker.compose.service': 'db' } : {},
+					labels: (name === 'shop-db-1' ? { 'com.docker.compose.service': 'db' } : {}) as Record<
+						string,
+						string
+					>,
 					imageDigests:
 						name === 'shop-web-1' ? [] : [`${name === 'notes' ? 'x/notes' : 'mariadb'}@${D('a')}`]
 				}
