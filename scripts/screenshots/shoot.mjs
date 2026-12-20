@@ -72,6 +72,12 @@ const SHOTS = [
 		'/databases/blog-verisi?tab=dumps',
 		['için işlemler', 'menuitem:Yeni veritabanına geri yükle…']
 	],
+	[
+		'veritabani-surum',
+		'Veritabanı › Başka sürüme geçir',
+		'/databases/blog-verisi',
+		'Başka sürüme geçir…'
+	],
 	['guvenlik', 'Güvenlik', '/security'],
 	['guvenlik-duvari', 'Güvenlik › Güvenlik duvarı', '/security?tab=firewall'],
 	['guvenlik-kural-ekle', 'Güvenlik › Kural ekle', '/security?tab=firewall', 'Kural ekle…'],
