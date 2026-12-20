@@ -56,5 +56,30 @@ Yedek, başka bir sunucuda (yeni kurulmuş panel, başka `APP_KEY`) açılıp ge
 
 ## Komut satırından geri yükleme (`npm run restore`)
 
+Komutlar kurulum klasöründe (`cd /opt/atc-server/current`) root olarak çalışır; panelin açılıyor olması gerekmez.
+
+| Komut | Ne yapar |
+| --- | --- |
+| `npm run restore -- --list` | Bu sunucudaki kopyaları yeniden eskiye gösterir ve her birini denetler. |
+| `npm run restore -- --latest` | En yeni sağlam kopyayı bulur ve geri yükler. |
+| `npm run restore -- <yedek.tar.gz>` | Belirli bir arşivi veritabanı ve ayarlarıyla geri yükler. |
+| `npm run restore -- <kopya.db>` | Yalnızca veritabanını geri yükler; ayarlar yerinde kalır. |
+| `npm run restore -- --repo <adres> [--snapshot <kimlik>]` | Başka bir yedek deposundan (restic adresi) panelin kayıtlarını alır. Parola sorulur; S3 gibi depoların anahtarları ortam değişkenlerinden okunur. |
+| `npm run restore -- --undo` | Yarım kalan geri yüklemeyi geri alır. |
+
+`--verify` eklenirse kopya yalnızca denetlenir, hiçbir şey değişmez.
+
+### Panel veritabanı bozulduysa
+
+Belirtisi: panel açılmıyor, `npm run doctor` çıktısında "panel veritabanı sağlam" satırı HATA veriyor.
+
+1. `npm run restore -- --latest` çalıştır. Panel durur, en yeni sağlam kopya yerine konur, panel yeniden açılır. Kopyalar şunlardır: `npm run backup` arşivleri, güncelleme öncesi kopyalar, her yedekte veri klasörüne bırakılan kopya ve varsayılan yedek deposundaki anlık görüntüler.
+2. Bu sunucuda sağlam kopya yoksa `--repo` ile uzak depodan al.
+3. Bozuk dosya silinmez; `/var/backups/atc-server/before-restore-…` klasöründe durur.
+
+Kopyadan sonra panelde yapılan değişiklikler (yeni uygulama kaydı, ayar, kullanıcı) geri gelmez. Uygulamaların kendisi, dosyaları ve veritabanları bundan etkilenmez; çalışmaya devam ederler.
+
+### Kesintiye karşı güvenceler
+
 - Geri yükleme kaydı ve önceki hâlin kopyası, güvenilmeden önce diske yazılır (`fsync`); elektrik kesintisinden sonra `npm run restore -- --undo` yarım kalan işi geri alır.
-- Veritabanı kopyalanmadan önce WAL aktarımının bittiği denetlenir; veritabanını hâlâ kullanan bir süreç varsa geri yükleme hiçbir şey değiştirmeden durur.
+- Veritabanı kopyalanmadan önce WAL aktarımının bittiği denetlenir; veritabanını hâlâ kullanan bir süreç varsa geri yükleme hiçbir şey değiştirmeden durur. Yerindeki veritabanı bozuksa bu denetim atlanır ve dosya olduğu gibi kenara alınır.

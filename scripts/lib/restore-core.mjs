@@ -143,20 +143,51 @@ export function checkpoint(Database, db, { tries = 5, waitMs = 500, timeoutMs = 
 	}
 }
 
+const SIDECARS = ['-wal', '-shm'];
+/** Damage in the file itself: waiting or trying again does not help. */
+const isBroken = (e) => /^SQLITE_(CORRUPT|NOTADB)/.test(e?.code ?? '');
+
+/**
+ * Puts the database aside. A damaged one cannot be checkpointed: it is kept as it is, with its log,
+ * so that what is still readable is not lost; it must not stand in the way of a good copy.
+ */
+function saveDatabase(deps, to) {
+	if (!existsSync(deps.db)) return;
+	const files = ['', ...SIDECARS].filter((s) => existsSync(deps.db + s));
+	// before anything opens it: closing a damaged database throws its log away
+	for (const s of files) swapIn(deps.db + s, join(to, `panel.db${s}`));
+	try {
+		checkpoint(deps.Database, deps.db, deps.checkpoint);
+	} catch (e) {
+		if (!isBroken(e)) throw e;
+		deps.note?.(`the database in place is damaged (${e.message}); it is kept as it is in ${to}`);
+		return;
+	}
+	for (const s of SIDECARS) rmSync(join(to, `panel.db${s}`), { force: true });
+	swapIn(deps.db, join(to, 'panel.db'));
+}
+
 /** Puts a plain database file in place of `db`: the empty sidecars of the old one go first. */
 function putDatabase(src, db, owner) {
-	for (const s of ['-wal', '-shm']) rmSync(db + s, { force: true });
+	for (const s of SIDECARS) rmSync(db + s, { force: true });
 	flush(dirname(db));
 	swapIn(src, db);
 	owner(db);
+	// a damaged database was set aside with its log; a whole one has none
+	for (const s of SIDECARS)
+		if (existsSync(src + s)) {
+			swapIn(src + s, db + s);
+			owner(db + s);
+		}
 }
 
 const at = (deps, step) => deps.fault?.(step);
 
 /**
- * Restores `archiveDir` (`panel.db` + `etc/`). deps: `db`, `confDir`, `backupDir`, `Database`
+ * Restores `archiveDir` (`panel.db` and, when it is there, `etc/`). deps: `db`, `confDir`, `backupDir`, `Database`
  * (better-sqlite3), `stop()`, `start()`, `healthy()` (resolves true when the panel answers),
- * `owner(path)` (gives the database to the panel user), `now()`; `fault(step)` for tests.
+ * `owner(path)` (gives the database to the panel user), `now()`, `note(line)`;
+ * `fault(step)` for tests.
  */
 export async function restorePanel(archiveDir, deps) {
 	const marker = join(deps.backupDir, MARKER);
@@ -171,10 +202,7 @@ export async function restorePanel(archiveDir, deps) {
 	// 1. the state as it is, aside; nothing changed yet
 	try {
 		at(deps, 'save');
-		if (existsSync(deps.db)) {
-			checkpoint(deps.Database, deps.db, deps.checkpoint);
-			swapIn(deps.db, join(before, 'panel.db'));
-		}
+		saveDatabase(deps, before);
 		copyTree(deps.confDir, join(before, 'etc'));
 		// the copy is complete on disk before a marker points at it
 		flush(before);
@@ -200,7 +228,8 @@ export async function restorePanel(archiveDir, deps) {
 		at(deps, 'database');
 		putDatabase(join(archiveDir, 'panel.db'), deps.db, deps.owner);
 		at(deps, 'config');
-		copyTree(join(archiveDir, 'etc'), deps.confDir);
+		// a copy of the database alone: the configuration in place stays
+		if (existsSync(join(archiveDir, 'etc'))) copyTree(join(archiveDir, 'etc'), deps.confDir);
 		at(deps, 'start');
 		deps.start();
 		if (!(await deps.healthy())) throw new Error('the panel did not come back healthy');

@@ -353,3 +353,54 @@ test('a database still in use is not copied: the checkpoint result is checked', 
 		rmSync(m.root, { recursive: true, force: true });
 	}
 });
+
+// a damaged panel.db could not be checkpointed, so the one command that would replace it refused
+for (const [what, damage] of [
+	['not a database any more', (file) => writeFileSync(file, 'x'.repeat(8192))],
+	['cut short', (file) => writeFileSync(file, readFileSync(file).subarray(0, 4096 + 100))]
+])
+	test(`a good copy replaces a database that is ${what}`, async () => {
+		const m = machine();
+		const notes = [];
+		try {
+			const d = new Database(m.deps.db);
+			d.pragma('wal_checkpoint(TRUNCATE)');
+			d.close();
+			damage(m.deps.db);
+			writeFileSync(`${m.deps.db}-wal`, 'what was left of the log');
+			const broken = readFileSync(m.deps.db);
+			// the copy holds the database alone: the configuration in place stays
+			rmSync(join(m.archive, 'etc'), { recursive: true });
+			const { before } = await restorePanel(m.archive, {
+				...m.deps,
+				note: (line) => notes.push(line)
+			});
+			assert.deepEqual(m.state(), {
+				db: { state: 'restored' },
+				check: 'ok',
+				conf: 'APP_KEY=old\n',
+				panel: true
+			});
+			// what was there is kept, for whoever wants to read it out
+			assert.deepEqual(readFileSync(join(before, 'panel.db')), broken);
+			assert.match(notes.join(), /damaged/);
+		} finally {
+			rmSync(m.root, { recursive: true, force: true });
+		}
+	});
+
+test('a failed restore over a damaged database puts the same files back', async () => {
+	const m = machine();
+	try {
+		writeFileSync(m.deps.db, 'garbage');
+		writeFileSync(`${m.deps.db}-wal`, 'log');
+		await assert.rejects(
+			restorePanel(m.archive, { ...m.deps, healthy: async () => false }),
+			RestoreFailed
+		);
+		assert.equal(readFileSync(m.deps.db, 'utf8'), 'garbage');
+		assert.equal(readFileSync(`${m.deps.db}-wal`, 'utf8'), 'log');
+	} finally {
+		rmSync(m.root, { recursive: true, force: true });
+	}
+});

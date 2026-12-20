@@ -5,9 +5,8 @@
 //   open-access         takes the panel and SSH out of "VPN only"
 // Each ends with a restart of the panel, which also ends every lock (they live in its memory).
 import { execFileSync } from 'node:child_process';
-import { createInterface } from 'node:readline';
 import { createRequire } from 'node:module';
-import { Writable } from 'node:stream';
+import { askSecret } from './lib/ask.mjs';
 import { readEnv } from './lib/env.mjs';
 import { disableTwoFactor, findUser, openAccess, setPassword } from './lib/recover-core.mjs';
 
@@ -33,23 +32,6 @@ const db = new Database(panel.DATABASE_URL ?? '/var/lib/atc-server/panel.db', {
 });
 db.pragma('busy_timeout = 10000');
 db.pragma('foreign_keys = ON');
-
-/** Reads the lines typed or piped in; nothing typed is shown. */
-async function askSecret(...questions) {
-	const silent = new Writable({ write: (_chunk, _enc, done) => done() });
-	const tty = process.stdin.isTTY === true;
-	const rl = createInterface({ input: process.stdin, output: silent, terminal: tty });
-	const lines = rl[Symbol.asyncIterator]();
-	const answers = [];
-	for (const q of questions) {
-		if (tty) process.stdout.write(q);
-		const { value } = await lines.next();
-		if (tty) process.stdout.write('\n');
-		answers.push(value ?? '');
-	}
-	rl.close();
-	return answers;
-}
 
 /** The firewall's share of "VPN only" for SSH, at once: the panel may be what does not work. */
 function openSshPorts() {

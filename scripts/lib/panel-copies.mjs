@@ -1,0 +1,110 @@
+// The copies of the panel's database a server already has, for the day `panel.db` does not open any
+// more: the archives of `npm run backup`, the copies taken before updates, the one every backup run
+// leaves in the data folder, and the snapshots in a backup repository.
+import { execFileSync } from 'node:child_process';
+import {
+	copyFileSync,
+	cpSync,
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	statSync
+} from 'node:fs';
+import { join } from 'node:path';
+import { parseEnvFile } from './env.mjs';
+
+export const DEFAULT_REPO = '/var/backups/atc-restic';
+const RESTIC_BIN = process.env.RESTIC_BIN ?? '/opt/atc-server/bin/restic';
+
+/** Files on this server that hold the panel's database, newest first. */
+export function localCopies({ backupDir, dataDir }) {
+	const files = existsSync(backupDir)
+		? readdirSync(backupDir)
+				.filter((f) => /^atc-\d+T\d+\.tar\.gz$|^pre-update-.*\.db$/.test(f))
+				.map((f) => join(backupDir, f))
+		: [];
+	const nightly = join(dataDir, 'backup', 'panel.db');
+	if (existsSync(nightly)) files.push(nightly);
+	return files
+		.map((path) => ({ path, at: statSync(path).mtime.toISOString() }))
+		.sort((a, b) => (a.at < b.at ? 1 : -1));
+}
+
+/** Null when the file is a whole database of the panel, else what is wrong with it. */
+export function problemOf(Database, file) {
+	let db;
+	try {
+		db = new Database(file, { readonly: true, fileMustExist: true });
+		const check = db.pragma('integrity_check(5)').map((r) => r.integrity_check);
+		if (check.length !== 1 || check[0] !== 'ok') return check.join('; ');
+		const own = db
+			.prepare(
+				"select count(*) from sqlite_master where type = 'table' and name in ('user', 'setting')"
+			)
+			.pluck()
+			.get();
+		return own === 2 ? null : 'not a panel database';
+	} catch (e) {
+		return e instanceof Error ? e.message : String(e);
+	} finally {
+		db?.close();
+	}
+}
+
+/** Puts a copy into `work` the way a restore reads it: `panel.db`, and `etc/` when it has one. */
+export function unpackCopy(path, work) {
+	mkdirSync(work, { recursive: true, mode: 0o700 });
+	if (path.endsWith('.db')) copyFileSync(path, join(work, 'panel.db'));
+	else execFileSync('tar', ['-xzf', path, '-C', work]);
+	if (!existsSync(join(work, 'panel.db'))) throw new Error('arşivde panel.db yok');
+}
+
+function restic(repo, args, password) {
+	return execFileSync(
+		RESTIC_BIN,
+		['-r', repo, ...(password ? [] : ['--insecure-no-password']), ...args],
+		{
+			encoding: 'utf8',
+			maxBuffer: 64 * 1024 * 1024,
+			// the password goes through the environment: an argument could be read by others
+			env: { ...process.env, RESTIC_PASSWORD: password || undefined },
+			stdio: ['ignore', 'pipe', 'inherit']
+		}
+	);
+}
+
+/** The snapshots of a repository that hold the panel's records, newest first. */
+export function repoSnapshots(repo, password = '') {
+	return JSON.parse(
+		restic(repo, ['snapshots', '--json', '--no-lock', '--tag', 'files'], password) || '[]'
+	)
+		.map((s) => ({ id: s.short_id ?? s.id.slice(0, 8), at: s.time, host: s.hostname }))
+		.sort((a, b) => (a.at < b.at ? 1 : -1));
+}
+
+/** Takes the panel's database and configuration out of one snapshot into `work`. */
+export function unpackSnapshot(repo, id, work, { dataDir, confDir, password = '' }) {
+	const out = join(work, 'snapshot');
+	const db = join(dataDir, 'backup', 'panel.db');
+	restic(
+		repo,
+		['restore', id, '--no-lock', '--target', out, '--include', db, '--include', confDir],
+		password
+	);
+	if (!existsSync(join(out, db))) throw new Error(`${id}: yedekte panel.db yok`);
+	copyFileSync(join(out, db), join(work, 'panel.db'));
+	if (existsSync(join(out, confDir)))
+		cpSync(join(out, confDir), join(work, 'etc'), { recursive: true });
+}
+
+const keyOf = (dir) => {
+	const file = join(dir, 'panel.env');
+	return existsSync(file) ? (parseEnvFile(readFileSync(file, 'utf8')).APP_KEY ?? null) : null;
+};
+/**
+ * Whether the configuration of a copy is needed: the one in place opens the copy's secrets when
+ * both have the same key, and it may be newer (a domain changed since).
+ */
+export const needsConfig = (work, confDir) =>
+	existsSync(join(work, 'etc')) && keyOf(confDir) !== keyOf(join(work, 'etc'));

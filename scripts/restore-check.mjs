@@ -4,9 +4,9 @@
 // back healthy with the marker and the row as they were at backup time.
 //   sudo node scripts/restore-check.mjs
 import { execFileSync } from 'node:child_process';
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { readEnv } from './lib/env.mjs';
 
 const require = createRequire(import.meta.url);
@@ -90,4 +90,17 @@ if (check !== 'ok') fail(`integrity_check: ${check}`);
 // the restarted panel serves pages from the restored database
 const login = await fetch(`${BASE}/login`, { redirect: 'manual' });
 if (login.status >= 500) fail(`/login answered ${login.status}`);
-console.log(`RESTORE CHECK: ok (${archive})`);
+
+// 5. the panel's database is destroyed: the panel cannot start, and `--latest` brings it back
+execFileSync(node, ['scripts/backup.mjs'], { stdio: 'inherit' });
+execFileSync('systemctl', ['stop', 'atc-panel']);
+for (const s of ['-wal', '-shm']) rmSync(DB_PATH + s, { force: true });
+writeFileSync(DB_PATH, randomBytes(64 * 1024));
+execFileSync(node, ['scripts/restore.mjs', '--latest'], { stdio: 'inherit' });
+if (!(await healthy(90))) fail('the panel did not answer after a damaged database was replaced');
+db = open();
+const whole = db.pragma('integrity_check', { simple: true });
+const users = db.prepare('select count(*) from user').pluck().get();
+db.close();
+if (whole !== 'ok') fail(`integrity_check after the damage: ${whole}`);
+console.log(`RESTORE CHECK: ok (${archive}; a damaged database was replaced, ${users} users)`);

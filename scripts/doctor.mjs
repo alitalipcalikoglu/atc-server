@@ -1,7 +1,9 @@
 // Prints the health of an installation; exit 1 when something is wrong. Safe to run as any user.
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { APP_DIR, CONF_DIR, readEnv } from './lib/env.mjs';
+import { problemOf } from './lib/panel-copies.mjs';
 import { pendingRestore } from './lib/restore-core.mjs';
 
 const panelEnv = readEnv('panel');
@@ -38,6 +40,19 @@ ok(
 	pending === null,
 	pending ? `${pending.before}: npm run restore -- --undo` : ''
 );
+// a damaged database keeps the panel from starting; only who may read the file is told
+const dbFile = panelEnv.DATABASE_URL ?? '/var/lib/atc-server/panel.db';
+try {
+	accessSync(dbFile, constants.R_OK);
+	const problem = problemOf(createRequire(import.meta.url)('better-sqlite3'), dbFile);
+	ok(
+		'panel veritabanı sağlam',
+		problem === null,
+		problem ? `${problem}: npm run restore -- --latest` : ''
+	);
+} catch {
+	// not readable for this user
+}
 ok('atc-agent.service çalışıyor', unitActive('atc-agent'));
 ok('atc-panel.service çalışıyor', unitActive('atc-panel'));
 ok('pm2-root.service çalışıyor', unitActive('pm2-root'));
