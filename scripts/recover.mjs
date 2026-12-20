@@ -3,20 +3,23 @@
 //   disable-2fa [user]  switches two-step sign-in off
 //   unlock              ends the locks after wrong passwords
 //   open-access         takes the panel and SSH out of "VPN only"
+//   new-key             changes APP_KEY and encrypts every stored secret again with it
 // Each ends with a restart of the panel, which also ends every lock (they live in its memory).
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { askSecret } from './lib/ask.mjs';
-import { readEnv } from './lib/env.mjs';
+import { CONF_DIR, readEnv } from './lib/env.mjs';
 import { disableTwoFactor, findUser, openAccess, setPassword } from './lib/recover-core.mjs';
+import { changeKey } from './lib/rekey-core.mjs';
 
 const USAGE = `Kullanım (root olarak):
   recover.mjs password [kullanıcı]     yeni parola belirler
   recover.mjs disable-2fa [kullanıcı]  iki adımlı girişi kapatır
   recover.mjs unlock                   yanlış parola kilitlerini kaldırır
-  recover.mjs open-access              panel ve SSH için "Yalnız VPN" kuralını kaldırır`;
+  recover.mjs open-access              panel ve SSH için "Yalnız VPN" kuralını kaldırır
+  recover.mjs new-key                  şifreleme anahtarını değiştirir`;
 const [command, name] = process.argv.slice(2);
-if (!['password', 'disable-2fa', 'unlock', 'open-access'].includes(command)) {
+if (!['password', 'disable-2fa', 'unlock', 'open-access', 'new-key'].includes(command)) {
 	console.error(USAGE);
 	process.exit(1);
 }
@@ -59,6 +62,7 @@ async function healthy() {
 	return false;
 }
 
+let stopped = false;
 try {
 	let said;
 	if (command === 'password') {
@@ -80,6 +84,18 @@ try {
 		said = kinds.length
 			? `"Yalnız VPN" kuralı kaldırıldı: ${kinds.map((k) => (k === 'ssh' ? 'SSH' : 'panel')).join(', ')}.`
 			: 'Panel ve SSH için "Yalnız VPN" kuralı yok; panel yeniden başlatılıyor.';
+	} else if (command === 'new-key') {
+		// the panel would go on writing secrets with the old key
+		execFileSync('systemctl', ['stop', 'atc-panel']);
+		stopped = true;
+		const r = changeKey(db, `${CONF_DIR}/panel.env`);
+		said = r.finished
+			? 'Yarıda kalan anahtar değişikliği tamamlandı.'
+			: `Anahtar değişti; ${r.changed} gizli değer yeniden şifrelendi.`;
+		if (r.unreadable.length)
+			said += `\nEski anahtarla da açılamayan değerler olduğu gibi bırakıldı: ${r.unreadable.join(', ')}`;
+		said +=
+			'\nEski yedekler eski anahtarı içerir. Anahtar başkasının eline geçtiyse kayıtlı parola ve belirteçleri de değiştirin.';
 	} else said = 'Giriş kilitleri kaldırıldı.';
 	db.close();
 	execFileSync('systemctl', ['restart', 'atc-panel']);
@@ -89,4 +105,5 @@ try {
 } catch (e) {
 	console.error(e.message);
 	process.exitCode = 1;
+	if (stopped) execFileSync('systemctl', ['start', 'atc-panel']);
 }

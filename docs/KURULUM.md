@@ -211,7 +211,10 @@ sudo /opt/atc-server/runtime/node/bin/node scripts/recover.mjs password
 | `disable-2fa [kullanıcı]` | İki adımlı girişi kapatır. Girdikten sonra **Ayarlar → Güvenlik**'ten yeniden kur. |
 | `unlock` | Yanlış parola denemelerinden sonra oluşan kilitleri kaldırır. |
 | `open-access` | Panel ve SSH için "Yalnız VPN" kuralını kaldırır. Öteki VPN kuralları kalır. |
+| `new-key` | Şifreleme anahtarını (`APP_KEY`) değiştirir ve veritabanındaki bütün gizli değerleri yeni anahtarla yeniden şifreler. Panel bu sırada birkaç saniye kapalıdır, oturumlar açık kalır. |
 
 Her komut sonunda panel yeniden başlar ve yapılan iş denetim günlüğüne yazılır. Kullanıcı adı yalnızca birden çok panel kullanıcısı varsa gerekir.
+
+Anahtar değişikliği elektrik kesintisi gibi bir nedenle yarıda kalırsa aynı komutu yeniden çalıştır; kaldığı yerden tamamlar. Eski yedekler eski anahtarı kendi içinde taşır ve açılmaya devam eder. Anahtar başkasının eline geçtiyse yalnız anahtarı değil, panelde kayıtlı parola ve belirteçleri de değiştir.
 
 SSH de yalnız VPN'e açıksa ve VPN çalışmıyorsa sunucuya sağlayıcının web konsolundan (VNC, seri konsol) girilir.

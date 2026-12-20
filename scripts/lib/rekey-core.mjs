@@ -1,0 +1,171 @@
+// Changes APP_KEY, the key every secret in the panel's database is encrypted with. The panel is
+// stopped meanwhile. Order, so that a power cut at any point can be finished by running it again:
+// the new configuration is written beside the old one, the database is changed in one transaction,
+// then the new configuration takes the old one's place.
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import {
+	closeSync,
+	existsSync,
+	fsyncSync,
+	openSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+	fchownSync
+} from 'node:fs';
+import { dirname } from 'node:path';
+import { parseEnvFile } from './env.mjs';
+
+/** The form src/lib/server/crypto.ts writes, also inside JSON. */
+const SECRET = /v1:[A-Za-z0-9+/]{16}:[A-Za-z0-9+/]{22}==:[A-Za-z0-9+/]*={0,2}/g;
+
+/** @param {string} value @param {string} key @returns {string | null} */
+export function open(value, key) {
+	const [, iv, tag, ct] = value.split(':');
+	try {
+		const d = createDecipheriv(
+			'aes-256-gcm',
+			Buffer.from(key, 'base64'),
+			Buffer.from(iv, 'base64')
+		);
+		d.setAuthTag(Buffer.from(tag, 'base64'));
+		return Buffer.concat([d.update(Buffer.from(ct, 'base64')), d.final()]).toString('utf8');
+	} catch {
+		return null;
+	}
+}
+
+/** @param {string} plain @param {string} key */
+export function seal(plain, key) {
+	const iv = randomBytes(12);
+	const c = createCipheriv('aes-256-gcm', Buffer.from(key, 'base64'), iv);
+	const ct = Buffer.concat([c.update(plain, 'utf8'), c.final()]);
+	return `v1:${iv.toString('base64')}:${c.getAuthTag().toString('base64')}:${ct.toString('base64')}`;
+}
+
+const q = (/** @type {string} */ name) => `"${name.replaceAll('"', '""')}"`;
+
+/**
+ * Calls `each` with every secret of the database and writes back what it returns (null: left as it
+ * is). Every text column of every table is looked at, so a table added later is not forgotten.
+ * @param {import('better-sqlite3').Database} db
+ * @param {(secret: string, where: string) => string | null} each
+ */
+function walk(db, each) {
+	const tables = /** @type {{ name: string }[]} */ (
+		db
+			.prepare("select name from sqlite_master where type = 'table' and name not like 'sqlite_%'")
+			.all()
+	);
+	for (const { name: table } of tables) {
+		const columns = /** @type {{ name: string, pk: number }[]} */ (
+			db.prepare(`pragma table_info(${q(table)})`).all()
+		);
+		for (const { name: column } of columns) {
+			const rows = /** @type {{ id: number, v: string }[]} */ (
+				db
+					.prepare(
+						`select rowid as id, ${q(column)} as v from ${q(table)}
+						 where typeof(${q(column)}) = 'text' and instr(${q(column)}, 'v1:') > 0`
+					)
+					.all()
+			);
+			const write = db.prepare(`update ${q(table)} set ${q(column)} = ? where rowid = ?`);
+			for (const { id, v } of rows) {
+				const next = v.replace(SECRET, (s) => each(s, `${table}.${column}`) ?? s);
+				if (next !== v) write.run(next, id);
+			}
+		}
+	}
+}
+
+/** @param {string} file @param {string} text @param {import('node:fs').Stats} like */
+function writeDurable(file, text, like) {
+	rmSync(file, { force: true });
+	const fd = openSync(file, 'wx', like.mode & 0o777);
+	try {
+		fchownSync(fd, like.uid, like.gid);
+		writeFileSync(fd, text);
+		fsyncSync(fd);
+	} finally {
+		closeSync(fd);
+	}
+}
+/** @param {string} from @param {string} to */
+function renameDurable(from, to) {
+	renameSync(from, to);
+	const fd = openSync(dirname(to), 'r');
+	try {
+		fsyncSync(fd);
+	} finally {
+		closeSync(fd);
+	}
+}
+
+/**
+ * @param {import('better-sqlite3').Database} db
+ * @param {string} envFile
+ * @param {{ beforeSwitch?: () => void }} [hooks] for the tests: a cut between database and file
+ * @returns {{ changed: number, unreadable: string[], finished: boolean }} `finished`: an earlier,
+ * interrupted run was completed; `unreadable`: secrets the old key did not open, left alone
+ */
+export function changeKey(db, envFile, hooks = {}) {
+	const pending = `${envFile}.new-key`;
+	const text = readFileSync(envFile, 'utf8');
+	const old = parseEnvFile(text).APP_KEY;
+	if (!old || Buffer.from(old, 'base64').length !== 32)
+		throw new Error(`${envFile} içinde geçerli bir APP_KEY yok; hiçbir şey değişmedi.`);
+
+	if (existsSync(pending)) {
+		const next = parseEnvFile(readFileSync(pending, 'utf8')).APP_KEY ?? '';
+		let byNext = 0;
+		walk(db, (s) => {
+			if (open(s, next) !== null) byNext++;
+			return null;
+		});
+		if (byNext > 0) {
+			renameDurable(pending, envFile);
+			return { changed: byNext, unreadable: [], finished: true };
+		}
+		rmSync(pending);
+	}
+
+	const key = randomBytes(32).toString('base64');
+	const lines = text
+		.split('\n')
+		.map((l) => (/^\s*APP_KEY\s*=/.test(l) ? `APP_KEY=${key}` : l))
+		.join('\n');
+	if (parseEnvFile(lines).APP_KEY !== key) throw new Error('Yeni yapılandırma yazılamadı.');
+	writeDurable(pending, lines, statSync(envFile));
+
+	let changed = 0;
+	/** @type {Set<string>} */
+	const unreadable = new Set();
+	try {
+		db.pragma('synchronous = FULL');
+		// what a page held before is overwritten, not left in the file
+		db.pragma('secure_delete = ON');
+		db.transaction(() => {
+			walk(db, (s, where) => {
+				const plain = open(s, old);
+				if (plain === null) {
+					unreadable.add(where);
+					return null;
+				}
+				const sealed = seal(plain, key);
+				if (open(sealed, key) !== plain) throw new Error('Şifreleme denetimi geçmedi.');
+				changed++;
+				return sealed;
+			});
+		}).immediate();
+	} catch (e) {
+		rmSync(pending, { force: true });
+		throw e;
+	}
+	db.pragma('wal_checkpoint(TRUNCATE)');
+	hooks.beforeSwitch?.();
+	renameDurable(pending, envFile);
+	return { changed, unreadable: [...unreadable], finished: false };
+}
