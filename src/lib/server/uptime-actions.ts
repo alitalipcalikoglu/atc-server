@@ -1,4 +1,5 @@
 // Page actions and data of the Uptime page.
+import { readReason, renderText } from '#lib/server/notify/text.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { listApps } from '#lib/server/apps.js';
@@ -49,7 +50,7 @@ export function uptimeViews(): UptimeView[] {
 			since: c.since,
 			lastAt: c.lastAt,
 			lastMs: c.lastMs,
-			lastError: c.lastError,
+			lastError: readReason(c.lastError),
 			interval: c.intervalMin,
 			downAfter: c.downAfter,
 			timeoutSec: Math.round(c.timeoutMs / 1000),
@@ -116,7 +117,13 @@ export async function monitorRunAction(event: RequestEvent): Promise<Outcome> {
 	const row = parsed.data ? getCheck(parsed.data.id) : undefined;
 	if (!row) return { kind: 'monitorRun', ok: false, error: m.uptime_error_gone() };
 	const result = await runCheck(row);
-	return { kind: 'monitorRun', ok: true, up: result.ok, ms: result.ms, error: result.error };
+	return {
+		kind: 'monitorRun',
+		ok: true,
+		up: result.ok,
+		ms: result.ms,
+		error: result.error && renderText(result.error)
+	};
 }
 
 export async function monitorToggleAction(event: RequestEvent): Promise<Outcome> {

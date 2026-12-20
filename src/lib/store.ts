@@ -3,6 +3,7 @@
 // service serves the web) plus a compose file that reads the answers as `${KEY}` from the stack's
 // `.env`. The panel adds ATC_DOMAIN and ATC_URL (empty without a site).
 import { z } from 'zod';
+import * as m from '#lib/paraglide/messages.js';
 
 export const STORE_CATEGORIES = [
 	'cms',
@@ -43,7 +44,9 @@ const field = z
 		key: z
 			.string()
 			.regex(ENV_KEY)
-			.refine((k) => !(PANEL_KEYS as readonly string[]).includes(k), 'reserved key'),
+			.refine((k) => !(PANEL_KEYS as readonly string[]).includes(k), {
+				error: () => m.store_issue_reserved()
+			}),
 		label: text(60),
 		help: text(300).optional(),
 		type: z.enum(FIELD_TYPES),
@@ -59,9 +62,9 @@ const field = z
 	.strict()
 	.superRefine((f, ctx) => {
 		if (f.type === 'select' && !f.options?.length)
-			ctx.addIssue({ code: 'custom', message: 'a select needs options', path: ['options'] });
+			ctx.addIssue({ code: 'custom', message: m.store_issue_select_options(), path: ['options'] });
 		if (f.generate && f.type !== 'password')
-			ctx.addIssue({ code: 'custom', message: 'only passwords are generated', path: ['generate'] });
+			ctx.addIssue({ code: 'custom', message: m.store_issue_generate(), path: ['generate'] });
 	});
 export type StoreField = z.infer<typeof field>;
 
@@ -81,7 +84,7 @@ export const templateSchema = z
 		website: z
 			.string()
 			.url()
-			.refine((u) => u.startsWith('https://'), 'https only')
+			.refine((u) => u.startsWith('https://'), { error: () => m.store_issue_https() })
 			.optional(),
 		fields: z.array(field).max(30).default([]),
 		/** The service and port a site shows; without it the app gets no site. */
@@ -105,7 +108,7 @@ export const templateSchema = z
 	.superRefine((t, ctx) => {
 		const keys = t.fields.map((f) => f.key);
 		if (new Set(keys).size !== keys.length)
-			ctx.addIssue({ code: 'custom', message: 'field keys repeat', path: ['fields'] });
+			ctx.addIssue({ code: 'custom', message: m.store_issue_repeat(), path: ['fields'] });
 	});
 export type StoreTemplate = z.infer<typeof templateSchema>;
 

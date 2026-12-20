@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { checkMessageKeys, checkOsWords, checkSource, run } from './dup-check.mjs';
+import { checkMessageKeys, checkNoticeText, checkOsWords, checkSource, run } from './dup-check.mjs';
 
 // Shared 4-line header; every violating fixture puts its violation on line 5.
 const HEADER = [
@@ -526,5 +526,20 @@ describe('checkSource() unit cases', () => {
 		const text = (value) => checkMessageKeys('messages/tr.json', `\t"a": "${value}"`).length;
 		assert.equal(text("Ubuntu'nun yamaları"), 1);
 		assert.equal(text('Sistemin yamaları'), 0);
+	});
+
+	test('notice-literal: notifications and their reasons come from messages', () => {
+		const rules = (path, text) => checkNoticeText(path, text).map((f) => f.rule);
+		const at = 'src/lib/server/notify/index.ts';
+		// regression: the channel test went out in English whatever the notification language was
+		assert.deepEqual(rules(at, "	title: 'Test notification',"), ['notice-literal']);
+		assert.deepEqual(rules(at, 'error: `no answer within ${s} s`'), ['notice-literal']);
+		assert.deepEqual(rules(at, "error: say('no_answer_within', { seconds })"), []);
+		assert.deepEqual(rules(at, 'error: `HTTP ${res.status} ${res.text}`'), []);
+		assert.deepEqual(
+			rules('src/lib/server/notify/index.spec.ts', "title: 'Test notification'"),
+			[]
+		);
+		assert.deepEqual(rules('src/lib/server/sites.ts', "error: 'two words'"), []);
 	});
 });

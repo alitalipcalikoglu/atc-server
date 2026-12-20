@@ -1,6 +1,6 @@
 // Read side of the Notifications page: one loader per tab that turns the notification services into
 // the plain view models the components render, plus the attention count the panel home shows.
-import { eventText } from '#lib/server/notify/text.js';
+import { eventText, readReason } from '#lib/server/notify/text.js';
 import { and, desc, eq } from 'drizzle-orm';
 import { getDb } from '#lib/server/db/index.js';
 import { notificationEvent } from '#lib/server/db/schema.js';
@@ -90,7 +90,7 @@ export function channelView(
 		secretsSet,
 		pending: delivery?.pending ?? 0,
 		dead: delivery?.dead ?? 0,
-		lastError: row.lastError,
+		lastError: readReason(row.lastError),
 		lastOkAt: row.lastOkAt
 	};
 }

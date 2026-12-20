@@ -10,6 +10,7 @@ import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';
 import { checkTarget, UnsafeTargetError } from '#lib/server/notify/safe-fetch.js';
 import { plainText } from '#lib/server/notify/render.js';
 import { log } from '#lib/server/log.js';
+import { renderText, say, type EventText } from '#lib/server/notify/text.js';
 import type { ChannelAdapter } from './types.js';
 import { openAlertCount } from '#lib/server/notify/events.js';
 
@@ -138,12 +139,12 @@ export const webpushChannel: ChannelAdapter<'webpush'> = {
 	async send(_config, m, ctx) {
 		const db = getDb();
 		const subs = listSubscriptions(db);
-		if (!subs.length) return { ok: false, error: 'no browser is subscribed', permanent: true };
+		if (!subs.length) return { ok: false, error: say('no_browser'), permanent: true };
 		const keys = vapidKeys(db);
 		const subject = vapidSubject(ctx.panelUrl);
 		const payload = pushPayload(m, ctx, openAlertCount(db));
 		let delivered = 0;
-		const errors: string[] = [];
+		const errors: EventText[] = [];
 		for (const s of subs) {
 			try {
 				await checkTarget(s.endpoint, { hostSuffixes: PUSH_HOSTS });
@@ -166,7 +167,7 @@ export const webpushChannel: ChannelAdapter<'webpush'> = {
 			} catch (e) {
 				if (e instanceof WebPushError && (e.statusCode === 404 || e.statusCode === 410)) {
 					db.delete(pushSubscription).where(eq(pushSubscription.id, s.id)).run();
-					errors.push(`subscription expired (${e.statusCode}), removed`);
+					errors.push(say('subscription_gone', { status: e.statusCode }));
 				} else if (e instanceof UnsafeTargetError) {
 					db.delete(pushSubscription).where(eq(pushSubscription.id, s.id)).run();
 					errors.push(e.message);
@@ -183,11 +184,11 @@ export const webpushChannel: ChannelAdapter<'webpush'> = {
 		if (delivered)
 			return {
 				ok: true,
-				detail: `${delivered}/${subs.length} browsers${errors.length ? `; ${errors.join('; ')}` : ''}`
+				detail: `${delivered}/${subs.length} browsers${errors.length ? `; ${errors.map((e) => renderText(e, 'en')).join('; ')}` : ''}`
 			};
 		return {
 			ok: false,
-			error: errors.join('; ') || 'no delivery',
+			error: errors.reduce((first, second) => say('both', { first, second })),
 			permanent: listSubscriptions(db).length === 0
 		};
 	}

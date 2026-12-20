@@ -49,7 +49,7 @@ export async function sendTo(
 	if (process.env.ATC_E2E_FAKE_STATS === '1') {
 		fakeSent.push({ kind, title: m.title });
 		return m.title.includes('FAIL')
-			? { ok: false, error: 'fake failure' }
+			? { ok: false, error: 'failure' }
 			: { ok: true, detail: 'fake' };
 	}
 	const ctx = { ...(context_ ?? context()), ...(deliveryId ? { deliveryId } : {}) };

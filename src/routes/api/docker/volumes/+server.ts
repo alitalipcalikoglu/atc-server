@@ -34,7 +34,9 @@ export const POST: RequestHandler = async (event) => {
 	try {
 		await createVolume(name);
 	} catch (e) {
-		error(502, { message: e instanceof Error ? e.message : 'create failed' });
+		error(502, {
+			message: m.docker_error_volume_create({ error: e instanceof Error ? e.message : String(e) })
+		});
 	}
 	audit(
 		event.locals.user!.username,

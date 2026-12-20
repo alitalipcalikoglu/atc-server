@@ -141,7 +141,7 @@ test('without a release signed by a trusted key the walk installs nothing', () =
 		]);
 		const out = walk(dir, '1.0.0', '1.2.0');
 		assert.equal(out.length, 1);
-		assert.match(out[0], /^FAIL no release between 1\.0\.0 and 1\.2\.0 is signed by a key/);
+		assert.match(out[0], /^FAIL 1\.0\.0 ile 1\.2\.0 arasında .* imzalanmış sürüm yok/);
 		// a forged step (the signature of another archive) is refused when it is installed
 		world(dir, [
 			['1.0.0', k0, [k0, k1]],

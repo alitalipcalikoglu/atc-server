@@ -103,9 +103,9 @@ Betik sırasıyla şunları yapar:
 Çıktının sonu şuna benzer:
 
 ```
-OK   atc-panel.service active
-OK   agent socket /run/atc-server/agent.sock
-OK   panel health :3900  ({"ok":true,"version":"1.9.0",...})
+OK   atc-panel.service çalışıyor
+OK   ajan soketi /run/atc-server/agent.sock
+OK   panel sağlığı :3900  ({"ok":true,"version":"1.9.0",...})
 
 Kurulum sihirbazı: https://panel.ornek.com/setup
 Kurulum anahtarı: XXXXXXXXXXXXXXXXXXXXXXXX

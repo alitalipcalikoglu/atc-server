@@ -3,6 +3,7 @@
 // (1m, 5m, 15m, 1h, 6h; then the row is dead and the channel remembers the error).
 // Delivery is at-least-once: a row is marked sent after the send returned, so a crash or a timeout
 // in between sends it again; every attempt carries the same delivery id for the receiver to dedupe.
+import { renderText, say, storeReason, type EventText } from './text.js';
 import { getRules } from './events.js';
 import * as msg from '#lib/paraglide/messages.js';
 import { randomUUID } from 'node:crypto';
@@ -18,7 +19,7 @@ export type SendResult =
 	| { ok: true; detail?: string }
 	| {
 			ok: false;
-			error: string;
+			error: EventText;
 			/** 410/404: the target is gone, stop retrying. */ permanent?: boolean;
 	  };
 /** What every attempt of one delivery shares: its id stays the same across retries. */
@@ -157,7 +158,7 @@ async function sendWithin(
 	let timer: NodeJS.Timeout | undefined;
 	const late = new Promise<SendResult>((done) => {
 		timer = setTimeout(
-			() => done({ ok: false, error: `no answer within ${Math.round(ms / 1000)} s` }),
+			() => done({ ok: false, error: say('no_answer_within', { seconds: Math.round(ms / 1000) }) }),
 			ms
 		);
 	});
@@ -229,7 +230,7 @@ export async function processOutbox(
 					);
 					const result: SendResult = channel.enabled
 						? await sendWithin(send, channel, message, { id: b.id }, timeoutMs)
-						: { ok: false, error: 'channel disabled', permanent: true };
+						: { ok: false, error: say('channel_off'), permanent: true };
 					record(db, channel, rows, result, now, stats);
 				});
 		} finally {
@@ -278,7 +279,7 @@ function record(
 		db.update(notificationOutbox)
 			.set({
 				attempts,
-				lastError: result.error.slice(0, 500),
+				lastError: storeReason(result.error),
 				status: retry ? 'pending' : 'dead',
 				nextAt: (retry ?? now).toISOString()
 			})
@@ -288,11 +289,11 @@ function record(
 		else stats.dead++;
 	}
 	db.update(notificationChannel)
-		.set({ lastError: result.error.slice(0, 500) })
+		.set({ lastError: storeReason(result.error) })
 		.where(eq(notificationChannel.id, channel.id))
 		.run();
 	log.warn(
-		{ channel: channel.name, kind: channel.kind, err: result.error },
+		{ channel: channel.name, kind: channel.kind, err: renderText(result.error, 'en') },
 		'notification delivery failed'
 	);
 }

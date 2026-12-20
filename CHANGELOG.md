@@ -4,6 +4,21 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Eklenenler
+
+- Bulunamayan ya da açılamayan sayfalar artık panelin dilinde ve temasında bir hata sayfası gösteriyor; gezinme menüsü yerinde kalıyor.
+
+### Değişenler
+
+- `npm run doctor` ve panel güncellemesinin çıktısı, kurulum gibi Türkçe.
+- Telefona kurulan panelin kısa adı uygulama adından geliyor; uzun adlarda "ATC" yazmıyor.
+
+### Düzeltilenler
+
+- Kanal deneme bildirimi seçilen bildirim dilinde gidiyor; önce hep İngilizceydi.
+- İzleme listesindeki hata nedeni ve bildirim kanalının son hatası panelin dilinde. Karşı sunucudan ya da sistemden gelen ham hata metni olduğu gibi kalıyor.
+- Mağaza şablonundaki alan hataları, Docker birimi oluşturma hatası ve kurulan uygulamanın açıklaması panelin dilinde.
+
 ## [1.32.0] - 2026-12-20
 
 ### Güvenlik

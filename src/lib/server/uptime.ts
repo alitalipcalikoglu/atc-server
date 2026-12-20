@@ -2,7 +2,7 @@
 // (on its local port, past the proxy) is requested on a schedule. Two failures in a row mark the
 // target down and fire a notification; the first success marks it up again and resolves it. Each
 // check is kept as a sample for the response time chart and the uptime percentages (30 days).
-import { say } from '#lib/server/notify/text.js';
+import { renderText, say, storeReason, type EventText } from '#lib/server/notify/text.js';
 import { log } from '#lib/server/log.js';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { publishScopes } from '#lib/server/live.js';
@@ -24,7 +24,12 @@ import {
 } from '#lib/uptime.js';
 
 export type UptimeCheckRow = typeof uptimeCheck.$inferSelect;
-export type ProbeResult = { ok: boolean; status: number | null; ms: number; error: string | null };
+export type ProbeResult = {
+	ok: boolean;
+	status: number | null;
+	ms: number;
+	error: EventText | null;
+};
 export type Prober = (check: UptimeCheckRow) => Promise<ProbeResult>;
 
 /** Failures in a row before a target counts as down (one lost request is not an outage). */
@@ -328,14 +333,14 @@ export function judge(
 	status: number,
 	body: string,
 	location: string | null = null
-): string | null {
+): EventText | null {
 	const statusOk = check.expectStatus === null ? status < 500 : status === check.expectStatus;
 	if (!statusOk) return `HTTP ${status}`;
 	// the keyword is on the page the redirect leads to, which is not fetched: say so instead of
 	// "keyword not found"
 	if (check.keyword && status >= 300 && status < 400)
-		return `HTTP ${status} redirect to ${location ?? '?'}; point the check at the final address to look for the keyword`;
-	if (check.keyword && !body.includes(check.keyword)) return 'keyword not found';
+		return say('keyword_redirect', { status, location: location ?? '?' });
+	if (check.keyword && !body.includes(check.keyword)) return say('keyword_missing');
 	return null;
 }
 
@@ -462,7 +467,7 @@ async function probeAndStore(
 			lastAt: at,
 			lastStatus: result.status,
 			lastMs: result.ms,
-			lastError: result.error
+			lastError: result.error && storeReason(result.error)
 		})
 		.where(eq(uptimeCheck.id, row.id))
 		.run();
@@ -477,9 +482,13 @@ async function probeAndStore(
 				severity: 'critical',
 				title: say('site_down', { name }),
 				body: result.error
-					? `${row.url}: ${result.error}`
+					? say('reason_of', { subject: row.url, reason: result.error })
 					: say('site_down_body', { url: row.url }),
-				data: { url: row.url, status: result.status, error: result.error }
+				data: {
+					url: row.url,
+					status: result.status,
+					error: result.error && renderText(result.error, 'en')
+				}
 			},
 			{ db }
 		);

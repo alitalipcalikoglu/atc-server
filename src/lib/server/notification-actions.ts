@@ -1,6 +1,6 @@
 // Form-action bodies of /notifications: parse, check the preconditions, run through the notification
 // services, audit. Every mutation needs sudo mode; secrets and config values never reach the audit log.
-import { eventText } from '#lib/server/notify/text.js';
+import { eventText, renderText } from '#lib/server/notify/text.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -241,7 +241,7 @@ export async function channelTestAction(event: RequestEvent): Promise<Outcome> {
 		row.name,
 		async () => {
 			const r = await testChannel(row.id);
-			if (!r.ok) throw new Error(r.error);
+			if (!r.ok) throw new Error(renderText(r.error));
 			return { name: row.name, kind: label };
 		},
 		{ kind: row.kind }

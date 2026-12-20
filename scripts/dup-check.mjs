@@ -548,6 +548,27 @@ export function checkOsWords(path, text) {
 	);
 }
 
+// notice-literal: what a notification or a channel's reason says is a message (say('id')), shown in
+// the reader's language; a sentence written there stays in one language.
+const NOTICE_LITERAL = /\b(?:title|body|error):\s*(['"`])((?:(?!\1).)*)\1/g;
+export function checkNoticeText(path, text) {
+	const p = norm(path);
+	if (!/^src\/lib\/server\/(?:notify\/|uptime\.ts$)/.test(p) || /\.spec\.ts$/.test(p)) return [];
+	const lines = text.split(/\r?\n/);
+	return lines.flatMap((line, i) =>
+		[...line.matchAll(NOTICE_LITERAL)]
+			// two words in a row of fixed text: "HTTP ${status}" and codes pass
+			.filter((m) => /\p{L}{2,} \p{L}{2,}/u.test(m[2].replace(/\$\{[^}]*\}/g, '#')))
+			.filter(() => !isComment(line.trim()) && !allowed(lines, i, 'notice-literal'))
+			.map(() => ({
+				path,
+				line: i + 1,
+				rule: 'notice-literal',
+				message: "hard-coded notification text; add a message and use say('id')"
+			}))
+	);
+}
+
 export function run(rootDir) {
 	const files = [];
 	walk(rootDir, join(rootDir, 'src'), files);
@@ -565,6 +586,7 @@ export function run(rootDir) {
 	for (const abs of files.sort()) {
 		const rel = norm(relative(rootDir, abs));
 		out.push(...checkSource(rel, readFileSync(abs, 'utf8')));
+		out.push(...checkNoticeText(rel, readFileSync(abs, 'utf8')));
 	}
 	return out;
 }

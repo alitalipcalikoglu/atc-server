@@ -1,5 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { safeFetch, UnsafeTargetError } from '#lib/server/notify/safe-fetch.js';
+import { say } from '#lib/server/notify/text.js';
 import type { ChannelAdapter } from './types.js';
 
 export function webhookBody(
@@ -60,8 +61,7 @@ export const webhook: ChannelAdapter<'webhook'> = {
 				{ allowHttp: config.allowHttp, allowPrivate: config.allowPrivate }
 			);
 			if (res.status >= 200 && res.status < 300) return { ok: true, detail: `HTTP ${res.status}` };
-			if (res.status === 410)
-				return { ok: false, error: 'receiver unsubscribed (410)', permanent: true };
+			if (res.status === 410) return { ok: false, error: say('receiver_gone'), permanent: true };
 			const permanent =
 				res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429;
 			return { ok: false, error: `HTTP ${res.status} ${res.text.slice(0, 200)}`.trim(), permanent };

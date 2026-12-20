@@ -15,12 +15,27 @@ const SHORTCUTS = [
 	{ url: '/terminal', name: m.nav_terminal }
 ] as const;
 
+/**
+ * The name under the icon of the installed panel: the app name, or of a long one as many whole words
+ * as fit (a launcher cuts after about 12 letters).
+ */
+export function shortName(name: string): string {
+	if (name.length <= 12) return name;
+	let short = '';
+	for (const word of name.split(/\s+/)) {
+		const next = short ? `${short} ${word}` : word;
+		if (next.length > 12) break;
+		short = next;
+	}
+	return short || [...name].slice(0, 12).join('');
+}
+
 export function manifest(name = appName(getSetting('app_name'))): Record<string, unknown> {
 	return {
 		id: '/',
 		name,
-		short_name: name.length > 12 ? 'ATC' : name,
-		description: 'Server control panel',
+		short_name: shortName(name),
+		description: m.pwa_manifest_desc(),
 		// the launch mark: only the app's first page draws the launch screen
 		start_url: launchUrl('/'),
 		scope: '/',

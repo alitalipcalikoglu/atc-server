@@ -80,7 +80,7 @@ describe('notification channels', () => {
 		).toThrow();
 		const r = await testChannel(ch.id, db);
 		expect(r.ok).toBe(true);
-		expect(fakeSent).toEqual([{ kind: 'telegram', title: 'Test notification' }]);
+		expect(fakeSent).toEqual([{ kind: 'telegram', title: 'Deneme bildirimi' }]);
 		expect(listChannels(db)[0].lastOkAt).toBeTruthy();
 		deleteChannel(ch.id, db);
 		expect(listChannels(db)).toHaveLength(0);

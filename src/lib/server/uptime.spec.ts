@@ -23,7 +23,7 @@ vi.mock('#lib/server/notify/events.js', () => ({
 
 import { site, uptimeCheck, uptimeHour, uptimeSample } from './db/schema.js';
 import { createSite, siteInput } from './sites.js';
-import { say } from './notify/text.js';
+import { renderText, say } from './notify/text.js';
 import {
 	createCheck,
 	deleteCheck,
@@ -232,8 +232,8 @@ describe('judging an answer', () => {
 		expect(judge({ expectStatus: 401, keyword: null }, 401, '')).toBeNull();
 		expect(judge({ expectStatus: 200, keyword: null }, 204, '')).toBe('HTTP 204');
 		expect(judge({ expectStatus: null, keyword: 'Welcome' }, 200, '<h1>Welcome</h1>')).toBeNull();
-		expect(judge({ expectStatus: null, keyword: 'Welcome' }, 200, 'Oops')).toBe(
-			'keyword not found'
+		expect(judge({ expectStatus: null, keyword: 'Welcome' }, 200, 'Oops')).toEqual(
+			say('keyword_missing')
 		);
 	});
 
@@ -252,7 +252,7 @@ describe('judging an answer', () => {
 			const keyword = { ...check, keyword: 'Welcome' } as unknown as typeof row;
 			const r = await realProbe(keyword);
 			expect(r.ok).toBe(false);
-			expect(r.error).toContain('redirect to https://example.test/login');
+			expect(r.error && renderText(r.error)).toContain('https://example.test/login');
 		} finally {
 			srv.close();
 		}

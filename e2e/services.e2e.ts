@@ -116,9 +116,23 @@ test(
 	}
 );
 
-test('an unknown unit is a 404', async ({ request }) => {
-	expect((await request.get('/services/nope.service')).status()).toBe(404);
-});
+test(
+	'an unknown unit is a 404 that keeps the navigation, in the panel language',
+	{ tag: '@phone' },
+	async ({ page }) => {
+		const res = await page.goto('/services/nope.service');
+		expect(res?.status()).toBe(404);
+		const error = page.getByTestId('error-page');
+		await expect(error.getByRole('heading', { name: 'Sayfa bulunamadı' })).toBeVisible();
+		const o = await noHorizontalOverflow(page);
+		expect(o.scroll).toBeLessThanOrEqual(o.client);
+		await error.getByRole('link', { name: 'Panele dön' }).click();
+		await expect(page).toHaveURL(/\/$/);
+		// an address no page has: the same text
+		expect((await page.goto('/no-such-page'))?.status()).toBe(404);
+		await expect(page.getByRole('heading', { name: 'Sayfa bulunamadı' })).toBeVisible();
+	}
+);
 
 test(
 	'processes tab sorts by any column through the URL and shows the full command on request',

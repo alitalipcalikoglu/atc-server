@@ -28,20 +28,20 @@ export async function checkOs(print: (line: string) => void): Promise<boolean> {
 			problem = e instanceof Error ? e.message : String(e);
 		}
 		if (problem) good = false;
-		print(`${problem ? 'FAIL' : 'OK  '} os: ${label}${problem ? `  (${problem})` : ''}`);
+		print(`${problem ? 'HATA' : 'OK  '} sistem: ${label}${problem ? `  (${problem})` : ''}`);
 	};
 
-	await check(`profile for ${release.PRETTY_NAME ?? release.ID}`, () =>
-		Promise.resolve(platform().id === release.ID ? null : 'wrong profile')
+	await check(`${release.PRETTY_NAME ?? release.ID} profili`, () =>
+		Promise.resolve(platform().id === release.ID ? null : 'yanlış profil')
 	);
 	if (!good) return false;
 	const os = platform();
-	await check('programs', async () => {
+	await check('programlar', async () => {
 		const found = await Promise.all(PROGRAMS.map(hasProgram));
 		const missing = PROGRAMS.filter((_, i) => !found[i]);
-		return missing.length > 0 ? `missing: ${missing.join(', ')}` : null;
+		return missing.length > 0 ? `eksik: ${missing.join(', ')}` : null;
 	});
-	await check(`package names (${os.packages.name})`, async () => {
+	await check(`paket adları (${os.packages.name})`, async () => {
 		const wanted = PACKAGED_IDS.flatMap((id) => {
 			const names = os.packageNames[id];
 			return names ? [{ id, names }] : [];
@@ -51,40 +51,40 @@ export async function checkOs(print: (line: string) => void): Promise<boolean> {
 			// Docker comes from a repository that is added with it
 			.filter((w) => w.id !== 'docker' && !w.names.some((n) => known.get(n)))
 			.map((w) => w.names[0]);
-		return unknown.length > 0 ? `in no repository: ${unknown.join(', ')}` : null;
+		return unknown.length > 0 ? `hiçbir depoda yok: ${unknown.join(', ')}` : null;
 	});
-	await check('installed packages', async () => {
+	await check('kurulu paketler', async () => {
 		const names = os.packageNames.curl ?? [];
-		return (await os.packages.installed(names)).size > 0 ? null : 'curl is not found';
+		return (await os.packages.installed(names)).size > 0 ? null : 'curl bulunamadı';
 	});
-	await check('waiting updates', () => answers(os.packages.updates()));
-	await check('reboot flag', () => answers(os.rebootRequired()));
-	await check(`firewall (${os.firewall.name})`, () => answers(os.firewall.status()));
+	await check('bekleyen güncellemeler', () => answers(os.packages.updates()));
+	await check('yeniden başlatma işareti', () => answers(os.rebootRequired()));
+	await check(`güvenlik duvarı (${os.firewall.name})`, () => answers(os.firewall.status()));
 	if (os.autoUpdates) {
 		const auto = os.autoUpdates;
-		await check('automatic patches', () => answers(auto.state()));
-		await check('patch history', () => answers(auto.runs()));
+		await check('otomatik yamalar', () => answers(auto.state()));
+		await check('yama geçmişi', () => answers(auto.runs()));
 	}
 	if (os.locales) {
 		const { supported } = os.locales;
-		await check('languages', async () => ((await supported()).length > 0 ? null : 'none found'));
+		await check('diller', async () => ((await supported()).length > 0 ? null : 'bulunamadı'));
 	}
-	await check('support dates', async () =>
-		(await os.supportDates(release)).supportEnd ? null : 'unknown for this version'
+	await check('destek tarihleri', async () =>
+		(await os.supportDates(release)).supportEnd ? null : 'bu sürüm için bilinmiyor'
 	);
-	await check(`unit ${os.ssh.unit}`, async () => {
+	await check(`${os.ssh.unit} birimi`, async () => {
 		const r = await exec('systemctl', ['show', os.ssh.unit, '-p', 'LoadState', '--value']);
 		return r.stdout.trim() === 'loaded' ? null : r.stdout.trim();
 	});
-	await check('sshd settings', () => answers(sshd(['-T'])));
-	await check('sshd drop-in folder', async () => {
+	await check('sshd ayarları', () => answers(sshd(['-T'])));
+	await check('sshd ek ayar dizini', async () => {
 		const included = /^\s*Include\s+\/etc\/ssh\/sshd_config\.d\//m.test(
 			await read('/etc/ssh/sshd_config')
 		);
-		return included && (await exists('/etc/ssh/sshd_config.d')) ? null : 'not included';
+		return included && (await exists('/etc/ssh/sshd_config.d')) ? null : 'dahil edilmiyor';
 	});
-	await check(`group ${os.adminGroup}`, async () =>
-		new RegExp(`^${os.adminGroup}:`, 'm').test(await read('/etc/group')) ? null : 'missing'
+	await check(`${os.adminGroup} grubu`, async () =>
+		new RegExp(`^${os.adminGroup}:`, 'm').test(await read('/etc/group')) ? null : 'yok'
 	);
 	return good;
 }

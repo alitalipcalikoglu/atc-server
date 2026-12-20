@@ -17,6 +17,8 @@ import {
 import { type ChannelRow } from './events.js';
 import { processOutbox, type SendResult } from './outbox.js';
 import { startRules } from './rules.js';
+import { getRules } from './events.js';
+import { renderText, say, storeReason, type EventLanguage } from './text.js';
 import {
 	EVENT_KINDS,
 	type ChannelKind,
@@ -105,13 +107,13 @@ export function deleteChannel(id: string, db: Db = getDb()): void {
 	db.delete(notificationChannel).where(eq(notificationChannel.id, id)).run();
 }
 
-export const testMessage = (now = new Date()): Message => ({
+export const testMessage = (locale: EventLanguage, now = new Date()): Message => ({
 	kind: 'test',
 	key: '',
 	severity: 'info',
 	state: 'oneshot',
-	title: 'Test notification',
-	body: 'If you can read this, the channel works.',
+	title: renderText(say('test'), locale),
+	body: renderText(say('test_body'), locale),
 	data: {},
 	at: now.toISOString()
 });
@@ -120,12 +122,12 @@ export const testMessage = (now = new Date()): Message => ({
 export async function testChannel(id: string, db: Db = getDb()): Promise<SendResult> {
 	const row = getChannel(id, db);
 	if (!row) throw new Error('channel not found');
-	const result = await sendTo(row.kind, row.configEnc, testMessage());
+	const result = await sendTo(row.kind, row.configEnc, testMessage(getRules(db).language));
 	db.update(notificationChannel)
 		.set(
 			result.ok
 				? { lastOkAt: new Date().toISOString(), lastError: null }
-				: { lastError: result.error.slice(0, 500) }
+				: { lastError: storeReason(result.error) }
 		)
 		.where(eq(notificationChannel.id, id))
 		.run();

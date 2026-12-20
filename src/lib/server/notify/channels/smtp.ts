@@ -1,6 +1,7 @@
 import nodemailer from 'nodemailer';
 import { checkTarget, UnsafeTargetError } from '#lib/server/notify/safe-fetch.js';
 import { mailHtml, plainText, subject } from '#lib/server/notify/render.js';
+import { say } from '#lib/server/notify/text.js';
 import type { ChannelAdapter, ChannelConfigs } from './types.js';
 
 type MailError = Error & { code?: string; responseCode?: number; permanent?: boolean };
@@ -67,7 +68,7 @@ export const smtp: ChannelAdapter<'smtp'> = {
 			if (info.rejected.length)
 				return {
 					ok: false,
-					error: `rejected: ${info.rejected.map(String).join(', ')}`,
+					error: say('rejected', { list: info.rejected.map(String).join(', ') }),
 					permanent: true
 				};
 			return { ok: true, detail: info.messageId };

@@ -10,7 +10,7 @@ const socket = agentEnv.AGENT_SOCKET ?? panelEnv.AGENT_SOCKET ?? '/run/atc-serve
 const port = panelEnv.PORT ?? '3900';
 let bad = 0;
 const ok = (label, good, detail = '') => {
-	console.log(`${good ? 'OK  ' : 'FAIL'} ${label}${detail ? `  (${detail})` : ''}`);
+	console.log(`${good ? 'OK  ' : 'HATA'} ${label}${detail ? `  (${detail})` : ''}`);
 	if (!good) bad++;
 };
 const unitActive = (u) => {
@@ -21,39 +21,39 @@ const unitActive = (u) => {
 	}
 };
 
-ok('node runtime', process.version.startsWith('v26'), process.version);
+ok('Node sürümü', process.version.startsWith('v26'), process.version);
 ok(
-	`config dir ${CONF_DIR}`,
+	`yapılandırma dizini ${CONF_DIR}`,
 	existsSync(`${CONF_DIR}/panel.env`) && existsSync(`${CONF_DIR}/agent.env`)
 );
 ok(
-	`app dir ${APP_DIR}`,
+	`uygulama dizini ${APP_DIR}`,
 	existsSync(`${APP_DIR}/current/build/index.js`) &&
 		existsSync(`${APP_DIR}/current/build-agent/agent.mjs`)
 );
 // a restore cut short (a crash, a power cut): `npm run restore -- --undo` finishes the way back
 const pending = pendingRestore(process.env.BACKUP_DIR ?? '/var/backups/atc-server');
 ok(
-	'no unfinished restore',
+	'yarım kalan geri yükleme yok',
 	pending === null,
 	pending ? `${pending.before}: npm run restore -- --undo` : ''
 );
-ok('atc-agent.service active', unitActive('atc-agent'));
-ok('atc-panel.service active', unitActive('atc-panel'));
-ok('pm2-root.service active', unitActive('pm2-root'));
+ok('atc-agent.service çalışıyor', unitActive('atc-agent'));
+ok('atc-panel.service çalışıyor', unitActive('atc-panel'));
+ok('pm2-root.service çalışıyor', unitActive('pm2-root'));
 // written by the unit; without that directory the daemon cannot start any app
 const pm2Record = `${APP_DIR}/pm2-release`;
 const pm2Release = existsSync(pm2Record) ? readFileSync(pm2Record, 'utf8').trim() : '';
-ok('pm2 release on disk', pm2Release !== '' && existsSync(pm2Release), pm2Release || 'unknown');
-ok(`agent socket ${socket}`, existsSync(socket) && statSync(socket).isSocket());
+ok('pm2 sürümü diskte', pm2Release !== '' && existsSync(pm2Release), pm2Release || 'bilinmiyor');
+ok(`ajan soketi ${socket}`, existsSync(socket) && statSync(socket).isSocket());
 try {
 	const res = await fetch(`http://127.0.0.1:${port}/api/health`, {
 		signal: AbortSignal.timeout(3000)
 	});
 	const body = await res.json();
-	ok(`panel health :${port}`, res.ok && body.ok === true, JSON.stringify(body));
+	ok(`panel sağlığı :${port}`, res.ok && body.ok === true, JSON.stringify(body));
 } catch (e) {
-	ok(`panel health :${port}`, false, e.message);
+	ok(`panel sağlığı :${port}`, false, e.message);
 }
 // the agent asks this machine everything the panel will ask; only root may
 if (process.getuid?.() === 0) {

@@ -15,7 +15,8 @@ describe('pwa', () => {
 			start_url: '/?launch=pwa'
 		});
 		expect((m.icons as { purpose?: string }[]).some((i) => i.purpose === 'maskable')).toBe(true);
-		expect(manifest('A very long application name').short_name).toBe('ATC');
+		expect(manifest('A very long application name').short_name).toBe('A very long');
+		expect(manifest('Sunucuyönetimpaneli').short_name).toBe('Sunucuyöneti');
 		for (const p of ['/manifest.webmanifest', '/service-worker.js', '/icons/icon-192.png'])
 			expect(isPublicPath(p), p).toBe(true);
 		expect(cspFor()).toContain("manifest-src 'self'");

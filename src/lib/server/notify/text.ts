@@ -73,7 +73,19 @@ const TEXTS = {
 	wildcard_ok: m.event_wildcard_ok,
 	wildcard_failed: m.event_wildcard_failed,
 	wildcard_failed_body: m.event_wildcard_failed_body,
-	wildcard_gone: m.event_wildcard_gone
+	wildcard_gone: m.event_wildcard_gone,
+	reason_of: m.event_reason_of,
+	both: m.event_both,
+	test: m.event_test,
+	test_body: m.event_test_body,
+	keyword_missing: m.event_keyword_missing,
+	keyword_redirect: m.event_keyword_redirect,
+	no_answer_within: m.event_no_answer_within,
+	channel_off: m.event_channel_off,
+	no_browser: m.event_no_browser,
+	receiver_gone: m.event_receiver_gone,
+	subscription_gone: m.event_subscription_gone,
+	rejected: m.event_rejected
 } as const;
 export type EventTextId = keyof typeof TEXTS;
 export type EventLanguage = 'tr' | 'en';
@@ -104,6 +116,20 @@ export function renderText(text: EventText, locale?: EventLanguage): string {
 		o?: { locale: EventLanguage }
 	) => string;
 	return message(params, locale ? { locale } : undefined);
+}
+
+/** A reason kept in a text column: plain text as it is, a message as JSON (readReason gives it back). */
+export const storeReason = (reason: EventText): string =>
+	typeof reason === 'string' ? reason.slice(0, 500) : JSON.stringify(reason);
+/** The stored reason in the reader's language. */
+export function readReason(stored: string | null): string | null {
+	if (!stored?.startsWith('{"id":')) return stored;
+	try {
+		const said = JSON.parse(stored) as Said;
+		return said.id in TEXTS ? renderText(said) : stored;
+	} catch {
+		return stored;
+	}
 }
 
 export type StoredText = { title: EventText; body: EventText };
