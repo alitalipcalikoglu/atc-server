@@ -182,12 +182,27 @@ function parseGuards(text: string): Guard[] {
 	}));
 }
 
+let guardTurn: Promise<unknown> = Promise.resolve();
+/**
+ * One guard change at a time. The first guard also starts the watch on Docker, which applies the
+ * stored ones: side by side both read the chain before either wrote, so every rule stood twice, and
+ * two changes taking out the same old rule would have made the second one fail.
+ */
+export function inGuardTurn<T>(work: () => Promise<T>): Promise<T> {
+	const run = guardTurn.then(work);
+	guardTurn = run.catch(() => undefined);
+	return run;
+}
+
 /**
  * Sets the container port guards in IPv4 and, where Docker filters IPv6 too, IPv6. Container ports
  * to guard without Docker's DOCKER-USER chain fail: they could not be closed. Without any, a missing
  * chain has nothing to hold.
  */
-export async function applyDockerGuards(guards: readonly Guard[]): Promise<void> {
+export const applyDockerGuards = (guards: readonly Guard[]): Promise<void> =>
+	inGuardTurn(() => writeDockerGuards(guards));
+
+async function writeDockerGuards(guards: readonly Guard[]): Promise<void> {
 	const docker = guards.filter((g) => g.via === 'docker');
 	await mkdir('/var/lib/atc-server', { recursive: true });
 	await writeFile(GUARD_STATE, JSON.stringify(docker));
@@ -214,13 +229,15 @@ export async function applyDockerGuards(guards: readonly Guard[]): Promise<void>
 }
 
 /** The stored guards applied again; a failure is logged, the next Docker start tries again. */
-async function reapplyDockerGuards(): Promise<boolean> {
+const reapplyDockerGuards = (): Promise<boolean> => inGuardTurn(rewriteDockerGuards);
+
+async function rewriteDockerGuards(): Promise<boolean> {
 	const text = await readFile(GUARD_STATE, 'utf8').catch(() => null);
 	if (!text) return false;
 	try {
 		const guards = parseGuards(text);
 		if (!guards.length) return false;
-		await applyDockerGuards(guards);
+		await writeDockerGuards(guards);
 		return true;
 	} catch (err) {
 		log.warn({ err }, 'VPN container guards not set');

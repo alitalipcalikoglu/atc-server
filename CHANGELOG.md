@@ -4,6 +4,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.32.0] - 2026-12-20
+
 ### Güvenlik
 
 - VPN erişim kuralları artık doğrudan portlarda da cihaz bazlı:
@@ -92,6 +94,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Terminal ile ajan arasındaki bağlantı, cevap gelmeyen isteklerde sonsuza kadar beklemiyor ve aşırı büyük mesajlarda kapanıyor.
 - Canlı akışlar (SSE), okumayan bir tarayıcıya keepalive satırları eklemeye devam etmiyor; uzun süre hiç okumayan bağlantı kapanıyor ve tarayıcı yeniden bağlanıyor.
 - Uptime izlemesi düzenlenirken adres boş bırakılınca "geçersiz adres" hatası çıkıyordu; boş adres artık eklemedeki gibi hedefin kendi adresi demek.
+- Yığın oluşturma denetim kaydı servis sayısı yerine dosyanın uzunluğunu yazıyordu.
 - Hiç dağıtılmamış bir uygulamada "son dağıtım arşivden" yazıyordu.
 - Arka plan servisinin (pm2) hâlâ kullandığı eski panel sürümü elle silinemiyor ve sürüm listesinde işaretli; otomatik temizlik onu zaten koruyordu.
 - Çok sayıda çalışma süresi denetimi varken yanıt vermeyen hedefler turu uzatıyordu: 500 hedefin hepsi yanıt vermezse dakikalık bir denetim yaklaşık 14 dakikada bir çalışıyordu. Denetim havuzu artık kuyrukla birlikte 6'dan 24'e kadar büyüyor.

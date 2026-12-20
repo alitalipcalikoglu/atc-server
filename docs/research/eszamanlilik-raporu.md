@@ -421,3 +421,19 @@ RSS artışının çoğu ilk turda olur; sonraki turlarda belirgin artış yoktu
 | Kanallar sırayla gönderiliyordu | Yavaş bir SMTP sunucusu ya da webhook, diğer bütün kanalları bekletiyordu | Aynı anda en fazla 4 gönderim, gönderim başına 90 sn üst süre; bir kanalın kendi bildirimleri sırayla. Genel kilit yerine kanal başına kilit; zamanlanmış görev gönderimleri beklemez, böylece takılan kanal sonraki turları durdurmaz |
 | Teslim kimliği | `X-ATC-Delivery` her denemede yeni bir UUID'ydi; alıcı tekrarı ayıramıyordu | Kimlik ilk denemeden önce kayda yazılır (`delivery_id`); her deneme aynı bildirimleri aynı kimlikle gönderir; e-postada `Message-ID` olarak da gider. Teslim en az bir kezdir (`docs/bildirimler.md`) |
 | SMTP port 25 | STARTTLS zorunlu değildi | Her portta STARTTLS zorunlu; kullanıcı adı olmayan kanal için açıkça seçilen "şifresiz gönder" istisnası; giriş hiçbir zaman düz metin değil; sertifika her zaman doğrulanır, en az TLS 1.2 |
+
+## 13. Faz 49: veritabanının büyüme eğrisi (2026-12-20)
+
+`npm run test:perf` (`src/lib/server/db-growth.perf.ts`): tablolar, varsayılan aralıklar ve saklama süreleriyle ulaşacakları kararlı boyuta doldurulur, sonra sayfaların sorguları ölçülür. Geliştirme VM'i, aarch64, 4 çekirdek.
+
+| Ölçek | Uygulama/kapsayıcı | Uptime denetimi | Satır | Dosya | Bütün denetimlerin çalışma yüzdesi | Bir denetimin 30 günlük geçmişi | Bir uygulamanın 7 günlük kullanımı |
+|---|---|---|---|---|---|---|---|
+| Küçük | 20 | 20 | 147 bin | 23 MB | 9 ms | 2,2 ms | 0,7 ms |
+| Orta | 200 | 200 | 1,4 milyon | 220 MB | 97 ms | 1,6 ms | 0,8 ms |
+| Büyük | 1000 | 500 | 6,4 milyon | 1,03 GB | 308 ms | 1,8 ms | 1,4 ms |
+
+- Boyut, hedef sayısıyla doğrusal büyür (uygulama ve denetim başına yaklaşık 1 MB) ve saklama süresi dolunca sabit kalır.
+- Tek bir hedefin geçmişini okuyan sorgular veritabanı büyüdükçe yavaşlamaz: dizin üzerinden yalnızca o hedefin satırları okunur.
+- Bütün denetimleri birden özetleyen sorgu denetim sayısıyla büyür. 500 denetimde 0,3 saniyedir; bu ölçekte İzleme sayfasının en ağır sorgusudur.
+- Uzun koşu (`scripts/soak.mjs`) artık dosya ve WAL boyutunu, sorgu süresini ve iki sürecin olay döngüsü gecikmesini de izler. 24 ve 72 saatlik koşular kullanıcı onayı bekliyor.
+

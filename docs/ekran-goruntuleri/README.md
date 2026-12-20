@@ -142,6 +142,10 @@
 
 ![Veritabanı › Yedekler](veritabani-yedekler.webp)
 
+## Veritabanı › Yeni veritabanına geri yükle
+
+![Veritabanı › Yeni veritabanına geri yükle](veritabani-yeniye-yukle.webp)
+
 ## Güvenlik
 
 ![Güvenlik](guvenlik.webp)
@@ -197,6 +201,10 @@
 ## Bildirimler
 
 ![Bildirimler](bildirimler.webp)
+
+## Bildirimler › Kurallar
+
+![Bildirimler › Kurallar](bildirimler-kurallar.webp)
 
 ## Bildirimler › Kanal ekle
 

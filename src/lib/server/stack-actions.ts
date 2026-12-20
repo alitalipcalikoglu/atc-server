@@ -6,6 +6,7 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import { invalid, startAudited, type Outcome } from '#lib/server/action-kit.js';
 import { parseForm } from '#lib/server/forms.js';
 import {
+	composeServices,
 	createStack,
 	deleteStack,
 	getStack,
@@ -60,7 +61,7 @@ export async function createStackAction(event: RequestEvent): Promise<Outcome> {
 		name,
 		() => stackJob(row, 'up'),
 		m.docker_stack_error_running(),
-		{ services: compose.length }
+		{ services: composeServices(compose).length }
 	);
 	return outcome.ok ? { ...outcome, name } : outcome;
 }

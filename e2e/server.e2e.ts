@@ -467,8 +467,9 @@ test('remote disks: refused, added, edited, not answering and removed', async ({
 	await expect(files.getByRole('status').filter({ hasText: 'Yükleniyor' })).toBeVisible();
 	await expect(files).not.toContainText('Bu klasör boş');
 	release();
-	await page.unroute('**/api/files/view**');
 	await expect(files).toContainText(`/mnt/${name}`);
+	// waits for the held request, which unroute alone would answer under the handler's feet
+	await page.unrouteAll({ behavior: 'wait' });
 	await expect(files.getByTestId('file-manager')).toHaveAttribute('data-embedded', 'true');
 	await expect(page).toHaveURL(/\/server\?tab=disks/);
 	await files.getByRole('button', { name: 'Pencereden çık' }).click();

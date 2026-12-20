@@ -9,6 +9,7 @@ import {
 	dockerGuardRules,
 	dockerGuardScript,
 	firstExisting,
+	inGuardTurn,
 	keepDockerGuards,
 	syncArgs,
 	taggedDockerRules,
@@ -214,5 +215,27 @@ describe('vpn container guards across Docker restarts', () => {
 		expect(applied).toBe(3);
 		keep.stop();
 		await daemon.stop();
+	});
+});
+
+// regression (live check): the first guard and the watch on Docker applied side by side and every
+// rule stood twice in DOCKER-USER
+describe('guard changes', () => {
+	it('run one after another, and a failed one does not hold up the next', async () => {
+		const steps: string[] = [];
+		const work =
+			(name: string, fail = false) =>
+			async () => {
+				steps.push(`${name} reads`);
+				await new Promise((r) => setTimeout(r, 5));
+				steps.push(`${name} writes`);
+				if (fail) throw new Error(name);
+				return name;
+			};
+		const a = inGuardTurn(work('a', true));
+		const b = inGuardTurn(work('b'));
+		await expect(a).rejects.toThrow('a');
+		expect(await b).toBe('b');
+		expect(steps).toEqual(['a reads', 'a writes', 'b reads', 'b writes']);
 	});
 });

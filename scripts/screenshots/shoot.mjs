@@ -66,6 +66,12 @@ const SHOTS = [
 	['veritabanlari', 'Veritabanları', '/databases'],
 	['veritabanlari-yeni', 'Veritabanları › Yeni', '/databases', 'Yeni veritabanı…'],
 	['veritabani-yedekler', 'Veritabanı › Yedekler', '/databases/blog-verisi?tab=dumps'],
+	[
+		'veritabani-yeniye-yukle',
+		'Veritabanı › Yeni veritabanına geri yükle',
+		'/databases/blog-verisi?tab=dumps',
+		['için işlemler', 'menuitem:Yeni veritabanına geri yükle…']
+	],
 	['guvenlik', 'Güvenlik', '/security'],
 	['guvenlik-duvari', 'Güvenlik › Güvenlik duvarı', '/security?tab=firewall'],
 	['guvenlik-kural-ekle', 'Güvenlik › Kural ekle', '/security?tab=firewall', 'Kural ekle…'],
@@ -85,6 +91,7 @@ const SHOTS = [
 		['Blog için işlemler', 'menuitem:Geçmişi göster…']
 	],
 	['bildirimler', 'Bildirimler', '/notifications'],
+	['bildirimler-kurallar', 'Bildirimler › Kurallar', '/notifications?tab=rules'],
 	['bildirimler-kanal-ekle', 'Bildirimler › Kanal ekle', '/notifications', 'Kanal ekle…'],
 	['ayarlar', 'Ayarlar', '/settings'],
 	['ayarlar-guncellemeler', 'Ayarlar › Güncellemeler', '/settings?tab=updates'],

@@ -205,3 +205,5 @@ Kullanıcının kuralı: her bulgu önce kodda görülür, sonra plana girer. Du
 | 49bk PM2'nin kullandığı eski sürüm | kısmen | otomatik temizlik (`install/prune-releases.sh`) `pm2-release` kaydını koruyor; elle silme (`agent/src/ops/panel.ts` `panel.release.remove`) yalnızca etkin sürümü koruyor |
 
 Aynı listenin 4, 6, 7, 8, 12 ve 13. maddeleri 49ay, 49aw, 49ax, 49az, 49ba ve 49bb ile aynı.
+
+**Durum (2026-12-20):** 49a–49bk kodda ve testlerde tamam. Canlı VM'de ayrıca doğrulandı: iki gerçek WireGuard cihazıyla cihaz bazlı Docker portu (IPv4 ve IPv6), Docker yeniden başlayınca korumaların dönmesi, uydurma `X-Forwarded-For` başlığının yok sayılması, dökümün yeni veritabanına yüklenmesi, Docker anlık görüntüsünden geri yükleme yolu, VPN geçmişinin WireGuard yeniden başlayınca korunması. Açık kalan: 24 ve 72 saatlik koşular (kullanıcı onayı bekliyor); `update.sh --switch` ve kendi geri dönüşü kalıcı kayıt kullanmıyor.
