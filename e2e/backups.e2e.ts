@@ -425,6 +425,21 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 	// what is inside is listed, and one item goes back to its place
 	await page.getByTestId('restore-result').getByRole('link', { name: 'İçindekiler' }).click();
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Yedeğin içindekiler');
+	// the first tab brings back everything, but for the settings of the server itself
+	// (the run itself is tried on a real system: scripts/os-test)
+	const whole = page.getByTestId('restore-all');
+	await expect(whole).toContainText('Veritabanları');
+	await expect(whole).not.toContainText('Sunucu ayarları');
+	await expect(page.getByText('Bittikten sonra elle yapılacaklar')).toBeVisible();
+	await expectNoOverflow(page);
+	await whole.getByRole('button', { name: 'Hepsini geri yükle…' }).click();
+	const all = page.getByRole('alertdialog');
+	await expect(all).toContainText('bu sunucuda da var');
+	await all.getByRole('button', { name: 'Vazgeç' }).click();
+	await expect(all).toHaveCount(0);
+	expect(auditActions()).not.toContain('backups.place-all');
+	await page.getByRole('tab', { name: 'Sunucu ayarları' }).click();
+	await expect(page.locator('[data-testid="restore-item"][data-id="ssh"]')).toBeVisible();
 	await page.getByRole('tab', { name: 'Veritabanları' }).click();
 	const item = page.locator(`[data-testid="restore-item"][data-id="${DB_ID}"]`);
 	await expect(item).toContainText('Sunucuda var');

@@ -385,6 +385,49 @@ const after = {
 				.join() === '0',
 			`left behind: ${left}`
 		);
+	},
+	// what a new server looks like to an old backup: nothing is there and secrets have another key
+	'a new encryption key': async () => {
+		const key = () => sh("sed -n 's/^APP_KEY=//p' /etc/atc-server/panel.env | sha256sum");
+		const before = key();
+		sh(`${node} /opt/atc-server/current/scripts/recover.mjs new-key`);
+		must(key() !== before, 'the key stayed');
+		await until(() => page('/').then((p) => p.username), 'nobody is signed in any more');
+	},
+	'the whole server from a backup': async () => {
+		const [opened] = (await page('/backups?tab=snapshots')).restores;
+		const contents = `/backups/restores/${opened.id}`;
+		const blocked = (await page(contents)).items.filter((i) => i.blocked);
+		must(blocked.length === 0, `cannot be restored: ${JSON.stringify(blocked)}`);
+		await job((await action(`${contents}?/placeAll`)).jobId, 2_400_000);
+		await shows('zip-site.test', 'first');
+		await shows('git-site.test', STATIC.text);
+		await shows('zip-app.test', 'v1 merhaba true true', '/', 180_000);
+		for (const p of PROJECTS) await shows(`${p.id}.test`, p.text, '/', 120_000);
+		await answers('os-postgres', 'in the backup');
+		for (const e of ['mariadb', 'redis', 'valkey']) await answers(`os-${e}`, 'kept');
+		await until(() => stackPage() === 'kept', 'the stack does not show what was in the backup');
+		await shows('stack-site.test', 'nginx');
+		for (const id of ['firewall', 'ssh', 'fail2ban']) {
+			must(
+				(await page(contents)).items.some((i) => i.kind === 'server' && i.id === id && !i.blocked),
+				`no ${id} settings in the backup`
+			);
+			await job((await action(`${contents}?/place`, { kind: 'server', id })).jobId);
+		}
+		must(sh('ufw status').includes('22/tcp'), 'the firewall lost the SSH port');
+	},
+	// the last one: the panel is gone after it
+	'taking the panel off': async () => {
+		const uninstall = 'bash /opt/atc-server/current/install/uninstall.sh --yes';
+		sh(uninstall);
+		must(sh('systemctl is-active atc-panel || true') !== 'active', 'the panel still runs');
+		await shows('zip-site.test', 'first');
+		await shows('zip-app.test', 'v1 merhaba true true');
+		sh(`${uninstall} --stop-hosting`);
+		must(sh('systemctl is-active pm2-root || true') !== 'active', 'the apps still run');
+		must(sh('systemctl is-active caddy') === 'active', 'Caddy does not run');
+		sh('test -f /var/lib/atc-server/panel.db && test -d /srv/sites/zip-site');
 	}
 };
 
