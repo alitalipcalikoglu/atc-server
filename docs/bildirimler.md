@@ -6,9 +6,9 @@ Bu belge, panelin bildirimleri kanallara (e-posta, Telegram, webhook, ntfy, tara
 
 - Her olay, eşleşen her kanal için bekleyen bir teslim kaydı olarak sıraya girer. Sıra dakikada bir işlenir.
 - Bir kanalda aynı anda 3'ten fazla bildirim bekliyorsa bunlar tek bir özet bildirimde birleştirilir.
-- Kanallar birbirini beklemez: aynı anda en fazla 4 gönderim yapılır. Takılan bir kanal sonraki turlarda yalnızca kendini bekletir. Dört gönderim birden takılırsa diğerleri boşalan ilk sırayı bekler (en fazla 90 saniye).
+- Kanallar birbirini beklemez: aynı anda en fazla 4 gönderim yapılır. Takılan bir kanal sonraki turlarda yalnızca kendini bekletir. Dört gönderim birden takılırsa diğerleri bir gönderimin bitmesini ya da süresinin dolmasını bekler.
 - Bir kanalın kendi bildirimleri eskiden yeniye, birer birer gider. Başarısız olan bir bildirim yeniden denenmeyi beklerken daha yeni bildirimler ondan önce ulaşabilir; kesin sıra için `at` alanına bakın.
-- Tek bir gönderim en fazla 90 saniye sürebilir. Yanıt gelmezse gönderim başarısız sayılır ve yeniden denenir.
+- Tek bir gönderim en fazla 90 saniye sürebilir; webhook ve ntfy istekleri 10 saniyede yanıt bekler. Yanıt gelmezse gönderim başarısız sayılır ve yeniden denenir.
 - Yeniden deneme aralıkları: 1 dakika, 5 dakika, 15 dakika, 1 saat, 6 saat. Bundan sonra kayıt teslim edilemedi olarak kalır ve kanalın yanında hata gösterilir. "Yeniden dene" düğmesi kayıtları tekrar sıraya koyar.
 
 ## En az bir kez teslim
@@ -16,10 +16,10 @@ Bu belge, panelin bildirimleri kanallara (e-posta, Telegram, webhook, ntfy, tara
 Teslim **en az bir kezdir**. Panel bir bildirimi gönderir, ardından gönderildi diye kaydeder. Bu iki adım arasında şunlar olursa aynı bildirim ikinci kez gönderilir:
 
 - Panel gönderimden hemen sonra yeniden başlar ya da durur.
-- Karşı taraf bildirimi alır ama 90 saniye içinde yanıt vermez.
-- Karşı taraf bildirimi alır ama hata kodu döner.
+- Karşı taraf bildirimi alır ama süre dolmadan yanıt vermez (webhook için 10 saniye).
+- Karşı taraf bildirimi alır ama geçici bir hata kodu döner (5xx, 408, 429).
 
-Hiçbir bildirim sessizce kaybolmaz. Bunun bedeli, ender durumlarda aynı bildirimin iki kez gelmesidir.
+Bunun karşılığında, kesinti yüzünden gönderilip gönderilmediği bilinmeyen bir bildirim atlanmaz. Webhook alıcısının döndüğü diğer 4xx kodları kalıcı hata sayılır ve yeniden denenmez; kayıt teslim edilemedi olarak görünür.
 
 ### Tekrarları ayıklamak
 
@@ -31,7 +31,7 @@ Her teslimin bir kimliği vardır. Kimlik, aynı teslimin her denemesinde aynı 
 | E-posta | `Message-ID` ve `X-ATC-Delivery` başlıkları |
 | Telegram, ntfy, tarayıcı | Kimlik taşınmaz; tekrar ender olarak görünebilir |
 
-Webhook alıcısı için öneri: son birkaç günün `X-ATC-Delivery` değerlerini saklayın. Daha önce gördüğünüz bir kimlik gelirse `200` dönün ve isteği işlemeyin. `200` dönmezseniz panel aynı teslimi yeniden dener.
+Webhook alıcısı için öneri: son birkaç günün `X-ATC-Delivery` değerlerini saklayın. Daha önce gördüğünüz bir kimlik gelirse `200` dönün ve isteği işlemeyin. 2xx dışında bir yanıt başarısız sayılır.
 
 Kimlik ilk denemeden önce kaydedilir. Yeniden denemede aynı bildirimler aynı kimlikle gider; özet bildirimler de böyledir. Bu arada gelen yeni bildirimler eski özete eklenmez, ayrı bir teslim olur. Geçmişten silinen bir olay özetten de çıkar.
 
