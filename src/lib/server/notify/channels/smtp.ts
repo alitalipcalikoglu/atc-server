@@ -5,6 +5,26 @@ import type { ChannelAdapter, ChannelConfigs } from './types.js';
 
 type MailError = Error & { code?: string; responseCode?: number; permanent?: boolean };
 
+/**
+ * How the connection is encrypted. Direct TLS on "secure" or port 465; otherwise STARTTLS is
+ * required on every port (25 too). Only a channel without a login may opt out ("allow
+ * unencrypted"): then STARTTLS is still used when the server offers it, and plain text otherwise. A
+ * login never goes over plain text. The certificate is always verified against the host name.
+ */
+export function tlsOptions(config: ChannelConfigs['smtp']): {
+	secure: boolean;
+	requireTLS: boolean;
+	tls: { servername: string; rejectUnauthorized: true; minVersion: 'TLSv1.2' };
+} {
+	const secure = config.secure || config.port === 465;
+	const plainAllowed = config.allowPlaintext && !config.user;
+	return {
+		secure,
+		requireTLS: !secure && !plainAllowed,
+		tls: { servername: config.host, rejectUnauthorized: true, minVersion: 'TLSv1.2' }
+	};
+}
+
 export async function transportFor(config: ChannelConfigs['smtp']) {
 	// Resolve and check the host first; connect to the checked address while TLS still verifies the name.
 	const { addresses } = await checkTarget(`https://${config.host}:${config.port}/`, {
@@ -13,10 +33,8 @@ export async function transportFor(config: ChannelConfigs['smtp']) {
 	return nodemailer.createTransport({
 		host: addresses[0],
 		port: config.port,
-		secure: config.secure || config.port === 465,
-		requireTLS: !config.secure && config.port !== 25,
+		...tlsOptions(config),
 		auth: config.user ? { user: config.user, pass: config.password } : undefined,
-		tls: { servername: config.host },
 		name: 'atc-server',
 		connectionTimeout: 15_000,
 		greetingTimeout: 15_000,
@@ -29,6 +47,10 @@ export const smtp: ChannelAdapter<'smtp'> = {
 		try {
 			const t = await transportFor(config);
 			const info = await t.sendMail({
+				// the same Message-ID on every retry of this delivery: mail clients show it once
+				...(ctx.deliveryId
+					? { messageId: `<${ctx.deliveryId}@${config.from.split('@')[1] ?? 'atc-server'}>` }
+					: {}),
 				from: `"${ctx.appName}" <${config.from}>`,
 				to: config.to,
 				subject: subject(m, ctx),
@@ -37,7 +59,8 @@ export const smtp: ChannelAdapter<'smtp'> = {
 				headers: {
 					'X-ATC-Event': m.kind,
 					'X-ATC-Severity': m.severity,
-					'Auto-Submitted': 'auto-generated'
+					'Auto-Submitted': 'auto-generated',
+					...(ctx.deliveryId ? { 'X-ATC-Delivery': ctx.deliveryId } : {})
 				}
 			});
 			t.close();

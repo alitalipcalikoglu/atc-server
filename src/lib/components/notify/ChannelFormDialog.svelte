@@ -55,6 +55,7 @@
 	let text = $state<Record<string, string>>(blank());
 	let secrets = $state<Record<string, string>>(blank());
 	let secure = $state(false);
+	let allowPlaintext = $state(false);
 
 	// every opening starts from the channel being edited, or from defaults
 	$effect(() => {
@@ -74,6 +75,7 @@
 				...c?.values
 			};
 			secure = c?.values.secure === 'true';
+			allowPlaintext = c?.values.allowPlaintext === 'true';
 			secrets = blank();
 		});
 	});
@@ -176,6 +178,13 @@
 				bind:value={text.to}
 				required
 			/>
+			<SwitchRow
+				id="ch-allowPlaintext"
+				name="allowPlaintext"
+				label={m.notif_field_allow_plaintext()}
+				description={m.notif_field_allow_plaintext_help()}
+				bind:checked={allowPlaintext}
+			/>
 		{:else if kind === 'telegram'}
 			<SecretField
 				id="ch-botToken"
@@ -232,6 +241,7 @@
 				<pre
 					class="max-w-full overflow-x-auto rounded-md border bg-muted/40 p-3 font-mono text-sm">{WEBHOOK_EXAMPLE}</pre>
 				<Muted>{m.notif_webhook_verify()}</Muted>
+				<Muted>{m.notif_webhook_delivery_help()}</Muted>
 			</div>
 		{:else if kind === 'ntfy'}
 			<TextField
@@ -266,6 +276,9 @@
 			<Muted data-testid="webpush-help">
 				{m.notif_webpush_help()}
 			</Muted>
+		{/if}
+		{#if kind !== 'webhook'}
+			<Muted data-testid="delivery-help">{m.notif_delivery_at_least_once()}</Muted>
 		{/if}
 		<SelectField
 			id="ch-severity"

@@ -90,7 +90,8 @@ function candidate(
 				user: t('user'),
 				password: f.password ?? '',
 				from: t('from'),
-				to: recipients(f.to ?? '').join(', ')
+				to: recipients(f.to ?? '').join(', '),
+				allowPlaintext: f.allowPlaintext === 'true'
 			};
 		case 'telegram':
 			return { botToken: t('botToken'), chatId: t('chatId') };
@@ -145,6 +146,15 @@ function configErrors(
 		fe.baseUrl = m.notif_error_https();
 	if (kind === 'smtp' && !fe.to && recipients(String(cfg.to)).length > 10)
 		fe.to = m.notif_error_recipients();
+	// a login never goes over plain text
+	if (
+		kind === 'smtp' &&
+		!fe.user &&
+		cfg.allowPlaintext === true &&
+		typeof cfg.user === 'string' &&
+		cfg.user !== ''
+	)
+		fe.user = m.notif_error_plaintext_login();
 	return fe;
 }
 

@@ -4,6 +4,20 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+### Güvenlik
+
+- E-posta kanalı her portta STARTTLS ister; port 25'te de artık şifresiz gönderilmez. Sunucu STARTTLS sunmazsa e-posta gönderilmez ve kanal hata gösterir. Sunucu sertifikası her zaman doğrulanır, en az TLS 1.2 kullanılır.
+- Kullanıcı adı olmayan bir iç ağ aktarıcısı için kanal ayarlarına **Şifresiz göndermeye izin ver** seçeneği eklendi (varsayılan kapalı). Kullanıcı adı girilmiş bir kanalda bu seçenek kaydedilemez; giriş bilgileri hiçbir zaman düz metin gitmez. STARTTLS sunmayan bir port 25 aktarıcısı kullanıyorsanız bu seçeneği açın.
+
+### Değişenler
+
+- Bildirim kanalları artık birbirini beklemiyor: en fazla 3 kanal aynı anda gönderilir, tek bir gönderim en fazla 90 saniye sürer. Yavaş bir e-posta sunucusu ya da webhook diğer kanalları geciktirmez. Bir kanalın kendi bildirimleri yine sırayla gider.
+- Webhook'taki `X-ATC-Delivery` kimliği aynı teslimin her denemesinde aynı kalıyor; alıcı tekrarları bu kimlikle ayıklayabilir. E-postalar da aynı kimliği `Message-ID` ve `X-ATC-Delivery` olarak taşır. Teslimin en az bir kez olduğu kanal penceresinde yazıyor; ayrıntılar `docs/bildirimler.md` belgesinde.
+
+### Düzeltilenler
+
+- Çok sayıda çalışma süresi denetimi varken yanıt vermeyen hedefler turu uzatıyordu: 500 hedefin hepsi yanıt vermezse dakikalık bir denetim yaklaşık 14 dakikada bir çalışıyordu. Denetim havuzu artık kuyrukla birlikte 6'dan 24'e kadar büyüyor.
+
 ## [1.31.0] - 2026-12-20
 
 ### Güvenlik

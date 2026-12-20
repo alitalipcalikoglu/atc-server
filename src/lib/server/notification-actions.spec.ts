@@ -99,6 +99,32 @@ describe('notification actions', () => {
 		expect(JSON.stringify(state.audits)).not.toContain('topsecret');
 	});
 
+	it('never lets a mail channel that logs in send unencrypted; stores the opt-out without a login', async () => {
+		const mail = (over: Record<string, string>) => ({
+			kind: 'smtp',
+			name: 'Mail',
+			minSeverity: 'info',
+			enabled: 'true',
+			events: '*',
+			host: 'smtp.example.com',
+			port: '25',
+			from: 'atc@example.com',
+			to: 'ops@example.com',
+			...over
+		});
+		const bad = (await channelSaveAction(
+			event(mail({ user: 'atc', password: 'pw-secret', allowPlaintext: 'true' }))
+		)) as Fail;
+		expect(bad.ok).toBe(false);
+		expect(bad.fieldErrors.user).toBeTruthy();
+		expect(listChannels(state.db!)).toHaveLength(0);
+		const relay = await ok(mail({ allowPlaintext: 'true' }));
+		expect(publicConfig(relay).allowPlaintext).toBe(true);
+		// off unless asked for
+		const strict = await ok(mail({ name: 'Strict' }));
+		expect(publicConfig(strict).allowPlaintext).toBe(false);
+	});
+
 	it('validates every kind and reports required, format and event errors', async () => {
 		const smtp = (await channelSaveAction(
 			event({

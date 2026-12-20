@@ -41,7 +41,8 @@ export async function sendTo(
 	kind: keyof ChannelConfigs,
 	configEnc: string,
 	m: Message,
-	context_?: ChannelContext
+	context_?: ChannelContext,
+	deliveryId?: string
 ): Promise<SendResult> {
 	if (process.env.ATC_E2E_FAKE_STATS === '1') {
 		fakeSent.push({ kind, title: m.title });
@@ -49,7 +50,7 @@ export async function sendTo(
 			? { ok: false, error: 'fake failure' }
 			: { ok: true, detail: 'fake' };
 	}
-	const ctx = context_ ?? context();
+	const ctx = { ...(context_ ?? context()), ...(deliveryId ? { deliveryId } : {}) };
 	switch (kind) {
 		case 'smtp':
 			return smtp.send(decryptConfig('smtp', configEnc), m, ctx);
@@ -64,5 +65,5 @@ export async function sendTo(
 	}
 }
 export const fakeSent: { kind: string; title: string }[] = [];
-export const sender: Sender = (channel: ChannelRow, m) =>
-	sendTo(channel.kind, channel.configEnc, m);
+export const sender: Sender = (channel: ChannelRow, m, delivery) =>
+	sendTo(channel.kind, channel.configEnc, m, undefined, delivery?.id);

@@ -369,3 +369,30 @@ Kullanıcının 15 maddelik incelemesinden. Her biri regresyon testli.
 | VPN geri alma | Eski işlemin geri alması daha yeni değişikliği ezebiliyordu | Karşılaştır-ve-yaz: yalnızca kendi yazdığı değer duruyorsa geri koyar |
 | Yarım VPN kurulumu | Sunucudaki WireGuard artığı kalıyordu | Panelde VPN yokken sunucuda bir parça varsa `vpn.remove`; açılışta da |
 | DNS | Zaman aşımına uğrayan çözümleme iş parçacığını tutmaya devam ediyordu | En fazla 2 eşzamanlı çözümleme, ad başına tek çözümleme, 64 bekleme sınırı |
+
+## 11. Faz 49: çok hedefli çalışma süresi denetimi ve bildirim teslimi (2026-12-20)
+
+### 11.1 500 hedefle çalışma süresi denetimi
+
+Test: `src/lib/server/uptime-load.spec.ts`. 500 denetim, yerel sahte bir HTTP sunucusuna gerçek yoklama yoluyla (`safeFetch`, sabitlenmiş bağlantı, zaman aşımları) istek atar. Sunucu aynı anda açık istek sayısını sayar. Bellek her turdan önce tam çöp toplamadan sonra okunur. Ölçüm ARM64 geliştirme makinesinde, Node 26.
+
+| Senaryo | Havuz | Tur süresi | Aynı anda en fazla istek | Tutulan heap artışı | RSS artışı |
+|---|---|---|---|---|---|
+| 500 hedef, 20 ms yanıt, 5 tur | Sabit 6 (önce) | 2,1–2,4 sn | 6 | +3,3 MB, turdan tura sabit | +52–58 MB, 2. turdan sonra sabit |
+| 500 hedef, 20 ms yanıt, 5 tur | 6–24, kuyruğa göre (sonra) | 1,0–1,2 sn | 24 | +1,3–3,5 MB, turdan tura sabit | +54–57 MB, 2. turdan sonra sabit |
+| Yanıt vermeyen 120 hedef, 1 sn zaman aşımı | Sabit 6 (önce) | 20,1 sn | 6 | | |
+| Yanıt vermeyen 500 hedef, 0,5 sn zaman aşımı | 6–24 (sonra) | 13,6 sn | 24 | | |
+
+RSS artışının çoğu ilk turdaki ısınmadır (undici, TLS ve HTTP modülleri, SQLite önbelleği). Sonraki turlarda artış yoktur. Her turdan sonra açık bağlantı, zamanlayıcı ya da bekleyen ad çözümlemesi kalmaz; test bunu da denetler.
+
+**Bulunan sorun.** Denetim havuzu sabit 6 işçiydi. Yanıt vermeyen bir hedef, işçiyi zaman aşımı boyunca tutar. 500 hedefin hepsi yanıt vermezse bir tur 500 / 6 × zaman aşımı sürer: varsayılan 10 saniyeyle yaklaşık 14 dakika. Bu durumda dakikalık bir denetim 14 dakikada bir çalışırdı ve bir kesinti çok geç fark edilirdi.
+
+**Çözüm.** Havuz kuyruk uzunluğuyla büyür: bekleyen ya da çalışan her 5 denetim için bir işçi, en az 6, en fazla 24 (`uptimePoolSize`). Az sayıda denetimde davranış değişmez. Uçuştaki bir yoklama bir soket ve birkaç kilobayt bellek tutar; 24 işçi bu yüzden ucuzdur. Üst sınır, ad çözümleme bekleme sınırının (64) altında kalır. Böylece kalabalık bir tur, "çok fazla ad çözümleniyor" hatasıyla yanlış "yanıt vermiyor" uyarısı üretmez. 500 yanıtsız hedefle tur süresi 500 / 24 × zaman aşımına iner (varsayılan 10 saniyeyle yaklaşık 3,5 dakika).
+
+### 11.2 Bildirim kanalları
+
+| Konu | Sorun | Çözüm |
+|---|---|---|
+| Kanallar sırayla gönderiliyordu | Yavaş bir SMTP sunucusu ya da webhook, diğer bütün kanalları bekletiyordu | En fazla 3 kanal aynı anda; gönderim başına 90 sn üst süre; bir kanalın kendi bildirimleri sırayla; geçici hatada o kanalın kalanı sonraki tura kalır |
+| Teslim kimliği | `X-ATC-Delivery` her denemede yeni bir UUID'ydi; alıcı tekrarı ayıramıyordu | Kimlik, teslimin kayıtlarından hesaplanır ve her denemede aynıdır; e-postada `Message-ID` olarak da gider. Teslim en az bir kezdir (`docs/bildirimler.md`) |
+| SMTP port 25 | STARTTLS zorunlu değildi | Her portta STARTTLS zorunlu; kullanıcı adı olmayan kanal için açıkça seçilen "şifresiz gönder" istisnası; giriş hiçbir zaman düz metin değil; sertifika her zaman doğrulanır, en az TLS 1.2 |
