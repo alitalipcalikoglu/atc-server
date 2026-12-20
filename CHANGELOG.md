@@ -84,6 +84,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Düzeltilenler
 
+- Kurulum, GitHub'ın girişsiz istek sınırı dolduğunda sürümü indirirken 403 ile yarıda kalabiliyordu. Herkese açık depoda dosyalar artık bu sınıra girmeyen adresten iniyor.
 - Yeni kurulum betiği, `--release` ile seçilen eski bir sürümü (1.31.0 ve öncesi) kuramadan duruyordu.
 - Türkçe panelde bildirim geçmişi olayları İngilizce gösteriyordu. Olaylar artık okuyanın dilinde görünüyor; e-posta, push ve diğer kanallara giden metnin dili Bildirimler > Kurallar'daki "Bildirim dili" ile seçiliyor (varsayılan Türkçe). Bu sürümden önceki olaylar yazıldıkları dilde kalır.
 - Ürün adı hiçbir yerde sabit yazılı değil; Ayarlar > Genel'deki uygulama adı kullanılıyor: Sunucu sayfasındaki panel kartı, Bağımlılıklar'daki panel ve ajan adları, mağazanın yerleşik şablon kaynağı, webhook örneği, API belgesinin başlığı ve başlıksız gelen bildirimler. Önceden bu yerlerde "ATC Server" yazıyordu.

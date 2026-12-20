@@ -143,13 +143,16 @@ else
 	else api="https://api.github.com/repos/$REPO/releases/tags/$RELEASE"; fi
 	log "Sürüm aranıyor: $REPO ($RELEASE)"
 	meta=$(curl -fsSL -H "@$hdr" -H "Accept: application/vnd.github+json" "$api") \
-		|| die "sürüm bilgisi alınamadı: $api (özel depo için --token-file verin)."
-	urls=$(printf '%s' "$meta" | node -e '
+		|| die "sürüm bilgisi alınamadı: $api (özel depo ya da GitHub istek sınırı (403) için --token-file verin)."
+	# without a token the files come from their public address: the API answers an address without one
+	# 60 times an hour, shared by everybody behind it. A private repository needs the API and a token.
+	urls=$(printf '%s' "$meta" | ATC_WITH_TOKEN="${TOKEN:+1}" node -e '
 		const r = JSON.parse(require("fs").readFileSync(0, "utf8"));
+		const at = (x) => (process.env.ATC_WITH_TOKEN ? x?.url : x?.browser_download_url) ?? "";
 		const a = (r.assets ?? []).find((x) => /^atc-server-.*\.tar\.gz$/.test(x.name));
 		if (!a) process.exit(2);
-		const side = (ext) => (r.assets ?? []).find((x) => x.name === a.name + ext)?.url ?? "";
-		process.stdout.write([a.url, side(".sha256"), side(".sig"), r.tag_name].join("\n"));' ) \
+		const side = (ext) => at((r.assets ?? []).find((x) => x.name === a.name + ext));
+		process.stdout.write([at(a), side(".sha256"), side(".sig"), r.tag_name].join("\n"));' ) \
 		|| die "sürümde atc-server-<sürüm>.tar.gz dosyası yok."
 	tar_url=$(printf '%s' "$urls" | sed -n 1p)
 	sha_url=$(printf '%s' "$urls" | sed -n 2p)

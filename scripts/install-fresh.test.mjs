@@ -68,3 +68,30 @@ test('install.sh installs a release that lacks the files newer ones brought', ()
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+// an install stopped with 403 halfway: each file was one more request to the API, which answers an
+// address without a token 60 times an hour
+test('install.sh takes the files of a public release from outside the API', () => {
+	const code = /urls=\$\(printf '%s' "\$meta" \| ATC_WITH_TOKEN=\S+ node -e '([^']+)'/.exec(
+		install
+	);
+	assert.ok(code);
+	const name = 'atc-server-1.0.0.tar.gz';
+	const input = JSON.stringify({
+		tag_name: 'v1.0.0',
+		assets: [`${name}.sha256`, name, `${name}.sig`].map((n) => ({
+			name: n,
+			url: `https://api.github.com/${n}`,
+			browser_download_url: `https://github.com/${n}`
+		}))
+	});
+	const urls = (token) =>
+		spawnSync(process.execPath, ['-e', code[1]], {
+			input,
+			encoding: 'utf8',
+			env: { ...process.env, ATC_WITH_TOKEN: token }
+		}).stdout.split('\n');
+	const at = (base) => [...['', '.sha256', '.sig'].map((x) => `${base}/${name}${x}`), 'v1.0.0'];
+	assert.deepEqual(urls(''), at('https://github.com'));
+	assert.deepEqual(urls('1'), at('https://api.github.com'));
+});
