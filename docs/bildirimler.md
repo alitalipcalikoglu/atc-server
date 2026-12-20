@@ -6,8 +6,8 @@ Bu belge, panelin bildirimleri kanallara (e-posta, Telegram, webhook, ntfy, tara
 
 - Her olay, eşleşen her kanal için bekleyen bir teslim kaydı olarak sıraya girer. Sıra dakikada bir işlenir.
 - Bir kanalda aynı anda 3'ten fazla bildirim bekliyorsa bunlar tek bir özet bildirimde birleştirilir.
-- Kanallar birbirini beklemez: en fazla 3 kanal aynı anda gönderilir. Yavaş bir e-posta sunucusu Telegram'ı ya da webhook'u geciktirmez.
-- Bir kanalın kendi bildirimleri sırayla gider. Bir gönderim geçici bir nedenle başarısız olursa o kanalın sıradaki bildirimleri bir sonraki tura kalır; sıra korunur.
+- Kanallar birbirini beklemez: aynı anda en fazla 4 gönderim yapılır. Takılan bir kanal sonraki turlarda yalnızca kendini bekletir. Dört gönderim birden takılırsa diğerleri boşalan ilk sırayı bekler (en fazla 90 saniye).
+- Bir kanalın kendi bildirimleri eskiden yeniye, birer birer gider. Başarısız olan bir bildirim yeniden denenmeyi beklerken daha yeni bildirimler ondan önce ulaşabilir; kesin sıra için `at` alanına bakın.
 - Tek bir gönderim en fazla 90 saniye sürebilir. Yanıt gelmezse gönderim başarısız sayılır ve yeniden denenir.
 - Yeniden deneme aralıkları: 1 dakika, 5 dakika, 15 dakika, 1 saat, 6 saat. Bundan sonra kayıt teslim edilemedi olarak kalır ve kanalın yanında hata gösterilir. "Yeniden dene" düğmesi kayıtları tekrar sıraya koyar.
 
@@ -33,7 +33,7 @@ Her teslimin bir kimliği vardır. Kimlik, aynı teslimin her denemesinde aynı 
 
 Webhook alıcısı için öneri: son birkaç günün `X-ATC-Delivery` değerlerini saklayın. Daha önce gördüğünüz bir kimlik gelirse `200` dönün ve isteği işlemeyin. `200` dönmezseniz panel aynı teslimi yeniden dener.
 
-Özet bildirimlerde kimlik, özetteki kayıtlardan hesaplanır. Yeniden denemede özete yeni bir bildirim eklenirse kimlik de değişir; bu yeni bir teslimdir.
+Kimlik ilk denemeden önce kaydedilir. Yeniden denemede aynı bildirimler aynı kimlikle gider; özet bildirimler de böyledir. Bu arada gelen yeni bildirimler eski özete eklenmez, ayrı bir teslim olur. Geçmişten silinen bir olay özetten de çıkar.
 
 ### İmza
 

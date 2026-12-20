@@ -11,8 +11,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Değişenler
 
-- Bildirim kanalları artık birbirini beklemiyor: en fazla 3 kanal aynı anda gönderilir, tek bir gönderim en fazla 90 saniye sürer. Yavaş bir e-posta sunucusu ya da webhook diğer kanalları geciktirmez. Bir kanalın kendi bildirimleri yine sırayla gider.
-- Webhook'taki `X-ATC-Delivery` kimliği aynı teslimin her denemesinde aynı kalıyor; alıcı tekrarları bu kimlikle ayıklayabilir. E-postalar da aynı kimliği `Message-ID` ve `X-ATC-Delivery` olarak taşır. Teslimin en az bir kez olduğu kanal penceresinde yazıyor; ayrıntılar `docs/bildirimler.md` belgesinde.
+- Bildirim kanalları artık birbirini beklemiyor: aynı anda en fazla 4 gönderim yapılır, tek bir gönderim en fazla 90 saniye sürer. Takılan bir e-posta sunucusu ya da webhook sonraki turlarda diğer kanalları durdurmaz. Bir kanalın kendi bildirimleri yine sırayla gider.
+- Webhook'taki `X-ATC-Delivery` kimliği aynı teslimin her denemesinde aynı kalıyor ve yeniden deneme aynı bildirimleri gönderiyor; alıcı tekrarları bu kimlikle ayıklayabilir. E-postalar da aynı kimliği `Message-ID` ve `X-ATC-Delivery` olarak taşır. Teslimin en az bir kez olduğu kanal penceresinde yazıyor; ayrıntılar `docs/bildirimler.md` belgesinde.
 
 ### Düzeltilenler
 

@@ -3,8 +3,8 @@
 // (1m, 5m, 15m, 1h, 6h; then the row is dead and the channel remembers the error).
 // Delivery is at-least-once: a row is marked sent after the send returned, so a crash or a timeout
 // in between sends it again; every attempt carries the same delivery id for the receiver to dedupe.
-import { createHash } from 'node:crypto';
-import { and, asc, eq, gt, lte, or } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { and, asc, eq, gt, inArray, lte, notInArray, or } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { notificationChannel, notificationOutbox } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
@@ -37,14 +37,16 @@ export function nextRetry(attempts: number, now: Date): Date | null {
 	return m === undefined ? null : new Date(now.getTime() + m * 60_000);
 }
 
-export function dueRows(db: Db, now: Date): OutboxRow[] {
+/** The oldest due rows; `skip` leaves out channels whose deliveries are still going on. */
+export function dueRows(db: Db, now: Date, skip: string[] = []): OutboxRow[] {
 	return db
 		.select()
 		.from(notificationOutbox)
 		.where(
 			and(
 				eq(notificationOutbox.status, 'pending'),
-				lte(notificationOutbox.nextAt, now.toISOString())
+				lte(notificationOutbox.nextAt, now.toISOString()),
+				skip.length > 0 ? notInArray(notificationOutbox.channelId, skip) : undefined
 			)
 		)
 		.orderBy(asc(notificationOutbox.id))
@@ -79,30 +81,69 @@ export function digest(messages: Message[]): Message {
 	};
 }
 
+type Batch = { id: string; rows: OutboxRow[] };
+
 /**
- * A stable id for one delivery: the same rows give the same id on every attempt, so a receiver can
- * drop a repeat (delivery is at-least-once: a crash or a timeout after the send but before it was
- * recorded sends it again). UUID-shaped; a digest that gains new rows on a retry gets a new id.
+ * Splits a channel's due rows into deliveries, oldest first. Rows tried before stay in the delivery
+ * they were in; new rows become one digest when there are many. The id is stored before the first
+ * attempt, so a retry (also after a crash between the send and its record) sends the same rows
+ * under the same id and the receiver can drop the repeat.
  */
-export function deliveryId(rows: Pick<OutboxRow, 'id' | 'channelId' | 'createdAt'>[]): string {
-	const ids = rows.map((r) => r.id).sort((a, b) => a - b);
-	const first = rows.find((r) => r.id === ids[0]);
-	const h = createHash('sha256')
-		.update(`${first?.channelId ?? ''}\n${first?.createdAt ?? ''}\n${ids.join(',')}`)
-		.digest('hex');
-	// version 5 style: the version and variant bits mark it as a name-based UUID
-	const variant = ((parseInt(h[16], 16) & 0x3) | 0x8).toString(16);
-	return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+function deliveries(db: Db, due: OutboxRow[]): Batch[] {
+	const out: Batch[] = [];
+	for (const id of new Set(due.flatMap((r) => (r.deliveryId ? [r.deliveryId] : []))))
+		out.push({
+			id,
+			// read whole: the due list is capped and may hold only a part of it
+			rows: db
+				.select()
+				.from(notificationOutbox)
+				.where(and(eq(notificationOutbox.deliveryId, id), eq(notificationOutbox.status, 'pending')))
+				.orderBy(asc(notificationOutbox.id))
+				.all()
+		});
+	const fresh = due.filter((r) => !r.deliveryId);
+	const groups = fresh.length > DIGEST_THRESHOLD ? [fresh] : fresh.map((r) => [r]);
+	for (const rows of groups) {
+		const id = randomUUID();
+		db.update(notificationOutbox)
+			.set({ deliveryId: id })
+			.where(
+				inArray(
+					notificationOutbox.id,
+					rows.map((r) => r.id)
+				)
+			)
+			.run();
+		out.push({ id, rows });
+	}
+	return out.sort((a, b) => a.rows[0].id - b.rows[0].id);
 }
 
-/** Channels delivered side by side at most; each channel's own messages go one after another. */
-export const CHANNEL_PARALLEL = 3;
+/** Sends running at once, over all channels; a channel's own messages go one after another. */
+export const CHANNEL_PARALLEL = 4;
 /**
  * One send may take at most this long; past it the attempt counts as failed and is retried. Longer
- * than every sender's own timeouts (SMTP 15 s connect + 15 s greeting + 30 s idle, fetch 10 s), so
- * it only cuts a sender that hangs in a way its own timeouts do not cover.
+ * than the senders' own timeouts (SMTP 15 s connect + 15 s greeting + 30 s idle, fetch 10 s), so it
+ * only cuts a send that keeps trickling or hangs outside them.
  */
 export const SEND_TIMEOUT_MS = 90_000;
+
+// A slot is held for one send, not for a channel's whole queue: waiting channels take turns.
+let active = 0;
+const slotQueue: (() => void)[] = [];
+async function withSlot<T>(limit: number, run: () => Promise<T>): Promise<T> {
+	if (active >= limit) await new Promise<void>((go) => slotQueue.push(go));
+	else active++;
+	try {
+		return await run();
+	} finally {
+		// the slot is handed on, or given back when nobody waits
+		const next = slotQueue.shift();
+		if (next) next();
+		else active--;
+	}
+}
 
 async function sendWithin(
 	send: Sender,
@@ -132,73 +173,71 @@ async function sendWithin(
 	}
 }
 
-let running = false;
+/** Channels being delivered to now; a later pass leaves them alone and serves the others. */
+const busy = new Set<string>();
+
+type Stats = { sent: number; failed: number; dead: number };
+
 /**
- * One pass; returns how many rows were sent / failed. Exported for tests and the scheduler. Up to
- * CHANNEL_PARALLEL channels are delivered at once, so a slow mail server never holds the others
- * back; one channel's messages keep their order, and a channel that failed for a passing reason is
- * not tried again with its later messages in the same pass (they wait for the next one).
+ * One pass; returns how many rows were sent / failed once all its sends ended. Passes may overlap:
+ * a channel still busy from an earlier one is skipped, so a hanging channel holds back only itself.
  */
 export async function processOutbox(
 	send: Sender,
 	deps: { db?: Db; now?: () => Date; parallel?: number; timeoutMs?: number } = {}
-): Promise<{ sent: number; failed: number; dead: number }> {
-	if (running) return { sent: 0, failed: 0, dead: 0 };
-	running = true;
+): Promise<Stats> {
 	const db = deps.db ?? getDb();
 	const nowFn = deps.now ?? (() => new Date());
+	const limit = deps.parallel ?? CHANNEL_PARALLEL;
 	const timeoutMs = deps.timeoutMs ?? SEND_TIMEOUT_MS;
-	const stats = { sent: 0, failed: 0, dead: 0 };
-	try {
-		// a removed event's rows (their key became null): it is not sent any more
-		db.$client.prepare(`delete from notification_outbox where event_id is null`).run();
-		const rows = dueRows(db, nowFn());
-		if (!rows.length) return stats;
-		const channels = new Map(
-			db
-				.select()
-				.from(notificationChannel)
-				.all()
-				.map((c) => [c.id, c])
-		);
-		const byChannel = new Map<string, OutboxRow[]>();
-		for (const r of rows)
-			(byChannel.get(r.channelId) ?? byChannel.set(r.channelId, []).get(r.channelId)!).push(r);
-		const work: { channel: ChannelRow; group: OutboxRow[] }[] = [];
-		for (const [channelId, group] of byChannel) {
-			const channel = channels.get(channelId);
-			if (!channel) {
-				db.delete(notificationOutbox).where(eq(notificationOutbox.channelId, channelId)).run();
-				continue;
-			}
-			work.push({ channel, group });
-		}
-		const deliverChannel = async ({ channel, group }: (typeof work)[number]): Promise<void> => {
-			const messages = group.map((r) => JSON.parse(r.payload) as Message);
-			const batches: { rows: OutboxRow[]; message: Message }[] =
-				group.length > DIGEST_THRESHOLD
-					? [{ rows: group, message: digest(messages) }]
-					: group.map((r, i) => ({ rows: [r], message: messages[i] }));
-			for (const b of batches) {
-				const result: SendResult = channel.enabled
-					? await sendWithin(send, channel, b.message, { id: deliveryId(b.rows) }, timeoutMs)
-					: { ok: false, error: 'channel disabled', permanent: true };
-				record(db, channel, b.rows, result, nowFn(), stats);
-				// the target is down or slow: the rest waits for the next pass, still in order
-				if (!result.ok && !result.permanent) break;
-			}
-		};
-		// a small pool: each worker takes the next channel when its current one is done
-		let next = 0;
-		const worker = async (): Promise<void> => {
-			while (next < work.length) await deliverChannel(work[next++]);
-		};
-		const parallel = Math.max(1, Math.min(deps.parallel ?? CHANNEL_PARALLEL, work.length));
-		await Promise.all(Array.from({ length: parallel }, worker));
-		return stats;
-	} finally {
-		running = false;
+	const stats: Stats = { sent: 0, failed: 0, dead: 0 };
+	// a removed event's rows (their key became null): it is not sent any more
+	db.$client.prepare(`delete from notification_outbox where event_id is null`).run();
+	const byChannel = new Map<string, OutboxRow[]>();
+	for (const r of dueRows(db, nowFn(), [...busy])) {
+		const group = byChannel.get(r.channelId);
+		if (group) group.push(r);
+		else byChannel.set(r.channelId, [r]);
 	}
+
+	const deliverChannel = async (channelId: string, due: OutboxRow[]): Promise<void> => {
+		busy.add(channelId);
+		try {
+			for (const b of deliveries(db, due))
+				await withSlot(limit, async () => {
+					// read again: the channel or its queue may have changed while this waited
+					const channel = db
+						.select()
+						.from(notificationChannel)
+						.where(eq(notificationChannel.id, channelId))
+						.get();
+					const rows = db
+						.select()
+						.from(notificationOutbox)
+						.where(
+							and(eq(notificationOutbox.deliveryId, b.id), eq(notificationOutbox.status, 'pending'))
+						)
+						.orderBy(asc(notificationOutbox.id))
+						.all();
+					if (!channel || rows.length === 0) return;
+					const now = nowFn();
+					const message = digest(rows.map((r) => JSON.parse(r.payload) as Message));
+					const result: SendResult = channel.enabled
+						? await sendWithin(send, channel, message, { id: b.id }, timeoutMs)
+						: { ok: false, error: 'channel disabled', permanent: true };
+					record(db, channel, rows, result, now, stats);
+				});
+		} finally {
+			busy.delete(channelId);
+		}
+	};
+	// every channel settles before an unexpected error is reported
+	const ended = await Promise.allSettled(
+		[...byChannel].map(([id, due]) => deliverChannel(id, due))
+	);
+	const broken = ended.find((e) => e.status === 'rejected');
+	if (broken) throw broken.reason;
+	return stats;
 }
 
 /** Stores the outcome of one delivery on its rows and on the channel. */
@@ -208,7 +247,7 @@ function record(
 	rows: OutboxRow[],
 	result: SendResult,
 	now: Date,
-	stats: { sent: number; failed: number; dead: number }
+	stats: Stats
 ): void {
 	if (result.ok) {
 		for (const r of rows)

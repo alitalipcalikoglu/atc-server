@@ -1,12 +1,13 @@
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import { createServer as createTcpServer, type Socket } from 'node:net';
 import type { AddressInfo } from 'node:net';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { createDb, MIGRATIONS_FOLDER } from '../db/index.js';
 import { notificationChannel, notificationOutbox } from '../db/schema.js';
 import { notify } from './events.js';
-import { deliveryId, processOutbox, type Sender } from './outbox.js';
+import { processOutbox, type Sender } from './outbox.js';
 import { webhook } from './channels/webhook.js';
 import { smtp, tlsOptions } from './channels/smtp.js';
 import { channelConfigs } from './channels/types.js';
@@ -45,11 +46,11 @@ describe('outbox delivery', () => {
 		let live = 0;
 		let peak = 0;
 		const send: Sender = async (c, m) => {
+			// never answers: only the outbox timeout ends it (and gives its slot back)
+			if (c.id === 'slow') return new Promise(() => undefined);
 			live++;
 			peak = Math.max(peak, live);
 			try {
-				// never answers: only the outbox timeout ends it
-				if (c.id === 'slow') await new Promise(() => undefined);
 				await new Promise((r) => setTimeout(r, 5));
 				(order[c.id] ??= []).push(m.title);
 				return { ok: true };
@@ -58,29 +59,78 @@ describe('outbox delivery', () => {
 			}
 		};
 		const started = Date.now();
-		const r = await processOutbox(send, { db, now: () => at(1), parallel: 2, timeoutMs: 200 });
+		const r = await processOutbox(send, { db, now: () => at(1), parallel: 3, timeoutMs: 200 });
 		const took = Date.now() - started;
-		// 4 working channels × 3 messages; the slow channel's first message timed out and its other
-		// two wait for the next pass
-		expect(r).toEqual({ sent: 12, failed: 1, dead: 0 });
+		// 4 working channels × 3 messages; each of the slow channel's messages timed out
+		expect(r).toEqual({ sent: 12, failed: 3, dead: 0 });
 		expect(took).toBeLessThan(2_000);
-		expect(peak).toBeLessThanOrEqual(2);
+		// three slots, one of them held by the hanging channel
+		expect(peak).toBe(2);
 		for (const id of ['a', 'b', 'c', 'd']) expect(order[id]).toEqual(['m0', 'm1', 'm2']);
 		const slow = rows(db).filter((o) => o.channelId === 'slow');
-		expect(slow.map((o) => o.status)).toEqual(['pending', 'pending', 'pending']);
-		expect(slow[0]).toMatchObject({ attempts: 1, lastError: 'no answer within 0 s' });
-		expect(slow.slice(1).map((o) => o.attempts)).toEqual([0, 0]);
+		expect(slow.map((o) => [o.status, o.attempts])).toEqual(Array(3).fill(['pending', 1]));
 	});
 
-	it('gives every attempt of a delivery the same id, and a different delivery another one', () => {
-		const a = { id: 1, channelId: 'x', createdAt: t0.toISOString() };
-		const b = { id: 2, channelId: 'x', createdAt: t0.toISOString() };
-		expect(deliveryId([a])).toBe(deliveryId([a]));
-		expect(deliveryId([a, b])).toBe(deliveryId([b, a]));
-		expect(deliveryId([a])).not.toBe(deliveryId([b]));
-		expect(deliveryId([a])).toMatch(
-			/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
-		);
+	// regression: one lock for the whole outbox kept later passes out until the hanging send ended
+	it('serves the other channels in later passes while one still hangs, and never sends twice at once', async () => {
+		channel(db, 'slow');
+		channel(db, 'ok');
+		notify('test', { severity: 'info', title: 'first' }, { db, now: () => at(0) });
+		let release = () => {};
+		const sent: string[] = [];
+		const send: Sender = async (c, m) => {
+			sent.push(`${c.id}:${m.title}`);
+			if (c.id === 'slow' && m.title === 'first') await new Promise<void>((r) => (release = r));
+			return { ok: true };
+		};
+		const first = processOutbox(send, { db, now: () => at(1) });
+		await vi.waitFor(() => expect(sent).toHaveLength(2));
+		await vi.waitFor(() => expect(rows(db).find((o) => o.channelId === 'ok')?.status).toBe('sent'));
+		notify('test', { severity: 'info', title: 'second' }, { db, now: () => at(1) });
+		expect(await processOutbox(send, { db, now: () => at(2) })).toMatchObject({ sent: 1 });
+		expect(sent).toEqual(['slow:first', 'ok:first', 'ok:second']);
+		release();
+		expect(await first).toMatchObject({ sent: 2 });
+		expect(await processOutbox(send, { db, now: () => at(3) })).toMatchObject({ sent: 1 });
+		expect(sent.at(-1)).toBe('slow:second');
+	});
+
+	// regression: the retried rows were folded with newer ones, under another id
+	it('retries a delivery with the same rows and id when newer messages wait beside it', async () => {
+		channel(db, 'a');
+		for (let i = 0; i < 5; i++)
+			notify('test', { severity: 'info', title: `old${i}` }, { db, now: () => at(0) });
+		const seen: { id?: string; titles: string[] }[] = [];
+		let ok = false;
+		const send: Sender = (_c, m, d) => {
+			// stored before the send: a crash right after it keeps the id
+			expect(rows(db).filter((o) => o.deliveryId === d?.id)).not.toHaveLength(0);
+			seen.push({ id: d?.id, titles: (m.digest ?? [m]).map((x) => x.title) });
+			return Promise.resolve(ok ? { ok: true } : { ok: false, error: 'boom' });
+		};
+		await processOutbox(send, { db, now: () => at(1) });
+		for (let i = 0; i < 4; i++)
+			notify('test', { severity: 'info', title: `new${i}` }, { db, now: () => at(1) });
+		ok = true;
+		expect(await processOutbox(send, { db, now: () => at(3) })).toMatchObject({ sent: 9 });
+		expect(seen).toHaveLength(3);
+		expect(seen[1]).toEqual(seen[0]);
+		expect(seen[2].titles).toEqual(['new0', 'new1', 'new2', 'new3']);
+		expect(seen[2].id).not.toBe(seen[0].id);
+	});
+
+	it('does not send a delivery whose rows were cleared while it waited for its turn', async () => {
+		channel(db, 'a');
+		for (const title of ['one', 'two'])
+			notify('test', { severity: 'info', title }, { db, now: () => at(0) });
+		const sent: string[] = [];
+		const send: Sender = (_c, m) => {
+			sent.push(m.title);
+			db.delete(notificationOutbox).where(eq(notificationOutbox.status, 'pending')).run();
+			return Promise.resolve({ ok: true });
+		};
+		await processOutbox(send, { db, now: () => at(1) });
+		expect(sent).toEqual(['one']);
 	});
 
 	describe('against a local receiver', () => {
@@ -111,7 +161,7 @@ describe('outbox delivery', () => {
 			expect(seen).toHaveLength(2);
 			expect(seen[0]['x-atc-delivery']).toBeTruthy();
 			expect(seen[1]['x-atc-delivery']).toBe(seen[0]['x-atc-delivery']);
-			expect(seen[0]['x-atc-delivery']).toBe(deliveryId(rows(db)));
+			expect(seen[0]['x-atc-delivery']).toBe(rows(db)[0].deliveryId);
 		});
 	});
 });

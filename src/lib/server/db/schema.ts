@@ -557,6 +557,11 @@ export const notificationOutbox = sqliteTable(
 		eventId: integer('event_id').references(() => notificationEvent.id, { onDelete: 'set null' }),
 		/** JSON { kind, key, severity, state, title, body, data, at }. */
 		payload: text('payload').notNull(),
+		/**
+		 * The delivery this row belongs to, set before its first attempt. Rows folded into one digest
+		 * share it, and every retry sends the same rows under the same id.
+		 */
+		deliveryId: text('delivery_id'),
 		status: text('status', { enum: ['pending', 'sent', 'dead'] })
 			.notNull()
 			.default('pending'),
