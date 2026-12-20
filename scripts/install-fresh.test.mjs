@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -21,5 +22,49 @@ test('install.sh reads nothing of panel.env before setup that fails without it',
 	for (const line of reads) {
 		const r = spawnSync('bash', ['-c', `set -euo pipefail\nCONF_DIR=/nonexistent/atc\n${line}`]);
 		assert.equal(r.status, 0, `fails without panel.env: ${line}`);
+	}
+});
+
+// the installer of 1.32.0 took the switch record and point_current from the release it installs, and
+// stopped on every older one (`--release v1.31.0`)
+test('install.sh installs a release that lacks the files newer ones brought', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'atc-install-'));
+	try {
+		for (const d of ['app/bin', 'app/releases/old/install', 'data', 'conf'])
+			mkdirSync(join(dir, d), { recursive: true });
+		writeFileSync(join(dir, 'conf/panel.env'), 'PORT=3900\n');
+		writeFileSync(join(dir, 'app/releases/old/install/update.sh'), '');
+		const cut = (from, to) => {
+			const start = install.indexOf(from);
+			assert.ok(start >= 0, from);
+			return install.slice(start, install.indexOf(to, start) + to.length);
+		};
+		const r = spawnSync(
+			'bash',
+			[
+				'-c',
+				[
+					'set -euo pipefail',
+					'APP_DIR="$1/app" DATA_DIR="$1/data" CONF_DIR="$1/conf" stage="$1/app/releases/old"',
+					cut('point_current() {', '. "$stage/install/update.sh"'),
+					cut('load_record() {', '\n}\n'),
+					'load_record "$stage"',
+					'txn_begin a b 1 "" 0',
+					'test -f "$TXN_DIR/conf/panel.env"',
+					'point_current "$stage" "$APP_DIR"',
+					'txn_phase healthy',
+					'txn_end',
+					'readlink "$APP_DIR/current"'
+				].join('\n'),
+				'install',
+				dir
+			],
+			{ encoding: 'utf8' }
+		);
+		assert.equal(r.status, 0, r.stderr);
+		assert.equal(r.stdout.trim(), join(dir, 'app/releases/old'));
+		assert.ok(!existsSync(join(dir, 'data/.update')));
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
 	}
 });

@@ -184,6 +184,8 @@ chmod -R a+rX "$stage"
 # The release in use (empty on a first installation) and the database it runs on. The database
 # functions are the self-update's (install/update.sh): one copy of that logic.
 PREV="$(readlink -f "$APP_DIR/current" 2>/dev/null || true)"
+# (the release's own, if it has one, replaces this: 1.31 and older have none)
+point_current() { ln -sfn "$1" "$2/current.new" && mv -Tf "$2/current.new" "$2/current"; }
 ATC_UPDATE_LIB=1 . "$stage/install/update.sh"
 DB="$(db_path "$CONF_DIR")"
 SNAPSHOT=""
@@ -235,11 +237,29 @@ fi
 # A power cut cannot use the trap: the switch is recorded on disk first (install/update-txn.sh, the
 # record under $DATA_DIR/.update with these copies), and atc-update-recover.service finishes it or
 # goes back at the next boot.
-install -m 0755 "$stage/install/update-txn.sh" "$APP_DIR/bin/atc-update-recover"
-install -m 0644 "$stage/install/atc-update-recover.service" /etc/systemd/system/atc-update-recover.service
-systemctl daemon-reload
-systemctl enable atc-update-recover.service >/dev/null 2>&1 || true
-ATC_TXN_LIB=1 . "$stage/install/update-txn.sh"
+load_record() { # load_record <release dir>
+	if [ -f "$1/install/update-txn.sh" ]; then
+		install -m 0755 "$1/install/update-txn.sh" "$APP_DIR/bin/atc-update-recover"
+		install -m 0644 "$1/install/atc-update-recover.service" /etc/systemd/system/atc-update-recover.service
+		systemctl daemon-reload
+		systemctl enable atc-update-recover.service >/dev/null 2>&1 || true
+	fi
+	# a release before 1.32 has no record: the one a newer release installed here serves, and without
+	# one only the copies for the trap are kept
+	if [ -f "$APP_DIR/bin/atc-update-recover" ]; then
+		ATC_TXN_LIB=1 . "$APP_DIR/bin/atc-update-recover"
+		return 0
+	fi
+	TXN_DIR="$DATA_DIR/.update"
+	txn_begin() {
+		rm -rf "$TXN_DIR"
+		install -d -m 0700 "$TXN_DIR" "$TXN_DIR/conf" && cp -a "$CONF_DIR/." "$TXN_DIR/conf/" || return 1
+		cp -a /etc/systemd/system/caddy.service.d/atc.conf "$TXN_DIR/caddy.conf" 2>/dev/null || true
+	}
+	txn_phase() { :; }
+	txn_end() { rm -rf "$TXN_DIR"; }
+}
+load_record "$stage"
 CONF_BEFORE=""
 CADDY_BEFORE=""
 if [ -n "$PREV" ]; then

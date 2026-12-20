@@ -306,9 +306,10 @@ test('install.sh records the switch before it and the unit runs the recovery bef
 	const healthy = at(/\nsync\ntxn_phase healthy\n/);
 	const end = at(/\nbash "\$release\/install\/prune-releases\.sh"[^\n]*\ntxn_end\n/);
 	assert.ok(
-		at(/install -m 0755 "\$stage\/install\/update-txn\.sh" "\$APP_DIR\/bin\/atc-update-recover"/) <
+		at(/install -m 0755 "\$1\/install\/update-txn\.sh" "\$APP_DIR\/bin\/atc-update-recover"/) <
 			begin
 	);
+	assert.ok(at(/\nload_record "\$stage"\n/) < begin);
 	assert.ok(begin < move && move < healthy && healthy < end);
 	// no non-atomic switch of current is left
 	assert.doesNotMatch(sh, /ln -sfn "\$(release|PREV)" "\$APP_DIR\/current"/);
