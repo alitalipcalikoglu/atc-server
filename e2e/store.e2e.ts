@@ -105,6 +105,35 @@ ownTest(
 		await expect(https).not.toBeChecked();
 		await https.check();
 		await dialog.getByLabel('Yönetici parolası').fill('');
+		// regression: a domain of another site gave "Site açılamadı"; it is named before anything is made
+		const now = new Date().toISOString();
+		withDb((d) =>
+			d
+				.prepare(
+					`INSERT INTO site (id, name, domains, kind, tls, created_at, updated_at)
+					 VALUES ('e2e-store-taken', 'Taken', '["taken.store.e2e.test"]', 'proxy', 'none', ?, ?)`
+				)
+				.run(now, now)
+		);
+		try {
+			await dialog.getByLabel('Alan adı').fill('taken.store.e2e.test');
+			await dialog.getByRole('button', { name: 'Kur', exact: true }).click();
+			await expect(
+				dialog
+					.getByText(
+						'Bu alan adı başka bir sitede ya da panelde kullanılıyor: taken.store.e2e.test'
+					)
+					.first()
+			).toBeVisible();
+			expect(
+				withDb((d) =>
+					d.prepare("SELECT count(*) AS n FROM stack WHERE name = 'e2e-store-grafana'").get()
+				)
+			).toEqual({ n: 0 });
+		} finally {
+			withDb((d) => d.prepare("DELETE FROM site WHERE id = 'e2e-store-taken'").run());
+		}
+		await dialog.getByLabel('Alan adı').fill('grafana.store.e2e.test');
 		await dialog.getByRole('button', { name: 'Kur', exact: true }).click();
 
 		const job = page.getByTestId('job-dialog');

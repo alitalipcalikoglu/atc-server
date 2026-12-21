@@ -54,6 +54,10 @@
 
 ![Uygulamalar › Yeni uygulama](uygulamalar-yeni.webp)
 
+## Uygulamalar › Git hesabı ekle
+
+![Uygulamalar › Git hesabı ekle](git-hesabi-ekle.webp)
+
 ## Uygulama ayrıntısı
 
 ![Uygulama ayrıntısı](uygulama.webp)

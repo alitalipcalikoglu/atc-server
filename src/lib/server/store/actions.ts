@@ -98,6 +98,10 @@ export async function storeInstallAction(event: RequestEvent): Promise<Outcome> 
 				return invalid('storeInstall', m.error_form_invalid(), {
 					stack: m.docker_stack_error_exists()
 				});
+			if (e.code === 'domain_taken') {
+				const taken = m.sites_error_domain_taken({ domains: e.message });
+				return invalid('storeInstall', taken, { domain: taken });
+			}
 			if (e.code === 'domain')
 				return invalid('storeInstall', m.store_error_site({ detail: e.message }), {
 					domain: m.store_error_site({ detail: e.message })

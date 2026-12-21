@@ -23,6 +23,10 @@ Bu sürüm, daha çok projenin değiştirilmeden kurulabilmesini sağlar.
 - Depo adresinde bağlantı noktası yazılabiliyor (ör. `https://git.example.com:8443/ekip/proje.git`).
 - Önceki sürüme dönünce o sürümün kendi kök klasörü kullanılıyor; ayarı sonradan değiştirmiş olmanız geri dönüşü bozmuyor.
 
+### Düzeltilenler
+
+- Uygulama mağazasında başka bir sitenin ya da panelin kullandığı alan adı yazıldığında "Site açılamadı" hatası çıkıyordu. Artık kurulum başlamadan alanın altında hangi alan adının kullanımda olduğu yazıyor ve hiçbir şey oluşturulmuyor.
+
 ### İç
 
 - GitHub'daki gerçek yedek testleri iki paralel makinede koşuyor (veritabanı sürümleri ayrı, öteki gerçek testler ayrı); yayın başına beş-altı dakika kısa.

@@ -23,6 +23,8 @@ import {
 	applyCaddy,
 	createSite,
 	deleteSite,
+	domainConflicts,
+	listSites,
 	getSite,
 	parseDomains,
 	type SiteRow
@@ -215,7 +217,7 @@ export function searchStore(
 export type InstallRow = typeof storeInstall.$inferSelect;
 export class StoreError extends Error {
 	constructor(
-		readonly code: 'not_found' | 'exists' | 'answers' | 'domain' | 'running',
+		readonly code: 'not_found' | 'exists' | 'answers' | 'domain' | 'domain_taken' | 'running',
 		message: string,
 		readonly fields: Record<string, string> = {}
 	) {
@@ -310,6 +312,9 @@ export async function installTemplate(
 		throw new StoreError('exists', `stack ${input.stack} exists`);
 	const { values, generated } = resolveAnswers(t, input.answers);
 	const domain = t.web ? input.domain : null;
+	// a domain another site or the panel uses is said before anything is made
+	if (domain && domainConflicts([domain], listSites(db)).length)
+		throw new StoreError('domain_taken', domain);
 	const env = envFile({ ...values, ...panelValues(input.stack, domain, input.https) });
 	// the stack first: its validation rejects a template the agent does not allow before a site exists
 	const row = await createStack(input.stack, t.compose, env);
