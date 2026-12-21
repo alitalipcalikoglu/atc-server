@@ -51,8 +51,13 @@ describe('writes that survive a power cut', () => {
 		expect(wal()).toBe(2);
 	});
 
-	it('a disk that refuses does not stop the answer', async () => {
+	// regression: a refused sync was swallowed and the write marked as on the disk
+	it('a disk that refuses fails the answer, and the next call tries again', async () => {
 		opened.fail = true;
-		await expect(onDisk(db)).resolves.toBeUndefined();
+		await expect(onDisk(db)).rejects.toThrow('EIO');
+		opened.fail = false;
+		opened.paths = [];
+		await onDisk(db);
+		expect(wal()).toBe(1);
 	});
 });

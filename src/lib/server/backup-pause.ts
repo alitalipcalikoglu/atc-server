@@ -97,8 +97,11 @@ export async function pause(
 	};
 	let ended: Promise<Ended> | null = null;
 	let cut = false;
+	// the stop under way: one that answers after the time limit is undone too, not left stopped
+	let stopping: Promise<unknown> = Promise.resolve();
 	const end = () =>
 		(ended ??= (async () => {
+			await stopping.catch(() => undefined);
 			const failed = await startAgain(held, { db, agent: a, emit });
 			const seconds = Math.round((now().getTime() - Date.parse(held.since)) / 1000);
 			setSetting('backup_downtime', { at: now().toISOString(), seconds }, db);
@@ -111,15 +114,24 @@ export async function pause(
 		void end();
 	}, PAUSE_LIMIT_MS);
 	limit.unref();
+	/** Stops one, unless the limit already started everything again: then nothing more stops. */
+	const stopOne = async (list: string[], name: string, work: () => Promise<unknown>) => {
+		if (ended) return;
+		list.push(name);
+		await note();
+		if (ended) return;
+		emit(`stop ${name}`);
+		stopping = work();
+		await stopping;
+	};
 	try {
 		for (const row of targets.apps)
 			for (const p of await appProcessList(row)) {
 				if (p.status !== 'online' || held.processes.includes(p.name)) continue;
-				held.processes.push(p.name);
-				await note();
-				emit(`stop ${p.name}`);
-				if (fake()) fakeSetProcess(p.name, 'stopped');
-				else await a.call('pm2.action', { name: p.name, action: 'stop' }, { timeoutMs: 60_000 });
+				await stopOne(held.processes, p.name, async () => {
+					if (fake()) fakeSetProcess(p.name, 'stopped');
+					else await a.call('pm2.action', { name: p.name, action: 'stop' }, { timeoutMs: 60_000 });
+				});
 			}
 		if (targets.docker.length > 0 && !fake()) {
 			const all = (await a.call('docker.containers', { all: false, managed: false }, SLOW))
@@ -129,13 +141,12 @@ export async function pause(
 				for (const c of all) {
 					const own = s.kind === 'stack' ? c.labels[COMPOSE_LABEL] === s.name : c.name === s.name;
 					if (!own || c.state !== 'running' || dumped.has(c.name)) continue;
-					held.containers.push(c.name);
-					await note();
-					emit(`stop ${c.name}`);
-					await a.call(
-						'docker.container.action',
-						{ id: c.name, action: 'stop', timeoutSec: 60 },
-						{ timeoutMs: 120_000 }
+					await stopOne(held.containers, c.name, () =>
+						a.call(
+							'docker.container.action',
+							{ id: c.name, action: 'stop', timeoutSec: 60 },
+							{ timeoutMs: 120_000 }
+						)
 					);
 				}
 			}

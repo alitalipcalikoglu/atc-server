@@ -24,7 +24,10 @@ async function sync(path: string): Promise<void> {
 
 const running = new WeakMap<Db, Promise<void>>();
 
-/** Resolves when everything written until now is on the disk; at once when nothing was. */
+/**
+ * Resolves when everything written until now is on the disk; at once when nothing was. Throws when
+ * the disk refuses: the write may not survive a power cut, so the caller reports a failure.
+ */
 export async function onDisk(db: Db = getDb()): Promise<void> {
 	const path = db.$client.name;
 	if (path === ':memory:' || path === '') return;
@@ -47,12 +50,16 @@ export async function onDisk(db: Db = getDb()): Promise<void> {
 			synced.set(db, changes);
 		} catch (err) {
 			// no log: it was folded into the file, which waits for the disk itself
-			synced.set(db, changes);
-			if ((err as NodeJS.ErrnoException).code !== 'ENOENT')
-				log.error({ err }, 'the panel database could not be forced to the disk');
+			if ((err as NodeJS.ErrnoException).code === 'ENOENT') return void synced.set(db, changes);
+			// the disk refused: nothing is marked written, and the caller does not say "done"
+			log.error({ err }, 'the panel database could not be forced to the disk');
+			throw err;
 		}
 	})();
 	running.set(db, work);
-	await work;
-	running.delete(db);
+	try {
+		await work;
+	} finally {
+		running.delete(db);
+	}
 }
