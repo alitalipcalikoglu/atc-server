@@ -10,6 +10,7 @@ Bu sürüm, bir sunucuyu başka bir sunucuya taşımayı ve paneli temiz biçimd
 
 ### Eklenenler
 
+- Derleme başarısız olursa beş saniye bekleyip yeniden deneniyor, toplam üç deneme. Yazı tipi ya da paket sunucusunun bir anlık yanıt vermemesi artık bir dağıtımı ya da yedekten geri yüklemeyi bozmuyor. Zaman aşımına uğrayan ya da durdurulan derleme yeniden denenmez.
 - Açılan bir yedekte "Bütün sunucu" sekmesi: "Hepsini geri yükle…" siteleri, uygulamaları, veritabanlarını, Docker yığınlarını ve panel kayıtlarını doğru sırayla geri getiriyor. Yüklenemeyen bir öğe ötekileri durdurmuyor; sonunda hangileri olduğu yazıyor. Taşımadan sonra elle yapılacaklar aynı sayfada.
 - Güvenlik duvarı kuralları, SSH ve fail2ban ayarları da yedeğe giriyor. Toplu geri yüklemeye dahil değiller: "Sunucu ayarları" sekmesinden tek tek uygulanıyorlar; var olan hiçbir kural silinmiyor.
 - Kaldırma betiği: `sudo bash /opt/atc-server/current/install/uninstall.sh` paneli kaldırır, siteler ve uygulamalar çalışmaya devam eder. `--stop-hosting` onları da durdurur. Hiçbir klasör silinmez.

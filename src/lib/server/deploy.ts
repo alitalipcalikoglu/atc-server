@@ -48,6 +48,7 @@ export const RUNTIMES_DIR = '/opt/atc-server/runtimes';
 export const LOG_CAP = 512 * 1024;
 
 import type { AgentLike } from '#lib/server/agent/client.js';
+import * as m from '#lib/paraglide/messages.js';
 export type { AgentLike };
 export type DeployDeps = {
 	agent: AgentLike;
@@ -203,6 +204,11 @@ export async function healthCheck(
 	return { ok: false, status, ms: Date.now() - started };
 }
 
+/** A failed build is tried this many times in all (a font or package host that did not answer). */
+export const BUILD_TRIES = 3;
+/** The pause before the next try (tests shorten it). */
+export const buildRetry = { ms: 5000 };
+
 export type StepRunner = (
 	lockSuffix: string,
 	steps: JobStep[],
@@ -219,7 +225,12 @@ export function makeStepRunner(ctx: {
 	emit: (line: string) => void;
 	signal?: AbortSignal;
 }): StepRunner {
-	return async (lockSuffix, steps, env = {}) => {
+	const run = async (
+		lockSuffix: string,
+		steps: JobStep[],
+		env: Record<string, string>,
+		tries: number
+	): Promise<string | null> => {
 		if (steps.length === 0) return null;
 		let commitLine: string | null = null;
 		const r = await ctx.agent.call(
@@ -254,10 +265,31 @@ export function makeStepRunner(ctx: {
 		);
 		if (!r.ok) {
 			const failed = r.steps.find((s) => s.status !== 'ok' && s.status !== 'skipped');
+			// a build that failed (not one that timed out or was stopped) is tried again from there
+			const at = steps.findIndex((s) => s.name === failed?.name);
+			if (
+				failed?.name === 'build' &&
+				failed.status === 'failed' &&
+				tries < BUILD_TRIES &&
+				!ctx.signal?.aborted &&
+				at >= 0
+			) {
+				ctx.emit(
+					m.deploy_build_retry({
+						seconds: buildRetry.ms / 1000,
+						attempt: tries + 1,
+						total: BUILD_TRIES
+					})
+				);
+				await new Promise((res) => setTimeout(res, buildRetry.ms));
+				const rest = await run(lockSuffix, steps.slice(at), env, tries + 1);
+				return commitLine ?? rest;
+			}
 			throw new Error(`step "${failed?.name ?? '?'}" ${failed?.status ?? 'failed'}`);
 		}
 		return commitLine;
 	};
+	return (lockSuffix, steps, env = {}) => run(lockSuffix, steps, env, 1);
 }
 
 const shq = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;

@@ -27,6 +27,7 @@ import {
 	restartCurrent,
 	runDeploy,
 	splitArgs,
+	buildRetry,
 	type AgentLike
 } from './deploy.js';
 
@@ -230,6 +231,8 @@ describe('deploy helpers', () => {
 });
 
 describe('runDeploy', () => {
+	// a failed build is tried again after a pause; here without waiting
+	buildRetry.ms = 0;
 	const now = () => new Date('2026-12-14T15:00:00Z');
 	it('clones, runs the recipe, switches, starts and records the deploy', async () => {
 		const db = freshDb();
