@@ -297,3 +297,4 @@ Kullanıcının istediği iki taramanın (sabit metinler; yol, port, adres ve s�
 | 55h elektrik kesintisi | `db/durable.ts` `onDisk`; deneme diskinde gerçek test |
 | 55i gerçek uygulamalar | `e2e-real/live-writes.real.spec.ts`: WordPress, Nextcloud, SQLite yazarken yedek ve geri yükleme |
 | 55j testler | `databases.e2e` sürüm değiştirme, `backups.e2e` durdurma seçimi; yedekte durdurulan uygulama ve kapsayıcı çökme bildirimi doğurmaz (pm2 `stopped`, Docker 0/143 çıkışı zaten bildirilmiyor) |
+| 53s 1.36.1 iPhone şeridi | Ölçüm (ViewportProbe): kaydırma kilidi pencereyi 956→894 kısaltıyordu; menü açıkken gövdeye dokunulmuyor, dokunuşu karartma alıyor |

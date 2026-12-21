@@ -328,12 +328,22 @@ html[data-ios-app] {
 	overflow-y: scroll;
 }
 html[data-ios-app] body[style*='overflow: hidden'] {
-	touch-action: none;
-	/* the user's iPhone (2026-12-21) still showed the strip with the menu open and never with it
-	   closed: the open menu now changes nothing of the page's own overflow */
+	/* measured on the user's iPhone (2026-12-21, ViewportProbe): with the menu closed the window is
+	   956 px tall, with it open 894 (the screen less the status bar), whatever blocks the page's
+	   scrolling (overflow, then touch-action on the body). So the open menu changes nothing of the
+	   page itself; the dimming and the menu take the touches instead. */
 	overflow: visible !important;
 }
-html[data-ios-app] body[style*='overflow: hidden'] * {
+html[data-ios-app]
+	:is(
+		[data-slot='sheet-overlay'],
+		[data-slot='dialog-overlay'],
+		[data-slot='alert-dialog-overlay']
+	) {
+	touch-action: none;
+}
+html[data-ios-app]
+	:is([data-slot='sheet-content'], [data-slot='sidebar'], [role='dialog'], [role='alertdialog']) {
 	overscroll-behavior: contain;
 }
 /* The dimming behind the menu and the windows: `inset: 0` ends at the short viewport, so it reaches

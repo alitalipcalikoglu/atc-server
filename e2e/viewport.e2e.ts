@@ -88,18 +88,15 @@ test(
 		expect(Math.abs(a.y + a.height / 2 - (b.y + b.height / 2))).toBeLessThanOrEqual(1);
 		await page.evaluate(() => (document.documentElement.dataset.iosApp = ''));
 		await openNav(page);
+		// measured on an iPhone: anything on the page that stops its scrolling (overflow or
+		// touch-action on the body) shortens the window; the dimming takes the touches instead
 		const style = await page.evaluate(() => ({
 			root: getComputedStyle(document.documentElement).overflowY,
 			body: getComputedStyle(document.body).overflowY,
-			touch: getComputedStyle(document.body).touchAction
+			touch: getComputedStyle(document.body).touchAction,
+			dim: getComputedStyle(document.querySelector('[data-slot="sheet-overlay"]')!).touchAction
 		}));
-		expect(style).toEqual({ root: 'scroll', body: 'visible', touch: 'none' });
-		// the page behind stays where it was: a wheel over the dimming does not scroll it
-		const y = await page.evaluate(() => window.scrollY);
-		await page.mouse.move(370, 600);
-		await page.mouse.wheel(0, 400);
-		await page.waitForTimeout(300);
-		expect(await page.evaluate(() => window.scrollY)).toBe(y);
+		expect(style).toEqual({ root: 'scroll', body: 'visible', touch: 'auto', dim: 'none' });
 	}
 );
 

@@ -4,6 +4,12 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.36.1] - 2026-12-21
+
+### Düzeltilenler
+
+- iPhone'a kurulan panelde menü açılınca altta kalan siyah şerit. Telefonda ölçüldü: menü açılırken sayfanın kaydırması kilitlendiğinde iOS pencereyi durum çubuğu kadar kısaltıyordu (956 yerine 894 piksel). Menü açıkken sayfanın kendisine artık dokunulmuyor; arkadaki sayfanın kaymasını menünün karartması engelliyor.
+
 ## [1.36.0] - 2026-12-21
 
 Bu sürüm, veritabanlarının ve yedeklerin eksiksiz geri gelmesini sağlar.
