@@ -4642,5 +4642,9 @@
 	"backup_pause_remove_label": "{name} listeden çıkar",
 	"backup_pause_gone": "Bulunamadı",
 	"backup_pause_error_none": "Eklenecek öğe seçin.",
-	"list_and_more": "{list} ve {count} tane daha"
+	"list_and_more": "{list} ve {count} tane daha",
+	"notif_event_backup_restart": "Yedekten sonra başlatılamayanlar",
+	"event_backup_restart_failed": "Yedek için durdurulan {names} yeniden başlatılamadı",
+	"event_backup_restart_failed_body": "Panel 1, 2, 5, 10, 30 dakika sonra, sonra saatte bir yeniden dener. Kendiliğinden düzelmezse günlüğe bakıp elle başlatın.",
+	"event_backup_restart_ok": "Yedek için durdurulanların hepsi yeniden çalışıyor"
 }

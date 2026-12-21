@@ -51,6 +51,7 @@ export const eventKindLabels: Record<EventKind, () => string> = {
 	'cert.failed': m.notif_event_cert_failed,
 	'deploy.finished': m.notif_event_deploy_finished,
 	'deploy.recovery': m.notif_event_deploy_recovery,
+	'backup.restart': m.notif_event_backup_restart,
 	'backup.finished': m.notif_event_backup_finished,
 	'security.updates': m.notif_event_security_updates,
 	'update.available': m.notif_event_update_available,

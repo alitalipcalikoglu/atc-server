@@ -4642,5 +4642,9 @@
 	"backup_pause_remove_label": "Take {name} off the list",
 	"backup_pause_gone": "Not found",
 	"backup_pause_error_none": "Choose something to add.",
-	"list_and_more": "{list} and {count} more"
+	"list_and_more": "{list} and {count} more",
+	"notif_event_backup_restart": "Not started after a backup",
+	"event_backup_restart_failed": "{names}, stopped for a backup, could not be started again",
+	"event_backup_restart_failed_body": "The panel tries again after 1, 2, 5, 10 and 30 minutes, then every hour. If it does not come right by itself, read the log and start it by hand.",
+	"event_backup_restart_ok": "Everything stopped for a backup runs again"
 }

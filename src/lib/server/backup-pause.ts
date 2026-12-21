@@ -15,6 +15,8 @@ import { decryptSecret } from '#lib/server/crypto.js';
 import { listStacks } from '#lib/server/stacks.js';
 import { log } from '#lib/server/log.js';
 import { deleteSetting, getSetting, setSetting, type SettingValue } from '#lib/server/settings.js';
+import { fire, resolve } from '#lib/server/notify/events.js';
+import { say } from '#lib/server/notify/text.js';
 
 const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 /** Nothing stays stopped longer, however slow the repository is. */
@@ -65,8 +67,12 @@ async function startAgain(held: Stopped, { db = getDb(), agent: a = agent, emit 
 			if (fake()) return fakeSetProcess(name, 'online');
 			await a.call('pm2.action', { name, action: 'restart' }, { timeoutMs: 60_000 });
 		});
-	if (failed.length === 0) deleteSetting('backup_paused', db);
-	else
+	if (failed.length === 0) {
+		deleteSetting('backup_paused', db);
+		if (retry.told)
+			resolve('backup.restart', RESTART_KEY, { title: say('backup_restart_ok') }, { db });
+		retry.told = false;
+	} else
 		setSetting(
 			'backup_paused',
 			{
@@ -76,7 +82,67 @@ async function startAgain(held: Stopped, { db = getDb(), agent: a = agent, emit 
 			},
 			db
 		);
+	if (failed.length > 0) {
+		// a lasting alert, once: the tries after it only say when all runs again
+		if (!retry.told)
+			fire(
+				'backup.restart',
+				RESTART_KEY,
+				{
+					severity: 'critical',
+					title: say('backup_restart_failed', { names: failed.join(', ') }),
+					body: say('backup_restart_failed_body'),
+					data: { names: failed }
+				},
+				{ db }
+			);
+		retry.told = true;
+		tryAgainLater({ db, agent: a, emit });
+	}
 	return failed;
+}
+
+const RESTART_KEY = 'pause';
+/** Seconds between the tries to start what a backup stopped and could not start again. */
+const RETRY_WAITS = [60, 120, 300, 600, 1800, 3600];
+export const restartWaitMs = (attempt: number): number =>
+	RETRY_WAITS[Math.min(attempt, RETRY_WAITS.length - 1)] * 1000;
+const retry: { timer: ReturnType<typeof setTimeout> | null; attempt: number; told: boolean } = {
+	timer: null,
+	attempt: 0,
+	told: false
+};
+
+/**
+ * One more try later, then longer and longer apart: a container whose image or disk was missing a
+ * moment ago often comes back, and nobody may be looking at the panel for hours.
+ */
+function tryAgainLater(deps: Deps): void {
+	if (retry.timer) return;
+	const wait = restartWaitMs(retry.attempt);
+	retry.attempt++;
+	retry.timer = setTimeout(() => {
+		retry.timer = null;
+		const held = getSetting('backup_paused', deps.db ?? getDb());
+		if (!held) {
+			retry.attempt = 0;
+			return;
+		}
+		void startAgain(held, deps)
+			.then((failed) => {
+				if (failed.length === 0) retry.attempt = 0;
+			})
+			.catch((err: unknown) => log.error({ err }, 'backup: trying to start again failed'));
+	}, wait);
+	retry.timer.unref();
+}
+
+/** Tests: forgets the tries under way. */
+export function resetRestartTries(): void {
+	if (retry.timer) clearTimeout(retry.timer);
+	retry.timer = null;
+	retry.attempt = 0;
+	retry.told = false;
 }
 
 /**
@@ -89,7 +155,13 @@ export async function pause(
 	deps: Deps = {}
 ): Promise<{ end: () => Promise<Ended>; cut: () => boolean }> {
 	const { db = getDb(), agent: a = agent, emit = () => undefined, now = () => new Date() } = deps;
-	const held: Stopped = { since: now().toISOString(), processes: [], containers: [] };
+	// what an earlier backup could not start again stays on the list: this one's end tries it too
+	const left = getSetting('backup_paused', db);
+	const held: Stopped = {
+		since: now().toISOString(),
+		processes: [...(left?.processes ?? [])],
+		containers: [...(left?.containers ?? [])]
+	};
 	// written before each stop: the panel may end at any moment
 	const note = () => {
 		setSetting('backup_paused', held, db);

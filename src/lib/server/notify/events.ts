@@ -195,6 +195,7 @@ const LASTING: EventKind[] = [
 	'cert.late',
 	'cert.failed',
 	'backup.missed',
+	'backup.restart',
 	'deploy.recovery',
 	'db.integrity',
 	'schedule.failed'
