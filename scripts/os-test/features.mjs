@@ -266,6 +266,8 @@ const before = {
 			await site(p.id, { kind: 'app', appId: id });
 			await shows(`${p.id}.test`, p.text);
 		}
+		// the apps have their copies: the server goes, so nothing of it is left at the end
+		sh('docker rm -fv os-gitea');
 	},
 	'docker stack': async () => {
 		const { jobId } = await action('/docker?/createStack', { name: 'os-stack', compose: STACK });

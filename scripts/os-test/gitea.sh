@@ -44,6 +44,7 @@ token=$(docker exec -u git "$name" gitea admin user generate-access-token --user
 api() {
 	curl -sf --cacert certs/ca.pem -H "authorization: token $token" -H 'content-type: application/json' "$@"
 }
+# LFS asks with the user and token of the address, not with the header git sends
 g() { git -c "http.extraHeader=Authorization: token $token" -c "http.sslCAInfo=$work/certs/ca.pem" "$@"; }
 # <repo>: a private repository of the folder of the same name, its git already made by the caller
 publish() {
@@ -51,7 +52,7 @@ publish() {
 		-d "{\"name\":\"$1\",\"private\":true,\"default_branch\":\"main\"}" >/dev/null
 	# a submodule is only in the index: its folder is not there to add
 	(cd "$1" && git add -A -- . ':(exclude)lib' && git -c user.name=os -c user.email=os@example.test commit -qm start \
-		&& g push -q "https://$host:$port/os/$1.git" main)
+		&& g push -q "https://os:$token@$host:$port/os/$1.git" main)
 }
 # <text> <name>: an app that answers on its port with the text
 server() {
