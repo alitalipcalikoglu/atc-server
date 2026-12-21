@@ -59,7 +59,8 @@ jobs:
             bash scripts/wait-health.sh
             # over a budget or not, the numbers are what is compared
             sudo "$(command -v node)" scripts/resource-budget.mjs --seconds 60 --json > "$RUNNER_TEMP/idle.out" || true
-            tail -1 "$RUNNER_TEMP/idle.out" > "perf/idle-$v.json"
+            cat "$RUNNER_TEMP/idle.out"
+            grep '^{' "$RUNNER_TEMP/idle.out" | tail -1 > "perf/idle-$v.json"
             for r in $(seq 1 "$ROUNDS"); do
               sudo "$(command -v node)" scripts/soak.mjs --minutes 3 --workers 10 --streams 5 --temp-user --json "perf/soak-$v-$r.json" || true
             done
