@@ -211,7 +211,7 @@ preflight() { # preflight <release dir>
 	port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 	mapfile -t envs < <(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$CONF_DIR/panel.env")
 	(cd "$1" && exec runuser -u "$PANEL_USER" -- env "${envs[@]}" DATABASE_URL="$dir/panel.db" DATA_DIR="$dir" \
-		PORT="$port" HOST=127.0.0.1 ATC_PREFLIGHT=1 "$APP_DIR/runtime/node/bin/node" --max-old-space-size=256 \
+		PORT="$port" HOST=127.0.0.1 ATC_PREFLIGHT=1 "$APP_DIR/runtime/node/bin/node" --max-old-space-size=256 --use-system-ca \
 		server/index.mjs) >"$dir/log" 2>&1 &
 	pid=$!
 	for _ in $(seq 1 60); do

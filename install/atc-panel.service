@@ -12,7 +12,9 @@ EnvironmentFile=/etc/atc-server/panel.env
 WorkingDirectory=/opt/atc-server/current
 # V8 sizes its heap from the machine's memory and collects lazily on a big server: under load the
 # panel then held 550 MB that it did not need. A cap keeps the heap close to what is in use.
-ExecStart=/opt/atc-server/runtime/node/bin/node --max-old-space-size=256 server/index.mjs
+# --use-system-ca: a Git server of one's own with a certificate of the company's authority is
+# trusted when the system trusts it, as git itself does
+ExecStart=/opt/atc-server/runtime/node/bin/node --max-old-space-size=256 --use-system-ca server/index.mjs
 Restart=always
 RestartSec=2
 NoNewPrivileges=yes

@@ -95,3 +95,15 @@ test('install.sh takes the files of a public release from outside the API', () =
 	assert.deepEqual(urls(''), at('https://github.com'));
 	assert.deepEqual(urls('1'), at('https://api.github.com'));
 });
+
+// regression: a Git server of one's own with a certificate of the company's authority (trusted by the
+// system, so git clones from it) was refused by the panel's API calls: Node read its bundled list only
+test('the panel trusts the certificate authorities the system trusts', () => {
+	const unit = readFileSync(
+		join(dirname(fileURLToPath(import.meta.url)), '../install/atc-panel.service'),
+		'utf8'
+	);
+	assert.match(unit, /^ExecStart=\S+node .*--use-system-ca .*server\/index\.mjs$/m);
+	// the trial start before the switch runs the same way
+	assert.match(install, /node" --max-old-space-size=256 --use-system-ca \\\n\t+server\/index\.mjs/);
+});
