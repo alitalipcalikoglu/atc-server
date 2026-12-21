@@ -41,7 +41,7 @@ import {
 import { fakeRestic } from './backup-fake.js';
 import { listRepos } from './backup-repos.js';
 import { getPlan } from './backups.js';
-import { resetJobs } from './jobs.js';
+import { listJobs, resetJobs } from './jobs.js';
 import { stopScheduler } from './scheduler.js';
 
 function event(fields: Record<string, string> = {}) {
@@ -59,7 +59,14 @@ afterAll(() => rmSync(state.dir, { recursive: true, force: true }));
 
 const repoId = () => listRepos(state.db!)[0].id;
 const snapshots = () => Object.values(fakeRestic().repos).flatMap((r) => r.snapshots);
-const settle = () => new Promise((r) => setTimeout(r, 120));
+/** Until no job runs: a fixed wait gave a busy machine too little time for a backup (flaky). */
+const settle = () =>
+	vi.waitFor(
+		() => {
+			if (listJobs().some((j) => j.status === 'running')) throw new Error('a job still runs');
+		},
+		{ timeout: 10_000, interval: 10 }
+	);
 const local = (password = 'correct-horse-battery') => ({
 	path: '/srv/backups/restic',
 	password
