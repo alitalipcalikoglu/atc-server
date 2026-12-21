@@ -764,7 +764,15 @@ async function recreateContainer(
 		db.update(database).set({ volume }).where(eq(database.id, row.id)).run();
 	}
 	const create = () => createContainerOf(a, { ...next, volume }, secrets, path, opts);
-	const r = await swapContainer(a, { name: row.containerName, state: current.state }, create, emit);
+	const r = await swapContainer(
+		a,
+		{ name: row.containerName, state: current.state },
+		create,
+		emit,
+		{
+			db
+		}
+	);
 	emit(`started ${next.containerName} (${r.id})`);
 }
 

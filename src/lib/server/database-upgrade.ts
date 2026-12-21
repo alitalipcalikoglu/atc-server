@@ -4,7 +4,13 @@
 // password do not change: whatever is connected finds the new version where the old one was.
 import { eq } from 'drizzle-orm';
 import { encryptSecret } from '#lib/server/crypto.js';
-import { swapContainer, UPGRADE_FROM, UPGRADE_TO } from '#lib/server/container-swap.js';
+import {
+	endSwap,
+	swapContainer,
+	UPGRADE_FROM,
+	UPGRADE_TO,
+	type Upgrade
+} from '#lib/server/container-swap.js';
 import {
 	answers,
 	createContainerOf,
@@ -12,6 +18,7 @@ import {
 	dataPathIn,
 	dataVolume,
 	dumpDatabase,
+	getDatabase,
 	pullWithProgress,
 	restoreDatabase,
 	secretsOf,
@@ -27,6 +34,7 @@ import { fakeAddManaged, fakeRemoveManaged } from '#lib/server/docker.js';
 import { follow, startJob, type Job } from '#lib/server/jobs.js';
 import { dataPathOf, engineRepo, ENGINES, imageVersion, pgMajorOf } from '#lib/databases.js';
 import * as m from '#lib/paraglide/messages.js';
+import { log } from '#lib/server/log.js';
 
 const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 const SLOW = { timeoutMs: 120_000 };
@@ -58,20 +66,36 @@ function keepOld(row: DatabaseRow, volume: string, db: Db): DatabaseRow {
 	return { ...made, ...own };
 }
 
+/** The row names the new version and volume; the old data becomes a database of its own. */
+function saveUpgrade(row: DatabaseRow, u: Upgrade, db: Db): DatabaseRow {
+	return db.transaction((tx) => {
+		const old = keepOld(row, u.oldVolume, tx as unknown as Db);
+		tx.update(database)
+			.set({ image: u.image, volume: u.volume, updatedAt: new Date().toISOString() })
+			.where(eq(database.id, row.id))
+			.run();
+		return old;
+	});
+}
+
+/** Panel start: a version change whose new container runs, but whose row was not saved yet. */
+export function finishUpgrade(u: Upgrade, db: Db = getDb()): void {
+	const row = getDatabase(u.database, db);
+	if (!row || row.volume === u.volume) return;
+	const old = saveUpgrade(row, u, db);
+	log.warn(
+		{ database: row.id, keptAs: old.id },
+		'database: an interrupted version change was finished'
+	);
+}
+
 export function changeVersion(row: DatabaseRow, version: string, deps: Deps = {}): Job {
 	const db = deps.db ?? getDb();
 	const a = deps.agent ?? agent;
 	const volume = `${volumeFor(row.id)}-${Date.now().toString(36)}`;
 	const next: DatabaseRow = { ...row, image: `${engineRepo(row.engine)}:${version}`, volume };
 	const save = (oldVolume: string): DatabaseRow =>
-		db.transaction((tx) => {
-			const old = keepOld(row, oldVolume, tx as unknown as Db);
-			tx.update(database)
-				.set({ image: next.image, volume, updatedAt: new Date().toISOString() })
-				.where(eq(database.id, row.id))
-				.run();
-			return old;
-		});
+		saveUpgrade(row, { database: row.id, image: next.image, volume, oldVolume }, db);
 	return startJob(
 		updateJobKind(row.id),
 		async (emit) => {
@@ -163,7 +187,10 @@ export function changeVersion(row: DatabaseRow, version: string, deps: Deps = {}
 						throw new Error(`${next.image} does not answer`);
 					return made;
 				};
-				await swapContainer(a, { name: row.containerName, state: current.state }, create, emit);
+				await swapContainer(a, { name: row.containerName, state: current.state }, create, emit, {
+					db,
+					upgrade: { database: row.id, image: next.image, volume, oldVolume }
+				});
 				loaded = true;
 			} finally {
 				if (!loaded) {
@@ -174,6 +201,8 @@ export function changeVersion(row: DatabaseRow, version: string, deps: Deps = {}
 				}
 			}
 			const old = save(oldVolume);
+			// the row is saved: a stop of the panel from here on has nothing to put right
+			await endSwap(row.containerName, db);
 			// only there to be started when somebody wants to look at it; it can be made again
 			await createContainerOf(a, old, secrets, oldPath, { start: false }).catch((e: unknown) =>
 				emit(`${old.containerName}: ${e instanceof Error ? e.message : String(e)}`)

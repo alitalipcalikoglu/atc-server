@@ -161,6 +161,26 @@ export const settingSchemas = {
 			})
 			.nullable()
 	}),
+	/**
+	 * Container replacements under way: the old one set aside under `aside`. Left over after a stop
+	 * of the panel, each is finished or undone when it starts; containers not listed are not touched.
+	 */
+	container_swaps: z.array(
+		z.object({
+			name: z.string(),
+			aside: z.string(),
+			start: z.boolean(),
+			/** A database moving to another version: its row changes once the new container runs. */
+			upgrade: z
+				.object({
+					database: z.string(),
+					image: z.string(),
+					volume: z.string(),
+					oldVolume: z.string()
+				})
+				.optional()
+		})
+	),
 	/** What a running backup has stopped; left over, the panel starts it again when it starts. */
 	backup_paused: z.object({
 		since: z.string(),

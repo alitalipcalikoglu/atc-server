@@ -15,7 +15,8 @@ vi.mock('#lib/server/config.js', async (importActual) => {
 
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { recoverSwaps } from '#lib/server/container-swap.js';
-import { changeVersion } from '#lib/server/database-upgrade.js';
+import { setSetting } from '#lib/server/settings.js';
+import { changeVersion, finishUpgrade } from '#lib/server/database-upgrade.js';
 import {
 	connectionInfo,
 	createDatabase,
@@ -239,8 +240,27 @@ describe.skipIf(!ready)('versions and lost containers of databases', () => {
 					: r;
 			}
 		} as unknown as AgentLike;
-		expect(await recoverSwaps(own)).toBe(3);
+		// what the version change wrote down before it began
+		setSetting(
+			'container_swaps',
+			[
+				{
+					name: row.containerName,
+					aside: `${row.containerName}-atc-old-17`,
+					start: true,
+					upgrade: {
+						database: row.id,
+						image: 'postgres:19-alpine',
+						volume: `${PREFIX}never-filled`,
+						oldVolume: row.volume
+					}
+				}
+			],
+			db
+		);
+		expect(await recoverSwaps(own, { db, finishUpgrade: (u) => finishUpgrade(u, db) })).toBe(1);
 		expect(names()).toContain(`${row.containerName} running`);
+		expect(getDatabase(row.id, db)?.volume).toBe(row.volume);
 		expect(names().join()).not.toMatch(/upgrade|atc-old/);
 	});
 
