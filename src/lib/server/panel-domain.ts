@@ -135,7 +135,9 @@ async function changeAddress(
 	try {
 		await a.call('panel.config.set', { domain, tls, fallbackHost }, { timeoutMs: 15_000 });
 	} catch (e) {
-		return back(e, false);
+		// review: the agent may have written it and only its answer was lost: the old address is
+		// written again too (the same write twice changes nothing)
+		return back(e, true);
 	}
 	const wasLeaving = leaving;
 	leaving = current.tls && !tls;

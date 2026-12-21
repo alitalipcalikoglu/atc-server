@@ -1051,7 +1051,9 @@ export const ops = {
 			matches: z.array(
 				z.object({ path: z.string(), type: z.enum(['file', 'dir', 'symlink', 'other']) })
 			),
-			truncated: z.boolean()
+			truncated: z.boolean(),
+			/** Folders that could not be read, or the walk ended in an error: matches may be missing. */
+			incomplete: z.boolean().default(false)
 		})
 	},
 	// ---- docker (Engine API over /var/run/docker.sock; root-only, never exposed to users) ---------

@@ -34,6 +34,7 @@ import {
 	type SiteRow
 } from '#lib/server/sites.js';
 import * as m from '#lib/paraglide/messages.js';
+import { rowHashes } from '#lib/server/undo-merge.js';
 
 type Target = 'app' | 'site';
 /**
@@ -72,9 +73,20 @@ async function replaceDeploys(
 	);
 }
 
-/** The journal's step: the release records set aside come back, the restore's go. */
-export function deploysBack(kind: Target, id: string, aside: string, db: Db): void {
+/**
+ * The journal's step: the release records set aside come back, the restore's go. Marked done in
+ * the same transaction (`done`): a second run would take the ones that came back for the
+ * restore's and delete them.
+ */
+export function deploysBack(
+	kind: Target,
+	id: string,
+	aside: string,
+	db: Db,
+	done: () => void = () => undefined
+): void {
 	db.transaction((tx) => {
+		done();
 		tx.delete(deploy)
 			.where(and(eq(deploy.targetKind, kind), eq(deploy.targetId, id)))
 			.run();
@@ -104,6 +116,16 @@ const liveDeploy = (kind: Target, id: string, releaseDir: string | null, db: Db)
 				.all();
 
 /**
+ * Columns the restore's own later steps write (a deploy, a container made again): they say what the
+ * restore put in place, so taking it back always puts the old value back.
+ */
+const FOLLOW_THE_RESTORE = {
+	app: ['currentRelease', 'healthCode', 'updatedAt'],
+	site: ['upstream', 'updatedAt'],
+	database: ['image', 'volume', 'status', 'updatedAt']
+} as const;
+
+/**
  * Writes a record whether it exists or not, without breaking the links that point at it. The step
  * that takes it back is written down first: a panel that ends between the two leaves no change the
  * journal does not know.
@@ -120,11 +142,13 @@ export async function putRow<T extends { id: string }>(
 	current: T | undefined,
 	next: T
 ): Promise<void> {
-	await undo.add(
-		label,
-		{ op: 'row', table: write.table, id: next.id, before: current ?? null },
-		() => (current ? write.update(current) : write.remove(next.id))
-	);
+	await undo.add(label, {
+		op: 'row',
+		table: write.table,
+		id: next.id,
+		before: current ?? null,
+		wrote: rowHashes(next, FOLLOW_THE_RESTORE[write.table])
+	});
 	if (current) write.update(next);
 	else write.insert(next);
 }

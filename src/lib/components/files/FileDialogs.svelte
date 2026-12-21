@@ -90,6 +90,7 @@
 	});
 	let results = $state.raw<SearchResult[] | null>(null);
 	let truncated = $state(false);
+	let incomplete = $state(false);
 
 	// every opening starts from the entry's current values
 	$effect(() => {
@@ -99,6 +100,7 @@
 			const e = a.entry;
 			results = null;
 			truncated = false;
+			incomplete = false;
 			vals.dest =
 				(a.kind === 'move' || a.kind === 'copy') && e
 					? parentPath(e.path)
@@ -415,6 +417,7 @@
 		onsuccess={(data: Data) => {
 			results = data.results as SearchResult[];
 			truncated = Boolean(data.truncated);
+			incomplete = Boolean(data.incomplete);
 		}}
 	>
 		{#snippet children(errors: Record<string, string>)}
@@ -436,6 +439,9 @@
 					</Muted>
 					{#if truncated}
 						<Muted>{m.files_search_truncated()}</Muted>
+					{/if}
+					{#if incomplete}
+						<Muted>{m.files_search_incomplete()}</Muted>
 					{/if}
 					<ul class="max-h-64 min-w-0 overflow-auto">
 						{#each results as r (r.path)}

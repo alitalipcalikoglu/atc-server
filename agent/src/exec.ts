@@ -113,10 +113,16 @@ export function exec(
 	});
 }
 
+/** After SIGTERM a command has this long to end, then it is killed; then it is let go. */
+export const EXEC_KILL_GRACE_MS = 5000;
+
 /**
  * Runs a long command line by line; resolves with the exit code, also after a timeout or an abort.
  * `onLine` returning false ends the command (it has said enough). `separator` `\0` reads records a
- * name with a line break in it cannot split (`find -printf '%p\0'`).
+ * name with a line break in it cannot split (`find -printf '%p\0'`). `onError`: the lines of
+ * stderr, apart from the records (without it they are read as records too). Ending it sends
+ * SIGTERM, SIGKILL after EXEC_KILL_GRACE_MS, and after as long again the promise resolves with -1
+ * whatever the process does (one stuck in the kernel on a dead disk cannot be killed).
  */
 export function execLines(
 	cmd: string,
@@ -125,12 +131,16 @@ export function execLines(
 		timeoutMs: number;
 		signal: AbortSignal;
 		onLine: (line: string) => boolean | void;
+		onError?: (line: string) => void;
+		/** Tests: a shorter wait than EXEC_KILL_GRACE_MS. */
+		graceMs?: number;
 		env?: Record<string, string>;
 		worker?: WorkerOptions;
 		separator?: '\n' | '\0';
 	}
 ): Promise<number> {
 	const sep = opts.separator ?? '\n';
+	const grace = opts.graceMs ?? EXEC_KILL_GRACE_MS;
 	const run = opts.worker ? asWorker(cmd, args, opts.worker) : { cmd, args };
 	return new Promise((resolve, reject) => {
 		const child = spawn(run.cmd, run.args, {
@@ -138,16 +148,40 @@ export function execLines(
 			stdio: ['ignore', 'pipe', 'pipe'],
 			detached: true
 		});
-		const kill = () => {
+		let settled = false;
+		const timers: NodeJS.Timeout[] = [];
+		const signalGroup = (sig: NodeJS.Signals) => {
 			try {
-				if (child.pid) process.kill(-child.pid, 'SIGTERM');
+				if (child.pid) process.kill(-child.pid, sig);
 			} catch {
 				/* already gone */
 			}
 		};
-		const timer = setTimeout(kill, opts.timeoutMs);
+		let killing = false;
+		const kill = () => {
+			if (killing || settled) return;
+			killing = true;
+			signalGroup('SIGTERM');
+			timers.push(
+				setTimeout(() => {
+					signalGroup('SIGKILL');
+					timers.push(
+						setTimeout(() => {
+							if (settled) return;
+							child.stdout.destroy();
+							child.stderr.destroy();
+							child.unref();
+							settle();
+							resolve(-1);
+						}, grace)
+					);
+				}, grace)
+			);
+		};
+		timers.push(setTimeout(kill, opts.timeoutMs));
 		const settle = () => {
-			clearTimeout(timer);
+			settled = true;
+			for (const t of timers) clearTimeout(t);
 			opts.signal.removeEventListener('abort', kill);
 		};
 		opts.signal.addEventListener('abort', kill, { once: true });
@@ -159,24 +193,35 @@ export function execLines(
 				kill();
 			}
 		};
-		for (const s of [child.stdout, child.stderr]) {
+		const read = (
+			s: NodeJS.ReadableStream & { setEncoding: (e: BufferEncoding) => void },
+			each: (t: string) => void,
+			by: string
+		) => {
 			let buf = '';
 			s.setEncoding('utf8');
 			s.on('data', (c: string) => {
 				buf += c;
 				let nl: number;
-				while ((nl = buf.indexOf(sep)) >= 0) {
-					line(buf.slice(0, nl));
+				while ((nl = buf.indexOf(by)) >= 0) {
+					each(buf.slice(0, nl));
 					buf = buf.slice(nl + 1);
 				}
 			});
-			s.on('end', () => buf && line(buf));
-		}
+			s.on('end', () => buf && each(buf));
+		};
+		read(child.stdout, line, sep);
+		if (opts.onError) {
+			const onError = opts.onError;
+			read(child.stderr, (t) => t && onError(t.replace(/\r$/, '')), '\n');
+		} else read(child.stderr, line, sep);
 		child.on('error', (e) => {
+			if (settled) return;
 			settle();
 			reject(new AgentError('exec_failed', `${cmd}: ${e.message}`));
 		});
 		child.on('close', (code) => {
+			if (settled) return;
 			settle();
 			resolve(code ?? 1);
 		});

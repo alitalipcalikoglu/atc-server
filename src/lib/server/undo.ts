@@ -11,8 +11,12 @@ export type { JournalStep, UndoStep } from '#lib/server/undo-steps.js';
  */
 export type UndoJournal = { save: (steps: JournalStep[]) => void; saved: () => Promise<void> };
 
-/** How a journal step is taken back: the same code at the next start (restore-journal.ts). */
-export type StepRunner = (step: JournalStep) => Promise<unknown>;
+/**
+ * How a journal step is taken back: the same code at the next start (restore-journal.ts). A step
+ * that changes the panel's records calls `done` inside that change's transaction: the change and
+ * the mark that it was made are on the disk together, or neither is.
+ */
+export type StepRunner = (step: JournalStep, done: () => void) => Promise<unknown>;
 
 export class Undo {
 	private steps: { label: string; run: (() => unknown) | null; step: UndoStep }[] = [];
@@ -71,11 +75,13 @@ export class Undo {
 		const failed: string[] = [];
 		const all = this.steps.splice(0);
 		const done = new Set<number>();
-		const write = async () => {
-			if (!this.journal) return;
-			this.journal.save(
+		const save = () =>
+			this.journal?.save(
 				all.map((x, i) => ({ label: x.label, ...x.step, ...(done.has(i) ? { done: true } : {}) }))
 			);
+		const write = async () => {
+			if (!this.journal) return;
+			save();
 			await this.journal.saved();
 		};
 		const waiting = (from: number, why: string) => {
@@ -86,7 +92,11 @@ export class Undo {
 			emit(`-- undo: ${step.label}`);
 			try {
 				if (step.run) await step.run();
-				else if (this.runner) await this.runner({ label: step.label, ...step.step });
+				else if (this.runner)
+					await this.runner({ label: step.label, ...step.step }, () => {
+						done.add(i);
+						save();
+					});
 				else throw new Error('no way to take this step back');
 			} catch (e) {
 				const line = `${step.label}: ${e instanceof Error ? e.message : String(e)}`;
@@ -102,6 +112,9 @@ export class Undo {
 			);
 			if (unwritten !== null) {
 				emit(`!! journal: ${unwritten}`);
+				// review: after the last step nothing else waits, and the take-back looked whole; the
+				// journal on the disk still has this step to do
+				failed.push(`${step.label}: the journal could not be written (${unwritten})`);
 				waiting(i - 1, `waits, the journal could not be written (${unwritten})`);
 				break;
 			}

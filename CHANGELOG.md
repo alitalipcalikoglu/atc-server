@@ -2,6 +2,32 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.47.0] - 2026-12-22
+
+### Önemli
+
+- Saklama politikası artık yedek setlerini, yedek geçmişi temizlense de bir arada tanıyor. Geçmiş temizlendikten sonra ayrı ayrı saklanmış eski parçalar, ilk yedekte bütün setler hâlinde değerlendirilir; politikanın tutmadığı setler bütün parçalarıyla silinir.
+
+### Düzeltilenler
+
+- Yedek geçmişi temizlendiğinde ya da gece bakımı eski kayıtları sildiğinde saklama politikası bir yedeğin parçalarını yine ayrı ayrı değerlendiriyordu. Artık bir yedeğin hangi parçalardan oluştuğu geçmişten ayrı tutuluyor; panelin kaydı yoksa yedeğin depodaki kendi listesi okunuyor. Güncelleyin.
+- Silme yarıda kesilirse bir yedeğin bir kısmı depoda kimliksiz kalabiliyordu. Artık yedeğin dosya kopyası en son siliniyor; bir sonraki saklama işi yarım kalanı tamamlıyor.
+- Saklama politikası bir günün, haftanın ya da ayın yedeği olarak uyarılı bir yedeği seçip aynı dönemin sağlam yedeğini silebiliyordu. Artık her dönemde önce sağlam yedek tutuluyor.
+- Parça listesi kaybolan yeni bir yedekte, daha eski listeler de silinmişse geri yükleme parçaları yine zamana bakarak tahmin edebiliyordu. Artık yedeğin dosya kopyası listesi olduğunu kendisi söylüyor ve geri yükleme tahmin etmiyor.
+- Geri alma, sürüm kayıtlarını geri getirdikten sonra panel kapanırsa açılışta aynı adımı yeniden çalıştırıp geri gelmiş kayıtları silebiliyordu. Artık kayıtları değiştiren her adım, tamamlandığı bilgisiyle aynı veritabanı işleminde yazılıyor.
+- Geri yüklemenin yazdığı bir kaydı başka bir yönetici sonradan değiştirirse, geri alma bu değişikliği eski değerle eziyordu. Artık sonradan değiştirilen alanlar korunuyor ve günlükte adıyla yazılıyor.
+- Geri almanın son adımından sonra günlük yazılamazsa geri alma başarılı görünüyordu. Artık bu durum hata olarak bildiriliyor.
+- Docker geri yüklemesi geri alınırken eski kapsayıcı, etiketin o anki imajıyla yeniden oluşturuluyordu; imaj deposuna ulaşılamazsa geri alma duruyordu. Artık kapsayıcı, sunucuda duruyorsa çalıştırdığı imajın kendisiyle oluşturuluyor.
+- Birden fazla birimi olan bir Docker geri yüklemesinin geri alınması yarıda kesilirse açılıştaki ikinci deneme başarısız oluyordu. Artık kalan birimler yerinde dolduruluyor ve adım güvenle tekrar çalışıyor.
+- Panel adresi değiştirilirken sunucunun yanıtı kaybolursa yapılandırma yeni adreste kalabiliyordu. Artık eski adres her durumda yeniden yazılıyor.
+- Panelin kaydı olmayan büyük bir depoda Yedekler ekranındaki kopyalar sekmesi, depodan çok sayıda listeyi aynı anda okumaya çalışıyordu. Artık en çok ikisi aynı anda okunuyor; ekran en fazla birkaç saniye bekliyor.
+- Dosya araması okunamayan klasörleri sessizce atlıyordu. Artık sonuçların eksik olabileceği söyleniyor. Kapanmayan bir arama da birkaç saniye içinde zorla sonlandırılıyor ve sırayı tutmuyor.
+- Genel aramada (Ctrl+K) Türkçe karakterli bir metin, 500'den fazla kaydı olan sunucularda var olan bir kaydı bulamayabiliyordu. Artık her arama veritabanında Türkçe harflere uygun yapılıyor.
+
+### Güvenlik
+
+- Docker geri yüklemesi sürerken eski kapsayıcının ortam değişkenleri (parolalar, erişim anahtarları) panel veritabanına açık hâlleriyle yazılıyordu. Artık panelin anahtarıyla şifrelenerek yazılıyor. Güncelleyin.
+
 ## [1.46.0] - 2026-12-21
 
 ### Önemli

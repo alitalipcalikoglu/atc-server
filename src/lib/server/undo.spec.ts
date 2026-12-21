@@ -59,9 +59,38 @@ describe('taking back', () => {
 		const failed = await undo.rollback(() => undefined);
 		expect(ran).toEqual(['third']);
 		expect(failed).toEqual([
+			'third: the journal could not be written (disk full)',
 			'second: waits, the journal could not be written (disk full)',
 			'first: waits, the journal could not be written (disk full)'
 		]);
+	});
+
+	// review: when the journal could not be written after the last step, nothing else waited and the
+	// take-back came back without a failure
+	it('counts a journal that cannot be written after the last step as a failure', async () => {
+		let writes = 0;
+		const undo = new Undo({
+			save: () => undefined,
+			saved: () => (++writes === 2 ? Promise.reject(new Error('disk full')) : Promise.resolve())
+		});
+		await undo.add('only', { op: 'remove', path: '/only' }, () => undefined);
+		expect(await undo.rollback(() => undefined)).toEqual([
+			'only: the journal could not be written (disk full)'
+		]);
+	});
+
+	// review: a step that writes records was written down as done only after them: a cut between the
+	// two ran it again at the next start
+	it('lets a step write itself down as done together with its change', async () => {
+		const j = journal();
+		const undo = new Undo(j, (_step, done) => {
+			done();
+			return Promise.resolve();
+		});
+		await undo.add('records', { op: 'remove', path: '/a' });
+		const before = j.saves.length;
+		await undo.rollback(() => undefined);
+		expect(j.saves[before]?.map((s) => s.done)).toEqual([true]);
 	});
 
 	// review: a change could start before the step that takes it back was on the disk

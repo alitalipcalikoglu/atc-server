@@ -2,6 +2,7 @@
 import { and, asc, or, sql, type SQL } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { SEARCH_KINDS, searchItems, type SearchItem } from '#lib/search-pages.js';
+import { foldText } from '#lib/fold.js';
 import { Cached } from './cache.js';
 import { getDb, type Db } from './db/index.js';
 import { app, database, site, stack } from './db/schema.js';
@@ -18,20 +19,17 @@ type Containers = () => Promise<readonly { id: string; name: string; image: stri
 /** Typing asks again and again: the engine is asked at most every few seconds. */
 const containerNames = new Cached('search.containers', ['docker'], 5000, () => listContainers());
 
-const PLAIN = /^[\x20-\x7e]*$/;
 /**
- * The rows that may match `query`, read by SQLite. For plain text the words are looked for there
- * (SQLite lowers ASCII letters only, as foldText does them); a row with other letters is always
- * read, since only foldText can tell whether "Izleme" finds "İzleme". The last word is
- * searchItems'.
+ * The rows that hold every word of `query` in one of `columns`, as searchItems matches them, read by
+ * SQLite with the search's own folding (`atc_fold`, foldText): "izleme" finds "İzleme" there too,
+ * and the row limit counts rows that match. Review: other letters
+ * than ASCII read the first rows of the alphabet, and a match after them was never found.
  */
 function mayMatch(query: string, columns: readonly AnySQLiteColumn[]): SQL | undefined {
-	const text = query.trim().toLowerCase();
-	if (!text || !PLAIN.test(text)) return undefined;
-	const words = text.split(/\s+/);
-	const has = (w: string) => or(...columns.map((c) => sql`instr(lower(${c}), ${w}) > 0`));
-	const other = or(...columns.map((c) => sql`${c} glob '*[^ -~]*'`));
-	return or(and(...words.map(has)), other);
+	const words = foldText(query.trim()).split(/\s+/).filter(Boolean);
+	if (words.length === 0) return undefined;
+	const has = (w: string) => or(...columns.map((c) => sql`instr(atc_fold(${c}), ${w}) > 0`));
+	return and(...words.map(has));
 }
 
 async function containersFor(containers: Containers | null, waitMs: number) {

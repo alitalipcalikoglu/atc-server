@@ -64,6 +64,8 @@ import { createApp, getApp } from './apps.js';
 import { upgradeCopy } from './archive.js';
 import { addRepo } from './backup-repos.js';
 import { listRuns, type AgentLike, type BackupRunRow } from './backups.js';
+import { partsOfSet } from './backup-sets.js';
+import { LISTED_TAG } from '#lib/backups.js';
 import { endInterruptedRestore, forgetRunningRestore } from './restore-journal.js';
 import { decryptSecret, encryptSecret } from './crypto.js';
 import {
@@ -89,6 +91,7 @@ import { follow, resetJobs } from './jobs.js';
 import {
 	inOrder,
 	forgetManifests,
+	PartsLost,
 	partsOfBackup,
 	restoreAll,
 	restoreItem,
@@ -97,10 +100,12 @@ import {
 	wholeBackupOf,
 	filesCandidate
 } from './restore-item.js';
-import { settledDown } from './restore-docker.js';
+import { journalDefinition, settledDown } from './restore-docker.js';
 import { scheduledTasks, unschedule } from '#lib/server/scheduler.js';
 import { getSetting, setSetting } from './settings.js';
+import { eq } from 'drizzle-orm';
 import { getSite } from './sites.js';
+import { rowHashes } from './undo-merge.js';
 
 /** A server in a folder: the file operations are real, Docker is a list. */
 const world = {
@@ -114,6 +119,8 @@ const world = {
 	fail: null as null | ((op: string, params: unknown) => boolean),
 	/** What `restic.dump` gives out of a snapshot, by id. */
 	dumps: {} as Record<string, string>,
+	/** Volumes a container uses (made, maybe not started): the engine does not remove them. */
+	inUse: [] as string[],
 	/** Looks at each call before it runs. */
 	seen: null as null | ((op: string, params: unknown) => void)
 };
@@ -199,6 +206,8 @@ async function call(op: string, params: unknown): Promise<unknown> {
 			};
 		case 'docker.volume.remove': {
 			const { name } = params as { name: string };
+			// the engine refuses a volume a container uses, even a stopped one
+			if (world.inUse.includes(name)) throw new AgentError('conflict', 'volume is in use');
 			world.volumes = world.volumes.filter((v) => v !== name);
 			rmSync(real(dirname(volumeDir(name))), { recursive: true, force: true });
 			return {};
@@ -313,7 +322,7 @@ beforeEach(() => {
 		})
 		.returning()
 		.get();
-	Object.assign(world, { containers: [], volumes: [], failUp: 0, calls: [] });
+	Object.assign(world, { containers: [], volumes: [], inUse: [], failUp: 0, calls: [] });
 });
 afterEach(() => {
 	world.dumps = {};
@@ -400,6 +409,8 @@ describe('what belongs to one backup', () => {
 		const parts = await partsOfBackup(list, files, deps);
 		expect([...(parts ?? [])]).toEqual(['bbbbbbbb00000001']);
 		expect(sameBackup(list, files, parts).map((s) => s.id)).toEqual(['bbbbbbbb00000001']);
+		// review: read once and written down, apart from the run history retention could lose
+		expect([...(partsOfSet(files, db) ?? [])]).toEqual(['bbbbbbbb00000001']);
 		// a backup that wrote no list falls back to the time
 		world.dumps = {};
 		expect(await partsOfBackup(list, 'aaaaaaaa00000002', deps)).toBeNull();
@@ -430,6 +441,64 @@ describe('what belongs to one backup', () => {
 			repo: { id: 'r8', spec: { kind: 'local' as const, path: '/r', password: '' } }
 		};
 		await expect(partsOfBackup(list, files, deps)).rejects.toThrow(m.restore_error_parts_lost());
+	});
+
+	// review: once the lists before it were let go, a backup whose own list was lost had its parts
+	// guessed from the times again; its file snapshot says it has a list
+	it('guesses no parts for a backup marked as listed, whatever is left of older lists', async () => {
+		forgetManifests();
+		const files = 'adadadad00000001';
+		const list = [
+			snap(files, '2026-12-06T00:00:00Z', ['files', LISTED_TAG]),
+			snap('bbbbbbbb0000000b', '2026-12-06T00:30:00Z', ['db', 'db:y'])
+		];
+		const deps = {
+			db,
+			restic: { call } as AgentLike,
+			a: { call } as AgentLike,
+			repo: { id: 'r7', spec: { kind: 'local' as const, path: '/r', password: '' } }
+		};
+		await expect(partsOfBackup(list, files, deps)).rejects.toBeInstanceOf(PartsLost);
+	});
+
+	// review: the snapshots page read the list of every backup at once
+	it('reads at most two lists out of the repository at once', async () => {
+		forgetManifests();
+		const ids = Array.from({ length: 5 }, (_, i) => `a0a0a0a00000000${i}`);
+		const list = ids.flatMap((files, i) => [
+			snap(files, `2026-12-0${i + 1}T00:00:00Z`, ['files']),
+			{
+				...snap(`a1a1a1a10000000${i}`, `2026-12-0${i + 1}T00:10:00Z`, ['manifest']),
+				paths: [`/${manifestFile(files)}`]
+			}
+		]);
+		world.dumps = Object.fromEntries(
+			ids.map((f, i) => [`a1a1a1a10000000${i}`, manifestText(f, [])])
+		);
+		let open = 0;
+		let most = 0;
+		let release: () => void = () => undefined;
+		const gate = new Promise<void>((go) => (release = go));
+		const restic = {
+			call: async (op: string, params: unknown) => {
+				if (op !== 'restic.dump') return call(op, params);
+				most = Math.max(most, ++open);
+				await gate;
+				open--;
+				return call(op, params);
+			}
+		} as AgentLike;
+		const deps = {
+			db,
+			restic,
+			a: { call } as AgentLike,
+			repo: { id: 'r6', spec: { kind: 'local' as const, path: '/r', password: '' } }
+		};
+		const all = Promise.all(ids.map((f) => partsOfBackup(list, f, deps)));
+		await vi.waitFor(() => expect(open).toBe(2));
+		release();
+		expect((await all).map((p) => p?.size)).toEqual([0, 0, 0, 0, 0]);
+		expect(most).toBe(2);
 	});
 
 	// review: only the first three lists after the file snapshot were read, and a list that could
@@ -568,6 +637,79 @@ describe('a site', () => {
 			failed: []
 		});
 		expect(existsSync(real('/var/lib/docker/atc-restore-1'))).toBe(false);
+	});
+
+	// review: the release records came back, then the panel ended before the step was written down
+	// as done; the next start took the ones that came back for the restore's and deleted them
+	it('brings release records back once, even when the end of the step is not on the disk', async () => {
+		db.insert(deploy)
+			.values([
+				deployRow('site', 'home.before-x', '/srv/sites/home/releases/1', 'old111'),
+				deployRow('site', 'home', release, 'restored')
+			])
+			.run();
+		setSetting(
+			'restore_journal',
+			{
+				item: 'site',
+				startedAt: '2026-12-01T00:00:00.000Z',
+				steps: [
+					{ label: 'releases', op: 'deploys', kind: 'site', id: 'home', aside: 'home.before-x' }
+				]
+			},
+			db
+		);
+		const commits = () =>
+			db
+				.select({ commit: deploy.commit })
+				.from(deploy)
+				.where(eq(deploy.targetId, 'home'))
+				.all()
+				.map((r) => r.commit);
+		disk.refuse = () => new Error('I/O error');
+		try {
+			await expect(endInterruptedRestore({ db, agent: { call } as AgentLike })).rejects.toThrow(
+				'I/O error'
+			);
+		} finally {
+			disk.refuse = null;
+		}
+		expect(commits()).toEqual(['old111']);
+		// the next start finds the step done with the records it wrote
+		expect(getSetting('restore_journal', db)?.steps[0].done).toBe(true);
+		await endInterruptedRestore({ db, agent: { call } as AgentLike });
+		expect(commits()).toEqual(['old111']);
+	});
+
+	// review: taking a restore back wrote the old values over a record another admin changed since
+	it('keeps what was changed in a record after the restore wrote it', async () => {
+		db.insert(site)
+			.values(siteRow({ name: 'Restored', domains: '["new.test"]' }))
+			.run();
+		const before = { ...getSite('home', db)!, name: 'Before', domains: '["old.test"]' };
+		const wrote = getSite('home', db)!;
+		// another admin gives it a new name meanwhile
+		db.update(site).set({ name: 'Renamed' }).where(eq(site.id, 'home')).run();
+		setSetting(
+			'restore_journal',
+			{
+				item: 'site',
+				startedAt: '2026-12-01T00:00:00.000Z',
+				steps: [
+					{
+						label: 'record',
+						op: 'row',
+						table: 'site',
+						id: 'home',
+						before,
+						wrote: rowHashes(wrote)
+					}
+				]
+			},
+			db
+		);
+		await endInterruptedRestore({ db, agent: { call } as AgentLike });
+		expect(getSite('home', db)).toMatchObject({ name: 'Renamed', domains: '["old.test"]' });
 	});
 
 	it('is taken back at the next start when the panel ended in the middle', async () => {
@@ -1092,6 +1234,43 @@ describe('a stack', () => {
 		expect(getSetting('restore_journal', db)).toBeUndefined();
 	});
 
+	// review: a cut while two volumes went back left the old containers made and one volume still
+	// waiting; the next start removed that volume first, which the engine refused while they used it
+	it('brings the rest of the old data back after a cut in the middle of taking a restore back', async () => {
+		current();
+		world.volumes = ['shop_data', 'shop_logs'];
+		world.inUse = ['shop_data', 'shop_logs'];
+		put(`${volumeDir('shop_logs')}/file`, 'logs of the backup');
+		const aside = '/var/lib/docker/atc-restore-1/before';
+		put(`${aside}/shop_logs/file`, 'current logs');
+		setSetting(
+			'restore_journal',
+			{
+				item: 'docker',
+				startedAt: NOW,
+				steps: [
+					{
+						label: 'old containers',
+						op: 'docker-back',
+						name: 'shop',
+						volumes: ['shop_data', 'shop_logs'],
+						before: { shop_data: volumeDir('shop_data'), shop_logs: volumeDir('shop_logs') },
+						// shop_data came back before the cut
+						aside: { shop_data: `${aside}/shop_data`, shop_logs: `${aside}/shop_logs` },
+						old: { kind: 'stack', name: 'shop', dir: dirname(file()) }
+					}
+				]
+			},
+			db
+		);
+		expect(await endInterruptedRestore({ db, agent: { call } as AgentLike })).toEqual({
+			failed: [],
+			look: []
+		});
+		expect(read(`${volumeDir('shop_logs')}/file`)).toBe('current logs');
+		expect(read(`${volumeDir('shop_data')}/file`)).toBe('current data');
+	});
+
 	it('brings the old data back when the new containers do not start', async () => {
 		current();
 		world.failUp = 1;
@@ -1123,6 +1302,61 @@ describe('a stack', () => {
 		const aside = (step as { aside: Record<string, string> }).aside;
 		expect(read(`${aside.shop_data}/file`)).toBe('current data');
 	});
+});
+
+// review: the old container's variables (passwords, keys) were written into the journal as they
+// were, and it was made again from its tag: another image, or none with the registry away
+it('makes an old container again with its own image and variables, encrypted in the journal', async () => {
+	const created: { image: string; env: Record<string, string> }[] = [];
+	world.seen = (op, p) => {
+		if (op === 'docker.container.create') created.push(p as (typeof created)[number]);
+	};
+	const old = journalDefinition({
+		kind: 'container',
+		name: 'web',
+		imageId: 'sha256:abc',
+		spec: {
+			name: 'web',
+			image: 'nginx:1',
+			env: { PASSWORD: 's3cret' },
+			ports: [],
+			volumes: [],
+			restartPolicy: 'unless-stopped',
+			networks: [],
+			memoryBytes: 0,
+			nanoCpus: 0
+		}
+	});
+	expect(JSON.stringify(old)).not.toContain('s3cret');
+	setSetting(
+		'restore_journal',
+		{
+			item: 'docker',
+			startedAt: NOW,
+			steps: [
+				{
+					label: 'old containers',
+					op: 'docker-back',
+					name: 'web',
+					volumes: [],
+					before: {},
+					aside: {},
+					old
+				}
+			]
+		},
+		db
+	);
+	try {
+		expect(await endInterruptedRestore({ db, agent: { call } as AgentLike })).toEqual({
+			failed: [],
+			look: []
+		});
+	} finally {
+		world.seen = null;
+	}
+	expect(created).toMatchObject([{ image: 'sha256:abc', env: { PASSWORD: 's3cret' } }]);
+	expect(world.calls).not.toContain('docker.image.pull');
 });
 
 it('counts a helper that ended well as running, an unhealthy container not', () => {

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { SEARCH_WAIT_MAX, searchCollector, searchCommand, searchTurn } from './fs.ts';
+import { execLines } from '../exec.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'search-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -53,6 +54,36 @@ describe('fs.search', () => {
 			truncated: false
 		});
 		expect(run(wide, '*nowhere*', 5, 20)).toEqual({ matches: [], truncated: true });
+	});
+
+	// review: find's complaints were read as matches, and a walk that could not read a folder
+	// looked complete
+	it('tells the complaints of the walk apart from its matches', async () => {
+		const closed = join(root, 'closed');
+		mkdirSync(join(closed, 'inner'), { recursive: true });
+		writeFileSync(join(closed, 'inner/secret-note'), '');
+		writeFileSync(join(root, 'open-note'), '');
+		execFileSync('chmod', ['000', closed]);
+		try {
+			const { cmd, args } = searchCommand(root, '*note*');
+			const records: string[] = [];
+			const errors: string[] = [];
+			const code = await execLines(cmd, args, {
+				timeoutMs: 10_000,
+				signal: new AbortController().signal,
+				separator: '\0',
+				onLine: (r) => void records.push(r),
+				onError: (e) => void errors.push(e)
+			});
+			// root reads every folder: nothing to complain of
+			if (process.getuid?.() === 0) return;
+			expect(code).not.toBe(0);
+			expect(errors.join('\n')).toContain('closed');
+			expect(records.some((r) => r.includes('Permission denied'))).toBe(false);
+			expect(records.some((r) => r.endsWith('open-note'))).toBe(true);
+		} finally {
+			execFileSync('chmod', ['755', closed]);
+		}
 	});
 
 	// review: the output was split at line breaks, which a file name may hold

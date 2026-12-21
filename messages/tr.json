@@ -950,6 +950,7 @@
 	"files_search_count": "{count} sonuç",
 	"files_search_none": "Eşleşen öğe yok.",
 	"files_search_truncated": "Sonuçlar sınırlandı; aramayı daraltın.",
+	"files_search_incomplete": "Bazı klasörler okunamadı; sonuçlar eksik olabilir.",
 	"files_upload_title": "Dosya yükle",
 	"files_upload_desc": "Dosyalar {dir} içine yüklenir.",
 	"files_upload_drop": "Dosyaları buraya bırakın ya da seçin",

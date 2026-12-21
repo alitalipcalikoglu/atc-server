@@ -3,6 +3,8 @@
 import type { JournalStep } from '#lib/server/undo-steps.js';
 import { dirname } from 'node:path';
 import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { COMPOSE_LABEL, SERVICE_LABEL } from '#lib/docker.js';
 import type { Archive } from '#lib/server/archive.js';
 import {
@@ -187,7 +189,7 @@ export function archivedSources(archive: Pick<Archive, 'db' | 'reveal'>): Docker
 }
 type Definition =
 	| { kind: 'stack'; name: string; dir: string }
-	| { kind: 'container'; name: string; spec: ContainerCreateInput };
+	| { kind: 'container'; name: string; spec: ContainerCreateInput; imageId?: string };
 /** What the Docker steps need of a restore: also what the panel's start has. */
 type DockerCtx = Pick<RestoreContext, 'a' | 'emit'>;
 
@@ -234,6 +236,40 @@ async function create(ctx: DockerCtx, d: Definition): Promise<void> {
 		await ctx.a.call('docker.network.ensure', { name }, { timeoutMs: 60_000 });
 	await pullWithProgress(ctx.a, d.spec.image, ctx.emit);
 	await placeContainer(d.spec, false, ctx.a);
+}
+/**
+ * The old container as the journal keeps it. Review: its variables (passwords, keys) are not
+ * written into the journal as they are: encrypted with the panel's key.
+ */
+export function journalDefinition(d: Extract<Definition, { kind: 'container' }>) {
+	return { ...d, spec: { ...d.spec, env: {} }, envEnc: encryptSecret(JSON.stringify(d.spec.env)) };
+}
+/** The old container or stack, read back from the journal. */
+function definitionOf(
+	old: NonNullable<Extract<JournalStep, { op: 'docker-back' }>['old']>
+): Definition {
+	if (old.kind === 'stack') return old;
+	const { envEnc, ...rest } = old;
+	const env = envEnc
+		? z.record(z.string(), z.string()).parse(JSON.parse(decryptSecret(envEnc)))
+		: (old.spec.env as Record<string, string>);
+	return { ...rest, spec: { ...(rest.spec as ContainerCreateInput), env } };
+}
+/**
+ * The old container made again with the very image it ran (review: by its tag the registry could
+ * give another one, or none when it does not answer). An image no longer here is asked for by tag.
+ */
+async function createOld(ctx: DockerCtx, d: Definition): Promise<void> {
+	if (d.kind === 'stack' || !d.imageId) return create(ctx, d);
+	for (const name of new Set(['atc', ...d.spec.networks]))
+		await ctx.a.call('docker.network.ensure', { name }, { timeoutMs: 60_000 });
+	try {
+		return void (await placeContainer({ ...d.spec, image: d.imageId }, false, ctx.a));
+	} catch (e) {
+		if (!/no such image|not found/i.test(errorText(e))) throw e;
+	}
+	ctx.emit(`-- image ${d.imageId.slice(0, 19)} is gone: ${d.spec.image}`);
+	return create(ctx, d);
 }
 /**
  * The images it ran at the backup, by digest, brought here before anything is stopped: a tag that
@@ -538,7 +574,12 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 				? { kind: 'stack', name, dir }
 				: null
 			: there.length > 0
-				? { kind: 'container', name, spec: specOf(await inspectContainer(there[0].id)) }
+				? await inspectContainer(there[0].id).then((d) => ({
+						kind: 'container' as const,
+						name,
+						spec: specOf(d),
+						imageId: d.imageId
+					}))
 				: null;
 	await undo.add('old containers', {
 		op: 'docker-back',
@@ -546,7 +587,7 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 		volumes: source.volumes.map((v) => v.name),
 		before: Object.fromEntries(before),
 		aside,
-		old: old && (old.kind === 'stack' ? old : { ...old, spec: { ...old.spec } })
+		old: old && (old.kind === 'stack' ? old : journalDefinition(old))
 	});
 	if (old) {
 		emit('-- stop');
@@ -618,12 +659,15 @@ export async function putDockerBack(
 	const waiting = new Map<string, string>();
 	for (const [v, path] of Object.entries(step.aside))
 		if (await exists(ctx.a, path)) waiting.set(v, path);
+	// only the volumes the restore added go. Review: one still waiting for its old data is filled in
+	// place, not removed: after a cut in the middle, the old containers made by then use it, and
+	// the engine would refuse to remove it
 	for (const v of (await volumesOf(source)).keys())
-		if (waiting.has(v) || !before.has(v))
+		if (!before.has(v))
 			await ctx.a.call('docker.volume.remove', { name: v }, { timeoutMs: 60_000 });
-	const old = step.old as Definition | null;
+	const old = step.old ? definitionOf(step.old) : null;
 	try {
-		if (old && (await containersOf(old)).length === 0) await create(ctx, old);
+		if (old && (await containersOf(old)).length === 0) await createOld(ctx, old);
 		const now = await volumesOf(source);
 		for (const [v, path] of waiting) {
 			if (!now.has(v)) await ctx.a.call('docker.volume.create', { name: v }, { timeoutMs: 60_000 });

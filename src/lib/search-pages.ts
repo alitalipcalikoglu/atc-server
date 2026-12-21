@@ -109,9 +109,8 @@ export const pageItems = (): SearchItem[] =>
 			}))
 	]);
 
-/** Letters without case or marks, so "izleme" and "IZLEME" both find "İzleme". */
-export const foldText = (text: string): string =>
-	text.toLowerCase().replaceAll('ı', 'i').normalize('NFD').replace(/\p{M}/gu, '');
+import { foldText } from '#lib/fold.js';
+export { foldText };
 
 /**
  * The items that hold every word typed, those whose name starts with the text first; the order is

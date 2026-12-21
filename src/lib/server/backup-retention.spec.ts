@@ -37,6 +37,19 @@ describe('the policy over a series', () => {
 		const kept = keptByPolicy(items, { ...none, keepWeekly: 2 });
 		expect(items.filter((i) => kept.has(i))).toEqual([items[0], items[2]]);
 	});
+	// review: a backup with warnings stood for its day, and the whole one of that day went
+	it('keeps a whole backup of a period before a newer one with warnings', () => {
+		const items = [
+			{ ...at('2026-12-21T10:00'), healthy: false },
+			{ ...at('2026-12-21T03:00'), healthy: true },
+			{ ...at('2026-12-20T10:00'), healthy: false }
+		];
+		const kept = keptByPolicy(items, { ...none, keepDaily: 2 });
+		// the 21st: the whole one; the 20th has only the one with warnings, so it stands for its day
+		expect(items.filter((i) => kept.has(i))).toEqual([items[1], items[2]]);
+		const last = keptByPolicy(items, { ...none, keepLast: 1 });
+		expect([...last]).toEqual([items[1]]);
+	});
 	it('keeps everything under a policy that keeps nothing', () => {
 		const items = [at('2026-12-21T10:00'), at('2026-12-20T10:00')];
 		expect(keptByPolicy(items, none).size).toBe(2);
@@ -66,10 +79,13 @@ describe('whole backups', () => {
 		const sets = new Map([...a.map((s) => [s.id, 'A'] as const), [b[0].id, 'B'] as const]);
 		const setOf: SetOf = (s) => {
 			const set = sets.get(s.id);
-			return set ? { set, series: 'files', time: set === 'A' ? a[0].time : b[0].time } : null;
+			return set
+				? { set, series: 'files', time: set === 'A' ? a[0].time : b[0].time, healthy: true }
+				: null;
 		};
 		const forget = retentionForget([...a, ...b], hostname(), setOf, { ...none, keepLast: 1 });
-		expect(forget.sort()).toEqual(a.map((s) => s.id).sort());
+		// review: a run cut between two calls leaves the file snapshot, so the rest is still a backup
+		expect(forget).toEqual([a[1].id, a[2].id, a[0].id]);
 	});
 	it('groups what no backup names by its tags, and leaves other servers alone', () => {
 		const other = { ...snap('c1', '2026-12-19T03:00', ['files']), hostname: 'elsewhere' };

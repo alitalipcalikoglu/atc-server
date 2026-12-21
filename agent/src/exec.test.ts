@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { exec } from './exec.ts';
+import { exec, execLines } from './exec.ts';
 import { withSignal } from './cancel.ts';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 
@@ -41,5 +41,35 @@ describe('exec', () => {
 		await expect(withSignal(ac.signal, () => exec('true', []))).rejects.toMatchObject({
 			code: 'cancelled'
 		});
+	});
+});
+
+describe('execLines', () => {
+	const free = () => new AbortController().signal;
+	// review: stderr went in with the records: a complaint of find came out as a match
+	it('keeps the lines of stderr apart when asked', async () => {
+		const lines: string[] = [];
+		const errors: string[] = [];
+		const code = await execLines('sh', ['-c', 'echo one; echo bad >&2; echo two; exit 1'], {
+			timeoutMs: 5000,
+			signal: free(),
+			onLine: (l) => void lines.push(l),
+			onError: (l) => void errors.push(l)
+		});
+		expect({ code, lines, errors }).toEqual({ code: 1, lines: ['one', 'two'], errors: ['bad'] });
+	});
+	// review: a command that did not end on SIGTERM held its caller (and a search its turn) forever
+	it('kills a command that does not end on SIGTERM, and lets go of one that cannot be killed', async () => {
+		const ac = new AbortController();
+		const t0 = Date.now();
+		const ending = execLines('sh', ['-c', 'trap "" TERM; while :; do sleep 0.05; done'], {
+			timeoutMs: 60_000,
+			signal: ac.signal,
+			onLine: () => undefined,
+			graceMs: 200
+		});
+		setTimeout(() => ac.abort(), 50);
+		expect(await ending).not.toBe(0);
+		expect(Date.now() - t0).toBeLessThan(3000);
 	});
 });

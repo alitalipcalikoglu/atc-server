@@ -1,0 +1,82 @@
+// The snapshots each whole backup is made of, kept apart from the run history: clearing the history
+// or its nightly trim leaves them, so retention and restores keep putting the same parts together.
+import { and, eq, inArray } from 'drizzle-orm';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import { backupSet } from '#lib/server/db/schema.js';
+
+/** A backup's outcome; null when only its list of parts is known (another server's backup). */
+export type SetStatus = 'ok' | 'warning' | 'partial' | 'failed' | null;
+
+/** Writes down the parts of the backup of `filesId` (the file snapshot is a part of its own). */
+export function recordSet(
+	repoId: string,
+	filesId: string,
+	parts: readonly string[],
+	status: SetStatus = null,
+	db: Db = getDb()
+): void {
+	const ids = [...new Set([filesId, ...parts])];
+	db.transaction((tx) => {
+		for (let i = 0; i < ids.length; i += 200)
+			tx.insert(backupSet)
+				.values(ids.slice(i, i + 200).map((partId) => ({ repoId, filesId, partId, status })))
+				.onConflictDoNothing()
+				.run();
+	});
+}
+
+/** The outcome of the backup of `filesId`, once it is known. */
+export function setStatus(repoId: string, filesId: string, status: SetStatus, db: Db = getDb()) {
+	db.update(backupSet)
+		.set({ status })
+		.where(and(eq(backupSet.repoId, repoId), eq(backupSet.filesId, filesId)))
+		.run();
+}
+
+/** The other parts of the backup of `filesId`; null when none are written down. */
+export function partsOfSet(filesId: string, db: Db = getDb()): Set<string> | null {
+	if (!filesId) return null;
+	const rows = db
+		.select({ partId: backupSet.partId })
+		.from(backupSet)
+		.where(eq(backupSet.filesId, filesId))
+		.all();
+	if (rows.length === 0) return null;
+	return new Set(rows.flatMap((r) => (r.partId !== filesId ? [r.partId] : [])));
+}
+
+/** For each of `ids` written down as a part of a backup: that backup's file snapshot. */
+export function filesOfSetParts(ids: readonly string[], db: Db = getDb()): Map<string, string> {
+	const out = new Map<string, string>();
+	for (let i = 0; i < ids.length; i += 500)
+		for (const r of db
+			.select({ partId: backupSet.partId, filesId: backupSet.filesId })
+			.from(backupSet)
+			.where(inArray(backupSet.partId, ids.slice(i, i + 500)))
+			.all())
+			if (r.partId !== r.filesId) out.set(r.partId, r.filesId);
+	return out;
+}
+
+/** Every part written down for a repository, with its backup. */
+export function setsOfRepo(
+	repoId: string,
+	db: Db = getDb()
+): Map<string, { filesId: string; status: SetStatus }> {
+	return new Map(
+		db
+			.select()
+			.from(backupSet)
+			.where(eq(backupSet.repoId, repoId))
+			.all()
+			.map((r) => [r.partId, { filesId: r.filesId, status: r.status as SetStatus }])
+	);
+}
+
+/** Snapshots the repository let go of are no part of anything any more. */
+export function forgetSetParts(repoId: string, ids: readonly string[], db: Db = getDb()): void {
+	for (let i = 0; i < ids.length; i += 500)
+		db.delete(backupSet)
+			.where(and(eq(backupSet.repoId, repoId), inArray(backupSet.partId, ids.slice(i, i + 500))))
+			.run();
+}

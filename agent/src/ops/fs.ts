@@ -726,7 +726,7 @@ export const searchCommand = (root: string, pattern: string) => ({
 	cmd: 'sh',
 	args: [
 		'-c',
-		'exec find "$@" 2>/dev/null',
+		'exec find "$@"',
 		'search',
 		root,
 		...['(', '-path', '/proc', '-o', '-path', '/sys', '-o', '-path', '/dev', '-o', '-path', '/run'],
@@ -813,15 +813,21 @@ defineOp('fs.search', ({ path, query, limit }, ctx) =>
 		const found = searchCollector(path, limit);
 		const { cmd, args } = searchCommand(path, pattern);
 		const started = Date.now();
-		await execLines(cmd, args, {
+		// review: find's complaints (a folder it may not read) went in with the records and came out
+		// as matches; they are counted apart, with an exit code that says the walk did not end well
+		let complaints = 0;
+		const code = await execLines(cmd, args, {
 			timeoutMs: SEARCH_TIMEOUT_MS,
 			signal: ctx.signal,
 			worker: {},
 			separator: '\0',
-			onLine: (record) => found.take(record)
+			onLine: (record) => found.take(record),
+			onError: () => void complaints++
 		});
 		ctx.signal.throwIfAborted();
 		if (Date.now() - started >= SEARCH_TIMEOUT_MS) found.cut();
-		return found.result();
+		const result = found.result();
+		// a walk ended here (enough found, out of time) has an exit code of its own
+		return { ...result, incomplete: complaints > 0 || (code !== 0 && !result.truncated) };
 	})
 );

@@ -13,6 +13,7 @@ import {
 	partsOf,
 	RESTORE_DIR
 } from '#lib/server/backups.js';
+import { recordSet } from '#lib/server/backup-sets.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { releaseName } from '#lib/server/deploy.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
@@ -26,6 +27,7 @@ import { endInterruptedRestore, restoreJournal, takeBack } from '#lib/server/res
 import { JOB_STOPPED } from '#lib/jobs.js';
 import { putServerPart, serverCopyOf } from '#lib/server/server-copy.js';
 import { PANEL_PARTS, SERVER_PARTS, type PanelPart, type RestoreKind } from '#lib/restore.js';
+import { LISTED_TAG } from '#lib/backups.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import type { Runners } from '#lib/server/deploy-jobs.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -61,6 +63,29 @@ export function sameBackup(
 		...ours.filter((s) => s.tags.includes('files') && at(s) > at(files)).map(at)
 	);
 	return ours.filter((s) => !s.tags.includes('files') && at(s) >= at(files) && at(s) < next);
+}
+
+/** The backup names a list of its parts that is not in the repository: its parts are not known. */
+export class PartsLost extends Error {
+	constructor() {
+		super(m.restore_error_parts_lost());
+	}
+}
+
+/** Lists read out of the repository at once, at most; more wait (review: a page of many asked all at once). */
+const MANIFEST_READS_AT_ONCE = 2;
+let reading = 0;
+const readQueue: (() => void)[] = [];
+async function readTurn<T>(work: () => Promise<T>): Promise<T> {
+	if (reading >= MANIFEST_READS_AT_ONCE) await new Promise<void>((go) => readQueue.push(go));
+	else reading++;
+	try {
+		return await work();
+	} finally {
+		const next = readQueue.shift();
+		if (next) next();
+		else reading--;
+	}
 }
 
 /** Lists read lately: a few, for a while; a list that could not be read is asked for again. */
@@ -99,16 +124,18 @@ export function partsOfBackup(
 	const named = manifestFor(all, filesId);
 	// review: a server that names its lists wrote one for this backup too: without it the parts are
 	// not guessed by their time, they could be another backup's
+	// review: the file snapshot says so itself (since 1.47.0), whatever happened to older lists
 	const naming =
 		!named &&
-		all.some(
-			(s) =>
-				s.tags.includes(MANIFEST_TAG) &&
-				s.hostname === files.hostname &&
-				at(s) <= at(files) &&
-				s.paths.some((p) => p !== `/${MANIFEST_FILE}` && p.startsWith('/atc-backup-manifest-'))
-		);
-	if (naming) return Promise.reject(new Error(m.restore_error_parts_lost()));
+		(files.tags.includes(LISTED_TAG) ||
+			all.some(
+				(s) =>
+					s.tags.includes(MANIFEST_TAG) &&
+					s.hostname === files.hostname &&
+					at(s) <= at(files) &&
+					s.paths.some((p) => p !== `/${MANIFEST_FILE}` && p.startsWith('/atc-backup-manifest-'))
+			));
+	if (naming) return Promise.reject(new PartsLost());
 	const candidates = named
 		? [{ s: named, path: `/${manifestFile(filesId)}` }]
 		: all
@@ -138,7 +165,11 @@ export function partsOfBackup(
 					{ timeoutMs: 20_000 }
 				);
 				const parts = partsInManifest(content, filesId, all);
-				if (parts) return parts;
+				if (parts) {
+					// read once: kept with the backups this panel made
+					recordSet(repo.id, filesId, [...parts], null, db);
+					return parts;
+				}
 			} catch {
 				// unreadable (the repository away for a moment): the next one, or the older way, and
 				// asked for again next time
@@ -149,10 +180,11 @@ export function partsOfBackup(
 		}
 		return null;
 	};
-	const found = read().then((parts) => {
+	const found = readTurn(read).then((parts) => {
 		if (!parts && unreadable) manifests.delete(key);
 		// a named list that could not be read is not replaced by a guess either
-		if (!parts && named) throw new Error(m.restore_error_parts_lost());
+		if (!parts && named)
+			throw unreadable ? new Error(m.restore_error_parts_lost()) : new PartsLost();
 		return parts;
 	});
 	found.catch(() => manifests.delete(key));
@@ -263,8 +295,8 @@ async function place(o: Opened, item: Item): Promise<{ ok: true }> {
 		throw new Error(m.restore_error_pending({ steps: before.failed.join('; ') }));
 	const journal = restoreJournal(kind, db, now);
 	// a step is taken back here as it would be at the next start, unless the step says otherwise
-	const undo = new Undo(journal, (step) =>
-		takeBack(step, agentOfPlace, db, emit, deps.runners ?? defaultRunners)
+	const undo = new Undo(journal, (step, done) =>
+		takeBack(step, agentOfPlace, db, emit, deps.runners ?? defaultRunners, done)
 	);
 	const ctx: RestoreContext = {
 		archive,

@@ -56,6 +56,8 @@ export const TABLE_COVERAGE: Record<string, Coverage> = {
 	usage_sample: local,
 	db_dump: local,
 	backup_run: local,
+	// what each backup is made of here; read again from the lists in the repository when missing
+	backup_set: local,
 	notification_event: local,
 	notification_outbox: local,
 	job: local,

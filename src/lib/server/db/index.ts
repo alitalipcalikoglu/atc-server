@@ -6,6 +6,7 @@ import Database from 'better-sqlite3';
 import * as schema from './schema.js';
 import { config } from '../config.js';
 import { log } from '../log.js';
+import { foldText } from '../../fold.js';
 
 export type Db = ReturnType<typeof createDb>;
 
@@ -18,6 +19,11 @@ export function createDb(url: string) {
 	// whole panel for seconds while a backup or a copy keeps the disk busy.
 	client.pragma('synchronous = NORMAL');
 	client.pragma('foreign_keys = ON');
+	// the search's own folding in SQL: a match is found by SQLite whatever letters it has, and the
+	// limit counts matches, not the first rows of the alphabet
+	client.function('atc_fold', { deterministic: true }, (text: unknown) =>
+		typeof text === 'string' ? foldText(text) : text
+	);
 	return drizzle(client, { schema });
 }
 

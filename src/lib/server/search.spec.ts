@@ -59,11 +59,18 @@ describe('searchList', () => {
 			.values([...Array.from({ length: 600 }, (_, i) => row(`worker-${i}`)), row('İzleme')])
 			.run();
 		const none = () => Promise.resolve([]);
-		// worker-59 and worker-590…599, and the one only the fold can judge
-		expect(await searchList(big, none, 50, 'worker-59')).toHaveLength(12);
-		// a name with other letters is always read: only the fold can tell
-		expect((await searchList(big, none, 50, 'nothing')).map((i) => i.name)).toEqual(['İzleme']);
+		// worker-59 and worker-590…599
+		expect(await searchList(big, none, 50, 'worker-59')).toHaveLength(11);
+		expect(await searchList(big, none, 50, 'nothing')).toEqual([]);
 		expect((await searchFound('izleme', big, none)).map((i) => i.name)).toEqual(['İzleme']);
+		// review: text with other letters than ASCII read the first 500 rows of the alphabet, and a
+		// match after them was not found
+		big
+			.insert(stack)
+			.values([...Array.from({ length: 600 }, (_, i) => row(`a-${i}`)), row('zz-Şükrü')])
+			.run();
+		expect((await searchFound('şükrü', big, none)).map((i) => i.name)).toEqual(['zz-Şükrü']);
+		expect((await searchFound('SUKRU', big, none)).map((i) => i.name)).toEqual(['zz-Şükrü']);
 		// no text: a bounded first page
 		expect(await searchList(big, none, 50, '')).toHaveLength(500);
 	});

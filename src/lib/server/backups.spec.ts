@@ -79,7 +79,7 @@ const done = (job: Job) =>
 		}, 5);
 	});
 
-/** A snapshot id of the fake: hex like restic's, from the tags of the part. */
+/** What a snapshot id of the fake says of its part after its first 16: the tags, in hex. */
 const snapOf = (tags: readonly string[]): string =>
 	Buffer.from(`${tags.join('-')}snap`)
 		.toString('hex')
@@ -106,8 +106,9 @@ function fakeAgent(
 					const p = params as { tags: string[]; paths: string[]; stdinFilename?: string };
 					const list = made.get(calls) ?? [];
 					made.set(calls, list);
-					// hex like restic's own, telling which part it is (the tags spelled in hex), and new
-					const id = `${snapOf(p.tags)}${(madeCount++).toString(16).padStart(16, '0')}`;
+					// hex like restic's own: new in its first 16 (a short id tells snapshots apart, as
+					// restic's random ones do), then which part it is (the tags spelled in hex)
+					const id = `${(madeCount++).toString(16).padStart(16, '0')}${snapOf(p.tags)}`;
 					list.push({
 						id,
 						shortId: id.slice(0, 8),
@@ -503,7 +504,7 @@ describe('backups', () => {
 		expect(runs[2].log).toMatch(
 			/retention skipped: warnings in db shop, older snapshots are all kept/
 		);
-		expect(runs[1].snapshotId?.startsWith(snapOf(['files']))).toBe(true);
+		expect(runs[1].snapshotId?.slice(16).startsWith(snapOf(['files', 'listed']))).toBe(true);
 		expect(runs[1].bytes).toBe(100);
 		// a clean backup applies retention; the first one prunes, the next in the same week only forgets
 		const clean = () => fakeAgent(calls, new Set(), false);
@@ -522,6 +523,43 @@ describe('backups', () => {
 		const week = new Date(Date.now() + 7 * 86_400_000 + 1000);
 		await done(runBackup('manual', { db, agent: clean(), now: () => week }));
 		expect(prunes()).toEqual([true, false, true]);
+	});
+
+	// review: retention put the parts together from the run history; once it was cleared, each kind
+	// of part was kept by its own tags, and a backup's database outlived its files
+	it('keeps or lets go of whole backups after the run history is cleared', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		const agent = fakeAgent(calls, new Set(), false);
+		await connectRepo(repo, '', { db, agent });
+		const none = { keepHourly: 0, keepDaily: 0, keepWeekly: 0, keepMonthly: 0, keepYearly: 0 };
+		setPlan(
+			{
+				...getPlan(db),
+				includeData: false,
+				includeDocker: false,
+				policy: { keepLast: 2, ...none }
+			},
+			db
+		);
+		addDatabase(db);
+		await done(runBackup('manual', { db, agent }));
+		const first = (made.get(calls) ?? []).map((s) => s.id);
+		expect(first).toHaveLength(3);
+		const files = first.find((id) => id.slice(16).startsWith(snapOf(['files', 'listed'])))!;
+		db.delete(database).run();
+		await done(runBackup('manual', { db, agent }));
+		clearRuns(db);
+		// the parts are still known without the history
+		expect(partsOf(files, db)?.size).toBe(1);
+		await done(runBackup('manual', { db, agent }));
+		const forgotten = calls
+			.filter((c) => c.op === 'restic.forget-snapshots')
+			.flatMap((c) => (c.params as { snapshots: string[] }).snapshots);
+		// all of the first backup, its file snapshot last; nothing of the two kept
+		expect(forgotten).toHaveLength(3);
+		expect(new Set(forgotten)).toEqual(new Set(first));
+		expect(forgotten.at(-1)).toBe(files);
+		expect(partsOf(files, db)).toBeNull();
 	});
 
 	// review: when the list of parts could not be written the backup still counted as whole, and
@@ -754,7 +792,7 @@ describe('backups', () => {
 				'warm',
 				'stop shop-web-1',
 				'stop shop-worker-1',
-				'files',
+				'files listed',
 				'docker stack:shop service:db',
 				'docker stack:shop',
 				'start shop-worker-1',
@@ -790,7 +828,7 @@ describe('backups', () => {
 				expect(steps()).toEqual([
 					'start shop-worker-1',
 					'start shop-web-1',
-					'files',
+					'files listed',
 					'docker stack:shop service:db',
 					'docker stack:shop inconsistent',
 					'forget warm',
@@ -872,7 +910,11 @@ describe('backups', () => {
 			calls.splice(0).flatMap((c) => {
 				const p = c.params as { paths: string[]; exclude: string[]; tags: string[] };
 				if (c.op !== 'restic.backup') return [];
-				return [[p.tags.at(-1), p.tags[0] === 'files' ? p.exclude.includes('/srv/pg/*') : p.paths]];
+				return [
+					p.tags[0] === 'files'
+						? ['files', p.exclude.includes('/srv/pg/*')]
+						: [p.tags.at(-1), p.paths]
+				];
 			});
 		await done(runBackup('manual', { db, agent, docker }));
 		expect(taken()).toEqual([
@@ -925,7 +967,7 @@ describe('backups', () => {
 			.map((c) => c.params as { tags: string[]; paths: string[] });
 		expect(backups.map((b) => [b.tags, b.paths])).toEqual([
 			[
-				['files', 'partial'],
+				['files', 'listed', 'partial'],
 				['/etc/atc-server', '/var/lib/atc-test/backup', '/var/lib/atc-test/stacks/shop']
 			],
 			[['docker', 'stack:shop', 'partial'], ['/v/shop_data']],

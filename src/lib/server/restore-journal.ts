@@ -15,6 +15,7 @@ import { untilDone } from '#lib/server/jobs.js';
 import { defaultRunners, type Runners } from '#lib/server/deploy-jobs.js';
 import { putDockerBack } from '#lib/server/restore-docker.js';
 import { deploysBack } from '#lib/server/restore-files.js';
+import { mergeBack } from '#lib/server/undo-merge.js';
 import { putPartBack, putRowsBack } from '#lib/server/restore-panel.js';
 import * as m from '#lib/paraglide/messages.js';
 import { STACK_FILE } from '#lib/server/stacks.js';
@@ -75,8 +76,13 @@ export async function takeBack(
 	a: AgentLike,
 	db: Db,
 	emit: (line: string) => void = (line) => log.info({ line }, 'restore: taking back'),
-	runners: Runners = defaultRunners
+	runners: Runners = defaultRunners,
+	/** Marks the step done in the journal, in the transaction of the records it writes. */
+	done: () => void = () => undefined
 ): Promise<void> {
+	const kept = (what: string, columns: readonly string[]) => {
+		if (columns.length) emit(`-- ${what}: changed since the restore, kept: ${columns.join(', ')}`);
+	};
 	switch (step.op) {
 		case 'rename':
 			// already back, or never moved
@@ -107,27 +113,36 @@ export async function takeBack(
 		case 'row': {
 			const table = TABLES[step.table];
 			const before = step.before;
-			db.transaction((tx) => {
+			const columns = db.transaction((tx) => {
+				done();
 				// a record the restore made goes; tasks and links made for it go with it
 				if (!before) return void tx.delete(table).where(eq(table.id, step.id)).run();
 				// the old values written over the record, never deleted and made again: what points at it
-				// (tasks, sites, dumps, deploy recoveries) would be deleted with it
-				const there = tx.select({ id: table.id }).from(table).where(eq(table.id, step.id)).get();
-				if (there) tx.update(table).set(before).where(eq(table.id, step.id)).run();
+				// (tasks, sites, dumps, deploy recoveries) would be deleted with it. Review: a column
+				// changed since the restore wrote it keeps the newer value
+				const there = tx.select().from(table).where(eq(table.id, step.id)).get() as
+					Record<string, unknown> | undefined;
+				const { row, kept } = mergeBack(before, there, step.wrote);
+				if (there) tx.update(table).set(row).where(eq(table.id, step.id)).run();
 				else
 					tx.insert(table)
-						.values(before as never)
+						.values(row as never)
 						.run();
+				return kept;
 			});
+			kept(`${step.table} ${step.id}`, columns ?? []);
 			return;
 		}
 		case 'panel':
 			if (step.rows || step.changed)
-				return putRowsBack(step.part, step.rows ?? [], step.changed ?? [], db);
+				return kept(
+					step.part,
+					await putRowsBack(step.part, step.rows ?? [], step.changed ?? [], db, done)
+				);
 			// written before 1.46.0: the whole part as it was
 			return putPartBack(step.part, step.tables ?? [], step.settings ?? [], db);
 		case 'deploys':
-			return deploysBack(step.kind, step.id, step.aside, db);
+			return deploysBack(step.kind, step.id, step.aside, db, done);
 		case 'app-start': {
 			// the record is the old one again by now (its step ran before this one)
 			const row = getApp(step.app, db);
@@ -144,7 +159,10 @@ export async function takeBack(
 			return putDockerBack(step, { a, emit });
 		case 'delete': {
 			const [table, key] = DELETABLE[step.table];
-			db.delete(table).where(eq(key, step.key)).run();
+			db.transaction(() => {
+				done();
+				db.delete(table).where(eq(key, step.key)).run();
+			});
 			return;
 		}
 		case 'db-provision': {
@@ -248,9 +266,13 @@ async function takeBackJournal({
 			continue;
 		}
 		try {
-			await takeBack(step, a, db, undefined, deps.runners);
+			await takeBack(step, a, db, undefined, deps.runners, () => {
+				step.done = true;
+				setSetting('restore_journal', { ...journal, steps }, db);
+			});
 		} catch (err) {
-			log.error({ err, step }, 'restore: a step could not be taken back');
+			// the step's label and kind only: its data may hold what a container was given (secrets)
+			log.error({ err, step: step.label, op: step.op }, 'restore: a step could not be taken back');
 			failed.push(`${step.label}: ${err instanceof Error ? err.message : String(err)}`);
 			break;
 		}

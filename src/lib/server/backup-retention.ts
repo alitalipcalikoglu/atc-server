@@ -6,6 +6,7 @@
 // tags as restic does.
 import type { ResticPolicy, ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { MANIFEST_TAG } from '#lib/backup-manifest.js';
+import { LISTED_TAG } from '#lib/backups.js';
 
 /** ISO 8601 week, as restic's `time.ISOWeek`: the year and week of the Thursday of that week. */
 function isoWeek(d: Date): number {
@@ -31,45 +32,63 @@ const BUCKETS: readonly [keyof ResticPolicy, (d: Date) => number][] = [
 /**
  * What the policy keeps of `items`, as restic decides it for one group: newest first, the last
  * `keepLast`, then for each period the newest of each of the last `keep…` periods that have one.
- * A policy that keeps nothing keeps everything (restic refuses it).
+ * A policy that keeps nothing keeps everything (restic refuses it). Unlike restic, a backup known
+ * to be incomplete (`healthy` false) stands for a period, or among the last ones, only when no
+ * whole one does: an older whole backup is never let go for a newer one with warnings.
  */
-export function keptByPolicy<T extends { time: string }>(
+export function keptByPolicy<T extends { time: string; healthy?: boolean }>(
 	items: readonly T[],
 	policy: ResticPolicy
 ): Set<T> {
-	const counts: Record<string, number> = { ...policy };
-	if (Object.values(counts).every((n) => n <= 0)) return new Set(items);
-	const last: Record<string, number | null> = {};
-	const keep = new Set<T>();
+	if (Object.values(policy).every((n) => n <= 0)) return new Set(items);
 	const newest = [...items].sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
-	for (const item of newest) {
-		const d = new Date(item.time);
-		let kept = false;
-		if (counts.keepLast > 0) {
-			counts.keepLast--;
-			kept = true;
+	const good = (x: T) => x.healthy !== false;
+	const keep = new Set<T>();
+	if (policy.keepLast > 0)
+		for (const x of [...newest.filter(good), ...newest.filter((x) => !good(x))].slice(
+			0,
+			policy.keepLast
+		))
+			keep.add(x);
+	for (const [key, bucket] of BUCKETS) {
+		let count = policy[key];
+		if (count <= 0) continue;
+		// the periods newest first, each with the backups in it (the times are sorted, so a period's
+		// backups follow each other)
+		const periods: T[][] = [];
+		let last: number | null = null;
+		for (const x of newest) {
+			const value = bucket(new Date(x.time));
+			if (value !== last) periods.push([]);
+			periods[periods.length - 1].push(x);
+			last = value;
 		}
-		for (const [key, bucket] of BUCKETS) {
-			if (counts[key] <= 0) continue;
-			const value = bucket(d);
-			if (value === last[key]) continue;
-			last[key] = value;
-			counts[key]--;
-			kept = true;
+		for (const period of periods) {
+			if (count-- <= 0) break;
+			keep.add(period.find(good) ?? period[0]);
 		}
-		if (kept) keep.add(item);
 	}
 	return keep;
 }
 
-/** The backup a snapshot belongs to, as this panel recorded it; null for one it did not. */
+/** The backup a snapshot belongs to; null for one no backup is known to have. */
 export type SetOf = (
 	snapshot: ResticSnapshot
-) => { set: string; series: string; time: string } | null;
+) => { set: string; series: string; time: string; healthy: boolean } | null;
+
+/** A whole backup's series: one stack, or the whole server, whatever marks the snapshot has. */
+export const seriesOf = (tags: readonly string[]): string =>
+	tags
+		.filter((t) => t !== LISTED_TAG)
+		.sort()
+		.join(',');
 
 /**
  * The snapshots of `host` the policy lets go: every part of a backup it does not keep, and of the
- * snapshots no backup names, those restic would let go of their tag group.
+ * snapshots no backup names, those restic would let go of their tag group. In the order they are
+ * best let go in: the parts first, then the lists, the file snapshots last. A run cut short leaves
+ * each backup it let go of in part with its file snapshot, so the next one still knows it as a
+ * backup and lets go of the rest.
  */
 export function retentionForget(
 	snapshots: readonly ResticSnapshot[],
@@ -77,22 +96,23 @@ export function retentionForget(
 	setOf: SetOf,
 	policy: ResticPolicy
 ): string[] {
-	const sets = new Map<string, { series: string; time: string; ids: string[] }>();
+	type Entry = { series: string; time: string; healthy: boolean; ids: ResticSnapshot[] };
+	const sets = new Map<string, Entry>();
 	const loose = new Map<string, ResticSnapshot[]>();
 	for (const s of snapshots) {
 		if (s.hostname !== host) continue;
 		const of = setOf(s);
 		if (of) {
-			const entry = sets.get(of.set) ?? { series: of.series, time: of.time, ids: [] };
-			entry.ids.push(s.id);
+			const entry = sets.get(of.set) ?? { ...of, ids: [] };
+			entry.ids.push(s);
 			sets.set(of.set, entry);
 		} else {
-			const key = [...s.tags].sort().join(',');
+			const key = seriesOf(s.tags);
 			loose.set(key, [...(loose.get(key) ?? []), s]);
 		}
 	}
-	const forget: string[] = [];
-	const series = new Map<string, { time: string; ids: string[] }[]>();
+	const forget: ResticSnapshot[] = [];
+	const series = new Map<string, Entry[]>();
 	for (const e of sets.values()) series.set(e.series, [...(series.get(e.series) ?? []), e]);
 	for (const list of series.values()) {
 		const kept = keptByPolicy(list, policy);
@@ -100,9 +120,11 @@ export function retentionForget(
 	}
 	for (const list of loose.values()) {
 		const kept = keptByPolicy(list, policy);
-		for (const s of list) if (!kept.has(s)) forget.push(s.id);
+		for (const s of list) if (!kept.has(s)) forget.push(s);
 	}
-	return forget;
+	const rank = (s: ResticSnapshot) =>
+		s.tags.includes('files') ? 2 : s.tags.includes(MANIFEST_TAG) ? 1 : 0;
+	return forget.sort((x, y) => rank(x) - rank(y)).map((s) => s.id);
 }
 
 /** The list of parts a snapshot holds, by the short id of its file snapshot; null for another. */

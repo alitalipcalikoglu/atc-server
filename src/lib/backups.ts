@@ -133,6 +133,12 @@ export type SnapshotKind =
 	| { kind: 'other' };
 /** The stack or container a `docker` snapshot belongs to: `stack:<name>` or `container:<name>`. */
 const dockerName = (tag: string): string | undefined => /^(?:stack|container):(.+)$/.exec(tag)?.[1];
+/**
+ * On a file snapshot whose backup writes its list of parts into the repository: a restore never
+ * matches the parts of such a backup by their time, even when that list is gone. Not shown.
+ */
+export const LISTED_TAG = 'listed';
+
 export function snapshotKind(tags: readonly string[]): SnapshotKind {
 	if (tags.includes('files')) return { kind: 'files' };
 	const name = tags.map(dockerName).find(Boolean);

@@ -87,11 +87,12 @@ describe('panel domain change', () => {
 			expect(
 				(apply.mock.calls.at(-1) as unknown as [unknown, { domain: string | null }])[1].domain
 			).toBeNull();
-			if (failing === 'panel.restart')
-				expect(calls.at(-1)).toEqual({
-					op: 'panel.config.set',
-					params: { domain: null, tls: false, fallbackHost: '10.0.0.5' }
-				});
+			// review: also when the write itself failed: the agent may have written it and lost only
+			// its answer
+			expect(calls.at(-1)).toEqual({
+				op: 'panel.config.set',
+				params: { domain: null, tls: false, fallbackHost: '10.0.0.5' }
+			});
 		}
 	});
 

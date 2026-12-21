@@ -28,6 +28,7 @@ import {
 	vpnRule
 } from '#lib/server/db/schema.js';
 import { syncChecks } from '#lib/server/uptime.js';
+import { mergeBack, rowHashes, type Hashes } from '#lib/server/undo-merge.js';
 import { syncTasks } from '#lib/server/tasks.js';
 import { applyVpn } from '#lib/server/vpn/apply.js';
 import { applyCaddy } from '#lib/server/sites.js';
@@ -353,12 +354,18 @@ export async function restorePanelPart(ctx: RestoreContext, part: PanelPart): Pr
 }
 
 /** The rows and settings a restore wrote, each with what it was before (null: it added it). */
+type Written = {
+	table: number;
+	key: string;
+	before: Record<string, unknown> | null;
+	wrote?: Hashes | null;
+};
 function written(
 	before: PartSnapshot,
 	after: PartSnapshot
 ): {
-	rows: { table: number; key: string; before: Record<string, unknown> | null }[];
-	changed: { key: string; before: Record<string, unknown> | null }[];
+	rows: Written[];
+	changed: { key: string; before: Record<string, unknown> | null; wrote: Hashes | null }[];
 } {
 	const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
 	const rows = before.tables.flatMap(({ table, rows: old }, i) => {
@@ -368,15 +375,27 @@ function written(
 		return [
 			...[...now].flatMap(([k, r]) => {
 				const prev = was.get(k);
-				return prev && same(prev, r) ? [] : [{ table: i, key: k, before: prev ?? null }];
+				return prev && same(prev, r)
+					? []
+					: [{ table: i, key: k, before: prev ?? null, wrote: rowHashes(r) }];
 			}),
-			...[...was].flatMap(([k, r]) => (now.has(k) ? [] : [{ table: i, key: k, before: r }]))
+			...[...was].flatMap(([k, r]) =>
+				now.has(k) ? [] : [{ table: i, key: k, before: r, wrote: null }]
+			)
 		];
 	});
 	const was = new Map(before.settings.map((r) => [r.key, r]));
 	const now = new Map(after.settings.map((r) => [r.key, r]));
 	const changed = [...new Set([...was.keys(), ...now.keys()])].flatMap((k) =>
-		same(was.get(k), now.get(k)) ? [] : [{ key: k, before: was.get(k) ?? null }]
+		same(was.get(k), now.get(k))
+			? []
+			: [
+					{
+						key: k,
+						before: was.get(k) ?? null,
+						wrote: now.has(k) ? rowHashes(now.get(k)!) : null
+					}
+				]
 	);
 	return { rows, changed };
 }
@@ -388,36 +407,58 @@ function written(
  */
 export async function putRowsBack(
 	part: string,
-	rows: readonly { table: number; key: string; before: Record<string, unknown> | null }[],
-	changed: readonly { key: string; before: Record<string, unknown> | null }[],
-	db: Db
-): Promise<void> {
+	rows: readonly Written[],
+	changed: readonly {
+		key: string;
+		before: Record<string, unknown> | null;
+		wrote?: Hashes | null;
+	}[],
+	db: Db,
+	done: () => void = () => undefined
+): Promise<string[]> {
 	if (!isPanelPart(part)) throw new Error(`${part}: not a part of the panel`);
 	const tables = tablesOf(part);
-	db.transaction((tx) => {
+	const kept = db.transaction((tx) => {
 		const t = tx as unknown as Db;
+		done();
+		const kept: string[] = [];
 		for (const r of rows) {
 			const table = tables[r.table];
 			if (!table) continue;
 			const key = keyOf(table);
+			if (!r.before) {
+				t.delete(table).where(eq(key, r.key)).run();
+				continue;
+			}
+			// review: a column another admin changed since the restore keeps the newer value
+			const there = t.select().from(table).where(eq(key, r.key)).get() as
+				Record<string, unknown> | undefined;
+			const back = mergeBack(r.before, there, r.wrote);
+			kept.push(...back.kept.map((c) => `${r.key}.${c}`));
 			// written over in place, never deleted and made again: what hangs on a record (task runs,
 			// uptime samples) would go with it
-			if (r.before)
-				t.insert(table)
-					.values(r.before as never)
-					.onConflictDoUpdate({ target: key, set: r.before })
-					.run();
-			else t.delete(table).where(eq(key, r.key)).run();
+			t.insert(table)
+				.values(back.row as never)
+				.onConflictDoUpdate({ target: key, set: back.row })
+				.run();
 		}
-		for (const c of changed)
-			if (c.before)
-				t.insert(setting)
-					.values(c.before as typeof setting.$inferInsert)
-					.onConflictDoUpdate({ target: setting.key, set: c.before })
-					.run();
-			else t.delete(setting).where(eq(setting.key, c.key)).run();
+		for (const c of changed) {
+			if (!c.before) {
+				t.delete(setting).where(eq(setting.key, c.key)).run();
+				continue;
+			}
+			const there = t.select().from(setting).where(eq(setting.key, c.key)).get();
+			const back = mergeBack(c.before, there, c.wrote);
+			kept.push(...back.kept.map((col) => `${c.key}.${col}`));
+			t.insert(setting)
+				.values(back.row as typeof setting.$inferInsert)
+				.onConflictDoUpdate({ target: setting.key, set: back.row })
+				.run();
+		}
+		return kept;
 	});
 	await applyPart(part, db);
+	return kept;
 }
 
 /**

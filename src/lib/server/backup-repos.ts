@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { backupRepo as table } from '#lib/server/db/schema.js';
+import { backupRepo as table, backupSet } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
 import { DEFAULT_REPO_PATH, resticRepo, type ResticRepo } from '#lib/shared/agent/ops.js';
 
@@ -113,8 +113,12 @@ export function updateRepo(
 		.run();
 }
 
+/** The connection goes, with what the panel wrote down of the backups in it. */
 export const deleteRepo = (id: string, db: Db = getDb()): void =>
-	void db.delete(table).where(eq(table.id, id)).run();
+	db.transaction((tx) => {
+		tx.delete(backupSet).where(eq(backupSet.repoId, id)).run();
+		tx.delete(table).where(eq(table.id, id)).run();
+	});
 
 /** Where the repository is, without secrets. */
 export function describeRepo(spec: ResticRepo): { kind: ResticRepo['kind']; target: string } {

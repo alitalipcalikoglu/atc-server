@@ -22,7 +22,7 @@
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
-	import { SNAPSHOT_LIMIT } from '#lib/backups.js';
+	import { LISTED_TAG, SNAPSHOT_LIMIT } from '#lib/backups.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import RowMenu from '#lib/components/app/RowMenu.svelte';
@@ -48,9 +48,10 @@
 		return href(`/backups?tab=snapshots${other}${filter}`);
 	};
 	const restorePath = (log: string) => log.split('\n')[0] ?? log;
-	// the bare `db` and `docker` tags only group the filter; the tag beside them says which one
+	// the bare `db` and `docker` tags only group the filter; the tag beside them says which one. The
+	// mark of a backup with a list of parts is the panel's own
 	const visibleTags = (tags: string[]): string[] =>
-		tags.filter((t) => (t !== 'db' && t !== 'docker') || tags.length === 1);
+		tags.filter((t) => t !== LISTED_TAG && ((t !== 'db' && t !== 'docker') || tags.length === 1));
 </script>
 
 {#snippet snapshotCell(s: SnapshotView)}

@@ -591,6 +591,26 @@ export const backupRun = sqliteTable(
 	]
 );
 
+/**
+ * The snapshots one whole backup is made of, by its file snapshot (`files_id`, a part of its own).
+ * Not run history: clearing the history leaves it, so retention and restores keep putting the same
+ * parts together. Written by the backup, or from the list the backup wrote into the repository.
+ * `status`: the backup's outcome (ok | warning | partial | failed), null when not known.
+ */
+export const backupSet = sqliteTable(
+	'backup_set',
+	{
+		repoId: text('repo_id').notNull(),
+		filesId: text('files_id').notNull(),
+		partId: text('part_id').notNull(),
+		status: text('status')
+	},
+	(t) => [
+		primaryKey({ columns: [t.repoId, t.partId] }),
+		index('backup_set_files_idx').on(t.filesId)
+	]
+);
+
 /** Notification channels (phase 12). `config_enc` is the encrypted JSON config of the channel. */
 export const notificationChannel = sqliteTable('notification_channel', {
 	id: text('id').primaryKey(),

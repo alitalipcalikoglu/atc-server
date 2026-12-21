@@ -167,6 +167,9 @@ export function planView(plan: BackupPlan): PlanView {
 	};
 }
 
+/** How long the snapshots page waits for the lists of parts it reads out of the repository. */
+const WHOLES_WAIT_MS = 5000;
+
 /** The next `count` matching minutes of a cron expression; empty when it is invalid or off. */
 export function upcoming(expr: string, count: number, from = new Date()): string[] {
 	if (!expr.trim()) return [];
@@ -347,9 +350,16 @@ export async function loadBackups(
 		const files = parts ? wholeBackupOf(every, s, candidate, parts.p) : null;
 		return files ? { id: files.id, shortId: files.shortId, opened: openedOf(files) } : null;
 	};
+	// review: a repository without this panel's records has a list to read for every backup; the
+	// page waits a few seconds at most, and the lists still being read are there at the next look
+	let timer: NodeJS.Timeout | undefined;
+	const late = new Promise<null>((done) => (timer = setTimeout(() => done(null), WHOLES_WAIT_MS)));
 	const wholes = new Map(
-		await Promise.all((snapshots ?? []).map(async (s) => [s.id, await wholeOf(s)] as const))
+		await Promise.all(
+			(snapshots ?? []).map(async (s) => [s.id, await Promise.race([wholeOf(s), late])] as const)
+		)
 	);
+	clearTimeout(timer);
 	// "the last backup" is the newest whole backup wherever it sits in the history, never the window
 	const lastFiles = tab === 'overview' ? lastBackup() : undefined;
 	return {

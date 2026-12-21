@@ -950,6 +950,7 @@
 	"files_search_count": "{count} results",
 	"files_search_none": "No matching items.",
 	"files_search_truncated": "Results are limited; narrow the search.",
+	"files_search_incomplete": "Some folders could not be read; results may be incomplete.",
 	"files_upload_title": "Upload files",
 	"files_upload_desc": "Files are uploaded to {dir}.",
 	"files_upload_drop": "Drop files here or choose them",

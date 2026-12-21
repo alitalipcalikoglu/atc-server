@@ -296,7 +296,8 @@ export async function searchAction(event: RequestEvent) {
 			kind: 'search' as const,
 			ok: true as const,
 			results: r.matches,
-			truncated: r.truncated
+			truncated: r.truncated,
+			incomplete: r.incomplete
 		};
 	} catch (err) {
 		return { kind: 'search' as const, ok: false as const, error: errMessage(err) };

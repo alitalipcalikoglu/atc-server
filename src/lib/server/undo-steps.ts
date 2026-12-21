@@ -4,6 +4,7 @@
 import { z } from 'zod';
 
 const row = z.record(z.string(), z.unknown());
+const hashes = z.record(z.string(), z.string());
 const base = { label: z.string(), done: z.boolean().optional() };
 
 export const journalStep = z.discriminatedUnion('op', [
@@ -22,7 +23,9 @@ export const journalStep = z.discriminatedUnion('op', [
 		op: z.literal('row'),
 		table: z.enum(['site', 'app', 'database']),
 		id: z.string(),
-		before: row.nullable()
+		before: row.nullable(),
+		/** A hash per column of what the restore wrote: a column changed since keeps its value. */
+		wrote: hashes.nullable().optional()
 	}),
 	z.object({ ...base, op: z.literal('caddy') }),
 	/**
@@ -34,9 +37,20 @@ export const journalStep = z.discriminatedUnion('op', [
 		op: z.literal('panel'),
 		part: z.string(),
 		rows: z
-			.array(z.object({ table: z.number().int().min(0), key: z.string(), before: row.nullable() }))
+			.array(
+				z.object({
+					table: z.number().int().min(0),
+					key: z.string(),
+					before: row.nullable(),
+					wrote: hashes.nullable().optional()
+				})
+			)
 			.optional(),
-		changed: z.array(z.object({ key: z.string(), before: row.nullable() })).optional(),
+		changed: z
+			.array(
+				z.object({ key: z.string(), before: row.nullable(), wrote: hashes.nullable().optional() })
+			)
+			.optional(),
 		/** Written before 1.46.0: the whole part as it was. */
 		tables: z.array(z.array(row)).optional(),
 		settings: z.array(row).optional()
@@ -86,7 +100,15 @@ export const journalStep = z.discriminatedUnion('op', [
 		old: z
 			.discriminatedUnion('kind', [
 				z.object({ kind: z.literal('stack'), name: z.string(), dir: z.string() }),
-				z.object({ kind: z.literal('container'), name: z.string(), spec: row })
+				z.object({
+					kind: z.literal('container'),
+					name: z.string(),
+					spec: row,
+					/** The image it ran, by id: made again with that one when it is still here. */
+					imageId: z.string().optional(),
+					/** Its variables, encrypted with the panel's key (`spec.env` is empty then). */
+					envEnc: z.string().optional()
+				})
 			])
 			.nullable()
 	}),

@@ -4,7 +4,16 @@
 // restic as a low-priority worker. Under ATC_E2E_FAKE_STATS=1 backup-fake.ts stands in for the agent.
 import { SENSITIVE_PATHS } from '#lib/shared/sensitive-paths.js';
 import { MANIFEST_TAG, manifestFile, manifestText } from '#lib/backup-manifest.js';
-import { and, desc, eq, inArray, isNotNull, isNull, like, ne, notInArray, or } from 'drizzle-orm';
+import {
+	filesOfSetParts,
+	forgetSetParts,
+	partsOfSet,
+	recordSet,
+	setsOfRepo,
+	setStatus,
+	type SetStatus
+} from '#lib/server/backup-sets.js';
+import { and, desc, eq, inArray, isNull, like, ne, notInArray, or } from 'drizzle-orm';
 import { agent } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
 import { fakeAgent } from '#lib/server/backup-fake.js';
@@ -30,7 +39,13 @@ import {
 	type DatabaseRow,
 	type DumpRow
 } from '#lib/server/databases.js';
-import { SNAPSHOT_LIMIT, STALE_HOURS, staleHours, type RunError } from '#lib/backups.js';
+import {
+	LISTED_TAG,
+	SNAPSHOT_LIMIT,
+	STALE_HOURS,
+	staleHours,
+	type RunError
+} from '#lib/backups.js';
 import { formatBytes } from '#lib/format.js';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -46,7 +61,8 @@ import { getSetting, setSetting, settingSchemas, type SettingValue } from '#lib/
 import { chmodSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { hostname } from 'node:os';
-import { manifestOf, retentionForget, type SetOf } from '#lib/server/backup-retention.js';
+import { manifestOf, retentionForget, seriesOf, type SetOf } from '#lib/server/backup-retention.js';
+import { PartsLost, partsOfBackup, sameBackup } from '#lib/server/restore-item.js';
 import * as m from '#lib/paraglide/messages.js';
 import { listApps } from '#lib/server/apps.js';
 import { errMessage } from '#lib/server/action-kit.js';
@@ -478,54 +494,17 @@ export async function recorded<T>(
 }
 
 /**
- * The snapshots saved by the same whole backup as this file snapshot, as the panel recorded them;
- * null when it has no record (a backup from before 1.39.0, another server's, a new panel): then the
- * snapshots are matched by their time.
+ * The snapshots saved by the same whole backup as this file snapshot, as the panel wrote them down;
+ * null when it has none (a backup from before 1.39.0, another server's, a new panel): then the
+ * backup's own list in the repository is read, or the snapshots are matched by their time.
  */
 export function partsOf(filesId: string, db: Db = getDb()): Set<string> | null {
-	if (!filesId) return null;
-	const files = db
-		.select({ parentId: backupRun.parentId })
-		.from(backupRun)
-		.where(and(eq(backupRun.snapshotId, filesId), eq(backupRun.kind, 'files')))
-		// the same snapshot recorded twice (a second panel on one repository): the newest record
-		.orderBy(desc(backupRun.id))
-		.get();
-	if (files?.parentId == null) return null;
-	const rows = db
-		.select({ snapshotId: backupRun.snapshotId })
-		.from(backupRun)
-		.where(eq(backupRun.parentId, files.parentId))
-		.all();
-	return new Set(
-		rows.flatMap((r) => (r.snapshotId && r.snapshotId !== filesId ? [r.snapshotId] : []))
-	);
+	return partsOfSet(filesId, db);
 }
 
 /** For each snapshot the panel saved as part of a whole backup: that backup's file snapshot. */
 export function filesOfParts(ids: readonly string[], db: Db = getDb()): Map<string, string> {
-	if (ids.length === 0) return new Map();
-	const parts = db
-		.select({ snapshotId: backupRun.snapshotId, parentId: backupRun.parentId })
-		.from(backupRun)
-		.where(and(inArray(backupRun.snapshotId, [...ids]), isNotNull(backupRun.parentId)))
-		.all();
-	const parents = [...new Set(parts.map((p) => p.parentId!))];
-	if (parents.length === 0) return new Map();
-	const files = new Map(
-		db
-			.select({ snapshotId: backupRun.snapshotId, parentId: backupRun.parentId })
-			.from(backupRun)
-			.where(and(inArray(backupRun.parentId, parents), eq(backupRun.kind, 'files')))
-			.all()
-			.flatMap((r) => (r.snapshotId ? [[r.parentId!, r.snapshotId] as const] : []))
-	);
-	return new Map(
-		parts.flatMap((p) => {
-			const f = files.get(p.parentId!);
-			return f && p.snapshotId ? [[p.snapshotId, f] as const] : [];
-		})
-	);
+	return filesOfSetParts(ids, db);
 }
 
 /** Progress of restic as job lines: every tenth percent once, and what restic itself says. */
@@ -640,6 +619,7 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 	let retention = 'retention not run';
 	let downtime: string | null = null;
 	let broken: string | null = null;
+	let setFiles: string | null = null;
 	const failedLabels = () => parts.filter((p) => p.status === 'failed').map((p) => p.label);
 	/**
 	 * Which snapshots make this backup, as a snapshot in the repository: a server without this
@@ -655,6 +635,15 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 			.all();
 		const files = rows.find((r) => r.kind === 'files' && r.snapshotId)?.snapshotId;
 		if (!files) return;
+		// kept apart from the run history: clearing it does not break the backup into pieces
+		setFiles = files;
+		recordSet(
+			repo.id,
+			files,
+			rows.flatMap((r) => (r.kind !== 'files' && r.snapshotId ? [r.snapshotId] : [])),
+			null,
+			db
+		);
 		const startedAt = run.now().toISOString();
 		const failed = () =>
 			parts.push({
@@ -798,7 +787,7 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 					{
 						paths: [...new Set([...selection.paths, ...copies])],
 						exclude,
-						tags: ['files', ...partial]
+						tags: ['files', LISTED_TAG, ...partial]
 					},
 					{ files: true, notes }
 				)
@@ -913,6 +902,8 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 		// incomplete: the older backups stay until one is clean
 		const warned = parts.filter((p) => p.status === 'warning').map((p) => p.label);
 		if (outcome === 'ok') {
+			// this backup is whole: it counts as such among the others
+			if (setFiles) setStatus(repo.id, setFiles, 'ok', db);
 			const prune = pruneDue(run.db, repo.id, run.now());
 			emit(prune ? 'apply retention and prune' : 'apply retention');
 			retention = await recorded(run, repo.id, 'forget', trigger, async () => {
@@ -949,11 +940,13 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 		const whole = backupOutcome(parts);
 		const outcome = broken !== null && (whole === 'ok' || whole === 'warning') ? 'failed' : whole;
 		const failed = [...failedLabels(), ...(broken !== null ? [broken] : [])];
+		const status = signal.aborted ? 'failed' : outcome;
+		if (setFiles) setStatus(repo.id, setFiles, status, db);
 		closeRun(
 			db,
 			summary,
 			{
-				status: signal.aborted ? 'failed' : outcome,
+				status,
 				error: signal.aborted ? STOPPED : failed.length ? failed.join(', ') : null,
 				bytes: 0,
 				files: parts.length,
@@ -1498,33 +1491,42 @@ export async function keepWholeBackups(
 		{ timeoutMs: 300_000, signal }
 	);
 	const mine = snapshots.filter((s) => s.hostname === hostname());
-	const runs = db
-		.select({
-			snapshotId: backupRun.snapshotId,
-			parentId: backupRun.parentId,
-			kind: backupRun.kind
-		})
-		.from(backupRun)
-		.where(
-			and(
-				eq(backupRun.repoId, repo.id),
-				isNotNull(backupRun.snapshotId),
-				isNotNull(backupRun.parentId)
-			)
-		)
-		.all();
-	const parentOf = new Map(runs.map((r) => [r.snapshotId!, r.parentId!]));
-	const filesRuns = new Set(runs.flatMap((r) => (r.kind === 'files' ? [r.snapshotId!] : [])));
-	// a backup is known by its file snapshot: its time and its tags (a whole backup, or one stack)
-	const files = new Map<number, ResticSnapshot>();
-	for (const s of mine) if (filesRuns.has(s.id)) files.set(parentOf.get(s.id)!, s);
-	const filesShort = new Map([...files].map(([parent, s]) => [s.id.slice(0, 16), parent]));
+	const byId = new Map(mine.map((s) => [s.id, s]));
+	// the parts of each backup as written down; then the backups' own lists in the repository (read
+	// once, then written down too); by their time only the backups from before those lists
+	const setOfPart = new Map<string, string>();
+	const status = new Map<string, SetStatus>();
+	for (const [part, v] of setsOfRepo(repo.id, db))
+		if (byId.has(v.filesId)) {
+			setOfPart.set(part, v.filesId);
+			status.set(v.filesId, v.status);
+		}
+	for (const head of mine.filter((s) => s.tags.includes('files') && !setOfPart.has(s.id))) {
+		signal.throwIfAborted();
+		// a list that cannot be read right now: nothing is let go on a guess, retention waits
+		const parts = await partsOfBackup(mine, head.id, { db, restic: a, a, repo }).catch(
+			(e: unknown) => {
+				if (e instanceof PartsLost) return null;
+				throw e;
+			}
+		);
+		setOfPart.set(head.id, head.id);
+		for (const s of parts ? mine.filter((x) => parts.has(x.id)) : sameBackup(mine, head.id))
+			if (!setOfPart.has(s.id)) setOfPart.set(s.id, head.id);
+	}
+	const byShort = new Map([...byId.values()].map((s) => [s.id.slice(0, 16), s.id]));
 	const setOf: SetOf = (s) => {
 		const listed = manifestOf(s);
-		const parent = listed ? filesShort.get(listed.slice(0, 16)) : parentOf.get(s.id);
-		const head = parent === undefined ? undefined : files.get(parent);
-		if (parent === undefined || !head) return null;
-		return { set: String(parent), series: [...head.tags].sort().join(','), time: head.time };
+		const filesId = listed ? byShort.get(listed.slice(0, 16)) : setOfPart.get(s.id);
+		const head = filesId === undefined ? undefined : byId.get(filesId);
+		if (!head || !head.tags.includes('files')) return null;
+		const outcome = status.get(head.id) ?? null;
+		return {
+			set: head.id,
+			series: seriesOf(head.tags),
+			time: head.time,
+			healthy: outcome === null || outcome === 'ok'
+		};
 	};
 	const forget = retentionForget(mine, hostname(), setOf, policy);
 	for (let i = 0; i < forget.length; i += 100) {
@@ -1536,6 +1538,7 @@ export async function keepWholeBackups(
 			{ repo: repo.spec, snapshots: chunk, prune: prune && i + 100 >= forget.length },
 			{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
 		);
+		forgetSetParts(repo.id, chunk, db);
 	}
 	return {
 		kept: mine.length - forget.length,
