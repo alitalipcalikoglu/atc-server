@@ -6,6 +6,7 @@ import { panelAccess, siteAccess, type SiteAccess } from '#lib/server/vpn/caddy.
 import { certFilesForCaddy, ensureWildcards } from '#lib/server/dns/wildcard.js';
 import { uploadedFor, uploadedForCaddy } from '#lib/server/uploaded-certs.js';
 import { trustedRanges } from '#lib/server/trusted-proxies.js';
+import { panelRouting, panelTwin } from '#lib/server/panel-routing.js';
 import { asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
@@ -170,10 +171,14 @@ export function domainConflicts(
 	domains: string[],
 	rows: SiteRow[],
 	exceptId?: string,
-	panel = panelSite()
+	panel: PanelSite = panelSite(),
+	db?: Db
 ): string[] {
 	const taken = new Map<string, string>();
 	if (panel.domain) taken.set(panel.domain, 'panel');
+	const twin =
+		panel.twin === undefined ? panelTwin(panel.domain, panelRouting(db).canonical) : panel.twin;
+	if (twin) taken.set(twin, 'panel');
 	for (const r of rows) if (r.id !== exceptId) for (const d of parseDomains(r)) taken.set(d, r.id);
 	return domains.filter((d) => taken.has(d));
 }
@@ -207,7 +212,7 @@ function uniqueId(base: string, rows: SiteRow[]): string {
 
 export function createSite(input: SiteInput, db: Db = getDb()): SiteRow {
 	const rows = listSites(db);
-	const conflicts = domainConflicts(input.domains, rows);
+	const conflicts = domainConflicts(input.domains, rows, undefined, panelSite(), db);
 	if (conflicts.length) throw new SiteError('domains', conflicts.join(', '));
 	checkApp(input, db);
 	const base = slugify(input.name) || 'site';
@@ -244,7 +249,7 @@ const upstreamVerifyOf = (input: SiteInput): boolean | null =>
 export function updateSite(id: string, input: SiteInput, db: Db = getDb()): SiteRow {
 	const existing = getSite(id, db);
 	if (!existing) throw new SiteError('id', 'not found');
-	const conflicts = domainConflicts(input.domains, listSites(db), id);
+	const conflicts = domainConflicts(input.domains, listSites(db), id, panelSite(), db);
 	if (conflicts.length) throw new SiteError('domains', conflicts.join(', '));
 	checkApp(input, db);
 	db.update(site)
@@ -391,8 +396,15 @@ export function buildCaddyConfig(
 	panel: PanelSite = panelSite()
 ): Record<string, unknown> {
 	const apps = db.select({ id: app.id, port: app.port }).from(app).all();
+	const routing = panelRouting(db);
 	return generateCaddyConfig(
-		{ ...panel, vpn: panelAccess(db), proxyToken: proxyToken(config.APP_KEY) },
+		{
+			...panel,
+			vpn: panelAccess(db),
+			proxyToken: proxyToken(config.APP_KEY),
+			twin: panel.twin === undefined ? panelTwin(panel.domain, routing.canonical) : panel.twin,
+			https: panel.https ?? routing.https
+		},
 		toCaddySites(listSites(db), apps, siteAccess(db)),
 		loadedCerts(db),
 		{ trusted: trustedRanges(db), uploaded: uploadedFor(db) }

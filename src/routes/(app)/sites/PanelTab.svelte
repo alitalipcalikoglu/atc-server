@@ -12,19 +12,35 @@
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
+	import RedirectFields from '#lib/components/app/RedirectFields.svelte';
+	import { invalidateAll } from '$app/navigation';
+	import { canonicalHost, type Canonical } from '#lib/site-rules.js';
 
 	/** Time for the panel to restart (and Caddy to obtain a certificate) before the redirect. */
 	const COUNTDOWN_SECONDS = 5;
 
-	let { panel }: { panel: { domain: string; tls: boolean; origin: string } } = $props();
+	let {
+		panel
+	}: {
+		panel: { domain: string; tls: boolean; https: boolean; canonical: Canonical; origin: string };
+	} = $props();
 
 	let domain = $state(untrack(() => panel.domain));
 	let tls = $state(untrack(() => panel.tls));
+	let https = $state(untrack(() => panel.https));
+	let canonical = $state(untrack(() => panel.canonical));
+	// the address the panel would answer at: www in front or taken away by the choice
+	const host = $derived(canonicalHost(domain.trim().toLowerCase(), canonical));
+	/** Only the redirects change: Caddy is reloaded, the panel keeps running at its address. */
+	const onlyRedirects = $derived(host === panel.domain && tls === panel.tls);
 	const send = new FormSubmit({
 		refresh: 'never',
 		onok: (data) => {
 			if (data.changed) restart = { origin: String(data.origin), seconds: COUNTDOWN_SECONDS };
-			else toast.info(m.sites_panel_unchanged());
+			else if (data.saved) {
+				toast.success(m.sites_panel_routing_saved());
+				void invalidateAll();
+			} else toast.info(m.sites_panel_unchanged());
 		}
 	});
 	let confirming = $state(false);
@@ -94,6 +110,16 @@
 			description={m.sites_panel_tls_desc()}
 			bind:checked={tls}
 		/>
+		{#if domain.trim()}
+			<RedirectFields
+				idPrefix="panel"
+				{domain}
+				showHttps={tls}
+				note={m.sites_panel_canonical_note()}
+				bind:canonical
+				bind:https
+			/>
+		{/if}
 		<div>
 			<LoadingButton
 				type="button"
@@ -111,8 +137,12 @@
 <AlertDialog.Root bind:open={confirming}>
 	<AlertDialog.Content>
 		<AlertDialog.Header>
-			<AlertDialog.Title>{m.sites_panel_confirm_title()}</AlertDialog.Title>
-			<AlertDialog.Description>{m.sites_panel_confirm_desc()}</AlertDialog.Description>
+			<AlertDialog.Title>
+				{onlyRedirects ? m.sites_panel_confirm_routing_title() : m.sites_panel_confirm_title()}
+			</AlertDialog.Title>
+			<AlertDialog.Description>
+				{onlyRedirects ? m.sites_panel_confirm_routing_desc() : m.sites_panel_confirm_desc()}
+			</AlertDialog.Description>
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.action_cancel()}</AlertDialog.Cancel>
@@ -122,7 +152,7 @@
 				form="panel-form"
 				onclick={() => (confirming = false)}
 			>
-				{m.sites_panel_confirm()}
+				{onlyRedirects ? m.sites_panel_confirm_routing() : m.sites_panel_confirm()}
 			</AlertDialog.Action>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>

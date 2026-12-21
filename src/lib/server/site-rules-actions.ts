@@ -86,7 +86,12 @@ export function siteRulesActions() {
 			const parsed = await parseForm(
 				event.request,
 				z
-					.object({ canonical: z.enum(CANONICAL_CHOICES), redirects: z.string().max(60_000) })
+					.object({
+						canonical: z.enum(CANONICAL_CHOICES),
+						// shown for sites with automatic HTTPS only: without it the saved choice stays
+						https: z.enum(['0', '1']).optional(),
+						redirects: z.string().max(60_000)
+					})
 					.strict()
 			);
 			if (!parsed.data) return fail('redirects');
@@ -98,8 +103,17 @@ export function siteRulesActions() {
 			return apply(
 				event,
 				'redirects',
-				(r) => ({ ...r, canonical: parsed.data.canonical, redirects: redirects.value }),
-				{ canonical: parsed.data.canonical, redirects: redirects.value.length }
+				(r) => ({
+					...r,
+					canonical: parsed.data.canonical,
+					https: parsed.data.https ? parsed.data.https === '1' : r.https,
+					redirects: redirects.value
+				}),
+				{
+					canonical: parsed.data.canonical,
+					...(parsed.data.https ? { https: parsed.data.https === '1' } : {}),
+					redirects: redirects.value.length
+				}
 			);
 		},
 

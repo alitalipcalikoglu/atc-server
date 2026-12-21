@@ -43,7 +43,6 @@ export const settingSchemas = {
 		keyEnc: z.string(),
 		url: z.string().nullable().default(null)
 	}),
-	/** The DNS provider the panel opens records with (Settings › DNS): the token encrypted. */
 	/** Proxies in front of the server whose word on the visitor's address is believed. */
 	trusted_proxies: z.object({
 		cloudflare: z.boolean().default(true),
@@ -51,6 +50,12 @@ export const settingSchemas = {
 	}),
 	/** Cloudflare's address list as it was read last; without it the built-in one counts. */
 	cloudflare_ranges: z.object({ ranges: z.array(z.string().max(64)).max(200) }),
+	/** How the panel's own address redirects (Sites › Panel address); absent: HTTPS on, no twin. */
+	panel_routing: z.object({
+		https: z.boolean(),
+		canonical: z.enum(['none', 'www', 'apex'])
+	}),
+	/** The DNS provider the panel opens records with (Settings › DNS): the token encrypted. */
 	dns_provider: z.object({
 		kind: z.literal('cloudflare'),
 		tokenEnc: z.string(),

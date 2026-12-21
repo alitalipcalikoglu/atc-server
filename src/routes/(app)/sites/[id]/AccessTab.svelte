@@ -11,7 +11,6 @@
 	import type { VpnAccessView } from '#lib/vpn.js';
 	import Muted from '#lib/components/app/Muted.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
-	import SelectField from '#lib/components/app/SelectField.svelte';
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
@@ -19,7 +18,8 @@
 	import TextField from '#lib/components/app/TextField.svelte';
 	import { act } from '#lib/action-url.js';
 	import { canonicalLabels } from '#lib/sites-labels.js';
-	import { CANONICAL_CHOICES, type SiteRulesView } from '#lib/site-rules.js';
+	import type { Canonical, SiteRulesView } from '#lib/site-rules.js';
+	import RedirectFields from '#lib/components/app/RedirectFields.svelte';
 	import type { SiteView } from '#lib/sites.js';
 	import * as m from '#lib/paraglide/messages.js';
 
@@ -59,8 +59,17 @@
 	};
 
 	// the dialogs start from what is saved each time they open
-	let form = $state({
+	let form = $state<{
+		canonical: Canonical;
+		https: boolean;
+		redirects: string;
+		headers: string;
+		paths: string;
+		allow: string;
+		message: string;
+	}>({
 		canonical: 'none',
+		https: true,
 		redirects: '',
 		headers: '',
 		paths: '',
@@ -70,6 +79,7 @@
 	function edit(d: Dialog): void {
 		form = {
 			canonical: rules.canonical,
+			https: rules.https,
 			redirects: rules.redirects,
 			headers: rules.headers,
 			paths: rules.paths,
@@ -87,25 +97,6 @@
 	const example = $derived(
 		site.domains.find((d) => !d.startsWith('www.') && !d.startsWith('*.')) ?? 'example.com'
 	);
-	const canonicalOptions = $derived(
-		CANONICAL_CHOICES.map((c) => ({
-			value: c,
-			label:
-				c === 'none'
-					? m.siterules_canonical_option_none()
-					: c === 'www'
-						? m.siterules_canonical_option_www()
-						: m.siterules_canonical_option_apex()
-		}))
-	);
-	// the short options fit the field; what the chosen one does, with this site's names, goes under it
-	const canonicalHelp = $derived(
-		form.canonical === 'www'
-			? m.siterules_canonical_www_example({ from: example, to: `www.${example}` })
-			: form.canonical === 'apex'
-				? m.siterules_canonical_apex_example({ from: `www.${example}`, to: example })
-				: m.siterules_canonical_none_help()
-	);
 	const done = (text: string) => () => {
 		dialog = null;
 		toast.success(text);
@@ -116,7 +107,11 @@
 	<SectionCard title={m.siterules_redirects_title()} description={m.siterules_redirects_desc()}>
 		<SettingRow
 			label={m.siterules_redirects_label()}
-			description={`${canonicalLabels[rules.canonical]()} · ${m.siterules_redirects_count({ count: count(rules.redirects) })}`}
+			description={[
+				...(site.tls === 'auto' && rules.https ? [m.redirect_https_on()] : []),
+				canonicalLabels[rules.canonical](),
+				m.siterules_redirects_count({ count: count(rules.redirects) })
+			].join(' · ')}
 		>
 			{#snippet control()}
 				<Button variant="secondary" class="tap" onclick={() => edit('redirects')}>
@@ -231,14 +226,14 @@
 	onsuccess={done(m.siterules_redirects_saved())}
 >
 	{#snippet children(errors: Record<string, string>)}
-		<SelectField
-			id="rules-canonical"
-			name="canonical"
-			label={m.siterules_canonical_label()}
-			options={canonicalOptions}
-			help={canonicalHelp}
+		<RedirectFields
+			idPrefix="rules"
+			domain={example}
+			showHttps={site.tls === 'auto'}
+			note={m.siterules_canonical_both_names()}
 			error={errors.canonical}
-			bind:value={form.canonical}
+			bind:canonical={form.canonical}
+			bind:https={form.https}
 		/>
 		<TextareaField
 			id="rules-redirects"

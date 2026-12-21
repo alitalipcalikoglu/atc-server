@@ -452,6 +452,9 @@ ownTest(
 		const host = domain('panel', t);
 		await page.getByLabel('Alan adı', { exact: true }).fill(host);
 		await page.getByRole('switch', { name: 'Otomatik HTTPS' }).click();
+		// user request: the panel's address redirects like a site's
+		await expect(page.getByRole('switch', { name: "HTTP'yi HTTPS'e yönlendir" })).toBeChecked();
+		await expect(page.getByRole('combobox', { name: 'Alan adı yönlendirmesi' })).toBeVisible();
 		await page.getByRole('button', { name: 'Kaydet…' }).click();
 		await confirm.getByRole('button', { name: 'Adresi değiştir' }).click();
 		await expect(page.getByTestId('panel-restart')).toContainText(
@@ -818,6 +821,10 @@ ownTest(
 		await page.getByRole('option', { name: 'Yönlendirme yok', exact: true }).click();
 		await dialog.getByRole('button', { name: 'Kaydet' }).click();
 		await expect(dialog).toContainText('Satır 2: hedef');
+		// user request: plain HTTP goes to HTTPS unless it is switched off
+		const toHttps = dialog.getByRole('switch', { name: "HTTP'yi HTTPS'e yönlendir" });
+		await expect(toHttps).toBeChecked();
+		await toHttps.click();
 		await dialog
 			.getByLabel('Özel yönlendirmeler')
 			.fill('# moved\n/old /new\n/blog/* https://blog.example.com 302');
@@ -825,6 +832,7 @@ ownTest(
 		await expect(dialog).toBeHidden();
 		await expect(page.getByText('Yönlendirmeler kaydedildi')).toBeVisible();
 		await expect(page.getByText('2 özel yönlendirme')).toBeVisible();
+		await expect(page.getByText(/HTTP → HTTPS/)).toHaveCount(0);
 
 		// a path can lead to another server; a slash at the end of the target is kept as it was typed
 		await page.getByRole('button', { name: 'Düzenle…' }).nth(1).click();

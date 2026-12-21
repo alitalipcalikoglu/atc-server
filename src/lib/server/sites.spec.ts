@@ -116,11 +116,13 @@ describe('sites', () => {
 			createSite(siteInput.parse({ name: 'Dup', domains: 'blog.test', kind: 'static' }), db)
 		).toThrow(SiteError);
 		expect(
-			domainConflicts(['blog.test', 'new.test'], listSites(db), undefined, {
-				domain: 'new.test',
-				port: 1,
-				tls: true
-			})
+			domainConflicts(
+				['blog.test', 'new.test'],
+				listSites(db),
+				undefined,
+				{ domain: 'new.test', port: 1, tls: true },
+				db
+			)
 		).toEqual(['blog.test', 'new.test']);
 		const upd = updateSite(
 			'blog',

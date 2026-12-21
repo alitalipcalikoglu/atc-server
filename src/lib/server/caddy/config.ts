@@ -20,6 +20,8 @@ export const domainSchema = z
 export const siteRulesSchema = z.object({
 	/** www: example.com → www.example.com; apex: the other way; both names must be site domains. */
 	canonical: z.enum(['none', 'www', 'apex']).default('none'),
+	/** A site with automatic HTTPS sends plain-HTTP visitors to its HTTPS address. */
+	https: z.boolean().default(true),
 	redirects: z
 		.array(
 			z.object({
@@ -98,6 +100,10 @@ export type PanelSite = {
 	vpn?: string[] | null;
 	/** Sent to the panel so it believes the forwarded address (server/client-address.mjs). */
 	proxyToken?: string | null;
+	/** The www (or bare) twin of the domain, sent on to it; null = only the domain answers. */
+	twin?: string | null;
+	/** Plain-HTTP visitors of the domain are sent to HTTPS (with `tls`); absent = yes. */
+	https?: boolean;
 };
 
 /**
@@ -404,6 +410,27 @@ function siteRoute(site: Site): Route {
 	return { '@id': `site-${site.id}`, match: [{ host: site.domains }], handle, terminal: true };
 }
 
+/**
+ * Plain HTTP to HTTPS for these names. One server listens on both ports, so Caddy adds no such
+ * redirect itself; its certificate challenges are answered before any route. A request a proxy
+ * in front already took over HTTPS (Cloudflare's "Flexible" mode) says so and is let through,
+ * or it would come back for ever; a visitor who sends that header only skips their own redirect.
+ */
+export function httpsRoute(id: string, hosts: readonly string[]): Route {
+	return {
+		'@id': id,
+		match: [
+			{
+				host: [...hosts],
+				protocol: 'http',
+				not: [{ header: { 'X-Forwarded-Proto': ['https'] } }]
+			}
+		],
+		handle: [redirect('https://{http.request.host}{http.request.uri}', 308)],
+		terminal: true
+	};
+}
+
 /** www ↔ bare redirects of a site, as routes in front of it (the query string and path are kept). */
 function canonicalRoutes(site: Site): Route[] {
 	const pairs = canonicalPairs(site.domains, site.rules?.canonical ?? 'none');
@@ -434,7 +461,13 @@ export function generateCaddyConfig(
 	} = {}
 ): Record<string, unknown> {
 	const active = sites.filter((s) => s.enabled);
-	const routes: Route[] = active.flatMap((s) => [...canonicalRoutes(s), siteRoute(s)]);
+	const routes: Route[] = active.flatMap((s) => [
+		...canonicalRoutes(s),
+		...(s.tls === 'auto' && (s.rules?.https ?? true)
+			? [httpsRoute(`site-${s.id}-https`, s.domains)]
+			: []),
+		siteRoute(s)
+	]);
 	const panelUpstream = `127.0.0.1:${panel.port}`;
 	const panelHandle = (): Route[] => {
 		const proxy = proxyHandler(panelUpstream, {
@@ -447,12 +480,27 @@ export function generateCaddyConfig(
 			: [proxy];
 	};
 	if (panel.domain)
-		routes.unshift({
-			'@id': 'panel',
-			match: [{ host: [panel.domain] }],
-			handle: panelHandle(),
-			terminal: true
-		});
+		routes.unshift(
+			...(panel.twin
+				? [
+						{
+							'@id': 'panel-twin',
+							match: [{ host: [panel.twin] }],
+							handle: [
+								redirect(`${panel.tls ? 'https' : 'http'}://${panel.domain}{http.request.uri}`, 301)
+							],
+							terminal: true
+						}
+					]
+				: []),
+			...(panel.tls && (panel.https ?? true) ? [httpsRoute('panel-https', [panel.domain])] : []),
+			{
+				'@id': 'panel',
+				match: [{ host: [panel.domain] }],
+				handle: panelHandle(),
+				terminal: true
+			}
+		);
 	else
 		routes.push({
 			'@id': 'panel',
@@ -462,7 +510,7 @@ export function generateCaddyConfig(
 
 	const anyTls = (panel.domain && panel.tls) || active.some((s) => s.tls === 'auto');
 	const skip = [
-		...(panel.domain && !panel.tls ? [panel.domain] : []),
+		...(panel.domain && !panel.tls ? [panel.domain, ...(panel.twin ? [panel.twin] : [])] : []),
 		...active.filter((s) => s.tls === 'none').flatMap((s) => s.domains)
 	];
 	const server: Record<string, unknown> = {

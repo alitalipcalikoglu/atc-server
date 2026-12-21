@@ -2,12 +2,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { createDb, runMigrations } from './db/index.js';
 import { createSite, siteInput, SiteError } from './sites.js';
 import { nextOrigin, panelDomainInput, setPanelDomain } from './panel-domain.js';
+import { panelRouting, panelTwin } from './panel-routing.js';
 import type { AgentLike } from './deploy.js';
 
 vi.mock('./config.js', async (importActual) => {
 	const actual = await importActual<typeof import('./config.js')>();
 	return { config: { ...actual.config, ORIGIN: 'http://10.0.0.5', PORT: 3900 } };
 });
+
+const ON = { tls: true, https: true, canonical: 'none' } as const;
+const OFF = { tls: false, https: true, canonical: 'none' } as const;
 
 function fresh() {
 	const db = createDb(':memory:');
@@ -25,7 +29,9 @@ function fresh() {
 
 describe('panel domain change', () => {
 	it('validates the input and computes the next origin', () => {
-		expect(() => panelDomainInput.parse({ domain: 'not a domain', tls: true })).toThrow();
+		expect(() =>
+			panelDomainInput.parse({ domain: 'not a domain', tls: true, https: true, canonical: 'none' })
+		).toThrow();
 		expect(nextOrigin({ domain: 'panel.example.com', tls: true }, '10.0.0.5')).toBe(
 			'https://panel.example.com'
 		);
@@ -34,12 +40,15 @@ describe('panel domain change', () => {
 
 	it('loads Caddy with the new panel host, rewrites the env and schedules the restart', async () => {
 		const { db, agent, calls, apply } = fresh();
-		const out = await setPanelDomain(
-			{ domain: 'panel.example.com', tls: true },
-			{ db, agent, apply }
-		);
-		expect(out).toEqual({ origin: 'https://panel.example.com', changed: true });
-		expect(apply).toHaveBeenCalledWith(db, { domain: 'panel.example.com', port: 3900, tls: true });
+		const out = await setPanelDomain({ domain: 'panel.example.com', ...ON }, { db, agent, apply });
+		expect(out).toEqual({ origin: 'https://panel.example.com', changed: true, saved: true });
+		expect(apply).toHaveBeenCalledWith(db, {
+			domain: 'panel.example.com',
+			port: 3900,
+			tls: true,
+			twin: null,
+			https: true
+		});
 		expect(calls.map((c) => c.op)).toEqual(['panel.config.set', 'panel.restart']);
 		expect(calls[0].params).toEqual({
 			domain: 'panel.example.com',
@@ -50,15 +59,46 @@ describe('panel domain change', () => {
 
 	it('does nothing when the values already match and refuses a site domain', async () => {
 		const { db, agent, calls, apply } = fresh();
-		expect(await setPanelDomain({ domain: '', tls: false }, { db, agent, apply })).toEqual({
+		expect(await setPanelDomain({ domain: '', ...OFF }, { db, agent, apply })).toEqual({
 			origin: 'http://10.0.0.5',
-			changed: false
+			changed: false,
+			saved: false
 		});
 		expect(calls).toEqual([]);
 		createSite(siteInput.parse({ name: 'Blog', domains: 'blog.test', kind: 'static' }), db);
 		await expect(
-			setPanelDomain({ domain: 'blog.test', tls: false }, { db, agent, apply })
+			setPanelDomain({ domain: 'blog.test', ...OFF }, { db, agent, apply })
 		).rejects.toBeInstanceOf(SiteError);
 		expect(apply).not.toHaveBeenCalled();
+	});
+
+	it('changes only the redirects without a restart, and keeps the twin off a site', async () => {
+		const { db, agent, calls, apply } = fresh();
+		// the panel answers at its IP: a redirect alone keeps the address and restarts nothing
+		const out = await setPanelDomain({ domain: '', ...OFF, https: false }, { db, agent, apply });
+		expect(out).toEqual({ origin: 'http://10.0.0.5', changed: false, saved: true });
+		expect(calls).toEqual([]);
+		expect(panelRouting(db)).toEqual({ https: false, canonical: 'none' });
+		// root → www: the panel moves to the www name, the bare one is sent on to it
+		await setPanelDomain({ domain: 'example.com', ...ON, canonical: 'www' }, { db, agent, apply });
+		expect(apply).toHaveBeenLastCalledWith(db, {
+			domain: 'www.example.com',
+			port: 3900,
+			tls: true,
+			twin: 'example.com',
+			https: true
+		});
+		createSite(siteInput.parse({ name: 'Shop', domains: 'www.shop.test', kind: 'static' }), db);
+		await expect(
+			setPanelDomain({ domain: 'shop.test', ...ON, canonical: 'apex' }, { db, agent, apply })
+		).rejects.toBeInstanceOf(SiteError);
+	});
+
+	it('names the twin of the panel address by the choice', () => {
+		expect(panelTwin('example.com', 'apex')).toBe('www.example.com');
+		expect(panelTwin('www.example.com', 'www')).toBe('example.com');
+		expect(panelTwin('example.com', 'www')).toBeNull();
+		expect(panelTwin('example.com', 'none')).toBeNull();
+		expect(panelTwin(null, 'apex')).toBeNull();
 	});
 });

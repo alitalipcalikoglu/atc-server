@@ -1,5 +1,6 @@
 // The certificates page: Caddy's certificates joined with the domains that need them, the job that
 // replaces one, and the removal of those that nothing uses.
+import { panelRouting, panelTwin } from '#lib/server/panel-routing.js';
 import { getRules } from '#lib/server/notify/events.js';
 import { agent } from '#lib/server/agent/client.js';
 import { getCaddyInfo } from '#lib/server/caddy/status.js';
@@ -29,7 +30,11 @@ export const CERT_JOB = 'caddy.cert';
 
 /** Every domain Caddy serves with automatic HTTPS: the panel's own and those of the enabled sites. */
 export function tlsDomains(db: Db = getDb(), panel: PanelSite = panelSite()): TlsDomain[] {
-	const out: TlsDomain[] = panel.domain && panel.tls ? [{ domain: panel.domain, site: null }] : [];
+	const twin = panelTwin(panel.domain, panelRouting(db).canonical);
+	const out: TlsDomain[] =
+		panel.domain && panel.tls
+			? [panel.domain, ...(twin ? [twin] : [])].map((domain) => ({ domain, site: null }))
+			: [];
 	for (const s of listSites(db))
 		if (s.enabled && s.tls === 'auto')
 			out.push(...parseDomains(s).map((domain) => ({ domain, site: s.name })));

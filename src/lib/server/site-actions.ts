@@ -17,6 +17,8 @@ import { firstCerts, removeUnusedCerts, renewCert, tlsDomains } from '#lib/serve
 import { invalid as refused, startAudited, type Outcome } from '#lib/server/action-kit.js';
 import { domainSchema } from '#lib/server/caddy/config.js';
 import { panelDomainInput, setPanelDomain } from '#lib/server/panel-domain.js';
+import { panelRouting } from '#lib/server/panel-routing.js';
+import { CANONICAL_CHOICES } from '#lib/site-rules.js';
 import { provisionSite, siteDir, siteSource } from '#lib/server/site-deploy.js';
 import { removeMirror, siteMirrorId } from '#lib/server/git-access.js';
 import { dropHook } from '#lib/server/deploy-hooks.js';
@@ -340,7 +342,7 @@ export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome
 }
 
 export type PanelOutcome =
-	| { kind: 'panel'; ok: true; origin: string; changed: boolean }
+	| { kind: 'panel'; ok: true; origin: string; changed: boolean; saved: boolean }
 	| { kind: 'panel'; ok: false; error: string; fieldErrors?: Record<string, string> };
 
 /** Changes the panel's own address; the restart follows ~1.5 s later, so the page shows a countdown. */
@@ -348,12 +350,23 @@ export async function panelDomainAction(event: RequestEvent): Promise<PanelOutco
 	requireSudo(event);
 	const parsed = await parseForm(
 		event.request,
-		z.object({ domain: z.string().trim().max(253), tls: z.enum(['0', '1']) }).strict()
+		z
+			.object({
+				domain: z.string().trim().max(253),
+				tls: z.enum(['0', '1']),
+				// shown with HTTPS only: without it the saved choice stays
+				https: z.enum(['0', '1']).optional(),
+				// shown with a domain only: without it the saved choice stays
+				canonical: z.enum(CANONICAL_CHOICES).optional()
+			})
+			.strict()
 	);
 	if (!parsed.data) return { kind: 'panel', ok: false, error: m.sites_error_invalid() };
 	const input = panelDomainInput.safeParse({
 		domain: parsed.data.domain.toLowerCase(),
-		tls: parsed.data.tls === '1'
+		tls: parsed.data.tls === '1',
+		https: parsed.data.https ? parsed.data.https === '1' : panelRouting().https,
+		canonical: parsed.data.canonical ?? panelRouting().canonical
 	});
 	if (!input.success) {
 		const message = m.sites_panel_error_domain();
@@ -366,7 +379,7 @@ export async function panelDomainAction(event: RequestEvent): Promise<PanelOutco
 			actor,
 			'sites.panel_domain',
 			input.data.domain || '-',
-			{ tls: input.data.tls },
+			{ tls: input.data.tls, https: input.data.https, canonical: input.data.canonical },
 			event.getClientAddress()
 		);
 		return { kind: 'panel', ok: true, ...r };

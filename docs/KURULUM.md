@@ -152,7 +152,7 @@ Sağlık yanıtı `{"ok":true,"version":"1.9.0","db":"ok","setup":"done",...}` o
 
 - **Panel → Sunucu**: CPU, bellek, disk ve servis durumu.
 - **Güvenlik**: güvenlik duvarı, SSH ayarları, fail2ban, yetkili anahtarlar.
-- **Siteler**: alan adı, statik site ya da ters vekil; panelin kendi adresini sonradan değiştirmek için **Siteler → Panel adresi**.
+- **Siteler**: alan adı, statik site ya da ters vekil; panelin kendi adresini sonradan değiştirmek için **Siteler → Panel adresi**. Orada `http://` ile gelenlerin HTTPS'e gönderilmesi (varsayılan açık) ve www'lu ile www'suz adın birbirine yönlendirilmesi (root → www ya da www → root) de seçilir; aynı iki seçenek her sitenin **Erişim ve yönlendirme › Yönlendirmeler** penceresinde de vardır.
 - **Cloudflare ya da yük dengeleyici**: siteler bunun arkasındaysa **Siteler → Ön vekil** sekmesinde belirt; yoksa bütün ziyaretçiler aynı adresten geliyor görünür. Cloudflare'de SSL/TLS kipini **Full (strict)** yap: **Flexible** kipi sunucuya http ile bağlanır ve otomatik HTTPS'i açık sitelerde sonsuz yönlendirmeye yol açar.
 - **Kendi sertifikan**: **Siteler → Sertifikalar → Kendi sertifikanızı yükleyin…**; panel onu yenilemez, bitmeden uyarır.
 - **Özel imajlar**: deponun giriş bilgisini **Docker → Ayarlar → Şifreli depo hesapları** kartına ekle.

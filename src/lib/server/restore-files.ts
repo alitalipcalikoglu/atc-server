@@ -27,6 +27,7 @@ import { currentSiteRelease, provisionSite, siteDir, siteSource } from '#lib/ser
 import {
 	applyCaddy,
 	domainConflicts,
+	panelSite,
 	getSite,
 	listSites,
 	parseDomains,
@@ -140,7 +141,7 @@ export async function siteBlocked(
 	a: AgentLike,
 	db: Db = getDb()
 ): Promise<string | null> {
-	const taken = domainConflicts(parseDomains(row), listSites(db), row.id);
+	const taken = domainConflicts(parseDomains(row), listSites(db), row.id, panelSite(), db);
 	if (taken.length) return m.restore_error_domain({ domains: taken.join(', ') });
 	if (row.kind === 'app' && (!row.appId || !getApp(row.appId, db)))
 		return m.restore_error_app_first();
@@ -211,7 +212,7 @@ export async function restoreLinkedSites(
 				});
 			continue;
 		}
-		const taken = domainConflicts(parseDomains(saved), listSites(db), saved.id);
+		const taken = domainConflicts(parseDomains(saved), listSites(db), saved.id, panelSite(), db);
 		if (taken.length) {
 			emit(`-- ${m.restore_note_site_skipped({ name: saved.name, domains: taken.join(', ') })}`);
 			continue;

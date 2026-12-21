@@ -78,6 +78,16 @@ describe('site rule parsers', () => {
 	});
 });
 
+/** The ids of the site's routes, without the panel's catch-all at the end. */
+const siteIds = (routes: Route[]) =>
+	routes.map((r) => r['@id']).filter((id) => id?.startsWith('site-'));
+
+const byId = (routes: Route[], id: string): Route => {
+	const found = routes.find((r) => r['@id'] === id);
+	if (!found) throw new Error(`no route ${id}`);
+	return found;
+};
+
 describe('site rules in the Caddy config', () => {
 	const panel = { domain: null, port: 3900, tls: false };
 	const make = (rules: Partial<typeof EMPTY_RULES>) =>
@@ -90,7 +100,7 @@ describe('site rules in the Caddy config', () => {
 		});
 
 	it('keeps a site without rules as it was', () => {
-		const [route] = routesOf(generateCaddyConfig(panel, [make({})]));
+		const route = byId(routesOf(generateCaddyConfig(panel, [make({})])), 'site-shop');
 		expect(route.handle.map((h) => h.handler)).toEqual(['encode', 'file_server']);
 	});
 
@@ -106,20 +116,73 @@ describe('site rules in the Caddy config', () => {
 				}
 			]
 		});
-		expect(routes[1]['@id']).toBe('site-shop');
+		expect(siteIds(routes)).toEqual([
+			'site-shop-canonical-example.com',
+			'site-shop-https',
+			'site-shop'
+		]);
+	});
+
+	// regression (user request, 2026-12-21): one server listens on both ports, so Caddy added no
+	// redirect of its own and an https site answered plain HTTP as well
+	it('sends plain HTTP to HTTPS unless the site says no or has no certificate', () => {
+		const routes = routesOf(generateCaddyConfig(panel, [make({})]));
+		expect(byId(routes, 'site-shop-https')).toEqual({
+			'@id': 'site-shop-https',
+			match: [
+				{
+					host: ['example.com', 'www.example.com'],
+					protocol: 'http',
+					not: [{ header: { 'X-Forwarded-Proto': ['https'] } }]
+				}
+			],
+			handle: [
+				{
+					handler: 'static_response',
+					status_code: 308,
+					headers: { Location: ['https://{http.request.host}{http.request.uri}'] }
+				}
+			],
+			terminal: true
+		});
+		const off = routesOf(generateCaddyConfig(panel, [make({ https: false })]));
+		expect(siteIds(off)).toEqual(['site-shop']);
+		const plain = siteSchema.parse({ ...make({}), tls: 'none' });
+		expect(siteIds(routesOf(generateCaddyConfig(panel, [plain])))).toEqual(['site-shop']);
+	});
+
+	it('sends the panel twin on to the panel and its plain HTTP to HTTPS', () => {
+		const routes = routesOf(
+			generateCaddyConfig(
+				{ domain: 'example.com', port: 3900, tls: true, twin: 'www.example.com', https: true },
+				[]
+			)
+		);
+		expect(routes.map((r) => r['@id'])).toEqual(['panel-twin', 'panel-https', 'panel']);
+		expect(byId(routes, 'panel-twin').handle[0]).toMatchObject({
+			status_code: 301,
+			headers: { Location: ['https://example.com{http.request.uri}'] }
+		});
+		const off = routesOf(
+			generateCaddyConfig({ domain: 'example.com', port: 3900, tls: true, https: false }, [])
+		);
+		expect(off.map((r) => r['@id'])).toEqual(['panel']);
 	});
 
 	it('puts headers, the allowlist, maintenance, redirects and the password before the site', () => {
-		const [route] = routesOf(
-			generateCaddyConfig(panel, [
-				make({
-					headers: [{ name: 'X-Frame-Options', value: 'DENY' }],
-					allow: ['10.0.0.0/8'],
-					maintenance: { on: true, message: 'Back at <b>5</b> {env.APP_KEY}' },
-					redirects: [{ from: '/old', to: '/new', status: 302 }],
-					auth: { user: 'bob', hash: '$argon2id$v=19$x' }
-				})
-			])
+		const route = byId(
+			routesOf(
+				generateCaddyConfig(panel, [
+					make({
+						headers: [{ name: 'X-Frame-Options', value: 'DENY' }],
+						allow: ['10.0.0.0/8'],
+						maintenance: { on: true, message: 'Back at <b>5</b> {env.APP_KEY}' },
+						redirects: [{ from: '/old', to: '/new', status: 302 }],
+						auth: { user: 'bob', hash: '$argon2id$v=19$x' }
+					})
+				])
+			),
+			'site-shop'
 		);
 		const sub = route.handle[0] as { handler: string; routes: Route[] };
 		expect(sub.handler).toBe('subroute');

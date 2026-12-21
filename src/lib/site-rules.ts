@@ -2,8 +2,18 @@
 export const CANONICAL_CHOICES = ['none', 'www', 'apex'] as const;
 export type Canonical = (typeof CANONICAL_CHOICES)[number];
 
+/** The name an address answers at: `www` puts www. in front, `apex` takes it away. */
+export function canonicalHost(domain: string, canonical: Canonical): string {
+	if (!domain || domain.startsWith('*.')) return domain;
+	if (canonical === 'www') return domain.startsWith('www.') ? domain : `www.${domain}`;
+	if (canonical === 'apex') return domain.replace(/^www\./, '');
+	return domain;
+}
+
 export type SiteRulesView = {
 	canonical: Canonical;
+	/** Plain HTTP to HTTPS (sites with automatic HTTPS). */
+	https: boolean;
 	/** `/old /new 301` per line. */
 	redirects: string;
 	/** The password-protection user, or null when the site is open. */

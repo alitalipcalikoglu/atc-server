@@ -41,6 +41,7 @@ export function rulesView(row: Row): SiteRulesView {
 	const r = siteRules(row);
 	return {
 		canonical: r.canonical,
+		https: r.https,
 		redirects: r.redirects.map((x) => `${x.from} ${x.to} ${x.status}`).join('\n'),
 		authUser: r.auth?.user ?? null,
 		allow: r.allow.join('\n'),

@@ -24,6 +24,7 @@ import {
 	createSite,
 	deleteSite,
 	domainConflicts,
+	panelSite,
 	listSites,
 	getSite,
 	parseDomains,
@@ -313,7 +314,7 @@ export async function installTemplate(
 	const { values, generated } = resolveAnswers(t, input.answers);
 	const domain = t.web ? input.domain : null;
 	// a domain another site or the panel uses is said before anything is made
-	if (domain && domainConflicts([domain], listSites(db)).length)
+	if (domain && domainConflicts([domain], listSites(db), undefined, panelSite(), db).length)
 		throw new StoreError('domain_taken', domain);
 	const env = envFile({ ...values, ...panelValues(input.stack, domain, input.https) });
 	// the stack first: its validation rejects a template the agent does not allow before a site exists

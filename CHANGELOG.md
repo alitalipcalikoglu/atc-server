@@ -2,6 +2,17 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.43.0] - 2026-12-21
+
+### Eklenenler
+
+- Siteler › Panel adresi: "HTTP'yi HTTPS'e yönlendir" anahtarı ve alan adı yönlendirmesi (root → www ya da www → root). Öteki ad için sertifika da alınır; yalnız yönlendirme değiştiğinde panel yeniden başlamaz.
+- Sitelerin Yönlendirmeler penceresinde de "HTTP'yi HTTPS'e yönlendir" anahtarı.
+
+### Değişenler
+
+- Otomatik HTTPS'li siteler ve panel artık `http://` ile gelen ziyaretçiyi `https://` adresine gönderiyor (308). Önceden aynı sayfa düz HTTP'de de açılıyordu. Önde HTTPS'i kendisi üstlenen bir vekil (Cloudflare "Flexible") varsa döngü olmaz. İstemeyen site için anahtar kapatılabilir.
+
 ## [1.42.1] - 2026-12-21
 
 ### Düzeltilenler
