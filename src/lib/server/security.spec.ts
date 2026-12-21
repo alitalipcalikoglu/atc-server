@@ -95,7 +95,7 @@ describe('security adapter', () => {
 		await banIp('sshd', '203.0.113.9', false);
 		const st = await fail2banStatus();
 		expect(st.active).toBe(true);
-		expect(st.jails[0].bannedIps).toEqual(['203.0.113.9']);
+		expect(st.jails[0].bannedIps.at(-1)).toBe('203.0.113.9');
 		expect(securityFindings(await firewallStatus(), await sshConfig(), st)).toEqual([
 			'firewall_off',
 			'ssh_password_on'

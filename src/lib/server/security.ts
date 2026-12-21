@@ -296,7 +296,10 @@ const fakeAgent: AgentLike = {
 					...f.fail2ban,
 					installed: true,
 					active: true,
-					config: f.fail2ban.config ?? DEFAULT_FAIL2BAN
+					config: f.fail2ban.config ?? DEFAULT_FAIL2BAN,
+					// a server on the internet: more banned addresses than one page of the list
+					banned: Array.from({ length: 150 }, (_, i) => `198.51.100.${i + 1}`),
+					totalBanned: 150
 				};
 				return { ok: true } as OpResult<typeof op>;
 			case 'fail2ban.set': {

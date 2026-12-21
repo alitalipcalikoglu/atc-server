@@ -4614,5 +4614,9 @@
 	"sites_delete_dns": "Bu sunucuyu gösteren DNS kayıtlarını da sil",
 	"sites_delete_dns_help": "Alan adlarının DNS sağlayıcıdaki, bu sunucunun adresini gösteren A ve AAAA kayıtları silinir. Başka bir adresi gösteren kayıtlara ve takma adlara dokunulmaz.",
 	"sites_delete_dns_done": "DNS'ten silinen kayıtlar: {domains}",
-	"sites_delete_dns_failed": "{domain} için DNS kaydı silinemedi: {error}"
+	"sites_delete_dns_failed": "{domain} için DNS kaydı silinemedi: {error}",
+	"list_load_more": "Daha fazla göster",
+	"list_loading_more": "Yükleniyor…",
+	"list_load_more_failed": "Listenin devamı alınamadı.",
+	"security_f2b_search": "IP ya da jail ara"
 }

@@ -8,6 +8,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Eklenenler
 
+- Güvenlik › fail2ban: yasaklı IP'ler tablosunda arama (IP ya da jail; adres çubuğunda kalır) ve sayfalı yükleme. Liste 100'er adresle gelir, aşağı kaydırdıkça devamı yüklenir; binlerce yasaklı adres olan bir sunucuda sayfa artık bütün listeyi bir kerede taşımıyor.
+- Cloudflare proxy'si arkasındaki panel ve siteler ziyaretçinin gerçek adresini görüyor: Caddy, yalnızca Cloudflare'in yayımladığı adreslerden gelen isteklerde `CF-Connecting-IP` başlığına güveniyor. Giriş denemesi sınırları, denetim günlüğü, oturumlar ve IP izin listeleri bu adresle çalışıyor; başka yerden gönderilen bu başlık yok sayılıyor.
 - Site silinirken, DNS sağlayıcı bağlıysa "Bu sunucuyu gösteren DNS kayıtlarını da sil" seçeneği çıkıyor (kapalı gelir; hem siteler listesinde hem sitenin Ayarlar sekmesinde). Yalnızca sitenin alan adlarının bu sunucunun adresini gösteren A ve AAAA kayıtları silinir; başka adresi gösteren kayıtlara ve takma adlara dokunulmaz. Silinen ve silinemeyen kayıtlar bildirilir.
 - Uygulama mağazasından kurarken, DNS sağlayıcı bağlıysa "Alan adlarını DNS'te bu sunucuya yönlendir" seçeneği çıkıyor (yeni site penceresindeki gibi, açık gelir). Yönlendirilemeyen ad nedeniyle bildirilir; uygulama ve site yine kurulur.
 

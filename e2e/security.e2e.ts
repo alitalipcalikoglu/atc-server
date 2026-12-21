@@ -444,6 +444,8 @@ ownTest('installs fail2ban as a job, saves its settings, bans and unbans', async
 	await ban.getByLabel('IP adresi').fill('203.0.113.9');
 	await ban.getByRole('button', { name: "IP'yi yasakla" }).click();
 	await expect(page.getByText('203.0.113.9 yasaklandı')).toBeVisible();
+	// past the first page of a long list: found through the search
+	await page.getByLabel('IP ya da jail ara').fill('203.0.113.9');
 	const row = page.getByTestId('banned-row').filter({ hasText: '203.0.113.9' });
 	await expect(row).toBeVisible();
 
@@ -452,7 +454,20 @@ ownTest('installs fail2ban as a job, saves its settings, bans and unbans', async
 	await expect(unban).toContainText('sshd jail');
 	await unban.getByRole('button', { name: 'Yasağı kaldır', exact: true }).click();
 	await expect(page.getByText('203.0.113.9 yasağı kaldırıldı')).toBeVisible();
-	await expect(page.getByTestId('banned-row')).toHaveCount(0);
+	await expect(page.getByTestId('banned-row').filter({ hasText: '203.0.113.9' })).toHaveCount(0);
+
+	// a long list comes a page at a time as it is scrolled, and is searched on the server
+	await page.getByLabel('IP ya da jail ara').fill('');
+	const rows = page.getByTestId('banned-row');
+	await expect(rows).toHaveCount(100);
+	await page.getByTestId('load-more').scrollIntoViewIfNeeded();
+	await expect(rows).toHaveCount(150);
+	await expect(page.getByTestId('load-more')).toHaveCount(0);
+	await page.getByLabel('IP ya da jail ara').fill('198.51.100.15');
+	await expect(rows).toHaveCount(2);
+	await expect(page).toHaveURL(/[?&]q=198\.51\.100\.15/);
+	await page.getByLabel('IP ya da jail ara').fill('');
+	await expect(rows).toHaveCount(100);
 
 	// each setting says what it means
 	await expect(page.getByText('10 dakika içinde 5 yanlış giriş yapan IP yasaklanır')).toBeVisible();

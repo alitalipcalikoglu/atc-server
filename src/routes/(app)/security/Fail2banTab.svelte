@@ -10,7 +10,13 @@
 	import TextField from '#lib/components/app/TextField.svelte';
 	import TextareaField from '#lib/components/app/TextareaField.svelte';
 	import { isIpAddress } from '#lib/security.js';
-	import type { ActiveSecurity, Fail2banView } from '#lib/security.js';
+	import type { ActiveSecurity, Ban, BansPage, Fail2banView } from '#lib/security.js';
+	import { toast } from 'svelte-sonner';
+	import { page } from '$app/state';
+	import { track } from '#lib/loading.svelte.js';
+	import { UrlSearch } from '#lib/url-search.svelte.js';
+	import SearchField from '#lib/components/app/SearchField.svelte';
+	import LoadMore from '#lib/components/app/LoadMore.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import AddButton from '#lib/components/app/AddButton.svelte';
 	import { syncForm } from '#lib/form-sync.svelte.js';
@@ -23,6 +29,31 @@
 		clientIp,
 		active = $bindable(null)
 	}: { fail2ban: Fail2banView; clientIp: string; active: ActiveSecurity } = $props();
+
+	// the banned addresses: searched on the server, a page at a time as the list is scrolled
+	const finder = new UrlSearch((q) => {
+		const p = new URLSearchParams([['tab', 'fail2ban'], ...(q ? [['q', q]] : [])]);
+		return `?${p.toString()}`;
+	});
+	// pages loaded after the first one; a new first page (a search, a refresh, a ban) drops them
+	let loaded = $state.raw<{ from: BansPage; items: Ban[]; next: number | null } | null>(null);
+	const current = $derived(loaded?.from === fail2ban.bans ? loaded : null);
+	const next = $derived(current ? current.next : fail2ban.bans.next);
+	async function loadMore(): Promise<void> {
+		if (next === null) return;
+		const from = fail2ban.bans;
+		const q = page.url.searchParams.get('q') ?? '';
+		const params = new URLSearchParams({ q, offset: String(next) });
+		const res = await track(fetch(`/api/security/bans?${params.toString()}`));
+		if (!res.ok) {
+			toast.error(m.list_load_more_failed());
+			return;
+		}
+		const got = (await res.json()) as BansPage;
+		if (from !== fail2ban.bans) return;
+		loaded = { from, items: [...(current?.items ?? []), ...got.items], next: got.next };
+	}
+	const allBanned = $derived(fail2ban.jails.reduce((n, j) => n + j.currentlyBanned, 0));
 
 	let maxretry = $state('');
 	let findtime = $state('');
@@ -50,9 +81,7 @@
 	function addMine(): void {
 		if (mine) ignoreip = [...ignoreList, mine].join('\n');
 	}
-	const bans = $derived(
-		fail2ban.jails.flatMap((j) => j.bannedIps.map((ip) => ({ jail: j.name, ip })))
-	);
+	const bans = $derived([...fail2ban.bans.items, ...(current?.items ?? [])]);
 
 	function review(event: SubmitEvent): void {
 		event.preventDefault();
@@ -62,7 +91,6 @@
 		};
 	}
 
-	type Ban = (typeof bans)[number];
 	type Jail = Fail2banView['jails'][number];
 </script>
 
@@ -194,6 +222,21 @@
 
 	<SectionCard title={m.security_f2b_banned_title()} description={m.security_f2b_banned_desc()}>
 		{#snippet tools()}
+			<form
+				method="GET"
+				class="contents"
+				onsubmit={(e) => {
+					e.preventDefault();
+					finder.search(true);
+				}}
+			>
+				<SearchField
+					id="banned-search"
+					label={m.security_f2b_search()}
+					count={allBanned}
+					bind:value={finder.query}
+				/>
+			</form>
 			<RefreshButton scope="security" />
 			{#if fail2ban.jails.length > 0}
 				<AddButton label={m.security_ban()} onclick={() => (active = { kind: 'ban' })} />
@@ -224,5 +267,6 @@
 				/>
 			{/snippet}
 		</RecordTable>
+		<LoadMore more={next !== null} load={loadMore} />
 	</SectionCard>
 {/if}

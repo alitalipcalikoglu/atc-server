@@ -1,3 +1,4 @@
+import { matchesQuery } from '#lib/filter.js';
 // Pure helpers for the Security page: finding metadata, input validation shared by the forms and
 // the actions, the sudo/lockout guards and the dialog states.
 import type { Tone } from '#lib/components/app/tone.js';
@@ -132,13 +133,34 @@ export type JailView = {
 	totalFailed: number;
 	currentlyBanned: number;
 	totalBanned: number;
-	bannedIps: readonly string[];
 };
+export type Ban = { jail: string; ip: string };
+/** One page of the banned addresses; `next` is the offset of the following one. */
+export type BansPage = { items: Ban[]; total: number; next: number | null };
+/** Banned addresses per page: a server under attack can hold many thousands. */
+export const BANS_PAGE = 100;
+
+/** The banned addresses matching `q` (address or jail), from `offset` on. */
+export function bansPage(
+	jails: readonly { name: string; bannedIps: readonly string[] }[],
+	q: string,
+	offset: number
+): BansPage {
+	const all = jails
+		.flatMap((j) => j.bannedIps.map((ip) => ({ jail: j.name, ip })))
+		.filter((b) => matchesQuery(q, b.ip, b.jail));
+	const items = all.slice(offset, offset + BANS_PAGE);
+	const end = offset + items.length;
+	return { items, total: all.length, next: end < all.length ? end : null };
+}
+
 export type Fail2banView = {
 	installed: boolean;
 	active: boolean;
 	config: { maxretry: number; findtime: string; bantime: string; ignoreip: string[] } | null;
 	jails: readonly JailView[];
+	/** The first page; the next ones come from /api/security/bans as the list is scrolled. */
+	bans: BansPage;
 };
 
 export type ActiveSecurity =

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	bansPage,
 	keyFileName,
 	sshConnectCommand,
 	canRevokeSudo,
@@ -67,5 +68,25 @@ describe('sshConnectCommand', () => {
 		expect(sshConnectCommand('deploy', 'h', 2222, '~/.ssh/k')).toBe(
 			'ssh -i ~/.ssh/k -p 2222 deploy@h'
 		);
+	});
+});
+
+describe('a page of banned addresses', () => {
+	const jails = [
+		{ name: 'sshd', bannedIps: Array.from({ length: 150 }, (_, i) => `198.51.100.${i + 1}`) },
+		{ name: 'caddy', bannedIps: ['203.0.113.7'] }
+	];
+	it('gives a page and where the next one starts, and searches address and jail', () => {
+		const first = bansPage(jails, '', 0);
+		expect(first.items).toHaveLength(100);
+		expect(first).toMatchObject({ total: 151, next: 100 });
+		const last = bansPage(jails, '', 100);
+		expect(last.items.at(-1)).toEqual({ jail: 'caddy', ip: '203.0.113.7' });
+		expect(last.next).toBeNull();
+		expect(bansPage(jails, '198.51.100.15', 0).items.map((b) => b.ip)).toEqual([
+			'198.51.100.15',
+			'198.51.100.150'
+		]);
+		expect(bansPage(jails, 'CADDY', 0).total).toBe(1);
 	});
 });

@@ -15,6 +15,7 @@ import {
 } from '#lib/server/security.js';
 import {
 	canRevokeSudo,
+	bansPage,
 	type Fail2banView,
 	type FirewallView,
 	type SecurityFindingCode,
@@ -112,7 +113,7 @@ export async function usersView(): Promise<UserView[] | null> {
 }
 
 /** Loads only what the tab shows; the overview needs all three status sources. */
-export async function loadSecurity(tab: SecurityTab): Promise<SecurityData> {
+export async function loadSecurity(tab: SecurityTab, q = ''): Promise<SecurityData> {
 	const all = tab === 'overview';
 	const [fw, ssh, f2b, users, open] = await Promise.all([
 		all || tab === 'firewall' ? soft(firewallStatus()) : null,
@@ -127,6 +128,17 @@ export async function loadSecurity(tab: SecurityTab): Promise<SecurityData> {
 		firewall: fw && toFirewallView(fw, open),
 		ssh: ssh && { ...ssh },
 		users,
-		fail2ban: f2b && { ...f2b }
+		fail2ban: f2b && {
+			...f2b,
+			// the addresses go a page at a time, never the whole list
+			jails: f2b.jails.map((j) => ({
+				name: j.name,
+				currentlyFailed: j.currentlyFailed,
+				totalFailed: j.totalFailed,
+				currentlyBanned: j.currentlyBanned,
+				totalBanned: j.totalBanned
+			})),
+			bans: bansPage(f2b.jails, q, 0)
+		}
 	};
 }

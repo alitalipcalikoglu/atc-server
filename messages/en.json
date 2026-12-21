@@ -4614,5 +4614,9 @@
 	"sites_delete_dns": "Also delete the DNS records pointing here",
 	"sites_delete_dns_help": "The A and AAAA records of the domains that point at this server are deleted at the DNS provider. Records pointing elsewhere and aliases are left alone.",
 	"sites_delete_dns_done": "Records deleted from DNS: {domains}",
-	"sites_delete_dns_failed": "The DNS record of {domain} could not be deleted: {error}"
+	"sites_delete_dns_failed": "The DNS record of {domain} could not be deleted: {error}",
+	"list_load_more": "Show more",
+	"list_loading_more": "Loading…",
+	"list_load_more_failed": "The rest of the list could not be loaded.",
+	"security_f2b_search": "Search IPs or jails"
 }

@@ -1,8 +1,6 @@
 <script lang="ts">
 	// Store › Apps: every template of every source as a tile; "Install…" asks its questions.
 	import PackageIcon from '@lucide/svelte/icons/package';
-	import { untrack } from 'svelte';
-	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import ListPagination from '#lib/components/app/ListPagination.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -10,6 +8,7 @@
 	import FilterTabs from '#lib/components/app/FilterTabs.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
+	import { UrlSearch } from '#lib/url-search.svelte.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import StoreTile from '#lib/components/store/StoreTile.svelte';
@@ -35,7 +34,6 @@
 		return STORE_CATEGORIES.find((x) => x === c) ?? 'all';
 	});
 	// search and filter run on the server: only the page shown travels
-	let query = $state(page.url.searchParams.get('q') ?? '');
 	const link = (opts: { category?: Filter; q?: string; page?: number }): string => {
 		const c = opts.category ?? filter;
 		const q = (opts.q ?? page.url.searchParams.get('q') ?? '').trim();
@@ -50,20 +48,7 @@
 	};
 	const href = (c: Filter): string => link({ category: c });
 	// typing searches after a short pause, one request per pause; Enter searches at once
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	const search = (now = false): void => {
-		clearTimeout(timer);
-		const q = query.trim();
-		if (q === (page.url.searchParams.get('q') ?? '').trim()) return;
-		timer = setTimeout(
-			() => void goto(link({ q }), { reset: false, replace: true }),
-			now ? 0 : 300
-		);
-	};
-	$effect(() => {
-		void query;
-		untrack(() => search());
-	});
+	const finder = new UrlSearch((q) => link({ q }));
 
 	let installing = $state<StoreItem | null>(null);
 </script>
@@ -75,7 +60,7 @@
 			class="contents"
 			onsubmit={(e) => {
 				e.preventDefault();
-				search(true);
+				finder.search(true);
 			}}
 		>
 			<input type="hidden" name="tab" value="catalog" />
@@ -86,7 +71,7 @@
 				id="store-search"
 				label={m.store_search_label()}
 				count={catalog.all}
-				bind:value={query}
+				bind:value={finder.query}
 			/>
 		</form>
 	{/snippet}

@@ -325,8 +325,8 @@ describe('security actions', () => {
 		expect(
 			await banAction(event({ jail: 'sshd', ip: '203.0.113.9', unban: 'false' }))
 		).toMatchObject({ ok: true });
-		expect(fakeSecurity().fail2ban.banned).toEqual(['203.0.113.9']);
+		expect(fakeSecurity().fail2ban.banned.at(-1)).toBe('203.0.113.9');
 		await banAction(event({ jail: 'sshd', ip: '203.0.113.9', unban: 'true' }));
-		expect(fakeSecurity().fail2ban.banned).toEqual([]);
+		expect(fakeSecurity().fail2ban.banned).not.toContain('203.0.113.9');
 	});
 });
