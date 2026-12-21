@@ -92,6 +92,8 @@
 			pollError = e instanceof Error ? e.message : String(e);
 		}
 	}
+	/** An address shape, not text: the same in every language. */
+	const EXAMPLE_URL = 'https://git.example.com';
 </script>
 
 <FormDialog
@@ -142,7 +144,7 @@
 				name="baseUrl"
 				label={m.git_accounts_field_base_url()}
 				help={m.git_accounts_base_url_help()}
-				placeholder="https://git.example.com"
+				placeholder={EXAMPLE_URL}
 				error={errors.baseUrl}
 				bind:value={baseUrl}
 				required
