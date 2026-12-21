@@ -1,7 +1,15 @@
 import { auditActions, sideBySide, withDb } from './auth';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { noHorizontalOverflow } from './auth';
-import { expect, hydrated, ownTest, expectSteady, plainGit, startFromFile } from './fixtures';
+import {
+	expect,
+	hydrated,
+	ownTest,
+	expectSteady,
+	openSection,
+	plainGit,
+	startFromFile
+} from './fixtures';
 
 // The apps pages run on the fake agent (users.*, fs.*, job.runSteps) and the in-process pm2 fake
 // (ATC_E2E_FAKE_STATS=1): a successful deploy makes the process "online". Both Playwright projects
@@ -527,6 +535,13 @@ ownTest(
 		const dialog = await openCreate(page);
 		await dialog.getByLabel('Ad', { exact: true }).fill(name);
 		await dialog.getByLabel('Depo adresi').fill('git@github.com:acme/workers.git');
+		// the process and the advanced settings start closed in the window
+		for (const part of ['Süreç', 'Gelişmiş ayarlar'])
+			await expect(dialog.getByRole('button', { name: part, exact: true })).toHaveAttribute(
+				'aria-expanded',
+				'false'
+			);
+		await openSection(dialog, 'Süreç');
 		// the start is found by itself unless chosen: the release's ecosystem file decides
 		await expect(dialog.getByRole('combobox', { name: 'Başlatma' })).toHaveText(
 			'Kendiliğinden bulunsun'

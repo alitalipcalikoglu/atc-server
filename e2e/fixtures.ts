@@ -130,10 +130,18 @@ export async function expectSteady(box: Locator, act: () => Promise<void>): Prom
 	expect(heights, 'the height changed while new content came in').toHaveLength(1);
 }
 
+/** Opens a closed part of the new app window ("Süreç", "Gelişmiş ayarlar"); the settings tab has none. */
+export async function openSection(scope: Page | Locator, name: string): Promise<void> {
+	const toggle = scope.getByRole('button', { name, exact: true });
+	if ((await toggle.count()) > 0 && (await toggle.getAttribute('aria-expanded')) === 'false')
+		await toggle.click();
+}
+
 /** The start of an app from one file: "Başlatma" is "Kendiliğinden bulunsun" until a file is chosen. */
 export async function startFromFile(scope: Page | Locator, file: string): Promise<void> {
 	// the list opens outside a dialog, on the page itself
 	const page = 'goto' in scope ? scope : scope.page();
+	await openSection(scope, 'Süreç');
 	await scope.getByRole('combobox', { name: 'Başlatma' }).click();
 	await page.getByRole('option', { name: 'Bir dosya' }).click();
 	await scope.getByLabel('Başlangıç dosyası').fill(file);

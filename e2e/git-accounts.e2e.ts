@@ -114,6 +114,11 @@ ownTest(
 		await page.getByRole('option', { name: /octocat\/shop/ }).click();
 		// the default branch of the repository is picked and the branch list arrives
 		await expect(dialog.getByLabel('Dal')).toContainText('main');
+		// the private submodules switch waits in the advanced settings
+		const submodules = dialog.getByRole('switch', { name: 'Özel alt modülleri de indir' });
+		await expect(submodules).toBeHidden();
+		await dialog.getByRole('button', { name: 'Gelişmiş ayarlar', exact: true }).click();
+		await submodules.click();
 		await dialog.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
 		await expect(page.getByText(`Picked ${project(t)} oluşturuldu`)).toBeVisible();
 		await expect(page).toHaveURL(/\/apps\/[\w-]+\?tab=deploy$/);
@@ -121,6 +126,8 @@ ownTest(
 		const repo = page.getByTestId('source-repo');
 		await expect(repo).toContainText('octocat/shop');
 		await expect(page.getByTestId('deploy-key')).toHaveCount(0);
+		// …and the source card keeps it beside the repository
+		await expect(page.getByRole('switch', { name: 'Özel alt modülleri de indir' })).toBeChecked();
 		await expectNoOverflow(page);
 
 		// removing the account names the apps that were picked through it; they stay

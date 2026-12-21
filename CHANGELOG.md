@@ -16,6 +16,11 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Değişenler
 
+- Uygulama › Dağıtım: Dağıt ile Otomatik dağıtım kartları, altında da Dağıtım adımları ile package.json betikleri yan yana.
+- Yeni uygulama penceresi orta boyda (M) açılıyor; depo ve dal aynı satırda. Süreç ve Gelişmiş ayarlar kapalı gelen açılır bölümler (bir alanında hata varsa kendiliğinden açılır). Sağlık denetimi, disk sınırı ve özel alt modül anahtarı Gelişmiş ayarlarda. Gelişmiş ayarlar yeni uygulamada boş açılıyordu.
+- "Özel alt modülleri de indir" anahtarının açıklaması alt modülün ne olduğunu, kapalıyken neyin atlandığını ve neden dikkat gerektirdiğini anlatıyor.
+- Site › Erişim: VPN erişimi ile DNS kayıtları kartları yan yana.
+- Güvenlik › fail2ban › Durum: sayaçlar "0 / 264" yerine "0 şimdi · 264 toplam" yazıyor; kart açıklaması jail'in ve iki sayının ne demek olduğunu söylüyor.
 - Veritabanı sayfası: Bağlantı sekmesi kalktı; bağlantı bilgileri Genel bakış sekmesinde veritabanı kartının yanında ayrı bir kart. Ayarlar sekmesinde Erişim parolası ve Tehlikeli bölge kartları yan yana.
 
 ### Düzeltilenler

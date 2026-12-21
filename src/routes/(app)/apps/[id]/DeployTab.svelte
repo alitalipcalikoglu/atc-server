@@ -26,6 +26,7 @@
 	import { shortCommit } from '#lib/sites.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import Disclosure from '#lib/components/app/Disclosure.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import SwitchControl from '#lib/components/app/SwitchControl.svelte';
@@ -121,246 +122,259 @@
 
 <GitSourceCard {source} {accounts} description={m.apps_source_desc()} idPrefix="app" />
 
-{#if hook}<AutoDeployCard {hook} branch={git?.branch ?? null} />{/if}
-
-<SectionCard title={m.apps_deploy_title()} description={m.apps_deploy_desc()} layout="stack">
-	<div class="flex flex-wrap items-center gap-2">
-		<Button type="button" class="tap" disabled={!git} onclick={() => (confirming = true)}>
-			{m.apps_deploy_git()}
-		</Button>
-		<Button type="button" variant="secondary" class="tap" onclick={onarchive}>
-			{m.apps_deploy_archive()}
-		</Button>
-		<form method="POST" action={act('check')} use:enhance={check.enhance}>
-			<LoadingButton
-				type="submit"
-				variant="secondary"
-				class="tap"
-				disabled={!git}
-				loading={check.busy}
-			>
-				{m.apps_check()}
-			</LoadingButton>
-		</form>
-	</div>
-	{#if !git}
-		<Muted>{m.apps_deploy_no_source()}</Muted>
-	{/if}
-	<FormError message={check.error ?? undefined} />
-	{#if checked && verdict}
-		<div class="flex flex-wrap items-center gap-2" data-testid="check-result" data-state={verdict}>
-			{#if verdict === 'current'}
-				<StatusBadge tone="ok" text={m.apps_check_current()} />
-			{:else if verdict === 'behind'}
-				<StatusBadge
-					tone="warn"
-					text={m.apps_check_behind({ commit: shortCommit(checked.head) })}
-				/>
-			{:else if verdict === 'never'}
-				<StatusBadge tone="info" text={m.apps_check_never({ commit: shortCommit(checked.head) })} />
-			{:else}
-				<StatusBadge tone="muted" text={m.apps_check_unknown()} />
-			{/if}
-			{#if lastCommit}
-				<Muted as="span">
-					{m.apps_check_deployed({ commit: shortCommit(lastCommit) })}
-				</Muted>
-			{/if}
-		</div>
-	{/if}
-</SectionCard>
-
-<SectionCard title={m.apps_recipe_title()} description={m.apps_recipe_desc()} layout="stack">
-	<FormError message={recipeSave.error ?? undefined} />
-	<Disclosure
-		label={m.apps_recipe_show({ count: steps.length })}
-		bind:open={recipeOpen}
-		testid="recipe"
-	>
-		{#if steps.length === 0}
-			<Muted>{m.apps_recipe_empty()}</Muted>
-		{/if}
-		<ol class="flex min-w-0 flex-col gap-4" aria-label={m.apps_recipe_title()}>
-			{#each steps as step, i (step.id)}
-				<li
-					class="grid min-w-0 gap-3 rounded-md border p-3 sm:grid-cols-[auto_1fr_2fr_auto]"
-					data-enabled={step.enabled}
-					data-testid="recipe-step"
-				>
-					<div class="flex h-9 items-center self-end">
-						<SwitchControl
-							checked={step.enabled}
-							disabled={recipeSave.busy}
-							label={m.apps_recipe_enabled({ name: step.name })}
-							title={step.enabled ? m.apps_recipe_on() : m.apps_recipe_off()}
-							onchange={(on: boolean) => void setEnabled(step, on)}
-						/>
-					</div>
-					<TextField
-						id="recipe-name-{step.id}"
-						name="step-name-{step.id}"
-						label={m.apps_recipe_name()}
-						bind:value={step.name}
-					/>
-					<TextField
-						id="recipe-command-{step.id}"
-						name="step-command-{step.id}"
-						label={m.apps_recipe_command()}
-						bind:value={step.command}
-					/>
-					<div class="flex items-end gap-1">
-						<Button
-							type="button"
-							variant="outline"
-							size="icon"
-							class="tap"
-							disabled={i === 0}
-							aria-label={m.apps_recipe_up({ name: step.name })}
-							onclick={() => (steps = moveStep(steps, i, -1))}
-						>
-							<ArrowUpIcon />
-						</Button>
-						<Button
-							type="button"
-							variant="outline"
-							size="icon"
-							class="tap"
-							disabled={i === steps.length - 1}
-							aria-label={m.apps_recipe_down({ name: step.name })}
-							onclick={() => (steps = moveStep(steps, i, 1))}
-						>
-							<ArrowDownIcon />
-						</Button>
-						<Button
-							type="button"
-							variant="outline"
-							size="icon"
-							class="tap"
-							aria-label={m.apps_recipe_remove({ name: step.name })}
-							onclick={() => (steps = steps.filter((s) => s.id !== step.id))}
-						>
-							<XIcon />
-						</Button>
-					</div>
-				</li>
-			{/each}
-			<!-- the start is not a recipe step: it always comes last and only switches on or off -->
-			<li
-				class="grid min-w-0 gap-3 rounded-md border border-dashed p-3 sm:grid-cols-[auto_1fr]"
-				data-enabled={startOn}
-				data-testid="recipe-start"
-			>
-				<div class="flex h-9 items-center">
-					<SwitchControl
-						checked={startOn}
-						disabled={recipeSave.busy}
-						label={m.apps_recipe_start_enabled()}
-						title={startOn ? m.apps_recipe_on() : m.apps_recipe_off()}
-						onchange={(on: boolean) => void setStart(on)}
-					/>
-				</div>
-				<div class="flex min-w-0 flex-col gap-1">
-					<span class="font-medium">{m.apps_recipe_start_name()}</span>
-					{#if startOn}
-						{#if startedWith}
-							<Muted>{m.apps_recipe_start_with({ what: startedWith })}</Muted>
-						{/if}
-						<Muted>{m.apps_recipe_start_rule()}</Muted>
-					{:else}
-						<Muted>{m.apps_recipe_start_off()}</Muted>
-					{/if}
-				</div>
-			</li>
-		</ol>
+<!-- deploying by hand on the left, the automatic deploy beside it -->
+<CardGrid>
+	<SectionCard title={m.apps_deploy_title()} description={m.apps_deploy_desc()} layout="stack">
 		<div class="flex flex-wrap items-center gap-2">
-			<Button
-				type="button"
-				variant="secondary"
-				class="tap"
-				onclick={() =>
-					(steps = [
-						...steps,
-						{ id: counter++, name: '', command: '', timeoutMs: 600_000, enabled: true }
-					])}
-			>
-				<PlusIcon />{m.apps_recipe_add()}
+			<Button type="button" class="tap" disabled={!git} onclick={() => (confirming = true)}>
+				{m.apps_deploy_git()}
 			</Button>
-			<form
-				bind:this={recipeForm}
-				method="POST"
-				action={act('recipe')}
-				use:enhance={recipeSave.enhance}
-			>
-				<input type="hidden" name="recipe" value={recipeJson} />
-				<input type="hidden" name="start" value={startOn ? 'on' : 'off'} />
-				<LoadingButton type="submit" variant="secondary" class="tap" loading={recipeSave.busy}>
-					{m.apps_recipe_save()}
+			<Button type="button" variant="secondary" class="tap" onclick={onarchive}>
+				{m.apps_deploy_archive()}
+			</Button>
+			<form method="POST" action={act('check')} use:enhance={check.enhance}>
+				<LoadingButton
+					type="submit"
+					variant="secondary"
+					class="tap"
+					disabled={!git}
+					loading={check.busy}
+				>
+					{m.apps_check()}
 				</LoadingButton>
 			</form>
 		</div>
-	</Disclosure>
-	<SwitchRow
-		label={m.apps_backup_before()}
-		description={dbSteps.length > 0 && !backupBeforeDeploy
-			? m.apps_backup_before_found({ steps: dbSteps.join(', ') })
-			: m.apps_backup_before_desc()}
-		checked={backupBeforeDeploy}
-		live={{
-			action: 'backupBefore',
-			fields: (on) => ({ value: String(on) }),
-			done: (on) => (on ? m.apps_backup_before_on() : m.apps_backup_before_off())
-		}}
-	/>
-</SectionCard>
+		{#if !git}
+			<Muted>{m.apps_deploy_no_source()}</Muted>
+		{/if}
+		<FormError message={check.error ?? undefined} />
+		{#if checked && verdict}
+			<div
+				class="flex flex-wrap items-center gap-2"
+				data-testid="check-result"
+				data-state={verdict}
+			>
+				{#if verdict === 'current'}
+					<StatusBadge tone="ok" text={m.apps_check_current()} />
+				{:else if verdict === 'behind'}
+					<StatusBadge
+						tone="warn"
+						text={m.apps_check_behind({ commit: shortCommit(checked.head) })}
+					/>
+				{:else if verdict === 'never'}
+					<StatusBadge
+						tone="info"
+						text={m.apps_check_never({ commit: shortCommit(checked.head) })}
+					/>
+				{:else}
+					<StatusBadge tone="muted" text={m.apps_check_unknown()} />
+				{/if}
+				{#if lastCommit}
+					<Muted as="span">
+						{m.apps_check_deployed({ commit: shortCommit(lastCommit) })}
+					</Muted>
+				{/if}
+			</div>
+		{/if}
+	</SectionCard>
 
-<SectionCard
-	title={m.apps_scripts_title()}
-	description={m.apps_scripts_desc()}
-	data-testid="app-scripts"
->
-	{#snippet tools()}
-		<RefreshButton scope="app" />
-	{/snippet}
-	{#if scripts.length === 0}
-		<Muted>{m.apps_scripts_empty()}</Muted>
-	{:else}
-		<RecordTable
-			label={m.apps_scripts_title()}
-			items={scripts}
-			rowKey={(s: PackageScript) => s.name}
-			row={(s: PackageScript) => ({ 'data-script': s.name })}
-			columns={[
-				{
-					label: m.apps_scripts_col_name(),
-					main: true,
-					mono: true,
-					text: (s: PackageScript) => s.name
-				},
-				{
-					label: m.apps_scripts_col_command(),
-					hideBelow: 'sm',
-					mono: true,
-					muted: true,
-					truncate: true,
-					title: (s: PackageScript) => s.command,
-					text: (s: PackageScript) => s.command
-				}
-			]}
+	{#if hook}<AutoDeployCard {hook} branch={git?.branch ?? null} />{/if}
+</CardGrid>
+
+<!-- the steps a deploy runs, the package.json scripts beside them -->
+<CardGrid>
+	<SectionCard title={m.apps_recipe_title()} description={m.apps_recipe_desc()} layout="stack">
+		<FormError message={recipeSave.error ?? undefined} />
+		<Disclosure
+			label={m.apps_recipe_show({ count: steps.length })}
+			bind:open={recipeOpen}
+			testid="recipe"
 		>
-			{#snippet actions(s: PackageScript)}
+			{#if steps.length === 0}
+				<Muted>{m.apps_recipe_empty()}</Muted>
+			{/if}
+			<ol class="flex min-w-0 flex-col gap-4" aria-label={m.apps_recipe_title()}>
+				{#each steps as step, i (step.id)}
+					<li
+						class="grid min-w-0 gap-3 rounded-md border p-3 sm:grid-cols-[auto_1fr_2fr_auto]"
+						data-enabled={step.enabled}
+						data-testid="recipe-step"
+					>
+						<div class="flex h-9 items-center self-end">
+							<SwitchControl
+								checked={step.enabled}
+								disabled={recipeSave.busy}
+								label={m.apps_recipe_enabled({ name: step.name })}
+								title={step.enabled ? m.apps_recipe_on() : m.apps_recipe_off()}
+								onchange={(on: boolean) => void setEnabled(step, on)}
+							/>
+						</div>
+						<TextField
+							id="recipe-name-{step.id}"
+							name="step-name-{step.id}"
+							label={m.apps_recipe_name()}
+							bind:value={step.name}
+						/>
+						<TextField
+							id="recipe-command-{step.id}"
+							name="step-command-{step.id}"
+							label={m.apps_recipe_command()}
+							bind:value={step.command}
+						/>
+						<div class="flex items-end gap-1">
+							<Button
+								type="button"
+								variant="outline"
+								size="icon"
+								class="tap"
+								disabled={i === 0}
+								aria-label={m.apps_recipe_up({ name: step.name })}
+								onclick={() => (steps = moveStep(steps, i, -1))}
+							>
+								<ArrowUpIcon />
+							</Button>
+							<Button
+								type="button"
+								variant="outline"
+								size="icon"
+								class="tap"
+								disabled={i === steps.length - 1}
+								aria-label={m.apps_recipe_down({ name: step.name })}
+								onclick={() => (steps = moveStep(steps, i, 1))}
+							>
+								<ArrowDownIcon />
+							</Button>
+							<Button
+								type="button"
+								variant="outline"
+								size="icon"
+								class="tap"
+								aria-label={m.apps_recipe_remove({ name: step.name })}
+								onclick={() => (steps = steps.filter((s) => s.id !== step.id))}
+							>
+								<XIcon />
+							</Button>
+						</div>
+					</li>
+				{/each}
+				<!-- the start is not a recipe step: it always comes last and only switches on or off -->
+				<li
+					class="grid min-w-0 gap-3 rounded-md border border-dashed p-3 sm:grid-cols-[auto_1fr]"
+					data-enabled={startOn}
+					data-testid="recipe-start"
+				>
+					<div class="flex h-9 items-center">
+						<SwitchControl
+							checked={startOn}
+							disabled={recipeSave.busy}
+							label={m.apps_recipe_start_enabled()}
+							title={startOn ? m.apps_recipe_on() : m.apps_recipe_off()}
+							onchange={(on: boolean) => void setStart(on)}
+						/>
+					</div>
+					<div class="flex min-w-0 flex-col gap-1">
+						<span class="font-medium">{m.apps_recipe_start_name()}</span>
+						{#if startOn}
+							{#if startedWith}
+								<Muted>{m.apps_recipe_start_with({ what: startedWith })}</Muted>
+							{/if}
+							<Muted>{m.apps_recipe_start_rule()}</Muted>
+						{:else}
+							<Muted>{m.apps_recipe_start_off()}</Muted>
+						{/if}
+					</div>
+				</li>
+			</ol>
+			<div class="flex flex-wrap items-center gap-2">
 				<Button
 					type="button"
-					variant="outline"
-					size="sm"
+					variant="secondary"
 					class="tap"
-					onclick={() => (runningScript = s)}
+					onclick={() =>
+						(steps = [
+							...steps,
+							{ id: counter++, name: '', command: '', timeoutMs: 600_000, enabled: true }
+						])}
 				>
-					<PlayIcon />{m.apps_scripts_run()}
+					<PlusIcon />{m.apps_recipe_add()}
 				</Button>
-			{/snippet}
-		</RecordTable>
-	{/if}
-</SectionCard>
+				<form
+					bind:this={recipeForm}
+					method="POST"
+					action={act('recipe')}
+					use:enhance={recipeSave.enhance}
+				>
+					<input type="hidden" name="recipe" value={recipeJson} />
+					<input type="hidden" name="start" value={startOn ? 'on' : 'off'} />
+					<LoadingButton type="submit" variant="secondary" class="tap" loading={recipeSave.busy}>
+						{m.apps_recipe_save()}
+					</LoadingButton>
+				</form>
+			</div>
+		</Disclosure>
+		<SwitchRow
+			label={m.apps_backup_before()}
+			description={dbSteps.length > 0 && !backupBeforeDeploy
+				? m.apps_backup_before_found({ steps: dbSteps.join(', ') })
+				: m.apps_backup_before_desc()}
+			checked={backupBeforeDeploy}
+			live={{
+				action: 'backupBefore',
+				fields: (on) => ({ value: String(on) }),
+				done: (on) => (on ? m.apps_backup_before_on() : m.apps_backup_before_off())
+			}}
+		/>
+	</SectionCard>
+
+	<SectionCard
+		title={m.apps_scripts_title()}
+		description={m.apps_scripts_desc()}
+		data-testid="app-scripts"
+	>
+		{#snippet tools()}
+			<RefreshButton scope="app" />
+		{/snippet}
+		{#if scripts.length === 0}
+			<Muted>{m.apps_scripts_empty()}</Muted>
+		{:else}
+			<RecordTable
+				label={m.apps_scripts_title()}
+				items={scripts}
+				rowKey={(s: PackageScript) => s.name}
+				row={(s: PackageScript) => ({ 'data-script': s.name })}
+				columns={[
+					{
+						label: m.apps_scripts_col_name(),
+						main: true,
+						mono: true,
+						text: (s: PackageScript) => s.name
+					},
+					{
+						label: m.apps_scripts_col_command(),
+						hideBelow: 'sm',
+						mono: true,
+						muted: true,
+						truncate: true,
+						title: (s: PackageScript) => s.command,
+						text: (s: PackageScript) => s.command
+					}
+				]}
+			>
+				{#snippet actions(s: PackageScript)}
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						class="tap"
+						onclick={() => (runningScript = s)}
+					>
+						<PlayIcon />{m.apps_scripts_run()}
+					</Button>
+				{/snippet}
+			</RecordTable>
+		{/if}
+	</SectionCard>
+</CardGrid>
 
 <FormDialog
 	bind:open={

@@ -23,7 +23,8 @@
 		accounts = [],
 		errors = {},
 		idPrefix,
-		archive = false
+		archive = false,
+		submodules = true
 	}: {
 		values: SourceValues;
 		accounts?: readonly AccountOption[];
@@ -32,6 +33,8 @@
 		idPrefix: string;
 		/** An uploaded archive is a choice too. */
 		archive?: boolean;
+		/** The private submodules switch here; the new app window has it in its advanced settings. */
+		submodules?: boolean;
 	} = $props();
 
 	const sourceOptions = $derived([
@@ -147,64 +150,79 @@
 		error={errors.accountId}
 		bind:value={values.accountId}
 	/>
-	<ComboboxField
-		id="{idPrefix}-repo"
-		name="repo"
-		label={m.apps_field_repo()}
-		options={repoOptions}
-		placeholder={m.apps_field_repo_placeholder()}
-		emptyText={m.apps_field_repo_empty()}
-		loadingText={m.apps_field_repo_loading()}
-		loading={loadingRepos}
-		disabled={!values.accountId}
-		error={errors.repo ?? accountError ?? undefined}
-		bind:value={values.repo}
-		onchange={(v: string) => void loadBranches(v)}
-	/>
-	{#if branches.length > 0}
-		<SelectField
-			id="{idPrefix}-branch"
-			name="branch"
-			label={m.sites_source_branch()}
-			options={branchOptions}
-			error={errors.branch}
-			bind:value={values.branch}
-		/>
-	{:else}
-		<TextField
-			id="{idPrefix}-branch"
-			name="branch"
-			label={m.sites_source_branch()}
-			placeholder={loadingBranches ? m.apps_field_branch_loading() : undefined}
-			error={errors.branch}
-			bind:value={values.branch}
-			required
+	<!-- the repository takes three quarters of the row, its branch the rest -->
+	<div class="grid min-w-0 gap-4 sm:grid-cols-4">
+		<div class="min-w-0 sm:col-span-3">
+			<ComboboxField
+				id="{idPrefix}-repo"
+				name="repo"
+				label={m.apps_field_repo()}
+				options={repoOptions}
+				placeholder={m.apps_field_repo_placeholder()}
+				emptyText={m.apps_field_repo_empty()}
+				loadingText={m.apps_field_repo_loading()}
+				loading={loadingRepos}
+				disabled={!values.accountId}
+				error={errors.repo ?? accountError ?? undefined}
+				bind:value={values.repo}
+				onchange={(v: string) => void loadBranches(v)}
+			/>
+		</div>
+		<div class="min-w-0">
+			{#if branches.length > 0}
+				<SelectField
+					id="{idPrefix}-branch"
+					name="branch"
+					label={m.sites_source_branch()}
+					options={branchOptions}
+					error={errors.branch}
+					bind:value={values.branch}
+				/>
+			{:else}
+				<TextField
+					id="{idPrefix}-branch"
+					name="branch"
+					label={m.sites_source_branch()}
+					placeholder={loadingBranches ? m.apps_field_branch_loading() : undefined}
+					error={errors.branch}
+					bind:value={values.branch}
+					required
+				/>
+			{/if}
+		</div>
+	</div>
+	{#if submodules}
+		<SwitchField
+			id="{idPrefix}-submodules"
+			name="submodules"
+			values={['1', '0']}
+			label={m.apps_field_submodules()}
+			help={m.apps_field_submodules_help()}
+			bind:checked={values.submodules}
 		/>
 	{/if}
-	<SwitchField
-		id="{idPrefix}-submodules"
-		name="submodules"
-		values={['1', '0']}
-		label={m.apps_field_submodules()}
-		help={m.apps_field_submodules_help()}
-		bind:checked={values.submodules}
-	/>
 {:else if values.sourceKind === 'git'}
-	<TextField
-		id="{idPrefix}-url"
-		name="url"
-		label={m.sites_source_url()}
-		help={m.sites_source_url_help()}
-		error={errors.url}
-		bind:value={values.url}
-		required
-	/>
-	<TextField
-		id="{idPrefix}-branch"
-		name="branch"
-		label={m.sites_source_branch()}
-		error={errors.branch}
-		bind:value={values.branch}
-		required
-	/>
+	<div class="grid min-w-0 gap-4 sm:grid-cols-4">
+		<div class="min-w-0 sm:col-span-3">
+			<TextField
+				id="{idPrefix}-url"
+				name="url"
+				label={m.sites_source_url()}
+				help={m.sites_source_url_help()}
+				error={errors.url}
+				bind:value={values.url}
+				required
+			/>
+		</div>
+		<div class="min-w-0">
+			<TextField
+				id="{idPrefix}-branch"
+				name="branch"
+				label={m.sites_source_branch()}
+				error={errors.branch}
+				bind:value={values.branch}
+				required
+			/>
+		</div>
+	</div>
 {/if}

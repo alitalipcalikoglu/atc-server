@@ -7,6 +7,7 @@
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import VpnAccessCard from '#lib/components/vpn/VpnAccessCard.svelte';
+	import SiteDnsCard from '#lib/components/dns/SiteDnsCard.svelte';
 	import type { VpnAccessView } from '#lib/vpn.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
@@ -181,9 +182,13 @@
 	</SectionCard>
 </CardGrid>
 
-{#if vpn}
-	<VpnAccessCard access={vpn} />
-{/if}
+<!-- who reaches the site over the VPN, beside the names that point to it -->
+<CardGrid>
+	{#if vpn}
+		<VpnAccessCard access={vpn} />
+	{/if}
+	<SiteDnsCard refreshScope="site" siteId={site.id} domains={site.domains} />
+</CardGrid>
 
 <FormDialog
 	bind:open={dialogs.redirects.open}

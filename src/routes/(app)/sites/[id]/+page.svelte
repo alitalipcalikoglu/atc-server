@@ -79,8 +79,9 @@
 		{:else if t === 'access'}
 			{#if data.rules}
 				<AccessTab site={data.site} rules={data.rules} vpn={data.vpn} />
+			{:else}
+				<SiteDnsCard refreshScope="site" siteId={data.site.id} domains={data.site.domains} />
 			{/if}
-			<SiteDnsCard refreshScope="site" siteId={data.site.id} domains={data.site.domains} />
 		{:else}
 			<SettingsTab
 				site={data.site}

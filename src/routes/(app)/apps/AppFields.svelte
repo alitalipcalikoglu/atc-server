@@ -15,6 +15,7 @@
 	import { diskLimitMb, type AppValues } from '#lib/apps.js';
 	import type { AccountOption } from '#lib/git-accounts.js';
 	import SourceFields from '#lib/components/app/SourceFields.svelte';
+	import SwitchField from '#lib/components/app/SwitchField.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 	import QuotaDialog from '#lib/components/disk/QuotaDialog.svelte';
 	import type { QuotaStatus } from '#lib/server/disk-quota.js';
@@ -83,10 +84,14 @@
 			: runtimes
 	);
 
-	// rarely needed: closed unless one of them has a problem to show
+	// in the dialog the process and the rarely needed settings start closed, unless one of their
+	// fields has a problem to show
+	let process = $state(false);
 	let advanced = $state(false);
 	$effect(() => {
-		if (errors.sharedPaths) advanced = true;
+		if (errors.script || errors.startCommand || errors.staticDir || errors.instances)
+			process = true;
+		if (errors.healthPath || errors.diskLimit || errors.sharedPaths) advanced = true;
 	});
 	let quotaOpen = $state(false);
 </script>
@@ -134,7 +139,7 @@
 		</div>
 		<div class={['flex min-w-0 flex-col gap-4', cols === 2 && 'sm:col-span-2']}>
 			{#if mode === 'create'}
-				<SourceFields bind:values {accounts} {errors} {idPrefix} archive />
+				<SourceFields bind:values {accounts} {errors} {idPrefix} archive submodules={false} />
 			{/if}
 			<TextField
 				id="{idPrefix}-root-dir"
@@ -253,28 +258,6 @@
 				bind:value={values.maxMemoryMb}
 			/>
 		{/if}
-		<SizeField
-			id="{idPrefix}-disk-limit"
-			name="diskLimit"
-			label={m.apps_field_disk_limit()}
-			help={m.apps_field_disk_limit_help()}
-			error={errors.diskLimit}
-			warning={diskWarning}
-			bind:value={values.diskLimit}
-			bind:unit={values.diskLimitUnit}
-		/>
-		{#if quota?.state === 'off'}
-			<div class="flex min-w-0 flex-wrap items-center gap-3" data-testid="disk-limit-quota-off">
-				<Muted as="span">{m.apps_disk_limit_quota_off()}</Muted>
-				<Button type="button" variant="secondary" class="tap" onclick={() => (quotaOpen = true)}>
-					{m.apps_disk_limit_quota_open()}
-				</Button>
-			</div>
-		{/if}
-		<!-- outside the condition: turning quota on must not take its job dialog away -->
-		{#if quota}
-			<QuotaDialog bind:open={quotaOpen} {quota} />
-		{/if}
 	</FieldGroup>
 {/snippet}
 
@@ -328,6 +311,38 @@
 		{cols}
 		card={cards}
 	>
+		{#if mode === 'create' && values.sourceKind === 'account'}
+			<SwitchField
+				id="{idPrefix}-submodules"
+				name="submodules"
+				values={['1', '0']}
+				label={m.apps_field_submodules()}
+				help={m.apps_field_submodules_help()}
+				bind:checked={values.submodules}
+			/>
+		{/if}
+		<SizeField
+			id="{idPrefix}-disk-limit"
+			name="diskLimit"
+			label={m.apps_field_disk_limit()}
+			help={m.apps_field_disk_limit_help()}
+			error={errors.diskLimit}
+			warning={diskWarning}
+			bind:value={values.diskLimit}
+			bind:unit={values.diskLimitUnit}
+		/>
+		{#if quota?.state === 'off'}
+			<div class="flex min-w-0 flex-wrap items-center gap-3" data-testid="disk-limit-quota-off">
+				<Muted as="span">{m.apps_disk_limit_quota_off()}</Muted>
+				<Button type="button" variant="secondary" class="tap" onclick={() => (quotaOpen = true)}>
+					{m.apps_disk_limit_quota_open()}
+				</Button>
+			</div>
+		{/if}
+		<!-- outside the condition: turning quota on must not take its job dialog away -->
+		{#if quota}
+			<QuotaDialog bind:open={quotaOpen} {quota} />
+		{/if}
 		{#if mode === 'edit'}
 			<div class={cols === 2 ? 'sm:col-span-2' : ''}>
 				<TextareaField
@@ -346,17 +361,26 @@
 
 {#snippet groups()}
 	{@render appGroup()}
-	{@render processGroup()}
-	{@render healthGroup()}
 	{#if cards}
+		{@render processGroup()}
+		{@render healthGroup()}
 		{@render advancedGroup()}
 	{:else}
+		<Disclosure
+			label={m.apps_group_process()}
+			bind:open={process}
+			testid="app-process"
+			class="border-t pt-6"
+		>
+			{@render processGroup()}
+		</Disclosure>
 		<Disclosure
 			label={m.apps_advanced()}
 			bind:open={advanced}
 			testid="app-advanced"
 			class="border-t pt-6"
 		>
+			{@render healthGroup()}
 			{@render advancedGroup()}
 		</Disclosure>
 	{/if}

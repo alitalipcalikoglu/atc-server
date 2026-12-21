@@ -51,6 +51,7 @@
 	<FormDialog
 		bind:open={dialogs.create.open}
 		title={m.apps_create_title()}
+		size="md"
 		description={m.apps_create_desc()}
 		action={act('create')}
 		submitLabel={m.apps_create_submit()}
