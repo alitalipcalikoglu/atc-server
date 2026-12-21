@@ -129,12 +129,12 @@ Uzun sürebilenler Bölüm 6'da listelendi.
 |---|---|---|---|
 | Büyük silmeler (denetim kaydı, metrik, kullanım, erişilebilirlik örnekleri, görev geçmişi, giriş denemeleri, bildirimler) | Gece bakımı, her dakika | Eskiden birikime göre saniyeler | **Çözüldü:** 2000 satırlık parçalar, aralarda sıra veriliyor (`deleteInChunks`, testli) |
 | Eski dağıtım kayıtlarının silinmesi | Gece bakımı | Birikime göre | **Çözüldü:** parçalı |
-| Metrik ortalaması (`rollup`) | Dakikada bir | Panel günlerce kapalı kaldıysa büyük | **İyileştirildi:** satırlar artık her seferinde yeniden kopyalanmıyor (karesel yavaşlama vardı). Tek seferde okunan satır sayısı hâlâ sınırsız (öneri 7.6) |
+| Metrik ortalaması (`rollup`) | Dakikada bir | Panel günlerce kapalı kaldıysa büyük | **Çözüldü:** satırlar her seferinde yeniden kopyalanmıyor; okuma, adım başına en fazla 60 dakikalık (yaklaşık 720 satır) parçalarla yapılıyor, her parça kendi transaction\'ında |
 | `VACUUM` (tam) | İlk gece bir kez, dosya 256 MB'tan küçükse | 10 MB dosyada < 1 sn | Bilerek tek sefer. Sonrasında parça parça `incremental_vacuum` |
 | `quick_check` | Pazar gecesi | Dosya boyutuna bağlı, 10 MB'ta < 100 ms | Kabul edildi (öneri 7.3) |
 | WAL `checkpoint(TRUNCATE)` | Her gece | Kısa | Kabul edildi |
 | Caddy yapılandırmasının üretilmesi | Her site değişikliği | ms düzeyi | Kabul edildi |
-| 30 günlük grafik okumaları | Sayfa açılınca | Seri başına yaklaşık 2880 nokta | Kabul edildi (öneri 7.6) |
+| 30 günlük grafik okumaları | Sayfa açılınca | Seri başına yaklaşık 2880 nokta | **Çözüldü (1.44.1):** saatlik ortalama SQLite içinde (`GROUP BY`), seri başına 720 nokta |
 
 Ölçüm: Sunucu sayfasındaki yeni "ATC Server" kartı, panelin ve ajanın son dakikadaki olay döngüsü gecikmesini (%99 ve en yüksek değer) gösteriyor. Bir gerileme artık gözle görülebilir.
 

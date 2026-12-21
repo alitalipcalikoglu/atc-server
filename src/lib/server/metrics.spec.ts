@@ -152,4 +152,39 @@ describe('metrics', () => {
 		// a page with live charts keeps the usual pace
 		expect(nextSampleMs(stats(95, 5), true)).toBe(SAMPLE_MS);
 	});
+
+	// concurrency report 7.6: 30 days were read as 2880 quarter-hour rows per chart
+	it('averages 30 days per hour inside SQLite', () => {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		const hour = Date.parse('2026-12-01T10:00:00.000Z');
+		const row = (at: number, cpuPct: number, memUsed: number) => ({
+			at: new Date(at).toISOString(),
+			bucket: '15m' as const,
+			cpuPct,
+			memUsed,
+			memTotal: 1000,
+			swapUsed: 0,
+			load1: 0.5,
+			netRx: 10,
+			netTx: 20,
+			diskRead: 0,
+			diskWrite: 0,
+			processes: 100
+		});
+		for (let q = 0; q < 4; q++)
+			db.insert(metricSample)
+				.values(row(hour + q * 900_000, 10 + q, 100 + q))
+				.run();
+		db.insert(metricSample)
+			.values(row(hour + 3600_000, 50, 500))
+			.run();
+		const points = history('30d', db, hour + 2 * 86_400_000);
+		const point = (at: number, cpuPct: number, memUsed: number) => {
+			const { bucket, ...p } = row(at, cpuPct, memUsed);
+			void bucket;
+			return p;
+		};
+		expect(points).toEqual([point(hour, 11.5, 102), point(hour + 3600_000, 50, 500)]);
+	});
 });

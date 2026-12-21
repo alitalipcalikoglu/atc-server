@@ -174,12 +174,40 @@ export async function prune(
 	return n;
 }
 
+/** 30 days of quarter-hour rows are averaged per hour inside SQLite: 720 points, not 2880. */
+function hourly(db: Db, since: string): Point[] {
+	const hour = sql<string>`substr(${metricSample.at}, 1, 13) || ':00:00.000Z'`;
+	const avg = (c: typeof metricSample.cpuPct, digits = 0) =>
+		digits
+			? sql<number>`round(avg(${c}), ${digits})`
+			: sql<number>`cast(round(avg(${c})) AS integer)`;
+	return db
+		.select({
+			at: hour,
+			cpuPct: avg(metricSample.cpuPct, 1),
+			memUsed: avg(metricSample.memUsed),
+			memTotal: avg(metricSample.memTotal),
+			swapUsed: avg(metricSample.swapUsed),
+			load1: avg(metricSample.load1, 2),
+			netRx: avg(metricSample.netRx),
+			netTx: avg(metricSample.netTx),
+			diskRead: avg(metricSample.diskRead),
+			diskWrite: avg(metricSample.diskWrite),
+			processes: avg(metricSample.processes)
+		})
+		.from(metricSample)
+		.where(and(eq(metricSample.bucket, '15m'), gte(metricSample.at, since)))
+		.groupBy(hour)
+		.orderBy(hour)
+		.all();
+}
+
 export function history(range: Range, db: Db = getDb(), now = Date.now()): Point[] {
+	if (range === '30d') return hourly(db, new Date(now - 30 * 86_400_000).toISOString());
 	const spec = {
 		'1h': ['raw', 3600_000],
 		'24h': ['1m', 86_400_000],
-		'7d': ['15m', 7 * 86_400_000],
-		'30d': ['15m', 30 * 86_400_000]
+		'7d': ['15m', 7 * 86_400_000]
 	} as const;
 	const [bucket, ms] = spec[range];
 	return db
