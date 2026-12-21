@@ -4,8 +4,6 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [1.40.0] - 2026-12-21
 
-## [Unreleased]
-
 Bu sürüm, şifreli imaj depolarını, ön vekil ayarını ve sitelerde yol yönlendirmeyi getirir.
 
 ### Eklenenler
