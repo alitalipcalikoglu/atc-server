@@ -141,6 +141,7 @@ export async function restoreDatabaseItem(ctx: RestoreContext, id: string): Prom
 		if (current.volume !== row.volume) ctx.finish.push(() => dropVolume(current.volume));
 	}
 	const write = {
+		table: 'database' as const,
 		insert: (r: DatabaseRow) => void db.insert(database).values(r).run(),
 		update: (r: DatabaseRow) => void db.update(database).set(r).where(eq(database.id, r.id)).run(),
 		remove: (key: string) => void db.delete(database).where(eq(database.id, key)).run()

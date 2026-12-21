@@ -182,6 +182,26 @@ export const settingSchemas = {
 		})
 	),
 	/** What a running backup has stopped; left over, the panel starts it again when it starts. */
+	/** The steps that take back a restore under way; the next start takes them back if it was cut. */
+	restore_journal: z.object({
+		item: z.string(),
+		startedAt: z.string(),
+		steps: z.array(
+			z.discriminatedUnion('op', [
+				z.object({ label: z.string(), op: z.literal('rename'), from: z.string(), to: z.string() }),
+				z.object({ label: z.string(), op: z.literal('remove'), path: z.string() }),
+				z.object({
+					label: z.string(),
+					op: z.literal('row'),
+					table: z.enum(['site', 'app', 'database']),
+					id: z.string(),
+					before: z.record(z.string(), z.unknown()).nullable()
+				}),
+				z.object({ label: z.string(), op: z.literal('caddy') }),
+				z.object({ label: z.string(), op: z.literal('note') })
+			])
+		)
+	}),
 	backup_paused: z.object({
 		since: z.string(),
 		processes: z.array(z.string()),

@@ -4646,5 +4646,9 @@
 	"notif_event_backup_restart": "Yedekten sonra başlatılamayanlar",
 	"event_backup_restart_failed": "Yedek için durdurulan {names} yeniden başlatılamadı",
 	"event_backup_restart_failed_body": "Panel 1, 2, 5, 10, 30 dakika sonra, sonra saatte bir yeniden dener. Kendiliğinden düzelmezse günlüğe bakıp elle başlatın.",
-	"event_backup_restart_ok": "Yedek için durdurulanların hepsi yeniden çalışıyor"
+	"event_backup_restart_ok": "Yedek için durdurulanların hepsi yeniden çalışıyor",
+	"notif_event_restore_interrupted": "Yarım kalan geri yükleme",
+	"event_restore_cut": "{item} geri yüklemesi panel kapanınca yarım kalmıştı, geri alındı",
+	"event_restore_cut_back": "Kenara alınan klasörler yerine kondu, kayıtlar ve web sunucusu geri yüklemeden önceki haline döndü. Geri yüklemeyi yeniden başlatabilirsiniz.",
+	"event_restore_cut_look": "Şunlara bakın: {steps}"
 }

@@ -63,10 +63,14 @@ export async function setAside(ctx: RestoreContext, dir: string): Promise<void> 
 	const { a, undo, emit } = ctx;
 	const aside = `${dir}${SET_ASIDE}${ctx.stamp}`;
 	emit(`-- set aside ${dir}`);
-	await a.call('fs.rename', { from: dir, to: aside, overwrite: false });
-	undo.add(`bring back ${dir}`, () =>
-		a.call('fs.rename', { from: aside, to: dir, overwrite: false })
+	// written down before the move: a panel that ends right after it still brings the folder back
+	undo.add(
+		`bring back ${dir}`,
+		() => a.call('fs.rename', { from: aside, to: dir, overwrite: false }),
+		{ op: 'rename', from: aside, to: dir }
 	);
+	await undo.saved();
+	await a.call('fs.rename', { from: dir, to: aside, overwrite: false });
 	ctx.finish.push(() => remove(a, aside));
 }
 
@@ -84,7 +88,11 @@ export async function bringFolder(
 	const found = await exists(a, from);
 	if (found) {
 		emit(`-- copy ${from}`);
-		undo.add(`remove ${fresh}`, () => remove(a, fresh).catch(() => undefined));
+		undo.add(`remove ${fresh}`, () => remove(a, fresh).catch(() => undefined), {
+			op: 'remove',
+			path: fresh
+		});
+		await undo.saved();
 		await a.call('fs.transfer', { from, to: fresh, move: false }, { timeoutMs: UNLIMITED_MS });
 		await wholeSqlite(ctx, archive.root, dir, fresh);
 	}
@@ -92,7 +100,11 @@ export async function bringFolder(
 		found,
 		put: async () => {
 			if (await exists(a, dir)) await setAside(ctx, dir);
-			undo.add(`remove ${dir}`, () => remove(a, dir).catch(() => undefined));
+			undo.add(`remove ${dir}`, () => remove(a, dir).catch(() => undefined), {
+				op: 'remove',
+				path: dir
+			});
+			await undo.saved();
 			if (found) await a.call('fs.rename', { from: fresh, to: dir, overwrite: false });
 		}
 	};

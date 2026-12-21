@@ -47,11 +47,13 @@ vi.mock('#lib/server/agent/client.js', () => ({
 import { createApp, getApp } from './apps.js';
 import { upgradeCopy } from './archive.js';
 import { addRepo } from './backup-repos.js';
-import { listRuns, type BackupRunRow } from './backups.js';
+import { listRuns, type AgentLike, type BackupRunRow } from './backups.js';
+import { endInterruptedRestore } from './restore-journal.js';
 import { decryptSecret, encryptSecret } from './crypto.js';
 import {
 	app,
 	backupRun,
+	notificationEvent,
 	deploy,
 	dnsCert,
 	setting,
@@ -86,7 +88,9 @@ const world = {
 	containers: [] as string[],
 	volumes: [] as string[],
 	failUp: 0,
-	calls: [] as string[]
+	calls: [] as string[],
+	/** A call that never answers: the panel ended while it waited. */
+	hang: null as null | ((op: string, params: unknown) => boolean)
 };
 const real = (p: string) => (p.startsWith(state.root) ? p : `${state.root}/disk${p}`);
 const put = (path: string, text: string) => {
@@ -98,6 +102,7 @@ const volumeDir = (v: string) => `/var/lib/docker/volumes/${v}/_data`;
 
 async function call(op: string, params: unknown): Promise<unknown> {
 	await Promise.resolve();
+	if (world.hang?.(op, params)) return new Promise(() => undefined);
 	world.calls.push(op);
 	switch (op) {
 		case 'fs.stat':
@@ -374,6 +379,45 @@ describe('a site', () => {
 		expect(read(`${ROOT}${release}/index.html`)).toBe('from the backup');
 		expect(leftovers('/srv/sites/home')).toEqual([]);
 		expect(listRuns(1, db)[0]).toMatchObject({ kind: 'place:site:home', status: 'ok' });
+	});
+
+	// regression: the steps that take a restore back were in memory only; a panel that ended in the
+	// middle left the site's folder set aside under another name, and the site gone
+	it('is taken back at the next start when the panel ended in the middle', async () => {
+		put(`${ROOT}${release}/index.html`, 'from the backup');
+		db.insert(site)
+			.values(siteRow({ domains: '["new.test"]' }))
+			.run();
+		put('/srv/sites/home/releases/2/index.html', 'current');
+		// the panel ends while the copy is moved in: the current folder is already set aside
+		world.hang = (op, p) =>
+			op === 'fs.rename' && (p as { from: string }).from.includes('.restoring-');
+		void place('site', 'home').catch(() => undefined);
+		await vi.waitFor(() => expect(read('/srv/sites/home/releases/2/index.html')).toBeNull());
+		world.hang = null;
+		expect(getSetting('restore_journal', db)?.steps.map((s) => s.op)).toEqual([
+			'caddy',
+			'remove',
+			'rename',
+			'remove'
+		]);
+		const caddy = vi.fn(() => Promise.resolve());
+		const back = await endInterruptedRestore({ db, agent: { call } as AgentLike, caddy });
+		expect(back).toEqual({ failed: [], look: [] });
+		expect(read('/srv/sites/home/releases/2/index.html')).toBe('current');
+		expect(leftovers('/srv/sites/home')).toEqual([]);
+		expect(getSite('home', db)).toMatchObject({ domains: '["new.test"]' });
+		expect(caddy).toHaveBeenCalledOnce();
+		expect(getSetting('restore_journal', db)).toBeUndefined();
+		expect(
+			db
+				.select()
+				.from(notificationEvent)
+				.all()
+				.map((e) => e.kind)
+		).toEqual(['restore.interrupted']);
+		// a second start has nothing left to do
+		expect(await endInterruptedRestore({ db, agent: { call } as AgentLike, caddy })).toBeNull();
 	});
 
 	it('does nothing while its domain belongs to another site', async () => {

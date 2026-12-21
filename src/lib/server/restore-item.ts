@@ -21,6 +21,7 @@ import { restoreDatabaseItem, restoreDockerItem } from '#lib/server/restore-dock
 import { restoreApp, restoreSite } from '#lib/server/restore-files.js';
 import { restorePanelPart } from '#lib/server/restore-panel.js';
 import { Undo } from '#lib/server/undo.js';
+import { restoreJournal } from '#lib/server/restore-journal.js';
 import { JOB_STOPPED } from '#lib/jobs.js';
 import { putServerPart, serverCopyOf } from '#lib/server/server-copy.js';
 import { PANEL_PARTS, SERVER_PARTS, type PanelPart, type RestoreKind } from '#lib/restore.js';
@@ -137,7 +138,9 @@ async function place(o: Opened, item: Item): Promise<{ ok: true }> {
 	const repo = run.repoId ? getRepo(run.repoId, db) : null;
 	const needsRepo = item.kind === 'database' || item.kind === 'docker';
 	const all = needsRepo && repo ? await o.listed() : [];
-	const undo = new Undo();
+	const kind = `place:${item.kind}:${item.id}`;
+	const journal = restoreJournal(kind, db, now);
+	const undo = new Undo(journal);
 	const ctx: RestoreContext = {
 		archive,
 		db,
@@ -153,7 +156,6 @@ async function place(o: Opened, item: Item): Promise<{ ok: true }> {
 		finish: [],
 		runners: deps.runners ?? defaultRunners
 	};
-	const kind = `place:${item.kind}:${item.id}`;
 	const { result } = await recorded(
 		{ db, now, signal: o.signal },
 		run.repoId ?? '',
@@ -165,6 +167,7 @@ async function place(o: Opened, item: Item): Promise<{ ok: true }> {
 			} catch (e) {
 				emit(`!! ${errMessage(e)}`);
 				const failed = await undo.rollback(emit);
+				journal.end();
 				if (failed.length)
 					throw new Error(
 						m.restore_error_undo({ error: errMessage(e), steps: failed.join('; ') }),
@@ -174,6 +177,8 @@ async function place(o: Opened, item: Item): Promise<{ ok: true }> {
 			} finally {
 				invalidateListings();
 			}
+			// done: from here on nothing is taken back, whatever happens to the cleanup
+			journal.end();
 			for (const step of ctx.finish)
 				await step().catch((e: unknown) => emit(`-- cleanup: ${errMessage(e)}`));
 			return { result: { ok: true as const }, record: { snapshotId: run.snapshotId } };

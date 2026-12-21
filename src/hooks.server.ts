@@ -57,6 +57,7 @@ import { setJobStore } from '#lib/server/jobs.js';
 import { dbJobStore, interruptOnBoot } from '#lib/server/job-store.js';
 import { onDisk } from '#lib/server/db/durable.js';
 import { endInterruptedPause } from '#lib/server/backup-pause.js';
+import { endInterruptedRestore } from '#lib/server/restore-journal.js';
 import { recoverSwaps } from '#lib/server/container-swap.js';
 import { finishUpgrade } from '#lib/server/database-upgrade.js';
 import { deployHooks } from '#lib/server/deploy-jobs.js';
@@ -114,6 +115,9 @@ if (!building && !preflight) {
 			void applyCaddyOnBoot();
 			void applyVpnOnBoot(() => applyVpn());
 			void syncTasksOnBoot();
+			void endInterruptedRestore().catch((err: unknown) =>
+				log.error({ err }, 'restore: a restore cut short was not taken back')
+			);
 			void endInterruptedPause().catch((err: unknown) =>
 				log.error({ err }, 'backup: stopped apps not started again')
 			);

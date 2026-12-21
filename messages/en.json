@@ -4646,5 +4646,9 @@
 	"notif_event_backup_restart": "Not started after a backup",
 	"event_backup_restart_failed": "{names}, stopped for a backup, could not be started again",
 	"event_backup_restart_failed_body": "The panel tries again after 1, 2, 5, 10 and 30 minutes, then every hour. If it does not come right by itself, read the log and start it by hand.",
-	"event_backup_restart_ok": "Everything stopped for a backup runs again"
+	"event_backup_restart_ok": "Everything stopped for a backup runs again",
+	"notif_event_restore_interrupted": "Interrupted restore",
+	"event_restore_cut": "The restore of {item} was cut short when the panel ended and has been taken back",
+	"event_restore_cut_back": "The folders set aside are back in place; the records and the web server are as before the restore. You can start the restore again.",
+	"event_restore_cut_look": "Please look at: {steps}"
 }

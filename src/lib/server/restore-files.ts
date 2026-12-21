@@ -1,4 +1,5 @@
 // Sites and apps out of an opened backup: folder, record and what is linked to them.
+import type { DataStep } from '#lib/server/undo.js';
 import { and, desc, eq } from 'drizzle-orm';
 import { installRuntime, listRuntimes } from '#lib/server/app-runtime.js';
 import {
@@ -86,20 +87,30 @@ const liveDeploy = (kind: Target, id: string, releaseDir: string | null, db: Db)
 
 /** Writes a record whether it exists or not, without breaking the links that point at it. */
 export function putRow<T extends { id: string }>(
-	write: { insert: (row: T) => void; update: (row: T) => void; remove: (id: string) => void },
+	write: {
+		table: 'site' | 'app' | 'database';
+		insert: (row: T) => void;
+		update: (row: T) => void;
+		remove: (id: string) => void;
+	},
 	current: T | undefined,
 	next: T
-): () => void {
+): DataStep {
 	if (current) write.update(next);
 	else write.insert(next);
-	return () => (current ? write.update(current) : write.remove(next.id));
+	return {
+		run: () => (current ? write.update(current) : write.remove(next.id)),
+		step: { op: 'row', table: write.table, id: next.id, before: current ?? null }
+	};
 }
 const siteTable = (db: Db) => ({
+	table: 'site' as const,
 	insert: (row: SiteRow) => void db.insert(site).values(row).run(),
 	update: (row: SiteRow) => void db.update(site).set(row).where(eq(site.id, row.id)).run(),
 	remove: (id: string) => void db.delete(site).where(eq(site.id, id)).run()
 });
 const appTable = (db: Db) => ({
+	table: 'app' as const,
 	insert: (row: AppRow) => void db.insert(app).values(row).run(),
 	update: (row: AppRow) => void db.update(app).set(row).where(eq(app.id, row.id)).run(),
 	remove: (id: string) => void db.delete(app).where(eq(app.id, id)).run()
@@ -151,7 +162,7 @@ export async function restoreSite(ctx: RestoreContext, id: string): Promise<void
 	const hasRelease = release !== null && (await exists(a, `${archive.root}${release}`));
 
 	// taken back last, when files and records are the old ones again
-	undo.add('web server', () => applyCaddy(db));
+	undo.add('web server', () => applyCaddy(db), { op: 'caddy' });
 	if (isStatic) {
 		const folder = await bringFolder(ctx, siteDir(id));
 		await folder.put();
@@ -183,7 +194,7 @@ export async function restoreLinkedSites(
 	const { archive, db, undo, emit } = ctx;
 	const rows = listSites(archive.db).filter(linked);
 	if (rows.length === 0) return;
-	undo.add('web server', () => applyCaddy(db));
+	undo.add('web server', () => applyCaddy(db), { op: 'caddy' });
 	for (const saved of rows) {
 		const current = getSite(saved.id, db);
 		if (current) {
