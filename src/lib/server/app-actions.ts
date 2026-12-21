@@ -19,7 +19,6 @@ import {
 	appRecipe,
 	appSharedPaths,
 	appSource,
-	branchName,
 	createApp,
 	deleteAppRow,
 	deleteDeployRows,
@@ -28,7 +27,6 @@ import {
 	ensureDeployKey,
 	envSchema,
 	getApp,
-	gitUrl,
 	sharedPath,
 	listApps,
 	lastOkCommit,
@@ -296,7 +294,7 @@ export async function createAppAction(event: RequestEvent): Promise<AppOutcome> 
 	const read =
 		raw.sourceKind === 'archive'
 			? ({ ok: true, source: { kind: 'archive' } } as const)
-			: readSource(raw as Parameters<typeof readSource>[0]);
+			: readSource(raw);
 	const result = appInput.safeParse({
 		...(overlay(raw, {}) as object),
 		source: read.ok ? read.source : { kind: 'archive' }
