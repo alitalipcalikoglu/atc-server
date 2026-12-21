@@ -68,7 +68,14 @@ import {
 } from './db/schema.js';
 import type { DeployOutcome } from './deploy.js';
 import { follow, resetJobs } from './jobs.js';
-import { inOrder, restoreAll, restoreItem, sameBackup, wholeBackupOf } from './restore-item.js';
+import {
+	inOrder,
+	restoreAll,
+	restoreItem,
+	sameBackup,
+	snapshotsOnce,
+	wholeBackupOf
+} from './restore-item.js';
 import { settledDown } from './restore-docker.js';
 import { scheduledTasks, unschedule } from '#lib/server/scheduler.js';
 import { getSetting, setSetting } from './settings.js';
@@ -928,6 +935,15 @@ describe('the whole server', () => {
 			'dns',
 			'tasks'
 		]);
+	});
+
+	// regression: a restore of many items listed the repository's snapshots once per item
+	it('reads the snapshot list once for all the items', async () => {
+		const listed = snapshotsOnce(run, {});
+		const first = await listed();
+		await listed();
+		expect(first.map((s) => s.id)).toContain('files1');
+		expect(world.calls.filter((c) => c === 'restic.snapshots')).toHaveLength(1);
 	});
 
 	it('goes on after an item that fails and names it at the end', async () => {

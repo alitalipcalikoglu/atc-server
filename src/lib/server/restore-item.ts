@@ -91,7 +91,23 @@ type Opened = {
 	deps: Deps;
 	emit: (line: string) => void;
 	signal: AbortSignal;
+	/** The repository's snapshots, read once for all the items of one restore. */
+	listed: () => Promise<ResticSnapshot[]>;
 };
+
+/** Reads the snapshot list on first use only: a restore of many items asks the repository once. */
+export function snapshotsOnce(run: BackupRunRow, deps: Deps): () => Promise<ResticSnapshot[]> {
+	let list: Promise<ResticSnapshot[]> | null = null;
+	return () => {
+		const db = deps.db ?? getDb();
+		const repo = run.repoId ? getRepo(run.repoId, db) : null;
+		if (!repo) return Promise.resolve([]);
+		list ??= listSnapshots(repo, [], { db, agent: deps.agent });
+		// a failed read is tried again by the next item
+		list.catch(() => (list = null));
+		return list;
+	};
+}
 
 /** One item back in its place, as a run of its own; it is all there afterwards or all as before. */
 async function place(o: Opened, item: Item): Promise<{ ok: true }> {
@@ -100,7 +116,7 @@ async function place(o: Opened, item: Item): Promise<{ ok: true }> {
 	const now = deps.now ?? (() => new Date());
 	const repo = run.repoId ? getRepo(run.repoId, db) : null;
 	const needsRepo = item.kind === 'database' || item.kind === 'docker';
-	const all = needsRepo && repo ? await listSnapshots(repo, [], { db, agent: deps.agent }) : [];
+	const all = needsRepo && repo ? await o.listed() : [];
 	const undo = new Undo();
 	const ctx: RestoreContext = {
 		archive,
@@ -153,7 +169,8 @@ export function restoreItem(run: BackupRunRow, item: Item, actor: string, deps: 
 			withArchive(
 				run,
 				async (archive) => {
-					const result = await place({ run, archive, actor, deps, emit, signal }, item);
+					const listed = snapshotsOnce(run, deps);
+					const result = await place({ run, archive, actor, deps, emit, signal, listed }, item);
 					emit('== done');
 					return result;
 				},
@@ -210,12 +227,15 @@ export function restoreAll(
 				async (archive) => {
 					const failed: string[] = [];
 					const list = inOrder(items);
+					const listed = snapshotsOnce(run, deps);
 					for (const [n, item] of list.entries()) {
 						if (signal.aborted) throw new Error(JOB_STOPPED);
 						emit(`== ${n + 1}/${list.length} ${item.name}`);
-						await place({ run, archive, actor, deps, emit, signal }, item).catch((e: unknown) => {
-							failed.push(`${item.name}: ${errMessage(e)}`);
-						});
+						await place({ run, archive, actor, deps, emit, signal, listed }, item).catch(
+							(e: unknown) => {
+								failed.push(`${item.name}: ${errMessage(e)}`);
+							}
+						);
 					}
 					emit(m.restore_all_summary({ done: list.length - failed.length, total: list.length }));
 					if (failed.length) throw new Error(m.restore_all_failed({ list: failed.join(' · ') }));
