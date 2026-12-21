@@ -1,7 +1,7 @@
 // Resource sampler: polls the agent every 5 s, keeps raw samples for 2 h, 1-minute averages for 48 h
 // and 15-minute averages for 30 d, and fans the latest sample out to SSE subscribers.
 import { deleteInChunks } from '#lib/server/db/chunked.js';
-import { and, asc, eq, gte, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, lt, sql, type AnyColumn } from 'drizzle-orm';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
 import { RANGE_VALUES, statsToPoint, type RangeValue, type Stats } from '#lib/shared/stats.js';
 import { agent } from '#lib/server/agent/client.js';
@@ -177,7 +177,7 @@ export async function prune(
 /** 30 days of quarter-hour rows are averaged per hour inside SQLite: 720 points, not 2880. */
 function hourly(db: Db, since: string): Point[] {
 	const hour = sql<string>`substr(${metricSample.at}, 1, 13) || ':00:00.000Z'`;
-	const avg = (c: typeof metricSample.cpuPct, digits = 0) =>
+	const avg = (c: AnyColumn, digits = 0) =>
 		digits
 			? sql<number>`round(avg(${c}), ${digits})`
 			: sql<number>`cast(round(avg(${c})) AS integer)`;
