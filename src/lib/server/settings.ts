@@ -176,6 +176,8 @@ export const settingSchemas = {
 	}),
 	/** Containers a replacement set aside and could not remove: taken away at the next start. */
 	container_leftovers: z.array(z.string()),
+	/** The agent's registry accounts may differ from the panel's: handed over again when it can. */
+	registry_sync_due: z.literal(true),
 	/**
 	 * Container replacements under way: the old one set aside under `aside`. Left over after a stop
 	 * of the panel, each is finished or undone when it starts; containers not listed are not touched.

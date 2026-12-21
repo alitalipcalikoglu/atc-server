@@ -4786,5 +4786,8 @@
 	"cron_server_time": "{schedule} (server time)",
 	"cron_on_the_hour": "On the hour",
 	"docs_link": "User guide",
-	"docs_link_title": "User guide (opens in a new tab)"
+	"docs_link_title": "User guide (opens in a new tab)",
+	"panel_domain_back_failed": "{error}. The previous address could not be fully restored: {steps} The panel keeps trying the web server in the background, and loads it from its configuration again when it restarts.",
+	"panel_domain_back_config": "the panel configuration could not be written back to the old address ({error}).",
+	"panel_domain_back_caddy": "the web server could not be returned to the old address ({error})."
 }

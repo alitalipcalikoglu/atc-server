@@ -169,8 +169,11 @@ type Recovery = {
 export async function removeLeftovers(a: Agent = agent, db: Db = getDb()): Promise<number> {
 	const left = getSetting('container_leftovers', db) ?? [];
 	if (!left.length) return 0;
-	const still: string[] = [];
-	for (const name of left) if (!(await removeQuiet(a, name, true))) still.push(name);
+	const removed = new Set<string>();
+	for (const name of left) if (await removeQuiet(a, name, true)) removed.add(name);
+	// read again: one added while the engine was busy stays on the list (no await between the read
+	// and the write, so nothing comes between them)
+	const still = (getSetting('container_leftovers', db) ?? []).filter((n) => !removed.has(n));
 	if (still.length) setSetting('container_leftovers', still, db);
 	else deleteSetting('container_leftovers', db);
 	await onDisk(db);

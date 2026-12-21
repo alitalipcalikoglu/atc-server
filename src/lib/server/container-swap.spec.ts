@@ -290,6 +290,27 @@ describe('replacing a container', () => {
 		expect([...c.keys()]).toEqual(['web']);
 	});
 
+	// review: the cleanup wrote back the list it read before its slow removals, and dropped a name
+	// added meanwhile
+	it('keeps a name added to the list while it removes the others', async () => {
+		const { agent } = engine({ web: 'running', 'web-atc-old-1': 'exited' });
+		setSetting('container_leftovers', ['web-atc-old-1'], db);
+		const slow = {
+			call: ((op: string, params: unknown, o?: unknown) => {
+				// while the engine removes the first one, another replacement leaves one behind
+				if ((params as { action?: string }).action === 'remove')
+					setSetting(
+						'container_leftovers',
+						[...(getSetting('container_leftovers', db) ?? []), 'api-atc-old-9'],
+						db
+					);
+				return agent.call(op as never, params as never, o as never);
+			}) as typeof agent.call
+		} as typeof agent;
+		expect(await removeLeftovers(slow, db)).toBe(1);
+		expect(getSetting('container_leftovers', db)).toEqual(['api-atc-old-9']);
+	});
+
 	// regression: an engine that did not answer at the start counted as "no such container", and the
 	// entries were ended without anything put right
 	it('keeps its entries while the engine does not answer', async () => {

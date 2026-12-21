@@ -4786,5 +4786,8 @@
 	"cron_server_time": "{schedule} (sunucu saati)",
 	"cron_on_the_hour": "Saat başı",
 	"docs_link": "Kullanım belgesi",
-	"docs_link_title": "Kullanım belgesi (yeni sekmede açılır)"
+	"docs_link_title": "Kullanım belgesi (yeni sekmede açılır)",
+	"panel_domain_back_failed": "{error}. Önceki adrese tam dönülemedi: {steps} Panel web sunucusunu arka planda yeniden deniyor; panel yeniden başladığında da yapılandırmasındaki adrese göre yükler.",
+	"panel_domain_back_config": "panel yapılandırması eski adrese yazılamadı ({error}).",
+	"panel_domain_back_caddy": "web sunucusu eski adrese döndürülemedi ({error})."
 }

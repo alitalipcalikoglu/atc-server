@@ -5,8 +5,10 @@ import {
 	addRegistryAccount,
 	listRegistryAccounts,
 	registryViews,
-	removeRegistryAccount
+	removeRegistryAccount,
+	syncRegistriesIfDue
 } from './registry-accounts.js';
+import { getSetting } from './settings.js';
 
 let db: Db;
 beforeEach(() => {
@@ -72,5 +74,36 @@ describe('registry accounts', () => {
 			addRegistryAccount({ ...login, host: 'quay.io' }, db, { call } as never)
 		]);
 		expect(handed).toEqual([['ghcr.io'], ['ghcr.io', 'quay.io']]);
+	});
+
+	// review: when the agent took the list but its answer was lost, the panel went back to the old
+	// list and the agent kept the new one
+	it('hands the list over again after a failed change, and keeps a mark when it cannot', async () => {
+		await addRegistryAccount(login, db, { call: vi.fn().mockResolvedValue({ ok: true }) } as never);
+		const handed: string[][] = [];
+		let lost = 1;
+		const call = vi.fn((op: string, params: unknown) => {
+			if (op !== 'docker.registries.set') return Promise.resolve({ ok: true });
+			handed.push((params as { accounts: { host: string }[] }).accounts.map((x) => x.host));
+			return lost-- > 0 ? Promise.reject(new Error('answer lost')) : Promise.resolve({ ok: true });
+		});
+		await expect(
+			addRegistryAccount({ ...login, host: 'quay.io' }, db, { call } as never)
+		).rejects.toThrow('answer lost');
+		// the new list went over, then the panel's own (old) list again
+		expect(handed).toEqual([['ghcr.io', 'quay.io'], ['ghcr.io']]);
+		expect(getSetting('registry_sync_due', db)).toBeUndefined();
+		// the agent away: the mark stays until a later hand-over works
+		const away = vi.fn().mockRejectedValue(new Error('agent away'));
+		await expect(removeRegistryAccount('ghcr.io', db, { call: away } as never)).rejects.toThrow();
+		expect(getSetting('registry_sync_due', db)).toBe(true);
+		const back = vi.fn().mockResolvedValue({ ok: true });
+		await syncRegistriesIfDue(db, { call: back } as never);
+		expect(back).toHaveBeenCalledWith(
+			'docker.registries.set',
+			{ accounts: [expect.objectContaining({ host: 'ghcr.io' })] },
+			expect.anything()
+		);
+		expect(getSetting('registry_sync_due', db)).toBeUndefined();
 	});
 });

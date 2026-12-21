@@ -2,6 +2,7 @@
 // log, login attempts, backup run records and metric samples. The limits come from the
 // `maintenance` setting; the Settings › Maintenance tab shows the counts and prunes on demand.
 import { removeLeftovers } from '#lib/server/container-swap.js';
+import { syncRegistriesIfDue } from '#lib/server/registry-accounts.js';
 import { hoursCutoff, pruneHours } from '#lib/server/uptime.js';
 import { careForDb } from '#lib/server/db/care.js';
 import { DELETE_CHUNK, deleteInChunks } from '#lib/server/db/chunked.js';
@@ -305,6 +306,10 @@ export function registerMaintenance(db: Db = getDb()): void {
 		// old containers a replacement left behind; the panel's start does the same
 		await removeLeftovers().catch((err: unknown) =>
 			log.warn({ err: (err as Error).message }, 'maintenance old containers skipped')
+		);
+		// registry accounts a failed change may have left different on the agent; the start does too
+		await syncRegistriesIfDue().catch((err: unknown) =>
+			log.warn({ err: (err as Error).message }, 'maintenance registry accounts skipped')
 		);
 		try {
 			const l = await applyLogLimits();

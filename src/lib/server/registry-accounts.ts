@@ -7,6 +7,7 @@ import { agent } from '#lib/server/agent/client.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { registryAccount } from '#lib/server/db/schema.js';
+import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';
 import type { RegistryAccountView } from '#lib/docker.js';
 
 export type RegistryAccountRow = typeof registryAccount.$inferSelect;
@@ -39,6 +40,21 @@ async function handOver(db: Db, a: AgentLike): Promise<void> {
 		password: decryptSecret(r.passwordEnc)
 	}));
 	await a.call('docker.registries.set', { accounts }, { timeoutMs: 20_000 });
+	if (getSetting('registry_sync_due', db)) deleteSetting('registry_sync_due', db);
+}
+
+/**
+ * After a hand-over that failed: the agent may have taken the list all the same (only its answer
+ * was lost). The list as the panel has it again goes over once more; when that fails too, a mark
+ * stays and the start and the nightly maintenance hand it over (syncRegistriesIfDue).
+ */
+async function reconcile(db: Db, a: AgentLike): Promise<void> {
+	await handOver(db, a).catch(() => setSetting('registry_sync_due', true, db));
+}
+
+/** The nightly maintenance: the hand-over a failed change left due. */
+export async function syncRegistriesIfDue(db: Db = getDb(), a: AgentLike = agent): Promise<void> {
+	if (getSetting('registry_sync_due', db)) await syncRegistries(db, a);
 }
 
 /** Signs in first: a login the registry refuses is never stored. */
@@ -80,6 +96,7 @@ async function storeAccount(
 		// the list on the page is the list the server uses
 		db.delete(registryAccount).where(eq(registryAccount.host, input.host)).run();
 		if (before) db.insert(registryAccount).values(before).run();
+		await reconcile(db, a);
 		throw e;
 	}
 }
@@ -100,6 +117,7 @@ async function dropAccount(host: string, db: Db, a: AgentLike): Promise<void> {
 		await handOver(db, a);
 	} catch (e) {
 		db.insert(registryAccount).values(before).run();
+		await reconcile(db, a);
 		throw e;
 	}
 }

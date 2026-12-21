@@ -6,11 +6,21 @@ import { agent } from '#lib/server/agent/client.js';
 import { domainSchema, type PanelSite } from '#lib/server/caddy/config.js';
 import { config } from '#lib/server/config.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { applyCaddy, domainConflicts, listSites, panelSite, SiteError } from '#lib/server/sites.js';
+import { log } from '#lib/server/log.js';
+import { oneAtATime } from '#lib/server/one-at-a-time.js';
+import {
+	applyCaddy,
+	applyCaddyOnBoot,
+	domainConflicts,
+	listSites,
+	panelSite,
+	SiteError
+} from '#lib/server/sites.js';
 import { panelRouting, panelTwin, type PanelRouting } from '#lib/server/panel-routing.js';
 import { setSetting } from '#lib/server/settings.js';
 import { canonicalHost, CANONICAL_CHOICES } from '#lib/site-rules.js';
 import type { AgentLike } from '#lib/server/deploy.js';
+import * as m from '#lib/paraglide/messages.js';
 
 export const panelDomainInput = z.object({
 	domain: z.union([z.literal(''), domainSchema]),
@@ -43,9 +53,30 @@ export function currentPanelDomain(db?: Db): PanelDomainInput {
 	return { domain: p.domain ?? '', tls: p.tls, ...panelRouting(db) };
 }
 
-export async function setPanelDomain(
+/** One change of the panel's address at a time: each starts from where the one before left it. */
+const addressTurn = oneAtATime();
+/**
+ * The address the panel's configuration names once a change wrote it: the running panel still has
+ * the old one until its restart, and a change in that window starts from the new one.
+ */
+let written: PanelSite | null = null;
+
+type Deps = { db?: Db; agent?: AgentLike; apply?: typeof applyCaddy; currentHost?: string };
+const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+export function setPanelDomain(
 	raw: PanelDomainInput,
-	deps: { db?: Db; agent?: AgentLike; apply?: typeof applyCaddy; currentHost?: string } = {}
+	deps: Deps = {}
+): Promise<{ origin: string; changed: boolean; saved: boolean }> {
+	return addressTurn(() => changeAddress(raw, deps));
+}
+
+/** Tests: forget what an earlier change wrote. */
+export const forgetWrittenAddress = (): void => void (written = null);
+
+async function changeAddress(
+	raw: PanelDomainInput,
+	deps: Deps
 ): Promise<{ origin: string; changed: boolean; saved: boolean }> {
 	const db = deps.db ?? getDb();
 	const a = deps.agent ?? agent;
@@ -55,7 +86,7 @@ export async function setPanelDomain(
 	const tls = Boolean(domain) && input.tls;
 	const routing: PanelRouting = { https: input.https, canonical: input.canonical };
 	const twin = panelTwin(domain, routing.canonical);
-	const current = panelSite();
+	const current = written ?? panelSite();
 	const before = panelRouting(db);
 	const fallbackHost = deps.currentHost ?? new URL(config.ORIGIN ?? 'http://127.0.0.1').hostname;
 	const origin = nextOrigin({ domain: domain ?? '', tls }, fallbackHost);
@@ -78,16 +109,33 @@ export async function setPanelDomain(
 	// the address stays: Caddy alone changes, nothing restarts
 	if (!moved) return { origin, changed: false, saved: true };
 	// a step that fails takes the ones before it back: Caddy never serves an address the panel does
-	// not have, and a start reads the configuration Caddy follows (applyCaddyOnBoot)
-	const back = async () => {
+	// not have. What cannot be taken back is said with the error, and Caddy is tried again in the
+	// background, as at every start (applyCaddyOnBoot follows the configuration the panel runs with)
+	const back = async (cause: unknown, configWritten: boolean): Promise<never> => {
+		const failed: string[] = [];
+		if (configWritten)
+			await a
+				.call(
+					'panel.config.set',
+					{ domain: current.domain, tls: current.tls, fallbackHost },
+					{ timeoutMs: 15_000 }
+				)
+				.catch((e: unknown) => failed.push(m.panel_domain_back_config({ error: why(e) })));
 		setSetting('panel_routing', before, db);
-		await apply(db, current).catch(() => undefined);
+		await apply(db, current).catch((e: unknown) => {
+			failed.push(m.panel_domain_back_caddy({ error: why(e) }));
+			void applyCaddyOnBoot(() => apply(db, current), undefined, 'panel address taken back');
+		});
+		if (!failed.length) throw cause;
+		log.error({ err: cause, failed }, 'panel address change not taken back');
+		throw new Error(m.panel_domain_back_failed({ error: why(cause), steps: failed.join(' ') }), {
+			cause
+		});
 	};
 	try {
 		await a.call('panel.config.set', { domain, tls, fallbackHost }, { timeoutMs: 15_000 });
 	} catch (e) {
-		await back();
-		throw e;
+		return back(e, false);
 	}
 	const wasLeaving = leaving;
 	leaving = current.tls && !tls;
@@ -95,15 +143,8 @@ export async function setPanelDomain(
 		await a.call('panel.restart', { delayMs: RESTART_DELAY_MS });
 	} catch (e) {
 		leaving = wasLeaving;
-		await a
-			.call(
-				'panel.config.set',
-				{ domain: current.domain, tls: current.tls, fallbackHost },
-				{ timeoutMs: 15_000 }
-			)
-			.catch(() => undefined);
-		await back();
-		throw e;
+		return back(e, true);
 	}
+	written = next;
 	return { origin, changed: true, saved: true };
 }

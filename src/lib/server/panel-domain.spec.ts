@@ -1,7 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDb, runMigrations } from './db/index.js';
 import { createSite, siteInput, SiteError } from './sites.js';
-import { nextOrigin, panelDomainInput, setPanelDomain } from './panel-domain.js';
+import {
+	forgetWrittenAddress,
+	nextOrigin,
+	panelDomainInput,
+	setPanelDomain
+} from './panel-domain.js';
 import { panelRouting, panelTwin } from './panel-routing.js';
 import type { AgentLike } from './deploy.js';
 
@@ -9,6 +14,8 @@ vi.mock('./config.js', async (importActual) => {
 	const actual = await importActual<typeof import('./config.js')>();
 	return { config: { ...actual.config, ORIGIN: 'http://10.0.0.5', PORT: 3900 } };
 });
+
+beforeEach(forgetWrittenAddress);
 
 const ON = { tls: true, https: true, canonical: 'none' } as const;
 const OFF = { tls: false, https: true, canonical: 'none' } as const;
@@ -86,6 +93,46 @@ describe('panel domain change', () => {
 					params: { domain: null, tls: false, fallbackHost: '10.0.0.5' }
 				});
 		}
+	});
+
+	// review: an error while taking the change back was swallowed: the admin was told only of the
+	// first failure while Caddy stayed on the new address
+	it('says what could not be taken back', async () => {
+		const { db, calls } = fresh();
+		const agent: AgentLike = {
+			call: ((op: string, params: unknown) => {
+				calls.push({ op, params });
+				return op === 'panel.restart'
+					? Promise.reject(new Error('restart refused'))
+					: Promise.resolve({ ok: true, origin: 'x' });
+			}) as AgentLike['call']
+		};
+		let first = true;
+		const apply = vi.fn(() => {
+			if (first) return ((first = false), Promise.resolve([] as string[]));
+			return Promise.reject(new Error('caddy away'));
+		});
+		await expect(
+			setPanelDomain({ domain: 'panel.example.com', ...ON }, { db, agent, apply })
+		).rejects.toThrow(/restart refused.*caddy away/);
+	});
+
+	// review: two changes at once both started from the address the running panel has
+	it('changes one at a time, each from where the one before left it', async () => {
+		const { db, agent, calls, apply } = fresh();
+		await Promise.all([
+			setPanelDomain({ domain: 'one.example.com', ...ON }, { db, agent, apply }),
+			setPanelDomain({ domain: 'two.example.com', ...ON }, { db, agent, apply })
+		]);
+		expect(calls.filter((c) => c.op === 'panel.config.set').map((c) => c.params)).toMatchObject([
+			{ domain: 'one.example.com' },
+			{ domain: 'two.example.com' }
+		]);
+		// the second one did not count the first one's address as taken by itself, nor as unchanged
+		expect(calls.filter((c) => c.op === 'panel.restart')).toHaveLength(2);
+		// the same address again, once the first is written: nothing to do
+		const again = await setPanelDomain({ domain: 'two.example.com', ...ON }, { db, agent, apply });
+		expect(again.changed).toBe(false);
 	});
 
 	it('does nothing when the values already match and refuses a site domain', async () => {
