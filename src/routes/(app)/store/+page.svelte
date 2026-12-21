@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DocsLink from '#lib/components/app/DocsLink.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTabs from '#lib/components/app/PageTabs.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
@@ -22,6 +23,7 @@
 
 <PageHeader title={m.nav_store()}>
 	{#snippet meta()}{m.store_page_desc()}{/snippet}
+	{#snippet actions()}<DocsLink doc="store" />{/snippet}
 </PageHeader>
 
 <PageTabs tabs={STORE_TABS} {labels} value={data.tab}>

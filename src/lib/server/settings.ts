@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { PROJECT_REPO } from '#lib/docs-links.js';
 import { getDb, type Db } from './db/index.js';
 import { setting } from './db/schema.js';
 import { CLOCKS, DATE_STYLES } from '#lib/datetime.js';
@@ -266,7 +267,7 @@ export const settingSchemas = {
 		repo: z
 			.string()
 			.regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)
-			.default('alitalipcalikoglu/atc-server'),
+			.default(PROJECT_REPO),
 		/** Encrypted GitHub token for private repositories; null = public access. */
 		tokenEnc: z.string().nullable().default(null),
 		includePrerelease: z.boolean().default(false),

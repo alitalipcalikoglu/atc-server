@@ -1,6 +1,7 @@
 <script lang="ts">
 	import FormError from '#lib/components/app/FormError.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
+	import DocsLink from '#lib/components/app/DocsLink.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import { SECURITY_TABS, type ActiveSecurity } from '#lib/security.js';
@@ -32,6 +33,7 @@
 
 <PageHeader title={m.nav_security()}>
 	{#snippet meta()}{m.security_desc()}{/snippet}
+	{#snippet actions()}<DocsLink doc="security" />{/snippet}
 </PageHeader>
 
 <PageTabs tabs={SECURITY_TABS} labels={tabLabels} value={data.tab}>

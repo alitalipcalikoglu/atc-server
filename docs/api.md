@@ -1,0 +1,92 @@
+# REST API
+
+Panelin REST API'si betiklerin ve başka sistemlerin paneli anahtarla kullanmasını sağlar. Yazma istekleri panelin kendi işlemlerini çalıştırır: aynı denetimler, aynı işler, aynı denetim kayıtları. İkinci bir uygulama yoktur.
+
+## Anahtar oluşturma
+
+1. **Ayarlar › API** sekmesinde **Anahtar ekle…** düğmesine bas.
+2. Bir ad ver (en çok 40 karakter; harf, rakam, boşluk, nokta, tire). Aynı adda iki anahtar olamaz.
+3. Bölümler için izin seç: **Yok**, **Okuma** ya da **Yazma**. En az bir bölümde okuma ya da yazma seçmelisin.
+4. İstersen **Geçerlilik süresi** seç: süresiz, 1, 7, 30, 90 ya da 365 gün.
+5. İstersen **İzinli adresler** yaz: her satıra bir IP adresi ya da aralık (`203.0.113.10`, `10.0.0.0/8`), en çok 20 satır. Boşsa anahtar her adresten kullanılır; doluysa başka adresten gelen istek 403 alır.
+6. **Anahtarı oluştur**'a bas. Anahtar `atc_` ile başlar ve **yalnız bu pencerede bir kez gösterilir**. Panel yalnız SHA-256 özetini ve ilk karakterlerini saklar; kaybedersen anahtarı iptal edip yenisini oluştur.
+
+En çok 50 anahtar olabilir.
+
+## İzinler
+
+Her bölüm için okuma ve yazma ayrı verilir. Yazma, aynı bölümün okumasını da kapsar.
+
+| Bölüm | Okuma | Yazma |
+| --- | --- | --- |
+| `server` | Sunucu bilgisi | yok (yalnız okuma) |
+| `sites` | Siteler | Statik siteyi Git kaynağından dağıtma |
+| `apps` | Uygulamalar ve süreçleri | Dağıtma, başlatma, durdurma, yeniden başlatma, kesintisiz yenileme |
+| `docker` | Kapsayıcılar | Kapsayıcıyı başlatma, durdurma, yeniden başlatma |
+| `backups` | Yedek depoları ve son çalışmalar | Şimdi yedek alma |
+| `jobs` | Bir işin durumu ve günlüğü | yok (yalnız okuma) |
+
+Gereken izin yoksa istek 403 ve `{"error":"scope","needed":"…"}` döner. İzinler anahtar oluşturulurken verilir, sonradan değiştirilmez.
+
+## İstek biçimi
+
+- Taban yol `/api/v1`. Örnek: `https://panel.example.com/api/v1/sites`.
+- Anahtar her istekte `Authorization: Bearer atc_...` başlığında gider. Tarayıcı oturumu çerezi kabul edilmez; CSRF gerekmez.
+- İstek ve yanıt gövdesi JSON'dur. Gövde en çok 64 KB; fazlası 413 alır. Gövdedeki bilinmeyen alanlar reddedilir (400).
+- Dağıtma ve yedek gibi uzun işler bir `jobId` döndürür; `GET /api/v1/jobs/{id}` ile durumu ve günlüğü okunur (`?after=` kaçıncı satırdan itibaren okunacağını verir).
+- Hata yanıtı `{"error": "..."}` biçimindedir. Başlıca kodlar: 401 (anahtar yok, geçersiz ya da süresi dolmuş), 403 (izin ya da adres), 404, 405, 429.
+
+## Liste sayfalama
+
+`/sites`, `/apps` ve `/containers` listeleri sayfalanır:
+
+- `limit`: sayfadaki kayıt sayısı, 1 ile 500 arası, varsayılan 100.
+- `offset`: baştan atlanacak kayıt sayısı, varsayılan 0.
+- Yanıt gövdesi düz bir dizidir. Toplam kayıt sayısı `X-Total-Count` başlığında gelir; sonraki sayfa varsa `Link: <...>; rel="next"` başlığı onun adresini verir.
+
+## Sınırlar
+
+- Anahtar başına dakikada 120 istek. Aşılırsa 429 ve `retryAfter` (saniye) döner.
+- Hatalı ya da eksik anahtarla bir adresten 20 deneme olursa o adres 15 dakika engellenir (429).
+- Anahtarın son kullanımı (zaman ve adres) en çok dakikada bir yazılır.
+
+## OpenAPI belgesi
+
+`https://panel.example.com/api/v1/openapi.json` adresindeki OpenAPI 3.1 belgesi bütün uç noktaları, izinlerini ve şemalarını verir. Belge anahtarsız okunur; uç noktalar anahtar ister. **Ayarlar › API** sekmesindeki "API belgesi" kartı da uç noktaları, adres kopyalama ve örnek komutla birlikte listeler.
+
+## Örnekler
+
+Siteleri listele (ilk 20 kayıt):
+
+```bash
+curl -s -H "Authorization: Bearer atc_..." \
+  "https://panel.example.com/api/v1/sites?limit=20"
+```
+
+Bir uygulamayı Git kaynağından dağıt ve işin durumuna bak:
+
+```bash
+curl -s -X POST -H "Authorization: Bearer atc_..." \
+  https://panel.example.com/api/v1/apps/APP_ID/deploy
+# {"ok":true,"jobId":"..."}
+
+curl -s -H "Authorization: Bearer atc_..." \
+  https://panel.example.com/api/v1/jobs/JOB_ID
+```
+
+Şimdi yedek al (yalnız belirli depolara):
+
+```bash
+curl -s -X POST -H "Authorization: Bearer atc_..." \
+  -H "Content-Type: application/json" \
+  -d '{"repos":["REPO_ID"]}' \
+  https://panel.example.com/api/v1/backups/run
+```
+
+## Denetim günlüğü
+
+API ile yapılan her değişiklik denetim günlüğüne **API: anahtar adı** aktörüyle yazılır (**Ayarlar › Denetim günlüğü**). Kayıtta kullanıcı olarak anahtarı oluşturan hesap geçer.
+
+## İptal
+
+Anahtarın menüsünden **İptal et…** anahtarı siler. Onu kullanan betikler hemen 401 almaya başlar; yaptığı işlerin denetim kayıtları kalır.

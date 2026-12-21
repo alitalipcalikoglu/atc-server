@@ -2,6 +2,7 @@
 	import { invalidate } from '$app/navigation';
 	import { REFRESH } from '#lib/refresh.js';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
+	import DocsLink from '#lib/components/app/DocsLink.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import { BACKUP_TABS, type ActiveBackup } from '#lib/backups.js';
@@ -39,6 +40,7 @@
 
 <PageHeader title={m.nav_backups()}>
 	{#snippet meta()}{m.backup_desc()}{/snippet}
+	{#snippet actions()}<DocsLink doc="backups" />{/snippet}
 </PageHeader>
 
 <PageTabs tabs={BACKUP_TABS} labels={tabLabels} value={data.tab}>

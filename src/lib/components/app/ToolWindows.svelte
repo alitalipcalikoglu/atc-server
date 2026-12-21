@@ -20,7 +20,25 @@
 		await opening.catch(() => toast.error(m.tool_window_failed()));
 	}
 	afterNavigate(() => void openAsked());
+
+	/** Ctrl+K (⌘K) searches, unless a window is open: its text or its shell would be left behind. */
+	function onkeydown(e: KeyboardEvent): void {
+		if (e.key.toLowerCase() !== 'k' || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+		if (e.defaultPrevented || document.querySelector('[role="dialog"],[role="alertdialog"]'))
+			return;
+		// a shell on the page uses the key itself
+		if (e.target instanceof Element && e.target.closest('.xterm')) return;
+		e.preventDefault();
+		toolWindows.openSearch().catch(() => toast.error(m.tool_window_failed()));
+	}
 </script>
+
+<svelte:window {onkeydown} />
+
+{#if toolWindows.search}
+	{@const { Dialog } = toolWindows.search}
+	<Dialog bind:open={() => true, (open) => !open && (toolWindows.search = null)} />
+{/if}
 
 {#if toolWindows.files}
 	{@const { Dialog, first } = toolWindows.files}

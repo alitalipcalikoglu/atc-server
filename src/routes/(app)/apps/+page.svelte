@@ -1,5 +1,6 @@
 <script lang="ts">
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
+	import DocsLink from '#lib/components/app/DocsLink.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import type { ActiveApp } from '#lib/apps.js';
@@ -28,6 +29,7 @@
 
 <PageHeader title={m.nav_apps()}>
 	{#snippet meta()}{m.apps_desc()}{/snippet}
+	{#snippet actions()}<DocsLink doc="apps" />{/snippet}
 </PageHeader>
 
 <PageTabs tabs={['apps', 'accounts', 'runtimes'] as const} labels={tabLabels} value={data.tab}>

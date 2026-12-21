@@ -17,6 +17,7 @@
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import LocaleSwitch from '#lib/components/app/LocaleSwitch.svelte';
+	import DocsLink from '#lib/components/app/DocsLink.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
@@ -153,7 +154,8 @@
 <PageTitle section="{m.nav_settings()} · {tabLabels[tab]()}" />
 
 <PageHeader title={m.nav_settings()}>
-	{#snippet meta()}{m.settings_desc()}{/snippet}
+	{#snippet meta()}{m.settings_desc()}{#if tab === 'api'}
+			<DocsLink doc="api" />{/if}{/snippet}
 </PageHeader>
 
 <PageTabs tabs={TABS} labels={tabLabels} value={tab}>

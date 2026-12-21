@@ -69,7 +69,7 @@ ownTest('installs restic through a confirm and a job', async ({ own }, t) => {
 
 	await page.getByRole('button', { name: "restic'i kur…" }).click();
 	const confirm = page.getByRole('dialog');
-	await expect(confirm).toContainText('Çalışan hizmetler etkilenmez');
+	await expect(confirm).toContainText('Çalışan servisler etkilenmez');
 	await confirm.getByRole('button', { name: "restic'i kur", exact: true }).click();
 	await finishJob(page, 'restic 0.20.0 installed');
 	await expect(page.getByTestId('restic-missing')).toHaveCount(0);

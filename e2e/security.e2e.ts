@@ -163,7 +163,7 @@ ownTest('refuses to turn password login off without a key, then allows it', asyn
 	await page.getByRole('switch', { name: 'Parola ile giriş' }).click();
 	const confirm = page.getByRole('dialog');
 	await expect(confirm).toContainText('anahtarınızın olduğundan emin olun');
-	await expect(confirm).toContainText('SSH hizmeti yeniden yüklenir');
+	await expect(confirm).toContainText('SSH servisi yeniden yüklenir');
 	await confirm.getByRole('button', { name: 'Kaydet ve yeniden yükle' }).click();
 	await expect(confirm.getByRole('alert')).toContainText('anahtarı olan bir sudo kullanıcısı yok');
 	await confirm.getByRole('button', { name: 'Vazgeç' }).click();
@@ -382,7 +382,7 @@ ownTest('installs fail2ban as a job, saves its settings, bans and unbans', async
 
 	await page.getByRole('button', { name: "fail2ban'ı kur…" }).click();
 	const confirm = page.getByRole('dialog');
-	await expect(confirm).toContainText('Mevcut hizmetler ve dosyalar değişmez');
+	await expect(confirm).toContainText('Mevcut servisler ve dosyalar değişmez');
 	await confirm.getByRole('button', { name: "fail2ban'ı kur", exact: true }).click();
 	const job = page.getByTestId('job-dialog');
 	await expect(job).toContainText('Setting up fail2ban');

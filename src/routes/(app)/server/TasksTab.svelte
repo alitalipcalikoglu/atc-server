@@ -43,6 +43,7 @@
 		type TaskView
 	} from '#lib/tasks.js';
 	import { notifyLabels, presetLabels } from '#lib/tasks-labels.js';
+	import { cronText } from '#lib/cron-text.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	type AppChoice = { id: string; name: string; user: string; dir: string };
@@ -168,7 +169,8 @@
 	</div>
 {/snippet}
 {#snippet scheduleCell(t: TaskView)}
-	<div class="font-mono text-sm">{t.schedule}</div>
+	{@const text = cronText(t.schedule)}
+	<div class={text ? 'text-sm' : 'font-mono text-sm'} title={t.schedule}>{text ?? t.schedule}</div>
 	<Muted as="div">
 		{t.nextRuns[0] ? m.tasks_next({ time: formatDateTime(t.nextRuns[0]) }) : m.docker_value_none()}
 	</Muted>

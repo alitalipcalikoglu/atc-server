@@ -499,7 +499,7 @@ ownTest(
 		await pick('acme/amd64-only:1');
 		await expect(dialog.getByTestId('image-info')).toContainText('işlemcisi için sürümü yok');
 		await pick('acme/unknown:1');
-		await expect(dialog.getByTestId('image-info')).toContainText("registry'de bulunamadı");
+		await expect(dialog.getByTestId('image-info')).toContainText('imaj deposunda bulunamadı');
 
 		// a shell image ends at once: say so until a command is given
 		await pick('alpine:3.22');

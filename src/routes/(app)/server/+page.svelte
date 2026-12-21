@@ -14,6 +14,7 @@
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SelfCard from './SelfCard.svelte';
 	import MetricChart from '#lib/components/app/MetricChart.svelte';
+	import DocsLink from '#lib/components/app/DocsLink.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
@@ -173,6 +174,9 @@
 				text={stream.connected ? m.server_live() : m.server_live_reconnecting()}
 			/>
 		{/if}
+	{/snippet}
+	{#snippet actions()}
+		{#if data.tab === 'vpn'}<DocsLink doc="vpn" />{/if}
 	{/snippet}
 </PageHeader>
 

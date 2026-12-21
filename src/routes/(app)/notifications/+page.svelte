@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DocsLink from '#lib/components/app/DocsLink.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import { NOTIFICATION_TABS, type ActiveNotice } from '#lib/notifications.js';
@@ -21,6 +22,7 @@
 
 <PageHeader title={m.nav_notifications()}>
 	{#snippet meta()}{m.notif_desc()}{/snippet}
+	{#snippet actions()}<DocsLink doc="notifications" />{/snippet}
 </PageHeader>
 
 <PageTabs tabs={NOTIFICATION_TABS} labels={tabLabels} value={data.tab}>

@@ -88,7 +88,9 @@ ownTest(
 		await dialog.getByRole('button', { name: 'Panele taşı' }).click();
 		await expect(dialog).toBeHidden();
 		await expect(line).toHaveCount(0);
-		await expect(row(page, command)).toContainText('*/10 * * * *');
+		// the schedule reads as a sentence; the expression stays on the line's title
+		await expect(row(page, command)).toContainText('10 dakikada bir');
+		await expect(row(page, command).locator('[title="*/10 * * * *"]')).toHaveCount(1);
 
 		// deleting says what goes
 		for (const n of [name, command]) {

@@ -18,6 +18,7 @@
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
 	import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
+	import SearchIcon from '@lucide/svelte/icons/search';
 	import ServerIcon from '@lucide/svelte/icons/server';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import ShieldIcon from '@lucide/svelte/icons/shield';
@@ -83,6 +84,13 @@
 			<!-- the panel's name, then the tools that open over any page -->
 			<Brand name={data.appName} />
 			<div class="flex items-center gap-2 px-2" data-testid="menu-tools">
+				<ToolButton
+					label={m.search_open()}
+					title={m.search_open_title()}
+					icon={SearchIcon}
+					start={() => toolWindows.openSearch()}
+					testid="open-search"
+				/>
 				<ToolButton
 					label={m.nav_terminal()}
 					icon={SquareTerminalIcon}

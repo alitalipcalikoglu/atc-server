@@ -8,7 +8,7 @@ Her yedek, seçilen her depoya sırayla şu parçaları yazar:
 
 1. **Dosyalar**: `/etc/atc-server`, `/etc/caddy`, panel verisi (veritabanının tutarlı kopyası dahil), uygulamalar, siteler ve plana eklenen klasörler.
 2. **Veritabanları**: paneldeki her yönetilen veritabanının dökümü (`pg_dump`, `mariadb-dump`…).
-3. **Docker**: panelin yığınlarının ve konteynerlerinin birimleri. Tanınan bir veritabanı (PostgreSQL, MySQL, MariaDB) varsa bütün veritabanları ve kullanıcıları dökülür; durdurulmuşsa birimi olduğu gibi kopyalanır.
+3. **Docker**: panelin yığınlarının ve kapsayıcılarının birimleri. Tanınan bir veritabanı (PostgreSQL, MySQL, MariaDB) varsa bütün veritabanları ve kullanıcıları dökülür; durdurulmuşsa birimi olduğu gibi kopyalanır.
 
 Dosyalardaki ve birimlerdeki SQLite veritabanları, SQLite'ın kendi yedekleme yöntemiyle, uygulama yazarken bile tutarlı kopyalanır.
 
@@ -37,7 +37,7 @@ Her bir veritabanı dökümü kendi içinde tutarlıdır: PostgreSQL ve InnoDB t
 
 ## İmajlar
 
-Docker yedekleri her yığının ve konteynerin çalıştırdığı imajların özetini (`imaj@sha256:…`) da saklar. Geri yükleme etiket yerine bu özetle kurar; etiket o günden beri başka bir sürümü gösteriyor olsa bile yedekteki sürüm gelir. İmajlar, çalışan hiçbir şey durdurulmadan önce indirilir. Özet kayıt defterinde artık yoksa geri yükleme hiçbir şeyi değiştirmeden durur. Geri yükleme penceresindeki seçenek açılırsa o imaj etiketiyle kurulur ve iş kaydı bunu yazar; etiket daha yeni bir sürümü gösteriyor olabilir.
+Docker yedekleri her yığının ve kapsayıcının çalıştırdığı imajların özetini (`imaj@sha256:…`) da saklar. Geri yükleme etiket yerine bu özetle kurar; etiket o günden beri başka bir sürümü gösteriyor olsa bile yedekteki sürüm gelir. İmajlar, çalışan hiçbir şey durdurulmadan önce indirilir. Özet kayıt defterinde artık yoksa geri yükleme hiçbir şeyi değiştirmeden durur. Geri yükleme penceresindeki seçenek açılırsa o imaj etiketiyle kurulur ve iş kaydı bunu yazar; etiket daha yeni bir sürümü gösteriyor olabilir.
 
 Mağaza uygulamasının güncellemesi başarısız olursa önceki compose dosyası ve ayarları, önceki imajların özetiyle geri yazılır ve uygulama yeniden başlatılır.
 
@@ -50,7 +50,7 @@ Uptime denetimleri, zamanlanmış görevler, bildirim kanalları, VPN ve DNS sa�
 
 ## Başka bir sunucuya geri yükleme
 
-Yedek, başka bir sunucuda (yeni kurulmuş panel, başka `APP_KEY`) açılıp geri yüklenebilir: yedekteki gizli değerler yedeğin içindeki `panel.env` anahtarıyla okunur ve yeni sunucunun anahtarıyla yazılır. Yeni sunucuda olmayan veritabanı ve konteynerler yedekten kurulur. Bunun için iki sunucunun veri klasörü (`DATA_DIR`, varsayılan `/var/lib/atc-server`) aynı olmalıdır.
+Yedek, başka bir sunucuda (yeni kurulmuş panel, başka `APP_KEY`) açılıp geri yüklenebilir: yedekteki gizli değerler yedeğin içindeki `panel.env` anahtarıyla okunur ve yeni sunucunun anahtarıyla yazılır. Yeni sunucuda olmayan veritabanı ve kapsayıcılar yedekten kurulur. Bunun için iki sunucunun veri klasörü (`DATA_DIR`, varsayılan `/var/lib/atc-server`) aynı olmalıdır.
 
 Bütün sunucuyu taşımak için:
 

@@ -20,6 +20,7 @@ const SHOTS = [
 	['sunucu-gunluk', 'Sunucu › Günlük', '/server?tab=journal'],
 	['terminal', 'Terminal', '/?open=terminal'],
 	['dosyalar', 'Dosyalar', '/?open=files&path=%2Fsrv%2Fapps'],
+	['arama', 'Ara (Ctrl+K)', '/server', 'Ara…'],
 	['siteler', 'Siteler', '/sites'],
 	['siteler-yeni', 'Siteler › Yeni site', '/sites', 'Yeni site…'],
 	['siteler-sertifikalar', 'Siteler › Sertifikalar', '/sites?tab=certificates'],

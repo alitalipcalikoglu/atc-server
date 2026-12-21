@@ -1,0 +1,93 @@
+# WireGuard VPN
+
+Panel, sunucuya WireGuard tüneli kurar ve cihazlarını yönetir. VPN'i **Sunucu › VPN** sekmesinde bulursun. Bu sayfa kurulumu, cihazları, bağlantı adresini ve paneli ya da SSH'yi yalnız VPN'e açmayı anlatır.
+
+## Ne yapar
+
+- Sunucuda `wg0` arayüzü açılır. Cihazlar yalnız VPN ağına bu tünelden ulaşır; internet trafikleri kendi bağlantılarından gider (cihaz dosyasındaki `AllowedIPs` yalnız VPN alt ağıdır).
+- Tünel UDP üzerinden çalışır. Varsayılan port 51820, varsayılan alt ağ `10.88.0.0/24`.
+- İstersen siteleri, uygulamaları, paneli, SSH'yi ya da tek bir portu yalnız VPN cihazlarına açarsın (aşağıda).
+
+## Kurulum
+
+1. **Sunucu › VPN** sekmesinde **WireGuard'ı kur…** düğmesine bas. `wireguard-tools` ve `dnsmasq-base` paketleri kurulur; sunucudaki hiçbir servis yeniden başlatılmaz ve hiçbir port açılmaz.
+2. **VPN'i kur…** ile şunları gir:
+   - **UDP portu**: 1 ile 65535 arası.
+   - **Alt ağ**: özel bir IPv4 ağı, `/16` ile `/29` arası. Sunucunun başka bir ağıyla çakışmamalı. Kurulumdan sonra değişmez.
+   - **Bağlantı adresi**: cihazların sunucuya ulaştığı genel IP adresi ya da alan adı.
+   - **Özel DNS**: açıksa cihazlar adları sunucunun VPN adresinden sorar (aşağıda).
+3. Kurulum sırasında sunucunun anahtar çifti üretilir; özel anahtar `APP_KEY` ile şifreli saklanır. Güvenlik duvarı açıksa VPN portu için bir izin kuralı eklenir.
+
+Bu işlemlerin hepsi denetim günlüğüne yazılır; anahtarlar yazılmaz.
+
+## Cihazlar
+
+Telefon ya da bilgisayar bir cihazdır.
+
+- **Cihaz ekle…**: bir ad ver (en çok 40 karakter; harf, rakam, boşluk, nokta, tire). Cihaza VPN ağında bir adres ve bir anahtar çifti verilir.
+- Cihazın özel anahtarı sunucuda **saklanmaz**. Yapılandırma dosyası ve QR kodu yalnız cihaz eklenirken ya da yeni anahtar verilirken, **bir kez** gösterilir. Telefonda WireGuard uygulamasında Tünel ekle › QR kodu tara; bilgisayarda dosyayı indirip uygulamaya tünel olarak ekle. Pencereyi kapatınca dosyayı bir daha göremezsin.
+- **Yeni anahtar ver…**: eski dosya hemen geçersiz olur, yenisi bir kez gösterilir. Kayıp cihaz ya da sızan dosya için kullan.
+- **Devre dışı bırak…** / **Etkinleştir…**: cihaz silinmeden bağlantısı kesilir ya da geri gelir; aynı dosya geçerli kalır.
+- **Sil…**: cihazın anahtarı silinir, bir daha bağlanamaz ve erişim kurallarından çıkarılır.
+- Tabloda her cihazın durumu, son el sıkışma zamanı ve toplam trafiği görünür. Bir cihaz son el sıkışmadan sonra 180 saniye içinde "Bağlı" sayılır. Son bağlantı ve toplam trafik 5 dakikada bir örneklenip saklanır.
+
+## Bağlantı adresi
+
+WireGuard, doğrudan sunucuya UDP gönderir. Bu yüzden adres şunlardan biri olamaz ve panel kaydetmez:
+
+- **Cloudflare proxy'sine çıkan alan adı** (turuncu bulut açık): Cloudflare UDP trafiğini sunucuya geçirmez. Cihaz hiçbir şey demeden "bağlı değil" kalır. Panel Cloudflare'in yayımladığı aralıklara bakar.
+- **Özel (yerel ağ) adres**: internetten ulaşılamaz.
+- **Çözülmeyen alan adı**.
+
+Sunucunun genel IP adresini ya da proxy'si kapalı (yalnızca DNS) bir alan adı gir. Panel adresi önerir.
+
+## Port ve adres değişikliği
+
+**VPN ayarları…** ile port, bağlantı adresi ve özel DNS değişir. Port ya da adres değişince cihazlardaki dosyalar eskir: her cihaza yeni anahtar verip dosyasını yeniden yükle.
+
+Panel ya da SSH için "Yalnız VPN" kuralı varken **VPN portu değiştirilemez**, çünkü cihazlardaki dosyalar eski portu taşır ve kimse bağlanamaz hâle gelirdi. Önce o kuralları kaldır. VPN'i tamamen kaldırmak serbesttir; kuralları da kaldırır.
+
+## Özel DNS
+
+Açıkken cihazlar adları sunucunun VPN adresinden sorar. Yalnız VPN'den açılan sitelerin adları sunucuya, diğerleri sunucunun çözücüsüne gider. Herkese açık DNS kaydı olmayan iç adlar da böylece çalışır. Kartta durum "Çalışıyor", "Açık, çalışmıyor" ya da "Kapalı" diye görünür.
+
+## Yalnız VPN'den erişim
+
+**Yalnız VPN'den erişim** tablosunda (ve site ile uygulama ayarlarındaki "VPN erişimi" kartında) bir hedef seçersin: site, uygulama, panel, SSH ya da port. Hedefe yalnız seçtiğin cihazlar (ya da "Tüm cihazlar") ulaşır.
+
+- Siteler ve uygulamalar için Caddy diğer herkese 403 döndürür; doğrudan port da güvenlik duvarında VPN dışına kapanır. Docker'ın yayınladığı portlar da kapatılır.
+- Kural kaydedilebilmesi için **güvenlik duvarı açık** olmalı (**Güvenlik › Güvenlik duvarı**).
+- VPN kapalıyken izin listesi kimseyle eşleşmez: hedef herkese kapalı kalır, internete açılmaz.
+- Bir uygulamanın kuralı, onu sunan sitenin yolları için de geçerlidir.
+
+### Kendini dışarıda bırakmama
+
+- **Panel** kuralı yalnız bu sayfayı izinli bir cihazdan, VPN üzerinden açmışsan kaydedilir.
+- **SSH** kuralı için sayfayı izinli bir cihazdan VPN üzerinden açmış olman ya da izinli bir cihazın şu an bağlı olması gerekir. Sunucunun SSH portları okunamazsa (`sshd -T`) kural kaydedilmez; yanlış port korunmasın diye hiçbir şey değişmez.
+- Panel ya da SSH, yalnız VPN'e açıkken **son izinli cihazı** silemez, devre dışı bırakamaz, yeni anahtar veremez ve VPN'i kapatamazsın. Önce o kuralı kaldırman istenir.
+- Kimsenin zaten giremediği bir sunucuda bu denetimler bir şeyi reddetmez.
+
+Yine de dışarıda kalırsan root olarak `recover.mjs open-access` komutu panel ve SSH için "Yalnız VPN" kuralını kaldırır; bkz. [Kurulum, Panele yeniden girme](KURULUM.md#12-panele-yeniden-girme).
+
+## Bağlanamayan cihazlar
+
+Bir cihaz hiç bağlanmadıysa panel, VPN portuna ait güvenlik duvarı kuralının paket sayacına bakıp bir satır yazar:
+
+| Sayaç | Anlamı | Ne yapılır |
+| --- | --- | --- |
+| Hiç paket yok | Paketler sunucuya varmıyor: sağlayıcının güvenlik duvarı (bulut panelindeki güvenlik grubu gibi) portu kapatıyor ya da cihazdaki adres yanlış. | Sağlayıcıda `port/udp`'yi aç; cihazdaki uç nokta adresini denetle. |
+| Paket var, el sıkışma yok | Paketler geliyor ama anahtarlar uyuşmuyor: cihazdaki yapılandırma eski. | Cihaza yeni anahtar ver, yeni QR kodunu okut. |
+
+## Yedek ve geri yükleme
+
+VPN, yedeğin **Panel kayıtları** parçalarından biridir (uptime, görevler, DNS ve kendi şablonlarınla birlikte). Yedek VPN ayarlarını, cihazları ve erişim kurallarını taşır; cihazların özel anahtarları sunucuda olmadığı için yedekte de yoktur.
+
+Geri yüklerken:
+
+- **Panel ve SSH kuralları alınmaz**: kilitlenme riski yüzünden. Bunları sonra elle ekle.
+- Bu sunucuda VPN zaten kuruluysa onun adresi ve portu korunur.
+- Yedekteki VPN'in sunucu anahtarı bu sunucunun anahtarından farklıysa cihazlar alınmaz.
+- Başka bir sunucuya taşıdıktan sonra cihazlardaki sunucu adresini yeni sunucuya göre düzeltmen gerekir (Yedekler sayfasındaki geri yükleme sonrası uyarısı bunu hatırlatır).
+- Kayıtlar yazıldıktan sonra WireGuard yeni hâli uygulayamazsa kayıtlar eski hâline döner.
+
+Ayrıntı: [Yedekleme ve geri yükleme](yedekleme.md).

@@ -10,8 +10,15 @@
 		label,
 		icon,
 		start,
-		testid
-	}: { label: string; icon: Component; start: () => Promise<void>; testid: string } = $props();
+		testid,
+		title
+	}: {
+		label: string;
+		icon: Component;
+		start: () => Promise<void>;
+		testid: string;
+		title?: string;
+	} = $props();
 
 	const sidebar = useSidebar();
 	let loading = $state(false);
@@ -29,4 +36,4 @@
 	}
 </script>
 
-<HeaderIconButton {label} {icon} {loading} {testid} onclick={() => void run()} />
+<HeaderIconButton {label} {title} {icon} {loading} {testid} onclick={() => void run()} />

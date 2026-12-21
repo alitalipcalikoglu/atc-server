@@ -1,10 +1,11 @@
-// The terminal and the file manager, opened from the menu or from anything that names a folder.
+// The search, the terminal and the file manager, opened from the menu or from anything that names a folder.
 // A window's code and data are fetched before it appears, so it opens at its final size.
 import { track } from '#lib/loading.svelte.js';
 import { href } from '#lib/href.js';
 import type { TerminalList } from '#lib/terminal-list.js';
 import type TerminalDialog from '#lib/components/terminal/TerminalDialog.svelte';
 import type FilesDialog from '#lib/components/files/FilesDialog.svelte';
+import type SearchDialog from '#lib/components/search/SearchDialog.svelte';
 import type { FileListData } from '#lib/server/files-view.js';
 
 /** What a tool needs from the server; without a valid sign-in the sign-in page leads back to it. */
@@ -26,6 +27,14 @@ class ToolWindows {
 		cwd?: string;
 	} | null>(null);
 	files = $state.raw<{ Dialog: typeof FilesDialog; first: FileListData } | null>(null);
+
+	search = $state.raw<{ Dialog: typeof SearchDialog } | null>(null);
+
+	/** The search over pages, sites, apps, containers and databases (Ctrl+K). */
+	async openSearch(): Promise<void> {
+		const { default: Dialog } = await track(import('#lib/components/search/SearchDialog.svelte'));
+		this.search = { Dialog };
+	}
 
 	/** A shell of `user` in `cwd`; without them the newest shell left open goes on. */
 	async openTerminal(target: { user?: string; cwd?: string } = {}): Promise<void> {

@@ -130,7 +130,7 @@ Adım adım anlatım, güvenlik duvarı ve sorun giderme: [docs/KURULUM.md](docs
 
 1. Tarayıcıda `https://alan-adiniz/setup` (alan adı yoksa `http://<sunucu-ip>/setup`) açın.
 2. Kurulum anahtarını girin, yönetici hesabını oluşturun; panel açılır.
-3. Önerilir: **Ayarlar → Güvenlik**'ten iki aşamalı doğrulamayı (TOTP) etkinleştirin ve kurtarma kodlarını saklayın.
+3. Önerilir: **Ayarlar → Güvenlik**'ten iki adımlı doğrulamayı (TOTP) etkinleştirin ve kurtarma kodlarını saklayın.
 
 Alan adını sonradan da verebilirsiniz: **Siteler → Panel adresi** sekmesi Caddy'yi günceller ve paneli yeni adrese taşır.
 
@@ -139,6 +139,20 @@ Alan adını sonradan da verebilirsiniz: **Siteler → Panel adresi** sekmesi Ca
 **Ayarlar → Güncellemeler** GitHub sürümlerini denetler; tek tıkla güncelleme yapılır, sağlık kontrolü başarısız olursa önceki sürüme kendiliğinden dönülür. Son üç sürüm diskte tutulur; istenirse bir öncekine dönülebilir.
 
 Terminalden: aynı kurulum komutunu yeniden çalıştırmak yeterlidir.
+
+## Belgeler
+
+- [Kurulum](docs/KURULUM.md): adım adım kurulum, güvenlik duvarı, sorun giderme, panele yeniden girme.
+- [Uygulama dağıtımı](docs/uygulama-dagitimi.md): Git'ten ya da arşivden uygulama ve site dağıtımı.
+- [Yedekleme](docs/yedekleme.md): yedeğin parçaları, sonuçları, sınırları ve geri yükleme.
+- [Bildirimler](docs/bildirimler.md): kanallar, kurallar ve olaylar.
+- [VPN](docs/vpn.md): WireGuard kurulumu, cihazlar ve yalnız VPN'den erişim.
+- [REST API](docs/api.md): anahtarlar, izinler, sınırlar ve örnekler.
+- [Uygulama mağazası](docs/magaza.md): şablonlar, kaynaktan ekleme ve güncelleme.
+- [Güvenlik](docs/guvenlik.md): giriş, kilitler, denetim günlüğü, güvenlik duvarı, SSH ve ön vekil.
+- [Sürüm imzası](docs/surum-imzasi.md): sürüm paketlerinin imzalanması ve doğrulanması.
+- [Yeni işletim sistemi](docs/YENI-ISLETIM-SISTEMI.md): başka bir işletim sistemine uyarlama.
+- [Terim sözlüğü](docs/GLOSSARY.md): panelde kullanılan Türkçe terimler.
 
 ## Mimari
 

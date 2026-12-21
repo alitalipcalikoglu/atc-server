@@ -1,0 +1,20 @@
+<script lang="ts">
+	// The page's document, opened in a new tab; it sits in the page header's actions.
+	import BookOpenIcon from '@lucide/svelte/icons/book-open';
+	import { page } from '$app/state';
+	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
+	import { docUrl, type DocName } from '#lib/docs-links.js';
+	import * as m from '#lib/paraglide/messages.js';
+
+	let { doc }: { doc: DocName } = $props();
+	const version = $derived((page.data as { version?: string | null }).version);
+</script>
+
+<HeaderIconButton
+	label={m.docs_link()}
+	title={m.docs_link_title()}
+	icon={BookOpenIcon}
+	href={docUrl(doc, version)}
+	external
+	testid="docs-link"
+/>

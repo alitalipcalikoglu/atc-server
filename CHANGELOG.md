@@ -2,6 +2,20 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [Unreleased]
+
+Bu sürüm, panelin tamamında aramayı, okunur zamanlamaları ve paneldeki belge bağlantılarını getirir.
+
+### Eklenenler
+
+- Ara (Ctrl+K ya da ⌘K; menüde büyüteç): sayfalar ve sekmeler, siteler (alan adıyla da), uygulamalar, kapsayıcılar, yığınlar ve veritabanları tek pencerede. Oklarla seçilir, Enter ile gidilir; Terminal ve Dosyalar sayfanın üstünde açılır. Açık bir pencere varken kısayol bir şey yapmaz.
+- Zamanlanmış görevler ve yedek zamanı cron ifadesi yerine okunur metinle gösteriliyor ("Her gün 03:00", "Her pazartesi 02:30"). Görevlerde ifade, satırın üzerine gelince görünüyor; okunur karşılığı olmayan ifadeler olduğu gibi gösteriliyor.
+- Yedekler, Güvenlik, Uygulamalar, Mağaza, Bildirimler, Sunucu ve Ayarlar sayfalarında ilgili belgeye bağlantı. Yeni belgeler: VPN, API, uygulama mağazası, güvenlik ve terim sözlüğü.
+
+### Değişenler
+
+- Terimler bütün panelde tek: "konteyner" yerine "kapsayıcı", "registry/kayıt defteri" yerine "imaj deposu", "hizmet" yerine "servis", "belirteç" yerine "token", "agent" yerine "ajan".
+
 ## [1.40.0] - 2026-12-21
 
 Bu sürüm, şifreli imaj depolarını, ön vekil ayarını ve sitelerde yol yönlendirmeyi getirir.
