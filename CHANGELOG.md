@@ -2,6 +2,12 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.42.1] - 2026-12-21
+
+### Düzeltilenler
+
+- Ana ekrana eklenen iPhone uygulamasında menü açılınca ekranın altında siyah bir şerit kalıyordu: menü sayfayı yerinde tutarken iOS pencereyi durum çubuğu kadar kısaltıyordu. Artık pencere menü açıkken de tam boy kalıyor.
+
 ## [1.42.0] - 2026-12-21
 
 Bu sürüm, yarım kalan kapsayıcı değişimlerinin kurtarılmasını sağlamlaştırır, yedeklerin başka bir sunucuda da doğru parçalarla geri yüklenmesini sağlar ve imaj deposu hesapları ile yüklenen sertifikalardaki iki eksiği kapatır.
