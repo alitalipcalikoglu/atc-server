@@ -23,7 +23,11 @@
 	import { categoryLabels, sourceLabel } from '#lib/components/store/labels.js';
 	import InstallDialog from './InstallDialog.svelte';
 
-	let { catalog, stacks }: { catalog: StorePage; stacks: string[] } = $props();
+	let {
+		catalog,
+		stacks,
+		dnsReady = false
+	}: { catalog: StorePage; stacks: string[]; dnsReady?: boolean } = $props();
 
 	type Filter = 'all' | StoreCategory;
 	const filter = $derived.by((): Filter => {
@@ -157,4 +161,4 @@
 	{/if}
 </SectionCard>
 
-<InstallDialog bind:item={installing} {stacks} />
+<InstallDialog bind:item={installing} {stacks} {dnsReady} />

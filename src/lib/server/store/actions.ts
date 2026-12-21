@@ -9,6 +9,7 @@ import { parseForm } from '#lib/server/forms.js';
 import { JobConflictError } from '#lib/server/jobs.js';
 import { listRepos } from '#lib/server/backup-repos.js';
 import { StackError } from '#lib/server/stacks.js';
+import { pointDomains } from '#lib/server/site-actions.js';
 import { STACK_NAME } from '#lib/docker.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -83,9 +84,12 @@ export async function storeInstallAction(event: RequestEvent): Promise<Outcome> 
 			{ template: ref, version: found.template.version, site: r.site },
 			event.getClientAddress()
 		);
+		// asked for in the window: the new site's domain is pointed here; a failure is reported only
+		const dns = r.site && domain && get('dns') === '1' ? await pointDomains([domain]) : null;
 		return {
 			kind: 'storeInstall',
 			ok: true,
+			dns,
 			jobId: r.job.id,
 			stack: r.stack,
 			notes: r.notes,

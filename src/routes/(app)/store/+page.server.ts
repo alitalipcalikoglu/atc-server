@@ -2,6 +2,7 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import { REFRESH } from '#lib/refresh.js';
 import { listRepos } from '#lib/server/backup-repos.js';
 import { listStacks } from '#lib/server/stacks.js';
+import { dnsSettings } from '#lib/server/dns/provider.js';
 import {
 	storeInstallAction,
 	storeRemoveAction,
@@ -34,6 +35,7 @@ export const load: PageServerLoad = async (event) => {
 		tab,
 		catalog: tab === 'catalog' ? searchStore(getLocale(), query) : null,
 		stacks: tab === 'catalog' ? listStacks().map((s) => s.name) : [],
+		dnsReady: tab === 'catalog' && dnsSettings() !== null,
 		installs: tab === 'installed' ? await installViews() : null,
 		backupRepos: tab === 'installed' ? listRepos().length : 0,
 		templates:

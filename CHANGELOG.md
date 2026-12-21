@@ -4,6 +4,12 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [1.39.0] - 2026-12-21
+
+### Eklenenler
+
+- Uygulama mağazasından kurarken, DNS sağlayıcı bağlıysa "Alan adlarını DNS'te bu sunucuya yönlendir" seçeneği çıkıyor (yeni site penceresindeki gibi, açık gelir). Yönlendirilemeyen ad nedeniyle bildirilir; uygulama ve site yine kurulur.
+
 ## [1.38.0] - 2026-12-21
 
 Bu sürüm, daha çok projenin değiştirilmeden kurulabilmesini sağlar.

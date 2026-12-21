@@ -27,7 +27,7 @@
 <PageTabs tabs={STORE_TABS} {labels} value={data.tab}>
 	{#snippet children(t: StoreTab)}
 		{#if t === 'catalog' && data.catalog}
-			<CatalogTab catalog={data.catalog} stacks={data.stacks} />
+			<CatalogTab catalog={data.catalog} stacks={data.stacks} dnsReady={data.dnsReady} />
 		{:else if t === 'installed' && data.installs}
 			<InstalledTab installs={data.installs} backupRepos={data.backupRepos} />
 		{:else if t === 'templates' && data.templates}

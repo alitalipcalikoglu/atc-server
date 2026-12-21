@@ -80,6 +80,19 @@ ownTest(
 			await expect(page.getByTestId('dns-zones')).toContainText('example.test');
 		}
 
+		// regression: the store install window opened a site without this choice
+		await page.goto('/store');
+		await page
+			.getByTestId('store-item')
+			.filter({ hasText: 'Grafana' })
+			.getByRole('button', { name: 'Kur…' })
+			.click();
+		const install = page.getByRole('dialog');
+		await expect(
+			install.getByRole('switch', { name: "Alan adlarını DNS'te bu sunucuya yönlendir" })
+		).toBeChecked();
+		await install.getByRole('button', { name: 'Vazgeç' }).click();
+
 		await page.goto('/sites');
 		await page.getByRole('button', { name: 'Yeni site…' }).click();
 		const dialog = page.getByRole('dialog');

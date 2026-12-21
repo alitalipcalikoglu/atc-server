@@ -17,9 +17,17 @@
 	import ComposeReview from '#lib/components/store/ComposeReview.svelte';
 	import { act } from '#lib/action-url.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import SwitchField from '#lib/components/app/SwitchField.svelte';
+	import { showDnsResult } from '#lib/site-warning.js';
 	import type { StoreItem } from '#lib/store.js';
 
-	let { item = $bindable(), stacks }: { item: StoreItem | null; stacks: string[] } = $props();
+	let {
+		item = $bindable(),
+		stacks,
+		dnsReady = false
+	}: { item: StoreItem | null; stacks: string[]; dnsReady?: boolean } = $props();
+	// with a DNS provider: the domain is pointed at this server, as in the new site window
+	let dns = $state(true);
 
 	type Result = {
 		name: string;
@@ -39,6 +47,7 @@
 
 	const done = (data: Record<string, unknown>): void => {
 		const r = data as Partial<Result> & { jobId?: string };
+		showDnsResult(data.dns);
 		result = {
 			name: shown?.name ?? '',
 			notes: r.notes ?? '',
@@ -95,6 +104,15 @@
 						</div>
 					{/snippet}
 				</TextField>
+				{#if dnsReady}
+					<SwitchField
+						id="store-dns"
+						name="dns"
+						values={['1', '0']}
+						label={m.sites_field_dns()}
+						bind:checked={dns}
+					/>
+				{/if}
 			{/if}
 			<StoreFields fields={shown.fields} {errors} />
 		{/snippet}

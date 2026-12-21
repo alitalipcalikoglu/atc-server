@@ -176,7 +176,7 @@ export async function createSiteAction(event: RequestEvent): Promise<SiteOutcome
 }
 
 /** Points every domain at this server; the ones that fail come back with the provider's reason. */
-async function pointDomains(
+export async function pointDomains(
 	domains: readonly string[]
 ): Promise<{ pointed: string[]; failed: { domain: string; error: string }[] }> {
 	const pointed: string[] = [];
