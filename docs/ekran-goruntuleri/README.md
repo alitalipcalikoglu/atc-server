@@ -38,6 +38,10 @@
 
 ![Dosyalar](dosyalar.webp)
 
+## Ara (Ctrl+K)
+
+![Ara (Ctrl+K)](arama.webp)
+
 ## Siteler
 
 ![Siteler](siteler.webp)

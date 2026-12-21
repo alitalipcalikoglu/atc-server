@@ -2,7 +2,7 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
-## [Unreleased]
+## [1.41.0] - 2026-12-21
 
 Bu sürüm, panelin tamamında aramayı, okunur zamanlamaları ve paneldeki belge bağlantılarını getirir.
 
