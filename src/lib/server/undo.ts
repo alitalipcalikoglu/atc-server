@@ -1,7 +1,8 @@
 /**
  * What a step that takes something back does, as data: a restore cut short by the panel's end is
- * taken back at the next start from these. A step that cannot be written as data (containers, a
- * database to provision again) is only named, and the admin is told to look at it.
+ * taken back at the next start from these. A step that cannot be written as data (the old
+ * containers of a stack, with volumes set aside; an app started on its old release) is only named,
+ * and the admin is told to look at it.
  */
 export type UndoStep =
 	| { op: 'rename'; from: string; to: string }
@@ -13,6 +14,23 @@ export type UndoStep =
 			before: Record<string, unknown> | null;
 	  }
 	| { op: 'caddy' }
+	/** The records and settings of a part of the panel as they were (`tables` in the part's order). */
+	| {
+			op: 'panel';
+			part: string;
+			tables: Record<string, unknown>[][];
+			settings: Record<string, unknown>[];
+	  }
+	/** A record the restore added. */
+	| { op: 'delete'; table: 'stack' | 'storeInstall' | 'storeTemplate'; key: string }
+	/** A database's container made again from its record (after the record is the old one). */
+	| { op: 'db-provision'; id: string }
+	/** A container the restore made, with the volume made for it. */
+	| { op: 'container-remove'; name: string; volume?: string }
+	/** The containers of a stack the restore started. */
+	| { op: 'compose-down'; project: string; dir: string }
+	/** The processes of an app the restore started. */
+	| { op: 'pm2-remove'; app: string }
 	| { op: 'note' };
 /** `done`: already taken back; a second try after a cut first one leaves it alone. */
 export type JournalStep = UndoStep & { label: string; done?: boolean };

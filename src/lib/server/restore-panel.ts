@@ -6,7 +6,7 @@
 import { startUpdateChecks } from '#lib/server/updates.js';
 import { registerMaintenance } from '#lib/server/maintenance.js';
 import { and, eq, inArray, notInArray, or } from 'drizzle-orm';
-import type { PanelPart } from '#lib/restore.js';
+import { PANEL_PARTS, type PanelPart } from '#lib/restore.js';
 import type { Archive } from '#lib/server/archive.js';
 import { registerSchedules } from '#lib/server/backups.js';
 import { applyDateTimePrefs } from '#lib/server/datetime-prefs.js';
@@ -132,6 +132,8 @@ const keyOf = (t: Table) =>
 			: t === uploadedCert
 				? uploadedCert.fingerprint
 				: (t as typeof task).id;
+const isPanelPart = (part: string): part is PanelPart =>
+	(PANEL_PARTS as readonly string[]).includes(part);
 const tablesOf = (part: PanelPart): Table[] =>
 	part === 'settings' ? [] : [TABLES[part], ...(EXTRA_TABLES[part] ?? [])];
 
@@ -184,6 +186,29 @@ function putBack(snap: PartSnapshot, db: Db): void {
 			for (const row of snap.settings) t.insert(setting).values(row).run();
 		}
 	});
+}
+
+/**
+ * The journal's step: the rows and settings of a part as they were before (`tables` in the part's
+ * order), put back, and the server made to follow them. Run by a failed restore and, from the
+ * journal, by the start after a restore the panel's end cut short.
+ */
+export async function putPartBack(
+	part: string,
+	tables: readonly Record<string, unknown>[][],
+	settings: readonly Record<string, unknown>[],
+	db: Db
+): Promise<void> {
+	if (!isPanelPart(part)) throw new Error(`${part}: not a part of the panel`);
+	putBack(
+		{
+			tables: tablesOf(part).map((table, i) => ({ table, rows: tables[i] ?? [] })),
+			settings: settings as PartSnapshot['settings'],
+			keys: PART_SETTINGS[part]
+		},
+		db
+	);
+	await applyPart(part, db);
 }
 
 /** What the records stand for on the server follows them. */
@@ -319,9 +344,15 @@ export async function restorePanelPart(ctx: RestoreContext, part: PanelPart): Pr
 					.run();
 	});
 	// a failure from here on (here or in a later step) puts the records and the server back
-	ctx.undo.add(`records of ${part}`, async () => {
-		putBack(before, db);
-		await applyPart(part, db);
+	const step = {
+		op: 'panel' as const,
+		part,
+		tables: before.tables.map((t) => t.rows),
+		settings: before.settings
+	};
+	ctx.undo.add(`records of ${part}`, {
+		run: () => putPartBack(part, step.tables, step.settings, db),
+		step
 	});
 	await applyPart(part, db);
 }

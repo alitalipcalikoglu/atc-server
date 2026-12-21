@@ -8,7 +8,12 @@ import { eq } from 'drizzle-orm';
 import { agent as realAgent, type AgentLike } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { onDisk } from '#lib/server/db/durable.js';
-import { app, database, site } from '#lib/server/db/schema.js';
+import { app, database, site, stack, storeInstall, storeTemplate } from '#lib/server/db/schema.js';
+import { getDatabase, provisionDatabase } from '#lib/server/databases.js';
+import { removeProcesses } from '#lib/server/apps.js';
+import { untilDone } from '#lib/server/jobs.js';
+import { putPartBack } from '#lib/server/restore-panel.js';
+import { STACK_FILE } from '#lib/server/stacks.js';
 import { log } from '#lib/server/log.js';
 import { notify } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
@@ -16,7 +21,7 @@ import { exists } from '#lib/server/restore-context.js';
 import { applyCaddy } from '#lib/server/sites.js';
 import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';
 import type { JournalStep, UndoJournal } from '#lib/server/undo.js';
-import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 
 /** The journal of the restore that runs in this process: the start's recovery leaves it alone. */
 let live: string | null = null;
@@ -93,10 +98,65 @@ async function takeBack(step: JournalStep, a: AgentLike, db: Db): Promise<void> 
 			});
 			return;
 		}
+		case 'panel':
+			return putPartBack(step.part, step.tables, step.settings, db);
+		case 'delete': {
+			const [table, key] = DELETABLE[step.table];
+			db.delete(table).where(eq(key, step.key)).run();
+			return;
+		}
+		case 'db-provision': {
+			// the record is the old one again by now (its step ran before this one)
+			const row = getDatabase(step.id, db);
+			if (row) await untilDone(() => provisionDatabase(row, { agent: a }));
+			return;
+		}
+		case 'container-remove':
+			for (const action of ['stop', 'remove'] as const)
+				await a
+					.call(
+						'docker.container.action',
+						{ id: step.name, action, timeoutSec: 60 },
+						{ timeoutMs: 180_000 }
+					)
+					.catch(gone);
+			if (step.volume)
+				await a
+					.call('docker.volume.remove', { name: step.volume }, { timeoutMs: 60_000 })
+					.catch(gone);
+			return;
+		case 'compose-down':
+			if (!(await exists(a, step.dir))) return;
+			await a.call(
+				'docker.compose',
+				{
+					project: step.project,
+					dir: step.dir,
+					file: STACK_FILE,
+					verb: 'down',
+					removeVolumes: false
+				},
+				{ timeoutMs: 30 * 60_000 }
+			);
+			return;
+		case 'pm2-remove':
+			return removeProcesses(step.app, a);
 		default:
 			return;
 	}
 }
+
+/** Records a restore may have added, by the column that names them. */
+const DELETABLE = {
+	stack: [stack, stack.name],
+	storeInstall: [storeInstall, storeInstall.stack],
+	storeTemplate: [storeTemplate, storeTemplate.id]
+} as const;
+
+/** Taken back already, or never there: a step run a second time finds nothing to do. */
+const gone = (e: unknown): void => {
+	if (!(e instanceof AgentError && e.code === 'not_found')) throw e;
+};
 
 let running: Promise<unknown> = Promise.resolve();
 

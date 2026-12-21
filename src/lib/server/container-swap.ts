@@ -158,7 +158,24 @@ type Recovery = {
 	finishUpgrade?: (upgrade: Upgrade) => void | Promise<void>;
 	/** Whether the database in this container answers; waits a while for it. */
 	answers?: (name: string) => Promise<boolean>;
+	/** Makes the database's container again on the volume its record names (the old one). */
+	rebuild?: (upgrade: Upgrade) => Promise<void>;
 };
+
+/**
+ * Old containers a replacement could not remove: taken away at the panel's start and in the nightly
+ * maintenance (a server may run for months without a restart). How many are still there.
+ */
+export async function removeLeftovers(a: Agent = agent, db: Db = getDb()): Promise<number> {
+	const left = getSetting('container_leftovers', db) ?? [];
+	if (!left.length) return 0;
+	const still: string[] = [];
+	for (const name of left) if (!(await removeQuiet(a, name, true))) still.push(name);
+	if (still.length) setSetting('container_leftovers', still, db);
+	else deleteSetting('container_leftovers', db);
+	await onDisk(db);
+	return still.length;
+}
 
 /**
  * Panel start: each replacement written down and not ended is finished when its new container runs
@@ -168,16 +185,9 @@ type Recovery = {
  */
 export async function recoverSwaps(
 	a: Agent = agent,
-	{ db = getDb(), finishUpgrade, answers }: Recovery = {}
+	{ db = getDb(), finishUpgrade, answers, rebuild }: Recovery = {}
 ): Promise<number> {
-	const left = getSetting('container_leftovers', db) ?? [];
-	if (left.length) {
-		const still: string[] = [];
-		for (const name of left) if (!(await removeQuiet(a, name, true))) still.push(name);
-		if (still.length) setSetting('container_leftovers', still, db);
-		else deleteSetting('container_leftovers', db);
-		await onDisk(db);
-	}
+	await removeLeftovers(a, db);
 	const list = swaps(db);
 	if (!list.length) return 0;
 	const all = (await a.call('docker.containers', { all: true, managed: false }, SLOW)).containers;
@@ -236,6 +246,34 @@ export async function recoverSwaps(
 							},
 							{ db }
 						);
+				} else {
+					// the old container is gone too: its data is still in the old volume, and the database
+					// is made again on it; until that works nothing of the new one goes and the entry stays
+					if (now && !(await removeQuiet(a, e.name, true))) continue;
+					const error = rebuild
+						? await rebuild(e.upgrade).then(
+								() => null,
+								(err: unknown) => (err instanceof Error ? err.message : String(err))
+							)
+						: 'no way to make it again';
+					if (error !== null) {
+						log.warn({ err: error, name: e.name }, 'database container not made again');
+						notify(
+							'docker.swap',
+							{
+								key: e.name,
+								severity: 'critical',
+								title: say('docker_swap_lost', { name: e.name }),
+								body: say('docker_swap_lost_body', {
+									volume: e.upgrade.oldVolume,
+									error
+								}),
+								data: { name: e.name, volume: e.upgrade.oldVolume }
+							},
+							{ db }
+						);
+						continue;
+					}
 				}
 				await a
 					.call('docker.volume.remove', { name: e.upgrade.volume }, { timeoutMs: 60_000 })

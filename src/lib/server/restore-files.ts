@@ -280,7 +280,11 @@ export async function restoreApp(ctx: RestoreContext, id: string): Promise<void>
 	emit('-- stop');
 	await removeProcesses(id, a);
 	await folder.put();
-	undo.add('processes', () => (current ? removeProcesses(id, a) : destroyApp(row, db, a)));
+	undo.add('processes', {
+		run: () => (current ? removeProcesses(id, a) : destroyApp(row, db, a)),
+		// from the journal the processes stop; the files of a new app go with the folder's own step
+		step: { op: 'pm2-remove', app: id }
+	});
 	putRow(undo, 'record', appTable(db), current, row);
 	const live = hasRelease ? liveDeploy('app', id, release, archive.db) : [];
 	undo.add('releases', replaceDeploys('app', id, live, db));

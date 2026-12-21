@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { recoverSwaps, swapContainer, type SwapEntry } from './container-swap.js';
+import { recoverSwaps, removeLeftovers, swapContainer, type SwapEntry } from './container-swap.js';
 import { createDb, MIGRATIONS_FOLDER, runMigrations, type Db } from './db/index.js';
 import { withUnnamedVolumes } from './docker.js';
 import { getSetting, setSetting } from './settings.js';
@@ -159,6 +159,40 @@ describe('replacing a container', () => {
 		expect(finished).toEqual([]);
 	});
 
+	// review: with the old container already gone and the new one not running, the recovery deleted
+	// the new volume and closed the entry, leaving no database container at all
+	it('makes the database again on its old volume when both containers are gone', async () => {
+		const { c, agent, removedVolumes } = engine({ db: 'exited' }, { db: 'pg-new' });
+		noted([{ name: 'db', aside: 'db-atc-old-17', start: true, upgrade }]);
+		const rebuilt: string[] = [];
+		// the first start cannot make it: everything stays as it is, the admin hears of it
+		await recoverSwaps(agent, {
+			db,
+			rebuild: () => Promise.reject(new Error('image not pulled'))
+		});
+		expect(removedVolumes).toEqual([]);
+		expect(getSetting('container_swaps', db)).toHaveLength(1);
+		expect(
+			db
+				.select()
+				.from(notificationEvent)
+				.all()
+				.map((e) => e.kind)
+		).toEqual(['docker.swap']);
+		// the next one makes it again on the old volume, then lets the copy go
+		await recoverSwaps(agent, {
+			db,
+			rebuild: (u) => {
+				rebuilt.push(u.oldVolume);
+				c.set('db', 'running');
+				return Promise.resolve();
+			}
+		});
+		expect(rebuilt).toEqual(['pg-old']);
+		expect(removedVolumes).toEqual(['pg-new']);
+		expect(getSetting('container_swaps', db)).toBeUndefined();
+	});
+
 	// regression: the container ran the new version while the row still named the old volume
 	it('finishes a version change whose new container runs on the new volume', async () => {
 		const { c, agent, removedVolumes } = engine(
@@ -238,6 +272,22 @@ describe('replacing a container', () => {
 		await recoverSwaps(agent, { db });
 		expect([...c.keys()]).toEqual(['web']);
 		expect(getSetting('container_leftovers', db)).toBeUndefined();
+	});
+
+	// review: the old containers waited for the next start of the panel, which may be months away
+	it('takes old containers away without a restart, and keeps the ones still busy', async () => {
+		const { c, agent, stuck } = engine({
+			web: 'running',
+			'web-atc-old-1': 'exited',
+			'api-atc-old-2': 'exited'
+		});
+		setSetting('container_leftovers', ['web-atc-old-1', 'api-atc-old-2'], db);
+		stuck.add('api-atc-old-2');
+		expect(await removeLeftovers(agent, db)).toBe(1);
+		expect(getSetting('container_leftovers', db)).toEqual(['api-atc-old-2']);
+		stuck.clear();
+		expect(await removeLeftovers(agent, db)).toBe(0);
+		expect([...c.keys()]).toEqual(['web']);
 	});
 
 	// regression: an engine that did not answer at the start counted as "no such container", and the

@@ -54,14 +54,14 @@ import { startUpdateChecks } from '#lib/server/updates.js';
 import { loginPath } from '#lib/server/auth/next-page.js';
 import { apiAuth } from '#lib/server/api/auth.js';
 import { registerMaintenance } from '#lib/server/maintenance.js';
-import { setJobStore } from '#lib/server/jobs.js';
+import { setJobStore, untilDone } from '#lib/server/jobs.js';
 import { dbJobStore, interruptOnBoot } from '#lib/server/job-store.js';
 import { onDisk } from '#lib/server/db/durable.js';
 import { endInterruptedPause } from '#lib/server/backup-pause.js';
 import { endInterruptedRestoreOnBoot } from '#lib/server/restore-journal.js';
 import { recoverSwaps } from '#lib/server/container-swap.js';
 import { finishUpgrade } from '#lib/server/database-upgrade.js';
-import { answers } from '#lib/server/databases.js';
+import { answers, getDatabase, rebuildDatabase } from '#lib/server/databases.js';
 import { deployHooks } from '#lib/server/deploy-jobs.js';
 import { deployEnded, noteCutDeploys, tendRecoveries } from '#lib/server/deploy-recovery.js';
 import { resumeQueueOnBoot } from '#lib/server/job-queue.js';
@@ -127,7 +127,13 @@ if (!building && !preflight) {
 			);
 			void recoverSwaps(undefined, {
 				finishUpgrade,
-				answers: (name) => answers({ containerName: name })
+				answers: (name) => answers({ containerName: name }),
+				// the record still names the old volume and image: the version change never finished
+				rebuild: async (u) => {
+					const row = getDatabase(u.database);
+					if (!row) throw new Error(`database ${u.database} has no record`);
+					await untilDone(() => rebuildDatabase(row));
+				}
 			}).catch((err: unknown) =>
 				log.warn({ err }, 'docker: interrupted container replacements not checked')
 			);

@@ -1,6 +1,7 @@
 // Nightly cleanup of the panel's own records: notification events, the delivery history, the audit
 // log, login attempts, backup run records and metric samples. The limits come from the
 // `maintenance` setting; the Settings › Maintenance tab shows the counts and prunes on demand.
+import { removeLeftovers } from '#lib/server/container-swap.js';
 import { hoursCutoff, pruneHours } from '#lib/server/uptime.js';
 import { careForDb } from '#lib/server/db/care.js';
 import { DELETE_CHUNK, deleteInChunks } from '#lib/server/db/chunked.js';
@@ -301,6 +302,10 @@ export function registerMaintenance(db: Db = getDb()): void {
 		} catch (err) {
 			log.warn({ err: (err as Error).message }, 'maintenance database skipped');
 		}
+		// old containers a replacement left behind; the panel's start does the same
+		await removeLeftovers().catch((err: unknown) =>
+			log.warn({ err: (err as Error).message }, 'maintenance old containers skipped')
+		);
 		try {
 			const l = await applyLogLimits();
 			if (l.rotated > 0 || l.truncated > 0) log.info(l, 'maintenance logs');

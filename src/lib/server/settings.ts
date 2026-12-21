@@ -225,6 +225,47 @@ export const settingSchemas = {
 					before: z.record(z.string(), z.unknown()).nullable()
 				}),
 				z.object({ label: z.string(), done: z.boolean().optional(), op: z.literal('caddy') }),
+				z.object({
+					label: z.string(),
+					done: z.boolean().optional(),
+					op: z.literal('panel'),
+					part: z.string(),
+					tables: z.array(z.array(z.record(z.string(), z.unknown()))),
+					settings: z.array(z.record(z.string(), z.unknown()))
+				}),
+				z.object({
+					label: z.string(),
+					done: z.boolean().optional(),
+					op: z.literal('delete'),
+					table: z.enum(['stack', 'storeInstall', 'storeTemplate']),
+					key: z.string()
+				}),
+				z.object({
+					label: z.string(),
+					done: z.boolean().optional(),
+					op: z.literal('db-provision'),
+					id: z.string()
+				}),
+				z.object({
+					label: z.string(),
+					done: z.boolean().optional(),
+					op: z.literal('container-remove'),
+					name: z.string(),
+					volume: z.string().optional()
+				}),
+				z.object({
+					label: z.string(),
+					done: z.boolean().optional(),
+					op: z.literal('compose-down'),
+					project: z.string(),
+					dir: z.string()
+				}),
+				z.object({
+					label: z.string(),
+					done: z.boolean().optional(),
+					op: z.literal('pm2-remove'),
+					app: z.string()
+				}),
 				z.object({ label: z.string(), done: z.boolean().optional(), op: z.literal('note') })
 			])
 		)

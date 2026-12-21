@@ -4662,6 +4662,8 @@
 	"notif_event_docker_swap": "Yarım kalan kapsayıcı değişimi",
 	"event_docker_swap_stuck": "{name} kapsayıcısının değişimi yarım kaldı ve bitirilemedi",
 	"event_docker_swap_stuck_body": "Geçici kapsayıcılar ({names}) durdurulamadı. Aynı veri dosyalarını iki süreç kullanmasın diye eski kapsayıcı başlatılmadı. Panel her açılışta yeniden dener; Docker'da bu kapsayıcılara bakın.",
+	"event_docker_swap_lost": "{name} veritabanının sürüm değişimi yarım kaldı ve kapsayıcısı yeniden kurulamadı",
+	"event_docker_swap_lost_body": "Eski ve yeni kapsayıcı çalışmıyor. Eski veriler {volume} volume'ünde duruyor, hiçbir şey silinmedi. Yeniden kurma hatası: {error}. Panel her açılışta yeniden dener; Veritabanları sayfasından da yeniden oluşturabilirsiniz.",
 	"event_docker_swap_unhealthy": "{name} yeni sürümde cevap vermediği için eski sürüme döndürüldü",
 	"event_docker_swap_unhealthy_body": "Panel sürüm değişimi sırasında kapanmıştı. Açılışta yeni sürüm cevap vermedi; eski sürüm eski verisiyle yeniden çalışıyor.",
 	"event_restore_cut": "{item} geri yüklemesi panel kapanınca yarım kalmıştı, geri alındı",

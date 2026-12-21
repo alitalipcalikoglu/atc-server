@@ -1148,6 +1148,50 @@ describe('panel data', () => {
 		expect(world.calls).toContain('tasks.sync');
 	});
 
+	// review: the steps of the panel's records were only named in the journal; after a power cut
+	// the next start told the admin to look instead of putting them back
+	it('puts the records of a part back at the next start when the panel ended in the middle', async () => {
+		const row = (id: string) => ({
+			id,
+			name: id,
+			command: 'true',
+			user: 'atc',
+			appId: null,
+			cwd: '/tmp',
+			schedule: '0 3 * * *',
+			collectedUntil: NOW,
+			createdAt: NOW,
+			updatedAt: NOW
+		});
+		db.insert(task).values(row('mine')).run();
+		saved.insert(task).values(row('backup')).run();
+		// the panel ends while systemd is told of the new tasks: the records are already written
+		world.hang = (op) => op === 'tasks.sync';
+		void place('panel', 'tasks').catch(() => undefined);
+		await vi.waitFor(() =>
+			expect(
+				db
+					.select({ id: task.id })
+					.from(task)
+					.all()
+					.map((r) => r.id)
+			).toContain('backup')
+		);
+		world.hang = null;
+		forgetRunningRestore();
+		expect(getSetting('restore_journal', db)?.steps.map((s) => s.op)).toEqual(['panel']);
+		const back = await endInterruptedRestore({ db, agent: { call } as AgentLike });
+		expect(back).toEqual({ failed: [], look: [] });
+		expect(
+			db
+				.select({ id: task.id })
+				.from(task)
+				.all()
+				.map((r) => r.id)
+		).toEqual(['mine']);
+		expect(getSetting('restore_journal', db)).toBeUndefined();
+	});
+
 	it('brings the VPN back without the rules that could lock the admin out', async () => {
 		setSetting(
 			'vpn',

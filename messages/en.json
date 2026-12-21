@@ -4662,6 +4662,8 @@
 	"notif_event_docker_swap": "Container replacement cut short",
 	"event_docker_swap_stuck": "The replacement of the container {name} was cut short and could not be finished",
 	"event_docker_swap_stuck_body": "The temporary containers ({names}) could not be stopped. The old container was not started, so that two processes do not use the same data files. The panel tries again at every start; look at these containers in Docker.",
+	"event_docker_swap_lost": "The version change of the database {name} was cut short and its container could not be made again",
+	"event_docker_swap_lost_body": "Neither the old nor the new container runs. The old data is in the volume {volume}; nothing was deleted. Error while making it again: {error}. The panel tries again at every start; you can also make it again from the Databases page.",
 	"event_docker_swap_unhealthy": "{name} did not answer on the new version and is back on the old one",
 	"event_docker_swap_unhealthy_body": "The panel ended during the version change. At the start the new version did not answer; the old version runs again with its old data.",
 	"event_restore_cut": "The restore of {item} was cut short when the panel ended and has been taken back",

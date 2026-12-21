@@ -120,7 +120,7 @@ export async function restoreDatabaseItem(ctx: RestoreContext, id: string): Prom
 	const path = `${DUMPS_DIR()}/${id}/restore-${stamp}${filename.slice(filename.lastIndexOf('.'))}`;
 	await a.call('fs.mkdir', { path: `${DUMPS_DIR()}/${id}` }).catch(() => undefined);
 	const dropDump = () => remove(a, path).catch(() => undefined);
-	undo.add('temporary dump', dropDump);
+	undo.add('temporary dump', { run: dropDump, step: { op: 'remove', path } });
 	ctx.finish.push(dropDump);
 	const snapshot = withTags(ctx.snapshots, dbTag(id))!.id;
 	emit(`-- dump ${snapshot.slice(0, 8)}`);
@@ -133,8 +133,10 @@ export async function restoreDatabaseItem(ctx: RestoreContext, id: string): Prom
 	const dropVolume = (name: string) =>
 		a.call('docker.volume.remove', { name }, { timeoutMs: 60_000 }).catch(() => undefined);
 	if (current) {
-		undo.add('old database', async () => {
-			await follow(provisionDatabase(current, { agent: a }), emit);
+		// after the record below is the old one again
+		undo.add('old database', {
+			run: () => follow(provisionDatabase(current, { agent: a }), emit),
+			step: { op: 'db-provision', id }
 		});
 		emit(`-- stop ${current.containerName}`);
 		await takeAway(ctx, current.containerName);
@@ -147,9 +149,17 @@ export async function restoreDatabaseItem(ctx: RestoreContext, id: string): Prom
 		remove: (key: string) => void db.delete(database).where(eq(database.id, key)).run()
 	};
 	putRow(undo, 'record', write, current, row);
-	undo.add('new database', async () => {
-		await takeAway(ctx, row.containerName);
-		await dropVolume(row.volume);
+	undo.add('new database', {
+		run: async () => {
+			await takeAway(ctx, row.containerName);
+			await dropVolume(row.volume);
+		},
+		// the volume of the one in use never: a new one only when that one was taken
+		step: {
+			op: 'container-remove',
+			name: row.containerName,
+			...(current?.volume === row.volume ? {} : { volume: row.volume })
+		}
 	});
 	await follow(provisionDatabase(row, { agent: a }), emit);
 	emit('-- load');
@@ -340,7 +350,10 @@ async function freshFolder(
 	// a backup without any of it: the files that came with the stack's own folder are used
 	if (from !== null && !fill) return;
 	if (st) await setAside(ctx, folder);
-	undo.add(`remove ${folder}`, () => remove(a, folder).catch(() => undefined));
+	undo.add(`remove ${folder}`, {
+		run: () => remove(a, folder).catch(() => undefined),
+		step: { op: 'remove', path: folder }
+	});
 	if (fill) {
 		await a.call('fs.mkdir', { path: dirname(folder) }).catch(() => undefined);
 		await a.call('fs.transfer', { from, to: folder, move: true }, { timeoutMs: UNLIMITED_MS });
@@ -408,9 +421,10 @@ export function putStoreLink(
 		if (own) {
 			const added = db.insert(storeTemplate).values(own).onConflictDoNothing().run().changes;
 			if (added)
-				undo.add('record', () =>
-					db.delete(storeTemplate).where(eq(storeTemplate.id, own.id)).run()
-				);
+				undo.add('record', {
+					run: () => db.delete(storeTemplate).where(eq(storeTemplate.id, own.id)).run(),
+					step: { op: 'delete', table: 'storeTemplate', key: own.id }
+				});
 		}
 	}
 	const siteId =
@@ -420,7 +434,10 @@ export function putStoreLink(
 	db.insert(storeInstall)
 		.values({ ...saved, siteId, valuesEnc: archive.secret(saved.valuesEnc) })
 		.run();
-	undo.add('record', () => db.delete(storeInstall).where(eq(storeInstall.stack, name)).run());
+	undo.add('record', {
+		run: () => db.delete(storeInstall).where(eq(storeInstall.stack, name)).run(),
+		step: { op: 'delete', table: 'storeInstall', key: name }
+	});
 }
 
 export async function restoreDockerItem(ctx: RestoreContext, id: string): Promise<void> {
@@ -443,7 +460,10 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 			db.insert(stack)
 				.values({ ...row, dir })
 				.run();
-			undo.add('record', () => db.delete(stack).where(eq(stack.name, name)).run());
+			undo.add('record', {
+				run: () => db.delete(stack).where(eq(stack.name, name)).run(),
+				step: { op: 'delete', table: 'stack', key: name }
+			});
 		}
 		putStoreLink(ctx, name);
 	};
@@ -557,7 +577,13 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 	// made by hand, not by the compose file: it has to be there before the services are
 	for (const v of source.volumes)
 		if (v.external) await a.call('docker.volume.create', { name: v.name }, { timeoutMs: 60_000 });
-	undo.add('new containers', () => down(ctx, next));
+	undo.add('new containers', {
+		run: () => down(ctx, next),
+		step:
+			next.kind === 'stack'
+				? { op: 'compose-down', project: next.name, dir: next.dir }
+				: { op: 'container-remove', name: next.name }
+	});
 	await createPinned(ctx, next, pins);
 	const made = await volumesOf(source);
 	for (const v of source.volumes) {

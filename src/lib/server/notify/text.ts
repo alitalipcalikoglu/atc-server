@@ -52,6 +52,8 @@ const TEXTS = {
 	restore_cut_kept: m.event_restore_cut_kept,
 	docker_swap_stuck: m.event_docker_swap_stuck,
 	docker_swap_stuck_body: m.event_docker_swap_stuck_body,
+	docker_swap_lost: m.event_docker_swap_lost,
+	docker_swap_lost_body: m.event_docker_swap_lost_body,
 	docker_swap_unhealthy: m.event_docker_swap_unhealthy,
 	docker_swap_unhealthy_body: m.event_docker_swap_unhealthy_body,
 	restore_cut_kept_body: m.event_restore_cut_kept_body,
