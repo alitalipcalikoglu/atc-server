@@ -256,6 +256,8 @@ ownTest(
 		await expect(confirm).toContainText('yeniden yanıt vermeye başlar');
 		await confirm.getByRole('button', { name: 'Yayına al' }).click();
 		await expect(sw).toBeChecked();
+		// on a phone the two notices of the switch lie over the row's menu button until they go
+		await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 15_000 });
 
 		await rowMenu(row, 'Düzenle…');
 		const dialog = page.getByRole('dialog');

@@ -212,3 +212,12 @@ test('the release job reads the keys from the release environment, and the key s
 	assert.match(keys, /'secret', 'set', slot, '--env', env/);
 	assert.match(keys, /: 'release';/);
 });
+
+// regression: after a rotation the upgrade check installed the last release with this commit's
+// install.sh, which no longer lists the key that release was signed with
+test('the upgrade check installs the last release with the install.sh of that release', () => {
+	const ci = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8');
+	assert.match(ci, /git show "\$tag:install\.sh" > "\$RUNNER_TEMP\/install-previous\.sh"/);
+	assert.match(ci, /sudo bash "\$RUNNER_TEMP\/install-previous\.sh" --release "\$tag"/);
+	assert.doesNotMatch(ci, /sudo \.\/install\.sh --release/);
+});

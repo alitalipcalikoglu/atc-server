@@ -74,8 +74,9 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
-      # a signed release goes through the download path (checksum and signature checked); one from
-      # before signing (1.29.0 and older) is installed from its own source
+      # a signed release goes through the download path (checksum and signature checked) with its own
+      # install.sh, as an administrator had it: this commit's may no longer list the key it was signed
+      # with after a rotation. One from before signing (1.29.0 and older) is installed from its source
       - name: Install the latest release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -86,7 +87,8 @@ jobs:
           elif gh release view "$tag" --repo "${{ github.repository }}" --json assets -q '.assets[].name' | grep -q '\.sig$'; then
             # runners share their addresses, and GitHub's limit for requests without a token
             (umask 077 && printf '%s' "$GH_TOKEN" > "$RUNNER_TEMP/github-token")
-            sudo ./install.sh --release "$tag" --repo "${{ github.repository }}" --token-file "$RUNNER_TEMP/github-token" --yes
+            git show "$tag:install.sh" > "$RUNNER_TEMP/install-previous.sh"
+            sudo bash "$RUNNER_TEMP/install-previous.sh" --release "$tag" --repo "${{ github.repository }}" --token-file "$RUNNER_TEMP/github-token" --yes
             rm -f "$RUNNER_TEMP/github-token"
           else
             git worktree add "$RUNNER_TEMP/previous" "$tag"

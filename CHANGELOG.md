@@ -15,6 +15,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
   - Caddy bir değişikliği reddedince site eski hâline dönerken, o sırada kaydedilmiş başka bir değişikliği de geri alabiliyordu.
   - Uygulama silerken ya da mağaza uygulaması kaldırırken panel tam o anda durursa yarım kayıt kalabiliyordu; artık kayıtlar tek seferde siliniyor.
   - Kapsayıcıya bağlı sitelerde, yüklenemeyen bir adres değişikliği yüklenmiş sayılabiliyordu.
+- Sunucu sayfasındaki 30 günlük grafikler seri başına 2880 nokta okuyordu. Artık saatlik ortalama veritabanında hesaplanıyor (720 nokta); sayfa daha az bellek ve veriyle açılıyor.
 
 ### Değişenler
 
