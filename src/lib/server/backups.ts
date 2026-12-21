@@ -653,7 +653,6 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 			rows.flatMap((r) => (r.kind !== 'files' && r.snapshotId ? [r.snapshotId] : []))
 		);
 		const startedAt = run.now().toISOString();
-		let error = '';
 		for (let i = 0; i < 2; i++) {
 			signal.throwIfAborted();
 			try {
@@ -671,8 +670,7 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 				);
 				return void emit(`list of parts: snapshot ${r.snapshotId?.slice(0, 8) ?? '-'}`);
 			} catch (e) {
-				error = message(e);
-				emit(`list of parts not written: ${error}`);
+				emit(`list of parts not written: ${message(e)}`);
 			}
 		}
 		signal.throwIfAborted();

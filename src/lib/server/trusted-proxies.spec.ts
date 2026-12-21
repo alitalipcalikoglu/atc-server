@@ -53,7 +53,7 @@ describe('trusted proxies', () => {
 	// put the whole old settings back when Caddy refused, undoing another change made meanwhile
 	it('changes in turn, and a refused change takes back only its own', async () => {
 		saveProxySettings({ cloudflare: true, ranges: [] }, db);
-		let refuse = (_e: Error) => {};
+		let refuse: (e: Error) => void = () => {};
 		const refused = changeProxies(
 			(now) => ({ ...now, cloudflare: false }),
 			() => new Promise((_ok, no: (e: Error) => void) => (refuse = no)),

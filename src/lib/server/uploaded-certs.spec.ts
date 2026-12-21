@@ -158,7 +158,7 @@ describe('uploaded certificates', () => {
 	it('takes back only its own rows when Caddy refuses', async () => {
 		const apply = vi.fn().mockResolvedValue(undefined);
 		await addUploadedCert(shop, apply, db);
-		let refuse = (_e: Error) => {};
+		let refuse: (e: Error) => void = () => {};
 		// the first load waits and is refused; loading the old state again works
 		const slow = vi
 			.fn<() => Promise<unknown>>()

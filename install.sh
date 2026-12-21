@@ -16,10 +16,10 @@ PANEL_USER=atc-panel
 # The release signing keys a first installation trusts: the same text as install/release-signing.pub
 # (an OpenSSH allowed-signers file; scripts/release-key.mjs writes both, a test keeps them equal).
 RELEASE_SIGNERS="$(cat <<'SIGNERS'
-# active: RELEASE_SIGNING_KEY_NEXT
-atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMHZkF2bEBR8IP2Di/PnqlzRdc54e2+UptpgUZ2nM4eJ
-# next: RELEASE_SIGNING_KEY
+# active: RELEASE_SIGNING_KEY
 atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII8WX5bpylTJV5YnRm5V1PtXW85qERRM8aPgcVo+MnDc
+# next: RELEASE_SIGNING_KEY_NEXT
+atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFRMf6n/DO35O9g5BHnjVBNLeix+mdh48gxzFyZIDpT7
 SIGNERS
 )"
 REPO="${ATC_REPO:-alitalipcalikoglu/atc-server}"

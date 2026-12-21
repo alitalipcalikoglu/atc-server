@@ -500,13 +500,13 @@ describe('backups', () => {
 		addDatabase(db);
 		setPlan({ ...getPlan(db), includeData: false, includeDocker: false }, db);
 		const flaky: AgentLike = {
-			call: (async (op: string, params: unknown, o?: unknown) => {
+			call: async (op: string, params: unknown, o?: unknown) => {
 				if (op === 'restic.backup' && (params as { tags: string[] }).tags.includes('manifest')) {
 					calls.push({ op: 'manifest', params });
 					throw new Error('repository away');
 				}
 				return agent.call(op as never, params as never, o as never);
-			}) as AgentLike['call']
+			}
 		};
 		const job = await done(runBackup('manual', { db, agent: flaky }));
 		expect(calls.filter((c) => c.op === 'manifest')).toHaveLength(2);

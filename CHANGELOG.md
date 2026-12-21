@@ -2,6 +2,34 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.45.0] - 2026-12-21
+
+### Önemli
+
+- 1.44.0'dan önce alınmış yedekler, imaj deposu hesaplarının giriş bilgilerini açık hâlleriyle içerebilir. Bu yedekleri başka yerlere kopyaladıysanız ya da başkalarıyla paylaştıysanız, panelde kayıtlı imaj deposu hesaplarının parolalarını veya erişim anahtarlarını depo tarafında değiştirin.
+
+### Düzeltilenler
+
+- Tek bir Docker yığınının yedeği ve sunucunun komut satırından alınan panel yedeği, imaj deposu hesaplarının giriş bilgilerini hâlâ içerebiliyordu. Artık hiçbir yedeğe girmiyor. Güncelleyin.
+- Bir site, sunucunun önünde vekil sunucu olmadığında da şifrelenmemiş bağlantıyla açılabiliyordu. Artık HTTPS'e yönlendirme yalnızca güvenilir vekil sunucunun bildirdiği bağlantılarda atlanıyor. Güncelleyin.
+- Çok parçalı yedeklerde parça listesi yazılamıyor ya da çok uzun olduğu için yazılmıyordu; yedek yine de başarılı sayılıyordu. Artık liste uzunluk sınırı olmadan yazılıyor, olmazsa bir kez daha deneniyor, yine olmazsa yedek "eksik" olarak bitiyor.
+- Bir parçası uyarıyla biten yedekten sonra saklama politikası eski sağlam yedekleri silebiliyordu. Artık uyarı varken eski yedeklerin hepsi korunuyor.
+- Geri yüklenecek parça listesi çok sayıda yedeğin arasında bulunamayabiliyordu; okunan listeler panelin belleğinde sınırsız birikiyordu. Artık her yedek kendi listesiyle doğrudan bulunuyor, bellekteki kopyalar sınırlı ve kısa ömürlü.
+- Geri yükleme sırasında güç kesilir ya da panel kapanırsa panel kayıtları, yeni kapsayıcılar, veritabanları ve uygulama süreçleri yarım kalabiliyor, açılışta yalnızca yönetici uyarılıyordu. Artık bunlar da bir sonraki açılışta kendiliğinden geri alınıyor.
+- Geri alma adımları kaydedilemediğinde geri alma bağımlı adımlara geçebiliyordu; kayıt kapatılamadığında geri yükleme "başarılı" görünüyordu. Artık geri alma o noktada duruyor, geri yükleme uyarıyla bitiyor ve bildirim gidiyor.
+- Veritabanı sürüm geçişi yarıda kesilip iki kapsayıcı da kaybolursa yeni veri alanı siliniyor ve veritabanı geri gelmiyordu. Artık veritabanı eski veri alanından yeniden kuruluyor; olmazsa veri silinmeden kritik bildirim gidiyor.
+- Yarım kalan kapsayıcı değişimlerinden kalan eski kapsayıcılar yalnızca panel yeniden başlatılınca temizleniyordu. Artık her gece de temizleniyor.
+- Panel adresi değiştirilirken yapılandırma yazılamaz ya da panel yeniden başlatılamazsa web sunucusu yeni adreste, panel eski adreste kalıyordu. Artık değişiklik tümüyle geri alınıyor.
+- Sertifika yüklemesi ya da silmesi web sunucusunca reddedilince, bu arada başka bir yöneticinin eklediği sertifika da siliniyordu. Artık yalnızca reddedilen değişiklik geri alınıyor.
+- Güvenilir vekil sunucu ayarlarını ve imaj deposu hesaplarını aynı anda değiştiren iki işlem birbirinin değişikliğini geri alabiliyordu. Artık değişiklikler sırayla yürüyor.
+- Genel arama (Ctrl+K), sunucudaki bütün siteleri, uygulamaları, veritabanlarını ve kapsayıcıları her açılışta tarayıcıya gönderiyordu. Artık yazılan metne uyanlardan her türden en çok 20 tanesi geliyor.
+- Dosyalar penceresinde nadir bir adla yapılan arama bütün diski tarayabiliyordu. Artık arama 250.000 girdiden sonra duruyor ve "sonuçlar sınırlandı" diyor; aynı anda en çok iki arama yürüyor.
+- Dosya düzenleyicide aynı saniye içinde iki kez değişen bir dosyada, başkasının değişikliği fark edilmeden üzerine yazılabiliyordu. Artık dosyanın sürümü daha kesin karşılaştırılıyor.
+
+### Güvenlik
+
+- Sürüm imzası anahtarları ikinci kez döndürüldü: ilk anahtar emekliye ayrıldı, yeni bir yedek anahtar eklendi. Kurulu sunucular güncellemeyi her zamanki gibi alır; `install.sh`'yi elle doğrulayanlar için README ve KURULUM'daki anahtarlar güncellendi.
+
 ## [1.44.0] - 2026-12-21
 
 ### Düzeltilenler
