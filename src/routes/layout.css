@@ -309,10 +309,15 @@ body {
 		height: auto;
 	}
 	/* the phone menu is a sheet whose slot the sidebar renames: both selectors */
-	[data-slot='sheet-content'],
-	[data-slot='sidebar'][data-mobile='true'] {
+	[data-slot='sheet-content'] {
 		padding-top: env(safe-area-inset-top);
 		padding-bottom: env(safe-area-inset-bottom);
+	}
+	/* the phone menu: its last row (language, theme, sign-out) sits down by the home bar, as the
+	   tab bars of the phone's own apps do; the whole inset left a strip as tall as the row empty */
+	[data-slot='sidebar'][data-mobile='true'] {
+		padding-top: env(safe-area-inset-top);
+		padding-bottom: max(0.25rem, calc(env(safe-area-inset-bottom) - 1.25rem));
 	}
 	[data-testid='job-tray'] {
 		bottom: calc(1rem + env(safe-area-inset-bottom));
