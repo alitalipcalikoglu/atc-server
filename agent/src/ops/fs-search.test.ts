@@ -8,8 +8,8 @@ import { SEARCH_SCRIPT, searchMatches } from './fs.ts';
 const root = mkdtempSync(join(tmpdir(), 'search-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-const run = (dir: string, pattern: string, lines: number) =>
-	execFileSync('sh', ['-c', SEARCH_SCRIPT, 'search', dir, pattern, String(lines)], {
+const run = (dir: string, pattern: string, lines: number, most = 1000) =>
+	execFileSync('sh', ['-c', SEARCH_SCRIPT, 'search', dir, pattern, String(lines), String(most)], {
 		encoding: 'utf8'
 	});
 
@@ -36,5 +36,21 @@ describe('fs.search', () => {
 		expect(link.matches).toEqual([{ path: join(root, 'note-link'), type: 'symlink' }]);
 		const dir = searchMatches(run(root, '*notes*', 7), root, 5);
 		expect(dir.matches).toEqual([{ path: join(root, 'notes'), type: 'dir' }]);
+	});
+
+	// review: a name found nowhere walked the whole disk, however long that took
+	it('stops after the entries it may look at and says the results are limited', () => {
+		const wide = join(root, 'wide');
+		mkdirSync(wide);
+		for (let i = 0; i < 50; i++) writeFileSync(join(wide, `file-${i}`), '');
+		writeFileSync(join(wide, 'zz-rare'), '');
+		expect(searchMatches(run(wide, '*rare*', 7), wide, 5)).toEqual({
+			matches: [{ path: join(wide, 'zz-rare'), type: 'file' }],
+			truncated: false
+		});
+		expect(searchMatches(run(wide, '*nowhere*', 7, 20), wide, 5)).toEqual({
+			matches: [],
+			truncated: true
+		});
 	});
 });

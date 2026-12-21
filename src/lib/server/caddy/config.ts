@@ -416,14 +416,29 @@ function siteRoute(site: Site): Route {
  * in front already took over HTTPS (Cloudflare's "Flexible" mode) says so and is let through,
  * or it would come back for ever; a visitor who sends that header only skips their own redirect.
  */
-export function httpsRoute(id: string, hosts: readonly string[]): Route {
+export function httpsRoute(
+	id: string,
+	hosts: readonly string[],
+	trusted: readonly string[] = []
+): Route {
 	return {
 		'@id': id,
 		match: [
 			{
 				host: [...hosts],
 				protocol: 'http',
-				not: [{ header: { 'X-Forwarded-Proto': ['https'] } }]
+				// a proxy in front that took HTTPS says so; only one of the trusted proxies is believed, a
+				// visitor who sends the header himself is sent to HTTPS like any other
+				...(trusted.length
+					? {
+							not: [
+								{
+									header: { 'X-Forwarded-Proto': ['https'] },
+									remote_ip: { ranges: [...trusted] }
+								}
+							]
+						}
+					: {})
 			}
 		],
 		handle: [redirect('https://{http.request.host}{http.request.uri}', 308)],
@@ -464,7 +479,7 @@ export function generateCaddyConfig(
 	const routes: Route[] = active.flatMap((s) => [
 		...canonicalRoutes(s),
 		...(s.tls === 'auto' && (s.rules?.https ?? true)
-			? [httpsRoute(`site-${s.id}-https`, s.domains)]
+			? [httpsRoute(`site-${s.id}-https`, s.domains, trusted)]
 			: []),
 		siteRoute(s)
 	]);
@@ -493,7 +508,9 @@ export function generateCaddyConfig(
 						}
 					]
 				: []),
-			...(panel.tls && (panel.https ?? true) ? [httpsRoute('panel-https', [panel.domain])] : []),
+			...(panel.tls && (panel.https ?? true)
+				? [httpsRoute('panel-https', [panel.domain], trusted)]
+				: []),
 			{
 				'@id': 'panel',
 				match: [{ host: [panel.domain] }],

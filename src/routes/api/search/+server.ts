@@ -1,10 +1,14 @@
 import { json } from '@sveltejs/kit';
+import { z } from 'zod';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { searchList } from '#lib/server/search.js';
+import { searchFound } from '#lib/server/search.js';
 import type { RequestHandler } from './$types';
 
-/** GET /api/search — the names the search window (Ctrl+K) looks through. */
+const query = z.string().max(200).default('');
+
+/** GET /api/search?q= — what the search window (Ctrl+K) finds, a few of each kind. */
 export const GET: RequestHandler = async (event) => {
 	requireSudoApi(event);
-	return json({ items: await searchList() });
+	const q = query.safeParse(event.url.searchParams.get('q') ?? undefined);
+	return json({ items: await searchFound(q.success ? q.data : '') });
 };

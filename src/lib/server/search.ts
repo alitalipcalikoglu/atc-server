@@ -1,5 +1,5 @@
 // What the search window finds besides the pages: sites, apps, containers, stacks and databases.
-import type { SearchItem } from '#lib/search-pages.js';
+import { SEARCH_KINDS, searchItems, type SearchItem } from '#lib/search-pages.js';
 import { listApps } from './apps.js';
 import { listDatabases } from './databases.js';
 import { getDb, type Db } from './db/index.js';
@@ -11,6 +11,26 @@ import { listStacks } from './stacks.js';
 const DOCKER_WAIT_MS = 3000;
 
 type Containers = () => Promise<readonly { id: string; name: string; image: string }[]>;
+
+/** At most this many of each kind go to the browser, however many the server has. */
+export const SEARCH_PER_KIND = 20;
+
+/** What matches the text, by kind, best first; the browser gets a few of each, never all. */
+export async function searchFound(
+	query: string,
+	db: Db = getDb(),
+	containers: Containers = listContainers,
+	waitMs = DOCKER_WAIT_MS
+): Promise<SearchItem[]> {
+	const all = await searchList(db, containers, waitMs);
+	return SEARCH_KINDS.flatMap((kind) =>
+		searchItems(
+			all.filter((i) => i.kind === kind),
+			query,
+			SEARCH_PER_KIND
+		)
+	);
+}
 
 export async function searchList(
 	db: Db = getDb(),

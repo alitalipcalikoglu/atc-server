@@ -699,7 +699,15 @@ defineOp('fs.du', async ({ path, files }) => {
  * the search stops once one more than the limit is found, with each match's type from the same
  * walk. $1 = folder, $2 = name pattern, $3 = how many lines to take.
  */
-export const SEARCH_SCRIPT = `find "$1" \\( -path /proc -o -path /sys -o -path /dev -o -path /run -o -name node_modules \\) -prune -o -iname "$2" -printf '%y %p\\n' 2>/dev/null | head -n "$3"`;
+/**
+ * `f /srv/x` for each match and `.` for every other entry looked at; awk stops the walk after `$3`
+ * matches or `$4` entries (then it writes `!`), so a rare name never walks a whole disk.
+ */
+export const SEARCH_SCRIPT = `find "$1" \\( -path /proc -o -path /sys -o -path /dev -o -path /run -o -name node_modules \\) -prune -o -iname "$2" -printf '%y %p\\n' -o -printf '.\\n' 2>/dev/null | awk -v lines="$3" -v most="$4" '++n > most + 0 { print "!"; exit } $0 != "." { print; if (++m >= lines + 0) exit }'`;
+/** Entries one search looks at, at most: about a well-filled server's system and sites. */
+export const SEARCH_SCAN_MAX = 250_000;
+/** Searches walking the disk at once; more wait for their turn. */
+const SEARCHES_AT_ONCE = 2;
 const SEARCH_TYPES: Record<string, 'file' | 'dir' | 'symlink'> = {
 	f: 'file',
 	d: 'dir',
@@ -708,20 +716,37 @@ const SEARCH_TYPES: Record<string, 'file' | 'dir' | 'symlink'> = {
 
 /** `f /srv/x` lines of SEARCH_SCRIPT as entries; the folder itself is not a match. */
 export function searchMatches(out: string, root: string, limit: number) {
-	const all = out
-		.split('\n')
+	const lines = out.split('\n');
+	const all = lines
 		.filter((l) => l.length > 2 && l.slice(2) !== root)
 		.map((l) => ({ path: l.slice(2), type: SEARCH_TYPES[l.charAt(0)] ?? ('other' as const) }));
-	return { matches: all.slice(0, limit), truncated: all.length > limit };
+	return { matches: all.slice(0, limit), truncated: all.length > limit || lines.includes('!') };
 }
 
-defineOp('fs.search', async ({ path, query, limit }) => {
-	const pattern = `*${query.replace(/[*?[\]\\]/g, '\\$&')}*`;
-	const r = await exec('sh', ['-c', SEARCH_SCRIPT, 'search', path, pattern, String(limit + 2)], {
-		timeoutMs: 120_000,
-		worker: true,
-		maxOutputBytes: 4 * 1024 * 1024,
-		okCodes: [0, 1, 141]
-	});
-	return searchMatches(r.stdout, path, limit);
-});
+let searching = 0;
+const searchQueue: (() => void)[] = [];
+/** Runs a search when fewer than SEARCHES_AT_ONCE walk the disk. */
+async function searchTurn<T>(work: () => Promise<T>): Promise<T> {
+	while (searching >= SEARCHES_AT_ONCE) await new Promise<void>((go) => searchQueue.push(go));
+	searching++;
+	try {
+		return await work();
+	} finally {
+		searching--;
+		searchQueue.shift()?.();
+	}
+}
+
+defineOp('fs.search', ({ path, query, limit }) =>
+	searchTurn(async () => {
+		const pattern = `*${query.replace(/[*?[\]\\]/g, '\\$&')}*`;
+		const args = [pattern, String(limit + 2), String(SEARCH_SCAN_MAX)];
+		const r = await exec('sh', ['-c', SEARCH_SCRIPT, 'search', path, ...args], {
+			timeoutMs: 120_000,
+			worker: true,
+			maxOutputBytes: 4 * 1024 * 1024,
+			okCodes: [0, 1, 141]
+		});
+		return searchMatches(r.stdout, path, limit);
+	})
+);

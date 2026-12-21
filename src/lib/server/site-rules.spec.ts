@@ -132,8 +132,7 @@ describe('site rules in the Caddy config', () => {
 			match: [
 				{
 					host: ['example.com', 'www.example.com'],
-					protocol: 'http',
-					not: [{ header: { 'X-Forwarded-Proto': ['https'] } }]
+					protocol: 'http'
 				}
 			],
 			handle: [
@@ -145,6 +144,23 @@ describe('site rules in the Caddy config', () => {
 			],
 			terminal: true
 		});
+		// review: the header alone kept the redirect away, from anyone who sent it; now only from a
+		// trusted proxy that took HTTPS in front of this server
+		const behind = routesOf(
+			generateCaddyConfig(panel, [make({})], [], { trusted: ['173.245.48.0/20'] })
+		);
+		expect(byId(behind, 'site-shop-https')?.match).toEqual([
+			{
+				host: ['example.com', 'www.example.com'],
+				protocol: 'http',
+				not: [
+					{
+						header: { 'X-Forwarded-Proto': ['https'] },
+						remote_ip: { ranges: ['173.245.48.0/20'] }
+					}
+				]
+			}
+		]);
 		const off = routesOf(generateCaddyConfig(panel, [make({ https: false })]));
 		expect(siteIds(off)).toEqual(['site-shop']);
 		const plain = siteSchema.parse({ ...make({}), tls: 'none' });

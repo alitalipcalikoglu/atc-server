@@ -1,7 +1,8 @@
 <script lang="ts">
 	// Search over the whole panel (Ctrl+K): pages and tabs at once, then the sites, apps, containers
-	// and databases as soon as the server answers. No cmdk: it writes inline styles the CSP forbids.
-	import { onMount } from 'svelte';
+	// and databases the server finds for the text (a few of each, however many there are). No cmdk:
+	// it writes inline styles the CSP forbids.
+	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -34,17 +35,32 @@
 	const shown = $derived(searchItems([...pages, ...found], query));
 	const active = $derived(Math.min(picked, shown.length - 1));
 
-	onMount(() => {
+	/** Waits this long after a key before asking: typing a word is one request, not one per letter. */
+	const TYPING_MS = 200;
+	let asked = false;
+	// what was found stays until the answer for the new text is there: the list does not jump
+	$effect(() => {
+		const text = query.trim();
 		const stop = new AbortController();
-		track(fetch('/api/search', { signal: stop.signal }))
-			.then(async (res) => {
-				if (!res.ok) throw new Error(String(res.status));
-				found = ((await res.json()) as { items: SearchItem[] }).items;
-			})
-			.catch(() => {
-				if (!stop.signal.aborted) failed = true;
-			});
-		return () => stop.abort();
+		const ask = () =>
+			fetch(`/api/search?q=${encodeURIComponent(text)}`, { signal: stop.signal })
+				.then(async (res) => {
+					if (!res.ok) throw new Error(String(res.status));
+					found = ((await res.json()) as { items: SearchItem[] }).items;
+					failed = false;
+				})
+				.catch(() => {
+					if (!stop.signal.aborted) failed = true;
+				});
+		// the first look is a page load like any other; the ones while typing run quietly
+		const first = untrack(() => !asked);
+		asked = true;
+		const timer = first ? null : setTimeout(() => void ask(), TYPING_MS);
+		if (first) untrack(() => void track(ask()));
+		return () => {
+			if (timer) clearTimeout(timer);
+			stop.abort();
+		};
 	});
 
 	/** The terminal and the files open over the current page; everything else is a page to go to. */
