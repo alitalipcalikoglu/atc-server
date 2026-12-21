@@ -1,0 +1,195 @@
+// Certificates the owner brings (a bought one, a company CA, a Cloudflare origin certificate): the
+// pair is checked when it comes in, the key is encrypted at rest, and while it is valid Caddy serves
+// it for every site name it covers and orders none of its own. After its end those names go back to
+// automatic HTTPS.
+import { createPrivateKey, X509Certificate, type KeyObject } from 'node:crypto';
+import { desc, eq } from 'drizzle-orm';
+import type { CertFile } from '#lib/certs.js';
+import { domainSchema } from '#lib/server/caddy/config.js';
+import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import { uploadedCert } from '#lib/server/db/schema.js';
+import { certCovers } from '#lib/sites.js';
+
+export type UploadedCertRow = typeof uploadedCert.$inferSelect;
+/** Storage id prefix in the certificate list. */
+export const UPLOADED_ID = 'atc-own/';
+
+export type CertProblem =
+	'cert' | 'key' | 'key_encrypted' | 'mismatch' | 'expired' | 'not_yet' | 'names' | 'chain';
+export class CertInputError extends Error {
+	constructor(public readonly problem: CertProblem) {
+		super(problem);
+	}
+}
+
+const BLOCK = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g;
+const namesOf = (cert: X509Certificate): string[] => [
+	...new Set(
+		(cert.subjectAltName ?? '')
+			.split(', ')
+			.flatMap((n) => (n.startsWith('DNS:') ? [n.slice(4).toLowerCase()] : []))
+			.filter((n) => domainSchema.safeParse(n).success)
+	)
+];
+
+/** The certificates in the order a server sends them: the site's own first, each issuer after it. */
+function ordered(all: X509Certificate[]): X509Certificate[] {
+	const leaf = all.find((c) => !c.ca) ?? all[0];
+	const out = [leaf];
+	const rest = all.filter((c) => c !== leaf && c.fingerprint256 !== leaf.fingerprint256);
+	for (;;) {
+		const last = out[out.length - 1];
+		const i = rest.findIndex((c) => last.checkIssued(c));
+		if (i < 0) break;
+		out.push(...rest.splice(i, 1));
+	}
+	// one that belongs to another chain would be sent to every visitor for nothing
+	if (rest.length) throw new CertInputError('chain');
+	return out;
+}
+
+/** Reads and checks a pasted pair; throws `CertInputError` with what is wrong. */
+export function readPair(certText: string, keyText: string, now = new Date()) {
+	const blocks = certText.match(BLOCK) ?? [];
+	let all: X509Certificate[];
+	try {
+		all = blocks.map((b) => new X509Certificate(b));
+	} catch {
+		throw new CertInputError('cert');
+	}
+	if (all.length === 0) throw new CertInputError('cert');
+	if (/ENCRYPTED/.test(keyText)) throw new CertInputError('key_encrypted');
+	let key: KeyObject;
+	try {
+		key = createPrivateKey(keyText.trim());
+	} catch {
+		throw new CertInputError('key');
+	}
+	const chain = ordered(all);
+	const leaf = chain[0];
+	if (!leaf.checkPrivateKey(key)) throw new CertInputError('mismatch');
+	const names = namesOf(leaf);
+	if (names.length === 0) throw new CertInputError('names');
+	const notBefore = new Date(leaf.validFrom).toISOString();
+	const notAfter = new Date(leaf.validTo).toISOString();
+	if (Date.parse(notAfter) <= now.getTime()) throw new CertInputError('expired');
+	if (Date.parse(notBefore) > now.getTime()) throw new CertInputError('not_yet');
+	const issuer = /^(?:O|CN)=(.+)$/m.exec(leaf.issuer)?.[1]?.slice(0, 200) ?? '';
+	return {
+		names,
+		cert: chain.map((c) => c.toString().trim()).join('\n') + '\n',
+		key: key.export({ type: 'pkcs8', format: 'pem' }).toString(),
+		fingerprint: leaf.fingerprint256.replaceAll(':', '').toLowerCase(),
+		notBefore,
+		notAfter,
+		issuer
+	};
+}
+
+export const listUploadedCerts = (db: Db = getDb()): UploadedCertRow[] =>
+	db.select().from(uploadedCert).orderBy(desc(uploadedCert.notAfter)).all();
+
+const nameList = (r: UploadedCertRow): string[] => JSON.parse(r.names) as string[];
+const asFile = (r: UploadedCertRow): CertFile => {
+	const names = nameList(r);
+	return {
+		id: `${UPLOADED_ID}${r.fingerprint}`,
+		domain: names[0],
+		sans: names,
+		issuer: r.issuer,
+		notBefore: r.notBefore,
+		notAfter: r.notAfter
+	};
+};
+export const uploadedCertFiles = (db: Db = getDb()): CertFile[] =>
+	listUploadedCerts(db).map(asFile);
+
+/** Whether a valid uploaded certificate serves the name. */
+export function uploadedFor(db: Db = getDb(), now = new Date()): (domain: string) => boolean {
+	const valid = uploadedCertFiles(db).filter((c) => Date.parse(c.notAfter) > now.getTime());
+	return (domain) => valid.some((c) => certCovers(c, domain));
+}
+
+/** What the agent writes for Caddy; one past its end is left out. */
+export const uploadedForCaddy = (
+	db: Db = getDb(),
+	now = new Date()
+): { name: string; cert: string; key: string }[] =>
+	listUploadedCerts(db)
+		.filter((r) => Date.parse(r.notAfter) > now.getTime())
+		.map((r) => ({ name: r.fingerprint, cert: r.cert, key: decryptSecret(r.keyEnc) }));
+
+type Apply = () => Promise<unknown>;
+/** Puts the rows back when Caddy does not take the change. */
+async function changed(work: (db: Db) => void, apply: Apply, db: Db): Promise<void> {
+	const before = listUploadedCerts(db);
+	work(db);
+	try {
+		await apply();
+	} catch (e) {
+		db.transaction((tx) => {
+			tx.delete(uploadedCert).run();
+			for (const r of before) tx.insert(uploadedCert).values(r).run();
+		});
+		await apply().catch(() => undefined);
+		throw e;
+	}
+}
+
+/** Stores a checked pair and loads it; the ones whose every name it covers are replaced by it. */
+export async function addUploadedCert(
+	input: { cert: string; key: string },
+	apply: Apply,
+	db: Db = getDb()
+): Promise<{ names: string[] }> {
+	const p = readPair(input.cert, input.key);
+	await changed(
+		(d) => {
+			for (const r of listUploadedCerts(d))
+				if (nameList(r).every((n) => certCovers({ domain: p.names[0], sans: p.names }, n)))
+					d.delete(uploadedCert).where(eq(uploadedCert.fingerprint, r.fingerprint)).run();
+			d.insert(uploadedCert)
+				.values({
+					fingerprint: p.fingerprint,
+					names: JSON.stringify(p.names),
+					cert: p.cert,
+					keyEnc: encryptSecret(p.key),
+					issuer: p.issuer,
+					notBefore: p.notBefore,
+					notAfter: p.notAfter,
+					createdAt: new Date().toISOString()
+				})
+				.run();
+		},
+		apply,
+		db
+	);
+	return { names: p.names };
+}
+
+export const removeUploadedCert = (
+	fingerprint: string,
+	apply: Apply,
+	db: Db = getDb()
+): Promise<void> =>
+	changed(
+		(d) => d.delete(uploadedCert).where(eq(uploadedCert.fingerprint, fingerprint)).run(),
+		apply,
+		db
+	);
+
+/** One ended since the last look (`hours` ago): its names go back to automatic HTTPS. */
+export async function dropEndedCerts(
+	apply: Apply,
+	hours: number,
+	db: Db = getDb(),
+	now = new Date()
+): Promise<boolean> {
+	const ended = listUploadedCerts(db).some((r) => {
+		const ago = now.getTime() - Date.parse(r.notAfter);
+		return ago >= 0 && ago <= (hours + 1) * 3_600_000;
+	});
+	if (ended) await apply();
+	return ended;
+}

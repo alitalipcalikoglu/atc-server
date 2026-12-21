@@ -17,6 +17,8 @@ import {
 	gitAccount,
 	notificationChannel,
 	pushSubscription,
+	registryAccount,
+	uploadedCert,
 	setting,
 	site,
 	storeTemplate,
@@ -29,6 +31,7 @@ import { syncChecks } from '#lib/server/uptime.js';
 import { syncTasks } from '#lib/server/tasks.js';
 import { applyVpn } from '#lib/server/vpn/apply.js';
 import { applyCaddy } from '#lib/server/sites.js';
+import { syncRegistries } from '#lib/server/registry-accounts.js';
 import { wantedWildcards } from '#lib/server/dns/wildcard.js';
 import type { RestoreContext } from '#lib/server/restore-context.js';
 import { getSetting, setSetting, type SettingKey } from '#lib/server/settings.js';
@@ -48,6 +51,7 @@ const OWN_SETTINGS = [
 
 const TABLES = {
 	git: gitAccount,
+	registries: registryAccount,
 	notifications: notificationChannel,
 	uptime: uptimeCheck,
 	tasks: task,
@@ -65,7 +69,11 @@ export function panelPartSize(part: PanelPart, db: Db): number {
 	const setUp =
 		part === 'vpn' ? getSetting('vpn', db) : part === 'dns' ? getSetting('dns_provider', db) : null;
 	const rows = db.select().from(TABLES[part]).all().length;
-	return rows + (setUp ? 1 : 0);
+	const own =
+		part === 'dns'
+			? db.select().from(uploadedCert).all().length + (getSetting('trusted_proxies', db) ? 1 : 0)
+			: 0;
+	return rows + own + (setUp ? 1 : 0);
 }
 
 function copySettings(archive: Archive, db: Db): void {
@@ -90,29 +98,40 @@ function without<T extends object, K extends keyof T>(row: T, ...keys: K[]): Omi
 const PART_SETTINGS: Record<PanelPart, readonly SettingKey[]> = {
 	settings: OWN_SETTINGS,
 	git: [],
+	registries: [],
 	notifications: ['vapid_keys_enc', 'heartbeat_url_enc'],
 	uptime: [],
 	tasks: [],
 	vpn: ['vpn'],
-	dns: ['dns_provider'],
+	dns: ['dns_provider', 'trusted_proxies'],
 	templates: []
 };
 /** Tables each part writes beside its own. */
 const EXTRA_TABLES: Partial<Record<PanelPart, readonly Table[]>> = {
 	notifications: [pushSubscription],
+	dns: [uploadedCert],
 	vpn: [vpnRule]
 };
 type Table =
 	| typeof gitAccount
+	| typeof registryAccount
 	| typeof notificationChannel
 	| typeof uptimeCheck
 	| typeof task
 	| typeof vpnDevice
 	| typeof vpnRule
 	| typeof dnsCert
+	| typeof uploadedCert
 	| typeof storeTemplate
 	| typeof pushSubscription;
-const keyOf = (t: Table) => (t === dnsCert ? dnsCert.name : (t as typeof task).id);
+const keyOf = (t: Table) =>
+	t === dnsCert
+		? dnsCert.name
+		: t === registryAccount
+			? registryAccount.host
+			: t === uploadedCert
+				? uploadedCert.fingerprint
+				: (t as typeof task).id;
 const tablesOf = (part: PanelPart): Table[] =>
 	part === 'settings' ? [] : [TABLES[part], ...(EXTRA_TABLES[part] ?? [])];
 
@@ -148,7 +167,7 @@ function putBack(snap: PartSnapshot, db: Db): void {
 		const t = tx as unknown as Db;
 		for (const { table, rows } of snap.tables) {
 			const key = keyOf(table);
-			const ids = rows.map((r) => r[key.name === 'name' ? 'name' : 'id'] as string);
+			const ids = rows.map((r) => r[key.name] as string);
 			t.delete(table)
 				.where(ids.length ? notInArray(key, ids) : undefined)
 				.run();
@@ -178,6 +197,7 @@ async function applyPart(part: PanelPart, db: Db): Promise<void> {
 	else if (part === 'tasks') await syncTasks(db);
 	else if (part === 'vpn') await applyVpn(db);
 	else if (part === 'dns') await applyCaddy(db);
+	else if (part === 'registries') await syncRegistries(db);
 }
 
 /**
@@ -198,6 +218,14 @@ export async function restorePanelPart(ctx: RestoreContext, part: PanelPart): Pr
 				t.insert(gitAccount)
 					.values(value)
 					.onConflictDoUpdate({ target: gitAccount.id, set: value })
+					.run();
+			}
+		else if (part === 'registries')
+			for (const row of archive.db.select().from(registryAccount).all()) {
+				const value = { ...row, passwordEnc: archive.secret(row.passwordEnc) };
+				t.insert(registryAccount)
+					.values(value)
+					.onConflictDoUpdate({ target: registryAccount.host, set: value })
 					.run();
 			}
 		else if (part === 'notifications') {
@@ -264,6 +292,15 @@ export async function restorePanelPart(ctx: RestoreContext, part: PanelPart): Pr
 			const provider = getSetting('dns_provider', archive.db);
 			if (provider)
 				setSetting('dns_provider', { ...provider, tokenEnc: archive.secret(provider.tokenEnc) }, t);
+			const proxies = getSetting('trusted_proxies', archive.db);
+			if (proxies) setSetting('trusted_proxies', proxies, t);
+			for (const row of archive.db.select().from(uploadedCert).all()) {
+				const value = { ...row, keyEnc: archive.secret(row.keyEnc) };
+				t.insert(uploadedCert)
+					.values(value)
+					.onConflictDoUpdate({ target: uploadedCert.fingerprint, set: value })
+					.run();
+			}
 			// a certificate no site here serves would be dropped at the next Caddy config anyway
 			const wanted = new Set(wantedWildcards(t));
 			for (const row of archive.db.select().from(dnsCert).all()) {

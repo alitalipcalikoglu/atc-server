@@ -23,6 +23,8 @@ export type CertRow = {
 	panel: boolean;
 	/** Why the last try to get it failed (wildcard certificates the panel gets itself). */
 	problem?: string | null;
+	/** The owner uploaded it: the panel does not renew it, and it can be removed while in use. */
+	uploaded?: boolean;
 };
 
 const DAY_MS = 86_400_000;

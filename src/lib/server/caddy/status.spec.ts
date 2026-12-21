@@ -16,6 +16,15 @@ const fakeAgent = (handlers: Record<string, () => unknown>): AgentLike =>
 		}
 	}) as AgentLike;
 
+const kept = {
+	id: 'atc-dns/*.b.test',
+	domain: '*.b.test',
+	sans: ['*.b.test'],
+	issuer: 'y',
+	notBefore: '2026-01-01T00:00:00Z',
+	notAfter: '2026-04-01T00:00:00Z'
+};
+
 describe('getCaddyInfo', () => {
 	it('combines status and certificates', async () => {
 		const info = await getCaddyInfo(
@@ -34,7 +43,9 @@ describe('getCaddyInfo', () => {
 						}
 					]
 				})
-			})
+			}),
+			// the ones the panel keeps itself are listed too, or a site on one would look unprotected
+			() => [kept]
 		);
 		expect(info).toEqual({
 			reachable: true,
@@ -49,7 +60,8 @@ describe('getCaddyInfo', () => {
 					issuer: 'x',
 					notBefore: '2026-01-01T00:00:00Z',
 					notAfter: '2026-04-01T00:00:00Z'
-				}
+				},
+				kept
 			]
 		});
 	});

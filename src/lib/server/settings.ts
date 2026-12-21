@@ -43,6 +43,13 @@ export const settingSchemas = {
 		url: z.string().nullable().default(null)
 	}),
 	/** The DNS provider the panel opens records with (Settings › DNS): the token encrypted. */
+	/** Proxies in front of the server whose word on the visitor's address is believed. */
+	trusted_proxies: z.object({
+		cloudflare: z.boolean().default(true),
+		ranges: z.array(z.string().max(64)).max(200).default([])
+	}),
+	/** Cloudflare's address list as it was read last; without it the built-in one counts. */
+	cloudflare_ranges: z.object({ ranges: z.array(z.string().max(64)).max(200) }),
 	dns_provider: z.object({
 		kind: z.literal('cloudflare'),
 		tokenEnc: z.string(),

@@ -38,6 +38,9 @@
 		type ImageInfoResult,
 		type ImageSuggestion
 	} from '#lib/docker-image.js';
+	import FieldGroup from '#lib/components/app/FieldGroup.svelte';
+	import NumberField from '#lib/components/app/NumberField.svelte';
+	import SecretField from '#lib/components/app/SecretField.svelte';
 	import NetworkListField from '#lib/components/app/NetworkListField.svelte';
 	import CodeEditor from '#lib/components/app/CodeEditor.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
@@ -101,6 +104,8 @@
 	}
 	let newRestart = $state<RestartPolicy>('unless-stopped');
 	let newNetworks = $state<string[]>(['atc']);
+	let newMemory = $state('');
+	let newCpus = $state('');
 	let newStackName = $state('');
 	let newCompose = $state('');
 	let composeLoaded = $state(false);
@@ -171,6 +176,8 @@
 				newCommand = '';
 				newRestart = 'unless-stopped';
 				newNetworks = networks.includes('atc') ? ['atc'] : networks.slice(0, 1);
+				newMemory = '';
+				newCpus = '';
 			}
 			if (opened?.kind === 'edit') {
 				newImage = opened.form.image;
@@ -180,6 +187,8 @@
 				newCommand = opened.form.command;
 				newRestart = opened.form.restartPolicy;
 				newNetworks = opened.form.networks;
+				newMemory = opened.form.memoryMb;
+				newCpus = opened.form.cpus;
 			}
 			if (opened?.kind === 'createVolume' || opened?.kind === 'createNetwork') newName = '';
 			if (opened?.kind === 'createStack') {
@@ -273,6 +282,31 @@
 		error={errors.networks}
 		bind:value={newNetworks}
 	/>
+	<FieldGroup id="docker-create-limits" title={m.docker_limits_title()}>
+		<NumberField
+			id="docker-create-memory"
+			name="memoryMb"
+			label={m.docker_field_memory()}
+			help={m.docker_field_memory_help()}
+			error={errors.memoryMb}
+			suffix="MB"
+			min={16}
+			max={99_999_999}
+			bind:value={newMemory}
+		/>
+		<NumberField
+			id="docker-create-cpus"
+			name="cpus"
+			label={m.docker_field_cpus()}
+			help={m.docker_field_cpus_help()}
+			error={errors.cpus}
+			suffix={m.docker_field_cpus_unit()}
+			min={0.1}
+			max={1024}
+			step={0.1}
+			bind:value={newCpus}
+		/>
+	</FieldGroup>
 {/snippet}
 
 {#if active?.kind === 'create'}
@@ -314,6 +348,56 @@
 			{@render containerFields(errors)}
 		{/snippet}
 	</FormDialog>
+{:else if active?.kind === 'addRegistry'}
+	<FormDialog
+		bind:open={dialogs.addRegistry.open}
+		title={m.docker_registry_add_title()}
+		description={m.docker_registry_add_desc()}
+		action={act('addRegistry')}
+		submitLabel={m.docker_registry_add_submit()}
+		onsuccess={(data: Record<string, unknown>) =>
+			toast.success(m.docker_registry_add_done({ host: String(data.host) }))}
+	>
+		{#snippet children(errors: Record<string, string>)}
+			<TextField
+				id="registry-host"
+				name="host"
+				label={m.docker_registry_field_host()}
+				help={m.docker_registry_host_help()}
+				error={errors.host}
+				value="docker.io"
+				required
+			/>
+			<TextField
+				id="registry-user"
+				name="user"
+				label={m.docker_registry_field_user()}
+				error={errors.user}
+				required
+			/>
+			<SecretField
+				id="registry-password"
+				name="password"
+				label={m.docker_registry_field_password()}
+				help={m.docker_registry_password_help()}
+				error={errors.password}
+				isSet={false}
+				required
+			/>
+		{/snippet}
+	</FormDialog>
+{:else if active?.kind === 'removeRegistry'}
+	{@const r = active.registry}
+	<FormDialog
+		bind:open={dialogs.removeRegistry.open}
+		danger
+		title={m.docker_registry_remove_title({ host: r.host })}
+		description={m.docker_registry_remove_desc()}
+		action={act('removeRegistry')}
+		fields={{ host: r.host }}
+		submitLabel={m.docker_registry_remove_submit()}
+		onsuccess={() => toast.success(m.docker_registry_remove_done({ host: r.host }))}
+	/>
 {:else if active?.kind === 'createVolume'}
 	<FormDialog
 		bind:open={dialogs.createVolume.open}

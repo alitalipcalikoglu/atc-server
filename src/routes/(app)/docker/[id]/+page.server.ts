@@ -53,6 +53,8 @@ export const load: PageServerLoad = async (event) => {
 			startedAt: detail.startedAt,
 			exitCode: detail.exitCode,
 			restartPolicy: detail.restartPolicy,
+			memoryBytes: detail.memoryBytes ?? 0,
+			cpus: (detail.nanoCpus ?? 0) / 1e9,
 			health: detail.health,
 			env: splitEnv(detail.env),
 			mounts: detail.mounts,

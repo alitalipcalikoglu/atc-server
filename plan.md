@@ -319,3 +319,14 @@ Kullanıcının istediği iki taramanın (sabit metinler; yol, port, adres ve s�
 | 57d ortak kaynak formu | `SourceFields.svelte`, `source-input.ts`; yeni uygulama, uygulama ve site kaynak kartı |
 | 57e siteler | hesapla dağıtım (`site.<id>` yansısı), yayımlanacak klasör |
 | 57f alt modül ve LFS | `git-fetch.ts`, `MIRROR_SCRIPT`; `git.lfs.ensure`, isteğe bağlı paket `git-lfs` |
+
+## Faz 58: şifreli depolar ve sitelerin önü (2026-12-20)
+
+| Madde | Çıktı |
+| --- | --- |
+| 58a depo hesapları | `registry_account` (0047), `registry-accounts.ts` (panel ve ajan); `docker.registries.set`, `docker.registry.check`; çekme, Compose ve güncelleme denetimi |
+| 58b kapsayıcı sınırları | bellek ve işlemci alanları; düzenleme, güncelleme ve yedekte korunur |
+| 58c ön vekil | `trusted-proxies.ts`, `trusted_proxies` ayarı; Cloudflare listesi haftada bir yenilenir |
+| 58d kendi sertifikası | `uploaded_cert` (0048), `uploaded-certs.ts`; bitince otomatik sertifikaya dönüş |
+| 58e yol yönlendirme, HTTPS hedef | `rules.paths`, `proxyHandler` taşıma ayarı |
+| 58f gerçek denemeler | `caddy-front.real.spec.ts`, `registry-accounts.real.spec.ts` |

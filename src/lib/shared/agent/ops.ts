@@ -58,6 +58,22 @@ export const LOCALE_RE = /^[A-Za-z]{1,8}(?:_[A-Z]{2})?(?:\.(?:UTF-8|utf8))?(?:@[
 export const HOSTNAME_RE =
 	/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 export const dockerId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/);
+/** `host[:port]` of an image registry, as image names start with it; Docker Hub is `docker.io`. */
+export const registryHost = z
+	.string()
+	.max(200)
+	.regex(/^(?=.*[.:])[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$/);
+const registryAccount = z
+	.object({
+		host: registryHost,
+		user: z
+			.string()
+			.min(1)
+			.max(200)
+			.regex(/^[^\s:]+$/),
+		password: z.string().min(1).max(10_000)
+	})
+	.strict();
 /** The name of a container, volume or network as the forms take it. */
 export const newDockerName = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/);
 /** Any that is there: longer, since the panel sets a container aside under its name and a suffix. */
@@ -1066,6 +1082,9 @@ export const ops = {
 			ports: z.array(dockerPort),
 			mounts: z.array(z.object({ type: z.string(), source: z.string(), destination: z.string() })),
 			networks: z.array(z.string()),
+			/** Limits of the container; 0 or absent: none. */
+			memoryBytes: nonNeg.optional(),
+			nanoCpus: nonNeg.optional(),
 			tty: z.boolean(),
 			health: z.string().nullable(),
 			/** Id of the image the container runs, and its `repo@sha256:…` digests (none: built here). */
@@ -1232,6 +1251,16 @@ export const ops = {
 				})
 			)
 		})
+	},
+	'docker.registries.set': {
+		// The logins of private image registries, all of them at once; kept in a root-only file.
+		params: z.object({ accounts: z.array(registryAccount).max(50) }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'docker.registry.check': {
+		// Signs in to the registry with the login; nothing is stored.
+		params: registryAccount,
+		result: z.object({ ok: z.literal(true) })
 	},
 	'docker.image.config': {
 		// Config of an image read from its registry without pulling it; a local copy is the fallback.

@@ -178,7 +178,9 @@ describe.skipIf(!ready)('a real backup, restored item by item', () => {
 				ports: [],
 				volumes: [{ name: VOLUME, path: '/data' }],
 				restartPolicy: 'no',
-				networks: ['atc']
+				networks: ['atc'],
+				memoryBytes: 0,
+				nanoCpus: 0
 			})
 		);
 		mkdirSync(`${volumePath()}/nested`, { recursive: true });

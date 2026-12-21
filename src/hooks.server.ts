@@ -34,6 +34,7 @@ import { parseTheme, THEME_COOKIE } from '#lib/server/theme.js';
 import { startSampler } from '#lib/server/metrics.js';
 import { startContainerSites } from '#lib/server/container-sites.js';
 import { applyCaddyOnBoot, applyVpnOnBoot } from '#lib/server/sites.js';
+import { syncRegistries } from '#lib/server/registry-accounts.js';
 import { applyVpn } from '#lib/server/vpn/apply.js';
 import { syncTasksOnBoot } from '#lib/server/tasks.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
@@ -118,6 +119,8 @@ if (!building && !preflight) {
 			void endInterruptedRestore().catch((err: unknown) =>
 				log.error({ err }, 'restore: a restore cut short was not taken back')
 			);
+			// after a restore or a move the agent's copy of the logins is another server's or missing
+			void applyCaddyOnBoot(() => syncRegistries(), undefined, 'image registry accounts');
 			void endInterruptedPause().catch((err: unknown) =>
 				log.error({ err }, 'backup: stopped apps not started again')
 			);

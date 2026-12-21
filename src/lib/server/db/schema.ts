@@ -457,6 +457,17 @@ export const usageSample = sqliteTable(
 	]
 );
 
+/** The login of a private image registry; one per registry, the password encrypted with APP_KEY. */
+export const registryAccount = sqliteTable('registry_account', {
+	/** As image names start with it (`ghcr.io`, `registry.example.com:5000`); Docker Hub: `docker.io`. */
+	host: text('host').primaryKey(),
+	user: text('user').notNull(),
+	passwordEnc: text('password_enc').notNull(),
+	checkedAt: text('checked_at').notNull(),
+	createdAt: text('created_at').notNull(),
+	updatedAt: text('updated_at').notNull()
+});
+
 /** A GitHub account the panel may browse repositories with; the token is encrypted with APP_KEY. */
 export const gitAccount = sqliteTable('git_account', {
 	/** Slug of the login. */
@@ -750,6 +761,22 @@ export const dnsCert = sqliteTable('dns_cert', {
 	/** The last try: when, and why it failed (null when it worked). */
 	triedAt: text('tried_at'),
 	error: text('error'),
+	createdAt: text('created_at').notNull()
+});
+
+/** A certificate the owner uploaded; served for the site names it covers while it is valid. */
+export const uploadedCert = sqliteTable('uploaded_cert', {
+	/** SHA-256 of the certificate (hex): the file name Caddy loads it under. */
+	fingerprint: text('fingerprint').primaryKey(),
+	/** JSON list of the names it is for. */
+	names: text('names').notNull(),
+	/** PEM: the certificate, then its issuers. */
+	cert: text('cert').notNull(),
+	/** PEM private key, encrypted with APP_KEY. */
+	keyEnc: text('key_enc').notNull(),
+	issuer: text('issuer').notNull(),
+	notBefore: text('not_before').notNull(),
+	notAfter: text('not_after').notNull(),
 	createdAt: text('created_at').notNull()
 });
 

@@ -13,4 +13,6 @@ export type SiteRulesView = {
 	maintenance: { on: boolean; message: string };
 	/** `Name: value` per line. */
 	headers: string;
+	/** `/path target` per line. */
+	paths: string;
 };

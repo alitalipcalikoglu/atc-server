@@ -77,7 +77,7 @@
 			{:else if t === 'stacks'}
 				<StacksTab stacks={data.stacks} bind:active />
 			{:else if data.status}
-				<SettingsTab status={data.status} bind:active />
+				<SettingsTab status={data.status} registries={data.registries} bind:active />
 			{/if}
 		{/snippet}
 	</PageTabs>

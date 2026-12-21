@@ -16,6 +16,12 @@ import {
 	toggleSiteAction,
 	updateSiteAction
 } from '#lib/server/site-actions.js';
+import {
+	proxyCloudflareAction,
+	proxyRangesAction,
+	uploadCertAction
+} from '#lib/server/site-front-actions.js';
+import { proxySettings } from '#lib/server/trusted-proxies.js';
 import { containerTargets } from '#lib/server/container-sites.js';
 import { listSites, parseDomains, siteView } from '#lib/server/sites.js';
 import { certStatus } from '#lib/sites.js';
@@ -24,7 +30,7 @@ import { listChecks } from '#lib/server/uptime.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 
-const TABS = ['sites', 'certificates', 'panel'] as const;
+const TABS = ['sites', 'certificates', 'panel', 'proxy'] as const;
 
 export const load: PageServerLoad = async (event) => {
 	event.depends(REFRESH.sites);
@@ -66,6 +72,7 @@ export const load: PageServerLoad = async (event) => {
 		dnsReady: dnsSettings() !== null,
 		caddy,
 		certs: tab === 'certificates' ? await listCertRows() : null,
+		proxies: proxySettings(),
 		panel: { ...currentPanelDomain(), origin: config.ORIGIN ?? '' }
 	};
 };
@@ -78,5 +85,8 @@ export const actions: Actions = {
 	delete: deleteSiteAction,
 	panel: panelDomainAction,
 	renewCert: renewCertAction,
-	removeCerts: removeCertsAction
+	removeCerts: removeCertsAction,
+	uploadCert: uploadCertAction,
+	proxyCloudflare: proxyCloudflareAction,
+	proxyRanges: proxyRangesAction
 };

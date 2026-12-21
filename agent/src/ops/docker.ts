@@ -20,7 +20,14 @@ import { platform } from '../os/index.ts';
 import { jobStep, stream } from './stream.ts';
 import { log } from '../log.ts';
 import { tailJsonLog, type LogRecord } from '../json-log.ts';
-import { readConfig, registryConfig, registryDigest } from '../registry-config.ts';
+import { checkLogin, readConfig, registryConfig, registryDigest } from '../registry-config.ts';
+import {
+	accountFor,
+	composeEnv,
+	engineAuth,
+	registryOf,
+	saveAccounts
+} from '../registry-accounts.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { currentSignal, throwIfCancelled } from '../cancel.ts';
 
@@ -292,7 +299,12 @@ let apiVersion: string | null = null;
 function rawRequest(
 	method: string,
 	path: string,
-	opts: { body?: unknown; socketPath?: string; timeoutMs?: number } = {}
+	opts: {
+		body?: unknown;
+		socketPath?: string;
+		timeoutMs?: number;
+		headers?: Record<string, string>;
+	} = {}
 ): Promise<http.IncomingMessage> {
 	// the op's cancel signal ends the request (and so a body still being read)
 	const signal = currentSignal();
@@ -307,6 +319,7 @@ function rawRequest(
 				path,
 				headers: {
 					host: 'docker',
+					...opts.headers,
 					...(data !== undefined
 						? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) }
 						: {})
@@ -541,6 +554,8 @@ type RawInspect = {
 		LogConfig?: { Type?: string };
 		RestartPolicy?: { Name?: string };
 		PortBindings?: Record<string, { HostIp?: string; HostPort?: string }[] | null>;
+		Memory?: number;
+		NanoCpus?: number;
 	};
 	Mounts?: { Type: string; Source?: string; Name?: string; Destination: string }[];
 	NetworkSettings?: {
@@ -653,6 +668,8 @@ defineOp('docker.container.inspect', async ({ id }) => {
 			destination: m.Destination
 		})),
 		networks: Object.keys(c.NetworkSettings?.Networks ?? {}),
+		memoryBytes: c.HostConfig.Memory ?? 0,
+		nanoCpus: c.HostConfig.NanoCpus ?? 0,
 		tty: Boolean(c.Config.Tty),
 		health: c.State.Health?.Status ?? null,
 		imageId: c.Image,
@@ -728,7 +745,8 @@ defineOp('docker.image.pull', async ({ image }, ctx) => {
 	const { fromImage, tag } = pullRef(image);
 	const v = await version();
 	const res = await rawRequest('POST', `/v${v}/images/create?${q({ fromImage, tag })}`, {
-		timeoutMs: 30 * 60_000
+		timeoutMs: 30 * 60_000,
+		headers: await engineAuth(image)
 	});
 	if ((res.statusCode ?? 0) >= 400)
 		throw new AgentError('exec_failed', dockerMessage(await readAll(res)) ?? 'pull failed');
@@ -1022,6 +1040,25 @@ const localImage = async (ref: string): Promise<RawImage> =>
 		await api('GET', `/images/${ref.split('/').map(encodeURIComponent).join('/')}/json`)
 	);
 
+/**
+ * Registries send a layer's address as a redirect to their storage, so redirects are followed;
+ * fetch drops the authorization header when one leads to another server.
+ */
+const registryFetch =
+	(signal: AbortSignal) =>
+	(url: string, headers: Record<string, string>, method?: 'GET' | 'HEAD'): Promise<Response> =>
+		fetch(url, { headers, method, signal });
+
+defineOp('docker.registries.set', async ({ accounts }) => {
+	await saveAccounts(accounts);
+	return { ok: true as const };
+});
+
+defineOp('docker.registry.check', async (login) => {
+	await checkLogin(login, registryFetch(withTimeout(20_000)));
+	return { ok: true as const };
+});
+
 defineOp('docker.image.config', async ({ image, local: here }) => {
 	if (here) {
 		const local = await localImage(image);
@@ -1035,7 +1072,12 @@ defineOp('docker.image.config', async ({ image, local: here }) => {
 	const arch = process.arch === 'x64' ? 'amd64' : process.arch;
 	const signal = withTimeout(20_000);
 	try {
-		return await registryConfig(image, arch, (url, headers) => fetch(url, { headers, signal }));
+		return await registryConfig(
+			image,
+			arch,
+			registryFetch(signal),
+			await accountFor(registryOf(image))
+		);
 	} catch (e) {
 		// private or unlisted registry, no network: an image that is already here still answers
 		const local = await localImage(image).catch(() => null);
@@ -1065,8 +1107,10 @@ defineOp('docker.image.updates', async ({ images }) => {
 		let error: string | null = null;
 		try {
 			const signal = withTimeout(15_000);
-			remote = await registryDigest(image, (url, headers, method) =>
-				fetch(url, { headers, method, signal })
+			remote = await registryDigest(
+				image,
+				registryFetch(signal),
+				await accountFor(registryOf(image))
 			);
 		} catch (e) {
 			error = e instanceof Error ? e.message.slice(0, 200) : 'failed';
@@ -1453,9 +1497,11 @@ defineOp('docker.compose', async ({ project, dir, file, verb, removeVolumes }, c
 		'--progress',
 		'plain'
 	];
+	const env = await composeEnv();
 	const cfg = await exec(DOCKER_BIN, [...base, 'config', '--format', 'json'], {
 		timeoutMs: 60_000,
-		cwd: dir
+		cwd: dir,
+		env
 	}).catch((e: unknown) => {
 		throw new AgentError(
 			'bad_request',
@@ -1486,7 +1532,7 @@ defineOp('docker.compose', async ({ project, dir, file, verb, removeVolumes }, c
 		const r = await exec(DOCKER_BIN, [...base, ...args], { timeoutMs: 60_000, cwd: dir });
 		return { ok: true as const, output: r.stdout.slice(0, 256 * 1024) };
 	}
-	const code = await stream(DOCKER_BIN, [...base, ...args], ctx, 30 * 60_000);
+	const code = await stream(DOCKER_BIN, [...base, ...args], ctx, 30 * 60_000, env);
 	if (code !== 0) {
 		// half done: what each service is left in goes to the log and the error, so the panel
 		// shows which ones run and which do not

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { parseImageRef, readConfig, registryConfig, registryDigest } from './registry-config.ts';
+import {
+	checkLogin,
+	parseImageRef,
+	readConfig,
+	registryConfig,
+	registryDigest
+} from './registry-config.ts';
 
 const sha = (c: string) => `sha256:${c.repeat(64)}`;
 
@@ -124,5 +130,73 @@ describe('registryDigest', () => {
 		// a pinned digest needs no question; an unknown registry is not asked
 		expect(await registryDigest(`ghost@${sha('e')}`, get)).toBe(sha('e'));
 		expect(await registryDigest('registry.local/x:1', get)).toBeNull();
+	});
+});
+
+describe('with an account', () => {
+	const login = { host: 'registry.example.com:5000', user: 'ci', password: 'pw' };
+	const basic = `Basic ${Buffer.from('ci:pw').toString('base64')}`;
+
+	it('asks the registry of the account, and no other unknown one', async () => {
+		expect(parseImageRef('registry.example.com:5000/a/b:1', login)?.host).toBe(login.host);
+		expect(parseImageRef('10.0.0.5:5000/a/b:1', login)).toBeNull();
+		const get = (_url: string, headers: Record<string, string>) =>
+			Promise.resolve(
+				headers.authorization === basic
+					? new Response(null, { headers: { 'docker-content-digest': sha('a') } })
+					: new Response(null, {
+							status: 401,
+							headers: { 'www-authenticate': 'Basic realm="registry"' }
+						})
+			);
+		expect(await registryDigest('registry.example.com:5000/a/b:1', get, login)).toBe(sha('a'));
+	});
+
+	it('sends the login to the token address the registry names, only over https', async () => {
+		const asked: string[] = [];
+		const get =
+			(realm: string) =>
+			(url: string, headers: Record<string, string>): Promise<Response> => {
+				asked.push(url);
+				if (url.startsWith(realm))
+					return Promise.resolve(
+						headers.authorization === basic
+							? Response.json({ token: 't' })
+							: new Response(null, { status: 401 })
+					);
+				return Promise.resolve(
+					headers.authorization === 'Bearer t'
+						? new Response('{}')
+						: new Response(null, {
+								status: 401,
+								headers: {
+									'www-authenticate': `Bearer realm="${realm}",service="container_registry"`
+								}
+							})
+				);
+			};
+		await checkLogin(login, get('https://gitlab.example.com/jwt/auth'));
+		expect(asked[1]).toBe(
+			'https://gitlab.example.com/jwt/auth?service=container_registry&account=ci'
+		);
+		await expect(
+			checkLogin({ ...login, password: 'no' }, get('https://gitlab.example.com/jwt/auth'))
+		).rejects.toMatchObject({ code: 'forbidden' });
+		await expect(
+			checkLogin(login, get('http://gitlab.example.com/jwt/auth'))
+		).rejects.toMatchObject({ code: 'forbidden' });
+	});
+
+	it('keeps a public registry to its known token addresses, with an account too', async () => {
+		const get = () =>
+			Promise.resolve(
+				new Response(null, {
+					status: 401,
+					headers: { 'www-authenticate': 'Bearer realm="https://evil.example/token"' }
+				})
+			);
+		await expect(checkLogin({ ...login, host: 'ghcr.io' }, get)).rejects.toMatchObject({
+			code: 'forbidden'
+		});
 	});
 });

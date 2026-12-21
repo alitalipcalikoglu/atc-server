@@ -4,12 +4,15 @@ import { oneAtATime } from '#lib/server/one-at-a-time.js';
 import { listRules, removeRule } from '#lib/server/vpn/store.js';
 import { panelAccess, siteAccess, type SiteAccess } from '#lib/server/vpn/caddy.js';
 import { certFilesForCaddy, ensureWildcards } from '#lib/server/dns/wildcard.js';
+import { uploadedFor, uploadedForCaddy } from '#lib/server/uploaded-certs.js';
+import { trustedRanges } from '#lib/server/trusted-proxies.js';
 import { asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
-import { siteRules } from '#lib/server/site-rules.js';
+import { APP_TARGET, siteRules } from '#lib/server/site-rules.js';
 import {
 	generateCaddyConfig,
+	UPSTREAM,
 	domainSchema,
 	type LoadedCert,
 	type PanelSite,
@@ -55,6 +58,12 @@ export function slugify(name: string): string {
 		.slice(0, 63);
 }
 
+/** An address as people paste it: `http://` is what a bare one means, https has its port. */
+export function normalUpstream(v: string): string {
+	const bare = v.replace(/^http:\/\//, '').replace(/\/+$/, '');
+	return /^https:\/\/[a-z0-9.-]+$/.test(bare) ? `${bare}:443` : bare;
+}
+
 /** Domains from a textarea: one per line or comma/space separated, deduplicated, lower-case. */
 export const domainsField = z
 	.string()
@@ -76,7 +85,9 @@ export const siteInput = z
 		upstream: z
 			.string()
 			.trim()
-			.regex(/^[a-z0-9.-]+:\d{1,5}$/, 'upstream')
+			.toLowerCase()
+			.transform(normalUpstream)
+			.pipe(z.string().regex(UPSTREAM, 'upstream'))
 			.optional()
 			.or(z.literal('').transform(() => undefined)),
 		appId: slugSchema.optional().or(z.literal('').transform(() => undefined)),
@@ -289,6 +300,24 @@ export function toCaddySites(
 		const a = access(r);
 		return a.vpn === null ? {} : { vpn: a.vpn, ...(a.ownCert ? { ownCert: true } : {}) };
 	};
+	const rulesOf = (r: SiteRow): Pick<CaddySite, 'rules' | 'paths'> => {
+		if (!r.rules) return {};
+		const rules = siteRules(r);
+		const paths = rules.paths.map(({ path, to, strip }) => {
+			const id = APP_TARGET.exec(to)?.[1];
+			if (!id) return { path, strip, upstream: to };
+			const port = ports.get(id);
+			// an app open to the VPN only stays so behind a path of a public site
+			const { vpn } = access({ ...r, id: '', kind: 'app', appId: id });
+			return {
+				path,
+				strip,
+				...(port ? { upstream: `127.0.0.1:${port}` } : {}),
+				...(vpn ? { vpn } : {})
+			};
+		});
+		return { rules, ...(paths.length ? { paths } : {}) };
+	};
 	const out: CaddySite[] = [];
 	for (const r of rows) {
 		const domains = parseDomains(r);
@@ -301,7 +330,7 @@ export function toCaddySites(
 				tls: r.tls,
 				spa: r.spa,
 				enabled: r.enabled,
-				...(r.rules ? { rules: siteRules(r) } : {}),
+				...rulesOf(r),
 				...vpnOf(r)
 			});
 		else if (r.kind === 'proxy' && r.upstream)
@@ -313,7 +342,7 @@ export function toCaddySites(
 				tls: r.tls,
 				spa: false,
 				enabled: r.enabled,
-				...(r.rules ? { rules: siteRules(r) } : {}),
+				...rulesOf(r),
 				...vpnOf(r)
 			});
 		else if (r.kind === 'container')
@@ -325,7 +354,7 @@ export function toCaddySites(
 				tls: r.tls,
 				spa: false,
 				enabled: r.enabled,
-				...(r.rules ? { rules: siteRules(r) } : {}),
+				...rulesOf(r),
 				...vpnOf(r)
 			});
 		else if (r.kind === 'app' && r.appId && ports.has(r.appId))
@@ -337,7 +366,7 @@ export function toCaddySites(
 				tls: r.tls,
 				spa: false,
 				enabled: r.enabled,
-				...(r.rules ? { rules: siteRules(r) } : {}),
+				...rulesOf(r),
 				...vpnOf(r)
 			});
 	}
@@ -352,13 +381,17 @@ export function buildCaddyConfig(
 	return generateCaddyConfig(
 		{ ...panel, vpn: panelAccess(db), proxyToken: proxyToken(config.APP_KEY) },
 		toCaddySites(listSites(db), apps, siteAccess(db)),
-		loadedCerts(db)
+		loadedCerts(db),
+		{ trusted: trustedRanges(db), uploaded: uploadedFor(db) }
 	);
 }
 
-/** Where the agent wrote each wildcard certificate (written before every config load). */
+/** Every certificate the panel keeps: the wildcards it got and the ones the owner uploaded. */
+const keptCerts = (db: Db) => [...certFilesForCaddy(db), ...uploadedForCaddy(db)];
+
+/** Where the agent wrote each of them (written before every config load). */
 export function loadedCerts(db: Db = getDb()): LoadedCert[] {
-	return certFilesForCaddy(db).map((f) => ({
+	return keptCerts(db).map((f) => ({
 		certificate: `${CERTS_DIR}/${f.name}.crt`,
 		key: `${CERTS_DIR}/${f.name}.key`
 	}));
@@ -390,7 +423,7 @@ async function applyCaddyNow(db: Db, panel: PanelSite, opts: { vpn?: boolean }):
 	ensureWildcards(() => applyCaddy(db, panel), db);
 	if (process.env.ATC_E2E_FAKE_STATS === '1') return [];
 	// the files the config points at must be there first: Caddy refuses a config with a missing one
-	await agent.call('caddy.certs.sync', { files: certFilesForCaddy(db) }, { timeoutMs: 30_000 });
+	await agent.call('caddy.certs.sync', { files: keptCerts(db) }, { timeoutMs: 30_000 });
 	const r = await agent.call('caddy.config.load', { config: cfg }, { timeoutMs: 60_000 });
 	if (r.warnings.length)
 		log.warn({ warnings: r.warnings }, 'caddy accepted the config with warnings');

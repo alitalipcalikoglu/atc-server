@@ -70,6 +70,7 @@ export const load: PageServerLoad = async (event) => {
 					})
 				: null,
 		apps,
+		appIds: tab === 'access' ? listApps().map((a) => a.id) : [],
 		site: siteView(row),
 		targets: tab === 'settings' ? await containerTargets() : [],
 		dnsReady: tab === 'settings' && dnsSettings() !== null,

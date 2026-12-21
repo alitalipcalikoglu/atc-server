@@ -5,9 +5,15 @@
 	import BrushCleaningIcon from '@lucide/svelte/icons/brush-cleaning';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
+	import UploadIcon from '@lucide/svelte/icons/upload';
+	import { toast } from 'svelte-sonner';
+	import { act } from '#lib/action-url.js';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import AddButton from '#lib/components/app/AddButton.svelte';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
+	import FormDialog from '#lib/components/app/FormDialog.svelte';
+	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
+	import TextareaField from '#lib/components/app/TextareaField.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
@@ -38,7 +44,7 @@
 	// the row menu of a site opens the page with its name in the search box
 	let query = $state(page.url.searchParams.get('q') ?? '');
 	const rows = $derived(certs ?? []);
-	const unused = $derived(rows.filter((c) => !c.used));
+	const unused = $derived(rows.filter((c) => !c.used && !c.uploaded));
 
 	// the row stays set after its dialog closed: the confirm runs after the close
 	let target = $state<CertRow | null>(null);
@@ -47,6 +53,8 @@
 	const wild = (c: CertRow): boolean => c.domain.startsWith('*.');
 	const targetWild = $derived(target !== null && wild(target));
 	let removeOpen = $state(false);
+	let uploadOpen = $state(false);
+	let pem = $state({ cert: '', key: '' });
 	let jobId = $state<string | null>(null);
 	let jobDomain = $state('');
 
@@ -82,11 +90,18 @@
 		{#if !c.used}
 			<StatusBadge tone="muted" text={m.certs_unused()} />
 		{/if}
+		{#if c.uploaded}
+			<StatusBadge tone="info" text={m.certs_uploaded()} />
+		{/if}
 	</RowTitle>
 	<div class="text-sm break-words text-muted-foreground">
-		{#if c.notBefore && c.notAfter && c.renewsAt}
+		{#if c.notBefore && c.notAfter}
 			{m.certs_dates({ issuer: c.issuer ?? '', from: day(c.notBefore), to: day(c.notAfter) })}
-			{#if c.used}{m.certs_renews({ date: day(c.renewsAt) })}{/if}
+			{#if c.uploaded}
+				{m.certs_uploaded_note()}
+			{:else if c.used && c.renewsAt}
+				{m.certs_renews({ date: day(c.renewsAt) })}
+			{/if}
 		{:else if wild(c)}
 			{m.certs_wildcard_desc()}
 		{:else}
@@ -114,6 +129,14 @@
 				onclick={() => (active = { kind: 'https', site: null, on: true })}
 			/>
 		{/if}
+		<HeaderIconButton
+			label={m.certs_upload()}
+			icon={UploadIcon}
+			onclick={() => {
+				pem = { cert: '', key: '' };
+				uploadOpen = true;
+			}}
+		/>
 		{#if unused.length > 0}
 			<ConfirmButton
 				label={m.certs_clean()}
@@ -157,7 +180,7 @@
 							label={m.certs_retry()}
 							onselect={() => void renew(c)}
 						/>
-					{:else if c.used}
+					{:else if c.used && !c.uploaded}
 						<RowMenuItem
 							icon={RotateCwIcon}
 							label={wild(c) ? m.certs_renew_now() : m.certs_renew()}
@@ -199,8 +222,42 @@
 	label={m.certs_remove()}
 	bind:open={removeOpen}
 	title={m.certs_remove_title()}
-	description={m.certs_remove_desc({ domain: target?.domain ?? '' })}
+	description={target?.uploaded
+		? m.certs_remove_uploaded_desc({ domain: target.domain })
+		: m.certs_remove_desc({ domain: target?.domain ?? '' })}
 	confirmLabel={m.certs_remove_confirm()}
 	onconfirm={() => (target?.id ? remove(target.id) : undefined)}
 />
+<FormDialog
+	bind:open={uploadOpen}
+	title={m.certs_upload_title()}
+	description={m.certs_upload_desc()}
+	action={act('uploadCert')}
+	submitLabel={m.certs_upload_submit()}
+	onsuccess={(d: Record<string, unknown>) =>
+		toast.success(m.certs_upload_done({ names: (d.names as string[]).join(', ') }))}
+>
+	{#snippet children(errors: Record<string, string>)}
+		<TextareaField
+			id="cert-pem"
+			name="cert"
+			label={m.certs_upload_cert()}
+			help={m.certs_upload_cert_help()}
+			error={errors.cert}
+			rows={6}
+			mono
+			bind:value={pem.cert}
+		/>
+		<TextareaField
+			id="cert-key"
+			name="key"
+			label={m.certs_upload_key()}
+			help={m.certs_upload_key_help()}
+			error={errors.key}
+			rows={6}
+			mono
+			bind:value={pem.key}
+		/>
+	{/snippet}
+</FormDialog>
 <JobDialog bind:jobId title={m.jobkind_caddy_cert({ domain: jobDomain })} />

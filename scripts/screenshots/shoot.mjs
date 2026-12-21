@@ -22,6 +22,14 @@ const SHOTS = [
 	['dosyalar', 'Dosyalar', '/?open=files&path=%2Fsrv%2Fapps'],
 	['siteler', 'Siteler', '/sites'],
 	['siteler-yeni', 'Siteler › Yeni site', '/sites', 'Yeni site…'],
+	['siteler-sertifikalar', 'Siteler › Sertifikalar', '/sites?tab=certificates'],
+	[
+		'siteler-sertifika-yukle',
+		'Siteler › Kendi sertifikanızı yükleyin',
+		'/sites?tab=certificates',
+		'Kendi sertifikanızı yükleyin…'
+	],
+	['siteler-on-vekil', 'Siteler › Ön vekil', '/sites?tab=proxy'],
 	['uygulamalar', 'Uygulamalar', '/apps'],
 	['uygulamalar-yeni', 'Uygulamalar › Yeni uygulama', '/apps', 'Yeni uygulama…'],
 	['git-hesabi-ekle', 'Uygulamalar › Git hesabı ekle', '/apps?tab=accounts', 'Hesap ekle…'],
@@ -47,6 +55,8 @@ const SHOTS = [
 	['docker-kapsayici-olustur', 'Docker › Kapsayıcı oluştur', '/docker', 'Kapsayıcı oluştur…'],
 	['docker-yiginlar', 'Docker › Yığınlar', '/docker?tab=stacks'],
 	['docker-yigin-olustur', 'Docker › Yığın oluştur', '/docker?tab=stacks', 'Yığın oluştur…'],
+	['docker-ayarlar', 'Docker › Ayarlar', '/docker?tab=settings'],
+	['docker-depo-hesabi-ekle', 'Docker › Depo hesabı ekle', '/docker?tab=settings', 'Hesap ekle…'],
 	['magaza', 'Uygulama mağazası', '/store'],
 	['magaza-kur', 'Uygulama mağazası › Kur', '/store', 'Kur…'],
 	['magaza-kurulu', 'Uygulama mağazası › Kurulu', '/store?tab=installed'],

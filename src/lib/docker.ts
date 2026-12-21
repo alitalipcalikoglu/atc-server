@@ -128,7 +128,13 @@ export type ContainerForm = {
 	command: string;
 	restartPolicy: RestartPolicy;
 	networks: string[];
+	/** MB; empty for no limit. */
+	memoryMb: string;
+	/** Processor cores, a fraction allowed; empty for no limit. */
+	cpus: string;
 };
+/** An account of a private image registry as the page shows it. */
+export type RegistryAccountView = { host: string; user: string; checkedAt: string };
 export const STACK_VERBS = ['up', 'down', 'update', 'restart'] as const;
 export type StackVerb = (typeof STACK_VERBS)[number];
 /** Label compose puts on every container of a project. */
@@ -211,6 +217,8 @@ export function containerForm(detail: {
 	mounts: readonly { type: string; source: string; destination: string }[];
 	restartPolicy: string;
 	networks: readonly string[];
+	memoryBytes?: number;
+	nanoCpus?: number;
 }): ContainerForm {
 	const seen = new Set<string>();
 	for (const p of detail.ports)
@@ -228,7 +236,9 @@ export function containerForm(detail: {
 			.join('\n'),
 		command: formatArgs(detail.cmd),
 		restartPolicy: policy,
-		networks: detail.networks.length > 0 ? [...detail.networks] : ['atc']
+		networks: detail.networks.length > 0 ? [...detail.networks] : ['atc'],
+		memoryMb: detail.memoryBytes ? String(Math.round(detail.memoryBytes / 1024 / 1024)) : '',
+		cpus: detail.nanoCpus ? String(detail.nanoCpus / 1e9) : ''
 	};
 }
 
@@ -261,6 +271,8 @@ export type ActiveDocker =
 	| { kind: 'stackVerb'; stack: StackSummary; verb: StackVerb }
 	| { kind: 'deleteStack'; stack: StackSummary }
 	| { kind: 'prune' }
+	| { kind: 'addRegistry' }
+	| { kind: 'removeRegistry'; registry: RegistryAccountView }
 	/** Bind a site to one of these: a container, or the services of a stack. */
 	| { kind: 'addSite'; targets: readonly SiteTarget[] }
 	/** Pull the image again and recreate the container from it. */

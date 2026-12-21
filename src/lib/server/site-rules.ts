@@ -8,6 +8,7 @@ import {
 	canonicalPairs,
 	EMPTY_RULES,
 	siteRulesSchema,
+	UPSTREAM,
 	type SiteRules
 } from '#lib/server/caddy/config.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -44,7 +45,8 @@ export function rulesView(row: Row): SiteRulesView {
 		authUser: r.auth?.user ?? null,
 		allow: r.allow.join('\n'),
 		maintenance: r.maintenance,
-		headers: r.headers.map((h) => `${h.name}: ${h.value}`).join('\n')
+		headers: r.headers.map((h) => `${h.name}: ${h.value}`).join('\n'),
+		paths: r.paths.map((p) => `${p.path} ${p.to}${p.strip ? '/' : ''}`).join('\n')
 	};
 }
 
@@ -53,12 +55,16 @@ export type Parsed<T> = { ok: true; value: T } | { ok: false; line: number; prob
 export type LineProblem =
 	| 'format'
 	| 'path'
+	| 'path_prefix'
 	| 'target'
 	| 'status'
 	| 'address'
 	| 'header_name'
 	| 'header_value'
 	| 'header_reserved'
+	| 'upstream'
+	| 'app'
+	| 'duplicate'
 	| 'too_many';
 
 const lines = (text: string): [number, string][] =>
@@ -136,6 +142,45 @@ export function parseHeaders(text: string, max = 30): Parsed<SiteRules['headers'
 			return { ok: false, line: n, problem: 'header_value' };
 		if (out.length >= max) return { ok: false, line: n, problem: 'too_many' };
 		out.push({ name, value });
+	}
+	return { ok: true, value: out };
+}
+
+/** A path rule's target that is an app of this panel. */
+export const APP_TARGET = /^app:([a-z0-9][a-z0-9-]{0,62})$/;
+
+/**
+ * `/api 127.0.0.1:4000` per line; the target is an address, an `https://` address or `app:<id>`. As in
+ * nginx, a target that ends in `/` gets the request without the path in front (`/api/x` → `/x`).
+ */
+export function parsePaths(
+	text: string,
+	apps: readonly string[],
+	max = 50
+): Parsed<SiteRules['paths']> {
+	const out: SiteRules['paths'] = [];
+	for (const [n, l] of lines(text)) {
+		const parts = l.split(/\s+/);
+		if (parts.length !== 2) return { ok: false, line: n, problem: 'format' };
+		// `/api`, `/api/` and `/api/*` are the same rule: the path and everything under it
+		const path = parts[0].replace(/\/\*?$/, '');
+		if (!PATH.test(path) || path.length > 512 || path.includes('*') || /\/\.{0,2}(\/|$)/.test(path))
+			return { ok: false, line: n, problem: 'path_prefix' };
+		const strip = parts[1].endsWith('/');
+		let to = parts[1]
+			.replace(/\/$/, '')
+			.toLowerCase()
+			.replace(/^http:\/\//, '');
+		if (/^https:\/\/[a-z0-9.-]+$/.test(to)) to += ':443';
+		const id = APP_TARGET.exec(to)?.[1];
+		if (to.startsWith('app:') && (!id || !apps.includes(id)))
+			return { ok: false, line: n, problem: 'app' };
+		const port = Number(to.slice(to.lastIndexOf(':') + 1));
+		if (!id && (!UPSTREAM.test(to) || port < 1 || port > 65_535))
+			return { ok: false, line: n, problem: 'upstream' };
+		if (out.some((p) => p.path === path)) return { ok: false, line: n, problem: 'duplicate' };
+		if (out.length >= max) return { ok: false, line: n, problem: 'too_many' };
+		out.push({ path, to, strip });
 	}
 	return { ok: true, value: out };
 }

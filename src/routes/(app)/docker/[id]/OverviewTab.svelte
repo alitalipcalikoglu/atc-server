@@ -11,7 +11,7 @@
 		type ContainerSummary
 	} from '#lib/docker.js';
 	import { healthLabel, stateLabel } from '#lib/docker-labels.js';
-	import { formatDateTime } from '#lib/format.js';
+	import { formatBytes, formatDateTime, formatNumber } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
@@ -29,6 +29,9 @@
 		startedAt: string | null;
 		exitCode: number | null;
 		restartPolicy: string;
+		/** 0: no limit. */
+		memoryBytes: number;
+		cpus: number;
 		health: string | null;
 		env: { key: string; value: string; secret: boolean }[];
 		mounts: { type: string; source: string; destination: string }[];
@@ -50,6 +53,14 @@
 	} = $props();
 
 	const none = m.docker_value_none;
+	const limits = $derived(
+		[
+			detail.memoryBytes ? formatBytes(detail.memoryBytes) : null,
+			detail.cpus ? m.docker_kv_cpus({ count: formatNumber(detail.cpus) }) : null
+		]
+			.filter(Boolean)
+			.join(' · ')
+	);
 	let reveal = $state(false);
 	const items = $derived([
 		{ label: m.docker_kv_image(), value: container.image, mono: true },
@@ -85,6 +96,7 @@
 			value: detail.ports.length > 0 ? detail.ports.join(', ') : none(),
 			mono: detail.ports.length > 0
 		},
+		{ label: m.docker_limits_title(), value: limits || m.docker_kv_limits_none() },
 		{ label: m.docker_kv_restart_policy(), value: detail.restartPolicy || none(), mono: true },
 		{ label: m.docker_kv_health(), value: healthLabel(detail.health) }
 	]);

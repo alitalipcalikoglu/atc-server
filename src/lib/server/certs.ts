@@ -13,6 +13,7 @@ import {
 	setSiteTls,
 	type SiteRow
 } from '#lib/server/sites.js';
+import { removeUploadedCert, UPLOADED_ID, uploadedFor } from '#lib/server/uploaded-certs.js';
 import { certStatus } from '#lib/sites.js';
 import { certRows, type CertRow, type TlsDomain } from '#lib/certs.js';
 import type { PanelSite } from '#lib/server/caddy/config.js';
@@ -21,8 +22,7 @@ import {
 	listDnsCerts,
 	RENEW_DAYS,
 	startWildcardJob,
-	WILDCARD_ID,
-	wildcardCertFiles
+	WILDCARD_ID
 } from '#lib/server/dns/wildcard.js';
 
 export const CERT_JOB = 'caddy.cert';
@@ -40,15 +40,11 @@ export function tlsDomains(db: Db = getDb(), panel: PanelSite = panelSite()): Tl
 export async function listCertRows(): Promise<CertRow[] | null> {
 	const { certs } = await getCaddyInfo();
 	if (!certs) return null;
-	// the wildcard certificates the panel got itself are listed with Caddy's own; the panel renews
-	// them RENEW_DAYS before their end and keeps why the last try failed
+	// the panel renews the wildcard certificates it got itself RENEW_DAYS before their end and keeps why the last try failed
 	const own = new Map(listDnsCerts().map((r) => [r.name, r]));
-	return certRows(
-		[...certs, ...wildcardCertFiles()],
-		tlsDomains(),
-		Date.now(),
-		getRules().certDays
-	).map((row) => {
+	return certRows(certs, tlsDomains(), Date.now(), getRules().certDays).map((row) => {
+		// nobody renews an uploaded one; its names go back to automatic HTTPS after its end
+		if (row.id?.startsWith(UPLOADED_ID)) return { ...row, renewsAt: null, uploaded: true };
 		if (!isWildcard(row.domain)) return row;
 		return {
 			...row,
@@ -78,6 +74,7 @@ async function askCert(
 }
 
 export function renewCert(domain: string): Job {
+	if (uploadedFor()(domain)) throw new Error(`${domain} is served with an uploaded certificate`);
 	if (isWildcard(domain)) return startWildcardJob(domain, () => applyCaddy());
 	return startJob(
 		`${CERT_JOB}:${domain}`,
@@ -105,7 +102,8 @@ export function firstCerts(row: Pick<SiteRow, 'id' | 'domains'>): Job {
 						now: Date.now(),
 						warnDays: getRules().certDays
 					});
-					if (isWildcard(domain))
+					if (uploadedFor()(domain)) emit(`${domain}: your own certificate is used`);
+					else if (isWildcard(domain))
 						emit(`${domain}: the certificate is obtained through the DNS provider`);
 					else if (state.kind === 'valid') emit(`${domain} already has a certificate`);
 					else await askCert(domain, emit);
@@ -124,10 +122,15 @@ export function firstCerts(row: Pick<SiteRow, 'id' | 'domains'>): Job {
 
 /** Removes `ids`, or every unused certificate; one that serves a domain is never touched. */
 export async function removeUnusedCerts(id?: string): Promise<number> {
+	// an uploaded one goes even while in use: its names get a certificate of Caddy's
+	if (id?.startsWith(UPLOADED_ID)) {
+		await removeUploadedCert(id.slice(UPLOADED_ID.length), () => applyCaddy());
+		return 1;
+	}
 	const rows = (await listCertRows()) ?? [];
 	// a wildcard certificate goes by itself once no site serves its name
 	const unused = rows.flatMap((r) =>
-		r.id !== null && !r.used && !r.id.startsWith(WILDCARD_ID) ? [r.id] : []
+		r.id !== null && !r.used && !r.id.startsWith(WILDCARD_ID) && !r.uploaded ? [r.id] : []
 	);
 	const targets = id === undefined ? unused : unused.filter((u) => u === id);
 	if (id !== undefined && targets.length === 0) throw new Error(`${id} is in use or gone`);

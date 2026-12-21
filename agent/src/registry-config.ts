@@ -1,6 +1,7 @@
 // Reads an image's config (exposed ports, volumes, platforms) from its registry without
-// pulling it: the OCI distribution API, anonymous pull tokens. Only well-known public registries are
-// contacted, so an image name can never make the agent (root) call an internal address.
+// pulling it: the OCI distribution API, with an anonymous token or the login of a registry account.
+// Only well-known public registries and those with an account are contacted, so an image name can
+// never make the agent (root) call an address nobody entered.
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 
 export type ImageConfig = {
@@ -46,9 +47,13 @@ const MANIFESTS = [
 	'application/vnd.docker.distribution.manifest.v2+json'
 ].join(', ');
 
+/** What a registry account adds: its host is asked too, with its login. */
+export type Login = { host: string; user: string; password: string };
+
 /** "nginx:1.27" → API host, repository and tag/digest; null for a registry that is not on the list. */
 export function parseImageRef(
-	image: string
+	image: string,
+	login?: Login
 ): { host: string; repo: string; reference: string } | null {
 	const [path = '', digest] = image.split('@');
 	const colon = path.lastIndexOf(':');
@@ -58,7 +63,11 @@ export function parseImageRef(
 	const first = name.split('/')[0] ?? '';
 	const hasHost = name.includes('/') && (/[.:]/.test(first) || first === 'localhost');
 	const registry = hasHost ? first : 'docker.io';
-	const host = Object.hasOwn(REGISTRIES, registry) ? REGISTRIES[registry] : undefined;
+	const host = Object.hasOwn(REGISTRIES, registry)
+		? REGISTRIES[registry]
+		: login?.host === registry
+			? registry
+			: undefined;
 	if (!host) return null;
 	let repo = hasHost ? name.slice(first.length + 1) : name;
 	if (host === 'registry-1.docker.io' && !repo.includes('/')) repo = `library/${repo}`;
@@ -92,35 +101,79 @@ async function body<T>(r: Response): Promise<T> {
 	return JSON.parse(text) as T;
 }
 
-async function pullToken(challenge: string, repo: string, get: Fetch): Promise<string> {
+/** A registry on this server answers without TLS, as Docker itself expects of one there. */
+const LOOPBACK = /^(localhost|127\.\d+\.\d+\.\d+)(:\d+)?$/;
+const originOf = (host: string): string => `${LOOPBACK.test(host) ? 'http' : 'https'}://${host}`;
+
+const basic = (login: Login): string =>
+	`Basic ${Buffer.from(`${login.user}:${login.password}`).toString('base64')}`;
+
+/**
+ * The authorization a registry's challenge asks for. The token address is the registry's own choice:
+ * a well-known one for the public registries; for an account's registry any https address, as Docker
+ * itself does (GitLab's registry sends to the GitLab server).
+ */
+async function authorize(
+	challenge: string,
+	repo: string | null,
+	get: Fetch,
+	login?: Login
+): Promise<string> {
+	if (/^Basic/i.test(challenge)) {
+		if (!login) throw new AgentError('not_found', 'image not found');
+		return basic(login);
+	}
 	const part = (k: string) => new RegExp(`${k}="([^"]*)"`).exec(challenge)?.[1];
 	const realm = new URL(part('realm') ?? 'invalid:');
-	if (realm.protocol !== 'https:' || !TOKEN_HOSTS.has(realm.host))
+	const ownRegistry = login !== undefined && !Object.hasOwn(REGISTRIES, login.host);
+	if (realm.protocol !== 'https:' || !(ownRegistry || TOKEN_HOSTS.has(realm.host)))
 		throw new AgentError('forbidden', 'unexpected registry token address');
 	const service = part('service');
 	if (service) realm.searchParams.set('service', service);
-	realm.searchParams.set('scope', `repository:${repo}:pull`);
-	const r = await get(realm.href, {});
-	if (!r.ok) throw new AgentError('not_found', `registry token: HTTP ${r.status}`);
+	if (login) realm.searchParams.set('account', login.user);
+	if (repo) realm.searchParams.set('scope', `repository:${repo}:pull`);
+	const r = await get(realm.href, login ? { authorization: basic(login) } : {});
+	if (!r.ok)
+		throw new AgentError(
+			login && [401, 403].includes(r.status) ? 'forbidden' : 'not_found',
+			`registry token: HTTP ${r.status}`
+		);
 	const t = await body<{ token?: string; access_token?: string }>(r);
-	return t.token ?? t.access_token ?? '';
+	return `Bearer ${t.token ?? t.access_token ?? ''}`;
+}
+
+/** Whether the registry takes the login; rejects with its answer when it does not. */
+export async function checkLogin(login: Login, get: Fetch): Promise<void> {
+	const host = Object.hasOwn(REGISTRIES, login.host) ? REGISTRIES[login.host] : login.host;
+	const url = `${originOf(host ?? login.host)}/v2/`;
+	const first = await get(url, {});
+	// a registry that asks for nothing takes any login: there is nothing to check
+	if (first.ok) return;
+	const challenge = first.headers.get('www-authenticate');
+	if (first.status !== 401 || !challenge)
+		throw new AgentError('not_found', `no registry answers at ${login.host}: HTTP ${first.status}`);
+	const r = await get(url, { authorization: await authorize(challenge, null, get, login) });
+	if (r.status === 401 || r.status === 403)
+		throw new AgentError('forbidden', `the registry refused the login: HTTP ${r.status}`);
+	if (!r.ok) throw new AgentError('exec_failed', `registry: HTTP ${r.status}`);
 }
 
 export async function registryConfig(
 	image: string,
 	arch: string,
-	get: Fetch
+	get: Fetch,
+	login?: Login
 ): Promise<ImageConfig> {
-	const ref = parseImageRef(image);
+	const ref = parseImageRef(image, login);
 	if (!ref) throw new AgentError('bad_request', 'this registry is not supported');
-	const base = `https://${ref.host}/v2/${ref.repo}`;
+	const base = `${originOf(ref.host)}/v2/${ref.repo}`;
 	let auth: Record<string, string> = {};
 	const load = async <T>(path: string): Promise<T> => {
 		const headers = { accept: MANIFESTS };
 		let r = await get(`${base}${path}`, { ...headers, ...auth });
 		const challenge = r.headers.get('www-authenticate');
-		if (r.status === 401 && !auth.authorization && challenge?.startsWith('Bearer')) {
-			auth = { authorization: `Bearer ${await pullToken(challenge, ref.repo, get)}` };
+		if (r.status === 401 && !auth.authorization && challenge) {
+			auth = { authorization: await authorize(challenge, ref.repo, get, login) };
 			r = await get(`${base}${path}`, { ...headers, ...auth });
 		}
 		// registries answer 401/403 for a repository that does not exist or is private
@@ -162,18 +215,22 @@ export async function registryConfig(
  * `RepoDigests` records it after a pull), from a HEAD request: registries do not count it as a pull,
  * and nothing but headers travels. Null for a registry that is not on the list.
  */
-export async function registryDigest(image: string, get: Fetch): Promise<string | null> {
-	const ref = parseImageRef(image);
+export async function registryDigest(
+	image: string,
+	get: Fetch,
+	login?: Login
+): Promise<string | null> {
+	const ref = parseImageRef(image, login);
 	if (!ref) return null;
 	if (DIGEST.test(ref.reference)) return ref.reference;
-	const url = `https://${ref.host}/v2/${ref.repo}/manifests/${ref.reference}`;
+	const url = `${originOf(ref.host)}/v2/${ref.repo}/manifests/${ref.reference}`;
 	const headers = { accept: MANIFESTS };
 	let r = await get(url, headers, 'HEAD');
 	const challenge = r.headers.get('www-authenticate');
-	if (r.status === 401 && challenge?.startsWith('Bearer'))
+	if (r.status === 401 && challenge)
 		r = await get(
 			url,
-			{ ...headers, authorization: `Bearer ${await pullToken(challenge, ref.repo, get)}` },
+			{ ...headers, authorization: await authorize(challenge, ref.repo, get, login) },
 			'HEAD'
 		);
 	if ([401, 403, 404].includes(r.status)) throw new AgentError('not_found', 'image not found');

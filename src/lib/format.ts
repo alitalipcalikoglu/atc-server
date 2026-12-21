@@ -1,6 +1,7 @@
 import { dateTimePrefs } from './datetime-prefs.svelte.js';
 import { formatInstant } from './datetime.js';
 
+import { getLocale } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
 
 export function formatDuration(seconds: number): string {
@@ -30,6 +31,10 @@ export function formatBytes(bytes: number): string {
 	}
 	return `${value >= 10 || i === 0 ? Math.round(value) : value.toFixed(1)} ${units[i]}`;
 }
+
+/** A count or an amount, up to two decimals, as the language writes it. */
+export const formatNumber = (value: number): string =>
+	new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 2 }).format(value);
 
 /** Date and time in the panel's preferred zone and style (settings › general), e.g.
  *  "2026-12-15 14:29 UTC". Server and client share the preference, so hydration never drifts. */

@@ -337,6 +337,13 @@
       "when": 1797829433779,
       "tag": "0047_backup_parts",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1797840332319,
+      "tag": "0048_registries_and_certs",
+      "breakpoints": true
     }
   ]
 }

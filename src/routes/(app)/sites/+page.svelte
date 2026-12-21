@@ -5,6 +5,7 @@
 	import type { ActiveSite } from '#lib/sites.js';
 	import CertificatesTab from './CertificatesTab.svelte';
 	import PanelTab from './PanelTab.svelte';
+	import ProxyTab from './ProxyTab.svelte';
 	import SiteDialogs from './SiteDialogs.svelte';
 	import SitesTab from './SitesTab.svelte';
 	import type { PageProps } from './$types';
@@ -15,7 +16,8 @@
 	const tabLabels = {
 		sites: m.sites_tab_sites,
 		certificates: m.sites_tab_certificates,
-		panel: m.sites_tab_panel
+		panel: m.sites_tab_panel,
+		proxy: m.sites_tab_proxy
 	};
 	let active = $state<ActiveSite>(null);
 </script>
@@ -26,7 +28,11 @@
 	{#snippet meta()}{m.sites_desc()}{/snippet}
 </PageHeader>
 
-<PageTabs tabs={['sites', 'certificates', 'panel'] as const} labels={tabLabels} value={data.tab}>
+<PageTabs
+	tabs={['sites', 'certificates', 'panel', 'proxy'] as const}
+	labels={tabLabels}
+	value={data.tab}
+>
 	{#snippet children(t: keyof typeof tabLabels)}
 		{#if t === 'sites'}
 			<SitesTab sites={data.sites} caddy={data.caddy} bind:active />
@@ -34,6 +40,8 @@
 			<CertificatesTab certs={data.certs} sites={data.sites} bind:active />
 		{:else if t === 'panel'}
 			<PanelTab panel={data.panel} />
+		{:else if t === 'proxy'}
+			<ProxyTab proxies={data.proxies} />
 		{/if}
 	{/snippet}
 </PageTabs>

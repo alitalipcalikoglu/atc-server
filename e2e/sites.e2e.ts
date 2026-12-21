@@ -1,11 +1,37 @@
 import { createHmac } from 'node:crypto';
 import type { Locator, Page, TestInfo } from '@playwright/test';
-import { noHorizontalOverflow } from './auth';
+import { auditActions, noHorizontalOverflow } from './auth';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, hydrated, ownTest, expectSteady } from './fixtures';
 
 // The sites pages talk to the fake agent (caddy.*, job.runSteps, fs.*, panel.*). Both Playwright
 // projects share one database and one agent, so every test names its sites and domains after its
 // project; the fake agent knows `secure-<project>` (valid) and `expiring-<project>` (3 days left).
+
+/** A throw-away pair for `name`, made on the spot. */
+function selfSigned(name: string): { cert: string; key: string } {
+	const dir = mkdtempSync(join(tmpdir(), 'atc-e2e-cert-'));
+	try {
+		execFileSync(
+			'openssl',
+			[
+				...['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes'],
+				...['-days', '90', '-subj', '/CN=e2e', '-addext', `subjectAltName=DNS:${name}`],
+				...['-keyout', 'k.pem', '-out', 'c.pem']
+			],
+			{ cwd: dir, stdio: 'ignore' }
+		);
+		return {
+			cert: readFileSync(join(dir, 'c.pem'), 'utf8'),
+			key: readFileSync(join(dir, 'k.pem'), 'utf8')
+		};
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
 
 const project = (t: TestInfo) => t.project.name;
 const domain = (slug: string, t: TestInfo) => `${slug}-${project(t)}.example.test`;
@@ -164,7 +190,7 @@ ownTest('creates a proxy site after fixing the upstream', async ({ own }, t) => 
 		upstream: 'not-an-address'
 	});
 	await dialog.getByRole('button', { name: 'Siteyi oluştur' }).click();
-	await expect(dialog.getByText('host:port biçiminde yazın', { exact: false })).toBeVisible();
+	await expect(dialog.getByText('127.0.0.1:3000 ya da https://', { exact: false })).toBeVisible();
 	await dialog.getByLabel('Hedef adres').fill('127.0.0.1:3000');
 	await dialog.getByRole('button', { name: 'Siteyi oluştur' }).click();
 	await expect(dialog).toBeHidden();
@@ -773,8 +799,23 @@ ownTest(
 		await expect(page.getByText('Yönlendirmeler kaydedildi')).toBeVisible();
 		await expect(page.getByText('2 özel yönlendirme')).toBeVisible();
 
-		// headers that the server owns are refused
+		// a path can lead to another server; a slash at the end of the target is kept as it was typed
 		await page.getByRole('button', { name: 'Düzenle…' }).nth(1).click();
+		dialog = page.getByRole('dialog');
+		await dialog.getByLabel('Yollar').fill('/api 127.0.0.1:4000/\n/x app:no-such-app');
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toContainText('Satır 2: bu adda bir uygulama yok');
+		await dialog.getByLabel('Yollar').fill('/api 127.0.0.1:4000/');
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toBeHidden();
+		await expect(page.getByText('1 yol başka bir sunucuya gidiyor')).toBeVisible();
+		await page.getByRole('button', { name: 'Düzenle…' }).nth(1).click();
+		await expect(page.getByRole('dialog').getByLabel('Yollar')).toHaveValue('/api 127.0.0.1:4000/');
+		await page.keyboard.press('Escape');
+		await expect(dialog).toBeHidden();
+
+		// headers that the server owns are refused
+		await page.getByRole('button', { name: 'Düzenle…' }).nth(2).click();
 		dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Başlıklar').fill('Content-Length: 1');
 		await dialog.getByRole('button', { name: 'Kaydet' }).click();
@@ -802,7 +843,7 @@ ownTest(
 		await expect(page.getByTestId('site-auth')).toContainText('Kapalı');
 
 		// the allowlist takes addresses and networks only
-		await page.getByRole('button', { name: 'Düzenle…' }).nth(2).click();
+		await page.getByRole('button', { name: 'Düzenle…' }).nth(3).click();
 		dialog = page.getByRole('dialog');
 		await dialog.getByLabel('İzinli adresler').fill('203.0.113.7\nexample.com');
 		await dialog.getByRole('button', { name: 'Kaydet' }).click();
@@ -819,7 +860,7 @@ ownTest(
 		await expect(on).toContainText(bare);
 		await on.getByRole('button', { name: 'Bakım sayfasını aç' }).click();
 		await expect(maintenance).toBeChecked();
-		await page.getByRole('button', { name: 'Düzenle…' }).nth(3).click();
+		await page.getByRole('button', { name: 'Düzenle…' }).nth(4).click();
 		dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Bakım metni').fill('Back at five.');
 		await dialog.getByRole('button', { name: 'Kaydet' }).click();
@@ -854,5 +895,81 @@ ownTest(
 		await expect(page).toHaveURL(new RegExp(`/sites/${proxy}$`));
 		await expect(page.getByRole('tab')).toHaveText(['Erişim ve yönlendirme', 'Ayarlar']);
 		await expect(page.getByTestId('site-auth')).toContainText('Kapalı');
+	}
+);
+
+ownTest(
+	'an uploaded certificate is checked, used by its site and can be removed',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		const name = domain('own-cert', t);
+		const { cert, key } = selfSigned(name);
+		await createStatic(page, `Own cert ${project(t)}`, name);
+		await page.goto('/sites?tab=certificates');
+		await hydrated(page);
+		await page.getByRole('button', { name: 'Kendi sertifikanızı yükleyin…' }).click();
+		const dialog = page.getByRole('dialog');
+		await dialog.getByLabel('Sertifika (PEM)').fill(cert);
+		await dialog.getByLabel('Özel anahtar (PEM)').fill(selfSigned(name).key);
+		await dialog.getByRole('button', { name: 'Sertifikayı yükle' }).click();
+		await expect(dialog).toContainText('Bu anahtar bu sertifikanın değil.');
+		await dialog.getByLabel('Özel anahtar (PEM)').fill(key);
+		await dialog.getByRole('button', { name: 'Sertifikayı yükle' }).click();
+		await expect(dialog).toBeHidden();
+		const row = page.locator(`[data-testid="cert-row"][data-domain="${name}"]`);
+		await expect(row).toContainText('Yüklediğiniz sertifika');
+		await expect(row).toContainText('panel yenilemez');
+		await expect(row).not.toContainText('Kullanılmıyor');
+		expect(await page.content()).not.toContain('PRIVATE KEY');
+		await expectNoOverflow(page);
+
+		await rowMenu(row, 'Sil…');
+		const confirm = page.getByRole('alertdialog');
+		await expect(confirm).toContainText('otomatik sertifikaya geçer');
+		await confirm.getByRole('button', { name: 'Sertifikayı sil' }).click();
+		await expect(row).toContainText('Sertifika bekleniyor');
+	}
+);
+
+ownTest(
+	'the front proxy tab trusts Cloudflare and own proxies after asking',
+	async ({ own }, t) => {
+		ownTest.skip(t.project.name === 'phone', 'one setting for the whole panel');
+		const { page } = own;
+		await page.goto('/sites?tab=proxy');
+		await hydrated(page);
+		const cloudflare = page.getByTestId('proxy-cloudflare').getByRole('switch');
+		// Cloudflare is trusted from the start, as before this tab existed
+		await expect(cloudflare).toBeChecked();
+		await cloudflare.click();
+		const confirm = page.getByRole('alertdialog');
+		await confirm.getByRole('button', { name: 'Vazgeç ve kapat' }).click();
+		await expect(cloudflare).not.toBeChecked();
+
+		await page.getByRole('button', { name: 'Düzenle…' }).click();
+		const dialog = page.getByRole('dialog');
+		await dialog.getByRole('textbox').fill('0.0.0.0/0');
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toContainText('Bu kadar geniş bir ağa güvenilemez');
+		await dialog.getByRole('textbox').fill('203.0.113.7');
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toBeHidden();
+		// regression: the row said a site's allow list sentence ("opens only from 1 address")
+		await expect(page.getByText('Yalnız 1 adres')).toHaveCount(0);
+		await expect(
+			page.getByText('1 adres ya da ağın bildirdiği ziyaretçi adresine güveniliyor')
+		).toBeVisible();
+
+		await cloudflare.click();
+		await confirm.getByRole('button', { name: 'Güven', exact: true }).click();
+		await expect(cloudflare).toBeChecked();
+		await page.getByRole('button', { name: 'Düzenle…' }).click();
+		await dialog.getByRole('textbox').fill('');
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toBeHidden();
+		expect(auditActions()).toEqual(
+			expect.arrayContaining(['sites.proxy_cloudflare', 'sites.proxy_ranges'])
+		);
 	}
 );

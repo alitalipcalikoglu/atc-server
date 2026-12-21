@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CLOUDFLARE_RANGES } from '#lib/cloudflare.js';
 import { domainSchema, generateCaddyConfig, siteSchema, type Site } from './config.js';
 
 const site = (o: Partial<Site> & Pick<Site, 'id' | 'domains' | 'kind'>): Site =>
@@ -117,16 +118,112 @@ describe('proxy token', () => {
 	});
 });
 
-// regression: behind Cloudflare's proxy every visitor had Cloudflare's address (login limits, audit)
-describe("Cloudflare's visitor address", () => {
-	it('is believed from Cloudflare only, and is what the apps and the panel get', () => {
-		const c = generateCaddyConfig({ domain: 'panel.test', port: 3900, tls: true }, []);
+describe('what stands in front of and behind a site', () => {
+	const panel = { domain: 'panel.test', port: 3900, tls: true, proxyToken: 'tok' };
+	const proxy = (o: Partial<Site> = {}) =>
+		site({ id: 'a', domains: ['a.test'], kind: 'proxy', upstream: '127.0.0.1:4001', ...o });
+
+	it('asks an https upstream over TLS: a name checked and under its own name, a private one not', () => {
+		const named = JSON.stringify(
+			generateCaddyConfig(panel, [proxy({ upstream: 'https://shop.example.com:443' })])
+		);
+		expect(named).toContain('"dial":"shop.example.com:443"');
+		expect(named).toContain('"tls":{"server_name":"shop.example.com"}');
+		expect(named).toContain('"Host":["shop.example.com"]');
+		expect(named).not.toContain('insecure_skip_verify');
+		const lan = JSON.stringify(
+			generateCaddyConfig(panel, [proxy({ upstream: 'https://10.0.0.5:8443' })])
+		);
+		expect(lan).toContain('"dial":"10.0.0.5:8443"');
+		expect(lan).toContain('"insecure_skip_verify":true');
+		expect(lan).toContain('"Host":["{http.request.hostport}"]');
+		// a public address has a certificate to check
+		const pub = JSON.stringify(
+			generateCaddyConfig(panel, [proxy({ upstream: 'https://203.0.113.9:8443' })])
+		);
+		expect(pub).not.toContain('insecure_skip_verify');
+	});
+
+	it('sends paths elsewhere, the longest first, and keeps a VPN-only app closed behind one', () => {
+		const c = generateCaddyConfig(panel, [
+			proxy({
+				paths: [
+					{ path: '/api', strip: true, upstream: '127.0.0.1:5000' },
+					{ path: '/api/v2', strip: false, upstream: '127.0.0.1:5002', vpn: ['10.88.0.2'] },
+					{ path: '/gone', strip: false }
+				]
+			})
+		]);
+		const routes = (c as never as { apps: { http: { servers: { atc: { routes: never[] } } } } })
+			.apps.http.servers.atc.routes as {
+			'@id': string;
+			handle: { routes: Record<string, unknown>[] }[];
+		}[];
+		const sub = routes.find((r) => r['@id'] === 'site-a')?.handle[0].routes ?? [];
+		expect(sub.map((r) => r.match)).toEqual([
+			[{ path: ['/api/v2', '/api/v2/*'] }],
+			[{ path: ['/gone', '/gone/*'] }],
+			[{ path: ['/api', '/api/*'] }],
+			undefined
+		]);
+		expect(JSON.stringify(sub[0])).toContain('"remote_ip":{"ranges":["10.88.0.2/32"]}');
+		expect(JSON.stringify(sub[1])).toContain('"status_code":503');
+		expect(JSON.stringify(sub[2])).toContain('"strip_path_prefix":"/api"');
+		expect(JSON.stringify(sub[0])).not.toContain('strip_path_prefix');
+	});
+
+	it('believes only the trusted proxies, and tells the panel and the sites the visitor alone', () => {
+		const plain = JSON.stringify(generateCaddyConfig(panel, [proxy()]));
+		expect(plain).not.toContain('trusted_proxies');
+		// without a proxy in front the visitor is the connecting address
+		expect(plain).toContain('"X-Forwarded-For":["{http.vars.client_ip}"]');
+		const c = generateCaddyConfig(panel, [proxy()], [], { trusted: ['10.0.0.0/8'] });
+		expect(c).toMatchObject({
+			apps: {
+				http: {
+					servers: {
+						atc: {
+							trusted_proxies: { source: 'static', ranges: ['10.0.0.0/8'] },
+							trusted_proxies_strict: 1,
+							client_ip_headers: ['X-Forwarded-For']
+						}
+					}
+				}
+			}
+		});
+		// panel and site
+		expect(JSON.stringify(c).split('"X-Forwarded-For":["{http.vars.client_ip}"]')).toHaveLength(3);
+	});
+
+	it('orders no certificate for a name the owner brought one for, the panel included', () => {
+		const c = generateCaddyConfig(
+			panel,
+			[proxy({ domains: ['a.test', 'b.test'] })],
+			[{ certificate: '/c.crt', key: '/c.key' }],
+			{ uploaded: (d) => d === 'a.test' || d === 'panel.test' }
+		);
+		expect(c).toMatchObject({
+			apps: {
+				http: {
+					servers: { atc: { automatic_https: { skip_certificates: ['panel.test', 'a.test'] } } }
+				}
+			}
+		});
+	});
+
+	// regression (1.39.0): behind Cloudflare's proxy every visitor had Cloudflare's address; then a
+	// CF-Connecting-IP header passed on by another trusted proxy could name any address
+	it("finds the visitor behind Cloudflare by the end of X-Forwarded-For, never Cloudflare's header", () => {
+		const c = generateCaddyConfig(panel, [proxy()], [], {
+			trusted: [...CLOUDFLARE_RANGES, '10.0.0.0/8']
+		});
 		const server = (c.apps as { http: { servers: { atc: Record<string, unknown> } } }).http.servers
 			.atc;
-		expect(server.client_ip_headers).toEqual(['CF-Connecting-IP']);
-		const ranges = (server.trusted_proxies as { source: string; ranges: string[] }).ranges;
+		expect(server.client_ip_headers).toEqual(['X-Forwarded-For']);
+		expect(server.trusted_proxies_strict).toBe(1);
+		const ranges = (server.trusted_proxies as { ranges: string[] }).ranges;
 		expect(ranges).toContain('173.245.48.0/20');
 		expect(ranges).not.toContain('0.0.0.0/0');
-		expect(JSON.stringify(c)).toContain('"X-Forwarded-For":["{http.vars.client_ip}"]');
+		expect(JSON.stringify(c)).not.toContain('CF-Connecting-IP');
 	});
 });

@@ -122,7 +122,7 @@ export function vpnGuards(o: {
 			const p = appPort.get(s.appId);
 			if (p) add(p, 'tcp', 'host', rule);
 		} else if (s.kind === 'proxy' && s.upstream) {
-			const m = /^(127\.0\.0\.1|localhost):(\d+)$/.exec(s.upstream);
+			const m = /^(?:https:\/\/)?(127\.0\.0\.1|localhost):(\d+)$/.exec(s.upstream);
 			if (m) add(Number(m[2]), 'tcp', 'host', rule);
 		} else if (s.kind === 'container' && s.container) {
 			const c = o.containers.find((x) => x.name === s.container);

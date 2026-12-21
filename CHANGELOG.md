@@ -4,6 +4,27 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
+## [Unreleased]
+
+Bu sürüm, şifreli imaj depolarını, ön vekil ayarını ve sitelerde yol yönlendirmeyi getirir.
+
+### Eklenenler
+
+- Docker › Ayarlar'da şifreli depo hesapları: Docker Hub, GitHub, GitLab ya da kendi deponuzun giriş bilgisiyle özel imajlar indirilebiliyor. Hesap; imaj indirirken, yığınlarda ve güncelleme denetiminde kullanılıyor. Giriş, kaydetmeden önce deneniyor; parola şifreli saklanıyor.
+- Kapsayıcıya bellek ve işlemci sınırı konabiliyor. Sınırlar düzenlemede, imaj güncellemesinde ve yedekten dönüşte korunuyor.
+- Siteler › Ön vekil: Cloudflare'e güvenmek kapatılabiliyor ve sizin yönettiğiniz başka vekiller (yük dengeleyici) eklenebiliyor. Cloudflare'in adres listesi haftada bir yenileniyor.
+- Siteler › Sertifikalar'da "Kendi sertifikanızı yükleyin…": içindeki adları kullanan siteler onu kullanıyor. Süresi bitmeden uyarı geliyor; biterse site otomatik sertifikaya dönüyor.
+- Yol yönlendirme: bir sitenin `/api` gibi yollarını başka bir uygulama ya da sunucu yanıtlayabiliyor (site sayfası › Erişim ve yönlendirme).
+- Proxy sitesinin hedefi `https://` olabiliyor. Alan adının sertifikası doğrulanıyor; yerel ağ adreslerinde denetlenmiyor.
+
+### Değişenler
+
+- Ziyaretçinin adresi artık `CF-Connecting-IP` başlığından değil, güvenilen vekillerin `X-Forwarded-For` zincirinin sonundan okunuyor. Cloudflare için sonuç aynı; ek bir vekil tanımlandığında o vekilin olduğu gibi geçirdiği bir `CF-Connecting-IP` başlığı adres uyduramıyor.
+
+### Düzeltilenler
+
+- Joker sertifikayla açılan bir site, siteler listesinde sertifikası yokmuş gibi görünüyordu.
+
 ## [1.39.0] - 2026-12-21
 
 ### Eklenenler

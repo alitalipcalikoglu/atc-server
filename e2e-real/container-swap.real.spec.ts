@@ -158,7 +158,9 @@ describe.skipIf(!ready)('replacing containers on the real engine', () => {
 			ports: [],
 			volumes: [],
 			restartPolicy: 'no' as const,
-			networks: ['atc']
+			networks: ['atc'],
+			memoryBytes: 0,
+			nanoCpus: 0
 		};
 		await follow(createContainer(spec), silent);
 		const before = docker('inspect', WEB, '--format', '{{.Id}}');

@@ -23,6 +23,12 @@ export type LogLine = { stream: 'out' | 'err'; line: string; at: string };
 export const DOCKER_INSTALL_JOB = 'docker.install';
 export const DOCKER_PULL_JOB = 'docker.pull';
 
+/** Limits of the fake containers, by name. */
+const fakeLimitsOf = new Map<string, { memoryBytes: number; nanoCpus: number }>();
+const limitsOf = (i: ContainerCreateInput) => ({
+	memoryBytes: i.memoryBytes,
+	nanoCpus: i.nanoCpus
+});
 const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
 // ---- fake state --------------------------------------------------------------------------------
@@ -340,6 +346,7 @@ export async function inspectContainer(id: string): Promise<ContainerDetail> {
 			ports: c.ports,
 			mounts: [{ type: 'volume', source: 'atc-pg-data', destination: '/var/lib/postgresql' }],
 			networks: fakeNetworksOf.get(c.name) ?? ['atc'],
+			...fakeLimitsOf.get(c.name),
 			tty: false,
 			health: c.state === 'running' ? 'healthy' : null
 		};
@@ -663,6 +670,9 @@ export type ContainerCreateInput = {
 	restartPolicy: RestartPolicy;
 	/** At least one; the first is the container's primary network. */
 	networks: string[];
+	/** 0: no limit. */
+	memoryBytes: number;
+	nanoCpus: number;
 };
 export const DOCKER_RECREATE_JOB = 'docker.recreate';
 /** Creates a container with the panel's label; the image and the networks are there already. */
@@ -685,6 +695,8 @@ export function placeContainer(
 			network: input.networks[0],
 			extraNetworks: input.networks.slice(1),
 			restartPolicy: input.restartPolicy,
+			memoryBytes: input.memoryBytes,
+			nanoCpus: input.nanoCpus,
 			start
 		},
 		{ timeoutMs: 180_000 }
@@ -700,6 +712,7 @@ export function createContainer(input: ContainerCreateInput): Job {
 				emit(`Pulling ${input.image}`);
 				emit(`Creating ${input.name}`);
 				fakeNetworksOf.set(input.name, input.networks);
+				fakeLimitsOf.set(input.name, limitsOf(input));
 				fakeAddManaged({
 					name: input.name,
 					image: input.image,
@@ -774,6 +787,7 @@ export function recreateContainer(
 				emit(`Pulling ${input.image}`);
 				emit(`Creating ${current.name}`);
 				fakeNetworksOf.set(current.name, input.networks);
+				fakeLimitsOf.set(current.name, limitsOf(input));
 				fakeAddManaged({
 					name: current.name,
 					image: input.image,

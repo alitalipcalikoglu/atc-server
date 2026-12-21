@@ -2,6 +2,7 @@ import { dnsSettings } from '#lib/server/dns/provider.js';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
+	addRegistryAction,
 	containerActionAction,
 	createContainerAction,
 	createNetworkAction,
@@ -11,6 +12,7 @@ import {
 	pullAction,
 	removeImageAction,
 	removeNetworkAction,
+	removeRegistryAction,
 	updateNetworkAction,
 	removeVolumeAction,
 	statusFor,
@@ -24,6 +26,7 @@ import {
 	stackSummaries,
 	volumeSummaries
 } from '#lib/server/docker-view.js';
+import { registryViews } from '#lib/server/registry-accounts.js';
 import { networkNames } from '#lib/server/docker.js';
 import {
 	createStackAction,
@@ -63,12 +66,15 @@ export const load: PageServerLoad = async (event) => {
 		networkNames: networkNamesList,
 		stacks: ready && tab === 'stacks' ? await guard(stackSummaries(), []) : [],
 		impact: ready && tab === 'settings' ? await guard(pruneImpact(), null) : null,
+		registries: tab === 'settings' ? registryViews() : [],
 		dnsReady: dnsSettings() !== null
 	};
 };
 
 export const actions: Actions = {
 	install: installAction,
+	addRegistry: addRegistryAction,
+	removeRegistry: removeRegistryAction,
 	container: containerActionAction,
 	update: updateContainerAction,
 	createSite: createSiteAction,

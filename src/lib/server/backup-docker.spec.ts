@@ -110,7 +110,10 @@ describe('what of Docker is backed up', () => {
 			ports: [{ container: 80, host: 8080, proto: 'tcp' }],
 			volumes: [{ name: 'mine', path: '/data' }],
 			restartPolicy: 'always',
-			networks: ['atc']
+			networks: ['atc'],
+			// no limits set: none come back
+			memoryBytes: 0,
+			nanoCpus: 0
 		});
 		expect(dockerSources([], [all()[3]], [volume('mine')], mounts)).toEqual([]);
 	});

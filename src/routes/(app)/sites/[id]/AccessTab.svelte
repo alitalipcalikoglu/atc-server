@@ -9,6 +9,7 @@
 	import VpnAccessCard from '#lib/components/vpn/VpnAccessCard.svelte';
 	import SiteDnsCard from '#lib/components/dns/SiteDnsCard.svelte';
 	import type { VpnAccessView } from '#lib/vpn.js';
+	import Muted from '#lib/components/app/Muted.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
@@ -22,10 +23,22 @@
 	import type { SiteView } from '#lib/sites.js';
 	import * as m from '#lib/paraglide/messages.js';
 
-	let { site, rules, vpn }: { site: SiteView; rules: SiteRulesView; vpn: VpnAccessView | null } =
-		$props();
+	let {
+		site,
+		rules,
+		vpn,
+		apps
+	}: {
+		site: SiteView;
+		rules: SiteRulesView;
+		vpn: VpnAccessView | null;
+		/** Ids of the apps a path can lead to. */
+		apps: readonly string[];
+	} = $props();
 
-	type Dialog = 'redirects' | 'headers' | 'auth' | 'allow' | 'message' | 'maintenance';
+	const appTargets = $derived(apps.map((a) => `app:${a}`).join(', '));
+
+	type Dialog = 'redirects' | 'headers' | 'paths' | 'auth' | 'allow' | 'message' | 'maintenance';
 	let dialog = $state<Dialog | null>(null);
 	const opener = (d: Dialog) => ({
 		get open() {
@@ -38,6 +51,7 @@
 	const dialogs = {
 		redirects: opener('redirects'),
 		headers: opener('headers'),
+		paths: opener('paths'),
 		auth: opener('auth'),
 		allow: opener('allow'),
 		message: opener('message'),
@@ -45,12 +59,20 @@
 	};
 
 	// the dialogs start from what is saved each time they open
-	let form = $state({ canonical: 'none', redirects: '', headers: '', allow: '', message: '' });
+	let form = $state({
+		canonical: 'none',
+		redirects: '',
+		headers: '',
+		paths: '',
+		allow: '',
+		message: ''
+	});
 	function edit(d: Dialog): void {
 		form = {
 			canonical: rules.canonical,
 			redirects: rules.redirects,
 			headers: rules.headers,
+			paths: rules.paths,
 			allow: rules.allow,
 			message: rules.maintenance.message
 		};
@@ -98,6 +120,16 @@
 		>
 			{#snippet control()}
 				<Button variant="secondary" class="tap" onclick={() => edit('redirects')}>
+					{m.siterules_edit()}
+				</Button>
+			{/snippet}
+		</SettingRow>
+		<SettingRow
+			label={m.siterules_paths_label()}
+			description={m.siterules_paths_count({ count: count(rules.paths) })}
+		>
+			{#snippet control()}
+				<Button variant="secondary" class="tap" onclick={() => edit('paths')}>
 					{m.siterules_edit()}
 				</Button>
 			{/snippet}
@@ -218,6 +250,31 @@
 			mono
 			bind:value={form.redirects}
 		/>
+	{/snippet}
+</FormDialog>
+
+<FormDialog
+	bind:open={dialogs.paths.open}
+	title={m.siterules_paths_label()}
+	description={m.siterules_paths_dialog_desc()}
+	action={act('rulesPaths')}
+	submitLabel={m.action_save()}
+	onsuccess={done(m.siterules_paths_saved())}
+>
+	{#snippet children(errors: Record<string, string>)}
+		<TextareaField
+			id="rules-paths"
+			name="paths"
+			label={m.siterules_paths_field()}
+			help={m.siterules_paths_help()}
+			error={errors.paths}
+			rows={6}
+			mono
+			bind:value={form.paths}
+		/>
+		{#if apps.length}
+			<Muted>{m.siterules_paths_apps({ list: appTargets })}</Muted>
+		{/if}
 	{/snippet}
 </FormDialog>
 

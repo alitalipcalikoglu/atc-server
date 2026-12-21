@@ -9,6 +9,7 @@ export type RestoreKind = (typeof RESTORE_KINDS)[number];
 export const PANEL_PARTS = [
 	'settings',
 	'git',
+	'registries',
 	'notifications',
 	'uptime',
 	'tasks',

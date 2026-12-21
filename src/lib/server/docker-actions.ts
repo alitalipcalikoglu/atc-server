@@ -1,4 +1,5 @@
 // Form-action bodies of /docker and /docker/[id]: parse, run through the docker adapter, audit.
+import { availableParallelism } from 'node:os';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -41,7 +42,8 @@ import {
 import { appPorts, containerPorts, portListening } from '#lib/server/host-ports.js';
 import { followContainers } from '#lib/server/container-sites.js';
 import { splitArgs } from '#lib/server/argv.js';
-import { newDockerName } from '#lib/shared/agent/ops.js';
+import { newDockerName, registryHost } from '#lib/shared/agent/ops.js';
+import { addRegistryAccount, removeRegistryAccount } from '#lib/server/registry-accounts.js';
 import * as m from '#lib/paraglide/messages.js';
 
 const AREA = 'docker';
@@ -188,11 +190,20 @@ const containerFields = {
 	command: z.string().max(16_000).default(''),
 	restartPolicy: z.enum(RESTART_POLICIES).default('unless-stopped'),
 	/** Comma-separated: a network name never holds a comma. */
-	networks: z.string().max(4000).default('atc')
+	networks: z.string().max(4000).default('atc'),
+	memoryMb: z.string().trim().max(12).default(''),
+	cpus: z.string().trim().max(12).default('')
 };
 const createForm = z.object({ name: z.string().trim(), ...containerFields }).strict();
 const editForm = z.object({ id: containerRef, ...containerFields }).strict();
 type ContainerFields = z.infer<typeof createForm>;
+
+/** A limit as typed: empty is 0 (none), null when it is no number. */
+function limitOf(text: string): number | null {
+	if (text === '') return 0;
+	const n = Number(text.replace(',', '.'));
+	return Number.isFinite(n) && n > 0 && n < 1e8 ? n : null;
+}
 
 type PortLine = NonNullable<ReturnType<typeof parsePortLine>>;
 
@@ -238,6 +249,14 @@ async function parseContainerFields(
 	const cmd = splitArgs(f.command);
 	if (cmd.length > 50 || cmd.some((a) => a.length > 8192))
 		fieldErrors.command = m.docker_error_command();
+	const memoryMb = limitOf(f.memoryMb);
+	// the engine refuses less than 6 MB; a process needs more than that anyway
+	if (memoryMb === null || (memoryMb !== 0 && memoryMb < 16) || !Number.isInteger(memoryMb))
+		fieldErrors.memoryMb = m.docker_error_memory();
+	const cpus = limitOf(f.cpus);
+	const cores = availableParallelism();
+	if (cpus === null || (cpus !== 0 && (cpus < 0.1 || cpus > cores)))
+		fieldErrors.cpus = m.docker_error_cpus({ cores });
 	const networks = await listNetworks().catch(() => []);
 	const picked = [...new Set(f.networks.split(',').filter(Boolean))];
 	if (picked.length === 0 || !picked.every((p) => networks.some((n) => n.name === p)))
@@ -252,7 +271,9 @@ async function parseContainerFields(
 			ports: ports as NonNullable<ReturnType<typeof parsePortLine>>[],
 			volumes: volumes as NonNullable<ReturnType<typeof parseVolumeLine>>[],
 			restartPolicy: f.restartPolicy,
-			networks: picked
+			networks: picked,
+			memoryBytes: (memoryMb ?? 0) * 1024 * 1024,
+			nanoCpus: Math.round((cpus ?? 0) * 1e9)
 		}
 	};
 }
@@ -444,4 +465,60 @@ export async function removeNetworkAction(event: RequestEvent): Promise<Outcome>
 		await removeNetwork(name);
 		return { name };
 	});
+}
+
+const registryForm = z
+	.object({
+		// an address pasted from a browser: the part an image name starts with is what counts
+		host: z
+			.string()
+			.trim()
+			.toLowerCase()
+			.transform((v) => v.replace(/^https?:\/\//, '').replace(/\/.*$/, ''))
+			.transform((v) =>
+				/^(hub|index|registry-1|www)?\.?docker\.(io|com)$/.test(v) ? 'docker.io' : v
+			)
+			.pipe(registryHost),
+		user: z
+			.string()
+			.trim()
+			.min(1)
+			.max(200)
+			.regex(/^[^\s:]+$/),
+		password: z.string().trim().min(1).max(10_000)
+	})
+	.strict();
+
+export async function addRegistryAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, registryForm);
+	if (!parsed.data) {
+		const e = parsed.fieldErrors;
+		return invalid('registry.add', m.docker_error_invalid(), {
+			...(e.host ? { host: m.docker_registry_error_host() } : {}),
+			...(e.user ? { user: m.docker_registry_error_user() } : {}),
+			...(e.password ? { password: m.docker_registry_error_password() } : {})
+		});
+	}
+	const login = parsed.data;
+	const r = await guarded(
+		event,
+		AREA,
+		'registry.add',
+		login.host,
+		async () => {
+			await addRegistryAccount(login);
+			return { host: login.host };
+		},
+		{ user: login.user }
+	);
+	return r.ok ? r : { ...r, error: m.docker_registry_error_login({ error: r.error }) };
+}
+
+export async function removeRegistryAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ host: registryHost }).strict());
+	if (!parsed.data) return invalid('registry.remove', m.docker_error_invalid());
+	const { host } = parsed.data;
+	return guarded(event, AREA, 'registry.remove', host, () => removeRegistryAccount(host));
 }

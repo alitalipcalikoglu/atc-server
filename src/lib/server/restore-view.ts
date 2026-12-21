@@ -30,6 +30,7 @@ import * as m from '#lib/paraglide/messages.js';
 const partNames: Record<PanelPart, () => string> = {
 	settings: m.restore_part_settings,
 	git: m.restore_part_git,
+	registries: m.restore_part_registries,
 	notifications: m.restore_part_notifications,
 	uptime: m.restore_part_uptime,
 	tasks: m.restore_part_tasks,
@@ -40,6 +41,7 @@ const partNames: Record<PanelPart, () => string> = {
 const partDetails: Record<PanelPart, () => string> = {
 	settings: m.restore_part_settings_desc,
 	git: m.restore_part_git_desc,
+	registries: m.restore_part_registries_desc,
 	notifications: m.restore_part_notifications_desc,
 	uptime: m.restore_part_uptime_desc,
 	tasks: m.restore_part_tasks_desc,

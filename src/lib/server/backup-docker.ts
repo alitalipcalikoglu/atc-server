@@ -137,7 +137,9 @@ export function specOf(c: Detail): ContainerCreateInput {
 			.filter((x) => x.type === 'volume')
 			.map((x) => ({ name: x.source, path: x.destination })),
 		restartPolicy: form.restartPolicy,
-		networks: form.networks
+		networks: form.networks,
+		memoryBytes: c.memoryBytes ?? 0,
+		nanoCpus: c.nanoCpus ?? 0
 	};
 }
 

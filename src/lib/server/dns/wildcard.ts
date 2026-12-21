@@ -13,6 +13,7 @@ import { listSites, parseDomains } from '#lib/server/sites.js';
 import type { CertFile } from '#lib/certs.js';
 import { issueWildcard } from './acme.js';
 import { currentProvider } from './provider.js';
+import { uploadedFor } from '#lib/server/uploaded-certs.js';
 
 export const WILDCARD_JOB = 'dns.cert';
 /** Renewed this long before the end (Let's Encrypt certificates last 90 days). */
@@ -25,18 +26,19 @@ export const WILDCARD_ID = 'atc-dns/';
 export type DnsCertRow = typeof dnsCert.$inferSelect;
 export const isWildcard = (domain: string): boolean => domain.startsWith('*.');
 
-/** Every wildcard name an enabled HTTPS site serves. */
 /**
  * The names the panel certifies itself: wildcards, and the names of VPN-only sites (they may have
- * no public record for Caddy's own challenge) while a DNS provider is connected.
+ * no public record for Caddy's own challenge) while a DNS provider is connected. A name the owner's
+ * own certificate covers needs none.
  */
 export function wantedWildcards(db: Db = getDb()): string[] {
 	const out = new Set<string>();
 	const access = siteAccess(db);
+	const uploaded = uploadedFor(db);
 	for (const s of listSites(db))
 		if (s.enabled && s.tls === 'auto') {
 			const own = access(s).ownCert;
-			for (const d of parseDomains(s)) if (isWildcard(d) || own) out.add(d);
+			for (const d of parseDomains(s)) if ((isWildcard(d) || own) && !uploaded(d)) out.add(d);
 		}
 	return [...out].sort();
 }

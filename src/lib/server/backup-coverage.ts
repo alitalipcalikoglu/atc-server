@@ -21,6 +21,7 @@ const local: Coverage = { kind: 'local' };
 export const TABLE_COVERAGE: Record<string, Coverage> = {
 	setting: part('settings'),
 	git_account: part('git'),
+	registry_account: part('registries'),
 	notification_channel: part('notifications'),
 	push_subscription: part('notifications'),
 	app: item('app'),
@@ -35,6 +36,7 @@ export const TABLE_COVERAGE: Record<string, Coverage> = {
 	remote_disk: whole,
 	backup_repo: whole,
 	dns_cert: part('dns'),
+	uploaded_cert: part('dns'),
 	vpn_device: part('vpn'),
 	vpn_rule: part('vpn'),
 	api_key: whole,

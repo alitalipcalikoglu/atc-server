@@ -12,6 +12,7 @@ import {
 	maintenanceMessage,
 	parseAllow,
 	parseHeaders,
+	parsePaths,
 	parseRedirects,
 	saveSiteRules,
 	siteRules,
@@ -19,6 +20,7 @@ import {
 	type Parsed,
 	type SiteRules
 } from '#lib/server/site-rules.js';
+import { listApps } from '#lib/server/apps.js';
 import { applyCaddy, getSite, parseDomains } from '#lib/server/sites.js';
 import { CANONICAL_CHOICES } from '#lib/site-rules.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -30,6 +32,10 @@ type Outcome =
 const problems: Record<LineProblem, () => string> = {
 	format: m.siterules_problem_format,
 	path: m.siterules_problem_path,
+	path_prefix: m.siterules_problem_path_prefix,
+	upstream: m.siterules_problem_upstream,
+	app: m.siterules_problem_app,
+	duplicate: m.siterules_problem_duplicate,
 	target: m.siterules_problem_target,
 	status: m.siterules_problem_status,
 	address: m.siterules_problem_address,
@@ -39,7 +45,7 @@ const problems: Record<LineProblem, () => string> = {
 	too_many: m.siterules_problem_too_many
 };
 
-const lineError = (p: Extract<Parsed<unknown>, { ok: false }>): string =>
+export const lineError = (p: Extract<Parsed<unknown>, { ok: false }>): string =>
 	m.siterules_line_error({ line: p.line, problem: problems[p.problem]() });
 
 const fail = (kind: string, fieldErrors?: Record<string, string>): Outcome => ({
@@ -146,6 +152,22 @@ export function siteRulesActions() {
 				...r,
 				maintenance: { ...r.maintenance, message }
 			}));
+		},
+
+		rulesPaths: async (event: RequestEvent): Promise<Outcome> => {
+			const parsed = await parseForm(
+				event.request,
+				z.object({ paths: z.string().max(40_000) }).strict()
+			);
+			if (!parsed.data) return fail('paths');
+			const paths = parsePaths(
+				parsed.data.paths,
+				listApps().map((a) => a.id)
+			);
+			if (!paths.ok) return fail('paths', { paths: lineError(paths) });
+			return apply(event, 'paths', (r) => ({ ...r, paths: paths.value }), {
+				paths: paths.value.map((p) => `${p.path} ${p.to}`)
+			});
 		},
 
 		rulesHeaders: async (event: RequestEvent): Promise<Outcome> => {

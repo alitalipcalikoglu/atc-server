@@ -435,6 +435,20 @@ ownTest('creates a container from an image with ports, env and a volume', async 
 	await expect(dialog.getByText('En az bir geçerli ağ seçin.')).toBeVisible();
 	await net('atc').click();
 	await net('bridge').click();
+	// limits: the field refuses too little memory itself; more cores than the server has are
+	// refused by the server
+	await dialog.getByLabel('Bellek sınırı').fill('8');
+	expect(
+		await dialog
+			.getByLabel('Bellek sınırı')
+			.evaluate((e) => (e as HTMLInputElement).validity.rangeUnderflow)
+	).toBe(true);
+	await dialog.getByLabel('Bellek sınırı').fill('256');
+	await dialog.getByLabel('İşlemci sınırı').fill('1000');
+	await dialog.getByRole('button', { name: 'Oluştur', exact: true }).click();
+	await expect(dialog.getByText('0,1 ile')).toBeVisible();
+	await dialog.getByLabel('Bellek sınırı').fill('256');
+	await dialog.getByLabel('İşlemci sınırı').fill('0.5');
 	await expect(net('atc')).toBeChecked();
 	await expect(net('bridge')).toBeChecked();
 	await dialog.getByRole('button', { name: 'Oluştur', exact: true }).click();
@@ -450,6 +464,7 @@ ownTest('creates a container from an image with ports, env and a volume', async 
 	);
 	await created.getByRole('link').first().click();
 	await expect(page.getByText('atc, bridge')).toBeVisible();
+	await expect(page.getByText('256 MB · 0,5 çekirdek')).toBeVisible();
 	await page.goto('/docker');
 	// a container the panel created on request is a plain container: it can be edited and removed
 	await created.getByRole('button', { name: /için işlemler$/ }).click();
@@ -801,3 +816,37 @@ ownTest('binds sites to the services of a stack and follows them', async ({ own 
 	await confirm.getByRole('button', { name: 'Yığını sil' }).click();
 	await expect(job).toContainText('Removed site-stack');
 });
+
+ownTest(
+	'a private registry account is checked, listed without its password and removed',
+	async ({ own }, t) => {
+		ownTest.skip(isPhone(t), 'one list for the whole panel');
+		const { page } = own;
+		await page.goto('/docker?tab=settings');
+		const card = page.getByTestId('registries');
+		await expect(page.getByText('Henüz depo hesabı yok')).toBeVisible();
+		await page.getByRole('button', { name: 'Hesap ekle…' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Depo hesabı ekle' });
+		await expect(dialog.getByLabel('Depo adresi')).toHaveValue('docker.io');
+		await dialog.getByLabel('Depo adresi').fill('https://registry.example.com:5000/');
+		await dialog.getByRole('textbox', { name: 'Kullanıcı adı' }).fill('ci');
+		await dialog.getByLabel('Parola ya da erişim anahtarı').fill('wrong-password');
+		await dialog.getByRole('button', { name: 'Hesabı ekle' }).click();
+		await expect(dialog).toContainText('Depoya giriş yapılamadı');
+		await dialog.getByLabel('Parola ya da erişim anahtarı').fill('right-password');
+		await dialog.getByRole('button', { name: 'Hesabı ekle' }).click();
+		await expect(dialog).toBeHidden();
+		const line = card.locator('[data-host="registry.example.com:5000"]');
+		await expect(line).toContainText('ci');
+		expect(await page.content()).not.toContain('right-password');
+		await expectNoOverflow(page);
+		await line.getByRole('button', { name: /hesabını kaldır/ }).click();
+		const confirm = page.getByRole('alertdialog');
+		await expect(confirm).toContainText('Çalışan kapsayıcılar etkilenmez');
+		await confirm.getByRole('button', { name: 'Hesabı kaldır' }).click();
+		await expect(page.getByText('Henüz depo hesabı yok')).toBeVisible();
+		expect(auditActions()).toEqual(
+			expect.arrayContaining(['docker.registry.add', 'docker.registry.remove'])
+		);
+	}
+);

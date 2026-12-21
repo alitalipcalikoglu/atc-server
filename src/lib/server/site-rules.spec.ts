@@ -6,6 +6,7 @@ import {
 	hashSitePassword,
 	parseAllow,
 	parseHeaders,
+	parsePaths,
 	parseRedirects,
 	rulesView,
 	siteRules
@@ -146,5 +147,39 @@ describe('site rules in the Caddy config', () => {
 		expect(plain).not.toMatch(/https?:\/\/|<script|<link/);
 		// the only Caddy placeholder is the host name
 		expect(plain.match(/\{[a-z][a-z0-9_.]*\}/g)).toEqual(['{http.request.host}']);
+	});
+});
+
+describe('parsePaths', () => {
+	const apps = ['blog'];
+	it('reads addresses and apps; a slash at the end of the target leaves the path out', () => {
+		const r = parsePaths(
+			'# notes\n/api 127.0.0.1:4000/\n/admin/ app:blog\n/x/* https://lan.example.com\n/y http://h:80',
+			apps
+		);
+		expect(r).toEqual({
+			ok: true,
+			value: [
+				{ path: '/api', to: '127.0.0.1:4000', strip: true },
+				{ path: '/admin', to: 'app:blog', strip: false },
+				{ path: '/x', to: 'https://lan.example.com:443', strip: false },
+				{ path: '/y', to: 'h:80', strip: false }
+			]
+		});
+	});
+	it('names the wrong line and why', () => {
+		const why = (t: string) => {
+			const r = parsePaths(t, apps);
+			return r.ok ? null : `${r.line} ${r.problem}`;
+		};
+		expect(why('/api')).toBe('1 format');
+		expect(why('/ 127.0.0.1:1')).toBe('1 path_prefix');
+		expect(why('/a/../b 127.0.0.1:1')).toBe('1 path_prefix');
+		expect(why('/a{b} 127.0.0.1:1')).toBe('1 path_prefix');
+		expect(why('/a 127.0.0.1')).toBe('1 upstream');
+		expect(why('/a 127.0.0.1:99999')).toBe('1 upstream');
+		expect(why('/a unix//run/docker.sock')).toBe('1 upstream');
+		expect(why('/a app:none')).toBe('1 app');
+		expect(why('/a 127.0.0.1:1\n/a/ 127.0.0.1:2')).toBe('2 duplicate');
 	});
 });

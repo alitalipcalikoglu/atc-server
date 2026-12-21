@@ -3,6 +3,8 @@
 // logins, updates) and the deploy/backup hooks. Thresholds live in the `notify_rules` setting.
 import { applyCaddy } from '#lib/server/sites.js';
 import { ensureWildcards } from '#lib/server/dns/wildcard.js';
+import { dropEndedCerts } from '#lib/server/uploaded-certs.js';
+import { refreshCloudflareRanges } from '#lib/server/trusted-proxies.js';
 import { retryQueued } from '#lib/server/job-queue.js';
 import { and, eq, gte } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -535,7 +537,13 @@ function startTimedRules(): void {
 	// finished runs of the scheduled tasks, with their output and a word when one failed
 	schedule('tasks.collect', '* * * * *', () => collectRuns());
 	// wildcard certificates: renewed 30 days before their end, a failed one tried again
-	schedule('dns.certs', '23 */6 * * *', () => Promise.resolve(ensureWildcards(() => applyCaddy())));
+	schedule('dns.certs', '23 */6 * * *', async () => {
+		ensureWildcards(() => applyCaddy());
+		await dropEndedCerts(() => applyCaddy(), 6);
+	});
+	schedule('caddy.cloudflare', '41 4 * * 1', async () => {
+		if (await refreshCloudflareRanges()) await applyCaddy();
+	});
 	// WireGuard forgets handshakes and traffic on a reboot; the totals are kept with the devices
 	schedule('vpn.traffic', '*/5 * * * *', () => sampleVpn());
 	schedule('queue.retry', '* * * * *', () => Promise.resolve(retryQueued()));

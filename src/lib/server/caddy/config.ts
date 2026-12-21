@@ -2,7 +2,6 @@
 // The agent loads it atomically (`caddy.config.load`) and persists it to /etc/caddy/atc.json.
 import { z } from 'zod';
 import { PROXY_HEADER } from '../../../../server/client-address.mjs';
-import { CLOUDFLARE_RANGES } from '../../cloudflare.js';
 
 export const domainSchema = z
 	.string()
@@ -43,10 +42,18 @@ export const siteRulesSchema = z.object({
 	headers: z
 		.array(z.object({ name: z.string().max(64), value: z.string().max(1000) }))
 		.max(30)
+		.default([]),
+	/** Paths another server answers: `to` is an upstream or `app:<id>`; `strip` leaves the path out. */
+	paths: z
+		.array(z.object({ path: z.string().max(512), to: z.string().max(300), strip: z.boolean() }))
+		.max(50)
 		.default([])
 });
 export type SiteRules = z.infer<typeof siteRulesSchema>;
 export const EMPTY_RULES: SiteRules = siteRulesSchema.parse({});
+
+/** `host:port`; with `https://` in front the server behind it is asked over TLS. */
+export const UPSTREAM = /^(https:\/\/)?[a-z0-9.-]+:\d{1,5}$/;
 
 export const siteSchema = z.object({
 	id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
@@ -55,15 +62,24 @@ export const siteSchema = z.object({
 	/** static: document root. */
 	root: z.string().startsWith('/').optional(),
 	/** proxy: host:port, usually 127.0.0.1:<port>; without one the site answers 503. */
-	upstream: z
-		.string()
-		.regex(/^[a-z0-9.-]+:\d{1,5}$/)
-		.optional(),
+	upstream: z.string().regex(UPSTREAM).optional(),
 	tls: z.enum(['auto', 'none']).default('auto'),
 	/** static: serve index.html for unknown paths (single-page apps). */
 	spa: z.boolean().default(false),
 	enabled: z.boolean().default(true),
 	rules: siteRulesSchema.optional(),
+	/** The path rules with their targets looked up; without an upstream the path answers 503. */
+	paths: z
+		.array(
+			z.object({
+				path: z.string(),
+				strip: z.boolean(),
+				upstream: z.string().regex(UPSTREAM).optional(),
+				/** The app behind it is open to these VPN addresses only. */
+				vpn: z.array(z.string()).optional()
+			})
+		)
+		.optional(),
 	/** Only through the VPN: the device addresses let in (empty = nobody); absent = public. */
 	vpn: z.array(z.string()).nullable().optional(),
 	/** The panel gets this site's certificate itself (DNS challenge); Caddy only serves it. */
@@ -99,21 +115,50 @@ export const STREAM_CLOSE_DELAY = '10m';
 
 type Route = Record<string, unknown>;
 
-function proxyHandler(
-	upstream: string,
-	opts: { websocketFriendly?: boolean; proxyToken?: string | null } = {}
-): Route {
+const PRIVATE_V4 = /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/;
+
+/** The name the visitor asked for: newer Caddy sends the upstream's address over TLS unless told. */
+const ASKED = '{http.request.hostport}';
+
+/**
+ * How an `https://` upstream is asked. No public certificate exists for a private address, so there
+ * the connection is encrypted but the certificate is not checked; a name is checked, and asked under
+ * its own name (SNI and Host), which is how a server tells its sites apart.
+ */
+function tlsUpstream(address: string): { transport: Route; host: string } {
+	const name = address.slice(0, address.lastIndexOf(':'));
+	const port = address.slice(address.lastIndexOf(':') + 1);
+	if (name === 'localhost' || PRIVATE_V4.test(name))
+		return { transport: { protocol: 'http', tls: { insecure_skip_verify: true } }, host: ASKED };
+	if (/^[\d.]+$/.test(name)) return { transport: { protocol: 'http', tls: {} }, host: ASKED };
+	return {
+		transport: { protocol: 'http', tls: { server_name: name } },
+		host: port === '443' ? name : address
+	};
+}
+
+type ProxyOpts = {
+	websocketFriendly?: boolean;
+	proxyToken?: string | null;
+};
+
+function proxyHandler(upstream: string, opts: ProxyOpts = {}): Route {
+	const secure = upstream.startsWith('https://');
+	const address = secure ? upstream.slice('https://'.length) : upstream;
+	const tls = secure ? tlsUpstream(address) : null;
 	return {
 		handler: 'reverse_proxy',
-		upstreams: [{ dial: upstream }],
+		upstreams: [{ dial: address }],
+		...(tls ? { transport: tls.transport } : {}),
 		...(opts.websocketFriendly ? { stream_close_delay: STREAM_CLOSE_DELAY } : {}),
 		headers: {
 			request: {
 				// `set` replaces whatever the visitor sent under these names
 				set: {
-					'X-Forwarded-Proto': ['{http.request.scheme}'],
-					// the visitor's address: Cloudflare's header when the request came through its proxy
-					// (see trusted_proxies), the connecting address otherwise; a sent header never counts
+					...(tls ? { Host: [tls.host] } : {}),
+					// the visitor alone, found through the trusted proxies (see trusted_proxies), the
+					// connecting address otherwise; a sent header never counts. The scheme is left to
+					// Caddy: it keeps a trusted proxy's word and replaces any other
 					'X-Forwarded-For': ['{http.vars.client_ip}'],
 					...(opts.proxyToken ? { [PROXY_HEADER]: [opts.proxyToken] } : {})
 				}
@@ -122,6 +167,32 @@ function proxyHandler(
 	};
 }
 
+/** Paths another server answers; the longest first, so `/api/v2` wins over `/api`. */
+function pathRoutes(paths: NonNullable<Site['paths']>, opts: ProxyOpts): Route[] {
+	return [...paths]
+		.sort((a, b) => b.path.length - a.path.length)
+		.map((p) => {
+			const own: Route[] = p.upstream
+				? [
+						...(p.strip ? [{ handler: 'rewrite', strip_path_prefix: p.path }] : []),
+						ENCODE,
+						proxyHandler(p.upstream, opts)
+					]
+				: [UNAVAILABLE];
+			const guard = vpnRoutes(p.vpn);
+			return {
+				match: [{ path: [p.path, `${p.path}/*`] }],
+				handle: guard.length ? [{ handler: 'subroute', routes: [...guard, { handle: own }] }] : own,
+				terminal: true
+			};
+		});
+}
+
+const UNAVAILABLE: Route = {
+	handler: 'static_response',
+	status_code: 503,
+	headers: { 'Retry-After': ['10'] }
+};
 const ENCODE: Route = {
 	handler: 'encode',
 	encodings: { gzip: {}, zstd: {} },
@@ -303,13 +374,18 @@ function ruleRoutes(rules: SiteRules): Route[] {
 }
 
 function siteRoute(site: Site): Route {
+	const opts: ProxyOpts = { websocketFriendly: true };
 	const own =
 		site.kind === 'static'
 			? staticHandlers(site.root ?? '/', site.spa)
 			: site.upstream
-				? [ENCODE, proxyHandler(site.upstream, { websocketFriendly: true })]
-				: [{ handler: 'static_response', status_code: 503, headers: { 'Retry-After': ['10'] } }];
-	const rules = [...vpnRoutes(site.vpn), ...(site.rules ? ruleRoutes(site.rules) : [])];
+				? [ENCODE, proxyHandler(site.upstream, opts)]
+				: [UNAVAILABLE];
+	const rules = [
+		...vpnRoutes(site.vpn),
+		...(site.rules ? ruleRoutes(site.rules) : []),
+		...pathRoutes(site.paths ?? [], opts)
+	];
 	const handle = rules.length
 		? [{ handler: 'subroute', routes: [...rules, { handle: own }] }]
 		: own;
@@ -328,13 +404,22 @@ function canonicalRoutes(site: Site): Route[] {
 	}));
 }
 
-/** A certificate the panel got itself (wildcard), loaded from the files the agent wrote. */
+/** A certificate the panel keeps (a wildcard it got, one the owner uploaded), loaded from the files the agent wrote. */
 export type LoadedCert = { certificate: string; key: string };
 
 export function generateCaddyConfig(
 	panel: PanelSite,
 	sites: Site[],
-	loaded: readonly LoadedCert[] = []
+	loaded: readonly LoadedCert[] = [],
+	{
+		trusted = [],
+		uploaded = () => false
+	}: {
+		/** Addresses of the proxies in front of this server. */
+		trusted?: readonly string[];
+		/** Whether one of the loaded certificates is the owner's for this name. */
+		uploaded?: (domain: string) => boolean;
+	} = {}
 ): Record<string, unknown> {
 	const active = sites.filter((s) => s.enabled);
 	const routes: Route[] = active.flatMap((s) => [...canonicalRoutes(s), siteRoute(s)]);
@@ -370,26 +455,35 @@ export function generateCaddyConfig(
 	];
 	const server: Record<string, unknown> = {
 		listen: anyTls ? [':80', ':443'] : [':80'],
+		// behind Cloudflare's proxy or a load balancer the connecting address is the proxy's; the
+		// visitor's is the last one the proxies added to X-Forwarded-For (rate limits, audit, allow
+		// lists). Strict: the chain is read from the end, so what a visitor wrote in front of it is
+		// never taken for the truth, also not a CF-Connecting-IP passed on by another proxy
+		...(trusted.length
+			? {
+					trusted_proxies: { source: 'static', ranges: trusted },
+					client_ip_headers: ['X-Forwarded-For'],
+					trusted_proxies_strict: 1
+				}
+			: {}),
 		routes,
-		logs: { default_logger_name: 'access' },
-		// behind Cloudflare's proxy the connecting address is Cloudflare's: the visitor's is in its
-		// header, believed only from Cloudflare's published ranges (rate limits, audit, allow lists)
-		trusted_proxies: { source: 'static', ranges: [...CLOUDFLARE_RANGES] },
-		client_ip_headers: ['CF-Connecting-IP']
+		logs: { default_logger_name: 'access' }
 	};
 	// a wildcard name needs the DNS challenge, which Caddy cannot do here: the panel gets its
-	// certificate (loaded below); Caddy serves it over HTTPS but never orders one itself
-	const wildcards = [
-		...new Set(
-			active
+	// certificate (loaded below), as it does one the owner uploaded; Caddy serves it over HTTPS but
+	// never orders one itself
+	const loadedNames = [
+		...new Set([
+			...(panel.domain && panel.tls && uploaded(panel.domain) ? [panel.domain] : []),
+			...active
 				.filter((s) => s.tls === 'auto')
-				.flatMap((s) => s.domains.filter((d) => d.startsWith('*.') || s.ownCert))
-		)
+				.flatMap((s) => s.domains.filter((d) => d.startsWith('*.') || s.ownCert || uploaded(d)))
+		])
 	];
-	if (skip.length || wildcards.length)
+	if (skip.length || loadedNames.length)
 		server.automatic_https = {
 			...(skip.length ? { skip } : {}),
-			...(wildcards.length ? { skip_certificates: wildcards } : {})
+			...(loadedNames.length ? { skip_certificates: loadedNames } : {})
 		};
 	const apps: Record<string, unknown> = { http: { servers: { atc: server } } };
 	if (loaded.length)

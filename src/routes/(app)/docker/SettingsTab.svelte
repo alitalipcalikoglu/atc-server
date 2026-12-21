@@ -4,7 +4,8 @@
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import type { ActiveDocker } from '#lib/docker.js';
+	import type { ActiveDocker, RegistryAccountView } from '#lib/docker.js';
+	import RegistriesCard from './RegistriesCard.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
@@ -15,7 +16,15 @@
 		containers: { total: number; running: number };
 		images: number;
 	};
-	let { status, active = $bindable(null) }: { status: Status; active: ActiveDocker } = $props();
+	let {
+		status,
+		registries,
+		active = $bindable(null)
+	}: {
+		status: Status;
+		registries: readonly RegistryAccountView[];
+		active: ActiveDocker;
+	} = $props();
 
 	const none = m.docker_value_none;
 	const items = $derived([
@@ -60,3 +69,5 @@
 		</SettingRow>
 	</SectionCard>
 </CardGrid>
+
+<RegistriesCard {registries} bind:active />
