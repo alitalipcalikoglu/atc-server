@@ -823,7 +823,7 @@
 	"files_compress": "Sıkıştır…",
 	"files_compress_selected": "{count} öğeyi sıkıştır…",
 	"processes_filter_label": "Süreç ara",
-	"files_search": "Ara…",
+	"files_search": "Klasörde ara…",
 	"files_row_menu": "{name} için işlemler",
 	"files_download": "İndir",
 	"files_download_named": "{name} dosyasını indir",

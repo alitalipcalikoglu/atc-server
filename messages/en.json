@@ -823,7 +823,7 @@
 	"files_compress": "Compress…",
 	"files_compress_selected": "Compress {count} items…",
 	"processes_filter_label": "Search processes",
-	"files_search": "Search…",
+	"files_search": "Search this folder…",
 	"files_row_menu": "Actions for {name}",
 	"files_download": "Download",
 	"files_download_named": "Download {name}",

@@ -449,7 +449,12 @@ ownTest(
 		const root = base(testInfo.project.name);
 		await put(page, `${root}/docs/ozel-arama-hedefi.txt`, 'x');
 		await page.goto(dirUrl(root));
-		await page.getByRole('button', { name: 'Ara…' }).click();
+		// regression: the panel's search and the folder's had one name, so neither could be told apart
+		// (on a phone the panel's sits in the closed menu)
+		await expect(page.getByRole('button', { name: 'Ara…', exact: true })).toHaveCount(
+			testInfo.project.name === 'phone' ? 0 : 1
+		);
+		await page.getByRole('button', { name: 'Klasörde ara…' }).click();
 		const dialog = inner(page);
 		await dialog.getByLabel('Aranacak ad').fill('ozel-arama');
 		await dialog.getByRole('button', { name: 'Ara', exact: true }).click();
@@ -460,7 +465,7 @@ ownTest(
 		await expect(editor.getByRole('heading', { name: 'ozel-arama-hedefi.txt' })).toBeVisible();
 		await page.keyboard.press('Escape');
 		await expect(editor).toBeHidden();
-		await page.getByRole('button', { name: 'Ara…' }).click();
+		await page.getByRole('button', { name: 'Klasörde ara…' }).click();
 		await inner(page).getByLabel('Aranacak ad').fill('yok-boyle-bir-sey');
 		await inner(page).getByRole('button', { name: 'Ara', exact: true }).click();
 		await expect(inner(page)).toContainText('Eşleşen öğe yok.');
@@ -478,7 +483,7 @@ ownTest('the layout holds at the project width', { tag: '@phone' }, async ({ own
 		await expect(page.getByRole('columnheader', { name: 'Sahip' })).toBeHidden();
 		await expect(page.getByRole('columnheader', { name: 'İzinler' })).toBeHidden();
 		const toolbar = await page.getByRole('button', { name: 'Yükle…' }).boundingBox();
-		const more = await page.getByRole('button', { name: 'Ara…' }).boundingBox();
+		const more = await page.getByRole('button', { name: 'Klasörde ara…' }).boundingBox();
 		expect(more!.y + more!.height - toolbar!.y).toBeLessThan(2 * 44 + 16);
 		const heights = await page
 			.getByRole('button', { name: /için işlemler$/ })
