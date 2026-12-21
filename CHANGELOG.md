@@ -8,6 +8,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Eklenenler
 
+- Yedekler › Plan › Yedek sırasında durdurma: kart artık yalnızca seçilenleri gösteriyor (özet satırı, ad ve tür, satırdan "Listeden çıkar"; 10'dan fazlasında arama, 50'den fazlasında kaydırdıkça devamı). Yenileri "Ekle…" penceresinden seçiliyor: arama ve tür süzgeci sunucuda çalışıyor, liste 100'er satırla geliyor, aramalar arasında işaretler korunuyor ve seçilenler tek istekle ekleniyor. Yüzlerce uygulama, yığın ve kapsayıcı olan sunucuda sayfa artık yüzlerce anahtar satırı göstermiyor.
 - Güvenlik › fail2ban: yasaklı IP'ler tablosunda arama (IP ya da jail; adres çubuğunda kalır) ve sayfalı yükleme. Liste 100'er adresle gelir, aşağı kaydırdıkça devamı yüklenir; binlerce yasaklı adres olan bir sunucuda sayfa artık bütün listeyi bir kerede taşımıyor.
 - Cloudflare proxy'si arkasındaki panel ve siteler ziyaretçinin gerçek adresini görüyor: Caddy, yalnızca Cloudflare'in yayımladığı adreslerden gelen isteklerde `CF-Connecting-IP` başlığına güveniyor. Giriş denemesi sınırları, denetim günlüğü, oturumlar ve IP izin listeleri bu adresle çalışıyor; başka yerden gönderilen bu başlık yok sayılıyor.
 - Site silinirken, DNS sağlayıcı bağlıysa "Bu sunucuyu gösteren DNS kayıtlarını da sil" seçeneği çıkıyor (kapalı gelir; hem siteler listesinde hem sitenin Ayarlar sekmesinde). Yalnızca sitenin alan adlarının bu sunucunun adresini gösteren A ve AAAA kayıtları silinir; başka adresi gösteren kayıtlara ve takma adlara dokunulmaz. Silinen ve silinemeyen kayıtlar bildirilir.
@@ -15,6 +16,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Düzeltilenler
 
+- Yedek sırasında durdurulacaklardan biri (uygulama, yığın ya da kapsayıcı) silindiğinde plandan bir sonraki değişiklikte sessizce düşüyordu. Artık listede "Bulunamadı" etiketiyle kalıyor ve elle çıkarılıyor.
+- Yedekler › Plan › Kapsam: "Yedeklenen Docker yığınları" ve "Yedeklenen veritabanları" bütün adları tek paragrafta yazıyordu; artık ilk 10 ad ve kaç tane daha olduğu yazıyor.
 - DNS'te yönlendirme yapılamadığında nedeni Türkçe panelde İngilizce yazıyordu (ör. alan adı bağlı Cloudflare hesabında yoksa). Artık "… alan adı bağlı DNS hesabında değil; kaydı alan adının DNS sağlayıcısında kendiniz açın." gibi panelin dilinde yazıyor.
 
 ## [1.38.0] - 2026-12-21

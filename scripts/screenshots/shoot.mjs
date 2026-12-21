@@ -85,6 +85,7 @@ const SHOTS = [
 	['yedekler', 'Yedekler', '/backups'],
 	['yedekler-anlik-goruntuler', 'Yedekler › Anlık görüntüler', '/backups?tab=snapshots'],
 	['yedekler-plan', 'Yedekler › Plan', '/backups?tab=plan'],
+	['yedekler-durdurulacak-ekle', 'Yedekler › Durdurulacakları ekle', '/backups?tab=plan', 'Ekle…'],
 	['yedekler-icindekiler', 'Yedeğin içindekiler', 'contents?tab=site'],
 	['yedekler-butun-sunucu', 'Yedekten bütün sunucuyu geri yükleme', 'contents'],
 	['yedekler-geri-yukle', 'Yedekten geri yükleme', 'contents?tab=site', 'Geri yükle…'],

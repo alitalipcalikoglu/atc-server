@@ -30,7 +30,13 @@
 
 {#if more}
 	<div bind:this={end} class="flex justify-center pt-3" data-testid="load-more">
-		<LoadingButton variant="secondary" class="tap" loading={busy} onclick={() => void next()}>
+		<LoadingButton
+			type="button"
+			variant="secondary"
+			class="tap"
+			loading={busy}
+			onclick={() => void next()}
+		>
 			{busy ? m.list_loading_more() : m.list_load_more()}
 		</LoadingButton>
 	</div>

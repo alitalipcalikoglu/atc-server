@@ -3,6 +3,7 @@
 import type { Tone } from '#lib/components/app/tone.js';
 import * as m from '#lib/paraglide/messages.js';
 import { track } from '#lib/loading.svelte.js';
+import { matchesQuery } from '#lib/filter.js';
 
 export const BACKUP_TABS = ['overview', 'snapshots', 'plan', 'repository'] as const;
 export type BackupTab = (typeof BACKUP_TABS)[number];
@@ -280,3 +281,54 @@ export async function fetchRunLog(runId: number): Promise<string> {
 
 /** Longest stop of an app or a stack while a backup copies it. */
 export const PAUSE_LIMIT_MINUTES = 10;
+
+// ---- what stops during a backup ------------------------------------------------------------------
+export const PAUSE_KINDS = ['app', 'stack', 'container'] as const;
+export type PauseKind = (typeof PAUSE_KINDS)[number];
+export type PauseChoice = { target: string; kind: PauseKind; name: string };
+/** Chosen in the plan; `gone`: deleted since, kept until removed so nothing vanishes unseen. */
+export type PauseChosen = PauseChoice & { gone: boolean };
+export type PausePage = {
+	items: PauseChoice[];
+	total: number;
+	next: number | null;
+	/** What can still be added, per kind, whatever the search. */
+	counts: Record<PauseKind, number>;
+};
+/** Choices per page in the add window: a server can run hundreds of containers. */
+export const PAUSE_PAGE = 100;
+
+/** The chosen targets in plan order, with what no longer exists marked. */
+export function pauseChosen(
+	choices: readonly PauseChoice[],
+	chosen: readonly string[]
+): PauseChosen[] {
+	const byTarget = new Map(choices.map((c) => [c.target, c]));
+	return chosen.map((target) => {
+		const found = byTarget.get(target);
+		if (found) return { ...found, gone: false };
+		const [kind, ...rest] = target.split(':');
+		return {
+			target,
+			kind: PAUSE_KINDS.find((k) => k === kind) ?? 'container',
+			name: rest.join(':') || target,
+			gone: true
+		};
+	});
+}
+
+/** A page of what can still be added: not chosen yet, matching the search and the kind. */
+export function pausePage(
+	choices: readonly PauseChoice[],
+	chosen: readonly string[],
+	{ q, kind, offset }: { q: string; kind: PauseKind | null; offset: number }
+): PausePage {
+	const taken = new Set(chosen);
+	const free = choices.filter((c) => !taken.has(c.target));
+	const counts = { app: 0, stack: 0, container: 0 };
+	for (const c of free) counts[c.kind]++;
+	const all = free.filter((c) => (!kind || c.kind === kind) && matchesQuery(q, c.name));
+	const items = all.slice(offset, offset + PAUSE_PAGE);
+	const end = offset + items.length;
+	return { items, total: all.length, next: end < all.length ? end : null, counts };
+}

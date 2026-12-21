@@ -9,6 +9,7 @@ import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { storeInstall } from '#lib/server/db/schema.js';
 import { getSetting } from '#lib/server/settings.js';
 import { pauseChoices } from '#lib/server/backup-pause.js';
+import { pauseChosen, type PauseChosen } from '#lib/backups.js';
 import { listStacks } from '#lib/server/stacks.js';
 import { Cached } from '#lib/server/cache.js';
 import {
@@ -109,6 +110,11 @@ export type RepoView = {
 	/** Size and snapshot count as restic measured them; null when that is unknown. */
 	stats: { size: number; snapshots: number; at: string } | null;
 };
+function pauseView(chosen: readonly string[]): BackupData['pause'] {
+	const choices = pauseChoices();
+	return { chosen: pauseChosen(choices, chosen), choices: choices.length };
+}
+
 export type BackupData = {
 	installed: boolean;
 	version: string | null;
@@ -120,7 +126,8 @@ export type BackupData = {
 	/** Stacks the Docker part takes; a store app by the name it was installed under. */
 	stacks: { name: string; store: string | null }[];
 	/** Plan: what can be stopped while it is copied. */
-	pausable: { target: string; kind: 'app' | 'stack' | 'container'; name: string; on: boolean }[];
+	/** What stops during a backup: the chosen ones, and how many there are to choose from. */
+	pause: { chosen: PauseChosen[]; choices: number };
 	/** Plan: how long the last stop was. */
 	downtime: { at: string; seconds: number } | null;
 	selection: { paths: string[]; exclude: string[] };
@@ -316,10 +323,7 @@ export async function loadBackups(
 		plan: planView(plan),
 		databases: listDatabaseNames(),
 		stacks: tab === 'plan' ? stackNames() : [],
-		pausable:
-			tab === 'plan'
-				? pauseChoices().map((c) => ({ ...c, on: plan.pause.includes(c.target) }))
-				: [],
+		pause: tab === 'plan' ? pauseView(plan.pause) : { chosen: [], choices: 0 },
 		downtime: (tab === 'plan' && getSetting('backup_downtime')) || null,
 		selection: filesSelection(plan, repos),
 		nextRuns: upcoming(plan.cron, tab === 'plan' ? 2 : 1),

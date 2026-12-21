@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+	pauseChosen,
+	pausePage,
 	backupIssues,
 	checkPresetCron,
 	checkPresetFor,
@@ -103,5 +105,31 @@ describe('backup helpers', () => {
 		).toEqual(['partial']);
 		expect(runKind('backup:stack:shop')).toEqual({ kind: 'backupStack', name: 'shop' });
 		expect(runTone('partial')).toBe('warn');
+	});
+});
+
+describe('what stops during a backup, for hundreds of choices', () => {
+	const choices = [
+		{ target: 'app:1', kind: 'app' as const, name: 'Shop' },
+		...Array.from({ length: 150 }, (_, i) => ({
+			target: `container:web-${i}`,
+			kind: 'container' as const,
+			name: `web-${i}`
+		}))
+	];
+	it('pages what is not chosen yet, by search and kind', () => {
+		const first = pausePage(choices, ['app:1'], { q: '', kind: null, offset: 0 });
+		expect(first.items).toHaveLength(100);
+		expect(first).toMatchObject({ total: 150, next: 100, counts: { app: 0, container: 150 } });
+		expect(pausePage(choices, [], { q: 'web-14', kind: null, offset: 0 }).total).toBe(11);
+		expect(pausePage(choices, [], { q: '', kind: 'app', offset: 0 }).items).toEqual([choices[0]]);
+		expect(pausePage(choices, [], { q: '', kind: null, offset: 100 }).next).toBeNull();
+	});
+	// regression: a chosen app that was deleted dropped off the plan unseen
+	it('keeps a chosen one that no longer exists, marked', () => {
+		expect(pauseChosen(choices, ['app:1', 'stack:gone'])).toEqual([
+			{ ...choices[0], gone: false },
+			{ target: 'stack:gone', kind: 'stack', name: 'gone', gone: true }
+		]);
 	});
 });

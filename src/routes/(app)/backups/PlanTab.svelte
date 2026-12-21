@@ -34,6 +34,22 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
+	import XIcon from '@lucide/svelte/icons/x';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
+	import AddButton from '#lib/components/app/AddButton.svelte';
+	import LoadMore from '#lib/components/app/LoadMore.svelte';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import RowIconButton from '#lib/components/app/RowIconButton.svelte';
+	import SearchField from '#lib/components/app/SearchField.svelte';
+	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
+	import { RowActions } from '#lib/row-actions.svelte.js';
+	import { matchesQuery } from '#lib/filter.js';
+	import { shortList } from '#lib/short-list.js';
+	import type { PauseChosen } from '#lib/backups.js';
+	import PauseAddDialog from './PauseAddDialog.svelte';
+	import { pauseKindLabel } from './pause-labels.js';
+	/** Chosen rows shown at once; more with the list's end. */
+	const PAUSE_LIST_STEP = 50;
 
 	let { data }: { data: BackupData } = $props();
 
@@ -110,13 +126,42 @@
 		{ flag: 'includeDocker', label: m.backup_src_docker, desc: m.backup_src_docker_desc }
 	];
 	const flagValue = (p: PlanView, f: (typeof flags)[number]['flag']): boolean => p[f];
-	const kindLabels: Record<BackupData['pausable'][number]['kind'], () => string> = {
-		app: m.backup_pause_app,
-		stack: m.backup_pause_stack,
-		container: m.backup_pause_container
-	};
+	// what stops during a backup: the chosen ones only; the add window searches the rest
+	let adding = $state(false);
+	let pauseQuery = $state('');
+	let pauseShown = $state(PAUSE_LIST_STEP);
+	const verbs = new RowActions();
+	const chosen = $derived(data.pause.chosen);
+	const chosenMatch = $derived(
+		chosen.filter((c) => matchesQuery(pauseQuery, c.name, pauseKindLabel(c.kind)))
+	);
+	const pauseSummary = $derived.by(() => {
+		const n = (k: PauseChosen['kind']) => chosen.filter((c) => c.kind === k).length;
+		return m.backup_pause_summary({
+			apps: n('app'),
+			stacks: n('stack'),
+			containers: n('container'),
+			choices: data.pause.choices
+		});
+	});
+	const takeOff = (c: PauseChosen): void =>
+		void verbs.run(
+			'planPause',
+			{ target: c.target, value: 'false' },
+			() => m.backup_pause_off({ name: c.name }),
+			{ key: c.target }
+		);
 	const names = $derived(data.databases.map((d) => d.name));
 </script>
+
+{#snippet pauseName(c: PauseChosen)}
+	<span class="flex min-w-0 flex-wrap items-center gap-2">
+		<span class="min-w-0 break-words">{c.name}</span>
+		{#if c.gone}<StatusBadge tone="warn" text={m.backup_pause_gone()} />{/if}
+	</span>
+{/snippet}
+
+<PauseAddDialog bind:open={adding} />
 
 <CardGrid>
 	<SectionCard
@@ -220,7 +265,7 @@
 						label: m.backup_selection_databases(),
 						value: plan.includeDatabases
 							? names.length > 0
-								? names.join(', ')
+								? shortList(names)
 								: m.backup_selection_none()
 							: m.backup_selection_off()
 					},
@@ -228,13 +273,13 @@
 						label: m.backup_selection_stacks(),
 						value: plan.includeDocker
 							? data.stacks.length > 0
-								? data.stacks
-										.map((s) =>
+								? shortList(
+										data.stacks.map((s) =>
 											s.store
 												? m.backup_selection_store_app({ name: s.store, stack: s.name })
 												: s.name
 										)
-										.join(', ')
+									)
 								: m.backup_selection_stacks_none()
 							: m.backup_selection_off()
 					},
@@ -253,22 +298,61 @@
 		description={m.backup_pause_desc({ minutes: PAUSE_LIMIT_MINUTES })}
 		layout="rows"
 	>
-		{#if data.pausable.length === 0}
+		{#snippet tools()}
+			{#if chosen.length > 10}
+				<SearchField
+					id="pause-chosen-search"
+					label={m.backup_pause_search()}
+					count={chosen.length}
+					bind:value={pauseQuery}
+				/>
+			{/if}
+			<RefreshButton scope="backups" />
+			{#if data.pause.choices > 0}
+				<AddButton label={m.backup_pause_add()} onclick={() => (adding = true)} />
+			{/if}
+		{/snippet}
+		{#if data.pause.choices === 0 && chosen.length === 0}
 			<EmptyState title={m.backup_pause_none()} description={m.backup_pause_none_desc()} />
-		{/if}
-		{#each data.pausable as p (p.target)}
-			<SwitchRow
-				label={p.name}
-				description={kindLabels[p.kind]()}
-				checked={p.on}
-				live={{
-					action: 'planPause',
-					fields: (on) => ({ target: p.target, value: String(on) }),
-					done: (on) =>
-						on ? m.backup_pause_on({ name: p.name }) : m.backup_pause_off({ name: p.name })
+		{:else}
+			<div class="px-4 py-3" data-testid="pause-summary"><Muted>{pauseSummary}</Muted></div>
+			<RecordTable
+				label={m.backup_pause_title()}
+				testid="pause-chosen"
+				items={chosenMatch.slice(0, pauseShown)}
+				empty={{
+					title: m.backup_pause_chosen_empty(),
+					description: m.backup_pause_chosen_empty_desc()
+				}}
+				rowKey={(c: PauseChosen) => c.target}
+				row={(c: PauseChosen) => ({ 'data-testid': 'pause-row', 'data-target': c.target })}
+				columns={[
+					{ label: m.backup_pause_col_name(), main: true, wrap: true, cell: pauseName },
+					{
+						label: m.backup_pause_col_kind(),
+						hideBelow: 'sm',
+						text: (c: PauseChosen) => pauseKindLabel(c.kind)
+					}
+				]}
+			>
+				{#snippet actions(c: PauseChosen)}
+					<RowIconButton
+						icon={XIcon}
+						label={m.backup_pause_remove_label({ name: c.name })}
+						title={m.backup_pause_remove()}
+						disabled={verbs.busy(c.target)}
+						onclick={() => takeOff(c)}
+					/>
+				{/snippet}
+			</RecordTable>
+			<LoadMore
+				more={chosenMatch.length > pauseShown}
+				load={() => {
+					pauseShown += PAUSE_LIST_STEP;
+					return Promise.resolve();
 				}}
 			/>
-		{/each}
+		{/if}
 		{#if data.downtime}
 			<div class="px-4 py-3" data-testid="backup-downtime">
 				<Muted>

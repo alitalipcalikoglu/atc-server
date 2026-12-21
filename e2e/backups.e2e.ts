@@ -1,5 +1,5 @@
 import type { Page, TestInfo } from '@playwright/test';
-import { auditActions, noHorizontalOverflow } from './auth';
+import { auditActions, noHorizontalOverflow, withDb } from './auth';
 import { expect, ownTest, whenStill } from './fixtures';
 
 // The Backups page runs on the in-process fake restic (ATC_E2E_FAKE_STATS=1) that every test file and
@@ -725,29 +725,77 @@ ownTest('the repository dialog adds a remote disk with the disks page form', asy
 	await expect(row).toHaveCount(0);
 });
 
-// 1.36.0: what stops for a moment during a backup is chosen per app, stack and container
-ownTest('chooses what stops during a backup and keeps the choice', async ({ own }, t) => {
-	ownTest.skip(t.project.name !== 'desktop', 'one shared plan');
-	const { page } = own;
-	await page.goto('/backups?tab=plan');
-	const card = page
-		.locator('[data-slot=card]')
-		.filter({ has: page.getByRole('heading', { name: 'Yedek sırasında durdurma' }) });
-	await expect(card).toContainText('en çok');
-	const first = card.getByRole('switch').first();
-	await expect(first).toBeVisible();
-	const name = (await first.getAttribute('aria-label')) ?? '';
-	expect(name).not.toBe('');
-	await expect(first).not.toBeChecked();
-	await first.click();
-	await expect(page.getByText(`${name} yedek alınırken kısa süre durdurulacak.`)).toBeVisible();
-	await page.reload();
-	await expect(card.getByRole('switch', { name, exact: true })).toBeChecked();
-	await card.getByRole('switch', { name, exact: true }).click();
-	await expect(page.getByText(`${name} yedek alınırken çalışmaya devam edecek.`)).toBeVisible();
-	await page.reload();
-	await expect(card.getByRole('switch', { name, exact: true })).not.toBeChecked();
-});
+// 1.36.0: what stops for a moment during a backup is chosen per app, stack and container; 1.39.0:
+// the card lists the chosen ones only, the rest is searched in a window, a page at a time
+ownTest(
+	'chooses what stops during a backup among hundreds and keeps the choice',
+	async ({ own }, t) => {
+		ownTest.skip(t.project.name !== 'desktop', 'one shared plan');
+		const { page } = own;
+		const now = new Date().toISOString();
+		withDb((db) => {
+			const add = db.prepare(
+				'insert or ignore into stack (name, dir, created_at, updated_at) values (?, ?, ?, ?)'
+			);
+			for (let i = 0; i < 150; i++) {
+				const name = `e2e-pause-${String(i).padStart(3, '0')}`;
+				add.run(name, `/srv/stacks/${name}`, now, now);
+			}
+		});
+		try {
+			await page.goto('/backups?tab=plan');
+			const card = page
+				.locator('[data-slot=card]')
+				.filter({ has: page.getByRole('heading', { name: 'Yedek sırasında durdurma' }) });
+			await expect(card).toContainText('en çok');
+			await expect(card.getByTestId('pause-summary')).toContainText('0 yığın');
+
+			await card.getByRole('button', { name: 'Ekle…' }).click();
+			const dialog = page.getByRole('dialog');
+			const boxes = dialog.getByRole('checkbox');
+			await expect(boxes).toHaveCount(100);
+			await dialog.getByTestId('load-more').scrollIntoViewIfNeeded();
+			await expect(boxes).not.toHaveCount(100);
+			await dialog.getByText(/^Yığın \(/).click();
+			await dialog.getByLabel('Ad ara').fill('e2e-pause-14');
+			await expect(boxes).toHaveCount(10);
+			await dialog.getByLabel('e2e-pause-140 · Docker yığını').check();
+			await dialog.getByLabel('e2e-pause-141 · Docker yığını').check();
+			// the ticks stay through another search
+			await dialog.getByLabel('Ad ara').fill('e2e-pause-001');
+			await dialog.getByLabel('e2e-pause-001 · Docker yığını').check();
+			await expect(dialog).toContainText('3 öğe seçili.');
+			await dialog.getByRole('button', { name: '3 öğeyi ekle' }).click();
+			await expect(page.getByText('3 öğe yedek sırasında durdurulacaklara eklendi.')).toBeVisible();
+			await expect(card.getByTestId('pause-row')).toHaveCount(3);
+			await expect(card.getByTestId('pause-summary')).toContainText('3 yığın');
+
+			await page.reload();
+			const row = card.locator('[data-testid=pause-row][data-target="stack:e2e-pause-141"]');
+			await expect(row).toBeVisible();
+			await row.getByRole('button', { name: 'e2e-pause-141 listeden çıkar' }).click();
+			await expect(
+				page.getByText('e2e-pause-141 yedek alınırken çalışmaya devam edecek.')
+			).toBeVisible();
+			await expect(card.getByTestId('pause-row')).toHaveCount(2);
+
+			// one deleted meanwhile stays, marked, until it is taken off
+			withDb((db) => db.prepare("delete from stack where name = 'e2e-pause-001'").run());
+			await page.reload();
+			const gone = card.locator('[data-testid=pause-row][data-target="stack:e2e-pause-001"]');
+			await expect(gone).toContainText('Bulunamadı');
+			await gone.getByRole('button', { name: 'e2e-pause-001 listeden çıkar' }).click();
+			await expect(gone).toHaveCount(0);
+			await card
+				.locator('[data-testid=pause-row][data-target="stack:e2e-pause-140"]')
+				.getByRole('button', { name: 'e2e-pause-140 listeden çıkar' })
+				.click();
+			await expect(card.getByTestId('pause-row')).toHaveCount(0);
+		} finally {
+			withDb((db) => db.prepare("delete from stack where name like 'e2e-pause-%'").run());
+		}
+	}
+);
 
 ownTest('cleans up: schedule off, database deleted', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake host state');

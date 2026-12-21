@@ -291,6 +291,51 @@ export async function planFlagAction(event: RequestEvent): Promise<Outcome> {
 	);
 }
 
+const jsonOrNull = (text: string): unknown => {
+	try {
+		return JSON.parse(text) as unknown;
+	} catch {
+		return null;
+	}
+};
+
+/** Several at once from the add window: added to what stops during a backup, or taken off it. */
+export async function planPauseManyAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(
+		event.request,
+		// `q`: the window's search box, sent along with the form
+		z
+			.object({ targets: z.string().max(200_000), value: bool, q: z.string().max(100).optional() })
+			.strict()
+	);
+	const targets = z
+		.array(z.string().max(140))
+		.min(1)
+		.max(1000)
+		.safeParse(parsed.data ? jsonOrNull(parsed.data.targets) : null);
+	if (!parsed.data || !targets.success)
+		return invalid('planPauseMany', m.backup_pause_error_none());
+	const value = parsed.data.value;
+	const known = new Set(pauseChoices().map((c) => c.target));
+	const asked = new Set(targets.data);
+	if (value && targets.data.some((t) => !known.has(t)))
+		return invalid('planPauseMany', m.backup_error_invalid());
+	return guarded(
+		event,
+		AREA,
+		'plan.pause',
+		`${asked.size}`,
+		() => {
+			const plan = getPlan();
+			const kept = plan.pause.filter((t) => !asked.has(t));
+			setPlan({ ...plan, pause: value ? [...kept, ...asked] : kept });
+			return { count: asked.size };
+		},
+		{ value, targets: [...asked] }
+	);
+}
+
 /** One app, stack or container that is stopped while it is copied, or no longer. */
 export async function planPauseAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
@@ -309,8 +354,8 @@ export async function planPauseAction(event: RequestEvent): Promise<Outcome> {
 		target,
 		() => {
 			const plan = getPlan();
-			// what was deleted meanwhile leaves the list with the next change
-			const pause = plan.pause.filter((t) => t !== target && known.has(t));
+			// what was deleted meanwhile stays, marked, until it is taken off itself
+			const pause = plan.pause.filter((t) => t !== target);
 			setPlan({ ...plan, pause: value ? [...pause, target] : pause });
 			return {};
 		},
