@@ -46,6 +46,18 @@
 
 ![Siteler › Yeni site](siteler-yeni.webp)
 
+## Siteler › Sertifikalar
+
+![Siteler › Sertifikalar](siteler-sertifikalar.webp)
+
+## Siteler › Kendi sertifikanızı yükleyin
+
+![Siteler › Kendi sertifikanızı yükleyin](siteler-sertifika-yukle.webp)
+
+## Siteler › Ön vekil
+
+![Siteler › Ön vekil](siteler-on-vekil.webp)
+
 ## Uygulamalar
 
 ![Uygulamalar](uygulamalar.webp)
@@ -105,6 +117,14 @@
 ## Docker › Yığın oluştur
 
 ![Docker › Yığın oluştur](docker-yigin-olustur.webp)
+
+## Docker › Ayarlar
+
+![Docker › Ayarlar](docker-ayarlar.webp)
+
+## Docker › Depo hesabı ekle
+
+![Docker › Depo hesabı ekle](docker-depo-hesabi-ekle.webp)
 
 ## Uygulama mağazası
 
