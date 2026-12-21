@@ -196,3 +196,10 @@ test('README and KURULUM list the keys install.sh is checked with, and the check
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+// regression: a second run of the release workflow replaced the files of a published release
+test('the release workflow never replaces the files of a published release', () => {
+	const flow = readFileSync(join(root, '.github/workflows/release.yml'), 'utf8');
+	assert.doesNotMatch(flow, /--clobber/);
+	assert.doesNotMatch(flow, /gh release upload/);
+});

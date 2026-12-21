@@ -73,8 +73,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # a published release is never changed: a second run only checks that every file is there
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+            have=$(gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[].name' | sort)
+            want=$(ls dist | sort)
+            if [ "$have" = "$want" ]; then echo "$GITHUB_REF_NAME is already published"; exit 0; fi
+            echo "$GITHUB_REF_NAME exists with other files; a published release is not replaced"
+            exit 1
           else
             gh release create "$GITHUB_REF_NAME" dist/* --title "ATC Server ${{ steps.v.outputs.version }}" --notes-file "$RUNNER_TEMP/notes.md"
           fi
