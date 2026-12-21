@@ -2,6 +2,12 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.43.1] - 2026-12-21
+
+### Değişenler
+
+- Ana ekrana eklenen iPhone uygulamasında menünün son satırı (dil, tema, çıkış) ekranın altına, ana ekran çubuğunun hemen üstüne indi; altında boş bir şerit kalmıyor.
+
 ## [1.43.0] - 2026-12-21
 
 ### Eklenenler
