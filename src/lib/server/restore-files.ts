@@ -36,14 +36,6 @@ import {
 import * as m from '#lib/paraglide/messages.js';
 
 type Target = 'app' | 'site';
-const deploysOf = (kind: Target, id: string, db: Db) =>
-	db
-		.select()
-		.from(deploy)
-		.where(and(eq(deploy.targetKind, kind), eq(deploy.targetId, id)))
-		.all();
-
-/** Replaces the deploy records of a target; returns the step that puts the old ones back. */
 /**
  * The release records of an app or site become the backup's. The present ones are not deleted but
  * set aside under a name of their own (`deploysBack` brings them back), so the journal holds a name

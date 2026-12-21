@@ -79,7 +79,7 @@ describe('registry accounts', () => {
 	// review: when the agent took the list but its answer was lost, the panel went back to the old
 	// list and the agent kept the new one
 	it('hands the list over again after a failed change, and keeps a mark when it cannot', async () => {
-		await addRegistryAccount(login, db, { call: vi.fn().mockResolvedValue({ ok: true }) } as never);
+		await addRegistryAccount(login, db, { call: vi.fn().mockResolvedValue({ ok: true }) });
 		const handed: string[][] = [];
 		let lost = 1;
 		const call = vi.fn((op: string, params: unknown) => {
@@ -95,10 +95,10 @@ describe('registry accounts', () => {
 		expect(getSetting('registry_sync_due', db)).toBeUndefined();
 		// the agent away: the mark stays until a later hand-over works
 		const away = vi.fn().mockRejectedValue(new Error('agent away'));
-		await expect(removeRegistryAccount('ghcr.io', db, { call: away } as never)).rejects.toThrow();
+		await expect(removeRegistryAccount('ghcr.io', db, { call: away })).rejects.toThrow();
 		expect(getSetting('registry_sync_due', db)).toBe(true);
 		const back = vi.fn().mockResolvedValue({ ok: true });
-		await syncRegistriesIfDue(db, { call: back } as never);
+		await syncRegistriesIfDue(db, { call: back });
 		expect(back).toHaveBeenCalledWith(
 			'docker.registries.set',
 			{ accounts: [expect.objectContaining({ host: 'ghcr.io' })] },

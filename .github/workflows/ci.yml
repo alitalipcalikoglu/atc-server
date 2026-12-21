@@ -99,6 +99,45 @@ jobs:
       - name: Health
         run: bash scripts/wait-health.sh
 
+  # a server that missed both signing-key rotations: from a release before them, the panel's own
+  # update (install/update.sh of the installed release, as the agent runs it) walks through the
+  # releases in between to the newest one, each checked against the key it trusted at that step
+  upgrade-walk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Install a release from before the rotations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (umask 077 && printf '%s' "$GH_TOKEN" > "$RUNNER_TEMP/github-token")
+          git show v1.43.1:install.sh > "$RUNNER_TEMP/install-old.sh"
+          sudo bash "$RUNNER_TEMP/install-old.sh" --release v1.43.1 --repo "${{ github.repository }}" --token-file "$RUNNER_TEMP/github-token" --yes
+          rm -f "$RUNNER_TEMP/github-token"
+      - name: Update to the newest release through the ones in between
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --repo "${{ github.repository }}" --json tagName -q .tagName)
+          v=${tag#v}
+          base="https://github.com/${{ github.repository }}/releases/download/$tag/atc-server-$v.tar.gz"
+          hex=$(curl -fsSL --retry 3 "$base.sha256" | grep -oE '[0-9a-f]{64}' | head -1)
+          (umask 077 && printf 'Authorization: Bearer %s\n' "$GH_TOKEN" > "$RUNNER_TEMP/github-header")
+          sudo cp /opt/atc-server/current/install/update.sh "$RUNNER_TEMP/update.sh"
+          sudo bash "$RUNNER_TEMP/update.sh" --id walk --url "$base" --sha256 "$hex" --sig-url "$base.sig" \
+            --repo "${{ github.repository }}" --version "$v" --token-file "$RUNNER_TEMP/github-header" || true
+          rm -f "$RUNNER_TEMP/github-header"
+          sudo cat /var/log/atc-server/update-walk.log
+          test "$(sudo jq -r .status /run/atc-server/update-walk.json)" = done
+          test "$(jq -r .version /opt/atc-server/current/package.json)" = "$v"
+          # it went through at least one release in between: the walk itself ran
+          sudo grep -q '1\. adım:' /var/log/atc-server/update-walk.log
+      - name: Health
+        run: bash scripts/wait-health.sh
+
   # broken releases over this one: refused by the trial start, switched back after going live
   rollback:
     runs-on: ubuntu-24.04

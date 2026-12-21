@@ -2,6 +2,31 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.46.0] - 2026-12-21
+
+### Önemli
+
+- 1.45.0'daki uyarı genişliyor: 1.45.0'dan önce alınmış tek Docker yığını yedekleri ve sunucunun komut satırından alınmış panel yedekleri de imaj deposu hesaplarının giriş bilgilerini açık hâlleriyle içerebilir. Bu yedekleri başka yerlere kopyaladıysanız ya da başkalarıyla paylaştıysanız, imaj deposu hesaplarının parolalarını veya erişim anahtarlarını depo tarafında değiştirin.
+
+### Düzeltilenler
+
+- Saklama politikası bir yedeğin parçalarını ayrı ayrı değerlendiriyordu; bir günün dosyaları bir yedekten, veritabanları başka bir yedekten kalabiliyordu. Artık her yedek bütün parçalarıyla birlikte tutuluyor ya da birlikte siliniyor. Güncelleyin.
+- Bazı dosyaları okunamayan ya da çalışırken kopyalanan bir veritabanı içeren yedek "başarılı" görünüyordu. Artık "uyarı" olarak görünüyor ve bildirim gidiyor.
+- Parça listesi depoya yazılamadığı hâlde yazılmış sayılabiliyordu; geri yüklemenin okuyamayacağı kadar uzun bir liste de yazılabiliyordu. Artık ikisinde de yedek "eksik" olarak bitiyor.
+- Parça listesi kaybolmuş bir yedekte geri yükleme, veritabanı ve Docker kopyalarını zamana bakarak tahmin ediyordu; başka bir yedeğin kopyası geri gelebilirdi. Artık geri yükleme duruyor ve nedenini söylüyor. Yedekler ekranı da bir Docker kopyasını yalnızca geri yüklemenin gerçekten geri getireceği yedekle birlikte sunuyor.
+- Geri yükleme yarıda kesilirse açılışta eski kapsayıcılar ve verileri, uygulamanın eski sürümünün süreçleri ve sürüm kayıtları geri gelmiyordu. Artık hepsi kendiliğinden geri geliyor.
+- Panel verisi geri yüklemesi geri alınırken bu arada başka bir yöneticinin eklediği kayıtlar da silinebiliyordu. Artık yalnızca geri yüklemenin yazdığı kayıtlar geri alınıyor.
+- Geri alma başarısız bir adımdan sonra kalan adımlara geçebiliyordu; açılıştaki geri alma, yerine geri konmuş eski bir klasörü silebiliyordu. Artık geri alma ilk başarısız adımda duruyor ve yalnızca geri yüklemenin kendi oluşturduğunu siliyor.
+- Panel adresi değişikliği geri alınamazsa hata yutuluyordu; aynı anda iki adres değişikliği birbirine karışabiliyordu. Artık değişiklikler sırayla yürüyor, geri alınamayan adım kullanıcıya bildiriliyor.
+- İmaj deposu hesapları kaydedilirken sunucuyla bağlantı koparsa panel ile sunucu farklı hesap listeleriyle kalabiliyordu. Artık liste açılışta ve gece bakımında yeniden eşitleniyor.
+- Dosya düzenleyici, açıkken diskten silinen bir dosyayı kaydedince yeniden oluşturuyordu. Artık "dosya silindi" deniyor; kayıttan hemen önce sürüm bir kez daha denetleniyor.
+- Dosyalar penceresinde adında satır sonu olan dosyalar aramayı bozuyordu; bekleyen aramalar sınırsız birikiyordu. Artık aramalar doğru okunuyor, en çok 8 arama bekliyor ve iptal edilen arama kuyruktan çıkıyor.
+- Genel arama (Ctrl+K) bütün kayıtları okuyordu. Artık yalnızca gereken sütunları okuyor ve kayıtları veritabanında süzüyor.
+
+### Güvenlik
+
+- Geliştirme araçlarının kullandığı eski bir bağımlılık güncellendi; `npm audit` uyarısı kalmadı. Kurulu sunucuları etkilemiyordu.
+
 ## [1.45.0] - 2026-12-21
 
 ### Önemli
