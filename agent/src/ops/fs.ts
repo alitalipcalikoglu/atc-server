@@ -117,7 +117,11 @@ async function entry(path: string): Promise<FsEntry> {
 	};
 }
 
-defineOp('fs.stat', ({ path }) => entry(path));
+defineOp('fs.stat', async ({ path }) => {
+	const e = await entry(path);
+	const st = await lstat(path, { bigint: true }).catch(() => null);
+	return st ? { ...e, id: `${st.dev}:${st.ino}` } : e;
+});
 
 const LIST_STAT_PARALLEL = 16;
 

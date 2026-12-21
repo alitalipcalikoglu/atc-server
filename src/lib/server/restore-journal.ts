@@ -10,9 +10,13 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { onDisk } from '#lib/server/db/durable.js';
 import { app, database, site, stack, storeInstall, storeTemplate } from '#lib/server/db/schema.js';
 import { getDatabase, provisionDatabase } from '#lib/server/databases.js';
-import { removeProcesses } from '#lib/server/apps.js';
+import { getApp, removeProcesses } from '#lib/server/apps.js';
 import { untilDone } from '#lib/server/jobs.js';
-import { putPartBack } from '#lib/server/restore-panel.js';
+import { defaultRunners, type Runners } from '#lib/server/deploy-jobs.js';
+import { putDockerBack } from '#lib/server/restore-docker.js';
+import { deploysBack } from '#lib/server/restore-files.js';
+import { putPartBack, putRowsBack } from '#lib/server/restore-panel.js';
+import * as m from '#lib/paraglide/messages.js';
 import { STACK_FILE } from '#lib/server/stacks.js';
 import { log } from '#lib/server/log.js';
 import { notify } from '#lib/server/notify/events.js';
@@ -36,13 +40,10 @@ export function restoreJournal(
 ): UndoJournal & { end: () => Promise<void>; keep: () => void } {
 	const startedAt = now().toISOString();
 	live = startedAt;
-	let flushed: Promise<void> = Promise.resolve();
 	return {
-		save: (steps: JournalStep[]) => {
-			setSetting('restore_journal', { item, startedAt, steps }, db);
-			flushed = onDisk(db);
-		},
-		saved: () => flushed,
+		// written in the caller's transaction when there is one; on the disk only once it ended
+		save: (steps: JournalStep[]) => setSetting('restore_journal', { item, startedAt, steps }, db),
+		saved: () => onDisk(db),
 		/**
 		 * Over: the journal goes, and it is on the disk that it went before anything it named is
 		 * cleaned up. A journal that came back after a power cut would take a finished restore back.
@@ -61,10 +62,21 @@ export function restoreJournal(
 
 const TABLES = { site, app, database } as const;
 
-type Deps = { db?: Db; agent?: AgentLike; caddy?: (db: Db) => Promise<unknown> };
+type Deps = {
+	db?: Db;
+	agent?: AgentLike;
+	caddy?: (db: Db) => Promise<unknown>;
+	runners?: Runners;
+};
 
 /** One step taken back; each is safe to run again (a second start after a cut first one). */
-async function takeBack(step: JournalStep, a: AgentLike, db: Db): Promise<void> {
+export async function takeBack(
+	step: JournalStep,
+	a: AgentLike,
+	db: Db,
+	emit: (line: string) => void = (line) => log.info({ line }, 'restore: taking back'),
+	runners: Runners = defaultRunners
+): Promise<void> {
 	switch (step.op) {
 		case 'rename':
 			// already back, or never moved
@@ -73,14 +85,25 @@ async function takeBack(step: JournalStep, a: AgentLike, db: Db): Promise<void> 
 			if (await exists(a, step.to)) throw new Error(`${step.to} is there and so is ${step.from}`);
 			await a.call('fs.rename', { from: step.from, to: step.to, overwrite: false });
 			return;
-		case 'remove':
-			if (await exists(a, step.path))
-				await a.call(
-					'fs.delete',
-					{ paths: [step.path], recursive: true },
-					{ timeoutMs: UNLIMITED_MS }
-				);
+		case 'remove': {
+			// the only copy of data that still waits to go back: nothing goes before it did
+			for (const keep of step.keepWhile ?? [])
+				if (await exists(a, keep)) throw new Error(m.restore_error_kept({ path: keep }));
+			const there = await a
+				.call('fs.stat', { path: step.path }, { timeoutMs: 20_000 })
+				.catch((e: unknown) => (gone(e), null));
+			if (!there) return;
+			// what is at the path now is not what the restore made (the old one came back in its place
+			// before the panel ended): it stays
+			if (step.id && there.id && there.id !== step.id)
+				throw new Error(m.restore_error_not_ours({ path: step.path }));
+			await a.call(
+				'fs.delete',
+				{ paths: [step.path], recursive: true },
+				{ timeoutMs: UNLIMITED_MS }
+			);
 			return;
+		}
 		case 'row': {
 			const table = TABLES[step.table];
 			const before = step.before;
@@ -99,7 +122,26 @@ async function takeBack(step: JournalStep, a: AgentLike, db: Db): Promise<void> 
 			return;
 		}
 		case 'panel':
-			return putPartBack(step.part, step.tables, step.settings, db);
+			if (step.rows || step.changed)
+				return putRowsBack(step.part, step.rows ?? [], step.changed ?? [], db);
+			// written before 1.46.0: the whole part as it was
+			return putPartBack(step.part, step.tables ?? [], step.settings ?? [], db);
+		case 'deploys':
+			return deploysBack(step.kind, step.id, step.aside, db);
+		case 'app-start': {
+			// the record is the old one again by now (its step ran before this one)
+			const row = getApp(step.app, db);
+			if (!row) return;
+			const r = await runners.app(
+				row,
+				{ kind: 'rollback', actor: 'restore', releaseDir: step.release },
+				emit
+			);
+			if (r.status !== 'ok') throw new Error(r.error ?? r.status);
+			return;
+		}
+		case 'docker-back':
+			return putDockerBack(step, { a, emit });
 		case 'delete': {
 			const [table, key] = DELETABLE[step.table];
 			db.delete(table).where(eq(key, step.key)).run();
@@ -206,7 +248,7 @@ async function takeBackJournal({
 			continue;
 		}
 		try {
-			await takeBack(step, a, db);
+			await takeBack(step, a, db, undefined, deps.runners);
 		} catch (err) {
 			log.error({ err, step }, 'restore: a step could not be taken back');
 			failed.push(`${step.label}: ${err instanceof Error ? err.message : String(err)}`);

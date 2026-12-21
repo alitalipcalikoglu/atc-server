@@ -1,5 +1,6 @@
 // Databases, stacks and single containers out of an opened backup. Data is prepared first, then the
 // old container goes and its volumes are set aside; they are deleted only once the new one answers.
+import type { JournalStep } from '#lib/server/undo-steps.js';
 import { dirname } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { COMPOSE_LABEL, SERVICE_LABEL } from '#lib/docker.js';
@@ -40,6 +41,7 @@ import { follow } from '#lib/server/jobs.js';
 import {
 	bringFolder,
 	exists,
+	idOf,
 	remove,
 	setAside,
 	wholeSqlite,
@@ -74,7 +76,7 @@ async function until(what: string, test: () => Promise<boolean>, ms = 1000): Pro
 }
 
 /** Stops a container before it goes, so that a database closes its files. */
-async function takeAway(ctx: RestoreContext, name: string): Promise<void> {
+async function takeAway(ctx: DockerCtx, name: string): Promise<void> {
 	for (const action of ['stop', 'remove'] as const)
 		await ctx.a
 			.call('docker.container.action', { id: name, action, timeoutSec: 60 }, { timeoutMs: 180_000 })
@@ -120,7 +122,7 @@ export async function restoreDatabaseItem(ctx: RestoreContext, id: string): Prom
 	const path = `${DUMPS_DIR()}/${id}/restore-${stamp}${filename.slice(filename.lastIndexOf('.'))}`;
 	await a.call('fs.mkdir', { path: `${DUMPS_DIR()}/${id}` }).catch(() => undefined);
 	const dropDump = () => remove(a, path).catch(() => undefined);
-	undo.add('temporary dump', { run: dropDump, step: { op: 'remove', path } });
+	await undo.add('temporary dump', { op: 'remove', path });
 	ctx.finish.push(dropDump);
 	const snapshot = withTags(ctx.snapshots, dbTag(id))!.id;
 	emit(`-- dump ${snapshot.slice(0, 8)}`);
@@ -134,10 +136,9 @@ export async function restoreDatabaseItem(ctx: RestoreContext, id: string): Prom
 		a.call('docker.volume.remove', { name }, { timeoutMs: 60_000 }).catch(() => undefined);
 	if (current) {
 		// after the record below is the old one again
-		undo.add('old database', {
-			run: () => follow(provisionDatabase(current, { agent: a }), emit),
-			step: { op: 'db-provision', id }
-		});
+		await undo.add('old database', { op: 'db-provision', id }, () =>
+			follow(provisionDatabase(current, { agent: a }), emit)
+		);
 		emit(`-- stop ${current.containerName}`);
 		await takeAway(ctx, current.containerName);
 		if (current.volume !== row.volume) ctx.finish.push(() => dropVolume(current.volume));
@@ -148,19 +149,20 @@ export async function restoreDatabaseItem(ctx: RestoreContext, id: string): Prom
 		update: (r: DatabaseRow) => void db.update(database).set(r).where(eq(database.id, r.id)).run(),
 		remove: (key: string) => void db.delete(database).where(eq(database.id, key)).run()
 	};
-	putRow(undo, 'record', write, current, row);
-	undo.add('new database', {
-		run: async () => {
-			await takeAway(ctx, row.containerName);
-			await dropVolume(row.volume);
-		},
+	await putRow(undo, 'record', write, current, row);
+	await undo.add(
+		'new database',
 		// the volume of the one in use never: a new one only when that one was taken
-		step: {
+		{
 			op: 'container-remove',
 			name: row.containerName,
 			...(current?.volume === row.volume ? {} : { volume: row.volume })
+		},
+		async () => {
+			await takeAway(ctx, row.containerName);
+			await dropVolume(row.volume);
 		}
-	});
+	);
 	await follow(provisionDatabase(row, { agent: a }), emit);
 	emit('-- load');
 	const dump = {
@@ -186,6 +188,8 @@ export function archivedSources(archive: Pick<Archive, 'db' | 'reveal'>): Docker
 type Definition =
 	| { kind: 'stack'; name: string; dir: string }
 	| { kind: 'container'; name: string; spec: ContainerCreateInput };
+/** What the Docker steps need of a restore: also what the panel's start has. */
+type DockerCtx = Pick<RestoreContext, 'a' | 'emit'>;
 
 export function dockerBlocked(
 	source: DockerSource,
@@ -212,7 +216,7 @@ export function dockerBlocked(
 }
 
 const compose = (
-	ctx: RestoreContext,
+	ctx: DockerCtx,
 	d: { name: string; dir: string },
 	verb: 'up' | 'create' | 'down'
 ) =>
@@ -224,7 +228,7 @@ const compose = (
 			onEvent: (_e, data) => ctx.emit(String((data as { line?: string }).line ?? ''))
 		}
 	);
-async function create(ctx: RestoreContext, d: Definition): Promise<void> {
+async function create(ctx: DockerCtx, d: Definition): Promise<void> {
 	if (d.kind === 'stack') return void (await compose(ctx, d, 'create'));
 	for (const name of new Set(['atc', ...d.spec.networks]))
 		await ctx.a.call('docker.network.ensure', { name }, { timeoutMs: 60_000 });
@@ -286,15 +290,15 @@ async function createPinned(ctx: RestoreContext, d: Definition, pins: ImagePins)
 }
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-const start = (ctx: RestoreContext, name: string) =>
+const start = (ctx: DockerCtx, name: string) =>
 	ctx.a.call(
 		'docker.container.action',
 		{ id: name, action: 'start', timeoutSec: 30 },
 		{ timeoutMs: 120_000 }
 	);
-const up = (ctx: RestoreContext, d: Definition) =>
+const up = (ctx: DockerCtx, d: Definition) =>
 	d.kind === 'stack' ? compose(ctx, d, 'up') : start(ctx, d.name);
-const down = (ctx: RestoreContext, d: Definition) =>
+const down = (ctx: DockerCtx, d: Definition) =>
 	d.kind === 'stack' ? compose(ctx, d, 'down') : takeAway(ctx, d.name);
 
 const containersOf = async (d: Pick<Definition, 'kind' | 'name'>) =>
@@ -302,7 +306,9 @@ const containersOf = async (d: Pick<Definition, 'kind' | 'name'>) =>
 		d.kind === 'stack' ? c.composeProject === d.name : c.name === d.name
 	);
 /** Volumes that belong to the definition on this server, by name. */
-async function volumesOf(source: DockerSource): Promise<Map<string, string>> {
+async function volumesOf(
+	source: Pick<DockerSource, 'name'> & { volumes: readonly { name: string }[] }
+): Promise<Map<string, string>> {
 	const names = new Set(source.volumes.map((v) => v.name));
 	return new Map(
 		(await listVolumes())
@@ -326,7 +332,7 @@ async function assertNotShared(
 }
 
 /** Puts a folder in place of what a volume holds. */
-async function fillVolume(ctx: RestoreContext, mountpoint: string, from: string): Promise<void> {
+async function fillVolume(ctx: DockerCtx, mountpoint: string, from: string): Promise<void> {
 	if (await exists(ctx.a, mountpoint)) await remove(ctx.a, mountpoint);
 	await ctx.a.call(
 		'fs.transfer',
@@ -350,10 +356,9 @@ async function freshFolder(
 	// a backup without any of it: the files that came with the stack's own folder are used
 	if (from !== null && !fill) return;
 	if (st) await setAside(ctx, folder);
-	undo.add(`remove ${folder}`, {
-		run: () => remove(a, folder).catch(() => undefined),
-		step: { op: 'remove', path: folder }
-	});
+	// what moves in keeps what it is: only that goes when the restore is taken back
+	const id = fill ? await idOf(a, from) : undefined;
+	await undo.add(`remove ${folder}`, { op: 'remove', path: folder, ...(id ? { id } : {}) });
 	if (fill) {
 		await a.call('fs.mkdir', { path: dirname(folder) }).catch(() => undefined);
 		await a.call('fs.transfer', { from, to: folder, move: true }, { timeoutMs: UNLIMITED_MS });
@@ -403,7 +408,8 @@ export const settledDown = (list: readonly Pick<DockerContainer, 'state' | 'stat
 /**
  * A stack installed from the store comes back as a store app: its record (answers re-encrypted for
  * this server) and, for an own template this server lacks, the template, so it stays updatable. A
- * record already here is kept; the site made at install is linked only while it exists.
+ * record already here is kept; the site made at install is linked only while it exists. The steps
+ * that take them back are written in the same transaction; the caller awaits `undo.saved()`.
  */
 export function putStoreLink(
 	ctx: Pick<RestoreContext, 'archive' | 'db' | 'undo'>,
@@ -412,31 +418,23 @@ export function putStoreLink(
 	const { archive, db, undo } = ctx;
 	const saved = archive.db.select().from(storeInstall).where(eq(storeInstall.stack, name)).get();
 	if (!saved || db.select().from(storeInstall).where(eq(storeInstall.stack, name)).get()) return;
-	if (saved.source === 'custom') {
-		const own = archive.db
-			.select()
-			.from(storeTemplate)
-			.where(eq(storeTemplate.id, saved.templateId))
-			.get();
+	const own =
+		saved.source === 'custom'
+			? archive.db.select().from(storeTemplate).where(eq(storeTemplate.id, saved.templateId)).get()
+			: undefined;
+	db.transaction((tx) => {
 		if (own) {
-			const added = db.insert(storeTemplate).values(own).onConflictDoNothing().run().changes;
-			if (added)
-				undo.add('record', {
-					run: () => db.delete(storeTemplate).where(eq(storeTemplate.id, own.id)).run(),
-					step: { op: 'delete', table: 'storeTemplate', key: own.id }
-				});
+			const added = tx.insert(storeTemplate).values(own).onConflictDoNothing().run().changes;
+			if (added) undo.write('record', { op: 'delete', table: 'storeTemplate', key: own.id });
 		}
-	}
-	const siteId =
-		saved.siteId && db.select().from(site).where(eq(site.id, saved.siteId)).get()
-			? saved.siteId
-			: null;
-	db.insert(storeInstall)
-		.values({ ...saved, siteId, valuesEnc: archive.secret(saved.valuesEnc) })
-		.run();
-	undo.add('record', {
-		run: () => db.delete(storeInstall).where(eq(storeInstall.stack, name)).run(),
-		step: { op: 'delete', table: 'storeInstall', key: name }
+		const siteId =
+			saved.siteId && tx.select().from(site).where(eq(site.id, saved.siteId)).get()
+				? saved.siteId
+				: null;
+		tx.insert(storeInstall)
+			.values({ ...saved, siteId, valuesEnc: archive.secret(saved.valuesEnc) })
+			.run();
+		undo.write('record', { op: 'delete', table: 'storeInstall', key: name });
 	});
 }
 
@@ -453,23 +451,22 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 			? { kind: 'stack', name, dir }
 			: { kind: 'container', name, spec: source.spec! };
 	const currentRow = db.select().from(stack).where(eq(stack.name, name)).get();
-	const putStack = () => {
+	const putStack = async () => {
 		const saved = archive.db.select().from(stack).where(eq(stack.name, name)).get();
 		const row: StackRow = saved ?? { name, dir, createdAt: stamp, updatedAt: stamp };
-		if (!currentRow) {
-			db.insert(stack)
-				.values({ ...row, dir })
-				.run();
-			undo.add('record', {
-				run: () => db.delete(stack).where(eq(stack.name, name)).run(),
-				step: { op: 'delete', table: 'stack', key: name }
+		if (!currentRow)
+			db.transaction((tx) => {
+				tx.insert(stack)
+					.values({ ...row, dir })
+					.run();
+				undo.write('record', { op: 'delete', table: 'stack', key: name });
 			});
-		}
 		putStoreLink(ctx, name);
+		await undo.saved();
 	};
 	if (fake()) {
 		if (source.kind === 'stack') {
-			putStack();
+			await putStack();
 			await follow(stackJob({ name, dir, createdAt: '', updatedAt: '' }, 'up'), emit);
 		}
 		return;
@@ -480,14 +477,16 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 	const anyPath = [...before.values()][0] ?? source.volumes[0]?.path;
 	const dockerRoot = anyPath?.split('/volumes/')[0] ?? '/var/lib/docker';
 	const work = `${dockerRoot}/atc-restore-${stamp}`;
-	await a.call('fs.mkdir', { path: work, mode: 0o700 });
-	// not undone before the old volumes are back: they wait in here
-	const aside = new Map<string, string>();
-	undo.add('temporary files', () => {
-		// the only copy of the old data: never deleted while a volume still misses it
-		if (aside.size > 0) throw new Error(m.restore_error_kept({ path: `${work}/before` }));
-		return remove(a, work);
+	// where each volume waits while the new one is made, named before anything moves: the panel's
+	// start finds every one of them, also when it ended in the middle of the moves
+	const aside = Object.fromEntries([...before.keys()].map((v) => [v, `${work}/before/${v}`]));
+	// the only copy of the old data: never deleted while a volume still waits in there
+	await undo.add('temporary files', {
+		op: 'remove',
+		path: work,
+		keepWhile: Object.values(aside)
 	});
+	await a.call('fs.mkdir', { path: work, mode: 0o700 });
 	ctx.finish.push(() => remove(a, work));
 	const tag = sourceTag(source);
 	const files = ctx.snapshots.find(
@@ -541,17 +540,13 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 			: there.length > 0
 				? { kind: 'container', name, spec: specOf(await inspectContainer(there[0].id)) }
 				: null;
-	undo.add('old containers', async () => {
-		for (const v of (await volumesOf(source)).keys())
-			if (aside.has(v) || !before.has(v)) await a.call('docker.volume.remove', { name: v });
-		if (old) await create(ctx, old);
-		const now = await volumesOf(source);
-		for (const [v, path] of aside) {
-			if (!now.has(v)) await a.call('docker.volume.create', { name: v });
-			await fillVolume(ctx, before.get(v)!, path);
-			aside.delete(v);
-		}
-		if (old) await up(ctx, old);
+	await undo.add('old containers', {
+		op: 'docker-back',
+		name: source.name,
+		volumes: source.volumes.map((v) => v.name),
+		before: Object.fromEntries(before),
+		aside,
+		old: old && (old.kind === 'stack' ? old : { ...old, spec: { ...old.spec } })
 	});
 	if (old) {
 		emit('-- stop');
@@ -560,16 +555,15 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 	await a.call('fs.mkdir', { path: `${work}/before`, mode: 0o700 });
 	for (const [v, path] of before) {
 		emit(`-- set aside volume ${v}`);
-		await a.call('fs.rename', { from: path, to: `${work}/before/${v}`, overwrite: false });
 		// from here on the data is there and nowhere else
-		aside.set(v, `${work}/before/${v}`);
+		await a.call('fs.rename', { from: path, to: aside[v], overwrite: false });
 		await a.call('docker.volume.remove', { name: v }, { timeoutMs: 60_000 });
 	}
 
 	// 3. the one from the backup
 	if (folder) {
 		await folder.put();
-		putStack();
+		await putStack();
 	}
 	for (const d of source.databases)
 		for (const f of d.folders ?? [])
@@ -577,13 +571,13 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 	// made by hand, not by the compose file: it has to be there before the services are
 	for (const v of source.volumes)
 		if (v.external) await a.call('docker.volume.create', { name: v.name }, { timeoutMs: 60_000 });
-	undo.add('new containers', {
-		run: () => down(ctx, next),
-		step:
-			next.kind === 'stack'
-				? { op: 'compose-down', project: next.name, dir: next.dir }
-				: { op: 'container-remove', name: next.name }
-	});
+	await undo.add(
+		'new containers',
+		next.kind === 'stack'
+			? { op: 'compose-down', project: next.name, dir: next.dir }
+			: { op: 'container-remove', name: next.name },
+		() => down(ctx, next)
+	);
 	await createPinned(ctx, next, pins);
 	const made = await volumesOf(source);
 	for (const v of source.volumes) {
@@ -607,4 +601,42 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 			s.kind === 'container' &&
 			(source.kind === 'stack' ? (s.container ?? '').startsWith(`${name}/`) : s.container === name)
 	);
+}
+
+/**
+ * The journal's step for the containers a Docker restore replaced: the new volumes go, each old one
+ * still waiting where it was set aside comes back, and the old containers are made and started
+ * again. Safe to run again: a volume already back waits nowhere, a container already made is not
+ * made twice.
+ */
+export async function putDockerBack(
+	step: Extract<JournalStep, { op: 'docker-back' }>,
+	ctx: DockerCtx
+): Promise<void> {
+	const source = { name: step.name, volumes: step.volumes.map((name) => ({ name })) };
+	const before = new Map(Object.entries(step.before));
+	const waiting = new Map<string, string>();
+	for (const [v, path] of Object.entries(step.aside))
+		if (await exists(ctx.a, path)) waiting.set(v, path);
+	for (const v of (await volumesOf(source)).keys())
+		if (waiting.has(v) || !before.has(v))
+			await ctx.a.call('docker.volume.remove', { name: v }, { timeoutMs: 60_000 });
+	const old = step.old as Definition | null;
+	try {
+		if (old && (await containersOf(old)).length === 0) await create(ctx, old);
+		const now = await volumesOf(source);
+		for (const [v, path] of waiting) {
+			if (!now.has(v)) await ctx.a.call('docker.volume.create', { name: v }, { timeoutMs: 60_000 });
+			await fillVolume(ctx, before.get(v)!, path);
+		}
+		if (old) await up(ctx, old);
+	} catch (e) {
+		// the admin hears where the old data waits: it is there and nowhere else
+		const left = [];
+		for (const path of waiting.values()) if (await exists(ctx.a, path)) left.push(path);
+		if (!left.length) throw e;
+		throw new Error(`${errorText(e)}. ${m.restore_error_kept({ path: dirname(left[0]) })}`, {
+			cause: e
+		});
+	}
 }

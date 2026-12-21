@@ -22,7 +22,7 @@ import { restoreDatabaseItem, restoreDockerItem } from '#lib/server/restore-dock
 import { restoreApp, restoreSite } from '#lib/server/restore-files.js';
 import { restorePanelPart } from '#lib/server/restore-panel.js';
 import { Undo } from '#lib/server/undo.js';
-import { endInterruptedRestore, restoreJournal } from '#lib/server/restore-journal.js';
+import { endInterruptedRestore, restoreJournal, takeBack } from '#lib/server/restore-journal.js';
 import { JOB_STOPPED } from '#lib/jobs.js';
 import { putServerPart, serverCopyOf } from '#lib/server/server-copy.js';
 import { PANEL_PARTS, SERVER_PARTS, type PanelPart, type RestoreKind } from '#lib/restore.js';
@@ -240,7 +240,10 @@ async function place(o: Opened, item: Item): Promise<{ ok: true }> {
 	if (before?.failed.length)
 		throw new Error(m.restore_error_pending({ steps: before.failed.join('; ') }));
 	const journal = restoreJournal(kind, db, now);
-	const undo = new Undo(journal);
+	// a step is taken back here as it would be at the next start, unless the step says otherwise
+	const undo = new Undo(journal, (step) =>
+		takeBack(step, agentOfPlace, db, emit, deps.runners ?? defaultRunners)
+	);
 	const ctx: RestoreContext = {
 		archive,
 		db,

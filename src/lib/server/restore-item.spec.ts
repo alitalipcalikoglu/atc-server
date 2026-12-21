@@ -1,10 +1,11 @@
 import {
 	cpSync,
 	existsSync,
+	lstatSync,
 	mkdirSync,
 	mkdtempSync,
-	readdirSync,
 	readFileSync,
+	readdirSync,
 	renameSync,
 	rmSync,
 	writeFileSync
@@ -129,10 +130,12 @@ async function call(op: string, params: unknown): Promise<unknown> {
 	world.seen?.(op, params);
 	world.calls.push(op);
 	switch (op) {
-		case 'fs.stat':
-			if (!existsSync(real((params as { path: string }).path)))
-				throw new AgentError('not_found', 'not found');
-			return {};
+		case 'fs.stat': {
+			const path = real((params as { path: string }).path);
+			if (!existsSync(path)) throw new AgentError('not_found', 'not found');
+			const st = lstatSync(path, { bigint: true });
+			return { id: `${st.dev}:${st.ino}` };
+		}
 		case 'fs.read':
 			return { content: readFileSync(real((params as { path: string }).path), 'utf8') };
 		case 'fs.write': {
@@ -492,6 +495,46 @@ describe('a site', () => {
 
 	// regression: the steps that take a restore back were in memory only; a panel that ended in the
 	// middle left the site's folder set aside under another name, and the site gone
+	// review: a folder was removed by its path alone: what stood there by then (the old one, back in
+	// its place) went with it; the work folder went while old data still waited in it
+	it('removes only what the restore made, and nothing while old data waits', async () => {
+		put('/srv/sites/home/releases/2/index.html', 'the old one, back in its place');
+		put('/var/lib/docker/atc-restore-1/before/shop_data/file', 'old data');
+		setSetting(
+			'restore_journal',
+			{
+				item: 'site',
+				startedAt: '2026-12-01T00:00:00.000Z',
+				steps: [
+					{
+						label: 'temporary files',
+						op: 'remove',
+						path: '/var/lib/docker/atc-restore-1',
+						keepWhile: ['/var/lib/docker/atc-restore-1/before/shop_data']
+					},
+					{ label: 'remove copy', op: 'remove', path: '/srv/sites/home/releases/2', id: '1:1' }
+				]
+			},
+			db
+		);
+		const back = await endInterruptedRestore({ db, agent: { call } as AgentLike });
+		expect(back?.failed[0]).toContain('/srv/sites/home/releases/2');
+		expect(read('/srv/sites/home/releases/2/index.html')).toBe('the old one, back in its place');
+		expect(read('/var/lib/docker/atc-restore-1/before/shop_data/file')).toBe('old data');
+		// the work folder waits while the old data is in it
+		const steps = getSetting('restore_journal', db)!.steps;
+		setSetting('restore_journal', { ...getSetting('restore_journal', db)!, steps: [steps[0]] }, db);
+		expect(
+			(await endInterruptedRestore({ db, agent: { call } as AgentLike }))?.failed[0]
+		).toContain('atc-restore-1/before/shop_data');
+		// once the old data is gone from there, it may go
+		rmSync(real('/var/lib/docker/atc-restore-1/before'), { recursive: true });
+		expect(await endInterruptedRestore({ db, agent: { call } as AgentLike })).toMatchObject({
+			failed: []
+		});
+		expect(existsSync(real('/var/lib/docker/atc-restore-1'))).toBe(false);
+	});
+
 	it('is taken back at the next start when the panel ended in the middle', async () => {
 		put(`${ROOT}${release}/index.html`, 'from the backup');
 		db.insert(site)
@@ -752,6 +795,50 @@ describe('an app', () => {
 		// its site never lost the link
 		expect(getSite('home', db)?.appId).toBe('shop');
 	});
+	// review: starting the app again on its old release was only in the restore's memory: after a
+	// cut its files came back but nothing ran; its release records were deleted, not set aside
+	it('runs the old release again at the next start after a cut, with its release records', async () => {
+		createApp(input('shop'), db);
+		db.update(app).set({ name: 'Current', currentRelease: '/srv/apps/shop/releases/9' }).run();
+		db.insert(deploy)
+			.values(deployRow('app', 'shop', '/srv/apps/shop/releases/9', 'old999'))
+			.run();
+		put('/srv/apps/shop/releases/9/server.js', 'current');
+		// the panel ends while the restored release starts
+		const hung = (_row: unknown, o: { kind: string }) =>
+			o.kind === 'restore' ? new Promise<never>(() => undefined) : Promise.resolve(outcome());
+		saved.$client.close();
+		void follow(
+			restoreItem(run, { kind: 'app', id: 'shop' }, 'admin', { runners: { ...ok, app: hung } }),
+			() => undefined
+		).catch(() => undefined);
+		await vi.waitFor(() =>
+			expect(getSetting('restore_journal', db)?.steps.map((s) => s.op)).toContain('deploys')
+		);
+		await vi.waitFor(() => expect(getApp('shop', db)?.name).not.toBe('Current'));
+		forgetRunningRestore();
+		const started: { kind: string; releaseDir?: string }[] = [];
+		const back = await endInterruptedRestore({
+			db,
+			agent: { call } as AgentLike,
+			caddy: () => Promise.resolve(),
+			runners: {
+				...ok,
+				app: (_row, o) => {
+					started.push(o);
+					return Promise.resolve(outcome());
+				}
+			}
+		});
+		expect(back).toEqual({ failed: [], look: [] });
+		expect(started).toEqual([
+			expect.objectContaining({ kind: 'rollback', releaseDir: '/srv/apps/shop/releases/9' })
+		]);
+		expect(getApp('shop', db)?.name).toBe('Current');
+		expect(read('/srv/apps/shop/releases/9/server.js')).toBe('current');
+		expect(db.select({ commit: deploy.commit }).from(deploy).all()).toEqual([{ commit: 'old999' }]);
+	});
+
 	// regression: a record was taken back by deleting it and writing it again; the database's
 	// foreign keys deleted the app's tasks with it and cut its sites loose
 	it('is taken back at the next start without losing its tasks and sites', async () => {
@@ -946,6 +1033,30 @@ describe('a stack', () => {
 		});
 	});
 
+	// review: the old containers and the volumes set aside were only in the restore's memory: after
+	// a cut the next start told the admin to look, and the stack stayed half restored
+	it('brings the old containers and their data back at the next start after a cut', async () => {
+		current();
+		// the panel ends while the new containers start: the old volume waits set aside
+		world.hang = (op, p) => op === 'docker.compose' && (p as { verb: string }).verb === 'up';
+		void place('docker', 'stack:shop').catch(() => undefined);
+		await vi.waitFor(() => expect(world.calls).toContain('docker.compose'));
+		await vi.waitFor(() =>
+			expect(getSetting('restore_journal', db)?.steps.map((s) => s.op)).toContain('compose-down')
+		);
+		await vi.waitFor(() =>
+			expect(read(`${volumeDir('shop_data')}/file`)).toBe('volume of the backup')
+		);
+		world.hang = null;
+		forgetRunningRestore();
+		const back = await endInterruptedRestore({ db, agent: { call } as AgentLike });
+		expect(back).toEqual({ failed: [], look: [] });
+		expect(read(`${volumeDir('shop_data')}/file`)).toBe('current data');
+		expect(read(file())).toBe('current compose');
+		expect(world.containers).toEqual(['shop-web-1']);
+		expect(getSetting('restore_journal', db)).toBeUndefined();
+	});
+
 	it('brings the old data back when the new containers do not start', async () => {
 		current();
 		world.failUp = 1;
@@ -967,9 +1078,15 @@ describe('a stack', () => {
 			if (op === 'docker.compose' && (params as { verb: string }).verb === 'up') rollingBack = true;
 			return done;
 		};
-		await expect(place('docker', 'stack:shop')).rejects.toThrow('atc-restore-');
-		const work = /\/var\/lib\/docker\/atc-restore-[^/]+/.exec(listRuns(1, db)[0].error ?? '')![0];
-		expect(read(`${work}/before/shop_data/file`)).toBe('current data');
+		// nothing of the old one comes back before the new containers are gone: all of it waits
+		await expect(place('docker', 'stack:shop')).rejects.toThrow(
+			'old containers: waits for new containers'
+		);
+		// and stays written down where the old data is, for the next start to bring back
+		const step = getSetting('restore_journal', db)?.steps.find((s) => s.op === 'docker-back');
+		expect(step?.done).toBeUndefined();
+		const aside = (step as { aside: Record<string, string> }).aside;
+		expect(read(`${aside.shop_data}/file`)).toBe('current data');
 	});
 });
 
@@ -1179,7 +1296,11 @@ describe('panel data', () => {
 		);
 		world.hang = null;
 		forgetRunningRestore();
-		expect(getSetting('restore_journal', db)?.steps.map((s) => s.op)).toEqual(['panel']);
+		// written with the records: only the one the restore added
+		const step = getSetting('restore_journal', db)?.steps[0];
+		expect(step).toMatchObject({ op: 'panel', rows: [{ key: 'backup', before: null }] });
+		// review: taking back put the whole table back and deleted what another admin added meanwhile
+		db.insert(task).values(row('theirs')).run();
 		const back = await endInterruptedRestore({ db, agent: { call } as AgentLike });
 		expect(back).toEqual({ failed: [], look: [] });
 		expect(
@@ -1188,7 +1309,8 @@ describe('panel data', () => {
 				.from(task)
 				.all()
 				.map((r) => r.id)
-		).toEqual(['mine']);
+				.sort()
+		).toEqual(['mine', 'theirs']);
 		expect(getSetting('restore_journal', db)).toBeUndefined();
 	});
 

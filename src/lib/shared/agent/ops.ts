@@ -852,7 +852,11 @@ export const ops = {
 			sorted: z.boolean().optional()
 		})
 	},
-	'fs.stat': { params: z.object({ path: absPath }).strict(), result: fsEntry },
+	/** `id`: `dev:ino`, what the path is (a restore's undo removes only the folder it made). */
+	'fs.stat': {
+		params: z.object({ path: absPath }).strict(),
+		result: fsEntry.extend({ id: z.string().optional() })
+	},
 	/**
 	 * Where each path is on disk: symbolic links followed; a path that does not exist yet is its
 	 * nearest existing parent's real path plus the rest. The panel's path claims compare these.

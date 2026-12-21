@@ -4789,5 +4789,6 @@
 	"docs_link_title": "Kullanım belgesi (yeni sekmede açılır)",
 	"panel_domain_back_failed": "{error}. Önceki adrese tam dönülemedi: {steps} Panel web sunucusunu arka planda yeniden deniyor; panel yeniden başladığında da yapılandırmasındaki adrese göre yükler.",
 	"panel_domain_back_config": "panel yapılandırması eski adrese yazılamadı ({error}).",
-	"panel_domain_back_caddy": "web sunucusu eski adrese döndürülemedi ({error})."
+	"panel_domain_back_caddy": "web sunucusu eski adrese döndürülemedi ({error}).",
+	"restore_error_not_ours": "Bu yolda geri yüklemenin oluşturduğu klasör değil, başka bir şey var; silinmedi: {path}"
 }

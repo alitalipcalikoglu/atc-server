@@ -16,7 +16,7 @@ import {
 	releaseRoot
 } from '#lib/server/apps.js';
 import type { Archive } from '#lib/server/archive.js';
-import { type AgentLike } from '#lib/server/backups.js';
+import { SET_ASIDE, type AgentLike } from '#lib/server/backups.js';
 import { followContainers } from '#lib/server/container-sites.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { app, deploy, site } from '#lib/server/db/schema.js';
@@ -44,28 +44,53 @@ const deploysOf = (kind: Target, id: string, db: Db) =>
 		.all();
 
 /** Replaces the deploy records of a target; returns the step that puts the old ones back. */
-function replaceDeploys(
+/**
+ * The release records of an app or site become the backup's. The present ones are not deleted but
+ * set aside under a name of their own (`deploysBack` brings them back), so the journal holds a name
+ * and not every record with its log; they go when the restore succeeded.
+ */
+async function replaceDeploys(
+	ctx: RestoreContext,
 	kind: Target,
 	id: string,
-	rows: (typeof deploy.$inferSelect)[],
-	db: Db
-): () => void {
-	const before = deploysOf(kind, id, db);
-	const clear = () =>
-		db
-			.delete(deploy)
+	rows: (typeof deploy.$inferSelect)[]
+): Promise<void> {
+	const { db, undo } = ctx;
+	const aside = `${id}${SET_ASIDE}${ctx.stamp}`;
+	db.transaction((tx) => {
+		tx.update(deploy)
+			.set({ targetId: aside })
 			.where(and(eq(deploy.targetKind, kind), eq(deploy.targetId, id)))
 			.run();
-	clear();
-	// new numbers: the old ones may be taken by now
-	for (const row of rows)
-		db.insert(deploy)
-			.values({ ...row, id: undefined })
+		// new numbers: the old ones may be taken by now
+		for (const row of rows)
+			tx.insert(deploy)
+				.values({ ...row, id: undefined })
+				.run();
+		undo.write('releases', { op: 'deploys', kind, id, aside });
+	});
+	await undo.saved();
+	ctx.finish.push(() =>
+		Promise.resolve(
+			void db
+				.delete(deploy)
+				.where(and(eq(deploy.targetKind, kind), eq(deploy.targetId, aside)))
+				.run()
+		)
+	);
+}
+
+/** The journal's step: the release records set aside come back, the restore's go. */
+export function deploysBack(kind: Target, id: string, aside: string, db: Db): void {
+	db.transaction((tx) => {
+		tx.delete(deploy)
+			.where(and(eq(deploy.targetKind, kind), eq(deploy.targetId, id)))
 			.run();
-	return () => {
-		clear();
-		for (const row of before) db.insert(deploy).values(row).run();
-	};
+		tx.update(deploy)
+			.set({ targetId: id })
+			.where(and(eq(deploy.targetKind, kind), eq(deploy.targetId, aside)))
+			.run();
+	});
 }
 /** The record of the release the backup brings; the others have no files any more. */
 const liveDeploy = (kind: Target, id: string, releaseDir: string | null, db: Db) =>
@@ -91,7 +116,7 @@ const liveDeploy = (kind: Target, id: string, releaseDir: string | null, db: Db)
  * that takes it back is written down first: a panel that ends between the two leaves no change the
  * journal does not know.
  */
-export function putRow<T extends { id: string }>(
+export async function putRow<T extends { id: string }>(
 	undo: Undo,
 	label: string,
 	write: {
@@ -102,11 +127,12 @@ export function putRow<T extends { id: string }>(
 	},
 	current: T | undefined,
 	next: T
-): void {
-	undo.add(label, {
-		run: () => (current ? write.update(current) : write.remove(next.id)),
-		step: { op: 'row', table: write.table, id: next.id, before: current ?? null }
-	});
+): Promise<void> {
+	await undo.add(
+		label,
+		{ op: 'row', table: write.table, id: next.id, before: current ?? null },
+		() => (current ? write.update(current) : write.remove(next.id))
+	);
 	if (current) write.update(next);
 	else write.insert(next);
 }
@@ -169,17 +195,19 @@ export async function restoreSite(ctx: RestoreContext, id: string): Promise<void
 	const hasRelease = release !== null && (await exists(a, `${archive.root}${release}`));
 
 	// taken back last, when files and records are the old ones again
-	undo.add('web server', () => applyCaddy(db), { op: 'caddy' });
+	await undo.add('web server', { op: 'caddy' }, () => applyCaddy(db));
 	if (isStatic) {
 		const folder = await bringFolder(ctx, siteDir(id));
 		await folder.put();
 		await provisionSite(row, a);
 	}
 	emit('-- record');
-	putRow(undo, 'record', siteTable(db), getSite(id, db), row);
-	undo.add(
-		'releases',
-		replaceDeploys('site', id, hasRelease ? liveDeploy('site', id, release, archive.db) : [], db)
+	await putRow(undo, 'record', siteTable(db), getSite(id, db), row);
+	await replaceDeploys(
+		ctx,
+		'site',
+		id,
+		hasRelease ? liveDeploy('site', id, release, archive.db) : []
 	);
 	if (release !== null && !hasRelease) {
 		emit(`-- ${m.restore_note_fetch()}`);
@@ -201,12 +229,12 @@ export async function restoreLinkedSites(
 	const { archive, db, undo, emit } = ctx;
 	const rows = listSites(archive.db).filter(linked);
 	if (rows.length === 0) return;
-	undo.add('web server', () => applyCaddy(db), { op: 'caddy' });
+	await undo.add('web server', { op: 'caddy' }, () => applyCaddy(db));
 	for (const saved of rows) {
 		const current = getSite(saved.id, db);
 		if (current) {
 			if (current.kind === 'app' && saved.kind === 'app' && current.appId === null)
-				putRow(undo, `link of ${saved.name}`, siteTable(db), current, {
+				await putRow(undo, `link of ${saved.name}`, siteTable(db), current, {
 					...current,
 					appId: saved.appId
 				});
@@ -218,7 +246,13 @@ export async function restoreLinkedSites(
 			continue;
 		}
 		emit(`-- ${m.restore_note_site({ name: saved.name })}`);
-		putRow(undo, `site ${saved.name}`, siteTable(db), undefined, siteFromArchive(archive, saved));
+		await putRow(
+			undo,
+			`site ${saved.name}`,
+			siteTable(db),
+			undefined,
+			siteFromArchive(archive, saved)
+		);
 	}
 	await applyCaddy(db);
 	await followContainers();
@@ -268,26 +302,26 @@ export async function restoreApp(ctx: RestoreContext, id: string): Promise<void>
 	}
 
 	const folder = await bringFolder(ctx, row.dir);
-	if (current?.currentRelease)
-		undo.add('start again', async () => {
-			const r = await ctx.runners.app(
-				current,
-				{ kind: 'rollback', actor, releaseDir: current.currentRelease! },
-				emit
-			);
+	// the app starts again on the release it ran, also when the panel ends first (the start runs
+	// the same rollback from the journal)
+	if (current?.currentRelease) {
+		const releaseDir = current.currentRelease;
+		await undo.add('start again', { op: 'app-start', app: id, release: releaseDir }, async () => {
+			const r = await ctx.runners.app(current, { kind: 'rollback', actor, releaseDir }, emit);
 			if (r.status !== 'ok') throw new Error(r.error ?? r.status);
 		});
+	}
 	emit('-- stop');
 	await removeProcesses(id, a);
 	await folder.put();
-	undo.add('processes', {
-		run: () => (current ? removeProcesses(id, a) : destroyApp(row, db, a)),
-		// from the journal the processes stop; the files of a new app go with the folder's own step
-		step: { op: 'pm2-remove', app: id }
-	});
-	putRow(undo, 'record', appTable(db), current, row);
+	// written before the deploy below starts any: the processes it starts go, from the journal too
+	// (the files of a new app go with the folder's own step)
+	await undo.add('processes', { op: 'pm2-remove', app: id }, () =>
+		current ? removeProcesses(id, a) : destroyApp(row, db, a)
+	);
+	await putRow(undo, 'record', appTable(db), current, row);
 	const live = hasRelease ? liveDeploy('app', id, release, archive.db) : [];
-	undo.add('releases', replaceDeploys('app', id, live, db));
+	await replaceDeploys(ctx, 'app', id, live);
 	await provisionApp(row, a);
 	if (release !== null) {
 		const commit = live[0]?.commit ?? lastOkCommit(id, 'app', archive.db);

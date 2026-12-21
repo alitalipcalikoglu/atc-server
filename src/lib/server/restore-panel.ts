@@ -233,9 +233,9 @@ async function applyPart(part: PanelPart, db: Db): Promise<void> {
  */
 export async function restorePanelPart(ctx: RestoreContext, part: PanelPart): Promise<void> {
 	const { archive, db } = ctx;
-	const before = snapshotPart(part, db);
 	db.transaction((tx) => {
 		const t = tx as unknown as Db;
+		const before = snapshotPart(part, t);
 		if (part === 'settings') copySettings(archive, t);
 		else if (part === 'git')
 			for (const row of archive.db.select().from(gitAccount).all()) {
@@ -342,17 +342,80 @@ export async function restorePanelPart(ctx: RestoreContext, part: PanelPart): Pr
 					.values(row)
 					.onConflictDoUpdate({ target: storeTemplate.id, set: row })
 					.run();
+		// a failure from here on (here or in a later step) puts these records back and the server
+		// with them. Written in the same transaction as the records: after a power cut both are there
+		// or neither is
+		const { rows, changed } = written(before, snapshotPart(part, t));
+		ctx.undo.write(`records of ${part}`, { op: 'panel', part, rows, changed });
 	});
-	// a failure from here on (here or in a later step) puts the records and the server back
-	const step = {
-		op: 'panel' as const,
-		part,
-		tables: before.tables.map((t) => t.rows),
-		settings: before.settings
-	};
-	ctx.undo.add(`records of ${part}`, {
-		run: () => putPartBack(part, step.tables, step.settings, db),
-		step
+	await ctx.undo.saved();
+	await applyPart(part, db);
+}
+
+/** The rows and settings a restore wrote, each with what it was before (null: it added it). */
+function written(
+	before: PartSnapshot,
+	after: PartSnapshot
+): {
+	rows: { table: number; key: string; before: Record<string, unknown> | null }[];
+	changed: { key: string; before: Record<string, unknown> | null }[];
+} {
+	const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
+	const rows = before.tables.flatMap(({ table, rows: old }, i) => {
+		const key = keyOf(table).name;
+		const was = new Map(old.map((r) => [String(r[key]), r]));
+		const now = new Map(after.tables[i].rows.map((r) => [String(r[key]), r]));
+		return [
+			...[...now].flatMap(([k, r]) => {
+				const prev = was.get(k);
+				return prev && same(prev, r) ? [] : [{ table: i, key: k, before: prev ?? null }];
+			}),
+			...[...was].flatMap(([k, r]) => (now.has(k) ? [] : [{ table: i, key: k, before: r }]))
+		];
+	});
+	const was = new Map(before.settings.map((r) => [r.key, r]));
+	const now = new Map(after.settings.map((r) => [r.key, r]));
+	const changed = [...new Set([...was.keys(), ...now.keys()])].flatMap((k) =>
+		same(was.get(k), now.get(k)) ? [] : [{ key: k, before: was.get(k) ?? null }]
+	);
+	return { rows, changed };
+}
+
+/**
+ * The journal's step: the rows and settings a restore of a part wrote put back as they were (one
+ * it added goes), and the server made to follow them. Records nobody restored (another admin's,
+ * added meanwhile) are left as they are.
+ */
+export async function putRowsBack(
+	part: string,
+	rows: readonly { table: number; key: string; before: Record<string, unknown> | null }[],
+	changed: readonly { key: string; before: Record<string, unknown> | null }[],
+	db: Db
+): Promise<void> {
+	if (!isPanelPart(part)) throw new Error(`${part}: not a part of the panel`);
+	const tables = tablesOf(part);
+	db.transaction((tx) => {
+		const t = tx as unknown as Db;
+		for (const r of rows) {
+			const table = tables[r.table];
+			if (!table) continue;
+			const key = keyOf(table);
+			// written over in place, never deleted and made again: what hangs on a record (task runs,
+			// uptime samples) would go with it
+			if (r.before)
+				t.insert(table)
+					.values(r.before as never)
+					.onConflictDoUpdate({ target: key, set: r.before })
+					.run();
+			else t.delete(table).where(eq(key, r.key)).run();
+		}
+		for (const c of changed)
+			if (c.before)
+				t.insert(setting)
+					.values(c.before as typeof setting.$inferInsert)
+					.onConflictDoUpdate({ target: setting.key, set: c.before })
+					.run();
+			else t.delete(setting).where(eq(setting.key, c.key)).run();
 	});
 	await applyPart(part, db);
 }

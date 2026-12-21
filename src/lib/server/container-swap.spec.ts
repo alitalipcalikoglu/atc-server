@@ -295,8 +295,9 @@ describe('replacing a container', () => {
 	it('keeps a name added to the list while it removes the others', async () => {
 		const { agent } = engine({ web: 'running', 'web-atc-old-1': 'exited' });
 		setSetting('container_leftovers', ['web-atc-old-1'], db);
+		const real = agent as { call: (op: string, params: unknown, o?: unknown) => Promise<unknown> };
 		const slow = {
-			call: ((op: string, params: unknown, o?: unknown) => {
+			call: (op: string, params: unknown, o?: unknown) => {
 				// while the engine removes the first one, another replacement leaves one behind
 				if ((params as { action?: string }).action === 'remove')
 					setSetting(
@@ -304,9 +305,9 @@ describe('replacing a container', () => {
 						[...(getSetting('container_leftovers', db) ?? []), 'api-atc-old-9'],
 						db
 					);
-				return agent.call(op as never, params as never, o as never);
-			}) as typeof agent.call
-		} as typeof agent;
+				return real.call(op, params, o);
+			}
+		} as never;
 		expect(await removeLeftovers(slow, db)).toBe(1);
 		expect(getSetting('container_leftovers', db)).toEqual(['api-atc-old-9']);
 	});

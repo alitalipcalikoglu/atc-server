@@ -1,71 +1,71 @@
+// The steps that take a restore in place back, in reverse, when a later step fails. Each is data
+// (undo-steps.ts) written to the journal before the change it takes back: the next start takes the
+// same steps back when the panel ends in the middle.
+import type { JournalStep, UndoStep } from '#lib/server/undo-steps.js';
+
+export type { JournalStep, UndoStep } from '#lib/server/undo-steps.js';
+
 /**
- * What a step that takes something back does, as data: a restore cut short by the panel's end is
- * taken back at the next start from these. A step that cannot be written as data (the old
- * containers of a stack, with volumes set aside; an app started on its old release) is only named,
- * and the admin is told to look at it.
+ * Where the steps are kept while the work runs. `save` writes them (in the caller's transaction
+ * when there is one); `saved` resolves once what was written is on the disk.
  */
-export type UndoStep =
-	| { op: 'rename'; from: string; to: string }
-	| { op: 'remove'; path: string }
-	| {
-			op: 'row';
-			table: 'site' | 'app' | 'database';
-			id: string;
-			before: Record<string, unknown> | null;
-	  }
-	| { op: 'caddy' }
-	/** The records and settings of a part of the panel as they were (`tables` in the part's order). */
-	| {
-			op: 'panel';
-			part: string;
-			tables: Record<string, unknown>[][];
-			settings: Record<string, unknown>[];
-	  }
-	/** A record the restore added. */
-	| { op: 'delete'; table: 'stack' | 'storeInstall' | 'storeTemplate'; key: string }
-	/** A database's container made again from its record (after the record is the old one). */
-	| { op: 'db-provision'; id: string }
-	/** A container the restore made, with the volume made for it. */
-	| { op: 'container-remove'; name: string; volume?: string }
-	/** The containers of a stack the restore started. */
-	| { op: 'compose-down'; project: string; dir: string }
-	/** The processes of an app the restore started. */
-	| { op: 'pm2-remove'; app: string }
-	| { op: 'note' };
-/** `done`: already taken back; a second try after a cut first one leaves it alone. */
-export type JournalStep = UndoStep & { label: string; done?: boolean };
-/** Where the steps are kept while the work runs; `saved` resolves once they are on the disk. */
 export type UndoJournal = { save: (steps: JournalStep[]) => void; saved: () => Promise<void> };
 
-/** A step to take back with what it does written as data, for the journal. */
-export type DataStep = { run: () => unknown; step: UndoStep };
+/** How a journal step is taken back: the same code at the next start (restore-journal.ts). */
+export type StepRunner = (step: JournalStep) => Promise<unknown>;
 
-/** Steps that take back what was done so far; run in reverse when a later step fails. */
 export class Undo {
-	private steps: { label: string; run: () => unknown; step: UndoStep }[] = [];
+	private steps: { label: string; run: (() => unknown) | null; step: UndoStep }[] = [];
 
-	constructor(private journal: UndoJournal | null = null) {}
+	constructor(
+		private journal: UndoJournal | null = null,
+		private runner: StepRunner | null = null
+	) {}
 
-	add(label: string, run: (() => unknown) | DataStep, step?: UndoStep): void {
-		const s =
-			typeof run === 'function'
-				? { label, run, step: step ?? ({ op: 'note' } as const) }
-				: { label, ...run };
-		this.steps.push(s);
+	private save(): void {
 		this.journal?.save(this.steps.map((x) => ({ label: x.label, ...x.step })));
 	}
 
-	/** Resolves once the steps added so far are on the disk: before a change they would take back. */
+	/**
+	 * Writes the step down; resolves once it is on the disk. Awaited before the change it takes back:
+	 * a change the journal does not know of is never taken back after a power cut. `run`: how this
+	 * process takes it back when that differs from the start's (it knows more); by default the
+	 * runner the start uses too.
+	 */
+	add(label: string, step: UndoStep, run?: () => unknown): Promise<void> {
+		this.write(label, step, run);
+		return this.saved();
+	}
+
+	/**
+	 * Writes the step down without waiting for the disk: inside the transaction that makes the change
+	 * (the journal is in the same database), with `saved` awaited after it.
+	 */
+	write(label: string, step: UndoStep, run?: () => unknown): void {
+		this.steps.push({ label, step, run: run ?? null });
+		this.save();
+	}
+
+	/** Adds what is known only once the change is made (the identity of a folder made) to a step. */
+	pin(label: string, patch: Partial<UndoStep>): Promise<void> {
+		const s = this.steps.findLast((x) => x.label === label);
+		if (!s) return this.saved();
+		s.step = { ...s.step, ...patch } as UndoStep;
+		this.save();
+		return this.saved();
+	}
+
+	/** Resolves once the steps written so far are on the disk. */
 	saved(): Promise<void> {
 		return this.journal?.saved() ?? Promise.resolve();
 	}
 
 	/**
-	 * Every step is tried, whatever happens to the others; what failed and why. Each step taken back
-	 * is written down as done before the next one runs: a panel that ends in the middle of this does
-	 * not take it back a second time at its next start (a folder removed again after the old one
-	 * came back in its place). When that cannot be written the rest wait: they may depend on the
-	 * step whose end is not on the disk, and the journal takes them back at the next start.
+	 * Takes the steps back in reverse; what could not be taken back and why. Each step taken back is
+	 * written down as done before the next one runs: a panel that ends in the middle of this does not
+	 * take it back a second time at its next start. At the first step that fails, or when the journal
+	 * cannot be written, the rest wait: they may depend on that step (a folder put back in a place a
+	 * failed removal left taken). The journal keeps them for the next start.
 	 */
 	async rollback(emit: (line: string) => void): Promise<string[]> {
 		const failed: string[] = [];
@@ -78,16 +78,22 @@ export class Undo {
 			);
 			await this.journal.saved();
 		};
+		const waiting = (from: number, why: string) => {
+			for (let j = from; j >= 0; j--) failed.push(`${all[j].label}: ${why}`);
+		};
 		for (let i = all.length - 1; i >= 0; i--) {
 			const step = all[i];
 			emit(`-- undo: ${step.label}`);
 			try {
-				await step.run();
+				if (step.run) await step.run();
+				else if (this.runner) await this.runner({ label: step.label, ...step.step });
+				else throw new Error('no way to take this step back');
 			} catch (e) {
 				const line = `${step.label}: ${e instanceof Error ? e.message : String(e)}`;
 				emit(`!! ${line}`);
 				failed.push(line);
-				continue;
+				waiting(i - 1, `waits for ${step.label}`);
+				break;
 			}
 			done.add(i);
 			const unwritten = await write().then(
@@ -96,8 +102,7 @@ export class Undo {
 			);
 			if (unwritten !== null) {
 				emit(`!! journal: ${unwritten}`);
-				for (let j = i - 1; j >= 0; j--)
-					failed.push(`${all[j].label}: waits, the journal could not be written (${unwritten})`);
+				waiting(i - 1, `waits, the journal could not be written (${unwritten})`);
 				break;
 			}
 		}

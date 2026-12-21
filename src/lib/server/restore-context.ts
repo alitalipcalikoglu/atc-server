@@ -65,18 +65,18 @@ export async function wholeSqlite(
 	for (const f of files) emit(`-- SQLite ${f}`);
 }
 
+/** What is at `path` (`dev:ino`): a restore's undo removes only what it made. */
+export async function idOf(a: AgentLike, path: string): Promise<string | undefined> {
+	return (await a.call('fs.stat', { path }, { timeoutMs: 20_000 })).id;
+}
+
 /** Moves a folder away under a name of its own until everything succeeded; an undo brings it back. */
 export async function setAside(ctx: RestoreContext, dir: string): Promise<void> {
 	const { a, undo, emit } = ctx;
 	const aside = `${dir}${SET_ASIDE}${ctx.stamp}`;
 	emit(`-- set aside ${dir}`);
 	// written down before the move: a panel that ends right after it still brings the folder back
-	undo.add(
-		`bring back ${dir}`,
-		() => a.call('fs.rename', { from: aside, to: dir, overwrite: false }),
-		{ op: 'rename', from: aside, to: dir }
-	);
-	await undo.saved();
+	await undo.add(`bring back ${dir}`, { op: 'rename', from: aside, to: dir });
 	await a.call('fs.rename', { from: dir, to: aside, overwrite: false });
 	ctx.finish.push(() => remove(a, aside));
 }
@@ -95,23 +95,19 @@ export async function bringFolder(
 	const found = await exists(a, from);
 	if (found) {
 		emit(`-- copy ${from}`);
-		undo.add(`remove ${fresh}`, () => remove(a, fresh).catch(() => undefined), {
-			op: 'remove',
-			path: fresh
-		});
-		await undo.saved();
+		await undo.add(`remove ${fresh}`, { op: 'remove', path: fresh });
 		await a.call('fs.transfer', { from, to: fresh, move: false }, { timeoutMs: UNLIMITED_MS });
+		// what the copy is: only this folder goes when the restore is taken back
+		await undo.pin(`remove ${fresh}`, { id: await idOf(a, fresh) });
 		await wholeSqlite(ctx, archive.root, dir, fresh);
 	}
 	return {
 		found,
 		put: async () => {
 			if (await exists(a, dir)) await setAside(ctx, dir);
-			undo.add(`remove ${dir}`, () => remove(a, dir).catch(() => undefined), {
-				op: 'remove',
-				path: dir
-			});
-			await undo.saved();
+			// the copy keeps what it is when it moves in: the old folder, back in its place, never goes
+			const id = found ? await idOf(a, fresh) : undefined;
+			await undo.add(`remove ${dir}`, { op: 'remove', path: dir, ...(id ? { id } : {}) });
 			if (found) await a.call('fs.rename', { from: fresh, to: dir, overwrite: false });
 		}
 	};
