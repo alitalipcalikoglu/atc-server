@@ -39,6 +39,7 @@ import {
 	updateCheck,
 	getCheck,
 	isDue,
+	effectiveInterval,
 	judge,
 	listChecks,
 	nextState,
@@ -294,17 +295,60 @@ describe('judging an answer', () => {
 
 	it('is due when it never ran or its interval passed', () => {
 		const now = new Date('2026-12-19T10:00:00Z');
-		expect(isDue({ enabled: true, targetOn: true, lastAt: null, intervalMin: 5 }, now)).toBe(true);
+		const live = {
+			state: 'up',
+			failures: 0,
+			downAfter: 2,
+			lastStatus: 200,
+			lastMs: 80,
+			timeoutMs: 10_000
+		} as const;
 		expect(
-			isDue({ enabled: true, targetOn: true, lastAt: '2026-12-19T09:57:00Z', intervalMin: 5 }, now)
+			isDue({ ...live, enabled: true, targetOn: true, lastAt: null, intervalMin: 5 }, now)
+		).toBe(true);
+		expect(
+			isDue(
+				{ ...live, enabled: true, targetOn: true, lastAt: '2026-12-19T09:57:00Z', intervalMin: 5 },
+				now
+			)
 		).toBe(false);
 		// a tick a few seconds early still runs it
 		expect(
-			isDue({ enabled: true, targetOn: true, lastAt: '2026-12-19T09:55:03Z', intervalMin: 5 }, now)
+			isDue(
+				{ ...live, enabled: true, targetOn: true, lastAt: '2026-12-19T09:55:03Z', intervalMin: 5 },
+				now
+			)
 		).toBe(true);
-		expect(isDue({ enabled: false, targetOn: true, lastAt: null, intervalMin: 1 }, now)).toBe(
-			false
-		);
+		expect(
+			isDue({ ...live, enabled: false, targetOn: true, lastAt: null, intervalMin: 1 }, now)
+		).toBe(false);
+	});
+
+	// regression: hundreds of dead targets that let every request run into its timeout were asked
+	// every minute and kept the worker pool full, so the live ones were checked late
+	it('asks a down target that never answers further and further apart, up to 15 minutes', () => {
+		const silent = {
+			intervalMin: 1,
+			state: 'down',
+			downAfter: 2,
+			lastStatus: null,
+			lastMs: 10_000,
+			timeoutMs: 10_000
+		} as const;
+		expect(
+			[2, 3, 4, 5, 6, 9].map((failures) => effectiveInterval({ ...silent, failures }))
+		).toEqual([1, 2, 4, 8, 15, 15]);
+		// one that answers, even with an error, or refuses at once, keeps its interval
+		expect(effectiveInterval({ ...silent, failures: 6, lastStatus: 500, lastMs: 40 })).toBe(1);
+		expect(effectiveInterval({ ...silent, failures: 6, lastMs: 3 })).toBe(1);
+		// not down yet: its interval
+		expect(effectiveInterval({ ...silent, state: 'up', failures: 1 })).toBe(1);
+		// a long interval is never shortened
+		expect(effectiveInterval({ ...silent, intervalMin: 30, failures: 9 })).toBe(30);
+		const now = new Date('2026-12-19T10:00:00Z');
+		const last = { enabled: true, targetOn: true, lastAt: '2026-12-19T09:52:00Z' };
+		expect(isDue({ ...last, ...silent, failures: 6 }, now)).toBe(false);
+		expect(isDue({ ...last, ...silent, failures: 5 }, now)).toBe(true);
 	});
 });
 

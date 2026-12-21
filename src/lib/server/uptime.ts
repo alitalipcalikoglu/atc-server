@@ -653,15 +653,40 @@ export function watchQueue(db: Db = getDb(), now = Date.now()): void {
 		resolve('uptime.late', 'queue', { title: say('uptime_late_over') }, { db });
 }
 
+/** A target that is down and does not answer at all is asked at most this far apart. */
+export const UPTIME_BACKOFF_MAX_MIN = 15;
+
+/**
+ * Minutes until the check runs again. A target that is down and lets every request run into its
+ * timeout holds a worker for the whole timeout: hundreds of those would fill the pool every minute
+ * and make the live ones late. Such a check waits twice as long after each failure, up to 15 minutes
+ * (never less than its own interval); one that answers, even with an error, keeps its interval.
+ */
+export function effectiveInterval(
+	row: Pick<
+		UptimeCheckRow,
+		'intervalMin' | 'state' | 'failures' | 'downAfter' | 'lastStatus' | 'lastMs' | 'timeoutMs'
+	>
+): number {
+	const silent = row.lastStatus === null && (row.lastMs ?? 0) >= row.timeoutMs - 1_000;
+	if (row.state !== 'down' || !silent) return row.intervalMin;
+	const over = Math.max(0, row.failures - row.downAfter);
+	return Math.max(
+		row.intervalMin,
+		Math.min(row.intervalMin * 2 ** Math.min(over, 10), UPTIME_BACKOFF_MAX_MIN)
+	);
+}
+
 /** Whether a check is due at `now`: never ran, or its interval passed (a few seconds of slack). */
 export const isDue = (
-	row: Pick<UptimeCheckRow, 'enabled' | 'targetOn' | 'lastAt' | 'intervalMin'>,
+	row: Pick<UptimeCheckRow, 'enabled' | 'targetOn' | 'lastAt'> &
+		Parameters<typeof effectiveInterval>[0],
 	now: Date
 ): boolean =>
 	row.enabled &&
 	row.targetOn &&
 	(row.lastAt === null ||
-		now.getTime() - Date.parse(row.lastAt) >= row.intervalMin * 60_000 - 5_000);
+		now.getTime() - Date.parse(row.lastAt) >= effectiveInterval(row) * 60_000 - 5_000);
 
 /**
  * Checks waiting for a worker or running: a pool of workers (uptimePoolSize) takes them in order. The pool outlives
