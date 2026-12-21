@@ -68,15 +68,17 @@ const run = (job: Job) =>
 	});
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until(what: string, check: () => boolean, seconds = 180): Promise<void> {
+	let last = '';
 	for (let i = 0; i < seconds / 2; i++) {
 		try {
 			if (check()) return;
-		} catch {
-			// not answering yet
+		} catch (e) {
+			// not answering yet; the last reason goes into the failure
+			last = e instanceof Error ? e.message.slice(0, 2000) : String(e);
 		}
 		await wait(2000);
 	}
-	throw new Error(`${what} did not happen in ${seconds} seconds`);
+	throw new Error(`${what} did not happen in ${seconds} seconds: ${last}`);
 }
 
 // The writers pause 20 ms per record: steady writes for the backup to meet, without filling the
@@ -270,7 +272,7 @@ volumes:
 				)
 			),
 		healthy: () => {
-			docker('exec', sql, 'pg_dumpall', '-U', 'nc', '-f', '/dev/null');
+			docker('exec', sql, 'pg_dumpall', '-U', 'nc', '--no-sync', '-f', '/dev/null');
 			expect(docker('exec', web, 'curl', '-s', 'http://localhost/status.php')).toContain(
 				'"installed":true'
 			);
@@ -393,7 +395,22 @@ describe.skipIf(!ready)('backups of applications that go on writing', () => {
 					{ db }
 				)
 			);
-			await until(`${s.stack} answering again`, () => (s.healthy(), true));
+			await until(`${s.stack} answering again`, () => (s.healthy(), true)).catch((e: unknown) => {
+				// what the containers say, so CI shows why
+				console.error(lines.slice(-60).join('\n'));
+				for (const c of docker(
+					'ps',
+					'-a',
+					'--format',
+					'{{.Names}} {{.Status}}',
+					'--filter',
+					`name=${s.stack}`
+				).split('\n')) {
+					console.error(c);
+					quietly(() => console.error(docker('logs', '--tail', '40', c.split(' ')[0])));
+				}
+				throw e;
+			});
 			const [records, files] = [s.records(), new Set(s.files())];
 			// the state of the backup: nothing older lost, and not simply the live one left alone
 			expect(before.get(s.stack)!.filter((r) => !records.includes(r))).toEqual([]);
