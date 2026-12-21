@@ -1,13 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BUILD_TRIES, buildRetry, makeStepRunner } from '#lib/server/deploy.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import type { JobStep } from '#lib/shared/agent/ops.js';
+import type { StepRunner } from '#lib/server/deploy.js';
+
+type JobStep = Parameters<StepRunner>[1][number];
 
 const step = (name: string): JobStep => ({
 	name,
 	cmd: 'npm',
 	args: ['run', name],
-	timeoutMs: 1000
+	timeoutMs: 1000,
+	okCodes: [0]
 });
 const STEPS = [step('install'), step('build'), step('prune')];
 
@@ -15,16 +18,16 @@ const STEPS = [step('install'), step('build'), step('prune')];
 function agentFailing(fails: number, status = 'failed') {
 	const runs: string[][] = [];
 	const agent = {
-		call: vi.fn(async (_op: string, params: { steps: JobStep[] }) => {
+		call: vi.fn((_op: string, params: { steps: JobStep[] }) => {
 			runs.push(params.steps.map((s) => s.name));
 			const bad = params.steps.some((s) => s.name === 'build') && runs.length <= fails;
-			return {
+			return Promise.resolve({
 				ok: !bad,
 				steps: params.steps.map((s) => ({
 					name: s.name,
 					status: bad && s.name === 'build' ? status : 'ok'
 				}))
-			};
+			});
 		})
 	} as unknown as AgentLike;
 	return { agent, runs };
