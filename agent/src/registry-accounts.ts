@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import {
 	REGISTRY_ACCOUNTS_FILE,
 	REGISTRY_CONFIG_DIR
-} from '../../src/lib/shared/registry-paths.ts';
+} from '../../src/lib/shared/sensitive-paths.ts';
 
 export type RegistryAccount = { host: string; user: string; password: string };
 

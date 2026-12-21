@@ -12,7 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { AgentError } from '#lib/shared/agent/protocol.js';
-import { manifestText } from '#lib/backup-manifest.js';
+import { manifestFile, manifestText } from '#lib/backup-manifest.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OpParams, ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { createDb, runMigrations, type Db } from './db/index.js';
@@ -42,6 +42,18 @@ vi.mock('#lib/server/db/index.js', async (importActual) => ({
 	...(await importActual<typeof import('./db/index.js')>()),
 	getDb: () => state.db
 }));
+/** Makes `onDisk` refuse while it returns an error: a disk that fails at a chosen moment. */
+const disk = vi.hoisted(() => ({ refuse: null as null | (() => Error | null) }));
+vi.mock('#lib/server/db/durable.js', async (importActual) => {
+	const real = await importActual<typeof import('./db/durable.js')>();
+	return {
+		...real,
+		onDisk: (...a: Parameters<typeof real.onDisk>) => {
+			const e = disk.refuse?.();
+			return e ? Promise.reject(e) : real.onDisk(...a);
+		}
+	};
+});
 vi.mock('#lib/server/agent/client.js', () => ({
 	agent: { call: (op: string, params: unknown) => state.call(op, params) }
 }));
@@ -74,6 +86,7 @@ import type { DeployOutcome } from './deploy.js';
 import { follow, resetJobs } from './jobs.js';
 import {
 	inOrder,
+	forgetManifests,
 	partsOfBackup,
 	restoreAll,
 	restoreItem,
@@ -356,8 +369,15 @@ describe('what belongs to one backup', () => {
 			snap(files, '2026-12-01T03:00:00Z', ['files']),
 			snap('aaaaaaaa00000002', '2026-12-02T03:00:00Z', ['files']),
 			snap('bbbbbbbb00000001', '2026-12-02T03:30:00Z', ['db', 'db:x']),
-			snap('cccccccc00000001', '2026-12-02T03:31:00Z', ['manifest']),
-			snap('cccccccc00000002', '2026-12-02T04:00:00Z', ['manifest'])
+			// written before 1.45.0: one name for all, found by time
+			{
+				...snap('cccccccc00000001', '2026-12-02T03:31:00Z', ['manifest']),
+				paths: ['/atc-backup-manifest.json']
+			},
+			{
+				...snap('cccccccc00000002', '2026-12-02T04:00:00Z', ['manifest']),
+				paths: ['/atc-backup-manifest.json']
+			}
 		];
 		world.dumps = {
 			// another backup's list comes first; the right one is found after it
@@ -380,6 +400,39 @@ describe('what belongs to one backup', () => {
 		expect(
 			readdirSync(`${state.root}/data/restores`).filter((f) => f.startsWith('manifest-'))
 		).toEqual([]);
+	});
+
+	// review: only the first three lists after the file snapshot were read, and a list that could
+	// not be read was remembered as missing for as long as the panel ran
+	it('finds the list named after the file snapshot among many, and asks again after a failure', async () => {
+		forgetManifests();
+		const files = 'dddddddd00000001';
+		const lists = Array.from({ length: 6 }, (_, i) => ({
+			...snap(`eeeeeeee0000000${i}`, `2026-12-03T0${i}:00:00Z`, ['manifest']),
+			paths: [`/${manifestFile(i === 5 ? files : `ffffffff0000000${i}`)}`]
+		}));
+		const list = [
+			snap(files, '2026-12-03T00:00:00Z', ['files']),
+			snap('bbbbbbbb00000009', '2026-12-03T00:30:00Z', ['db', 'db:y']),
+			...lists
+		];
+		const deps = {
+			db,
+			restic: { call } as AgentLike,
+			a: { call } as AgentLike,
+			repo: { id: 'r9', spec: { kind: 'local' as const, path: '/r', password: '' } }
+		};
+		const dumped: string[] = [];
+		world.seen = (op, params) => {
+			if (op === 'restic.dump') dumped.push((params as { snapshot: string }).snapshot);
+		};
+		world.dumps = {};
+		expect(await partsOfBackup(list, files, deps)).toBeNull();
+		world.dumps = { eeeeeeee00000005: manifestText(files, ['bbbbbbbb00000009']) };
+		expect([...((await partsOfBackup(list, files, deps)) ?? [])]).toEqual(['bbbbbbbb00000009']);
+		// straight to its own list, twice: the failed read was not remembered
+		expect(dumped).toEqual(['eeeeeeee00000005', 'eeeeeeee00000005']);
+		world.seen = null;
 	});
 
 	it('finds the file snapshot a Docker snapshot is put back through', () => {
@@ -562,6 +615,26 @@ describe('a site', () => {
 		};
 		await place('site', 'home');
 		expect(journals).toEqual([undefined]);
+	});
+
+	// review: a restore whose end could not be written to the disk still ended as a plain success
+	it('ends as not settled when the end of its journal cannot be written', async () => {
+		put(`${ROOT}${release}/index.html`, 'from the backup');
+		db.insert(site).values(siteRow()).run();
+		put('/srv/sites/home/releases/2/index.html', 'current');
+		disk.refuse = () =>
+			getSetting('restore_journal', db) === undefined ? new Error('I/O error') : null;
+		try {
+			const lines = await place('site', 'home');
+			expect(lines.join('\n')).toContain('I/O error');
+		} finally {
+			disk.refuse = null;
+		}
+		const [last] = listRuns(1, db);
+		expect(last).toMatchObject({ kind: 'place:site:home', status: 'warning' });
+		expect(last.error).toContain('I/O error');
+		// what was set aside stays, since the end of the journal is not on the disk
+		expect(leftovers('/srv/sites/home')).not.toEqual([]);
 	});
 
 	it('does nothing while its domain belongs to another site', async () => {

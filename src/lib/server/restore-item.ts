@@ -29,7 +29,16 @@ import { PANEL_PARTS, SERVER_PARTS, type PanelPart, type RestoreKind } from '#li
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import type { Runners } from '#lib/server/deploy-jobs.js';
 import * as m from '#lib/paraglide/messages.js';
-import { MANIFEST_FILE, MANIFEST_TAG, partsInManifest } from '#lib/backup-manifest.js';
+import { notify } from '#lib/server/notify/events.js';
+import { say } from '#lib/server/notify/text.js';
+import {
+	MANIFEST_FILE,
+	MANIFEST_READ_MAX,
+	MANIFEST_TAG,
+	manifestFile,
+	manifestFor,
+	partsInManifest
+} from '#lib/backup-manifest.js';
 
 /**
  * What was saved together with a file snapshot. `parts`: the snapshots the panel recorded for that
@@ -54,7 +63,12 @@ export function sameBackup(
 	return ours.filter((s) => !s.tags.includes('files') && at(s) >= at(files) && at(s) < next);
 }
 
-const manifests = new Map<string, Promise<Set<string> | null>>();
+/** Lists read lately: a few, for a while; a list that could not be read is asked for again. */
+const MANIFEST_CACHE_MAX = 64;
+const MANIFEST_CACHE_MS = 10 * 60_000;
+const manifests = new Map<string, { at: number; parts: Promise<Set<string> | null> }>();
+/** Tests: the panel started again. */
+export const forgetManifests = (): void => manifests.clear();
 
 /**
  * The snapshots of the backup a file snapshot belongs to: as the panel recorded them, otherwise as
@@ -75,42 +89,60 @@ export function partsOfBackup(
 	const files = all.find((s) => s.id === filesId);
 	if (known || !files || !repo) return Promise.resolve(known);
 	const key = `${repo.id}:${filesId}`;
+	const now = Date.now();
+	for (const [k, v] of manifests) if (now - v.at > MANIFEST_CACHE_MS) manifests.delete(k);
 	const cached = manifests.get(key);
-	if (cached) return cached;
+	if (cached) return cached.parts;
 	const at = (s: ResticSnapshot) => Date.parse(s.time);
-	// written at the end of its backup: the first ones after the file snapshot, of the same server
-	const candidates = all
-		.filter(
-			(s) => s.tags.includes(MANIFEST_TAG) && s.hostname === files.hostname && at(s) >= at(files)
-		)
-		.sort((x, y) => at(x) - at(y))
-		.slice(0, 3);
+	// since 1.45.0 the list is named after its file snapshot; one written before is found by its
+	// time: the first ones after the file snapshot, of the same server
+	const named = manifestFor(all, filesId);
+	const candidates = named
+		? [{ s: named, path: `/${manifestFile(filesId)}` }]
+		: all
+				.filter(
+					(s) =>
+						s.tags.includes(MANIFEST_TAG) &&
+						s.paths.includes(`/${MANIFEST_FILE}`) &&
+						s.hostname === files.hostname &&
+						at(s) >= at(files)
+				)
+				.sort((x, y) => at(x) - at(y))
+				.slice(0, 3)
+				.map((s) => ({ s, path: `/${MANIFEST_FILE}` }));
+	let unreadable = false;
 	const read = async (): Promise<Set<string> | null> => {
-		for (const s of candidates) {
+		for (const { s, path } of candidates) {
 			const file = `${RESTORE_DIR()}/manifest-${s.id.slice(0, 16)}.json`;
 			try {
 				await restic.call(
 					'restic.dump',
-					{ repo: repo.spec, snapshot: s.id, path: `/${MANIFEST_FILE}`, outFile: file },
+					{ repo: repo.spec, snapshot: s.id, path, outFile: file },
 					{ timeoutMs: 120_000 }
 				);
 				const { content } = await a.call(
 					'fs.read',
-					{ path: file, maxBytes: 65_536 },
+					{ path: file, maxBytes: MANIFEST_READ_MAX },
 					{ timeoutMs: 20_000 }
 				);
 				const parts = partsInManifest(content, filesId, all);
 				if (parts) return parts;
 			} catch {
-				// unreadable: the next one, or the older way
+				// unreadable (the repository away for a moment): the next one, or the older way, and
+				// asked for again next time
+				unreadable = true;
 			} finally {
 				await a.call('fs.delete', { paths: [file], recursive: false }).catch(() => undefined);
 			}
 		}
 		return null;
 	};
-	const found = read();
-	manifests.set(key, found);
+	const found = read().then((parts) => {
+		if (!parts && unreadable) manifests.delete(key);
+		return parts;
+	});
+	manifests.set(key, { at: now, parts: found });
+	while (manifests.size > MANIFEST_CACHE_MAX) manifests.delete(manifests.keys().next().value!);
 	return found;
 }
 
@@ -260,13 +292,36 @@ async function place(o: Opened, item: Item): Promise<{ ok: true }> {
 			// done: from here on nothing is taken back, whatever happens to the cleanup
 			// the folders set aside go only once the end of the journal is on the disk
 			const ended = await journal.end().then(
-				() => true,
-				(e: unknown) => (emit(`-- cleanup: ${errMessage(e)}`), false)
+				() => null,
+				(e: unknown) => errMessage(e)
 			);
-			if (ended)
+			if (ended === null) {
 				for (const step of ctx.finish)
 					await step().catch((e: unknown) => emit(`-- cleanup: ${errMessage(e)}`));
-			return { result: { ok: true as const }, record: { snapshotId: run.snapshotId } };
+				return { result: { ok: true as const }, record: { snapshotId: run.snapshotId } };
+			}
+			// the restore is in place, but its end is not on the disk: the folders set aside stay, and
+			// the admin hears that it did not end cleanly
+			emit(`!! ${m.restore_unsettled({ error: ended })}`);
+			notify(
+				'restore.interrupted',
+				{
+					key: kind,
+					severity: 'warning',
+					title: say('restore_unsettled', { item: kind }),
+					body: say('restore_unsettled_body', { error: ended }),
+					data: { item: kind, error: ended }
+				},
+				{ db }
+			);
+			return {
+				result: { ok: true as const },
+				record: {
+					snapshotId: run.snapshotId,
+					status: 'warning' as const,
+					error: m.restore_unsettled({ error: ended })
+				}
+			};
 		}
 	);
 	return result;

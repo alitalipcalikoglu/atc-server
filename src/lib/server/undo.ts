@@ -46,7 +46,8 @@ export class Undo {
 	 * Every step is tried, whatever happens to the others; what failed and why. Each step taken back
 	 * is written down as done before the next one runs: a panel that ends in the middle of this does
 	 * not take it back a second time at its next start (a folder removed again after the old one
-	 * came back in its place).
+	 * came back in its place). When that cannot be written the rest wait: they may depend on the
+	 * step whose end is not on the disk, and the journal takes them back at the next start.
 	 */
 	async rollback(emit: (line: string) => void): Promise<string[]> {
 		const failed: string[] = [];
@@ -71,9 +72,16 @@ export class Undo {
 				continue;
 			}
 			done.add(i);
-			await write().catch((e: unknown) =>
-				emit(`!! journal: ${e instanceof Error ? e.message : String(e)}`)
+			const unwritten = await write().then(
+				() => null,
+				(e: unknown) => (e instanceof Error ? e.message : String(e))
 			);
+			if (unwritten !== null) {
+				emit(`!! journal: ${unwritten}`);
+				for (let j = i - 1; j >= 0; j--)
+					failed.push(`${all[j].label}: waits, the journal could not be written (${unwritten})`);
+				break;
+			}
 		}
 		return failed;
 	}

@@ -55,6 +55,8 @@ const TEXTS = {
 	docker_swap_unhealthy: m.event_docker_swap_unhealthy,
 	docker_swap_unhealthy_body: m.event_docker_swap_unhealthy_body,
 	restore_cut_kept_body: m.event_restore_cut_kept_body,
+	restore_unsettled: m.event_restore_unsettled,
+	restore_unsettled_body: m.event_restore_unsettled_body,
 	run_backup: m.event_run_backup,
 	run_backup_of: m.event_run_backup_of,
 	run_place: m.event_run_place,

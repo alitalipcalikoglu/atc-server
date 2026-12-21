@@ -84,7 +84,7 @@ export const fakeAgent: AgentLike = {
 				opts?.onEvent?.('progress', { percent: 50, filesDone: 600, bytesDone: 1, totalBytes: 2 });
 				const s = fakeSnapshot(
 					p.tags,
-					p.stdinCommand ? [`/${p.stdinFilename ?? 'stdin'}`] : p.paths
+					p.stdinCommand || p.stdinText !== undefined ? [`/${p.stdinFilename ?? 'stdin'}`] : p.paths
 				);
 				openStore(p.repo).snapshots.unshift(s);
 				return {

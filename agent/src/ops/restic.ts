@@ -28,6 +28,7 @@ import { log } from '../log.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
 import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
 import type {
+	OpParams,
 	OpResult,
 	ResticPolicy,
 	ResticRepo,
@@ -170,6 +171,8 @@ type RunOptions = {
 	foreground?: boolean;
 	/** Extra secret file written next to the password file; `{envFile}` in args becomes its path. */
 	envFile?: Record<string, string>;
+	/** Text written to a root-only file in the run dir; `{stdinFile}` in args becomes its path. */
+	stdinFile?: string;
 	timeoutMs: number;
 	signal?: AbortSignal;
 	onJson?: (obj: Record<string, unknown>) => void;
@@ -238,6 +241,11 @@ async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
 			{ mode: 0o600 }
 		);
 		args = args.map((a) => a.replaceAll('{envFile}', envPath));
+	}
+	if (o.stdinFile !== undefined) {
+		const stdinPath = `${dir}/stdin`;
+		await writeFile(stdinPath, o.stdinFile, { mode: 0o600 });
+		args = args.map((a) => a.replaceAll('{stdinFile}', stdinPath));
 	}
 	try {
 		return await new Promise<RunResult>((resolve, reject) => {
@@ -494,29 +502,38 @@ defineOp('restic.wipe', async ({ repo }) => {
 	return { ok: true as const, path: repo.path };
 });
 
-defineOp('restic.backup', async (p, ctx) => {
+/** The arguments of a backup; a text to save is read from `{stdinFile}`, never put on argv. */
+export function backupArgs(p: OpParams<'restic.backup'>): string[] {
 	const args = ['backup', '--one-file-system', '--exclude-caches'];
 	for (const t of p.tags) args.push('--tag', t);
 	for (const e of p.exclude) args.push('--exclude', e);
 	if (p.host) args.push('--host', p.host);
-	if (p.stdinCommand) {
+	// a text of any length (a list of a backup's parts) is read from a file, never an argument
+	const command = p.stdinText !== undefined ? ['cat', '--', '{stdinFile}'] : p.stdinCommand;
+	if (command) {
 		args.push(
 			'--stdin-from-command',
 			'--stdin-filename',
 			p.stdinFilename ?? 'stdin',
 			'--',
-			...p.stdinCommand
+			...command
 		);
 	} else {
 		if (!p.paths.length) throw new AgentError('bad_request', 'paths or stdinCommand required');
 		args.push('--', ...p.paths);
 	}
+	return args;
+}
+
+defineOp('restic.backup', async (p, ctx) => {
+	const args = backupArgs(p);
 	const warnings: string[] = [];
 	let summary: Record<string, unknown> | null = null;
 	let lastPct = -1;
 	const r = await runRestic(args, {
 		repo: p.repo,
 		envFile: p.stdinEnv,
+		...(p.stdinText !== undefined ? { stdinFile: p.stdinText } : {}),
 		timeoutMs: UNLIMITED_MS,
 		signal: ctx.signal,
 		onJson: (j) => {

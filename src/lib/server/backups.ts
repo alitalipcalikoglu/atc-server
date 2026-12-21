@@ -2,8 +2,8 @@
 // every chosen repository (backup-repos.ts), retention per tag group and a weekly check. Runs are
 // recorded in `backup_run`. All of it happens in background jobs without a time limit; the agent runs
 // restic as a low-priority worker. Under ATC_E2E_FAKE_STATS=1 backup-fake.ts stands in for the agent.
-import { REGISTRY_ACCOUNTS_FILE, REGISTRY_CONFIG_DIR } from '#lib/shared/registry-paths.js';
-import { MANIFEST_FILE, MANIFEST_MAX, MANIFEST_TAG, manifestText } from '#lib/backup-manifest.js';
+import { SENSITIVE_PATHS } from '#lib/shared/sensitive-paths.js';
+import { MANIFEST_TAG, manifestFile, manifestText } from '#lib/backup-manifest.js';
 import { and, desc, eq, inArray, isNotNull, isNull, like, ne, notInArray, or } from 'drizzle-orm';
 import { agent } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
@@ -132,9 +132,8 @@ export function filesSelection(
 		`${config.DATA_DIR}/dumps`,
 		`${config.DATA_DIR}/restores`,
 		`${config.DATA_DIR}/restore-view`,
-		// registry logins in the clear: the panel keeps them encrypted and hands them over again
-		REGISTRY_ACCOUNTS_FILE,
-		REGISTRY_CONFIG_DIR,
+		// secrets in the clear the panel keeps encrypted and writes again (registry logins)
+		...SENSITIVE_PATHS,
 		// a restore in place is running: what it set aside is not part of the server
 		...[APPS_DIR, SITES_DIR, `${config.DATA_DIR}/stacks`].flatMap((dir) => [
 			`${dir}/*${RESTORING}*`,
@@ -637,8 +636,9 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 	const failedLabels = () => parts.filter((p) => p.status === 'failed').map((p) => p.label);
 	/**
 	 * Which snapshots make this backup, as a snapshot in the repository: a server without this
-	 * panel's records (a move, a lost panel) still puts the right parts together. Not having it
-	 * leaves the older way (by time), so a failure here fails nothing.
+	 * panel's records (a move, a lost panel) still puts the right parts together. Tried twice; a
+	 * backup without it is not whole (its parts could be put together wrongly elsewhere), so the
+	 * retention that would push older backups out does not run.
 	 */
 	const writeManifest = async () => {
 		const rows = db
@@ -652,25 +652,36 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 			files,
 			rows.flatMap((r) => (r.kind !== 'files' && r.snapshotId ? [r.snapshotId] : []))
 		);
-		if (text.length > MANIFEST_MAX) return void emit('list of parts: too many to write');
-		await a
-			.call(
-				'restic.backup',
-				{
-					repo: getRepo(repo.id, db)?.spec ?? repo.spec,
-					paths: [],
-					exclude: [],
-					tags: [MANIFEST_TAG],
-					stdinCommand: ['printf', '%s', text],
-					stdinFilename: MANIFEST_FILE
-				},
-				unlimited
-			)
-			.then(
-				(r) => emit(`list of parts: snapshot ${r.snapshotId?.slice(0, 8) ?? '-'}`),
-				(e: unknown) => emit(`list of parts not written: ${message(e)}`)
-			);
+		const startedAt = run.now().toISOString();
+		let error = '';
+		for (let i = 0; i < 2; i++) {
+			signal.throwIfAborted();
+			try {
+				const r = await a.call(
+					'restic.backup',
+					{
+						repo: getRepo(repo.id, db)?.spec ?? repo.spec,
+						paths: [],
+						exclude: [],
+						tags: [MANIFEST_TAG],
+						stdinText: text,
+						stdinFilename: manifestFile(files)
+					},
+					unlimited
+				);
+				return void emit(`list of parts: snapshot ${r.snapshotId?.slice(0, 8) ?? '-'}`);
+			} catch (e) {
+				error = message(e);
+				emit(`list of parts not written: ${error}`);
+			}
+		}
 		signal.throwIfAborted();
+		parts.push({
+			label: 'list of parts',
+			status: 'failed',
+			startedAt,
+			finishedAt: run.now().toISOString()
+		});
 	};
 	const attempt = async (
 		kind: string,
@@ -755,7 +766,7 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 		const selection = run.stack
 			? {
 					paths: ['/etc/atc-server', dirname(PANEL_COPY()), `${STACKS_DIR()}/${run.stack}`],
-					exclude: []
+					exclude: [...SENSITIVE_PATHS]
 				}
 			: filesSelection(plan, listRepos(db), live);
 		const sqlite = run.stack
@@ -881,7 +892,10 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 		// Retention runs only after a complete backup: a partial one must not push the last complete
 		// set out of the policy's window
 		const outcome = backupOutcome(parts);
-		if (outcome === 'ok') {
+		// a part with warnings (files that could not be read, a database copied while it ran) may be
+		// incomplete: the older backups stay until one is clean
+		const warned = parts.filter((p) => p.status === 'warning').map((p) => p.label);
+		if (outcome === 'ok' && warned.length === 0) {
 			const prune = pruneDue(run.db, repo.id, run.now());
 			emit(prune ? 'apply retention and prune' : 'apply retention');
 			retention = await recorded(run, repo.id, 'forget', trigger, async () => {
@@ -901,6 +915,9 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 				}
 			);
 			signal.throwIfAborted();
+		} else if (outcome === 'ok') {
+			retention = `retention skipped: warnings in ${warned.join(', ')}, older snapshots are all kept`;
+			emit(retention);
 		} else {
 			retention = 'retention skipped: the backup is incomplete, older snapshots are all kept';
 			emit(retention);

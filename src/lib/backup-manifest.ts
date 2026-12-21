@@ -5,18 +5,36 @@
 import { z } from 'zod';
 
 export const MANIFEST_TAG = 'manifest';
+/** The name lists written before 1.45.0 have; they are found by their time. */
 export const MANIFEST_FILE = 'atc-backup-manifest.json';
-/** Enough of an id to tell snapshots apart; short enough for the list to be one argument. */
+/** Enough of an id to tell snapshots apart. */
 const SHORT = 16;
-/** The longest list written: it is one argument of the command restic reads it from. */
-export const MANIFEST_MAX = 2000;
+/** Most parts a list names (the list goes to restic through a file, not an argument). */
+export const MANIFEST_PARTS_MAX = 5000;
+/** The largest list read back. */
+export const MANIFEST_READ_MAX = 512 * 1024;
+
+/**
+ * The file a list is saved as names the file snapshot it is for: a restore finds it by its path,
+ * however many backups ran meanwhile. Not a tag: restic's retention groups by tags, and a tag of
+ * its own would keep every list forever.
+ */
+export const manifestFile = (filesId: string): string =>
+	`atc-backup-manifest-${filesId.slice(0, SHORT)}.json`;
+
+/** The list of the backup a file snapshot belongs to, among `all`, by its file name. */
+export const manifestFor = <T extends { paths: readonly string[]; tags: readonly string[] }>(
+	all: readonly T[],
+	filesId: string
+): T | undefined =>
+	all.find((s) => s.tags.includes(MANIFEST_TAG) && s.paths.includes(`/${manifestFile(filesId)}`));
 
 const shortId = z.string().regex(/^[0-9a-f]{8,64}$/);
 const manifest = z.object({
 	atc: z.literal('backup'),
 	v: z.literal(1),
 	files: shortId,
-	parts: z.array(shortId).max(500)
+	parts: z.array(shortId).max(MANIFEST_PARTS_MAX)
 });
 
 export const manifestText = (files: string, parts: readonly string[]): string =>

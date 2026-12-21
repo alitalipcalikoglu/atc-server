@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { MANIFEST_MAX, manifestText, partsInManifest } from './backup-manifest.js';
+import {
+	MANIFEST_TAG,
+	manifestFile,
+	manifestFor,
+	manifestText,
+	partsInManifest
+} from './backup-manifest.js';
 
 const id = (c: string) => c.repeat(64);
 
@@ -13,8 +19,21 @@ describe('the list of a backup', () => {
 		expect(partsInManifest('{"atc":"backup","v":2}', id('a'), all)).toBeNull();
 	});
 
-	it('fits in one argument for a hundred parts', () => {
-		const parts = Array.from({ length: 100 }, (_, i) => i.toString(16).padStart(64, '0'));
-		expect(manifestText(id('a'), parts).length).toBeLessThanOrEqual(MANIFEST_MAX);
+	// review: the list was one argument of 2000 characters; 103 parts were not written at all
+	it('names a thousand parts and reads them back', () => {
+		const parts = Array.from({ length: 1000 }, (_, i) => i.toString(16).padStart(64, '0'));
+		const all = parts.map((p) => ({ id: p }));
+		expect(partsInManifest(manifestText(id('a'), parts), id('a'), all)?.size).toBe(1000);
+	});
+
+	// review: a restore read the first three lists after the file snapshot and missed the right one
+	it('finds the list of a file snapshot by its file name, among any number', () => {
+		const list = (files: string) => ({
+			paths: [`/${manifestFile(id(files))}`],
+			tags: [MANIFEST_TAG]
+		});
+		const all = ['b', 'c', 'd', 'e', 'a'].map(list);
+		expect(manifestFor(all, id('a'))).toBe(all[4]);
+		expect(manifestFor(all, id('f'))).toBeUndefined();
 	});
 });

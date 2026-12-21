@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SENSITIVE_PATHS } from '#lib/shared/sensitive-paths.js';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -79,7 +80,9 @@ const done = (job: Job) =>
 
 function fakeAgent(
 	calls: { op: string; params: unknown }[],
-	fail: Set<string> = new Set()
+	fail: Set<string> = new Set(),
+	/** A database part comes back with a warning (restic wrote to stderr). */
+	dbWarns = true
 ): AgentLike {
 	return {
 		async call(op, params) {
@@ -101,7 +104,7 @@ function fakeAgent(
 						totalBytesProcessed: 100,
 						totalFilesProcessed: 3,
 						durationSec: 1,
-						warnings: p.tags.includes('db') ? ['x'] : []
+						warnings: dbWarns && p.tags.includes('db') ? ['x'] : []
 					} as never;
 				}
 				case 'restic.forget':
@@ -445,37 +448,73 @@ describe('backups', () => {
 		expect(ops.filter((o) => o === 'restic.backup')).toHaveLength(3);
 		const list = calls.filter((c) => c.op === 'restic.backup').at(-1)!.params as {
 			tags: string[];
-			stdinCommand: string[];
+			stdinText: string;
+			stdinFilename: string;
 		};
 		expect(list.tags).toEqual(['manifest']);
-		const named = JSON.parse(list.stdinCommand.at(-1)!) as { files: string; parts: string[] };
+		// the text goes to restic through a file, not an argument, and the list is named after its files
+		const named = JSON.parse(list.stdinText) as { files: string; parts: string[] };
+		expect(list.stdinFilename).toBe(`atc-backup-manifest-${named.files}.json`);
 		const ids = listRuns(10, db).flatMap((r) => (r.snapshotId ? [r.snapshotId] : []));
 		expect(ids.some((id) => id.startsWith(named.files))).toBe(true);
 		expect(named.parts).toHaveLength(1);
-		expect(ops.at(-1)).toBe('restic.forget');
-		// the first run prunes; the next one in the same week only forgets
-		const prunes = () =>
-			calls
-				.filter((c) => c.op === 'restic.forget')
-				.map((c) => (c.params as { prune: boolean }).prune);
-		expect(prunes()).toEqual([true]);
+		// review: a part with warnings may be incomplete; retention would have pushed out older,
+		// sound backups
+		expect(ops).not.toContain('restic.forget');
 		const runs = listRuns(10, db);
 		expect(runs.map((r) => [r.kind, r.status, r.trigger])).toEqual([
-			['forget', 'ok', 'manual'],
 			['db:db1', 'warning', 'manual'],
 			['files', 'ok', 'manual'],
 			// the whole backup: a part with warnings is still saved
 			['backup', 'ok', 'manual']
 		]);
-		expect(runs[3].log).toMatch(/parts taken between /);
-		expect(runs[2].snapshotId).toMatch(/^filessnap/);
-		expect(runs[2].bytes).toBe(100);
+		expect(runs[2].log).toMatch(/parts taken between /);
+		expect(runs[2].log).toMatch(
+			/retention skipped: warnings in db shop, older snapshots are all kept/
+		);
+		expect(runs[1].snapshotId).toMatch(/^filessnap/);
+		expect(runs[1].bytes).toBe(100);
+		// a clean backup applies retention; the first one prunes, the next in the same week only forgets
+		const clean = () => fakeAgent(calls, new Set(), false);
+		const prunes = () =>
+			calls
+				.filter((c) => c.op === 'restic.forget')
+				.map((c) => (c.params as { prune: boolean }).prune);
+		await done(runBackup('manual', { db, agent: clean() }));
+		expect(calls.at(-1)?.op).toBe('restic.forget');
+		expect(prunes()).toEqual([true]);
 		// pruning rewrote the repository after every backup: now once a week
-		await done(runBackup('manual', { db, agent: fakeAgent(calls) }));
+		await done(runBackup('manual', { db, agent: clean() }));
 		expect(prunes()).toEqual([true, false]);
 		const week = new Date(Date.now() + 7 * 86_400_000 + 1000);
-		await done(runBackup('manual', { db, agent: fakeAgent(calls), now: () => week }));
+		await done(runBackup('manual', { db, agent: clean(), now: () => week }));
 		expect(prunes()).toEqual([true, false, true]);
+	});
+
+	// review: when the list of parts could not be written the backup still counted as whole, and
+	// retention ran
+	it('tries the list of parts twice; without it the backup is incomplete and retention waits', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		const agent = fakeAgent(calls, new Set(), false);
+		await connectRepo(repo, '', { db, agent });
+		addDatabase(db);
+		setPlan({ ...getPlan(db), includeData: false, includeDocker: false }, db);
+		const flaky: AgentLike = {
+			call: (async (op: string, params: unknown, o?: unknown) => {
+				if (op === 'restic.backup' && (params as { tags: string[] }).tags.includes('manifest')) {
+					calls.push({ op: 'manifest', params });
+					throw new Error('repository away');
+				}
+				return agent.call(op as never, params as never, o as never);
+			}) as AgentLike['call']
+		};
+		const job = await done(runBackup('manual', { db, agent: flaky }));
+		expect(calls.filter((c) => c.op === 'manifest')).toHaveLength(2);
+		expect(calls.map((c) => c.op)).not.toContain('restic.forget');
+		expect(job.status).not.toBe('ok');
+		expect(listRuns(10, db).find((r) => r.kind === 'backup')?.log).toMatch(
+			/failed .* list of parts/
+		);
 	});
 
 	// a failed dump fell back to a copy of the live files and the backup ended as a success
@@ -839,6 +878,9 @@ describe('backups', () => {
 			[['docker', 'stack:shop', 'partial'], ['/v/shop_data']],
 			[['manifest'], []]
 		]);
+		// review: the backup of one stack took the registry logins the full one leaves out
+		const files = calls.find((c) => c.op === 'restic.backup')!.params as { exclude: string[] };
+		expect(files.exclude).toEqual(expect.arrayContaining([...SENSITIVE_PATHS]));
 		const gone = await done(runBackup('manual', { db, agent, docker, copyPanel, stack: 'gone' }));
 		expect([gone.status, gone.error]).toEqual(['failed', 'stack gone not found']);
 	});

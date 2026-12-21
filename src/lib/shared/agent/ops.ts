@@ -2190,9 +2190,14 @@ export const ops = {
 				 *  `{envFile}` placeholder in `stdinCommand` (e.g. `docker exec --env-file {envFile} …`). */
 				stdinEnv: z.record(z.string().regex(/^[A-Z_][A-Z0-9_]*$/), z.string().max(8192)).optional(),
 				stdinFilename: z.string().max(200).optional(),
+				/** The data itself, when it is a text the panel has (it goes through a file, not argv). */
+				stdinText: z.string().max(1_000_000).optional(),
 				host: z.string().max(64).optional()
 			})
-			.strict(),
+			.strict()
+			.refine((p) => !(p.stdinText !== undefined && p.stdinCommand), {
+				message: 'stdinText or stdinCommand, not both'
+			}),
 		result: z.object({
 			ok: z.literal(true),
 			snapshotId: z.string().nullable(),

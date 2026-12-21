@@ -45,6 +45,25 @@ describe('taking back', () => {
 		expect(j.saves.at(-1)?.map((s) => s.done ?? false)).toEqual([true, false]);
 	});
 
+	// review: when the step taken back could not be written down, the next ones ran anyway; after
+	// a second cut the journal would take back a step already taken back
+	it('waits with the rest when a step taken back cannot be written down', async () => {
+		const ran: string[] = [];
+		let writes = 0;
+		const undo = new Undo({
+			save: () => undefined,
+			saved: () => (++writes === 1 ? Promise.reject(new Error('disk full')) : Promise.resolve())
+		});
+		for (const name of ['first', 'second', 'third'])
+			undo.add(name, { run: () => void ran.push(name), step: { op: 'remove', path: `/${name}` } });
+		const failed = await undo.rollback(() => undefined);
+		expect(ran).toEqual(['third']);
+		expect(failed).toEqual([
+			'second: waits, the journal could not be written (disk full)',
+			'first: waits, the journal could not be written (disk full)'
+		]);
+	});
+
 	// regression: a record was changed before the step that takes it back was written down
 	it('writes the step for a record down before the record changes', () => {
 		const order: string[] = [];

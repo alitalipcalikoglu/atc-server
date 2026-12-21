@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+	backupArgs,
 	assetFor,
 	exitMeaning,
 	forgetArgs,
@@ -198,5 +199,30 @@ describe('restic init lock', () => {
 		expect(initLock('/var/backups/atc-restic')).toBe(initLock('/var/backups/atc-restic'));
 		expect(initLock('/var/backups/atc-restic')).not.toBe(initLock('sftp:backup@host:/r'));
 		expect(initLock('/x')).toMatch(/^\/run\/atc-server\/restic-init-[0-9a-f]{16}\.lock$/);
+	});
+});
+
+// review: the list of a backup's parts was one argument of at most 2000 characters
+describe('backupArgs', () => {
+	it('reads a text to save from a file, never from an argument', () => {
+		const repo = { kind: 'local' as const, path: '/r', password: '' };
+		const text = 'x'.repeat(100_000);
+		const args = backupArgs({
+			repo,
+			paths: [],
+			exclude: [],
+			tags: ['manifest'],
+			stdinText: text,
+			stdinFilename: 'list.json'
+		});
+		expect(args.slice(-6)).toEqual([
+			'--stdin-filename',
+			'list.json',
+			'--',
+			'cat',
+			'--',
+			'{stdinFile}'
+		]);
+		expect(args.join(' ')).not.toContain('xxx');
 	});
 });

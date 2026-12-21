@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { CONF_DIR, readEnv } from './lib/env.mjs';
+import { SENSITIVE_PATHS } from '../src/lib/shared/sensitive-paths.ts';
 
 const require = createRequire(import.meta.url);
 const Database = require('better-sqlite3');
@@ -20,6 +21,13 @@ try {
 	src.exec(`VACUUM INTO '${join(work, 'panel.db').replace(/'/g, "''")}'`);
 	src.close();
 	execFileSync('cp', ['-a', CONF_DIR, join(work, 'etc')]);
+	// the same files every backup leaves out (registry logins in the clear)
+	for (const p of SENSITIVE_PATHS)
+		if (p.startsWith('/etc/atc-server/'))
+			rmSync(join(work, 'etc', p.slice('/etc/atc-server/'.length)), {
+				recursive: true,
+				force: true
+			});
 	const ts = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
 	const out = join(outDir, `atc-${ts}.tar.gz`);
 	execFileSync('tar', ['-czf', out, '-C', work, 'panel.db', 'etc']);
