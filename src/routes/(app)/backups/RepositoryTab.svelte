@@ -54,7 +54,7 @@
 
 {#snippet lastCell(r: RepoView)}
 	{#if r.last}
-		<div class="flex flex-col items-start gap-1">
+		<div class="flex flex-col items-start gap-1" data-testid="repo-last" data-run={r.last.id}>
 			<StatusBadge {...runState(r.last)} />
 			<Muted as="span">{formatDateTime(r.last.startedAt)}</Muted>
 		</div>

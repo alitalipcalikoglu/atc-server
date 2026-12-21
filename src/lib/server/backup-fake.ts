@@ -2,6 +2,7 @@
 // and snapshots, instant jobs.
 import type { AgentLike } from '#lib/server/backups.js';
 import { describeRepo } from '#lib/server/backup-repos.js';
+import { hostname } from 'node:os';
 import type { OpParams, OpResult, ResticRepo, ResticSnapshot } from '#lib/shared/agent/ops.js';
 
 const fakeState = {
@@ -27,7 +28,8 @@ function fakeSnapshot(tags: string[], paths: string[]): ResticSnapshot {
 		id,
 		shortId: id.slice(0, 8),
 		time: new Date().toISOString(),
-		hostname: 'fake',
+		// restic names a snapshot after the machine it ran on, as retention looks for it
+		hostname: hostname(),
 		paths,
 		tags,
 		summary: {

@@ -665,16 +665,17 @@ ownTest('keeps several repositories and backs up to the chosen ones', async ({ o
 	await expect(page.getByTestId('snapshot-row')).toHaveCount(3);
 
 	// the window of the job is closed and its stream silent: the list still shows the new backup
-	const size = page.locator('[data-name="USB disk"]').getByTestId('repo-size');
+	// (its last run; the size may stay, retention lets the older backup go)
+	const last = page.locator('[data-name="USB disk"]').getByTestId('repo-last').first();
 	await page.goto('/backups?tab=repository');
-	const before = (await size.textContent()) ?? '';
+	const before = (await last.getAttribute('data-run')) ?? '';
 	await page.route('**/api/jobs/*/stream', (r) =>
 		r.fulfill({ contentType: 'text/event-stream', body: '' })
 	);
 	await repoMenu(page, 'USB disk', 'Şimdi yedekle…');
 	await page.getByRole('dialog').getByRole('button', { name: 'Yedeklemeyi başlat' }).click();
 	await page.getByTestId('job-dialog').getByRole('button', { name: 'Kapat' }).click();
-	await expect(size).not.toHaveText(before, { timeout: 15_000 });
+	await expect(last).not.toHaveAttribute('data-run', before, { timeout: 15_000 });
 	await page.unroute('**/api/jobs/*/stream');
 
 	// its files go only when that is asked for: the box starts empty every time
