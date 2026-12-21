@@ -1679,7 +1679,8 @@ export const ops = {
 						z.object({
 							name: z.string().min(1).max(64),
 							cmd: z.string().min(1).max(256),
-							args: z.array(z.string().max(2000)).max(200).default([]),
+							// a bash script is an argument (`bash -c <script>`): room for the long ones
+							args: z.array(z.string().max(16_000)).max(200).default([]),
 							cwd: absPath.optional(),
 							timeoutMs: z.number().int().min(1000).max(3_600_000).default(600_000),
 							okCodes: z.array(z.number().int()).default([0])
