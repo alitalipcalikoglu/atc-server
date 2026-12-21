@@ -2,6 +2,7 @@
 // The agent loads it atomically (`caddy.config.load`) and persists it to /etc/caddy/atc.json.
 import { z } from 'zod';
 import { PROXY_HEADER } from '../../../../server/client-address.mjs';
+import { CLOUDFLARE_RANGES } from '../../cloudflare.js';
 
 export const domainSchema = z
 	.string()
@@ -111,6 +112,9 @@ function proxyHandler(
 				// `set` replaces whatever the visitor sent under these names
 				set: {
 					'X-Forwarded-Proto': ['{http.request.scheme}'],
+					// the visitor's address: Cloudflare's header when the request came through its proxy
+					// (see trusted_proxies), the connecting address otherwise; a sent header never counts
+					'X-Forwarded-For': ['{http.vars.client_ip}'],
 					...(opts.proxyToken ? { [PROXY_HEADER]: [opts.proxyToken] } : {})
 				}
 			}
@@ -367,7 +371,11 @@ export function generateCaddyConfig(
 	const server: Record<string, unknown> = {
 		listen: anyTls ? [':80', ':443'] : [':80'],
 		routes,
-		logs: { default_logger_name: 'access' }
+		logs: { default_logger_name: 'access' },
+		// behind Cloudflare's proxy the connecting address is Cloudflare's: the visitor's is in its
+		// header, believed only from Cloudflare's published ranges (rate limits, audit, allow lists)
+		trusted_proxies: { source: 'static', ranges: [...CLOUDFLARE_RANGES] },
+		client_ip_headers: ['CF-Connecting-IP']
 	};
 	// a wildcard name needs the DNS challenge, which Caddy cannot do here: the panel gets its
 	// certificate (loaded below); Caddy serves it over HTTPS but never orders one itself

@@ -116,3 +116,17 @@ describe('proxy token', () => {
 		for (const p of app) expect(p.set['x-atc-proxy']).toBeUndefined();
 	});
 });
+
+// regression: behind Cloudflare's proxy every visitor had Cloudflare's address (login limits, audit)
+describe("Cloudflare's visitor address", () => {
+	it('is believed from Cloudflare only, and is what the apps and the panel get', () => {
+		const c = generateCaddyConfig({ domain: 'panel.test', port: 3900, tls: true }, []);
+		const server = (c.apps as { http: { servers: { atc: Record<string, unknown> } } }).http.servers
+			.atc;
+		expect(server.client_ip_headers).toEqual(['CF-Connecting-IP']);
+		const ranges = (server.trusted_proxies as { source: string; ranges: string[] }).ranges;
+		expect(ranges).toContain('173.245.48.0/20');
+		expect(ranges).not.toContain('0.0.0.0/0');
+		expect(JSON.stringify(c)).toContain('"X-Forwarded-For":["{http.vars.client_ip}"]');
+	});
+});
