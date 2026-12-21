@@ -1,6 +1,6 @@
 import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { withDb } from './auth';
-import { hydrated } from './fixtures';
+import { hydrated, plainGit, startFromFile } from './fixtures';
 
 // Every page of the panel, for the sweeps. A page missing here fails `sweep.e2e.ts`, and the tabs of
 // a page are read from its own tab bar, so neither a new page nor a new tab can be forgotten.
@@ -43,10 +43,10 @@ export async function createSamples(page: Page, project: string): Promise<Sample
 	await page.goto('/apps');
 	await page.getByRole('button', { name: 'Yeni uygulama…' }).click();
 	const app = page.getByRole('dialog');
+	await plainGit(app);
 	await app.getByLabel('Ad', { exact: true }).fill(name(project));
 	await app.getByLabel('Depo adresi').fill('git@github.com:acme/sweep.git');
-	await app.getByRole('button', { name: 'Gelişmiş ayarlar' }).click();
-	await app.getByLabel('Başlangıç dosyası').fill('server.js');
+	await startFromFile(app, 'server.js');
 	await app.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
 	await expect(page).toHaveURL(/\/apps\/[\w-]+\?tab=deploy$/);
 

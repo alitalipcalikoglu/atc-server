@@ -1,7 +1,7 @@
 import { auditActions, sideBySide, withDb } from './auth';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { noHorizontalOverflow } from './auth';
-import { expect, hydrated, ownTest, expectSteady } from './fixtures';
+import { expect, hydrated, ownTest, expectSteady, plainGit, startFromFile } from './fixtures';
 
 // The apps pages run on the fake agent (users.*, fs.*, job.runSteps) and the in-process pm2 fake
 // (ATC_E2E_FAKE_STATS=1): a successful deploy makes the process "online". Both Playwright projects
@@ -21,22 +21,16 @@ async function openCreate(page: Page): Promise<Locator> {
 	await page.getByRole('button', { name: 'Yeni uygulama…' }).click();
 	const dialog = page.getByRole('dialog');
 	await expect(dialog).toBeVisible();
+	await plainGit(dialog);
 	return dialog;
 }
 
 /** Creates an app with a git source and lands on its deploy tab; returns its id. */
-/** Opens the closed "Gelişmiş ayarlar" part of the app form (start file, arguments, persistent paths). */
-async function openAdvanced(scope: Page | Locator): Promise<void> {
-	const button = scope.getByRole('button', { name: 'Gelişmiş ayarlar' });
-	if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
-}
-
 async function createApp(page: Page, name: string): Promise<string> {
 	const dialog = await openCreate(page);
 	await dialog.getByLabel('Ad', { exact: true }).fill(name);
 	await dialog.getByLabel('Depo adresi').fill(GIT);
-	await openAdvanced(dialog);
-	await dialog.getByLabel('Başlangıç dosyası').fill('server.js');
+	await startFromFile(dialog, 'server.js');
 	await dialog.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
 	await expect(page).toHaveURL(/\/apps\/[\w-]+\?tab=deploy$/);
 	return /\/apps\/([\w-]+)\?/.exec(page.url())![1];
@@ -483,7 +477,7 @@ ownTest(
 		await expect(page.getByRole('combobox', { name: 'Çalışma kipi' })).toBeEnabled();
 		await page.getByRole('combobox', { name: 'Çalışma kipi' }).click();
 		await page.getByRole('option', { name: 'Küme (cluster)' }).click();
-		await page.getByLabel('Başlangıç dosyası').fill('build/index.js');
+		await startFromFile(page, 'build/index.js');
 		await page.getByLabel('Argümanlar').fill('--flag "two words"');
 		await page.getByLabel('Bellek sınırı').fill('512');
 		await page.getByRole('button', { name: 'Kaydet' }).click();
@@ -533,9 +527,10 @@ ownTest(
 		const dialog = await openCreate(page);
 		await dialog.getByLabel('Ad', { exact: true }).fill(name);
 		await dialog.getByLabel('Depo adresi').fill('git@github.com:acme/workers.git');
-		// the start file is optional: the release's ecosystem file decides
-		await openAdvanced(dialog);
-		await expect(dialog.getByLabel('Başlangıç dosyası')).toHaveValue('');
+		// the start is found by itself unless chosen: the release's ecosystem file decides
+		await expect(dialog.getByRole('combobox', { name: 'Başlatma' })).toHaveText(
+			'Kendiliğinden bulunsun'
+		);
 		await dialog.getByRole('button', { name: 'Uygulamayı oluştur' }).click();
 		await expect(page).toHaveURL(/\/apps\/[\w-]+\?tab=deploy$/);
 		const id = /\/apps\/([\w-]+)\?/.exec(page.url())![1];

@@ -129,3 +129,21 @@ export async function expectSteady(box: Locator, act: () => Promise<void>): Prom
 	});
 	expect(heights, 'the height changed while new content came in').toHaveLength(1);
 }
+
+/** The start of an app from one file: "Başlatma" is "Kendiliğinden bulunsun" until a file is chosen. */
+export async function startFromFile(scope: Page | Locator, file: string): Promise<void> {
+	// the list opens outside a dialog, on the page itself
+	const page = 'goto' in scope ? scope : scope.page();
+	await scope.getByRole('combobox', { name: 'Başlatma' }).click();
+	await page.getByRole('option', { name: 'Bir dosya' }).click();
+	await scope.getByLabel('Başlangıç dosyası').fill(file);
+}
+
+/**
+ * A git address typed in: with a git account on the server the form starts on "Git hesabından"
+ * (another test may have added one), so the plain repository is chosen first.
+ */
+export async function plainGit(dialog: Locator): Promise<void> {
+	const plain = dialog.getByRole('radio', { name: 'Git deposu' });
+	if ((await plain.count()) > 0) await plain.check();
+}

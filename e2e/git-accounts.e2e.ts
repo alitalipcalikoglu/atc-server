@@ -105,6 +105,9 @@ ownTest(
 			'data-state',
 			'on'
 		);
+		// the other project's account may be on file too: this test's own is chosen
+		await dialog.getByRole('combobox', { name: 'Hesap' }).click();
+		await page.getByRole('option', { name: new RegExp(`^${login}( |$)`) }).click();
 		await dialog.getByRole('combobox', { name: 'Depo' }).click();
 		await page.getByRole('textbox', { name: 'Depo ara…' }).fill('shop');
 		await expect(page.getByRole('option', { name: /octocat\/workers/ })).toHaveCount(0);
