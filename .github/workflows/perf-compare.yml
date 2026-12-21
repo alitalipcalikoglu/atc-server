@@ -1,0 +1,77 @@
+# Releases measured one after another on one machine: the runners of the load job differ from run
+# to run, so its numbers alone do not tell a slower release from a slower machine. The first
+# release is installed, each next one updated to, and each measured idle and under load the same
+# way (later ones run on a database the earlier load tests filled a little: a small handicap).
+name: perf-compare
+
+on:
+  workflow_dispatch:
+    inputs:
+      versions:
+        description: 'Releases in the order they are measured, e.g. 1.45.0 1.46.0'
+        required: true
+      rounds:
+        description: 'Load tests per release'
+        default: '2'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Install, update and measure each release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSIONS: ${{ inputs.versions }}
+          ROUNDS: ${{ inputs.rounds }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          mkdir -p perf
+          (umask 077 && printf '%s' "$GH_TOKEN" > "$RUNNER_TEMP/github-token" \
+            && printf 'Authorization: Bearer %s\n' "$GH_TOKEN" > "$RUNNER_TEMP/github-header")
+          first=1
+          for v in $VERSIONS; do
+            if [ "$first" = 1 ]; then
+              git show "v$v:install.sh" > "$RUNNER_TEMP/install.sh"
+              sudo bash "$RUNNER_TEMP/install.sh" --release "v$v" --repo "$REPO" --token-file "$RUNNER_TEMP/github-token" --yes
+              first=0
+            else
+              base="https://github.com/$REPO/releases/download/v$v/atc-server-$v.tar.gz"
+              hex=$(curl -fsSL --retry 3 "$base.sha256" | grep -oE '[0-9a-f]{64}' | head -1)
+              sudo cp /opt/atc-server/current/install/update.sh "$RUNNER_TEMP/update.sh"
+              sudo bash "$RUNNER_TEMP/update.sh" --id "perf-$v" --url "$base" --sha256 "$hex" --sig-url "$base.sig" \
+                --repo "$REPO" --version "$v" --token-file "$RUNNER_TEMP/github-header" || true
+              test "$(jq -r .version /opt/atc-server/current/package.json)" = "$v"
+            fi
+            bash scripts/wait-health.sh
+            # over a budget or not, the numbers are what is compared
+            sudo "$(command -v node)" scripts/resource-budget.mjs --seconds 60 --json > "$RUNNER_TEMP/idle.out" || true
+            tail -1 "$RUNNER_TEMP/idle.out" > "perf/idle-$v.json"
+            for r in $(seq 1 "$ROUNDS"); do
+              sudo "$(command -v node)" scripts/soak.mjs --minutes 3 --workers 10 --streams 5 --temp-user --json "perf/soak-$v-$r.json" || true
+            done
+          done
+          rm -f "$RUNNER_TEMP/github-token" "$RUNNER_TEMP/github-header"
+      - name: Summary
+        if: always()
+        run: |
+          for f in perf/idle-*.json; do echo "$f $(jq -c . "$f")"; done
+          for f in perf/soak-*.json; do
+            echo "$f p95=$(jq .p95 "$f") api=$(jq '.groups["valid.api"].p95' "$f") page=$(jq '.groups["valid.page"].p95' "$f") loop=$(jq .loop.panelLoopP99 "$f")"
+          done
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: perf-compare
+          path: perf
+          retention-days: 30
