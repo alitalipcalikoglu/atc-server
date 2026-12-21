@@ -273,6 +273,14 @@ function sweepPages() {
 }
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/**
+ * The `--grep` for the sweep tests to run. Playwright matches it against the whole title, file name
+ * and project included, so a title is found after a space, never at the start of the line.
+ */
+export function sweepGrep(routes, tests) {
+	const names = [...routes.map((r) => `${escape(r)} is accessible`), ...tests.map(escape)];
+	return `(?:^|\\s)(?:${names.join('|')})`;
+}
 
 function run(cmd, args, env = {}) {
 	console.log(`\n$ ${cmd} ${args.join(' ')}`);
@@ -308,8 +316,7 @@ function main() {
 	else {
 		if (p.e2e.length) ok = run('npx', ['playwright', 'test', ...p.e2e]) && ok;
 		if (p.sweep.length || p.sweepAll.length) {
-			const routes = p.sweep.map((r) => `${escape(r)} is accessible`);
-			const grep = `^(${[...routes, ...p.sweepAll.map(escape)].join('|')})`;
+			const grep = sweepGrep(p.sweep, p.sweepAll);
 			ok = run('npx', ['playwright', 'test', 'e2e/sweep.e2e.ts', '--grep', grep]) && ok;
 		}
 		if (!p.e2e.length && !p.sweep.length && !p.sweepAll.length)

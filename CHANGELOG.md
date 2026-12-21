@@ -16,6 +16,10 @@ Bu sürüm, bir sunucuyu başka bir sunucuya taşımayı ve paneli temiz biçimd
 - Kaldırma betiği: `sudo bash /opt/atc-server/current/install/uninstall.sh` paneli kaldırır, siteler ve uygulamalar çalışmaya devam eder. `--stop-hosting` onları da durdurur. Hiçbir klasör silinmez.
 - `recover.mjs new-key`: gizli değerlerin şifrelendiği anahtarı değiştirir ve kayıtlı bütün gizli değerleri yeni anahtarla şifreler.
 
+### İç
+
+- Etkilenen testleri seçen betik, sayfa taramasından yalnızca etkilenen sayfaları gerçekten çalıştırıyor (önceden süzgeç hiçbir testi bulamıyordu).
+
 ## [1.36.1] - 2026-12-21
 
 ### Düzeltilenler

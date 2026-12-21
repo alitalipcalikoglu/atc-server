@@ -9,6 +9,7 @@ import {
 	routeOf,
 	sectionOf,
 	specSections,
+	sweepGrep,
 	withoutVersion
 } from './affected-tests.mjs';
 
@@ -123,5 +124,20 @@ describe('package files', () => {
 			withoutVersion('package-lock.json', lock('1.0.0')),
 			withoutVersion('package-lock.json', lock('1.0.1'))
 		);
+	});
+});
+
+// regression: anchored at the line start the filter found no test (Playwright matches the whole title)
+describe('sweepGrep', () => {
+	const grep = new RegExp(sweepGrep(['/', '/apps'], ['no page moves its content while it loads']));
+	const title = (t) => `[desktop] sweep.e2e.ts ${t}`;
+	it('finds the routes and tests in a whole title', () => {
+		assert.ok(grep.test(title('/ is accessible and fits the screen on every tab')));
+		assert.ok(grep.test(title('/apps is accessible and fits the screen on every tab')));
+		assert.ok(grep.test(title('no page moves its content while it loads')));
+	});
+	it('leaves the other routes out', () => {
+		assert.ok(!grep.test(title('/apps/[id] is accessible and fits the screen on every tab')));
+		assert.ok(!grep.test(title('/server is accessible and fits the screen on every tab')));
 	});
 });
