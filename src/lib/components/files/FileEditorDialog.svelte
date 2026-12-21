@@ -51,6 +51,7 @@
 			if (path !== wanted) return;
 			content = saved = got.content;
 			mtime = got.mtime;
+			version = got.version;
 			conflict = force = false;
 			send.error = null;
 			file = got;
@@ -65,6 +66,7 @@
 	let content = $state('');
 	let saved = $state('');
 	let mtime = $state('');
+	let version = $state('');
 	let sent = '';
 	const send = new FormSubmit({
 		refresh: 'never',
@@ -72,6 +74,7 @@
 		onok: (data) => {
 			saved = sent;
 			mtime = String(data.mtime);
+			version = typeof data.version === 'string' ? data.version : '';
 			conflict = false;
 			force = false;
 			toast.success(m.files_edit_saved({ name }));
@@ -162,6 +165,7 @@
 				>
 					<input type="hidden" name="path" value={file.path} />
 					<input type="hidden" name="expectedMtime" value={mtime} />
+					<input type="hidden" name="expectedVersion" value={version} />
 					<input type="hidden" name="force" value={force ? '1' : '0'} />
 					<Label for="files-editor" class="sr-only">{m.files_edit_content()}</Label>
 					<Textarea

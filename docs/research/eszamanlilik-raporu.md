@@ -203,7 +203,7 @@ Olasılık ölçeği: D = düşük, O = orta. "Bu çalışmada" sütunu, 2026-12
 | B | Caddy hatasında sitenin eski hâline döndürülmesi (`putSiteBack`) | Sıra beklerken yapılan başka bir düzenleme ezilebilirdi | **Kapandı (1.44.0):** satır, yalnızca hâlâ başarısız işlemin yazdığı hâldeyse (`updatedAt`) geri alınıyor | — |
 | C | Docker sayfasından kapsayıcı işlemi ile aynı kapsayıcının yığın işlemi | Biri ötekinin yaptığını bozabilir | **Kapandı (1.29.0):** ajan kaynak kilidi, ikinci komutu "meşgul" diye reddediyor | — |
 | D | Ajan tarafında aynı servise ya da pm2 uygulamasına iki işlem | Son gelen kazanırdı | **Kapandı (1.29.0):** aynı kilit | — |
-| E | Dosya düzenleyicide aynı dosyayı iki sekmede kaydetme | Son kaydeden kazanır | Atomik yazma (geçici dosya + yeniden adlandırma) dosyanın bozulmasını önlüyor | Kaydederken beklenen özet (hash) gönderip çakışmayı bildirmek |
+| E | Dosya düzenleyicide aynı dosyayı iki sekmede kaydetme | Son kaydeden kazanırdı | **Kapandı (1.45.0):** kayıt, okunan sürüm belirteciyle (düğüm, nanosaniye zamanı, boyut) karşılaştırılıyor; aynı yola yazmalar ajanda sıraya giriyor | — |
 | F | Mağaza kaldırma ve uygulama silmede çok adımlı veritabanı işi | Panel tam o anda durursa yarım kayıt kalabilirdi | **Kapandı (1.44.0):** ilgili satırlar tek transaction'da siliniyor | — |
 | G | Kapsayıcı siteleri eşleme bayrağı (`container-sites.ts`) | Eski bir yükleme yeni değişikliği "uygulandı" sayabilirdi | **Kapandı (1.44.0):** bayrak yerine değişiklik sayacı (`LoadTracker`) | — |
 

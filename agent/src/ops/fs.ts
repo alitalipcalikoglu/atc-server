@@ -34,6 +34,7 @@ import {
 import { sortEntries } from '../../../src/lib/shared/fs-sort.ts';
 import { mapLimit } from '../../../src/lib/shared/limit.ts';
 import { throwIfCancelled } from '../cancel.ts';
+import { oneAtATime } from '../one-at-a-time.ts';
 
 // ---- users/groups cache -----------------------------------------------------------------------
 let idCache: { users: Map<number, string>; groups: Map<number, string>; at: number } | null = null;
@@ -229,24 +230,34 @@ export function looksBinary(buf: Buffer): boolean {
 	return false;
 }
 
+/**
+ * What a save compares to know the file is still the one that was read: the inode (a save by
+ * rename makes a new one), the modification time to the nanosecond and the size. The time alone,
+ * in milliseconds, misses a change made in the same millisecond or on a coarse clock.
+ */
+export const fileVersion = (st: { ino: bigint; mtimeNs: bigint; size: bigint }): string =>
+	`${st.ino}:${st.mtimeNs}:${st.size}`;
+
 defineOp('fs.read', async ({ path, maxBytes }) => {
-	const st = await stat(path).catch((e) => {
+	const st = await stat(path, { bigint: true }).catch((e) => {
 		throw fsError(e, path);
 	});
 	if (!st.isFile()) throw new AgentError('bad_request', `${path}: not a regular file`);
 	const fh = await open(path, 'r');
 	try {
-		const len = Math.min(st.size, maxBytes);
+		const size = Number(st.size);
+		const len = Math.min(size, maxBytes);
 		const buf = Buffer.alloc(len);
 		await fh.read(buf, 0, len, 0);
 		const binary = looksBinary(buf);
 		return {
 			path,
-			size: st.size,
+			size,
 			mtime: st.mtime.toISOString(),
+			version: fileVersion(st),
 			content: binary ? buf.toString('base64') : buf.toString('utf8'),
 			encoding: binary ? ('base64' as const) : ('utf8' as const),
-			truncated: st.size > len,
+			truncated: size > len,
 			binary
 		};
 	} finally {
@@ -254,38 +265,59 @@ defineOp('fs.read', async ({ path, maxBytes }) => {
 	}
 });
 
-async function atomicWrite(
-	path: string,
-	data: Buffer,
-	opts: { mode?: number; createOnly: boolean; expectedMtime?: string }
-) {
-	const existing = await lstat(path).catch(() => null);
+type WriteOpts = {
+	mode?: number;
+	createOnly: boolean;
+	expectedMtime?: string;
+	expectedVersion?: string;
+};
+
+/**
+ * One write of a path at a time: two saves checked against the same version would otherwise both
+ * pass the check and the later one would overwrite the earlier unseen.
+ */
+const atomicWrite = (path: string, data: Buffer, opts: WriteOpts) =>
+	oneAtATime(`fs.write:${resolve(path)}`, () => writeChecked(path, data, opts));
+
+async function writeChecked(path: string, data: Buffer, opts: WriteOpts) {
+	const existing = await lstat(path, { bigint: true }).catch(() => null);
 	if (existing && opts.createOnly) throw new AgentError('conflict', `${path}: already exists`);
-	if (existing && opts.expectedMtime && existing.mtime.toISOString() !== opts.expectedMtime)
+	const changed =
+		(opts.expectedVersion !== undefined &&
+			fileVersion(existing ?? none) !== opts.expectedVersion) ||
+		(opts.expectedMtime !== undefined && existing?.mtime.toISOString() !== opts.expectedMtime);
+	if (existing && changed)
 		throw new AgentError('conflict', `${path}: changed on disk since it was read`);
 	if (existing && !existing.isFile())
 		throw new AgentError('bad_request', `${path}: not a regular file`);
 	const tmp = join(dirname(path), `.${basename(path)}.atc-${randomUUID().slice(0, 8)}.tmp`);
 	try {
-		await writeFile(tmp, data, { mode: opts.mode ?? (existing ? existing.mode & 0o7777 : 0o644) });
-		if (existing) await chown(tmp, existing.uid, existing.gid);
+		await writeFile(tmp, data, {
+			mode: opts.mode ?? (existing ? Number(existing.mode) & 0o7777 : 0o644)
+		});
+		if (existing) await chown(tmp, Number(existing.uid), Number(existing.gid));
 		await rename(tmp, path);
 	} catch (e) {
 		await rm(tmp, { force: true });
 		throw fsError(e, path);
 	}
-	const st = await stat(path);
-	return { size: st.size, mtime: st.mtime.toISOString() };
+	const st = await stat(path, { bigint: true });
+	return { size: Number(st.size), mtime: st.mtime.toISOString(), version: fileVersion(st) };
 }
+const none = { ino: 0n, mtimeNs: 0n, size: 0n };
 
-defineOp('fs.write', async ({ path, content, encoding, mode, createOnly, expectedMtime }) => {
-	const r = await atomicWrite(path, Buffer.from(content, encoding), {
-		mode,
-		createOnly,
-		expectedMtime
-	});
-	return { ok: true as const, ...r };
-});
+defineOp(
+	'fs.write',
+	async ({ path, content, encoding, mode, createOnly, expectedMtime, expectedVersion }) => {
+		const r = await atomicWrite(path, Buffer.from(content, encoding), {
+			mode,
+			createOnly,
+			expectedMtime,
+			expectedVersion
+		});
+		return { ok: true as const, ...r };
+	}
+);
 
 defineOp('fs.mkdir', async ({ path, mode }) => {
 	await mkdir(path, { recursive: true, mode: mode ?? 0o755 }).catch((e) => {

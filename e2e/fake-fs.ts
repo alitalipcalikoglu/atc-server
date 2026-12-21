@@ -1,5 +1,5 @@
 // TEST ONLY: an in-memory file tree behind the fs.* ops of the fake agent. It mirrors the real
-// agent's semantics where the file manager depends on them: createOnly / expectedMtime conflicts,
+// agent's semantics where the file manager depends on them: createOnly / expectedMtime / expectedVersion conflicts,
 // refuse-to-overwrite renames and copies, non-recursive deletes of full folders, chunked uploads.
 import { createHash } from 'node:crypto';
 import { sortEntries, type SortKey, type SortOrder } from '../src/lib/shared/fs-sort.ts';
@@ -11,6 +11,8 @@ type Node = {
 	user: string;
 	group: string;
 	mtime: number;
+	/** Stands for the inode: a node is a new one after each write, as after the agent's rename. */
+	ino: number;
 };
 
 export class FsFail extends Error {
@@ -25,6 +27,10 @@ export class FsFail extends Error {
 let clock = Date.now();
 const tick = () => ++clock; // strictly increasing, so two writes never share an mtime
 const tree = new Map<string, Node>();
+let inodes = 0;
+/** The agent's `inode:mtime in ns:size` (agent/src/ops/fs.ts fileVersion). */
+const nodeVersion = (n: Node): string =>
+	`${n.ino}:${BigInt(n.mtime) * 1_000_000n}:${n.data.length}`;
 const uploads = new Map<string, { path: string; chunks: Buffer[]; mode: number }>();
 let uploadCounter = 0;
 
@@ -34,7 +40,8 @@ const dirNode = (): Node => ({
 	mode: 0o755,
 	user: 'root',
 	group: 'root',
-	mtime: tick()
+	mtime: tick(),
+	ino: ++inodes
 });
 const fileNode = (data: Buffer, mode = 0o644): Node => ({
 	type: 'file',
@@ -42,7 +49,8 @@ const fileNode = (data: Buffer, mode = 0o644): Node => ({
 	mode,
 	user: 'root',
 	group: 'root',
-	mtime: tick()
+	mtime: tick(),
+	ino: ++inodes
 });
 const parentOf = (p: string): string =>
 	p.lastIndexOf('/') <= 0 ? '/' : p.slice(0, p.lastIndexOf('/'));
@@ -138,6 +146,7 @@ export function handleFs(op: string, p: P, emit: Emit): unknown {
 				path,
 				size: n.data.length,
 				mtime: new Date(n.mtime).toISOString(),
+				version: nodeVersion(n),
 				content: buf.toString(binary ? 'base64' : 'utf8'),
 				encoding: binary ? 'base64' : 'utf8',
 				truncated: n.data.length > buf.length,
@@ -150,13 +159,20 @@ export function handleFs(op: string, p: P, emit: Emit): unknown {
 			if (existing && p.createOnly) throw new FsFail('conflict', `${path}: already exists`);
 			if (existing && p.expectedMtime && new Date(existing.mtime).toISOString() !== p.expectedMtime)
 				throw new FsFail('conflict', `${path}: changed on disk since it was read`);
+			if (existing && p.expectedVersion && nodeVersion(existing) !== p.expectedVersion)
+				throw new FsFail('conflict', `${path}: changed on disk since it was read`);
 			if (existing && existing.type !== 'file')
 				throw new FsFail('bad_request', `${path}: not a regular file`);
 			if (!tree.has(parentOf(path))) throw new FsFail('not_found', `${parentOf(path)}: not found`);
 			const data = Buffer.from(str(p.content), p.encoding === 'base64' ? 'base64' : 'utf8');
 			const node = fileNode(data, existing?.mode ?? 0o644);
 			tree.set(path, node);
-			return { ok: true, size: data.length, mtime: new Date(node.mtime).toISOString() };
+			return {
+				ok: true,
+				size: data.length,
+				mtime: new Date(node.mtime).toISOString(),
+				version: nodeVersion(node)
+			};
 		}
 		case 'fs.mkdir':
 			mkdirs(str(p.path));

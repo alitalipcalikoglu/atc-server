@@ -22,6 +22,8 @@ export type EditFile = {
 	state: EditState;
 	size: number;
 	mtime: string;
+	/** The agent's version of the file, '' from an older agent: the save then compares `mtime`. */
+	version: string;
 	content: string;
 };
 
@@ -35,6 +37,7 @@ export async function readForEdit(path: string | null): Promise<EditFile> {
 		state: 'text',
 		size: 0,
 		mtime: '',
+		version: '',
 		content: ''
 	};
 	if (!parsed.success) return base;
@@ -42,6 +45,7 @@ export async function readForEdit(path: string | null): Promise<EditFile> {
 		const r = await agent.call('fs.read', { path: parsed.data, maxBytes: EDIT_MAX_BYTES });
 		base.size = r.size;
 		base.mtime = r.mtime;
+		base.version = r.version ?? '';
 		if (r.binary && isImageName(parsed.data)) base.state = 'image';
 		else if (r.truncated) base.state = 'too_large';
 		else if (r.binary) base.state = 'binary';
@@ -58,6 +62,7 @@ const saveSchema = z
 		path: absPath,
 		content: z.string().max(EDIT_MAX_BYTES * 2),
 		expectedMtime: z.string().max(40),
+		expectedVersion: z.string().max(80).default(''),
 		force: z.enum(['0', '1']).default('0')
 	})
 	.strict();
@@ -67,7 +72,8 @@ export async function saveFileAction(event: RequestEvent) {
 	const parsed = await parseForm(event.request, saveSchema);
 	if (!parsed.data)
 		return { kind: 'save' as const, ok: false as const, error: m.files_error_invalid() };
-	const { path, content, expectedMtime, force } = parsed.data;
+	const { path, content, expectedMtime, expectedVersion, force } = parsed.data;
+	const expected = expectedVersion ? { expectedVersion } : { expectedMtime };
 	const actor = event.locals.user!.username;
 	try {
 		const r = await agent.call('fs.write', {
@@ -75,7 +81,7 @@ export async function saveFileAction(event: RequestEvent) {
 			content,
 			encoding: 'utf8',
 			createOnly: false,
-			...(force === '1' ? {} : { expectedMtime })
+			...(force === '1' ? {} : expected)
 		});
 		invalidateListings();
 		audit(
@@ -85,7 +91,13 @@ export async function saveFileAction(event: RequestEvent) {
 			{ size: r.size, forced: force === '1' },
 			event.getClientAddress()
 		);
-		return { kind: 'save' as const, ok: true as const, size: r.size, mtime: r.mtime };
+		return {
+			kind: 'save' as const,
+			ok: true as const,
+			size: r.size,
+			mtime: r.mtime,
+			version: r.version ?? ''
+		};
 	} catch (err) {
 		audit(actor, 'files.write.failed', path, { error: String(err) }, event.getClientAddress());
 		if (err instanceof AgentError && err.code === 'conflict') {

@@ -877,6 +877,8 @@ export const ops = {
 			path: z.string(),
 			size: nonNeg,
 			mtime: z.string(),
+			/** What fs.write's `expectedVersion` takes (an agent before 1.44.0 sends none). */
+			version: z.string().optional(),
 			content: z.string(),
 			encoding: z.enum(['utf8', 'base64']),
 			truncated: z.boolean(),
@@ -892,10 +894,17 @@ export const ops = {
 				encoding: z.enum(['utf8', 'base64']).default('utf8'),
 				mode: z.number().int().min(0).max(0o7777).optional(),
 				createOnly: z.boolean().default(false),
-				expectedMtime: z.string().optional()
+				expectedMtime: z.string().optional(),
+				/** `version` of the file as it was read (fs.read): a save over a changed file is refused. */
+				expectedVersion: z.string().max(80).optional()
 			})
 			.strict(),
-		result: z.object({ ok: z.literal(true), size: nonNeg, mtime: z.string() })
+		result: z.object({
+			ok: z.literal(true),
+			size: nonNeg,
+			mtime: z.string(),
+			version: z.string().optional()
+		})
 	},
 	'fs.mkdir': {
 		params: z
