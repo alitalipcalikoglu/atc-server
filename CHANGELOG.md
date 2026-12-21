@@ -25,6 +25,17 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Düzeltilenler
 
+- Dayanıklılık düzeltmeleri; panelin beklenmedik anda kapanması, disk sorunu ya da yavaş yedek deposu gibi durumlarda verinin ve çalışan uygulamaların doğru kalması için hepsini almanız önerilir, güncelleyin:
+  - Yedek sırasında durdurma süre sınırına takıldığında başka uygulama durdurulmuyor; sınır yüzünden yarıda kesilen yedek "tutarsız olabilir" olarak işaretleniyor ve eski yedekleri silen saklama kuralı o çalıştırmada uygulanmıyor.
+  - Yedekten sonra yeniden başlatılamayan uygulama ve kapsayıcılar 1, 2, 5, 10, 30 dakika sonra, ardından saatte bir yeniden deneniyor; durum bir kez bildiriliyor, düzelince bildirim kapanıyor.
+  - Bir yedeğin parçaları (dosyalar, veritabanları, yığınlar) artık kaydedildikleri yedeğe bağlı; geç biten bir döküm ya da aynı depoyu kullanan başka bir sunucunun yedeği geri yüklemede yanlış yedeğe karışmıyor.
+  - Yerine geri yükleme, her değişiklikten önce nasıl geri alınacağını diske yazıyor; panel geri yüklemenin ortasında kapanırsa bir sonraki açılışta kenara alınan klasörler yerine konuyor, kayıtlar ve web sunucusu eski haline dönüyor ve durum bildiriliyor.
+  - Veritabanı sürüm geçişi ve kapsayıcı değişimleri bir kayıt defterine yazılıyor; yarıda kalan bir değişim açılışta yalnızca kayıtlıysa ve yeni kapsayıcının çalışıp çalışmadığına bakılarak tamamlanıyor ya da geri alınıyor. Sürüm geçişleri ağır işler sınırına da sayılıyor.
+  - Diske yazma onayı alınamadığında işlem başarılı sayılmıyor; anahtar değişikliği yarıda kaldıysa panel eski anahtarla açılmıyor, işi tamamlamak için ne yapılacağını yazıyor.
+  - Çok öğeli geri yüklemede anlık görüntü listesi bir kez okunuyor.
+  - Hiç yanıt vermeyen ve "çalışmıyor" durumundaki izleme hedefleri giderek seyrek (en çok 15 dakikada bir) soruluyor; yüzlerce ölü hedef çalışan hedeflerin denetimini geciktirmiyor.
+  - Yayımlanmış bir sürümün dosyaları sonradan değiştirilemiyor.
+- Kendi sertifika otoritenizle çalışan Gitea, Forgejo ya da GitLab sunucusu: sistem bu otoriteye güveniyorsa panel de güveniyor. Önceden git indirmesi çalışırken panelin hesap ve depo istekleri sertifika hatasıyla reddediliyordu.
 - Yedek sırasında durdurulacaklardan biri (uygulama, yığın ya da kapsayıcı) silindiğinde plandan bir sonraki değişiklikte sessizce düşüyordu. Artık listede "Bulunamadı" etiketiyle kalıyor ve elle çıkarılıyor.
 - Yedekler › Plan › Kapsam: "Yedeklenen Docker yığınları" ve "Yedeklenen veritabanları" bütün adları tek paragrafta yazıyordu; artık ilk 10 ad ve kaç tane daha olduğu yazıyor.
 - DNS'te yönlendirme yapılamadığında nedeni Türkçe panelde İngilizce yazıyordu (ör. alan adı bağlı Cloudflare hesabında yoksa). Artık "… alan adı bağlı DNS hesabında değil; kaydı alan adının DNS sağlayıcısında kendiniz açın." gibi panelin dilinde yazıyor.
