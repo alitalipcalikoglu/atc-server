@@ -87,7 +87,7 @@ async function startAgain(held: Stopped, { db = getDb(), agent: a = agent, emit 
 export async function pause(
 	targets: PauseTargets,
 	deps: Deps = {}
-): Promise<{ end: () => Promise<Ended> }> {
+): Promise<{ end: () => Promise<Ended>; cut: () => boolean }> {
 	const { db = getDb(), agent: a = agent, emit = () => undefined, now = () => new Date() } = deps;
 	const held: Stopped = { since: now().toISOString(), processes: [], containers: [] };
 	// written before each stop: the panel may end at any moment
@@ -160,7 +160,9 @@ export async function pause(
 		end: () => {
 			clearTimeout(limit);
 			return end();
-		}
+		},
+		/** The time limit started everything again: what is copied from now on is read while it runs. */
+		cut: () => cut
 	};
 }
 const SLOW = { timeoutMs: 60_000 };

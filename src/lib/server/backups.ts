@@ -682,7 +682,8 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 				})
 			);
 		};
-		const takeSource = async (source: DockerSource, stopped: boolean) => {
+		/** `ranAgain`: stopped for the copy, but the time limit started it again before it was read. */
+		const takeSource = async (source: DockerSource, stopped: boolean, ranAgain = false) => {
 			const tag = sourceTag(source);
 			const dumped = new Set<string>();
 			const undumped = new Set<string>();
@@ -706,8 +707,9 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 				...source.databases.flatMap((d) => d.folders ?? []).filter((f) => undumped.has(f))
 			];
 			if (paths.length === 0) return;
-			const unsafe = !stopped && (source.live ?? []).length > 0;
-			if (unsafe) emit(`docker ${source.name}: no dump for ${source.live!.join(', ')}`);
+			const unsafe = ranAgain || (!stopped && (source.live ?? []).length > 0);
+			if (ranAgain) emit(`docker ${source.name}: copied while it runs again (time limit)`);
+			else if (unsafe) emit(`docker ${source.name}: no dump for ${source.live!.join(', ')}`);
 			await withSqlite(run, { roots: paths, exclude: [], keep: [] }, (copies, notes) =>
 				attempt(
 					tag,
@@ -745,7 +747,8 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 			try {
 				await takeFiles();
 				for (const row of databases.filter((d) => own.has(d.id))) await takeDatabase(row);
-				for (const source of held.docker) await takeSource(source, true);
+				// after the time limit the services run again: their copies are taken live
+				for (const source of held.docker) await takeSource(source, true, stop.cut());
 			} finally {
 				const { seconds, cut, failed } = await stop.end();
 				// the admin has to hear of it: the backup does not count as a good one
@@ -753,6 +756,9 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 				for (const name of failed)
 					parts.push({ label: `start ${name}`, status: 'failed', startedAt: at, finishedAt: at });
 				downtime = `chosen apps stopped for ${seconds} s${cut ? ' (time limit: started before the copy was done)' : ''}`;
+				// the apps ran again while they were copied: not a whole backup, retention keeps the last one
+				if (cut)
+					parts.push({ label: 'stopped apps', status: 'failed', startedAt: at, finishedAt: at });
 			}
 			if (warm) await forgetWarm(repo, run, warm);
 		} else await takeFiles();

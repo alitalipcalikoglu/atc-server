@@ -651,6 +651,42 @@ describe('backups', () => {
 			expect(getSetting('backup_downtime', db)?.seconds).toBeGreaterThanOrEqual(0);
 		});
 
+		// regression: a copy cut by the time limit counted as a whole backup and ran the retention
+		it('a copy cut by the time limit is incomplete, and what follows is marked live', async () => {
+			const { agent, steps, docker } = await setup();
+			vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+			try {
+				let release = () => {};
+				const slow: AgentLike = {
+					call: async (op, params, options) => {
+						const tags = (params as { tags?: string[] }).tags;
+						if (op === 'restic.backup' && tags?.[0] === 'files')
+							await new Promise<void>((go) => (release = go));
+						return agent.call(op, params, options);
+					}
+				};
+				const job = runBackup('manual', { db, agent: slow, docker });
+				await vi.waitFor(() => expect(steps()).toContain('stop shop-worker-1'));
+				await vi.advanceTimersByTimeAsync(11 * 60_000);
+				release();
+				const ended = await done(job);
+				expect(ended.status).not.toBe('ok');
+				expect(steps()).toEqual([
+					'start shop-worker-1',
+					'start shop-web-1',
+					'files',
+					'docker stack:shop service:db',
+					'docker stack:shop inconsistent',
+					'forget warm'
+				]);
+				const log = lastBackup(db)?.log ?? '';
+				expect(log).toContain('time limit');
+				expect(log).toContain('retention skipped');
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
 		it('starts it again when the copy fails or the backup is stopped', async () => {
 			const { agent, steps, docker } = await setup();
 			const started: { job?: ReturnType<typeof runBackup> } = {};
