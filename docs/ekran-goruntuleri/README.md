@@ -178,6 +178,10 @@
 
 ![Yedekler › Plan](yedekler-plan.webp)
 
+## Yedekler › Durdurulacakları ekle
+
+![Yedekler › Durdurulacakları ekle](yedekler-durdurulacak-ekle.webp)
+
 ## Yedeğin içindekiler
 
 ![Yedeğin içindekiler](yedekler-icindekiler.webp)
