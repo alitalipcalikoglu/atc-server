@@ -4,6 +4,7 @@
 import { isIP } from 'node:net';
 import { serverAddresses, type ServerAddresses } from '#lib/server/server-identity.js';
 import { currentProvider, zoneOf } from './provider.js';
+import * as m from '#lib/paraglide/messages.js';
 import { DnsError, type DnsProvider, type DnsRecord, type DnsZone } from './types.js';
 
 export type DomainDnsState =
@@ -89,13 +90,12 @@ export async function pointAtServer(
 	domain: string
 ): Promise<{ address: string; record: DnsRecord }> {
 	const provider = currentProvider();
-	if (!provider) throw new DnsError('No DNS provider is set up.');
+	if (!provider) throw new DnsError(m.dns_error_no_provider());
 	const [zones, own] = await Promise.all([zonesOf(provider), serverAddresses(true)]);
 	const zone = zoneOf(domain, zones);
-	if (!zone) throw new DnsError(`The provider does not manage the zone of ${domain}.`);
+	if (!zone) throw new DnsError(m.dns_error_no_zone({ domain }));
 	const records = await provider.records(zone, domain);
-	if (records.some((r) => r.type === 'CNAME'))
-		throw new DnsError(`${domain} is an alias (CNAME); remove it at the provider first.`);
+	if (records.some((r) => r.type === 'CNAME')) throw new DnsError(m.dns_error_cname({ domain }));
 	const addr = records.filter((r) => ADDRESS.has(r.type));
 	const set = async (type: 'A' | 'AAAA', address: string): Promise<DnsRecord> => {
 		const all = addr.filter((r) => r.type === type);

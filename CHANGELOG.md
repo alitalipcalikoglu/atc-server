@@ -10,6 +10,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 - Uygulama mağazasından kurarken, DNS sağlayıcı bağlıysa "Alan adlarını DNS'te bu sunucuya yönlendir" seçeneği çıkıyor (yeni site penceresindeki gibi, açık gelir). Yönlendirilemeyen ad nedeniyle bildirilir; uygulama ve site yine kurulur.
 
+### Düzeltilenler
+
+- DNS'te yönlendirme yapılamadığında nedeni Türkçe panelde İngilizce yazıyordu (ör. alan adı bağlı Cloudflare hesabında yoksa). Artık "… alan adı bağlı DNS hesabında değil; kaydı alan adının DNS sağlayıcısında kendiniz açın." gibi panelin dilinde yazıyor.
+
 ## [1.38.0] - 2026-12-21
 
 Bu sürüm, daha çok projenin değiştirilmeden kurulabilmesini sağlar.

@@ -4607,5 +4607,8 @@
 	"sites_source_folder": "Folder to publish",
 	"sites_source_folder_help": "Only this folder of the repository is published (e.g. public or docs). Leave empty to publish all of it.",
 	"sites_error_folder_missing": "The folder to publish is not in the repository: {folder}",
-	"deps_role_git_lfs": "Downloads large files kept in Git LFS; installed when such a repository is first deployed."
+	"deps_role_git_lfs": "Downloads large files kept in Git LFS; installed when such a repository is first deployed.",
+	"dns_error_no_provider": "No DNS provider is connected.",
+	"dns_error_no_zone": "{domain} is not in the connected DNS account; add its record at the domain's own DNS provider.",
+	"dns_error_cname": "{domain} is an alias (CNAME); remove it at the DNS provider first."
 }

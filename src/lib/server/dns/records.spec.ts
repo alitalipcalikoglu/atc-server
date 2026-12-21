@@ -74,9 +74,12 @@ describe('judging records', () => {
 describe('pointing a domain here', () => {
 	it('needs a provider and a zone it manages', async () => {
 		expect(await siteDns(['a.example.test'])).toEqual({ kind: 'none' });
-		await expect(pointAtServer('a.example.test')).rejects.toThrow('No DNS provider');
+		// regression: the reasons reached the Turkish panel in English
+		await expect(pointAtServer('a.example.test')).rejects.toThrow('Bağlı bir DNS sağlayıcı yok');
 		await saveToken('t');
-		await expect(pointAtServer('shop.example.org')).rejects.toThrow('does not manage');
+		await expect(pointAtServer('shop.example.org')).rejects.toThrow(
+			'shop.example.org alan adı bağlı DNS hesabında değil'
+		);
 	});
 
 	it('opens a missing record, replaces other addresses and leaves an alias alone', async () => {
@@ -116,7 +119,7 @@ describe('pointing a domain here', () => {
 		expect(by('new.example.test')).toEqual([`A ${HERE}`]);
 		// the other address records go; what is not an address stays
 		expect(by('old.example.test')).toEqual([`A ${HERE}`, 'TXT keep me']);
-		await expect(pointAtServer('alias.example.test')).rejects.toThrow('alias (CNAME)');
+		await expect(pointAtServer('alias.example.test')).rejects.toThrow('takma ad (CNAME)');
 		expect(by('alias.example.test')).toEqual(['CNAME x.example.net']);
 
 		const after = await siteDns(['new.example.test', 'old.example.test']);

@@ -4607,5 +4607,8 @@
 	"sites_source_folder": "Yayımlanacak klasör",
 	"sites_source_folder_help": "Deponun yalnızca bu klasörü yayımlanır (ör. public ya da docs). Boş bırakırsanız deponun tamamı yayımlanır.",
 	"sites_error_folder_missing": "Yayımlanacak klasör depoda yok: {folder}",
-	"deps_role_git_lfs": "Git LFS'te duran büyük dosyaları indirir; böyle bir depo ilk dağıtıldığında kurulur."
+	"deps_role_git_lfs": "Git LFS'te duran büyük dosyaları indirir; böyle bir depo ilk dağıtıldığında kurulur.",
+	"dns_error_no_provider": "Bağlı bir DNS sağlayıcı yok.",
+	"dns_error_no_zone": "{domain} alan adı bağlı DNS hesabında değil; kaydı alan adının DNS sağlayıcısında kendiniz açın.",
+	"dns_error_cname": "{domain} bir takma ad (CNAME); önce DNS sağlayıcısında kaldırın."
 }

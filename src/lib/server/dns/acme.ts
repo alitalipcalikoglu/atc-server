@@ -9,6 +9,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import * as m from '#lib/paraglide/messages.js';
 import acme from 'acme-client';
 import { config } from '#lib/server/config.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
@@ -142,7 +143,7 @@ const opened = new Map<string, { zone: DnsZone; id: string }>();
 
 async function openRecord(name: string, value: string, o: IssueOptions): Promise<void> {
 	const zone = zoneOf(name, await o.provider.zones());
-	if (!zone) throw new DnsError(`The DNS provider does not manage the zone of ${name}.`);
+	if (!zone) throw new DnsError(m.dns_error_no_zone({ domain: name }));
 	const record = `_acme-challenge.${name.replace(/^\*\./, '')}`;
 	o.emit(`Opening the TXT record ${record}`);
 	const txt = await o.provider.create(zone, { type: 'TXT', name: record, content: value });
