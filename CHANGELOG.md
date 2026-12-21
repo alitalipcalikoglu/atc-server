@@ -4,7 +4,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [Unreleased]
 
-## [1.38.0] - 2026-12-20
+## [1.38.0] - 2026-12-21
 
 Bu sürüm, daha çok projenin değiştirilmeden kurulabilmesini sağlar.
 
@@ -22,8 +22,6 @@ Bu sürüm, daha çok projenin değiştirilmeden kurulabilmesini sağlar.
 
 - Depo adresinde bağlantı noktası yazılabiliyor (ör. `https://git.example.com:8443/ekip/proje.git`).
 - Önceki sürüme dönünce o sürümün kendi kök klasörü kullanılıyor; ayarı sonradan değiştirmiş olmanız geri dönüşü bozmuyor.
-
-## [1.37.0] - 2026-12-20
 
 ## [1.37.0] - 2026-12-21
 
