@@ -24,6 +24,7 @@ const SHOTS = [
 	['siteler-yeni', 'Siteler › Yeni site', '/sites', 'Yeni site…'],
 	['uygulamalar', 'Uygulamalar', '/apps'],
 	['uygulamalar-yeni', 'Uygulamalar › Yeni uygulama', '/apps', 'Yeni uygulama…'],
+	['git-hesabi-ekle', 'Uygulamalar › Git hesabı ekle', '/apps?tab=accounts', 'Hesap ekle…'],
 	['uygulama', 'Uygulama ayrıntısı', '/apps/blog'],
 	['uygulama-ortam', 'Uygulama › Çalışma ortamı', '/apps/blog', 'Çalışma ortamı…'],
 	['uygulama-ayarlar', 'Uygulama › Ayarlar', '/apps/blog?tab=settings'],
