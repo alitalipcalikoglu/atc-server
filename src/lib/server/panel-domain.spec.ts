@@ -57,6 +57,37 @@ describe('panel domain change', () => {
 		});
 	});
 
+	// review: Caddy moved to the new address first; a failed write of the configuration or a failed
+	// restart left Caddy on the new address and the panel on the old one
+	it('takes Caddy and the configuration back when a later step fails', async () => {
+		for (const failing of ['panel.config.set', 'panel.restart']) {
+			const { db, calls, apply } = fresh();
+			let failed = false;
+			const agent: AgentLike = {
+				call: ((op: string, params: unknown) => {
+					calls.push({ op, params });
+					if (op === failing && !failed) {
+						failed = true;
+						return Promise.reject(new Error('refused'));
+					}
+					return Promise.resolve({ ok: true, origin: 'x' });
+				}) as AgentLike['call']
+			};
+			await expect(
+				setPanelDomain({ domain: 'panel.example.com', ...ON }, { db, agent, apply })
+			).rejects.toThrow('refused');
+			// Caddy is loaded again with the address the panel still has
+			expect(
+				(apply.mock.calls.at(-1) as unknown as [unknown, { domain: string | null }])[1].domain
+			).toBeNull();
+			if (failing === 'panel.restart')
+				expect(calls.at(-1)).toEqual({
+					op: 'panel.config.set',
+					params: { domain: null, tls: false, fallbackHost: '10.0.0.5' }
+				});
+		}
+	});
+
 	it('does nothing when the values already match and refuses a site domain', async () => {
 		const { db, agent, calls, apply } = fresh();
 		expect(await setPanelDomain({ domain: '', ...OFF }, { db, agent, apply })).toEqual({

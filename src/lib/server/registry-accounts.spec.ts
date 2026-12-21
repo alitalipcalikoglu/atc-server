@@ -50,4 +50,27 @@ describe('registry accounts', () => {
 		await expect(removeRegistryAccount('ghcr.io', db, { call: full } as never)).rejects.toThrow();
 		expect(registryViews(db).map((r) => r.user)).toEqual(['me']);
 	});
+
+	// review: two changes at once handed their lists to the agent in either order; the agent could
+	// keep the older list
+	it('hands the lists over in the order the changes were made', async () => {
+		const handed: string[][] = [];
+		let first = true;
+		const call = vi.fn(async (op: string, params: unknown) => {
+			if (op !== 'docker.registries.set') return { ok: true };
+			const hosts = (params as { accounts: { host: string }[] }).accounts.map((x) => x.host);
+			// the first hand-over is slow: the second change must wait for it
+			if (first) {
+				first = false;
+				await new Promise((r) => setTimeout(r, 20));
+			}
+			handed.push(hosts);
+			return { ok: true };
+		});
+		await Promise.all([
+			addRegistryAccount(login, db, { call } as never),
+			addRegistryAccount({ ...login, host: 'quay.io' }, db, { call } as never)
+		]);
+		expect(handed).toEqual([['ghcr.io'], ['ghcr.io', 'quay.io']]);
+	});
 });

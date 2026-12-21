@@ -1,6 +1,7 @@
 // Accounts of private image registries: one per registry, the password encrypted at rest. The agent
 // gets the whole list after every change and when the panel starts; it signs in with it for pulls,
 // stacks and the checks for new versions.
+import { oneAtATime } from '#lib/server/one-at-a-time.js';
 import { asc, eq } from 'drizzle-orm';
 import { agent } from '#lib/server/agent/client.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
@@ -19,8 +20,18 @@ export const listRegistryAccounts = (db: Db = getDb()): RegistryAccountRow[] =>
 export const registryViews = (db: Db = getDb()): RegistryAccountView[] =>
 	listRegistryAccounts(db).map((r) => ({ host: r.host, user: r.user, checkedAt: r.checkedAt }));
 
+/**
+ * Every change of the accounts, with its hand-over to the agent, one at a time: two changes at once
+ * could hand over their lists in the other order, and the agent would keep an older one.
+ */
+const accountsTurn = oneAtATime();
+
 /** Hands every account to the agent, which replaces the ones it has. */
-export async function syncRegistries(db: Db = getDb(), a: AgentLike = agent): Promise<void> {
+export function syncRegistries(db: Db = getDb(), a: AgentLike = agent): Promise<void> {
+	return accountsTurn(() => handOver(db, a));
+}
+
+async function handOver(db: Db, a: AgentLike): Promise<void> {
 	if (fake()) return;
 	const accounts = listRegistryAccounts(db).map((r) => ({
 		host: r.host,
@@ -39,6 +50,14 @@ export async function addRegistryAccount(
 	if (fake()) {
 		if (input.password === 'wrong-password') throw new Error('the registry refused the login');
 	} else await a.call('docker.registry.check', input, { timeoutMs: 60_000 });
+	await accountsTurn(() => storeAccount(input, db, a));
+}
+
+async function storeAccount(
+	input: { host: string; user: string; password: string },
+	db: Db,
+	a: AgentLike
+): Promise<void> {
 	const now = new Date().toISOString();
 	const before = db
 		.select()
@@ -56,7 +75,7 @@ export async function addRegistryAccount(
 		.onConflictDoUpdate({ target: registryAccount.host, set: values })
 		.run();
 	try {
-		await syncRegistries(db, a);
+		await handOver(db, a);
 	} catch (e) {
 		// the list on the page is the list the server uses
 		db.delete(registryAccount).where(eq(registryAccount.host, input.host)).run();
@@ -65,16 +84,20 @@ export async function addRegistryAccount(
 	}
 }
 
-export async function removeRegistryAccount(
+export function removeRegistryAccount(
 	host: string,
 	db: Db = getDb(),
 	a: AgentLike = agent
 ): Promise<void> {
+	return accountsTurn(() => dropAccount(host, db, a));
+}
+
+async function dropAccount(host: string, db: Db, a: AgentLike): Promise<void> {
 	const before = db.select().from(registryAccount).where(eq(registryAccount.host, host)).get();
 	if (!before) return;
 	db.delete(registryAccount).where(eq(registryAccount.host, host)).run();
 	try {
-		await syncRegistries(db, a);
+		await handOver(db, a);
 	} catch (e) {
 		db.insert(registryAccount).values(before).run();
 		throw e;

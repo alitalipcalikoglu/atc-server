@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDb, runMigrations, type Db } from './db/index.js';
-import { refreshCloudflareRanges, saveProxySettings, trustedRanges } from './trusted-proxies.js';
+import { changeProxies } from './site-front-actions.js';
+import {
+	proxySettings,
+	refreshCloudflareRanges,
+	saveProxySettings,
+	trustedRanges
+} from './trusted-proxies.js';
 
 let db: Db;
 beforeEach(() => {
@@ -41,5 +47,28 @@ describe('trusted proxies', () => {
 			await refreshCloudflareRanges(db, () => Promise.resolve(new Response('', { status: 500 })))
 		).toBe(false);
 		expect(trustedRanges(db)).toEqual(before);
+	});
+
+	// review: a change of the trusted proxies started from the settings it read before its turn and
+	// put the whole old settings back when Caddy refused, undoing another change made meanwhile
+	it('changes in turn, and a refused change takes back only its own', async () => {
+		saveProxySettings({ cloudflare: true, ranges: [] }, db);
+		let refuse = (_e: Error) => {};
+		const refused = changeProxies(
+			(now) => ({ ...now, cloudflare: false }),
+			() => new Promise((_ok, no: (e: Error) => void) => (refuse = no)),
+			db
+		);
+		const ranges = changeProxies(
+			(now) => ({ ...now, ranges: ['10.0.0.5'] }),
+			() => Promise.resolve(),
+			db
+		);
+		await Promise.resolve();
+		refuse(new Error('caddy says no'));
+		await expect(refused).rejects.toThrow();
+		await ranges;
+		// the second started from what the first left (taken back), and is kept
+		expect(proxySettings(db)).toEqual({ cloudflare: true, ranges: ['10.0.0.5'] });
 	});
 });

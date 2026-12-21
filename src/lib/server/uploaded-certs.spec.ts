@@ -33,12 +33,14 @@ function selfSigned(name: string, sans: string, days: number) {
 let shop: { cert: string; key: string };
 let wild: { cert: string; key: string };
 let nameless: { cert: string; key: string };
+let blog: { cert: string; key: string };
 let chain: { leaf: string; ca: string; key: string };
 let short: { leaf: string; ca: string; key: string };
 beforeAll(() => {
 	shop = selfSigned('shop', 'DNS:shop.test,DNS:www.shop.test', 30);
 	wild = selfSigned('wild', 'DNS:*.shop.test,DNS:shop.test', 60);
 	nameless = selfSigned('nameless', 'IP:10.0.0.1', 30);
+	blog = selfSigned('blog', 'DNS:blog.test', 30);
 	openssl(
 		...['req', '-x509', ...EC, '-days', '90', '-subj', '/O=Test CA'],
 		...['-keyout', 'ca.key', '-out', 'ca.crt']
@@ -149,5 +151,28 @@ describe('uploaded certificates', () => {
 		expect(uploadedFor(db)('blog.shop.test')).toBe(true);
 		await removeUploadedCert(listUploadedCerts(db)[0].fingerprint, apply, db);
 		expect(listUploadedCerts(db)).toEqual([]);
+	});
+
+	// review: a refused change put the whole table back, and took away a certificate another admin
+	// added while Caddy was still busy with it
+	it('takes back only its own rows when Caddy refuses', async () => {
+		const apply = vi.fn().mockResolvedValue(undefined);
+		await addUploadedCert(shop, apply, db);
+		let refuse = (_e: Error) => {};
+		// the first load waits and is refused; loading the old state again works
+		const slow = vi
+			.fn<() => Promise<unknown>>()
+			.mockImplementationOnce(() => new Promise((_ok, no: (e: Error) => void) => (refuse = no)))
+			.mockResolvedValue(undefined);
+		const refused = addUploadedCert(wild, slow, db);
+		await vi.waitFor(() => expect(slow).toHaveBeenCalled());
+		await addUploadedCert(blog, apply, db);
+		refuse(new Error('caddy says no'));
+		await expect(refused).rejects.toThrow('caddy says no');
+		expect(
+			listUploadedCerts(db)
+				.flatMap((r) => JSON.parse(r.names) as string[])
+				.sort()
+		).toEqual(['blog.test', 'shop.test', 'www.shop.test']);
 	});
 });

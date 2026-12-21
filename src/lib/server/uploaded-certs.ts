@@ -139,16 +139,23 @@ export const uploadedForCaddy = (
 		.map((r) => ({ name: r.fingerprint, cert: r.cert, key: decryptSecret(r.keyEnc) }));
 
 type Apply = () => Promise<unknown>;
-/** Puts the rows back when Caddy does not take the change. */
+/**
+ * Takes this change back when Caddy does not take it: only the rows it added or removed. The table
+ * as a whole is not put back, since another admin may have added a certificate meanwhile.
+ */
 async function changed(work: (db: Db) => void, apply: Apply, db: Db): Promise<void> {
 	const before = listUploadedCerts(db);
 	work(db);
+	const after = new Set(listUploadedCerts(db).map((r) => r.fingerprint));
+	const had = new Set(before.map((r) => r.fingerprint));
+	const added = [...after].filter((f) => !had.has(f));
+	const removed = before.filter((r) => !after.has(r.fingerprint));
 	try {
 		await apply();
 	} catch (e) {
 		db.transaction((tx) => {
-			tx.delete(uploadedCert).run();
-			for (const r of before) tx.insert(uploadedCert).values(r).run();
+			for (const f of added) tx.delete(uploadedCert).where(eq(uploadedCert.fingerprint, f)).run();
+			for (const r of removed) tx.insert(uploadedCert).values(r).onConflictDoNothing().run();
 		});
 		await apply().catch(() => undefined);
 		throw e;

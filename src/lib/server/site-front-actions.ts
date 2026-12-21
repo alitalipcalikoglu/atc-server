@@ -6,6 +6,8 @@ import { z } from 'zod';
 import { errMessage, guarded, invalid, type Outcome } from '#lib/server/action-kit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { parseForm } from '#lib/server/forms.js';
+import type { Db } from '#lib/server/db/index.js';
+import { oneAtATime } from '#lib/server/one-at-a-time.js';
 import { parseAllow } from '#lib/server/site-rules.js';
 import { lineError } from '#lib/server/site-rules-actions.js';
 import { applyCaddy } from '#lib/server/sites.js';
@@ -57,27 +59,45 @@ export async function uploadCertAction(event: RequestEvent): Promise<Outcome> {
 	}
 }
 
+/** One change of the trusted proxies at a time: each starts from what the one before left. */
+const proxyTurn = oneAtATime();
+
+/**
+ * Changes the trusted proxies and loads them; a change Caddy refuses is taken back. In turn, so a
+ * change never starts from settings another one is about to replace, and taken back only while
+ * the settings are still the ones it wrote.
+ */
+export function changeProxies(
+	change: (now: ProxySettings) => ProxySettings,
+	apply: () => Promise<unknown> = () => applyCaddy(),
+	db?: Db
+): Promise<ProxySettings> {
+	return proxyTurn(async () => {
+		const before = proxySettings(db);
+		const next = change(before);
+		saveProxySettings(next, db);
+		try {
+			await apply();
+		} catch (e) {
+			if (JSON.stringify(proxySettings(db)) === JSON.stringify(next)) saveProxySettings(before, db);
+			throw new Error(m.sites_error_caddy({ error: errMessage(e) }), { cause: e });
+		}
+		return next;
+	});
+}
+
 async function saveProxies(
 	event: RequestEvent,
 	kind: string,
-	next: ProxySettings
+	change: (now: ProxySettings) => ProxySettings
 ): Promise<Outcome> {
-	const before = proxySettings();
 	return guarded(
 		event,
 		'sites',
 		kind,
-		next.cloudflare ? 'cloudflare' : '-',
-		async () => {
-			saveProxySettings(next);
-			try {
-				await applyCaddy();
-			} catch (e) {
-				saveProxySettings(before);
-				throw new Error(m.sites_error_caddy({ error: errMessage(e) }), { cause: e });
-			}
-		},
-		{ ranges: next.ranges }
+		change(proxySettings()).cloudflare ? 'cloudflare' : '-',
+		async () => void (await changeProxies(change)),
+		{ ranges: change(proxySettings()).ranges }
 	);
 }
 
@@ -86,7 +106,7 @@ export async function proxyCloudflareAction(event: RequestEvent): Promise<Outcom
 	const parsed = await parseForm(event.request, z.object({ on: z.enum(['0', '1']) }).strict());
 	if (!parsed.data) return invalid('proxyCloudflare', m.sites_error_invalid());
 	const cloudflare = parsed.data.on === '1';
-	const r = await saveProxies(event, 'proxy_cloudflare', { ...proxySettings(), cloudflare });
+	const r = await saveProxies(event, 'proxy_cloudflare', (now) => ({ ...now, cloudflare }));
 	// the list built into the panel may be old: the current one follows, without the page waiting
 	if (r.ok && cloudflare)
 		void refreshCloudflareRanges()
@@ -108,5 +128,5 @@ export async function proxyRangesAction(event: RequestEvent): Promise<Outcome> {
 	// a network this wide would let every visitor write their own address
 	if (ranges.value.some((r) => /\/[0-7]$/.test(r)))
 		return invalid('proxyRanges', m.sites_error_invalid(), { ranges: m.sites_proxy_error_wide() });
-	return saveProxies(event, 'proxy_ranges', { ...proxySettings(), ranges: ranges.value });
+	return saveProxies(event, 'proxy_ranges', (now) => ({ ...now, ranges: ranges.value }));
 }

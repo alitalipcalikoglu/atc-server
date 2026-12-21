@@ -72,12 +72,38 @@ export async function setPanelDomain(
 	)
 		throw new SiteError('domain', 'domain belongs to a site');
 	const next: PanelSite = { domain, port: current.port, tls, twin, https: routing.https };
-	await (deps.apply ?? applyCaddy)(db, next);
+	const apply = deps.apply ?? applyCaddy;
+	await apply(db, next);
 	setSetting('panel_routing', routing, db);
 	// the address stays: Caddy alone changes, nothing restarts
 	if (!moved) return { origin, changed: false, saved: true };
-	await a.call('panel.config.set', { domain, tls, fallbackHost }, { timeoutMs: 15_000 });
+	// a step that fails takes the ones before it back: Caddy never serves an address the panel does
+	// not have, and a start reads the configuration Caddy follows (applyCaddyOnBoot)
+	const back = async () => {
+		setSetting('panel_routing', before, db);
+		await apply(db, current).catch(() => undefined);
+	};
+	try {
+		await a.call('panel.config.set', { domain, tls, fallbackHost }, { timeoutMs: 15_000 });
+	} catch (e) {
+		await back();
+		throw e;
+	}
+	const wasLeaving = leaving;
 	leaving = current.tls && !tls;
-	await a.call('panel.restart', { delayMs: RESTART_DELAY_MS });
+	try {
+		await a.call('panel.restart', { delayMs: RESTART_DELAY_MS });
+	} catch (e) {
+		leaving = wasLeaving;
+		await a
+			.call(
+				'panel.config.set',
+				{ domain: current.domain, tls: current.tls, fallbackHost },
+				{ timeoutMs: 15_000 }
+			)
+			.catch(() => undefined);
+		await back();
+		throw e;
+	}
 	return { origin, changed: true, saved: true };
 }
