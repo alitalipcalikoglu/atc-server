@@ -971,7 +971,7 @@
 	"files_edit_leave": "Close without saving",
 	"files_edit_content": "File content",
 	"files_edit_saved": "{name} saved",
-	"files_edit_conflict": "The file changed on disk: someone or something else modified it while you were editing.",
+	"files_edit_conflict": "The file changed on disk or was deleted: someone or something else modified it while you were editing.",
 	"files_edit_force": "Save anyway…",
 	"files_edit_force_title": "Overwrite the version on disk?",
 	"files_edit_force_desc": "The changes made on disk are lost; the text on this page replaces them.",

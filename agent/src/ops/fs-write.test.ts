@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -44,5 +44,20 @@ describe('fs.write with the version that was read', () => {
 		const next = (saves[won] as PromiseFulfilledResult<{ version?: string }>).value.version;
 		await call('fs.write', { path, content: 'again', expectedVersion: next });
 		expect(readFileSync(path, 'utf8')).toBe('again');
+	});
+
+	// review: a file deleted since it was read was made again with the old text
+	it('refuses a save over a file deleted since it was read', async () => {
+		const path = join(dir, 'gone.txt');
+		writeFileSync(path, 'start');
+		const { version } = await call('fs.read', { path });
+		unlinkSync(path);
+		await expect(
+			call('fs.write', { path, content: 'mine', expectedVersion: version })
+		).rejects.toMatchObject({ code: 'conflict' });
+		expect(existsSync(path)).toBe(false);
+		// a new file, saved without a version, is still made
+		await call('fs.write', { path, content: 'new' });
+		expect(readFileSync(path, 'utf8')).toBe('new');
 	});
 });

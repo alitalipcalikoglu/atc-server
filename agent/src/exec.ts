@@ -113,18 +113,24 @@ export function exec(
 	});
 }
 
-/** Runs a long command line by line; resolves with the exit code, also after a timeout or an abort. */
+/**
+ * Runs a long command line by line; resolves with the exit code, also after a timeout or an abort.
+ * `onLine` returning false ends the command (it has said enough). `separator` `\0` reads records a
+ * name with a line break in it cannot split (`find -printf '%p\0'`).
+ */
 export function execLines(
 	cmd: string,
 	args: readonly string[],
 	opts: {
 		timeoutMs: number;
 		signal: AbortSignal;
-		onLine: (line: string) => void;
+		onLine: (line: string) => boolean | void;
 		env?: Record<string, string>;
 		worker?: WorkerOptions;
+		separator?: '\n' | '\0';
 	}
 ): Promise<number> {
+	const sep = opts.separator ?? '\n';
 	const run = opts.worker ? asWorker(cmd, args, opts.worker) : { cmd, args };
 	return new Promise((resolve, reject) => {
 		const child = spawn(run.cmd, run.args, {
@@ -145,18 +151,26 @@ export function execLines(
 			opts.signal.removeEventListener('abort', kill);
 		};
 		opts.signal.addEventListener('abort', kill, { once: true });
+		let enough = false;
+		const line = (text: string) => {
+			if (enough) return;
+			if (opts.onLine(sep === '\n' ? text.replace(/\r$/, '') : text) === false) {
+				enough = true;
+				kill();
+			}
+		};
 		for (const s of [child.stdout, child.stderr]) {
 			let buf = '';
 			s.setEncoding('utf8');
 			s.on('data', (c: string) => {
 				buf += c;
 				let nl: number;
-				while ((nl = buf.indexOf('\n')) >= 0) {
-					opts.onLine(buf.slice(0, nl).replace(/\r$/, ''));
+				while ((nl = buf.indexOf(sep)) >= 0) {
+					line(buf.slice(0, nl));
 					buf = buf.slice(nl + 1);
 				}
 			});
-			s.on('end', () => buf && opts.onLine(buf));
+			s.on('end', () => buf && line(buf));
 		}
 		child.on('error', (e) => {
 			settle();

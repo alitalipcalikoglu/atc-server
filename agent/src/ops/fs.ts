@@ -1,7 +1,13 @@
 // File operations as root. Paths are absolute and normalized by the schema; symlinks are reported, not followed
 // for listing. Writes are atomic (temp + rename). Archives are extracted with zip-slip checks and an expansion cap.
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream, type Dirent, type WriteStream } from 'node:fs';
+import {
+	createReadStream,
+	createWriteStream,
+	type BigIntStats,
+	type Dirent,
+	type WriteStream
+} from 'node:fs';
 import {
 	chmod,
 	chown,
@@ -22,7 +28,7 @@ import {
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { defineOp, type OpContext } from './registry.ts';
 import { mountPoints, mountsWithin } from '../mounts.ts';
-import { exec } from '../exec.ts';
+import { exec, execLines } from '../exec.ts';
 import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
 import {
 	DEFAULT_REPO_PATH,
@@ -279,15 +285,27 @@ type WriteOpts = {
 const atomicWrite = (path: string, data: Buffer, opts: WriteOpts) =>
 	oneAtATime(`fs.write:${resolve(path)}`, () => writeChecked(path, data, opts));
 
+/** Whether the file is still the one read (`expected*`); a file gone since is not. */
+function stillAsRead(path: string, now: BigIntStats | null, opts: WriteOpts): void {
+	const checked = opts.expectedVersion !== undefined || opts.expectedMtime !== undefined;
+	if (!checked) return;
+	if (!now) throw new AgentError('conflict', `${path}: deleted on disk since it was read`);
+	const changed =
+		(opts.expectedVersion !== undefined && fileVersion(now) !== opts.expectedVersion) ||
+		(opts.expectedMtime !== undefined && now.mtime.toISOString() !== opts.expectedMtime);
+	if (changed) throw new AgentError('conflict', `${path}: changed on disk since it was read`);
+}
+
+/**
+ * Writes beside the file and renames over it. The version is checked before and once more right
+ * before the rename: a change by another program (an editor over SSH) between the two is refused;
+ * one in the instant between the last check and the rename cannot be, POSIX has no lock every
+ * program honours.
+ */
 async function writeChecked(path: string, data: Buffer, opts: WriteOpts) {
 	const existing = await lstat(path, { bigint: true }).catch(() => null);
 	if (existing && opts.createOnly) throw new AgentError('conflict', `${path}: already exists`);
-	const changed =
-		(opts.expectedVersion !== undefined &&
-			fileVersion(existing ?? none) !== opts.expectedVersion) ||
-		(opts.expectedMtime !== undefined && existing?.mtime.toISOString() !== opts.expectedMtime);
-	if (existing && changed)
-		throw new AgentError('conflict', `${path}: changed on disk since it was read`);
+	stillAsRead(path, existing, opts);
 	if (existing && !existing.isFile())
 		throw new AgentError('bad_request', `${path}: not a regular file`);
 	const tmp = join(dirname(path), `.${basename(path)}.atc-${randomUUID().slice(0, 8)}.tmp`);
@@ -296,15 +314,15 @@ async function writeChecked(path: string, data: Buffer, opts: WriteOpts) {
 			mode: opts.mode ?? (existing ? Number(existing.mode) & 0o7777 : 0o644)
 		});
 		if (existing) await chown(tmp, Number(existing.uid), Number(existing.gid));
+		stillAsRead(path, await lstat(path, { bigint: true }).catch(() => null), opts);
 		await rename(tmp, path);
 	} catch (e) {
 		await rm(tmp, { force: true });
-		throw fsError(e, path);
+		throw e instanceof AgentError ? e : fsError(e, path);
 	}
 	const st = await stat(path, { bigint: true });
 	return { size: Number(st.size), mtime: st.mtime.toISOString(), version: fileVersion(st) };
 }
-const none = { ino: 0n, mtimeNs: 0n, size: 0n };
 
 defineOp(
 	'fs.write',
@@ -695,58 +713,111 @@ defineOp('fs.du', async ({ path, files }) => {
 });
 
 /**
- * The kernel's own trees (endless, and every read of them costs) and module folders are left out;
- * the search stops once one more than the limit is found, with each match's type from the same
- * walk. $1 = folder, $2 = name pattern, $3 = how many lines to take.
+ * find over `root`: the kernel's own trees (endless, and every read of them costs) and module
+ * folders are left out. Each match is `<type> <path>` and every other entry looked at `.`, each
+ * ended by a NUL, which no file name holds (a line break it may). Its complaints (folders it may
+ * not read) go nowhere.
  */
-/**
- * `f /srv/x` for each match and `.` for every other entry looked at; awk stops the walk after `$3`
- * matches or `$4` entries (then it writes `!`), so a rare name never walks a whole disk.
- */
-export const SEARCH_SCRIPT = `find "$1" \\( -path /proc -o -path /sys -o -path /dev -o -path /run -o -name node_modules \\) -prune -o -iname "$2" -printf '%y %p\\n' -o -printf '.\\n' 2>/dev/null | awk -v lines="$3" -v most="$4" '++n > most + 0 { print "!"; exit } $0 != "." { print; if (++m >= lines + 0) exit }'`;
+export const searchCommand = (root: string, pattern: string) => ({
+	cmd: 'sh',
+	args: [
+		'-c',
+		'exec find "$@" 2>/dev/null',
+		'search',
+		root,
+		...['(', '-path', '/proc', '-o', '-path', '/sys', '-o', '-path', '/dev', '-o', '-path', '/run'],
+		...['-o', '-name', 'node_modules', ')', '-prune', '-o'],
+		...['-iname', pattern, '-printf', '%y %p\\0', '-o', '-printf', '.\\0']
+	]
+});
 /** Entries one search looks at, at most: about a well-filled server's system and sites. */
 export const SEARCH_SCAN_MAX = 250_000;
+const SEARCH_TIMEOUT_MS = 120_000;
 /** Searches walking the disk at once; more wait for their turn. */
 const SEARCHES_AT_ONCE = 2;
+/** Searches waiting for their turn, at most; one more is told the server is busy. */
+export const SEARCH_WAIT_MAX = 8;
 const SEARCH_TYPES: Record<string, 'file' | 'dir' | 'symlink'> = {
 	f: 'file',
 	d: 'dir',
 	l: 'symlink'
 };
+type SearchMatch = { path: string; type: 'file' | 'dir' | 'symlink' | 'other' };
 
-/** `f /srv/x` lines of SEARCH_SCRIPT as entries; the folder itself is not a match. */
-export function searchMatches(out: string, root: string, limit: number) {
-	const lines = out.split('\n');
-	const all = lines
-		.filter((l) => l.length > 2 && l.slice(2) !== root)
-		.map((l) => ({ path: l.slice(2), type: SEARCH_TYPES[l.charAt(0)] ?? ('other' as const) }));
-	return { matches: all.slice(0, limit), truncated: all.length > limit || lines.includes('!') };
+/**
+ * Takes the records of searchCommand one by one; `take` says false once it has enough: one match
+ * past the limit, or the most entries one search looks at. The folder itself is not a match.
+ */
+export function searchCollector(root: string, limit: number, most = SEARCH_SCAN_MAX) {
+	const matches: SearchMatch[] = [];
+	let seen = 0;
+	let truncated = false;
+	return {
+		take(record: string): boolean {
+			if (++seen > most) return !(truncated = true);
+			if (record === '.' || record.length <= 2) return true;
+			const path = record.slice(2);
+			if (path === root) return true;
+			if (matches.length >= limit) return !(truncated = true);
+			matches.push({ path, type: SEARCH_TYPES[record.charAt(0)] ?? 'other' });
+			return true;
+		},
+		/** The walk ended before its end (out of time): what was found is not all. */
+		cut: () => void (truncated = true),
+		result: () => ({ matches, truncated })
+	};
 }
 
 let searching = 0;
 const searchQueue: (() => void)[] = [];
-/** Runs a search when fewer than SEARCHES_AT_ONCE walk the disk. */
-async function searchTurn<T>(work: () => Promise<T>): Promise<T> {
-	while (searching >= SEARCHES_AT_ONCE) await new Promise<void>((go) => searchQueue.push(go));
-	searching++;
+/**
+ * Runs a search when fewer than SEARCHES_AT_ONCE walk the disk. At most SEARCH_WAIT_MAX wait; one
+ * whose caller gives up while it waits leaves the queue.
+ */
+export async function searchTurn<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+	if (searching >= SEARCHES_AT_ONCE) {
+		if (searchQueue.length >= SEARCH_WAIT_MAX)
+			throw new AgentError('busy', 'too many file searches are waiting');
+		signal.throwIfAborted();
+		await new Promise<void>((go, no) => {
+			const turn = () => {
+				signal.removeEventListener('abort', leave);
+				go();
+			};
+			const leave = () => {
+				const i = searchQueue.indexOf(turn);
+				if (i >= 0) searchQueue.splice(i, 1);
+				no(new AgentError('cancelled', 'the search was given up while it waited'));
+			};
+			searchQueue.push(turn);
+			signal.addEventListener('abort', leave, { once: true });
+		});
+	} else searching++;
 	try {
 		return await work();
 	} finally {
-		searching--;
-		searchQueue.shift()?.();
+		// the turn goes straight to the next one waiting: the count stays
+		const next = searchQueue.shift();
+		if (next) next();
+		else searching--;
 	}
 }
 
-defineOp('fs.search', ({ path, query, limit }) =>
-	searchTurn(async () => {
+defineOp('fs.search', ({ path, query, limit }, ctx) =>
+	searchTurn(ctx.signal, async () => {
 		const pattern = `*${query.replace(/[*?[\]\\]/g, '\\$&')}*`;
-		const args = [pattern, String(limit + 2), String(SEARCH_SCAN_MAX)];
-		const r = await exec('sh', ['-c', SEARCH_SCRIPT, 'search', path, ...args], {
-			timeoutMs: 120_000,
-			worker: true,
-			maxOutputBytes: 4 * 1024 * 1024,
-			okCodes: [0, 1, 141]
+		const found = searchCollector(path, limit);
+		const { cmd, args } = searchCommand(path, pattern);
+		const started = Date.now();
+		await execLines(cmd, args, {
+			timeoutMs: SEARCH_TIMEOUT_MS,
+			signal: ctx.signal,
+			worker: {},
+			separator: '\0',
+			onLine: (record) => found.take(record)
 		});
-		return searchMatches(r.stdout, path, limit);
+		ctx.signal.throwIfAborted();
+		if (Date.now() - started >= SEARCH_TIMEOUT_MS) found.cut();
+		return found.result();
 	})
 );

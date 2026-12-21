@@ -43,4 +43,28 @@ describe('searchList', () => {
 		expect((await searchFound('blog-web', db, all)).map((i) => i.name)).toEqual(['blog-web-1']);
 		expect(await searchFound('nothing like it', db, all)).toEqual([]);
 	});
+
+	// review: every row of every kind was read and filtered in memory, however many there were
+	it('reads only the rows that may match, and still finds a name with Turkish letters', async () => {
+		const big = createDb(':memory:');
+		runMigrations(big);
+		const row = (name: string) => ({
+			name,
+			dir: `/srv/stacks/${name}`,
+			createdAt: '',
+			updatedAt: ''
+		});
+		big
+			.insert(stack)
+			.values([...Array.from({ length: 600 }, (_, i) => row(`worker-${i}`)), row('İzleme')])
+			.run();
+		const none = () => Promise.resolve([]);
+		// worker-59 and worker-590…599, and the one only the fold can judge
+		expect(await searchList(big, none, 50, 'worker-59')).toHaveLength(12);
+		// a name with other letters is always read: only the fold can tell
+		expect((await searchList(big, none, 50, 'nothing')).map((i) => i.name)).toEqual(['İzleme']);
+		expect((await searchFound('izleme', big, none)).map((i) => i.name)).toEqual(['İzleme']);
+		// no text: a bounded first page
+		expect(await searchList(big, none, 50, '')).toHaveLength(500);
+	});
 });

@@ -1,68 +1,115 @@
 // What the search window finds besides the pages: sites, apps, containers, stacks and databases.
+import { and, asc, or, sql, type SQL } from 'drizzle-orm';
+import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { SEARCH_KINDS, searchItems, type SearchItem } from '#lib/search-pages.js';
-import { listApps } from './apps.js';
-import { listDatabases } from './databases.js';
+import { Cached } from './cache.js';
 import { getDb, type Db } from './db/index.js';
+import { app, database, site, stack } from './db/schema.js';
 import { listContainers } from './docker.js';
-import { listSites, parseDomains } from './sites.js';
-import { listStacks } from './stacks.js';
 
 /** Docker may be off or slow: the rest is not held up for longer than this. */
 const DOCKER_WAIT_MS = 3000;
-
-type Containers = () => Promise<readonly { id: string; name: string; image: string }[]>;
-
 /** At most this many of each kind go to the browser, however many the server has. */
 export const SEARCH_PER_KIND = 20;
+/** Rows of a kind read for one search at most, before they are ranked. */
+const SEARCH_ROWS_MAX = 500;
 
-/** What matches the text, by kind, best first; the browser gets a few of each, never all. */
-export async function searchFound(
-	query: string,
-	db: Db = getDb(),
-	containers: Containers = listContainers,
-	waitMs = DOCKER_WAIT_MS
-): Promise<SearchItem[]> {
-	const all = await searchList(db, containers, waitMs);
-	return SEARCH_KINDS.flatMap((kind) =>
-		searchItems(
-			all.filter((i) => i.kind === kind),
-			query,
-			SEARCH_PER_KIND
-		)
-	);
+type Containers = () => Promise<readonly { id: string; name: string; image: string }[]>;
+/** Typing asks again and again: the engine is asked at most every few seconds. */
+const containerNames = new Cached('search.containers', ['docker'], 5000, () => listContainers());
+
+const PLAIN = /^[\x20-\x7e]*$/;
+/**
+ * The rows that may match `query`, read by SQLite. For plain text the words are looked for there
+ * (SQLite lowers ASCII letters only, as foldText does them); a row with other letters is always
+ * read, since only foldText can tell whether "Izleme" finds "İzleme". The last word is
+ * searchItems'.
+ */
+function mayMatch(query: string, columns: readonly AnySQLiteColumn[]): SQL | undefined {
+	const text = query.trim().toLowerCase();
+	if (!text || !PLAIN.test(text)) return undefined;
+	const words = text.split(/\s+/);
+	const has = (w: string) => or(...columns.map((c) => sql`instr(lower(${c}), ${w}) > 0`));
+	const other = or(...columns.map((c) => sql`${c} glob '*[^ -~]*'`));
+	return or(and(...words.map(has)), other);
 }
 
-export async function searchList(
-	db: Db = getDb(),
-	containers: Containers = listContainers,
-	waitMs = DOCKER_WAIT_MS
-): Promise<SearchItem[]> {
+async function containersFor(containers: Containers | null, waitMs: number) {
 	let timer: NodeJS.Timeout | undefined;
-	const running = await Promise.race([
-		containers().catch(() => []),
+	const list = await Promise.race([
+		(containers ? containers() : containerNames.get()).catch(() => []),
 		new Promise<[]>((done) => (timer = setTimeout(() => done([]), waitMs)))
 	]);
 	clearTimeout(timer);
+	return list;
+}
+
+/** The sites, apps, databases, stacks and containers that may match `query`, as search items. */
+export async function searchList(
+	db: Db = getDb(),
+	containers: Containers | null = null,
+	waitMs = DOCKER_WAIT_MS,
+	query = ''
+): Promise<SearchItem[]> {
+	const running = await containersFor(containers, waitMs);
+	const rows = <T>(q: { limit: (n: number) => { all: () => T[] } }) =>
+		q.limit(SEARCH_ROWS_MAX).all();
+	const sites = rows(
+		db
+			.select({ id: site.id, name: site.name, domains: site.domains })
+			.from(site)
+			.where(mayMatch(query, [site.name, site.domains]))
+			.orderBy(asc(site.name))
+	);
+	const apps = rows(
+		db
+			.select({ id: app.id, name: app.name })
+			.from(app)
+			.where(mayMatch(query, [app.name, app.id]))
+			.orderBy(asc(app.name))
+	);
+	const databases = rows(
+		db
+			.select({ id: database.id, name: database.name, engine: database.engine })
+			.from(database)
+			.where(mayMatch(query, [database.name, database.engine]))
+			.orderBy(asc(database.name))
+	);
+	const stacks = rows(
+		db
+			.select({ name: stack.name })
+			.from(stack)
+			.where(mayMatch(query, [stack.name]))
+			.orderBy(asc(stack.name))
+	);
+	const domains = (text: string): string => {
+		try {
+			const list: unknown = JSON.parse(text);
+			return Array.isArray(list) ? list.filter((d) => typeof d === 'string').join(', ') : '';
+		} catch {
+			return '';
+		}
+	};
 	return [
-		...listSites(db).map((s) => ({
+		...sites.map((s) => ({
 			kind: 'site' as const,
 			name: s.name,
-			detail: parseDomains(s).join(', '),
+			detail: domains(s.domains),
 			path: `/sites/${s.id}`
 		})),
-		...listApps(db).map((a) => ({
+		...apps.map((a) => ({
 			kind: 'app' as const,
 			name: a.name,
 			detail: a.id,
 			path: `/apps/${a.id}`
 		})),
-		...listDatabases(db).map((d) => ({
+		...databases.map((d) => ({
 			kind: 'database' as const,
 			name: d.name,
 			detail: d.engine,
 			path: `/databases/${d.id}`
 		})),
-		...listStacks(db).map((s) => ({
+		...stacks.map((s) => ({
 			kind: 'stack' as const,
 			name: s.name,
 			detail: '',
@@ -75,4 +122,21 @@ export async function searchList(
 			path: `/docker/${c.id}`
 		}))
 	];
+}
+
+/** What matches the text, by kind, best first; the browser gets a few of each, never all. */
+export async function searchFound(
+	query: string,
+	db: Db = getDb(),
+	containers: Containers | null = null,
+	waitMs = DOCKER_WAIT_MS
+): Promise<SearchItem[]> {
+	const all = await searchList(db, containers, waitMs, query);
+	return SEARCH_KINDS.flatMap((kind) =>
+		searchItems(
+			all.filter((i) => i.kind === kind),
+			query,
+			SEARCH_PER_KIND
+		)
+	);
 }

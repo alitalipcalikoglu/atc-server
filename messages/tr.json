@@ -971,7 +971,7 @@
 	"files_edit_leave": "Kaydetmeden kapat",
 	"files_edit_content": "Dosya içeriği",
 	"files_edit_saved": "{name} kaydedildi",
-	"files_edit_conflict": "Dosya diskte değişti: siz düzenlerken başka biri veya başka bir işlem onu değiştirdi.",
+	"files_edit_conflict": "Dosya diskte değişti ya da silindi: siz düzenlerken başka biri veya başka bir işlem onu değiştirdi.",
 	"files_edit_force": "Yine de kaydet…",
 	"files_edit_force_title": "Diskteki sürümün üzerine yazılsın mı?",
 	"files_edit_force_desc": "Diskte yapılan değişiklikler kaybolur; yerine bu sayfadaki metin yazılır.",

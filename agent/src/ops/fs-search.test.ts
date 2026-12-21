@@ -3,15 +3,20 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { SEARCH_SCRIPT, searchMatches } from './fs.ts';
+import { AgentError } from '#lib/shared/agent/protocol.js';
+import { SEARCH_WAIT_MAX, searchCollector, searchCommand, searchTurn } from './fs.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'search-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-const run = (dir: string, pattern: string, lines: number, most = 1000) =>
-	execFileSync('sh', ['-c', SEARCH_SCRIPT, 'search', dir, pattern, String(lines), String(most)], {
-		encoding: 'utf8'
-	});
+/** What the op answers: the walk's records fed to the collector until it has enough. */
+const run = (dir: string, pattern: string, limit: number, most = 1000) => {
+	const { cmd, args } = searchCommand(dir, pattern);
+	const out = execFileSync(cmd, args, { encoding: 'utf8' });
+	const found = searchCollector(dir, limit, most);
+	for (const record of out.split('\0').slice(0, -1)) if (!found.take(record)) break;
+	return found.result();
+};
 
 describe('fs.search', () => {
 	// review item: a search from / walked /proc and /sys and every match to the end, then the panel
@@ -23,19 +28,18 @@ describe('fs.search', () => {
 		mkdirSync(join(root, 'node_modules/note-pkg'), { recursive: true });
 		for (let i = 0; i < 30; i++) writeFileSync(join(root, `note-${i}.md`), '');
 
-		const some = searchMatches(run(join(root, 'notes'), '*note*', 7), join(root, 'notes'), 5);
-		expect(some).toEqual({
+		expect(run(join(root, 'notes'), '*note*', 5)).toEqual({
 			matches: [{ path: join(root, 'notes/note-a.txt'), type: 'file' }],
 			truncated: false
 		});
-		const all = searchMatches(run(root, '*NOTE*', 7), root, 5);
+		const all = run(root, '*NOTE*', 5);
 		expect(all.matches).toHaveLength(5);
 		expect(all.truncated).toBe(true);
 		expect(all.matches.some((m) => m.path.includes('node_modules'))).toBe(false);
-		const link = searchMatches(run(root, '*link*', 7), root, 5);
-		expect(link.matches).toEqual([{ path: join(root, 'note-link'), type: 'symlink' }]);
-		const dir = searchMatches(run(root, '*notes*', 7), root, 5);
-		expect(dir.matches).toEqual([{ path: join(root, 'notes'), type: 'dir' }]);
+		expect(run(root, '*link*', 5).matches).toEqual([
+			{ path: join(root, 'note-link'), type: 'symlink' }
+		]);
+		expect(run(root, '*notes*', 5).matches).toEqual([{ path: join(root, 'notes'), type: 'dir' }]);
 	});
 
 	// review: a name found nowhere walked the whole disk, however long that took
@@ -44,13 +48,43 @@ describe('fs.search', () => {
 		mkdirSync(wide);
 		for (let i = 0; i < 50; i++) writeFileSync(join(wide, `file-${i}`), '');
 		writeFileSync(join(wide, 'zz-rare'), '');
-		expect(searchMatches(run(wide, '*rare*', 7), wide, 5)).toEqual({
+		expect(run(wide, '*rare*', 5)).toEqual({
 			matches: [{ path: join(wide, 'zz-rare'), type: 'file' }],
 			truncated: false
 		});
-		expect(searchMatches(run(wide, '*nowhere*', 7, 20), wide, 5)).toEqual({
-			matches: [],
-			truncated: true
+		expect(run(wide, '*nowhere*', 5, 20)).toEqual({ matches: [], truncated: true });
+	});
+
+	// review: the output was split at line breaks, which a file name may hold
+	it('reads a name with a line break in it as one match', () => {
+		const odd = join(root, 'odd');
+		mkdirSync(odd);
+		writeFileSync(join(odd, 'two\nlines.txt'), '');
+		expect(run(odd, '*lines*', 5).matches).toEqual([
+			{ path: join(odd, 'two\nlines.txt'), type: 'file' }
+		]);
+	});
+
+	// review: searches waiting for their turn were not bounded, and one given up still waited
+	it('lets a few searches wait, refuses more, and drops one given up while it waits', async () => {
+		const release: (() => void)[] = [];
+		const hold = () => new Promise<void>((done) => release.push(done));
+		const free = new AbortController().signal;
+		const walking = [searchTurn(free, hold), searchTurn(free, hold)];
+		const leaving = new AbortController();
+		const given = searchTurn(leaving.signal, () => Promise.resolve('ran'));
+		const waiting = Array.from({ length: SEARCH_WAIT_MAX - 1 }, () =>
+			searchTurn(free, () => Promise.resolve('ran'))
+		);
+		await expect(searchTurn(free, () => Promise.resolve('ran'))).rejects.toMatchObject({
+			code: 'busy'
 		});
+		leaving.abort();
+		await expect(given).rejects.toBeInstanceOf(AgentError);
+		// its place is free again
+		const late = searchTurn(free, () => Promise.resolve('ran'));
+		for (const done of release) done();
+		await Promise.all(walking);
+		expect(await Promise.all([...waiting, late])).toEqual(Array(SEARCH_WAIT_MAX).fill('ran'));
 	});
 });
