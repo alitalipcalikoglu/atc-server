@@ -135,6 +135,8 @@ describe('jobs registry', () => {
 	it('runs at most a few heavy jobs at once, the rest in order; work inside one never waits', async () => {
 		expect(isHeavyJob('deploy:app:shop')).toBe(true);
 		expect(isHeavyJob('backup.run')).toBe(true);
+		// regression: a database version change (image pull, dump, restore) ran outside the limit
+		expect(isHeavyJob('db.update:pg')).toBe(true);
 		expect(isHeavyJob('caddy.cert:x')).toBe(false);
 		const gates: (() => void)[] = [];
 		let running = 0;

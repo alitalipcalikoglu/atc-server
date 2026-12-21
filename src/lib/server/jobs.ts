@@ -135,7 +135,7 @@ export const HEAVY_JOB_MAX = 2;
 /** Heavy jobs that may wait for a slot; one more is refused (a burst of webhooks or clicks). */
 export const HEAVY_QUEUE_MAX = 16;
 const HEAVY_JOB =
-	/^(deploy:|backup\.(run|restore|restore-item|check|pull-dump|forget|wipe)\b|db\.(dump|restore)\b|app\.script\b|runtime\.install\b|docker\.(pull|stack|create|recreate)\b|store\.(install|update)\b|files\.(compress|extract|copy|move)\b|apt\.upgrade\b)/;
+	/^(deploy:|backup\.(run|restore|restore-item|check|pull-dump|forget|wipe)\b|db\.(dump|restore|update)\b|app\.script\b|runtime\.install\b|docker\.(pull|stack|create|recreate)\b|store\.(install|update)\b|files\.(compress|extract|copy|move)\b|apt\.upgrade\b)/;
 export const isHeavyJob = (kind: string): boolean => HEAVY_JOB.test(kind);
 const insideHeavy = new AsyncLocalStorage<true>();
 let heavyRunning = 0;
