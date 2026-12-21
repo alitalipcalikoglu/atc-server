@@ -55,6 +55,21 @@ const PROJECTS = [
 		text: 'Astro'
 	}
 ];
+const GITEA = {
+	host: 'gitea.test',
+	port: 3443,
+	projects: [
+		{ id: 'gitea-mono', repo: 'mono', fields: { rootDir: 'apps/web' }, text: 'monorepo web' },
+		{ id: 'gitea-sub', repo: 'sub', fields: { submodules: '1' }, text: 'from the private library' },
+		{ id: 'gitea-lfs', repo: 'lfs', fields: {}, text: 'served from LFS' },
+		{
+			id: 'gitea-py',
+			repo: 'py',
+			fields: { startMode: 'command', startCommand: 'python3 -m http.server $PORT' },
+			text: 'python here'
+		}
+	]
+};
 const STATIC = {
 	repo: 'https://github.com/mdn/beginner-html-site-styled.git',
 	branch: 'main',
@@ -218,6 +233,40 @@ const before = {
 			}
 		])
 	),
+	// a Git server of one's own: Gitea on https with the company's own certificate authority, the
+	// account added in the panel, and projects only it can give: a monorepo, a private submodule, LFS
+	'own git server': async () => {
+		const token = sh(
+			`bash /src/scripts/os-test/gitea.sh ${GITEA.host} ${GITEA.port} /root/os-gitea`
+		)
+			.split('\n')
+			.at(-1);
+		// the panel reads the authorities of the system at its start
+		sh('systemctl restart atc-panel');
+		await until(() => page('/').then((p) => p.username), 'the panel does not answer', 120_000);
+		await action('/apps?/addAccount', {
+			provider: 'gitea',
+			baseUrl: `https://${GITEA.host}:${GITEA.port}`,
+			token
+		});
+		const account = (await page('/apps?tab=accounts')).accounts.find(
+			(a) => a.baseUrl === `https://${GITEA.host}:${GITEA.port}`
+		);
+		must(account?.login === 'os', 'the Gitea account was not added');
+		for (const p of GITEA.projects) {
+			const { id } = await action('/apps?/create', {
+				name: p.id,
+				sourceKind: 'account',
+				accountId: account.id,
+				repo: `os/${p.repo}`,
+				branch: 'main',
+				...p.fields
+			});
+			await job((await action(`/apps/${id}?/deploy`)).jobId, 900_000);
+			await site(p.id, { kind: 'app', appId: id });
+			await shows(`${p.id}.test`, p.text);
+		}
+	},
 	'docker stack': async () => {
 		const { jobId } = await action('/docker?/createStack', { name: 'os-stack', compose: STACK });
 		if (jobId) await job(jobId);
@@ -341,7 +390,8 @@ const after = {
 	'apps after a restart': async () => {
 		await shows('zip-app.test', 'v1 merhaba true true', '/', 180_000);
 		const down = [];
-		for (const p of PROJECTS) await shows(`${p.id}.test`, p.text).catch(() => down.push(p.id));
+		for (const p of [...PROJECTS, ...GITEA.projects])
+			await shows(`${p.id}.test`, p.text).catch(() => down.push(p.id));
 		must(down.length === 0, `not answering: ${down.join(', ')}`);
 	},
 	'databases after a restart': async () => {
