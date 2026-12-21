@@ -85,11 +85,7 @@ async function takeBack(step: JournalStep, a: AgentLike, db: Db): Promise<void> 
 				// the old values written over the record, never deleted and made again: what points at it
 				// (tasks, sites, dumps, deploy recoveries) would be deleted with it
 				const there = tx.select({ id: table.id }).from(table).where(eq(table.id, step.id)).get();
-				if (there)
-					tx.update(table)
-						.set(before)
-						.where(eq(table.id, step.id))
-						.run();
+				if (there) tx.update(table).set(before).where(eq(table.id, step.id)).run();
 				else
 					tx.insert(table)
 						.values(before as never)
