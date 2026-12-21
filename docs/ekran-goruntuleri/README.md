@@ -178,6 +178,10 @@
 
 ![Yedeğin içindekiler](yedekler-icindekiler.webp)
 
+## Yedekten bütün sunucuyu geri yükleme
+
+![Yedekten bütün sunucuyu geri yükleme](yedekler-butun-sunucu.webp)
+
 ## Yedekten geri yükleme
 
 ![Yedekten geri yükleme](yedekler-geri-yukle.webp)
