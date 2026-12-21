@@ -14,7 +14,8 @@ export type UndoStep =
 	  }
 	| { op: 'caddy' }
 	| { op: 'note' };
-export type JournalStep = UndoStep & { label: string };
+/** `done`: already taken back; a second try after a cut first one leaves it alone. */
+export type JournalStep = UndoStep & { label: string; done?: boolean };
 /** Where the steps are kept while the work runs; `saved` resolves once they are on the disk. */
 export type UndoJournal = { save: (steps: JournalStep[]) => void; saved: () => Promise<void> };
 
@@ -41,10 +42,25 @@ export class Undo {
 		return this.journal?.saved() ?? Promise.resolve();
 	}
 
-	/** Every step is tried, whatever happens to the others; what failed and why. */
+	/**
+	 * Every step is tried, whatever happens to the others; what failed and why. Each step taken back
+	 * is written down as done before the next one runs: a panel that ends in the middle of this does
+	 * not take it back a second time at its next start (a folder removed again after the old one
+	 * came back in its place).
+	 */
 	async rollback(emit: (line: string) => void): Promise<string[]> {
 		const failed: string[] = [];
-		for (const step of this.steps.splice(0).reverse()) {
+		const all = this.steps.splice(0);
+		const done = new Set<number>();
+		const write = async () => {
+			if (!this.journal) return;
+			this.journal.save(
+				all.map((x, i) => ({ label: x.label, ...x.step, ...(done.has(i) ? { done: true } : {}) }))
+			);
+			await this.journal.saved();
+		};
+		for (let i = all.length - 1; i >= 0; i--) {
+			const step = all[i];
 			emit(`-- undo: ${step.label}`);
 			try {
 				await step.run();
@@ -52,7 +68,12 @@ export class Undo {
 				const line = `${step.label}: ${e instanceof Error ? e.message : String(e)}`;
 				emit(`!! ${line}`);
 				failed.push(line);
+				continue;
 			}
+			done.add(i);
+			await write().catch((e: unknown) =>
+				emit(`!! journal: ${e instanceof Error ? e.message : String(e)}`)
+			);
 		}
 		return failed;
 	}

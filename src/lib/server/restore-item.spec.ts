@@ -11,6 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { AgentError } from '#lib/shared/agent/protocol.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OpParams, ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { createDb, runMigrations, type Db } from './db/index.js';
@@ -48,7 +49,7 @@ import { createApp, getApp } from './apps.js';
 import { upgradeCopy } from './archive.js';
 import { addRepo } from './backup-repos.js';
 import { listRuns, type AgentLike, type BackupRunRow } from './backups.js';
-import { endInterruptedRestore } from './restore-journal.js';
+import { endInterruptedRestore, forgetRunningRestore } from './restore-journal.js';
 import { decryptSecret, encryptSecret } from './crypto.js';
 import {
 	app,
@@ -90,7 +91,11 @@ const world = {
 	failUp: 0,
 	calls: [] as string[],
 	/** A call that never answers: the panel ended while it waited. */
-	hang: null as null | ((op: string, params: unknown) => boolean)
+	hang: null as null | ((op: string, params: unknown) => boolean),
+	/** A call the agent does not answer: it is not up yet, or its connection broke. */
+	fail: null as null | ((op: string, params: unknown) => boolean),
+	/** Looks at each call before it runs. */
+	seen: null as null | ((op: string, params: unknown) => void)
 };
 const real = (p: string) => (p.startsWith(state.root) ? p : `${state.root}/disk${p}`);
 const put = (path: string, text: string) => {
@@ -103,10 +108,13 @@ const volumeDir = (v: string) => `/var/lib/docker/volumes/${v}/_data`;
 async function call(op: string, params: unknown): Promise<unknown> {
 	await Promise.resolve();
 	if (world.hang?.(op, params)) return new Promise(() => undefined);
+	if (world.fail?.(op, params)) throw new AgentError('internal', 'agent socket unavailable');
+	world.seen?.(op, params);
 	world.calls.push(op);
 	switch (op) {
 		case 'fs.stat':
-			if (!existsSync(real((params as { path: string }).path))) throw new Error('not found');
+			if (!existsSync(real((params as { path: string }).path)))
+				throw new AgentError('not_found', 'not found');
 			return {};
 		case 'fs.read':
 			return { content: readFileSync(real((params as { path: string }).path), 'utf8') };
@@ -279,6 +287,8 @@ beforeEach(() => {
 	Object.assign(world, { containers: [], volumes: [], failUp: 0, calls: [] });
 });
 afterEach(() => {
+	world.fail = null;
+	world.seen = null;
 	resetJobs();
 	rmSync(state.root, { recursive: true, force: true });
 });
@@ -395,6 +405,7 @@ describe('a site', () => {
 		void place('site', 'home').catch(() => undefined);
 		await vi.waitFor(() => expect(read('/srv/sites/home/releases/2/index.html')).toBeNull());
 		world.hang = null;
+		forgetRunningRestore();
 		expect(getSetting('restore_journal', db)?.steps.map((s) => s.op)).toEqual([
 			'caddy',
 			'remove',
@@ -418,6 +429,93 @@ describe('a site', () => {
 		).toEqual(['restore.interrupted']);
 		// a second start has nothing left to do
 		expect(await endInterruptedRestore({ db, agent: { call } as AgentLike, caddy })).toBeNull();
+	});
+
+	/** The panel ended while the copy was moved in: the current folder is set aside. */
+	const cutShort = async () => {
+		put(`${ROOT}${release}/index.html`, 'from the backup');
+		db.insert(site)
+			.values(siteRow({ domains: '["new.test"]' }))
+			.run();
+		put('/srv/sites/home/releases/2/index.html', 'current');
+		world.hang = (op, p) =>
+			op === 'fs.rename' && (p as { from: string }).from.includes('.restoring-');
+		void place('site', 'home').catch(() => undefined);
+		await vi.waitFor(() => expect(read('/srv/sites/home/releases/2/index.html')).toBeNull());
+		world.hang = null;
+		// the panel starts again: the restore that hung is no more
+		forgetRunningRestore();
+		resetJobs();
+	};
+	const journalDone = () =>
+		getSetting('restore_journal', db)?.steps.map((s) => `${s.op}${s.done ? ' done' : ''}`);
+
+	// regression: the steps taken back were not written down one by one; a second start after a cut
+	// first one removed the folder again that the first one had just put back, and the copy aside
+	// was gone by then
+	it('takes back no step twice when the first try stops in the middle', async () => {
+		await cutShort();
+		const caddy = vi.fn(() => Promise.resolve());
+		// the first try stops after the restored folder went, before the old one is back
+		world.fail = (op, p) => op === 'fs.rename' && (p as { from: string }).from.includes('.before-');
+		const first = await endInterruptedRestore({ db, agent: { call } as AgentLike, caddy });
+		expect(first?.failed).toHaveLength(1);
+		expect(journalDone()).toEqual(['caddy', 'remove', 'rename', 'remove done']);
+		expect(caddy).not.toHaveBeenCalled();
+		world.fail = null;
+		expect(await endInterruptedRestore({ db, agent: { call } as AgentLike, caddy })).toEqual({
+			failed: [],
+			look: []
+		});
+		expect(read('/srv/sites/home/releases/2/index.html')).toBe('current');
+		expect(leftovers('/srv/sites/home')).toEqual([]);
+		expect(getSetting('restore_journal', db)).toBeUndefined();
+		expect(caddy).toHaveBeenCalledOnce();
+	});
+
+	// regression: an agent that did not answer at the start counted as "the folder is not there":
+	// every step was skipped, the journal deleted and the restore reported as taken back
+	it('keeps the journal while the agent does not answer, and a new restore tries it first', async () => {
+		await cutShort();
+		world.fail = () => true;
+		const caddy = vi.fn(() => Promise.resolve());
+		const quiet = await endInterruptedRestore({
+			db,
+			agent: { call } as AgentLike,
+			caddy,
+			tell: false
+		});
+		expect(quiet?.failed).toHaveLength(1);
+		expect(journalDone()).toEqual(['caddy', 'remove', 'rename', 'remove']);
+		expect(db.select().from(notificationEvent).all()).toEqual([]);
+		// a new restore cannot start over a journal it cannot take back
+		await expect(place('site', 'home')).rejects.toThrow();
+		expect(getSetting('restore_journal', db)?.item).toBe('place:site:home');
+		world.fail = null;
+		// and takes it back first once the agent answers
+		await place('site', 'home');
+		expect(read(`${release}/index.html`)).toBe('from the backup');
+		expect(leftovers('/srv/sites/home')).toEqual([]);
+		expect(getSetting('restore_journal', db)).toBeUndefined();
+	});
+
+	// regression: the journal was dropped without waiting for the disk, and the folders set aside
+	// were removed right after; a power cut brought the journal back, which took the finished
+	// restore back with nothing left to put in its place
+	it('removes what was set aside only once the end of the journal is written', async () => {
+		put(`${ROOT}${release}/index.html`, 'from the backup');
+		db.insert(site).values(siteRow()).run();
+		put('/srv/sites/home/releases/2/index.html', 'current');
+		const journals: unknown[] = [];
+		world.seen = (op, p) => {
+			if (
+				op === 'fs.delete' &&
+				(p as { paths: string[] }).paths.some((x) => x.includes('.before-'))
+			)
+				journals.push(getSetting('restore_journal', db));
+		};
+		await place('site', 'home');
+		expect(journals).toEqual([undefined]);
 	});
 
 	it('does nothing while its domain belongs to another site', async () => {
@@ -533,6 +631,44 @@ describe('an app', () => {
 		expect(existsSync(real(release))).toBe(false);
 		expect(getApp('shop', db)?.name).toBe('Current');
 		// its site never lost the link
+		expect(getSite('home', db)?.appId).toBe('shop');
+	});
+	// regression: a record was taken back by deleting it and writing it again; the database's
+	// foreign keys deleted the app's tasks with it and cut its sites loose
+	it('is taken back at the next start without losing its tasks and sites', async () => {
+		createApp(input('shop'), db);
+		db.insert(site)
+			.values(siteRow({ kind: 'app', appId: 'shop', root: null }))
+			.run();
+		db.insert(task)
+			.values({
+				id: 'nightly',
+				name: 'Nightly',
+				command: 'true',
+				user: 'atc',
+				appId: 'shop',
+				cwd: '/tmp',
+				schedule: '0 3 * * *',
+				createdAt: NOW,
+				updatedAt: NOW
+			})
+			.run();
+		const before = { ...getApp('shop', db)!, name: 'Before' };
+		setSetting(
+			'restore_journal',
+			{
+				item: 'place:app:shop',
+				startedAt: NOW,
+				steps: [{ label: 'record', op: 'row', table: 'app', id: 'shop', before }]
+			},
+			db
+		);
+		expect(await endInterruptedRestore({ db, agent: { call } as AgentLike })).toEqual({
+			failed: [],
+			look: []
+		});
+		expect(getApp('shop', db)?.name).toBe('Before');
+		expect(db.select().from(task).all()).toMatchObject([{ id: 'nightly', appId: 'shop' }]);
 		expect(getSite('home', db)?.appId).toBe('shop');
 	});
 });

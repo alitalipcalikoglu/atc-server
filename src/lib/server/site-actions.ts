@@ -52,6 +52,7 @@ const FIELDS = new Set([
 	'containerPort',
 	'tls',
 	'spa',
+	'upstreamVerify',
 	'dns'
 ]);
 const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -97,7 +98,12 @@ async function readSiteForm(event: RequestEvent, kind: string) {
 	if (Object.keys(raw).some((k) => !FIELDS.has(k)))
 		return { ok: false as const, outcome: invalid(kind) };
 	const { id, dns, ...rest } = raw;
-	const result = siteInput.safeParse({ ...rest, spa: rest.spa === '1' });
+	const { upstreamVerify, ...fields } = rest;
+	const result = siteInput.safeParse({
+		...fields,
+		spa: rest.spa === '1',
+		...(upstreamVerify === undefined ? {} : { upstreamVerify: upstreamVerify === '1' })
+	});
 	if (!result.success) {
 		const fieldErrors: Record<string, string> = {};
 		for (const issue of result.error.issues) {

@@ -144,6 +144,24 @@ describe('what stands in front of and behind a site', () => {
 		expect(pub).not.toContain('insecure_skip_verify');
 	});
 
+	// regression: a name that starts like a private address (10.example.com) counted as one, and its
+	// certificate was never checked
+	it('checks the certificate of every name, and of a local address when the site says so', () => {
+		const like = JSON.stringify(
+			generateCaddyConfig(panel, [proxy({ upstream: 'https://10.example.com:443' })])
+		);
+		expect(like).toContain('"tls":{"server_name":"10.example.com"}');
+		expect(like).not.toContain('insecure_skip_verify');
+		const sure = JSON.stringify(
+			generateCaddyConfig(panel, [proxy({ upstream: 'https://10.0.0.5:8443', verify: true })])
+		);
+		expect(sure).not.toContain('insecure_skip_verify');
+		const named = JSON.stringify(
+			generateCaddyConfig(panel, [proxy({ upstream: 'https://nas.lan:443', verify: false })])
+		);
+		expect(named).toContain('"tls":{"server_name":"nas.lan","insecure_skip_verify":true}');
+	});
+
 	it('sends paths elsewhere, the longest first, and keeps a VPN-only app closed behind one', () => {
 		const c = generateCaddyConfig(panel, [
 			proxy({

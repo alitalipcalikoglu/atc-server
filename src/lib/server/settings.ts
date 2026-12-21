@@ -196,17 +196,29 @@ export const settingSchemas = {
 		startedAt: z.string(),
 		steps: z.array(
 			z.discriminatedUnion('op', [
-				z.object({ label: z.string(), op: z.literal('rename'), from: z.string(), to: z.string() }),
-				z.object({ label: z.string(), op: z.literal('remove'), path: z.string() }),
 				z.object({
 					label: z.string(),
+					done: z.boolean().optional(),
+					op: z.literal('rename'),
+					from: z.string(),
+					to: z.string()
+				}),
+				z.object({
+					label: z.string(),
+					done: z.boolean().optional(),
+					op: z.literal('remove'),
+					path: z.string()
+				}),
+				z.object({
+					label: z.string(),
+					done: z.boolean().optional(),
 					op: z.literal('row'),
 					table: z.enum(['site', 'app', 'database']),
 					id: z.string(),
 					before: z.record(z.string(), z.unknown()).nullable()
 				}),
-				z.object({ label: z.string(), op: z.literal('caddy') }),
-				z.object({ label: z.string(), op: z.literal('note') })
+				z.object({ label: z.string(), done: z.boolean().optional(), op: z.literal('caddy') }),
+				z.object({ label: z.string(), done: z.boolean().optional(), op: z.literal('note') })
 			])
 		)
 	}),

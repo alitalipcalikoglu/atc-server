@@ -1,5 +1,5 @@
 // Sites and apps out of an opened backup: folder, record and what is linked to them.
-import type { DataStep } from '#lib/server/undo.js';
+import type { Undo } from '#lib/server/undo.js';
 import { and, desc, eq } from 'drizzle-orm';
 import { installRuntime, listRuntimes } from '#lib/server/app-runtime.js';
 import {
@@ -85,8 +85,14 @@ const liveDeploy = (kind: Target, id: string, releaseDir: string | null, db: Db)
 				.limit(1)
 				.all();
 
-/** Writes a record whether it exists or not, without breaking the links that point at it. */
+/**
+ * Writes a record whether it exists or not, without breaking the links that point at it. The step
+ * that takes it back is written down first: a panel that ends between the two leaves no change the
+ * journal does not know.
+ */
 export function putRow<T extends { id: string }>(
+	undo: Undo,
+	label: string,
 	write: {
 		table: 'site' | 'app' | 'database';
 		insert: (row: T) => void;
@@ -95,13 +101,13 @@ export function putRow<T extends { id: string }>(
 	},
 	current: T | undefined,
 	next: T
-): DataStep {
-	if (current) write.update(next);
-	else write.insert(next);
-	return {
+): void {
+	undo.add(label, {
 		run: () => (current ? write.update(current) : write.remove(next.id)),
 		step: { op: 'row', table: write.table, id: next.id, before: current ?? null }
-	};
+	});
+	if (current) write.update(next);
+	else write.insert(next);
 }
 const siteTable = (db: Db) => ({
 	table: 'site' as const,
@@ -169,7 +175,7 @@ export async function restoreSite(ctx: RestoreContext, id: string): Promise<void
 		await provisionSite(row, a);
 	}
 	emit('-- record');
-	undo.add('record', putRow(siteTable(db), getSite(id, db), row));
+	putRow(undo, 'record', siteTable(db), getSite(id, db), row);
 	undo.add(
 		'releases',
 		replaceDeploys('site', id, hasRelease ? liveDeploy('site', id, release, archive.db) : [], db)
@@ -199,10 +205,10 @@ export async function restoreLinkedSites(
 		const current = getSite(saved.id, db);
 		if (current) {
 			if (current.kind === 'app' && saved.kind === 'app' && current.appId === null)
-				undo.add(
-					`link of ${saved.name}`,
-					putRow(siteTable(db), current, { ...current, appId: saved.appId })
-				);
+				putRow(undo, `link of ${saved.name}`, siteTable(db), current, {
+					...current,
+					appId: saved.appId
+				});
 			continue;
 		}
 		const taken = domainConflicts(parseDomains(saved), listSites(db), saved.id);
@@ -211,10 +217,7 @@ export async function restoreLinkedSites(
 			continue;
 		}
 		emit(`-- ${m.restore_note_site({ name: saved.name })}`);
-		undo.add(
-			`site ${saved.name}`,
-			putRow(siteTable(db), undefined, siteFromArchive(archive, saved))
-		);
+		putRow(undo, `site ${saved.name}`, siteTable(db), undefined, siteFromArchive(archive, saved));
 	}
 	await applyCaddy(db);
 	await followContainers();
@@ -277,7 +280,7 @@ export async function restoreApp(ctx: RestoreContext, id: string): Promise<void>
 	await removeProcesses(id, a);
 	await folder.put();
 	undo.add('processes', () => (current ? removeProcesses(id, a) : destroyApp(row, db, a)));
-	undo.add('record', putRow(appTable(db), current, row));
+	putRow(undo, 'record', appTable(db), current, row);
 	const live = hasRelease ? liveDeploy('app', id, release, archive.db) : [];
 	undo.add('releases', replaceDeploys('app', id, live, db));
 	await provisionApp(row, a);

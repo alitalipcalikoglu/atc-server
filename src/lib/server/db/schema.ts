@@ -128,6 +128,8 @@ export const site = sqliteTable(
 			.notNull()
 			.default('auto'),
 		spa: integer('spa', { mode: 'boolean' }).notNull().default(false),
+		/** The certificate of an `https://` upstream is checked; null: by the address (local or not). */
+		upstreamVerify: integer('upstream_verify', { mode: 'boolean' }),
 		enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
 		/** static: deploy source, JSON { kind: 'git', url, branch } | { kind: 'archive' } | null. */
 		source: text('source'),

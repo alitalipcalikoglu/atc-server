@@ -1,5 +1,6 @@
 // Pure helpers for the sites UI: certificate status, domain summaries and release rows.
 import type { Tone } from '#lib/components/app/tone.js';
+import { ipToInt, ipv4 } from '#lib/shared/vpn.js';
 
 export type Cert = { domain: string; sans: string[]; notAfter: string };
 export type CertKind = 'valid' | 'renewal_due' | 'expired' | 'none' | 'unknown';
@@ -100,6 +101,8 @@ export type SiteView = {
 	containerPort: string;
 	tls: 'auto' | 'none';
 	spa: boolean;
+	/** The certificate of an `https://` upstream is checked; null: as `upstreamVerifiedByDefault`. */
+	upstreamVerify: boolean | null;
 	enabled: boolean;
 	/** The container is not running: visitors get "unavailable". */
 	unreachable: boolean;
@@ -116,6 +119,8 @@ export type SiteValues = {
 	containerPort: string;
 	tls: boolean;
 	spa: boolean;
+	/** null: as `upstreamVerifiedByDefault` says for the upstream typed in. */
+	upstreamVerify: boolean | null;
 };
 
 export const emptySiteValues = (): SiteValues => ({
@@ -127,7 +132,8 @@ export const emptySiteValues = (): SiteValues => ({
 	container: '',
 	containerPort: '',
 	tls: true,
-	spa: false
+	spa: false,
+	upstreamVerify: null
 });
 
 export const valuesOf = (s: SiteView): SiteValues => ({
@@ -139,7 +145,8 @@ export const valuesOf = (s: SiteView): SiteValues => ({
 	container: s.container,
 	containerPort: s.containerPort,
 	tls: s.tls === 'auto',
-	spa: s.spa
+	spa: s.spa,
+	upstreamVerify: s.upstreamVerify
 });
 
 /** The dialog currently open on the sites list. */
@@ -149,3 +156,38 @@ export type ActiveSite =
 	| { kind: 'https'; site: SiteView | null; on: boolean }
 	| { kind: 'edit' | 'toggle' | 'delete'; site: SiteView }
 	| null;
+
+/** Loopback, private, link-local and shared (CGNAT, VPN) IPv4 ranges. */
+const LOCAL_V4 = [
+	['127.0.0.0', 8],
+	['10.0.0.0', 8],
+	['172.16.0.0', 12],
+	['192.168.0.0', 16],
+	['169.254.0.0', 16],
+	['100.64.0.0', 10]
+] as const;
+
+export const isIPv4 = (host: string): boolean => ipv4.safeParse(host).success;
+
+/**
+ * `localhost` or an IPv4 address of this machine or its local network. Only a real address counts:
+ * a name such as `10.example.com` is a name, whatever it starts with.
+ */
+export function isLocalAddress(host: string): boolean {
+	if (host === 'localhost') return true;
+	if (!isIPv4(host)) return false;
+	const n = ipToInt(host);
+	return LOCAL_V4.some(
+		([net, bits]) => (n & ((0xffffffff << (32 - bits)) >>> 0)) >>> 0 === ipToInt(net)
+	);
+}
+
+/**
+ * Whether the certificate of an `https://` upstream is checked when the site does not say: no public
+ * certificate exists for a local address, so there it is not; a name and a public address are.
+ */
+export function upstreamVerifiedByDefault(upstream: string): boolean {
+	if (!upstream.startsWith('https://')) return true;
+	const address = upstream.slice('https://'.length);
+	return !isLocalAddress(address.slice(0, address.lastIndexOf(':')));
+}

@@ -112,6 +112,13 @@ const retry: { timer: ReturnType<typeof setTimeout> | null; attempt: number; tol
 	attempt: 0,
 	told: false
 };
+/**
+ * Backups that have apps stopped right now. While one runs the later try waits: it would start what
+ * the backup stopped on purpose, and the backup's own end tries the left ones anyway.
+ */
+let pausing = 0;
+/** The later try under way: a backup reads the list of what is left only after it. */
+let retrying: Promise<unknown> = Promise.resolve();
 
 /**
  * One more try later, then longer and longer apart: a container whose image or disk was missing a
@@ -123,12 +130,14 @@ function tryAgainLater(deps: Deps): void {
 	retry.attempt++;
 	retry.timer = setTimeout(() => {
 		retry.timer = null;
+		// a backup has apps stopped: its end tries what is left, and asks for a later try again
+		if (pausing > 0) return;
 		const held = getSetting('backup_paused', deps.db ?? getDb());
 		if (!held) {
 			retry.attempt = 0;
 			return;
 		}
-		void startAgain(held, deps)
+		retrying = startAgain(held, deps)
 			.then((failed) => {
 				if (failed.length === 0) retry.attempt = 0;
 			})
@@ -139,6 +148,8 @@ function tryAgainLater(deps: Deps): void {
 
 /** Tests: forgets the tries under way. */
 export function resetRestartTries(): void {
+	pausing = 0;
+	retrying = Promise.resolve();
 	if (retry.timer) clearTimeout(retry.timer);
 	retry.timer = null;
 	retry.attempt = 0;
@@ -155,6 +166,8 @@ export async function pause(
 	deps: Deps = {}
 ): Promise<{ end: () => Promise<Ended>; cut: () => boolean }> {
 	const { db = getDb(), agent: a = agent, emit = () => undefined, now = () => new Date() } = deps;
+	pausing++;
+	await retrying;
 	// what an earlier backup could not start again stays on the list: this one's end tries it too
 	const left = getSetting('backup_paused', db);
 	const held: Stopped = {
@@ -174,7 +187,12 @@ export async function pause(
 	const end = () =>
 		(ended ??= (async () => {
 			await stopping.catch(() => undefined);
-			const failed = await startAgain(held, { db, agent: a, emit });
+			let failed: string[];
+			try {
+				failed = await startAgain(held, { db, agent: a, emit });
+			} finally {
+				pausing--;
+			}
 			const seconds = Math.round((now().getTime() - Date.parse(held.since)) / 1000);
 			setSetting('backup_downtime', { at: now().toISOString(), seconds }, db);
 			emit(`started again after ${seconds} s`);
@@ -212,7 +230,13 @@ export async function pause(
 				const dumped = new Set(s.databases.map((d) => d.containerName));
 				for (const c of all) {
 					const own = s.kind === 'stack' ? c.labels[COMPOSE_LABEL] === s.name : c.name === s.name;
-					if (!own || c.state !== 'running' || dumped.has(c.name)) continue;
+					if (
+						!own ||
+						c.state !== 'running' ||
+						dumped.has(c.name) ||
+						held.containers.includes(c.name)
+					)
+						continue;
 					await stopOne(held.containers, c.name, () =>
 						a.call(
 							'docker.container.action',

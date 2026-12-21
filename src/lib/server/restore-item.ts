@@ -21,7 +21,7 @@ import { restoreDatabaseItem, restoreDockerItem } from '#lib/server/restore-dock
 import { restoreApp, restoreSite } from '#lib/server/restore-files.js';
 import { restorePanelPart } from '#lib/server/restore-panel.js';
 import { Undo } from '#lib/server/undo.js';
-import { restoreJournal } from '#lib/server/restore-journal.js';
+import { endInterruptedRestore, restoreJournal } from '#lib/server/restore-journal.js';
 import { JOB_STOPPED } from '#lib/jobs.js';
 import { putServerPart, serverCopyOf } from '#lib/server/server-copy.js';
 import { PANEL_PARTS, SERVER_PARTS, type PanelPart, type RestoreKind } from '#lib/restore.js';
@@ -139,12 +139,18 @@ async function place(o: Opened, item: Item): Promise<{ ok: true }> {
 	const needsRepo = item.kind === 'database' || item.kind === 'docker';
 	const all = needsRepo && repo ? await o.listed() : [];
 	const kind = `place:${item.kind}:${item.id}`;
+	// a restore cut short earlier is taken back first: one journal at a time, and its folders may be
+	// the ones this restore would set aside
+	const agentOfPlace = deps.agent ?? defaultAgent;
+	const before = await endInterruptedRestore({ db, agent: agentOfPlace });
+	if (before?.failed.length)
+		throw new Error(m.restore_error_pending({ steps: before.failed.join('; ') }));
 	const journal = restoreJournal(kind, db, now);
 	const undo = new Undo(journal);
 	const ctx: RestoreContext = {
 		archive,
 		db,
-		a: deps.agent ?? defaultAgent,
+		a: agentOfPlace,
 		restic: agentOf(deps),
 		repo,
 		snapshots: sameBackup(all, run.snapshotId ?? '', partsOf(run.snapshotId ?? '', db)),
@@ -167,7 +173,10 @@ async function place(o: Opened, item: Item): Promise<{ ok: true }> {
 			} catch (e) {
 				emit(`!! ${errMessage(e)}`);
 				const failed = await undo.rollback(emit);
-				journal.end();
+				// what could not be taken back stays written down: tried again at the next start and
+				// before the next restore
+				if (failed.length) journal.keep();
+				else await journal.end().catch(() => undefined);
 				if (failed.length)
 					throw new Error(
 						m.restore_error_undo({ error: errMessage(e), steps: failed.join('; ') }),
@@ -178,9 +187,14 @@ async function place(o: Opened, item: Item): Promise<{ ok: true }> {
 				invalidateListings();
 			}
 			// done: from here on nothing is taken back, whatever happens to the cleanup
-			journal.end();
-			for (const step of ctx.finish)
-				await step().catch((e: unknown) => emit(`-- cleanup: ${errMessage(e)}`));
+			// the folders set aside go only once the end of the journal is on the disk
+			const ended = await journal.end().then(
+				() => true,
+				(e: unknown) => (emit(`-- cleanup: ${errMessage(e)}`), false)
+			);
+			if (ended)
+				for (const step of ctx.finish)
+					await step().catch((e: unknown) => emit(`-- cleanup: ${errMessage(e)}`));
 			return { result: { ok: true as const }, record: { snapshotId: run.snapshotId } };
 		}
 	);

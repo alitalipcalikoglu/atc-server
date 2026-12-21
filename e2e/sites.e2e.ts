@@ -203,6 +203,33 @@ ownTest('creates a proxy site after fixing the upstream', async ({ own }, t) => 
 	await page.keyboard.press('Escape');
 });
 
+// regression: an https upstream whose name started like a local address (10.example.com) had its
+// certificate never checked, and nothing on the page said whether one was checked at all
+ownTest('says whether the certificate of an https upstream is checked', async ({ own }, t) => {
+	const { page } = own;
+	const dialog = await openCreate(page);
+	await fill(dialog, {
+		name: `Verify ${project(t)}`,
+		domains: domain('verify', t),
+		kind: 'Proxy',
+		upstream: '127.0.0.1:3000'
+	});
+	const verify = dialog.getByRole('switch', { name: 'Hedefin sertifikasını doğrula' });
+	await expect(verify).toHaveCount(0);
+	await dialog.getByLabel('Hedef adres').fill('https://192.168.1.10:8443');
+	await expect(verify).not.toBeChecked();
+	await dialog.getByLabel('Hedef adres').fill('https://10.example.com:443');
+	await expect(verify).toBeChecked();
+	await verify.click();
+	await expect(verify).not.toBeChecked();
+	await dialog.getByRole('button', { name: 'Siteyi oluştur' }).click();
+	await expect(dialog).toBeHidden();
+	await page.goto(`/sites/verify-${project(t)}?tab=settings`);
+	await expect(
+		page.getByRole('switch', { name: 'Hedefin sertifikasını doğrula' })
+	).not.toBeChecked();
+});
+
 ownTest(
 	'takes a site offline and back with a confirm, and edits it',
 	{ tag: '@phone' },

@@ -146,7 +146,7 @@ export async function restoreDatabaseItem(ctx: RestoreContext, id: string): Prom
 		update: (r: DatabaseRow) => void db.update(database).set(r).where(eq(database.id, r.id)).run(),
 		remove: (key: string) => void db.delete(database).where(eq(database.id, key)).run()
 	};
-	undo.add('record', putRow(write, current, row));
+	putRow(undo, 'record', write, current, row);
 	undo.add('new database', async () => {
 		await takeAway(ctx, row.containerName);
 		await dropVolume(row.volume);

@@ -11,7 +11,9 @@ import {
 	splitDuration,
 	valuesOf,
 	type Cert,
-	type SiteView
+	type SiteView,
+	isLocalAddress,
+	upstreamVerifiedByDefault
 } from './sites.js';
 
 const NOW = Date.parse('2026-06-01T00:00:00Z');
@@ -110,6 +112,7 @@ describe('row helpers', () => {
 			unreachable: false,
 			tls: 'none',
 			spa: true,
+			upstreamVerify: null,
 			enabled: true
 		};
 		expect(valuesOf(site)).toMatchObject({ domains: 'a.test\nb.test', tls: false, spa: true });
@@ -122,5 +125,25 @@ describe('row helpers', () => {
 		expect(of({ tls: 'none' })).toBe('http://a.test');
 		expect(of({ enabled: false })).toBeNull();
 		expect(of({ domains: ['*.a.test'] })).toBeNull();
+	});
+});
+
+describe('the certificate of an https upstream', () => {
+	it('is checked by default unless the address is local', () => {
+		expect(upstreamVerifiedByDefault('https://shop.example.com:443')).toBe(true);
+		expect(upstreamVerifiedByDefault('https://10.example.com:443')).toBe(true);
+		expect(upstreamVerifiedByDefault('https://192.168.1.10:8006')).toBe(false);
+		expect(upstreamVerifiedByDefault('https://172.32.0.1:443')).toBe(true);
+		expect(upstreamVerifiedByDefault('https://100.64.0.7:443')).toBe(false);
+		expect(upstreamVerifiedByDefault('https://localhost:8443')).toBe(false);
+		expect(upstreamVerifiedByDefault('https://203.0.113.9:8443')).toBe(true);
+		expect(upstreamVerifiedByDefault('127.0.0.1:3000')).toBe(true);
+	});
+	it('tells local addresses from names that look like them', () => {
+		expect(isLocalAddress('10.0.0.5')).toBe(true);
+		expect(isLocalAddress('10.0.0')).toBe(false);
+		expect(isLocalAddress('10.0.0.256')).toBe(false);
+		expect(isLocalAddress('192.168.example.com')).toBe(false);
+		expect(isLocalAddress('169.254.1.1')).toBe(true);
 	});
 });

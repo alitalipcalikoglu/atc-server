@@ -1,6 +1,7 @@
 // Generates the whole Caddy JSON config from the panel's site list. Pure: no I/O, unit-tested.
 // The agent loads it atomically (`caddy.config.load`) and persists it to /etc/caddy/atc.json.
 import { z } from 'zod';
+import { isIPv4, isLocalAddress } from '#lib/sites.js';
 import { PROXY_HEADER } from '../../../../server/client-address.mjs';
 
 export const domainSchema = z
@@ -63,6 +64,8 @@ export const siteSchema = z.object({
 	root: z.string().startsWith('/').optional(),
 	/** proxy: host:port, usually 127.0.0.1:<port>; without one the site answers 503. */
 	upstream: z.string().regex(UPSTREAM).optional(),
+	/** `https://` upstreams: check their certificate; absent: by the address (local or not). */
+	verify: z.boolean().optional(),
 	tls: z.enum(['auto', 'none']).default('auto'),
 	/** static: serve index.html for unknown paths (single-page apps). */
 	spa: z.boolean().default(false),
@@ -115,37 +118,43 @@ export const STREAM_CLOSE_DELAY = '10m';
 
 type Route = Record<string, unknown>;
 
-const PRIVATE_V4 = /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/;
-
 /** The name the visitor asked for: newer Caddy sends the upstream's address over TLS unless told. */
 const ASKED = '{http.request.hostport}';
 
 /**
- * How an `https://` upstream is asked. No public certificate exists for a private address, so there
- * the connection is encrypted but the certificate is not checked; a name is checked, and asked under
- * its own name (SNI and Host), which is how a server tells its sites apart.
+ * How an `https://` upstream is asked. A name is asked under its own name (SNI and Host), which is
+ * how a server tells its sites apart; an address under the name the visitor asked for. The
+ * certificate is checked unless the site says not to; without a word from the site it is not
+ * checked for a local address only, where no public certificate exists.
  */
-function tlsUpstream(address: string): { transport: Route; host: string } {
+function tlsUpstream(address: string, verify?: boolean): { transport: Route; host: string } {
 	const name = address.slice(0, address.lastIndexOf(':'));
 	const port = address.slice(address.lastIndexOf(':') + 1);
-	if (name === 'localhost' || PRIVATE_V4.test(name))
-		return { transport: { protocol: 'http', tls: { insecure_skip_verify: true } }, host: ASKED };
-	if (/^[\d.]+$/.test(name)) return { transport: { protocol: 'http', tls: {} }, host: ASKED };
+	const literal = name === 'localhost' || isIPv4(name);
+	const skip = verify === undefined ? isLocalAddress(name) : !verify;
 	return {
-		transport: { protocol: 'http', tls: { server_name: name } },
-		host: port === '443' ? name : address
+		transport: {
+			protocol: 'http',
+			tls: {
+				...(literal ? {} : { server_name: name }),
+				...(skip ? { insecure_skip_verify: true } : {})
+			}
+		},
+		host: literal ? ASKED : port === '443' ? name : address
 	};
 }
 
 type ProxyOpts = {
 	websocketFriendly?: boolean;
+	/** `https://` upstreams: the site's word on checking their certificate. */
+	verify?: boolean;
 	proxyToken?: string | null;
 };
 
 function proxyHandler(upstream: string, opts: ProxyOpts = {}): Route {
 	const secure = upstream.startsWith('https://');
 	const address = secure ? upstream.slice('https://'.length) : upstream;
-	const tls = secure ? tlsUpstream(address) : null;
+	const tls = secure ? tlsUpstream(address, opts.verify) : null;
 	return {
 		handler: 'reverse_proxy',
 		upstreams: [{ dial: address }],
@@ -374,7 +383,10 @@ function ruleRoutes(rules: SiteRules): Route[] {
 }
 
 function siteRoute(site: Site): Route {
-	const opts: ProxyOpts = { websocketFriendly: true };
+	const opts: ProxyOpts = {
+		websocketFriendly: true,
+		...(site.verify === undefined ? {} : { verify: site.verify })
+	};
 	const own =
 		site.kind === 'static'
 			? staticHandlers(site.root ?? '/', site.spa)

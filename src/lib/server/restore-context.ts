@@ -7,7 +7,7 @@ import type { Db } from '#lib/server/db/index.js';
 import { defaultRunners, type Runners } from '#lib/server/deploy-jobs.js';
 import type { Undo } from '#lib/server/undo.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
-import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 
 export type RestoreContext = {
 	archive: Archive;
@@ -33,10 +33,17 @@ export type RestoreContext = {
 export const defaultAgent: AgentLike = agent;
 export { defaultRunners };
 
+/**
+ * Whether a path is there. Only the agent's "not found" says no: a timeout or a lost connection is an
+ * error, never "missing", or a step that takes a restore back would skip a folder that is there.
+ */
 export const exists = (a: AgentLike, path: string): Promise<boolean> =>
 	a.call('fs.stat', { path }, { timeoutMs: 20_000 }).then(
 		() => true,
-		() => false
+		(e: unknown) => {
+			if (e instanceof AgentError && e.code === 'not_found') return false;
+			throw e;
+		}
 	);
 export const remove = (a: AgentLike, path: string): Promise<unknown> =>
 	a.call('fs.delete', { paths: [path], recursive: true }, { timeoutMs: UNLIMITED_MS });

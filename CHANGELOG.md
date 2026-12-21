@@ -2,6 +2,22 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.41.1] - 2026-12-21
+
+Bu sürüm, yarım kalan geri yüklemelerin güvenle geri alınmasını, yedek sırasında uygulamaların yanlışlıkla başlatılmasını ve HTTPS hedefli proxy sitelerinde sertifika denetimini düzeltir. Bütün kurulumların güncellemesi önerilir.
+
+### Düzeltilenler
+
+- Geri yükleme yarıda kesilip geri alınırken panel ikinci kez kapanırsa ya da geri yükleme bittiği anda elektrik giderse, geri getirilen klasör silinebiliyordu. Her geri alma adımı artık bittiği anda diske yazılıyor ve hiçbir adım iki kez çalışmıyor. Güncelleyin.
+- Açılışta ajan henüz hazır değilken yarım kalan bir geri yükleme hiç geri alınmadan "geri alındı" sayılabiliyordu. Geri alınamayan adımlar artık saklanıyor ve açılışta birkaç kez yeniden deneniyor; olmazsa kritik bildirim geliyor. Yeni bir geri yükleme de önce bunları bitirmeyi deniyor.
+- Yarım kalan bir uygulama ya da veritabanı geri yüklemesi geri alınırken o uygulamanın zamanlanmış görevleri ve dump geçmişi silinebiliyor, siteleri uygulamadan kopabiliyordu.
+- Önceki bir yedeğin başlatamadığı uygulamalar için yapılan yeniden deneme, yeni bir yedeğin kopyalama sırasında durdurduğu uygulamaları başlatabiliyordu. Güncelleyin.
+- HTTPS hedefli proxy sitelerinde bazı alan adlarının sertifikası denetlenmiyordu. Artık her alan adının sertifikası denetleniyor. Güncelleyin.
+
+### Eklenenler
+
+- Siteler › proxy: hedef `https://` ile başlıyorsa "Hedefin sertifikasını doğrula" anahtarı. Varsayılan olarak alan adlarında ve genel adreslerde açık, yerel ağ adreslerinde (kendinden imzalı sertifika) kapalı.
+
 ## [1.41.0] - 2026-12-21
 
 Bu sürüm, panelin tamamında aramayı, okunur zamanlamaları ve paneldeki belge bağlantılarını getirir.

@@ -24,7 +24,7 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { app, site } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
 import { CONTAINER_REF } from '#lib/docker.js';
-import type { SiteView } from '#lib/sites.js';
+import { upstreamVerifiedByDefault, type SiteView } from '#lib/sites.js';
 
 export type SiteRow = typeof site.$inferSelect;
 export const SITES_DIR = '/srv/sites';
@@ -103,7 +103,8 @@ export const siteInput = z
 			.or(z.coerce.number().int().min(1).max(65_535))
 			.optional(),
 		tls: z.enum(['auto', 'none']).default('auto'),
-		spa: z.boolean().default(false)
+		spa: z.boolean().default(false),
+		upstreamVerify: z.boolean().optional()
 	})
 	.superRefine((v, ctx) => {
 		if (v.kind === 'proxy' && !v.upstream)
@@ -223,6 +224,7 @@ export function createSite(input: SiteInput, db: Db = getDb()): SiteRow {
 		...containerColumns(input),
 		tls: input.tls,
 		spa: input.spa,
+		upstreamVerify: upstreamVerifyOf(input),
 		enabled: true,
 		createdAt: now,
 		updatedAt: now
@@ -230,6 +232,14 @@ export function createSite(input: SiteInput, db: Db = getDb()): SiteRow {
 	db.insert(site).values(row).run();
 	return getSite(id, db)!;
 }
+
+/** Kept only when it differs from what the address says: a later upstream gets its own default. */
+const upstreamVerifyOf = (input: SiteInput): boolean | null =>
+	input.kind !== 'proxy' ||
+	input.upstreamVerify === undefined ||
+	input.upstreamVerify === upstreamVerifiedByDefault(input.upstream ?? '')
+		? null
+		: input.upstreamVerify;
 
 export function updateSite(id: string, input: SiteInput, db: Db = getDb()): SiteRow {
 	const existing = getSite(id, db);
@@ -248,6 +258,7 @@ export function updateSite(id: string, input: SiteInput, db: Db = getDb()): Site
 			...containerColumns(input),
 			tls: input.tls,
 			spa: input.spa,
+			upstreamVerify: upstreamVerifyOf(input),
 			updatedAt: new Date().toISOString()
 		})
 		.where(eq(site.id, id))
@@ -284,6 +295,7 @@ export const siteView = (r: SiteRow, appName = ''): SiteView => ({
 	containerPort: r.containerPort ? String(r.containerPort) : '',
 	tls: r.tls,
 	spa: r.spa,
+	upstreamVerify: r.upstreamVerify,
 	enabled: r.enabled,
 	unreachable: r.kind === 'container' && !r.upstream
 });
@@ -339,6 +351,7 @@ export function toCaddySites(
 				domains,
 				kind: 'proxy',
 				upstream: r.upstream,
+				...(r.upstreamVerify === null ? {} : { verify: r.upstreamVerify }),
 				tls: r.tls,
 				spa: false,
 				enabled: r.enabled,

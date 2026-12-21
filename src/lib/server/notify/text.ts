@@ -49,6 +49,8 @@ const TEXTS = {
 	restore_cut: m.event_restore_cut,
 	restore_cut_back: m.event_restore_cut_back,
 	restore_cut_look: m.event_restore_cut_look,
+	restore_cut_kept: m.event_restore_cut_kept,
+	restore_cut_kept_body: m.event_restore_cut_kept_body,
 	run_backup: m.event_run_backup,
 	run_backup_of: m.event_run_backup_of,
 	run_place: m.event_run_place,

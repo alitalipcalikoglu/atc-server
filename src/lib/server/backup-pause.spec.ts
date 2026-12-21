@@ -101,4 +101,43 @@ describe('stopping apps for a backup', () => {
 		await vi.advanceTimersByTimeAsync(3_600_000);
 		expect(starts).toHaveLength(4);
 	});
+
+	// regression: the later try for what an earlier backup could not start read the same list a new
+	// backup writes; it started the apps that backup had stopped on purpose, in the middle of its copy
+	it('does not start what a running backup stopped', async () => {
+		vi.useFakeTimers();
+		const db = createDb(':memory:');
+		runMigrations(db, MIGRATIONS_FOLDER);
+		const calls: string[] = [];
+		let refuse = true;
+		const a = {
+			call: (op: string, params: { id?: string; action?: string }) => {
+				if (op === 'docker.containers')
+					return Promise.resolve({
+						containers: [
+							{ name: 'shop-web', state: 'running', labels: { [COMPOSE_LABEL]: 'shop' } }
+						]
+					});
+				calls.push(`${params.action} ${params.id}`);
+				if (params.action === 'start' && refuse) return Promise.reject(new Error('no such image'));
+				return Promise.resolve();
+			}
+		} as unknown as AgentLike;
+		const targets = {
+			apps: [],
+			docker: [{ kind: 'stack' as const, name: 'shop', volumes: [], databases: [] }]
+		};
+		const first = await pause(targets, { db, agent: a });
+		expect((await first.end()).failed).toEqual(['shop-web']);
+		refuse = false;
+		// the next backup stops it again before the later try is due
+		const second = await pause(targets, { db, agent: a });
+		calls.length = 0;
+		await vi.advanceTimersByTimeAsync(5 * 60_000);
+		expect(calls).toEqual([]);
+		expect(getSetting('backup_paused', db)?.containers).toEqual(['shop-web']);
+		expect((await second.end()).failed).toEqual([]);
+		expect(calls).toEqual(['start shop-web']);
+		expect(getSetting('backup_paused', db)).toBeUndefined();
+	});
 });

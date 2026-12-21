@@ -1,0 +1,1 @@
+ALTER TABLE `site` ADD `upstream_verify` integer;

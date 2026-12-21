@@ -10,6 +10,7 @@ import {
 	deleteSite,
 	domainConflicts,
 	domainsField,
+	getSite,
 	listSites,
 	panelSite,
 	setSiteEnabled,
@@ -75,6 +76,22 @@ describe('sites', () => {
 		expect(page.total).toBe(5);
 		expect(page.rows.map((r) => r.name)).toEqual(['Bravo', 'Charlie']);
 		expect(sitesPage({ limit: 10, offset: 5 }, db).rows).toEqual([]);
+	});
+
+	it('keeps the word on checking an https upstream only when it differs from its address', () => {
+		const db = freshDb();
+		const make = (name: string, upstream: string, upstreamVerify: boolean) =>
+			createSite(
+				siteInput.parse({ name, domains: `${name}.test`, kind: 'proxy', upstream, upstreamVerify }),
+				db
+			).upstreamVerify;
+		expect(make('nas', 'https://192.168.1.10:8006', false)).toBeNull();
+		expect(make('nas2', 'https://192.168.1.10:8006', true)).toBe(true);
+		expect(make('shop', 'https://shop.example.com:443', true)).toBeNull();
+		expect(make('shop2', 'https://shop.example.com:443', false)).toBe(false);
+		expect(
+			toCaddySites([getSite('shop2', db)!, getSite('shop', db)!], []).map((s) => s.verify)
+		).toEqual([false, undefined]);
 	});
 
 	it('creates, updates, toggles and deletes sites with unique slugs and domains', () => {

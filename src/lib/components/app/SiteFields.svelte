@@ -4,7 +4,12 @@
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import { SITE_KINDS, type SiteKind, type SiteValues } from '#lib/sites.js';
+	import {
+		SITE_KINDS,
+		upstreamVerifiedByDefault,
+		type SiteKind,
+		type SiteValues
+	} from '#lib/sites.js';
 	import SwitchField from '#lib/components/app/SwitchField.svelte';
 	import NumberField from '#lib/components/app/NumberField.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
@@ -110,6 +115,19 @@
 		bind:value={values.upstream}
 		required
 	/>
+	{#if values.upstream.startsWith('https://')}
+		<SwitchField
+			id="{idPrefix}-upstream-verify"
+			name="upstreamVerify"
+			values={['1', '0']}
+			label={m.sites_field_upstream_verify()}
+			help={m.sites_field_upstream_verify_help()}
+			bind:checked={
+				() => values.upstreamVerify ?? upstreamVerifiedByDefault(values.upstream),
+				(v) => (values.upstreamVerify = v)
+			}
+		/>
+	{/if}
 {:else if values.kind === 'app'}
 	<div class="flex min-w-0 flex-col gap-1.5">
 		<Label for="{idPrefix}-app">{m.sites_field_app()}</Label>
