@@ -45,6 +45,8 @@ import { schedule } from '#lib/server/scheduler.js';
 import { getSetting, setSetting, settingSchemas, type SettingValue } from '#lib/server/settings.js';
 import { chmodSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { hostname } from 'node:os';
+import { manifestOf, retentionForget, type SetOf } from '#lib/server/backup-retention.js';
 import * as m from '#lib/paraglide/messages.js';
 import { listApps } from '#lib/server/apps.js';
 import { errMessage } from '#lib/server/action-kit.js';
@@ -66,6 +68,7 @@ import {
 import {
 	DEFAULT_REPO_PATH,
 	type OpParams,
+	type ResticPolicy,
 	type ResticRepo,
 	type ResticSnapshot
 } from '#lib/shared/agent/ops.js';
@@ -582,10 +585,14 @@ export type BackupPart = {
 	inconsistent?: boolean;
 };
 /** success: every part saved; partial: some failed; failed: nothing usable was saved. */
-export type BackupOutcome = 'ok' | 'partial' | 'failed';
+export type BackupOutcome = 'ok' | 'warning' | 'partial' | 'failed';
+/**
+ * ok: every part saved cleanly; warning: every part saved, some with files that could not be read
+ * or a database copied while it ran; partial: some failed; failed: nothing usable was saved.
+ */
 export function backupOutcome(parts: readonly BackupPart[]): BackupOutcome {
 	const failed = parts.filter((p) => p.status === 'failed').length;
-	if (failed === 0) return 'ok';
+	if (failed === 0) return parts.some((p) => p.status === 'warning') ? 'warning' : 'ok';
 	return failed === parts.length ? 'failed' : 'partial';
 }
 /** The run kind of a backup as a whole: `backup`, or `backup:stack:<name>` for one stack. */
@@ -648,11 +655,25 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 			.all();
 		const files = rows.find((r) => r.kind === 'files' && r.snapshotId)?.snapshotId;
 		if (!files) return;
-		const text = manifestText(
-			files,
-			rows.flatMap((r) => (r.kind !== 'files' && r.snapshotId ? [r.snapshotId] : []))
-		);
 		const startedAt = run.now().toISOString();
+		const failed = () =>
+			parts.push({
+				label: 'list of parts',
+				status: 'failed',
+				startedAt,
+				finishedAt: run.now().toISOString()
+			});
+		// what a restore can read back: one it could not is not written
+		let text: string;
+		try {
+			text = manifestText(
+				files,
+				rows.flatMap((r) => (r.kind !== 'files' && r.snapshotId ? [r.snapshotId] : []))
+			);
+		} catch (e) {
+			emit(`list of parts not written: ${message(e)}`);
+			return void failed();
+		}
 		for (let i = 0; i < 2; i++) {
 			signal.throwIfAborted();
 			try {
@@ -668,18 +689,16 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 					},
 					unlimited
 				);
-				return void emit(`list of parts: snapshot ${r.snapshotId?.slice(0, 8) ?? '-'}`);
+				// no snapshot, or one restic warned about: not a list a restore can count on
+				if (!r.snapshotId) throw new Error('restic made no snapshot');
+				if (r.warnings.length) throw new Error(r.warnings.join('; '));
+				return void emit(`list of parts: snapshot ${r.snapshotId.slice(0, 8)}`);
 			} catch (e) {
 				emit(`list of parts not written: ${message(e)}`);
 			}
 		}
 		signal.throwIfAborted();
-		parts.push({
-			label: 'list of parts',
-			status: 'failed',
-			startedAt,
-			finishedAt: run.now().toISOString()
-		});
+		failed();
 	};
 	const attempt = async (
 		kind: string,
@@ -893,16 +912,18 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 		// a part with warnings (files that could not be read, a database copied while it ran) may be
 		// incomplete: the older backups stay until one is clean
 		const warned = parts.filter((p) => p.status === 'warning').map((p) => p.label);
-		if (outcome === 'ok' && warned.length === 0) {
+		if (outcome === 'ok') {
 			const prune = pruneDue(run.db, repo.id, run.now());
 			emit(prune ? 'apply retention and prune' : 'apply retention');
 			retention = await recorded(run, repo.id, 'forget', trigger, async () => {
-				const r = await a.call(
-					'restic.forget',
-					{ repo: repo.spec, policy: plan.policy, tags: [], prune, dryRun: false },
-					{ ...unlimited, onEvent: progressLines(emit) }
-				);
-				if (prune) markPruned(run.db, repo.id, run.now());
+				const r = await keepWholeBackups(repo, plan.policy, prune, {
+					db: run.db,
+					a,
+					signal,
+					emit
+				});
+				// nothing let go, nothing pruned: the week's prune is still due
+				if (r.pruned) markPruned(run.db, repo.id, run.now());
 				emit(`retention: kept ${r.kept}, removed ${r.removed}`);
 				return { result: r, record: { log: `kept ${r.kept}, removed ${r.removed}` } };
 			}).then(
@@ -913,7 +934,7 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 				}
 			);
 			signal.throwIfAborted();
-		} else if (outcome === 'ok') {
+		} else if (outcome === 'warning') {
 			retention = `retention skipped: warnings in ${warned.join(', ')}, older snapshots are all kept`;
 			emit(retention);
 		} else {
@@ -926,7 +947,7 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 	} finally {
 		// something outside the parts broke: what is left of them does not make a whole backup
 		const whole = backupOutcome(parts);
-		const outcome = broken !== null && whole === 'ok' ? 'failed' : whole;
+		const outcome = broken !== null && (whole === 'ok' || whole === 'warning') ? 'failed' : whole;
 		const failed = [...failedLabels(), ...(broken !== null ? [broken] : [])];
 		closeRun(
 			db,
@@ -1452,6 +1473,75 @@ export function forgetSnapshots(repo: BackupRepo, ids: string[], deps: Deps = {}
 		},
 		{ exclusive: true, cancellable: true }
 	);
+}
+
+/**
+ * Applies the policy to whole backups: restic would apply it to each group of snapshots with the
+ * same tags, and keep the files of one day and the databases of another. The parts of one backup
+ * are the runs this panel recorded under it, and its list of parts; what no record names is grouped
+ * by its tags, as restic groups it.
+ */
+export async function keepWholeBackups(
+	repo: BackupRepo,
+	policy: ResticPolicy,
+	prune: boolean,
+	{
+		db,
+		a,
+		signal,
+		emit
+	}: { db: Db; a: AgentLike; signal: AbortSignal; emit: (line: string) => void }
+): Promise<{ kept: number; removed: number; pruned: boolean }> {
+	const { snapshots } = await a.call(
+		'restic.snapshots',
+		{ repo: repo.spec, tags: [], limit: 1000 },
+		{ timeoutMs: 300_000, signal }
+	);
+	const mine = snapshots.filter((s) => s.hostname === hostname());
+	const runs = db
+		.select({
+			snapshotId: backupRun.snapshotId,
+			parentId: backupRun.parentId,
+			kind: backupRun.kind
+		})
+		.from(backupRun)
+		.where(
+			and(
+				eq(backupRun.repoId, repo.id),
+				isNotNull(backupRun.snapshotId),
+				isNotNull(backupRun.parentId)
+			)
+		)
+		.all();
+	const parentOf = new Map(runs.map((r) => [r.snapshotId!, r.parentId!]));
+	const filesRuns = new Set(runs.flatMap((r) => (r.kind === 'files' ? [r.snapshotId!] : [])));
+	// a backup is known by its file snapshot: its time and its tags (a whole backup, or one stack)
+	const files = new Map<number, ResticSnapshot>();
+	for (const s of mine) if (filesRuns.has(s.id)) files.set(parentOf.get(s.id)!, s);
+	const filesShort = new Map([...files].map(([parent, s]) => [s.id.slice(0, 16), parent]));
+	const setOf: SetOf = (s) => {
+		const listed = manifestOf(s);
+		const parent = listed ? filesShort.get(listed.slice(0, 16)) : parentOf.get(s.id);
+		const head = parent === undefined ? undefined : files.get(parent);
+		if (parent === undefined || !head) return null;
+		return { set: String(parent), series: [...head.tags].sort().join(','), time: head.time };
+	};
+	const forget = retentionForget(mine, hostname(), setOf, policy);
+	for (let i = 0; i < forget.length; i += 100) {
+		signal.throwIfAborted();
+		const chunk = forget.slice(i, i + 100);
+		emit(`restic forget ${chunk.map((s) => s.slice(0, 8)).join(' ')}`);
+		await a.call(
+			'restic.forget-snapshots',
+			{ repo: repo.spec, snapshots: chunk, prune: prune && i + 100 >= forget.length },
+			{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
+		);
+	}
+	return {
+		kept: mine.length - forget.length,
+		removed: forget.length,
+		pruned: prune && forget.length > 0
+	};
 }
 
 /**

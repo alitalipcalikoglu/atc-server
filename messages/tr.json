@@ -3389,6 +3389,7 @@
 	"restore_part_dns_desc": "Cloudflare anahtarı, yüklediğiniz sertifikalar, güvenilen vekiller ve bu sunucudaki sitelerin joker sertifikaları (önce siteleri geri yükleyin)",
 	"restore_part_templates": "Mağaza şablonlarım",
 	"restore_part_templates_desc": "Panelde yazılan ve kaynaktan eklenen şablonlar, kaynaklarıyla",
+	"restore_error_parts_lost": "Bu yedeğin parça listesi okunamadı. Hangi veritabanı ve Docker kopyalarının bu yedeğe ait olduğu bilinmediği için geri yükleme yapılmadı. Depo erişilebilir olduğunda yeniden deneyin.",
 	"restore_error_gone": "Bu öğe yedekte yok.",
 	"restore_error_invalid": "Geçersiz istek.",
 	"restore_error_newer": "Bu yedek panelin daha yeni bir sürümünde alınmış. Önce paneli güncelleyin.",

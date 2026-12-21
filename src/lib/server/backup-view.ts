@@ -4,7 +4,8 @@ import { listDatabaseNames } from '#lib/server/databases.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { remoteDisks } from '#lib/server/remote-disks.js';
 import { diskMount } from '#lib/remote-disks.js';
-import { wholeBackupOf } from '#lib/server/restore-item.js';
+import { filesCandidate, partsOfBackup, wholeBackupOf } from '#lib/server/restore-item.js';
+import { defaultAgent } from '#lib/server/restore-context.js';
 import { MANIFEST_TAG } from '#lib/backup-manifest.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { storeInstall } from '#lib/server/db/schema.js';
@@ -35,8 +36,7 @@ import {
 	backupHooks,
 	type BackupPlan,
 	countClearableRuns,
-	filesOfParts,
-	partsOf
+	filesOfParts
 } from '#lib/server/backups.js';
 import { nextRun, parseCron } from '#lib/server/cron.js';
 import {
@@ -316,18 +316,40 @@ export async function loadBackups(
 		) ?? null;
 	const openedOf = snapshots ? openedCopies() : () => null;
 	// what the panel recorded of each Docker copy's backup, in one query for the whole list
-	const partsMemo = new Map<string, Set<string> | null>();
 	const filesOf = filesOfParts(
 		(snapshots ?? []).filter((s) => snapshotKind(s.tags).kind === 'docker').map((s) => s.id)
 	);
-	const wholeOf = (s: ResticSnapshot): SnapshotView['whole'] => {
-		if (snapshotKind(s.tags).kind !== 'docker') return null;
-		const files = wholeBackupOf(all?.value ?? [], s, {
-			files: filesOf.get(s.id) ?? null,
-			parts: (id) => partsMemo.get(id) ?? partsMemo.set(id, partsOf(id)).get(id)!
+	// the parts of a backup as a restore reads them (the panel's record, else the backup's own
+	// list): the copy offered here is the one a restore puts back
+	const partsMemo = new Map<string, Promise<Set<string> | null>>();
+	const partsFor = (filesId: string): Promise<Set<string> | null> => {
+		const known = partsMemo.get(filesId);
+		if (known) return known;
+		const found = partsOfBackup(all?.value ?? [], filesId, {
+			db: getDb(),
+			restic: defaultAgent,
+			a: defaultAgent,
+			repo: current ?? null
 		});
+		partsMemo.set(filesId, found);
+		return found;
+	};
+	const wholeOf = async (s: ResticSnapshot): Promise<SnapshotView['whole']> => {
+		if (snapshotKind(s.tags).kind !== 'docker') return null;
+		const every = all?.value ?? [];
+		const candidate = filesCandidate(every, s, filesOf.get(s.id) ?? null);
+		if (!candidate) return null;
+		// a list that could not be read: no restore through it, so none offered
+		const parts = await partsFor(candidate.id).then(
+			(p) => ({ p }),
+			() => null
+		);
+		const files = parts ? wholeBackupOf(every, s, candidate, parts.p) : null;
 		return files ? { id: files.id, shortId: files.shortId, opened: openedOf(files) } : null;
 	};
+	const wholes = new Map(
+		await Promise.all((snapshots ?? []).map(async (s) => [s.id, await wholeOf(s)] as const))
+	);
 	// "the last backup" is the newest whole backup wherever it sits in the history, never the window
 	const lastFiles = tab === 'overview' ? lastBackup() : undefined;
 	return {
@@ -360,7 +382,7 @@ export async function loadBackups(
 						tags: s.tags,
 						bytes: s.summary?.totalBytesProcessed ?? null,
 						opened: openedOf(s),
-						whole: wholeOf(s)
+						whole: wholes.get(s.id) ?? null
 					}))
 					.sort((a, b) => b.time.localeCompare(a.time))
 			: null,

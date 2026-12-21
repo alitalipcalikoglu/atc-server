@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SENSITIVE_PATHS } from '#lib/shared/sensitive-paths.js';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 vi.mock('./config.js', async () => {
@@ -17,6 +17,7 @@ vi.mock('./config.js', async () => {
 });
 
 import { createDb, MIGRATIONS_FOLDER } from './db/index.js';
+import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { backupRun, database } from './db/schema.js';
 import { endInterruptedPause } from './backup-pause.js';
 import { cancelJob, resetJobs, type Job } from './jobs.js';
@@ -78,6 +79,15 @@ const done = (job: Job) =>
 		}, 5);
 	});
 
+/** A snapshot id of the fake: hex like restic's, from the tags of the part. */
+const snapOf = (tags: readonly string[]): string =>
+	Buffer.from(`${tags.join('-')}snap`)
+		.toString('hex')
+		.slice(0, 48)
+		.padEnd(16, '0');
+/** What the fakes of one test made, as `restic snapshots` lists it. */
+const made = new WeakMap<object, ResticSnapshot[]>();
+let madeCount = 0;
 function fakeAgent(
 	calls: { op: string; params: unknown }[],
 	fail: Set<string> = new Set(),
@@ -93,10 +103,23 @@ function fakeAgent(
 				case 'restic.init':
 					return { ok: true, id: 'x', existed: false } as never;
 				case 'restic.backup': {
-					const p = params as { tags: string[] };
+					const p = params as { tags: string[]; paths: string[]; stdinFilename?: string };
+					const list = made.get(calls) ?? [];
+					made.set(calls, list);
+					// hex like restic's own, telling which part it is (the tags spelled in hex), and new
+					const id = `${snapOf(p.tags)}${(madeCount++).toString(16).padStart(16, '0')}`;
+					list.push({
+						id,
+						shortId: id.slice(0, 8),
+						time: new Date(Date.now() + madeCount).toISOString(),
+						hostname: hostname(),
+						paths: p.stdinFilename ? [`/${p.stdinFilename}`] : p.paths,
+						tags: p.tags,
+						summary: null
+					});
 					return {
 						ok: true,
-						snapshotId: `${p.tags.join('-')}snap`.padEnd(16, '0'),
+						snapshotId: id,
 						filesNew: 1,
 						filesChanged: 0,
 						filesUnmodified: 0,
@@ -109,7 +132,15 @@ function fakeAgent(
 				}
 				case 'restic.forget':
 					return { ok: true, removed: 2, kept: 9 } as never;
+				case 'restic.snapshots':
+					return { snapshots: [...(made.get(calls) ?? [])].reverse() } as never;
 				case 'restic.forget-snapshots':
+					made.set(
+						calls,
+						(made.get(calls) ?? []).filter(
+							(s) => !(params as { snapshots: string[] }).snapshots.includes(s.id)
+						)
+					);
 					return {
 						ok: true,
 						removed: (params as { snapshots: string[] }).snapshots.length
@@ -465,23 +496,25 @@ describe('backups', () => {
 		expect(runs.map((r) => [r.kind, r.status, r.trigger])).toEqual([
 			['db:db1', 'warning', 'manual'],
 			['files', 'ok', 'manual'],
-			// the whole backup: a part with warnings is still saved
-			['backup', 'ok', 'manual']
+			// the whole backup: saved, but with a part that may be incomplete (review: it showed as ok)
+			['backup', 'warning', 'manual']
 		]);
 		expect(runs[2].log).toMatch(/parts taken between /);
 		expect(runs[2].log).toMatch(
 			/retention skipped: warnings in db shop, older snapshots are all kept/
 		);
-		expect(runs[1].snapshotId).toMatch(/^filessnap/);
+		expect(runs[1].snapshotId?.startsWith(snapOf(['files']))).toBe(true);
 		expect(runs[1].bytes).toBe(100);
 		// a clean backup applies retention; the first one prunes, the next in the same week only forgets
 		const clean = () => fakeAgent(calls, new Set(), false);
 		const prunes = () =>
 			calls
-				.filter((c) => c.op === 'restic.forget')
+				.filter((c) => c.op === 'restic.forget-snapshots')
 				.map((c) => (c.params as { prune: boolean }).prune);
+		const none = { keepHourly: 0, keepDaily: 0, keepWeekly: 0, keepMonthly: 0, keepYearly: 0 };
+		setPlan({ ...getPlan(db), policy: { keepLast: 1, ...none } }, db);
 		await done(runBackup('manual', { db, agent: clean() }));
-		expect(calls.at(-1)?.op).toBe('restic.forget');
+		expect(calls.at(-1)?.op).toBe('restic.forget-snapshots');
 		expect(prunes()).toEqual([true]);
 		// pruning rewrote the repository after every backup: now once a week
 		await done(runBackup('manual', { db, agent: clean() }));
@@ -515,6 +548,26 @@ describe('backups', () => {
 		expect(listRuns(10, db).find((r) => r.kind === 'backup')?.log).toMatch(
 			/failed .* list of parts/
 		);
+	});
+
+	// review: a list of parts restic answered for without a snapshot counted as written
+	it('counts a list of parts written only when restic made its snapshot', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		const agent = fakeAgent(calls, new Set(), false);
+		await connectRepo(repo, '', { db, agent });
+		setPlan({ ...getPlan(db), includeData: false, includeDocker: false }, db);
+		const empty = {
+			call: async (op: string, params: unknown, o?: unknown) => {
+				const r = await agent.call(op as never, params as never, o as never);
+				return op === 'restic.backup' && (params as { tags: string[] }).tags.includes('manifest')
+					? ({ ...(r as object), snapshotId: null } as never)
+					: r;
+			}
+		} as AgentLike;
+		const job = await done(runBackup('manual', { db, agent: empty }));
+		expect(job.status).not.toBe('ok');
+		expect(calls.map((c) => c.op)).not.toContain('restic.forget');
+		expect(listRuns(10, db).find((r) => r.kind === 'backup')?.status).toBe('partial');
 	});
 
 	// a failed dump fell back to a copy of the live files and the backup ended as a success
@@ -962,7 +1015,9 @@ describe('backups', () => {
 			startedAt: `2026-12-20T03:0${at}:00.000Z`,
 			finishedAt: `2026-12-20T03:0${at}:30.000Z`
 		});
-		expect(backupOutcome([part('ok', '1'), part('warning', '2')])).toBe('ok');
+		// review: a backup with unreadable files or a live database copy showed as complete
+		expect(backupOutcome([part('ok', '1'), part('warning', '2')])).toBe('warning');
+		expect(backupOutcome([part('ok', '1'), part('ok', '2')])).toBe('ok');
 		expect(backupOutcome([part('ok', '1'), part('failed', '2')])).toBe('partial');
 		expect(backupOutcome([part('failed', '1')])).toBe('failed');
 		expect(partsWindow([part('ok', '3'), part('ok', '1')])).toEqual({

@@ -16,6 +16,7 @@ import { AgentError } from '#lib/shared/agent/protocol.js';
 import { manifestFile, manifestText } from '#lib/backup-manifest.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OpParams, ResticSnapshot } from '#lib/shared/agent/ops.js';
+import * as m from '#lib/paraglide/messages.js';
 import { createDb, runMigrations, type Db } from './db/index.js';
 
 const KEY = Buffer.alloc(32, 7).toString('base64');
@@ -93,7 +94,8 @@ import {
 	restoreItem,
 	sameBackup,
 	snapshotsOnce,
-	wholeBackupOf
+	wholeBackupOf,
+	filesCandidate
 } from './restore-item.js';
 import { settledDown } from './restore-docker.js';
 import { scheduledTasks, unschedule } from '#lib/server/scheduler.js';
@@ -356,10 +358,12 @@ describe('what belongs to one backup', () => {
 			wholeBackupOf(
 				late,
 				late.find((s) => s.id === 'late1')!,
-				{
-					files: 'files1',
-					parts: () => new Set(['stack1', 'late1'])
-				}
+				filesCandidate(
+					late,
+					late.find((s) => s.id === 'late1')!,
+					'files1'
+				),
+				new Set(['stack1', 'late1'])
 			)?.id
 		).toBe('files1');
 	});
@@ -405,6 +409,29 @@ describe('what belongs to one backup', () => {
 		).toEqual([]);
 	});
 
+	// review: a backup of a server that names its lists, whose own list is gone, had its parts
+	// guessed from the times: another backup's database could be restored with it
+	it('guesses no parts for a backup whose named list is missing', async () => {
+		forgetManifests();
+		const files = 'abababab00000002';
+		const list = [
+			snap('abababab00000001', '2026-12-04T00:00:00Z', ['files']),
+			{
+				...snap('acacacac00000001', '2026-12-04T00:10:00Z', ['manifest']),
+				paths: [`/${manifestFile('abababab00000001')}`]
+			},
+			snap(files, '2026-12-05T00:00:00Z', ['files']),
+			snap('bbbbbbbb0000000a', '2026-12-05T00:30:00Z', ['db', 'db:y'])
+		];
+		const deps = {
+			db,
+			restic: { call } as AgentLike,
+			a: { call } as AgentLike,
+			repo: { id: 'r8', spec: { kind: 'local' as const, path: '/r', password: '' } }
+		};
+		await expect(partsOfBackup(list, files, deps)).rejects.toThrow(m.restore_error_parts_lost());
+	});
+
 	// review: only the first three lists after the file snapshot were read, and a list that could
 	// not be read was remembered as missing for as long as the panel ran
 	it('finds the list named after the file snapshot among many, and asks again after a failure', async () => {
@@ -430,7 +457,8 @@ describe('what belongs to one backup', () => {
 			if (op === 'restic.dump') dumped.push((params as { snapshot: string }).snapshot);
 		};
 		world.dumps = {};
-		expect(await partsOfBackup(list, files, deps)).toBeNull();
+		// review: a named list that could not be read was replaced by a guess from the times
+		await expect(partsOfBackup(list, files, deps)).rejects.toThrow(m.restore_error_parts_lost());
 		world.dumps = { eeeeeeee00000005: manifestText(files, ['bbbbbbbb00000009']) };
 		expect([...((await partsOfBackup(list, files, deps)) ?? [])]).toEqual(['bbbbbbbb00000009']);
 		// straight to its own list, twice: the failed read was not remembered
@@ -439,8 +467,10 @@ describe('what belongs to one backup', () => {
 	});
 
 	it('finds the file snapshot a Docker snapshot is put back through', () => {
+		const whole = (all: ResticSnapshot[], s: ResticSnapshot) =>
+			wholeBackupOf(all, s, filesCandidate(all, s, null), null);
 		const of = (id: string) =>
-			wholeBackupOf(
+			whole(
 				snapshots,
 				snapshots.find((s) => s.id === id)!
 			)?.id ?? null;
@@ -453,10 +483,15 @@ describe('what belongs to one backup', () => {
 			id: 'again',
 			time: new Date(Date.parse(first.time) + 1000).toISOString()
 		};
-		expect(wholeBackupOf([later, ...snapshots], first)).toBeNull();
-		expect(wholeBackupOf([later, ...snapshots], later)?.id).toBe('files2');
+		expect(whole([later, ...snapshots], first)).toBeNull();
+		expect(whole([later, ...snapshots], later)?.id).toBe('files2');
 		// without a file snapshot of this server there is nothing to open
-		expect(wholeBackupOf([first], first)).toBeNull();
+		expect(whole([first], first)).toBeNull();
+		// review: the list offered a copy through a backup whose own list does not hold it; the
+		// restore would have put back another one
+		expect(
+			wholeBackupOf(snapshots, first, filesCandidate(snapshots, first, null), new Set(['x']))
+		).toBeNull();
 	});
 	it('refuses a backup of a newer panel', () => {
 		saved.$client

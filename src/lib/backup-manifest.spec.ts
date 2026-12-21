@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	MANIFEST_PARTS_MAX,
 	MANIFEST_TAG,
 	manifestFile,
 	manifestFor,
@@ -24,6 +25,14 @@ describe('the list of a backup', () => {
 		const parts = Array.from({ length: 1000 }, (_, i) => i.toString(16).padStart(64, '0'));
 		const all = parts.map((p) => ({ id: p }));
 		expect(partsInManifest(manifestText(id('a'), parts), id('a'), all)?.size).toBe(1000);
+	});
+
+	// review: a list longer than a restore reads back was written all the same
+	it('writes no list a restore could not read', () => {
+		const parts = (n: number) =>
+			Array.from({ length: n }, (_, i) => i.toString(16).padStart(64, '0'));
+		expect(() => manifestText(id('a'), parts(MANIFEST_PARTS_MAX))).not.toThrow();
+		expect(() => manifestText(id('a'), parts(MANIFEST_PARTS_MAX + 1))).toThrow();
 	});
 
 	// review: a restore read the first three lists after the file snapshot and missed the right one

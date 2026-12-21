@@ -3389,6 +3389,7 @@
 	"restore_part_dns_desc": "The Cloudflare token, the certificates you uploaded, trusted proxies and the wildcard certificates of the sites on this server (restore the sites first)",
 	"restore_part_templates": "My store templates",
 	"restore_part_templates_desc": "Templates written in the panel and added from a source, with their sources",
+	"restore_error_parts_lost": "The list of parts of this backup could not be read. Nothing was restored, because it is not known which database and Docker copies belong to this backup. Try again when the repository can be reached.",
 	"restore_error_gone": "This item is not in the backup.",
 	"restore_error_invalid": "Invalid request.",
 	"restore_error_newer": "This backup was made by a newer version of the panel. Update the panel first.",

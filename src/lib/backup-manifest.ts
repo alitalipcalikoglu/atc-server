@@ -37,13 +37,23 @@ const manifest = z.object({
 	parts: z.array(shortId).max(MANIFEST_PARTS_MAX)
 });
 
-export const manifestText = (files: string, parts: readonly string[]): string =>
-	JSON.stringify({
-		atc: 'backup',
-		v: 1,
-		files: files.slice(0, SHORT),
-		parts: parts.map((p) => p.slice(0, SHORT))
-	});
+/**
+ * The list as a restore reads it back; the same checks as on reading, so a list that could not be
+ * read (more than MANIFEST_PARTS_MAX parts, larger than MANIFEST_READ_MAX) is never written.
+ */
+export function manifestText(files: string, parts: readonly string[]): string {
+	const text = JSON.stringify(
+		manifest.parse({
+			atc: 'backup',
+			v: 1,
+			files: files.slice(0, SHORT),
+			parts: parts.map((p) => p.slice(0, SHORT))
+		})
+	);
+	if (new TextEncoder().encode(text).length > MANIFEST_READ_MAX)
+		throw new Error(`the list of parts is larger than ${MANIFEST_READ_MAX} bytes`);
+	return text;
+}
 
 /** The ids of `all` a manifest names as parts of the backup of `filesId`; null when it names another. */
 export function partsInManifest(

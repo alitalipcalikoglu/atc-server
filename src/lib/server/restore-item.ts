@@ -97,6 +97,18 @@ export function partsOfBackup(
 	// since 1.45.0 the list is named after its file snapshot; one written before is found by its
 	// time: the first ones after the file snapshot, of the same server
 	const named = manifestFor(all, filesId);
+	// review: a server that names its lists wrote one for this backup too: without it the parts are
+	// not guessed by their time, they could be another backup's
+	const naming =
+		!named &&
+		all.some(
+			(s) =>
+				s.tags.includes(MANIFEST_TAG) &&
+				s.hostname === files.hostname &&
+				at(s) <= at(files) &&
+				s.paths.some((p) => p !== `/${MANIFEST_FILE}` && p.startsWith('/atc-backup-manifest-'))
+		);
+	if (naming) return Promise.reject(new Error(m.restore_error_parts_lost()));
 	const candidates = named
 		? [{ s: named, path: `/${manifestFile(filesId)}` }]
 		: all
@@ -139,8 +151,11 @@ export function partsOfBackup(
 	};
 	const found = read().then((parts) => {
 		if (!parts && unreadable) manifests.delete(key);
+		// a named list that could not be read is not replaced by a guess either
+		if (!parts && named) throw new Error(m.restore_error_parts_lost());
 		return parts;
 	});
+	found.catch(() => manifests.delete(key));
 	manifests.set(key, { at: now, parts: found });
 	while (manifests.size > MANIFEST_CACHE_MAX) manifests.delete(manifests.keys().next().value!);
 	return found;
@@ -148,34 +163,41 @@ export function partsOfBackup(
 
 /**
  * The file snapshot a Docker snapshot is put back through: its backup holds what the stack or
- * container looked like. Null when there is none, or when the same backup has a newer copy of the
- * same data, because that newer one is what a restore takes.
+ * container looked like. Null when there is none, when that backup does not hold this snapshot, or
+ * when it has a newer copy of the same data, because that newer one is what a restore takes.
+ * `parts`: what `partsOfBackup` says of that file snapshot, the same answer a restore works from.
  */
 export function wholeBackupOf(
 	all: readonly ResticSnapshot[],
 	snapshot: ResticSnapshot,
-	known: { files: string | null; parts: (filesId: string) => ReadonlySet<string> | null } = {
-		files: null,
-		parts: () => null
-	}
+	files: ResticSnapshot | null,
+	parts: ReadonlySet<string> | null
 ): ResticSnapshot | null {
-	const at = (s: ResticSnapshot) => Date.parse(s.time);
-	const files = known.files
-		? (all.find((s) => s.id === known.files) ?? null)
-		: all
-				.filter(
-					(s) =>
-						s.hostname === snapshot.hostname && s.tags.includes('files') && at(s) <= at(snapshot)
-				)
-				.reduce<ResticSnapshot | null>((best, s) => (best && at(best) >= at(s) ? best : s), null);
 	if (!files) return null;
+	const at = (s: ResticSnapshot) => Date.parse(s.time);
+	const backup = sameBackup(all, files.id, parts);
+	if (!backup.some((s) => s.id === snapshot.id)) return null;
 	const same = (s: ResticSnapshot) =>
 		s.tags.length === snapshot.tags.length && snapshot.tags.every((t) => s.tags.includes(t));
-	return sameBackup(all, files.id, known.parts(files.id)).some(
-		(s) => same(s) && at(s) > at(snapshot)
-	)
-		? null
-		: files;
+	return backup.some((s) => same(s) && at(s) > at(snapshot)) ? null : files;
+}
+
+/**
+ * The file snapshot a Docker snapshot belongs to: as the panel recorded it (`recorded`), otherwise
+ * the last one of the same server before it, then checked against that backup's parts.
+ */
+export function filesCandidate(
+	all: readonly ResticSnapshot[],
+	snapshot: ResticSnapshot,
+	recorded: string | null
+): ResticSnapshot | null {
+	if (recorded) return all.find((s) => s.id === recorded) ?? null;
+	const at = (s: ResticSnapshot) => Date.parse(s.time);
+	return all
+		.filter(
+			(s) => s.hostname === snapshot.hostname && s.tags.includes('files') && at(s) <= at(snapshot)
+		)
+		.reduce<ResticSnapshot | null>((best, s) => (best && at(best) >= at(s) ? best : s), null);
 }
 
 const work: Record<RestoreKind, (ctx: RestoreContext, id: string) => Promise<void>> = {
