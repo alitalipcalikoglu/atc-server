@@ -39,3 +39,15 @@ export function cronText(cron: string): string | null {
 	if (NUMBER.test(day) && week === '*') return m.cron_monthly({ day, time: at });
 	return null;
 }
+
+/**
+ * The schedule as shown on a page: the sentence, saying that a clock time is the server's own (the
+ * next run beside it may be in the viewer's zone), or the expression when it has no sentence.
+ */
+export function scheduleText(cron: string): string {
+	const text = cronText(cron);
+	if (!text) return cron;
+	return NUMBER.test(cron.trim().split(/\s+/)[1] ?? '')
+		? m.cron_server_time({ schedule: text })
+		: text;
+}

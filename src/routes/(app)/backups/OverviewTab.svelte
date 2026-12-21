@@ -22,7 +22,7 @@
 	} from '#lib/backup-labels.js';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
 	import type { BackupData } from '#lib/server/backup-view.js';
-	import { cronText } from '#lib/cron-text.js';
+	import { scheduleText } from '#lib/cron-text.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import PlayIcon from '@lucide/svelte/icons/play';
@@ -146,9 +146,7 @@
 			value={data.plan.enabled && data.nextRuns[0]
 				? formatDateTime(data.nextRuns[0])
 				: m.backup_stat_off()}
-			hint={data.plan.enabled
-				? (cronText(data.plan.cron) ?? data.plan.cron)
-				: m.backup_stat_off_hint()}
+			hint={data.plan.enabled ? scheduleText(data.plan.cron) : m.backup_stat_off_hint()}
 		/>
 		<StatTile
 			label={m.backup_stat_repo()}

@@ -4759,6 +4759,7 @@
 	"cron_weekly": "Every {day} at {time}",
 	"cron_weekdays": "Every weekday at {time}",
 	"cron_monthly": "Day {day} of every month at {time}",
+	"cron_server_time": "{schedule} (server time)",
 	"cron_on_the_hour": "On the hour",
 	"docs_link": "User guide",
 	"docs_link_title": "User guide (opens in a new tab)"

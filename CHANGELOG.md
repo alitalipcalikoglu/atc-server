@@ -9,7 +9,7 @@ Bu sürüm, panelin tamamında aramayı, okunur zamanlamaları ve paneldeki belg
 ### Eklenenler
 
 - Ara (Ctrl+K ya da ⌘K; menüde büyüteç): sayfalar ve sekmeler, siteler (alan adıyla da), uygulamalar, kapsayıcılar, yığınlar ve veritabanları tek pencerede. Oklarla seçilir, Enter ile gidilir; Terminal ve Dosyalar sayfanın üstünde açılır. Açık bir pencere varken kısayol bir şey yapmaz.
-- Zamanlanmış görevler ve yedek zamanı cron ifadesi yerine okunur metinle gösteriliyor ("Her gün 03:00", "Her pazartesi 02:30"). Görevlerde ifade, satırın üzerine gelince görünüyor; okunur karşılığı olmayan ifadeler olduğu gibi gösteriliyor.
+- Zamanlanmış görevler ve yedek zamanı cron ifadesi yerine okunur metinle gösteriliyor ("Her gün 03:00", "Her pazartesi 02:30"). Günün belli bir saatindeki zamanlamalar "(sunucu saati)" diye belirtiliyor, çünkü yanındaki "Sonraki" zamanı tarayıcının saat diliminde. Görevlerde ifade, satırın üzerine gelince görünüyor; okunur karşılığı olmayan ifadeler olduğu gibi gösteriliyor.
 - Yedekler, Güvenlik, Uygulamalar, Mağaza, Bildirimler, Sunucu ve Ayarlar sayfalarında ilgili belgeye bağlantı. Yeni belgeler: VPN, API, uygulama mağazası, güvenlik ve terim sözlüğü.
 
 ### Değişenler

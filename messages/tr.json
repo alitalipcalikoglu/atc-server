@@ -4759,6 +4759,7 @@
 	"cron_weekly": "Her {day} {time}",
 	"cron_weekdays": "Hafta içi her gün {time}",
 	"cron_monthly": "Her ayın {day}. günü {time}",
+	"cron_server_time": "{schedule} (sunucu saati)",
 	"cron_on_the_hour": "Saat başı",
 	"docs_link": "Kullanım belgesi",
 	"docs_link_title": "Kullanım belgesi (yeni sekmede açılır)"
