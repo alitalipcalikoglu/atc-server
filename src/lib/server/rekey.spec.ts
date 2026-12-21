@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { changeKey } from '../../../scripts/lib/rekey-core.mjs';
+import { changeKey, keyChangePending } from '../../../scripts/lib/rekey-core.mjs';
 import { parseEnvFile } from '../../../scripts/lib/env.mjs';
 import { decryptSecret, encryptSecret } from './crypto.js';
 import { createDb, runMigrations } from './db/index.js';
@@ -69,7 +69,10 @@ it('a run cut after the database is finished by the next one', () => {
 		})
 	).toThrow('power cut');
 	expect(keyNow()).toBe(OLD);
+	// regression: recover started the panel again with the old key; it now sees the half-done change
+	expect(keyChangePending(env)).toBe(true);
 	expect(changeKey(raw, env)).toMatchObject({ changed: 3, finished: true });
+	expect(keyChangePending(env)).toBe(false);
 	opens();
 });
 

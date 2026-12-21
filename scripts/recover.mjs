@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 import { askSecret } from './lib/ask.mjs';
 import { CONF_DIR, readEnv } from './lib/env.mjs';
 import { disableTwoFactor, findUser, openAccess, setPassword } from './lib/recover-core.mjs';
-import { changeKey } from './lib/rekey-core.mjs';
+import { changeKey, keyChangePending } from './lib/rekey-core.mjs';
 
 const USAGE = `Kullanım (root olarak):
   recover.mjs password [kullanıcı]     yeni parola belirler
@@ -105,5 +105,11 @@ try {
 } catch (e) {
 	console.error(e.message);
 	process.exitCode = 1;
-	if (stopped) execFileSync('systemctl', ['start', 'atc-panel']);
+	// the database may already hold the new key: started with the old one, the panel could open no
+	// secret and would write new ones with the wrong key
+	if (command === 'new-key' && keyChangePending(`${CONF_DIR}/panel.env`))
+		console.error(
+			'Anahtar değişikliği yarıda kaldı; panel başlatılmadı. Aynı komutu (recover.mjs new-key) yeniden çalıştırın: kaldığı yerden tamamlar.'
+		);
+	else if (stopped) execFileSync('systemctl', ['start', 'atc-panel']);
 }

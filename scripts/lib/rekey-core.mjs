@@ -92,17 +92,26 @@ function writeDurable(file, text, like) {
 	} finally {
 		closeSync(fd);
 	}
+	// the new file's name is in the folder too: without it a power cut loses the only new key
+	syncFolder(dirname(file));
 }
-/** @param {string} from @param {string} to */
-function renameDurable(from, to) {
-	renameSync(from, to);
-	const fd = openSync(dirname(to), 'r');
+/** @param {string} dir */
+function syncFolder(dir) {
+	const fd = openSync(dir, 'r');
 	try {
 		fsyncSync(fd);
 	} finally {
 		closeSync(fd);
 	}
 }
+/** @param {string} from @param {string} to */
+function renameDurable(from, to) {
+	renameSync(from, to);
+	syncFolder(dirname(to));
+}
+
+/** @param {string} envFile @returns {boolean} a key change is half done: the next run finishes it */
+export const keyChangePending = (envFile) => existsSync(`${envFile}.new-key`);
 
 /**
  * @param {import('better-sqlite3').Database} db
