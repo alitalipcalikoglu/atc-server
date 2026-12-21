@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { AgentError } from '#lib/shared/agent/protocol.js';
+import { manifestText } from '#lib/backup-manifest.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OpParams, ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { createDb, runMigrations, type Db } from './db/index.js';
@@ -73,6 +74,7 @@ import type { DeployOutcome } from './deploy.js';
 import { follow, resetJobs } from './jobs.js';
 import {
 	inOrder,
+	partsOfBackup,
 	restoreAll,
 	restoreItem,
 	sameBackup,
@@ -94,6 +96,8 @@ const world = {
 	hang: null as null | ((op: string, params: unknown) => boolean),
 	/** A call the agent does not answer: it is not up yet, or its connection broke. */
 	fail: null as null | ((op: string, params: unknown) => boolean),
+	/** What `restic.dump` gives out of a snapshot, by id. */
+	dumps: {} as Record<string, string>,
 	/** Looks at each call before it runs. */
 	seen: null as null | ((op: string, params: unknown) => void)
 };
@@ -202,6 +206,13 @@ async function call(op: string, params: unknown): Promise<unknown> {
 			return { active: true };
 		case 'restic.snapshots':
 			return { snapshots };
+		case 'restic.dump': {
+			const p = params as OpParams<'restic.dump'>;
+			const text = world.dumps[p.snapshot];
+			if (text === undefined) throw new AgentError('not_found', 'no such snapshot');
+			put(p.outFile, text);
+			return {};
+		}
 		case 'restic.restore': {
 			const { target } = params as { target: string };
 			put(`${target}${volumeDir('shop_data')}/file`, 'volume of the backup');
@@ -287,6 +298,7 @@ beforeEach(() => {
 	Object.assign(world, { containers: [], volumes: [], failUp: 0, calls: [] });
 });
 afterEach(() => {
+	world.dumps = {};
 	world.fail = null;
 	world.seen = null;
 	resetJobs();
@@ -336,6 +348,40 @@ describe('what belongs to one backup', () => {
 		).toBe('files1');
 	});
 	// regression (user report): a Docker volume backup had no way back from its own menu
+	// regression: without the panel's records (another server, a lost panel) the parts were matched
+	// by time again, and a dump saved late went to the next backup
+	it('is what the backup wrote into the repository when the panel has no record', async () => {
+		const files = 'aaaaaaaa00000001';
+		const list = [
+			snap(files, '2026-12-01T03:00:00Z', ['files']),
+			snap('aaaaaaaa00000002', '2026-12-02T03:00:00Z', ['files']),
+			snap('bbbbbbbb00000001', '2026-12-02T03:30:00Z', ['db', 'db:x']),
+			snap('cccccccc00000001', '2026-12-02T03:31:00Z', ['manifest']),
+			snap('cccccccc00000002', '2026-12-02T04:00:00Z', ['manifest'])
+		];
+		world.dumps = {
+			// another backup's list comes first; the right one is found after it
+			cccccccc00000001: manifestText('aaaaaaaa00000002', []),
+			cccccccc00000002: manifestText(files, ['bbbbbbbb00000001'])
+		};
+		const deps = {
+			db,
+			restic: { call } as AgentLike,
+			a: { call } as AgentLike,
+			repo: { id: 'r1', spec: { kind: 'local' as const, path: '/r', password: '' } }
+		};
+		const parts = await partsOfBackup(list, files, deps);
+		expect([...(parts ?? [])]).toEqual(['bbbbbbbb00000001']);
+		expect(sameBackup(list, files, parts).map((s) => s.id)).toEqual(['bbbbbbbb00000001']);
+		// a backup that wrote no list falls back to the time
+		world.dumps = {};
+		expect(await partsOfBackup(list, 'aaaaaaaa00000002', deps)).toBeNull();
+		// the lists read are not left behind
+		expect(
+			readdirSync(`${state.root}/data/restores`).filter((f) => f.startsWith('manifest-'))
+		).toEqual([]);
+	});
+
 	it('finds the file snapshot a Docker snapshot is put back through', () => {
 		const of = (id: string) =>
 			wholeBackupOf(

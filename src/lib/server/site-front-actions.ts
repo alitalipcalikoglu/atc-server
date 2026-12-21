@@ -31,7 +31,8 @@ const problems: Record<CertProblem, () => string> = {
 	expired: m.certs_upload_error_expired,
 	not_yet: m.certs_upload_error_not_yet,
 	names: m.certs_upload_error_names,
-	chain: m.certs_upload_error_chain
+	chain: m.certs_upload_error_chain,
+	chain_expired: m.certs_upload_error_chain_expired
 };
 const KEY_PROBLEMS: readonly CertProblem[] = ['key', 'key_encrypted', 'mismatch'];
 

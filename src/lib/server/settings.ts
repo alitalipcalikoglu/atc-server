@@ -169,6 +169,8 @@ export const settingSchemas = {
 			})
 			.nullable()
 	}),
+	/** Containers a replacement set aside and could not remove: taken away at the next start. */
+	container_leftovers: z.array(z.string()),
 	/**
 	 * Container replacements under way: the old one set aside under `aside`. Left over after a stop
 	 * of the panel, each is finished or undone when it starts; containers not listed are not touched.

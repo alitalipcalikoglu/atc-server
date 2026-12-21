@@ -3,6 +3,8 @@ import { recoverSwaps, swapContainer, type SwapEntry } from './container-swap.js
 import { createDb, MIGRATIONS_FOLDER, runMigrations, type Db } from './db/index.js';
 import { withUnnamedVolumes } from './docker.js';
 import { getSetting, setSetting } from './settings.js';
+import { notificationEvent } from './db/schema.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
 
 let db: Db;
 beforeEach(() => {
@@ -14,12 +16,18 @@ beforeEach(() => {
 function engine(start: Record<string, string>, mounts: Record<string, string> = {}) {
 	const c = new Map(Object.entries(start));
 	const removedVolumes: string[] = [];
+	/** Containers the engine will not stop or remove (a hung process, a busy disk). */
+	const stuck = new Set<string>();
+	const down = { now: false };
 	const take = (name: string) => {
 		const state = c.get(name);
-		if (state === undefined) throw new Error(`no such container: ${name}`);
+		if (state === undefined) throw new AgentError('not_found', `no such container: ${name}`);
 		return state;
 	};
 	const run = (op: string, p: { id: string; name: string; action: string }) => {
+		if (down.now) throw new AgentError('internal', 'agent socket unavailable');
+		if (stuck.has(p.id) && (p.action === 'stop' || p.action === 'remove'))
+			throw new AgentError('exec_failed', 'container is busy');
 		if (op === 'docker.containers')
 			return { containers: [...c].map(([name, state]) => ({ name, state })) };
 		if (op === 'docker.volume.remove') {
@@ -46,7 +54,7 @@ function engine(start: Record<string, string>, mounts: Record<string, string> = 
 		new Promise((done) => {
 			done(run(op, p));
 		});
-	return { c, removedVolumes, agent: { call } as never };
+	return { c, removedVolumes, stuck, down, agent: { call } as never };
 }
 
 describe('replacing a container', () => {
@@ -164,6 +172,82 @@ describe('replacing a container', () => {
 		expect(finished).toEqual(['pg-new']);
 		expect(removedVolumes).toEqual([]);
 		expect(getSetting('container_swaps', db)).toBeUndefined();
+	});
+
+	// regression: running on the new volume counted as done, even when the load had stopped short
+	// of a database that answers
+	it('undoes a version change whose new container runs but does not answer', async () => {
+		const { c, agent, removedVolumes } = engine(
+			{ 'db-atc-old-17': 'exited', db: 'running' },
+			{ db: 'pg-new' }
+		);
+		noted([{ name: 'db', aside: 'db-atc-old-17', start: true, upgrade }]);
+		const finished: string[] = [];
+		await recoverSwaps(agent, {
+			db,
+			finishUpgrade: (u) => void finished.push(u.volume),
+			answers: () => Promise.resolve(false)
+		});
+		expect([...c]).toEqual([['db', 'running']]);
+		expect(finished).toEqual([]);
+		expect(removedVolumes).toEqual(['pg-new']);
+		expect(
+			db
+				.select()
+				.from(notificationEvent)
+				.all()
+				.map((e) => e.kind)
+		).toEqual(['docker.swap']);
+	});
+
+	// regression: a copy of the database that could not be stopped was ignored, and the old container
+	// started on the same files beside it
+	it('does not start the old database while a copy of it cannot be stopped', async () => {
+		const { c, agent, stuck } = engine({
+			'db-atc-old-17': 'exited',
+			'db-atc-upgrade-from': 'running'
+		});
+		stuck.add('db-atc-upgrade-from');
+		noted([{ name: 'db', aside: 'db-atc-old-17', start: true, upgrade }]);
+		await recoverSwaps(agent, { db });
+		expect(c.get('db-atc-old-17')).toBe('exited');
+		expect(c.has('db')).toBe(false);
+		expect(getSetting('container_swaps', db)).toHaveLength(1);
+		const [event] = db.select().from(notificationEvent).all();
+		expect(event).toMatchObject({ kind: 'docker.swap', severity: 'critical' });
+		// the next start, once it can be stopped, puts the old one back
+		stuck.clear();
+		await recoverSwaps(agent, { db });
+		expect([...c]).toEqual([['db', 'running']]);
+		expect(getSetting('container_swaps', db)).toBeUndefined();
+	});
+
+	// regression: an old container that could not be removed was forgotten for good
+	it('takes an old container it could not remove away at the next start', async () => {
+		const { c, agent, stuck } = engine({ web: 'running' });
+		const create = () => {
+			c.set('web', 'running');
+			stuck.add([...c.keys()].find((n) => n.startsWith('web-atc-old-'))!);
+			return Promise.resolve({ id: 'new' });
+		};
+		await swapContainer(agent, { name: 'web', state: 'running' }, create, () => undefined, { db });
+		expect(getSetting('container_swaps', db)).toBeUndefined();
+		const [aside] = getSetting('container_leftovers', db) ?? [];
+		expect(aside).toMatch(/^web-atc-old-/);
+		stuck.clear();
+		await recoverSwaps(agent, { db });
+		expect([...c.keys()]).toEqual(['web']);
+		expect(getSetting('container_leftovers', db)).toBeUndefined();
+	});
+
+	// regression: an engine that did not answer at the start counted as "no such container", and the
+	// entries were ended without anything put right
+	it('keeps its entries while the engine does not answer', async () => {
+		const { agent, down } = engine({ 'web-atc-old-17': 'exited' });
+		noted([{ name: 'web', aside: 'web-atc-old-17', start: true }]);
+		down.now = true;
+		await expect(recoverSwaps(agent, { db })).rejects.toThrow();
+		expect(getSetting('container_swaps', db)).toHaveLength(1);
 	});
 
 	it('gives the new one the volumes the image had made for the old one', () => {

@@ -2,6 +2,7 @@
 // every chosen repository (backup-repos.ts), retention per tag group and a weekly check. Runs are
 // recorded in `backup_run`. All of it happens in background jobs without a time limit; the agent runs
 // restic as a low-priority worker. Under ATC_E2E_FAKE_STATS=1 backup-fake.ts stands in for the agent.
+import { MANIFEST_FILE, MANIFEST_MAX, MANIFEST_TAG, manifestText } from '#lib/backup-manifest.js';
 import { and, desc, eq, inArray, isNotNull, isNull, like, ne, notInArray, or } from 'drizzle-orm';
 import { agent } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
@@ -630,6 +631,43 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 	let downtime: string | null = null;
 	let broken: string | null = null;
 	const failedLabels = () => parts.filter((p) => p.status === 'failed').map((p) => p.label);
+	/**
+	 * Which snapshots make this backup, as a snapshot in the repository: a server without this
+	 * panel's records (a move, a lost panel) still puts the right parts together. Not having it
+	 * leaves the older way (by time), so a failure here fails nothing.
+	 */
+	const writeManifest = async () => {
+		const rows = db
+			.select({ kind: backupRun.kind, snapshotId: backupRun.snapshotId })
+			.from(backupRun)
+			.where(eq(backupRun.parentId, summary.id))
+			.all();
+		const files = rows.find((r) => r.kind === 'files' && r.snapshotId)?.snapshotId;
+		if (!files) return;
+		const text = manifestText(
+			files,
+			rows.flatMap((r) => (r.kind !== 'files' && r.snapshotId ? [r.snapshotId] : []))
+		);
+		if (text.length > MANIFEST_MAX) return void emit('list of parts: too many to write');
+		await a
+			.call(
+				'restic.backup',
+				{
+					repo: getRepo(repo.id, db)?.spec ?? repo.spec,
+					paths: [],
+					exclude: [],
+					tags: [MANIFEST_TAG],
+					stdinCommand: ['printf', '%s', text],
+					stdinFilename: MANIFEST_FILE
+				},
+				unlimited
+			)
+			.then(
+				(r) => emit(`list of parts: snapshot ${r.snapshotId?.slice(0, 8) ?? '-'}`),
+				(e: unknown) => emit(`list of parts not written: ${message(e)}`)
+			);
+		signal.throwIfAborted();
+	};
 	const attempt = async (
 		kind: string,
 		label: string,
@@ -835,6 +873,7 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 		}
 		for (const source of run.docker)
 			if (!held.docker.includes(source)) await takeSource(source, false);
+		await writeManifest();
 		// Retention runs only after a complete backup: a partial one must not push the last complete
 		// set out of the policy's window
 		const outcome = backupOutcome(parts);

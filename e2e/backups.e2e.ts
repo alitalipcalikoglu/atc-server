@@ -303,6 +303,9 @@ ownTest(
 
 ownTest('backs up files and a database, then lists, restores and pulls', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake host state');
+	// a whole backup, a restore, a pull and the cleanup in one go: on a busy CI runner it came close
+	// to the usual 30 s and failed at its last step
+	ownTest.slow();
 	const { page } = own;
 
 	// a managed database so the backup has a database snapshot too
@@ -328,7 +331,9 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 	await expect(confirm).toContainText('1 veritabanının yedeği');
 	await confirm.getByRole('button', { name: 'Yedeklemeyi başlat' }).click();
 	const job = page.getByTestId('job-dialog');
-	await expect(job).toContainText('retention: kept 3, removed 0');
+	// files, the database, the container and the list of the three
+	await expect(job).toContainText('retention: kept 4, removed 0');
+	await expect(job).toContainText('list of parts: snapshot');
 	await expect(job).toContainText('Tamamlandı');
 	await expect(job).toContainText(`db ${DB_ID}: snapshot`);
 	// a container made in the panel is part of the backup, with its volumes

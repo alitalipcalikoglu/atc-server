@@ -28,6 +28,7 @@ export const EVENT_KINDS = [
 	'backup.missed',
 	'backup.restart',
 	'restore.interrupted',
+	'docker.swap',
 	'security.updates',
 	'reboot.required',
 	'update.available',

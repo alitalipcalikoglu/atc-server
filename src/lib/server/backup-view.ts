@@ -5,6 +5,7 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { remoteDisks } from '#lib/server/remote-disks.js';
 import { diskMount } from '#lib/remote-disks.js';
 import { wholeBackupOf } from '#lib/server/restore-item.js';
+import { MANIFEST_TAG } from '#lib/backup-manifest.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { storeInstall } from '#lib/server/db/schema.js';
 import { getSetting } from '#lib/server/settings.js';
@@ -308,7 +309,11 @@ export async function loadBackups(
 	const all =
 		tab === 'snapshots' && installed && current ? await read(snapshotsCache, current.id) : null;
 	const tags = filterTags[filter];
-	const snapshots = all?.value?.filter((s) => tags.every((t) => s.tags.includes(t))) ?? null;
+	// the list of a backup's parts is not a copy of anything
+	const snapshots =
+		all?.value?.filter(
+			(s) => !s.tags.includes(MANIFEST_TAG) && tags.every((t) => s.tags.includes(t))
+		) ?? null;
 	const openedOf = snapshots ? openedCopies() : () => null;
 	// what the panel recorded of each Docker copy's backup, in one query for the whole list
 	const partsMemo = new Map<string, Set<string> | null>();

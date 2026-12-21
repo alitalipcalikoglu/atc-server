@@ -8,6 +8,9 @@ import { agent } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { onDisk } from '#lib/server/db/durable.js';
 import { log } from '#lib/server/log.js';
+import { notify } from '#lib/server/notify/events.js';
+import { say } from '#lib/server/notify/text.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
 import { deleteSetting, getSetting, setSetting, type SettingValue } from '#lib/server/settings.js';
 
 type Agent = Pick<typeof agent, 'call'>;
@@ -22,6 +25,13 @@ async function writeSwaps(db: Db, list: SwapEntry[]): Promise<void> {
 	else deleteSetting('container_swaps', db);
 	await onDisk(db);
 }
+/** An old container that could not be removed: the next start of the panel takes it away. */
+async function leaveForLater(name: string, db: Db): Promise<void> {
+	const left = getSetting('container_leftovers', db) ?? [];
+	if (!left.includes(name)) setSetting('container_leftovers', [...left, name], db);
+	await onDisk(db);
+}
+
 /** The replacement of `name` is over: done, undone, or (a version change) its row saved. */
 export async function endSwap(name: string, db: Db = getDb()): Promise<void> {
 	await writeSwaps(
@@ -92,7 +102,10 @@ export async function swapContainer(
 		// the new one runs: an old one that stays behind is only clutter, taken away at the next start
 		await a
 			.call('docker.container.action', { id: aside, action: 'remove', timeoutSec: 10 }, SLOW)
-			.catch((err: unknown) => log.warn({ err, name: aside }, 'old container not removed'));
+			.catch(async (err: unknown) => {
+				log.warn({ err, name: aside }, 'old container not removed');
+				await leaveForLater(aside, db);
+			});
 		// a version change ends its entry itself, once the database's row names the new volume
 		if (!upgrade) await endSwap(name, db);
 		return made;
@@ -117,34 +130,54 @@ async function putBack(
 		await a.call('docker.container.action', { id: name, action: 'start', timeoutSec: 30 }, SLOW);
 }
 
+/** The container, or null when the engine has none of that name; other errors are thrown. */
 const exists = (a: Agent, id: string) =>
 	a
 		.call('docker.container.inspect', { id }, { timeoutMs: 20_000 })
 		.then((c) => c as { state: string; mounts?: { type: string; source: string }[] })
-		.catch(() => null);
-const removeQuiet = async (a: Agent, id: string, stop = false) => {
+		.catch((e: unknown) => {
+			// an engine that does not answer says nothing about the container: the entry stays
+			if (e instanceof AgentError && e.code === 'not_found') return null;
+			throw e;
+		});
+/** Takes a container away; true once it is gone. */
+const removeQuiet = async (a: Agent, id: string, stop = false): Promise<boolean> => {
 	// a clean end first: a database starts on the same files afterwards
 	if (stop)
 		await a
 			.call('docker.container.action', { id, action: 'stop', timeoutSec: 60 }, SLOW)
 			.catch(() => undefined);
-	await a
-		.call('docker.container.action', { id, action: 'remove', timeoutSec: 10 }, SLOW)
-		.catch(() => undefined);
+	return a.call('docker.container.action', { id, action: 'remove', timeoutSec: 10 }, SLOW).then(
+		() => true,
+		async () => (await exists(a, id)) === null
+	);
+};
+
+type Recovery = {
+	db?: Db;
+	finishUpgrade?: (upgrade: Upgrade) => void | Promise<void>;
+	/** Whether the database in this container answers; waits a while for it. */
+	answers?: (name: string) => Promise<boolean>;
 };
 
 /**
  * Panel start: each replacement written down and not ended is finished when its new container runs
- * (a version change: on the new volume, and `finishUpgrade` saves the row), otherwise undone. Other
- * containers, whatever their names, are left alone.
+ * (a version change: on the new volume and answering, and `finishUpgrade` saves the row), otherwise
+ * undone. Other containers, whatever their names, are left alone. An entry whose containers cannot
+ * be taken away stays for the next start; one the engine does not answer for, too.
  */
 export async function recoverSwaps(
 	a: Agent = agent,
-	{
-		db = getDb(),
-		finishUpgrade
-	}: { db?: Db; finishUpgrade?: (upgrade: Upgrade) => void | Promise<void> } = {}
+	{ db = getDb(), finishUpgrade, answers }: Recovery = {}
 ): Promise<number> {
+	const left = getSetting('container_leftovers', db) ?? [];
+	if (left.length) {
+		const still: string[] = [];
+		for (const name of left) if (!(await removeQuiet(a, name, true))) still.push(name);
+		if (still.length) setSetting('container_leftovers', still, db);
+		else deleteSetting('container_leftovers', db);
+		await onDisk(db);
+	}
 	const list = swaps(db);
 	if (!list.length) return 0;
 	const all = (await a.call('docker.containers', { all: true, managed: false }, SLOW)).containers;
@@ -153,22 +186,56 @@ export async function recoverSwaps(
 	for (const e of ordered) {
 		const now = await exists(a, e.name);
 		if (e.upgrade) {
+			// both copies use volumes of the database: while one of them still runs, the old container
+			// does not start on the same files
+			const stuck: string[] = [];
 			for (const c of all)
 				if (
-					c.name.startsWith(`${e.name}${UPGRADE_FROM}`) ||
-					c.name.startsWith(`${e.name}${UPGRADE_TO}`)
+					(c.name.startsWith(`${e.name}${UPGRADE_FROM}`) ||
+						c.name.startsWith(`${e.name}${UPGRADE_TO}`)) &&
+					!(await removeQuiet(a, c.name, true))
 				)
-					await removeQuiet(a, c.name, true);
-			const moved =
+					stuck.push(c.name);
+			if (stuck.length) {
+				notify(
+					'docker.swap',
+					{
+						key: e.name,
+						severity: 'critical',
+						title: say('docker_swap_stuck', { name: e.name }),
+						body: say('docker_swap_stuck_body', { names: stuck.join(', ') }),
+						data: { name: e.name, stuck }
+					},
+					{ db }
+				);
+				continue;
+			}
+			const onNew =
 				now?.state === 'running' &&
 				(now.mounts ?? []).some((x) => x.type === 'volume' && x.source === e.upgrade!.volume);
+			const aside = await exists(a, e.aside);
+			// running is not enough: the load may have stopped short of a database that answers; with
+			// the old one gone there is nothing else to go back to
+			const moved = onNew && (!aside || !answers || (await answers(e.name)));
 			if (moved) {
 				await finishUpgrade?.(e.upgrade);
-				await removeQuiet(a, e.aside);
+				if (aside && !(await removeQuiet(a, e.aside))) await leaveForLater(e.aside, db);
 			} else {
-				if (await exists(a, e.aside)) {
-					if (now) await removeQuiet(a, e.name);
+				if (aside) {
+					if (now && !(await removeQuiet(a, e.name, true))) continue;
 					await putBack(a, { aside: e.aside, name: e.name, start: e.start });
+					if (onNew)
+						notify(
+							'docker.swap',
+							{
+								key: e.name,
+								severity: 'warning',
+								title: say('docker_swap_unhealthy', { name: e.name }),
+								body: say('docker_swap_unhealthy_body'),
+								data: { name: e.name }
+							},
+							{ db }
+						);
 				}
 				await a
 					.call('docker.volume.remove', { name: e.upgrade.volume }, { timeoutMs: 60_000 })
@@ -176,9 +243,10 @@ export async function recoverSwaps(
 			}
 		} else if (await exists(a, e.aside)) {
 			// the new one runs: only the old one is left to go; otherwise the old one comes back
-			if (now?.state === 'running') await removeQuiet(a, e.aside);
-			else {
-				if (now) await removeQuiet(a, e.name);
+			if (now?.state === 'running') {
+				if (!(await removeQuiet(a, e.aside, true))) await leaveForLater(e.aside, db);
+			} else {
+				if (now && !(await removeQuiet(a, e.name))) continue;
 				await putBack(a, { aside: e.aside, name: e.name, start: e.start });
 			}
 		}

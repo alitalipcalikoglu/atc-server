@@ -75,4 +75,17 @@ describe('registry accounts', () => {
 		await expect(stat(file)).rejects.toThrow();
 		expect(await composeEnv(paths)).toEqual({});
 	});
+
+	// regression: with other accounts left, compose's copy kept the login of a removed one on the
+	// disk until the next compose run
+	it("takes a removed login out of compose's copy at once", async () => {
+		await saveAccounts([hub, own], paths);
+		await composeEnv(paths);
+		const file = join(paths.configDir, 'config.json');
+		expect(await readFile(file, 'utf8')).toContain(Buffer.from('me:p+w/?').toString('base64'));
+		await saveAccounts([own], paths);
+		await expect(stat(file)).rejects.toThrow();
+		await composeEnv(paths);
+		expect(await readFile(file, 'utf8')).not.toContain(Buffer.from('me:p+w/?').toString('base64'));
+	});
 });

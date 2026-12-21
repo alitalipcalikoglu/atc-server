@@ -437,7 +437,17 @@ describe('backups', () => {
 		const job = await done(runBackup('manual', { db, agent: fakeAgent(calls) }));
 		expect(job.status).toBe('ok');
 		const ops = calls.map((c) => c.op);
-		expect(ops.filter((o) => o === 'restic.backup')).toHaveLength(2);
+		// files, the database, and the list of both
+		expect(ops.filter((o) => o === 'restic.backup')).toHaveLength(3);
+		const list = calls.filter((c) => c.op === 'restic.backup').at(-1)!.params as {
+			tags: string[];
+			stdinCommand: string[];
+		};
+		expect(list.tags).toEqual(['manifest']);
+		const named = JSON.parse(list.stdinCommand.at(-1)!) as { files: string; parts: string[] };
+		const ids = listRuns(10, db).flatMap((r) => (r.snapshotId ? [r.snapshotId] : []));
+		expect(ids.some((id) => id.startsWith(named.files))).toBe(true);
+		expect(named.parts).toHaveLength(1);
 		expect(ops.at(-1)).toBe('restic.forget');
 		// the first run prunes; the next one in the same week only forgets
 		const prunes = () =>
@@ -556,10 +566,10 @@ describe('backups', () => {
 				return c.op === 'restic.backup' ? [p.tags![0]] : [];
 			});
 		expect((await done(runBackup('manual', { db, agent }))).status).toBe('ok');
-		expect(actions()).toEqual(['files', 'start', 'db', 'stop']);
+		expect(actions()).toEqual(['files', 'start', 'db', 'stop', 'manifest']);
 		dumpFails = true;
 		expect((await done(runBackup('manual', { db, agent }))).status).toBe('failed');
-		expect(actions()).toEqual(['files', 'start', 'stop']);
+		expect(actions()).toEqual(['files', 'start', 'stop', 'manifest']);
 	});
 
 	it('takes whole copies of SQLite files along, removes them and names the ones it could not copy', async () => {
@@ -653,7 +663,8 @@ describe('backups', () => {
 				'docker stack:shop',
 				'start shop-worker-1',
 				'start shop-web-1',
-				'forget warm'
+				'forget warm',
+				'manifest'
 			]);
 			expect(lastBackup(db)?.log).toMatch(/chosen apps stopped for \d+ s/);
 			expect(getSetting('backup_paused', db)).toBeUndefined();
@@ -686,7 +697,8 @@ describe('backups', () => {
 					'files',
 					'docker stack:shop service:db',
 					'docker stack:shop inconsistent',
-					'forget warm'
+					'forget warm',
+					'manifest'
 				]);
 				const log = lastBackup(db)?.log ?? '';
 				expect(log).toContain('time limit');
@@ -769,7 +781,8 @@ describe('backups', () => {
 		await done(runBackup('manual', { db, agent, docker }));
 		expect(taken()).toEqual([
 			['files', true],
-			['service:db', []]
+			['service:db', []],
+			['manifest', []]
 		]);
 		const refusing: AgentLike = {
 			call: (op, params, options) =>
@@ -780,7 +793,8 @@ describe('backups', () => {
 		await done(runBackup('manual', { db, agent: refusing, docker }));
 		expect(taken()).toEqual([
 			['files', true],
-			['inconsistent', ['/srv/pg']]
+			['inconsistent', ['/srv/pg']],
+			['manifest', []]
 		]);
 	});
 
@@ -818,7 +832,8 @@ describe('backups', () => {
 				['files', 'partial'],
 				['/etc/atc-server', '/var/lib/atc-test/backup', '/var/lib/atc-test/stacks/shop']
 			],
-			[['docker', 'stack:shop', 'partial'], ['/v/shop_data']]
+			[['docker', 'stack:shop', 'partial'], ['/v/shop_data']],
+			[['manifest'], []]
 		]);
 		const gone = await done(runBackup('manual', { db, agent, docker, copyPanel, stack: 'gone' }));
 		expect([gone.status, gone.error]).toEqual(['failed', 'stack gone not found']);

@@ -50,6 +50,9 @@ export async function saveAccounts(
 		return;
 	}
 	await writePrivate(paths.file, JSON.stringify({ accounts }));
+	// compose's copy is written anew before each run: until then it would keep a login that was
+	// just removed or changed
+	await rm(join(paths.configDir, 'config.json'), { force: true });
 }
 
 export async function listAccounts(paths: AccountPaths = PATHS): Promise<RegistryAccount[]> {

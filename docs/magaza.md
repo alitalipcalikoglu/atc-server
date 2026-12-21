@@ -32,7 +32,7 @@ Uygulamaya web erişimi yalnız bir **site** üzerinden verilir: site kapsayıc�
 
 | Kaynak | Ne olur |
 | --- | --- |
-| Docker Hub sayfası ya da imaj adı (`ghcr.io/kurum/uygulama:1` gibi) | İmaj kayıt defterinden okunur; tek servisli bir şablon çıkar. Açığa çıkan TCP portu web portu olur, UDP portları yayımlanır, imajın tanımladığı birimler adlandırılmış birim olur. İmajın bu sunucunun işlemci mimarisi için sürümü yoksa reddedilir. |
+| Docker Hub sayfası ya da imaj adı (`ghcr.io/kurum/uygulama:1` gibi) | İmaj deposundan okunur; tek servisli bir şablon çıkar. Açığa çıkan TCP portu web portu olur, UDP portları yayımlanır, imajın tanımladığı birimler adlandırılmış birim olur. İmajın bu sunucunun işlemci mimarisi için sürümü yoksa reddedilir. |
 | Herkese açık bir Git deposu (GitHub, GitLab, Gitea, Codeberg…) | Depodaki compose dosyası okunur. Dosya deponun en üstünde değilse dosyanın kendi adresini ver. |
 | `https://` ile başlayan bir compose dosyası adresi | Dosya doğrudan okunur. |
 
@@ -47,7 +47,7 @@ Panel şablonu hazırlar ve **düzenleyicide** açar; sorulara, açıklamaya ve 
 
 ### Neler reddedilir
 
-- `build:` ile kaynak koddan derlenen servis (yalnız kayıt defterinden çekilen imajlar kurulur).
+- `build:` ile kaynak koddan derlenen servis (yalnız imaj deposundan çekilen imajlar kurulur).
 - İmajı olmayan servis.
 - Compose dosyasının yanındaki bir dosyayı bağlayan **dosya bağlamaları** (`./nginx.conf` gibi). Şablon yalnız compose dosyasını taşır.
 - Yığının kendi `.env` dosyası dışında bir `env_file:`.
@@ -58,7 +58,7 @@ Başkasının yazdığı şablon kurulmadan önce bir **güvenlik incelemesi** g
 
 ## Güncelleme
 
-- Panel her gün 04:41'de kurulu uygulamaların imajlarına ve kaynaklı şablonların kaynağına bakar. Etiketler için imaj kayıt defterlerine yalnız HEAD isteği gider. Bir kurulumun imajlarından biri yeniyse satırda **Yeni imaj var** etiketi çıkar ve kurulum ilk kez yeni imaj bulduğunda bir kez **Mağaza uygulamasına yeni imaj** bildirimi gönderilir (bkz. [Bildirimler](bildirimler.md)). **Kaynağı şimdi denetle** ile elle de bakılır.
+- Panel her gün 04:41'de kurulu uygulamaların imajlarına ve kaynaklı şablonların kaynağına bakar. Etiketler için imaj depolarına yalnız HEAD isteği gider. Bir kurulumun imajlarından biri yeniyse satırda **Yeni imaj var** etiketi çıkar ve kurulum ilk kez yeni imaj bulduğunda bir kez **Mağaza uygulamasına yeni imaj** bildirimi gönderilir (bkz. [Bildirimler](bildirimler.md)). **Kaynağı şimdi denetle** ile elle de bakılır.
 - Kaynakta yeni sürüm bulunca şablon kendiliğinden değişmez. **Yeni sürümü incele…** compose dosyasındaki **farkı** gösterir; yeni değişkenler soru olarak eklenir. **Yeni sürümü al** der ve onaylarsan şablon yeni sürüme geçer. Kurulu uygulamalara güncelleme önerilir, sen güncelleyene kadar değişmezler.
 - **Kurulu › Güncelle…**: yığının dosyası şablonun yeni sürümüyle yazılır, imajlar çekilir, değişen kapsayıcılar yeniden oluşturulur; kısa bir kesinti olur. Cevapların ve verilerin korunur; yeni sorular varsayılanlarını alır.
 - **Önce yedek al (bütün depolara)** seçeneği işaretliyse güncellemeden önce yedek alınır. Yedek eksik ya da başarısız biterse güncelleme başlamaz. Hiç yedek deposu yoksa güncelleme yedeksiz yapılır ve pencere bunu söyler.

@@ -2,7 +2,9 @@
 // stands in the way of putting it back.
 import { withArchive } from '#lib/server/archive.js';
 import { listApps } from '#lib/server/apps.js';
-import { getRun, partsOf, type BackupRunRow } from '#lib/server/backups.js';
+import { getRun, type BackupRunRow } from '#lib/server/backups.js';
+import { getRepo } from '#lib/server/backup-repos.js';
+import { getDb } from '#lib/server/db/index.js';
 import { snapshotsCache } from '#lib/server/backup-view.js';
 import { sourceTag } from '#lib/server/backup-docker.js';
 import { listDatabases } from '#lib/server/databases.js';
@@ -12,7 +14,7 @@ import { listSites, parseDomains } from '#lib/server/sites.js';
 import { defaultAgent } from '#lib/server/restore-context.js';
 import { archivedSources, databaseBlocked, dockerBlocked } from '#lib/server/restore-docker.js';
 import { appBlocked, siteBlocked } from '#lib/server/restore-files.js';
-import { sameBackup } from '#lib/server/restore-item.js';
+import { partsOfBackup, sameBackup } from '#lib/server/restore-item.js';
 import { panelPartSize } from '#lib/server/restore-panel.js';
 import { archiveRoot } from '#lib/server/archive.js';
 import { engineTitle } from '#lib/databases.js';
@@ -73,7 +75,17 @@ export async function loadArchive(run: BackupRunRow): Promise<ArchiveView> {
 		run.repoId ? snapshotsCache.get(run.repoId).catch(() => null) : null,
 		listContainers(true).catch(() => [])
 	]);
-	const snapshots = sameBackup(all ?? [], run.snapshotId ?? '', partsOf(run.snapshotId ?? ''));
+	const repo = run.repoId ? getRepo(run.repoId) : null;
+	const snapshots = sameBackup(
+		all ?? [],
+		run.snapshotId ?? '',
+		await partsOfBackup(all ?? [], run.snapshotId ?? '', {
+			db: getDb(),
+			restic: defaultAgent,
+			a,
+			repo
+		})
+	);
 	return withArchive(run, async (archive) => {
 		const now = {
 			site: new Set(listSites().map((r) => r.id)),

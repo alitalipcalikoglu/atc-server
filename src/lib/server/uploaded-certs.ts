@@ -16,7 +16,15 @@ export type UploadedCertRow = typeof uploadedCert.$inferSelect;
 export const UPLOADED_ID = 'atc-own/';
 
 export type CertProblem =
-	'cert' | 'key' | 'key_encrypted' | 'mismatch' | 'expired' | 'not_yet' | 'names' | 'chain';
+	| 'cert'
+	| 'key'
+	| 'key_encrypted'
+	| 'mismatch'
+	| 'expired'
+	| 'not_yet'
+	| 'names'
+	| 'chain'
+	| 'chain_expired';
 export class CertInputError extends Error {
 	constructor(public readonly problem: CertProblem) {
 		super(problem);
@@ -40,7 +48,8 @@ function ordered(all: X509Certificate[]): X509Certificate[] {
 	const rest = all.filter((c) => c !== leaf && c.fingerprint256 !== leaf.fingerprint256);
 	for (;;) {
 		const last = out[out.length - 1];
-		const i = rest.findIndex((c) => last.checkIssued(c));
+		// the issuer by name and by signature: a certificate that only carries the name is not it
+		const i = rest.findIndex((c) => last.checkIssued(c) && last.verify(c.publicKey));
 		if (i < 0) break;
 		out.push(...rest.splice(i, 1));
 	}
@@ -75,6 +84,15 @@ export function readPair(certText: string, keyText: string, now = new Date()) {
 	const notAfter = new Date(leaf.validTo).toISOString();
 	if (Date.parse(notAfter) <= now.getTime()) throw new CertInputError('expired');
 	if (Date.parse(notBefore) > now.getTime()) throw new CertInputError('not_yet');
+	// browsers refuse the site when a certificate between it and the root is out of date
+	if (
+		chain
+			.slice(1)
+			.some(
+				(c) => Date.parse(c.validTo) <= now.getTime() || Date.parse(c.validFrom) > now.getTime()
+			)
+	)
+		throw new CertInputError('chain_expired');
 	const issuer = /^(?:O|CN)=(.+)$/m.exec(leaf.issuer)?.[1]?.slice(0, 200) ?? '';
 	return {
 		names,

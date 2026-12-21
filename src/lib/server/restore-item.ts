@@ -3,14 +3,15 @@
 // is the old one deleted. Anything that fails on the way brings the old state back.
 import { errMessage } from '#lib/server/action-kit.js';
 import { withArchive, type Archive } from '#lib/server/archive.js';
-import { getRepo } from '#lib/server/backup-repos.js';
+import { getRepo, type BackupRepo } from '#lib/server/backup-repos.js';
 import {
 	agentOf,
 	listSnapshots,
 	recorded,
 	type AgentLike,
 	type BackupRunRow,
-	partsOf
+	partsOf,
+	RESTORE_DIR
 } from '#lib/server/backups.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { releaseName } from '#lib/server/deploy.js';
@@ -28,6 +29,7 @@ import { PANEL_PARTS, SERVER_PARTS, type PanelPart, type RestoreKind } from '#li
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import type { Runners } from '#lib/server/deploy-jobs.js';
 import * as m from '#lib/paraglide/messages.js';
+import { MANIFEST_FILE, MANIFEST_TAG, partsInManifest } from '#lib/backup-manifest.js';
 
 /**
  * What was saved together with a file snapshot. `parts`: the snapshots the panel recorded for that
@@ -50,6 +52,66 @@ export function sameBackup(
 		...ours.filter((s) => s.tags.includes('files') && at(s) > at(files)).map(at)
 	);
 	return ours.filter((s) => !s.tags.includes('files') && at(s) >= at(files) && at(s) < next);
+}
+
+const manifests = new Map<string, Promise<Set<string> | null>>();
+
+/**
+ * The snapshots of the backup a file snapshot belongs to: as the panel recorded them, otherwise as
+ * the list the backup wrote into the repository says (another server's backup, a lost panel);
+ * null when neither is there, and the parts are matched by their time.
+ */
+export function partsOfBackup(
+	all: readonly ResticSnapshot[],
+	filesId: string,
+	{
+		db,
+		restic,
+		a,
+		repo
+	}: { db: Db; restic: AgentLike; a: AgentLike; repo: Pick<BackupRepo, 'id' | 'spec'> | null }
+): Promise<Set<string> | null> {
+	const known = partsOf(filesId, db);
+	const files = all.find((s) => s.id === filesId);
+	if (known || !files || !repo) return Promise.resolve(known);
+	const key = `${repo.id}:${filesId}`;
+	const cached = manifests.get(key);
+	if (cached) return cached;
+	const at = (s: ResticSnapshot) => Date.parse(s.time);
+	// written at the end of its backup: the first ones after the file snapshot, of the same server
+	const candidates = all
+		.filter(
+			(s) => s.tags.includes(MANIFEST_TAG) && s.hostname === files.hostname && at(s) >= at(files)
+		)
+		.sort((x, y) => at(x) - at(y))
+		.slice(0, 3);
+	const read = async (): Promise<Set<string> | null> => {
+		for (const s of candidates) {
+			const file = `${RESTORE_DIR()}/manifest-${s.id.slice(0, 16)}.json`;
+			try {
+				await restic.call(
+					'restic.dump',
+					{ repo: repo.spec, snapshot: s.id, path: `/${MANIFEST_FILE}`, outFile: file },
+					{ timeoutMs: 120_000 }
+				);
+				const { content } = await a.call(
+					'fs.read',
+					{ path: file, maxBytes: 65_536 },
+					{ timeoutMs: 20_000 }
+				);
+				const parts = partsInManifest(content, filesId, all);
+				if (parts) return parts;
+			} catch {
+				// unreadable: the next one, or the older way
+			} finally {
+				await a.call('fs.delete', { paths: [file], recursive: false }).catch(() => undefined);
+			}
+		}
+		return null;
+	};
+	const found = read();
+	manifests.set(key, found);
+	return found;
 }
 
 /**
@@ -153,7 +215,16 @@ async function place(o: Opened, item: Item): Promise<{ ok: true }> {
 		a: agentOfPlace,
 		restic: agentOf(deps),
 		repo,
-		snapshots: sameBackup(all, run.snapshotId ?? '', partsOf(run.snapshotId ?? '', db)),
+		snapshots: sameBackup(
+			all,
+			run.snapshotId ?? '',
+			await partsOfBackup(all, run.snapshotId ?? '', {
+				db,
+				restic: agentOf(deps),
+				a: agentOfPlace,
+				repo
+			})
+		),
 		actor: o.actor,
 		newerImages: item.newerImages ?? false,
 		stamp: releaseName(now()),

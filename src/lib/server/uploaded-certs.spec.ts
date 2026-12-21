@@ -34,6 +34,7 @@ let shop: { cert: string; key: string };
 let wild: { cert: string; key: string };
 let nameless: { cert: string; key: string };
 let chain: { leaf: string; ca: string; key: string };
+let short: { leaf: string; ca: string; key: string };
 beforeAll(() => {
 	shop = selfSigned('shop', 'DNS:shop.test,DNS:www.shop.test', 30);
 	wild = selfSigned('wild', 'DNS:*.shop.test,DNS:shop.test', 60);
@@ -48,6 +49,24 @@ beforeAll(() => {
 		...['-addext', 'basicConstraints=critical,CA:FALSE', '-keyout', 'leaf.key', '-out', 'leaf.crt']
 	);
 	chain = { leaf: file('leaf.crt'), ca: file('ca.crt'), key: file('leaf.key') };
+	// an issuer valid for a day, whose site certificate runs for a month
+	openssl(
+		...['req', '-x509', ...EC, '-days', '1', '-subj', '/O=Short CA'],
+		...['-keyout', 'short.key', '-out', 'short.crt']
+	);
+	openssl(
+		...['req', '-x509', ...EC, '-days', '30', '-subj', '/CN=leaf2', '-CA', 'short.crt'],
+		...['-CAkey', 'short.key', '-addext', 'subjectAltName=DNS:leaf2.test'],
+		...[
+			'-addext',
+			'basicConstraints=critical,CA:FALSE',
+			'-keyout',
+			'leaf2.key',
+			'-out',
+			'leaf2.crt'
+		]
+	);
+	short = { leaf: file('leaf2.crt'), ca: file('short.crt'), key: file('leaf2.key') };
 }, 30_000);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -89,6 +108,14 @@ describe('readPair', () => {
 		expect(problem(`${shop.cert}\n${chain.ca}`, shop.key)).toBe('chain');
 		expect(problem(shop.cert, shop.key, new Date(Date.now() + 40 * 86_400_000))).toBe('expired');
 		expect(problem(shop.cert, shop.key, new Date(Date.now() - 3 * 86_400_000))).toBe('not_yet');
+	});
+
+	// regression: only the site's own certificate was checked for its dates, and the chain only by
+	// names; a chain with an expired issuer was taken and every browser refused the site
+	it('refuses a chain whose issuer is out of date', () => {
+		const pair = `${short.leaf}\n${short.ca}`;
+		expect(problem(pair, short.key)).toEqual(['leaf2.test']);
+		expect(problem(pair, short.key, new Date(Date.now() + 2 * 86_400_000))).toBe('chain_expired');
 	});
 });
 

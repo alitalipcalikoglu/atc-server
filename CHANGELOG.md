@@ -2,6 +2,24 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.42.0] - 2026-12-21
+
+Bu sürüm, yarım kalan kapsayıcı değişimlerinin kurtarılmasını sağlamlaştırır, yedeklerin başka bir sunucuda da doğru parçalarla geri yüklenmesini sağlar ve imaj deposu hesapları ile yüklenen sertifikalardaki iki eksiği kapatır.
+
+### Eklenenler
+
+- Her yedek, hangi anlık görüntülerden oluştuğunu depoya küçük bir "parça listesi" olarak da yazar. Panelin kayıtları olmadığında (başka bir sunucuya taşınma, kaybolan panel) geri yükleme parçaları bu listeyle bir araya getirir; önceden zamanlarına bakılıyordu ve geç biten bir döküm bir sonraki yedeğe sayılabiliyordu. Liste Anlık görüntüler sekmesinde görünmez; yedek işinin kaydında "list of parts" satırı olarak yazar.
+- Yeni bildirim türü: **Yarım kalan kapsayıcı değişimi**.
+
+### Düzeltilenler
+
+- Panel bir veritabanının sürüm değişimi sırasında kapanırsa, açılışta yeni sürüm çalışıyor görünse de cevap vermiyorsa değişim tamamlanmış sayılıyordu. Artık yeni sürüm cevap vermezse eski sürüm eski verisiyle yeniden çalıştırılır ve bildirim gelir.
+- Yarım kalan bir sürüm değişiminden kalan geçici kapsayıcı durdurulamazsa, eski kapsayıcı yine de aynı veri dosyalarıyla başlatılabiliyordu. Artık başlatılmaz; panel her açılışta yeniden dener ve kritik bildirim gönderir. Güncelleyin.
+- Değişimden sonra silinemeyen eski kapsayıcılar (`…-atc-old-…`) unutuluyordu; artık panelin bir sonraki açılışında kaldırılıyor. Docker açılışta cevap vermezse yarım kalan değişimler de artık atlanmıyor, bir sonraki açılışa kalıyor.
+- İmaj deposu hesabı silinince ya da değiştirilince, başka hesaplar da varsa eski giriş bilgisi bir sonraki Compose işlemine kadar diskte kalıyordu. Artık hemen kaldırılıyor. Güncelleyin.
+- Sertifika yüklerken zincirdeki ara sertifikaların imzası ve geçerlilik tarihleri de denetleniyor. Süresi dolmuş bir ara sertifikayla yüklenen zincir, bütün tarayıcıların siteyi reddetmesine yol açıyordu.
+- Belgelerde kalan eski "kayıt defteri" terimi "imaj deposu" oldu.
+
 ## [1.41.1] - 2026-12-21
 
 Bu sürüm, yarım kalan geri yüklemelerin güvenle geri alınmasını, yedek sırasında uygulamaların yanlışlıkla başlatılmasını ve HTTPS hedefli proxy sitelerinde sertifika denetimini düzeltir. Bütün kurulumların güncellemesi önerilir.
