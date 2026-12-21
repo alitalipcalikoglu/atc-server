@@ -6,7 +6,6 @@
 	import { dbStateLabel } from '#lib/databases-labels.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import DatabaseDialogs from '../DatabaseDialogs.svelte';
-	import ConnectionTab from './ConnectionTab.svelte';
 	import DumpsTab from './DumpsTab.svelte';
 	import OverviewTab from './OverviewTab.svelte';
 	import SettingsTab from './SettingsTab.svelte';
@@ -16,10 +15,9 @@
 
 	let { data }: PageProps = $props();
 
-	const tabs = ['overview', 'connection', 'dumps', 'settings'] as const;
+	const tabs = ['overview', 'dumps', 'settings'] as const;
 	const tabLabels = {
 		overview: m.db_tab_overview,
-		connection: m.db_tab_connection,
 		dumps: m.db_tab_dumps,
 		settings: m.db_tab_settings
 	};
@@ -44,11 +42,7 @@
 <PageTabs {tabs} labels={tabLabels} value={data.tab}>
 	{#snippet children(t: keyof typeof tabLabels)}
 		{#if t === 'overview'}
-			<OverviewTab database={d} overview={data.overview} bind:active />
-		{:else if t === 'connection'}
-			{#if data.connection}
-				<ConnectionTab id={data.database.id} info={data.connection} />
-			{/if}
+			<OverviewTab database={d} overview={data.overview} connection={data.connection} bind:active />
 		{:else if t === 'dumps'}
 			<DumpsTab database={d} dumps={data.dumps} total={data.dumpsTotal} />
 		{:else}

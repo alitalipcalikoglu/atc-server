@@ -23,7 +23,7 @@ import { listContainers } from '#lib/server/docker.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 
-const TABS = ['overview', 'connection', 'dumps', 'settings'] as const;
+const TABS = ['overview', 'dumps', 'settings'] as const;
 
 export const load: PageServerLoad = async (event) => {
 	event.depends(REFRESH.database);
@@ -53,8 +53,8 @@ export const load: PageServerLoad = async (event) => {
 			volume: row.volume,
 			createdAt: row.createdAt
 		},
-		// the password is only sent with the tab that shows it
-		connection: tab === 'connection' ? connectionInfo(row, secretsOf(row)) : null,
+		// the password is only sent with the tab that shows it (behind "Show")
+		connection: tab === 'overview' ? connectionInfo(row, secretsOf(row)) : null,
 		dumpsTotal: tab === 'dumps' ? countDumps(row.id) : 0,
 		dumps:
 			tab === 'dumps'

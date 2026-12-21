@@ -104,7 +104,7 @@ const ENGINES = {
 	redis: { cli: 'redis-cli' },
 	valkey: { cli: 'valkey-cli' }
 };
-const password = async (id) => (await page(`/databases/${id}?tab=connection`)).connection.password;
+const password = async (id) => (await page(`/databases/${id}`)).connection.password;
 async function data(id) {
 	const { database } = await page(`/databases/${id}`);
 	const c = database.containerName;

@@ -81,7 +81,7 @@ ownTest(
 		expect(auditActions()).toContain('databases.create');
 
 		// later the password is masked until asked for
-		await page.getByRole('tab', { name: 'Bağlantı' }).click();
+		await page.getByRole('tab', { name: 'Genel bakış' }).click();
 		const info = page.getByTestId('connection-info');
 		await expect(info.getByTestId('conn-password')).toHaveText('••••••••');
 		await expect(info.getByTestId('conn-url-docker')).not.toContainText(password);
@@ -110,7 +110,9 @@ ownTest('lists the database and walks its tabs', { tag: '@phone' }, async ({ own
 	await expect(page.getByText(`atc-db-${idOf(t)}-data`)).toBeVisible();
 	await expect(page.getByText('postgres:18')).toBeVisible();
 	await expectNoOverflow(page);
-	for (const tab of ['Bağlantı', 'Yedekler', 'Ayarlar']) {
+	// regression: the connection had a tab of its own; it is a card of the overview now
+	await expect(page.getByRole('tab', { name: 'Bağlantı' })).toHaveCount(0);
+	for (const tab of ['Yedekler', 'Ayarlar']) {
 		await page.getByRole('tab', { name: tab }).click();
 		await expect(page.locator('h1')).toHaveCount(1);
 		await expectNoOverflow(page);
@@ -251,17 +253,17 @@ ownTest('changes the database settings and rebuilds the container', async ({ own
 	await job.getByRole('button', { name: 'Kapat' }).click();
 	await expect(form.getByLabel('Veritabanı adı')).toHaveValue('store');
 	await expect(form.getByRole('switch', { name: 'Sunucudan erişim' })).not.toBeChecked();
-	await page.getByRole('tab', { name: 'Bağlantı' }).click();
+	await page.getByRole('tab', { name: 'Genel bakış' }).click();
 	await expect(page.getByTestId('connection-info')).toContainText(`owner_${project(t)}`);
 	await expect(page.getByTestId('connection-info')).toContainText('/store');
 	expect(auditActions()).toContain('databases.update');
 });
 
 ownTest(
-	'renews the password as a job and shows the new one on the connection tab',
+	'renews the password as a job and shows the new one on the connection card',
 	async ({ own }, t) => {
 		const { page } = own;
-		await page.goto(`/databases/${idOf(t)}?tab=connection`);
+		await page.goto(`/databases/${idOf(t)}`);
 		const info = page.getByTestId('connection-info');
 		await info.getByRole('button', { name: 'Göster' }).click();
 		const before = (await info.getByTestId('conn-password').textContent())!.trim();
@@ -275,7 +277,7 @@ ownTest(
 		await expect(job).toContainText(`set password of role`);
 		await expect(job).toContainText('Tamamlandı');
 		await job.getByRole('button', { name: 'Kapat' }).click();
-		await page.getByRole('tab', { name: 'Bağlantı' }).click();
+		await page.getByRole('tab', { name: 'Genel bakış' }).click();
 		await info.getByRole('button', { name: 'Göster' }).click();
 		const after = (await info.getByTestId('conn-password').textContent())!.trim();
 		expect(after).not.toBe(before);

@@ -14,6 +14,7 @@
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
 
 	let {
@@ -108,38 +109,40 @@
 	</form>
 </SectionCard>
 
-<SectionCard title={m.db_password_title()} description={m.db_password_desc()}>
-	<SettingRow label={m.db_password_label()} description={m.db_password_help()}>
-		{#snippet control()}
-			<ConfirmForm
-				action={act('password')}
-				fields={{ id: database.id }}
-				label={m.db_password_action()}
-				title={m.db_password_confirm_title()}
-				description={m.db_password_confirm_desc({ name: database.name })}
-				confirmLabel={m.db_password_confirm()}
-				done={(data: Record<string, unknown>) => {
-					jobTitle = m.db_job_password();
-					jobId = String(data.jobId);
-				}}
-			/>
-		{/snippet}
-	</SettingRow>
-</SectionCard>
+<CardGrid>
+	<SectionCard title={m.db_password_title()} description={m.db_password_desc()}>
+		<SettingRow label={m.db_password_label()} description={m.db_password_help()}>
+			{#snippet control()}
+				<ConfirmForm
+					action={act('password')}
+					fields={{ id: database.id }}
+					label={m.db_password_action()}
+					title={m.db_password_confirm_title()}
+					description={m.db_password_confirm_desc({ name: database.name })}
+					confirmLabel={m.db_password_confirm()}
+					done={(data: Record<string, unknown>) => {
+						jobTitle = m.db_job_password();
+						jobId = String(data.jobId);
+					}}
+				/>
+			{/snippet}
+		</SettingRow>
+	</SectionCard>
 
-<SectionCard title={m.db_danger_title()} description={m.db_danger_desc()}>
-	<SettingRow label={m.db_delete_label()} description={m.db_delete_help()}>
-		{#snippet control()}
-			<Button
-				type="button"
-				variant="outline"
-				class="tap border-destructive/50 text-destructive hover:text-destructive"
-				onclick={() => (active = { kind: 'delete', database })}
-			>
-				{m.db_delete()}
-			</Button>
-		{/snippet}
-	</SettingRow>
-</SectionCard>
+	<SectionCard title={m.db_danger_title()} description={m.db_danger_desc()}>
+		<SettingRow label={m.db_delete_label()} description={m.db_delete_help()}>
+			{#snippet control()}
+				<Button
+					type="button"
+					variant="outline"
+					class="tap border-destructive/50 text-destructive hover:text-destructive"
+					onclick={() => (active = { kind: 'delete', database })}
+				>
+					{m.db_delete()}
+				</Button>
+			{/snippet}
+		</SettingRow>
+	</SectionCard>
+</CardGrid>
 
 <JobDialog bind:jobId title={jobTitle} />

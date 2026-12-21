@@ -1,4 +1,5 @@
 <script lang="ts">
+	// The connection details on the overview: host, port, names and the password behind "Show".
 	import PlugZapIcon from '@lucide/svelte/icons/plug-zap';
 	import type { ConnectionInfo } from '#lib/databases.js';
 	import * as m from '#lib/paraglide/messages.js';

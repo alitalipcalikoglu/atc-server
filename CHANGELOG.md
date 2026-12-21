@@ -14,6 +14,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Site silinirken, DNS sağlayıcı bağlıysa "Bu sunucuyu gösteren DNS kayıtlarını da sil" seçeneği çıkıyor (kapalı gelir; hem siteler listesinde hem sitenin Ayarlar sekmesinde). Yalnızca sitenin alan adlarının bu sunucunun adresini gösteren A ve AAAA kayıtları silinir; başka adresi gösteren kayıtlara ve takma adlara dokunulmaz. Silinen ve silinemeyen kayıtlar bildirilir.
 - Uygulama mağazasından kurarken, DNS sağlayıcı bağlıysa "Alan adlarını DNS'te bu sunucuya yönlendir" seçeneği çıkıyor (yeni site penceresindeki gibi, açık gelir). Yönlendirilemeyen ad nedeniyle bildirilir; uygulama ve site yine kurulur.
 
+### Değişenler
+
+- Veritabanı sayfası: Bağlantı sekmesi kalktı; bağlantı bilgileri Genel bakış sekmesinde veritabanı kartının yanında ayrı bir kart. Ayarlar sekmesinde Erişim parolası ve Tehlikeli bölge kartları yan yana.
+
 ### Düzeltilenler
 
 - Yedek sırasında durdurulacaklardan biri (uygulama, yığın ya da kapsayıcı) silindiğinde plandan bir sonraki değişiklikte sessizce düşüyordu. Artık listede "Bulunamadı" etiketiyle kalıyor ve elle çıkarılıyor.

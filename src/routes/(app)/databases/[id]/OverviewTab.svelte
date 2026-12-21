@@ -20,6 +20,9 @@
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import CardGrid from '#lib/components/app/CardGrid.svelte';
+	import type { ConnectionInfo } from '#lib/databases.js';
+	import ConnectionCard from './ConnectionCard.svelte';
 
 	type Overview = {
 		volume: string;
@@ -28,8 +31,14 @@
 	let {
 		database,
 		overview,
+		connection,
 		active = $bindable(null)
-	}: { database: DatabaseSummary; overview: Overview; active: ActiveDatabase } = $props();
+	}: {
+		database: DatabaseSummary;
+		overview: Overview;
+		connection: ConnectionInfo | null;
+		active: ActiveDatabase;
+	} = $props();
 	const key = $derived(dbStateKey(database.state));
 
 	const items = $derived([
@@ -47,52 +56,56 @@
 	]);
 </script>
 
-<SectionCard title={m.db_overview_title()} description={m.db_overview_desc()}>
-	{#snippet tools()}
-		<RefreshButton scope="database" />
-		{#if key !== 'missing'}
-			{#if key === 'running'}
+<CardGrid>
+	<SectionCard title={m.db_overview_title()} description={m.db_overview_desc()}>
+		{#snippet tools()}
+			<RefreshButton scope="database" />
+			{#if key !== 'missing'}
+				{#if key === 'running'}
+					<HeaderIconButton
+						label={m.docker_update()}
+						icon={DownloadIcon}
+						onclick={() => (active = { kind: 'upgrade', database })}
+					/>
+					<HeaderIconButton
+						label={m.db_version()}
+						icon={ArrowUpCircleIcon}
+						onclick={() => (active = { kind: 'version', database })}
+					/>
+					<HeaderIconButton
+						label={m.db_stop()}
+						icon={SquareIcon}
+						onclick={() => (active = { kind: 'stop', database })}
+					/>
+				{:else}
+					<HeaderIconButton
+						label={m.db_start()}
+						icon={PlayIcon}
+						onclick={() => (active = { kind: 'start', database })}
+					/>
+				{/if}
 				<HeaderIconButton
-					label={m.docker_update()}
-					icon={DownloadIcon}
-					onclick={() => (active = { kind: 'upgrade', database })}
-				/>
-				<HeaderIconButton
-					label={m.db_version()}
-					icon={ArrowUpCircleIcon}
-					onclick={() => (active = { kind: 'version', database })}
-				/>
-				<HeaderIconButton
-					label={m.db_stop()}
-					icon={SquareIcon}
-					onclick={() => (active = { kind: 'stop', database })}
+					label={m.db_restart()}
+					icon={RotateCcwIcon}
+					onclick={() => (active = { kind: 'restart', database })}
 				/>
 			{:else}
 				<HeaderIconButton
-					label={m.db_start()}
-					icon={PlayIcon}
-					onclick={() => (active = { kind: 'start', database })}
+					label={m.db_rebuild()}
+					icon={HammerIcon}
+					onclick={() => (active = { kind: 'rebuild', database })}
 				/>
 			{/if}
-			<HeaderIconButton
-				label={m.db_restart()}
-				icon={RotateCcwIcon}
-				onclick={() => (active = { kind: 'restart', database })}
-			/>
-		{:else}
-			<HeaderIconButton
-				label={m.db_rebuild()}
-				icon={HammerIcon}
-				onclick={() => (active = { kind: 'rebuild', database })}
-			/>
+		{/snippet}
+
+		{#if key === 'missing'}
+			<Notice tone="err" title={m.db_lost_title()} testid="database-lost">
+				{m.db_lost_desc({ container: database.containerName, volume: overview.volume })}
+			</Notice>
 		{/if}
-	{/snippet}
 
-	{#if key === 'missing'}
-		<Notice tone="err" title={m.db_lost_title()} testid="database-lost">
-			{m.db_lost_desc({ container: database.containerName, volume: overview.volume })}
-		</Notice>
-	{/if}
+		<KeyValue {items} />
+	</SectionCard>
 
-	<KeyValue {items} />
-</SectionCard>
+	{#if connection}<ConnectionCard id={database.id} info={connection} />{/if}
+</CardGrid>
