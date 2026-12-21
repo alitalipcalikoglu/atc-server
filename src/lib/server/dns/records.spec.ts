@@ -26,7 +26,7 @@ vi.mock('#lib/server/db/index.js', async (importActual) => ({
 import { setSetting } from '../settings.js';
 import { fakeDns, fakeRecords } from './fake.js';
 import { saveToken } from './provider.js';
-import { judgeRecords, pointAtServer, siteDns } from './records.js';
+import { judgeRecords, pointAtServer, removeServerRecords, siteDns } from './records.js';
 
 const ZONE = { id: 'zone-example-test', name: 'example.test' };
 const HERE = '203.0.113.7';
@@ -124,6 +124,23 @@ describe('pointing a domain here', () => {
 
 		const after = await siteDns(['new.example.test', 'old.example.test']);
 		expect(after.kind === 'ok' && after.domains.map((d) => d.state)).toEqual(['ok', 'ok']);
+
+		// a deleted site: only its records pointing here go
+		await fakeDns('t').create(
+			{ id: 'zone-example-test', name: 'example.test' },
+			{
+				type: 'A',
+				name: 'new.example.test',
+				content: '198.51.100.9'
+			}
+		);
+		expect(await removeServerRecords('new.example.test')).toBe(1);
+		expect(by('new.example.test')).toEqual(['A 198.51.100.9']);
+		expect(await removeServerRecords('alias.example.test')).toBe(0);
+		expect(by('alias.example.test')).toEqual(['CNAME x.example.net']);
+		await expect(removeServerRecords('shop.example.org')).rejects.toThrow(
+			'bağlı DNS hesabında değil'
+		);
 	});
 
 	// regression: the IPv6 record of the server itself was deleted, and an old address was written

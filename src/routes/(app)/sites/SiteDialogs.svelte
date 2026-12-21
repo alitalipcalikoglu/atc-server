@@ -16,9 +16,10 @@
 	import SiteCreateDialog from '#lib/components/app/SiteCreateDialog.svelte';
 	import SiteFields from '#lib/components/app/SiteFields.svelte';
 	import type { SiteTarget } from '#lib/docker.js';
-	import { showSiteWarning } from '#lib/site-warning.js';
+	import { showDnsDropResult, showSiteWarning } from '#lib/site-warning.js';
 	import { dialogsOf } from '#lib/dialogs.js';
 	import { act } from '#lib/action-url.js';
+	import SiteDeleteDns from '#lib/components/dns/SiteDeleteDns.svelte';
 
 	let {
 		active = $bindable(null),
@@ -37,6 +38,7 @@
 	// HTTPS: the sites that can get it, the chosen one and the job that follows its certificate
 	const plain = $derived(sites.filter((s) => s.enabled && s.tls === 'none'));
 	let chosen = $state('');
+	let dropDns = $state(false);
 	let job = $state<string | null>(null);
 	let jobDomain = $state('');
 
@@ -140,10 +142,15 @@
 		title={m.sites_delete_title({ name: site.name })}
 		description={siteDeleteDesc(site)}
 		action={act('delete')}
-		fields={{ id: site.id }}
+		fields={{ id: site.id, dns: dropDns ? '1' : '0' }}
 		submitLabel={m.sites_delete_submit()}
-		onsuccess={() => toast.success(m.sites_delete_done({ name: site.name }))}
-	/>
+		onsuccess={(d: Record<string, unknown>) => {
+			toast.success(m.sites_delete_done({ name: site.name }));
+			showDnsDropResult(d.dnsDrop);
+		}}
+	>
+		{#if dnsReady}<SiteDeleteDns id="sites-delete-dns" bind:checked={dropDns} />{/if}
+	</FormDialog>
 {/if}
 
 <JobDialog bind:jobId={job} title={m.jobkind_caddy_cert({ domain: jobDomain })} />

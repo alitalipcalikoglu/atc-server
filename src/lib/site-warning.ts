@@ -20,3 +20,18 @@ export function showDnsResult(result: unknown): void {
 			duration: Infinity
 		});
 }
+
+type DropResult = { removed: string[]; failed: { domain: string; error: string }[] };
+const isDropResult = (v: unknown): v is DropResult =>
+	typeof v === 'object' && v !== null && Array.isArray((v as DropResult).removed);
+
+/** What deleting a site's DNS records did: the cleared names, and each one that failed and why. */
+export function showDnsDropResult(result: unknown): void {
+	if (!isDropResult(result)) return;
+	if (result.removed.length)
+		toast.success(m.sites_delete_dns_done({ domains: result.removed.join(', ') }));
+	for (const f of result.failed)
+		toast.warning(m.sites_delete_dns_failed({ domain: f.domain, error: f.error }), {
+			duration: Infinity
+		});
+}

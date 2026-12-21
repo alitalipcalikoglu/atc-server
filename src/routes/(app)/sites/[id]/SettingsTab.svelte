@@ -14,16 +14,21 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import { act } from '#lib/action-url.js';
+	import SiteDeleteDns from '#lib/components/dns/SiteDeleteDns.svelte';
+	import { showDnsDropResult } from '#lib/site-warning.js';
 
 	let {
 		site,
 		apps,
-		targets
+		targets,
+		dnsReady = false
 	}: {
 		site: SiteView;
 		apps: readonly { id: string; name: string }[];
 		targets: readonly SiteTarget[];
+		dnsReady?: boolean;
 	} = $props();
+	let dropDns = $state(false);
 
 	let values = $state<SiteValues>(untrack(() => valuesOf(site)));
 	const send = new FormSubmit({
@@ -60,12 +65,15 @@
 	<SectionCard title={m.sites_danger_title()} description={m.sites_danger_desc()}>
 		<ConfirmForm
 			action={act('delete')}
-			fields={{ id: site.id }}
+			fields={{ id: site.id, dns: dropDns ? '1' : '0' }}
 			label={m.sites_delete()}
 			title={m.sites_delete_title({ name: site.name })}
 			description={siteDeleteDesc(site)}
 			confirmLabel={m.sites_delete_submit()}
+			done={(d: Record<string, unknown> | undefined) => showDnsDropResult(d?.dnsDrop)}
 			failed={(error: string) => toast.error(error)}
-		/>
+		>
+			{#if dnsReady}<SiteDeleteDns id="site-delete-dns" bind:checked={dropDns} />{/if}
+		</ConfirmForm>
 	</SectionCard>
 </CardGrid>

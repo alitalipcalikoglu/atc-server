@@ -4610,5 +4610,9 @@
 	"deps_role_git_lfs": "Git LFS'te duran büyük dosyaları indirir; böyle bir depo ilk dağıtıldığında kurulur.",
 	"dns_error_no_provider": "Bağlı bir DNS sağlayıcı yok.",
 	"dns_error_no_zone": "{domain} alan adı bağlı DNS hesabında değil; kaydı alan adının DNS sağlayıcısında kendiniz açın.",
-	"dns_error_cname": "{domain} bir takma ad (CNAME); önce DNS sağlayıcısında kaldırın."
+	"dns_error_cname": "{domain} bir takma ad (CNAME); önce DNS sağlayıcısında kaldırın.",
+	"sites_delete_dns": "Bu sunucuyu gösteren DNS kayıtlarını da sil",
+	"sites_delete_dns_help": "Alan adlarının DNS sağlayıcıdaki, bu sunucunun adresini gösteren A ve AAAA kayıtları silinir. Başka bir adresi gösteren kayıtlara ve takma adlara dokunulmaz.",
+	"sites_delete_dns_done": "DNS'ten silinen kayıtlar: {domains}",
+	"sites_delete_dns_failed": "{domain} için DNS kaydı silinemedi: {error}"
 }

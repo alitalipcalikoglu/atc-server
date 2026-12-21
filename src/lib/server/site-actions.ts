@@ -2,7 +2,7 @@
 // Caddy config, audit. A Caddy rejection (or a failed provisioning) restores the previous row, so the
 // database never describes a config the proxy refused.
 import { deleteJobKind, deployRunning } from '#lib/server/deploy-jobs.js';
-import { pointAtServer } from '#lib/server/dns/records.js';
+import { pointAtServer, removeServerRecords } from '#lib/server/dns/records.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
@@ -175,6 +175,24 @@ export async function createSiteAction(event: RequestEvent): Promise<SiteOutcome
 	});
 }
 
+/** Deletes the records of each domain that point here; one that fails comes back with its reason. */
+async function dropRecords(
+	domains: readonly string[],
+	emit: (line: string) => void
+): Promise<{ removed: string[]; failed: { domain: string; error: string }[] }> {
+	const removed: string[] = [];
+	const failed: { domain: string; error: string }[] = [];
+	for (const domain of domains)
+		try {
+			if ((await removeServerRecords(domain)) > 0) removed.push(domain);
+		} catch (err) {
+			failed.push({ domain, error: errMessage(err) });
+			emit(m.sites_delete_dns_failed({ domain, error: errMessage(err) }));
+		}
+	if (removed.length) emit(m.sites_delete_dns_done({ domains: removed.join(', ') }));
+	return { removed, failed };
+}
+
 /** Points every domain at this server; the ones that fail come back with the provider's reason. */
 export async function pointDomains(
 	domains: readonly string[]
@@ -263,8 +281,13 @@ export async function httpsAction(event: RequestEvent): Promise<SiteOutcome> {
 
 export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome> {
 	requireSudo(event);
-	const parsed = await parseForm(event.request, z.object({ id: slugSchema }).strict());
+	const parsed = await parseForm(
+		event.request,
+		z.object({ id: slugSchema, dns: z.enum(['0', '1']).optional() }).strict()
+	);
 	if (!parsed.data) return invalid('delete');
+	const dropDns = parsed.data.dns === '1';
+	let dnsDrop: Awaited<ReturnType<typeof dropRecords>> | null = null;
 	const previous = getSite(parsed.data.id);
 	if (!previous) return invalid('delete');
 	// a deploy still writes the site's next release: deleting under it leaves a half
@@ -272,8 +295,8 @@ export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome
 		return { kind: 'delete', ok: false, error: m.sites_delete_busy() };
 	if (runningJob(deleteJobKind('site', previous.id)))
 		return { kind: 'delete', ok: false, error: m.sites_delete_running() };
-	return guarded(event, 'delete', previous.id, () =>
-		handOver(
+	return guarded(event, 'delete', previous.id, async () => ({
+		...(await handOver(
 			startJob(
 				deleteJobKind('site', previous.id),
 				async (emit, signal) => {
@@ -286,6 +309,8 @@ export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome
 						throw err;
 					}
 					await dropHook('site', previous.id, siteSource(previous));
+					// asked for in the confirm: the records pointing here go; a failure is only reported
+					if (dropDns) dnsDrop = await dropRecords(parseDomains(previous), emit);
 					// The files go last: a refused config keeps the site and its releases. A proxy or app site
 					// may have been static before, so this does not depend on the kind; most have no directory.
 					await removeMirror(siteMirrorId(previous.id), agent);
@@ -302,8 +327,10 @@ export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome
 				},
 				{ exclusive: true, cancellable: true }
 			)
-		)
-	);
+		)),
+		// finished in time: the page says what happened to the records; otherwise the job log does
+		dnsDrop
+	}));
 }
 
 export type PanelOutcome =

@@ -20,7 +20,8 @@
 		icon,
 		iconComponent,
 		ghost = false,
-		neutral = false
+		neutral = false,
+		children
 	}: {
 		action: string;
 		/** Hidden inputs submitted with the form. */
@@ -43,6 +44,8 @@
 		ghost?: boolean;
 		/** See ConfirmButton: a ghost icon in the text colour. */
 		neutral?: boolean;
+		/** Shown in the confirm dialog; values reach the form through `fields`. */
+		children?: Snippet;
 	} = $props();
 
 	let form: HTMLFormElement | undefined = $state();
@@ -80,6 +83,7 @@
 		{iconComponent}
 		{ghost}
 		{neutral}
+		{children}
 		onconfirm={() =>
 			new Promise<void>((resolve) => {
 				if (!form) return resolve();

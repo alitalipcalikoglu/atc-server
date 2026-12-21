@@ -17,7 +17,8 @@
 		iconComponent: IconComponent,
 		ghost = false,
 		neutral = false,
-		tone = 'danger'
+		tone = 'danger',
+		children
 	}: {
 		/** Trigger label; a button that opens a dialog ends with an ellipsis. */
 		label: string;
@@ -44,6 +45,8 @@
 		 * here): a secondary trigger and a primary confirm instead of the red ones.
 		 */
 		tone?: 'danger' | 'default';
+		/** A choice that goes with the confirm (e.g. also delete the DNS records). */
+		children?: Snippet;
 	} = $props();
 
 	let busy = $state(false);
@@ -102,6 +105,7 @@
 			<AlertDialog.Title>{title}</AlertDialog.Title>
 			<AlertDialog.Description>{description}</AlertDialog.Description>
 		</AlertDialog.Header>
+		{@render children?.()}
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.action_cancel()}</AlertDialog.Cancel>
 			<!-- bits-ui's Action does not close the dialog itself: work that answers with a promise keeps

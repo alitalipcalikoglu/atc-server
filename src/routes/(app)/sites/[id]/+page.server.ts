@@ -18,6 +18,7 @@ import { deleteSiteAction, updateSiteAction } from '#lib/server/site-actions.js'
 import { containerTargets } from '#lib/server/container-sites.js';
 import { getSite, siteView } from '#lib/server/sites.js';
 import { dnsPointAction } from '#lib/server/dns/site-actions.js';
+import { dnsSettings } from '#lib/server/dns/provider.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
 import { deployHookActions, hookView } from '#lib/server/deploy-hook-actions.js';
@@ -71,6 +72,7 @@ export const load: PageServerLoad = async (event) => {
 		apps,
 		site: siteView(row),
 		targets: tab === 'settings' ? await containerTargets() : [],
+		dnsReady: tab === 'settings' && dnsSettings() !== null,
 		source: sourceView(source) ?? (source ? { kind: 'archive' as const } : null),
 		accounts: tab === 'deploy' ? accountOptions() : [],
 		current: currentSiteRelease(row.id),

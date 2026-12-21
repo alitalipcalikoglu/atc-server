@@ -119,3 +119,21 @@ export async function pointAtServer(
 	else for (const r of rest) await provider.remove(zone, r.id);
 	return main;
 }
+
+/**
+ * Removes the address records of a domain that point at this server (a deleted site's names); a
+ * record pointing anywhere else, an alias and every other type stay. Returns how many went.
+ */
+export async function removeServerRecords(domain: string): Promise<number> {
+	const provider = currentProvider();
+	if (!provider) throw new DnsError(m.dns_error_no_provider());
+	const [zones, own] = await Promise.all([zonesOf(provider), serverAddresses(true)]);
+	const zone = zoneOf(domain, zones);
+	if (!zone) throw new DnsError(m.dns_error_no_zone({ domain }));
+	const here = new Set([own.v4, own.v6].filter((x) => x !== null).map(same));
+	const mine = (await provider.records(zone, domain)).filter(
+		(r) => ADDRESS.has(r.type) && here.has(same(r.content))
+	);
+	for (const r of mine) await provider.remove(zone, r.id);
+	return mine.length;
+}

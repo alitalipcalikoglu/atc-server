@@ -174,11 +174,14 @@ ownTest(
 		// clean up: the site and the provider go
 		await page.goto(`/sites/dns-${p}?tab=settings`);
 		await page.getByRole('button', { name: 'Siteyi sil…' }).click();
-		await page
-			.getByRole('alertdialog')
-			.getByRole('button', { name: 'Siteyi sil', exact: true })
-			.click();
+		const del = page.getByRole('alertdialog');
+		// the records pointing here can go with the site; off unless asked
+		const drop = del.getByRole('switch', { name: 'Bu sunucuyu gösteren DNS kayıtlarını da sil' });
+		await expect(drop).not.toBeChecked();
+		await drop.click();
+		await del.getByRole('button', { name: 'Siteyi sil', exact: true }).click();
 		await expect(page).toHaveURL(/\/sites$/);
+		await expect(page.getByText(`DNS'ten silinen kayıtlar: dns-${p}.example.test`)).toBeVisible();
 		await page.goto('/settings?tab=dns');
 		await page.getByRole('button', { name: "Token'ı kaldır…" }).click();
 		await page

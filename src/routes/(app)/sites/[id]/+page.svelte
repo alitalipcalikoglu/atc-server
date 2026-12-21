@@ -82,7 +82,12 @@
 			{/if}
 			<SiteDnsCard refreshScope="site" siteId={data.site.id} domains={data.site.domains} />
 		{:else}
-			<SettingsTab site={data.site} apps={data.apps} targets={data.targets} />
+			<SettingsTab
+				site={data.site}
+				apps={data.apps}
+				targets={data.targets}
+				dnsReady={data.dnsReady}
+			/>
 		{/if}
 	{/snippet}
 </PageTabs>
