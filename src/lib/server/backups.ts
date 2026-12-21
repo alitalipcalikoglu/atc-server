@@ -2,7 +2,7 @@
 // every chosen repository (backup-repos.ts), retention per tag group and a weekly check. Runs are
 // recorded in `backup_run`. All of it happens in background jobs without a time limit; the agent runs
 // restic as a low-priority worker. Under ATC_E2E_FAKE_STATS=1 backup-fake.ts stands in for the agent.
-import { and, desc, eq, inArray, isNull, like, ne, notInArray, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, like, ne, notInArray, or } from 'drizzle-orm';
 import { agent } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
 import { fakeAgent } from '#lib/server/backup-fake.js';
@@ -348,11 +348,12 @@ function openRun(
 	repoId: string,
 	kind: string,
 	trigger: BackupRunRow['trigger'],
-	now: Date
+	now: Date,
+	parentId: number | null = null
 ): BackupRunRow {
 	return db
 		.insert(backupRun)
-		.values({ repoId, kind, trigger, status: 'running', startedAt: now.toISOString() })
+		.values({ repoId, kind, trigger, status: 'running', startedAt: now.toISOString(), parentId })
 		.returning()
 		.get();
 }
@@ -442,13 +443,24 @@ export async function inTurn<T>(
 
 /** Runs `work` with a run record that is closed whatever happens. */
 export async function recorded<T>(
-	{ db, now, signal }: { db: Db; now: () => Date; signal: AbortSignal },
+	{
+		db,
+		now,
+		signal,
+		parentId = null
+	}: {
+		db: Db;
+		now: () => Date;
+		signal: AbortSignal;
+		/** The whole backup this part belongs to: a restore takes the parts of one backup together. */
+		parentId?: number | null;
+	},
 	repoId: string,
 	kind: string,
 	trigger: BackupRunRow['trigger'],
 	work: () => Promise<{ result: T; record: Parameters<typeof closeRun>[2] }>
 ): Promise<{ result: T; status: BackupRunRow['status'] }> {
-	const run = openRun(db, repoId, kind, trigger, now());
+	const run = openRun(db, repoId, kind, trigger, now(), parentId);
 	try {
 		const { result, record } = await work();
 		return { result, status: closeRun(db, run, { status: 'ok', ...record }, now()).status };
@@ -456,6 +468,57 @@ export async function recorded<T>(
 		closeRun(db, run, { status: 'failed', error: signal.aborted ? STOPPED : message(e) }, now());
 		throw e;
 	}
+}
+
+/**
+ * The snapshots saved by the same whole backup as this file snapshot, as the panel recorded them;
+ * null when it has no record (a backup from before 1.39.0, another server's, a new panel): then the
+ * snapshots are matched by their time.
+ */
+export function partsOf(filesId: string, db: Db = getDb()): Set<string> | null {
+	if (!filesId) return null;
+	const files = db
+		.select({ parentId: backupRun.parentId })
+		.from(backupRun)
+		.where(and(eq(backupRun.snapshotId, filesId), eq(backupRun.kind, 'files')))
+		// the same snapshot recorded twice (a second panel on one repository): the newest record
+		.orderBy(desc(backupRun.id))
+		.get();
+	if (files?.parentId == null) return null;
+	const rows = db
+		.select({ snapshotId: backupRun.snapshotId })
+		.from(backupRun)
+		.where(eq(backupRun.parentId, files.parentId))
+		.all();
+	return new Set(
+		rows.flatMap((r) => (r.snapshotId && r.snapshotId !== filesId ? [r.snapshotId] : []))
+	);
+}
+
+/** For each snapshot the panel saved as part of a whole backup: that backup's file snapshot. */
+export function filesOfParts(ids: readonly string[], db: Db = getDb()): Map<string, string> {
+	if (ids.length === 0) return new Map();
+	const parts = db
+		.select({ snapshotId: backupRun.snapshotId, parentId: backupRun.parentId })
+		.from(backupRun)
+		.where(and(inArray(backupRun.snapshotId, [...ids]), isNotNull(backupRun.parentId)))
+		.all();
+	const parents = [...new Set(parts.map((p) => p.parentId!))];
+	if (parents.length === 0) return new Map();
+	const files = new Map(
+		db
+			.select({ snapshotId: backupRun.snapshotId, parentId: backupRun.parentId })
+			.from(backupRun)
+			.where(and(inArray(backupRun.parentId, parents), eq(backupRun.kind, 'files')))
+			.all()
+			.flatMap((r) => (r.snapshotId ? [[r.parentId!, r.snapshotId] as const] : []))
+	);
+	return new Map(
+		parts.flatMap((p) => {
+			const f = files.get(p.parentId!);
+			return f && p.snapshotId ? [[p.snapshotId, f] as const] : [];
+		})
+	);
 }
 
 /** Progress of restic as job lines: every tenth percent once, and what restic itself says. */
@@ -580,7 +643,8 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 	): Promise<boolean> => {
 		const startedAt = run.now().toISOString();
 		try {
-			const { status } = await recorded(run, repo.id, kind, trigger, async () => {
+			const part = { ...run, parentId: summary.id };
+			const { status } = await recorded(part, repo.id, kind, trigger, async () => {
 				// also finds out at once that the disk or server is away, before anything is read
 				if (files) await openRepo(repo, { db, agent: a }, signal);
 				emit(`${label}: ${params.paths.join(' ') || 'dump'}`);

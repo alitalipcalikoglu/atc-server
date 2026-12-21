@@ -9,7 +9,8 @@ import {
 	listSnapshots,
 	recorded,
 	type AgentLike,
-	type BackupRunRow
+	type BackupRunRow,
+	partsOf
 } from '#lib/server/backups.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { releaseName } from '#lib/server/deploy.js';
@@ -28,13 +29,21 @@ import type { Runners } from '#lib/server/deploy-jobs.js';
 import * as m from '#lib/paraglide/messages.js';
 
 /**
- * What was saved together with a file snapshot: a backup starts with the files, then the databases
- * and Docker follow until the next one starts. Repositories may be shared by several servers.
+ * What was saved together with a file snapshot. `parts`: the snapshots the panel recorded for that
+ * backup (`partsOf`); without that record a backup starts with the files, then the databases and
+ * Docker follow until the next one starts. Repositories may be shared by several servers.
  */
-export function sameBackup(all: readonly ResticSnapshot[], filesId: string): ResticSnapshot[] {
+export function sameBackup(
+	all: readonly ResticSnapshot[],
+	filesId: string,
+	parts: ReadonlySet<string> | null = null
+): ResticSnapshot[] {
 	const at = (s: ResticSnapshot) => Date.parse(s.time);
 	const files = all.find((s) => s.id === filesId);
 	if (!files) return [];
+	// a part saved late (a slow dump, a clock change) or a backup started on another server in
+	// between does not move it to the wrong backup
+	if (parts) return all.filter((s) => parts.has(s.id));
 	const ours = all.filter((s) => s.hostname === files.hostname);
 	const next = Math.min(
 		...ours.filter((s) => s.tags.includes('files') && at(s) > at(files)).map(at)
@@ -49,18 +58,29 @@ export function sameBackup(all: readonly ResticSnapshot[], filesId: string): Res
  */
 export function wholeBackupOf(
 	all: readonly ResticSnapshot[],
-	snapshot: ResticSnapshot
+	snapshot: ResticSnapshot,
+	known: { files: string | null; parts: (filesId: string) => ReadonlySet<string> | null } = {
+		files: null,
+		parts: () => null
+	}
 ): ResticSnapshot | null {
 	const at = (s: ResticSnapshot) => Date.parse(s.time);
-	const files = all
-		.filter(
-			(s) => s.hostname === snapshot.hostname && s.tags.includes('files') && at(s) <= at(snapshot)
-		)
-		.reduce<ResticSnapshot | null>((best, s) => (best && at(best) >= at(s) ? best : s), null);
+	const files = known.files
+		? (all.find((s) => s.id === known.files) ?? null)
+		: all
+				.filter(
+					(s) =>
+						s.hostname === snapshot.hostname && s.tags.includes('files') && at(s) <= at(snapshot)
+				)
+				.reduce<ResticSnapshot | null>((best, s) => (best && at(best) >= at(s) ? best : s), null);
 	if (!files) return null;
 	const same = (s: ResticSnapshot) =>
 		s.tags.length === snapshot.tags.length && snapshot.tags.every((t) => s.tags.includes(t));
-	return sameBackup(all, files.id).some((s) => same(s) && at(s) > at(snapshot)) ? null : files;
+	return sameBackup(all, files.id, known.parts(files.id)).some(
+		(s) => same(s) && at(s) > at(snapshot)
+	)
+		? null
+		: files;
 }
 
 const work: Record<RestoreKind, (ctx: RestoreContext, id: string) => Promise<void>> = {
@@ -124,7 +144,7 @@ async function place(o: Opened, item: Item): Promise<{ ok: true }> {
 		a: deps.agent ?? defaultAgent,
 		restic: agentOf(deps),
 		repo,
-		snapshots: sameBackup(all, run.snapshotId ?? ''),
+		snapshots: sameBackup(all, run.snapshotId ?? '', partsOf(run.snapshotId ?? '', db)),
 		actor: o.actor,
 		newerImages: item.newerImages ?? false,
 		stamp: releaseName(now()),

@@ -300,6 +300,26 @@ describe('what belongs to one backup', () => {
 		expect(sameBackup(snapshots, 'files2').map((s) => s.id)).toEqual(['stack2']);
 		expect(sameBackup(snapshots, 'gone')).toEqual([]);
 	});
+	// regression: matching by time gave a dump that ended after the next backup began to the wrong
+	// backup, and took another server's snapshot saved in between; the panel's record decides now
+	it('is what the panel recorded for that backup when it has the record', () => {
+		const late = [...snapshots, snap('late1', '2026-12-02T03:30:00Z', ['db', 'db:x'])];
+		expect(sameBackup(late, 'files1', new Set(['stack1', 'late1'])).map((s) => s.id)).toEqual([
+			'stack1',
+			'late1'
+		]);
+		expect(sameBackup(late, 'files2', new Set(['stack2'])).map((s) => s.id)).toEqual(['stack2']);
+		expect(
+			wholeBackupOf(
+				late,
+				late.find((s) => s.id === 'late1')!,
+				{
+					files: 'files1',
+					parts: () => new Set(['stack1', 'late1'])
+				}
+			)?.id
+		).toBe('files1');
+	});
 	// regression (user report): a Docker volume backup had no way back from its own menu
 	it('finds the file snapshot a Docker snapshot is put back through', () => {
 		const of = (id: string) =>

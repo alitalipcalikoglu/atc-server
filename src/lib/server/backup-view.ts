@@ -33,7 +33,9 @@ import {
 	resticStatus,
 	backupHooks,
 	type BackupPlan,
-	countClearableRuns
+	countClearableRuns,
+	filesOfParts,
+	partsOf
 } from '#lib/server/backups.js';
 import { nextRun, parseCron } from '#lib/server/cron.js';
 import {
@@ -308,9 +310,17 @@ export async function loadBackups(
 	const tags = filterTags[filter];
 	const snapshots = all?.value?.filter((s) => tags.every((t) => s.tags.includes(t))) ?? null;
 	const openedOf = snapshots ? openedCopies() : () => null;
+	// what the panel recorded of each Docker copy's backup, in one query for the whole list
+	const partsMemo = new Map<string, Set<string> | null>();
+	const filesOf = filesOfParts(
+		(snapshots ?? []).filter((s) => snapshotKind(s.tags).kind === 'docker').map((s) => s.id)
+	);
 	const wholeOf = (s: ResticSnapshot): SnapshotView['whole'] => {
 		if (snapshotKind(s.tags).kind !== 'docker') return null;
-		const files = wholeBackupOf(all?.value ?? [], s);
+		const files = wholeBackupOf(all?.value ?? [], s, {
+			files: filesOf.get(s.id) ?? null,
+			parts: (id) => partsMemo.get(id) ?? partsMemo.set(id, partsOf(id)).get(id)!
+		});
 		return files ? { id: files.id, shortId: files.shortId, opened: openedOf(files) } : null;
 	};
 	// "the last backup" is the newest whole backup wherever it sits in the history, never the window

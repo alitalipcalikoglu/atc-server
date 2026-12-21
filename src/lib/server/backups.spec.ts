@@ -49,6 +49,8 @@ import {
 	registerSchedules,
 	closeInterruptedRuns,
 	runBackup,
+	partsOf,
+	filesOfParts,
 	runCheck,
 	setPlan,
 	snapshotPanelDb,
@@ -515,6 +517,13 @@ describe('backups', () => {
 		]);
 		expect(runs[0].log).toMatch(/may not be consistent/);
 		expect(runs[3].error).toBe('docker shop/db');
+		// the parts know their backup: a restore takes them by that, not by the time they were saved
+		const files = runs[2].snapshotId!;
+		const parts = partsOf(files, db)!;
+		expect(parts.has(runs[0].snapshotId!)).toBe(true);
+		expect(parts.has(files)).toBe(false);
+		expect(filesOfParts([runs[0].snapshotId!], db).get(runs[0].snapshotId!)).toBe(files);
+		expect(partsOf('unknown', db)).toBeNull();
 		// retention left the older complete backups alone
 		expect(calls.some((c) => c.op === 'restic.forget')).toBe(false);
 		setPlan({ ...getPlan(db), includeDocker: false }, db);
@@ -1065,7 +1074,8 @@ describe('backups', () => {
 				"insert into backup_run (kind, trigger, status, started_at) values ('files','manual','ok','2026-01-01')"
 			)
 			.run();
-		files.filter((f) => f.startsWith('0012')).forEach(run);
+		// 0012 moves it; the later ones bring the table up to what the code reads
+		files.filter((f) => f >= '0012').forEach(run);
 		expect(listRepos(old)).toEqual([
 			{ id: 'main', name: 'restic', createdAt: '2026-01-01', scheduled: true, spec: repo }
 		]);

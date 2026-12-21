@@ -563,6 +563,8 @@ export const backupRun = sqliteTable(
 		startedAt: text('started_at').notNull(),
 		finishedAt: text('finished_at'),
 		snapshotId: text('snapshot_id'),
+		/** A part (files, a database, a stack…): the whole backup it was saved by. */
+		parentId: integer('parent_id'),
 		bytes: integer('bytes').notNull().default(0),
 		files: integer('files').notNull().default(0),
 		log: text('log').notNull().default(''),
@@ -570,7 +572,9 @@ export const backupRun = sqliteTable(
 	},
 	(t) => [
 		index('backup_run_started_idx').on(t.startedAt),
-		index('backup_run_kind_idx').on(t.kind, t.startedAt)
+		index('backup_run_kind_idx').on(t.kind, t.startedAt),
+		index('backup_run_snapshot_idx').on(t.snapshotId),
+		index('backup_run_parent_idx').on(t.parentId)
 	]
 );
 
