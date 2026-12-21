@@ -26,6 +26,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Düzeltilenler
 
 - 1.38.0'da Git hesabından eklenen uygulama ve sitelerin dağıtımı başlamadan reddediliyordu (indirme betiği ajanın bir argüman için izin verdiği uzunluğu aşıyordu). Hesaptan dağıtım kullanıyorsanız güncelleyin.
+- Git hesabından eklenen ve Git LFS kullanan depolarda kopyalama "smudge filter lfs failed" hatasıyla duruyordu. LFS dosyaları artık sunucudaki aynadan doğrudan kopyalanıyor.
 - Dayanıklılık düzeltmeleri; panelin beklenmedik anda kapanması, disk sorunu ya da yavaş yedek deposu gibi durumlarda verinin ve çalışan uygulamaların doğru kalması için hepsini almanız önerilir, güncelleyin:
   - Yedek sırasında durdurma süre sınırına takıldığında başka uygulama durdurulmuyor; sınır yüzünden yarıda kesilen yedek "tutarsız olabilir" olarak işaretleniyor ve eski yedekleri silen saklama kuralı o çalıştırmada uygulanmıyor.
   - Yedekten sonra yeniden başlatılamayan uygulama ve kapsayıcılar 1, 2, 5, 10, 30 dakika sonra, ardından saatte bir yeniden deneniyor; durum bir kez bildiriliyor, düzelince bildirim kapanıyor.

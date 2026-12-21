@@ -18,11 +18,20 @@ git submodule update --init --recursive || echo "!! submodules could not be fetc
 export const LFS_CHECK = `
 git -C "$1" grep -qI 'filter=lfs' "$2" -- .gitattributes '*/.gitattributes' 2>/dev/null && echo lfs || true
 `.trim();
-/** $1 = folder of the clone; submodules have files of their own. */
+/**
+ * $1 = folder of the clone; submodules have files of their own. A clone from an account's mirror
+ * finds the files in the mirror ($ATC_LFS_STORE): copied, with no transfer and no address to reach.
+ */
 export const LFS_SCRIPT = `
 cd "$1"
+unset GIT_LFS_SKIP_SMUDGE
 git lfs install --local >/dev/null
-git lfs pull || { echo "!! files in Git LFS could not be fetched: they stay as pointers"; exit 0; }
+if [ -n "\${ATC_LFS_STORE:-}" ] && [ -d "$ATC_LFS_STORE/objects" ]; then
+	mkdir -p .git/lfs && cp -R "$ATC_LFS_STORE/objects" .git/lfs/ && git lfs checkout \
+		|| { echo "!! files in Git LFS could not be taken from the mirror: they stay as pointers"; exit 0; }
+else
+	git lfs pull || { echo "!! files in Git LFS could not be fetched: they stay as pointers"; exit 0; }
+fi
 [ ! -f .gitmodules ] || git submodule foreach -q --recursive 'git lfs install --local >/dev/null; git lfs pull || true'
 `.trim();
 

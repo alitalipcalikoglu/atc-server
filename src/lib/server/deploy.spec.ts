@@ -586,7 +586,13 @@ describe('runDeploy', () => {
 		const clone = runs.find((r) => r.steps[0].name === 'clone')!;
 		expect(clone).toMatchObject({
 			user: 'app-shop',
-			env: { GIT_CONFIG_GLOBAL: '/srv/atc-git/shop/gitconfig' }
+			// regression: the clone smudged files in Git LFS through the mirror's address, which git-lfs
+			// refused; they are copied out of the mirror afterwards
+			env: {
+				GIT_CONFIG_GLOBAL: '/srv/atc-git/shop/gitconfig',
+				GIT_LFS_SKIP_SMUDGE: '1',
+				ATC_LFS_STORE: '/srv/atc-git/shop/repo.git/lfs'
+			}
 		});
 		expect(clone.steps[0].args).toContain('https://github.com/acme/shop.git');
 		expect(lines.join()).not.toContain(token);

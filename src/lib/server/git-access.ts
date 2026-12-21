@@ -170,7 +170,13 @@ export async function syncMirror(
 	const local = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 	if (await readyForLfs(agent, run, 'repo.git', `refs/heads/${branch}`, local, emit))
 		await run('mirror', [step('lfs', MIRROR_LFS_SCRIPT)], access.env);
-	return { GIT_CONFIG_GLOBAL: `${dir}/gitconfig`, GIT_TERMINAL_PROMPT: '0' };
+	return {
+		GIT_CONFIG_GLOBAL: `${dir}/gitconfig`,
+		GIT_TERMINAL_PROMPT: '0',
+		// the clone leaves the files in Git LFS as pointers: LFS_SCRIPT copies them out of the mirror
+		GIT_LFS_SKIP_SMUDGE: '1',
+		ATC_LFS_STORE: `${dir}/repo.git/lfs`
+	};
 }
 
 export async function removeMirror(id: string, agent: AgentLike): Promise<void> {
