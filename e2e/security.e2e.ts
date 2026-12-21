@@ -390,7 +390,9 @@ ownTest('installs fail2ban as a job, saves its settings, bans and unbans', async
 	await job.getByRole('button', { name: 'Kapat' }).click();
 
 	await expect(page.getByTestId('f2b-state')).toContainText('Çalışıyor');
-	await expect(page.getByTestId('jail-row').filter({ hasText: 'sshd' })).toContainText('1 şimdi · 12 toplam');
+	await expect(page.getByTestId('jail-row').filter({ hasText: 'sshd' })).toContainText(
+		'1 şimdi · 12 toplam'
+	);
 	await expect(page.getByTestId('fail2ban-install')).toHaveCount(0);
 
 	// regression: a reload that brings the same settings wiped what was being typed
