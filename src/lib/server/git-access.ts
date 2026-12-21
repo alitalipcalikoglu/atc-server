@@ -137,7 +137,10 @@ mv gitconfig.new gitconfig
  */
 export const MIRROR_LFS_SCRIPT = `
 umask 027
-git -C repo.git -c "lfs.url=$3/$1.git/info/lfs" lfs fetch "$3/$1.git" "refs/heads/$2" || echo "!! files in Git LFS could not be fetched"
+git -C repo.git -c "lfs.url=$3/$1.git/info/lfs" lfs fetch "$3/$1.git" "refs/heads/$2" || { echo "!! files in Git LFS could not be fetched"; exit 0; }
+# only the files of the branch's last commit stay; the versions before would pile up with each push
+keep=$(git -C repo.git lfs ls-files -l "refs/heads/$2") || exit 0
+find repo.git/lfs/objects -type f 2>/dev/null | while read -r f; do grep -q "^\${f##*/} " <<<"$keep" || rm -f "$f"; done
 `.trim();
 
 /**

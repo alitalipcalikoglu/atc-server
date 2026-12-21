@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ops } from '#lib/shared/agent/ops.js';
 import { ENV_FILE_SCRIPT } from './env-file.js';
@@ -29,6 +33,34 @@ describe('the scripts the panel runs as steps', () => {
 				]
 			});
 			expect(parsed.success, name).toBe(true);
+		}
+	});
+
+	// review item: the mirror kept every version of every file in Git LFS for ever
+	it('keeps in the mirror only the Git LFS files of the branch', () => {
+		const dir = mkdtempSync(join(tmpdir(), 'lfs-'));
+		try {
+			const bin = join(dir, 'bin');
+			mkdirSync(bin);
+			// git as the script sees it: the fetch works, the branch's last commit has one file
+			writeFileSync(
+				join(bin, 'git'),
+				'#!/bin/sh\ncase "$*" in *ls-files*) echo "aaa1 - big.bin";; esac\nexit 0\n'
+			);
+			chmodSync(join(bin, 'git'), 0o755);
+			const objects = join(dir, 'repo.git/lfs/objects/aa/a1');
+			mkdirSync(objects, { recursive: true });
+			writeFileSync(join(objects, 'aaa1'), 'now');
+			mkdirSync(join(dir, 'repo.git/lfs/objects/bb/b2'), { recursive: true });
+			writeFileSync(join(dir, 'repo.git/lfs/objects/bb/b2/bbb2'), 'before');
+			execFileSync('bash', ['-c', MIRROR_LFS_SCRIPT, 'lfs', 'o/r', 'main', 'https://h'], {
+				cwd: dir,
+				env: { PATH: `${bin}:/usr/bin:/bin` }
+			});
+			expect(existsSync(join(objects, 'aaa1'))).toBe(true);
+			expect(existsSync(join(dir, 'repo.git/lfs/objects/bb/b2/bbb2'))).toBe(false);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
 		}
 	});
 });

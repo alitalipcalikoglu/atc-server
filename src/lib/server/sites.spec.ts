@@ -13,7 +13,9 @@ import {
 	getSite,
 	listSites,
 	panelSite,
+	putSiteBack,
 	setSiteEnabled,
+	setSiteTls,
 	siteInput,
 	SiteError,
 	slugify,
@@ -210,5 +212,54 @@ describe('sites', () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+
+	// concurrency report, race B: a rollback after Caddy refused undid a change saved meanwhile
+	it('puts a site back only while it is still what the failed action wrote', () => {
+		const db = freshDb();
+		const before = createSite(
+			siteInput.parse({ name: 'Shop', domains: 'shop.test', kind: 'static' }),
+			db
+		);
+		vi.useFakeTimers({ now: new Date('2026-12-21T10:00:00Z'), toFake: ['Date'] });
+		const written = updateSite(
+			before.id,
+			siteInput.parse({ name: 'Shop 2', domains: 'shop.test', kind: 'static' }),
+			db
+		);
+		vi.setSystemTime(new Date('2026-12-21T10:00:01Z'));
+		updateSite(
+			before.id,
+			siteInput.parse({ name: 'Shop 3', domains: 'shop.test', kind: 'static' }),
+			db
+		);
+		vi.useRealTimers();
+		expect(putSiteBack(before.id, before, written, db)).toBe(false);
+		expect(getSite(before.id, db)?.name).toBe('Shop 3');
+		const now = getSite(before.id, db);
+		expect(putSiteBack(before.id, before, now, db)).toBe(true);
+		expect(getSite(before.id, db)?.name).toBe('Shop');
+		// after a delete: back, unless a site of that id was made meanwhile
+		deleteSite(before.id, db);
+		expect(putSiteBack(before.id, before, undefined, db)).toBe(true);
+		expect(getSite(before.id, db)?.name).toBe('Shop');
+	});
+
+	// concurrency report, race A: a failed first certificate turned HTTPS off for domains set meanwhile
+	it('turns HTTPS off after a failed certificate only for the domains it was asked for', () => {
+		const db = freshDb();
+		const row = createSite(
+			siteInput.parse({ name: 'Blog', domains: 'blog.test', kind: 'static' }),
+			db
+		);
+		updateSite(
+			row.id,
+			siteInput.parse({ name: 'Blog', domains: 'blog.example', kind: 'static' }),
+			db
+		);
+		expect(setSiteTls(row.id, 'none', db, row.domains)).toBe(false);
+		expect(getSite(row.id, db)?.tls).toBe('auto');
+		expect(setSiteTls(row.id, 'none', db, getSite(row.id, db)!.domains)).toBe(true);
+		expect(getSite(row.id, db)?.tls).toBe('none');
 	});
 });

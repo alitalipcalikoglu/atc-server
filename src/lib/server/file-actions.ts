@@ -292,13 +292,12 @@ export async function searchAction(event: RequestEvent) {
 			query: parsed.data.query,
 			limit: 200
 		});
-		const results = await Promise.all(
-			r.matches.map(async (path) => ({
-				path,
-				type: (await agent.call('fs.stat', { path }).catch(() => null))?.type ?? 'other'
-			}))
-		);
-		return { kind: 'search' as const, ok: true as const, results, truncated: r.truncated };
+		return {
+			kind: 'search' as const,
+			ok: true as const,
+			results: r.matches,
+			truncated: r.truncated
+		};
 	} catch (err) {
 		return { kind: 'search' as const, ok: false as const, error: errMessage(err) };
 	}

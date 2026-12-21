@@ -414,15 +414,18 @@ export function deleteDeployRows(ids: readonly number[], db: Db = getDb()): void
 
 /** Deletes the row and detaches sites that pointed at it (they keep their domains, disabled). */
 export function deleteAppRow(id: string, db: Db = getDb()): void {
-	db.update(site).set({ appId: null, enabled: false }).where(eq(site.appId, id)).run();
-	// a site may have the same id: its history is its own
-	db.delete(deploy)
-		.where(and(eq(deploy.targetKind, 'app'), eq(deploy.targetId, id)))
-		.run();
-	// the resource history went with the app row before it moved to the shared usage table
-	removeUsage('app', id, db);
-	removeRule('app', id, db);
-	db.delete(app).where(eq(app.id, id)).run();
+	// one transaction: a stop half way would leave sites detached from an app that is still listed
+	db.transaction(() => {
+		db.update(site).set({ appId: null, enabled: false }).where(eq(site.appId, id)).run();
+		// a site may have the same id: its history is its own
+		db.delete(deploy)
+			.where(and(eq(deploy.targetKind, 'app'), eq(deploy.targetId, id)))
+			.run();
+		// the resource history went with the app row before it moved to the shared usage table
+		removeUsage('app', id, db);
+		removeRule('app', id, db);
+		db.delete(app).where(eq(app.id, id)).run();
+	});
 }
 
 /** A deploy record without its log (lists ship these; the log comes by id when a dialog opens). */

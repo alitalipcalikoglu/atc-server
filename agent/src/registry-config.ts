@@ -147,8 +147,13 @@ export async function checkLogin(login: Login, get: Fetch): Promise<void> {
 	const host = Object.hasOwn(REGISTRIES, login.host) ? REGISTRIES[login.host] : login.host;
 	const url = `${originOf(host ?? login.host)}/v2/`;
 	const first = await get(url, {});
-	// a registry that asks for nothing takes any login: there is nothing to check
-	if (first.ok) return;
+	// a registry open to everyone may still check a login it is given: a refused one is reported
+	if (first.ok) {
+		const r = await get(url, { authorization: basic(login) });
+		if (r.status === 401 || r.status === 403)
+			throw new AgentError('forbidden', `the registry refused the login: HTTP ${r.status}`);
+		return;
+	}
 	const challenge = first.headers.get('www-authenticate');
 	if (first.status !== 401 || !challenge)
 		throw new AgentError('not_found', `no registry answers at ${login.host}: HTTP ${first.status}`);

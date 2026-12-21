@@ -2,6 +2,24 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.44.0] - 2026-12-21
+
+### Düzeltilenler
+
+- İmaj deposu hesaplarının giriş bilgileri, sunucuda tutuldukları açık hâlleriyle dosya yedeğine de giriyordu. Artık yedeğe girmiyor; panel geri yüklemeden sonra hesapları kendi şifreli kaydından yeniden yazıyor. Güncelleyin.
+- Herkese açık bir imaj deposu hesabı eklerken depo yanlış parolayı reddetse de hesap kabul ediliyordu. Artık giriş bilgileri depoya ayrıca soruluyor; reddedilen hesap kaydedilmiyor.
+- Git LFS kullanan uygulama ve sitelerin aynasında dosyaların bütün eski sürümleri birikiyordu. Artık her güncellemeden sonra yalnızca dalın son commit'inin dosyaları kalıyor.
+- Dosyalar penceresinde kök klasörden yapılan arama `/proc` ve `/sys` dahil bütün diski sonuna kadar tarıyor, ardından her sonuç için ayrıca bir istek yapıyordu. Artık bu klasörler atlanıyor, arama sınıra ulaşınca duruyor ve sonuçların türü aynı taramadan geliyor.
+- Eşzamanlılık düzeltmeleri:
+  - Bir sitenin ilk sertifikası alınamazsa, arada alan adları değiştirilmiş olsa bile sitenin HTTPS'i kapatılıyordu.
+  - Caddy bir değişikliği reddedince site eski hâline dönerken, o sırada kaydedilmiş başka bir değişikliği de geri alabiliyordu.
+  - Uygulama silerken ya da mağaza uygulaması kaldırırken panel tam o anda durursa yarım kayıt kalabiliyordu; artık kayıtlar tek seferde siliniyor.
+  - Kapsayıcıya bağlı sitelerde, yüklenemeyen bir adres değişikliği yüklenmiş sayılabiliyordu.
+
+### Değişenler
+
+- Sürüm imza anahtarları GitHub'da yalnızca sürüm etiketlerinin erişebildiği `release` ortamına taşınıyor. Bu sürüm, sunucuların zaten güvendiği yedek anahtarla imzalandı ve yeni bir yedek anahtar getiriyor; anahtar zinciri kopmuyor.
+
 ## [1.43.1] - 2026-12-21
 
 ### Değişenler

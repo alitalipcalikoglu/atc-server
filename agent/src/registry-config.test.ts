@@ -199,4 +199,15 @@ describe('with an account', () => {
 			code: 'forbidden'
 		});
 	});
+
+	// review item: a registry open to everyone took any login without a word
+	it('refuses a login an open registry turns down, and takes one it accepts', async () => {
+		const open = (accepts: boolean) => (_url: string, headers: Record<string, string>) =>
+			Promise.resolve(
+				new Response(null, { status: headers.authorization && !accepts ? 401 : 200 })
+			);
+		const host = { ...login, host: 'registry.example.com' };
+		await expect(checkLogin(host, open(false))).rejects.toMatchObject({ code: 'forbidden' });
+		await expect(checkLogin(host, open(true))).resolves.toBeUndefined();
+	});
 });

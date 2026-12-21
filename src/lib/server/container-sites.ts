@@ -114,14 +114,34 @@ export async function resolveContainerSites(): Promise<void> {
 	refreshAddresses(await listContainers(true));
 }
 
-let applied = true;
+/**
+ * Which address changes Caddy has: a count of changes and the count the last successful load
+ * covered. A flag would let a load that started before a change mark that change as loaded.
+ */
+export class LoadTracker {
+	#wanted = 0;
+	#loaded = 0;
+	changed(): void {
+		this.#wanted++;
+	}
+	get behind(): boolean {
+		return this.#loaded < this.#wanted;
+	}
+	/** Loads when behind; a failed load leaves it behind, so the next round tries again. */
+	async catchUp(load: () => Promise<unknown>): Promise<void> {
+		if (!this.behind) return;
+		const covers = this.#wanted;
+		await load();
+		this.#loaded = Math.max(this.#loaded, covers);
+	}
+}
+
+const tracker = new LoadTracker();
 /** Follows containers that moved, stopped or came back. A failed load is tried again next time. */
 export async function syncContainerSites(): Promise<void> {
 	if (!listSites().some((s) => s.kind === 'container')) return;
-	if (refreshAddresses(await listContainers(true))) applied = false;
-	if (applied) return;
-	await applyCaddy();
-	applied = true;
+	if (refreshAddresses(await listContainers(true))) tracker.changed();
+	await tracker.catchUp(() => applyCaddy());
 }
 
 /** Right after the panel itself changed containers; the regular round catches what fails here. */

@@ -4,6 +4,10 @@
 // new versions. A login never appears in an argument or an environment variable.
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import {
+	REGISTRY_ACCOUNTS_FILE,
+	REGISTRY_CONFIG_DIR
+} from '../../src/lib/shared/registry-paths.ts';
 
 export type RegistryAccount = { host: string; user: string; password: string };
 
@@ -16,8 +20,8 @@ export type AccountPaths = {
 	own: string;
 };
 const PATHS: AccountPaths = {
-	file: '/etc/atc-server/registry-accounts.json',
-	configDir: '/etc/atc-server/docker',
+	file: REGISTRY_ACCOUNTS_FILE,
+	configDir: REGISTRY_CONFIG_DIR,
 	own: `${process.env.HOME ?? '/root'}/.docker`
 };
 

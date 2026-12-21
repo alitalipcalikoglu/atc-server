@@ -2,6 +2,7 @@
 // every chosen repository (backup-repos.ts), retention per tag group and a weekly check. Runs are
 // recorded in `backup_run`. All of it happens in background jobs without a time limit; the agent runs
 // restic as a low-priority worker. Under ATC_E2E_FAKE_STATS=1 backup-fake.ts stands in for the agent.
+import { REGISTRY_ACCOUNTS_FILE, REGISTRY_CONFIG_DIR } from '#lib/shared/registry-paths.js';
 import { MANIFEST_FILE, MANIFEST_MAX, MANIFEST_TAG, manifestText } from '#lib/backup-manifest.js';
 import { and, desc, eq, inArray, isNotNull, isNull, like, ne, notInArray, or } from 'drizzle-orm';
 import { agent } from '#lib/server/agent/client.js';
@@ -131,6 +132,9 @@ export function filesSelection(
 		`${config.DATA_DIR}/dumps`,
 		`${config.DATA_DIR}/restores`,
 		`${config.DATA_DIR}/restore-view`,
+		// registry logins in the clear: the panel keeps them encrypted and hands them over again
+		REGISTRY_ACCOUNTS_FILE,
+		REGISTRY_CONFIG_DIR,
 		// a restore in place is running: what it set aside is not part of the server
 		...[APPS_DIR, SITES_DIR, `${config.DATA_DIR}/stacks`].flatMap((dir) => [
 			`${dir}/*${RESTORING}*`,

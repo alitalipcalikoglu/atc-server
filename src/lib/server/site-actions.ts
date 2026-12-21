@@ -10,8 +10,6 @@ import { handOver, runningJob, startJob } from '#lib/server/jobs.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { getDb } from '#lib/server/db/index.js';
-import { site } from '#lib/server/db/schema.js';
 import { parseForm } from '#lib/server/forms.js';
 import { firstCerts, removeUnusedCerts, renewCert, tlsDomains } from '#lib/server/certs.js';
 import { invalid as refused, startAudited, type Outcome } from '#lib/server/action-kit.js';
@@ -26,6 +24,7 @@ import {
 	applyCaddy,
 	createSite,
 	deleteSite,
+	putSiteBack,
 	getSite,
 	parseDomains,
 	setSiteEnabled,
@@ -33,8 +32,7 @@ import {
 	siteInput,
 	SiteError,
 	slugSchema,
-	updateSite,
-	type SiteRow
+	updateSite
 } from '#lib/server/sites.js';
 import { checkContainer, probeSite, resolveContainerSites } from '#lib/server/container-sites.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -81,16 +79,6 @@ function fieldFailure(kind: string, err: SiteError): SiteOutcome {
 			? m.sites_error_domain_taken({ domains: err.message })
 			: (fieldMessage[err.field]?.() ?? err.message);
 	return { kind, ok: false, error: message, fieldErrors: { [err.field]: message } };
-}
-
-/** Puts a row back exactly as it was (or removes it when there was none). */
-function restoreSite(id: string, previous: SiteRow | undefined): void {
-	if (!previous) return deleteSite(id);
-	getDb()
-		.insert(site)
-		.values(previous)
-		.onConflictDoUpdate({ target: site.id, set: previous })
-		.run();
 }
 
 async function readSiteForm(event: RequestEvent, kind: string) {
@@ -173,7 +161,7 @@ export async function createSiteAction(event: RequestEvent): Promise<SiteOutcome
 			if (row.kind === 'container') await resolveContainerSites();
 			await applyCaddy();
 		} catch (err) {
-			restoreSite(id, undefined);
+			putSiteBack(id, undefined, row);
 			throw err;
 		}
 		// asked for in the dialog: each domain is pointed here; one that cannot be is reported, the
@@ -235,7 +223,7 @@ export async function updateSiteAction(event: RequestEvent): Promise<SiteOutcome
 			if (row.kind === 'container') await resolveContainerSites();
 			await applyCaddy();
 		} catch (err) {
-			restoreSite(id.data, previous);
+			putSiteBack(id.data, previous, row);
 			throw err;
 		}
 		return { warning: await containerWarning(id.data) };
@@ -254,10 +242,11 @@ export async function toggleSiteAction(event: RequestEvent): Promise<SiteOutcome
 	if (!previous) return invalid('toggle');
 	return guarded(event, enabled === '1' ? 'enable' : 'disable', id, async () => {
 		setSiteEnabled(id, enabled === '1');
+		const written = getSite(id);
 		try {
 			await applyCaddy();
 		} catch (err) {
-			restoreSite(id, previous);
+			putSiteBack(id, previous, written);
 			throw err;
 		}
 	});
@@ -277,11 +266,12 @@ export async function httpsAction(event: RequestEvent): Promise<SiteOutcome> {
 	if (!previous || (on && !previous.enabled)) return invalid('https');
 	return guarded(event, on ? 'https_on' : 'https_off', id, async () => {
 		setSiteTls(id, on ? 'auto' : 'none');
+		const written = getSite(id);
 		try {
 			await applyCaddy();
 			return on ? { jobId: firstCerts(previous).id } : undefined;
 		} catch (err) {
-			restoreSite(id, previous);
+			putSiteBack(id, previous, written);
 			throw err;
 		}
 	});
@@ -313,7 +303,8 @@ export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome
 					try {
 						await applyCaddy();
 					} catch (err) {
-						restoreSite(previous.id, previous);
+						// put back unless a site of that name was made meanwhile
+						putSiteBack(previous.id, previous, undefined);
 						throw err;
 					}
 					await dropHook('site', previous.id, siteSource(previous));

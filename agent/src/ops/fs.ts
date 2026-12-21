@@ -662,12 +662,34 @@ defineOp('fs.du', async ({ path, files }) => {
 	return { bytes, files: f.stdout.length };
 });
 
-defineOp('fs.search', async ({ path, query, limit }) => {
-	const r = await exec(
-		'find',
-		[path, '-iname', `*${query.replace(/[*?[\]]/g, '\\$&')}*`, '-not', '-path', '*/node_modules/*'],
-		{ timeoutMs: 120_000, worker: true, maxOutputBytes: 64 * 1024 * 1024, okCodes: [0, 1] }
-	);
-	const all = r.stdout.split('\n').filter(Boolean);
+/**
+ * The kernel's own trees (endless, and every read of them costs) and module folders are left out;
+ * the search stops once one more than the limit is found, with each match's type from the same
+ * walk. $1 = folder, $2 = name pattern, $3 = how many lines to take.
+ */
+export const SEARCH_SCRIPT = `find "$1" \\( -path /proc -o -path /sys -o -path /dev -o -path /run -o -name node_modules \\) -prune -o -iname "$2" -printf '%y %p\\n' 2>/dev/null | head -n "$3"`;
+const SEARCH_TYPES: Record<string, 'file' | 'dir' | 'symlink'> = {
+	f: 'file',
+	d: 'dir',
+	l: 'symlink'
+};
+
+/** `f /srv/x` lines of SEARCH_SCRIPT as entries; the folder itself is not a match. */
+export function searchMatches(out: string, root: string, limit: number) {
+	const all = out
+		.split('\n')
+		.filter((l) => l.length > 2 && l.slice(2) !== root)
+		.map((l) => ({ path: l.slice(2), type: SEARCH_TYPES[l.charAt(0)] ?? ('other' as const) }));
 	return { matches: all.slice(0, limit), truncated: all.length > limit };
+}
+
+defineOp('fs.search', async ({ path, query, limit }) => {
+	const pattern = `*${query.replace(/[*?[\]\\]/g, '\\$&')}*`;
+	const r = await exec('sh', ['-c', SEARCH_SCRIPT, 'search', path, pattern, String(limit + 2)], {
+		timeoutMs: 120_000,
+		worker: true,
+		maxOutputBytes: 4 * 1024 * 1024,
+		okCodes: [0, 1, 141]
+	});
+	return searchMatches(r.stdout, path, limit);
 });

@@ -5,6 +5,7 @@ import { containerRef, webPorts } from '#lib/docker.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
 import { createDb, runMigrations } from './db/index.js';
 import {
+	LoadTracker,
 	containerAddress,
 	linkedSites,
 	probeSite,
@@ -167,5 +168,22 @@ describe('the first answer of a new site', () => {
 		});
 		await new Promise((r) => server.close(r));
 		expect(await probeSite(address, ['shop.test'], true)).toEqual({ kind: 'silent' });
+	});
+});
+
+// concurrency report, race G: a load that began before a change marked it as loaded once it ended
+describe('which container address changes Caddy has', () => {
+	it('stays behind for a change whose own load failed, though an older load ended later', async () => {
+		const t = new LoadTracker();
+		t.changed();
+		let finish = () => {};
+		const first = t.catchUp(() => new Promise<void>((done) => (finish = done)));
+		t.changed();
+		await expect(t.catchUp(() => Promise.reject(new Error('caddy refused')))).rejects.toThrow();
+		finish();
+		await first;
+		expect(t.behind).toBe(true);
+		await t.catchUp(() => Promise.resolve());
+		expect(t.behind).toBe(false);
 	});
 });

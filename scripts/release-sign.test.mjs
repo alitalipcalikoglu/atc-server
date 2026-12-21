@@ -203,3 +203,12 @@ test('the release workflow never replaces the files of a published release', () 
 	assert.doesNotMatch(flow, /--clobber/);
 	assert.doesNotMatch(flow, /gh release upload/);
 });
+
+// review item: the keys were repository secrets, readable by a workflow on any branch
+test('the release job reads the keys from the release environment, and the key script writes there', () => {
+	const flow = readFileSync(join(root, '.github/workflows/release.yml'), 'utf8');
+	assert.match(flow, /\n {4}environment: release\n/);
+	const keys = readFileSync(join(root, 'scripts/release-key.mjs'), 'utf8');
+	assert.match(keys, /'secret', 'set', slot, '--env', env/);
+	assert.match(keys, /: 'release';/);
+});

@@ -400,6 +400,10 @@ describe('backups', () => {
 		]);
 		expect(sel.exclude).toContain('/var/lib/atc-test/panel.db');
 		expect(sel.exclude).toContain('*.log');
+		// review item: registry logins are kept in the clear by the agent; the panel's copy is encrypted
+		expect(sel.exclude).toEqual(
+			expect.arrayContaining(['/etc/atc-server/registry-accounts.json', '/etc/atc-server/docker'])
+		);
 		const row = {
 			id: 'db1',
 			name: 'shop',

@@ -1,6 +1,7 @@
 // The release signing keys (scripts/lib/release-keys.mjs). A private half goes straight from memory
-// to a GitHub Actions secret of the repository (through gh's standard input, never a file, an
-// argument or the output); the public halves are written to install/release-signing.pub, which every
+// to a secret of the repository's `release` environment, which only version tags may use (through
+// gh's standard input, never a file, an argument or the output); a repository secret of the same
+// name, left from before, is deleted; the public halves are written to install/release-signing.pub, which every
 // release carries, into install.sh, which a first installation checks with, and into README.md and
 // docs/KURULUM.md, which an administrator checks install.sh itself with.
 //   GH_TOKEN=… node scripts/release-key.mjs --init       the first active and next keys
@@ -26,23 +27,30 @@ const DOCS = ['README.md', 'docs/KURULUM.md'];
 const args = process.argv.slice(2);
 const at = args.indexOf('--repo');
 const repo = at >= 0 ? args[at + 1] : 'alitalipcalikoglu/atc-server';
+const envAt = args.indexOf('--env');
+/** The GitHub environment that holds the keys (RELEASE_ENVIRONMENT in release.yml). */
+const env = envAt >= 0 ? args[envAt + 1] : 'release';
 const mode = ['--init', '--add-next', '--rotate'].find((m) => args.includes(m));
 if (!mode) {
-	console.error('usage: release-key.mjs --init | --add-next | --rotate [--repo owner/name]');
+	console.error(
+		'usage: release-key.mjs --init | --add-next | --rotate [--repo owner/name] [--env release]'
+	);
 	process.exit(2);
 }
 
 /** A new key; its private half set as the secret `slot`. Returns the allowed-signers line. */
 function newKey(slot) {
 	const { privateKey, publicKey } = ed25519KeyPair();
-	const gh = spawnSync('gh', ['secret', 'set', slot, '--repo', repo], {
+	const gh = spawnSync('gh', ['secret', 'set', slot, '--env', env, '--repo', repo], {
 		input: privateKey,
 		stdio: ['pipe', 'ignore', 'inherit']
 	});
 	if (gh.status !== 0) {
-		console.error(`gh secret set ${slot} failed; nothing written`);
+		console.error(`gh secret set ${slot} --env ${env} failed; nothing written`);
 		process.exit(1);
 	}
+	// the key this slot held before, if it was a repository secret: every workflow could read that
+	spawnSync('gh', ['secret', 'delete', slot, '--repo', repo], { stdio: 'ignore' });
 	return allowedSigner(publicKey);
 }
 

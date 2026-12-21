@@ -199,13 +199,13 @@ Olasılık ölçeği: D = düşük, O = orta. "Bu çalışmada" sütunu, 2026-12
 
 | # | Yer | Ne olabilir | Neden şimdilik bırakıldı | Önerilen çözüm |
 |---|---|---|---|---|
-| A | İlk sertifika başarısız olunca sitenin TLS'ini kapatma (`certs.ts`) | Arada kullanıcının yaptığı site düzenlemesi ezilebilir | Sertifika hatası ile o saniyelerde düzenleme bir arada nadir | Yalnızca `tls` alanını güncellemek (tüm satırı değil) |
-| B | Caddy hatasında sitenin eski hâline döndürülmesi (`restoreSite`) | Sıra beklerken yapılan başka bir düzenleme ezilebilir | Caddy reddi zaten nadir | Sürüm numaralı satır güncellemesi (iyimser kilit) |
+| A | İlk sertifika başarısız olunca sitenin TLS'ini kapatma (`certs.ts`) | Arada değiştirilen alan adlarının HTTPS'i kapanabilirdi | **Kapandı (1.44.0):** HTTPS yalnızca istenen alan adları hâlâ aynıysa kapatılıyor | — |
+| B | Caddy hatasında sitenin eski hâline döndürülmesi (`putSiteBack`) | Sıra beklerken yapılan başka bir düzenleme ezilebilirdi | **Kapandı (1.44.0):** satır, yalnızca hâlâ başarısız işlemin yazdığı hâldeyse (`updatedAt`) geri alınıyor | — |
 | C | Docker sayfasından kapsayıcı işlemi ile aynı kapsayıcının yığın işlemi | Biri ötekinin yaptığını bozabilir | **Kapandı (1.29.0):** ajan kaynak kilidi, ikinci komutu "meşgul" diye reddediyor | — |
 | D | Ajan tarafında aynı servise ya da pm2 uygulamasına iki işlem | Son gelen kazanırdı | **Kapandı (1.29.0):** aynı kilit | — |
 | E | Dosya düzenleyicide aynı dosyayı iki sekmede kaydetme | Son kaydeden kazanır | Atomik yazma (geçici dosya + yeniden adlandırma) dosyanın bozulmasını önlüyor | Kaydederken beklenen özet (hash) gönderip çakışmayı bildirmek |
-| F | Mağaza kaldırma ve uygulama silmede çok adımlı veritabanı işi transaction dışında | Tam o anda panel çökerse yarım kayıt kalabilir | Çökme anına denk gelmesi gerekir | İlgili satırları tek transaction'da silmek |
-| G | Kapsayıcı siteleri eşleme bayrağı (`container-sites.ts`) | Eski bir uygulama en son bitip yeni değişikliği "uygulandı" sayabilir | 5 sn sonra kendini düzeltiyor | Bayrak yerine sürüm sayacı |
+| F | Mağaza kaldırma ve uygulama silmede çok adımlı veritabanı işi | Panel tam o anda durursa yarım kayıt kalabilirdi | **Kapandı (1.44.0):** ilgili satırlar tek transaction'da siliniyor | — |
+| G | Kapsayıcı siteleri eşleme bayrağı (`container-sites.ts`) | Eski bir yükleme yeni değişikliği "uygulandı" sayabilirdi | **Kapandı (1.44.0):** bayrak yerine değişiklik sayacı (`LoadTracker`) | — |
 
 ## 6. İstek içinde uzun bekleyen işlemler
 

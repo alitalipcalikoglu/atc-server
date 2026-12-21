@@ -563,11 +563,13 @@ export function updateInstall(
 export function removeInstall(row: InstallRow, removeData: boolean, db: Db = getDb()): Job {
 	return deleteStack(getStack(row.stack), removeData, {
 		removed: async () => {
-			if (row.siteId && getSite(row.siteId, db)) {
-				deleteSite(row.siteId, db);
-				await applyCaddy();
-			}
-			db.delete(storeInstall).where(eq(storeInstall.stack, row.stack)).run();
+			// the site and the store record go together: a stop between them would leave a record
+			// whose site is gone, or a site whose app is gone
+			db.transaction(() => {
+				if (row.siteId && getSite(row.siteId, db)) deleteSite(row.siteId, db);
+				db.delete(storeInstall).where(eq(storeInstall.stack, row.stack)).run();
+			});
+			if (row.siteId) await applyCaddy();
 		}
 	});
 }

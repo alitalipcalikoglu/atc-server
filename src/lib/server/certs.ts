@@ -114,9 +114,11 @@ export function firstCerts(row: Pick<SiteRow, 'id' | 'domains'>): Job {
 					else await askCert(domain, emit);
 				}
 			} catch (e) {
-				setSiteTls(row.id, 'none');
-				await applyCaddy();
-				emit('HTTPS is off again; the site stays reachable over http');
+				// only for the names it was asked for: domains changed meanwhile keep what was chosen
+				if (setSiteTls(row.id, 'none', undefined, row.domains)) {
+					await applyCaddy();
+					emit('HTTPS is off again; the site stays reachable over http');
+				}
 				throw e;
 			}
 			return { ok: true };

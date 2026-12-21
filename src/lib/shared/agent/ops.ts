@@ -1034,7 +1034,12 @@ export const ops = {
 				limit: z.number().int().min(1).max(1000).default(200)
 			})
 			.strict(),
-		result: z.object({ matches: z.array(z.string()), truncated: z.boolean() })
+		result: z.object({
+			matches: z.array(
+				z.object({ path: z.string(), type: z.enum(['file', 'dir', 'symlink', 'other']) })
+			),
+			truncated: z.boolean()
+		})
 	},
 	// ---- docker (Engine API over /var/run/docker.sock; root-only, never exposed to users) ---------
 	'docker.status': {

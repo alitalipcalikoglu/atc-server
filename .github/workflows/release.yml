@@ -1,6 +1,6 @@
 # A pushed version tag becomes a GitHub release: the archive and install.sh are published here, each
-# with its SHA-256 and signed with the release key, which lives only in this repository's secrets
-# (RELEASE_SIGNING_KEY, made by scripts/release-key.mjs). install.sh and the panel's self-update
+# with its SHA-256 and signed with the release key, which lives only in the secrets of this
+# repository's `release` environment, open to version tags alone (made by scripts/release-key.mjs). install.sh and the panel's self-update
 # install nothing without both. Only a commit of main whose CI run passed in full is signed: a tag on
 # anything else stops here.
 name: release
@@ -16,6 +16,9 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-24.04
+    # the signing keys are secrets of this environment; its rule lets only `v*` tags in, so a
+    # workflow on any branch cannot read them
+    environment: release
     # the CI run of the commit may still be going when the tag arrives
     timeout-minutes: 100
     steps:

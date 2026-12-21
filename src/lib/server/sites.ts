@@ -7,7 +7,7 @@ import { certFilesForCaddy, ensureWildcards } from '#lib/server/dns/wildcard.js'
 import { uploadedFor, uploadedForCaddy } from '#lib/server/uploaded-certs.js';
 import { trustedRanges } from '#lib/server/trusted-proxies.js';
 import { panelRouting, panelTwin } from '#lib/server/panel-routing.js';
-import { asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
 import { APP_TARGET, siteRules } from '#lib/server/site-rules.js';
@@ -278,8 +278,39 @@ export function setSiteEnabled(id: string, enabled: boolean, db: Db = getDb()): 
 		.run();
 }
 
-export function setSiteTls(id: string, tls: SiteRow['tls'], db: Db = getDb()): void {
-	db.update(site).set({ tls, updatedAt: new Date().toISOString() }).where(eq(site.id, id)).run();
+/**
+ * Sets the HTTPS mode; with `onlyFor` only while the site still has those domains (as stored):
+ * a change made meanwhile is not undone. Whether the row was changed.
+ */
+export function setSiteTls(
+	id: string,
+	tls: SiteRow['tls'],
+	db: Db = getDb(),
+	onlyFor?: string
+): boolean {
+	const where =
+		onlyFor === undefined ? eq(site.id, id) : and(eq(site.id, id), eq(site.domains, onlyFor));
+	return (
+		db.update(site).set({ tls, updatedAt: new Date().toISOString() }).where(where).run().changes > 0
+	);
+}
+
+/**
+ * Puts a row back exactly as it was (or removes it when there was none), but only while it is
+ * still what the failed action wrote (`written`; undefined after a delete): a change saved while
+ * Caddy was busy is not undone. Whether it was put back.
+ */
+export function putSiteBack(
+	id: string,
+	previous: SiteRow | undefined,
+	written: SiteRow | undefined,
+	db: Db = getDb()
+): boolean {
+	if (getSite(id, db)?.updatedAt !== written?.updatedAt) return false;
+	if (!previous) deleteSite(id, db);
+	else
+		db.insert(site).values(previous).onConflictDoUpdate({ target: site.id, set: previous }).run();
+	return true;
 }
 
 export function deleteSite(id: string, db: Db = getDb()): void {

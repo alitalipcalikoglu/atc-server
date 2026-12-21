@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { createDb, runMigrations } from './db/index.js';
 import {
@@ -102,6 +103,13 @@ describe('apps', () => {
 			siteInput.parse({ name: 'Shop', domains: 'shop.test', kind: 'app', appId: 'shop' }),
 			db
 		);
+		// concurrency report, race F: a stop half way left the site detached from an app still listed
+		db.run(
+			sql`CREATE TRIGGER keep_app BEFORE DELETE ON app BEGIN SELECT RAISE(ABORT, 'stop'); END`
+		);
+		expect(() => deleteAppRow('shop', db)).toThrow('stop');
+		expect(listSites(db)[0]).toMatchObject({ appId: 'shop', enabled: true });
+		db.run(sql`DROP TRIGGER keep_app`);
 		deleteAppRow('shop', db);
 		expect(listApps(db).map((r) => r.id)).toEqual(['shop-2']);
 		expect(listSites(db)[0]).toMatchObject({ appId: null, enabled: false });

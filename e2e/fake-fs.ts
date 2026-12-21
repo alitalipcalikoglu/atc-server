@@ -275,7 +275,11 @@ export function handleFs(op: string, p: P, emit: Emit): unknown {
 			const all = [...tree.keys()].filter(
 				(k) => k !== path && under(path, k) && nameOf(k).toLowerCase().includes(q)
 			);
-			return { matches: all.slice(0, limit), truncated: all.length > limit };
+			const matches = all.slice(0, limit).map((k) => {
+				const type = tree.get(k)?.type;
+				return { path: k, type: type === 'file' || type === 'dir' ? type : 'other' };
+			});
+			return { matches, truncated: all.length > limit };
 		}
 		default:
 			throw new FsFail('unknown_op', `unknown op ${op}`);

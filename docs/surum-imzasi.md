@@ -17,7 +17,7 @@ Paketi GitHub Actions oluşturur ve imzalar (`.github/workflows/release.yml`). B
 4. Paketi oluşturur, SHA-256 özetini yazar ve etkin anahtarla imzalar.
 5. İmzayı depodaki açık anahtar listesiyle doğrular ve sürümü yayınlar.
 
-Özel anahtarlar yalnızca deponun GitHub Actions gizli değerlerinde durur. Hiçbir dosyaya ya da bilgisayara yazılmaz.
+Özel anahtarlar yalnızca deponun `release` adlı GitHub ortamının (environment) gizli değerlerinde durur. Bu ortama yalnızca `v*` sürüm etiketleri girebilir; başka bir dalda çalışan bir iş akışı anahtarları okuyamaz. Anahtarlar hiçbir dosyaya ya da bilgisayara yazılmaz.
 
 ## Anahtar listesi
 
@@ -46,7 +46,7 @@ GH_TOKEN=… node scripts/release-key.mjs --rotate
 Bu komut:
 
 - yedek anahtarı etkin yapar;
-- yeni bir yedek anahtar oluşturur ve özel yarısını, emekliye ayrılan anahtarın gizli değerinin üzerine yazar;
+- yeni bir yedek anahtar oluşturur ve özel yarısını `release` ortamında, emekliye ayrılan anahtarın gizli değerinin adıyla yazar; aynı adda bir depo gizli değeri kaldıysa siler;
 - emekliye ayrılan anahtarı listeden çıkarır;
 - `install/release-signing.pub` ile `install.sh`'i günceller.
 
