@@ -121,9 +121,15 @@ jobs:
 
   # backups and restores, the panel's own and the panel's code against the agent, restic, Docker
   # and a PostgreSQL
+  # the real tests on two machines side by side (about 6 minutes each, 12 on one): `versions` takes
+  # the database versions and the backup scripts, `apps` every other real test, new ones included
   data:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [versions, apps]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -136,17 +142,23 @@ jobs:
       - name: Health
         run: bash scripts/wait-health.sh
       - name: Backup and restore check
+        if: matrix.part == 'versions'
         run: |
           sudo "$(command -v node)" scripts/backup.mjs
           archive=$(sudo sh -c 'ls -1t /var/backups/atc-server/atc-*.tar.gz' | head -1)
           sudo "$(command -v node)" scripts/restore.mjs "$archive" --verify
       # a real restore: data changed after the backup comes back, the panel restarts healthy
       - name: Real restore
+        if: matrix.part == 'versions'
         run: sudo "$(command -v node)" scripts/restore-check.mjs
       - name: Real backup and restore of files, volumes and databases
         run: |
           npx @inlang/paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide
-          sudo env PATH="$PATH" npm run test:real
+          if [ "${{ matrix.part }}" = versions ]; then
+            sudo env PATH="$PATH" npm run test:real -- e2e-real/database-version e2e-real/backup-restore
+          else
+            sudo env PATH="$PATH" npm run test:real -- --exclude 'e2e-real/database-version*' --exclude 'e2e-real/backup-restore*'
+          fi
 
   load:
     runs-on: ubuntu-24.04

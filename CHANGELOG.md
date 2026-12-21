@@ -23,6 +23,10 @@ Bu sürüm, daha çok projenin değiştirilmeden kurulabilmesini sağlar.
 - Depo adresinde bağlantı noktası yazılabiliyor (ör. `https://git.example.com:8443/ekip/proje.git`).
 - Önceki sürüme dönünce o sürümün kendi kök klasörü kullanılıyor; ayarı sonradan değiştirmiş olmanız geri dönüşü bozmuyor.
 
+### İç
+
+- GitHub'daki gerçek yedek testleri iki paralel makinede koşuyor (veritabanı sürümleri ayrı, öteki gerçek testler ayrı); yayın başına beş-altı dakika kısa.
+
 ## [1.37.0] - 2026-12-21
 
 Bu sürüm, bir sunucuyu başka bir sunucuya taşımayı ve paneli temiz biçimde kaldırmayı sağlar.
