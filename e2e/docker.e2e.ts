@@ -334,7 +334,7 @@ ownTest(
 		await page.goto('/docker?tab=settings');
 		await expect(page.getByTestId('daemon-status')).toContainText('Çalışıyor');
 		await expect(page.getByText('29.10.2')).toBeVisible();
-		await expect(page.getByText('1.57')).toBeVisible();
+		await expect(page.getByText('1.57', { exact: true })).toBeVisible();
 		await expectNoOverflow(page);
 
 		// the page header carries no prune button; the settings card does

@@ -28,6 +28,7 @@ const steps: Step[] = [
 	['fs.mkdir', { path: '@/a/one.txt/sub' }],
 	['fs.stat', { path: '@/a/one.txt' }, ['name', 'type', 'size', 'mode', 'target']],
 	['fs.stat', { path: '@/none' }],
+	['fs.sync', { paths: ['@/a', '@/none'] }, ['ok']],
 	['fs.read', { path: '@/a/one.txt' }, ['size', 'content', 'encoding', 'truncated', 'binary']],
 	['fs.read', { path: '@/a/one.txt', maxBytes: 2 }, ['size', 'content', 'truncated']],
 	['fs.read', { path: '@/a' }],

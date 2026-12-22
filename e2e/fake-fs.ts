@@ -174,6 +174,9 @@ export function handleFs(op: string, p: P, emit: Emit): unknown {
 				version: nodeVersion(node)
 			};
 		}
+		// its files are in memory only: nothing to write out
+		case 'fs.sync':
+			return { ok: true };
 		case 'fs.mkdir':
 			mkdirs(str(p.path));
 			return { ok: true };
