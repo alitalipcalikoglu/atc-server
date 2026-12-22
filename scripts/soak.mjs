@@ -16,6 +16,7 @@
 // run and removed after it; never on a real server, where the setup wizard would be skipped.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { PROXY_HEADER, proxyToken } from '../server/client-address.mjs';
+import { floorGrowth } from './lib/heap-floor.mjs';
 import {
 	appendFileSync,
 	mkdtempSync,
@@ -635,9 +636,13 @@ for (const k of ['panel', 'agent']) {
 	if (fds > GROWTH_FDS) problem('budget', 'fd-growth', `${k} file descriptors grew by ${fds}`);
 }
 // the agent's heap: growth here is a leak whatever the RSS does
-const heapGrow = med(late, 'agentHeap') - med(early, 'agentHeap');
+const heapGrow = floorGrowth(samples.map((r) => r.agentHeap));
 if (Number.isFinite(heapGrow) && heapGrow > GROWTH_MB / 2)
-	problem('budget', 'heap-growth', `agent heap grew ${heapGrow.toFixed(1)} MB after the warm-up`);
+	problem(
+		'budget',
+		'heap-growth',
+		`floor of the agent heap rose ${heapGrow.toFixed(1)} MB after the first minute`
+	);
 const p95 = pct(
 	samples.map((r) => r.p95),
 	95
