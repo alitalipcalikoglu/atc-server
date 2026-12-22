@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { act } from '#lib/action-url.js';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import RepoIcon from '@lucide/svelte/icons/folder-git-2';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';

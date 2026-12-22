@@ -1,6 +1,7 @@
 // Pure helpers for the Docker pages: state tones, port and image formatting, dialog states.
 import type { Tone } from '#lib/components/app/tone.js';
 import { track } from '#lib/loading.svelte.js';
+import * as m from '#lib/paraglide/messages.js';
 
 /** `name[:tag]` or `host[:port]/path[:tag][@digest]`, no spaces or shell characters. */
 export const IMAGE_REF = /^[a-z0-9][A-Za-z0-9_.:/@-]{0,199}$/;
@@ -53,9 +54,10 @@ export async function requestVolume(
 		);
 		if (res.ok) return { ok: true };
 		const body = (await res.json().catch(() => ({}))) as { message?: string };
-		return { ok: false, message: body.message ?? String(res.status) };
-	} catch (e) {
-		return { ok: false, message: e instanceof Error ? e.message : 'failed' };
+		return { ok: false, message: body.message ?? m.form_failed() };
+	} catch {
+		// the browser's own words ("Failed to fetch") are in its language, not the panel's (review)
+		return { ok: false, message: m.form_send_failed() };
 	}
 }
 

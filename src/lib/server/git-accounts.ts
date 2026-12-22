@@ -1,6 +1,7 @@
 // Accounts on Git servers: rows in `git_account` with the token encrypted at rest. The token is used only for
 // API calls (account check, repository and branch lists) and for cloning the apps picked from the
 // account (git-access.ts). Device-flow sessions live in memory while the user authorises on github.com.
+import { keepNewest } from '#lib/server/cache.js';
 import { asc, eq } from 'drizzle-orm';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -147,7 +148,9 @@ export async function accountRepos(
 	const hit = repoCache.get(row.id);
 	if (!opts.force && hit && Date.now() - hit.at < LIST_TTL_MS) return hit.repos;
 	const repos = await host.listRepos(hostRef(row));
+	repoCache.delete(row.id);
 	repoCache.set(row.id, { at: Date.now(), repos });
+	keepNewest(repoCache, 200);
 	return repos;
 }
 const branchCache = new Map<string, { at: number; branches: gh.GhBranch[] }>();
@@ -165,7 +168,9 @@ export async function accountBranches(
 	const hit = branchCache.get(key);
 	if (!opts.force && hit && Date.now() - hit.at < LIST_TTL_MS) return hit.branches;
 	const branches = await host.listBranches(hostRef(row), fullName);
+	branchCache.delete(key);
 	branchCache.set(key, { at: Date.now(), branches });
+	keepNewest(branchCache, 200);
 	return branches;
 }
 

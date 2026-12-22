@@ -1,7 +1,7 @@
 <script lang="ts">
 	// Opens a tool window from the menu: an icon whose name is its label and its tooltip.
 	import type { Component } from 'svelte';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import { useSidebar } from '#lib/components/ui/sidebar/index.js';
 	import * as m from '#lib/paraglide/messages.js';

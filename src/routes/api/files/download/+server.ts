@@ -17,7 +17,7 @@ export const GET: RequestHandler = async (event) => {
 	const inline = event.url.searchParams.get('inline') === '1';
 	// a file shown in the page is read over and over; one that leaves the server is noted
 	if (!inline) auditRead(event, 'files.download', path);
-	return new Response(downloadStream(path), {
+	return new Response(downloadStream(path, { size: st.size }), {
 		headers: {
 			...fileHeaders(path, inline),
 			'content-length': String(st.size)

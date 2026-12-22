@@ -27,7 +27,7 @@ export const GET: RequestHandler = async (event) => {
 		return new Response(`fake dump of ${row.id}\n`, { headers });
 	const st = await agent.call('fs.stat', { path: dump.path }).catch(() => null);
 	if (!st || st.type !== 'file') error(404, 'not found');
-	return new Response(downloadStream(dump.path), {
+	return new Response(downloadStream(dump.path, { size: st.size }), {
 		headers: { ...headers, 'content-length': String(st.size) }
 	});
 };

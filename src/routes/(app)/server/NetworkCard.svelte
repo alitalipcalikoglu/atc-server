@@ -1,7 +1,7 @@
 <script lang="ts">
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	// Network interfaces of the server and the DNS servers it asks.
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';

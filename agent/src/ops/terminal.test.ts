@@ -1,4 +1,4 @@
-import { shellCommand, terminalPaused } from './terminal.ts';
+import { asAccount, shellCommand, terminalPaused } from './terminal.ts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createConnection, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -135,6 +135,16 @@ describe('terminal output to a lagging caller', () => {
 			c.destroy();
 		}
 	}, 40_000);
+});
+
+// review (whole-project analysis): a shell opened for an account kept root's group
+describe('asAccount', () => {
+	it('starts the program through setpriv with the groups of the account', () => {
+		expect(asAccount({ file: '/bin/zsh', args: ['-l'] }, { name: 'shop', gid: 1001 })).toEqual({
+			file: '/usr/bin/setpriv',
+			args: ['--reuid=shop', '--regid=1001', '--init-groups', '--', '/bin/zsh', '-l']
+		});
+	});
 });
 
 describe('shellCommand', () => {

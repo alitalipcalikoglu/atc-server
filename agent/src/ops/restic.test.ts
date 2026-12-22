@@ -21,6 +21,29 @@ import { findSum } from '../download.ts';
 import { exec } from '../exec.ts';
 import { spawn } from 'node:child_process';
 
+// review (whole-project analysis): the ssh arguments are one string split at spaces
+describe('an sftp repository', () => {
+	it('takes no host or key file that would read as an ssh option', async () => {
+		const { resticRepo } = await import('../../../src/lib/shared/agent/ops.ts');
+		const repo = (over: Record<string, unknown>) =>
+			resticRepo.safeParse({
+				kind: 'sftp',
+				user: 'backup',
+				host: 'backup.example.com',
+				path: 'repo',
+				keyFile: '/etc/atc-server/keys/backup',
+				password: 'x'.repeat(20),
+				...over
+			}).success;
+		expect(repo({})).toBe(true);
+		expect(repo({ host: '[2001:db8::1]' })).toBe(true);
+		expect(repo({ host: '-oProxyCommand=x' })).toBe(false);
+		expect(repo({ host: 'a b' })).toBe(false);
+		expect(repo({ keyFile: '/etc/k -o ProxyCommand=x' })).toBe(false);
+		expect(repo({ knownHostsFile: '/etc/h -o ProxyCommand=x' })).toBe(false);
+	});
+});
+
 describe('restic helpers', () => {
 	it('says what a cleanup did instead of passing on its JSON', () => {
 		const summary = { message_type: 'summary', blobs: { remove_total: 19, remaining: 3584 } };

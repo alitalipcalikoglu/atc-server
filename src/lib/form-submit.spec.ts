@@ -33,6 +33,16 @@ describe('form submit', () => {
 			expect(a.ok ? '' : a.error).not.toBe('');
 		}
 	});
+	// review (whole-project analysis): every answer without a message read "the values are invalid"
+	it('blames the values only when the action marked a field', () => {
+		const bare = readResult({ type: 'failure', status: 500, data: {} } as never);
+		const field = readResult({
+			type: 'failure',
+			status: 400,
+			data: { fieldErrors: { name: 'bad' } }
+		} as never);
+		expect(bare.ok ? '' : bare.error).not.toBe(field.ok ? '' : field.error);
+	});
 	it('reports a success before the data is fetched again', async () => {
 		const order: string[] = [];
 		const form = new FormSubmit({ onok: (d) => order.push(String(d.id)) });

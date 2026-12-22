@@ -1,7 +1,7 @@
 <script lang="ts">
 	// "New site" wherever it is opened from. Given a container, only what a container site needs is asked.
 	import { untrack } from 'svelte';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import SiteFields from '#lib/components/app/SiteFields.svelte';
 	import { act } from '#lib/action-url.js';

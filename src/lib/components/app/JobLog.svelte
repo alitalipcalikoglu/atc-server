@@ -2,7 +2,7 @@
 	// One background job: its state, its live output and the button that stops it. Used by the dialog
 	// of a job that was just started and by the window with all jobs.
 	import { untrack } from 'svelte';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
 	import DeployDiagnosis from '#lib/components/app/DeployDiagnosis.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';

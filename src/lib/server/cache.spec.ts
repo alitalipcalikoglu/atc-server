@@ -122,3 +122,16 @@ describe('Cached', () => {
 		await expect(next).resolves.toBe(99);
 	});
 });
+
+// review (whole-project analysis): maps filled by what users look up had no limit on their size
+describe('keepNewest', () => {
+	it('drops the entries set longest ago past the limit', async () => {
+		const { keepNewest } = await import('./cache.js');
+		const map = new Map<string, number>();
+		for (let i = 0; i < 5; i++) {
+			map.set(`k${i}`, i);
+			keepNewest(map, 3);
+		}
+		expect([...map.keys()]).toEqual(['k2', 'k3', 'k4']);
+	});
+});

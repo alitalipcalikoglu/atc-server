@@ -1,7 +1,7 @@
 <script lang="ts">
 	// The daily security patches: their switch, their time and whether they may restart the server.
 	import { enhance } from '$app/forms';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';

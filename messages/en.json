@@ -30,7 +30,13 @@
 	"stat_uptime": "Uptime",
 	"stat_load": "Load (1 min)",
 	"stat_disk": "Disk",
-	"stat_load_hint": "{cores} cores",
+	"stat_load_hint": [
+		{
+			"declarations": ["input cores", "local coresPlural = cores: plural"],
+			"selectors": ["coresPlural"],
+			"match": { "coresPlural=one": "{cores} core", "coresPlural=*": "{cores} cores" }
+		}
+	],
 	"stat_disk_hint": "{free} free of {total}",
 	"duration_days": "{days} d {hours} h",
 	"duration_hours": "{hours} h {minutes} min",
@@ -39,7 +45,16 @@
 	"install_db": "Database schema",
 	"install_agent": "Agent socket",
 	"install_agent_path": "Looking for: {path}",
-	"setup_card_progress": "{done} of {total} steps done. Open steps do not stop the panel, but they complete the setup.",
+	"setup_card_progress": [
+		{
+			"declarations": ["input done", "input total", "local totalPlural = total: plural"],
+			"selectors": ["totalPlural"],
+			"match": {
+				"totalPlural=one": "{done} of {total} step done. Open steps do not stop the panel, but they complete the setup.",
+				"totalPlural=*": "{done} of {total} steps done. Open steps do not stop the panel, but they complete the setup."
+			}
+		}
+	],
 	"setup_open": "Set up",
 	"setup_open_dialog": "Set up…",
 	"setup_backup_dialog_title": "Backup plan",
@@ -70,7 +85,13 @@
 	"setup_notifications": "Notification channel",
 	"setup_notifications_ok": "On",
 	"setup_notifications_todo": "No channel",
-	"setup_notifications_count": "{count} channels on.",
+	"setup_notifications_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} channel on.", "countPlural=*": "{count} channels on." }
+		}
+	],
 	"setup_notifications_desc": "Alerts are shown only in the panel.",
 	"status_ready": "Ready",
 	"status_missing": "Not found",
@@ -104,7 +125,16 @@
 	"action_cancel": "Cancel",
 	"settings_app_name_saved": "Application name saved.",
 	"error_required": "This field is required.",
-	"error_max_length": "At most {max} characters.",
+	"error_max_length": [
+		{
+			"declarations": ["input max", "local maxPlural = max: plural"],
+			"selectors": ["maxPlural"],
+			"match": {
+				"maxPlural=one": "At most {max} character.",
+				"maxPlural=*": "At most {max} characters."
+			}
+		}
+	],
 	"error_form_invalid": "The form could not be submitted. Check the fields and try again.",
 	"empty_default_title": "Nothing to show",
 	"alert_error_title": "The action could not be completed",
@@ -119,7 +149,16 @@
 	"auth_login_submitting": "Signing in…",
 	"auth_login_failed": "The username or password is wrong.",
 	"auth_busy": "Too many sign-ins are being checked right now. Try again in a few seconds.",
-	"auth_login_locked": "Too many failed attempts. Try again in {minutes} minutes.",
+	"auth_login_locked": [
+		{
+			"declarations": ["input minutes", "local minutesPlural = minutes: plural"],
+			"selectors": ["minutesPlural"],
+			"match": {
+				"minutesPlural=one": "Too many failed attempts. Try again in {minutes} minute.",
+				"minutesPlural=*": "Too many failed attempts. Try again in {minutes} minutes."
+			}
+		}
+	],
 	"auth_totp_title": "Two-step verification",
 	"auth_totp_description": "Enter the 6-digit code from your authenticator app.",
 	"auth_totp_code_label": "Verification code",
@@ -130,7 +169,16 @@
 	"auth_use_totp": "Use a verification code",
 	"auth_verify_submit": "Verify",
 	"auth_code_invalid": "The code is invalid or has expired.",
-	"auth_code_locked": "Too many wrong codes. Try again in {minutes} minutes.",
+	"auth_code_locked": [
+		{
+			"declarations": ["input minutes", "local minutesPlural = minutes: plural"],
+			"selectors": ["minutesPlural"],
+			"match": {
+				"minutesPlural=one": "Too many wrong codes. Try again in {minutes} minute.",
+				"minutesPlural=*": "Too many wrong codes. Try again in {minutes} minutes."
+			}
+		}
+	],
 	"auth_logout": "Sign out…",
 	"auth_logout_title": "Sign out?",
 	"auth_logout_description": "The session in this browser ends; other sessions and settings are not affected.",
@@ -143,7 +191,16 @@
 	"setup_token_label": "Setup token",
 	"setup_token_help": "The token generated on the server to start setup.",
 	"setup_token_invalid": "The setup token is invalid.",
-	"setup_token_locked": "Too many wrong attempts. Try again in {minutes} minutes.",
+	"setup_token_locked": [
+		{
+			"declarations": ["input minutes", "local minutesPlural = minutes: plural"],
+			"selectors": ["minutesPlural"],
+			"match": {
+				"minutesPlural=one": "Too many wrong attempts. Try again in {minutes} minute.",
+				"minutesPlural=*": "Too many wrong attempts. Try again in {minutes} minutes."
+			}
+		}
+	],
 	"action_continue": "Continue",
 	"totp_setup_intro": "Scan the QR code with your authenticator app or enter the key by hand, then verify the code the app shows.",
 	"totp_qr_label": "Two-step verification QR code",
@@ -159,8 +216,26 @@
 	"account_current_password_wrong": "The current password is wrong.",
 	"account_password_help": "At least 12 characters.",
 	"account_password_mismatch": "The passwords do not match.",
-	"account_password_too_short": "The password must be at least {min} characters.",
-	"account_password_too_long": "The password can be at most {max} characters.",
+	"account_password_too_short": [
+		{
+			"declarations": ["input min", "local minPlural = min: plural"],
+			"selectors": ["minPlural"],
+			"match": {
+				"minPlural=one": "The password must be at least {min} character.",
+				"minPlural=*": "The password must be at least {min} characters."
+			}
+		}
+	],
+	"account_password_too_long": [
+		{
+			"declarations": ["input max", "local maxPlural = max: plural"],
+			"selectors": ["maxPlural"],
+			"match": {
+				"maxPlural=one": "The password can be at most {max} character.",
+				"maxPlural=*": "The password can be at most {max} characters."
+			}
+		}
+	],
 	"account_password_contains_username": "The password cannot contain the username.",
 	"account_password_common": "This password is too common; choose another one.",
 	"settings_tab_account": "Account",
@@ -189,7 +264,16 @@
 	"status_enabled": "Enabled",
 	"status_disabled": "Disabled",
 	"settings_recovery_label": "Recovery codes",
-	"settings_recovery_description": "{count} unused codes left.",
+	"settings_recovery_description": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} unused code left.",
+				"countPlural=*": "{count} unused codes left."
+			}
+		}
+	],
 	"settings_recovery_action": "Regenerate recovery codes…",
 	"settings_recovery_confirm_title": "Regenerate recovery codes?",
 	"settings_recovery_confirm_description": "The {count} remaining codes stop working at once and 10 new codes are created. New codes are shown only once.",
@@ -200,8 +284,20 @@
 	"settings_sessions_description": "Browser sessions signed in to your account. At most {count} stay open.",
 	"sessions_lifetime": "Session length",
 	"sessions_lifetime_help": "You sign in again when the panel was not used for this long. Applies to open sessions too.",
-	"sessions_lifetime_days": "{count} days",
-	"sessions_lifetime_months": "{count} months",
+	"sessions_lifetime_days": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} day", "countPlural=*": "{count} days" }
+		}
+	],
+	"sessions_lifetime_months": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} month", "countPlural=*": "{count} months" }
+		}
+	],
 	"sessions_lifetime_never": "No limit",
 	"sessions_lifetime_save": "Save length",
 	"sessions_lifetime_saved": "Session length saved",
@@ -222,8 +318,26 @@
 	"sessions_revoke_confirm": "End session",
 	"sessions_revoke_others": "End all other sessions…",
 	"sessions_revoke_others_title": "End all other sessions?",
-	"sessions_revoke_others_description": "{count} sessions close at once. This session stays open.",
-	"sessions_revoked": "{count} sessions ended.",
+	"sessions_revoke_others_description": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} session closes at once. This session stays open.",
+				"countPlural=*": "{count} sessions close at once. This session stays open."
+			}
+		}
+	],
+	"sessions_revoked": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} session ended.",
+				"countPlural=*": "{count} sessions ended."
+			}
+		}
+	],
 	"sessions_cannot_revoke_current": "This session cannot be ended here; sign out instead.",
 	"server_tab_overview": "Overview",
 	"server_tab_disks": "Disks",
@@ -335,16 +449,43 @@
 	"server_settings_patch_saved": "Patch times saved",
 	"patches_title": "Security patch log",
 	"patches_desc": "Every run of the automatic updates: what it installed and what it could not. Patches are downloaded once a day and installed in a separate run.",
-	"patches_pending": "{count} patches waiting",
+	"patches_pending": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} patch waiting",
+				"countPlural=*": "{count} patches waiting"
+			}
+		}
+	],
 	"patches_pending_none": "No patches waiting",
 	"patches_pending_names": "Not installed yet: {names}. The next run installs them; open the updates to install them now.",
 	"patches_col_run": "Run",
-	"patches_result_installed": "{count} packages installed",
+	"patches_result_installed": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} package installed",
+				"countPlural=*": "{count} packages installed"
+			}
+		}
+	],
 	"patches_result_nothing": "No new patches",
 	"patches_result_failed": "Installation failed",
 	"patches_result_unknown": "Cut short",
 	"patches_result_download": "Download only",
-	"patches_kept_count": "{count} packages not installed",
+	"patches_kept_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} package not installed",
+				"countPlural=*": "{count} packages not installed"
+			}
+		}
+	],
 	"patches_details": "Details of the run at {time}",
 	"patches_show_all": "Show all runs ({count})",
 	"patches_show_less": "Show only the latest runs",
@@ -408,7 +549,13 @@
 	"server_agent_down_title": "Agent not connected",
 	"server_agent_down_description": "The panel cannot reach the root agent, so live server data is unavailable. The agent service may not be running. Socket path {path}",
 	"server_stat_cpu": "CPU",
-	"server_stat_cpu_hint": "{cores} cores",
+	"server_stat_cpu_hint": [
+		{
+			"declarations": ["input cores", "local coresPlural = cores: plural"],
+			"selectors": ["coresPlural"],
+			"match": { "coresPlural=one": "{cores} core", "coresPlural=*": "{cores} cores" }
+		}
+	],
 	"server_stat_memory": "Memory",
 	"server_stat_memory_value": "{used} / {total}",
 	"server_stat_memory_hint": "{percent} in use",
@@ -433,7 +580,22 @@
 	"server_self_description": "What the panel and the agent use on this server. The event loop delay shows how long requests waited on top of their own work in the last minute.",
 	"server_self_panel": "Panel",
 	"server_self_agent": "Agent",
-	"server_self_usage": "{memory} memory · CPU {cpu} · {fds} open files · running for {uptime}",
+	"server_self_usage": [
+		{
+			"declarations": [
+				"input memory",
+				"input cpu",
+				"input fds",
+				"input uptime",
+				"local fdsPlural = fds: plural"
+			],
+			"selectors": ["fdsPlural"],
+			"match": {
+				"fdsPlural=one": "{memory} memory · CPU {cpu} · {fds} open file · running for {uptime}",
+				"fdsPlural=*": "{memory} memory · CPU {cpu} · {fds} open files · running for {uptime}"
+			}
+		}
+	],
 	"server_self_agent_unknown": "Unknown",
 	"server_self_panel_delay": "Panel event loop delay",
 	"server_self_agent_delay": "Agent event loop delay",
@@ -448,7 +610,16 @@
 	"server_info_kernel": "Kernel",
 	"server_info_arch": "Architecture",
 	"server_info_cpu": "CPU",
-	"server_info_cpu_value": "{model}, {cores} cores",
+	"server_info_cpu_value": [
+		{
+			"declarations": ["input model", "input cores", "local coresPlural = cores: plural"],
+			"selectors": ["coresPlural"],
+			"match": {
+				"coresPlural=one": "{model}, {cores} core",
+				"coresPlural=*": "{model}, {cores} cores"
+			}
+		}
+	],
 	"server_info_boot": "Boot time",
 	"server_agent_connected": "Connected",
 	"chart_cpu": "CPU usage",
@@ -493,7 +664,16 @@
 	"rdisk_state_unknown": "State unknown",
 	"rdisk_readonly": "Read-only",
 	"rdisk_readonly_help": "Files cannot be written or deleted from this server.",
-	"rdisk_pending": "{count} files waiting for upload",
+	"rdisk_pending": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} file waiting for upload",
+				"countPlural=*": "{count} files waiting for upload"
+			}
+		}
+	],
 	"rdisk_usage_unknown": "Usage not available",
 	"rdisk_reconnect": "Reconnect",
 	"rdisk_no_retry": "Not tried again on its own: the server refused it. Solve the problem, then choose \"Reconnect\".",
@@ -504,7 +684,16 @@
 	"rdisk_removed": "{name} removed",
 	"rdisk_remove_title": "Remove the remote disk?",
 	"rdisk_remove_desc": "The mount {mount} and its stored credentials are deleted. The remote files stay, but apps and containers using this folder lose access to them.",
-	"rdisk_remove_desc_pending": "The mount {mount} and its stored credentials are deleted. {count} files that were not uploaded yet are lost. The remote files stay, but apps and containers using this folder lose access to them.",
+	"rdisk_remove_desc_pending": [
+		{
+			"declarations": ["input mount", "input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "The mount {mount} and its stored credentials are deleted. {count} file that was not uploaded yet is lost. The remote files stay, but apps and containers using this folder lose access to them.",
+				"countPlural=*": "The mount {mount} and its stored credentials are deleted. {count} files that were not uploaded yet are lost. The remote files stay, but apps and containers using this folder lose access to them."
+			}
+		}
+	],
 	"rdisk_remove_confirm": "Remove disk",
 	"rdisk_add_title": "Add remote disk",
 	"rdisk_edit_title": "Edit disk {name}",
@@ -603,8 +792,26 @@
 	"terminal_session_detached": "Waiting",
 	"terminal_close_all": "Close all…",
 	"terminal_close_all_title": "Close the waiting sessions?",
-	"terminal_close_all_desc": "The {count} waiting sessions end, along with the commands running in them; the ones open in this tab or elsewhere stay. Files are not affected.",
-	"terminal_closed_all": "{count} sessions closed.",
+	"terminal_close_all_desc": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "The {count} waiting session ends, along with the commands running in it; the ones open in this tab or elsewhere stay. Files are not affected.",
+				"countPlural=*": "The {count} waiting sessions end, along with the commands running in them; the ones open in this tab or elsewhere stay. Files are not affected."
+			}
+		}
+	],
+	"terminal_closed_all": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} session closed.",
+				"countPlural=*": "{count} sessions closed."
+			}
+		}
+	],
 	"terminal_empty_title": "No session",
 	"terminal_empty_desc": "Press “New session” to open a shell.",
 	"terminal_gone": "The session no longer exists; open a new one.",
@@ -692,10 +899,28 @@
 	"services_result_protocol": "Protocol error",
 	"services_result_watchdog": "Watchdog timeout",
 	"services_detail_journal_title": "Recent journal entries",
-	"services_detail_journal_description": "The last {count} entries of this service.",
+	"services_detail_journal_description": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "The last {count} entry of this service.",
+				"countPlural=*": "The last {count} entries of this service."
+			}
+		}
+	],
 	"services_detail_journal_open": "Open in journal",
 	"processes_title": "Processes",
-	"processes_description": "The {count} processes using the most resources. The list does not refresh by itself; click a command to see the full line.",
+	"processes_description": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "The {count} process using the most resources. The list does not refresh by itself; click a command to see the full line.",
+				"countPlural=*": "The {count} processes using the most resources. The list does not refresh by itself; click a command to see the full line."
+			}
+		}
+	],
 	"processes_col_pid": "PID",
 	"processes_col_user": "User",
 	"processes_col_cpu": "CPU",
@@ -729,7 +954,13 @@
 	"journal_filter_grep": "Search text",
 	"journal_filter_boot": "Only since this boot",
 	"journal_filter_lines_help": "Counted back from the newest entries.",
-	"journal_lines_option": "Last {count} entries",
+	"journal_lines_option": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "Last {count} entry", "countPlural=*": "Last {count} entries" }
+		}
+	],
 	"journal_filter_boot_help": "Entries from before the server's last boot are hidden.",
 	"journal_priority_0": "Emergency",
 	"journal_priority_1": "Alert",
@@ -744,12 +975,27 @@
 	"journal_live_reconnecting": "Reconnecting…",
 	"journal_paused": "Scrolling paused",
 	"journal_resume": "Jump to end",
-	"journal_count": "{count} entries",
+	"journal_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} entry", "countPlural=*": "{count} entries" }
+		}
+	],
 	"journal_list_label": "Journal entries",
 	"journal_empty_title": "No entries found",
 	"journal_empty_description": "No journal entry matches this filter.",
 	"updates_title": "Pending updates",
-	"updates_description": "{count} packages can be upgraded. Last checked: {checkedAt}.",
+	"updates_description": [
+		{
+			"declarations": ["input count", "input checkedAt", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} package can be upgraded. Last checked: {checkedAt}.",
+				"countPlural=*": "{count} packages can be upgraded. Last checked: {checkedAt}."
+			}
+		}
+	],
 	"updates_col_name": "Package",
 	"updates_col_current": "Current version",
 	"updates_col_candidate": "New version",
@@ -758,7 +1004,16 @@
 	"updates_empty_description": "There are no packages to upgrade.",
 	"updates_upgrade_all": "Upgrade all…",
 	"updates_upgrade_title": "Upgrade all packages?",
-	"updates_upgrade_description": "{count} packages are upgraded; some services may restart. This can take a few minutes and its output streams live on this page.",
+	"updates_upgrade_description": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} package is upgraded; some services may restart. This can take a few minutes and its output streams live on this page.",
+				"countPlural=*": "{count} packages are upgraded; some services may restart. This can take a few minutes and its output streams live on this page."
+			}
+		}
+	],
 	"updates_upgrade_confirm": "Upgrade",
 	"updates_error_running": "An upgrade is already running.",
 	"updates_job_title": "Upgrade output",
@@ -767,7 +1022,16 @@
 	"updates_job_running": "Running",
 	"updates_job_ok": "Done",
 	"updates_job_failed": "Failed",
-	"updates_job_done": "Upgrade finished: {count} packages upgraded.",
+	"updates_job_done": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Upgrade finished: {count} package upgraded.",
+				"countPlural=*": "Upgrade finished: {count} packages upgraded."
+			}
+		}
+	],
 	"updates_job_error": "The upgrade failed: {error}",
 	"updates_reboot_title": "A restart is required",
 	"updates_reboot_description": "Upgraded packages are not fully active until the server restarts.",
@@ -777,7 +1041,16 @@
 	"updates_reboot_confirm": "Restart",
 	"updates_rebooting_title": "The server is restarting",
 	"updates_rebooting_description": "The panel will be unreachable for a few minutes. This page refreshes by itself when the server is back.",
-	"home_updates": "Updates: {count} packages ({security} security)",
+	"home_updates": [
+		{
+			"declarations": ["input count", "input security", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Updates: {count} package ({security} security)",
+				"countPlural=*": "Updates: {count} packages ({security} security)"
+			}
+		}
+	],
 	"home_updates_none": "Updates: the system is up to date",
 	"home_updates_link": "Open updates…",
 	"home_footprint_title": "{name} footprint",
@@ -800,7 +1073,13 @@
 	"files_col_mode": "Permissions",
 	"files_list_title": "Folder contents",
 	"files_unsorted_note": "This folder holds more than {max} items: to spare the server's memory the list is not sorted and shows them in the order they are stored on disk. Use Search to find a file.",
-	"files_list_desc": "{count} items",
+	"files_list_desc": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} item", "countPlural=*": "{count} items" }
+		}
+	],
 	"files_open_terminal": "Open a terminal here",
 	"files_table_label": "Files and folders",
 	"files_select_all": "Select all",
@@ -821,7 +1100,16 @@
 	"files_new_folder": "New folder…",
 	"files_new_file": "New file…",
 	"files_compress": "Compress…",
-	"files_compress_selected": "Compress {count} items…",
+	"files_compress_selected": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Compress {count} item…",
+				"countPlural=*": "Compress {count} items…"
+			}
+		}
+	],
 	"processes_filter_label": "Search processes",
 	"files_search": "Search this folder…",
 	"files_row_menu": "Actions for {name}",
@@ -880,7 +1168,16 @@
 	"files_extract_strip": "Skip the top-level folder",
 	"files_extract_submit": "Extract",
 	"files_compress_title": "Compress",
-	"files_compress_desc": "The {count} selected items are archived; the archive is written to {dir}.",
+	"files_compress_desc": [
+		{
+			"declarations": ["input count", "input dir", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "The {count} selected item is archived; the archive is written to {dir}.",
+				"countPlural=*": "The {count} selected items are archived; the archive is written to {dir}."
+			}
+		}
+	],
 	"files_compress_none": "Tick the items to compress in the list first.",
 	"files_compress_name": "Archive name",
 	"files_compress_name_help": "The extension is added for the chosen format.",
@@ -916,7 +1213,13 @@
 	"jobkind_files_perms": "Permission change",
 	"job_close": "Close",
 	"jobs_tray_label": "Background jobs",
-	"jobs_tray_running": "{count} jobs running",
+	"jobs_tray_running": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} job running", "countPlural=*": "{count} jobs running" }
+		}
+	],
 	"jobs_tray_title": "Background jobs",
 	"jobs_tray_desc": "Recently started jobs and their state. Finished ones stay listed for a while.",
 	"jobkind_apt_upgrade": "Package upgrade",
@@ -947,7 +1250,13 @@
 	"files_search_desc": "Searches by name under {dir}.",
 	"files_search_query": "Name to search for",
 	"files_search_submit": "Search",
-	"files_search_count": "{count} results",
+	"files_search_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} result", "countPlural=*": "{count} results" }
+		}
+	],
 	"files_search_none": "No matching items.",
 	"files_search_truncated": "Results are limited; narrow the search.",
 	"files_search_incomplete": "Some folders could not be read; results may be incomplete.",
@@ -965,7 +1274,16 @@
 	"files_upload_overwrite_desc": "A file with this name already exists in this folder; the upload replaces it.",
 	"files_upload_overwrite_confirm": "Overwrite",
 	"files_upload_skip": "Skip",
-	"files_edit_meta": "{size} · {lines} lines",
+	"files_edit_meta": [
+		{
+			"declarations": ["input size", "input lines", "local linesPlural = lines: plural"],
+			"selectors": ["linesPlural"],
+			"match": {
+				"linesPlural=one": "{size} · {lines} line",
+				"linesPlural=*": "{size} · {lines} lines"
+			}
+		}
+	],
 	"tool_window_failed": "The window could not be opened. Check your connection and try again.",
 	"files_edit_leave_desc": "Closing the window loses your changes; the file on the server stays as it is.",
 	"files_edit_leave_title": "{name} is not saved",
@@ -997,7 +1315,13 @@
 	"certs_unused": "Not in use",
 	"certs_state_waiting": "Waiting for a certificate",
 	"certs_state_expired": "Expired",
-	"certs_state_days": "{days} days left",
+	"certs_state_days": [
+		{
+			"declarations": ["input days", "local daysPlural = days: plural"],
+			"selectors": ["daysPlural"],
+			"match": { "daysPlural=one": "{days} day left", "daysPlural=*": "{days} days left" }
+		}
+	],
 	"certs_dates": "{issuer} · {from} – {to}",
 	"certs_renews": "· renews around {date}",
 	"certs_waiting_desc": "The domain must point to this server, with ports 80 and 443 reachable from outside.",
@@ -1015,10 +1339,28 @@
 	"certs_remove_title": "Delete the certificate?",
 	"certs_remove_desc": "The certificate of {domain} and its key are deleted from the server. No enabled site uses this domain; adding it again gets a new certificate.",
 	"certs_remove_confirm": "Delete certificate",
-	"certs_removed": "{count} certificates deleted",
+	"certs_removed": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} certificate deleted",
+				"countPlural=*": "{count} certificates deleted"
+			}
+		}
+	],
 	"certs_clean": "Delete unused…",
 	"certs_clean_title": "Delete the unused certificates?",
-	"certs_clean_desc": "{count} certificates and their keys are deleted: {names}. Certificates in use are kept.",
+	"certs_clean_desc": [
+		{
+			"declarations": ["input count", "input names", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} certificate and its key are deleted: {names}. Certificates in use are kept.",
+				"countPlural=*": "{count} certificates and their keys are deleted: {names}. Certificates in use are kept."
+			}
+		}
+	],
 	"certs_clean_confirm": "Delete unused",
 	"certs_error_title": "Certificates could not be read",
 	"certs_error_desc": "The agent or Caddy does not answer.",
@@ -1214,13 +1556,40 @@
 	"apps_release_delete_failed": "Delete failed releases…",
 	"apps_release_delete_failed_title": "Delete the failed releases?",
 	"apps_release_delete_failed_desc": "{count} failed deploy records and the directories they left on disk ({size}) are deleted for good with their logs. Successful releases and the current release are not affected.",
-	"apps_release_failed_deleted": "{count} failed releases deleted",
+	"apps_release_failed_deleted": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} failed release deleted",
+				"countPlural=*": "{count} failed releases deleted"
+			}
+		}
+	],
 	"apps_orphans_title": "Release directories without a record",
 	"apps_orphans_desc": "Directories on disk that no deploy record points at; interrupted deploys leave them. The app does not use them.",
 	"apps_orphans_delete_all": "Delete all…",
 	"apps_orphans_delete_all_title": "Delete the unrecorded directories?",
-	"apps_orphans_delete_all_desc": "{count} directories ({size}) are deleted for good. The current release is not affected.",
-	"apps_orphans_deleted": "{count} directories deleted",
+	"apps_orphans_delete_all_desc": [
+		{
+			"declarations": ["input count", "input size", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} directory ({size}) is deleted for good. The current release is not affected.",
+				"countPlural=*": "{count} directories ({size}) are deleted for good. The current release is not affected."
+			}
+		}
+	],
+	"apps_orphans_deleted": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} directory deleted",
+				"countPlural=*": "{count} directories deleted"
+			}
+		}
+	],
 	"apps_orphan_delete": "Delete directory {name}",
 	"sites_release_rollback": "Roll back…",
 	"sites_rollback_title": "Roll {name} back to an older release?",
@@ -1289,7 +1658,16 @@
 	"git_error_client_id_unknown": "GitHub does not know this client ID. Paste the Client ID from the OAuth app's page (not the client secret), without spaces around it.",
 	"git_error_device_flow_disabled": "Device flow is off for this OAuth app on GitHub. Tick \"Enable Device Flow\" in the app's settings, save, then try again.",
 	"git_error_not_found": "Repository not found, or the token has no admin rights on it.",
-	"git_error_rate_limited": "{host}'s rate limit is used up; try again in {seconds} seconds.",
+	"git_error_rate_limited": [
+		{
+			"declarations": ["input host", "input seconds", "local secondsPlural = seconds: plural"],
+			"selectors": ["secondsPlural"],
+			"match": {
+				"secondsPlural=one": "{host}'s rate limit is used up; try again in {seconds} second.",
+				"secondsPlural=*": "{host}'s rate limit is used up; try again in {seconds} seconds."
+			}
+		}
+	],
 	"git_error_validation": "{host} did not accept the request: {message}",
 	"git_error_network": "{host} could not be reached: {message}",
 	"git_error_other": "{host} error: {message}",
@@ -1328,7 +1706,22 @@
 	"apps_empty_title": "No apps yet",
 	"apps_empty_desc": "Create your first Node app from a git repository or an uploaded archive.",
 	"apps_port": "Port {port}",
-	"apps_usage": "RAM {memory} · CPU {cpu} · {restarts} restarts · online for {uptime}",
+	"apps_usage": [
+		{
+			"declarations": [
+				"input memory",
+				"input cpu",
+				"input restarts",
+				"input uptime",
+				"local restartsPlural = restarts: plural"
+			],
+			"selectors": ["restartsPlural"],
+			"match": {
+				"restartsPlural=one": "RAM {memory} · CPU {cpu} · {restarts} restart · online for {uptime}",
+				"restartsPlural=*": "RAM {memory} · CPU {cpu} · {restarts} restarts · online for {uptime}"
+			}
+		}
+	],
 	"apps_node_version": "Node {version}",
 	"apps_node_default": "System Node",
 	"apps_open": "Open",
@@ -1464,7 +1857,13 @@
 	"deploy_why_git": "The server could not read the repository. Pick a private repository from a connected Git account; fix the address or branch if they are wrong.",
 	"apps_writes_title": "These files are lost on the next deploy",
 	"apps_writes_desc": "The app wrote files into its release folder after the last deploy. Every deploy starts from a new release folder, so they are not carried over. Made persistent, they move under shared/ and are linked into every release.",
-	"apps_writes_files": "{count} new files",
+	"apps_writes_files": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} new file", "countPlural=*": "{count} new files" }
+		}
+	],
 	"apps_writes_persist": "Make persistent…",
 	"apps_writes_persist_title": "Make {path} persistent?",
 	"apps_writes_persist_desc": "{name} stops for a moment. The contents of {path} move under shared/, are linked into the release and the app restarts. No file is deleted; later deploys keep them.",
@@ -1473,7 +1872,13 @@
 	"apps_advanced": "Advanced settings",
 	"apps_group_advanced": "Advanced",
 	"apps_group_advanced_desc": "Most apps leave these alone.",
-	"apps_recipe_show": "{count} steps",
+	"apps_recipe_show": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} step", "countPlural=*": "{count} steps" }
+		}
+	],
 	"apps_field_shared_paths": "Persistent paths",
 	"apps_field_shared_paths_help": "One release-relative path per line (uploads, data/app.db). They live under shared/ and are linked into every release, so uploads and database files survive deploys. A path the release lacks is created as an empty directory; the app creates .db, .sqlite and .sqlite3 files itself on its first start. Optional.",
 	"apps_error_shared_paths": "Invalid paths: only letters, digits, dots, dashes and / are allowed; .. and a leading / are not.",
@@ -1589,7 +1994,16 @@
 	"apps_rollback_db_dump": "Backup of the database {name}",
 	"apps_rollback_db_files": "Copied SQLite files: {files}",
 	"apps_logs_title": "Process logs",
-	"apps_logs_desc": "The last {lines} lines pm2 wrote. Turn on live follow to watch new lines.",
+	"apps_logs_desc": [
+		{
+			"declarations": ["input lines", "local linesPlural = lines: plural"],
+			"selectors": ["linesPlural"],
+			"match": {
+				"linesPlural=one": "The last {lines} line pm2 wrote. Turn on live follow to watch new lines.",
+				"linesPlural=*": "The last {lines} lines pm2 wrote. Turn on live follow to watch new lines."
+			}
+		}
+	],
 	"apps_logs_label": "App log",
 	"apps_logs_stream": "Log stream",
 	"apps_logs_out": "Output",
@@ -1645,12 +2059,27 @@
 	"apps_runtime_col_version": "Version",
 	"apps_runtime_col_path": "Directory",
 	"apps_runtime_col_used": "Used by",
-	"apps_runtime_used": "{count} apps",
+	"apps_runtime_used": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} app", "countPlural=*": "{count} apps" }
+		}
+	],
 	"apps_runtime_empty_title": "No versions installed",
 	"apps_runtime_empty_desc": "Apps use the system default. You can install a version above.",
 	"apps_runtime_remove": "Remove…",
 	"apps_runtime_remove_label": "Remove {version}",
-	"apps_runtime_in_use": "{count} apps use this version; change theirs first.",
+	"apps_runtime_in_use": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} app uses this version; change it there first.",
+				"countPlural=*": "{count} apps use this version; change theirs first."
+			}
+		}
+	],
 	"apps_runtime_remove_title": "Remove Node {version}?",
 	"apps_runtime_remove_desc": "The directory {path} is deleted. No app uses this version; install it again if you need it later.",
 	"apps_runtime_remove_submit": "Remove version",
@@ -1720,7 +2149,16 @@
 	"docker_field_network_internal_help": "No route to the outside; only containers on this network reach each other.",
 	"docker_error_network_taken": "A network with this name exists.",
 	"docker_error_network_builtin": "Built-in networks and the atc network cannot be removed.",
-	"docker_error_network_in_use": "{count} containers are attached to this network.",
+	"docker_error_network_in_use": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} container is attached to this network.",
+				"countPlural=*": "{count} containers are attached to this network."
+			}
+		}
+	],
 	"docker_network_remove_label": "Remove network {name}",
 	"docker_network_remove_title": "Remove network {name}?",
 	"docker_network_remove_desc": "The network ({subnet}) is removed; no container is attached.",
@@ -1777,9 +2215,27 @@
 	"docker_stack_down_submit": "Stop",
 	"docker_stack_restart_submit": "Restart",
 	"docker_stack_verb_desc": "Services: {services}. The output streams in the job dialog.",
-	"docker_stack_down_desc": "{count} containers are stopped and removed; named volumes and the file are kept. Start brings them back.",
+	"docker_stack_down_desc": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} container is stopped and removed; named volumes and the file are kept. Start brings it back.",
+				"countPlural=*": "{count} containers are stopped and removed; named volumes and the file are kept. Start brings them back."
+			}
+		}
+	],
 	"docker_stack_delete_title": "Delete stack {name}?",
-	"docker_stack_delete_desc": "{count} containers are stopped and removed, the compose file and its directory are deleted.",
+	"docker_stack_delete_desc": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} container is stopped and removed, the compose file and its directory are deleted.",
+				"countPlural=*": "{count} containers are stopped and removed, the compose file and its directory are deleted."
+			}
+		}
+	],
 	"docker_stack_delete_submit": "Delete stack",
 	"docker_stack_delete_volumes": "Delete volumes too",
 	"docker_stack_delete_volumes_help": "The data in the stack's named volumes is deleted for good as well.",
@@ -1872,7 +2328,16 @@
 	"docker_health_starting": "Starting",
 	"docker_health_none": "No healthcheck",
 	"docker_logs_title": "Container logs",
-	"docker_logs_desc": "The last {lines} lines; new lines are added while the live stream is on.",
+	"docker_logs_desc": [
+		{
+			"declarations": ["input lines", "local linesPlural = lines: plural"],
+			"selectors": ["linesPlural"],
+			"match": {
+				"linesPlural=one": "The last {lines} line; new lines are added while the live stream is on.",
+				"linesPlural=*": "The last {lines} lines; new lines are added while the live stream is on."
+			}
+		}
+	],
 	"docker_logs_label": "Container log",
 	"docker_logs_failed": "The logs could not be read.",
 	"docker_logs_empty_title": "No logs",
@@ -1945,7 +2410,16 @@
 	"docker_field_tag_empty": "No matching version.",
 	"docker_tags_loading": "Loading versions…",
 	"docker_tags_failed": "Versions could not be loaded; type the name with its version, for example nginx:1.27.",
-	"docker_tags_hint": "{count} versions, newest first.",
+	"docker_tags_hint": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} version, newest first.",
+				"countPlural=*": "{count} versions, newest first."
+			}
+		}
+	],
 	"docker_volume_pick": "Pick volume…",
 	"docker_volume_pick_title": "Pick a volume",
 	"docker_volume_pick_desc": "Pick an existing volume or create a new one, and give the path it mounts at inside the container.",
@@ -1976,7 +2450,16 @@
 	"docker_kv_version": "Version",
 	"docker_kv_api": "API version",
 	"docker_kv_containers": "Containers",
-	"docker_kv_containers_value": "{total} containers, {running} running",
+	"docker_kv_containers_value": [
+		{
+			"declarations": ["input total", "input running", "local totalPlural = total: plural"],
+			"selectors": ["totalPlural"],
+			"match": {
+				"totalPlural=one": "{total} container, {running} running",
+				"totalPlural=*": "{total} containers, {running} running"
+			}
+		}
+	],
 	"docker_kv_images": "Images",
 	"docker_kv_bind": "Listening address",
 	"docker_kv_network": "Panel network",
@@ -1992,13 +2475,67 @@
 	"docker_prune_containers": "Stopped containers",
 	"docker_prune_volumes": "Unused volumes",
 	"docker_prune_all": "Everything",
-	"docker_prune_all_impact": "{containers} stopped containers, {images} dangling images (about {bytes}) and {volumes} unused volumes are removed. Data in those volumes is gone for good; running containers and tagged images are kept.",
+	"docker_prune_all_impact": [
+		{
+			"declarations": [
+				"input containers",
+				"input images",
+				"input bytes",
+				"input volumes",
+				"local containersPlural = containers: plural",
+				"local volumesPlural = volumes: plural"
+			],
+			"selectors": ["containersPlural", "volumesPlural"],
+			"match": {
+				"containersPlural=one, volumesPlural=one": "{containers} stopped container, {images} dangling images (about {bytes}) and {volumes} unused volume are removed. Data in those volumes is gone for good; running containers and tagged images are kept.",
+				"containersPlural=one, volumesPlural=*": "{containers} stopped container, {images} dangling images (about {bytes}) and {volumes} unused volumes are removed. Data in those volumes is gone for good; running containers and tagged images are kept.",
+				"containersPlural=*, volumesPlural=one": "{containers} stopped containers, {images} dangling images (about {bytes}) and {volumes} unused volume are removed. Data in those volumes is gone for good; running containers and tagged images are kept.",
+				"containersPlural=*, volumesPlural=*": "{containers} stopped containers, {images} dangling images (about {bytes}) and {volumes} unused volumes are removed. Data in those volumes is gone for good; running containers and tagged images are kept."
+			}
+		}
+	],
 	"docker_prune_images_impact": "{count} untagged images are deleted and about {bytes} is freed. Tagged images and containers are kept.",
-	"docker_prune_unused_images_impact": "{count} images no container uses (tagged ones included) are deleted and about {bytes} is freed. Images of running or stopped containers are kept; a deleted image is pulled again on its next use.",
-	"docker_prune_containers_impact": "{count} stopped containers are deleted. The database containers of the panel and running containers are kept.",
-	"docker_prune_volumes_impact": "{count} volumes no container uses are deleted with their data. This cannot be undone.",
+	"docker_prune_unused_images_impact": [
+		{
+			"declarations": ["input count", "input bytes", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} image no container uses (tagged ones included) is deleted and about {bytes} is freed. Images of running or stopped containers are kept; a deleted image is pulled again on its next use.",
+				"countPlural=*": "{count} images no container uses (tagged ones included) are deleted and about {bytes} is freed. Images of running or stopped containers are kept; a deleted image is pulled again on its next use."
+			}
+		}
+	],
+	"docker_prune_containers_impact": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} stopped container is deleted. The database containers of the panel and running containers are kept.",
+				"countPlural=*": "{count} stopped containers are deleted. The database containers of the panel and running containers are kept."
+			}
+		}
+	],
+	"docker_prune_volumes_impact": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} volume no container uses is deleted with its data. This cannot be undone.",
+				"countPlural=*": "{count} volumes no container uses are deleted with their data. This cannot be undone."
+			}
+		}
+	],
 	"docker_prune_submit": "Clean up",
-	"docker_prune_done": "Cleaned up: {deleted} items deleted, {bytes} freed",
+	"docker_prune_done": [
+		{
+			"declarations": ["input deleted", "input bytes", "local deletedPlural = deleted: plural"],
+			"selectors": ["deletedPlural"],
+			"match": {
+				"deletedPlural=one": "Cleaned up: {deleted} item deleted, {bytes} freed",
+				"deletedPlural=*": "Cleaned up: {deleted} items deleted, {bytes} freed"
+			}
+		}
+	],
 	"docker_prune_kept": "{count} unnamed volumes no container uses were kept because they hold PostgreSQL data. Delete them from the volume list if you do not need them.",
 	"docker_error_invalid": "The request is invalid.",
 	"docker_error_image": "Enter a valid image name.",
@@ -2129,7 +2666,16 @@
 	"db_dump": "Take backup…",
 	"db_dumps_title": "Backups",
 	"db_dumps_desc": "Logical backups of the database, stored in the panel's data directory.",
-	"db_dumps_capped": "The newest {shown} of {total} dumps are listed.",
+	"db_dumps_capped": [
+		{
+			"declarations": ["input shown", "input total", "local totalPlural = total: plural"],
+			"selectors": ["totalPlural"],
+			"match": {
+				"totalPlural=one": "The newest {shown} of {total} dump is listed.",
+				"totalPlural=*": "The newest {shown} of {total} dumps are listed."
+			}
+		}
+	],
 	"db_dumps_table": "Backup list",
 	"db_dumps_empty_title": "No backups",
 	"db_dumps_empty_desc": "Take the first backup with \"Take backup…\".",
@@ -2232,7 +2778,13 @@
 	"security_state_on": "On",
 	"security_state_off": "Off",
 	"security_state_missing": "Not installed",
-	"security_rules_count": "{count} rules",
+	"security_rules_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} rule", "countPlural=*": "{count} rules" }
+		}
+	],
 	"security_ssh_port_value": "Port {port}",
 	"security_ssh_hint": "Password login: {password} · Root: {root}",
 	"security_banned_count": "{count} banned IPs",
@@ -2322,7 +2874,13 @@
 	"security_col_keys": "Keys",
 	"security_sudo_yes": "Sudo",
 	"security_sudo_no": "Standard",
-	"security_keys_count": "{count} keys",
+	"security_keys_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} key", "countPlural=*": "{count} keys" }
+		}
+	],
 	"security_user_menu": "Actions for {name}",
 	"security_user_password": "Change password…",
 	"security_user_sudo_grant": "Grant sudo…",
@@ -2351,7 +2909,16 @@
 	"security_password_submit": "Change password",
 	"security_password_done": "Password of {name} changed",
 	"security_field_password": "New password",
-	"security_field_password_help": "At least {min} characters.",
+	"security_field_password_help": [
+		{
+			"declarations": ["input min", "local minPlural = min: plural"],
+			"selectors": ["minPlural"],
+			"match": {
+				"minPlural=one": "At least {min} character.",
+				"minPlural=*": "At least {min} characters."
+			}
+		}
+	],
 	"security_field_password_confirm": "New password (again)",
 	"security_sudo_grant_title": "Give {name} sudo rights?",
 	"security_sudo_grant_desc": "{name} can run commands as root and change anything on the server. Only grant this to accounts you trust.",
@@ -2451,7 +3018,21 @@
 	"security_f2b_disabled": "fail2ban switched off",
 	"security_f2b_save": "Save…",
 	"security_f2b_config_confirm_title": "Save fail2ban settings?",
-	"security_f2b_config_confirm_desc": "fail2ban reloads: {maxretry} failures within {findtime}, banned for {bantime}. Current bans are kept.",
+	"security_f2b_config_confirm_desc": [
+		{
+			"declarations": [
+				"input maxretry",
+				"input findtime",
+				"input bantime",
+				"local maxretryPlural = maxretry: plural"
+			],
+			"selectors": ["maxretryPlural"],
+			"match": {
+				"maxretryPlural=one": "fail2ban reloads: {maxretry} failure within {findtime}, banned for {bantime}. Current bans are kept.",
+				"maxretryPlural=*": "fail2ban reloads: {maxretry} failures within {findtime}, banned for {bantime}. Current bans are kept."
+			}
+		}
+	],
 	"security_f2b_config_confirm_submit": "Save",
 	"security_f2b_config_saved": "fail2ban settings saved",
 	"security_f2b_banned_title": "Banned IPs",
@@ -2484,7 +3065,16 @@
 	"security_error_no_change": "No setting changed.",
 	"security_error_root_no_key": "Not saved: root has no key. With \"Key only\", root could not log in over SSH at all. Add a key for root on the Users tab first, or switch root login off.",
 	"security_error_no_key": "Password login could not be turned off: no sudo user has an authorized key. Add a key in the Users tab first.",
-	"security_error_password_short": "The password must be at least {min} characters.",
+	"security_error_password_short": [
+		{
+			"declarations": ["input min", "local minPlural = min: plural"],
+			"selectors": ["minPlural"],
+			"match": {
+				"minPlural=one": "The password must be at least {min} character.",
+				"minPlural=*": "The password must be at least {min} characters."
+			}
+		}
+	],
 	"security_error_password_mismatch": "The passwords do not match.",
 	"security_error_user_gone": "This user no longer exists.",
 	"security_error_last_sudo": "Cannot remove sudo from {name}: root and the last sudo user keep it.",
@@ -2501,7 +3091,16 @@
 	"security_error_ip": "Enter a valid IPv4 or IPv6 address.",
 	"security_error_jail": "This jail was not found.",
 	"security_col_key": "Key",
-	"security_user_meta": "UID {uid} · {count} keys",
+	"security_user_meta": [
+		{
+			"declarations": ["input uid", "input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "UID {uid} · {count} key",
+				"countPlural=*": "UID {uid} · {count} keys"
+			}
+		}
+	],
 	"security_user_uid": "UID {uid}",
 	"backup_desc": "Panel data, sites, apps, databases and Docker data are backed up with restic. Repositories with a password are encrypted.",
 	"backup_tab_overview": "Overview",
@@ -2519,7 +3118,20 @@
 	"backup_error_folder": "Choose a disk and a folder.",
 	"backup_disk_missing": "Is the disk not in the list?",
 	"backup_col_scheduled": "Automatic backup",
-	"backup_repo_size": "{size} · {snapshots} snapshots",
+	"backup_repo_size": [
+		{
+			"declarations": [
+				"input size",
+				"input snapshots",
+				"local snapshotsPlural = snapshots: plural"
+			],
+			"selectors": ["snapshotsPlural"],
+			"match": {
+				"snapshotsPlural=one": "{size} · {snapshots} snapshot",
+				"snapshotsPlural=*": "{size} · {snapshots} snapshots"
+			}
+		}
+	],
 	"backup_repo_scheduled_label": "{name}: automatic backup",
 	"backup_repo_scheduled_on": "{name} is part of the automatic backups",
 	"backup_repo_scheduled_off": "{name} is no longer part of the automatic backups",
@@ -2535,7 +3147,23 @@
 	"backup_error_repo_name": "Another repository has this name.",
 	"backup_error_repo_none": "Choose at least one repository.",
 	"backup_stat_measuring": "Measuring",
-	"backup_stat_repos_hint": "{repos} repositories · {snapshots} snapshots",
+	"backup_stat_repos_hint": [
+		{
+			"declarations": [
+				"input repos",
+				"input snapshots",
+				"local reposPlural = repos: plural",
+				"local snapshotsPlural = snapshots: plural"
+			],
+			"selectors": ["reposPlural", "snapshotsPlural"],
+			"match": {
+				"reposPlural=one, snapshotsPlural=one": "{repos} repository · {snapshots} snapshot",
+				"reposPlural=one, snapshotsPlural=*": "{repos} repository · {snapshots} snapshots",
+				"reposPlural=*, snapshotsPlural=one": "{repos} repositories · {snapshots} snapshot",
+				"reposPlural=*, snapshotsPlural=*": "{repos} repositories · {snapshots} snapshots"
+			}
+		}
+	],
 	"backup_snapshots_loading": "Reading the snapshots…",
 	"backup_run_interrupted": "Cut off because the panel restarted.",
 	"backup_run_stopped": "Stopped by the user.",
@@ -2596,7 +3224,20 @@
 	"backup_duration_none": "-",
 	"backup_duration_seconds": "{seconds} s",
 	"backup_run_confirm_title": "Back up now?",
-	"backup_run_confirm_desc": "These paths are backed up: {paths}. {databases} databases are dumped as well. The retention rule is applied afterwards. Services keep running.",
+	"backup_run_confirm_desc": [
+		{
+			"declarations": [
+				"input paths",
+				"input databases",
+				"local databasesPlural = databases: plural"
+			],
+			"selectors": ["databasesPlural"],
+			"match": {
+				"databasesPlural=one": "These paths are backed up: {paths}. {databases} database is dumped as well. The retention rule is applied afterwards. Services keep running.",
+				"databasesPlural=*": "These paths are backed up: {paths}. {databases} databases are dumped as well. The retention rule is applied afterwards. Services keep running."
+			}
+		}
+	],
 	"backup_run_submit": "Start backup",
 	"backup_job_run": "Backup",
 	"backup_check_confirm_title": "Verify the repository?",
@@ -2628,7 +3269,16 @@
 	"backup_job_forget": "Snapshot deletion",
 	"backup_runs_clear": "Clear history…",
 	"backup_runs_clear_title": "Clear the run history?",
-	"backup_runs_clear_desc": "{count} records are removed: backup, retention, check and deletion runs. Snapshots in the repository are untouched; running jobs and restores whose directory still exists stay (delete those on the Snapshots tab).",
+	"backup_runs_clear_desc": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} record is removed: backup, retention, check and deletion runs. Snapshots in the repository are untouched; running jobs and restores whose directory still exists stay (delete those on the Snapshots tab).",
+				"countPlural=*": "{count} records are removed: backup, retention, check and deletion runs. Snapshots in the repository are untouched; running jobs and restores whose directory still exists stay (delete those on the Snapshots tab)."
+			}
+		}
+	],
 	"backup_runs_clear_confirm": "Clear history",
 	"backup_runs_cleared": "{count} run records deleted",
 	"backup_restore_title": "Open backup {id}?",
@@ -2677,7 +3327,16 @@
 	"backup_src_docker": "Docker data",
 	"backup_src_docker_desc": "Volumes of the stacks and containers created in the panel. PostgreSQL, MySQL and MariaDB inside them are dumped consistently. What was created outside the panel is not backed up.",
 	"backup_pause_title": "Stop during the backup",
-	"backup_pause_desc": "What you choose stops for a short time while it is copied, so its files and its database are of the same moment. A first pass is taken while it runs; during the stop only what changed is read. A stop lasts {minutes} minutes at most. What you do not choose never stops.",
+	"backup_pause_desc": [
+		{
+			"declarations": ["input minutes", "local minutesPlural = minutes: plural"],
+			"selectors": ["minutesPlural"],
+			"match": {
+				"minutesPlural=one": "What you choose stops for a short time while it is copied, so its files and its database are of the same moment. A first pass is taken while it runs; during the stop only what changed is read. A stop lasts {minutes} minute at most. What you do not choose never stops.",
+				"minutesPlural=*": "What you choose stops for a short time while it is copied, so its files and its database are of the same moment. A first pass is taken while it runs; during the stop only what changed is read. A stop lasts {minutes} minutes at most. What you do not choose never stops."
+			}
+		}
+	],
 	"backup_pause_app": "App",
 	"backup_pause_stack": "Docker stack",
 	"backup_pause_container": "Container",
@@ -2719,7 +3378,13 @@
 	"backup_policy_monthly_help": "The newest backup of each of this many months.",
 	"backup_policy_yearly": "Yearly",
 	"backup_policy_yearly_help": "The newest backup of each of this many years.",
-	"backup_keep_last": "last {count} backups",
+	"backup_keep_last": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "last {count} backup", "countPlural=*": "last {count} backups" }
+		}
+	],
 	"backup_keep_hourly": "{count} hourly",
 	"backup_keep_daily": "{count} daily",
 	"backup_keep_weekly": "{count} weekly",
@@ -2828,7 +3493,22 @@
 	"home_backup_stale": "No successful backup for 48 hours",
 	"home_backup_link": "Open the Backups page",
 	"backup_stat_repo_hint": "{kind} · {target}",
-	"backup_stat_repo_hint_measured": "{snapshots} snapshots · {kind} · {target} · measured {time}",
+	"backup_stat_repo_hint_measured": [
+		{
+			"declarations": [
+				"input snapshots",
+				"input kind",
+				"input target",
+				"input time",
+				"local snapshotsPlural = snapshots: plural"
+			],
+			"selectors": ["snapshotsPlural"],
+			"match": {
+				"snapshotsPlural=one": "{snapshots} snapshot · {kind} · {target} · measured {time}",
+				"snapshotsPlural=*": "{snapshots} snapshots · {kind} · {target} · measured {time}"
+			}
+		}
+	],
 	"notif_desc": "Channels, alert rules and the event history.",
 	"notif_tab_channels": "Channels",
 	"notif_tab_rules": "Rules",
@@ -2897,13 +3577,54 @@
 	"notif_test_failed": "{kind} channel test failed: {error}",
 	"notif_channel_clear": "Clear waiting…",
 	"notif_clear_title": "Clear the queue of channel {name}?",
-	"notif_clear_desc": "The {pending} notifications waiting on channel {name} and the {dead} that could not be sent are dropped unsent. The channel's settings, sent notifications and the event history stay.",
+	"notif_clear_desc": [
+		{
+			"declarations": [
+				"input pending",
+				"input name",
+				"input dead",
+				"local pendingPlural = pending: plural"
+			],
+			"selectors": ["pendingPlural"],
+			"match": {
+				"pendingPlural=one": "The {pending} notification waiting on channel {name} and the {dead} that could not be sent are dropped unsent. The channel's settings, sent notifications and the event history stay.",
+				"pendingPlural=*": "The {pending} notifications waiting on channel {name} and the {dead} that could not be sent are dropped unsent. The channel's settings, sent notifications and the event history stay."
+			}
+		}
+	],
 	"notif_clear_submit": "Clear queue",
-	"notif_clear_done": "Channel {name}: {count} notifications removed from the queue",
+	"notif_clear_done": [
+		{
+			"declarations": ["input name", "input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Channel {name}: {count} notification removed from the queue",
+				"countPlural=*": "Channel {name}: {count} notifications removed from the queue"
+			}
+		}
+	],
 	"notif_error_clear_none": "There is nothing to clear.",
-	"notif_retry_done": "Channel {name}: {count} notifications queued again",
+	"notif_retry_done": [
+		{
+			"declarations": ["input name", "input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Channel {name}: {count} notification queued again",
+				"countPlural=*": "Channel {name}: {count} notifications queued again"
+			}
+		}
+	],
 	"notif_delete_title": "Delete channel {name}",
-	"notif_delete_desc": "Channel {name} is deleted and its {pending} pending notifications are dropped unsent. Other channels and the event history are not affected.",
+	"notif_delete_desc": [
+		{
+			"declarations": ["input name", "input pending", "local pendingPlural = pending: plural"],
+			"selectors": ["pendingPlural"],
+			"match": {
+				"pendingPlural=one": "Channel {name} is deleted and its {pending} pending notification is dropped unsent. Other channels and the event history are not affected.",
+				"pendingPlural=*": "Channel {name} is deleted and its {pending} pending notifications are dropped unsent. Other channels and the event history are not affected."
+			}
+		}
+	],
 	"notif_delete_submit": "Delete channel",
 	"notif_field_kind": "Channel type",
 	"notif_field_name": "Name",
@@ -3008,7 +3729,16 @@
 	"notif_resolved_title": "Resolved manually: {title}",
 	"notif_since": "Open since {time}",
 	"notif_recent_title": "Recent events",
-	"notif_recent_desc": "The last {count} events, newest first.",
+	"notif_recent_desc": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "The last {count} event, newest first.",
+				"countPlural=*": "The last {count} events, newest first."
+			}
+		}
+	],
 	"notif_recent_empty": "No events yet",
 	"notif_recent_table": "Recent events",
 	"notif_test_event_open": "Send test notification…",
@@ -3017,7 +3747,16 @@
 	"notif_test_event_submit": "Send",
 	"notif_field_test_text": "Message",
 	"notif_field_test_text_help": "Optional; a default text is sent when left empty.",
-	"notif_test_event_queued": "Test notification queued for {count} channels",
+	"notif_test_event_queued": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Test notification queued for {count} channel",
+				"countPlural=*": "Test notification queued for {count} channels"
+			}
+		}
+	],
 	"notif_test_event_none": "The test event was recorded but no enabled channel matches",
 	"notif_test_event_title": "Test notification",
 	"notif_test_event_body": "This is a test notification.",
@@ -3035,7 +3774,16 @@
 	"notif_push_key": "Public key (VAPID)",
 	"notif_push_key_desc": "The key browsers use when subscribing; for debugging.",
 	"notif_subs_title": "Subscribed browsers",
-	"notif_subs_desc": "{count} browsers subscribed.",
+	"notif_subs_desc": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} browser subscribed.",
+				"countPlural=*": "{count} browsers subscribed."
+			}
+		}
+	],
 	"notif_subs_empty_title": "No subscribed browsers",
 	"notif_subs_empty_desc": "Turn on notifications in a browser with the switch above.",
 	"notif_subs_host": "Push service",
@@ -3047,7 +3795,13 @@
 	"secret_set_change": "Set · Change",
 	"secret_not_set": "Not set",
 	"secret_keep_help": "Type a new value to change it; leave blank to keep the current one.",
-	"home_alerts_open": "{count} open alerts",
+	"home_alerts_open": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} open alert", "countPlural=*": "{count} open alerts" }
+		}
+	],
 	"home_alerts_link": "Show open alerts",
 	"home_channels_broken": "Channel that cannot deliver: {names}",
 	"home_channels_link": "Go to the channels",
@@ -3078,7 +3832,16 @@
 	"deps_open_updates": "Updates tab",
 	"deps_job_title": "Upgrading a dependency",
 	"deps_job_title_for": "Upgrading {name}",
-	"deps_summary_updates": "A newer version is known for {count} dependencies.",
+	"deps_summary_updates": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "A newer version is known for {count} dependency.",
+				"countPlural=*": "A newer version is known for {count} dependencies."
+			}
+		}
+	],
 	"deps_summary_current": "Every dependency is at the newest version known.",
 	"deps_checked_at": "Last check: {time}.",
 	"deps_panel_note": "The panel, the agent, the Node runtime and pm2 ship as one piece and are updated together from the Updates tab.",
@@ -3129,8 +3892,23 @@
 	"maintenance_unit_days": "days",
 	"maintenance_unit_count": "records",
 	"maintenance_unit_releases": "releases",
-	"maintenance_limit_days": "Last {days} days kept",
-	"maintenance_limit_count": "Last {count} records kept",
+	"maintenance_limit_days": [
+		{
+			"declarations": ["input days", "local daysPlural = days: plural"],
+			"selectors": ["daysPlural"],
+			"match": { "daysPlural=one": "Last {days} day kept", "daysPlural=*": "Last {days} days kept" }
+		}
+	],
+	"maintenance_limit_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Last {count} record kept",
+				"countPlural=*": "Last {count} records kept"
+			}
+		}
+	],
 	"maintenance_kind_events": "Notification events",
 	"maintenance_kind_outbox": "Notification delivery history",
 	"maintenance_kind_audit": "Audit log",
@@ -3158,14 +3936,32 @@
 	"maintenance_prune_all": "Prune everything now…",
 	"maintenance_prune_all_title": "Prune every expired record?",
 	"maintenance_prune_all_desc": "{count} expired records of every kind are deleted for good; the nightly run does the same. Those within the limits stay.",
-	"maintenance_pruned": "{count} records deleted",
+	"maintenance_pruned": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} record deleted",
+				"countPlural=*": "{count} records deleted"
+			}
+		}
+	],
 	"maintenance_clean": "Clean",
 	"maintenance_error_invalid": "Invalid request.",
 	"notif_events_clear": "Clear…",
 	"notif_events_clear_title": "Clear the event history?",
 	"notif_events_clear_desc": "{count} resolved and one-shot events are deleted for good with their delivery records. Open alerts stay. The automatic retention is set under Settings › Maintenance.",
 	"notif_events_clear_confirm": "Clear",
-	"notif_events_cleared": "{count} events deleted",
+	"notif_events_cleared": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} event deleted",
+				"countPlural=*": "{count} events deleted"
+			}
+		}
+	],
 	"maintenance_group_records": "Records",
 	"maintenance_group_records_desc": "Record kinds in the panel database; a limit in days or rows.",
 	"maintenance_group_logs": "Logs",
@@ -3201,9 +3997,27 @@
 	"maintenance_help_journal_days": "How many days journald keeps entries (MaxRetentionSec).",
 	"maintenance_field_journal_max": "System journal size",
 	"maintenance_help_journal_max": "The most disk space journald may use (SystemMaxUse).",
-	"maintenance_log_limit_apps": "Rotated above {mb} MB, {keep} copies",
+	"maintenance_log_limit_apps": [
+		{
+			"declarations": ["input mb", "input keep", "local keepPlural = keep: plural"],
+			"selectors": ["keepPlural"],
+			"match": {
+				"keepPlural=one": "Rotated above {mb} MB, {keep} copy",
+				"keepPlural=*": "Rotated above {mb} MB, {keep} copies"
+			}
+		}
+	],
 	"maintenance_log_limit_docker": "Emptied above {mb} MB",
-	"maintenance_log_limit_journal": "{days} days, at most {mb} MB",
+	"maintenance_log_limit_journal": [
+		{
+			"declarations": ["input days", "input mb", "local daysPlural = days: plural"],
+			"selectors": ["daysPlural"],
+			"match": {
+				"daysPlural=one": "{days} day, at most {mb} MB",
+				"daysPlural=*": "{days} days, at most {mb} MB"
+			}
+		}
+	],
 	"maintenance_logs_title": "Disk use",
 	"maintenance_logs_desc": "Today’s size of the logs and the backup restore directories, and the limit applied. Clearing deletes at once; new records keep being kept.",
 	"maintenance_logs_unavailable": "Log sizes could not be read because the agent is not connected.",
@@ -3373,7 +4187,16 @@
 	"restore_load_error": "The backup could not be read",
 	"restore_app_detail": "Port {port}",
 	"restore_stack_plain": "Stack",
-	"restore_stack_detail": "Stack, {volumes} volumes",
+	"restore_stack_detail": [
+		{
+			"declarations": ["input volumes", "local volumesPlural = volumes: plural"],
+			"selectors": ["volumesPlural"],
+			"match": {
+				"volumesPlural=one": "Stack, {volumes} volume",
+				"volumesPlural=*": "Stack, {volumes} volumes"
+			}
+		}
+	],
 	"restore_part_settings": "Settings",
 	"restore_part_settings_desc": "Panel name, time and date, backup plan, maintenance and alert rules",
 	"restore_part_git": "Git accounts",
@@ -3432,7 +4255,16 @@
 	"restore_all_desc": "For a move to a new server or a server installed from scratch: everything in the backup comes back in the right order.",
 	"restore_all_steps": "Order: panel settings, Git accounts, databases, Docker, apps, sites, VPN, notifications, checks and tasks. An item that cannot be restored goes back to how it was and the next one follows; the end says which ones.",
 	"restore_all_button": "Restore everything…",
-	"restore_all_confirm_title": "Restore the {count} items in the backup?",
+	"restore_all_confirm_title": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Restore the {count} item in the backup?",
+				"countPlural=*": "Restore the {count} items in the backup?"
+			}
+		}
+	],
 	"restore_all_confirm_new": "None of them is on this server; all are made again. Depending on the size it takes minutes or hours, and you can close the window.",
 	"restore_all_confirm_replace": "{count} of them are on this server too: they are stopped and the ones from the backup take their place, changes made after the backup are lost. Depending on the size it takes minutes or hours, and you can close the window.",
 	"restore_all_blocked": "Cannot be restored right now: {names}. Some become possible in their turn, once the item they depend on is back.",
@@ -3442,7 +4274,16 @@
 	"restore_all_after_users": "Panel users and API keys do not come from the backup: add the users again and create new API keys.",
 	"restore_all_after_disks": "Add the remote disks and backup repositories again.",
 	"restore_all_after_hooks": "Correct the server address on the VPN devices and the automatic deploy addresses in the repositories for the new server.",
-	"restore_all_summary": "{done} of {total} items restored.",
+	"restore_all_summary": [
+		{
+			"declarations": ["input done", "input total", "local totalPlural = total: plural"],
+			"selectors": ["totalPlural"],
+			"match": {
+				"totalPlural=one": "{done} of {total} item restored.",
+				"totalPlural=*": "{done} of {total} items restored."
+			}
+		}
+	],
 	"restore_all_failed": "Could not be restored: {list}",
 	"sites_release_kind_restore": "From a backup",
 	"sites_release_kind_resume": "Interrupted deploy",
@@ -3573,14 +4414,56 @@
 	"uptime_url_help_site": "Left empty, the site's address is used and follows its domain. Otherwise it must start with one of the site's domains; a path may follow, e.g. /health.",
 	"uptime_url_help_app": "Left empty, the app's address is used and follows its port. Otherwise it must start with http://127.0.0.1 and the app's port; a path may follow.",
 	"uptime_interval": "Frequency",
-	"uptime_interval_option": "Every {minutes} minutes",
-	"uptime_interval_hours": "Every {hours} hours",
+	"uptime_interval_option": [
+		{
+			"declarations": ["input minutes", "local minutesPlural = minutes: plural"],
+			"selectors": ["minutesPlural"],
+			"match": {
+				"minutesPlural=one": "Every {minutes} minute",
+				"minutesPlural=*": "Every {minutes} minutes"
+			}
+		}
+	],
+	"uptime_interval_hours": [
+		{
+			"declarations": ["input hours", "local hoursPlural = hours: plural"],
+			"selectors": ["hoursPlural"],
+			"match": { "hoursPlural=one": "Every {hours} hour", "hoursPlural=*": "Every {hours} hours" }
+		}
+	],
 	"uptime_down_after": "Counts as not responding after",
 	"uptime_down_after_option": "Failed tries in a row: {count}",
-	"uptime_down_after_help": "After {count} failed tries in a row the monitor counts as not responding and an alert is sent. At this interval an outage can be reported up to {delay} late.",
-	"uptime_delay_minutes": "{minutes} minutes",
-	"uptime_delay_hours": "{hours} hours",
-	"uptime_delay_days": "{days} days",
+	"uptime_down_after_help": [
+		{
+			"declarations": ["input count", "input delay", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "After {count} failed try in a row the monitor counts as not responding and an alert is sent. At this interval an outage can be reported up to {delay} late.",
+				"countPlural=*": "After {count} failed tries in a row the monitor counts as not responding and an alert is sent. At this interval an outage can be reported up to {delay} late."
+			}
+		}
+	],
+	"uptime_delay_minutes": [
+		{
+			"declarations": ["input minutes", "local minutesPlural = minutes: plural"],
+			"selectors": ["minutesPlural"],
+			"match": { "minutesPlural=one": "{minutes} minute", "minutesPlural=*": "{minutes} minutes" }
+		}
+	],
+	"uptime_delay_hours": [
+		{
+			"declarations": ["input hours", "local hoursPlural = hours: plural"],
+			"selectors": ["hoursPlural"],
+			"match": { "hoursPlural=one": "{hours} hour", "hoursPlural=*": "{hours} hours" }
+		}
+	],
+	"uptime_delay_days": [
+		{
+			"declarations": ["input days", "local daysPlural = days: plural"],
+			"selectors": ["daysPlural"],
+			"match": { "daysPlural=one": "{days} day", "daysPlural=*": "{days} days" }
+		}
+	],
 	"uptime_timeout": "Timeout",
 	"uptime_seconds": "s",
 	"uptime_expect_status": "Expected status code",
@@ -3602,7 +4485,16 @@
 	"uptime_url_help_url": "A public http or https address; local network addresses and this server's own are not requested.",
 	"uptime_delete": "Delete monitor…",
 	"uptime_delete_title": "Delete the {name} monitor?",
-	"uptime_delete_desc": "The monitor and its {days} days of history are deleted; an open not-responding alert is closed. The monitored site or app is not touched.",
+	"uptime_delete_desc": [
+		{
+			"declarations": ["input days", "local daysPlural = days: plural"],
+			"selectors": ["daysPlural"],
+			"match": {
+				"daysPlural=one": "The monitor and its {days} day of history are deleted; an open not-responding alert is closed. The monitored site or app is not touched.",
+				"daysPlural=*": "The monitor and its {days} days of history are deleted; an open not-responding alert is closed. The monitored site or app is not touched."
+			}
+		}
+	],
 	"uptime_delete_submit": "Delete monitor",
 	"uptime_deleted": "{name} monitor deleted",
 	"uptime_error_target": "This site or app is gone; choose another one.",
@@ -3656,7 +4548,21 @@
 	"pagination_label": "Pages",
 	"pagination_previous": "Previous",
 	"pagination_next": "Next",
-	"pagination_where": "Page {page} of {pages} · {total} records",
+	"pagination_where": [
+		{
+			"declarations": [
+				"input page",
+				"input pages",
+				"input total",
+				"local totalPlural = total: plural"
+			],
+			"selectors": ["totalPlural"],
+			"match": {
+				"totalPlural=one": "Page {page} of {pages} · {total} record",
+				"totalPlural=*": "Page {page} of {pages} · {total} records"
+			}
+		}
+	],
 	"usage_title": "Resource usage",
 	"usage_desc": "CPU and memory of all the app's processes together, measured every minute. When memory stays above {percent}% of the restart limit for 10 minutes a warning is sent.",
 	"usage_empty": "No measurements in this period; they are taken every minute while the app runs.",
@@ -3698,7 +4604,16 @@
 	"siterules_redirects_count": "{count} own redirects",
 	"siterules_edit": "Edit…",
 	"siterules_headers_label": "Response headers",
-	"siterules_headers_count": "{count} headers added to every response",
+	"siterules_headers_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} header added to every response",
+				"countPlural=*": "{count} headers added to every response"
+			}
+		}
+	],
 	"siterules_access_title": "Access",
 	"siterules_access_desc": "Who can open the site. The panel is not affected by these rules.",
 	"siterules_auth_label": "Password protection",
@@ -3713,7 +4628,16 @@
 	"siterules_auth_clear_submit": "Remove protection",
 	"siterules_auth_cleared": "Password protection removed",
 	"siterules_allow_label": "IP allowlist",
-	"siterules_allow_count": "Opens only from {count} addresses or networks; others get 403",
+	"siterules_allow_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Opens only from {count} address or network; others get 403",
+				"countPlural=*": "Opens only from {count} addresses or networks; others get 403"
+			}
+		}
+	],
 	"siterules_allow_everyone": "Opens from every address",
 	"siterules_maintenance_title": "Maintenance page",
 	"siterules_maintenance_desc": "While on, visitors see the maintenance text instead of the site (503, retry in an hour).",
@@ -3869,8 +4793,26 @@
 	"dns_saved": "Token saved; the zones are listed below.",
 	"dns_check": "Test connection",
 	"dns_checking": "Trying…",
-	"dns_checked": "The connection works: {count} zones are visible",
-	"dns_connected": "Connected · {count} zones",
+	"dns_checked": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "The connection works: {count} zone is visible",
+				"countPlural=*": "The connection works: {count} zones are visible"
+			}
+		}
+	],
+	"dns_connected": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Connected · {count} zone",
+				"countPlural=*": "Connected · {count} zones"
+			}
+		}
+	],
 	"dns_checked_at": "Last tried {time}",
 	"dns_remove": "Remove token…",
 	"dns_remove_title": "Remove the DNS provider token?",
@@ -3930,7 +4872,16 @@
 	"vpn_settings_saved": "VPN settings saved",
 	"vpn_remove": "Remove the VPN…",
 	"vpn_remove_title": "Remove the VPN?",
-	"vpn_remove_desc": "The WireGuard interface and the private DNS are stopped and deleted; the server's key, {devices} devices and {rules} access rules are deleted. Sites and ports open only through the VPN become public again. The WireGuard packages stay installed.",
+	"vpn_remove_desc": [
+		{
+			"declarations": ["input devices", "input rules", "local devicesPlural = devices: plural"],
+			"selectors": ["devicesPlural"],
+			"match": {
+				"devicesPlural=one": "The WireGuard interface and the private DNS are stopped and deleted; the server's key, {devices} device and {rules} access rules are deleted. Sites and ports open only through the VPN become public again. The WireGuard packages stay installed.",
+				"devicesPlural=*": "The WireGuard interface and the private DNS are stopped and deleted; the server's key, {devices} devices and {rules} access rules are deleted. Sites and ports open only through the VPN become public again. The WireGuard packages stay installed."
+			}
+		}
+	],
 	"vpn_remove_submit": "Remove the VPN",
 	"vpn_removed": "The VPN was removed",
 	"vpn_enabled": "VPN on",
@@ -3939,7 +4890,16 @@
 	"vpn_on_desc": "The WireGuard interface starts and devices can connect again; VPN-only sites open to their allowed devices.",
 	"vpn_on_submit": "Turn on",
 	"vpn_off_title": "Turn the VPN off?",
-	"vpn_off_desc": "{count} devices are disconnected. VPN-only sites and ports stay closed, they do not open to the internet. Devices and keys are kept.",
+	"vpn_off_desc": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} device is disconnected. VPN-only sites and ports stay closed, they do not open to the internet. Devices and keys are kept.",
+				"countPlural=*": "{count} devices are disconnected. VPN-only sites and ports stay closed, they do not open to the internet. Devices and keys are kept."
+			}
+		}
+	],
 	"vpn_off_submit": "Turn off",
 	"vpn_turned_on": "The VPN was turned on",
 	"vpn_turned_off": "The VPN was turned off",
@@ -4102,7 +5062,13 @@
 	"api_key_expires": "Valid for",
 	"api_expires_never": "No end",
 	"api_expires_one_day": "1 day",
-	"api_expires_days": "{days} days",
+	"api_expires_days": [
+		{
+			"declarations": ["input days", "local daysPlural = days: plural"],
+			"selectors": ["daysPlural"],
+			"match": { "daysPlural=one": "{days} day", "daysPlural=*": "{days} days" }
+		}
+	],
 	"api_key_ips": "Allowed addresses",
 	"api_key_ips_help": "Optional. One IP address or range per line (e.g. 203.0.113.10 or 10.0.0.0/8); empty means any address.",
 	"api_key_menu": "Actions for {name}",
@@ -4139,8 +5105,26 @@
 	"api_error_name_taken": "A key has this name",
 	"api_error_no_scope": "Choose read or write for at least one section",
 	"api_error_ip": "Not a valid IP address or range: {value}",
-	"api_error_ip_count": "At most {max} addresses",
-	"api_error_max": "There can be at most {max} keys; revoke the unused ones",
+	"api_error_ip_count": [
+		{
+			"declarations": ["input max", "local maxPlural = max: plural"],
+			"selectors": ["maxPlural"],
+			"match": {
+				"maxPlural=one": "At most {max} address",
+				"maxPlural=*": "At most {max} addresses"
+			}
+		}
+	],
+	"api_error_max": [
+		{
+			"declarations": ["input max", "local maxPlural = max: plural"],
+			"selectors": ["maxPlural"],
+			"match": {
+				"maxPlural=one": "There can be at most {max} key; revoke the unused ones",
+				"maxPlural=*": "There can be at most {max} keys; revoke the unused ones"
+			}
+		}
+	],
 	"api_error_gone": "Key not found; reload the page",
 	"api_ep_server": "The server: version, name and latest usage",
 	"api_ep_sites": "Every site",
@@ -4361,19 +5345,73 @@
 	"server_self_api": "REST API answers (last minute)",
 	"server_self_agent_calls": "Agent calls (last minute)",
 	"server_self_op_wait": "Heavy read queue in the agent (last minute)",
-	"server_self_timing": "{count} requests · 95% under {p95} ms",
-	"server_self_calls": "{count} calls · 95% under {p95} ms",
-	"server_self_waits": "{count} reads · 95% waited under {p95} ms",
+	"server_self_timing": [
+		{
+			"declarations": ["input count", "input p95", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} request · 95% under {p95} ms",
+				"countPlural=*": "{count} requests · 95% under {p95} ms"
+			}
+		}
+	],
+	"server_self_calls": [
+		{
+			"declarations": ["input count", "input p95", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} call · 95% under {p95} ms",
+				"countPlural=*": "{count} calls · 95% under {p95} ms"
+			}
+		}
+	],
+	"server_self_waits": [
+		{
+			"declarations": ["input count", "input p95", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} read · 95% waited under {p95} ms",
+				"countPlural=*": "{count} reads · 95% waited under {p95} ms"
+			}
+		}
+	],
 	"server_self_none": "None in the last minute",
 	"server_self_cache": "Cache hits",
 	"server_self_cache_value": "{pct} of answers from memory ({hits} / {total}, since the panel started)",
 	"server_self_care": "Database care",
-	"server_self_care_busy": " · the log file could not be shrunk for {nights} nights",
+	"server_self_care_busy": [
+		{
+			"declarations": ["input nights", "local nightsPlural = nights: plural"],
+			"selectors": ["nightsPlural"],
+			"match": {
+				"nightsPlural=one": " · the log file could not be shrunk for {nights} night",
+				"nightsPlural=*": " · the log file could not be shrunk for {nights} nights"
+			}
+		}
+	],
 	"server_self_uptime": "Monitoring queue",
 	"server_self_uptime_value": "{running} running, {waiting} waiting; longest wait in the last hour {seconds} s",
 	"server_self_tasks": "Scheduled work",
-	"server_self_tasks_ok": "{count} tasks, the last run of each succeeded",
-	"server_self_tasks_failed": "{count} tasks; last run failed: {failed}",
+	"server_self_tasks_ok": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} task, the last run of each succeeded",
+				"countPlural=*": "{count} tasks, the last run of each succeeded"
+			}
+		}
+	],
+	"server_self_tasks_failed": [
+		{
+			"declarations": ["input count", "input failed", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} task; last run failed: {failed}",
+				"countPlural=*": "{count} tasks; last run failed: {failed}"
+			}
+		}
+	],
 	"server_self_care_value": "{at}: longest hold {ms} ms{check}",
 	"server_self_care_check": " · integrity check {ms} ms ({result})",
 	"server_self_care_none": "Not done yet (every day at {time})",
@@ -4434,7 +5472,16 @@
 	"event_service_failed": "Service {name} failed",
 	"event_service_back": "Service {name} is running again",
 	"event_cert_expired": "Certificate for {domain} expired",
-	"event_cert_late": "Certificate for {domain} expires in {days} days and was not renewed",
+	"event_cert_late": [
+		{
+			"declarations": ["input domain", "input days", "local daysPlural = days: plural"],
+			"selectors": ["daysPlural"],
+			"match": {
+				"daysPlural=one": "Certificate for {domain} expires in {days} day and was not renewed",
+				"daysPlural=*": "Certificate for {domain} expires in {days} days and was not renewed"
+			}
+		}
+	],
 	"event_cert_renewed": "Certificate for {domain} renewed",
 	"event_logins_failed": "{count} failed panel logins in 15 minutes",
 	"event_logins_quiet": "No failed panel logins in the last 15 minutes",
@@ -4463,7 +5510,21 @@
 	"event_run_interrupted": "{repo}: interrupted",
 	"event_run_failed": "{run} failed",
 	"event_app_memory_high": "{name} uses {percent}% of its memory limit",
-	"event_app_memory_high_body": "pm2 restarts it at {limit}; memory stayed above {warn}% for {minutes} minutes.",
+	"event_app_memory_high_body": [
+		{
+			"declarations": [
+				"input limit",
+				"input warn",
+				"input minutes",
+				"local minutesPlural = minutes: plural"
+			],
+			"selectors": ["minutesPlural"],
+			"match": {
+				"minutesPlural=one": "pm2 restarts it at {limit}; memory stayed above {warn}% for {minutes} minute.",
+				"minutesPlural=*": "pm2 restarts it at {limit}; memory stayed above {warn}% for {minutes} minutes."
+			}
+		}
+	],
 	"event_app_memory_ok": "{name} memory is back to {percent}%",
 	"event_task_muted": "Scheduled task {name} is no longer watched",
 	"event_task_failed": "Scheduled task {name} failed",
@@ -4485,14 +5546,39 @@
 	"event_app_stopped": "App {name} stopped",
 	"event_app_stopped_body": "The app crashed again and again and is no longer started on its own. Its Logs tab shows why.",
 	"event_app_loops": "App {name} keeps restarting",
-	"event_loops_body": "It restarted {count} times in the last {minutes} minutes. Its Logs tab shows why.",
+	"event_loops_body": [
+		{
+			"declarations": [
+				"input count",
+				"input minutes",
+				"local countPlural = count: plural",
+				"local minutesPlural = minutes: plural"
+			],
+			"selectors": ["countPlural", "minutesPlural"],
+			"match": {
+				"countPlural=one, minutesPlural=one": "It restarted {count} time in the last {minutes} minute. Its Logs tab shows why.",
+				"countPlural=one, minutesPlural=*": "It restarted {count} time in the last {minutes} minutes. Its Logs tab shows why.",
+				"countPlural=*, minutesPlural=one": "It restarted {count} times in the last {minutes} minute. Its Logs tab shows why.",
+				"countPlural=*, minutesPlural=*": "It restarted {count} times in the last {minutes} minutes. Its Logs tab shows why."
+			}
+		}
+	],
 	"event_app_by_hand": "App {name} is not being run any more",
 	"event_app_steady": "App {name} runs steadily again",
 	"event_container_stopped": "Container {name} stopped",
 	"event_container_stopped_body": "The container ended on its own with code {code}. Its log shows why.",
 	"event_container_memory_body": "The system ended the container because memory ran out.",
 	"event_container_loops": "Container {name} keeps restarting",
-	"event_container_loops_body": "It started several times in the last {minutes} minutes. Its log shows why.",
+	"event_container_loops_body": [
+		{
+			"declarations": ["input minutes", "local minutesPlural = minutes: plural"],
+			"selectors": ["minutesPlural"],
+			"match": {
+				"minutesPlural=one": "It started several times in the last {minutes} minute. Its log shows why.",
+				"minutesPlural=*": "It started several times in the last {minutes} minutes. Its log shows why."
+			}
+		}
+	],
 	"event_container_steady": "Container {name} runs steadily again",
 	"event_container_by_hand": "Container {name} was stopped",
 	"event_crash_gone": "{name} was removed",
@@ -4501,34 +5587,115 @@
 	"event_dns_down": "The server's DNS does not work",
 	"event_dns_down_body": "No domain name resolves. Sites cannot be measured meanwhile, and mail and notifications may not go out.",
 	"event_dns_back": "The server's DNS works again",
-	"event_uptime_late": "Monitoring falls behind: {count} checks were late",
-	"event_uptime_late_body": "Checks wait up to {minutes} minutes for their turn. Use longer intervals or shorter timeouts.",
+	"event_uptime_late": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Monitoring falls behind: {count} check was late",
+				"countPlural=*": "Monitoring falls behind: {count} checks were late"
+			}
+		}
+	],
+	"event_uptime_late_body": [
+		{
+			"declarations": ["input minutes", "local minutesPlural = minutes: plural"],
+			"selectors": ["minutesPlural"],
+			"match": {
+				"minutesPlural=one": "Checks wait up to {minutes} minute for their turn. Use longer intervals or shorter timeouts.",
+				"minutesPlural=*": "Checks wait up to {minutes} minutes for their turn. Use longer intervals or shorter timeouts."
+			}
+		}
+	],
 	"event_uptime_late_over": "Monitoring is on time again",
-	"event_panel_was_off": "The panel was off for {minutes} minutes",
-	"event_server_was_off": "The server was off for {minutes} minutes",
+	"event_panel_was_off": [
+		{
+			"declarations": ["input minutes", "local minutesPlural = minutes: plural"],
+			"selectors": ["minutesPlural"],
+			"match": {
+				"minutesPlural=one": "The panel was off for {minutes} minute",
+				"minutesPlural=*": "The panel was off for {minutes} minutes"
+			}
+		}
+	],
+	"event_server_was_off": [
+		{
+			"declarations": ["input minutes", "local minutesPlural = minutes: plural"],
+			"selectors": ["minutesPlural"],
+			"match": {
+				"minutesPlural=one": "The server was off for {minutes} minute",
+				"minutesPlural=*": "The server was off for {minutes} minutes"
+			}
+		}
+	],
 	"event_was_off_body": "Nothing was watched and no notification was sent in that time. The panel runs again.",
 	"event_reboot_required": "The server needs a restart to finish its updates",
 	"event_reboot_required_body": "Some installed updates take effect only after a restart.",
 	"event_reboot_done": "No restart is needed any more",
-	"event_backup_missed": "Repository {repo} got no backup for {hours} hours",
+	"event_backup_missed": [
+		{
+			"declarations": ["input repo", "input hours", "local hoursPlural = hours: plural"],
+			"selectors": ["hoursPlural"],
+			"match": {
+				"hoursPlural=one": "Repository {repo} got no backup for {hours} hour",
+				"hoursPlural=*": "Repository {repo} got no backup for {hours} hours"
+			}
+		}
+	],
 	"event_backup_missed_body": "The scheduled backup is late. The Backups page shows why.",
 	"event_backup_back": "Repository {repo} is up to date again",
 	"event_backup_not_started": "The scheduled backup could not start",
-	"event_schedule_failed": "Scheduled task {task} failed {count} times in a row",
+	"event_schedule_failed": [
+		{
+			"declarations": ["input task", "input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Scheduled task {task} failed {count} time in a row",
+				"countPlural=*": "Scheduled task {task} failed {count} times in a row"
+			}
+		}
+	],
 	"event_schedule_ok": "Scheduled task {task} ran again",
 	"event_db_log_busy": "The log file of the panel's database cannot be shrunk",
-	"event_db_log_busy_body": "It was skipped for {nights} nights because the database was in use, and the file keeps growing. Restarting the panel clears it.",
+	"event_db_log_busy_body": [
+		{
+			"declarations": ["input nights", "local nightsPlural = nights: plural"],
+			"selectors": ["nightsPlural"],
+			"match": {
+				"nightsPlural=one": "It was skipped for {nights} night because the database was in use, and the file keeps growing. Restarting the panel clears it.",
+				"nightsPlural=*": "It was skipped for {nights} nights because the database was in use, and the file keeps growing. Restarting the panel clears it."
+			}
+		}
+	],
 	"event_db_log_ok": "The log file of the panel's database was shrunk",
 	"event_db_ok": "Panel database passed its check",
 	"event_db_broken": "Panel database failed its integrity check",
 	"event_db_broken_body": "{problems}. Restore the panel from a backup (Backups › Restore).",
 	"event_wildcard_ok": "Certificate for {name} obtained",
 	"event_wildcard_failed": "Certificate for {name} could not be obtained",
-	"event_wildcard_failed_body": "{error}\nIt is tried again in {hours} hours.",
+	"event_wildcard_failed_body": [
+		{
+			"declarations": ["input error", "input hours", "local hoursPlural = hours: plural"],
+			"selectors": ["hoursPlural"],
+			"match": {
+				"hoursPlural=one": "{error}\nIt is tried again in {hours} hour.",
+				"hoursPlural=*": "{error}\nIt is tried again in {hours} hours."
+			}
+		}
+	],
 	"event_wildcard_gone": "{name} is no longer served",
 	"notif_resolved_line": "Resolved: {title}",
 	"notif_open_panel": "Open the panel",
-	"notif_digest_title": "{count} notifications",
+	"notif_digest_title": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} notification",
+				"countPlural=*": "{count} notifications"
+			}
+		}
+	],
 	"notif_rule_language": "Notification language",
 	"notif_rule_language_help": "Language of the text sent to email, push and the other channels. In the panel every event is shown in your own language.",
 	"notif_rule_quiet_from": "Quiet hours from",
@@ -4558,7 +5725,16 @@
 	"event_test_body": "If you can read this, the channel works.",
 	"event_keyword_missing": "the text looked for is not on the page",
 	"event_keyword_redirect": "HTTP {status}, redirects to {location}. To look for the text, give the check the final address.",
-	"event_no_answer_within": "no answer within {seconds} seconds",
+	"event_no_answer_within": [
+		{
+			"declarations": ["input seconds", "local secondsPlural = seconds: plural"],
+			"selectors": ["secondsPlural"],
+			"match": {
+				"secondsPlural=one": "no answer within {seconds} second",
+				"secondsPlural=*": "no answer within {seconds} seconds"
+			}
+		}
+	],
 	"event_channel_off": "the channel is off",
 	"event_no_browser": "no browser is subscribed to notifications",
 	"event_receiver_gone": "the receiver unsubscribed (HTTP 410)",
@@ -4585,7 +5761,21 @@
 	"server_desc": "The server's resources, disks, scheduled tasks, VPN, services, journal and system settings.",
 	"settings_desc": "The panel's name, your account, security, maintenance, updates, DNS, API keys and the audit log.",
 	"viewport_probe": "Screen measurements",
-	"deploy_build_retry": "The build failed; trying again in {seconds} seconds ({attempt}/{total}).",
+	"deploy_build_retry": [
+		{
+			"declarations": [
+				"input seconds",
+				"input attempt",
+				"input total",
+				"local secondsPlural = seconds: plural"
+			],
+			"selectors": ["secondsPlural"],
+			"match": {
+				"secondsPlural=one": "The build failed; trying again in {seconds} second ({attempt}/{total}).",
+				"secondsPlural=*": "The build failed; trying again in {seconds} seconds ({attempt}/{total})."
+			}
+		}
+	],
 	"apps_field_start_mode": "Start",
 	"apps_start_auto": "Found by itself",
 	"apps_start_script": "A file",
@@ -4636,8 +5826,23 @@
 	"backup_pause_add": "Add…",
 	"backup_pause_add_title": "Add what stops",
 	"backup_pause_add_desc": "What you choose stops for a moment while it is copied. All of them stop at once; the time limit counts for all of them together.",
-	"backup_pause_add_submit": "Add {count} items",
-	"backup_pause_added": "{count} items will stop during backups.",
+	"backup_pause_add_submit": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "Add {count} item", "countPlural=*": "Add {count} items" }
+		}
+	],
+	"backup_pause_added": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} item will stop during backups.",
+				"countPlural=*": "{count} items will stop during backups."
+			}
+		}
+	],
 	"backup_pause_add_none": "Nothing to add",
 	"backup_pause_add_none_desc": "No app, stack or container that is not chosen yet matches the search.",
 	"backup_pause_search": "Search names",
@@ -4647,8 +5852,40 @@
 	"backup_pause_kind_stack": "Stacks ({count})",
 	"backup_pause_kind_container": "Containers ({count})",
 	"backup_pause_choice": "{name} · {kind}",
-	"backup_pause_selected": "{count} items selected.",
-	"backup_pause_summary": "Stopping: {apps} apps, {stacks} stacks, {containers} containers · of {choices}",
+	"backup_pause_selected": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} item selected.",
+				"countPlural=*": "{count} items selected."
+			}
+		}
+	],
+	"backup_pause_summary": [
+		{
+			"declarations": [
+				"input apps",
+				"input stacks",
+				"input containers",
+				"input choices",
+				"local appsPlural = apps: plural",
+				"local stacksPlural = stacks: plural",
+				"local containersPlural = containers: plural"
+			],
+			"selectors": ["appsPlural", "stacksPlural", "containersPlural"],
+			"match": {
+				"appsPlural=one, stacksPlural=one, containersPlural=one": "Stopping: {apps} app, {stacks} stack, {containers} container · of {choices}",
+				"appsPlural=one, stacksPlural=one, containersPlural=*": "Stopping: {apps} app, {stacks} stack, {containers} containers · of {choices}",
+				"appsPlural=one, stacksPlural=*, containersPlural=one": "Stopping: {apps} app, {stacks} stacks, {containers} container · of {choices}",
+				"appsPlural=one, stacksPlural=*, containersPlural=*": "Stopping: {apps} app, {stacks} stacks, {containers} containers · of {choices}",
+				"appsPlural=*, stacksPlural=one, containersPlural=one": "Stopping: {apps} apps, {stacks} stack, {containers} container · of {choices}",
+				"appsPlural=*, stacksPlural=one, containersPlural=*": "Stopping: {apps} apps, {stacks} stack, {containers} containers · of {choices}",
+				"appsPlural=*, stacksPlural=*, containersPlural=one": "Stopping: {apps} apps, {stacks} stacks, {containers} container · of {choices}",
+				"appsPlural=*, stacksPlural=*, containersPlural=*": "Stopping: {apps} apps, {stacks} stacks, {containers} containers · of {choices}"
+			}
+		}
+	],
 	"backup_pause_chosen_empty": "Nothing stops during backups",
 	"backup_pause_chosen_empty_desc": "Everything is copied while it runs. For a consistent copy choose apps, stacks or containers with \"Add…\".",
 	"backup_pause_col_name": "Name",
@@ -4718,7 +5955,16 @@
 	"sites_proxy_cloudflare": "Behind Cloudflare",
 	"sites_proxy_cloudflare_desc": "The addresses Cloudflare publishes are trusted; the list is renewed weekly. Set the SSL/TLS mode to Full (strict) in Cloudflare.",
 	"sites_proxy_ranges": "Other proxies",
-	"sites_proxy_ranges_count": "The visitor address told by {count} addresses or networks is trusted",
+	"sites_proxy_ranges_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "The visitor address told by {count} address or network is trusted",
+				"countPlural=*": "The visitor address told by {count} addresses or networks is trusted"
+			}
+		}
+	],
 	"sites_proxy_ranges_none": "No other proxy is trusted",
 	"sites_proxy_ranges_desc": "List only proxies you run: requests from these addresses say who the visitor is.",
 	"sites_proxy_ranges_help": "One address or network per line: 203.0.113.7 or 10.0.0.0/24. Empty trusts none.",
@@ -4733,7 +5979,16 @@
 	"sites_proxy_off_submit": "Stop trusting",
 	"sites_proxy_off_done": "Cloudflare's addresses are no longer trusted",
 	"siterules_paths_label": "Path routing",
-	"siterules_paths_count": "{count} paths go to another server",
+	"siterules_paths_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} path goes to another server",
+				"countPlural=*": "{count} paths go to another server"
+			}
+		}
+	],
 	"siterules_paths_dialog_desc": "Another app or server answers the requests under these paths; the site answers the rest.",
 	"siterules_paths_field": "Paths",
 	"siterules_paths_help": "One rule per line: path and target. Example: /api 127.0.0.1:4000 or /admin app:blog. With a / at the end of the target the path is taken out: /api/x arrives as /x. The longest path is tried first.",
@@ -4765,7 +6020,13 @@
 	"certs_upload_error_chain": "The text has a certificate that is not part of this one's chain; take it out.",
 	"certs_upload_error_chain_expired": "A certificate in the chain has expired or is not valid yet; paste your provider's current chain.",
 	"docker_kv_limits_none": "No limit",
-	"docker_kv_cpus": "{count} cores",
+	"docker_kv_cpus": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} core", "countPlural=*": "{count} cores" }
+		}
+	],
 	"search_title": "Search",
 	"search_open": "Search…",
 	"search_open_title": "Search… (Ctrl+K)",
@@ -4780,9 +6041,27 @@
 	"search_kind_stack": "Stack",
 	"search_kind_database": "Database",
 	"cron_every_minute": "Every minute",
-	"cron_every_minutes": "Every {count} minutes",
+	"cron_every_minutes": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Every {count} minute",
+				"countPlural=*": "Every {count} minutes"
+			}
+		}
+	],
 	"cron_hourly": "Every hour at minute {minute}",
-	"cron_every_hours": "Every {count} hours at minute {minute}",
+	"cron_every_hours": [
+		{
+			"declarations": ["input count", "input minute", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Every {count} hour at minute {minute}",
+				"countPlural=*": "Every {count} hours at minute {minute}"
+			}
+		}
+	],
 	"cron_daily": "Every day at {time}",
 	"cron_weekly": "Every {day} at {time}",
 	"cron_weekdays": "Every weekday at {time}",
@@ -4794,5 +6073,7 @@
 	"panel_domain_back_failed": "{error}. The previous address could not be fully restored: {steps} The panel keeps trying the web server in the background, and loads it from its configuration again when it restarts.",
 	"panel_domain_back_config": "the panel configuration could not be written back to the old address ({error}).",
 	"panel_domain_back_caddy": "the web server could not be returned to the old address ({error}).",
-	"restore_error_not_ours": "What is at this path is not the folder the restore made; it was not deleted: {path}"
+	"restore_error_not_ours": "What is at this path is not the folder the restore made; it was not deleted: {path}",
+	"skip_to_content": "Skip to content",
+	"form_failed": "The action could not be completed. Try again."
 }

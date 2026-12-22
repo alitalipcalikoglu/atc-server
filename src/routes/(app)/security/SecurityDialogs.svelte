@@ -3,7 +3,7 @@
 	import KeyGenerated from './KeyGenerated.svelte';
 	import PageTabs from '#lib/components/app/PageTabs.svelte';
 	import { untrack } from 'svelte';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';

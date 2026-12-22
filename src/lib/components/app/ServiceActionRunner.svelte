@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import * as m from '#lib/paraglide/messages.js';

@@ -1,7 +1,7 @@
 // Sends form actions from click handlers (row verbs, switches, confirms): posts to the open page,
 // says which one is running and reports the outcome as a toast.
 import { SvelteSet } from 'svelte/reactivity';
-import { toast } from 'svelte-sonner';
+import { toast } from '#lib/toast.js';
 import { act } from '#lib/action-url.js';
 import { postAction, type ActionResult } from '#lib/post-action.js';
 import { followJob } from '#lib/jobs-tray.svelte.js';

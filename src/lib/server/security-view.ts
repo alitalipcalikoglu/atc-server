@@ -28,9 +28,10 @@ import { Cached } from '#lib/server/cache.js';
 
 const soft = <T>(work: Promise<T>): Promise<T | null> => work.catch(() => null);
 
-// The home banner only needs the count, so the findings live in the cache: the 5-minute rule run
+// The home banner only needs the count, so the findings live in the cache: the half-hourly rule run
 // refreshes them, every security action drops them, "Yenile" on the home busts them.
-const findingsCache = new Cached('security.findings', ['home', 'security'], 5 * 60_000, () =>
+export const FINDINGS_TTL_MS = 35 * 60_000;
+const findingsCache = new Cached('security.findings', ['home', 'security'], FINDINGS_TTL_MS, () =>
 	findingsNow()
 );
 export const cachedFindings = (): Promise<SecurityFindingCode[] | null> => findingsCache.get();

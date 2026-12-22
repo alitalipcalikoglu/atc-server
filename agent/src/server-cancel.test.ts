@@ -61,3 +61,34 @@ describe('agent.cancel before the resources are known', () => {
 		expect(inflight.size).toBe(0);
 	});
 });
+
+// review (whole-project analysis): a second request under an id in use took over the first one's
+// cancel handle; neither could be stopped, and the first one's end removed the second one's entry
+describe('an id that is in use', () => {
+	it('is refused, and the first operation keeps its handle', async () => {
+		const sock = new Socket();
+		const written: string[] = [];
+		sock.write = (chunk: string) => {
+			written.push(String(chunk));
+			return true;
+		};
+		Object.defineProperty(sock, 'writable', { value: true });
+		const inflight = new Map<string, AbortController>();
+		const frame = JSON.stringify({ id: 'same', op: 'journal.follow', params: {} });
+		const first = handleLine(sock, frame, inflight);
+		await new Promise((r) => setTimeout(r, 10));
+		const handle = inflight.get('same');
+		await handleLine(sock, frame, inflight);
+		expect(inflight.get('same')).toBe(handle);
+		expect(written.map((w) => JSON.parse(w) as object)).toEqual([
+			expect.objectContaining({
+				id: 'same',
+				ok: false,
+				error: expect.objectContaining({ code: 'conflict' }) as unknown
+			})
+		]);
+		release();
+		await first;
+		expect(inflight.size).toBe(0);
+	});
+});

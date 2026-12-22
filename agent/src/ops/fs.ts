@@ -520,21 +520,31 @@ defineOp('fs.strayLinks', async ({ path, hidden }) => ({
 }));
 
 const CHUNK = 256 * 1024;
-defineOp('fs.download', async ({ path }, ctx: OpContext) => {
+/** What may wait on the way to the panel before the file is read on: a few chunks. */
+const DOWNLOAD_BACKLOG = 4 * 1024 * 1024;
+
+defineOp('fs.download', async ({ path, offset, length }, ctx: OpContext) => {
 	const st = await stat(path).catch((e) => {
 		throw fsError(e, path);
 	});
 	if (!st.isFile()) throw new AgentError('bad_request', `${path}: not a regular file`);
 	const hash = createHash('sha256');
 	let sent = 0;
-	for await (const chunk of createReadStream(path, { highWaterMark: CHUNK })) {
-		if (ctx.signal.aborted) throw new AgentError('internal', 'download cancelled');
-		const buf = chunk as Buffer;
-		hash.update(buf);
-		sent += buf.length;
-		ctx.emit('log', { chunk: buf.toString('base64') });
+	if (offset < st.size) {
+		const range =
+			length === undefined ? { start: offset } : { start: offset, end: offset + length - 1 };
+		for await (const chunk of createReadStream(path, { ...range, highWaterMark: CHUNK })) {
+			if (ctx.signal.aborted) throw new AgentError('internal', 'download cancelled');
+			const buf = chunk as Buffer;
+			hash.update(buf);
+			sent += buf.length;
+			ctx.emit('log', { chunk: buf.toString('base64') });
+			// the disk is faster than the connection: wait for it instead of piling chunks up here
+			if (ctx.backlog && ctx.onDrain && ctx.backlog() > DOWNLOAD_BACKLOG)
+				await new Promise<void>((go) => ctx.onDrain!(go));
+		}
 	}
-	return { size: sent, sha256: hash.digest('hex') };
+	return { size: sent, sha256: hash.digest('hex'), total: st.size };
 });
 
 // ---- uploads: chunks arrive as separate requests, so the state lives here -----------------------
@@ -698,7 +708,17 @@ defineOp('fs.extract', async ({ archive, dest, stripTop }, ctx: OpContext) => {
 	const args =
 		kind === 'zip'
 			? ['-o', '-q', '--', archive, '-d', dest]
-			: ['-xf', archive, '-C', dest, ...(top ? ['--strip-components=1'] : [])];
+			: [
+					'-xf',
+					archive,
+					'-C',
+					dest,
+					// as root, tar gives each file the owner and the mode the archive names: somebody
+					// else's files, and programs that run as their owner (verified: 4755 came out)
+					'--no-same-owner',
+					'--no-same-permissions',
+					...(top ? ['--strip-components=1'] : [])
+				];
 	await exec(kind === 'zip' ? 'unzip' : 'tar', args, {
 		timeoutMs: UNLIMITED_MS,
 		worker: true,

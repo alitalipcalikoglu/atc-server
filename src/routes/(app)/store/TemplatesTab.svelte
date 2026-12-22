@@ -10,7 +10,7 @@
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import AddButton from '#lib/components/app/AddButton.svelte';
 	import DiffView from '#lib/components/app/DiffView.svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';

@@ -96,6 +96,28 @@ export function shellCommand(
 	return { file: shell, args: ['-l'], shell };
 }
 
+/**
+ * The program started as another account. node-pty only sets the uid and the gid: the shell kept
+ * root's other groups (review: `groups=1000(app),0(root)`) and had none of its own. setpriv takes
+ * the account's groups from the group file, as a login would.
+ */
+export function asAccount(
+	program: { file: string; args: string[] },
+	account: { name: string; gid: number }
+): { file: string; args: string[] } {
+	return {
+		file: '/usr/bin/setpriv',
+		args: [
+			`--reuid=${account.name}`,
+			`--regid=${account.gid}`,
+			'--init-groups',
+			'--',
+			program.file,
+			...program.args
+		]
+	};
+}
+
 defineOp('terminal.open', async ({ cols, rows, cwd, user, container, env, path }) => {
 	if (sessions.size >= MAX_SESSIONS)
 		throw new AgentError('conflict', `at most ${MAX_SESSIONS} terminal sessions`);
@@ -108,16 +130,15 @@ defineOp('terminal.open', async ({ cols, rows, cwd, user, container, env, path }
 	const id = randomUUID();
 	const dir = container ? '/' : (cwd ?? account.home);
 	// only a root agent can switch accounts; the tests run it as a plain user
-	const asUser =
+	const started =
 		process.getuid?.() === 0 && account.uid !== 0 && !container
-			? { uid: account.uid, gid: account.gid }
-			: {};
-	const pty = spawn(program.file, program.args, {
+			? asAccount(program, account)
+			: program;
+	const pty = spawn(started.file, started.args, {
 		name: 'xterm-256color',
 		cols,
 		rows,
 		cwd: dir,
-		...asUser,
 		env: {
 			...(container ? {} : env),
 			...(path?.length ? { ATC_SHELL_PATH: path.join(':') } : {}),

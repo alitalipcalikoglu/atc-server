@@ -91,7 +91,8 @@
 								...headClass(c),
 								(c.right || c.sort) && 'tabular-nums',
 								// never narrower than a name with its badge: the table scrolls instead
-								c.main && 'w-full max-w-0 min-w-0 pr-4 sm:min-w-56',
+								// (on a phone too: below this a name breaks letter by letter)
+								c.main && 'w-full max-w-0 min-w-28 pr-4 sm:min-w-56',
 								c.wrap && 'whitespace-normal',
 								// a wide cell breaks between words; a part that must break anywhere (an address) says so itself
 								c.wrap && (c.main || c.wide ? 'break-words' : 'break-all'),

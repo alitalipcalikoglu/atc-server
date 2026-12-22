@@ -2,7 +2,7 @@
 	import { page } from '$app/state';
 	import { enhance } from '$app/forms';
 	import { untrack } from 'svelte';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';

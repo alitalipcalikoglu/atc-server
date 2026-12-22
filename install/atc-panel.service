@@ -15,6 +15,11 @@ WorkingDirectory=/opt/atc-server/current
 # --use-system-ca: a Git server of one's own with a certificate of the company's authority is
 # trusted when the system trusts it, as git itself does
 ExecStart=/opt/atc-server/runtime/node/bin/node --max-old-space-size=256 --use-system-ca server/index.mjs
+# The heap cap does not cover what lives outside the heap (file contents on their way to a browser,
+# text waiting on the agent's connection). A ceiling on the whole service: past the first the kernel
+# takes memory back from it, at the second the panel is restarted, not something else on the server.
+MemoryHigh=512M
+MemoryMax=1G
 Restart=always
 RestartSec=2
 NoNewPrivileges=yes

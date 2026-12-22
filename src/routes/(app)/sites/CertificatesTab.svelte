@@ -6,7 +6,7 @@
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import UploadIcon from '@lucide/svelte/icons/upload';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import { act } from '#lib/action-url.js';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import AddButton from '#lib/components/app/AddButton.svelte';

@@ -1,7 +1,7 @@
 <script lang="ts">
 	// "Access only through the VPN" for one site or app. It saves through Server › VPN's own actions,
 	// with the same device fields as the rule dialog there.
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';

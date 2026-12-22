@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
 	import UploadIcon from '@lucide/svelte/icons/upload';
 	import DownloadIcon from '@lucide/svelte/icons/download';

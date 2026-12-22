@@ -13,7 +13,7 @@
 	import ServiceDialog from '#lib/components/service/ServiceDialog.svelte';
 	import SystemUpdatesDialog from '#lib/components/system/SystemUpdatesDialog.svelte';
 	import PanelUpdates from '#lib/components/update/PanelUpdates.svelte';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import { routeAction } from '#lib/action-url.js';
 	import { RowActions } from '#lib/row-actions.svelte.js';
 	import StatTile from '#lib/components/app/StatTile.svelte';

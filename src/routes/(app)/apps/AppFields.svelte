@@ -91,7 +91,10 @@
 	$effect(() => {
 		if (errors.script || errors.startCommand || errors.staticDir || errors.instances)
 			process = true;
-		if (errors.healthPath || errors.diskLimit || errors.sharedPaths) advanced = true;
+		if (errors.healthPath || errors.diskLimit || errors.sharedPaths || errors.rootDir)
+			advanced = true;
+		// a folder picked from the repository's suggestions must be seen
+		if (values.rootDir) advanced = true;
 	});
 	let quotaOpen = $state(false);
 </script>
@@ -141,14 +144,6 @@
 			{#if mode === 'create'}
 				<SourceFields bind:values {accounts} {errors} {idPrefix} archive submodules={false} />
 			{/if}
-			<TextField
-				id="{idPrefix}-root-dir"
-				name="rootDir"
-				label={m.apps_field_root_dir()}
-				help={mode === 'edit' ? m.apps_field_root_dir_edit_help() : m.apps_field_root_dir_help()}
-				error={errors.rootDir}
-				bind:value={values.rootDir}
-			/>
 			{#if mode === 'create' && values.sourceKind !== 'archive'}
 				<RepoSuggestions bind:values {idPrefix} />
 			{/if}
@@ -311,6 +306,17 @@
 		{cols}
 		card={cards}
 	>
+		<!-- most repositories hold the app at their top: asked here, not among the first fields -->
+		<div class={cols === 2 ? 'sm:col-span-2' : ''}>
+			<TextField
+				id="{idPrefix}-root-dir"
+				name="rootDir"
+				label={m.apps_field_root_dir()}
+				help={mode === 'edit' ? m.apps_field_root_dir_edit_help() : m.apps_field_root_dir_help()}
+				error={errors.rootDir}
+				bind:value={values.rootDir}
+			/>
+		</div>
 		{#if mode === 'create' && values.sourceKind === 'account'}
 			<SwitchField
 				id="{idPrefix}-submodules"

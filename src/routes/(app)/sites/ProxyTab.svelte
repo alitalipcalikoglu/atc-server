@@ -1,7 +1,7 @@
 <script lang="ts">
 	// The proxies in front of the server: whose word on the visitor's address the sites, their address
 	// lists and the panel believe.
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';

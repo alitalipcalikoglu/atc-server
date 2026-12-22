@@ -70,3 +70,55 @@ describe('archive jobs', () => {
 		).rejects.toThrow('disk full');
 	});
 });
+
+// review (whole-project analysis): the agent sent the whole file at once and it waited in the panel
+describe('downloadStream', () => {
+	const file = Buffer.alloc(3 * 1024 * 1024 + 500, 7);
+	const fakeAgent = () => {
+		const asked: { offset: number; length: number }[] = [];
+		return {
+			asked,
+			call: ((
+				_op: string,
+				params: { offset: number; length: number },
+				opts: { onEvent: (e: string, d: unknown) => void }
+			) => {
+				asked.push({ offset: params.offset, length: params.length });
+				const part = file.subarray(params.offset, params.offset + params.length);
+				for (let i = 0; i < part.length; i += 256 * 1024)
+					opts.onEvent('log', { chunk: part.subarray(i, i + 256 * 1024).toString('base64') });
+				return Promise.resolve({ size: part.length, sha256: '', total: file.length });
+			}) as never
+		};
+	};
+
+	it('asks for the next piece only when the reader has taken the last one', async () => {
+		const { downloadStream, DOWNLOAD_PIECE } = await import('./files.js');
+		const from = fakeAgent();
+		const reader = downloadStream('/srv/big.bin', { from }).getReader();
+		await new Promise((r) => setTimeout(r, 20));
+		// nobody reads: one piece is here, the rest of the file is still on the disk
+		expect(from.asked).toEqual([{ offset: 0, length: DOWNLOAD_PIECE }]);
+		let got = 0;
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			got += value.length;
+		}
+		expect(got).toBe(file.length);
+		expect(from.asked.map((a) => a.offset)).toEqual([0, 1, 2, 3].map((n) => n * DOWNLOAD_PIECE));
+	});
+
+	it('ends at the size the response was announced with', async () => {
+		const { downloadStream } = await import('./files.js');
+		const from = fakeAgent();
+		const reader = downloadStream('/srv/big.bin', { from, size: 1_500_000 }).getReader();
+		let got = 0;
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			got += value.length;
+		}
+		expect(got).toBe(1_500_000);
+	});
+});

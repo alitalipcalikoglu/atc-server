@@ -120,7 +120,19 @@ if [ ! -x "$NODE_DIR/bin/node" ]; then
 	tmp=$(mktemp -d)
 	tarball="node-$NODE_VERSION-linux-$NODE_ARCH.tar.xz"
 	curl -fsSL -o "$tmp/$tarball" "https://nodejs.org/dist/$NODE_VERSION/$tarball"
-	curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/SHASUMS256.txt" | grep " $tarball\$" > "$tmp/sums"
+	# the sum of the version this installer names is written here: a list fetched from where the
+	# archive comes from proves only that both came from there. Another version (ATC_NODE_VERSION)
+	# has no sum here and is checked against the published list.
+	case "$tarball" in
+		node-v26.15.0-linux-x64.tar.xz) node_sum=8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6 ;;
+		node-v26.15.0-linux-arm64.tar.xz) node_sum=9e5b85bcf94d014fa1790a3215f9d72974ad5832fa9f9b9459fa01d415fd30af ;;
+		*) node_sum="" ;;
+	esac
+	if [ -n "$node_sum" ]; then
+		printf '%s  %s\n' "$node_sum" "$tarball" > "$tmp/sums"
+	else
+		curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/SHASUMS256.txt" | grep " $tarball\$" > "$tmp/sums"
+	fi
 	(cd "$tmp" && sha256sum -c sums >/dev/null) || die "Node arşivi SHA-256 doğrulaması başarısız."
 	tar -xJf "$tmp/$tarball" -C "$APP_DIR/runtime"
 	rm -rf "$tmp"
@@ -205,14 +217,17 @@ answers() { # answers <port> <version> [deep]
 # flag (migrations only, nothing that reaches outside); succeeds when it answers in time.
 preflight() { # preflight <release dir>
 	local dir port pid ok=1 envs
-	dir="$(mktemp -d "$DATA_DIR/.preflight.XXXXXX")"
+	# under the installation's own folder, which only root writes: in the data folder the panel's
+	# account could put a link under the name before root wrote the copy there (review). The log
+	# stays beside it, root's, for the same reason.
+	dir="$(mktemp -d "$APP_DIR/.preflight.XXXXXX")"
 	db_snapshot "$PREV" "$DB" "$dir/panel.db" || { rm -rf "$dir"; return 1; }
 	chown -R "$PANEL_USER:$PANEL_USER" "$dir"
 	port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 	mapfile -t envs < <(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$CONF_DIR/panel.env")
 	(cd "$1" && exec runuser -u "$PANEL_USER" -- env "${envs[@]}" DATABASE_URL="$dir/panel.db" DATA_DIR="$dir" \
 		PORT="$port" HOST=127.0.0.1 ATC_PREFLIGHT=1 "$APP_DIR/runtime/node/bin/node" --max-old-space-size=256 --use-system-ca \
-		server/index.mjs) >"$dir/log" 2>&1 &
+		server/index.mjs) >"$dir.log" 2>&1 &
 	pid=$!
 	for _ in $(seq 1 60); do
 		sleep 1
@@ -221,8 +236,8 @@ preflight() { # preflight <release dir>
 	done
 	kill "$pid" 2>/dev/null || true
 	wait "$pid" 2>/dev/null || true
-	[ "$ok" = 0 ] || tail -n 30 "$dir/log" >&2
-	rm -rf "$dir"
+	[ "$ok" = 0 ] || tail -n 30 "$dir.log" >&2
+	rm -rf "$dir" "$dir.log"
 	return "$ok"
 }
 if [ -n "$PREV" ] && [ -f "$DB" ]; then

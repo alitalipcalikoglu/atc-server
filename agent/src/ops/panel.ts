@@ -116,8 +116,7 @@ type UpdateSource = OpParams<'panel.update.start'>['source'];
 /** update.sh's arguments for a source; the token goes in a root-only file, never on argv. */
 export function updateArgs(id: string, source: UpdateSource, tokenFile?: string): string[] {
 	const args = ['--id', id];
-	if (source.kind === 'dir') args.push('--from', source.path);
-	else if (source.kind === 'release') args.push('--switch', source.path);
+	if (source.kind === 'release') args.push('--switch', source.path);
 	else {
 		args.push('--url', source.url, '--sha256', source.sha256, '--sig-url', source.signatureUrl);
 		if (source.chain) {
@@ -135,14 +134,9 @@ defineOp('panel.update.start', async ({ source }) => {
 	// Copy the runner out of the release tree: bash reads scripts incrementally and the tree is swapped.
 	const script = `${UPDATE_RUN_DIR}/update-${id}.sh`;
 	const current = await realpath(`${APP_DIR}/current`).catch(() => null);
-	const src =
-		source.kind === 'dir'
-			? `${source.path}/install/update.sh`
-			: `${current ?? ''}/install/update.sh`;
-	await copyFile(src, script).catch(async () => {
-		if (!current) throw new AgentError('not_found', 'install/update.sh not found');
-		await copyFile(`${current}/install/update.sh`, script);
-	});
+	// the running release's own runner: a release is checked by it before anything of it is run
+	if (!current) throw new AgentError('not_found', 'install/update.sh not found');
+	await copyFile(`${current}/install/update.sh`, script);
 	await chmod(script, 0o700);
 	let tokenFile: string | undefined;
 	if (source.kind === 'url' && source.token) {

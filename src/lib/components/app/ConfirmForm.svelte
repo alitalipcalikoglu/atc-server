@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Component, Snippet } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import { FormSubmit, PageSubmit } from '#lib/form-submit.svelte.js';
 	import type { Done } from '#lib/row-actions.svelte.js';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';

@@ -3,7 +3,7 @@
 	// Settings › API: the keys of the REST API (each shown once when made) and what the API offers.
 	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import AddButton from '#lib/components/app/AddButton.svelte';

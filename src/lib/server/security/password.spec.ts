@@ -102,4 +102,34 @@ describe('hash slots', () => {
 		expect(await verifyHash(h, 'wrong')).toBe(false);
 		expect(await verifyHash('not-a-hash', 'x')).toBe(false);
 	});
+
+	// review (whole-project analysis): a flood from many addresses kept the line full, and the
+	// administrator's own sign-in was answered "busy" with the rest
+	it('lets a sign-in from a known address in when the line is full, ahead of the others', async () => {
+		const { withHashSlot, HASH_SLOTS, HASH_QUEUE, HashBusyError } = await import('./password.js');
+		const opens: (() => void)[] = [];
+		const order: string[] = [];
+		const job = (name: string, first = false) =>
+			withHashSlot(
+				() =>
+					new Promise<void>((done) => {
+						order.push(name);
+						opens.push(done);
+					}),
+				{ first }
+			);
+		const flood = Array.from({ length: HASH_SLOTS + HASH_QUEUE }, (_, i) => job(`flood${i}`));
+		await expect(job('late')).rejects.toBeInstanceOf(HashBusyError);
+		const admin = job('admin', true);
+		await new Promise((r) => setTimeout(r, 5));
+		// one slot frees: the administrator is next, not the first of the flood in line
+		opens.shift()!();
+		await new Promise((r) => setTimeout(r, 5));
+		expect(order[HASH_SLOTS]).toBe('admin');
+		while (opens.length) {
+			opens.shift()!();
+			await new Promise((r) => setTimeout(r, 1));
+		}
+		await Promise.all([...flood, admin]);
+	});
 });

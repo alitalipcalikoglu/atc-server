@@ -4,7 +4,7 @@
 import { followJob } from '#lib/jobs-tray.svelte.js';
 import { live } from '#lib/live.svelte.js';
 import type { ActionResult, SubmitFunction } from '$app/forms';
-import { toast } from 'svelte-sonner';
+import { toast } from '#lib/toast.js';
 import * as m from '#lib/paraglide/messages.js';
 import { begin } from '#lib/loading.svelte.js';
 
@@ -37,9 +37,15 @@ export function readResult(
 	const data = result.type === 'redirect' ? undefined : (result.data as Data | undefined);
 	if (result.type === 'success' && data?.ok === true) return { ok: true, data };
 	const fields = data?.fieldErrors;
+	// no message from the action: "the values are invalid" only when it marked a field; anything
+	// else was called that too, whatever had gone wrong (review)
+	const fallback =
+		fields && typeof fields === 'object' && Object.keys(fields).length > 0
+			? m.files_error_invalid()
+			: m.form_failed();
 	return {
 		ok: false,
-		error: typeof data?.error === 'string' ? data.error : m.files_error_invalid(),
+		error: typeof data?.error === 'string' ? data.error : fallback,
 		fieldErrors: fields && typeof fields === 'object' ? (fields as Record<string, string>) : {}
 	};
 }

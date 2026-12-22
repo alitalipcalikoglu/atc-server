@@ -2,7 +2,7 @@
 	import { untrack } from 'svelte';
 	import ContainerLogs from '#lib/components/docker/ContainerLogs.svelte';
 	import ViewDialog from '#lib/components/app/ViewDialog.svelte';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import { fetchStackCompose } from '#lib/docker.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';

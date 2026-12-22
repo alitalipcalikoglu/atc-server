@@ -3,7 +3,7 @@
 	import { track } from '#lib/loading.svelte.js';
 	// Server › Scheduled tasks: commands the server runs on a schedule (systemd timers written by
 	// the agent), their last run and history, and the hand-written crontab lines found on the server.
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
 	import ClockIcon from '@lucide/svelte/icons/clock';
 	import HistoryIcon from '@lucide/svelte/icons/history';

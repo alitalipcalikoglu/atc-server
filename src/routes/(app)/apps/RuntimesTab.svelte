@@ -1,7 +1,7 @@
 <script lang="ts">
 	import NodeLtsNote from '#lib/components/apps/NodeLtsNote.svelte';
 	import { enhance } from '$app/forms';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import CpuIcon from '@lucide/svelte/icons/cpu';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';

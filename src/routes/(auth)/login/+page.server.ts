@@ -7,7 +7,7 @@ import {
 	LOGIN_COOKIE,
 	LOGIN_TTL_MS
 } from '#lib/server/auth/login.js';
-import { isSetupDone } from '#lib/server/auth/users.js';
+import { getUserByUsername, isSetupDone } from '#lib/server/auth/users.js';
 import { audit } from '#lib/server/audit.js';
 import { isBusy } from '#lib/server/busy.js';
 import { parseForm } from '#lib/server/forms.js';
@@ -49,7 +49,16 @@ export const actions: Actions = {
 			throw err;
 		}
 		if (!result.ok) {
-			audit(username, 'auth.login.fail', undefined, { locked: !!result.lockedFor }, ip);
+			// a name that is no account is not written down: a password typed into the wrong field
+			// would stay readable in the log (review)
+			const known = getUserByUsername(username) !== undefined;
+			audit(
+				known ? username : 'unknown',
+				'auth.login.fail',
+				undefined,
+				{ locked: !!result.lockedFor, known },
+				ip
+			);
 			if (result.lockedFor) {
 				return {
 					error: m.auth_login_locked({ minutes: Math.ceil(result.lockedFor / 60) }),

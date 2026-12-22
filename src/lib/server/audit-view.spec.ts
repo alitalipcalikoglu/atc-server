@@ -88,4 +88,40 @@ describe('audit log', () => {
 		expect(csv).toContain('ayse,security.firewall.add,rule 22/tcp,10.0.0.3,');
 		expect(csv.trim().split('\r\n')).toHaveLength(2);
 	});
+
+	// review (whole-project analysis): the export read and joined the whole log in one go
+	it('exports page by page without losing or repeating a row, same instant included', async () => {
+		const { auditCsvPages, auditCsvStream } = await import('./audit-view.js');
+		const db = seeded();
+		const { auditLog } = await import('#lib/server/db/schema.js');
+		db.delete(auditLog).run();
+		for (let i = 0; i < 25; i++)
+			db.insert(auditLog)
+				.values({
+					// several rows share an instant: the next page starts by the id then
+					at: `2026-12-01T10:00:0${Math.floor(i / 9)}.000Z`,
+					actor: 'admin',
+					action: 'apps.restart',
+					target: `app-${String(i).padStart(2, '0')}`
+				})
+				.run();
+		const pages = [...auditCsvPages(filter(''), db, 10)];
+		expect(pages).toHaveLength(4);
+		const targets = pages
+			.slice(1)
+			.join('')
+			.trim()
+			.split('\r\n')
+			.map((l) => l.split(',')[3]);
+		expect(new Set(targets).size).toBe(25);
+		expect(targets[0]).toBe('app-24');
+		let text = '';
+		const reader = auditCsvStream(filter(''), db).getReader();
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			text += new TextDecoder().decode(value);
+		}
+		expect(text.trim().split('\r\n')).toHaveLength(26);
+	});
 });

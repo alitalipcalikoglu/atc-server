@@ -59,11 +59,17 @@ export function toView(d: RemoteDisk, status: RemoteDiskStatus | undefined): Rem
 		...diskToForm(d)
 	};
 }
-export async function listRemoteDisks(): Promise<RemoteDiskView[]> {
+/**
+ * `pending: false` for a caller that only needs the state and the sizes (the alert rules, every
+ * minute): counting the files that wait to be sent searches the whole cache of each disk.
+ */
+export async function listRemoteDisks({ pending = true }: { pending?: boolean } = {}): Promise<
+	RemoteDiskView[]
+> {
 	const disks = remoteDisks();
 	if (disks.length === 0) return [];
 	const status = await agent
-		.call('remotedisk.status', { names: disks.map((d) => d.name) }, { timeoutMs: 20_000 })
+		.call('remotedisk.status', { names: disks.map((d) => d.name), pending }, { timeoutMs: 20_000 })
 		.then((r) => r.disks)
 		.catch((err) => {
 			log.warn({ err }, 'remote disk status failed');

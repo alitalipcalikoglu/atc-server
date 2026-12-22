@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatNumber } from "#lib/format.js";
 	import { getChartContext, Tooltip as TooltipPrimitive } from "layerchart";
 	import { cn, type WithElementRef, type WithoutChildren } from "#lib/utils.js";
 	import { getPayloadConfigFromPayload, useChart, type TooltipPayload } from "./chart-utils.js";
@@ -168,7 +169,7 @@
 							</div>
 							{#if item.value !== undefined}
 								<span class="font-mono font-medium text-foreground tabular-nums">
-									{item.value.toLocaleString()}
+									{typeof item.value === 'number' ? formatNumber(item.value) : item.value}
 								</span>
 							{/if}
 						</div>

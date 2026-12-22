@@ -110,6 +110,21 @@ ownTest(
 		await expect(row.getByTestId('vpn-device-state')).toContainText('Bağlı');
 		await expect(row.getByTestId('vpn-device-state')).toContainText('Son el sıkışma');
 
+		// user report (2026-12-22): on a phone the state column took the whole width, the name
+		// beside it broke letter by letter and the card scrolled sideways
+		const desktop = page.viewportSize();
+		await page.setViewportSize({ width: 390, height: 844 });
+		await expect(row.getByTestId('vpn-device-state')).toBeHidden();
+		await expect(row.getByTestId('vpn-device-state-phone')).toContainText('Son el sıkışma');
+		const name = await row.getByText('Dizüstü', { exact: true }).boundingBox();
+		expect(name?.height ?? 99).toBeLessThan(32);
+		const fits = await row.evaluate((r) => {
+			const box = r.closest('[data-slot="table-container"]');
+			return box ? box.scrollWidth <= box.clientWidth : false;
+		});
+		expect(fits).toBe(true);
+		if (desktop) await page.setViewportSize(desktop);
+
 		// a second device takes the next address; a taken name is refused
 		await page.getByTestId('vpn-device-add').click();
 		await page.getByRole('dialog').getByLabel('Ad').fill('Dizüstü');

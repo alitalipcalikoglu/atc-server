@@ -112,6 +112,20 @@ describe('self-update arguments', () => {
 			'/run/atc-server/update-x1.token'
 		]);
 	});
+	// review (whole-project analysis): any folder could be given as the release to run as root
+	it('switches to an installed release only, and installs from no folder', async () => {
+		const { ops } = await import('../../../src/lib/shared/agent/ops.ts');
+		const ok = (source: unknown) => ops['panel.update.start'].params.safeParse({ source }).success;
+		expect(ok({ kind: 'release', path: '/opt/atc-server/releases/20261222-1.53.0' })).toBe(true);
+		for (const path of [
+			'/tmp/x',
+			'/opt/atc-server/releases/../../tmp/x',
+			'/opt/atc-server/releases/a/b',
+			"/opt/atc-server/releases/a'b"
+		])
+			expect(ok({ kind: 'release', path })).toBe(false);
+		expect(ok({ kind: 'dir', path: '/tmp/checkout' })).toBe(false);
+	});
 	it('never puts the token itself on the command line', () => {
 		const args = updateArgs('x2', { ...url, token: 'ghp_secret' });
 		expect(args.join(' ')).not.toContain('ghp_secret');

@@ -5,7 +5,7 @@ const toast = { success: vi.fn(), error: vi.fn() };
 vi.mock('#lib/post-action.js', () => ({
 	postAction: (url: string, fields: unknown) => post(url, fields)
 }));
-vi.mock('svelte-sonner', () => ({ toast }));
+vi.mock('#lib/toast.js', () => ({ toast }));
 vi.mock('$app/state', () => ({ page: { url: new URL('http://x/sites?tab=certificates') } }));
 const { RowActions } = await import('./row-actions.svelte.js');
 

@@ -168,6 +168,11 @@
 	--normal-border: var(--color-border);
 }
 
+/* An error is often copied into a search or a message: its text can be selected. */
+.toaster [data-sonner-toast][data-type='error'] [data-content] {
+	user-select: text;
+}
+
 /* Scrollbars: the page always keeps its vertical gutter; every scrollbar is thin and themed.
    `scrollbar-gutter: stable` also tells the dialog scroll lock that no padding compensation is
    needed, so the page does not shift sideways while a modal is open. */

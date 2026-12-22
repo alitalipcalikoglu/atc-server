@@ -58,6 +58,23 @@ async function rowMenu(row: Locator, item: string): Promise<void> {
 	await row.page().getByRole('menuitem', { name: item, exact: true }).click();
 }
 
+// user request (2026-12-22): the root folder is asked among the rarely needed settings
+ownTest(
+	'the new-app dialog asks for the root folder under the advanced settings',
+	async ({ own }) => {
+		const { page } = own;
+		await page.goto('/apps');
+		await hydrated(page);
+		const dialog = await openCreate(page);
+		const root = dialog.getByLabel('Kök klasör', { exact: true });
+		await expect(root).toBeHidden();
+		await expect(dialog.getByLabel('Depo adresi')).toBeVisible();
+		await dialog.getByRole('button', { name: 'Gelişmiş ayarlar' }).click();
+		await expect(root).toBeVisible();
+		expect(await dialog.getByTestId('app-advanced').locator('[name=rootDir]').count()).toBe(1);
+	}
+);
+
 ownTest('the apps pages open right after sign-in without a second code', async ({ own }) => {
 	await own.page.goto('/apps');
 	await expect(own.page).not.toHaveURL(/\/(sudo|login)/);

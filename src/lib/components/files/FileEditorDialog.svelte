@@ -4,7 +4,7 @@
 	import { enhance } from '$app/forms';
 	import { tick, untrack } from 'svelte';
 	import DownloadIcon from '@lucide/svelte/icons/download';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';

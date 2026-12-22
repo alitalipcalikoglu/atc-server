@@ -551,13 +551,16 @@ function startTimedRules(): void {
 	// not under the E2E fake: a tick must not change what the tests see
 	if (process.env.ATC_E2E_FAKE_STATS !== '1')
 		schedule('store.updates', '41 4 * * *', () => checkStoreUpdates());
-	subscribeStats((s) => {
-		try {
-			evaluateStats(s, getRules());
-		} catch (e) {
-			log.error({ err: e }, 'stats rule failed');
-		}
-	});
+	subscribeStats(
+		(s) => {
+			try {
+				evaluateStats(s, getRules());
+			} catch (e) {
+				log.error({ err: e }, 'stats rule failed');
+			}
+		},
+		{ page: false }
+	);
 	schedule('rules.agent', '* * * * *', () => {
 		evaluateAgent(agentReady());
 		return Promise.resolve();
@@ -581,12 +584,12 @@ function startTimedRules(): void {
 		);
 	});
 	schedule('rules.remote-disks', '* * * * *', async () => {
-		if (agentReady()) evaluateRemoteDisks(await listRemoteDisks());
+		if (agentReady()) evaluateRemoteDisks(await listRemoteDisks({ pending: false }));
 	});
 	schedule('rules.disks-services', '*/5 * * * *', async () => {
 		const rules = getRules();
 		const disks = await loadDisks();
-		const remote = agentReady() ? await listRemoteDisks() : [];
+		const remote = agentReady() ? await listRemoteDisks({ pending: false }) : [];
 		const sized = remote.flatMap(({ mount, usedBytes, totalBytes, availableBytes }) =>
 			usedBytes !== null && totalBytes !== null && availableBytes !== null
 				? [{ mount, usedBytes, totalBytes, availableBytes }]
@@ -595,6 +598,11 @@ function startTimedRules(): void {
 		if (disks) evaluateDisks([...disks, ...sized], rules);
 		evaluateServices(await listServices().catch(() => null));
 		evaluateLogins(getDb(), rules, new Date());
+	});
+	// on its own, slower turn: it starts five to eight programs (ufw, sshd, fail2ban per jail), and
+	// ran every five minutes past its cache on a server where nothing had changed (review). What
+	// the panel itself changes drops the cache at once; this finds what was changed by hand.
+	schedule('rules.security', '7,37 * * * *', async () => {
 		if (agentReady()) await refreshFindings().catch(() => null);
 	});
 	schedule('rules.certs-updates', '15 * * * *', async () => {

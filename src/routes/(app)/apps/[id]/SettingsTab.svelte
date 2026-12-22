@@ -2,7 +2,7 @@
 	import type { QuotaStatus } from '#lib/server/disk-quota.js';
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';

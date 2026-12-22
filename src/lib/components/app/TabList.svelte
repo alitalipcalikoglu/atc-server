@@ -10,7 +10,7 @@
 </script>
 
 <Tabs.List
-	class="max-w-full flex-wrap justify-start gap-1 group-data-horizontal/tabs:h-auto [&_[data-slot=tabs-trigger]]:h-8 [&_[data-slot=tabs-trigger]]:flex-none"
+	class="max-w-full flex-wrap justify-start gap-1 group-data-horizontal/tabs:h-auto [&_[data-slot=tabs-trigger]]:h-9 [&_[data-slot=tabs-trigger]]:flex-none pointer-coarse:[&_[data-slot=tabs-trigger]]:h-10"
 >
 	{@render children()}
 </Tabs.List>

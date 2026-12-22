@@ -11,7 +11,7 @@
 	import { track } from '#lib/loading.svelte.js';
 	import { pageItems, searchItems, type SearchItem, type SearchKind } from '#lib/search-pages.js';
 	import { toolWindows } from '#lib/tool-windows.svelte.js';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import { cn } from '#lib/utils.js';
 	import * as m from '#lib/paraglide/messages.js';
 

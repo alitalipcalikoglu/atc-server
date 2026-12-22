@@ -129,16 +129,60 @@ export function csvField(value: string | number | null): string {
 }
 
 /** The filtered log as CSV, newest first, up to AUDIT_EXPORT_MAX records. */
-export function auditCsv(f: AuditFilter, db: Db = getDb()): string {
-	const rows = db
-		.select()
-		.from(auditLog)
-		.where(where(f))
-		.orderBy(desc(auditLog.at), desc(auditLog.id))
-		.limit(AUDIT_EXPORT_MAX)
-		.all();
-	const lines = [['time', 'actor', 'action', 'target', 'ip', 'detail'].join(',')];
-	for (const r of rows)
-		lines.push([r.at, r.actor, r.action, r.target, r.ip, r.detail].map(csvField).join(','));
-	return lines.join('\r\n') + '\r\n';
+/** Rows read from the log at a time for the export. */
+export const AUDIT_EXPORT_PAGE = 2000;
+
+/**
+ * The export in pieces: the header, then `pageSize` rows at a time, each page read from where the
+ * last one ended. Review: a hundred thousand rows were read and joined into one string in one go,
+ * which held the panel still for as long as it took.
+ */
+export function* auditCsvPages(
+	f: AuditFilter,
+	db: Db = getDb(),
+	pageSize = AUDIT_EXPORT_PAGE
+): Generator<string> {
+	yield ['time', 'actor', 'action', 'target', 'ip', 'detail'].join(',') + '\r\n';
+	const w = where(f);
+	let last: { at: string; id: number } | null = null;
+	for (let sent = 0; sent < AUDIT_EXPORT_MAX;) {
+		const after: SQL | undefined = last
+			? or(lt(auditLog.at, last.at), and(eq(auditLog.at, last.at), lt(auditLog.id, last.id)))
+			: undefined;
+		const rows = db
+			.select()
+			.from(auditLog)
+			.where(and(w, after))
+			.orderBy(desc(auditLog.at), desc(auditLog.id))
+			.limit(Math.min(pageSize, AUDIT_EXPORT_MAX - sent))
+			.all();
+		if (rows.length === 0) return;
+		yield rows
+			.map(
+				(r) => [r.at, r.actor, r.action, r.target, r.ip, r.detail].map(csvField).join(',') + '\r\n'
+			)
+			.join('');
+		sent += rows.length;
+		last = rows[rows.length - 1]!;
+		if (rows.length < pageSize) return;
+	}
+}
+
+export const auditCsv = (f: AuditFilter, db: Db = getDb()): string =>
+	[...auditCsvPages(f, db)].join('');
+
+/** The export as a download: a page is read when the browser has taken the one before. */
+export function auditCsvStream(f: AuditFilter, db: Db = getDb()): ReadableStream<Uint8Array> {
+	const pages = auditCsvPages(f, db);
+	const text = new TextEncoder();
+	return new ReadableStream<Uint8Array>({
+		pull(ctrl) {
+			const next = pages.next();
+			if (next.done) ctrl.close();
+			else ctrl.enqueue(text.encode(next.value));
+		},
+		cancel() {
+			pages.return(undefined);
+		}
+	});
 }

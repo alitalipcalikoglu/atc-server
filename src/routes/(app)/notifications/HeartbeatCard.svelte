@@ -9,7 +9,7 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { enhance } from '$app/forms';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import { act } from '#lib/action-url.js';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import { formatDateTime } from '#lib/format.js';

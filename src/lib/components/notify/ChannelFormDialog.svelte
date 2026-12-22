@@ -3,7 +3,7 @@
 	// the panel home's setup card. It posts to the notifications page's `channelSave` action.
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import CheckboxList from '#lib/components/app/CheckboxList.svelte';

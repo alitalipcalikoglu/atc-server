@@ -167,7 +167,7 @@ txn_roll_back() {
 
 # Releases half made when the power went (never a release in use: those have no dot).
 txn_clean_leftovers() {
-	rm -rf "$TXN_APP"/releases/.staging.* "$TXN_APP"/releases/.download.* "$TXN_DATA"/.preflight.* \
+	rm -rf "$TXN_APP"/releases/.staging.* "$TXN_APP"/releases/.download.* "$TXN_DATA"/.preflight.* "$TXN_APP"/.preflight.* \
 		"$TXN_APP/current.new" 2>/dev/null
 	return 0
 }

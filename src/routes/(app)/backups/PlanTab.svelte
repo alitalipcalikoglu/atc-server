@@ -3,7 +3,7 @@
 	import BackupTimeForm from '#lib/components/backup/BackupTimeForm.svelte';
 	import FolderSearchIcon from '@lucide/svelte/icons/folder-search';
 	import { enhance } from '$app/forms';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';

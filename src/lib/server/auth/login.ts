@@ -70,7 +70,9 @@ export async function attemptPassword(
 	const row = getUserByUsername(username, database);
 	let ok = false;
 	if (row) {
-		ok = await verifyHash(row.passwordHash, password);
+		ok = await verifyHash(row.passwordHash, password, {
+			first: knownAddress(database, username, ip)
+		});
 	} else {
 		await burnVerify(password);
 	}

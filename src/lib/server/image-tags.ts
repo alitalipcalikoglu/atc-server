@@ -2,6 +2,7 @@
 // offers a list instead of a free image field (a tag is only ever appended to the engine's fixed
 // repository). Major and minor tags only (18, 17.2); the newest pages are enough because
 // every maintained line gets rebuilt regularly. Cached per repository for an hour.
+import { keepNewest } from '#lib/server/cache.js';
 import { jsonBody, safeFetch } from '#lib/server/notify/safe-fetch.js';
 
 const VERSION_TAG = /^\d+(\.\d+)?$/;
@@ -65,7 +66,9 @@ export async function listImageVersions(repo: string, now = Date.now()): Promise
 		if (!data.next) break;
 	}
 	const versions = sortVersions(found).slice(0, MAX);
+	cache.delete(repo);
 	cache.set(repo, { at: now, versions });
+	keepNewest(cache, 200);
 	return versions;
 }
 

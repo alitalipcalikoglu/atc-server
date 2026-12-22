@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { exec, execLines } from './exec.ts';
+import { exec, execLines, LINE_MAX } from './exec.ts';
 import { withSignal } from './cancel.ts';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 
@@ -46,6 +46,19 @@ describe('exec', () => {
 
 describe('execLines', () => {
 	const free = () => new AbortController().signal;
+	// review (whole-project analysis): a line that never ended was held whole, however long
+	it('hands a line without an end on in pieces of a bounded size', async () => {
+		const sizes: number[] = [];
+		const code = await execLines('sh', ['-c', "head -c 3000000 /dev/zero | tr '\\0' a"], {
+			timeoutMs: 20_000,
+			signal: free(),
+			onLine: (l) => void sizes.push(l.length)
+		});
+		expect(code).toBe(0);
+		expect(sizes.reduce((a, b) => a + b, 0)).toBe(3_000_000);
+		expect(sizes.length).toBeGreaterThan(1);
+		expect(Math.max(...sizes)).toBeLessThanOrEqual(LINE_MAX + 1024 * 1024);
+	});
 	// review: stderr went in with the records: a complaint of find came out as a match
 	it('keeps the lines of stderr apart when asked', async () => {
 		const lines: string[] = [];

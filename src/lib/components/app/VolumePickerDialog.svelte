@@ -2,7 +2,7 @@
 	// Volume picker of the container form: the named volumes to choose from, a row to create a new
 	// one on the spot, and the path it mounts at; "Ekle" hands back one "name:/path" line.
 	import { untrack } from 'svelte';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';

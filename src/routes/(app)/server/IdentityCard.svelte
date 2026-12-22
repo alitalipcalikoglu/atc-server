@@ -1,7 +1,7 @@
 <script lang="ts">
 	// Who this server is: name, the owner's note, the address the internet sees, the operating
 	// system with the end of its security updates, and the hardware or host it runs on.
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import CopyButton from '#lib/components/app/CopyButton.svelte';

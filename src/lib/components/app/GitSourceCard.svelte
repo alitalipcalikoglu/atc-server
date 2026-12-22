@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import RepoIcon from '@lucide/svelte/icons/folder-git-2';
 	import { Button } from '#lib/components/ui/button/index.js';

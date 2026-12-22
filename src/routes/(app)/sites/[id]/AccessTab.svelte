@@ -1,7 +1,7 @@
 <script lang="ts">
 	// "Access and redirects" of a site: www/bare redirect, own redirects, response headers,
 	// password protection, an address allowlist and a maintenance page. Each change goes to Caddy at once.
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';

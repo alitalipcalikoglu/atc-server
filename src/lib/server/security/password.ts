@@ -58,7 +58,7 @@ export const HASH_WAIT_MS = 10_000;
 export class HashBusyError extends BusyError {}
 
 let running = 0;
-const waiting: { go: () => void; timer: NodeJS.Timeout }[] = [];
+const waiting: { go: () => void; timer: NodeJS.Timeout; first: boolean }[] = [];
 
 function release(): void {
 	const next = waiting.shift();
@@ -71,20 +71,35 @@ function release(): void {
 /** Runs `work` in a hash slot, waiting in line when they are all taken. */
 export async function withHashSlot<T>(
 	work: () => Promise<T>,
-	{ waitMs = HASH_WAIT_MS }: { waitMs?: number } = {}
+	{
+		waitMs = HASH_WAIT_MS,
+		first = false
+	}: {
+		waitMs?: number;
+		/**
+		 * Ahead of the line, and let in when it is full: a sign-in from an address the account has
+		 * signed in from. Review: a flood of sign-ins from many addresses kept the line full, and the
+		 * administrator was answered "busy" with them.
+		 */
+		first?: boolean;
+	} = {}
 ): Promise<T> {
 	if (running < HASH_SLOTS) running++;
 	else {
-		if (waiting.length >= HASH_QUEUE) throw new HashBusyError(m.auth_busy());
+		if (!first && waiting.length >= HASH_QUEUE) throw new HashBusyError(m.auth_busy());
 		await new Promise<void>((resolve, reject) => {
 			const entry = {
+				first,
 				go: resolve,
 				timer: setTimeout(() => {
 					waiting.splice(waiting.indexOf(entry), 1);
 					reject(new HashBusyError(m.auth_busy()));
 				}, waitMs)
 			};
-			waiting.push(entry);
+			// behind those that came first with the same right
+			const at = first ? waiting.findIndex((w) => !w.first) : -1;
+			if (at >= 0) waiting.splice(at, 0, entry);
+			else waiting.push(entry);
 		});
 	}
 	try {
@@ -106,14 +121,18 @@ export function hashLowCost(value: string): Promise<string> {
 }
 
 /** False for a wrong value or a broken hash; a full line throws HashBusyError instead. */
-export async function verifyHash(hash: string, value: string): Promise<boolean> {
+export async function verifyHash(
+	hash: string,
+	value: string,
+	opts: { first?: boolean } = {}
+): Promise<boolean> {
 	return withHashSlot(async () => {
 		try {
 			return await argon2.verify(hash, value);
 		} catch {
 			return false;
 		}
-	});
+	}, opts);
 }
 
 export function needsRehash(hash: string): boolean {

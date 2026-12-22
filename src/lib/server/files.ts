@@ -70,27 +70,48 @@ export const uploadQuery = z.object({
 		.transform((v) => v === '1')
 });
 
-/** Wraps the agent's chunked download in a web stream; cancelling stops the agent call. */
-export function downloadStream(path: string): ReadableStream<Uint8Array> {
+/** How much of a file is asked from the agent at a time, and so waits here for the browser. */
+export const DOWNLOAD_PIECE = 1024 * 1024;
+
+/**
+ * A file of the server as a web stream, asked from the agent piece by piece as the reader takes
+ * them; cancelling stops the call that runs. Review: the agent sent the whole file at the speed of
+ * the disk and all of it waited here for a slow browser. `size` ends the stream there (the size the
+ * response was announced with), whatever the file has grown to since.
+ */
+export function downloadStream(
+	path: string,
+	{ size, from = agent }: { size?: number; from?: Pick<typeof agent, 'call'> } = {}
+): ReadableStream<Uint8Array> {
 	const controller = new AbortController();
 	let cancelled = false;
+	let offset = 0;
 	return new ReadableStream<Uint8Array>({
-		start(ctrl) {
-			agent
-				.call(
+		async pull(ctrl) {
+			const want = Math.min(DOWNLOAD_PIECE, size === undefined ? Infinity : size - offset);
+			if (want <= 0) return ctrl.close();
+			let got = 0;
+			try {
+				const piece = await from.call(
 					'fs.download',
-					{ path },
+					{ path, offset, length: want },
 					{
 						timeoutMs: UNLIMITED_MS,
 						signal: controller.signal,
 						onEvent: (event, data) => {
 							if (cancelled || event !== 'log') return;
-							ctrl.enqueue(Buffer.from((data as { chunk: string }).chunk, 'base64'));
+							const chunk = Buffer.from((data as { chunk: string }).chunk, 'base64');
+							got += chunk.length;
+							ctrl.enqueue(chunk);
 						}
 					}
-				)
-				.then(() => !cancelled && ctrl.close())
-				.catch((e: unknown) => !cancelled && ctrl.error(e));
+				);
+				if (cancelled) return;
+				offset += got;
+				if (got === 0 || offset >= (size ?? piece.total)) ctrl.close();
+			} catch (e) {
+				if (!cancelled) ctrl.error(e);
+			}
 		},
 		cancel() {
 			cancelled = true;

@@ -29,7 +29,8 @@ export const auditLog = sqliteTable(
 		detail: text('detail'),
 		ip: text('ip')
 	},
-	(t) => [index('audit_log_at_idx').on(t.at)]
+	// the person filter lists everyone in the log: read from this index, not from every row
+	(t) => [index('audit_log_at_idx').on(t.at), index('audit_log_actor_idx').on(t.actor)]
 );
 
 export const user = sqliteTable('user', {

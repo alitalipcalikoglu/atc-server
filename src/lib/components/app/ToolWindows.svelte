@@ -3,7 +3,7 @@
 	import { afterNavigate, replaceState } from '$app/navigation';
 	import { tick } from 'svelte';
 	import { page } from '$app/state';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import { toolWindows } from '#lib/tool-windows.svelte.js';
 	import { windowOf, withoutWindow } from '#lib/tool-window-url.js';
 	import * as m from '#lib/paraglide/messages.js';

@@ -135,3 +135,21 @@ test('logo and name lead home; text of controls cannot be selected', async ({ pa
 	await page.goto('/server');
 	expect(await selectable('[data-slot="badge"]')).toBe('none');
 });
+
+// review (whole-project analysis): the keyboard had to walk the whole menu on every page, and the
+// tabs were lower than every other control
+test('the first Tab stop skips to the page, and tabs are as tall as the other controls', async ({
+	page
+}) => {
+	await page.goto('/server');
+	const skip = page.getByTestId('skip-link');
+	await expect(skip).not.toBeInViewport();
+	await page.keyboard.press('Tab');
+	await expect(skip).toBeFocused();
+	await expect(skip).toBeInViewport();
+	await expect(skip).toHaveText('İçeriğe geç');
+	await page.keyboard.press('Enter');
+	await expect(page).toHaveURL(/#content$/);
+	const tab = await page.getByRole('tab').first().boundingBox();
+	expect(tab?.height ?? 0).toBeGreaterThanOrEqual(36);
+});

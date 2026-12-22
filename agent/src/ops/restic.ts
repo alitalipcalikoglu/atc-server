@@ -41,6 +41,13 @@ export const RESTIC_BIN = process.env.RESTIC_BIN ?? '/opt/atc-server/bin/restic'
 export const RESTIC_CACHE = '/var/cache/atc-server/restic';
 export const RESTIC_RUN = '/run/atc-server';
 const RELEASES = `https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}`;
+/** SHA-256 of the release's assets, from its SHA256SUMS; a new version brings new lines (a test asks). */
+export const RESTIC_SUMS: Record<string, string> = {
+	'restic_0.20.0_linux_amd64.bz2':
+		'0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7',
+	'restic_0.20.0_linux_arm64.bz2':
+		'1188daded239bccb5952a01d2ad33e77a0d3dc34f9d9fc1e7fdda618d44938ef'
+};
 
 // ---- pure helpers (unit-tested) ----------------------------------------------------------------
 /** Repository string, environment and extra flags for a repo spec (password handled separately). */
@@ -415,7 +422,7 @@ export async function installRestic(ctx: Pick<OpContext, 'emit' | 'signal'>): Pr
 	const binDir = RESTIC_BIN.slice(0, RESTIC_BIN.lastIndexOf('/'));
 	await mkdir(binDir, { recursive: true, mode: 0o755 });
 	const tmp = `${binDir}/.${file}.part`;
-	await downloadVerified(RELEASES, file, tmp, ctx);
+	await downloadVerified(RELEASES, file, tmp, ctx, RESTIC_SUMS);
 	const unpacked = `${binDir}/.restic.new`;
 	await exec('sh', ['-c', `bzip2 -dc "$1" > "$2"`, 'sh', tmp, unpacked], { timeoutMs: 120_000 });
 	await rm(tmp, { force: true });

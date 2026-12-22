@@ -70,3 +70,12 @@ export async function repairPush(): Promise<void> {
 		/* the notifications page shows the state */
 	}
 }
+
+/**
+ * The text for a failed push change: the panel's own reason as it is, `fallback` for what the
+ * browser threw (a DOMException or TypeError carries the browser's words, in its language).
+ */
+export function pushErrorText(e: unknown, fallback: string): string {
+	if (e instanceof DOMException || e instanceof TypeError) return fallback;
+	return e instanceof Error && e.message ? e.message : fallback;
+}

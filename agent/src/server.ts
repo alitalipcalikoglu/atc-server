@@ -81,6 +81,20 @@ export async function handleLine(
 		});
 		return;
 	}
+	// one id, one operation: a second one under the same id would take over the first one's cancel
+	// handle, and neither could be stopped any more (review)
+	if (inflight.has(id)) {
+		send(sock, { id, ok: false, error: { code: 'conflict', message: `id ${id} is in use` } });
+		return;
+	}
+	if (inflight.size >= MAX_INFLIGHT) {
+		send(sock, {
+			id,
+			ok: false,
+			error: { code: 'busy', message: 'too many operations on this connection' }
+		});
+		return;
+	}
 	// review: registered before its resources are known, so a cancel (or the panel going away) while
 	// they are worked out reaches it, and it never starts for nobody
 	const ac = new AbortController();
@@ -155,6 +169,9 @@ export async function handleLine(
 		log[ms > 1000 ? 'info' : 'debug']({ op, ms: Math.round(ms) }, 'op');
 	}
 }
+
+/** Operations one connection may have running at once; the panel's own stays far below. */
+export const MAX_INFLIGHT = 1024;
 
 function attach(sock: Socket) {
 	sock.setEncoding('utf8');

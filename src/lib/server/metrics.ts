@@ -236,9 +236,23 @@ let lastRollup = 0;
 
 export const latest = () => latestStats;
 export const isAgentUp = () => agentUp === true;
-export function subscribe(fn: Listener): () => void {
+/** Listeners that are a page showing live figures; the alert rules listen too and are no page. */
+const pages = new Set<Listener>();
+/** Whether a page shows live figures now. */
+export const watched = (): boolean => pages.size > 0;
+
+/**
+ * `page: false` for a listener that is not somebody looking (the alert rules). Review: they
+ * subscribe once for good, so "nobody is watching" was never true and a busy server was never
+ * sampled at the slower pace.
+ */
+export function subscribe(fn: Listener, { page = true }: { page?: boolean } = {}): () => void {
 	listeners.add(fn);
-	return () => listeners.delete(fn);
+	if (page) pages.add(fn);
+	return () => {
+		listeners.delete(fn);
+		pages.delete(fn);
+	};
 }
 
 async function tick(): Promise<void> {
@@ -275,7 +289,7 @@ export function startSampler(): void {
 		void tick()
 			.catch((err: unknown) => log.warn({ err }, 'metrics sample failed'))
 			.finally(() => {
-				timer = setTimeout(loop, nextSampleMs(latestStats, listeners.size > 0));
+				timer = setTimeout(loop, nextSampleMs(latestStats, watched()));
 				timer.unref();
 			});
 	};

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import ChannelFormDialog from '#lib/components/notify/ChannelFormDialog.svelte';
 	import { untrack } from 'svelte';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import TextareaField from '#lib/components/app/TextareaField.svelte';

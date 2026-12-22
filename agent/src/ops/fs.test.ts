@@ -66,6 +66,38 @@ describe('fs helpers', () => {
 	});
 });
 
+// review (whole-project analysis): a download was sent whole, whoever read it and however slowly
+describe('fs.download', () => {
+	it('sends the piece asked for and says how big the file is', async () => {
+		const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+		const { tmpdir } = await import('node:os');
+		const { callOp } = await import('./op-call.ts');
+		const dir = await mkdtemp(join(tmpdir(), 'fs-dl-'));
+		try {
+			const data = Buffer.from(Array.from({ length: 700_000 }, (_, i) => i % 251));
+			await writeFile(`${dir}/f`, data);
+			const read = async (params: Record<string, unknown>) => {
+				const chunks: Buffer[] = [];
+				const result = await callOp(
+					'fs.download',
+					{ path: `${dir}/f`, ...params } as never,
+					(_e: string, d: unknown) =>
+						void chunks.push(Buffer.from((d as { chunk: string }).chunk, 'base64'))
+				);
+				return { result, data: Buffer.concat(chunks) };
+			};
+			const piece = await read({ offset: 300_000, length: 300_000 });
+			expect(piece.result).toMatchObject({ size: 300_000, total: 700_000 });
+			expect(piece.data.equals(data.subarray(300_000, 600_000))).toBe(true);
+			expect((await read({ offset: 600_000, length: 300_000 })).data.length).toBe(100_000);
+			expect((await read({ offset: 700_000, length: 10 })).result).toMatchObject({ size: 0 });
+			expect((await read({})).data.equals(data)).toBe(true);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+});
+
 // review (whole-project analysis): root's chmod followed a link an app had put in its own folder
 describe('mode and owner of a link', () => {
 	it('change what the name is, never what a link there points at', async () => {

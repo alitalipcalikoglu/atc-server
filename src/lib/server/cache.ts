@@ -182,3 +182,15 @@ export function bustScope(scope: RefreshScope): string[] {
 export function resetCaches(): void {
 	for (const c of registry) c.invalidate();
 }
+
+/**
+ * Keeps a plain map that is filled by what users ask for (a repository, an image name) from growing
+ * for ever: past `max` the entries set longest ago go. Review: such maps had a time limit on reading
+ * and none on their size.
+ */
+export function keepNewest<K, V>(map: Map<K, V>, max: number): void {
+	for (const key of map.keys()) {
+		if (map.size <= max) return;
+		map.delete(key);
+	}
+}

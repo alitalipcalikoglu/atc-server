@@ -124,6 +124,9 @@ export const EXEC_KILL_GRACE_MS = 5000;
  * SIGTERM, SIGKILL after EXEC_KILL_GRACE_MS, and after as long again the promise resolves with -1
  * whatever the process does (one stuck in the kernel on a dead disk cannot be killed).
  */
+/** The longest piece `execLines` holds while it waits for the end of a line. */
+export const LINE_MAX = 1024 * 1024;
+
 export function execLines(
 	cmd: string,
 	args: readonly string[],
@@ -206,6 +209,11 @@ export function execLines(
 				while ((nl = buf.indexOf(by)) >= 0) {
 					each(buf.slice(0, nl));
 					buf = buf.slice(nl + 1);
+				}
+				// a program that never ends its line would fill the memory: handed on in pieces
+				if (buf.length > LINE_MAX) {
+					each(buf);
+					buf = '';
 				}
 			});
 			s.on('end', () => buf && each(buf));

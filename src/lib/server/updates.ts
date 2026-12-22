@@ -493,19 +493,6 @@ export async function startUpdate(
 	);
 	return { id: r.id };
 }
-export async function startUpdateFromDir(
-	path: string,
-	deps: { agent?: AgentLike; db?: Db } = {}
-): Promise<{ id: string }> {
-	const db = deps.db ?? getDb();
-	const r = await agentOf(deps).call(
-		'panel.update.start',
-		{ source: { kind: 'dir', path } },
-		{ timeoutMs: 60_000 }
-	);
-	setSetting('update_state', { id: r.id, version: 'dir', startedAt: new Date().toISOString() }, db);
-	return { id: r.id };
-}
 export async function switchRelease(
 	path: string,
 	deps: { agent?: AgentLike; db?: Db } = {}

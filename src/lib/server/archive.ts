@@ -1,7 +1,16 @@
 // An opened backup as a source of records: the copy of the panel database inside it is brought to
 // today's schema in a file of its own, and secrets written with another server's key are readable
 // through that server's panel.env, which is in the same backup.
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import {
+	chmodSync,
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	renameSync,
+	rmSync,
+	statSync
+} from 'node:fs';
 import { join } from 'node:path';
 import { userInfo } from 'node:os';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
@@ -42,26 +51,56 @@ export function upgradeCopy(db: Db, folder = MIGRATIONS_FOLDER): void {
 }
 
 async function copyDatabase(run: BackupRunRow, a: AgentLike): Promise<void> {
-	const file = viewFile(run.id);
+	// made under another name and put in place when it is whole and upgraded: the file's being there
+	// is what says "ready", and a copy cut short (the panel stopped, the agent failed) was taken
+	// for a whole one (review)
+	const file = `${viewFile(run.id)}.part`;
 	mkdirSync(VIEW_DIR(), { recursive: true, mode: 0o700 });
 	forgetView(run.id);
-	if (fake()) copyFileSync(PANEL_COPY(), file);
-	else {
-		const from = `${archiveRoot(run)}${PANEL_COPY()}`;
-		await a.call('fs.transfer', { from, to: file, move: false }, { timeoutMs: UNLIMITED_MS });
-		// the agent writes as root; the panel opens it
-		await a.call('fs.chown', { path: file, user: userInfo().username, recursive: false });
-	}
-	chmodSync(file, 0o600);
-	const db = createDb(file);
 	try {
-		upgradeCopy(db);
+		if (fake()) copyFileSync(PANEL_COPY(), file);
+		else {
+			const from = `${archiveRoot(run)}${PANEL_COPY()}`;
+			await a.call('fs.transfer', { from, to: file, move: false }, { timeoutMs: UNLIMITED_MS });
+			// the agent writes as root; the panel opens it
+			await a.call('fs.chown', { path: file, user: userInfo().username, recursive: false });
+		}
+		chmodSync(file, 0o600);
+		const db = createDb(file);
+		try {
+			upgradeCopy(db);
+		} finally {
+			db.$client.close();
+		}
+		renameSync(file, viewFile(run.id));
 	} catch (e) {
-		db.$client.close();
 		forgetView(run.id);
 		throw e;
 	}
-	db.$client.close();
+}
+
+/** How long a prepared copy is kept after it was made; opening the backup again makes a new one. */
+export const VIEW_KEPT_MS = 7 * 86_400_000;
+
+/**
+ * Drops prepared copies older than a week and those cut short. Each is a whole panel database with
+ * its secrets; nothing removed them while their backup stayed (review).
+ */
+export function sweepViews(now = Date.now()): number {
+	if (!existsSync(VIEW_DIR())) return 0;
+	let gone = 0;
+	for (const f of readdirSync(VIEW_DIR())) {
+		const id = Number(/^(\d+)\.db/.exec(f)?.[1]);
+		if (copying.has(id)) continue;
+		const path = join(VIEW_DIR(), f);
+		const old = now - statSync(path).mtimeMs > VIEW_KEPT_MS;
+		if (!old && /^\d+\.db$/.test(f)) continue;
+		// beside a copy in use: its journal files, which SQLite removes itself
+		if (!old && /^\d+\.db-(wal|shm)$/.test(f)) continue;
+		rmSync(path, { force: true });
+		gone++;
+	}
+	return gone;
 }
 
 async function keyOf(run: BackupRunRow, a: AgentLike): Promise<string> {

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { siteDeleteDesc } from '#lib/sites-labels.js';
 	import { untrack } from 'svelte';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';

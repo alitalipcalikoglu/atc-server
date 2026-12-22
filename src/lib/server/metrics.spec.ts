@@ -140,6 +140,18 @@ describe('metrics', () => {
 		expect(history('1h', db, base + 3 * 3600_000)).toHaveLength(0);
 		expect(history('7d', db, base + 3 * 3600_000)).toHaveLength(1);
 	});
+	// review (whole-project analysis): the alert rules listen for good, which counted as a page
+	it('counts a page as watching, not the alert rules', async () => {
+		const { subscribe, watched } = await import('./metrics.js');
+		const rules = subscribe(() => undefined, { page: false });
+		expect(watched()).toBe(false);
+		const page = subscribe(() => undefined);
+		expect(watched()).toBe(true);
+		page();
+		expect(watched()).toBe(false);
+		rules();
+	});
+
 	it('samples less often while the machine is busy and no one watches', () => {
 		const stats = (usagePct: number, load: number) =>
 			({ cpu: { usagePct, cores: [0, 0] }, loadavg: [load, 0, 0] }) as unknown as Parameters<

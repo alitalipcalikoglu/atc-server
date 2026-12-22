@@ -224,9 +224,18 @@ export function handleFs(op: string, p: P, emit: Emit): unknown {
 		case 'fs.download': {
 			const n = need(str(p.path));
 			if (n.type !== 'file') throw new FsFail('bad_request', 'not a regular file');
-			for (let i = 0; i < n.data.length; i += 256 * 1024)
-				emit('log', { chunk: n.data.subarray(i, i + 256 * 1024).toString('base64') });
-			return { size: n.data.length, sha256: createHash('sha256').update(n.data).digest('hex') };
+			const from = Number(p.offset ?? 0);
+			const part = n.data.subarray(
+				from,
+				p.length === undefined ? undefined : from + Number(p.length)
+			);
+			for (let i = 0; i < part.length; i += 256 * 1024)
+				emit('log', { chunk: part.subarray(i, i + 256 * 1024).toString('base64') });
+			return {
+				size: part.length,
+				sha256: createHash('sha256').update(part).digest('hex'),
+				total: n.data.length
+			};
 		}
 		case 'fs.uploadBegin': {
 			const path = str(p.path);

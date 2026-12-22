@@ -31,7 +31,8 @@ export function ensureSetupToken(): void {
 	mkdirSync(dirname(path), { recursive: true });
 	writeFileSync(path, `${token}\n`, { mode: 0o600 });
 	chmodSync(path, 0o600);
-	log.info(`Setup token: ${token}`);
+	// the token itself stays out of the journal, which more accounts read than this file (review)
+	log.info('Setup token written; print it with: sudo node scripts/setup.mjs --print-setup-token');
 	log.info(`Open ${setupUrl()} and enter the token to create the administrator`);
 }
 

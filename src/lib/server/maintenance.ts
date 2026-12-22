@@ -10,6 +10,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 import { and, count, eq, inArray, lt, min, ne } from 'drizzle-orm';
 import { pruneLoginAttempts } from '#lib/server/auth/login.js';
 import { pruneRuns } from '#lib/server/backups.js';
+import { sweepViews } from '#lib/server/archive.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import {
 	auditLog,
@@ -289,6 +290,13 @@ export function registerMaintenance(db: Db = getDb()): void {
 	schedule('maintenance.prune', dailyCron(getNightly(db).maintenance), async () => {
 		const r = await runMaintenance();
 		if (Object.values(r).some((n) => n > 0)) log.info(r, 'maintenance prune');
+		// copies of the panel database made to look into a backup: a week is kept
+		try {
+			const views = sweepViews();
+			if (views > 0) log.info({ views }, 'prepared backup copies dropped');
+		} catch (err) {
+			log.warn({ err: (err as Error).message }, 'prepared backup copies not swept');
+		}
 		// the panel's own minute rows: a week is kept
 		await pruneSelf().catch((err: unknown) =>
 			log.warn({ err: (err as Error).message }, 'self samples not pruned')

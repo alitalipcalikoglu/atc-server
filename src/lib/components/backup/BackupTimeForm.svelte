@@ -2,7 +2,7 @@
 	// When backups run and when they are checked: the form of Backups › Plan, also shown in the
 	// panel home's backup dialog. It always posts to the backups page's `plan` action.
 	import { enhance } from '$app/forms';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import ScheduleField from '#lib/components/app/ScheduleField.svelte';

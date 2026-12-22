@@ -231,6 +231,15 @@ LOG="$LOG_DIR/update-$ID.log"
 exec >>"$LOG" 2>&1
 PREV="$(readlink -f "$APP_DIR/current" || true)"
 PHASE=start
+# what this run was handed and made is gone with it: the token (review: it stayed until the next
+# restart of the server), the downloaded steps, and the copy of this script the agent made
+STEPS=""
+tidy() {
+	[ -z "$TOKEN_FILE" ] || rm -f "$TOKEN_FILE"
+	[ -z "$STEPS" ] || rm -rf "$STEPS"
+	case "$0" in "$RUN_DIR"/update-*.sh) rm -f "$0" ;; esac
+}
+trap tidy EXIT
 # one installation, update or restore at a time (install.sh and scripts/restore.mjs take it too);
 # the installer this runs sees it held
 if [ "${ATC_ADMIN_LOCK_HELD:-}" != 1 ]; then
@@ -263,7 +272,8 @@ units_from() { # units_from <release dir>
 	install -m 0644 "$1/install/pm2-root.service" /etc/systemd/system/pm2-root.service 2>/dev/null || true
 	systemctl daemon-reload
 }
-version_of() { node -p "require('$1/package.json').version" 2>/dev/null || echo unknown; }
+# the folder as an argument, never as a piece of the program text
+version_of() { node -p "require(process.argv[1] + '/package.json').version" "$1" 2>/dev/null || echo unknown; }
 export PATH="$APP_DIR/runtime/node/bin:$PATH"
 DB="$(db_path "$CONF_DIR")"
 SNAPSHOT=""
@@ -401,7 +411,6 @@ if [ -z "$URL" ]; then
 else
 	[ -n "$SIG_URL" ] || fail "sürüm imzalı değil; kurulmadı"
 	STEPS="$(mktemp -d "$RUN_DIR/update-$ID.steps.XXXXXX")"
-	trap 'rm -rf "$STEPS"' EXIT
 	PHASE=download; state running "$PHASE"
 	fetch_to "$SIG_URL" "$STEPS/target.sig" 60 || fail "imza indirilemedi"
 	walk_to_target "$STEPS"

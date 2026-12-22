@@ -10,7 +10,7 @@
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import AddButton from '#lib/components/app/AddButton.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
@@ -174,10 +174,13 @@
 {#snippet deviceCell(d: VpnDeviceView)}
 	<span class="font-medium break-words">{d.name}</span>
 	<span class="font-mono text-sm text-muted-foreground">{d.address}</span>
+	<!-- on a phone the state sits under the name: as a column of its own its one-line text took
+	     the whole width, and the name beside it broke letter by letter -->
+	<div class="sm:hidden">{@render deviceState(d, 'vpn-device-state-phone')}</div>
 {/snippet}
 
-{#snippet deviceState(d: VpnDeviceView)}
-	<div class="flex min-w-0 flex-col items-start gap-1" data-testid="vpn-device-state">
+{#snippet deviceState(d: VpnDeviceView, testid = 'vpn-device-state')}
+	<div class="flex min-w-0 flex-col items-start gap-1" data-testid={testid}>
 		<StatusBadge tone={d.enabled && d.connected ? 'ok' : 'muted'} text={statusText(d)} />
 		<Muted as="span">
 			{d.lastHandshake
@@ -287,7 +290,7 @@
 			row={(d: VpnDeviceView) => ({ 'data-testid': 'vpn-device-row', 'data-name': d.name })}
 			columns={[
 				{ label: m.vpn_col_device(), main: true, wrap: true, cell: deviceCell },
-				{ label: m.vpn_col_state(), cell: deviceState },
+				{ label: m.vpn_col_state(), hideBelow: 'sm', cell: deviceState },
 				{
 					label: m.vpn_col_traffic(),
 					hideBelow: 'md',

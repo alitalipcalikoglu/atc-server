@@ -30,6 +30,7 @@
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import MenuAutoClose from '#lib/components/app/MenuAutoClose.svelte';
 	import LocaleSwitch from '#lib/components/app/LocaleSwitch.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import ToolButton from '#lib/components/app/ToolButton.svelte';
 	import ToolWindows from '#lib/components/app/ToolWindows.svelte';
 	import { toolWindows } from '#lib/tool-windows.svelte.js';
@@ -78,6 +79,15 @@
 
 <GlobalLoader />
 <Sidebar.Provider>
+	<!-- first stop of the keyboard: past the whole menu, straight to the page (WCAG 2.4.1) -->
+	<Button
+		href="#content"
+		variant="secondary"
+		data-testid="skip-link"
+		class="tap fixed top-2 left-2 z-50 -translate-y-24 focus:translate-y-0"
+	>
+		{m.skip_to_content()}
+	</Button>
 	<MenuAutoClose />
 	<Sidebar.Root>
 		<Sidebar.Header>
@@ -172,7 +182,7 @@
 			</div>
 		</Sidebar.Footer>
 	</Sidebar.Root>
-	<Sidebar.Inset class="min-w-0">
+	<Sidebar.Inset class="min-w-0" id="content" tabindex={-1}>
 		<div class="flex h-12 items-center gap-2 border-b px-4 md:hidden">
 			<Sidebar.Trigger class="size-9" aria-label={m.sidebar_toggle()} />
 			<Separator orientation="vertical" class="h-5 data-vertical:self-center" />

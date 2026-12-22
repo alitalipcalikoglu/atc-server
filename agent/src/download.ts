@@ -23,17 +23,25 @@ export function findSum(shasums: string, file: string): string | null {
 	return null;
 }
 
-/** Downloads `<base>/<file>` to `target` and checks it against `<base>/SHA256SUMS`. */
+/**
+ * Downloads `<base>/<file>` to `target` and checks it against the sum written in this code
+ * (`pinned`, by file name). A list fetched from where the file comes from proves only that both
+ * came from there (review); it is used for a file that has no sum here.
+ */
 export async function downloadVerified(
 	base: string,
 	file: string,
 	target: string,
-	ctx: Pick<OpContext, 'emit' | 'signal'>
+	ctx: Pick<OpContext, 'emit' | 'signal'>,
+	pinned: Record<string, string> = {}
 ): Promise<void> {
 	ctx.emit('log', { line: `downloading ${file}` });
-	const sums = await fetch(`${base}/SHA256SUMS`, { signal: ctx.signal });
-	if (!sums.ok) throw new AgentError('exec_failed', `SHA256SUMS: HTTP ${sums.status}`);
-	const expected = findSum(await sums.text(), file);
+	let expected: string | null = pinned[file] ?? null;
+	if (!expected) {
+		const sums = await fetch(`${base}/SHA256SUMS`, { signal: ctx.signal });
+		if (!sums.ok) throw new AgentError('exec_failed', `SHA256SUMS: HTTP ${sums.status}`);
+		expected = findSum(await sums.text(), file);
+	}
 	if (!expected) throw new AgentError('exec_failed', `${file} missing from SHA256SUMS`);
 	const res = await fetch(`${base}/${file}`, { signal: ctx.signal });
 	if (!res.ok || !res.body) throw new AgentError('exec_failed', `${file}: HTTP ${res.status}`);

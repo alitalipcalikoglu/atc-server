@@ -4,7 +4,7 @@
 	// The uptime monitors the user added (a site on its domain, an app on its port, or any public
 	// address): state, uptime over a day, a week and a month, the last response time; a monitor is
 	// added, changed, run now, paused or deleted here.
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import ActivityIcon from '@lucide/svelte/icons/activity';
 	import ChartLineIcon from '@lucide/svelte/icons/chart-line';
 	import PauseIcon from '@lucide/svelte/icons/pause';

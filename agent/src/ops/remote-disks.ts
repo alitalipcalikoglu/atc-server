@@ -540,9 +540,9 @@ async function pendingUploads(name: string): Promise<number> {
 	return r.stdout.split('\n').filter(Boolean).length;
 }
 
-async function statusOf(name: string): Promise<RemoteDiskStatus> {
+async function statusOf(name: string, countPending = true): Promise<RemoteDiskStatus> {
 	const none = { totalBytes: null, usedBytes: null, availableBytes: null };
-	const pending = await pendingUploads(name);
+	const pending = countPending ? await pendingUploads(name) : 0;
 	const path = mountPath(name);
 	if (!(await isMounted(path))) {
 		const r = await systemctl(['show', '-p', 'ActiveState', unitName(name)]);
@@ -632,8 +632,8 @@ defineOp('remotedisk.apply', async ({ disk, create }, ctx) => {
 	return { ok: true as const };
 });
 
-defineOp('remotedisk.status', async ({ names }) => ({
-	disks: await Promise.all(names.map(statusOf))
+defineOp('remotedisk.status', async ({ names, pending }) => ({
+	disks: await Promise.all(names.map((name) => statusOf(name, pending)))
 }));
 
 defineOp('remotedisk.reconnect', async ({ name }) => {

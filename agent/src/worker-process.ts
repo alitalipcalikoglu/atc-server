@@ -28,6 +28,11 @@ export async function prepareWorkers(): Promise<void> {
 			await writeFile(SLICE_FILE, text);
 			await exec('systemctl', ['daemon-reload'], { timeoutMs: 60_000 });
 		}
+		// workers of an agent that is gone: nobody reads what they say, and the new agent's locks
+		// know nothing of them, so the same folder or repository could be worked on twice (review)
+		await exec('systemctl', ['stop', WORKER_SLICE], { timeoutMs: 60_000 }).catch((err: unknown) =>
+			log.warn({ err }, 'could not stop the workers of the previous agent')
+		);
 		const probe = workerCommand('true', []);
 		await exec(probe.cmd, probe.args, { timeoutMs: 20_000 });
 		enableWorkers();

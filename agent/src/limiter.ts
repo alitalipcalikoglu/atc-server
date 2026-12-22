@@ -25,7 +25,9 @@ export const HEAVY_OPS: ReadonlySet<OpName> = new Set<OpName>([
 	'deps.status',
 	'logs.usage',
 	'quota.usage',
-	'system.processes'
+	'system.processes',
+	// with `paths` it measures the installation, the data and the logs (three `du` at once)
+	'system.selfUsage'
 ]);
 export const HEAVY_PARALLEL = 4;
 /** Heavy ops that may wait for a slot; past it a new one is refused at once instead of piling up. */

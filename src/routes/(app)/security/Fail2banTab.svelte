@@ -11,7 +11,7 @@
 	import TextareaField from '#lib/components/app/TextareaField.svelte';
 	import { isIpAddress } from '#lib/security.js';
 	import type { ActiveSecurity, Ban, BansPage, Fail2banView } from '#lib/security.js';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import { page } from '$app/state';
 	import { track } from '#lib/loading.svelte.js';
 	import { UrlSearch } from '#lib/url-search.svelte.js';

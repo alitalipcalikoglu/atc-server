@@ -58,7 +58,7 @@
 	import { href } from '#lib/href.js';
 	import SwitchField from '#lib/components/app/SwitchField.svelte';
 	import FileEditorDialog from './FileEditorDialog.svelte';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import { invalidate } from '$app/navigation';
 	import { toolWindows } from '#lib/tool-windows.svelte.js';
 	import Muted from '#lib/components/app/Muted.svelte';

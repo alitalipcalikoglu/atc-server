@@ -1,4 +1,4 @@
-import { toast } from 'svelte-sonner';
+import { toast } from '#lib/toast.js';
 import * as m from '#lib/paraglide/messages.js';
 
 /** A site that was saved but needs attention: stays until it is closed, there is something to do. */

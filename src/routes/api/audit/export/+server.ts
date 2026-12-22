@@ -1,13 +1,13 @@
 import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { auditRead } from '#lib/server/action-kit.js';
-import { auditCsv, parseAuditFilter } from '#lib/server/audit-view.js';
+import { auditCsvStream, parseAuditFilter } from '#lib/server/audit-view.js';
 import type { RequestHandler } from './$types';
 
 /** The audit log with the page's filter, as a CSV download. */
 export const GET: RequestHandler = (event) => {
 	requireSudoApi(event);
 	const filter = parseAuditFilter(event.url.searchParams);
-	const csv = auditCsv(filter);
+	const csv = auditCsvStream(filter);
 	auditRead(event, 'settings.audit.export');
 	const day = new Date().toISOString().slice(0, 10);
 	return new Response(csv, {

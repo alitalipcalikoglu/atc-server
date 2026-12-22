@@ -3,7 +3,7 @@
 	// user's own OAuth app (the panel shows the code, GitHub authorises, the server polls for the token).
 	import { onDestroy } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';

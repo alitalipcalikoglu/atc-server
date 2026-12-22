@@ -1,7 +1,7 @@
 <script lang="ts">
 	// Adds apps, stacks and containers to what stops during a backup. Hundreds can be there: the
 	// list is searched on the server and comes a page at a time; the ticks survive a new search.
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import CheckboxList from '#lib/components/app/CheckboxList.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';

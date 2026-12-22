@@ -17,8 +17,8 @@ const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 export const agentReady = (): boolean => fake() || isAgentUp();
 export const latestStats = (): Stats | null => (fake() ? fakeNow() : latest());
 
-export function subscribeStats(fn: (s: Stats) => void): () => void {
-	if (!fake()) return subscribe(fn);
+export function subscribeStats(fn: (s: Stats) => void, opts: { page?: boolean } = {}): () => void {
+	if (!fake()) return subscribe(fn, opts);
 	const timer = setInterval(() => fn(fakeNow()), FAKE_INTERVAL_MS);
 	return () => clearInterval(timer);
 }

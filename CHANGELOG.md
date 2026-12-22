@@ -2,6 +2,37 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.54.0] - 2026-12-22
+
+### Güvenlik
+
+- Bir hesap adına açılan terminal artık yalnızca o hesabın gruplarıyla çalışıyor; arşivden çıkarılan dosyalar arşivdeki sahibi ve özel izinleri almıyor.
+- Panelin kendini güncellemesi yalnızca doğrulanıp kurulmuş bir sürüm klasöründen yapılabiliyor. Node, restic ve rclone indirmeleri ürünle gelen özetlerle karşılaştırılıyor.
+- Kurulum anahtarı sistem günlüğüne yazılmıyor. Parola, anahtar ve çerez alanları panelin ve agent'ın günlüklerinde gizleniyor. Var olmayan bir adla yapılan hatalı girişte yazılan ad denetim kaydına geçmiyor.
+
+Güncelleyin.
+
+### Düzeltilenler
+
+- Sunucu › VPN sayfasındaki Cihazlar kartı telefonda yana taşıyor, cihaz adı ve adresi harf harf bölünüyordu. Durum artık telefonda cihaz adının altında gösteriliyor.
+- İngilizce arayüzde sayılı metinler tekil sayıda da çoğul yazılıyordu ("1 sessions ended").
+- Bağlantı koptuğunda bazı ekranlar tarayıcının kendi dilindeki ham hatasını gösteriyordu. Nedeni bilinmeyen hatalar da "Girilen değerler geçersiz" diye bildiriliyordu.
+- Yarıda kesilmiş bir yedek açma işlemi, sonraki açılışta tamamlanmış sayılabiliyordu.
+- Panel yeniden başlarken yarım kalan ağır işler arkada çalışmayı sürdürebiliyordu.
+
+### İyileştirmeler
+
+- Büyük dosya indirmeleri ve denetim kaydının CSV çıktısı parça parça gönderiliyor; yavaş bir bağlantı panelin belleğini şişirmiyor. Panel servisinin bellek kullanımına üst sınır kondu.
+- Boştaki sunucuda daha az iş yapılıyor: güvenlik taraması yarım saatte bir çalışıyor, bağlı uzak disklerin bekleyen dosyaları her dakika sayılmıyor, yoğun bir sunucuda açık sayfa yokken ölçümler daha seyrek alınıyor.
+- Yedeğe bakmak için hazırlanan veritabanı kopyaları bir hafta sonra siliniyor.
+- Hata bildirimleri 12 saniye ekranda kalıyor ve metni seçilebiliyor. Klavye kullananlar için "İçeriğe geç" bağlantısı eklendi; sekmeler diğer düğmelerle aynı yükseklikte.
+
+### Değişen davranış
+
+- Yeni uygulama penceresinde "Kök klasör" alanı "Gelişmiş ayarlar" bölümüne taşındı; uygulamanın ayarlar sayfasında da aynı bölümde.
+- Arşivden çıkarılan dosyaların sahibi artık arşivdeki hesap değil; gerekirse dosya yöneticisinden değiştirin.
+- Güvenlik ayarlarında sunucuda elle yapılan bir değişikliğin ana sayfadaki uyarıya yansıması yarım saati bulabilir; "Yenile" hemen günceller.
+
 ## [1.53.0] - 2026-12-22
 
 ### Güvenlik

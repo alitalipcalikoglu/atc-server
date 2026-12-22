@@ -2,7 +2,7 @@
 	// "Automatic deploy" on the deploy tab of an app and of a static site: a git push to the
 	// deployed branch starts a deploy through a signed webhook (src/lib/server/deploy-hooks.ts).
 	import { enhance } from '$app/forms';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import CommandBlock from '#lib/components/app/CommandBlock.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';

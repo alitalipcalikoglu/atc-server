@@ -2,7 +2,7 @@
 	import { track } from '#lib/loading.svelte.js';
 	import { invalidateAll } from '$app/navigation';
 	import { onMount } from 'svelte';
-	import { toast } from 'svelte-sonner';
+	import { toast } from '#lib/toast.js';
 	import BellOffIcon from '@lucide/svelte/icons/bell-off';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import CopyButton from '#lib/components/app/CopyButton.svelte';
@@ -12,6 +12,7 @@
 	import { shortUserAgent } from '#lib/notifications.js';
 	import {
 		dropPush,
+		pushErrorText,
 		pushSubscription,
 		pushSupported,
 		repairPush,
@@ -86,7 +87,9 @@
 			if (on) await subscribe();
 			else await unsubscribe();
 		} catch (e) {
-			toast.error(e instanceof Error && e.message ? e.message : m.notif_push_error());
+			// what the browser throws (DOMException, TypeError) is in its own language: only the
+			// panel's own reasons are shown as they are
+			toast.error(pushErrorText(e, m.notif_push_error()));
 		}
 		await refresh();
 		await invalidateAll();

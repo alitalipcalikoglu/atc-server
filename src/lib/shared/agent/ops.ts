@@ -173,12 +173,18 @@ export const resticRepo = z.discriminatedUnion('kind', [
 	z.object({
 		kind: z.literal('sftp'),
 		user: z.string().regex(/^[a-z_][a-z0-9_.-]{0,31}$/),
-		host: z.string().min(1).max(253),
+		// a name or an address: it goes into an ssh command line, where a leading dash is an option
+		host: z
+			.string()
+			.min(1)
+			.max(253)
+			.regex(/^[A-Za-z0-9[][A-Za-z0-9.:[\]-]*$/),
 		port: z.number().int().min(1).max(65535).default(22),
 		path: z.string().min(1).max(500),
 		/** Private key file on this server (root-only, 0600). */
-		keyFile: absPath,
-		knownHostsFile: absPath.optional(),
+		// the ssh arguments are one string split at spaces: a space in a path would add an option
+		keyFile: absPath.refine((p) => !/\s/.test(p)),
+		knownHostsFile: absPath.refine((p) => !/\s/.test(p)).optional(),
 		password: repoPassword
 	}),
 	z.object({
@@ -363,6 +369,9 @@ export const selfUsageSchema = z.object({
 	opWaits: z.number().int().nonnegative().optional()
 });
 export type SelfUsage = z.infer<typeof selfUsageSchema>;
+
+/** The most one `fs.download` call sends when asked for a piece. */
+export const DOWNLOAD_WINDOW_MAX = 8 * 1024 * 1024;
 
 export const ops = {
 	'agent.cancel': {
@@ -990,9 +999,18 @@ export const ops = {
 		result: z.object({ ok: z.literal(true) })
 	},
 	'fs.download': {
-		// Streams `log` events { chunk: base64 } (256 KiB each) until the file ends.
-		params: z.object({ path: absPath }).strict(),
-		result: z.object({ size: nonNeg, sha256: z.string() })
+		// Streams `log` events { chunk: base64 } (256 KiB each): the whole file, or `length` bytes
+		// from `offset`. The panel asks piece by piece, as fast as the browser takes them: sent whole,
+		// a big file waited in the panel's memory for a slow reader (review).
+		params: z
+			.object({
+				path: absPath,
+				offset: nonNeg.default(0),
+				length: z.number().int().min(1).max(DOWNLOAD_WINDOW_MAX).optional()
+			})
+			.strict(),
+		/** `size` and `sha256` are of what was sent; `total` is the size of the file. */
+		result: z.object({ size: nonNeg, sha256: z.string(), total: nonNeg })
 	},
 	'fs.uploadBegin': {
 		params: z
@@ -1438,7 +1456,6 @@ export const ops = {
 		params: z
 			.object({
 				source: z.discriminatedUnion('kind', [
-					z.object({ kind: z.literal('dir'), path: absPath }),
 					z.object({
 						kind: z.literal('url'),
 						url: z.url().max(2000),
@@ -1460,7 +1477,13 @@ export const ops = {
 							.strict()
 							.optional()
 					}),
-					z.object({ kind: z.literal('release'), path: absPath })
+					// an installed release, by its own folder: nothing else is switched to
+					z.object({
+						kind: z.literal('release'),
+						path: z
+							.string()
+							.regex(/^\/opt\/atc-server\/releases\/[A-Za-z0-9][A-Za-z0-9._-]{0,100}$/)
+					})
 				])
 			})
 			.strict(),
@@ -2177,7 +2200,11 @@ export const ops = {
 		result: z.object({ ok: z.literal(true) })
 	},
 	'remotedisk.status': {
-		params: z.object({ names: z.array(remoteDiskName).max(200) }).strict(),
+		// `pending: false` leaves the files still waiting to be sent uncounted (reported as 0): that
+		// count searches the disk's whole cache, which the alert rules asked for every minute (review)
+		params: z
+			.object({ names: z.array(remoteDiskName).max(200), pending: z.boolean().default(true) })
+			.strict(),
 		result: z.object({ disks: z.array(remoteDiskStatus) })
 	},
 	'remotedisk.reconnect': {
