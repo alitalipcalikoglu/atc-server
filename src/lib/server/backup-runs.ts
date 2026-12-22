@@ -195,12 +195,16 @@ export const depsOf = (deps: Deps) => ({
 const queues = new Map<string, Promise<unknown>>();
 /** An operation runs or waits on the repository (a backup, a restore, a check…). */
 export const repoBusy = (id: string): boolean => queues.has(id);
+const turns = new Map<string, number>();
+/** How many operations were given to the repository; the same number twice: none came in between. */
+export const repoTurns = (id: string): number => turns.get(id) ?? 0;
 export async function inTurn<T>(
 	repo: BackupRepo,
 	emit: (line: string) => void,
 	signal: AbortSignal,
 	work: () => Promise<T>
 ): Promise<T> {
+	turns.set(repo.id, repoTurns(repo.id) + 1);
 	const before = queues.get(repo.id);
 	const run = (async () => {
 		if (before) {

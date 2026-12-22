@@ -7,7 +7,8 @@ import {
 	ListTooLong,
 	onSnapshotPressure,
 	releaseList,
-	SNAPSHOT_LIST_MAX_BYTES
+	SNAPSHOT_LIST_MAX_BYTES,
+	useList
 } from '#lib/server/snapshot-list.js';
 import { listDatabaseNames } from '#lib/server/databases.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -380,6 +381,8 @@ export async function loadBackups(
 		tab === 'snapshots' && installed && current && !failure
 			? await read(snapshotsCache, current.id, (why) => (snapshotsError = why))
 			: null;
+	// until the page is made and the reads it no longer waits for are over
+	const listDone = useList(all?.value);
 	const tags = filterTags[filter];
 	// the list of a backup's parts is not a copy of anything
 	const listed =
@@ -431,9 +434,11 @@ export async function loadBackups(
 	// page waits a few seconds at most, and the lists still being read are there at the next look
 	let timer: NodeJS.Timeout | undefined;
 	const late = new Promise<null>((done) => (timer = setTimeout(() => done(null), WHOLES_WAIT_MS)));
+	const reading = (snapshots ?? []).map((s) => ({ id: s.id, whole: wholeOf(s) }));
+	void Promise.allSettled(reading.map((r) => r.whole)).then(listDone);
 	const wholes = new Map(
 		await Promise.all(
-			(snapshots ?? []).map(async (s) => [s.id, await Promise.race([wholeOf(s), late])] as const)
+			reading.map(async (r) => [r.id, await Promise.race([r.whole, late])] as const)
 		)
 	);
 	clearTimeout(timer);

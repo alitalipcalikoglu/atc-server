@@ -1,6 +1,7 @@
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { BusyError } from './busy.js';
 import { Cached } from './cache.js';
 import {
 	listBytes,
@@ -10,7 +11,8 @@ import {
 	SNAPSHOT_LIST_MAX_BYTES,
 	SNAPSHOT_TOTAL_BYTES,
 	snapshotBytes,
-	SnapshotList
+	SnapshotList,
+	useList
 } from './snapshot-list.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 
@@ -132,3 +134,106 @@ it('a job reads far more snapshots than a page: without the figures', () => {
 	expect(list.bytes * 6).toBeLessThan(SNAPSHOT_TOTAL_BYTES);
 	list.drop();
 }, 60_000);
+
+// review: a list the cache dropped was called free while a page or a restore still worked with it,
+// so the shared limit could be passed
+it('a list counts until the last one who works with it is done', async () => {
+	const MB = 1024 * 1024;
+	const start = snapshotBytes();
+	const load = vi.fn((mb: number) => {
+		const list = new SnapshotList();
+		list.bytes = mb * MB;
+		list.book();
+		return Promise.resolve(list.done());
+	});
+	const cache = new Cached('used', [], 60_000, load, 3, {
+		bytesOf: () => 1,
+		max: SNAPSHOT_LIST_MAX_BYTES,
+		dropped: releaseList
+	});
+	onSnapshotPressure(() => cache.dropOldest());
+	try {
+		const [page, restore] = [await cache.get(60), await cache.get(60)].map((l) => useList(l));
+		// the cache is emptied meanwhile (the card's button, the end of a backup)
+		cache.invalidate();
+		expect(snapshotBytes() - start).toBe(60 * MB);
+		// read again beside it: 60 + 60; a third does not fit, dropping the kept one changes nothing
+		const again = useList(await cache.get(60));
+		const third = new SnapshotList();
+		third.bytes = 20 * MB;
+		expect(() => third.book()).toThrow(expect.objectContaining({ why: 'shared' }));
+		expect(snapshotBytes() - start).toBe(120 * MB);
+		page();
+		page();
+		expect(snapshotBytes() - start).toBe(120 * MB);
+		restore();
+		expect(snapshotBytes() - start).toBe(60 * MB);
+		again();
+		expect(snapshotBytes()).toBe(start);
+
+		// invalidated while it is read: nobody keeps it, but those who waited work with it
+		const waiting = cache.get(30);
+		cache.invalidate();
+		const done = useList(await waiting);
+		expect(snapshotBytes() - start).toBe(30 * MB);
+		done();
+		expect(snapshotBytes()).toBe(start);
+	} finally {
+		onSnapshotPressure(() => false);
+	}
+});
+
+it('never counts less than what is used, whatever comes at once', async () => {
+	const start = snapshotBytes();
+	const inUse = new Map<unknown, number>();
+	const working = new Map<unknown, number>();
+	const cache = new Cached(
+		'storm',
+		[],
+		60_000,
+		async (n: number) => {
+			const list = new SnapshotList();
+			for (let part = 0; part < 4; part++) {
+				list.bytes += (2 + n) * 1024 * 1024;
+				list.book();
+				await new Promise((r) => setTimeout(r, n % 3));
+			}
+			return list.done();
+		},
+		3,
+		{ bytesOf: () => 40 * 1024 * 1024, max: SNAPSHOT_LIST_MAX_BYTES, dropped: releaseList }
+	);
+	onSnapshotPressure(() => cache.dropOldest());
+	let served = 0;
+	try {
+		await Promise.all(
+			Array.from({ length: 120 }, async (_, i) => {
+				await new Promise((r) => setTimeout(r, i % 40));
+				if (i % 9 === 0) cache.invalidate();
+				const n = i % 8;
+				const rows = await cache.get(n).catch((e: unknown) => {
+					// refused, never past the limit
+					if (e instanceof ListTooBig || e instanceof BusyError) return null;
+					throw e;
+				});
+				if (!rows) return;
+				const done = useList(rows);
+				inUse.set(rows, (2 + n) * 4 * 1024 * 1024);
+				working.set(rows, (working.get(rows) ?? 0) + 1);
+				await new Promise((r) => setTimeout(r, i % 5));
+				const really = [...inUse.values()].reduce((a, b) => a + b, 0);
+				expect(snapshotBytes() - start).toBeGreaterThanOrEqual(really);
+				served++;
+				const left = working.get(rows)! - 1;
+				working.set(rows, left);
+				if (left === 0) inUse.delete(rows);
+				done();
+			})
+		);
+	} finally {
+		cache.invalidate();
+		onSnapshotPressure(() => false);
+	}
+	expect(served).toBeGreaterThan(5);
+	expect(snapshotBytes()).toBe(start);
+});

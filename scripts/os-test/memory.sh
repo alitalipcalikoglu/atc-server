@@ -3,12 +3,13 @@
 # application, a database) that has 1 GB of memory and no swap, everything counted, with the heavy
 # work of the panel running at once (memory.mjs). The installation from a checkout builds the panel,
 # which a server does not do, so the limit comes after it, with a restart as on a small server.
-# Usage: bash scripts/os-test/memory.sh [ubuntu:24.04]   (needs Docker and root)
+# Usage: [MINUTES=10] bash scripts/os-test/memory.sh [ubuntu:24.04]   (needs Docker and root; without
+# MINUTES one round, with it the same work again and again: what is held in between must not climb)
 set -uo pipefail
 . "$(dirname "$(readlink -f "$0")")/system.sh"
 name=atc-os-memory; limit=${MEMORY:-1g}; failed=""
 start_system "${1:-ubuntu:24.04}" "$name" "$name" || exit 1
-step() { $docker exec "$name" $node /src/scripts/os-test/memory.mjs "$1" || failed=1; }
+step() { $docker exec -e MINUTES="${MINUTES:-0}" "$name" $node /src/scripts/os-test/memory.mjs "$1" || failed=1; }
 if $docker exec "$name" bash -c 'cd /src && ./install.sh --from /src --yes' >/tmp/atc-os-memory.log 2>&1; then
 	step before
 	$docker stop "$name" >/dev/null

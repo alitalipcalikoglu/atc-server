@@ -2,6 +2,14 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.59.0] - 2026-12-22
+
+### Düzeltilenler
+
+- Kaynak sınırı kurulamayan sunucularda, sunucu servisi yeniden başlarken ilgisiz bir süreç önceki ağır işlerden sanılıp sonlandırılabilirdi. Artık yalnızca bu sunucunun kendi başlattığı işler sonlandırılıyor.
+- Yedek listesi sayfada ya da geri yüklemede kullanılırken bellek hesabından düşebiliyordu. Liste artık son kullanan bitirene kadar sayılıyor.
+- Yarıda kalan bir toplu silmenin ardından, yedek listesi okunurken tamamlanan yeni bir yedek yanlışlıkla eksik işaretlenebilirdi.
+
 ## [1.58.0] - 2026-12-22
 
 ### Güvenlik

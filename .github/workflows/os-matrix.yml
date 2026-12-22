@@ -39,3 +39,15 @@ jobs:
       - run: npm ci
       - name: Install, use, restart and remove on ${{ matrix.base }}
         run: sudo env PATH="$PATH" bash scripts/os-test/run.sh ${{ matrix.base }}
+  # everything heavy at once in 1 GB, again and again for an hour (ci.yml: ten minutes each commit)
+  memory:
+    name: an hour in 1 GB (${{ matrix.runner == 'ubuntu-24.04' && 'amd64' || 'arm64' }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: sudo MINUTES=60 bash scripts/os-test/memory.sh

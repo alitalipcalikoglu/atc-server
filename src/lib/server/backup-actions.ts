@@ -477,21 +477,28 @@ export const deleteAllSnapshotsAction = (event: RequestEvent): Promise<Outcome> 
 				return invalid('deleteAllSnapshots', errText(e));
 			}
 			const all = listed.filter((s) => !s.tags.includes(MANIFEST_TAG));
-			releaseList(listed);
-			if (all.length === 0) return invalid('deleteAllSnapshots', m.backup_error_snapshot_gone());
-			return startAudited(
+			if (all.length === 0) {
+				releaseList(listed);
+				return invalid('deleteAllSnapshots', m.backup_error_snapshot_gone());
+			}
+			const outcome = startAudited(
 				event,
 				AREA,
 				'snapshots.delete',
 				`${repo.name}: ${filter}`,
 				() =>
+					// the ids are the list's: it counts until they are gone
 					forgetSnapshots(
 						repo,
-						all.map((s) => s.id)
+						all.map((s) => s.id),
+						{},
+						() => releaseList(listed)
 					),
 				m.backup_error_job_running(),
 				{ count: all.length, filter }
 			);
+			if (!outcome.ok) releaseList(listed);
+			return outcome;
 		}
 	);
 

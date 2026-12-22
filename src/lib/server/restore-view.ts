@@ -1,11 +1,12 @@
 // The contents page of an opened backup: what is in it, whether it is on the server now and what
 // stands in the way of putting it back.
-import { ListTooLong, releaseList } from '#lib/server/snapshot-list.js';
+import { ListTooLong, releaseList, useList } from '#lib/server/snapshot-list.js';
 import { listSnapshots } from '#lib/server/backups.js';
 import { withArchive } from '#lib/server/archive.js';
 import { listApps } from '#lib/server/apps.js';
 import { getRun, type BackupRunRow } from '#lib/server/backups.js';
-import { getRepo } from '#lib/server/backup-repos.js';
+import { getRepo, type BackupRepo } from '#lib/server/backup-repos.js';
+import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { getDb } from '#lib/server/db/index.js';
 import { snapshotsCache } from '#lib/server/backup-view.js';
 import { sourceTag } from '#lib/server/backup-docker.js';
@@ -71,33 +72,51 @@ export function openedBackup(id: number): BackupRunRow | null {
 	return run?.kind === 'restore' && run.status === 'ok' ? run : null;
 }
 
+/** The snapshots of the opened backup; the whole list counts as used until they are found. */
+async function partsIn(
+	repo: BackupRepo,
+	run: BackupRunRow
+): Promise<{ snapshots: ResticSnapshot[]; takenAt: string | null }> {
+	const find = async (all: ResticSnapshot[]) => ({
+		takenAt: all.find((s) => s.id === run.snapshotId)?.time ?? null,
+		snapshots: sameBackup(
+			all,
+			run.snapshotId ?? '',
+			await partsOfBackup(all, run.snapshotId ?? '', {
+				db: getDb(),
+				restic: defaultAgent,
+				a: defaultAgent,
+				repo
+			})
+		)
+	});
+	let all: ResticSnapshot[] | null;
+	let done: () => void;
+	try {
+		all = await snapshotsCache.get(repo.id);
+		done = useList(all);
+	} catch (e) {
+		// too long for the page's list: the lean one, only for this look
+		all =
+			e instanceof ListTooLong
+				? await listSnapshots(repo, [], {}, undefined, true).catch(() => null)
+				: null;
+		done = () => releaseList(all);
+	}
+	try {
+		return await find(all ?? []);
+	} finally {
+		done();
+	}
+}
+
 export async function loadArchive(run: BackupRunRow): Promise<ArchiveView> {
 	const a = defaultAgent;
 	const repo = run.repoId ? getRepo(run.repoId) : null;
-	const [all, containers] = await Promise.all([
-		repo
-			? snapshotsCache.get(repo.id).catch((e: unknown) =>
-					// too long for the page's list: the lean one, only for this look
-					e instanceof ListTooLong
-						? listSnapshots(repo, [], {}, undefined, true).then(
-								(list) => (releaseList(list), list),
-								() => null
-							)
-						: null
-				)
-			: null,
+	const [{ snapshots, takenAt }, containers] = await Promise.all([
+		repo ? partsIn(repo, run) : { snapshots: [], takenAt: null },
 		listContainers(true).catch(() => [])
 	]);
-	const snapshots = sameBackup(
-		all ?? [],
-		run.snapshotId ?? '',
-		await partsOfBackup(all ?? [], run.snapshotId ?? '', {
-			db: getDb(),
-			restic: defaultAgent,
-			a,
-			repo
-		})
-	);
 	return withArchive(run, async (archive) => {
 		const now = {
 			site: new Set(listSites().map((r) => r.id)),
@@ -181,7 +200,7 @@ export async function loadArchive(run: BackupRunRow): Promise<ArchiveView> {
 				});
 		return {
 			runId: run.id,
-			takenAt: all?.find((s) => s.id === run.snapshotId)?.time ?? null,
+			takenAt,
 			openedAt: run.startedAt,
 			path: archiveRoot(run),
 			items

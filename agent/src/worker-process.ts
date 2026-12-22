@@ -2,6 +2,8 @@
 // Copying in this process would share its few file threads: one dead network disk could then stop
 // every other request. The same bundle is started again with `--worker <op>` instead.
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { dirname } from 'node:path';
 import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { exec } from './exec.ts';
@@ -12,6 +14,7 @@ import {
 	enableWorkers,
 	holdWorkers,
 	keepArguments,
+	markWorkers,
 	sliceFile,
 	WORKER_MARK,
 	WORKER_SLICE,
@@ -60,28 +63,108 @@ export async function workersAlive(root = CGROUPS): Promise<boolean> {
 	}
 }
 
-/** Workers that ran without systemd-run: outside the slice, known by the mark in their environment. */
-export async function markedWorkers(proc = '/proc'): Promise<number[]> {
-	const found: number[] = [];
+const SECRET_FILE = '/run/atc-server/worker-mark';
+/**
+ * The mark of this server's workers: made once after each start of the system, readable by root, so
+ * the next agent knows the ones the last one left.
+ */
+export async function workerSecret(file = SECRET_FILE): Promise<string> {
+	const kept = (await readFile(file, 'utf8').catch(() => '')).trim();
+	if (/^[0-9a-f]{64}$/.test(kept)) return kept;
+	const made = randomBytes(32).toString('hex');
+	await mkdir(dirname(file), { recursive: true });
+	await writeFile(file, made, { mode: 0o600 });
+	return made;
+}
+
+/** One process, not only its number: another one may get the number once it is gone. */
+export type Stray = { pid: number; started: string };
+type ProcOptions = { mark: string; proc?: string; self?: number };
+
+/** The control group systemd put a process in (its own line: version 2, or version 1's by name). */
+const groupOf = async (proc: string, pid: number | string): Promise<string | null> =>
+	/^(?:0::|\d+:name=systemd:)(.+)$/m.exec(
+		await readFile(`${proc}/${pid}/cgroup`, 'utf8').catch(() => '')
+	)?.[1] ?? null;
+/** When it started, in ticks since the system did; its name may hold spaces and brackets. */
+const startOf = async (proc: string, pid: number | string): Promise<string | null> => {
+	const text = await readFile(`${proc}/${pid}/stat`, 'utf8').catch(() => '');
+	return text.slice(text.lastIndexOf(')') + 2).split(' ')[19] ?? null;
+};
+async function strayAt(
+	pid: number,
+	group: string,
+	{ mark, proc = '/proc' }: ProcOptions
+): Promise<Stray | null> {
+	const started = await startOf(proc, pid);
+	if (!started || (await groupOf(proc, pid)) !== group) return null;
+	const env = await readFile(`${proc}/${pid}/environ`, 'utf8').catch(() => '');
+	if (!env.split('\0').includes(`${WORKER_MARK}=${mark}`)) return null;
+	// the same one from the first look to the last
+	return (await startOf(proc, pid)) === started ? { pid, started } : null;
+}
+
+/**
+ * Workers that ran without systemd-run. Two things make a process one: it is in the control group of
+ * the agent's own service, where systemd leaves what the last agent started and nobody else can put
+ * anything, and it carries this server's mark, which a shell opened in the panel does not. Review: a
+ * fixed mark alone could have been anybody's.
+ */
+export async function strayWorkers(o: ProcOptions): Promise<Stray[]> {
+	const { proc = '/proc', self = process.pid } = o;
+	const group = await groupOf(proc, self);
+	if (!group) return [];
+	const found: Stray[] = [];
 	for (const name of await readdir(proc)) {
-		if (!/^\d+$/.test(name) || Number(name) === process.pid) continue;
-		// gone meanwhile, or the kernel's own: not one of them
-		const env = await readFile(`${proc}/${name}/environ`, 'utf8').catch(() => '');
-		if (env.split('\0').includes(`${WORKER_MARK}=1`)) found.push(Number(name));
+		if (!/^\d+$/.test(name) || Number(name) === self) continue;
+		const stray = await strayAt(Number(name), group, o);
+		if (stray) found.push(stray);
 	}
 	return found;
 }
-const signalMarked = async (signal: NodeJS.Signals): Promise<void> => {
-	for (const pid of await markedWorkers())
+/** Each is looked at again right before its signal: its number may belong to another by now. */
+export async function signalStrays(
+	strays: readonly Stray[],
+	signal: NodeJS.Signals,
+	o: ProcOptions,
+	send: (pid: number, signal: NodeJS.Signals) => void = (pid, s) => void process.kill(pid, s)
+): Promise<void> {
+	const group = await groupOf(o.proc ?? '/proc', o.self ?? process.pid);
+	for (const { pid, started } of group ? strays : []) {
+		if ((await strayAt(pid, group!, o))?.started !== started) continue;
 		try {
-			process.kill(pid, signal);
+			send(pid, signal);
 		} catch {
 			/* gone */
 		}
-};
+	}
+}
 
 /** How long the start of the agent waits for the old workers before it takes requests without them. */
 export const LEFTOVER_WAIT_MS = 15_000;
+
+type LeftoverSteps = {
+	stop: () => Promise<unknown>;
+	kill: () => Promise<unknown>;
+	alive: () => Promise<boolean>;
+	pause: () => Promise<unknown>;
+};
+export function leftoverSteps(mark: string): LeftoverSteps {
+	const strays = () => strayWorkers({ mark });
+	const signal = async (s: NodeJS.Signals) => signalStrays(await strays(), s, { mark });
+	return {
+		stop: async () => {
+			await signal('SIGTERM');
+			return exec('systemctl', ['stop', WORKER_SLICE], { timeoutMs: 45_000 });
+		},
+		kill: async () => {
+			await signal('SIGKILL');
+			return exec('systemctl', ['kill', '--signal=SIGKILL', WORKER_SLICE]);
+		},
+		alive: async () => (await strays()).length > 0 || (await workersAlive()),
+		pause: () => delay(1000)
+	};
+}
 
 /**
  * Ends the workers of an agent that is gone: nobody reads what they say, and the new agent's locks
@@ -89,20 +172,7 @@ export const LEFTOVER_WAIT_MS = 15_000;
  * only logged, and new work began beside the old. One stuck in the kernel (a dead network disk)
  * cannot be killed; it is waited for as long as it takes.
  */
-export async function endLeftovers(
-	steps = {
-		stop: async (): Promise<unknown> => {
-			await signalMarked('SIGTERM');
-			return exec('systemctl', ['stop', WORKER_SLICE], { timeoutMs: 45_000 });
-		},
-		kill: async (): Promise<unknown> => {
-			await signalMarked('SIGKILL');
-			return exec('systemctl', ['kill', '--signal=SIGKILL', WORKER_SLICE]);
-		},
-		alive: async () => (await markedWorkers()).length > 0 || (await workersAlive()),
-		pause: () => delay(1000)
-	}
-): Promise<void> {
+export async function endLeftovers(steps: LeftoverSteps): Promise<void> {
 	for (let round = 0; ; round++) {
 		await steps.stop().catch((err: unknown) => {
 			if (round === 0) log.warn({ err }, 'could not stop the workers of the previous agent');
@@ -147,7 +217,13 @@ export async function prepareWorkers(): Promise<void> {
 	} catch (err) {
 		log.error({ err }, 'the slice of the background workers could not be written');
 	}
-	const free = endLeftovers()
+	// without a place to keep it the mark still tells this agent's workers from everything else
+	const mark = await workerSecret().catch((err: unknown) => {
+		log.error({ err }, 'the mark of the background workers could not be kept');
+		return randomBytes(32).toString('hex');
+	});
+	markWorkers(mark);
+	const free = endLeftovers(leftoverSteps(mark))
 		.then(() => startWorkers())
 		.then(() => holdWorkers(false));
 	// light requests are not kept waiting for a worker that will not end

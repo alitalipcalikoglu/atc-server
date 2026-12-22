@@ -1,18 +1,44 @@
 // Runs inside the 1 GB system of memory.sh. `memory.mjs before` sets up what a small server hosts
 // and five backup repositories; `memory.mjs load` (after the limit) lists them all, makes a backup,
-// builds an image, signs in and visits the application at once. The kernel must not have ended
-// anything for memory, no service may have failed, and the application must have gone on answering.
+// builds an image, signs in and visits the application at once, round after round for MINUTES. The
+// kernel must not have ended anything for memory, no service may have failed, the application must
+// have gone on answering, and what is held at rest between the rounds must not climb: memory,
+// processes, open files, the write-ahead log.
 import { execFile, execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { randomBytes } from 'node:crypto';
-import { action, job, must, page, run, sh, shows, sleep, until, upload, visit } from './panel.mjs';
+import { PROXY_HEADER, proxyToken } from '../../server/client-address.mjs';
+import { restGrowth } from '../lib/heap-floor.mjs';
+import {
+	action,
+	job,
+	must,
+	ORIGIN,
+	page,
+	run,
+	sh,
+	shows,
+	sleep,
+	until,
+	upload,
+	visit
+} from './panel.mjs';
 
 const PASSWORD = 'Os-test-2026-panel';
 const node = '/opt/atc-server/runtime/node/bin/node';
 const RESTIC = '/opt/atc-server/bin/restic';
+const HOSTED = '/srv/apps/hosted';
 const REPOS = 5;
 const SNAPSHOTS = 150;
 const APP_P95_MS = 1000;
+const MINUTES = Number(process.env.MINUTES ?? 0);
+const SIGN_INS = 12;
+/** Rounds that fill what is kept for good, before the first look at what is held. */
+const WARM_UP = 3;
+const REST_S = 240;
+/** What may stay more after the last rounds than after the first ones. */
+const GROWTH = { memoryMb: 40, processes: 20, panelFiles: 20, agentFiles: 20, walMb: 32 };
 const UNITS = ['atc-agent', 'atc-panel', 'pm2-root', 'caddy', 'docker'];
 const MB = 1024 * 1024;
 
@@ -77,7 +103,9 @@ require('http').createServer((q, r) => r.end('hosted ' + require('crypto').creat
 				name: `repo${i}`,
 				password: PASSWORD
 			});
-		sh('mkdir -p /srv/os-memory-data && head -c 200M /dev/urandom > /srv/os-memory-data/big');
+		// data of the application, so that a backup has something to read
+		mkdirSync(`${HOSTED}/shared`, { recursive: true });
+		writeFileSync(`${HOSTED}/shared/kept`, randomBytes(200 * MB));
 	}
 };
 
@@ -103,6 +131,126 @@ function visitor() {
 	};
 }
 
+const env = readFileSync('/etc/atc-server/panel.env', 'utf8');
+const vouch = proxyToken(/^APP_KEY=["']?([^"'\s]+)/m.exec(env)[1]);
+const Database = createRequire('/opt/atc-server/current/')('better-sqlite3');
+const db = new Database('/var/lib/atc-server/panel.db', { readonly: true });
+const attempts = () => db.prepare('select count(*) from login_attempt').pluck().get();
+let visitors = 0;
+/**
+ * Sign-ins of strangers: without the administrator's cookie (with it the panel sends the request on
+ * and no password is checked), each from an address and with a name of its own, or the limits would
+ * stop them. A name that is no account costs the same hash as one that is.
+ */
+async function signIns() {
+	const before = attempts();
+	await Promise.all(
+		Array.from({ length: SIGN_INS }, async () => {
+			const n = ++visitors;
+			const res = await fetch('http://127.0.0.1:3900/login', {
+				method: 'POST',
+				redirect: 'manual',
+				headers: {
+					origin: ORIGIN,
+					host: new URL(ORIGIN).host,
+					accept: 'application/json',
+					'x-sveltekit-action': 'true',
+					'x-forwarded-for': `198.18.${n >> 8}.${n & 255}`,
+					[PROXY_HEADER]: vouch
+				},
+				body: new URLSearchParams({
+					username: `stranger${n}`,
+					password: randomBytes(8).toString('hex')
+				})
+			});
+			const body = await res.text();
+			must(
+				res.status === 200 && JSON.parse(body).type === 'success',
+				`a sign-in was not checked: HTTP ${res.status} ${body.slice(0, 200)}`
+			);
+		})
+	);
+	const checked = attempts() - before;
+	must(checked === SIGN_INS, `${checked} of ${SIGN_INS} sign-ins reached the password check`);
+}
+
+/** Memory that cannot be taken back: the page cache can. */
+function heldNow() {
+	const stat = cgroup('memory.stat');
+	const of = (k) => Number(new RegExp(`^${k} (\\d+)`, 'm').exec(stat)?.[1] ?? 0);
+	// (older kernels name the parts of their own share only)
+	const own = of('kernel') || of('slab_unreclaimable') + of('kernel_stack') + of('pagetables');
+	return of('anon') + of('shmem') + own;
+}
+const files = (unit) => readdirSync(`/proc/${sh(`systemctl show -P MainPID ${unit}`)}/fd`).length;
+const unitMb = (unit) => {
+	try {
+		const stat = readFileSync(`/sys/fs/cgroup/system.slice/${unit}.service/memory.stat`, 'utf8');
+		return Math.round(Number(/^anon (\d+)/m.exec(stat)[1]) / MB);
+	} catch {
+		return 0;
+	}
+};
+/**
+ * Memory after a long rest. Docker and Node give back what they let go of minutes later: right after
+ * a round 400 MB were held where five minutes later it was 330, as after the first rounds.
+ */
+async function afterRest() {
+	await sleep(REST_S * 1000);
+	let least = Infinity;
+	for (let i = 0; i < 20; i++) {
+		await sleep(500);
+		least = Math.min(least, heldNow());
+	}
+	const memoryMb = Math.round(least / MB);
+	const units = UNITS.map((u) => `${u} ${unitMb(u)}`).join(', ');
+	console.log(`     after a rest: ${memoryMb} MB (${units})`);
+	return memoryMb;
+}
+/** What is held once a round is over and its work has settled. */
+async function atRest() {
+	let least = Infinity;
+	for (let i = 0; i < 16; i++) {
+		await sleep(500);
+		if (i >= 4) least = Math.min(least, heldNow());
+	}
+	const wal = '/var/lib/atc-server/panel.db-wal';
+	return {
+		memoryMb: least / MB,
+		processes: Number(cgroup('pids.current')),
+		panelFiles: files('atc-panel'),
+		agentFiles: files('atc-agent'),
+		walMb: existsSync(wal) ? statSync(wal).size / MB : 0
+	};
+}
+
+async function round(repos) {
+	const listed = repos.map((r) =>
+		until(
+			async () => {
+				const p = await page(`/backups?tab=snapshots&repo=${r.id}`);
+				if (p.snapshotsError) throw new Error(p.snapshotsError);
+				return p.snapshotPages.total >= (r.name.startsWith('repo') ? SNAPSHOTS : 0) && !p.pending;
+			},
+			`${r.name} is not listed`,
+			240_000
+		)
+	);
+	const build = new Promise((done, fail) => {
+		const args = ['build', '-q', '--no-cache', '-t', 'os-memory', '-'];
+		const child = execFile('docker', args, (e, _out, err) => (e ? fail(new Error(err)) : done()));
+		child.stdin.end(
+			'FROM busybox:1.36\nRUN dd if=/dev/urandom bs=1M count=300 2>/dev/null | sha256sum\nRUN dd if=/dev/zero of=/big bs=1M count=200\n'
+		);
+	});
+	// something new to save each time
+	writeFileSync(`${HOSTED}/shared/big`, randomBytes(30 * MB));
+	const backup = action('/backups?/run', { repos: repos[0].id }).then((r) => job(r.jobId));
+	await Promise.all([...listed, signIns(), build, backup]);
+	// a server keeps its images; this one would fill the disk of the test
+	sh('docker image prune -f; docker builder prune -af');
+}
+
 const load = {
 	'everything at once in 1 GB': async () => {
 		await until(() => page('/').then((p) => p.username), 'the panel does not answer', 180_000);
@@ -114,51 +262,47 @@ const load = {
 		const calm = visitor();
 		await sleep(5000);
 		const quiet = await calm();
-		const idle = Number(cgroup('memory.current'));
 
 		const busy = visitor();
 		let most = 0;
-		const watch = setInterval(() => {
-			const stat = cgroup('memory.stat');
-			const of = (k) => Number(new RegExp(`^${k} (\\d+)`, 'm').exec(stat)?.[1] ?? 0);
-			// what cannot be taken back: the page cache can
-			// (older kernels name the parts of their own share only)
-			const own = of('kernel') || of('slab_unreclaimable') + of('kernel_stack') + of('pagetables');
-			most = Math.max(most, of('anon') + of('shmem') + own);
-		}, 100);
-		const lists = repos.map((r) =>
-			until(
-				async () =>
-					(await page(`/backups?tab=snapshots&repo=${r.id}`)).snapshotPages.total >= 1 ||
-					r.isDefault,
-				`${r.name} is not listed`,
-				240_000
-			)
-		);
-		const wrong = Array.from({ length: 8 }, () =>
-			action('/login', { username: 'nobody', password: randomBytes(8).toString('hex') }).catch(
-				() => 0
-			)
-		);
-		const build = new Promise((done, fail) => {
-			const args = ['build', '-q', '--no-cache', '-t', 'os-memory', '-'];
-			const child = execFile('docker', args, (e, _out, err) => (e ? fail(new Error(err)) : done()));
-			child.stdin.end(
-				'FROM busybox:1.36\nRUN dd if=/dev/urandom bs=1M count=300 2>/dev/null | sha256sum\nRUN dd if=/dev/zero of=/big bs=1M count=200\n'
-			);
-		});
-		const backup = action('/backups?/run', { repos: repos[0].id }).then((r) => job(r.jobId));
+		const watch = setInterval(() => (most = Math.max(most, heldNow())), 100);
+		const rests = [];
+		let first = NaN;
+		let last = NaN;
+		let end = Date.now() + MINUTES * 60_000;
 		try {
-			await Promise.all([...lists, ...wrong, build, backup]);
+			do {
+				await round(repos);
+				rests.push(await atRest());
+				must(event('oom_kill') === kills, `round ${rests.length}: the kernel ended something`);
+				must(restarts() === were, `round ${rests.length}: ${were} → ${restarts()}`);
+				if (MINUTES > 0 && rests.length === WARM_UP) {
+					first = await afterRest();
+					end = Date.now() + MINUTES * 60_000;
+				}
+			} while (Date.now() < end || (MINUTES > 0 && rests.length < WARM_UP));
+			if (MINUTES > 0) last = await afterRest();
 		} finally {
 			clearInterval(watch);
+			for (const [i, r] of rests.entries())
+				if (i < WARM_UP || i % 10 === 9 || i === rests.length - 1)
+					console.log(
+						`     round ${i + 1}: ${Object.entries(r)
+							.map(([k, v]) => `${k} ${Math.round(v)}`)
+							.join(', ')}`
+					);
 		}
 		const app = await busy();
-		const note = `limit ${Math.round(Number(cgroup('memory.max')) / MB)} MB, idle ${Math.round(idle / MB)} MB with cache, at most ${Math.round(most / MB)} MB that cannot be taken back; application p95 ${quiet.p95.toFixed(0)} → ${app.p95.toFixed(0)} ms (${app.n})`;
-		must(event('oom_kill') === kills, `the kernel ended something for memory: ${note}`);
-		must(restarts() === were, `a service failed: ${were} → ${restarts()}; ${note}`);
+		const grown = Object.keys(GROWTH).map((k) => [
+			k,
+			k === 'memoryMb' ? last - first : restGrowth(rests.map((r) => r[k]))
+		]);
+		const grew = grown.map(([k, v]) => `${k} ${v > 0 ? '+' : ''}${Math.round(v)}`).join(', ');
+		const note = `limit ${Math.round(Number(cgroup('memory.max')) / MB)} MB, at most ${Math.round(most / MB)} MB that cannot be taken back; ${rests.length} rounds, ${visitors} sign-ins checked${MINUTES > 0 ? `; at rest ${grew}` : ''}; application p95 ${quiet.p95.toFixed(0)} → ${app.p95.toFixed(0)} ms (${app.n})`;
 		must(app.failed === 0, `the application did not answer ${app.failed} times; ${note}`);
 		must(app.p95 < APP_P95_MS, `the application was held up; ${note}`);
+		const over = grown.filter(([k, v]) => v > GROWTH[k]).map(([k]) => k);
+		must(over.length === 0, `kept climbing: ${over.join(', ')}; ${note}`);
 		return note;
 	}
 };

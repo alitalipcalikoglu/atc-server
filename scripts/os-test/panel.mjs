@@ -27,7 +27,7 @@ export async function until(ask, what, ms = 60_000) {
 	}
 }
 
-const ORIGIN = /^ORIGIN=(.+)$/m
+export const ORIGIN = /^ORIGIN=(.+)$/m
 	.exec(readFileSync('/etc/atc-server/panel.env', 'utf8'))[1]
 	.replace(/["']/g, '');
 const JAR = '/root/os-test-cookies.json';

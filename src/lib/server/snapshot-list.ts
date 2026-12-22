@@ -17,7 +17,8 @@ const LEAN_ROW_BYTES = 350;
 /** What V8 needs around a text or an entry of a list. */
 const ENTRY_BYTES = 40;
 
-type Token = { bytes: number };
+/** `users`: whoever read it or keeps it, and every request that works with it now. */
+type Token = { bytes: number; users: number };
 const held = new Set<Token>();
 const owners = new WeakMap<readonly ResticSnapshot[], Token>();
 /** A list nobody gave back (its job died): it stops counting when it is really gone. */
@@ -29,10 +30,30 @@ export const snapshotBytes = (): number => [...held].reduce((sum, t) => sum + t.
 let relieve = (): boolean => false;
 export const onSnapshotPressure = (drop: () => boolean): void => void (relieve = drop);
 
-/** The list is not needed any more: its share is free for others. */
+const letGo = (token: Token): void => {
+	if (--token.users <= 0) held.delete(token);
+};
+/** Whoever read or kept the list needs it no more; its share is free once nobody uses it. */
 export function releaseList(rows: readonly ResticSnapshot[] | null | undefined): void {
 	const token = rows && owners.get(rows);
-	if (token) held.delete(token);
+	if (token && token.users > 0) letGo(token);
+}
+/**
+ * Works with a list somebody else keeps: it counts until the returned function is called (once).
+ * Review: a list the cache dropped was called free while a page still worked with it.
+ */
+export function useList(rows: readonly ResticSnapshot[] | null | undefined): () => void {
+	const token = rows && owners.get(rows);
+	if (!token) return () => undefined;
+	// dropped between the cache's answer and this line: it counts again
+	token.users++;
+	held.add(token);
+	let done = false;
+	return () => {
+		if (done) return;
+		done = true;
+		letGo(token);
+	};
 }
 
 /** `size`: the list alone is over its limit; `shared`: other lists leave it no room right now. */
@@ -48,7 +69,7 @@ export class ListTooLong extends Error {}
 export class SnapshotList {
 	readonly rows: ResticSnapshot[] = [];
 	bytes = 0;
-	private readonly token: Token = { bytes: 0 };
+	private readonly token: Token = { bytes: 0, users: 1 };
 	private readonly texts = new Map<string, string>();
 	private readonly lists = new Map<string, string[]>();
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { floorGrowth } from './lib/heap-floor.mjs';
+import { floorGrowth, restGrowth } from './lib/heap-floor.mjs';
 
 // the agent's heap in two CI runs of the same code: the medians called the first one a leak
 const RUNS = [
@@ -20,3 +20,9 @@ test('a leak under the same swing is seen', () => {
 	for (const run of RUNS) assert.ok(floorGrowth(run.map((v, i) => v + i)) > 12.5);
 });
 test('too short a run says nothing', () => assert.ok(Number.isNaN(floorGrowth([1, 2, 3]))));
+
+test('what is held at rest after each round may swing, not climb', () => {
+	assert.equal(restGrowth([10, 50, 60, 52, 58, 51, 57, 53, 59, 51]), 1);
+	assert.equal(restGrowth([10, 50, 55, 60, 65, 70, 75, 80, 85, 90]), 30);
+	assert.ok(Number.isNaN(restGrowth([1, 2, 3])));
+});

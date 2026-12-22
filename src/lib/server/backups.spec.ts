@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SENSITIVE_PATHS } from '#lib/shared/sensitive-paths.js';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
@@ -28,7 +29,7 @@ vi.mock('./db/durable.js', () => ({
 import { createDb, MIGRATIONS_FOLDER } from './db/index.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
-import { backupRun, database } from './db/schema.js';
+import { backupRun, backupSet, database } from './db/schema.js';
 import { endInterruptedPause } from './backup-pause.js';
 import { cancelJob, resetJobs, type Job } from './jobs.js';
 import { scheduledTasks, startScheduler, stopScheduler, tick } from './scheduler.js';
@@ -537,8 +538,32 @@ describe('backups', () => {
 			expect(getSetStatus(r.id, files, db)).toBeNull();
 			expect(setsOfRepo(r.id, db).get(files)?.status).toBeNull();
 		}
-		// it answers again: the page's list settles it
+		// review: a backup that begins and ends while the list is read is not in it; its parts must not
+		// look let go of
 		answers = true;
+		const slow = {
+			call: async (op: string, params: unknown, o?: never) => {
+				const answer = await agent.call(op as never, params as never, o);
+				if (op === 'restic.snapshot-list')
+					await inTurn(
+						r,
+						() => undefined,
+						new AbortController().signal,
+						() => {
+							recordSet(r.id, 'files3', ['part3'], 'ok', db);
+							return Promise.resolve();
+						}
+					);
+				await new Promise((done) => setTimeout(done, 5));
+				return answer;
+			}
+		} as unknown as AgentLike;
+		await listForPage(r, { db, agent: slow });
+		expect(getSetStatus(r.id, 'files3', db)).toBe('ok');
+		expect(partsOf(r.id, 'files3', db)?.size).toBe(1);
+		expect(getSetStatus(r.id, 'files1', db)).toBeNull();
+		db.delete(backupSet).where(eq(backupSet.filesId, 'files3')).run();
+		// nothing in between: the page's list settles it
 		await listForPage(r, { db, agent });
 		expect(getSetStatus(r.id, 'files1', db)).toBe('partial');
 		expect(getSetStatus(r.id, 'files2', db)).toBe('ok');

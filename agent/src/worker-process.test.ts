@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -22,8 +22,15 @@ vi.mock('./exec.ts', async (orig) => ({
 		});
 	}
 }));
-const { chooseExpansion, endLeftovers, markedWorkers, startWorkers, workersAlive } =
-	await import('./worker-process.ts');
+const {
+	chooseExpansion,
+	endLeftovers,
+	signalStrays,
+	startWorkers,
+	strayWorkers,
+	workerSecret,
+	workersAlive
+} = await import('./worker-process.ts');
 const {
 	asWorker,
 	enableWorkers,
@@ -71,17 +78,66 @@ describe('the workers of an agent that is gone', () => {
 	});
 
 	// review: started without systemd-run they are in no slice, live on after the agent, and nobody
-	// looked for them
-	it('are found by their mark outside the slice, with what they started', async () => {
-		const run = ['env', `${WORKER_MARK}=1`, 'sh', '-c', 'sleep 60 & echo $!; wait'];
-		const child = spawn(run[0]!, run.slice(1), { stdio: ['ignore', 'pipe', 'ignore'] });
-		const [line] = (await once(child.stdout, 'data')) as [Buffer];
+	// looked for them; then a fixed mark was enough to be taken for one and killed
+	it("are found outside the slice by this server's mark, with what they started", async () => {
+		const mark = 'a'.repeat(64);
+		const start = (value: string) =>
+			spawn('env', [`${WORKER_MARK}=${value}`, 'sh', '-c', 'sleep 60 & echo $!; wait'], {
+				stdio: ['ignore', 'pipe', 'ignore']
+			});
+		const own = start(mark);
+		const other = start('1');
+		const [line] = (await once(own.stdout, 'data')) as [Buffer];
+		await once(other.stdout, 'data');
 		const inner = Number(line.toString());
-		expect(await markedWorkers()).toEqual(expect.arrayContaining([child.pid, inner]));
-		process.kill(inner);
-		child.kill();
-		await once(child, 'close');
-		expect(await markedWorkers()).not.toContain(child.pid);
+		const found = await strayWorkers({ mark });
+		expect(found.map((s) => s.pid).sort()).toEqual([own.pid, inner].sort());
+		const ended = Promise.all([once(own, 'close')]);
+		await signalStrays(found, 'SIGKILL', { mark });
+		await ended;
+		expect(await strayWorkers({ mark })).toEqual([]);
+		expect(other.exitCode).toBeNull();
+		other.kill();
+	});
+
+	it("are only those of the agent's own service, and the same process at the signal", async () => {
+		const proc = await mkdtemp(join(tmpdir(), 'proc-'));
+		const mark = 'b'.repeat(64);
+		const put = async (pid: number, group: string, started: number, value = mark) => {
+			await mkdir(join(proc, String(pid)), { recursive: true });
+			await writeFile(join(proc, `${pid}/cgroup`), `0::${group}\n`);
+			await writeFile(join(proc, `${pid}/environ`), `A=1\0${WORKER_MARK}=${value}\0`);
+			const rest = Array.from({ length: 30 }, (_, i) => (i === 18 ? started : i));
+			await writeFile(join(proc, `${pid}/stat`), `${pid} (a ) b) S ${rest.join(' ')}\n`);
+		};
+		const service = '/system.slice/atc-agent.service';
+		await put(1, service, 10);
+		await put(2, service, 20);
+		await put(3, '/user.slice/session-1.scope', 30);
+		await put(4, service, 40, '1');
+		await put(5, service, 50);
+		const o = { mark, proc, self: 1 };
+		const found = await strayWorkers(o);
+		expect(found).toEqual([
+			{ pid: 2, started: '20' },
+			{ pid: 5, started: '50' }
+		]);
+		// the number went to another process, even one of ours
+		await put(5, service, 51);
+		const sent: number[] = [];
+		await signalStrays(found, 'SIGTERM', o, (pid) => void sent.push(pid));
+		expect(sent).toEqual([2]);
+		await rm(proc, { recursive: true });
+	});
+
+	it('carry a mark made once, kept for the next agent and readable by root only', async () => {
+		const dir = await mkdtemp(join(tmpdir(), 'mark-'));
+		const file = join(dir, 'run', 'mark');
+		const first = await workerSecret(file);
+		expect(first).toMatch(/^[0-9a-f]{64}$/);
+		expect(await workerSecret(file)).toBe(first);
+		expect((await stat(file)).mode & 0o777).toBe(0o600);
+		await rm(dir, { recursive: true });
 	});
 
 	it('are found by the processes in the slice, not by the state of the unit', async () => {
@@ -110,7 +166,7 @@ describe('the workers of an agent that is gone', () => {
 					'-n',
 					'19',
 					'env',
-					'ATC_BACKGROUND_WORKER=1',
+					'ATC_BACKGROUND_WORKER=',
 					'ionice',
 					'-c3',
 					'choom',

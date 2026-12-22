@@ -34,6 +34,7 @@ import {
 	depsOf,
 	inTurn,
 	repoBusy,
+	repoTurns,
 	recorded,
 	progressLines,
 	message,
@@ -69,9 +70,13 @@ export async function listSnapshots(
  */
 export async function listForPage(repo: BackupRepo, deps: Deps = {}): Promise<ResticSnapshot[]> {
 	const db = deps.db ?? getDb();
+	// review: a backup that began and ended while the list was read was not seen by looking twice
+	// whether one runs; the count of operations tells
+	const turn = repoTurns(repo.id);
 	const compare = hasUnchecked(repo.id, db) && !repoBusy(repo.id);
 	const list = await listSnapshots(repo, [], deps);
-	if (compare && !repoBusy(repo.id)) reconcileSets(repo.id, new Set(list.map((s) => s.id)), db);
+	if (compare && repoTurns(repo.id) === turn)
+		reconcileSets(repo.id, new Set(list.map((s) => s.id)), db);
 	return list;
 }
 
@@ -235,7 +240,13 @@ export async function clearRestores(
 }
 
 /** Forgets the given snapshots and prunes the repository, as a job with a `forget` run record. */
-export function forgetSnapshots(repo: BackupRepo, ids: string[], deps: Deps = {}): Job {
+export function forgetSnapshots(
+	repo: BackupRepo,
+	ids: string[],
+	deps: Deps = {},
+	/** The job is over, whatever became of it. */
+	over: () => void = () => undefined
+): Job {
 	const { db, a, now } = depsOf(deps);
 	return startJob(
 		'backup.forget',
@@ -281,7 +292,7 @@ export function forgetSnapshots(repo: BackupRepo, ids: string[], deps: Deps = {}
 					}
 					return { result: n, record: { log: `removed ${n} snapshots` } };
 				})
-			);
+			).finally(over);
 			emit(`removed ${removed} snapshots`);
 			return { removed };
 		},

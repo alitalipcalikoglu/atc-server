@@ -87,4 +87,4 @@ jobs:
         with:
           name: perf-compare
           path: perf
-          retention-days: 30
+          retention-days: 90
