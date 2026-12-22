@@ -87,6 +87,8 @@ export interface AutoUpdates {
 }
 
 export interface Locales {
+	/** Makes an installed locale the language of the system. */
+	use(locale: string): Promise<void>;
 	/** Every UTF-8 locale that can be made on this system. */
 	supported: () => Promise<string[]>;
 	/** Makes one that is not installed yet. */

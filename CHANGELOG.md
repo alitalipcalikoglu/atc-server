@@ -2,6 +2,12 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.55.1] - 2026-12-22
+
+### Düzeltilenler
+
+- Debian 13'te sunucu dili değiştirilemiyordu ("Access denied"): dağıtım, kullanılan yöntemi root'a da kapatıyor. Dil artık dağıtımın kendi aracıyla ayarlanıyor. 1.55.0 notlarında bunun geçici bir hata olduğu yazılmıştı; doğru değildi.
+
 ## [1.55.0] - 2026-12-22
 
 ### Düzeltilenler

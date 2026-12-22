@@ -145,14 +145,9 @@ defineOp('system.setLocale', async ({ locale }) => {
 	if (!all.includes(locale)) throw new AgentError('bad_request', `unknown locale ${locale}`);
 	if (!new Set([...installed, 'C.UTF-8'].map(localeKey)).has(localeKey(locale)))
 		await platform().locales?.generate(locale);
-	const set = () => exec('localectl', ['set-locale', `LANG=${locale}`], { timeoutMs: 30_000 });
-	// root is refused while the service that decides about permissions restarts (after a package
-	// was installed): asked once more
-	await set().catch(async (e: unknown) => {
-		if (!/Access denied/i.test(JSON.stringify((e as AgentError).detail ?? ''))) throw e;
-		await new Promise((r) => setTimeout(r, 2000));
-		await set();
-	});
+	const own = platform().locales;
+	if (own) await own.use(locale);
+	else await exec('localectl', ['set-locale', `LANG=${locale}`], { timeoutMs: 30_000 });
 	return { ok: true as const };
 });
 

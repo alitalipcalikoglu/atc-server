@@ -14,8 +14,17 @@ export const parseSupportedLocales = (text: string): string[] =>
 const supported = async (): Promise<string[]> =>
 	parseSupportedLocales(await read('/usr/share/i18n/SUPPORTED'));
 
+/**
+ * Debian 13 refuses `localectl set-locale` to everyone, root included (its own D-Bus policy,
+ * systemd-localed-read-only.conf); the family's own tool writes the file localectl reads.
+ */
+const use = async (locale: string): Promise<void> => {
+	await exec('update-locale', [`LANG=${locale}`], { timeoutMs: 30_000 });
+};
+
 export const localeGen: Locales = {
 	supported,
+	use,
 	generate: async (locale) => {
 		await exec('locale-gen', [locale], { timeoutMs: 300_000, worker: true });
 	}
@@ -35,6 +44,7 @@ export function withLocale(list: string, locale: string): string {
 
 export const localeGenFromList: Locales = {
 	supported,
+	use,
 	generate: async (locale) => {
 		await write(LIST, withLocale(await read(LIST), locale));
 		await exec('locale-gen', [], { timeoutMs: 300_000, worker: true });
