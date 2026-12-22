@@ -62,9 +62,21 @@ describe('users', () => {
 		expect(add!.slice(-2)).toEqual(['--', 'atc-app-shop']);
 	});
 
+	// review (whole-project analysis): git ran as the panel's account, which may talk to the root agent
+	it('makes the account for Git once, in a group of its own', async () => {
+		const { ensureGitUser } = await import('./users.ts');
+		await ensureGitUser();
+		await ensureGitUser();
+		expect(host.calls).toHaveLength(1);
+		expect(host.calls[0]).toEqual(
+			expect.arrayContaining(['useradd', '--system', '--user-group', '--no-create-home', 'atc-git'])
+		);
+		expect(host.calls[0]).not.toContain('--groups');
+	});
+
 	it('refuses a name that is taken or belongs to the system', async () => {
 		await expect(callOp('users.create', { ...account, name: 'ali' })).rejects.toThrow(/already/);
-		for (const name of ['root', 'atc-panel', 'caddy', 'sshd'])
+		for (const name of ['root', 'atc-panel', 'atc-git', 'caddy', 'sshd'])
 			await expect(callOp('users.create', { ...account, name }), name).rejects.toThrow(/reserved/);
 		expect(host.calls).toEqual([]);
 	});

@@ -1,4 +1,5 @@
 // Form-action bodies of /docker and /docker/[id]: parse, run through the docker adapter, audit.
+import { fake } from '#lib/server/fake.js';
 import { availableParallelism } from 'node:os';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
@@ -56,7 +57,7 @@ const imageRef = z.string().trim().regex(IMAGE_REF);
 /** The engine status; under the fake engine the E2E cookie can switch it to "not installed". */
 export async function statusFor(event: Pick<RequestEvent, 'cookies'>) {
 	const status = await dockerStatus();
-	if (process.env.ATC_E2E_FAKE_STATS === '1' && event.cookies.get(FAKE_OFF_COOKIE) === 'off')
+	if (fake() && event.cookies.get(FAKE_OFF_COOKIE) === 'off')
 		return { ...status, installed: false, running: false, version: null, apiVersion: null };
 	return status;
 }

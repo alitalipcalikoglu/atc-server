@@ -1,6 +1,7 @@
 // Runtime side of hosted apps: the pm2 process behind an app, its logs and the Node runtimes the
 // agent keeps under /opt/atc-server/runtimes. Under ATC_E2E_FAKE_STATS=1 everything is an
 // in-memory fake so the UI can be exercised without pm2.
+import { fake } from '#lib/server/fake.js';
 import { APPS_DIR } from '#lib/shared/paths.js';
 import type { ProcessSummary } from '#lib/apps.js';
 import { agent } from '#lib/server/agent/client.js';
@@ -17,8 +18,6 @@ export type AppAction = 'restart' | 'reload' | 'stop' | 'delete';
 export type LogLine = { stream: 'out' | 'err' | 'event'; line: string; at: string };
 export type Runtime = OpResult<'runtime.list'>['runtimes'][number];
 export const RUNTIME_INSTALL_JOB = 'runtime.install';
-
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
 // ---- fake state --------------------------------------------------------------------------------
 const fakeProcesses = new Map<string, AppProcess>();

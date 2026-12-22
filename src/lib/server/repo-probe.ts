@@ -1,8 +1,9 @@
 // Reads a repository before an app is made of it: a shallow clone into a throw-away directory, as
-// the panel's own user (never root, never inside an app's directory), that sends back the file
+// a user of its own (never root or the panel's, never inside an app's directory), that sends back the file
 // list and the files `PROFILE_FILES` names. Nothing is written to the repository.
-import { userInfo } from 'node:os';
+import { fake } from '#lib/server/fake.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
+import { GIT_USER } from '#lib/shared/agent/ops.js';
 import type { GitAccess } from '#lib/server/git-access.js';
 import { PROFILE_FILES, profileRepo, type RepoProfile } from '#lib/server/repo-profile.js';
 
@@ -74,14 +75,14 @@ export async function probeRepo(
 ): Promise<ProbeResult> {
 	const url = access?.url ?? source.url;
 	if (!/^https?:\/\//.test(url)) return { ok: false, reason: 'needs_key' };
-	if (process.env.ATC_E2E_FAKE_STATS === '1') return fakeProbe(url, source.rootDir);
+	if (fake()) return fakeProbe(url, source.rootDir);
 	let out = '';
 	const r = await agent
 		.call(
 			'job.runSteps',
 			{
 				lockKey: `probe:${url}#${source.branch}:${source.rootDir ?? ''}`,
-				user: access?.user ?? userInfo().username,
+				user: access?.user ?? GIT_USER,
 				cwd: '/',
 				env: access?.env ?? {
 					GIT_TERMINAL_PROMPT: '0',

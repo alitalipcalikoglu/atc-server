@@ -1,0 +1,41 @@
+# Every operating system the installer supports, on both processor kinds: a real install, the features
+# that differ between systems, a restart and the removal (scripts/os-test). The CI of each commit runs
+# on Ubuntu 24.04 amd64 only; this takes longer and runs each week, on a change to the installer or
+# the system code, and by hand.
+name: Operating systems
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 2 * * 1'
+  push:
+    branches: [main]
+    paths:
+      - install.sh
+      - install/**
+      - agent/src/os/**
+      - scripts/os-test/**
+      - .github/workflows/os-matrix.yml
+permissions:
+  contents: read
+concurrency:
+  group: os-matrix-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  system:
+    name: ${{ matrix.base }} (${{ matrix.runner == 'ubuntu-24.04' && 'amd64' || 'arm64' }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        base: ['ubuntu:22.04', 'ubuntu:24.04', 'ubuntu:26.04', 'debian:12', 'debian:13']
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Install, use, restart and remove on ${{ matrix.base }}
+        run: sudo env PATH="$PATH" bash scripts/os-test/run.sh ${{ matrix.base }}

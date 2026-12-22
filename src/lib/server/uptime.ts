@@ -2,6 +2,7 @@
 // (on its local port, past the proxy) is requested on a schedule. Two failures in a row mark the
 // target down and fire a notification; the first success marks it up again and resolves it. Each
 // check is kept as a sample for the response time chart and the uptime percentages (30 days).
+import { fake } from '#lib/server/fake.js';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
 import { renderText, say, storeReason, type EventText } from '#lib/server/notify/text.js';
 import { log } from '#lib/server/log.js';
@@ -53,7 +54,6 @@ export const uptimePoolSize = (backlog: number): number =>
 /** A keyword is searched in the first part of the page only. */
 const KEYWORD_BYTES = 512 * 1024;
 
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 export const checkId = (kind: 'site' | 'app', id: string) => `${kind}:${id}`;
 
 // ---- targets -------------------------------------------------------------------------------------

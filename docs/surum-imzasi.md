@@ -19,6 +19,20 @@ Paketi GitHub Actions oluşturur ve imzalar (`.github/workflows/release.yml`). B
 
 Özel anahtarlar yalnızca deponun `release` adlı GitHub ortamının (environment) gizli değerlerinde durur. Bu ortama yalnızca `v*` sürüm etiketleri girebilir; başka bir dalda çalışan bir iş akışı anahtarları okuyamaz. Anahtarlar hiçbir dosyaya ya da bilgisayara yazılmaz.
 
+## Hatalı bir sürümü geri çekme
+
+Sağlık denetimini geçen ama zarar veren bir sürüm çıktıysa, sunuculara önerilmesini durdurmak için sürüm GitHub'da ön sürüm olarak işaretlenir:
+
+```
+gh release edit v1.2.3 --prerelease
+gh release edit v1.2.2 --latest
+```
+
+- Paneller ön sürümleri önermez (ayarlarda açılmadıysa). Bir sonraki denetimde önceki sağlam sürümü en yeni olarak görürler.
+- Kurulum komutu da GitHub'ın "latest" sürümünü indirdiği için yeni kurulumlar sağlam sürümle yapılır.
+- O sürüme geçmiş sunucular kendiliğinden geri dönmez: düzeltme, daha yüksek numaralı yeni bir sürümle yayınlanır.
+- Sürüm silinmez ve etiketi taşınmaz; imzalı paket olduğu gibi durur.
+
 ## Anahtar listesi
 
 `install/release-signing.pub` dosyası her sürümle birlikte gelir ve iki anahtar listeler:

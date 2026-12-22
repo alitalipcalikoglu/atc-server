@@ -2,6 +2,7 @@
 // release, so they are lost. Found by modification time (newer than the deploy that made the
 // release), grouped by folder, and made persistent on request: moved under shared/ and linked back,
 // as the deploy does for the paths it is told about.
+import { fake } from '#lib/server/fake.js';
 import { and, desc, eq } from 'drizzle-orm';
 import { agent as defaultAgent } from '#lib/server/agent/client.js';
 import { appAction } from '#lib/server/app-runtime.js';
@@ -109,8 +110,6 @@ function releaseFinished(row: AppRow, db: Db): string | null {
 			.get()?.at ?? null
 	);
 }
-
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
 /** What the running app wrote into its current release since it was deployed. */
 export async function releaseWrites(

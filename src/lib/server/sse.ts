@@ -78,6 +78,13 @@ export type SseOptions = {
 export const SSE_KEEPALIVE_MS = 25_000;
 
 /**
+ * Streams open at once, all pages together. Review: nothing limited them, and each followed log is a
+ * program on the server; far more than one person's tabs and windows need.
+ */
+export const SSE_MAX_OPEN = 200;
+let openStreams = 0;
+
+/**
  * `setup` wires the producer and returns its cleanup. Keepalive comments every 25 s, within the
  * same queue limit as the events.
  * Never `Readable.toWeb`/`ReadableStream.from`: see the known-pitfalls note on toWebStream.
@@ -87,6 +94,9 @@ export function sseResponse(
 	setup: (sender: SseSender) => () => void,
 	opts: SseOptions = {}
 ): Response {
+	if (openStreams >= SSE_MAX_OPEN)
+		return new Response(null, { status: 503, headers: { 'retry-after': '30' } });
+	openStreams++;
 	let cleanup = (): void => {};
 	let flush = (): void => {};
 	const latest = new Set(opts.latest ?? []);
@@ -100,7 +110,8 @@ export function sseResponse(
 					try {
 						controller.enqueue(enc.encode(text));
 					} catch {
-						closed = true;
+						// the client is gone: the source and the timer end with it
+						cleanup();
 					}
 				};
 				/** The newest event of each `latest` kind that waits for the client to catch up. */
@@ -134,6 +145,7 @@ export function sseResponse(
 				const end = (): void => {
 					if (closed) return;
 					closed = true;
+					openStreams--;
 					clearInterval(keepalive);
 					teardown();
 				};
@@ -146,7 +158,7 @@ export function sseResponse(
 						// already closed by the cancel path
 					}
 				};
-				teardown = setup({
+				const sender: SseSender = {
 					send: (event, data) => {
 						const text = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 						if (!full()) return write(text);
@@ -155,9 +167,16 @@ export function sseResponse(
 						close();
 					},
 					close
-				});
+				};
+				try {
+					teardown = setup(sender);
+				} catch (e) {
+					end();
+					throw e;
+				}
 				if (closed) teardown();
-				request.signal.addEventListener('abort', close, { once: true });
+				if (request.signal.aborted) close();
+				else request.signal.addEventListener('abort', close, { once: true });
 			},
 			pull() {
 				flush();

@@ -141,10 +141,14 @@ class AgentClient {
 	): Promise<OpResult<N>> {
 		const def = ops[op];
 		def.params.parse(params);
+		const id = randomUUID();
+		const line = JSON.stringify({ id, op, params }) + '\n';
+		// the agent ends the connection over a longer line, and with it every other request on it
+		if (line.length > MAX_FRAME_BYTES || Buffer.byteLength(line) > MAX_FRAME_BYTES)
+			throw new AgentError('bad_request', `agent op ${op}: request too large`);
 		// a page read the browser gave up on stops its agent work too (page-read.ts)
 		opts = { ...opts, signal: opts.signal ?? pageReadSignal() };
 		const sock = await this.connect();
-		const id = randomUUID();
 		const sent = performance.now();
 		const onAbort = () => {
 			const p = this.pending.get(id);
@@ -168,7 +172,7 @@ class AgentClient {
 					);
 			}, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
 			this.pending.set(id, { resolve, reject, onEvent: opts.onEvent, timer });
-			sock.write(JSON.stringify({ id, op, params }) + '\n');
+			sock.write(line);
 		}).finally(() => opts.signal?.removeEventListener('abort', onAbort));
 		const result = def.result.parse(raw) as OpResult<N>;
 		// ordinary calls only: streams and long work (builds, backups) are slow by design

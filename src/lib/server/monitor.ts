@@ -1,5 +1,6 @@
 // One entry point for monitoring data used by the pages and endpoints: the real sampler and agent,
 // or (only when ATC_E2E_FAKE_STATS=1, set by the Playwright web server) deterministic fakes.
+import { fake } from '#lib/server/fake.js';
 import { statfs } from 'node:fs/promises';
 import { agent } from '#lib/server/agent/client.js';
 import { history, isAgentUp, latest, subscribe } from '#lib/server/metrics.js';
@@ -11,8 +12,6 @@ import {
 	fakeNow
 } from '#lib/server/metrics-fake.js';
 import type { DiskInfo, MetricPoint, RangeValue, Stats, SystemInfo } from '#lib/shared/stats.js';
-
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
 export const agentReady = (): boolean => fake() || isAgentUp();
 export const latestStats = (): Stats | null => (fake() ? fakeNow() : latest());

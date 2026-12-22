@@ -1,5 +1,6 @@
 // PUT: upload a dump file for a managed database; the raw body streams to the agent and the file
 // is listed with the panel's own dumps so it can be restored.
+import { fake } from '#lib/server/fake.js';
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
@@ -33,7 +34,7 @@ export const PUT: RequestHandler = async (event) => {
 	const path = uploadedDumpPath(row, name.data);
 	try {
 		let written = size;
-		if (process.env.ATC_E2E_FAKE_STATS === '1') {
+		if (fake()) {
 			// the fake engine has no dumps dir: drain the body and record the row
 			await event.request.body.pipeTo(new WritableStream());
 		} else {

@@ -2,6 +2,7 @@
 // and hands the whole list to the agent (`tasks.sync`), which writes one systemd service and timer
 // per task, so a task runs even while the panel is stopped. Each minute the panel collects the
 // finished runs with their output and notifies about failures.
+import { fake } from '#lib/server/fake.js';
 import { say } from '#lib/server/notify/text.js';
 import { oneAtATime } from '#lib/server/one-at-a-time.js';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
@@ -20,7 +21,6 @@ import { TASK_NOTIFY } from '#lib/tasks.js';
 export type TaskRow = typeof task.$inferSelect;
 export type TaskRunRow = typeof taskRun.$inferSelect;
 
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 /** Runs kept per task. */
 export const RUNS_KEPT = 50;
 

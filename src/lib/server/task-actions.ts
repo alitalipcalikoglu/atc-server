@@ -1,5 +1,6 @@
 // Server › Scheduled tasks: what the tab shows and its form actions. Every change rewrites the
 // systemd units at once; when the agent refuses it, the previous row is put back.
+import { fake } from '#lib/server/fake.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
@@ -105,7 +106,7 @@ const fail = (kind: string, error: string, fieldErrors?: Record<string, string>)
 /** The task user, made the first time a task needs it (no login shell, no rights of its own). */
 async function ensureTaskUser(): Promise<void> {
 	// E2E: no agent; the tasks are only rows
-	if (process.env.ATC_E2E_FAKE_STATS === '1') return;
+	if (fake()) return;
 	const { users } = await agent.call('users.list', {});
 	if (users.some((u) => u.name === TASK_USER)) return;
 	await agent.call('users.create', {

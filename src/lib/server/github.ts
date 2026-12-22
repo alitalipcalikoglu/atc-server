@@ -2,6 +2,7 @@
 // deploy keys and the OAuth device flow. Every request goes through `safeFetch` (SSRF checks,
 // no redirects, capped body). Errors carry a code the UI maps to a message. Research:
 // docs/research/github.md. Under ATC_E2E_FAKE_STATS=1 a small in-memory GitHub answers instead.
+import { fake } from '#lib/server/fake.js';
 import { safeFetch, type SafeResponse } from '#lib/server/notify/safe-fetch.js';
 
 export const API = 'https://api.github.com';
@@ -17,7 +18,6 @@ export const DEVICE_SCOPE = 'repo read:org';
 const MAX_PAGES = 5;
 /** A page of 100 repositories is a few hundred KiB; well above the notification default. */
 const BODY_CAP = 8 * 1024 * 1024;
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
 export type GitHostErrorCode =
 	| 'unauthorized'

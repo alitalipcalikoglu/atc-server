@@ -4,6 +4,8 @@
 import http from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
 import { WebSocketServer } from 'ws';
+// before the handler, which reads its limit when it is loaded
+import { tooLarge } from './body-limit.mjs';
 import { handler } from '../build/handler.js';
 import { connectAgent } from './agent.mjs';
 import { bridge } from './terminal-bridge.mjs';
@@ -44,7 +46,7 @@ const nextWorker =
 
 const server = http.createServer((req, res) => {
 	withClientAddress(req.headers, req.socket.remoteAddress, PROXY_TOKEN);
-	if (nextWorker(req, res)) return;
+	if (tooLarge(req, res) || nextWorker(req, res)) return;
 	handler(req, res);
 });
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });

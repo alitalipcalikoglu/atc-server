@@ -2,6 +2,7 @@
 // offers a list instead of a free image field (a tag is only ever appended to the engine's fixed
 // repository). Major and minor tags only (18, 17.2); the newest pages are enough because
 // every maintained line gets rebuilt regularly. Cached per repository for an hour.
+import { fake } from '#lib/server/fake.js';
 import { keepNewest } from '#lib/server/cache.js';
 import { jsonBody, safeFetch } from '#lib/server/notify/safe-fetch.js';
 
@@ -11,7 +12,6 @@ const PAGE_SIZE = 100;
 const MAX = 40;
 const TTL_MS = 3_600_000;
 const BODY_CAP = 4 * 1024 * 1024;
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
 const FAKE: Record<string, string[]> = {
 	postgres: ['18', '17', '16', '15'],

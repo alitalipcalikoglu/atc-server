@@ -1,6 +1,7 @@
 // Panel-managed databases: one container per instance on the `atc` bridge network, data in a named
 // volume, credentials generated here and kept encrypted. Host (pm2) apps reach an instance through a
 // loopback port; docker apps by container name. Research and image notes: docs/research/docker.md.
+import { fake } from '#lib/server/fake.js';
 import { randomBytes } from 'node:crypto';
 import { connect } from 'node:net';
 import { count, desc, eq } from 'drizzle-orm';
@@ -31,8 +32,6 @@ import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 export type DatabaseRow = typeof database.$inferSelect;
 export type DumpRow = typeof dbDump.$inferSelect;
 export type Engine = DatabaseRow['engine'];
-
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
 export { ENGINES };
 

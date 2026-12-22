@@ -6,10 +6,12 @@ import { platform } from '../os/index.ts';
 import { invalidateIds } from './fs.ts';
 import { keepSomebodyIn } from './security.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { GIT_USER } from '../../../src/lib/shared/agent/ops.ts';
 
 const PROTECTED_USERS = new Set([
 	'root',
 	'atc-panel',
+	GIT_USER,
 	'caddy',
 	'www-data',
 	'nobody',
@@ -47,6 +49,28 @@ export function parsePasswd(text: string) {
 }
 
 defineOp('users.list', async () => ({ users: parsePasswd(await readFile('/etc/passwd', 'utf8')) }));
+
+/** Makes the account that fetches from Git servers, with a group of its own and no home. */
+export async function ensureGitUser(): Promise<void> {
+	const known = parsePasswd(await readFile('/etc/passwd', 'utf8')).some((u) => u.name === GIT_USER);
+	if (known) return;
+	await exec(
+		'useradd',
+		[
+			'--system',
+			'--user-group',
+			'--no-create-home',
+			'--home-dir',
+			'/nonexistent',
+			'--shell',
+			'/usr/sbin/nologin',
+			'--',
+			GIT_USER
+		],
+		{ timeoutMs: 30_000 }
+	);
+	invalidateIds();
+}
 
 defineOp('users.create', async ({ name, home, shell, system }) => {
 	if (isProtected(name)) throw new AgentError('forbidden', `${name} is reserved`);

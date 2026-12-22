@@ -1,6 +1,7 @@
 // The panel's own footprint on the server (home page card): CPU and memory of the panel, agent and
 // Caddy units from their cgroups, and the disk the installation, its data and logs take. The disk
 // part walks /opt/atc-server, so the answer is cached; the unit part is cheap and refreshed with it.
+import { fake } from '#lib/server/fake.js';
 import { agent } from '#lib/server/agent/client.js';
 import { agentReady } from '#lib/server/monitor.js';
 import { config } from '#lib/server/config.js';
@@ -19,7 +20,6 @@ export type SelfUsage = {
 };
 
 const TTL_MS = 5 * 60_000;
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 /** The disk part (a `du` over the installation) is reused for five minutes; units are live. */
 const diskCache = new Cached('self-usage.disk', ['home'], TTL_MS, async () => {
 	const r = await agent.call(

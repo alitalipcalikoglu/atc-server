@@ -1,5 +1,6 @@
 // Form-action bodies of /apps and /apps/[id]: parse, mutate the `app` row or its process, audit.
 // Pages re-export the ones they need; each returns an outcome the FormDialog/enhance wrappers show.
+import { fake } from '#lib/server/fake.js';
 import { redirect, type RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
@@ -236,7 +237,7 @@ function inputOf(row: AppRow): Omit<AppInput, 'source'> {
 		startCommand: row.startCommand,
 		staticDir: row.staticDir,
 		script: row.script,
-		args: JSON.parse(row.args) as string[],
+		args: z.array(z.string()).parse(JSON.parse(row.args)),
 		execMode: row.execMode,
 		instances: row.instances,
 		nodeVersion: row.nodeVersion,
@@ -628,8 +629,6 @@ export async function deleteOrphanDirsAction(event: RequestEvent): Promise<AppOu
 
 // ---- process, logs, delete -----------------------------------------------------------------------
 
-const fakeRuntime = () => process.env.ATC_E2E_FAKE_STATS === '1';
-
 export async function processAction(event: RequestEvent): Promise<AppOutcome> {
 	requireSudo(event);
 	const parsed = await parseForm(
@@ -647,7 +646,7 @@ export async function processAction(event: RequestEvent): Promise<AppOutcome> {
 	return guarded(event, action, row.id, async () => {
 		// a start or restart applies the saved settings (environment first); without a release, or in
 		// the test fake, pm2 restarts what it has
-		if ((action === 'restart' || action === 'start') && row.currentRelease && !fakeRuntime())
+		if ((action === 'restart' || action === 'start') && row.currentRelease && !fake())
 			await restartCurrent(row);
 		// remove: pm2 forgets the app's processes; files, releases and settings stay, and the next
 		// start looks the start file up again

@@ -1,6 +1,7 @@
 // CPU and memory of every running Docker container over time, stored through the shared usage
 // history (usage.ts) under the container's name: a container recreated by an update or a compose
 // redeploy keeps its history.
+import { fake } from '#lib/server/fake.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import {
 	containerStats,
@@ -17,7 +18,7 @@ export async function sampleContainers(db: Db = getDb(), now = new Date()): Prom
 	if (!status.running) return 0;
 	// the stopped ones too: one that ended by itself is told
 	const containers = status.containers.total > 0 ? await listContainers() : [];
-	if (process.env.ATC_E2E_FAKE_STATS !== '1')
+	if (!fake())
 		await evaluateContainerCrashes(
 			containers,
 			(name) =>

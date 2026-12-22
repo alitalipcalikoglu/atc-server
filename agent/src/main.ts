@@ -17,7 +17,7 @@ import './ops/certs.ts';
 import './ops/pm2.ts';
 import './ops/logs.ts';
 import './ops/jobs.ts';
-import './ops/users.ts';
+import { ensureGitUser } from './ops/users.ts';
 import './ops/runtime.ts';
 import './ops/panel.ts';
 import './ops/docker.ts';
@@ -69,6 +69,7 @@ if (gidRaw && (!Number.isInteger(gid) || gid! < 0)) {
 }
 
 await prepareWorkers();
+await ensureGitUser().catch((err) => log.error({ err }, 'the account for Git could not be made'));
 await restoreDockerGuards();
 await secureAllApps().catch((err) => log.error({ err }, 'app folders could not be secured'));
 void syncJailPorts().catch(jailNotSynced);

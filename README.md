@@ -130,7 +130,7 @@ Adım adım anlatım, güvenlik duvarı ve sorun giderme: [docs/KURULUM.md](docs
 
 1. Tarayıcıda `https://alan-adiniz/setup` (alan adı yoksa `http://<sunucu-ip>/setup`) açın.
 2. Kurulum anahtarını girin, yönetici hesabını oluşturun; panel açılır.
-3. Önerilir: **Ayarlar → Güvenlik**'ten iki adımlı doğrulamayı (TOTP) etkinleştirin ve kurtarma kodlarını saklayın.
+3. Önerilir: **Ayarlar → Giriş güvenliği**'ten iki adımlı doğrulamayı (TOTP) etkinleştirin ve kurtarma kodlarını saklayın.
 
 Alan adını sonradan da verebilirsiniz: **Siteler → Panel adresi** sekmesi Caddy'yi günceller ve paneli yeni adrese taşır.
 

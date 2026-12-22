@@ -1488,6 +1488,7 @@ describe('backups', () => {
 		setPlan({ ...getPlan(db), enabled: true, cron: '15 2 * * *' }, db);
 		const ends: { task: string; error: string | null }[] = [];
 		startScheduler(undefined, {
+			together: (work: () => void) => work(),
 			started: () => undefined,
 			finished: (task, _at, error) => ends.push({ task, error }),
 			interrupted: () => [],

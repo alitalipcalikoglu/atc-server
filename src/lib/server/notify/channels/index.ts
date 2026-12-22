@@ -1,3 +1,4 @@
+import { fake } from '#lib/server/fake.js';
 import { getRules } from '#lib/server/notify/events.js';
 import { hostname } from 'node:os';
 import { config } from '#lib/server/config.js';
@@ -46,7 +47,7 @@ export async function sendTo(
 	context_?: ChannelContext,
 	delivery?: Delivery
 ): Promise<SendResult> {
-	if (process.env.ATC_E2E_FAKE_STATS === '1') {
+	if (fake()) {
 		fakeSent.push({ kind, title: m.title });
 		return m.title.includes('FAIL')
 			? { ok: false, error: 'failure' }

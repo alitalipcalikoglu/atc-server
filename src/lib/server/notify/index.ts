@@ -145,14 +145,19 @@ export function startNotifications(): void {
 	if (started) return;
 	started = true;
 	startRules();
-	schedule('notify.outbox', '* * * * *', () => {
-		// not awaited: the scheduler skips a task that still runs, so one hanging channel would hold
-		// the next minutes' messages of every other channel (the outbox skips a busy channel itself)
-		void processOutbox(sender)
-			.then((r) => {
-				if (r.sent || r.failed || r.dead) log.info(r, 'notification outbox');
-			})
-			.catch((err: unknown) => log.error({ err }, 'notification outbox failed'));
-		return Promise.resolve();
-	});
+	schedule(
+		'notify.outbox',
+		'* * * * *',
+		() => {
+			// not awaited: the scheduler skips a task that still runs, so one hanging channel would hold
+			// the next minutes' messages of every other channel (the outbox skips a busy channel itself)
+			void processOutbox(sender)
+				.then((r) => {
+					if (r.sent || r.failed || r.dead) log.info(r, 'notification outbox');
+				})
+				.catch((err: unknown) => log.error({ err }, 'notification outbox failed'));
+			return Promise.resolve();
+		},
+		{ light: true }
+	);
 }

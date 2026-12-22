@@ -1,6 +1,7 @@
 // Host access controls for the Security page: ufw firewall, sshd settings and authorized keys,
 // fail2ban and the shell users (password / sudo). Thin, typed wrappers over the agent ops with an
 // in-process fake under ATC_E2E_FAKE_STATS=1 so the UI can be tested without root.
+import { fake } from '#lib/server/fake.js';
 import { oneAtATime } from '#lib/server/one-at-a-time.js';
 import { createHash } from 'node:crypto';
 import type { SecurityFindingCode } from '#lib/security.js';
@@ -29,8 +30,6 @@ export const DEFAULT_FAIL2BAN: Fail2banConfig = {
 	bantime: '1h',
 	ignoreip: []
 };
-
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
 // ---- fake --------------------------------------------------------------------------------------
 type FakeState = {

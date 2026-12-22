@@ -1,6 +1,7 @@
 // CPU and memory of every hosted app over time: one sample a minute from pm2 (all processes of
 // the app added up), stored through the shared usage history (usage.ts). An app whose memory stays
 // close to its restart limit raises a warning before pm2 restarts it.
+import { fake } from '#lib/server/fake.js';
 import { say } from '#lib/server/notify/text.js';
 import { listApps, type AppRow } from '#lib/server/apps.js';
 import { appProcesses } from '#lib/server/app-runtime.js';
@@ -84,7 +85,7 @@ export async function sampleApps(db: Db = getDb(), now = new Date()): Promise<nu
 	storeSamples('app', samples, now, db);
 	evaluateMemory(apps, db, now);
 	// not under the E2E fakes: a fake app that is down must not open an alert in the middle of a test
-	if (process.env.ATC_E2E_FAKE_STATS !== '1')
+	if (!fake())
 		evaluateAppCrashes(
 			apps.map((a) => {
 				const p = procs.get(a.id);

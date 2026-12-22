@@ -1,6 +1,7 @@
 // Puts one item of an opened backup back where it belongs: checks first, the current one is set
 // aside, the one from the backup takes its place with its records and links, and only when it works
 // is the old one deleted. Anything that fails on the way brings the old state back.
+import { log } from '#lib/server/log.js';
 import { randomUUID } from 'node:crypto';
 import { errMessage } from '#lib/server/action-kit.js';
 import { withArchive, type Archive } from '#lib/server/archive.js';
@@ -392,7 +393,11 @@ async function place(o: Opened, item: Item): Promise<{ ok: true }> {
 				// what could not be taken back stays written down: tried again at the next start and
 				// before the next restore
 				if (failed.length) journal.keep();
-				else await journal.end().catch(() => undefined);
+				// a journal that stays would take the restore back a second time at the next start
+				else
+					await journal
+						.end()
+						.catch((err: unknown) => log.error({ err }, 'restore: finished journal not removed'));
 				if (failed.length)
 					throw new Error(
 						m.restore_error_undo({ error: errMessage(e), steps: failed.join('; ') }),

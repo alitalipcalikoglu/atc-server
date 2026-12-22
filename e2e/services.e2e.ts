@@ -330,7 +330,11 @@ test(
 		await tabs.getByRole('tab', { name: 'Servisler', exact: true }).click();
 		const views = page.getByRole('tablist').nth(1);
 		// the journal is a tab of the server page, not a view of the services
-		await expect(views.getByRole('tab')).toHaveText(['Servisler', 'Süreçler', 'Güncellemeler']);
+		await expect(views.getByRole('tab')).toHaveText([
+			'Servisler',
+			'Süreçler',
+			'Paket güncellemeleri'
+		]);
 		await views.getByRole('tab', { name: 'Süreçler' }).click();
 		await expect(page).toHaveURL(/\/server\?tab=services&view=processes$/);
 		await expect(page.getByTestId('process-row').first()).toBeVisible();

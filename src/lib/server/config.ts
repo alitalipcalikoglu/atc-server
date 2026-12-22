@@ -44,6 +44,9 @@ export interface Config {
 /** Fixed development key; never accepted in production. */
 const DEV_APP_KEY = Buffer.alloc(32, 7).toString('base64');
 
+/** The key of the E2E runs (playwright.config.ts). */
+const E2E_APP_KEY = Buffer.alloc(32, 42).toString('base64');
+
 /** Parse and validate an environment. Pure, so it can be unit tested. */
 export function parseConfig(
 	env: Record<string, string | undefined>,
@@ -60,6 +63,11 @@ export function parseConfig(
 	}
 	const p = parsed.data;
 	const production = p.NODE_ENV === 'production';
+	// the E2E runs start the production build, with a key no server is ever given
+	if (production && env.ATC_E2E_FAKE_STATS === '1' && env.APP_KEY !== E2E_APP_KEY)
+		throw new Error(
+			'Invalid configuration: ATC_E2E_FAKE_STATS: test data is refused in production; remove it'
+		);
 	let appKeyValue = p.APP_KEY;
 	if (!appKeyValue) {
 		if (production) throw new Error('Invalid configuration: APP_KEY: required in production');

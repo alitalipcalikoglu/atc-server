@@ -2,6 +2,7 @@
 // older one, and an engine that can changes them for good: so the data goes through a dump into a new
 // volume, and the old volume stays as it was, as a database of its own. The name, the port and the
 // password do not change: whatever is connected finds the new version where the old one was.
+import { fake } from '#lib/server/fake.js';
 import { eq } from 'drizzle-orm';
 import { encryptSecret } from '#lib/server/crypto.js';
 import {
@@ -36,7 +37,6 @@ import { dataPathOf, engineRepo, ENGINES, imageVersion, pgMajorOf } from '#lib/d
 import * as m from '#lib/paraglide/messages.js';
 import { log } from '#lib/server/log.js';
 
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 const SLOW = { timeoutMs: 120_000 };
 
 type Deps = { db?: Db; agent?: AgentLike; waitMs?: number };

@@ -1,6 +1,8 @@
 // What of Docker goes into a backup: the volumes of the panel's stacks and of the containers created
 // in the panel. Whatever was set up by hand next to the panel is not touched. Files of a running
 // database cannot be copied as they are, so a database the panel recognises is dumped instead.
+import { z } from 'zod';
+import { log } from '#lib/server/log.js';
 import { COMPOSE_LABEL, containerForm, SERVICE_LABEL } from '#lib/docker.js';
 import type { ContainerCreateInput } from '#lib/server/docker.js';
 import { pinsOf, type ImagePins } from '#lib/server/image-pins.js';
@@ -36,6 +38,40 @@ export type DockerSource = {
 	images?: ImagePins;
 };
 export type DockerEngine = 'postgres' | 'mysql';
+
+const dockerSource = z.looseObject({
+	kind: z.enum(['stack', 'container']),
+	name: z.string().min(1),
+	volumes: z.array(
+		z.looseObject({ name: z.string(), path: z.string(), external: z.boolean().optional() })
+	),
+	live: z.array(z.string()).optional(),
+	databases: z.array(
+		z.looseObject({
+			service: z.string(),
+			containerName: z.string(),
+			engine: z.enum(['postgres', 'mysql']),
+			volumes: z.array(z.string()),
+			folders: z.array(z.string()).optional()
+		})
+	),
+	spec: z.looseObject({}).optional(),
+	images: z.record(z.string(), z.string()).optional()
+});
+
+/**
+ * The kept list of sources, also out of a backup of another version. An entry that does not read is
+ * left out and written to the log: one of them must not hide the others (review).
+ */
+export function parseDockerSources(text: string): DockerSource[] {
+	const list = z.array(z.unknown()).parse(JSON.parse(text));
+	return list.flatMap((entry) => {
+		const r = dockerSource.safeParse(entry);
+		if (r.success) return [r.data as unknown as DockerSource];
+		log.warn({ problems: r.error.issues.length }, 'docker source of a backup unreadable, left out');
+		return [];
+	});
+}
 
 /** The last part of an image's name, without tag and digest. */
 const imageName = (image: string): string =>

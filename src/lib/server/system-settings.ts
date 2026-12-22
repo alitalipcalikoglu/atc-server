@@ -1,5 +1,6 @@
 // Server clock and identity settings (timezone, NTP, hostname) through the root agent; a fake
 // state under ATC_E2E_FAKE_STATS=1 so the E2E suite can change them without a real agent.
+import { fake } from '#lib/server/fake.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { agent } from '#lib/server/agent/client.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
@@ -18,7 +19,6 @@ export type SystemSettings = OpResult<'system.settings'> & {
 };
 export const SWAP_JOB = 'system.swap';
 
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 const fakeState = {
 	hostname: 'atc-demo',
 	timezone: 'Etc/UTC',

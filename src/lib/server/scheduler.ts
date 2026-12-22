@@ -16,10 +16,14 @@ type Task = {
 	lastKey: string | null;
 	/** Running it again after a run was cut short does no harm (checks, prunes). */
 	rerun: boolean;
+	/** See `schedule`. */
+	light: boolean;
 };
 
 /** Where runs are written down, so a run cut short by the panel's end is known on the next start. */
 export type Ledger = {
+	/** Several records in one write. */
+	together(work: () => void): void;
 	started(task: string, at: Date): void;
 	finished(task: string, at: Date, error: string | null): void;
 	/**
@@ -31,6 +35,7 @@ export type Ledger = {
 	cutShort(task: string): void;
 };
 const noLedger: Ledger = {
+	together: (work) => work(),
 	started: () => undefined,
 	finished: () => undefined,
 	interrupted: () => [],
@@ -57,8 +62,14 @@ export function schedule(
 	name: string,
 	expr: string,
 	run: () => Promise<unknown>,
-	/** false for a task whose repeat after a cut-short run could do harm: it is reported instead. */
-	{ rerun = true }: { rerun?: boolean } = {}
+	/**
+	 * `rerun: false` for a task whose repeat after a cut-short run could do harm: it is reported
+	 * instead. `light` for a small task of every minute: its start and end are written a moment
+	 * later, together with the others of that minute (review: each wrote twice, thirty writes a
+	 * minute on a server with nothing to do). A stop in between loses only a line about a run the
+	 * next minute repeats anyway.
+	 */
+	{ rerun = true, light = false }: { rerun?: boolean; light?: boolean } = {}
 ): void {
 	let cron: Cron | null = null;
 	try {
@@ -73,7 +84,8 @@ export function schedule(
 		expr,
 		run,
 		lastKey: prev?.lastKey ?? null,
-		rerun
+		rerun,
+		light
 	});
 }
 
@@ -141,17 +153,38 @@ function note(fn: () => void): void {
 	}
 }
 
+/** How long the records of light tasks wait for each other. */
+export const LIGHT_WAIT_MS = 5000;
+const waiting: (() => void)[] = [];
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+/** Writes down what light tasks left waiting. Exported for tests. */
+export function flushLight(): void {
+	if (flushTimer) clearTimeout(flushTimer);
+	flushTimer = null;
+	const records = waiting.splice(0);
+	if (records.length) note(() => ledger.together(() => records.forEach((r) => note(r))));
+}
+function record(t: Task, fn: () => void): void {
+	if (!t.light) return note(fn);
+	waiting.push(fn);
+	flushTimer ??= setTimeout(flushLight, LIGHT_WAIT_MS).unref();
+}
+
 function begin(t: Task, now: Date): void {
 	const run = Symbol(t.name);
 	active.set(t.name, run);
-	note(() => ledger.started(t.name, now));
+	record(t, () => ledger.started(t.name, now));
 	void t
 		.run()
 		.then(
-			() => note(() => ledger.finished(t.name, new Date(), null)),
+			() => {
+				const at = new Date();
+				record(t, () => ledger.finished(t.name, at, null));
+			},
 			(e: unknown) => {
 				log.error({ task: t.name, err: e }, 'scheduled task failed');
-				note(() => ledger.finished(t.name, new Date(), e instanceof Error ? e.message : String(e)));
+				const at = new Date();
+				record(t, () => ledger.finished(t.name, at, e instanceof Error ? e.message : String(e)));
 			}
 		)
 		.finally(() => {
@@ -202,6 +235,7 @@ export function startScheduler(
 }
 
 export function stopScheduler(): void {
+	flushLight();
 	if (timer) clearTimeout(timer);
 	timer = null;
 	lastTick = null;

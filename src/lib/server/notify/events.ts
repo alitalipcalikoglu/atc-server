@@ -1,6 +1,7 @@
 // Alert events with identity. `fire(kind, key)` opens (or repeats) an event, `resolve(kind, key)`
 // closes it and announces the recovery, `notify(kind)` is a one-shot. Every announcement becomes
 // outbox rows for the channels whose filter matches; the outbox worker delivers them.
+import { z } from 'zod';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { and, count, desc, eq, inArray, lte, ne, sql } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -38,6 +39,19 @@ function textColumns(title: EventText, body: EventText, language: EventLanguage)
 	};
 }
 
+/**
+ * The kinds a channel asked for. A filter that does not read counts as "all": one damaged row
+ * stopped the messages of every channel, and a message too many is better than one missed (review).
+ */
+function kindsOf(c: Pick<ChannelRow, 'id' | 'events'>): string[] {
+	try {
+		return z.array(z.string()).parse(JSON.parse(c.events));
+	} catch (err) {
+		log.warn({ err, channel: c.id }, 'event filter of a channel unreadable, taken as all');
+		return ['*'];
+	}
+}
+
 /** Channels that want this message, by kind filter and minimum severity. */
 export function matchingChannels(
 	channels: ChannelRow[],
@@ -46,7 +60,7 @@ export function matchingChannels(
 	return channels.filter((c) => {
 		if (!c.enabled) return false;
 		if (severityRank[m.severity] < severityRank[c.minSeverity]) return false;
-		const kinds = JSON.parse(c.events) as string[];
+		const kinds = kindsOf(c);
 		return kinds.includes('*') || kinds.includes(m.kind);
 	});
 }

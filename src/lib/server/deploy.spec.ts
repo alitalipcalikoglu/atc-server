@@ -578,10 +578,11 @@ describe('runDeploy', () => {
 		const token = Buffer.from('x-access-token:ghp_secret').toString('base64');
 		const holders = runs.filter((r) => JSON.stringify(r).includes(token));
 		expect(holders).toHaveLength(1);
-		expect(holders[0].user).not.toBe('app-shop');
+		// neither the app's account nor the panel's, which may talk to the root agent (review)
+		expect(holders[0].user).toBe('atc-git');
 		expect(JSON.stringify(holders[0].steps)).not.toContain(token);
 		expect(holders[0].env).toMatchObject({ GIT_CONFIG_GLOBAL: '/dev/null', HOME: '/nonexistent' });
-		// it works in the panel's own directory; the app user clones from there
+		// it works in a directory of its own; the app user clones from there
 		expect(holders[0].cwd).toBe('/srv/atc-git/shop');
 		const clone = runs.find((r) => r.steps[0].name === 'clone')!;
 		expect(clone).toMatchObject({

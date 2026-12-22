@@ -49,6 +49,16 @@ describe('agent client', () => {
 		expect(frames[1]).toMatchObject({ op: 'agent.cancel', params: { id: frames[0].id } });
 	});
 
+	// review (whole-project analysis): the agent ends the shared connection over a line past its limit,
+	// and every other request on it with it
+	it('does not send a request the agent would hang up on', async () => {
+		frames.length = 0;
+		await expect(
+			agent.call('fs.write', { path: '/srv/x', content: 'ş'.repeat(600_000) } as never)
+		).rejects.toMatchObject({ code: 'bad_request' });
+		expect(frames).toEqual([]);
+	});
+
 	// the browser moved on to another page: the page read's agent work stops with it
 	it('cancels the agent work of a page read the browser gave up', async () => {
 		frames.length = 0;

@@ -135,7 +135,7 @@ sudo ufw status
 1. Tarayıcıda `https://panel.ornek.com/setup` aç (alan adı yoksa `http://<sunucu-ip>/setup`).
 2. Kurulum anahtarını gir.
 3. Yönetici kullanıcı adını ve parolasını belirle; kurulum biter ve panel açılır.
-4. İsteğe bağlı ama önerilir: **Ayarlar → Güvenlik**'ten iki aşamalı doğrulamayı (TOTP) etkinleştir: QR kodu Google Authenticator, 1Password, Authy gibi bir uygulamaya okut, kodu doğrula ve gösterilen kurtarma kodlarını kaydet; telefonu kaybedersen bunlarla girersin.
+4. İsteğe bağlı ama önerilir: **Ayarlar → Giriş güvenliği**'ten iki aşamalı doğrulamayı (TOTP) etkinleştir: QR kodu Google Authenticator, 1Password, Authy gibi bir uygulamaya okut, kodu doğrula ve gösterilen kurtarma kodlarını kaydet; telefonu kaybedersen bunlarla girersin.
 
 Kurulum anahtarı ilk kullanımdan sonra geçersiz olur; `/setup` sayfası kapanır.
 
@@ -197,9 +197,31 @@ sudo journalctl -u caddy -n 50 --no-pager
 
 - **Sertifika alınamadı**: DNS kaydı henüz sunucuyu göstermiyordur ya da 80/443 dışarıdan kapalıdır. Düzeltip `sudo systemctl restart caddy` çalıştır.
 - **Sayfa açılıyor ama form gönderimi 403 veriyor**: panele kurulumda verilen adresten farklı bir adresle giriliyordur. **Siteler → Panel adresi** ile adresi düzelt ya da kurulumu doğru `--domain` ile tekrar çalıştır.
+- **Panel hiç açılmıyor**: aşağıdaki [Panel açılmıyorsa](#panel-açılmıyorsa) adımları.
 - **`/setup` açılmıyor**: kurulum tamamlanmıştır; giriş sayfasını kullan.
 - **Panele girilemiyor (parola, iki adımlı giriş, kilit, VPN)**: aşağıdaki [Panele yeniden girme](#12-panele-yeniden-girme) bölümü.
-- **TOTP cihazı kaybı**: giriş ekranında kurtarma kodlarından birini kullan, sonra **Ayarlar → Güvenlik**'ten iki aşamalı doğrulamayı kapatıp yeniden etkinleştir.
+- **TOTP cihazı kaybı**: giriş ekranında kurtarma kodlarından birini kullan, sonra **Ayarlar → Giriş güvenliği**'ten iki aşamalı doğrulamayı kapatıp yeniden etkinleştir.
+
+### Panel açılmıyorsa
+
+Panelin kapalı olması sitelerinizi ve uygulamalarınızı durdurmaz. Sırayla:
+
+1. `cd /opt/atc-server/current && sudo npm run doctor` çalıştır; hangi parçanın HATA verdiğini söyler.
+2. `systemctl status atc-panel atc-agent caddy` ile hangisinin durduğuna bak. Duran servisi `sudo systemctl restart <servis>` ile başlat; yine düşüyorsa nedeni yukarıdaki `journalctl` komutlarında yazar.
+3. Sunucu içinden `curl -s http://127.0.0.1:3900/api/health` yanıt veriyorsa panel çalışıyordur; sorun Caddy'de, DNS'te ya da güvenlik duvarındadır.
+4. `df -h` ile diske bak: disk doluysa panel veritabanına yazamaz. Yer açıp paneli yeniden başlat.
+5. Günlükte `Invalid configuration` yazıyorsa `/etc/atc-server/panel.env` dosyasındaki o satırı düzelt.
+6. Veritabanı satırı HATA veriyorsa: [Panel veritabanı bozulduysa](yedekleme.md#panel-veritabanı-bozulduysa).
+
+### Bir anahtar ya da parola kaybolduysa
+
+| Kaybolan | Ne olur | Ne yapılır |
+| --- | --- | --- |
+| Panel parolası, iki adımlı giriş cihazı | Panele girilemez | [Panele yeniden girme](#12-panele-yeniden-girme) |
+| `APP_KEY` (`/etc/atc-server/panel.env`) | Panelde kayıtlı parolalar, belirteçler ve ortam değişkenleri okunamaz | Yedeklerin içinde bu dosya da vardır: `sudo npm run restore -- --latest` veritabanını ve ayarları birlikte getirir. Yedek de yoksa anahtar geri üretilemez; kayıtlı her gizli değer yeniden girilir. |
+| Yedek deposunun parolası | Depodaki yedekler açılamaz; parola kırılamaz ve sıfırlanamaz | Panel, parola kayıtlıyken yedek almayı ve geri yüklemeyi sürdürür ama parolayı göstermez. Panel çalışırken bildiğin bir parolayla yeni bir depo oluştur ve hemen yedek al. |
+
+Bu yüzden depo parolasını ve en az bir yedeği sunucunun dışında sakla.
 
 ## 12. Panele yeniden girme
 
@@ -213,7 +235,7 @@ sudo /opt/atc-server/runtime/node/bin/node scripts/recover.mjs password
 | Komut | Ne yapar |
 | --- | --- |
 | `password [kullanıcı]` | Yeni parolayı sorar ve kaydeder. Yazılan parola ekranda görünmez; kullanıcının açık oturumları kapanır. |
-| `disable-2fa [kullanıcı]` | İki adımlı girişi kapatır. Girdikten sonra **Ayarlar → Güvenlik**'ten yeniden kur. |
+| `disable-2fa [kullanıcı]` | İki adımlı girişi kapatır. Girdikten sonra **Ayarlar → Giriş güvenliği**'ten yeniden kur. |
 | `unlock` | Yanlış parola denemelerinden sonra oluşan kilitleri kaldırır. |
 | `open-access` | Panel ve SSH için "Yalnız VPN" kuralını kaldırır. Öteki VPN kuralları kalır. |
 | `new-key` | Şifreleme anahtarını (`APP_KEY`) değiştirir ve veritabanındaki bütün gizli değerleri yeni anahtarla yeniden şifreler. Panel bu sırada birkaç saniye kapalıdır, oturumlar açık kalır. |

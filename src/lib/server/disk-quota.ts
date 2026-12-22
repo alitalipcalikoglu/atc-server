@@ -1,6 +1,7 @@
 // Disk limits of apps: the kernel's user quota on the file system that holds /srv/apps, one
 // hard limit per app user. Under ATC_E2E_FAKE_STATS=1 an in-process fake stands in for the agent
 // (quota off until switched on; every app user uses 120 MB, one whose id has "full" in it 95 %).
+import { fake } from '#lib/server/fake.js';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import type { OpParams, OpResult } from '#lib/shared/agent/ops.js';
@@ -9,7 +10,6 @@ export type QuotaStatus = OpResult<'quota.status'>;
 export type QuotaUsage = OpResult<'quota.usage'>['users'][string];
 export const QUOTA_ENABLE_JOB = 'quota.enable';
 
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 const FAKE_USED_KB = 120 * 1024;
 const fakeState = { on: false, limits: new Map<string, number>() };
 /** Test hook: back to "quota off, no limits". */

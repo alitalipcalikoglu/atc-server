@@ -33,6 +33,22 @@ async function expectNoOverflow(page: Page): Promise<void> {
 	expect(o.scroll, 'no horizontal scroll').toBeLessThanOrEqual(o.client);
 }
 
+// regression: every upload over 512 KB was refused with 413 (the web server's own default), and the
+// tests only sent small files
+ownTest('takes a file of several megabytes and gives it back whole', async ({ own }, t) => {
+	const { page } = own;
+	await page.goto('/files');
+	// a folder of its own: another test counts what is in the playground
+	const path = `/srv/large-${t.project.name}.bin`;
+	const body = Buffer.alloc(3 * 1024 * 1024 + 7, 'atc');
+	await put(page, path, body);
+	const back = await page.request.get(`/api/files/download?path=${encodeURIComponent(path)}`);
+	expect(back.status()).toBe(200);
+	expect((await back.body()).equals(body)).toBe(true);
+	const form = await page.request.post('/theme', { data: Buffer.alloc(2 * 1024 * 1024) });
+	expect(form.status()).toBe(413);
+});
+
 ownTest('the file manager open right after sign-in without a second code', async ({ own }) => {
 	await own.page.goto('/files');
 	await expect(own.page).not.toHaveURL(/\/(sudo|login)/);

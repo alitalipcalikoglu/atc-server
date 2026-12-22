@@ -1,6 +1,7 @@
 // An opened backup as a source of records: the copy of the panel database inside it is brought to
 // today's schema in a file of its own, and secrets written with another server's key are readable
 // through that server's panel.env, which is in the same backup.
+import { fake } from '#lib/server/fake.js';
 import {
 	chmodSync,
 	copyFileSync,
@@ -33,7 +34,6 @@ export type Archive = {
 	reveal(value: string): string;
 };
 
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 const VIEW_DIR = () => `${config.DATA_DIR}/restore-view`;
 const viewFile = (id: number) => `${VIEW_DIR()}/${id}.db`;
 export const archiveRoot = (run: Pick<BackupRunRow, 'log'>): string => run.log.split('\n')[0] ?? '';

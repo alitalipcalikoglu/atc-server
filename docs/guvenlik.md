@@ -5,13 +5,13 @@ Bu sayfa panelin girişini, kilitlerini, denetim günlüğünü ve sunucunun gü
 ## Giriş
 
 - Giriş kullanıcı adı ve parolayla yapılır. Parola en az 12 karakter olmalı, kullanıcı adını içermemeli ve çok yaygın bir parola olmamalı. Parolalar argon2id ile özetlenip saklanır.
-- **İki adımlı doğrulama** isteğe bağlıdır: **Ayarlar › Güvenlik** sekmesinde kimlik doğrulayıcı uygulamayı (TOTP) etkinleştirirsin. Etkinleştirince 10 kurtarma kodu gösterilir; her kod bir kez kullanılır ve bir daha gösterilmez. Kodları yenileyince kalanlar geçersiz olur. İkinci adımda 5 dakika içinde 5 hatalı kod girilirse bir süre beklenir.
+- **İki adımlı doğrulama** isteğe bağlıdır: **Ayarlar › Giriş güvenliği** sekmesinde kimlik doğrulayıcı uygulamayı (TOTP) etkinleştirirsin. Etkinleştirince 10 kurtarma kodu gösterilir; her kod bir kez kullanılır ve bir daha gösterilmez. Kodları yenileyince kalanlar geçersiz olur. İkinci adımda 5 dakika içinde 5 hatalı kod girilirse bir süre beklenir.
 - Çerez `HttpOnly` ve `SameSite=Lax`'tır; `Secure` bayrağı `SESSION_SECURE` ayarını izler (HTTPS'te açık).
 - Panele yazan istekler (form gönderimleri dahil) yalnız panelin kendi adresinden kabul edilir; başka bir siteden gelen istek 403 alır.
 
 ## Oturumlar
 
-**Ayarlar › Güvenlik** sekmesinde açık oturumlar cihaz, adres ve son etkinlikle listelenir; tek tek ya da hepsi (bu oturum hariç) sonlandırılır.
+**Ayarlar › Giriş güvenliği** sekmesinde açık oturumlar cihaz, adres ve son etkinlikle listelenir; tek tek ya da hepsi (bu oturum hariç) sonlandırılır.
 
 - **Oturum süresi**: panel bu süre boyunca hiç kullanılmazsa yeniden giriş istenir. Seçenekler 1, 7, 30, 120 gün ya da süresiz; varsayılan 30 gün. Seçim açık oturumlara da uygulanır.
 - **Açık oturum sınırı**: kullanıcı başına 1 ile 50 arası, varsayılan 5. Sınır aşılınca en eski oturum kapanır. Sınırı düşürmek açık oturumları hemen kapatmaz; sonraki girişte uygulanır.

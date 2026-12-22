@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { sseResponse, whileOpen } from './sse.js';
+import { SSE_MAX_OPEN, sseResponse, whileOpen } from './sse.js';
 
 describe('sseResponse', () => {
 	it('flushes a first byte at once so EventSource reports open before any event', async () => {
@@ -102,6 +102,29 @@ describe('sseResponse', () => {
 		for (let i = 0; i < 3; i++) seen += dec.decode((await reader.read()).value);
 		expect(seen).toContain(': keepalive');
 		await reader.cancel();
+	});
+
+	// review (whole-project analysis): nothing limited how many logs were followed at once
+	it('refuses streams past the limit and counts those that ended, however they did', async () => {
+		const open = (signal?: AbortSignal) =>
+			sseResponse(new Request('http://panel.test/api/x', { signal }), () => () => {});
+		expect(() =>
+			sseResponse(new Request('http://panel.test/api/x'), () => {
+				throw new Error('no such log');
+			})
+		).toThrow('no such log');
+		const gone = new AbortController();
+		const all = Array.from({ length: SSE_MAX_OPEN - 1 }, () => open());
+		const last = open(gone.signal);
+		expect(last.status).toBe(200);
+		expect(open().status).toBe(503);
+		gone.abort();
+		const again = open();
+		expect(again.status).toBe(200);
+		await Promise.all([...all, again].map((r) => r.body!.cancel()));
+		const after = open();
+		expect(after.status).toBe(200);
+		await after.body!.cancel();
 	});
 });
 

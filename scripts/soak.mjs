@@ -7,14 +7,24 @@
 // a session, the REST API with a valid key, a wrong key, an oversized body, event streams), each with
 // its p50/p95/p99 and error rate; a long run also writes one line per hour (--hourly file.jsonl).
 //   sudo node scripts/soak.mjs [--minutes 30] [--workers 20] [--streams 10] [--json out.json]
-//                              [--hourly out.jsonl]
+//                              [--hourly out.jsonl] [--transfers 2]
 // It signs in with a session and an API key of its own, made in memory and written straight to the
 // database, and removes both when it ends (also on Ctrl-C). Nothing on the server is changed.
+// --transfers: this many workers also upload a file and read it back, one in three of them slowly,
+// and compare the two; the files live in a folder of their own that is removed at the end.
 // --temp-user: on a clean test machine without an account (CI), a throwaway user is made for the
 // run and removed after it; never on a real server, where the setup wizard would be skipped.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { PROXY_HEADER, proxyToken } from '../server/client-address.mjs';
-import { appendFileSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+	appendFileSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	writeFileSync
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { createConnection } from 'node:net';
 
@@ -28,6 +38,7 @@ const arg = (name, fallback) => {
 const MINUTES = Number(arg('--minutes', '30'));
 const WORKERS = Number(arg('--workers', '20'));
 const STREAMS = Number(arg('--streams', '10'));
+const TRANSFERS = Number(arg('--transfers', '0'));
 const OUT = arg('--json', null);
 const HOURLY = arg('--hourly', null);
 /** The length of an --hourly record; shorter only to try the records out. */
@@ -39,6 +50,7 @@ const MIN_OK = Number(arg('--min-ok', '50'));
 const MIN_OK_STREAM = Number(arg('--min-ok-stream', '5'));
 /** One round of the scenarios; a shorter run is one round of its own length. */
 const CYCLE_S = Math.min(Number(arg('--cycle-minutes', '10')), Number(arg('--minutes', '30'))) * 60;
+const MB = 1024 * 1024;
 /** Limits: what "flat" and "fast" mean for this test. */
 const P95_MS = 800;
 const GROWTH_MB = 25;
@@ -384,6 +396,44 @@ async function streamer(i) {
 	}
 }
 
+/**
+ * File transfers through the panel and the agent, larger than one piece of either: a chunk over the
+ * frame limit once closed the connection every other request shares, and nothing here uploaded.
+ */
+const TRANSFER_BYTES = 6 * MB + 123;
+const transferDir = TRANSFERS > 0 ? mkdtempSync('/var/tmp/atc-soak-') : null;
+process.on('exit', () => transferDir && rmSync(transferDir, { recursive: true, force: true }));
+const transfers = { done: 0, failed: 0 };
+async function transferer(i) {
+	const path = encodeURIComponent(`${transferDir}/${i}.bin`);
+	const headers = { ...cookie, ...VALID_FROM, origin: envOf('ORIGIN', BASE) };
+	for (let n = 0; !stop; n++) {
+		const body = randomBytes(TRANSFER_BYTES);
+		try {
+			const up = await fetch(`${BASE}/api/files/upload?path=${path}&overwrite=1`, {
+				method: 'PUT',
+				headers,
+				body
+			});
+			await up.arrayBuffer();
+			if (!up.ok) throw new Error(`upload ${up.status}`);
+			const down = await fetch(`${BASE}/api/files/download?path=${path}`, { headers });
+			if (!down.ok) throw new Error(`download ${down.status}`);
+			const hash = createHash('sha256');
+			for await (const piece of down.body) {
+				hash.update(piece);
+				if (n % 3 === 2) await sleep(20);
+			}
+			if (hash.digest('hex') !== sha(body)) throw new Error('the file came back different');
+			transfers.done++;
+		} catch (e) {
+			transfers.failed++;
+			unexpected.set(`transfer ${e.message}`, (unexpected.get(`transfer ${e.message}`) ?? 0) + 1);
+		}
+		await sleep(500);
+	}
+}
+
 // ---- measurements -------------------------------------------------------------------------------
 /** The agent's own numbers through its socket (agent.ping): a leak grows the heap, warm-up only the RSS. */
 const AGENT_SOCKET = envOf('AGENT_SOCKET', '/run/atc-server/agent.sock');
@@ -458,7 +508,6 @@ const pidOf = (u) =>
 			.trim()
 			.split('\n')[0]
 	);
-const MB = 1024 * 1024;
 function sample() {
 	const out = {};
 	for (const [k, u] of Object.entries(UNITS)) {
@@ -484,7 +533,8 @@ let hoursWritten = 0;
 const started = startedAt;
 const runs = [
 	...Array.from({ length: WORKERS }, (_, i) => worker(i)),
-	...Array.from({ length: STREAMS }, (_, i) => streamer(i))
+	...Array.from({ length: STREAMS }, (_, i) => streamer(i)),
+	...Array.from({ length: TRANSFERS }, (_, i) => transferer(i))
 ];
 const meter = (async () => {
 	while (!stop) {
@@ -618,6 +668,12 @@ if (totals.status5xx > 0) problem('failure', '5xx', `${totals.status5xx} answers
 if (totals.errors > 0) problem('failure', 'request-errors', `${totals.errors} requests failed`);
 if (totals.unexpected > 0)
 	problem('failure', 'unexpected-answers', `${totals.unexpected} unexpected answers`);
+if (transfers.failed > 0 || (TRANSFERS > 0 && transfers.done === 0))
+	problem(
+		'failure',
+		'transfers',
+		`${transfers.failed} file transfers failed, ${transfers.done} done`
+	);
 // every path of the valid traffic answered often enough to be measured
 for (const path of [...PAGES, ...API.map((p) => `/api/v1/${p}`), ...STREAM_PATHS]) {
 	const want = STREAM_PATHS.includes(path) ? MIN_OK_STREAM : MIN_OK;
@@ -632,6 +688,7 @@ const summary = {
 	minutes: MINUTES,
 	workers: WORKERS,
 	streams: STREAMS,
+	transfers,
 	totals,
 	p95,
 	database: { walMaxMb: walMax, queryP95Ms: queryP95, dbMb: samples.at(-1)?.dbMb ?? 0 },

@@ -3,6 +3,7 @@
 // again, whatever happened. The panel's ACME account key is made once and kept encrypted.
 // Under ATC_E2E_FAKE_STATS=1 no CA is asked: the TXT record still comes and goes at the fake
 // provider, and the certificate is a self-signed one from openssl.
+import { fake } from '#lib/server/fake.js';
 import { execFile } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -98,7 +99,7 @@ async function fakeIssue(name: string, o: IssueOptions): Promise<Issued> {
 
 /** Orders a certificate for one wildcard name; throws the CA's or the provider's reason. */
 export async function issueWildcard(name: string, o: IssueOptions): Promise<Issued> {
-	if (process.env.ATC_E2E_FAKE_STATS === '1' && !o.directory) return fakeIssue(name, o);
+	if (fake() && !o.directory) return fakeIssue(name, o);
 	const db = o.db ?? getDb();
 	const directory = o.directory ?? config.ACME_DIRECTORY;
 	const acct = await account(directory, db);

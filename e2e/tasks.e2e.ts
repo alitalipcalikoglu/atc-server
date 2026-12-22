@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, hydrated, ownTest } from './fixtures';
+import { expect, hydrated, ownTest, closeToasts } from './fixtures';
 
 // Server › Scheduled tasks against the E2E fakes: a run finishes at once with a fixed output
 // (failing when the command has `exit N`); each project has its own fake crontab line.
@@ -81,6 +81,8 @@ ownTest(
 		// a hand-written crontab line moves to the panel once
 		const command = `/usr/local/bin/sync-${t.project.name}`;
 		const line = page.getByTestId('crontab-row').filter({ hasText: command });
+		// the failed run's message lies over the row on a phone until it is closed
+		await closeToasts(page);
 		await line.getByRole('button', { name: `${command} satırını panele taşı…` }).click();
 		dialog = page.getByRole('dialog');
 		await expect(dialog).toContainText('yorum satırına çevrilir');

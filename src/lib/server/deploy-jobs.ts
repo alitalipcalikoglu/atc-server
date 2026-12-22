@@ -1,6 +1,7 @@
 // Deploys as panel jobs: one running deploy per target, log lines streamed through the job registry
 // (`/api/jobs/[id]/stream`), the deploy row written by the pipeline itself. Archive deploys first
 // receive the upload under <dir>/uploads, then run like any other deploy.
+import { fake } from '#lib/server/fake.js';
 import { fakeProcessNames, fakeSetProcess } from '#lib/server/app-runtime.js';
 import { getApp, appDir, type AppRow } from '#lib/server/apps.js';
 import { runDeploy, type DeployKind, type DeployOutcome } from '#lib/server/deploy.js';
@@ -68,14 +69,16 @@ export const defaultRunners: Runners = {
 	app: async (row, opts, emit) => {
 		// E2E: no app listens on the port and no pm2 runs, so the health check answers 200 and the
 		// in-process process table learns about the app the way pm2.start would have told it
-		const fake = process.env.ATC_E2E_FAKE_STATS === '1';
+		const standIn = fake();
 		const outcome = await runDeploy(
 			row,
 			{ ...opts, emit },
 			// nothing can crash right after the start either, so the settle wait is skipped
-			fake ? { fetch: () => Promise.resolve(new Response(null, { status: 200 })), settleMs: 0 } : {}
+			standIn
+				? { fetch: () => Promise.resolve(new Response(null, { status: 200 })), settleMs: 0 }
+				: {}
 		);
-		if (fake && outcome.status === 'ok') {
+		if (standIn && outcome.status === 'ok') {
 			const names = outcome.processNames ?? [];
 			for (const stale of fakeProcessNames(row.id))
 				if (!names.includes(stale)) fakeSetProcess(stale, null);

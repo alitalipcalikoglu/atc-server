@@ -3,8 +3,11 @@
 // the same four seconds as "saved").
 import { toast as sonner } from 'svelte-sonner';
 
-/** How long an error stays; sonner's own time for the rest. */
-export const ERROR_TOAST_MS = 12_000;
+/**
+ * How long an error stays; sonner's own time for the rest. Not longer: on a phone it lies over the
+ * buttons at the bottom of the page until it goes or is closed.
+ */
+export const ERROR_TOAST_MS = 8000;
 
 const error: typeof sonner.error = (message, data) =>
 	sonner.error(message, { duration: ERROR_TOAST_MS, ...data });

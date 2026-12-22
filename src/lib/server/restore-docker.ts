@@ -1,5 +1,7 @@
 // Databases, stacks and single containers out of an opened backup. Data is prepared first, then the
 // old container goes and its volumes are set aside; they are deleted only once the new one answers.
+import { log } from '#lib/server/log.js';
+import { fake } from '#lib/server/fake.js';
 import type { JournalStep } from '#lib/server/undo-steps.js';
 import { dirname } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -10,6 +12,7 @@ import type { Archive } from '#lib/server/archive.js';
 import {
 	LOAD_SCRIPT,
 	READY_SCRIPT,
+	parseDockerSources,
 	serviceTag,
 	sourceTag,
 	specOf,
@@ -64,7 +67,6 @@ import type { DockerContainer, ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import * as m from '#lib/paraglide/messages.js';
 
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 const withTags = (snapshots: readonly ResticSnapshot[], ...tags: string[]) =>
 	snapshots.find((s) => tags.every((t) => s.tags.includes(t)));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -185,7 +187,7 @@ export async function restoreDatabaseItem(ctx: RestoreContext, id: string): Prom
 /** What the backup knew about Docker; empty for backups made before it was part of them. */
 export function archivedSources(archive: Pick<Archive, 'db' | 'reveal'>): DockerSource[] {
 	const value = getSetting('docker_sources_enc', archive.db);
-	return value ? (JSON.parse(archive.reveal(value)) as DockerSource[]) : [];
+	return value ? parseDockerSources(archive.reveal(value)) : [];
 }
 type Definition =
 	| {
@@ -580,7 +582,10 @@ export async function freshFolder(
 	const id = fill ? await idOf(a, from) : undefined;
 	await undo.add(`remove ${folder}`, { op: 'remove', path: folder, ...(id ? { id } : {}) });
 	if (fill) {
-		await a.call('fs.mkdir', { path: dirname(folder) }).catch(() => undefined);
+		// there already in most cases; anything else shows its reason here, the move only that it failed
+		await a
+			.call('fs.mkdir', { path: dirname(folder) })
+			.catch((err: unknown) => log.warn({ err, folder }, 'restore: parent folder not made'));
 		await a.call('fs.transfer', { from, to: folder, move: true }, { timeoutMs: UNLIMITED_MS });
 	} else if (st) {
 		await a.call('fs.mkdir', { path: folder, mode: st.mode & 0o7777 });

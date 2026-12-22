@@ -1,6 +1,7 @@
 // What the panel itself knows about the server's identity: the owner's note and the address the
 // internet sees. The address comes from a network card when one carries a public address; behind a
 // router or a cloud NAT only an outside service can tell it, and that is asked on request only.
+import { fake } from '#lib/server/fake.js';
 import { isIP } from 'node:net';
 import { isPublicAddress, safeFetch } from '#lib/server/notify/safe-fetch.js';
 import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';
@@ -33,7 +34,7 @@ export function publicIp(network: OpResult<'system.settings'>['network']): Publi
 
 export async function lookupPublicIp(): Promise<string> {
 	const [v4, v6] = await Promise.allSettled(
-		process.env.ATC_E2E_FAKE_STATS === '1'
+		fake()
 			? [Promise.resolve('8.8.4.4'), Promise.reject(new Error('no IPv6'))]
 			: [askTrace(TRACE_V4), askTrace(TRACE_V6)]
 	);

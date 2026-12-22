@@ -2,6 +2,7 @@
 // its address is asked from the engine, because Docker hands out a new one whenever the container is
 // recreated. `site.upstream` holds the address found last: it is null while the container is not
 // running, so that an address given to another container meanwhile is never served under this domain.
+import { fake } from '#lib/server/fake.js';
 import http from 'node:http';
 import { eq } from 'drizzle-orm';
 import { containerRef, webPorts, type LinkedSite, type SiteTarget } from '#lib/docker.js';
@@ -202,7 +203,7 @@ export function probeSite(
 	tls: boolean
 ): Promise<Probe> {
 	// E2E seam: no container answers there; a domain says which answer it plays
-	if (process.env.ATC_E2E_FAKE_STATS === '1')
+	if (fake())
 		return Promise.resolve(
 			domains[0].startsWith('moved-')
 				? { kind: 'redirect', to: 'http://localhost:8090' }

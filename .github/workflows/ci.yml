@@ -217,11 +217,12 @@ jobs:
         run: sudo ./install.sh --from "$GITHUB_WORKSPACE" --yes
       - name: Health
         run: bash scripts/wait-health.sh
-      # the idle budget before the load: right after it the panel has not given its memory back yet
+      # five and a half minutes: the five-minute tasks are part of what an idle server pays (review).
+      # The idle budget before the load: right after it the panel has not given its memory back yet
       - name: Resource budget
-        run: sudo "$(command -v node)" scripts/resource-budget.mjs --seconds 60
+        run: sudo "$(command -v node)" scripts/resource-budget.mjs --seconds 330
       - name: Short load test
-        run: sudo "$(command -v node)" scripts/soak.mjs --minutes 5 --workers 10 --streams 5 --temp-user --json soak.json
+        run: sudo "$(command -v node)" scripts/soak.mjs --minutes 5 --workers 10 --streams 5 --transfers 2 --temp-user --json soak.json
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

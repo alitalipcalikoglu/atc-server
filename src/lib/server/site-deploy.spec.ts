@@ -124,7 +124,7 @@ describe('static site deploys', () => {
 		type Run = { user: string; cwd: string; steps: { name: string; args: string[] }[] };
 		const runs = (calls: typeof first.calls) =>
 			calls.filter((c) => c.op === 'job.runSteps').map((c) => c.params as unknown as Run);
-		// the token stays with the panel's user, in a folder no app can be named after
+		// the token stays with the Git user, in a folder no app can be named after
 		const token = Buffer.from('oauth2:glpat-secret').toString('base64');
 		const holders = runs(first.calls).filter((r) => JSON.stringify(r).includes(token));
 		expect(holders.map((r) => r.cwd)).toEqual(['/srv/atc-git/site.blog']);

@@ -2,6 +2,7 @@
 // fail2ban, git, the agent and the panel itself) with versions, service state and the newest version
 // known locally; per-row upgrades through the package job or the restic installer. Under
 // ATC_E2E_FAKE_STATS=1 a fixed list stands in for the agent.
+import { fake } from '#lib/server/fake.js';
 import { agent } from '#lib/server/agent/client.js';
 import { Cached } from '#lib/server/cache.js';
 import { installRestic } from '#lib/server/backups.js';
@@ -28,7 +29,6 @@ export type DependenciesData = {
 };
 type RawItem = OpResult<'deps.status'>['items'][number];
 
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 export const RESTIC_JOB = 'restic.install';
 
 const isId = (id: string): id is DependencyId =>

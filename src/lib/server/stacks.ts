@@ -1,6 +1,7 @@
 // Compose stacks: a named directory under DATA_DIR/stacks with a compose.yaml the admin edits in the
 // panel; `docker compose` runs through the agent as a job (up/down/pull/restart), the containers
 // show up in the container list under the project label.
+import { fake } from '#lib/server/fake.js';
 import { eq } from 'drizzle-orm';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
@@ -30,8 +31,6 @@ export const STACK_JOB = 'docker.stack';
 export const MAX_COMPOSE_BYTES = 256 * 1024;
 export type StackVerb = 'up' | 'down' | 'update' | 'restart';
 export type StackRow = typeof stack.$inferSelect;
-
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
 export class StackError extends Error {
 	constructor(

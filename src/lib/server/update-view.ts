@@ -1,5 +1,6 @@
 // Read side of the Updates tab in Settings: turns the update service into the plain view model the
 // components render, plus the attention check the panel home shows. Never makes a network call to GitHub.
+import { fake } from '#lib/server/fake.js';
 import {
 	CURRENT_VERSION,
 	getSource,
@@ -53,7 +54,7 @@ const soft = <T>(work: Promise<T>): Promise<T | null> => work.catch(() => null);
  * repositories and checkout installs included. The fake releases of the tests read this checkout's.
  */
 export async function releaseNotes(path: string, version: string): Promise<string> {
-	const dir = process.env.ATC_E2E_FAKE_STATS === '1' ? process.cwd() : path;
+	const dir = fake() ? process.cwd() : path;
 	try {
 		return changelogSection(await readFile(join(dir, 'CHANGELOG.md'), 'utf8'), version);
 	} catch {

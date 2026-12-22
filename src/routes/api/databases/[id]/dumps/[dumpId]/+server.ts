@@ -1,4 +1,5 @@
 // GET: one dump of a managed database as an attachment, streamed through the agent.
+import { fake } from '#lib/server/fake.js';
 import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { auditRead } from '#lib/server/action-kit.js';
@@ -23,8 +24,7 @@ export const GET: RequestHandler = async (event) => {
 		'x-content-type-options': 'nosniff'
 	};
 	auditRead(event, 'databases.dump.download', `${row.id}: ${dump.path.split('/').at(-1)}`);
-	if (process.env.ATC_E2E_FAKE_STATS === '1')
-		return new Response(`fake dump of ${row.id}\n`, { headers });
+	if (fake()) return new Response(`fake dump of ${row.id}\n`, { headers });
 	const st = await agent.call('fs.stat', { path: dump.path }).catch(() => null);
 	if (!st || st.type !== 'file') error(404, 'not found');
 	return new Response(downloadStream(dump.path, { size: st.size }), {

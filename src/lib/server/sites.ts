@@ -1,5 +1,6 @@
 // Caddy sites: rows in the `site` table, rendered into one Caddy config and loaded atomically through
 // the agent. The panel's own route comes from ORIGIN. Pure helpers are exported for tests.
+import { fake } from '#lib/server/fake.js';
 import { oneAtATime } from '#lib/server/one-at-a-time.js';
 import { listRules, removeRule } from '#lib/server/vpn/store.js';
 import { panelAccess, siteAccess, type SiteAccess } from '#lib/server/vpn/caddy.js';
@@ -477,7 +478,7 @@ async function applyCaddyNow(db: Db, panel: PanelSite, opts: { vpn?: boolean }):
 	lastAppliedCaddyConfig = cfg;
 	// a wildcard name a site just got (or lost) starts (or drops) its certificate
 	ensureWildcards(() => applyCaddy(db, panel), db);
-	if (process.env.ATC_E2E_FAKE_STATS === '1') return [];
+	if (fake()) return [];
 	// the files the config points at must be there first: Caddy refuses a config with a missing one
 	await agent.call('caddy.certs.sync', { files: keptCerts(db) }, { timeoutMs: 30_000 });
 	const r = await agent.call('caddy.config.load', { config: cfg }, { timeoutMs: 60_000 });

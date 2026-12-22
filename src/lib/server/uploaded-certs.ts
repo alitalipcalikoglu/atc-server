@@ -2,6 +2,7 @@
 // pair is checked when it comes in, the key is encrypted at rest, and while it is valid Caddy serves
 // it for every site name it covers and orders none of its own. After its end those names go back to
 // automatic HTTPS.
+import { z } from 'zod';
 import { createPrivateKey, X509Certificate, type KeyObject } from 'node:crypto';
 import { desc, eq } from 'drizzle-orm';
 import type { CertFile } from '#lib/certs.js';
@@ -108,7 +109,7 @@ export function readPair(certText: string, keyText: string, now = new Date()) {
 export const listUploadedCerts = (db: Db = getDb()): UploadedCertRow[] =>
 	db.select().from(uploadedCert).orderBy(desc(uploadedCert.notAfter)).all();
 
-const nameList = (r: UploadedCertRow): string[] => JSON.parse(r.names) as string[];
+const nameList = (r: UploadedCertRow): string[] => z.array(z.string()).parse(JSON.parse(r.names));
 const asFile = (r: UploadedCertRow): CertFile => {
 	const names = nameList(r);
 	return {

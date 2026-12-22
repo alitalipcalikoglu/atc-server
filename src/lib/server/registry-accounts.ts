@@ -1,6 +1,7 @@
 // Accounts of private image registries: one per registry, the password encrypted at rest. The agent
 // gets the whole list after every change and when the panel starts; it signs in with it for pulls,
 // stacks and the checks for new versions.
+import { fake } from '#lib/server/fake.js';
 import { oneAtATime } from '#lib/server/one-at-a-time.js';
 import { asc, eq } from 'drizzle-orm';
 import { agent } from '#lib/server/agent/client.js';
@@ -12,8 +13,6 @@ import type { RegistryAccountView } from '#lib/docker.js';
 
 export type RegistryAccountRow = typeof registryAccount.$inferSelect;
 type AgentLike = Pick<typeof agent, 'call'>;
-
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
 export const listRegistryAccounts = (db: Db = getDb()): RegistryAccountRow[] =>
 	db.select().from(registryAccount).orderBy(asc(registryAccount.host)).all();

@@ -18,6 +18,7 @@ export type ScheduleState = typeof scheduleState.$inferSelect;
 export function dbLedger(db: Db = getDb()): Ledger {
 	const inARow = new Map<string, number>();
 	return {
+		together: (work) => db.transaction(() => work()),
 		started(task, at) {
 			const startedAt = at.toISOString();
 			db.insert(scheduleState)

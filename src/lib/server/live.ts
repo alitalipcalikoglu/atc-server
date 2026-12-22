@@ -2,6 +2,7 @@
 // job that ends) and the server's own (a unit that crashes after a start, a container that dies)
 // are published to, and that `/api/live` passes on. The agent's event stream runs only while at
 // least one browser listens and stops a little after the last one leaves; nothing is polled.
+import { fake } from '#lib/server/fake.js';
 import { requestOrigin } from '#lib/server/page-read.js';
 import { z } from 'zod';
 import { streamOp, type AgentStream } from '#lib/server/agent/stream.js';
@@ -59,7 +60,6 @@ let stream: AgentStream<'events.follow'> | null = null;
 let lingerTimer: ReturnType<typeof setTimeout> | undefined;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let retryMs = RETRY_START_MS;
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
 function emit(e: LiveEvent): void {
 	for (const l of listeners.keys()) {

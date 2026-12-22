@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { MIRROR_SCRIPT } from './git-access.js';
+import { MIRROR_SCRIPT, syncMirror } from './git-access.js';
 import { LFS_CHECK, MODULES_SCRIPT } from './git-fetch.js';
 
 const BASE = 'https://git.test:8443';
@@ -49,7 +49,7 @@ function link(parent: string, path: string, address: string, name: string): void
 	run('git', ['add', '.gitmodules'], parent);
 	run('git', ['commit', '-qm', 'link'], parent);
 }
-/** The mirror step as the panel user runs it; the pretended server is reached through insteadOf. */
+/** The mirror step as the Git user runs it; the pretended server is reached through insteadOf. */
 function mirror(subs: '0' | '1'): string {
 	const dir = join(root, 'mirror');
 	mkdirSync(dir, { recursive: true });
@@ -129,5 +129,44 @@ describe('Git LFS', () => {
 		expect(check(commit(plain, { 'assets/.gitattributes': '*.bin filter=lfs diff=lfs' }))).toBe(
 			'lfs'
 		);
+	});
+});
+
+// review (whole-project analysis): fetching moved from the panel's account to one that cannot reach
+// the root agent; a mirror made before still belongs to the panel's
+describe('syncMirror', () => {
+	it('hands an old mirror over once', async () => {
+		const access = {
+			repo: 'a/b',
+			url: 'https://x.test/a/b.git',
+			base: 'https://x.test',
+			user: 'atc-git',
+			env: {},
+			submodules: false
+		};
+		const handed = async (owner: string | null) => {
+			const calls: { op: string; params: { recursive?: boolean } }[] = [];
+			const agent = {
+				call: (op: string, params: { recursive?: boolean }) => {
+					calls.push({ op, params });
+					if (op === 'fs.stat')
+						return owner ? Promise.resolve({ user: owner }) : Promise.reject(new Error('none'));
+					return Promise.resolve({ ok: true });
+				}
+			} as never;
+			await syncMirror(
+				{ id: 'shop', user: 'app-shop' },
+				access,
+				'main',
+				agent,
+				() => () => Promise.resolve('')
+			);
+			return calls.filter((c) => c.op === 'fs.chown' && c.params.recursive).map((c) => c.params);
+		};
+		expect(await handed('atc-panel')).toEqual([
+			{ path: '/srv/atc-git/shop', user: 'atc-git', group: 'app-shop', recursive: true }
+		]);
+		expect(await handed('atc-git')).toEqual([]);
+		expect(await handed(null)).toEqual([]);
 	});
 });

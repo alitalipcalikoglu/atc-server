@@ -2,6 +2,7 @@
 // (healthchecks.io, Better Stack, Uptime Kuma…). When the server or the panel stops, the calls stop
 // and that service says so, which nothing on this server could. The address carries the secret of
 // the check, so it is kept encrypted and never shown again.
+import { fake } from '#lib/server/fake.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { log } from '#lib/server/log.js';
@@ -23,7 +24,7 @@ export const heartbeatState = (db: Db = getDb()): HeartbeatState => ({
 
 /** Calls the address; null, or why it did not work. */
 async function call(url: string): Promise<string | null> {
-	if (process.env.ATC_E2E_FAKE_STATS === '1') return url.includes('fail') ? 'HTTP 404' : null;
+	if (fake()) return url.includes('fail') ? 'HTTP 404' : null;
 	try {
 		const res = await safeFetch(url, { method: 'GET', timeoutMs: 10_000 });
 		return res.status >= 200 && res.status < 300 ? null : `HTTP ${res.status}`;

@@ -48,7 +48,8 @@ async function start(broken = join(dir, 'never')) {
 	running.push(child);
 	const ended = new Promise<number | null>((done) => child.once('exit', done));
 	const ask = (path = '/') =>
-		fetch(`http://127.0.0.1:${port}${path}`).then(
+		// with a limit: a connection Node hands to an instance in the moment it dies is never answered
+		fetch(`http://127.0.0.1:${port}${path}`, { signal: AbortSignal.timeout(5000) }).then(
 			(r) => r.json() as Promise<Answer>,
 			() => null
 		);

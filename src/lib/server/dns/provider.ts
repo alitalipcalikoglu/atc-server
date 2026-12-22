@@ -1,6 +1,7 @@
 // The DNS provider behind the panel: one interface for listing zones and opening, changing and
 // removing records. Cloudflare is the real one; under ATC_E2E_FAKE_STATS=1 an in-memory provider
 // with the zone `example.test` stands in for it.
+import { fake } from '#lib/server/fake.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';
@@ -10,8 +11,6 @@ import { fakeDns } from './fake.js';
 export * from './types.js';
 import type { DnsProvider, DnsZone } from './types.js';
 import { DnsError } from './types.js';
-
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
 export const providerFor = (token: string): DnsProvider =>
 	fake() ? fakeDns(token) : cloudflare(token);

@@ -1,6 +1,7 @@
 // Rule evaluators: pure `evaluate*` functions turn facts into fire/resolve calls, and `startRules()`
 // wires them to the sampler (cpu/memory/agent), the minute scheduler (disks, services, certs,
 // logins, updates) and the deploy/backup hooks. Thresholds live in the `notify_rules` setting.
+import { fake } from '#lib/server/fake.js';
 import { applyCaddy } from '#lib/server/sites.js';
 import { ensureWildcards } from '#lib/server/dns/wildcard.js';
 import { dropEndedCerts } from '#lib/server/uploaded-certs.js';
@@ -510,19 +511,26 @@ export function onBackupFinished(
 }
 
 // ---- wiring --------------------------------------------------------------------------------------
+/** Small tasks of every minute: their records are written together. */
+const LIGHT = { light: true } as const;
 let started = false;
 export function startRules(): void {
 	if (started) return;
 	started = true;
 	// app and container CPU and memory history; in the E2E fakes too, so the pages have a chart.
 	// One failing source (Docker down, pm2 not answering) does not stop the other or the rollup.
-	schedule('apps.usage', '* * * * *', async () => {
-		await Promise.allSettled([sampleApps(), sampleContainers()]);
-		rollup();
-	});
+	schedule(
+		'apps.usage',
+		'* * * * *',
+		async () => {
+			await Promise.allSettled([sampleApps(), sampleContainers()]);
+			rollup();
+		},
+		LIGHT
+	);
 	// Under the E2E fakes the clock decides nothing: the fake disk is 93% full, so the five-minute
 	// check would open an alert in the middle of whichever test happens to run then.
-	if (process.env.ATC_E2E_FAKE_STATS !== '1') startTimedRules();
+	if (!fake()) startTimedRules();
 	deployHooks.finished.push((target, name, outcome) => onDeployFinished(target, name, outcome));
 	// an installed update marks its warning resolved at once, not at the next hourly check
 	updateHooks.finished.push(async () =>
@@ -533,9 +541,9 @@ export function startRules(): void {
 
 function startTimedRules(): void {
 	// sites and apps answer on their own schedule (1/5/15 minutes); the task picks the due checks
-	schedule('rules.uptime', '* * * * *', () => runDueChecks());
+	schedule('rules.uptime', '* * * * *', () => runDueChecks(), LIGHT);
 	// finished runs of the scheduled tasks, with their output and a word when one failed
-	schedule('tasks.collect', '* * * * *', () => collectRuns());
+	schedule('tasks.collect', '* * * * *', () => collectRuns(), LIGHT);
 	// wildcard certificates: renewed 30 days before their end, a failed one tried again
 	schedule('dns.certs', '23 */6 * * *', async () => {
 		ensureWildcards(() => applyCaddy());
@@ -546,11 +554,10 @@ function startTimedRules(): void {
 	});
 	// WireGuard forgets handshakes and traffic on a reboot; the totals are kept with the devices
 	schedule('vpn.traffic', '*/5 * * * *', () => sampleVpn());
-	schedule('queue.retry', '* * * * *', () => Promise.resolve(retryQueued()));
+	schedule('queue.retry', '* * * * *', () => Promise.resolve(retryQueued()), LIGHT);
 	schedule('tasks.prune', '17 3 * * *', () => pruneRuns());
 	// not under the E2E fake: a tick must not change what the tests see
-	if (process.env.ATC_E2E_FAKE_STATS !== '1')
-		schedule('store.updates', '41 4 * * *', () => checkStoreUpdates());
+	if (!fake()) schedule('store.updates', '41 4 * * *', () => checkStoreUpdates());
 	subscribeStats(
 		(s) => {
 			try {
@@ -561,11 +568,16 @@ function startTimedRules(): void {
 		},
 		{ page: false }
 	);
-	schedule('rules.agent', '* * * * *', () => {
-		evaluateAgent(agentReady());
-		return Promise.resolve();
-	});
-	schedule('notify.heartbeat', '* * * * *', () => beat());
+	schedule(
+		'rules.agent',
+		'* * * * *',
+		() => {
+			evaluateAgent(agentReady());
+			return Promise.resolve();
+		},
+		LIGHT
+	);
+	schedule('notify.heartbeat', '* * * * *', () => beat(), LIGHT);
 	schedule('notify.repeat', '*/5 * * * *', () => Promise.resolve(repeatOpen()));
 	schedule('rules.app-disks', '*/5 * * * *', async () => {
 		const limited = listApps().filter((a) => a.diskLimitMb);
@@ -583,9 +595,14 @@ function startTimedRules(): void {
 			getRules()
 		);
 	});
-	schedule('rules.remote-disks', '* * * * *', async () => {
-		if (agentReady()) evaluateRemoteDisks(await listRemoteDisks({ pending: false }));
-	});
+	schedule(
+		'rules.remote-disks',
+		'* * * * *',
+		async () => {
+			if (agentReady()) evaluateRemoteDisks(await listRemoteDisks({ pending: false }));
+		},
+		LIGHT
+	);
 	schedule('rules.disks-services', '*/5 * * * *', async () => {
 		const rules = getRules();
 		const disks = await loadDisks();

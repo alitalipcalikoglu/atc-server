@@ -1,5 +1,6 @@
 // Docker as the panel sees it: status, containers, logs, images/volumes and the install job, all
 // through the agent. Under ATC_E2E_FAKE_STATS=1 an in-memory fake stands in for the engine.
+import { fake } from '#lib/server/fake.js';
 import { agent } from '#lib/server/agent/client.js';
 import { swapContainer } from '#lib/server/container-swap.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
@@ -29,7 +30,6 @@ const limitsOf = (i: ContainerCreateInput) => ({
 	memoryBytes: i.memoryBytes,
 	nanoCpus: i.nanoCpus
 });
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
 // ---- fake state --------------------------------------------------------------------------------
 const fakeState = {

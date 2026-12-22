@@ -1,6 +1,7 @@
 // Whether devices can reach the VPN at the address they are given. WireGuard is UDP straight to
 // the server: an address behind Cloudflare's proxy (a proxied domain) or a private one never gets
 // a packet through, and the device just stays "not connected" with nothing to say why.
+import { fake } from '#lib/server/fake.js';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { allowList } from '#lib/server/api/keys.js';
@@ -27,7 +28,7 @@ export async function endpointProblem(
 ): Promise<EndpointProblem | null> {
 	let addresses: string[];
 	if (isIP(host)) addresses = [host];
-	else if (process.env.ATC_E2E_FAKE_STATS === '1') return null;
+	else if (fake()) return null;
 	else {
 		try {
 			addresses = await resolve(host);

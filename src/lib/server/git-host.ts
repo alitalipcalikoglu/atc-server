@@ -1,6 +1,7 @@
 // One face for the Git servers an account can be on: GitHub (github.ts), GitLab and Gitea/Forgejo, on
 // their public addresses or on one of your own. The token is sent to the account's own server only:
 // https, no redirects. An address on the local network is allowed, it is the administrator's choice.
+import { fake } from '#lib/server/fake.js';
 import { safeFetch, type SafeResponse } from '#lib/server/notify/safe-fetch.js';
 import * as gh from '#lib/server/github.js';
 import type { GitProvider } from '#lib/git-accounts.js';
@@ -10,7 +11,6 @@ type Init = { method?: 'GET' | 'POST' | 'DELETE'; body?: unknown };
 
 const MAX_PAGES = 10;
 const BODY_CAP = 8 * 1024 * 1024;
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
 const apiOf = (h: HostRef) => `${h.baseUrl}/api/${h.provider === 'gitlab' ? 'v4' : 'v1'}`;
 const authOf = (h: HostRef): Record<string, string> =>

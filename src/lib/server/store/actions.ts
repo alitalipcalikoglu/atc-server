@@ -1,5 +1,6 @@
 // Form actions of the app store page. Every change is audited under `store.*`; answers and
 // generated passwords never reach the audit log.
+import { fake } from '#lib/server/fake.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -258,7 +259,7 @@ export async function templateRemoveAction(event: RequestEvent): Promise<Outcome
 // ---- templates from a source ----------------------------------------------------------------------
 
 const sourceDeps = (): ImportDeps =>
-	process.env.ATC_E2E_FAKE_STATS === '1'
+	fake()
 		? fakeSources()
 		: {
 				read: (src) => readSource(src),

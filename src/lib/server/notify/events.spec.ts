@@ -93,6 +93,15 @@ describe('notification events', () => {
 		expect(outbox(db)).toHaveLength(0);
 	});
 
+	// review (whole-project analysis): one damaged filter stopped the messages of every channel
+	it('takes an unreadable event filter as all kinds', () => {
+		const channels = db.select().from(notificationChannel).all();
+		const damaged = channels.map((c) => ({ ...c, events: c.id === 'all' ? '{broken' : c.events }));
+		expect(
+			matchingChannels(damaged, { kind: 'disk.high', severity: 'warning' }).map((c) => c.id)
+		).toEqual(['all']);
+	});
+
 	it('filters channels by kind and severity', () => {
 		const channels = db.select().from(notificationChannel).all();
 		expect(

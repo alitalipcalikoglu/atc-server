@@ -2,9 +2,10 @@
 // are copied one after the other while an app writes to both may not fit together; with the app
 // stopped they are of one moment. What was stopped is written down first, so a panel that ends in the
 // middle starts it again at its next start.
+import { fake } from '#lib/server/fake.js';
 import { listApps, type AppRow } from '#lib/server/apps.js';
 import { appProcessList, fakeSetProcess } from '#lib/server/app-runtime.js';
-import { sourceTag, type DockerSource } from '#lib/server/backup-docker.js';
+import { parseDockerSources, sourceTag, type DockerSource } from '#lib/server/backup-docker.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { agent } from '#lib/server/agent/client.js';
@@ -18,7 +19,6 @@ import { deleteSetting, getSetting, setSetting, type SettingValue } from '#lib/s
 import { fire, resolve } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
 
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 /** Nothing stays stopped longer, however slow the repository is. */
 const PAUSE_LIMIT_MS = PAUSE_LIMIT_MINUTES * 60_000;
 
@@ -280,7 +280,7 @@ const dockerChoice = <K extends DockerSource['kind']>(kind: K, name: string) => 
 function knownContainers(db: Db): string[] {
 	const saved = getSetting('docker_sources_enc', db);
 	if (!saved) return [];
-	return (JSON.parse(decryptSecret(saved)) as DockerSource[])
+	return parseDockerSources(decryptSecret(saved))
 		.filter((s) => s.kind === 'container')
 		.map((s) => s.name);
 }

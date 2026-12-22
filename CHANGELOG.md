@@ -8,27 +8,33 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 - Bir hesap adına açılan terminal artık yalnızca o hesabın gruplarıyla çalışıyor; arşivden çıkarılan dosyalar arşivdeki sahibi ve özel izinleri almıyor.
 - Panelin kendini güncellemesi yalnızca doğrulanıp kurulmuş bir sürüm klasöründen yapılabiliyor. Node, restic ve rclone indirmeleri ürünle gelen özetlerle karşılaştırılıyor.
+- Git depolarından veri çeken işler, panelin yetkilerini taşımayan ayrı bir sistem hesabıyla (`atc-git`) çalışıyor. Hesap güncellemede kendiliğinden oluşturulur.
 - Kurulum anahtarı sistem günlüğüne yazılmıyor. Parola, anahtar ve çerez alanları panelin ve agent'ın günlüklerinde gizleniyor. Var olmayan bir adla yapılan hatalı girişte yazılan ad denetim kaydına geçmiyor.
 
 Güncelleyin.
 
 ### Düzeltilenler
 
+- 512 KB'tan büyük dosyalar panele yüklenemiyordu: dosya yöneticisi, uygulama ve site arşivleri ile veritabanı dökümleri "413" hatasıyla geri çevriliyordu. Artık boyut sınırı yalnızca formlara uygulanıyor; yüklemeler parça parça sunucuya aktarılıyor.
 - Sunucu › VPN sayfasındaki Cihazlar kartı telefonda yana taşıyor, cihaz adı ve adresi harf harf bölünüyordu. Durum artık telefonda cihaz adının altında gösteriliyor.
 - İngilizce arayüzde sayılı metinler tekil sayıda da çoğul yazılıyordu ("1 sessions ended").
 - Bağlantı koptuğunda bazı ekranlar tarayıcının kendi dilindeki ham hatasını gösteriyordu. Nedeni bilinmeyen hatalar da "Girilen değerler geçersiz" diye bildiriliyordu.
 - Yarıda kesilmiş bir yedek açma işlemi, sonraki açılışta tamamlanmış sayılabiliyordu.
+- Bozuk tek bir bildirim kanalı kaydı bütün kanalların bildirimlerini durdurabiliyordu.
 - Panel yeniden başlarken yarım kalan ağır işler arkada çalışmayı sürdürebiliyordu.
 
 ### İyileştirmeler
 
 - Büyük dosya indirmeleri ve denetim kaydının CSV çıktısı parça parça gönderiliyor; yavaş bir bağlantı panelin belleğini şişirmiyor. Panel servisinin bellek kullanımına üst sınır kondu.
-- Boştaki sunucuda daha az iş yapılıyor: güvenlik taraması yarım saatte bir çalışıyor, bağlı uzak disklerin bekleyen dosyaları her dakika sayılmıyor, yoğun bir sunucuda açık sayfa yokken ölçümler daha seyrek alınıyor.
+- Boştaki sunucuda daha az iş yapılıyor: güvenlik taraması yarım saatte bir çalışıyor, bağlı uzak disklerin bekleyen dosyaları her dakika sayılmıyor, yoğun bir sunucuda açık sayfa yokken ölçümler daha seyrek alınıyor, dakikalık görevlerin kayıtları tek seferde yazılıyor.
 - Yedeğe bakmak için hazırlanan veritabanı kopyaları bir hafta sonra siliniyor.
-- Hata bildirimleri 12 saniye ekranda kalıyor ve metni seçilebiliyor. Klavye kullananlar için "İçeriğe geç" bağlantısı eklendi; sekmeler diğer düğmelerle aynı yükseklikte.
+- Hata bildirimleri 8 saniye ekranda kalıyor ve metni seçilebiliyor. Klavye kullananlar için "İçeriğe geç" bağlantısı eklendi; sekmeler diğer düğmelerle aynı yükseklikte.
+
+- Kurulum belgesine "Panel açılmıyorsa" ve "Bir anahtar ya da parola kaybolduysa" bölümleri eklendi.
 
 ### Değişen davranış
 
+- Ayarlar'daki "Güvenlik" sekmesinin adı "Giriş güvenliği", sunucu servislerindeki "Güncellemeler" sekmesinin adı "Paket güncellemeleri" oldu; menüdeki "Güvenlik" ve ayarlardaki "Güncellemeler" ile karışmıyor.
 - Yeni uygulama penceresinde "Kök klasör" alanı "Gelişmiş ayarlar" bölümüne taşındı; uygulamanın ayarlar sayfasında da aynı bölümde.
 - Arşivden çıkarılan dosyaların sahibi artık arşivdeki hesap değil; gerekirse dosya yöneticisinden değiştirin.
 - Güvenlik ayarlarında sunucuda elle yapılan bir değişikliğin ana sayfadaki uyarıya yansıması yarım saati bulabilir; "Yenile" hemen günceller.

@@ -4,7 +4,7 @@ vi.mock('#lib/server/notify/events.js', () => ({ fire: vi.fn() }));
 
 import { createDb, runMigrations } from './db/index.js';
 import { CUT_SHORT, dbLedger, scheduleStates } from './schedule-ledger.js';
-import { schedule, startScheduler, stopScheduler, tick } from './scheduler.js';
+import { flushLight, schedule, startScheduler, stopScheduler, tick } from './scheduler.js';
 import { fire } from '#lib/server/notify/events.js';
 
 const settle = () => new Promise((r) => setTimeout(r, 5));
@@ -28,6 +28,25 @@ describe('scheduled runs on record', () => {
 		expect(rows.good).toMatchObject({ status: 'ok', runs: 2, failures: 0, error: null });
 		expect(rows.bad).toMatchObject({ status: 'failed', runs: 2, failures: 2, error: 'disk full' });
 		expect(rows.good.finishedAt).not.toBeNull();
+	});
+
+	// review (whole-project analysis): every small task of every minute wrote twice on its own
+	it('writes the runs of light tasks together, a moment later', async () => {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		const ledger = dbLedger(db);
+		const together = vi.spyOn(ledger, 'together');
+		startScheduler(undefined, ledger);
+		schedule('a', '* * * * *', () => Promise.resolve(), { light: true });
+		schedule('b', '* * * * *', () => Promise.reject(new Error('no')), { light: true });
+		tick(new Date('2026-12-19T10:00:00Z'));
+		await settle();
+		expect(scheduleStates(db)).toEqual([]);
+		flushLight();
+		expect(together).toHaveBeenCalledTimes(1);
+		const rows = Object.fromEntries(scheduleStates(db).map((r) => [r.task, r]));
+		expect(rows.a).toMatchObject({ status: 'ok', runs: 1 });
+		expect(rows.b).toMatchObject({ status: 'failed', failures: 1, error: 'no' });
 	});
 
 	it('repeats a run cut short when that is safe, reports it otherwise', async () => {

@@ -1,5 +1,6 @@
 // One entry point for the services/system pages: the root agent, or (only when
 // ATC_E2E_FAKE_STATS=1, set by the Playwright web server) deterministic in-memory fakes.
+import { fake } from '#lib/server/fake.js';
 import { agent } from '#lib/server/agent/client.js';
 import { streamOp } from '#lib/server/agent/stream.js';
 import { agentReady } from '#lib/server/monitor.js';
@@ -27,8 +28,6 @@ export const APT_JOB = 'apt.upgrade';
 
 /** Runs after an apt upgrade finished (ok or not): the alert rules re-read the update summary. */
 export const updateHooks: { finished: (() => void | Promise<void>)[] } = { finished: [] };
-
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
 export { agentReady };
 export type ServiceRow = OpResult<'service.list'>['services'][number];

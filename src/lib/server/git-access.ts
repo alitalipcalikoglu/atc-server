@@ -1,9 +1,8 @@
 // How an app's repository is reached. One picked from an account is read over HTTPS with the
 // account's token, so nothing is added to the repository; any other address uses the app's SSH deploy
-// key. The token opens every repository of the account, so it never comes near the app: the panel's
-// own user fetches into a mirror under /srv/atc-git that the app account can only read, with no git
+// key. The token opens every repository of the account, so it never comes near the app: a user
+// of its own (GIT_USER) fetches into a mirror under /srv/atc-git that the app account can only read, with no git
 // configuration but its own, and the app clones and pulls from that mirror.
-import { userInfo } from 'node:os';
 import { appSource, setAppSource, type AppRow, type AppSource } from '#lib/server/apps.js';
 import type { Db } from '#lib/server/db/index.js';
 import type { AgentLike, StepRunner } from '#lib/server/deploy.js';
@@ -12,6 +11,7 @@ import { readyForLfs } from '#lib/server/git-fetch.js';
 import { gitUser } from '#lib/server/git-host.js';
 import { deleteDeployKey } from '#lib/server/github.js';
 import { log } from '#lib/server/log.js';
+import { GIT_USER } from '#lib/shared/agent/ops.js';
 
 export const MIRRORS_DIR = '/srv/atc-git';
 /** The mirror of a site; a dot never occurs in an app's id. */
@@ -45,7 +45,7 @@ export function accountAccess(source: AppSource, db?: Db): GitAccess | null {
 		url: `${ref.baseUrl}/${source.repo}.git`,
 		base: ref.baseUrl,
 		submodules: source.submodules === true,
-		user: userInfo().username,
+		user: GIT_USER,
 		env: {
 			GIT_TERMINAL_PROMPT: '0',
 			// a .gitconfig in an app's directory could send the token elsewhere or run a hook
@@ -133,7 +133,7 @@ mv gitconfig.new gitconfig
 
 /**
  * $1 = owner/name, $2 = branch, $3 = address of the server. The files come from the repository's own
- * server, whatever its .lfsconfig says: the panel's user does not call addresses a commit names.
+ * server, whatever its .lfsconfig says: the Git user does not call addresses a commit names.
  */
 export const MIRROR_LFS_SCRIPT = `
 umask 027
@@ -157,7 +157,15 @@ export async function syncMirror(
 ): Promise<Record<string, string>> {
 	const dir = mirrorDir(row.id);
 	await agent.call('fs.mkdir', { path: dir });
-	// setgid: what the panel user writes here stays readable for the app's group, and only for it
+	// a mirror made before 1.55 belongs to the panel's account: handed over once, group and all
+	const st = await agent.call('fs.stat', { path: `${dir}/repo.git` }).catch(() => null);
+	if (st && st.user !== access.user)
+		await agent.call(
+			'fs.chown',
+			{ path: dir, user: access.user, group: row.user, recursive: true },
+			{ timeoutMs: 600_000 }
+		);
+	// setgid: what the Git user writes here stays readable for the app's group, and only for it
 	await agent.call('fs.chown', { path: dir, user: access.user, group: row.user, recursive: false });
 	await agent.call('fs.chmod', { path: dir, mode: 0o2750, recursive: false });
 	const run = runnerFor(access.user, dir);

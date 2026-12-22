@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { parseConfig } from './config.js';
 
@@ -38,6 +39,18 @@ describe('parseConfig', () => {
 		expect(c.PORT).toBe(4000);
 	});
 
+	// review (whole-project analysis): one stray variable would have shown made-up data on a live server
+	it('refuses the stand-ins of the E2E runs in production, and only one place asks for them', () => {
+		const env = { NODE_ENV: 'production', APP_KEY: KEY, DATA_DIR: '/data' };
+		expect(() => parseConfig({ ...env, ATC_E2E_FAKE_STATS: '1' })).toThrow(/ATC_E2E_FAKE_STATS/);
+		expect(() => parseConfig({ ATC_E2E_FAKE_STATS: '1' })).not.toThrow();
+		const readers = execFileSync(
+			'grep',
+			['-rlE', String.raw`process\.env\.ATC_E2E_FAKE_STATS === `, 'src', '--exclude=*.spec.ts'],
+			{ encoding: 'utf8' }
+		);
+		expect(readers.trim().split('\n')).toEqual(['src/lib/server/fake.ts']);
+	});
 	it('requires APP_KEY in production', () => {
 		expect(() => parseConfig({ NODE_ENV: 'production' })).toThrow(/APP_KEY/);
 	});

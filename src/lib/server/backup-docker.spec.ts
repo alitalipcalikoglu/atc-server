@@ -6,7 +6,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DockerContainer, OpResult } from '#lib/shared/agent/ops.js';
 
 type Detail = OpResult<'docker.container.inspect'>;
-import { DUMP_SCRIPT, dockerSources, dumpStdin, engineOf } from './backup-docker.js';
+import {
+	DUMP_SCRIPT,
+	dockerSources,
+	dumpStdin,
+	engineOf,
+	parseDockerSources
+} from './backup-docker.js';
 
 const container = (
 	name: string,
@@ -224,5 +230,14 @@ describe('which login dumps a MySQL or MariaDB', () => {
 		expect(run({ ...env, MYSQL_RANDOM_ROOT_PASSWORD: '1' })).toMatch(
 			/^pw -uwp .*--databases blog$/
 		);
+	});
+});
+
+// review (whole-project analysis): what a backup knew about Docker was used without a look
+describe('parseDockerSources', () => {
+	it('keeps what reads, leaves out one damaged entry and refuses no list at all', () => {
+		const good = { kind: 'stack', name: 'shop', volumes: [], databases: [], later: 'field' };
+		expect(parseDockerSources(JSON.stringify([good, { kind: 'stack' }, null]))).toEqual([good]);
+		expect(() => parseDockerSources('{}')).toThrow();
 	});
 });

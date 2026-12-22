@@ -155,3 +155,13 @@ export async function plainGit(dialog: Locator): Promise<void> {
 	const plain = dialog.getByRole('radio', { name: 'Git deposu' });
 	if ((await plain.count()) > 0) await plain.check();
 }
+
+/** Closes the messages in the corner, as a user does when one lies over what is wanted next. */
+export async function closeToasts(page: Page): Promise<void> {
+	const toasts = page.locator('[data-sonner-toast]');
+	await expect(async () => {
+		for (const close of await toasts.locator('[data-close-button]').all())
+			await close.click({ timeout: 1000 }).catch(() => undefined);
+		await expect(toasts).toHaveCount(0, { timeout: 500 });
+	}).toPass({ timeout: 10_000 });
+}

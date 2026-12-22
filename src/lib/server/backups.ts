@@ -2,6 +2,7 @@
 // every chosen repository (backup-repos.ts), retention per tag group and a weekly check. Runs are
 // recorded in `backup_run`. All of it happens in background jobs without a time limit; the agent runs
 // restic as a low-priority worker. Under ATC_E2E_FAKE_STATS=1 backup-fake.ts stands in for the agent.
+import { fake } from '#lib/server/fake.js';
 import { z } from 'zod';
 import { SENSITIVE_PATHS } from '#lib/shared/sensitive-paths.js';
 import { MANIFEST_TAG, manifestFile, manifestText } from '#lib/backup-manifest.js';
@@ -101,7 +102,6 @@ export type BackupRunRow = typeof backupRun.$inferSelect;
 import type { AgentLike } from '#lib/server/agent/client.js';
 export type { AgentLike };
 
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 export const DEFAULT_PLAN: BackupPlan = settingSchemas.backup_plan.parse({});
 /** Where whole copies of SQLite files in use lie while a backup reads them, at their own paths. */
 export const SQLITE_COPIES = () => `${config.DATA_DIR}/backup/sqlite`;

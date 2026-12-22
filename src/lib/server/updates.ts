@@ -1,6 +1,7 @@
 // Self-update: check GitHub releases, start the agent's update runner (install/update.sh as a
 // transient systemd unit), follow its state across the panel restart, list and switch releases.
 // Under ATC_E2E_FAKE_STATS=1 the agent is replaced by an in-memory fake.
+import { fake } from '#lib/server/fake.js';
 import { dailyCron } from '#lib/maintenance.js';
 import { getNightly } from '#lib/server/maintenance-settings.js';
 import { say } from '#lib/server/notify/text.js';
@@ -48,7 +49,6 @@ export const CURRENT_VERSION: string = pkg.version;
 export const DEFAULT_SOURCE: UpdateSource = settingSchemas.update_source.parse({});
 /** 20 releases with their notes; GitHub allows 125,000 characters of notes each. */
 const RELEASES_CAP = 8 * 1024 * 1024;
-const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
 
 // ---- versions ----------------------------------------------------------------------------------
 export function parseVersion(v: string): [number, number, number, string] | null {
