@@ -68,6 +68,7 @@ const NAME = `atc-real-test-${randomBytes(3).toString('hex')}`;
 const STACK = `${NAME}-roll`;
 const INCLUDED = `${NAME}-incl`;
 const IMAGE = `${NAME}-app:1`;
+const TAG = `${NAME}-incl:1`;
 const PORT = randomInt(20_000, 29_000);
 const lines: string[] = [];
 const run = (job: Job) => follow(job, (l) => lines.push(l));
@@ -187,7 +188,7 @@ describe.skipIf(!ready)('a Docker stack restore taken back, on the real engine',
 		for (const v of docker('volume', 'ls', '-q').split('\n'))
 			if (v.includes(NAME)) quietly(() => docker('volume', 'rm', '-f', v));
 		for (const s of [STACK, INCLUDED]) quietly(() => docker('network', 'rm', `${s}_default`));
-		quietly(() => docker('rmi', '-f', IMAGE, `${NAME}-old`, `${NAME}-new`));
+		quietly(() => docker('rmi', '-f', IMAGE, TAG, `${NAME}-old`, `${NAME}-new`));
 		if (base) rmSync(base, { recursive: true, force: true });
 		quietly(() => db?.$client.close());
 	});
@@ -229,11 +230,15 @@ describe.skipIf(!ready)('a Docker stack restore taken back, on the real engine',
 	// review: the image of a service from an `include`d file is not in the stack's own file, so
 	// nothing was changed there, nothing was checked, and it started on the tag's new image
 	it('leaves a running stack alone when an included service cannot be pinned', async () => {
-		docker('tag', oldImage, IMAGE);
-		const web = `services:\n  web:\n    image: ${IMAGE}\n`;
+		// an image of a registry: Docker's older image store gives one built here no digest, and
+		// without a digest there is no pin
+		docker('tag', 'busybox:1.36', TAG);
+		const pulled = docker('inspect', '-f', '{{.Id}}', 'busybox:1.36');
+		const runs = `    image: ${TAG}\n    command: sleep 3600\n    stop_grace_period: 1s\n`;
+		const web = `services:\n  web:\n${runs}`;
 		await createStack(INCLUDED, web);
 		const { dir } = getStack(INCLUDED);
-		writeFileSync(`${dir}/part.yaml`, `services:\n  part:\n    image: ${IMAGE}\n`);
+		writeFileSync(`${dir}/part.yaml`, `services:\n  part:\n${runs}`);
 		await updateStack(getStack(INCLUDED), `include:\n  - part.yaml\n${web}`);
 		await run(stackJob(getStack(INCLUDED), 'up'));
 		await run(
@@ -256,18 +261,16 @@ describe.skipIf(!ready)('a Docker stack restore taken back, on the real engine',
 		const part = `${INCLUDED}-part-1`;
 		const before = docker('inspect', '-f', '{{.Id}}', part);
 
-		docker('tag', newImage, IMAGE);
+		docker('tag', newImage, TAG);
 		await expect(restore()).rejects.toThrow('part');
 		// nothing was stopped for it
 		expect(docker('inspect', '-f', '{{.Id}} {{.State.Status}}', part)).toBe(`${before} running`);
 
 		// the tag names the image of the backup: that is what starts, so the restore goes through
-		docker('tag', oldImage, IMAGE);
+		docker('tag', 'busybox:1.36', TAG);
 		await restore();
 		expect(docker('inspect', '-f', '{{.Id}}', part)).not.toBe(before);
-		expect(docker('inspect', '-f', '{{.Image}} {{.State.Status}}', part)).toBe(
-			`${oldImage} running`
-		);
+		expect(docker('inspect', '-f', '{{.Image}} {{.State.Status}}', part)).toBe(`${pulled} running`);
 		expect(existsSync(`${dir}/.atc-pin-check.yaml`)).toBe(false);
 	}, 900_000);
 });
