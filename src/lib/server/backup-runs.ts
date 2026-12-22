@@ -1,0 +1,366 @@
+// The record of backup, check and restore runs, the line each repository keeps, and what a finished
+// run says about itself. Part of backups.ts, which everything imports.
+import type { BackupRunRow } from '#lib/server/backups.js';
+import type { DockerSource } from '#lib/server/backup-docker.js';
+import { type AgentLike } from '#lib/server/agent/client.js';
+import { backupHooks, PANEL_COPY, agentOf } from '#lib/server/backup-selection.js';
+import { backupRun } from '#lib/server/db/schema.js';
+import { desc, notInArray, and, ne, eq, or, isNull } from 'drizzle-orm';
+import { dirname } from 'node:path';
+import { formatBytes } from '#lib/format.js';
+import { getMaintenance } from '#lib/server/maintenance-settings.js';
+import { log } from '#lib/server/log.js';
+import { mkdirSync, rmSync, chmodSync } from 'node:fs';
+import { partsOfSet, filesOfSetParts } from '#lib/server/backup-sets.js';
+import { type BackupRepo, listRepos } from '#lib/server/backup-repos.js';
+import { type Db, getDb } from '#lib/server/db/index.js';
+import { type RunError, PARTIAL_TAG } from '#lib/backups.js';
+
+// ---- runs --------------------------------------------------------------------------------------
+/** Deletes every run record except the newest `keep` (the maintenance setting unless given). */
+export function pruneRuns(db: Db = getDb(), keep = getMaintenance(db).backupRuns): number {
+	const newest = db
+		.select({ id: backupRun.id })
+		.from(backupRun)
+		.orderBy(desc(backupRun.startedAt), desc(backupRun.id))
+		.limit(keep);
+	return db.delete(backupRun).where(notInArray(backupRun.id, newest)).run().changes;
+}
+/** How many run records "clear history" would remove right now. */
+export function countClearableRuns(db: Db = getDb()): number {
+	return db
+		.select({ id: backupRun.id })
+		.from(backupRun)
+		.where(
+			and(
+				ne(backupRun.status, 'running'),
+				notInArray(
+					backupRun.id,
+					db
+						.select({ id: backupRun.id })
+						.from(backupRun)
+						.where(and(eq(backupRun.kind, 'restore'), eq(backupRun.status, 'ok')))
+				)
+			)
+		)
+		.all().length;
+}
+
+/**
+ * Empties the run history except what is still needed: running jobs and successful restores (their
+ * directories are listed on the snapshots tab and removed from there).
+ */
+export function clearRuns(db: Db = getDb()): number {
+	return db
+		.delete(backupRun)
+		.where(
+			and(
+				ne(backupRun.status, 'running'),
+				notInArray(
+					backupRun.id,
+					db
+						.select({ id: backupRun.id })
+						.from(backupRun)
+						.where(and(eq(backupRun.kind, 'restore'), eq(backupRun.status, 'ok')))
+				)
+			)
+		)
+		.run().changes;
+}
+/** Finished restores whose directory is still on disk, newest first: independent of the run window. */
+export function listRestores(db: Db = getDb()): BackupRunRow[] {
+	return db
+		.select()
+		.from(backupRun)
+		.where(and(eq(backupRun.kind, 'restore'), eq(backupRun.status, 'ok')))
+		.orderBy(desc(backupRun.startedAt), desc(backupRun.id))
+		.all();
+}
+export function listRuns(limit = 50, db: Db = getDb()): BackupRunRow[] {
+	return db
+		.select()
+		.from(backupRun)
+		.orderBy(desc(backupRun.startedAt), desc(backupRun.id))
+		.limit(limit)
+		.all();
+}
+export function getRun(id: number, db: Db = getDb()): BackupRunRow | undefined {
+	return db.select().from(backupRun).where(eq(backupRun.id, id)).get();
+}
+/**
+ * The newest run of a kind, of one repository when `repoId` is given. One the user stopped is left
+ * out: it says nothing about the state of the backups.
+ */
+export function lastRun(kind: string, db: Db = getDb(), repoId?: string): BackupRunRow | undefined {
+	return db
+		.select()
+		.from(backupRun)
+		.where(
+			and(
+				eq(backupRun.kind, kind),
+				or(isNull(backupRun.error), ne(backupRun.error, STOPPED)),
+				repoId === undefined ? undefined : eq(backupRun.repoId, repoId)
+			)
+		)
+		.orderBy(desc(backupRun.startedAt), desc(backupRun.id))
+		.limit(1)
+		.get();
+}
+/**
+ * The newest whole backup of the plan (one-stack backups before a store update aside), of one
+ * repository when given. History from before whole backups were written down: its file run.
+ */
+export function lastBackup(db: Db = getDb(), repoId?: string): BackupRunRow | undefined {
+	return lastRun('backup', db, repoId) ?? lastRun('files', db, repoId);
+}
+/** Runs that were cut off by a restart of the panel: their end will never be written otherwise. */
+export function closeInterruptedRuns(db: Db = getDb(), now = new Date()): number {
+	return db
+		.update(backupRun)
+		.set({ status: 'failed', error: INTERRUPTED, finishedAt: now.toISOString() })
+		.where(eq(backupRun.status, 'running'))
+		.run().changes;
+}
+export function openRun(
+	db: Db,
+	repoId: string,
+	kind: string,
+	trigger: BackupRunRow['trigger'],
+	now: Date,
+	parentId: number | null = null
+): BackupRunRow {
+	return db
+		.insert(backupRun)
+		.values({ repoId, kind, trigger, status: 'running', startedAt: now.toISOString(), parentId })
+		.returning()
+		.get();
+}
+export function closeRun(
+	db: Db,
+	run: BackupRunRow,
+	patch: Partial<Pick<BackupRunRow, 'status' | 'snapshotId' | 'bytes' | 'files' | 'log' | 'error'>>,
+	now: Date
+): BackupRunRow {
+	const row = db
+		.update(backupRun)
+		.set({ ...patch, finishedAt: now.toISOString() })
+		.where(eq(backupRun.id, run.id))
+		.returning()
+		.get();
+	for (const fn of backupHooks.finished) {
+		try {
+			fn(row);
+		} catch (e) {
+			log.error({ err: e }, 'backup hook failed');
+		}
+	}
+	return row;
+}
+/** Errors the panel writes itself; the labels are in backup-labels.ts. */
+const INTERRUPTED: RunError = 'interrupted';
+export const STOPPED: RunError = 'stopped';
+export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * The consistent SQLite copy restic reads instead of the live file. It is made in small steps with
+ * pauses: copying a large database in one go would stop the panel until it is done.
+ */
+export async function snapshotPanelDb(db: Db = getDb(), target = PANEL_COPY()): Promise<string> {
+	mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+	rmSync(target, { force: true });
+	await db.$client.backup(target, { progress: () => COPY_PAGES });
+	chmodSync(target, 0o600);
+	return target;
+}
+/** 4 KB pages per step. */
+const COPY_PAGES = 500;
+
+export type Deps = {
+	db?: Db;
+	agent?: AgentLike;
+	now?: () => Date;
+	docker?: (db: Db, only?: string) => Promise<DockerSource[]>;
+	/** Writes the consistent copy of the panel database; returns where. */
+	copyPanel?: (db: Db) => Promise<string>;
+};
+export const depsOf = (deps: Deps) => ({
+	db: deps.db ?? getDb(),
+	a: agentOf(deps),
+	now: deps.now ?? (() => new Date())
+});
+
+/** One operation per repository at a time; the next one waits instead of failing on restic's lock. */
+const queues = new Map<string, Promise<unknown>>();
+/** An operation runs or waits on the repository (a backup, a restore, a check…). */
+export const repoBusy = (id: string): boolean => queues.has(id);
+export async function inTurn<T>(
+	repo: BackupRepo,
+	emit: (line: string) => void,
+	signal: AbortSignal,
+	work: () => Promise<T>
+): Promise<T> {
+	const before = queues.get(repo.id);
+	const run = (async () => {
+		if (before) {
+			emit(`${repo.name}: waiting for the operation that is running on it`);
+			await Promise.race([
+				before,
+				new Promise((done) => signal.addEventListener('abort', done, { once: true }))
+			]);
+		}
+		signal.throwIfAborted();
+		return work();
+	})();
+	const tail = Promise.allSettled([before, run]);
+	queues.set(repo.id, tail);
+	void tail.then(() => {
+		if (queues.get(repo.id) === tail) queues.delete(repo.id);
+	});
+	return run;
+}
+
+/** Runs `work` with a run record that is closed whatever happens. */
+export async function recorded<T>(
+	{
+		db,
+		now,
+		signal,
+		parentId = null
+	}: {
+		db: Db;
+		now: () => Date;
+		signal: AbortSignal;
+		/** The whole backup this part belongs to: a restore takes the parts of one backup together. */
+		parentId?: number | null;
+	},
+	repoId: string,
+	kind: string,
+	trigger: BackupRunRow['trigger'],
+	work: () => Promise<{ result: T; record: Parameters<typeof closeRun>[2] }>
+): Promise<{ result: T; status: BackupRunRow['status'] }> {
+	const run = openRun(db, repoId, kind, trigger, now(), parentId);
+	try {
+		const { result, record } = await work();
+		return { result, status: closeRun(db, run, { status: 'ok', ...record }, now()).status };
+	} catch (e) {
+		closeRun(db, run, { status: 'failed', error: signal.aborted ? STOPPED : message(e) }, now());
+		throw e;
+	}
+}
+
+/**
+ * The snapshots saved by the same whole backup as this file snapshot, as the panel wrote them down;
+ * null when it has none (a backup from before 1.39.0, another server's, a new panel): then the
+ * backup's own list in the repository is read, or the snapshots are matched by their time.
+ */
+export function partsOf(repoId: string, filesId: string, db: Db = getDb()): Set<string> | null {
+	return partsOfSet(repoId, filesId, db);
+}
+
+/** For each snapshot the panel saved as part of a whole backup: that backup's file snapshot. */
+export function filesOfParts(
+	repoId: string,
+	ids: readonly string[],
+	db: Db = getDb()
+): Map<string, string> {
+	return filesOfSetParts(repoId, ids, db);
+}
+
+/** Progress of restic as job lines: every tenth percent once, and what restic itself says. */
+export function progressLines(
+	emit: (line: string) => void
+): (event: string, data: unknown) => void {
+	let last = -1;
+	return (_event, data) => {
+		const p = data as { percent?: number; bytesDone?: number; totalBytes?: number; line?: string };
+		if (typeof p.line === 'string') emit(p.line);
+		else if (typeof p.percent === 'number') {
+			const step = Math.floor(p.percent / 5) * 5;
+			if (step === last) return;
+			last = step;
+			emit(`  ${step}% (${formatBytes(p.bytesDone ?? 0)} / ${formatBytes(p.totalBytes ?? 0)})`);
+		}
+	};
+}
+
+export type Run = {
+	db: Db;
+	a: AgentLike;
+	/** The agent of this server, where the E2E runs have a stand-in for restic only. */
+	host: AgentLike | undefined;
+	now: () => Date;
+	emit: (line: string) => void;
+	signal: AbortSignal;
+	trigger: BackupRunRow['trigger'];
+	docker: DockerSource[];
+	/** A backup of one stack only (before a store update); else everything the plan says. */
+	stack?: string;
+	/** Why the Docker part could not be read; it counts as a failed part in every repository. */
+	dockerError?: string;
+};
+/**
+ * Snapshots of a one-stack backup carry it, so retention keeps them in a group of their own: a
+ * newer partial snapshot never takes the place of the night's full one.
+ */
+export { PARTIAL_TAG };
+/** The copy taken before the chosen apps are stopped, so that little is left to read after it. */
+export const WARM_TAG = 'warm';
+/** Tag of a copy of a database's live files: its dump failed, or the panel has none for it. */
+export const INCONSISTENT_TAG = 'inconsistent';
+export const chosen = (db: Db, ids: readonly string[] | undefined): BackupRepo[] => {
+	const repos = listRepos(db).filter((r) => (ids ? ids.includes(r.id) : r.scheduled));
+	if (repos.length === 0) throw new Error('no backup repository configured');
+	return repos;
+};
+
+/** One part of a backup as it went: when it was taken and whether it is usable. */
+export type BackupPart = {
+	label: string;
+	status: 'ok' | 'warning' | 'failed';
+	startedAt: string;
+	finishedAt: string;
+	/** A copy of a database's live files, without a dump: it may not be consistent. */
+	inconsistent?: boolean;
+};
+/** success: every part saved; partial: some failed; failed: nothing usable was saved. */
+export type BackupOutcome = 'ok' | 'warning' | 'partial' | 'failed';
+/**
+ * ok: every part saved cleanly; warning: every part saved, some with files that could not be read
+ * or a database copied while it ran; partial: some failed; failed: nothing usable was saved.
+ */
+export function backupOutcome(parts: readonly BackupPart[]): BackupOutcome {
+	const failed = parts.filter((p) => p.status === 'failed').length;
+	if (failed === 0) return parts.some((p) => p.status === 'warning') ? 'warning' : 'ok';
+	return failed === parts.length ? 'failed' : 'partial';
+}
+/** The run kind of a backup as a whole: `backup`, or `backup:stack:<name>` for one stack. */
+export const backupKind = (stack?: string): string => (stack ? `backup:stack:${stack}` : 'backup');
+/** First start and last end of the parts: the backup is not one moment but this window. */
+export function partsWindow(
+	parts: readonly Pick<BackupPart, 'startedAt' | 'finishedAt'>[]
+): { from: string; to: string } | null {
+	if (parts.length === 0) return null;
+	const from = parts.map((p) => p.startedAt).sort()[0];
+	const to = parts
+		.map((p) => p.finishedAt)
+		.sort()
+		.at(-1)!;
+	return { from, to };
+}
+/** The summary record's log: one line per part, with its time, then the window. */
+export function partsLog(
+	parts: readonly BackupPart[],
+	retention: string,
+	downtime: string | null = null
+): string {
+	const w = partsWindow(parts);
+	return [
+		...parts.map(
+			(p) =>
+				`${p.status.padEnd(7)} ${p.startedAt} → ${p.finishedAt}  ${p.label}${p.inconsistent ? ' (copy of live database files, may be inconsistent)' : ''}`
+		),
+		...(w ? [`parts taken between ${w.from} and ${w.to}`] : []),
+		...(downtime ? [downtime] : []),
+		retention
+	].join('\n');
+}

@@ -1,0 +1,195 @@
+// What a backup takes: the plan, the folders, the live releases, Docker's sources and the databases
+// that are dumped. Part of backups.ts, which everything imports.
+import * as m from '#lib/paraglide/messages.js';
+import type { OpParams } from '#lib/shared/agent/ops.js';
+import { APPS_DIR } from '#lib/shared/paths.js';
+import { SENSITIVE_PATHS } from '#lib/shared/sensitive-paths.js';
+import { SITES_DIR, listSites } from '#lib/server/sites.js';
+import { STACKS_DIR, listStacks } from '#lib/server/stacks.js';
+import { agent, type AgentLike } from '#lib/server/agent/client.js';
+import { config } from '#lib/server/config.js';
+import { currentSiteRelease } from '#lib/server/site-deploy.js';
+import { dirname } from 'node:path';
+import { fake } from '#lib/server/fake.js';
+import { fakeAgent } from '#lib/server/backup-fake.js';
+import {
+	getRepo,
+	isDefaultRepo,
+	deleteRepo,
+	updateRepo,
+	type BackupRepo,
+	repoExcludes
+} from '#lib/server/backup-repos.js';
+import { isValidCron } from '#lib/server/cron.js';
+import { listApps } from '#lib/server/apps.js';
+import { listContainers, inspectContainer, listVolumes } from '#lib/server/docker.js';
+import { settingSchemas, getSetting, setSetting } from '#lib/server/settings.js';
+import { type BackupPlan, type BackupRunRow, registerSchedules } from '#lib/server/backups.js';
+import { type DatabaseRow, dumpCommand, secretsOf } from '#lib/server/databases.js';
+import { type Db, getDb } from '#lib/server/db/index.js';
+import { type DockerSource, dockerSources } from '#lib/server/backup-docker.js';
+
+export const DEFAULT_PLAN: BackupPlan = settingSchemas.backup_plan.parse({});
+/** Where whole copies of SQLite files in use lie while a backup reads them, at their own paths. */
+export const SQLITE_COPIES = () => `${config.DATA_DIR}/backup/sqlite`;
+export const PANEL_COPY = () => `${config.DATA_DIR}/backup/panel.db`;
+/** Infixes of the folders a restore in place works with (restore-item.ts). */
+export const RESTORING = '.restoring-';
+export const SET_ASIDE = '.before-';
+export const RESTORE_DIR = () => `${config.DATA_DIR}/restores`;
+/** Hooks other modules (notifications) attach to. */
+export const backupHooks: { finished: ((run: BackupRunRow) => void)[] } = { finished: [] };
+
+export const agentOf = (deps: { agent?: AgentLike }) => deps.agent ?? (fake() ? fakeAgent : agent);
+
+// ---- settings ----------------------------------------------------------------------------------
+/** Forgets the connection; what is stored in the repository stays there. */
+export function removeRepo(id: string, db: Db = getDb()): void {
+	const repo = getRepo(id, db);
+	if (repo && isDefaultRepo(repo.spec)) throw new Error(m.backup_error_default_repo());
+	deleteRepo(id, db);
+	registerSchedules(db);
+}
+export function scheduleRepo(id: string, scheduled: boolean, db: Db = getDb()): void {
+	updateRepo(id, { scheduled }, db);
+	registerSchedules(db);
+}
+/** The plan nobody saved yet: at the time answered during the installation, when it is one. */
+export const firstPlan = (asked: string | undefined): BackupPlan =>
+	asked && isValidCron(asked) ? { ...DEFAULT_PLAN, cron: asked.trim() } : DEFAULT_PLAN;
+export function getPlan(db: Db = getDb()): BackupPlan {
+	return getSetting('backup_plan', db) ?? firstPlan(config.BACKUP_CRON);
+}
+export function setPlan(plan: BackupPlan, db: Db = getDb()): void {
+	setSetting('backup_plan', plan, db);
+	registerSchedules(db);
+}
+
+// ---- what gets backed up -----------------------------------------------------------------------
+export function filesSelection(
+	plan: BackupPlan,
+	repos: readonly BackupRepo[] = [],
+	/** Directories of the releases that are live. */
+	live: readonly string[] = []
+): { paths: string[]; exclude: string[] } {
+	const paths = ['/etc/atc-server', '/etc/caddy'];
+	if (plan.includeData) paths.push(config.DATA_DIR);
+	if (plan.includeApps) paths.push(APPS_DIR);
+	if (plan.includeSites) paths.push(SITES_DIR);
+	paths.push(...plan.extraPaths);
+	const exclude = [
+		// the live SQLite file is replaced by the consistent copy under DATA_DIR/backup
+		`${config.DATA_DIR}/panel.db`,
+		`${config.DATA_DIR}/panel.db-*`,
+		`${config.DATA_DIR}/dumps`,
+		`${config.DATA_DIR}/restores`,
+		`${config.DATA_DIR}/restore-view`,
+		// secrets in the clear the panel keeps encrypted and writes again (registry logins)
+		...SENSITIVE_PATHS,
+		// a restore in place is running: what it set aside is not part of the server
+		...[APPS_DIR, SITES_DIR, `${config.DATA_DIR}/stacks`].flatMap((dir) => [
+			`${dir}/*${RESTORING}*`,
+			`${dir}/*${SET_ASIDE}*`
+		]),
+		// of the releases only the live ones; a `!` pattern takes back what an earlier one left out
+		`${APPS_DIR}/*/releases/*`,
+		`${SITES_DIR}/*/releases/*`,
+		...live.map((dir) => `!${dir}`),
+		// after the live releases, or their modules would come along: the last match counts
+		'**/node_modules',
+		'**/.cache',
+		'**/.npm',
+		...repoExcludes(repos),
+		...plan.exclude
+	];
+	return { paths: [...new Set(paths)], exclude };
+}
+
+/** Where the apps, sites and stacks of the file part may keep SQLite files. */
+export function sqliteRoots(
+	plan: BackupPlan,
+	live: readonly string[]
+): Pick<OpParams<'sqlite.copies'>, 'roots' | 'exclude' | 'keep'> {
+	const roots = [
+		...(plan.includeData ? [STACKS_DIR()] : []),
+		...(plan.includeApps ? [APPS_DIR] : []),
+		...(plan.includeSites ? [SITES_DIR] : []),
+		...plan.extraPaths
+	];
+	// `<root>/<id>/releases/<release>`: of each place only the release that is live
+	const releases = [...new Set(live.map((dir) => dirname(dir)))];
+	return {
+		roots: [...new Set(roots)],
+		exclude: [...releases, ...plan.exclude.filter((p) => /^\/[^*?[\]{}]+$/.test(p))],
+		keep: [...live]
+	};
+}
+
+/** The live release of every app and static site. */
+export function liveReleases(db: Db = getDb()): string[] {
+	return [
+		...listApps(db).map((a) => a.currentRelease),
+		...listSites(db).map((s) => (s.kind === 'static' ? currentSiteRelease(s.id, db) : null))
+	].filter((dir) => dir !== null);
+}
+
+/** Containers inspected at once while the sources are read. */
+const INSPECT_PARALLEL = 4;
+
+/**
+ * The stacks and containers of the panel that hold data; none without a running Docker. With
+ * `only`, just that stack and its containers are inspected (a backup before a store update).
+ */
+export async function listDockerSources(db: Db = getDb(), only?: string): Promise<DockerSource[]> {
+	const stacks = listStacks(db).filter((s) => only === undefined || s.name === only);
+	const containers = (await listContainers(true)).filter((c) =>
+		only === undefined
+			? stacks.some((s) => s.name === c.composeProject) || c.labels['atc.kind'] === 'container'
+			: c.composeProject === only
+	);
+	if (stacks.length === 0 && containers.length === 0) return [];
+	const details: (readonly [string, Awaited<ReturnType<typeof inspectContainer>>])[] = [];
+	for (let i = 0; i < containers.length; i += INSPECT_PARALLEL)
+		details.push(
+			...(await Promise.all(
+				containers
+					.slice(i, i + INSPECT_PARALLEL)
+					.map(async (c) => [c.name, await inspectContainer(c.id)] as const)
+			))
+		);
+	return dockerSources(stacks, containers, await listVolumes(), new Map(details));
+}
+
+/** Pruning a repository rewrites its packs: once a week is enough, `forget` runs every time. */
+export const PRUNE_EVERY_MS = 7 * 86_400_000;
+export function pruneDue(db: Db, repoId: string, now: Date): boolean {
+	const last = getSetting('restic_pruned_at', db)?.[repoId];
+	return !last || now.getTime() - Date.parse(last) >= PRUNE_EVERY_MS;
+}
+export function markPruned(db: Db, repoId: string, now: Date): void {
+	setSetting(
+		'restic_pruned_at',
+		{ ...getSetting('restic_pruned_at', db), [repoId]: now.toISOString() },
+		db
+	);
+}
+
+/** The restic stdin command for a managed database dump through `docker exec`. */
+export function databaseStdin(row: DatabaseRow): {
+	command: string[];
+	env: Record<string, string>;
+	filename: string;
+} {
+	const d = dumpCommand(row, secretsOf(row));
+	const env: Record<string, string> = {};
+	for (const kv of d.env) {
+		const i = kv.indexOf('=');
+		env[kv.slice(0, i)] = kv.slice(i + 1);
+	}
+	return {
+		command: ['docker', 'exec', '--env-file', '{envFile}', row.containerName, ...d.cmd],
+		env,
+		filename: `db/${row.id}.${d.ext}`
+	};
+}
+export const dbTag = (id: string) => `db:${id}`;

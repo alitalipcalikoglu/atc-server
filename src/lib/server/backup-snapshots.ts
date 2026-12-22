@@ -1,0 +1,478 @@
+// The snapshots of a repository and what is taken out of them: listing, restoring files, pulling
+// database dumps, forgetting and pruning. Part of backups.ts, which everything imports.
+import * as m from '#lib/paraglide/messages.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
+import type { BackupRepo } from '#lib/server/backup-repos.js';
+import type { BackupRunRow } from '#lib/server/backups.js';
+import { UNLIMITED_MS, AgentError } from '#lib/shared/agent/protocol.js';
+import { agentOf, RESTORE_DIR, databaseStdin } from '#lib/server/backup-selection.js';
+import { and, eq, like, desc } from 'drizzle-orm';
+import { config } from '#lib/server/config.js';
+import { dbDump, backupRun } from '#lib/server/db/schema.js';
+import {
+	filesOfSetParts,
+	forgetSetParts,
+	setStatus,
+	reconcileSets,
+	type SetStatus,
+	setsOfRepo,
+	getSetStatus
+} from '#lib/server/backup-sets.js';
+import { formatBytes } from '#lib/format.js';
+import { getSetting, setSetting } from '#lib/server/settings.js';
+import { hostname } from 'node:os';
+import { onDisk } from '#lib/server/db/durable.js';
+import { partsOfBackup, PartsLost, sameBackup } from '#lib/server/restore-item.js';
+import { rmSync } from 'node:fs';
+import { type Db, getDb } from '#lib/server/db/index.js';
+import {
+	type Deps,
+	listRestores,
+	depsOf,
+	inTurn,
+	recorded,
+	progressLines,
+	message,
+	WARM_TAG
+} from '#lib/server/backup-runs.js';
+import { type DumpRow, type DatabaseRow, DUMPS_DIR, deleteDump } from '#lib/server/databases.js';
+import { type Job, startJob } from '#lib/server/jobs.js';
+import { type ResticSnapshot, resticSnapshot, type ResticPolicy } from '#lib/shared/agent/ops.js';
+import { type SetOf, manifestOf, seriesOf, retentionForget } from '#lib/server/backup-retention.js';
+import { z } from 'zod';
+
+/**
+ * Every snapshot of the repository carrying every tag of `tags`, newest first. Review: the page read
+ * `--latest 200`, which is 200 of each host and path (unbounded with a list of parts per backup)
+ * and came in one answer; now the agent streams them in pages that each fit a frame.
+ */
+export async function listSnapshots(
+	repo: BackupRepo,
+	tags: string[] = [],
+	deps: Deps = {},
+	signal?: AbortSignal
+): Promise<ResticSnapshot[]> {
+	const list = await allSnapshots(repo, agentOf(deps), signal, tags);
+	return list.sort((a, b) => (a.time === b.time ? 0 : a.time < b.time ? 1 : -1));
+}
+
+/** One snapshot by id or prefix, as the repository has it now; null when it has none. */
+export async function findSnapshot(
+	repo: BackupRepo,
+	id: string,
+	deps: Deps = {}
+): Promise<ResticSnapshot | null> {
+	const r = await agentOf(deps).call(
+		'restic.snapshot',
+		{ repo: repo.spec, id },
+		{ timeoutMs: 600_000 }
+	);
+	return r.snapshot;
+}
+
+export const repoStats = (repo: BackupRepo, deps: Deps = {}) =>
+	agentOf(deps).call('restic.stats', { repo: repo.spec }, { timeoutMs: 600_000 });
+
+const shortId = (snapshot: string): string => snapshot.slice(0, 8);
+/** A name of its own for every copy taken out of a snapshot: two never share a file. */
+const copyName = (snapshot: string, at: Date): string =>
+	`${shortId(snapshot)}-${at.toISOString().replace(/[:.]/g, '-')}`;
+
+/** File snapshots that are restored already: snapshot id → its restores, newest first. */
+export function restoredSnapshots(db: Db = getDb()): Map<string, BackupRunRow[]> {
+	return Map.groupBy(
+		listRestores(db).filter((r) => r.snapshotId !== null),
+		(r) => r.snapshotId!
+	);
+}
+/** Dumps taken out of snapshots: short snapshot id → the database's backups, newest first. */
+export function pulledDumps(db: Db = getDb()): Map<string, DumpRow[]> {
+	const idOf = (d: DumpRow) => /\/restic-([0-9a-f]{8})[^/]*$/.exec(d.path)?.[1] ?? '';
+	const rows = db
+		.select()
+		.from(dbDump)
+		.where(and(eq(dbDump.status, 'ok'), like(dbDump.path, '%/restic-%')))
+		.orderBy(desc(dbDump.id))
+		.all();
+	return Map.groupBy(
+		rows.filter((d) => idOf(d) !== ''),
+		idOf
+	);
+}
+
+/**
+ * Restores a file snapshot (optionally only some paths) under DATA_DIR/restores/<snapshot>/. The
+ * restores it replaces go only after the new one is complete.
+ */
+export function restoreFiles(
+	repo: BackupRepo,
+	snapshot: string,
+	include: string[],
+	deps: Deps = {},
+	replaces: BackupRunRow[] = []
+): Job {
+	const { db, a, now } = depsOf(deps);
+	return startJob(
+		'backup.restore',
+		async (emit, signal) => {
+			const target = `${RESTORE_DIR()}/${copyName(snapshot, now())}`;
+			const { result } = await inTurn(repo, emit, signal, () =>
+				recorded({ db, now, signal }, repo.id, 'restore', 'manual', async () => {
+					emit(`restore ${snapshot.slice(0, 8)} → ${target}`);
+					const r = await a.call(
+						'restic.restore',
+						{ repo: repo.spec, snapshot, target, include },
+						{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
+					);
+					return {
+						result: r,
+						record: {
+							snapshotId: snapshot,
+							bytes: r.bytesRestored,
+							files: r.filesRestored,
+							log: target
+						}
+					};
+				})
+			).catch(async (e: unknown) => {
+				// half a restore is of no use and nothing would list it
+				await a
+					.call('fs.delete', { paths: [target], recursive: true }, { timeoutMs: UNLIMITED_MS })
+					.catch(() => undefined);
+				throw e;
+			});
+			emit(`restored ${result.filesRestored} files (${result.bytesRestored} bytes) to ${target}`);
+			for (const old of replaces) emit(`deleted ${await deleteRestore(old, { db, agent: a })}`);
+			return { ...result, target };
+		},
+		{ exclusive: true, cancellable: true }
+	);
+}
+
+/**
+ * Removes a finished restore: its directory under DATA_DIR/restores and the run record. The
+ * snapshot in the repository is untouched, so the same files can be restored again.
+ */
+export async function deleteRestore(run: BackupRunRow, deps: Deps = {}): Promise<string> {
+	const db = deps.db ?? getDb();
+	const dir = run.log?.split('\n')[0] ?? '';
+	if (run.kind !== 'restore' || run.status !== 'ok' || !dir.startsWith(`${RESTORE_DIR()}/`))
+		throw new Error('not a restore directory');
+	// review: only a folder already gone counts as removed; one the disk or the agent kept stays
+	// listed, or its space would look freed while it is still taken
+	await agentOf(deps)
+		.call('fs.delete', { paths: [dir], recursive: true }, { timeoutMs: 600_000 })
+		.catch((e: unknown) => {
+			if (!(e instanceof AgentError && e.code === 'not_found')) throw e;
+		});
+	rmSync(`${config.DATA_DIR}/restore-view/${run.id}.db`, { force: true });
+	db.delete(backupRun).where(eq(backupRun.id, run.id)).run();
+	return dir;
+}
+
+/** Finished restores still on disk: how many and the bytes under DATA_DIR/restores. */
+export async function restoresUsage(
+	deps: Deps = {}
+): Promise<{ count: number; bytes: number; files: number }> {
+	const db = deps.db ?? getDb();
+	const count = listRestores(db).length;
+	if (count === 0) return { count, bytes: 0, files: 0 };
+	const du = await agentOf(deps).call('fs.du', { path: RESTORE_DIR() }, { timeoutMs: 600_000 });
+	return { count, bytes: du.bytes, files: du.files };
+}
+
+/** Removes every finished restore directory and record (Settings › Maintenance). */
+export async function clearRestores(
+	deps: Deps = {}
+): Promise<{ deleted: number; freedBytes: number }> {
+	const db = deps.db ?? getDb();
+	const usage = await restoresUsage(deps).catch(() => ({ count: 0, bytes: 0, files: 0 }));
+	const runs = listRestores(db);
+	let deleted = 0;
+	const kept: string[] = [];
+	for (const run of runs) {
+		try {
+			await deleteRestore(run, deps);
+			deleted += 1;
+		} catch (e) {
+			kept.push(message(e));
+		}
+	}
+	// what is really gone from the disk, not what was there before
+	const after = await restoresUsage(deps).catch(() => null);
+	const freedBytes = after ? Math.max(0, usage.bytes - after.bytes) : 0;
+	if (kept.length)
+		throw new Error(
+			m.maintenance_restores_clear_failed({
+				deleted,
+				failed: kept.length,
+				size: formatBytes(freedBytes),
+				error: kept[0]
+			})
+		);
+	return { deleted, freedBytes };
+}
+
+/** Forgets the given snapshots and prunes the repository, as a job with a `forget` run record. */
+export function forgetSnapshots(repo: BackupRepo, ids: string[], deps: Deps = {}): Job {
+	const { db, a, now } = depsOf(deps);
+	return startJob(
+		'backup.forget',
+		async (emit, signal) => {
+			const { result: removed } = await inTurn(repo, emit, signal, () =>
+				recorded({ db, now, signal }, repo.id, 'forget', 'manual', async () => {
+					// a backup some of whose parts go by hand is no longer whole
+					const touched = new Set(filesOfSetParts(repo.id, ids, db).values());
+					for (const id of ids) touched.delete(id);
+					let n = 0;
+					for (let i = 0; i < ids.length; i += 100) {
+						const chunk = ids.slice(i, i + 100);
+						emit(`restic forget ${chunk.map((s) => s.slice(0, 8)).join(' ')}`);
+						const r = await a.call(
+							'restic.forget-snapshots',
+							{ repo: repo.spec, snapshots: chunk, prune: i + 100 >= ids.length },
+							{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
+						);
+						n += r.removed;
+						// review: let go by hand, they are parts of nothing any more
+						forgetSetParts(repo.id, chunk, db);
+					}
+					for (const filesId of touched) setStatus(repo.id, filesId, 'partial', db);
+					return { result: n, record: { log: `removed ${n} snapshots` } };
+				})
+			);
+			emit(`removed ${removed} snapshots`);
+			return { removed };
+		},
+		{ exclusive: true, cancellable: true }
+	);
+}
+
+/** Every snapshot of a repository: the agent sends them in pages (one answer has a size limit). */
+async function allSnapshots(
+	repo: BackupRepo,
+	a: AgentLike,
+	signal?: AbortSignal,
+	tags: string[] = []
+): Promise<ResticSnapshot[]> {
+	const out: ResticSnapshot[] = [];
+	const page = z.object({ snapshots: z.array(resticSnapshot) });
+	const { count } = await a.call(
+		'restic.snapshot-list',
+		{ repo: repo.spec, tags },
+		{
+			timeoutMs: 600_000,
+			signal,
+			onEvent: (_e, data) => {
+				const p = page.safeParse(data);
+				if (p.success) out.push(...p.data.snapshots);
+			}
+		}
+	);
+	// a page lost on the way would make what it held look let go of
+	if (out.length !== count) throw new Error(`snapshot list incomplete: ${out.length} of ${count}`);
+	return out;
+}
+
+/**
+ * Applies the policy to whole backups: restic would apply it to each group of snapshots with the
+ * same tags, and keep the files of one day and the databases of another. The parts of one backup
+ * are the runs this panel recorded under it, and its list of parts; what no record names is grouped
+ * by its tags, as restic groups it.
+ */
+export async function keepWholeBackups(
+	repo: BackupRepo,
+	policy: ResticPolicy,
+	prune: boolean,
+	{
+		db,
+		a,
+		signal,
+		emit
+	}: { db: Db; a: AgentLike; signal: AbortSignal; emit: (line: string) => void }
+): Promise<{ kept: number; removed: number; pruned: boolean }> {
+	// review: every snapshot of the repository, not the last ones of each path (a list cut short
+	// left parts without their backup, and pending ones unseen)
+	const snapshots = await allSnapshots(repo, a, signal);
+	// parts let go elsewhere (by hand, by another panel) are no parts any more
+	reconcileSets(repo.id, new Set(snapshots.map((s) => s.id)), db);
+	// a run cut short first finishes what it began; weighed again, the policy could keep the rest
+	// of a backup it had let go of in part. restic forgets none of a list with one that is gone:
+	// only those still there are asked for
+	const owed = getSetting('retention_pending', db)?.[repo.id] ?? [];
+	const listed = new Set(snapshots.map((s) => s.id));
+	const left = owed.filter((id) => listed.has(id));
+	const pruneDue = (due: boolean) => {
+		const now = { ...(getSetting('retention_prune_due', db) ?? {}) };
+		if (due) now[repo.id] = true;
+		else delete now[repo.id];
+		setSetting('retention_prune_due', now, db);
+	};
+	const forgetting = async (ids: string[], pruneLast: boolean) => {
+		const pending = getSetting('retention_pending', db) ?? {};
+		setSetting('retention_pending', { ...pending, [repo.id]: ids }, db);
+		// review: the data of what goes stays in the repository until a prune: owed until one ran,
+		// whatever ends the run in between
+		pruneDue(true);
+		// review: on the disk before the first is let go, or a power cut could lose what was begun
+		await onDisk(db);
+		for (let i = 0; i < ids.length; i += 100) {
+			signal.throwIfAborted();
+			const chunk = ids.slice(i, i + 100);
+			emit(`restic forget ${chunk.map((s) => s.slice(0, 8)).join(' ')}`);
+			await a.call(
+				'restic.forget-snapshots',
+				{ repo: repo.spec, snapshots: chunk, prune: pruneLast && i + 100 >= ids.length },
+				{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
+			);
+			forgetSetParts(repo.id, chunk, db);
+			const now = getSetting('retention_pending', db) ?? {};
+			setSetting('retention_pending', { ...now, [repo.id]: ids.slice(i + 100) }, db);
+		}
+		const done = { ...(getSetting('retention_pending', db) ?? {}) };
+		delete done[repo.id];
+		setSetting('retention_pending', done, db);
+	};
+	if (left.length) {
+		emit(`retention: finishing ${left.length} snapshots a run cut short began to let go of`);
+		await forgetting(left, false);
+	}
+	const gone = new Set(left);
+	const mine = snapshots.filter((s) => s.hostname === hostname() && !gone.has(s.id));
+	const byId = new Map(mine.map((s) => [s.id, s]));
+	// the parts of each backup as written down; then the backups' own lists in the repository (read
+	// once, then written down too). A backup without a list (from before 1.45.0) is grouped by tags
+	// as restic does; one whose list is lost is kept whole: its parts are not guessed
+	const setOfPart = new Map<string, string>();
+	const status = new Map<string, SetStatus>();
+	const keep = new Set<string>();
+	let lost = 0;
+	for (const [part, v] of setsOfRepo(repo.id, db))
+		if (byId.has(v.filesId)) {
+			setOfPart.set(part, v.filesId);
+			status.set(v.filesId, v.status);
+		}
+	for (const head of mine.filter((s) => s.tags.includes('files') && !setOfPart.has(s.id))) {
+		signal.throwIfAborted();
+		// a list that cannot be read right now: nothing is let go on a guess, retention waits
+		const parts = await partsOfBackup(mine, head.id, {
+			db,
+			restic: a,
+			a,
+			repo,
+			signal,
+			complete: true
+		}).catch((e: unknown) => {
+			if (e instanceof PartsLost) return 'lost' as const;
+			throw e;
+		});
+		if (parts === 'lost') {
+			lost++;
+			// review: guessed by time, a part of another backup could go with it
+			for (const s of [head, ...sameBackup(mine, head.id)]) keep.add(s.id);
+			emit(`retention: backup ${head.shortId} kept, the list of its parts is missing`);
+			continue;
+		}
+		setOfPart.set(head.id, head.id);
+		if (parts)
+			for (const s of mine)
+				if (parts.has(s.id) && !setOfPart.has(s.id)) setOfPart.set(s.id, head.id);
+		status.set(head.id, getSetStatus(repo.id, head.id, db));
+	}
+	const byShort = new Map([...byId.values()].map((s) => [s.id.slice(0, 16), s.id]));
+	const setOf: SetOf = (s) => {
+		const listed = manifestOf(s);
+		const filesId = listed ? byShort.get(listed.slice(0, 16)) : setOfPart.get(s.id);
+		const head = filesId === undefined ? undefined : byId.get(filesId);
+		if (!head || !head.tags.includes('files')) return null;
+		const outcome = status.get(head.id) ?? null;
+		// review: an outcome not known is not taken for a whole one
+		return {
+			set: head.id,
+			series: seriesOf(head.tags, head.paths),
+			time: head.time,
+			rank: outcome === 'ok' ? 0 : outcome === null ? 1 : 2
+		};
+	};
+	// review: while a backup's list is lost, a snapshot no backup names may be one of its parts
+	// (found by time only, a clock that moved could leave one out): none of them goes on a guess
+	if (lost > 0) {
+		const loose = mine.filter((s) => !s.tags.includes(WARM_TAG) && !setOf(s));
+		for (const s of loose) keep.add(s.id);
+		if (loose.length)
+			emit(`retention: ${loose.length} snapshots no backup names kept while a list is lost`);
+	}
+	const forget = retentionForget(mine, hostname(), setOf, policy, keep);
+	const due = getSetting('retention_prune_due', db)?.[repo.id] === true;
+	if (forget.length) await forgetting(forget, prune);
+	// review: what an earlier run let go of is dropped from the repository too, even with nothing
+	// new to let go of
+	else if (prune && due) {
+		emit('restic prune');
+		await a.call(
+			'restic.forget-snapshots',
+			{ repo: repo.spec, snapshots: [], prune: true },
+			{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
+		);
+	}
+	if (prune && (forget.length > 0 || due)) pruneDue(false);
+	return {
+		kept: mine.length - forget.length,
+		removed: left.length + forget.length,
+		pruned: prune && (forget.length > 0 || due)
+	};
+}
+
+/**
+ * Pulls a database dump out of a snapshot into the dumps folder so the Databases page can restore
+ * it. The dumps it replaces go only after the new one is complete.
+ */
+export function pullDatabaseDump(
+	repo: BackupRepo,
+	row: DatabaseRow,
+	snapshot: string,
+	deps: Deps = {},
+	replaces: DumpRow[] = []
+): Job {
+	const { db, a, now } = depsOf(deps);
+	return startJob(
+		'backup.pull-dump',
+		async (emit, signal) => {
+			const s = databaseStdin(row);
+			const ext = s.filename.slice(s.filename.lastIndexOf('.') + 1);
+			const outFile = `${DUMPS_DIR()}/${row.id}/restic-${copyName(snapshot, now())}.${ext}`;
+			await a.call('fs.mkdir', { path: `${DUMPS_DIR()}/${row.id}` }).catch(() => undefined);
+			const r = await inTurn(repo, emit, signal, () => {
+				emit(`restic dump ${snapshot.slice(0, 8)} ${s.filename} → ${outFile}`);
+				return a.call(
+					'restic.dump',
+					{ repo: repo.spec, snapshot, path: `/${s.filename}`, outFile },
+					{ timeoutMs: UNLIMITED_MS, signal }
+				);
+			}).catch(async (e: unknown) => {
+				// half a dump is of no use and nothing would list it
+				await a.call('fs.delete', { paths: [outFile], recursive: false }).catch(() => undefined);
+				throw e;
+			});
+			const dump = db
+				.insert(dbDump)
+				.values({
+					databaseId: row.id,
+					path: outFile,
+					size: r.bytes,
+					status: 'ok',
+					createdAt: now().toISOString(),
+					finishedAt: now().toISOString()
+				})
+				.returning()
+				.get();
+			emit(`dump ready (${r.bytes} bytes)`);
+			for (const old of replaces) {
+				await deleteDump(old, db, a);
+				emit(`deleted ${old.path}`);
+			}
+			return { dumpId: dump.id, path: outFile, bytes: r.bytes };
+		},
+		{ exclusive: true, cancellable: true }
+	);
+}

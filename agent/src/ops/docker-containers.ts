@@ -1,0 +1,486 @@
+// Containers: list, create, act on, logs, figures and commands inside them. Part of docker.ts, which everything imports.
+import http from 'node:http';
+import type { DockerContainer, OpResult } from '../../../src/lib/shared/agent/ops.ts';
+import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { Writable, type Readable, type Duplex } from 'node:stream';
+import { createGunzip } from 'node:zlib';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { defineOp } from './registry.ts';
+import { ensureNetwork } from './docker-networks.ts';
+import { localImage, sameImage } from './docker-images.ts';
+import { lockResolvers } from '../resource-lock.ts';
+import { mapLimit } from '../../../src/lib/shared/limit.ts';
+import { pipeline } from 'node:stream/promises';
+import { spawn } from 'node:child_process';
+import { stat } from 'node:fs/promises';
+import { type LogRecord, tailJsonLog } from '../json-log.ts';
+import {
+	type RawContainer,
+	toContainer,
+	isImageId,
+	MANAGED_LABEL,
+	json,
+	api,
+	q,
+	DEFAULT_NETWORK,
+	createBody,
+	version,
+	rawRequest,
+	dockerMessage,
+	readAll,
+	LineSplitter,
+	parseMultiplexed,
+	type RawStats,
+	computeStats,
+	DOCKER_BIN
+} from './docker-engine.ts';
+
+// ---- containers --------------------------------------------------------------------------------
+/** The engine lists a bare image id once the name moved to a newer image: show the name again. */
+async function withImage(raw: RawContainer): Promise<DockerContainer> {
+	const c = toContainer(raw);
+	if (!isImageId(raw.Image)) return c;
+	const image = await inspect(raw.Id).then(
+		(d) => d.Config.Image,
+		() => raw.Image
+	);
+	if (isImageId(image)) return c;
+	const now = await localImage(image).catch(() => null);
+	if (!now || now.Id === raw.ImageID) return { ...c, image };
+	// the same image under another id (pulled by digest, as a restore does) is not an update:
+	// compose would not recreate the container for it, and the flag would never go away
+	const ran = raw.ImageID ? await localImage(raw.ImageID).catch(() => null) : null;
+	return { ...c, image, imageUpdate: !ran || !sameImage(ran, now) };
+}
+
+defineOp('docker.containers', async ({ all, managed }) => {
+	const filters = managed ? JSON.stringify({ label: [`${MANAGED_LABEL}=true`] }) : undefined;
+	const list = json<RawContainer[]>(await api('GET', `/containers/json?${q({ all, filters })}`));
+	return { containers: await Promise.all(list.map(withImage)) };
+});
+
+type RawInspect = {
+	Id: string;
+	/** Id of the image the container runs (its tag may have moved on). */
+	Image: string;
+	LogPath?: string;
+	Name: string;
+	Created: string;
+	State: {
+		Status: string;
+		StartedAt?: string;
+		ExitCode?: number;
+		OOMKilled?: boolean;
+		Health?: { Status: string };
+	};
+	Config: {
+		Image: string;
+		Cmd?: string[] | null;
+		Env?: string[];
+		Labels?: Record<string, string>;
+		Tty?: boolean;
+	};
+	HostConfig: {
+		LogConfig?: { Type?: string };
+		RestartPolicy?: { Name?: string };
+		PortBindings?: Record<string, { HostIp?: string; HostPort?: string }[] | null>;
+		Memory?: number;
+		NanoCpus?: number;
+	};
+	Mounts?: { Type: string; Source?: string; Name?: string; Destination: string }[];
+	NetworkSettings?: {
+		Networks?: Record<string, unknown>;
+		Ports?: Record<string, { HostIp: string; HostPort: string }[] | null>;
+	};
+};
+
+/** Json log file of every container (running or not); empty when docker is not available. */
+export async function containerLogFiles(): Promise<{ id: string; path: string }[]> {
+	try {
+		const list = JSON.parse((await api('GET', '/containers/json?all=1')).body) as { Id: string }[];
+		const out: { id: string; path: string }[] = [];
+		for (const c of list) {
+			const d = await inspect(c.Id).catch(() => null);
+			if (d?.LogPath) out.push({ id: d.Id, path: d.LogPath });
+		}
+		return out;
+	} catch {
+		return [];
+	}
+}
+
+/** The json log file of one container, or null when it has none / docker is down. */
+export async function inspectLogPath(id: string): Promise<string | null> {
+	return inspect(id).then(
+		(d) => d.LogPath ?? null,
+		() => null
+	);
+}
+
+async function inspect(id: string): Promise<RawInspect> {
+	return json<RawInspect>(await api('GET', `/containers/${encodeURIComponent(id)}/json`));
+}
+
+// a container named, by short id or by full id is one resource to the agent's lock
+/** null for what Docker says it does not know; any other failure is thrown (Docker not answering). */
+const unlessUnknown = <T>(e: unknown): T | null => {
+	if (e instanceof AgentError && e.code === 'not_found') return null;
+	throw e;
+};
+
+lockResolvers.container = async (ref) => {
+	try {
+		const c = await inspect(ref);
+		return {
+			id: c.Id,
+			name: c.Name.replace(/^\//, ''),
+			project: c.Config.Labels?.['com.docker.compose.project'] ?? null
+		};
+	} catch (e) {
+		return unlessUnknown(e);
+	}
+};
+
+lockResolvers.image = async (ref) => {
+	try {
+		const i = json<{ Id: string; RepoTags?: string[] | null }>(
+			await api('GET', `/images/${encodeURIComponent(ref)}/json`, undefined, 10_000)
+		);
+		return { id: i.Id, tags: i.RepoTags ?? [] };
+	} catch (e) {
+		return unlessUnknown(e);
+	}
+};
+
+defineOp('docker.container.inspect', async ({ id }) => {
+	const c = await inspect(id);
+	const image = await localImage(c.Image).catch(() => null);
+	const ports: OpResult<'docker.container.inspect'>['ports'] = [];
+	// a stopped container has no live bindings: the ones it is set up with are what it opens on start
+	const live = c.NetworkSettings?.Ports ?? {};
+	const bindings = Object.keys(live).length ? live : (c.HostConfig?.PortBindings ?? {});
+	for (const [key, binds] of Object.entries(bindings)) {
+		const [cp, proto] = key.split('/');
+		if (!binds?.length)
+			ports.push({ ip: null, host: null, container: Number(cp), proto: proto ?? 'tcp' });
+		for (const b of binds ?? [])
+			ports.push({
+				ip: b.HostIp || null,
+				host: Number(b.HostPort) || null,
+				container: Number(cp),
+				proto: proto ?? 'tcp'
+			});
+	}
+	return {
+		id: c.Id.slice(0, 12),
+		name: c.Name.replace(/^\//, ''),
+		image: c.Config.Image,
+		state: c.State.Status,
+		status: c.State.Status,
+		created: c.Created,
+		startedAt:
+			c.State.StartedAt && !c.State.StartedAt.startsWith('0001') ? c.State.StartedAt : null,
+		exitCode: c.State.ExitCode ?? null,
+		oomKilled: c.State.OOMKilled === true,
+		restartPolicy: c.HostConfig.RestartPolicy?.Name || 'no',
+		env: c.Config.Env ?? [],
+		imageEnv: image?.Config?.Env ?? [],
+		cmd:
+			JSON.stringify(c.Config.Cmd ?? []) === JSON.stringify(image?.Config?.Cmd ?? [])
+				? []
+				: (c.Config.Cmd ?? []),
+		labels: c.Config.Labels ?? {},
+		ports,
+		mounts: (c.Mounts ?? []).map((m) => ({
+			type: m.Type,
+			// a volume's Source is its directory on disk; its name is what a form can mount again
+			source: (m.Type === 'volume' ? m.Name : undefined) ?? m.Source ?? '',
+			destination: m.Destination
+		})),
+		networks: Object.keys(c.NetworkSettings?.Networks ?? {}),
+		memoryBytes: c.HostConfig.Memory ?? 0,
+		nanoCpus: c.HostConfig.NanoCpus ?? 0,
+		tty: Boolean(c.Config.Tty),
+		health: c.State.Health?.Status ?? null,
+		imageId: c.Image,
+		imageDigests: (image?.RepoDigests ?? []).filter((d) => /@sha256:[a-f0-9]{64}$/.test(d))
+	};
+});
+
+defineOp('docker.container.action', async ({ id, action, timeoutSec }) => {
+	const cid = encodeURIComponent(id);
+	if (action === 'remove')
+		await api('DELETE', `/containers/${cid}?${q({ v: false, force: true })}`, undefined, 120_000);
+	else if (action === 'kill') await api('POST', `/containers/${cid}/kill`);
+	else {
+		const r = await api(
+			'POST',
+			`/containers/${cid}/${action}?${q({ t: timeoutSec })}`,
+			undefined,
+			(timeoutSec + 30) * 1000
+		).catch((e: unknown) => {
+			// 304: already in that state
+			if (e instanceof AgentError && e.detail && (e.detail as { status?: number }).status === 304)
+				return null;
+			throw e;
+		});
+		void r;
+	}
+	return { ok: true as const };
+});
+
+defineOp('docker.container.rename', async ({ id, name }) => {
+	await api('POST', `/containers/${encodeURIComponent(id)}/rename?${q({ name })}`);
+	return { ok: true as const };
+});
+
+defineOp('docker.container.create', async (p) => {
+	if (p.network === undefined || p.network === DEFAULT_NETWORK)
+		await ensureNetwork(DEFAULT_NETWORK);
+	const r = json<{ Id: string }>(
+		await api('POST', `/containers/create?${q({ name: p.name })}`, createBody(p), 120_000)
+	);
+	// one by one: creating a container on several networks at once needs API 1.44
+	try {
+		for (const name of p.extraNetworks ?? [])
+			await api('POST', `/networks/${encodeURIComponent(name)}/connect`, { Container: r.Id });
+	} catch (e) {
+		// not started yet: leave no half-connected container behind under this name
+		await api('DELETE', `/containers/${r.Id}?force=true`).catch(() => undefined);
+		throw e;
+	}
+	if (p.start)
+		try {
+			await api('POST', `/containers/${r.Id}/start`, undefined, 120_000);
+		} catch (e) {
+			// it never ran (a port taken, a bad mount): no stopped container is left under this name,
+			// so the same create can be tried again; its volumes stay
+			await api('DELETE', `/containers/${r.Id}?force=true`).catch(() => undefined);
+			throw e;
+		}
+	return { ok: true as const, id: r.Id.slice(0, 12) };
+});
+
+// ---- logs / stats ------------------------------------------------------------------------------
+async function logStream(id: string, query: Record<string, string | number | boolean | undefined>) {
+	const [v, ins] = await Promise.all([version(), inspect(id)]);
+	const res = await rawRequest(
+		'GET',
+		`/v${v}/containers/${encodeURIComponent(id)}/logs?${q({ stdout: true, stderr: true, ...query })}`,
+		{ timeoutMs: 0 }
+	);
+	if ((res.statusCode ?? 0) >= 400)
+		throw new AgentError('exec_failed', dockerMessage(await readAll(res)) ?? 'logs failed');
+	return { res, tty: Boolean(ins.Config.Tty) };
+}
+
+/** Feeds a log response into onLine, handling both framings. */
+async function consumeLogs(
+	res: http.IncomingMessage,
+	tty: boolean,
+	onLine: (stream: 'out' | 'err', line: string) => void
+): Promise<void> {
+	const splitter = new LineSplitter();
+	let rest: Buffer = Buffer.alloc(0);
+	for await (const chunk of res) {
+		const b = chunk as Buffer;
+		if (tty) {
+			splitter.push({ stream: 'out', data: b }, onLine);
+			continue;
+		}
+		const parsed = parseMultiplexed(Buffer.concat([rest, b]));
+		rest = Buffer.from(parsed.rest);
+		for (const f of parsed.frames) splitter.push(f, onLine);
+	}
+	splitter.flush(onLine);
+}
+
+/** The last lines straight from the log file; null for a log driver that keeps none. The engine's own
+ * `tail` never answers for a log that was truncated (see json-log.ts). */
+async function fileTail(id: string, count: number): Promise<LogRecord[] | null> {
+	const c = await inspect(id);
+	return c.LogPath && c.HostConfig.LogConfig?.Type === 'json-file'
+		? tailJsonLog(c.LogPath, count)
+		: null;
+}
+
+defineOp('docker.logs', async ({ id, tail, since }) => {
+	const own = await fileTail(id, tail);
+	if (own) {
+		const from = (since ?? 0) * 1000;
+		return {
+			lines: own
+				.filter((r) => !from || Date.parse(r.time) >= from)
+				.map(({ stream, line }) => ({ stream, line }))
+		};
+	}
+	const { res, tty } = await logStream(id, { tail, since });
+	const lines: { stream: 'out' | 'err'; line: string }[] = [];
+	await consumeLogs(res, tty, (stream, line) => {
+		if (lines.length < 5000) lines.push({ stream, line });
+	});
+	return { lines };
+});
+
+defineOp('docker.logs.follow', async ({ id, tail }, ctx) => {
+	// the engine only follows; the lines before that moment come from the file
+	const own = await fileTail(id, 1);
+	const { res, tty } = await logStream(id, { follow: true, tail: own ? 0 : tail });
+	const opened = Date.now();
+	const abort = () => res.destroy();
+	ctx.signal.addEventListener('abort', abort, { once: true });
+	try {
+		for (const r of (own && (await fileTail(id, tail))) ?? [])
+			if (!(Date.parse(r.time) > opened))
+				ctx.emit('log', { stream: r.stream, line: r.line, at: r.time });
+		await consumeLogs(res, tty, (stream, line) =>
+			ctx.emit('log', { stream, line, at: new Date().toISOString() })
+		);
+	} catch (e) {
+		if (!ctx.signal.aborted) throw e;
+	} finally {
+		ctx.signal.removeEventListener('abort', abort);
+	}
+	return { ended: true as const };
+});
+
+const STATS_PARALLEL = 4;
+
+defineOp('docker.stats', async ({ ids }) => {
+	const running =
+		ids ?? json<RawContainer[]>(await api('GET', '/containers/json')).map((c) => c.Id.slice(0, 12));
+	// each one-shot stats call makes the engine read the container's cgroup for a moment; a few at a
+	// time keep that flat however many containers run
+	const stats = await mapLimit(running, STATS_PARALLEL, async (id) => {
+		try {
+			const s = json<RawStats>(
+				await api(
+					'GET',
+					`/containers/${encodeURIComponent(id)}/stats?${q({ stream: false, 'one-shot': true })}`,
+					undefined,
+					15_000
+				)
+			);
+			return { id, ...computeStats(s) };
+		} catch {
+			return null;
+		}
+	});
+	return { stats: stats.filter((s): s is NonNullable<typeof s> => s !== null) };
+});
+
+/** The file into `to`, unpacked `layers` times on the way. */
+const feed = (file: string, layers: number, to: Writable): Promise<void> =>
+	pipeline([
+		createReadStream(file),
+		...Array.from({ length: layers }, () => createGunzip()),
+		to
+	] as [Readable, ...Duplex[], Writable]);
+const MAX_GZIP_LAYERS = 3;
+
+/** How many times a file is gzipped (0 = not at all); read to its end, so a cut-off one is refused. */
+export async function gzipLayers(file: string): Promise<number> {
+	let layers = 0;
+	for (; layers < MAX_GZIP_LAYERS; layers++) {
+		let head = Buffer.alloc(0);
+		const first = new Writable({
+			write(chunk: Buffer, _enc, done) {
+				head = Buffer.concat([head, chunk]).subarray(0, 2);
+				done(head.length === 2 ? new Error('enough') : null);
+			}
+		});
+		await feed(file, layers, first).catch((e: Error) => {
+			if (e.message !== 'enough') throw damaged(e);
+		});
+		if (head[0] !== 0x1f || head[1] !== 0x8b) break;
+	}
+	if (layers > 0)
+		await feed(file, layers, new Writable({ write: (_chunk, _enc, done) => done() })).catch(
+			(e: Error) => {
+				throw damaged(e);
+			}
+		);
+	return layers;
+}
+const damaged = (e: Error) =>
+	new AgentError('bad_request', `the compressed file is damaged: ${e.message}`);
+
+// ---- exec (dumps / restores) -------------------------------------------------------------------
+defineOp('docker.exec', async ({ id, cmd, env, stdoutFile, stdinFile, gunzip, timeoutMs }, ctx) => {
+	const layers = stdinFile && gunzip ? await gzipLayers(stdinFile) : 0;
+	const args = ['exec', '-i', ...env.flatMap((e) => ['-e', e]), id, ...cmd];
+	return new Promise((resolve, reject) => {
+		const child = spawn(DOCKER_BIN, args, {
+			env: { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', HOME: '/root' },
+			stdio: [stdinFile ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+			detached: true
+		});
+		const stdout = child.stdout!;
+		const stderr = child.stderr!;
+		let bytes = 0;
+		let settled = false;
+		const finish = (fn: () => void) => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timer);
+			fn();
+		};
+		const kill = () => {
+			if (child.pid) {
+				try {
+					process.kill(-child.pid, 'SIGTERM');
+				} catch {
+					/* gone */
+				}
+			}
+		};
+		const timer = setTimeout(() => {
+			kill();
+			finish(() => reject(new AgentError('timeout', 'docker exec timed out')));
+		}, timeoutMs);
+		ctx.signal.addEventListener('abort', kill, { once: true });
+		if (stdinFile && child.stdin) {
+			// a command that ends before it has read everything tells why itself
+			child.stdin.on('error', () => undefined);
+			feed(stdinFile, layers, child.stdin).catch((e: NodeJS.ErrnoException) => {
+				if (e.code !== 'EPIPE' && e.code !== 'ERR_STREAM_PREMATURE_CLOSE')
+					finish(() => reject(new AgentError('exec_failed', `stdin: ${e.message}`)));
+			});
+		}
+		if (stdoutFile) {
+			const out = createWriteStream(stdoutFile, { mode: 0o600 });
+			out.on('error', (e) =>
+				finish(() => reject(new AgentError('exec_failed', `stdout: ${e.message}`)))
+			);
+			stdout.on('data', (c: Buffer) => (bytes += c.length));
+			stdout.pipe(out);
+		} else {
+			let buf = '';
+			stdout.setEncoding('utf8');
+			stdout.on('data', (c: string) => {
+				bytes += Buffer.byteLength(c);
+				buf += c;
+				let nl: number;
+				while ((nl = buf.indexOf('\n')) >= 0) {
+					ctx.emit('log', { stream: 'out', line: buf.slice(0, nl) });
+					buf = buf.slice(nl + 1);
+				}
+			});
+		}
+		let errTail = '';
+		stderr.setEncoding('utf8');
+		stderr.on('data', (c: string) => {
+			errTail = (errTail + c).slice(-4000);
+			for (const line of c.split('\n')) if (line) ctx.emit('log', { stream: 'err', line });
+		});
+		child.on('error', (e) =>
+			finish(() => reject(new AgentError('exec_failed', `docker exec: ${e.message}`)))
+		);
+		child.on('close', (code) => {
+			const done = () => finish(() => resolve({ ok: true as const, exitCode: code ?? -1, bytes }));
+			if (stdoutFile) void stat(stdoutFile).then(done, done);
+			else done();
+			void errTail;
+		});
+	});
+});

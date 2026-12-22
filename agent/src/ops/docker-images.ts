@@ -1,0 +1,370 @@
+// Images, volumes and cleaning up; what registries say about an image. Part of docker.ts, which everything imports.
+import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
+import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { defineOp } from './registry.ts';
+import { engineAuth, saveAccounts, accountFor, registryOf } from '../registry-accounts.ts';
+import { existsSync } from 'node:fs';
+import { readConfig, checkLogin, registryConfig, registryDigest } from '../registry-config.ts';
+import { throwIfCancelled } from '../cancel.ts';
+import {
+	version,
+	rawRequest,
+	q,
+	dockerMessage,
+	readAll,
+	json,
+	api,
+	type RawContainer,
+	withTimeout
+} from './docker-engine.ts';
+
+/** What the engine's pull takes: the repository, and the tag or the digest. */
+export function pullRef(image: string): { fromImage: string; tag: string } {
+	const [named = image, digest] = image.split('@');
+	const i = named.lastIndexOf(':');
+	const hasTag = i > named.lastIndexOf('/');
+	const fromImage = hasTag ? named.slice(0, i) : named;
+	return { fromImage, tag: digest ?? (hasTag ? named.slice(i + 1) : 'latest') };
+}
+
+// ---- images / volumes / prune ------------------------------------------------------------------
+defineOp('docker.image.pull', async ({ image }, ctx) => {
+	const { fromImage, tag } = pullRef(image);
+	const v = await version();
+	const res = await rawRequest('POST', `/v${v}/images/create?${q({ fromImage, tag })}`, {
+		timeoutMs: 30 * 60_000,
+		headers: await engineAuth(image)
+	});
+	if ((res.statusCode ?? 0) >= 400)
+		throw new AgentError('exec_failed', dockerMessage(await readAll(res)) ?? 'pull failed');
+	const abort = () => res.destroy();
+	ctx.signal.addEventListener('abort', abort, { once: true });
+	let buf = '';
+	let error: string | null = null;
+	res.setEncoding('utf8');
+	for await (const chunk of res) {
+		buf += chunk as string;
+		let nl: number;
+		while ((nl = buf.indexOf('\n')) >= 0) {
+			const line = buf.slice(0, nl).trim();
+			buf = buf.slice(nl + 1);
+			if (!line) continue;
+			try {
+				const j = JSON.parse(line) as {
+					status?: string;
+					id?: string;
+					progressDetail?: { current?: number; total?: number };
+					error?: string;
+				};
+				if (j.error) error = j.error;
+				else
+					ctx.emit('progress', {
+						status: j.status ?? '',
+						id: j.id,
+						current: j.progressDetail?.current,
+						total: j.progressDetail?.total
+					});
+			} catch {
+				/* partial */
+			}
+		}
+	}
+	ctx.signal.removeEventListener('abort', abort);
+	if (ctx.signal.aborted) throw new AgentError('cancelled', 'pull cancelled');
+	if (error) throw new AgentError('exec_failed', error);
+	return { ok: true as const, image: `${fromImage}:${tag}` };
+});
+
+defineOp('docker.images', async () => {
+	const list = json<
+		{
+			Id: string;
+			RepoTags?: string[] | null;
+			RepoDigests?: string[] | null;
+			Size: number;
+			Created: number;
+		}[]
+	>(await api('GET', '/images/json'));
+	return {
+		images: list.map((i) => {
+			const tags = (i.RepoTags ?? []).filter((t) => t !== '<none>:<none>');
+			return {
+				id: i.Id.replace(/^sha256:/, '').slice(0, 12),
+				tags,
+				digests: i.RepoDigests ?? [],
+				size: i.Size,
+				created: new Date(i.Created * 1000).toISOString(),
+				dangling: tags.length === 0
+			};
+		})
+	};
+});
+
+defineOp('docker.image.remove', async ({ id }) => {
+	await api(
+		'DELETE',
+		`/images/${encodeURIComponent(id)}?${q({ force: false })}`,
+		undefined,
+		120_000
+	);
+	return { ok: true as const };
+});
+
+defineOp('docker.volumes', async () => {
+	const r = json<{
+		Volumes?:
+			| {
+					Name: string;
+					Driver: string;
+					Mountpoint: string;
+					CreatedAt?: string;
+					Labels?: Record<string, string> | null;
+			  }[]
+			| null;
+	}>(await api('GET', '/volumes'));
+	// the list call already carries each container's mounts: no inspect per container
+	const used = new Set<string>();
+	for (const c of json<RawContainer[]>(await api('GET', `/containers/json?${q({ all: true })}`)))
+		for (const m of c.Mounts ?? []) if (m.Type === 'volume' && m.Name) used.add(m.Name);
+	return {
+		volumes: (r.Volumes ?? []).map((v) => ({
+			name: v.Name,
+			driver: v.Driver,
+			mountpoint: v.Mountpoint,
+			created: v.CreatedAt ?? null,
+			labels: v.Labels ?? {},
+			inUse: used.has(v.Name)
+		}))
+	};
+});
+
+defineOp('docker.volume.remove', async ({ name }) => {
+	await api('DELETE', `/volumes/${encodeURIComponent(name)}`, undefined, 120_000);
+	return { ok: true as const };
+});
+
+defineOp('docker.volume.create', async ({ name }) => {
+	const r = json<{ Name: string }>(
+		await api('POST', '/volumes/create', { Name: name, Driver: 'local' }, 60_000)
+	);
+	return { ok: true as const, name: r.Name };
+});
+
+type HubTagRow = { name: string; last_updated?: string | null };
+
+/** One page of a repository's tags, newest first. A busy repository pushes `latest` off the page
+ * (nginx has it around 84th), so it is looked up on its own and added at the end. */
+export async function hubTags(
+	repo: string,
+	limit: number,
+	get: (url: string) => Promise<Response>
+): Promise<{ name: string; updatedAt: string | null }[]> {
+	const base = `https://hub.docker.com/v2/repositories/${repo}/tags`;
+	const r = await get(`${base}?page_size=${limit}&ordering=last_updated`);
+	if (!r.ok)
+		throw new AgentError(
+			r.status === 404 ? 'not_found' : 'exec_failed',
+			`Docker Hub tags: HTTP ${r.status}`
+		);
+	const rows = ((await r.json()) as { results?: HubTagRow[] }).results ?? [];
+	if (rows.length >= limit && !rows.some((t) => t.name === 'latest')) {
+		// optional: a repository may have no `latest`, and the list is useful without it
+		const one = await get(`${base}/latest`).catch(() => null);
+		if (one?.ok) rows.push((await one.json()) as HubTagRow);
+	}
+	return rows.map((t) => ({ name: t.name, updatedAt: t.last_updated ?? null }));
+}
+
+defineOp('docker.image.tags', async ({ name, limit }) => {
+	// Docker Hub's public API (the engine has no remote tag listing); "nginx" lives under "library"
+	const repo = (name.includes('/') ? name : `library/${name}`)
+		.split('/')
+		.map(encodeURIComponent)
+		.join('/');
+	const signal = withTimeout(20_000);
+	return { tags: await hubTags(repo, limit, (url) => fetch(url, { signal })) };
+});
+
+type RawImage = {
+	Id: string;
+	Created?: string;
+	RootFS?: { Layers?: string[] | null };
+	RepoDigests?: string[] | null;
+	Architecture?: string;
+	Config?: Parameters<typeof readConfig>[0] & { Env?: string[] | null };
+};
+/** Two image ids of the same content: built at the same moment from the same layers. */
+export const sameImage = (a: Omit<RawImage, 'Id'>, b: Omit<RawImage, 'Id'>): boolean =>
+	!!a.Created &&
+	a.Created === b.Created &&
+	!!a.RootFS?.Layers?.length &&
+	JSON.stringify(a.RootFS.Layers) === JSON.stringify(b.RootFS?.Layers);
+
+export const localImage = async (ref: string): Promise<RawImage> =>
+	json<RawImage>(
+		await api('GET', `/images/${ref.split('/').map(encodeURIComponent).join('/')}/json`)
+	);
+
+/**
+ * Registries send a layer's address as a redirect to their storage, so redirects are followed;
+ * fetch drops the authorization header when one leads to another server.
+ */
+const registryFetch =
+	(signal: AbortSignal) =>
+	(url: string, headers: Record<string, string>, method?: 'GET' | 'HEAD'): Promise<Response> =>
+		fetch(url, { headers, method, signal });
+
+defineOp('docker.registries.set', async ({ accounts }) => {
+	await saveAccounts(accounts);
+	return { ok: true as const };
+});
+
+defineOp('docker.registry.check', async (login) => {
+	await checkLogin(login, registryFetch(withTimeout(20_000)));
+	return { ok: true as const };
+});
+
+defineOp('docker.image.config', async ({ image, local: here }) => {
+	if (here) {
+		const local = await localImage(image);
+		return {
+			supported: true,
+			architectures: local.Architecture ? [local.Architecture] : [],
+			...readConfig(local.Config),
+			env: local.Config?.Env ?? []
+		};
+	}
+	const arch = process.arch === 'x64' ? 'amd64' : process.arch;
+	const signal = withTimeout(20_000);
+	try {
+		return await registryConfig(
+			image,
+			arch,
+			registryFetch(signal),
+			await accountFor(registryOf(image))
+		);
+	} catch (e) {
+		// private or unlisted registry, no network: an image that is already here still answers
+		const local = await localImage(image).catch(() => null);
+		if (!local) throw e;
+		return {
+			supported: true,
+			architectures: local.Architecture ? [local.Architecture] : [],
+			...readConfig(local.Config)
+		};
+	}
+});
+
+/**
+ * For each image: the digest it has here (from the pull) and the one its registry gives for the tag
+ * now; `update` when they differ. One image at a time, each with its own timeout: a slow or missing
+ * registry costs that image only.
+ */
+defineOp('docker.image.updates', async ({ images }) => {
+	const out: OpResult<'docker.image.updates'>['images'] = [];
+	for (const image of images) {
+		throwIfCancelled();
+		const local = await localImage(image).catch(() => null);
+		const here = (local?.RepoDigests ?? [])
+			.map((d) => d.split('@')[1] ?? '')
+			.filter((d) => /^sha256:[a-f0-9]{64}$/.test(d));
+		let remote: string | null = null;
+		let error: string | null = null;
+		try {
+			const signal = withTimeout(15_000);
+			remote = await registryDigest(
+				image,
+				registryFetch(signal),
+				await accountFor(registryOf(image))
+			);
+		} catch (e) {
+			error = e instanceof Error ? e.message.slice(0, 200) : 'failed';
+		}
+		out.push({
+			image,
+			local: here[0] ?? null,
+			remote,
+			update: remote !== null && here.length > 0 && !here.includes(remote),
+			error
+		});
+	}
+	return { images: out };
+});
+
+defineOp('docker.image.search', async ({ term, limit }) => {
+	type Raw = { name: string; description: string; star_count: number; is_official: boolean };
+	const list = json<Raw[]>(await api('GET', `/images/search?${q({ term, limit: String(limit) })}`));
+	return {
+		images: list.map((r) => ({
+			name: r.name,
+			description: r.description ?? '',
+			stars: r.star_count ?? 0,
+			official: r.is_official ?? false
+		}))
+	};
+});
+
+/** Unnamed volumes holding a PostgreSQL cluster: what a container left there may be the only copy. */
+async function forgottenClusters(): Promise<string[]> {
+	const list = json<{ Volumes?: { Name: string; Mountpoint: string }[] | null }>(
+		await api('GET', `/volumes?${q({ filters: JSON.stringify({ dangling: ['true'] }) })}`)
+	);
+	const out: string[] = [];
+	for (const v of list.Volumes ?? [])
+		if (/^[a-f0-9]{64}$/.test(v.Name) && existsSync(`${v.Mountpoint}/PG_VERSION`)) out.push(v.Name);
+	return out;
+}
+
+/** Volume cleanup that leaves some alone: the engine's own has no filter by name. */
+async function pruneVolumesBut(kept: readonly string[]) {
+	const usage = json<{
+		Volumes?: { Name: string; UsageData?: { Size: number; RefCount: number } | null }[] | null;
+	}>(await api('GET', '/system/df?type=volume', undefined, 120_000));
+	let reclaimedBytes = 0;
+	let deleted = 0;
+	for (const v of usage.Volumes ?? []) {
+		if (v.UsageData?.RefCount !== 0 || kept.includes(v.Name)) continue;
+		// taken by a container meanwhile: refused by the engine, and rightly so
+		const gone = await api('DELETE', `/volumes/${encodeURIComponent(v.Name)}`).then(
+			() => true,
+			() => false
+		);
+		if (!gone) continue;
+		deleted++;
+		reclaimedBytes += Math.max(0, v.UsageData.Size);
+	}
+	return { ok: true as const, reclaimedBytes, deleted };
+}
+
+defineOp('docker.prune', async ({ what }) => {
+	if (what === 'volumes') {
+		const kept = await forgottenClusters();
+		if (kept.length) return { ...(await pruneVolumesBut(kept)), kept: kept.length };
+	}
+	const paths = {
+		// the panel's databases stay: one that is stopped is not one that is not needed
+		containers: `/containers/prune?${q({ filters: JSON.stringify({ 'label!': ['atc.database'] }) })}`,
+		images: `/images/prune?${q({ filters: JSON.stringify({ dangling: ['true'] }) })}`,
+		unusedImages: `/images/prune?${q({ filters: JSON.stringify({ dangling: ['false'] }) })}`,
+		volumes: `/volumes/prune?${q({ filters: JSON.stringify({ all: ['true'] }) })}`,
+		buildCache: '/build/prune',
+		networks: '/networks/prune'
+	} as const;
+	const r = json<{
+		SpaceReclaimed?: number;
+		ContainersDeleted?: unknown[] | null;
+		ImagesDeleted?: unknown[] | null;
+		VolumesDeleted?: unknown[] | null;
+		NetworksDeleted?: unknown[] | null;
+		CachesDeleted?: unknown[] | null;
+	}>(await api('POST', paths[what], undefined, 600_000));
+	const deleted = (
+		r.ContainersDeleted ??
+		r.ImagesDeleted ??
+		r.VolumesDeleted ??
+		r.NetworksDeleted ??
+		r.CachesDeleted ??
+		[]
+	).length;
+	return { ok: true as const, reclaimedBytes: r.SpaceReclaimed ?? 0, deleted };
+});

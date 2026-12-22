@@ -1,0 +1,257 @@
+// What the agent can be asked about files, SQLite copies and app folders. Part of ops.ts, which everything imports.
+import { z } from 'zod';
+import {
+	nonNeg,
+	absPath,
+	fsEntry,
+	unixName,
+	FS_LIST_MAX,
+	FS_REALPATH_MAX,
+	DOWNLOAD_WINDOW_MAX
+} from './schemas.ts';
+import { SORT_KEYS } from '../../fs-sort.ts';
+import { UPLOAD_CHUNK_CHARS } from '../protocol.ts';
+
+export const filesOps = {
+	// ---- files (root) ----------------------------------------------------------------------------
+	'fs.list': {
+		/**
+		 * One page of a directory, in the given order: sorted by name the agent stats only the page,
+		 * so a directory of a million files costs a name list, not a million `lstat`s.
+		 */
+		params: z
+			.object({
+				path: absPath,
+				hidden: z.boolean().default(true),
+				/** Name ascending, the whole directory up to FS_LIST_MAX when left out. */
+				sort: z.enum(SORT_KEYS).optional(),
+				order: z.enum(['asc', 'desc']).optional(),
+				offset: z.number().int().min(0).optional(),
+				limit: z.number().int().min(1).max(FS_LIST_MAX).optional()
+			})
+			.strict(),
+		result: z.object({
+			path: z.string(),
+			total: nonNeg,
+			entries: z.array(fsEntry),
+			/**
+			 * False for a directory past FS_SORT_MAX entries (see FS_SORT_MAX): paged in the
+			 * order it is stored on disk, whatever `sort` asked. Left out means sorted.
+			 */
+			sorted: z.boolean().optional()
+		})
+	},
+	/** `id`: `dev:ino`, what the path is (a restore's undo removes only the folder it made). */
+	'fs.stat': {
+		params: z.object({ path: absPath }).strict(),
+		result: fsEntry.extend({ id: z.string().optional() })
+	},
+	/**
+	 * Where each path is on disk: symbolic links followed; a path that does not exist yet is its
+	 * nearest existing parent's real path plus the rest. The panel's path claims compare these.
+	 */
+	'fs.realpath': {
+		params: z.object({ paths: z.array(absPath).min(1).max(FS_REALPATH_MAX) }).strict(),
+		result: z.object({ paths: z.array(z.string()) })
+	},
+	'fs.read': {
+		params: z
+			.object({
+				path: absPath,
+				maxBytes: z
+					.number()
+					.int()
+					.min(1)
+					.max(8 * 1024 * 1024)
+					.default(2 * 1024 * 1024)
+			})
+			.strict(),
+		result: z.object({
+			path: z.string(),
+			size: nonNeg,
+			mtime: z.string(),
+			/** What fs.write's `expectedVersion` takes (an agent before 1.44.0 sends none). */
+			version: z.string().optional(),
+			content: z.string(),
+			encoding: z.enum(['utf8', 'base64']),
+			truncated: z.boolean(),
+			binary: z.boolean()
+		})
+	},
+	'fs.write': {
+		// Atomic: temp file + rename. `expectedMtime` detects a concurrent external edit; `createOnly` refuses to overwrite.
+		params: z
+			.object({
+				path: absPath,
+				content: z.string().max(8 * 1024 * 1024),
+				encoding: z.enum(['utf8', 'base64']).default('utf8'),
+				mode: z.number().int().min(0).max(0o7777).optional(),
+				createOnly: z.boolean().default(false),
+				expectedMtime: z.string().optional(),
+				/** `version` of the file as it was read (fs.read): a save over a changed file is refused. */
+				expectedVersion: z.string().max(80).optional()
+			})
+			.strict(),
+		result: z.object({
+			ok: z.literal(true),
+			size: nonNeg,
+			mtime: z.string(),
+			version: z.string().optional()
+		})
+	},
+	'fs.mkdir': {
+		params: z
+			.object({ path: absPath, mode: z.number().int().min(0).max(0o7777).optional() })
+			.strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'fs.rename': {
+		params: z
+			.object({ from: absPath, to: absPath, overwrite: z.boolean().default(false) })
+			.strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'fs.transfer': {
+		// Job: streams `progress` { bytes, total }. Copies or moves to any disk; `to` is the new full path.
+		params: z.object({ from: absPath, to: absPath, move: z.boolean() }).strict(),
+		result: z.object({ ok: z.literal(true), bytes: nonNeg, files: nonNeg })
+	},
+	'fs.delete': {
+		params: z
+			.object({ paths: z.array(absPath).min(1).max(1000), recursive: z.boolean().default(false) })
+			.strict(),
+		result: z.object({ ok: z.literal(true), deleted: nonNeg })
+	},
+	'fs.chmod': {
+		params: z
+			.object({
+				path: absPath,
+				mode: z.number().int().min(0).max(0o7777),
+				recursive: z.boolean().default(false)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'fs.chown': {
+		params: z
+			.object({
+				path: absPath,
+				user: z.string().max(64),
+				group: z.string().max(64).optional(),
+				recursive: z.boolean().default(false)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'fs.strayLinks': {
+		// Symbolic links below a folder that lead out of it, or to a name in `hidden` inside it.
+		params: z
+			.object({ path: absPath, hidden: z.array(z.string().min(1).max(64)).max(20).default([]) })
+			.strict(),
+		result: z.object({
+			links: z.array(z.object({ path: z.string(), target: z.string() })).max(20)
+		})
+	},
+	'sqlite.copies': {
+		// Clears `target` and puts a whole copy of every SQLite file under `roots` there, at its own
+		// absolute path below it. A file that could not be copied comes back with the reason.
+		params: z
+			.object({
+				roots: z.array(absPath).max(2000),
+				exclude: z.array(absPath).max(2000),
+				/** Folders under an excluded one that count all the same: the live release. */
+				keep: z.array(absPath).max(2000).default([]),
+				target: absPath
+			})
+			.strict(),
+		result: z.object({
+			files: z.array(z.object({ path: z.string(), bytes: nonNeg, error: z.string().optional() }))
+		})
+	},
+	'sqlite.putBack': {
+		// The other way round: every file under `from` takes the place of the one under `to`.
+		params: z.object({ from: absPath, to: absPath }).strict(),
+		result: z.object({ files: z.array(z.string()) })
+	},
+	'apps.secure': {
+		// Gives an app's folder to root (sticky) so that its account changes its own files only.
+		params: z.object({ dir: absPath, user: unixName }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'fs.download': {
+		// Streams `log` events { chunk: base64 } (256 KiB each): the whole file, or `length` bytes
+		// from `offset`. The panel asks piece by piece, as fast as the browser takes them: sent whole,
+		// a big file waited in the panel's memory for a slow reader (review).
+		params: z
+			.object({
+				path: absPath,
+				offset: nonNeg.default(0),
+				length: z.number().int().min(1).max(DOWNLOAD_WINDOW_MAX).optional()
+			})
+			.strict(),
+		/** `size` and `sha256` are of what was sent; `total` is the size of the file. */
+		result: z.object({ size: nonNeg, sha256: z.string(), total: nonNeg })
+	},
+	'fs.uploadBegin': {
+		params: z
+			.object({
+				path: absPath,
+				size: nonNeg,
+				mode: z.number().int().min(0).max(0o7777).optional(),
+				overwrite: z.boolean().default(false)
+			})
+			.strict(),
+		result: z.object({ uploadId: z.string() })
+	},
+	'fs.uploadChunk': {
+		params: z
+			.object({ uploadId: z.string().min(1).max(64), data: z.string().max(UPLOAD_CHUNK_CHARS) })
+			.strict(),
+		result: z.object({ received: nonNeg })
+	},
+	'fs.uploadEnd': {
+		params: z
+			.object({ uploadId: z.string().min(1).max(64), abort: z.boolean().default(false) })
+			.strict(),
+		result: z.object({ ok: z.literal(true), size: nonNeg })
+	},
+	'fs.extract': {
+		// Job: streams `progress` { entries } and `log` { line }. Zip-slip safe; expansion cap max(2 GB, 100 × archive size).
+		params: z
+			.object({ archive: absPath, dest: absPath, stripTop: z.boolean().default(false) })
+			.strict(),
+		result: z.object({ ok: z.literal(true), entries: nonNeg, bytes: nonNeg })
+	},
+	'fs.compress': {
+		params: z
+			.object({
+				paths: z.array(absPath).min(1).max(1000),
+				archive: absPath,
+				format: z.enum(['zip', 'tar.gz'])
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), size: nonNeg })
+	},
+	'fs.du': {
+		/** `files: false` skips the file count (a second walk of the tree); `files` is then 0. */
+		params: z.object({ path: absPath, files: z.boolean().optional() }).strict(),
+		result: z.object({ bytes: nonNeg, files: nonNeg })
+	},
+	'fs.search': {
+		params: z
+			.object({
+				path: absPath,
+				query: z.string().min(1).max(200),
+				limit: z.number().int().min(1).max(1000).default(200)
+			})
+			.strict(),
+		result: z.object({
+			matches: z.array(
+				z.object({ path: z.string(), type: z.enum(['file', 'dir', 'symlink', 'other']) })
+			),
+			truncated: z.boolean(),
+			/** Folders that could not be read, or the walk ended in an error: matches may be missing. */
+			incomplete: z.boolean().default(false)
+		})
+	}
+} as const;

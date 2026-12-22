@@ -1,0 +1,362 @@
+// What the agent can be asked about Docker. Part of ops.ts, which everything imports.
+import { z } from 'zod';
+import {
+	nonNeg,
+	absPath,
+	dockerId,
+	registryAccount,
+	dockerName,
+	dockerPort,
+	dockerContainer,
+	dockerNetwork
+} from './schemas.ts';
+import { UNLIMITED_MS } from '../protocol.ts';
+
+export const dockerOps = {
+	// ---- docker (Engine API over /var/run/docker.sock; root-only, never exposed to users) ---------
+	'docker.status': {
+		params: z.object({}).strict(),
+		result: z.object({
+			installed: z.boolean(),
+			running: z.boolean(),
+			version: z.string().nullable(),
+			apiVersion: z.string().nullable(),
+			containers: z.object({ total: nonNeg, running: nonNeg }),
+			images: nonNeg
+		})
+	},
+	'docker.install': {
+		// Job: official Docker apt repository (docs.docker.com/engine/install/ubuntu), streams `log` lines.
+		params: z.object({}).strict(),
+		result: z.object({ ok: z.literal(true), version: z.string().nullable() })
+	},
+	'docker.containers': {
+		params: z
+			.object({ all: z.boolean().default(true), managed: z.boolean().default(false) })
+			.strict(),
+		result: z.object({ containers: z.array(dockerContainer) })
+	},
+	'docker.container.inspect': {
+		params: z.object({ id: dockerId }).strict(),
+		result: z.object({
+			id: z.string(),
+			name: z.string(),
+			image: z.string(),
+			state: z.string(),
+			status: z.string(),
+			created: z.string(),
+			startedAt: z.string().nullable(),
+			exitCode: nonNeg.nullable(),
+			/** The kernel ended it because memory ran out. */
+			oomKilled: z.boolean().optional(),
+			restartPolicy: z.string(),
+			env: z.array(z.string()),
+			/** Environment defaults of the image the container was created from. */
+			imageEnv: z.array(z.string()),
+			/** Command set on the container itself; empty when it runs the image's default. */
+			cmd: z.array(z.string()),
+			labels: z.record(z.string(), z.string()),
+			ports: z.array(dockerPort),
+			mounts: z.array(z.object({ type: z.string(), source: z.string(), destination: z.string() })),
+			networks: z.array(z.string()),
+			/** Limits of the container; 0 or absent: none. */
+			memoryBytes: nonNeg.optional(),
+			nanoCpus: nonNeg.optional(),
+			tty: z.boolean(),
+			health: z.string().nullable(),
+			/** Id of the image the container runs, and its `repo@sha256:…` digests (none: built here). */
+			imageId: z.string().optional(),
+			imageDigests: z.array(z.string()).optional()
+		})
+	},
+	'docker.container.action': {
+		params: z
+			.object({
+				id: dockerId,
+				action: z.enum(['start', 'stop', 'restart', 'kill', 'remove']),
+				timeoutSec: z.number().int().min(1).max(600).default(10)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'docker.container.rename': {
+		params: z.object({ id: dockerId, name: dockerName }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'docker.container.create': {
+		// Panel-managed containers: loopback-only port bindings, atc.managed label, unless-stopped.
+		params: z
+			.object({
+				name: dockerName,
+				image: z.string().min(1).max(200),
+				env: z.record(z.string().max(128), z.string().max(8192)).default({}),
+				cmd: z.array(z.string().max(8192)).max(50).optional(),
+				labels: z.record(z.string().max(128), z.string().max(512)).default({}),
+				ports: z
+					.array(
+						z.object({
+							container: z.number().int().min(1).max(65535),
+							host: z.number().int().min(1).max(65535),
+							proto: z.enum(['tcp', 'udp']).default('tcp')
+						})
+					)
+					.max(20)
+					.default([]),
+				volumes: z
+					.array(z.object({ name: dockerName, path: absPath }))
+					.max(20)
+					.default([]),
+				binds: z
+					.array(
+						z.object({ source: absPath, target: absPath, readOnly: z.boolean().default(false) })
+					)
+					.max(20)
+					.default([]),
+				network: dockerName.optional(),
+				/** Joined after `network`, before the container starts. */
+				extraNetworks: z.array(dockerName).max(50).optional(),
+				restartPolicy: z
+					.enum(['no', 'always', 'unless-stopped', 'on-failure'])
+					.default('unless-stopped'),
+				memoryBytes: nonNeg.optional(),
+				nanoCpus: nonNeg.optional(),
+				nofile: z.number().int().min(1024).max(1_048_576).optional(),
+				healthcheck: z
+					.object({
+						test: z.array(z.string()).min(1).max(20),
+						intervalSec: z.number().int().min(1).max(3600).default(10),
+						retries: z.number().int().min(1).max(20).default(5)
+					})
+					.optional(),
+				start: z.boolean().default(true)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), id: z.string() })
+	},
+	'docker.image.pull': {
+		// Job: streams `progress` { status, id?, current?, total? } from the engine.
+		params: z.object({ image: z.string().min(1).max(200) }).strict(),
+		result: z.object({ ok: z.literal(true), image: z.string() })
+	},
+	'docker.images': {
+		params: z.object({}).strict(),
+		result: z.object({
+			images: z.array(
+				z.object({
+					id: z.string(),
+					tags: z.array(z.string()),
+					/** `repo@sha256:…` references. */
+					digests: z.array(z.string()).optional(),
+					size: nonNeg,
+					created: z.string(),
+					dangling: z.boolean()
+				})
+			)
+		})
+	},
+	'docker.image.remove': {
+		// Removes one image by (short) id or reference; refuses while a container uses it.
+		params: z.object({ id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,199}$/) }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'docker.volumes': {
+		params: z.object({}).strict(),
+		result: z.object({
+			volumes: z.array(
+				z.object({
+					name: z.string(),
+					driver: z.string(),
+					mountpoint: z.string(),
+					created: z.string().nullable(),
+					labels: z.record(z.string(), z.string()),
+					inUse: z.boolean()
+				})
+			)
+		})
+	},
+	'docker.volume.remove': {
+		params: z.object({ name: dockerName }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'docker.volume.create': {
+		params: z.object({ name: dockerName }).strict(),
+		result: z.object({ ok: z.literal(true), name: z.string() })
+	},
+	'docker.networks': {
+		/** `containers: false` skips the per-network inspect; `containers` of each network is then empty. */
+		params: z.object({ containers: z.boolean().default(true) }).strict(),
+		result: z.object({ networks: z.array(dockerNetwork) })
+	},
+	'docker.network.create': {
+		// A user-defined bridge; `internal` networks have no route to the outside.
+		params: z.object({ name: dockerName, internal: z.boolean().default(false) }).strict(),
+		result: z.object({ ok: z.literal(true), id: z.string() })
+	},
+	'docker.network.remove': {
+		// The built-in networks (bridge, host, none) and the panel's `atc` bridge are refused.
+		params: z.object({ name: dockerName }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'docker.network.update': {
+		// Docker cannot change a network in place: the empty network is removed and created again
+		// under the same name with the new settings. Refused while a container is attached.
+		params: z
+			.object({ name: dockerName, newName: dockerName.optional(), internal: z.boolean() })
+			.strict(),
+		result: z.object({ ok: z.literal(true), id: z.string() })
+	},
+	'docker.image.tags': {
+		// Docker Hub tags of one repository, newest first; "nginx" means library/nginx.
+		params: z
+			.object({ name: z.string().min(1).max(200), limit: nonNeg.max(100).default(50) })
+			.strict(),
+		result: z.object({
+			tags: z.array(z.object({ name: z.string(), updatedAt: z.string().nullable() }))
+		})
+	},
+	'docker.image.updates': {
+		// Whether the registry has a newer image for each tag than the one pulled here (HEAD requests).
+		params: z.object({ images: z.array(z.string().min(1).max(200)).max(50) }).strict(),
+		result: z.object({
+			images: z.array(
+				z.object({
+					image: z.string(),
+					local: z.string().nullable(),
+					remote: z.string().nullable(),
+					update: z.boolean(),
+					error: z.string().nullable()
+				})
+			)
+		})
+	},
+	'docker.registries.set': {
+		// The logins of private image registries, all of them at once; kept in a root-only file.
+		params: z.object({ accounts: z.array(registryAccount).max(50) }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'docker.registry.check': {
+		// Signs in to the registry with the login; nothing is stored.
+		params: registryAccount,
+		result: z.object({ ok: z.literal(true) })
+	},
+	'docker.image.config': {
+		// Config of an image read from its registry without pulling it; a local copy is the fallback.
+		// `local`: only the copy that is here, the one a container would be created from.
+		params: z.object({ image: z.string().min(1).max(200), local: z.boolean().optional() }).strict(),
+		result: z.object({
+			/** Environment defaults of the image; only with `local`. */
+			env: z.array(z.string()).optional(),
+			supported: z.boolean(),
+			architectures: z.array(z.string()),
+			shellOnly: z.boolean(),
+			ports: z.array(z.object({ port: nonNeg, proto: z.enum(['tcp', 'udp']) })),
+			volumes: z.array(z.string())
+		})
+	},
+	'docker.image.search': {
+		// Docker Hub search through the engine; `term` as typed, up to `limit` results.
+		params: z
+			.object({ term: z.string().min(1).max(200), limit: nonNeg.max(50).default(15) })
+			.strict(),
+		result: z.object({
+			images: z.array(
+				z.object({
+					name: z.string(),
+					description: z.string(),
+					stars: nonNeg,
+					official: z.boolean()
+				})
+			)
+		})
+	},
+	'docker.prune': {
+		// `images` removes untagged (dangling) images only; `unusedImages` every image no container uses.
+		params: z
+			.object({
+				what: z.enum(['containers', 'images', 'unusedImages', 'volumes', 'buildCache', 'networks'])
+			})
+			.strict(),
+		result: z.object({
+			ok: z.literal(true),
+			reclaimedBytes: nonNeg,
+			deleted: nonNeg,
+			/** Unused volumes left alone: they hold a PostgreSQL cluster no container uses. */
+			kept: nonNeg.optional()
+		})
+	},
+	'docker.logs': {
+		params: z
+			.object({
+				id: dockerId,
+				tail: z.number().int().min(1).max(5000).default(200),
+				since: nonNeg.optional()
+			})
+			.strict(),
+		result: z.object({
+			lines: z.array(z.object({ stream: z.enum(['out', 'err']), line: z.string() }))
+		})
+	},
+	'docker.logs.follow': {
+		// Streams `log` events { stream: 'out'|'err', line, at } until aborted.
+		params: z
+			.object({ id: dockerId, tail: z.number().int().min(0).max(1000).default(50) })
+			.strict(),
+		result: z.object({ ended: z.literal(true) })
+	},
+	'docker.stats': {
+		// One-shot stats for every running container (polled by the UI, not streamed).
+		params: z.object({ ids: z.array(dockerId).max(100).optional() }).strict(),
+		result: z.object({
+			stats: z.array(
+				z.object({
+					id: z.string(),
+					cpuPct: z.number(),
+					memoryBytes: nonNeg,
+					memoryLimit: nonNeg,
+					netRx: nonNeg,
+					netTx: nonNeg
+				})
+			)
+		})
+	},
+	'docker.exec': {
+		// Runs argv inside a container as a job: stdout to `stdoutFile` (root-owned 0600) or streamed as
+		// `log` lines; stdin from `stdinFile`. Used for database dumps and restores.
+		params: z
+			.object({
+				id: dockerId,
+				cmd: z.array(z.string().max(2000)).min(1).max(50),
+				env: z.array(z.string().max(8192)).max(50).default([]),
+				stdoutFile: absPath.optional(),
+				stdinFile: absPath.optional(),
+				/** Unpacks a gzip `stdinFile` on the way; a damaged one is refused before anything runs. */
+				gunzip: z.boolean().optional(),
+				timeoutMs: z.number().int().min(1000).max(UNLIMITED_MS).default(600_000)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), exitCode: z.number().int(), bytes: nonNeg })
+	},
+	'docker.network.ensure': {
+		// A user-defined bridge whose published ports bind to 127.0.0.1 by default.
+		params: z.object({ name: dockerName }).strict(),
+		result: z.object({ ok: z.literal(true), id: z.string(), created: z.boolean() })
+	},
+	'docker.compose': {
+		// Job: `docker compose -p <project> --project-directory <dir> -f <file> <verb>` as root with the
+		// file validated first (no privileged, host pid/network, docker.sock or binds outside dir).
+		params: z
+			.object({
+				project: dockerName,
+				dir: absPath,
+				file: z
+					.string()
+					.regex(/^[A-Za-z0-9._-]+\.ya?ml$/)
+					.default('compose.yaml'),
+				/** `create`: the containers and volumes are made but nothing starts. */
+				verb: z.enum(['up', 'create', 'down', 'pull', 'restart', 'ps', 'config']),
+				removeVolumes: z.boolean().default(false)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), output: z.string() })
+	}
+} as const;

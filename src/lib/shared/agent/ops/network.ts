@@ -1,0 +1,150 @@
+// What the agent can be asked about disk limits and the VPN. Part of ops.ts, which everything imports.
+import { z } from 'zod';
+import { nonNeg, ipAddress, fail2banConfig } from './schemas.ts';
+import { ipv4, peerStatus, VPN_MAX_DEVICES, vpnSubnet, wgKey } from '../../vpn.ts';
+
+export const networkOps = {
+	// ---- disk limits (user quota) ---------------------------------------------------------
+	'quota.status': {
+		// The file system holding /srv/apps: `on` enforces limits; `off` can be switched on with
+		// quota.enable; `unsupported` says why not (a container, XFS needing a boot option, a
+		// file system without user quota).
+		params: z.object({}).strict(),
+		result: z.object({
+			mount: z.string(),
+			fstype: z.string(),
+			tools: z.boolean(),
+			state: z.enum(['on', 'off', 'unsupported']),
+			reason: z.enum(['container', 'xfs', 'fstype']).optional()
+		})
+	},
+	'quota.enable': {
+		// Job: installs `quota`, adds journaled user quota to the mount's fstab line (backup kept,
+		// restored if the remount refuses), remounts, quotacheck, quotaon; streams `log`.
+		params: z.object({}).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'quota.set': {
+		// Hard block limit of a user; null removes it.
+		params: z
+			.object({
+				user: z.string().regex(/^[a-z_][a-z0-9_-]{0,31}$/),
+				limitMb: z
+					.number()
+					.int()
+					.min(1)
+					.max(64 * 1024 * 1024)
+					.nullable()
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'quota.usage': {
+		params: z.object({}).strict(),
+		result: z.object({
+			users: z.record(z.string(), z.object({ usedKb: nonNeg, limitKb: nonNeg, files: nonNeg }))
+		})
+	},
+	'vpn.status': {
+		params: z.object({}).strict(),
+		result: z.object({
+			/** `wg` and dnsmasq are on the server. */
+			installed: z.boolean(),
+			/** The wg0 interface is up. */
+			active: z.boolean(),
+			/**
+			 * Something of the VPN is on the server (its configuration, interface or DNS); false only
+			 * when nothing is. Older agents leave it out.
+			 */
+			configured: z.boolean().optional(),
+			dnsActive: z.boolean(),
+			port: z.number().int().nullable(),
+			/**
+			 * Packets the firewall let in on the VPN port since boot (its ufw rule's counter); null
+			 * where it cannot be read. 0 with a device that never connected: nothing reaches the
+			 * server, so a firewall in front of it (the provider's) or a wrong address is to blame.
+			 */
+			portPackets: nonNeg.nullable().optional(),
+			peers: z.array(peerStatus).max(VPN_MAX_DEVICES * 2)
+		})
+	},
+	'vpn.install': {
+		// Job: installs wireguard-tools and dnsmasq-base (the binary, no service of its own); streams `log`.
+		params: z.object({}).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'vpn.apply': {
+		/**
+		 * Brings the server to this state: the wg0 interface with these devices (or down), the
+		 * private DNS, and the guards that keep VPN-only ports closed to everything but the devices
+		 * a rule lets in (ufw allows per device ahead of a deny; for a published container port the
+		 * same in DOCKER-USER for IPv4 and IPv6, plus the ufw pair for the docker-proxy path). The
+		 * guards stay
+		 * while the VPN is off: a VPN-only service is then closed, never open. The keys travel in the
+		 * frame only: the agent writes them to root-only files, never to argv or a log.
+		 */
+		params: z
+			.object({
+				enabled: z.boolean(),
+				privateKey: wgKey,
+				address: ipv4,
+				subnet: vpnSubnet,
+				port: z.number().int().min(1).max(65535),
+				peers: z
+					.array(z.object({ publicKey: wgKey, presharedKey: wgKey, address: ipv4 }).strict())
+					.max(VPN_MAX_DEVICES),
+				dns: z
+					.object({
+						enabled: z.boolean(),
+						names: z.array(z.string().regex(/^[a-z0-9.-]{1,253}$/)).max(1000)
+					})
+					.strict(),
+				guards: z
+					.array(
+						z
+							.object({
+								port: z.number().int().min(1).max(65535),
+								proto: z.enum(['tcp', 'udp']),
+								/** `docker`: a published container port (DOCKER-USER), `host`: ufw. */
+								via: z.enum(['host', 'docker']),
+								/** The VPN addresses let in; null: every device on wg0. */
+								devices: z.array(ipv4).max(VPN_MAX_DEVICES).nullable()
+							})
+							.strict()
+					)
+					.max(500)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), active: z.boolean() })
+	},
+	'vpn.remove': {
+		// Stops and removes wg0, the private DNS and every guard (the VPN is taken out entirely).
+		params: z.object({}).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'fail2ban.install': {
+		// Job: apt install + /etc/fail2ban/jail.d/atc.local for sshd on the live port; streams `log`.
+		params: z.object({}).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'fail2ban.set': {
+		// Starts it and turns it on at boot, or stops it and keeps it off; jail.local and the
+		// package stay, so turning it on again needs no install.
+		params: z.object({ active: z.boolean() }).strict(),
+		result: z.object({ ok: z.literal(true), active: z.boolean() })
+	},
+	'fail2ban.config.set': {
+		params: fail2banConfig.strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'fail2ban.ban': {
+		params: z
+			.object({
+				jail: z.string().regex(/^[a-z0-9_-]{1,40}$/),
+				ip: ipAddress,
+				unban: z.boolean().default(false)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true) })
+	}
+} as const;

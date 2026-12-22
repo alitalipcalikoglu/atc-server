@@ -1,0 +1,417 @@
+// What the agent can be asked about the machine: metrics, processes, services, journal, packages, settings. Part of ops.ts, which everything imports.
+import { z } from 'zod';
+import {
+	nonNeg,
+	unitName,
+	journalEntry,
+	absPath,
+	HOUR_MINUTE_RE,
+	LOCALE_RE,
+	HOSTNAME_RE,
+	selfUsageSchema
+} from './schemas.ts';
+
+export const systemOps = {
+	'agent.cancel': {
+		// Aborts an in-flight op on the same connection (its OpContext.signal fires). Handled by the server itself.
+		params: z.object({ id: z.string().min(1).max(64) }).strict(),
+		result: z.object({ cancelled: z.boolean() })
+	},
+	'agent.ping': {
+		params: z.object({}).strict(),
+		result: z.object({
+			version: z.string(),
+			protocol: z.number().int(),
+			pid: nonNeg,
+			uptimeSec: nonNeg,
+			/** Optional: an agent older than the panel during an update does not send it. */
+			usage: selfUsageSchema.optional()
+		})
+	},
+	'system.info': {
+		params: z.object({}).strict(),
+		result: z.object({
+			hostname: z.string(),
+			os: z.object({ id: z.string(), name: z.string(), version: z.string() }),
+			kernel: z.string(),
+			arch: z.string(),
+			uptimeSec: nonNeg,
+			bootTime: z.string(), // ISO
+			loadavg: z.tuple([z.number(), z.number(), z.number()]),
+			cpu: z.object({ model: z.string(), cores: nonNeg }),
+			memory: z.object({
+				totalBytes: nonNeg,
+				availableBytes: nonNeg,
+				swapTotalBytes: nonNeg,
+				swapFreeBytes: nonNeg
+			})
+		})
+	},
+	'system.disks': {
+		params: z.object({}).strict(),
+		result: z.object({
+			disks: z.array(
+				z.object({
+					mount: z.string(),
+					device: z.string(),
+					fstype: z.string(),
+					totalBytes: nonNeg,
+					usedBytes: nonNeg,
+					availableBytes: nonNeg
+				})
+			)
+		})
+	},
+	'system.stats': {
+		params: z.object({}).strict(),
+		result: z.object({
+			at: z.string(),
+			cpu: z.object({ usagePct: z.number(), cores: z.array(z.number()) }),
+			memory: z.object({
+				totalBytes: nonNeg,
+				usedBytes: nonNeg,
+				availableBytes: nonNeg,
+				swapTotalBytes: nonNeg,
+				swapUsedBytes: nonNeg
+			}),
+			loadavg: z.tuple([z.number(), z.number(), z.number()]),
+			net: z.array(
+				z.object({
+					iface: z.string(),
+					rxBytesPerSec: z.number(),
+					txBytesPerSec: z.number(),
+					rxBytes: nonNeg,
+					txBytes: nonNeg
+				})
+			),
+			diskIo: z.object({ readBytesPerSec: z.number(), writeBytesPerSec: z.number() }),
+			uptimeSec: nonNeg,
+			processes: nonNeg
+		})
+	},
+	'system.processes': {
+		/** `ps` ranks by the column and order asked for, so the top `limit` is right for every sort. */
+		params: z
+			.object({
+				sort: z.enum(['cpu', 'mem', 'pid', 'user', 'rss', 'elapsed', 'command']).default('cpu'),
+				order: z.enum(['asc', 'desc']).default('desc'),
+				limit: z.number().int().min(1).max(500).default(100)
+			})
+			.strict(),
+		result: z.object({
+			processes: z.array(
+				z.object({
+					pid: nonNeg,
+					ppid: nonNeg,
+					user: z.string(),
+					cpuPct: z.number(),
+					memPct: z.number(),
+					rssBytes: nonNeg,
+					elapsed: z.string(),
+					state: z.string(),
+					command: z.string(),
+					args: z.string()
+				})
+			)
+		})
+	},
+	'process.kill': {
+		params: z
+			.object({
+				pid: z.number().int().min(2),
+				signal: z.enum(['TERM', 'KILL', 'HUP', 'INT']).default('TERM')
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'service.list': {
+		params: z.object({}).strict(),
+		result: z.object({
+			services: z.array(
+				z.object({
+					name: z.string(),
+					description: z.string(),
+					load: z.string(),
+					active: z.string(),
+					sub: z.string(),
+					enabled: z.string()
+				})
+			)
+		})
+	},
+	'service.get': {
+		params: z.object({ name: unitName }).strict(),
+		result: z.object({
+			name: z.string(),
+			description: z.string(),
+			load: z.string(),
+			active: z.string(),
+			sub: z.string(),
+			enabled: z.string(),
+			mainPid: nonNeg,
+			startedAt: z.string().nullable(),
+			memoryBytes: nonNeg.nullable(),
+			cpuNs: nonNeg.nullable(),
+			restarts: nonNeg,
+			fragmentPath: z.string(),
+			result: z.string()
+		})
+	},
+	'service.action': {
+		params: z
+			.object({
+				name: unitName,
+				action: z.enum(['start', 'stop', 'restart', 'reload', 'enable', 'disable'])
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), active: z.string(), enabled: z.string() })
+	},
+	'journal.query': {
+		params: z
+			.object({
+				unit: unitName.optional(),
+				lines: z.number().int().min(1).max(2000).default(200),
+				priority: z.number().int().min(0).max(7).optional(),
+				since: z.string().max(64).optional(),
+				grep: z.string().max(200).optional(),
+				afterCursor: z.string().max(512).optional(),
+				boot: z.boolean().default(false)
+			})
+			.strict(),
+		result: z.object({ entries: z.array(journalEntry), cursor: z.string().nullable() })
+	},
+	'journal.follow': {
+		// Streams `log` events (journalEntry) until the client disconnects; the response closes it.
+		params: z
+			.object({
+				unit: unitName.optional(),
+				priority: z.number().int().min(0).max(7).optional(),
+				afterCursor: z.string().max(512).optional()
+			})
+			.strict(),
+		result: z.object({ ended: z.literal(true) })
+	},
+	'events.follow': {
+		// Streams `log` events of what changes on its own until the client disconnects:
+		// `{ type: 'unit' }` (a systemd unit's new state, read once its changes settle) and
+		// `{ type: 'container' }` (Docker's lifecycle actions). The panel follows it only while a
+		// browser listens.
+		params: z.object({}).strict(),
+		result: z.object({ ended: z.literal(true) })
+	},
+	'packages.updates': {
+		params: z.object({ refresh: z.boolean().default(false) }).strict(),
+		result: z.object({
+			packages: z.array(
+				z.object({
+					name: z.string(),
+					current: z.string(),
+					candidate: z.string(),
+					security: z.boolean()
+				})
+			),
+			checkedAt: z.string(),
+			rebootRequired: z.boolean()
+		})
+	},
+	'deps.status': {
+		// The panel's own dependencies: system packages (the newest version is only as fresh as
+		// the last refresh of the package lists; `refresh` runs one first),
+		// the restic binary against the pinned release, and the pieces that ship with the panel.
+		params: z.object({ refresh: z.boolean().default(false) }).strict(),
+		result: z.object({
+			items: z.array(
+				z.object({
+					id: z.string(),
+					source: z.enum(['package', 'release', 'panel']),
+					package: z.string().nullable(),
+					installed: z.boolean(),
+					version: z.string().nullable(),
+					candidate: z.string().nullable(),
+					unit: z.string().nullable(),
+					active: z.boolean().nullable()
+				})
+			),
+			checkedAt: z.string()
+		})
+	},
+	'packages.upgrade': {
+		// Long: streams `log` lines ({ line }) and ends with the summary.
+		params: z
+			.object({
+				packages: z
+					// no leading or trailing dash: the first is an option, the second means "remove" to apt
+					.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9+._-]*[A-Za-z0-9+]$/))
+					.max(500)
+					.optional()
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), upgraded: nonNeg, rebootRequired: z.boolean() })
+	},
+	'system.reboot': { params: z.object({}).strict(), result: z.object({ ok: z.literal(true) }) },
+	/** Clock and identity settings from timedatectl/hostnamectl. */
+	'system.settings': {
+		params: z.object({}).strict(),
+		result: z.object({
+			hostname: z.string(),
+			timezone: z.string(),
+			ntp: z.boolean(),
+			ntpSynchronized: z.boolean(),
+			localTime: z.string(),
+			timezones: z.array(z.string()),
+			/** Physical and bridge interfaces with their addresses (loopback and veth pairs left out). */
+			network: z.array(
+				z.object({
+					name: z.string(),
+					state: z.string(),
+					mac: z.string().nullable(),
+					ipv4: z.array(z.string()),
+					ipv6: z.array(z.string())
+				})
+			),
+			swap: z.object({ totalBytes: nonNeg, usedBytes: nonNeg, file: z.string().nullable() }),
+			/** The system's automatic security patches: their switch, its runs and whether a patch waits for a reboot. */
+			autoUpdates: z.object({
+				installed: z.boolean(),
+				enabled: z.boolean(),
+				lastRunAt: z.string().nullable(),
+				nextRunAt: z.string().nullable(),
+				/** Daily start (HH:MM, server time); null when the schedule is not a daily time. */
+				time: z.string().nullable(),
+				/** It restarts the server by itself when a patch needs it (off by default). */
+				autoReboot: z.boolean(),
+				rebootTime: z.string().nullable(),
+				rebootRequired: z.boolean()
+			}),
+			/** What this machine is: the distribution with its support dates, and the hardware or host. */
+			identity: z.object({
+				os: z.string(),
+				/** End of the free security updates (YYYY-MM-DD). */
+				supportEnd: z.string().nullable(),
+				/** End of the updates with a paid or extra subscription, and its name. */
+				extendedSupportEnd: z.string().nullable(),
+				extendedSupportName: z.string().nullable(),
+				/** `systemd-detect-virt`: "kvm", "vmware"…; null on a physical machine. */
+				virtualization: z.string().nullable(),
+				vendor: z.string().nullable(),
+				product: z.string().nullable()
+			}),
+			dns: z.object({
+				/** systemd-resolved answers for this host, so its servers can be set. */
+				available: z.boolean(),
+				/** Set from the panel; empty: the network's own are used. */
+				own: z.array(z.string()),
+				network: z.array(z.string())
+			}),
+			swappiness: z.number().int(),
+			locale: z.object({ current: z.string(), all: z.array(z.string()) })
+		})
+	},
+	/** The runs of the automatic security patches, newest first: what each installed and what it left out. */
+	'system.patchRuns': {
+		params: z.object({}).strict(),
+		result: z.object({
+			runs: z.array(
+				z.object({
+					startedAt: z.string(),
+					/**
+					 * `download`: a separate daily step that only fetches the packages; it logs a start
+					 * and nothing else. `unknown`: an installation began and has no outcome (cut short).
+					 */
+					result: z.enum(['installed', 'nothing', 'download', 'failed', 'unknown']),
+					packages: z.array(
+						z.object({ name: z.string(), from: z.string().nullable(), to: z.string().nullable() })
+					),
+					kept: z.array(
+						z.object({
+							name: z.string(),
+							reason: z.enum(['hold', 'excluded', 'config', 'related', 'failed', 'other'])
+						})
+					),
+					error: z.string().nullable()
+				})
+			)
+		})
+	},
+	'system.setSwap': {
+		// Replaces the swap file (new one on, old one off, fstab); 0 removes it. Slow on big sizes.
+		params: z
+			.object({
+				sizeBytes: z
+					.number()
+					.int()
+					.min(0)
+					.max(1024 * 1024 * 1024 * 1024)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), totalBytes: nonNeg })
+	},
+	'system.setAutoUpdates': {
+		// unattended-upgrades on/off through /etc/apt/apt.conf.d/20auto-upgrades.
+		params: z.object({ enabled: z.boolean() }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'system.poweroff': { params: z.object({}).strict(), result: z.object({ ok: z.literal(true) }) },
+	'system.selfUsage': {
+		// What the given systemd units cost right now (cgroup memory + CPU since the previous call)
+		// and how much disk the given directories take; for the panel's own footprint card.
+		params: z
+			.object({
+				units: z.array(z.string().regex(/^[a-z0-9@._-]+\.service$/)).max(10),
+				paths: z.array(absPath).max(10)
+			})
+			.strict(),
+		result: z.object({
+			units: z.array(
+				z.object({
+					unit: z.string(),
+					/** The unit has a cgroup, i.e. it is running. */
+					running: z.boolean(),
+					memoryBytes: nonNeg,
+					/** Share of one core since the previous call (a short window on the first). */
+					cpuPct: z.number()
+				})
+			),
+			paths: z.array(z.object({ path: z.string(), bytes: nonNeg }))
+		})
+	},
+	'system.setDns': {
+		// Every server is asked before anything is saved, and the host afterwards; on a failure the
+		// previous servers are back. `silent`: the ones that did not answer. Empty list: the network's.
+		params: z.object({ servers: z.array(z.union([z.ipv4(), z.ipv6()])).max(4) }).strict(),
+		result: z.object({ ok: z.boolean(), silent: z.array(z.string()) })
+	},
+	'system.setPatchTime': {
+		params: z
+			.object({
+				time: z.string().regex(HOUR_MINUTE_RE),
+				reboot: z.boolean(),
+				rebootTime: z.string().regex(HOUR_MINUTE_RE)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'system.setSwappiness': {
+		params: z.object({ value: z.number().int().min(0).max(100) }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'system.setLocale': {
+		// Generates the locale when it is missing (a minute on a slow disk).
+		params: z.object({ locale: z.string().regex(LOCALE_RE) }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'system.setTimezone': {
+		params: z
+			.object({ timezone: z.string().regex(/^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+){0,2}$/) })
+			.strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'system.setNtp': {
+		params: z.object({ enabled: z.boolean() }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	'system.setHostname': {
+		params: z.object({ hostname: z.string().regex(HOSTNAME_RE) }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	}
+} as const;
