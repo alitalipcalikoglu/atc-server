@@ -2,6 +2,7 @@
 // every chosen repository (backup-repos.ts), retention per tag group and a weekly check. Runs are
 // recorded in `backup_run`. All of it happens in background jobs without a time limit; the agent runs
 // restic as a low-priority worker. Under ATC_E2E_FAKE_STATS=1 backup-fake.ts stands in for the agent.
+import { z } from 'zod';
 import { SENSITIVE_PATHS } from '#lib/shared/sensitive-paths.js';
 import { MANIFEST_TAG, manifestFile, manifestText } from '#lib/backup-manifest.js';
 import {
@@ -88,6 +89,7 @@ import {
 } from '#lib/server/backup-docker.js';
 import {
 	DEFAULT_REPO_PATH,
+	resticSnapshot,
 	type OpParams,
 	type ResticPolicy,
 	type ResticRepo,
@@ -503,13 +505,17 @@ export async function recorded<T>(
  * null when it has none (a backup from before 1.39.0, another server's, a new panel): then the
  * backup's own list in the repository is read, or the snapshots are matched by their time.
  */
-export function partsOf(filesId: string, db: Db = getDb()): Set<string> | null {
-	return partsOfSet(filesId, db);
+export function partsOf(repoId: string, filesId: string, db: Db = getDb()): Set<string> | null {
+	return partsOfSet(repoId, filesId, db);
 }
 
 /** For each snapshot the panel saved as part of a whole backup: that backup's file snapshot. */
-export function filesOfParts(ids: readonly string[], db: Db = getDb()): Map<string, string> {
-	return filesOfSetParts(ids, db);
+export function filesOfParts(
+	repoId: string,
+	ids: readonly string[],
+	db: Db = getDb()
+): Map<string, string> {
+	return filesOfSetParts(repoId, ids, db);
 }
 
 /** Progress of restic as job lines: every tenth percent once, and what restic itself says. */
@@ -1503,7 +1509,7 @@ export function forgetSnapshots(repo: BackupRepo, ids: string[], deps: Deps = {}
 			const { result: removed } = await inTurn(repo, emit, signal, () =>
 				recorded({ db, now, signal }, repo.id, 'forget', 'manual', async () => {
 					// a backup some of whose parts go by hand is no longer whole
-					const touched = new Set(filesOfSetParts(ids, db).values());
+					const touched = new Set(filesOfSetParts(repo.id, ids, db).values());
 					for (const id of ids) touched.delete(id);
 					let n = 0;
 					for (let i = 0; i < ids.length; i += 100) {
@@ -1529,8 +1535,30 @@ export function forgetSnapshots(repo: BackupRepo, ids: string[], deps: Deps = {}
 	);
 }
 
-/** The snapshots retention lists at once, at most (restic lists the newest). */
-const SNAPSHOT_LIST_MAX = 1000;
+/** Every snapshot of a repository: the agent sends them in pages (one answer has a size limit). */
+async function allSnapshots(
+	repo: BackupRepo,
+	a: AgentLike,
+	signal: AbortSignal
+): Promise<ResticSnapshot[]> {
+	const out: ResticSnapshot[] = [];
+	const page = z.object({ snapshots: z.array(resticSnapshot) });
+	const { count } = await a.call(
+		'restic.snapshot-list',
+		{ repo: repo.spec },
+		{
+			timeoutMs: 600_000,
+			signal,
+			onEvent: (_e, data) => {
+				const p = page.safeParse(data);
+				if (p.success) out.push(...p.data.snapshots);
+			}
+		}
+	);
+	// a page lost on the way would make what it held look let go of
+	if (out.length !== count) throw new Error(`snapshot list incomplete: ${out.length} of ${count}`);
+	return out;
+}
 
 /**
  * Applies the policy to whole backups: restic would apply it to each group of snapshots with the
@@ -1549,37 +1577,29 @@ export async function keepWholeBackups(
 		emit
 	}: { db: Db; a: AgentLike; signal: AbortSignal; emit: (line: string) => void }
 ): Promise<{ kept: number; removed: number; pruned: boolean }> {
-	const { snapshots } = await a.call(
-		'restic.snapshots',
-		{ repo: repo.spec, tags: [], limit: SNAPSHOT_LIST_MAX },
-		{ timeoutMs: 300_000, signal }
-	);
-	// review: parts let go elsewhere (by hand, by another panel) are no parts any more; only with
-	// the whole list in hand (below restic's limit), or a missing one would look let go
-	if (snapshots.length < SNAPSHOT_LIST_MAX)
-		reconcileSets(repo.id, new Set(snapshots.map((s) => s.id)), db);
-	// review: a run cut short first finishes what it began; weighed again, the policy could keep the
-	// rest of a backup it had let go of in part
+	// review: every snapshot of the repository, not the last ones of each path (a list cut short
+	// left parts without their backup, and pending ones unseen)
+	const snapshots = await allSnapshots(repo, a, signal);
+	// parts let go elsewhere (by hand, by another panel) are no parts any more
+	reconcileSets(repo.id, new Set(snapshots.map((s) => s.id)), db);
+	// a run cut short first finishes what it began; weighed again, the policy could keep the rest
+	// of a backup it had let go of in part. restic forgets none of a list with one that is gone:
+	// only those still there are asked for
 	const owed = getSetting('retention_pending', db)?.[repo.id] ?? [];
 	const listed = new Set(snapshots.map((s) => s.id));
-	// restic forgets none of a list with one that is gone: only those known to be there are asked
-	// for. Review: one missing from a list cut at its limit may be there still; it is asked for
-	// by its id
 	const left = owed.filter((id) => listed.has(id));
-	if (snapshots.length >= SNAPSHOT_LIST_MAX) {
-		const unseen = owed.filter((id) => !listed.has(id));
-		for (let i = 0; i < unseen.length; i += 100) {
-			const { snapshots: there } = await a.call(
-				'restic.snapshots',
-				{ repo: repo.spec, tags: [], limit: 1, ids: unseen.slice(i, i + 100) },
-				{ timeoutMs: 300_000, signal }
-			);
-			left.push(...there.map((s) => s.id));
-		}
-	}
+	const pruneDue = (due: boolean) => {
+		const now = { ...(getSetting('retention_prune_due', db) ?? {}) };
+		if (due) now[repo.id] = true;
+		else delete now[repo.id];
+		setSetting('retention_prune_due', now, db);
+	};
 	const forgetting = async (ids: string[], pruneLast: boolean) => {
 		const pending = getSetting('retention_pending', db) ?? {};
 		setSetting('retention_pending', { ...pending, [repo.id]: ids }, db);
+		// review: the data of what goes stays in the repository until a prune: owed until one ran,
+		// whatever ends the run in between
+		pruneDue(true);
 		// review: on the disk before the first is let go, or a power cut could lose what was begun
 		await onDisk(db);
 		for (let i = 0; i < ids.length; i += 100) {
@@ -1627,7 +1647,7 @@ export async function keepWholeBackups(
 			a,
 			repo,
 			signal,
-			complete: snapshots.length < SNAPSHOT_LIST_MAX
+			complete: true
 		}).catch((e: unknown) => {
 			if (e instanceof PartsLost) return 'lost' as const;
 			throw e;
@@ -1669,9 +1689,11 @@ export async function keepWholeBackups(
 			emit(`retention: ${loose.length} snapshots no backup names kept while a list is lost`);
 	}
 	const forget = retentionForget(mine, hostname(), setOf, policy, keep);
+	const due = getSetting('retention_prune_due', db)?.[repo.id] === true;
 	if (forget.length) await forgetting(forget, prune);
-	// review: what a cut run let go of is dropped from the repository too, even with nothing new
-	else if (prune && owed.length > 0) {
+	// review: what an earlier run let go of is dropped from the repository too, even with nothing
+	// new to let go of
+	else if (prune && due) {
 		emit('restic prune');
 		await a.call(
 			'restic.forget-snapshots',
@@ -1679,10 +1701,11 @@ export async function keepWholeBackups(
 			{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
 		);
 	}
+	if (prune && (forget.length > 0 || due)) pruneDue(false);
 	return {
 		kept: mine.length - forget.length,
 		removed: left.length + forget.length,
-		pruned: prune && (forget.length > 0 || owed.length > 0)
+		pruned: prune && (forget.length > 0 || due)
 	};
 }
 

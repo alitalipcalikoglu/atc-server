@@ -101,7 +101,7 @@ import {
 	wholeBackupOf,
 	filesCandidate
 } from './restore-item.js';
-import { freshFolder, journalDefinition, settledDown } from './restore-docker.js';
+import { freshFolder, journalDefinition, localImage, settledDown } from './restore-docker.js';
 import { scheduledTasks, unschedule } from '#lib/server/scheduler.js';
 import { getSetting, setSetting } from './settings.js';
 import { eq } from 'drizzle-orm';
@@ -122,6 +122,14 @@ const world = {
 	dumps: {} as Record<string, string>,
 	/** Volumes a container uses (made, maybe not started): the engine does not remove them. */
 	inUse: [] as string[],
+	/** The images here, as the agent lists them (ids of 12 hex). */
+	images: [] as {
+		id: string;
+		repoTags: string[];
+		digests: string[];
+		size: number;
+		created: string;
+	}[],
 	/** Looks at each call before it runs. */
 	seen: null as null | ((op: string, params: unknown) => void)
 };
@@ -194,7 +202,7 @@ async function call(op: string, params: unknown): Promise<unknown> {
 				}))
 			};
 		case 'docker.images':
-			return { images: [] };
+			return { images: world.images };
 		case 'docker.container.inspect':
 			return {
 				name: (params as { id: string }).id,
@@ -418,7 +426,7 @@ describe('what belongs to one backup', () => {
 		expect([...(parts ?? [])]).toEqual(['bbbbbbbb00000001']);
 		expect(sameBackup(list, files, parts).map((s) => s.id)).toEqual(['bbbbbbbb00000001']);
 		// review: read once and written down, apart from the run history retention could lose
-		expect([...(partsOfSet(files, db) ?? [])]).toEqual(['bbbbbbbb00000001']);
+		expect([...(partsOfSet('r1', files, db) ?? [])]).toEqual(['bbbbbbbb00000001']);
 		// a backup that wrote no list falls back to the time
 		world.dumps = {};
 		expect(await partsOfBackup(list, 'aaaaaaaa00000002', deps)).toBeNull();
@@ -449,11 +457,55 @@ describe('what belongs to one backup', () => {
 		// a list that may be cut: nothing written down, the outcome is not known
 		forgetManifests();
 		expect([...((await partsOfBackup(list, files, deps)) ?? [])]).toEqual([]);
-		expect(partsOfSet(files, db)).toBeNull();
+		expect(partsOfSet('r6', files, db)).toBeNull();
 		// the whole repository: the part is gone
 		forgetManifests();
 		await partsOfBackup(list, files, { ...deps, complete: true });
 		expect(getSetStatus('r6', files, db)).toBe('partial');
+	});
+
+	// review: two reads of one list (the page and retention) dumped into one file: one removed
+	// the other's before it was read
+	it('reads one list twice at once, each from a file of its own', async () => {
+		const files = 'aaaaaaaa00000004';
+		const list = [
+			snap(files, '2026-12-04T03:00:00Z', ['files', LISTED_TAG]),
+			snap('bbbbbbbb00000004', '2026-12-04T03:10:00Z', ['db', 'db:x']),
+			{
+				...snap('cccccccc00000004', '2026-12-04T03:31:00Z', ['manifest']),
+				paths: [`/${manifestFile(files)}`]
+			}
+		];
+		world.dumps = { cccccccc00000004: manifestText(files, ['bbbbbbbb00000004'], 'ok') };
+		const outs: string[] = [];
+		let bothDumped: () => void = () => undefined;
+		const dumped = new Promise<void>((go) => (bothDumped = go));
+		const restic = {
+			call: async (op: string, params: unknown) => {
+				const r = await call(op, params);
+				if (op === 'restic.dump') {
+					outs.push((params as { outFile: string }).outFile);
+					if (outs.length === 2) bothDumped();
+					// each waits for the other to be dumped before it is read
+					await dumped;
+				}
+				return r;
+			}
+		} as AgentLike;
+		forgetManifests();
+		const deps = {
+			db,
+			restic,
+			a: { call } as AgentLike,
+			repo: { id: 'r7', spec: { kind: 'local' as const, path: '/r', password: '' } }
+		};
+		const [one, two] = await Promise.all([
+			partsOfBackup(list, files, deps),
+			partsOfBackup(list, files, { ...deps, complete: true })
+		]);
+		expect([...(one ?? [])]).toEqual(['bbbbbbbb00000004']);
+		expect([...(two ?? [])]).toEqual(['bbbbbbbb00000004']);
+		expect(new Set(outs).size).toBe(2);
 	});
 
 	// review: a backup of a server that names its lists, whose own list is gone, had its parts
@@ -1568,6 +1620,48 @@ describe('old containers made again', () => {
 		expect(new Set(own)).toEqual(new Set([file]));
 		expect(read(`${dir}/compose.yaml`)).toBe(file);
 		expect(read(`${dir}/.atc-old-images.yaml`)).toBeNull();
+	});
+	// review: the image id a container names (sha256: and 64 hex) never matched the 12 hex the
+	// image list gives: an old stack of images built here was taken for one whose images were gone
+	it('makes an old stack of images built here again with them', async () => {
+		const dir = '/srv/stacks/shop';
+		put(`${dir}/compose.yaml`, `services:\n  web:\n    image: shop-web:1\n`);
+		const id = `sha256:${'1'.repeat(64)}`;
+		world.images = [
+			{ id: '1'.repeat(12), repoTags: ['shop-web:1'], digests: [], size: 1, created: NOW }
+		];
+		const ran: string[] = [];
+		seen((op, p) => {
+			const c = p as { verb: string; file: string };
+			if (op === 'docker.compose' && c.verb !== 'down')
+				ran.push(`${c.verb} ${/image: (\S+)/.exec(read(`${dir}/${c.file}`) ?? '')?.[1]}`);
+		});
+		journal({ kind: 'stack', name: 'shop', dir, images: { web: id } });
+		try {
+			expect((await endInterruptedRestore({ db, agent: { call } as AgentLike }))?.failed).toEqual(
+				[]
+			);
+		} finally {
+			world.images = [];
+		}
+		expect(ran).toEqual([`create ${'1'.repeat(12)}`, `up ${'1'.repeat(12)}`]);
+		expect(world.calls).not.toContain('docker.image.pull');
+	});
+	// review: an image built here is named by digest after its build; once its tag moved on, that
+	// digest was asked for at a registry that never had it, and the restore ended
+	it('finds an image here by its content, whatever its name now', () => {
+		const hash = 'e'.repeat(64);
+		const images = [
+			{ id: 'e'.repeat(12), digests: [`shop-old@sha256:${hash}`] },
+			{ id: 'f'.repeat(12), digests: [`nginx@sha256:${'f'.repeat(64)}`] }
+		];
+		expect(localImage(images, `nginx@sha256:${'f'.repeat(64)}`)).toBe(
+			`nginx@sha256:${'f'.repeat(64)}`
+		);
+		expect(localImage(images, `shop-web@sha256:${hash}`)).toBe('e'.repeat(12));
+		expect(localImage(images, `sha256:${hash}`)).toBe('e'.repeat(12));
+		expect(localImage(images, `shop-web@sha256:${'a'.repeat(64)}`)).toBeNull();
+		expect(localImage(images, 'shop-web:1')).toBeNull();
 	});
 	it('starts an old stack made before a cut from the same pinned images', async () => {
 		const dir = '/srv/stacks/shop';

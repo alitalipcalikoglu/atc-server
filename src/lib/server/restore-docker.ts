@@ -277,10 +277,6 @@ function definitionOf(
 	return { ...rest, spec: { ...(rest.spec as ContainerCreateInput), env } };
 }
 /**
- * The old container made again with the very image it ran (review: by its tag the registry could
- * give another one, or none when it does not answer). An image no longer here is asked for by tag.
- */
-/**
  * Makes the old container or stack again with the very images it ran. Review: by the tag, a tag
  * that moved on since would start another version on the old data. The image by id when it is
  * still here, else by digest from the registry; without either the step ends, and the old data
@@ -289,9 +285,9 @@ function definitionOf(
 async function createOld(ctx: DockerCtx, d: Definition): Promise<void> {
 	if (d.kind === 'stack') {
 		if (fileOf(d) === STACK_FILE) return create(ctx, d);
-		const here = new Set((await listImages()).flatMap((i) => [i.id, ...(i.digests ?? [])]));
+		const images = await listImages();
 		for (const [service, image] of Object.entries(d.images ?? {}))
-			if (!here.has(image)) {
+			if (!localImage(images, image)) {
 				if (!image.includes('@sha256:'))
 					throw new Error(m.restore_error_old_image({ name: service, image }));
 				await pullWithProgress(ctx.a, image, ctx.emit).catch((e: unknown) => {
@@ -329,13 +325,23 @@ async function createOld(ctx: DockerCtx, d: Definition): Promise<void> {
 async function bringImages(ctx: RestoreContext, pins: ImagePins): Promise<ImagePins> {
 	const out: ImagePins = {};
 	if (Object.keys(pins).length === 0) return out;
-	const here = new Set((await listImages()).flatMap((i) => i.digests ?? []));
+	const images = await listImages();
 	for (const [name, pin] of Object.entries(pins)) {
+		// review: here under another name (built here, its tag moved on): that one, not the registry
+		const here = localImage(images, pin);
+		if (here) {
+			out[name] = here;
+			continue;
+		}
 		try {
-			if (!here.has(pin)) await pullWithProgress(ctx.a, pin, ctx.emit);
+			await pullWithProgress(ctx.a, pin, ctx.emit);
 			out[name] = pin;
 		} catch (e) {
-			const gone = /manifest unknown|not found|no such (image|manifest)/i.test(errorText(e));
+			// a registry that never had it (an image built here) answers with "access denied"
+			const gone =
+				/manifest unknown|not found|no such (image|manifest)|pull access denied|repository does not exist/i.test(
+					errorText(e)
+				);
 			if (!gone) throw e;
 			if (!ctx.newerImages)
 				throw new Error(m.restore_error_image({ name, image: pin }), { cause: e });
@@ -383,17 +389,45 @@ async function writeOldImages(ctx: DockerCtx, d: Extract<Definition, { kind: 'st
 			{ timeoutMs: 20_000 }
 		)
 	).content;
+	// each by the name it has here (the one it was pulled under, or its id)
+	const images = await listImages();
+	const named = Object.fromEntries(
+		Object.entries(d.images ?? {}).map(([service, image]) => [
+			service,
+			localImage(images, image) ?? image
+		])
+	);
 	await ctx.a.call(
 		'fs.write',
 		{
 			path: `${d.dir}/${OLD_IMAGES_FILE}`,
-			content: pinImages(own, d.images ?? {}),
+			content: pinImages(own, named),
 			encoding: 'utf8',
 			mode: 0o640,
 			createOnly: false
 		},
 		{ timeoutMs: 20_000 }
 	);
+}
+/**
+ * How the image `ref` (a `repo@sha256:…` digest, or the `sha256:<64 hex>` id a container names) is
+ * named here: the digest itself when an image here has it, else the id (12 hex, as the image list
+ * gives it) of the image with that content, whatever its name now; null when none is here.
+ * Review: the full id never matched the short ones, and an image built here, whose name moved on,
+ * was asked for at a registry that never had it.
+ */
+export function localImage(
+	images: readonly { id: string; digests?: string[] }[],
+	ref: string
+): string | null {
+	if (images.some((i) => i.digests?.includes(ref))) return ref;
+	const hash = /sha256:([a-f0-9]{64})$/.exec(ref)?.[1];
+	if (!hash) return null;
+	const same = images.find(
+		(i) =>
+			i.id === hash.slice(0, 12) || (i.digests ?? []).some((d) => d.endsWith(`@sha256:${hash}`))
+	);
+	return same?.id ?? null;
 }
 /** The image each service of a stack runs: by digest, or by id for one built here. */
 async function imagesOf(containers: readonly { id: string }[]): Promise<ImagePins> {

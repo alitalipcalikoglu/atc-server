@@ -107,7 +107,7 @@ function fakeAgent(
 	dbWarns = true
 ): AgentLike {
 	return {
-		async call(op, params) {
+		async call(op, params, o) {
 			await Promise.resolve();
 			calls.push({ op, params });
 			if (fail.has(op)) throw new Error(`${op} boom`);
@@ -147,6 +147,12 @@ function fakeAgent(
 					return { ok: true, removed: 2, kept: 9 } as never;
 				case 'restic.snapshots':
 					return { snapshots: [...(made.get(calls) ?? [])].reverse() } as never;
+				case 'restic.snapshot-list': {
+					const all = [...(made.get(calls) ?? [])].reverse();
+					for (let i = 0; i < all.length; i += 500)
+						o?.onEvent?.('progress', { snapshots: all.slice(i, i + 500) });
+					return { count: all.length } as never;
+				}
 				case 'restic.forget-snapshots':
 					made.set(
 						calls,
@@ -595,7 +601,7 @@ describe('backups', () => {
 		await done(runBackup('manual', { db, agent }));
 		clearRuns(db);
 		// the parts are still known without the history
-		expect(partsOf(files, db)?.size).toBe(1);
+		expect(partsOf(listRepos(db)[0].id, files, db)?.size).toBe(1);
 		await done(runBackup('manual', { db, agent }));
 		const forgotten = calls
 			.filter((c) => c.op === 'restic.forget-snapshots')
@@ -604,7 +610,7 @@ describe('backups', () => {
 		expect(forgotten).toHaveLength(3);
 		expect(new Set(forgotten)).toEqual(new Set(first));
 		expect(forgotten.at(-1)).toBe(files);
-		expect(partsOf(files, db)).toBeNull();
+		expect(partsOf(listRepos(db)[0].id, files, db)).toBeNull();
 	});
 
 	// review: a run cut short was weighed again and could keep the rest of a backup it had begun to
@@ -646,25 +652,25 @@ describe('backups', () => {
 				.flatMap((c) => (c.params as { snapshots: string[] }).snapshots);
 		expect(new Set(forgotten())).toEqual(new Set(first.filter((id) => id !== dump)));
 		expect(getSetting('retention_pending', db)?.[repoId]).toBeUndefined();
-		expect(partsOf(files, db)).toBeNull();
+		expect(partsOf(listRepos(db)[0].id, files, db)).toBeNull();
 		// a part let go elsewhere: the backup it belonged to is whole no more
 		const second = (made.get(calls) ?? []).map((x) => x.id);
 		const files2 = second.find((id) => id.slice(16).startsWith(snapOf(['files', 'listed'])))!;
-		const dump2 = [...(partsOf(files2, db) ?? [])][0];
+		const dump2 = [...(partsOf(listRepos(db)[0].id, files2, db) ?? [])][0];
 		made.set(
 			calls,
 			(made.get(calls) ?? []).filter((x) => x.id !== dump2)
 		);
 		await done(runBackup('manual', { db, agent }));
 		expect(getSetStatus(repoId, files2, db)).toBe('partial');
-		expect(partsOf(files2, db)?.size).toBe(0);
+		expect(partsOf(listRepos(db)[0].id, files2, db)?.size).toBe(0);
 		// let go by hand: no part of anything, and what is left of its backup is not whole
 		const third = (made.get(calls) ?? []).find(
 			(x) => x.id.slice(16).startsWith(snapOf(['files', 'listed'])) && x.id !== files2
 		)!.id;
-		const part3 = [...(partsOf(third, db) ?? [])][0];
+		const part3 = [...(partsOf(listRepos(db)[0].id, third, db) ?? [])][0];
 		await done(forgetSnapshots(listRepos(db)[0], [part3], { db, agent }));
-		expect(partsOf(third, db)?.size).toBe(0);
+		expect(partsOf(listRepos(db)[0].id, third, db)?.size).toBe(0);
 		expect(getSetStatus(repoId, third, db)).toBe('partial');
 	});
 
@@ -712,10 +718,13 @@ describe('backups', () => {
 		];
 		const files = new Map<string, string>();
 		const agent: AgentLike = {
-			call: async (op, params) => {
+			call: async (op, params, o) => {
 				await Promise.resolve();
 				calls.push({ op, params });
-				if (op === 'restic.snapshots') return { snapshots: list } as never;
+				if (op === 'restic.snapshot-list') {
+					o?.onEvent?.('progress', { snapshots: list });
+					return { count: list.length } as never;
+				}
 				// the list of the newer backup, as restic dumps it into a file the agent then reads
 				if (op === 'restic.dump') {
 					files.set(
@@ -755,20 +764,20 @@ describe('backups', () => {
 		});
 		const none = { keepHourly: 0, keepDaily: 0, keepWeekly: 0, keepMonthly: 0, keepYearly: 0 };
 		/** A repository holding `list`; `there`: what is found when asked for by id. */
-		const world = (list: ResticSnapshot[], there: ResticSnapshot[] = list) => {
+		/** A repository holding `list`; `lose`: a page of the list lost on the way. */
+		const world = (list: ResticSnapshot[], lose = false) => {
 			const calls: { op: string; params: Record<string, unknown> }[] = [];
 			const agent: AgentLike = {
-				call: async (op, params) => {
+				call: async (op, params, o) => {
 					await Promise.resolve();
 					const p = params as Record<string, unknown>;
 					calls.push({ op, params: p });
 					order.push(op);
-					if (op === 'restic.snapshots')
-						return {
-							snapshots: p.ids
-								? there.filter((x) => (p.ids as string[]).includes(x.id))
-								: list.slice(0, 1000)
-						} as never;
+					if (op === 'restic.snapshot-list') {
+						for (let i = lose ? 500 : 0; i < list.length; i += 500)
+							o?.onEvent?.('progress', { snapshots: list.slice(i, i + 500) });
+						return { count: list.length } as never;
+					}
 					return { ok: true, removed: 0 } as never;
 				}
 			};
@@ -798,13 +807,14 @@ describe('backups', () => {
 			expect(order.slice(0, first)).toContain('disk');
 		});
 
-		// review: a snapshot begun on, past the end of a list cut at its limit, was taken for gone
-		it('asks for what it began on by id when the list is cut at its limit', async () => {
-			const others = Array.from({ length: 1000 }, (_, i) =>
+		// review: retention listed the last 1000 of each path: a snapshot begun on past them was taken
+		// for gone, and the parts of a backup whose file snapshot was past them for loose ones
+		it('weighs every snapshot of the repository, sent in pages', async () => {
+			const others = Array.from({ length: 1200 }, (_, i) =>
 				s(`f${String(i).padStart(7, '0')}`, 2, ['files'], 'another-server')
 			);
 			const begun = s('cccc', 1, ['db', 'db:x']);
-			const { calls, agent } = world([...others, begun], [begun]);
+			const { calls, agent } = world([...others, begun]);
 			await connectRepo(repo, '', { db, agent });
 			setSetting(
 				'retention_pending',
@@ -812,21 +822,53 @@ describe('backups', () => {
 				db
 			);
 			await run(agent);
-			expect(calls.find((c) => c.op === 'restic.snapshots' && c.params.ids)?.params.ids).toEqual([
-				begun.id,
-				'dddd'.padEnd(64, '0')
-			]);
+			// one already gone is not asked for: restic would let go of none of the list
 			expect(forgets(calls)[0]).toMatchObject({ snapshots: [begun.id] });
 		});
+		it('lets go of nothing when a page of the list did not come', async () => {
+			const list = Array.from({ length: 600 }, (_, i) =>
+				s(`f${String(i).padStart(7, '0')}`, i % 24, ['files'])
+			);
+			const { calls, agent } = world(list, true);
+			await expect(run(agent)).rejects.toThrow('incomplete');
+			expect(forgets(calls)).toEqual([]);
+		});
 
-		// review: a cut run's snapshots were let go of, but their data stayed with nothing new to go
-		it('drops the data of what a cut run let go of, with nothing new to let go of', async () => {
-			const { calls, agent } = world([s('aaaa', 1, ['files'])]);
+		// review: the data of a cut run's snapshots stayed with nothing new to let go of; and the
+		// record that a prune was owed went before the prune ran
+		it('drops the data of what an earlier run let go of, until a prune ran', async () => {
+			const { calls, agent } = world([s('aaaa', 1, ['files']), s('bbbb', 5, ['files'])]);
 			await connectRepo(repo, '', { db, agent });
-			setSetting('retention_pending', { [listRepos(db)[0].id]: ['eeee'.padEnd(64, '0')] }, db);
-			const { r } = await run(agent, true);
-			expect(forgets(calls)).toMatchObject([{ snapshots: [], prune: true }]);
+			const id = listRepos(db)[0].id;
+			// a run without prune lets go of one: the prune is owed
+			await run(agent);
+			expect(getSetting('retention_prune_due', db)?.[id]).toBe(true);
+			// the prune fails: still owed
+			const failing: AgentLike = {
+				call: (op, params, o) =>
+					op === 'restic.forget-snapshots'
+						? Promise.reject(new Error('repository away'))
+						: agent.call(op as never, params as never, o)
+			};
+			const one = world([s('bbbb', 5, ['files'])]);
+			await expect(
+				run(
+					{
+						call: (op, p, o) =>
+							op === 'restic.snapshot-list'
+								? one.agent.call(op as never, p as never, o as never)
+								: failing.call(op as never, p as never, o as never)
+					},
+					true
+				)
+			).rejects.toThrow('away');
+			expect(getSetting('retention_prune_due', db)?.[id]).toBe(true);
+			// nothing new to let go of: the prune alone runs, then nothing is owed
+			const { r } = await run(one.agent, true);
+			expect(forgets(one.calls)).toMatchObject([{ snapshots: [], prune: true }]);
 			expect(r.pruned).toBe(true);
+			expect(getSetting('retention_prune_due', db)?.[id]).toBeUndefined();
+			expect(calls.length).toBeGreaterThan(0);
 		});
 
 		// review: the parts of a backup whose list is lost were found by time only; one a clock had
@@ -945,11 +987,15 @@ describe('backups', () => {
 		expect(runs[3].error).toBe('docker shop/db');
 		// the parts know their backup: a restore takes them by that, not by the time they were saved
 		const files = runs[2].snapshotId!;
-		const parts = partsOf(files, db)!;
+		const parts = partsOf(listRepos(db)[0].id, files, db)!;
 		expect(parts.has(runs[0].snapshotId!)).toBe(true);
 		expect(parts.has(files)).toBe(false);
-		expect(filesOfParts([runs[0].snapshotId!], db).get(runs[0].snapshotId!)).toBe(files);
-		expect(partsOf('unknown', db)).toBeNull();
+		const repoId = listRepos(db)[0].id;
+		expect(filesOfParts(repoId, [runs[0].snapshotId!], db).get(runs[0].snapshotId!)).toBe(files);
+		expect(partsOf(repoId, 'unknown', db)).toBeNull();
+		// review: a copy of the repository added as another one knows nothing of these
+		expect(partsOf('another-repo', files, db)).toBeNull();
+		expect(filesOfParts('another-repo', [runs[0].snapshotId!], db).size).toBe(0);
 		// retention left the older complete backups alone
 		expect(calls.some((c) => c.op === 'restic.forget')).toBe(false);
 		setPlan({ ...getPlan(db), includeDocker: false }, db);

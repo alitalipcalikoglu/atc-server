@@ -109,6 +109,12 @@ export const fakeAgent: AgentLike = {
 				);
 				return { snapshots: list } as OpResult<typeof op>;
 			}
+			case 'restic.snapshot-list': {
+				const list = openStore((params as OpParams<'restic.snapshot-list'>).repo).snapshots;
+				for (let i = 0; i < list.length; i += 500)
+					opts?.onEvent?.('progress', { snapshots: list.slice(i, i + 500) });
+				return { count: list.length } as OpResult<typeof op>;
+			}
 			case 'restic.forget':
 				return {
 					ok: true,

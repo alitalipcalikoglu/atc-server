@@ -2,6 +2,17 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.50.0] - 2026-12-22
+
+### Düzeltilenler
+
+- Sunucuda derlenmiş imajlarla çalışan bir Docker yığınının geri yüklemesi, imajın etiketi sonradan başka bir imaja geçtiyse hiçbir şey değiştirmeden duruyordu: panel imajı hiç bulunmadığı bir imaj deposundan indirmeye çalışıyordu. Artık sunucudaki aynı imaj, adı ne olursa olsun bulunup kullanılıyor. Güncelleyin.
+- Bir Docker yığınının geri yüklemesi geri alınırken, sunucuda derlenmiş imajları olan eski kapsayıcılar "imaj bulunamadı" diye yeniden oluşturulamıyordu. Artık sunucudaki imajlarla oluşturuluyor. Güncelleyin.
+- Saklama politikası büyük depolarda kopyaların yalnızca bir kısmını görüyordu: liste, her yol için en son bin kopyayla sınırlıydı. Bu yüzden bir yedeğin bazı parçaları sahipsiz sayılabiliyor ve bekleyen silmeler gözden kaçabiliyordu. Artık depodaki bütün kopyalar parça parça okunuyor; liste eksik gelirse hiçbir şey silinmiyor.
+- Aynı yedeğin parça listesi aynı anda iki kez okunduğunda (ör. Yedekler ekranı ve saklama işi), okumalardan biri diğerinin geçici dosyasını silebiliyordu. Artık her okuma kendi dosyasını kullanıyor.
+- Aynı restic deposunun bir kopyası panele ayrı bir depo olarak eklendiğinde, bir deponun yedek setleri kaydı diğerinin yedeklerini etkileyebiliyordu. Artık kayıtlar depoya göre ayrı tutuluyor.
+- Silinen kopyaların verisini depodan temizleyecek prune adımı, panel kapanırsa ya da başarısız olursa bir daha çalıştırılmayabiliyordu. Artık prune tamamlanana kadar kalıcı olarak hatırlanıyor.
+
 ## [1.49.0] - 2026-12-22
 
 ### Önemli

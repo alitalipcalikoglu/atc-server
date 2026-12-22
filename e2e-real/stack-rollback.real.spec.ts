@@ -1,0 +1,202 @@
+// A restore of a Docker stack that is taken back, on the real engine and the real agent: a stack of
+// two services on images built here, backed up; then deployed again with newer data while its image
+// tag moves on to another image; the restore's containers cannot start (their port is taken), so
+// the restore is taken back. The old containers must run again with the very images they ran (not
+// the tag's new one) and with the newer data, and the stack's own compose file must be untouched.
+// Everything it makes carries the `atc-real-test-` prefix and is removed at the end, also on
+// failure; other containers on the server are only read.
+import { randomBytes, randomInt } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { Db } from '#lib/server/db/index.js';
+import { docker, PANEL_ENV, quietly, SOCKET, type State } from './lib.js';
+
+const state = vi.hoisted((): State => ({ dataDir: '', appKey: '', db: null }));
+vi.mock('#lib/server/config.js', async (importActual) => {
+	const { configOf } = await import('./lib.js');
+	return {
+		config: configOf((await importActual<typeof import('#lib/server/config.js')>()).config, state)
+	};
+});
+vi.mock('#lib/server/db/index.js', async (importActual) => ({
+	...(await importActual<typeof import('#lib/server/db/index.js')>()),
+	getDb: () => state.db
+}));
+const caddyCalls = vi.hoisted((): { op: string; params: unknown }[] => []);
+vi.mock('#lib/server/agent/client.js', async (importActual) => {
+	const actual = await importActual<typeof import('#lib/server/agent/client.js')>();
+	const { withoutCaddy } = await import('./lib.js');
+	return { ...actual, agent: withoutCaddy(actual.agent, caddyCalls) };
+});
+
+import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { agent } from '#lib/server/agent/client.js';
+import {
+	connectRepo,
+	getPlan,
+	lastRun,
+	listDockerSources,
+	listRestores,
+	restoreFiles,
+	runBackup,
+	setPlan
+} from '#lib/server/backups.js';
+import type { BackupRepo } from '#lib/server/backup-repos.js';
+import { sourceTag } from '#lib/server/backup-docker.js';
+import { createStack, getStack, stackJob, updateStack } from '#lib/server/stacks.js';
+import { follow, type Job } from '#lib/server/jobs.js';
+import { restoreItem } from '#lib/server/restore-item.js';
+
+const ready = existsSync(SOCKET) && process.getuid?.() === 0;
+if (!ready)
+	console.warn(`stack-rollback.real: skipped, it needs root and the agent socket ${SOCKET}`);
+
+const NAME = `atc-real-test-${randomBytes(3).toString('hex')}`;
+const STACK = `${NAME}-roll`;
+const IMAGE = `${NAME}-app:1`;
+const PORT = randomInt(20_000, 29_000);
+const lines: string[] = [];
+const run = (job: Job) => follow(job, (l) => lines.push(l));
+
+/** An image built here (no digest anywhere), told apart by its label; its id. */
+const build = (label: string) => {
+	execFileSync('docker', ['build', '-q', '-t', `${NAME}-${label}`, '-'], {
+		input: `FROM busybox:1.36\nLABEL check=${label}\nCMD ["sleep","3600"]\n`,
+		stdio: ['pipe', 'pipe', 'pipe']
+	});
+	return docker('image', 'inspect', '-f', '{{.Id}}', `${NAME}-${label}`);
+};
+const compose = (port: boolean) => `services:
+  web:
+    image: ${IMAGE}
+${port ? `    ports:\n      - "127.0.0.1:${PORT}:8080"\n` : ''}    volumes:
+      - data:/data
+  worker:
+    image: ${IMAGE}
+    volumes:
+      - data:/data
+volumes:
+  data:
+`;
+const container = (service: string) => `${STACK}-${service}-1`;
+const imageOf = (service: string) => docker('inspect', '-f', '{{.Image}}', container(service));
+const stateOf = (service: string) =>
+	docker('inspect', '-f', '{{.State.Status}}', container(service));
+const data = () => docker('exec', container('worker'), 'cat', '/data/v');
+
+let base = '';
+let repo: BackupRepo;
+let db: Db;
+let oldImage = '';
+let newImage = '';
+let current = '';
+
+describe.skipIf(!ready)('a Docker stack restore taken back, on the real engine', () => {
+	beforeAll(async () => {
+		base = mkdtempSync(join(tmpdir(), `${NAME}-`));
+		const env = existsSync(PANEL_ENV) ? readFileSync(PANEL_ENV, 'utf8') : '';
+		const key = /^APP_KEY=["']?([^"'\s]+)/m.exec(env)?.[1] ?? randomBytes(32).toString('base64');
+		db = createDb(`${base}/panel.db`);
+		runMigrations(db);
+		Object.assign(state, { dataDir: base, appKey: key, db });
+		if (!(await agent.call('restic.status', {})).installed)
+			await agent.call('restic.install', {}, { timeoutMs: 600_000 });
+		({ repo } = await connectRepo(
+			{ kind: 'local', path: `${base}/repo`, password: randomBytes(12).toString('hex') },
+			NAME,
+			{ db }
+		));
+		setPlan(
+			{
+				...getPlan(db),
+				enabled: false,
+				includeData: true,
+				includeApps: false,
+				includeSites: false,
+				includeDatabases: false,
+				includeDocker: true
+			},
+			db
+		);
+		oldImage = build('old');
+		newImage = build('new');
+		docker('tag', oldImage, IMAGE);
+
+		// 1. the stack as it is backed up: with a port, the data of the backup
+		await createStack(STACK, compose(true));
+		await run(stackJob(getStack(STACK), 'up'));
+		docker('exec', container('worker'), 'sh', '-c', 'echo backup > /data/v');
+		await run(
+			runBackup('manual', {
+				db,
+				repoIds: [repo.id],
+				docker: async (d) => (await listDockerSources(d)).filter((s) => s.name === STACK)
+			})
+		);
+		expect(lastRun('backup', db, repo.id)).toMatchObject({ status: 'ok' });
+		const files = lastRun('files', db, repo.id)!;
+		await run(restoreFiles(repo, files.snapshotId!, [], { db }));
+
+		// 2. deployed again without the port, newer data; then the tag moves on to another image
+		await updateStack(getStack(STACK), compose(false));
+		await run(stackJob(getStack(STACK), 'up'));
+		docker('exec', container('worker'), 'sh', '-c', 'echo current > /data/v');
+		current = readFileSync(`${getStack(STACK).dir}/compose.yaml`, 'utf8');
+		expect(imageOf('web')).toBe(oldImage);
+		docker('tag', newImage, IMAGE);
+		// 3. the port the backup's containers want is taken
+		docker(
+			'run',
+			'-d',
+			'--name',
+			`${NAME}-blocker`,
+			'-p',
+			`127.0.0.1:${PORT}:8080`,
+			'busybox:1.36',
+			'sleep',
+			'3600'
+		);
+	}, 900_000);
+
+	afterAll(() => {
+		quietly(() => docker('rm', '-f', `${NAME}-blocker`));
+		for (const c of docker('ps', '-aq', '--filter', `name=${STACK}`).split('\n'))
+			if (c) quietly(() => docker('rm', '-f', c));
+		for (const v of docker('volume', 'ls', '-q').split('\n'))
+			if (v.includes(NAME)) quietly(() => docker('volume', 'rm', '-f', v));
+		quietly(() => docker('network', 'rm', `${STACK}_default`));
+		quietly(() => docker('rmi', '-f', IMAGE, `${NAME}-old`, `${NAME}-new`));
+		if (base) rmSync(base, { recursive: true, force: true });
+		quietly(() => db?.$client.close());
+	});
+
+	it('runs the old containers again with their own images and the newer data', async () => {
+		const [opened] = listRestores(db);
+		await expect(
+			run(
+				restoreItem(
+					opened,
+					{ kind: 'docker', id: sourceTag({ kind: 'stack', name: STACK }) },
+					'test',
+					{ db }
+				)
+			)
+		).rejects.toThrow();
+		// the restore went as far as the new containers, then took them back (review: an image built
+		// here, its tag moved on, ended it before: at a registry that never had it)
+		expect(lines).toContain('-- undo: old containers');
+		expect(lines.some((l) => l.includes('port is already allocated'))).toBe(true);
+		for (const service of ['web', 'worker']) {
+			expect(stateOf(service)).toBe('running');
+			// the tag names the new image by now: the old containers did not take it
+			expect(imageOf(service)).toBe(oldImage);
+		}
+		expect(data()).toBe('current');
+		const dir = getStack(STACK).dir;
+		expect(readFileSync(`${dir}/compose.yaml`, 'utf8')).toBe(current);
+		expect(existsSync(`${dir}/.atc-old-images.yaml`)).toBe(false);
+	}, 900_000);
+});

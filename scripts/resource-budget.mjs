@@ -68,7 +68,8 @@ for (const k of Object.keys(UNITS))
 if (result.databaseMb > limits.databaseMb)
 	over.push(`databaseMb ${result.databaseMb} > ${limits.databaseMb}`);
 
-if (process.argv.includes('--json')) console.log(JSON.stringify(result));
+// the overages go with the numbers: a comparison tells over a budget from a run that broke off
+if (process.argv.includes('--json')) console.log(JSON.stringify({ ...result, over }));
 else {
 	for (const k of Object.keys(UNITS))
 		console.log(

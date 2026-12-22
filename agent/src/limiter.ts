@@ -19,6 +19,7 @@ export const HEAVY_OPS: ReadonlySet<OpName> = new Set<OpName>([
 	'docker.image.search',
 	'docker.image.updates',
 	'restic.snapshots',
+	'restic.snapshot-list',
 	'restic.stats',
 	'packages.updates',
 	'deps.status',

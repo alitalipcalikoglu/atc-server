@@ -33,26 +33,34 @@ export function setStatus(repoId: string, filesId: string, status: SetStatus, db
 		.run();
 }
 
-/** The other parts of the backup of `filesId`; null when none are written down. */
-export function partsOfSet(filesId: string, db: Db = getDb()): Set<string> | null {
+/**
+ * The other parts of the backup of `filesId` in the repository `repoId`; null when none are
+ * written down. Review: by repository, or a copy of a repository added as another one would
+ * answer for this one.
+ */
+export function partsOfSet(repoId: string, filesId: string, db: Db = getDb()): Set<string> | null {
 	if (!filesId) return null;
 	const rows = db
 		.select({ partId: backupSet.partId })
 		.from(backupSet)
-		.where(eq(backupSet.filesId, filesId))
+		.where(and(eq(backupSet.repoId, repoId), eq(backupSet.filesId, filesId)))
 		.all();
 	if (rows.length === 0) return null;
 	return new Set(rows.flatMap((r) => (r.partId !== filesId ? [r.partId] : [])));
 }
 
-/** For each of `ids` written down as a part of a backup: that backup's file snapshot. */
-export function filesOfSetParts(ids: readonly string[], db: Db = getDb()): Map<string, string> {
+/** For each of `ids` written down as a part of a backup in `repoId`: its file snapshot. */
+export function filesOfSetParts(
+	repoId: string,
+	ids: readonly string[],
+	db: Db = getDb()
+): Map<string, string> {
 	const out = new Map<string, string>();
 	for (let i = 0; i < ids.length; i += 500)
 		for (const r of db
 			.select({ partId: backupSet.partId, filesId: backupSet.filesId })
 			.from(backupSet)
-			.where(inArray(backupSet.partId, ids.slice(i, i + 500)))
+			.where(and(eq(backupSet.repoId, repoId), inArray(backupSet.partId, ids.slice(i, i + 500))))
 			.all())
 			if (r.partId !== r.filesId) out.set(r.partId, r.filesId);
 	return out;

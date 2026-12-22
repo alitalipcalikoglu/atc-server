@@ -14,11 +14,13 @@ import {
 	pruneLine,
 	repoEnv,
 	repoFolder,
-	snapshotsByIds,
+	inPages,
+	SNAPSHOT_PAGE,
 	toSnapshot,
 	wipeRepoFolder
 } from './restic.ts';
 import { findSum } from '../download.ts';
+import { MAX_FRAME_BYTES } from '../../../src/lib/shared/agent/protocol.ts';
 import { exec } from '../exec.ts';
 import { spawn } from 'node:child_process';
 
@@ -145,43 +147,30 @@ describe('restic helpers', () => {
 	});
 });
 
-// review: a snapshot past the end of a list cut at its limit was taken for one let go of; and
-// restic 0.20 answers nothing (exit 1) for a list of ids that holds one that is gone
-describe('snapshotsByIds', () => {
-	const raw = (id: string) => ({
-		id,
-		time: '2026-12-14T03:30:00Z',
-		hostname: 'srv',
-		paths: ['/srv'],
-		tags: ['files']
-	});
-	it('finds the ones there and leaves out the ones gone', async () => {
-		const repo = new Set(['aaaaaaaa11111111']);
-		const found = await snapshotsByIds(['aaaaaaaa11111111', 'bbbbbbbb22222222'], (id) =>
-			Promise.resolve(
-				repo.has(id)
-					? { code: 0, stdout: JSON.stringify([raw(id)]), stderr: '', exitError: null }
-					: {
-							code: 1,
-							stdout: '',
-							stderr: `no matching ID found for prefix "${id}"`,
-							exitError: { code: 1, message: `no matching ID found for prefix "${id}"` }
-						}
-			)
-		);
-		expect(found.map((s) => s.id)).toEqual(['aaaaaaaa11111111']);
-	});
-	it('fails when the repository does not answer, never taking that for gone', async () => {
-		await expect(
-			snapshotsByIds(['aaaaaaaa11111111'], () =>
-				Promise.resolve({
-					code: 1,
-					stdout: '',
-					stderr: 'connection refused',
-					exitError: { code: 1, message: 'Fatal: unable to open repository: connection refused' }
-				})
-			)
-		).rejects.toThrow('connection refused');
+// review: retention listed `snapshots --latest 1000`, the last ones of each path, and a whole list
+// in one answer passes the 1 MiB frame limit of a big repository
+describe('inPages', () => {
+	it('sends a whole list in pages small enough for one frame each', () => {
+		const ids = Array.from({ length: SNAPSHOT_PAGE * 2 + 7 }, (_, i) => i);
+		const pages: number[][] = [];
+		inPages(ids, SNAPSHOT_PAGE, (p) => void pages.push(p));
+		expect(pages.map((p) => p.length)).toEqual([SNAPSHOT_PAGE, SNAPSHOT_PAGE, 7]);
+		expect(pages.flat()).toEqual(ids);
+		// a page of the longest snapshots restic gives stays far below the limit
+		const long = toSnapshot({
+			id: 'a'.repeat(64),
+			time: '2026-12-14T03:30:00.123456789Z',
+			hostname: 'h'.repeat(64),
+			paths: [`/${'p'.repeat(200)}`],
+			tags: ['files', 'listed', 'partial', `only:${'s'.repeat(60)}`],
+			summary: { total_bytes_processed: 1e12, total_files_processed: 1e9, data_added: 1e12 }
+		});
+		const frame = JSON.stringify({
+			id: 'x',
+			event: 'progress',
+			data: { snapshots: Array(SNAPSHOT_PAGE).fill(long) }
+		});
+		expect(Buffer.byteLength(frame)).toBeLessThan(MAX_FRAME_BYTES / 2);
 	});
 });
 

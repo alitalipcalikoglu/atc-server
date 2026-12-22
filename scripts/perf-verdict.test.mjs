@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { crashes, verdict } from './perf-verdict.mjs';
+import { exitCodes, verdict } from './perf-verdict.mjs';
 
 const idle = {
 	panel: { memoryMb: 90, rssMb: 117, cpuPercent: 0.5 },
 	agent: { memoryMb: 40, rssMb: 60, cpuPercent: 0.2 },
-	databaseMb: 3
+	databaseMb: 3,
+	over: []
 };
 const soak = (findings) => ({
 	p95: 40,
@@ -64,7 +65,7 @@ test('fails on measurements without numbers, a silent rate limit and a crashed s
 			'soak-1.0.0-2.json': soak([
 				{ kind: 'failure', code: 'no-rate-limit', text: 'no 429 for the wrong keys' }
 			]),
-			'exit-codes.txt': 'soak 1.0.0 round 3 exit 1\nsoak 1.0.0 round 3 exit 137\n'
+			'exit-codes.txt': 'soak 1.0.0 round 2 exit 1\nsoak 1.0.0 round 3 exit 137\n'
 		},
 		(dir) => {
 			const r = verdict(dir, 2, ['1.0.0']);
@@ -73,13 +74,35 @@ test('fails on measurements without numbers, a silent rate limit and a crashed s
 				'idle-1.0.0.json: no numbers for not an object',
 				'soak-1.0.0-1.json: no numbers for p95, totals.requests, groups.valid.api, groups.valid.page, findings',
 				'soak-1.0.0-2.json: no-rate-limit: no 429 for the wrong keys',
-				'crashed: soak 1.0.0 round 3 exit 137'
+				'broke off: soak 1.0.0 round 3 exit 137'
 			]);
 		}
 	));
 
-test('reads exit codes: 1 is over a budget, anything else a crash', () => {
-	assert.deepEqual(crashes('resource-budget 1.0.0 exit 1\nresource-budget 1.0.0 exit 2\n'), [
-		'resource-budget 1.0.0 exit 2'
+// review: an idle measurement over its budget passed unnoticed, and an exit 1 counted as an
+// overage whatever the measurement said
+test('reports idle overages, and fails an exit 1 that nothing over explains', () =>
+	inFolder(
+		{
+			'idle-1.0.0.json': { ...idle, over: ['agent.cpuPercent 1.1 > 1'] },
+			'idle-2.0.0.json': idle,
+			'soak-1.0.0-1.json': soak([]),
+			'soak-2.0.0-1.json': soak([]),
+			'exit-codes.txt':
+				'resource-budget 1.0.0 exit 1\nresource-budget 2.0.0 exit 1\nsoak 2.0.0 round 1 exit 1\n'
+		},
+		(dir) => {
+			const r = verdict(dir, 1, ['1.0.0', '2.0.0']);
+			assert.deepEqual(r.overages, ['idle-1.0.0.json: agent.cpuPercent 1.1 > 1']);
+			assert.deepEqual(r.failures, [
+				'broke off: resource-budget 2.0.0 exit 1',
+				'broke off: soak 2.0.0 round 1 exit 1'
+			]);
+		}
+	));
+
+test('reads the exit codes the run wrote down', () => {
+	assert.deepEqual(exitCodes('soak 1.0.0 round 3 exit 137\nnoise\n'), [
+		{ line: 'soak 1.0.0 round 3 exit 137', step: 'soak', version: '1.0.0', round: 3, code: 137 }
 	]);
 });

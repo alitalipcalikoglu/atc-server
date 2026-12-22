@@ -184,6 +184,8 @@ export const settingSchemas = {
 	 * a run cut short is finished by the next one before the policy is weighed again.
 	 */
 	retention_pending: z.record(z.string(), z.array(z.string())),
+	/** Repositories snapshots were let go of in since their last prune: their data still waits. */
+	retention_prune_due: z.record(z.string(), z.literal(true)),
 	/**
 	 * Container replacements under way: the old one set aside under `aside`. Left over after a stop
 	 * of the panel, each is finished or undone when it starts; containers not listed are not touched.

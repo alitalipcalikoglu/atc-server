@@ -19,6 +19,7 @@ export function idleGaps(m) {
 		for (const k of ['memoryMb', 'rssMb', 'cpuPercent'])
 			if (!num(m[u]?.[k])) gaps.push(`${u}.${k}`);
 	if (!num(m.databaseMb)) gaps.push('databaseMb');
+	if (!Array.isArray(m.over)) gaps.push('over');
 	return gaps;
 }
 
@@ -35,17 +36,21 @@ export function soakGaps(m) {
 }
 
 /**
- * The exit codes the run wrote down (`<step> <version> [round <r>] exit <code>`): a measuring step
- * that is over a budget ends with 1 and its file says why; any other code is a crash.
+ * The exit codes the run wrote down: `<step> <version> [round <r>] exit <code>`, step
+ * `resource-budget` or `soak`.
  */
-export function crashes(text) {
+export function exitCodes(text) {
 	return text
 		.split('\n')
-		.map((l) => l.trim())
-		.filter((l) => {
-			const m = / exit (\d+)$/.exec(l);
-			return m && Number(m[1]) !== 1;
-		});
+		.map((l) => /^(resource-budget|soak) (\S+)(?: round (\d+))? exit (\d+)$/.exec(l.trim()))
+		.filter(Boolean)
+		.map(([line, step, version, round, code]) => ({
+			line,
+			step,
+			version,
+			round: round ? Number(round) : null,
+			code: Number(code)
+		}));
 }
 
 /**
@@ -68,18 +73,31 @@ export function verdict(folder, rounds, versions) {
 		if (gaps.length) return void failures.push(`${name}: no numbers for ${gaps.join(', ')}`);
 		return data;
 	};
+	/** What each measurement said was wrong, by its file: an exit 1 is explained by it. */
+	const said = new Map();
 	for (const v of versions) {
-		read(`idle-${v}.json`, idleGaps);
+		const idle = read(`idle-${v}.json`, idleGaps);
+		if (idle) {
+			said.set(`idle-${v}.json`, idle.over.length);
+			for (const o of idle.over) overages.push(`idle-${v}.json: ${o}`);
+		}
 		for (let r = 1; r <= rounds; r++) {
 			const name = `soak-${v}-${r}.json`;
 			const soak = read(name, soakGaps);
-			for (const f of soak?.findings ?? [])
+			if (!soak) continue;
+			said.set(name, soak.findings.length);
+			for (const f of soak.findings)
 				(f.kind === 'budget' ? overages : failures).push(`${name}: ${f.code}: ${f.text}`);
 		}
 	}
 	const codes = join(folder, 'exit-codes.txt');
 	if (existsSync(codes))
-		for (const c of crashes(readFileSync(codes, 'utf8'))) failures.push(`crashed: ${c}`);
+		for (const c of exitCodes(readFileSync(codes, 'utf8'))) {
+			const file =
+				c.step === 'soak' ? `soak-${c.version}-${c.round}.json` : `idle-${c.version}.json`;
+			// review: 1 means over a budget only when the measurement names what was over
+			if (c.code !== 1 || !(said.get(file) > 0)) failures.push(`broke off: ${c.line}`);
+		}
 	return { failures, overages };
 }
 

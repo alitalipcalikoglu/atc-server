@@ -320,6 +320,7 @@ export async function loadBackups(
 	const openedOf = snapshots ? openedCopies() : () => null;
 	// what the panel recorded of each Docker copy's backup, in one query for the whole list
 	const filesOf = filesOfParts(
+		current?.id ?? '',
 		(snapshots ?? []).filter((s) => snapshotKind(s.tags).kind === 'docker').map((s) => s.id)
 	);
 	// the parts of a backup as a restore reads them (the panel's record, else the backup's own

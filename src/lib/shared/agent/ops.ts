@@ -2222,15 +2222,16 @@ export const ops = {
 			.object({
 				repo: resticRepo,
 				tags: z.array(resticTag).max(10).default([]),
-				limit: z.number().int().min(1).max(1000).default(200),
-				/** Only these, each looked up by its id (none of them there: an empty list). */
-				ids: z
-					.array(z.string().regex(/^[0-9a-f]{8,64}$/))
-					.max(100)
-					.optional()
+				limit: z.number().int().min(1).max(1000).default(200)
 			})
 			.strict(),
 		result: z.object({ snapshots: z.array(resticSnapshot) })
+	},
+	'restic.snapshot-list': {
+		// Every snapshot of the repository (retention), as `progress` events `{ snapshots }` of at
+		// most 500; the result is how many there were.
+		params: z.object({ repo: resticRepo }).strict(),
+		result: z.object({ count: nonNeg })
 	},
 	'restic.forget': {
 		// Job (prune can take long): applies the policy per tag group, optionally prunes.

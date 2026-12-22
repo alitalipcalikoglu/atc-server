@@ -1,6 +1,7 @@
 // Puts one item of an opened backup back where it belongs: checks first, the current one is set
 // aside, the one from the backup takes its place with its records and links, and only when it works
 // is the old one deleted. Anything that fails on the way brings the old state back.
+import { randomUUID } from 'node:crypto';
 import { errMessage } from '#lib/server/action-kit.js';
 import { withArchive, type Archive } from '#lib/server/archive.js';
 import { getRepo, type BackupRepo } from '#lib/server/backup-repos.js';
@@ -144,7 +145,7 @@ export function partsOfBackup(
 		complete?: boolean;
 	}
 ): Promise<Set<string> | null> {
-	const known = partsOf(filesId, db);
+	const known = repo ? partsOf(repo.id, filesId, db) : null;
 	const files = all.find((s) => s.id === filesId);
 	if (known || !files || !repo) return Promise.resolve(known);
 	const key = `${repo.id}:${filesId}:${complete ? 'all' : 'some'}`;
@@ -187,7 +188,9 @@ export function partsOfBackup(
 	let unreadable = false;
 	const read = async (): Promise<Set<string> | null> => {
 		for (const { s, path } of candidates) {
-			const file = `${RESTORE_DIR()}/manifest-${s.id.slice(0, 16)}.json`;
+			// review: a file of its own; two reads of one list (the page and retention, or one
+			// repository and its copy) would remove each other's
+			const file = `${RESTORE_DIR()}/manifest-${s.id.slice(0, 16)}-${randomUUID()}.json`;
 			try {
 				await restic.call(
 					'restic.dump',

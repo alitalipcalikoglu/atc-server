@@ -572,32 +572,33 @@ defineOp('restic.backup', async (p, ctx) => {
 	};
 });
 
-/**
- * The snapshots of `ids` that are there, each asked for by itself: restic answers nothing at all,
- * with exit 1, for a list that holds one that is not there ("no matching ID found").
- */
-export async function snapshotsByIds(
-	ids: readonly string[],
-	run: (id: string) => Promise<RunResult>
-): Promise<ReturnType<typeof toSnapshot>[]> {
-	const found: ReturnType<typeof toSnapshot>[] = [];
-	for (const id of ids) {
-		const r = await run(id);
-		if (r.code === 0)
-			found.push(...(JSON.parse(r.stdout.trim() || '[]') as RawSnapshot[]).map(toSnapshot));
-		else if (!/no matching ID/i.test(`${r.exitError?.message ?? ''} ${r.stderr}`))
-			throw failFrom(r, 'restic snapshots');
-	}
-	return found;
+/** Snapshots in a list event, at most: a frame between agent and panel stays far below its limit. */
+export const SNAPSHOT_PAGE = 500;
+
+/** `list` in pages of `size`, each handed to `send` (in order). */
+export function inPages<T>(list: readonly T[], size: number, send: (page: T[]) => void): void {
+	for (let i = 0; i < list.length; i += size) send(list.slice(i, i + size));
 }
 
-defineOp('restic.snapshots', async ({ repo, tags, limit, ids }) => {
-	if (ids)
-		return {
-			snapshots: await snapshotsByIds(ids, (id) =>
-				runRestic(['snapshots', id], { repo, foreground: true, timeoutMs: 300_000 })
-			)
-		};
+/**
+ * Every snapshot of the repository, for retention. Review: `snapshots --latest n` is the last n
+ * of each host and path, not n in all; and a whole list in one answer would pass the frame limit.
+ * They go out as `progress` events of SNAPSHOT_PAGE; the answer is how many.
+ */
+defineOp('restic.snapshot-list', async ({ repo }, ctx) => {
+	const r = await runRestic(['snapshots'], {
+		repo,
+		foreground: true,
+		timeoutMs: 600_000,
+		signal: ctx.signal
+	});
+	if (r.code !== 0) throw failFrom(r, 'restic snapshots');
+	const list = (JSON.parse(r.stdout.trim() || '[]') as RawSnapshot[]).map(toSnapshot);
+	inPages(list, SNAPSHOT_PAGE, (snapshots) => ctx.emit('progress', { snapshots }));
+	return { count: list.length };
+});
+
+defineOp('restic.snapshots', async ({ repo, tags, limit }) => {
 	const args = ['snapshots', '--latest', String(limit)];
 	for (const t of tags) args.push('--tag', t);
 	const r = await runRestic(args, { repo, foreground: true, timeoutMs: 300_000 });
