@@ -48,6 +48,18 @@ const note = (db, action, target) =>
 		.run(new Date().toISOString(), 'root', action, target);
 
 /**
+ * Ends the locks kept in the database (wrong two-step codes over a day); the others live in the
+ * panel's memory and end with its restart. A database the new panel has not opened yet lacks them.
+ * @param {Db} db
+ */
+export function clearLocks(db) {
+	const there = db
+		.prepare(`select 1 from sqlite_master where type = 'table' and name = 'second_factor_lock'`)
+		.get();
+	if (there) db.prepare('delete from second_factor_lock').run();
+}
+
+/**
  * A new password; every session of the account ends.
  * @param {Db} db
  * @param {User} user
@@ -64,6 +76,7 @@ export async function setPassword(db, user, password) {
 			user.id
 		);
 		db.prepare('delete from session where user_id = ?').run(user.id);
+		clearLocks(db);
 		note(db, 'account.recover.password', user.username);
 	})();
 }
@@ -79,6 +92,7 @@ export function disableTwoFactor(db, user) {
 			`update user set totp_enabled = 0, totp_secret_enc = null, totp_last_counter = null,
 			 recovery_codes = null, updated_at = ? where id = ?`
 		).run(new Date().toISOString(), user.id);
+		clearLocks(db);
 		note(db, 'account.recover.totp', user.username);
 	})();
 }

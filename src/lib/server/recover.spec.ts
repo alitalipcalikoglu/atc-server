@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+	clearLocks,
 	disableTwoFactor,
 	findUser,
 	openAccess,
@@ -16,6 +17,7 @@ import { createSession } from './auth/sessions.js';
 import { createDb, runMigrations, type Db } from './db/index.js';
 import { auditLog, session, user } from './db/schema.js';
 import { PASSWORD_MAX, PASSWORD_MIN, needsRehash, verifyHash } from './security/password.js';
+import { countSecondFactor, DAY_LIMIT, secondFactorWait } from './security/second-factor-lock.js';
 import { listRules, saveRule } from './vpn/store.js';
 
 let dir: string;
@@ -63,6 +65,17 @@ describe('the way back into the panel', () => {
 		expect(db.select().from(auditLog).all()).toMatchObject([
 			{ actor: 'root', action: 'account.recover.password', target: 'admin' }
 		]);
+	});
+
+	// review: the lock of wrong two-step codes outlives a restart of the panel, so the command ends it
+	it('ends the locks kept in the database, and does without the table', () => {
+		const row = add('admin');
+		for (let i = 0; i < DAY_LIMIT; i++) countSecondFactor(row.id, db);
+		expect(secondFactorWait(row.id, db)).toBeGreaterThan(0);
+		clearLocks(raw);
+		expect(secondFactorWait(row.id, db)).toBe(0);
+		raw.exec('drop table second_factor_lock');
+		expect(() => clearLocks(raw)).not.toThrow();
 	});
 
 	it('switches two-step sign-in off', () => {

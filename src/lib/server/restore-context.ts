@@ -84,11 +84,12 @@ export async function setAside(ctx: RestoreContext, dir: string): Promise<void> 
 /**
  * Copies a folder out of the backup next to its place; `put` then sets the current one aside and
  * moves the copy in, so the place is empty for a moment only. False when the backup has no such folder.
+ * `at`: where the copy waits until then.
  */
 export async function bringFolder(
 	ctx: RestoreContext,
 	dir: string
-): Promise<{ found: boolean; put: () => Promise<void> }> {
+): Promise<{ found: boolean; at: string; put: () => Promise<void> }> {
 	const { a, undo, emit, archive, stamp } = ctx;
 	const from = `${archive.root}${dir}`;
 	const fresh = `${dir}${RESTORING}${stamp}`;
@@ -103,6 +104,7 @@ export async function bringFolder(
 	}
 	return {
 		found,
+		at: fresh,
 		put: async () => {
 			if (await exists(a, dir)) await setAside(ctx, dir);
 			// the copy keeps what it is when it moves in: the old folder, back in its place, never goes

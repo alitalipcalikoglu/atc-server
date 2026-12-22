@@ -22,6 +22,7 @@ import { user } from '#lib/server/db/schema.js';
 import { parseForm, type FieldErrors } from '#lib/server/forms.js';
 import { checkPasswordPolicy, hashPassword, verifyHash } from '#lib/server/security/password.js';
 import { secondFactorBySession } from '#lib/server/security/ratelimit.js';
+import { clearSecondFactor } from '#lib/server/security/second-factor-lock.js';
 import { generateRecoveryCodes, hashRecoveryCodes } from '#lib/server/security/recovery.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import {
@@ -542,6 +543,7 @@ export const actions: Actions = {
 			})
 			.where(eq(user.id, row.id))
 			.run();
+		clearSecondFactor(row.id);
 		audit(row.username, 'account.totp.enable', undefined, undefined, getClientAddress());
 		return { kind: 'codes' as const, codes, enabled: true as const, ok: true as const };
 	},
@@ -562,6 +564,7 @@ export const actions: Actions = {
 			})
 			.where(eq(user.id, locals.user!.id))
 			.run();
+		clearSecondFactor(locals.user!.id);
 		audit(locals.user!.username, 'account.totp.disable', undefined, undefined, getClientAddress());
 		return { kind: 'totp' as const, disabled: true as const, ok: true as const };
 	},

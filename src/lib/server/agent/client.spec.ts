@@ -88,6 +88,17 @@ describe('agent client', () => {
 		await expect(call).rejects.toMatchObject({ code: 'busy', message: m.agent_error_busy() });
 	});
 
+	// review: heavy work waits for what the previous agent left running; "a few seconds" was not it
+	it('says that work from before a restart is still running', async () => {
+		frames.length = 0;
+		const call = agent.call('fs.du', { path: '/srv' });
+		await vi.waitFor(() => expect(frames.some((f) => f.op === 'fs.du')).toBe(true));
+		const id = frames.find((f) => f.op === 'fs.du')!.id;
+		const error = { code: 'busy', message: 'x', detail: { leftover: true } };
+		peer!.write(JSON.stringify({ id, ok: false, error }) + '\n');
+		await expect(call).rejects.toMatchObject({ message: m.agent_error_leftover() });
+	});
+
 	it('says which resource is busy in the page language', () => {
 		expect(resourceBusyText({ resource: 'nginx' })).toContain('nginx');
 		expect(resourceBusyText(undefined)).toBeNull();

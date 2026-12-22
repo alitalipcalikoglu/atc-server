@@ -8,7 +8,7 @@
 // Everything it makes carries the `atc-real-test-` prefix and is removed at the end, also on
 // failure; other containers on the server are only read.
 import { randomBytes, randomInt } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -66,6 +66,7 @@ if (!ready)
 
 const NAME = `atc-real-test-${randomBytes(3).toString('hex')}`;
 const STACK = `${NAME}-roll`;
+const INCLUDED = `${NAME}-incl`;
 const IMAGE = `${NAME}-app:1`;
 const PORT = randomInt(20_000, 29_000);
 const lines: string[] = [];
@@ -181,11 +182,11 @@ describe.skipIf(!ready)('a Docker stack restore taken back, on the real engine',
 
 	afterAll(() => {
 		quietly(() => docker('rm', '-f', `${NAME}-blocker`));
-		for (const c of docker('ps', '-aq', '--filter', `name=${STACK}`).split('\n'))
+		for (const c of docker('ps', '-aq', '--filter', `name=${NAME}`).split('\n'))
 			if (c) quietly(() => docker('rm', '-f', c));
 		for (const v of docker('volume', 'ls', '-q').split('\n'))
 			if (v.includes(NAME)) quietly(() => docker('volume', 'rm', '-f', v));
-		quietly(() => docker('network', 'rm', `${STACK}_default`));
+		for (const s of [STACK, INCLUDED]) quietly(() => docker('network', 'rm', `${s}_default`));
 		quietly(() => docker('rmi', '-f', IMAGE, `${NAME}-old`, `${NAME}-new`));
 		if (base) rmSync(base, { recursive: true, force: true });
 		quietly(() => db?.$client.close());
@@ -223,5 +224,50 @@ describe.skipIf(!ready)('a Docker stack restore taken back, on the real engine',
 		const dir = getStack(STACK).dir;
 		expect(readFileSync(`${dir}/compose.yaml`, 'utf8')).toBe(current);
 		expect(existsSync(`${dir}/.atc-old-images.yaml`)).toBe(false);
+	}, 900_000);
+
+	// review: the image of a service from an `include`d file is not in the stack's own file, so
+	// nothing was changed there, nothing was checked, and it started on the tag's new image
+	it('leaves a running stack alone when an included service cannot be pinned', async () => {
+		docker('tag', oldImage, IMAGE);
+		const web = `services:\n  web:\n    image: ${IMAGE}\n`;
+		await createStack(INCLUDED, web);
+		const { dir } = getStack(INCLUDED);
+		writeFileSync(`${dir}/part.yaml`, `services:\n  part:\n    image: ${IMAGE}\n`);
+		await updateStack(getStack(INCLUDED), `include:\n  - part.yaml\n${web}`);
+		await run(stackJob(getStack(INCLUDED), 'up'));
+		await run(
+			runBackup('manual', {
+				db,
+				repoIds: [repo.id],
+				docker: async (d) => (await listDockerSources(d)).filter((s) => s.name === INCLUDED)
+			})
+		);
+		await run(restoreFiles(repo, lastRun('files', db, repo.id)!.snapshotId!, [], { db }));
+		const restore = () =>
+			run(
+				restoreItem(
+					listRestores(db)[0],
+					{ kind: 'docker', id: sourceTag({ kind: 'stack', name: INCLUDED }) },
+					'test',
+					{ db }
+				)
+			);
+		const part = `${INCLUDED}-part-1`;
+		const before = docker('inspect', '-f', '{{.Id}}', part);
+
+		docker('tag', newImage, IMAGE);
+		await expect(restore()).rejects.toThrow('part');
+		// nothing was stopped for it
+		expect(docker('inspect', '-f', '{{.Id}} {{.State.Status}}', part)).toBe(`${before} running`);
+
+		// the tag names the image of the backup: that is what starts, so the restore goes through
+		docker('tag', oldImage, IMAGE);
+		await restore();
+		expect(docker('inspect', '-f', '{{.Id}}', part)).not.toBe(before);
+		expect(docker('inspect', '-f', '{{.Image}} {{.State.Status}}', part)).toBe(
+			`${oldImage} running`
+		);
+		expect(existsSync(`${dir}/.atc-pin-check.yaml`)).toBe(false);
 	}, 900_000);
 });

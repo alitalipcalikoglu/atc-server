@@ -17,6 +17,12 @@ export function resourceBusyText(detail: unknown): string | null {
 	return m.agent_error_resource_busy({ name: r });
 }
 
+/** The agent refused an op it has no room for now. */
+const busyText = (detail: unknown): string =>
+	(detail as { leftover?: unknown } | null | undefined)?.leftover === true
+		? m.agent_error_leftover()
+		: m.agent_error_busy();
+
 /** What code that calls the agent needs of it: tests pass a fake with this shape. */
 export type AgentLike = {
 	call<N extends OpName>(
@@ -112,7 +118,7 @@ class AgentClient {
 				new AgentError(
 					frame.data.error.code,
 					frame.data.error.code === 'busy'
-						? m.agent_error_busy()
+						? busyText(frame.data.error.detail)
 						: (resourceBusyText(frame.data.error.detail) ?? frame.data.error.message),
 					frame.data.error.detail
 				)

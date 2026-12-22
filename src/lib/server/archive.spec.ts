@@ -1,6 +1,7 @@
 import { mkdirSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { archiveFree, useArchive } from './archive-use.js';
 
 const dataDir = await vi.hoisted(async () => {
 	const fs = await import('node:fs');
@@ -12,7 +13,8 @@ vi.mock('#lib/server/config.js', async (orig) => {
 	return { ...real, config: { ...real.config, DATA_DIR: dataDir } };
 });
 vi.mock('#lib/server/agent/client.js', () => ({ agent: { call: vi.fn() } }));
-const { sweepViews, VIEW_KEPT_MS } = await import('./archive.js');
+const { sweepViews, VIEW_KEPT_MS, withArchive } = await import('./archive.js');
+const { createDb } = await import('./db/index.js');
 afterAll(() => rmSync(dataDir, { recursive: true, force: true }));
 
 // review (whole-project analysis): a copy of the panel database made to look into a backup stayed
@@ -33,5 +35,37 @@ describe('sweepViews', () => {
 		file('3.db.part', 60_000);
 		expect(sweepViews(now)).toBe(2);
 		expect(readdirSync(dir).sort()).toEqual(['1.db', '1.db-wal']);
+
+		// review: a restore that ran into the night lost the copy it was reading
+		file('4.db', VIEW_KEPT_MS + 60_000);
+		file('4.db-wal', VIEW_KEPT_MS + 60_000);
+		const one = useArchive(4);
+		const two = useArchive(4);
+		one();
+		one();
+		expect(sweepViews(now)).toBe(0);
+		two();
+		expect(sweepViews(now)).toBe(2);
+	});
+
+	it('counts whoever works with an opened backup, also when the work fails', async () => {
+		const run = { id: 7, log: '/restores/x' } as never;
+		const { archiveInUse } = await import('./archive-use.js');
+		createDb(join(dataDir, 'restore-view', '7.db')).$client.close();
+		const a = { call: () => Promise.reject(new Error('no key file')) } as never;
+		await withArchive(run, () => expect(archiveInUse(7)).toBe(true), a);
+		expect(archiveInUse(7)).toBe(false);
+		await expect(withArchive(run, () => Promise.reject(new Error('stop')), a)).rejects.toThrow(
+			'stop'
+		);
+		expect(archiveInUse(7)).toBe(false);
+	});
+
+	it('lets a deletion wait for the last reader, not for ever', async () => {
+		const done = useArchive(5);
+		expect(await archiveFree(5, 10)).toBe(false);
+		const free = archiveFree(5, 5000);
+		done();
+		expect(await free).toBe(true);
 	});
 });

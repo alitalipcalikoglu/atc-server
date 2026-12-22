@@ -2,13 +2,15 @@
 // Copying in this process would share its few file threads: one dead network disk could then stop
 // every other request. The same bundle is started again with `--worker <op>` instead.
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { exec } from './exec.ts';
 import { log } from './log.ts';
 import { getOp, type OpContext } from './ops/registry.ts';
 import {
 	asWorker,
 	enableWorkers,
+	holdWorkers,
 	keepArguments,
 	sliceFile,
 	WORKER_SLICE,
@@ -38,9 +40,67 @@ export async function chooseExpansion(): Promise<void> {
 	if (!(await arrives([]))) throw new Error('systemd-run changes the arguments it is given');
 }
 
-/** Writes the slice; called once before the agent takes requests. */
+const CGROUPS = '/sys/fs/cgroup';
+
+/** Whether a process of the slice still lives, whatever systemd thinks of its unit. */
+export async function workersAlive(root = CGROUPS): Promise<boolean> {
+	const events = `${root}/system.slice/${WORKER_SLICE}/cgroup.events`;
+	try {
+		return /^populated 1$/m.test(await readFile(events, 'utf8'));
+	} catch (err) {
+		const unified = await access(`${root}/cgroup.controllers`).then(
+			() => true,
+			() => false
+		);
+		// no such slice: nothing in it. Any other answer, or no cgroup v2 here: systemd is asked
+		if (unified && (err as NodeJS.ErrnoException).code === 'ENOENT') return false;
+		const r = await exec('systemctl', ['is-active', WORKER_SLICE], { okCodes: [0, 3, 4] });
+		return r.stdout.trim() === 'active';
+	}
+}
+
+/** How long the start of the agent waits for the old workers before it takes requests without them. */
+export const LEFTOVER_WAIT_MS = 15_000;
+
+/**
+ * Ends the workers of an agent that is gone: nobody reads what they say, and the new agent's locks
+ * know nothing of them. Resolves when none is left. Review: a stop that failed or took too long was
+ * only logged, and new work began beside the old. One stuck in the kernel (a dead network disk)
+ * cannot be killed; it is waited for as long as it takes.
+ */
+export async function endLeftovers(
+	steps = {
+		stop: () => exec('systemctl', ['stop', WORKER_SLICE], { timeoutMs: 45_000 }),
+		kill: () => exec('systemctl', ['kill', '--signal=SIGKILL', WORKER_SLICE]),
+		alive: () => workersAlive(),
+		pause: () => delay(3000)
+	}
+): Promise<void> {
+	for (let round = 0; ; round++) {
+		await steps.stop().catch((err: unknown) => {
+			if (round === 0) log.warn({ err }, 'could not stop the workers of the previous agent');
+		});
+		// no answer is not "none left"
+		if (!(await steps.alive().catch(() => true))) return;
+		if (round === 0) log.warn('workers of the previous agent still run; heavy work waits');
+		await steps.kill().catch(() => undefined);
+		await steps.pause();
+	}
+}
+
+async function startWorkers(): Promise<void> {
+	try {
+		await chooseExpansion();
+		enableWorkers();
+	} catch (err) {
+		log.error({ err }, 'background workers are not available; heavy work runs without limits');
+	}
+}
+
+/** Writes the slice and clears it; called once before the agent takes requests. */
 export async function prepareWorkers(): Promise<void> {
 	if (process.getuid?.() !== 0) return;
+	holdWorkers(true);
 	try {
 		const text = sliceFile();
 		if ((await readFile(SLICE_FILE, 'utf8').catch(() => '')) !== text) {
@@ -48,16 +108,14 @@ export async function prepareWorkers(): Promise<void> {
 			await writeFile(SLICE_FILE, text);
 			await exec('systemctl', ['daemon-reload'], { timeoutMs: 60_000 });
 		}
-		// workers of an agent that is gone: nobody reads what they say, and the new agent's locks
-		// know nothing of them, so the same folder or repository could be worked on twice (review)
-		await exec('systemctl', ['stop', WORKER_SLICE], { timeoutMs: 60_000 }).catch((err: unknown) =>
-			log.warn({ err }, 'could not stop the workers of the previous agent')
-		);
-		await chooseExpansion();
-		enableWorkers();
 	} catch (err) {
-		log.error({ err }, 'background workers are not available; heavy work runs without limits');
+		log.error({ err }, 'the slice of the background workers could not be written');
 	}
+	const free = endLeftovers()
+		.then(startWorkers)
+		.then(() => holdWorkers(false));
+	// light requests are not kept waiting for a worker that will not end
+	await Promise.race([free, delay(LEFTOVER_WAIT_MS, undefined, { ref: false })]);
 }
 
 type Reply =

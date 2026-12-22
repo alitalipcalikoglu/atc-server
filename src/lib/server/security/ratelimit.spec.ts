@@ -3,20 +3,6 @@ import { longestBlock, RateLimiter } from './ratelimit.js';
 
 const MIN = 60_000;
 
-// review: five wrong codes every five minutes, for ever, is a guessable six-digit code
-describe('second factor over a day', () => {
-	it('stops after twenty wrong codes and waits half a day', async () => {
-		const { secondFactorByDay } = await import('./ratelimit.js');
-		const t0 = 1_800_000_000_000;
-		for (let i = 0; i < 19; i++) secondFactorByDay.fail('login:day-test', t0 + i * 6 * 60_000);
-		expect(secondFactorByDay.blockedFor('login:day-test', t0 + 2 * 3600_000)).toBe(0);
-		secondFactorByDay.fail('login:day-test', t0 + 2 * 3600_000);
-		expect(secondFactorByDay.blockedFor('login:day-test', t0 + 13 * 3600_000)).toBeGreaterThan(0);
-		expect(secondFactorByDay.blockedFor('login:day-test', t0 + 15 * 3600_000)).toBe(0);
-		secondFactorByDay.reset('login:day-test');
-	});
-});
-
 describe('RateLimiter with lock', () => {
 	it('locks for the lock duration after the limit and then unlocks', () => {
 		const l = new RateLimiter(3, 15 * MIN, 15 * MIN);

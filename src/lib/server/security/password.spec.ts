@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
 	burnVerify,
 	checkPasswordPolicy,
@@ -131,5 +131,41 @@ describe('hash slots', () => {
 			await new Promise((r) => setTimeout(r, 1));
 		}
 		await Promise.all([...flood, admin]);
+	});
+
+	// review: the known address was let in without any limit, so a burst from it filled the memory
+	it('ends the line of the known addresses too, each line on its own', async () => {
+		const { withHashSlot, hashLoad, HASH_SLOTS, HASH_QUEUE, HASH_FIRST_QUEUE, HashBusyError } =
+			await import('./password.js');
+		const opens: (() => void)[] = [];
+		const job = (first: boolean) =>
+			withHashSlot(() => new Promise<void>((done) => opens.push(done)), { first });
+		const jobs = Array.from({ length: HASH_SLOTS + HASH_FIRST_QUEUE }, () => job(true));
+		await expect(job(true)).rejects.toBeInstanceOf(HashBusyError);
+		jobs.push(...Array.from({ length: HASH_QUEUE }, () => job(false)));
+		await expect(job(false)).rejects.toBeInstanceOf(HashBusyError);
+		expect(hashLoad().waiting).toBe(HASH_QUEUE + HASH_FIRST_QUEUE);
+		while (hashLoad().running) {
+			opens.shift()?.();
+			await new Promise((r) => setTimeout(r, 0));
+		}
+		await Promise.all(jobs);
+	});
+
+	// review: the refusal of the first unknown name was kept and answered every later one
+	it('makes the throwaway hash again after a full line refused it', async () => {
+		vi.resetModules();
+		const fresh = await import('./password.js');
+		const opens: (() => void)[] = [];
+		const full = Array.from({ length: fresh.HASH_SLOTS + fresh.HASH_QUEUE }, () =>
+			fresh.withHashSlot(() => new Promise<void>((done) => opens.push(done)))
+		);
+		await expect(fresh.burnVerify('x')).rejects.toBeInstanceOf(fresh.HashBusyError);
+		while (fresh.hashLoad().running) {
+			opens.shift()?.();
+			await new Promise((r) => setTimeout(r, 0));
+		}
+		await Promise.all(full);
+		await expect(fresh.burnVerify('x')).resolves.toBeUndefined();
 	});
 });

@@ -4,12 +4,18 @@
 //   unlock              ends the locks after wrong passwords
 //   open-access         takes the panel and SSH out of "VPN only"
 //   new-key             changes APP_KEY and encrypts every stored secret again with it
-// Each ends with a restart of the panel, which also ends every lock (they live in its memory).
+// Each ends with a restart of the panel, which also ends the locks that live in its memory.
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { askSecret } from './lib/ask.mjs';
 import { CONF_DIR, readEnv } from './lib/env.mjs';
-import { disableTwoFactor, findUser, openAccess, setPassword } from './lib/recover-core.mjs';
+import {
+	clearLocks,
+	disableTwoFactor,
+	findUser,
+	openAccess,
+	setPassword
+} from './lib/recover-core.mjs';
 import { changeKey, keyChangePending } from './lib/rekey-core.mjs';
 
 const USAGE = `Kullanım (root olarak):
@@ -77,7 +83,7 @@ try {
 	} else if (command === 'disable-2fa') {
 		const user = findUser(db, name);
 		disableTwoFactor(db, user);
-		said = `${user.username} için iki adımlı giriş kapatıldı. Girdikten sonra Ayarlar › Güvenlik sayfasından yeniden kurun.`;
+		said = `${user.username} için iki adımlı giriş kapatıldı. Girdikten sonra Ayarlar › Giriş güvenliği sekmesinden yeniden kurun.`;
 	} else if (command === 'open-access') {
 		const kinds = openAccess(db);
 		if (kinds.includes('ssh')) openSshPorts();
@@ -96,7 +102,10 @@ try {
 			said += `\nEski anahtarla da açılamayan değerler olduğu gibi bırakıldı: ${r.unreadable.join(', ')}`;
 		said +=
 			'\nEski yedekler eski anahtarı içerir. Anahtar başkasının eline geçtiyse kayıtlı parola ve belirteçleri de değiştirin.';
-	} else said = 'Giriş kilitleri kaldırıldı.';
+	} else {
+		clearLocks(db);
+		said = 'Giriş kilitleri kaldırıldı.';
+	}
 	db.close();
 	execFileSync('systemctl', ['restart', 'atc-panel']);
 	console.log(said);

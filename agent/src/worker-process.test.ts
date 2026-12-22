@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const host = vi.hoisted(() => ({ systemd: 0 }));
@@ -16,8 +19,9 @@ vi.mock('./exec.ts', async (orig) => ({
 		});
 	}
 }));
-const { chooseExpansion } = await import('./worker-process.ts');
-const { keepArguments, workerCommand } = await import('./worker.ts');
+const { chooseExpansion, endLeftovers, workersAlive } = await import('./worker-process.ts');
+const { asWorker, holdWorkers, keepArguments, WORKER_SLICE, workerCommand } =
+	await import('./worker.ts');
 afterEach(() => keepArguments([]));
 
 // found by the operating system runs in CI (Ubuntu 26.04): systemd-run emptied every ${…} of a
@@ -33,5 +37,48 @@ describe('chooseExpansion', () => {
 		host.systemd = version;
 		await chooseExpansion();
 		expect(args().includes('--expand-environment=no')).toBe(used);
+	});
+});
+
+// review: when the old workers could not be stopped this was only logged, and new work on the same
+// folders and repositories began beside them
+describe('the workers of an agent that is gone', () => {
+	it('are asked, killed and waited for until none is left', async () => {
+		const did: string[] = [];
+		let left = 3;
+		await endLeftovers({
+			stop: () => (did.push('stop'), Promise.reject(new Error('timed out'))),
+			kill: () => (did.push('kill'), Promise.resolve({ code: 0, stdout: '', stderr: '' })),
+			// an answer that does not come is not "none left"
+			alive: () =>
+				--left === 1 ? Promise.reject(new Error('no answer')) : Promise.resolve(left > 0),
+			pause: () => Promise.resolve()
+		});
+		expect(did).toEqual(['stop', 'kill', 'stop', 'kill', 'stop']);
+	});
+
+	it('are found by the processes in the slice, not by the state of the unit', async () => {
+		const root = await mkdtemp(join(tmpdir(), 'cgroup-'));
+		const slice = join(root, 'system.slice', WORKER_SLICE);
+		await writeFile(join(root, 'cgroup.controllers'), 'cpu');
+		expect(await workersAlive(root)).toBe(false);
+		await mkdir(slice, { recursive: true });
+		await writeFile(join(slice, 'cgroup.events'), 'populated 1\nfrozen 0\n');
+		expect(await workersAlive(root)).toBe(true);
+		await writeFile(join(slice, 'cgroup.events'), 'populated 0\nfrozen 0\n');
+		expect(await workersAlive(root)).toBe(false);
+		await rm(root, { recursive: true });
+	});
+
+	it('keep heavy work from starting while they run', () => {
+		holdWorkers(true);
+		try {
+			expect(() => asWorker('restic', ['backup'])).toThrow(
+				expect.objectContaining({ code: 'busy', detail: { leftover: true } })
+			);
+		} finally {
+			holdWorkers(false);
+		}
+		expect(asWorker('restic', ['backup'])).toEqual({ cmd: 'restic', args: ['backup'] });
 	});
 });

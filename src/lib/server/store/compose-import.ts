@@ -497,6 +497,17 @@ export function resolvedImages(config: string): Record<string, string | null> {
 	);
 }
 
+/** The services of a resolved file whose tag is asked for at the registry (or built) at each start. */
+export function pullsAnew(config: string): Set<string> {
+	const parsed = JSON.parse(config) as { services?: Record<string, { pull_policy?: unknown }> };
+	const stays = [undefined, 'missing', 'if_not_present', 'never'] as unknown[];
+	return new Set(
+		Object.entries(parsed.services ?? {})
+			.filter(([, s]) => !stays.includes(s.pull_policy))
+			.map(([name]) => name)
+	);
+}
+
 /**
  * The services of a resolved file that do not run their pin. Review: the line reader of
  * `pinImages` can miss a way of writing YAML; what compose resolves is what will run, so a pinned

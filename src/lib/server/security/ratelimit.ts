@@ -94,12 +94,6 @@ const MIN = 60_000;
 export const loginByIp = new RateLimiter(10, 15 * MIN, 15 * MIN);
 export const loginByUsername = new RateLimiter(5, 15 * MIN, 15 * MIN);
 export const secondFactorBySession = new RateLimiter(5, 5 * MIN);
-/**
- * Wrong codes of one account at sign-in over a day. Five every five minutes for ever is some 1400
- * guesses a day at a six-digit code for somebody who has the password; this stops at twenty and
- * waits twelve hours. A right code clears it.
- */
-export const secondFactorByDay = new RateLimiter(20, 24 * 60 * MIN, 12 * 60 * MIN);
 export const setupTokenByIp = new RateLimiter(5, 15 * MIN);
 /** Wrong or missing API tokens from one address. */
 export const apiFailByIp = new RateLimiter(20, 15 * MIN, 15 * MIN);

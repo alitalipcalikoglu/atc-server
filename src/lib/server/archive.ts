@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { userInfo } from 'node:os';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { agent } from '#lib/server/agent/client.js';
+import { archiveInUse, useArchive } from '#lib/server/archive-use.js';
 import { PANEL_COPY, type AgentLike, type BackupRunRow } from '#lib/server/backups.js';
 import { config } from '#lib/server/config.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
@@ -84,14 +85,15 @@ export const VIEW_KEPT_MS = 7 * 86_400_000;
 
 /**
  * Drops prepared copies older than a week and those cut short. Each is a whole panel database with
- * its secrets; nothing removed them while their backup stayed (review).
+ * its secrets; nothing removed them while their backup stayed (review). One being made or read stays,
+ * its journal files with it: a restore can run for longer than the night (review).
  */
 export function sweepViews(now = Date.now()): number {
 	if (!existsSync(VIEW_DIR())) return 0;
 	let gone = 0;
 	for (const f of readdirSync(VIEW_DIR())) {
 		const id = Number(/^(\d+)\.db/.exec(f)?.[1]);
-		if (copying.has(id)) continue;
+		if (archiveInUse(id)) continue;
 		const path = join(VIEW_DIR(), f);
 		const old = now - statSync(path).mtimeMs > VIEW_KEPT_MS;
 		if (!old && /^\d+\.db$/.test(f)) continue;
@@ -118,24 +120,29 @@ export async function withArchive<T>(
 	work: (archive: Archive) => Promise<T> | T,
 	a: AgentLike = agent
 ): Promise<T> {
-	if (copying.has(run.id) || !existsSync(viewFile(run.id))) {
-		const ready = copying.get(run.id) ?? copyDatabase(run, a);
-		copying.set(run.id, ready);
-		await ready.finally(() => copying.delete(run.id));
-	}
-	const key = await keyOf(run, a);
-	const db = createDb(viewFile(run.id));
-	const reveal = (value: string) => decryptSecret(value, key);
+	const done = useArchive(run.id);
 	try {
-		return await work({
-			run,
-			root: archiveRoot(run),
-			db,
-			reveal,
-			secret: (value) => encryptSecret(reveal(value))
-		});
+		if (copying.has(run.id) || !existsSync(viewFile(run.id))) {
+			const ready = copying.get(run.id) ?? copyDatabase(run, a);
+			copying.set(run.id, ready);
+			await ready.finally(() => copying.delete(run.id));
+		}
+		const key = await keyOf(run, a);
+		const db = createDb(viewFile(run.id));
+		const reveal = (value: string) => decryptSecret(value, key);
+		try {
+			return await work({
+				run,
+				root: archiveRoot(run),
+				db,
+				reveal,
+				secret: (value) => encryptSecret(reveal(value))
+			});
+		} finally {
+			db.$client.close();
+		}
 	} finally {
-		db.$client.close();
+		done();
 	}
 }
 

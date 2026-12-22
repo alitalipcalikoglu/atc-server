@@ -46,6 +46,7 @@ export const TABLE_COVERAGE: Record<string, Coverage> = {
 	audit_log: local,
 	session: local,
 	login_attempt: local,
+	second_factor_lock: local,
 	metric_sample: local,
 	schedule_state: local,
 	self_sample: local,

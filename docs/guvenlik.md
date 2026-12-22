@@ -5,7 +5,7 @@ Bu sayfa panelin girişini, kilitlerini, denetim günlüğünü ve sunucunun gü
 ## Giriş
 
 - Giriş kullanıcı adı ve parolayla yapılır. Parola en az 12 karakter olmalı, kullanıcı adını içermemeli ve çok yaygın bir parola olmamalı. Parolalar argon2id ile özetlenip saklanır.
-- **İki adımlı doğrulama** isteğe bağlıdır: **Ayarlar › Giriş güvenliği** sekmesinde kimlik doğrulayıcı uygulamayı (TOTP) etkinleştirirsin. Etkinleştirince 10 kurtarma kodu gösterilir; her kod bir kez kullanılır ve bir daha gösterilmez. Kodları yenileyince kalanlar geçersiz olur. İkinci adımda 5 dakika içinde 5 hatalı kod girilirse bir süre beklenir.
+- **İki adımlı doğrulama** isteğe bağlıdır: **Ayarlar › Giriş güvenliği** sekmesinde kimlik doğrulayıcı uygulamayı (TOTP) etkinleştirirsin. Etkinleştirince 10 kurtarma kodu gösterilir; her kod bir kez kullanılır ve bir daha gösterilmez. Kodları yenileyince kalanlar geçersiz olur. İkinci adımda 5 dakika içinde 5 hatalı kod girilirse bir süre beklenir. Bir günde 20 hatalı kod girilirse kod girişi 12 saat kilitlenir; panel yeniden başlasa da kilit sürer.
 - Çerez `HttpOnly` ve `SameSite=Lax`'tır; `Secure` bayrağı `SESSION_SECURE` ayarını izler (HTTPS'te açık).
 - Panele yazan istekler (form gönderimleri dahil) yalnız panelin kendi adresinden kabul edilir; başka bir siteden gelen istek 403 alır.
 

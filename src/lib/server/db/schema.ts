@@ -67,6 +67,17 @@ export const session = sqliteTable(
 	(t) => [index('session_user_idx').on(t.userId, t.createdAt)]
 );
 
+/** Wrong second-factor codes of an account at sign-in (security/second-factor-lock.ts). */
+export const secondFactorLock = sqliteTable('second_factor_lock', {
+	userId: integer('user_id')
+		.primaryKey()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	/** JSON array of the times (ms) within the last day. */
+	failedAt: text('failed_at').notNull(),
+	/** ISO 8601 timestamp; null while the limit is not reached. */
+	lockedUntil: text('locked_until')
+});
+
 export const loginAttempt = sqliteTable(
 	'login_attempt',
 	{

@@ -182,6 +182,8 @@ export type Deps = {
 	docker?: (db: Db, only?: string) => Promise<DockerSource[]>;
 	/** Writes the consistent copy of the panel database; returns where. */
 	copyPanel?: (db: Db) => Promise<string>;
+	/** How long a deletion waits for whoever reads the opened backup. */
+	archiveWaitMs?: number;
 };
 export const depsOf = (deps: Deps) => ({
 	db: deps.db ?? getDb(),

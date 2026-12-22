@@ -150,7 +150,7 @@ const world = {
 	/** The images here, as the agent lists them (ids of 12 hex). */
 	images: [] as {
 		id: string;
-		repoTags: string[];
+		tags: string[];
 		digests: string[];
 		size: number;
 		created: string;
@@ -1635,7 +1635,7 @@ describe('old containers made again', () => {
 	it('makes nothing of a pinned file compose would read with another image', async () => {
 		const dir = '/srv/stacks/shop';
 		const pin = `shop@sha256:${'3'.repeat(64)}`;
-		world.images = [{ id: '3'.repeat(12), repoTags: [], digests: [pin], size: 1, created: NOW }];
+		world.images = [{ id: '3'.repeat(12), tags: [], digests: [pin], size: 1, created: NOW }];
 		put(`${dir}/compose.yaml`, `services:\n  web:\n    image: shop:3\n`);
 		const made: string[] = [];
 		state.call = (op, params, opts) => {
@@ -1777,7 +1777,7 @@ describe('old containers made again', () => {
 		put(`${dir}/compose.yaml`, `services:\n  web:\n    image: shop-web:1\n`);
 		const id = `sha256:${'1'.repeat(64)}`;
 		world.images = [
-			{ id: '1'.repeat(12), repoTags: ['shop-web:1'], digests: [], size: 1, created: NOW }
+			{ id: '1'.repeat(12), tags: ['shop-web:1'], digests: [], size: 1, created: NOW }
 		];
 		const ran: string[] = [];
 		seen((op, p) => {
@@ -1801,7 +1801,7 @@ describe('old containers made again', () => {
 	it('makes an old stack with an anchored image again with its own image, or not at all', async () => {
 		const dir = '/srv/stacks/shop';
 		const pin = `shop@sha256:${'2'.repeat(64)}`;
-		world.images = [{ id: '2'.repeat(12), repoTags: [], digests: [pin], size: 1, created: NOW }];
+		world.images = [{ id: '2'.repeat(12), tags: [], digests: [pin], size: 1, created: NOW }];
 		const ran: string[] = [];
 		seen((op, p) => {
 			const c = p as { verb: string; file: string };

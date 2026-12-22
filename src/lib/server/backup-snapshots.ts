@@ -2,6 +2,7 @@
 // database dumps, forgetting and pruning. Part of backups.ts, which everything imports.
 import * as m from '#lib/paraglide/messages.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
+import { archiveFree } from '#lib/server/archive-use.js';
 import type { BackupRepo } from '#lib/server/backup-repos.js';
 import type { BackupRunRow } from '#lib/server/backups.js';
 import { UNLIMITED_MS, AgentError } from '#lib/shared/agent/protocol.js';
@@ -158,6 +159,9 @@ export async function deleteRestore(run: BackupRunRow, deps: Deps = {}): Promise
 	const dir = run.log?.split('\n')[0] ?? '';
 	if (run.kind !== 'restore' || run.status !== 'ok' || !dir.startsWith(`${RESTORE_DIR()}/`))
 		throw new Error('not a restore directory');
+	// a restore that takes its files from it goes first
+	if (!(await archiveFree(run.id, deps.archiveWaitMs ?? 15_000)))
+		throw new Error(m.backup_error_restore_in_use());
 	// review: only a folder already gone counts as removed; one the disk or the agent kept stays
 	// listed, or its space would look freed while it is still taken
 	await agentOf(deps)

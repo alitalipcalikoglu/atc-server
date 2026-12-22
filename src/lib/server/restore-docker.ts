@@ -61,7 +61,12 @@ import {
 	stackJob,
 	type StackRow
 } from '#lib/server/stacks.js';
-import { notPinned, pinImages, resolvedImages } from '#lib/server/store/compose-import.js';
+import {
+	notPinned,
+	pinImages,
+	pullsAnew,
+	resolvedImages
+} from '#lib/server/store/compose-import.js';
 import { pinnedRef, type ImagePins } from '#lib/server/image-pins.js';
 import type { DockerContainer, ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
@@ -362,6 +367,57 @@ async function bringImages(ctx: RestoreContext, pins: ImagePins): Promise<ImageP
 	}
 	return out;
 }
+/** The images of these services are not those of the backup: nothing is started from the file. */
+class UnpinnedError extends Error {
+	constructor(name: string, services: readonly string[]) {
+		super(m.restore_error_unpinned({ name, services: services.join(', ') }));
+	}
+}
+/** The stack's file as it is and with its images pinned. */
+async function pinnedText(
+	ctx: DockerCtx,
+	d: { name: string; dir: string },
+	pins: ImagePins
+): Promise<{ written: string; pinned: string }> {
+	const { content: written } = await ctx.a.call(
+		'fs.read',
+		{ path: `${d.dir}/${STACK_FILE}`, maxBytes: MAX_COMPOSE_BYTES },
+		{ timeoutMs: 20_000 }
+	);
+	const { yaml: pinned, missed } = pinImages(written, pins);
+	// review: a service whose image comes from an anchor or `extends` was left on its tag
+	if (missed.length > 0) throw new UnpinnedError(d.name, missed);
+	return { written, pinned };
+}
+/** Beside the copy of the folder, for compose to read; gone again before the copy moves in. */
+const PIN_CHECK_FILE = '.atc-pin-check.yaml';
+/**
+ * Whether the stack of the backup can be pinned, asked of the copy of its folder while the present
+ * stack still runs. Another failure is no answer (a path only right in its own place): it is asked
+ * again before the containers are made.
+ */
+async function checkPins(
+	ctx: DockerCtx,
+	d: { name: string; dir: string },
+	pins: ImagePins
+): Promise<void> {
+	if (Object.keys(pins).length === 0) return;
+	const { pinned } = await pinnedText(ctx, d, pins);
+	const path = `${d.dir}/${PIN_CHECK_FILE}`;
+	await ctx.a.call(
+		'fs.write',
+		{ path, content: pinned, encoding: 'utf8', mode: 0o640, createOnly: false },
+		{ timeoutMs: 20_000 }
+	);
+	try {
+		await assertPinned(ctx, d, PIN_CHECK_FILE, pins);
+	} catch (e) {
+		if (e instanceof UnpinnedError) throw e;
+		log.info({ err: e, stack: d.name }, 'restore: images not checked ahead');
+	} finally {
+		await ctx.a.call('fs.delete', { paths: [path], recursive: false }, { timeoutMs: 20_000 });
+	}
+}
 /** Creates it with those images; what has none keeps the tag it was written with. */
 async function createPinned(ctx: RestoreContext, d: Definition, pins: ImagePins): Promise<void> {
 	if (d.kind === 'container') {
@@ -373,14 +429,7 @@ async function createPinned(ctx: RestoreContext, d: Definition, pins: ImagePins)
 			await ctx.a.call('docker.network.ensure', { name }, { timeoutMs: 60_000 });
 		return void (await placeContainer({ ...d.spec, image: pin }, false, ctx.a));
 	}
-	const file = `${d.dir}/${STACK_FILE}`;
-	const written = (
-		await ctx.a.call('fs.read', { path: file, maxBytes: MAX_COMPOSE_BYTES }, { timeoutMs: 20_000 })
-	).content;
-	const { yaml: pinned, missed } = pinImages(written, pins);
-	// review: a service whose image comes from an anchor or `extends` was left on its tag
-	if (missed.length > 0)
-		throw new Error(m.restore_error_unpinned({ name: d.name, services: missed.join(', ') }));
+	const { written, pinned } = await pinnedText(ctx, d, pins);
 	if (pinned !== written) {
 		ctx.emit(
 			`-- images pinned: ${Object.entries(pins)
@@ -389,11 +438,19 @@ async function createPinned(ctx: RestoreContext, d: Definition, pins: ImagePins)
 		);
 		await ctx.a.call(
 			'fs.write',
-			{ path: file, content: pinned, encoding: 'utf8', mode: 0o640, createOnly: false },
+			{
+				path: `${d.dir}/${STACK_FILE}`,
+				content: pinned,
+				encoding: 'utf8',
+				mode: 0o640,
+				createOnly: false
+			},
 			{ timeoutMs: 20_000 }
 		);
-		await assertPinned(ctx, d, STACK_FILE, pins);
 	}
+	// also when nothing was written: the image of a service from an `include`d file is not in this
+	// one, and it started on its tag unnoticed (review)
+	if (Object.keys(pins).length > 0) await assertPinned(ctx, d, STACK_FILE, pins);
 	return create(ctx, d);
 }
 /** Writes the stack's file with its old images pinned next to it (again after a cut: the same). */
@@ -415,8 +472,7 @@ async function writeOldImages(ctx: DockerCtx, d: Extract<Definition, { kind: 'st
 	);
 	const { yaml, missed } = pinImages(own, named);
 	// the old data waits where it is rather than start under another version
-	if (missed.length > 0)
-		throw new Error(m.restore_error_unpinned({ name: d.name, services: missed.join(', ') }));
+	if (missed.length > 0) throw new UnpinnedError(d.name, missed);
 	await ctx.a.call(
 		'fs.write',
 		{
@@ -445,10 +501,37 @@ async function assertPinned(
 		{ project: d.name, dir: d.dir, file, verb: 'config', removeVolumes: false },
 		{ timeoutMs: 120_000 }
 	);
-	const wrong = notPinned(resolvedImages(output), pins);
-	if (wrong.length > 0)
-		throw new Error(m.restore_error_unpinned({ name: d.name, services: wrong.join(', ') }));
+	const resolved = resolvedImages(output);
+	let wrong = notPinned(resolved, pins);
+	if (wrong.length > 0) {
+		// a tag that names the very image of the pin here starts that image
+		const images = await listImages();
+		const anew = pullsAnew(output);
+		wrong = wrong.filter((s) => anew.has(s) || !sameImage(images, resolved[s], pins[s]));
+	}
+	if (wrong.length > 0) throw new UnpinnedError(d.name, wrong);
 }
+/** Whether the name a service asks for and its pin are one image on this server. */
+export function sameImage(
+	images: readonly { id: string; tags: string[]; digests?: string[] }[],
+	ref: string | null | undefined,
+	pin: string
+): boolean {
+	if (!ref) return false;
+	const named = images.find((i) => i.tags.some((t) => imageKey(t) === imageKey(ref)));
+	// one built here is pinned by its short id already
+	const pinned = images.some((i) => i.id === pin) ? pin : localImage(images, pin);
+	return (
+		named !== undefined &&
+		pinned !== null &&
+		(named.id === pinned || (named.digests?.includes(pinned) ?? false))
+	);
+}
+/** `nginx`, `library/nginx:latest` and `docker.io/library/nginx:latest` are one name. */
+const imageKey = (ref: string): string => {
+	const bare = ref.replace(/^docker\.io\//, '').replace(/^library\//, '');
+	return bare.slice(bare.lastIndexOf('/') + 1).includes(':') ? bare : `${bare}:latest`;
+};
 /**
  * How the image `ref` (a `repo@sha256:…` digest, or the `sha256:<64 hex>` id a container names) is
  * named here: the digest itself when an image here has it, else the id (12 hex, as the image list
@@ -753,6 +836,7 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 	if (folder && !folder.found) throw new Error(m.restore_error_no_data());
 
 	const pins = await bringImages(ctx, source.images ?? {});
+	if (folder) await checkPins(ctx, { name, dir: folder.at }, pins);
 
 	// 2. the current one goes; its volumes move aside
 	const there = await containersOf(source);

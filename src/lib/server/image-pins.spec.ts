@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { imageRepo, pinnedRef, pinsOf } from './image-pins.js';
-import { notPinned, pinImages, resolvedImages } from './store/compose-import.js';
+import { notPinned, pinImages, pullsAnew, resolvedImages } from './store/compose-import.js';
+import { sameImage } from './restore-docker.js';
 
 const D = (c: string) => `sha256:${c.repeat(64)}`;
 
@@ -103,5 +104,31 @@ services:
 		expect(
 			notPinned(resolved, { web: `w@${D('a')}`, worker: `w@${D('a')}`, built: 'x', gone: 'y' })
 		).toEqual(['worker', 'built']);
+	});
+});
+
+// review: a service from an `include`d file keeps its tag; it may start only when the tag still
+// names the image of the backup here
+describe('a tag in place of a pin', () => {
+	const images = [
+		{ id: 'aaaaaaaaaaaa', tags: ['nginx:1'], digests: [`nginx@${D('a')}`] },
+		{ id: 'bbbbbbbbbbbb', tags: ['shop:latest'], digests: [] }
+	];
+	it('counts only while it names the very image', () => {
+		expect(sameImage(images, 'nginx:1', `nginx@${D('a')}`)).toBe(true);
+		expect(sameImage(images, 'docker.io/library/nginx:1', `nginx@${D('a')}`)).toBe(true);
+		expect(sameImage(images, 'shop', `sha256:${'b'.repeat(64)}`)).toBe(true);
+		expect(sameImage(images, 'shop:latest', 'bbbbbbbbbbbb')).toBe(true);
+		expect(sameImage(images, 'nginx:1', `nginx@${D('c')}`)).toBe(false);
+		expect(sameImage(images, 'nginx:2', `nginx@${D('a')}`)).toBe(false);
+		expect(sameImage(images, null, `nginx@${D('a')}`)).toBe(false);
+	});
+	it('does not count for a service that pulls or builds at each start', () => {
+		const services = {
+			a: { image: 'x' },
+			b: { image: 'x', pull_policy: 'always' },
+			c: { image: 'x', pull_policy: 'missing' }
+		};
+		expect([...pullsAnew(JSON.stringify({ services }))]).toEqual(['b']);
 	});
 });

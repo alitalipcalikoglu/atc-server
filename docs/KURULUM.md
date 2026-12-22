@@ -236,7 +236,7 @@ sudo /opt/atc-server/runtime/node/bin/node scripts/recover.mjs password
 | --- | --- |
 | `password [kullanıcı]` | Yeni parolayı sorar ve kaydeder. Yazılan parola ekranda görünmez; kullanıcının açık oturumları kapanır. |
 | `disable-2fa [kullanıcı]` | İki adımlı girişi kapatır. Girdikten sonra **Ayarlar → Giriş güvenliği**'ten yeniden kur. |
-| `unlock` | Yanlış parola denemelerinden sonra oluşan kilitleri kaldırır. |
+| `unlock` | Yanlış parola ve doğrulama kodu denemelerinden sonra oluşan kilitleri kaldırır. |
 | `open-access` | Panel ve SSH için "Yalnız VPN" kuralını kaldırır. Öteki VPN kuralları kalır. |
 | `new-key` | Şifreleme anahtarını (`APP_KEY`) değiştirir ve veritabanındaki bütün gizli değerleri yeni anahtarla yeniden şifreler. Panel bu sırada birkaç saniye kapalıdır, oturumlar açık kalır. |
 

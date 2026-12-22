@@ -41,9 +41,15 @@ export function exec(
 	const okCodes = opts.okCodes ?? [0];
 	const signal = opts.signal ?? currentSignal();
 	if (signal?.aborted) return Promise.reject(new AgentError('cancelled', `${cmd} cancelled`));
-	const run = opts.worker
-		? asWorker(cmd, args, opts.worker === true ? {} : opts.worker)
-		: { cmd, args };
+	let run: ReturnType<typeof asWorker>;
+	try {
+		run = opts.worker
+			? asWorker(cmd, args, opts.worker === true ? {} : opts.worker)
+			: { cmd, args };
+	} catch (err) {
+		if (err instanceof Error) return Promise.reject(err);
+		throw err;
+	}
 	return new Promise((resolve, reject) => {
 		const child = spawn(run.cmd, run.args, {
 			cwd: opts.cwd,
@@ -144,7 +150,13 @@ export function execLines(
 ): Promise<number> {
 	const sep = opts.separator ?? '\n';
 	const grace = opts.graceMs ?? EXEC_KILL_GRACE_MS;
-	const run = opts.worker ? asWorker(cmd, args, opts.worker) : { cmd, args };
+	let run: ReturnType<typeof asWorker>;
+	try {
+		run = opts.worker ? asWorker(cmd, args, opts.worker) : { cmd, args };
+	} catch (err) {
+		if (err instanceof Error) return Promise.reject(err);
+		throw err;
+	}
 	return new Promise((resolve, reject) => {
 		const child = spawn(run.cmd, run.args, {
 			env: { ...BASE_ENV, ...opts.env },

@@ -2,6 +2,21 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.56.0] - 2026-12-22
+
+### Güvenlik
+
+- Giriş korumaları sıkılaştırıldı: günlük hatalı doğrulama kodu sınırı panel yeniden başlasa da korunuyor, aynı anda gönderilen denemeler sınırı aşamıyor. Kilidi `recover.mjs unlock` kaldırır.
+- Yoğun giriş denemelerinde parola doğrulamasının kullanabileceği bellek artık her durumda sınırlı.
+- Güncelleyin.
+
+### Düzeltilenler
+
+- Yoğun bir anda yapılan ilk hatalı girişten sonra, var olmayan kullanıcı adları panel yeniden başlayana kadar "meşgul" yanıtı alabiliyordu.
+- Sunucu servisi yeniden başladığında önceki işlemler durdurulamazsa yenileri yanlarında başlayabiliyordu. Ağır işlemler artık eskiler gerçekten bitene kadar bekletiliyor ve sayfada nedeni yazıyor.
+- Uzun süren bir geri yükleme sırasında, kullandığı açılmış yedek gece temizliğinde ya da elle silinebiliyordu.
+- Servislerinin bir kısmı başka dosyadan gelen (`include`) Docker yığınları, geri yüklemede yedekteki imaj yerine etiketin bugünkü imajıyla başlayabiliyordu. Böyle bir servisin imajı sabitlenemiyorsa geri yükleme, çalışan yığın durdurulmadan sona eriyor.
+
 ## [1.55.1] - 2026-12-22
 
 ### Düzeltilenler

@@ -4,7 +4,12 @@ import { completeLogin, LOGIN_COOKIE } from '#lib/server/auth/login.js';
 import { getUserById, verifySecondFactor } from '#lib/server/auth/users.js';
 import { audit } from '#lib/server/audit.js';
 import { parseForm } from '#lib/server/forms.js';
-import { secondFactorByDay, secondFactorBySession } from '#lib/server/security/ratelimit.js';
+import { secondFactorBySession } from '#lib/server/security/ratelimit.js';
+import {
+	clearSecondFactor,
+	countSecondFactor,
+	secondFactorWait
+} from '#lib/server/security/second-factor-lock.js';
 import { nextPage } from '#lib/server/auth/next-page.js';
 import { verifyPayload } from '#lib/server/security/signed-cookie.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
@@ -36,20 +41,21 @@ export const actions: Actions = {
 		if (!row) redirect(303, localizeHref('/login'));
 		const ip = getClientAddress();
 		const key = `login:${row.id}`;
-		const wait = Math.max(secondFactorBySession.blockedFor(key), secondFactorByDay.blockedFor(key));
-		if (wait > 0) return { error: m.auth_code_locked({ minutes: Math.ceil(wait / 60) }) };
-
 		const parsed = await parseForm(request, schema);
 		if (!parsed.data) return { fieldError: m.error_required() };
+		// looked at and counted in one go, before the code is checked: requests sent at once would
+		// all have passed the limit before the first of them was counted. A right code clears it
+		const wait = Math.max(secondFactorBySession.blockedFor(key), secondFactorWait(row.id));
+		if (wait > 0) return { error: m.auth_code_locked({ minutes: Math.ceil(wait / 60) }) };
+		secondFactorBySession.fail(key);
+		countSecondFactor(row.id);
 		const method = await verifySecondFactor(row, parsed.data.code);
 		if (!method) {
-			secondFactorBySession.fail(key);
-			secondFactorByDay.fail(key);
 			audit(row.username, 'auth.totp.fail', undefined, undefined, ip);
 			return { error: m.auth_code_invalid() };
 		}
 		secondFactorBySession.reset(key);
-		secondFactorByDay.reset(key);
+		clearSecondFactor(row.id);
 		audit(row.username, 'auth.totp.ok', undefined, { method }, ip);
 		completeLogin(row, { cookies, request, ip });
 		redirect(303, await nextPage(state.next));

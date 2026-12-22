@@ -4,6 +4,7 @@
 // All workers share WORKER_SLICE, so the memory limit holds for their sum. The slice sits inside
 // system.slice because weights only count between neighbours: next to the services, not above them.
 import { availableParallelism, totalmem } from 'node:os';
+import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 
 export const WORKER_SLICE = 'system-atcworker.slice';
 const MB = 1024 * 1024;
@@ -79,10 +80,22 @@ export const enableWorkers = (): void => void (ready = true);
 /** What this systemd-run needs to leave the arguments as they are. */
 export const keepArguments = (option: readonly string[]): void => void (expandOption = option);
 
+let held = false;
+/**
+ * While workers of an agent that is gone still run, nothing heavy starts: this agent's locks know
+ * nothing of them, so the same folder, disk or repository could be worked on twice.
+ */
+export const holdWorkers = (hold: boolean): void => void (held = hold);
+
 /** `cmd` as a worker where that is possible. */
 export const asWorker = (
 	cmd: string,
 	args: readonly string[],
 	opts?: WorkerOptions
-): { cmd: string; args: readonly string[] } =>
-	ready ? workerCommand(cmd, args, opts) : { cmd, args };
+): { cmd: string; args: readonly string[] } => {
+	if (held)
+		throw new AgentError('busy', 'work of the previous agent has not ended yet', {
+			leftover: true
+		});
+	return ready ? workerCommand(cmd, args, opts) : { cmd, args };
+};

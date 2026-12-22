@@ -49,10 +49,12 @@ export function checkPasswordPolicy(password: string, username: string): Passwor
  * Each hash takes 64 MiB and a core for a moment; a burst of logins (or a script hammering the
  * login form from many addresses) must not take the server's memory. At most HASH_SLOTS run at
  * once, HASH_QUEUE wait in line for at most HASH_WAIT_MS; anything more is refused as busy (the
- * login answers "try again", and the attempt is not counted as a wrong password).
+ * login answers "try again", and the attempt is not counted as a wrong password). Sign-ins from an
+ * address the account knows have a line of their own, HASH_FIRST_QUEUE long.
  */
 export const HASH_SLOTS = 2;
 export const HASH_QUEUE = 16;
+export const HASH_FIRST_QUEUE = 8;
 export const HASH_WAIT_MS = 10_000;
 
 export class HashBusyError extends BusyError {}
@@ -77,16 +79,18 @@ export async function withHashSlot<T>(
 	}: {
 		waitMs?: number;
 		/**
-		 * Ahead of the line, and let in when it is full: a sign-in from an address the account has
-		 * signed in from. Review: a flood of sign-ins from many addresses kept the line full, and the
-		 * administrator was answered "busy" with them.
+		 * Ahead of the others, in a line of their own: a sign-in from an address the account has signed
+		 * in from. Review: a flood of sign-ins from many addresses kept the line full, and the
+		 * administrator was answered "busy" with them. That line has an end too (review: a burst from
+		 * one known address waited without a limit).
 		 */
 		first?: boolean;
 	} = {}
 ): Promise<T> {
 	if (running < HASH_SLOTS) running++;
 	else {
-		if (!first && waiting.length >= HASH_QUEUE) throw new HashBusyError(m.auth_busy());
+		const ahead = waiting.filter((w) => w.first === first).length;
+		if (ahead >= (first ? HASH_FIRST_QUEUE : HASH_QUEUE)) throw new HashBusyError(m.auth_busy());
 		await new Promise<void>((resolve, reject) => {
 			const entry = {
 				first,
@@ -142,6 +146,11 @@ export function needsRehash(hash: string): boolean {
 let dummy: Promise<string> | undefined;
 /** Verify against a throwaway hash so unknown usernames cost the same time as wrong passwords. */
 export async function burnVerify(password: string): Promise<void> {
-	dummy ??= hashPassword('dummy-password-for-timing');
+	// a refusal (a full line) is not kept: it was the answer to every unknown name until the panel
+	// started again, and told them from the known ones (review)
+	dummy ??= hashPassword('dummy-password-for-timing').catch((e: unknown) => {
+		dummy = undefined;
+		throw e;
+	});
 	await verifyHash(await dummy, password);
 }

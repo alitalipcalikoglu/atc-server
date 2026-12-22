@@ -6,7 +6,15 @@
 // Prints what it measured (SNAPSHOT LIST: …, PANEL LIST: …). The repository is a throw-away folder;
 // nothing else on the server is touched.
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	cpSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -36,6 +44,8 @@ if (!ready) console.warn(`snapshot-list.real: skipped, it needs root and ${RESTI
 /** Snapshots in the repository; each names PATHS paths of some 450 characters. */
 const COUNT = Number(process.env.SNAPSHOT_LIST_COUNT ?? 400);
 const PATHS = 40;
+/** Repositories listed at the same time: as many as the panel keeps lists of, and more. */
+const REPOS = 5;
 let base = '';
 let repo = '';
 let paths: string[] = [];
@@ -150,7 +160,87 @@ describe.skipIf(!ready)('the snapshot list of a big repository', () => {
 		},
 		1_800_000
 	);
+
+	// review: several big repositories at once were not measured: the memory of the panel and of the
+	// agent while they come, and what is left of lists nobody waits for any more
+	it.skipIf(!existsSync(SOCKET))(
+		'lists several big repositories at once within bounds, and lets go of them when asked to',
+		async () => {
+			const repos = Array.from({ length: REPOS }, (_, i) => `${base}/repo-${i}`);
+			for (const r of repos) cpSync(repo, r, { recursive: true });
+			const asRepo = (path: string) =>
+				({ id: path, name: path, spec: { kind: 'local', path, password: '' } }) as never;
+			const bytes = Buffer.byteLength((await restic(['snapshots', '--json'])).stdout);
+			const pid = await agentPid();
+
+			const heap = live();
+			const agentStart = rssOf(pid);
+			let agentMost = agentStart;
+			const start = process.memoryUsage.rss();
+			let most = start;
+			const watch = setInterval(() => {
+				agentMost = Math.max(agentMost, rssOf(pid));
+				most = Math.max(most, process.memoryUsage.rss());
+			}, 25);
+			const started = performance.now();
+			// in a function of its own: a variable here would keep the lists while they are measured
+			const once = async () => {
+				const lists = await Promise.all(repos.map((r) => listSnapshots(asRepo(r), [], { agent })));
+				for (const l of lists) expect(new Set(l.map((s) => s.id)).size).toBe(COUNT);
+				return live() - heap;
+			};
+			const held = await once();
+			const seconds = (performance.now() - started) / 1000;
+			clearInterval(watch);
+			await new Promise((r) => setTimeout(r, 50));
+			const after = live() - heap;
+			console.log(
+				`PARALLEL LISTS: ${REPOS} repositories of ${MB(bytes)} in ${seconds.toFixed(1)} s; ` +
+					`panel RSS +${MB(most - start)}, held ${MB(held)}, after ${MB(after)}; ` +
+					`agent RSS +${MB(agentMost - agentStart)}`
+			);
+			expect(held).toBeLessThan(REPOS * bytes * 2);
+			expect(after).toBeLessThan(bytes);
+			// the agent passes pages on; it never holds the lists
+			expect(agentMost - agentStart).toBeLessThan(Math.max(96 * 1024 * 1024, REPOS * bytes));
+
+			// given up at the first page of each: the callers hear it at once, restic ends, and the
+			// agent takes the same work again
+			const stop = new AbortController();
+			const given = repos.map((r) => listSnapshots(asRepo(r), [], { agent }, stop.signal));
+			await vi.waitFor(async () => expect(await resticOn(base)).toBeGreaterThan(0), {
+				timeout: 20_000,
+				interval: 20
+			});
+			stop.abort();
+			for (const g of await Promise.allSettled(given))
+				expect(g).toMatchObject({ status: 'rejected', reason: { code: 'cancelled' } });
+			await vi.waitFor(async () => expect(await resticOn(base)).toBe(0), { timeout: 20_000 });
+			expect(await listSnapshots(asRepo(repos[0]), [], { agent })).toHaveLength(COUNT);
+			expect(live() - heap).toBeLessThan(bytes * 2);
+		},
+		1_800_000
+	);
 });
+
+const agentPid = async (): Promise<number> =>
+	Number((await run('systemctl', ['show', '-p', 'MainPID', '--value', 'atc-agent'])).stdout);
+const rssOf = (pid: number): number =>
+	Number(/^VmRSS:\s+(\d+)/m.exec(readFileSync(`/proc/${pid}/status`, 'utf8'))?.[1]) * 1024;
+/** Restic processes that work on a repository below `dir` (it is in their environment). */
+async function resticOn(dir: string): Promise<number> {
+	const { stdout } = await run('pgrep', ['-x', 'restic']).catch(() => ({ stdout: '' }));
+	return stdout
+		.split('\n')
+		.filter(Boolean)
+		.filter((pid) => {
+			try {
+				return readFileSync(`/proc/${pid}/environ`, 'utf8').includes(`RESTIC_REPOSITORY=${dir}/`);
+			} catch {
+				return false;
+			}
+		}).length;
+}
 
 /** The heap in use once the garbage is gone. */
 function live(): number {
