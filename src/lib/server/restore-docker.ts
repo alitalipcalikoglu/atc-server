@@ -59,9 +59,9 @@ import {
 	type StackRow
 } from '#lib/server/stacks.js';
 import { pinImages } from '#lib/server/store/compose-import.js';
-import type { ImagePins } from '#lib/server/image-pins.js';
+import { pinnedRef, type ImagePins } from '#lib/server/image-pins.js';
 import type { DockerContainer, ResticSnapshot } from '#lib/shared/agent/ops.js';
-import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import * as m from '#lib/paraglide/messages.js';
 
 const fake = () => process.env.ATC_E2E_FAKE_STATS === '1';
@@ -188,8 +188,14 @@ export function archivedSources(archive: Pick<Archive, 'db' | 'reveal'>): Docker
 	return value ? (JSON.parse(archive.reveal(value)) as DockerSource[]) : [];
 }
 type Definition =
-	| { kind: 'stack'; name: string; dir: string }
-	| { kind: 'container'; name: string; spec: ContainerCreateInput; imageId?: string };
+	| { kind: 'stack'; name: string; dir: string; images?: ImagePins }
+	| {
+			kind: 'container';
+			name: string;
+			spec: ContainerCreateInput;
+			imageId?: string;
+			imageRef?: string;
+	  };
 /** What the Docker steps need of a restore: also what the panel's start has. */
 type DockerCtx = Pick<RestoreContext, 'a' | 'emit'>;
 
@@ -259,17 +265,65 @@ function definitionOf(
  * The old container made again with the very image it ran (review: by its tag the registry could
  * give another one, or none when it does not answer). An image no longer here is asked for by tag.
  */
+/**
+ * Makes the old container or stack again with the very images it ran. Review: by the tag, a tag
+ * that moved on since would start another version on the old data. The image by id when it is
+ * still here, else by digest from the registry; without either the step ends, and the old data
+ * waits where it is (another version is never started on it unasked).
+ */
 async function createOld(ctx: DockerCtx, d: Definition): Promise<void> {
-	if (d.kind === 'stack' || !d.imageId) return create(ctx, d);
+	if (d.kind === 'stack') {
+		if (!d.images || Object.keys(d.images).length === 0) return create(ctx, d);
+		// pinned for the create only: the stack's own file keeps its tags for later deploys
+		const file = `${d.dir}/${STACK_FILE}`;
+		const written = (
+			await ctx.a.call(
+				'fs.read',
+				{ path: file, maxBytes: MAX_COMPOSE_BYTES },
+				{ timeoutMs: 20_000 }
+			)
+		).content;
+		const write = (content: string) =>
+			ctx.a.call(
+				'fs.write',
+				{ path: file, content, encoding: 'utf8', mode: 0o640, createOnly: false },
+				{ timeoutMs: 20_000 }
+			);
+		const here = new Set((await listImages()).flatMap((i) => [i.id, ...(i.digests ?? [])]));
+		for (const [service, image] of Object.entries(d.images))
+			if (!here.has(image)) {
+				if (!image.includes('@sha256:'))
+					throw new Error(m.restore_error_old_image({ name: service, image }));
+				await pullWithProgress(ctx.a, image, ctx.emit).catch((e: unknown) => {
+					throw new Error(m.restore_error_old_image({ name: service, image }), { cause: e });
+				});
+			}
+		ctx.emit(`-- images of the old containers: ${Object.values(d.images).join(', ')}`);
+		await write(pinImages(written, d.images));
+		try {
+			return await create(ctx, d);
+		} finally {
+			await write(written);
+		}
+	}
+	if (!d.imageId && !d.imageRef) return create(ctx, d);
 	for (const name of new Set(['atc', ...d.spec.networks]))
 		await ctx.a.call('docker.network.ensure', { name }, { timeoutMs: 60_000 });
+	if (d.imageId)
+		try {
+			return void (await placeContainer({ ...d.spec, image: d.imageId }, false, ctx.a));
+		} catch (e) {
+			if (!/no such image|not found/i.test(errorText(e))) throw e;
+		}
+	const gone = d.imageRef ?? d.imageId ?? d.spec.image;
+	if (!d.imageRef) throw new Error(m.restore_error_old_image({ name: d.name, image: gone }));
+	ctx.emit(`-- image ${(d.imageId ?? '').slice(0, 19)} is gone here: ${d.imageRef}`);
 	try {
-		return void (await placeContainer({ ...d.spec, image: d.imageId }, false, ctx.a));
+		await pullWithProgress(ctx.a, d.imageRef, ctx.emit);
 	} catch (e) {
-		if (!/no such image|not found/i.test(errorText(e))) throw e;
+		throw new Error(m.restore_error_old_image({ name: d.name, image: gone }), { cause: e });
 	}
-	ctx.emit(`-- image ${d.imageId.slice(0, 19)} is gone: ${d.spec.image}`);
-	return create(ctx, d);
+	await placeContainer({ ...d.spec, image: d.imageRef }, false, ctx.a);
 }
 /**
  * The images it ran at the backup, by digest, brought here before anything is stopped: a tag that
@@ -323,6 +377,17 @@ async function createPinned(ctx: RestoreContext, d: Definition, pins: ImagePins)
 		);
 	}
 	return create(ctx, d);
+}
+/** The image each service of a stack runs: by digest, or by id for one built here. */
+async function imagesOf(containers: readonly { id: string }[]): Promise<ImagePins> {
+	const out: ImagePins = {};
+	for (const c of containers) {
+		const d = await inspectContainer(c.id);
+		const key = d.labels[SERVICE_LABEL] ?? d.name;
+		const image = pinnedRef(d.image, d.imageDigests ?? []) ?? d.imageId;
+		if (image && !(key in out)) out[key] = image;
+	}
+	return out;
 }
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -381,14 +446,21 @@ async function fillVolume(ctx: DockerCtx, mountpoint: string, from: string): Pro
  * A folder of the server that a database keeps its files in: empty when a dump is loaded next, else
  * what the backup has of it (`from`). The present one is set aside.
  */
-async function freshFolder(
+export async function freshFolder(
 	ctx: RestoreContext,
 	folder: string,
 	from: string | null
 ): Promise<void> {
 	const { a, undo } = ctx;
 	const fill = from !== null && (await exists(a, from));
-	const st = await a.call('fs.stat', { path: folder }, { timeoutMs: 20_000 }).catch(() => null);
+	// review: only "not there" means not there; an agent that did not answer or a disk that failed
+	// ends the restore before anything changed, or a folder that is there would be taken for none
+	const st = await a
+		.call('fs.stat', { path: folder }, { timeoutMs: 20_000 })
+		.catch((e: unknown) => {
+			if (e instanceof AgentError && e.code === 'not_found') return null;
+			throw e;
+		});
 	// a backup without any of it: the files that came with the stack's own folder are used
 	if (from !== null && !fill) return;
 	if (st) await setAside(ctx, folder);
@@ -571,14 +643,17 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 	const old: Definition | null =
 		source.kind === 'stack'
 			? currentRow
-				? { kind: 'stack', name, dir }
+				? { kind: 'stack', name, dir, images: await imagesOf(there) }
 				: null
 			: there.length > 0
 				? await inspectContainer(there[0].id).then((d) => ({
 						kind: 'container' as const,
 						name,
 						spec: specOf(d),
-						imageId: d.imageId
+						imageId: d.imageId,
+						...(pinnedRef(d.image, d.imageDigests ?? [])
+							? { imageRef: pinnedRef(d.image, d.imageDigests ?? [])! }
+							: {})
 					}))
 				: null;
 	await undo.add('old containers', {

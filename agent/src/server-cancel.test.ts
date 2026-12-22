@@ -1,0 +1,63 @@
+import { describe, expect, it, vi } from 'vitest';
+import { Socket } from 'node:net';
+
+// the resources of the op are worked out slowly: a cancel arrives in the meantime
+let release: () => void = () => undefined;
+vi.mock('./resource-lock.ts', async (orig) => {
+	const actual = await orig<typeof import('./resource-lock.ts')>();
+	return {
+		...actual,
+		resourcesOf: () => new Promise<[]>((go) => (release = () => go([])))
+	};
+});
+
+const { handleLine } = await import('./server.ts');
+const { defineOp } = await import('./ops/registry.ts');
+
+describe('agent.cancel before the resources are known', () => {
+	// review: the op was registered only after its resources were resolved, so a cancel in between
+	// found nothing and the op ran for nobody
+	it('reaches the op, which then never starts', async () => {
+		let ran = false;
+		defineOp(
+			'journal.follow' as never,
+			(() => {
+				ran = true;
+				return Promise.resolve({ ended: true });
+			}) as never
+		);
+		const sock = new Socket();
+		const written: string[] = [];
+		sock.write = (chunk: string) => {
+			written.push(String(chunk));
+			return true;
+		};
+		Object.defineProperty(sock, 'writable', { value: true });
+		const inflight = new Map<string, AbortController>();
+		const run = handleLine(
+			sock,
+			JSON.stringify({ id: 'f1', op: 'journal.follow', params: {} }),
+			inflight
+		);
+		await new Promise((r) => setTimeout(r, 10));
+		await handleLine(
+			sock,
+			JSON.stringify({ id: 'c1', op: 'agent.cancel', params: { id: 'f1' } }),
+			inflight
+		);
+		release();
+		await run;
+		expect(ran).toBe(false);
+		expect(written.map((w) => JSON.parse(w) as object)).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ id: 'c1', result: { cancelled: true } }),
+				expect.objectContaining({
+					id: 'f1',
+					ok: false,
+					error: expect.objectContaining({ code: 'cancelled' }) as unknown
+				})
+			])
+		);
+		expect(inflight.size).toBe(0);
+	});
+});

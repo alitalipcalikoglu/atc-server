@@ -64,7 +64,7 @@ import { createApp, getApp } from './apps.js';
 import { upgradeCopy } from './archive.js';
 import { addRepo } from './backup-repos.js';
 import { listRuns, type AgentLike, type BackupRunRow } from './backups.js';
-import { partsOfSet } from './backup-sets.js';
+import { getSetStatus, partsOfSet } from './backup-sets.js';
 import { LISTED_TAG } from '#lib/backups.js';
 import { endInterruptedRestore, forgetRunningRestore } from './restore-journal.js';
 import { decryptSecret, encryptSecret } from './crypto.js';
@@ -91,6 +91,7 @@ import { follow, resetJobs } from './jobs.js';
 import {
 	inOrder,
 	forgetManifests,
+	MANIFEST_READS_WAITING,
 	PartsLost,
 	partsOfBackup,
 	restoreAll,
@@ -100,7 +101,7 @@ import {
 	wholeBackupOf,
 	filesCandidate
 } from './restore-item.js';
-import { journalDefinition, settledDown } from './restore-docker.js';
+import { freshFolder, journalDefinition, settledDown } from './restore-docker.js';
 import { scheduledTasks, unschedule } from '#lib/server/scheduler.js';
 import { getSetting, setSetting } from './settings.js';
 import { eq } from 'drizzle-orm';
@@ -195,7 +196,14 @@ async function call(op: string, params: unknown): Promise<unknown> {
 		case 'docker.images':
 			return { images: [] };
 		case 'docker.container.inspect':
-			return { mounts: [] };
+			return {
+				name: (params as { id: string }).id,
+				image: 'nginx:1',
+				labels: { 'com.docker.compose.service': 'web' },
+				mounts: [],
+				imageId: 'sha256:web',
+				imageDigests: [`nginx@sha256:${'e'.repeat(64)}`]
+			};
 		case 'docker.volumes':
 			return {
 				volumes: world.volumes.map((name) => ({
@@ -501,6 +509,51 @@ describe('what belongs to one backup', () => {
 		expect(most).toBe(2);
 	});
 
+	// review: the reads waiting had no bound, and one nobody waited for any more stayed in line
+	it('lets a few reads wait, refuses more, and drops one whose asker gave up', async () => {
+		forgetManifests();
+		const n = MANIFEST_READS_WAITING + 4;
+		const ids = Array.from({ length: n }, (_, i) => `b0b0b0b0${String(i).padStart(8, '0')}`);
+		const list = ids.flatMap((files, i) => [
+			snap(files, `2026-11-01T00:${String(i).padStart(2, '0')}:00Z`, ['files']),
+			{
+				...snap(
+					`b1b1b1b1${String(i).padStart(8, '0')}`,
+					`2026-11-01T01:${String(i).padStart(2, '0')}:00Z`,
+					['manifest']
+				),
+				paths: [`/${manifestFile(files)}`]
+			}
+		]);
+		world.dumps = Object.fromEntries(
+			ids.map((f, i) => [`b1b1b1b1${String(i).padStart(8, '0')}`, manifestText(f, [], 'warning')])
+		);
+		let release: () => void = () => undefined;
+		const gate = new Promise<void>((go) => (release = go));
+		const restic = {
+			call: async (op: string, params: unknown) => {
+				if (op === 'restic.dump') await gate;
+				return call(op, params);
+			}
+		} as AgentLike;
+		const repo = { id: 'r5', spec: { kind: 'local' as const, path: '/r', password: '' } };
+		const deps = { db, restic, a: { call } as AgentLike, repo };
+		const gaveUp = new AbortController();
+		const running = [0, 1].map((i) => partsOfBackup(list, ids[i], deps));
+		const leaving = partsOfBackup(list, ids[2], { ...deps, signal: gaveUp.signal });
+		const waiting = ids
+			.slice(3, 3 + MANIFEST_READS_WAITING - 1)
+			.map((f) => partsOfBackup(list, f, deps));
+		gaveUp.abort();
+		await expect(leaving).rejects.toThrow();
+		const one = partsOfBackup(list, ids[3 + MANIFEST_READS_WAITING - 1], deps);
+		await expect(partsOfBackup(list, ids[n - 1], deps)).rejects.toThrow('waiting');
+		release();
+		await Promise.all([...running, ...waiting, one]);
+		// review: the outcome the list names is written down with its parts
+		expect(getSetStatus('r5', ids[0], db)).toBe('warning');
+	});
+
 	// review: only the first three lists after the file snapshot were read, and a list that could
 	// not be read was remembered as missing for as long as the panel ran
 	it('finds the list named after the file snapshot among many, and asks again after a failure', async () => {
@@ -710,6 +763,32 @@ describe('a site', () => {
 		);
 		await endInterruptedRestore({ db, agent: { call } as AgentLike });
 		expect(getSite('home', db)).toMatchObject({ name: 'Renamed', domains: '["old.test"]' });
+	});
+
+	// review: a record the restore added was deleted when taken back, even after an admin edited it
+	it('keeps a record the restore added when it was edited since, and lets go of one that was not', async () => {
+		db.insert(site)
+			.values(siteRow({ name: 'Restored', domains: '["new.test"]' }))
+			.run();
+		const wrote = rowHashes(getSite('home', db)!);
+		const journal = () =>
+			setSetting(
+				'restore_journal',
+				{
+					item: 'site',
+					startedAt: '2026-12-01T00:00:00.000Z',
+					steps: [{ label: 'record', op: 'row', table: 'site', id: 'home', before: null, wrote }]
+				},
+				db
+			);
+		db.update(site).set({ name: 'Renamed' }).where(eq(site.id, 'home')).run();
+		journal();
+		await endInterruptedRestore({ db, agent: { call } as AgentLike });
+		expect(getSite('home', db)?.name).toBe('Renamed');
+		db.update(site).set({ name: 'Restored' }).where(eq(site.id, 'home')).run();
+		journal();
+		await endInterruptedRestore({ db, agent: { call } as AgentLike });
+		expect(getSite('home', db)).toBeUndefined();
 	});
 
 	it('is taken back at the next start when the panel ended in the middle', async () => {
@@ -1359,6 +1438,121 @@ it('makes an old container again with its own image and variables, encrypted in 
 	expect(world.calls).not.toContain('docker.image.pull');
 });
 
+describe('old containers made again', () => {
+	const DIGEST = `nginx@sha256:${'d'.repeat(64)}`;
+	const web = (extra: { imageId?: string; imageRef?: string }) =>
+		journalDefinition({
+			kind: 'container',
+			name: 'web',
+			...extra,
+			spec: {
+				name: 'web',
+				image: 'nginx:1',
+				env: {},
+				ports: [],
+				volumes: [],
+				restartPolicy: 'unless-stopped',
+				networks: [],
+				memoryBytes: 0,
+				nanoCpus: 0
+			}
+		});
+	const journal = (old: unknown) =>
+		setSetting(
+			'restore_journal',
+			{
+				item: 'docker',
+				startedAt: NOW,
+				steps: [
+					{
+						label: 'old containers',
+						op: 'docker-back',
+						name: 'web',
+						volumes: [],
+						before: {},
+						aside: {},
+						old
+					}
+				]
+			} as never,
+			db
+		);
+	const seen = (fn: (op: string, p: unknown) => void) => (world.seen = fn);
+	afterEach(() => void (world.seen = null));
+
+	// review: an old image gone from the server was replaced by today's image of its tag
+	it('brings the very image by digest when its id is gone here', async () => {
+		const created: string[] = [];
+		const pulled: string[] = [];
+		seen((op, p) => {
+			const image = (p as { image?: string }).image ?? '';
+			if (op === 'docker.container.create') {
+				if (image === 'sha256:gone') throw new Error('No such image: sha256:gone');
+				created.push(image);
+			}
+			if (op === 'docker.image.pull') pulled.push(image);
+		});
+		journal(web({ imageId: 'sha256:gone', imageRef: DIGEST }));
+		expect(await endInterruptedRestore({ db, agent: { call } as AgentLike })).toEqual({
+			failed: [],
+			look: []
+		});
+		expect(pulled).toEqual([DIGEST]);
+		expect(created).toEqual([DIGEST]);
+	});
+	it('starts no other version when neither the id nor a digest is left', async () => {
+		const created: string[] = [];
+		seen((op, p) => {
+			const image = (p as { image?: string }).image ?? '';
+			if (op === 'docker.container.create') {
+				if (image === 'sha256:gone') throw new Error('No such image: sha256:gone');
+				created.push(image);
+			}
+		});
+		journal(web({ imageId: 'sha256:gone' }));
+		const back = await endInterruptedRestore({ db, agent: { call } as AgentLike });
+		expect(back?.failed.join(' ')).toContain(
+			m.restore_error_old_image({ name: 'web', image: 'sha256:gone' })
+		);
+		expect(created).toEqual([]);
+		expect(world.calls).not.toContain('docker.image.pull');
+	});
+	// review: the services of an old stack came back with whatever their tags named by then
+	it('makes an old stack again with the images its services ran, its file left as it was', async () => {
+		const dir = '/srv/stacks/shop';
+		const file = `services:\n  web:\n    image: nginx:1\n`;
+		put(`${dir}/compose.yaml`, file);
+		const during: (string | null)[] = [];
+		seen((op, p) => {
+			if (op === 'docker.compose' && (p as { verb: string }).verb !== 'down')
+				during.push(read(`${dir}/compose.yaml`));
+		});
+		journal({ kind: 'stack', name: 'shop', dir, images: { web: DIGEST } });
+		expect((await endInterruptedRestore({ db, agent: { call } as AgentLike }))?.failed).toEqual([]);
+		expect(during[0]).toContain(`image: ${DIGEST}`);
+		expect(read(`${dir}/compose.yaml`)).toBe(file);
+	});
+});
+
+// review: any failure to look at a database's folder was taken for "not there"
+it('ends before anything changes when the folder cannot be looked at', async () => {
+	put('/srv/pg/data/PG_VERSION', '16');
+	world.fail = (op, p) => op === 'fs.stat' && (p as { path: string }).path === '/srv/pg/data';
+	const steps: string[] = [];
+	const ctx = {
+		a: { call } as AgentLike,
+		undo: { add: (label: string) => Promise.resolve(void steps.push(label)) },
+		emit: () => undefined
+	};
+	try {
+		await expect(freshFolder(ctx as never, '/srv/pg/data', null)).rejects.toThrow('unavailable');
+	} finally {
+		world.fail = null;
+	}
+	expect(steps).toEqual([]);
+	expect(read('/srv/pg/data/PG_VERSION')).toBe('16');
+});
+
 it('counts a helper that ended well as running, an unhealthy container not', () => {
 	const c = (s: string, status: string) => ({ state: s, status });
 	expect(settledDown([c('running', 'Up 3 seconds'), c('exited', 'Exited (0) 1 second ago')])).toBe(
@@ -1580,6 +1774,50 @@ describe('panel data', () => {
 				.map((r) => r.id)
 				.sort()
 		).toEqual(['mine', 'theirs']);
+		expect(getSetting('restore_journal', db)).toBeUndefined();
+	});
+
+	// review: the step was marked done with the records, before systemd heard of them: a failure
+	// there was not taken back at the next start. And a task the restore added that an admin edited
+	// since went with the rest
+	it('takes a part back until the server follows it, and keeps an added record edited since', async () => {
+		const row = (id: string) => ({
+			id,
+			name: id,
+			command: 'true',
+			user: 'atc',
+			appId: null,
+			cwd: '/tmp',
+			schedule: '0 3 * * *',
+			collectedUntil: NOW,
+			createdAt: NOW,
+			updatedAt: NOW
+		});
+		saved
+			.insert(task)
+			.values([row('added'), row('edited')])
+			.run();
+		world.hang = (op) => op === 'tasks.sync';
+		void place('panel', 'tasks').catch(() => undefined);
+		await vi.waitFor(() => expect(db.select().from(task).all()).toHaveLength(2));
+		world.hang = null;
+		forgetRunningRestore();
+		db.update(task).set({ schedule: '0 4 * * *' }).where(eq(task.id, 'edited')).run();
+		// systemd does not answer while it is taken back: the step stays to do
+		let syncs = 0;
+		world.fail = (op) => op === 'tasks.sync' && syncs++ === 0;
+		try {
+			const first = await endInterruptedRestore({ db, agent: { call } as AgentLike });
+			expect(first?.failed).toHaveLength(1);
+		} finally {
+			world.fail = null;
+		}
+		expect(getSetting('restore_journal', db)?.steps[0].done).toBeFalsy();
+		const back = await endInterruptedRestore({ db, agent: { call } as AgentLike });
+		expect(back?.failed).toEqual([]);
+		expect(db.select({ id: task.id, schedule: task.schedule }).from(task).all()).toEqual([
+			{ id: 'edited', schedule: '0 4 * * *' }
+		]);
 		expect(getSetting('restore_journal', db)).toBeUndefined();
 	});
 

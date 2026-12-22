@@ -15,7 +15,7 @@ import { untilDone } from '#lib/server/jobs.js';
 import { defaultRunners, type Runners } from '#lib/server/deploy-jobs.js';
 import { putDockerBack } from '#lib/server/restore-docker.js';
 import { deploysBack } from '#lib/server/restore-files.js';
-import { mergeBack } from '#lib/server/undo-merge.js';
+import { changedSince, mergeBack } from '#lib/server/undo-merge.js';
 import { putPartBack, putRowsBack } from '#lib/server/restore-panel.js';
 import * as m from '#lib/paraglide/messages.js';
 import { STACK_FILE } from '#lib/server/stacks.js';
@@ -115,8 +115,15 @@ export async function takeBack(
 			const before = step.before;
 			const columns = db.transaction((tx) => {
 				done();
-				// a record the restore made goes; tasks and links made for it go with it
-				if (!before) return void tx.delete(table).where(eq(table.id, step.id)).run();
+				// a record the restore made goes; tasks and links made for it go with it. Review: one
+				// changed since it was made stays, with what was changed
+				if (!before) {
+					const there = tx.select().from(table).where(eq(table.id, step.id)).get() as
+						Record<string, unknown> | undefined;
+					const changed = there && step.wrote ? changedSince(there, step.wrote) : [];
+					if (changed.length) return changed;
+					return void tx.delete(table).where(eq(table.id, step.id)).run();
+				}
 				// the old values written over the record, never deleted and made again: what points at it
 				// (tasks, sites, dumps, deploy recoveries) would be deleted with it. Review: a column
 				// changed since the restore wrote it keeps the newer value
@@ -135,9 +142,12 @@ export async function takeBack(
 		}
 		case 'panel':
 			if (step.rows || step.changed)
+				// review: marked done by the step's end, after the server follows the records again
+				// (Caddy, WireGuard, tasks): a failure there runs the step again, which the hashes make
+				// safe to repeat
 				return kept(
 					step.part,
-					await putRowsBack(step.part, step.rows ?? [], step.changed ?? [], db, done)
+					await putRowsBack(step.part, step.rows ?? [], step.changed ?? [], db)
 				);
 			// written before 1.46.0: the whole part as it was
 			return putPartBack(step.part, step.tables ?? [], step.settings ?? [], db);

@@ -180,6 +180,11 @@ export const settingSchemas = {
 	/** The agent's registry accounts may differ from the panel's: handed over again when it can. */
 	registry_sync_due: z.literal(true),
 	/**
+	 * Snapshots retention began to let go of, by repository: written before the first is let go, so
+	 * a run cut short is finished by the next one before the policy is weighed again.
+	 */
+	retention_pending: z.record(z.string(), z.array(z.string())),
+	/**
 	 * Container replacements under way: the old one set aside under `aside`. Left over after a stop
 	 * of the panel, each is finished or undone when it starts; containers not listed are not touched.
 	 */

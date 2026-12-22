@@ -39,7 +39,8 @@ import {
 	MANIFEST_TAG,
 	manifestFile,
 	manifestFor,
-	partsInManifest
+	partsInManifest,
+	manifestStatus
 } from '#lib/backup-manifest.js';
 
 /**
@@ -72,13 +73,32 @@ export class PartsLost extends Error {
 	}
 }
 
-/** Lists read out of the repository at once, at most; more wait (review: a page of many asked all at once). */
+/** Lists read out of the repository at once, at most (review: a page of many asked all at once). */
 const MANIFEST_READS_AT_ONCE = 2;
+/** Reads waiting for their turn, at most; one more is refused (as a list not readable now). */
+export const MANIFEST_READS_WAITING = 16;
 let reading = 0;
 const readQueue: (() => void)[] = [];
-async function readTurn<T>(work: () => Promise<T>): Promise<T> {
-	if (reading >= MANIFEST_READS_AT_ONCE) await new Promise<void>((go) => readQueue.push(go));
-	else reading++;
+async function readTurn<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+	if (reading >= MANIFEST_READS_AT_ONCE) {
+		if (readQueue.length >= MANIFEST_READS_WAITING)
+			throw new Error('too many lists of parts are waiting to be read');
+		signal?.throwIfAborted();
+		await new Promise<void>((go, no) => {
+			const turn = () => {
+				signal?.removeEventListener('abort', leave);
+				go();
+			};
+			// review: whoever asked gave up (the page answered without it): it leaves the queue
+			const leave = () => {
+				const i = readQueue.indexOf(turn);
+				if (i >= 0) readQueue.splice(i, 1);
+				no(signal?.reason instanceof Error ? signal.reason : new Error('given up'));
+			};
+			readQueue.push(turn);
+			signal?.addEventListener('abort', leave, { once: true });
+		});
+	} else reading++;
 	try {
 		return await work();
 	} finally {
@@ -91,7 +111,10 @@ async function readTurn<T>(work: () => Promise<T>): Promise<T> {
 /** Lists read lately: a few, for a while; a list that could not be read is asked for again. */
 const MANIFEST_CACHE_MAX = 64;
 const MANIFEST_CACHE_MS = 10 * 60_000;
-const manifests = new Map<string, { at: number; parts: Promise<Set<string> | null> }>();
+const manifests = new Map<
+	string,
+	{ at: number; parts: Promise<Set<string> | null>; settled: boolean }
+>();
 /** Tests: the panel started again. */
 export const forgetManifests = (): void => manifests.clear();
 
@@ -107,15 +130,24 @@ export function partsOfBackup(
 		db,
 		restic,
 		a,
-		repo
-	}: { db: Db; restic: AgentLike; a: AgentLike; repo: Pick<BackupRepo, 'id' | 'spec'> | null }
+		repo,
+		signal
+	}: {
+		db: Db;
+		restic: AgentLike;
+		a: AgentLike;
+		repo: Pick<BackupRepo, 'id' | 'spec'> | null;
+		/** Whoever asks gave up: a read still waiting for its turn leaves the queue. */
+		signal?: AbortSignal;
+	}
 ): Promise<Set<string> | null> {
 	const known = partsOf(filesId, db);
 	const files = all.find((s) => s.id === filesId);
 	if (known || !files || !repo) return Promise.resolve(known);
 	const key = `${repo.id}:${filesId}`;
 	const now = Date.now();
-	for (const [k, v] of manifests) if (now - v.at > MANIFEST_CACHE_MS) manifests.delete(k);
+	for (const [k, v] of manifests)
+		if (v.settled && now - v.at > MANIFEST_CACHE_MS) manifests.delete(k);
 	const cached = manifests.get(key);
 	if (cached) return cached.parts;
 	const at = (s: ResticSnapshot) => Date.parse(s.time);
@@ -167,7 +199,7 @@ export function partsOfBackup(
 				const parts = partsInManifest(content, filesId, all);
 				if (parts) {
 					// read once: kept with the backups this panel made
-					recordSet(repo.id, filesId, [...parts], null, db);
+					recordSet(repo.id, filesId, [...parts], manifestStatus(content), db);
 					return parts;
 				}
 			} catch {
@@ -180,16 +212,24 @@ export function partsOfBackup(
 		}
 		return null;
 	};
-	const found = readTurn(read).then((parts) => {
+	const found = readTurn(read, signal).then((parts) => {
 		if (!parts && unreadable) manifests.delete(key);
 		// a named list that could not be read is not replaced by a guess either
 		if (!parts && named)
 			throw unreadable ? new Error(m.restore_error_parts_lost()) : new PartsLost();
 		return parts;
 	});
-	found.catch(() => manifests.delete(key));
-	manifests.set(key, { at: now, parts: found });
-	while (manifests.size > MANIFEST_CACHE_MAX) manifests.delete(manifests.keys().next().value!);
+	const entry = { at: now, parts: found, settled: false };
+	found.then(
+		() => void (entry.settled = true),
+		() => manifests.delete(key)
+	);
+	manifests.set(key, entry);
+	// review: only a read that ended makes room; one still running is shared, never asked twice
+	for (const [k, v] of manifests) {
+		if (manifests.size <= MANIFEST_CACHE_MAX) break;
+		if (v.settled) manifests.delete(k);
+	}
 	return found;
 }
 

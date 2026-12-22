@@ -80,3 +80,46 @@ export function forgetSetParts(repoId: string, ids: readonly string[], db: Db = 
 			.where(and(eq(backupSet.repoId, repoId), inArray(backupSet.partId, ids.slice(i, i + 500))))
 			.run();
 }
+
+/**
+ * Makes the parts written down agree with the repository (`present`: every snapshot in it): a
+ * snapshot let go elsewhere (by hand, by restic, by another panel) is no part any more, and a
+ * backup that lost a part that way is no longer whole. The number of parts dropped.
+ */
+export function reconcileSets(
+	repoId: string,
+	present: ReadonlySet<string>,
+	db: Db = getDb()
+): number {
+	const gone = db
+		.select()
+		.from(backupSet)
+		.where(eq(backupSet.repoId, repoId))
+		.all()
+		.filter((r) => !present.has(r.partId));
+	if (gone.length === 0) return 0;
+	db.transaction((tx) => {
+		forgetSetParts(
+			repoId,
+			gone.map((r) => r.partId),
+			tx as unknown as Db
+		);
+		for (const filesId of new Set(gone.map((r) => r.filesId)))
+			if (present.has(filesId))
+				tx.update(backupSet)
+					.set({ status: 'partial' })
+					.where(and(eq(backupSet.repoId, repoId), eq(backupSet.filesId, filesId)))
+					.run();
+	});
+	return gone.length;
+}
+
+/** The outcome written down for the backup of `filesId`; null when none is known. */
+export function getSetStatus(repoId: string, filesId: string, db: Db = getDb()): SetStatus {
+	const row = db
+		.select({ status: backupSet.status })
+		.from(backupSet)
+		.where(and(eq(backupSet.repoId, repoId), eq(backupSet.filesId, filesId)))
+		.get();
+	return (row?.status as SetStatus | undefined) ?? null;
+}

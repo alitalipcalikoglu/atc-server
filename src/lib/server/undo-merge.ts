@@ -37,3 +37,10 @@ export function mergeBack(
 	}
 	return { row, kept };
 }
+
+/** The columns of `current` that no longer hold what the restore wrote. */
+export function changedSince(current: Record<string, unknown>, wrote: Hashes): string[] {
+	return Object.entries(wrote).flatMap(([k, h]) =>
+		k in current && valueHash(current[k]) !== h ? [k] : []
+	);
+}

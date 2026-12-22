@@ -81,8 +81,31 @@ export async function handleLine(
 		});
 		return;
 	}
-	const claim = claimResources(await resourcesOf(op, p.data));
+	// review: registered before its resources are known, so a cancel (or the panel going away) while
+	// they are worked out reaches it, and it never starts for nobody
+	const ac = new AbortController();
+	inflight.set(id, ac);
+	let resources: Awaited<ReturnType<typeof resourcesOf>>;
+	try {
+		resources = await resourcesOf(op, p.data);
+	} catch (err) {
+		inflight.delete(id);
+		const e = toAgentError(err);
+		send(sock, { id, ok: false, error: { code: e.code, message: e.message, detail: e.detail } });
+		return;
+	}
+	if (ac.signal.aborted) {
+		inflight.delete(id);
+		send(sock, {
+			id,
+			ok: false,
+			error: { code: 'cancelled', message: 'cancelled before it began' }
+		});
+		return;
+	}
+	const claim = claimResources(resources);
 	if (typeof claim !== 'function') {
+		inflight.delete(id);
 		send(sock, {
 			id,
 			ok: false,
@@ -94,8 +117,6 @@ export async function handleLine(
 		});
 		return;
 	}
-	const ac = new AbortController();
-	inflight.set(id, ac);
 	const started = process.hrtime.bigint();
 	try {
 		const ctx = {

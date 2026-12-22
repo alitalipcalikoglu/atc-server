@@ -28,7 +28,7 @@ import {
 	vpnRule
 } from '#lib/server/db/schema.js';
 import { syncChecks } from '#lib/server/uptime.js';
-import { mergeBack, rowHashes, type Hashes } from '#lib/server/undo-merge.js';
+import { changedSince, mergeBack, rowHashes, type Hashes } from '#lib/server/undo-merge.js';
 import { syncTasks } from '#lib/server/tasks.js';
 import { applyVpn } from '#lib/server/vpn/apply.js';
 import { applyCaddy } from '#lib/server/sites.js';
@@ -413,26 +413,27 @@ export async function putRowsBack(
 		before: Record<string, unknown> | null;
 		wrote?: Hashes | null;
 	}[],
-	db: Db,
-	done: () => void = () => undefined
+	db: Db
 ): Promise<string[]> {
 	if (!isPanelPart(part)) throw new Error(`${part}: not a part of the panel`);
 	const tables = tablesOf(part);
 	const kept = db.transaction((tx) => {
 		const t = tx as unknown as Db;
-		done();
 		const kept: string[] = [];
 		for (const r of rows) {
 			const table = tables[r.table];
 			if (!table) continue;
 			const key = keyOf(table);
-			if (!r.before) {
-				t.delete(table).where(eq(key, r.key)).run();
-				continue;
-			}
-			// review: a column another admin changed since the restore keeps the newer value
+			// review: a column another admin changed since the restore keeps the newer value, and a
+			// record the restore added stays when it was changed since
 			const there = t.select().from(table).where(eq(key, r.key)).get() as
 				Record<string, unknown> | undefined;
+			if (!r.before) {
+				const changed = there && r.wrote ? changedSince(there, r.wrote) : [];
+				if (changed.length) kept.push(r.key);
+				else t.delete(table).where(eq(key, r.key)).run();
+				continue;
+			}
 			const back = mergeBack(r.before, there, r.wrote);
 			kept.push(...back.kept.map((c) => `${r.key}.${c}`));
 			// written over in place, never deleted and made again: what hangs on a record (task runs,
@@ -443,11 +444,12 @@ export async function putRowsBack(
 				.run();
 		}
 		for (const c of changed) {
+			const there = t.select().from(setting).where(eq(setting.key, c.key)).get();
 			if (!c.before) {
-				t.delete(setting).where(eq(setting.key, c.key)).run();
+				if (there && c.wrote && changedSince(there, c.wrote).length) kept.push(c.key);
+				else t.delete(setting).where(eq(setting.key, c.key)).run();
 				continue;
 			}
-			const there = t.select().from(setting).where(eq(setting.key, c.key)).get();
 			const back = mergeBack(c.before, there, c.wrote);
 			kept.push(...back.kept.map((col) => `${c.key}.${col}`));
 			t.insert(setting)

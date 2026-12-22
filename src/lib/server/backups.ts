@@ -9,6 +9,8 @@ import {
 	forgetSetParts,
 	partsOfSet,
 	recordSet,
+	getSetStatus,
+	reconcileSets,
 	setsOfRepo,
 	setStatus,
 	type SetStatus
@@ -634,7 +636,19 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 			.where(eq(backupRun.parentId, summary.id))
 			.all();
 		const files = rows.find((r) => r.kind === 'files' && r.snapshotId)?.snapshotId;
-		if (!files) return;
+		const startedAt = run.now().toISOString();
+		const failed = () =>
+			parts.push({
+				label: 'list of parts',
+				status: 'failed',
+				startedAt,
+				finishedAt: run.now().toISOString()
+			});
+		// review: without a file snapshot nothing names the backup: it is not whole
+		if (!files) {
+			emit('list of parts not written: no file snapshot');
+			return void failed();
+		}
 		// kept apart from the run history: clearing it does not break the backup into pieces
 		setFiles = files;
 		recordSet(
@@ -644,20 +658,13 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 			null,
 			db
 		);
-		const startedAt = run.now().toISOString();
-		const failed = () =>
-			parts.push({
-				label: 'list of parts',
-				status: 'failed',
-				startedAt,
-				finishedAt: run.now().toISOString()
-			});
 		// what a restore can read back: one it could not is not written
 		let text: string;
 		try {
 			text = manifestText(
 				files,
-				rows.flatMap((r) => (r.kind !== 'files' && r.snapshotId ? [r.snapshotId] : []))
+				rows.flatMap((r) => (r.kind !== 'files' && r.snapshotId ? [r.snapshotId] : [])),
+				backupOutcome(parts)
 			);
 		} catch (e) {
 			emit(`list of parts not written: ${message(e)}`);
@@ -719,6 +726,8 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 					},
 					{ ...unlimited, onEvent: progressLines(emit) }
 				);
+				// review: restic answered without a snapshot; such a part saved nothing a restore can take
+				if (!r.snapshotId) throw new Error('restic made no snapshot');
 				const warnings = [...notes, ...r.warnings];
 				for (const w of warnings.slice(0, 20)) emit(`  warning: ${w}`);
 				emit(
@@ -1447,6 +1456,9 @@ export function forgetSnapshots(repo: BackupRepo, ids: string[], deps: Deps = {}
 		async (emit, signal) => {
 			const { result: removed } = await inTurn(repo, emit, signal, () =>
 				recorded({ db, now, signal }, repo.id, 'forget', 'manual', async () => {
+					// a backup some of whose parts go by hand is no longer whole
+					const touched = new Set(filesOfSetParts(ids, db).values());
+					for (const id of ids) touched.delete(id);
 					let n = 0;
 					for (let i = 0; i < ids.length; i += 100) {
 						const chunk = ids.slice(i, i + 100);
@@ -1457,7 +1469,10 @@ export function forgetSnapshots(repo: BackupRepo, ids: string[], deps: Deps = {}
 							{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
 						);
 						n += r.removed;
+						// review: let go by hand, they are parts of nothing any more
+						forgetSetParts(repo.id, chunk, db);
 					}
+					for (const filesId of touched) setStatus(repo.id, filesId, 'partial', db);
 					return { result: n, record: { log: `removed ${n} snapshots` } };
 				})
 			);
@@ -1467,6 +1482,9 @@ export function forgetSnapshots(repo: BackupRepo, ids: string[], deps: Deps = {}
 		{ exclusive: true, cancellable: true }
 	);
 }
+
+/** The snapshots retention lists at once, at most (restic lists the newest). */
+const SNAPSHOT_LIST_MAX = 1000;
 
 /**
  * Applies the policy to whole backups: restic would apply it to each group of snapshots with the
@@ -1487,15 +1505,51 @@ export async function keepWholeBackups(
 ): Promise<{ kept: number; removed: number; pruned: boolean }> {
 	const { snapshots } = await a.call(
 		'restic.snapshots',
-		{ repo: repo.spec, tags: [], limit: 1000 },
+		{ repo: repo.spec, tags: [], limit: SNAPSHOT_LIST_MAX },
 		{ timeoutMs: 300_000, signal }
 	);
-	const mine = snapshots.filter((s) => s.hostname === hostname());
+	// review: parts let go elsewhere (by hand, by another panel) are no parts any more; only with
+	// the whole list in hand (below restic's limit), or a missing one would look let go
+	if (snapshots.length < SNAPSHOT_LIST_MAX)
+		reconcileSets(repo.id, new Set(snapshots.map((s) => s.id)), db);
+	// review: a run cut short first finishes what it began; weighed again, the policy could keep the
+	// rest of a backup it had let go of in part
+	const left = (getSetting('retention_pending', db)?.[repo.id] ?? []).filter((id) =>
+		snapshots.some((s) => s.id === id)
+	);
+	const forgetting = async (ids: string[], pruneLast: boolean) => {
+		const pending = getSetting('retention_pending', db) ?? {};
+		setSetting('retention_pending', { ...pending, [repo.id]: ids }, db);
+		for (let i = 0; i < ids.length; i += 100) {
+			signal.throwIfAborted();
+			const chunk = ids.slice(i, i + 100);
+			emit(`restic forget ${chunk.map((s) => s.slice(0, 8)).join(' ')}`);
+			await a.call(
+				'restic.forget-snapshots',
+				{ repo: repo.spec, snapshots: chunk, prune: pruneLast && i + 100 >= ids.length },
+				{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
+			);
+			forgetSetParts(repo.id, chunk, db);
+			const now = getSetting('retention_pending', db) ?? {};
+			setSetting('retention_pending', { ...now, [repo.id]: ids.slice(i + 100) }, db);
+		}
+		const done = { ...(getSetting('retention_pending', db) ?? {}) };
+		delete done[repo.id];
+		setSetting('retention_pending', done, db);
+	};
+	if (left.length) {
+		emit(`retention: finishing ${left.length} snapshots a run cut short began to let go of`);
+		await forgetting(left, false);
+	}
+	const gone = new Set(left);
+	const mine = snapshots.filter((s) => s.hostname === hostname() && !gone.has(s.id));
 	const byId = new Map(mine.map((s) => [s.id, s]));
 	// the parts of each backup as written down; then the backups' own lists in the repository (read
-	// once, then written down too); by their time only the backups from before those lists
+	// once, then written down too). A backup without a list (from before 1.45.0) is grouped by tags
+	// as restic does; one whose list is lost is kept whole: its parts are not guessed
 	const setOfPart = new Map<string, string>();
 	const status = new Map<string, SetStatus>();
+	const keep = new Set<string>();
 	for (const [part, v] of setsOfRepo(repo.id, db))
 		if (byId.has(v.filesId)) {
 			setOfPart.set(part, v.filesId);
@@ -1504,15 +1558,23 @@ export async function keepWholeBackups(
 	for (const head of mine.filter((s) => s.tags.includes('files') && !setOfPart.has(s.id))) {
 		signal.throwIfAborted();
 		// a list that cannot be read right now: nothing is let go on a guess, retention waits
-		const parts = await partsOfBackup(mine, head.id, { db, restic: a, a, repo }).catch(
+		const parts = await partsOfBackup(mine, head.id, { db, restic: a, a, repo, signal }).catch(
 			(e: unknown) => {
-				if (e instanceof PartsLost) return null;
+				if (e instanceof PartsLost) return 'lost' as const;
 				throw e;
 			}
 		);
+		if (parts === 'lost') {
+			// review: guessed by time, a part of another backup could go with it
+			for (const s of [head, ...sameBackup(mine, head.id)]) keep.add(s.id);
+			emit(`retention: backup ${head.shortId} kept, the list of its parts is missing`);
+			continue;
+		}
 		setOfPart.set(head.id, head.id);
-		for (const s of parts ? mine.filter((x) => parts.has(x.id)) : sameBackup(mine, head.id))
-			if (!setOfPart.has(s.id)) setOfPart.set(s.id, head.id);
+		if (parts)
+			for (const s of mine)
+				if (parts.has(s.id) && !setOfPart.has(s.id)) setOfPart.set(s.id, head.id);
+		status.set(head.id, getSetStatus(repo.id, head.id, db));
 	}
 	const byShort = new Map([...byId.values()].map((s) => [s.id.slice(0, 16), s.id]));
 	const setOf: SetOf = (s) => {
@@ -1521,28 +1583,19 @@ export async function keepWholeBackups(
 		const head = filesId === undefined ? undefined : byId.get(filesId);
 		if (!head || !head.tags.includes('files')) return null;
 		const outcome = status.get(head.id) ?? null;
+		// review: an outcome not known is not taken for a whole one
 		return {
 			set: head.id,
 			series: seriesOf(head.tags),
 			time: head.time,
-			healthy: outcome === null || outcome === 'ok'
+			rank: outcome === 'ok' ? 0 : outcome === null ? 1 : 2
 		};
 	};
-	const forget = retentionForget(mine, hostname(), setOf, policy);
-	for (let i = 0; i < forget.length; i += 100) {
-		signal.throwIfAborted();
-		const chunk = forget.slice(i, i + 100);
-		emit(`restic forget ${chunk.map((s) => s.slice(0, 8)).join(' ')}`);
-		await a.call(
-			'restic.forget-snapshots',
-			{ repo: repo.spec, snapshots: chunk, prune: prune && i + 100 >= forget.length },
-			{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
-		);
-		forgetSetParts(repo.id, chunk, db);
-	}
+	const forget = retentionForget(mine, hostname(), setOf, policy, keep);
+	if (forget.length) await forgetting(forget, prune);
 	return {
 		kept: mine.length - forget.length,
-		removed: forget.length,
+		removed: left.length + forget.length,
 		pruned: prune && forget.length > 0
 	};
 }

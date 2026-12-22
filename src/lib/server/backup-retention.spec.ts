@@ -40,15 +40,24 @@ describe('the policy over a series', () => {
 	// review: a backup with warnings stood for its day, and the whole one of that day went
 	it('keeps a whole backup of a period before a newer one with warnings', () => {
 		const items = [
-			{ ...at('2026-12-21T10:00'), healthy: false },
-			{ ...at('2026-12-21T03:00'), healthy: true },
-			{ ...at('2026-12-20T10:00'), healthy: false }
+			{ ...at('2026-12-21T10:00'), rank: 2 },
+			{ ...at('2026-12-21T03:00'), rank: 0 },
+			{ ...at('2026-12-20T10:00'), rank: 2 }
 		];
 		const kept = keptByPolicy(items, { ...none, keepDaily: 2 });
 		// the 21st: the whole one; the 20th has only the one with warnings, so it stands for its day
 		expect(items.filter((i) => kept.has(i))).toEqual([items[1], items[2]]);
 		const last = keptByPolicy(items, { ...none, keepLast: 1 });
 		expect([...last]).toEqual([items[1]]);
+	});
+	// review: a backup whose outcome was not known (read from another server's list) counted as
+	// whole, and could push out an older one known to be whole
+	it('keeps a backup known to be whole before one whose outcome is not known', () => {
+		const items = [
+			{ ...at('2026-12-21T10:00'), rank: 1 },
+			{ ...at('2026-12-21T03:00'), rank: 0 }
+		];
+		expect([...keptByPolicy(items, { ...none, keepDaily: 1 })]).toEqual([items[1]]);
 	});
 	it('keeps everything under a policy that keeps nothing', () => {
 		const items = [at('2026-12-21T10:00'), at('2026-12-20T10:00')];
@@ -80,7 +89,7 @@ describe('whole backups', () => {
 		const setOf: SetOf = (s) => {
 			const set = sets.get(s.id);
 			return set
-				? { set, series: 'files', time: set === 'A' ? a[0].time : b[0].time, healthy: true }
+				? { set, series: 'files', time: set === 'A' ? a[0].time : b[0].time, rank: 0 }
 				: null;
 		};
 		const forget = retentionForget([...a, ...b], hostname(), setOf, { ...none, keepLast: 1 });
@@ -99,6 +108,22 @@ describe('whole backups', () => {
 			keepLast: 1
 		});
 		expect(forget).toEqual([loose[1].id]);
+	});
+	// review: the parts of a backup whose list is lost were guessed by their time and let go
+	it('never lets go of the snapshots it is told to keep', () => {
+		const lost = [
+			snap('e1', '2026-12-19T03:00', ['files']),
+			snap('e2', '2026-12-19T03:01', ['db', 'db:shop'])
+		];
+		const newer = [snap('f1', '2026-12-21T03:00', ['files'])];
+		const forget = retentionForget(
+			[...lost, ...newer],
+			hostname(),
+			() => null,
+			{ ...none, keepLast: 1 },
+			new Set(lost.map((s) => s.id))
+		);
+		expect(forget).toEqual([]);
 	});
 	it('reads the backup a list of parts belongs to from its file name', () => {
 		expect(

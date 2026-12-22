@@ -32,24 +32,22 @@ const BUCKETS: readonly [keyof ResticPolicy, (d: Date) => number][] = [
 /**
  * What the policy keeps of `items`, as restic decides it for one group: newest first, the last
  * `keepLast`, then for each period the newest of each of the last `keep…` periods that have one.
- * A policy that keeps nothing keeps everything (restic refuses it). Unlike restic, a backup known
- * to be incomplete (`healthy` false) stands for a period, or among the last ones, only when no
- * whole one does: an older whole backup is never let go for a newer one with warnings.
+ * A policy that keeps nothing keeps everything (restic refuses it). Unlike restic, the better
+ * backup stands for a period, or among the last ones: `rank` 0 a whole one, 1 one whose outcome is
+ * not known (another server's list from before 1.48.0), 2 one with warnings or missing parts. An
+ * older whole backup is never let go for a newer, worse one.
  */
-export function keptByPolicy<T extends { time: string; healthy?: boolean }>(
+export function keptByPolicy<T extends { time: string; rank?: number }>(
 	items: readonly T[],
 	policy: ResticPolicy
 ): Set<T> {
 	if (Object.values(policy).every((n) => n <= 0)) return new Set(items);
 	const newest = [...items].sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
-	const good = (x: T) => x.healthy !== false;
+	const rank = (x: T) => x.rank ?? 0;
+	// the best first, the newest first among equals (the sort is stable)
+	const best = (list: readonly T[]) => [...list].sort((a, b) => rank(a) - rank(b));
 	const keep = new Set<T>();
-	if (policy.keepLast > 0)
-		for (const x of [...newest.filter(good), ...newest.filter((x) => !good(x))].slice(
-			0,
-			policy.keepLast
-		))
-			keep.add(x);
+	if (policy.keepLast > 0) for (const x of best(newest).slice(0, policy.keepLast)) keep.add(x);
 	for (const [key, bucket] of BUCKETS) {
 		let count = policy[key];
 		if (count <= 0) continue;
@@ -65,7 +63,7 @@ export function keptByPolicy<T extends { time: string; healthy?: boolean }>(
 		}
 		for (const period of periods) {
 			if (count-- <= 0) break;
-			keep.add(period.find(good) ?? period[0]);
+			keep.add(best(period)[0]);
 		}
 	}
 	return keep;
@@ -74,7 +72,7 @@ export function keptByPolicy<T extends { time: string; healthy?: boolean }>(
 /** The backup a snapshot belongs to; null for one no backup is known to have. */
 export type SetOf = (
 	snapshot: ResticSnapshot
-) => { set: string; series: string; time: string; healthy: boolean } | null;
+) => { set: string; series: string; time: string; rank: number } | null;
 
 /** A whole backup's series: one stack, or the whole server, whatever marks the snapshot has. */
 export const seriesOf = (tags: readonly string[]): string =>
@@ -94,13 +92,15 @@ export function retentionForget(
 	snapshots: readonly ResticSnapshot[],
 	host: string,
 	setOf: SetOf,
-	policy: ResticPolicy
+	policy: ResticPolicy,
+	/** Snapshots never let go here (a backup whose parts are not known for sure). */
+	keep: ReadonlySet<string> = new Set()
 ): string[] {
-	type Entry = { series: string; time: string; healthy: boolean; ids: ResticSnapshot[] };
+	type Entry = { series: string; time: string; rank: number; ids: ResticSnapshot[] };
 	const sets = new Map<string, Entry>();
 	const loose = new Map<string, ResticSnapshot[]>();
 	for (const s of snapshots) {
-		if (s.hostname !== host) continue;
+		if (s.hostname !== host || keep.has(s.id)) continue;
 		const of = setOf(s);
 		if (of) {
 			const entry = sets.get(of.set) ?? { ...of, ids: [] };

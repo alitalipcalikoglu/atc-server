@@ -25,6 +25,7 @@ import { scheduledTasks, startScheduler, stopScheduler, tick } from './scheduler
 import { decryptSecret, encryptSecret } from './crypto.js';
 import { PG_DUMP } from './databases.js';
 import { getSetting, setSetting } from './settings.js';
+import { forgetSetParts, getSetStatus } from './backup-sets.js';
 import {
 	clearRestores,
 	clearRuns,
@@ -35,6 +36,7 @@ import {
 	wipeRepo,
 	databaseStdin,
 	forgetSnapshots,
+	keepWholeBackups,
 	filesSelection,
 	DEFAULT_PLAN,
 	firstPlan,
@@ -560,6 +562,141 @@ describe('backups', () => {
 		expect(new Set(forgotten)).toEqual(new Set(first));
 		expect(forgotten.at(-1)).toBe(files);
 		expect(partsOf(files, db)).toBeNull();
+	});
+
+	// review: a run cut short was weighed again and could keep the rest of a backup it had begun to
+	// let go of; parts let go by hand or elsewhere stayed written down as parts
+	it('finishes what a cut run began, and keeps the parts written down in step with the repository', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		const agent = fakeAgent(calls, new Set(), false);
+		await connectRepo(repo, '', { db, agent });
+		const none = { keepHourly: 0, keepDaily: 0, keepWeekly: 0, keepMonthly: 0, keepYearly: 0 };
+		setPlan(
+			{
+				...getPlan(db),
+				includeData: false,
+				includeDocker: false,
+				policy: { keepLast: 9, ...none }
+			},
+			db
+		);
+		addDatabase(db);
+		await done(runBackup('manual', { db, agent }));
+		const first = (made.get(calls) ?? []).map((s) => s.id);
+		const files = first.find((id) => id.slice(16).startsWith(snapOf(['files', 'listed'])))!;
+		const dump = first.find(
+			(id) => id !== files && !id.slice(16).startsWith(snapOf(['manifest']))
+		)!;
+		const repoId = listRepos(db)[0].id;
+		// a run cut short had let go of the database part of the first backup and was to let go of
+		// the rest; weighed again (keep 9) the policy would keep it all
+		setSetting('retention_pending', { [repoId]: first.filter((id) => id !== dump) }, db);
+		made.set(
+			calls,
+			(made.get(calls) ?? []).filter((x) => x.id !== dump)
+		);
+		forgetSetParts(repoId, [dump], db);
+		await done(runBackup('manual', { db, agent }));
+		const forgotten = () =>
+			calls
+				.filter((c) => c.op === 'restic.forget-snapshots')
+				.flatMap((c) => (c.params as { snapshots: string[] }).snapshots);
+		expect(new Set(forgotten())).toEqual(new Set(first.filter((id) => id !== dump)));
+		expect(getSetting('retention_pending', db)?.[repoId]).toBeUndefined();
+		expect(partsOf(files, db)).toBeNull();
+		// a part let go elsewhere: the backup it belonged to is whole no more
+		const second = (made.get(calls) ?? []).map((x) => x.id);
+		const files2 = second.find((id) => id.slice(16).startsWith(snapOf(['files', 'listed'])))!;
+		const dump2 = [...(partsOf(files2, db) ?? [])][0];
+		made.set(
+			calls,
+			(made.get(calls) ?? []).filter((x) => x.id !== dump2)
+		);
+		await done(runBackup('manual', { db, agent }));
+		expect(getSetStatus(repoId, files2, db)).toBe('partial');
+		expect(partsOf(files2, db)?.size).toBe(0);
+		// let go by hand: no part of anything, and what is left of its backup is not whole
+		const third = (made.get(calls) ?? []).find(
+			(x) => x.id.slice(16).startsWith(snapOf(['files', 'listed'])) && x.id !== files2
+		)!.id;
+		const part3 = [...(partsOf(third, db) ?? [])][0];
+		await done(forgetSnapshots(listRepos(db)[0], [part3], { db, agent }));
+		expect(partsOf(third, db)?.size).toBe(0);
+		expect(getSetStatus(repoId, third, db)).toBe('partial');
+	});
+
+	// review: a snapshot restic answered for without an id counted as a part saved
+	it('counts a part without a snapshot as failed', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		const agent = fakeAgent(calls, new Set(), false);
+		await connectRepo(repo, '', { db, agent });
+		setPlan({ ...getPlan(db), includeData: false, includeDocker: false }, db);
+		addDatabase(db);
+		const empty: AgentLike = {
+			call: async (op, params, o) => {
+				const r = await agent.call(op, params, o);
+				return op === 'restic.backup' && (params as { tags: string[] }).tags[0] === 'db'
+					? ({ ...(r as object), snapshotId: null } as never)
+					: r;
+			}
+		};
+		const job = await done(runBackup('manual', { db, agent: empty }));
+		expect(job.status).not.toBe('ok');
+		expect(listRuns(5, db).find((r) => r.kind === 'db:db1')?.status).toBe('failed');
+	});
+
+	// review: retention guessed the parts of a backup whose list is lost by their time
+	it('keeps a backup whose list of parts is lost, whole, and says so', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		const at = (h: number) => new Date(Date.UTC(2026, 11, 20, h)).toISOString();
+		const s = (id: string, h: number, tags: string[]): ResticSnapshot => ({
+			id: id.padEnd(64, '0'),
+			shortId: id.slice(0, 8),
+			time: at(h),
+			hostname: hostname(),
+			paths: ['/srv'],
+			tags,
+			summary: null
+		});
+		const list = [
+			s('1111', 1, ['files', 'listed']),
+			s('2222', 2, ['db', 'db:x']),
+			s('3333', 5, ['files', 'listed']),
+			{
+				...s('4444', 6, ['manifest']),
+				paths: [`/atc-backup-manifest-${'3333'.padEnd(16, '0')}.json`]
+			}
+		];
+		const files = new Map<string, string>();
+		const agent: AgentLike = {
+			call: async (op, params) => {
+				await Promise.resolve();
+				calls.push({ op, params });
+				if (op === 'restic.snapshots') return { snapshots: list } as never;
+				// the list of the newer backup, as restic dumps it into a file the agent then reads
+				if (op === 'restic.dump') {
+					files.set(
+						(params as { outFile: string }).outFile,
+						JSON.stringify({ atc: 'backup', v: 1, files: '3333'.padEnd(16, '0'), parts: [] })
+					);
+					return {} as never;
+				}
+				if (op === 'fs.read')
+					return { content: files.get((params as { path: string }).path) ?? '' } as never;
+				return { ok: true, removed: 0 } as never;
+			}
+		};
+		await connectRepo(repo, '', { db, agent });
+		const lines: string[] = [];
+		const none = { keepHourly: 0, keepDaily: 0, keepWeekly: 0, keepMonthly: 0, keepYearly: 0 };
+		const r = await keepWholeBackups(listRepos(db)[0], { keepLast: 1, ...none }, false, {
+			db,
+			a: agent,
+			signal: new AbortController().signal,
+			emit: (l) => void lines.push(l)
+		});
+		expect(r.removed).toBe(0);
+		expect(lines.join('\n')).toContain('backup 1111 kept');
 	});
 
 	// review: when the list of parts could not be written the backup still counted as whole, and

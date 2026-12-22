@@ -99,13 +99,21 @@ export const journalStep = z.discriminatedUnion('op', [
 		aside: z.record(z.string(), z.string()),
 		old: z
 			.discriminatedUnion('kind', [
-				z.object({ kind: z.literal('stack'), name: z.string(), dir: z.string() }),
+				z.object({
+					kind: z.literal('stack'),
+					name: z.string(),
+					dir: z.string(),
+					/** The image each service ran, by digest (or id when built here), since 1.48.0. */
+					images: z.record(z.string(), z.string()).optional()
+				}),
 				z.object({
 					kind: z.literal('container'),
 					name: z.string(),
 					spec: row,
 					/** The image it ran, by id: made again with that one when it is still here. */
 					imageId: z.string().optional(),
+					/** The same image by digest (`repo@sha256:…`): brought from the registry when gone. */
+					imageRef: z.string().optional(),
 					/** Its variables, encrypted with the panel's key (`spec.env` is empty then). */
 					envEnc: z.string().optional()
 				})

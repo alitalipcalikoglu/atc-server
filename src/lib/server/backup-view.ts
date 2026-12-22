@@ -325,6 +325,9 @@ export async function loadBackups(
 	// the parts of a backup as a restore reads them (the panel's record, else the backup's own
 	// list): the copy offered here is the one a restore puts back
 	const partsMemo = new Map<string, Promise<Set<string> | null>>();
+	// once the page has answered, the reads still waiting for their turn are dropped; those running
+	// end and fill the cache for the next look
+	const answered = new AbortController();
 	const partsFor = (filesId: string): Promise<Set<string> | null> => {
 		const known = partsMemo.get(filesId);
 		if (known) return known;
@@ -332,7 +335,8 @@ export async function loadBackups(
 			db: getDb(),
 			restic: defaultAgent,
 			a: defaultAgent,
-			repo: current ?? null
+			repo: current ?? null,
+			signal: answered.signal
 		});
 		partsMemo.set(filesId, found);
 		return found;
@@ -360,6 +364,7 @@ export async function loadBackups(
 		)
 	);
 	clearTimeout(timer);
+	answered.abort();
 	// "the last backup" is the newest whole backup wherever it sits in the history, never the window
 	const lastFiles = tab === 'overview' ? lastBackup() : undefined;
 	return {

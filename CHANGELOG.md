@@ -2,6 +2,27 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.48.0] - 2026-12-22
+
+### Önemli
+
+- Parça listesi kaybolmuş bir yedek artık saklama politikasıyla silinmiyor; bütün hâlinde tutuluyor ve saklama işinin günlüğünde adıyla yazılıyor. Böyle yedekleri Yedekler ekranından elle silebilirsiniz.
+- Docker geri yüklemesi geri alınırken eski kapsayıcının imajı sunucuda da imaj deposunda da yoksa, artık etiketin güncel sürümü eski verilerle başlatılmıyor. Geri alma bu adımda duruyor, eski veriler yerinde kalıyor.
+
+### Düzeltilenler
+
+- Parça listesi kaybolmuş bir yedeğin parçaları, saklama politikası uygulanırken zamana bakılarak tahmin edilebiliyordu; başka bir yedeğin parçası birlikte silinebiliyordu. Güncelleyin.
+- Panel veritabanı kaybolduğunda ya da depo başka bir sunucuya bağlandığında yedeklerin uyarılı mı sağlam mı olduğu bilinmiyordu ve saklama politikası uyarılı bir yedeği sağlam sayabiliyordu. Artık yedeğin sonucu depodaki listesine de yazılıyor; sonucu bilinmeyen bir yedek, sağlam olduğu bilinen bir yedeğin önüne geçmiyor.
+- Saklama işi yarıda kesilirse bir sonraki çalışma politikayı yeniden hesaplıyor ve kısmen silinmiş bir yedeği tutulacaklar arasına alabiliyordu. Artık silinmeye başlanan kopyalar önceden kaydediliyor ve bir sonraki çalışmada önce bu silme tamamlanıyor.
+- Restic kopya kimliği döndürmediğinde yedek parçası başarılı sayılabiliyordu. Artık başarısız sayılıyor; dosya kopyası olmayan bir yedek de bütün sayılmıyor.
+- Kopyaları Yedekler ekranından elle silmek ya da depoda başka bir yerden silmek, panelin yedek setleri kaydında eski parçalar bırakıyordu. Artık kayıt depodaki gerçek listeyle uzlaştırılıyor; parçası eksilen yedek artık bütün sayılmıyor.
+- Yedekler ekranı yanıt verdikten sonra beklemedeki liste okumaları sürüyor ve bekleme sırası sınırsız büyüyebiliyordu. Artık sıra sınırlı; ekranın artık beklemediği okumalar sıradan çıkarılıyor.
+- Panel ayarlarının geri alınmasında Caddy, WireGuard ya da zamanlanmış görevlerin güncellenmesi başarısız olursa, bir sonraki açılışta bu adım tamamlanmış sayılıp atlanabiliyordu. Artık adım, sunucu yeni ayarları uyguladıktan sonra tamamlanmış sayılıyor.
+- Geri yüklemenin eklediği bir kaydı başka bir yönetici sonradan değiştirmişse geri alma bu kaydı yine de siliyordu. Artık sonradan değiştirilen eklenmiş kayıtlar korunuyor.
+- Docker geri alınırken eski kapsayıcının imajı sunucuda yoksa etiketin güncel sürümü indiriliyordu. Artık önce imajın kesin özeti (digest) ile aynı sürüm getiriliyor. Eski bir Compose yığınının her servisi de çalıştırdığı imajla yeniden oluşturuluyor.
+- Veritabanı klasörü geri yüklenirken agent'a ulaşılamaması ya da bir disk hatası, klasör yokmuş gibi değerlendirilebiliyordu. Artık geri yükleme bu durumda hiçbir şeyi değiştirmeden duruyor.
+- Panel bir işlemi agent hazırlanırken iptal ederse ya da bağlantı kapanırsa, işlem kimse beklemediği hâlde başlayabiliyordu. Artık iptal en baştan geçerli.
+
 ## [1.47.0] - 2026-12-22
 
 ### Önemli

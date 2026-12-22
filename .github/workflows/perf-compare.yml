@@ -57,12 +57,15 @@ jobs:
               test "$(jq -r .version /opt/atc-server/current/package.json)" = "$v"
             fi
             bash scripts/wait-health.sh
-            # over a budget or not, the numbers are what is compared
-            sudo "$(command -v node)" scripts/resource-budget.mjs --seconds 60 --json > "$RUNNER_TEMP/idle.out" || true
+            # over a budget or not, the numbers are what is compared; the verdict below tells a
+            # failed service or a missing measurement from a slow version
+            sudo "$(command -v node)" scripts/resource-budget.mjs --seconds 60 --json > "$RUNNER_TEMP/idle.out" \
+              || echo "resource-budget $v exit $?" >> perf/exit-codes.txt
             cat "$RUNNER_TEMP/idle.out"
             grep '^{' "$RUNNER_TEMP/idle.out" | tail -1 > "perf/idle-$v.json"
             for r in $(seq 1 "$ROUNDS"); do
-              sudo "$(command -v node)" scripts/soak.mjs --minutes 3 --workers 10 --streams 5 --temp-user --json "perf/soak-$v-$r.json" || true
+              sudo "$(command -v node)" scripts/soak.mjs --minutes 3 --workers 10 --streams 5 --temp-user --json "perf/soak-$v-$r.json" \
+                || echo "soak $v round $r exit $?" >> perf/exit-codes.txt
             done
           done
           rm -f "$RUNNER_TEMP/github-token" "$RUNNER_TEMP/github-header"
@@ -73,6 +76,12 @@ jobs:
           for f in perf/soak-*.json; do
             echo "$f p95=$(jq .p95 "$f") api=$(jq '.groups["valid.api"].p95' "$f") page=$(jq '.groups["valid.page"].p95' "$f") loop=$(jq .loop.panelLoopP99 "$f")"
           done
+          if [ -f perf/exit-codes.txt ]; then cat perf/exit-codes.txt; fi
+      - name: Verdict
+        env:
+          VERSIONS: ${{ inputs.versions }}
+          ROUNDS: ${{ inputs.rounds }}
+        run: node scripts/perf-verdict.mjs perf "$ROUNDS" $VERSIONS
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

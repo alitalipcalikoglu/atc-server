@@ -34,20 +34,31 @@ const manifest = z.object({
 	atc: z.literal('backup'),
 	v: z.literal(1),
 	files: shortId,
-	parts: z.array(shortId).max(MANIFEST_PARTS_MAX)
+	parts: z.array(shortId).max(MANIFEST_PARTS_MAX),
+	/**
+	 * How the backup went when its list was written (since 1.48.0): a panel without its records
+	 * (another server, a lost database) tells a whole backup from one with warnings by this.
+	 */
+	status: z.enum(['ok', 'warning', 'partial', 'failed']).optional()
 });
+export type ManifestStatus = NonNullable<z.infer<typeof manifest>['status']>;
 
 /**
  * The list as a restore reads it back; the same checks as on reading, so a list that could not be
  * read (more than MANIFEST_PARTS_MAX parts, larger than MANIFEST_READ_MAX) is never written.
  */
-export function manifestText(files: string, parts: readonly string[]): string {
+export function manifestText(
+	files: string,
+	parts: readonly string[],
+	status?: ManifestStatus
+): string {
 	const text = JSON.stringify(
 		manifest.parse({
 			atc: 'backup',
 			v: 1,
 			files: files.slice(0, SHORT),
-			parts: parts.map((p) => p.slice(0, SHORT))
+			parts: parts.map((p) => p.slice(0, SHORT)),
+			...(status ? { status } : {})
 		})
 	);
 	if (new TextEncoder().encode(text).length > MANIFEST_READ_MAX)
@@ -69,4 +80,13 @@ export function partsInManifest(
 	}
 	if (!filesId.startsWith(data.files)) return null;
 	return new Set(all.filter((s) => data.parts.some((p) => s.id.startsWith(p))).map((s) => s.id));
+}
+
+/** How the backup went, as its list says; null for a list written before 1.48.0 or unreadable. */
+export function manifestStatus(text: string): ManifestStatus | null {
+	try {
+		return manifest.parse(JSON.parse(text)).status ?? null;
+	} catch {
+		return null;
+	}
 }
