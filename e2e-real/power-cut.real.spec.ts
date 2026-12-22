@@ -3,10 +3,18 @@
 // own (a file behind a device-mapper device) that stops taking writes from one moment to the next;
 // it is mounted again afterwards, as after a restart.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	truncateSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { onDisk } from '#lib/server/db/durable.js';
 import { createDb, MIGRATIONS_FOLDER, runMigrations } from '#lib/server/db/index.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
@@ -14,6 +22,16 @@ import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import Database from 'better-sqlite3';
 import { changeKey } from '../scripts/lib/rekey-core.mjs';
 import { parseEnvFile } from '../scripts/lib/env.mjs';
+import type { AgentLike } from '#lib/server/agent/client.js';
+import { wholeOnDisk } from '#lib/server/restore-context.js';
+import {
+	endInterruptedRestore,
+	forgetRunningRestore,
+	restoreJournal,
+	takeBack
+} from '#lib/server/restore-journal.js';
+import { Undo } from '#lib/server/undo.js';
+import { checkoutAgent } from './lib.js';
 
 const SIZE = 128 * 1024 * 1024;
 const SECTORS = SIZE / 512;
@@ -54,7 +72,7 @@ beforeAll(() => {
 	mount();
 });
 afterAll(() => {
-	quiet('umount', [mountPoint]);
+	quiet('umount', ['-l', mountPoint]);
 	quiet('dmsetup', ['remove', '--force', NAME]);
 	quiet('losetup', ['--detach', loop]);
 	rmSync(base, { recursive: true, force: true });
@@ -130,3 +148,130 @@ it('a key change cut by the power is finished by the next run', () => {
 	expect(decryptSecret(JSON.parse(value) as string, key)).toBe('s3cret');
 	raw.close();
 }, 120_000);
+
+// review: the journal of a restore was tried with a panel that ended, not with a disk that did. The
+// same steps a restore takes for a folder, on the disk that goes away, by the agent's own code
+describe('a restore in place on a failing disk', () => {
+	let agent: AgentLike;
+	let n = 0;
+	let dir = '';
+	let path = '';
+	let db: ReturnType<typeof createDb>;
+	afterAll(() => {
+		// an open file would hold the disk
+		try {
+			db.$client.close();
+		} catch {
+			/* closed */
+		}
+	});
+	const value = () => readFileSync(`${dir}/data/v`, 'utf8');
+	/** The folder as a site has it, the copy of the backup beside it, and an empty database. */
+	const prepare = async () => {
+		agent ??= await checkoutAgent();
+		dir = join(mountPoint, `restore-${++n}`);
+		path = join(dir, 'panel.db');
+		mkdirSync(`${dir}/data`, { recursive: true });
+		mkdirSync(`${dir}/backup`);
+		writeFileSync(`${dir}/data/v`, 'old');
+		writeFileSync(`${dir}/backup/v`, 'restored'.repeat(1000));
+		db = createDb(path);
+		runMigrations(db, MIGRATIONS_FOLDER);
+		await onDisk(db);
+		run('sync', []);
+	};
+	const call: AgentLike['call'] = (...args) => agent.call(...args);
+	const steps = (undo: Undo) => [
+		() => undo.add('copy', { op: 'remove', path: `${dir}/fresh` }),
+		() => call('fs.transfer', { from: `${dir}/backup`, to: `${dir}/fresh`, move: false }),
+		() => undo.add('aside', { op: 'rename', from: `${dir}/aside`, to: `${dir}/data` }),
+		() => call('fs.rename', { from: `${dir}/data`, to: `${dir}/aside`, overwrite: false }),
+		() => undo.add('data', { op: 'remove', path: `${dir}/data`, keepWhile: [] }),
+		() => call('fs.rename', { from: `${dir}/fresh`, to: `${dir}/data`, overwrite: false })
+	];
+	const begin = () => {
+		const journal = restoreJournal('test', db, () => new Date());
+		const undo = new Undo(journal, (step, done) =>
+			takeBack(step, agent, db, () => undefined, undefined, done)
+		);
+		return { journal, undo };
+	};
+	const cut = () => {
+		become('error');
+		try {
+			db.$client.close();
+		} catch {
+			/* no disk */
+		}
+		run('umount', [mountPoint]);
+		become('linear');
+		mount();
+		db = createDb(path);
+		forgetRunningRestore();
+	};
+
+	it('is taken back whole wherever the power goes', async () => {
+		for (let at = 0; at <= 6; at++) {
+			await prepare();
+			const { undo } = begin();
+			for (const step of steps(undo).slice(0, at)) await step();
+			cut();
+			const r = await endInterruptedRestore({ db, agent });
+			expect(r?.failed ?? [], `cut after step ${at}`).toEqual([]);
+			expect(value(), `cut after step ${at}`).toBe('old');
+			for (const left of ['aside', 'fresh']) expect(existsSync(`${dir}/${left}`)).toBe(false);
+			expect(getSetting('restore_journal', db)).toBeUndefined();
+			db.$client.close();
+		}
+	}, 300_000);
+
+	it('keeps what it put in place once it said so', async () => {
+		await prepare();
+		const { journal, undo } = begin();
+		for (const step of steps(undo)) await step();
+		await wholeOnDisk({ a: agent, undo });
+		await journal.end();
+		await call('fs.delete', { paths: [`${dir}/aside`], recursive: true });
+		cut();
+		expect(await endInterruptedRestore({ db, agent })).toBeNull();
+		expect(value()).toBe('restored'.repeat(1000));
+		db.$client.close();
+	}, 120_000);
+
+	it('changes nothing when the step cannot be written: the disk is full, or refuses', async () => {
+		await prepare();
+		const first = begin().undo;
+		const filler = join(mountPoint, 'filler');
+		// until nothing more goes in: big pieces, then the last blocks
+		quiet('dd', ['if=/dev/zero', `of=${filler}`, 'bs=1M']);
+		quiet('dd', ['if=/dev/zero', `of=${filler}2`, 'bs=4k']);
+		run('sync', ['-f', mountPoint]);
+		// longer than what is left: the write-ahead log has to grow
+		const long = 'x'.repeat(2 * 1024 * 1024);
+		await expect(
+			(async () => first.add(long, { op: 'rename', from: `${dir}/aside`, to: `${dir}/data` }))()
+		).rejects.toThrow(/full/);
+		expect(value()).toBe('old');
+		rmSync(filler);
+		rmSync(`${filler}2`);
+		expect(db.$client.pragma('integrity_check', { simple: true })).toBe('ok');
+		forgetRunningRestore();
+		// room again: the next one works from start to end
+		const { undo } = begin();
+		for (const step of steps(undo)) await step();
+		expect(await undo.rollback(() => undefined)).toEqual([]);
+		expect(value()).toBe('old');
+
+		const { undo: refused } = begin();
+		become('error');
+		await expect(
+			(async () =>
+				refused.add('aside', { op: 'rename', from: `${dir}/aside`, to: `${dir}/data` }))()
+		).rejects.toThrow();
+		cut();
+		expect(value()).toBe('old');
+		expect((await endInterruptedRestore({ db, agent }))?.failed ?? []).toEqual([]);
+		expect(value()).toBe('old');
+		db.$client.close();
+	}, 120_000);
+});

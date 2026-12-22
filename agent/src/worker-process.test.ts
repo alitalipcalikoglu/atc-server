@@ -9,6 +9,7 @@ vi.mock('./exec.ts', async (orig) => ({
 	...(await orig<typeof import('./exec.ts')>()),
 	exec: (_cmd: string, args: string[]) => {
 		const option = args.includes('--expand-environment=no');
+		if (host.systemd < 0) return Promise.reject(new Error('no systemd'));
 		if (option && host.systemd < 254) return Promise.reject(new Error('unrecognized option'));
 		const text = args.at(-1)!;
 		const replaced = host.systemd >= 259 && !option;
@@ -19,9 +20,17 @@ vi.mock('./exec.ts', async (orig) => ({
 		});
 	}
 }));
-const { chooseExpansion, endLeftovers, workersAlive } = await import('./worker-process.ts');
-const { asWorker, holdWorkers, keepArguments, WORKER_SLICE, workerCommand } =
-	await import('./worker.ts');
+const { chooseExpansion, endLeftovers, startWorkers, workersAlive } =
+	await import('./worker-process.ts');
+const {
+	asWorker,
+	enableWorkers,
+	holdWorkers,
+	keepArguments,
+	WORKER_SLICE,
+	workerCommand,
+	workerState
+} = await import('./worker.ts');
 afterEach(() => keepArguments([]));
 
 // found by the operating system runs in CI (Ubuntu 26.04): systemd-run emptied every ${…} of a
@@ -68,6 +77,38 @@ describe('the workers of an agent that is gone', () => {
 		await writeFile(join(slice, 'cgroup.events'), 'populated 0\nfrozen 0\n');
 		expect(await workersAlive(root)).toBe(false);
 		await rm(root, { recursive: true });
+	});
+
+	// review: without systemd-run heavy work ran as everything else, and only the log said so
+	it('without systemd-run heavy work goes last, says so, and gets its limits once they work', async () => {
+		vi.useFakeTimers();
+		try {
+			host.systemd = -1;
+			await startWorkers(1000);
+			expect(workerState()).toBe('unlimited');
+			expect(asWorker('tar', ['-x'], { uid: 1001 })).toEqual({
+				cmd: 'nice',
+				args: [
+					'-n',
+					'19',
+					'ionice',
+					'-c3',
+					'choom',
+					'-n',
+					'800',
+					'--',
+					'setpriv',
+					'--reuid=1001'
+				].concat(['--regid=1001', '--clear-groups', '--', 'tar', '-x'])
+			});
+			host.systemd = 255;
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(workerState()).toBe('limited');
+			expect(asWorker('tar', ['-x']).cmd).toBe('systemd-run');
+		} finally {
+			vi.useRealTimers();
+			enableWorkers('plain');
+		}
 	});
 
 	it('keep heavy work from starting while they run', () => {

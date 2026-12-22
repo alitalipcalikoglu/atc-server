@@ -120,8 +120,30 @@ export function hashPassword(password: string): Promise<string> {
 	return withHashSlot(() => argon2.hash(password, HASH_OPTIONS));
 }
 
-export function hashLowCost(value: string): Promise<string> {
-	return withHashSlot(() => argon2.hash(value, LOW_COST_OPTIONS));
+/** One place in the line for all of them, one after the other. */
+export function hashAllLowCost(values: readonly string[]): Promise<string[]> {
+	return withHashSlot(async () => {
+		const out: string[] = [];
+		for (const v of values) out.push(await argon2.hash(v, LOW_COST_OPTIONS));
+		return out;
+	});
+}
+
+/**
+ * Which of the hashes is of `value`, or -1; each is checked, so the time does not tell which. One
+ * place in the line for all: they took ten, and a full line failed a code that was partly checked
+ * (review). Ahead of the others: whoever gets here gave the password.
+ */
+export function matchingHash(hashes: readonly string[], value: string): Promise<number> {
+	return withHashSlot(
+		async () => {
+			let found = -1;
+			for (const [i, h] of hashes.entries())
+				if ((await argon2.verify(h, value).catch(() => false)) && found < 0) found = i;
+			return found;
+		},
+		{ first: true }
+	);
 }
 
 /** False for a wrong value or a broken hash; a full line throws HashBusyError instead. */

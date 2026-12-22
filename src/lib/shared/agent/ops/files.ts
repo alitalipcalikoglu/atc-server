@@ -105,6 +105,11 @@ export const filesOps = {
 			.strict(),
 		result: z.object({ ok: z.literal(true) })
 	},
+	'fs.sync': {
+		// The file systems these paths lie on write out what waits in memory; a path not there is skipped.
+		params: z.object({ paths: z.array(absPath).max(1000) }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
 	'fs.rename': {
 		params: z
 			.object({ from: absPath, to: absPath, overwrite: z.boolean().default(false) })

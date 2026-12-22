@@ -9,7 +9,7 @@ import type { RefreshScope } from '#lib/refresh.js';
 import * as m from '#lib/paraglide/messages.js';
 import { BusyError } from '#lib/server/busy.js';
 
-export type CacheEntry<T> = { at: number; value: T };
+export type CacheEntry<T> = { at: number; value: T; bytes?: number };
 
 // the scope index needs no generics: only `scopes`, `name` and `invalidate()` of each cache
 type Registered = Pick<Cached<unknown, unknown[]>, 'name' | 'scopes' | 'invalidate' | 'sweep'>;
@@ -51,7 +51,9 @@ export class Cached<T, A extends unknown[] = []> {
 		readonly ttlMs: number,
 		private readonly loader: (...args: A) => Promise<T>,
 		/** Most argument sets kept; the least recently used goes first (directory listings…). */
-		readonly maxEntries = DEFAULT_MAX_ENTRIES
+		readonly maxEntries = DEFAULT_MAX_ENTRIES,
+		/** For big values: what one takes and what all kept may take; the newest is kept always. */
+		private readonly budget?: { bytesOf: (value: T) => number; max: number }
 	) {
 		registry.add(this);
 	}
@@ -72,8 +74,13 @@ export class Cached<T, A extends unknown[] = []> {
 	/** Stores `value` as the newest entry, dropping the least recently used beyond the limit. */
 	private keep(key: string, value: T): void {
 		this.entries.delete(key);
-		this.entries.set(key, { at: Date.now(), value });
-		while (this.entries.size > this.maxEntries) {
+		this.entries.set(key, { at: Date.now(), value, bytes: this.budget?.bytesOf(value) });
+		const over = () =>
+			this.entries.size > this.maxEntries ||
+			(this.budget !== undefined &&
+				this.entries.size > 1 &&
+				[...this.entries.values()].reduce((sum, e) => sum + (e.bytes ?? 0), 0) > this.budget.max);
+		while (over()) {
 			const oldest = this.entries.keys().next().value;
 			if (oldest === undefined) break;
 			this.entries.delete(oldest);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { longestBlock, RateLimiter } from './ratelimit.js';
+import { longestBlock, RateLimiter, reserveAll } from './ratelimit.js';
 
 const MIN = 60_000;
 
@@ -57,6 +57,39 @@ describe('RateLimiter sliding window without lock', () => {
 			)
 		).toBe(10 * 60 - 1);
 		expect(longestBlock([], 0)).toBe(0);
+	});
+});
+
+// review: attempts whose check waits in line were let in without an end and all checked
+describe('RateLimiter places', () => {
+	it('lets in as many as may still fail and gives the places back', () => {
+		const l = new RateLimiter(3, MIN, MIN);
+		l.fail('a');
+		const one = l.reserve('a')!;
+		const two = l.reserve('a')!;
+		expect(l.reserve('a')).toBeNull();
+		expect(l.reserve('b')).not.toBeNull();
+		// not checked at all: nothing counted
+		one();
+		one();
+		const three = l.reserve('a')!;
+		expect(l.reserve('a')).toBeNull();
+		l.fail('a');
+		two();
+		l.fail('a');
+		three();
+		expect(l.blockedFor('a')).toBeGreaterThan(0);
+		expect(l.reserve('a')).toBeNull();
+	});
+
+	it('takes a place in every limiter or in none', () => {
+		const a = new RateLimiter(1, MIN);
+		const b = new RateLimiter(1, MIN);
+		const held = b.reserve('k')!;
+		const both = [() => a.reserve('k'), () => b.reserve('k')];
+		expect(reserveAll(both)).toBeNull();
+		held();
+		expect(reserveAll(both)).not.toBeNull();
 	});
 });
 

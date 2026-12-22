@@ -1,6 +1,7 @@
 // Compose stacks: a named directory under DATA_DIR/stacks with a compose.yaml the admin edits in the
 // panel; `docker compose` runs through the agent as a job (up/down/pull/restart), the containers
 // show up in the container list under the project label.
+import { randomBytes } from 'node:crypto';
 import { fake } from '#lib/server/fake.js';
 import { eq } from 'drizzle-orm';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
@@ -192,10 +193,12 @@ export async function updateStack(row: StackRow, yaml: string, env?: string): Pr
 		fakeCompose().set(row.name, yaml);
 	} else {
 		// validate against a temp copy so a broken edit never replaces the running file
-		const tmp = `${row.dir}/.compose.new.yaml`;
+		// a name of its own: a file of the user's is never written over
+		const file = `.compose-new-${randomBytes(6).toString('hex')}.yaml`;
+		const tmp = `${row.dir}/${file}`;
 		await agent.call(
 			'fs.write',
-			{ path: tmp, content: yaml, encoding: 'utf8', mode: 0o640, createOnly: false },
+			{ path: tmp, content: yaml, encoding: 'utf8', mode: 0o640, createOnly: true },
 			{ timeoutMs: 20_000 }
 		);
 		try {
@@ -204,7 +207,7 @@ export async function updateStack(row: StackRow, yaml: string, env?: string): Pr
 				{
 					project: row.name,
 					dir: row.dir,
-					file: '.compose.new.yaml',
+					file,
 					verb: 'config',
 					removeVolumes: false
 				},

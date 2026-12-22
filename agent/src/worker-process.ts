@@ -88,12 +88,17 @@ export async function endLeftovers(
 	}
 }
 
-async function startWorkers(): Promise<void> {
+const RETRY_MS = 5 * 60_000;
+/** Limits for heavy work; without them it goes on at the lowest priority and they are tried again. */
+export async function startWorkers(retryMs = RETRY_MS): Promise<void> {
 	try {
 		await chooseExpansion();
-		enableWorkers();
+		enableWorkers('scope');
 	} catch (err) {
-		log.error({ err }, 'background workers are not available; heavy work runs without limits');
+		// stopping all heavy work would stop the backups too: the panel tells the admin instead
+		log.error({ err }, 'heavy work has no memory limit: systemd-run does not work');
+		enableWorkers('nice');
+		setTimeout(() => void startWorkers(retryMs), retryMs).unref();
 	}
 }
 
@@ -112,7 +117,7 @@ export async function prepareWorkers(): Promise<void> {
 		log.error({ err }, 'the slice of the background workers could not be written');
 	}
 	const free = endLeftovers()
-		.then(startWorkers)
+		.then(() => startWorkers())
 		.then(() => holdWorkers(false));
 	// light requests are not kept waiting for a worker that will not end
 	await Promise.race([free, delay(LEFTOVER_WAIT_MS, undefined, { ref: false })]);

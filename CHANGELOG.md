@@ -2,6 +2,32 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.57.0] - 2026-12-22
+
+### Güvenlik
+
+- Parola ya da iki adımlı doğrulama değişince, yarım kalmış girişler de geçersiz oluyor.
+- Aynı anda gönderilen giriş denemeleri hesap ve adres sınırlarını aşamıyor.
+- Oturumu doğrulanamayan web terminalinin bağlantısı 15 saniye sonra kesiliyor. Kabuk açık kalıyor; yeniden girince kaldığı yerden sürüyor.
+- Güncelleyin.
+
+### Düzeltilenler
+
+- Geri yüklemenin hemen ardından elektrik kesilirse geri gelen dosyalar boş kalabiliyordu. Dosyalar artık diske yazılmadan geri yükleme bitti sayılmıyor.
+- Silinmekte olan bir geri yüklemeden aynı anda dosya alınmaya başlanabiliyordu.
+- Docker yığınlarının geri yüklenmesi ve düzenlenmesi, yığın klasöründe belirli adları taşıyan bir dosyanızın üzerine yazabiliyordu.
+- Sunucu yoğunken girilen kurtarma kodu, denetlenmeden hatalı sayılabiliyordu. Sayfa artık yeniden denemenizi söylüyor ve deneme sayılmıyor.
+- Toplu yedek silme yarıda kalırsa parçası silinmiş yedekler tam görünmeye devam edebiliyordu.
+- Yedek deposuna erişilemediğinde "yedek bulunamadı" yazıyordu. Artık gerçek neden gösteriliyor.
+- Üst üste başarısız olan zamanlanmış işlerin sayısı panel yeniden başlayınca sıfırlanıyor, uyarı gecikebiliyordu.
+- Sunucu servisi yeniden başlamadan önce kalan bir iş sürerken dosya taşıma, silme ve Docker değişiklikleri de bekletiliyor.
+
+### İyileştirmeler
+
+- Ağır işler kaynak sınırı olmadan çalışıyorsa ya da bekletiliyorsa bildirim geliyor. Sınır kurulamayan sunucularda bu işler en düşük öncelikle sürüyor.
+- Çok sayıda yedek içeren depolar panelde daha az bellek kaplıyor. Listelenemeyecek kadar büyük bir depo paneli durdurmak yerine açıklama gösteriyor.
+- Yedek depoları en çok ikişer ikişer okunuyor; küçük sunucularda bellek kullanımı azaldı.
+
 ## [1.56.0] - 2026-12-22
 
 ### Güvenlik

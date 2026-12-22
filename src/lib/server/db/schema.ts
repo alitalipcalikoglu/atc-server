@@ -45,6 +45,11 @@ export const user = sqliteTable('user', {
 	totpLastCounter: integer('totp_last_counter'),
 	/** JSON array of argon2 hashes of unused recovery codes. */
 	recoveryCodes: text('recovery_codes'),
+	/**
+	 * Goes up with every change of the password or of two-step sign-in, also by recover.mjs: a sign-in
+	 * begun before it does not end in a session.
+	 */
+	authVersion: integer('auth_version').notNull().default(0),
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()
 });
@@ -932,6 +937,8 @@ export const scheduleState = sqliteTable('schedule_state', {
 	error: text('error'),
 	runs: integer('runs').notNull().default(0),
 	failures: integer('failures').notNull().default(0),
+	/** Failed runs since the last good one; the alert waits for a few, restarts or not. */
+	failedInARow: integer('failed_in_a_row').notNull().default(0),
 	interruptions: integer('interruptions').notNull().default(0)
 });
 

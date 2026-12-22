@@ -236,8 +236,16 @@ export async function powerOffAction(event: RequestEvent): Promise<Outcome> {
 	const row = getUserById(user.id);
 	const blocked = loginByUsername.blockedFor(user.username);
 	if (blocked > 0) return invalid('poweroff', m.server_settings_poweroff_password_blocked());
-	if (!row || !(await verifyHash(row.passwordHash, parsed.data.password))) {
-		loginByUsername.fail(user.username);
+	const release = loginByUsername.reserve(user.username);
+	if (!release) return invalid('poweroff', m.auth_busy());
+	let right: boolean;
+	try {
+		right = !!row && (await verifyHash(row.passwordHash, parsed.data.password));
+		if (!right) loginByUsername.fail(user.username);
+	} finally {
+		release();
+	}
+	if (!right) {
 		audit(user.username, 'server.poweroff.denied', 'server', undefined, event.getClientAddress());
 		return invalid('poweroff', m.server_settings_poweroff_denied(), {
 			password: m.server_settings_poweroff_password_wrong()

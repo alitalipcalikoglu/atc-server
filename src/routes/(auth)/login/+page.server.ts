@@ -1,18 +1,11 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
-import { cookieOptions } from '#lib/server/auth/cookies.js';
-import {
-	attemptPassword,
-	completeLogin,
-	LOGIN_COOKIE,
-	LOGIN_TTL_MS
-} from '#lib/server/auth/login.js';
+import { attemptPassword, completeLogin, setPendingLogin } from '#lib/server/auth/login.js';
 import { getUserByUsername, isSetupDone } from '#lib/server/auth/users.js';
 import { audit } from '#lib/server/audit.js';
 import { isBusy } from '#lib/server/busy.js';
 import { parseForm } from '#lib/server/forms.js';
 import { nextPage } from '#lib/server/auth/next-page.js';
-import { signPayload } from '#lib/server/security/signed-cookie.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { Actions, PageServerLoad } from './$types';
@@ -70,14 +63,12 @@ export const actions: Actions = {
 		const next = await nextPage(parsed.data.next);
 		// two-step verification is optional: without it the password alone signs in
 		if (!result.user.totpEnabled) {
-			completeLogin(result.user, { cookies, request, ip });
+			// the account changed in this moment: the sign-in begins again
+			if (!completeLogin(result.user, { cookies, request, ip }))
+				return { error: m.auth_login_failed(), values: { username } };
 			redirect(303, next);
 		}
-		cookies.set(
-			LOGIN_COOKIE,
-			signPayload('login', { uid: result.user.id, next }, LOGIN_TTL_MS),
-			cookieOptions(LOGIN_TTL_MS / 1000)
-		);
+		setPendingLogin(cookies, result.user, next);
 		redirect(303, localizeHref('/login/totp'));
 	}
 };

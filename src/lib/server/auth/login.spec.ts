@@ -1,10 +1,17 @@
+import type { Cookies } from '@sveltejs/kit';
+import * as OTPAuth from 'otpauth';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { encryptSecret } from '../crypto.js';
+import { generateTotpSecret } from '../security/totp.js';
 import { createDb, runMigrations, type Db } from '../db/index.js';
-import { user } from '../db/schema.js';
+import { loginAttempt, session, user } from '../db/schema.js';
+import { BusyError } from '../busy.js';
+import { getUserByUsername, nextAuthVersion, verifySecondFactor } from './users.js';
 import { hashPassword } from '../security/password.js';
 import { loginByIp, loginByUsername } from '../security/ratelimit.js';
-import { attemptPassword } from './login.js';
+import { attemptPassword, completeLogin, pendingLogin, setPendingLogin } from './login.js';
 
+const NOW = new Date().toISOString();
 const PASSWORD = 'correct horse battery';
 let db: Db;
 beforeEach(async () => {
@@ -37,6 +44,37 @@ describe('the locks of the sign-in', () => {
 		});
 	});
 
+	// review: attempts sent at once all passed the look at the lock before the first one had failed
+	it('checks no more passwords at once than may still fail, by name and by address', async () => {
+		const tally = async (ips: string[]) => {
+			const all = await Promise.allSettled(ips.map((ip) => attemptPassword('admin', 'x', ip, db)));
+			const refused = all.filter((r) => r.status === 'rejected');
+			for (const r of refused) expect(r.reason).toBeInstanceOf(BusyError);
+			return all.length - refused.length;
+		};
+		expect(await tally(Array.from({ length: 15 }, (_, i) => `203.0.113.${i}`))).toBe(5);
+		expect(db.select().from(loginAttempt).all()).toHaveLength(5);
+		loginByUsername.clear();
+		// a known address is not held by the lock of the name, but by its own
+		db.insert(loginAttempt)
+			.values({ at: NOW, ip: '198.51.100.7', username: 'admin', ok: true })
+			.run();
+		expect(await tally(Array.from({ length: 15 }, () => '198.51.100.7'))).toBeLessThanOrEqual(10);
+		// the places come back
+		loginByIp.clear();
+		loginByUsername.clear();
+		expect((await attemptPassword('admin', PASSWORD, '203.0.113.99', db)).ok).toBe(true);
+	});
+
+	// review: a password changed while its old one waited in line was still taken, and a new hash of
+	// the old one could be written over it
+	it('refuses a password that was changed while it was checked', async () => {
+		const old = attemptPassword('admin', PASSWORD, '198.51.100.1', db);
+		db.update(user).set({ passwordHash: 'other', authVersion: nextAuthVersion }).run();
+		expect((await old).ok).toBe(false);
+		expect(getUserByUsername('admin', db)?.passwordHash).toBe('other');
+	});
+
 	it('goes on locking the name for every other address', async () => {
 		for (let i = 0; i < 5; i++) await attemptPassword('admin', 'wrong', `203.0.113.${i}`, db);
 		const r = await attemptPassword('admin', PASSWORD, '198.51.100.9', db);
@@ -49,4 +87,53 @@ describe('the locks of the sign-in', () => {
 		for (let i = 0; i < 10; i++) await attemptPassword('admin', 'wrong', '198.51.100.1', db);
 		expect((await attemptPassword('admin', PASSWORD, '198.51.100.1', db)).ok).toBe(false);
 	}, 30_000);
+});
+
+// review: the cookie between the password and the code named only the account, so a sign-in begun
+// with the old password went on after it was changed
+describe('a sign-in under way when the account changes', () => {
+	const jar = () => {
+		const kept = new Map<string, string>();
+		return {
+			get: (n: string) => kept.get(n),
+			set: (n: string, v: string) => void kept.set(n, v),
+			delete: (n: string) => void kept.delete(n)
+		} as unknown as Cookies;
+	};
+	const change = () => db.update(user).set({ authVersion: nextAuthVersion }).run();
+	const admin = () => getUserByUsername('admin', db)!;
+	const request = new Request('http://panel');
+
+	it('ends at the pending cookie', () => {
+		db.update(user).set({ totpEnabled: true }).run();
+		const cookies = jar();
+		setPendingLogin(cookies, admin(), '/apps');
+		expect(pendingLogin(cookies, db)).toMatchObject({ row: { username: 'admin' }, next: '/apps' });
+		change();
+		expect(pendingLogin(cookies, db)).toBeNull();
+	});
+
+	it('gets no session at the last step', () => {
+		const row = admin();
+		change();
+		expect(completeLogin(row, { cookies: jar(), request, ip: '::1' }, db)).toBe(false);
+		expect(db.select().from(session).all()).toEqual([]);
+	});
+
+	it('takes no code of a secret that was exchanged or switched off', async () => {
+		const secret = generateTotpSecret();
+		const set = (values: Partial<typeof user.$inferInsert>) => db.update(user).set(values).run();
+		set({ totpEnabled: true, totpSecretEnc: encryptSecret(secret) });
+		const row = admin();
+		const now = Date.now();
+		const code = new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(secret) }).generate({
+			timestamp: now
+		});
+		set({ totpSecretEnc: encryptSecret(generateTotpSecret()) });
+		expect(await verifySecondFactor(row, code, db, now)).toBeNull();
+		set({ totpSecretEnc: row.totpSecretEnc, totpEnabled: false });
+		expect(await verifySecondFactor(row, code, db, now)).toBeNull();
+		set({ totpEnabled: true });
+		expect(await verifySecondFactor(row, code, db, now)).toBe('totp');
+	});
 });

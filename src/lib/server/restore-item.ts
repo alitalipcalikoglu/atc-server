@@ -20,7 +20,12 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { releaseName } from '#lib/server/deploy.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import { invalidateListings } from '#lib/server/files-view.js';
-import { defaultAgent, defaultRunners, type RestoreContext } from '#lib/server/restore-context.js';
+import {
+	defaultAgent,
+	defaultRunners,
+	wholeOnDisk,
+	type RestoreContext
+} from '#lib/server/restore-context.js';
 import { restoreDatabaseItem, restoreDockerItem } from '#lib/server/restore-docker.js';
 import { restoreApp, restoreSite } from '#lib/server/restore-files.js';
 import { restorePanelPart } from '#lib/server/restore-panel.js';
@@ -387,6 +392,7 @@ async function place(o: Opened, item: Item): Promise<{ ok: true }> {
 		async () => {
 			try {
 				await work[item.kind](ctx, item.id);
+				await wholeOnDisk(ctx);
 			} catch (e) {
 				emit(`!! ${errMessage(e)}`);
 				const failed = await undo.rollback(emit);

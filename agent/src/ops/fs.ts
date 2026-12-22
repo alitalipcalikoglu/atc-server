@@ -350,6 +350,17 @@ defineOp('fs.mkdir', async ({ path, mode }) => {
 	return { ok: true as const };
 });
 
+defineOp('fs.sync', async ({ paths }) => {
+	// one path of each file system
+	const disks = new Map<number, string>();
+	for (const p of paths) {
+		const st = await stat(p).catch(() => null);
+		if (st) disks.set(st.dev, p);
+	}
+	if (disks.size > 0) await exec('sync', ['-f', '--', ...disks.values()], { timeoutMs: 600_000 });
+	return { ok: true as const };
+});
+
 defineOp('fs.rename', async ({ from, to, overwrite }) => {
 	for (const p of [from, to])
 		if (isProtected(p)) throw new AgentError('forbidden', `${p}: protected path`);

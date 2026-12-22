@@ -1,7 +1,8 @@
 import { mkdirSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { archiveFree, useArchive } from './archive-use.js';
+import * as m from '#lib/paraglide/messages.js';
+import { closeArchive, useArchive } from './archive-use.js';
 
 const dataDir = await vi.hoisted(async () => {
 	const fs = await import('node:fs');
@@ -62,10 +63,33 @@ describe('sweepViews', () => {
 	});
 
 	it('lets a deletion wait for the last reader, not for ever', async () => {
+		const gone = vi.fn(() => Promise.resolve('gone'));
 		const done = useArchive(5);
-		expect(await archiveFree(5, 10)).toBe(false);
-		const free = archiveFree(5, 5000);
+		await expect(closeArchive(5, 10, gone)).rejects.toThrow(m.backup_error_restore_in_use());
+		expect(gone).not.toHaveBeenCalled();
+		const removed = closeArchive(5, 5000, gone);
 		done();
-		expect(await free).toBe(true);
+		expect(await removed).toBe('gone');
+	});
+
+	// review: a reader that came between the last look and the end of the deletion lost its folder
+	it('lets nobody in from the first look to the end of a deletion', async () => {
+		let finish = (): void => {};
+		const first = useArchive(6);
+		const removed = closeArchive(6, 5000, () => new Promise<void>((r) => (finish = r)));
+		const refused = m.backup_error_restore_closing();
+		expect(() => useArchive(6)).toThrow(refused);
+		first();
+		await new Promise((r) => setTimeout(r, 5));
+		expect(() => useArchive(6)).toThrow(refused);
+		await expect(closeArchive(6, 10, () => Promise.resolve())).rejects.toThrow(refused);
+		finish();
+		await removed;
+		useArchive(6)();
+		// also after a deletion that failed
+		await expect(closeArchive(6, 10, () => Promise.reject(new Error('disk')))).rejects.toThrow(
+			'disk'
+		);
+		useArchive(6)();
 	});
 });

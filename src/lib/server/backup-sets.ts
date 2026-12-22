@@ -90,6 +90,26 @@ export function forgetSetParts(repoId: string, ids: readonly string[], db: Db = 
 }
 
 /**
+ * After the repository let go of `ids` by hand: they are parts of nothing, and each backup that lost
+ * one is partial, in one write. `gone`: everything this deletion let go of so far, whose own
+ * backups are no backups any more.
+ */
+export function letGoOfParts(
+	repoId: string,
+	ids: readonly string[],
+	gone: ReadonlySet<string>,
+	db: Db = getDb()
+): void {
+	db.transaction((tx) => {
+		const own = tx as unknown as Db;
+		const touched = new Set(filesOfSetParts(repoId, ids, own).values());
+		forgetSetParts(repoId, ids, own);
+		for (const filesId of touched)
+			if (!gone.has(filesId)) setStatus(repoId, filesId, 'partial', own);
+	});
+}
+
+/**
  * Makes the parts written down agree with the repository (`present`: every snapshot in it): a
  * snapshot let go elsewhere (by hand, by restic, by another panel) is no part any more, and a
  * backup that lost a part that way is no longer whole. The number of parts dropped.

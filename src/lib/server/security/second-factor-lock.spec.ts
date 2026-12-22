@@ -9,6 +9,7 @@ import {
 	countSecondFactor,
 	DAY_LIMIT,
 	DAY_WINDOW_MS,
+	reserveSecondFactor,
 	secondFactorWait
 } from './second-factor-lock.js';
 
@@ -46,6 +47,12 @@ it('locks the codes of an account at the twentieth wrong one of a day, across re
 	for (let i = 0; i < DAY_LIMIT - 1; i++) countSecondFactor(id, db, t0);
 	countSecondFactor(id, db, t0 + DAY_WINDOW_MS + 1);
 	expect(secondFactorWait(id, db, t0 + DAY_WINDOW_MS + 1)).toBe(0);
+	clearSecondFactor(id, db);
+	for (let i = 0; i < DAY_LIMIT - 1; i++) countSecondFactor(id, db, t0);
+	const place = reserveSecondFactor(id, db, t0)!;
+	expect(reserveSecondFactor(id, db, t0)).toBeNull();
+	place();
+	reserveSecondFactor(id, db, t0)!();
 	clearSecondFactor(id, db);
 	expect(db.select().from(secondFactorLock).all()).toEqual([]);
 	db.$client.close();

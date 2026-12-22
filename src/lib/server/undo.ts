@@ -59,6 +59,19 @@ export class Undo {
 		return this.saved();
 	}
 
+	/** The places of files and folders this work changed. */
+	paths(): string[] {
+		return this.steps.flatMap(({ step }) =>
+			step.op === 'remove'
+				? [step.path]
+				: step.op === 'rename'
+					? [step.to]
+					: step.op === 'docker-back'
+						? Object.values(step.before)
+						: []
+		);
+	}
+
 	/** Resolves once the steps written so far are on the disk. */
 	saved(): Promise<void> {
 		return this.journal?.saved() ?? Promise.resolve();

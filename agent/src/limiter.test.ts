@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { Limiter } from './limiter.ts';
+import { heavy, inLine, LEFTOVER_CONFLICTS, Limiter, RESTIC_READS } from './limiter.ts';
+import { ops, type OpName } from '../../src/lib/shared/agent/ops.ts';
 
 // regression (user report): heavy reads ran all at once, and kept running after the panel gave up
 describe('Limiter', () => {
@@ -39,5 +40,47 @@ describe('Limiter', () => {
 		await expect(l.run(() => Promise.resolve('c'))).rejects.toMatchObject({ code: 'busy' });
 		release();
 		expect(await Promise.all([first, second])).toEqual(['a', 'b']);
+	});
+});
+
+// review: four restic processes at once beside everything else on a server of 1 GB
+describe('inLine', () => {
+	it('reads few repositories at once and leaves places for the other heavy ops', async () => {
+		const { signal } = new AbortController();
+		const opens: (() => void)[] = [];
+		const reads = Array.from({ length: 5 }, () =>
+			inLine('restic.stats', () => new Promise<void>((r) => opens.push(r)), signal)
+		);
+		await new Promise((r) => setTimeout(r, 0));
+		expect(opens).toHaveLength(RESTIC_READS);
+		expect(heavy.active).toBe(RESTIC_READS);
+		expect(await inLine('fs.du', () => Promise.resolve('du'), signal)).toBe('du');
+		for (let i = 0; i < 5; i++) {
+			opens.shift()!();
+			await new Promise((r) => setTimeout(r, 0));
+		}
+		await Promise.all(reads);
+		expect(heavy.active).toBe(0);
+	});
+});
+
+// review: a rename or a small deletion went on under a worker the previous agent had left
+describe('changes while old workers run', () => {
+	const READS = [
+		'stat',
+		'realpath',
+		'list',
+		'read',
+		'download',
+		'du',
+		'search',
+		'strayLinks',
+		'sync'
+	];
+	it('every file operation either only reads or is held back', () => {
+		const files = (Object.keys(ops) as OpName[]).filter((op) => op.startsWith('fs.'));
+		const open = files.filter((op) => !LEFTOVER_CONFLICTS.has(op)).map((op) => op.slice(3));
+		// a chunk goes to a file of its own, which uploadBegin made
+		expect(open.sort()).toEqual([...READS, 'uploadChunk'].sort());
 	});
 });

@@ -60,6 +60,18 @@ export function clearLocks(db) {
 }
 
 /**
+ * A sign-in begun before the change does not end in a session (user.auth_version of the panel). A
+ * database the new panel has not opened yet lacks the column.
+ * @param {Db} db
+ * @param {User} user
+ */
+function newAuthVersion(db, user) {
+	const there = db.prepare(`select 1 from pragma_table_info('user') where name = 'auth_version'`);
+	if (there.get())
+		db.prepare('update user set auth_version = auth_version + 1 where id = ?').run(user.id);
+}
+
+/**
  * A new password; every session of the account ends.
  * @param {Db} db
  * @param {User} user
@@ -76,6 +88,7 @@ export async function setPassword(db, user, password) {
 			user.id
 		);
 		db.prepare('delete from session where user_id = ?').run(user.id);
+		newAuthVersion(db, user);
 		clearLocks(db);
 		note(db, 'account.recover.password', user.username);
 	})();
@@ -92,6 +105,7 @@ export function disableTwoFactor(db, user) {
 			`update user set totp_enabled = 0, totp_secret_enc = null, totp_last_counter = null,
 			 recovery_codes = null, updated_at = ? where id = ?`
 		).run(new Date().toISOString(), user.id);
+		newAuthVersion(db, user);
 		clearLocks(db);
 		note(db, 'account.recover.totp', user.username);
 	})();

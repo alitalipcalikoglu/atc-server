@@ -11,7 +11,8 @@ vi.mock('#lib/shared/node/self-usage.js', () => ({
 
 import { createDb, runMigrations } from './db/index.js';
 import { selfSample } from './db/schema.js';
-import { pruneSelf, sampleSelf, selfHistory } from './self.js';
+import { openAlertCount } from './notify/events.js';
+import { pruneSelf, sampleSelf, selfHistory, tellWorkers } from './self.js';
 
 describe('panel self history', () => {
 	it('writes a row a minute and gives the last day in 15-minute averages', async () => {
@@ -36,4 +37,19 @@ describe('panel self history', () => {
 		expect(await pruneSelf(db, now + 6 * 86_400_000)).toBe(1);
 		expect(db.select().from(selfSample).all()).toHaveLength(2);
 	});
+});
+
+// review: heavy work without its limits was only a line in the agent's log
+it('raises an alert while heavy work has no limits or is held back', () => {
+	const db = createDb(':memory:');
+	runMigrations(db);
+	tellWorkers('limited', db);
+	expect(openAlertCount(db)).toBe(0);
+	tellWorkers('unlimited', db);
+	tellWorkers('unlimited', db);
+	expect(openAlertCount(db)).toBe(1);
+	tellWorkers('waiting', db);
+	expect(openAlertCount(db)).toBe(1);
+	tellWorkers('limited', db);
+	expect(openAlertCount(db)).toBe(0);
 });

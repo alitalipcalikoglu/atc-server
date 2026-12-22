@@ -16,7 +16,6 @@ export const FAILURES_IN_A_ROW = 3;
 export type ScheduleState = typeof scheduleState.$inferSelect;
 
 export function dbLedger(db: Db = getDb()): Ledger {
-	const inARow = new Map<string, number>();
 	return {
 		together: (work) => db.transaction(() => work()),
 		started(task, at) {
@@ -36,24 +35,30 @@ export function dbLedger(db: Db = getDb()): Ledger {
 				.run();
 		},
 		finished(task, at, error) {
-			db.update(scheduleState)
+			const row = db
+				.update(scheduleState)
 				.set({
 					status: error === null ? 'ok' : 'failed',
 					finishedAt: at.toISOString(),
 					error: error === null ? null : error.slice(0, 500),
-					...(error === null ? {} : { failures: sql`${scheduleState.failures} + 1` })
+					...(error === null
+						? { failedInARow: 0 }
+						: {
+								failures: sql`${scheduleState.failures} + 1`,
+								failedInARow: sql`${scheduleState.failedInARow} + 1`
+							})
 				})
 				.where(eq(scheduleState.task, task))
-				.run();
+				.returning({ inARow: scheduleState.failedInARow })
+				.get();
 			if (error === null) {
-				inARow.delete(task);
 				const title = say('schedule_ok', { task });
 				resolve('schedule.failed', task, { title }, { db });
 				resolve('schedule.interrupted', task, { title }, { db });
 				return;
 			}
-			const n = (inARow.get(task) ?? 0) + 1;
-			inARow.set(task, n);
+			// in the database: in memory a server restarted every day never got to the third (review)
+			const n = row?.inARow ?? 1;
 			// a backup tells its own failures, the first one already
 			if (n >= FAILURES_IN_A_ROW && !task.startsWith('backup'))
 				fire(

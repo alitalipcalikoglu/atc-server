@@ -41,11 +41,31 @@ export type WorkerOptions = {
  */
 let expandOption: readonly string[] = [];
 
+/** Last in the queues for the processor and the disk, first to go when memory runs out. */
+const lastInLine = (
+	cmd: string,
+	args: readonly string[],
+	{ uid, gid }: WorkerOptions
+): string[] => [
+	'ionice',
+	'-c3',
+	'choom',
+	'-n',
+	'800',
+	'--',
+	// after the steps that need root; the environment stays as the caller made it
+	...(uid === undefined
+		? []
+		: ['setpriv', `--reuid=${uid}`, `--regid=${gid ?? uid}`, '--clear-groups', '--']),
+	cmd,
+	...args
+];
+
 /** The command that runs `cmd` as a worker. Every step replaces itself, so one pid is enough. */
 export function workerCommand(
 	cmd: string,
 	args: readonly string[],
-	{ quiet = true, uid, gid }: WorkerOptions = {}
+	opts: WorkerOptions = {}
 ): { cmd: string; args: string[] } {
 	return {
 		cmd: 'systemd-run',
@@ -56,27 +76,21 @@ export function workerCommand(
 			...expandOption,
 			`--slice=${WORKER_SLICE}`,
 			'--nice=19',
-			...(quiet ? ['-p', `MemoryHigh=${quietMemory()}`] : []),
+			...((opts.quiet ?? true) ? ['-p', `MemoryHigh=${quietMemory()}`] : []),
 			'--',
-			'ionice',
-			'-c3',
-			'choom',
-			'-n',
-			'800',
-			'--',
-			// after the steps that need root; the environment stays as the caller made it
-			...(uid === undefined
-				? []
-				: ['setpriv', `--reuid=${uid}`, `--regid=${gid ?? uid}`, '--clear-groups', '--']),
-			cmd,
-			...args
+			...lastInLine(cmd, args, opts)
 		]
 	};
 }
 
-let ready = false;
-/** Workers need systemd and root: a test or a development run starts the command as it is. */
-export const enableWorkers = (): void => void (ready = true);
+/**
+ * `scope`: a worker in the slice, with its limits. `nice`: where systemd-run does not work, the last
+ * place in every queue but no memory limit; the panel tells the admin. `plain`: a test or a
+ * development run (no systemd, no root), the command as it is.
+ */
+type Mode = 'scope' | 'nice' | 'plain';
+let mode: Mode = 'plain';
+export const enableWorkers = (as: Mode = 'scope'): void => void (mode = as);
 /** What this systemd-run needs to leave the arguments as they are. */
 export const keepArguments = (option: readonly string[]): void => void (expandOption = option);
 
@@ -86,6 +100,16 @@ let held = false;
  * nothing of them, so the same folder, disk or repository could be worked on twice.
  */
 export const holdWorkers = (hold: boolean): void => void (held = hold);
+/** Refuses while workers of an agent that is gone still run. */
+export function assertNoLeftovers(): void {
+	if (held)
+		throw new AgentError('busy', 'work of the previous agent has not ended yet', {
+			leftover: true
+		});
+}
+/** How heavy work runs now, for the panel. */
+export const workerState = (): 'limited' | 'unlimited' | 'waiting' | undefined =>
+	held ? 'waiting' : mode === 'plain' ? undefined : mode === 'scope' ? 'limited' : 'unlimited';
 
 /** `cmd` as a worker where that is possible. */
 export const asWorker = (
@@ -93,9 +117,8 @@ export const asWorker = (
 	args: readonly string[],
 	opts?: WorkerOptions
 ): { cmd: string; args: readonly string[] } => {
-	if (held)
-		throw new AgentError('busy', 'work of the previous agent has not ended yet', {
-			leftover: true
-		});
-	return ready ? workerCommand(cmd, args, opts) : { cmd, args };
+	assertNoLeftovers();
+	if (mode === 'plain') return { cmd, args };
+	if (mode === 'scope') return workerCommand(cmd, args, opts);
+	return { cmd: 'nice', args: ['-n', '19', ...lastInLine(cmd, args, opts ?? {})] };
 };

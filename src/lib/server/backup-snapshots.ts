@@ -2,29 +2,28 @@
 // database dumps, forgetting and pruning. Part of backups.ts, which everything imports.
 import * as m from '#lib/paraglide/messages.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { archiveFree } from '#lib/server/archive-use.js';
+import { closeArchive, forgetView } from '#lib/server/archive-use.js';
 import type { BackupRepo } from '#lib/server/backup-repos.js';
 import type { BackupRunRow } from '#lib/server/backups.js';
 import { UNLIMITED_MS, AgentError } from '#lib/shared/agent/protocol.js';
 import { agentOf, RESTORE_DIR, databaseStdin } from '#lib/server/backup-selection.js';
 import { and, eq, like, desc } from 'drizzle-orm';
-import { config } from '#lib/server/config.js';
 import { dbDump, backupRun } from '#lib/server/db/schema.js';
 import {
-	filesOfSetParts,
 	forgetSetParts,
-	setStatus,
+	letGoOfParts,
 	reconcileSets,
 	type SetStatus,
 	setsOfRepo,
 	getSetStatus
 } from '#lib/server/backup-sets.js';
 import { formatBytes } from '#lib/format.js';
+import { SNAPSHOT_LIST_MAX_BYTES, SnapshotList } from '#lib/server/snapshot-list.js';
+import { log } from '#lib/server/log.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { hostname } from 'node:os';
 import { onDisk } from '#lib/server/db/durable.js';
 import { partsOfBackup, PartsLost, sameBackup } from '#lib/server/restore-item.js';
-import { rmSync } from 'node:fs';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import {
 	type Deps,
@@ -159,19 +158,18 @@ export async function deleteRestore(run: BackupRunRow, deps: Deps = {}): Promise
 	const dir = run.log?.split('\n')[0] ?? '';
 	if (run.kind !== 'restore' || run.status !== 'ok' || !dir.startsWith(`${RESTORE_DIR()}/`))
 		throw new Error('not a restore directory');
-	// a restore that takes its files from it goes first
-	if (!(await archiveFree(run.id, deps.archiveWaitMs ?? 15_000)))
-		throw new Error(m.backup_error_restore_in_use());
-	// review: only a folder already gone counts as removed; one the disk or the agent kept stays
-	// listed, or its space would look freed while it is still taken
-	await agentOf(deps)
-		.call('fs.delete', { paths: [dir], recursive: true }, { timeoutMs: 600_000 })
-		.catch((e: unknown) => {
-			if (!(e instanceof AgentError && e.code === 'not_found')) throw e;
-		});
-	rmSync(`${config.DATA_DIR}/restore-view/${run.id}.db`, { force: true });
-	db.delete(backupRun).where(eq(backupRun.id, run.id)).run();
-	return dir;
+	return closeArchive(run.id, deps.archiveWaitMs ?? 15_000, async () => {
+		// review: only a folder already gone counts as removed; one the disk or the agent kept stays
+		// listed, or its space would look freed while it is still taken
+		await agentOf(deps)
+			.call('fs.delete', { paths: [dir], recursive: true }, { timeoutMs: 600_000 })
+			.catch((e: unknown) => {
+				if (!(e instanceof AgentError && e.code === 'not_found')) throw e;
+			});
+		forgetView(run.id);
+		db.delete(backupRun).where(eq(backupRun.id, run.id)).run();
+		return dir;
+	});
 }
 
 /** Finished restores still on disk: how many and the bytes under DATA_DIR/restores. */
@@ -225,23 +223,36 @@ export function forgetSnapshots(repo: BackupRepo, ids: string[], deps: Deps = {}
 		async (emit, signal) => {
 			const { result: removed } = await inTurn(repo, emit, signal, () =>
 				recorded({ db, now, signal }, repo.id, 'forget', 'manual', async () => {
-					// a backup some of whose parts go by hand is no longer whole
-					const touched = new Set(filesOfSetParts(repo.id, ids, db).values());
-					for (const id of ids) touched.delete(id);
+					const gone = new Set<string>();
 					let n = 0;
 					for (let i = 0; i < ids.length; i += 100) {
 						const chunk = ids.slice(i, i + 100);
 						emit(`restic forget ${chunk.map((s) => s.slice(0, 8)).join(' ')}`);
-						const r = await a.call(
-							'restic.forget-snapshots',
-							{ repo: repo.spec, snapshots: chunk, prune: i + 100 >= ids.length },
-							{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
-						);
+						const r = await a
+							.call(
+								'restic.forget-snapshots',
+								{ repo: repo.spec, snapshots: chunk, prune: i + 100 >= ids.length },
+								{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
+							)
+							.catch(async (e: unknown) => {
+								// it may have let go of some of them: the repository says which
+								await allSnapshots(repo, a).then(
+									(list) => reconcileSets(repo.id, new Set(list.map((s) => s.id)), db),
+									(err: unknown) =>
+										log.warn(
+											{ err, repo: repo.name },
+											'parts of backups not compared after a failure'
+										)
+								);
+								throw e;
+							});
 						n += r.removed;
-						// review: let go by hand, they are parts of nothing any more
-						forgetSetParts(repo.id, chunk, db);
+						for (const id of chunk) gone.add(id);
+						// review: let go by hand, they are parts of nothing any more, and a backup that lost
+						// one is no longer whole. Written with each group: a later one that failed left the
+						// backups of the earlier ones marked whole
+						letGoOfParts(repo.id, chunk, gone, db);
 					}
-					for (const filesId of touched) setStatus(repo.id, filesId, 'partial', db);
 					return { result: n, record: { log: `removed ${n} snapshots` } };
 				})
 			);
@@ -259,20 +270,30 @@ async function allSnapshots(
 	signal?: AbortSignal,
 	tags: string[] = []
 ): Promise<ResticSnapshot[]> {
-	const out: ResticSnapshot[] = [];
+	const list = new SnapshotList();
+	const out = list.rows;
 	const page = z.object({ snapshots: z.array(resticSnapshot) });
-	const { count } = await a.call(
-		'restic.snapshot-list',
-		{ repo: repo.spec, tags },
-		{
-			timeoutMs: 600_000,
-			signal,
-			onEvent: (_e, data) => {
-				const p = page.safeParse(data);
-				if (p.success) out.push(...p.data.snapshots);
+	const full = new AbortController();
+	const { count } = await a
+		.call(
+			'restic.snapshot-list',
+			{ repo: repo.spec, tags },
+			{
+				timeoutMs: 600_000,
+				signal: signal ? AbortSignal.any([signal, full.signal]) : full.signal,
+				onEvent: (_e, data) => {
+					const p = page.safeParse(data);
+					if (!p.success || full.signal.aborted) return;
+					for (const s of p.data.snapshots) list.add(s);
+					if (list.bytes > SNAPSHOT_LIST_MAX_BYTES) full.abort();
+				}
 			}
-		}
-	);
+		)
+		.catch((e: unknown) => {
+			if (full.signal.aborted)
+				throw new Error(m.backup_error_list_too_big({ count: out.length }), { cause: e });
+			throw e;
+		});
 	// a page lost on the way would make what it held look let go of
 	if (out.length !== count) throw new Error(`snapshot list incomplete: ${out.length} of ${count}`);
 	return out;

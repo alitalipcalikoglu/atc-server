@@ -25,7 +25,9 @@ export const systemOps = {
 			pid: nonNeg,
 			uptimeSec: nonNeg,
 			/** Optional: an agent older than the panel during an update does not send it. */
-			usage: selfUsageSchema.optional()
+			usage: selfUsageSchema.optional(),
+			/** How heavy work runs: with its limits, without them, or held back for old workers. */
+			workers: z.enum(['limited', 'unlimited', 'waiting']).optional()
 		})
 	},
 	'system.info': {

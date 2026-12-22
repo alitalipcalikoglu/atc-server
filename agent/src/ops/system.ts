@@ -1,3 +1,4 @@
+import { workerState } from '../worker.ts';
 import os from 'node:os';
 import { readFile, statfs, writeFile } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
@@ -21,7 +22,8 @@ defineOp('agent.ping', () =>
 		protocol: PROTOCOL_VERSION,
 		pid: process.pid,
 		uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
-		usage: selfUsage()
+		usage: selfUsage(),
+		workers: workerState()
 	})
 );
 

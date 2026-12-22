@@ -35,7 +35,7 @@ import { scheduledTasks, startScheduler, stopScheduler, tick } from './scheduler
 import { decryptSecret, encryptSecret } from './crypto.js';
 import { PG_DUMP } from './databases.js';
 import { getSetting, setSetting } from './settings.js';
-import { forgetSetParts, getSetStatus } from './backup-sets.js';
+import { forgetSetParts, getSetStatus, recordSet } from './backup-sets.js';
 import {
 	clearRestores,
 	clearRuns,
@@ -427,6 +427,47 @@ describe('backups', () => {
 		expect(listRuns(5, db).map((r) => [r.kind, r.status, r.log])).toEqual([
 			['forget', 'ok', 'removed 150 snapshots']
 		]);
+	});
+
+	// review: backups that lost a part were marked only after the last group; a group that failed left
+	// those of the groups before it marked whole
+	it('marks a backup partial with the group that took a part of it', async () => {
+		const id = (n: number) => `${n.toString(16).padStart(8, '0')}abcdef00`;
+		const calls: { op: string; params: unknown }[] = [];
+		const base = fakeAgent(calls);
+		const { repo: r } = await connectRepo(repo, '', { db, agent: base });
+		// one part in the first group; the file snapshot of `late` is only in the second
+		recordSet(r.id, id(900), [id(0)], 'ok', db);
+		recordSet(r.id, id(120), [id(1)], 'ok', db);
+		recordSet(r.id, id(901), [id(130)], 'ok', db);
+		let groups = 0;
+		const left = [900, 120, 901].map((n) => ({
+			id: id(n),
+			shortId: id(n).slice(0, 8),
+			time: '2026-12-01T00:00:00Z',
+			hostname: 'h',
+			paths: [],
+			tags: ['files'],
+			summary: null
+		}));
+		const agent = {
+			call: (op: string, params: unknown, o?: { onEvent?: (e: string, d: unknown) => void }) => {
+				if (op === 'restic.forget-snapshots' && ++groups === 2)
+					return Promise.reject(new Error('repository locked'));
+				if (op === 'restic.snapshot-list') {
+					o?.onEvent?.('progress', { snapshots: left });
+					return Promise.resolve({ count: left.length });
+				}
+				return base.call(op as never, params as never, o);
+			}
+		} as AgentLike;
+		const ids = Array.from({ length: 150 }, (_, i) => id(i));
+		const job = await done(forgetSnapshots(r, ids, { db, agent }));
+		expect(job.status).toBe('failed');
+		expect(getSetStatus(r.id, id(900), db)).toBe('partial');
+		expect(getSetStatus(r.id, id(120), db)).toBe('partial');
+		// what the failed group did is read from the repository: this part is gone too
+		expect(getSetStatus(r.id, id(901), db)).toBe('partial');
 	});
 
 	it('deletes the files before the repository goes, and keeps it when that fails', async () => {

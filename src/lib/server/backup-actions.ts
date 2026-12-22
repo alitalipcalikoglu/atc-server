@@ -1,5 +1,6 @@
 // Form-action bodies of /backups: parse, check the preconditions, run through the backup service,
 // audit. Every mutation needs sudo mode; secrets never reach the audit log.
+import { errText } from '#lib/server/error-text.js';
 import { MANIFEST_TAG } from '#lib/backup-manifest.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { pauseChoices } from '#lib/server/backup-pause.js';
@@ -411,7 +412,13 @@ const withSnapshot = <S extends z.ZodRawShape>(
 		if (blocked) return blocked;
 		const { snapshot } = data as { snapshot: string };
 		// review: looked up in a list cut to the newest of each path, an old one seemed gone
-		const found = await findSnapshot(repo, snapshot).catch(() => null);
+		let found: Awaited<ReturnType<typeof findSnapshot>>;
+		try {
+			found = await findSnapshot(repo, snapshot);
+		} catch (e) {
+			// a repository that did not answer is not one without the snapshot
+			return invalid(kind, errText(e));
+		}
 		const snap = found && tags.every((t) => found.tags.includes(t)) ? found : null;
 		return snap
 			? work(repo, snap, data as z.output<z.ZodObject<S>>)
@@ -461,9 +468,14 @@ export const deleteAllSnapshotsAction = (event: RequestEvent): Promise<Outcome> 
 			const blocked = await notReady('deleteAllSnapshots');
 			if (blocked) return blocked;
 			// the lists of parts are not on the page: they stay, and retention keeps them in bounds
-			const all = (
-				await listSnapshots(repo, filter === 'all' ? [] : [filter]).catch(() => [])
-			).filter((s) => !s.tags.includes(MANIFEST_TAG));
+			let listed: Awaited<ReturnType<typeof listSnapshots>>;
+			try {
+				listed = await listSnapshots(repo, filter === 'all' ? [] : [filter]);
+			} catch (e) {
+				// review: a repository that did not answer was called an empty one
+				return invalid('deleteAllSnapshots', errText(e));
+			}
+			const all = listed.filter((s) => !s.tags.includes(MANIFEST_TAG));
 			if (all.length === 0) return invalid('deleteAllSnapshots', m.backup_error_snapshot_gone());
 			return startAudited(
 				event,

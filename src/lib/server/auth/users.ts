@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import { getDb, type Db } from '../db/index.js';
 import { user } from '../db/schema.js';
 import { decryptSecret } from '../crypto.js';
@@ -49,6 +49,16 @@ export function recoveryHashes(row: UserRow): string[] {
 	}
 }
 
+/** Another password, or another state of two-step sign-in: what goes with `authVersion`. */
+export const nextAuthVersion = sql`${user.authVersion} + 1`;
+
+/**
+ * The account as `row` read it, two-step sign-in still on. Review: a code checked against a secret
+ * that was exchanged or switched off meanwhile was still taken.
+ */
+const asRead = (row: UserRow) =>
+	and(eq(user.id, row.id), eq(user.authVersion, row.authVersion), eq(user.totpEnabled, true));
+
 export type SecondFactorResult = 'totp' | 'recovery' | null;
 
 /** Verify a TOTP code or a recovery code, persisting replay protection / consumption. */
@@ -58,6 +68,7 @@ export async function verifySecondFactor(
 	database: Db = getDb(),
 	now = Date.now()
 ): Promise<SecondFactorResult> {
+	if (!row.totpEnabled) return null;
 	const code = input.trim();
 	if (looksLikeRecoveryCode(code)) {
 		const remaining = await consumeRecoveryCode(recoveryHashes(row), code);
@@ -66,11 +77,11 @@ export async function verifySecondFactor(
 		const res = database
 			.update(user)
 			.set({ recoveryCodes: JSON.stringify(remaining), updatedAt: new Date(now).toISOString() })
-			.where(sql`${user.id} = ${row.id} and ${user.recoveryCodes} is ${row.recoveryCodes}`)
+			.where(and(asRead(row), eq(user.recoveryCodes, row.recoveryCodes!)))
 			.run();
 		return res.changes > 0 ? 'recovery' : null;
 	}
-	if (!row.totpSecretEnc || !row.totpEnabled) return null;
+	if (!row.totpSecretEnc) return null;
 	let secret: string;
 	try {
 		secret = decryptSecret(row.totpSecretEnc);
@@ -83,7 +94,11 @@ export async function verifySecondFactor(
 		.update(user)
 		.set({ totpLastCounter: counter })
 		.where(
-			sql`${user.id} = ${row.id} and (${user.totpLastCounter} is null or ${user.totpLastCounter} < ${counter})`
+			and(
+				asRead(row),
+				eq(user.totpSecretEnc, row.totpSecretEnc),
+				or(isNull(user.totpLastCounter), lt(user.totpLastCounter, counter))
+			)
 		)
 		.run();
 	return res.changes > 0 ? 'totp' : null;

@@ -29,6 +29,46 @@ export const HEAVY_OPS: ReadonlySet<OpName> = new Set<OpName>([
 	// with `paths` it measures the installation, the data and the logs (three `du` at once)
 	'system.selfUsage'
 ]);
+/**
+ * Changes to what a worker may be working on: files, containers and their volumes, backups, app
+ * folders. Refused while workers of a previous agent still run (worker.ts); what keeps the server
+ * going (services, starting and stopping apps and containers, terminals) is not.
+ */
+export const LEFTOVER_CONFLICTS: ReadonlySet<OpName> = new Set<OpName>([
+	'fs.write',
+	'fs.mkdir',
+	'fs.rename',
+	'fs.delete',
+	'fs.chmod',
+	'fs.chown',
+	'fs.uploadBegin',
+	'fs.uploadEnd',
+	'fs.extract',
+	'fs.compress',
+	'fs.transfer',
+	'sqlite.copies',
+	'sqlite.putBack',
+	'users.delete',
+	'apps.secure',
+	'job.runSteps',
+	'runtime.install',
+	'runtime.remove',
+	'docker.compose',
+	'docker.container.create',
+	'docker.volume.remove',
+	'docker.prune',
+	'restic.init',
+	'restic.wipe',
+	'restic.unlock',
+	'restic.forget',
+	'restic.forget-snapshots',
+	'restic.backup',
+	'restic.restore',
+	'restic.dump',
+	'restic.check',
+	'remotedisk.remove',
+	'panel.release.remove'
+]);
 export const HEAVY_PARALLEL = 4;
 /** Heavy ops that may wait for a slot; past it a new one is refused at once instead of piling up. */
 export const HEAVY_QUEUE_MAX = 64;
@@ -83,3 +123,18 @@ export class Limiter {
 }
 
 export const heavy = new Limiter(HEAVY_PARALLEL, HEAVY_QUEUE_MAX);
+
+/**
+ * Reads of backup repositories at once, each a restic of its own with the repository's index in its
+ * memory: four of them beside everything else is more than a server of 1 GB has to give (review).
+ * They also leave places for the other heavy reads when a remote repository is slow to answer.
+ */
+export const RESTIC_READS = 2;
+const resticReads = new Limiter(RESTIC_READS, HEAVY_QUEUE_MAX);
+
+/** Runs `fn` as the op asks for: at once, or in line with the other heavy ones. */
+export function inLine<T>(op: OpName, fn: () => Promise<T>, signal: AbortSignal): Promise<T> {
+	if (!HEAVY_OPS.has(op)) return fn();
+	const run = () => heavy.run(fn, signal);
+	return op.startsWith('restic.') ? resticReads.run(run, signal) : run();
+}

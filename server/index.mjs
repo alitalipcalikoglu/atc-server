@@ -9,6 +9,7 @@ import { tooLarge } from './body-limit.mjs';
 import { handler } from '../build/handler.js';
 import { connectAgent } from './agent.mjs';
 import { bridge } from './terminal-bridge.mjs';
+import { SESSION_CHECK_MS, sessionWatch } from './session-watch.mjs';
 import { isOwnOrigin } from './origin.mjs';
 import {
 	PROXY_HEADER,
@@ -107,28 +108,27 @@ server.on('upgrade', (req, socket, head) => {
 
 // Signing out, a revoked session or a changed password also ends the terminals opened with it, the
 // ones whose page was left included.
-const SESSION_CHECK_MS = 3000;
-/** The agent closes a shell nobody looks at after ten minutes. */
-const LEFT_MS = 11 * 60_000;
 const open = new Set();
-
-async function endIfSignedOut(entry) {
-	if (entry.leftAt && Date.now() - entry.leftAt > LEFT_MS) return open.delete(entry);
-	// no answer is not a no: the next round asks again
-	if ((await authorize(entry.req).catch(() => true)) || !open.delete(entry)) return;
-	entry.end();
-	// taken over by another session that is still signed in
-	if (!entry.id || [...open].some((o) => o.id === entry.id)) return;
-	const agent = connectAgent(AGENT_SOCKET);
-	await agent.ready.then(() => agent.call('terminal.close', { id: entry.id })).catch(() => {});
-	agent.close();
-}
-setInterval(() => {
-	for (const entry of open) void endIfSignedOut(entry);
-}, SESSION_CHECK_MS).unref();
+const watch = sessionWatch({
+	open,
+	authorize: (entry) => authorize(entry.req),
+	closeShell: async (id) => {
+		const agent = connectAgent(AGENT_SOCKET);
+		await agent.ready.then(() => agent.call('terminal.close', { id })).catch(() => {});
+		agent.close();
+	}
+});
+setInterval(() => void watch.round(), SESSION_CHECK_MS).unref();
 
 function bridgeTo(ws, req, resumeId) {
-	const entry = { req, id: resumeId, leftAt: 0, end: () => undefined };
+	const entry = {
+		req,
+		id: resumeId,
+		leftAt: 0,
+		okAt: Date.now(),
+		end: () => undefined,
+		drop: () => undefined
+	};
 	open.add(entry);
 	bridge(ws, {
 		agent: connectAgent(AGENT_SOCKET),

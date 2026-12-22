@@ -12,6 +12,8 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { selfSample } from '#lib/server/db/schema.js';
 import { heavyJobs } from '#lib/server/jobs.js';
 import { log } from '#lib/server/log.js';
+import { fire, resolve } from '#lib/server/notify/events.js';
+import { say } from '#lib/server/notify/text.js';
 import { agentCallTimes, apiTimes, cacheHitRate, pageTimes } from '#lib/server/self-stats.js';
 import { getSetting, type SettingValue } from '#lib/server/settings.js';
 import { scheduleStates } from '#lib/server/schedule-ledger.js';
@@ -113,14 +115,32 @@ export async function loadSelf(db: Db = getDb()): Promise<SelfView> {
 	};
 }
 
+/**
+ * Heavy work without its limits, or held back for workers a previous agent left: an alert, not only
+ * a line in the agent's log (review).
+ */
+export function tellWorkers(state: 'limited' | 'unlimited' | 'waiting', db: Db = getDb()): void {
+	const [unlimited, waiting] = (['unlimited', 'waiting'] as const).map((key) => () => {
+		if (state !== key)
+			return void resolve('agent.workers', key, { title: say('workers_limited') }, { db });
+		fire(
+			'agent.workers',
+			key,
+			{ severity: 'warning', title: say(`workers_${key}`), body: say(`workers_${key}_body`) },
+			{ db }
+		);
+	});
+	unlimited();
+	waiting();
+}
+
 /** One row for the minute just past; nothing in the first minute (no CPU figure yet). */
 export async function sampleSelf(db: Db = getDb(), now = new Date()): Promise<boolean> {
+	const ping = await agent.call('agent.ping', {}, { timeoutMs: 3000 }).catch(() => null);
+	if (ping?.workers) tellWorkers(ping.workers, db);
 	const panel = selfUsage();
 	if (panel.cpuPct === null || panel.cpuPct === undefined) return false;
-	const usage = await agent
-		.call('agent.ping', {}, { timeoutMs: 3000 })
-		.then((r) => r.usage ?? null)
-		.catch(() => null);
+	const usage = ping?.usage ?? null;
 	const at = new Date(Math.floor(now.getTime() / 60_000) * 60_000).toISOString();
 	db.insert(selfSample)
 		.values({

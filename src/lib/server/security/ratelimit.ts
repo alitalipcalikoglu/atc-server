@@ -12,6 +12,8 @@ export const MAX_KEYS = 10_000;
 export class RateLimiter {
 	private readonly hits = new Map<string, number[]>();
 	private readonly locks = new Map<string, number>();
+	/** Attempts let in whose outcome is not known yet. */
+	private readonly pending = new Map<string, number>();
 	private lastSweep = 0;
 
 	constructor(
@@ -79,6 +81,27 @@ export class RateLimiter {
 		RateLimiter.cap(this.locks, this.maxKeys);
 	}
 
+	/**
+	 * Lets one attempt in whose check takes a while (a password hash in line), or null when the key is
+	 * locked or as many are under way as may still fail. The caller records a failure with `fail`,
+	 * then calls the returned function, which gives the place back. Review: attempts sent at once all
+	 * passed the look at the lock before the first of them had failed.
+	 */
+	reserve(key: string, now = Date.now()): (() => void) | null {
+		if (this.blockedFor(key, now) > 0) return null;
+		const under = this.pending.get(key) ?? 0;
+		if (this.prune(key, now).length + under >= this.limit) return null;
+		this.pending.set(key, under + 1);
+		let done = false;
+		return () => {
+			if (done) return;
+			done = true;
+			const left = this.pending.get(key)! - 1;
+			if (left > 0) this.pending.set(key, left);
+			else this.pending.delete(key);
+		};
+	}
+
 	reset(key: string): void {
 		this.hits.delete(key);
 		this.locks.delete(key);
@@ -99,6 +122,21 @@ export const setupTokenByIp = new RateLimiter(5, 15 * MIN);
 export const apiFailByIp = new RateLimiter(20, 15 * MIN, 15 * MIN);
 /** Requests of one API key: every request counts. */
 export const apiByKey = new RateLimiter(120, MIN);
+
+/** A place in each of the limiters, given back together; null when one of them has none. */
+export function reserveAll(pairs: readonly (() => (() => void) | null)[]): (() => void) | null {
+	const held: (() => void)[] = [];
+	const release = () => held.forEach((free) => free());
+	for (const reserve of pairs) {
+		const free = reserve();
+		if (!free) {
+			release();
+			return null;
+		}
+		held.push(free);
+	}
+	return release;
+}
 
 /** Longest remaining block over several limiter/key pairs. */
 export function longestBlock(pairs: [RateLimiter, string][], now = Date.now()): number {

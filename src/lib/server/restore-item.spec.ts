@@ -103,7 +103,13 @@ import {
 	wholeBackupOf,
 	filesCandidate
 } from './restore-item.js';
-import { freshFolder, journalDefinition, localImage, settledDown } from './restore-docker.js';
+import {
+	freshFolder,
+	journalDefinition,
+	localImage,
+	oldImagesFile,
+	settledDown
+} from './restore-docker.js';
 import { scheduledTasks, unschedule } from '#lib/server/scheduler.js';
 import { getSetting, setSetting } from './settings.js';
 import { eq } from 'drizzle-orm';
@@ -1756,6 +1762,8 @@ describe('old containers made again', () => {
 		put(`${dir}/compose.yaml`, file);
 		const ran: string[] = [];
 		const own: (string | null)[] = [];
+		// review: a file of the user's under the fixed name it had was written over and deleted
+		put(`${dir}/.atc-old-images.yaml`, 'mine');
 		seen((op, p) => {
 			const c = p as { verb: string; file: string };
 			if (op !== 'docker.compose' || c.verb === 'down' || c.verb === 'config') return;
@@ -1768,7 +1776,8 @@ describe('old containers made again', () => {
 		expect(ran).toEqual([`create ${DIGEST}`, `up ${DIGEST}`]);
 		expect(new Set(own)).toEqual(new Set([file]));
 		expect(read(`${dir}/compose.yaml`)).toBe(file);
-		expect(read(`${dir}/.atc-old-images.yaml`)).toBeNull();
+		expect(read(`${dir}/.atc-old-images.yaml`)).toBe('mine');
+		expect(read(`${dir}/${oldImagesFile({ web: DIGEST })}`)).toBeNull();
 	});
 	// review: the image id a container names (sha256: and 64 hex) never matched the 12 hex the
 	// image list gives: an old stack of images built here was taken for one whose images were gone

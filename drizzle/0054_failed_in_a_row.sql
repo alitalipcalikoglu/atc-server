@@ -1,0 +1,1 @@
+ALTER TABLE `schedule_state` ADD `failed_in_a_row` integer DEFAULT 0 NOT NULL;

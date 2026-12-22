@@ -1,5 +1,6 @@
 // Databases, stacks and single containers out of an opened backup. Data is prepared first, then the
 // old container goes and its volumes are set aside; they are deleted only once the new one answers.
+import { createHash, randomBytes } from 'node:crypto';
 import { log } from '#lib/server/log.js';
 import { fake } from '#lib/server/fake.js';
 import type { JournalStep } from '#lib/server/undo-steps.js';
@@ -245,9 +246,13 @@ export function dockerBlocked(
  * from the stack's own file, saw another config and made the containers again from the tag). Kept
  * beside the stack's file: that one is never changed, so a cut leaves nothing to put back.
  */
-export const OLD_IMAGES_FILE = '.atc-old-images.yaml';
+export const oldImagesFile = (images: ImagePins): string => {
+	// the same name when the journal is read again, and no name a file of the user has
+	const of = createHash('sha256').update(JSON.stringify(images, Object.keys(images).sort()));
+	return `.atc-old-images-${of.digest('hex').slice(0, 16)}.yaml`;
+};
 const fileOf = (d: { images?: ImagePins }) =>
-	d.images && Object.keys(d.images).length > 0 ? OLD_IMAGES_FILE : STACK_FILE;
+	d.images && Object.keys(d.images).length > 0 ? oldImagesFile(d.images) : STACK_FILE;
 const compose = (
 	ctx: DockerCtx,
 	d: { name: string; dir: string; images?: ImagePins },
@@ -389,8 +394,6 @@ async function pinnedText(
 	if (missed.length > 0) throw new UnpinnedError(d.name, missed);
 	return { written, pinned };
 }
-/** Beside the copy of the folder, for compose to read; gone again before the copy moves in. */
-const PIN_CHECK_FILE = '.atc-pin-check.yaml';
 /**
  * Whether the stack of the backup can be pinned, asked of the copy of its folder while the present
  * stack still runs. Another failure is no answer (a path only right in its own place): it is asked
@@ -403,14 +406,17 @@ async function checkPins(
 ): Promise<void> {
 	if (Object.keys(pins).length === 0) return;
 	const { pinned } = await pinnedText(ctx, d, pins);
-	const path = `${d.dir}/${PIN_CHECK_FILE}`;
+	// a name of its own, made new: the folder is the user's, and a file of theirs under a fixed name
+	// was written over and deleted (review)
+	const file = `.atc-pin-check-${randomBytes(6).toString('hex')}.yaml`;
+	const path = `${d.dir}/${file}`;
 	await ctx.a.call(
 		'fs.write',
-		{ path, content: pinned, encoding: 'utf8', mode: 0o640, createOnly: false },
+		{ path, content: pinned, encoding: 'utf8', mode: 0o640, createOnly: true },
 		{ timeoutMs: 20_000 }
 	);
 	try {
-		await assertPinned(ctx, d, PIN_CHECK_FILE, pins);
+		await assertPinned(ctx, d, file, pins);
 	} catch (e) {
 		if (e instanceof UnpinnedError) throw e;
 		log.info({ err: e, stack: d.name }, 'restore: images not checked ahead');
@@ -476,7 +482,7 @@ async function writeOldImages(ctx: DockerCtx, d: Extract<Definition, { kind: 'st
 	await ctx.a.call(
 		'fs.write',
 		{
-			path: `${d.dir}/${OLD_IMAGES_FILE}`,
+			path: `${d.dir}/${fileOf(d)}`,
 			content: yaml,
 			encoding: 'utf8',
 			mode: 0o640,
@@ -484,7 +490,7 @@ async function writeOldImages(ctx: DockerCtx, d: Extract<Definition, { kind: 'st
 		},
 		{ timeoutMs: 20_000 }
 	);
-	await assertPinned(ctx, d, OLD_IMAGES_FILE, named);
+	await assertPinned(ctx, d, fileOf(d), named);
 }
 /**
  * Compose's own reading of a pinned file: each service it makes must run its pin. Review: a way of
@@ -637,6 +643,7 @@ async function fillVolume(ctx: DockerCtx, mountpoint: string, from: string): Pro
 		{ from, to: mountpoint, move: true },
 		{ timeoutMs: UNLIMITED_MS }
 	);
+	await ctx.a.call('fs.sync', { paths: [mountpoint] }, { timeoutMs: 600_000 });
 }
 
 /**
@@ -961,9 +968,9 @@ export async function putDockerBack(
 		}
 		if (old) await startOld(ctx, old);
 		// made and started from the pinned file: it has done its work
-		if (old?.kind === 'stack' && fileOf(old) === OLD_IMAGES_FILE)
+		if (old?.kind === 'stack' && fileOf(old) !== STACK_FILE)
 			await ctx.a
-				.call('fs.delete', { paths: [`${old.dir}/${OLD_IMAGES_FILE}`], recursive: false })
+				.call('fs.delete', { paths: [`${old.dir}/${fileOf(old)}`], recursive: false })
 				.catch(() => undefined);
 	} catch (e) {
 		// the admin hears where the old data waits: it is there and nowhere else

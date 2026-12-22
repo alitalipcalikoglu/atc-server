@@ -70,6 +70,15 @@ export async function idOf(a: AgentLike, path: string): Promise<string | undefin
 	return (await a.call('fs.stat', { path }, { timeoutMs: 20_000 })).id;
 }
 
+/**
+ * Everything the restore put in place is on the disk. Before its journal ends and the old folders
+ * go: files still in the kernel's memory were empty after a power cut, with nothing to go back to.
+ */
+export async function wholeOnDisk(ctx: Pick<RestoreContext, 'a' | 'undo'>): Promise<void> {
+	const paths = [...new Set(ctx.undo.paths())];
+	if (paths.length) await ctx.a.call('fs.sync', { paths }, { timeoutMs: 600_000 });
+}
+
 /** Moves a folder away under a name of its own until everything succeeded; an undo brings it back. */
 export async function setAside(ctx: RestoreContext, dir: string): Promise<void> {
 	const { a, undo, emit } = ctx;

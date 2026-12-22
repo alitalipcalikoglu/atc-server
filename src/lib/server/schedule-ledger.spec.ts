@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('#lib/server/notify/events.js', () => ({ fire: vi.fn() }));
+vi.mock('#lib/server/notify/events.js', () => ({ fire: vi.fn(), resolve: vi.fn() }));
 
 import { createDb, runMigrations } from './db/index.js';
 import { CUT_SHORT, dbLedger, scheduleStates } from './schedule-ledger.js';
@@ -28,6 +28,29 @@ describe('scheduled runs on record', () => {
 		expect(rows.good).toMatchObject({ status: 'ok', runs: 2, failures: 0, error: null });
 		expect(rows.bad).toMatchObject({ status: 'failed', runs: 2, failures: 2, error: 'disk full' });
 		expect(rows.good.finishedAt).not.toBeNull();
+	});
+
+	// review: the count was in memory, so on a server restarted every day it never got to three
+	it('counts failures in a row across restarts of the panel', () => {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		const run = (error: string | null) => {
+			const ledger = dbLedger(db);
+			ledger.started('certs', new Date());
+			ledger.finished('certs', new Date(), error);
+		};
+		const told = () =>
+			vi
+				.mocked(fire)
+				.mock.calls.filter(([kind, key]) => kind === 'schedule.failed' && key === 'certs').length;
+		run('no');
+		run('no');
+		run(null);
+		run('no');
+		run('no');
+		expect(told()).toBe(0);
+		run('no');
+		expect(told()).toBe(1);
 	});
 
 	// review (whole-project analysis): every small task of every minute wrote twice on its own

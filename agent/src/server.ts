@@ -4,7 +4,8 @@ import { chmod, chown, mkdir, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { getOp } from './ops/registry.ts';
 import { claimResources, resourcesOf } from './resource-lock.ts';
-import { heavy, HEAVY_OPS } from './limiter.ts';
+import { inLine, LEFTOVER_CONFLICTS } from './limiter.ts';
+import { assertNoLeftovers } from './worker.ts';
 import { runInWorker, WORKER_OPS } from './worker-process.ts';
 import { isOpName } from '../../src/lib/shared/agent/ops.ts';
 import {
@@ -95,6 +96,14 @@ export async function handleLine(
 		});
 		return;
 	}
+	if (LEFTOVER_CONFLICTS.has(op))
+		try {
+			assertNoLeftovers();
+		} catch (err) {
+			const { code, message, detail } = toAgentError(err);
+			send(sock, { id, ok: false, error: { code, message, detail } });
+			return;
+		}
 	// review: registered before its resources are known, so a cancel (or the panel going away) while
 	// they are worked out reaches it, and it never starts for nobody
 	const ac = new AbortController();
@@ -146,7 +155,7 @@ export async function handleLine(
 					? runInWorker(op, p.data, ctx)
 					: (def.handler as (a: unknown, c: unknown) => Promise<unknown>)(p.data, ctx)
 			);
-		const result: unknown = HEAVY_OPS.has(op) ? await heavy.run(run, ac.signal) : await run();
+		const result: unknown = await inLine(op, run, ac.signal);
 		const checked = def.result.safeParse(result);
 		if (!checked.success) {
 			log.error({ op, issues: checked.error.issues }, 'op returned a result that fails its schema');

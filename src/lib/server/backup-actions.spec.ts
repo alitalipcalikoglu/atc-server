@@ -1,6 +1,7 @@
 import { rmSync } from 'node:fs';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';
+import * as m from '#lib/paraglide/messages.js';
 import { createDb, runMigrations } from './db/index.js';
 
 const state = vi.hoisted(() => ({
@@ -29,6 +30,8 @@ vi.mock('#lib/server/db/index.js', async (importActual) => ({
 import {
 	checkAction,
 	connectAction,
+	deleteAllSnapshotsAction,
+	deleteSnapshotAction,
 	installAction,
 	planAction,
 	planFlagAction,
@@ -225,6 +228,22 @@ describe('backup actions', () => {
 		});
 		expect(listRepos(state.db!)[1].name).toBe('USB disk');
 		expect(await renameRepoAction(event({ repo: 'gone', name: 'x' }))).toMatchObject({ ok: false });
+	});
+
+	// review: a repository that did not answer was taken for one without the snapshot
+	it('says why a repository could not be read instead of "nothing there"', async () => {
+		await connectAction(event(local()));
+		const repo = repoId();
+		expect(await deleteAllSnapshotsAction(event({ repo }))).toMatchObject({
+			error: m.backup_error_snapshot_gone()
+		});
+		for (const store of Object.values(fakeRestic().repos)) store.password = 'changed';
+		const error = 'wrong password or no key found';
+		expect(await deleteAllSnapshotsAction(event({ repo }))).toMatchObject({ ok: false, error });
+		expect(await deleteSnapshotAction(event({ repo, snapshot: 'deadbeef' }))).toMatchObject({
+			ok: false,
+			error
+		});
 	});
 
 	it('runs a backup and a check as jobs, then restores a file snapshot', async () => {

@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { hashLowCost, verifyHash } from './password.js';
+import { hashAllLowCost, matchingHash } from './password.js';
 
 // Base32 without ambiguous characters (no 0/o, 1/i/l).
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -19,7 +19,7 @@ export function looksLikeRecoveryCode(input: string): boolean {
 }
 
 export function hashRecoveryCodes(codes: string[]): Promise<string[]> {
-	return Promise.all(codes.map((c) => hashLowCost(c)));
+	return hashAllLowCost(codes);
 }
 
 /**
@@ -32,8 +32,7 @@ export async function consumeRecoveryCode(
 ): Promise<string[] | null> {
 	const code = normalizeRecoveryCode(input);
 	const normalized = code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
-	const results = await Promise.all(hashes.map((h) => verifyHash(h, normalized)));
-	const index = results.indexOf(true);
+	const index = await matchingHash(hashes, normalized);
 	if (index === -1) return null;
 	return hashes.filter((_, i) => i !== index);
 }

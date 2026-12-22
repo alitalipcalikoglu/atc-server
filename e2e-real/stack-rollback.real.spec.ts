@@ -8,7 +8,7 @@
 // Everything it makes carries the `atc-real-test-` prefix and is removed at the end, also on
 // failure; other containers on the server are only read.
 import { randomBytes, randomInt } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -102,6 +102,8 @@ const imageOf = (service: string, n = 1) =>
 	docker('inspect', '-f', '{{.Image}}', container(service, n));
 const stateOf = (service: string, n = 1) =>
 	docker('inspect', '-f', '{{.State.Status}}', container(service, n));
+/** Files with a name as the panel gives its own temporary ones. */
+const ownFiles = (dir: string) => readdirSync(dir).filter((f) => /^\.(atc|compose-new)-/.test(f));
 const data = () => docker('exec', container('web'), 'cat', '/data/v');
 
 let base = '';
@@ -161,6 +163,7 @@ describe.skipIf(!ready)('a Docker stack restore taken back, on the real engine',
 		await updateStack(getStack(STACK), compose(false));
 		await run(stackJob(getStack(STACK), 'up'));
 		docker('exec', container('worker'), 'sh', '-c', 'echo current > /data/v');
+		writeFileSync(`${getStack(STACK).dir}/.atc-old-images.yaml`, 'mine');
 		current = readFileSync(`${getStack(STACK).dir}/compose.yaml`, 'utf8');
 		expect(imageOf('web')).toBe(oldImage);
 		expect(imageOf('worker')).toBe(oldImage);
@@ -224,7 +227,8 @@ describe.skipIf(!ready)('a Docker stack restore taken back, on the real engine',
 		expect(data()).toBe('current');
 		const dir = getStack(STACK).dir;
 		expect(readFileSync(`${dir}/compose.yaml`, 'utf8')).toBe(current);
-		expect(existsSync(`${dir}/.atc-old-images.yaml`)).toBe(false);
+		expect(ownFiles(dir)).toEqual(['.atc-old-images.yaml']);
+		expect(readFileSync(`${dir}/.atc-old-images.yaml`, 'utf8')).toBe('mine');
 	}, 900_000);
 
 	// review: the image of a service from an `include`d file is not in the stack's own file, so
@@ -238,6 +242,7 @@ describe.skipIf(!ready)('a Docker stack restore taken back, on the real engine',
 		const web = `services:\n  web:\n${runs}`;
 		await createStack(INCLUDED, web);
 		const { dir } = getStack(INCLUDED);
+		writeFileSync(`${dir}/.atc-pin-check.yaml`, 'mine');
 		writeFileSync(`${dir}/part.yaml`, `services:\n  part:\n${runs}`);
 		await updateStack(getStack(INCLUDED), `include:\n  - part.yaml\n${web}`);
 		await run(stackJob(getStack(INCLUDED), 'up'));
@@ -271,6 +276,8 @@ describe.skipIf(!ready)('a Docker stack restore taken back, on the real engine',
 		await restore();
 		expect(docker('inspect', '-f', '{{.Id}}', part)).not.toBe(before);
 		expect(docker('inspect', '-f', '{{.Image}} {{.State.Status}}', part)).toBe(`${pulled} running`);
-		expect(existsSync(`${dir}/.atc-pin-check.yaml`)).toBe(false);
+		// review: the check was written over a file of the user's of that name, then deleted
+		expect(ownFiles(dir)).toEqual(['.atc-pin-check.yaml']);
+		expect(readFileSync(`${dir}/.atc-pin-check.yaml`, 'utf8')).toBe('mine');
 	}, 900_000);
 });

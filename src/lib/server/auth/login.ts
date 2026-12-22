@@ -2,12 +2,15 @@ import { and, eq, lt } from 'drizzle-orm';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { getDb, type Db } from '../db/index.js';
 import { loginAttempt, user } from '../db/schema.js';
-import { loginByIp, loginByUsername, longestBlock } from '../security/ratelimit.js';
+import { loginByIp, loginByUsername, longestBlock, reserveAll } from '../security/ratelimit.js';
 import { burnVerify, needsRehash, hashPassword, verifyHash } from '../security/password.js';
-import { getUserByUsername, type UserRow } from './users.js';
+import { signPayload, verifyPayload } from '../security/signed-cookie.js';
+import { getUserById, getUserByUsername, type UserRow } from './users.js';
 import { createSession } from './sessions.js';
-import { clearSessionCookie, setSessionCookie } from './cookies.js';
+import { clearSessionCookie, cookieOptions, setSessionCookie } from './cookies.js';
 import { audit } from '../audit.js';
+import { BusyError } from '#lib/server/busy.js';
+import * as m from '#lib/paraglide/messages.js';
 import type { Cookies } from '@sveltejs/kit';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
 
@@ -55,7 +58,8 @@ function blockedFor(database: Db, username: string, ip: string, now: number): nu
 
 /**
  * Check a username and password with identical timing for unknown users, rate limits per IP and
- * per username, and an audit trail in `login_attempt`.
+ * per username, and an audit trail in `login_attempt`. Every attempt holds a place in its limits
+ * while its hash waits and runs; with none left it is refused as busy, not checked and not counted.
  */
 export async function attemptPassword(
 	username: string,
@@ -66,32 +70,42 @@ export async function attemptPassword(
 ): Promise<PasswordResult> {
 	const lockedFor = blockedFor(database, username, ip, now);
 	if (lockedFor > 0) return { ok: false, lockedFor };
-
-	const row = getUserByUsername(username, database);
-	let ok = false;
-	if (row) {
-		ok = await verifyHash(row.passwordHash, password, {
-			first: knownAddress(database, username, ip)
-		});
-	} else {
-		await burnVerify(password);
+	const known = knownAddress(database, username, ip);
+	const release = reserveAll([
+		() => loginByIp.reserve(ip, now),
+		// as the lock of the name: strangers do not take the places of an address the account knows
+		...(known ? [] : [() => loginByUsername.reserve(username, now)])
+	]);
+	if (!release) throw new BusyError(m.auth_busy());
+	try {
+		const row = getUserByUsername(username, database);
+		let ok = false;
+		if (row) ok = await verifyHash(row.passwordHash, password, { first: known });
+		else await burnVerify(password);
+		// the account as it is now: the password may have been changed while the hash was in line
+		const current = row && getUserByUsername(username, database);
+		if (current?.id !== row?.id || current?.authVersion !== row?.authVersion) ok = false;
+		record(database, ip, username, ok, now);
+		if (!ok || !row || !current) {
+			loginByIp.fail(ip, now);
+			loginByUsername.fail(username, now);
+			const after = blockedFor(database, username, ip, now);
+			return { ok: false, lockedFor: after > 0 ? after : undefined };
+		}
+		loginByUsername.reset(username);
+		if (needsRehash(row.passwordHash)) {
+			const passwordHash = await hashPassword(password);
+			// never over a password that was changed meanwhile
+			database
+				.update(user)
+				.set({ passwordHash })
+				.where(and(eq(user.id, row.id), eq(user.passwordHash, row.passwordHash)))
+				.run();
+		}
+		return { ok: true, user: current };
+	} finally {
+		release();
 	}
-	record(database, ip, username, ok, now);
-	if (!ok || !row) {
-		loginByIp.fail(ip, now);
-		loginByUsername.fail(username, now);
-		const after = blockedFor(database, username, ip, now);
-		return { ok: false, lockedFor: after > 0 ? after : undefined };
-	}
-	loginByUsername.reset(username);
-	if (needsRehash(row.passwordHash)) {
-		database
-			.update(user)
-			.set({ passwordHash: await hashPassword(password) })
-			.where(eq(user.id, row.id))
-			.run();
-	}
-	return { ok: true, user: row };
 }
 
 /** Removes attempts older than `days` (the maintenance setting unless given). */
@@ -104,20 +118,58 @@ export function pruneLoginAttempts(
 	return deleteInChunks(database, loginAttempt, lt(loginAttempt.at, cutoff));
 }
 
+/** A sign-in whose password was right and whose second factor is still to come. */
+export function setPendingLogin(cookies: Cookies, row: UserRow, next: string): void {
+	cookies.set(
+		LOGIN_COOKIE,
+		signPayload('login', { uid: row.id, v: row.authVersion, next }, LOGIN_TTL_MS),
+		cookieOptions(LOGIN_TTL_MS / 1000)
+	);
+}
+
+/**
+ * The account of a pending sign-in, or null when there is none or the password or two-step sign-in
+ * was changed since. Review: the old password stayed good for the five minutes of the cookie.
+ */
+export function pendingLogin(
+	cookies: Pick<Cookies, 'get'>,
+	database: Db = getDb()
+): { row: UserRow; next: string } | null {
+	const state = verifyPayload<{ uid: number; v: number; next: string }>(
+		'login',
+		cookies.get(LOGIN_COOKIE)
+	);
+	if (typeof state?.uid !== 'number') return null;
+	const row = getUserById(state.uid, database);
+	return row?.totpEnabled && row.authVersion === state.v ? { row, next: state.next } : null;
+}
+
 /**
  * The last step of a sign-in, after the password and (when enabled) the second factor passed:
  * a fresh session replaces any old cookie, the pending-login cookie goes, the audit trail notes it.
+ * False, and no session, when the password or two-step sign-in changed since `row` was read.
  */
 export function completeLogin(
-	row: Pick<UserRow, 'id' | 'username'>,
-	ctx: { cookies: Cookies; request: Request; ip: string }
-): void {
-	const created = createSession(row.id, {
-		ip: ctx.ip,
-		userAgent: ctx.request.headers.get('user-agent') ?? undefined
-	});
+	row: Pick<UserRow, 'id' | 'username' | 'authVersion'>,
+	ctx: { cookies: Cookies; request: Request; ip: string },
+	database: Db = getDb()
+): boolean {
+	ctx.cookies.delete(LOGIN_COOKIE, { path: '/' });
+	// in one transaction: recover.mjs changes the account from another process
+	const created = database.transaction(
+		(tx) => {
+			if (getUserById(row.id, tx as unknown as Db)?.authVersion !== row.authVersion) return null;
+			return createSession(
+				row.id,
+				{ ip: ctx.ip, userAgent: ctx.request.headers.get('user-agent') ?? undefined },
+				tx as unknown as Db
+			);
+		},
+		{ behavior: 'immediate' }
+	);
+	if (!created) return false;
 	clearSessionCookie(ctx.cookies);
 	setSessionCookie(ctx.cookies, created.token, created.expiresAt);
-	ctx.cookies.delete(LOGIN_COOKIE, { path: '/' });
 	audit(row.username, 'auth.login.ok', undefined, undefined, ctx.ip);
+	return true;
 }

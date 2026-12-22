@@ -1,5 +1,6 @@
 // Read side of the Backups page: one loader per tab that turns the backup service into the plain
 // view models the components render, plus the attention check the panel home shows.
+import { listBytes, SNAPSHOT_LIST_MAX_BYTES } from '#lib/server/snapshot-list.js';
 import { listDatabaseNames } from '#lib/server/databases.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { remoteDisks } from '#lib/server/remote-disks.js';
@@ -248,7 +249,9 @@ export const snapshotsCache = new Cached(
 	['backups'],
 	RESTIC_TTL_MS,
 	byId((repo) => listSnapshots(repo)),
-	SNAPSHOT_LISTS_KEPT
+	SNAPSHOT_LISTS_KEPT,
+	// together no more than one may take
+	{ bytesOf: (list) => listBytes(list ?? []), max: SNAPSHOT_LIST_MAX_BYTES }
 );
 /** How long a page waits for a repository before it is shown without its numbers. */
 const PAGE_WAIT_MS = 1500;

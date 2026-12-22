@@ -1,3 +1,4 @@
+import { holdWorkers } from './worker.ts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -90,6 +91,21 @@ describe('agent server', () => {
 		} finally {
 			t.end();
 			await rm(path, { force: true });
+		}
+	});
+
+	it('changes no files while workers of the previous agent run, and still answers', async () => {
+		const t = talk();
+		holdWorkers(true);
+		try {
+			const path = join(tmpdir(), 'atc-agent-held');
+			const refused = await t.call('fs.mkdir', { path });
+			expect(refused).toMatchObject({ error: { code: 'busy', detail: { leftover: true } } });
+			expect(await t.call('agent.ping', {})).toMatchObject({ result: { workers: 'waiting' } });
+			expect((await t.call('fs.stat', { path: tmpdir() })).ok).toBe(true);
+		} finally {
+			holdWorkers(false);
+			t.end();
 		}
 	});
 

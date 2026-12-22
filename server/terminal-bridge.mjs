@@ -1,6 +1,7 @@
 // Browser ↔ agent bridge of one terminal WebSocket (server/index.mjs). Messages are JSON; terminal
 // bytes travel base64 in `d`. Plain JS: it runs outside the Vite build.
 import { CALL_TIMEOUT_MS } from './agent.mjs';
+import { UNSURE_CLOSE } from './session-watch.mjs';
 
 /**
  * Output the browser has not taken yet (`ws.bufferedAmount`). Past HIGH the agent's output is not
@@ -21,7 +22,7 @@ export const SLOW_CLIENT_CLOSE = { code: 1013, reason: 'terminal client too slow
 /**
  * @param {import('ws').WebSocket} ws
  * @param {{ agent: ReturnType<typeof import('./agent.mjs').connectAgent>, resumeId: string | null,
- *   entry: { id: string | null, leftAt: number, end: () => void }, open: Set<unknown>,
+ *   entry: { id: string | null, leftAt: number, end: () => void, drop?: () => void }, open: Set<unknown>,
  *   shellOf: (user: string) => Promise<Record<string, unknown>>,
  *   opened: (what: { user: string | null, container: string | null }) => Promise<void>, limits?: typeof WS_LIMITS }} deps
  */
@@ -34,6 +35,8 @@ export function bridge(ws, { agent, resumeId, entry, open, shellOf, opened, limi
 		send({ t: 'signedout' });
 		ws.close(1008, 'signed out');
 	};
+	// nobody can say whether the sign-in still holds: no more input from here, the shell stays
+	entry.drop = () => ws.close(UNSURE_CLOSE.code, UNSURE_CLOSE.reason);
 	const fail = (m) => {
 		send({ t: 'err', m });
 		ws.close(1011, m.slice(0, 120));
@@ -100,6 +103,8 @@ export function bridge(ws, { agent, resumeId, entry, open, shellOf, opened, limi
 		})
 		.catch((e) => fail(`agent unavailable: ${e.message}`));
 	ws.on('message', (raw) => {
+		// a frame that was on its way when the connection was ended
+		if (ws.readyState !== ws.OPEN) return;
 		let m;
 		try {
 			m = JSON.parse(raw.toString());

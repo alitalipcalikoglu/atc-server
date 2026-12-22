@@ -78,6 +78,15 @@ describe('the way back into the panel', () => {
 		expect(() => clearLocks(raw)).not.toThrow();
 	});
 
+	it('ends sign-ins that are under way', async () => {
+		add('admin');
+		const version = () => getUserByUsername('admin', db)!.authVersion;
+		disableTwoFactor(raw, findUser(raw));
+		expect(version()).toBe(1);
+		await setPassword(raw, findUser(raw), 'correct horse battery');
+		expect(version()).toBe(2);
+	});
+
 	it('switches two-step sign-in off', () => {
 		add('admin');
 		disableTwoFactor(raw, findUser(raw));

@@ -1,5 +1,5 @@
 import { errText } from '#lib/server/error-text.js';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { passwordProblemMessage } from '#lib/server/auth/messages.js';
@@ -12,7 +12,12 @@ import {
 	setSessionDays,
 	revokeSession
 } from '#lib/server/auth/sessions.js';
-import { USERNAME_RE, getUserById, twoFactorSummary } from '#lib/server/auth/users.js';
+import {
+	USERNAME_RE,
+	getUserById,
+	nextAuthVersion,
+	twoFactorSummary
+} from '#lib/server/auth/users.js';
 import { audit } from '#lib/server/audit.js';
 import { SESSION_DAYS, SESSION_MAX } from '#lib/session-lifetime.js';
 import { applyDateTimePrefs, loadDateTimePrefs } from '#lib/server/datetime-prefs.js';
@@ -464,8 +469,16 @@ export const actions: Actions = {
 				fieldErrors: { _form: m.auth_code_locked({ minutes: Math.ceil(wait / 60) }) }
 			};
 		}
-		if (!(await verifyHash(row.passwordHash, current))) {
-			secondFactorBySession.fail(limitKey);
+		const release = secondFactorBySession.reserve(limitKey);
+		if (!release) return { kind: 'password' as const, fieldErrors: { _form: m.auth_busy() } };
+		let right: boolean;
+		try {
+			right = await verifyHash(row.passwordHash, current);
+			if (!right) secondFactorBySession.fail(limitKey);
+		} finally {
+			release();
+		}
+		if (!right) {
 			audit(row.username, 'account.password.fail', undefined, undefined, getClientAddress());
 			return {
 				kind: 'password' as const,
@@ -486,11 +499,18 @@ export const actions: Actions = {
 			};
 		}
 		secondFactorBySession.reset(limitKey);
-		getDb()
+		const passwordHash = await hashPassword(password);
+		// only over the password that was checked: two changes at once do not undo each other
+		const { changes } = getDb()
 			.update(user)
-			.set({ passwordHash: await hashPassword(password), updatedAt: new Date().toISOString() })
-			.where(eq(user.id, row.id))
+			.set({ passwordHash, authVersion: nextAuthVersion, updatedAt: new Date().toISOString() })
+			.where(and(eq(user.id, row.id), eq(user.passwordHash, row.passwordHash)))
 			.run();
+		if (changes === 0)
+			return {
+				kind: 'password' as const,
+				fieldErrors: { current: m.account_current_password_wrong() }
+			};
 		// whoever knew the old password may be signed in with it
 		revokeOtherSessions(row.id, locals.session!.id);
 		audit(row.username, 'account.password.update', undefined, undefined, getClientAddress());
@@ -537,6 +557,7 @@ export const actions: Actions = {
 			.set({
 				totpSecretEnc: encryptSecret(secret),
 				totpEnabled: true,
+				authVersion: nextAuthVersion,
 				totpLastCounter: counter,
 				recoveryCodes: JSON.stringify(await hashRecoveryCodes(codes)),
 				updatedAt: new Date().toISOString()
@@ -557,6 +578,7 @@ export const actions: Actions = {
 			.update(user)
 			.set({
 				totpEnabled: false,
+				authVersion: nextAuthVersion,
 				totpSecretEnc: null,
 				totpLastCounter: null,
 				recoveryCodes: null,

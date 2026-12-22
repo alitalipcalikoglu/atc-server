@@ -5,6 +5,7 @@ export const severityRank: Record<Severity, number> = { info: 0, warning: 1, cri
 
 export const EVENT_KINDS = [
 	'agent.down',
+	'agent.workers',
 	'panel.down',
 	'dns.down',
 	'disk.high',

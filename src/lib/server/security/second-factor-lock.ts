@@ -20,12 +20,36 @@ export function secondFactorWait(userId: number, db: Db = getDb(), now = Date.no
 	return Math.max(0, Math.ceil((Date.parse(row.lockedUntil) - now) / 1000));
 }
 
-/** Notes an attempt; the one that reaches the limit locks the account's codes. */
+const recent = (failedAt: string | undefined, now: number): number[] =>
+	times.parse(JSON.parse(failedAt ?? '[]')).filter((t) => t > now - DAY_WINDOW_MS);
+
+const pending = new Map<number, number>();
+/** One attempt let in, as `RateLimiter.reserve`: never more at once than may still fail today. */
+export function reserveSecondFactor(
+	userId: number,
+	db: Db = getDb(),
+	now = Date.now()
+): (() => void) | null {
+	if (secondFactorWait(userId, db, now) > 0) return null;
+	const row = db.select().from(secondFactorLock).where(eq(secondFactorLock.userId, userId)).get();
+	const under = pending.get(userId) ?? 0;
+	if (recent(row?.failedAt, now).length + under >= DAY_LIMIT) return null;
+	pending.set(userId, under + 1);
+	let done = false;
+	return () => {
+		if (done) return;
+		done = true;
+		const left = pending.get(userId)! - 1;
+		if (left > 0) pending.set(userId, left);
+		else pending.delete(userId);
+	};
+}
+
+/** Notes a wrong code; the one that reaches the limit locks the account's codes. */
 export function countSecondFactor(userId: number, db: Db = getDb(), now = Date.now()): void {
 	db.transaction((tx) => {
 		const row = tx.select().from(secondFactorLock).where(eq(secondFactorLock.userId, userId)).get();
-		const before = times.parse(JSON.parse(row?.failedAt ?? '[]'));
-		const failed = [...before.filter((t) => t > now - DAY_WINDOW_MS), now];
+		const failed = [...recent(row?.failedAt, now), now];
 		const locked = failed.length >= DAY_LIMIT;
 		const values = {
 			failedAt: JSON.stringify(locked ? [] : failed),

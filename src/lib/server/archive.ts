@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { userInfo } from 'node:os';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { agent } from '#lib/server/agent/client.js';
-import { archiveInUse, useArchive } from '#lib/server/archive-use.js';
+import { archiveInUse, forgetView, useArchive, VIEW_DIR } from '#lib/server/archive-use.js';
 import { PANEL_COPY, type AgentLike, type BackupRunRow } from '#lib/server/backups.js';
 import { config } from '#lib/server/config.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
@@ -35,7 +35,6 @@ export type Archive = {
 	reveal(value: string): string;
 };
 
-const VIEW_DIR = () => `${config.DATA_DIR}/restore-view`;
 const viewFile = (id: number) => `${VIEW_DIR()}/${id}.db`;
 export const archiveRoot = (run: Pick<BackupRunRow, 'log'>): string => run.log.split('\n')[0] ?? '';
 
@@ -144,11 +143,4 @@ export async function withArchive<T>(
 	} finally {
 		done();
 	}
-}
-
-/** Drops the prepared copy of an opened backup. */
-export function forgetView(id: number): void {
-	if (!existsSync(VIEW_DIR())) return;
-	for (const f of readdirSync(VIEW_DIR()))
-		if (f.startsWith(`${id}.db`)) rmSync(join(VIEW_DIR(), f), { force: true });
 }
