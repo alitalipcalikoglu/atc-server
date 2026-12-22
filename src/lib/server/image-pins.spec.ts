@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { imageRepo, pinnedRef, pinsOf } from './image-pins.js';
-import { pinImages } from './store/compose-import.js';
+import { notPinned, pinImages, resolvedImages } from './store/compose-import.js';
 
 const D = (c: string) => `sha256:${c.repeat(64)}`;
 
@@ -81,5 +81,27 @@ services:
 		// the anchor itself and the lines on one line stay as written
 		expect(out.yaml).toContain('x-base: &base\n  image: shop:1\n');
 		expect(out.yaml).toContain('  inline: *base\n  flow: { <<: *base }\n');
+	});
+
+	// review: a quoted service name (`"worker":`) was not seen: neither pinned nor named as missed
+	it('pins services whose names are quoted', () => {
+		const yaml = `services:\n  "worker":\n    image: w:1\n  'db':\n    build: .\n`;
+		const out = pinImages(yaml, { worker: `w@${D('a')}`, db: `d@${D('b')}` });
+		expect(out.missed).toEqual([]);
+		expect(out.yaml).toBe(
+			`services:\n  "worker":\n    image: w@${D('a')}\n  'db':\n    image: d@${D('b')}\n    build: .\n`
+		);
+	});
+
+	it('names each service that compose would not start with its pin', () => {
+		const resolved = resolvedImages(
+			JSON.stringify({
+				services: { web: { image: `w@${D('a')}` }, worker: { image: 'w:1' }, built: {} }
+			})
+		);
+		expect(resolved).toEqual({ web: `w@${D('a')}`, worker: 'w:1', built: null });
+		expect(
+			notPinned(resolved, { web: `w@${D('a')}`, worker: `w@${D('a')}`, built: 'x', gone: 'y' })
+		).toEqual(['worker', 'built']);
 	});
 });

@@ -238,11 +238,17 @@ const statsCache = new Cached(
 	RESTIC_TTL_MS,
 	byId((repo) => repoStats(repo))
 );
+/**
+ * Whole lists, so only a few repositories' at a time (review: the page holds the list of the one it
+ * shows, measured by e2e-real/snapshot-list; a server with many repositories keeps the last ones).
+ */
+export const SNAPSHOT_LISTS_KEPT = 3;
 export const snapshotsCache = new Cached(
 	'restic.snapshots',
 	['backups'],
 	RESTIC_TTL_MS,
-	byId((repo) => listSnapshots(repo))
+	byId((repo) => listSnapshots(repo)),
+	SNAPSHOT_LISTS_KEPT
 );
 /** How long a page waits for a repository before it is shown without its numbers. */
 const PAGE_WAIT_MS = 1500;

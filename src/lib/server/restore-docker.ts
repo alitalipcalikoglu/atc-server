@@ -58,7 +58,7 @@ import {
 	stackJob,
 	type StackRow
 } from '#lib/server/stacks.js';
-import { pinImages } from '#lib/server/store/compose-import.js';
+import { notPinned, pinImages, resolvedImages } from '#lib/server/store/compose-import.js';
 import { pinnedRef, type ImagePins } from '#lib/server/image-pins.js';
 import type { DockerContainer, ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
@@ -188,7 +188,16 @@ export function archivedSources(archive: Pick<Archive, 'db' | 'reveal'>): Docker
 	return value ? (JSON.parse(archive.reveal(value)) as DockerSource[]) : [];
 }
 type Definition =
-	| { kind: 'stack'; name: string; dir: string; images?: ImagePins; running?: string[] }
+	| {
+			kind: 'stack';
+			name: string;
+			dir: string;
+			images?: ImagePins;
+			/** Journals of 1.51.0: the services that ran. */
+			running?: string[];
+			/** The containers that ran, by name: each replica on its own. */
+			runningContainers?: string[];
+	  }
 	| {
 			kind: 'container';
 			name: string;
@@ -381,6 +390,7 @@ async function createPinned(ctx: RestoreContext, d: Definition, pins: ImagePins)
 			{ path: file, content: pinned, encoding: 'utf8', mode: 0o640, createOnly: false },
 			{ timeoutMs: 20_000 }
 		);
+		await assertPinned(ctx, d, STACK_FILE, pins);
 	}
 	return create(ctx, d);
 }
@@ -416,6 +426,26 @@ async function writeOldImages(ctx: DockerCtx, d: Extract<Definition, { kind: 'st
 		},
 		{ timeoutMs: 20_000 }
 	);
+	await assertPinned(ctx, d, OLD_IMAGES_FILE, named);
+}
+/**
+ * Compose's own reading of a pinned file: each service it makes must run its pin. Review: a way of
+ * writing YAML the line reader does not know (a quoted name, say) would leave a service on its tag.
+ */
+async function assertPinned(
+	ctx: DockerCtx,
+	d: Pick<Extract<Definition, { kind: 'stack' }>, 'name' | 'dir'>,
+	file: string,
+	pins: ImagePins
+): Promise<void> {
+	const { output } = await ctx.a.call(
+		'docker.compose',
+		{ project: d.name, dir: d.dir, file, verb: 'config', removeVolumes: false },
+		{ timeoutMs: 120_000 }
+	);
+	const wrong = notPinned(resolvedImages(output), pins);
+	if (wrong.length > 0)
+		throw new Error(m.restore_error_unpinned({ name: d.name, services: wrong.join(', ') }));
 }
 /**
  * How the image `ref` (a `repo@sha256:…` digest, or the `sha256:<64 hex>` id a container names) is
@@ -458,12 +488,6 @@ const start = (ctx: DockerCtx, name: string) =>
 	);
 const up = (ctx: DockerCtx, d: Definition) =>
 	d.kind === 'stack' ? compose(ctx, d, 'up') : start(ctx, d.name);
-/** The services of a stack that are running now. */
-export const runningOf = (containers: readonly DockerContainer[]): string[] => [
-	...new Set(
-		containers.filter((c) => c.state === 'running').map((c) => c.labels[SERVICE_LABEL] ?? c.name)
-	)
-];
 /**
  * Starts what ran before the restore, and only that. Review: a stack stopped on purpose, or a
  * container stopped by hand, was started by a restore that was taken back. A journal written
@@ -474,16 +498,18 @@ async function startOld(ctx: DockerCtx, d: Definition): Promise<void> {
 		if (d.running === false) return ctx.emit(`-- ${d.name} was stopped: left stopped`);
 		return void (await start(ctx, d.name));
 	}
-	if (!d.running) return void (await up(ctx, d));
+	if (!d.running && !d.runningContainers) return void (await up(ctx, d));
 	const made = await containersOf(d);
-	if (made.length === 0) return void (d.running.length > 0 && (await up(ctx, d)));
-	const service = (c: DockerContainer) => c.labels[SERVICE_LABEL] ?? c.name;
-	const ran = new Set(d.running);
+	if (made.length === 0) return;
+	// by container (review: replicas of one service, some stopped by hand); 1.51.0 kept services
+	const key = (c: DockerContainer) =>
+		d.runningContainers ? c.name : (c.labels[SERVICE_LABEL] ?? c.name);
+	const ran = new Set(d.runningContainers ?? d.running);
 	// all of them ran: as `up` starts them, in the order of their dependencies
-	if (made.length > 0 && made.every((c) => ran.has(service(c)))) return void (await up(ctx, d));
+	if (made.every((c) => ran.has(key(c)))) return void (await up(ctx, d));
 	for (const c of made)
-		if (ran.has(service(c))) await start(ctx, c.name);
-		else ctx.emit(`-- ${service(c)} was stopped: left stopped`);
+		if (ran.has(key(c))) await start(ctx, c.name);
+		else ctx.emit(`-- ${c.name} was stopped: left stopped`);
 }
 const down = (ctx: DockerCtx, d: Definition) =>
 	d.kind === 'stack' ? compose(ctx, d, 'down') : takeAway(ctx, d.name);
@@ -729,7 +755,13 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 	const old: Definition | null =
 		source.kind === 'stack'
 			? currentRow
-				? { kind: 'stack', name, dir, images: await imagesOf(there), running: runningOf(there) }
+				? {
+						kind: 'stack',
+						name,
+						dir,
+						images: await imagesOf(there),
+						runningContainers: there.filter((c) => c.state === 'running').map((c) => c.name)
+					}
 				: null
 			: there.length > 0
 				? await inspectContainer(there[0].id).then((d) => ({
@@ -829,20 +861,21 @@ export async function putDockerBack(
 			await ctx.a.call('docker.volume.remove', { name: v }, { timeoutMs: 60_000 });
 	const old = step.old ? definitionOf(step.old) : null;
 	try {
-		if (old && (await containersOf(old)).length === 0) await createOld(ctx, old);
+		// a stack is always made to the end: after a cut in the middle some of its containers are
+		// there and some not (review), and `compose create` adds only what is missing
+		if (old && (old.kind === 'stack' || (await containersOf(old)).length === 0))
+			await createOld(ctx, old);
 		const now = await volumesOf(source);
 		for (const [v, path] of waiting) {
 			if (!now.has(v)) await ctx.a.call('docker.volume.create', { name: v }, { timeoutMs: 60_000 });
 			await fillVolume(ctx, before.get(v)!, path);
 		}
-		if (old?.kind === 'stack' && fileOf(old) === OLD_IMAGES_FILE) {
-			// made before a cut: up from the same pinned file, so nothing is made again from a tag
-			await writeOldImages(ctx, old);
-			await startOld(ctx, old);
+		if (old) await startOld(ctx, old);
+		// made and started from the pinned file: it has done its work
+		if (old?.kind === 'stack' && fileOf(old) === OLD_IMAGES_FILE)
 			await ctx.a
 				.call('fs.delete', { paths: [`${old.dir}/${OLD_IMAGES_FILE}`], recursive: false })
 				.catch(() => undefined);
-		} else if (old) await startOld(ctx, old);
 	} catch (e) {
 		// the admin hears where the old data waits: it is there and nowhere else
 		const left = [];

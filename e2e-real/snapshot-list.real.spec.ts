@@ -1,8 +1,10 @@
-// The snapshot list of a big repository on the real restic, through the agent's operation of this
-// checkout: hundreds of snapshots of many long paths, several megabytes of `restic snapshots`. Every
-// snapshot must arrive once, each page must fit well inside one agent frame, and the agent must not
-// grow by the size of the list while it reads it. Prints what it measured (SNAPSHOT LIST: …).
-// The repository is a throw-away folder; nothing else on the server is touched.
+// The snapshot list of a big repository on the real restic: hundreds of snapshots of many long
+// paths, several megabytes of `restic snapshots`. Through the agent's operation of this checkout:
+// every snapshot arrives once, each page fits well inside one agent frame, and the agent does not
+// grow by the size of the list while it reads it. Then the whole way the Backups page takes, through
+// the installed agent's socket into the panel's list: what the panel holds of it is measured.
+// Prints what it measured (SNAPSHOT LIST: …, PANEL LIST: …). The repository is a throw-away folder;
+// nothing else on the server is touched.
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
@@ -10,9 +12,21 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MAX_FRAME_BYTES } from '#lib/shared/agent/protocol.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
+import { SOCKET, type State } from './lib.js';
+
+const state = vi.hoisted((): State => ({ dataDir: '', appKey: '', db: null }));
+vi.mock('#lib/server/config.js', async (importActual) => {
+	const { configOf } = await import('./lib.js');
+	return {
+		config: configOf((await importActual<typeof import('#lib/server/config.js')>()).config, state)
+	};
+});
+import { agent } from '#lib/server/agent/client.js';
+import { listSnapshots } from '#lib/server/backups.js';
+import type { BackupRepo } from '#lib/server/backup-repos.js';
 
 const run = promisify(execFile);
 const RESTIC = process.env.RESTIC_BIN ?? '/opt/atc-server/bin/restic';
@@ -39,6 +53,7 @@ describe.skipIf(!ready)('the snapshot list of a big repository', () => {
 	beforeAll(async () => {
 		base = mkdtempSync(join(tmpdir(), 'atc-real-test-list-'));
 		repo = `${base}/repo`;
+		state.dataDir = base;
 		const long = 'd'.repeat(200);
 		paths = Array.from({ length: PATHS }, (_, i) => join(base, 'data', long, long, `x${i}`));
 		for (const p of paths) {
@@ -110,6 +125,31 @@ describe.skipIf(!ready)('the snapshot list of a big repository', () => {
 		// the list is never held whole: a few pages at most, far less than the list
 		expect(most).toBeLessThan(Math.min(held / 4, 8 * MAX_FRAME_BYTES));
 	}, 1_800_000);
+
+	// review: the panel's side was not measured: the socket, and the whole list it keeps for the page
+	it.skipIf(!existsSync(SOCKET))(
+		'reaches the panel whole through the agent socket, held at a measured size',
+		async () => {
+			const { stdout } = await restic(['snapshots', '--json']);
+			const bytes = Buffer.byteLength(stdout);
+			const big = { id: 'big', name: 'big', spec: { kind: 'local', path: repo, password: '' } };
+			const before = live();
+			const started = performance.now();
+			const list = await listSnapshots(big as unknown as BackupRepo, [], { agent });
+			const seconds = (performance.now() - started) / 1000;
+			const held = live() - before;
+			console.log(
+				`PANEL LIST: ${list.length} snapshots through the socket in ${seconds.toFixed(1)} s, ` +
+					`the panel holds ${MB(held)} (${(held / list.length / 1024).toFixed(1)} KB each; ` +
+					`restic output ${MB(bytes)})`
+			);
+			expect(list).toHaveLength(COUNT);
+			expect(new Set(list.map((s) => s.id)).size).toBe(COUNT);
+			// about the list itself: nothing of the way it came is kept
+			expect(held).toBeLessThan(bytes * 2);
+		},
+		1_800_000
+	);
 });
 
 /** The heap in use once the garbage is gone. */

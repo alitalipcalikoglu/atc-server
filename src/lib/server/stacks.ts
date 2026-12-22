@@ -13,6 +13,7 @@ import {
 	fakeImagesCurrent
 } from '#lib/server/docker.js';
 import { followContainers } from '#lib/server/container-sites.js';
+import { resolvedImages } from '#lib/server/store/compose-import.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
@@ -121,6 +122,19 @@ async function writeCompose(dir: string, yaml: string, env?: string): Promise<vo
 }
 
 /** `docker compose config`: the agent rejects root-equivalent settings; the message names them. */
+/** The image of each service of a stack's file as compose resolves it (null in the fake mode). */
+export async function stackImages(
+	row: Pick<StackRow, 'name' | 'dir'>
+): Promise<Record<string, string | null> | null> {
+	if (fake()) return null;
+	const r = await agent.call(
+		'docker.compose',
+		{ project: row.name, dir: row.dir, file: STACK_FILE, verb: 'config', removeVolumes: false },
+		{ timeoutMs: 60_000 }
+	);
+	return resolvedImages(r.output);
+}
+
 export async function validateCompose(
 	row: Pick<StackRow, 'name' | 'dir'>,
 	yaml: string

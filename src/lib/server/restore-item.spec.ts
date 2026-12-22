@@ -110,6 +110,26 @@ import { eq } from 'drizzle-orm';
 import { getSite } from './sites.js';
 import { rowHashes } from './undo-merge.js';
 
+/**
+ * What `docker compose config` makes of a file, for the files of these tests: the image of each
+ * service, its own line or the one of the anchor it merges (`<<: *name`); quoted names too.
+ */
+function resolve(yaml: string): string {
+	const anchors = new Map<string, string>();
+	for (const m of yaml.matchAll(/^[\w-]+: &(\w+)\n((?: {2}.*\n?)*)/gm)) {
+		const image = /^ {2}image: (\S+)/m.exec(m[2])?.[1];
+		if (image) anchors.set(m[1], image);
+	}
+	const body = yaml.slice(yaml.indexOf('services:'));
+	const services: Record<string, { image?: string }> = {};
+	for (const m of body.matchAll(/^ {2}["']?([\w-]+)["']?:(.*)\n((?: {4}.*\n?)*)/gm)) {
+		const own = /^ {4}image: (\S+)/m.exec(m[3])?.[1];
+		const merged = /(?:<<: |^ )\*(\w+)/m.exec(`${m[2]}\n${m[3]}`)?.[1];
+		services[m[1]] = { image: own ?? (merged ? anchors.get(merged) : undefined) };
+	}
+	return JSON.stringify({ services });
+}
+
 /** A server in a folder: the file operations are real, Docker is a list. */
 const world = {
 	containers: [] as string[],
@@ -234,17 +254,18 @@ async function call(op: string, params: unknown, opts?: unknown): Promise<unknow
 			return {};
 		}
 		case 'docker.compose': {
-			const { verb } = params as { verb: string };
+			const { verb, dir, file } = params as { verb: string; dir: string; file: string };
+			if (verb === 'config') return { ok: true, output: resolve(read(`${dir}/${file}`) ?? '') };
 			if (verb === 'down') world.containers = [];
 			else {
 				if (!world.volumes.includes('shop_data')) {
 					world.volumes.push('shop_data');
 					put(`${volumeDir('shop_data')}/fresh`, 'made by the image');
 				}
-				// `create` makes the containers without starting them, as the engine does
+				// `create` makes the missing containers without starting them, as the engine does
 				if (!world.containers.includes('shop-web-1')) {
-					world.containers = ['shop-web-1'];
-					world.stopped = ['shop-web-1'];
+					world.containers = [...world.containers, 'shop-web-1'];
+					world.stopped = [...world.stopped, 'shop-web-1'];
 				}
 				if (verb === 'up') {
 					if (world.failUp-- > 0) throw new Error('port is already allocated');
@@ -1587,6 +1608,59 @@ describe('old containers made again', () => {
 	const seen = (fn: (op: string, p: unknown) => void) => (world.seen = fn);
 	afterEach(() => void (world.seen = null));
 
+	// review: the state was kept per service, so replicas could not be told apart; and after a cut in
+	// the middle of making them, the ones not made yet were never made
+	it('starts again only the replicas that were running, after making the missing ones', async () => {
+		const started: string[] = [];
+		const verbs: string[] = [];
+		seen((op, p) => {
+			const c = p as { id?: string; action?: string; verb?: string };
+			if (op === 'docker.container.action' && c.action === 'start') started.push(c.id ?? '');
+			if (op === 'docker.compose' && c.verb !== 'config') verbs.push(c.verb ?? '');
+		});
+		const dir = '/srv/stacks/shop';
+		put(`${dir}/compose.yaml`, `services:\n  web:\n    image: nginx:1\n`);
+		// cut after the second replica was made, before the first
+		Object.assign(world, { containers: ['shop-web-2'], stopped: ['shop-web-2'] });
+		journal({ kind: 'stack', name: 'shop', dir, runningContainers: ['shop-web-1'] });
+		expect((await endInterruptedRestore({ db, agent: { call } as AgentLike }))?.failed).toEqual([]);
+		expect(verbs).toEqual(['create']);
+		expect(world.containers.sort()).toEqual(['shop-web-1', 'shop-web-2']);
+		expect(started).toEqual(['shop-web-1']);
+		expect(world.stopped).toEqual(['shop-web-2']);
+	});
+
+	// review: a way of writing a service the line reader does not know left it on its tag; compose's
+	// own reading of the pinned file is the check, and nothing is made when it disagrees
+	it('makes nothing of a pinned file compose would read with another image', async () => {
+		const dir = '/srv/stacks/shop';
+		const pin = `shop@sha256:${'3'.repeat(64)}`;
+		world.images = [{ id: '3'.repeat(12), repoTags: [], digests: [pin], size: 1, created: NOW }];
+		put(`${dir}/compose.yaml`, `services:\n  web:\n    image: shop:3\n`);
+		const made: string[] = [];
+		state.call = (op, params, opts) => {
+			const c = params as { verb?: string };
+			if (op === 'docker.compose' && c.verb === 'config')
+				return Promise.resolve({
+					ok: true,
+					output: JSON.stringify({ services: { web: { image: 'shop:3' } } })
+				});
+			if (op === 'docker.compose' && c.verb !== 'down') made.push(c.verb ?? '');
+			return call(op, params, opts);
+		};
+		try {
+			journal({ kind: 'stack', name: 'shop', dir, images: { web: pin } });
+			const failed = (await endInterruptedRestore({ db, agent: { call: state.call } as AgentLike }))
+				?.failed;
+			expect(failed?.join(' ')).toContain(
+				m.restore_error_unpinned({ name: 'shop', services: 'web' })
+			);
+			expect(made).toEqual([]);
+		} finally {
+			world.images = [];
+		}
+	});
+
 	// review: a stack stopped on purpose, or a container stopped by hand, was started by a restore
 	// that was taken back; only what ran before starts again
 	it('starts again only the services and containers that were running', async () => {
@@ -1684,7 +1758,7 @@ describe('old containers made again', () => {
 		const own: (string | null)[] = [];
 		seen((op, p) => {
 			const c = p as { verb: string; file: string };
-			if (op !== 'docker.compose' || c.verb === 'down') return;
+			if (op !== 'docker.compose' || c.verb === 'down' || c.verb === 'config') return;
 			// compose applies the file it is given: the image the containers run is that one's
 			ran.push(`${c.verb} ${/image: (\S+)/.exec(read(`${dir}/${c.file}`) ?? '')?.[1]}`);
 			own.push(read(`${dir}/compose.yaml`));
@@ -1708,7 +1782,7 @@ describe('old containers made again', () => {
 		const ran: string[] = [];
 		seen((op, p) => {
 			const c = p as { verb: string; file: string };
-			if (op === 'docker.compose' && c.verb !== 'down')
+			if (op === 'docker.compose' && c.verb !== 'down' && c.verb !== 'config')
 				ran.push(`${c.verb} ${/image: (\S+)/.exec(read(`${dir}/${c.file}`) ?? '')?.[1]}`);
 		});
 		journal({ kind: 'stack', name: 'shop', dir, images: { web: id } });
@@ -1731,7 +1805,7 @@ describe('old containers made again', () => {
 		const ran: string[] = [];
 		seen((op, p) => {
 			const c = p as { verb: string; file: string };
-			if (op === 'docker.compose' && c.verb !== 'down')
+			if (op === 'docker.compose' && c.verb !== 'down' && c.verb !== 'config')
 				ran.push(`${c.verb} ${/ {4}image: (\S+)/.exec(read(`${dir}/${c.file}`) ?? '')?.[1]}`);
 		});
 		const base = `x-base: &base\n  image: shop:2\nservices:\n`;
@@ -1776,17 +1850,17 @@ describe('old containers made again', () => {
 	it('starts an old stack made before a cut from the same pinned images', async () => {
 		const dir = '/srv/stacks/shop';
 		put(`${dir}/compose.yaml`, `services:\n  web:\n    image: nginx:1\n`);
-		// made before the panel ended: up is all that is left
+		// made before the panel ended: made to the end (compose adds only what is missing), then up
 		world.containers = ['shop-web-1'];
 		const ran: string[] = [];
 		seen((op, p) => {
 			const c = p as { verb: string; file: string };
-			if (op === 'docker.compose' && c.verb !== 'down')
+			if (op === 'docker.compose' && c.verb !== 'down' && c.verb !== 'config')
 				ran.push(`${c.verb} ${/image: (\S+)/.exec(read(`${dir}/${c.file}`) ?? '')?.[1]}`);
 		});
 		journal({ kind: 'stack', name: 'shop', dir, images: { web: DIGEST } });
 		expect((await endInterruptedRestore({ db, agent: { call } as AgentLike }))?.failed).toEqual([]);
-		expect(ran).toEqual([`up ${DIGEST}`]);
+		expect(ran).toEqual([`create ${DIGEST}`, `up ${DIGEST}`]);
 	});
 });
 

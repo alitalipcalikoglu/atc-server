@@ -359,6 +359,7 @@ describe('image updates', () => {
 					Promise.resolve()
 				),
 				run: (verb) => (did.push(verb), job()),
+				resolved: () => Promise.resolve(null),
 				...over
 			};
 			return { s, did };
@@ -411,6 +412,19 @@ describe('image updates', () => {
 				'the rollback failed too: images not pinned: ghost'
 			);
 			expect(did.slice(2)).toEqual([]);
+		});
+
+		// review: what the line reader missed, compose's own reading of the file finds
+		it('starts nothing on the way back when compose would not run the pinned images', async () => {
+			resetJobs();
+			const { s, did } = steps({
+				resolved: () => Promise.resolve({ ghost: 'ghost:5' }),
+				run: (verb) => (did.push(verb), job(verb === 'update' ? 'pull failed' : undefined))
+			});
+			await expect(end(updateInstall(install(), false, db, s))).rejects.toThrow(
+				'the rollback failed too: images not pinned: ghost'
+			);
+			expect(did.at(-1)).not.toBe('up');
 		});
 
 		it('says so when the way back fails as well', async () => {

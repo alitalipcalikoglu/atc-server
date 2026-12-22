@@ -14,7 +14,7 @@ import { agent } from '#lib/server/agent/client.js';
 import { notify } from '#lib/server/notify/events.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 import { checkTemplateSources } from '#lib/server/store/sources.js';
-import { pinImages, reviewCompose } from '#lib/server/store/compose-import.js';
+import { notPinned, pinImages, reviewCompose } from '#lib/server/store/compose-import.js';
 import { stackPins, type ImagePins } from '#lib/server/image-pins.js';
 import { follow, runningJob, startJob, type Job } from '#lib/server/jobs.js';
 import { listRepos } from '#lib/server/backup-repos.js';
@@ -38,6 +38,7 @@ import {
 	MAX_COMPOSE_BYTES,
 	readCompose,
 	STACK_ENV,
+	stackImages,
 	stackJob,
 	updateStack,
 	type StackRow,
@@ -445,6 +446,8 @@ export type UpdateSteps = {
 	write: (compose: string, env: string) => Promise<void>;
 	/** `update` pulls and recreates; `up` brings the written file up without pulling first. */
 	run: (verb: 'update' | 'up') => Job;
+	/** The image of each service of the written file as compose resolves it; null: not known. */
+	resolved: () => Promise<Record<string, string | null> | null>;
 };
 
 function defaultSteps(row: InstallRow, stackRow: StackRow, db: Db): UpdateSteps {
@@ -461,7 +464,8 @@ function defaultSteps(row: InstallRow, stackRow: StackRow, db: Db): UpdateSteps 
 		}),
 		pins: () => stackPins(row.stack),
 		write: (compose, env) => updateStack(stackRow, compose, env),
-		run: (verb) => stackJob(stackRow, verb)
+		run: (verb) => stackJob(stackRow, verb),
+		resolved: () => stackImages(stackRow)
 	};
 }
 
@@ -529,6 +533,10 @@ export function updateInstall(
 					if (pinned.missed.length > 0)
 						throw new Error(`images not pinned: ${pinned.missed.join(', ')}`, { cause: e });
 					await s.write(pinned.yaml, before.env);
+					// compose's own reading of it: what the line reader missed is found here
+					const wrong = notPinned((await s.resolved()) ?? {}, pins);
+					if (wrong.length > 0)
+						throw new Error(`images not pinned: ${wrong.join(', ')}`, { cause: e });
 					await follow(s.run('up'), emit);
 				} catch (back) {
 					throw new Error(

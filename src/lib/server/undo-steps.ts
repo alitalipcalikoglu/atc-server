@@ -105,8 +105,10 @@ export const journalStep = z.discriminatedUnion('op', [
 					dir: z.string(),
 					/** The image each service ran, by digest (or id when built here), since 1.48.0. */
 					images: z.record(z.string(), z.string()).optional(),
-					/** The services that were running (since 1.51.0; before, all were started again). */
-					running: z.array(z.string()).optional()
+					/** The services that were running (1.51.0 only; before, all were started again). */
+					running: z.array(z.string()).optional(),
+					/** The containers that were running, by name (each replica its own), since 1.52.0. */
+					runningContainers: z.array(z.string()).optional()
 				}),
 				z.object({
 					kind: z.literal('container'),

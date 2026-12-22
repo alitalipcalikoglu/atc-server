@@ -1,10 +1,10 @@
 // A restore of a Docker stack that is taken back, on the real engine and the real agent: a stack of
-// two services on images built here (the image of one comes from a YAML anchor), backed up; then
-// deployed again with newer data while its image tag moves on to another image, and one service
-// stopped by hand; the restore's containers cannot start (their port is taken), so the restore is
-// taken back. The old containers must be there again with the very images they ran (not the tag's
-// new one) and with the newer data, the stopped one still stopped, and the stack's own compose file
-// untouched.
+// two services on images built here (one of two replicas, its image from a YAML anchor), backed up;
+// then deployed again with newer data while its image tag moves on to another image, and one
+// replica stopped by hand; the restore's containers cannot start (their port is taken), so the
+// restore is taken back. The old containers must be there again with the very images they ran (not
+// the tag's new one) and with the newer data, the stopped one still stopped, and the stack's own
+// compose file untouched.
 // Everything it makes carries the `atc-real-test-` prefix and is removed at the end, also on
 // failure; other containers on the server are only read.
 import { randomBytes, randomInt } from 'node:crypto';
@@ -90,13 +90,16 @@ ${port ? `    ports:\n      - "127.0.0.1:${PORT}:8080"\n` : ''}    volumes:
       - data:/data
   worker:
     <<: *app
+    deploy:
+      replicas: 2
 volumes:
   data:
 `;
-const container = (service: string) => `${STACK}-${service}-1`;
-const imageOf = (service: string) => docker('inspect', '-f', '{{.Image}}', container(service));
-const stateOf = (service: string) =>
-	docker('inspect', '-f', '{{.State.Status}}', container(service));
+const container = (service: string, n = 1) => `${STACK}-${service}-${n}`;
+const imageOf = (service: string, n = 1) =>
+	docker('inspect', '-f', '{{.Image}}', container(service, n));
+const stateOf = (service: string, n = 1) =>
+	docker('inspect', '-f', '{{.State.Status}}', container(service, n));
 const data = () => docker('exec', container('web'), 'cat', '/data/v');
 
 let base = '';
@@ -159,8 +162,8 @@ describe.skipIf(!ready)('a Docker stack restore taken back, on the real engine',
 		current = readFileSync(`${getStack(STACK).dir}/compose.yaml`, 'utf8');
 		expect(imageOf('web')).toBe(oldImage);
 		expect(imageOf('worker')).toBe(oldImage);
-		// stopped by hand: it stays so when the restore is taken back
-		docker('stop', '-t', '1', container('worker'));
+		// one replica stopped by hand: it stays so when the restore is taken back, the other runs
+		docker('stop', '-t', '1', container('worker', 2));
 		docker('tag', newImage, IMAGE);
 		// 3. the port the backup's containers want is taken
 		docker(
@@ -206,10 +209,16 @@ describe.skipIf(!ready)('a Docker stack restore taken back, on the real engine',
 		expect(lines.some((l) => l.includes('port is already allocated'))).toBe(true);
 		// the tag names the new image by now: the old containers did not take it, also the one
 		// whose image came from an anchor
-		for (const service of ['web', 'worker']) expect(imageOf(service)).toBe(oldImage);
+		for (const [service, n] of [
+			['web', 1],
+			['worker', 1],
+			['worker', 2]
+		] as const)
+			expect(imageOf(service, n)).toBe(oldImage);
 		expect(stateOf('web')).toBe('running');
+		expect(stateOf('worker', 1)).toBe('running');
 		// made again, not started
-		expect(stateOf('worker')).toBe('created');
+		expect(stateOf('worker', 2)).toBe('created');
 		expect(data()).toBe('current');
 		const dir = getStack(STACK).dir;
 		expect(readFileSync(`${dir}/compose.yaml`, 'utf8')).toBe(current);

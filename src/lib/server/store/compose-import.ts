@@ -49,8 +49,13 @@ function blockEnd(lines: Line[], from: number, indent: number): number {
 	return i;
 }
 
-const KEY = /^\s*([A-Za-z0-9_.-]+):(?:\s|$)/;
-const keyOf = (l: Line): string | null => (l.blank ? null : (KEY.exec(l.text)?.[1] ?? null));
+// a key as written, also in quotes (`"worker":`, `'worker':`): YAML reads all three the same
+// (review: a quoted service name was not seen, so it was neither pinned nor named as missed)
+const KEY = /^\s*(?:"([^"\\]+)"|'([^']+)'|([A-Za-z0-9_.-]+))\s*:(?:\s|$)/;
+const keyOf = (l: Line): string | null => {
+	const k = l.blank ? null : KEY.exec(l.text);
+	return k ? (k[1] ?? k[2] ?? k[3] ?? null) : null;
+};
 const valueOf = (l: Line): string =>
 	l.text
 		.replace(KEY, '')
@@ -477,3 +482,30 @@ export function pinImages(
 	}
 	return { yaml: out.flat().join('\n'), missed };
 }
+
+/**
+ * The image of each service as compose resolved the file (`docker compose config --format json`):
+ * anchors, `extends`, quotes and variables as compose itself reads them.
+ */
+export function resolvedImages(config: string): Record<string, string | null> {
+	const parsed = JSON.parse(config) as { services?: Record<string, { image?: unknown }> };
+	return Object.fromEntries(
+		Object.entries(parsed.services ?? {}).map(([name, s]) => [
+			name,
+			typeof s.image === 'string' ? s.image : null
+		])
+	);
+}
+
+/**
+ * The services of a resolved file that do not run their pin. Review: the line reader of
+ * `pinImages` can miss a way of writing YAML; what compose resolves is what will run, so a pinned
+ * file is checked against it before anything is made from it.
+ */
+export const notPinned = (
+	resolved: Readonly<Record<string, string | null>>,
+	pins: Readonly<Record<string, string>>
+): string[] =>
+	Object.entries(pins)
+		.filter(([service, pin]) => pin && service in resolved && resolved[service] !== pin)
+		.map(([service]) => service);
