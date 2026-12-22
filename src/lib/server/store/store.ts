@@ -524,7 +524,11 @@ export function updateInstall(
 					const services = Object.keys(pins);
 					if (services.length)
 						emit(`-- images pinned: ${services.map((k) => `${k} ${pins[k]}`).join(', ')}`);
-					await s.write(pinImages(before.compose, pins), before.env);
+					const pinned = pinImages(before.compose, pins);
+					// review: a service left on its tag would start the version that just failed
+					if (pinned.missed.length > 0)
+						throw new Error(`images not pinned: ${pinned.missed.join(', ')}`, { cause: e });
+					await s.write(pinned.yaml, before.env);
 					await follow(s.run('up'), emit);
 				} catch (back) {
 					throw new Error(

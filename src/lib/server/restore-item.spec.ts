@@ -24,7 +24,7 @@ const OTHER_KEY = Buffer.alloc(32, 9).toString('base64');
 type State = {
 	root: string;
 	db: Db | null;
-	call: (op: string, params: unknown) => Promise<unknown>;
+	call: (op: string, params: unknown, opts?: unknown) => Promise<unknown>;
 };
 const state = vi.hoisted((): State => ({
 	root: '',
@@ -57,7 +57,9 @@ vi.mock('#lib/server/db/durable.js', async (importActual) => {
 	};
 });
 vi.mock('#lib/server/agent/client.js', () => ({
-	agent: { call: (op: string, params: unknown) => state.call(op, params) }
+	agent: {
+		call: (op: string, params: unknown, opts?: unknown) => state.call(op, params, opts)
+	}
 }));
 
 import { createApp, getApp } from './apps.js';
@@ -111,6 +113,9 @@ import { rowHashes } from './undo-merge.js';
 /** A server in a folder: the file operations are real, Docker is a list. */
 const world = {
 	containers: [] as string[],
+	/** Containers that are stopped, and the service of each that is not `web`. */
+	stopped: [] as string[],
+	services: {} as Record<string, string>,
 	volumes: [] as string[],
 	failUp: 0,
 	calls: [] as string[],
@@ -141,7 +146,7 @@ const put = (path: string, text: string) => {
 const read = (path: string) => (existsSync(real(path)) ? readFileSync(real(path), 'utf8') : null);
 const volumeDir = (v: string) => `/var/lib/docker/volumes/${v}/_data`;
 
-async function call(op: string, params: unknown): Promise<unknown> {
+async function call(op: string, params: unknown, opts?: unknown): Promise<unknown> {
 	await Promise.resolve();
 	if (world.hang?.(op, params)) return new Promise(() => undefined);
 	if (world.fail?.(op, params)) throw new AgentError('internal', 'agent socket unavailable');
@@ -193,9 +198,9 @@ async function call(op: string, params: unknown): Promise<unknown> {
 					id: name,
 					name,
 					image: 'nginx',
-					state: 'running',
+					state: world.stopped.includes(name) ? 'exited' : 'running',
 					status: 'Up',
-					labels: { 'com.docker.compose.service': 'web' },
+					labels: { 'com.docker.compose.service': world.services[name] ?? 'web' },
 					composeProject: 'shop',
 					ports: [],
 					addresses: []
@@ -236,19 +241,33 @@ async function call(op: string, params: unknown): Promise<unknown> {
 					world.volumes.push('shop_data');
 					put(`${volumeDir('shop_data')}/fresh`, 'made by the image');
 				}
+				// `create` makes the containers without starting them, as the engine does
+				if (!world.containers.includes('shop-web-1')) {
+					world.containers = ['shop-web-1'];
+					world.stopped = ['shop-web-1'];
+				}
 				if (verb === 'up') {
 					if (world.failUp-- > 0) throw new Error('port is already allocated');
 					world.containers = ['shop-web-1'];
+					world.stopped = [];
 				}
 			}
+			return {};
+		}
+		case 'docker.container.action': {
+			const { id, action } = params as { id: string; action: string };
+			if (action === 'start') world.stopped = world.stopped.filter((c) => c !== id);
 			return {};
 		}
 		case 'tasks.sync':
 			return { problems: [] };
 		case 'vpn.apply':
 			return { active: true };
-		case 'restic.snapshots':
-			return { snapshots };
+		case 'restic.snapshot-list':
+			(opts as { onEvent?: (e: string, d: unknown) => void } | undefined)?.onEvent?.('progress', {
+				snapshots
+			});
+			return { count: snapshots.length };
 		case 'restic.dump': {
 			const p = params as OpParams<'restic.dump'>;
 			const text = world.dumps[p.snapshot];
@@ -338,7 +357,15 @@ beforeEach(() => {
 		})
 		.returning()
 		.get();
-	Object.assign(world, { containers: [], volumes: [], inUse: [], failUp: 0, calls: [] });
+	Object.assign(world, {
+		containers: [],
+		stopped: [],
+		services: {},
+		volumes: [],
+		inUse: [],
+		failUp: 0,
+		calls: []
+	});
 });
 afterEach(() => {
 	world.dumps = {};
@@ -481,8 +508,8 @@ describe('what belongs to one backup', () => {
 		let bothDumped: () => void = () => undefined;
 		const dumped = new Promise<void>((go) => (bothDumped = go));
 		const restic = {
-			call: async (op: string, params: unknown) => {
-				const r = await call(op, params);
+			call: async (op: string, params: unknown, opts?: unknown) => {
+				const r = await call(op, params, opts);
 				if (op === 'restic.dump') {
 					outs.push((params as { outFile: string }).outFile);
 					if (outs.length === 2) bothDumped();
@@ -568,12 +595,12 @@ describe('what belongs to one backup', () => {
 		let release: () => void = () => undefined;
 		const gate = new Promise<void>((go) => (release = go));
 		const restic = {
-			call: async (op: string, params: unknown) => {
-				if (op !== 'restic.dump') return call(op, params);
+			call: async (op: string, params: unknown, opts?: unknown) => {
+				if (op !== 'restic.dump') return call(op, params, opts);
 				most = Math.max(most, ++open);
 				await gate;
 				open--;
-				return call(op, params);
+				return call(op, params, opts);
 			}
 		} as AgentLike;
 		const deps = {
@@ -611,9 +638,9 @@ describe('what belongs to one backup', () => {
 		let release: () => void = () => undefined;
 		const gate = new Promise<void>((go) => (release = go));
 		const restic = {
-			call: async (op: string, params: unknown) => {
+			call: async (op: string, params: unknown, opts?: unknown) => {
 				if (op === 'restic.dump') await gate;
-				return call(op, params);
+				return call(op, params, opts);
 			}
 		} as AgentLike;
 		const repo = { id: 'r5', spec: { kind: 'local' as const, path: '/r', password: '' } };
@@ -1323,9 +1350,9 @@ describe('a stack', () => {
 				saved
 			);
 			put(file(ROOT), yaml);
-			state.call = (op, params) => {
+			state.call = (op, params, opts) => {
 				if (op === 'docker.image.pull') return Promise.reject(new Error(answer));
-				return call(op, params);
+				return call(op, params, opts);
 			};
 		});
 		const lines: string[] = [];
@@ -1360,10 +1387,10 @@ describe('a stack', () => {
 		it('does not ask the registry for an image that is here', async () => {
 			answer = 'dial tcp: i/o timeout';
 			const failing = state.call;
-			state.call = (op, params) =>
+			state.call = (op, params, opts) =>
 				op === 'docker.images'
 					? Promise.resolve({ images: [{ digests: [pin] }] })
-					: failing(op, params);
+					: failing(op, params, opts);
 			await restore(false);
 			expect(read(file())).toContain(pin);
 		});
@@ -1444,10 +1471,10 @@ describe('a stack', () => {
 		// neither the new nor the old one starts, and the volume cannot be made again
 		world.failUp = 1;
 		let rollingBack = false;
-		state.call = (op, params) => {
+		state.call = (op, params, opts) => {
 			if (op === 'docker.compose' && rollingBack)
 				return Promise.reject(new Error('docker is down'));
-			const done = call(op, params);
+			const done = call(op, params, opts);
 			if (op === 'docker.compose' && (params as { verb: string }).verb === 'up') rollingBack = true;
 			return done;
 		};
@@ -1560,6 +1587,54 @@ describe('old containers made again', () => {
 	const seen = (fn: (op: string, p: unknown) => void) => (world.seen = fn);
 	afterEach(() => void (world.seen = null));
 
+	// review: a stack stopped on purpose, or a container stopped by hand, was started by a restore
+	// that was taken back; only what ran before starts again
+	it('starts again only the services and containers that were running', async () => {
+		const started: string[] = [];
+		const ups: string[] = [];
+		seen((op, p) => {
+			const c = p as { id?: string; action?: string; verb?: string };
+			if (op === 'docker.container.action' && c.action === 'start') started.push(c.id ?? '');
+			if (op === 'docker.compose' && c.verb === 'up') ups.push('up');
+		});
+		const dir = '/srv/stacks/shop';
+		put(`${dir}/compose.yaml`, `services:\n  web:\n    image: nginx:1\n  db:\n    image: pg:1\n`);
+		Object.assign(world, {
+			containers: ['shop-web-1', 'shop-db-1'],
+			services: { 'shop-db-1': 'db' },
+			stopped: ['shop-web-1', 'shop-db-1']
+		});
+		const stack = (running?: string[]) => ({ kind: 'stack', name: 'shop', dir, running });
+		const back = () => endInterruptedRestore({ db, agent: { call } as AgentLike });
+
+		journal(stack(['db']));
+		expect((await back())?.failed).toEqual([]);
+		expect([started, ups]).toEqual([['shop-db-1'], []]);
+
+		started.length = 0;
+		journal(stack([]));
+		expect((await back())?.failed).toEqual([]);
+		expect([started, ups]).toEqual([[], []]);
+
+		// all of them ran: up, which starts them in the order of their dependencies
+		journal(stack(['web', 'db']));
+		expect((await back())?.failed).toEqual([]);
+		expect([started, ups]).toEqual([[], ['up']]);
+
+		// a journal of an earlier version knows nothing of it: everything, as then
+		ups.length = 0;
+		journal(stack(undefined));
+		await back();
+		expect(ups).toEqual(['up']);
+
+		world.containers = ['web'];
+		journal({ ...web({ imageId: 'sha256:web' }), running: false });
+		expect((await back())?.failed).toEqual([]);
+		journal({ ...web({ imageId: 'sha256:web' }), running: true });
+		expect((await back())?.failed).toEqual([]);
+		expect(started).toEqual(['web']);
+	});
+
 	// review: an old image gone from the server was replaced by today's image of its tag
 	it('brings the very image by digest when its id is gone here', async () => {
 		const created: string[] = [];
@@ -1646,6 +1721,41 @@ describe('old containers made again', () => {
 		}
 		expect(ran).toEqual([`create ${'1'.repeat(12)}`, `up ${'1'.repeat(12)}`]);
 		expect(world.calls).not.toContain('docker.image.pull');
+	});
+	// review: a service whose image came from an anchor kept its tag, and the old stack came back
+	// with the tag's new image; one that cannot be pinned is not started at all
+	it('makes an old stack with an anchored image again with its own image, or not at all', async () => {
+		const dir = '/srv/stacks/shop';
+		const pin = `shop@sha256:${'2'.repeat(64)}`;
+		world.images = [{ id: '2'.repeat(12), repoTags: [], digests: [pin], size: 1, created: NOW }];
+		const ran: string[] = [];
+		seen((op, p) => {
+			const c = p as { verb: string; file: string };
+			if (op === 'docker.compose' && c.verb !== 'down')
+				ran.push(`${c.verb} ${/ {4}image: (\S+)/.exec(read(`${dir}/${c.file}`) ?? '')?.[1]}`);
+		});
+		const base = `x-base: &base\n  image: shop:2\nservices:\n`;
+		try {
+			put(`${dir}/compose.yaml`, `${base}  web:\n    <<: *base\n`);
+			journal({ kind: 'stack', name: 'shop', dir, images: { web: pin } });
+			expect((await endInterruptedRestore({ db, agent: { call } as AgentLike }))?.failed).toEqual(
+				[]
+			);
+			expect(ran).toEqual([`create ${pin}`, `up ${pin}`]);
+			expect(read(`${dir}/compose.yaml`)).toBe(`${base}  web:\n    <<: *base\n`);
+
+			ran.length = 0;
+			world.containers = [];
+			put(`${dir}/compose.yaml`, `${base}  web: *base\n`);
+			journal({ kind: 'stack', name: 'shop', dir, images: { web: pin } });
+			const failed = (await endInterruptedRestore({ db, agent: { call } as AgentLike }))?.failed;
+			expect(failed?.join(' ')).toContain(
+				m.restore_error_unpinned({ name: 'shop', services: 'web' })
+			);
+			expect(ran).toEqual([]);
+		} finally {
+			world.images = [];
+		}
 	});
 	// review: an image built here is named by digest after its build; once its tag moved on, that
 	// digest was asked for at a registry that never had it, and the restore ended
@@ -1835,8 +1945,8 @@ describe('panel data', () => {
 			})
 			.run();
 		const applied: unknown[] = [];
-		state.call = (op, params) => {
-			if (op !== 'vpn.apply') return call(op, params);
+		state.call = (op, params, opts) => {
+			if (op !== 'vpn.apply') return call(op, params, opts);
 			applied.push((params as { devices?: unknown[] }).devices);
 			return applied.length === 1
 				? Promise.reject(new Error('wg: address already in use'))
@@ -2081,7 +2191,7 @@ describe('the whole server', () => {
 		const first = await listed();
 		await listed();
 		expect(first.map((s) => s.id)).toContain('files1');
-		expect(world.calls.filter((c) => c === 'restic.snapshots')).toHaveLength(1);
+		expect(world.calls.filter((c) => c === 'restic.snapshot-list')).toHaveLength(1);
 	});
 
 	it('goes on after an item that fails and names it at the end', async () => {

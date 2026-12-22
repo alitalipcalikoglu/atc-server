@@ -2,6 +2,15 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.51.0] - 2026-12-22
+
+### Düzeltilenler
+
+- Çok sayıda ve uzun yollu yedek kopyası olan depolarda, kopya listesinin bir parçası panel ile agent arasındaki 1 MB'lık mesaj sınırını aşıp bağlantıyı kesebiliyordu; o sırada bekleyen başka işlemler de etkilenebiliyordu. Liste artık boyutuna göre sayfalara bölünüyor ve agent onu bütünüyle bellekte tutmadan, Restic'ten geldikçe okuyor. Güncelleyin.
+- Yedekler ekranının kopya listesi her yol için en yeni 200 kopyayı tek mesajda alıyordu: büyük depolarda ekran açılamayabiliyor, eski bir kopya üzerindeki işlem "kopya yok" hatası verebiliyordu. Liste artık eksiksiz ve 50'şerlik sayfalarla gösteriliyor; "Tümünü sil" süzgecin bütün kopyalarını kapsıyor. Güncelleyin.
+- İmajı compose dosyasında bir YAML çapasından (`<<: *temel`) ya da `extends` ile gelen servisler geri yüklemede ve geri almada sabitlenmiyor, etiketin o anki (yeni) imajıyla başlatılabiliyordu. Artık bu servisler de kendi imajlarıyla başlatılıyor; sabitlenemeyen bir yapıda işlem başka bir sürümü başlatmadan duruyor. Uygulama mağazası güncellemesinin geri alınması da aynı şekilde korunuyor. Güncelleyin.
+- Başarısız bir Docker geri yüklemesi geri alınırken, geri yüklemeden önce durdurulmuş kapsayıcılar ve servisler de başlatılıyordu. Artık yalnızca önceden çalışanlar yeniden başlatılıyor. Güncelleyin.
+
 ## [1.50.0] - 2026-12-22
 
 ### Düzeltilenler

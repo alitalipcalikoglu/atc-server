@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	pageOf,
 	pauseChosen,
 	pausePage,
 	backupIssues,
@@ -131,5 +132,20 @@ describe('what stops during a backup, for hundreds of choices', () => {
 			{ ...choices[0], gone: false },
 			{ target: 'stack:gone', kind: 'stack', name: 'gone', gone: true }
 		]);
+	});
+});
+
+// review: the snapshot list showed up to 200 of each path, never more and never a page further
+describe('pageOf', () => {
+	const list = Array.from({ length: 123 }, (_, i) => i);
+	it('gives the wanted page of the whole list and how many there are', () => {
+		expect(pageOf(list, 1, 50)).toMatchObject({ page: 1, pages: 3, total: 123 });
+		expect(pageOf(list, 3, 50).rows).toEqual(list.slice(100));
+		expect(pageOf(list, 2, 50).rows[0]).toBe(50);
+	});
+	it('falls back to the nearest page that exists', () => {
+		expect(pageOf(list, 9, 50).page).toBe(3);
+		expect(pageOf(list, 0, 50).page).toBe(1);
+		expect(pageOf([], 4, 50)).toEqual({ rows: [], page: 1, pages: 1, total: 0 });
 	});
 });

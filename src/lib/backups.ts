@@ -277,8 +277,20 @@ export type ActiveBackup =
 	  }
 	| { kind: 'deleteAllSnapshots'; repo: string; count: number; filter: SnapshotFilter };
 
-/** restic lists this many of the newest snapshots per host and path set. */
-export const SNAPSHOT_LIMIT = 200;
+/** Rows on one page of the snapshot list. */
+export const SNAPSHOT_PAGE_SIZE = 50;
+
+/** One page of `list`: the wanted one, or the nearest that exists; `total` counts them all. */
+export function pageOf<T>(
+	list: readonly T[],
+	wanted: number,
+	size = SNAPSHOT_PAGE_SIZE
+): { rows: T[]; page: number; pages: number; total: number } {
+	const total = list.length;
+	const pages = Math.max(1, Math.ceil(total / size));
+	const page = Math.min(Math.max(1, Math.floor(wanted) || 1), pages);
+	return { rows: list.slice((page - 1) * size, page * size), page, pages, total };
+}
 
 /** The log of a run (GET /api/backups/runs/:id/log); empty when it cannot be read. */
 export async function fetchRunLog(runId: number): Promise<string> {

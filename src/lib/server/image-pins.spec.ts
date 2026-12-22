@@ -38,10 +38,48 @@ services:
   built:
     build: .
 `;
-		const out = pinImages(yaml, { web: `nginx@${D('d')}`, built: `x@${D('e')}` });
-		expect(out).toBe(
-			yaml.replace(`    image: "nginx:\${TAG:-1}" # the site`, `    image: nginx@${D('d')}`)
-		);
-		expect(pinImages('volumes: {}\n', { web: 'x' })).toBe('volumes: {}\n');
+		const out = pinImages(yaml, { web: `nginx@${D('d')}` });
+		expect(out).toEqual({
+			yaml: yaml.replace(`    image: "nginx:\${TAG:-1}" # the site`, `    image: nginx@${D('d')}`),
+			missed: []
+		});
+		// compose makes nothing for a service the file does not have
+		expect(pinImages('volumes: {}\n', { web: 'x' })).toEqual({ yaml: 'volumes: {}\n', missed: [] });
+	});
+
+	// review: a service whose image comes from an anchor (`<<: *base`) or `extends` has no image
+	// line of its own; it was left on its tag and taken back with the tag's new image
+	it('pins services whose image comes from an anchor, extends or a build, with a key of their own', () => {
+		const yaml = `x-base: &base
+  image: shop:1
+  restart: always
+services:
+  web:
+    <<: *base
+    ports: ['80']
+  worker:
+    extends:
+      file: common.yaml
+      service: base
+  built:
+    build: .
+  inline: *base
+  flow: { <<: *base }
+`;
+		const out = pinImages(yaml, {
+			web: `shop@${D('a')}`,
+			worker: `shop@${D('b')}`,
+			built: `x@${D('c')}`,
+			inline: `shop@${D('d')}`,
+			flow: `shop@${D('e')}`,
+			gone: `shop@${D('f')}`
+		});
+		expect(out.missed).toEqual(['inline', 'flow']);
+		expect(out.yaml).toContain(`  web:\n    image: shop@${D('a')}\n    <<: *base\n`);
+		expect(out.yaml).toContain(`  worker:\n    image: shop@${D('b')}\n    extends:\n`);
+		expect(out.yaml).toContain(`  built:\n    image: x@${D('c')}\n    build: .\n`);
+		// the anchor itself and the lines on one line stay as written
+		expect(out.yaml).toContain('x-base: &base\n  image: shop:1\n');
+		expect(out.yaml).toContain('  inline: *base\n  flow: { <<: *base }\n');
 	});
 });

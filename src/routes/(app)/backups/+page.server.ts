@@ -37,7 +37,14 @@ export const load: PageServerLoad = async (event) => {
 		.catch('all')
 		.parse(event.url.searchParams.get('tag') ?? undefined);
 	const repo = event.url.searchParams.get('repo') ?? undefined;
-	return { tab, tag, ...(await loadBackups(tab, tag, repo)) };
+	const page = z.coerce
+		.number()
+		.int()
+		.min(1)
+		.max(1_000_000)
+		.catch(1)
+		.parse(event.url.searchParams.get('page') ?? undefined);
+	return { tab, tag, ...(await loadBackups(tab, tag, repo, page)) };
 };
 
 export const actions: Actions = {

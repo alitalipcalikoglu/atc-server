@@ -395,6 +395,24 @@ describe('image updates', () => {
 			expect(db.select().from(storeInstall).get()?.version).toBe('0.1.0');
 		});
 
+		// review: a service written on one line (`ghost: *base`) kept its tag on the way back, and
+		// started the version whose update had just failed
+		it('starts nothing on the way back when an image cannot be pinned', async () => {
+			resetJobs();
+			const { s, did } = steps({
+				current: () =>
+					Promise.resolve({
+						compose: 'x-base: &base\n  image: ghost:5\nservices:\n  ghost: *base\n',
+						env: ''
+					}),
+				run: (verb) => (did.push(verb), job(verb === 'update' ? 'pull failed' : undefined))
+			});
+			await expect(end(updateInstall(install(), false, db, s))).rejects.toThrow(
+				'the rollback failed too: images not pinned: ghost'
+			);
+			expect(did.slice(2)).toEqual([]);
+		});
+
 		it('says so when the way back fails as well', async () => {
 			resetJobs();
 			const { s } = steps({ run: () => job('engine gone') });

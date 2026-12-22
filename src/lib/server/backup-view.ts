@@ -11,7 +11,7 @@ import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { storeInstall } from '#lib/server/db/schema.js';
 import { getSetting } from '#lib/server/settings.js';
 import { pauseChoices } from '#lib/server/backup-pause.js';
-import { pauseChosen, type PauseChosen } from '#lib/backups.js';
+import { pageOf, pauseChosen, type PauseChosen } from '#lib/backups.js';
 import { listStacks } from '#lib/server/stacks.js';
 import { Cached } from '#lib/server/cache.js';
 import {
@@ -141,13 +141,16 @@ export type BackupData = {
 	lastFiles: RunView | null;
 	/** Snapshots: the repository they are listed from. */
 	repoId: string | null;
+	/** Snapshots: one page of the list, newest first. */
 	snapshots: SnapshotView[] | null;
+	/** Snapshots: where the page sits; `total` counts the whole list under the filter. */
+	snapshotPages: { page: number; pages: number; total: number };
 	restores: RunView[];
 	/** Overview: how many records "clear history" removes (the table shows a window of 30). */
 	runsClearable: number;
 	/** Overview: no copy is kept anywhere but on this server. */
 	allHere: boolean;
-	/** Snapshots: the filter the list is under, so "delete all" removes what is shown. */
+	/** Snapshots: the filter the list is under, so "delete all" removes all it holds. */
 	snapshotFilter: SnapshotFilter;
 };
 
@@ -268,7 +271,8 @@ function openedCopies(): (s: { id: string; tags: string[] }) => OpenedCopy | nul
 export async function loadBackups(
 	tab: BackupTab,
 	filter: SnapshotFilter = 'all',
-	wantedRepo?: string
+	wantedRepo?: string,
+	wantedPage = 1
 ): Promise<BackupData> {
 	// the plan tab shows nothing of restic itself
 	const status = tab === 'plan' ? null : await soft(resticStatus());
@@ -313,10 +317,13 @@ export async function loadBackups(
 		tab === 'snapshots' && installed && current ? await read(snapshotsCache, current.id) : null;
 	const tags = filterTags[filter];
 	// the list of a backup's parts is not a copy of anything
-	const snapshots =
+	const listed =
 		all?.value?.filter(
 			(s) => !s.tags.includes(MANIFEST_TAG) && tags.every((t) => s.tags.includes(t))
 		) ?? null;
+	// review: the page showed up to 200 of each path, in one answer; now a page of the whole list
+	const { rows, page, pages, total } = pageOf(listed ?? [], wantedPage);
+	const snapshots = listed ? rows : null;
 	const openedOf = snapshots ? openedCopies() : () => null;
 	// what the panel recorded of each Docker copy's backup, in one query for the whole list
 	const filesOf = filesOfParts(
@@ -386,6 +393,7 @@ export async function loadBackups(
 		runsClearable: tab === 'overview' ? countClearableRuns() : 0,
 		allHere: tab === 'overview' && allBackupsHere(),
 		snapshotFilter: filter,
+		snapshotPages: { page, pages, total },
 		repoId: current?.id ?? null,
 		snapshots: snapshots
 			? snapshots

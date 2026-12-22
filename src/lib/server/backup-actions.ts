@@ -26,6 +26,7 @@ import {
 	getPlan,
 	getRun,
 	installRestic,
+	findSnapshot,
 	listSnapshots,
 	openRepo,
 	removeRepo,
@@ -409,9 +410,9 @@ const withSnapshot = <S extends z.ZodRawShape>(
 		const blocked = await notReady(kind);
 		if (blocked) return blocked;
 		const { snapshot } = data as { snapshot: string };
-		const snap = (await listSnapshots(repo, tags).catch(() => [])).find(
-			(s) => s.id === snapshot || s.shortId === snapshot
-		);
+		// review: looked up in a list cut to the newest of each path, an old one seemed gone
+		const found = await findSnapshot(repo, snapshot).catch(() => null);
+		const snap = found && tags.every((t) => found.tags.includes(t)) ? found : null;
 		return snap
 			? work(repo, snap, data as z.output<z.ZodObject<S>>)
 			: invalid(kind, m.backup_error_snapshot_gone());

@@ -46,6 +46,8 @@ import {
 	wipeRepo,
 	databaseStdin,
 	forgetSnapshots,
+	findSnapshot,
+	listSnapshots,
 	keepWholeBackups,
 	filesSelection,
 	DEFAULT_PLAN,
@@ -145,10 +147,11 @@ function fakeAgent(
 				}
 				case 'restic.forget':
 					return { ok: true, removed: 2, kept: 9 } as never;
-				case 'restic.snapshots':
-					return { snapshots: [...(made.get(calls) ?? [])].reverse() } as never;
 				case 'restic.snapshot-list': {
-					const all = [...(made.get(calls) ?? [])].reverse();
+					const tags = (params as { tags?: string[] }).tags ?? [];
+					const all = [...(made.get(calls) ?? [])]
+						.reverse()
+						.filter((s) => tags.every((t) => s.tags.includes(t)));
 					for (let i = 0; i < all.length; i += 500)
 						o?.onEvent?.('progress', { snapshots: all.slice(i, i + 500) });
 					return { count: all.length } as never;
@@ -362,6 +365,50 @@ describe('backups', () => {
 				.run();
 		expect(listRuns(30, db).some((r) => r.kind === 'files')).toBe(false);
 		expect(lastRun('files', db)?.startedAt).toBe(at(1));
+	});
+
+	// review: the page read `--latest 200` (200 of each path, in one answer) and an action looked
+	// its snapshot up in that list: an old one seemed gone, a big list did not fit an answer
+	it('lists every snapshot of a filter from the pages the agent sends, newest first', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		await connectRepo(repo, '', { db, agent: fakeAgent(calls) });
+		const snap = (i: number) => ({
+			id: `${i.toString(16).padStart(8, '0')}${'a'.repeat(56)}`,
+			shortId: i.toString(16).padStart(8, '0'),
+			time: new Date(Date.UTC(2026, 0, 1) + ((i * 7) % 1300) * 60_000).toISOString(),
+			hostname: 'me',
+			paths: [`/srv/${i}`],
+			tags: i % 2 ? ['files'] : ['db', 'db:x'],
+			summary: null
+		});
+		const seen: unknown[] = [];
+		const agent: AgentLike = {
+			call: ((op: string, params: unknown, o?: { onEvent?: (e: string, d: unknown) => void }) => {
+				seen.push({ op, params });
+				if (op === 'restic.snapshot') {
+					const id = (params as { id: string }).id;
+					const one = Array.from({ length: 1300 }, (_, i) => snap(i)).find((s) =>
+						s.id.startsWith(id)
+					);
+					return Promise.resolve({ snapshot: one ?? null });
+				}
+				const list = Array.from({ length: 1300 }, (_, i) => snap(i)).filter((s) =>
+					(params as { tags: string[] }).tags.every((t) => s.tags.includes(t))
+				);
+				for (let i = 0; i < list.length; i += 300)
+					o?.onEvent?.('progress', { snapshots: list.slice(i, i + 300) });
+				return Promise.resolve({ count: list.length });
+			}) as AgentLike['call']
+		};
+		const r = listRepos(db)[0];
+		const files = await listSnapshots(r, ['files'], { db, agent });
+		expect(files).toHaveLength(650);
+		expect(files.every((s) => s.tags.includes('files'))).toBe(true);
+		expect(files.map((s) => s.time)).toEqual([...files.map((s) => s.time)].sort().reverse());
+		expect(seen.at(-1)).toMatchObject({ op: 'restic.snapshot-list', params: { tags: ['files'] } });
+		// the oldest one is found by its id, not looked for in a list
+		expect((await findSnapshot(r, snap(1299).shortId, { db, agent }))?.id).toBe(snap(1299).id);
+		expect(await findSnapshot(r, 'ffffffff', { db, agent })).toBeNull();
 	});
 
 	it('forgets chosen snapshots in chunks, prunes once and records a forget run', async () => {

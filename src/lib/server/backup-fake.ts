@@ -102,15 +102,16 @@ export const fakeAgent: AgentLike = {
 					warnings: []
 				} as OpResult<typeof op>;
 			}
-			case 'restic.snapshots': {
-				const p = params as OpParams<'restic.snapshots'>;
+			case 'restic.snapshot': {
+				const p = params as OpParams<'restic.snapshot'>;
+				const found = openStore(p.repo).snapshots.find((s) => s.id.startsWith(p.id));
+				return { snapshot: found ?? null } as OpResult<typeof op>;
+			}
+			case 'restic.snapshot-list': {
+				const p = params as OpParams<'restic.snapshot-list'>;
 				const list = openStore(p.repo).snapshots.filter((s) =>
 					p.tags.every((t) => s.tags.includes(t))
 				);
-				return { snapshots: list } as OpResult<typeof op>;
-			}
-			case 'restic.snapshot-list': {
-				const list = openStore((params as OpParams<'restic.snapshot-list'>).repo).snapshots;
 				for (let i = 0; i < list.length; i += 500)
 					opts?.onEvent?.('progress', { snapshots: list.slice(i, i + 500) });
 				return { count: list.length } as OpResult<typeof op>;

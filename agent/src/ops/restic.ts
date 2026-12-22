@@ -27,6 +27,7 @@ import { asWorker, workerCpus } from '../worker.ts';
 import { log } from '../log.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
 import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
+import { JsonArrayReader, Pager } from './restic-list.ts';
 import type {
 	OpParams,
 	OpResult,
@@ -176,6 +177,11 @@ type RunOptions = {
 	timeoutMs: number;
 	signal?: AbortSignal;
 	onJson?: (obj: Record<string, unknown>) => void;
+	/**
+	 * Takes stdout as it comes, in place of lines and of `stdout`: a list of any length is never
+	 * held. A throw stops restic and fails the run with it.
+	 */
+	onStdout?: (chunk: string) => void;
 	onStderr?: (line: string) => void;
 	okCodes?: number[];
 	/** A lock file held (with flock(1)) for as long as restic runs, by restic's own process tree. */
@@ -292,8 +298,19 @@ async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
 			const timer = setTimeout(term, o.timeoutMs);
 			o.signal?.addEventListener('abort', term, { once: true });
 			let outBuf = '';
+			let readFailed: Error | null = null;
 			child.stdout.setEncoding('utf8');
 			child.stdout.on('data', (c: string) => {
+				if (o.onStdout) {
+					if (readFailed) return;
+					try {
+						o.onStdout(c);
+					} catch (e) {
+						readFailed = e instanceof Error ? e : new Error('reading the output failed');
+						term();
+					}
+					return;
+				}
 				outBuf += c;
 				let nl: number;
 				while ((nl = outBuf.indexOf('\n')) >= 0) {
@@ -348,6 +365,7 @@ async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
 			child.on('close', (code) => {
 				clearTimeout(timer);
 				o.signal?.removeEventListener('abort', term);
+				if (readFailed) return reject(readFailed);
 				if (outBuf.trim()) stdout += outBuf;
 				resolve({ code: code ?? 1, stdout, stderr, exitError });
 			});
@@ -573,39 +591,56 @@ defineOp('restic.backup', async (p, ctx) => {
 });
 
 /** Snapshots in a list event, at most: a frame between agent and panel stays far below its limit. */
-export const SNAPSHOT_PAGE = 500;
-
-/** `list` in pages of `size`, each handed to `send` (in order). */
-export function inPages<T>(list: readonly T[], size: number, send: (page: T[]) => void): void {
-	for (let i = 0; i < list.length; i += size) send(list.slice(i, i + size));
-}
-
 /**
- * Every snapshot of the repository, for retention. Review: `snapshots --latest n` is the last n
- * of each host and path, not n in all; and a whole list in one answer would pass the frame limit.
- * They go out as `progress` events of SNAPSHOT_PAGE; the answer is how many.
+ * Every snapshot of the filter, for retention. Review: `snapshots --latest n` is the last n of each
+ * host and path, not n in all; a whole list in one answer would pass the frame limit; and a page
+ * of 500 long rows could as well. Read as restic writes it, sent in pages bounded by bytes.
  */
-defineOp('restic.snapshot-list', async ({ repo }, ctx) => {
-	const r = await runRestic(['snapshots'], {
+defineOp('restic.snapshot-list', async ({ repo, tags }, ctx) => {
+	let count = 0;
+	const pager = new Pager<ResticSnapshot>((snapshots) => ctx.emit('progress', { snapshots }));
+	await readSnapshots(repo, tags, ctx.signal, (s) => {
+		count++;
+		pager.add(s);
+	});
+	pager.flush();
+	return { count };
+});
+
+/** One snapshot by id, or null when the repository has none of that id. */
+defineOp('restic.snapshot', async ({ repo, id }, ctx) => {
+	let found: ResticSnapshot | null = null;
+	try {
+		await readSnapshots(repo, [], ctx.signal, (s) => (found ??= s), [id]);
+	} catch (e) {
+		if (e instanceof AgentError && /no matching ID found|no snapshot matched/i.test(e.message))
+			return { snapshot: null };
+		throw e;
+	}
+	return { snapshot: found };
+});
+
+/** Every snapshot of the filter, each to `each` as restic's output streams by. */
+async function readSnapshots(
+	repo: ResticRepo,
+	tags: readonly string[],
+	signal: AbortSignal,
+	each: (s: ResticSnapshot) => void,
+	ids: readonly string[] = []
+): Promise<void> {
+	const reader = new JsonArrayReader((text) => each(toSnapshot(JSON.parse(text) as RawSnapshot)));
+	// one `--tag a,b` asks for both; two `--tag` would give either
+	const args = tags.length > 0 ? ['snapshots', '--tag', tags.join(',')] : ['snapshots'];
+	const r = await runRestic([...args, ...ids], {
 		repo,
 		foreground: true,
 		timeoutMs: 600_000,
-		signal: ctx.signal
+		signal,
+		onStdout: (c) => reader.write(c)
 	});
 	if (r.code !== 0) throw failFrom(r, 'restic snapshots');
-	const list = (JSON.parse(r.stdout.trim() || '[]') as RawSnapshot[]).map(toSnapshot);
-	inPages(list, SNAPSHOT_PAGE, (snapshots) => ctx.emit('progress', { snapshots }));
-	return { count: list.length };
-});
-
-defineOp('restic.snapshots', async ({ repo, tags, limit }) => {
-	const args = ['snapshots', '--latest', String(limit)];
-	for (const t of tags) args.push('--tag', t);
-	const r = await runRestic(args, { repo, foreground: true, timeoutMs: 300_000 });
-	if (r.code !== 0) throw failFrom(r, 'restic snapshots');
-	const list = JSON.parse(r.stdout.trim() || '[]') as RawSnapshot[];
-	return { snapshots: list.map(toSnapshot).sort((a, b) => (a.time < b.time ? 1 : -1)) };
-});
+	reader.end();
+}
 
 /**
  * Several servers may share a repository, each with its own rule: only the snapshots of this one

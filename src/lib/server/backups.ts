@@ -45,7 +45,6 @@ import {
 import {
 	LISTED_TAG,
 	PARTIAL_TAG,
-	SNAPSHOT_LIMIT,
 	stackTag,
 	STALE_HOURS,
 	staleHours,
@@ -1344,17 +1343,33 @@ export async function openRepo(
 		updateRepo(repo.id, { spec: { ...repo.spec, mount: r.mount } }, db);
 }
 
+/**
+ * Every snapshot of the repository carrying every tag of `tags`, newest first. Review: the page read
+ * `--latest 200`, which is 200 of each host and path (unbounded with a list of parts per backup)
+ * and came in one answer; now the agent streams them in pages that each fit a frame.
+ */
 export async function listSnapshots(
 	repo: BackupRepo,
 	tags: string[] = [],
-	deps: Deps = {}
+	deps: Deps = {},
+	signal?: AbortSignal
 ): Promise<ResticSnapshot[]> {
+	const list = await allSnapshots(repo, agentOf(deps), signal, tags);
+	return list.sort((a, b) => (a.time === b.time ? 0 : a.time < b.time ? 1 : -1));
+}
+
+/** One snapshot by id or prefix, as the repository has it now; null when it has none. */
+export async function findSnapshot(
+	repo: BackupRepo,
+	id: string,
+	deps: Deps = {}
+): Promise<ResticSnapshot | null> {
 	const r = await agentOf(deps).call(
-		'restic.snapshots',
-		{ repo: repo.spec, tags, limit: SNAPSHOT_LIMIT },
-		{ timeoutMs: 300_000 }
+		'restic.snapshot',
+		{ repo: repo.spec, id },
+		{ timeoutMs: 600_000 }
 	);
-	return r.snapshots;
+	return r.snapshot;
 }
 
 export const repoStats = (repo: BackupRepo, deps: Deps = {}) =>
@@ -1539,13 +1554,14 @@ export function forgetSnapshots(repo: BackupRepo, ids: string[], deps: Deps = {}
 async function allSnapshots(
 	repo: BackupRepo,
 	a: AgentLike,
-	signal: AbortSignal
+	signal?: AbortSignal,
+	tags: string[] = []
 ): Promise<ResticSnapshot[]> {
 	const out: ResticSnapshot[] = [];
 	const page = z.object({ snapshots: z.array(resticSnapshot) });
 	const { count } = await a.call(
 		'restic.snapshot-list',
-		{ repo: repo.spec },
+		{ repo: repo.spec, tags },
 		{
 			timeoutMs: 600_000,
 			signal,

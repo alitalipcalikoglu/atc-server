@@ -22,7 +22,8 @@
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
-	import { LISTED_TAG, SNAPSHOT_LIMIT } from '#lib/backups.js';
+	import { LISTED_TAG } from '#lib/backups.js';
+	import ListPagination from '#lib/components/app/ListPagination.svelte';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import RowMenu from '#lib/components/app/RowMenu.svelte';
@@ -41,11 +42,13 @@
 
 	const names = $derived(Object.fromEntries(data.databases.map((d) => [d.id, d.name])));
 	const repo = $derived(data.repoId ?? '');
-	const listHref = (wanted: { repo?: string; tag?: string }) => {
+	// another repository or filter starts on the first page
+	const listHref = (wanted: { repo?: string; tag?: string; page?: number }) => {
 		const next = { repo, tag, ...wanted };
 		const other = next.repo && next.repo !== data.repos[0]?.id ? `&repo=${next.repo}` : '';
 		const filter = next.tag === 'all' ? '' : `&tag=${next.tag}`;
-		return href(`/backups?tab=snapshots${other}${filter}`);
+		const page = next.page && next.page > 1 ? `&page=${next.page}` : '';
+		return href(`/backups?tab=snapshots${other}${filter}${page}`);
 	};
 	const restorePath = (log: string) => log.split('\n')[0] ?? log;
 	// the bare `db` and `docker` tags only group the filter; the tag beside them says which one. The
@@ -140,7 +143,7 @@
 					(active = {
 						kind: 'deleteAllSnapshots',
 						repo,
-						count: data.snapshots?.length ?? 0,
+						count: data.snapshotPages.total,
 						filter: data.snapshotFilter
 					})}
 			/>
@@ -279,11 +282,12 @@
 					</RowMenu>
 				{/snippet}
 			</RecordTable>
-			{#if data.snapshots.length >= SNAPSHOT_LIMIT}
-				<Muted data-testid="snapshots-capped">
-					{m.backup_snapshots_capped({ count: SNAPSHOT_LIMIT })}
-				</Muted>
-			{/if}
+			<ListPagination
+				page={data.snapshotPages.page}
+				pages={data.snapshotPages.pages}
+				total={data.snapshotPages.total}
+				href={(page: number) => listHref({ page })}
+			/>
 		{/if}
 	{/if}
 </SectionCard>

@@ -2217,21 +2217,16 @@ export const ops = {
 			warnings: z.array(z.string())
 		})
 	},
-	'restic.snapshots': {
-		params: z
-			.object({
-				repo: resticRepo,
-				tags: z.array(resticTag).max(10).default([]),
-				limit: z.number().int().min(1).max(1000).default(200)
-			})
-			.strict(),
-		result: z.object({ snapshots: z.array(resticSnapshot) })
-	},
 	'restic.snapshot-list': {
-		// Every snapshot of the repository (retention), as `progress` events `{ snapshots }` of at
-		// most 500; the result is how many there were.
-		params: z.object({ repo: resticRepo }).strict(),
+		// Every snapshot carrying all of `tags`, as `progress` events
+		// `{ snapshots }` of at most 500 and a quarter of a frame; the result is how many there were.
+		params: z.object({ repo: resticRepo, tags: z.array(resticTag).max(10).default([]) }).strict(),
 		result: z.object({ count: nonNeg })
+	},
+	'restic.snapshot': {
+		// One snapshot by id or prefix; null when the repository has none.
+		params: z.object({ repo: resticRepo, id: z.string().regex(/^[a-f0-9]{8,64}$/) }).strict(),
+		result: z.object({ snapshot: resticSnapshot.nullable() })
 	},
 	'restic.forget': {
 		// Job (prune can take long): applies the policy per tag group, optionally prunes.

@@ -441,17 +441,39 @@ export function reviewCompose(yaml: string): ComposeFinding[] {
 /**
  * The file with the `image:` of each pinned service replaced by its digest reference
  * (`repo@sha256:…`); comments and every other line stay. A service without a pin keeps its line.
+ * A pinned service without an `image:` line of its own (it comes from a `<<: *anchor` merge or an
+ * `extends`, or the service only builds) gets one: a key of its own wins over both. `missed`: the
+ * services of the file it could not pin (written on one line as `web: *base` or `web: {…}`); a
+ * caller stops on them rather than start the tag's image (review). A pin for a service the file
+ * does not have changes nothing: compose makes no container for it.
  */
-export function pinImages(yaml: string, pins: Readonly<Record<string, string>>): string {
+export function pinImages(
+	yaml: string,
+	pins: Readonly<Record<string, string>>
+): { yaml: string; missed: string[] } {
 	const lines = toLines(yaml);
 	const top = lines.findIndex((l) => !l.blank && l.indent === 0 && keyOf(l) === 'services');
-	if (top < 0) return yaml;
-	const out = lines.map((l) => l.text);
+	if (top < 0) return { yaml, missed: [] };
+	const out: string[][] = lines.map((l) => [l.text]);
+	const missed: string[] = [];
 	for (const [service, at] of children(lines, top, blockEnd(lines, top, 0))) {
 		const pin = pins[service];
-		const image = children(lines, at, blockEnd(lines, at, lines[at].indent)).get('image');
-		if (!pin || image === undefined) continue;
-		out[image] = `${' '.repeat(lines[image].indent)}image: ${pin}`;
+		if (!pin) continue;
+		const end = blockEnd(lines, at, lines[at].indent);
+		const own = children(lines, at, end);
+		const image = own.get('image');
+		if (image !== undefined) {
+			out[image] = [`${' '.repeat(lines[image].indent)}image: ${pin}`];
+			continue;
+		}
+		// `web: *base` or `web: { … }`: nothing to add a key to
+		if (valueOf(lines[at]) !== '') {
+			missed.push(service);
+			continue;
+		}
+		const first = lines.slice(at + 1, end).find((l) => !l.blank);
+		const indent = first ? first.indent : lines[at].indent + 2;
+		out[at] = [lines[at].text, `${' '.repeat(indent)}image: ${pin}`];
 	}
-	return out.join('\n');
+	return { yaml: out.flat().join('\n'), missed };
 }
