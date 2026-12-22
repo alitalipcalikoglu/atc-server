@@ -16,6 +16,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import type { SystemSettings } from '#lib/server/system-settings.js';
 	import InlineSave from '#lib/components/app/InlineSave.svelte';
+	import { Edited } from '#lib/edited.svelte.js';
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import { localeOptions, swappinessOptions } from '#lib/host-settings.js';
 	import AutoUpdatesCard from './AutoUpdatesCard.svelte';
@@ -35,7 +36,7 @@
 	const auto = $derived(settings.autoUpdates);
 	const zoneOptions = $derived(settings.timezones.map((z) => ({ value: z, label: z })));
 	// the select starts from the saved zone and follows it after a save
-	let timezone = $derived(settings.timezone);
+	const timezone = new Edited(() => settings.timezone);
 	let locale = $derived(settings.locale.current);
 	let swappiness = $derived(String(settings.swappiness));
 	// the clock ticks from the server's time at load, so it stays right whatever the browser's clock says
@@ -78,10 +79,11 @@
 		</SettingRow>
 		<InlineSave
 			action="timezone"
-			fields={{ timezone }}
-			changed={timezone !== settings.timezone}
+			fields={{ timezone: timezone.value }}
+			changed={timezone.changed}
+			onsaved={(f: Record<string, string>) => timezone.settle(f.timezone)}
 			submitLabel={m.server_settings_timezone_save()}
-			done={() => m.server_settings_timezone_saved({ timezone })}
+			done={() => m.server_settings_timezone_saved({ timezone: timezone.value })}
 		>
 			<ComboboxField
 				id="server-timezone"
@@ -91,7 +93,7 @@
 				options={zoneOptions}
 				placeholder={m.server_settings_timezone_search()}
 				emptyText={m.server_settings_timezone_empty()}
-				bind:value={timezone}
+				bind:value={timezone.value}
 			/>
 		</InlineSave>
 		<SwitchRow

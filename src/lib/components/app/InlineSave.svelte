@@ -10,6 +10,7 @@
 		done,
 		submitLabel,
 		changed,
+		onsaved,
 		children
 	}: {
 		action: string;
@@ -19,6 +20,8 @@
 		submitLabel: string;
 		/** Nothing to save otherwise. */
 		changed: boolean;
+		/** Called with the fields once they are saved (an `Edited` field settles on them). */
+		onsaved?: (fields: Record<string, string>) => void;
 		/** The field, with its label and help. */
 		children: Snippet;
 	} = $props();
@@ -27,7 +30,11 @@
 	function save(event: SubmitEvent): void {
 		event.preventDefault();
 		const text = done();
-		void verbs.run(action, fields, () => text);
+		const sent = { ...fields };
+		void verbs.run(action, sent, () => {
+			onsaved?.(sent);
+			return text;
+		});
 	}
 </script>
 

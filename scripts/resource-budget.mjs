@@ -3,10 +3,13 @@
 // CPU over a quiet window (the minute tasks included) and the database size. Compares the result with
 // scripts/resource-budget.json and fails naming each item over its limit.
 //   node scripts/resource-budget.mjs [--seconds 120] [--json]
-// Needs root (cgroup files, the database file) and a running installation.
+// Needs root (cgroup files, the database file) and a running installation. A service started less
+// than a minute ago is waited for first: its start-up is not idle.
+import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { settleWait } from './lib/settle.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const limits = JSON.parse(readFileSync(join(here, 'resource-budget.json'), 'utf8'));
@@ -42,6 +45,22 @@ function dbBytes() {
 			return n;
 		}
 	}, 0);
+}
+
+/** Seconds since the unit became active. */
+const age = (unit) => {
+	const since = Number(
+		execFileSync('systemctl', ['show', '-p', 'ActiveEnterTimestampMonotonic', '--value', unit], {
+			encoding: 'utf8'
+		}).trim()
+	);
+	return Number(read('/proc/uptime').split(' ')[0]) - since / 1e6;
+};
+const wait = settleWait(Object.values(UNITS).map(age));
+if (wait > 0) {
+	// stderr: `--json` keeps stdout for the result
+	console.error(`waiting ${wait} s for the services to settle after their start`);
+	await new Promise((r) => setTimeout(r, wait * 1000));
 }
 
 const start = Object.fromEntries(Object.entries(UNITS).map(([k, u]) => [k, cpuUsec(u)]));

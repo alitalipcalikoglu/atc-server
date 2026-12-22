@@ -36,6 +36,7 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import PageTabs from '#lib/components/app/PageTabs.svelte';
 	import { PageSubmit } from '#lib/form-submit.svelte.js';
+	import { Edited } from '#lib/edited.svelte.js';
 	import Muted from '#lib/components/app/Muted.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import NewPasswordFields from '#lib/components/app/NewPasswordFields.svelte';
@@ -119,8 +120,8 @@
 		})
 	}));
 
-	let sessionMax = $derived(String(data.sessionMax));
-	let lifetime = $derived(String(data.sessionDays));
+	const sessionMax = new Edited(() => String(data.sessionMax));
+	const lifetime = new Edited(() => String(data.sessionDays));
 	const lifetimeOptions = SESSION_DAYS.map((days) => ({
 		value: String(days),
 		label:
@@ -352,8 +353,9 @@
 					{/if}
 					<InlineSave
 						action="sessionDays"
-						fields={{ days: lifetime }}
-						changed={lifetime !== String(data.sessionDays)}
+						fields={{ days: lifetime.value }}
+						changed={lifetime.changed}
+						onsaved={(f: Record<string, string>) => lifetime.settle(f.days)}
 						submitLabel={m.sessions_lifetime_save()}
 						done={() => m.sessions_lifetime_saved()}
 					>
@@ -363,13 +365,14 @@
 							label={m.sessions_lifetime()}
 							help={m.sessions_lifetime_help()}
 							options={lifetimeOptions}
-							bind:value={lifetime}
+							bind:value={lifetime.value}
 						/>
 					</InlineSave>
 					<InlineSave
 						action="sessionMax"
-						fields={{ count: sessionMax }}
-						changed={sessionMax !== String(data.sessionMax)}
+						fields={{ count: sessionMax.value }}
+						changed={sessionMax.changed}
+						onsaved={(f: Record<string, string>) => sessionMax.settle(f.count)}
 						submitLabel={m.sessions_max_save()}
 						done={() => m.sessions_max_saved()}
 					>
@@ -381,7 +384,7 @@
 							suffix={m.sessions_max_unit()}
 							min={SESSION_MAX.min}
 							max={SESSION_MAX.max}
-							bind:value={sessionMax}
+							bind:value={sessionMax.value}
 						/>
 					</InlineSave>
 					<RecordTable

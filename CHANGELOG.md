@@ -9,6 +9,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Compose dosyasında adı tırnak içinde yazılmış bir servisin (`"worker":`) imajı geri yüklemede ve geri almada sabitlenmiyordu; servis etiketin o anki imajıyla başlayabiliyordu. Artık bu servisler de sabitleniyor. Ayrıca sabitlenmiş dosya, ondan kapsayıcı oluşturulmadan önce Docker Compose'un kendi okumasıyla denetleniyor; bir servis kendi imajıyla başlamayacaksa işlem başka bir sürümü başlatmadan duruyor. Güncelleyin.
 - Bir servisin birden fazla kopyası (replica) varsa ve bazıları elle durdurulmuşsa, geri alınan bir Docker geri yüklemesi bunları ayırt edemiyordu. Geri alma yarıda kesildiyse de eksik kapsayıcılar oluşturulmuyor ya da durdurulmuş olanlar başlatılabiliyordu. Artık her kapsayıcının durumu ayrı tutuluyor, eksikler tamamlanıyor ve yalnızca önceden çalışanlar başlatılıyor. Güncelleyin.
 
+- Ayarlar'da kendi "Kaydet" düğmesi olan alanlarda (oturum süresi, açık oturum sınırı, sunucu saat dilimi), bir değeri kaydedip hemen ardından başka bir değer seçince, önceki kaydın sayfa yenilemesi seçiminizi eski değere geri çevirebiliyordu; düğme de pasif kalıyordu. Artık kaydedilmemiş seçiminiz korunuyor.
+
 ### İyileştirmeler
 
 - Yedekler ekranı artık en fazla üç deponun kopya listesini bellekte tutuyor. Panelin büyük listelerde tükettiği bellek gerçek bir testle ölçülüyor.
